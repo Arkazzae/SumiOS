@@ -1,0 +1,14 @@
+# Build output
+build/
+sdkconfig
+sdkconfig.old
+managed_components/
+
+# Editors and tools
+.vscode/
+.idea/
+.cache/
+compile_commands.json
+
+# macOS
+.DS_Store
