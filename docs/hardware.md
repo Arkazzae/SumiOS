@@ -59,8 +59,8 @@ Paths in GFX are relative to `src/`. `BD` = `board_detect/m5/generated/esp32s3_b
 | 38 | LCD backlight enable (DISP_BL). Also gates power to the RGB LED. | STAMP; GFX BD:288 |
 | 39 | microSD MISO, also EXT MISO | SCH p1, p4 |
 | 40 | microSD CLK, also EXT SCK | SCH p1, p4 |
-| 41 | I2S BCLK (ES8311 SCLK) | SCH p3; UNI M5Unified.inl:2604 |
-| 42 | I2S DOUT to codec (ES8311 DSDIN) | SCH p3; UNI M5Unified.inl:2606 |
+| 41 | I2S BCLK (ES8311 SCLK) | SCH p3; UNI M5Unified.inl:2605 |
+| 42 | I2S DOUT to codec (ES8311 DSDIN) | SCH p3; UNI M5Unified.inl:2607 |
 | 43 | I2S LRCK / WS (ES8311 LRCK). Also U0TXD. | SCH p3; S3DS Table 2-4 |
 | 44 | IR LED anode. Also U0RXD. | SCH p1; DEMO hal_config.h:9 |
 | 46 | I2S DIN from codec (ES8311 ASDOUT) | SCH p3; UNI M5Unified.inl:2258 |
@@ -124,8 +124,12 @@ Library rotation numbers changed meaning between these releases (see 9.2). Drive
 
 ### 2.3 Init sequence as sent by M5GFX
 
-1. RST low, wait 8 ms (GFX lgfx/v1/panel/Panel_Device.inl:72-76).
-2. SPI bus init, then RST high, wait 64 ms (Panel_Device.inl:77-87). There is no software reset (0x01) anywhere in the sequence.
+1. Hardware reset. On ESP32-S3 hardware, M5GFX resets the panel during board detection and then calls the panel init with `use_reset = false` (GFX M5GFX.cpp:1048-1052).
+   - The detection reset is `gpio_reset(33, 2, 10, reset_hold_when_skipped)` (GFX board_detect/m5/esp32s3.inl:182).
+   - `pin_reset` (GFX board_detect/prepare.inl:165-175) drives RST high for 1 ms, low for 2 ms, then high, and waits 10 ms.
+   - The panel-level path in Panel_Device.inl:72-87 (RST low 8 ms, high, wait 64 ms) runs only when `use_reset` is true, which is not the case on this board.
+   - When detection is allowed to skip the reset pulse, the line is only released (prepare.inl:461-490).
+2. No software reset (0x01) is sent anywhere in the sequence.
 3. Command list (GFX Panel_ST7789.hpp:52-84):
 
 | Cmd | Name | Params |
@@ -151,8 +155,8 @@ Library rotation numbers changed meaning between these releases (see 9.2). Drive
    - the backlight brightness
 
 Notes:
-- PORCTRL (0xB2) and FRCTRL2 (0xC6) are commented out in M5GFX (Panel_ST7789.hpp:59-61, 66-67). They stay at reset defaults: FRCTRL2 = 0x0F, which is 60 Hz with the default porches (ST p.287-288).
-- The list is generic for all M5Stack ST7789 boards. The VCOMS comment refers to a "JLX240" panel (Panel_ST7789.hpp:63). It is not a Cardputer-specific vendor sequence.
+- PORCTRL (0xB2) and FRCTRL2 (0xC6) are commented out in M5GFX (Panel_ST7789.hpp:57-58, 66-67). They stay at reset defaults: FRCTRL2 = 0x0F, which is 60 Hz with the default porches (ST p.287-288).
+- The list is generic for all M5Stack ST7789 boards. The VCOMS comment refers to a "JLX240" panel (Panel_ST7789.hpp:61). It is not a Cardputer-specific vendor sequence.
 - When CS is a real pin (it is here), M5GFX does not send a trailing NOP at the end of each transaction (Panel_LCD.inl:45).
 
 ### 2.4 Backlight PWM
@@ -208,12 +212,13 @@ Read clock note: ST gives a serial read cycle TSCYCR ≥ 150 ns (≈6.6 MHz), p.
 | ESP-IDF uses the octal IO MUX set only when `SPICOMMON_BUSFLAG_OCTAL` is set. Otherwise it compares against the default set (9-14). | IDF v5.5 `esp_driver_spi/src/gpspi/spi_common.c` `bus_uses_iomux_pins`, `check_iomux_pins_quad/_oct` (lines 391-446) |
 | "If at least one signal is routed through the GPIO matrix, then all signals will be routed through it. When an SPI Host is set to 40 MHz or lower frequencies, routing SPI pins via the GPIO matrix will behave the same compared to routing them via IOMUX." | IDF spi_master docs, "GPIO Matrix and IO_MUX" |
 | `spi_get_freq_limit()`: above the limit "full duplex mode and DMA will not work, and dummy bits will be applied in the half duplex mode". This concerns MISO input delay, so it applies to reads. | IDF spi_master API reference |
-| Panel write clock limit: TSCYCW ≥ 16 ns (62.5 MHz), TSHW/TSLW ≥ 7 ns. Read: TSCYCR ≥ 150 ns. | ST 7.4.3 4-line serial, p.44 (same values for 3-line, p.43) |
+| Panel write clock limit: TSCYCW ≥ 16 ns (62.5 MHz), TSHW/TSLW ≥ 7 ns. Read: TSCYCR ≥ 150 ns. | ST 7.4.3 "Serial Interface Characteristics (4-line serial)", p.44 (same values in 7.4.2, 3-line, p.43) |
 
 What this means for the display pins:
 - MOSI (35) and SCLK (36) are on the SPI2 octal IO MUX pins. CS (37) and D/C (34) are not in matching roles: 37 is FSPIQ and 34 is FSPICS0.
 - With stock ESP-IDF in 1-bit mode, the display bus **always goes through the GPIO matrix**, on SPI2 or SPI3. M5GFX uses SPI3, which has no IO MUX at all.
-- Espressif documents only ≤ 40 MHz as equivalent to IO MUX. The ESP32-S3 SPI clock comes from an 80 MHz source, so the steps above 40 MHz are 80 MHz only. 80 MHz is above the panel's datasheet limit (62.5 MHz) and outside Espressif's guarantee for GPIO-matrix routing.
+- Espressif documents only ≤ 40 MHz as equivalent to IO MUX. 80 MHz is above the panel's datasheet limit (62.5 MHz) and outside Espressif's guarantee for GPIO-matrix routing.
+- Inferred, not checked against IDF clock sources: with an 80 MHz SPI source clock and integer dividers, the only standard step above 40 MHz is 80 MHz.
 - Inferred: routing 35/36 to SPI2 through IO MUX function 2 needs direct register setup, because the driver will not select it in 1-bit mode. CS could stay on the GPIO matrix or be software-driven.
 
 **Safe documented clock: 40 MHz.** 80 MHz is experimental and must be tested on the device (section 9).
@@ -228,10 +233,10 @@ At 40 MHz a full 240×135 RGB565 frame (64,800 bytes) takes ≈13 ms on the wire
 |---|---|---|
 | Device | TCA8418RTWR, U9 | SCH p2 |
 | I2C address | 0x34 (7-bit). SCH labels "7-bit Address 34H". TI: `0110100`. | SCH p2; TI §8.6.1 Table 8, p.25; CPT Adafruit_TCA8418.h:28 |
-| Bus | internal I2C: SDA GPIO8, SCL GPIO9, 3.3 kΩ pull-ups (R36/R37) | SCH p2 |
+| Bus | internal I2C: SDA GPIO8 (R35), SCL GPIO9 (R36), 3.3 kΩ pull-ups | SCH p2 netlist |
 | I2C port (M5Unified) | I2C_NUM_1 | UNI M5Unified.inl:1613, 1631 |
 | Clock used by library | 400 kHz. The chip supports 1 MHz (TI electrical characteristics). | CPT Adafruit_TCA8418.h:74; TI p.5 |
-| INT | GPIO11, active low, open drain, 3.3 kΩ pull-up (R35) | SCH p2; CPT TCA8418.cpp:13 |
+| INT | GPIO11, active low, open drain, 3.3 kΩ pull-up (R37) | SCH p2; CPT TCA8418.cpp:13 |
 | RESET | tied to 3.3 V through 10 kΩ (R38). Not on a GPIO. | SCH p2 |
 | Matrix | ROW0-6 and COL0-7 used (7 × 8 = 56 keys). ROW7, COL8 and COL9 are not connected. | SCH p2; CPT TCA8418.cpp:39 |
 
@@ -357,17 +362,17 @@ The physical matrix and remap are identical in both sources. The layers are firm
 | I2C bus | CCLK = GPIO9, CDATA = GPIO8 (internal bus) | SCH p3 |
 | I2C clock used | 100 kHz (`in_i2c_bulk_write` default) | UNI M5Unified.inl:534 |
 | MCLK pin | **not connected** (single-pin net). Codec clocks from BCLK (REG01 bit 7 = 1). | SCH p3 netlist; ES-DS p.14 (REG01 MCLK_SEL: 1 = from BCLK) |
-| BCLK (SCLK) | GPIO41 | SCH p3; UNI M5Unified.inl:2604 |
-| LRCK | GPIO43 | SCH p3; UNI M5Unified.inl:2605 |
-| DOUT (ESP → DSDIN) | GPIO42 | SCH p3; UNI M5Unified.inl:2606 |
-| DIN (ASDOUT → ESP) | GPIO46 | SCH p3; UNI M5Unified.inl:2257 |
+| BCLK (SCLK) | GPIO41 | SCH p3; UNI M5Unified.inl:2605 |
+| LRCK | GPIO43 | SCH p3; UNI M5Unified.inl:2606 |
+| DOUT (ESP → DSDIN) | GPIO42 | SCH p3; UNI M5Unified.inl:2607 |
+| DIN (ASDOUT → ESP) | GPIO46 | SCH p3; UNI M5Unified.inl:2258 |
 | DAC output | OUTP only, through C30 (22 µF) to net DAC_P. OUTN is unconnected. Mono. | SCH p3 |
 | Speaker amp | NS4150B (U5), 1 W into 8 Ω. INP fed from DAC_P. | SCH p3; DOCS |
 | Amp enable (CTRL) | net AMP_EN: 10 kΩ pull-up to 3.3 V (R23), pulled low by Q4 (2N7002) when headphones are inserted. **No GPIO.** | SCH p3 netlist |
 | Headphone jack | PJ-342 (J7), fed from DAC_P through 10 Ω (R25) | SCH p3 |
 | Headphone detect | net HP_DET (jack switch, D3, R39 100 kΩ, R40 1 kΩ) drives Q4's gate only. **Not readable by software.** | SCH p3 netlist |
 | Microphone | analog MEMS MSM381A3729H9BPC (U8), differential into MIC1P/MIC1N | SCH p3 |
-| I2S ports in M5Unified | speaker I2S_NUM_1; mic default I2S_NUM_0 on the same pins | UNI M5Unified.inl:2607; Mic_Class.hpp:96 |
+| I2S ports in M5Unified | speaker I2S_NUM_1; mic default I2S_NUM_0 on the same pins | UNI M5Unified.inl:2609; Mic_Class.hpp:96 |
 | Speaker default sample rate (M5Unified) | 48 kHz | UNI Speaker_Class.hpp:49 |
 
 Register writes made by M5Unified (all values hex).
@@ -406,6 +411,8 @@ Notes:
 - Each enable path rewrites REG01 with DAC-only or ADC-only clocks. In M5Unified, speaker and mic are therefore not active at the same time. A full-duplex driver needs REG01 = 0xBF or similar (inferred).
 - With MULT_PRE = ×8 and the codec clocked from BCLK, a 16-bit stereo frame (BCLK = 32·fs) gives an internal 256·fs clock (inferred from ES-DS REG02, p.15).
 - ES8311 accepts standard clock ratios 64/128/256/384/512·fs (ES-DS p.8).
+- Constraint: with MULT_PRE = 2 or 3, `mclk_prediv` must be > 1 MHz when DVDD is 3.3 V (ES-DS p.11, note 1). DVDD here comes from the 3.3 V rail (SCH p3).
+- Inferred: with MCLK = BCLK, DIV_PRE = 0 and MULT_PRE = 3, BCLK must exceed 1 MHz. A 16-bit stereo frame at 32·fs needs fs > 31.25 kHz. Low rates such as 8 or 16 kHz need a different REG02 setting or a wider I2S frame.
 
 ## 6. Other peripherals
 
@@ -416,7 +423,7 @@ Notes:
 | IMU interrupts | INT1 and INT2 not connected | SCH p3 |
 | IR transmitter | GPIO44 → IR LED → 22 Ω (R14) → GND. Active high, direct drive, no transistor. | SCH p1 |
 | Battery ADC | GPIO10 (ADC1). Divider R8/R12 = 100 kΩ/100 kΩ from VBAT_IN, 100 nF (C10). Ratio 2.0. | SCH p1; UNI Power_Class.inl:1020-1027 |
-| Charger | TP4057. CHRG/STDBY are not routed to GPIOs (status LED D3 not fitted). | SCH p1 |
+| Charger | TP4057. CHRG/STDBY are not routed to any GPIO. | SCH p1 |
 | Battery | 1750 mAh, changed to 1500 mAh per the docs version history | DOCS |
 | microSD | CS GPIO12, MOSI GPIO14, CLK GPIO40, MISO GPIO39 (SPI mode, 33 Ω series) | SCH p1; UNI M5Unified.inl:227; DEMO hal_config.h:10-13 |
 | SD bus sharing | Shared with the EXT header SPI (SCK/MOSI/MISO = 40/14/39, EXT CS = GPIO5). **Not shared with the display.** | SCH p1, p4 |
@@ -472,7 +479,7 @@ Notes:
 
 | Topic | Conflict | Resolution |
 |---|---|---|
-| Rotation numbering | GFX026: offset_rotation 0 + setRotation(1). GFX 0.3.1: offset_rotation 1 + rotation 0. Both land on internal rotation 1 at start. CPT examples still call `setRotation(1)`, which in 0.3.1 gives internal rotation 2 (portrait). | Use the internal-rotation table in 2.2. Do not copy library rotation numbers. |
+| Rotation numbering | GFX026: offset_rotation 0 + setRotation(1). GFX 0.3.1: offset_rotation 1 + rotation 0. Both land on internal rotation 1 at start. CPT examples still call `setRotation(1)`. Inferred from `Panel_LCD::setRotation`: under 0.3.1 that call selects internal rotation 2 (portrait). No source states this; not tested. | Use the internal-rotation table in 2.2. Do not copy library rotation numbers. |
 | Display SPI host | M5GFX uses SPI3 (BD:960). NuttX uses SPI2 for the LCD and SPI3 for SD (NX, original Cardputer). | Either works. Neither gets IO MUX in 1-bit mode with stock IDF (section 3). |
 | Panel read clock | M5GFX reads at 16 MHz. ST TSCYCR min is 150 ns (≈6.6 MHz). | Use ≤ 6.6 MHz for reads (GSCAN, RDDID) unless tested otherwise. |
 | EXT header numbering | DOCS table vs SCH sequential numbering | See 6.1. Check on the board. |
@@ -487,11 +494,12 @@ Notes:
 ### 9.1 Display
 1. 80 MHz write clock on GPIO matrix (SPI2 and SPI3). Check for corruption with a checker pattern over long runs and at temperature.
 2. 80 MHz with SPI2 MOSI/CLK routed manually through IO MUX function 2 on GPIO35/36. Compare with the GPIO-matrix result.
-3. Highest reliable write clock between 40 and 80 MHz. Only divider steps of the 80 MHz source exist, so in practice this is 40 vs 80.
+3. Highest reliable write clock between 40 and 80 MHz, and which SPI source clocks and dividers ESP-IDF actually offers on ESP32-S3 (inferred above to be 40 or 80 only).
 4. GSCAN (0x45) readback over 3-wire half-duplex: reliable read clock, and whether the scanline count is usable for tear-free updates. Total line count depends on porch settings.
 5. Whether FRCTRL2/PORCTRL changes (for example a lower frame rate) are stable on this panel. M5GFX deliberately leaves them at defaults because of panel variation on other boards.
 6. Panel ID: RDDID should give 0x81 under mask 0xFB (BD:977-981). Read the full ID to record the panel vendor.
 7. MADCTL/offset table: confirm all four internal rotations visually, especially the off-by-one rows (53 vs 52).
+7a. Whether `setRotation(1)` under M5GFX 0.3.1 really gives portrait (inferred in section 8). This only matters when comparing against M5Stack firmware.
 
 ### 9.2 Backlight and LED
 8. Brightness response of the AW35122 load-switch backlight at 256 Hz. Look for flicker or audible noise at other PWM frequencies.
@@ -499,7 +507,7 @@ Notes:
 
 ### 9.3 Audio
 10. Full-duplex ES8311 (speaker + mic at once, REG01 = 0xBF, both I2S directions on one port).
-11. Usable sample rates with MCLK = BCLK (8, 16, 44.1, 48 kHz). Check which BCLK/fs ratio the codec accepts per rate.
+11. Usable sample rates with MCLK = BCLK (8, 16, 44.1, 48 kHz), within the documented mclk_prediv > 1 MHz limit (section 5). Check which BCLK/fs ratio and REG02 setting work per rate.
 12. Internal bus at 400 kHz with all three devices (ES8311 is rated up to 400 kbps, ES-DS p.8; M5Unified writes it at 100 kHz).
 13. Speaker cut-off on headphone insert (hardware-only). Confirm software cannot detect it.
 

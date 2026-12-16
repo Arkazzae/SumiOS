@@ -4,7 +4,7 @@ This is the plan. Nothing here is built yet.
 
 ## Foundation
 
-CardOS is one firmware image written in C on ESP-IDF, Espressif's SDK. FreeRTOS, Wi-Fi, Bluetooth, TLS and the file system come from the SDK. The drivers for the board, the renderer, the interface and the apps are our own. There is no Arduino, M5Unified or LVGL.
+CardOS is written in C on ESP-IDF, Espressif's SDK. FreeRTOS, Wi-Fi, Bluetooth, TLS and the file system come from the SDK. The drivers for the board, the renderer, the interface and the apps are our own. There is no Arduino, M5Unified or LVGL.
 
 ## Layout
 
@@ -14,23 +14,63 @@ CardOS is one firmware image written in C on ESP-IDF, Espressif's SDK. FreeRTOS,
 | `components/board/` | Drivers: panel, keyboard, audio, battery, microSD, infrared, motion sensor |
 | `components/gfx/` | Surfaces, drawing, text, layers and streaming; assembly for the hot loops |
 | `components/ui/` | System look: focus, lists, dialogs, text fields, motion |
-| `components/system/` | App lifecycle, input, settings, storage, network, power |
-| `apps/<name>/` | One folder per app |
-| `tools/` | Font and icon converters, desktop simulator |
+| `components/system/` | App lifecycle, input, settings, storage, network, power, updates |
+| `sdk/` | The app interface: the only headers an app may include |
+| `apps/<name>/` | One folder per official app |
+| `tools/` | Font and icon converters, desktop simulator, app packer |
 | `tests/` | Tests that run on a computer |
 
-Dependencies point one way: `apps` → `ui` → `gfx`, and `system` → `board`. `gfx` and `ui` do not include SDK headers, so they also compile on a computer.
+`gfx` and `ui` do not include SDK headers from Espressif, so they also compile on a computer.
 
 ## Apps
 
-Apps are compiled into the firmware, so opening one is instant and needs no restart.
+The system contains the launcher, search, settings and the store. Everything else is an app, installed separately. [apps.md](apps.md) describes packages and sources.
 
-- An app is a table of functions: open, close, event and draw.
-- It gets a block of memory when it opens, and the system takes the whole block back when it closes. An app cannot leak.
-- It owns the screen and may use any colour. System dialogs appear on a separate layer above it.
+- An app is a table of functions: open, close, event and draw. The system passes it a second table with everything it may call.
+- Official apps use the same interface as everyone else's, with no shortcuts into the system. If the interface is not good enough for them, it gets fixed.
+- An app gets a block of memory when it opens, and the system takes the whole block back when it closes.
+- An app owns the screen and may use any colour. System dialogs appear on a separate layer above it.
 - Work that has to outlive the app, such as music playback, belongs to a system service.
+- Opening an app never writes to flash and never restarts the device.
 
-The chip cannot isolate apps from each other, so a crash restarts the device. It should be back in the launcher within a second or two, naming the app that failed.
+App code runs in its own task below input in priority, so a stuck app cannot block the keyboard. Holding G0 always gets back to the launcher. If the app does not respond, the device restarts to get there.
+
+## Running installed apps
+
+The device has no extra RAM, and the display, Wi-Fi and TLS leave roughly 110 KB for an app (an estimate). Code therefore has to run directly from flash, as the system's own code does. The chip and ESP-IDF can map a flash region as executable, but there are reports of problems, so this is tested on the device before anything depends on it.
+
+To be settled by that test:
+
+- whether an app is relocated to a fixed address when it is installed, or built to run at any address;
+- what happens to installed apps when a system update moves that address.
+
+If it fails, apps from other sources run in a small virtual machine and official apps are compiled into the system.
+
+## Flash
+
+| Region | Size | Contents |
+| --- | --- | --- |
+| Settings | 64 KB | Key-value storage, update state |
+| System A | 2 MB | One of them runs, the other receives updates |
+| System B | 2 MB | |
+| Apps | 3.8 MB | Installed apps |
+| Crash log | 64 KB | Last crash |
+
+Two megabytes for the system is an assumption. The build fails when the system outgrows its slot.
+
+## System updates
+
+The running system is never overwritten.
+
+1. An update comes from the project's GitHub releases or from a file on the microSD card. Releases are signed, and the device checks the signature.
+2. It is written to the slot that is not running.
+3. The device restarts into it once, on trial.
+4. The update is kept when the home screen has drawn its first frame and the system is still running two seconds later.
+5. If it crashes, hangs or loses power before that, the next start returns to the previous system. A watchdog turns a hang into a restart.
+
+Updates install only when the user asks. Wi-Fi and the store are not part of the trial, because a missing network must not undo a good update.
+
+Going back has to be safe, so a new version may add settings but never changes the meaning of existing ones. An app that needs a newer interface than the running system offers stays installed and says so instead of opening.
 
 ## Tasks
 
@@ -42,16 +82,17 @@ Input comes from the keyboard controller's interrupt. A slow poll backs it up, b
 
 ## Simulator
 
-`gfx` and `ui` run in a desktop window with the same pixels as the device. The simulator also renders every system screen to an image, and the tests compare those with approved ones. Most interface work needs no device.
+`gfx`, `ui` and apps run in a desktop window with the same pixels as the device. The simulator also renders every system screen to an image, and the tests compare those with approved ones. Most interface work needs no device.
 
 ## Order of work
 
-1. **Skeleton.** The firmware builds, starts and logs over USB. Every push is built automatically.
-2. **Panel.** Driver and streaming, then the measurements in [rendering.md](rendering.md). The rest waits for the result.
+1. **Skeleton.** The firmware builds, starts and logs over USB, with both system slots and rollback in place. Every push is built automatically.
+2. **Two experiments.** The panel measurements in [rendering.md](rendering.md), and running code from the app region. The rest depends on both results.
 3. **Drawing.** Primitives, text, simulator, image tests.
 4. **Interface.** Keyboard, focus, lists, dialogs, motion.
 5. **System screens.** Boot, home, launcher, search.
 6. **Services.** microSD, settings, Wi-Fi, time, sleep.
-7. **First apps.** Files and Notes.
+7. **First apps.** Files and Notes, installed from microSD as packages.
+8. **Store.** Sources on GitHub, installing and updating over Wi-Fi, system updates from releases.
 
-The repository goes public after step 7.
+The repository can go public after step 7.
