@@ -22,7 +22,7 @@ PYTHON  ?= python3
 TEXT    := $(BUILD)/text
 SHELL_TEXT := $(TEXT)/components/shell/text
 OBJECTS += $(SHELL_TEXT)/text.o
-STAGE   := $(wildcard tools/stage/*.c)
+STAGE   := $(filter-out tools/stage/cities.c,$(wildcard tools/stage/*.c)) $(BUILD)/stage/cities.o
 TESTS   := $(patsubst tests/test_%.c,$(BUILD)/test_%,$(wildcard tests/test_*.c)) \
            $(patsubst apps/%/test.c,$(BUILD)/app_%,$(wildcard apps/*/test.c))
 TESTS   += $(BUILD)/test_make
@@ -43,7 +43,7 @@ $(BUILD)/test_%: tests/test_%.c $(OBJECTS) $(HEADERS)
 	$(CC) $(CFLAGS) $(SAN) -o $@ $< $(OBJECTS) $(LDLIBS)
 
 $(BUILD)/components/shell/%.o $(BUILD)/test_texts: CFLAGS += -I$(SHELL_TEXT)
-$(BUILD)/components/shell/src/shell.o $(BUILD)/test_texts: $(SHELL_TEXT)/text.h
+$(filter $(BUILD)/components/shell/%,$(OBJECTS)) $(BUILD)/test_texts: $(SHELL_TEXT)/text.h
 
 $(TEXT)/%/text.o: $(TEXT)/%/text.c
 	$(CC) $(CFLAGS) $(SAN) -c -o $@ $<
@@ -56,7 +56,17 @@ $(BUILD)/test_make: tools/text/test_make.py
 	@chmod +x $@
 
 $(BUILD)/test_stage: tests/test_stage.c $(STAGE) $(OBJECTS) $(HEADERS)
-	$(CC) $(CFLAGS) $(SAN) -DAPP_FOLDER='"tests"' -o $@ $(filter %.c,$^) $(OBJECTS) $(LDLIBS)
+	$(CC) $(CFLAGS) $(SAN) -DAPP_FOLDER='"tests"' -o $@ $(filter %.c $(BUILD)/stage/cities.o,$^) $(OBJECTS) \
+	  $(LDLIBS)
+
+# The stage has the cities of the system, with every name of the shell's texts, finding and cities
+# given a prefix, so that an app's own texts link next to them.
+$(BUILD)/stage/names.h: $(SHELL_TEXT)/text.h components/shell/src/find.h components/shell/include/shell/cities.h
+	@mkdir -p $(@D)
+	grep -ho '\<\(text\|find\|city\)_[a-z0-9_]*\>' $^ | sort -u | sed 's/.*/#define & stage_&/' > $@
+
+$(BUILD)/stage/cities.o: tools/stage/cities.c $(BUILD)/stage/names.h $(SHELL_TEXT)/text.c $(HEADERS)
+	$(CC) $(CFLAGS) $(SAN) -I$(SHELL_TEXT) -include $(BUILD)/stage/names.h -c -o $@ $<
 
 # Keep the objects, so that a change to one app builds only that app.
 .SECONDARY: $(OBJECTS)
@@ -64,8 +74,8 @@ $(BUILD)/test_stage: tests/test_stage.c $(STAGE) $(OBJECTS) $(HEADERS)
 # An app and its test, in front of the stage that plays the system.
 .SECONDEXPANSION:
 $(BUILD)/app_%: $$(wildcard apps/$$*/*.[ch]) $$(call texts,apps/$$*) $(STAGE) $(OBJECTS) $(HEADERS)
-	$(CC) $(CFLAGS) -I$(TEXT)/apps/$*/text $(SAN) -DAPP_FOLDER='"apps/$*"' -o $@ $(filter %.c,$^) \
-	  $(APP_OBJECTS) $(LDLIBS)
+	$(CC) $(CFLAGS) -I$(TEXT)/apps/$*/text $(SAN) -DAPP_FOLDER='"apps/$*"' -o $@ \
+	  $(filter %.c $(BUILD)/stage/cities.o,$^) $(APP_OBJECTS) $(LDLIBS)
 
 # An app with a text/ folder gets its own text.h and text.c, so it is not linked with the shell's.
 APP_OBJECTS = $(filter-out $(BUILD)/components/shell/% $(SHELL_TEXT)/%,$(OBJECTS))

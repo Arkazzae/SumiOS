@@ -34,14 +34,15 @@ static void wait_ms(int ms)
     vTaskDelay(pdMS_TO_TICKS(ms));
 }
 
-static void connect(void)
+static bool connect(void)
 {
     codec = i2c_device(ADDRESS);
     i2s_chan_config_t channel = I2S_CHANNEL_DEFAULT_CONFIG(I2S_NUM_0, I2S_ROLE_MASTER);
     channel.dma_desc_num = BUFFERS;
     channel.dma_frame_num = BUFFER_FRAMES;
     channel.auto_clear = true; /* Silence, not the last buffer again, when nothing comes. */
-    ESP_ERROR_CHECK(i2s_new_channel(&channel, &out, NULL));
+    if (i2s_new_channel(&channel, &out, NULL) != ESP_OK)
+        return false;
     const i2s_std_config_t format = {
         .clk_cfg = I2S_STD_CLK_DEFAULT_CONFIG(AUDIO_RATE),
         .slot_cfg =
@@ -55,15 +56,21 @@ static void connect(void)
                 .din = I2S_GPIO_UNUSED,
             },
     };
-    ESP_ERROR_CHECK(i2s_channel_init_std_mode(out, &format));
+    if (i2s_channel_init_std_mode(out, &format) == ESP_OK)
+        return true;
+    i2s_del_channel(out);
+    out = NULL;
+    return false;
 }
 
-void audio_start(void)
+bool audio_start(void)
 {
-    if (!out)
-        connect();
+    /* The channel's buffers come from memory that an app may have taken. */
+    if (!out && !connect())
+        return false;
     /* The codec runs on the bit clock, so that comes first. */
-    ESP_ERROR_CHECK(i2s_channel_enable(out));
+    if (i2s_channel_enable(out) != ESP_OK)
+        return false;
     put(ES_RESET, 0x1f);
     wait_ms(RESET_MS);
     put(ES_RESET, 0x00);
@@ -79,6 +86,7 @@ void audio_start(void)
     wait_ms(WAKE_MS);
     on = true;
     put(ES_DAC_VOLUME, volume);
+    return true;
 }
 
 void audio_play(int16_t *frames, size_t count)

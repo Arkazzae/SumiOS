@@ -5,7 +5,9 @@
 #include "cardos/system.h"
 #include "esp_random.h"
 #include "gfx/assets.h"
+#include "shell/cities.h"
 #include "system/services.h"
+#include "system/settings.h"
 
 #define FIRST_DAY 1767225600LL /* Before 1 January 2026 the clock has not been set. */
 
@@ -19,7 +21,7 @@ const gfx_font_t *os_font(os_font_t font)
     return (unsigned)font < sizeof fonts / sizeof *fonts ? fonts[font] : fonts[0];
 }
 
-/* The system clock holds the local time: there are no time zones yet. */
+/* The system clock holds UTC. The city in the settings makes it local, here and nowhere else. */
 bool os_time(os_time_t *out)
 {
     struct timeval now;
@@ -28,8 +30,10 @@ bool os_time(os_time_t *out)
     app_release();
     if (now.tv_sec < FIRST_DAY)
         return false;
+    int zone = city_offset(settings_current()->city, (int32_t)(now.tv_sec / 60));
+    time_t local = now.tv_sec + zone * 60;
     struct tm t;
-    gmtime_r(&now.tv_sec, &t);
+    gmtime_r(&local, &t);
     *out = (os_time_t){
         .year = (int16_t)(t.tm_year + 1900),
         .month = (uint8_t)(t.tm_mon + 1),
@@ -38,8 +42,27 @@ bool os_time(os_time_t *out)
         .hour = (uint8_t)t.tm_hour,
         .minute = (uint8_t)t.tm_min,
         .second = (uint8_t)t.tm_sec,
+        .zone = (int16_t)zone,
     };
     return true;
+}
+
+const char *os_city_name(int city)
+{
+    return city_name(os_language(), city);
+}
+
+int os_city_offset(int city, int64_t utc)
+{
+    int64_t minutes = utc / 60 - (utc % 60 < 0);
+    if (!city_name(NULL, city) || minutes < INT32_MIN || minutes > INT32_MAX)
+        return 0;
+    return city_offset(city, (int32_t)minutes);
+}
+
+int os_city_find(const char *typed, int from)
+{
+    return typed ? city_find(os_language(), typed, from) : -1;
 }
 
 uint32_t os_random(void)

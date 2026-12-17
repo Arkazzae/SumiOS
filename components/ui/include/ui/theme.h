@@ -23,6 +23,9 @@ enum {
     UI_ROW_ICON = 12, /* Icons on unselected rows. */
 };
 
+/* Only the letters of the word hello in every language, made by tools/font in font_hello.c. */
+extern const gfx_font_t gfx_font_hello;
+
 /* Text by role. Tracks are in 1/16 px. */
 #define UI_FONT_CLOCK        (&gfx_font_clock_62)
 #define UI_FONT_CLOCK_LIVE   (&gfx_font_clock_44)
@@ -33,6 +36,7 @@ enum {
 #define UI_FONT_VALUE        (&gfx_font_inter_14_500)
 #define UI_FONT_VALUE_STRONG (&gfx_font_inter_14_600) /* Also the date, notices and buttons. */
 #define UI_FONT_STATUS       (&gfx_font_inter_12_600)
+#define UI_FONT_HELLO        (&gfx_font_hello) /* 52 px, 600. */
 enum { UI_TRACK_CLOCK = -32, UI_TRACK_CLOCK_LIVE = -23 };
 
 static inline gfx_style_t ui_style(const gfx_font_t *font, unsigned level, gfx_align_t align)

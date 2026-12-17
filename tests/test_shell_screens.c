@@ -1,10 +1,21 @@
-/* Moments of the system screens as the shell draws them, against the approved pictures. */
+/* Moments of the system screens as the shell draws them, against the approved pictures. The first
+ * start and settings use the facts of the design pictures, in English and in Polish. */
+#include <string.h>
+
 #include "screen.h"
+#include "shell/cities.h"
 #include "shell/shell.h"
 
-#define MS 1000LL
+#define MS     1000LL
+#define MINUTE (60 * 1000 * MS)
+/* 17 December 2026, 13:05 UTC. */
+#define NOW_UTC ((int64_t)(city_days(2026, 12, 17) * 1440 + 13 * 60 + 5) * MINUTE)
 
 static uint8_t layer[GFX_STRIDE_WHITE4(GFX_W) * GFX_H];
+static const char *language = "en";
+/* The time of the walks. Keys come at it, and every moment lets 2 s pass first, so that what moves
+ * has come to rest. */
+static int64_t walk;
 
 /* Draws the shell for `at` over whatever it drew before, as the device does. */
 static void show(const char *name, shell_t *sh, int64_t at)
@@ -16,92 +27,257 @@ static void show(const char *name, shell_t *sh, int64_t at)
     approve(name, &scene);
 }
 
-static const ui_app_t apps[] = {
-    {"Clock", &gfx_icon_clock},     {"Weather", &gfx_icon_weather},   {"Files", &gfx_icon_files},
-    {"Music", &gfx_icon_music},     {"Notes", &gfx_icon_notes},       {"Snake", &gfx_icon_snake},
-    {"Żółty kot", &gfx_icon_store}, {"Settings", &gfx_icon_settings},
-};
-static const shell_config_t config = {apps, 8, 7, "0.1.0"};
-
-static void press(shell_t *sh, uint16_t code, os_key_kind_t kind, int64_t now)
+/* The same, named for the language, as "first-hello-pl". */
+static void moment(const char *name, shell_t *sh)
 {
-    shell_key(sh, (os_key_t){code, 0, kind}, now);
+    char full[48];
+    snprintf(full, sizeof full, "%s-%s", name, language);
+    walk += 2000 * MS;
+    show(full, sh, walk);
+}
+
+static const ui_app_t apps[] = {
+    {"Clock", &gfx_icon_clock},     {"Weather", &gfx_icon_weather}, {"Files", &gfx_icon_files},
+    {"Music", &gfx_icon_music},     {"Notes", &gfx_icon_notes},     {"Snake", &gfx_icon_snake},
+    {"Żółty kot", &gfx_icon_store}, {NULL, &gfx_icon_settings},
+};
+static link_t link;
+static shell_config_t config = {apps, 8, 7, "0.1.0", &link, true};
+
+static void press(shell_t *sh, uint16_t code, int64_t now)
+{
+    shell_key(sh, (os_key_t){code, 0, OS_PRESS}, walk + now);
 }
 
 static void type(shell_t *sh, const char *text)
 {
     while (*text)
-        press(sh, (uint16_t)*text++, OS_PRESS, 0);
+        press(sh, (uint16_t)*text++, 0);
 }
 
-static void start(shell_t *sh)
+static void times(shell_t *sh, uint16_t code, int n)
 {
-    shell_start(sh, &config, 7);
+    while (n--)
+        press(sh, code, 0);
+}
+
+static link_name_t name(const char *s)
+{
+    link_name_t n = {(uint8_t)strlen(s), {0}};
+    memcpy(n.bytes, s, n.len);
+    return n;
+}
+
+static const char *say(const char *en, const char *pl)
+{
+    return strcmp(language, "pl") ? en : pl;
+}
+
+static void start(shell_t *sh, bool done)
+{
+    link = (link_t){.flash_free = 2200, .card_free = 12 * 1024 * 1024};
+    link.wifi.on = link.bluetooth.on = true;
+    link.wifi.connected = link.bluetooth.connected = -1;
+    shell_settings_t s = {"en", 7, 5, 1, 0, true, true, done};
+    memcpy(s.language, language, 3);
+    s.city = (uint8_t)city_of_country(strcmp(language, "pl") ? "GB" : "PL");
+    shell_start(sh, &config, &s);
+    shell_status(sh, 78, 0);
+}
+
+static void first_start(void)
+{
+    shell_t sh;
+    start(&sh, false);
+    moment("first-hello", &sh);
+    press(&sh, OS_KEY_ENTER, 0);
+    link.wifi.near_count = 3;
+    link.wifi.near[0] = (link_network_t){name(say("Home", "Dom")), 3, true};
+    link.wifi.near[1] = (link_network_t){name(say("Neighbours", "Sąsiedzi")), 2, true};
+    link.wifi.near[2] = (link_network_t){name(say("Café", "Kawiarnia")), 1, false};
+    shell_link(&sh);
+    moment("first-wifi", &sh);
+    press(&sh, OS_KEY_ENTER, 0);
+    type(&sh, say("colourful fish", "kolorowe ryby"));
+    moment("first-password", &sh);
+    times(&sh, OS_KEY_BACKSPACE, 14);
+    type(&sh, say("colorful fish", "kolorowe rybki"));
+    press(&sh, OS_KEY_ENTER, 0);
+    link.wifi.state = LINK_FAILED;
+    link.wifi.reason = LINK_WRONG_PASSWORD;
+    shell_link(&sh);
+    moment("first-wrong", &sh);
+    press(&sh, OS_KEY_ENTER, 0);
+    link.wifi.state = LINK_ONLINE;
+    link.wifi.known_count = 1;
+    link.wifi.known[0] = link.wifi.near[0].name;
+    link.wifi.connected = 0;
+    shell_link(&sh);
+    shell_status(&sh, 78, 3);
+    shell_time(&sh, NOW_UTC, walk);
+    moment("first-zone", &sh);
+    type(&sh, say("new", "now"));
+    moment("first-zone-typed", &sh);
+
+    /* Without Wi-Fi: the date and time, then the keys. */
+    start(&sh, false);
+    press(&sh, OS_KEY_ENTER, 0);
+    shell_link(&sh);
+    times(&sh, OS_KEY_DOWN, 3);
+    press(&sh, OS_KEY_ENTER, 0);
+    type(&sh, "140517122026");
+    times(&sh, OS_KEY_LEFT, 4);
+    moment("first-time", &sh);
+    press(&sh, OS_KEY_ENTER, 0);
+    press(&sh, OS_KEY_ENTER, 0);
+    shell_status(&sh, 78, 3);
+    moment("first-keys", &sh);
+}
+
+static void settings(void)
+{
+    shell_t sh;
+    start(&sh, true);
+    shell_status(&sh, 78, 3);
+    shell_time(&sh, NOW_UTC, walk);
+    link.wifi.state = LINK_ONLINE;
+    link.wifi.known_count = 2;
+    link.wifi.known[0] = name(say("Office", "Biuro"));
+    link.wifi.known[1] = name(say("Home", "Dom"));
+    link.wifi.connected = 1;
+    link.bluetooth.count = 2;
+    link.bluetooth.devices[0] = name("Laptop");
+    link.bluetooth.devices[1] = name(say("Phone", "Telefon"));
+    link.bluetooth.connected = 0;
+    /* Synced at 9:12 in London, or in Warsaw. */
+    link.synced = (NOW_UTC / MINUTE - 233 - (strcmp(language, "pl") ? 0 : 60)) * 60;
+
+    press(&sh, OS_KEY_RIGHT, 0);
+    press(&sh, OS_KEY_LEFT, 0);
+    press(&sh, OS_KEY_ENTER, 0);
+    moment("settings", &sh);
+    times(&sh, OS_KEY_DOWN, 7);
+    moment("settings-scrolled", &sh);
+    times(&sh, OS_KEY_UP, 7);
+    press(&sh, OS_KEY_ENTER, 0);
+    press(&sh, OS_KEY_DOWN, 0);
+    moment("settings-wifi", &sh);
+    press(&sh, OS_KEY_ESC, 0);
+    press(&sh, OS_KEY_DOWN, 0);
+    shell_status(&sh, 78, 0);
+    press(&sh, OS_KEY_ENTER, 0);
+    press(&sh, OS_KEY_DOWN, 0);
+    moment("settings-bluetooth", &sh);
+    times(&sh, OS_KEY_DOWN, 2);
+    press(&sh, OS_KEY_ENTER, 0);
+    link.bluetooth.pairing = true;
+    link.bluetooth.code = 482913;
+    shell_link(&sh);
+    moment("settings-pairing", &sh);
+    link.bluetooth.pairing = false;
+    link.bluetooth.failed = true;
+    link.bluetooth.reason = LINK_FULL;
+    shell_link(&sh);
+    moment("settings-pairing-full", &sh);
+    press(&sh, OS_KEY_ESC, 0);
+    link.bluetooth.failed = false;
+    press(&sh, OS_KEY_ESC, 0);
+    shell_status(&sh, 78, 3);
+    times(&sh, OS_KEY_DOWN, 4);
+    press(&sh, OS_KEY_ENTER, 0);
+    moment("settings-time", &sh);
+    press(&sh, OS_KEY_ENTER, 0);
+    press(&sh, OS_KEY_DOWN, 0);
+    moment("settings-time-manual", &sh);
+    press(&sh, OS_KEY_ESC, 0);
+    times(&sh, OS_KEY_DOWN, 2);
+    press(&sh, OS_KEY_ENTER, 0);
+    times(&sh, OS_KEY_DOWN, 4);
+    moment("settings-device", &sh);
+    press(&sh, OS_KEY_ENTER, 0);
+    moment("settings-erase", &sh);
+}
+
+/* Names from the air as they come: cut with an ellipsis, a zero shown as a box, broken UTF-8. */
+static void strangers(void)
+{
+    shell_t sh;
+    language = "en";
+    start(&sh, true);
+    link.wifi.state = LINK_ONLINE;
+    link.wifi.known_count = 3;
+    link.wifi.known[0] = name("ŻŻŻŻŻŻŻŻŻŻŻŻŻŻŻŻ");
+    link.wifi.known[1] = (link_name_t){3, "a\0b"};
+    link.wifi.known[2] = (link_name_t){4, "\xff\xfe\xc5x"};
+    link.wifi.connected = 0;
+    press(&sh, OS_KEY_RIGHT, 0);
+    press(&sh, OS_KEY_LEFT, 0);
+    press(&sh, OS_KEY_ENTER, 0);
+    press(&sh, OS_KEY_ENTER, 0);
+    walk += 2000 * MS;
+    show("settings-wifi-strangers", &sh, walk);
+    press(&sh, OS_KEY_DOWN, 0);
+    press(&sh, OS_KEY_DOWN, 0);
+    press(&sh, OS_KEY_ENTER, 0);
+    walk += 2000 * MS;
+    show("settings-wifi-stranger-dialog", &sh, walk);
+}
+
+static void start_home(shell_t *sh)
+{
+    language = "en";
+    start(sh, true);
     shell_status(sh, 64, 0);
 }
 
 int main(void)
 {
     shell_t sh;
-    start(&sh);
+    start_home(&sh);
     show("shell-home-unset", &sh, 7 * 60 * 1000 * MS);
 
     /* The launcher a moment after a step, and while a held key repeats. */
-    shell_time(&sh, 14 * 3600 + 5 * 60, 0);
-    press(&sh, OS_KEY_ENTER, OS_PRESS, 0);
+    shell_time(&sh, NOW_UTC + 60 * MINUTE, 0);
+    press(&sh, OS_KEY_ENTER, 0);
     show("shell-launcher", &sh, 0);
-    press(&sh, OS_KEY_RIGHT, OS_PRESS, 0);
+    press(&sh, OS_KEY_RIGHT, 0);
     show("shell-launcher-step", &sh, 90 * MS);
-    press(&sh, OS_KEY_RIGHT, OS_REPEAT, 350 * MS);
-    press(&sh, OS_KEY_RIGHT, OS_REPEAT, 440 * MS);
-    press(&sh, OS_KEY_RIGHT, OS_REPEAT, 530 * MS);
+    shell_key(&sh, (os_key_t){OS_KEY_RIGHT, 0, OS_REPEAT}, 350 * MS);
+    shell_key(&sh, (os_key_t){OS_KEY_RIGHT, 0, OS_REPEAT}, 440 * MS);
+    shell_key(&sh, (os_key_t){OS_KEY_RIGHT, 0, OS_REPEAT}, 530 * MS);
     show("shell-launcher-held", &sh, 560 * MS);
 
-    press(&sh, OS_KEY_ENTER, OS_PRESS, 2000 * MS);
+    press(&sh, OS_KEY_ENTER, 2000 * MS);
     static const ui_dialog_t missing = {
         "Notes is not here yet", "It comes with a later version of CardOS.", {"OK", NULL}, 0};
     CHECK_EQ(shell_open(&sh), 4);
     shell_refuse(&sh, &missing);
     show("shell-refused", &sh, 2000 * MS);
-    press(&sh, OS_KEY_ESC, OS_PRESS, 2000 * MS);
+    press(&sh, OS_KEY_ESC, 2000 * MS);
 
     type(&sh, "zol");
     show("shell-search", &sh, 2000 * MS);
-    press(&sh, OS_KEY_ESC, OS_PRESS, 2000 * MS);
+    press(&sh, OS_KEY_ESC, 2000 * MS);
     type(&sh, "mussic");
     show("shell-search-typo", &sh, 2000 * MS);
 
-    shell_go_home(&sh);
-    type(&sh, "brigtness");
-    press(&sh, OS_KEY_ENTER, OS_PRESS, 2000 * MS);
-    show("shell-settings", &sh, 2000 * MS);
-    press(&sh, OS_KEY_DOWN, OS_PRESS, 2000 * MS);
-    press(&sh, OS_KEY_ENTER, OS_PRESS, 2000 * MS);
-    press(&sh, OS_KEY_RIGHT, OS_PRESS, 2000 * MS);
-    press(&sh, OS_KEY_UP, OS_PRESS, 2000 * MS);
-    show("shell-settings-time", &sh, 2000 * MS);
-
     /* A low battery wins over the time that is not set. */
-    start(&sh);
+    start_home(&sh);
     shell_status(&sh, 9, 0);
     show("shell-home-low", &sh, 0);
 
     /* In Polish, where a setting is found by its English name as well. */
-    start(&sh);
-    shell_language(&sh, "pl");
-    static const char *const brightness[] = {"jas", "bri", "brightness", "jasnosc"};
-    for (int i = 0; i < 4; i++) {
-        type(&sh, brightness[i]);
-        CHECK_EQ(sh.found_count, 1);
-        CHECK_EQ(sh.found[0], SHELL_APPS_MAX);
-        CHECK(!sh.suggestion);
-        press(&sh, OS_KEY_ESC, OS_PRESS, 0);
-    }
+    language = "pl";
+    start(&sh, true);
+    shell_status(&sh, 64, 0);
     type(&sh, "brigtness");
-    CHECK_EQ(sh.found_count, 1);
-    CHECK_EQ(sh.found[0], SHELL_APPS_MAX);
     show("shell-search-pl", &sh, 0);
-    press(&sh, OS_KEY_ENTER, OS_PRESS, 0);
-    show("shell-settings-pl", &sh, 0);
+
+    for (int i = 0; i < 2; i++) {
+        language = i ? "pl" : "en";
+        first_start();
+        settings();
+    }
+    strangers();
     TEST_END();
 }

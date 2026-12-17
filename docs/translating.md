@@ -18,7 +18,11 @@ The format is i18next JSON v4, flat, which translation sites such as Weblate and
 3. Paste and translate the text after each colon. Keep the keys before it as they are. Put the name of the language in its own language under `language`.
 4. Save it with **Commit changes** or **Propose changes**, and open a pull request.
 
-The tests check the file and say exactly what is wrong. Nothing else has to change: the build finds the new file. A text that is missing or empty is shown in English, so a translation can be done in parts. The settings do not have a list to choose the language from yet.
+The tests check the file and say exactly what is wrong. The build finds the new file, and only the greeting below may need one more step. A text that is missing or empty is shown in English, so a translation can be done in parts.
+
+The first start and Settings offer every language that has a file. The first screen shows `hello` in large type. Its letters come from a font of their own, so a new greeting needs [`tools/font/make.py`](../tools/font/make.py) run once. The tests say when.
+
+City names for the time zone are texts too, under keys that start with `city_`. Use the name people know in your language, such as `Warszawa`.
 
 ## Placeholders
 

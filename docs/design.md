@@ -30,6 +30,15 @@ Home shows the time and whatever is going on right now.
 
 Home changes only when something happens: a track, a minute, a card. Nothing on it moves by itself.
 
+## First start
+
+Five short steps: language, Wi-Fi, the time when there is no network, time zone, and the keys. Esc goes back one step. Until the last step is done, the next start begins again with the first.
+
+- The first screen greets in large type over the list of languages.
+- A network is optional. With one, the time is set from it and the time step is skipped.
+- The zone is guessed from the language and found by typing a city.
+- Every screen is translated, and the same choices are in Settings later.
+
 ## Wordmark
 
 The logo is the name, **CardOS**, set in Inter SemiBold with −3% tracking. There is no symbol. Use the files in [`brand/`](../brand/) instead of typing it, and only in white on black or black on white.
@@ -67,6 +76,7 @@ Inter for the interface, Atkinson Hyperlegible Mono for the terminal. Both are u
 | Role | Size | Weight |
 | --- | --- | --- |
 | Clock | 62 px, 44 px next to a live card | 600 |
+| Greeting on the first start | 52 px | 600 |
 | Screen title | 19 px | 700 |
 | Selected app name | 17 px | 600 |
 | Row | 15 px | 500, 600 when selected |

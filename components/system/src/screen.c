@@ -4,12 +4,15 @@
 #include <string.h>
 #include <sys/time.h>
 
+#include "board/audio.h"
 #include "board/battery.h"
 #include "board/button.h"
 #include "board/keyboard.h"
 #include "board/panel.h"
+#include "cardos/files.h"
 #include "esp_heap_caps.h"
 #include "esp_log.h"
+#include "esp_system.h"
 #include "esp_task_wdt.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
@@ -18,8 +21,10 @@
 #include "system/apps.h"
 #include "system/keymap.h"
 #include "system/run.h"
+#include "system/services.h"
 #include "system/settings.h"
 #include "system/slots.h"
+#include "text.h"
 #include "ui/boot.h"
 #include "values.h"
 
@@ -30,8 +35,7 @@
 #define CLOSE_US   (1000 * 1000LL) /* and this long to close. */
 #define QUIET_US   (100 * 1000LL)  /* Saved values are written when the app will not draw sooner. */
 #define WATCH_US   (2000 * 1000LL) /* The watchdog hears from this task at least this often. */
-#define DAY        86400
-#define FIRST_DAY  1767225600LL /* 1 January 2026, for a time without a date. */
+#define FIRST_DAY  1767225600LL    /* Before 1 January 2026 the clock has not been set. */
 
 enum { STACK = 8192, PRIORITY = 5, CORE = 1, QUEUE = 8 };
 
@@ -40,8 +44,11 @@ static __attribute__((aligned(4))) uint8_t white[GFX_STRIDE_WHITE4(GFX_W) * GFX_
 static shell_t shell;
 static keymap_t keys;
 static settings_t stored;
+static link_t link = {.wifi.connected = -1, .bluetooth.connected = -1, .card_free = LINK_NO_CARD};
 static QueueHandle_t typed;
 static int reopen = -1; /* The app that stopped working, while its dialog is open. */
+static int64_t awake;   /* The last key. */
+static bool dark;
 
 /* The app in front. The screen task asks it for one call at a time and stays with the keys and
  * G0 meanwhile. */
@@ -77,21 +84,14 @@ static void send(const gfx_scene_t *scene, int x0, int x1)
     }
 }
 
-/* The clock of the system goes on through a restart. A loss of power sends it back to 1970, which
- * says that nobody has set it. */
-static int32_t clock_seconds(void)
+/* The clock of the system holds UTC and goes on through a restart. A loss of power sends it back
+ * to 1970, which says that nobody has set it. */
+static int64_t clock_utc(void)
 {
     struct timeval now;
     gettimeofday(&now, NULL);
-    return now.tv_sec < FIRST_DAY ? SHELL_TIME_UNKNOWN : (int32_t)(now.tv_sec % DAY);
-}
-
-static void set_clock(int32_t seconds)
-{
-    struct timeval now;
-    gettimeofday(&now, NULL);
-    time_t day = now.tv_sec < FIRST_DAY ? FIRST_DAY : now.tv_sec - now.tv_sec % DAY;
-    settimeofday(&(struct timeval){.tv_sec = day + seconds}, NULL);
+    return now.tv_sec < FIRST_DAY ? SHELL_TIME_UNKNOWN
+                                  : (int64_t)now.tv_sec * 1000000 + now.tv_usec;
 }
 
 /* --- The app in front --- */
@@ -119,10 +119,12 @@ static void paint(void)
 
 static void ask(void)
 {
-    static char title[48];
-    snprintf(title, sizeof title, "%s does not answer", app.name);
-    app.dialog = (ui_dialog_t){
-        title, "Wait for it, or close it and lose what it has not saved.", {"Wait", "Close"}, 1};
+    static char title[64];
+    const char *l = stored.language;
+    app.dialog = (ui_dialog_t){text_not_answering(l, title, sizeof title, app.name),
+                               text_in(l, TEXT_NOT_ANSWERING_BODY),
+                               {text_in(l, TEXT_WAIT), text_in(l, TEXT_CLOSE)},
+                               1};
     app.asking = true;
     ESP_LOGW(TAG, "%s does not answer", app.name);
     paint();
@@ -144,21 +146,21 @@ static void end(void)
 
 static void refuse(const os_package_t *p, run_start_t why)
 {
-    static char title[64], body[80];
+    static char title[64], body[112];
+    const char *l = stored.language;
     if (why == RUN_TOO_NEW) {
-        snprintf(title, sizeof title, "%s needs a newer CardOS", p->name);
-        snprintf(body, sizeof body, "Update CardOS to open it.");
+        snprintf(title, sizeof title, "%s", text_in(l, TEXT_TOO_NEW));
+        text_too_new_body(l, body, sizeof body, p->name);
     } else if (why == RUN_TOO_OLD) {
-        snprintf(title, sizeof title, "%s needs an update", p->name);
-        snprintf(body, sizeof body, "It was made for an older CardOS.");
+        snprintf(title, sizeof title, "%s", text_in(l, TEXT_TOO_OLD));
+        text_too_old_body(l, body, sizeof body, p->name);
     } else {
-        snprintf(title, sizeof title, "%s does not fit", p->name);
-        snprintf(body, sizeof body, "It needs %lu KB of memory in one piece, and %u KB are free.",
-                 (unsigned long)(run_need(p) + 1023) / 1024,
-                 heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL) / 1024);
+        text_no_room(l, title, sizeof title, p->name);
+        text_no_room_body(l, body, sizeof body, (int)((run_need(p) + 1023) / 1024),
+                          (int)(heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL) / 1024));
     }
     ESP_LOGW(TAG, "%s", title);
-    shell_refuse(&shell, &(ui_dialog_t){title, body, {"OK", NULL}, 0});
+    shell_refuse(&shell, &(ui_dialog_t){title, body, {text_in(l, TEXT_OK), NULL}, 0});
 }
 
 static void begin(run_call_t call, int64_t now)
@@ -274,11 +276,28 @@ static void answer(os_key_t key, int64_t now)
 
 /* --- Everything around it --- */
 
+static void carry_out(int64_t now);
+
+/* The screen goes dark after a while without a key, and the key that lights it does nothing else.
+ */
+static bool light(int64_t now)
+{
+    awake = now;
+    if (!dark)
+        return false;
+    dark = false;
+    panel_backlight(shell_backlight(&shell));
+    return true;
+}
+
 static void deliver(os_key_t key, int64_t now)
 {
-    if (app.index < 0)
+    if (light(now) && key.kind == OS_PRESS)
+        return;
+    if (app.index < 0) {
         shell_key(&shell, key, now);
-    else if (app.asking)
+        carry_out(now);
+    } else if (app.asking)
         answer(key, now);
     else if (app.waiting < QUEUE)
         app.keys[app.waiting++] = key;
@@ -286,17 +305,20 @@ static void deliver(os_key_t key, int64_t now)
 
 static void stopped(void)
 {
-    static char id[16], title[48];
+    static char id[16], title[64];
+    const char *l = stored.language;
     if (!run_crashed(id))
         return;
     id[sizeof id - 1] = 0;
     reopen = catalog_find(apps_catalog(), id);
     if (reopen < 0)
         return;
-    snprintf(title, sizeof title, "%s stopped working", catalog_app(apps_catalog(), reopen)->name);
+    text_stopped(l, title, sizeof title, catalog_app(apps_catalog(), reopen)->name);
     ESP_LOGW(TAG, "%s", title);
-    shell_refuse(&shell,
-                 &(ui_dialog_t){title, "Anything unsaved is lost.", {"Close", "Reopen"}, 1});
+    shell_refuse(&shell, &(ui_dialog_t){title,
+                                        text_in(l, TEXT_STOPPED_BODY),
+                                        {text_in(l, TEXT_CLOSE), text_in(l, TEXT_REOPEN)},
+                                        1});
 }
 
 static void carry_out(int64_t now)
@@ -310,14 +332,38 @@ static void carry_out(int64_t now)
             open_app(reopen, now);
         reopen = -1;
     }
-    unsigned changes = shell_changes(&shell);
-    if (changes & SHELL_BRIGHTNESS) {
+    if (shell_changed(&shell)) {
+        stored = shell.settings;
         panel_backlight(shell_backlight(&shell));
-        stored.brightness = shell.brightness;
+        audio_volume(stored.volume);
         settings_save(&stored, now);
     }
-    if (changes & SHELL_CLOCK)
-        set_clock(shell_seconds(&shell, now));
+    /* Without radios only the clock and erasing are carried out. */
+    link_request_t r;
+    while (shell_request(&shell, &r)) {
+        if (r.ask == LINK_CLOCK) {
+            settimeofday(&(struct timeval){.tv_sec = (time_t)r.utc}, NULL);
+        } else if (r.ask == LINK_ERASE) {
+            settings_erase();
+            esp_restart();
+        }
+        memset(r.password, 0, sizeof r.password);
+    }
+    keys.typing = shell_typing(&shell);
+}
+
+/* What This device shows: room for apps, and the card. Looking for a card takes a while, so only
+ * as settings open. */
+static void storage(void)
+{
+    const catalog_t *c = apps_catalog();
+    uint32_t used = 0, free_kb, total_kb;
+    for (int i = 0; i < c->count; i++)
+        used += (catalog_app(c, i)->size + OS_APP_PAGE - 1) / OS_APP_PAGE;
+    link.flash_free = (int32_t)((c->pages - used) * (OS_APP_PAGE / 1024));
+    link.card_free = os_space(&free_kb, &total_kb) ? (int32_t)free_kb : LINK_NO_CARD;
+    files_end();
+    shell_link(&shell);
 }
 
 static void run(void *config)
@@ -330,9 +376,13 @@ static void run(void *config)
     send(&scene, 0, GFX_W);
 
     settings_load(&stored);
-    shell_start(&shell, config, stored.brightness);
+    static shell_config_t c;
+    c = *(const shell_config_t *)config;
+    c.link = &link;
+    shell_start(&shell, &c, &stored);
     panel_backlight(shell_backlight(&shell));
-    shell_time(&shell, clock_seconds(), esp_timer_get_time());
+    audio_volume(stored.volume);
+    shell_time(&shell, clock_utc(), esp_timer_get_time());
     keyboard_start();
     button_start();
     battery_start();
@@ -342,18 +392,35 @@ static void run(void *config)
 
     int64_t battery_at = 0, pressed = -1; /* When G0 went down, INT64_MAX once it has acted. */
     bool confirmed = false;
+    uint8_t screen = SHELL_HOME;
+    awake = esp_timer_get_time();
     for (;;) {
         esp_task_wdt_reset();
         int64_t now = esp_timer_get_time(), wake = now + WATCH_US;
         if (now >= battery_at) {
             shell_status(&shell, battery_percent(), 0);
+            shell_time(&shell, clock_utc(), now);
             battery_at = now + BATTERY_US;
+        }
+        if (shell.screen != screen) {
+            screen = shell.screen;
+            if (screen == SHELL_SETTINGS)
+                storage();
+        }
+        int64_t off = shell_screen_off(&shell);
+        if (!dark && now - awake >= off) {
+            panel_backlight(0);
+            dark = true;
+        } else if (!dark && off != INT64_MAX) {
+            wake = earliest(wake, awake + off);
         }
         bool down = button_down();
         if (!down)
             pressed = -1;
         else if (pressed < 0)
             pressed = now;
+        if (down)
+            light(now);
         if (down && pressed != INT64_MAX) {
             if (now < pressed + HOLD_US) {
                 wake = pressed + HOLD_US;

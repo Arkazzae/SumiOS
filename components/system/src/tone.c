@@ -35,8 +35,8 @@ static void run(void *unused)
             synth_tone(&synth, t.hz, t.ms);
             if (!on && !synth.left)
                 continue;
-            if (!on)
-                audio_start();
+            if (!on && !audio_start())
+                continue;
             on = true;
         } else if (!sounding) {
             audio_stop();

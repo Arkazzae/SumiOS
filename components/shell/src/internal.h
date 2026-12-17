@@ -1,0 +1,144 @@
+/* What the screens of the shell share. Each screen is in a file of its own. */
+#pragma once
+
+#include <string.h>
+
+#include "find.h"
+#include "shell/cities.h"
+#include "shell/shell.h"
+#include "text.h"
+#include "ui/list.h"
+
+#define MINUTE_US (60 * 1000000LL)
+
+enum { VISIBLE_ROWS = 4 };
+
+/* Pages of settings. The first start shows some of them too. */
+enum {
+    PAGE_MAIN,
+    PAGE_WIFI,
+    PAGE_BLUETOOTH,
+    PAGE_TIME,
+    PAGE_LANGUAGE,
+    PAGE_DEVICE,
+    PAGE_NETWORKS,
+    PAGE_ZONES
+};
+
+/* What Enter, Left and Right do on a row. */
+enum { KIND_PAGE, KIND_SWITCH, KIND_STEPS, KIND_ACTION, KIND_VALUE };
+
+/* What a row is. The rows of the main page come first, in their order there. */
+enum {
+    ROW_WIFI,
+    ROW_BLUETOOTH,
+    ROW_BRIGHTNESS,
+    ROW_VOLUME,
+    ROW_SCREEN_OFF,
+    ROW_TIME,
+    ROW_LANGUAGE,
+    ROW_DEVICE,
+    ROWS_MAIN,
+    ROW_WIFI_SWITCH = ROWS_MAIN,
+    ROW_KNOWN,
+    ROW_ADD,
+    ROW_BLUETOOTH_SWITCH,
+    ROW_PAIRED,
+    ROW_PAIR,
+    ROW_AUTOMATIC,
+    ROW_SYNC,
+    ROW_CLOCK,
+    ROW_ZONE,
+    ROW_CLOCK_24,
+    ROW_LANGUAGE_CODE,
+    ROW_BATTERY,
+    ROW_FREE,
+    ROW_CARD,
+    ROW_VERSION,
+    ROW_ERASE,
+    ROW_LOOKING,
+    ROW_NETWORK,
+    ROW_OTHER,
+    ROW_WITHOUT,
+    ROW_CITY,
+};
+
+/* Editors over a page. */
+enum { EDIT_NONE, EDIT_PASSWORD, EDIT_NAME, EDIT_CLOCK, EDIT_PAIRING };
+
+/* Steps of the first start. */
+enum { STEP_LANGUAGE, STEP_NETWORKS, STEP_PASSWORD, STEP_CLOCK, STEP_ZONE, STEP_KEYS };
+
+/* The shell's own dialogs. */
+enum { ASK_NONE, ASK_NETWORK, ASK_DEVICE, ASK_ERASE };
+
+/* How the list of networks keeps its selection when it changes. */
+enum { KEEP_FIRST, KEEP_NETWORK, KEEP_LAST };
+
+typedef struct {
+    ui_row_t row;
+    uint8_t kind, what, arg; /* `arg`: a page to open, or which network, language or city. */
+    char value[24];
+    char name[LINK_NAME_MAX + 1];
+} item_t;
+
+/* shell.c */
+int clamp(int v, int lo, int hi);
+const char *say(const shell_t *sh, text_t id);
+void redraw(shell_t *sh);
+void go(shell_t *sh, shell_screen_t screen);
+void ask(shell_t *sh, link_ask_t what);
+void change(shell_t *sh);
+ui_status_t status(const shell_t *sh, const char *left);
+int32_t local_minutes(const shell_t *sh, int64_t at);
+const char *clock_text(const shell_t *sh, char out[9], int minutes);
+const char *city_time(const shell_t *sh, char out[9], int city, int64_t at);
+bool type_into(char *text, uint8_t *len, int max, os_key_t key);
+void wipe(shell_t *sh);
+bool same_name(const link_name_t *a, const link_name_t *b);
+const char *name_text(char out[LINK_NAME_MAX + 1], const link_name_t *name);
+/* A paired device by its name, or by its place when it has none. */
+const char *device_text(const shell_t *sh, char out[LINK_NAME_MAX + 1], int device);
+
+/* search.c */
+void start_search(shell_t *sh, os_key_t key, bool cities);
+void search_key(shell_t *sh, os_key_t key, int64_t now);
+void draw_search(const shell_t *sh, gfx_surface_t *s, int64_t at);
+int item_count(const shell_t *sh);
+
+/* settings.c */
+text_t row_text(int what);
+const gfx_icon_t *row_icon(int what);
+bool item(const shell_t *sh, int page, int i, item_t *it, int64_t at);
+int items(const shell_t *sh, int page);
+void open_page(shell_t *sh, int page, int row);
+void open_row(shell_t *sh, int what);
+void page_back(shell_t *sh);
+void page_key(shell_t *sh, os_key_t key, int64_t now);
+void page_link(shell_t *sh);
+void choose_city(shell_t *sh, int city, int64_t now);
+void answer_dialog(shell_t *sh, int choice);
+void draw_page(const shell_t *sh, gfx_surface_t *s, int64_t at);
+
+/* editors.c */
+void open_editor(shell_t *sh, int edit, int64_t now);
+void set_clock(shell_t *sh, int32_t local, int64_t now);
+void editor_key(shell_t *sh, os_key_t key, int64_t now);
+void editor_link(shell_t *sh);
+void draw_editor(const shell_t *sh, gfx_surface_t *s);
+
+/* setup.c */
+void setup_start(shell_t *sh);
+void setup_next(shell_t *sh);
+void setup_back(shell_t *sh);
+void setup_key(shell_t *sh, os_key_t key, int64_t now);
+void draw_step_page(const shell_t *sh, gfx_surface_t *s, ui_list_t *list, ui_row_t *selected,
+                    int64_t at);
+void draw_setup(const shell_t *sh, gfx_surface_t *s, int64_t at);
+
+/* home.c */
+void home_key(shell_t *sh, os_key_t key);
+void launcher_key(shell_t *sh, os_key_t key, int64_t now);
+void choose_app(shell_t *sh, int app);
+void draw_home(const shell_t *sh, gfx_surface_t *s, int64_t at);
+void draw_launcher(const shell_t *sh, gfx_surface_t *s, int64_t at);

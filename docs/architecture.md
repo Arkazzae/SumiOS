@@ -15,7 +15,7 @@ CardOS is written in C on ESP-IDF 6.1, Espressif's SDK. FreeRTOS, Wi-Fi, Bluetoo
 | `components/gfx/` | Surfaces, drawing, text, layers and streaming; assembly for the hot loops |
 | `components/audio/` | Decoding music: MP3, see [audio.md](audio.md) |
 | `components/ui/` | System look: focus, lists, dialogs, text fields, motion |
-| `components/shell/` | Home, launcher, search and settings as one state machine, without the device |
+| `components/shell/` | First start, home, launcher, search and settings as one state machine, without the device |
 | `components/system/` | App lifecycle, input, settings, storage, network, power, updates |
 | `sdk/` | The app interface: the only headers an app may include |
 | `apps/<name>/` | One folder per official app |
@@ -98,6 +98,8 @@ RAM is the scarcest thing on this device: 512 KB, with no way to add more. With 
 **Wi-Fi** is for the store, updates, the time and apps that fetch something. It knows up to eight networks and takes the strongest. Once a day, while the device is in use, it connects on its own to set the clock and to look for a system update. After the battery was empty the clock is unknown, so then it connects at the start.
 
 **Bluetooth** is for being a keyboard, a mouse or a remote for another device. The chip has Bluetooth LE only, so ordinary Bluetooth headphones and speakers cannot work. The radio is on while the app that uses it is open, and while pairing. Pairing needs the code from the screen, and up to four devices are remembered.
+
+**Time.** The clock keeps UTC. The zone is one of 85 cities, each with its offset and summer time rule, in [`components/shell/src/cities.c`](../components/shell/src/cities.c). A local time that is skipped when clocks go forward is read as an hour earlier, and one that comes twice as the second. Without Wi-Fi the time is set by hand in Settings.
 
 **Passwords and keys are stored readable.** Encrypting them would need a permanent change to the chip, which CardOS never makes. Every app can read them, see [apps.md](apps.md).
 

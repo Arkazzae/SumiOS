@@ -168,13 +168,13 @@ static void searches(void)
 }
 
 static const ui_row_t settings_rows[] = {
-    {&gfx_icon_wifi, "Wi-Fi", "Home", UI_NO_SWITCH},
-    {&gfx_icon_bluetooth, "Bluetooth", "Off", UI_NO_SWITCH},
-    {&gfx_icon_moon, "Display", "70%", UI_NO_SWITCH},
-    {&gfx_icon_sound, "Sound", "62", UI_NO_SWITCH},
-    {&gfx_icon_lock, "Lock with a code after the screen turns off", NULL, UI_SWITCH_ON},
-    {&gfx_icon_mute, "Silent", NULL, UI_SWITCH_OFF},
-    {NULL, "Without an icon", "A long value that is cut", UI_NO_SWITCH},
+    {&gfx_icon_wifi, "Wi-Fi", "Home", UI_NO_SWITCH, 0, false},
+    {&gfx_icon_bluetooth, "Bluetooth", "Off", UI_NO_SWITCH, 0, false},
+    {&gfx_icon_moon, "Display", "70%", UI_NO_SWITCH, 0, false},
+    {&gfx_icon_sound, "Sound", "62", UI_NO_SWITCH, 0, false},
+    {&gfx_icon_lock, "Lock with a code after the screen turns off", NULL, UI_SWITCH_ON, 0, false},
+    {&gfx_icon_mute, "Silent", NULL, UI_SWITCH_OFF, 0, false},
+    {NULL, "Without an icon", "A long value that is cut", UI_NO_SWITCH, 0, false},
 };
 
 static void settings(gfx_surface_t *s, int selected, ui_frac_t scroll)

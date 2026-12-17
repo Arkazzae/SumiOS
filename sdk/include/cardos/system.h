@@ -37,6 +37,17 @@ bool os_time(os_time_t *out);
 /* The language of the device: two letters, such as "pl". It stays the same while an app is open. */
 const char *os_language(void);
 
+/* Cities to show the time of. A city keeps its number in every version of the system, so an app can
+ * save it. The name is in the language of the device, and NULL past the last city. */
+const char *os_city_name(int city);
+
+/* Minutes ahead of UTC in the city at `utc`, in seconds since 1970, summer time included. */
+int os_city_offset(int city, int64_t utc);
+
+/* The first city from `from` on whose name starts with `typed`, ignoring case and marks. The
+ * English name counts too. -1 when there is none. */
+int os_city_find(const char *typed, int from);
+
 /* Small values that survive closing the app and turning the device off, such as a high score. Every
  * app has its own. Names have 1 to 15 characters, values up to 1024 bytes. Use the card for more.
  */

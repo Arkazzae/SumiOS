@@ -3,35 +3,134 @@
 #include <string.h>
 
 #include "gfx/assets.h"
+#include "gfx/font.h"
 #include "test.h"
 #include "text.h"
 #include "ui/theme.h"
 
 /* Where a text is shown, with the room in pixels from components/ui/src. */
 typedef enum {
-    TITLE,  /* list.c, the title of the list. */
-    ROW,    /* list.c, a row with its value at the right. */
-    FOUND,  /* A row that is also a result in search.c. */
+    TITLE,  /* list.c and setup.c, the title of a screen. */
+    MAIN,   /* list.c, a row with an icon and its value at the right. */
+    FOUND,  /* A row of the main page that is also a result in search.c. */
+    ROW,    /* list.c, a row without an icon. */
     VALUE,  /* list.c, the value of a row. */
     KIND,   /* search.c, what a result is. */
-    LINE,   /* search.c, the line above the results. */
+    LINE,   /* search.c and setup.c, a line of text across the screen. */
     NOTICE, /* home.c, the line below the clock. */
+    HINT,   /* setup.c, in an empty field. */
+    KEY,    /* setup.c, what a key does. */
+    BUTTON, /* setup.c, the button at the bottom. */
+    CHOICE, /* dialog.c, a button of a dialog with two. */
+    MONTH,  /* setup.c, the month in the row of the date. */
+    HELLO,  /* list.c, the big word of the first start. */
+    TEXT,   /* Not shown on its own: a dialog's title or body, checked in test_dialogs. */
 } place_t;
 
+enum { NONE = -1, SWITCH = -2, TIME = -3, NOT_SET_OR_TIME = -4, PERCENT = -5, CHOSEN = -6 };
+
+/* Values: a text_t, or one of the kinds above. */
 static const struct {
     text_t id;
     place_t place;
-    const char
-        *value; /* The widest value next to a row. NULL: the time or the text TEXT_NOT_SET. */
+    int value;
 } places[] = {
-    {TEXT_LANGUAGE, ROW, ""}, /* The list of languages. */
-    {TEXT_SETTINGS, TITLE, NULL},      {TEXT_BRIGHTNESS, FOUND, "100%"},
-    {TEXT_TIME, FOUND, NULL},          {TEXT_BATTERY, FOUND, "100%"},
-    {TEXT_VERSION, FOUND, "10.10.10"}, {TEXT_SET_HOURS, ROW, "23:59"},
-    {TEXT_SET_MINUTES, ROW, "23:59"},  {TEXT_NOT_SET, VALUE, NULL},
-    {TEXT_SET_THE_TIME, NOTICE, NULL}, {TEXT_APP, KIND, NULL},
-    {TEXT_SETTING, KIND, NULL},        {TEXT_NO_RESULTS, LINE, NULL},
-    {TEXT_DID_YOU_MEAN, LINE, NULL},
+    {TEXT_LANGUAGE, ROW, NONE},
+    {TEXT_HELLO, HELLO, NONE},
+    {TEXT_COUNTRY, TEXT, NONE},
+    {TEXT_SETTINGS, TITLE, NONE},
+    {TEXT_WIFI, MAIN, CHOSEN},
+    {TEXT_BLUETOOTH, MAIN, CHOSEN},
+    {TEXT_BRIGHTNESS, FOUND, PERCENT},
+    {TEXT_VOLUME, FOUND, PERCENT},
+    {TEXT_SCREEN_OFF, FOUND, CHOSEN},
+    {TEXT_TIME, FOUND, NOT_SET_OR_TIME},
+    {TEXT_LANGUAGE_TITLE, FOUND, CHOSEN},
+    {TEXT_THIS_DEVICE, FOUND, PERCENT},
+    {TEXT_WIFI_ON, VALUE, NONE},
+    {TEXT_WIFI_OFF, VALUE, NONE},
+    {TEXT_BLUETOOTH_OFF, VALUE, NONE},
+    {TEXT_NEVER, VALUE, NONE},
+    {TEXT_NOT_SET, VALUE, NONE},
+    {TEXT_CONNECTED, VALUE, NONE},
+    {TEXT_SAVED, VALUE, NONE},
+    {TEXT_PAIRED, VALUE, NONE},
+    {TEXT_ADD_NETWORK, TITLE, NONE},
+    {TEXT_OTHER_NETWORK, TITLE, NONE},
+    {TEXT_LOOKING, ROW, NONE},
+    {TEXT_WITHOUT_WIFI, ROW, NONE},
+    {TEXT_FORGET, CHOICE, NONE},
+    {TEXT_CONNECT, CHOICE, NONE},
+    {TEXT_PASSWORD, HINT, NONE},
+    {TEXT_NETWORK_NAME, HINT, NONE},
+    {TEXT_ENTER_CONNECTS, LINE, NONE},
+    {TEXT_ENTER_GOES_ON, LINE, NONE},
+    {TEXT_ESC_TO_LIST, LINE, NONE},
+    {TEXT_CONNECTING, LINE, NONE},
+    {TEXT_ESC_STOPS, LINE, NONE},
+    {TEXT_WRONG_PASSWORD, LINE, NONE},
+    {TEXT_FIX_IT, LINE, NONE},
+    {TEXT_OUT_OF_REACH, LINE, NONE},
+    {TEXT_NO_ADDRESS, LINE, NONE},
+    {TEXT_NO_MEMORY, LINE, NONE},
+    {TEXT_WIFI_IS_OFF, LINE, NONE},
+    {TEXT_TRY_AGAIN, LINE, NONE},
+    {TEXT_ZONE, ROW, CHOSEN},
+    {TEXT_ZONE_TITLE, TITLE, NONE},
+    {TEXT_SET_TIME, TITLE, NONE},
+    {TEXT_DATE_AND_TIME, ROW, NOT_SET_OR_TIME},
+    {TEXT_AUTOMATIC, ROW, SWITCH},
+    {TEXT_SYNC_NOW, ROW, CHOSEN},
+    {TEXT_SYNCED_YESTERDAY, VALUE, NONE},
+    {TEXT_CLOCK_24, ROW, SWITCH},
+    {TEXT_MONTH_1, MONTH, NONE},
+    {TEXT_MONTH_2, MONTH, NONE},
+    {TEXT_MONTH_3, MONTH, NONE},
+    {TEXT_MONTH_4, MONTH, NONE},
+    {TEXT_MONTH_5, MONTH, NONE},
+    {TEXT_MONTH_6, MONTH, NONE},
+    {TEXT_MONTH_7, MONTH, NONE},
+    {TEXT_MONTH_8, MONTH, NONE},
+    {TEXT_MONTH_9, MONTH, NONE},
+    {TEXT_MONTH_10, MONTH, NONE},
+    {TEXT_MONTH_11, MONTH, NONE},
+    {TEXT_MONTH_12, MONTH, NONE},
+    {TEXT_GOOD_TO_KNOW, TITLE, NONE},
+    {TEXT_KEY_HOME, KEY, NONE},
+    {TEXT_KEY_BACK, KEY, NONE},
+    {TEXT_KEY_SEARCH, KEY, NONE},
+    {TEXT_START, BUTTON, NONE},
+    {TEXT_ENTER, VALUE, NONE},
+    {TEXT_PAIR_DEVICE, TITLE, NONE},
+    {TEXT_TYPE_CODE, LINE, NONE},
+    {TEXT_ESC_STOPS_PAIRING, LINE, NONE},
+    {TEXT_BLUETOOTH_NO_MEMORY, LINE, NONE},
+    {TEXT_BLUETOOTH_IS_OFF, LINE, NONE},
+    {TEXT_DEVICES_FULL, LINE, NONE},
+    {TEXT_FORGET_ONE, LINE, NONE},
+    {TEXT_BATTERY, ROW, PERCENT},
+    {TEXT_FREE_MEMORY, ROW, CHOSEN},
+    {TEXT_MEMORY_CARD, ROW, CHOSEN},
+    {TEXT_NO_CARD, VALUE, NONE},
+    {TEXT_VERSION, ROW, CHOSEN},
+    {TEXT_ERASE, ROW, NONE},
+    {TEXT_ERASE_TITLE, TEXT, NONE},
+    {TEXT_ERASE_BODY, TEXT, NONE},
+    {TEXT_KEEP, CHOICE, NONE},
+    {TEXT_ERASE_BUTTON, CHOICE, NONE},
+    {TEXT_SET_THE_TIME, NOTICE, NONE},
+    {TEXT_APP, KIND, NONE},
+    {TEXT_SETTING, KIND, NONE},
+    {TEXT_NO_RESULTS, LINE, NONE},
+    {TEXT_DID_YOU_MEAN, LINE, NONE},
+    {TEXT_NOT_ANSWERING_BODY, TEXT, NONE},
+    {TEXT_WAIT, CHOICE, NONE},
+    {TEXT_CLOSE, CHOICE, NONE},
+    {TEXT_STOPPED_BODY, TEXT, NONE},
+    {TEXT_REOPEN, CHOICE, NONE},
+    {TEXT_TOO_NEW, TEXT, NONE},
+    {TEXT_TOO_OLD, TEXT, NONE},
+    {TEXT_OK, CHOICE, NONE},
 };
 
 static int width(const gfx_font_t *font, const char *s)
@@ -53,35 +152,193 @@ static void fits(const char *language, const char *s, const gfx_font_t *font, in
     }
 }
 
-static void fit(const char *language, int i)
+/* The widest value that the row of `id` shows that is not chosen from texts elsewhere. */
+static int chosen(const char *l, text_t id)
 {
-    const char *s = text_in(language, places[i].id);
-    const char *value = places[i].value;
-    int used = value ? width(UI_FONT_VALUE, value)
-                     : max(width(UI_FONT_VALUE, "23:59"),
-                           width(UI_FONT_VALUE, text_in(language, TEXT_NOT_SET)));
+    char a[40], b[48];
+    switch (id) {
+    case TEXT_WIFI:
+        return max(width(UI_FONT_VALUE, text_in(l, TEXT_WIFI_OFF)),
+                   width(UI_FONT_VALUE, text_in(l, TEXT_WIFI_ON)));
+    case TEXT_BLUETOOTH: {
+        int w = width(UI_FONT_VALUE, text_in(l, TEXT_BLUETOOTH_OFF));
+        for (int n = 0; n <= 4; n++)
+            w = max(w, width(UI_FONT_VALUE, text_devices(l, a, sizeof a, n)));
+        return w;
+    }
+    case TEXT_SCREEN_OFF: {
+        int w = max(width(UI_FONT_VALUE, text_seconds(l, a, sizeof a, 30)),
+                    width(UI_FONT_VALUE, text_in(l, TEXT_NEVER)));
+        for (int n = 1; n <= 5; n++)
+            w = max(w, width(UI_FONT_VALUE, text_minutes(l, a, sizeof a, n)));
+        return w;
+    }
+    case TEXT_SYNC_NOW: {
+        int w = max(width(UI_FONT_VALUE, text_synced_today(l, a, sizeof a, "23:59")),
+                    width(UI_FONT_VALUE, text_in(l, TEXT_SYNCED_YESTERDAY)));
+        for (int n = 2; n <= 99; n++)
+            w = max(w, width(UI_FONT_VALUE, text_synced_days(l, a, sizeof a, n)));
+        return max(w, width(UI_FONT_VALUE, text_in(l, TEXT_NEVER)));
+    }
+    case TEXT_FREE_MEMORY:
+        return max(width(UI_FONT_VALUE, text_size_mb(l, a, sizeof a, 9, 9)),
+                   width(UI_FONT_VALUE, text_size_mb_whole(l, a, sizeof a, 999)));
+    case TEXT_MEMORY_CARD: {
+        int w = width(UI_FONT_VALUE, text_in(l, TEXT_NO_CARD));
+        const char *sizes[] = {text_size_kb(l, b, sizeof b, 999), text_size_mb(l, b + 16, 16, 9, 9),
+                               text_size_mb_whole(l, b + 32, 8, 999),
+                               text_size_gb(l, b + 40, 8, 999)};
+        for (int i = 0; i < 4; i++)
+            w = max(w, width(UI_FONT_VALUE, text_space_free(l, a, sizeof a, sizes[i])));
+        return w;
+    }
+    case TEXT_VERSION:
+        return width(UI_FONT_VALUE, "10.10.10");
+    default: { /* The name of a language, or a city, which the value cuts at 100 px. */
+        int w = 0;
+        for (int k = 0; k < TEXT_LANGUAGES; k++)
+            w = max(w, width(UI_FONT_VALUE, text_in(text_codes[k], TEXT_LANGUAGE)));
+        return id == TEXT_ZONE ? 100 : w;
+    }
+    }
+}
+
+static int used(const char *l, int i)
+{
+    switch (places[i].value) {
+    case NONE:
+        return 0;
+    case SWITCH:
+        return 24;
+    case TIME:
+        return width(UI_FONT_VALUE, "23:59");
+    case NOT_SET_OR_TIME:
+        return max(width(UI_FONT_VALUE, "23:59"), width(UI_FONT_VALUE, text_in(l, TEXT_NOT_SET)));
+    case PERCENT:
+        return width(UI_FONT_VALUE, "100%");
+    default:
+        return chosen(l, places[i].id);
+    }
+}
+
+static void fit(const char *l, int i)
+{
+    const char *s = text_in(l, places[i].id);
+    int u = used(l, i);
+    if (u > 100)
+        printf("%s: the value of %d is %d px wide\n", l, places[i].id, u);
+    CHECK(u <= 100);
     switch (places[i].place) {
     case TITLE:
-        fits(language, s, UI_FONT_TITLE, 180);
+        fits(l, s, UI_FONT_TITLE, 180);
         break;
     case FOUND:
-        fits(language, s, UI_FONT_ROW_FOCUS,
-             173 - width(UI_FONT_VALUE, text_in(language, TEXT_SETTING)));
+        fits(l, s, UI_FONT_ROW_FOCUS, 173 - width(UI_FONT_VALUE, text_in(l, TEXT_SETTING)));
         /* fall through */
+    case MAIN:
+        fits(l, s, UI_FONT_ROW, 175 - u);
+        fits(l, s, UI_FONT_ROW_FOCUS, 179 - u);
+        break;
     case ROW:
-        fits(language, s, UI_FONT_ROW, 175 - used);
-        fits(language, s, UI_FONT_ROW_FOCUS, 179 - used);
+        fits(l, s, UI_FONT_ROW, 195 - u);
+        fits(l, s, UI_FONT_ROW_FOCUS, 199 - u);
         break;
     case VALUE:
     case KIND:
-        fits(language, s, UI_FONT_VALUE, 96);
+        fits(l, s, UI_FONT_VALUE, 100);
         break;
     case LINE:
-        fits(language, s, UI_FONT_VALUE, 216);
+        fits(l, s, UI_FONT_VALUE, 216);
         break;
     case NOTICE:
-        fits(language, s, UI_FONT_VALUE_STRONG, 216);
+        fits(l, s, UI_FONT_VALUE_STRONG, 216);
         break;
+    case HINT:
+        fits(l, s, UI_FONT_APP, 181);
+        break;
+    case KEY:
+        fits(l, s, UI_FONT_VALUE, 164);
+        break;
+    case BUTTON:
+        fits(l, s, UI_FONT_ROW_FOCUS, 208);
+        break;
+    case CHOICE: /* Two buttons in the narrowest dialog. */
+        fits(l, s, UI_FONT_VALUE_STRONG, (184 - 12 - 16) / 2 - 8);
+        break;
+    case MONTH: /* The row of the date stays inside the screen. */
+        fits(l, s, UI_FONT_ROW_FOCUS, 232 - 40 - 54 - 8 - 16);
+        break;
+    case HELLO:
+        fits(l, s, UI_FONT_HELLO, 220);
+        break;
+    case TEXT:
+        break;
+    }
+}
+
+/* Lines of `body` as ui_dialog wraps it under a title as wide as `title`. More than three are cut.
+ */
+static int dialog_lines(const char *title, const char *body)
+{
+    int w = (width(UI_FONT_APP, title) + 23) & ~1;
+    w = w < 184 ? 184 : w > 232 ? 232 : w;
+    int lines = 0;
+    const char *p = body, *end = body + strlen(body);
+    while (p < end) {
+        size_t n = gfx_text_fit(UI_FONT_VALUE, p, (size_t)(end - p), 0, w - 24);
+        if (p + n < end) {
+            size_t k = n;
+            while (k && p[k] != ' ')
+                k--;
+            n = k ? k : n;
+        }
+        for (p += n; p < end && *p == ' ';)
+            p++;
+        lines++;
+    }
+    return lines;
+}
+
+/* The dialogs of screen.c with the longest name of an app in the repository. A title with a longer
+ * name is cut with an ellipsis. */
+static void test_dialogs(const char *l)
+{
+    static const char app[] = "Calculator";
+    char title[64], body[128];
+    fits(l, text_not_answering(l, title, sizeof title, app), UI_FONT_APP, 210);
+    CHECK(dialog_lines(title, text_in(l, TEXT_NOT_ANSWERING_BODY)) <= 3);
+    fits(l, text_stopped(l, title, sizeof title, app), UI_FONT_APP, 210);
+    CHECK(dialog_lines(title, text_in(l, TEXT_STOPPED_BODY)) <= 3);
+    fits(l, text_in(l, TEXT_TOO_NEW), UI_FONT_APP, 210);
+    CHECK(dialog_lines(text_in(l, TEXT_TOO_NEW), text_too_new_body(l, body, sizeof body, app)) <=
+          3);
+    fits(l, text_in(l, TEXT_TOO_OLD), UI_FONT_APP, 210);
+    CHECK(dialog_lines(text_in(l, TEXT_TOO_OLD), text_too_old_body(l, body, sizeof body, app)) <=
+          3);
+    fits(l, text_no_room(l, title, sizeof title, app), UI_FONT_APP, 210);
+    CHECK(dialog_lines(title, text_no_room_body(l, body, sizeof body, 99999, 99999)) <= 3);
+    fits(l, text_in(l, TEXT_ERASE_TITLE), UI_FONT_APP, 210);
+    CHECK(dialog_lines(text_in(l, TEXT_ERASE_TITLE), text_in(l, TEXT_ERASE_BODY)) <= 3);
+    /* A title with a network or a device: the narrowest dialog keeps its body to three lines. */
+    CHECK(dialog_lines("", text_in(l, TEXT_ERASE_BODY)) <= 3);
+}
+
+/* The big word has every glyph in its own font. */
+static void test_hello(const char *l)
+{
+    const gfx_font_t *f = UI_FONT_HELLO;
+    const char *s = text_in(l, TEXT_HELLO), *end = s + strlen(s);
+    while (s < end) {
+        uint32_t c = gfx_utf8(&s, end);
+        bool found = false;
+        for (int r = 0; r < f->range_count; r++) {
+            const gfx_range_t *range = &f->ranges[r];
+            if (c - range->first < range->count)
+                found = range->glyph + c - range->first != f->missing;
+        }
+        if (!found)
+            printf("%s: the font of the big word has no U+%04X\n", l, (unsigned)c);
+        CHECK(found);
     }
 }
 
@@ -90,6 +347,9 @@ static void test_fit(void)
     bool placed[TEXT_COUNT] = {0};
     for (size_t i = 0; i < sizeof places / sizeof *places; i++)
         placed[places[i].id] = true;
+    /* The cities, as rows of the list of time zones with the time at the right. */
+    for (int id = TEXT_CITY_WARSAW; id < TEXT_COUNT; id++)
+        placed[id] = true;
     for (int id = 0; id < TEXT_COUNT; id++)
         CHECK(placed[id]);
 
@@ -99,9 +359,26 @@ static void test_fit(void)
         CHECK(k < 2 || strcmp(text_codes[k - 1], language) < 0);
         for (size_t i = 0; i < sizeof places / sizeof *places; i++)
             fit(language, (int)i);
+        int time = width(UI_FONT_VALUE, "23:59");
+        for (int id = TEXT_CITY_WARSAW; id < TEXT_COUNT; id++) {
+            fits(language, text_in(language, (text_t)id), UI_FONT_ROW, 195 - time);
+            fits(language, text_in(language, (text_t)id), UI_FONT_ROW_FOCUS, 199 - time);
+        }
         char line[64];
         fits(language, text_battery_low(language, line, sizeof line, 100), UI_FONT_VALUE_STRONG,
              216);
+        fits(language, text_is_it(language, line, sizeof line, "23:59"), UI_FONT_TITLE, 180);
+        /* A paired device without a name, next to its state, and as the title of its dialog. */
+        int state = max(width(UI_FONT_VALUE, text_in(language, TEXT_CONNECTED)),
+                        width(UI_FONT_VALUE, text_in(language, TEXT_PAIRED)));
+        fits(language, text_device(language, line, sizeof line, 4), UI_FONT_ROW_FOCUS, 199 - state);
+        fits(language, line, UI_FONT_APP, 210);
+        /* Two letters of a country, for the first guess of a time zone. */
+        const char *country = text_in(language, TEXT_COUNTRY);
+        CHECK(strlen(country) == 2 && country[0] >= 'A' && country[0] <= 'Z' && country[1] >= 'A' &&
+              country[1] <= 'Z');
+        test_dialogs(language);
+        test_hello(language);
     }
 }
 
@@ -140,6 +417,13 @@ static void test_fill(void)
     CHECK_EQ(out[1], 'x');
     CHECK(!strcmp(text_battery_low("pl", out, 2, 5), "B"));
     CHECK_EQ(out[2], 'x');
+
+    /* Polish plurals, and the decimal comma. */
+    CHECK(!strcmp(text_devices("pl", out, sizeof out, 1), "1 urządzenie"));
+    CHECK(!strcmp(text_devices("pl", out, sizeof out, 3), "3 urządzenia"));
+    CHECK(!strcmp(text_devices("pl", out, sizeof out, 0), "0 urządzeń"));
+    CHECK(!strcmp(text_size_mb("pl", out, sizeof out, 3, 5), "3,5 MB"));
+    CHECK(!strcmp(text_size_mb("en", out, sizeof out, 3, 5), "3.5 MB"));
 }
 
 int main(void)

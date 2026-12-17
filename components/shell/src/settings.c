@@ -1,0 +1,628 @@
+/* The pages of settings. The first start shows the languages, the networks and the time zones. */
+#include "internal.h"
+
+/* The rows of the main page: 8 of 8 bytes. */
+static const struct {
+    uint8_t name; /* A text_t. */
+    uint8_t kind, page;
+    const gfx_icon_t *icon;
+} MAIN[ROWS_MAIN] = {
+    [ROW_WIFI] = {TEXT_WIFI, KIND_PAGE, PAGE_WIFI, &gfx_icon_wifi},
+    [ROW_BLUETOOTH] = {TEXT_BLUETOOTH, KIND_PAGE, PAGE_BLUETOOTH, &gfx_icon_bluetooth},
+    [ROW_BRIGHTNESS] = {TEXT_BRIGHTNESS, KIND_STEPS, 0, &gfx_icon_settings},
+    [ROW_VOLUME] = {TEXT_VOLUME, KIND_STEPS, 0, &gfx_icon_sound},
+    [ROW_SCREEN_OFF] = {TEXT_SCREEN_OFF, KIND_STEPS, 0, &gfx_icon_moon},
+    [ROW_TIME] = {TEXT_TIME, KIND_PAGE, PAGE_TIME, &gfx_icon_clock},
+    [ROW_LANGUAGE] = {TEXT_LANGUAGE_TITLE, KIND_PAGE, PAGE_LANGUAGE, &gfx_icon_text},
+    [ROW_DEVICE] = {TEXT_THIS_DEVICE, KIND_PAGE, PAGE_DEVICE, &gfx_icon_battery},
+};
+
+static const uint8_t TITLES[] = {
+    [PAGE_MAIN] = TEXT_SETTINGS,           [PAGE_WIFI] = TEXT_WIFI,
+    [PAGE_BLUETOOTH] = TEXT_BLUETOOTH,     [PAGE_TIME] = TEXT_TIME,
+    [PAGE_LANGUAGE] = TEXT_LANGUAGE_TITLE, [PAGE_DEVICE] = TEXT_THIS_DEVICE,
+    [PAGE_NETWORKS] = TEXT_ADD_NETWORK,    [PAGE_ZONES] = TEXT_ZONE_TITLE,
+};
+
+text_t row_text(int what)
+{
+    return (text_t)MAIN[what].name;
+}
+
+const gfx_icon_t *row_icon(int what)
+{
+    return MAIN[what].icon;
+}
+
+/* "78%". `out` has room for 5 bytes. */
+static const char *percent(char *out, unsigned v)
+{
+    char *p = out;
+    if (v >= 100)
+        *p++ = (char)('0' + v / 100);
+    if (v >= 10)
+        *p++ = (char)('0' + v / 10 % 10);
+    *p++ = (char)('0' + v % 10);
+    *p++ = '%';
+    *p = 0;
+    return out;
+}
+
+static const char *size(const shell_t *sh, char *out, size_t room, int32_t kb)
+{
+    const char *l = sh->settings.language;
+    /* Never four digits, which do not fit next to a row. */
+    if (kb < 1000)
+        return text_size_kb(l, out, room, kb);
+    if (kb < 10 * 1024) {
+        int tenths = kb * 10 / 1024;
+        return text_size_mb(l, out, room, tenths / 10, tenths % 10);
+    }
+    if (kb < 1000 * 1024)
+        return text_size_mb_whole(l, out, room, kb / 1024);
+    return text_size_gb(l, out, room, (kb + 512 * 1024) / (1024 * 1024));
+}
+
+/* When the network last set the clock. */
+static const char *synced(const shell_t *sh, char *out, size_t room, int64_t at)
+{
+    char time[9];
+    const char *l = sh->settings.language;
+    int64_t when = sh->config->link->synced;
+    if (!when)
+        return text_in(l, TEXT_NEVER);
+    int32_t utc = (int32_t)(when / 60), local = utc + city_offset(sh->settings.city, utc);
+    int days = sh->clock_known ? local_minutes(sh, at) / 1440 - local / 1440 : 0;
+    clock_text(sh, time, local);
+    if (days <= 0)
+        return text_synced_today(l, out, room, time);
+    if (days == 1)
+        return say(sh, TEXT_SYNCED_YESTERDAY);
+    return text_synced_days(l, out, room, days);
+}
+
+static void main_value(const shell_t *sh, int what, item_t *it, int64_t at)
+{
+    static const uint8_t minutes[] = {1, 2, 5};
+    const link_t *link = sh->config->link;
+    const char *l = sh->settings.language;
+    char *v = it->value;
+    const char *value = v;
+    switch (what) {
+    case ROW_WIFI:
+        if (!link->wifi.on)
+            value = text_in(l, TEXT_WIFI_OFF);
+        else if (link->wifi.state == LINK_ONLINE && link->wifi.connected >= 0)
+            value = name_text(it->name, &link->wifi.known[link->wifi.connected]);
+        else
+            value = text_in(l, TEXT_WIFI_ON);
+        break;
+    case ROW_BLUETOOTH:
+        value = link->bluetooth.on ? text_devices(l, v, sizeof it->value, link->bluetooth.count)
+                                   : text_in(l, TEXT_BLUETOOTH_OFF);
+        break;
+    case ROW_BRIGHTNESS:
+        percent(v, sh->settings.brightness * 10u);
+        break;
+    case ROW_VOLUME:
+        percent(v, sh->settings.volume * 10u);
+        break;
+    case ROW_SCREEN_OFF:
+        if (!sh->settings.screen_off)
+            text_seconds(l, v, sizeof it->value, 30);
+        else if (sh->settings.screen_off < 4)
+            text_minutes(l, v, sizeof it->value, minutes[sh->settings.screen_off - 1]);
+        else
+            value = text_in(l, TEXT_NEVER);
+        break;
+    case ROW_TIME:
+        value = sh->clock_known ? clock_text(sh, v, local_minutes(sh, at)) : say(sh, TEXT_NOT_SET);
+        break;
+    case ROW_LANGUAGE:
+        value = say(sh, TEXT_LANGUAGE);
+        break;
+    case ROW_DEVICE:
+        percent(v, sh->battery);
+        break;
+    }
+    it->row.value = value;
+}
+
+/* The city at place `i` of the list of time zones: those that always show the time of the guess
+ * first, the guess before them, then all others. */
+static int zone_city(const shell_t *sh, int i)
+{
+    int guess = sh->guess;
+    if (!i)
+        return guess;
+    for (int pass = 1; pass >= 0; pass--)
+        for (int city = 0; city_name(NULL, city); city++)
+            if (city != guess && city_same_zone(city, guess) == pass && !--i)
+                return city;
+    return -1;
+}
+
+static void fill(item_t *it, int kind, int what, int arg, const char *label)
+{
+    it->row = (ui_row_t){.label = label};
+    it->kind = (uint8_t)kind;
+    it->what = (uint8_t)what;
+    it->arg = (uint8_t)arg;
+}
+
+static bool switch_row(item_t *it, int what, const char *label, bool on)
+{
+    fill(it, KIND_SWITCH, what, 0, label);
+    it->row.toggle = on ? UI_SWITCH_ON : UI_SWITCH_OFF;
+    return true;
+}
+
+/* The known network at place `i`, the connected one first. */
+static int known(const link_t *link, int i)
+{
+    int connected = link->wifi.connected;
+    if (connected < 0)
+        return i;
+    return i == 0 ? connected : i <= connected ? i - 1 : i;
+}
+
+static bool wifi_item(const shell_t *sh, int i, item_t *it)
+{
+    const link_t *link = sh->config->link;
+    if (i == 0)
+        return switch_row(it, ROW_WIFI_SWITCH, say(sh, TEXT_WIFI), link->wifi.on);
+    if (!link->wifi.on || i > link->wifi.known_count + 1)
+        return false;
+    if (i == link->wifi.known_count + 1) {
+        fill(it, KIND_PAGE, ROW_ADD, PAGE_NETWORKS, say(sh, TEXT_ADD_NETWORK));
+        return true;
+    }
+    int k = known(link, i - 1);
+    bool on = k == link->wifi.connected && link->wifi.state == LINK_ONLINE;
+    fill(it, KIND_ACTION, ROW_KNOWN, k, name_text(it->name, &link->wifi.known[k]));
+    it->row.value = say(sh, on ? TEXT_CONNECTED : TEXT_SAVED);
+    return true;
+}
+
+static bool bluetooth_item(const shell_t *sh, int i, item_t *it)
+{
+    const link_t *link = sh->config->link;
+    if (i == 0)
+        return switch_row(it, ROW_BLUETOOTH_SWITCH, say(sh, TEXT_BLUETOOTH), link->bluetooth.on);
+    if (!link->bluetooth.on || i > link->bluetooth.count + 1)
+        return false;
+    if (i == link->bluetooth.count + 1) {
+        fill(it, KIND_ACTION, ROW_PAIR, 0, say(sh, TEXT_PAIR_DEVICE));
+        return true;
+    }
+    int d = i - 1;
+    fill(it, KIND_ACTION, ROW_PAIRED, d, device_text(sh, it->name, d));
+    it->row.value = say(sh, d == link->bluetooth.connected ? TEXT_CONNECTED : TEXT_PAIRED);
+    return true;
+}
+
+static bool time_item(const shell_t *sh, int i, item_t *it, int64_t at)
+{
+    bool radios = sh->config->radios, automatic = radios && sh->settings.automatic;
+    switch (i + !radios) {
+    case 0:
+        return switch_row(it, ROW_AUTOMATIC, say(sh, TEXT_AUTOMATIC), automatic);
+    case 1:
+        if (automatic) {
+            fill(it, KIND_ACTION, ROW_SYNC, 0, say(sh, TEXT_SYNC_NOW));
+            it->row.value = synced(sh, it->value, sizeof it->value, at);
+        } else {
+            fill(it, KIND_ACTION, ROW_CLOCK, 0, say(sh, TEXT_DATE_AND_TIME));
+            main_value(sh, ROW_TIME, it, at);
+        }
+        return true;
+    case 2:
+        fill(it, KIND_PAGE, ROW_ZONE, PAGE_ZONES, say(sh, TEXT_ZONE));
+        it->row.value = city_name(sh->settings.language, sh->settings.city);
+        return true;
+    case 3:
+        return switch_row(it, ROW_CLOCK_24, say(sh, TEXT_CLOCK_24), sh->settings.clock_24);
+    }
+    return false;
+}
+
+static bool device_item(const shell_t *sh, int i, item_t *it)
+{
+    static const uint8_t names[] = {TEXT_BATTERY, TEXT_FREE_MEMORY, TEXT_MEMORY_CARD, TEXT_VERSION,
+                                    TEXT_ERASE};
+    const link_t *link = sh->config->link;
+    if (i > 4)
+        return false;
+    fill(it, i == 4 ? KIND_ACTION : KIND_VALUE, ROW_BATTERY + i, 0, say(sh, names[i]));
+    char amount[16];
+    switch (i) {
+    case 0:
+        it->row.value = percent(it->value, sh->battery);
+        break;
+    case 1:
+        it->row.value = size(sh, it->value, sizeof it->value, link->flash_free);
+        break;
+    case 2:
+        it->row.value = link->card_free == LINK_NO_CARD
+                            ? say(sh, TEXT_NO_CARD)
+                            : text_space_free(sh->settings.language, it->value, sizeof it->value,
+                                              size(sh, amount, sizeof amount, link->card_free));
+        break;
+    case 3:
+        it->row.value = sh->config->version;
+        break;
+    }
+    return true;
+}
+
+static bool network_item(const shell_t *sh, int i, item_t *it)
+{
+    const link_t *link = sh->config->link;
+    int count = link->wifi.near_count, networks = count ? count : 1;
+    if (i > networks)
+        return false;
+    if (i == networks) {
+        bool setup = sh->screen == SHELL_SETUP;
+        fill(it, KIND_ACTION, setup ? ROW_WITHOUT : ROW_OTHER, 0,
+             say(sh, setup ? TEXT_WITHOUT_WIFI : TEXT_OTHER_NETWORK));
+    } else if (!count) {
+        fill(it, KIND_VALUE, ROW_LOOKING, 0, say(sh, TEXT_LOOKING));
+    } else {
+        const link_network_t *n = &link->wifi.near[i];
+        fill(it, KIND_ACTION, ROW_NETWORK, i, name_text(it->name, &n->name));
+        it->row.bars = (uint8_t)clamp(n->bars, 1, 3);
+        it->row.locked = n->locked;
+    }
+    return true;
+}
+
+bool item(const shell_t *sh, int page, int i, item_t *it, int64_t at)
+{
+    switch (page) {
+    case PAGE_MAIN: {
+        int what = i + (sh->config->radios ? 0 : ROW_BRIGHTNESS);
+        if (what >= ROWS_MAIN)
+            return false;
+        fill(it, MAIN[what].kind, what, MAIN[what].page, say(sh, MAIN[what].name));
+        it->row.icon = MAIN[what].icon;
+        main_value(sh, what, it, at);
+        return true;
+    }
+    case PAGE_WIFI:
+        return wifi_item(sh, i, it);
+    case PAGE_BLUETOOTH:
+        return bluetooth_item(sh, i, it);
+    case PAGE_TIME:
+        return time_item(sh, i, it, at);
+    case PAGE_LANGUAGE:
+        if (i >= TEXT_LANGUAGES)
+            return false;
+        fill(it, KIND_ACTION, ROW_LANGUAGE_CODE, i, text_in(text_codes[i], TEXT_LANGUAGE));
+        return true;
+    case PAGE_DEVICE:
+        return device_item(sh, i, it);
+    case PAGE_NETWORKS:
+        return network_item(sh, i, it);
+    default: {
+        int city = zone_city(sh, i);
+        if (city < 0)
+            return false;
+        fill(it, KIND_ACTION, ROW_CITY, city, city_name(sh->settings.language, city));
+        if (sh->screen != SHELL_SETUP || !sh->clock_typed)
+            it->row.value = city_time(sh, it->value, city, at);
+        return true;
+    }
+    }
+}
+
+int items(const shell_t *sh, int page)
+{
+    item_t it;
+    int n = 0;
+    while (item(sh, page, n, &it, 0))
+        n++;
+    return n;
+}
+
+/* The first row on screen, moved as little as needed to show the selected row and the next. */
+static int scroll_top(int top, int row, int count, int visible)
+{
+    top = clamp(top, row + 2 - visible, row);
+    return clamp(top, 0, count > visible ? count - visible : 0);
+}
+
+static int visible_rows(const shell_t *sh)
+{
+    return sh->screen == SHELL_SETUP && sh->step == STEP_LANGUAGE ? 2 : VISIBLE_ROWS;
+}
+
+/* Shows the selected row of the page on top, at once or with the spring. */
+static void show_row(shell_t *sh, int64_t now)
+{
+    int page = sh->pages[sh->depth - 1], count = items(sh, page);
+    uint8_t *row = &sh->rows[sh->depth - 1];
+    *row = (uint8_t)clamp(*row, 0, count - 1);
+    int top = scroll_top((int)sh->scroll.target, *row, count, visible_rows(sh));
+    if (now < 0)
+        ui_spring_rest(&sh->scroll, (float)top);
+    else if (top != (int)sh->scroll.target)
+        ui_spring_to(&sh->scroll, (float)top, now);
+    redraw(sh);
+}
+
+/* What the list of networks holds on to when it changes. */
+static void keep(shell_t *sh)
+{
+    item_t it;
+    item(sh, PAGE_NETWORKS, sh->rows[sh->depth - 1], &it, 0);
+    sh->keep = it.what == ROW_NETWORK   ? KEEP_NETWORK
+               : it.what == ROW_LOOKING ? KEEP_FIRST
+                                        : KEEP_LAST;
+    if (it.what == ROW_NETWORK)
+        sh->held = sh->config->link->wifi.near[it.arg].name;
+}
+
+void open_page(shell_t *sh, int page, int row)
+{
+    sh->pages[sh->depth] = (uint8_t)page;
+    sh->rows[sh->depth] = (uint8_t)row;
+    sh->depth++;
+    sh->scroll.target = 0;
+    if (page == PAGE_ZONES && sh->screen == SHELL_SETTINGS)
+        sh->guess = sh->settings.city;
+    if (page != PAGE_NETWORKS) {
+        show_row(sh, -1);
+        return;
+    }
+    ask(sh, LINK_SCAN);
+    if (sh->screen == SHELL_SETTINGS)
+        sh->keep = KEEP_FIRST;
+    page_link(sh);
+}
+
+static int first_row(const shell_t *sh, int page)
+{
+    if (page != PAGE_LANGUAGE)
+        return 0;
+    int i = TEXT_LANGUAGES - 1;
+    while (i > 0 && strcmp(text_codes[i], sh->settings.language))
+        i--;
+    return i;
+}
+
+void open_row(shell_t *sh, int what)
+{
+    sh->depth = 0;
+    sh->edit = EDIT_NONE;
+    open_page(sh, PAGE_MAIN, what - (sh->config->radios ? 0 : ROW_BRIGHTNESS));
+    if (MAIN[what].kind == KIND_PAGE)
+        open_page(sh, MAIN[what].page, first_row(sh, MAIN[what].page));
+}
+
+/* One page back, or out of settings. */
+void page_back(shell_t *sh)
+{
+    if (sh->screen == SHELL_SETUP) {
+        setup_back(sh);
+        return;
+    }
+    if (--sh->depth == 0) {
+        go(sh, SHELL_LAUNCHER);
+        return;
+    }
+    sh->scroll.target = 0;
+    show_row(sh, -1);
+}
+
+static void open_dialog(shell_t *sh, int asking, const char *title, text_t body, text_t first,
+                        text_t second, int selected)
+{
+    sh->asking = (uint8_t)asking;
+    sh->dialog = (ui_dialog_t){
+        title, body ? say(sh, body) : NULL, {say(sh, first), say(sh, second)}, selected};
+    sh->dialog_open = true;
+    redraw(sh);
+}
+
+void answer_dialog(shell_t *sh, int choice)
+{
+    if (sh->asking == ASK_NETWORK && choice >= 0) {
+        wipe(sh);
+        ask(sh, choice ? LINK_JOIN : LINK_FORGET);
+    } else if (sh->asking == ASK_DEVICE && choice == 1) {
+        ask(sh, LINK_FORGET_DEVICE);
+    } else if (sh->asking == ASK_ERASE && choice == 1) {
+        ask(sh, LINK_ERASE);
+    }
+    sh->asking = ASK_NONE;
+}
+
+void choose_city(shell_t *sh, int city, int64_t now)
+{
+    /* The first start took the time by hand in the guessed zone: that time stays on the clock. */
+    int32_t local = local_minutes(sh, now);
+    sh->settings.city = (uint8_t)city;
+    change(sh);
+    if (sh->screen == SHELL_SETTINGS) {
+        page_back(sh);
+        return;
+    }
+    if (sh->clock_typed && sh->clock_known)
+        set_clock(sh, local, now);
+    setup_next(sh);
+}
+
+static void step(shell_t *sh, int what, int by)
+{
+    uint8_t *v = what == ROW_BRIGHTNESS ? &sh->settings.brightness
+                 : what == ROW_VOLUME   ? &sh->settings.volume
+                                        : &sh->settings.screen_off;
+    int lo = what == ROW_BRIGHTNESS, hi = what == ROW_SCREEN_OFF ? 4 : 10;
+    int to = clamp(*v + by, lo, hi);
+    if (to != *v) {
+        *v = (uint8_t)to;
+        change(sh);
+    }
+}
+
+static void act(shell_t *sh, const item_t *it, int64_t now)
+{
+    const link_t *link = sh->config->link;
+    switch (it->what) {
+    case ROW_WIFI_SWITCH:
+        sh->ask_on = !link->wifi.on;
+        ask(sh, LINK_WIFI);
+        break;
+    case ROW_BLUETOOTH_SWITCH:
+        sh->ask_on = !link->bluetooth.on;
+        ask(sh, LINK_BLUETOOTH);
+        break;
+    case ROW_AUTOMATIC:
+        sh->settings.automatic = !sh->settings.automatic;
+        change(sh);
+        break;
+    case ROW_CLOCK_24:
+        sh->settings.clock_24 = !sh->settings.clock_24;
+        change(sh);
+        break;
+    case ROW_KNOWN:
+        sh->network = link->wifi.known[it->arg];
+        open_dialog(sh, ASK_NETWORK, NULL, 0, TEXT_FORGET, TEXT_CONNECT, 1);
+        break;
+    case ROW_PAIRED:
+        sh->device = it->arg;
+        open_dialog(sh, ASK_DEVICE, NULL, 0, TEXT_KEEP, TEXT_FORGET, 0);
+        break;
+    case ROW_ERASE:
+        open_dialog(sh, ASK_ERASE, say(sh, TEXT_ERASE_TITLE), TEXT_ERASE_BODY, TEXT_KEEP,
+                    TEXT_ERASE_BUTTON, 0);
+        break;
+    case ROW_PAIR:
+        ask(sh, LINK_PAIR);
+        open_editor(sh, EDIT_PAIRING, now);
+        break;
+    case ROW_SYNC:
+        ask(sh, LINK_SYNC);
+        break;
+    case ROW_CLOCK:
+        open_editor(sh, EDIT_CLOCK, now);
+        break;
+    case ROW_LANGUAGE_CODE:
+        memcpy(sh->settings.language, text_codes[it->arg], sizeof sh->settings.language);
+        change(sh);
+        if (sh->screen == SHELL_SETUP)
+            setup_next(sh);
+        break;
+    case ROW_NETWORK: {
+        const link_network_t *n = &link->wifi.near[it->arg];
+        if (!same_name(&n->name, &sh->network) || !n->locked)
+            wipe(sh);
+        sh->network = n->name;
+        sh->keep = KEEP_NETWORK;
+        sh->unlocked = !n->locked;
+        if (sh->screen == SHELL_SETUP)
+            sh->step = STEP_PASSWORD;
+        open_editor(sh, EDIT_PASSWORD, now);
+        break;
+    }
+    case ROW_OTHER:
+        wipe(sh);
+        open_editor(sh, EDIT_NAME, now);
+        break;
+    case ROW_WITHOUT:
+        setup_next(sh);
+        break;
+    case ROW_CITY:
+        choose_city(sh, it->arg, now);
+        break;
+    }
+}
+
+void page_key(shell_t *sh, os_key_t key, int64_t now)
+{
+    int page = sh->pages[sh->depth - 1];
+    uint8_t *row = &sh->rows[sh->depth - 1];
+    item_t it;
+    bool press = key.kind == OS_PRESS;
+    switch (key.code) {
+    case OS_KEY_UP:
+    case OS_KEY_DOWN: {
+        int to = clamp(*row + (key.code == OS_KEY_UP ? -1 : 1), 0, items(sh, page) - 1);
+        if (to == *row)
+            return;
+        *row = (uint8_t)to;
+        if (page == PAGE_NETWORKS)
+            keep(sh);
+        show_row(sh, now);
+        return;
+    }
+    case OS_KEY_LEFT:
+    case OS_KEY_RIGHT:
+        if (item(sh, page, *row, &it, now) && it.kind == KIND_STEPS)
+            step(sh, it.what, key.code == OS_KEY_LEFT ? -1 : 1);
+        return;
+    case OS_KEY_ENTER:
+        if (!press || !item(sh, page, *row, &it, now))
+            return;
+        if (it.kind == KIND_PAGE)
+            open_page(sh, it.arg, first_row(sh, it.arg));
+        else
+            act(sh, &it, now);
+        return;
+    case OS_KEY_ESC:
+        if (press)
+            page_back(sh);
+        return;
+    }
+    if (page == PAGE_ZONES)
+        start_search(sh, key, true);
+}
+
+void page_link(shell_t *sh)
+{
+    if (!sh->depth)
+        return;
+    uint8_t *row = &sh->rows[sh->depth - 1];
+    if (sh->pages[sh->depth - 1] == PAGE_NETWORKS) {
+        const link_t *link = sh->config->link;
+        int last = items(sh, PAGE_NETWORKS) - 1;
+        if (sh->keep == KEEP_LAST)
+            *row = (uint8_t)last;
+        else if (sh->keep == KEEP_FIRST || !link->wifi.near_count)
+            *row = 0;
+        for (int i = 0; sh->keep == KEEP_NETWORK && i < link->wifi.near_count; i++)
+            if (same_name(&link->wifi.near[i].name, &sh->held))
+                *row = (uint8_t)i;
+        /* While the list is empty it waits for the network it held. A network that went away
+         * leaves the selection on its place, at what is there now. */
+        show_row(sh, -1);
+        if (link->wifi.near_count)
+            keep(sh);
+        return;
+    }
+    show_row(sh, -1);
+}
+
+void draw_page(const shell_t *sh, gfx_surface_t *s, int64_t at)
+{
+    enum { SHOWN = VISIBLE_ROWS + 2 };
+    item_t items_shown[SHOWN];
+    ui_row_t rows[SHOWN];
+    int page = sh->pages[sh->depth - 1], row = sh->rows[sh->depth - 1];
+    float scroll = ui_spring_at(&sh->scroll, at);
+    int first = clamp((int)scroll, 0, 255), count = 0;
+    while (count < SHOWN && item(sh, page, first + count, &items_shown[count], at)) {
+        rows[count] = items_shown[count].row;
+        count++;
+    }
+    ui_list_t list = {status(sh, NULL),
+                      say(sh, (text_t)TITLES[page]),
+                      rows,
+                      count,
+                      row - first,
+                      (ui_frac_t)((scroll - (float)first) * UI_ONE)};
+    if (sh->screen == SHELL_SETUP && row >= first && row < first + count)
+        draw_step_page(sh, s, &list, &rows[row - first], at);
+    else
+        ui_list(s, &list);
+}

@@ -1,4 +1,8 @@
-idf_component_register(SRCS "src/find.c" "src/shell.c" INCLUDE_DIRS "include" "../../sdk/include" REQUIRES gfx ui)
+idf_component_register(
+    SRCS "src/cities.c" "src/editors.c" "src/find.c" "src/home.c" "src/search.c" "src/settings.c"
+         "src/setup.c" "src/shell.c"
+    INCLUDE_DIRS "include" "../../sdk/include"
+    REQUIRES gfx ui)
 
 # The texts in every language, made from text/*.json. See docs/translating.md.
 set(repo "${CMAKE_CURRENT_LIST_DIR}/../..")
@@ -13,4 +17,5 @@ add_custom_command(
             "${repo}/components/gfx/assets/latin.c"
     VERBATIM)
 target_sources(${COMPONENT_LIB} PRIVATE "${made}/text.c")
-target_include_directories(${COMPONENT_LIB} PRIVATE "${made}")
+# Public, so that the system says its own words in the same languages.
+target_include_directories(${COMPONENT_LIB} PUBLIC "${made}")

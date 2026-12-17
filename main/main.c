@@ -4,7 +4,8 @@
 #include "system/screen.h"
 #include "system/slots.h"
 
-/* The installed apps in the order of their pages, then Settings. */
+/* The installed apps in the order of their pages, then Settings, whose name the shell gives in the
+ * language of the device. */
 static ui_app_t list[CATALOG_APPS_MAX + 1];
 static gfx_icon_t icons[CATALOG_APPS_MAX];
 
@@ -19,7 +20,10 @@ void app_main(void)
         icons[i].data = (const uint8_t *)p + p->icon;
         list[i] = (ui_app_t){p->name, p->icon ? &icons[i] : NULL};
     }
-    list[c->count] = (ui_app_t){"Settings", &gfx_icon_settings};
-    config = (shell_config_t){list, c->count + 1, c->count, esp_app_get_description()->version};
+    list[c->count] = (ui_app_t){NULL, &gfx_icon_settings};
+    config = (shell_config_t){.apps = list,
+                              .count = c->count + 1,
+                              .settings = c->count,
+                              .version = esp_app_get_description()->version};
     screen_start(&config);
 }

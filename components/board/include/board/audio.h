@@ -6,13 +6,15 @@
  * interrupts. */
 #pragma once
 
+#include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
 
 enum { AUDIO_RATE = 44100 };
 
-/* Wakes the codec and fades in to the volume. Takes about 25 ms. */
-void audio_start(void);
+/* Wakes the codec and fades in to the volume. Takes about 25 ms. False when there is not enough
+ * memory, and then the other calls must wait for one that succeeds. */
+bool audio_start(void);
 
 /* Queues `count` frames and waits while more than 17 ms are queued. Mixes them to mono in place. */
 void audio_play(int16_t *frames, size_t count);

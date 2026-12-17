@@ -7,6 +7,7 @@ Needs Pillow. FreeType draws the glyphs through Pillow's basic layout, the same 
 kit, and they are stored in the format described in components/gfx/include/gfx/font.h.
 """
 
+import json
 import struct
 import sys
 import unicodedata
@@ -14,7 +15,9 @@ from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageFont
 
-OUT = Path(__file__).resolve().parents[2] / "components" / "gfx" / "assets"
+ROOT = Path(__file__).resolve().parents[2]
+OUT = ROOT / "components" / "gfx" / "assets"
+TEXTS = ROOT / "components" / "shell" / "text"
 W_MAX = 64
 PAD = 4
 
@@ -266,7 +269,7 @@ def family(data):
     return font_name(data, 16) or font_name(data, 1).split(" ExtraLight")[0]
 
 
-def write(name, face, size, weight, chars, path, shared):
+def write(name, face, size, weight, chars, path, shared, out=OUT):
     blob, records, marks, table, missing, lacking = build(path, size, weight, chars)
     data = path.read_bytes()
     version = font_name(data, 5).split(";")[0].removeprefix("Version ")
@@ -286,9 +289,16 @@ def write(name, face, size, weight, chars, path, shared):
     fields = ["data", "glyphs", "marks" if marks else "NULL",
               "gfx_latin_ranges" if shared else "ranges", str(len(table)), str(missing)]
     lines.append(f"const gfx_font_t gfx_font_{name} = {{{', '.join(fields)}}};")
-    (OUT / f"font_{name}.c").write_text("\n".join(lines) + "\n")
+    (out / f"font_{name}.c").write_text("\n".join(lines) + "\n")
     size_bytes = len(blob) + 4 * len(records) + 2 * len(marks) + (0 if shared else 6 * len(table))
     return size_bytes, lacking, len(records)
+
+
+def hello():
+    """The letters of the word hello in every language of the system, which the first start shows
+    in large type."""
+    words = [json.loads(p.read_text(encoding="utf-8"))["hello"] for p in TEXTS.glob("*.json")]
+    return sorted({ord(c) for word in words for c in word})
 
 
 def write_latin(table):
@@ -314,6 +324,9 @@ def main():
         note = f", no glyph for {' '.join(f'{c:04X}' for c in lacking)}" if lacking else ""
         print(f"{name}: {count} glyphs, {n} bytes{note}")
     print(f"all fonts: {total} bytes")
+    n, _, count = write("hello", "inter", 52, 600, hello(), paths["inter"], None,
+                        ROOT / "components" / "ui" / "src")
+    print(f"hello: {count} glyphs, {n} bytes")
 
 
 if __name__ == "__main__":

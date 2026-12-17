@@ -1,104 +1,169 @@
-/* The system screens as one state machine: home, launcher, search, settings and a dialog.
+/* The system screens as one state machine: home, launcher, search, settings, the first start and a
+ * dialog.
  *
  * Nothing here knows the device, so the same code runs on a computer. The caller owns the memory,
  * passes the time in microseconds into every call, draws when shell_due says so, and carries out
- * what the shell asks for: apps to open, the backlight and settings to store. */
+ * what the shell asks for: apps to open, settings to store and apply, and requests for the radios
+ * and the clock. */
 #pragma once
 
 #include "cardos/key.h"
 #include "gfx/stream.h"
+#include "shell/link.h"
 #include "ui/dialog.h"
 #include "ui/launcher.h"
 #include "ui/spring.h"
 
 enum {
     SHELL_APPS_MAX = 64,  /* More than the pages for apps in flash. */
-    SHELL_ROWS = 4,       /* Brightness, time, battery, version. */
+    SHELL_FOUND_MAX = 96, /* Found apps and settings, or cities. */
     SHELL_TYPED_MAX = 20, /* Bytes of typed text. More do not fit the field. */
-    SHELL_TIME_UNKNOWN = -1,
+    SHELL_DEPTH = 3,      /* Pages of settings open at once. */
+    SHELL_ASKED_MAX = 4,  /* Requests waiting for shell_request. One key makes two at most. */
 };
 
-/* What shell_changes reports. */
-enum { SHELL_BRIGHTNESS = 1, SHELL_CLOCK = 2 };
+#define SHELL_TIME_UNKNOWN INT64_MIN
 
 typedef struct {
     const ui_app_t *apps; /* The launcher's row, at most SHELL_APPS_MAX. */
     int count;
-    int settings; /* The app that is the settings screen. */
+    int settings; /* The app that is the settings screen. Its name is the shell's own. */
     const char *version;
+    const link_t *link;
+    bool radios; /* Without them the rows and steps for Wi-Fi and Bluetooth do not appear. */
 } shell_config_t;
 
-typedef enum { SHELL_HOME, SHELL_LAUNCHER, SHELL_SEARCH, SHELL_SETTINGS } shell_screen_t;
+/* What the system keeps for the shell. */
+typedef struct {
+    char language[3];   /* A code such as "pl". */
+    uint8_t brightness; /* 1 to 10. */
+    uint8_t volume;     /* 0 to 10. */
+    uint8_t screen_off; /* 0 to 4: after 30 s, 1, 2 or 5 min, or never. */
+    uint8_t city;       /* The time zone, see cities.h. */
+    bool clock_24;
+    bool automatic; /* The network sets the clock. */
+    bool done;      /* The first start is over. */
+} shell_settings_t;
+
+/* A request as it was asked. The password is not in it: it stays in the field until it is taken. */
+typedef struct {
+    uint8_t ask; /* A link_ask_t. */
+    bool on;
+    link_name_t name;
+    uint8_t device;
+    int64_t utc;
+} shell_asked_t;
+
+typedef enum {
+    SHELL_HOME,
+    SHELL_LAUNCHER,
+    SHELL_SEARCH,
+    SHELL_SETTINGS,
+    SHELL_SETUP
+} shell_screen_t;
 
 typedef struct {
     const shell_config_t *config;
-    const char *language; /* A code such as "pl", NULL for English. */
+    shell_settings_t settings;
     uint8_t screen, back; /* `back` is where search returns to. */
+    bool changed;         /* The settings, since shell_changed. */
+
     bool dialog_open;
+    uint8_t asking; /* What the shell's own dialog is about, 0 for the caller's. */
     ui_dialog_t dialog;
     int8_t answer; /* See shell_answer. */
 
     ui_spring_t launcher; /* Its target is the selected app. */
+    ui_spring_t scroll;   /* Of the page on top. */
 
-    ui_spring_t scroll;
-    int8_t row;
-    uint8_t editing;    /* 0, or 1 + which part of the time: hours, minutes. */
-    int16_t edit;       /* The time being set, in minutes. */
-    uint8_t brightness; /* 1 to 10. */
+    /* Settings and the first start: pages, the row selected on each, and an editor over them. */
+    uint8_t depth, step, edit;
+    uint8_t pages[SHELL_DEPTH], rows[SHELL_DEPTH];
+
+    /* The network or device chosen, asked about or being joined, and how the list of networks
+     * keeps it when the list changes. */
+    link_name_t network;
+    uint8_t device;   /* The paired device asked about. */
+    link_name_t held; /* The network the list keeps selected, */
+    uint8_t keep;     /* or how else it keeps its selection. */
+    bool unlocked;    /* The network needs no password. */
+    uint8_t joining;  /* 0, asked, or failed: 2 + a link_reason_t. */
+    bool pairing;     /* Pairing has begun while the code is shown. */
+    bool clock_typed; /* The first start took the time by hand. */
+    uint8_t guess;    /* The city the list of time zones starts with. */
+
+    /* A password or a name of a network, or the date and time being set. */
+    char field[LINK_PASSWORD_MAX + 1];
+    uint8_t field_len, cursor; /* In bytes. */
+    int16_t clock[5];          /* Hours, minutes, day, month and year. */
+    uint8_t part, digits;      /* Which of them, and how many digits are typed into it. */
+    bool touched;
 
     char typed[SHELL_TYPED_MAX + 1];
     uint8_t typed_len;
-    uint8_t found[SHELL_APPS_MAX + SHELL_ROWS]; /* Apps, then rows from SHELL_APPS_MAX on. */
+    uint8_t found[SHELL_FOUND_MAX]; /* Apps, rows from SHELL_APPS_MAX on, or cities. */
     uint8_t found_count, found_selected;
     bool suggestion; /* The one found is a guess at a typo. */
+    bool cities;     /* What search looks for. */
 
     uint8_t battery, wifi;
     bool clock_known;
-    int64_t midnight; /* When the clock showed 0:00. */
+    int64_t utc; /* Microseconds since 1970 in UTC when `now` was 0. */
 
-    int open;        /* An app to open, or -1. */
-    uint8_t changes; /* SHELL_BRIGHTNESS and SHELL_CLOCK since shell_changes. */
+    int open; /* An app to open, or -1. */
+    shell_asked_t asked[SHELL_ASKED_MAX];
+    uint8_t asked_count;
+    bool ask_on;     /* For the next request. */
+    int64_t ask_utc; /* For the next request. */
     int64_t due;     /* When the next frame is needed. */
     int16_t drawn_x0, drawn_x1;
 } shell_t;
 
-/* Home, without a time until shell_time gives one. */
-void shell_start(shell_t *sh, const shell_config_t *config, uint8_t brightness);
-
-/* The language of the texts from now on: a code such as "pl", NULL for English. The string stays
- * the caller's and must stay valid. */
-void shell_language(shell_t *sh, const char *language);
+/* Home, or the first start until it is done. Without a time until shell_time gives one. */
+void shell_start(shell_t *sh, const shell_config_t *config, const shell_settings_t *settings);
 
 /* Facts from outside. Nothing is drawn again when they do not change what is shown. */
 void shell_status(shell_t *sh, uint8_t battery, uint8_t wifi_bars);
+void shell_link(shell_t *sh);
 
-/* Seconds since midnight at `now`, or SHELL_TIME_UNKNOWN. */
-void shell_time(shell_t *sh, int32_t seconds, int64_t now);
-int32_t shell_seconds(const shell_t *sh, int64_t now);
+/* Microseconds since 1970 in UTC at `now`, or SHELL_TIME_UNKNOWN. */
+void shell_time(shell_t *sh, int64_t utc, int64_t now);
 
 void shell_key(shell_t *sh, os_key_t key, int64_t now);
 
-/* Back to home from anywhere, as when G0 is held. */
+/* The shell wants characters from the keys that are arrows too, as an app does with os_typing. */
+bool shell_typing(const shell_t *sh);
+
+/* Back to home from anywhere, as when G0 is held. The first start goes back to its beginning. */
 void shell_go_home(shell_t *sh);
 
 /* The app the user chose since the last call, or -1. The caller opens it or calls shell_refuse. */
 int shell_open(shell_t *sh);
 
+/* What the shell asks of the radios and the clock, once each, into `out`. False for nothing. The
+ * caller wipes the password from `out` when it is done with it. The shell keeps it in the field
+ * until the network is joined, another network is chosen, or settings or the first start are
+ * left. */
+bool shell_request(shell_t *sh, link_request_t *out);
+
 /* Shows why the app cannot be opened. The strings stay the caller's and must stay valid. */
 void shell_refuse(shell_t *sh, const ui_dialog_t *dialog);
 
-/* The choice taken in the last dialog, 0 or 1, once. -1 when there is none, or it was left with
- * Esc. */
+/* The choice taken in the last dialog of the caller, 0 or 1, once. -1 when there is none, or it
+ * was left with Esc. */
 int shell_answer(shell_t *sh);
 
 /* Draws the whole screen again, as after an app had it. */
 void shell_redraw(shell_t *sh);
 
-/* SHELL_BRIGHTNESS and SHELL_CLOCK for what changed since the last call. */
-unsigned shell_changes(shell_t *sh);
+/* True once after the settings changed. The caller applies and stores sh->settings. */
+bool shell_changed(shell_t *sh);
 
 /* 0 to 255. */
 uint8_t shell_backlight(const shell_t *sh);
+
+/* How long the screen stays on without a key, in microseconds. INT64_MAX for always. */
+int64_t shell_screen_off(const shell_t *sh);
 
 /* When the next frame is needed: at or before `now` for at once, INT64_MAX for never. */
 int64_t shell_due(const shell_t *sh);

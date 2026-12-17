@@ -5,7 +5,6 @@
 #include <string.h>
 
 #include "cardos.h"
-#include "zones.h"
 
 enum { WORLD, TIMER, STOPWATCH, SCREENS };
 enum { SET, RUNNING, PAUSED, DONE };
@@ -106,13 +105,27 @@ static void duration(char out[16], int64_t seconds)
         snprintf(out, 16, "%d:%02d", m, s);
 }
 
+/* Days since 1970 of a date, the month from 1. Counted from 1 March, so that the leap day comes
+ * last. */
+static int32_t days(int year, int month, int day)
+{
+    int y = year - (month <= 2), era = y / 400, of_era = y - era * 400;
+    int of_year = (153 * (month + (month > 2 ? -3 : 9)) + 2) / 5 + day - 1;
+    return era * 146097 + of_era * 365 + of_era / 4 - of_era / 100 + of_year - 719468;
+}
+
+static int ahead(int city, int32_t utc)
+{
+    return os_city_offset(city, (int64_t)utc * 60);
+}
+
 /* Minutes since 1970 in UTC, and the time zone of the device. */
 static bool utc_now(int32_t *utc, int *zone, int *second)
 {
     os_time_t t;
     if (!os_time(&t))
         return false;
-    *utc = zone_days(t.year, t.month, t.day) * 1440 + t.hour * 60 + t.minute - t.zone;
+    *utc = days(t.year, t.month, t.day) * 1440 + t.hour * 60 + t.minute - t.zone;
     *zone = t.zone;
     *second = t.second;
     return true;
@@ -309,9 +322,9 @@ static int found(const state_t *c, int32_t utc, int zone)
 {
     if (!c->search[0])
         return -1;
-    int city = zone_find(c->search, 0);
-    while (c->selected == 0 && city >= 0 && zone_offset(city, utc) != zone)
-        city = zone_find(c->search, city + 1);
+    int city = os_city_find(c->search, 0);
+    while (c->selected == 0 && city >= 0 && ahead(city, utc) != zone)
+        city = os_city_find(c->search, city + 1);
     return city;
 }
 
@@ -391,7 +404,7 @@ static bool valid(const saved_t *s, size_t size)
         s->elapsed < 0 || s->lap < 0 || s->lap_time < 0)
         return false;
     for (int i = 0; i < s->count; i++) {
-        if (s->cities[i] >= CITY_COUNT)
+        if (!os_city_name(s->cities[i]))
             return false;
     }
     return true;
@@ -402,13 +415,13 @@ static void start_fresh(state_t *c)
     int32_t utc;
     int zone, second, home = 0;
     if (utc_now(&utc, &zone, &second)) {
-        while (home < CITY_COUNT && zone_offset(home, utc) != zone)
+        while (os_city_name(home) && ahead(home, utc) != zone)
             home++;
     }
     c->s = (saved_t){.count = 3};
-    c->s.cities[0] = (uint8_t)(home % CITY_COUNT);
-    c->s.cities[1] = (uint8_t)zone_find("Tokyo", 0);
-    c->s.cities[2] = (uint8_t)zone_find("Chicago", 0);
+    c->s.cities[0] = (uint8_t)(os_city_name(home) ? home : 0);
+    c->s.cities[1] = (uint8_t)os_city_find("Tokyo", 0);
+    c->s.cities[2] = (uint8_t)os_city_find("Chicago", 0);
 }
 
 /* Moments are saved as `now`, which starts again from zero when the device restarts. The clock of
@@ -595,7 +608,7 @@ static void relative(char out[32], int difference)
 static void search_line(const state_t *c, gfx_surface_t *s, int y, int city, const sky_t *look)
 {
     gfx_style_t style = {os_font(OS_FONT_17_BOLD), GFX_LEFT, 0, {rgb(look->ink), 255}};
-    const char *name = city >= 0 ? zone_name(city) : c->search, *rest = name;
+    const char *name = city >= 0 ? os_city_name(city) : c->search, *rest = name;
     for (const char *t = c->search; gfx_utf8(&t, t + strlen(t));)
         gfx_utf8(&rest, rest + strlen(rest));
     int x = LEFT + gfx_text(s, LEFT, y + 21, name, (size_t)(rest - name), &style);
@@ -610,7 +623,7 @@ static void band(const state_t *c, gfx_surface_t *s, int index, int y, int32_t u
 {
     bool editing = c->editing && index == c->selected;
     int city = editing ? found(c, utc, zone) : c->s.cities[index];
-    int offset = city >= 0 ? zone_offset(city, utc) : zone;
+    int offset = city >= 0 ? ahead(city, utc) : zone;
     int minute = ((utc + (index ? offset : zone)) % 1440 + 1440) % 1440;
     int k = 1;
     while (DAYLIGHT[k].minute <= minute)
@@ -624,7 +637,7 @@ static void band(const state_t *c, gfx_surface_t *s, int index, int y, int32_t u
     char line[32];
     if (editing && city < 0 && c->search[0])
         snprintf(line, sizeof line, "%s",
-                 zone_find(c->search, 0) < 0 ? "No city by that name" : "Not in this time zone");
+                 os_city_find(c->search, 0) < 0 ? "No city by that name" : "Not in this time zone");
     else if (editing && city < 0)
         line[0] = 0;
     else if (index == 0 && !editing)
@@ -633,7 +646,7 @@ static void band(const state_t *c, gfx_surface_t *s, int index, int y, int32_t u
     else
         relative(line, offset - zone);
     gfx_style_t style = {os_font(OS_FONT_17_BOLD), GFX_LEFT, 0, {rgb(look->ink), 255}};
-    const char *name = editing ? "" : zone_name(city);
+    const char *name = editing ? "" : os_city_name(city);
     int words = max(gfx_text_width(style.font, name, strlen(name), 0),
                     gfx_text_width(os_font(OS_FONT_12), line, strlen(line), 0));
     words = editing ? RIGHT - 90 : min(words, NAME_WIDTH);

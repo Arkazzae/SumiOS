@@ -64,6 +64,8 @@ const os_app_t app_counter = {CARDOS_API, sizeof(counter_t), open, close, key, d
 
 Colours and the layout are up to the app. Text is at least 12 px high, and the bottom row of the surface is never visible. [design.md](design.md) says how the system looks and why.
 
+`os_time` gives local time in the zone chosen in Settings. For other places, `os_city_find` finds one of the system's cities by name in the user's language, `os_city_name` gives its name and `os_city_offset` the difference from UTC at a moment, summer time included. [`apps/clock`](../apps/clock) shows them in use.
+
 Texts in several languages go into `text/en.json` and its translations, next to `app.c`. The build turns them into `text.h`, and `text_in(os_language(), TEXT_TITLE)` gives the one to show. [translating.md](translating.md) describes the files.
 
 ## Trying an app

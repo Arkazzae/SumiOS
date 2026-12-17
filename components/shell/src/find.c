@@ -4,10 +4,13 @@
 
 #include "gfx/text.h"
 
-/* Ą ą Ć ć Ę ę Ł ł Ń ń Ó ó Ś ś Ź ź Ż ż, and what they compare as: 36 + 19 bytes. */
-static const uint16_t polish[18] = {0x104, 0x105, 0x106, 0x107, 0x118, 0x119, 0x141, 0x142, 0x143,
-                                    0x144, 0xd3,  0xf3,  0x15a, 0x15b, 0x179, 0x17a, 0x17b, 0x17c};
-static const char plain[] = "aacceellnnoosszzzz";
+/* The letters from U+00C0 on, in lower case and without marks: 65 bytes. */
+static const char latin1[] = "aaaaaaaceeeeiiiidnooooo*ouuuuytsaaaaaaaceeeeiiiidnooooo/ouuuuyty";
+
+/* Ą ą Ć ć Ę ę Ł ł Ń ń Ś ś Ź ź Ż ż, and what they compare as: 32 + 17 bytes. */
+static const uint16_t polish[16] = {0x104, 0x105, 0x106, 0x107, 0x118, 0x119, 0x141, 0x142,
+                                    0x143, 0x144, 0x15a, 0x15b, 0x179, 0x17a, 0x17b, 0x17c};
+static const char plain[] = "aacceellnnsszzzz";
 
 /* Anything else outside ASCII becomes DEL, which nobody types. */
 static char fold(uint32_t c)
@@ -16,7 +19,9 @@ static char fold(uint32_t c)
         return (char)(c + 'a' - 'A');
     if (c < 128)
         return (char)c;
-    for (int i = 0; i < 18; i++)
+    if (c >= 0xc0 && c <= 0xff)
+        return latin1[c - 0xc0];
+    for (int i = 0; i < 16; i++)
         if (polish[i] == c)
             return plain[i];
     return 127;
@@ -49,6 +54,13 @@ int find_match(const char *name, const char *typed)
         found = 1;
     }
     return found;
+}
+
+bool find_starts(const char *name, const char *typed)
+{
+    char f[FIND_NAME_MAX], t[FIND_NAME_MAX];
+    size_t n = folded(name, f), len = folded(typed, t);
+    return len <= n && !memcmp(f, t, len);
 }
 
 static int least(int a, int b)

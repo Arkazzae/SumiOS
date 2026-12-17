@@ -1,0 +1,92 @@
+/* What the shell knows of the radios and the storage, and what it asks of them. Plain data.
+ *
+ * The caller owns the facts. It changes them only between calls into the shell and then calls
+ * shell_link, and the shell reads them while it draws. Requests come out of shell_request one at a
+ * time, like apps out of shell_open. */
+#pragma once
+
+#include <stdbool.h>
+#include <stdint.h>
+
+enum {
+    LINK_NAME_MAX = 32,     /* Bytes of the name of a network or a device. */
+    LINK_PASSWORD_MAX = 63, /* Bytes, as WPA2 allows. */
+    LINK_NEAR_MAX = 32,
+    LINK_KNOWN_MAX = 8,
+    LINK_DEVICES_MAX = 4,
+    LINK_NO_CARD = -1,
+};
+
+/* A name as it came over the air: any bytes, a zero or broken UTF-8 among them, or none. */
+typedef struct {
+    uint8_t len;
+    char bytes[LINK_NAME_MAX];
+} link_name_t;
+
+typedef enum { LINK_OFF, LINK_SEARCHING, LINK_CONNECTING, LINK_ONLINE, LINK_FAILED } link_state_t;
+
+typedef enum {
+    LINK_OUT_OF_REACH,
+    LINK_WRONG_PASSWORD,
+    LINK_NO_ADDRESS,
+    LINK_NO_MEMORY,
+    LINK_NOT_ALLOWED, /* The switch is off. */
+    LINK_FULL,        /* LINK_DEVICES_MAX devices are paired already. */
+} link_reason_t;
+
+typedef struct {
+    link_name_t name;
+    uint8_t bars; /* 1 to 3. */
+    bool locked;
+} link_network_t;
+
+typedef struct {
+    struct {
+        bool on;        /* The switch in Settings. */
+        uint8_t state;  /* link_state_t. */
+        uint8_t reason; /* link_reason_t, in LINK_FAILED. */
+        uint8_t near_count, known_count;
+        int8_t connected;                   /* The known network in LINK_ONLINE, -1 for none. */
+        link_network_t near[LINK_NEAR_MAX]; /* In reach, strongest first. */
+        link_name_t known[LINK_KNOWN_MAX];
+        char country[3]; /* Two capital letters from the networks in reach, or empty. */
+    } wifi;
+    struct {
+        bool on, pairing; /* The switch in Settings, and waiting for a device to pair. */
+        bool failed;      /* Pairing did not start, */
+        uint8_t reason;   /* for LINK_NO_MEMORY, LINK_NOT_ALLOWED or LINK_FULL. */
+        uint8_t count;
+        int8_t connected; /* The paired device that is connected, -1 for none. */
+        link_name_t devices[LINK_DEVICES_MAX]; /* Empty names show as "Device 1" and so on. */
+        uint32_t code; /* While pairing: six digits to type on the other device. */
+    } bluetooth;
+    int64_t synced;     /* When the network last set the clock, in seconds since 1970. 0: never. */
+    int32_t flash_free; /* KB left for apps. */
+    int32_t card_free;  /* KB free on the memory card, LINK_NO_CARD without one. */
+} link_t;
+
+typedef enum {
+    LINK_SCAN, /* Look for networks in reach. */
+    /* Join `name` with `password`, which is empty for an open or a known network. The state leaves
+     * LINK_FAILED before the next shell_link. */
+    LINK_JOIN,
+    LINK_STOP,   /* Stop joining. */
+    LINK_FORGET, /* The known network `name`. */
+    LINK_WIFI,   /* The switch, to `on`. */
+    LINK_SYNC,   /* Set the clock from the network now. */
+    LINK_CLOCK,  /* Set the clock to `utc`, which somebody typed. */
+    LINK_BLUETOOTH,
+    LINK_PAIR,
+    LINK_PAIR_STOP,
+    LINK_FORGET_DEVICE, /* The paired device at `device`. */
+    LINK_ERASE,         /* Everything stored, then start again. */
+} link_ask_t;
+
+typedef struct {
+    link_ask_t ask;
+    bool on;
+    link_name_t name;
+    uint8_t device; /* A place in `devices`. */
+    char password[LINK_PASSWORD_MAX + 1];
+    int64_t utc; /* Seconds since 1970. */
+} link_request_t;
