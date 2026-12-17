@@ -193,7 +193,7 @@ static void check_order(const shell_t *sh, const rows_t *m)
 }
 
 /* Numbered apps, given in a shuffled order. */
-static char numbers[SHELL_APPS_MAX][8];
+static char numbers[SHELL_APPS_MAX][12];
 
 static void numbered(int n)
 {

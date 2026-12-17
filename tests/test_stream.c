@@ -165,7 +165,7 @@ int main(void)
         {.app = &plain, .dim = 46, .sheet = &sliding, .above = &thumb, .white = white},
         {.sheet = &sliding, .above = &thumb, .white = white},
         {.above = &left},
-        {.backdrop = &(gfx_backdrop_t){0},
+        {.backdrop = &(gfx_backdrop_t){{{{0}}}},
          .pictures = pictures,
          .picture_count = 2,
          .above = &left},
