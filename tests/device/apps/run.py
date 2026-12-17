@@ -133,13 +133,18 @@ def open_close(dev, name, keys=(UP, DOWN)):
     return int(started[1]), int(started[2]), int(closed[3]), int(closed[4])
 
 
+# Keys an app gets before Esc, other than Up and Down. Esc in Paint first goes to its pictures, and
+# an arrow would start a game of Snake, which plays sounds.
+KEYS = {"paint": (UP, DOWN, ESC), "snake": ()}
+
+
 def cycles(dev, names):
     # The first use of the card keeps 200 bytes until the device is turned off.
-    for name in names.values():
-        open_close(dev, name)
+    for ident, name in names.items():
+        open_close(dev, name, KEYS.get(ident, (UP, DOWN)))
     before = dev.heap()
     for ident, name in names.items():
-        runs = [open_close(dev, name) for _ in range(CYCLES)]
+        runs = [open_close(dev, name, KEYS.get(ident, (UP, DOWN))) for _ in range(CYCLES)]
         done = [r for r in runs if r]
         if not done:
             result(False, f"open {ident}", "never opened")
