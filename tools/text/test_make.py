@@ -94,7 +94,7 @@ class Tool(unittest.TestCase):
 
 class Errors(Tool):
     def test_broken_json(self):
-        self.fails({"en.json": '{"language": "English",}'}, "en.json, line 1, column 24",
+        self.fails({"en.json": '{"time": "Time"\n "app": "App"}'}, "en.json, line 2, column 2",
                    "not valid JSON")
 
     def test_byte_order_mark(self):

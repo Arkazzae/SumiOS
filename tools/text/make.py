@@ -135,8 +135,8 @@ def holes(name, key, value, errors):
     for inside in PLACEHOLDER.findall(value):
         m = NAME.fullmatch(inside)
         if not m:
-            errors.append(f"{name}: {key}: {{{{{inside}}}}} is not a placeholder this system knows. "
-                          "Write {{name}} for a word or {{name, number}} for a number.")
+            errors.append(f"{name}: {key}: {{{{{inside}}}}} is not a placeholder this system "
+                          "knows. Write {{name}} for a word or {{name, number}} for a number.")
             continue
         kind = "int" if m.group(2) or m.group(1) == "count" else "char"
         if out.get(m.group(1), kind) != kind:
@@ -314,8 +314,8 @@ def header(source, order, texts):
                 "const char *text_in(const char *language, text_t id);", ""]
     if filled:
         out += ["/* Texts with something to fill in, which comes in the order of the English "
-                "text. `size` is at\n * least 1. They always end with a zero, cut between characters "
-                "when `size` is too small, and\n * return `out`. */"]
+                "text. `size` is at\n * least 1. They always end with a zero, cut between "
+                "characters when `size` is too small, and\n * return `out`. */"]
         for t in filled:
             out.append(signature(t) + ";")
         out.append("")
@@ -442,7 +442,8 @@ def align(text):
     i = 0
     while i < len(lines):
         j = i
-        while j < len(lines) and trailing.match(lines[j]) and not lines[j].lstrip().startswith("/*"):
+        while (j < len(lines) and trailing.match(lines[j])
+               and not lines[j].lstrip().startswith("/*")):
             j += 1
         if j > i:
             parts = [trailing.match(line).groups() for line in lines[i:j]]
@@ -456,7 +457,8 @@ def source(source_name, order, texts):
     simple = [t for t in texts.values() if not t.args]
     filled = [t for t in texts.values() if t.args]
     plurals = [t for t in filled if t.plural]
-    out = [f"/* Made by tools/text/make.py from {source_name}.\n * Change the JSON files, not this. */",
+    out = [f"/* Made by tools/text/make.py from {source_name}.\n"
+           " * Change the JSON files, not this. */",
            '#include "text.h"', ""]
     if plurals:
         out += ["enum { ZERO, ONE, TWO, FEW, MANY, OTHER, PLURALS };", ""]
