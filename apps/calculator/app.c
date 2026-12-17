@@ -156,8 +156,8 @@ static bool value(const char *line, double *v)
 /* Plain text that the parser reads back: 1.5E-7. */
 static void plain(char out[32], double v, int digits)
 {
-    snprintf(out, 32, "%.*g", digits, v);
-    char *e = strchr(out, 'e');
+    int size = snprintf(out, 32, "%.*g", digits, v); /* At most 19: -1.23456789012e-300. */
+    char *e = memchr(out, 'e', (size_t)size);
     if (e)
         snprintf(e, 32 - (size_t)(e - out), "E%d", (int)strtol(e + 1, NULL, 10));
 }
