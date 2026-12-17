@@ -129,3 +129,19 @@ typedef struct {
 
 void cal_rewrite(cal_rewrite_t *w, const char *bytes, size_t size);
 bool cal_rewrite_end(cal_rewrite_t *w); /* False when a write failed. */
+
+/* --- Putting a new file in the place of the old one --- */
+
+/* The two steps, given by the app. `remove` is true when the file is gone, also when it was not
+ * there. */
+typedef struct {
+    bool (*remove)(const char *path);
+    bool (*rename)(const char *from, const char *to);
+} cal_steps_t;
+
+enum { SWAPPED, OLD_KEPT, NEW_KEPT };
+
+/* A card cannot rename over a file, so the old one goes first. From then on `made` is the only
+ * copy and is never removed: a rename that fails is tried once more, and then left for the repair
+ * at the next listing. Says which of the files is whole afterwards. */
+int cal_swap(const cal_steps_t *steps, const char *made, const char *old);

@@ -7,7 +7,7 @@
 #include "calendar.h"
 
 enum { NAME, PARAMS, VALUE, NEWLINE };
-enum { COUNT_MAX = 1000, YEAR_MIN = 1900, YEAR_MAX = 4000 };
+enum { COUNT_MAX = 1000, YEAR_MIN = 1900, YEAR_MAX = 4000, DURATION_MAX = 50000000 };
 
 const char *const cal_colour_names[COLOURS] = {"blue", "red", "green", "gold", "purple"};
 
@@ -82,7 +82,8 @@ static bool parse_duration(const char *v, int32_t *out)
                        : c == 'M' && time  ? 1
                        : c == 'S' && time  ? 0
                                            : -1;
-        if (unit < 0 || total > 50000000)
+        /* At most about a hundred years, checked before it is added. */
+        if (unit < 0 || (int64_t)n * unit > DURATION_MAX - total)
             return false;
         total += n * unit;
         n = 0;
@@ -630,4 +631,14 @@ bool cal_rewrite_end(cal_rewrite_t *w)
         w->failed |= !w->put(w->context, w->out, w->out_size);
     w->out_size = 0;
     return !w->failed;
+}
+
+int cal_swap(const cal_steps_t *steps, const char *made, const char *old)
+{
+    if (!steps->remove(old))
+        return OLD_KEPT;
+    for (int i = 0; i < 2; i++)
+        if (steps->rename(made, old))
+            return SWAPPED;
+    return NEW_KEPT;
 }

@@ -30,17 +30,18 @@ enum {
     CLOSE_MAX = 64 * 1024, /* Bytes close() still copies or reads to finish what it began. */
     PLACE_VERSION = 2,
     SECOND = 1000000,
+    RETRY = 2 * SECOND, /* How often the card is looked at again after a problem. */
 };
 
 enum { MONTH_VIEW, DAYS_VIEW, NEXT_VIEW, DETAILS, ADD };
 enum { IDLE, LISTING, READING };
 enum { TYPING, COLOURS_ROW, SAVE_BUTTON };
-enum { NEW, CHANGE, DELETE };
+enum { NO_JOB, NEW, CHANGE, DELETE };
 enum { HEAD, BLOCK, INSERT, TAIL, SWAP, DONE };
 /* Messages at the bottom of a view, the most important first. */
 enum { QUIET, NOTICE_NO_CARD, NOTICE_UNREADABLE, NO_CLOCK, BROKEN, CROWDED, FILES };
 
-static const char own_path[] = "/calendar/calendar.ics", new_path[] = "/calendar/calendar.new";
+static const char new_path[] = "/calendar/calendar.new";
 
 static const uint32_t white = 0xFFFFFF, black = 0x1F1F1F, grey = 0x5F6368, line_grey = 0xDDE0E4,
                       outside = 0x6E7379, blue = 0x1B66D9, red = 0xD4372B;
@@ -54,6 +55,8 @@ typedef struct {
 typedef struct {
     os_file_t *from, *to;
     uint32_t at, cut, skip; /* [0, cut) stays, [cut, skip) goes or changes, the rest stays. */
+    uint32_t size;          /* Of calendar.ics as it was read: all of it must be copied. */
+    bool made; /* This job made calendar.new, which may go while the old file is whole. */
     uint8_t kind, phase;
     uint16_t text_size;
     char text[TEXT_MAX]; /* A new event, or the lines that replace those of an event. */
@@ -89,9 +92,14 @@ typedef struct {
     /* Files. files[0] is calendar.ics, whether it is there or not. */
     char files[FILES_MAX][OS_NAME_MAX + 1];
     uint8_t file_count, file_at, reading;
-    bool own_exists, only_own, too_many_files, save_waits, notice_away, check_edit;
+    bool own_exists, only_own, too_many_files, notice_away, check_edit, retrying;
+    /* listed_whole: the folder was listed to its end. own_whole: calendar.ics was read to the
+     * size the listing gave, without an error. */
+    bool listed_whole, own_whole;
     char own_last; /* The last byte of calendar.ics. */
-    uint32_t own_end, own_size, total, done;
+    uint32_t own_end, own_size, own_changed, total, done;
+    uint8_t pending, tries; /* A change that waits for the files to be read, and how often. */
+    int64_t retry_at;       /* When to look at the card again after a problem. */
     os_folder_t *folder;
     os_file_t *file;
     os_error_t problem;
@@ -456,6 +464,14 @@ static bool ends_with_ics(const char *name)
            (name[n - 1] | 32) == 's';
 }
 
+/* Names on a FAT card match whatever their case: "Calendar.ics" is calendar.ics. */
+static bool same_name(const char *a, const char *b)
+{
+    for (; *a && (*a | (*a >= 'A' && *a <= 'Z' ? 32 : 0)) == *b; a++, b++)
+        ;
+    return !*a && !*b;
+}
+
 static void path_of(const cal_t *c, int file, char out[PATH])
 {
     snprintf(out, PATH, "/calendar/%s", c->files[file]);
@@ -472,14 +488,51 @@ static void stop_reading(cal_t *c)
     c->reading = IDLE;
 }
 
+/* A calendar.new next to calendar.ics is a change that was cut short: the old file is whole.
+ * Without calendar.ics the new one is whole, and only the swap is missing. The folder is listed,
+ * as the names may come in any case. files[0] and files[1] are free before reading starts. */
+static void repair(cal_t *c)
+{
+    char *own = c->files[0], *made = c->files[1], path[PATH];
+    os_entry_t entry;
+    os_folder_t *folder = os_folder_open("/calendar");
+    if (!folder)
+        return;
+    *own = *made = 0;
+    bool whole = false;
+    for (int i = 0; i < 1000; i++) {
+        if (!os_folder_next(folder, &entry)) {
+            whole = os_error() == OS_OK;
+            break;
+        }
+        if (!entry.folder && !*own && same_name(entry.name, "calendar.ics"))
+            strcpy(own, entry.name);
+        if (!entry.folder && !*made && same_name(entry.name, "calendar.new"))
+            strcpy(made, entry.name);
+    }
+    os_folder_close(folder);
+    if (!whole || !*made)
+        return;
+    snprintf(path, sizeof path, "/calendar/%s", made);
+    if (*own)
+        os_remove(path);
+    else
+        os_rename(path, "/calendar/calendar.ics");
+}
+
 /* Reads every file again, keeping the days around `centre`. */
 static void start_reading(cal_t *c, int32_t centre)
 {
     stop_reading(c);
+    /* Before every listing, so that a swap cut short is never taken for a missing file. Never
+     * while a change is written. */
+    if (!c->job.to)
+        repair(c);
     c->count = c->used = c->moving = 0;
     c->lost = c->broken = c->total = c->done = 0;
-    c->own_lost = c->own_broken = c->own_end = c->own_size = 0;
+    c->own_lost = c->own_broken = c->own_end = c->own_size = c->own_changed = 0;
     c->own_last = '\n';
+    c->own_whole = c->listed_whole = false;
     c->centre = centre;
     c->low = centre - WINDOW;
     c->high = centre + WINDOW;
@@ -493,6 +546,17 @@ static void start_reading(cal_t *c, int32_t centre)
 /* Reads calendar.ics again after a change, and keeps the events of the other files. */
 static void read_own_again(cal_t *c)
 {
+    char path[PATH];
+    os_entry_t entry;
+    path_of(c, 0, path);
+    c->own_whole = false;
+    c->own_exists = os_look(path, &entry);
+    c->own_size = c->own_exists ? entry.size : 0;
+    c->own_changed = c->own_exists ? entry.changed : 0;
+    if (!c->own_exists && os_error() != OS_NOT_FOUND) {
+        c->problem = os_error();
+        c->listed_whole = false;
+    }
     for (int i = c->count - 1; i >= 0; i--)
         if (c->events[i].file == 0)
             drop(c, i);
@@ -513,7 +577,8 @@ static void list_step(cal_t *c)
     if (!c->folder)
         c->folder = os_folder_open("/calendar");
     if (!c->folder) {
-        if (os_error() != OS_NOT_FOUND)
+        c->listed_whole = os_error() == OS_NOT_FOUND;
+        if (!c->listed_whole)
             c->problem = os_error();
         c->reading = IDLE;
         c->version++;
@@ -521,7 +586,8 @@ static void list_step(cal_t *c)
     }
     for (int i = 0; i < SCAN; i++) {
         if (!os_folder_next(c->folder, &entry)) {
-            if (os_error() != OS_OK)
+            c->listed_whole = os_error() == OS_OK;
+            if (!c->listed_whole)
                 c->problem = os_error();
             os_folder_close(c->folder);
             c->folder = NULL;
@@ -532,9 +598,14 @@ static void list_step(cal_t *c)
         if (entry.folder || entry.name[0] == '.' || !ends_with_ics(entry.name))
             continue;
         c->total += entry.size;
-        if (!strcmp(entry.name, "calendar.ics")) {
-            c->own_exists = true;
-            c->own_size = entry.size;
+        if (same_name(entry.name, "calendar.ics")) {
+            /* The name as the card gives it, for reading and writing. */
+            if (!c->own_exists) {
+                strcpy(c->files[0], entry.name);
+                c->own_exists = true;
+                c->own_size = entry.size;
+                c->own_changed = entry.changed;
+            }
             continue;
         }
         /* The others in order of name, whatever order the card gives. */
@@ -590,14 +661,16 @@ static void read_step(cal_t *c)
             c->own_last = c->chunk[got - 1];
         if (got == CHUNK)
             continue;
-        if (os_error() != OS_OK)
+        bool error = os_error() != OS_OK;
+        if (error)
             c->problem = os_error();
         cal_read_end(&c->reader);
         c->broken += c->reader.broken;
         if (c->file_at == 0) {
+            /* Changes are written only on top of a reading of the whole file as it was listed. */
+            c->own_whole = !error && c->reader.offset == c->own_size;
             c->own_broken = c->reader.broken;
             c->own_end = c->reader.end;
-            c->own_size = c->reader.offset;
         }
         return next_file(c);
     }
@@ -744,8 +817,11 @@ static void end_job(cal_t *c, bool ok)
         os_close(j->to);
     j->from = j->to = NULL;
     c->saving = false;
+    bool made = j->made;
+    j->made = false;
     if (!ok) {
-        os_remove(new_path);
+        if (made)
+            os_remove(new_path);
         c->failed = error == OS_OK ? OS_FAILED : error;
         c->asking = false;
         c->full = true;
@@ -787,12 +863,25 @@ static void start_job(cal_t *c, int kind)
     }
     if (!os_make_folder("/calendar") && os_error() != OS_EXISTS)
         return end_job(c, false);
-    if (c->own_exists && c->own_size && !(j->from = os_open(own_path, OS_READ)))
+    char path[PATH];
+    path_of(c, 0, path);
+    j->size = c->own_exists ? c->own_size : 0;
+    if (j->size && !(j->from = os_open(path, OS_READ)))
+        return end_job(c, false);
+    /* A calendar.new without calendar.ics is the only copy, for repair() to put in its place. */
+    os_entry_t entry;
+    if (os_look(new_path, &entry) && !os_look(path, &entry))
         return end_job(c, false);
     if (!(j->to = os_open(new_path, OS_WRITE)))
         return end_job(c, false);
+    j->made = true;
     j->rewrite.context = j->to;
     j->phase = j->from ? HEAD : INSERT;
+}
+
+static bool gone(const char *path)
+{
+    return os_remove(path) || os_error() == OS_NOT_FOUND;
 }
 
 static bool starts_event_block(const char *bytes)
@@ -857,32 +946,24 @@ static void job_step(cal_t *c)
                 j->phase = SWAP;
             break;
         }
-        case SWAP:
+        case SWAP: {
+            static const cal_steps_t steps = {gone, os_rename};
+            char path[PATH];
+            path_of(c, 0, path);
             if (j->from)
                 os_close(j->from);
             j->from = NULL;
             ok = os_close(j->to);
             j->to = NULL;
-            ok = ok && (os_remove(own_path) || os_error() == OS_NOT_FOUND) &&
-                 os_rename(new_path, own_path);
-            return end_job(c, ok);
+            /* Every byte of the old file went into the new one, or the old one stays. */
+            int whole = ok && j->at == j->size ? cal_swap(&steps, new_path, path) : OLD_KEPT;
+            j->made &= whole == OLD_KEPT;
+            return end_job(c, whole == SWAPPED);
+        }
         }
         if (!ok)
             return end_job(c, false);
     }
-}
-
-/* A calendar.new next to calendar.ics is a change that was cut short: the old file is whole.
- * Without calendar.ics the new one is whole, and only the swap is missing. */
-static void repair(void)
-{
-    os_entry_t entry;
-    if (!os_look(new_path, &entry))
-        return;
-    if (os_look(own_path, &entry))
-        os_remove(new_path);
-    else if (os_error() == OS_NOT_FOUND)
-        os_rename(new_path, own_path);
 }
 
 /* --- The card on the home screen --- */
@@ -1006,6 +1087,69 @@ static void start_change(cal_t *c)
     snprintf(c->original_line, sizeof c->original_line, "%s", c->line);
 }
 
+/* The event being changed or deleted, in what was read last: the same UID, title and start.
+ * Where it is in the file comes from that reading. */
+static bool refind(cal_t *c)
+{
+    for (int i = 0; i < c->count; i++) {
+        const cal_event_t *e = &c->events[i];
+        if (e->file == 0 && e->start == c->opened.start && e->uid == c->opened.uid &&
+            cal_hash(title_of(c, e), e->title) == c->opened_title) {
+            c->opened = *e;
+            return true;
+        }
+    }
+    return false;
+}
+
+/* Whether calendar.ics on the card is the one read last, whole, or is known not to be there. */
+static bool own_current(const cal_t *c)
+{
+    char path[PATH];
+    os_entry_t entry;
+    path_of(c, 0, path);
+    if (os_look(path, &entry))
+        return c->own_exists && c->own_whole && !entry.folder && entry.size == c->own_size &&
+               entry.changed == c->own_changed;
+    return os_error() == OS_NOT_FOUND && !c->own_exists && c->listed_whole;
+}
+
+static void refuse(cal_t *c, os_error_t why)
+{
+    c->saving = false;
+    c->pending = NO_JOB;
+    c->asking = false;
+    c->failed = why ? why : OS_FAILED;
+    c->full = c->top_changed = true;
+}
+
+/* A change is written only on top of a whole reading of the file that is on the card now. If
+ * that is not what memory holds, the files are read once more and it is decided again. */
+static void run_pending(cal_t *c)
+{
+    int kind = c->pending;
+    c->pending = NO_JOB;
+    if (own_current(c) && (kind == NEW || refind(c)))
+        return start_job(c, kind);
+    if (c->tries++)
+        return refuse(c, own_current(c) ? OS_NOT_FOUND : c->problem);
+    c->pending = (uint8_t)kind;
+    int32_t day = kind != NEW               ? day_of(c->opened_start)
+                  : c->parsed.day != NO_DAY ? c->parsed.day
+                                            : c->chosen;
+    start_reading(c, day);
+}
+
+static void request(cal_t *c, int kind)
+{
+    c->saving = true;
+    c->failed = OS_OK;
+    c->tries = 0;
+    c->pending = (uint8_t)kind;
+    if (c->reading == IDLE)
+        run_pending(c);
+}
+
 static bool can_save(const cal_t *c)
 {
     return c->parsed.title[0] && !c->parsed.needs_clock && !c->saving;
@@ -1021,12 +1165,7 @@ static void save(cal_t *c)
         os_typing(false);
         return;
     }
-    if (c->reading != IDLE) {
-        c->save_waits = true;
-        c->saving = true;
-        return;
-    }
-    start_job(c, c->editing ? CHANGE : NEW);
+    request(c, c->editing ? CHANGE : NEW);
 }
 
 /* Shown until the next key, and again after the files are read again or the app opens. */
@@ -1205,8 +1344,7 @@ static void details_key(cal_t *c, const os_key_t *key)
     } else if (code == OS_KEY_BACKSPACE && own) {
         c->asking = true;
     } else if (code == OS_KEY_ENTER && own && c->asking) {
-        if (c->reading == IDLE)
-            start_job(c, DELETE);
+        request(c, DELETE);
     } else if (code == OS_KEY_ENTER && own) {
         start_change(c);
     }
@@ -1287,7 +1425,6 @@ static void open(void *app, int64_t now)
     cal_t *c = app;
     place_t place = {0};
     tick(c, now);
-    repair();
     size_t size = os_load("place", &place, sizeof place);
     if (size != sizeof place || place.version != PLACE_VERSION || place.view > NEXT_VIEW ||
         (place.screen != ADD && place.screen != place.view) || place.colour >= COLOURS ||
@@ -1337,8 +1474,12 @@ static void drop_job(cal_t *c)
     if (j->to)
         os_close(j->to);
     j->from = j->to = NULL;
-    os_remove(new_path);
-    c->saving = c->save_waits = false;
+    /* Only what this job made, while the old file is still whole. */
+    if (j->made)
+        os_remove(new_path);
+    j->made = false;
+    c->saving = false;
+    c->pending = NO_JOB;
 }
 
 /* What is left of a change or of reading calendar.ics again is done here, when it is little.
@@ -1360,9 +1501,9 @@ static void close(void *app)
                      .start = c->opened.start,
                      .length = c->opened.length};
     const job_t *j = &c->job;
-    if (c->saving && !c->save_waits && j->from && j->at + CLOSE_MAX < c->own_size)
+    if (c->saving && !c->pending && j->from && j->at + CLOSE_MAX < j->size)
         drop_job(c);
-    for (int i = 0; i < 100000 && c->saving && !c->save_waits; i++)
+    for (int i = 0; i < 100000 && c->saving && !c->pending; i++)
         job_step(c);
     uint32_t read = c->file ? c->reader.offset : 0;
     if (c->reading == READING && c->only_own && read + CLOSE_MAX >= c->own_size)
@@ -2024,16 +2165,10 @@ static void draw_add(cal_t *c, gfx_surface_t *s)
 static void find_edited(cal_t *c)
 {
     c->check_edit = false;
-    for (int i = 0; i < c->count; i++) {
-        const cal_event_t *e = &c->events[i];
-        if (e->file == 0 && e->at == c->opened.at && e->size == c->opened.size &&
-            e->start == c->opened.start && e->uid == c->opened.uid &&
-            cal_hash(title_of(c, e), e->title) == c->opened_title) {
-            c->opened = *e;
-            c->opened_start = e->start;
-            read_title(c, e);
-            return;
-        }
+    if (refind(c)) {
+        c->opened_start = c->opened.start;
+        read_title(c, &c->opened);
+        return;
     }
     c->editing = false;
     parse(c);
@@ -2051,17 +2186,23 @@ static int64_t draw(void *app, gfx_surface_t *s, int64_t now)
         list_step(c);
     else if (c->reading == READING)
         read_step(c);
-    else if (c->saving && c->save_waits) {
-        c->save_waits = false;
-        c->saving = false;
-        save(c);
-    } else if (c->saving) {
+    else if (c->pending)
+        run_pending(c);
+    else if (c->saving)
         job_step(c);
-    }
     if (was_reading && c->reading == IDLE) {
-        c->notice_away = false;
+        /* A notice put away comes back after a reading, but not after each look for a card. */
+        c->notice_away &= c->retrying;
+        c->retrying = false;
+        if (c->problem)
+            c->retry_at = now + RETRY;
         if (c->check_edit)
             find_edited(c);
+    }
+    /* After a problem, such as no card, the card is looked at again now and then. */
+    if (c->reading == IDLE && !c->saving && c->problem && now >= c->retry_at) {
+        start_reading(c, c->centre);
+        c->retrying = true;
     }
     bool finished = busy && c->reading == IDLE && !c->saving;
     if (finished) {
@@ -2099,9 +2240,13 @@ static int64_t draw(void *app, gfx_surface_t *s, int64_t now)
     c->drawn_version = c->version;
     if (c->reading != IDLE || c->saving)
         return now;
-    if (c->screen == NEXT_VIEW || c->screen == ADD || c->screen == DAYS_VIEW)
-        return next_minute(c, now);
-    return c->screen == MONTH_VIEW ? next_day(c, now) : OS_NEVER;
+    int64_t next = c->screen == NEXT_VIEW || c->screen == ADD || c->screen == DAYS_VIEW
+                       ? next_minute(c, now)
+                   : c->screen == MONTH_VIEW ? next_day(c, now)
+                                             : OS_NEVER;
+    if (c->problem && c->retry_at < next)
+        next = c->retry_at > now ? c->retry_at : now;
+    return next;
 }
 
 const os_app_t app_calendar = {SUMIOS_API, sizeof(cal_t), open, close, key, draw};

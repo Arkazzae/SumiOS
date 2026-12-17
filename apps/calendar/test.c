@@ -97,6 +97,73 @@ static bool file_has(const char *path, const char *text)
     return false;
 }
 
+/* calendar.ics, or the name the card gives it in a test. */
+static const char *own = "/calendar/calendar.ics";
+static char old_own[1 << 21];
+static size_t old_size;
+
+static int events_in(const char *data, size_t size)
+{
+    int n = 0;
+    for (size_t i = 0; data && i + 12 <= size; i++)
+        n += !memcmp(data + i, "BEGIN:VEVENT", 12);
+    return n;
+}
+
+/* Where `bytes` are in `data` from `from` on, or SIZE_MAX. */
+static size_t find_from(const char *data, size_t size, size_t from, const char *bytes, size_t n)
+{
+    for (size_t i = from; data && i + n <= size; i++)
+        if (!memcmp(data + i, bytes, n))
+            return i;
+    return SIZE_MAX;
+}
+
+static void keep_own(void)
+{
+    size_t size;
+    const char *data = card_file(own, &size);
+    old_size = data ? size : 0;
+    if (data)
+        memcpy(old_own, data, size);
+}
+
+/* Since keep_own(): `delta` events more or fewer, `changed` of the old ones not there byte for
+ * byte, and every other one as it was. */
+static bool own_kept(int delta, int changed)
+{
+    size_t size;
+    const char *now = card_file(own, &size);
+    int missing = 0;
+    size_t cursor = 0; /* Events keep their order, so each is looked for after the one before. */
+    for (size_t at = 0; at + 12 <= old_size; at++) {
+        if (memcmp(old_own + at, "BEGIN:VEVENT", 12))
+            continue;
+        size_t end = at;
+        while (end + 10 <= old_size && memcmp(old_own + end, "END:VEVENT", 10))
+            end++;
+        end = end + 12 <= old_size ? end + 12 : old_size;
+        size_t place = find_from(now, now ? size : 0, cursor, old_own + at, end - at);
+        missing += place == SIZE_MAX;
+        cursor = place == SIZE_MAX ? cursor : place + 1;
+    }
+    bool ok = events_in(now, now ? size : 0) - events_in(old_own, old_size) == delta &&
+              missing == changed;
+    if (!ok)
+        printf("events %+d, %d changed\n",
+               events_in(now, now ? size : 0) - events_in(old_own, old_size), missing);
+    return ok;
+}
+
+/* Enter, and what it did to calendar.ics. */
+static void enter(int delta, int changed)
+{
+    keep_own();
+    stage_press(OS_KEY_ENTER, 0);
+    stage_wait(100);
+    CHECK(own_kept(delta, changed));
+}
+
 static void open_in(const char *language)
 {
     stage_language(language);
@@ -273,8 +340,7 @@ static void changing(void)
     CHECK(stage_picture("change-pl"));
     keys(OS_KEY_BACKSPACE, 5);
     stage_type("Pływalnia");
-    stage_press(OS_KEY_ENTER, 0);
-    stage_wait(100);
+    enter(0, 1);
     const char *at = strstr(repeating, "SUMMARY:Basen\r\n");
     const char *end = strstr(repeating, "END:VEVENT");
     snprintf(want, sizeof want, "%.*s%.*sSUMMARY:Pływalnia\r\n%s", (int)(at - repeating), repeating,
@@ -290,8 +356,7 @@ static void changing(void)
     stage_type("23.12.2026 20-21 Pływalnia");
     stage_press(OS_KEY_TAB, 0);
     stage_press(OS_KEY_RIGHT, 0);
-    stage_press(OS_KEY_ENTER, 0);
-    stage_wait(100);
+    enter(0, 1);
     const char *text = stage_file_text("/calendar/calendar.ics");
     CHECK(strstr(text, "DTSTART:20261223T200000\r\nDTEND:20261223T210000\r\nCOLOR:red\r\nEND"));
     CHECK(!strstr(text, "RRULE") && !strstr(text, "TZID") && strstr(text, "X-EXAMPLE-NOTE:kept"));
@@ -335,8 +400,7 @@ static void changing(void)
         stage_type(lines[i]);
         if (pictures[i])
             CHECK(stage_picture(pictures[i]));
-        stage_press(OS_KEY_ENTER, 0);
-        stage_wait(100);
+        enter(0, 1);
     }
     const char *moved = stage_file_text("/calendar/calendar.ics");
     CHECK(strstr(moved, "DTSTART;VALUE=DATE:20261220\r\nDTEND;VALUE=DATE:20261223\r\n"));
@@ -348,8 +412,7 @@ static void changing(void)
     stage_press(OS_KEY_ENTER, 0);
     keys(OS_KEY_BACKSPACE, 40);
     stage_type("23.12.2026 10-11 Dyżur");
-    stage_press(OS_KEY_ENTER, 0);
-    stage_wait(100);
+    enter(0, 1);
     CHECK(strstr(stage_file_text("/calendar/calendar.ics"),
                  "DTSTART:20261223T100000\r\nDTEND:20261223T110000\r\n"));
     stage_close();
@@ -364,8 +427,7 @@ static void changing(void)
     CHECK(stage_picture("delete-pl"));
     stage_press(OS_KEY_ESC, 0);
     stage_press(OS_KEY_BACKSPACE, 0);
-    stage_press(OS_KEY_ENTER, 0);
-    stage_wait(100);
+    enter(-1, 1);
     at = strstr(repeating, "BEGIN:VEVENT\r\nUID:dentist");
     end = strstr(at, "END:VCALENDAR");
     snprintf(want, sizeof want, "%.*s%s", (int)(at - repeating), repeating, end);
@@ -380,8 +442,7 @@ static void adding(void)
     open_in("en");
     stage_type("tue 6:30pm swim with Ola every week");
     CHECK(stage_picture("add-en"));
-    stage_press(OS_KEY_ENTER, 0);
-    stage_wait(100);
+    enter(1, 0);
     const char *text = stage_file_text("/calendar/calendar.ics");
     CHECK(text && strstr(text, "BEGIN:VCALENDAR\r\n") && strstr(text, "END:VCALENDAR\r\n"));
     CHECK(text && strstr(text, "DTSTART:20261222T183000\r\nDTEND:20261222T193000\r\n"
@@ -397,8 +458,7 @@ static void adding(void)
     keys(OS_KEY_RIGHT, 3);
     stage_press(OS_KEY_TAB, 0);
     CHECK(stage_picture("add-save"));
-    stage_press(OS_KEY_ENTER, 0);
-    stage_wait(100);
+    enter(1, 0);
     text = stage_file_text("/calendar/calendar.ics");
     CHECK(text && strstr(text, "DTSTART:20261224T190000") &&
           strstr(text, "SUMMARY:Dinner\\, Ola\\, Kasia\r\n") && strstr(text, "COLOR:gold"));
@@ -406,8 +466,7 @@ static void adding(void)
     /* A title that is too long for one line of the file is folded. */
     stage_type("jutro Spotkanie z zarządem wspólnoty mieszkaniowej w sprawie remontu dachu "
                "i elewacji");
-    stage_press(OS_KEY_ENTER, 0);
-    stage_wait(100);
+    enter(1, 0);
     text = stage_file_text("/calendar/calendar.ics");
     CHECK(
         text &&
@@ -426,8 +485,7 @@ static void adding(void)
     stage_close();
     open_in("en");
     CHECK(stage_typing());
-    stage_press(OS_KEY_ENTER, 0);
-    stage_wait(100);
+    enter(1, 0);
     CHECK(strstr(stage_file_text("/calendar/calendar.ics"), "SUMMARY:Kino\r\n"));
     stage_close();
 }
@@ -474,13 +532,11 @@ static void trouble(void)
     open_in("pl");
     CHECK(stage_picture("no-card-pl"));
     stage_type("jutro basen");
-    stage_press(OS_KEY_ENTER, 0);
-    stage_wait(100);
+    enter(0, 0);
     CHECK(stage_picture("not-saved-pl"));
     /* The line stays, and works once the card is back. */
     stage_card_in(true);
-    stage_press(OS_KEY_ENTER, 0);
-    stage_wait(100);
+    enter(1, 0);
     CHECK(strstr(stage_file_text("/calendar/calendar.ics"), "SUMMARY:Basen"));
     stage_close();
 
@@ -490,8 +546,7 @@ static void trouble(void)
     open_in("en");
     stage_card_space(0);
     stage_type("tomorrow lunch");
-    stage_press(OS_KEY_ENTER, 0);
-    stage_wait(100);
+    enter(0, 0);
     CHECK(!strcmp(stage_file_text("/calendar/calendar.ics"), repeating));
     CHECK(!stage_file_text("/calendar/calendar.new"));
     stage_close();
@@ -520,8 +575,7 @@ static void trouble(void)
     CHECK(stage_picture("no-clock-add"));
     keys(OS_KEY_BACKSPACE, 8);
     stage_type("1.02.2027 swim");
-    stage_press(OS_KEY_ENTER, 0);
-    stage_wait(100);
+    enter(1, 0);
     CHECK(strstr(stage_file_text("/calendar/calendar.ics"), "DTSTART;VALUE=DATE:20270201"));
     stage_close();
     CHECK(!stage_home_card());
@@ -534,8 +588,7 @@ static void trouble(void)
     stage_press(OS_KEY_ENTER, 0);
     stage_press(OS_KEY_BACKSPACE, 0);
     stage_card_in(false);
-    stage_press(OS_KEY_ENTER, 0);
-    stage_wait(100);
+    enter(0, 0);
     CHECK(stage_picture("not-deleted-pl"));
     stage_card_in(true);
     CHECK(!strcmp(stage_file_text("/calendar/calendar.ics"), repeating));
@@ -586,8 +639,7 @@ static void trouble(void)
      * calendar.ics count once however often it is read again. */
     for (int i = 0; i < 2; i++) {
         stage_type(i ? "jutro kino" : "jutro basen");
-        stage_press(OS_KEY_ENTER, 0);
-        stage_wait(100);
+        enter(1, 0);
     }
     CHECK(strstr(stage_file_text("/calendar/calendar.ics"), "DTSTART:2026\r\nBEGIN:VEVENT\r\n"));
     CHECK(stage_picture("broken-added-pl"));
@@ -599,8 +651,7 @@ static void trouble(void)
                                          "DTSTART:20261218T100000\r\nSUMMARY:A\r\nEND:VEVENT");
     open_in("pl");
     stage_type("jutro basen");
-    stage_press(OS_KEY_ENTER, 0);
-    stage_wait(100);
+    enter(1, 0);
     CHECK(strstr(stage_file_text("/calendar/calendar.ics"), "END:VEVENT\r\nBEGIN:VEVENT\r\n"));
     stage_close();
 }
@@ -660,13 +711,291 @@ static void far_away(void)
     stage_close();
     stage_time(&(os_time_t){2026, 12, 18, 4, 9, 0, 0, 60});
     open_in("pl");
+    keep_own();
     stage_press(OS_KEY_ENTER, 0);
     stage_wait(200);
     stage_close();
+    CHECK(own_kept(0, 1));
     const char *text = stage_file_text("/calendar/calendar.ics");
     const char *first = strstr(text, "SUMMARY:Kongres");
     CHECK(first && !strncmp(first, "SUMMARY:Kongres 2\r\n", 19));
     CHECK(first && !strstr(first + 1, "SUMMARY:Kongres"));
+}
+
+/* --- Writing only on top of the whole file as it is now --- */
+
+static const char dentist[] = "BEGIN:VEVENT\r\nUID:a@example.com\r\nDTSTART:20261217T150000\r\n"
+                              "DTEND:20261217T160000\r\nSUMMARY:Aaaa\r\nEND:VEVENT\r\n";
+static const char other[] = "BEGIN:VEVENT\r\nUID:b@example.com\r\nDTSTART:20261217T170000\r\n"
+                            "DTEND:20261217T180000\r\nSUMMARY:Bbbb\r\nEND:VEVENT\r\n";
+
+/* Aaaa and Bbbb today, then `fillers` events in 2025, which take some steps to read. */
+static void own_with(int fillers, bool swapped)
+{
+    begin_file();
+    add(swapped ? other : dentist);
+    add(swapped ? dentist : other);
+    for (int i = 0; i < fillers; i++) {
+        char text[200];
+        snprintf(text, sizeof text,
+                 "BEGIN:VEVENT\r\nUID:%d@example.com\r\nDTSTART:2025%02d%02dT100000\r\n"
+                 "DURATION:PT1H\r\nSUMMARY:Shift %d\r\nEND:VEVENT\r\n",
+                 i, 1 + i % 12, 1 + i % 28, i);
+        add(text);
+    }
+    end_file(own);
+}
+
+enum { ADD_ONE, CHANGE_ONE, DELETE_ONE };
+
+/* Enter, with time to read the files again first. */
+static void enter_late(int delta, int changed)
+{
+    keep_own();
+    stage_press(OS_KEY_ENTER, 0);
+    stage_wait(1500);
+    CHECK(own_kept(delta, changed));
+}
+
+/* From the month view: a new event, a new title for Aaaa, or Aaaa deleted. */
+static void act(int what)
+{
+    if (what == ADD_ONE) {
+        stage_type("jutro 18 basen");
+        enter_late(1, 0);
+        /* Inside the calendar, before its end. */
+        size_t size;
+        const char *data = card_file(own, &size);
+        CHECK(data && size > 15 && !memcmp(data + size - 15, "END:VCALENDAR\r\n", 15));
+        return;
+    }
+    keys(OS_KEY_TAB, 2);
+    stage_press(OS_KEY_ENTER, 0);
+    if (what == CHANGE_ONE) {
+        stage_press(OS_KEY_ENTER, 0);
+        keys(OS_KEY_BACKSPACE, 4);
+        stage_type("Cccc");
+        enter_late(0, 1);
+    } else {
+        stage_press(OS_KEY_BACKSPACE, 0);
+        enter_late(-1, 1);
+    }
+    const char *text = stage_file_text(own);
+    CHECK(text && !strstr(text, "SUMMARY:Aaaa") && strstr(text, "SUMMARY:Bbbb"));
+}
+
+static void card_trouble(void)
+{
+    for (int what = ADD_ONE; what <= DELETE_ONE; what++) {
+        /* Opened without the card, which comes back before Enter. */
+        fresh();
+        own_with(0, false);
+        stage_card_in(false);
+        open_in("pl");
+        stage_card_in(true);
+        /* Its events come with the next look at the card. */
+        if (what != ADD_ONE)
+            stage_wait(2500);
+        act(what);
+        stage_close();
+
+        /* The card pulled while calendar.ics is read, and put back. */
+        fresh();
+        own_with(600, false);
+        stage_language("pl");
+        stage_open(&app_calendar);
+        stage_wait(30);
+        stage_card_in(false);
+        stage_wait(30);
+        stage_card_in(true);
+        act(what);
+        stage_close();
+
+        /* Written elsewhere while the app is open: the same length in another order, or longer. */
+        for (int longer = 0; longer < 2; longer++) {
+            fresh();
+            own_with(0, false);
+            open_in("pl");
+            stage_wait(2000);
+            own_with(longer, true);
+            act(what);
+            stage_close();
+        }
+
+        /* A listing cut short before calendar.ics came. */
+        fresh();
+        for (int i = 0; i < 40; i++) {
+            char path[64];
+            snprintf(path, sizeof path, "/calendar/note %d.txt", i);
+            stage_file(path, "x");
+        }
+        own_with(0, false);
+        stage_language("pl");
+        stage_open(&app_calendar);
+        stage_card_in(false);
+        stage_wait(30);
+        stage_card_in(true);
+        act(what);
+        stage_close();
+
+        /* calendar.ics as the card spells it. */
+        fresh();
+        own = "/calendar/Calendar.ics";
+        own_with(0, false);
+        open_in("pl");
+        act(what);
+        CHECK(!stage_file_text("/calendar/calendar.ics"));
+        stage_close();
+        own = "/calendar/calendar.ics";
+    }
+
+    /* Without the card it looks again every 2 s: the events come, and the line stays. */
+    fresh();
+    month_events();
+    stage_card_in(false);
+    open_in("pl");
+    stage_card_in(true);
+    stage_wait(2500);
+    CHECK(stage_picture("month-pl"));
+    stage_close();
+    fresh();
+    own_with(0, false);
+    stage_card_in(false);
+    open_in("pl");
+    stage_type("jutro 18 ba");
+    stage_card_in(true);
+    stage_wait(2500);
+    stage_type("sen");
+    enter(1, 0);
+    CHECK(strstr(stage_file_text(own), "SUMMARY:Basen\r\n"));
+    stage_close();
+}
+
+/* A swap cut short between its two steps leaves calendar.new as the only copy. */
+static void only_new(void)
+{
+    for (int closed = 0; closed < 2; closed++) {
+        fresh();
+        own_with(0, false);
+        size_t size;
+        const char *data = card_file(own, &size);
+        stage_bytes("/calendar/calendar.new", data, size);
+        os_remove(own);
+        /* The card comes back with the app open. */
+        stage_card_in(false);
+        open_in("pl");
+        stage_card_in(true);
+        stage_type("jutro 18 basen");
+        stage_press(OS_KEY_ENTER, 0);
+        if (closed) {
+            /* Closed while the change waits for the files. */
+            stage_close();
+            open_in("pl");
+            stage_press(OS_KEY_ENTER, 0);
+        }
+        stage_wait(1500);
+        const char *text = stage_file_text(own);
+        CHECK(text && strstr(text, "SUMMARY:Aaaa") && strstr(text, "SUMMARY:Bbbb") &&
+              strstr(text, "SUMMARY:Basen"));
+        CHECK(!stage_file_text("/calendar/calendar.new"));
+        stage_close();
+    }
+}
+
+/* The steps of a swap, failing on demand, in the order they were taken. */
+static char swap_log[64];
+static int swap_fail; /* 1: the removal fails, 2: the renames fail. */
+
+static bool fake_remove(const char *path)
+{
+    (void)path;
+    strcat(swap_log, "remove ");
+    return swap_fail != 1;
+}
+
+static bool fake_rename(const char *from, const char *to)
+{
+    (void)from;
+    (void)to;
+    strcat(swap_log, "rename ");
+    return swap_fail != 2;
+}
+
+static void swaps(void)
+{
+    static const cal_steps_t steps = {fake_remove, fake_rename};
+    static const struct {
+        int fail, result;
+        const char *log;
+    } cases[] = {
+        {0, SWAPPED, "remove rename "},
+        {1, OLD_KEPT, "remove "},
+        {2, NEW_KEPT, "remove rename rename "},
+    };
+    for (size_t i = 0; i < sizeof cases / sizeof *cases; i++) {
+        swap_log[0] = 0;
+        swap_fail = cases[i].fail;
+        CHECK_EQ(cal_swap(&steps, "/calendar/calendar.new", "/calendar/calendar.ics"),
+                 cases[i].result);
+        CHECK(!strcmp(swap_log, cases[i].log));
+    }
+}
+
+/* Numbers from a file at their extremes, under the sanitizers. */
+static void follow(void *context, const cal_found_t *found)
+{
+    int32_t at;
+    int *n = context;
+    int32_t from = found->event.start / DAY - 400;
+    for (int k = 0; k < 20 && cal_next(&found->event, found->exdates, from, &at); k++)
+        from = at / DAY - (at % DAY < 0) + 1;
+    (*n)++;
+}
+
+static void extremes(void)
+{
+    static const char *const numbers[] = {
+        "0",       "1",       "9",          "255",        "256",        "999999",
+        "1000000", "9999999", "2147483647", "2147483648", "4294967296", "99999999999",
+        "-1",      "",        "1900",       "4000",       "4001",       "0001",
+    };
+    static const char *const forms[] = {
+        "DURATION:P%sW",
+        "DURATION:P%sD",
+        "DURATION:PT%sH%sM",
+        "DURATION:P%sDT%sH",
+        "RRULE:FREQ=DAILY;INTERVAL=%s;COUNT=%s",
+        "RRULE:FREQ=WEEKLY;BYDAY=%sMO,%sFR",
+        "RRULE:FREQ=MONTHLY;BYMONTHDAY=%s;COUNT=%s",
+        "RRULE:FREQ=YEARLY;INTERVAL=%s;BYMONTH=%s",
+        "DTSTART:%s1231T235959Z",
+        "DTEND:%s0101",
+        "RRULE:FREQ=DAILY;UNTIL=%s0101T000000Z",
+        "EXDATE:%s1231,%s0101",
+        "DTSTART;VALUE=DATE:%s0229",
+        "DTSTART:%s%sT120000",
+        "RECURRENCE-ID:%s0101T%s",
+    };
+    enum { NUMBERS = sizeof numbers / sizeof *numbers, FORMS = sizeof forms / sizeof *forms };
+    char text[2048], line[256];
+    int seen = 0;
+    uint32_t seed = 7;
+    cal_reader_t r = {.found = follow, .context = &seen};
+    cal_read_start(&r, 60);
+    for (int event = 0; event < 3000; event++) {
+        size_t n =
+            (size_t)snprintf(text, sizeof text, "BEGIN:VEVENT\r\nDTSTART:20261217T100000\r\n");
+        for (int k = 0; k < 4; k++) {
+            seed = seed * 1103515245u + 12345u;
+            const char *a = numbers[(seed >> 8) % NUMBERS], *b = numbers[(seed >> 16) % NUMBERS];
+            snprintf(line, sizeof line, forms[(seed >> 24) % FORMS], a, b);
+            n += (size_t)snprintf(text + n, sizeof text - n, "%s\r\n", line);
+        }
+        n += (size_t)snprintf(text + n, sizeof text - n, "END:VEVENT\r\n");
+        cal_read(&r, text, n);
+    }
+    cal_read_end(&r);
+    CHECK(seen > 0);
 }
 
 /* A change left open when the app closed applies only to the event it began with. */
@@ -676,7 +1005,10 @@ static void reopened(void)
                             "DTEND:20261218T110000\r\nSUMMARY:Aaaa\r\nEND:VEVENT\r\n";
     static const char b[] = "BEGIN:VEVENT\r\nUID:b@example.com\r\nDTSTART:20261218T120000\r\n"
                             "DTEND:20261218T130000\r\nSUMMARY:Bbbb\r\nEND:VEVENT\r\n";
-    for (int swap = 0; swap < 2; swap++) {
+    static const char d[] = "BEGIN:VEVENT\r\nUID:d@example.com\r\nDTSTART:20261218T100000\r\n"
+                            "DTEND:20261218T110000\r\nSUMMARY:Dddd\r\nEND:VEVENT\r\n";
+    /* As it was, the two events swapped, and the first one replaced by another. */
+    for (int swap = 0; swap < 3; swap++) {
         fresh();
         begin_file();
         add(a);
@@ -689,11 +1021,12 @@ static void reopened(void)
         keys(OS_KEY_BACKSPACE, 4);
         stage_type("Cccc");
         stage_close();
-        /* Meanwhile another event comes to the same place, of the same size. */
+        /* Meanwhile the file is written elsewhere: the changed event is found by its UID, title
+         * and start, wherever it is now, or the line becomes a new event. */
         if (swap) {
             begin_file();
             add(b);
-            add(a);
+            add(swap == 1 ? a : d);
             end_file("/calendar/calendar.ics");
         }
         open_in("pl");
@@ -707,11 +1040,10 @@ static void reopened(void)
             keys(OS_KEY_BACKSPACE, 4);
             stage_type("Cccc");
         }
-        stage_press(OS_KEY_ENTER, 0);
-        stage_wait(100);
+        enter(swap == 2, swap != 2);
         const char *text = stage_file_text("/calendar/calendar.ics");
         CHECK(strstr(text, "SUMMARY:Cccc") && strstr(text, "SUMMARY:Bbbb"));
-        CHECK(swap ? strstr(text, "SUMMARY:Aaaa") != NULL : !strstr(text, "SUMMARY:Aaaa"));
+        CHECK(!strstr(text, "SUMMARY:Aaaa") && (swap == 2) == !!strstr(text, "SUMMARY:Dddd"));
         stage_close();
     }
 }
@@ -780,14 +1112,16 @@ static void large(void)
     stage_press(OS_KEY_ENTER, 0);
     stage_close();
     size_t size;
-    const char *kept = card_file("/calendar/calendar.ics", &size);
-    CHECK(kept && size == n && !memcmp(kept, big, n));
+    const char *whole = card_file("/calendar/calendar.ics", &size);
+    CHECK(whole && size == n && !memcmp(whole, big, n));
     CHECK(!stage_file_text("/calendar/calendar.new"));
     open_in("pl");
     CHECK(stage_typing());
     stage_wait(10000);
+    keep_own();
     stage_press(OS_KEY_ENTER, 0);
     stage_wait(10000);
+    CHECK(own_kept(1, 0));
     CHECK(file_has("/calendar/calendar.ics", "SUMMARY:Basen\r\n"));
     CHECK(file_has("/calendar/calendar.ics", "SUMMARY:Shift 5999\r\n"));
     stage_close();
@@ -957,8 +1291,9 @@ static void describe(const cal_line_t *l, char *out, size_t size)
         snprintf(when, sizeof when, "all");
     else
         snprintf(when, sizeof when, "%02d:%02d %d", l->minute / 60, l->minute % 60, l->length);
+    static const char letters[] = "?DWMY";
     if (l->freq)
-        snprintf(rule, sizeof rule, " %c%d", "?DWMY"[l->freq], l -> interval);
+        snprintf(rule, sizeof rule, " %c%d", letters[l->freq], l->interval);
     snprintf(out, size, "%04d-%02d-%02d %s%s | %s", y, m, d, when, rule, l->title);
 }
 
@@ -1198,6 +1533,10 @@ int main(void)
     moved();
     far_away();
     reopened();
+    card_trouble();
+    only_new();
+    swaps();
+    extremes();
     large();
     TEST_END();
 }
