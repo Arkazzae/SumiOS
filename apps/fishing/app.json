@@ -1,0 +1,9 @@
+{
+  "id": "fishing",
+  "name": "Fishing",
+  "names": {"pl": "Wędkowanie"},
+  "version": "1.0.0",
+  "summary": "Cast by swinging the device, strike at the bite, wind in by leaning",
+  "icon": "icon.svg",
+  "group": "games"
+}
