@@ -6,7 +6,7 @@
 **An operating system for the [M5Stack Cardputer ADV](https://docs.m5stack.com/en/core/Cardputer-Adv), written from scratch in C.** Our own drivers, renderer, fonts and interface on ESP-IDF, with assembly in the loops that touch every pixel.
 
 > [!NOTE]
-> **Not ready to use yet.** It starts, draws, reads the keyboard and recovers from a broken update. There are no apps. The first version to install will be 0.1.0.
+> **An early version.** It starts, runs six apps and comes back after a crash. No Wi-Fi, Bluetooth or updates yet. [Install it](../../releases) if you like breaking things.
 
 ## Screens
 
@@ -63,10 +63,10 @@ The numbers are [measured on a device](docs/hardware.md#10-measured-on-a-device)
 
 ## Try it
 
-It runs on any computer with `make` and a C compiler:
+On a Cardputer ADV, install the newest [release](../../releases). Without one, the apps run in a browser, with `make`, a C compiler and Node 20:
 
 ```sh
-make test
+make sim APP=snake
 ```
 
 The firmware needs [ESP-IDF 6.1.1](https://docs.espressif.com/projects/esp-idf/en/v6.1.1/esp32s3/get-started/) and replaces what is on the device, so [save that first](CONTRIBUTING.md#building):
