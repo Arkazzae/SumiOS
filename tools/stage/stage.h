@@ -30,7 +30,7 @@ void stage_tilt(const os_tilt_t *tilt);
 void stage_random(uint32_t seed);
 void stage_card_in(bool in);
 void stage_card_space(uint32_t free_kb);
-void stage_forget(void); /* Saved values and the card on the home screen. */
+void stage_forget(void); /* Saved values, the card on the home screen and what plays. */
 
 /* The language os_language gives, such as "pl". At first "en". Not while an app is open. */
 void stage_language(const char *code);
@@ -38,6 +38,14 @@ void stage_language(const char *code);
 /* Puts a file on the card, with its folders. Its date is the time on the stage. */
 void stage_file(const char *path, const char *text);
 void stage_bytes(const char *path, const void *data, size_t size);
+
+/* The player, which goes on after the app is closed. A stream answers 0.4 s after it is opened and
+ * plays until the network goes. A file opens in 20 ms and lasts STAGE_FILE_SECONDS. */
+enum { STAGE_FILE_SECONDS = 180 };
+void stage_network(bool up);        /* Up at first. Down, every stream is lost. */
+void stage_says(const char *text);  /* What the stream plays now, "" for nothing. */
+int stage_tracks(const os_track_t **list); /* The list that plays, its length, 0 for none. */
+bool stage_playing(os_playing_t *out); /* As os_playing, for whichever app it is. */
 
 /* What the app did. */
 const char *stage_file_text(const char *path); /* NULL when there is no such file. */

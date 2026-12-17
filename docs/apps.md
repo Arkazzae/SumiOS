@@ -62,6 +62,20 @@ const os_app_t app_counter = {CARDOS_API, sizeof(counter_t), open, close, key, d
 - From the C library an app can use `string.h`, `math.h`, `snprintf`, and the number, sorting and searching functions of `stdlib.h`. What comes from the system is listed in [`sdk/exports.h`](../sdk/exports.h). The string functions, `abs`, `div` and `qsort` are in the chip's ROM, and `bsearch`, `atoi`, `atol`, `atof` and `strtof` are built into the app from [`sdk/libc.c`](../sdk/libc.c). Memory, files, time and random numbers come from the system.
 - [`tools/apps/build.py`](../tools/apps/build.py) makes the package. It refuses an app that has a global variable that changes, calls something it does not have, or is larger than 256 KB, and says why. The folder needs an `app.json` with the id, name, version, a one-line summary and optionally an icon.
 
+### Sound that goes on
+
+Radio and music keep playing after the app is closed, so the system plays them. The app hands over a list, and may close at once:
+
+```c
+const os_track_t stations[] = {
+    {"http://stream.example/radio", "Radio One", NULL, NULL, 0xF800},
+    {"/music/song.mp3", "Song", "Album", &song_cover, 0},
+};
+os_play(stations, 2, 0);
+```
+
+`os_playing` says what plays, `os_pause`, `os_step`, `os_play_seek` and `os_stop` change it, and all of them work only on the app's own list. A picture is 96 x 96 pixels in 16 colours, 4,640 bytes, constant in the app. Without one the system draws the first letter of the title on `colour`. Sound starts only from `os_play`: never by itself when an app opens. On the device every list is still refused, because the player is not built there yet.
+
 Colours and the layout are up to the app. Text is at least 12 px high, and the bottom row of the surface is never visible. [design.md](design.md) says how the system looks and why.
 
 `os_time` gives local time in the zone chosen in Settings. For other places, `os_city_find` finds one of the system's cities by name in the user's language, `os_city_name` gives its name and `os_city_offset` the difference from UTC at a moment, summer time included. [`apps/clock`](../apps/clock) shows them in use.
@@ -108,6 +122,8 @@ stage_open(&app_counter);
 stage_press(OS_KEY_ENTER, 0);
 CHECK(stage_picture("one"));
 ```
+
+The stage also plays: a stream answers 0.4 s after it is opened and plays until `stage_network(false)`, a file lasts 180 s, `stage_says` sets the name of the song and `stage_tracks` gives the list the app asked for.
 
 `make build/host/app_<name>` builds the test in `apps/<name>/test.c`, and `make test` runs all of them. A new or changed picture goes to `build/pictures/`. If it is right, copy it to `apps/<name>/pictures/`.
 

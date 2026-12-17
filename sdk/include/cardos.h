@@ -11,4 +11,5 @@
 
 #include "cardos/app.h"
 #include "cardos/files.h"
+#include "cardos/play.h"
 #include "cardos/system.h"

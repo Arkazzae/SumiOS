@@ -77,6 +77,11 @@ bool stage_is_open(void)
     return app;
 }
 
+const os_app_t *stage_app(void)
+{
+    return app;
+}
+
 int64_t stage_run(int64_t until)
 {
     int64_t at = OS_NEVER;
@@ -406,4 +411,5 @@ void stage_forget(void)
 {
     memset(values, 0, sizeof values);
     has_card = false;
+    stage_play_forget();
 }

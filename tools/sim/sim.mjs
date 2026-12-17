@@ -15,7 +15,8 @@ const out = resolve('build/sim', name), lib = resolve('build/sim/lib')
 const cc = process.env.CC || 'cc', python = process.env.PYTHON || 'python3'
 const FILE_MAX = 64 << 20
 
-const include = ['components/gfx/include', 'sdk/include', 'tools'].map(i => '-I' + join(root, i))
+const include = ['components/gfx/include', 'components/player/include', 'sdk/include', 'tools']
+  .map(i => '-I' + join(root, i))
 const san = ['-fsanitize=address,undefined', '-fno-sanitize-recover=undefined']
 const warn = ['-Wall', '-Wextra', '-Wshadow', '-Wstrict-prototypes', '-Wmissing-prototypes', '-Wpointer-arith']
 const flags = ['-std=c17', '-D_DEFAULT_SOURCE', '-g', ...san, ...warn, ...include]
@@ -69,8 +70,10 @@ async function cities(headers) {
 
 // The system's part is built once and again only when a source is newer than its object.
 async function library() {
-  const headers = newest(['components/gfx', 'sdk/include', 'tools/stage', 'tools/common'])
-  const all = ['components/gfx/src', 'components/gfx/assets', 'tools/common', 'tools/stage'].flatMap(sources)
+  const headers = newest(['components/gfx', 'components/player', 'sdk/include', 'tools/stage',
+    'tools/common'])
+  const all = ['components/gfx/src', 'components/gfx/assets', 'components/player/src',
+    'tools/common', 'tools/stage'].flatMap(sources)
     .filter(c => !c.endsWith('/cities.c'))
   mkdirSync(lib, { recursive: true })
   return Promise.all([cities(headers), ...all.map(async c => {

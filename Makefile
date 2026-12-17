@@ -6,13 +6,14 @@ WARN    := -Wall -Wextra -Wshadow -Wstrict-prototypes -Wmissing-prototypes -Wpoi
 CFLAGS  := -std=c17 -D_DEFAULT_SOURCE -O2 -g $(WARN) \
            -Icomponents/gfx/include -Icomponents/ui/include -Icomponents/shell/include \
            -Icomponents/board/include -Icomponents/system/include -Icomponents/audio/include \
-           -Icomponents/radio/include \
+           -Icomponents/player/include -Icomponents/radio/include \
            -Isdk -Isdk/include -Itests -Itools
 SAN     := -fsanitize=address,undefined -fno-sanitize-recover=undefined
 LDLIBS  := -lm
 
 LIB     := $(wildcard components/gfx/src/*.c components/gfx/assets/*.c components/ui/src/*.c) \
            $(wildcard components/shell/src/*.c components/audio/src/*.c) components/board/src/sweep.c \
+           $(wildcard components/player/src/*.c) \
            components/system/src/keymap.c components/system/src/catalog.c \
            components/radio/src/machine.c \
            $(wildcard tools/common/*.c)
@@ -55,9 +56,9 @@ $(BUILD)/test_make: tools/text/test_make.py
 	  "$(CC)" "$(CFLAGS) $(SAN)" "$(PYTHON)" > $@
 	@chmod +x $@
 
-$(BUILD)/test_stage: tests/test_stage.c $(STAGE) $(OBJECTS) $(HEADERS)
-	$(CC) $(CFLAGS) $(SAN) -DAPP_FOLDER='"tests"' -o $@ $(filter %.c $(BUILD)/stage/cities.o,$^) $(OBJECTS) \
-	  $(LDLIBS)
+$(BUILD)/test_stage $(BUILD)/test_stage_play: $(BUILD)/%: tests/%.c $(STAGE) $(OBJECTS) $(HEADERS)
+	$(CC) $(CFLAGS) $(SAN) -DAPP_FOLDER='"tests"' -o $@ \
+	  $(filter %.c $(BUILD)/stage/cities.o,$^) $(OBJECTS) $(LDLIBS)
 
 # The stage has the cities of the system, with every name of the shell's texts, finding and cities
 # given a prefix, so that an app's own texts link next to them.

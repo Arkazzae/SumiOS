@@ -107,3 +107,11 @@ EXPORT(os_language)
 EXPORT(os_city_name)
 EXPORT(os_city_offset)
 EXPORT(os_city_find)
+
+/* Sound that goes on after the app is closed. */
+EXPORT(os_play)
+EXPORT(os_playing)
+EXPORT(os_pause)
+EXPORT(os_step)
+EXPORT(os_play_seek)
+EXPORT(os_stop)

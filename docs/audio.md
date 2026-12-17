@@ -1,6 +1,6 @@
 # Audio
 
-`components/audio` holds an MP3 decoder for the Music app, written from ISO/IEC 11172-3 and 13818-3.
+`components/audio` holds an MP3 decoder for the Music app, written from ISO/IEC 11172-3 and 13818-3. `components/player` holds what plays a stream or a file after the app is closed, see [Player](#player).
 
 ## What it decodes
 
@@ -61,3 +61,30 @@ LAME never writes intensity stereo or mixed blocks. They are checked on frames b
 On the computer it was written on, a 320 kbit/s stereo file of loud noise decodes 700 times faster than it plays, 32 ns per pair of samples. On the S3 it is only counted so far, from the compiler's code: about 540 instructions per pair at 320 kbit/s, 620 000 per frame. The window takes 175, the DCT 133, the IMDCT 108 and Huffman decoding about 100, a rough guess. That is already the whole budget of 544 cycles before any wait for memory, so the target needs the vector unit for the window and the DCT.
 
 Still to measure on the device: cycles per frame of the hardest files against the budget of 544 per pair, with flash wait states and the cache. Whether the tables are faster in internal RAM. Stack and the time of a seek, through the real playback task and card reads.
+
+## Player
+
+Apps hand a list of stations or files to `os_play` in [`play.h`](../sdk/include/cardos/play.h), and the system plays it until somebody stops it, also after the app is closed. So far only the parts that need no device are written. They live in `components/player` and are tested on a computer. On the device `os_play` still says no.
+
+| Part | Does | Code | Tables | State |
+|---|---|---|---|---|
+| `machine` | What to do next: connect, wait, pause, skip, give up | 2.0 KB | | 40 B |
+| `http` | Status and headers of the server, `ICY 200 OK`, chunks, redirects | 2.3 KB | 0.3 KB | 1.2 KB |
+| `icy` | Song names out of the sound | 0.4 KB | | 400 B |
+| `playlist` | Entries of `.m3u` and `.pls`, text from strangers made safe | 2.0 KB | 0.1 KB | 12 B |
+| `ring` | Network to decoder, one writer, one reader, no lock | 0.2 KB | | 32 KB |
+| `resample` | 8 to 48 kHz in, mono 44.1 kHz out | 0.4 KB | 1 KB | 44 B |
+| `mix` | Tones over the music, ducking, fades | 0.3 KB | | 4 B |
+| `tracks` | The copied list, and pictures of 16 colours drawn as RGB565 | 0.6 KB | | 4.7 KB |
+
+Code is counted by the S3 compiler at `-O2`.
+
+**Retrying.** A lost stream is tried again after 2 s, then 4, 8 and up to 64 s, ten times in a row, then the player gives up. Only a connection that lasted 30 s resets the count, so a server that accepts and drops at once is never asked faster. Two connections to streams are always at least 1 s apart, and steps settle for 0.3 s, so pressing next five times connects once. A stream that ends is a loss too: some stations send a short spoken file to countries they do not serve. A stream paused for 10 s is dropped and starts again at the live point. A paused file keeps its place.
+
+**Names of songs.** The title ends at the first `';`, because titles have quotes inside. It is UTF-8 when it is valid UTF-8 and Windows-1252 otherwise, `\uXXXX` escapes left in by stations are decoded, and control characters become spaces. Empty and `_` mean nothing.
+
+**The ring** holds 32 KB, 2 s at 128 kbit/s and 1.4 s at 192. Servers send several seconds at once when a stream starts, so it is full at once. It only has to bridge stalls of a connection that stays up. A longer gap is a lost connection, and connecting again is better than waiting.
+
+**Changing the rate.** A windowed sinc of 8 taps, Kaiser window with beta 5, cut at half the input rate, in 64 phases taken at the nearest one, Q14. Against exact resampling of a sine at every input rate the signal to error is above 50 dB at a twentieth of the input rate, 44 dB at a fifth and 25 dB at 0.35, where encoders have already cut most of the sound. By the S3 compiler's code an output sample takes 73 instructions, 40 of them the taps through the multiply-accumulate unit, and an input frame 18. At 44.1 kHz only the two channels are added, 7 instructions per frame.
+
+**Mixing.** Under a tone the music goes down 12 dB. Pause, resume and ducking ramp the gain in 5.8 ms, so nothing clicks. Music alone at full gain is not touched, music under a tone takes 10 instructions per sample and a ramp 18.
