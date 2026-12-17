@@ -1,9 +1,11 @@
 """What the device tests share: building, writing to flash and reading the log."""
 
+import fcntl
 import re
 import struct
 import subprocess
 import sys
+import tempfile
 import time
 import zlib
 from pathlib import Path
@@ -16,6 +18,13 @@ OTADATA = 0x9000
 
 # States of a slot. A new one is on trial once it has started.
 NEW, CONFIRMED = 0, 2
+
+
+def claim(port):
+    """Waits until no other test uses the device. Keep the result for as long as you need it."""
+    lock = open(Path(tempfile.gettempdir()) / f"cardos-{Path(port).name}.lock", "w")
+    fcntl.flock(lock, fcntl.LOCK_EX)
+    return lock
 
 
 def build(project, out, *options):

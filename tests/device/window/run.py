@@ -13,7 +13,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
-from device import OTADATA, ROOT, SLOT_B, build, flash, log_until, start_next
+from device import OTADATA, ROOT, SLOT_B, build, claim, flash, log_until, start_next
 
 BUILD = ROOT / "build" / "window"
 CRASH = 0x420000
@@ -56,6 +56,7 @@ def main():
     for line in build(HERE, BUILD).splitlines():
         if "relocations checked" in line:
             print(line)
+    device = claim(port)  # Until the end of the program.
     flash(port, BUILD, {SLOT_B: BUILD / "window.bin", OTADATA: start_next("b"),
                         CRASH: b"\xff" * 0x10000, TOKEN: os.urandom(4).ljust(4096, b"\xff")})
     finished, text = log_until(port, DONE, timeout=TIMEOUT)

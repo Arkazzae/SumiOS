@@ -10,7 +10,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
-from device import NEW, OTADATA, ROOT, SLOT_B, build, flash, log_until, start_next
+from device import NEW, OTADATA, ROOT, SLOT_B, build, claim, flash, log_until, start_next
 
 BUILD = ROOT / "build" / "trial"
 
@@ -29,6 +29,7 @@ TIMEOUT = 40
 
 def main():
     port = sys.argv[1]
+    device = claim(port)  # Until the end of the program.
     failed = 0
     for name, expected in CASES.items():
         out = BUILD / name

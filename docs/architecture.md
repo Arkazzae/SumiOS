@@ -73,7 +73,7 @@ RAM is the scarcest thing on this device: 512 KB, with no way to add more. With 
 
 **What the chip already contains.** Its ROM has a JPEG decoder and a decompressor. They cost no flash.
 
-**Our own code where it pays.** Fonts, icons, images, JSON, audio decoding and everything that draws are written for this device. Files are read as a stream and never loaded whole. All text sizes of the system with 341 characters each, the clock digits and the 31 icons take 128 KB of flash. Packed they would take 102 KB, but then a full list takes longer to draw than a frame lasts.
+**Our own code where it pays.** Fonts, icons, images, JSON, audio decoding and everything that draws are written for this device. Files are read as a stream and never loaded whole. All text sizes of the system with 341 characters each, the clock digits and the 32 icons take 128 KB of flash. Packed they would take 102 KB, but then a full list takes longer to draw than a frame lasts.
 
 **Assembly for speed, not for size.** It is used in loops that run for every pixel or sample: transposing and blending, filling, scaling, mixing audio. Each has a C version first, a measurement that shows the gain, and a test that compares the two.
 
