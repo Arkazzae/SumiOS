@@ -11,9 +11,9 @@
 enum {
     ADDRESS = 0x18,
     TIMEOUT_MS = 20,
-    /* Five hold 29 ms. A block is due when one has played, so 23 ms must outlast an erase of 4 KB,
-     * which stands still for 16 ms, and a frame to decode. */
-    BUFFERS = 5,
+    /* Ten hold 58 ms. A block is due when one has played, so 52 ms must outlast an erase of 4 KB,
+     * which stands still for 17 to 24 ms on this flash, and a frame to decode. */
+    BUFFERS = 10,
     BUFFER_FRAMES = 256,
     QUEUE_MS = BUFFERS * BUFFER_FRAMES * 1000 / AUDIO_RATE + 1,
     RESET_MS = 2,
