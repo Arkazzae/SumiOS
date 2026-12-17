@@ -1,0 +1,161 @@
+#include <string.h>
+
+#include "gfx/color.h"
+#include "gfx/stream.h"
+#include "test.h"
+
+enum { COLUMN = GFX_ROWS };
+static _Alignas(16) uint16_t app_pixels[GFX_W * GFX_ROWS];
+static _Alignas(16) uint8_t indexed[GFX_W * GFX_ROWS], white[GFX_STRIDE_WHITE4(GFX_W) * GFX_ROWS];
+static uint16_t palette[256], cover_pixels[96 * 96];
+static _Alignas(16) uint16_t frame[GFX_W * COLUMN];
+
+static const gfx_app_layer_t plain = {.rgb565 = app_pixels}, small = {.indexed = indexed, .palette = palette};
+
+static void stream_frame(const gfx_scene_t *s)
+{
+    for (int x = 0; x < GFX_W; x += 16)
+        gfx_stream(s, x, 16, frame + x * COLUMN);
+}
+
+static unsigned level_at(int x, int y)
+{
+    return white[y * GFX_STRIDE_WHITE4(GFX_W) + x / 2] >> (x & 1) * 4 & 15;
+}
+
+static void fill(void)
+{
+    srand(7);
+    for (int i = 0; i < GFX_W * GFX_ROWS; i++) {
+        app_pixels[i] = (uint16_t)rand();
+        indexed[i] = (uint8_t)rand();
+    }
+    for (int i = 0; i < 256; i++)
+        palette[i] = (uint16_t)rand();
+    for (int i = 0; i < 96 * 96; i++)
+        cover_pixels[i] = (uint16_t)rand();
+    for (size_t i = 0; i < sizeof white; i++)
+        white[i] = rand() % 3 ? 0 : (uint8_t)rand();
+}
+
+static unsigned cover_at(const gfx_round_t *r, int x, int y)
+{
+    gfx_span_t s;
+    gfx_round_t turned = {r->y, r->x, r->h, r->w, r->radius};
+    gfx_round_span(&turned, x, &s);
+    if (y < s.x0 || y >= s.x1)
+        return 0;
+    return y < s.solid0 ? s.left[y - s.x0] : y < s.solid1 ? 255 : s.right[y - s.solid1];
+}
+
+/* The order of the layers, written out pixel by pixel. */
+static void layers_are_combined_in_order(const gfx_scene_t *s)
+{
+    stream_frame(s);
+    for (int x = 0; x < GFX_W; x++) {
+        for (int y = 0; y < GFX_H; y++) {
+            uint16_t p = !s->app ? 0 : s->app->rgb565 ? app_pixels[y * GFX_W + x] : palette[indexed[y * GFX_W + x]];
+            for (int k = 0; k < s->picture_count; k++) {
+                const gfx_picture_t *i = &s->pictures[k];
+                int u = x - i->x, v = y - i->y;
+                if (u < 0 || v < 0 || u >= i->image.w || v >= i->image.h)
+                    continue;
+                gfx_round_t r = {i->x * 256, i->y * 256, i->image.w * 256, i->image.h * 256, i->radius};
+                p = gfx_mix565(p, i->image.pixels[v * i->image.stride + u], (uint8_t)cover_at(&r, x, y));
+            }
+            p = gfx_scale565(p, 64u - s->dim);
+            if (s->sheet)
+                p = gfx_scale565(p, 64 - (cover_at(s->sheet, x, y) + 2) / 4);
+            if (s->white)
+                p = gfx_white565(p, level_at(x, y));
+            CHECK_EQ(frame[x * COLUMN + y], p);
+        }
+    }
+}
+
+static void any_range_gives_the_same_pixels(const gfx_scene_t *s)
+{
+    _Alignas(16) uint16_t part[16 * COLUMN + 1];
+    stream_frame(s);
+    for (int x = 0; x < GFX_W; x += 8) {
+        for (int n = 8; n <= 16 && x + n <= GFX_W; n += 8) {
+            part[n * COLUMN] = 0xbeef;
+            gfx_stream(s, x, n, part);
+            CHECK_EQ(part[n * COLUMN], 0xbeef);
+            for (int i = 0; i < n; i++)
+                CHECK(!memcmp(part + i * COLUMN, frame + (x + i) * COLUMN, GFX_H * 2));
+        }
+    }
+}
+
+/* Six backgrounds drawn by the design kit: the grid, then every ninth column of the result. */
+static void background_matches_the_design(void)
+{
+    static uint16_t want[27 * GFX_H];
+    FILE *f = fopen("tests/data/stream-backdrop.ref", "rb");
+    CHECK(f != NULL);
+    if (!f)
+        return;
+    for (int k = 0; k < 6; k++) {
+        gfx_backdrop_t b;
+        CHECK_EQ(fread(&b, 1, 45, f), 45);
+        fgetc(f);
+        CHECK_EQ(fread(want, 2, 27 * GFX_H, f), 27 * GFX_H);
+        stream_frame(&(gfx_scene_t){.backdrop = &b});
+        int same = 0;
+        for (int i = 0; i < 27; i++) {
+            for (int y = 0; y < GFX_H; y++) {
+                uint16_t p = frame[i * 9 * COLUMN + y], q = want[i * GFX_H + y];
+                same += p == q;
+                CHECK(abs((p >> 11) - (q >> 11)) <= 1);
+                CHECK(abs((p >> 5 & 63) - (q >> 5 & 63)) <= 1);
+                CHECK(abs((p & 31) - (q & 31)) <= 1);
+            }
+        }
+        CHECK(same >= 27 * GFX_H * 995 / 1000);
+    }
+    fclose(f);
+}
+
+static void extreme_backgrounds_stay_in_range(void)
+{
+    gfx_backdrop_t b;
+    for (int k = 0; k < 40; k++) {
+        for (size_t i = 0; i < sizeof b; i++)
+            ((uint8_t *)&b)[i] = k == 0 ? 0 : k == 1 ? 255 : rand() % 2 ? 255 : 0;
+        stream_frame(&(gfx_scene_t){.backdrop = &b});
+        for (int x = 0; k < 2 && x < GFX_W; x++)
+            for (int y = 0; y < GFX_H; y++)
+                CHECK_EQ(frame[x * COLUMN + y], k ? 0xffff : 0);
+    }
+}
+
+int main(void)
+{
+    fill();
+    gfx_picture_t pictures[2] = {
+        {{cover_pixels, 96, 96, 96}, 124, 27, GFX_FX(13)},
+        {{cover_pixels, 96, 96, 96}, 229, 60, GFX_FX(13)},
+    };
+    gfx_round_t sheet = {GFX_FX(12), GFX_FX(17), GFX_FX(216), GFX_FX(101), GFX_FX(18)};
+    gfx_round_t sliding = {GFX_FX(8), GFX_FX(-10.4), GFX_FX(224), GFX_FX(43.3), GFX_FX(14)};
+
+    gfx_scene_t scenes[] = {
+        {0},
+        {.white = white},
+        {.app = &plain},
+        {.app = &small},
+        {.app = &small, .dim = 64, .white = white},
+        {.app = &plain, .dim = 46, .sheet = &sheet, .white = white},
+        {.app = &plain, .sheet = &sliding, .white = white},
+        {.app = &plain, .pictures = pictures, .picture_count = 2, .white = white},
+        {.pictures = pictures, .picture_count = 2, .dim = 10, .white = white},
+    };
+    for (size_t i = 0; i < sizeof scenes / sizeof *scenes; i++) {
+        layers_are_combined_in_order(&scenes[i]);
+        any_range_gives_the_same_pixels(&scenes[i]);
+    }
+    background_matches_the_design();
+    extreme_backgrounds_stay_in_range();
+    TEST_END();
+}

@@ -23,8 +23,11 @@ void panel_backlight(uint8_t level);
 /* A buffer for PANEL_GROUP columns, aligned to 16 bytes. Waits until one is free. */
 uint16_t *panel_buffer(void);
 
-/* Where the next columns go. Waits until the previous ones are sent, and until the refresh is out of
- * the way: at most 2 ms, and not at all nine times out of ten. Send the first group soon after. */
+/* Where the next columns go. Call it once per picture and send the first group soon after.
+ *
+ * Waits until the previous picture is sent and the panel has started to show it, so a loop that draws
+ * and sends runs at the panel's 59.5 pictures per second. Then it waits until the refresh is out of the
+ * way: at most 2 ms, and not at all nine times out of ten. */
 void panel_window(int x, int columns);
 
 /* Sends the buffer that panel_buffer returned last and comes back at once. Pixels are RGB565 in

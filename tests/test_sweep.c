@@ -47,8 +47,20 @@ static void check(int x, int n)
     }
 }
 
+static void the_next_refresh_is_found(void)
+{
+    for (double t = 0; t < FRAME_US; t += 11) {
+        for (int x = 0; x < 240; x += 80) {
+            double at = t + sweep_next(reported_line(t), x), k = (at - refreshed(x, 0)) / FRAME_US;
+            double off = (k - (int)(k + 0.5)) * FRAME_US; /* Late by at most the pause. */
+            CHECK(off > -2 * LINE_US && off < 26 * LINE_US);
+        }
+    }
+}
+
 int main(void)
 {
+    the_next_refresh_is_found();
     static const int widths[] = {8, 16, 64, 120, 232, 240};
     for (int i = 0; i < 6; i++) {
         for (int x = 0; x + widths[i] <= 240; x += 8)

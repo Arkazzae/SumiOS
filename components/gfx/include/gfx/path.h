@@ -15,7 +15,10 @@ typedef struct {
  *   1  start a contour at x y (count is 1); the previous one closes by itself
  *   2  lines to x y
  *   3  quadratic curves, control point and end: cx cy x y
- * Winding is non-zero, as in SVG. */
+ * Winding is non-zero, as in SVG. Where contours overlap, pixels on their edges can come out too
+ * bright.
+ *
+ * Icons larger than 4096 px are not drawn. Radii and widths above 4096 px count as 4096 px. */
 typedef struct {
     const uint8_t *data;
 } gfx_icon_t;

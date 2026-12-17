@@ -58,6 +58,7 @@ static unsigned next, in_flight;
 static spi_device_handle_t writer, reader;
 static esp_timer_handle_t alarm;
 static SemaphoreHandle_t rang;
+static int64_t seen_at; /* When the refresh gets to the last picture. */
 
 static void transmit(spi_device_handle_t device, int is_data, const uint8_t *bytes, size_t n)
 {
@@ -101,14 +102,26 @@ static void ring(void *unused)
     xSemaphoreGive(rang);
 }
 
+static void sleep_us(int64_t us)
+{
+    ESP_ERROR_CHECK(esp_timer_start_once(alarm, (uint64_t)us));
+    xSemaphoreTake(rang, portMAX_DELAY);
+}
+
 void panel_window(int x, int columns)
 {
+    /* Nobody would see a second picture during the same refresh. */
+    int64_t early = seen_at - esp_timer_get_time();
+    if (early > 0)
+        sleep_us(early);
     /* Three times are always enough. If the counter ever stood still, a torn picture would be better
      * than none. */
-    for (int i = 0, us; i < 3 && (us = sweep_wait(panel_line(), x, columns)) > 0; i++) {
-        ESP_ERROR_CHECK(esp_timer_start_once(alarm, (uint64_t)us));
-        xSemaphoreTake(rang, portMAX_DELAY);
+    int line = panel_line();
+    for (int i = 0, us; i < 3 && (us = sweep_wait(line, x, columns)) > 0; i++) {
+        sleep_us(us);
+        line = panel_line();
     }
+    seen_at = esp_timer_get_time() + sweep_next(line, x);
     unsigned first = (unsigned)(FIRST_LINE + x), last = first + (unsigned)columns - 1;
     command(RASET, (uint8_t[]){first >> 8, first & 255, last >> 8, last & 255}, 4);
     command(RAMWR, NULL, 0);

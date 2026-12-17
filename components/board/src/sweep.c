@@ -13,18 +13,24 @@ enum {
     MARGIN = 3 * LINE, /* Reading the counter, a late start, an interrupt. */
 };
 
+/* Time since the refresh was at `x`. In the pause it can be up to PAUSE lines more. */
+static int time_since(int line, int x)
+{
+    if (line < FIRST_ACTIVE)
+        line = FIRST_ACTIVE - PAUSE;
+    int since = (line - FIRST_COLUMN - x) * LINE;
+    return since < 0 ? since + FRAME : since;
+}
+
+int sweep_next(int line, int x)
+{
+    return (FRAME - time_since(line, x)) / 64;
+}
+
 int sweep_wait(int line, int x, int columns)
 {
-    /* Time since the refresh was at `x`. In the pause it is somewhere between `since` and
-     * `since + unsure`. */
-    int unsure = 0;
-    if (line < FIRST_ACTIVE) {
-        line = FIRST_ACTIVE - PAUSE;
-        unsure = PAUSE * LINE;
-    }
-    int since = (line - FIRST_COLUMN - x) * LINE;
-    if (since < 0)
-        since += FRAME;
+    int since = time_since(line, x);
+    int unsure = line < FIRST_ACTIVE ? PAUSE * LINE : 0;
 
     /* Behind the refresh from the first column on, and done before it comes round again. */
     int latest = FRAME - MARGIN - columns * (COLUMN - LINE);
