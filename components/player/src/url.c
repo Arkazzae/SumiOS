@@ -50,12 +50,35 @@ bool player_url(player_url_t *u, const char *url)
     return true;
 }
 
+/* ":8000", or "" for the usual port. */
+static void port_of(char *out, size_t size, const player_url_t *u)
+{
+    *out = 0;
+    if (u->port != (u->secure ? 443 : 80))
+        snprintf(out, size, ":%u", u->port);
+}
+
+bool player_url_whole(char *location, size_t size, const player_url_t *u)
+{
+    if (location[0] != '/' || location[1] == '/')
+        return true;
+    char start[PLAYER_HOST_MAX + 16], port[8];
+    port_of(port, sizeof port, u);
+    size_t n = (size_t)snprintf(start, sizeof start, "http%s://%s%s", u->secure ? "s" : "", u->host,
+                                port),
+           k = strlen(location);
+    if (n + k >= size)
+        return false;
+    memmove(location + n, location, k + 1);
+    memcpy(location, start, n);
+    return true;
+}
+
 size_t player_request(char *out, size_t size, const player_url_t *u)
 {
     size_t path = strcspn(u->path, "#");
-    char port[8] = "";
-    if (u->port != (u->secure ? 443 : 80))
-        snprintf(port, sizeof port, ":%u", u->port);
+    char port[8];
+    port_of(port, sizeof port, u);
     int n = snprintf(out, size,
                      "GET %s%.*s HTTP/1.1\r\nHost: %s%s\r\nUser-Agent: SumiOS\r\n"
                      "Icy-MetaData: 1\r\nConnection: close\r\n\r\n",

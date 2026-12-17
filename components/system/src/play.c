@@ -426,6 +426,8 @@ static player_event_t head(play_t *p, uint8_t *at, size_t n)
     size_t used = player_http_head(&p->http, at, n);
     if (!p->http.done && !p->http.bad)
         return PLAYER_TICK;
+    if (!player_url_whole(p->http.location, sizeof p->http.location, &p->url))
+        return PLAYER_REFUSED;
     player_event_t verdict = player_http_verdict(&p->http, p->url.secure);
     if (verdict == PLAYER_MOVED) {
         strcpy(p->address, p->http.location);
@@ -446,10 +448,23 @@ static player_event_t head(play_t *p, uint8_t *at, size_t n)
     return sound_in(p, at, n);
 }
 
+/* The server is done. A list is read, and a stream plays out what it has, then counts as lost. */
+static player_event_t over(play_t *p)
+{
+    if (p->step == LISTED)
+        return from_list(p);
+    if (p->step != BODY || !player_ring_used(&p->music.ring))
+        return PLAYER_ENDED;
+    atomic_store_explicit(&p->music.end, true, memory_order_release);
+    return PLAYER_TICK;
+}
+
 static player_event_t take(play_t *p)
 {
     uint8_t *at;
     size_t room;
+    if (atomic_load(&p->music.end))
+        return PLAYER_TICK;
     if (p->step == LISTED) {
         at = scratch(p) + p->list;
         room = LIST - p->list;
@@ -462,13 +477,14 @@ static player_event_t take(play_t *p)
     }
     int n = receive(p, at, room < PIECE ? room : PIECE);
     if (n == -1)
-        return p->step == LISTED ? from_list(p) : p->step == BODY ? PLAYER_ENDED : PLAYER_LOST;
+        return p->step == HEAD ? PLAYER_LOST : over(p);
     if (n < 0 || (!n && now() - p->heard_at > STALL_US))
         return PLAYER_LOST;
     if (!n)
         return PLAYER_TICK;
     p->heard_at = now();
-    return p->step == HEAD ? head(p, at, (size_t)n) : sound_in(p, at, (size_t)n);
+    player_event_t e = p->step == HEAD ? head(p, at, (size_t)n) : sound_in(p, at, (size_t)n);
+    return e == PLAYER_TICK && p->http.over ? over(p) : e;
 }
 
 static player_event_t stream(play_t *p)
@@ -572,8 +588,8 @@ static TickType_t patience(play_t *p)
 {
     uint8_t *at;
     bool room = player_ring_room(&p->music.ring, &at) > 0;
-    bool moves = p->step == FILED ? room && !atomic_load(&p->music.end)
-                                  : p->step >= CONNECT && (p->step < HEAD || room);
+    bool moves = !atomic_load(&p->music.end) &&
+                 (p->step == FILED ? room : p->step >= CONNECT && (p->step < HEAD || room));
     if (moves)
         return 0;
     int64_t due = p->machine.due, limit = p->step != NONE ? now() + POLL_MS * 1000 : INT64_MAX;

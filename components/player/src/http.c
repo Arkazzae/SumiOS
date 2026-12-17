@@ -86,6 +86,8 @@ static void header(player_http_t *h, const char *s, size_t n)
         h->metaint = number(v, n);
     else if (is(s, k, "icy-name"))
         player_text(h->name, sizeof h->name, v, n);
+    else if (is(s, k, "content-length"))
+        h->sized = (h->left = number(v, n)) > 0; /* Above PLAYER_METAINT_MAX: not known. */
     else if (is(s, k, "transfer-encoding"))
         h->chunked = n >= 7 && starts(v + n - 7, 7, "chunked");
     else if (is(s, k, "location") && n < sizeof h->location) {
@@ -125,6 +127,8 @@ size_t player_http_head(player_http_t *h, const uint8_t *in, size_t size)
             h->bad = !h->status;
         } else if (!n) {
             h->done = true;
+            if (h->chunked) /* Content-Length means nothing then. */
+                h->left = h->sized = 0;
         } else {
             header(h, h->line, n);
         }
@@ -174,6 +178,7 @@ static void frame(player_http_t *h, unsigned c)
     case TRAILER: /* Ends with an empty line. */
         if (c == '\n')
             h->chunk = h->blank ? OVER : TRAILER;
+        h->over = h->chunk == OVER;
         h->blank = c == '\n' || (h->blank && c == '\r');
         break;
     }
@@ -181,6 +186,11 @@ static void frame(player_http_t *h, unsigned c)
 
 size_t player_http_body(player_http_t *h, uint8_t *data, size_t size)
 {
+    if (!h->chunked && h->sized) {
+        size = size < h->left ? size : h->left;
+        h->left -= (uint32_t)size;
+        h->over = !h->left;
+    }
     if (!h->chunked)
         return size;
     size_t out = 0;

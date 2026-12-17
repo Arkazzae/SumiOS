@@ -243,6 +243,33 @@ static void test_files(void)
     CHECK_EQ(p.state, OS_BROKEN);
     CHECK_EQ(p.why, OS_PLAY_NOT_MP3);
     CHECK_EQ(opens, 3);
+
+    /* A file of zeros fills the buffer before the decoder finds no frame in it. That is no file
+     * that played: a list of nothing else gives up, with the reason of the last one tried. */
+    start(2, 0, 0);
+    event(PLAYER_REFUSED, 0);
+    event(PLAYER_BUFFERED, 0);
+    event(PLAYER_NOT_MP3, 0);
+    CHECK_EQ(p.state, OS_BROKEN);
+    CHECK_EQ(p.why, OS_PLAY_NOT_MP3);
+    start(2, 0, 0);
+    for (int i = 0; i < 4 && p.state != OS_BROKEN; i++) {
+        event(PLAYER_BUFFERED, 0);
+        event(PLAYER_NOT_MP3, 0);
+    }
+    CHECK_EQ(p.state, OS_BROKEN);
+    CHECK_EQ(opens, 2);
+
+    /* A broken last file ends the list like a good one, instead of starting it again. */
+    start(2, 0, 0);
+    event(PLAYER_BUFFERED, 0);
+    event(PLAYER_ENDED, 0);
+    event(PLAYER_BUFFERED, 0);
+    event(PLAYER_NOT_MP3, 0);
+    CHECK_EQ(p.state, OS_SILENT);
+    CHECK_EQ(p.track, 1);
+    CHECK(!p.open);
+    CHECK_EQ(opens, 2);
 }
 
 static void test_refusals(void)

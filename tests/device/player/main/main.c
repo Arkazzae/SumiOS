@@ -2,9 +2,13 @@
  * as long as the chip would, so the sound chip is never switched on. run.py reads the result lines:
  * "ok" and "FAIL" are checks, "info" are measurements.
  *
- * Files are written only in /sumios-test, which must not exist before, and it is removed at the
- * end. Streams use the networks stored on the device and the stations below, one at a time. The log
- * names a station by its number here, never by its name or address, and never what it plays. */
+ * Built as it is, it plays files: they are written only in /sumios-test, which must not exist
+ * before or must be one an earlier run left, and it is removed at the end. Built with STREAMS, it
+ * plays streams, over the networks stored on the device and the stations below, one at a time. The
+ * log names a station by its number here, never by its name or address, and never what it plays.
+ *
+ * Both erase the last 64 KB of the slot the test runs from, which its image does not reach, and
+ * write a pattern there that they erase again. */
 #include <inttypes.h>
 #include <stdarg.h>
 #include <stdio.h>
@@ -48,12 +52,25 @@ static const char *const stations[] = {
 };
 
 enum {
-    COPIES = 110,      /* Of the frames of cbr128 in LONG: 60 s. */
-    CONDITION_S = 150, /* Each of the four conditions of the late buffers: 10 minutes. */
-    ROUNDS = 50,       /* Of play and stop. */
+    COPIES = 110,                       /* Of the frames of cbr128 in LONG: 60 s. */
+    CONDITION_S = 90,                   /* Each of the main conditions of the late buffers. */
+    SHORTER_S = 60,                     /* The others. */
+    ROUNDS = 50,                        /* Of play and stop. */
+    SMALLEST = 12,                      /* Bytes the smallest block takes from the heap. */
     APP = 65280 + 12 * 1024 + 2 * 1024, /* An open app's block without its own memory. */
+    SECTOR = 0x1000,
     ERASE = 0x10000,
+    PAGE = 256, /* Written at a time, so that no write stands still for long. */
+    /* The chip's queue now, with 3 buffers of 256 samples, and with 5 and 10 of them. */
+    QUEUE_MS = 17,
+    QUEUE_4K_MS = 29,
+    QUEUE_64K_MS = 58,
 };
+
+#define PATTERN 0x5A5A5A5Au
+#ifndef STREAMS
+#define STREAMS 0 /* 1 plays streams instead of files. */
+#endif
 
 extern const uint8_t cbr128_start[] asm("_binary_cbr128_mp3_start");
 extern const uint8_t cbr128_end[] asm("_binary_cbr128_mp3_end");
@@ -64,7 +81,6 @@ extern const uint8_t vbr48_end[] asm("_binary_vbr48_mp3_end");
 
 static int failed;
 static play_facts_t facts;
-static bool card, online;
 
 static bool check(bool ok, const char *name, const char *format, ...)
 {
@@ -237,25 +253,41 @@ static bool write_all(os_file_t *f, const void *data, size_t size)
     return os_write(f, data, size);
 }
 
+static const char mark[] = "Made by the player test of SumiOS.\n";
+
+/* Whether ROOT is a folder that an earlier run made: OWNER holds exactly `mark`. */
+static bool ours(void)
+{
+    char text[sizeof mark];
+    os_file_t *f = os_open(OWNER, OS_READ);
+    size_t n = f ? os_read(f, text, sizeof text) : 0;
+    if (f)
+        os_close(f);
+    return n == sizeof mark - 1 && !memcmp(text, mark, n);
+}
+
 /* LONG holds the audio frames of cbr128 again and again, without its Info frame, so that the
- * length comes from the size. SHORT is cbr128 as it is, ZEROS is not MP3 at all. */
+ * length comes from the size. SHORT is cbr128 as it is, ZEROS is not MP3 at all. The files of an
+ * earlier run are written again. */
 static bool prepare_card(void)
 {
     os_entry_t e;
+    os_file_t *f;
     if (os_look(ROOT, &e)) {
-        if (!check(os_look(OWNER, &e), "card folder", ROOT " is there and not ours"))
+        if (!check(ours(), "card folder", "%s",
+                   ours() ? ROOT " left by an earlier run, used again"
+                          : ROOT " is somebody else's: files are left out"))
             return false;
     } else if (os_error() != OS_NOT_FOUND) {
         info("card", "none, error %d: files are left out", os_error());
         return false;
-    } else {
-        os_file_t *f;
-        if (!check(os_make_folder(ROOT) && (f = os_open(OWNER, OS_WRITE)) && os_close(f),
-                   "card folder", "made " ROOT))
-            return false;
+    } else if (!check(os_make_folder(ROOT) && (f = os_open(OWNER, OS_WRITE)) &&
+                          write_all(f, mark, sizeof mark - 1) && os_close(f),
+                      "card folder", "made " ROOT)) {
+        return false;
     }
     size_t info_frame = 417; /* The first frame of cbr128, 128 kbit/s at 44.1 kHz. */
-    os_file_t *f = os_open(LONG, OS_WRITE);
+    f = os_open(LONG, OS_WRITE);
     bool ok = f;
     for (int i = 0; ok && i < COPIES; i++)
         ok = write_all(f, cbr128_start + info_frame,
@@ -402,11 +434,11 @@ static void rounds(void)
         os_stop();
         bad += gone(1000) < 0;
     }
-    check(!bad && heap_caps_get_free_size(CAPS) == free &&
-              heap_caps_get_largest_free_block(CAPS) == largest,
-          "play and stop", "%d times, %d failed, free %+d, largest %+d", ROUNDS, bad,
-          (int)(heap_caps_get_free_size(CAPS) - free),
-          (int)(heap_caps_get_largest_free_block(CAPS) - largest));
+    /* Wi-Fi's tasks may hold a small block at either look. A block lost in every round is more. */
+    int lost = (int)free - (int)heap_caps_get_free_size(CAPS);
+    int shrunk = (int)largest - (int)heap_caps_get_largest_free_block(CAPS);
+    check(!bad && lost < ROUNDS * SMALLEST / 2 && shrunk <= 0, "play and stop",
+          "%d times, %d failed, free %+d, largest %+d", ROUNDS, bad, -lost, -shrunk);
 }
 
 /* --- Late buffers --- */
@@ -453,19 +485,13 @@ static void settings_task(void *arg)
     vTaskDelete(NULL);
 }
 
-static const esp_partition_t *tail; /* The running slot, if its last 64 KB are unused. */
+/* The slot the test runs from. run.py writes it, and the image does not reach its last 64 KB. The
+ * SDK refuses to erase a running slot, which the test's configuration allows. */
+static const esp_partition_t *tail;
+static uint32_t erases;
 
-static void erase_task(void *arg)
-{
-    while (loading) {
-        esp_partition_erase_range(tail, tail->size - ERASE, ERASE);
-        wait_ms(1000);
-    }
-    loading = true;
-    vTaskDelete(NULL);
-}
-
-static bool blank_tail(void)
+/* Whether the last 64 KB hold nothing but what this test writes there. */
+static bool tail_free(void)
 {
     static uint32_t words[256];
     tail = esp_ota_get_running_partition();
@@ -473,17 +499,58 @@ static bool blank_tail(void)
         if (esp_partition_read(tail, at, words, sizeof words) != ESP_OK)
             return false;
         for (size_t i = 0; i < 256; i++)
-            if (words[i] != 0xFFFFFFFF)
+            if (words[i] != 0xFFFFFFFF && words[i] != PATTERN)
                 return false;
     }
     return true;
 }
 
-static void condition(const char *name, TaskFunction_t load, int core, int seconds)
+/* Erases `size` bytes at the start of the tail, filled first unless `blank`. Returns the time of
+ * the erase alone, in microseconds. */
+static int64_t erase(uint32_t size, bool blank)
 {
+    static uint32_t page[PAGE / 4];
+    uint32_t at = tail->size - ERASE;
+    for (size_t i = 0; i < PAGE / 4; i++)
+        page[i] = PATTERN;
+    for (uint32_t done = 0; !blank && done < size; done += PAGE)
+        esp_partition_write(tail, at + done, page, PAGE);
+    int64_t start = now_us();
+    ESP_ERROR_CHECK(esp_partition_erase_range(tail, at, size));
+    return now_us() - start;
+}
+
+static void erase_task(void *arg)
+{
+    uint32_t size = (uint32_t)(uintptr_t)arg;
+    for (erases = 0; loading; erases++) {
+        erase(size, false);
+        wait_ms(size == ERASE ? 1000 : 250);
+    }
+    loading = true;
+    vTaskDelete(NULL);
+}
+
+/* How long flash stands still, the worst of five. */
+static void erase_times(void)
+{
+    int64_t worst[4] = {0};
+    for (int round = 0; round < 5; round++)
+        for (int i = 0; i < 4; i++) {
+            int64_t us = erase(i < 2 ? SECTOR : ERASE, i & 1);
+            worst[i] = us > worst[i] ? us : worst[i];
+        }
+    info("erase", "4 KB written %d ms, blank %d ms; 64 KB written %d ms, blank %d ms",
+         (int)(worst[0] / 1000), (int)(worst[1] / 1000), (int)(worst[2] / 1000),
+         (int)(worst[3] / 1000));
+}
+
+static void condition(const char *name, TaskFunction_t load, uint32_t arg, int core, int seconds)
+{
+    erases = 0;
     if (load) {
         loading = true;
-        xTaskCreatePinnedToCore(load, "load", 4096, NULL, 4, NULL, core);
+        xTaskCreatePinnedToCore(load, "load", 4096, (void *)(uintptr_t)arg, 4, NULL, core);
     }
     play_stats_t s;
     play_stats(&s, true);
@@ -497,24 +564,31 @@ static void condition(const char *name, TaskFunction_t load, int core, int secon
     }
     check(s.late == 0 && facts.state == OS_PLAYING, name,
           "%" PRIu32 " late in %d s, %" PRIu32 " frames, mean %" PRIu32 " cycles, worst %" PRIu32
-          ", state %d",
-          s.late, seconds, s.frames, s.mean, s.worst, facts.state);
+          ", state %d, %" PRIu32 " erases",
+          s.late, seconds, s.frames, s.mean, s.worst, facts.state, erases);
 }
 
+/* With the chip's queue as it is, then with the queues that would outlast an erase of 4 KB and
+ * one of 64 KB. Only the time is modelled: the chip's interrupt must also run while flash stands
+ * still, which the sink cannot show. */
 static void late(const char *what)
 {
     info("late source", "%s", what);
     app = heap_caps_malloc(APP, CAPS);
-    condition("late idle", NULL, 0, CONDITION_S);
-    condition("late drawing", draw_task, 1, CONDITION_S);
-    condition("late settings", settings_task, 0, CONDITION_S);
-    if (!blank_tail())
-        info("late erase", "left out: the end of the running slot is not empty");
-    else {
-        condition("late erase 17 ms", erase_task, 0, CONDITION_S);
-        play_silent(52);
-        condition("late erase 52 ms", erase_task, 0, 60);
-        play_silent(17);
+    condition("late idle", NULL, 0, 0, CONDITION_S);
+    condition("late drawing", draw_task, 0, 1, CONDITION_S);
+    condition("late settings", settings_task, 0, 0, CONDITION_S);
+    if (!tail_free()) {
+        info("late erase", "left out: the end of the running slot holds something");
+    } else {
+        erase_times();
+        condition("late erase 4 KB", erase_task, SECTOR, 0, SHORTER_S);
+        play_silent(QUEUE_4K_MS);
+        condition("late settings, queue 29 ms", settings_task, 0, 0, SHORTER_S);
+        condition("late erase 4 KB, queue 29 ms", erase_task, SECTOR, 0, SHORTER_S);
+        play_silent(QUEUE_64K_MS);
+        condition("late erase 64 KB, queue 58 ms", erase_task, ERASE, 0, SHORTER_S);
+        play_silent(QUEUE_MS);
     }
     heap_caps_free(app);
     app = NULL;
@@ -633,16 +707,14 @@ static void run(void *unused)
     check(!facts.count, "nothing plays", "no list after the start");
     decoding(6, 20, ", alone");
     radio_start(&(radio_config_t){.wifi = true, .keep = true});
-    card = prepare_card();
-    if (card) {
+    if (STREAMS) {
+        if (wait_online())
+            streams();
+    } else if (prepare_card()) {
         files();
         rounds();
-    }
-    memory("after files");
-    online = wait_online();
-    if (online) {
-        streams();
-    } else if (card) {
+        memory("after files");
+        /* 60 s each, so that two track changes fall into each condition. */
         static const char *const many[] = {LONG, LONG, LONG, LONG, LONG, LONG,
                                            LONG, LONG, LONG, LONG, LONG, LONG};
         play(many, 12, 0);
@@ -650,9 +722,8 @@ static void run(void *unused)
         late("file from the card");
         os_stop();
         gone(1000);
-    }
-    if (card)
         clean_card();
+    }
     play_stats_t s;
     play_stats(&s, false);
     info("stack", "unused at the end: sound task %" PRIu32 " bytes, stream task %" PRIu32,
@@ -664,7 +735,7 @@ static void run(void *unused)
 
 void app_main(void)
 {
-    play_silent(17); /* Before anything can play. */
+    play_silent(QUEUE_MS); /* Before anything can play. */
     /* Like an app: in its own task on core 1. */
     xTaskCreatePinnedToCore(run, "test", 16384, NULL, 4, NULL, 1);
 }

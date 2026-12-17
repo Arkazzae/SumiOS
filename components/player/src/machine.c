@@ -67,11 +67,22 @@ static unsigned lost(player_t *p, int64_t now)
     return close(p);
 }
 
-/* A file that cannot be played is skipped, until every one of them has failed. */
+static unsigned silent(player_t *p)
+{
+    p->state = OS_SILENT;
+    p->due = NEVER;
+    return close(p);
+}
+
+/* A file that cannot be played is skipped. Only a file that played to its end counts as played:
+ * one that is not MP3 also fills the buffer first. After the last file the list ends, unless none
+ * has played yet, and it gives up when every one of them has failed in a row. */
 static unsigned bad(player_t *p, os_play_why_t why, int64_t now)
 {
     if (live(p) || ++p->broken >= p->count)
         return give_up(p, why);
+    if (p->track + 1 == p->count && p->played)
+        return silent(p);
     return go_to(p, (p->track + 1) % p->count, now, now);
 }
 
@@ -79,11 +90,11 @@ static unsigned ended(player_t *p, int64_t now)
 {
     if (live(p))
         return lost(p, now);
+    p->broken = 0;
+    p->played = true;
     if (p->track + 1 < p->count)
         return go_to(p, p->track + 1, now, now);
-    p->state = OS_SILENT;
-    p->due = NEVER;
-    return close(p);
+    return silent(p);
 }
 
 static unsigned pause(player_t *p, int64_t now)
@@ -109,6 +120,7 @@ static unsigned resume(player_t *p, int64_t now)
     if (p->state != OS_PAUSED)
         p->seek = 0;
     p->losses = p->broken = 0;
+    p->played = false;
     return begin(p, now, now);
 }
 
@@ -155,7 +167,6 @@ static unsigned source(player_t *p, player_event_t event, int64_t now)
         p->opened = now;
         return PLAYER_DO_CLOSE | PLAYER_DO_OPEN;
     case PLAYER_BUFFERED:
-        p->broken = 0;
         p->ready = true;
         if (p->state == OS_STARTING) {
             p->state = OS_PLAYING;

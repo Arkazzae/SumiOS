@@ -1,6 +1,7 @@
 /* Addresses of streams split for connecting, and the requests made from them. */
 #include <string.h>
 
+#include "sumios/play.h"
 #include "player/url.h"
 #include "test.h"
 
@@ -80,10 +81,42 @@ static void request(void)
     CHECK_EQ(player_request(out, n + 1, &u), n);
 }
 
+/* A redirect to a path stays on the server it came from. */
+static void whole(void)
+{
+    char at[OS_SOURCE_MAX + 1] = "/live?x=1";
+    CHECK(player_url(&u, "http://a.pl:8000/old"));
+    CHECK(player_url_whole(at, sizeof at, &u));
+    CHECK(!strcmp(at, "http://a.pl:8000/live?x=1"));
+    CHECK(player_url(&u, "https://b.pl"));
+    strcpy(at, "/s");
+    CHECK(player_url_whole(at, sizeof at, &u));
+    CHECK(!strcmp(at, "https://b.pl/s"));
+    static const char *const same[] = {"http://c/d", "//c/d", "", "d"};
+    for (size_t i = 0; i < sizeof same / sizeof *same; i++) {
+        strcpy(at, same[i]);
+        CHECK(player_url_whole(at, sizeof at, &u));
+        CHECK(!strcmp(at, same[i]));
+    }
+
+    /* "https://b.pl" is 12 bytes: a path of 499 fits, one of 500 does not. */
+    memset(at, 'p', OS_SOURCE_MAX);
+    at[0] = '/';
+    at[499] = 0;
+    CHECK(player_url_whole(at, sizeof at, &u));
+    CHECK_EQ(strlen(at), OS_SOURCE_MAX);
+    memset(at, 'p', OS_SOURCE_MAX);
+    at[0] = '/';
+    at[500] = 0;
+    CHECK(!player_url_whole(at, sizeof at, &u));
+    CHECK_EQ(strlen(at), 500);
+}
+
 int main(void)
 {
     good();
     bad();
     request();
+    whole();
     TEST_END();
 }

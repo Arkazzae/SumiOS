@@ -50,6 +50,7 @@ typedef struct {
     uint8_t losses; /* In a row, for the growing wait. */
     uint8_t broken; /* Files in a row that could not be played. */
     uint8_t moves;
+    bool played;   /* A file of the list has played to its end. */
     bool open;     /* A source is open: between DO_OPEN and DO_CLOSE. */
     bool ready;    /* The buffer is full enough, while paused. */
     uint32_t live; /* Bit i: track i is a stream. */

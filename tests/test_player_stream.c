@@ -154,6 +154,7 @@ static void test_chunked(void)
     same_in_pieces(answer, n);
     CHECK(!a.h.bad);
     CHECK(a.h.chunked);
+    CHECK(a.h.over); /* So a server that keeps the connection is not waited for. */
     CHECK(!strcmp(a.h.name, "Łódź"));
     check_sound(&a, 40000);
     CHECK_EQ(a.said, 4);
@@ -162,10 +163,35 @@ static void test_chunked(void)
     static const char broken[] = "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n4\r\nabcdXX";
     same_in_pieces(broken, strlen(broken));
     CHECK(a.h.bad);
+    CHECK(!a.h.over);
     CHECK_EQ(a.sound_size, 4);
     static const char huge[] = "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\nfffffffff\r\n";
     same_in_pieces(huge, strlen(huge));
     CHECK(a.h.bad);
+}
+
+/* A list with its length, from a server that keeps the connection: the body ends with it. */
+static void test_length(void)
+{
+    static const char list[] = "HTTP/1.1 200 OK\r\nContent-Type: audio/x-mpegurl\r\n"
+                               "Content-Length: 12\r\n\r\nhttp://a/b\r\nHTTP/1.1 200";
+    same_in_pieces(list, strlen(list));
+    CHECK(a.h.over);
+    CHECK_EQ(a.sound_size, 12);
+    CHECK(!memcmp(a.sound, "http://a/b\r\n", 12));
+
+    static const char open[] = "HTTP/1.0 200 OK\r\n\r\nab";
+    same_in_pieces(open, strlen(open));
+    CHECK(!a.h.over);
+    CHECK_EQ(a.sound_size, 2);
+
+    /* With chunks the length means nothing, also before them. */
+    static const char both[] = "HTTP/1.1 200 OK\r\nContent-Length: 3\r\n"
+                               "Transfer-Encoding: chunked\r\n\r\n5\r\nabcde\r\n0\r\n\r\n";
+    same_in_pieces(both, strlen(both));
+    CHECK(!a.h.bad);
+    CHECK(a.h.over);
+    CHECK_EQ(a.sound_size, 5);
 }
 
 static player_event_t verdict(const char *answer, bool secure)
@@ -292,6 +318,7 @@ int main(void)
 {
     test_icy();
     test_chunked();
+    test_length();
     test_answers();
     test_names();
     test_random();

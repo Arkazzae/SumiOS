@@ -5,3 +5,7 @@ idf_component_register(
     PRIV_REQUIRES app_update audio board esp_driver_gpio esp_partition esp_timer esp_wifi gfx heap nvs_flash
         radio system
     EMBED_FILES ${mp3}/cbr128.mp3 ${mp3}/s320.mp3 ${mp3}/vbr48.mp3)
+# run.py streams builds with -DPLAYER_STREAMS=1.
+if(PLAYER_STREAMS)
+    target_compile_definitions(${COMPONENT_LIB} PRIVATE STREAMS=1)
+endif()

@@ -23,5 +23,9 @@ typedef struct {
  * the rest, which may hold only printable ASCII. No user name, no IPv6. False for anything else. */
 bool player_url(player_url_t *u, const char *url);
 
+/* Makes the Location of a redirect whole when it is only a path, such as "/live", on the server of
+ * `u`. False when it does not fit in `size` then. Anything else stays as it is. */
+bool player_url_whole(char *location, size_t size, const player_url_t *u);
+
 /* The GET request for `u`, asking for song names. Returns its length, 0 when it does not fit. */
 size_t player_request(char *out, size_t size, const player_url_t *u);

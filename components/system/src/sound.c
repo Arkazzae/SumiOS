@@ -51,7 +51,9 @@ static int64_t dry(void)
     return s.since + s.queued * 1000000 / AUDIO_RATE;
 }
 
-/* The silent sink waits as the chip's queue would, and counts the times it ran dry. */
+/* The silent sink waits as the chip's queue would, and counts the times it ran dry. The chip takes
+ * a block only when a buffer of the same size has played, so the next block is due when the queue
+ * holds `depth`, which is one block less than the whole queue. */
 static void sink_play(const int16_t *samples, size_t count)
 {
     if (!s.silent) {
@@ -59,8 +61,8 @@ static void sink_play(const int16_t *samples, size_t count)
         return;
     }
     int64_t now = esp_timer_get_time();
-    if (now > dry() && s.queued) {
-        s.stats.late++;
+    if (now > dry()) {
+        s.stats.late += s.queued > 0;
         s.since = now;
         s.queued = 0;
     }
@@ -68,6 +70,12 @@ static void sink_play(const int16_t *samples, size_t count)
     int64_t wait = dry() - s.depth - now;
     if (wait > 0)
         vTaskDelay(pdMS_TO_TICKS((wait + 999) / 1000));
+}
+
+/* Nothing to play: the chip plays silence until the next block, which is not late. */
+static void sink_rest(void)
+{
+    s.queued = 0;
 }
 
 static void sink_stop(void)
@@ -179,6 +187,10 @@ static int decode(sound_music_t *m)
         }
         /* Junk after a good frame is skipped for as long as it lasts. */
         bool played = m->rate.rate;
+        /* A stream that began with a file, such as a greeting, goes on past the end that the
+         * file's Info frame set. A stream has no size. */
+        if (!n && used && played && !m->size && m->mp3.info.frames)
+            mp3_init(&m->mp3);
         if ((!used && end) || (!played && m->junk > PLAYER_RING)) {
             say(m, played ? SOUND_DRAINED : SOUND_NOT_MP3);
             m->waiting = true;
@@ -264,6 +276,7 @@ static void run(void *unused)
             TickType_t wait = seeking ? pdMS_TO_TICKS(SEEK_MS)
                               : on    ? pdMS_TO_TICKS(left / 1000 + 1)
                                       : portMAX_DELAY;
+            sink_rest();
             ulTaskNotifyTake(pdTRUE, wait);
             continue;
         }
@@ -339,7 +352,7 @@ void tone_end(void)
 void sound_silent(unsigned queue_ms)
 {
     s.silent = true;
-    s.depth = queue_ms * 1000LL;
+    s.depth = queue_ms * 1000LL - BLOCK * 1000000LL / AUDIO_RATE;
 }
 
 void sound_stats(sound_stats_t *out, bool reset)
