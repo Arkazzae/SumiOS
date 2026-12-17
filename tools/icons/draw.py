@@ -218,6 +218,15 @@ def snake():
     return solid(body, circle(17.4, 6.4, 4.6), circle(27.4, 6.4, 2.7)) + cut(circle(18.4, 5.2, 1.5))
 
 
+def games():
+    pad = polygon([(7.4, 7.6), (24.6, 7.6), (28.4, 10.6), (30, 25), (26.4, 26.4), (21, 20.6), (11, 20.6), (5.6, 26.4),
+                   (2, 25), (3.6, 10.6)], 3)
+    x, y, r, w = 10.4, 13.8, 3.6, 1.3
+    cross = [(x - w, y - r), (x + w, y - r), (x + w, y - w), (x + r, y - w), (x + r, y + w), (x + w, y + w),
+             (x + w, y + r), (x - w, y + r), (x - w, y + w), (x - r, y + w), (x - r, y - w), (x - w, y - w)]
+    return solid(pad) + cut(polygon(cross, 0.01), circle(23.6, 11.6, 1.8), circle(20, 15.8, 1.8))
+
+
 def calculator():
     keys = [box(x, y, x + 4.6, y + 3.8) for x in (9.9, 17.5) for y in (15, 21.8)]
     return solid(tile(5, 2.6, 27, 29.4, 4.6)) + cut(box(9.9, 7.2, 22.1, 12), *keys)
@@ -354,7 +363,7 @@ def moon():
 
 
 ICONS = {
-    "clock": clock, "weather": weather, "files": files, "music": music, "notes": notes, "snake": snake,
+    "clock": clock, "weather": weather, "files": files, "music": music, "notes": notes, "snake": snake, "games": games,
     "calculator": calculator, "terminal": terminal, "recorder": recorder, "remote": remote, "store": store,
     "settings": settings, "radio": radio, "wifi": wifi, "wifi-2": lambda: wifi(2), "wifi-1": lambda: wifi(1),
     "battery": battery, "bluetooth": bluetooth, "lock": lock, "search": search, "sound": sound, "mute": mute, "install": install,

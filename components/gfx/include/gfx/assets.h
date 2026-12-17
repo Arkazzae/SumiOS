@@ -33,6 +33,7 @@ extern const gfx_icon_t gfx_icon_clock;
 extern const gfx_icon_t gfx_icon_done;
 extern const gfx_icon_t gfx_icon_file;
 extern const gfx_icon_t gfx_icon_files;
+extern const gfx_icon_t gfx_icon_games;
 extern const gfx_icon_t gfx_icon_install;
 extern const gfx_icon_t gfx_icon_lock;
 extern const gfx_icon_t gfx_icon_moon;

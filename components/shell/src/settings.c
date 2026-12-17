@@ -509,6 +509,7 @@ static void act(shell_t *sh, const item_t *it, int64_t now)
         break;
     case ROW_LANGUAGE_CODE:
         memcpy(sh->settings.language, text_codes[it->arg], sizeof sh->settings.language);
+        list_apps(sh);
         change(sh);
         if (sh->screen == SHELL_SETUP)
             setup_next(sh);

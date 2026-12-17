@@ -13,6 +13,9 @@ int find_match(const char *name, const char *typed);
 /* True when `typed` is the start of `name`. */
 bool find_starts(const char *name, const char *typed);
 
+/* Below 0, 0 or above 0 as `a` sorts before, with or after `b`. */
+int find_order(const char *a, const char *b);
+
 /* The fewest edits that turn `typed` into the start of `name`: a character added, removed, changed,
  * or two neighbours swapped. */
 int find_distance(const char *name, const char *typed);

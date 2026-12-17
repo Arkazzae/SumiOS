@@ -63,6 +63,17 @@ bool find_starts(const char *name, const char *typed)
     return len <= n && !memcmp(f, t, len);
 }
 
+int find_order(const char *a, const char *b)
+{
+    const char *a_end = a + strlen(a), *b_end = b + strlen(b);
+    for (;;) {
+        int x = a < a_end ? fold(gfx_utf8(&a, a_end)) : -1;
+        int y = b < b_end ? fold(gfx_utf8(&b, b_end)) : -1;
+        if (x != y || x < 0)
+            return x - y;
+    }
+}
+
 static int least(int a, int b)
 {
     return a < b ? a : b;

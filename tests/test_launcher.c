@@ -1,0 +1,727 @@
+/* The launcher with 0 to 200 apps, the Games tile, and lists that change under the launcher, the
+ * group and search, against a slow model of what they should show. */
+#include <ctype.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "gfx/assets.h"
+#include "shell/shell.h"
+#include "test.h"
+
+#define MS     1000LL
+#define MINUTE (60 * 1000 * MS)
+
+typedef struct {
+    const char *english, *polish;
+    uint8_t group;
+} app_t;
+
+static app_t list[SHELL_APPS_MAX];
+static int listed;
+static const char *lang = "en";
+
+static void app(int i, const char *language, shell_app_t *out)
+{
+    CHECK(i >= 0 && i < listed);
+    const app_t *a = &list[i];
+    *out = (shell_app_t){strcmp(language, "pl") ? a->english : a->polish, a->english,
+                         gfx_icon_clock.data, a->group};
+}
+
+static link_t link;
+static shell_config_t config = {app, 0, "0.1.0", &link, true};
+static uint8_t layer[GFX_STRIDE_WHITE4(GFX_W) * GFX_H];
+static uint32_t seed = 1;
+
+static uint32_t rnd(uint32_t n)
+{
+    seed = seed * 1664525u + 1013904223u;
+    return (seed >> 8) % n;
+}
+
+static void key(shell_t *sh, uint16_t code, os_key_kind_t kind)
+{
+    shell_key(sh, (os_key_t){code, 0, kind}, 0);
+}
+
+static void press(shell_t *sh, uint16_t code)
+{
+    key(sh, code, OS_PRESS);
+    key(sh, code, OS_RELEASE);
+}
+
+static void type(shell_t *sh, const char *text)
+{
+    while (*text)
+        press(sh, (uint16_t)*text++);
+}
+
+static void draw(shell_t *sh, int64_t at)
+{
+    gfx_surface_t s;
+    gfx_scene_t scene;
+    gfx_surface_init(&s, layer, GFX_W, GFX_H, GFX_WHITE4);
+    shell_draw(sh, &s, &scene, at);
+}
+
+static void start(shell_t *sh, int count)
+{
+    shell_settings_t settings = {"en", 7, 5, 1, 0, true, true, true, true, true};
+    memcpy(settings.language, lang, 3);
+    link = (link_t){.flash_free = 2112, .card_free = LINK_NO_CARD};
+    link.wifi.connected = link.bluetooth.connected = -1;
+    listed = config.count = count;
+    shell_start(sh, &config, &settings);
+}
+
+static int place(const shell_t *sh)
+{
+    return (int)sh->launcher.target;
+}
+
+/* The model. Folding covers the letters of the names here. */
+static void folded(const char *s, char *out)
+{
+    static const char *const marks[] = {"ą", "ę", "ó", "ł", "Ł", "ż", "Ż", "ź", "ć", "ś", "ń"};
+    static const char plain[] = "aeollzzzcsn";
+    while (*s) {
+        size_t k = 0;
+        while (k < 11 && strncmp(s, marks[k], strlen(marks[k])))
+            k++;
+        if (k < 11) {
+            *out++ = plain[k];
+            s += strlen(marks[k]);
+        } else {
+            *out++ = (char)tolower((unsigned char)*s++);
+        }
+    }
+    *out = 0;
+}
+
+static int compare_names(const char *a, const char *b)
+{
+    char x[64], y[64];
+    folded(a, x);
+    folded(b, y);
+    return strcmp(x, y);
+}
+
+static const char *name_of(int i)
+{
+    return strcmp(lang, "pl") ? list[i].english : list[i].polish;
+}
+
+static bool tile_there(void)
+{
+    int games = 0;
+    for (int i = 0; i < listed; i++)
+        games += list[i].group == SHELL_GAMES;
+    return games >= 2;
+}
+
+/* By name, ties by English. The games of the tile sort as the tile, then by their own names. */
+static int compare(const void *pa, const void *pb)
+{
+    int i = *(const int *)pa, j = *(const int *)pb;
+    bool tile = tile_there(), gi = tile && list[i].group, gj = tile && list[j].group;
+    const char *t = strcmp(lang, "pl") ? "Games" : "Gry";
+    int d = compare_names(gi ? t : name_of(i), gj ? t : name_of(j));
+    if (!d)
+        d = compare_names(gi ? "Games" : list[i].english, gj ? "Games" : list[j].english);
+    if (!d)
+        d = gi - gj;
+    if (!d && gi)
+        d = compare_names(name_of(i), name_of(j));
+    if (!d && gi)
+        d = compare_names(list[i].english, list[j].english);
+    return d ? d : i - j;
+}
+
+typedef struct {
+    int sorted[SHELL_APPS_MAX];
+    int row[SHELL_APPS_MAX + 1], n; /* The main row. */
+    int games[SHELL_APPS_MAX], g;   /* The games of the tile, none without it. */
+    int tile;                       /* The place of the tile in the row. */
+} rows_t;
+
+static void model_rows(rows_t *m)
+{
+    bool tile = tile_there();
+    for (int i = 0; i < listed; i++)
+        m->sorted[i] = i;
+    qsort(m->sorted, (size_t)listed, sizeof *m->sorted, compare);
+    m->n = m->g = 0;
+    for (int k = 0; k < listed; k++) {
+        int i = m->sorted[k];
+        if (tile && list[i].group) {
+            if (!m->g) {
+                m->tile = m->n;
+                m->row[m->n++] = SHELL_TILE_GAMES;
+            }
+            m->games[m->g++] = i;
+        } else {
+            m->row[m->n++] = i;
+        }
+    }
+    m->row[m->n++] = SHELL_TILE_SETTINGS;
+}
+
+static const char *id_of(int entry)
+{
+    return entry == SHELL_TILE_GAMES      ? "#games"
+           : entry == SHELL_TILE_SETTINGS ? "#settings"
+                                          : list[entry].english;
+}
+
+/* The place of `held` nearest to `old`, or else `old` within the list. */
+static int nearest(const char *held, int old, const int *entries, int n)
+{
+    int best = -1;
+    for (int p = 0; p < n; p++)
+        if (!strcmp(id_of(entries[p]), held) && (best < 0 || abs(p - old) < abs(best - old)))
+            best = p;
+    return best >= 0 ? best : old < 0 ? 0 : old >= n ? n - 1 : old;
+}
+
+static void check_order(const shell_t *sh, const rows_t *m)
+{
+    for (int k = 0; k < listed; k++)
+        CHECK_EQ(sh->order[k], m->sorted[k]);
+    CHECK_EQ(sh->games, m->g);
+    if (m->g)
+        CHECK_EQ(sh->games_at, m->tile);
+}
+
+/* Numbered apps, given in a shuffled order. */
+static char numbers[SHELL_APPS_MAX][8];
+
+static void numbered(int n)
+{
+    for (int i = 0; i < n; i++) {
+        snprintf(numbers[i], sizeof numbers[i], "A%03d", (i * 7 + 3) % n);
+        list[i] = (app_t){numbers[i], numbers[i], 0};
+    }
+}
+
+/* Through the whole row both ways, with presses and with repeats of a held key. Enter opens the
+ * app in the middle, or Settings at the end. */
+static void rows(void)
+{
+    static const int counts[] = {0, 1, 2, 3, 4, 5, 8, 64, 200};
+    for (size_t c = 0; c < sizeof counts / sizeof *counts; c++) {
+        int n = counts[c], tiles = n + 1;
+        shell_t sh;
+        numbered(n);
+        start(&sh, n);
+        rows_t m;
+        model_rows(&m);
+        check_order(&sh, &m);
+        press(&sh, OS_KEY_ENTER);
+        for (int held = 0; held < 2; held++) {
+            for (int dir = 1; dir >= -1; dir -= 2) {
+                int expect = place(&sh);
+                for (int step = 0; step < 2 * tiles + 1; step++) {
+                    key(&sh, dir > 0 ? OS_KEY_RIGHT : OS_KEY_LEFT,
+                        held && step ? OS_REPEAT : OS_PRESS);
+                    expect += dir;
+                    if (tiles >= 5)
+                        expect = (expect + tiles) % tiles;
+                    else
+                        expect = expect < 0 ? 0 : expect >= tiles ? tiles - 1 : expect;
+                    CHECK_EQ(place(&sh), expect);
+                    draw(&sh, step * 30 * MS);
+                    press(&sh, OS_KEY_ENTER);
+                    if (expect < n) {
+                        CHECK_EQ(shell_open(&sh), m.row[expect]);
+                        CHECK_EQ((sh.order[expect] * 7 + 3) % n, expect);
+                    } else {
+                        CHECK_EQ(sh.screen, SHELL_SETTINGS);
+                        press(&sh, OS_KEY_ESC);
+                    }
+                    CHECK_EQ(sh.screen, SHELL_LAUNCHER);
+                    if (test_failures)
+                        return;
+                }
+            }
+        }
+    }
+}
+
+static const app_t pool[] = {
+    {"Clock", "Zegar", 0},
+    {"Calendar", "Kalendarz", 0},
+    {"Music", "Muzyka", 0},
+    {"Reader", "Czytnik", 0},
+    {"Paint", "Rysowanie", 0},
+    {"Notes", "Notatki", 0},
+    {"Snake", "Snake", SHELL_GAMES},
+    {"Fishing", "Wędkowanie", SHELL_GAMES},
+    {"Chess", "Szachy", SHELL_GAMES},
+    {"Mines", "Saper", SHELL_GAMES},
+    {"Zebra", "Żaba", 0},
+    {"clock", "zegar", 0},
+    {"Lodz", "Łódź", 0},
+    {"Łódź", "Lodz", 0},
+    {"Clock", "Zegar", 0},
+};
+
+static int find(const char *english)
+{
+    for (int i = 0; i < listed; i++)
+        if (!strcmp(list[i].english, english))
+            return i;
+    return -1;
+}
+
+/* Others first, then the games: 0, 1, 2 and 3 of them. */
+static void games(void)
+{
+    static const char *const names[] = {"Snake", "Fishing", "Chess"};
+    for (int g = 0; g <= 3; g++) {
+        listed = 0;
+        for (int i = 0; i < 5; i++)
+            list[listed++] = pool[i];
+        for (int i = 0; i < g; i++)
+            list[listed++] = (app_t){names[i], names[i], SHELL_GAMES};
+        shell_t sh;
+        start(&sh, listed);
+        rows_t m;
+        model_rows(&m);
+        check_order(&sh, &m);
+        CHECK_EQ(sh.games, g >= 2 ? g : 0);
+        press(&sh, OS_KEY_ENTER);
+        if (g < 2) {
+            /* No tile: a single game is an app of the row. */
+            for (int p = 0; p < m.n; p++)
+                CHECK(m.row[p] != SHELL_TILE_GAMES);
+            CHECK_EQ(m.n, listed + 1);
+            if (g) {
+                type(&sh, "snake");
+                press(&sh, OS_KEY_ENTER);
+                CHECK_EQ(shell_open(&sh), find("Snake"));
+                CHECK(!sh.group);
+            }
+            continue;
+        }
+        /* Calendar, Clock, Games, Music, Paint, Reader, Settings. */
+        CHECK_EQ(m.n, 7);
+        CHECK_EQ(m.tile, 2);
+        press(&sh, OS_KEY_RIGHT);
+        press(&sh, OS_KEY_RIGHT);
+        press(&sh, OS_KEY_ENTER);
+        CHECK_EQ(shell_open(&sh), -1);
+        CHECK(sh.group);
+        CHECK_EQ(place(&sh), 0);
+        /* The group's row ends at both sides. */
+        press(&sh, OS_KEY_LEFT);
+        CHECK_EQ(place(&sh), 0);
+        for (int i = 0; i < g + 2; i++) {
+            press(&sh, OS_KEY_ENTER);
+            CHECK_EQ(shell_open(&sh), m.games[place(&sh)]);
+            key(&sh, OS_KEY_RIGHT, i ? OS_REPEAT : OS_PRESS);
+        }
+        CHECK_EQ(place(&sh), g - 1);
+        /* No clock at the top, so nothing to draw once it rests. */
+        shell_time(&sh, 0, 0);
+        draw(&sh, 5000 * MS);
+        CHECK_EQ(shell_due(&sh), INT64_MAX);
+        press(&sh, OS_KEY_ESC);
+        CHECK(!sh.group);
+        CHECK_EQ(place(&sh), 2);
+        CHECK_EQ(sh.screen, SHELL_LAUNCHER);
+        draw(&sh, 5000 * MS);
+        CHECK_EQ(shell_due(&sh), MINUTE);
+        press(&sh, OS_KEY_ESC);
+        CHECK_EQ(sh.screen, SHELL_HOME);
+
+        /* Search finds a game by its name. After it, the launcher shows it in the group. */
+        type(&sh, "snake");
+        CHECK_EQ(sh.found_count, 1);
+        press(&sh, OS_KEY_ENTER);
+        CHECK_EQ(shell_open(&sh), find("Snake"));
+        CHECK_EQ(sh.screen, SHELL_HOME);
+        press(&sh, OS_KEY_ENTER);
+        CHECK(sh.group);
+        CHECK_EQ(m.games[place(&sh)], find("Snake"));
+        press(&sh, OS_KEY_ESC);
+        CHECK(!sh.group);
+        CHECK_EQ(place(&sh), 2);
+
+        /* The tile by its name, and the games after it. */
+        type(&sh, "gam");
+        CHECK_EQ(sh.found[0], SHELL_TILE_GAMES);
+        press(&sh, OS_KEY_ENTER);
+        CHECK_EQ(shell_open(&sh), -1);
+        CHECK_EQ(sh.screen, SHELL_LAUNCHER);
+        CHECK(sh.group);
+        CHECK_EQ(place(&sh), 0);
+        type(&sh, "s");
+        CHECK_EQ(sh.found[0], find("Snake"));
+        CHECK_EQ(sh.found[1], SHELL_TILE_SETTINGS);
+        press(&sh, OS_KEY_ESC);
+        CHECK(sh.group);
+
+        /* G0 goes home from the group. */
+        shell_go_home(&sh);
+        CHECK_EQ(sh.screen, SHELL_HOME);
+
+        /* The selected game is left alone in the group: back to the row, on it. */
+        press(&sh, OS_KEY_ENTER);
+        while (m.games[place(&sh)] != find("Snake"))
+            press(&sh, OS_KEY_RIGHT);
+        int snake = find("Snake");
+        for (int i = 0; i < listed; i++)
+            if (i != snake && list[i].group)
+                list[i].group = 0;
+        shell_apps(&sh, listed);
+        model_rows(&m);
+        check_order(&sh, &m);
+        CHECK(!sh.group);
+        CHECK_EQ(sh.screen, SHELL_LAUNCHER);
+        CHECK_EQ(m.row[place(&sh)], snake);
+        /* A second game comes: the selected one goes into the tile, which is then selected. */
+        list[find("Fishing")].group = SHELL_GAMES;
+        shell_apps(&sh, listed);
+        model_rows(&m);
+        check_order(&sh, &m);
+        CHECK_EQ(m.row[place(&sh)], SHELL_TILE_GAMES);
+        /* The last games go while the group is open: back to the place of the tile. */
+        press(&sh, OS_KEY_ENTER);
+        listed = 5;
+        shell_apps(&sh, listed);
+        CHECK(!sh.group);
+        CHECK_EQ(sh.games, 0);
+        CHECK_EQ(place(&sh), m.tile);
+        draw(&sh, 0);
+    }
+}
+
+/* A new language sorts again. The language is chosen in Settings, which stays selected. */
+static void language(void)
+{
+    shell_t sh;
+    lang = "en";
+    listed = 0;
+    for (int i = 0; i < 6; i++)
+        list[listed++] = pool[i];
+    start(&sh, listed);
+    type(&sh, "language");
+    press(&sh, OS_KEY_ENTER);
+    press(&sh, OS_KEY_ENTER);
+    press(&sh, OS_KEY_DOWN);
+    press(&sh, OS_KEY_ENTER);
+    CHECK(!strcmp(sh.settings.language, "pl"));
+    lang = "pl";
+    rows_t m;
+    model_rows(&m);
+    check_order(&sh, &m);
+    /* Czytnik, Kalendarz, Muzyka, Notatki, Rysowanie, Zegar, Ustawienia. */
+    CHECK_EQ(m.row[0], find("Reader"));
+    CHECK_EQ(m.row[5], find("Clock"));
+    CHECK_EQ(place(&sh), 6);
+    lang = "en";
+}
+
+/* An app that comes in front of the selected one while the row moves: no jump. */
+static void moving(void)
+{
+    shell_t sh;
+    numbered(8);
+    start(&sh, 8);
+    press(&sh, OS_KEY_ENTER);
+    shell_key(&sh, (os_key_t){OS_KEY_RIGHT, 0, OS_PRESS}, 0);
+    float before = ui_spring_at(&sh.launcher, 50 * MS);
+    memmove(list + 1, list, 8 * sizeof *list);
+    list[0] = (app_t){"A", "A", 0};
+    listed = 9;
+    shell_apps(&sh, listed);
+    CHECK_EQ(sh.launcher.target, 2);
+    CHECK(ui_spring_at(&sh.launcher, 50 * MS) - before > 0.999f);
+    CHECK(ui_spring_at(&sh.launcher, 50 * MS) - before < 1.001f);
+}
+
+/* What the model expects of the shell: the screen, the selection and search. */
+typedef struct {
+    rows_t m;
+    uint8_t screen, back;
+    bool group;
+    int place;
+    const char *held;
+    char typed[8];
+    int found[SHELL_FOUND_MAX], found_count, selected;
+    const char *found_held;
+} model_t;
+
+static const int *view(const model_t *s, int *n)
+{
+    *n = s->group ? s->m.g : s->m.n;
+    return s->group ? s->m.games : s->m.row;
+}
+
+static void hold(model_t *s)
+{
+    int n;
+    s->held = id_of(view(s, &n)[s->place]);
+}
+
+/* 0 at the start of a word, 1 inside one, -1 not there. */
+static int match_one(const char *name, const char *typed)
+{
+    char f[64], t[16];
+    folded(name, f);
+    folded(typed, t);
+    int found = -1;
+    for (const char *p = strstr(f, t); p; p = strstr(p + 1, t)) {
+        if (p == f || !isalnum((unsigned char)p[-1]))
+            return 0;
+        found = 1;
+    }
+    return found;
+}
+
+static int match(int entry, const char *typed)
+{
+    bool pl = !strcmp(lang, "pl");
+    const char *local = entry == SHELL_TILE_GAMES      ? (pl ? "Gry" : "Games")
+                        : entry == SHELL_TILE_SETTINGS ? (pl ? "Ustawienia" : "Settings")
+                                                       : name_of(entry);
+    const char *english = entry == SHELL_TILE_GAMES      ? "Games"
+                          : entry == SHELL_TILE_SETTINGS ? "Settings"
+                                                         : list[entry].english;
+    int a = match_one(local, typed), b = match_one(english, typed);
+    return a < 0 || (b >= 0 && b < a) ? b : a;
+}
+
+static void model_search(model_t *s)
+{
+    int items[SHELL_APPS_MAX + 2], n = 0;
+    for (int p = 0; p < s->m.n; p++) {
+        items[n++] = s->m.row[p];
+        if (s->m.row[p] == SHELL_TILE_GAMES)
+            for (int k = 0; k < s->m.g; k++)
+                items[n++] = s->m.games[k];
+    }
+    s->found_count = 0;
+    for (int pass = 0; pass < 2; pass++)
+        for (int i = 0; i < n; i++)
+            if (match(items[i], s->typed) == pass)
+                s->found[s->found_count++] = items[i];
+}
+
+static void model_change(model_t *s)
+{
+    int old = s->place, tile = s->m.tile, n;
+    model_rows(&s->m);
+    if (s->group && !s->m.g) {
+        s->group = false;
+        old = tile;
+    }
+    const char *held = s->held;
+    for (int k = 0; !s->group && k < s->m.g; k++)
+        if (!strcmp(id_of(s->m.games[k]), held))
+            held = "#games";
+    const int *v = view(s, &n);
+    s->place = nearest(held, old, v, n);
+    hold(s);
+    if (s->screen == SHELL_SEARCH) {
+        model_search(s);
+        s->selected =
+            s->found_count ? nearest(s->found_held, s->selected, s->found, s->found_count) : 0;
+        s->found_held = s->found_count ? id_of(s->found[s->selected]) : "";
+    }
+}
+
+/* The model's place of a caller's app in the row it is in. */
+static void model_show(model_t *s, int entry)
+{
+    int n;
+    s->group = false;
+    for (int k = 0; k < s->m.g; k++)
+        s->group |= s->m.games[k] == entry;
+    const int *v = view(s, &n);
+    s->place = 0;
+    while (v[s->place] != entry)
+        s->place++;
+    hold(s);
+}
+
+static void add_or_remove(void)
+{
+    uint32_t r = rnd(6);
+    if ((r < 3 && listed < 16) || !listed) {
+        int at = (int)rnd((uint32_t)listed + 1);
+        memmove(list + at + 1, list + at, (size_t)(listed - at) * sizeof *list);
+        list[at] = pool[rnd(sizeof pool / sizeof *pool)];
+        if (!rnd(4))
+            list[at].group ^= SHELL_GAMES;
+        listed++;
+    } else if (r < 5) {
+        int at = (int)rnd((uint32_t)listed);
+        memmove(list + at, list + at + 1, (size_t)(listed - at - 1) * sizeof *list);
+        listed--;
+    } else {
+        for (int i = listed - 1; i > 0; i--) {
+            int j = (int)rnd((uint32_t)i + 1);
+            app_t t = list[i];
+            list[i] = list[j];
+            list[j] = t;
+        }
+    }
+}
+
+static void check(const shell_t *sh, const model_t *s)
+{
+    if (place(sh) != s->place || sh->group != s->group || sh->screen != s->screen) {
+        printf("listed %d screen %d/%d group %d/%d place %d/%d held %s n %d g %d tile %d\n", listed,
+               sh->screen, s->screen, sh->group, s->group, place(sh), s->place, s->held, s->m.n,
+               s->m.g, s->m.tile);
+        for (int i = 0; i < listed; i++)
+            printf("  %d %s %d\n", i, list[i].english, list[i].group);
+    }
+    check_order(sh, &s->m);
+    CHECK_EQ(sh->screen, s->screen);
+    CHECK_EQ(sh->group, s->group);
+    CHECK_EQ(place(sh), s->place);
+    if (sh->screen != SHELL_SEARCH)
+        return;
+    if (!s->found_count) {
+        CHECK(sh->found_count == 0 || sh->suggestion);
+        return;
+    }
+    CHECK_EQ(sh->found_count, s->found_count);
+    for (int i = 0; i < s->found_count; i++)
+        CHECK_EQ(sh->found[i], s->found[i]);
+    CHECK_EQ(sh->found_selected, s->selected);
+}
+
+/* None of these are in the names of the rows of settings in English or Polish. */
+static const char *const queries[] = {"zeb", "zab", "lod", "sna", "gam", "gr",  "cl",
+                                      "cal", "mu",  "fis", "min", "che", "ka",  "not",
+                                      "czy", "rys", "wed", "sap", "zeg", "gry", "usta"};
+
+static void random_steps(const char *language)
+{
+    shell_t sh;
+    lang = language;
+    listed = 0;
+    start(&sh, 0);
+    model_t s = {.screen = SHELL_HOME, .held = "#settings"};
+    model_rows(&s.m);
+    int failures = test_failures, under[3] = {0}, found = 0;
+    for (int i = 0; i < 20000 && test_failures == failures; i++) {
+        int n;
+        const int *v = view(&s, &n);
+        uint32_t what = rnd(20);
+        if (what < 4) {
+            under[s.screen == SHELL_SEARCH ? 2 : s.group]++;
+            found += s.screen == SHELL_SEARCH && s.found_count > 1;
+            add_or_remove();
+            shell_apps(&sh, listed);
+            model_change(&s);
+        } else if (s.screen == SHELL_HOME) {
+            if (what < 12) {
+                press(&sh, OS_KEY_ENTER);
+                s.screen = SHELL_LAUNCHER;
+            } else {
+                const char *q = queries[rnd(sizeof queries / sizeof *queries)];
+                type(&sh, q);
+                strcpy(s.typed, q);
+                s.back = SHELL_HOME;
+                s.screen = SHELL_SEARCH;
+                model_search(&s);
+                s.selected = 0;
+                s.found_held = s.found_count ? id_of(s.found[0]) : "";
+            }
+        } else if (s.screen == SHELL_LAUNCHER) {
+            if (what < 12) {
+                int step = rnd(2) ? 1 : -1;
+                key(&sh, step > 0 ? OS_KEY_RIGHT : OS_KEY_LEFT, rnd(2) ? OS_REPEAT : OS_PRESS);
+                int p = s.place + step;
+                if (n >= 5 || (p >= 0 && p < n))
+                    s.place = (p + n) % n;
+                hold(&s);
+            } else if (what < 15) {
+                int entry = v[s.place];
+                press(&sh, OS_KEY_ENTER);
+                if (entry == SHELL_TILE_GAMES) {
+                    s.group = true;
+                    s.place = 0;
+                    hold(&s);
+                } else if (entry == SHELL_TILE_SETTINGS) {
+                    CHECK_EQ(sh.screen, SHELL_SETTINGS);
+                    press(&sh, OS_KEY_ESC);
+                } else {
+                    CHECK_EQ(shell_open(&sh), entry);
+                }
+            } else if (what < 17) {
+                press(&sh, OS_KEY_ESC);
+                if (s.group) {
+                    s.group = false;
+                    s.place = s.m.tile;
+                    hold(&s);
+                } else {
+                    s.screen = SHELL_HOME;
+                }
+            } else {
+                const char *q = queries[rnd(sizeof queries / sizeof *queries)];
+                type(&sh, q);
+                strcpy(s.typed, q);
+                s.back = SHELL_LAUNCHER;
+                s.screen = SHELL_SEARCH;
+                model_search(&s);
+                s.selected = 0;
+                s.found_held = s.found_count ? id_of(s.found[0]) : "";
+            }
+        } else {
+            if (what < 10) {
+                bool up = rnd(2);
+                press(&sh, up ? OS_KEY_UP : OS_KEY_DOWN);
+                int k = s.selected + (up ? -1 : 1);
+                if (k >= 0 && k < s.found_count)
+                    s.selected = k;
+                if (s.found_count)
+                    s.found_held = id_of(s.found[s.selected]);
+            } else if (what < 14 && s.found_count) {
+                int entry = s.found[s.selected];
+                press(&sh, OS_KEY_ENTER);
+                s.screen = s.back;
+                if (entry == SHELL_TILE_GAMES) {
+                    s.screen = SHELL_LAUNCHER;
+                    s.group = true;
+                    s.place = 0;
+                    hold(&s);
+                } else if (entry == SHELL_TILE_SETTINGS) {
+                    CHECK_EQ(sh.screen, SHELL_SETTINGS);
+                    press(&sh, OS_KEY_ESC);
+                    s.screen = SHELL_LAUNCHER;
+                    model_show(&s, entry);
+                } else {
+                    CHECK_EQ(shell_open(&sh), entry);
+                    model_show(&s, entry);
+                }
+            } else {
+                press(&sh, OS_KEY_ESC);
+                s.screen = s.back;
+            }
+        }
+        check(&sh, &s);
+        if (i % 8 == 0)
+            draw(&sh, i * 10 * MS);
+    }
+    printf("%s: lists changed %d times under the row, %d in the group, %d in search (%d with more "
+           "than one found)\n",
+           language, under[0], under[1], under[2], found);
+    CHECK(under[1] > 200 && found > 100);
+    lang = "en";
+}
+
+int main(void)
+{
+    rows();
+    games();
+    language();
+    moving();
+    random_steps("en");
+    random_steps("pl");
+    TEST_END();
+}

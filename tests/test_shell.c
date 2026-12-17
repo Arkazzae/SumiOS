@@ -14,16 +14,20 @@
 
 enum { ROW_BRIGHTNESS = 2, ROW_TIME = 5, ROW_DEVICE = 7 }; /* Rows of the main page, with radios. */
 
-static const ui_app_t apps[12] = {
-    {"Clock", &gfx_icon_clock},           {"Weather", &gfx_icon_weather},
-    {"Files", &gfx_icon_files},           {"Music", &gfx_icon_music},
-    {"Notes", &gfx_icon_notes},           {"Snake", &gfx_icon_snake},
-    {"Calculator", &gfx_icon_calculator}, {"Terminal", &gfx_icon_terminal},
-    {"Recorder", &gfx_icon_recorder},     {"Remote", &gfx_icon_remote},
-    {"Żółty kot", &gfx_icon_store},       {NULL, &gfx_icon_settings},
-};
+/* By name: Calculator, Clock, Files, Music, Notes, Recorder, Remote, Snake, Terminal, Weather,
+ * Żółty kot, then the shell's Settings. */
+static const char *const apps[11] = {"Clock",    "Weather", "Files",      "Music",
+                                     "Notes",    "Snake",   "Calculator", "Terminal",
+                                     "Recorder", "Remote",  "Żółty kot"};
+
+static void app(int i, const char *language, shell_app_t *out)
+{
+    (void)language;
+    *out = (shell_app_t){apps[i], apps[i], gfx_icon_clock.data, 0};
+}
+
 static link_t link;
-static shell_config_t config = {apps, 12, 11, "0.1.0", &link, true};
+static shell_config_t config = {app, 11, "0.1.0", &link, true};
 static const shell_settings_t set_up = {"en", 7, 5, 1, 0, true, true, true, true, true};
 static const ui_dialog_t missing = {"Not here yet", "Later.", {"Close", "OK"}, 1};
 
@@ -124,7 +128,7 @@ static void drain(shell_t *sh)
 static const char *found(const shell_t *sh, int i)
 {
     int item = sh->found[i];
-    return item < SHELL_APPS_MAX ? apps[item].name : NULL;
+    return item < SHELL_APPS_MAX ? apps[item] : NULL;
 }
 
 static int page(const shell_t *sh)
@@ -202,7 +206,7 @@ static void opens(void)
     press(&sh, OS_KEY_RIGHT, 0);
     press(&sh, OS_KEY_RIGHT, 0);
     press(&sh, OS_KEY_ENTER, 0);
-    CHECK_EQ(shell_open(&sh), 1);
+    CHECK_EQ(shell_open(&sh), 0); /* Clock, second by name. */
     CHECK_EQ(shell_open(&sh), -1);
     shell_refuse(&sh, &missing);
     CHECK(sh.dialog_open);
@@ -245,8 +249,8 @@ static void searches(void)
     CHECK(!strcmp(found(&sh, 0), "Notes"));
     CHECK(!strcmp(found(&sh, 1), "Snake"));
     CHECK(!strcmp(found(&sh, 2), "Terminal"));
-    CHECK_EQ(sh.found[3], 11);
-    CHECK_EQ(sh.found[4], SHELL_APPS_MAX + ROW_BRIGHTNESS);
+    CHECK_EQ(sh.found[3], SHELL_TILE_SETTINGS);
+    CHECK_EQ(sh.found[4], SHELL_ROWS + ROW_BRIGHTNESS);
     type(&sh, "o", 0);
     CHECK_EQ(sh.found_count, 1);
     CHECK(!sh.suggestion);
@@ -260,7 +264,7 @@ static void searches(void)
     CHECK_EQ(sh.found_selected, 1);
     press(&sh, OS_KEY_ENTER, 0);
     CHECK_EQ(shell_open(&sh), 5);
-    CHECK_EQ(sh.launcher.target, 5);
+    CHECK_EQ(sh.launcher.target, 7);
 
     /* Deleting the last character goes back. */
     press(&sh, OS_KEY_BACKSPACE, 0);
@@ -298,7 +302,7 @@ static void searches(void)
 
     /* Rows of settings are found as well and open on their row, or as their page. */
     type(&sh, "bright", 0);
-    CHECK_EQ(sh.found[0], SHELL_APPS_MAX + ROW_BRIGHTNESS);
+    CHECK_EQ(sh.found[0], SHELL_ROWS + ROW_BRIGHTNESS);
     press(&sh, OS_KEY_ENTER, 0);
     CHECK_EQ(sh.screen, SHELL_SETTINGS);
     CHECK_EQ(sh.depth, 1);
@@ -319,7 +323,7 @@ static void searches(void)
     start_with(&sh, &set_up);
     type(&sh, "wi", 0);
     for (int i = 0; i < sh.found_count; i++)
-        CHECK(sh.found[i] < SHELL_APPS_MAX);
+        CHECK(sh.found[i] < SHELL_ROWS);
     shell_go_home(&sh);
     type(&sh, "bright", 0);
     press(&sh, OS_KEY_ENTER, 0);
@@ -351,13 +355,13 @@ static void typos(void)
     } cases[] = {
         {"mussic", 3},
         {"ntoes", 4},
-        {"setings", 11},
-        {"brigthness", SHELL_APPS_MAX + 2},
+        {"setings", SHELL_TILE_SETTINGS},
+        {"brigthness", SHELL_ROWS + 2},
         {"zlty", 10},
         {"qqq", -1},
         {"calcualtor", 6},
         {"xy", -1},
-        {"tmie", SHELL_APPS_MAX + 5},
+        {"tmie", SHELL_ROWS + 5},
     };
     for (size_t i = 0; i < sizeof cases / sizeof *cases; i++) {
         shell_t sh;
@@ -385,12 +389,12 @@ static void polish(void)
     for (int i = 0; i < 4; i++) {
         type(&sh, brightness[i], 0);
         CHECK_EQ(sh.found_count, 1);
-        CHECK_EQ(sh.found[0], SHELL_APPS_MAX + ROW_BRIGHTNESS);
+        CHECK_EQ(sh.found[0], SHELL_ROWS + ROW_BRIGHTNESS);
         CHECK(!sh.suggestion);
         press(&sh, OS_KEY_ESC, 0);
     }
     type(&sh, "ustaw", 0);
-    CHECK_EQ(sh.found[0], 11);
+    CHECK_EQ(sh.found[0], SHELL_TILE_SETTINGS);
 }
 
 static void steps(void)

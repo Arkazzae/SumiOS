@@ -154,8 +154,8 @@ void shell_start(shell_t *sh, const shell_config_t *config, const shell_settings
         .drawn_x1 = GFX_W,
     };
     sh->settings.brightness = (uint8_t)clamp(sh->settings.brightness, 1, 10);
-    ui_spring_rest(&sh->launcher, 0);
     ui_spring_rest(&sh->scroll, 0);
+    launcher_start(sh);
     if (!sh->settings.done)
         setup_start(sh);
 }
@@ -316,8 +316,9 @@ static bool clock_shown(const shell_t *sh)
 {
     switch (sh->screen) {
     case SHELL_HOME:
-    case SHELL_LAUNCHER:
         return true;
+    case SHELL_LAUNCHER:
+        return !sh->group;
     case SHELL_SEARCH:
         return sh->cities;
     case SHELL_SETTINGS:

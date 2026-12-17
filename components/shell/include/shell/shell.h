@@ -15,19 +15,34 @@
 #include "ui/spring.h"
 
 enum {
-    SHELL_APPS_MAX = 64,  /* More than the pages for apps in flash. */
-    SHELL_FOUND_MAX = 96, /* Found apps and settings, or cities. */
-    SHELL_TYPED_MAX = 20, /* Bytes of typed text. More do not fit the field. */
-    SHELL_DEPTH = 3,      /* Pages of settings open at once. */
-    SHELL_ASKED_MAX = 4,  /* Requests waiting for shell_request. One key makes two at most. */
+    SHELL_APPS_MAX = 200,
+    SHELL_FOUND_MAX = 210, /* Apps, the two tiles and the rows of the main page of settings. */
+    SHELL_TYPED_MAX = 20,  /* Bytes of typed text. More do not fit the field. */
+    SHELL_DEPTH = 3,       /* Pages of settings open at once. */
+    SHELL_ASKED_MAX = 4,   /* Requests waiting for shell_request. One key makes two at most. */
 };
+
+/* What search finds: an app by the caller's number, the shell's own tiles, or a row of the main
+ * page of settings from SHELL_ROWS on. */
+enum { SHELL_TILE_GAMES = SHELL_APPS_MAX, SHELL_TILE_SETTINGS, SHELL_ROWS };
+
+/* Apps in a group. From the second one on they share one tile in the launcher. */
+enum { SHELL_GAMES = 1 };
 
 #define SHELL_TIME_UNKNOWN INT64_MIN
 
+/* An app as the caller knows it. */
 typedef struct {
-    const ui_app_t *apps; /* The launcher's row, at most SHELL_APPS_MAX. */
-    int count;
-    int settings; /* The app that is the settings screen. Its name is the shell's own. */
+    const char *name;    /* In the language asked for. */
+    const char *english; /* Found in search as well. */
+    const uint8_t *icon; /* A path, see gfx/path.h, or NULL. */
+    uint8_t group;       /* 0, or SHELL_GAMES. */
+} shell_app_t;
+
+typedef struct {
+    /* Fills in app `i` of `count`. The strings and the icon stay valid until shell_apps. */
+    void (*app)(int i, const char *language, shell_app_t *out);
+    int count; /* At most SHELL_APPS_MAX. */
     const char *version;
     const link_t *link;
     bool radios; /* Without them the rows and steps for Wi-Fi and Bluetooth do not appear. */
@@ -76,8 +91,14 @@ typedef struct {
     ui_dialog_t dialog;
     int8_t answer; /* See shell_answer. */
 
-    ui_spring_t launcher; /* Its target is the selected app. */
-    ui_spring_t scroll;   /* Of the page on top. */
+    /* The caller's apps by name, the games of the Games tile together from `games_at` on. The
+     * launcher shows them with the tiles, or only those games while `group` is set. */
+    uint8_t order[SHELL_APPS_MAX];
+    uint8_t apps, games, games_at; /* `games` is 0 without the tile. */
+    bool group;
+    uint32_t selected_id, found_id; /* Of what the launcher and search select, see launcher.c. */
+    ui_spring_t launcher;           /* Its target is the place of the selected tile in the row. */
+    ui_spring_t scroll;             /* Of the page on top. */
 
     /* Settings and the first start: pages, the row selected on each, and an editor over them. */
     uint8_t depth, step, edit;
@@ -104,7 +125,7 @@ typedef struct {
 
     char typed[SHELL_TYPED_MAX + 1];
     uint8_t typed_len;
-    uint8_t found[SHELL_FOUND_MAX]; /* Apps, rows from SHELL_APPS_MAX on, or cities. */
+    uint8_t found[SHELL_FOUND_MAX]; /* See SHELL_ROWS, or cities. */
     uint8_t found_count, found_selected;
     bool suggestion; /* The one found is a guess at a typo. */
     bool cities;     /* What search looks for. */
@@ -124,6 +145,9 @@ typedef struct {
 
 /* Home, or the first start until it is done. Without a time until shell_time gives one. */
 void shell_start(shell_t *sh, const shell_config_t *config, const shell_settings_t *settings);
+
+/* The list of apps has changed, and has `count` of them now. */
+void shell_apps(shell_t *sh, int count);
 
 /* Facts from outside. Nothing is drawn again when they do not change what is shown. */
 void shell_status(shell_t *sh, uint8_t battery, uint8_t wifi_bars);

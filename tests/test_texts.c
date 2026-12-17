@@ -24,6 +24,7 @@ typedef enum {
     CHOICE, /* dialog.c, a button of a dialog with two. */
     MONTH,  /* setup.c, the month in the row of the date. */
     HELLO,  /* list.c, the big word of the first start. */
+    TILE,   /* launcher.c, the name of a tile, also at the top left of its group and in search.c. */
     TEXT,   /* Not shown on its own: a dialog's title or body, checked in test_dialogs. */
 } place_t;
 
@@ -39,6 +40,7 @@ static const struct {
     {TEXT_HELLO, HELLO, NONE},
     {TEXT_COUNTRY, TEXT, NONE},
     {TEXT_SETTINGS, TITLE, NONE},
+    {TEXT_GAMES, TILE, NONE},
     {TEXT_WIFI, MAIN, CHOSEN},
     {TEXT_BLUETOOTH, MAIN, CHOSEN},
     {TEXT_BRIGHTNESS, FOUND, PERCENT},
@@ -271,6 +273,11 @@ static void fit(const char *l, int i)
         break;
     case HELLO:
         fits(l, s, UI_FONT_HELLO, 220);
+        break;
+    case TILE:
+        fits(l, s, UI_FONT_APP, 216);
+        fits(l, s, UI_FONT_STATUS, 172);
+        fits(l, s, UI_FONT_ROW_FOCUS, 173 - width(UI_FONT_VALUE, text_in(l, TEXT_APP)));
         break;
     case TEXT:
         break;

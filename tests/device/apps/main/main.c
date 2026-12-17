@@ -12,7 +12,6 @@
 #include "driver/usb_serial_jtag_vfs.h"
 #include "esp_cpu.h"
 #include "esp_heap_caps.h"
-#include "gfx/assets.h"
 #include "gfx/color.h"
 #include "nvs.h"
 #include "system/apps.h"
@@ -20,9 +19,6 @@
 #include "system/slots.h"
 
 extern const uint8_t bundle[] asm("_binary_bundle_bin_start");
-
-static ui_app_t list[CATALOG_APPS_MAX + 1];
-static gfx_icon_t icons[CATALOG_APPS_MAX];
 
 /* The bundle is a size of 4 bytes before each package, padded to 4, and a size of 0 at the end. */
 static void install(void)
@@ -39,18 +35,17 @@ static void install(void)
     }
 }
 
+static void app(int i, const char *language, shell_app_t *out)
+{
+    (void)language;
+    const os_package_t *p = catalog_app(apps_catalog(), i);
+    *out = (shell_app_t){p->name, p->name, p->icon ? (const uint8_t *)p + p->icon : NULL, 0};
+}
+
 static void start(void)
 {
     static shell_config_t config;
-    const catalog_t *c = apps_catalog();
-    for (int i = 0; i < c->count; i++) {
-        const os_package_t *p = catalog_app(c, i);
-        icons[i].data = (const uint8_t *)p + p->icon;
-        list[i] = (ui_app_t){p->name, p->icon ? &icons[i] : NULL};
-    }
-    list[c->count] = (ui_app_t){"Settings", &gfx_icon_settings};
-    config = (shell_config_t){
-        .apps = list, .count = c->count + 1, .settings = c->count, .version = "test"};
+    config = (shell_config_t){.app = app, .count = apps_catalog()->count, .version = "test"};
     screen_start(&config);
 }
 

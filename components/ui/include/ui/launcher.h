@@ -5,6 +5,13 @@
 #include "ui/status.h"
 #include "ui/theme.h"
 
+enum {
+    UI_LAUNCHER_TILES = 8, /* From three places left of the middle to four right. */
+    /* A tile 2.5 places away is off the screen, so a row of 5 apps or more never shows one twice
+     * and can wrap. A shorter row ends. */
+    UI_LAUNCHER_WRAPS = 5,
+};
+
 typedef struct {
     const char *name;
     const gfx_icon_t *icon;
@@ -12,10 +19,10 @@ typedef struct {
 
 typedef struct {
     ui_status_t status;
-    const ui_app_t *apps;
-    int count;
-    /* The app in the middle, in UI_ONE per app. Any value: the row wraps in both directions. */
-    ui_frac_t position;
+    /* Tile 3 is in the middle when `frac` is 0. A tile without a name is not there, as past the
+     * end of a row. */
+    ui_app_t tiles[UI_LAUNCHER_TILES];
+    ui_frac_t frac; /* How far the row has moved from tile 3 towards tile 4, 0 to UI_ONE - 1. */
 } ui_launcher_t;
 
 void ui_launcher(gfx_surface_t *s, const ui_launcher_t *launcher);

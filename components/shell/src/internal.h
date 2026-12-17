@@ -102,6 +102,8 @@ const char *device_text(const shell_t *sh, char out[LINK_NAME_MAX + 1], int devi
 
 /* search.c */
 void start_search(shell_t *sh, os_key_t key, bool cities);
+/* After the list of apps changed under an open search. */
+void search_again(shell_t *sh);
 void search_key(shell_t *sh, os_key_t key, int64_t now);
 void draw_search(const shell_t *sh, gfx_surface_t *s, int64_t at);
 int item_count(const shell_t *sh);
@@ -138,7 +140,19 @@ void draw_setup(const shell_t *sh, gfx_surface_t *s, int64_t at);
 
 /* home.c */
 void home_key(shell_t *sh, os_key_t key);
-void launcher_key(shell_t *sh, os_key_t key, int64_t now);
-void choose_app(shell_t *sh, int app);
 void draw_home(const shell_t *sh, gfx_surface_t *s, int64_t at);
+
+/* launcher.c. An entry is one of the caller's apps or a tile, as in found[]. */
+shell_app_t app_of(const shell_t *sh, int app);
+uint32_t entry_id(const shell_t *sh, int entry);
+/* `icon` holds the icon of an app while the result is used. */
+ui_app_t entry_tile(const shell_t *sh, int entry, gfx_icon_t *icon);
+/* The place among `n` of the row, or of `found` when it is not NULL, whose id is `held`: the
+ * nearest to `old` when there are more, and else `old` within them. */
+int recognise(const shell_t *sh, uint32_t held, int old, int n, const uint8_t *found);
+void launcher_start(shell_t *sh);
+/* Sorts again, after the language or the list changed, and keeps what is selected. */
+void list_apps(shell_t *sh);
+void choose_entry(shell_t *sh, int entry);
+void launcher_key(shell_t *sh, os_key_t key, int64_t now);
 void draw_launcher(const shell_t *sh, gfx_surface_t *s, int64_t at);

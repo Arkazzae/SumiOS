@@ -130,12 +130,22 @@ static const ui_app_t apps[12] = {
     {"Store", &gfx_icon_store},           {"Settings", &gfx_icon_settings},
 };
 
+/* The tiles of a row of `count` apps that wraps, around `position`. */
+static ui_launcher_t row(const ui_app_t *list, int count, ui_frac_t position)
+{
+    ui_launcher_t l = {.status = bar, .frac = position & (UI_ONE - 1)};
+    int first = (position - l.frac) / UI_ONE - 3;
+    for (int k = 0; count && k < UI_LAUNCHER_TILES; k++)
+        l.tiles[k] = list[((first + k) % count + count) % count];
+    return l;
+}
+
 static void launcher(const char *name, const ui_app_t *list, int count, ui_frac_t position)
 {
     gfx_surface_t s = blank();
-    ui_launcher(&s, &(ui_launcher_t){bar, list, count, position});
-    if (name)
-        show(name, (gfx_scene_t){0});
+    ui_launcher_t l = row(list, count, position);
+    ui_launcher(&s, &l);
+    show(name, (gfx_scene_t){0});
 }
 
 static void launchers(void)
@@ -144,15 +154,24 @@ static void launchers(void)
     launcher("launcher-between", apps, 12, UI_FRAC(3.3));
     launcher("launcher-one", apps, 1, UI_FRAC(-0.25));
     launcher("launcher-none", apps, 0, UI_FRAC(5));
-    /* The row wraps: a whole turn, or any number of them, gives the same picture. */
-    static const ui_frac_t same[] = {UI_FRAC(3.3) + 12 * UI_ONE, UI_FRAC(3.3) - 24 * UI_ONE,
-                                     UI_FRAC(3.3) + 12 * 2000 * UI_ONE};
-    for (size_t i = 0; i < sizeof same / sizeof *same; i++) {
-        launcher(NULL, apps, 12, same[i]);
-        show("launcher-between", (gfx_scene_t){0});
+
+    /* A row of UI_LAUNCHER_WRAPS apps shows no app twice: of two places that far apart, the one
+     * 2.5 places away or more is off the screen. */
+    static uint8_t empty[sizeof layer];
+    gfx_surface_t s = blank();
+    ui_launcher(&s, &(ui_launcher_t){.status = bar});
+    memcpy(empty, layer, sizeof layer);
+    for (ui_frac_t frac = 0; frac < UI_ONE; frac += UI_ONE / 64) {
+        ui_launcher_t far = row(apps, 12, frac);
+        for (int k = 0; k < UI_LAUNCHER_TILES; k++) {
+            int32_t d = (k - 3) * UI_ONE - frac;
+            if (d > -UI_FRAC(2.5) && d < UI_FRAC(2.5))
+                far.tiles[k].name = NULL;
+        }
+        s = blank();
+        ui_launcher(&s, &far);
+        CHECK(!memcmp(layer, empty, sizeof layer));
     }
-    launcher(NULL, apps, 12, INT32_MIN);
-    launcher(NULL, apps, 12, INT32_MAX);
 }
 
 static void searches(void)

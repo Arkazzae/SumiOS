@@ -36,13 +36,43 @@ static void moment(const char *name, shell_t *sh)
     show(full, sh, walk);
 }
 
-static const ui_app_t apps[] = {
-    {"Clock", &gfx_icon_clock},     {"Weather", &gfx_icon_weather}, {"Files", &gfx_icon_files},
-    {"Music", &gfx_icon_music},     {"Notes", &gfx_icon_notes},     {"Snake", &gfx_icon_snake},
-    {"Żółty kot", &gfx_icon_store}, {NULL, &gfx_icon_settings},
+typedef struct {
+    const char *english, *polish;
+    const gfx_icon_t *icon;
+    uint8_t group;
+} app_t;
+
+/* By name: Clock, Files, Music, Notes, Snake, Weather, Żółty kot. */
+static const app_t apps[] = {
+    {"Clock", "Clock", &gfx_icon_clock, 0},         {"Weather", "Weather", &gfx_icon_weather, 0},
+    {"Files", "Files", &gfx_icon_files, 0},         {"Music", "Music", &gfx_icon_music, 0},
+    {"Notes", "Notes", &gfx_icon_notes, 0},         {"Snake", "Snake", &gfx_icon_snake, 0},
+    {"Żółty kot", "Żółty kot", &gfx_icon_store, 0},
 };
+
+/* The row of the design pictures. Icons of the set stand in for those not drawn yet. */
+static const app_t games[] = {
+    {"Clock", "Zegar", &gfx_icon_clock, 0},
+    {"Calendar", "Kalendarz", &gfx_icon_timer, 0},
+    {"Music", "Muzyka", &gfx_icon_music, 0},
+    {"Fishing", "Wędkowanie", &gfx_icon_radio, SHELL_GAMES},
+    {"Snake", "Snake", &gfx_icon_snake, SHELL_GAMES},
+    {"Reader", "Czytnik", &gfx_icon_text, 0},
+    {"Paint", "Rysowanie", &gfx_icon_moon, 0},
+    {"Notes", "Notatki", &gfx_icon_notes, 0},
+};
+
+static const app_t *list = apps;
+
+static void app(int i, const char *l, shell_app_t *out)
+{
+    const app_t *a = &list[i];
+    *out = (shell_app_t){strcmp(l, "pl") ? a->english : a->polish, a->english, a->icon->data,
+                         a->group};
+}
+
 static link_t link;
-static shell_config_t config = {apps, 8, 7, "0.1.0", &link, true};
+static shell_config_t config = {app, 7, "0.1.0", &link, true};
 
 static void press(shell_t *sh, uint16_t code, int64_t now)
 {
@@ -226,6 +256,27 @@ static void strangers(void)
     show("settings-wifi-stranger-dialog", &sh, walk);
 }
 
+/* The Games tile in the row, and each of its two games. */
+static void group(void)
+{
+    shell_t sh;
+    list = games;
+    config.count = 8;
+    start(&sh, true);
+    shell_status(&sh, 80, 3);
+    /* 14:05 on the clock in London too, as in the pictures. */
+    shell_time(&sh, NOW_UTC + (strcmp(language, "pl") ? 60 * MINUTE : 0), walk);
+    press(&sh, OS_KEY_ENTER, 0);
+    times(&sh, OS_KEY_RIGHT, strcmp(language, "pl") ? 2 : 1);
+    moment("shell-games", &sh);
+    press(&sh, OS_KEY_ENTER, 0);
+    moment("shell-games-in", &sh);
+    press(&sh, OS_KEY_RIGHT, 0);
+    moment("shell-games-in2", &sh);
+    list = apps;
+    config.count = 7;
+}
+
 static void start_home(shell_t *sh)
 {
     language = "en";
@@ -252,8 +303,8 @@ int main(void)
 
     press(&sh, OS_KEY_ENTER, 2000 * MS);
     static const ui_dialog_t missing = {
-        "Notes is not here yet", "It comes with a later version of CardOS.", {"OK", NULL}, 0};
-    CHECK_EQ(shell_open(&sh), 4);
+        "Snake is not here yet", "It comes with a later version of CardOS.", {"OK", NULL}, 0};
+    CHECK_EQ(shell_open(&sh), 5);
     shell_refuse(&sh, &missing);
     show("shell-refused", &sh, 2000 * MS);
     press(&sh, OS_KEY_ESC, 2000 * MS);
@@ -280,6 +331,7 @@ int main(void)
         language = i ? "pl" : "en";
         first_start();
         settings();
+        group();
     }
     strangers();
     TEST_END();

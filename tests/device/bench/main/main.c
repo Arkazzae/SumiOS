@@ -120,8 +120,8 @@ static void sheet(void)
 }
 
 static const gfx_icon_t *const icons[] = {
-    &gfx_icon_clock, &gfx_icon_weather, &gfx_icon_files, &gfx_icon_music,
-    &gfx_icon_settings, &gfx_icon_wifi,
+    &gfx_icon_clock, &gfx_icon_weather,  &gfx_icon_files,
+    &gfx_icon_music, &gfx_icon_settings, &gfx_icon_wifi,
 };
 static const gfx_icon_t *icon_now;
 
@@ -137,26 +137,28 @@ static void arc(void)
 }
 
 static const ui_status_t bar = {"14:05", 3, 78};
-static const ui_app_t apps[12] = {
+/* The tiles around the fourth app of a row, 0.3 of the way to the fifth. */
+static const ui_app_t apps[UI_LAUNCHER_TILES] = {
     {"Clock", &gfx_icon_clock},           {"Weather", &gfx_icon_weather},
     {"Files", &gfx_icon_files},           {"Music", &gfx_icon_music},
     {"Notes", &gfx_icon_notes},           {"Snake", &gfx_icon_snake},
     {"Calculator", &gfx_icon_calculator}, {"Terminal", &gfx_icon_terminal},
-    {"Recorder", &gfx_icon_recorder},     {"Remote", &gfx_icon_remote},
-    {"Store", &gfx_icon_store},           {"Settings", &gfx_icon_settings},
 };
 
 static void home(void)
 {
     clear_layer();
-    ui_home(&layer, &(ui_home_t){{"Thu 17 Dec", 3, 78}, "14:05", "Thursday, 17 December", NULL,
-                                 NULL, NULL, 0});
+    ui_home(
+        &layer,
+        &(ui_home_t){{"Thu 17 Dec", 3, 78}, "14:05", "Thursday, 17 December", NULL, NULL, NULL, 0});
 }
 
 static void launcher(void)
 {
     clear_layer();
-    ui_launcher(&layer, &(ui_launcher_t){bar, apps, 12, UI_FRAC(3.3)});
+    ui_launcher_t row = {bar, .frac = UI_FRAC(0.3)};
+    memcpy(row.tiles, apps, sizeof apps);
+    ui_launcher(&layer, &row);
 }
 
 static void search(void)
@@ -220,8 +222,8 @@ static const gfx_backdrop_t timer_backdrop = {{
     {{66, 30, 3}, {58, 30, 3}, {53, 30, 3}, {56, 34, 3}, {59, 39, 3}},
 }};
 
-static const ui_card_t timer = {{card, 96, 96, 96}, &timer_backdrop, "Pasta", "Timer",
-                                UI_FRAC(272.0 / 600)};
+static const ui_card_t timer = {
+    {card, 96, 96, 96}, &timer_backdrop, "Pasta", "Timer", UI_FRAC(272.0 / 600)};
 
 static void home_card(void)
 {

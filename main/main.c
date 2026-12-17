@@ -1,29 +1,23 @@
 #include "esp_app_desc.h"
-#include "gfx/assets.h"
 #include "system/apps.h"
 #include "system/screen.h"
 #include "system/slots.h"
 
-/* The installed apps in the order of their pages, then Settings, whose name the shell gives in the
- * language of the device. */
-static ui_app_t list[CATALOG_APPS_MAX + 1];
-static gfx_icon_t icons[CATALOG_APPS_MAX];
+/* An installed app. Its name is the same in every language, and no app is in a group yet. */
+static void app(int i, const char *language, shell_app_t *out)
+{
+    (void)language;
+    const os_package_t *p = catalog_app(apps_catalog(), i);
+    *out = (shell_app_t){p->name, p->name, p->icon ? (const uint8_t *)p + p->icon : NULL, 0};
+}
 
 void app_main(void)
 {
     static shell_config_t config;
     slots_start();
     apps_start();
-    const catalog_t *c = apps_catalog();
-    for (int i = 0; i < c->count; i++) {
-        const os_package_t *p = catalog_app(c, i);
-        icons[i].data = (const uint8_t *)p + p->icon;
-        list[i] = (ui_app_t){p->name, p->icon ? &icons[i] : NULL};
-    }
-    list[c->count] = (ui_app_t){NULL, &gfx_icon_settings};
-    config = (shell_config_t){.apps = list,
-                              .count = c->count + 1,
-                              .settings = c->count,
+    config = (shell_config_t){.app = app,
+                              .count = apps_catalog()->count,
                               .version = esp_app_get_description()->version,
                               .radios = true};
     screen_start(&config);

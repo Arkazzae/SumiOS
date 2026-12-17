@@ -41,14 +41,9 @@ static void tile(gfx_surface_t *s, const ui_app_t *app, int32_t d)
 void ui_launcher(gfx_surface_t *s, const ui_launcher_t *launcher)
 {
     ui_status(s, &launcher->status);
-    int count = launcher->count;
-    if (count <= 0)
-        return;
-    /* Apps from three places left to four right; the farthest of the two ends goes first, so
-     * nearer tiles cover farther ones. */
-    int32_t frac = (int32_t)((uint32_t)launcher->position & (UI_ONE - 1));
-    int first = (int)((launcher->position - frac) / UI_ONE) - 3;
-    for (int left = 0, right = 7; left <= right;) {
+    /* The farthest of the two ends goes first, so nearer tiles cover farther ones. */
+    int32_t frac = launcher->frac;
+    for (int left = 0, right = UI_LAUNCHER_TILES - 1; left <= right;) {
         int32_t dl = (left - 3) * UI_ONE - frac, dr = (right - 3) * UI_ONE - frac, d;
         int i;
         if (-dl >= dr) {
@@ -58,9 +53,7 @@ void ui_launcher(gfx_surface_t *s, const ui_launcher_t *launcher)
             i = right--;
             d = dr;
         }
-        if (d <= -REACH || d >= REACH)
-            continue;
-        int index = ((first + i) % count + count) % count;
-        tile(s, &launcher->apps[index], d);
+        if (launcher->tiles[i].name && d > -REACH && d < REACH)
+            tile(s, &launcher->tiles[i], d);
     }
 }

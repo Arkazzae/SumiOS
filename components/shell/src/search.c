@@ -4,9 +4,9 @@
 
 #include "ui/search.h"
 
-_Static_assert((int)SHELL_APPS_MAX + ROWS_MAIN <= (int)SHELL_FOUND_MAX &&
-                   (int)CITY_COUNT <= (int)SHELL_FOUND_MAX,
-               "a search can find every app and row, or every city");
+_Static_assert(SHELL_ROWS + ROWS_MAIN <= SHELL_FOUND_MAX && SHELL_ROWS + ROWS_MAIN <= 256 &&
+                   (int)CITY_COUNT <= SHELL_FOUND_MAX,
+               "a search can find every app, tile and row, or every city, and each fits a byte");
 
 static int main_rows(const shell_t *sh)
 {
@@ -15,43 +15,68 @@ static int main_rows(const shell_t *sh)
 
 int item_count(const shell_t *sh)
 {
-    return sh->cities ? CITY_COUNT : sh->config->count + main_rows(sh);
+    return sh->cities ? CITY_COUNT : sh->apps + (sh->games > 0) + 1 + main_rows(sh);
 }
 
-/* The item found at place `i` of everything there is to find. */
+/* The item found at place `i` of everything there is to find: the apps in the order of the
+ * launcher with the games after their tile, Settings and the rows of settings. */
 static int item_at(const shell_t *sh, int i)
 {
-    if (sh->cities || i < sh->config->count)
-        return i;
-    item_t it;
-    item(sh, PAGE_MAIN, i - sh->config->count, &it, 0);
-    return SHELL_APPS_MAX + it.what;
-}
-
-static const char *name_in(const shell_t *sh, int found, const char *language)
-{
+    int tiles = sh->apps + (sh->games > 0);
     if (sh->cities)
-        return city_name(language, found);
-    if (found >= SHELL_APPS_MAX)
-        return text_in(language, row_text(found - SHELL_APPS_MAX));
-    if (found == sh->config->settings)
-        return text_in(language, TEXT_SETTINGS);
-    return sh->config->apps[found].name;
+        return i;
+    if (i < tiles) {
+        if (sh->games && i >= sh->games_at && i-- == sh->games_at)
+            return SHELL_TILE_GAMES;
+        return sh->order[i];
+    }
+    if (i == tiles)
+        return SHELL_TILE_SETTINGS;
+    item_t it;
+    item(sh, PAGE_MAIN, i - tiles - 1, &it, 0);
+    return SHELL_ROWS + it.what;
 }
 
-/* A setting or a city is found by its English name as well. */
+/* The name in the language of the device, and the one in English, also found. */
+static void names(const shell_t *sh, int found, const char *out[2])
+{
+    const char *l = sh->settings.language;
+    if (sh->cities) {
+        out[0] = city_name(l, found);
+        out[1] = city_name(NULL, found);
+    } else if (found < SHELL_APPS_MAX) {
+        shell_app_t a = app_of(sh, found);
+        out[0] = a.name;
+        out[1] = a.english;
+    } else {
+        text_t id = found >= SHELL_ROWS         ? row_text(found - SHELL_ROWS)
+                    : found == SHELL_TILE_GAMES ? TEXT_GAMES
+                                                : TEXT_SETTINGS;
+        out[0] = text_in(l, id);
+        out[1] = text_in(NULL, id);
+    }
+}
+
 static int match(const shell_t *sh, int found)
 {
-    int a = find_match(name_in(sh, found, sh->settings.language), sh->typed);
-    int b = find_match(name_in(sh, found, NULL), sh->typed);
+    const char *n[2];
+    names(sh, found, n);
+    int a = find_match(n[0], sh->typed), b = find_match(n[1], sh->typed);
     return a < 0 || (b >= 0 && b < a) ? b : a;
 }
 
 static int distance(const shell_t *sh, int found)
 {
-    int a = find_distance(name_in(sh, found, sh->settings.language), sh->typed);
-    int b = find_distance(name_in(sh, found, NULL), sh->typed);
+    const char *n[2];
+    names(sh, found, n);
+    int a = find_distance(n[0], sh->typed), b = find_distance(n[1], sh->typed);
     return a < b ? a : b;
+}
+
+static void select_found(shell_t *sh, int i)
+{
+    sh->found_selected = (uint8_t)i;
+    sh->found_id = sh->found_count && !sh->cities ? entry_id(sh, sh->found[i]) : 0;
 }
 
 static void search(shell_t *sh)
@@ -60,7 +85,6 @@ static void search(shell_t *sh)
     for (const char *p = sh->typed; *p; p++)
         chars += (*p & 0xc0) != 0x80;
     sh->found_count = 0;
-    sh->found_selected = 0;
     sh->suggestion = false;
     for (int pass = 0; pass < 2; pass++)
         for (int i = 0; i < total; i++)
@@ -81,11 +105,20 @@ static void search(shell_t *sh)
     }
 }
 
+void search_again(shell_t *sh)
+{
+    uint32_t held = sh->found_id;
+    int old = sh->found_selected;
+    search(sh);
+    select_found(sh, sh->found_count ? recognise(sh, held, old, sh->found_count, sh->found) : 0);
+}
+
 static bool type(shell_t *sh, os_key_t key)
 {
     if (!type_into(sh->typed, &sh->typed_len, SHELL_TYPED_MAX, key))
         return false;
     search(sh);
+    select_found(sh, 0);
     return true;
 }
 
@@ -108,12 +141,11 @@ static void choose(shell_t *sh, int found, int64_t now)
     go(sh, sh->back);
     if (sh->cities) {
         choose_city(sh, found, now);
-    } else if (found >= SHELL_APPS_MAX) {
-        ui_spring_rest(&sh->launcher, (float)sh->config->settings);
-        go(sh, SHELL_SETTINGS);
-        open_row(sh, found - SHELL_APPS_MAX);
+    } else if (found >= SHELL_ROWS) {
+        choose_entry(sh, SHELL_TILE_SETTINGS);
+        open_row(sh, found - SHELL_ROWS);
     } else {
-        choose_app(sh, found);
+        choose_entry(sh, found);
     }
 }
 
@@ -127,7 +159,7 @@ void search_key(shell_t *sh, os_key_t key, int64_t now)
             int step = key.code == OS_KEY_UP ? -1 : 1;
             int i = clamp(sh->found_selected + step, 0, sh->found_count - 1);
             if (i != sh->found_selected) {
-                sh->found_selected = (uint8_t)i;
+                select_found(sh, i);
                 redraw(sh);
             }
         }
@@ -143,6 +175,7 @@ void search_key(shell_t *sh, os_key_t key, int64_t now)
             return;
         }
         search(sh);
+        select_found(sh, 0);
         redraw(sh);
         return;
     case OS_KEY_ESC:
@@ -170,22 +203,26 @@ void draw_search(const shell_t *sh, gfx_surface_t *s, int64_t at)
     }
     int first = clamp(sh->found_selected - shown + 1, 0, sh->found_count);
     ui_result_t results[3];
+    gfx_icon_t icons[3];
+    const char *n[2];
     int count = 0;
     for (int i = first; i < sh->found_count && count < shown; i++, count++) {
         int found = sh->found[i];
-        const char *name = name_in(sh, found, sh->settings.language);
-        if (sh->cities)
+        names(sh, found, n);
+        if (sh->cities) {
             results[count] =
-                (ui_result_t){&gfx_icon_clock, name, city_time(sh, times[count], found, at)};
-        else if (found >= SHELL_APPS_MAX)
-            results[count] = (ui_result_t){row_icon(found - SHELL_APPS_MAX), name, kinds[1]};
-        else
-            results[count] = (ui_result_t){sh->config->apps[found].icon, name, kinds[0]};
+                (ui_result_t){&gfx_icon_clock, n[0], city_time(sh, times[count], found, at)};
+        } else if (found >= SHELL_ROWS) {
+            results[count] = (ui_result_t){row_icon(found - SHELL_ROWS), n[0], kinds[1]};
+        } else {
+            ui_app_t tile = entry_tile(sh, found, &icons[count]);
+            results[count] = (ui_result_t){tile.icon, tile.name, kinds[0]};
+        }
     }
     if (sh->found_count && !sh->suggestion) {
-        const char *name = name_in(sh, sh->found[sh->found_selected], sh->settings.language);
-        if (!find_distance(name, sh->typed))
-            completion = name + find_skip(name, sh->typed);
+        names(sh, sh->found[sh->found_selected], n);
+        if (!find_distance(n[0], sh->typed))
+            completion = n[0] + find_skip(n[0], sh->typed);
     }
     ui_search(s, &(ui_search_t){sh->typed, completion, message, results, count,
                                 sh->found_selected - first});

@@ -55,6 +55,16 @@ Home shows the time and whatever is going on right now.
 
 Home changes only when something happens: a track, a minute, a card, a key. Nothing on it moves by itself.
 
+## Launcher
+
+A row of tiles with the selected one in the middle. Left and right move it, Enter opens, typing searches.
+
+- Apps are in the order of their names in the language of the device, without regard to case and accents. Settings is always last.
+- From the second game on, the games share one tile, Games, which stands among the apps by its name. Enter opens a row of only the games, with the name of the group at the top left instead of the time. Esc goes back to the tile. A single game is an ordinary app.
+- Search finds a game by its name and the tile by its own. After a game the launcher shows it in the group.
+- A row of five tiles or more wraps. A shorter one would show a tile twice, so it ends at both sides.
+- When apps come or go, the selected one stays selected, or else its place.
+
 ## First start
 
 Five short steps: language, Wi-Fi, the time when there is no network, time zone, and the keys. Esc goes back one step. Until the last step is done, the next start begins again with the first.
@@ -139,6 +149,6 @@ The icons are our own, drawn for this screen. They are in [`brand/icons/`](../br
 - Corners use the same curve as the launcher tiles.
 - Lines end flat, like the letters of the wordmark.
 - Cuts and gaps are never narrower than 3 units of the 32-unit square. That is still a pixel and a half in a 17 px icon.
-- An icon shows the thing itself: Snake is a snake, not a game controller.
+- An icon shows the thing itself: Snake is a snake, not a game controller. The controller stands for all games, on their tile.
 
 The set is drawn by [`tools/icons/draw.py`](../tools/icons/draw.py), where a handful of numbers shape every icon. The device stores outlines, not pictures, so one icon serves every size.
