@@ -44,3 +44,40 @@ CONFIG_FATFS_API_ENCODING_UTF_8=y
 # CONFIG_FATFS_USE_DYN_BUFFERS is not set
 CONFIG_WL_SECTOR_SIZE_512=y
 CONFIG_FATFS_FS_LOCK=6
+
+# Wi-Fi as a station with few buffers, for downloads that can take a little longer. Nothing about it
+# goes to flash: CardOS keeps the networks itself.
+CONFIG_ESP_WIFI_STATIC_RX_BUFFER_NUM=4
+CONFIG_ESP_WIFI_DYNAMIC_RX_BUFFER_NUM=12
+CONFIG_ESP_WIFI_DYNAMIC_TX_BUFFER_NUM=12
+CONFIG_ESP_WIFI_RX_BA_WIN=6
+CONFIG_ESP_WIFI_TX_BA_WIN=6
+# CONFIG_ESP_WIFI_IRAM_OPT is not set
+# CONFIG_ESP_WIFI_RX_IRAM_OPT is not set
+# CONFIG_ESP_WIFI_SLP_IRAM_OPT is not set
+# CONFIG_ESP_WIFI_SOFTAP_SUPPORT is not set
+# CONFIG_ESP_WIFI_NVS_ENABLED is not set
+# CONFIG_ESP_WIFI_ENTERPRISE_SUPPORT is not set
+# CONFIG_ESP_PHY_CALIBRATION_AND_DATA_STORAGE is not set
+# CONFIG_LWIP_IPV6 is not set
+# The network learns no name and no identifier beyond the address the radio cannot hide.
+CONFIG_LWIP_LOCAL_HOSTNAME=""
+CONFIG_LWIP_DHCP_DISABLE_CLIENT_ID=y
+# The certificates of the common authorities, enough for GitHub.
+CONFIG_MBEDTLS_CERTIFICATE_BUNDLE_DEFAULT_CMN=y
+
+# Bluetooth LE as one peripheral, such as a keyboard, remembering four devices.
+CONFIG_BT_ENABLED=y
+CONFIG_BT_NIMBLE_ENABLED=y
+CONFIG_BT_NIMBLE_MAX_CONNECTIONS=1
+CONFIG_BT_NIMBLE_MAX_BONDS=4
+# Three reports each can be subscribed to.
+CONFIG_BT_NIMBLE_MAX_CCCDS=12
+CONFIG_BT_CTRL_BLE_MAX_ACT=2
+# CONFIG_BT_NIMBLE_ROLE_CENTRAL is not set
+# CONFIG_BT_NIMBLE_ROLE_OBSERVER is not set
+# CONFIG_BT_NIMBLE_50_FEATURE_SUPPORT is not set
+# CONFIG_BT_NIMBLE_MESH is not set
+CONFIG_ESP_COEX_SW_COEXIST_ENABLE=y
+# Its code stays in flash, like everything else that can wait for the cache.
+CONFIG_BT_CTRL_RUN_IN_FLASH_ONLY=y

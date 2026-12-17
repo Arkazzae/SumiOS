@@ -579,3 +579,20 @@ The same device, one 32 GB card (SDHC, FAT32), SPI3 through the GPIO matrix at 2
 | BMI270 without its program | Acceleration stays 0 and `INTERNAL_STATUS` 00. The 8 KB program is needed |
 | BMI270 program | 128 writes of 64 bytes, at most 1.6 ms each on the shared bus, 220 ms in all. The flag for new data (`STATUS` bit 7) stays 0 afterwards, the data registers do change |
 | Tilt, first call and later ones | 280 ms, then 0.3 ms |
+
+### 10.2 Wi-Fi and Bluetooth through `components/radio`
+
+The same device, `tests/device/radio`, with nothing joined. An app's memory is one block of 79,616 bytes taken first, as an open app takes it.
+
+| Question | Result |
+|---|---|
+| Free heap after the start, without the radios in the firmware | 396,832 bytes, the largest block 327,680 |
+| The same with both linked, both off | 338,008 bytes, the largest block 270,336. Linking them costs 58,824 bytes and 57,344 of the largest block |
+| Of that, the radio part itself | 9,063 bytes of static RAM, 4,096 of it the stack of its task. 9,424 more are what the network stack, the event loop and the station's interface keep from the start |
+| Wi-Fi on and off 50 times with an app's memory taken | 1,150 ms for all 50, nothing failed, the same free heap and largest block before and after |
+| Bluetooth on and off 50 times with an app's memory taken | 875 ms for all 50, the same before and after. The first time keeps 24 bytes for good |
+| The drivers' first start while an app is open | When the network stack and the driver's locks were made at the first start, they took about 700 bytes in small blocks behind the app's memory. After the app closed, the largest free block stayed 94 KB smaller. Made at the start of the device, it is the same before and after |
+| A search | 2,444 ms. 2 networks, both with a password, and their beacons agree on the country |
+| Both on, with an app's memory taken | 172,988 bytes free, the largest block 131,072 |
+| Too little memory | With 33.8 KB free both refuse to start and say so |
+| The radio task's stack | At most 1,716 of its 4,096 bytes used over the whole run. Writing both stored records takes 1,628 bytes from a fresh task |

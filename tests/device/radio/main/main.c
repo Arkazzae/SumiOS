@@ -1,149 +1,205 @@
-/* What Wi-Fi and Bluetooth cost. Prints memory and times, never a name or an address. */
+/* What Wi-Fi and Bluetooth cost, through components/radio. Prints memory, times and counts, never a
+ * name or an address. Joins no network. Built without the radios (BARE), it prints only what the
+ * start leaves free, to compare. */
 #include <stdio.h>
-#include <string.h>
+#include <stdlib.h>
 
-#include "esp_event.h"
 #include "esp_heap_caps.h"
-#include "esp_log.h"
-#include "esp_netif.h"
 #include "esp_timer.h"
-#include "esp_wifi.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
-#include "host/ble_hs.h"
-#include "nimble/nimble_port.h"
-#include "nimble/nimble_port_freertos.h"
-#include "services/gap/ble_svc_gap.h"
+#include "nvs.h"
+#include "nvs_flash.h"
+#ifndef BARE
+#include "radio/radio.h"
+#endif
 
-enum { ROUNDS = 5 };
+#define CAPS (MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT)
 
-static esp_netif_t *station;
-static volatile bool advertising;
+enum { ROUNDS = 50, APP = 65280 + 12 * 1024 + 2 * 1024 };
 
-static int kb(size_t bytes)
+static void memory(const char *when)
 {
-    return (int)(bytes / 1024);
+    printf("radio: %-30s %7u free, largest %7u\n", when, (unsigned)heap_caps_get_free_size(CAPS),
+           (unsigned)heap_caps_get_largest_free_block(CAPS));
 }
 
-static void memory(const char *when, int64_t since)
-{
-    printf("radio: %-28s %4d KB free, largest %4d KB, %4lld ms\n", when,
-           kb(heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT)),
-           kb(heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT)),
-           (esp_timer_get_time() - since) / 1000);
-}
+#ifndef BARE
+static wifi_facts_t wifi;
+static bt_facts_t bt;
 
-static void wifi_on(void)
+/* Waits until a radio reaches `state`, and returns the milliseconds it took, -1 after 5 s. */
+static int wifi_until(int state)
 {
-    wifi_init_config_t config = WIFI_INIT_CONFIG_DEFAULT();
-    station = esp_netif_create_default_wifi_sta();
-    ESP_ERROR_CHECK(esp_wifi_init(&config));
-    ESP_ERROR_CHECK(esp_wifi_set_storage(WIFI_STORAGE_RAM));
-    ESP_ERROR_CHECK(esp_wifi_set_mode(WIFI_MODE_STA));
-    ESP_ERROR_CHECK(esp_wifi_start());
-}
-
-static void wifi_off(void)
-{
-    ESP_ERROR_CHECK(esp_wifi_stop());
-    ESP_ERROR_CHECK(esp_wifi_deinit());
-    esp_netif_destroy_default_wifi(station);
-}
-
-/* How many networks there are, and how many say which country they are in. */
-static void scan(void)
-{
-    static wifi_ap_record_t found[32];
-    uint16_t count = 32;
-    int countries = 0, locked = 0;
-    ESP_ERROR_CHECK(esp_wifi_scan_start(NULL, true));
-    ESP_ERROR_CHECK(esp_wifi_scan_get_ap_records(&count, found));
-    for (int i = 0; i < count; i++) {
-        countries += found[i].country.cc[0] >= 'A' && found[i].country.cc[0] <= 'Z';
-        locked += found[i].authmode != WIFI_AUTH_OPEN;
-    }
-    printf("radio: %d networks, %d with a password, %d with a country\n", count, locked, countries);
-    memset(found, 0, sizeof found);
-}
-
-static int no_events(struct ble_gap_event *event, void *arg)
-{
-    return 0;
-}
-
-static void ready(void)
-{
-    uint8_t own;
-    struct ble_hs_adv_fields fields = {.flags = BLE_HS_ADV_F_DISC_GEN | BLE_HS_ADV_F_BREDR_UNSUP};
-    struct ble_gap_adv_params how = {.conn_mode = BLE_GAP_CONN_MODE_UND,
-                                     .disc_mode = BLE_GAP_DISC_MODE_GEN};
-    ESP_ERROR_CHECK(ble_hs_id_infer_auto(0, &own));
-    ESP_ERROR_CHECK(ble_gap_adv_set_fields(&fields));
-    ESP_ERROR_CHECK(ble_gap_adv_start(own, NULL, BLE_HS_FOREVER, &how, no_events, NULL));
-    advertising = true;
-}
-
-static void host(void *arg)
-{
-    nimble_port_run();
-    nimble_port_freertos_deinit();
-}
-
-static void bluetooth_on(void)
-{
-    advertising = false;
-    ESP_ERROR_CHECK(nimble_port_init());
-    ble_hs_cfg.sync_cb = ready;
-    ble_svc_gap_init();
-    nimble_port_freertos_init(host);
-    while (!advertising)
+    int64_t start = esp_timer_get_time();
+    while (esp_timer_get_time() - start < 5000000) {
+        wifi_facts(&wifi);
+        if (wifi.state == state)
+            return (int)((esp_timer_get_time() - start) / 1000);
         vTaskDelay(1);
+    }
+    return -1;
 }
 
-static void bluetooth_off(void)
+static int bt_until(int state)
 {
-    ESP_ERROR_CHECK(nimble_port_stop());
-    ESP_ERROR_CHECK(nimble_port_deinit());
+    int64_t start = esp_timer_get_time();
+    while (esp_timer_get_time() - start < 5000000) {
+        bt_facts(&bt);
+        if (bt.state == state)
+            return (int)((esp_timer_get_time() - start) / 1000);
+        vTaskDelay(1);
+    }
+    return -1;
 }
+
+/* Wi-Fi comes on for a search and goes off with the switch, which does not wait the 30 s. */
+static bool wifi_cycle(void)
+{
+    wifi_search();
+    vTaskDelay(pdMS_TO_TICKS(20));
+    bool on = wifi_until(RADIO_SEARCHING) >= 0;
+    wifi_allow(false);
+    bool off = wifi_until(RADIO_OFF) >= 0;
+    wifi_allow(true);
+    return on && off;
+}
+
+static bool bt_cycle(void)
+{
+    bt_hold();
+    bool on = bt_until(RADIO_SEARCHING) >= 0;
+    bt_release();
+    return on && bt_until(RADIO_OFF) >= 0;
+}
+
+static void search(void)
+{
+    wifi_search();
+    int ms = wifi_until(RADIO_SEARCHING);
+    int done = ms < 0 ? -1 : wifi_until(RADIO_OFF) + ms;
+    int locked = 0;
+    for (int i = 0; i < wifi.found_count; i++)
+        locked += wifi.found[i].locked;
+    printf("radio: search took %d ms: %d networks, %d with a password, country %s\n", done,
+           wifi.found_count, locked, wifi.country[0] ? "agreed" : "not agreed");
+    /* Off now, not 30 s later. */
+    wifi_allow(false);
+    wifi_until(RADIO_OFF);
+    wifi_allow(true);
+}
+
+/* The first round may keep something for good. The others must give back all they take. */
+static void cycles(const char *what, bool (*cycle)(void))
+{
+    size_t free = heap_caps_get_free_size(CAPS), largest = heap_caps_get_largest_free_block(CAPS);
+    int failed = !cycle();
+    vTaskDelay(pdMS_TO_TICKS(100));
+    printf("radio: %s kept %ld bytes after the first time\n", what,
+           (long)free - (long)heap_caps_get_free_size(CAPS));
+    free = heap_caps_get_free_size(CAPS);
+    largest = heap_caps_get_largest_free_block(CAPS);
+    int64_t t = esp_timer_get_time();
+    for (int i = 0; i < ROUNDS; i++)
+        failed += !cycle();
+    printf("radio: %s on and off %d times in %lld ms, %d failed\n", what, ROUNDS,
+           (esp_timer_get_time() - t) / 1000, failed);
+    vTaskDelay(pdMS_TO_TICKS(100));
+    long lost = (long)free - (long)heap_caps_get_free_size(CAPS);
+    long smaller = (long)largest - (long)heap_caps_get_largest_free_block(CAPS);
+    printf("radio: %s lost %ld bytes, largest block %ld smaller%s\n", what, lost, smaller,
+           lost || smaller ? " FAIL" : "");
+}
+
+static volatile unsigned nvs_unused;
+
+/* Writes records the size of the known networks and of the bonds, as the radio task does, in a
+ * namespace of its own that it removes again. */
+static void nvs_task(void *arg)
+{
+    static uint8_t record[1024];
+    nvs_handle_t h;
+    nvs_flash_init_partition("settings");
+    if (nvs_open_from_partition("settings", "radio-test", NVS_READWRITE, &h) == ESP_OK) {
+        nvs_set_blob(h, "known", record, 834);
+        nvs_set_blob(h, "bonds", record, sizeof record);
+        nvs_commit(h);
+        nvs_erase_all(h);
+        nvs_commit(h);
+        nvs_close(h);
+    }
+    nvs_unused = uxTaskGetStackHighWaterMark(NULL);
+    vTaskDelete(NULL);
+}
+
+static void nvs_stack(void)
+{
+    enum { SIZE = 8192 };
+    xTaskCreatePinnedToCore(nvs_task, "nvs", SIZE, NULL, 4, NULL, 0);
+    while (!nvs_unused)
+        vTaskDelay(1);
+    printf("radio: writing both records takes %u bytes of stack from a fresh task\n",
+           SIZE - nvs_unused);
+}
+
+/* Leaves less than a radio needs, then asks for both. */
+static void short_of_memory(void)
+{
+    void *taken[64];
+    int n = 0;
+    while (n < 64 && heap_caps_get_free_size(CAPS) > 40 * 1024)
+        taken[n++] = heap_caps_malloc(8 * 1024, CAPS);
+    memory("with memory taken");
+    wifi_search();
+    bt_hold();
+    int w = wifi_until(RADIO_FAILED), b = bt_until(RADIO_FAILED);
+    printf("radio: short of memory: Wi-Fi %s, Bluetooth %s\n",
+           w >= 0 && wifi.reason == RADIO_NO_MEMORY ? "refused" : "FAIL",
+           b >= 0 && bt.reason == RADIO_NO_MEMORY ? "refused" : "FAIL");
+    bt_release();
+    while (n)
+        heap_caps_free(taken[--n]);
+}
+#endif
 
 void app_main(void)
 {
-    /* The drivers log the address of the device at the normal level. */
-    esp_log_level_set("*", ESP_LOG_WARN);
-    memory("start", esp_timer_get_time());
-    ESP_ERROR_CHECK(esp_netif_init());
-    ESP_ERROR_CHECK(esp_event_loop_create_default());
-    memory("network stack", esp_timer_get_time());
+    vTaskDelay(pdMS_TO_TICKS(500));
+    memory("start");
+#ifndef BARE
+    radio_start(true, true, false, NULL);
+    vTaskDelay(pdMS_TO_TICKS(100));
+    memory("radios linked, off");
+    void *app = heap_caps_malloc(APP, CAPS);
+    printf("radio: an app's memory %s\n", app ? "taken" : "FAIL: does not fit");
+    memory("with an app open");
 
-    for (int i = 0; i < ROUNDS; i++) {
-        int64_t t = esp_timer_get_time();
-        wifi_on();
-        memory("Wi-Fi on", t);
-        if (!i) {
-            t = esp_timer_get_time();
-            scan();
-            memory("after a scan", t);
-        }
-        t = esp_timer_get_time();
-        wifi_off();
-        memory("Wi-Fi off", t);
-    }
-    for (int i = 0; i < ROUNDS; i++) {
-        int64_t t = esp_timer_get_time();
-        bluetooth_on();
-        memory("Bluetooth on", t);
-        t = esp_timer_get_time();
-        bluetooth_off();
-        memory("Bluetooth off", t);
-    }
-    int64_t t = esp_timer_get_time();
-    wifi_on();
-    bluetooth_on();
-    memory("both on", t);
-    bluetooth_off();
-    wifi_off();
-    memory("both off", t);
-    printf("radio: least free at any time %d KB\n",
-           kb(heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT)));
+    search();
+    memory("after a search");
+    cycles("Wi-Fi", wifi_cycle);
+    cycles("Bluetooth", bt_cycle);
+
+    wifi_search();
+    bt_hold();
+    wifi_until(RADIO_SEARCHING);
+    bt_until(RADIO_SEARCHING);
+    memory("both on");
+    bt_release();
+    wifi_allow(false);
+    wifi_until(RADIO_OFF);
+    bt_until(RADIO_OFF);
+    vTaskDelay(pdMS_TO_TICKS(100));
+    memory("both off");
+    wifi_allow(true);
+
+    heap_caps_free(app);
+    short_of_memory();
+    vTaskDelay(pdMS_TO_TICKS(100));
+    memory("at the end");
+    printf("radio: least free at any time %u\n", (unsigned)heap_caps_get_minimum_free_size(CAPS));
+    printf("radio: the radio task left %u bytes of its stack unused\n",
+           (unsigned)uxTaskGetStackHighWaterMark(xTaskGetHandle("radio")));
+    nvs_stack();
+#endif
     printf("radio: done\n");
 }

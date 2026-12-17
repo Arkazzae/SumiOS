@@ -6,6 +6,7 @@ WARN    := -Wall -Wextra -Wshadow -Wstrict-prototypes -Wmissing-prototypes -Wpoi
 CFLAGS  := -std=c17 -D_DEFAULT_SOURCE -O2 -g $(WARN) \
            -Icomponents/gfx/include -Icomponents/ui/include -Icomponents/shell/include \
            -Icomponents/board/include -Icomponents/system/include -Icomponents/audio/include \
+           -Icomponents/radio/include \
            -Isdk -Isdk/include -Itests -Itools
 SAN     := -fsanitize=address,undefined -fno-sanitize-recover=undefined
 LDLIBS  := -lm
@@ -13,6 +14,7 @@ LDLIBS  := -lm
 LIB     := $(wildcard components/gfx/src/*.c components/gfx/assets/*.c components/ui/src/*.c) \
            $(wildcard components/shell/src/*.c components/audio/src/*.c) components/board/src/sweep.c \
            components/system/src/keymap.c components/system/src/catalog.c \
+           components/radio/src/machine.c \
            $(wildcard tools/common/*.c)
 OBJECTS := $(LIB:%.c=$(BUILD)/%.o)
 # Texts in every language. tools/text/make.py turns a text/ folder into text.h and text.c.

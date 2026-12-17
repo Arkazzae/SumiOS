@@ -103,6 +103,18 @@ RAM is the scarcest thing on this device: 512 KB, with no way to add more. With 
 
 **Memory decides.** A radio starts only if its memory and a reserve are free. If not, the request fails and the app can say so. Nothing that is already running stops.
 
+**How it is built.** One task on core 0 owns both radios, in [`components/radio`](../components/radio). Everything else makes requests, which return at once, and copies the facts it shows, such as the state, the networks in reach and the paired devices. What Wi-Fi does next is decided by a state machine that knows nothing of the radio and is tested on a computer.
+
+- Connecting tries the last channel and address first, then searches and takes the strongest known network. A network in reach is never tried unless the owner entered it on the device, and a known network with a password is never joined without one.
+- A new network is kept once it has an address. The list is kept with the last connected first, so a ninth network replaces the one used longest ago. Connecting to a known network and forgetting one go by its name, so a request made from an old copy of the list still reaches the right network.
+- Joining a new network can be stopped while it is under way. Nothing is stored, and a known network is then used as usual.
+- Passwords are stored on the device unencrypted, so someone with the device in hand and a cable can read them.
+- The clock is UTC. It is set at most once a day per connection, at the start when it is unknown, and on request, from `pool.ntp.org`. After the first setting of the day the radio task calls a function given to `radio_start`, which must return at once. Downloads, such as a check for updates, run in the caller's own task.
+- Downloads go over HTTPS with the certificates of the common authorities, follow redirects only to HTTPS, and send no name of the device. DHCP gets no host name either.
+- The network stack, its event loop and the driver's locks are made when the device starts, and stay. Made later, while an app is open, they split the free memory, and the largest block stayed 94 KB smaller after the app had closed ([measured](hardware.md#102-wi-fi-and-bluetooth-through-componentsradio)).
+- Linking both radios costs 57 KB of free memory, 9 KB of it our own, and they give back everything they take 50 times out of 50.
+- Bonds with other devices are kept in the settings partition by CardOS itself, because NimBLE's own storage needs a partition of its own. A device can only type once it has been paired with the code from the screen. While not pairing, a device that is not bonded is disconnected as soon as it connects, and nothing the other side does can add, replace or delete a bond. With 4 bonds stored, pairing is refused with `RADIO_FULL` until one is forgotten. The other device's name is not known: that would need the role of a central, which costs memory and flash for one word.
+
 ## Flash
 
 | Region | Size | Contents |
