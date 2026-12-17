@@ -5,6 +5,7 @@
 #include "esp_log.h"
 #include "esp_mmu_map.h"
 #include "esp_partition.h"
+#include "system/play.h"
 
 #define READ    (MMU_MEM_CAP_READ | MMU_MEM_CAP_8BIT | MMU_MEM_CAP_32BIT)
 #define EXECUTE (MMU_MEM_CAP_EXEC | MMU_MEM_CAP_32BIT)
@@ -16,6 +17,7 @@ static const char TAG[] = "apps";
 static const esp_partition_t *partition;
 static catalog_t catalog;
 static void *view;
+static const os_package_t *mapped;
 
 /* Writing changes flash under the view, but not what the cache still holds of it. */
 static void forget(uint32_t at, uint32_t size)
@@ -26,6 +28,7 @@ static void forget(uint32_t at, uint32_t size)
 
 static bool erase(uint32_t page, uint32_t count)
 {
+    play_forget((const uint8_t *)view + page * OS_APP_PAGE, count * OS_APP_PAGE);
     bool ok =
         esp_partition_erase_range(partition, page * OS_APP_PAGE, count * OS_APP_PAGE) == ESP_OK;
     forget(page * OS_APP_PAGE, count * OS_APP_PAGE);
@@ -88,9 +91,16 @@ void apps_map(int i)
                                      MMU_TARGET_FLASH0, READ, ESP_MMU_MMAP_FLAG_PADDR_SHARED, &at));
     /* Mapping clears the cache for code only. */
     esp_cache_msync((void *)OS_APP_DATA, size, FORGET);
+    mapped = catalog_app(&catalog, i);
 }
 
 void apps_unmap(void)
 {
     ESP_ERROR_CHECK(esp_mmu_unmap((void *)OS_APP_CODE));
+    mapped = NULL;
+}
+
+const os_package_t *apps_mapped(void)
+{
+    return mapped;
 }

@@ -87,6 +87,8 @@ RAM is the scarcest thing on this device: 512 KB, with no way to add more. With 
 
 **Assembly for speed, not for size.** It is used in loops that run for every pixel or sample: transposing and blending, filling, scaling, mixing audio. Each has a C version first, a measurement that shows the gain, and a test that compares the two.
 
+**Playing takes one block.** A list that plays after its app has closed takes 62 KB and the 7 KB stack of its task when `os_play` starts it, and gives both back when it stops. Without that memory `os_play` says no and what plays goes on. About 240 KB stay free for an app while a stream plays over http, 195 KB over https, by the sums in [audio.md](audio.md#player).
+
 **What stays from the SDK.** Wi-Fi and Bluetooth, because the radio libraries are closed, and cryptography, because home-made cryptography is a security hole. Both are trimmed through configuration.
 
 ## Radios
@@ -116,6 +118,10 @@ RAM is the scarcest thing on this device: 512 KB, with no way to add more. With 
 - The network stack, its event loop and the driver's locks are made when the device starts, and stay. Made later, while an app is open, they split the free memory, and the largest block stayed 94 KB smaller after the app had closed ([measured](hardware.md#102-wi-fi-and-bluetooth-through-componentsradio)).
 - Linking both radios costs 57 KB of free memory, 9 KB of it our own, and they give back everything they take 50 times out of 50.
 - Bonds with other devices are kept in the settings partition by CardOS itself, because NimBLE's own storage needs a partition of its own. A device can only type once it has been paired with the code from the screen. While not pairing, a device that is not bonded is disconnected as soon as it connects, and nothing the other side does can add, replace or delete a bond. With 4 bonds stored, pairing is refused with `RADIO_FULL` until one is forgotten. The other device's name is not known: that would need the role of a central, which costs memory and flash for one word.
+
+## Sound
+
+**One task owns the sound chip.** It plays the tones of apps over the music of the list that plays, in mono, and switches the chip off after a second of silence. A list that plays has a second task, which reads the file or the stream and hands the bytes over through a ring. Apps and home make requests that return at once, and home copies the facts it shows, like those of the radios. Nothing plays by itself, not after a restart and not when an app opens. [audio.md](audio.md#player) has the details.
 
 ## Flash
 
@@ -153,6 +159,8 @@ The system can download its own updates from GitHub, apps are only updated on re
 | Input, sending frames, drawing and app code | Wi-Fi, Bluetooth, TLS, audio, storage |
 
 Input comes from the keyboard controller's interrupt. A slow poll backs it up, because the interrupt alone has been seen to stall. Tasks sleep until they have something to do.
+
+On core 0 the sound task (priority 6) runs above the stream task of a list (5), and both above the radio task (4). The drivers of Wi-Fi and the network run above all three. On core 1 the screen task (5) runs above the app (4).
 
 ## Simulator
 

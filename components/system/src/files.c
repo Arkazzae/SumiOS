@@ -1,9 +1,14 @@
 /* Files on the microSD card, through the FAT code of the SDK.
  *
- * Everything lives in one block that is taken when an app first uses the card and given back when
- * the card goes or the app ends. Without a card the block is not kept. A card that stops answering
- * is let go at once: its files then fail with OS_NO_CARD, and the next call that names a path looks
- * for a card again. */
+ * Everything lives in one block that is taken when an app or the player first uses the card and
+ * given back when the card goes or both are done with it. Without a card the block is not kept. A
+ * card that stops answering is let go at once: its files then fail with OS_NO_CARD, and the next
+ * call that names a path looks for a card again. The app and the player run on different cores, so
+ * every call holds one lock. */
+#include "files.h"
+
+#include <sys/lock.h>
+
 #include "cardos/files.h"
 
 #include "board/card.h"
@@ -29,16 +34,18 @@ struct os_folder {
 static struct volume {
     FATFS fs;
     sdmmc_card_t card;
-    bool started;
+    bool started, playing;
     uint8_t used, folders; /* Bits of `places`. */
     union {
         struct os_file file;
         struct os_folder folder;
     } places[FILES_OPEN];
+    FIL play;
 } *volume;
 
 static int64_t retry_at;
 static os_error_t error;
+static _lock_t lock;
 
 os_error_t os_error(void)
 {
@@ -53,7 +60,7 @@ static bool fail(os_error_t e)
 
 static void tidy(void)
 {
-    if (volume && !volume->started && !volume->used) {
+    if (volume && !volume->started && !volume->used && !volume->playing) {
         heap_caps_free(volume);
         volume = NULL;
     }
@@ -121,15 +128,22 @@ static bool ready(void)
     return false;
 }
 
-/* The app is not stopped half way through a call. */
-static bool begin(const char *path)
+/* The app is not stopped half way through a call, so it never holds the lock when it is. */
+static void enter(void)
 {
     app_hold();
+    _lock_acquire(&lock);
+}
+
+static bool begin(const char *path)
+{
+    enter();
     return path_usable(path) ? ready() : fail(OS_FAILED);
 }
 
 static bool end(bool ok)
 {
+    _lock_release(&lock);
     app_release();
     return ok;
 }
@@ -183,7 +197,7 @@ os_file_t *os_open(const char *path, os_mode_t mode)
 size_t os_read(os_file_t *file, void *data, size_t size)
 {
     UINT n = 0;
-    app_hold();
+    enter();
     if (place(file, false) >= 0)
         result(f_read(&file->fil, data, size, &n));
     end(true);
@@ -193,7 +207,7 @@ size_t os_read(os_file_t *file, void *data, size_t size)
 bool os_write(os_file_t *file, const void *data, size_t size)
 {
     UINT n = 0;
-    app_hold();
+    enter();
     bool ok = place(file, false) >= 0 && result(f_write(&file->fil, data, size, &n)) &&
               (n == size || fail(OS_FULL));
     return end(ok);
@@ -215,7 +229,7 @@ static bool grow(FIL *f, FSIZE_t size)
 
 bool os_seek(os_file_t *file, uint32_t position)
 {
-    app_hold();
+    enter();
     bool ok = place(file, false) >= 0;
     if (ok && position > f_size(&file->fil) && (file->fil.flag & FA_WRITE))
         ok = result(f_lseek(&file->fil, f_size(&file->fil))) && grow(&file->fil, position);
@@ -226,7 +240,7 @@ bool os_seek(os_file_t *file, uint32_t position)
 
 bool os_close(os_file_t *file)
 {
-    app_hold();
+    enter();
     int i = place(file, false);
     bool ok = i >= 0 && result(f_close(&file->fil));
     if (i >= 0)
@@ -261,7 +275,7 @@ os_folder_t *os_folder_open(const char *path)
 bool os_folder_next(os_folder_t *folder, os_entry_t *entry)
 {
     FILINFO info;
-    app_hold();
+    enter();
     bool ok = place(folder, true) >= 0 && result(f_readdir(&folder->dir, &info)) && info.fname[0];
     if (ok)
         describe(&info, entry);
@@ -270,13 +284,13 @@ bool os_folder_next(os_folder_t *folder, os_entry_t *entry)
 
 void os_folder_close(os_folder_t *folder)
 {
-    app_hold();
+    enter();
     int i = place(folder, true);
     if (i >= 0) {
         f_closedir(&folder->dir);
         give(i);
     }
-    app_release();
+    end(true);
 }
 
 bool os_look(const char *path, os_entry_t *entry)
@@ -340,8 +354,11 @@ bool os_space(uint32_t *free_kb, uint32_t *total_kb)
 
 void files_end(void)
 {
-    if (!volume)
+    _lock_acquire(&lock);
+    if (!volume) {
+        _lock_release(&lock);
         return;
+    }
     for (int i = 0; i < FILES_OPEN; i++) {
         if (!(volume->used >> i & 1))
             continue;
@@ -352,5 +369,62 @@ void files_end(void)
     }
     volume->used = volume->folders = 0;
     retry_at = 0;
-    let_go();
+    if (volume->playing)
+        tidy();
+    else
+        let_go();
+    _lock_release(&lock);
+}
+
+/* The player's file. Its calls leave os_error to the app. */
+
+static bool play_end(os_error_t was, bool ok)
+{
+    error = was;
+    _lock_release(&lock);
+    return ok;
+}
+
+bool files_play_open(const char *path, uint32_t *size)
+{
+    _lock_acquire(&lock);
+    os_error_t was = error;
+    bool ok = path_usable(path) && ready();
+    if (ok) {
+        volume->playing = true;
+        ok = f_open(&volume->play, path, FA_READ) == FR_OK;
+        volume->playing = ok;
+        *size = ok ? (uint32_t)f_size(&volume->play) : 0;
+        tidy();
+    }
+    return play_end(was, ok);
+}
+
+int files_play_read(void *to, size_t size)
+{
+    UINT n = 0;
+    _lock_acquire(&lock);
+    os_error_t was = error;
+    bool ok = volume && volume->playing && result(f_read(&volume->play, to, size, &n));
+    return play_end(was, ok) ? (int)n : -1;
+}
+
+bool files_play_seek(uint32_t at)
+{
+    _lock_acquire(&lock);
+    os_error_t was = error;
+    bool ok = volume && volume->playing && result(f_lseek(&volume->play, at));
+    return play_end(was, ok);
+}
+
+void files_play_close(void)
+{
+    _lock_acquire(&lock);
+    if (volume && volume->playing) {
+        f_close(&volume->play);
+        volume->playing = false;
+        if (!volume->used)
+            let_go();
+    }
+    _lock_release(&lock);
 }

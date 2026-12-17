@@ -11,7 +11,7 @@
  * and what has to stay free for everything else. A radio starts only if both fit. */
 enum {
     NEED_WIFI = 40 * 1024,
-    NEED_TLS = 48 * 1024,
+    NEED_TLS = RADIO_NEED_TLS,
     NEED_BT = 56 * 1024,
     NEED_RESERVE = 16 * 1024,
 };
@@ -21,7 +21,6 @@ enum { BT_HOLD = 64, BT_RELEASE, BT_ALLOW, BT_PAIR, BT_STOP_PAIRING, BT_FORGET }
 
 extern const char RADIO_PARTITION[];
 
-bool radio_room(size_t need);
 void radio_post(const radio_event_t *e);
 void radio_lock(void);
 void radio_unlock(void);

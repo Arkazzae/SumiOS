@@ -7,7 +7,7 @@
 
 enum { LONG = SYNTH_RATE };
 
-static int16_t frames[2 * LONG];
+static int16_t frames[LONG];
 
 /* The largest change from one sample to the next. A full sine at `hz` changes by up to
  * 2 pi hz / rate of its height; a click is a jump well beyond that. */
@@ -15,7 +15,7 @@ static int steepest(const int16_t *f, int count)
 {
     int most = 0;
     for (int i = 1; i < count; i++) {
-        int d = abs(f[2 * i] - f[2 * i - 2]);
+        int d = abs(f[i] - f[i - 1]);
         most = d > most ? d : most;
     }
     return most;
@@ -25,7 +25,7 @@ static int loudest(const int16_t *f, int count)
 {
     int most = 0;
     for (int i = 0; i < count; i++)
-        most = abs(f[2 * i]) > most ? abs(f[2 * i]) : most;
+        most = abs(f[i]) > most ? abs(f[i]) : most;
     return most;
 }
 
@@ -48,16 +48,15 @@ static void ramps(void)
     synth_t s = {0};
     synth_tone(&s, 1000, 100);
     CHECK(synth_fill(&s, frames, 4410));
-    CHECK(!synth_fill(&s, frames + 2 * 4410, LONG - 4410));
+    CHECK(!synth_fill(&s, frames + 4410, LONG - 4410));
     CHECK_EQ(frames[0], 0);
-    CHECK_EQ(frames[1], frames[0]);
     /* Half the full scale. */
     int peak = loudest(frames, LONG);
     CHECK(peak >= 16300 && peak <= 16384);
     CHECK(steepest(frames, LONG) <= 16384 * 2 * M_PI * 1000 / SYNTH_RATE + 64);
     /* It lasts 100 ms and fades out over the ramp, then it is silent. */
     int end = LONG;
-    while (end > 0 && !frames[2 * (end - 1)])
+    while (end > 0 && !frames[end - 1])
         end--;
     CHECK(end > 4410 && end <= 4410 + SYNTH_RAMP);
     CHECK(!synth_fill(&s, frames, 16));
@@ -75,9 +74,9 @@ static void replacing(void)
     synth_tone(&s, 440, 1000);
     synth_fill(&s, frames, 2000);
     synth_tone(&s, 3000, 1000);
-    synth_fill(&s, frames + 2 * 2000, 2000);
+    synth_fill(&s, frames + 2000, 2000);
     /* No jump where the new tone takes over: the phase goes on. */
-    CHECK(steepest(frames + 2 * 1990, 20) <= 16384 * 2 * M_PI * 3000 / SYNTH_RATE + 64);
+    CHECK(steepest(frames + 1990, 20) <= 16384 * 2 * M_PI * 3000 / SYNTH_RATE + 64);
     /* Stopping fades out. */
     synth_tone(&s, 0, 0);
     CHECK(!synth_fill(&s, frames, SYNTH_RAMP + 1));

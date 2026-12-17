@@ -16,3 +16,6 @@ int apps_install(const void *package, uint32_t size, const char **why);
  * cache. Then removes it again. */
 void apps_map(int i);
 void apps_unmap(void);
+
+/* The package that is mapped, where it stays readable in the view of the partition, or NULL. */
+const os_package_t *apps_mapped(void);

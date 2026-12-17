@@ -89,12 +89,10 @@ bool audio_start(void)
     return true;
 }
 
-void audio_play(int16_t *frames, size_t count)
+void audio_play(const int16_t *samples, size_t count)
 {
-    for (size_t i = 0; i < count; i++)
-        frames[i] = (int16_t)((frames[2 * i] + frames[2 * i + 1]) >> 1);
     size_t done;
-    i2s_channel_write(out, frames, count * sizeof *frames, &done, portMAX_DELAY);
+    i2s_channel_write(out, samples, count * sizeof *samples, &done, portMAX_DELAY);
 }
 
 void audio_stop(void)

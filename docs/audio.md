@@ -64,7 +64,37 @@ Still to measure on the device: cycles per frame of the hardest files against th
 
 ## Player
 
-Apps hand a list of stations or files to `os_play` in [`play.h`](../sdk/include/cardos/play.h), and the system plays it until somebody stops it, also after the app is closed. So far only the parts that need no device are written. They live in `components/player` and are tested on a computer. On the device `os_play` still says no.
+Apps hand a list of stations or files to `os_play` in [`play.h`](../sdk/include/cardos/play.h), and the system plays it until somebody stops it, also after the app is closed. The parts that need no device live in `components/player` and are tested on a computer. The parts on the device are in `components/system`: [`sound.c`](../components/system/src/sound.c) and [`play.c`](../components/system/src/play.c). Home reads and controls the list through [`system/play.h`](../components/system/include/system/play.h), whoever's list it is.
+
+**Two tasks on core 0.** The sound task is the only one that touches the sound chip. It plays the tones of `os_tone` over the music: it reads the ring, decodes, changes the rate, mixes and feeds the chip, all in mono from the decoder on. It switches the chip on when there is something to hear and off after a second of nothing. The stream task exists only while there is a list. It owns the state machine, the file or the connection, the server's answer and the song names, writes the ring, and holds Wi-Fi while a stream is open. Requests from apps and from home reach it through a queue. The sound task runs above the stream task, both above the radio task and below the drivers of Wi-Fi and the network.
+
+**Handing over.** Before each new source the stream task stops writing and counts the source on, and the sound task empties the ring and starts the decoder again. A seek opens the file at its start, the sound task decodes the first frame for the rate and the seek table, and says which byte to read on from. A file has ended when the ring has played out, not when the last byte was read. The sound task never waits for the stream task.
+
+**Never stuck.** Names are looked up through lwIP's callback, sockets do not block, and every wait is a select or a queue of at most 30 ms. One step of a TLS handshake can compute for longer, so pausing, stopping and stepping silence the music from the caller's own task at once, and the facts follow when the stream task is next awake.
+
+**Streams.** `http://` goes over a plain socket and is the usual case. `https://` goes through ESP-TLS with the certificate bundle, only when `radio_room` says there is room, and never moves to `http://`, not by a redirect and not by a list. Addresses from apps, lists and redirects of strangers are checked by [`url.h`](../components/player/include/player/url.h): nothing that could end a header line or hide another host. The request asks for song names and sends no name of the device. Eight seconds without a byte while there is room is a lost connection. Nothing is logged: not a station, an address or a song.
+
+**Files** are read with the card and the FAT of the apps, behind one lock, as a file of the player's own. It keeps the card mounted when the app that started the song closes, and another app can use the card meanwhile. A card that goes fails the file like the app's, and the list moves on or gives up.
+
+**Pictures** are constants in an app's package. `os_play` keeps them where they lie in the view of the `apps` partition, which stays mapped, so they stay readable after the app closes and another one takes the window. A picture anywhere else is dropped. When the pages of that package are erased, the list stops first.
+
+**Nothing plays by itself**, not after a restart and not when an app opens.
+
+**Memory.** A list takes one block of 62,376 bytes when `os_play` starts it, and 7 KB for the stack of its task. Both come back when it stops. A second list reuses the block. Without the memory `os_play` returns false and what plays goes on.
+
+| In the block | Bytes |
+|---|---|
+| Ring | 32,768 |
+| Decoder state | 15,584 |
+| Decoded frame and decoder input | 6,656 |
+| Copied list | 4,744 |
+| Server's answer, song names, address | 2,600 |
+
+The sound task has 5.2 KB of static memory, 4 KB of it its stack, 0.9 KB more than the tone task had. A stream over TLS takes about 40 KB more while it is open, and the radio asks for 48 KB before it starts one. From the 340 KB free with the launcher on screen, Wi-Fi takes 28 KB and a list 70 KB, so about 240 KB stay free for an app while a stream plays over http and about 195 KB over https. An app's block is at most 128 KB. These are sums, not yet measured together.
+
+**Flash.** While a page is erased everything in flash stands still, 16 ms for 4 KB and 43 ms for 64 KB, and the queue in front of the chip holds 17 ms. A longer queue while a list plays, or the sound path in internal RAM, waits for the measurement in [`tests/device/player`](../tests/device/player).
+
+The parts that need no device:
 
 | Part | Does | Code | Tables | State |
 |---|---|---|---|---|
@@ -76,8 +106,9 @@ Apps hand a list of stations or files to `os_play` in [`play.h`](../sdk/include/
 | `resample` | 8 to 48 kHz in, mono 44.1 kHz out | 0.4 KB | 1 KB | 44 B |
 | `mix` | Tones over the music, ducking, fades | 0.3 KB | | 4 B |
 | `tracks` | The copied list, and pictures of 16 colours drawn as RGB565 | 0.6 KB | | 4.7 KB |
+| `url` | An address split for connecting, and the request | 0.5 KB | 0.1 KB | 260 B |
 
-Code is counted by the S3 compiler at `-O2`.
+Code is counted by the S3 compiler at `-O2`. On the device side, at `-Os`, the stream task takes 6.2 KB of code, the sound task 3.0 KB, 2.4 KB more than the tone task it replaces, and sharing the card 0.8 KB more in `files.c`.
 
 **Retrying.** A lost stream is tried again after 2 s, then 4, 8 and up to 64 s, ten times in a row, then the player gives up. Only a connection that lasted 30 s resets the count, so a server that accepts and drops at once is never asked faster. Two connections to streams are always at least 1 s apart, and steps settle for 0.3 s, so pressing next five times connects once. A stream that ends is a loss too: some stations send a short spoken file to countries they do not serve. A stream paused for 10 s is dropped and starts again at the live point. A paused file keeps its place.
 

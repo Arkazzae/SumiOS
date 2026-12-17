@@ -104,6 +104,11 @@ void wifi_sync(void);
 /* Whether the network sets the clock by itself: once a day, and at once after this is allowed. */
 void wifi_clock(bool automatic);
 
+/* Whether `need` bytes and the reserve that every radio leaves are free, as a radio asks before it
+ * starts. A secure connection needs RADIO_NEED_TLS. */
+enum { RADIO_NEED_TLS = 48 * 1024 };
+bool radio_room(size_t need);
+
 /* Downloads */
 
 typedef enum {

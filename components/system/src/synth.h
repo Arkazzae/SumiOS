@@ -48,8 +48,8 @@ static inline void synth_tone(synth_t *s, unsigned hz, unsigned ms)
     s->left = hz ? (uint32_t)((uint64_t)ms * SYNTH_RATE / 1000) : 0;
 }
 
-/* `count` frames of two equal channels at half the full scale. False once it is silent. */
-static inline bool synth_fill(synth_t *s, int16_t *frames, size_t count)
+/* `count` samples at half the full scale. False once it is silent. */
+static inline bool synth_fill(synth_t *s, int16_t *samples, size_t count)
 {
     for (size_t i = 0; i < count; i++) {
         if (s->left) {
@@ -58,8 +58,7 @@ static inline bool synth_fill(synth_t *s, int16_t *frames, size_t count)
         } else {
             s->gain -= s->gain > 0;
         }
-        int v = synth_sine(s->phase) * (int)s->gain >> 9;
-        frames[2 * i] = frames[2 * i + 1] = (int16_t)v;
+        samples[i] = (int16_t)(synth_sine(s->phase) * (int)s->gain >> 9);
         s->phase += s->step;
     }
     return s->gain || s->left;
