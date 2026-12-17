@@ -12,3 +12,11 @@ They run in tests on a computer. `python tools/apps/build.py --flash <port>` bui
 | [`level`](level) | A spirit level, on an edge or lying down |
 | [`notes`](notes) | Notes and lists to tick off, saved as plain text files |
 | [`snake`](snake) | The classic, with a snake that glides |
+
+## Published versions
+
+Each version is built once, by `python tools/apps/publish.py`, and kept in `store/`. A device takes the newest one for an interface it has. [Sources](../docs/apps.md#sources) explains the index, `sumios.json`.
+
+<!-- versions: made by tools/apps/publish.py -->
+Nothing is published yet.
+<!-- end of versions -->

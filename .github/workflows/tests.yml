@@ -18,3 +18,7 @@ jobs:
       - run: make clean
       - run: make -j test CC=clang
       - run: make test-sim
+      - name: Published apps
+        run: python3 tools/apps/publish.py --check ${TAG:+--tag}
+        env:
+          TAG: ${{ github.ref_type == 'tag' && github.ref_name || '' }}

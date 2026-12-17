@@ -1,0 +1,337 @@
+#!/usr/bin/env python3
+"""Tests of tools/apps/publish.py on invented apps. Packages are made here instead of by the
+compiler, so they need neither ESP-IDF nor anything beyond Python."""
+
+import json
+import shutil
+import struct
+import subprocess
+import sys
+import tempfile
+import unittest
+import zlib
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "tools" / "apps"))
+import publish  # noqa: E402
+
+build = publish.build
+README = f"# Apps\n\n{publish.TABLE[0]}\nNothing is published yet.\n{publish.TABLE[1]}\n"
+WORKFLOW = f"container: espressif/idf:v{publish.IDF}@sha256:0\n"
+
+
+def fake_package(folder, api):
+    """A package as tools/apps/build.py makes one, with a little code that depends on the
+    sources."""
+    info = json.loads((folder / "app.json").read_text(encoding="utf-8"))
+    names = b"".join(f"{c}\0{n}\0".encode() for c, n in info.get("names", {}).items())
+    names += b"\0" if names else b""
+    code = b"".join(p.read_bytes() for p in sorted(folder.glob("*.c")) if p.name != "test.c")
+    image = bytearray(build.HEADER.size) + names + bytes(-len(names) % 4) + code
+    head = build.HEADER.pack(build.MAGIC, build.FORMAT, build.HEADER.size, len(image), 0, api, 1,
+                             0, 0, 0, 0, info["id"].encode(), info["name"].encode(),
+                             info["version"].encode(),
+                             build.GROUPS.index(info.get("group", "none")),
+                             build.HEADER.size if names else 0)
+    image[:build.HEADER.size] = head
+    struct.pack_into("<I", image, 12, zlib.crc32(image[build.CRC_END:]))
+    return bytes(image)
+
+
+class Publish(unittest.TestCase):
+    def setUp(self):
+        self.dir = tempfile.TemporaryDirectory()
+        self.root = Path(self.dir.name)
+        self.api = 3
+        self.built = []
+        (self.root / "apps").mkdir()
+        (self.root / "apps" / "README.md").write_text(README)
+        (self.root / ".github" / "workflows").mkdir(parents=True)
+        (self.root / ".github" / "workflows" / "firmware.yml").write_text(WORKFLOW)
+        (self.root / "brand" / "icons").mkdir(parents=True)
+        (self.root / "brand" / "icons" / "shared.svg").write_text('<path d="M0 0"/>')
+        shutil.copy(ROOT / "partitions.csv", self.root)
+        self.app("snake", "1.0.0", group="games")
+        self.app("fish", "2.1.0", names={"pl": "Wędkowanie"})
+
+    def tearDown(self):
+        self.dir.cleanup()
+
+    def app(self, ident, version, **more):
+        folder = self.root / "apps" / ident
+        (folder / "text").mkdir(parents=True, exist_ok=True)
+        info = dict(id=ident, name=ident.title(), version=version, summary=f"All about {ident}",
+                    icon="shared.svg", **more)
+        (folder / "app.json").write_text(json.dumps(info, ensure_ascii=False), encoding="utf-8")
+        (folder / "app.c").write_text(f"/* {ident} */\n")
+        (folder / "text" / "en.json").write_text('{"title": "Hi"}')
+        (folder / "test.c").write_text("/* test */\n")
+
+    def version(self, ident, version):
+        path = self.root / "apps" / ident / "app.json"
+        info = json.loads(path.read_text(encoding="utf-8"))
+        info["version"] = version
+        path.write_text(json.dumps(info, ensure_ascii=False), encoding="utf-8")
+
+    def make(self, folder, out):
+        self.built.append(folder.name)
+        (out / f"{folder.name}.app").write_bytes(fake_package(folder, self.api))
+
+    def publish(self):
+        self.built = []
+        return publish.publish(self.root, self.make)
+
+    def size(self, ident):
+        return len(fake_package(self.root / "apps" / ident, self.api))
+
+    def index(self):
+        return json.loads((self.root / publish.INDEX).read_text(encoding="utf-8"))
+
+    def files(self):
+        return {p.relative_to(self.root).as_posix(): p.read_bytes()
+                for p in self.root.rglob("*") if p.is_file()}
+
+    def check(self, tag=False):
+        return publish.check(self.root, tag)
+
+    def test_first_publish_writes_store_index_and_table(self):
+        lines = self.publish()
+        sizes = [len(fake_package(self.root / "apps" / i, 3)) for i in ("fish", "snake")]
+        self.assertEqual(lines, [f"fish: new -> 2.1.0, interface 3, {sizes[0]} bytes",
+                                 f"snake: new -> 1.0.0, interface 3, {sizes[1]} bytes"])
+        index = self.index()
+        self.assertEqual([a["id"] for a in index["apps"]], ["fish", "snake"])
+        fish = index["apps"][0]
+        self.assertEqual(list(fish), ["id", "name", "names", "summary", "group", "versions"])
+        self.assertEqual(fish["names"], {"pl": "Wędkowanie"})
+        self.assertEqual(index["apps"][1]["group"], "games")
+        data = (self.root / "store" / "fish" / "2.1.0.app").read_bytes()
+        self.assertEqual(fish["versions"], [{
+            "version": "2.1.0", "api": 3, "size": len(data),
+            "sha256": publish.hashlib.sha256(data).hexdigest(), "file": "store/fish/2.1.0.app",
+            "sources": publish.sources(self.root / "apps" / "fish", self.root)}])
+        self.assertIn("Wędkowanie", (self.root / publish.INDEX).read_text(encoding="utf-8"))
+        self.assertIn("| `snake` | 1.0.0 | 3 | 0.1.0-alpha.3 |",
+                      (self.root / "apps" / "README.md").read_text())
+        self.assertEqual(self.check(tag=True), [])
+
+    def test_a_second_run_changes_nothing(self):
+        self.publish()
+        before = self.files()
+        self.assertEqual(self.publish(), [])
+        self.assertEqual(self.built, [])
+        self.assertEqual(self.files(), before)
+
+    def test_changed_sources_need_a_higher_version(self):
+        self.publish()
+        (self.root / "apps" / "snake" / "app.c").write_text("/* faster */\n")
+        before = self.files()
+        with self.assertRaisesRegex(publish.Refused, "snake: its sources changed since 1.0.0"):
+            self.publish()
+        self.assertEqual(self.files(), before)
+        self.assertEqual(self.check(), ["snake: its sources changed since 1.0.0 was published, "
+                                        "so the version goes up"])
+        self.version("snake", "1.0.1")
+        self.assertEqual(self.check(), [])
+        self.assertEqual(self.check(tag=True), ["snake 1.0.1 is not published"])
+
+    def test_what_counts_as_sources(self):
+        folder = self.root / "apps" / "fish"
+        hashes = [publish.sources(folder, self.root)]
+
+        def changed(change):
+            change()
+            hashes.append(publish.sources(folder, self.root))
+            return hashes[-1] != hashes[-2]
+
+        self.assertFalse(changed(lambda: (folder / "test.c").write_text("/* more */\n")))
+        self.assertFalse(changed(lambda: (folder / "pictures").mkdir()))
+        self.assertFalse(changed(lambda: self.version("fish", "9.0.0")))
+        info = (folder / "app.json").read_text(encoding="utf-8")
+        self.assertFalse(changed(lambda: (folder / "app.json").write_text(
+            json.dumps(json.loads(info), indent=4, ensure_ascii=False), encoding="utf-8")))
+        self.assertTrue(changed(lambda: (folder / "fish.h").write_text("#pragma once\n")))
+        self.assertTrue(changed(lambda: (folder / "text" / "pl.json").write_text("{}")))
+        self.assertTrue(changed(lambda: (self.root / "brand" / "icons" / "shared.svg")
+                                .write_text('<path d="M1 1"/>')))
+        self.assertTrue(changed(lambda: (folder / "shared.svg").write_text('<path d="M2 2"/>')))
+        self.assertTrue(changed(lambda: (folder / "app.json").write_text(
+            info.replace("All about", "Everything about"), encoding="utf-8")))
+
+    def test_a_lower_or_broken_version_is_refused(self):
+        self.publish()
+        self.version("snake", "0.9.0")
+        with self.assertRaisesRegex(publish.Refused, "0.9.0 is lower than the published 1.0.0"):
+            self.publish()
+        self.version("snake", "1.0.0-rc.1")
+        with self.assertRaisesRegex(publish.Refused, "lower than the published 1.0.0"):
+            self.publish()
+        self.version("snake", "1.1")
+        self.assertIn("snake: '1.1' is not a version", self.check()[0])
+
+    def test_a_new_version_replaces_the_one_for_its_interface(self):
+        self.publish()
+        self.version("snake", "1.1.0")
+        self.assertEqual(self.publish(),
+                         [f"snake: 1.0.0 -> 1.1.0, interface 3, {self.size('snake')} bytes",
+                          "store/snake/1.0.0.app is left out: a newer version has its interface"])
+        self.assertEqual(self.built, ["snake"])
+        self.assertEqual([v["version"] for v in self.index()["apps"][1]["versions"]], ["1.1.0"])
+        self.assertFalse((self.root / "store" / "snake" / "1.0.0.app").exists())
+        self.assertEqual(self.check(tag=True), [])
+
+    def test_a_new_interface_keeps_the_old_package(self):
+        self.api = 2
+        self.publish()
+        self.api = 3
+        self.version("snake", "1.1.0")
+        self.publish()
+        versions = self.index()["apps"][1]["versions"]
+        self.assertEqual([(v["version"], v["api"]) for v in versions], [("1.1.0", 3), ("1.0.0", 2)])
+        self.assertTrue((self.root / "store" / "snake" / "1.0.0.app").exists())
+        table = (self.root / "apps" / "README.md").read_text()
+        self.assertIn("| `snake` | 1.0.0 | 2 | 0.1.0-alpha.2 |", table)
+
+    def test_an_interface_without_its_first_sumios_is_refused(self):
+        self.api = 9
+        with self.assertRaisesRegex(publish.Refused, "interface 9 is not in SINCE"):
+            self.publish()
+        self.assertFalse((self.root / "store").exists())
+
+    def test_a_name_comes_from_the_newest_package(self):
+        self.publish()
+        path = self.root / "apps" / "fish" / "app.json"
+        path.write_text(path.read_text(encoding="utf-8").replace('"Fish"', '"Pond"')
+                        .replace("2.1.0", "2.2.0"), encoding="utf-8")
+        self.publish()
+        self.assertEqual(self.index()["apps"][0]["name"], "Pond")
+
+    def test_the_summary_has_a_limit(self):
+        path = self.root / "apps" / "fish" / "app.json"
+        path.write_text(path.read_text(encoding="utf-8").replace("All about fish", "x" * 128),
+                        encoding="utf-8")
+        with self.assertRaisesRegex(publish.Refused, "more than 127 bytes"):
+            self.publish()
+        self.assertEqual(self.built, [])
+        self.assertFalse((self.root / "store").exists())
+
+    def test_a_failed_build_publishes_nothing(self):
+        def broken(folder, out):
+            if folder.name == "snake":
+                raise build.Refused("there is no code")
+            self.make(folder, out)
+
+        with self.assertRaisesRegex(publish.Refused, "snake: there is no code"):
+            publish.publish(self.root, broken)
+        self.assertFalse((self.root / "store").exists())
+        self.assertFalse((self.root / publish.INDEX).exists())
+
+    def test_the_check_finds_every_difference(self):
+        self.publish()
+        path = self.root / publish.INDEX
+        good = path.read_text(encoding="utf-8")
+        package = self.root / "store" / "snake" / "1.0.0.app"
+        data = package.read_bytes()
+
+        def fails(why):
+            failed = self.check()
+            self.assertEqual(len(failed), 1, failed)
+            self.assertIn(why, failed[0])
+
+        size = f'"size": {len(data)}'
+        path.write_text(good.replace(size, size + "0"), encoding="utf-8")
+        fails(f"{publish.INDEX} is not what")
+        path.write_text(good.replace("\n", "\r\n"), encoding="utf-8")
+        fails(f"{publish.INDEX} is not what")
+        path.write_text(good, encoding="utf-8")
+        package.write_bytes(data[:-1] + b"!")
+        fails("does not match the size or the checksum")
+        package.write_bytes(b"CAPP")
+        fails("too short")
+        package.unlink()
+        fails("store/snake/1.0.0.app is missing")
+        package.write_bytes(data)
+        (self.root / "store" / "snake" / "0.1.0.app").write_bytes(data)
+        fails("store/ has files the index does not name: store/snake/0.1.0.app")
+        (self.root / "store" / "snake" / "0.1.0.app").unlink()
+        path.write_text(good.replace("All about snake", "Snakes"), encoding="utf-8")
+        fails("snake: the summary in")
+        path.write_text(good, encoding="utf-8")
+        readme = self.root / "apps" / "README.md"
+        readme.write_text(readme.read_text().replace("1.0.0 | 3", "1.0.0 | 2"))
+        fails("the table in apps/README.md")
+        readme.write_text(README)
+        fails("the table in apps/README.md")
+
+    def test_the_check_needs_the_pinned_esp_idf_in_the_firmware_build(self):
+        (self.root / ".github" / "workflows" / "firmware.yml").write_text(
+            "container: espressif/idf:v6.2.0@sha256:0\n")
+        self.assertEqual(self.check(), [f"the firmware is not built with ESP-IDF {publish.IDF}, "
+                                        "which publish.py pins"])
+
+    def test_an_index_with_a_package_somewhere_else_is_refused(self):
+        self.publish()
+        path = self.root / publish.INDEX
+        path.write_text(path.read_text(encoding="utf-8").replace(
+            '"store/snake/1.0.0.app"', '"https://example.com/snake.app"'), encoding="utf-8")
+        self.assertIn("has to be in store/snake/1.0.0.app", self.check()[0])
+
+    def test_no_store_and_no_index_is_nothing_published(self):
+        self.assertEqual(self.check(), [])
+        self.assertEqual(self.check(tag=True), ["fish 2.1.0 is not published",
+                                                "snake 1.0.0 is not published"])
+        self.assertEqual(publish.listing(self.root)[0], "Devices read https://raw."
+                         f"githubusercontent.com/{publish.REPOSITORY}/HEAD/{publish.INDEX}")
+        self.assertEqual(publish.listing(self.root)[2:], ["fish 2.1.0 waits to be published",
+                                                         "snake 1.0.0 waits to be published"])
+
+    def test_the_image_takes_published_packages_from_the_store(self):
+        self.publish()
+        out = self.root / "build"
+        out.mkdir()
+        self.version("snake", "1.1.0")
+        self.make(self.root / "apps" / "snake", out)
+        self.assertEqual(publish.image(self.root, out, tag=False),
+                         ["fish 2.1.0 from store/", "snake 1.1.0 built now, not published"])
+        image = (out / "apps.bin").read_bytes()
+        fish = (self.root / "store" / "fish" / "2.1.0.app").read_bytes()
+        self.assertEqual(image[:len(fish)], fish)
+        snake = (out / "snake.app").read_bytes()
+        self.assertEqual(image[build.PAGE:build.PAGE + len(snake)], snake)
+        with self.assertRaisesRegex(publish.Refused, "snake 1.1.0 is not published"):
+            publish.image(self.root, out, tag=True)
+        self.version("snake", "1.2.0")
+        with self.assertRaisesRegex(publish.Refused, "is not 1.2.0: build it again"):
+            publish.image(self.root, out, tag=False)
+
+    def test_versions_are_ordered_as_on_the_device(self):
+        order = ["0.9.9", "1.0.0-alpha.1", "1.0.0-alpha.2", "1.0.0-alpha.10", "1.0.0-beta.1",
+                 "1.0.0-rc.1",
+                 "1.0.0", "1.0.1", "1.2.0", "1.10.0", "10.0.0"]
+        for i, a in enumerate(order):
+            for j, b in enumerate(order):
+                self.assertEqual(publish.compare(a, b), (i > j) - (i < j), (a, b))
+
+    def test_publishing_needs_the_pinned_esp_idf(self):
+        with self.assertRaisesRegex(publish.Refused, "needs the ESP-IDF environment"):
+            publish.idf_version(None)
+        header = self.root / "idf" / "components" / "esp_common" / "include"
+        header.mkdir(parents=True)
+        (header / "esp_idf_version.h").write_text(
+            "#define ESP_IDF_VERSION_MAJOR   6\n#define ESP_IDF_VERSION_MINOR   2\n"
+            "#define ESP_IDF_VERSION_PATCH   0\n")
+        self.assertEqual(publish.idf_version(str(self.root / "idf")), "6.2.0")
+
+    def test_the_repository_passes_the_check(self):
+        self.assertEqual(publish.check(ROOT, tag=False), [])
+
+    def test_the_command_runs_in_the_c_locale(self):
+        done = subprocess.run([sys.executable, str(ROOT / "tools" / "apps" / "publish.py"),
+                               "--check"], env={"LC_ALL": "C", "PATH": "/usr/bin:/bin"},
+                              stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+        self.assertEqual((done.returncode, done.stdout), (0, ""))
+
+
+if __name__ == "__main__":
+    unittest.main()

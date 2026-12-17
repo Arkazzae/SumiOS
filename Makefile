@@ -26,7 +26,7 @@ OBJECTS += $(SHELL_TEXT)/text.o
 STAGE   := $(filter-out tools/stage/cities.c,$(wildcard tools/stage/*.c)) $(BUILD)/stage/cities.o
 TESTS   := $(patsubst tests/test_%.c,$(BUILD)/test_%,$(wildcard tests/test_*.c)) \
            $(patsubst apps/%/test.c,$(BUILD)/app_%,$(wildcard apps/*/test.c))
-TESTS   += $(BUILD)/test_make
+TESTS   += $(BUILD)/test_make $(BUILD)/test_publish
 HEADERS := $(wildcard components/*/include/*/*.h components/*/src/*.h tests/*.h tools/*/*.h \
            sdk/*.h sdk/include/*.h sdk/include/*/*.h)
 
@@ -54,6 +54,13 @@ $(BUILD)/test_make: tools/text/test_make.py
 	@mkdir -p $(@D)
 	printf '#!/bin/sh\nout=$$(CC="%s" CFLAGS="%s" %s tools/text/test_make.py 2>&1) || { echo "$$out"; exit 1; }\n' \
 	  "$(CC)" "$(CFLAGS) $(SAN)" "$(PYTHON)" > $@
+	@chmod +x $@
+
+# The tests of the tool that publishes apps, which also check sumios.json.
+$(BUILD)/test_publish: tests/test_publish.py
+	@mkdir -p $(@D)
+	printf '#!/bin/sh\nout=$$(%s -B tests/test_publish.py 2>&1) || { echo "$$out"; exit 1; }\n' \
+	  "$(PYTHON)" > $@
 	@chmod +x $@
 
 $(BUILD)/test_stage $(BUILD)/test_stage_play: $(BUILD)/%: tests/%.c $(STAGE) $(OBJECTS) $(HEADERS)

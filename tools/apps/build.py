@@ -27,8 +27,6 @@ import sys
 import zlib
 from pathlib import Path
 
-from elftools.elf.elffile import ELFFile
-
 ROOT = Path(__file__).resolve().parents[2]
 SDK = ROOT / "sdk"
 OUT = ROOT / "build" / "apps"
@@ -130,6 +128,8 @@ def explain(log):
 
 def changing(objects):
     """Global variables in the compiled files, which the link would refuse less clearly."""
+    from elftools.elf.elffile import ELFFile
+
     found = []
     for path in objects:
         with open(path, "rb") as f:
@@ -186,6 +186,9 @@ def check_code(elf, code, image):
 
 
 def build(folder, out):
+    # Imported here so that tools/apps/publish.py can read packages without ESP-IDF.
+    from elftools.elf.elffile import ELFFile
+
     folder = Path(folder).resolve()
     info = json.loads((folder / "app.json").read_text())
     ident, name, version = info["id"], info["name"], info["version"]
@@ -279,9 +282,9 @@ def build(folder, out):
             "constants": code - start, "code": code_end - code, "needs": needs, "memory": memory}
 
 
-def partition():
+def partition(root=ROOT):
     """Offset and size of `apps` in partitions.csv."""
-    for line in (ROOT / "partitions.csv").read_text().splitlines():
+    for line in (root / "partitions.csv").read_text().splitlines():
         cells = [c.strip() for c in line.split(",")]
         if cells[0] == "apps":
             return int(cells[3], 0), int(cells[4], 0)

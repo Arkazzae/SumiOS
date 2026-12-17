@@ -134,7 +134,7 @@ CHECK(stage_picture("one"));
 
 A source is a GitHub repository with a file called `sumios.json` in its root. The official source is this repository, with the apps in [`apps/`](../apps/).
 
-To add another one, open Store, choose Add source and type `owner/repository`. There is no server in between: the device reads the file straight from GitHub and downloads packages from the addresses in it.
+To add another one, open Store, choose Add source and type `owner/repository`. There is no server in between: the device reads `https://raw.githubusercontent.com/owner/repository/HEAD/sumios.json`, the file on the default branch, and downloads packages from the addresses in it.
 
 ```json
 {
@@ -144,21 +144,49 @@ To add another one, open Store, choose Add source and type `owner/repository`. T
     {
       "id": "snake",
       "name": "Snake",
+      "names": {"pl": "Wąż"},
       "summary": "Eat, grow, do not bite yourself",
-      "version": "1.2.0",
-      "api": 1,
-      "size": 48212,
-      "sha256": "…",
-      "url": "https://github.com/owner/repository/releases/download/snake-1.2.0/snake.app"
+      "group": "games",
+      "versions": [
+        {
+          "version": "1.3.0",
+          "api": 3,
+          "size": 48212,
+          "sha256": "…",
+          "file": "store/snake/1.3.0.app",
+          "sources": "…"
+        },
+        {
+          "version": "1.2.0",
+          "api": 2,
+          "size": 47904,
+          "sha256": "…",
+          "file": "https://example.com/snake-1.2.0.app"
+        }
+      ]
     }
   ]
 }
 ```
 
 - It is a plain file, not the GitHub API, whose limits are low for devices without an account.
-- `api` is the number of the app interface it was built for, explained in [versioning.md](versioning.md).
+- `versions` come newest first, at most one for each `api`, the number of the app interface it was built for, explained in [versioning.md](versioning.md). A device takes the first one whose `api` it has.
+- `file` is relative to `sumios.json`, or a full `https` address for packages kept somewhere else.
+- `group` is `none` or `games`. `names` may be empty, and `summary` has at most 127 bytes.
+- `sources` is a hash of what the package was made from. Devices ignore it.
 - An app is identified by source and `id` together. Two sources can both have a `snake`, and an app is only ever updated from the source it came from.
 - A repository template with a ready build makes the packages and this file, so an author only writes the app.
+
+### The official source
+
+The packages of the official apps are in `store/`, one file for each version, and [`sumios.json`](../sumios.json) lists them. Only the `version` in an app's `app.json` is written by hand. Before a release, a maintainer runs `python tools/apps/publish.py` in the ESP-IDF version the firmware is built with:
+
+- A version is built once. Its package is never made again or replaced, even when the SDK or the compiler changes. An app that wants such a change gets it with a higher version.
+- The C files and headers, the texts, `app.json` without its version and the icon are the app's sources. If they differ from what the newest published version was made from, the version has to be higher. Tests and pictures do not count.
+- When a new version is built for the same interface, the older one leaves `store/` and the index. One built for an older interface stays, for devices that do not have the new one.
+- `--list` shows what is published and what waits, and the table at the end of [`apps/README.md`](../apps/README.md) says the same.
+
+GitHub checks every push and pull request without ESP-IDF: the index is exactly what the tool writes, the packages match their sizes, checksums and headers, and changed sources have a higher version. A pull request does not have to publish. A tag does: every app needs its current version published. The full image of a release takes the apps from `store/`, so one version of an app is one file everywhere. A build of `main` takes a fresh package for an app that is not published yet.
 
 ## Packages
 
