@@ -66,8 +66,8 @@ It is all plain C on ESP-IDF, with our own drivers, renderer and interface, and 
 
 - [x] The design: the whole system and the first twelve apps
 - [x] The hardware notes: every pin, register and key, with sources
+- [x] Firmware that starts on the device and can undo a broken update
 - [ ] **Drawing, with a simulator and tests on a computer.** Happening now
-- [ ] Firmware that starts on the device and can undo a broken update
 - [ ] Home, launcher, search and settings
 - [ ] microSD, Wi-Fi, time and sleep
 - [ ] The first apps

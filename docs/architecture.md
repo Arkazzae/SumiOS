@@ -1,6 +1,6 @@
 # Architecture
 
-This is the plan. Nothing here is built yet.
+This is the plan. The first step in the [order of work](#order-of-work) is done, the rest is not built yet.
 
 ## Foundation
 
@@ -82,11 +82,12 @@ RAM is the scarcest thing on this device: 512 KB, with no way to add more. With 
 
 | Region | Size | Contents |
 | --- | --- | --- |
-| Settings | 64 KB | Key-value storage, update state |
+| Start choice | 8 KB | Which system starts, and whether it is on trial |
+| Settings | 64 KB | Key-value storage |
 | System A | 2 MB | One of them runs, the other receives updates |
 | System B | 2 MB | |
-| Apps | 3.8 MB | Installed apps |
 | Crash log | 64 KB | Last crash |
+| Apps | 3.8 MB | Installed apps, 61 pages of 64 KB |
 
 Two megabytes for the system is an assumption. The build fails when the system outgrows its slot.
 
@@ -98,7 +99,9 @@ The running system is never overwritten.
 2. It is written to the slot that is not running.
 3. The device restarts into it once, on trial.
 4. The update is kept when the home screen has drawn its first frame and the system is still running two seconds later.
-5. If it crashes, hangs or loses power before that, the next start returns to the previous system. A watchdog turns a hang into a restart.
+5. If it crashes, hangs or loses power before that, the next start returns to the previous system. A watchdog turns a hang into a restart, and a system that shows nothing for 20 seconds gives up by itself.
+
+The start-up code treats a lost battery like a crash. The previous system can tell them apart by the reason for the restart, so it may try an interrupted update once more.
 
 Wi-Fi and the store are not part of the trial, because a missing network must not undo a good update.
 
@@ -120,7 +123,7 @@ Assembly is compared with its C version in Espressif's emulator, which knows mos
 
 ## Order of work
 
-1. **Skeleton.** The firmware builds, starts and logs over USB, with both system slots and rollback in place. Every push is built automatically.
+1. **Skeleton.** Done. The firmware builds, starts and logs over USB, with both system slots and rollback in place. Every push is built automatically.
 2. **Two experiments.** The panel measurements in [rendering.md](rendering.md), and running code from the app region. The rest depends on both results.
 3. **Drawing.** Primitives, text, simulator, image tests.
 4. **Interface.** Keyboard, focus, lists, dialogs, motion.

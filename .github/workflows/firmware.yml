@@ -1,0 +1,31 @@
+name: Firmware
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    # ESP-IDF 6.1.1, pinned to the exact image so that a build can be repeated.
+    container: espressif/idf:v6.1.1@sha256:2b4f966c37eaedc19542b0637a5f850b2eff9478d8e858192aa0073d92c2dc91
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build
+        run: |
+          . "$IDF_PATH/export.sh" > /dev/null
+          idf.py build > build.log 2>&1 || { cat build.log; exit 1; }
+          if grep -E "warning:|unknown kconfig" build.log; then exit 1; fi
+          sha256sum build/bootloader/bootloader.bin build/cardos.bin
+      - name: Size
+        run: |
+          . "$IDF_PATH/export.sh" > /dev/null
+          idf.py size | tee size.txt
+          { echo '```'; cat size.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
