@@ -21,6 +21,8 @@ CONFIG_ESP_CONSOLE_SECONDARY_NONE=y
 # A hang becomes a restart, a crash leaves a report in flash.
 CONFIG_ESP_TASK_WDT_PANIC=y
 CONFIG_ESP_COREDUMP_ENABLE_TO_FLASH=y
+# A task that runs out of stack stops there, instead of writing over something else.
+CONFIG_FREERTOS_WATCHPOINT_END_OF_STACK=y
 
 # The same sources give the same file on every computer.
 CONFIG_APP_REPRODUCIBLE_BUILD=y

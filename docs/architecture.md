@@ -48,15 +48,13 @@ The device has no extra RAM. Espressif's figures minus the display leave 90 KB w
 
 The two addresses are part of the app interface, so a system update cannot move them and an installed app never has to be rebuilt or relocated. Flash is mapped in pages of 64 KB, which gives room for 30 to 60 apps.
 
-We found no firmware that ships this on the ESP32-S3, so it is tested on the device before anything depends on it. A test app has to:
+We found no firmware that ships this on the ESP32-S3, so it was tested on the device before anything depends on it, with code at `0x43000000`, its constants at `0x3D000000` and 16 KB of variables below `0x3FCE9000`. Everything worked ([hardware.md](hardware.md#10-measured-on-a-device)): the test app uses its strings, constants and variables, calls the system and is called by it, and runs exactly as fast as the same code inside the system. A stuck app was stopped 50 times out of 50 without losing a byte of memory, and a crash names the line in the app.
 
-- read its own strings and constants, write its variables, and call the system and be called by it;
-- run about as fast as the same code inside the system;
-- survive another part of flash being erased and written while it runs;
-- show its new code after it has been replaced by a different build;
-- crash, and hang, without taking the system down with it.
+The test is [`tests/device/window`](../tests/device/window). Three rules follow from it:
 
-If it fails, the next choice is to patch the addresses once, when an app is installed. The last one is a small virtual machine for other people's apps, with the official ones compiled into the system.
+- **Mapping an app clears the cache for its constants.** The SDK does that only for code. Without it, an updated app still saw a fifth of the old version.
+- **Flash is erased in small steps.** Nothing that runs from flash moves meanwhile, on either core: 16 ms for 4 KB, 43 ms for 64 KB.
+- **An app may compute for at most 5 s without a pause.** Then the watchdog takes it for stuck.
 
 **Stopping an app.** Every call into the system marks the app as being inside it. A stuck app is stopped only while it is outside, because then it cannot hold anything the system needs. Otherwise the device restarts. The system keeps a list of the files, timers and connections an app has opened and closes them when it ends.
 
@@ -124,7 +122,7 @@ Assembly is compared with its C version in Espressif's emulator, which knows mos
 ## Order of work
 
 1. **Skeleton.** Done. The firmware builds, starts and logs over USB, with both system slots and rollback in place. Every push is built automatically.
-2. **Two experiments.** The panel measurements in [rendering.md](rendering.md), and running code from the app region. The rest depends on both results.
+2. **Two experiments.** Done. The panel measurements in [rendering.md](rendering.md), and running code from the app region.
 3. **Drawing.** Primitives, text, simulator, image tests.
 4. **Interface.** Keyboard, focus, lists, dialogs, motion.
 5. **System screens.** Boot, home, launcher, search.

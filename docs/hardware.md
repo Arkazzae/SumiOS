@@ -538,4 +538,7 @@ One Cardputer ADV, December 2026, ESP-IDF 6.1.1, SPI2 through the GPIO matrix, w
 | Full frame of 240 × 136 pixels in 15 transfers | 13.40 ms, 13.06 ms of it data |
 | Waking up | 146 ms from reset to the first picture |
 | Flash | GigaDevice, 8 MB, runs in QIO mode at 80 MHz |
+| App code from its own flash region, mapped at `43000000h` | 1024 pixels take 14,356 cycles, the same code in the system 14,355. With an empty cache 20,222 and 19,861 |
+| Erasing and writing flash while that app runs | It survives. Everything in flash stands still for 43 ms per erased 64 KB, 16 ms per 4 KB, 8 ms per 4 KB written |
+| New app in the same place | 281 of 1368 bytes still read as the old one through the data view until its cache is invalidated, then none |
 | Free heap after start, nothing running | 407 KB in 4 blocks, the largest 347 KB |

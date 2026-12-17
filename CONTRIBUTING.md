@@ -20,7 +20,7 @@ Drawing code and its tests run on a computer. You need `make` and a C compiler, 
 make test
 ```
 
-The firmware needs [ESP-IDF 6.1.1](https://docs.espressif.com/projects/esp-idf/en/v6.1.1/esp32s3/get-started/). It starts and logs over USB, but there is nothing on the screen yet.
+The firmware needs [ESP-IDF 6.1.1](https://docs.espressif.com/projects/esp-idf/en/v6.1.1/esp32s3/get-started/). It shows its name and answers to keys, and logs over USB.
 
 ```sh
 idf.py build
@@ -29,7 +29,10 @@ idf.py -p <port> flash monitor
 
 This replaces whatever is on the device. To be able to go back, save it first with `esptool -p <port> read-flash 0 0x800000 backup.bin`. If the device does not answer, hold G0 while you plug it in.
 
-Some things can only be tested on a device. `python tests/device/trial/run.py <port>` installs five updates, four of them broken, and checks that the previous system comes back.
+Some things can only be tested on a device:
+
+- `python tests/device/trial/run.py <port>` installs five updates, four of them broken, and checks that the previous system comes back.
+- `python tests/device/window/run.py <port>` runs an app straight from flash, then replaces it, stops it and lets it crash.
 
 ## Code
 

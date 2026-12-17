@@ -90,13 +90,11 @@ White and dimming use weights in 1/64 and cut instead of rounding. That is what 
 
 ## To measure first
 
-The first answers are in [hardware.md](hardware.md#10-measured-on-a-device): the line counter is readable and stable, and the panel accepts the low byte first. Still open:
+The first answers are in [hardware.md](hardware.md#10-measured-on-a-device): the line counter is readable and stable, the panel accepts the low byte first, and the extra row stays hidden behind the glass. Still open:
 
-1. Does the extra row stay hidden behind the glass?
-2. Is the picture free of tearing on a high-speed camera, compared with the usual landscape mode?
-3. What do text, shapes and dialogs cost in cycles?
-4. How much RAM is free with Wi-Fi, TLS and audio running together?
-5. Are the sixteen greys evenly spaced to the eye, and does the backlight flicker when dimmed?
+1. Is the picture free of tearing on a high-speed camera, compared with the usual landscape mode?
+2. How much RAM is free with Wi-Fi, TLS and audio running together?
+3. Are the sixteen greys evenly spaced to the eye, and does the backlight flicker when dimmed?
 
 ## If it does not work out
 

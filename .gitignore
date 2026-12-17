@@ -1,5 +1,6 @@
 # Build output
 build/
+__pycache__/
 sdkconfig
 sdkconfig.old
 managed_components/
