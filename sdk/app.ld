@@ -32,5 +32,9 @@ SECTIONS
     ASSERT(SIZEOF(.changing) == 0, "an app has no global variables, only constants")
     ASSERT(code_end - os_app_data <= os_app_size, "the app is larger than its pages")
 
+    /* Where code ends and padding begins, so that the packer reads the instructions right. It is not
+     * part of the image. */
+    .xt.prop 0 : { KEEP(*(.xt.prop .xt.prop.* .gnu.linkonce.prop.*)) }
+
     /DISCARD/ : { *(.eh_frame .eh_frame.* .comment .note.*) }
 }
