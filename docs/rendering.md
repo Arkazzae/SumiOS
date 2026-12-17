@@ -20,15 +20,27 @@ The panel's tearing-effect signal would normally help, but it is not connected o
 
 ## Layers
 
-| Layer | Format | Size | Purpose |
+| Layer | Format | Size | When |
 | --- | --- | --- | --- |
-| Base | RGB565, 240 × 135 | 64,800 B | The app in front, or a system screen |
-| System overlay | 8-bit grey with transparency, up to 216 × 111 | 23,976 B | Dialogs, notifications, status bar |
-| Transfer buffers | 3 × 16 columns, RGB565 | 12,960 B | Handed to the SPI DMA |
+| App | RGB565, 240 × 135 | 64,800 B | An app is in front |
+| Background | 15 colours | 45 B | Home with something running |
+| Picture | RGB565, 96 × 96 | 18,432 B | Home with a cover or a live card, app pages in the store |
+| System | 4 bits per pixel, 240 × 135 | 16,200 B | Always |
+| Transfer buffers | 3 × 16 columns, RGB565 | 12,960 B | Always |
 
-With lookup tables and bookkeeping, the display uses about 104 KB of RAM.
+| On screen | Display memory |
+| --- | --- |
+| System screen | 29 KB |
+| Home with a cover | 48 KB |
+| App, with or without a dialog above it | 94 KB |
 
-The layers are combined while a frame is being sent. For each group of 16 columns the streamer transposes the base, darkens it if a dialog is open, blends the overlay and queues the result. A system dialog therefore never touches the pixels of the app under it, and the app can keep moving.
+**The system layer holds one value per pixel: how much white.** Over black that gives the sixteen greys. Over a coloured background the same drawing becomes translucent white, so home needs no second version of itself.
+
+**The background is computed, not stored.** Fifteen colours in a 5 × 3 grid are blended into a smooth surface while the frame is being sent, with ordered dithering to hide the steps of RGB565.
+
+The layers are combined while a frame is being sent. For each group of 16 columns the streamer takes the app or the background, adds the picture, darkens the app if a dialog is open, replaces it with black inside the dialog's shape, blends the system layer, transposes and queues the result. One group takes 0.86 ms to send, which leaves about 95 processor cycles per pixel to prepare the next.
+
+A system dialog therefore never touches the pixels of the app under it, and the app can keep moving.
 
 An app may also supply its own buffer with a palette. The streamer expands it on the way out, which suits emulators and games.
 
@@ -66,5 +78,5 @@ The design depends on the first two.
 ## If it does not work out
 
 - Line counter unreadable: send column by column without synchronisation.
-- Too little RAM: drop the overlay, draw dialogs into the base and have the app redraw when they close.
+- Too little RAM: apps draw with a palette, 32,400 B instead of 64,800 B.
 - Sending too slow: 12-bit colour takes 9.72 ms per frame.

@@ -28,7 +28,7 @@ To add another one, open Store, choose Add source and type `owner/repository`. T
 ```
 
 - It is a plain file, not the GitHub API, whose limits are low for devices without an account.
-- `api` is the version of the app interface it was built for.
+- `api` is the number of the app interface it was built for, explained in [versioning.md](versioning.md).
 - An app is identified by source and `id` together. Two sources can both have a `snake`, and an app is only ever updated from the source it came from.
 - A repository template with a ready build makes the packages and this file, so an author only writes the app.
 

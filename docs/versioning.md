@@ -1,0 +1,72 @@
+# Versions and updates
+
+This is the plan. The rules below become a promise with version 1.0. Until then anything can change.
+
+## Three numbers
+
+| Number | Example | Says |
+| --- | --- | --- |
+| System version | `1.4.2` | Which CardOS is running |
+| App interface | `3` | Which functions an app may call |
+| File format | `1` | How to read `cardos.json`, packages and the update file |
+
+## System version
+
+| Part | Goes up when | Installs |
+| --- | --- | --- |
+| Patch, `1.4.2` → `1.4.3` | Something is fixed | By itself |
+| Minor, `1.4` → `1.5` | Something is added. Every app keeps working | By itself |
+| Major, `1` → `2` | Support for old app interfaces ends | Only after asking |
+
+Before a major version is installed, the device lists the installed apps that would stop working.
+
+## App interface
+
+The interface is one whole number. The system supports a range, from `api_min` to `api_max`, and an app states the one it was built for. The app runs when its number is in the range.
+
+- New functions are added at the end of the table, and the number goes up by one.
+- An existing function never changes its meaning, arguments or place. A better version is a new function.
+- `api_min` goes up only with a major system version.
+- An app outside the range stays installed and says what it needs: a newer CardOS or a newer version of itself.
+
+Every build compares `sdk/` with the last release and fails if something was changed instead of added.
+
+## Settings
+
+A new version may add settings. It never changes the meaning of an old one and never deletes one, because the previous version has to be able to start again at any moment.
+
+## File formats
+
+Every file starts with its format number. An unknown number is refused with a message that says so. Nothing is guessed.
+
+## Automatic updates
+
+**Only the system updates itself. Apps never do.** An app has full access to the device, so a new version of somebody else's code is installed only when you choose it. The store shows which apps have one.
+
+1. Once a day, when Wi-Fi is already on, the device downloads one small file from the project's latest GitHub release. It is a plain download: no account and nothing sent about the device.
+2. If there is a newer version, it is downloaded and written to the slot that is not running. Writing to flash stops the rest of the system for moments at a time, so this happens only while the screen is off or the update screen is open, and only with enough battery.
+3. The signature and checksum are verified. A file that fails is deleted.
+4. The new version starts the next time the device is turned on or restarted. It never interrupts what you are doing.
+5. It runs on trial, as described in [architecture.md](architecture.md#system-updates). If it does not start, the previous version comes back.
+
+A version that failed its trial is not tried again on its own. One that was only interrupted by a lost battery gets another chance. The device never installs an older version by itself, but you can do it from a file on the microSD card.
+
+Automatic updates can be turned off in Settings. The device then only says that a version is available.
+
+## The update file
+
+```json
+{
+  "format": 1,
+  "version": "1.4.3",
+  "api_min": 1,
+  "api_max": 3,
+  "size": 1468416,
+  "sha256": "…",
+  "url": "https://github.com/…/cardos-1.4.3.bin",
+  "signature": "…",
+  "notes": ["Faster launcher", "Synced lyrics in Music"]
+}
+```
+
+The signature is ECDSA P-256, which the SDK already includes. It covers every other field. The private key is never in the repository.

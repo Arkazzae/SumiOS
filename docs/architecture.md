@@ -46,6 +46,24 @@ To be settled by that test:
 
 If it fails, apps from other sources run in a small virtual machine and official apps are compiled into the system.
 
+## Memory
+
+RAM is the scarcest thing on this device: 512 KB, with no way to add more. With Wi-Fi running and default settings, Espressif measures 184 KB left. Flash is less tight.
+
+**Budgets.** Every component has a limit for RAM and flash, kept in one file. A build that exceeds one fails, and every change shows what it added or saved.
+
+**System screens are cheap.** They are black and white, so they need 4 bits per pixel instead of 16. Together with the transfer buffers that is 29 KB, against 94 KB with an app in front. The store and system updates are system screens, so the memory is free exactly when a secure connection needs it.
+
+**Fixed blocks.** The system takes its memory at start and reuses it. Nothing in drawing, input or audio allocates while running, so memory cannot fragment.
+
+**What the chip already contains.** Its ROM has a JPEG decoder and a decompressor. They cost no flash.
+
+**Our own code where it pays.** Fonts, icons, images, JSON, audio decoding and everything that draws are written for this device. Files are read as a stream and never loaded whole. As a first measurement, all text sizes of the system with 326 characters each, plus the clock digits, take 150 KB of flash in a simple 4-bit format.
+
+**Assembly for speed, not for size.** It is used in loops that run for every pixel or sample: transposing and blending, filling, scaling, mixing audio. Each has a C version first, a measurement that shows the gain, and a test that compares the two.
+
+**What stays from the SDK.** Wi-Fi and Bluetooth, because the radio libraries are closed, and cryptography, because home-made cryptography is a security hole. Both are trimmed through configuration.
+
 ## Flash
 
 | Region | Size | Contents |
@@ -68,9 +86,9 @@ The running system is never overwritten.
 4. The update is kept when the home screen has drawn its first frame and the system is still running two seconds later.
 5. If it crashes, hangs or loses power before that, the next start returns to the previous system. A watchdog turns a hang into a restart.
 
-Updates install only when the user asks. Wi-Fi and the store are not part of the trial, because a missing network must not undo a good update.
+Wi-Fi and the store are not part of the trial, because a missing network must not undo a good update.
 
-Going back has to be safe, so a new version may add settings but never changes the meaning of existing ones. An app that needs a newer interface than the running system offers stays installed and says so instead of opening.
+The system can download its own updates from GitHub, apps are only updated on request. When that happens and what a version number promises is in [versioning.md](versioning.md).
 
 ## Tasks
 
