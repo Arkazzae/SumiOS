@@ -34,6 +34,9 @@ typedef struct {
 /* False while the device does not know the time yet. */
 bool os_time(os_time_t *out);
 
+/* The language of the device: two letters, such as "pl". It stays the same while an app is open. */
+const char *os_language(void);
+
 /* Small values that survive closing the app and turning the device off, such as a high score. Every
  * app has its own. Names have 1 to 15 characters, values up to 1024 bytes. Use the card for more.
  */

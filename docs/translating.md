@@ -1,0 +1,55 @@
+# Translating
+
+CardOS speaks English and Polish. Adding a language is one file, and you can do it in the browser.
+
+## Where the texts are
+
+- The system: [`components/shell/text/`](../components/shell/text)
+- An app: `apps/<name>/text/`, when it has texts to translate.
+
+Each folder holds one file per language, named by its two letter ISO 639-1 code: `en.json`, `pl.json`, `cs.json`. English is the reference. It has every text, and a translation follows it.
+
+The format is i18next JSON v4, flat, which translation sites such as Weblate and Crowdin read and write. A file is one object of keys and texts, such as `{"language": "Čeština", "battery": "Baterie"}`.
+
+## Adding a language in the browser
+
+1. Open `en.json` on GitHub and copy it.
+2. In the same folder, choose **Add file**, then **Create new file**, and name it after your language, such as `cs.json`.
+3. Paste and translate the text after each colon. Keep the keys before it as they are. Put the name of the language in its own language under `language`.
+4. Save it with **Commit changes** or **Propose changes**, and open a pull request.
+
+The tests check the file and say exactly what is wrong. Nothing else has to change: the build finds the new file. A text that is missing or empty is shown in English, so a translation can be done in parts. The settings do not have a list to choose the language from yet.
+
+## Placeholders
+
+`{{name}}` is replaced by a word, `{{name, number}}` by a number. Use the same names and kinds as English. Their order may change, and one may appear twice.
+
+## Plural forms
+
+A text that depends on a number has a form for each case, named with `_one`, `_few`, `_many` and so on, as in CLDR:
+
+```json
+{
+  "songs_one": "{{count}} utwór",
+  "songs_few": "{{count}} utwory",
+  "songs_many": "{{count}} utworów"
+}
+```
+
+`{{count}}` is the number. A form may leave it out, as in "One song". The tests say which forms your language needs and give numbers for each. Languages in Latin script used in Europe are known. For another one the rule goes into `RULES` in [`tools/text/make.py`](../tools/text/make.py).
+
+## What the checks say
+
+[`tools/text/make.py`](../tools/text/make.py) turns the files into C during every build. It stops with the file, the key and what to do when:
+
+- the file is not valid JSON, or a key is there twice,
+- a value is not plain text on one line,
+- a key is not in `en.json`, which is usually a typo,
+- a placeholder is missing, unknown, or a number where English has a word,
+- a plural text lacks a form the language needs,
+- a character is not in the system's fonts.
+
+## What is not automatic
+
+- The fonts cover Latin script: Western and Central Europe, Turkish, Romanian and the Baltic languages. Greek, Cyrillic and others need new fonts first.
+- Search ignores case and the marks of Polish letters only, so `zolty` finds `Żółty`. Marks of other languages have to be typed. The rule is in [`components/shell/src/find.c`](../components/shell/src/find.c).

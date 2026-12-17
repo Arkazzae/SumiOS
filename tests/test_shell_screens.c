@@ -85,5 +85,23 @@ int main(void)
     start(&sh);
     shell_status(&sh, 9, 0);
     show("shell-home-low", &sh, 0);
+
+    /* In Polish, where a setting is found by its English name as well. */
+    start(&sh);
+    shell_language(&sh, "pl");
+    static const char *const brightness[] = {"jas", "bri", "brightness", "jasnosc"};
+    for (int i = 0; i < 4; i++) {
+        type(&sh, brightness[i]);
+        CHECK_EQ(sh.found_count, 1);
+        CHECK_EQ(sh.found[0], SHELL_APPS_MAX);
+        CHECK(!sh.suggestion);
+        press(&sh, OS_KEY_ESC, OS_PRESS, 0);
+    }
+    type(&sh, "brigtness");
+    CHECK_EQ(sh.found_count, 1);
+    CHECK_EQ(sh.found[0], SHELL_APPS_MAX);
+    show("shell-search-pl", &sh, 0);
+    press(&sh, OS_KEY_ENTER, OS_PRESS, 0);
+    show("shell-settings-pl", &sh, 0);
     TEST_END();
 }

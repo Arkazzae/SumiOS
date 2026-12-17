@@ -7,6 +7,7 @@ CardOS is young, so a good question or a measurement is worth as much as code.
 - **A Cardputer ADV on your desk.** Several decisions wait for measurements on the real device. They are listed in [rendering.md](docs/rendering.md#to-measure-first) and in section 9 of [hardware.md](docs/hardware.md).
 - **Code for the current step.** The order of work is in [architecture.md](docs/architecture.md#order-of-work), and open tasks are in the [issues](../../issues).
 - **Corrections.** If a document is wrong, open an issue and say how you know.
+- **Your language.** A translation is one file, and you can add it in the browser: [translating.md](docs/translating.md).
 
 For anything larger than a fix, open an issue first. It is no fun to finish something and then hear that it does not fit.
 
@@ -14,7 +15,7 @@ For anything larger than a fix, open an issue first. It is no fun to finish some
 
 ## Building
 
-Drawing code, apps and their tests run on a computer. You need `make` and a C compiler, nothing else.
+Drawing code, apps and their tests run on a computer. You need `make`, a C compiler and `python3`, nothing else.
 
 ```sh
 make test

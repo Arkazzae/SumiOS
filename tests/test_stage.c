@@ -104,10 +104,19 @@ static void test_exports(void)
             CHECK(table[i] != table[k]);
 }
 
+static void test_language(void)
+{
+    CHECK(!strcmp(os_language(), "en"));
+    stage_language("pl");
+    CHECK(!strcmp(os_language(), "pl"));
+    stage_language("en");
+}
+
 int main(void)
 {
     test_exports();
     test_card();
     test_life();
+    test_language();
     TEST_END();
 }

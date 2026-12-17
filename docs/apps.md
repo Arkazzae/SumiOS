@@ -63,6 +63,8 @@ const os_app_t app_counter = {CARDOS_API, sizeof(counter_t), open, close, key, d
 
 Colours and the layout are up to the app. Text is at least 12 px high, and the bottom row of the surface is never visible. [design.md](design.md) says how the system looks and why.
 
+Texts in several languages go into `text/en.json` and its translations, next to `app.c`. The build turns them into `text.h`, and `text_in(os_language(), TEXT_TITLE)` gives the one to show. [translating.md](translating.md) describes the files.
+
 ## Testing an app
 
 [`tools/stage`](../tools/stage/stage.h) plays the system on a computer. A test opens the app, presses keys, lets time pass and compares the screen with approved pictures:

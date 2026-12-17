@@ -222,6 +222,20 @@ bool os_time(os_time_t *out)
     return true;
 }
 
+static char language[3] = "en";
+
+void stage_language(const char *code)
+{
+    stage_require(!app, "the language changes only while no app is open");
+    stage_require(strlen(code) == 2, "a language is a code of two letters");
+    memcpy(language, code, sizeof language);
+}
+
+const char *os_language(void)
+{
+    return language;
+}
+
 uint32_t stage_seconds(void)
 {
     os_time_t t;

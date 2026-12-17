@@ -32,6 +32,9 @@ void stage_card_in(bool in);
 void stage_card_space(uint32_t free_kb);
 void stage_forget(void); /* Saved values and the card on the home screen. */
 
+/* The language os_language gives, such as "pl". At first "en". Not while an app is open. */
+void stage_language(const char *code);
+
 /* Puts a file on the card, with its folders. Its date is the time on the stage. */
 void stage_file(const char *path, const char *text);
 void stage_bytes(const char *path, const void *data, size_t size);

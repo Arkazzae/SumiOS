@@ -4,6 +4,7 @@
 
 #include "find.h"
 #include "gfx/shape.h"
+#include "text.h"
 #include "ui/home.h"
 #include "ui/list.h"
 #include "ui/search.h"
@@ -13,7 +14,8 @@
 enum { VISIBLE_ROWS = 4, LOW_BATTERY = 15 };
 enum { ROW_BRIGHTNESS, ROW_TIME, ROW_BATTERY, ROW_VERSION };
 
-static const char *const row_names[SHELL_ROWS] = {"Brightness", "Time", "Battery", "Version"};
+static const text_t row_names[SHELL_ROWS] = {TEXT_BRIGHTNESS, TEXT_TIME, TEXT_BATTERY,
+                                             TEXT_VERSION};
 static const gfx_icon_t *const row_icons[SHELL_ROWS] = {&gfx_icon_moon, &gfx_icon_clock,
                                                         &gfx_icon_battery, &gfx_icon_install};
 
@@ -71,9 +73,35 @@ static const char *percent_text(char *out, unsigned v)
     return out;
 }
 
+static const char *say(const shell_t *sh, text_t id)
+{
+    return text_in(sh->language, id);
+}
+
+static const char *name_in(const shell_t *sh, int item, const char *language)
+{
+    return item < SHELL_APPS_MAX ? sh->config->apps[item].name
+                                 : text_in(language, row_names[item - SHELL_APPS_MAX]);
+}
+
 static const char *item_name(const shell_t *sh, int item)
 {
-    return item < SHELL_APPS_MAX ? sh->config->apps[item].name : row_names[item - SHELL_APPS_MAX];
+    return name_in(sh, item, sh->language);
+}
+
+/* A row is found by its English name as well. */
+static int match(const shell_t *sh, int item)
+{
+    int a = find_match(item_name(sh, item), sh->typed);
+    int b = find_match(name_in(sh, item, NULL), sh->typed);
+    return a < 0 || (b >= 0 && b < a) ? b : a;
+}
+
+static int distance(const shell_t *sh, int item)
+{
+    int a = find_distance(item_name(sh, item), sh->typed);
+    int b = find_distance(name_in(sh, item, NULL), sh->typed);
+    return a < b ? a : b;
 }
 
 static int items(const shell_t *sh, int i)
@@ -91,12 +119,12 @@ static void search(shell_t *sh)
     sh->suggestion = false;
     for (int pass = 0; pass < 2; pass++)
         for (int i = 0; i < total; i++)
-            if (find_match(item_name(sh, items(sh, i)), sh->typed) == pass)
+            if (match(sh, items(sh, i)) == pass)
                 sh->found[sh->found_count++] = (uint8_t)items(sh, i);
     if (sh->found_count)
         return;
     for (int i = 0; i < total; i++) {
-        int d = find_distance(item_name(sh, items(sh, i)), sh->typed);
+        int d = distance(sh, items(sh, i));
         if (d < best_distance) {
             best = items(sh, i);
             best_distance = d;
@@ -361,6 +389,12 @@ void shell_start(shell_t *sh, const shell_config_t *config, uint8_t brightness)
     ui_spring_rest(&sh->scroll, 0);
 }
 
+void shell_language(shell_t *sh, const char *language)
+{
+    sh->language = language;
+    redraw(sh);
+}
+
 void shell_status(shell_t *sh, uint8_t battery, uint8_t wifi_bars)
 {
     if (battery == sh->battery && wifi_bars == sh->wifi)
@@ -457,14 +491,12 @@ static ui_status_t status(const shell_t *sh, const char *left)
 
 static void draw_home(const shell_t *sh, gfx_surface_t *s, int64_t at)
 {
-    char time[6], low[18] = "Battery low, ";
+    char time[6], low[64];
     const char *line = NULL;
-    if (sh->battery < LOW_BATTERY) {
-        percent_text(low + 13, sh->battery);
-        line = low;
-    } else if (!sh->clock_known) {
-        line = "Set the time in Settings";
-    }
+    if (sh->battery < LOW_BATTERY)
+        line = text_battery_low(sh->language, low, sizeof low, sh->battery);
+    else if (!sh->clock_known)
+        line = say(sh, TEXT_SET_THE_TIME);
     ui_home(s, &(ui_home_t){.status = status(sh, NULL),
                             .time = sh->clock_known ? clock_text(time, minutes_at(sh, at)) : NULL,
                             .notice = line});
@@ -481,11 +513,11 @@ static void draw_launcher(const shell_t *sh, gfx_surface_t *s, int64_t at)
 
 static void draw_search(const shell_t *sh, gfx_surface_t *s)
 {
-    static const char *const kinds[2] = {"App", "Setting"};
+    const char *kinds[2] = {say(sh, TEXT_APP), say(sh, TEXT_SETTING)};
     const char *message = NULL, *completion = NULL;
     int shown = 3;
     if (!sh->found_count || sh->suggestion) {
-        message = sh->suggestion ? "No results. Did you mean:" : "No results";
+        message = say(sh, sh->suggestion ? TEXT_DID_YOU_MEAN : TEXT_NO_RESULTS);
         shown = 2;
     }
     int first = clamp(sh->found_selected - shown + 1, 0, sh->found_count);
@@ -512,18 +544,19 @@ static void draw_settings(const shell_t *sh, gfx_surface_t *s, int64_t at)
     char brightness[5], time[6], battery[5];
     ui_row_t rows[SHELL_ROWS];
     for (int i = 0; i < SHELL_ROWS; i++)
-        rows[i] = (ui_row_t){row_icons[i], row_names[i], NULL, UI_NO_SWITCH};
+        rows[i] = (ui_row_t){row_icons[i], say(sh, row_names[i]), NULL, UI_NO_SWITCH};
     rows[ROW_BRIGHTNESS].value = percent_text(brightness, sh->brightness * 10u);
     if (sh->editing) {
-        rows[ROW_TIME].label = sh->editing == 1 ? "Set hours" : "Set minutes";
+        rows[ROW_TIME].label = say(sh, sh->editing == 1 ? TEXT_SET_HOURS : TEXT_SET_MINUTES);
         rows[ROW_TIME].value = clock_text(time, sh->edit);
     } else {
-        rows[ROW_TIME].value = sh->clock_known ? clock_text(time, minutes_at(sh, at)) : "Not set";
+        rows[ROW_TIME].value =
+            sh->clock_known ? clock_text(time, minutes_at(sh, at)) : say(sh, TEXT_NOT_SET);
     }
     rows[ROW_BATTERY].value = percent_text(battery, sh->battery);
     rows[ROW_VERSION].value = sh->config->version;
     float scroll = ui_spring_at(&sh->scroll, at);
-    ui_list(s, &(ui_list_t){status(sh, NULL), "Settings", rows, SHELL_ROWS, sh->row,
+    ui_list(s, &(ui_list_t){status(sh, NULL), say(sh, TEXT_SETTINGS), rows, SHELL_ROWS, sh->row,
                             (ui_frac_t)(scroll * UI_ONE)});
 }
 

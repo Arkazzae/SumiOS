@@ -13,9 +13,15 @@ LIB     := $(wildcard components/gfx/src/*.c components/gfx/assets/*.c component
            $(wildcard components/shell/src/*.c) components/board/src/sweep.c \
            components/system/src/keymap.c $(wildcard tools/common/*.c)
 OBJECTS := $(LIB:%.c=$(BUILD)/%.o)
+# Texts in every language. tools/text/make.py turns a text/ folder into text.h and text.c.
+PYTHON  ?= python3
+TEXT    := $(BUILD)/text
+SHELL_TEXT := $(TEXT)/components/shell/text
+OBJECTS += $(SHELL_TEXT)/text.o
 STAGE   := $(wildcard tools/stage/*.c)
 TESTS   := $(patsubst tests/test_%.c,$(BUILD)/test_%,$(wildcard tests/test_*.c)) \
            $(patsubst apps/%/test.c,$(BUILD)/app_%,$(wildcard apps/*/test.c))
+TESTS   += $(BUILD)/test_make
 HEADERS := $(wildcard components/*/include/*/*.h components/*/src/*.h tests/*.h tools/*/*.h \
            sdk/include/*.h sdk/include/*/*.h)
 
@@ -32,6 +38,19 @@ $(BUILD)/%.o: %.c $(HEADERS)
 $(BUILD)/test_%: tests/test_%.c $(OBJECTS) $(HEADERS)
 	$(CC) $(CFLAGS) $(SAN) -o $@ $< $(OBJECTS) $(LDLIBS)
 
+$(BUILD)/components/shell/%.o $(BUILD)/test_texts: CFLAGS += -I$(SHELL_TEXT)
+$(BUILD)/components/shell/src/shell.o $(BUILD)/test_texts: $(SHELL_TEXT)/text.h
+
+$(TEXT)/%/text.o: $(TEXT)/%/text.c
+	$(CC) $(CFLAGS) $(SAN) -c -o $@ $<
+
+# The tool's own tests, which also compile what it makes.
+$(BUILD)/test_make: tools/text/test_make.py
+	@mkdir -p $(@D)
+	printf '#!/bin/sh\nout=$$(CC="%s" CFLAGS="%s" %s tools/text/test_make.py 2>&1) || { echo "$$out"; exit 1; }\n' \
+	  "$(CC)" "$(CFLAGS) $(SAN)" "$(PYTHON)" > $@
+	@chmod +x $@
+
 $(BUILD)/test_stage: tests/test_stage.c $(STAGE) $(OBJECTS) $(HEADERS)
 	$(CC) $(CFLAGS) $(SAN) -DAPP_FOLDER='"tests"' -o $@ $(filter %.c,$^) $(OBJECTS) $(LDLIBS)
 
@@ -40,8 +59,22 @@ $(BUILD)/test_stage: tests/test_stage.c $(STAGE) $(OBJECTS) $(HEADERS)
 
 # An app and its test, in front of the stage that plays the system.
 .SECONDEXPANSION:
-$(BUILD)/app_%: $$(wildcard apps/$$*/*.[ch]) $(STAGE) $(OBJECTS) $(HEADERS)
-	$(CC) $(CFLAGS) $(SAN) -DAPP_FOLDER='"apps/$*"' -o $@ $(filter %.c,$^) $(OBJECTS) $(LDLIBS)
+$(BUILD)/app_%: $$(wildcard apps/$$*/*.[ch]) $$(call texts,apps/$$*) $(STAGE) $(OBJECTS) $(HEADERS)
+	$(CC) $(CFLAGS) -I$(TEXT)/apps/$*/text $(SAN) -DAPP_FOLDER='"apps/$*"' -o $@ $(filter %.c,$^) \
+	  $(APP_OBJECTS) $(LDLIBS)
+
+# An app with a text/ folder gets its own text.h and text.c, so it is not linked with the shell's.
+APP_OBJECTS = $(filter-out $(BUILD)/components/shell/% $(SHELL_TEXT)/%,$(OBJECTS))
+texts = $(if $(wildcard $(1)/text),$(TEXT)/$(1)/text/text.c $(TEXT)/$(1)/text/text.h)
+
+# The folder is a prerequisite so that a file added or taken away counts. The tool leaves text.h and
+# text.c alone when they stay the same, so only what uses a changed one is built again.
+$(TEXT)/%/stamp: $$(wildcard $$*/*.json) $$* tools/text/make.py components/gfx/assets/latin.c
+	@mkdir -p $(@D)
+	$(PYTHON) tools/text/make.py $* $(@D)
+	@touch $@
+$(TEXT)/%/text.c $(TEXT)/%/text.h: $(TEXT)/%/stamp ;
+.PRECIOUS: $(TEXT)/%/stamp $(TEXT)/%/text.c $(TEXT)/%/text.h
 
 clean:
 	rm -rf $(BUILD)

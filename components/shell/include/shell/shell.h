@@ -32,6 +32,7 @@ typedef enum { SHELL_HOME, SHELL_LAUNCHER, SHELL_SEARCH, SHELL_SETTINGS } shell_
 
 typedef struct {
     const shell_config_t *config;
+    const char *language; /* A code such as "pl", NULL for English. */
     uint8_t screen, back; /* `back` is where search returns to. */
     bool dialog_open;
     ui_dialog_t dialog;
@@ -62,6 +63,10 @@ typedef struct {
 
 /* Home, without a time until shell_time gives one. */
 void shell_start(shell_t *sh, const shell_config_t *config, uint8_t brightness);
+
+/* The language of the texts from now on: a code such as "pl", NULL for English. The string stays
+ * the caller's and must stay valid. */
+void shell_language(shell_t *sh, const char *language);
 
 /* Facts from outside. Nothing is drawn again when they do not change what is shown. */
 void shell_status(shell_t *sh, uint8_t battery, uint8_t wifi_bars);

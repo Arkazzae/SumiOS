@@ -1,0 +1,17 @@
+{
+  "language": "Polski",
+  "settings": "Ustawienia",
+  "brightness": "Jasność",
+  "time": "Czas",
+  "battery": "Bateria",
+  "version": "Wersja",
+  "set_hours": "Ustaw godzinę",
+  "set_minutes": "Ustaw minuty",
+  "not_set": "Nie ustawiono",
+  "set_the_time": "Ustaw czas w Ustawieniach",
+  "battery_low": "Bateria słaba, {{percent, number}}%",
+  "app": "Apka",
+  "setting": "Ustawienie",
+  "no_results": "Brak wyników",
+  "did_you_mean": "Brak wyników. Może chodziło o:"
+}

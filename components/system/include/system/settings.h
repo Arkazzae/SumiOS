@@ -5,6 +5,7 @@
 
 typedef struct {
     uint8_t brightness; /* 1 to 10. */
+    char language[3];   /* Two lower case letters, such as "pl". */
 } settings_t;
 
 /* The stored settings. Anything missing or unreadable gets its default. */

@@ -1,0 +1,17 @@
+{
+  "language": "English",
+  "settings": "Settings",
+  "brightness": "Brightness",
+  "time": "Time",
+  "battery": "Battery",
+  "version": "Version",
+  "set_hours": "Set hours",
+  "set_minutes": "Set minutes",
+  "not_set": "Not set",
+  "set_the_time": "Set the time in Settings",
+  "battery_low": "Battery low, {{percent, number}}%",
+  "app": "App",
+  "setting": "Setting",
+  "no_results": "No results",
+  "did_you_mean": "No results. Did you mean:"
+}
