@@ -369,6 +369,7 @@ static void dialog_key(shell_t *sh, os_key_t key)
             redraw(sh);
         }
     } else if (key.kind == OS_PRESS && (key.code == OS_KEY_ENTER || key.code == OS_KEY_ESC)) {
+        sh->answer = (int8_t)(key.code == OS_KEY_ENTER ? sh->dialog.selected : -1);
         sh->dialog_open = false;
         redraw(sh);
     }
@@ -380,6 +381,7 @@ void shell_start(shell_t *sh, const shell_config_t *config, uint8_t brightness)
         .config = config,
         .brightness = (uint8_t)clamp(brightness, 1, 10),
         .battery = 100,
+        .answer = -1,
         .open = -1,
         .due = INT64_MIN,
         .drawn_x0 = 0,
@@ -464,6 +466,20 @@ void shell_refuse(shell_t *sh, const ui_dialog_t *dialog)
 {
     sh->dialog = *dialog;
     sh->dialog_open = true;
+    redraw(sh);
+}
+
+int shell_answer(shell_t *sh)
+{
+    int answer = sh->answer;
+    sh->answer = -1;
+    return answer;
+}
+
+void shell_redraw(shell_t *sh)
+{
+    sh->drawn_x0 = 0;
+    sh->drawn_x1 = GFX_W;
     redraw(sh);
 }
 

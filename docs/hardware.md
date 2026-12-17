@@ -541,7 +541,7 @@ One Cardputer ADV, December 2026, ESP-IDF 6.1.1, SPI2 through the GPIO matrix, w
 | App code from its own flash region, mapped at `43000000h` | 1024 pixels take 14,356 cycles, the same code in the system 14,355. With an empty cache 20,222 and 19,861 |
 | Erasing and writing flash while that app runs | It survives. Everything in flash stands still for 43 ms per erased 64 KB, 16 ms per 4 KB, 8 ms per 4 KB written |
 | New app in the same place | 281 of 1368 bytes still read as the old one through the data view until its cache is invalidated, then none |
-| Free heap after start, nothing running | 407 KB in 4 blocks, the largest 347 KB |
+| Free heap after start, nothing running | 407 KB in 4 blocks, the largest 347 KB, in the window test's small firmware |
 | Wi-Fi and Bluetooth LE in the firmware, both off | 351 KB free, the largest block 288 KB |
 | The Bluetooth controller's code in flash instead of RAM | 16 KB more free RAM, 90 KB more flash |
 | Wi-Fi on, not connected | 28 KB. 33 ms the first time, then 5 ms. A scan of all channels takes 2.5 s |
@@ -549,3 +549,10 @@ One Cardputer ADV, December 2026, ESP-IDF 6.1.1, SPI2 through the GPIO matrix, w
 | Both on | 260 KB free, the largest block 220 KB |
 | Both off again | All of it comes back, five times out of five |
 | Country in the beacon of a Wi-Fi router | Sent by 2 of 2 networks in reach |
+| Free heap with the launcher on screen | 340,320 bytes, the largest block 286,720. Running apps costs the system 1,664 bytes when none is open |
+| Opening an installed app (`tests/device/apps`) | 0.5 ms. From Enter to the app's first picture on the panel 13.2 to 13.7 ms, at most 15.2 to 15.8 ms in 100 openings |
+| 100 openings and closings of each test app | Free heap and the largest block are the same before and after, to the byte |
+| Full frames drawn by an app | 59.6 per second, every refresh |
+| Calling the system from an app | 1000 calls of `gfx_grey` take 36,230 cycles from the system, 35,087 to 36,126 from an app straight through the table and 69,719 to 71,249 through the stub. The stub costs 34 to 36 cycles a call, depending on where the code lies |
+| An app that computes forever | The dialog comes after 3.0 to 3.1 s. Closing it worked 5 times out of 5 and lost no memory |
+| Launcher before and after apps could run | 59.25 and 59.50 frames per second both times. Sending a frame took 13.1 ms before and 13.5 ms after, with 12 apps in the launcher before and 6 after |

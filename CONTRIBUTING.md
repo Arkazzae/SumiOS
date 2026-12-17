@@ -21,12 +21,14 @@ Drawing code, apps and their tests run on a computer. You need `make`, a C compi
 make test
 ```
 
-The firmware needs [ESP-IDF 6.1.1](https://docs.espressif.com/projects/esp-idf/en/v6.1.1/esp32s3/get-started/). It has the home screen, the launcher, search and settings, but cannot open apps yet. It logs over USB.
+The firmware needs [ESP-IDF 6.1.1](https://docs.espressif.com/projects/esp-idf/en/v6.1.1/esp32s3/get-started/). It has the home screen, the launcher, search and settings, and opens installed apps. It logs over USB.
 
 ```sh
 idf.py build
 idf.py -p <port> flash monitor
 ```
+
+Apps are not part of the firmware. `python tools/apps/build.py --flash <port>` installs the official ones.
 
 This replaces whatever is on the device. To be able to go back, save it first with `esptool -p <port> read-flash 0 0x800000 backup.bin`. If the device does not answer, hold G0 while you plug it in.
 
@@ -35,6 +37,7 @@ Some things can only be tested on a device:
 - `python tests/device/trial/run.py <port>` installs five updates, four of them broken, and checks that the previous system comes back.
 - `python tests/device/window/run.py <port>` runs an app straight from flash, then replaces it, stops it and lets it crash.
 - `python tests/device/radio/run.py <port>` measures what Wi-Fi and Bluetooth cost in memory and time.
+- `python tests/device/apps/run.py <port>` installs test apps, opens and closes them 100 times, measures them, and checks broken packages, stuck apps and crashes.
 
 ## Code
 

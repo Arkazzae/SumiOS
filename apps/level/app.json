@@ -1,0 +1,7 @@
+{
+  "id": "level",
+  "name": "Level",
+  "version": "1.0.0",
+  "summary": "A spirit level, on an edge or lying down",
+  "icon": "icon.svg"
+}

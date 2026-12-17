@@ -140,6 +140,13 @@ static void opens(void)
     CHECK(!sh.dialog_open);
     CHECK_EQ(sh.screen, SHELL_LAUNCHER);
     CHECK_EQ(shell_open(&sh), -1);
+    /* The choice is told once. Esc chooses nothing. */
+    CHECK_EQ(shell_answer(&sh), 1);
+    CHECK_EQ(shell_answer(&sh), -1);
+    shell_refuse(&sh, &missing);
+    press(&sh, OS_KEY_ESC, 0);
+    CHECK(!sh.dialog_open);
+    CHECK_EQ(shell_answer(&sh), -1);
 
     /* Settings is the shell's own. */
     press(&sh, OS_KEY_LEFT, 0);
@@ -389,6 +396,10 @@ static void quiet(void)
     CHECK_EQ(shell_due(&sh), INT64_MIN);
     draw(&sh, 2000 * MS);
     CHECK_EQ(shell_due(&sh), MINUTE);
+
+    /* After an app the whole screen is drawn again. */
+    shell_redraw(&sh);
+    CHECK_EQ(shell_due(&sh), INT64_MIN);
 }
 
 static uint16_t scripted(char c)

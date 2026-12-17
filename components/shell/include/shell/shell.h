@@ -36,6 +36,7 @@ typedef struct {
     uint8_t screen, back; /* `back` is where search returns to. */
     bool dialog_open;
     ui_dialog_t dialog;
+    int8_t answer; /* See shell_answer. */
 
     ui_spring_t launcher; /* Its target is the selected app. */
 
@@ -85,6 +86,13 @@ int shell_open(shell_t *sh);
 
 /* Shows why the app cannot be opened. The strings stay the caller's and must stay valid. */
 void shell_refuse(shell_t *sh, const ui_dialog_t *dialog);
+
+/* The choice taken in the last dialog, 0 or 1, once. -1 when there is none, or it was left with
+ * Esc. */
+int shell_answer(shell_t *sh);
+
+/* Draws the whole screen again, as after an app had it. */
+void shell_redraw(shell_t *sh);
 
 /* SHELL_BRIGHTNESS and SHELL_CLOCK for what changed since the last call. */
 unsigned shell_changes(shell_t *sh);

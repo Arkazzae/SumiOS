@@ -3,15 +3,16 @@
 CC      ?= cc
 BUILD   ?= build/host
 WARN    := -Wall -Wextra -Wshadow -Wstrict-prototypes -Wmissing-prototypes -Wpointer-arith -Werror
-CFLAGS  := -std=c17 -O2 -g $(WARN) \
+CFLAGS  := -std=c17 -D_DEFAULT_SOURCE -O2 -g $(WARN) \
            -Icomponents/gfx/include -Icomponents/ui/include -Icomponents/shell/include \
-           -Icomponents/board/include -Icomponents/system/include -Isdk/include -Itests -Itools
+           -Icomponents/board/include -Icomponents/system/include -Isdk -Isdk/include -Itests -Itools
 SAN     := -fsanitize=address,undefined -fno-sanitize-recover=undefined
 LDLIBS  := -lm
 
 LIB     := $(wildcard components/gfx/src/*.c components/gfx/assets/*.c components/ui/src/*.c) \
            $(wildcard components/shell/src/*.c) components/board/src/sweep.c \
-           components/system/src/keymap.c $(wildcard tools/common/*.c)
+           components/system/src/keymap.c components/system/src/catalog.c \
+           $(wildcard tools/common/*.c)
 OBJECTS := $(LIB:%.c=$(BUILD)/%.o)
 # Texts in every language. tools/text/make.py turns a text/ folder into text.h and text.c.
 PYTHON  ?= python3
@@ -23,7 +24,7 @@ TESTS   := $(patsubst tests/test_%.c,$(BUILD)/test_%,$(wildcard tests/test_*.c))
            $(patsubst apps/%/test.c,$(BUILD)/app_%,$(wildcard apps/*/test.c))
 TESTS   += $(BUILD)/test_make
 HEADERS := $(wildcard components/*/include/*/*.h components/*/src/*.h tests/*.h tools/*/*.h \
-           sdk/include/*.h sdk/include/*/*.h)
+           sdk/*.h sdk/include/*.h sdk/include/*/*.h)
 
 .PHONY: test clean
 test: $(TESTS)

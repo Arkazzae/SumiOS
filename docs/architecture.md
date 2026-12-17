@@ -35,7 +35,7 @@ The system contains the launcher, search, settings and the store. Everything els
 - An app can leave a live card on the home screen. It is plain data: a picture, two lines, one or two hues, and a start and end time. The system draws it and counts the time, so a timer or a rain warning needs no running app. The card disappears at its end time.
 - Opening an app never writes to flash and never restarts the device.
 
-App code runs in its own task below input in priority, so a stuck app cannot block the keyboard. Holding G0 always gets back to the launcher. If the app does not respond, the device restarts to get there.
+App code runs in its own task below input in priority, so a stuck app cannot block the keyboard. Holding G0 always gets back to the launcher. If the app does not respond, the system offers to close it, and if it is stuck inside the system the device restarts to get there.
 
 ## Running installed apps
 
@@ -60,6 +60,15 @@ The test is [`tests/device/window`](../tests/device/window). Three rules follow 
 - **An app may compute for at most 3 s without a pause.** Then the system asks whether to close it.
 
 **Stopping an app.** Every call into the system marks the app as being inside it. A stuck app is stopped only while it is outside, because then it cannot hold anything the system needs. Otherwise the device restarts. The system keeps a list of the files, timers and connections an app has opened and closes them when it ends.
+
+**How it is built.** [`tools/apps/build.py`](../tools/apps/build.py) links an app for these addresses and writes a package: the header from [`sdk/package.h`](../sdk/package.h), the icon, the constants and the code, one image of at most four pages.
+
+- Each function of the system is a stub of four instructions in the app that jumps through the table. The packer checks every stub and every call. A call through it costs 34 to 36 cycles more than a direct one.
+- The whole `apps` partition stays mapped for reading, so the launcher reads names and icons straight from flash. That takes 61 of the cache's 512 page entries, and the code window 4 more. There is no list of installed apps: a package's first word is written last, so a cut-off install is never found, and of two versions of the same app the newer one stays.
+- ESP-IDF refuses to map flash that is already mapped somewhere else. Opening an app therefore unmaps the read view, maps the window and maps the view again at the same address, marked as shared. It takes part of the 0.5 ms an app needs to start.
+- An app's memory is one block: its 65,280-byte screen layer, a 12 KB stack, 2 KB for values it saves and what it asks for. If that does not fit, a dialog says how much is missing. Saved values go to the settings partition when the app has been quiet for 100 ms, and when it closes.
+- `open`, `key` and `draw` may take 3 s, `close` 1 s. Then a dialog offers to wait or to close the app. An app that crashes restarts the device, and the system offers to reopen it. Which app was open survives the restart in RTC memory, with a checksum.
+- Cards on the home screen are not drawn yet, so `os_card` does nothing.
 
 ## Memory
 

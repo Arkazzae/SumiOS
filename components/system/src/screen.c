@@ -1,5 +1,6 @@
 #include "system/screen.h"
 
+#include <stdio.h>
 #include <string.h>
 #include <sys/time.h>
 
@@ -7,26 +8,59 @@
 #include "board/button.h"
 #include "board/keyboard.h"
 #include "board/panel.h"
+#include "esp_heap_caps.h"
+#include "esp_log.h"
+#include "esp_task_wdt.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
+#include "freertos/queue.h"
 #include "freertos/task.h"
+#include "system/apps.h"
 #include "system/keymap.h"
+#include "system/run.h"
 #include "system/settings.h"
 #include "system/slots.h"
 #include "ui/boot.h"
+#include "values.h"
 
 #define BATTERY_US (10 * 1000 * 1000LL)
-#define HOLD_US    (500 * 1000LL) /* G0 held this long goes home. */
-#define SEEN_US    16812LL        /* A frame is seen about one refresh after it is drawn. */
+#define HOLD_US    (500 * 1000LL)  /* G0 held this long goes home. */
+#define SEEN_US    16812LL         /* A frame is seen about one refresh after it is drawn. */
+#define CALL_US    (3000 * 1000LL) /* An app may take this long for a call, */
+#define CLOSE_US   (1000 * 1000LL) /* and this long to close. */
+#define QUIET_US   (100 * 1000LL)  /* Saved values are written when the app will not draw sooner. */
+#define WATCH_US   (2000 * 1000LL) /* The watchdog hears from this task at least this often. */
 #define DAY        86400
 #define FIRST_DAY  1767225600LL /* 1 January 2026, for a time without a date. */
 
-enum { STACK = 8192, PRIORITY = 5, CORE = 1 };
+enum { STACK = 8192, PRIORITY = 5, CORE = 1, QUEUE = 8 };
 
+static const char TAG[] = "apps";
 static __attribute__((aligned(4))) uint8_t white[GFX_STRIDE_WHITE4(GFX_W) * GFX_H];
 static shell_t shell;
 static keymap_t keys;
 static settings_t stored;
+static QueueHandle_t typed;
+static int reopen = -1; /* The app that stopped working, while its dialog is open. */
+
+/* The app in front. The screen task asks it for one call at a time and stays with the keys and
+ * G0 meanwhile. */
+typedef struct {
+    int index; /* In the catalog, -1 when no app is open. */
+    const char *name;
+    run_call_t call;
+    bool calling, leaving, asking, first;
+    os_key_t key, keys[QUEUE]; /* The key of the call, and those that wait. */
+    uint8_t waiting;
+    int64_t deadline, draw_at;
+    int64_t chosen;   /* For the log: when Enter was pressed, */
+    uint32_t started; /* how long the start took, */
+    uint32_t frames;  /* and how many pictures it sent. */
+    ui_dialog_t dialog;
+    gfx_round_t sheet;
+} front_t;
+
+static front_t app = {.index = -1};
 
 static int64_t earliest(int64_t a, int64_t b)
 {
@@ -60,23 +94,222 @@ static void set_clock(int32_t seconds)
     settimeofday(&(struct timeval){.tv_sec = day + seconds}, NULL);
 }
 
-static void refuse(int app)
+/* --- The app in front --- */
+
+static void send_app(int x0, int x1)
+{
+    gfx_scene_t scene = {.app = run_scene_layer()};
+    if (app.asking)
+        scene = (gfx_scene_t){.app = scene.app, .dim = UI_DIM, .sheet = &app.sheet, .white = white};
+    send(&scene, x0, x1);
+}
+
+/* The question over the app, or nothing. */
+static void paint(void)
+{
+    gfx_surface_t s;
+    gfx_surface_init(&s, white, GFX_W, GFX_H, GFX_WHITE4);
+    gfx_clear(&s, 0);
+    if (app.asking) {
+        ui_dialog(&s, &app.dialog);
+        app.sheet = ui_dialog_sheet(&app.dialog);
+    }
+    send_app(0, GFX_W);
+}
+
+static void ask(void)
 {
     static char title[48];
-    const char *name = shell.config->apps[app].name, tail[] = " is not here yet";
-    size_t n =
-        strlen(name) < sizeof title - sizeof tail ? strlen(name) : sizeof title - sizeof tail;
-    memcpy(title, name, n);
-    memcpy(title + n, tail, sizeof tail);
-    shell_refuse(
-        &shell, &(ui_dialog_t){title, "It comes with a later version of CardOS.", {"OK", NULL}, 0});
+    snprintf(title, sizeof title, "%s does not answer", app.name);
+    app.dialog = (ui_dialog_t){
+        title, "Wait for it, or close it and lose what it has not saved.", {"Wait", "Close"}, 1};
+    app.asking = true;
+    ESP_LOGW(TAG, "%s does not answer", app.name);
+    paint();
+}
+
+static void end(void)
+{
+    int64_t open_us = esp_timer_get_time() - app.chosen;
+    run_end();
+    ESP_LOGI(TAG, "%s: closed, %lu pictures in %lld ms, heap %u free, largest block %u", app.name,
+             (unsigned long)app.frames, open_us / 1000,
+             heap_caps_get_free_size(MALLOC_CAP_INTERNAL),
+             heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL));
+    app.index = -1;
+    app.asking = false;
+    keys.typing = false;
+    shell_redraw(&shell);
+}
+
+static void refuse(const os_package_t *p, run_start_t why)
+{
+    static char title[64], body[80];
+    if (why == RUN_TOO_NEW) {
+        snprintf(title, sizeof title, "%s needs a newer CardOS", p->name);
+        snprintf(body, sizeof body, "Update CardOS to open it.");
+    } else if (why == RUN_TOO_OLD) {
+        snprintf(title, sizeof title, "%s needs an update", p->name);
+        snprintf(body, sizeof body, "It was made for an older CardOS.");
+    } else {
+        snprintf(title, sizeof title, "%s does not fit", p->name);
+        snprintf(body, sizeof body, "It needs %lu KB of memory in one piece, and %u KB are free.",
+                 (unsigned long)(run_need(p) + 1023) / 1024,
+                 heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL) / 1024);
+    }
+    ESP_LOGW(TAG, "%s", title);
+    shell_refuse(&shell, &(ui_dialog_t){title, body, {"OK", NULL}, 0});
+}
+
+static void begin(run_call_t call, int64_t now)
+{
+    app.call = call;
+    app.calling = true;
+    app.deadline = now + (call == RUN_CLOSE ? CLOSE_US : CALL_US);
+    if (call == RUN_OPEN)
+        run_open(now);
+    else if (call == RUN_KEY)
+        run_key(&app.key, now);
+    else if (call == RUN_DRAW)
+        run_draw(now + SEEN_US);
+    else
+        run_close();
+}
+
+static void open_app(int i, int64_t now)
+{
+    const os_package_t *p = catalog_app(apps_catalog(), i);
+    run_start_t started = run_start(i);
+    if (started != RUN_OPENED) {
+        refuse(p, started);
+        return;
+    }
+    app = (front_t){.index = i, .name = p->name, .first = true, .draw_at = INT64_MAX};
+    app.chosen = now;
+    app.started = (uint32_t)(esp_timer_get_time() - now);
+    memset(white, 0, sizeof white);
+    keys.typing = false;
+    begin(RUN_OPEN, now);
+}
+
+/* A call has returned. */
+static void returned(int64_t now)
+{
+    app.calling = false;
+    if (app.asking) {
+        app.asking = false;
+        paint();
+    }
+    if (app.call == RUN_OPEN) {
+        app.draw_at = now;
+    } else if (app.call == RUN_KEY) {
+        app.leaving |= !run_used() && app.key.code == OS_KEY_ESC && app.key.kind == OS_PRESS;
+        app.draw_at = now;
+    } else if (app.call == RUN_DRAW) {
+        gfx_surface_t *layer = run_layer();
+        int x0 = app.first ? 0 : layer->dirty_x0 & ~7;
+        int x1 = app.first ? GFX_W : (layer->dirty_x1 + 7) & ~7;
+        if (x0 < x1)
+            send_app(x0, x1);
+        app.frames++;
+        if (app.first)
+            ESP_LOGI(TAG, "%s: started in %lu us, first picture %lld us after Enter", app.name,
+                     (unsigned long)app.started, esp_timer_get_time() - app.chosen);
+        app.first = false;
+        app.draw_at = run_next() - SEEN_US;
+    } else {
+        end();
+    }
+}
+
+/* Moves the app on, and returns when it needs the screen task next. */
+static int64_t step(int64_t now)
+{
+    if (app.calling) {
+        if (!run_done()) {
+            if (now >= app.deadline && !app.asking)
+                ask();
+            return app.asking ? INT64_MAX : app.deadline;
+        }
+        returned(now);
+        if (app.index < 0)
+            return now;
+    }
+    keys.typing = run_typing();
+    if (app.leaving) {
+        begin(RUN_CLOSE, now);
+    } else if (app.waiting) {
+        app.key = app.keys[0];
+        memmove(app.keys, app.keys + 1, --app.waiting * sizeof *app.keys);
+        begin(RUN_KEY, now);
+    } else if (app.draw_at <= now) {
+        begin(RUN_DRAW, now);
+    } else {
+        if (values_waiting() && app.draw_at > now + QUIET_US)
+            values_flush();
+        return app.draw_at;
+    }
+    return app.deadline;
+}
+
+static void answer(os_key_t key, int64_t now)
+{
+    if (key.code == OS_KEY_LEFT || key.code == OS_KEY_RIGHT) {
+        int selected = key.code == OS_KEY_RIGHT;
+        if (selected != app.dialog.selected) {
+            app.dialog.selected = selected;
+            paint();
+        }
+    } else if (key.kind != OS_PRESS || (key.code != OS_KEY_ENTER && key.code != OS_KEY_ESC)) {
+        return;
+    } else if (key.code == OS_KEY_ENTER && app.dialog.selected) {
+        ESP_LOGW(TAG, "%s: stopped", app.name);
+        end();
+    } else {
+        app.deadline = now + CALL_US;
+        app.asking = false;
+        paint();
+    }
+}
+
+/* --- Everything around it --- */
+
+static void deliver(os_key_t key, int64_t now)
+{
+    if (app.index < 0)
+        shell_key(&shell, key, now);
+    else if (app.asking)
+        answer(key, now);
+    else if (app.waiting < QUEUE)
+        app.keys[app.waiting++] = key;
+}
+
+static void stopped(void)
+{
+    static char id[16], title[48];
+    if (!run_crashed(id))
+        return;
+    id[sizeof id - 1] = 0;
+    reopen = catalog_find(apps_catalog(), id);
+    if (reopen < 0)
+        return;
+    snprintf(title, sizeof title, "%s stopped working", catalog_app(apps_catalog(), reopen)->name);
+    ESP_LOGW(TAG, "%s", title);
+    shell_refuse(&shell,
+                 &(ui_dialog_t){title, "Anything unsaved is lost.", {"Close", "Reopen"}, 1});
 }
 
 static void carry_out(int64_t now)
 {
-    int app = shell_open(&shell);
-    if (app >= 0)
-        refuse(app);
+    int chosen = shell_open(&shell);
+    if (chosen >= 0 && chosen < apps_catalog()->count)
+        open_app(chosen, now);
+    int answered = shell_answer(&shell);
+    if (reopen >= 0 && !shell.dialog_open) {
+        if (answered == 1)
+            open_app(reopen, now);
+        reopen = -1;
+    }
     unsigned changes = shell_changes(&shell);
     if (changes & SHELL_BRIGHTNESS) {
         panel_backlight(shell_backlight(&shell));
@@ -103,11 +336,15 @@ static void run(void *config)
     keyboard_start();
     button_start();
     battery_start();
+    stopped();
+    /* A stuck app starves the idle task of this core, so the watchdog watches this task. */
+    ESP_ERROR_CHECK(esp_task_wdt_add(NULL));
 
     int64_t battery_at = 0, pressed = -1; /* When G0 went down, INT64_MAX once it has acted. */
     bool confirmed = false;
     for (;;) {
-        int64_t now = esp_timer_get_time(), wake = INT64_MAX;
+        esp_task_wdt_reset();
+        int64_t now = esp_timer_get_time(), wake = now + WATCH_US;
         if (now >= battery_at) {
             shell_status(&shell, battery_percent(), 0);
             battery_at = now + BATTERY_US;
@@ -121,32 +358,39 @@ static void run(void *config)
             if (now < pressed + HOLD_US) {
                 wake = pressed + HOLD_US;
             } else {
+                app.leaving = app.index >= 0;
                 shell_go_home(&shell);
                 pressed = INT64_MAX;
             }
         }
         os_key_t key;
         if (keymap_repeat(&keys, now, &key))
-            shell_key(&shell, key, now);
-        carry_out(now);
+            deliver(key, now);
+        while (xQueueReceive(typed, &key, 0))
+            deliver(key, now);
 
-        /* Flash stands still while it is written, so settings wait until nothing moves. */
-        int64_t due = shell_due(&shell);
-        if (due > now)
-            wake = earliest(wake, settings_flush(now));
-        wake = earliest(earliest(wake, due), earliest(battery_at, keymap_next(&keys)));
+        if (app.index >= 0) {
+            wake = earliest(wake, step(now));
+        } else {
+            carry_out(now);
+            /* Flash stands still while it is written, so settings wait until nothing moves. */
+            int64_t due = shell_due(&shell);
+            if (due > now)
+                wake = earliest(wake, settings_flush(now));
+            wake = earliest(wake, due);
+        }
+        wake = earliest(wake, earliest(battery_at, keymap_next(&keys)));
 
-        /* At most until the next battery reading, so it fits an int. */
         int64_t ms = wake <= now ? 0 : (wake - now + 999) / 1000;
         key_event_t e;
         if (keyboard_next(&e, (int)ms)) {
             now = esp_timer_get_time();
             if (keymap_event(&keys, e, now, &key))
-                shell_key(&shell, key, now);
+                deliver(key, now);
             continue;
         }
         now = esp_timer_get_time();
-        if (shell_due(&shell) > now)
+        if (app.index >= 0 || shell_due(&shell) > now)
             continue;
         shell_draw(&shell, &s, &scene, now + SEEN_US);
         if (s.dirty_x0 < s.dirty_x1)
@@ -160,5 +404,15 @@ static void run(void *config)
 
 void screen_start(const shell_config_t *config)
 {
+    static StaticQueue_t queue;
+    static uint8_t storage[QUEUE * sizeof(os_key_t)];
+    typed = xQueueCreateStatic(QUEUE, sizeof(os_key_t), storage, &queue);
+    table_start();
     xTaskCreatePinnedToCore(run, "screen", STACK, (void *)config, PRIORITY, NULL, CORE);
+}
+
+void screen_key(os_key_t key)
+{
+    xQueueSend(typed, &key, 0);
+    keyboard_wake();
 }

@@ -1,0 +1,7 @@
+{
+  "id": "calculator",
+  "name": "Calculator",
+  "version": "1.0.0",
+  "summary": "A calculator that works like a paper tape",
+  "icon": "calculator.svg"
+}

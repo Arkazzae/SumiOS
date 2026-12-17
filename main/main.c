@@ -1,22 +1,25 @@
 #include "esp_app_desc.h"
 #include "gfx/assets.h"
+#include "system/apps.h"
 #include "system/screen.h"
 #include "system/slots.h"
 
-/* The official apps. Only Settings exists so far. */
-static const ui_app_t apps[] = {
-    {"Clock", &gfx_icon_clock},           {"Weather", &gfx_icon_weather},
-    {"Files", &gfx_icon_files},           {"Music", &gfx_icon_music},
-    {"Notes", &gfx_icon_notes},           {"Snake", &gfx_icon_snake},
-    {"Calculator", &gfx_icon_calculator}, {"Terminal", &gfx_icon_terminal},
-    {"Recorder", &gfx_icon_recorder},     {"Remote", &gfx_icon_remote},
-    {"Store", &gfx_icon_store},           {"Settings", &gfx_icon_settings},
-};
+/* The installed apps in the order of their pages, then Settings. */
+static ui_app_t list[CATALOG_APPS_MAX + 1];
+static gfx_icon_t icons[CATALOG_APPS_MAX];
 
 void app_main(void)
 {
-    static shell_config_t config = {apps, sizeof apps / sizeof *apps, 11, NULL};
+    static shell_config_t config;
     slots_start();
-    config.version = esp_app_get_description()->version;
+    apps_start();
+    const catalog_t *c = apps_catalog();
+    for (int i = 0; i < c->count; i++) {
+        const os_package_t *p = catalog_app(c, i);
+        icons[i].data = (const uint8_t *)p + p->icon;
+        list[i] = (ui_app_t){p->name, p->icon ? &icons[i] : NULL};
+    }
+    list[c->count] = (ui_app_t){"Settings", &gfx_icon_settings};
+    config = (shell_config_t){list, c->count + 1, c->count, esp_app_get_description()->version};
     screen_start(&config);
 }
