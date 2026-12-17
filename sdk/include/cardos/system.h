@@ -1,0 +1,69 @@
+/* Time, saved values, the home screen, sound and the motion sensor. */
+#pragma once
+
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+
+#include "gfx/text.h"
+
+/* Text covers the Latin alphabets of Europe. For anything larger there is gfx_number. */
+typedef enum {
+    OS_FONT_12,      /* Weight 500. */
+    OS_FONT_12_BOLD, /* 600, like the other bold ones. */
+    OS_FONT_14,
+    OS_FONT_14_BOLD,
+    OS_FONT_15,
+    OS_FONT_15_BOLD,
+    OS_FONT_17_BOLD,
+    OS_FONT_19_BOLD, /* 700. */
+    OS_FONT_MONO_13, /* Every character is 8 px wide. */
+} os_font_t;
+
+const gfx_font_t *os_font(os_font_t font);
+
+/* The time of day, in the time zone of the device. */
+typedef struct {
+    int16_t year;
+    uint8_t month, day; /* From 1. */
+    uint8_t weekday;    /* 0 is Monday. */
+    uint8_t hour, minute, second;
+    int16_t zone; /* Minutes ahead of UTC, summer time included. */
+} os_time_t;
+
+/* False while the device does not know the time yet. */
+bool os_time(os_time_t *out);
+
+/* Small values that survive closing the app and turning the device off, such as a high score. Every
+ * app has its own. Names have 1 to 15 characters, values up to 1024 bytes. Use the card for more.
+ */
+bool os_save(const char *name, const void *data, size_t size);
+
+/* Returns the size of the saved value, 0 if there is none. Copies at most `size` bytes. */
+size_t os_load(const char *name, void *data, size_t size);
+
+/* What the app leaves on the home screen. It is only data: the system draws it and counts the time
+ * while the app is closed. The system keeps a copy. */
+typedef struct {
+    const char *title, *line;
+    const uint16_t *picture; /* 96 x 96 pixels. NULL shows a ring with the time that is left. */
+    uint16_t colour;         /* RGB565, the main colour of the card. */
+    int64_t start, end;      /* As `now`. The card disappears at the end. 0 for both: it stays. */
+    const char *alert;       /* Shown with a sound at the end, or NULL. */
+} os_card_t;
+
+/* One card per app. NULL takes it away. */
+void os_card(const os_card_t *card);
+
+/* Plays a tone and comes back at once. A new tone replaces the last one. */
+void os_tone(unsigned hz, unsigned ms);
+
+/* Which way is down, in 1/1000 of gravity: x to the right, y down the screen, z into the screen.
+ * Lying flat on a table it is 0, 0, 1000. False when the sensor does not answer. */
+typedef struct {
+    int16_t x, y, z;
+} os_tilt_t;
+
+bool os_tilt(os_tilt_t *out);
+
+uint32_t os_random(void);

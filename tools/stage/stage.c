@@ -1,0 +1,334 @@
+#include "stage/stage.h"
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "common/picture.h"
+#include "gfx/assets.h"
+#include "stage/internal.h"
+
+enum {
+    REFRESH = 16812, /* Microseconds between two pictures on the panel. */
+    REPEAT_AFTER = 350 * 1000,
+    REPEAT_EVERY = 90 * 1000,
+    VALUE_MAX = 1024,
+};
+
+void stage_require(bool ok, const char *why)
+{
+    if (ok)
+        return;
+    printf("%s: %s\n", APP_FOLDER, why);
+    exit(EXIT_FAILURE);
+}
+
+/* --- The app and its time --- */
+
+static const os_app_t *app;
+static void *memory;
+static uint16_t *pixels;
+static gfx_surface_t screen;
+static int64_t now = 5000000, drawn_at, next_at;
+static unsigned drawn, tone;
+static bool typing;
+
+static void draw(void)
+{
+    if (now < drawn_at + REFRESH)
+        now = drawn_at + REFRESH;
+    gfx_surface_clip(&screen, NULL);
+    next_at = app->draw(memory, &screen, now);
+    stage_require(next_at >= now, "draw() asked for a time in the past");
+    drawn_at = now;
+    drawn++;
+}
+
+void stage_open(const os_app_t *which)
+{
+    stage_close();
+    app = which;
+    stage_require(app->api == CARDOS_API, "built for another interface");
+    stage_require(app->memory <= OS_MEMORY_MAX, "asks for too much memory");
+    memory = calloc(1, app->memory);
+    pixels = aligned_alloc(16, GFX_W * GFX_ROWS * sizeof *pixels);
+    stage_require(memory && pixels, "no memory");
+    memset(pixels, 0, GFX_W * GFX_ROWS * sizeof *pixels);
+    gfx_surface_init(&screen, pixels, GFX_W, GFX_ROWS, GFX_RGB565);
+    typing = false;
+    drawn = 0;
+    app->open(memory, now);
+    draw();
+}
+
+void stage_close(void)
+{
+    if (!app)
+        return;
+    app->close(memory);
+    free(memory);
+    free(pixels);
+    memory = pixels = NULL;
+    app = NULL;
+}
+
+bool stage_is_open(void)
+{
+    return app;
+}
+
+void stage_wait(int ms)
+{
+    int64_t end = now + (int64_t)ms * 1000;
+    while (app && next_at != OS_NEVER) {
+        int64_t at = next_at > drawn_at + REFRESH ? next_at : drawn_at + REFRESH;
+        if (at > end)
+            break;
+        now = at > now ? at : now;
+        draw();
+    }
+    now = end > now ? end : now;
+}
+
+static void key(unsigned code, unsigned held, os_key_kind_t kind)
+{
+    if (!app)
+        return;
+    if (typing && code >= OS_KEY_UP)
+        held |= OS_FN;
+    os_key_t event = {(uint16_t)code, (uint8_t)held, kind};
+    bool used = app->key(memory, &event, now);
+    if (!used && code == OS_KEY_ESC && kind == OS_PRESS)
+        stage_close();
+    else
+        draw();
+}
+
+void stage_press(unsigned code, unsigned held)
+{
+    key(code, held, OS_PRESS);
+    key(code, held, OS_RELEASE);
+}
+
+void stage_hold(unsigned code, int ms)
+{
+    int64_t start = now, end = now + (int64_t)ms * 1000, at = start + REPEAT_AFTER;
+    key(code, 0, OS_PRESS);
+    for (; at <= end; at += REPEAT_EVERY) {
+        if (at > now)
+            stage_wait((int)((at - now) / 1000));
+        key(code, 0, OS_REPEAT);
+    }
+    if (end > now)
+        stage_wait((int)((end - now) / 1000));
+    key(code, 0, OS_RELEASE);
+}
+
+void stage_type(const char *text)
+{
+    for (; *text; text++) {
+        unsigned c = (uint8_t)*text;
+        stage_require(typing || !strchr(";,./`:<>?~", (int)c),
+                      "these keys are arrows until os_typing(true)");
+        stage_require(c < 127, "there is no key for this character");
+        stage_press(c == '\n' ? OS_KEY_ENTER : c, c >= 'A' && c <= 'Z' ? OS_SHIFT : 0);
+    }
+}
+
+bool stage_picture(const char *name)
+{
+    char path[256];
+    stage_require(app, "a picture needs an open app");
+    snprintf(path, sizeof path, "%s/pictures/%s.png", APP_FOLDER, name);
+    return picture_same(path, pixels, GFX_W, GFX_H);
+}
+
+unsigned stage_drawn(void)
+{
+    return drawn;
+}
+
+void os_typing(bool on)
+{
+    typing = on;
+}
+
+bool stage_typing(void)
+{
+    return typing;
+}
+
+/* --- Text, time, sound, sensor --- */
+
+const gfx_font_t *os_font(os_font_t font)
+{
+    static const gfx_font_t *const fonts[] = {
+        &gfx_font_inter_12_500, &gfx_font_inter_12_600, &gfx_font_inter_14_500,
+        &gfx_font_inter_14_600, &gfx_font_inter_15_500, &gfx_font_inter_15_600,
+        &gfx_font_inter_17_600, &gfx_font_inter_19_700, &gfx_font_mono_13,
+    };
+    stage_require((unsigned)font < sizeof fonts / sizeof *fonts, "there is no such font");
+    return fonts[font];
+}
+
+static os_time_t clock_time = {2026, 12, 17, 3, 14, 5, 0, 60};
+static bool clock_known = true;
+static int64_t clock_at = 5000000;
+
+void stage_time(const os_time_t *time)
+{
+    clock_known = time;
+    clock_at = now;
+    if (time)
+        clock_time = *time;
+}
+
+static int month_days(int year, int month)
+{
+    static const uint8_t days[] = {31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31};
+    bool leap = (year % 4 == 0 && year % 100) || year % 400 == 0;
+    return days[month - 1] + (month == 2 && leap);
+}
+
+bool os_time(os_time_t *out)
+{
+    if (!clock_known)
+        return false;
+    *out = clock_time;
+    int64_t s = clock_time.hour * 3600 + clock_time.minute * 60 + clock_time.second;
+    s += (now - clock_at) / 1000000;
+    for (; s >= 86400; s -= 86400) {
+        out->weekday = (uint8_t)((out->weekday + 1) % 7);
+        if (++out->day <= month_days(out->year, out->month))
+            continue;
+        out->day = 1;
+        if (++out->month > 12) {
+            out->month = 1;
+            out->year++;
+        }
+    }
+    out->hour = (uint8_t)(s / 3600);
+    out->minute = (uint8_t)(s / 60 % 60);
+    out->second = (uint8_t)(s % 60);
+    return true;
+}
+
+void os_tone(unsigned hz, unsigned ms)
+{
+    (void)ms;
+    tone = hz;
+}
+
+unsigned stage_tone(void)
+{
+    unsigned hz = tone;
+    tone = 0;
+    return hz;
+}
+
+static os_tilt_t tilt = {0, 0, 1000};
+static bool tilt_known = true;
+
+void stage_tilt(const os_tilt_t *to)
+{
+    tilt_known = to;
+    if (to)
+        tilt = *to;
+}
+
+bool os_tilt(os_tilt_t *out)
+{
+    if (tilt_known)
+        *out = tilt;
+    return tilt_known;
+}
+
+static uint32_t seed = 1;
+
+void stage_random(uint32_t to)
+{
+    seed = to ? to : 1;
+}
+
+uint32_t os_random(void)
+{
+    seed ^= seed << 13;
+    seed ^= seed >> 17;
+    seed ^= seed << 5;
+    return seed;
+}
+
+/* --- Saved values and the card on the home screen --- */
+
+static struct value {
+    char name[16];
+    uint8_t data[VALUE_MAX];
+    size_t size;
+} values[32];
+
+static struct value *value(const char *name)
+{
+    size_t n = strlen(name);
+    stage_require(n && n < sizeof values->name, "a value needs a name of 1 to 15 characters");
+    struct value *empty = NULL;
+    for (size_t i = 0; i < sizeof values / sizeof *values; i++) {
+        if (values[i].size && !strcmp(values[i].name, name))
+            return &values[i];
+        if (!values[i].size && !empty)
+            empty = &values[i];
+    }
+    stage_require(empty, "too many saved values");
+    strcpy(empty->name, name);
+    return empty;
+}
+
+bool os_save(const char *name, const void *data, size_t size)
+{
+    stage_require(size <= VALUE_MAX, "a value has at most 1024 bytes");
+    struct value *v = value(name);
+    memcpy(v->data, data, size);
+    v->size = size;
+    return true;
+}
+
+size_t os_load(const char *name, void *data, size_t size)
+{
+    const struct value *v = value(name);
+    memcpy(data, v->data, v->size < size ? v->size : size);
+    return v->size;
+}
+
+static os_card_t home_card;
+static char card_text[3][128];
+static bool has_card;
+
+static const char *keep(char *to, const char *text)
+{
+    if (!text)
+        return NULL;
+    snprintf(to, sizeof card_text[0], "%s", text);
+    return to;
+}
+
+void os_card(const os_card_t *card)
+{
+    has_card = card;
+    if (!card)
+        return;
+    stage_require(card->title && card->line, "a card needs two lines of text");
+    home_card = *card;
+    home_card.title = keep(card_text[0], card->title);
+    home_card.line = keep(card_text[1], card->line);
+    home_card.alert = keep(card_text[2], card->alert);
+}
+
+const os_card_t *stage_home_card(void)
+{
+    return has_card ? &home_card : NULL;
+}
+
+void stage_forget(void)
+{
+    memset(values, 0, sizeof values);
+    has_card = false;
+}

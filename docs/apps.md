@@ -1,6 +1,81 @@
 # Apps and sources
 
-This is the plan. The package format is not final.
+Writing an app works today, on a computer. Packages and sources are the plan, and their format is not final.
+
+## Writing an app
+
+An app includes [`cardos.h`](../sdk/include/cardos.h) and fills in one table. This one counts how often Enter is pressed:
+
+```c
+#include <stdio.h>
+#include <string.h>
+
+#include "cardos.h"
+
+typedef struct {
+    int count;
+} counter_t;
+
+static void open(void *app, int64_t now)
+{
+    counter_t *c = app;
+    (void)now;
+    os_load("count", &c->count, sizeof c->count);
+}
+
+static void close(void *app)
+{
+    counter_t *c = app;
+    os_save("count", &c->count, sizeof c->count);
+}
+
+static bool key(void *app, const os_key_t *key, int64_t now)
+{
+    counter_t *c = app;
+    (void)now;
+    if (key->code != OS_KEY_ENTER)
+        return false;
+    c->count += key->kind == OS_PRESS;
+    return true;
+}
+
+static int64_t draw(void *app, gfx_surface_t *s, int64_t now)
+{
+    counter_t *c = app;
+    char text[16];
+    (void)now;
+    snprintf(text, sizeof text, "%d", c->count);
+    gfx_clear(s, gfx_rgb(0x10, 0x3A, 0x2A));
+    gfx_number_style_t style = {GFX_FX(72), GFX_CENTER, false, {0xFFFF, 255}};
+    gfx_number(s, GFX_FX(120), GFX_FX(90), text, &style);
+    return OS_NEVER;
+}
+
+const os_app_t app_counter = {CARDOS_API, sizeof(counter_t), open, close, key, draw};
+```
+
+- **State lives in the app's memory.** The system clears it, passes it to every function and takes it back. An app has no global variables that change, and it does not call `malloc`.
+- **The picture stays.** `draw()` finds what it drew last time, so it can draw only the part that changed. It returns when it wants to draw next, and the device rests until then.
+- **Movement follows the time.** Compute positions from `now`. An animation then has the same speed when a frame is late.
+- **Esc leaves.** Return `false` for keys the app has no use for. When it has several screens, Esc goes back one, and from the first one it leaves.
+- **Save as you go.** Leaving an app closes it. The next time it should be where it was.
+- From the C library an app can use `string.h`, `math.h`, `snprintf`, and the number, sorting and searching functions of `stdlib.h`. Memory, files, time and random numbers come from the system.
+
+Colours and the layout are up to the app. Text is at least 12 px high, and the bottom row of the surface is never visible. [design.md](design.md) says how the system looks and why.
+
+## Testing an app
+
+[`tools/stage`](../tools/stage/stage.h) plays the system on a computer. A test opens the app, presses keys, lets time pass and compares the screen with approved pictures:
+
+```c
+stage_open(&app_counter);
+stage_press(OS_KEY_ENTER, 0);
+CHECK(stage_picture("one"));
+```
+
+`make build/host/app_<name>` builds the test in `apps/<name>/test.c`, and `make test` runs all of them. A new or changed picture goes to `build/pictures/`. If it is right, copy it to `apps/<name>/pictures/`.
+
+[`apps/level`](../apps/level) is a complete small app to start from.
 
 ## Sources
 

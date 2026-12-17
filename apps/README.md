@@ -1,3 +1,9 @@
 # Official apps
 
-Each app has its own folder here. There are none yet. [Apps and sources](../docs/apps.md) describes how they are packaged and installed.
+Each app has its own folder: `app.c`, a test and the approved pictures. They use [`cardos.h`](../sdk/include/cardos.h) and nothing else, like everyone's apps. [Writing an app](../docs/apps.md#writing-an-app) explains how that works.
+
+They run in tests on a computer. The device cannot open them yet.
+
+| App | |
+| --- | --- |
+| [`level`](level) | A spirit level, on an edge or lying down |

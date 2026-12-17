@@ -1,0 +1,42 @@
+/* A stand-in for the system that runs an app on a computer, for tests. It implements cardos.h.
+ *
+ * Time stands still except in the calls below, so a test always gives the same pictures. The app
+ * gets exactly the memory it asks for, and the sanitizers notice when it goes beyond. The card is
+ * empty when the test starts. Saved values stay until stage_forget(). */
+#pragma once
+
+#include "cardos.h"
+
+void stage_open(const os_app_t *app);
+void stage_close(void);
+bool stage_is_open(void); /* Esc closes an app that has no use for it. */
+
+/* Lets time pass. The app draws when it has asked to, at most once per refresh of the panel. */
+void stage_wait(int ms);
+
+/* Presses and releases a key, and draws. `held` are keys like OS_SHIFT that are down as well. */
+void stage_press(unsigned code, unsigned held);
+void stage_hold(unsigned code, int ms); /* Repeats like the real keyboard. */
+void stage_type(const char *text);      /* One key per character, \n for Enter. */
+
+/* True when the screen looks exactly like <folder of the app>/pictures/<name>.png. If not, the new
+ * picture is in build/pictures. */
+bool stage_picture(const char *name);
+
+/* The world around the app. At first it is 14:05 on Thursday, 17 December 2026, in Warsaw, and the
+ * device lies flat on a table. NULL: the time is not known, the sensor does not answer. */
+void stage_time(const os_time_t *time);
+void stage_tilt(const os_tilt_t *tilt);
+void stage_random(uint32_t seed);
+void stage_card_in(bool in);
+void stage_card_space(uint32_t free_kb);
+void stage_file(const char *path,
+                const char *text); /* Puts a file on the card, with its folders. */
+void stage_forget(void);           /* Saved values and the card on the home screen. */
+
+/* What the app did. */
+const char *stage_file_text(const char *path); /* NULL when there is no such file. */
+const os_card_t *stage_home_card(void);        /* NULL when there is none. */
+unsigned stage_tone(void);  /* The last tone in Hz, 0 for none. Asking clears it. */
+unsigned stage_drawn(void); /* How often it has drawn since it opened. */
+bool stage_typing(void);

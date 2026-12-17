@@ -24,6 +24,12 @@ Both are under the SIL Open Font License 1.1. The licences are in [`LICENSES/`](
 | `font_mono_13.c` | Atkinson Hyperlegible Mono 500, 8 px per character | Latin |
 | `latin.c` | The table of code points shared by the Latin fonts | |
 
+`digits.py` makes `digits.c`, the outlines of the digits behind `gfx_number`, for numbers of any size. It reads the same Inter file and needs fontTools instead of Pillow:
+
+```sh
+python3 tools/font/digits.py InterVariable.ttf
+```
+
 Latin is printable ASCII, Latin-1, Latin Extended-A, the Romanian letters with a comma below, dashes, typographic quotes, bullet, ellipsis, euro, minus and four arrows: 341 characters and a replacement box. The tool checks that Polish, Czech, Hungarian, Turkish and Romanian are complete. Characters a font does not have, and all others, are drawn as the box.
 
 Glyphs are rendered the way the design kit renders text: whole-pixel positions, hinted whole-pixel advances and no kerning. Weight and optical size are set as in the kit, optical size equal to the size below 30 px and 32 from there. The format is described in `components/gfx/include/gfx/font.h`.

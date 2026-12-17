@@ -1,0 +1,348 @@
+/* The microSD card of the stage. It lives in memory, so every test starts with an empty one. */
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "stage/internal.h"
+#include "stage/stage.h"
+
+enum { NODES = 256, PATH_MAX_ = 300, OPEN_MAX_ = 4 };
+
+static struct node {
+    char path[PATH_MAX_]; /* Empty when the place is free. */
+    bool folder;
+    uint8_t *data;
+    size_t size;
+} nodes[NODES];
+
+struct os_file {
+    struct node *node;
+    size_t at;
+    bool writes;
+};
+
+struct os_folder {
+    char path[PATH_MAX_];
+    int next;
+};
+
+static bool card_in = true;
+static uint64_t room = 1u << 30;
+static int open_now;
+static os_error_t error;
+
+static bool result(os_error_t e)
+{
+    error = e;
+    return e == OS_OK;
+}
+
+os_error_t os_error(void)
+{
+    return error;
+}
+
+static struct node *find(const char *path)
+{
+    for (int i = 0; i < NODES; i++)
+        if (*path && !strcmp(nodes[i].path, path))
+            return &nodes[i];
+    return NULL;
+}
+
+/* Length of the path of the folder that `path` is in, without the last slash. */
+static size_t parent(const char *path)
+{
+    return (size_t)(strrchr(path, '/') - path);
+}
+
+static bool in_folder(const struct node *n, const char *folder)
+{
+    size_t length = strlen(folder);
+    length = length == 1 ? 0 : length;
+    return *n->path && parent(n->path) == length && !strncmp(n->path, folder, length);
+}
+
+static bool folder_exists(const char *path, size_t length)
+{
+    char name[PATH_MAX_] = "";
+    if (length <= 1)
+        return true;
+    memcpy(name, path, length);
+    const struct node *n = find(name);
+    return n && n->folder;
+}
+
+static bool usable(const char *path)
+{
+    size_t length = strlen(path);
+    stage_require(path[0] == '/' && length < PATH_MAX_,
+                  "a path starts with / and has at most 299 bytes");
+    stage_require(!strstr(path, "//") && !strstr(path, "/../"),
+                  "a path has no empty parts and no ..");
+    stage_require(length == 1 || path[length - 1] != '/', "a path does not end with /");
+    return result(card_in ? OS_OK : OS_NO_CARD);
+}
+
+static struct node *add(const char *path, bool folder)
+{
+    stage_require(strpbrk(strrchr(path, '/') + 1, "\\:*?\"<>|") == NULL,
+                  "the card cannot store this name");
+    for (int i = 0; i < NODES; i++) {
+        if (!*nodes[i].path) {
+            strcpy(nodes[i].path, path);
+            nodes[i].folder = folder;
+            return &nodes[i];
+        }
+    }
+    stage_require(false, "too many files for the stage");
+    return NULL;
+}
+
+static void empty(struct node *n)
+{
+    room += n->size;
+    free(n->data);
+    n->data = NULL;
+    n->size = 0;
+}
+
+static bool put(struct node *n, size_t at, const void *data, size_t size)
+{
+    size_t end = at + size, more = end > n->size ? end - n->size : 0;
+    if (more > room)
+        return result(OS_FULL);
+    if (more) {
+        n->data = realloc(n->data, end);
+        stage_require(n->data, "no memory");
+        memset(n->data + n->size, 0, more);
+        n->size = end;
+        room -= more;
+    }
+    if (size)
+        memcpy(n->data + at, data, size);
+    return result(OS_OK);
+}
+
+void stage_card_in(bool in)
+{
+    card_in = in;
+}
+
+void stage_card_space(uint32_t free_kb)
+{
+    room = (uint64_t)free_kb * 1024;
+}
+
+void stage_file(const char *path, const char *text)
+{
+    char name[PATH_MAX_] = "";
+    usable(path);
+    for (size_t i = 1; path[i]; i++) {
+        if (path[i] != '/')
+            continue;
+        memcpy(name, path, i);
+        if (!find(name))
+            add(name, true);
+    }
+    struct node *n = find(path);
+    n = n ? n : add(path, false);
+    empty(n);
+    stage_require(put(n, 0, text, strlen(text)), "the card of the stage is full");
+}
+
+const char *stage_file_text(const char *path)
+{
+    static char text[4096];
+    const struct node *n = find(path);
+    if (!n || n->folder)
+        return NULL;
+    stage_require(n->size < sizeof text, "the file is too long to compare as text");
+    if (n->size)
+        memcpy(text, n->data, n->size);
+    text[n->size] = 0;
+    return text;
+}
+
+static bool take_place(void)
+{
+    if (open_now == OPEN_MAX_)
+        return result(OS_FULL);
+    open_now++;
+    return true;
+}
+
+os_file_t *os_open(const char *path, os_mode_t mode)
+{
+    if (!usable(path))
+        return NULL;
+    struct node *n = find(path);
+    if (!n && (mode == OS_READ || !folder_exists(path, parent(path)))) {
+        result(OS_NOT_FOUND);
+        return NULL;
+    }
+    if (n && n->folder) {
+        result(OS_FAILED);
+        return NULL;
+    }
+    if (!take_place())
+        return NULL;
+    n = n ? n : add(path, false);
+    if (mode == OS_WRITE)
+        empty(n);
+    os_file_t *file = malloc(sizeof *file);
+    stage_require(file, "no memory");
+    *file = (os_file_t){n, mode == OS_APPEND ? n->size : 0, mode != OS_READ};
+    return file;
+}
+
+size_t os_read(os_file_t *file, void *data, size_t size)
+{
+    size_t left = file->at < file->node->size ? file->node->size - file->at : 0;
+    size_t n = size < left ? size : left;
+    if (!result(card_in ? file->writes ? OS_FAILED : OS_OK : OS_NO_CARD) || !n)
+        return 0;
+    memcpy(data, file->node->data + file->at, n);
+    file->at += n;
+    return n;
+}
+
+bool os_write(os_file_t *file, const void *data, size_t size)
+{
+    if (!result(card_in ? file->writes ? OS_OK : OS_FAILED : OS_NO_CARD) ||
+        !put(file->node, file->at, data, size))
+        return false;
+    file->at += size;
+    return true;
+}
+
+bool os_seek(os_file_t *file, uint32_t position)
+{
+    file->at = position;
+    return result(card_in ? OS_OK : OS_NO_CARD);
+}
+
+bool os_close(os_file_t *file)
+{
+    bool ok = card_in || !file->writes;
+    free(file);
+    open_now--;
+    return result(ok ? OS_OK : OS_NO_CARD);
+}
+
+static void describe(const struct node *n, os_entry_t *entry)
+{
+    memset(entry, 0, sizeof *entry);
+    snprintf(entry->name, sizeof entry->name, "%s", strrchr(n->path, '/') + 1);
+    entry->folder = n->folder;
+    entry->size = (uint32_t)n->size;
+    entry->changed = 1797512700; /* Always the moment the stage starts with. */
+}
+
+os_folder_t *os_folder_open(const char *path)
+{
+    if (!usable(path))
+        return NULL;
+    if (!folder_exists(path, strlen(path))) {
+        result(OS_NOT_FOUND);
+        return NULL;
+    }
+    if (!take_place())
+        return NULL;
+    os_folder_t *folder = malloc(sizeof *folder);
+    stage_require(folder, "no memory");
+    strcpy(folder->path, path);
+    folder->next = NODES;
+    return folder;
+}
+
+/* From the newest to the oldest, so that an app that forgets to sort is noticed. */
+bool os_folder_next(os_folder_t *folder, os_entry_t *entry)
+{
+    if (!result(card_in ? OS_OK : OS_NO_CARD))
+        return false;
+    while (folder->next > 0) {
+        const struct node *n = &nodes[--folder->next];
+        if (in_folder(n, folder->path)) {
+            describe(n, entry);
+            return true;
+        }
+    }
+    return false;
+}
+
+void os_folder_close(os_folder_t *folder)
+{
+    free(folder);
+    open_now--;
+}
+
+bool os_look(const char *path, os_entry_t *entry)
+{
+    if (!usable(path))
+        return false;
+    const struct node *n = find(path);
+    if (!n)
+        return result(OS_NOT_FOUND);
+    describe(n, entry);
+    return true;
+}
+
+bool os_make_folder(const char *path)
+{
+    if (!usable(path))
+        return false;
+    if (find(path) || !path[1])
+        return result(OS_EXISTS);
+    if (!folder_exists(path, parent(path)))
+        return result(OS_NOT_FOUND);
+    add(path, true);
+    return true;
+}
+
+bool os_rename(const char *from, const char *to)
+{
+    if (!usable(from) || !usable(to))
+        return false;
+    size_t old = strlen(from), new = strlen(to);
+    if (!find(from) || !folder_exists(to, parent(to)))
+        return result(OS_NOT_FOUND);
+    if (find(to))
+        return result(OS_EXISTS);
+    if (!strncmp(to, from, old) && to[old] == '/')
+        return result(OS_FAILED);
+    for (int i = 0; i < NODES; i++) {
+        char *path = nodes[i].path, rest[PATH_MAX_];
+        if (strncmp(path, from, old) || (path[old] && path[old] != '/'))
+            continue;
+        strcpy(rest, path + old);
+        stage_require(new + strlen(rest) < PATH_MAX_, "the new path is too long");
+        memcpy(path, to, new);
+        strcpy(path + new, rest);
+    }
+    return true;
+}
+
+bool os_remove(const char *path)
+{
+    if (!usable(path))
+        return false;
+    struct node *n = find(path);
+    if (!n)
+        return result(OS_NOT_FOUND);
+    for (int i = 0; n->folder && i < NODES; i++)
+        if (in_folder(&nodes[i], path))
+            return result(OS_FAILED);
+    empty(n);
+    memset(n, 0, sizeof *n);
+    return true;
+}
+
+bool os_space(uint32_t *free_kb, uint32_t *total_kb)
+{
+    if (!result(card_in ? OS_OK : OS_NO_CARD))
+        return false;
+    *free_kb = (uint32_t)(room / 1024);
+    *total_kb = 64u << 20;
+    return true;
+}

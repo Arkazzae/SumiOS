@@ -14,7 +14,7 @@ For anything larger than a fix, open an issue first. It is no fun to finish some
 
 ## Building
 
-Drawing code and its tests run on a computer. You need `make` and a C compiler, nothing else.
+Drawing code, apps and their tests run on a computer. You need `make` and a C compiler, nothing else.
 
 ```sh
 make test

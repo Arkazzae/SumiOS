@@ -1,0 +1,68 @@
+/* Files on the microSD card. Paths start at the root of the card: "/notes/weekend.txt". Names are
+ * UTF-8.
+ *
+ * Reading a few kilobytes takes milliseconds, so larger work is split between several calls of
+ * draw(). An app can have four files or folders open at a time. */
+#pragma once
+
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+
+/* Why the last call failed. */
+typedef enum {
+    OS_OK,
+    OS_NO_CARD,
+    OS_NOT_FOUND,
+    OS_EXISTS,
+    OS_FULL,   /* No space, or too many files open. */
+    OS_FAILED, /* Anything else. */
+} os_error_t;
+
+os_error_t os_error(void);
+
+typedef struct os_file os_file_t;
+
+typedef enum {
+    OS_READ,
+    OS_WRITE,  /* Creates the file or empties it. */
+    OS_APPEND, /* Creates the file or goes on at its end. */
+} os_mode_t;
+
+/* NULL on failure. */
+os_file_t *os_open(const char *path, os_mode_t mode);
+
+/* How many bytes were read. Less than `size` at the end of the file and on failure. */
+size_t os_read(os_file_t *file, void *data, size_t size);
+
+/* True when all of it was written. */
+bool os_write(os_file_t *file, const void *data, size_t size);
+
+bool os_seek(os_file_t *file, uint32_t position);
+
+/* True when everything has arrived on the card. */
+bool os_close(os_file_t *file);
+
+typedef struct os_folder os_folder_t;
+
+enum { OS_NAME_MAX = 255 };
+
+typedef struct {
+    char name[OS_NAME_MAX + 1];
+    bool folder;
+    uint32_t size;
+    uint32_t changed; /* Seconds since 1970, 0 if not known. */
+} os_entry_t;
+
+/* Entries come in no particular order, without "." and "..". */
+os_folder_t *os_folder_open(const char *path);
+bool os_folder_next(os_folder_t *folder, os_entry_t *entry);
+void os_folder_close(os_folder_t *folder);
+
+bool os_look(const char *path, os_entry_t *entry);
+bool os_make_folder(const char *path);
+bool os_rename(const char *from, const char *to);
+bool os_remove(const char *path); /* A file or an empty folder. */
+
+/* Kilobytes on the card. */
+bool os_space(uint32_t *free_kb, uint32_t *total_kb);

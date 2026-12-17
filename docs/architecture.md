@@ -26,9 +26,9 @@ CardOS is written in C on ESP-IDF 6.1, Espressif's SDK. FreeRTOS, Wi-Fi, Bluetoo
 
 The system contains the launcher, search, settings and the store. Everything else is an app, installed separately. [apps.md](apps.md) describes packages and sources.
 
-- An app is a table of functions: open, close, event and draw. The system passes it a second table with everything it may call.
+- An app is a table of functions: open, close, key and draw. What it may call is in [`sdk/include/`](../sdk/include), and [apps.md](apps.md#writing-an-app) shows how it fits together.
 - Official apps use the same interface as everyone else's, with no shortcuts into the system. If the interface is not good enough for them, it gets fixed.
-- An app gets a block of memory when it opens, and the system takes the whole block back when it closes.
+- An app gets a block of memory when it opens, and the system takes the whole block back when it closes. All its state lives there: an app has constants, but no global variables that change.
 - An app owns the screen and may use any colour. System dialogs appear on a separate layer above it.
 - Work that has to outlive the app, such as music playback, belongs to a system service.
 - An app can leave a live card on the home screen. It is plain data: a picture, two lines, one or two hues, and a start and end time. The system draws it and counts the time, so a timer or a rain warning needs no running app. The card disappears at its end time.
@@ -40,15 +40,17 @@ App code runs in its own task below input in priority, so a stuck app cannot blo
 
 The device has no extra RAM. Espressif's figures minus the display leave 90 KB with default Wi-Fi buffers and about 180 KB with the smallest ones, before the system's own needs. Code therefore has to run directly from flash, as the system's own code does.
 
-**Every app is built for the same fixed addresses.** Only one app is open at a time, so they can all use one window for code and constants and one small window in RAM for global variables.
+**Every app is built for the same fixed addresses.** Only one app is open at a time, so they can all use one window for code and constants.
 
 1. Opening an app maps its flash pages into the code window. Nothing is copied and nothing is written to flash.
-2. The starting values of its global variables are copied into the RAM window, and the rest of that window is cleared.
-3. Its stack and heap come from a block that is allocated when it opens and returned when it closes.
+2. Its stack and the memory for its state are allocated when it opens and returned when it closes.
+3. Calls into the system go through tables of functions. Where they are is written at one fixed address, so a system update can move everything else.
 
-The two addresses are part of the app interface, so a system update cannot move them and an installed app never has to be rebuilt or relocated. Flash is mapped in pages of 64 KB, which gives room for 30 to 60 apps.
+These addresses are part of the app interface, so an installed app never has to be rebuilt or relocated. Flash is mapped in pages of 64 KB, which gives room for 30 to 60 apps.
 
-We found no firmware that ships this on the ESP32-S3, so it was tested on the device before anything depends on it, with code at `0x43000000`, its constants at `0x3D000000` and 16 KB of variables below `0x3FCE9000`. Everything worked ([hardware.md](hardware.md#10-measured-on-a-device)): the test app uses its strings, constants and variables, calls the system and is called by it, and runs exactly as fast as the same code inside the system. A stuck app was stopped 50 times out of 50 without losing a byte of memory, and a crash names the line in the app.
+We found no firmware that ships this on the ESP32-S3, so it was tested on the device before anything depends on it, with code at `0x43000000`, its constants at `0x3D000000` and 16 KB of global variables at a fixed place in RAM. Everything worked ([hardware.md](hardware.md#10-measured-on-a-device)): the test app uses its strings, constants and variables, calls the system and is called by it, and runs exactly as fast as the same code inside the system. A stuck app was stopped 50 times out of 50 without losing a byte of memory, and a crash names the line in the app.
+
+The window for global variables worked too, but apps do without it. It would take 16 KB from the system at all times, for something a structure in the app's own memory does as well.
 
 The test is [`tests/device/window`](../tests/device/window). Three rules follow from it:
 
