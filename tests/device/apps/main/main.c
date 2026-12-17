@@ -49,7 +49,8 @@ static void start(void)
         list[i] = (ui_app_t){p->name, p->icon ? &icons[i] : NULL};
     }
     list[c->count] = (ui_app_t){"Settings", &gfx_icon_settings};
-    config = (shell_config_t){list, c->count + 1, c->count, "test"};
+    config = (shell_config_t){
+        .apps = list, .count = c->count + 1, .settings = c->count, .version = "test"};
     screen_start(&config);
 }
 

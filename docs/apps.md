@@ -74,7 +74,7 @@ const os_track_t stations[] = {
 os_play(stations, 2, 0);
 ```
 
-`os_playing` says what plays, `os_pause`, `os_step`, `os_play_seek` and `os_stop` change it, and all of them work only on the app's own list. A picture is 96 x 96 pixels in 16 colours, 4,640 bytes, constant in the app. Without one the system draws the first letter of the title on `colour`. Sound starts only from `os_play`: never by itself when an app opens. On the device every list is still refused, because the player is not built there yet.
+`os_playing` says what plays, `os_pause`, `os_step`, `os_play_seek` and `os_stop` change it, and all of them work only on the app's own list. A picture is 96 x 96 pixels in 16 colours, 4,640 bytes, constant in the app. Without one the system draws the first letter of the title on `colour`. Sound starts only from `os_play`: never by itself when an app opens.
 
 Colours and the layout are up to the app. Text is at least 12 px high, and the bottom row of the surface is never visible. [design.md](design.md) says how the system looks and why.
 
