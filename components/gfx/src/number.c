@@ -2,6 +2,8 @@
 
 #include <string.h>
 
+#include "gfx/digits.h"
+
 enum {
     EM = 280,
     BASELINE = 212,

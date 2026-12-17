@@ -50,7 +50,7 @@ def main():
     em = font["head"].unitsPerEm
     glyphs, names, metrics = font.getGlyphSet(), font.getBestCmap(), font["hmtx"].metrics
     lines = ["/* The digits of Inter as outlines. Made by tools/font/digits.py. Licence: Inter-OFL.txt. */",
-             '#include "gfx/number.h"', ""]
+             '#include "gfx/digits.h"', ""]
     rows, total = [], 0
     for c in CHARS:
         name = names[ord(c)]

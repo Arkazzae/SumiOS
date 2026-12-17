@@ -3,6 +3,7 @@
 
 #include "gfx/color.h"
 #include "gfx/shape.h"
+#include "gfx/span.h"
 #include "test.h"
 
 #define PI 3.14159265358979323846

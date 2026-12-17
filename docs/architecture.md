@@ -45,7 +45,7 @@ The device has no extra RAM. Espressif's figures minus the display leave 90 KB w
 
 1. Opening an app maps its flash pages into the code window. Nothing is copied and nothing is written to flash.
 2. Its stack and the memory for its state are allocated when it opens and returned when it closes.
-3. Calls into the system go through tables of functions. Where they are is written at one fixed address, so a system update can move everything else.
+3. Calls into the system go through one table of functions. Where it is is written at a fixed address, so a system update can move everything else.
 
 These addresses are part of the app interface, so an installed app never has to be rebuilt or relocated. Flash is mapped in pages of 64 KB, which gives room for 30 to 60 apps.
 
@@ -57,7 +57,7 @@ The test is [`tests/device/window`](../tests/device/window). Three rules follow 
 
 - **Mapping an app clears the cache for its constants.** The SDK does that only for code. Without it, an updated app still saw a fifth of the old version.
 - **Flash is erased in small steps.** Nothing that runs from flash moves meanwhile, on either core: 16 ms for 4 KB, 43 ms for 64 KB.
-- **An app may compute for at most 5 s without a pause.** Then the watchdog takes it for stuck.
+- **An app may compute for at most 3 s without a pause.** Then the system asks whether to close it.
 
 **Stopping an app.** Every call into the system marks the app as being inside it. A stuck app is stopped only while it is outside, because then it cannot hold anything the system needs. Otherwise the device restarts. The system keeps a list of the files, timers and connections an app has opened and closes them when it ends.
 

@@ -1,5 +1,5 @@
 /* The digits of Inter as outlines. Made by tools/font/digits.py. Licence: Inter-OFL.txt. */
-#include "gfx/number.h"
+#include "gfx/digits.h"
 
 static const uint8_t u30[105] = {
     65, 79, 215, 204, 55, 215, 37, 202, 19, 190, 10, 166, 0, 143, 0, 110,

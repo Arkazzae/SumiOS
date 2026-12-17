@@ -4,6 +4,7 @@
 
 #include "backdrop.h"
 #include "gfx/color.h"
+#include "gfx/span.h"
 #include "transpose.h"
 #include "word.h"
 

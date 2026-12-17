@@ -26,11 +26,12 @@ Before a major version is installed, the device lists the installed apps that wo
 
 The interface is one whole number. The system supports a range, from `api_min` to `api_max`, and an app states the one it was built for. The app runs when its number is in the range.
 
-- Functions are grouped into tables by subject. Each table starts with its size, new functions are added at its end, and the number goes up by one.
+- All functions are in one table, in the order of [`sdk/exports.h`](../sdk/exports.h). New ones are added at its end, and the number goes up by one.
+- A package also says how long a table it needs, counted by the tool that makes it. A forgotten number therefore cannot make an app jump to nowhere.
 - A structure only grows at its end. The system knows from the number an app was built for how much of it the app has.
 - An existing function never changes its meaning, arguments or place. A better version is a new function.
 - A correction that could break an app applies only to apps built for the new number.
-- The addresses an app is built for belong to the interface too.
+- The addresses in [`sdk/package.h`](../sdk/package.h) belong to the interface too.
 - `api_min` goes up only with a major system version.
 - An app outside the range stays installed and says what it needs: a newer CardOS or a newer version of itself.
 

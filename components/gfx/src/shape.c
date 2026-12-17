@@ -2,6 +2,8 @@
 
 #include <string.h>
 
+#include "gfx/span.h"
+
 /* Positions are in 1/256 px (gfx_fx_t). Areas are in 1/65536 px², so a fully covered pixel is
  * 65536. */
 

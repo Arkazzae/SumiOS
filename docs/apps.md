@@ -59,7 +59,7 @@ const os_app_t app_counter = {CARDOS_API, sizeof(counter_t), open, close, key, d
 - **Movement follows the time.** Compute positions from `now`. An animation then has the same speed when a frame is late.
 - **Esc leaves.** Return `false` for keys the app has no use for. When it has several screens, Esc goes back one, and from the first one it leaves.
 - **Save as you go.** Leaving an app closes it. The next time it should be where it was.
-- From the C library an app can use `string.h`, `math.h`, `snprintf`, and the number, sorting and searching functions of `stdlib.h`. Memory, files, time and random numbers come from the system.
+- From the C library an app can use `string.h`, `math.h`, `snprintf`, and the number, sorting and searching functions of `stdlib.h`. What comes from the system is listed in [`sdk/exports.h`](../sdk/exports.h), the rest is in the chip's ROM. Memory, files, time and random numbers come from the system.
 
 Colours and the layout are up to the app. Text is at least 12 px high, and the bottom row of the surface is never visible. [design.md](design.md) says how the system looks and why.
 

@@ -17,13 +17,3 @@ typedef struct {
 gfx_fx_t gfx_number(gfx_surface_t *s, gfx_fx_t x, gfx_fx_t y, const char *text,
                     const gfx_number_style_t *style);
 gfx_fx_t gfx_number_width(const char *text, gfx_fx_t size, bool steady);
-
-/* How the digits are stored. tools/font/digits.py makes them. */
-typedef struct {
-    gfx_icon_t outline; /* 280 units are the size of the type, the baseline is at 212. */
-    uint16_t character;
-    int16_t left, advance; /* In 1/4096 of the size. */
-} gfx_digit_t;
-
-enum { GFX_DIGITS = 18 };
-extern const gfx_digit_t gfx_digits[GFX_DIGITS];

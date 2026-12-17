@@ -1,0 +1,42 @@
+/* What an app looks like in flash, and where things are while it runs. The system, the packer and
+ * the stubs in front of an app share this file. From CardOS 1.0 on nothing here changes.
+ *
+ * A package is one file, and exactly that file is in flash: this header, the icon, the constants
+ * and the code. It starts at a multiple of OS_APP_PAGE. While the app is open its pages are mapped
+ * twice, once for code and once for data. */
+#pragma once
+
+#define OS_APP_PAGE 0x10000
+#define OS_APP_CODE 0x43000000 /* Where the file starts when code is fetched, */
+#define OS_APP_DATA 0x3D000000 /* and when data is read. */
+
+/* One word of RAM that holds the address of the system's table (os_table_t). The 16 bytes from here
+ * are never used for anything else. */
+#define OS_TABLE_AT 0x3FCE9700
+
+#ifndef __ASSEMBLER__
+#include <stdint.h>
+
+enum { OS_PACKAGE_MAGIC = 0x50504143 /* "CAPP" */, OS_PACKAGE_FORMAT = 1 };
+
+typedef struct {
+    uint32_t count;            /* Functions that follow. */
+    void (*functions[])(void); /* In the order of exports.h. */
+} os_table_t;
+
+typedef struct {
+    uint32_t magic;
+    uint16_t format;
+    uint16_t header;         /* Bytes of this structure. It can grow at its end. */
+    uint32_t size;           /* Bytes of the whole file. */
+    uint32_t crc;            /* CRC-32 of everything after this field. */
+    uint16_t api;            /* The app interface it was built for. */
+    uint16_t needs;          /* Functions the system's table must have at least. */
+    uint32_t app;            /* Address of the os_app_t, in the data window. */
+    uint32_t icon;           /* Offset of the icon in the file, 0 if it has none. See gfx/path.h. */
+    uint32_t code, code_end; /* Offsets of the code. */
+    char id[16];      /* Lower case letters, digits and -. Ends with a zero, like the others. */
+    char name[32];    /* UTF-8. */
+    char version[16]; /* "1.2.0" */
+} os_package_t;
+#endif

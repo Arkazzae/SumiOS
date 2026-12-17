@@ -1,4 +1,5 @@
 /* The stage itself, where a mistake would hide mistakes in every app. */
+#include <math.h>
 #include <string.h>
 
 #include "stage/stage.h"
@@ -91,8 +92,21 @@ static void test_card(void)
     CHECK(!os_open("/z/b.txt", OS_READ) && os_error() == OS_NO_CARD);
 }
 
+/* Every function that apps are promised exists. */
+static void test_exports(void)
+{
+#define EXPORT(name) (void (*)(void)) name,
+    static void (*const table[])(void) = {
+#include "../sdk/exports.h"
+    };
+    for (size_t i = 0; i < sizeof table / sizeof *table; i++)
+        for (size_t k = 0; k < i; k++)
+            CHECK(table[i] != table[k]);
+}
+
 int main(void)
 {
+    test_exports();
     test_card();
     test_life();
     TEST_END();

@@ -12,7 +12,7 @@
 #include "ui/spring.h"
 
 enum {
-    SHELL_APPS_MAX = 32,
+    SHELL_APPS_MAX = 64,  /* More than the pages for apps in flash. */
     SHELL_ROWS = 4,       /* Brightness, time, battery, version. */
     SHELL_TYPED_MAX = 20, /* Bytes of typed text. More do not fit the field. */
     SHELL_TIME_UNKNOWN = -1,

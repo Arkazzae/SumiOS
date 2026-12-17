@@ -1,6 +1,7 @@
 #include <string.h>
 
 #include "gfx/color.h"
+#include "gfx/span.h"
 #include "gfx/stream.h"
 #include "test.h"
 
