@@ -34,3 +34,13 @@ CONFIG_BOOTLOADER_LOG_LEVEL_WARN=y
 
 # A stuck app starves the idle task of core 1. The screen task reports to the watchdog instead.
 CONFIG_ESP_TASK_WDT_CHECK_IDLE_TASK_CPU1=n
+
+# Files on the microSD card: long names in UTF-8, one volume, and buffers of one 512-byte sector
+# inside the structures, so that opening a file allocates nothing. The name buffer of a call is on
+# the caller's stack instead of the heap. Six locks: an app's four, and two for checking a rename.
+CONFIG_FATFS_VOLUME_COUNT=1
+CONFIG_FATFS_LFN_STACK=y
+CONFIG_FATFS_API_ENCODING_UTF_8=y
+# CONFIG_FATFS_USE_DYN_BUFFERS is not set
+CONFIG_WL_SECTOR_SIZE_512=y
+CONFIG_FATFS_FS_LOCK=6

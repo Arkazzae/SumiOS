@@ -38,6 +38,7 @@ Some things can only be tested on a device:
 - `python tests/device/window/run.py <port>` runs an app straight from flash, then replaces it, stops it and lets it crash.
 - `python tests/device/radio/run.py <port>` measures what Wi-Fi and Bluetooth cost in memory and time.
 - `python tests/device/apps/run.py <port>` installs test apps, opens and closes them 100 times, measures them, and checks broken packages, stuck apps and crashes.
+- `python tests/device/services/run.py <port>` checks files, sound and the motion sensor. It needs a microSD card and works only in its folder `cardos-test`, which it removes.
 
 ## Code
 

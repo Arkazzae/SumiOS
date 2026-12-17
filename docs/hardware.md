@@ -556,3 +556,26 @@ One Cardputer ADV, December 2026, ESP-IDF 6.1.1, SPI2 through the GPIO matrix, w
 | Calling the system from an app | 1000 calls of `gfx_grey` take 36,230 cycles from the system, 35,087 to 36,126 from an app straight through the table and 69,719 to 71,249 through the stub. The stub costs 34 to 36 cycles a call, depending on where the code lies |
 | An app that computes forever | The dialog comes after 3.0 to 3.1 s. Closing it worked 5 times out of 5 and lost no memory |
 | Launcher before and after apps could run | 59.25 and 59.50 frames per second both times. Sending a frame took 13.1 ms before and 13.5 ms after, with 12 apps in the launcher before and 6 after |
+
+### 10.1 microSD card, sound and motion sensor
+
+The same device, one 32 GB card (SDHC, FAT32), SPI3 through the GPIO matrix at 20 MHz, through the app interface (`tests/device/services`).
+
+| Question | Result |
+|---|---|
+| Card, first call of an app | 68 to 80 ms, card start and mount. 5.6 KB taken until the app ends, 384 bytes of it only once per start of the device |
+| Card, missing | A call that finds no card returns `OS_NO_CARD` after 23 ms. The next search waits 0.5 s, calls in between return at once |
+| Card, gone while a file is read | The read fails after 1 ms, the card is found again 67 ms after it is back |
+| Card, gone while a file is written | With 100 bytes in the file's buffer, the next write fails after 1 ms and `os_close` reports the file as not saved. Simulated by holding chip select high, so a card that answers but stalls was not produced: each command then waits up to 1 s |
+| High speed (CMD6, then 26.7 MHz) | The switch was accepted, but the card's next answer (`SEND_CSD`) came back malformed. After that the card ignored every command, CMD0 included, across restarts of the ESP32, until it was taken out and put back. CardOS stays at 20 MHz in default mode, the fastest clock the GPIO matrix gives below the 25 MHz limit of that mode |
+| Reading 1 MB, raw sectors | 1.31 MB/s at 20 MHz, three times the same bytes |
+| Files, 1 MB in blocks of 512 B, 4 KB, 16 KB | Writing 308, 922, 1247 KB/s. Reading 716, 1350, 1559 KB/s. Every word checked |
+| Open and close a file | 2.3 ms in a folder with one entry, 25 ms in one with 500, which FAT searches from the start |
+| Folder of 500 entries | Listed in 54 ms. Creating them took 37 s, removing them 14 s |
+| Look up a path | 1.55 ms |
+| Free space | 0 ms, from the count FAT keeps |
+| ES8311 registers while a tone plays | `00`=80 `01`=B5 `0D`=02 `12`=00. `0D` reads 02 although 01 was written: the chip moves on to normal VMID by itself |
+| Tone heard | Recorded through the device's own microphone at volume 5: the power at the tone's frequency falls by 138 to 9175 times when it stops. The microphone gives only zeros for the first 0.4 s after it is switched on |
+| BMI270 without its program | Acceleration stays 0 and `INTERNAL_STATUS` 00. The 8 KB program is needed |
+| BMI270 program | 128 writes of 64 bytes, at most 1.6 ms each on the shared bus, 220 ms in all. The flag for new data (`STATUS` bit 7) stays 0 afterwards, the data registers do change |
+| Tilt, first call and later ones | 280 ms, then 0.3 ms |

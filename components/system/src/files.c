@@ -1,0 +1,355 @@
+/* Files on the microSD card, through the FAT code of the SDK.
+ *
+ * Everything lives in one block that is taken when an app first uses the card and given back when
+ * the card goes or the app ends. Without a card the block is not kept. A card that stops answering
+ * is let go at once: its files then fail with OS_NO_CARD, and the next call that names a path looks
+ * for a card again. */
+#include "cardos/files.h"
+
+#include "board/card.h"
+#include "diskio_impl.h"
+#include "diskio_sdmmc.h"
+#include "esp_heap_caps.h"
+#include "esp_timer.h"
+#include "fat.h"
+#include "ff.h"
+#include "system/services.h"
+
+/* Looking for a missing card takes 25 ms, so not at every call. */
+#define RETRY_US (500 * 1000LL)
+
+struct os_file {
+    FIL fil;
+};
+
+struct os_folder {
+    FF_DIR dir;
+};
+
+static struct volume {
+    FATFS fs;
+    sdmmc_card_t card;
+    bool started;
+    uint8_t used, folders; /* Bits of `places`. */
+    union {
+        struct os_file file;
+        struct os_folder folder;
+    } places[FILES_OPEN];
+} *volume;
+
+static int64_t retry_at;
+static os_error_t error;
+
+os_error_t os_error(void)
+{
+    return error;
+}
+
+static bool fail(os_error_t e)
+{
+    error = e;
+    return false;
+}
+
+static void tidy(void)
+{
+    if (volume && !volume->started && !volume->used) {
+        heap_caps_free(volume);
+        volume = NULL;
+    }
+}
+
+static void let_go(void)
+{
+    if (volume->started) {
+        f_mount(NULL, "", 0);
+        ff_diskio_register(0, NULL);
+        card_stop(&volume->card);
+        volume->started = false;
+    }
+    tidy();
+}
+
+static bool result(FRESULT r)
+{
+    switch (r) {
+    case FR_OK:
+        error = OS_OK;
+        return true;
+    case FR_DISK_ERR:
+    case FR_NOT_READY:
+        let_go();
+        return fail(OS_NO_CARD);
+    case FR_INVALID_OBJECT: /* Opened on a card that has gone since. */
+        return fail(OS_NO_CARD);
+    case FR_NO_FILE:
+    case FR_NO_PATH:
+        return fail(OS_NOT_FOUND);
+    case FR_EXIST:
+        return fail(OS_EXISTS);
+    default:
+        return fail(OS_FAILED);
+    }
+}
+
+/* A card that answers, with its file system mounted. */
+static bool ready(void)
+{
+    if (volume && volume->started) {
+        if (sdmmc_get_status(&volume->card) == ESP_OK)
+            return true;
+        let_go();
+    }
+    int64_t now = esp_timer_get_time();
+    if (now < retry_at)
+        return fail(OS_NO_CARD);
+    /* DMA can use the buffers in it. */
+    if (!volume && !(volume = heap_caps_calloc(1, sizeof *volume, MALLOC_CAP_DMA)))
+        return fail(OS_FAILED);
+    error = OS_NO_CARD;
+    if (card_start(&volume->card)) {
+        volume->started = true;
+        ff_diskio_register_sdmmc(0, &volume->card);
+        FRESULT r = f_mount(&volume->fs, "", 1);
+        if (r == FR_OK)
+            return true;
+        /* exFAT, which the SDK leaves out, or no file system at all. */
+        error = r == FR_NO_FILESYSTEM ? OS_FAILED : OS_NO_CARD;
+    }
+    retry_at = now + RETRY_US;
+    let_go();
+    return false;
+}
+
+/* The app is not stopped half way through a call. */
+static bool begin(const char *path)
+{
+    app_hold();
+    return path_usable(path) ? ready() : fail(OS_FAILED);
+}
+
+static bool end(bool ok)
+{
+    app_release();
+    return ok;
+}
+
+static int take(bool folder)
+{
+    int i = place_take(&volume->used);
+    if (i < 0)
+        fail(OS_FULL);
+    else if (folder)
+        volume->folders |= (uint8_t)(1u << i);
+    return i;
+}
+
+static void give(int i)
+{
+    volume->used &= (uint8_t) ~(1u << i);
+    volume->folders &= (uint8_t) ~(1u << i);
+    tidy();
+}
+
+/* Where an open file or folder is kept, -1 for anything else the app may pass. */
+static int place(const void *p, bool folder)
+{
+    uintptr_t at = (uintptr_t)p - (uintptr_t)(volume ? volume->places : 0);
+    int i = (int)(at / sizeof *volume->places);
+    if (!volume || at >= sizeof volume->places || at % sizeof *volume->places ||
+        !(volume->used >> i & 1) || (volume->folders >> i & 1) != folder) {
+        fail(OS_FAILED);
+        return -1;
+    }
+    return i;
+}
+
+os_file_t *os_open(const char *path, os_mode_t mode)
+{
+    static const BYTE modes[] = {FA_READ, FA_WRITE | FA_CREATE_ALWAYS, FA_WRITE | FA_OPEN_APPEND};
+    os_file_t *file = NULL;
+    int i;
+    if (begin(path) && (unsigned)mode < sizeof modes && (i = take(false)) >= 0) {
+        file = &volume->places[i].file;
+        if (!result(f_open(&file->fil, path, modes[mode]))) {
+            give(i);
+            file = NULL;
+        }
+    }
+    end(true);
+    return file;
+}
+
+size_t os_read(os_file_t *file, void *data, size_t size)
+{
+    UINT n = 0;
+    app_hold();
+    if (place(file, false) >= 0)
+        result(f_read(&file->fil, data, size, &n));
+    end(true);
+    return n;
+}
+
+bool os_write(os_file_t *file, const void *data, size_t size)
+{
+    UINT n = 0;
+    app_hold();
+    bool ok = place(file, false) >= 0 && result(f_write(&file->fil, data, size, &n)) &&
+              (n == size || fail(OS_FULL));
+    return end(ok);
+}
+
+/* Zeros up to `size`, so that a seek past the end does not uncover what the card held before. */
+static bool grow(FIL *f, FSIZE_t size)
+{
+    static const uint8_t zeros[512];
+    for (UINT n, done; f_size(f) < size;) {
+        n = size - f_size(f) < sizeof zeros ? (UINT)(size - f_size(f)) : sizeof zeros;
+        if (!result(f_write(f, zeros, n, &done)))
+            return false;
+        if (done < n)
+            return fail(OS_FULL);
+    }
+    return true;
+}
+
+bool os_seek(os_file_t *file, uint32_t position)
+{
+    app_hold();
+    bool ok = place(file, false) >= 0;
+    if (ok && position > f_size(&file->fil) && (file->fil.flag & FA_WRITE))
+        ok = result(f_lseek(&file->fil, f_size(&file->fil))) && grow(&file->fil, position);
+    else if (ok)
+        ok = result(f_lseek(&file->fil, position));
+    return end(ok);
+}
+
+bool os_close(os_file_t *file)
+{
+    app_hold();
+    int i = place(file, false);
+    bool ok = i >= 0 && result(f_close(&file->fil));
+    if (i >= 0)
+        give(i);
+    return end(ok);
+}
+
+static void describe(const FILINFO *info, os_entry_t *entry)
+{
+    strcpy(entry->name, info->fname);
+    entry->folder = info->fattrib & AM_DIR;
+    entry->size = info->fsize;
+    entry->changed = fat_seconds(info->fdate, info->ftime);
+}
+
+os_folder_t *os_folder_open(const char *path)
+{
+    os_folder_t *folder = NULL;
+    int i;
+    if (begin(path) && (i = take(true)) >= 0) {
+        folder = &volume->places[i].folder;
+        if (!result(f_opendir(&folder->dir, path))) {
+            give(i);
+            folder = NULL;
+        }
+    }
+    end(true);
+    return folder;
+}
+
+bool os_folder_next(os_folder_t *folder, os_entry_t *entry)
+{
+    FILINFO info;
+    app_hold();
+    bool ok = place(folder, true) >= 0 && result(f_readdir(&folder->dir, &info)) && info.fname[0];
+    if (ok)
+        describe(&info, entry);
+    return end(ok);
+}
+
+void os_folder_close(os_folder_t *folder)
+{
+    app_hold();
+    int i = place(folder, true);
+    if (i >= 0) {
+        f_closedir(&folder->dir);
+        give(i);
+    }
+    app_release();
+}
+
+bool os_look(const char *path, os_entry_t *entry)
+{
+    FILINFO info;
+    bool ok = begin(path) && result(f_stat(path, &info));
+    if (ok)
+        describe(&info, entry);
+    return end(ok);
+}
+
+bool os_make_folder(const char *path)
+{
+    return end(begin(path) && (path[1] || fail(OS_EXISTS)) && result(f_mkdir(path)));
+}
+
+/* Whether `to` lies in the folder `from`, also when it is written in other letter case. The SDK
+ * would move the folder into itself and cut it off from the card. */
+static bool inside(const char *from, const char *to)
+{
+    size_t n = strlen(from);
+    char parent[OS_PATH_MAX + 1];
+    FF_DIR a, b;
+    if (strlen(to) <= n || to[n] != '/' || f_opendir(&a, from) != FR_OK)
+        return false;
+    memcpy(parent, to, n);
+    parent[n] = 0;
+    bool same = f_opendir(&b, parent) == FR_OK;
+    if (same) {
+        same = a.obj.sclust == b.obj.sclust;
+        f_closedir(&b);
+    }
+    f_closedir(&a);
+    return same;
+}
+
+bool os_rename(const char *from, const char *to)
+{
+    bool ok = begin(from) && (path_usable(to) || fail(OS_FAILED)) &&
+              (!inside(from, to) || fail(OS_FAILED)) && result(f_rename(from, to));
+    return end(ok);
+}
+
+bool os_remove(const char *path)
+{
+    return end(begin(path) && result(f_unlink(path)));
+}
+
+bool os_space(uint32_t *free_kb, uint32_t *total_kb)
+{
+    FATFS *fs;
+    DWORD clusters;
+    bool ok = begin("/") && result(f_getfree("", &clusters, &fs));
+    if (ok) {
+        /* Sectors of 512 bytes, so a cluster has csize / 2 KB. */
+        *free_kb = (uint32_t)((uint64_t)clusters * fs->csize / 2);
+        *total_kb = (uint32_t)((uint64_t)(fs->n_fatent - 2) * fs->csize / 2);
+    }
+    return end(ok);
+}
+
+void files_end(void)
+{
+    if (!volume)
+        return;
+    for (int i = 0; i < FILES_OPEN; i++) {
+        if (!(volume->used >> i & 1))
+            continue;
+        if (volume->folders >> i & 1)
+            f_closedir(&volume->places[i].folder.dir);
+        else
+            f_close(&volume->places[i].file.fil);
+    }
+    volume->used = volume->folders = 0;
+    retry_at = 0;
+    let_go();
+}
