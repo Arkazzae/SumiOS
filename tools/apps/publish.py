@@ -154,8 +154,11 @@ def made(root, recorded):
             head = package(data, file)
             if (head["id"], head["version"]) != (app["id"], v["version"]):
                 raise Refused(f"{file} holds {head['id']} {head['version']}")
-            versions.append(dict(head, sha256=hashlib.sha256(data).hexdigest(), file=file,
-                                 sources=v["sources"]))
+            digest = hashlib.sha256(data).hexdigest()
+            if v.get("sha256", digest) != digest:
+                raise Refused(f"{file} is not the {app['id']} {v['version']} that was published, "
+                              "and a published version never changes")
+            versions.append(dict(head, sha256=digest, file=file, sources=v["sources"]))
         versions.sort(key=functools.cmp_to_key(lambda a, b: compare(a["version"], b["version"])),
                       reverse=True)
         kept = []

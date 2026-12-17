@@ -264,6 +264,17 @@ class Publish(unittest.TestCase):
         readme.write_text(README)
         fails("the table in apps/README.md")
 
+    def test_a_published_package_never_changes(self):
+        self.publish()
+        (self.root / "apps" / "snake" / "app.c").write_text("/* another snake */\n")
+        package = self.root / "store" / "snake" / "1.0.0.app"
+        package.write_bytes(fake_package(self.root / "apps" / "snake", self.api))
+        failed = self.check()
+        self.assertEqual(len(failed), 1, failed)
+        self.assertIn("is not the snake 1.0.0 that was published", failed[0])
+        with self.assertRaisesRegex(publish.Refused, "a published version never changes"):
+            self.publish()
+
     def test_the_check_needs_the_pinned_esp_idf_in_the_firmware_build(self):
         (self.root / ".github" / "workflows" / "firmware.yml").write_text(
             "container: espressif/idf:v6.2.0@sha256:0\n")

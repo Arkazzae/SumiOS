@@ -181,7 +181,7 @@ To add another one, open Store, choose Add source and type `owner/repository`. T
 
 The packages of the official apps are in `store/`, one file for each version, and [`sumios.json`](../sumios.json) lists them. Only the `version` in an app's `app.json` is written by hand. Before a release, a maintainer runs `python tools/apps/publish.py` in the ESP-IDF version the firmware is built with:
 
-- A version is built once. Its package is never made again or replaced, even when the SDK or the compiler changes. An app that wants such a change gets it with a higher version.
+- A version is built once. Its package is never made again or replaced, even when the SDK or the compiler changes. An app that wants such a change gets it with a higher version. Publishing and `--check` refuse a file in `store/` whose checksum is not the one in the index.
 - The C files and headers, the texts, `app.json` without its version and the icon are the app's sources. If they differ from what the newest published version was made from, the version has to be higher. Tests and pictures do not count.
 - When a new version is built for the same interface, the older one leaves `store/` and the index. One built for an older interface stays, for devices that do not have the new one.
 - `--list` shows what is published and what waits, and the table at the end of [`apps/README.md`](../apps/README.md) says the same.
