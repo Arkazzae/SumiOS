@@ -167,7 +167,7 @@ void app_main(void)
     vTaskDelay(pdMS_TO_TICKS(500));
     memory("start");
 #ifndef BARE
-    radio_start(true, true, false, NULL);
+    radio_start(&(radio_config_t){.wifi = true, .bluetooth = true, .clock = true});
     vTaskDelay(pdMS_TO_TICKS(100));
     memory("radios linked, off");
     void *app = heap_caps_malloc(APP, CAPS);

@@ -76,6 +76,7 @@
   "start": "Zaczynamy",
   "enter": "Enter",
   "pair_device": "Sparuj urządzenie",
+  "find_me": "Znajdź na nim nazwę Cardputer",
   "type_code": "Wpisz go na drugim urządzeniu",
   "esc_stops_pairing": "Esc przerywa parowanie",
   "device": "Urządzenie {{place, number}}",

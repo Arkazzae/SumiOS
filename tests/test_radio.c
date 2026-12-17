@@ -572,6 +572,50 @@ static void test_clock(void)
     CHECK_EQ(tick(600 * S), WIFI_DO_START);
 }
 
+/* With the automatic clock off, only a request sets it. */
+static void test_clock_by_hand(void)
+{
+    const char *known[] = {"home"};
+    start(1, known, false);
+    CHECK_EQ(send(WIFI_AWAKE, 0), 0);
+    CHECK_EQ(send(WIFI_CLOCK, 0), 0);
+    CHECK_EQ(send(WIFI_AWAKE, 1), 0);
+    CHECK_EQ(wifi_machine_due(&m), INT64_MAX);
+    CHECK_EQ(tick(2 * 86400 * S), 0);
+    last_at(11);
+    online();
+    CHECK_EQ(m.syncing, false);
+    CHECK_EQ(send(WIFI_SYNC, 0), WIFI_DO_SYNC);
+    CHECK_EQ(send(WIFI_SYNCED, 0) & ~(unsigned)WIFI_DO_DAILY, 0);
+    /* On again, it is set at once, not a day after the last time. */
+    CHECK_EQ(send(WIFI_CLOCK, 1), WIFI_DO_SYNC);
+    CHECK_EQ(send(WIFI_SYNCED, 0) & ~(unsigned)WIFI_DO_DAILY, 0);
+    CHECK_EQ(send(WIFI_CLOCK, 1), 0);
+}
+
+/* A failed join is told apart from the next one, which has not begun yet. */
+static void test_joins(void)
+{
+    start(0, NULL, true);
+    wifi_facts_t f;
+    CHECK_EQ(joined("home", "wrong password"), WIFI_DO_START);
+    CHECK_EQ(send(WIFI_STARTED, 0), WIFI_DO_CONNECT);
+    send(WIFI_DROPPED, WIFI_DROP_PASSWORD);
+    wifi_machine_facts(&m, &f);
+    CHECK_EQ(f.joins, 1);
+    CHECK_EQ(f.state, RADIO_FAILED);
+    uint32_t version = f.version;
+    joined("home", "password");
+    wifi_machine_facts(&m, &f);
+    CHECK_EQ(f.joins, 2);
+    CHECK(f.version != version);
+    CHECK(f.state != RADIO_FAILED);
+    /* One that cannot begin counts too, so nobody waits for it. */
+    named(WIFI_CONNECT, "nowhere");
+    wifi_machine_facts(&m, &f);
+    CHECK_EQ(f.joins, 3);
+}
+
 static void test_versions(void)
 {
     start(0, NULL, true);
@@ -658,6 +702,8 @@ int main(void)
     test_found_list();
     test_broken_storage();
     test_clock();
+    test_clock_by_hand();
+    test_joins();
     test_versions();
     test_random();
     TEST_END();

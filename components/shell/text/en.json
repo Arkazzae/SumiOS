@@ -74,6 +74,7 @@
   "start": "Start",
   "enter": "Enter",
   "pair_device": "Pair a device",
+  "find_me": "Find Cardputer on that device",
   "type_code": "Type it on the other device",
   "esc_stops_pairing": "Esc stops pairing",
   "device": "Device {{place, number}}",

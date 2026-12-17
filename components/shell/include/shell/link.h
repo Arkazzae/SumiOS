@@ -58,7 +58,8 @@ typedef struct {
         uint8_t count;
         int8_t connected; /* The paired device that is connected, -1 for none. */
         link_name_t devices[LINK_DEVICES_MAX]; /* Empty names show as "Device 1" and so on. */
-        uint32_t code; /* While pairing: six digits to type on the other device. */
+        int32_t code; /* While pairing: six digits to type on the other device, -1 before it has
+                       * answered. */
     } bluetooth;
     int64_t synced;     /* When the network last set the clock, in seconds since 1970. 0: never. */
     int32_t flash_free; /* KB left for apps. */

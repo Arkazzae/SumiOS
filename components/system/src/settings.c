@@ -12,7 +12,7 @@
 
 static const char TAG[] = "settings", PARTITION[] = "settings";
 
-/* The settings of one byte, by their names in the store, with the largest value each can have. 7
+/* The settings of one byte, by their names in the store, with the largest value each can have. 9
  * entries of 16 bytes. */
 static const struct {
     char name[11];
@@ -26,6 +26,8 @@ static const struct {
     {"clock_24", 0, 1, offsetof(settings_t, clock_24)},
     {"automatic", 0, 1, offsetof(settings_t, automatic)},
     {"done", 0, 1, offsetof(settings_t, done)},
+    {"wifi", 0, 1, offsetof(settings_t, wifi)},
+    {"bluetooth", 0, 1, offsetof(settings_t, bluetooth)},
 };
 
 enum { CITY = 3, DONE = 6 };
@@ -52,7 +54,9 @@ void settings_load(settings_t *s)
                       .volume = 5,
                       .screen_off = 1,
                       .clock_24 = true,
-                      .automatic = true};
+                      .automatic = true,
+                      .wifi = true,
+                      .bluetooth = true};
     /* Whatever is wrong with the contents, starting again with defaults is better than nothing. */
     esp_err_t err = nvs_flash_init_partition(PARTITION);
     if (err != ESP_OK) {

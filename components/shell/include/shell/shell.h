@@ -43,6 +43,9 @@ typedef struct {
     bool clock_24;
     bool automatic; /* The network sets the clock. */
     bool done;      /* The first start is over. */
+    /* The switches of the radios. The shell shows those in link_t, and the caller changes both when
+     * it carries out LINK_WIFI and LINK_BLUETOOTH. */
+    bool wifi, bluetooth;
 } shell_settings_t;
 
 /* A request as it was asked. The password is not in it: it stays in the field until it is taken. */

@@ -2,10 +2,9 @@
 //
 //   node tools/sim/sim.mjs <folder of the app> [port]
 //
-// The build goes to build/sim/<app> in the current folder. Needs Node 20 and a C compiler, and
-// python3 for an app with a text/ folder.
+// The build goes to build/sim/<app> in the current folder. Needs Node 20, a C compiler and python3.
 import { spawn } from 'node:child_process'
-import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync, watch } from 'node:fs'
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync, watch, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { basename, dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -46,20 +45,40 @@ function run(program, args) {
 }
 
 const sources = dir => readdirSync(join(root, dir)).filter(f => f.endsWith('.c')).map(f => join(root, dir, f))
-const newest = dirs => Math.max(...dirs.flatMap(d => readdirSync(join(root, d), { recursive: true })
-  .filter(f => f.endsWith('.h')).map(f => statSync(join(root, d, f)).mtimeMs)))
+const newest = (dirs, type = '.h') => Math.max(...dirs.flatMap(d => readdirSync(join(root, d), { recursive: true })
+  .filter(f => f.endsWith(type)).map(f => statSync(join(root, d, f)).mtimeMs)))
+const built = o => existsSync(o) ? statSync(o).mtimeMs : 0
+
+// The stage's cities are the shell's, with every name given a prefix, as in the Makefile, so that
+// the app's own texts link next to them.
+async function cities(headers) {
+  const o = join(lib, 'cities.o'), made = join(lib, 'text'), shell = join(root, 'components/shell')
+  const from = [join(shell, 'src/cities.c'), join(shell, 'src/find.c'), join(root, 'tools/stage/cities.c'),
+    join(root, 'tools/text/make.py')]
+  const changed = Math.max(headers, newest(['components/shell']), newest(['components/shell/text'], '.json'),
+    ...from.map(f => statSync(f).mtimeMs))
+  if (built(o) > changed) return { ok: true, text: '', o }
+  const text = await run(python, [join(root, 'tools/text/make.py'), join(shell, 'text'), made])
+  if (!text.ok) return { ...text, o }
+  const names = [join(made, 'text.h'), join(shell, 'src/find.h'), join(shell, 'include/shell/cities.h')]
+    .flatMap(f => readFileSync(f, 'utf8').match(/\b(text|find|city)_[a-z0-9_]*\b/g))
+  writeFileSync(join(made, 'names.h'), [...new Set(names)].map(n => `#define ${n} stage_${n}\n`).join(''))
+  return { ...await run(cc, [...flags, '-O2', '-I' + made, '-I' + join(shell, 'include'),
+    '-include', join(made, 'names.h'), '-c', from[2], '-o', o]), o }
+}
 
 // The system's part is built once and again only when a source is newer than its object.
 async function library() {
   const headers = newest(['components/gfx', 'sdk/include', 'tools/stage', 'tools/common'])
   const all = ['components/gfx/src', 'components/gfx/assets', 'tools/common', 'tools/stage'].flatMap(sources)
+    .filter(c => !c.endsWith('/cities.c'))
   mkdirSync(lib, { recursive: true })
-  return Promise.all(all.map(async c => {
+  return Promise.all([cities(headers), ...all.map(async c => {
     const o = join(lib, c.slice(root.length + 1).replaceAll('/', '_').replace(/\.c$/, '.o'))
-    const t = existsSync(o) && statSync(o).mtimeMs
+    const t = built(o)
     if (t > statSync(c).mtimeMs && t > headers) return { ok: true, text: '', o }
     return { ...await run(cc, [...flags, '-O2', '-DAPP_FOLDER="the app"', '-c', c, '-o', o]), o }
-  }))
+  })])
 }
 
 // The objects of the running program stay until the next good build, for its debug information.

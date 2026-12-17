@@ -74,7 +74,7 @@ Texts in several languages go into `text/en.json` and its translations, next to 
 make sim APP=snake
 ```
 
-This builds the app with the computer's own C compiler and prints an address such as `http://localhost:4610`. Open it in a browser. When you save a file of the app, the new version starts a moment later. It keeps its saved values and the card. An app outside this repository works the same way: `node tools/sim/sim.mjs ../my-app`. The build goes to `build/sim/<app>` in the folder you start it from. Besides the compiler you need Node 20 or newer, and `python3` for an app with texts.
+This builds the app with the computer's own C compiler and prints an address such as `http://localhost:4610`. Open it in a browser. When you save a file of the app, the new version starts a moment later. It keeps its saved values and the card. An app outside this repository works the same way: `node tools/sim/sim.mjs ../my-app`. The build goes to `build/sim/<app>` in the folder you start it from. Besides the compiler you need Node 20 or newer and `python3`.
 
 - While the screen has the focus, keys go to the app. F1 is G0, F2 moves to the tools.
 - Time can be paused, moved one picture at a time or slowed to a quarter.

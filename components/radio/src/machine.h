@@ -46,7 +46,8 @@ typedef enum {
     WIFI_FORGET,
     WIFI_STOP_JOINING,
     WIFI_SYNC,
-    WIFI_TICK, /* Only time has passed. */
+    WIFI_CLOCK, /* `value` 1 sets the clock once a day, 0 only on request. */
+    WIFI_TICK,  /* Only time has passed. */
     /* What the driver saw. */
     WIFI_STARTED,
     WIFI_NO_MEMORY,
@@ -99,8 +100,8 @@ typedef struct {
     int8_t best_rssi;
     uint8_t best_channel, best_bssid[6]; /* and where it was. */
     char country[2];
-    uint8_t phase, reason, holders, jobs, found_count;
-    bool allowed, awake, failed, starting, searching, syncing, synced_here, fast_tried;
+    uint8_t phase, reason, holders, jobs, found_count, joins;
+    bool allowed, awake, automatic, failed, starting, searching, syncing, synced_here, fast_tried;
     bool country_mixed, fresh_search, changed;
     int64_t deadline, linger_end, sync_due, tried, sync_deadline, synced;
     uint32_t version;
@@ -108,7 +109,7 @@ typedef struct {
 
 /* `m->known` holds `known_size` bytes of anything read from flash, and is checked. `synced` is when
  * the clock was last set, in UTC seconds, and `sync_in` how long until it is due again, 0 when the
- * clock is unknown. */
+ * clock is unknown. The clock is set automatically until WIFI_CLOCK says otherwise. */
 void wifi_machine_start(wifi_machine_t *m, size_t known_size, bool allowed, int64_t synced,
                         int64_t sync_in, int64_t now);
 

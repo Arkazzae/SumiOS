@@ -40,13 +40,21 @@ typedef enum {
     RADIO_FULL, /* Pairing refused: four devices are paired. The state stays what it was. */
 } radio_reason_t;
 
-/* Starts the task and reads the known networks and paired devices. `allowed` are the two switches
- * in Settings. With `keep` false nothing is read from flash or written to it, for tests.
- *
- * `daily`, if not NULL, is called in the radio task while online, after the first setting of the
- * clock in a day. It must return at once: whatever it does, such as looking for a system update,
- * runs in a task of its own that holds Wi-Fi. */
-void radio_start(bool wifi_allowed, bool bt_allowed, bool keep, void (*daily)(void));
+typedef struct {
+    bool wifi, bluetooth; /* The two switches in Settings. */
+    bool clock;           /* See wifi_clock. */
+    bool keep;            /* False reads nothing from flash and writes nothing to it, for tests. */
+    /* Called after the facts changed, from any task and with a lock held: it must only wake
+     * something. Both functions may be NULL. */
+    void (*changed)(void);
+    /* Called in the radio task while online, after the first setting of the clock in a day. It must
+     * return at once: whatever it does, such as looking for a system update, runs in a task of its
+     * own that holds Wi-Fi. */
+    void (*daily)(void);
+} radio_config_t;
+
+/* Starts the task and reads the known networks and paired devices. */
+void radio_start(const radio_config_t *config);
 
 /* Whether the device is in use. The daily connection waits for it. */
 void radio_awake(bool awake);
@@ -64,6 +72,8 @@ typedef struct {
     uint8_t state;    /* radio_state_t */
     uint8_t reason;   /* radio_reason_t, while the state is RADIO_FAILED. */
     uint8_t known_count, found_count;
+    uint8_t joins;   /* How many wifi_join and wifi_connect have begun, so that the state of an
+                      * earlier one is not taken for theirs. */
     char country[3]; /* Where the networks in reach say they are, such as "PL", or "". */
     int64_t synced;  /* When the clock was last set from the network, in UTC seconds, 0 never. */
     radio_name_t known[WIFI_KNOWN_MAX]; /* The last connected first. Online means the first. */
@@ -91,6 +101,8 @@ void wifi_connect(const radio_name_t *known);
 void wifi_forget(const radio_name_t *known);
 /* Sets the clock now, connecting first if needed. */
 void wifi_sync(void);
+/* Whether the network sets the clock by itself: once a day, and at once after this is allowed. */
+void wifi_clock(bool automatic);
 
 /* Downloads */
 

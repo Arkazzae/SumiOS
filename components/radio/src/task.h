@@ -25,6 +25,7 @@ bool radio_room(size_t need);
 void radio_post(const radio_event_t *e);
 void radio_lock(void);
 void radio_unlock(void);
+void radio_changed(void); /* Tells whoever shows the facts. */
 
 /* Bluetooth, in the radio task. */
 void bt_begin(bool allowed, bool keep);

@@ -2,6 +2,20 @@
 
 What changed, for people who use CardOS. Version numbers are explained in [docs/versioning.md](docs/versioning.md).
 
+## Unreleased
+
+### Added
+
+- A first start in five steps: language, Wi-Fi, time, time zone and keys.
+- Polish, next to English. Settings change it at any time.
+- Wi-Fi: up to eight networks, entered on the device. It turns on only when something needs it, and sets the clock once a day.
+- Pairing with a computer or a phone over Bluetooth, for apps that will type on it.
+- Settings for volume, when the screen goes dark, the time zone and the 12-hour clock, and a way to erase everything.
+
+### Changed
+
+- The clock keeps the time of the whole world and shows yours. On a device that already had CardOS, choose the time zone and set the time once more.
+
 ## 0.1.0-alpha.1 (2026-12-17)
 
 The first version to install, for people who want to break it. It speaks English, and the time is set by hand. Wi-Fi, Bluetooth and updates come in the next ones.

@@ -24,7 +24,7 @@ static const ui_app_t apps[12] = {
 };
 static link_t link;
 static shell_config_t config = {apps, 12, 11, "0.1.0", &link, true};
-static const shell_settings_t set_up = {"en", 7, 5, 1, 0, true, true, true};
+static const shell_settings_t set_up = {"en", 7, 5, 1, 0, true, true, true, true, true};
 static const ui_dialog_t missing = {"Not here yet", "Later.", {"Close", "OK"}, 1};
 
 static uint8_t layer[GFX_STRIDE_WHITE4(GFX_W) * GFX_H];
@@ -1224,7 +1224,7 @@ static void shake(void)
         link.bluetooth.devices[i] = rnd(2) ? broken() : (link_name_t){0, {0}};
     link.bluetooth.connected =
         (int8_t)(link.bluetooth.count ? (int)rnd(link.bluetooth.count + 1) - 1 : -1);
-    link.bluetooth.code = rnd(1000000);
+    link.bluetooth.code = rnd(3) ? (int32_t)rnd(1000000) : -1;
     link.synced = rnd(2) ? 0 : (int64_t)rnd(1u << 31);
     link.flash_free = (int32_t)rnd(1u << 22);
     link.card_free = rnd(2) ? LINK_NO_CARD : (int32_t)rnd(1u << 31);

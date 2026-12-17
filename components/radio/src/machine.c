@@ -109,8 +109,8 @@ static unsigned advance(wifi_machine_t *m, int64_t now)
             fail(m, RADIO_NOT_ALLOWED);
         return bits;
     }
-    if (m->awake && m->known.count && now >= m->sync_due && now >= m->tried + WIFI_RETRY_US &&
-        !(m->jobs & JOB_SYNC) && m->phase != PHASE_ONLINE) {
+    if (m->automatic && m->awake && m->known.count && now >= m->sync_due &&
+        now >= m->tried + WIFI_RETRY_US && !(m->jobs & JOB_SYNC) && m->phase != PHASE_ONLINE) {
         m->jobs |= JOB_SYNC;
         m->tried = now;
     }
@@ -155,7 +155,8 @@ static unsigned advance(wifi_machine_t *m, int64_t now)
         unsigned bits = 0;
         if (m->jobs & JOB_SEARCH && !m->searching)
             bits |= search(m, now);
-        if ((m->jobs & JOB_SYNC || (now >= m->sync_due && !m->synced_here)) && !m->syncing) {
+        bool due = m->automatic && now >= m->sync_due && !m->synced_here;
+        if ((m->jobs & JOB_SYNC || due) && !m->syncing) {
             m->syncing = m->synced_here = true;
             m->sync_deadline = now + WIFI_STEP_US;
             bits |= WIFI_DO_SYNC;
@@ -283,6 +284,12 @@ static void join(wifi_machine_t *m, const wifi_network_t *n)
     m->failed = false;
 }
 
+static void begin_join(wifi_machine_t *m)
+{
+    m->joins++;
+    m->changed = true;
+}
+
 static unsigned react(wifi_machine_t *m, const radio_event_t *e, int64_t now)
 {
     switch (e->type) {
@@ -307,9 +314,11 @@ static unsigned react(wifi_machine_t *m, const radio_event_t *e, int64_t now)
         m->jobs |= JOB_SEARCH;
         return 0;
     case WIFI_JOIN:
+        begin_join(m);
         join(m, &e->network);
         return 0;
     case WIFI_CONNECT: {
+        begin_join(m);
         int i = known_as(m, &e->network.name);
         if (i >= 0)
             join(m, &m->known.list[i]);
@@ -322,6 +331,14 @@ static unsigned react(wifi_machine_t *m, const radio_event_t *e, int64_t now)
     case WIFI_SYNC:
         m->jobs |= JOB_SYNC;
         m->failed = false;
+        return 0;
+    case WIFI_CLOCK:
+        if (e->value && !m->automatic) {
+            m->sync_due = now;
+            m->tried = now - WIFI_RETRY_US;
+            m->synced_here = false;
+        }
+        m->automatic = e->value;
         return 0;
     case WIFI_TICK:
         if (m->syncing && now >= m->sync_deadline)
@@ -403,7 +420,7 @@ int64_t wifi_machine_due(const wifi_machine_t *m)
         due = m->sync_deadline;
     if ((m->phase == PHASE_IDLE || m->phase == PHASE_ONLINE) && !has_work(m) && m->linger_end < due)
         due = m->linger_end;
-    if (m->allowed && m->awake && m->known.count && m->phase == PHASE_OFF) {
+    if (m->automatic && m->allowed && m->awake && m->known.count && m->phase == PHASE_OFF) {
         int64_t daily =
             m->sync_due > m->tried + WIFI_RETRY_US ? m->sync_due : m->tried + WIFI_RETRY_US;
         if (daily < due)
@@ -477,6 +494,7 @@ void wifi_machine_facts(const wifi_machine_t *m, wifi_facts_t *out)
     out->reason = m->failed ? m->reason : 0;
     out->known_count = m->known.count;
     out->found_count = m->found_count;
+    out->joins = m->joins;
     if (!m->country_mixed)
         memcpy(out->country, m->country, 2);
     out->synced = m->synced;
@@ -525,7 +543,7 @@ void wifi_machine_start(wifi_machine_t *m, size_t known_size, bool allowed, int6
         memset(&m->known, 0, sizeof m->known);
     wifi_known_check(&m->known);
     m->allowed = allowed;
-    m->awake = true;
+    m->awake = m->automatic = true;
     m->best = -1;
     m->synced = synced;
     m->sync_due = now + sync_in;

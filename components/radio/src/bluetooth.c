@@ -59,6 +59,7 @@ static uint32_t version = 1;
 static void changed(void)
 {
     version++;
+    radio_changed();
 }
 
 static int access(uint16_t handle, uint16_t attr, struct ble_gatt_access_ctxt *ctxt, void *arg)

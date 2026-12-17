@@ -317,8 +317,10 @@ void draw_editor(const shell_t *sh, gfx_surface_t *s)
             c.line = say(sh, reasons[reason]);
             c.note = say(sh, reason == LINK_FULL ? TEXT_FORGET_ONE : TEXT_ESC_TO_LIST);
             c.alert = true;
-        } else if (link->bluetooth.pairing) {
-            c.code = code_text(code, link->bluetooth.code);
+        } else if (link->bluetooth.pairing && link->bluetooth.code >= 0) {
+            c.code = code_text(code, (uint32_t)link->bluetooth.code);
+        } else {
+            c.line = say(sh, TEXT_FIND_ME);
         }
         ui_code(s, &c);
         break;

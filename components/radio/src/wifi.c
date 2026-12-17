@@ -30,7 +30,7 @@ static SemaphoreHandle_t lock;
 static esp_netif_t *station;
 static nvs_handle_t store;
 static bool keep, sntp_on, has_network;
-static void (*daily)(void);
+static void (*daily)(void), (*facts_changed)(void);
 
 static void wipe(void *p, size_t size)
 {
@@ -52,6 +52,12 @@ void radio_lock(void)
 void radio_unlock(void)
 {
     xSemaphoreGive(lock);
+}
+
+void radio_changed(void)
+{
+    if (facts_changed)
+        facts_changed();
 }
 
 bool radio_room(size_t need)
@@ -223,10 +229,14 @@ static int act(unsigned bits, uint8_t *answers)
 static void step(const radio_event_t *e)
 {
     radio_lock();
+    uint32_t version = machine.version;
     if (e->type == WIFI_SEARCHED)
         found();
     unsigned bits = wifi_machine_step(&machine, e, esp_timer_get_time());
+    bool changed = machine.version != version;
     radio_unlock();
+    if (changed)
+        radio_changed();
     if (sntp_on && !machine.syncing) {
         esp_netif_sntp_deinit();
         sntp_on = false;
@@ -270,7 +280,7 @@ static int64_t sync_in(int64_t synced)
     return (synced + DAY - now.tv_sec) * 1000000;
 }
 
-void radio_start(bool wifi_allowed, bool bt_allowed, bool keep_in_flash, void (*every_day)(void))
+void radio_start(const radio_config_t *config)
 {
     static StaticQueue_t queue_space;
     static uint8_t items[QUEUE * sizeof(radio_event_t)];
@@ -284,8 +294,9 @@ void radio_start(bool wifi_allowed, bool bt_allowed, bool keep_in_flash, void (*
     for (size_t i = 0; i < sizeof quiet / sizeof *quiet; i++)
         esp_log_level_set(quiet[i], ESP_LOG_WARN);
 
-    daily = every_day;
-    keep = keep_in_flash && nvs_flash_init_partition(RADIO_PARTITION) == ESP_OK &&
+    daily = config->daily;
+    facts_changed = config->changed;
+    keep = config->keep && nvs_flash_init_partition(RADIO_PARTITION) == ESP_OK &&
            nvs_open_from_partition(RADIO_PARTITION, "radio", NVS_READWRITE, &store) == ESP_OK;
     size_t size = sizeof machine.known;
     int64_t synced = 0;
@@ -293,11 +304,12 @@ void radio_start(bool wifi_allowed, bool bt_allowed, bool keep_in_flash, void (*
         size = 0;
     if (keep)
         nvs_get_i64(store, "synced", &synced);
-    wifi_machine_start(&machine, size, wifi_allowed, synced, sync_in(synced), esp_timer_get_time());
+    wifi_machine_start(&machine, size, config->wifi, synced, sync_in(synced), esp_timer_get_time());
+    machine.automatic = config->clock;
 
     queue = xQueueCreateStatic(QUEUE, sizeof(radio_event_t), items, &queue_space);
     lock = xSemaphoreCreateMutexStatic(&lock_space);
-    bt_begin(bt_allowed, keep);
+    bt_begin(config->bluetooth, keep);
     xTaskCreateStaticPinnedToCore(run, "radio", STACK, NULL, PRIORITY, stack, &task, CORE);
 }
 
@@ -377,4 +389,9 @@ void wifi_stop_joining(void)
 void wifi_sync(void)
 {
     request(WIFI_SYNC, 0);
+}
+
+void wifi_clock(bool automatic)
+{
+    request(WIFI_CLOCK, automatic);
 }

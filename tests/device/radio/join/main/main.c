@@ -179,7 +179,7 @@ void app_main(void)
     esp_event_handler_register(WIFI_EVENT, WIFI_EVENT_STA_START, heard, NULL);
     esp_event_handler_register(WIFI_EVENT, WIFI_EVENT_STA_CONNECTED, heard, NULL);
     esp_event_handler_register(IP_EVENT, IP_EVENT_STA_GOT_IP, heard, NULL);
-    radio_start(true, false, false, daily);
+    radio_start(&(radio_config_t){.wifi = true, .clock = true, .daily = daily});
     vTaskDelay(pdMS_TO_TICKS(200));
     printf("radio: before joining %u free\n", (unsigned)heap_caps_get_free_size(CAPS));
 

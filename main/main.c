@@ -24,6 +24,7 @@ void app_main(void)
     config = (shell_config_t){.apps = list,
                               .count = c->count + 1,
                               .settings = c->count,
-                              .version = esp_app_get_description()->version};
+                              .version = esp_app_get_description()->version,
+                              .radios = true};
     screen_start(&config);
 }

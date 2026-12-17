@@ -78,7 +78,7 @@ static void start(shell_t *sh, bool done)
     link = (link_t){.flash_free = 2200, .card_free = 12 * 1024 * 1024};
     link.wifi.on = link.bluetooth.on = true;
     link.wifi.connected = link.bluetooth.connected = -1;
-    shell_settings_t s = {"en", 7, 5, 1, 0, true, true, done};
+    shell_settings_t s = {"en", 7, 5, 1, 0, true, true, done, true, true};
     memcpy(s.language, language, 3);
     s.city = (uint8_t)city_of_country(strcmp(language, "pl") ? "GB" : "PL");
     shell_start(sh, &config, &s);
@@ -171,6 +171,9 @@ static void settings(void)
     times(&sh, OS_KEY_DOWN, 2);
     press(&sh, OS_KEY_ENTER, 0);
     link.bluetooth.pairing = true;
+    link.bluetooth.code = -1;
+    shell_link(&sh);
+    moment("settings-pairing-waits", &sh);
     link.bluetooth.code = 482913;
     shell_link(&sh);
     moment("settings-pairing", &sh);

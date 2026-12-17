@@ -18,6 +18,8 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/queue.h"
 #include "freertos/task.h"
+#include "link.h"
+#include "radio/radio.h"
 #include "system/apps.h"
 #include "system/keymap.h"
 #include "system/run.h"
@@ -287,6 +289,7 @@ static bool light(int64_t now)
         return false;
     dark = false;
     panel_backlight(shell_backlight(&shell));
+    radio_awake(true);
     return true;
 }
 
@@ -336,18 +339,25 @@ static void carry_out(int64_t now)
         stored = shell.settings;
         panel_backlight(shell_backlight(&shell));
         audio_volume(stored.volume);
+        wifi_clock(stored.automatic);
         settings_save(&stored, now);
     }
-    /* Without radios only the clock and erasing are carried out. */
     link_request_t r;
     while (shell_request(&shell, &r)) {
         if (r.ask == LINK_CLOCK) {
             settimeofday(&(struct timeval){.tv_sec = (time_t)r.utc}, NULL);
         } else if (r.ask == LINK_ERASE) {
-            settings_erase();
+            settings_erase(); /* The networks and the bonds are in the same partition. */
             esp_restart();
         }
+        link_ask(&link, &r);
         memset(r.password, 0, sizeof r.password);
+        if (r.ask == LINK_WIFI || r.ask == LINK_BLUETOOTH) {
+            shell.settings.wifi = stored.wifi = link.wifi.on;
+            shell.settings.bluetooth = stored.bluetooth = link.bluetooth.on;
+            settings_save(&stored, now);
+            shell_link(&shell);
+        }
     }
     keys.typing = shell_typing(&shell);
 }
@@ -387,20 +397,31 @@ static void run(void *config)
     button_start();
     battery_start();
     stopped();
+    link_start(&link, &stored);
     /* A stuck app starves the idle task of this core, so the watchdog watches this task. */
     ESP_ERROR_CHECK(esp_task_wdt_add(NULL));
 
     int64_t battery_at = 0, pressed = -1; /* When G0 went down, INT64_MAX once it has acted. */
-    bool confirmed = false;
+    bool confirmed = false, told = false;
+    uint8_t battery = 0;
     uint8_t screen = SHELL_HOME;
     awake = esp_timer_get_time();
     for (;;) {
         esp_task_wdt_reset();
         int64_t now = esp_timer_get_time(), wake = now + WATCH_US;
         if (now >= battery_at) {
-            shell_status(&shell, battery_percent(), 0);
-            shell_time(&shell, clock_utc(), now);
+            battery = battery_percent();
             battery_at = now + BATTERY_US;
+            told = true;
+        }
+        if (link_update(&link)) {
+            shell_link(&shell);
+            told = true;
+        }
+        if (told) {
+            shell_status(&shell, battery, link_bars(&link));
+            shell_time(&shell, clock_utc(), now);
+            told = false;
         }
         if (shell.screen != screen) {
             screen = shell.screen;
@@ -411,6 +432,7 @@ static void run(void *config)
         if (!dark && now - awake >= off) {
             panel_backlight(0);
             dark = true;
+            radio_awake(false);
         } else if (!dark && off != INT64_MAX) {
             wake = earliest(wake, awake + off);
         }
