@@ -26,17 +26,18 @@ static void forget(uint32_t at, uint32_t size)
     esp_cache_msync((uint8_t *)view + start, end - start, FORGET);
 }
 
-static bool erase(uint32_t page, uint32_t count)
+static bool erase(uint32_t at, uint32_t size)
 {
-    play_forget((const uint8_t *)view + page * OS_APP_PAGE, count * OS_APP_PAGE);
-    bool ok =
-        esp_partition_erase_range(partition, page * OS_APP_PAGE, count * OS_APP_PAGE) == ESP_OK;
-    forget(page * OS_APP_PAGE, count * OS_APP_PAGE);
+    play_forget((const uint8_t *)view + at, size);
+    bool ok = esp_partition_erase_range(partition, at, size) == ESP_OK;
+    forget(at, size);
     return ok;
 }
 
+/* Taking an app away writes over the start of its pages, so a list with pictures there stops. */
 static bool write(uint32_t at, const void *data, uint32_t size)
 {
+    play_forget((const uint8_t *)view + at, size);
     bool ok = esp_partition_write(partition, at, data, size) == ESP_OK;
     forget(at, size);
     return ok;
@@ -55,7 +56,8 @@ void apps_start(void)
     uint32_t start = (uint32_t)view, end = start + partition->size;
     assert(end <= OS_APP_DATA || start >= OS_APP_DATA + CATALOG_PAGES_MAX * OS_APP_PAGE);
     catalog = (catalog_t){.flash = view,
-                          .pages = (uint16_t)(partition->size / OS_APP_PAGE),
+                          /* The last page is kept for the list of the apps on the card. */
+                          .pages = (uint16_t)(partition->size / OS_APP_PAGE - 1),
                           .erase = erase,
                           .write = write};
     catalog_scan(&catalog);

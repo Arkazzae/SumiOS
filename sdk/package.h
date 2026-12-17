@@ -15,9 +15,12 @@
 #define OS_TABLE_AT 0x3FCE9700
 
 #ifndef __ASSEMBLER__
+#include <stddef.h>
 #include <stdint.h>
 
 enum { OS_PACKAGE_MAGIC = 0x50504143 /* "CAPP" */, OS_PACKAGE_FORMAT = 1 };
+
+typedef enum { OS_GROUP_NONE, OS_GROUP_GAMES } os_group_t;
 
 typedef struct {
     uint32_t count;            /* Functions that follow. */
@@ -38,5 +41,21 @@ typedef struct {
     char id[16];      /* Lower case letters, digits and -. Ends with a zero, like the others. */
     char name[32];    /* UTF-8. */
     char version[16]; /* "1.2.0" */
+    /* An older package ends its header here, so these are read through the functions below. */
+    uint8_t group; /* os_group_t */
+    uint8_t zero[3];
+    /* Offset of the names in other languages, 0 for none: pairs of zero-ended strings, a code
+     * such as "pl" and the name, ended by an empty one. */
+    uint32_t names;
 } os_package_t;
+
+static inline uint8_t os_package_group(const os_package_t *p)
+{
+    return p->header > offsetof(os_package_t, group) ? p->group : OS_GROUP_NONE;
+}
+
+static inline uint32_t os_package_names(const os_package_t *p)
+{
+    return p->header >= offsetof(os_package_t, names) + 4 ? p->names : 0;
+}
 #endif

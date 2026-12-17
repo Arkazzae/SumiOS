@@ -1,6 +1,7 @@
 {
   "id": "files",
   "name": "Files",
+  "names": {"pl": "Pliki"},
   "version": "1.0.0",
   "summary": "What is on the microSD card, and what fills it",
   "icon": "files.svg"

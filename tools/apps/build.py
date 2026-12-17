@@ -10,8 +10,10 @@ Writing the image replaces every app installed on the device, so it is never par
 
 A folder holds the app's C files, app.json, maybe text/ with translations, and maybe a test.c,
 which is not part of the app:
-    {"id": "level", "name": "Level", "version": "1.0.0", "summary": "...", "icon": "level.svg"}
-The icon is a file in the folder or in brand/icons and may be left out. sdk/package.h describes the package.
+    {"id": "notes", "name": "Notes", "version": "1.0.0", "summary": "...", "icon": "notes.svg",
+     "names": {"pl": "Notatki"}}
+The icon is a file in the folder or in brand/icons. It and the names in other languages may be left
+out, and so may "group", which is "games" for a game. sdk/package.h describes the package.
 """
 
 import argparse
@@ -42,9 +44,11 @@ ROM_LIBC = """memset memcpy memmove memcmp bzero memccpy memchr strcpy strncpy s
 strlen strnlen strstr strcat strncat strchr strrchr strcspn strspn strlcat strlcpy strsep strtok_r
 abs labs div ldiv qsort""".split()
 
-HEADER = struct.Struct("<IHHIIHHIIII16s32s16s")
+HEADER = struct.Struct("<IHHIIHHIIII16s32s16sB3xI")
 MAGIC, FORMAT = 0x50504143, 1
 CRC_END = 16  # The CRC covers everything after its own field.
+GROUPS = ["none", "games"]  # os_group_t
+HEAD = 4096  # The header, the names and the icon lie in this much, which the shelf reads.
 
 # _DEFAULT_SOURCE declares the functions of ROM_LIBC that are not in C17, such as strlcpy. The
 # Makefile builds the tests with it too.
@@ -74,12 +78,34 @@ MEMORY_MAX = int(re.search(r"OS_MEMORY_MAX = (\d+) \* 1024", APP_H).group(1)) * 
 EXPORTS = re.findall(r"^EXPORT\((\w+)\)", (SDK / "exports.h").read_text(), re.M)
 
 
+def tool(path):
+    spec = importlib.util.spec_from_file_location(path.stem, path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
 def icon_bytes(path):
-    spec = importlib.util.spec_from_file_location("pack", ROOT / "tools" / "icons" / "pack.py")
-    pack = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(pack)
     paths = re.findall(r' d="([^"]*)"', path.read_text())
-    return pack.pack(paths[0])
+    return tool(ROOT / "tools" / "icons" / "pack.py").pack(paths[0])
+
+
+def names_bytes(info):
+    """The names in other languages as the package has them, after checking them."""
+    names = info.get("names", {})
+    drawable = tool(ROOT / "tools" / "text" / "make.py").drawable()
+    for code, name in [("en", info["name"]), *names.items()]:
+        if not re.fullmatch(r"[a-z]{2}", code):
+            raise Refused(f"{code!r} is not a language code of two lower case letters")
+        if not name or len(name.encode()) > 31:
+            raise Refused(f"the name {name!r} has to have 1 to 31 bytes")
+        missing = sorted({c for c in name if ord(c) not in drawable})
+        if missing:
+            raise Refused(f"the name {name!r} has characters the fonts do not have: "
+                          f"{' '.join(missing)}")
+    if not names:
+        return b""
+    return b"".join(f"{code}\0{name}\0".encode() for code, name in names.items()) + b"\0"
 
 
 def run(args, what):
@@ -165,13 +191,20 @@ def build(folder, out):
     ident, name, version = info["id"], info["name"], info["version"]
     if not re.fullmatch(r"[a-z0-9-]{1,15}", ident):
         raise Refused("the id has 1 to 15 lower case letters, digits and -")
-    if len(name.encode()) > 31 or len(version.encode()) > 15:
-        raise Refused("the name has at most 31 bytes and the version 15")
+    if len(version.encode()) > 15:
+        raise Refused("the version has at most 15 bytes")
+    if info.get("group", "none") not in GROUPS:
+        raise Refused(f"the group is one of {', '.join(GROUPS)}")
+    group = GROUPS.index(info.get("group", "none"))
+    names = names_bytes(info)
     icon = b""
     if info.get("icon"):
         own = folder / info["icon"]
         icon = icon_bytes(own if own.exists() else ROOT / "brand" / "icons" / info["icon"])
-    start = (HEADER.size + len(icon) + 3) & ~3
+    start = (HEADER.size + len(names) + len(icon) + 3) & ~3
+    if start > HEAD:
+        raise Refused(f"the names and the icon take {start - HEADER.size} bytes, the most is "
+                      f"{HEAD - HEADER.size}")
 
     work = out / ident
     work.mkdir(parents=True, exist_ok=True)
@@ -218,7 +251,7 @@ def build(folder, out):
 
         raw = work / f"{ident}.bin"
         run([OBJCOPY, "-O", "binary", str(elf_path), str(raw)], "objcopy")
-        image = bytearray(HEADER.size) + icon
+        image = bytearray(HEADER.size) + names + icon
         image += bytes(start - len(image)) + raw.read_bytes()
         if len(image) != code_end:
             raise Refused(f"the image has {len(image)} bytes, but the code ends at {code_end}")
@@ -237,8 +270,8 @@ def build(folder, out):
 
     needs = max((EXPORTS.index(s) + 1 for s in stubs), default=0)
     head = HEADER.pack(MAGIC, FORMAT, HEADER.size, len(image), 0, API, needs, app,
-                       HEADER.size if icon else 0, code, code_end, ident.encode(), name.encode(),
-                       version.encode())
+                       HEADER.size + len(names) if icon else 0, code, code_end, ident.encode(),
+                       name.encode(), version.encode(), group, HEADER.size if names else 0)
     image[:HEADER.size] = head
     struct.pack_into("<I", image, 12, zlib.crc32(image[CRC_END:]))
     (out / f"{ident}.app").write_bytes(image)
@@ -256,13 +289,14 @@ def partition():
 
 
 def image(packages, size):
-    """Every app at the start of a page, the rest erased."""
+    """Every app at the start of a page, the rest erased. The last page is the shelf of the apps on
+    the card, which the device makes."""
     data = bytearray()
     for package in packages:
         data += package + b"\xff" * (-len(package) % PAGE)
-    if len(data) > size:
+    if len(data) > size - PAGE:
         raise SystemExit(f"the apps need {len(data) // PAGE} pages, "
-                         f"the partition has {size // PAGE}")
+                         f"the partition has {size // PAGE - 1} for them")
     return bytes(data + b"\xff" * (size - len(data)))
 
 

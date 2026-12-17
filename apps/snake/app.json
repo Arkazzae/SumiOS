@@ -3,5 +3,6 @@
   "name": "Snake",
   "version": "1.0.0",
   "summary": "The classic, with a snake that glides",
-  "icon": "snake.svg"
+  "icon": "snake.svg",
+  "group": "games"
 }

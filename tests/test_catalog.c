@@ -1,106 +1,25 @@
 #include <stddef.h>
 #include <string.h>
 
+#include "flash.h"
 #include "gfx/path.h"
-#include "system/catalog.h"
-#include "test.h"
 
-/* A partition of 16 pages in memory. Like the real flash it is erased in sectors of 4 KB and
- * written in steps of 256 bytes. Once `budget` steps are used up, the power is gone: nothing more
- * is changed, and the step that was going on is half done. */
-enum { PAGES = 16, SECTOR = 4096, STEP = 256, SIZE = PAGES * OS_APP_PAGE };
-
-static _Alignas(16) uint8_t flash[SIZE];
-static long budget = -1, steps;
-static bool dead;
-
-/* False once the power is gone. The step that it ends is done in part, nothing after it. */
-static bool spend(void)
-{
-    steps++;
-    if (budget < 0)
-        return true;
-    if (budget > 0) {
-        budget--;
-        return true;
-    }
-    return false;
-}
-
-static bool erase(uint32_t page, uint32_t count)
-{
-    for (uint32_t at = page * OS_APP_PAGE; at < (page + count) * OS_APP_PAGE; at += SECTOR) {
-        bool on = spend();
-        if (!dead)
-            memset(flash + at, 0xff, on ? SECTOR : SECTOR / 2);
-        if (!on) {
-            dead = true;
-            return false;
-        }
-    }
-    return true;
-}
-
-static bool write(uint32_t at, const void *data, uint32_t size)
-{
-    const uint8_t *p = data;
-    for (uint32_t i = 0; i < size; i += STEP) {
-        bool on = spend();
-        uint32_t n = size - i < STEP ? size - i : STEP;
-        n = dead ? 0 : on ? n : n / 2;
-        for (uint32_t k = 0; k < n; k++)
-            flash[at + i + k] &= p[i + k]; /* Writing only clears bits. */
-        if (!on) {
-            dead = true;
-            return false;
-        }
-    }
-    return true;
-}
+enum { PAGES = 16, SIZE = PAGES * OS_APP_PAGE };
 
 static catalog_t fresh(void)
 {
-    catalog_t c = {.flash = flash, .pages = PAGES, .erase = erase, .write = write};
+    catalog_t c = {.flash = flash, .pages = PAGES, .erase = flash_erase, .write = flash_write};
     catalog_scan(&c);
     return c;
 }
 
-/* A package with a 9-byte icon, constants and code, `size` bytes in all. */
-static uint32_t make(uint8_t *out, const char *id, const char *version, uint32_t size, uint8_t fill)
-{
-    static const uint8_t icon[] = {
-        GFX_PATH_MOVE << 6 | 1, 10, 10, GFX_PATH_LINE << 6 | 2, 200, 10, 100, 200, GFX_PATH_END};
-    os_package_t p = {
-        .magic = OS_PACKAGE_MAGIC,
-        .format = OS_PACKAGE_FORMAT,
-        .header = sizeof p,
-        .size = size,
-        .api = 1,
-        .needs = 3,
-        .app = OS_APP_DATA + 112,
-        .icon = sizeof p,
-        .code = 160,
-        .code_end = size,
-    };
-    strcpy(p.id, id);
-    strcpy(p.name, "Name");
-    strcpy(p.version, version);
-    memset(out, fill, size);
-    memcpy(out, &p, sizeof p);
-    memcpy(out + sizeof p, icon, sizeof icon);
-    p.crc = catalog_crc(0, out + 16, size - 16);
-    memcpy(out + offsetof(os_package_t, crc), &p.crc, 4);
-    return size;
-}
-
-static bool intact(const catalog_t *c, int i)
-{
-    const os_package_t *p = catalog_app(c, i);
-    return !catalog_check(p, CATALOG_PAGES_MAX * OS_APP_PAGE) &&
-           catalog_crc(0, (const uint8_t *)p + 16, p->size - 16) == p->crc;
-}
-
 static uint8_t a1[2 * OS_APP_PAGE], a2[2 * OS_APP_PAGE], b[OS_APP_PAGE];
+
+static const char *check(const uint8_t *p, uint32_t have)
+{
+    const char *why = catalog_check((const os_package_t *)(const void *)p, 5 * OS_APP_PAGE, have);
+    return why ? why : "accepted";
+}
 
 static int install(catalog_t *c, const uint8_t *package, const char **why)
 {
@@ -195,7 +114,7 @@ static void refusing(void)
     for (size_t i = 0; i < sizeof broken / sizeof *broken; i++) {
         make(p, "snake", "1.0.0", 1000, 1);
         memcpy(p + broken[i].at, &broken[i].value, broken[i].bytes);
-        const char *got = catalog_check((const os_package_t *)(const void *)p, sizeof p);
+        const char *got = check(p, sizeof p);
         CHECK(got && !strcmp(got, broken[i].why));
         if (!got || strcmp(got, broken[i].why))
             printf("  case %zu: %s\n", i, got ? got : "accepted");
@@ -204,10 +123,34 @@ static void refusing(void)
     /* An icon that runs into the code, a name without its end. */
     make(p, "snake", "1.0.0", 1000, 1);
     p[sizeof(os_package_t) + 8] = GFX_PATH_LINE << 6 | 30;
-    CHECK(!strcmp(catalog_check((const os_package_t *)(const void *)p, sizeof p), "a broken icon"));
+    CHECK(!strcmp(check(p, sizeof p), "a broken icon"));
     make(p, "snake", "1.0.0", 1000, 1);
     memset(p + offsetof(os_package_t, name), 'x', 32);
-    CHECK(!strcmp(catalog_check((const os_package_t *)(const void *)p, sizeof p), "a broken name"));
+    CHECK(!strcmp(check(p, sizeof p), "a broken name"));
+
+    /* Names: a code that is not two letters, a name that is empty or too long, no end. */
+    static const struct {
+        char bytes[40];
+        size_t size;
+    } names[] = {
+        {"p\0Nazwa\0\0", 10}, {"PL\0Nazwa\0\0", 11},
+        {"pl\0\0\0", 5},      {"pl\0Nazwa-nazwa-nazwa-nazwa-nazwa-na\0\0", 38},
+        {"pl\0Nazwa\0", 9},
+    };
+    for (size_t i = 0; i < sizeof names / sizeof *names; i++) {
+        make(p, "snake", "1.0.0", 1000, 1);
+        memset(p + sizeof(os_package_t) + 9, 'x', 160 - sizeof(os_package_t) - 9);
+        memcpy(p + sizeof(os_package_t) + 9, names[i].bytes, names[i].size);
+        CHECK(!strcmp(check(p, sizeof p), "a broken name"));
+    }
+
+    /* The icon and the names have to lie in what can be read. */
+    make(p, "snake", "1.0.0", 1000, 1);
+    CHECK(!strcmp(check(p, sizeof(os_package_t) + 27), "accepted"));
+    CHECK(!strcmp(check(p, sizeof(os_package_t) + 26), "a broken name"));
+    CHECK(!strcmp(check(p, sizeof(os_package_t) + 8), "a broken icon"));
+    CHECK(!strcmp(check(p, sizeof(os_package_t) - 1), "larger than its room"));
+    CHECK(!strcmp(check(p, CATALOG_HEADER_MIN - 1), "not an app"));
 
     /* Five pages are more than an app may have. */
     make(p, "snake", "1.0.0", 5 * OS_APP_PAGE, 1);
@@ -239,13 +182,68 @@ static void finding(void)
     CHECK_EQ(c.count, 2);
     CHECK_EQ(c.first[0], 3);
     CHECK_EQ(c.first[1], 15);
-    CHECK_EQ(flash[0], 0xff);
-    CHECK_EQ(flash[5 * OS_APP_PAGE], 0xff);
+    static const uint8_t starts[] = {0, 0, 0xff, 'C', 2, 0, 0};
+    for (int page = 0; page < 7; page++)
+        CHECK_EQ(flash[page * OS_APP_PAGE], starts[page]);
 
     /* An app that would run past the end of the partition is none. */
     memcpy(flash + 15 * OS_APP_PAGE, a1, sizeof(os_package_t));
     c = fresh();
     CHECK_EQ(c.count, 1);
+}
+
+/* A package from before the header grew, and the names of a newer one. */
+static void older(void)
+{
+    static uint8_t p[1000];
+    const char *why;
+    make(p, "level", "1.0.0", sizeof p, 4);
+    os_package_t *head = (os_package_t *)(void *)p;
+    const os_package_t *found = head;
+    const char *names = (const char *)p + os_package_names(found);
+    CHECK_EQ(os_package_group(found), OS_GROUP_GAMES);
+    CHECK(!strcmp(catalog_name_in(names, "pl"), "Nazwa"));
+    CHECK(!strcmp(catalog_name_in(names, "de"), "Name"));
+    CHECK(!catalog_name_in(names, "fr"));
+    CHECK(!catalog_name_in(names, "p"));
+    CHECK_EQ(catalog_names_size(found), 18);
+    CHECK_EQ(catalog_icon_size(found), 9);
+
+    head->header = CATALOG_HEADER_MIN;
+    head->icon = CATALOG_HEADER_MIN;
+    memmove(p + CATALOG_HEADER_MIN, p + sizeof *head, 9);
+    head->crc = catalog_crc(0, p + 16, sizeof p - 16);
+    CHECK(!strcmp(check(p, sizeof p), "accepted"));
+    CHECK_EQ(os_package_group(found), OS_GROUP_NONE);
+    CHECK_EQ(os_package_names(found), 0);
+    CHECK_EQ(catalog_names_size(found), 0);
+
+    memset(flash, 0xff, SIZE);
+    catalog_t c = fresh();
+    CHECK_EQ(install(&c, p, &why), 0);
+    c = fresh();
+    CHECK_EQ(c.count, 1);
+}
+
+/* An app that holds another package at the start of its second page. Once it is taken away, the
+ * other one is not found either. */
+static void inside(void)
+{
+    static uint8_t p[OS_APP_PAGE + 30000];
+    const char *why;
+    memset(flash, 0xff, SIZE);
+    make(p, "carrier", "1.0.0", sizeof p, 5);
+    memcpy(p + OS_APP_PAGE, b, 30000);
+    ((os_package_t *)(void *)p)->crc = catalog_crc(0, p + 16, sizeof p - 16);
+    catalog_t c = fresh();
+    CHECK_EQ(install(&c, p, &why), 0);
+    c = fresh();
+    CHECK_EQ(c.count, 1);
+    make(p, "carrier", "1.1.0", 1000, 5);
+    CHECK(install(&c, p, &why) >= 0);
+    c = fresh();
+    CHECK_EQ(c.count, 1);
+    CHECK_EQ(catalog_find(&c, "clock"), -1);
 }
 
 /* Cuts the power after every step of updating an app, and starts again each time. */
@@ -254,17 +252,15 @@ static void cutting(void)
     const char *why;
     long total = 0;
     for (long cut = 0;; cut++) {
-        budget = -1;
+        power(-1);
         memset(flash, 0xff, SIZE);
         catalog_t c = fresh();
         install(&c, b, &why);
         install(&c, a1, &why);
-        budget = cut;
-        dead = false;
-        steps = 0;
+        power(cut);
         bool done = install(&c, a2, &why) >= 0;
-        budget = -1;
-        dead = false;
+        long used = steps;
+        power(-1);
         c = fresh();
         int snake = catalog_find(&c, "snake");
         bool ok = c.count == 2 && snake >= 0 && intact(&c, snake) &&
@@ -277,7 +273,7 @@ static void cutting(void)
             break;
         }
         if (done) {
-            total = steps;
+            total = used;
             break;
         }
     }
@@ -293,6 +289,8 @@ int main(void)
     installing();
     refusing();
     finding();
+    older();
+    inside();
     cutting();
     TEST_END();
 }

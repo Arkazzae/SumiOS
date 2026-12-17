@@ -45,6 +45,8 @@ A new version may add settings. It never changes the meaning of an old one and n
 
 Every file starts with its format number. An unknown number is refused with a message that says so. Nothing is guessed.
 
+A package header only grows at its end, and says how long it is, so the format number stays. Since 0.1.0-alpha.2 it ends with the app's group and the offset of its names in other languages. A package from before has a shorter header. It stays valid, and the system reads its group as none and finds no other names.
+
 ## Automatic updates
 
 **Only the system updates itself. Apps never do.** An app has full access to the device, so a new version of somebody else's code is installed only when you choose it. The store shows which apps have one.

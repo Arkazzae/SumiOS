@@ -24,44 +24,88 @@ static bool id_ok(const char *id)
     return true;
 }
 
-/* The icon ends inside [p, end). The format is in gfx/path.h. */
-static bool icon_ends(const uint8_t *p, const uint8_t *end)
+/* Where the icon at `p` ends, if it does before `end`. The format is in gfx/path.h. */
+static const uint8_t *icon_end(const uint8_t *p, const uint8_t *end)
 {
     static const uint8_t group[] = {0, 2, 2, 4};
     while (p < end) {
         unsigned op = *p >> 6, n = *p & 63;
         p++;
         if (op == GFX_PATH_END)
-            return n == 0;
-        if (op == GFX_PATH_MOVE && n != 1)
-            return false;
-        if ((size_t)(end - p) < n * group[op])
-            return false;
+            return n ? NULL : p;
+        if ((op == GFX_PATH_MOVE && n != 1) || (size_t)(end - p) < n * group[op])
+            return NULL;
         p += n * group[op];
     }
-    return false;
+    return NULL;
 }
 
-const char *catalog_check(const os_package_t *p, uint32_t room)
+/* Where the names at `p` end, if they do before `end`: codes of two lower case letters, names that
+ * fit `name`. */
+static const uint8_t *names_end(const uint8_t *p, const uint8_t *end)
+{
+    while (p < end && *p) {
+        if (end - p < 4 || p[0] < 'a' || p[0] > 'z' || p[1] < 'a' || p[1] > 'z' || p[2])
+            return NULL;
+        p += 3;
+        size_t n = strnlen((const char *)p, (size_t)(end - p));
+        if (!n || n >= sizeof(((os_package_t *)0)->name) || n == (size_t)(end - p))
+            return NULL;
+        p += n + 1;
+    }
+    return p < end ? p + 1 : NULL;
+}
+
+/* Everything but the first word, which is written last. */
+static const char *check(const os_package_t *p, uint32_t room, uint32_t have)
 {
     const uint8_t *bytes = (const uint8_t *)p;
-    if (room < sizeof *p || p->magic != OS_PACKAGE_MAGIC)
-        return "not an app";
     if (p->format != OS_PACKAGE_FORMAT)
         return "a package format this system does not know";
-    if (p->header < sizeof *p || p->size > room || p->size > CATALOG_PAGES_MAX * OS_APP_PAGE)
+    if (p->header < CATALOG_HEADER_MIN || p->header > have || p->size > room ||
+        p->size > CATALOG_PAGES_MAX * OS_APP_PAGE)
         return "larger than its room";
     if (p->code < p->header || p->code % 4 || p->code_end < p->code || p->code_end > p->size)
         return "code outside the package";
     uint32_t app = p->app - OS_APP_DATA;
     if (p->app < OS_APP_DATA || app < p->header || app % 4 || app + APP_STRUCT > p->code)
         return "the app's table is not among its constants";
+    uint32_t end = p->code < have ? p->code : have, names = os_package_names(p);
     if (p->icon &&
-        (p->icon < p->header || p->icon >= p->code || !icon_ends(bytes + p->icon, bytes + p->code)))
+        (p->icon < p->header || p->icon >= end || !icon_end(bytes + p->icon, bytes + end)))
         return "a broken icon";
     if (!id_ok(p->id) || !terminated(p->name, sizeof p->name) ||
-        !terminated(p->version, sizeof p->version))
+        !terminated(p->version, sizeof p->version) ||
+        (names && (names < p->header || names >= end || !names_end(bytes + names, bytes + end))))
         return "a broken name";
+    return NULL;
+}
+
+const char *catalog_check(const os_package_t *p, uint32_t room, uint32_t have)
+{
+    if (have < CATALOG_HEADER_MIN || p->magic != OS_PACKAGE_MAGIC)
+        return "not an app";
+    return check(p, room, have);
+}
+
+uint32_t catalog_icon_size(const os_package_t *p)
+{
+    const uint8_t *icon = (const uint8_t *)p + p->icon;
+    return p->icon ? (uint32_t)(icon_end(icon, (const uint8_t *)p + p->code) - icon) : 0;
+}
+
+uint32_t catalog_names_size(const os_package_t *p)
+{
+    const uint8_t *names = (const uint8_t *)p + os_package_names(p);
+    return os_package_names(p) ? (uint32_t)(names_end(names, (const uint8_t *)p + p->code) - names)
+                               : 0;
+}
+
+const char *catalog_name_in(const char *names, const char *language)
+{
+    for (const char *at = names; *at; at += 4 + strlen(at + 3))
+        if (at[0] == language[0] && at[1] == language[1] && !language[2])
+            return at + 3;
     return NULL;
 }
 
@@ -108,14 +152,12 @@ int catalog_find(const catalog_t *c, const char *id)
     return -1;
 }
 
-static uint32_t pages_of(uint32_t size)
+void catalog_forget(catalog_t *c, int i)
 {
-    return (size + OS_APP_PAGE - 1) / OS_APP_PAGE;
-}
-
-static void forget(catalog_t *c, int i)
-{
-    c->erase(c->first[i], pages_of(catalog_app(c, i)->size));
+    static const uint32_t zero = 0;
+    for (uint32_t page = c->first[i], end = page + catalog_pages(catalog_app(c, i)); page < end;
+         page++)
+        c->write(page * OS_APP_PAGE, &zero, sizeof zero);
     c->count--;
     memmove(c->first + i, c->first + i + 1, (size_t)(c->count - i));
 }
@@ -129,11 +171,11 @@ static void keep_newer(catalog_t *c)
             if (strcmp(a->id, b->id))
                 continue;
             if (catalog_compare(a->version, b->version) < 0) {
-                forget(c, i);
+                catalog_forget(c, i);
                 i--;
                 break;
             }
-            forget(c, j);
+            catalog_forget(c, j);
             j--;
         }
     }
@@ -144,12 +186,13 @@ void catalog_scan(catalog_t *c)
     c->count = 0;
     for (uint32_t page = 0; page < c->pages && c->count < CATALOG_APPS_MAX;) {
         const os_package_t *p = (const os_package_t *)(const void *)(c->flash + page * OS_APP_PAGE);
-        if (catalog_check(p, (c->pages - page) * OS_APP_PAGE)) {
+        uint32_t room = (c->pages - page) * OS_APP_PAGE;
+        if (catalog_check(p, room, room)) {
             page++;
             continue;
         }
         c->first[c->count++] = (uint8_t)page;
-        page += pages_of(p->size);
+        page += catalog_pages(p);
     }
     keep_newer(c);
 }
@@ -163,15 +206,48 @@ static int free_pages(const catalog_t *c, uint32_t count)
         if (end >= start + count)
             return (int)start;
         if (i < c->count)
-            start = c->first[i] + pages_of(catalog_app(c, i)->size);
+            start = c->first[i] + catalog_pages(catalog_app(c, i));
     }
     return -1;
+}
+
+const char *catalog_write(catalog_t *c, uint32_t page, uint32_t size, uint32_t crc,
+                          catalog_read_t read, void *from)
+{
+    uint32_t at = page * OS_APP_PAGE, sum = 0, magic = 0;
+    for (uint32_t done = 0; done < size; done += CATALOG_SECTOR) {
+        uint32_t n = size - done < CATALOG_SECTOR ? size - done : CATALOG_SECTOR, skip = 0;
+        const uint8_t *piece = read(from, n);
+        if (!piece)
+            return "it could not be read";
+        if (!done) {
+            memcpy(&magic, piece, sizeof magic);
+            skip = sizeof magic;
+        }
+        if (!c->erase(at + done, CATALOG_SECTOR) ||
+            !c->write(at + done + skip, piece + skip, n - skip))
+            return "it could not be written";
+        skip = done ? 0 : CRC_FROM;
+        sum = catalog_crc(sum, c->flash + at + done + skip, n - skip);
+    }
+    const os_package_t *p = (const os_package_t *)(const void *)(c->flash + at);
+    if (sum != crc || p->crc != crc || p->size != size || magic != OS_PACKAGE_MAGIC ||
+        check(p, size, size))
+        return "damaged";
+    return c->write(at, &magic, sizeof magic) ? NULL : "it could not be written";
+}
+
+static const void *from_memory(void *from, uint32_t size)
+{
+    const uint8_t **at = from, *piece = *at;
+    *at += size;
+    return piece;
 }
 
 int catalog_install(catalog_t *c, const void *package, uint32_t size, const char **why)
 {
     const os_package_t *p = package;
-    *why = catalog_check(p, size);
+    *why = catalog_check(p, size, size);
     if (!*why && p->size != size)
         *why = "not the size it says";
     if (!*why && catalog_crc(0, (const uint8_t *)package + CRC_FROM, size - CRC_FROM) != p->crc)
@@ -182,20 +258,15 @@ int catalog_install(catalog_t *c, const void *package, uint32_t size, const char
     int old = catalog_find(c, p->id);
     if (old >= 0 && catalog_app(c, old)->size == size && !memcmp(catalog_app(c, old), p, size))
         return old;
-    int page = free_pages(c, pages_of(size));
+    int page = free_pages(c, catalog_pages(p));
     if (page < 0) {
         *why = "no room for it";
         return -1;
     }
-    uint32_t at = (uint32_t)page * OS_APP_PAGE;
-    if (!c->erase((uint32_t)page, pages_of(size)) ||
-        !c->write(at + 4, (const uint8_t *)package + 4, size - 4) || !c->write(at, package, 4)) {
-        *why = "it could not be written";
-        catalog_scan(c);
-        return -1;
-    }
-    if (old >= 0)
-        forget(c, old);
+    const uint8_t *from = package;
+    *why = catalog_write(c, (uint32_t)page, size, p->crc, from_memory, &from);
+    if (!*why && old >= 0)
+        catalog_forget(c, old);
     catalog_scan(c);
-    return catalog_find(c, p->id);
+    return *why ? -1 : catalog_find(c, p->id);
 }
