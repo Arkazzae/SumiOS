@@ -117,3 +117,8 @@ test-sim:
 test-portal:
 	node --test tools/portal/test_mock.mjs tools/portal/test_codec.mjs
 	$(PYTHON) tools/portal/pack.py
+
+# The portal's command line, tried against the mock. Needs Node 20 and python3.
+.PHONY: test-sumi
+test-sumi:
+	$(PYTHON) tools/sumi/test_sumi.py
