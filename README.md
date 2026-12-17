@@ -10,8 +10,6 @@
 
 ## Screens
 
-Drawn by the code in this repository, pixel for pixel.
-
 <table>
   <tr>
     <td width="33%" align="center"><img src="brand/screens/home-quiet.png" alt="Home: the date and a large clock"><br>Home</td>
@@ -25,8 +23,6 @@ Drawn by the code in this repository, pixel for pixel.
   </tr>
 </table>
 
-The system is black and white. Colour comes from the apps and from what is playing.
-
 ## What is different
 
 - **No tearing.** The panel refreshes from left to right, so frames are sent in columns, just behind the refresh. 59.5 frames per second, as many as the panel shows. [How](docs/rendering.md)
@@ -38,8 +34,6 @@ The system is black and white. Colour comes from the apps and from what is playi
 The numbers are [measured on a device](docs/hardware.md#10-measured-on-a-device).
 
 ## Where it is going
-
-This is the design, not the firmware.
 
 <p align="center">
   <img src="brand/demo.webp" width="800" alt="The clock is on screen. Space starts a song and the home screen fills with the colours of its cover. Enter opens the launcher, the arrows move to Music, and the icon grows into the player. Down shows the lyrics, Esc goes home.">
@@ -66,16 +60,10 @@ This is the design, not the firmware.
   </tr>
 </table>
 
-- [x] Start, update slots, screen, keyboard
-- [x] Drawing, text, icons and the system screens
-- [ ] The screens working together on the device. Now
-- [ ] microSD, Wi-Fi, time, sleep
-- [ ] First apps
-- [ ] Store and updates over Wi-Fi
 
 ## Try it
 
-Drawing and its tests run on any computer with `make` and a C compiler:
+It runs on any computer with `make` and a C compiler:
 
 ```sh
 make test
