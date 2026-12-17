@@ -1,0 +1,20 @@
+{
+  "language": "English",
+  "position": "{{at, number}} of {{count, number}}",
+  "connecting": "Connecting…",
+  "on_air": "On air",
+  "paused": "Paused",
+  "lost": "Connection lost, trying again",
+  "no_wifi": "Check Wi-Fi in Settings",
+  "no_connection": "No connection",
+  "refused": "The station does not answer",
+  "not_mp3": "The station does not send MP3",
+  "no_memory": "Not enough memory to play",
+  "no_card": "No card, starting stations",
+  "not_saved": "The card did not take the list",
+  "first_one": "Only the first station",
+  "first_other": "Only the first {{count}} stations",
+  "no_stations": "No stations",
+  "unreadable": "The list cannot be read",
+  "add_them": "Add them to the file"
+}
