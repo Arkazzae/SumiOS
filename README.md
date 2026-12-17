@@ -6,7 +6,7 @@
 **An operating system for the [M5Stack Cardputer ADV](https://docs.m5stack.com/en/core/Cardputer-Adv), written from scratch in C.** Our own drivers, renderer, fonts and interface on ESP-IDF, with assembly in the loops that touch every pixel.
 
 > [!NOTE]
-> **An early version.** It runs ten apps, joins Wi-Fi, speaks English and Polish, and comes back after a crash. It does not update itself yet. [Install it](../../releases) if you like breaking things.
+> **An early version.** It runs ten apps, has Wi-Fi and Bluetooth, speaks English and Polish, and comes back after a crash. It does not update itself yet. [Install it](../../releases) if you like breaking things.
 
 ## Screens
 
