@@ -244,6 +244,12 @@ def store():
     return solid(*awning, tile(4.6, 18.3, 27.4, 29.2, 2.4, "sw")) + cut(box(16.6, 21.4, 22.6, 29.2))
 
 
+def radio():
+    mast = polygon([(8, 11.4), (23.2, 3.2), (24.8, 6.2), (14.6, 11.4)])
+    slots = [box(19.2, y, 25.2, y + GAP) for y in (14.8, 20.8)]
+    return solid(tile(3.6, 11, 28.4, 27.4, 3.6), mast) + cut(circle(11.4, 19.2, 4.6), *slots)
+
+
 def settings():
     teeth, points = 8, []
     for i in range(teeth):
@@ -350,7 +356,7 @@ def moon():
 ICONS = {
     "clock": clock, "weather": weather, "files": files, "music": music, "notes": notes, "snake": snake,
     "calculator": calculator, "terminal": terminal, "recorder": recorder, "remote": remote, "store": store,
-    "settings": settings, "wifi": wifi, "wifi-2": lambda: wifi(2), "wifi-1": lambda: wifi(1),
+    "settings": settings, "radio": radio, "wifi": wifi, "wifi-2": lambda: wifi(2), "wifi-1": lambda: wifi(1),
     "battery": battery, "bluetooth": bluetooth, "lock": lock, "search": search, "sound": sound, "mute": mute, "install": install,
     "timer": timer, "play": play, "pause": pause, "next": following, "previous": previous, "file": file,
     "text": text, "send": send, "done": done, "moon": moon,

@@ -62,7 +62,7 @@ $(BUILD)/test_stage $(BUILD)/test_stage_play: $(BUILD)/%: tests/%.c $(STAGE) $(O
 
 # The stage has the cities of the system, with every name of the shell's texts, finding and cities
 # given a prefix, so that an app's own texts link next to them.
-$(BUILD)/stage/names.h: $(SHELL_TEXT)/text.h components/shell/src/find.h components/shell/include/shell/cities.h
+$(BUILD)/stage/names.h: $(SHELL_TEXT)/stamp $(SHELL_TEXT)/text.h components/shell/src/find.h components/shell/include/shell/cities.h
 	@mkdir -p $(@D)
 	grep -ho '\<\(text\|find\|city\)_[a-z0-9_]*\>' $^ | sort -u | sed 's/.*/#define & stage_&/' > $@
 

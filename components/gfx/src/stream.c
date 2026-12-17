@@ -8,9 +8,9 @@
 #include "transpose.h"
 #include "word.h"
 
-/* Everything is combined in column order, directly in the transfer buffer. Only the app layer has to be
- * turned. A shape with continuous corners looks the same with its axes swapped, so a column of it is a
- * row of the turned shape. */
+/* Everything is combined in column order, directly in the transfer buffer. Only the app layer has
+ * to be turned. A shape with continuous corners looks the same with its axes swapped, so a column
+ * of it is a row of the turned shape. */
 
 static gfx_round_t turned(gfx_round_t r)
 {
@@ -42,10 +42,34 @@ static void picture_column(const gfx_picture_t *p, int x, uint16_t *column)
     const uint16_t *in = p->image.pixels + (x - p->x);
     int y0 = s.x0 < 0 ? 0 : s.x0, y1 = s.x1 > GFX_H ? GFX_H : s.x1;
     in += (y0 - p->y) * p->image.stride;
+    if (p->dim) { /* A loop of its own, so that a picture as it is costs nothing more. */
+        unsigned keep = p->dim >= 64 ? 0 : 64u - p->dim;
+        for (int y = y0; y < y1; y++, in += p->image.stride) {
+            uint8_t cover = coverage(&s, y);
+            uint16_t c = gfx_scale565(*in, keep);
+            column[y] = cover == 255 ? c : gfx_mix565(column[y], c, cover);
+        }
+        return;
+    }
     for (int y = y0; y < y1; y++, in += p->image.stride) {
         uint8_t cover = coverage(&s, y);
         column[y] = cover == 255 ? *in : gfx_mix565(column[y], *in, cover);
     }
+}
+
+/* Returns whether any column was drawn. */
+static bool pictures(const gfx_picture_t *p, int count, int x, int n, uint16_t *out)
+{
+    bool drawn = false;
+    for (; count > 0; count--, p++) {
+        int x0 = p->x > x ? p->x : x, x1 = p->x + p->image.w;
+        if (x1 > x + n)
+            x1 = x + n;
+        for (int i = x0; i < x1; i++)
+            picture_column(p, i, out + (i - x) * GFX_ROWS);
+        drawn = drawn || x0 < x1;
+    }
+    return drawn;
 }
 
 static inline uint16_t dimmed(uint16_t p, unsigned amount)
@@ -134,15 +158,8 @@ void gfx_stream(const gfx_scene_t *scene, int x, int n, uint16_t *out)
         black = true;
     }
 
-    for (int k = 0; k < scene->picture_count; k++) {
-        const gfx_picture_t *p = &scene->pictures[k];
-        int x0 = p->x > x ? p->x : x, x1 = p->x + p->image.w;
-        if (x1 > x + n)
-            x1 = x + n;
-        for (int i = x0; i < x1; i++)
-            picture_column(p, i, out + (i - x) * GFX_ROWS);
-        black = black && x0 >= x1;
-    }
+    if (pictures(scene->pictures, scene->picture_count, x, n, out))
+        black = false;
     if (scene->sheet && !black) {
         gfx_round_t shape = turned(*scene->sheet);
         for (int i = 0; i < n; i++)
@@ -150,6 +167,8 @@ void gfx_stream(const gfx_scene_t *scene, int x, int n, uint16_t *out)
     } else if (scene->dim && !black) {
         dim(out, n * GFX_ROWS, scene->dim);
     }
+    if (scene->above && pictures(scene->above, 1, x, n, out))
+        black = false;
     if (scene->white)
         white(scene->white, x, n, out, black);
 }

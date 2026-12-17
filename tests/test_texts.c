@@ -351,6 +351,9 @@ static void test_fit(void)
     /* The cities, as rows of the list of time zones with the time at the right. */
     for (int id = TEXT_CITY_WARSAW; id < TEXT_COUNT; id++)
         placed[id] = true;
+    /* The hours in words. test_words.c checks whole lines. */
+    for (int id = TEXT_WORDS_HOUR_1; id <= TEXT_WORDS_HOUR_OF_12; id++)
+        placed[id] = true;
     for (int id = 0; id < TEXT_COUNT; id++)
         CHECK(placed[id]);
 
@@ -365,6 +368,8 @@ static void test_fit(void)
             fits(language, text_in(language, (text_t)id), UI_FONT_ROW, 195 - time);
             fits(language, text_in(language, (text_t)id), UI_FONT_ROW_FOCUS, 199 - time);
         }
+        for (int id = TEXT_WORDS_HOUR_1; id <= TEXT_WORDS_HOUR_OF_12; id++)
+            fits(language, text_in(language, (text_t)id), &gfx_font_words_29, 220);
         char line[64];
         fits(language, text_battery_low(language, line, sizeof line, 100), UI_FONT_VALUE_STRONG,
              216);

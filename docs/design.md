@@ -19,16 +19,41 @@ Home shows the time and whatever is going on right now.
 
 | State | Screen |
 | --- | --- |
-| Nothing is running | Black, date and a 62 px clock in the middle |
+| Nothing is running | Black, with the clock in one of seven looks |
 | Something is running | The clock shrinks to 44 px and moves left, a live card takes the right side |
-| Several things are running | The next card shows at the right edge, left and right arrows switch |
-| Battery below 15% | One line under the clock says so |
+| Several things are running | The card moves to x 128 and the next one shows 105 px further, at the right edge. Left and right switch |
+| A card has keys | The keys and its two lines take the place of the clock, which moves to the status bar |
+| Battery below 15%, an alarm | One notice, placed by the look |
 
 **A live card** is a 96 × 96 picture, two lines of text, an optional progress bar and up to two hues for the background. Music, timers and weather warnings use it. Apps do not run while home is visible, so a card is only data that an app or a service leaves behind, and the system draws it. If it has an end time, the system counts down by itself and removes the card when the time is up.
 
 **The background comes from the picture.** The main hue of the picture and a related one, at most 42° apart, fill a 5 × 3 grid that is blended into a smooth surface. Brightness is fixed so that white text always has a contrast of at least 7:1. A black and white picture gives a grey background. Text on it is never dimmer than `#BBBBBB`, which keeps 4.5:1.
 
-Home changes only when something happens: a track, a minute, a card. Nothing on it moves by itself.
+**Seven looks** for quiet home. Each has a place for the notice where it covers nothing, at any hour, in 12 or 24 hours, and with the longest names of days and months.
+
+| Look | Clock | Notice |
+| --- | --- | --- |
+| Classic | 62 px in the middle, date above | Under the clock, which moves up 8 px |
+| Big | Hours and minutes on two lines of 84 px, at the left | Above the name of the day, at the right |
+| Day | 62 px, with 24 bars for the hours of the day under it | In place of the hour labels |
+| Week | 62 px, with the days of the week under it | In place of the date in the status bar |
+| Cities | 62 px under the name of this place, three cities below | In place of the date in the status bar |
+| Hands | A dial at the left, day and date at the right | Under the date, up to two lines |
+| Words | The time in words, up to three lines of 29 px | Under the words, or in the status bar with three lines |
+
+**A paused card** keeps 45% of the brightness of its background and 42% of its picture, with a sign on the picture: play when stopped, Wi-Fi while it connects.
+
+**Keys beside the card.** A card can bring what its keys do: three keys under left, Enter and right, one wide button, or a short list to tick. The key just pressed shows a grey disc for a moment. Under the keys there is a bar or a short caption.
+
+**The strip** shows what runs in the background over an app: a dark sheet 224 × 46 px at the top with a 34 px picture, two lines and the keys. It slides down from above the screen in 200 ms. The small picture is the large one averaged, not drawn again.
+
+**The volume** is a bar along the top, over home or over an app, for a moment after a key.
+
+**Switching cards** takes 260 ms. The card that comes slides in from the right over the one that goes, and the background blends from one set of colours to the other. Going back, the card that goes slides away to the right.
+
+**The system draws its own pictures** for a timer, a recording, a list and a timer that is done. Each has one main colour, from which the background is computed like any other.
+
+Home changes only when something happens: a track, a minute, a card, a key. Nothing on it moves by itself.
 
 ## First start
 

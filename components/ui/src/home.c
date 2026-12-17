@@ -1,9 +1,14 @@
 #include "ui/home.h"
 
 #include "draw.h"
-#include "wordmark.h"
+#include "parts.h"
 
-enum { CARD_Y = 27, CARD_SIZE = 96, PEEK_GAP = 9 };
+enum {
+    CARD_Y = 27,
+    STEP = 105,   /* From one card to the next, which shows at the right edge. */
+    PAUSED = 115, /* What a paused background keeps, in 1/256. */
+    MARKED = 37,  /* How much a picture under a sign dims, in 1/64. */
+};
 
 static bool live(const ui_home_t *home)
 {
@@ -12,44 +17,67 @@ static bool live(const ui_home_t *home)
 
 static int card_x(const ui_home_t *home)
 {
-    return home->next ? 124 : 132;
+    return home->next || home->from ? 128 : 132;
 }
 
-static void quiet(gfx_surface_t *s, const ui_home_t *home)
+/* How far the switch has come, slowing down at the end. */
+static ui_frac_t eased(const ui_home_t *home)
 {
-    ui_status_t status = home->status;
-    status.left = NULL;
-    ui_status(s, &status);
-    int y = home->notice ? -8 : 0;
-    gfx_style_t date = ui_style(UI_FONT_VALUE_STRONG, UI_STATUS, GFX_CENTER);
-    gfx_style_t clock = ui_style(UI_FONT_CLOCK, UI_FOCUS, GFX_CENTER);
-    gfx_style_t notice = ui_style(UI_FONT_VALUE_STRONG, UI_FOCUS, GFX_CENTER);
-    clock.track = UI_TRACK_CLOCK;
-    label(s, 120, 44 + y, home->date, 216, &date);
-    if (home->time)
-        label(s, 120, 97 + y, home->time, 240, &clock);
-    else
-        wordmark(s);
-    label(s, 120, 116, home->notice, 216, &notice);
+    if (!home->from || home->switched >= UI_ONE)
+        return UI_ONE;
+    int64_t rest = UI_ONE - max(home->switched, 0);
+    return (ui_frac_t)(UI_ONE - rest * rest / UI_ONE * rest / UI_ONE);
+}
+
+typedef struct {
+    const ui_card_t *card;
+    int x;
+} place_t;
+
+/* The pictures from back to front. Returns how many. */
+static int places(const ui_home_t *home, place_t out[3])
+{
+    int x = card_x(home), n = 0, moved = (int)((int64_t)STEP * (UI_ONE - eased(home)) / UI_ONE);
+    if (home->from && !home->back) {
+        if (moved)
+            out[n++] = (place_t){home->from, x};
+        out[n++] = (place_t){home->card, x + moved};
+        if (home->next)
+            out[n++] = (place_t){home->next, x + STEP + moved};
+        return n;
+    }
+    out[n++] = (place_t){home->card, x};
+    const ui_card_t *right = home->from ? home->from : home->next;
+    if (right)
+        out[n++] = (place_t){right, x + STEP - moved};
+    return n;
 }
 
 static void beside(gfx_surface_t *s, const ui_home_t *home)
 {
     const ui_card_t *card = home->card;
     int width = card_x(home) - 24;
+    place_t at[3];
+    for (int i = 0, n = places(home, at); i < n; i++)
+        if (at[i].card->mark && at[i].x < 200)
+            gfx_icon(s, at[i].card->mark, GFX_FX(at[i].x + 48), GFX_FX(CARD_Y + 48), GFX_FX(38),
+                     level(UI_FOCUS));
+    if (home->controls) {
+        ui_status_t status = home->status;
+        status.left = home->time;
+        ui_status(s, &status);
+        home_controls(s, home->controls, card, width);
+        return;
+    }
     gfx_style_t clock = ui_style(UI_FONT_CLOCK_LIVE, UI_FOCUS, GFX_LEFT);
     gfx_style_t title = ui_style(UI_FONT_ROW_FOCUS, UI_FOCUS, GFX_LEFT);
     gfx_style_t line = ui_style(UI_FONT_VALUE, UI_STATUS, GFX_LEFT);
     clock.track = UI_TRACK_CLOCK_LIVE;
     ui_status(s, &home->status);
-    label(s, 10, 64, home->time, width + 2, &clock);
+    label(s, 12, 64, home->time, width, &clock);
     label(s, 12, 94, card->title, width, &title);
     label(s, 12, 110, card->line, width, &line);
-    if (card->progress < 0)
-        return;
-    gfx_fx_t done = (gfx_fx_t)((int64_t)GFX_FX(width) * min(card->progress, UI_ONE) >> 16);
-    box(s, GFX_FX(12), GFX_FX(119), GFX_FX(width), GFX_FX(3), GFX_FX(1.5), UI_BAR_EMPTY);
-    box(s, GFX_FX(12), GFX_FX(119), max(done, GFX_FX(3)), GFX_FX(3), GFX_FX(1.5), UI_FOCUS);
+    home_bar(s, 119, width, card->progress);
 }
 
 void ui_home(gfx_surface_t *s, const ui_home_t *home)
@@ -57,23 +85,46 @@ void ui_home(gfx_surface_t *s, const ui_home_t *home)
     if (live(home))
         beside(s, home);
     else
-        quiet(s, home);
+        home_quiet(s, home);
 }
 
-void ui_home_scene(const ui_home_t *home, gfx_picture_t *pictures, gfx_scene_t *scene)
+/* The colours of a card, `keep` of them in 1/256, `t` of the way from `a` to `b`. */
+static void blend(const ui_card_t *a, const ui_card_t *b, ui_frac_t t, gfx_backdrop_t *out)
+{
+    static const gfx_backdrop_t black;
+    const uint8_t *from = (const uint8_t *)(a && a->backdrop ? a->backdrop : &black);
+    const uint8_t *to = (const uint8_t *)(b->backdrop ? b->backdrop : &black);
+    int64_t keep_from = a && a->paused ? PAUSED : 256, keep_to = b->paused ? PAUSED : 256;
+    int64_t u = UI_ONE - t;
+    for (size_t i = 0; i < sizeof *out; i++)
+        ((uint8_t *)out)[i] =
+            (uint8_t)((from[i] * keep_from * u + to[i] * keep_to * t + 128 * UI_ONE) /
+                      (256 * (int64_t)UI_ONE));
+}
+
+void ui_home_scene(const ui_home_t *home, ui_home_layers_t *layers, gfx_scene_t *scene)
 {
     scene->backdrop = NULL;
-    scene->pictures = pictures;
+    scene->pictures = layers->pictures;
     scene->picture_count = 0;
     if (!live(home))
         return;
-    int x = card_x(home);
-    scene->backdrop = home->card->backdrop;
-    pictures[0] = (gfx_picture_t){home->card->picture, (int16_t)x, CARD_Y, GFX_FX(13)};
-    scene->picture_count = 1;
-    if (home->next) {
-        x += CARD_SIZE + PEEK_GAP;
-        pictures[1] = (gfx_picture_t){home->next->picture, (int16_t)x, CARD_Y, GFX_FX(13)};
-        scene->picture_count = 2;
+    const ui_card_t *card = home->card;
+    ui_frac_t t = eased(home);
+    bool from = home->from && t < UI_ONE;
+    if (from && (home->from->backdrop || card->backdrop)) {
+        blend(home->from, card, t, &layers->backdrop);
+        scene->backdrop = &layers->backdrop;
+    } else if (card->backdrop && card->paused) {
+        blend(NULL, card, UI_ONE, &layers->backdrop);
+        scene->backdrop = &layers->backdrop;
+    } else {
+        scene->backdrop = card->backdrop;
     }
+    place_t at[3];
+    int n = places(home, at);
+    for (int i = 0; i < n; i++)
+        layers->pictures[i] = (gfx_picture_t){at[i].card->picture, (int16_t)at[i].x, CARD_Y,
+                                              GFX_FX(13), at[i].card->mark ? MARKED : 0};
+    scene->picture_count = (uint8_t)n;
 }

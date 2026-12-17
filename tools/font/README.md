@@ -21,6 +21,7 @@ Both are under the SIL Open Font License 1.1. The licences are in [`LICENSES/`](
 | --- | --- | --- |
 | `font_inter_<size>_<weight>.c` | Inter at the sizes of the type scale in `docs/design.md` | Latin, see below |
 | `font_clock_44.c`, `font_clock_62.c` | Inter 600 | Digits, colon, space, percent |
+| `font_words_29.c` | Inter 600, for the time in words | Lower case Latin |
 | `font_mono_13.c` | Atkinson Hyperlegible Mono 500, 8 px per character | Latin |
 | `latin.c` | The table of code points shared by the Latin fonts | |
 

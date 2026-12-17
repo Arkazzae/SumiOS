@@ -37,6 +37,10 @@ LANGUAGES = {
     "Romanian": "ĂăÂâÎîȘșȚț",
 }
 
+# The time in words: lower case letters of every language above, the space, hyphen and apostrophes.
+WORDS = sorted({ord(c) for letters in LANGUAGES.values() for c in letters if c.islower()}
+               | set(range(0x61, 0x7B)) | {0x20, 0x27, 0x2D, 0x2019})
+
 # name, face, size, weight, characters
 FONTS = [
     ("inter_12_500", "inter", 12, 500, LATIN),
@@ -50,6 +54,7 @@ FONTS = [
     ("clock_44", "inter", 44, 600, CLOCK),
     ("clock_62", "inter", 62, 600, CLOCK),
     ("mono_13", "mono", 13, 500, LATIN),
+    ("words_29", "inter", 29, 600, WORDS),
 ]
 
 LICENCE = {"inter": "Inter-OFL.txt", "mono": "AtkinsonHyperlegibleMono-OFL.txt"}

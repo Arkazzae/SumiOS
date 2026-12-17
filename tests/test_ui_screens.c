@@ -81,20 +81,23 @@ static gfx_image_t timer_picture(void)
 
 static void home(const char *name, const ui_home_t *h)
 {
-    gfx_picture_t pictures[2];
+    ui_home_layers_t layers;
     gfx_scene_t scene = {0};
     gfx_surface_t s = blank();
     ui_home(&s, h);
-    ui_home_scene(h, pictures, &scene);
+    ui_home_scene(h, &layers, &scene);
     show(name, scene);
 }
 
 static void homes(void)
 {
-    ui_card_t timer = {timer_picture(), &timer_backdrop, "Pasta", "Timer", UI_FRAC(272.0 / 600)};
-    ui_card_t black = {timer.picture, NULL, "A title much too long for the card",
-                       "Second line, also long", -1};
-    ui_home_t h = {{"Thu 17 Dec", 3, 78}, "14:05", "Thursday, 17 December", NULL, NULL, NULL, 0};
+    ui_card_t timer = {timer_picture(),      &timer_backdrop, "Pasta", "Timer",
+                       UI_FRAC(272.0 / 600), false,           NULL};
+    ui_card_t black = {
+        timer.picture, NULL, "A title much too long for the card", "Second line, also long", -1,
+        false,         NULL};
+    ui_home_t h = {
+        .status = {"Thu 17 Dec", 3, 78}, .time = "14:05", .date = "Thursday, 17 December"};
     home("home-quiet", &h);
     h.notice = "Battery low, 10%";
     h.status.battery = 10;
@@ -106,8 +109,12 @@ static void homes(void)
     home("home-timer", &h);
     h.next = &timer;
     home("home-next", &h);
-    h = (ui_home_t){
-        {"Thu 17 Dec", 2, 40}, "9:41", "Thursday, 17 December", "Ignored", &black, NULL, UI_ONE};
+    h = (ui_home_t){.status = {"Thu 17 Dec", 2, 40},
+                    .time = "9:41",
+                    .date = "Thursday, 17 December",
+                    .notice = "Ignored",
+                    .card = &black,
+                    .live = UI_ONE};
     home("home-black", &h);
     /* Halfway still shows the nearer end. */
     h.live = UI_ONE / 2 - 1;

@@ -1,7 +1,7 @@
 /* Combines the layers while a frame is being sent.
  *
- * The panel refreshes the picture column by column from the left, so frames are sent the same way and
- * the picture never tears. docs/rendering.md explains why. */
+ * The panel refreshes the picture column by column from the left, so frames are sent the same way
+ * and the picture never tears. docs/rendering.md explains why. */
 #pragma once
 
 #include "gfx/shape.h"
@@ -19,10 +19,11 @@ typedef struct {
     gfx_image_t image;
     int16_t x, y;
     gfx_fx_t radius;
+    uint8_t dim; /* From 0, as it is, to 64, black. */
 } gfx_picture_t;
 
-/* Everything an app draws, as RGB565 or as one byte per pixel with a palette. GFX_W x GFX_ROWS without
- * padding, aligned to 16 bytes. What is in the last row does not matter. */
+/* Everything an app draws, as RGB565 or as one byte per pixel with a palette. GFX_W x GFX_ROWS
+ * without padding, aligned to 16 bytes. What is in the last row does not matter. */
 typedef struct {
     const uint16_t *rgb565;
     const uint8_t *indexed; /* Used when rgb565 is NULL. */
@@ -34,6 +35,7 @@ typedef struct {
  *   pictures
  *   dim: from 0, everything above as it is, to 64, black
  *   sheet: a black shape behind a dialog or a notification
+ *   above: one picture on the sheet
  *   white: the system layer */
 typedef struct {
     const gfx_app_layer_t *app;
@@ -42,12 +44,14 @@ typedef struct {
     uint8_t picture_count;
     uint8_t dim;
     const gfx_round_t *sheet;
-    const uint8_t *white; /* GFX_WHITE4, 240 x 135. NULL when the system shows nothing. */
+    const gfx_picture_t *above; /* Or NULL. */
+    const uint8_t *white;       /* GFX_WHITE4, 240 x 135. NULL when the system shows nothing. */
 } gfx_scene_t;
 
-/* Writes `n` columns from `x`, each from top to bottom, in native byte order. The panel is set to read
- * the low byte first.
+/* Writes `n` columns from `x`, each from top to bottom, in native byte order. The panel is set to
+ * read the low byte first.
  *
- * `x` and `n` are multiples of 8, and `n` is at most GFX_STREAM_COLUMNS. `out` holds n * GFX_ROWS pixels
- * and is aligned to 16 bytes. Every column takes GFX_ROWS pixels, the last one is not defined. */
+ * `x` and `n` are multiples of 8, and `n` is at most GFX_STREAM_COLUMNS. `out` holds n * GFX_ROWS
+ * pixels and is aligned to 16 bytes. Every column takes GFX_ROWS pixels, the last one is not
+ * defined. */
 void gfx_stream(const gfx_scene_t *scene, int x, int n, uint16_t *out);

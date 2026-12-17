@@ -297,7 +297,7 @@ static void bench(void *unused)
 
     enum { PIXELS = GFX_W * GFX_H };
     gfx_app_layer_t rgb = {.rgb565 = app};
-    gfx_picture_t pictures[2];
+    ui_home_layers_t layers;
     gfx_round_t cut = ui_dialog_sheet(&question);
     scene = (gfx_scene_t){.app = &rgb};
     measure("stream: app", NULL, frame, PIXELS, "px");
@@ -315,7 +315,7 @@ static void bench(void *unused)
     measure("stream: backdrop", NULL, frame, PIXELS, "px");
     home_card();
     scene = (gfx_scene_t){.white = white};
-    ui_home_scene(&(ui_home_t){bar, "14:05", "Thursday", NULL, &timer, &timer, UI_ONE}, pictures,
+    ui_home_scene(&(ui_home_t){bar, "14:05", "Thursday", NULL, &timer, &timer, UI_ONE}, &layers,
                   &scene);
     measure("stream: home, two cards", NULL, frame, PIXELS, "px");
 

@@ -49,24 +49,32 @@ static unsigned cover_at(const gfx_round_t *r, int x, int y)
     return y < s.solid0 ? s.left[y - s.x0] : y < s.solid1 ? 255 : s.right[y - s.solid1];
 }
 
+static uint16_t picture_over(uint16_t p, const gfx_picture_t *i, int x, int y)
+{
+    int u = x - i->x, v = y - i->y;
+    if (u < 0 || v < 0 || u >= i->image.w || v >= i->image.h)
+        return p;
+    gfx_round_t r = {i->x * 256, i->y * 256, i->image.w * 256, i->image.h * 256, i->radius};
+    uint16_t c = gfx_scale565(i->image.pixels[v * i->image.stride + u], 64u - i->dim);
+    return gfx_mix565(p, c, (uint8_t)cover_at(&r, x, y));
+}
+
 /* The order of the layers, written out pixel by pixel. */
 static void layers_are_combined_in_order(const gfx_scene_t *s)
 {
     stream_frame(s);
     for (int x = 0; x < GFX_W; x++) {
         for (int y = 0; y < GFX_H; y++) {
-            uint16_t p = !s->app ? 0 : s->app->rgb565 ? app_pixels[y * GFX_W + x] : palette[indexed[y * GFX_W + x]];
-            for (int k = 0; k < s->picture_count; k++) {
-                const gfx_picture_t *i = &s->pictures[k];
-                int u = x - i->x, v = y - i->y;
-                if (u < 0 || v < 0 || u >= i->image.w || v >= i->image.h)
-                    continue;
-                gfx_round_t r = {i->x * 256, i->y * 256, i->image.w * 256, i->image.h * 256, i->radius};
-                p = gfx_mix565(p, i->image.pixels[v * i->image.stride + u], (uint8_t)cover_at(&r, x, y));
-            }
+            uint16_t p = !s->app          ? 0
+                         : s->app->rgb565 ? app_pixels[y * GFX_W + x]
+                                          : palette[indexed[y * GFX_W + x]];
+            for (int k = 0; k < s->picture_count; k++)
+                p = picture_over(p, &s->pictures[k], x, y);
             p = gfx_scale565(p, 64u - s->dim);
             if (s->sheet)
                 p = gfx_scale565(p, 64 - (cover_at(s->sheet, x, y) + 2) / 4);
+            if (s->above)
+                p = picture_over(p, s->above, x, y);
             if (s->white)
                 p = gfx_white565(p, level_at(x, y));
             CHECK_EQ(frame[x * COLUMN + y], p);
@@ -135,9 +143,12 @@ int main(void)
 {
     fill();
     gfx_picture_t pictures[2] = {
-        {{cover_pixels, 96, 96, 96}, 124, 27, GFX_FX(13)},
-        {{cover_pixels, 96, 96, 96}, 229, 60, GFX_FX(13)},
+        {{cover_pixels, 96, 96, 96}, 124, 27, GFX_FX(13), 0},
+        {{cover_pixels, 96, 96, 96}, 229, 60, GFX_FX(13), 37},
     };
+    /* A small picture on a sheet, partly above the top edge, and one cut by the left edge. */
+    gfx_picture_t thumb = {{cover_pixels + 5, 34, 34, 96}, 14, -9, GFX_FX(8), 0};
+    gfx_picture_t left = {{cover_pixels, 40, 50, 96}, -21, 90, GFX_FX(8), 64};
     gfx_round_t sheet = {GFX_FX(12), GFX_FX(17), GFX_FX(216), GFX_FX(101), GFX_FX(18)};
     gfx_round_t sliding = {GFX_FX(8), GFX_FX(-10.4), GFX_FX(224), GFX_FX(43.3), GFX_FX(14)};
 
@@ -151,6 +162,13 @@ int main(void)
         {.app = &plain, .sheet = &sliding, .white = white},
         {.app = &plain, .pictures = pictures, .picture_count = 2, .white = white},
         {.pictures = pictures, .picture_count = 2, .dim = 10, .white = white},
+        {.app = &plain, .dim = 46, .sheet = &sliding, .above = &thumb, .white = white},
+        {.sheet = &sliding, .above = &thumb, .white = white},
+        {.above = &left},
+        {.backdrop = &(gfx_backdrop_t){0},
+         .pictures = pictures,
+         .picture_count = 2,
+         .above = &left},
     };
     for (size_t i = 0; i < sizeof scenes / sizeof *scenes; i++) {
         layers_are_combined_in_order(&scenes[i]);

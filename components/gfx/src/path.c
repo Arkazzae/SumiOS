@@ -399,6 +399,11 @@ static int32_t sine(uint32_t a)
     return q & 2 ? -v : v;
 }
 
+int32_t gfx_sine(uint32_t angle)
+{
+    return sine(angle);
+}
+
 /* The angle of the direction dx dy. */
 static uint32_t angle(int64_t dx, int64_t dy)
 {

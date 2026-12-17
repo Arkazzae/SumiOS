@@ -22,6 +22,10 @@ extern const gfx_font_t gfx_font_clock_62;
 /* Atkinson Hyperlegible Mono 500 at 13 px for the terminal, 8 px per character. */
 extern const gfx_font_t gfx_font_mono_13;
 
+/* Inter 600 at 29 px with the lower case letters of every language the fonts cover, for the time
+ * in words. */
+extern const gfx_font_t gfx_font_words_29;
+
 extern const gfx_icon_t gfx_icon_battery;
 extern const gfx_icon_t gfx_icon_bluetooth;
 extern const gfx_icon_t gfx_icon_calculator;
@@ -39,6 +43,7 @@ extern const gfx_icon_t gfx_icon_notes;
 extern const gfx_icon_t gfx_icon_pause;
 extern const gfx_icon_t gfx_icon_play;
 extern const gfx_icon_t gfx_icon_previous;
+extern const gfx_icon_t gfx_icon_radio;
 extern const gfx_icon_t gfx_icon_recorder;
 extern const gfx_icon_t gfx_icon_remote;
 extern const gfx_icon_t gfx_icon_search;

@@ -31,13 +31,15 @@ The panel's tearing-effect signal would normally help, but it is not connected o
 | App | RGB565, 240 × 136 | 65,280 B | An app is in front |
 | Background | 15 colours | 45 B | Home with something running |
 | Picture | RGB565, 96 × 96 | 18,432 B | Home with a cover or a live card, app pages in the store |
+| Small picture | RGB565, 34 × 34 | 2,312 B | The strip over an app |
 | System | 4 bits per pixel, 240 × 135 | 16,200 B | Always |
 | Transfer buffers | 3 × 16 columns of 136, RGB565 | 13,056 B | Always |
 
 | On screen | Display memory |
 | --- | --- |
 | System screen | 29 KB |
-| Home with a live card | 48 KB, 50 KB while the next card shows at the edge |
+| Home with a live card | 48 KB, 50 KB while the next card shows at the edge, 68 KB while two cards switch |
+| App with the strip | 97 KB |
 | App, with or without a dialog above it | 95 KB |
 
 **The system layer holds one value per pixel: how much white.** Over black that gives the sixteen greys. Over a coloured background the same drawing becomes translucent white, so home needs no second version of itself.
@@ -45,6 +47,10 @@ The panel's tearing-effect signal would normally help, but it is not connected o
 **The background is computed, not stored.** Fifteen colours in a 5 × 3 grid are blended into a smooth surface while the frame is being sent, with ordered dithering to hide the steps of RGB565.
 
 The layers are combined while a frame is being sent. For each group of 16 columns the streamer takes the app or the background, adds the picture, darkens the app if a dialog is open, replaces it with black inside the dialog's shape, blends the system layer, transposes and queues the result. One group takes 0.87 ms to send, which leaves about 95 processor cycles per pixel to prepare the next.
+
+**Pictures.** Home has up to three: while cards switch, the one that goes, the one that comes and the next one at the edge. They never overlap more than two deep on a column. Each picture can be dimmed by itself, from 0 to 64, which is how a paused card darkens its picture without a second copy. A dimmed picture costs 45 instructions a pixel on the S3 instead of 28.
+
+**One picture above the sheet.** The strip over an app needs its small picture on the dark sheet, not under it. The scene has one slot for that. When it is empty it costs one test per group of columns.
 
 A system dialog therefore never touches the pixels of the app under it, and the app can keep moving. Over a system screen there is only one layer, so the dialog is drawn into it and the screen is drawn again when the dialog closes.
 

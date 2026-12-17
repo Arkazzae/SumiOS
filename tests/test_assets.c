@@ -9,17 +9,18 @@
 static const gfx_font_t *const fonts[] = {
     &gfx_font_inter_12_500, &gfx_font_inter_12_600, &gfx_font_inter_14_500, &gfx_font_inter_14_600,
     &gfx_font_inter_15_500, &gfx_font_inter_15_600, &gfx_font_inter_17_600, &gfx_font_inter_19_700,
-    &gfx_font_clock_44,     &gfx_font_clock_62,     &gfx_font_mono_13,
+    &gfx_font_clock_44,     &gfx_font_clock_62,     &gfx_font_mono_13,      &gfx_font_words_29,
 };
 
 static const gfx_icon_t *const icons[] = {
-    &gfx_icon_bluetooth, &gfx_icon_calculator, &gfx_icon_clock, &gfx_icon_done, &gfx_icon_file,
-    &gfx_icon_files, &gfx_icon_install, &gfx_icon_lock, &gfx_icon_moon, &gfx_icon_music,
-    &gfx_icon_mute, &gfx_icon_next, &gfx_icon_notes, &gfx_icon_pause, &gfx_icon_play,
-    &gfx_icon_previous, &gfx_icon_recorder, &gfx_icon_remote, &gfx_icon_search, &gfx_icon_send,
-    &gfx_icon_settings, &gfx_icon_snake, &gfx_icon_sound, &gfx_icon_store, &gfx_icon_terminal,
-    &gfx_icon_text, &gfx_icon_timer, &gfx_icon_weather, &gfx_icon_wifi_1, &gfx_icon_wifi_2,
-    &gfx_icon_wifi,
+    &gfx_icon_bluetooth, &gfx_icon_calculator, &gfx_icon_clock,   &gfx_icon_done,
+    &gfx_icon_file,      &gfx_icon_files,      &gfx_icon_install, &gfx_icon_lock,
+    &gfx_icon_moon,      &gfx_icon_music,      &gfx_icon_mute,    &gfx_icon_next,
+    &gfx_icon_notes,     &gfx_icon_pause,      &gfx_icon_play,    &gfx_icon_previous,
+    &gfx_icon_radio,     &gfx_icon_recorder,   &gfx_icon_remote,  &gfx_icon_search,
+    &gfx_icon_send,      &gfx_icon_settings,   &gfx_icon_snake,   &gfx_icon_sound,
+    &gfx_icon_store,     &gfx_icon_terminal,   &gfx_icon_text,    &gfx_icon_timer,
+    &gfx_icon_weather,   &gfx_icon_wifi_1,     &gfx_icon_wifi_2,  &gfx_icon_wifi,
 };
 
 enum { H_MAX = 80 };
@@ -174,7 +175,8 @@ static void test_drawing(void)
     }
 }
 
-/* Every letter of these languages has its own glyph in every text font. */
+/* Every letter of these languages has its own glyph in every text font, and every lower case one
+ * in the font for the time in words. They come in pairs, the capital first. */
 static void test_languages(void)
 {
     static const char *const letters[] = {
@@ -191,8 +193,10 @@ static void test_languages(void)
         const gfx_glyph_t *box = &f->glyphs[f->missing];
         for (size_t l = 0; l < sizeof letters / sizeof letters[0]; l++) {
             const char *s = letters[l], *end = s + strlen(s);
-            while (s < end) {
+            for (int n = 0; s < end; n++) {
                 uint32_t c = gfx_utf8(&s, end);
+                if (f == &gfx_font_words_29 && n % 2 == 0)
+                    continue;
                 int found = 0;
                 for (int r = 0; r < f->range_count; r++) {
                     const gfx_range_t *range = &f->ranges[r];
