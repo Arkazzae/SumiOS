@@ -14,21 +14,23 @@
 /* Most files are LAME encodings of one test sound of 0.5 s: a sweep panned from left to right,
  * clicks, noise, silence and a clipped square wave. The random ones hold frames of random values
  * with what LAME never writes: intensity stereo, mixed blocks and every Huffman table. The sums are
- * of our output. Outside the repository it was never more than 1 from the rounded output of mpg123,
- * or for the random files of a slow decoder in double precision. */
+ * of our output. Outside the repository it was never more than 1 from the mean of the two channels
+ * of mpg123 in floating point, rounded and cut once. For the random files of MPEG-2, whose
+ * intensity stereo mpg123 reads otherwise, it was never more than 1 from the mean of the two
+ * channels this decoder gave before it gave one. */
 typedef struct {
     const char *name;
-    uint32_t rate, channels, samples, sum;
+    uint32_t rate, samples, sum;
 } expect_t;
 
 static const expect_t files[] = {
-    {"cbr128", 44100, 2, 22050, 0x64660e37},    {"vbr48", 48000, 2, 24000, 0x16d388ba},
-    {"mono32crc", 32000, 1, 16000, 0x152db5f2}, {"s320", 44100, 2, 22050, 0xbe67546e},
-    {"short96", 32000, 2, 16000, 0xdfb72379},   {"lsf22", 22050, 2, 12672, 0x84d5ab4b},
-    {"lsf16", 16000, 1, 9216, 0x46675789},      {"lsf24vbr", 24000, 2, 12000, 0x45110c63},
-    {"m25_11", 11025, 2, 6912, 0x2e003ea8},     {"m25_8", 8000, 1, 5184, 0xabcb04cb},
-    {"random1", 44100, 2, 13824, 0x7f610ed0},   {"random2", 22050, 2, 9216, 0x6bee7194},
-    {"random25", 11025, 2, 6912, 0x7fc81d0b},
+    {"cbr128", 44100, 22050, 0x2ac0f7f8},    {"vbr48", 48000, 24000, 0x01372520},
+    {"mono32crc", 32000, 16000, 0x152db5f2}, {"s320", 44100, 22050, 0xa38a55b0},
+    {"short96", 32000, 16000, 0x515a5fa5},   {"lsf22", 22050, 12672, 0x56ec453f},
+    {"lsf16", 16000, 9216, 0x46675789},      {"lsf24vbr", 24000, 12000, 0x5e117d06},
+    {"m25_11", 11025, 6912, 0x01f1ccf7},     {"m25_8", 8000, 5184, 0xabcb04cb},
+    {"random1", 44100, 13824, 0x55149515},   {"random2", 22050, 9216, 0x1254ad15},
+    {"random25", 11025, 6912, 0x6a8514cb},
 };
 #define FILES (sizeof files / sizeof *files)
 
@@ -42,7 +44,7 @@ typedef struct {
 } mark_t;
 
 static uint8_t data[64 << 10], work[96 << 10], all[160 << 10];
-static int16_t pcm[2 * MP3_MAX_SAMPLES], full[2 * 24000], part[2 * 24000];
+static int16_t pcm[MP3_MAX_SAMPLES], full[24000], part[24000];
 static mp3_t m;
 
 static uint32_t random32(uint32_t *seed)
@@ -77,7 +79,7 @@ static uint32_t hash(uint32_t h, const int16_t *s, size_t n)
 }
 
 /* Decodes `in` from `pos` to its end, `window` bytes at a time, or a varying number from
- * MP3_MIN_INPUT up for 0. Keeps up to 24000 samples per channel in `out`. */
+ * MP3_MIN_INPUT up for 0. Keeps up to 24000 samples in `out`. */
 static result_t decode(const uint8_t *in, size_t n, size_t pos, size_t window, int16_t *out)
 {
     result_t r = {0, 2166136261u};
@@ -92,10 +94,9 @@ static result_t decode(const uint8_t *in, size_t n, size_t pos, size_t window, i
             CHECK(end && calls <= n);
             return r;
         }
-        size_t values = (size_t)got * m.channels;
-        r.sum = hash(r.sum, pcm, values);
+        r.sum = hash(r.sum, pcm, (size_t)got);
         if (out && r.samples + (uint32_t)got <= 24000)
-            memcpy(out + r.samples * m.channels, pcm, values * sizeof *pcm);
+            memcpy(out + r.samples, pcm, (size_t)got * sizeof *pcm);
         r.samples += (uint32_t)got;
         pos = n - pos > used ? pos + used : n;
     }
@@ -127,7 +128,6 @@ static void test_files(void)
         size_t n = load(e->name, data, sizeof data);
         result_t whole = decode_new(data, n, n, NULL);
         CHECK_EQ(m.rate, e->rate);
-        CHECK_EQ(m.channels, e->channels);
         CHECK_EQ(whole.samples, e->samples);
         CHECK_EQ(whole.sum, e->sum);
         /* The same in the smallest windows and in windows of every size. */
@@ -153,7 +153,7 @@ static void test_damage(void)
     mark_t marks[32];
     int frames = frames_of(data, n, marks, 32), k = frames / 2;
     uint32_t seed = 1, at = marks[k].at, from = marks[k].sample;
-    size_t before = from * 2 * sizeof *full;
+    size_t before = from * sizeof *full;
 
     /* An ID3v2 tag in front, with and without a footer, its body full of false syncs. */
     for (int footer = 0; footer < 2; footer++) {
@@ -188,7 +188,7 @@ static void test_damage(void)
     r = decode_new(work, n, 0, part);
     CHECK_EQ(r.samples, whole.samples);
     CHECK(!memcmp(part, full, before));
-    for (uint32_t i = 2 * from; i < 2 * marks[k + 1].sample; i++)
+    for (uint32_t i = from; i < marks[k + 1].sample; i++)
         CHECK_EQ(part[i], 0);
 
     /* A file cut anywhere gives the frames before the cut. */
@@ -198,7 +198,7 @@ static void test_damage(void)
             last++;
         r = decode_new(data, cut, 0, part);
         CHECK_EQ(r.samples, last < frames ? marks[last].sample : whole.samples);
-        CHECK(!memcmp(part, full, r.samples * 2 * sizeof *part));
+        CHECK(!memcmp(part, full, r.samples * sizeof *part));
     }
 
     /* A change of rate and of stream: two files back to back give both. The second keeps its delay
@@ -229,7 +229,7 @@ static void test_seek(void)
     for (int i = 0; i < 4; i++) {
         size_t n = load(names[i], data, sizeof data);
         result_t whole = decode_new(data, n, n, full);
-        uint32_t ch = m.channels, step = m.rate < 32000 ? 576 : 1152, skip = 2 * step;
+        uint32_t step = m.rate < 32000 ? 576 : 1152, skip = 2 * step;
         uint32_t targets[] = {0, 1, 3000, 7777, whole.samples / 2, whole.samples - 3 * step};
         for (int t = 0; t < (i < 3 ? 6 : 5); t++) {
             uint32_t x = targets[t];
@@ -238,7 +238,7 @@ static void test_seek(void)
             for (int d = -1; d <= 1; d++) {
                 uint32_t a = x + skip + (uint32_t)d * step;
                 if (a + 500 <= whole.samples && skip + 500 <= r.samples &&
-                    !memcmp(part + skip * ch, full + a * ch, 500 * ch * sizeof *part))
+                    !memcmp(part + skip, full + a, 500 * sizeof *part))
                     lag = d;
             }
             if (i < 3) {
@@ -267,6 +267,9 @@ static void test_seek_tables(void)
     m.info.bytes = 0;
     CHECK(mp3_seek(&m, 12000) > n / 4);
 }
+
+/* The alias reduction of ISO/IEC 11172-3 table B.9. */
+static const double ci[8] = {-0.6, -0.535, -0.33, -0.185, -0.095, -0.041, -0.0142, -0.0037};
 
 static double window(int type, int i)
 {
@@ -320,13 +323,9 @@ static void test_imdct(void)
     }
 }
 
-/* The synthesis of ISO/IEC 11172-3 annex A, figure A.2: a 64-row matrix into V, then the window D.
- * D is rebuilt from the table, so this checks how the fast code arranges the work. The values of
- * D were checked against the output of other decoders. */
-static void test_synthesis(void)
+/* The window D of ISO/IEC 11172-3 annex B, all 512 values, from the 264 of the table. */
+static void window_d(double *d)
 {
-    static int32_t v[32 * MP3_SLOTS], x[576];
-    static double d[512], big[1024];
     for (int j = 0; j < 16; j++) {
         for (int i = 0; i < 8; i++) {
             d[64 * i + j] = mp3_window_d[16 * j + i] / 1073741824.0;
@@ -338,6 +337,16 @@ static void test_synthesis(void)
     for (int i = 1; i < 512; i++)
         if ((i % 64 > 15 && i % 64 < 32) || i % 64 > 48)
             d[i] = -d[512 - i];
+}
+
+/* The synthesis of ISO/IEC 11172-3 annex A, figure A.2: a 64-row matrix into V, then the window D.
+ * D is rebuilt from the table, so this checks how the fast code arranges the work. The values of
+ * D were checked against the output of other decoders. */
+static void test_synthesis(void)
+{
+    static int32_t v[32 * MP3_SLOTS], x[576];
+    static double d[512], big[1024];
+    window_d(d);
 
     uint32_t seed = 5;
     int slot = MP3_SLOTS - 15;
@@ -356,7 +365,7 @@ static void test_synthesis(void)
         }
         int16_t out[32];
         mp3_dct32(v, slot, x);
-        mp3_window(out, 1, v, slot);
+        mp3_window(out, v, slot);
 
         memmove(big + 64, big, 960 * sizeof *big);
         for (int i = 0; i < 64; i++) {
@@ -378,10 +387,206 @@ static void test_synthesis(void)
     CHECK(worst < 0.75);
 }
 
+/* Stereo frames built here, against a slow decoder that takes each channel through the formulas of
+ * ISO/IEC 11172-3 and then averages them. The frames are MPEG-1 at 44.1 kHz and 256 kbit/s, left
+ * and right or middle and side, and each granule of each channel has its own kind of block and its
+ * own highest line. Values are -1, 0 and 1 in the count1 region of table B, so their spectrum is
+ * plain to compute. That reaches the three ways the decoder takes: the middle channel alone, the
+ * average of the spectra, and two IMDCTs. Every fourth frame is mono, as both channels alike, so
+ * that the filter banks carry over a change between mono and stereo. */
+enum { BUILT = 16, BUILT_SIZE = 835, GAIN = 186 };
+
+typedef struct {
+    uint8_t *p;
+    size_t at;
+} put_t;
+
+static void put(put_t *b, uint32_t v, int n)
+{
+    for (; n--; b->at++)
+        if (v >> n & 1)
+            b->p[b->at >> 3] |= (uint8_t)(0x80 >> (b->at & 7));
+}
+
+/* Where value i of the bitstream goes in the spectrum: short bands at 44.1 kHz window by window,
+ * the lines of a window three apart. A mixed block keeps the first 36 lines long. */
+static int line_of(int i, int type, bool mixed)
+{
+    static const uint8_t width[13] = {4, 4, 4, 4, 6, 8, 10, 12, 14, 18, 22, 30, 56};
+    if (type != 2 || (mixed && i < 36))
+        return i;
+    int start = mixed ? 12 : 0, sfb = mixed ? 3 : 0;
+    for (i -= 3 * start; i >= 3 * width[sfb]; sfb++) {
+        i -= 3 * width[sfb];
+        start += width[sfb];
+    }
+    return 3 * (start + i % width[sfb]) + i / width[sfb];
+}
+
+typedef struct {
+    double overlap[576], v[1024];
+} slow_t;
+
+/* One granule of one channel from its spectrum, added at `share` of full scale to `out`. */
+static void slow_granule(slow_t *s, double *x, int type, bool mixed, const double *d, double share,
+                         double *out)
+{
+    for (int sb = 1; sb <= (type != 2 ? 31 : mixed); sb++) {
+        for (int i = 0; i < 8; i++) {
+            double c = sqrt(1 + ci[i] * ci[i]), u = x[18 * sb - 1 - i], w = x[18 * sb + i];
+            x[18 * sb - 1 - i] = (u - w * ci[i]) / c;
+            x[18 * sb + i] = (w + u * ci[i]) / c;
+        }
+    }
+    for (int sb = 0; sb < 32; sb++) {
+        double y[36] = {0}, *in = x + 18 * sb;
+        if (type == 2 && !(mixed && sb < 2)) {
+            for (int w = 0; w < 3; w++) {
+                for (int i = 0; i < 12; i++) {
+                    double a = 0;
+                    for (int k = 0; k < 6; k++)
+                        a += in[3 * k + w] * cos(PI / 24 * (2 * i + 7) * (2 * k + 1));
+                    y[6 + 6 * w + i] += a * sin(PI / 12 * (i + 0.5));
+                }
+            }
+        } else {
+            for (int i = 0; i < 36; i++) {
+                double a = 0;
+                for (int k = 0; k < 18; k++)
+                    a += in[k] * cos(PI / 72 * (2 * i + 19) * (2 * k + 1));
+                y[i] = a * window(mixed ? 0 : type, i);
+            }
+        }
+        for (int i = 0; i < 18; i++) {
+            in[i] = (sb & i & 1 ? -1 : 1) * (y[i] + s->overlap[18 * sb + i]);
+            s->overlap[18 * sb + i] = y[18 + i];
+        }
+    }
+    for (int t = 0; t < 18; t++) {
+        memmove(s->v + 64, s->v, 960 * sizeof *s->v);
+        for (int i = 0; i < 64; i++) {
+            s->v[i] = 0;
+            for (int k = 0; k < 32; k++)
+                s->v[i] += cos((16 + i) * (2 * k + 1) * PI / 64) * x[18 * k + t];
+        }
+        for (int j = 0; j < 32; j++) {
+            double sum = 0;
+            for (int i = 0; i < 8; i++)
+                sum +=
+                    d[64 * i + j] * s->v[128 * i + j] + d[64 * i + 32 + j] * s->v[128 * i + 96 + j];
+            out[32 * t + j] += sum * share;
+        }
+    }
+}
+
+/* Builds the frames into `work` and what they sound like into `want`. Counts the granules that
+ * should take each way. */
+static void build(double *want, int *ways)
+{
+    static slow_t slow[2];
+    static double d[512];
+    uint32_t seed = 13;
+    window_d(d);
+    memset(slow, 0, sizeof slow);
+    memset(work, 0, BUILT * BUILT_SIZE);
+    memset(want, 0, BUILT * 1152 * sizeof *want);
+    for (int f = 0; f < BUILT; f++) {
+        /* In frame 5 the side channel has scale factors of 2, half in bands 0 to 20, which
+         * granule 1 takes over after granule 0 took the middle channel alone. */
+        int channels = f % 4 == 2 ? 1 : 2;
+        bool reuse = f == 5, ms = channels == 2 && (reuse || random32(&seed) & 1);
+        uint8_t *p = work + f * BUILT_SIZE;
+        put_t side = {p, 0}, body = {p + (channels == 2 ? 36 : 21), 0};
+        put(&side, 0xfffbd0, 24); /* MPEG-1 Layer III, no CRC, 256 kbit/s, 44.1 kHz. */
+        put(&side, channels == 1 ? 0xc0 : ms ? 0x60 : 0, 8);
+        /* main_data_begin, private bits, scfsi. */
+        put(&side, reuse ? 15 : 0, channels == 2 ? 20 : 18);
+        for (int gr = 0; gr < 2; gr++) {
+            static double x[2][576];
+            int type[2], kind0 = 0;
+            bool mixed[2];
+            for (int ch = 0; ch < channels; ch++) {
+                /* Half of the time the right channel has the blocks of the left. */
+                int kind = ch && seed & 1 << 20 ? kind0 : (int)(random32(&seed) % 5);
+                int top = (int[]){576, 200, 40, 0}[seed >> 8 & 3];
+                bool scaled = reuse && ch;
+                kind = reuse ? gr && !ch ? 2 : 0 : kind;
+                kind0 = kind;
+                type[ch] = kind == 4 ? 2 : kind;
+                mixed[ch] = kind == 4;
+                size_t from = body.at;
+                for (int sfb = 0; scaled && !gr && sfb < 21; sfb++)
+                    put(&body, 2, sfb < 11 ? 4 : 3);
+                for (int i = 0; i < 576; i += 4) {
+                    int v[4], flags = 0;
+                    for (int j = 0; j < 4; j++) {
+                        int line = line_of(i + j, type[ch], mixed[ch]);
+                        uint32_t r = random32(&seed);
+                        v[j] = line < top && r % 8 == 0 ? (r & 8 ? -1 : 1) : 0;
+                        x[ch][line] =
+                            v[j] * pow(2, (GAIN - 210) / 4.0) / (scaled && line < 418 ? 2 : 1);
+                        flags |= (v[j] != 0) << (3 - j);
+                    }
+                    put(&body, (uint32_t)(15 - flags), 4);
+                    for (int j = 0; j < 4; j++)
+                        if (v[j])
+                            put(&body, v[j] < 0, 1);
+                }
+                put(&side, (uint32_t)(body.at - from), 12);
+                put(&side, GAIN, 9 + 8);        /* big_values 0, global_gain. */
+                put(&side, scaled ? 15 : 0, 4); /* scalefac_compress: 4 and 3 bits. */
+                if (type[ch])
+                    put(&side, 1u << 22 | (uint32_t)type[ch] << 20 | mixed[ch] << 19, 23);
+                else
+                    put(&side, 0, 23);
+                put(&side, 1, 3); /* Only count1table_select. */
+            }
+            for (int i = 0; ms && i < 576; i++) {
+                double mid = x[0][i], sides = x[1][i];
+                x[0][i] = (mid + sides) / sqrt(2);
+                x[1][i] = (mid - sides) / sqrt(2);
+            }
+            if (channels == 1) {
+                memcpy(x[1], x[0], sizeof x[1]);
+                type[1] = type[0];
+                mixed[1] = mixed[0];
+            } else {
+                bool same = type[0] == type[1] && mixed[0] == mixed[1];
+                ways[same ? !ms : 2]++;
+            }
+            for (int ch = 0; ch < 2; ch++)
+                slow_granule(&slow[ch], x[ch], type[ch], mixed[ch], d, 16384,
+                             want + 1152 * f + 576 * gr);
+        }
+    }
+}
+
+static double slow_out[BUILT * 1152];
+
+static void test_built(void)
+{
+    int ways[3] = {0, 0, 0};
+    build(slow_out, ways);
+    CHECK(ways[0] && ways[1] && ways[2]);
+    for (size_t size = 0; size <= MP3_MIN_INPUT; size += MP3_MIN_INPUT) {
+        result_t r = decode_new(work, BUILT * BUILT_SIZE, size, part);
+        CHECK_EQ(r.samples, BUILT * 1152);
+        double error = 0, worst = 0, loud = 0;
+        for (int i = 0; i < BUILT * 1152; i++) {
+            double e = part[i] - fmax(fmin(slow_out[i], 32767), -32768);
+            error += e * e;
+            worst = fmax(worst, fabs(e));
+            loud = fmax(loud, fabs(slow_out[i]));
+        }
+        CHECK(loud > 3000 && loud < 30000);
+        CHECK(sqrt(error / (BUILT * 1152)) < 0.3);
+        CHECK(worst < 1);
+    }
+}
+
 /* The tables that come from formulas. */
 static void test_tables(void)
 {
-    static const double ci[8] = {-0.6, -0.535, -0.33, -0.185, -0.095, -0.041, -0.0142, -0.0037};
     for (int i = 0; i < 8; i++) {
         double c = sqrt(1 + ci[i] * ci[i]);
         CHECK(fabs(mp3_alias[2 * i] - 2147483648.0 / c) <= 1);
@@ -411,18 +616,23 @@ static void test_tables(void)
     }
 }
 
-/* Damaged files and random bytes, in random windows: the decoder has to end each and keep to its
- * contract. Under the sanitizers, which catch the rest. */
+/* Damaged files, the built frames and random bytes, in random windows: the decoder has to end each
+ * and keep to its contract. Under the sanitizers, which catch the rest. */
 static void test_fuzz(int rounds)
 {
-    size_t start[FILES + 1] = {0};
+    enum { SOURCES = FILES + 1 };
+    size_t start[SOURCES + 1] = {0};
+    int ways[3] = {0, 0, 0};
     for (size_t i = 0; i < FILES; i++)
         start[i + 1] = start[i] + load(files[i].name, all + start[i], sizeof all - start[i]);
+    build(slow_out, ways);
+    memcpy(all + start[FILES], work, BUILT * BUILT_SIZE);
+    start[SOURCES] = start[FILES] + BUILT * BUILT_SIZE;
 
     uint32_t seed = 11;
     for (int round = 0; round < rounds; round++) {
         /* A few frames from anywhere in a file, mostly from its start. */
-        size_t f = random32(&seed) % FILES, n = start[f + 1] - start[f];
+        size_t f = random32(&seed) % SOURCES, n = start[f + 1] - start[f];
         size_t from = random32(&seed) % 2 ? 0 : random32(&seed) % (n / 2);
         n = n - from < 4000 ? n - from : 1500 + random32(&seed) % 2500;
         memcpy(work, all + start[f] + from, n);
@@ -448,7 +658,7 @@ static void test_fuzz(int rounds)
             n = random32(&seed) % n;
             break;
         case 4: { /* Part of another file in the middle. */
-            size_t g = random32(&seed) % FILES, other = start[g + 1] - start[g];
+            size_t g = random32(&seed) % SOURCES, other = start[g + 1] - start[g];
             size_t at = random32(&seed) % n, len = random32(&seed) % other;
             memcpy(work + at, all + start[g] + random32(&seed) % (other - len), len);
             n = at + len > n ? at + len : n;
@@ -474,6 +684,7 @@ int main(int argc, char **argv)
     test_seek_tables();
     test_imdct();
     test_synthesis();
+    test_built();
     test_tables();
     test_fuzz(argc > 1 ? atoi(argv[1]) : 2000);
     TEST_END();

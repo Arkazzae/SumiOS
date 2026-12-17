@@ -1,4 +1,4 @@
-/* MPEG-1, 2 and 2.5 Layer III decoder.
+/* MPEG-1, 2 and 2.5 Layer III decoder to one channel: stereo comes out as (L + R) / 2.
  *
  * The caller owns all memory: the decoder, the input and the output. Nothing allocates. The file is
  * read in windows of bytes, in order, from its first byte. docs/audio.md says what is supported. */
@@ -9,7 +9,7 @@
 #include <stdint.h>
 
 enum {
-    MP3_MAX_SAMPLES = 1152, /* Per channel, in one frame. */
+    MP3_MAX_SAMPLES = 1152, /* In one frame. */
     MP3_MIN_INPUT = 1445,   /* Bytes a call needs, except at the end of the file. */
     MP3_SLOTS = 20,         /* Synthesis blocks: 16 in use, 4 spare. */
 };
@@ -28,7 +28,6 @@ typedef struct {
     /* Of the last frame that gave samples. */
     uint32_t rate;
     uint16_t kbps;
-    uint8_t channels;
 
     mp3_info_t info;
     uint32_t audio; /* Where the first frame starts in the file. */
@@ -46,8 +45,8 @@ typedef struct {
     uint8_t reservoir[511];
     uint8_t bits[513]; /* Main data of one channel of a granule. */
     int32_t xr[2][576];
-    int32_t overlap[2][576];
-    int32_t v[2][32][MP3_SLOTS];
+    int32_t overlap[576];
+    int32_t v[32][MP3_SLOTS];
 } mp3_t;
 
 void mp3_init(mp3_t *m);
@@ -56,15 +55,14 @@ void mp3_init(mp3_t *m);
  * says the file ends with them. Sets *used to the bytes the decoder is done with: the caller moves
  * on by that many. It can be more than `size` when a long tag is skipped.
  *
- * Returns the samples per channel written to `pcm`, interleaved, at most MP3_MAX_SAMPLES. A frame
- * that is broken gives silence. 0 means that a tag, junk or the Info frame was skipped, or that all
- * the samples of the frame were left out as encoder delay or padding. With *used == 0 it means that
- * more input is needed, at least MP3_MIN_INPUT bytes, and when `end` is true, that the file is
- * done. */
+ * Returns the samples written to `pcm`, at most MP3_MAX_SAMPLES. A frame that is broken gives
+ * silence. 0 means that a tag, junk or the Info frame was skipped, or that all the samples of the
+ * frame were left out as encoder delay or padding. With *used == 0 it means that more input is
+ * needed, at least MP3_MIN_INPUT bytes, and when `end` is true, that the file is done. */
 int mp3_decode(mp3_t *m, const uint8_t *in, size_t size, bool end, int16_t *pcm, size_t *used);
 
-/* Prepares to play from `sample`, counted per channel from the first one the listener hears, and
- * returns where in the file to read on. Exact to the sample at a constant bit rate. With the seek
- * table of a Xing frame it can land up to a frame early or late. Without one it guesses from the
- * last bit rate. Needs the first frame to have been decoded. */
+/* Prepares to play from `sample`, counted from the first one the listener hears, and returns
+ * where in the file to read on. Exact to the sample at a constant bit rate. With the seek table of
+ * a Xing frame it can land up to a frame early or late. Without one it guesses from the last bit
+ * rate. Needs the first frame to have been decoded. */
 uint32_t mp3_seek(mp3_t *m, uint32_t sample);

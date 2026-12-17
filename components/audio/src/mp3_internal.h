@@ -3,7 +3,7 @@
  * Spectral values are Q25 from requantization to the IMDCT, subband samples and the synthesis
  * buffer Q23, so full scale is 1 << 25 and 1 << 23. Real streams stay below 1.7. Requantization
  * keeps values within MP3_LIMIT, and each transform cuts its input to 4.0, so that no step can
- * overflow whatever the stream holds. */
+ * overflow whatever the stream holds: two IMDCTs and their overlaps added stay below 189. */
 #pragma once
 
 #include <stdint.h>
@@ -61,9 +61,9 @@ void mp3_imdct12(int32_t *x, int32_t *overlap);
  * slot] for k = 0 to 31. */
 void mp3_dct32(int32_t *v, int slot, const int32_t *x);
 
-/* Windowing: 32 output samples from the 16 blocks from `slot` on, newest first. Writes pcm[0],
- * pcm[stride], ... pcm[31 * stride], rounded and saturated. */
-void mp3_window(int16_t *pcm, int stride, const int32_t *v, int slot);
+/* Windowing: 32 output samples from the 16 blocks from `slot` on, newest first, rounded and
+ * saturated. */
+void mp3_window(int16_t *pcm, const int32_t *v, int slot);
 
 typedef struct {
     uint8_t version;  /* 0 for MPEG-1, 1 for MPEG-2, 2 for MPEG-2.5. */

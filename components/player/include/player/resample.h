@@ -1,9 +1,9 @@
-/* Sound at any rate the decoder gives, 8 to 48 kHz, made into mono at 44.1 kHz for the chip.
+/* Sound at any rate the decoder gives, 8 to 48 kHz, brought to 44.1 kHz for the chip.
  *
  * A windowed sinc of 8 taps, Kaiser window with beta 5, cut at half the input rate, in 64 phases
  * taken at the nearest one, Q14. Against exact resampling a sine keeps 44 dB of signal to error up
  * to a fifth of the input rate and 25 dB at 0.35 of it. Encoders cut the top of the band anyway.
- * 44.1 kHz in is only mixed to mono. */
+ * 44.1 kHz in is only copied. */
 #pragma once
 
 #include <stddef.h>
@@ -23,8 +23,8 @@ typedef struct {
 
 void player_rate_start(player_rate_t *r, uint32_t rate);
 
-/* Takes up to `frames` frames of `channels` interleaved samples and writes up to `room` samples
- * to `out`. Returns the frames it took and sets *made. The rest of the input is for the next call;
- * how it is cut into calls does not change the output. */
-size_t player_resample(player_rate_t *r, const int16_t *in, size_t frames, unsigned channels,
-                       int16_t *out, size_t room, size_t *made);
+/* Takes up to `count` samples and writes up to `room` to `out`. Returns the samples it took and
+ * sets *made. The rest of the input is for the next call; how it is cut into calls does not change
+ * the output. */
+size_t player_resample(player_rate_t *r, const int16_t *in, size_t count, int16_t *out, size_t room,
+                       size_t *made);

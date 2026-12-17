@@ -161,7 +161,7 @@ static int16_t output(int32_t a, int n)
  * t - i. With V written as X, sample j reads X[16 + j] in even taps and X[16 - j] in odd ones, and
  * sample 32 - j reads the same values. The window is odd around 256, so both use the same 16
  * coefficients. */
-void mp3_window(int16_t *pcm, int stride, const int32_t *v, int slot)
+void mp3_window(int16_t *pcm, const int32_t *v, int slot)
 {
     const int32_t *d = mp3_window_d, *r = v + 16 * MP3_SLOTS + slot;
     int32_t a = 0;
@@ -179,8 +179,8 @@ void mp3_window(int16_t *pcm, int stride, const int32_t *v, int slot)
             a += mp3_mulsh(d[m], e) - mp3_mulsh(d[8 + m], o);
             b += mp3_mulsh(d[15 - m], e) + mp3_mulsh(d[7 - m], o);
         }
-        pcm[j * stride] = output(a, 0);
-        pcm[(32 - j) * stride] = output(b, 16);
+        pcm[j] = output(a, 0);
+        pcm[32 - j] = output(b, 16);
     }
 
     d += 16;
@@ -188,5 +188,5 @@ void mp3_window(int16_t *pcm, int stride, const int32_t *v, int slot)
     a = 0;
     for (int m = 0; m < 8; m++)
         a -= mp3_mulsh(d[m], r[2 * m + 1]);
-    pcm[16 * stride] = output(a, -8);
+    pcm[16] = output(a, -8);
 }

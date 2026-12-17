@@ -7,6 +7,7 @@ What changed, for people who use SumiOS. Version numbers are explained in [docs/
 ### Changed
 
 - The system is now called SumiOS. Apps include `sumios.h` and use `SUMIOS_API`, and the repository is [github.com/Arkazzae/sumios](https://github.com/Arkazzae/sumios).
+- Loud stereo songs distort less.
 
 ## 0.1.0-alpha.2 (2026-12-17)
 

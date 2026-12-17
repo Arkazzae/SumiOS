@@ -87,7 +87,7 @@ RAM is the scarcest thing on this device: 512 KB, with no way to add more. With 
 
 **Assembly for speed, not for size.** It is used in loops that run for every pixel or sample: transposing and blending, filling, scaling, mixing audio. Each has a C version first, a measurement that shows the gain, and a test that compares the two.
 
-**Playing takes one block.** A list that plays after its app has closed takes 62 KB and the 7 KB stack of its task when `os_play` starts it, and gives both back when it stops. Without that memory `os_play` says no and what plays goes on. About 240 KB stay free for an app while a stream plays over http, 195 KB over https, by the sums in [audio.md](audio.md#player).
+**Playing takes one block.** A list that plays after its app has closed takes 55 KB and the 7 KB stack of its task when `os_play` starts it, and gives both back when it stops. Without that memory `os_play` says no and what plays goes on. About 250 KB stay free for an app while a stream plays over http, 200 KB over https, by the sums in [audio.md](audio.md#player).
 
 **What stays from the SDK.** Wi-Fi and Bluetooth, because the radio libraries are closed, and cryptography, because home-made cryptography is a security hole. Both are trimmed through configuration.
 

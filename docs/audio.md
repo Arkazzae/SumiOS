@@ -6,21 +6,22 @@
 
 - Layer III of MPEG-1 (32, 44.1 and 48 kHz), MPEG-2 (16, 22.05 and 24 kHz) and MPEG-2.5 (8, 11.025 and 12 kHz).
 - Every bit rate, VBR, mono, stereo, middle/side and intensity stereo, long, short and mixed blocks, the bit reservoir. A CRC is skipped, not checked. Free format is refused.
+- It gives one channel, always. The sound chip has one output, so stereo comes out as (L + R) / 2. A stream that changes between mono and stereo plays on without a break.
 - An ID3v2 tag is skipped, and so is junk before and between frames. A header is trusted only when the next one agrees. A broken frame gives silence for its length.
 - The Xing or Info frame and the LAME tag give the length, the encoder delay and padding, and the seek table. Samples come out without the gaps the encoder added.
 
 ## Use
 
 ```c
-static mp3_t m; /* 15.2 KB: keep it off the stack. */
-int16_t pcm[2 * MP3_MAX_SAMPLES]; size_t used;
+static mp3_t m; /* 10.5 KB: keep it off the stack. */
+int16_t pcm[MP3_MAX_SAMPLES]; size_t used;
 mp3_init(&m);
 for (;;) {
     int n = mp3_decode(&m, buf + at, have - at, at_end, pcm, &used);
     if (!n && !used && at_end)
         break;
     /* When used is 0, move the rest to the front and read at least MP3_MIN_INPUT bytes. */
-    at += used; /* n samples per channel, m.channels of them, interleaved, at m.rate. */
+    at += used; /* n samples of one channel at m.rate. */
 }
 ```
 
@@ -28,11 +29,13 @@ for (;;) {
 
 ## Memory
 
-The state is 15 584 bytes in `mp3_t`: the synthesis buffer takes 5 KB, the spectrum and the overlap 4.5 KB each, the reservoir and the main data of one granule 1 KB. The constant tables are 7.9 KB: Huffman trees 4.3 KB, the synthesis window 1 KB, the powers 1 KB. The stack is 900 bytes at the deepest, by the S3 compiler's own count.
+The state is 10,720 bytes in `mp3_t`: the spectra of the two channels take 4.5 KB, the synthesis buffer 2.5 KB, the overlap 2.25 KB, the reservoir and the main data of one granule 1 KB. The constant tables are 7.9 KB: Huffman trees 4.3 KB, the synthesis window 1 KB, the powers 1 KB. The code is 13.6 KB at `-O2`. The stack is 880 bytes at the deepest, by the S3 compiler's own count.
 
 ## Arithmetic
 
-All integer: the spectrum is Q25 and the filter bank Q23, with 32 x 32 multiplies that keep the high half, one S3 instruction. The S3 compiler makes the window loop 17 instructions per pair of taps in integer and 16 in float, so float gains nothing there. Integer gives the same output on every compiler, so the tests store checksums, and the vector unit that may later run the window and the DCT only multiplies integers. Cuts at the inputs of the IMDCT and the DCT keep values in range, far above what a real file reaches.
+**One channel.** The filter bank is linear, so the two channels are added before it and it runs once. Each granule takes one of three ways. Middle/side with the same blocks in both channels: the middle channel is already (L + R) / 2, and the side channel is skipped, apart from scale factors that the next granule reuses. The same blocks otherwise: both spectra are decoded and averaged. Different blocks: each half goes through its own IMDCT, and the second one's overlap passes through 18 words on the stack into the one overlap there is. A sample is cut to 16 bits once, after the sum, so a stereo file whose channels each pass full scale gives their mean, not the mean of two cut channels.
+
+All integer: the spectrum is Q25 and the filter bank Q23, with 32 x 32 multiplies that keep the high half, one S3 instruction. The S3 compiler makes the window loop 17 instructions per pair of taps in integer and 16 in float, so float gains nothing there. Integer gives the same output on every compiler, so the tests store checksums, and the vector unit that may later run the window and the DCT only multiplies integers. Cuts at the inputs of the IMDCT and the DCT keep values in range, far above what a real file reaches: two IMDCTs and their overlaps added stay below 189 of the 256 that Q23 holds.
 
 ## Tables
 
@@ -40,27 +43,39 @@ The codes, the band widths and the synthesis window are the values printed in th
 
 ## Accuracy
 
-Against mpg123 in floating point, on the 16-bit output, without dither, in units of the last bit. The standard asks for an rms below 0.289 and a largest error below 2.
+Against the mean of the two channels of mpg123 in floating point, cut to 16 bits once, on the 16-bit output, without dither, in units of the last bit. The standard asks for an rms below 0.289 and a largest error below 2.
 
 | File | Kind | rms | Largest |
 |---|---|---|---|
-| cbr128 | 44.1 kHz, 128 kbit/s | 0.279 | 0.87 |
-| vbr48 | 48 kHz, VBR | 0.271 | 0.96 |
+| cbr128 | 44.1 kHz, 128 kbit/s | 0.280 | 0.81 |
+| vbr48 | 48 kHz, VBR | 0.271 | 0.85 |
 | mono32crc | 32 kHz, mono, CRC | 0.279 | 0.72 |
-| s320 | 44.1 kHz, 320 kbit/s, left/right | 0.272 | 1.15 |
-| short96 | 32 kHz, short blocks | 0.279 | 0.78 |
-| lsf22, lsf16, lsf24vbr | MPEG-2 | 0.279 to 0.280 | 0.86 |
-| m25_11, m25_8 | MPEG-2.5 | 0.282 to 0.284 | 0.64 |
+| s320 | 44.1 kHz, 320 kbit/s, left/right | 0.278 | 1.24 |
+| short96 | 32 kHz, short blocks | 0.282 | 0.75 |
+| lsf22, lsf16, lsf24vbr | MPEG-2 | 0.279 to 0.281 | 0.93 |
+| m25_11, m25_8 | MPEG-2.5 | 0.282 to 0.283 | 0.60 |
 
-Rounding to 16 bits alone gives 0.27 to 0.28, and the decoder adds about 0.04 to it. It is never more than one step off the rounded reference. Across 67 encodings of tones, sweeps, noise and clipping at every rate, the largest error stays below 1.23 and the decoder adds 0.017 to 0.062. The rms passes the limit on 28 of them. The other 39 are above it by at most 0.037: on 18 of those, rounding alone is already above, up to 0.322 for a tone at 8 kHz.
+Rounding to 16 bits alone gives 0.27 to 0.28, and the decoder adds about 0.04 to it. It is never more than one step off the rounded reference. In 321 to 2,301 samples of each stereo file a channel passes full scale. There the error is at most 0.73, while the mean of the two cut channels, which the player made before, was up to 9,388 off. With two channels, across 67 encodings of tones, sweeps, noise and clipping at every rate, the largest error stays below 1.23 and the decoder adds 0.017 to 0.062. The rms passes the limit on 28 of them. The other 39 are above it by at most 0.037: on 18 of those, rounding alone is already above, up to 0.322 for a tone at 8 kHz.
 
-LAME never writes intensity stereo or mixed blocks. They are checked on frames built by hand, against a decoder written in Python from the standard: rms 0.27 to 0.29. For MPEG-1, mpg123 agrees with it. For intensity stereo in MPEG-2 and 2.5, mpg123 and ffmpeg disagree with it and with each other, so that part follows a reading of the standard that no other decoder confirms.
+LAME never writes intensity stereo or mixed blocks, and in stereo and joint stereo it gave both channels the same blocks in every file tried here. Intensity stereo and mixed blocks were checked on frames built by hand, against a decoder written in Python from the standard: rms 0.27 to 0.29, with two channels. For MPEG-1, mpg123 agrees with it. For intensity stereo in MPEG-2 and 2.5, mpg123 and ffmpeg disagree with it and with each other, so that part follows a reading of the standard that no other decoder confirms. The test builds frames of every kind of block in each channel, left/right, middle/side and mono, and checks the one channel against a slow decoder in double precision: rms 0.287, largest 0.87. A LAME file in dual channel mode with clicks in one channel, kept outside the repository, takes the third way in 24 of its 42 granules: rms 0.291 and largest 0.69 against mpg123.
 
 ## Speed
 
-On the computer it was written on, a 320 kbit/s stereo file of loud noise decodes 700 times faster than it plays, 32 ns per pair of samples. On the S3 it is only counted so far, from the compiler's code: about 540 instructions per pair at 320 kbit/s, 620 000 per frame. The window takes 175, the DCT 133, the IMDCT 108 and Huffman decoding about 100, a rough guess. That is already the whole budget of 544 cycles before any wait for memory, so the target needs the vector unit for the window and the DCT.
+On the S3, on core 0 at 240 MHz, measured by [`tests/device/player`](../tests/device/player) with nothing else running. The target is 10 % of the core, 627,000 cycles a frame at 44.1 kHz, which is 544 per pair of samples.
 
-Still to measure on the device: cycles per frame of the hardest files against the budget of 544 per pair, with flash wait states and the cache. Whether the tables are faster in internal RAM. Stack and the time of a seek, through the real playback task and card reads.
+| File | Two channels | One channel | Of the core |
+| --- | --- | --- | --- |
+| 128 kbit/s, 44.1 kHz | 976,000 | 509,000 | 8.1 % |
+| 320 kbit/s, 44.1 kHz | 1,056,000 | 624,000 | 10.0 % |
+| VBR, 48 kHz | 994,000 | 535,000 | 9.3 % |
+
+Inside the sound task the file at 128 kbit/s takes 552,000 cycles a frame, and 576,000 while another task draws. At 320 kbit/s, just inside the target when alone, it probably goes a little over it there. That was not measured.
+
+By the compiler's code, two channels took about 540 instructions per pair at 320 kbit/s: the window 175, the DCT 133, the IMDCT 108 and Huffman decoding about 100, a rough guess. One channel runs the window, the DCT and the IMDCT once instead of twice, about 210 instructions less. Averaging the two spectra adds 7 per pair. Middle/side adds nothing and skips the Huffman decoding of the side channel too. Different blocks in the two channels cost a second IMDCT, about 54, plus 8 to halve the spectra and 12 to add the second channel. That case was not measured on the device.
+
+On the computer it was written on, the stereo test files decode in 7.3 ns per pair at 128 kbit/s, 10.5 at 320 kbit/s and 7.7 for the VBR file, against 13.4, 15.6 and 13.3 with two channels, 32 to 46 % less. The file with different blocks in each channel goes from 13.9 to 10.7.
+
+A file plays 37 ms after a seek. Still to measure: whether the tables are faster in internal RAM.
 
 ## Player
 
@@ -80,17 +95,17 @@ Apps hand a list of stations or files to `os_play` in [`play.h`](../sdk/include/
 
 **Nothing plays by itself**, not after a restart and not when an app opens.
 
-**Memory.** A list takes one block of 62,376 bytes when `os_play` starts it, and 7 KB for the stack of its task. Both come back when it stops. A second list reuses the block. Without the memory `os_play` returns false and what plays goes on.
+**Memory.** A list takes one block of 55,208 bytes when `os_play` starts it, and 7 KB for the stack of its task. Both come back when it stops. A second list reuses the block. Without the memory `os_play` returns false and what plays goes on.
 
 | In the block | Bytes |
 |---|---|
 | Ring | 32,768 |
-| Decoder state | 15,584 |
-| Decoded frame and decoder input | 6,656 |
+| Decoder state | 10,720 |
+| Decoded frame and decoder input | 4,352 |
 | Copied list | 4,744 |
 | Server's answer, song names, address | 2,600 |
 
-The sound task has 5.2 KB of static memory, 4 KB of it its stack, 0.9 KB more than the tone task had. A stream over TLS takes about 40 KB more while it is open, and the radio asks for 48 KB before it starts one. From the 340 KB free with the launcher on screen, Wi-Fi takes 28 KB and a list 70 KB, so about 240 KB stay free for an app while a stream plays over http and about 195 KB over https. An app's block is at most 128 KB. These are sums, not yet measured together.
+The sound task has 5.2 KB of static memory, 4 KB of it its stack, 0.9 KB more than the tone task had. A stream over TLS takes about 40 KB more while it is open, and the radio asks for 48 KB before it starts one. From the 340 KB free with the launcher on screen, Wi-Fi takes 28 KB and a list 62 KB, so about 250 KB stay free for an app while a stream plays over http and about 200 KB over https. An app's block is at most 128 KB. These are sums, not yet measured together.
 
 **Flash.** While a page is erased everything in flash stands still, 17 to 24 ms for 4 KB and 43 to 48 ms for 64 KB of empty pages. The queue in front of the chip holds ten buffers of 5.8 ms, 58 ms in 5 KB from the first sound on, and a block is due when one has played, so 52 ms must outlast the stall and the decoding of a frame. With five buffers, 29 ms, a setting written every 100 ms made 216 blocks late in 90 s; with ten, none. The interrupt that hands played buffers back runs from internal RAM (`CONFIG_I2S_ISR_IRAM_SAFE`, 260 bytes): from flash it would hand back only the last buffer after a stall, and the others would play again what they held. A write keeps flash still for at most 1 KB, about 2.4 ms. So settings and saved values, which erase 4 KB at a time, pass under the music. One erase of 64 KB still outlasts the queue: installing an app and updating the system should erase 4 KB at a time while a list plays. [`tests/device/player`](../tests/device/player) measures the erases and the late buffers: 203 erases of 4 KB made one block late, after a stall of 160 ms that is not explained yet.
 
@@ -103,7 +118,7 @@ The parts that need no device:
 | `icy` | Song names out of the sound | 0.4 KB | | 400 B |
 | `playlist` | Entries of `.m3u` and `.pls`, text from strangers made safe | 2.0 KB | 0.1 KB | 12 B |
 | `ring` | Network to decoder, one writer, one reader, no lock | 0.2 KB | | 32 KB |
-| `resample` | 8 to 48 kHz in, mono 44.1 kHz out | 0.4 KB | 1 KB | 44 B |
+| `resample` | 8 to 48 kHz in, 44.1 kHz out | 0.3 KB | 1 KB | 44 B |
 | `mix` | Tones over the music, ducking, fades | 0.3 KB | | 4 B |
 | `tracks` | The copied list, and pictures of 16 colours drawn as RGB565 | 0.6 KB | | 4.7 KB |
 | `url` | An address split for connecting, and the request | 0.5 KB | 0.1 KB | 260 B |
@@ -116,6 +131,6 @@ Code is counted by the S3 compiler at `-O2`. On the device side, at `-Os`, the s
 
 **The ring** holds 32 KB, 2 s at 128 kbit/s and 1.4 s at 192. Servers send several seconds at once when a stream starts, so it is full at once. It only has to bridge stalls of a connection that stays up. A longer gap is a lost connection, and connecting again is better than waiting.
 
-**Changing the rate.** A windowed sinc of 8 taps, Kaiser window with beta 5, cut at half the input rate, in 64 phases taken at the nearest one, Q14. Against exact resampling of a sine at every input rate the signal to error is above 50 dB at a twentieth of the input rate, 44 dB at a fifth and 25 dB at 0.35, where encoders have already cut most of the sound. By the S3 compiler's code an output sample takes 73 instructions, 40 of them the taps through the multiply-accumulate unit, and an input frame 18. At 44.1 kHz only the two channels are added, 7 instructions per frame.
+**Changing the rate.** A windowed sinc of 8 taps, Kaiser window with beta 5, cut at half the input rate, in 64 phases taken at the nearest one, Q14. Against exact resampling of a sine at every input rate the signal to error is above 50 dB at a twentieth of the input rate, 44 dB at a fifth and 25 dB at 0.35, where encoders have already cut most of the sound. By the S3 compiler's code an output sample takes 73 instructions, 40 of them the taps through the multiply-accumulate unit, and an input sample 12. At 44.1 kHz the samples are only copied.
 
 **Mixing.** Under a tone the music goes down 12 dB. Pause, resume and ducking ramp the gain in 5.8 ms, so nothing clicks. Music alone at full gain is not touched, music under a tone takes 10 instructions per sample and a ramp 18.
