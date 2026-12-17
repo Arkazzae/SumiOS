@@ -24,9 +24,9 @@ Home shows the time and whatever is going on right now.
 | Several things are running | The next card shows at the right edge, left and right arrows switch |
 | Battery below 15% | One line under the clock says so |
 
-**A live card** is a 96 × 96 picture, two lines of text, an optional progress bar and up to two hues for the background. Music, timers and weather warnings use it. An app does not run while home is visible, so the card belongs to a system service, and the service supplies only this data.
+**A live card** is a 96 × 96 picture, two lines of text, an optional progress bar and up to two hues for the background. Music, timers and weather warnings use it. Apps do not run while home is visible, so a card is only data that an app or a service leaves behind, and the system draws it. If it has an end time, the system counts down by itself and removes the card when the time is up.
 
-**The background comes from the picture.** The main hue of the picture and a related one, at most 42° apart, fill a 5 × 3 grid that is blended into a smooth surface. Brightness is fixed so that white text always has a contrast of at least 7:1. A black and white picture gives a grey background.
+**The background comes from the picture.** The main hue of the picture and a related one, at most 42° apart, fill a 5 × 3 grid that is blended into a smooth surface. Brightness is fixed so that white text always has a contrast of at least 7:1. A black and white picture gives a grey background. Text on it is never dimmer than `#BBBBBB`, which keeps 4.5:1.
 
 Home changes only when something happens: a track, a minute, a card. Nothing on it moves by itself.
 
@@ -83,7 +83,7 @@ The screen is 25 mm wide, so 12 px is the smallest size allowed.
 | List row | 24 px high, 2 px apart, 9 px radius; the selected row is 26 px high |
 | Launcher icons | 72 px selected, then 50 px and 38 px, 8 px apart; radius is 24% of the size |
 | Dialog | 184 × 101 px, 18 px radius, wider for a long title |
-| Cover | 96 px, also 48, 32 and 24 px, so one decoded picture serves every size |
+| Cover | 96 px, also 48, 32 and 24 px. They are whole fractions, so one decoded picture serves them all |
 | Live card | 96 × 96 px at the right margin, 13 px radius |
 
 Corners are continuous curves, not circular arcs.

@@ -31,22 +31,22 @@ The panel's tearing-effect signal would normally help, but it is not connected o
 | On screen | Display memory |
 | --- | --- |
 | System screen | 29 KB |
-| Home with a cover | 48 KB |
+| Home with a live card | 48 KB, 50 KB while the next card shows at the edge |
 | App, with or without a dialog above it | 94 KB |
 
 **The system layer holds one value per pixel: how much white.** Over black that gives the sixteen greys. Over a coloured background the same drawing becomes translucent white, so home needs no second version of itself.
 
 **The background is computed, not stored.** Fifteen colours in a 5 × 3 grid are blended into a smooth surface while the frame is being sent, with ordered dithering to hide the steps of RGB565.
 
-The layers are combined while a frame is being sent. For each group of 16 columns the streamer takes the app or the background, adds the picture, darkens the app if a dialog is open, replaces it with black inside the dialog's shape, blends the system layer, transposes and queues the result. One group takes 0.86 ms to send, which leaves about 95 processor cycles per pixel to prepare the next.
+The layers are combined while a frame is being sent. For each group of 16 columns the streamer takes the app or the background, adds the picture, darkens the app if a dialog is open, replaces it with black inside the dialog's shape, blends the system layer, transposes and queues the result. One group takes 0.86 ms to send, which leaves about 95 processor cycles per pixel to prepare the next†.
 
-A system dialog therefore never touches the pixels of the app under it, and the app can keep moving.
+A system dialog therefore never touches the pixels of the app under it, and the app can keep moving. Over a system screen there is only one layer, so the dialog is drawn into it and the screen is drawn again when the dialog closes.
 
 An app may also supply its own buffer with a palette. The streamer expands it on the way out, which suits emulators and games.
 
 ## Time budget
 
-The base layer must not change while it is being sent. That leaves about 3.7 ms of drawing per frame at 60 frames per second.
+The app layer must not change while it is being sent. That leaves about 3.7 ms of drawing per frame at 60 frames per second.
 
 | System transition | Drawing† | Sending |
 | --- | --- | --- |
@@ -71,7 +71,7 @@ The design depends on the first two.
 
 1. Is the line counter readable over the shared data line, and is it stable?
 2. Is the picture free of tearing on a high-speed camera, compared with the usual landscape mode?
-3. What do the transpose, blend and fill loops cost in cycles, in C and with the S3 vector instructions?
+3. What do the background, transpose, blend and fill loops cost in cycles, in C and with the S3 vector instructions?
 4. How much RAM is free with Wi-Fi, TLS and audio running together?
 5. Are the sixteen greys evenly spaced to the eye, and does the backlight flicker when dimmed?
 

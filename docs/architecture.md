@@ -31,13 +31,14 @@ The system contains the launcher, search, settings and the store. Everything els
 - An app gets a block of memory when it opens, and the system takes the whole block back when it closes.
 - An app owns the screen and may use any colour. System dialogs appear on a separate layer above it.
 - Work that has to outlive the app, such as music playback, belongs to a system service.
+- An app can leave a live card on the home screen. It is plain data: a picture, two lines, one or two hues, and a start and end time. The system draws it and counts the time, so a timer or a rain warning needs no running app. The card disappears at its end time.
 - Opening an app never writes to flash and never restarts the device.
 
 App code runs in its own task below input in priority, so a stuck app cannot block the keyboard. Holding G0 always gets back to the launcher. If the app does not respond, the device restarts to get there.
 
 ## Running installed apps
 
-The device has no extra RAM, and the display, Wi-Fi and TLS leave roughly 110 KB for an app (an estimate). Code therefore has to run directly from flash, as the system's own code does. The chip and ESP-IDF can map a flash region as executable, but there are reports of problems, so this is tested on the device before anything depends on it.
+The device has no extra RAM. Espressif's figures minus the display leave 90 KB with default Wi-Fi buffers and about 180 KB with the smallest ones, before the system's own needs. Code therefore has to run directly from flash, as the system's own code does. The chip and ESP-IDF can map a flash region as executable, but there are reports of problems, so this is tested on the device before anything depends on it.
 
 To be settled by that test:
 
