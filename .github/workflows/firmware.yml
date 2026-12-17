@@ -4,6 +4,7 @@ on:
   push:
     branches: [main]
   pull_request:
+  workflow_call:
 
 permissions:
   contents: read
@@ -29,3 +30,27 @@ jobs:
           . "$IDF_PATH/export.sh" > /dev/null
           idf.py size | tee size.txt
           { echo '```'; cat size.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+      - name: Apps
+        run: |
+          . "$IDF_PATH/export.sh" > /dev/null
+          python tools/apps/build.py
+      - name: The same sources give the same files
+        run: |
+          . "$IDF_PATH/export.sh" > /dev/null
+          idf.py -B /tmp/again build > again.log 2>&1 || { cat again.log; exit 1; }
+          python tools/apps/build.py --out /tmp/again/apps > /dev/null
+          for f in bootloader/bootloader.bin partition_table/partition-table.bin cardos.bin apps/apps.bin; do
+            cmp "build/$f" "/tmp/again/$f"
+          done
+      - name: Files of a release
+        run: |
+          . "$IDF_PATH/export.sh" > /dev/null
+          python tools/release/pack.py ${TAG:+--tag "$TAG"}
+        env:
+          TAG: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release
+          path: build/release
+          if-no-files-found: error
+          retention-days: 30

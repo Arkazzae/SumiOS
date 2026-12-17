@@ -2,19 +2,21 @@
 
 For maintainers. What the numbers mean is in [versioning.md](versioning.md).
 
-This is the plan for 0.1.0. The parts that do not exist yet are marked †.
+The parts that do not exist yet are marked †. They belong to updates over Wi-Fi.
 
 ## What a release contains
 
 | File | For |
 | --- | --- |
-| `cardos-0.1.0-full.bin` † | Installing for the first time over USB, written from address 0 |
-| `cardos-0.1.0.bin` † | Updates: only the system, for one slot |
+| `cardos-0.1.0-full.bin` | Installing over USB, written from address 0: the system, the official apps and empty settings |
+| `cardos-0.1.0.bin` | Updates: only the system, for one slot |
 | `system.json`, `system.json.sig` † | What the device reads to find an update |
-| `cardos-0.1.0.elf` † | Turning a crash log into names and line numbers |
-| `SHA256SUMS` † | Checking a download by hand |
+| `cardos-0.1.0.elf` | Turning a crash log into names and line numbers |
+| `SHA256SUMS` | Checking a download by hand |
 
-Everything stays on GitHub. A published release is locked: its files and tag can never be replaced.
+Everything stays on GitHub. The files and the tag of a published release are never replaced.
+
+Every push to `main` makes the same files with [`tools/release/pack.py`](../tools/release/pack.py), as the artifact `release` of the Firmware run. A release can therefore be tried before it has a tag.
 
 ## One version, one place
 
@@ -33,12 +35,12 @@ Everything stays on GitHub. A published release is locked: its files and tag can
 
 ## Steps
 
-1. **Prepare.** Set `version.txt`, and turn `Unreleased` in the changelog into the version and the date. Commit it as `Release 0.1.0-alpha.1` and wait for the tests. A tag cannot be moved, so a mistake found later costs a number.
+1. **Prepare.** Set `version.txt`, and turn `Unreleased` in the changelog into the version and the date. Commit it as `Release 0.1.0-alpha.1`, wait for the tests and try the files from that push on a device. A tag cannot be moved, so a mistake found later costs a number.
 2. **Tag.** `git tag -a v0.1.0-alpha.1 -m "CardOS 0.1.0-alpha.1"`, then push the tag.
-3. **Build.** † GitHub checks that the tag, `version.txt` and the changelog agree, builds twice and compares the results, runs the tests, and puts the files into a draft.
+3. **Build.** GitHub checks that the tag, `version.txt` and the changelog agree, builds twice and compares the results, runs the tests, and puts the files into a draft.
 4. **Sign.** † `tools/release/sign v0.1.0-alpha.1` on your own computer downloads `system.json`, shows it, signs it and adds the signature to the draft.
-5. **Try it.** Flash the full image from the draft onto a real Cardputer ADV. Also update to it from the previous version.
-6. **Publish.** Versions with a suffix are marked as pre-releases.
+5. **Try it.** If the draft has the same `SHA256SUMS` as the files from step 1, they are already tried. If not, flash its full image onto a real Cardputer ADV. † Also update to it from the previous version.
+6. **Publish.** Versions with a suffix are marked as pre-releases. Then set `version.txt` to the next number, so that nobody takes a build of `main` for this release.
 
 ## When it goes wrong
 
