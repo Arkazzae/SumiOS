@@ -10,3 +10,7 @@ void screen_start(const shell_config_t *config);
 
 /* Takes a key as if it had been typed. For tests that drive the device over USB. */
 void screen_key(os_key_t key);
+
+/* The flash of the app with the id `id` is about to be erased or written over: home stops reading
+ * its pictures. Returns once the screen task has let go of them. */
+void screen_forget(const char id[16]);

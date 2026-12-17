@@ -42,13 +42,13 @@ typedef struct {
     int8_t quarters; /* Standard time, in quarters of an hour ahead of UTC. */
     uint8_t rule;    /* With ASIDE when another city of the country is the better guess. */
     char country[3];
-    uint8_t name; /* A text_t. */
+    uint16_t name; /* A text_t. */
 } city_t;
 
-_Static_assert(TEXT_COUNT <= 256, "the names of cities are kept in a byte");
+_Static_assert(TEXT_COUNT <= 65536, "the names of cities are kept in 16 bits");
 
 /* Apps keep the numbers of cities, which are places in this table. So the order never changes, and
- * a new city goes at the end. 85 cities of 6 bytes. */
+ * a new city goes at the end. 85 cities of 8 bytes. */
 static const city_t CITIES[] = {
     {4, EU, "PL", TEXT_CITY_WARSAW},
     {0, EU, "GB", TEXT_CITY_LONDON},

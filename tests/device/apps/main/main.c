@@ -44,6 +44,7 @@ static void app(int i, const char *language, shell_app_t *out)
     out->english = p->name;
     out->icon = p->icon ? (const uint8_t *)p + p->icon : NULL;
     out->group = os_package_group(p) == OS_GROUP_GAMES ? SHELL_GAMES : 0;
+    out->id = p->id;
 }
 
 static void start(void)

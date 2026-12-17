@@ -89,14 +89,14 @@ int32_t local_minutes(const shell_t *sh, int64_t at)
     return utc + city_offset(sh->settings.city, utc);
 }
 
-/* "9:41", or "9:41" for 21:41 on a 12-hour clock. */
+/* "09:41", or "9:41" for 21:41 on a 12-hour clock. */
 const char *clock_text(const shell_t *sh, char out[9], int minutes)
 {
     char *p = out;
     int day = (minutes % 1440 + 1440) % 1440, h = day / 60, m = day % 60;
     if (!sh->settings.clock_24)
         h = (h + 11) % 12 + 1;
-    if (h >= 10)
+    if (h >= 10 || sh->settings.clock_24)
         *p++ = (char)('0' + h / 10);
     *p++ = (char)('0' + h % 10);
     *p++ = ':';
@@ -201,7 +201,7 @@ void shell_time(shell_t *sh, int64_t utc, int64_t now)
     redraw(sh);
 }
 
-bool shell_key(shell_t *sh, os_key_t key, int64_t now)
+static bool take(shell_t *sh, os_key_t key, int64_t now)
 {
     if (sh->over >= 0)
         return over_key(sh, key, now);
@@ -231,6 +231,31 @@ bool shell_key(shell_t *sh, os_key_t key, int64_t now)
         break;
     }
     return true;
+}
+
+bool shell_key(shell_t *sh, os_key_t key, int64_t now)
+{
+    int held = sh->down_count;
+    while (held-- && sh->keys_down[held] != key.code) {
+    }
+    bool taken;
+    if (sh->over >= 0 && key.kind != OS_PRESS) {
+        taken = held >= 0;
+        if (taken && key.kind == OS_REPEAT)
+            take(sh, key, now);
+    } else {
+        taken = take(sh, key, now);
+    }
+    if (key.kind == OS_RELEASE && held >= 0) {
+        sh->down_count--;
+        memmove(sh->keys_down + held, sh->keys_down + held + 1,
+                (size_t)(sh->down_count - held) * sizeof *sh->keys_down);
+    } else if (key.kind == OS_PRESS && taken && held < 0) {
+        if (sh->down_count == SHELL_KEYS_DOWN) /* The oldest is forgotten. */
+            memmove(sh->keys_down, sh->keys_down + 1, --sh->down_count * sizeof *sh->keys_down);
+        sh->keys_down[sh->down_count++] = key.code;
+    }
+    return taken;
 }
 
 bool shell_typing(const shell_t *sh)

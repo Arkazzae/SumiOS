@@ -384,6 +384,8 @@ static void update_page(void)
     moment("update-done", &sh);
     *u = (link_update_t){0};
     config.version = "0.1.0";
+}
+
 /* Waves for a station, in 16 colours as os_play takes them: cream, yellow and coral on teal. */
 static os_picture_t waves;
 

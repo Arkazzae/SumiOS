@@ -24,6 +24,9 @@ typedef struct {
      * written. */
     bool (*erase)(uint32_t at, uint32_t size);
     bool (*write)(uint32_t at, const void *data, uint32_t size);
+    /* Or NULL. Called with each package that starts where `erase` or `write` is about to change
+     * flash, while it can still be read: whatever points into it has to let go. */
+    void (*going)(const os_package_t *p);
 
     uint8_t count;
     uint8_t first[CATALOG_APPS_MAX]; /* The page each app starts at, in the order of pages. */

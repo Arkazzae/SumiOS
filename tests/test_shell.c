@@ -1498,6 +1498,29 @@ static void cards(void)
     CHECK(sh.strip < SHELL_CARDS && sh.cards[sh.strip].done);
 }
 
+/* An app's flash is about to change: its card lets go of the picture, the others keep theirs. */
+static void forgets(void)
+{
+    static const uint16_t pixels[96 * 96];
+    shell_t sh;
+    start(&sh);
+    shell_time(&sh, NOON_UTC, 0);
+    shell_lend(&sh, lent, sizeof lent / sizeof *lent);
+    shell_card(&sh, id_of(0), &(os_card_t){"T", "", pixels, 0, 0, 0, NULL}, 0);
+    shell_card(&sh, id_of(3), &(os_card_t){"M", "", pixels, 0, 0, 0, NULL}, 0);
+    draw(&sh, 0);
+    shell_forget(&sh, id_of(0));
+    CHECK_EQ(shell_due(&sh), INT64_MIN);
+    for (int i = 0; i < SHELL_CARDS; i++)
+        if (sh.cards[i].id[0])
+            CHECK((sh.cards[i].picture == NULL) == !strcmp(sh.cards[i].id, id_of(0)));
+    for (int i = 0; i < 3; i++)
+        CHECK(sh.shown[i].source != pixels || sh.shown_thing[i] >= SHELL_CARDS ||
+              strcmp(sh.cards[sh.shown_thing[i]].id, id_of(0)));
+    draw(&sh, 0);
+    shell_lend(&sh, NULL, 0);
+}
+
 static void list_plays(void)
 {
     shell_t sh;
@@ -1628,6 +1651,35 @@ static void strip(void)
     CHECK(shell_key(&sh, (os_key_t){'=', OS_FN, OS_PRESS}, 0));
     CHECK(sh.settings.volume == v);
 
+    /* A release goes where its press went. */
+    os_key_t fn_minus = {'-', OS_FN, OS_PRESS}, esc = {OS_KEY_ESC, 0, OS_PRESS};
+    os_key_t a = {'a', 0, OS_PRESS};
+    CHECK(shell_key(&sh, fn_minus, 0));
+    fn_minus.kind = OS_REPEAT;
+    CHECK(shell_key(&sh, fn_minus, 0));
+    fn_minus.kind = OS_RELEASE;
+    CHECK(shell_key(&sh, fn_minus, 0));
+    CHECK(!shell_key(&sh, a, 0)); /* The app's, and so is its release under the strip. */
+    shell_button(&sh, 0);
+    a.kind = OS_RELEASE;
+    CHECK(!shell_key(&sh, a, 0));
+    CHECK(shell_key(&sh, esc, 0)); /* Hides the strip. */
+    CHECK(sh.strip == SHELL_THINGS);
+    esc.kind = OS_RELEASE;
+    CHECK(shell_key(&sh, esc, 0));
+    CHECK(!shell_key(&sh, esc, 0));
+
+    /* Enter opens an app from the launcher: the app does not get its release. */
+    shell_over(&sh, -1);
+    shell_go_home(&sh);
+    press(&sh, OS_KEY_ENTER, 0);
+    key(&sh, OS_KEY_ENTER, OS_PRESS, 0);
+    CHECK(shell_open(&sh) >= 0);
+    shell_over(&sh, 4);
+    CHECK(shell_key(&sh, (os_key_t){OS_KEY_ENTER, 0, OS_RELEASE}, 0));
+    CHECK(!shell_key(&sh, (os_key_t){OS_KEY_ENTER, 0, OS_RELEASE}, 0));
+    shell_go_home(&sh);
+
     /* Nothing runs but the app's own: G0 shows nothing. */
     playing.state = OS_SILENT;
     shell_played(&sh);
@@ -1674,6 +1726,7 @@ int main(void)
     depth();
     home_from_everywhere();
     cards();
+    forgets();
     list_plays();
     strip();
     random_keys();

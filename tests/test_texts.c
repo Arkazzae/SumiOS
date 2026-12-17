@@ -5,6 +5,7 @@
 #include "gfx/assets.h"
 #include "gfx/font.h"
 #include "gfx/number.h"
+#include "shell/cities.h"
 #include "test.h"
 #include "text.h"
 #include "ui/theme.h"
@@ -468,6 +469,15 @@ static void test_hello(const char *l)
     }
 }
 
+/* The cities of the Cities look, in home.c, each in a column 68 px wide. */
+extern const uint8_t home_world[4];
+
+static void test_world(const char *l)
+{
+    for (int i = 0; i < 4; i++)
+        fits(l, city_name(l, home_world[i]), UI_FONT_STATUS, 68);
+}
+
 static void test_fit(void)
 {
     bool placed[TEXT_COUNT] = {0};
@@ -510,6 +520,7 @@ static void test_fit(void)
               country[1] <= 'Z');
         test_dialogs(language);
         test_hello(language);
+        test_world(language);
     }
 }
 

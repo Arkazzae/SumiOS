@@ -1,7 +1,9 @@
 #include "system/screen.h"
 
+#include <stdatomic.h>
 #include <stdio.h>
 #include <string.h>
+#include <sys/lock.h>
 #include <sys/time.h>
 
 #include "board/audio.h"
@@ -17,6 +19,7 @@
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/queue.h"
+#include "freertos/semphr.h"
 #include "freertos/task.h"
 #include "link.h"
 #include "radio/radio.h"
@@ -66,6 +69,13 @@ static uint16_t *lent;
 static size_t lent_size;
 /* What the shell draws over the app: the strip and the volume, or nothing. */
 static gfx_scene_t over;
+
+/* An app whose flash is about to change, from another task, until this one has let go of it. */
+static TaskHandle_t task;
+static _lock_t forget_lock;
+static SemaphoreHandle_t forgotten;
+static char forgetting[16];
+static atomic_bool to_forget;
 
 /* The app in front. The screen task asks it for one call at a time and stays with the keys and
  * G0 meanwhile. */
@@ -462,9 +472,40 @@ static void carry_out(int64_t now)
         keys.typing = shell_typing(&shell);
 }
 
+/* Nothing reads the pictures of the app `id` from now on. */
+static void forget_now(const char id[16])
+{
+    shell_forget(&shell, id);
+    if (played.picture && !memcmp(played.owner, id, sizeof played.owner)) {
+        played.picture = NULL;
+        shell_played(&shell);
+    }
+}
+
+void screen_forget(const char id[16])
+{
+    if (!task)
+        return;
+    if (xTaskGetCurrentTaskHandle() == task) {
+        forget_now(id);
+        return;
+    }
+    _lock_acquire(&forget_lock);
+    memcpy(forgetting, id, sizeof forgetting);
+    atomic_store(&to_forget, true);
+    keyboard_wake();
+    xSemaphoreTake(forgotten, portMAX_DELAY);
+    _lock_release(&forget_lock);
+}
+
 /* The facts of the list that plays, and the card an app has left. */
 static void facts_in(int64_t now)
 {
+    if (atomic_load(&to_forget)) {
+        forget_now(forgetting);
+        atomic_store(&to_forget, false);
+        xSemaphoreGive(forgotten);
+    }
     if (play_facts(&facts)) {
         played = (live_play_t){.state = facts.state,
                                .why = facts.why,
@@ -661,9 +702,11 @@ void screen_start(const shell_config_t *config)
 {
     static StaticQueue_t queue;
     static uint8_t storage[QUEUE * sizeof(os_key_t)];
+    static StaticSemaphore_t done;
     typed = xQueueCreateStatic(QUEUE, sizeof(os_key_t), storage, &queue);
+    forgotten = xSemaphoreCreateBinaryStatic(&done);
     table_start();
-    xTaskCreatePinnedToCore(run, "screen", STACK, (void *)config, PRIORITY, NULL, CORE);
+    xTaskCreatePinnedToCore(run, "screen", STACK, (void *)config, PRIORITY, &task, CORE);
 }
 
 void screen_key(os_key_t key)

@@ -3,7 +3,7 @@
 
 /* The rows of the main page: 9 of 8 bytes. */
 static const struct {
-    uint8_t name; /* A text_t. */
+    uint16_t name; /* A text_t. */
     uint8_t kind, page;
     const gfx_icon_t *icon;
 } MAIN[ROWS_MAIN] = {
@@ -18,7 +18,8 @@ static const struct {
     [ROW_UPDATE] = {TEXT_UPDATE, KIND_PAGE, PAGE_UPDATE, &gfx_icon_install},
 };
 
-static const uint8_t TITLES[] = {
+/* The titles of the pages, as text_t. */
+static const uint16_t TITLES[] = {
     [PAGE_MAIN] = TEXT_SETTINGS,           [PAGE_WIFI] = TEXT_WIFI,
     [PAGE_BLUETOOTH] = TEXT_BLUETOOTH,     [PAGE_TIME] = TEXT_TIME,
     [PAGE_LANGUAGE] = TEXT_LANGUAGE_TITLE, [PAGE_DEVICE] = TEXT_THIS_DEVICE,

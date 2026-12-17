@@ -194,12 +194,37 @@ int catalog_find(const catalog_t *c, const char *id)
     return -1;
 }
 
+/* Packages that start in what is about to change are told first. */
+static void going(const catalog_t *c, uint32_t at, uint32_t size)
+{
+    if (!c->going)
+        return;
+    for (uint32_t page = (at + OS_APP_PAGE - 1) / OS_APP_PAGE;
+         page < c->pages && page * OS_APP_PAGE < at + size; page++) {
+        const os_package_t *p = (const os_package_t *)(const void *)(c->flash + page * OS_APP_PAGE);
+        if (p->magic == OS_PACKAGE_MAGIC)
+            c->going(p);
+    }
+}
+
+static bool erase(const catalog_t *c, uint32_t at, uint32_t size)
+{
+    going(c, at, size);
+    return c->erase(at, size);
+}
+
+static bool write(const catalog_t *c, uint32_t at, const void *data, uint32_t size)
+{
+    going(c, at, size);
+    return c->write(at, data, size);
+}
+
 void catalog_forget(catalog_t *c, int i)
 {
     static const uint32_t zero = 0;
     for (uint32_t page = c->first[i], end = page + catalog_pages(catalog_app(c, i)); page < end;
          page++)
-        c->write(page * OS_APP_PAGE, &zero, sizeof zero);
+        write(c, page * OS_APP_PAGE, &zero, sizeof zero);
     c->count--;
     memmove(c->first + i, c->first + i + 1, (size_t)(c->count - i));
 }
@@ -266,8 +291,8 @@ const char *catalog_write(catalog_t *c, uint32_t page, uint32_t size, uint32_t c
             memcpy(&magic, piece, sizeof magic);
             skip = sizeof magic;
         }
-        if (!c->erase(at + done, CATALOG_SECTOR) ||
-            !c->write(at + done + skip, piece + skip, n - skip))
+        if (!erase(c, at + done, CATALOG_SECTOR) ||
+            !write(c, at + done + skip, piece + skip, n - skip))
             return "it could not be written";
         skip = done ? 0 : CRC_FROM;
         sum = catalog_crc(sum, c->flash + at + done + skip, n - skip);
@@ -276,7 +301,7 @@ const char *catalog_write(catalog_t *c, uint32_t page, uint32_t size, uint32_t c
     if (sum != crc || p->crc != crc || p->size != size || magic != OS_PACKAGE_MAGIC ||
         check(p, size, size))
         return "damaged";
-    return c->write(at, &magic, sizeof magic) ? NULL : "it could not be written";
+    return write(c, at, &magic, sizeof magic) ? NULL : "it could not be written";
 }
 
 static const void *from_memory(void *from, uint32_t size)

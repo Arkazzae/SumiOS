@@ -11,9 +11,10 @@ _Static_assert(TEXT_WEEKDAY_7 == TEXT_WEEKDAY_1 + 6 &&
                "the days are in order in en.json");
 _Static_assert(TEXT_FACE_7 == TEXT_FACE_1 + 6, "the looks are in order in en.json");
 
-/* Three cities in other zones that most people know, from east to west: the first three of these
- * not in the zone of the device. Tokyo, London, New York and Los Angeles. */
-static const uint8_t WORLD[] = {7, 1, 3, 6};
+/* Three cities in other zones that most people know: the first three of Tokyo, London, New York
+ * and Dubai not in the zone of the device, shown from east to west. Each name fits its column in
+ * every language, which test_shell checks. */
+const uint8_t home_world[HOME_WORLD] = {7, 1, 3, 9};
 
 typedef struct {
     int year, month, day; /* The month from 1. */
@@ -63,13 +64,21 @@ const char *short_date(const shell_t *sh, char out[32], int64_t at)
 
 static const ui_city_t *world(const shell_t *sh, ui_city_t out[3], int64_t at)
 {
-    int32_t utc = utc_minutes(sh, at);
+    int32_t utc = utc_minutes(sh, at), offset[3];
     for (int i = 0, n = 0; n < 3; i++) {
-        if (city_same_zone(WORLD[i], sh->settings.city))
+        int city = home_world[i];
+        if (city_same_zone(city, sh->settings.city))
             continue;
-        int32_t local = utc + city_offset(WORLD[i], utc), minute = (local % 1440 + 1440) % 1440;
-        out[n++] = (ui_city_t){city_name(sh->settings.language, WORLD[i]), (uint8_t)(minute / 60),
-                               (uint8_t)(minute % 60)};
+        int32_t by = city_offset(city, utc), minute = ((utc + by) % 1440 + 1440) % 1440;
+        ui_city_t c = {city_name(sh->settings.language, city), (uint8_t)(minute / 60),
+                       (uint8_t)(minute % 60)};
+        int k = n++;
+        for (; k && offset[k - 1] < by; k--) { /* East first. */
+            out[k] = out[k - 1];
+            offset[k] = offset[k - 1];
+        }
+        out[k] = c;
+        offset[k] = by;
     }
     return out;
 }

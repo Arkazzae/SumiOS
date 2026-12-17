@@ -325,6 +325,46 @@ static void cutting(void)
     CHECK(total > 100);
 }
 
+/* Whatever points into a package hears of it before its pages change, and only then. */
+static char gone[8][16];
+static int gone_count;
+
+static void going(const os_package_t *p)
+{
+    if (gone_count < 8)
+        memcpy(gone[gone_count], p->id, 16);
+    gone_count++;
+}
+
+static void told(void)
+{
+    const char *why;
+    memset(flash, 0xff, SIZE);
+    catalog_t c = fresh();
+    c.going = going;
+    CHECK_EQ(install(&c, a1, &why), 0);
+    CHECK_EQ(install(&c, b, &why), 1);
+    CHECK_EQ(gone_count, 0);
+    CHECK_EQ(install(&c, a1, &why), 0); /* The same package: nothing changes. */
+    CHECK_EQ(gone_count, 0);
+
+    /* An update goes to free pages, then the old snake goes, once. */
+    CHECK(install(&c, a2, &why) >= 0);
+    CHECK_EQ(gone_count, 1);
+    CHECK(!strcmp(gone[0], "snake"));
+
+    /* Taken away: told before the first word goes. */
+    gone_count = 0;
+    catalog_forget(&c, catalog_find(&c, "clock"));
+    CHECK_EQ(gone_count, 1);
+    CHECK(!strcmp(gone[0], "clock"));
+    gone_count = 0;
+    CHECK_EQ(c.count, 1);
+    catalog_forget(&c, 0);
+    CHECK_EQ(gone_count, 1);
+    CHECK(!strcmp(gone[0], "snake"));
+}
+
 int main(void)
 {
     make(a1, "snake", "1.0.0", OS_APP_PAGE + 4000, 1);
@@ -337,5 +377,6 @@ int main(void)
     older();
     inside();
     cutting();
+    told();
     TEST_END();
 }

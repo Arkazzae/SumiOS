@@ -9,11 +9,11 @@ static inline unsigned ui_hour(unsigned hour, bool twelve)
     return twelve ? (hour + 11) % 12 + 1 : hour;
 }
 
-/* H:MM, or HH:MM from ten. `out` has room for 6. */
-static inline char *ui_clock(char *out, unsigned hour, unsigned minute)
+/* HH:MM, or H:MM before ten without `two`, as on a 12-hour clock. `out` has room for 6. */
+static inline char *ui_clock(char *out, unsigned hour, unsigned minute, bool two)
 {
     char *p = out;
-    if (hour >= 10)
+    if (hour >= 10 || two)
         *p++ = (char)('0' + hour / 10);
     *p++ = (char)('0' + hour % 10);
     *p++ = ':';

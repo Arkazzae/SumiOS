@@ -6,6 +6,7 @@
 #include "esp_mmu_map.h"
 #include "esp_partition.h"
 #include "system/play.h"
+#include "system/screen.h"
 
 #define READ    (MMU_MEM_CAP_READ | MMU_MEM_CAP_8BIT | MMU_MEM_CAP_32BIT)
 #define EXECUTE (MMU_MEM_CAP_EXEC | MMU_MEM_CAP_32BIT)
@@ -43,6 +44,12 @@ static bool write(uint32_t at, const void *data, uint32_t size)
     return ok;
 }
 
+/* A card on home may show a picture from the package. */
+static void going(const os_package_t *p)
+{
+    screen_forget(p->id);
+}
+
 void apps_start(void)
 {
     partition = esp_partition_find_first(ESP_PARTITION_TYPE_DATA, SUBTYPE, "apps");
@@ -59,7 +66,8 @@ void apps_start(void)
                           /* The last page is kept for the list of the apps on the card. */
                           .pages = (uint16_t)(partition->size / OS_APP_PAGE - 1),
                           .erase = erase,
-                          .write = write};
+                          .write = write,
+                          .going = going};
     catalog_scan(&catalog);
     ESP_LOGI(TAG, "%d apps in %d pages at %p", catalog.count, catalog.pages, view);
 }

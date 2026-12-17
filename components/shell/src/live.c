@@ -177,6 +177,17 @@ void shell_card(shell_t *sh, const char id[LIVE_ID], const os_card_t *card, int6
     live_expire(sh, now);
 }
 
+void shell_forget(shell_t *sh, const char id[LIVE_ID])
+{
+    for (int i = 0; i < SHELL_CARDS; i++) {
+        if (used(&sh->cards[i]) && sh->cards[i].picture && !memcmp(sh->cards[i].id, id, LIVE_ID)) {
+            sh->cards[i].picture = NULL;
+            unshow(sh, i);
+            redraw(sh);
+        }
+    }
+}
+
 /* A card at its end. With an alert it stays to say so, and comes forward. */
 static void ended(shell_t *sh, int i, int64_t now)
 {

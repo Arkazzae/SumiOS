@@ -145,7 +145,8 @@ static void cities(gfx_surface_t *s, const ui_home_t *home, const ui_face_t *f)
         gfx_style_t name = ui_style(UI_FONT_STATUS, UI_SECONDARY, column[i].align);
         gfx_style_t at = ui_style(UI_FONT_ROW_FOCUS, UI_FOCUS, column[i].align);
         label(s, column[i].x, 109, c->name, 68, &name);
-        label(s, column[i].x, 126, ui_clock(time, ui_hour(c->hour, f->twelve), c->minute), 68, &at);
+        label(s, column[i].x, 126,
+              ui_clock(time, ui_hour(c->hour, f->twelve), c->minute, !f->twelve), 68, &at);
     }
 }
 

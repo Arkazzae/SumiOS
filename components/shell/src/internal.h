@@ -152,6 +152,10 @@ bool home_key(shell_t *sh, os_key_t key, int64_t now);
 void draw_home(shell_t *sh, gfx_surface_t *s, gfx_scene_t *scene, int64_t at);
 /* The look `face` of quiet home, with `notice` where that look puts one. */
 void draw_quiet(const shell_t *sh, gfx_surface_t *s, int64_t at, int face, const char *notice);
+/* The cities of the Cities look, by their numbers in cities.h. */
+enum { HOME_WORLD = 4 };
+extern const uint8_t home_world[HOME_WORLD];
+
 /* Choosing the look in settings, with the look itself on the screen. */
 void face_key(shell_t *sh, os_key_t key);
 /* The short date for the status bar, such as "Thu 17 Dec", or NULL while the clock is not known. */

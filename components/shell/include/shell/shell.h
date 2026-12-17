@@ -27,6 +27,7 @@ enum {
     SHELL_CARD_TEXT = 47,  /* Bytes of each text of a card, cut at a whole character. */
     SHELL_THINGS = SHELL_CARDS + 1, /* What runs: the cards and the list that plays. */
     SHELL_TOLD_MAX = 4,             /* Requests waiting for shell_told. */
+    SHELL_KEYS_DOWN = 4,            /* Keys held down at once that the shell remembers. */
     /* Pixels of picture memory, see shell_wants: a picture, and the left edge of one. */
     SHELL_PICTURE = 96 * 96,
     SHELL_EDGE = 8 * 96,
@@ -199,6 +200,9 @@ typedef struct {
     int64_t strip_at;      /* When the strip began to slide in. */
     int64_t volume_until;  /* The volume shows until then. */
     uint8_t told[SHELL_TOLD_MAX], told_count;
+    /* Keys whose press the shell took, so that their release does not reach an app either. */
+    uint16_t keys_down[SHELL_KEYS_DOWN];
+    uint8_t down_count;
 
     /* Picture memory the caller lends, and what each place of it holds: two pictures and an edge
      * on home, or a small picture and a picture over an app. */
@@ -227,7 +231,8 @@ void shell_link(shell_t *sh);
 void shell_time(shell_t *sh, int64_t utc, int64_t now);
 
 /* Returns whether the shell took the key. Over an app it takes only the keys of the volume, Fn
- * with - or =, and every key while the strip shows. */
+ * with - or =, and every key pressed while the strip shows. A release or a repeat goes where its
+ * press went, also when the app came or the strip went in between. */
 bool shell_key(shell_t *sh, os_key_t key, int64_t now);
 
 /* A short press of G0. Over an app it shows the strip with what runs in the background, then the
@@ -244,6 +249,10 @@ void shell_played(shell_t *sh);
 /* The card of the app with the id `id`, or NULL to take it away. The shell copies the texts. The
  * picture has to stay readable while the card is kept. */
 void shell_card(shell_t *sh, const char id[LIVE_ID], const os_card_t *card, int64_t now);
+
+/* The flash of the app with the id `id` is about to change: its card stops reading its picture and
+ * shows the ring or the letter instead. */
+void shell_forget(shell_t *sh, const char id[LIVE_ID]);
 
 /* A request about the list that plays or the sound, once each. False for nothing. */
 bool shell_told(shell_t *sh, shell_told_t *out);
