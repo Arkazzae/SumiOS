@@ -6,9 +6,9 @@ This is the plan. The rules below become a promise with version 1.0. Until then 
 
 | Number | Example | Says |
 | --- | --- | --- |
-| System version | `1.4.2` | Which CardOS is running |
+| System version | `1.4.2` | Which SumiOS is running |
 | App interface | `3` | Which functions an app may call |
-| File format | `1` | How to read `cardos.json`, packages and the update file |
+| File format | `1` | How to read `sumios.json`, packages and the update file |
 
 ## System version
 
@@ -33,7 +33,7 @@ The interface is one whole number. The system supports a range, from `api_min` t
 - A correction that could break an app applies only to apps built for the new number.
 - The addresses in [`sdk/package.h`](../sdk/package.h) belong to the interface too.
 - `api_min` goes up only with a major system version.
-- An app outside the range stays installed and says what it needs: a newer CardOS or a newer version of itself.
+- An app outside the range stays installed and says what it needs: a newer SumiOS or a newer version of itself.
 
 Every build compares `sdk/` with the last release, including the layout of structures and the values of constants, and fails if something was changed instead of added.
 
@@ -72,12 +72,12 @@ Automatic updates can be turned off in Settings. The device then only says that 
   "api_max": 3,
   "size": 1468416,
   "sha256": "…",
-  "url": "https://github.com/Arkazzae/cardos/releases/download/v1.4.3/cardos-1.4.3.bin",
+  "url": "https://github.com/Arkazzae/sumios/releases/download/v1.4.3/sumios-1.4.3.bin",
   "notes": ["Faster launcher", "Longer battery life"]
 }
 ```
 
-The device reads it from `https://github.com/Arkazzae/cardos/releases/latest/download/system.json`. GitHub leaves out trial versions there, and answers "not found" until the first full release exists. Both mean that there is no update.
+The device reads it from `https://github.com/Arkazzae/sumios/releases/latest/download/system.json`. GitHub leaves out trial versions there, and answers "not found" until the first full release exists. Both mean that there is no update.
 
 A second file, `system.json.sig`, holds the signature of the exact bytes of the first one: a format byte, a byte that names the key, and 64 bytes of ECDSA P-256 over SHA-256. The checksum inside `system.json` then vouches for the download.
 

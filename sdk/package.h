@@ -1,5 +1,5 @@
 /* What an app looks like in flash, and where things are while it runs. The system, the packer and
- * the stubs in front of an app share this file. From CardOS 1.0 on nothing here changes.
+ * the stubs in front of an app share this file. From SumiOS 1.0 on nothing here changes.
  *
  * A package is one file, and exactly that file is in flash: this header, the icon, the constants
  * and the code. It starts at a multiple of OS_APP_PAGE. While the app is open its pages are mapped

@@ -7,7 +7,7 @@
 #include <stdio.h>
 #include <string.h>
 
-#include "cardos.h"
+#include "sumios.h"
 
 enum {
     POOL = 24 * 1024, /* Names of the entries in the open folder. */
@@ -1509,4 +1509,4 @@ static int64_t draw(void *app, gfx_surface_t *s, int64_t now)
     return next;
 }
 
-const os_app_t app_files = {CARDOS_API, sizeof(files_t), open, close, key, draw};
+const os_app_t app_files = {SUMIOS_API, sizeof(files_t), open, close, key, draw};

@@ -517,4 +517,4 @@ static int64_t draw(void *app, gfx_surface_t *s, int64_t now)
     return over && now < darken_at ? darken_at : OS_NEVER;
 }
 
-const os_app_t app_snake = {CARDOS_API, sizeof(snake_t), open, close, key, draw};
+const os_app_t app_snake = {SUMIOS_API, sizeof(snake_t), open, close, key, draw};

@@ -3,7 +3,7 @@
 #include <stddef.h>
 #include <string.h>
 
-#include "cardos/system.h"
+#include "sumios/system.h"
 #include "esp_log.h"
 #include "nvs_flash.h"
 #include "shell/cities.h"

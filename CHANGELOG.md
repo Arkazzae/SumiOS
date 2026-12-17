@@ -1,6 +1,6 @@
 # Changelog
 
-What changed, for people who use CardOS. Version numbers are explained in [docs/versioning.md](docs/versioning.md).
+What changed, for people who use SumiOS. Version numbers are explained in [docs/versioning.md](docs/versioning.md).
 
 ## 0.1.0-alpha.2 (2026-12-17)
 

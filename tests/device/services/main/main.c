@@ -1,7 +1,7 @@
 /* Files, tones and tilt on the device, through the app interface. run.py reads the result lines:
  * "ok" and "FAIL" are checks, "info" are measurements.
  *
- * Files are written only in /cardos-test, which must not exist before, and it is removed at the
+ * Files are written only in /sumios-test, which must not exist before, and it is removed at the
  * end. Names of other files on the card are never read into the log. A missing card is played by
  * holding the select line of the card high while nothing is written. */
 #include <inttypes.h>
@@ -13,8 +13,8 @@
 
 #include "board/audio.h"
 #include "board/pins.h"
-#include "cardos/files.h"
-#include "cardos/system.h"
+#include "sumios/files.h"
+#include "sumios/system.h"
 #include "driver/gpio.h"
 #include "driver/i2s_std.h"
 #include "esp_heap_caps.h"
@@ -26,7 +26,7 @@
 #include "sdmmc_cmd.h"
 #include "system/services.h"
 
-#define ROOT  "/cardos-test"
+#define ROOT  "/sumios-test"
 #define OWNER ROOT "/owner"
 #define MANY  ROOT "/many"
 

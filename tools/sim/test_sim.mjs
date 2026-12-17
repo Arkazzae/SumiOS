@@ -15,7 +15,7 @@ let nextPort = 4610
 // Pixel 0 is 0x1000 * version, 0x100 in Polish, 0x10 * the repeats of r and the count of k, which
 // the app saves. f writes a file, b a folder whose name leads outside the card, m changes the card
 // that the test prepared, x writes past the app's memory when `crash` is set.
-const probe = (version, crash = false) => `#include "cardos.h"
+const probe = (version, crash = false) => `#include "sumios.h"
 #include "text.h"
 
 typedef struct {
@@ -70,7 +70,7 @@ static int64_t draw(void *app, gfx_surface_t *s, int64_t now)
     return now;
 }
 
-const os_app_t app_probe = {CARDOS_API, sizeof(probe_t), open, close, key, draw};
+const os_app_t app_probe = {SUMIOS_API, sizeof(probe_t), open, close, key, draw};
 `
 
 // Starts sim.mjs and follows what it sends to the page.

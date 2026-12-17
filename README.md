@@ -1,6 +1,6 @@
 <picture>
   <source media="(prefers-reduced-motion: reduce)" srcset="brand/banner.png">
-  <img src="brand/banner.webp" width="100%" alt="CardOS. The letter O turns over like a card and becomes a timer, a sky, an album cover, a spirit level and a snake.">
+  <img src="brand/banner.webp" width="100%" alt="SumiOS. The letter O turns over like a card and becomes a timer, a sky, an album cover, a spirit level and a snake.">
 </picture>
 
 **An operating system for the [M5Stack Cardputer ADV](https://docs.m5stack.com/en/core/Cardputer-Adv), written from scratch in C.** Our own drivers, renderer, fonts and interface on ESP-IDF, with assembly in the loops that touch every pixel.

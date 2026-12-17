@@ -22,7 +22,7 @@ enum {
     PRIORITY = 4, /* Below the screen task. */
     CORE = 1,
     API_MIN = 1,
-    API_MAX = CARDOS_API,
+    API_MAX = SUMIOS_API,
     LEAVE_MS = 5000, /* For a stuck app to come out of a call into the system. */
 };
 #define MARK 0x0A99F00Du

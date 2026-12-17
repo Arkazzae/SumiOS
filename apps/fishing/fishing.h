@@ -2,7 +2,7 @@
  * screens in paint.c, the keys and the course of the game in app.c, the sensor in motion.c. */
 #pragma once
 
-#include "cardos.h"
+#include "sumios.h"
 #include "motion.h"
 #include "shape.h"
 #include "text.h"

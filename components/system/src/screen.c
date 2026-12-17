@@ -9,7 +9,7 @@
 #include "board/button.h"
 #include "board/keyboard.h"
 #include "board/panel.h"
-#include "cardos/files.h"
+#include "sumios/files.h"
 #include "esp_heap_caps.h"
 #include "esp_log.h"
 #include "esp_system.h"
@@ -164,8 +164,8 @@ static void refuse(const os_package_t *p, run_start_t why)
     }
     /* The log stays in English, whatever the screens speak. */
     ESP_LOGW(TAG, "%s %s", p->name,
-             why == RUN_TOO_NEW   ? "needs a newer CardOS"
-             : why == RUN_TOO_OLD ? "needs an older CardOS"
+             why == RUN_TOO_NEW   ? "needs a newer SumiOS"
+             : why == RUN_TOO_OLD ? "needs an older SumiOS"
                                   : "does not fit");
     shell_refuse(&shell, &(ui_dialog_t){title, body, {text_in(l, TEXT_OK), NULL}, 0});
 }

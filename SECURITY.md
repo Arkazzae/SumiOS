@@ -1,6 +1,6 @@
 # Security
 
-Report a vulnerability [privately on GitHub](https://github.com/Arkazzae/cardos/security/advisories/new), please not in a public issue. This is a hobby project run by one person, so expect an answer within a week or so, not within an hour.
+Report a vulnerability [privately on GitHub](https://github.com/Arkazzae/sumios/security/advisories/new), please not in a public issue. This is a hobby project run by one person, so expect an answer within a week or so, not within an hour.
 
 Especially interesting:
 

@@ -1,7 +1,7 @@
 /* Paint: the state of the app and what its parts share. */
 #pragma once
 
-#include "cardos.h"
+#include "sumios.h"
 
 enum {
     ROW = GFX_W / 2,      /* Bytes of a row of the canvas, two pixels each, the left one high. */

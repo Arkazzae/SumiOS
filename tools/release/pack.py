@@ -41,7 +41,7 @@ def changes(version):
 
 def built_version(image):
     if int.from_bytes(image[DESCRIPTION_AT:DESCRIPTION_AT + 4], "little") != DESCRIPTION:
-        sys.exit("build/cardos.bin has no description")
+        sys.exit("build/sumios.bin has no description")
     return image[DESCRIPTION_AT + 16:DESCRIPTION_AT + 48].split(b"\0")[0].decode()
 
 
@@ -77,15 +77,15 @@ def main():
             sys.exit(f"the tag is {args.tag}, but version.txt says {version}")
         if not section:
             sys.exit(f"CHANGELOG.md has no `## {version} (date)` with changes")
-    built = built_version((BUILD / "cardos.bin").read_bytes())
+    built = built_version((BUILD / "sumios.bin").read_bytes())
     if built != version:
         sys.exit(f"build/ holds {built}, but version.txt says {version}")
 
     shutil.rmtree(OUT, ignore_errors=True)
     OUT.mkdir(parents=True)
-    full_image(OUT / f"cardos-{version}-full.bin")
+    full_image(OUT / f"sumios-{version}-full.bin")
     for kind in ("bin", "elf"):
-        shutil.copyfile(BUILD / f"cardos.{kind}", OUT / f"cardos-{version}.{kind}")
+        shutil.copyfile(BUILD / f"sumios.{kind}", OUT / f"sumios-{version}.{kind}")
     sums = [f"{hashlib.sha256(p.read_bytes()).hexdigest()}  {p.name}\n" for p in sorted(OUT.iterdir())]
     (OUT / "SHA256SUMS").write_text("".join(sums))
     install = (ROOT / "tools" / "release" / "install.md").read_text().replace("{version}", version)

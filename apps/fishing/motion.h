@@ -2,7 +2,7 @@
  * how far the device leans. Only this file knows how the sensor behaves. */
 #pragma once
 
-#include "cardos.h"
+#include "sumios.h"
 
 enum { MOTION_KEPT = 40 };
 

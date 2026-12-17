@@ -6,7 +6,7 @@
 #include <string.h>
 
 #include "board/audio.h"
-#include "cardos/system.h"
+#include "sumios/system.h"
 #include "esp_cpu.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"

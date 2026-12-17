@@ -7,7 +7,7 @@
 #include <stdbool.h>
 #include <stdint.h>
 
-#include "cardos/play.h"
+#include "sumios/play.h"
 
 enum { PLAY_TEXT_MAX = 95 }; /* Bytes of the title and the line, cut at a whole character. */
 

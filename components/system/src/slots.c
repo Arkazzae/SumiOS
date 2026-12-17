@@ -42,7 +42,7 @@ void slots_start(void)
     esp_ota_get_state_partition(self, &state);
     on_trial = state == ESP_OTA_IMG_PENDING_VERIFY;
 
-    ESP_LOGI(TAG, "CardOS %s from %s%s, reset reason %d", esp_app_get_description()->version,
+    ESP_LOGI(TAG, "SumiOS %s from %s%s, reset reason %d", esp_app_get_description()->version,
              self->label, on_trial ? " on trial" : "", esp_reset_reason());
     if (on_trial)
         start_timer(give_up, TRIAL_US);

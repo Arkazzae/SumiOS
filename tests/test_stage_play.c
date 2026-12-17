@@ -62,8 +62,8 @@ static int64_t draw(void *app, gfx_surface_t *s, int64_t now)
     return now + 100000;
 }
 
-static const os_app_t radio = {CARDOS_API, sizeof(radio_t), open, close, key, draw};
-static const os_app_t other = {CARDOS_API, sizeof(radio_t), open, close, key, draw};
+static const os_app_t radio = {SUMIOS_API, sizeof(radio_t), open, close, key, draw};
+static const os_app_t other = {SUMIOS_API, sizeof(radio_t), open, close, key, draw};
 
 static os_playing_t now(void)
 {

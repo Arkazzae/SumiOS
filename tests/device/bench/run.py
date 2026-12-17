@@ -1,6 +1,6 @@
 """Times the drawing code on the device and prints one line per case.
 
-Needs a device with CardOS in slot A and the ESP-IDF environment:
+Needs a device with SumiOS in slot A and the ESP-IDF environment:
     python tests/device/bench/run.py /dev/ttyACM0
 It overwrites slot B and leaves slot A running.
 """

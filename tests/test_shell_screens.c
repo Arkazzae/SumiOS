@@ -303,7 +303,7 @@ int main(void)
 
     press(&sh, OS_KEY_ENTER, 2000 * MS);
     static const ui_dialog_t missing = {
-        "Snake is not here yet", "It comes with a later version of CardOS.", {"OK", NULL}, 0};
+        "Snake is not here yet", "It comes with a later version of SumiOS.", {"OK", NULL}, 0};
     CHECK_EQ(shell_open(&sh), 5);
     shell_refuse(&sh, &missing);
     show("shell-refused", &sh, 2000 * MS);

@@ -1,7 +1,7 @@
 /* os_tilt: the motion sensor wakes up at the first question and sleeps again when the app ends. */
 #include "axes.h"
 #include "board/motion.h"
-#include "cardos/system.h"
+#include "sumios/system.h"
 #include "system/services.h"
 
 static bool awake;

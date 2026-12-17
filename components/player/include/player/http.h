@@ -6,7 +6,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#include "cardos/play.h"
+#include "sumios/play.h"
 #include "player/machine.h"
 
 enum {

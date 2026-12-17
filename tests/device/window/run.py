@@ -1,6 +1,6 @@
 """Runs a test app straight from flash and reports which checks passed.
 
-Needs a device with CardOS in slot A and the ESP-IDF environment:
+Needs a device with SumiOS in slot A and the ESP-IDF environment:
     python tests/device/window/run.py /dev/ttyACM0
 It overwrites slot B, the crash record and the first pages of `apps`, and leaves slot A running.
 """

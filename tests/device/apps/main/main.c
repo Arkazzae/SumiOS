@@ -1,4 +1,4 @@
-/* CardOS with a few test apps, driven over USB by run.py. It installs the packages it was built
+/* SumiOS with a few test apps, driven over USB by run.py. It installs the packages it was built
  * with, starts the screens and then takes one command per line:
  *   p <code> <held>   presses and releases a key
  *   heap              free heap and the largest block

@@ -1,7 +1,7 @@
 /* Bluetooth LE as a keyboard, a mouse and media keys: one peripheral with HID over GATT.
  *
  * NimBLE keeps bonds in RAM. They are kept in the settings partition here as one record, because
- * its own storage wants a partition that CardOS does not have. */
+ * its own storage wants a partition that SumiOS does not have. */
 #include <string.h>
 
 #include "esp_random.h"

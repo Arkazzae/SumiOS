@@ -44,7 +44,7 @@ static int64_t draw(void *app, gfx_surface_t *s, int64_t now)
     return now < p->opened + 1000000 ? now : OS_NEVER;
 }
 
-static const os_app_t probe = {CARDOS_API, sizeof(probe_t), open, close, key, draw};
+static const os_app_t probe = {SUMIOS_API, sizeof(probe_t), open, close, key, draw};
 
 static void test_life(void)
 {

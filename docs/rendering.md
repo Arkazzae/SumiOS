@@ -1,6 +1,6 @@
 # Rendering
 
-How CardOS gets a smooth picture out of the Cardputer ADV. Figures marked † are calculated and still have to be measured on the device. All others about speed were measured on one, at 240 MHz.
+How SumiOS gets a smooth picture out of the Cardputer ADV. Figures marked † are calculated and still have to be measured on the device. All others about speed were measured on one, at 240 MHz.
 
 ## The problem
 

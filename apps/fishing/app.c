@@ -376,4 +376,4 @@ static int64_t draw(void *app, gfx_surface_t *s, int64_t now)
     return next > now ? next : now;
 }
 
-const os_app_t app_fishing = {CARDOS_API, sizeof(game_t), open, close, key, draw};
+const os_app_t app_fishing = {SUMIOS_API, sizeof(game_t), open, close, key, draw};

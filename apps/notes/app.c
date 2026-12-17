@@ -6,7 +6,7 @@
 #include <stdio.h>
 #include <string.h>
 
-#include "cardos.h"
+#include "sumios.h"
 
 enum {
     TEXT_MAX = 32 * 1024,    /* The longest note that can be edited. */
@@ -1509,4 +1509,4 @@ static int64_t draw(void *app, gfx_surface_t *s, int64_t now)
     return next;
 }
 
-const os_app_t app_notes = {CARDOS_API, sizeof(notes_t), open, close, key, draw};
+const os_app_t app_notes = {SUMIOS_API, sizeof(notes_t), open, close, key, draw};

@@ -5,7 +5,7 @@
 
 #include "../../components/shell/src/cities.c"
 #include "../../components/shell/src/find.c"
-#include "cardos.h"
+#include "sumios.h"
 
 const char *os_city_name(int city)
 {

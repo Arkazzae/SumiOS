@@ -2,7 +2,7 @@
  * for a few instructions between two calls of many milliseconds. */
 #include <stdio.h>
 
-#include "cardos.h"
+#include "sumios.h"
 
 typedef struct {
     int width;
@@ -38,4 +38,4 @@ static int64_t draw(void *app, gfx_surface_t *s, int64_t now)
     return OS_NEVER;
 }
 
-const os_app_t app_busy = {CARDOS_API, sizeof(busy_t), open, close, key, draw};
+const os_app_t app_busy = {SUMIOS_API, sizeof(busy_t), open, close, key, draw};

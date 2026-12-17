@@ -5,7 +5,7 @@ For the M5Stack Cardputer ADV only. This replaces everything on the device, incl
 ```sh
 pip install esptool
 esptool read-flash 0 0x800000 backup.bin
-esptool write-flash 0 cardos-{version}-full.bin
+esptool write-flash 0 sumios-{version}-full.bin
 ```
 
 The second line saves what is on the device now, and `esptool write-flash 0 backup.bin` brings it back. If the device is not found, hold G0 while you plug it in.

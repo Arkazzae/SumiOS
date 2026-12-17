@@ -22,7 +22,7 @@ NEW, CONFIRMED = 0, 2
 
 def claim(port):
     """Waits until no other test uses the device. Keep the result for as long as you need it."""
-    lock = open(Path(tempfile.gettempdir()) / f"cardos-{Path(port).name}.lock", "w")
+    lock = open(Path(tempfile.gettempdir()) / f"sumios-{Path(port).name}.lock", "w")
     fcntl.flock(lock, fcntl.LOCK_EX)
     return lock
 

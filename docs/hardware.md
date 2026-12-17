@@ -567,7 +567,7 @@ The same device, one 32 GB card (SDHC, FAT32), SPI3 through the GPIO matrix at 2
 | Card, missing | A call that finds no card returns `OS_NO_CARD` after 23 ms. The next search waits 0.5 s, calls in between return at once |
 | Card, gone while a file is read | The read fails after 1 ms, the card is found again 67 ms after it is back |
 | Card, gone while a file is written | With 100 bytes in the file's buffer, the next write fails after 1 ms and `os_close` reports the file as not saved. Simulated by holding chip select high, so a card that answers but stalls was not produced: each command then waits up to 1 s |
-| High speed (CMD6, then 26.7 MHz) | The switch was accepted, but the card's next answer (`SEND_CSD`) came back malformed. After that the card ignored every command, CMD0 included, across restarts of the ESP32, until it was taken out and put back. CardOS stays at 20 MHz in default mode, the fastest clock the GPIO matrix gives below the 25 MHz limit of that mode |
+| High speed (CMD6, then 26.7 MHz) | The switch was accepted, but the card's next answer (`SEND_CSD`) came back malformed. After that the card ignored every command, CMD0 included, across restarts of the ESP32, until it was taken out and put back. SumiOS stays at 20 MHz in default mode, the fastest clock the GPIO matrix gives below the 25 MHz limit of that mode |
 | Reading 1 MB, raw sectors | 1.31 MB/s at 20 MHz, three times the same bytes |
 | Files, 1 MB in blocks of 512 B, 4 KB, 16 KB | Writing 308, 922, 1247 KB/s. Reading 716, 1350, 1559 KB/s. Every word checked |
 | Open and close a file | 2.3 ms in a folder with one entry, 25 ms in one with 500, which FAT searches from the start |

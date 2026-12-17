@@ -8,7 +8,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#include "cardos/play.h"
+#include "sumios/play.h"
 
 enum { PLAYER_RAW_MAX = 255 }; /* Bytes of a title that are looked at. */
 

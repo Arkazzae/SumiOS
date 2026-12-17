@@ -4,7 +4,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 
-#include "cardos.h"
+#include "sumios.h"
 #include "heap_memory_layout.h"
 #include "package.h"
 #include "system/run.h"

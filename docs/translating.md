@@ -1,6 +1,6 @@
 # Translating
 
-CardOS speaks English and Polish. Adding a language is one file, and you can do it in the browser.
+SumiOS speaks English and Polish. Adding a language is one file, and you can do it in the browser.
 
 ## Where the texts are
 

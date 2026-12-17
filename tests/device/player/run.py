@@ -1,10 +1,10 @@
 """Measures the player on the device without a sound: decoding, late buffers, memory, stacks and
 times, through the app interface.
 
-Needs a device with CardOS in slot A and the ESP-IDF environment:
+Needs a device with SumiOS in slot A and the ESP-IDF environment:
     python tests/device/player/run.py /dev/ttyACM0
 It overwrites slot B and leaves slot A running. The sound chip stays off. With a microSD card in, it
-writes only in /cardos-test, which must not exist before, and removes it again. Streams use the
+writes only in /sumios-test, which must not exist before, and removes it again. Streams use the
 networks stored on the device. It erases the last 64 KB of slot B, which the test's own image does
 not reach, and writes and removes one key of its own in the settings. It takes about 20 minutes.
 """

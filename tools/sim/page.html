@@ -2,7 +2,7 @@
 <html lang="en">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width">
-<title>CardOS simulator</title>
+<title>SumiOS simulator</title>
 <style>
   :root {
     color-scheme: light dark;
@@ -44,7 +44,7 @@
 
 <main>
   <section>
-    <p id="head"><b id="name">CardOS simulator</b> <span id="status">connecting</span></p>
+    <p id="head"><b id="name">SumiOS simulator</b> <span id="status">connecting</span></p>
     <div id="frame"><canvas id="screen" width="240" height="135" tabindex="0" aria-label="Screen of the app"></canvas></div>
     <p id="keys" aria-live="polite"></p>
     <div id="problem" hidden>
@@ -154,8 +154,8 @@ setInterval(() => { $('fps').textContent = `${pictures} a second`; pictures = 0 
 
 function render() {
   const s = state, set = s.settings
-  $('name').textContent = s.name ?? 'CardOS simulator'
-  document.title = `${s.name} - CardOS simulator`
+  $('name').textContent = s.name ?? 'SumiOS simulator'
+  document.title = `${s.name} - SumiOS simulator`
   $('status').textContent = s.build && !s.build.ok ? 'the build failed, the last version runs'
     : s.error ? 'stopped with an error' : s.open === false ? 'closed'
     : set.speed === '0' ? 'paused' : set.speed === '25' ? 'quarter speed' : 'running'

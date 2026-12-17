@@ -2,7 +2,7 @@
  * saved value, and the code on the screen changes with every key. */
 #include <string.h>
 
-#include "cardos.h"
+#include "sumios.h"
 #include "qr.h"
 #include "text.h"
 
@@ -884,4 +884,4 @@ static int64_t draw(void *app, gfx_surface_t *s, int64_t now)
     return OS_NEVER;
 }
 
-const os_app_t app_qr = {CARDOS_API, sizeof(app_t), open, close, key, draw};
+const os_app_t app_qr = {SUMIOS_API, sizeof(app_t), open, close, key, draw};

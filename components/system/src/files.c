@@ -9,7 +9,7 @@
 
 #include <sys/lock.h>
 
-#include "cardos/files.h"
+#include "sumios/files.h"
 
 #include "board/card.h"
 #include "diskio_impl.h"

@@ -4,7 +4,7 @@ This is the plan. The first step in the [order of work](#order-of-work) is done,
 
 ## Foundation
 
-CardOS is written in C on ESP-IDF 6.1, Espressif's SDK. FreeRTOS, Wi-Fi, Bluetooth, TLS and the file system come from the SDK. The drivers for the board, the renderer, the interface and the apps are our own. There is no Arduino, M5Unified or LVGL.
+SumiOS is written in C on ESP-IDF 6.1, Espressif's SDK. FreeRTOS, Wi-Fi, Bluetooth, TLS and the file system come from the SDK. The drivers for the board, the renderer, the interface and the apps are our own. There is no Arduino, M5Unified or LVGL.
 
 ## Layout
 
@@ -103,7 +103,7 @@ RAM is the scarcest thing on this device: 512 KB, with no way to add more. With 
 
 **Time.** The clock keeps UTC. The zone is one of 85 cities, each with its offset and summer time rule, in [`components/shell/src/cities.c`](../components/shell/src/cities.c). A local time that is skipped when clocks go forward is read as an hour earlier, and one that comes twice as the second. Without Wi-Fi the time is set by hand in Settings.
 
-**Passwords and keys are stored readable.** Encrypting them would need a permanent change to the chip, which CardOS never makes. Every app can read them, see [apps.md](apps.md).
+**Passwords and keys are stored readable.** Encrypting them would need a permanent change to the chip, which SumiOS never makes. Every app can read them, see [apps.md](apps.md).
 
 **Memory decides.** A radio starts only if its memory and a reserve are free. If not, the request fails and the app can say so. Nothing that is already running stops.
 
@@ -117,7 +117,7 @@ RAM is the scarcest thing on this device: 512 KB, with no way to add more. With 
 - Downloads go over HTTPS with the certificates of the common authorities, follow redirects only to HTTPS, and send no name of the device. DHCP gets no host name either.
 - The network stack, its event loop and the driver's locks are made when the device starts, and stay. Made later, while an app is open, they split the free memory, and the largest block stayed 94 KB smaller after the app had closed ([measured](hardware.md#102-wi-fi-and-bluetooth-through-componentsradio)).
 - Linking both radios costs 57 KB of free memory, 9 KB of it our own, and they give back everything they take 50 times out of 50.
-- Bonds with other devices are kept in the settings partition by CardOS itself, because NimBLE's own storage needs a partition of its own. A device can only type once it has been paired with the code from the screen. While not pairing, a device that is not bonded is disconnected as soon as it connects, and nothing the other side does can add, replace or delete a bond. With 4 bonds stored, pairing is refused with `RADIO_FULL` until one is forgotten. The other device's name is not known: that would need the role of a central, which costs memory and flash for one word.
+- Bonds with other devices are kept in the settings partition by SumiOS itself, because NimBLE's own storage needs a partition of its own. A device can only type once it has been paired with the code from the screen. While not pairing, a device that is not bonded is disconnected as soon as it connects, and nothing the other side does can add, replace or delete a bond. With 4 bonds stored, pairing is refused with `RADIO_FULL` until one is forgotten. The other device's name is not known: that would need the role of a central, which costs memory and flash for one word.
 
 ## Sound
 

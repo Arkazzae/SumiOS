@@ -5,7 +5,7 @@
  * the app's task wakes it with keyboard_wake() when a call has returned. */
 #pragma once
 
-#include "cardos.h"
+#include "sumios.h"
 #include "gfx/stream.h"
 #include "package.h"
 

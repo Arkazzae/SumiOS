@@ -3,7 +3,7 @@
 #include <stdio.h>
 #include <string.h>
 
-#include "cardos/system.h"
+#include "sumios/system.h"
 #include "nvs.h"
 #include "system/catalog.h"
 #include "system/services.h"

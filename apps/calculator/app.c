@@ -6,7 +6,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include "cardos.h"
+#include "sumios.h"
 #include "text.h"
 #include "units.h"
 
@@ -1011,4 +1011,4 @@ static int64_t draw(void *app, gfx_surface_t *s, int64_t now)
     return OS_NEVER;
 }
 
-const os_app_t app_calculator = {CARDOS_API, sizeof(calc_t), open, close, key, draw};
+const os_app_t app_calculator = {SUMIOS_API, sizeof(calc_t), open, close, key, draw};

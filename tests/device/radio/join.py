@@ -3,7 +3,7 @@ own keyboard, and they stay in its RAM. Then it sets the clock, downloads the fi
 public GitHub release and goes off and online again 50 times. The log says "joined" and times, never
 anything that names the network.
 
-Needs a device with CardOS in slot A and the ESP-IDF environment:
+Needs a device with SumiOS in slot A and the ESP-IDF environment:
     python tests/device/radio/join.py /dev/ttyACM0
 It overwrites slot B and leaves slot A running. Type within five minutes of the start.
 """

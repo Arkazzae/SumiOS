@@ -5,11 +5,11 @@
 #include <stdint.h>
 #include <string.h>
 
-#include "cardos/files.h"
+#include "sumios/files.h"
 
 enum { FILES_OPEN = 4 }; /* Files and folders an app may have open at a time. */
 
-/* The rules of cardos/files.h: from the root, no empty part, no "." or "..", no / at the end. */
+/* The rules of sumios/files.h: from the root, no empty part, no "." or "..", no / at the end. */
 static inline bool path_usable(const char *path)
 {
     size_t n = strnlen(path, OS_PATH_MAX + 1);

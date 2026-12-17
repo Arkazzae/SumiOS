@@ -24,7 +24,7 @@ jobs:
           . "$IDF_PATH/export.sh" > /dev/null
           idf.py build > build.log 2>&1 || { cat build.log; exit 1; }
           if grep -E "warning:|unknown kconfig" build.log; then exit 1; fi
-          sha256sum build/bootloader/bootloader.bin build/cardos.bin
+          sha256sum build/bootloader/bootloader.bin build/sumios.bin
       - name: Size
         run: |
           . "$IDF_PATH/export.sh" > /dev/null
@@ -39,7 +39,7 @@ jobs:
           . "$IDF_PATH/export.sh" > /dev/null
           idf.py -B /tmp/again build > again.log 2>&1 || { cat again.log; exit 1; }
           python tools/apps/build.py --out /tmp/again/apps > /dev/null
-          for f in bootloader/bootloader.bin partition_table/partition-table.bin cardos.bin apps/apps.bin; do
+          for f in bootloader/bootloader.bin partition_table/partition-table.bin sumios.bin apps/apps.bin; do
             cmp "build/$f" "/tmp/again/$f"
           done
       - name: Files of a release

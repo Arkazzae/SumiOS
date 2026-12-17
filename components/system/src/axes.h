@@ -6,7 +6,7 @@
 #pragma once
 
 #include "board/motion.h"
-#include "cardos/system.h"
+#include "sumios/system.h"
 
 /* Thousandths of gravity from readings where MOTION_G is one. */
 static inline int16_t milli_g(int v)

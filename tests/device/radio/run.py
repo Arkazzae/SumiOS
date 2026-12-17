@@ -2,7 +2,7 @@
 app's memory taken, and checks that they refuse to start without enough memory. It counts the networks
 around, without keeping their names, and joins none.
 
-Needs a device with CardOS in slot A and the ESP-IDF environment:
+Needs a device with SumiOS in slot A and the ESP-IDF environment:
     python tests/device/radio/run.py /dev/ttyACM0
 It overwrites slot B and leaves slot A running.
 """

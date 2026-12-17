@@ -4,7 +4,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include "cardos.h"
+#include "sumios.h"
 
 enum { WORLD, TIMER, STOPWATCH, SCREENS };
 enum { SET, RUNNING, PAUSED, DONE };
@@ -935,4 +935,4 @@ static int64_t draw(void *app, gfx_surface_t *s, int64_t now)
     return next;
 }
 
-const os_app_t app_clock = {CARDOS_API, sizeof(state_t), open, close, key, draw};
+const os_app_t app_clock = {SUMIOS_API, sizeof(state_t), open, close, key, draw};

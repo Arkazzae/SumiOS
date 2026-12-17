@@ -3,9 +3,9 @@
 #include <stdbool.h>
 #include <stdint.h>
 
-#include "cardos.h"
+#include "sumios.h"
 
-/* Ends the test with a message when an app breaks a rule of cardos.h. */
+/* Ends the test with a message when an app breaks a rule of sumios.h. */
 void stage_require(bool ok, const char *why);
 
 /* The time of day as files store it: seconds since 1970, 0 when it is not known. */

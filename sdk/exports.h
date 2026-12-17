@@ -1,7 +1,7 @@
 /* Every function that an app calls in the system, in the order of the system's table.
  *
  * An installed app finds a function by its place here. A new one goes to the end, and nothing is ever
- * moved, replaced or taken away. Until CardOS 1.0 that is a habit, from then on a promise. An app
+ * moved, replaced or taken away. Until SumiOS 1.0 that is a habit, from then on a promise. An app
  * that needs a longer table than the system has is refused.
  *
  * Whoever includes this defines EXPORT(name) first. There is no include guard on purpose. */

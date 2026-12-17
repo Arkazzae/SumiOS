@@ -56,7 +56,7 @@ static void request(void)
     char out[PLAYER_REQUEST_MAX];
     CHECK(player_url(&u, "http://a.pl:8000/stream#frag"));
     size_t n = player_request(out, sizeof out, &u);
-    const char *want = "GET /stream HTTP/1.1\r\nHost: a.pl:8000\r\nUser-Agent: CardOS\r\n"
+    const char *want = "GET /stream HTTP/1.1\r\nHost: a.pl:8000\r\nUser-Agent: SumiOS\r\n"
                        "Icy-MetaData: 1\r\nConnection: close\r\n\r\n";
     CHECK_EQ(n, strlen(want));
     CHECK(!strcmp(out, want));

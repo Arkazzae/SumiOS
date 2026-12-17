@@ -4,13 +4,13 @@ Writing an app works today, on a computer. Packages and sources are the plan, an
 
 ## Writing an app
 
-An app includes [`cardos.h`](../sdk/include/cardos.h) and fills in one table. This one counts how often Enter is pressed:
+An app includes [`sumios.h`](../sdk/include/sumios.h) and fills in one table. This one counts how often Enter is pressed:
 
 ```c
 #include <stdio.h>
 #include <string.h>
 
-#include "cardos.h"
+#include "sumios.h"
 
 typedef struct {
     int count;
@@ -51,7 +51,7 @@ static int64_t draw(void *app, gfx_surface_t *s, int64_t now)
     return OS_NEVER;
 }
 
-const os_app_t app_counter = {CARDOS_API, sizeof(counter_t), open, close, key, draw};
+const os_app_t app_counter = {SUMIOS_API, sizeof(counter_t), open, close, key, draw};
 ```
 
 - **State lives in the app's memory.** The system clears it, passes it to every function and takes it back. An app has no global variables that change, and it does not call `malloc`.
@@ -132,7 +132,7 @@ The stage also plays: a stream answers 0.4 s after it is opened and plays until 
 
 ## Sources
 
-A source is a GitHub repository with a file called `cardos.json` in its root. The official source is this repository, with the apps in [`apps/`](../apps/).
+A source is a GitHub repository with a file called `sumios.json` in its root. The official source is this repository, with the apps in [`apps/`](../apps/).
 
 To add another one, open Store, choose Add source and type `owner/repository`. There is no server in between: the device reads the file straight from GitHub and downloads packages from the addresses in it.
 

@@ -1,8 +1,8 @@
 """Tests files, tones and tilt through the app interface and measures them.
 
-Needs a device with CardOS in slot A, a microSD card in it, and the ESP-IDF environment:
+Needs a device with SumiOS in slot A, a microSD card in it, and the ESP-IDF environment:
     python tests/device/services/run.py /dev/ttyACM0
-It overwrites slot B and leaves slot A running. On the card it writes only in /cardos-test, which
+It overwrites slot B and leaves slot A running. On the card it writes only in /sumios-test, which
 must not exist before, and removes it again. The tone is quiet and short.
 """
 

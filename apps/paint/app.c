@@ -749,4 +749,4 @@ static int64_t draw(void *app, gfx_surface_t *s, int64_t now)
     return next;
 }
 
-const os_app_t app_paint = {CARDOS_API, sizeof(paint_t), open, close, key, draw};
+const os_app_t app_paint = {SUMIOS_API, sizeof(paint_t), open, close, key, draw};

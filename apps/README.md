@@ -1,6 +1,6 @@
 # Official apps
 
-Each app has its own folder: `app.c`, a test and the approved pictures. They use [`cardos.h`](../sdk/include/cardos.h) and nothing else, like everyone's apps. [Writing an app](../docs/apps.md#writing-an-app) explains how that works.
+Each app has its own folder: `app.c`, a test and the approved pictures. They use [`sumios.h`](../sdk/include/sumios.h) and nothing else, like everyone's apps. [Writing an app](../docs/apps.md#writing-an-app) explains how that works.
 
 They run in tests on a computer. `python tools/apps/build.py --flash <port>` builds them into packages and installs all of them on the device, replacing the apps that were there.
 

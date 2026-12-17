@@ -1,10 +1,10 @@
 /* What an app is. */
 #pragma once
 
-#include "cardos/key.h"
+#include "sumios/key.h"
 #include "gfx/surface.h"
 
-enum { CARDOS_API = 2 };
+enum { SUMIOS_API = 2 };
 
 /* The most an app can ask for. */
 enum { OS_MEMORY_MAX = 48 * 1024 };
@@ -22,7 +22,7 @@ enum { OS_MEMORY_MAX = 48 * 1024 };
  * `now` counts microseconds and never jumps. In draw() it is the moment the picture will be seen,
  * so movement is a function of `now`, not of the number of frames. */
 typedef struct {
-    uint32_t api;    /* CARDOS_API. */
+    uint32_t api;    /* SUMIOS_API. */
     uint32_t memory; /* Bytes, usually the size of one structure. */
     void (*open)(void *app, int64_t now);
     /* Save and return within a second. The system takes back memory, files and the sensor. */

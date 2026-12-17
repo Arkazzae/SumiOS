@@ -1,7 +1,7 @@
 /* Fills the whole screen every frame, so that every frame is sent in full. When it opens it times
  * 1000 calls of gfx_grey through its stub, and 1000 straight through the system's table, and saves
  * both as "cycles". */
-#include "cardos.h"
+#include "sumios.h"
 #include "package.h"
 
 typedef struct {
@@ -51,4 +51,4 @@ static int64_t draw(void *app, gfx_surface_t *s, int64_t now)
     return now;
 }
 
-const os_app_t app_moving = {CARDOS_API, sizeof(moving_t), open, close, key, draw};
+const os_app_t app_moving = {SUMIOS_API, sizeof(moving_t), open, close, key, draw};

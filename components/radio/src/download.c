@@ -55,7 +55,7 @@ download_result_t download(const char *url, uint32_t limit, uint32_t seconds,
     int64_t end = esp_timer_get_time() + (int64_t)seconds * 1000000;
     esp_http_client_config_t config = {
         .url = url,
-        .user_agent = "CardOS",
+        .user_agent = "SumiOS",
         .timeout_ms = (int)seconds * 1000,
         .disable_auto_redirect = true,
         .crt_bundle_attach = esp_crt_bundle_attach,

@@ -4,7 +4,7 @@
 #include <stdbool.h>
 #include <stdint.h>
 
-#include "cardos.h"
+#include "sumios.h"
 
 enum {
     COLS = 16,

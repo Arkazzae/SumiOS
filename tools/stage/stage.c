@@ -48,7 +48,7 @@ void stage_open(const os_app_t *which)
 {
     stage_close();
     app = which;
-    stage_require(app->api == CARDOS_API, "built for another interface");
+    stage_require(app->api == SUMIOS_API, "built for another interface");
     stage_require(app->memory <= OS_MEMORY_MAX, "asks for too much memory");
     memory = calloc(1, app->memory);
     pixels = aligned_alloc(16, GFX_W * GFX_ROWS * sizeof *pixels);

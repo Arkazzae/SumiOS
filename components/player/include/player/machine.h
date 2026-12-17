@@ -6,7 +6,7 @@
 #include <stdbool.h>
 #include <stdint.h>
 
-#include "cardos/play.h"
+#include "sumios/play.h"
 
 #define PLAYER_SETTLE_US    (300 * 1000LL)   /* After a step, so that a series connects once. */
 #define PLAYER_GAP_US       (1000 * 1000LL)  /* At least between two connections to a stream. */

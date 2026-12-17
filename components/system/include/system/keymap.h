@@ -4,7 +4,7 @@
 #pragma once
 
 #include "board/keyboard.h"
-#include "cardos/key.h"
+#include "sumios/key.h"
 
 typedef struct {
     bool typing; /* See os_typing. */

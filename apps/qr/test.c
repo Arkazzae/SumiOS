@@ -442,7 +442,7 @@ int main(void)
     stage_type("\nkolorowe ryby\n");
     CHECK(stage_picture("wifi-pl"));
     stage_press(OS_KEY_ESC, 0);
-    stage_type("github.com/Arkazzae/cardos");
+    stage_type("github.com/Arkazzae/sumios");
     CHECK(stage_picture("link-pl"));
     keys(OS_KEY_BACKSPACE, 7);
     stage_type("\n");

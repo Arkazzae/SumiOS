@@ -68,12 +68,12 @@ def define(header, name):
 
 
 PACKAGE = (SDK / "package.h").read_text()
-APP_H = (SDK / "include" / "cardos" / "app.h").read_text()
+APP_H = (SDK / "include" / "sumios" / "app.h").read_text()
 PAGE = define(PACKAGE, "OS_APP_PAGE")
 CODE = define(PACKAGE, "OS_APP_CODE")
 DATA = define(PACKAGE, "OS_APP_DATA")
 TABLE_AT = define(PACKAGE, "OS_TABLE_AT")
-API = define(APP_H, "CARDOS_API")
+API = define(APP_H, "SUMIOS_API")
 MEMORY_MAX = int(re.search(r"OS_MEMORY_MAX = (\d+) \* 1024", APP_H).group(1)) * 1024
 EXPORTS = re.findall(r"^EXPORT\((\w+)\)", (SDK / "exports.h").read_text(), re.M)
 

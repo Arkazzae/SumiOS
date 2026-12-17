@@ -7,7 +7,7 @@
  * and the clock. */
 #pragma once
 
-#include "cardos/key.h"
+#include "sumios/key.h"
 #include "gfx/stream.h"
 #include "shell/link.h"
 #include "ui/dialog.h"

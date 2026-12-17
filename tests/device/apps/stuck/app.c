@@ -1,5 +1,5 @@
 /* Stops answering when Enter is pressed: it computes forever and never calls the system. */
-#include "cardos.h"
+#include "sumios.h"
 
 static void open(void *app, int64_t now)
 {
@@ -28,4 +28,4 @@ static int64_t draw(void *app, gfx_surface_t *s, int64_t now)
     return OS_NEVER;
 }
 
-const os_app_t app_stuck = {CARDOS_API, sizeof(uint32_t), open, close, key, draw};
+const os_app_t app_stuck = {SUMIOS_API, sizeof(uint32_t), open, close, key, draw};

@@ -76,7 +76,7 @@ Five short steps: language, Wi-Fi, the time when there is no network, time zone,
 
 ## Wordmark
 
-The logo is the name, **CardOS**, set in Inter SemiBold with −3% tracking. There is no symbol. Use the files in [`brand/`](../brand/) instead of typing it, and only in white on black or black on white.
+The logo is the name, **SumiOS**, set in Inter SemiBold with −3% tracking. There is no symbol. Use the files in [`brand/`](../brand/) instead of typing it, and only in white on black or black on white.
 
 ## Colour
 

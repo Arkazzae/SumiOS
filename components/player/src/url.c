@@ -57,7 +57,7 @@ size_t player_request(char *out, size_t size, const player_url_t *u)
     if (u->port != (u->secure ? 443 : 80))
         snprintf(port, sizeof port, ":%u", u->port);
     int n = snprintf(out, size,
-                     "GET %s%.*s HTTP/1.1\r\nHost: %s%s\r\nUser-Agent: CardOS\r\n"
+                     "GET %s%.*s HTTP/1.1\r\nHost: %s%s\r\nUser-Agent: SumiOS\r\n"
                      "Icy-MetaData: 1\r\nConnection: close\r\n\r\n",
                      *u->path == '/' ? "" : "/", (int)path, u->path, u->host, port);
     return n > 0 && (size_t)n < size ? (size_t)n : 0;

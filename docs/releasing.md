@@ -8,10 +8,10 @@ The parts that do not exist yet are marked †. They belong to updates over Wi-F
 
 | File | For |
 | --- | --- |
-| `cardos-0.1.0-full.bin` | Installing over USB, written from address 0: the system, the official apps and empty settings |
-| `cardos-0.1.0.bin` | Updates: only the system, for one slot |
+| `sumios-0.1.0-full.bin` | Installing over USB, written from address 0: the system, the official apps and empty settings |
+| `sumios-0.1.0.bin` | Updates: only the system, for one slot |
 | `system.json`, `system.json.sig` † | What the device reads to find an update |
-| `cardos-0.1.0.elf` | Turning a crash log into names and line numbers |
+| `sumios-0.1.0.elf` | Turning a crash log into names and line numbers |
 | `SHA256SUMS` | Checking a download by hand |
 
 Everything stays on GitHub. The files and the tag of a published release are never replaced.
@@ -36,7 +36,7 @@ Every push to `main` makes the same files with [`tools/release/pack.py`](../tool
 ## Steps
 
 1. **Prepare.** Set `version.txt`, and turn `Unreleased` in the changelog into the version and the date. Commit it as `Release 0.1.0-alpha.1`, wait for the tests and try the files from that push on a device. A tag cannot be moved, so a mistake found later costs a number.
-2. **Tag.** `git tag -a v0.1.0-alpha.1 -m "CardOS 0.1.0-alpha.1"`, then push the tag.
+2. **Tag.** `git tag -a v0.1.0-alpha.1 -m "SumiOS 0.1.0-alpha.1"`, then push the tag.
 3. **Build.** GitHub checks that the tag, `version.txt` and the changelog agree, builds twice and compares the results, runs the tests, and puts the files into a draft.
 4. **Sign.** † `tools/release/sign v0.1.0-alpha.1` on your own computer downloads `system.json`, shows it, signs it and adds the signature to the draft.
 5. **Try it.** If the draft has the same `SHA256SUMS` as the files from step 1, they are already tried. If not, flash its full image onto a real Cardputer ADV. † Also update to it from the previous version.

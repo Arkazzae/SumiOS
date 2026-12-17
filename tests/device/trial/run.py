@@ -1,6 +1,6 @@
 """Installs updates that fail in different ways and checks that the previous system comes back.
 
-Needs a device with CardOS in slot A and the ESP-IDF environment:
+Needs a device with SumiOS in slot A and the ESP-IDF environment:
     python tests/device/trial/run.py /dev/ttyACM0
 It overwrites slot B and leaves slot A running.
 """

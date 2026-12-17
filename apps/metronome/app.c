@@ -3,7 +3,7 @@
 #include <stdio.h>
 #include <string.h>
 
-#include "cardos.h"
+#include "sumios.h"
 #include "text.h"
 
 enum {
@@ -389,4 +389,4 @@ static int64_t draw(void *app, gfx_surface_t *s, int64_t now)
     return next;
 }
 
-const os_app_t app_metronome = {CARDOS_API, sizeof(metronome_t), open, close, key, draw};
+const os_app_t app_metronome = {SUMIOS_API, sizeof(metronome_t), open, close, key, draw};

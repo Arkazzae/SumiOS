@@ -1,11 +1,11 @@
-/* A stand-in for the system that runs an app on a computer, for tests. It implements cardos.h.
+/* A stand-in for the system that runs an app on a computer, for tests. It implements sumios.h.
  *
  * Time stands still except in the calls below, so a test always gives the same pictures. The app
  * gets exactly the memory it asks for, and the sanitizers notice when it goes beyond. The card is
  * empty when the test starts. Saved values stay until stage_forget(). */
 #pragma once
 
-#include "cardos.h"
+#include "sumios.h"
 
 void stage_open(const os_app_t *app);
 void stage_close(void);

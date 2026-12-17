@@ -5,7 +5,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#include "cardos/play.h"
+#include "sumios/play.h"
 
 typedef struct {
     os_track_t list[OS_TRACKS_MAX]; /* Pointing into `text`, and at the app's pictures. */

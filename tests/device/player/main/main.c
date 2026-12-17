@@ -2,7 +2,7 @@
  * as long as the chip would, so the sound chip is never switched on. run.py reads the result lines:
  * "ok" and "FAIL" are checks, "info" are measurements.
  *
- * Files are written only in /cardos-test, which must not exist before, and it is removed at the
+ * Files are written only in /sumios-test, which must not exist before, and it is removed at the
  * end. Streams use the networks stored on the device and the stations below, one at a time. The log
  * names a station by its number here, never by its name or address, and never what it plays. */
 #include <inttypes.h>
@@ -13,8 +13,8 @@
 #include "audio/mp3.h"
 #include "board/panel.h"
 #include "board/pins.h"
-#include "cardos/files.h"
-#include "cardos/play.h"
+#include "sumios/files.h"
+#include "sumios/play.h"
 #include "driver/gpio.h"
 #include "esp_cpu.h"
 #include "esp_heap_caps.h"
@@ -31,7 +31,7 @@
 #include "system/play.h"
 #include "system/services.h"
 
-#define ROOT  "/cardos-test"
+#define ROOT  "/sumios-test"
 #define OWNER ROOT "/owner"
 #define LONG  ROOT "/long.mp3"
 #define SHORT ROOT "/short.mp3"

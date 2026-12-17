@@ -1,5 +1,5 @@
 /* Crashes when Enter is pressed, by writing to address 0. */
-#include "cardos.h"
+#include "sumios.h"
 
 static void open(void *app, int64_t now)
 {
@@ -26,4 +26,4 @@ static int64_t draw(void *app, gfx_surface_t *s, int64_t now)
     return OS_NEVER;
 }
 
-const os_app_t app_crash = {CARDOS_API, 4, open, close, key, draw};
+const os_app_t app_crash = {SUMIOS_API, 4, open, close, key, draw};

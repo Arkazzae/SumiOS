@@ -5,7 +5,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include "cardos.h"
+#include "sumios.h"
 
 /* Angles are in 1/100 of a degree. */
 enum {
@@ -149,4 +149,4 @@ static int64_t draw(void *app, gfx_surface_t *s, int64_t now)
     return l->sampled + SAMPLE;
 }
 
-const os_app_t app_level = {CARDOS_API, sizeof(level_t), open, close, key, draw};
+const os_app_t app_level = {SUMIOS_API, sizeof(level_t), open, close, key, draw};

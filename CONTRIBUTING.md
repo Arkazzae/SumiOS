@@ -1,6 +1,6 @@
 # Contributing
 
-CardOS is young, so a good question or a measurement is worth as much as code.
+SumiOS is young, so a good question or a measurement is worth as much as code.
 
 ## What helps now
 
@@ -38,7 +38,7 @@ Some things can only be tested on a device:
 - `python tests/device/window/run.py <port>` runs an app straight from flash, then replaces it, stops it and lets it crash.
 - `python tests/device/radio/run.py <port>` measures what Wi-Fi and Bluetooth cost in memory and time.
 - `python tests/device/apps/run.py <port>` installs test apps, opens and closes them 100 times, measures them, and checks broken packages, stuck apps and crashes.
-- `python tests/device/services/run.py <port>` checks files, sound and the motion sensor. It needs a microSD card and works only in its folder `cardos-test`, which it removes.
+- `python tests/device/services/run.py <port>` checks files, sound and the motion sensor. It needs a microSD card and works only in its folder `sumios-test`, which it removes.
 
 ## Code
 
@@ -59,7 +59,7 @@ The look is described in [design.md](docs/design.md). Screens are compared with 
 1. One change per pull request.
 2. Explain the problem, then the solution. Add a picture if it changes the screen.
 3. Say how you tested it, and on which device.
-4. If someone using CardOS would notice, add a line to the top of [CHANGELOG.md](CHANGELOG.md) in their words. "Songs no longer skip when Wi-Fi reconnects" is good, "fix ring buffer underrun" is not.
+4. If someone using SumiOS would notice, add a line to the top of [CHANGELOG.md](CHANGELOG.md) in their words. "Songs no longer skip when Wi-Fi reconnects" is good, "fix ring buffer underrun" is not.
 
 Write commit messages as a short instruction, such as `Draw the battery outline`.
 

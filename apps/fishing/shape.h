@@ -1,7 +1,7 @@
 /* Outlines worked out in whole numbers, so that every computer draws the same pixels. */
 #pragma once
 
-#include "cardos.h"
+#include "sumios.h"
 
 /* A point of a table, in 1/10 of a unit. */
 typedef struct {

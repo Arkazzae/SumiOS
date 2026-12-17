@@ -1,6 +1,6 @@
 """Installs the official apps and some test apps, then opens, uses and closes them on the device.
 
-Needs a device with CardOS in slot A and the ESP-IDF environment:
+Needs a device with SumiOS in slot A and the ESP-IDF environment:
     python tests/device/apps/run.py /dev/ttyACM0
 It overwrites slot B, the apps partition and the values the apps saved, marks the first start as
 done, and leaves slot A running.
@@ -190,10 +190,10 @@ def refusals(dev, installed):
            if ok and damaged else "see the log")
     dev.type("newer")
     dev.key(ENTER)
-    m = dev.expect(r"Newer needs a newer CardOS")
+    m = dev.expect(r"Newer needs a newer SumiOS")
     dev.key(ENTER)
     dev.key(ESC)
-    result(bool(m), "interface", "an app for interface 99 says it needs a newer CardOS")
+    result(bool(m), "interface", "an app for interface 99 says it needs a newer SumiOS")
     dev.send("hog")
     dev.expect(r"hog taken")
     dev.type("moving")
