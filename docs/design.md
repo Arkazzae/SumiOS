@@ -98,4 +98,12 @@ Corners are continuous curves, not circular arcs.
 
 ## Icons
 
-[Phosphor](https://phosphoricons.com), MIT licence: the fill style, and bold for symbols made of lines such as Wi-Fi and Bluetooth.
+The icons are our own, drawn for this screen. They are in [`brand/icons/`](../brand/icons/).
+
+- Solid shapes. A line is used only where the thing itself is a line, such as Wi-Fi.
+- Corners use the same curve as the launcher tiles.
+- Lines end flat, like the letters of the wordmark.
+- Cuts and gaps are never narrower than 3 units of the 32-unit square. That is still a pixel and a half in a 17 px icon.
+- An icon shows the thing itself: Snake is a snake, not a game controller.
+
+The set is drawn by [`tools/icons/draw.py`](../tools/icons/draw.py), where a handful of numbers shape every icon. The device stores outlines, not pictures, so one icon serves every size.
