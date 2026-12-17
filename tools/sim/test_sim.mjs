@@ -1,0 +1,264 @@
+// The simulator with a small app made here, and every official app. Run: node --test tools/sim
+import assert from 'node:assert/strict'
+import { spawn } from 'node:child_process'
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { request } from 'node:http'
+import { tmpdir } from 'node:os'
+import { dirname, join, resolve } from 'node:path'
+import { test } from 'node:test'
+import { fileURLToPath } from 'node:url'
+
+const here = dirname(fileURLToPath(import.meta.url)), root = resolve(here, '../..')
+const sleep = ms => new Promise(done => setTimeout(done, ms))
+let nextPort = 4610
+
+// Pixel 0 is 0x1000 * version, 0x100 in Polish, 0x10 * the repeats of r and the count of k, which
+// the app saves. f writes a file, b a folder whose name leads outside the card, m changes the card
+// that the test prepared, x writes past the app's memory when `crash` is set.
+const probe = (version, crash = false) => `#include "cardos.h"
+#include "text.h"
+
+typedef struct {
+    int count, repeats;
+} probe_t;
+
+static void open(void *app, int64_t now)
+{
+    probe_t *p = app;
+    (void)now;
+    os_load("count", &p->count, sizeof p->count);
+}
+
+static void close(void *app)
+{
+    probe_t *p = app;
+    os_save("count", &p->count, sizeof p->count);
+}
+
+static bool key(void *app, const os_key_t *k, int64_t now)
+{
+    probe_t *p = app;
+    (void)now;
+    if (k->kind == OS_PRESS && k->code == 'k')
+        p->count++;
+    if (k->kind == OS_REPEAT && k->code == 'r')
+        p->repeats++;
+    if (k->kind == OS_PRESS && k->code == 'f') {
+        os_file_t *f = os_open("/kept.txt", OS_WRITE);
+        os_write(f, "kept", 4);
+        os_close(f);
+    }
+    if (k->kind == OS_PRESS && k->code == 'b')
+        os_make_folder("/..");
+    if (k->kind == OS_PRESS && k->code == 'm') {
+        os_remove("/old.txt");
+        os_remove("/box");
+        os_make_folder("/link");
+        os_file_t *f = os_open("/link/x.txt", OS_WRITE);
+        os_close(f);
+    }
+    if (k->kind == OS_PRESS && k->code == 'x' && ${+crash})
+        ((char *)app)[sizeof *p] = 1;
+    return k->code != OS_KEY_ESC;
+}
+
+static int64_t draw(void *app, gfx_surface_t *s, int64_t now)
+{
+    probe_t *p = app;
+    bool polish = text_in(os_language(), TEXT_HELLO)[0] == 'C';
+    gfx_clear(s, (uint16_t)(${version} * 0x1000 + polish * 0x100 + p->repeats * 0x10 + p->count));
+    return now;
+}
+
+const os_app_t app_probe = {CARDOS_API, sizeof(probe_t), open, close, key, draw};
+`
+
+// Starts sim.mjs and follows what it sends to the page.
+async function start(folder) {
+  const port = nextPort
+  const sim = spawn(process.execPath, [join(here, 'sim.mjs'), folder, String(port)], { cwd: root })
+  const s = { sim, port, state: {}, pictures: [], log: '' }
+  sim.stdout.on('data', d => { s.log += d })
+  sim.stderr.on('data', d => { s.log += d })
+  s.until = async (ok, what, ms = 20000) => {
+    for (const end = Date.now() + ms; !ok(); await sleep(20))
+      if (Date.now() > end) assert.fail(`no ${what} in ${ms} ms\n${s.log}`)
+  }
+  await s.until(() => /http:\/\/localhost:(\d+)/.test(s.log), 'address')
+  s.port = +s.log.match(/http:\/\/localhost:(\d+)/)[1]
+  nextPort = s.port + 1
+  await new Promise(done => request({ host: '127.0.0.1', port: s.port, path: '/stream' }, r => {
+    let have = Buffer.alloc(0)
+    r.on('data', d => {
+      have = Buffer.concat([have, d])
+      while (have.length >= 5 && have.length >= 5 + have.readUInt32LE(1)) {
+        const data = have.subarray(5, 5 + have.readUInt32LE(1))
+        if (have[0] === 80) s.pictures.push(data.readUInt16LE(0))
+        else Object.assign(s.state, JSON.parse(data))
+        have = have.subarray(5 + data.length)
+      }
+    })
+    done()
+  }).end())
+  s.ask = (method, path, body = '', headers = {}) => new Promise(done => {
+    const q = request({ host: '127.0.0.1', port: s.port, method, path, headers: { origin: `http://127.0.0.1:${s.port}`, ...headers } },
+      r => { r.resume(); done(r.statusCode) })
+    q.end(body)
+  })
+  s.send = line => s.ask('POST', '/do', line)
+  s.press = async code => { await s.send(`key ${code} 0 0`); await s.send(`key ${code} 0 2`) }
+  s.pixel = () => s.pictures.at(-1)
+  s.count = async ms => { const n = s.pictures.length; await sleep(ms); return s.pictures.length - n }
+  s.running = () => +[...s.log.matchAll(/runs as process (\d+)/g)].at(-1)?.[1]
+  s.end = async () => {
+    const pid = s.running()
+    sim.kill('SIGINT')
+    await new Promise(done => sim.exitCode === null ? sim.on('exit', done) : done())
+    return pid
+  }
+  await s.until(() => s.state.open && s.pictures.length, 'picture')
+  return s
+}
+
+const gone = pid => { try { process.kill(pid, 0); return false } catch { return true } }
+
+test('an app made here, from its first picture to the end', async t => {
+  const temporary = mkdtempSync(join(tmpdir(), 'sim-')), folder = join(temporary, 'probe'), out = join(root, 'build/sim/probe')
+  const card = join(out, 'card')
+  mkdirSync(join(folder, 'text'), { recursive: true })
+  writeFileSync(join(folder, 'text/en.json'), '{"language": "English", "hello": "Hello"}')
+  writeFileSync(join(folder, 'text/pl.json'), '{"language": "Polski", "hello": "Cześć"}')
+  writeFileSync(join(folder, 'app.c'), probe(1))
+  rmSync(out, { recursive: true, force: true })
+  // What the owner of the folder put there, which the simulator must leave alone.
+  const outside = join(temporary, 'outside')
+  mkdirSync(join(card, 'box'), { recursive: true })
+  mkdirSync(outside)
+  writeFileSync(join(card, 'old.txt'), 'old')
+  writeFileSync(join(card, 'changed.txt'), 'before')
+  writeFileSync(join(card, 'a:b.txt'), 'colon')
+  symlinkSync(outside, join(card, 'link'))
+  const unchanged = () => {
+    assert.equal(readFileSync(join(card, 'later.txt'), 'utf8'), 'later')
+    assert.equal(readFileSync(join(card, 'box/later.txt'), 'utf8'), 'later')
+    assert.equal(readFileSync(join(card, 'changed.txt'), 'utf8'), 'disk')
+    assert.equal(readFileSync(join(card, 'a:b.txt'), 'utf8'), 'colon')
+    assert.ok(lstatSync(join(card, 'link')).isSymbolicLink())
+    assert.deepEqual(readdirSync(outside), [])
+    assert.ok(!existsSync(join(card, 'old.txt')))
+  }
+  const s = await start(folder)
+  const save = async (source, ok) => {
+    const n = s.log.split('runs as process').length
+    writeFileSync(join(folder, 'app.c'), source)
+    await s.until(ok ?? (() => s.log.split('runs as process').length > n && s.state.open), 'new build')
+  }
+
+  try {
+    await t.test('takes requests only from its own page', async () => {
+      assert.equal(s.state.build.text, '', 'warnings')
+      assert.equal(await s.ask('GET', '/', '', { host: `example.com:${s.port}` }), 403)
+      assert.equal(await s.ask('GET', '/stream', '', { host: 'localhost' }), 403)
+      assert.equal(await s.ask('POST', '/do', 'step', { origin: 'http://example.com' }), 403)
+      assert.equal(await s.ask('POST', '/do', 'step', { origin: '' }), 403)
+      assert.equal(await s.ask('POST', '/do', 'shutdown'), 400)
+      assert.equal(await s.ask('GET', '/'), 200)
+    })
+
+    await t.test('pictures arrive and a key changes them', async () => {
+      assert.ok(await s.count(500) >= 15)
+      await s.press(107)
+      await s.until(() => s.pixel() === 0x1001, 'picture after k')
+    })
+
+    await t.test('a pause stops time, and a step gives one picture', async () => {
+      await s.send('speed 0')
+      await sleep(100)
+      assert.equal(await s.count(300), 0)
+      await s.send('step')
+      assert.equal(await s.count(300), 1)
+      await s.send('speed 25')
+      const slow = await s.count(1000)
+      await s.send('speed 100')
+      assert.ok(slow >= 10 && slow <= 17, `${slow} pictures a second at quarter speed`)
+    })
+
+    await t.test('a key held for 60 pictures, one second, repeats 8 times', async () => {
+      await s.send('speed 0')
+      await s.send('key 114 0 0')
+      for (let i = 0; i < 60; i++) await s.send('step')
+      await s.send('key 114 0 2')
+      await s.send('speed 100')
+      await s.until(() => s.pixel() === 0x1081, '8 repeats', 1000)
+    })
+
+    await t.test('the language comes from the page and restarts the app', async () => {
+      assert.deepEqual(s.state.languages, ['en', 'pl'])
+      await s.send('language pl')
+      await s.until(() => s.pixel() === 0x1101, 'Polish')
+      assert.equal(await s.send('language de'), 400)
+      await s.send('language en')
+      await s.until(() => s.pixel() === 0x1001, 'English')
+    })
+
+    await t.test('the card is kept in a folder, and names that lead outside are refused', async () => {
+      await s.press(102)
+      assert.equal(await s.ask('POST', '/file?path=%2Fdropped.txt', 'dropped'), 204)
+      await s.until(() => existsSync(join(card, 'kept.txt')) && existsSync(join(card, 'dropped.txt')), 'files')
+      assert.equal(readFileSync(join(card, 'dropped.txt'), 'utf8'), 'dropped')
+      for (const path of ['/../x', '/a/..', '/.', 'x', '/a//b', '/a:b'])
+        assert.equal(await s.ask('POST', `/file?path=${encodeURIComponent(path)}`, 'x'), 400, path)
+      await s.press(98)
+      await s.until(() => s.log.includes('/.. stays on the stage'), 'refusal')
+      await s.until(() => !existsSync(join(out, 'saving')), 'save')
+      assert.deepEqual(readdirSync(out).filter(f => !/^(a|b|app|card|values|text)$/.test(f)), [])
+    })
+
+    await t.test('a save changes only what the app changed', async () => {
+      writeFileSync(join(card, 'later.txt'), 'later')
+      writeFileSync(join(card, 'box/later.txt'), 'later')
+      writeFileSync(join(card, 'changed.txt'), 'disk')
+      await s.press(109)
+      await s.until(() => !existsSync(join(card, 'old.txt')), 'a save')
+      await s.until(() => s.log.includes('/link/x.txt is not saved'), 'refusal')
+      unchanged()
+    })
+
+    await t.test('a saved value and the card survive a new build', async () => {
+      await save(probe(2), () => s.pixel() === 0x2001)
+      assert.equal(readFileSync(join(card, 'kept.txt'), 'utf8'), 'kept')
+      unchanged()
+    })
+
+    await t.test('a build error keeps the old version running', async () => {
+      const pid = s.running()
+      await save(probe(2) + 'int broken(void) { return }\n', () => s.state.build?.ok === false)
+      assert.match(s.state.build.text, /app\.c:\d+:\d+: error/)
+      assert.ok(await s.count(300) > 5)
+      assert.equal(s.running(), pid)
+    })
+
+    await t.test('a crash is reported with its line, and the next save repairs it', async () => {
+      await save(probe(3, true))
+      await s.press(120)
+      await s.until(() => s.state.error, 'report')
+      assert.match(s.state.error, /app\.c:\d+/)
+      assert.equal(s.state.open, false)
+      await save(probe(4), () => s.state.open && s.pixel() === 0x4001)
+      assert.equal(s.state.error, null)
+    })
+  } finally {
+    const pid = await s.end()
+    rmSync(temporary, { recursive: true })
+    await t.test('no program is left after the end', () => assert.ok(gone(pid)))
+  }
+})
+
+test('every official app opens', async t => {
+  for (const app of readdirSync(join(root, 'apps'), { withFileTypes: true }).filter(d => d.isDirectory()))
+    await t.test(app.name, async () => {
+      const s = await start(join(root, 'apps', app.name))
+      assert.ok(s.state.memory > 0 && s.state.memory <= 48 * 1024)
+      assert.ok(gone(await s.end()))
+    })
+})

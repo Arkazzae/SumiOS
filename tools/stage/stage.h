@@ -45,3 +45,15 @@ const os_card_t *stage_home_card(void);        /* NULL when there is none. */
 unsigned stage_tone(void);  /* The last tone in Hz, 0 for none. Asking clears it. */
 unsigned stage_drawn(void); /* How often it has drawn since it opened. */
 bool stage_typing(void);
+
+/* For the simulator, which runs an app in real time and keeps the card and the saved values in
+ * files. stage_run lets time pass until `until` and returns when the app draws next. */
+int64_t stage_now(void);
+int64_t stage_run(int64_t until);
+void stage_key(unsigned code, unsigned held, os_key_kind_t kind); /* One event, as it comes. */
+const uint16_t *stage_pixels(void); /* 240 x 136, NULL while no app is open. */
+unsigned stage_tone_ms(void);       /* How long the last tone lasts. */
+unsigned stage_changes(void);       /* Grows with every change to the card or the saved values. */
+void *stage_values(size_t *size);
+/* The files and folders on the card, one per call from *at = 0, NULL after the last. */
+const char *stage_card_next(int *at, bool *folder, const void **data, size_t *size);

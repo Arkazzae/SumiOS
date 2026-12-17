@@ -16,3 +16,4 @@ jobs:
       - run: make -j test CC=gcc
       - run: make clean
       - run: make -j test CC=clang
+      - run: make test-sim

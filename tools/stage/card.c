@@ -94,6 +94,7 @@ static struct node *add(const char *path, bool folder)
             strcpy(nodes[i].path, path);
             nodes[i].folder = folder;
             nodes[i].changed = stage_seconds();
+            stage_changed();
             return &nodes[i];
         }
     }
@@ -108,6 +109,7 @@ static void empty(struct node *n)
     n->data = NULL;
     n->size = 0;
     n->changed = stage_seconds();
+    stage_changed();
 }
 
 static bool put(struct node *n, size_t at, const void *data, size_t size)
@@ -125,6 +127,7 @@ static bool put(struct node *n, size_t at, const void *data, size_t size)
     if (size)
         memcpy(n->data + at, data, size);
     n->changed = stage_seconds();
+    stage_changed();
     return result(OS_OK);
 }
 
@@ -329,6 +332,7 @@ bool os_rename(const char *from, const char *to)
         memcpy(path, to, new);
         strcpy(path + new, rest);
     }
+    stage_changed();
     return true;
 }
 
@@ -345,6 +349,20 @@ bool os_remove(const char *path)
     empty(n);
     memset(n, 0, sizeof *n);
     return true;
+}
+
+const char *stage_card_next(int *at, bool *folder, const void **data, size_t *size)
+{
+    while (*at < NODES) {
+        const struct node *n = &nodes[(*at)++];
+        if (*n->path) {
+            *folder = n->folder;
+            *data = n->data;
+            *size = n->size;
+            return n->path;
+        }
+    }
+    return NULL;
 }
 
 bool os_space(uint32_t *free_kb, uint32_t *total_kb)

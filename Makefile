@@ -80,3 +80,12 @@ $(TEXT)/%/text.c $(TEXT)/%/text.h: $(TEXT)/%/stamp ;
 
 clean:
 	rm -rf $(BUILD)
+
+# An app in the browser, built again after every change: make sim APP=snake. Needs Node 20.
+.PHONY: sim test-sim
+sim:
+	$(if $(APP),,$(error Say which app, such as make sim APP=snake))
+	node tools/sim/sim.mjs apps/$(APP) $(PORT)
+
+test-sim:
+	node --test tools/sim/test_sim.mjs

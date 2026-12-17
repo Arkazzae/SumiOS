@@ -30,7 +30,7 @@ static void *memory;
 static uint16_t *pixels;
 static gfx_surface_t screen;
 static int64_t now = 5000000, drawn_at, next_at;
-static unsigned drawn, tone;
+static unsigned drawn, tone, tone_ms, changes;
 static bool typing;
 
 static void draw(void)
@@ -77,20 +77,32 @@ bool stage_is_open(void)
     return app;
 }
 
-void stage_wait(int ms)
+int64_t stage_run(int64_t until)
 {
-    int64_t end = now + (int64_t)ms * 1000;
+    int64_t at = OS_NEVER;
     while (app && next_at != OS_NEVER) {
-        int64_t at = next_at > drawn_at + REFRESH ? next_at : drawn_at + REFRESH;
-        if (at > end)
+        at = next_at > drawn_at + REFRESH ? next_at : drawn_at + REFRESH;
+        if (at > until)
             break;
         now = at > now ? at : now;
         draw();
+        at = OS_NEVER;
     }
-    now = end > now ? end : now;
+    now = until > now ? until : now;
+    return at;
 }
 
-static void key(unsigned code, unsigned held, os_key_kind_t kind)
+int64_t stage_now(void)
+{
+    return now;
+}
+
+void stage_wait(int ms)
+{
+    stage_run(now + (int64_t)ms * 1000);
+}
+
+void stage_key(unsigned code, unsigned held, os_key_kind_t kind)
 {
     if (!app)
         return;
@@ -106,22 +118,22 @@ static void key(unsigned code, unsigned held, os_key_kind_t kind)
 
 void stage_press(unsigned code, unsigned held)
 {
-    key(code, held, OS_PRESS);
-    key(code, held, OS_RELEASE);
+    stage_key(code, held, OS_PRESS);
+    stage_key(code, held, OS_RELEASE);
 }
 
 void stage_hold(unsigned code, int ms)
 {
     int64_t start = now, end = now + (int64_t)ms * 1000, at = start + REPEAT_AFTER;
-    key(code, 0, OS_PRESS);
+    stage_key(code, 0, OS_PRESS);
     for (; at <= end; at += REPEAT_EVERY) {
         if (at > now)
             stage_wait((int)((at - now) / 1000));
-        key(code, 0, OS_REPEAT);
+        stage_key(code, 0, OS_REPEAT);
     }
     if (end > now)
         stage_wait((int)((end - now) / 1000));
-    key(code, 0, OS_RELEASE);
+    stage_key(code, 0, OS_RELEASE);
 }
 
 void stage_type(const char *text)
@@ -150,6 +162,11 @@ bool stage_picture(const char *name)
     stage_require(app, "a picture needs an open app");
     snprintf(path, sizeof path, "%s/pictures/%s.png", APP_FOLDER, name);
     return picture_same(path, pixels, GFX_W, GFX_H);
+}
+
+const uint16_t *stage_pixels(void)
+{
+    return app ? pixels : NULL;
 }
 
 unsigned stage_drawn(void)
@@ -251,8 +268,8 @@ uint32_t stage_seconds(void)
 
 void os_tone(unsigned hz, unsigned ms)
 {
-    (void)ms;
     tone = hz;
+    tone_ms = ms;
 }
 
 unsigned stage_tone(void)
@@ -260,6 +277,11 @@ unsigned stage_tone(void)
     unsigned hz = tone;
     tone = 0;
     return hz;
+}
+
+unsigned stage_tone_ms(void)
+{
+    return tone_ms;
 }
 
 static os_tilt_t tilt = {0, 0, 1000};
@@ -324,6 +346,7 @@ bool os_save(const char *name, const void *data, size_t size)
     struct value *v = value(name);
     memcpy(v->data, data, size);
     v->size = size;
+    changes++;
     return true;
 }
 
@@ -356,6 +379,22 @@ void os_card(const os_card_t *card)
     home_card.title = keep(card_text[0], card->title);
     home_card.line = keep(card_text[1], card->line);
     home_card.alert = keep(card_text[2], card->alert);
+}
+
+void *stage_values(size_t *size)
+{
+    *size = sizeof values;
+    return values;
+}
+
+void stage_changed(void)
+{
+    changes++;
+}
+
+unsigned stage_changes(void)
+{
+    return changes;
 }
 
 const os_card_t *stage_home_card(void)

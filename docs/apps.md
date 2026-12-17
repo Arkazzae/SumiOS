@@ -66,6 +66,37 @@ Colours and the layout are up to the app. Text is at least 12 px high, and the b
 
 Texts in several languages go into `text/en.json` and its translations, next to `app.c`. The build turns them into `text.h`, and `text_in(os_language(), TEXT_TITLE)` gives the one to show. [translating.md](translating.md) describes the files.
 
+## Trying an app
+
+```sh
+make sim APP=snake
+```
+
+This builds the app with the computer's own C compiler and prints an address such as `http://localhost:4610`. Open it in a browser. When you save a file of the app, the new version starts a moment later. It keeps its saved values and the card. An app outside this repository works the same way: `node tools/sim/sim.mjs ../my-app`. The build goes to `build/sim/<app>` in the folder you start it from. Besides the compiler you need Node 20 or newer, and `python3` for an app with texts.
+
+- While the screen has the focus, keys go to the app. F1 is G0, F2 moves to the tools.
+- Time can be paused, moved one picture at a time or slowed to a quarter.
+- The card is the folder `build/sim/<app>/card`, read when the app starts. The simulator writes there only what the app changed. Files dropped on the page go onto the card.
+- A mistake with memory stops the app, and the page shows the report with the file and the line.
+- The speed is the computer's, not the device's.
+
+To debug, attach to the running program, `build/sim/<app>/app`. Its process number is printed when it starts.
+
+```sh
+lldb -p <process>
+(lldb) breakpoint set -f app.c -n draw
+(lldb) continue
+(lldb) next
+(lldb) print now
+(lldb) detach
+```
+
+Time does not jump while the debugger holds the app. A save starts a new program, so attach again after it. In VS Code with the CodeLLDB extension, the same is a configuration in `launch.json`:
+
+```json
+{ "type": "lldb", "request": "attach", "name": "Simulator", "program": "${workspaceFolder}/build/sim/snake/app" }
+```
+
 ## Testing an app
 
 [`tools/stage`](../tools/stage/stage.h) plays the system on a computer. A test opens the app, presses keys, lets time pass and compares the screen with approved pictures:

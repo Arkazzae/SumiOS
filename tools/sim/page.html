@@ -1,0 +1,352 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>CardOS simulator</title>
+<style>
+  :root {
+    color-scheme: light dark;
+    --bg: light-dark(#f4f4f4, #161616);
+    --fg: light-dark(#161616, #e4e4e4);
+    --dim: light-dark(#5e5e5e, #9a9a9a);
+    --line: light-dark(#cdcdcd, #383838);
+    --field: light-dark(#fff, #222);
+  }
+  body { margin: 0; background: var(--bg); color: var(--fg); font: 14px/1.45 system-ui, sans-serif; }
+  main { display: grid; grid-template-columns: minmax(0, 1fr) 270px; gap: 8px 28px; padding: 16px 20px; }
+  @media (max-width: 960px) { main { grid-template-columns: minmax(0, 1fr); } }
+  p { margin: 0 0 8px; }
+  #head { display: flex; gap: 12px; align-items: baseline; }
+  #status, #keys, .note { color: var(--dim); }
+  #frame { display: flex; justify-content: center; padding: 6px 0; }
+  canvas { display: block; background: #000; image-rendering: pixelated; outline: 1px solid var(--line); }
+  canvas:focus { outline: 2px solid var(--fg); outline-offset: 4px; }
+  #keys { text-align: center; }
+  #problem { border: 1px solid var(--line); border-radius: 6px; padding: 10px 12px; margin-top: 8px; }
+  #problem h2 { color: var(--fg); }
+  pre { margin: 0 0 8px; white-space: pre-wrap; font: 12px/1.4 ui-monospace, Menlo, monospace; max-height: 45vh; overflow: auto; }
+  aside { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 0 28px; align-content: start; }
+  aside section { border-top: 1px solid var(--line); padding: 8px 0 12px; }
+  h2 { font-size: 12px; font-weight: 600; color: var(--dim); margin: 0 0 6px; }
+  button, select { font: inherit; color: inherit; background: var(--field); border: 1px solid var(--line); border-radius: 4px; padding: 3px 10px; }
+  button[aria-pressed=true] { background: var(--fg); color: var(--bg); border-color: var(--fg); }
+  :focus-visible { outline: 2px solid var(--fg); outline-offset: 2px; }
+  label { display: block; }
+  dl { display: grid; grid-template-columns: auto 1fr; gap: 2px 10px; margin: 0 0 6px; }
+  dt { color: var(--dim); }
+  dd { margin: 0; font-variant-numeric: tabular-nums; }
+  #pad { width: 110px; height: 110px; border: 1px solid var(--line); border-radius: 50%; position: relative; touch-action: none; margin: 4px 0; }
+  #dot { position: absolute; width: 10px; height: 10px; border-radius: 50%; background: var(--fg); transform: translate(-50%, -50%); }
+  #folder { overflow-wrap: anywhere; }
+  #home { white-space: pre-line; overflow-wrap: anywhere; }
+  [hidden] { display: none !important; }
+</style>
+
+<main>
+  <section>
+    <p id="head"><b id="name">CardOS simulator</b> <span id="status">connecting</span></p>
+    <div id="frame"><canvas id="screen" width="240" height="135" tabindex="0" aria-label="Screen of the app"></canvas></div>
+    <p id="keys" aria-live="polite"></p>
+    <div id="problem" hidden>
+      <h2 id="problem-title"></h2>
+      <pre id="problem-text"></pre>
+      <button id="open">Open again</button>
+    </div>
+  </section>
+
+  <aside>
+    <section>
+      <h2>Time</h2>
+      <button id="pause" aria-pressed="false">Pause</button>
+      <button id="step">One picture</button>
+      <button id="slow" aria-pressed="false">Quarter speed</button>
+    </section>
+    <section>
+      <h2>Device</h2>
+      <button id="g0">G0</button> <span class="note">F1 on the screen</span>
+      <label id="language-label" hidden>Language <select id="language"></select></label>
+      <label><input type="checkbox" id="sound"> Sound</label>
+      <p class="note">Tilt: drag the dot, double click to lie flat.</p>
+      <div id="pad" tabindex="0" aria-label="Tilt, arrows move it"><div id="dot"></div></div>
+    </section>
+    <section>
+      <h2>Problems</h2>
+      <label><input type="checkbox" id="card" data-on="0"> No card</label>
+      <label><input type="checkbox" id="full" data-on="1"> Card full</label>
+      <label><input type="checkbox" id="clock" data-on="0"> Time not known</label>
+      <label><input type="checkbox" id="sensor" data-on="0"> Sensor does not answer</label>
+    </section>
+    <section>
+      <h2>What the app uses</h2>
+      <dl>
+        <dt>Memory</dt><dd id="memory">-</dd>
+        <dt>Pictures</dt><dd id="fps">-</dd>
+        <dt>Changed</dt><dd id="changed">-</dd>
+      </dl>
+      <label><input type="checkbox" id="tint"> Tint what changed</label>
+      <p class="note">The speed is the computer's, not the device's.</p>
+    </section>
+    <section>
+      <h2>Home screen card</h2>
+      <p id="home">None</p>
+    </section>
+    <section>
+      <h2>Card</h2>
+      <p class="note">Drop files on the page to put them on the card. It is kept in <span id="folder"></span></p>
+      <p id="dropped" class="note" aria-live="polite"></p>
+      <button id="png">Save the screen as PNG</button>
+    </section>
+  </aside>
+</main>
+
+<script type="module">
+const $ = id => document.getElementById(id)
+const screen = $('screen'), context = screen.getContext('2d'), image = context.createImageData(240, 135)
+const shown = new Uint32Array(image.data.buffer), last = new Uint16Array(240 * 135)
+const colours = new Uint32Array(65536) // RGB565 to RGBA, as the bytes of a little endian word.
+for (let c = 0; c < 65536; c++)
+  colours[c] = 0xff000000 | Math.round((c & 31) * 255 / 31) << 16 | Math.round((c >> 5 & 63) * 255 / 63) << 8 | Math.round((c >> 11) * 255 / 31)
+let state = { settings: {} }, pictures = 0, focused = false
+
+// Commands go one after another, so that a release never overtakes its press.
+let queue = Promise.resolve()
+function post(path, body) {
+  const done = queue.then(() => fetch(path, { method: 'POST', body }))
+  queue = done.catch(() => {})
+  return done
+}
+const send = line => post('/do', line)
+
+// --- The screen ---
+
+function paint(pixels) {
+  let first = 240, end = 0
+  const tint = $('tint').checked
+  for (let i = 0; i < pixels.length; i++) {
+    let v = colours[pixels[i]]
+    if (pixels[i] !== last[i]) {
+      const x = i % 240
+      first = Math.min(first, x)
+      end = Math.max(end, x + 1)
+      if (tint) v = (v >>> 1 & 0x7f7f7f) | 0xff000080 // Half way to red.
+    }
+    shown[i] = v
+  }
+  last.set(pixels)
+  context.putImageData(image, 0, 0)
+  $('changed').textContent = `${Math.max(0, end - first)} of 240 columns`
+  pictures++
+}
+
+// A whole number of device pixels for each pixel of the screen.
+function fit() {
+  const ratio = devicePixelRatio, width = $('frame').clientWidth, height = innerHeight * 0.7
+  const k = Math.max(1, Math.floor(Math.min(width * ratio / 240, height * ratio / 135)))
+  screen.style.width = 240 * k / ratio + 'px'
+  screen.style.height = 135 * k / ratio + 'px'
+}
+new ResizeObserver(fit).observe($('frame'))
+addEventListener('resize', fit)
+
+setInterval(() => { $('fps').textContent = `${pictures} a second`; pictures = 0 }, 1000)
+
+// --- What the simulator says ---
+
+function render() {
+  const s = state, set = s.settings
+  $('name').textContent = s.name ?? 'CardOS simulator'
+  document.title = `${s.name} - CardOS simulator`
+  $('status').textContent = s.build && !s.build.ok ? 'the build failed, the last version runs'
+    : s.error ? 'stopped with an error' : s.open === false ? 'closed'
+    : set.speed === '0' ? 'paused' : set.speed === '25' ? 'quarter speed' : 'running'
+
+  const problem = s.build && !s.build.ok ? ['The build failed', s.build.text]
+    : s.error ? ['The app stopped with an error. Save a file to build it again.', s.error]
+    : s.open === false ? ['The app is closed.', '']
+    : s.build?.text ? ['Warnings', s.build.text] : null
+  $('problem').hidden = !problem
+  if (problem) [$('problem-title').textContent, $('problem-text').textContent] = problem
+  $('problem-text').hidden = !problem?.[1]
+  $('open').hidden = !(s.open === false || s.error)
+
+  $('pause').setAttribute('aria-pressed', set.speed === '0')
+  $('pause').textContent = set.speed === '0' ? 'Go on' : 'Pause'
+  $('slow').setAttribute('aria-pressed', set.speed === '25')
+  for (const id of ['card', 'full', 'clock', 'sensor']) $(id).checked = set[id] === $(id).dataset.on
+  const [x, y] = (set.tilt ?? '0 0').split(' ').map(Number)
+  $('dot').style.left = 50 + x / 20 + '%'
+  $('dot').style.top = 50 + y / 20 + '%'
+
+  const languages = s.languages ?? []
+  $('language-label').hidden = languages.length < 2
+  if ($('language').length !== languages.length)
+    $('language').replaceChildren(...languages.map(l => new Option(l, l)))
+  $('language').value = set.language
+
+  $('memory').textContent = !s.memory ? '-'
+    : `${s.memory < 1024 ? s.memory + ' bytes' : (s.memory / 1024).toFixed(1) + ' KB'} of 48 KB`
+  $('folder').textContent = s.folder ?? ''
+  const c = s.card
+  $('home').textContent = !c ? 'None' : [c.title, c.line, c.alert && `Alert: ${c.alert}`,
+    `Colour: 0x${c.colour.toString(16).padStart(4, '0')}`, c.seconds ? `Lasts ${c.seconds} s` : '',
+    c.picture ? 'With a picture' : ''].filter(Boolean).join('\n')
+
+  $('keys').textContent = !focused ? 'Keys go to the page. Click the screen or press F2 to give them to the app.'
+    : `Keys go to the app. ${s.typing ? 'It takes text, so ; , . / are characters.' : '; , . / are arrows, as on the device.'} F1 is G0, F2 goes to the tools.`
+}
+
+async function listen() {
+  const reader = (await fetch('/stream')).body.getReader(), words = new TextDecoder()
+  let have = new Uint8Array(0)
+  for (;;) {
+    const { value, done } = await reader.read()
+    if (done) break
+    const both = new Uint8Array(have.length + value.length)
+    both.set(have)
+    both.set(value, have.length)
+    have = both
+    for (;;) {
+      const size = have.length >= 5 && (have[1] | have[2] << 8 | have[3] << 16 | have[4] << 24)
+      if (size === false || have.length < 5 + size) break
+      const data = have.slice(5, 5 + size), kind = have[0]
+      have = have.subarray(5 + size)
+      if (kind === 80) paint(new Uint16Array(data.buffer))
+      else {
+        const change = JSON.parse(words.decode(data))
+        if (change.tone) play(...change.tone)
+        Object.assign(state, change)
+        render()
+      }
+    }
+  }
+  $('status').textContent = 'the simulator has stopped'
+}
+
+// --- Keys ---
+
+const named = { ArrowUp: 0xF700, ArrowDown: 0xF701, ArrowLeft: 0xF702, ArrowRight: 0xF703,
+  Enter: 13, Escape: 27, Backspace: 8, Tab: 9, Delete: 127 }
+// Alt and a letter, as on the device, whatever the keyboard layout of the computer.
+const polish = { KeyA: 'ą', KeyC: 'ć', KeyE: 'ę', KeyL: 'ł', KeyN: 'ń', KeyO: 'ó', KeyS: 'ś', KeyX: 'ź', KeyZ: 'ż' }
+const down = new Map() // What each key of the computer sent when it went down.
+
+screen.addEventListener('keydown', e => {
+  if (e.key === 'F1' || e.key === 'F2') {
+    e.preventDefault()
+    return e.key === 'F1' ? send('g0') : $('pause').focus()
+  }
+  if (e.metaKey) return
+  const accent = e.altKey && polish[e.code]
+  const code = accent ? (e.shiftKey ? accent.toUpperCase() : accent).codePointAt(0)
+    : named[e.key] ?? ([...e.key].length === 1 ? e.key.codePointAt(0) : 0)
+  if (!code || code > 0xffff) return
+  e.preventDefault()
+  if (!audio && !chosen) sound(true)
+  if (e.repeat || down.has(e.code)) return // The simulator repeats keys like the device.
+  const held = accent ? 4 | e.shiftKey : e.shiftKey | e.ctrlKey << 1 | e.altKey << 2
+  down.set(e.code, [code, held])
+  send(`key ${code} ${held} 0`)
+})
+screen.addEventListener('keyup', e => {
+  const key = down.get(e.code)
+  if (key) send(`key ${key[0]} ${key[1]} 2`)
+  down.delete(e.code)
+})
+// Keys that are down when the screen loses the focus would never come up.
+screen.addEventListener('blur', () => {
+  for (const [code, held] of down.values()) send(`key ${code} ${held} 2`)
+  down.clear()
+  focused = false
+  render()
+})
+screen.addEventListener('focus', () => { focused = true; render() })
+addEventListener('keydown', e => {
+  if (e.key === 'F2' && document.activeElement !== screen) {
+    e.preventDefault()
+    screen.focus()
+  }
+})
+
+// --- Tools ---
+
+$('pause').onclick = () => send(`speed ${state.settings.speed === '0' ? 100 : 0}`)
+$('slow').onclick = () => send(`speed ${state.settings.speed === '25' ? 100 : 25}`)
+$('step').onclick = () => { if (state.settings.speed !== '0') send('speed 0'); send('step') }
+$('g0').onclick = () => send('g0')
+$('open').onclick = () => { send('open'); screen.focus() }
+$('language').onchange = e => send(`language ${e.target.value}`)
+for (const id of ['card', 'full', 'clock', 'sensor'])
+  $(id).onchange = e => send(`${id} ${e.target.checked ? e.target.dataset.on : 1 - e.target.dataset.on}`)
+
+// Off until the first key or the switch, as browsers demand. After that the switch decides.
+let audio, oscillator, chosen = false
+function sound(on) {
+  chosen = true
+  $('sound').checked ||= on
+  if ($('sound').checked) audio ??= new AudioContext()
+}
+$('sound').onchange = () => sound(false)
+function play(hz, ms) {
+  oscillator?.stop()
+  if (!$('sound').checked || !audio) return
+  const gain = audio.createGain()
+  gain.gain.value = 0.06
+  oscillator = audio.createOscillator()
+  oscillator.type = 'square'
+  oscillator.frequency.value = hz
+  oscillator.connect(gain).connect(audio.destination)
+  oscillator.start()
+  oscillator.stop(audio.currentTime + ms / 1000)
+}
+
+// Tilt in 1/1000 of gravity. At most one command for each frame of the page.
+let tilt = null
+function tiltTo(x, y) {
+  const r = Math.max(1, Math.hypot(x, y)), z = Math.sqrt(Math.max(0, 1 - (x / r) ** 2 - (y / r) ** 2))
+  if (tilt === null) requestAnimationFrame(() => { send(tilt); tilt = null })
+  tilt = `tilt ${Math.round(x / r * 1000)} ${Math.round(y / r * 1000)} ${Math.round(z * 1000)}`
+}
+const pad = $('pad')
+const drag = e => {
+  if (!e.buttons) return
+  const b = pad.getBoundingClientRect()
+  tiltTo((e.clientX - b.left) / b.width * 2 - 1, (e.clientY - b.top) / b.height * 2 - 1)
+}
+pad.onpointerdown = e => { pad.setPointerCapture(e.pointerId); drag(e) }
+pad.onpointermove = drag
+pad.ondblclick = () => tiltTo(0, 0)
+pad.onkeydown = e => {
+  const step = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key]
+  if (!step) return
+  e.preventDefault()
+  const [x, y] = state.settings.tilt.split(' ').map(Number)
+  tiltTo(x / 1000 + step[0] / 10, y / 1000 + step[1] / 10)
+}
+
+$('png').onclick = () => {
+  const canvas = new OffscreenCanvas(240, 135), clean = new ImageData(240, 135)
+  const words = new Uint32Array(clean.data.buffer)
+  for (let i = 0; i < words.length; i++) words[i] = colours[last[i]]
+  canvas.getContext('2d').putImageData(clean, 0, 0)
+  canvas.convertToBlob().then(blob => {
+    const a = document.createElement('a')
+    a.href = URL.createObjectURL(blob)
+    a.download = `${state.name}.png`
+    a.click()
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000)
+  })
+}
+
+addEventListener('dragover', e => e.preventDefault())
+addEventListener('drop', e => {
+  e.preventDefault()
+  for (const file of e.dataTransfer.files)
+    post(`/file?path=${encodeURIComponent('/' + file.name)}`, file).then(r => {
+      $('dropped').textContent = r.ok ? `${file.name} is on the card.` : `${file.name} cannot go on the card.`
+    })
+})
+
+screen.focus()
+render()
+listen()
+</script>

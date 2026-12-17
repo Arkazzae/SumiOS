@@ -1,0 +1,268 @@
+// Runs an app on the computer and shows it in the browser, built again after every change.
+//
+//   node tools/sim/sim.mjs <folder of the app> [port]
+//
+// The build goes to build/sim/<app> in the current folder. Needs Node 20 and a C compiler, and
+// python3 for an app with a text/ folder.
+import { spawn } from 'node:child_process'
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync, watch } from 'node:fs'
+import { createServer } from 'node:http'
+import { basename, dirname, join, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
+
+const here = dirname(fileURLToPath(import.meta.url)), root = resolve(here, '../..')
+const folder = resolve(process.argv[2] ?? '.'), name = basename(folder)
+const out = resolve('build/sim', name), lib = resolve('build/sim/lib')
+const cc = process.env.CC || 'cc', python = process.env.PYTHON || 'python3'
+const FILE_MAX = 64 << 20
+
+const include = ['components/gfx/include', 'sdk/include', 'tools'].map(i => '-I' + join(root, i))
+const san = ['-fsanitize=address,undefined', '-fno-sanitize-recover=undefined']
+const warn = ['-Wall', '-Wextra', '-Wshadow', '-Wstrict-prototypes', '-Wmissing-prototypes', '-Wpointer-arith']
+const flags = ['-std=c17', '-D_DEFAULT_SOURCE', '-g', ...san, ...warn, ...include]
+const env = { ...process.env, ASAN_OPTIONS: 'abort_on_error=0:detect_leaks=0', UBSAN_OPTIONS: 'print_stacktrace=1' }
+
+if (!/^[a-z][a-z0-9_]*$/.test(name) || !existsSync(folder)) {
+  console.error(`usage: node tools/sim/sim.mjs <folder of the app> [port]
+The folder's name is the app's id: small letters, digits and _.`)
+  process.exit(2)
+}
+
+// --- Building ---
+
+const compilers = new Set()
+
+// Runs a program without a shell. Resolves with its exit code and everything it said.
+function run(program, args) {
+  return new Promise(done => {
+    const p = spawn(program, args, { cwd: root })
+    let text = ''
+    compilers.add(p)
+    p.stdout.on('data', d => { text += d })
+    p.stderr.on('data', d => { text += d })
+    p.on('error', e => { text += e.message + '\n' })
+    p.on('close', code => { compilers.delete(p); done({ ok: code === 0, text }) })
+  })
+}
+
+const sources = dir => readdirSync(join(root, dir)).filter(f => f.endsWith('.c')).map(f => join(root, dir, f))
+const newest = dirs => Math.max(...dirs.flatMap(d => readdirSync(join(root, d), { recursive: true })
+  .filter(f => f.endsWith('.h')).map(f => statSync(join(root, d, f)).mtimeMs)))
+
+// The system's part is built once and again only when a source is newer than its object.
+async function library() {
+  const headers = newest(['components/gfx', 'sdk/include', 'tools/stage', 'tools/common'])
+  const all = ['components/gfx/src', 'components/gfx/assets', 'tools/common', 'tools/stage'].flatMap(sources)
+  mkdirSync(lib, { recursive: true })
+  return Promise.all(all.map(async c => {
+    const o = join(lib, c.slice(root.length + 1).replaceAll('/', '_').replace(/\.c$/, '.o'))
+    const t = existsSync(o) && statSync(o).mtimeMs
+    if (t > statSync(c).mtimeMs && t > headers) return { ok: true, text: '', o }
+    return { ...await run(cc, [...flags, '-O2', '-DAPP_FOLDER="the app"', '-c', c, '-o', o]), o }
+  }))
+}
+
+// The objects of the running program stay until the next good build, for its debug information.
+let slot = 'a'
+async function build() {
+  const objects = join(out, slot === 'a' ? 'b' : 'a')
+  mkdirSync(objects, { recursive: true })
+  const files = readdirSync(folder).filter(f => f.endsWith('.c') && f !== 'test.c').map(f => join(folder, f))
+  const symbol = files.map(f => readFileSync(f, 'utf8').match(/const\s+os_app_t\s+(\w+)\s*=/)?.[1]).find(Boolean)
+  if (!symbol) return { ok: false, text: `No file in ${folder} defines a const os_app_t.\n` }
+  const app = ['-O0', '-I' + join(out, 'text')]
+  if (existsSync(join(folder, 'text'))) {
+    const text = await run(python, [join(root, 'tools/text/make.py'), join(folder, 'text'), join(out, 'text')])
+    if (!text.ok) return text
+    files.push(join(out, 'text/text.c'))
+  }
+  const [system, ...compiled] = await Promise.all([
+    library(),
+    ...files.map((c, i) => run(cc, [...flags, ...app, '-c', c, '-o', join(objects, `${i}.o`)])),
+    run(cc, [...flags, '-O1', `-DAPP=${symbol}`, '-c', join(here, 'sim.c'), '-o', join(objects, 'sim.o')]),
+  ])
+  const steps = [...system, ...compiled], text = steps.map(s => s.text).join('')
+  if (!steps.every(s => s.ok)) return { ok: false, text }
+  const own = [...files.map((_, i) => join(objects, `${i}.o`)), join(objects, 'sim.o')]
+  const link = await run(cc, [...san, ...system.map(s => s.o), ...own, '-lm', '-o', join(out, 'app.new')])
+  if (!link.ok) return { ok: false, text: text + link.text }
+  renameSync(join(out, 'app.new'), join(out, 'app')) // A running app keeps its file.
+  slot = basename(objects)
+  return { ok: true, text }
+}
+
+// --- The app ---
+
+const texts = join(folder, 'text')
+const languages = existsSync(texts) ? readdirSync(texts).filter(f => /^[a-z]{2}\.json$/.test(f)).map(f => f.slice(0, 2)).sort() : []
+const settings = { speed: '100', card: '1', full: '0', clock: '1', sensor: '1', tilt: '0 0 1000',
+  language: languages.includes('en') || !languages.length ? 'en' : languages[0] }
+const lines = s => [`speed ${s.speed}`, `card ${s.card}`, `full ${s.full}`, `clock ${s.clock}`,
+  `tilt ${s.sensor === '1' ? s.tilt : 'none'}`]
+
+let child = null
+const state = { name, languages, settings, folder: join('build/sim', name, 'card') }
+const viewers = new Set()
+let picture = null
+
+const pack = (kind, data) => {
+  const head = Buffer.alloc(5)
+  head.write(kind)
+  head.writeUInt32LE(data.length, 1)
+  return Buffer.concat([head, data])
+}
+function show(record) {
+  const droppable = record[0] === 80
+  for (const v of viewers) if (!droppable || !v.writableNeedDrain) v.write(record)
+}
+function send(change) {
+  const { tone, ...rest } = change
+  Object.assign(state, rest)
+  show(pack('J', Buffer.from(JSON.stringify(change))))
+}
+
+function start() {
+  const me = spawn(join(out, 'app'), [settings.language], { cwd: out, env })
+  let report = '', buffer = Buffer.alloc(0)
+  child = me
+  me.stdin.on('error', () => {})
+  me.stderr.on('data', d => { process.stderr.write(d); report = (report + d).slice(-30000) })
+  me.stdout.on('data', d => {
+    buffer = Buffer.concat([buffer, d])
+    while (buffer.length >= 5 && buffer.length >= 5 + buffer.readUInt32LE(1)) {
+      const record = Buffer.from(buffer.subarray(0, 5 + buffer.readUInt32LE(1)))
+      buffer = buffer.subarray(record.length)
+      if (record[0] === 80) show(picture = record)
+      else send(JSON.parse(record.subarray(5)))
+    }
+  })
+  me.on('exit', (code, signal) => {
+    if (child === me) child = null
+    if (!me.stopping) send({ open: false, error: report || `The app stopped: ${signal ?? code}.` })
+  })
+  for (const line of lines(settings)) me.stdin.write(line + '\n')
+  send({ error: null })
+  console.log(`${join(out, 'app')} runs as process ${me.pid}`)
+}
+
+// Closing stdin lets the app close and save. A program stopped in a debugger is ended after 3 s.
+function stop() {
+  const me = child
+  if (!me) return
+  child = null
+  me.stopping = true
+  return new Promise(done => {
+    const end = setTimeout(() => me.kill('SIGKILL'), 3000)
+    me.on('exit', () => { clearTimeout(end); done() })
+    me.stdin.end()
+  })
+}
+
+let building = false, again = false
+async function rebuild() {
+  if (building) return void (again = true)
+  building = true
+  do {
+    again = false
+    const t = performance.now(), result = await build()
+    send({ build: result })
+    if (result.ok) {
+      await stop()
+      start()
+      console.log(`built and started in ${Math.round(performance.now() - t)} ms`)
+    } else {
+      process.stderr.write(result.text)
+    }
+  } while (again)
+  building = false
+}
+
+// --- The page ---
+
+const localhost = port => [`localhost:${port}`, `127.0.0.1:${port}`]
+const commands = /^(key \d{1,5} \d{1,2} [02]|step|g0|open|speed (0|25|100)|(card|full|clock|sensor) [01]|tilt -?\d{1,4} -?\d{1,4} -?\d{1,4}|language [a-z]{2})$/
+
+function command(line) {
+  if (!commands.test(line)) return false
+  const [key, ...value] = line.split(' ')
+  if (key === 'language' && !languages.includes(value[0])) return false
+  if (key in settings) {
+    settings[key] = value.join(' ')
+    send({ settings })
+    if (key === 'sensor' || key === 'tilt') line = lines(settings)[4]
+  }
+  if (line === 'open' && !child) start()
+  else child?.stdin.write(line + '\n')
+  return true
+}
+
+// A path on the card: from the root, no empty parts, no . or .., nothing the card cannot store.
+const fits = path => /^(\/[^/\\:*?"<>|\x00-\x1f]+)+$/.test(path) && !/\/\.\.?(\/|$)/.test(path) &&
+  Buffer.byteLength(path) <= 511
+
+function serve(q, r, port) {
+  const own = localhost(port)
+  if (!own.includes(q.headers.host)) return r.writeHead(403).end()
+  if (q.method === 'POST' && !own.map(h => 'http://' + h).includes(q.headers.origin)) return r.writeHead(403).end()
+  const url = new URL(q.url, 'http://localhost')
+  if (q.method === 'GET' && url.pathname === '/') {
+    r.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store',
+      'content-security-policy': "default-src 'self' 'unsafe-inline'; img-src 'self' blob:; frame-ancestors 'none'" })
+    return r.end(readFileSync(join(here, 'page.html')))
+  }
+  if (q.method === 'GET' && url.pathname === '/stream') {
+    r.writeHead(200, { 'content-type': 'application/octet-stream', 'cache-control': 'no-store' })
+    r.write(pack('J', Buffer.from(JSON.stringify(state))))
+    if (picture) r.write(picture)
+    viewers.add(r)
+    return q.on('close', () => viewers.delete(r))
+  }
+  const body = []
+  let size = 0
+  q.on('data', d => { size += d.length; if (size <= FILE_MAX) body.push(d) })
+  q.on('end', () => {
+    const data = Buffer.concat(body), path = url.searchParams.get('path') ?? ''
+    let ok = false
+    if (q.method === 'POST' && url.pathname === '/do') ok = size < 100 && command(data.toString())
+    else if (q.method === 'POST' && url.pathname === '/file' && fits(path) && size <= FILE_MAX && child) {
+      child.stdin.write(`file ${size} ${path}\n`)
+      child.stdin.write(data)
+      ok = true
+    }
+    r.writeHead(ok ? 204 : 400).end()
+  })
+}
+
+function listen(port) {
+  const server = createServer((q, r) => serve(q, r, port))
+  server.on('error', e => {
+    if (e.code !== 'EADDRINUSE') throw e
+    listen(port + 1)
+  })
+  server.listen(port, '127.0.0.1', () => console.log(`${name}: http://localhost:${port}`))
+}
+
+// --- Start and end ---
+
+let watcher
+async function end() {
+  watcher?.close()
+  for (const p of compilers) p.kill()
+  await stop()
+  process.exit(0)
+}
+for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(signal, end)
+process.on('exit', () => {
+  child?.kill('SIGKILL')
+  for (const p of compilers) p.kill('SIGKILL')
+})
+
+mkdirSync(out, { recursive: true })
+listen(+(process.argv[3] ?? 4610))
+let soon
+watcher = watch(folder, { recursive: true }, (_, file) => {
+  if (!/\.(c|h|json)$/.test(file ?? '') || resolve(folder, file).startsWith(out)) return
+  clearTimeout(soon)
+  soon = setTimeout(rebuild, 50)
+})
+await rebuild()
