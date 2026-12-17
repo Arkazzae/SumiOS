@@ -43,7 +43,7 @@ Some things can only be tested on a device:
 ## Code
 
 - C17, formatted with the `.clang-format` in the repository.
-- `components/gfx` and `components/ui` never include Espressif headers, so they build on a computer.
+- `components/audio`, `components/gfx` and `components/ui` never include Espressif headers, so they build on a computer.
 - Nothing that draws, plays sound or handles input allocates memory while running.
 - Every assembly routine has a C version that gives the same result, and a test that compares them. Say what it gained, measured on the device.
 - A comment explains why, not what. The code already says what.

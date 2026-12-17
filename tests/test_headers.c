@@ -1,4 +1,5 @@
 /* Every public header has to compile on its own and next to the others. */
+#include "audio/mp3.h"
 #include "cardos.h"
 #include "gfx/assets.h"
 #include "gfx/color.h"
