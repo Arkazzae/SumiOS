@@ -1,7 +1,7 @@
 {
   "id": "clock",
   "name": "Clock",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "summary": "The time in other cities, a timer and a stopwatch",
   "icon": "clock.svg"
 }
