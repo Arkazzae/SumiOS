@@ -1,0 +1,20 @@
+{
+  "language": "Polski",
+  "read": "Czytaj",
+  "read_on": "Czytaj dalej",
+  "contents": "Spis treści",
+  "chapters_one": "{{count}} rozdział",
+  "chapters_few": "{{count}} rozdziały",
+  "chapters_many": "{{count}} rozdziałów",
+  "chapter_of": "Rozdział {{at, number}} z {{all, number}}",
+  "preparing": "Przygotowuję książkę",
+  "no_books": "Nie ma książek",
+  "put_books": "Wgraj pliki EPUB lub TXT do folderu books na karcie.",
+  "no_card": "Nie ma karty",
+  "put_card": "Włóż kartę z folderem books.",
+  "card_full": "Karta jest pełna",
+  "free_space": "Zwolnij miejsce na karcie.",
+  "broken": "Nie można odczytać pliku",
+  "locked": "Zablokowana przez sklep",
+  "no_contents": "Ta książka nie ma spisu rozdziałów."
+}

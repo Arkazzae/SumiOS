@@ -1,0 +1,8 @@
+{
+  "id": "reader",
+  "name": "Reader",
+  "names": {"pl": "Czytnik"},
+  "version": "1.0.0",
+  "summary": "Books in EPUB and TXT from the card",
+  "icon": "icon.svg"
+}
