@@ -2,6 +2,12 @@
 
 What changed, for people who use SumiOS. Version numbers are explained in [docs/versioning.md](docs/versioning.md).
 
+## Unreleased
+
+### Changed
+
+- The system is now called SumiOS. Apps include `sumios.h` and use `SUMIOS_API`, and the repository is [github.com/Arkazzae/sumios](https://github.com/Arkazzae/sumios).
+
 ## 0.1.0-alpha.2 (2026-12-17)
 
 Polish, a first start, Wi-Fi and Bluetooth, and four more apps. Wi-Fi and Bluetooth are new and not yet tried with many networks and phones, so tell us what does not work.
