@@ -18,18 +18,23 @@ This is the plan. The rules below become a promise with version 1.0. Until then 
 | Minor, `1.4` → `1.5` | Something is added. Every app keeps working | By itself |
 | Major, `1` → `2` | Support for old app interfaces ends | Only after asking |
 
+A version that is still being tried out has a suffix: `0.1.0-alpha.1`, then `beta`, then `rc`. These are for people who ask for them. A device never installs one by itself.
+
 Before a major version is installed, the device lists the installed apps that would stop working.
 
 ## App interface
 
 The interface is one whole number. The system supports a range, from `api_min` to `api_max`, and an app states the one it was built for. The app runs when its number is in the range.
 
-- New functions are added at the end of the table, and the number goes up by one.
+- Functions are grouped into tables by subject. Each table starts with its size, new functions are added at its end, and the number goes up by one.
+- A structure passed to the system either starts with its size or is hidden behind a pointer.
 - An existing function never changes its meaning, arguments or place. A better version is a new function.
+- A correction that could break an app applies only to apps built for the new number.
+- The addresses an app is built for belong to the interface too.
 - `api_min` goes up only with a major system version.
 - An app outside the range stays installed and says what it needs: a newer CardOS or a newer version of itself.
 
-Every build compares `sdk/` with the last release and fails if something was changed instead of added.
+Every build compares `sdk/` with the last release, including the layout of structures and the values of constants, and fails if something was changed instead of added.
 
 ## Settings
 
@@ -59,13 +64,20 @@ Automatic updates can be turned off in Settings. The device then only says that 
 {
   "format": 1,
   "version": "1.4.3",
+  "board": "cardputer-adv",
   "api_min": 1,
   "api_max": 3,
   "size": 1468416,
   "sha256": "…",
-  "url": "https://github.com/…/cardos-1.4.3.bin",
+  "url": "https://github.com/Arkazzae/cardos/releases/download/v1.4.3/cardos-1.4.3.bin",
   "notes": ["Faster launcher", "Longer battery life"]
 }
 ```
 
-A second file, `system.json.sig`, holds an ECDSA P-256 signature of the exact bytes of the first one. The checksum inside then vouches for the download. The SDK already includes the algorithm. The private key is never in the repository.
+The device reads it from `https://github.com/Arkazzae/cardos/releases/latest/download/system.json`. GitHub leaves out trial versions there, and answers "not found" until the first full release exists. Both mean that there is no update.
+
+A second file, `system.json.sig`, holds the signature of the exact bytes of the first one: a format byte, a byte that names the key, and 64 bytes of ECDSA P-256 over SHA-256. The checksum inside `system.json` then vouches for the download.
+
+The device trusts two keys, one for daily use and a spare that is kept somewhere else. A new key arrives in a release signed with an old one. Private keys are never in the repository or on GitHub, so someone who takes over the account still cannot update your device.
+
+How a release is made is in [releasing.md](releasing.md).

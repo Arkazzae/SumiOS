@@ -86,6 +86,7 @@ The first version worth flashing will be **0.1.0**. Watch the releases to hear a
 | [Architecture](docs/architecture.md) | Code layout, memory, flash, tasks and the order of work |
 | [Apps and sources](docs/apps.md) | Packages, the store and other people's apps |
 | [Versions and updates](docs/versioning.md) | What a version number promises |
+| [Releases](docs/releasing.md) | How a version gets from here to your device |
 | [Hardware](docs/hardware.md) | Every pin, register and key, with sources |
 | [Brand](brand/README.md) | The name, the header and how to use them |
 

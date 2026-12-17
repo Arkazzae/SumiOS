@@ -34,7 +34,7 @@ To add another one, open Store, choose Add source and type `owner/repository`. T
 
 ## Packages
 
-A package is one `.app` file with the code, the launcher icon and the name. The store installs it over Wi-Fi. Copying it to the microSD card and opening it in Files does the same, so the store is never required.
+A package is one `.app` file with the code, the launcher icon and the name. The code is ready to run from flash as it is, see [architecture.md](architecture.md#running-installed-apps). The store installs it over Wi-Fi. Copying it to the microSD card and opening it in Files does the same, so the store is never required.
 
 The system checks the size and the checksum before it installs anything, and an interrupted download leaves the installed version alone.
 

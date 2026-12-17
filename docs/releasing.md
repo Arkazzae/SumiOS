@@ -1,0 +1,49 @@
+# Making a release
+
+For maintainers. What the numbers mean is in [versioning.md](versioning.md).
+
+This is the plan for 0.1.0. The parts that do not exist yet are marked †.
+
+## What a release contains
+
+| File | For |
+| --- | --- |
+| `cardos-0.1.0-full.bin` † | Installing for the first time over USB, written from address 0 |
+| `cardos-0.1.0.bin` † | Updates: only the system, for one slot |
+| `system.json`, `system.json.sig` † | What the device reads to find an update |
+| `cardos-0.1.0.elf` † | Turning a crash log into names and line numbers |
+| `SHA256SUMS` † | Checking a download by hand |
+
+Everything stays on GitHub. A published release is locked: its files and tag can never be replaced.
+
+## One version, one place
+
+`version.txt` holds the version. The tag is the same with a `v` in front, and the [changelog](../CHANGELOG.md) has a heading with the same number. The build stops if they disagree.
+
+## The road to 0.1.0
+
+| Version | Means |
+| --- | --- |
+| `0.1.0-alpha.1`, `alpha.2`, … | It runs on a device. For people who want to break it |
+| `0.1.0-beta.1`, … | Everything planned for 0.1.0 is in. Only fixes from here |
+| `0.1.0-rc.1` | Believed to be finished |
+| `0.1.0` | The first version that devices find by themselves |
+
+**0.1.0 is done when** the system starts, shows home, launcher, search and settings, remembers its settings, connects to Wi-Fi, keeps the time, sleeps, and can update itself and recover from a broken update. Apps from other sources come after it.
+
+## Steps
+
+1. **Prepare.** Set `version.txt`, and turn `Unreleased` in the changelog into the version and the date. Commit it as `Release 0.1.0-alpha.1` and wait for the tests. A tag cannot be moved, so a mistake found later costs a number.
+2. **Tag.** `git tag -a v0.1.0-alpha.1 -m "CardOS 0.1.0-alpha.1"`, then push the tag.
+3. **Build.** † GitHub checks that the tag, `version.txt` and the changelog agree, builds twice and compares the results, runs the tests, and puts the files into a draft.
+4. **Sign.** † `tools/release/sign v0.1.0-alpha.1` on your own computer downloads `system.json`, shows it, signs it and adds the signature to the draft.
+5. **Try it.** Flash the full image from the draft onto a real Cardputer ADV. Also update to it from the previous version.
+6. **Publish.** Versions with a suffix are marked as pre-releases.
+
+## When it goes wrong
+
+A published version is never replaced and devices never go back by themselves. Mark the bad one as a pre-release, so that no more devices find it, and publish the next number with the fix. There are no fixes for older lines: the newest one is the one that gets them.
+
+## Writing the changelog
+
+One line per change somebody would notice, in the words of the person holding the device. The newest is at the top, under `Added`, `Changed`, `Fixed` or `Removed`. Changes nobody can see stay in the commit history.

@@ -4,7 +4,7 @@ This is the plan. Nothing here is built yet.
 
 ## Foundation
 
-CardOS is written in C on ESP-IDF, Espressif's SDK. FreeRTOS, Wi-Fi, Bluetooth, TLS and the file system come from the SDK. The drivers for the board, the renderer, the interface and the apps are our own. There is no Arduino, M5Unified or LVGL.
+CardOS is written in C on ESP-IDF 6.1, Espressif's SDK. FreeRTOS, Wi-Fi, Bluetooth, TLS and the file system come from the SDK. The drivers for the board, the renderer, the interface and the apps are our own. There is no Arduino, M5Unified or LVGL.
 
 ## Layout
 
@@ -38,20 +38,33 @@ App code runs in its own task below input in priority, so a stuck app cannot blo
 
 ## Running installed apps
 
-The device has no extra RAM. Espressif's figures minus the display leave 90 KB with default Wi-Fi buffers and about 180 KB with the smallest ones, before the system's own needs. Code therefore has to run directly from flash, as the system's own code does. The chip and ESP-IDF can map a flash region as executable, but there are reports of problems, so this is tested on the device before anything depends on it.
+The device has no extra RAM. Espressif's figures minus the display leave 90 KB with default Wi-Fi buffers and about 180 KB with the smallest ones, before the system's own needs. Code therefore has to run directly from flash, as the system's own code does.
 
-To be settled by that test:
+**Every app is built for the same fixed addresses.** Only one app is open at a time, so they can all use one window for code and constants and one small window in RAM for global variables.
 
-- whether an app is relocated to a fixed address when it is installed, or built to run at any address;
-- what happens to installed apps when a system update moves that address.
+1. Opening an app maps its flash pages into the code window. Nothing is copied and nothing is written to flash.
+2. The starting values of its global variables are copied into the RAM window, and the rest of that window is cleared.
+3. Its stack and heap come from a block that is allocated when it opens and returned when it closes.
 
-If it fails, apps from other sources run in a small virtual machine and official apps are compiled into the system.
+The two addresses are part of the app interface, so a system update cannot move them and an installed app never has to be rebuilt or relocated. Flash is mapped in pages of 64 KB, which gives room for 30 to 60 apps.
+
+We found no firmware that ships this on the ESP32-S3, so it is tested on the device before anything depends on it. A test app has to:
+
+- read its own strings and constants, write its variables, and call the system and be called by it;
+- run about as fast as the same code inside the system;
+- survive another part of flash being erased and written while it runs;
+- show its new code after it has been replaced by a different build;
+- crash, and hang, without taking the system down with it.
+
+If it fails, the next choice is to patch the addresses once, when an app is installed. The last one is a small virtual machine for other people's apps, with the official ones compiled into the system.
+
+**Stopping an app.** Every call into the system marks the app as being inside it. A stuck app is stopped only while it is outside, because then it cannot hold anything the system needs. Otherwise the device restarts. The system keeps a list of the files, timers and connections an app has opened and closes them when it ends.
 
 ## Memory
 
 RAM is the scarcest thing on this device: 512 KB, with no way to add more. With Wi-Fi running and default settings, Espressif measures 184 KB left. Flash is less tight.
 
-**Budgets.** Every component has a limit for RAM and flash, kept in one file. A build that exceeds one fails, and every change shows what it added or saved.
+**Budgets.** Every component has a limit for RAM and flash, kept in one file. For RAM the largest free block counts as well as the total, because Wi-Fi and Bluetooth need a large one to start. A build that exceeds one fails, and every change shows what it added or saved.
 
 **System screens are cheap.** They are black and white, so they need 4 bits per pixel instead of 16. Together with the transfer buffers that is 29 KB, against 94 KB with an app in front. The store and system updates are system screens, so the memory is free exactly when a secure connection needs it.
 
@@ -102,6 +115,8 @@ Input comes from the keyboard controller's interrupt. A slow poll backs it up, b
 ## Simulator
 
 `gfx`, `ui` and apps run in a desktop window with the same pixels as the device. The simulator also renders every system screen to an image, and the tests compare those with approved ones. Most interface work needs no device.
+
+Assembly is compared with its C version in Espressif's emulator, which knows most of the chip's vector instructions. It has no display and no keyboard, and its timing means nothing, so speed is measured only on the device.
 
 ## Order of work
 
