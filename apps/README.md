@@ -8,5 +8,7 @@ They run in tests on a computer. The device cannot open them yet.
 | --- | --- |
 | [`calculator`](calculator) | A calculator that works like a paper tape |
 | [`clock`](clock) | The time in other cities, a timer and a stopwatch |
+| [`files`](files) | What is on the microSD card, and what fills it |
 | [`level`](level) | A spirit level, on an edge or lying down |
+| [`notes`](notes) | Notes and lists to tick off, saved as plain text files |
 | [`snake`](snake) | The classic, with a snake that glides |
