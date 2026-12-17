@@ -127,8 +127,7 @@ static void backdrop(gfx_surface_t *s, const backdrop_t *b, bool dim, int y0, in
             threshold[y] = (uint32_t)(2 * order[x & 3][y] + 1) << (FRACTION - 5);
         column(control, threshold, (uint16_t *)s->pixels + x, y0, y1);
     }
-    s->dirty_x0 = 0;
-    s->dirty_x1 = GFX_W;
+    gfx_surface_dirty(s, 0, GFX_W);
 }
 
 /* --- Covers --- */
