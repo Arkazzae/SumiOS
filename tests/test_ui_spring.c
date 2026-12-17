@@ -13,7 +13,7 @@
         }                                                                                      \
     } while (0)
 
-static const double omega = 2 * M_PI / 0.38, zeta = 0.86;
+static const double omega = 2 * 3.14159265358979323846 / 0.38, zeta = 0.86;
 
 /* The design's spring from 0 to 1, t seconds after the start. */
 static double design(double t)

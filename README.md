@@ -29,13 +29,11 @@ The system is black and white. Colour comes from the apps and from what is playi
 
 ## What is different
 
-| | |
-| --- | --- |
-| **No tearing** | The panel refreshes from left to right, so frames are sent in columns, just behind the refresh. 59.5 frames per second, as many as the panel shows. [How](docs/rendering.md) |
-| **Little memory** | The chip has 512 KB. System screens take 16 KB instead of 64, because they store only how white each pixel is. |
-| **Apps run from flash** | Their code is never copied to RAM. In a test on the device the same loop took 14,356 cycles in an app and 14,355 in the system, and an app that hung was stopped without a restart. [How](docs/architecture.md#running-installed-apps) |
-| **Updates undo themselves** | A new version gets one try. If it crashes, hangs or shows nothing, the old one is back. Tested with four broken updates. [How](docs/versioning.md) |
-| **Your repository is a store** | Planned: type `you/your-repository` on the device and your apps are in the store. No server, no account. [How](docs/apps.md) |
+- **No tearing.** The panel refreshes from left to right, so frames are sent in columns, just behind the refresh. 59.5 frames per second, as many as the panel shows. [How](docs/rendering.md)
+- **Little memory.** The chip has 512 KB. System screens take 16 KB instead of 64, because they store only how white each pixel is.
+- **Apps run from flash.** Their code is never copied to RAM. In a test on the device the same loop took 14,356 cycles in an app and 14,355 in the system, and an app that hung was stopped without a restart. [How](docs/architecture.md#running-installed-apps)
+- **Updates undo themselves.** A new version gets one try. If it crashes, hangs or shows nothing, the old one is back. Tested with four broken updates. [How](docs/versioning.md)
+- **Your repository is a store.** Planned: type `you/your-repository` on the device and your apps are in the store. No server, no account. [How](docs/apps.md)
 
 The numbers are [measured on a device](docs/hardware.md#10-measured-on-a-device).
 
