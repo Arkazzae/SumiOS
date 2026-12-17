@@ -1,5 +1,7 @@
 /* Every public header has to compile on its own and next to the others. */
+#include "gfx/assets.h"
 #include "gfx/color.h"
+#include "gfx/font.h"
 #include "gfx/path.h"
 #include "gfx/shape.h"
 #include "gfx/stream.h"
