@@ -59,6 +59,26 @@ static void clip_and_dirty_columns(void)
     gfx_surface_clip(&s, &(gfx_rect_t){50, 50, 5, 5});
     gfx_clear(&s, 0x0001);
     CHECK_EQ(color[0], 0);
+
+    /* Columns an app wrote itself: inside the surface whatever the clip, and nothing when empty. */
+    gfx_surface_clean(&s);
+    gfx_surface_dirty(&s, 7, 7);
+    gfx_surface_dirty(&s, 9, 3);
+    CHECK(s.dirty_x0 >= s.dirty_x1);
+    gfx_surface_dirty(&s, -30, 2);
+    CHECK_EQ(s.dirty_x0, 0);
+    CHECK_EQ(s.dirty_x1, 2);
+    gfx_surface_dirty(&s, 15, 900);
+    CHECK_EQ(s.dirty_x0, 0);
+    CHECK_EQ(s.dirty_x1, W);
+    gfx_surface_clean(&s);
+    gfx_surface_dirty(&s, W, W + 5);
+    gfx_surface_dirty(&s, -5, 0);
+    CHECK(s.dirty_x0 >= s.dirty_x1);
+    gfx_surface_dirty(&s, 4, 6);
+    gfx_surface_dirty(&s, 4, 3);
+    CHECK_EQ(s.dirty_x0, 4);
+    CHECK_EQ(s.dirty_x1, 6);
 }
 
 static void coverage_is_exact_at_the_ends_and_monotonic(void)

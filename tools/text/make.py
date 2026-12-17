@@ -51,11 +51,11 @@ RULE = {code: (forms, rest) for codes, forms, rest in RULES for code in codes.sp
 
 KEY = re.compile(r"[a-z0-9_]+")
 PLACEHOLDER = re.compile(r"\{\{(.*?)\}\}")
-NAME = re.compile(r"\s*([a-z][a-z0-9_]*)\s*(?:,\s*(number)\s*)?")
+NAME = re.compile(r"\s*([a-z][a-z0-9_]*)\s*(?:,\s*(number|fraction)\s*)?")
 # Names the generated C needs for itself.
 TAKEN_KEYS = {"count", "languages", "codes", "in"}
-TAKEN_NAMES = set("""language out size forms digits args find fill number form asm auto break
-case char const continue default do double else enum extern float for goto if inline int long
+TAKEN_NAMES = set("""language out size forms digits args find fill number form written asm auto
+break case char const continue default do double else enum extern float for goto if inline int long
 register restrict return short signed sizeof static struct switch typedef union unsigned void
 volatile while bool true false""".split())
 
@@ -138,7 +138,10 @@ def holes(name, key, value, errors):
             errors.append(f"{name}: {key}: {{{{{inside}}}}} is not a placeholder this system "
                           "knows. Write {{name}} for a word or {{name, number}} for a number.")
             continue
-        kind = "int" if m.group(2) or m.group(1) == "count" else "char"
+        kind = {"number": "int", "fraction": "fraction"}.get(
+            m.group(2), "int" if m.group(1) == "count" else "char")
+        if kind == "fraction" and m.group(1) != "count":
+            errors.append(f"{name}: {key}: only {{{{count, fraction}}}} can be a fraction.")
         if out.get(m.group(1), kind) != kind:
             errors.append(f"{name}: {key}: {{{{{m.group(1)}}}}} is once a number and once not.")
         out[m.group(1)] = kind
@@ -146,6 +149,8 @@ def holes(name, key, value, errors):
 
 
 def spell(hole, kind):
+    if kind == "fraction":
+        return "{{count, fraction}}"
     return f"{{{{{hole}, number}}}}" if kind == "int" and hole != "count" else f"{{{{{hole}}}}}"
 
 
@@ -206,6 +211,9 @@ def reference(english, name, errors):
                                   "not.")
         if text.plural and "count" not in text.args:
             text.args = {"count": "int", **text.args}
+        if text.args.get("count") == "fraction" and not text.plural:
+            errors.append(f"{name}: {text.key}: {{{{count, fraction}}}} needs plural forms, "
+                          f"such as {text.key}_one and {text.key}_other.")
         for hole in text.args:
             if hole in TAKEN_NAMES:
                 errors.append(f"{name}: {text.key}: the code uses the name {{{{{hole}}}}}. "
@@ -215,8 +223,9 @@ def reference(english, name, errors):
     return texts
 
 
-def examples(code, form):
-    return ", ".join([str(n) for n in range(201) if plural(code, n) == form][:4])
+def examples(code, form, fraction):
+    whole = [str(n) for n in range(201) if plural(code, n) == form][:4]
+    return ", ".join(whole + ["1.5"] if fraction and form == "other" else whole)
 
 
 def translate(code, data, texts, name, errors):
@@ -251,10 +260,12 @@ def translate(code, data, texts, name, errors):
             errors.append(f"{name}: the plural forms of language {code} are not known yet. "
                           "They go into RULES in tools/text/make.py.")
             continue
-        need = forms_of(code)
+        # A fraction takes the form `other`, which Polish, for one, has for nothing else.
+        fraction = texts[base].args["count"] == "fraction"
+        need = forms_of(code) | ({"other"} if fraction else set())
         for form in sorted(need - set(forms), key=FORMS.index):
             errors.append(f"{name}: {base}_{form} is needed as well, for numbers such as "
-                          f"{examples(code, form)}.")
+                          f"{examples(code, form, fraction)}.")
         texts[base].by_language[code] = {f: v for f, v in forms.items() if f in need}
     return len(texts) - len(found)
 
@@ -422,6 +433,8 @@ def function(t, order):
                      for h, k in t.args.items())
     out.append(f"    const char *const args[] = {{{args}}};")
     which = "form(forms, find(language), count)" if t.plural else "forms[find(language)]"
+    if t.args.get("count") == "fraction":
+        which = "written(forms, find(language), count)"
     out += [f"    return fill(out, size, {which}, args);", "}", ""]
     return "\n".join(out)
 
@@ -431,6 +444,23 @@ static const char *form(const char *const forms[][PLURALS], int language, int co
 {
     const char *s = forms[language][plural(language, count)];
     return s ? s : forms[0][plural(0, count)];
+}
+"""
+
+WRITTEN = """/* The form for `count` in digits. A fraction, with a point or comma, takes OTHER.
+ * Above 199 the rules see only the last two digits, so a number of any length keeps its form. */
+static const char *written(const char *const forms[][PLURALS], int language, const char *count)
+{
+    int n = 0;
+    count += *count == '-';
+    for (; *count >= '0' && *count <= '9'; count++) {
+        n = n * 10 + (*count - '0');
+        if (n >= 200)
+            n = 100 + n % 100;
+    }
+    if ((*count == '.' || *count == ',') && count[1] >= '0' && count[1] <= '9')
+        return forms[language][OTHER] ? forms[language][OTHER] : forms[0][OTHER];
+    return form(forms, language, n);
 }
 """
 
@@ -487,6 +517,8 @@ def source(source_name, order, texts):
         used = [c for c in order if c == "en" or any(c in t.by_language for t in plurals)]
         out.append(plural_c([c if c in used else None for c in order]))
         out.append(FORM)
+        if any(t.args["count"] == "fraction" for t in plurals):
+            out.append(WRITTEN)
     out += [function(t, order) for t in filled]
     return align("\n".join(out).rstrip("\n") + "\n")
 

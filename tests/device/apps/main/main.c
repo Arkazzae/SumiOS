@@ -67,7 +67,7 @@ static void cycles(void)
     uint32_t sum = 0, start = esp_cpu_get_cycle_count();
     for (unsigned i = 0; i < 1000; i++)
         sum += grey((uint8_t)(i & 15));
-    uint32_t system = esp_cpu_get_cycle_count() - start, app[2] = {0};
+    uint32_t system = esp_cpu_get_cycle_count() - start, app[4] = {0};
     char space[16];
     snprintf(space, sizeof space, "app-%08lx", (unsigned long)catalog_crc(0, "moving", 6));
     nvs_handle_t store;
@@ -76,8 +76,9 @@ static void cycles(void)
         nvs_get_blob(store, "cycles", app, &n);
         nvs_close(store);
     }
-    printf("cycles system %lu app %lu direct %lu (%lu)\n", (unsigned long)system,
-           (unsigned long)app[0], (unsigned long)app[1], (unsigned long)sum);
+    printf("cycles system %lu app %lu direct %lu (%lu), values after %lu opens %lu wrong\n",
+           (unsigned long)system, (unsigned long)app[0], (unsigned long)app[1], (unsigned long)sum,
+           (unsigned long)app[2], (unsigned long)app[3]);
 }
 
 static void command(char *line)

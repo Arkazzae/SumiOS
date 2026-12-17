@@ -115,3 +115,8 @@ EXPORT(os_pause)
 EXPORT(os_step)
 EXPORT(os_play_seek)
 EXPORT(os_stop)
+
+/* Interface 3. */
+EXPORT(os_forget)
+EXPORT(os_zone_offset)
+EXPORT(gfx_surface_dirty)

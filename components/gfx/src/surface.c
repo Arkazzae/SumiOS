@@ -53,6 +53,14 @@ static void touch(gfx_surface_t *s, int x0, int x1)
     s->dirty_x1 = (int16_t)max(s->dirty_x1, x1);
 }
 
+void gfx_surface_dirty(gfx_surface_t *s, int x0, int x1)
+{
+    x0 = max(x0, 0);
+    x1 = min(x1, s->w);
+    if (x0 < x1)
+        touch(s, x0, x1);
+}
+
 static void fill_white4(uint8_t *row, int x, int n, unsigned level)
 {
     if (x & 1) {

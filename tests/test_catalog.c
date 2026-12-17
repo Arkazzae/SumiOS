@@ -36,6 +36,48 @@ static void versions(void)
     CHECK(catalog_compare("1.2.0", "1.2.0-rc.1") > 0);
     CHECK(catalog_compare("1.2.0-beta.1", "1.2.0-rc.1") < 0);
     CHECK(catalog_compare("1.2", "1.2.0") == 0);
+
+    /* Every pair of a list from the oldest to the newest, both ways round. Numbers longer than any
+     * integer type still count by value. */
+    static const char *const order[] = {
+        "",
+        "0.1.0-alpha",
+        "0.1.0-alpha.1",
+        "0.1.0-alpha.2",
+        "0.1.0-alpha.9",
+        "0.1.0-alpha.10",
+        "0.1.0-alpha.10.1",
+        "0.1.0-alpha.99999999999999999999",
+        "0.1.0-alpha.100000000000000000000",
+        "0.1.0-beta",
+        "0.1.0-beta.1",
+        "0.1.0-rc.1",
+        "0.1.0-rc.2",
+        "0.1.0",
+        "0.1.1-alpha.1",
+        "0.1.1",
+        "0.2.0",
+        "1.0.0",
+        "18446744073709551615.0.0",
+        "18446744073709551616.0.0",
+        "99999999999999999999999.0.0",
+    };
+    enum { N = sizeof order / sizeof *order };
+    for (int i = 0; i < N; i++)
+        for (int j = 0; j < N; j++) {
+            int c = catalog_compare(order[i], order[j]);
+            if ((c > 0) - (c < 0) != (i > j) - (i < j))
+                printf("%s against %s: %d\n", order[i], order[j], c);
+            CHECK((c > 0) - (c < 0) == (i > j) - (i < j));
+        }
+
+    /* Leading zeros and missing parts change nothing, and strange text still ends. */
+    CHECK(catalog_compare("01.002.0", "1.2") == 0);
+    CHECK(catalog_compare("1.0.0-alpha.01", "1.0.0-alpha.1") == 0);
+    CHECK(catalog_compare("1.2.0.1", "1.2.0") > 0);
+    CHECK(catalog_compare("v1", "1") < 0);
+    CHECK(catalog_compare("1..2", "1.0.2") == 0);
+    CHECK(catalog_compare("1.0.0-x", "1.0.0-x") == 0);
 }
 
 static void installing(void)

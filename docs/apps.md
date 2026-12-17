@@ -55,10 +55,10 @@ const os_app_t app_counter = {SUMIOS_API, sizeof(counter_t), open, close, key, d
 ```
 
 - **State lives in the app's memory.** The system clears it, passes it to every function and takes it back. An app has no global variables that change, and it does not call `malloc`.
-- **The picture stays.** `draw()` finds what it drew last time, so it can draw only the part that changed. It returns when it wants to draw next, and the device rests until then.
+- **The picture stays.** `draw()` finds what it drew last time, so it can draw only the part that changed. It returns when it wants to draw next, and the device rests until then. Only columns that changed are sent to the panel, so an app that writes pixels itself marks them with `gfx_surface_dirty`.
 - **Movement follows the time.** Compute positions from `now`. An animation then has the same speed when a frame is late.
 - **Esc leaves.** Return `false` for keys the app has no use for. When it has several screens, Esc goes back one, and from the first one it leaves.
-- **Save as you go.** Leaving an app closes it. The next time it should be where it was.
+- **Save as you go.** Leaving an app closes it. The next time it should be where it was. `os_save` says false when the store is full, and `os_forget` takes a value away.
 - From the C library an app can use `string.h`, `math.h`, `snprintf`, and the number, sorting and searching functions of `stdlib.h`. What comes from the system is listed in [`sdk/exports.h`](../sdk/exports.h). The string functions, `abs`, `div` and `qsort` are in the chip's ROM, and `bsearch`, `atoi`, `atol`, `atof` and `strtof` are built into the app from [`sdk/libc.c`](../sdk/libc.c). Memory, files, time and random numbers come from the system.
 - [`tools/apps/build.py`](../tools/apps/build.py) makes the package. It refuses an app that has a global variable that changes, calls something it does not have, or is larger than 256 KB, and says why. The folder needs an `app.json` with the id, name, version, a one-line summary and optionally an icon.
 - The launcher shows the name in the language of the device when `app.json` has it, such as `"names": {"pl": "Notatki"}`, and the English name otherwise. Codes have two lower case letters, and a name has at most 31 bytes and only characters the fonts have. A game says `"group": "games"`, so that the launcher puts it with the others.
@@ -79,9 +79,9 @@ os_play(stations, 2, 0);
 
 Colours and the layout are up to the app. Text is at least 12 px high, and the bottom row of the surface is never visible. [design.md](design.md) says how the system looks and why.
 
-`os_time` gives local time in the zone chosen in Settings. For other places, `os_city_find` finds one of the system's cities by name in the user's language, `os_city_name` gives its name and `os_city_offset` the difference from UTC at a moment, summer time included. [`apps/clock`](../apps/clock) shows them in use.
+`os_time` gives local time in the zone chosen in Settings, and `os_zone_offset` that zone's difference from UTC at any moment, such as the time of a meeting next summer. For other places, `os_city_find` finds one of the system's cities by name in the user's language, `os_city_name` gives its name and `os_city_offset` the difference from UTC at a moment, summer time included. [`apps/clock`](../apps/clock) shows them in use.
 
-Texts in several languages go into `text/en.json` and its translations, next to `app.c`. The build turns them into `text.h`, and `text_in(os_language(), TEXT_TITLE)` gives the one to show. [translating.md](translating.md) describes the files.
+Texts in several languages go into `text/en.json` and its translations, next to `app.c`. The build turns them into `text.h`, and `text_in(os_language(), TEXT_TITLE)` gives the one to show. [translating.md](translating.md) describes the files. A count that can be a fraction is written `{{count, fraction}}` and passed as the text to show, such as `text_hours(os_language(), out, sizeof out, "1,5")`.
 
 ## Trying an app
 
@@ -124,7 +124,7 @@ stage_press(OS_KEY_ENTER, 0);
 CHECK(stage_picture("one"));
 ```
 
-The stage also plays: a stream answers 0.4 s after it is opened and plays until `stage_network(false)`, a file lasts 180 s, `stage_says` sets the name of the song and `stage_tracks` gives the list the app asked for.
+`stage_file_text` and `stage_file_bytes` give what the app wrote on the card. The stage also plays: a stream answers 0.4 s after it is opened and plays until `stage_network(false)`, a file lasts 180 s, `stage_says` sets the name of the song and `stage_tracks` gives the list the app asked for.
 
 `make build/host/app_<name>` builds the test in `apps/<name>/test.c`, and `make test` runs all of them. A new or changed picture goes to `build/pictures/`. If it is right, copy it to `apps/<name>/pictures/`.
 

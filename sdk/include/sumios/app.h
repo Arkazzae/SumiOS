@@ -4,7 +4,7 @@
 #include "sumios/key.h"
 #include "gfx/surface.h"
 
-enum { SUMIOS_API = 2 };
+enum { SUMIOS_API = 3 };
 
 /* The most an app can ask for. */
 enum { OS_MEMORY_MAX = 48 * 1024 };

@@ -90,6 +90,57 @@ static void test_card(void)
     stage_card_in(false);
     CHECK(!os_close(file) && os_error() == OS_NO_CARD);
     CHECK(!os_open("/z/b.txt", OS_READ) && os_error() == OS_NO_CARD);
+    stage_card_in(true);
+
+    size_t size = 1;
+    CHECK(!stage_file_bytes("/z", &size) && !stage_file_bytes("/none", &size) && size == 1);
+    const uint8_t bytes[] = {0, 255, 'a', 0};
+    stage_bytes("/z/bytes", bytes, sizeof bytes);
+    const uint8_t *got = stage_file_bytes("/z/bytes", &size);
+    CHECK(got && size == sizeof bytes && !memcmp(got, bytes, sizeof bytes));
+    stage_bytes("/z/bytes", NULL, 0);
+    CHECK(stage_file_bytes("/z/bytes", &size) && size == 0);
+}
+
+static void test_values(void)
+{
+    char text[8] = "";
+    stage_forget();
+    CHECK(os_save("a", "one", 4) && os_save("b", "two", 4));
+    os_forget("a");
+    os_forget("never");
+    CHECK_EQ(os_load("a", text, sizeof text), 0);
+    CHECK_EQ(os_load("b", text, sizeof text), 4);
+    CHECK(!strcmp(text, "two"));
+    CHECK(os_save("a", "new", 4));
+    CHECK_EQ(os_load("a", text, sizeof text), 4);
+    CHECK(!strcmp(text, "new"));
+    stage_values_full(true);
+    CHECK(!os_save("a", "full", 5));
+    CHECK_EQ(os_load("a", text, sizeof text), 4);
+    os_forget("a");
+    CHECK_EQ(os_load("a", text, sizeof text), 0);
+    stage_values_full(false);
+    stage_forget();
+}
+
+/* The zone follows Warsaw's summer time from what the clock says now. */
+static void test_zone(void)
+{
+    enum { WINTER = 1797516300 - 3600, SUMMER = 1784000000, MARCH_29 = 1774746000 };
+    stage_time(&(os_time_t){2026, 12, 17, 3, 14, 5, 0, 60});
+    CHECK_EQ(os_zone_offset(WINTER), 60);
+    CHECK_EQ(os_zone_offset(SUMMER), 120);
+    CHECK_EQ(os_zone_offset(MARCH_29 - 1), 60); /* Summer time starts at 1:00 UTC. */
+    CHECK_EQ(os_zone_offset(MARCH_29), 120);
+    CHECK_EQ(os_zone_offset(-1), 60);
+
+    /* A clock in New York in winter: still 5 hours behind now, an hour more in summer. */
+    stage_time(&(os_time_t){2026, 12, 17, 3, 8, 5, 0, -300});
+    CHECK_EQ(os_zone_offset(WINTER + 6 * 3600), -300);
+    CHECK_EQ(os_zone_offset(SUMMER), -240);
+    stage_time(NULL);
+    CHECK_EQ(os_zone_offset(SUMMER), 120);
 }
 
 /* Every function that apps are promised exists. */
@@ -118,5 +169,7 @@ int main(void)
     test_card();
     test_life();
     test_language();
+    test_values();
+    test_zone();
     TEST_END();
 }

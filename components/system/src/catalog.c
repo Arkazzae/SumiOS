@@ -128,27 +128,62 @@ uint32_t catalog_crc(uint32_t crc, const void *data, uint32_t size)
     return ~crc;
 }
 
-static uint32_t number(const char **s)
+/* The digits at *s without leading zeros, and how many there are. Moves past them. */
+static const char *digits(const char **s, size_t *n)
 {
-    uint32_t n = 0;
-    for (; **s >= '0' && **s <= '9'; (*s)++)
-        n = n * 10 + (uint32_t)(**s - '0');
-    return n;
+    while (**s == '0')
+        (*s)++;
+    const char *start = *s;
+    while (**s >= '0' && **s <= '9')
+        (*s)++;
+    *n = (size_t)(*s - start);
+    return start;
+}
+
+/* Compares the numbers at *a and *b, of any length, and moves past them. No digits is 0. */
+static int number(const char **a, const char **b)
+{
+    size_t m, n;
+    const char *x = digits(a, &m), *y = digits(b, &n);
+    if (m != n)
+        return m < n ? -1 : 1;
+    int c = memcmp(x, y, m);
+    return (c > 0) - (c < 0);
+}
+
+static bool core(char c)
+{
+    return (c >= '0' && c <= '9') || c == '.';
 }
 
 int catalog_compare(const char *a, const char *b)
 {
-    for (int part = 0; part < 3; part++) {
-        uint32_t x = number(&a), y = number(&b);
-        if (x != y)
-            return x < y ? -1 : 1;
+    /* Each turn moves past at least one character of a string that is still in its numbers. */
+    while (core(*a) || core(*b)) {
+        int c = number(&a, &b);
+        if (c)
+            return c;
         a += *a == '.';
         b += *b == '.';
     }
     /* A version with a suffix comes before the same one without. */
     if (!*a || !*b)
         return !*a - !*b;
-    return strcmp(a, b);
+    /* Then character by character, numbers by their value: alpha.9, alpha.10, beta, rc. */
+    for (;;) {
+        if (*a >= '0' && *a <= '9' && *b >= '0' && *b <= '9') {
+            int c = number(&a, &b);
+            if (c)
+                return c;
+            continue;
+        }
+        if (*a != *b)
+            return (unsigned char)*a < (unsigned char)*b ? -1 : 1;
+        if (!*a)
+            return 0;
+        a++;
+        b++;
+    }
 }
 
 int catalog_find(const catalog_t *c, const char *id)

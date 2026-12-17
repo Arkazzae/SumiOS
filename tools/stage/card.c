@@ -163,16 +163,25 @@ void stage_file(const char *path, const char *text)
     stage_bytes(path, text, strlen(text));
 }
 
-const char *stage_file_text(const char *path)
+const void *stage_file_bytes(const char *path, size_t *size)
 {
-    static char text[65536];
     const struct node *n = find(path);
     if (!n || n->folder)
         return NULL;
-    stage_require(n->size < sizeof text, "the file is too long to compare as text");
-    if (n->size)
-        memcpy(text, n->data, n->size);
-    text[n->size] = 0;
+    *size = n->size;
+    return n->data ? n->data : (const void *)"";
+}
+
+const char *stage_file_text(const char *path)
+{
+    static char text[65536];
+    size_t size;
+    const void *data = stage_file_bytes(path, &size);
+    if (!data)
+        return NULL;
+    stage_require(size < sizeof text, "the file is too long to compare as text");
+    memcpy(text, data, size);
+    text[size] = 0;
     return text;
 }
 

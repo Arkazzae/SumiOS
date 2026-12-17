@@ -258,6 +258,17 @@ const char *os_language(void)
     return language;
 }
 
+/* Warsaw's summer time, from the zone the clock was given, so that the two agree now. */
+int os_zone_offset(int64_t utc)
+{
+    enum { WARSAW = 0 };
+    os_time_t t;
+    if (!os_time(&t))
+        return os_city_offset(WARSAW, utc);
+    int64_t utc_now = (int64_t)stage_seconds() - t.zone * 60;
+    return t.zone + os_city_offset(WARSAW, utc) - os_city_offset(WARSAW, utc_now);
+}
+
 uint32_t stage_seconds(void)
 {
     os_time_t t;
@@ -329,6 +340,7 @@ static struct value {
     size_t size;
 } values[32];
 
+/* The saved value `name`, or an empty place for it. NULL when there is none and no place. */
 static struct value *value(const char *name)
 {
     size_t n = strlen(name);
@@ -340,24 +352,44 @@ static struct value *value(const char *name)
         if (!values[i].size && !empty)
             empty = &values[i];
     }
-    stage_require(empty, "too many saved values");
-    strcpy(empty->name, name);
+    if (empty)
+        strcpy(empty->name, name);
     return empty;
+}
+
+static bool full;
+
+void stage_values_full(bool is)
+{
+    full = is;
 }
 
 bool os_save(const char *name, const void *data, size_t size)
 {
     stage_require(size <= VALUE_MAX, "a value has at most 1024 bytes");
     struct value *v = value(name);
+    stage_require(v, "too many saved values");
+    if (full)
+        return false;
     memcpy(v->data, data, size);
     v->size = size;
     changes++;
     return true;
 }
 
+void os_forget(const char *name)
+{
+    struct value *v = value(name);
+    if (v)
+        v->size = 0;
+    changes++;
+}
+
 size_t os_load(const char *name, void *data, size_t size)
 {
     const struct value *v = value(name);
+    if (!v)
+        return 0;
     memcpy(data, v->data, v->size < size ? v->size : size);
     return v->size;
 }

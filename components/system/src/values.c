@@ -8,7 +8,14 @@
 #include "system/catalog.h"
 #include "system/services.h"
 
-enum { NAME = 16, VALUE_MAX = 1024 };
+enum {
+    NAME = 16,
+    VALUE_MAX = 1024,
+    ENTRY = 32, /* NVS stores in entries of 32 bytes, 126 to a page. */
+    /* Two pages stay free for the system's own settings and for what NVS leaves unused at the
+     * end of a page. */
+    RESERVE = 2 * 126,
+};
 
 /* Values waiting in the room, one after the other, each padded to 4 bytes. */
 typedef struct {
@@ -20,6 +27,7 @@ static const char PARTITION[] = "settings";
 static uint8_t *room;
 static uint32_t used;
 static char space[16]; /* "app-" and the CRC of the id: NVS allows 15 characters. */
+static bool lost;      /* A value did not fit when it was written. */
 
 static uint32_t length(const record_t *r)
 {
@@ -40,6 +48,7 @@ void values_start(uint8_t *where, const char *id)
 {
     room = where;
     used = 0;
+    lost = false;
     snprintf(space, sizeof space, "app-%08lx", (unsigned long)catalog_crc(0, id, strlen(id)));
 }
 
@@ -55,9 +64,12 @@ void values_flush(void)
         return;
     for (uint32_t at = 0; at < used; at += length((record_t *)(void *)(room + at))) {
         const record_t *r = (const record_t *)(const void *)(room + at);
-        nvs_set_blob(store, r->name, r + 1, r->size);
+        if (r->size)
+            lost |= nvs_set_blob(store, r->name, r + 1, r->size) != ESP_OK;
+        else
+            nvs_erase_key(store, r->name);
     }
-    nvs_commit(store);
+    lost |= nvs_commit(store) != ESP_OK;
     nvs_close(store);
     used = 0;
 }
@@ -68,11 +80,36 @@ static bool named(const char *name)
     return n && n < NAME;
 }
 
-bool os_save(const char *name, const void *data, size_t size)
+/* Entries a value takes at least: a header, its data and an index. One of size 0 is taken away. */
+static uint32_t entries(uint32_t size)
 {
-    if (!named(name) || size > VALUE_MAX)
+    return size ? (size + ENTRY - 1) / ENTRY + 2 : 0;
+}
+
+/* Whether the store has room for what waits, with `size` bytes in place of `name`. A value that was
+ * lost since the last call makes it say no once. */
+static bool fits(const char *name, size_t size)
+{
+    nvs_stats_t stats;
+    if (!size)
+        return true;
+    if (lost || nvs_get_stats(PARTITION, &stats) != ESP_OK) {
+        lost = false;
         return false;
-    app_hold();
+    }
+    uint32_t need = entries(size) + RESERVE;
+    for (uint32_t at = 0; at < used; at += length((record_t *)(void *)(room + at))) {
+        const record_t *r = (const record_t *)(const void *)(room + at);
+        if (strcmp(r->name, name))
+            need += entries(r->size);
+    }
+    return need <= stats.available_entries;
+}
+
+static bool keep(const char *name, const void *data, size_t size)
+{
+    if (!fits(name, size))
+        return false;
     record_t *old = find(name);
     if (old) {
         uint32_t at = (uint32_t)((uint8_t *)old - room), n = length(old);
@@ -83,15 +120,32 @@ bool os_save(const char *name, const void *data, size_t size)
     strcpy(r.name, name);
     if (used + length(&r) > VALUES_ROOM)
         values_flush();
-    if (used + length(&r) > VALUES_ROOM) {
-        app_release();
+    if (used + length(&r) > VALUES_ROOM)
         return false; /* The settings partition could not be opened. */
-    }
     memcpy(room + used, &r, sizeof r);
-    memcpy(room + used + sizeof r, data, size);
+    if (size)
+        memcpy(room + used + sizeof r, data, size);
     used += length(&r);
-    app_release();
     return true;
+}
+
+bool os_save(const char *name, const void *data, size_t size)
+{
+    if (!named(name) || size > VALUE_MAX)
+        return false;
+    app_hold();
+    bool kept = keep(name, data, size);
+    app_release();
+    return kept;
+}
+
+void os_forget(const char *name)
+{
+    if (!named(name))
+        return;
+    app_hold();
+    keep(name, NULL, 0);
+    app_release();
 }
 
 size_t os_load(const char *name, void *data, size_t size)

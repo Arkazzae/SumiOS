@@ -24,13 +24,15 @@ void stage_type(const char *text); /* One key per character, \n for Enter. Polis
 bool stage_picture(const char *name);
 
 /* The world around the app. At first it is 14:05 on Thursday, 17 December 2026, in Warsaw, and the
- * device lies flat on a table. NULL: the time is not known, the sensor does not answer. */
+ * device lies flat on a table. NULL: the time is not known, the sensor does not answer.
+ * os_zone_offset is the zone of `time` now and changes with Warsaw's summer time. */
 void stage_time(const os_time_t *time);
 void stage_tilt(const os_tilt_t *tilt);
 void stage_random(uint32_t seed);
 void stage_card_in(bool in);
 void stage_card_space(uint32_t free_kb);
 void stage_forget(void); /* Saved values, the card on the home screen and what plays. */
+void stage_values_full(bool full); /* While it is, os_save says false and keeps nothing. */
 
 /* The language os_language gives, such as "pl". At first "en". Not while an app is open. */
 void stage_language(const char *code);
@@ -53,6 +55,9 @@ const os_card_t *stage_home_card(void);        /* NULL when there is none. */
 unsigned stage_tone(void);  /* The last tone in Hz, 0 for none. Asking clears it. */
 unsigned stage_drawn(void); /* How often it has drawn since it opened. */
 bool stage_typing(void);
+/* The bytes of a file and their number, NULL when there is no such file. They stay until the file
+ * changes. */
+const void *stage_file_bytes(const char *path, size_t *size);
 
 /* For the simulator, which runs an app in real time and keeps the card and the saved values in
  * files. stage_run lets time pass until `until` and returns when the app draws next. */

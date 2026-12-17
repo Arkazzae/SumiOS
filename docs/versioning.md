@@ -37,6 +37,12 @@ The interface is one whole number. The system supports a range, from `api_min` t
 
 Every build compares `sdk/` with the last release, including the layout of structures and the values of constants, and fails if something was changed instead of added.
 
+| Interface | Since | Added |
+| --- | --- | --- |
+| 1 | 0.1.0-alpha.1 | |
+| 2 | 0.1.0-alpha.2 | Cities: `os_city_name`, `os_city_offset`, `os_city_find`. Sound that goes on: `os_play` to `os_stop` |
+| 3 | 0.1.0-alpha.3 | `os_forget`, `os_zone_offset`, `gfx_surface_dirty` |
+
 ## Settings
 
 A new version may add settings. It never changes the meaning of an old one and never deletes one, because the previous version has to be able to start again at any moment.

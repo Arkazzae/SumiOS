@@ -147,6 +147,17 @@ class Errors(Tool):
                    "pl.json: items_many is needed as well, for numbers such as 0, 5, 6, 7.")
         self.fails({"en.json": {"items_other": "{{count}} items"}}, "items_one is needed")
 
+    def test_fraction(self):
+        en = {"hours_one": "{{count, fraction}} hour", "hours_other": "{{count, fraction}} hours"}
+        self.fails({"en.json": en, "pl.json": {"hours_one": "{{count, fraction}} godzina",
+                                               "hours_few": "{{count, fraction}} godziny",
+                                               "hours_many": "{{count, fraction}} godzin"}},
+                   "pl.json: hours_other is needed as well, for numbers such as 1.5.")
+        self.fails({"en.json": en, "pl.json": {"hours_one": "{{count}} godzina"}},
+                   "hours_one: write {{count, fraction}}, as in English")
+        self.fails({"en.json": {"a": "{{count, fraction}}"}}, "a: {{count, fraction}} needs plural")
+        self.fails({"en.json": {"a": "{{x, fraction}}"}}, "only {{count, fraction}} can be")
+
     def test_unknown_rule(self):
         self.fails({"en.json": self.EN, "ja.json": {"items_other": "{{count}} 個"}},
                    "the plural forms of language ja are not known yet")
@@ -161,6 +172,7 @@ class Errors(Tool):
         self.fails({"pl.json": {}}, "en.json: there is no English text")
         self.fails({"en.json": {"count": "Count"}}, "count: the code uses this name")
         self.fails({"en.json": {"a": "{{size}}"}}, "the code uses the name {{size}}")
+        self.fails({"en.json": {"a": "{{written}}"}}, "the code uses the name {{written}}")
 
 
 class Output(Tool):
@@ -289,6 +301,39 @@ class Compiled(Tool):
         lines = run.stdout.splitlines()
         self.assertEqual([s[1:-1] for s in lines[:len(want)]], want)
         self.assertEqual(lines[len(want):], ["3 en cs pl"])
+
+    def test_fraction(self):
+        self.works({"en.json": {"hours_one": "{{count, fraction}} hour",
+                                "hours_other": "{{count, fraction}} hours"},
+                    "pl.json": {"hours_one": "{{count, fraction}} godzina",
+                                "hours_few": "{{count, fraction}} godziny",
+                                "hours_many": "{{count, fraction}} godzin",
+                                "hours_other": "{{count, fraction}} godziny"},
+                    "cs.json": {}})
+        (self.root / "main.c").write_text(r"""
+#include <stdio.h>
+#include "text.h"
+int main(void)
+{
+    static const char *const counts[] = {"1", "2", "5", "1,5", "0,5", "-1", "22", "112", "1.",
+                                         "1,0", "100000000000000000000000000000002"};
+    char pl[64], en[64], cs[16];
+    for (size_t i = 0; i < sizeof counts / sizeof *counts; i++)
+        printf("%s|%s|%s\n", text_hours("pl", pl, sizeof pl, counts[i]),
+               text_hours("en", en, sizeof en, counts[i]), text_hours("cs", cs, sizeof cs, "1.5"));
+    return 0;
+}
+""")
+        self.compile(self.made.name, "-o", "run", "main.c")
+        run = subprocess.run([str(self.root / "run")], capture_output=True, text=True)
+        self.assertEqual(run.returncode, 0, run.stderr)
+        pl = ["1 godzina", "2 godziny", "5 godzin", "1,5 godziny", "0,5 godziny", "-1 godzina",
+              "22 godziny", "112 godzin", "1. godzina", "1,0 godziny",
+              "100000000000000000000000000000002 godziny"]
+        en = ["1 hour", "2 hours", "5 hours", "1,5 hours", "0,5 hours", "-1 hour", "22 hours",
+              "112 hours", "1. hour", "1,0 hours", "100000000000000000000000000000002 hours"]
+        # Czech has not been translated, so it is English.
+        self.assertEqual(run.stdout.splitlines(), [f"{p}|{e}|1.5 hours" for p, e in zip(pl, en)])
 
     def test_cut_between_characters(self):
         self.works({"en.json": {"a": "{{s}}"}})

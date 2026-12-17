@@ -13,11 +13,11 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
-from device import OTADATA, ROOT, SLOT_B, build, claim, flash, log_until, start_next
+from device import OTADATA, ROOT, SLOT_B, build, claim, flash, log_until, partition, start_next
 
 BUILD = ROOT / "build" / "window"
-CRASH = 0x420000
-TOKEN = 0x7FF000  # last sector of apps
+CRASH = partition("crash")[0]
+TOKEN = sum(partition("apps")) - 0x1000  # last sector of apps
 RAM, RAM_SIZE = 0x3FCE5000, 0x4000
 CHECKS = ["pages", "window", "header", "strings", "table", "pointer", "global", "bss", "division",
           "memcpy", "calls", "time", "flash", "replace", "stop", "crash"]

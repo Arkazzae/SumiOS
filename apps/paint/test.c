@@ -241,17 +241,6 @@ static void night(void)
 
 /* --- Files --- */
 
-static const uint8_t *card_file(const char *path, size_t *size)
-{
-    int at = 0;
-    bool folder;
-    const void *data;
-    for (const char *name; (name = stage_card_next(&at, &folder, &data, size));)
-        if (!strcmp(name, path) && !folder)
-            return data;
-    return NULL;
-}
-
 static int files_in(const char *folder_path)
 {
     int at = 0, n = 0;
@@ -469,7 +458,7 @@ static void time_going_back(void)
     char path[PATH];
     size_t size = 0;
     drawing_path(path, p->name, NULL);
-    CHECK(card_file(path, &size) && size == BMP_SIZE);
+    CHECK(stage_file_bytes(path, &size) && size == BMP_SIZE);
     free(p);
 }
 
@@ -515,7 +504,7 @@ static void approved_screens(void)
     CHECK(stage_picture("gallery"));
     CHECK_EQ(files_in("/drawings"), 5);
     size_t size;
-    const uint8_t *saved = card_file("/drawings/Rysunek 5.bmp", &size);
+    const uint8_t *saved = stage_file_bytes("/drawings/Rysunek 5.bmp", &size);
     uint8_t head[BMP_HEADER];
     bmp_header(head);
     CHECK(saved && size == BMP_SIZE && !memcmp(saved, head, BMP_HEADER));
@@ -625,12 +614,12 @@ static void gallery(void)
     stage_open(&app_paint);
     stage_wait(200);
     to_gallery(-20);
-    CHECK(card_file("/drawings/Lost.bmp", &(size_t){0}));
-    CHECK(!card_file("/drawings/Lost.new", &(size_t){0}));
-    CHECK(!card_file("/drawings/Cut.new", &(size_t){0}));
-    CHECK(!card_file("/drawings/Postcard.new", &(size_t){0}));
-    CHECK(!card_file("/drawings/Blank.new", &(size_t){0}));
-    CHECK(card_file("/drawings/Other.new", &(size_t){0}));
+    CHECK(stage_file_bytes("/drawings/Lost.bmp", &(size_t){0}));
+    CHECK(!stage_file_bytes("/drawings/Lost.new", &(size_t){0}));
+    CHECK(!stage_file_bytes("/drawings/Cut.new", &(size_t){0}));
+    CHECK(!stage_file_bytes("/drawings/Postcard.new", &(size_t){0}));
+    CHECK(!stage_file_bytes("/drawings/Blank.new", &(size_t){0}));
+    CHECK(stage_file_bytes("/drawings/Other.new", &(size_t){0}));
     CHECK(!repair("Other.bmp"));
     CHECK(stage_picture("newest"));
 
@@ -642,13 +631,13 @@ static void gallery(void)
     CHECK(stage_picture("naming"));
     tap(OS_KEY_ENTER, 0);
     stage_wait(500);
-    CHECK(card_file("/drawings/Łódź nocą.bmp", &(size_t){0}));
-    CHECK(!card_file("/drawings/Newest.bmp", &(size_t){0}));
+    CHECK(stage_file_bytes("/drawings/Łódź nocą.bmp", &(size_t){0}));
+    CHECK(!stage_file_bytes("/drawings/Newest.bmp", &(size_t){0}));
     tap('r', 0);
     for (int i = 0; i < 9; i++)
         tap(OS_KEY_BACKSPACE, 0);
     stage_type("Lost\n");
-    CHECK(card_file("/drawings/Łódź nocą.bmp", &(size_t){0}));
+    CHECK(stage_file_bytes("/drawings/Łódź nocą.bmp", &(size_t){0}));
 
     /* Then the oldest files, by name: the long name, Empty, Lost, Photo, Postcard. */
     tap(OS_KEY_RIGHT, 0);
@@ -678,7 +667,7 @@ static void gallery(void)
     tap(OS_KEY_ENTER, 0);
     stage_wait(500);
     CHECK_EQ(files_in("/drawings"), count - 1);
-    CHECK(!card_file("/drawings/Postcard.bmp", &(size_t){0}));
+    CHECK(!stage_file_bytes("/drawings/Postcard.bmp", &(size_t){0}));
     tap(OS_KEY_ESC, 0);
     CHECK(!stage_is_open());
 }

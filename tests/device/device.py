@@ -13,8 +13,19 @@ from pathlib import Path
 import serial
 
 ROOT = Path(__file__).resolve().parents[2]
-SLOT_B = 0x220000
-OTADATA = 0x9000
+
+
+def partition(name):
+    """Offset and size of a partition in partitions.csv."""
+    for line in (ROOT / "partitions.csv").read_text().splitlines():
+        cells = [c.strip() for c in line.split(",")]
+        if cells[0] == name:
+            return int(cells[3], 0), int(cells[4], 0)
+    sys.exit(f"partitions.csv has no `{name}`")
+
+
+SLOT_B = partition("system_b")[0]
+OTADATA = partition("otadata")[0]
 
 # States of a slot. A new one is on trial once it has started.
 NEW, CONFIRMED = 0, 2

@@ -80,8 +80,9 @@ void catalog_forget(catalog_t *c, int i);
  * replaces. Returns the app, or -1 and why not. */
 int catalog_install(catalog_t *c, const void *package, uint32_t size, const char **why);
 
-/* Below 0 when version `a` is older than `b`. "1.10.0" is newer than "1.9.2", and "1.2.0-beta.1"
- * older than "1.2.0". */
+/* Below 0 when version `a` is older than `b`, for apps and the system. Numbers count by value, of
+ * any length: "1.10.0" is newer than "1.9.2" and "1.2" the same as "1.2.0". A suffix makes a
+ * version older: "1.2.0-alpha.9", "-alpha.10", "-beta.1", "-rc.1", then "1.2.0". */
 int catalog_compare(const char *a, const char *b);
 
 /* CRC-32, as zlib computes it. */

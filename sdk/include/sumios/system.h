@@ -44,14 +44,22 @@ const char *os_city_name(int city);
 /* Minutes ahead of UTC in the city at `utc`, in seconds since 1970, summer time included. */
 int os_city_offset(int city, int64_t utc);
 
+/* The same for the zone chosen in Settings. */
+int os_zone_offset(int64_t utc);
+
 /* The first city from `from` on whose name starts with `typed`, ignoring case and marks. The
  * English name counts too. -1 when there is none. */
 int os_city_find(const char *typed, int from);
 
 /* Small values that survive closing the app and turning the device off, such as a high score. Every
  * app has its own. Names have 1 to 15 characters, values up to 1024 bytes. Use the card for more.
- */
+ *
+ * False when the value is not kept: a wrong name or size, or the store is full. Values reach flash
+ * a moment later, and if one does not fit then, the next os_save says false and keeps nothing. */
 bool os_save(const char *name, const void *data, size_t size);
+
+/* Takes a saved value away, so that os_load finds none. */
+void os_forget(const char *name);
 
 /* Returns the size of the saved value, 0 if there is none. Copies at most `size` bytes. */
 size_t os_load(const char *name, void *data, size_t size);

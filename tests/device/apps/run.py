@@ -106,9 +106,12 @@ def bundle(out):
         packages.append(package)
         names[info["id"]] = packer.HEADER.unpack_from(package)[12].rstrip(b"\0").decode()
     moving = packages[-3]
-    # Level as 0.1.0-alpha.1 built it, for interface 1 with the shorter header, under another id.
+    # Level as 0.1.0-alpha.1 built it, for interface 1 with the shorter header, under another id,
+    # and as 0.1.0-alpha.2 built it, for interface 2, without its other names.
     packages.append((HERE / "older.app").read_bytes())
     names["older"] = "Older"
+    packages.append((HERE / "second.app").read_bytes())
+    names["second"] = "Second"
     packages += [variant(moving, "newer", "Newer", api=99),
                  variant(moving, "broken", "Broken", damage=True)]
     data = b"".join(struct.pack("<I", len(p)) + p + bytes(-len(p) % 4) for p in packages)
@@ -175,12 +178,14 @@ def moving(dev):
     fps = int(m[1]) * 1000 / int(m[2]) if m else 0
     result(fps > 55, "frames", f"{fps:.1f} full pictures per second from an app that moves")
     dev.send("cycles")
-    m = dev.expect(r"cycles system (\d+) app (\d+) direct (\d+)")
-    system, stub, direct = (int(m[1]), int(m[2]), int(m[3])) if m else (0, 0, 0)
+    m = dev.expect(r"cycles system (\d+) app (\d+) direct (\d+) .*after (\d+) opens (\d+) wrong")
+    system, stub, direct, opened, wrong = map(int, m.groups()) if m else (0, 0, 0, 0, 1)
     result(stub > 0, "stub",
            f"1000 calls of gfx_grey take {system} cycles in the system, {stub} from an app "
            f"through the stub and {direct} straight through the table: the stub costs "
            f"{(stub - direct) / 1000:.1f} cycles a call")
+    result(opened > CYCLES and not wrong, "values",
+           f"a value saved, then forgotten from flash, {opened} times with {wrong} wrong")
 
 
 def refusals(dev, installed):

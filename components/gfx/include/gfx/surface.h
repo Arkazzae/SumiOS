@@ -31,6 +31,9 @@ void gfx_surface_clip(gfx_surface_t *s, const gfx_rect_t *r);
 
 void gfx_surface_clean(gfx_surface_t *s);
 
+/* Marks columns x0 to x1, x1 not included, as changed, for pixels written without gfx. */
+void gfx_surface_dirty(gfx_surface_t *s, int x0, int x1);
+
 /* Fills the clip, ignoring alpha. */
 void gfx_clear(gfx_surface_t *s, uint16_t value);
 

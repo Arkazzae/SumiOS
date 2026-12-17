@@ -2,7 +2,7 @@
 # Name,     Type, SubType,  Offset,   Size
 otadata,    data, ota,      0x9000,   0x2000
 settings,   data, nvs,      0x10000,  0x10000
-system_a,   app,  ota_0,    0x20000,  0x200000
-system_b,   app,  ota_1,    0x220000, 0x200000
-crash,      data, coredump, 0x420000, 0x10000
-apps,       data, 0x40,     0x430000, 0x3D0000
+system_a,   app,  ota_0,    0x20000,  0x280000
+system_b,   app,  ota_1,    0x2A0000, 0x280000
+crash,      data, coredump, 0x520000, 0x10000
+apps,       data, 0x40,     0x530000, 0x2D0000

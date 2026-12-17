@@ -48,7 +48,7 @@ The device has no extra RAM. Espressif's figures minus the display leave 90 KB w
 2. Its stack and the memory for its state are allocated when it opens and returned when it closes.
 3. Calls into the system go through one table of functions. Where it is is written at a fixed address, so a system update can move everything else.
 
-These addresses are part of the app interface, so an installed app never has to be rebuilt or relocated. Flash is mapped in pages of 64 KB, which gives room for 30 to 60 apps.
+These addresses are part of the app interface, so an installed app never has to be rebuilt or relocated. Flash is mapped in pages of 64 KB, which gives room for 11 to 44 apps.
 
 We found no firmware that ships this on the ESP32-S3, so it was tested on the device before anything depends on it, with code at `0x43000000`, its constants at `0x3D000000` and 16 KB of global variables at a fixed place in RAM. Everything worked ([hardware.md](hardware.md#10-measured-on-a-device)): the test app uses its strings, constants and variables, calls the system and is called by it, and runs exactly as fast as the same code inside the system. A stuck app was stopped 50 times out of 50 without losing a byte of memory, and a crash names the line in the app.
 
@@ -65,7 +65,7 @@ The test is [`tests/device/window`](../tests/device/window). Three rules follow 
 **How it is built.** [`tools/apps/build.py`](../tools/apps/build.py) links an app for these addresses and writes a package: the header from [`sdk/package.h`](../sdk/package.h), the icon, the constants and the code, one image of at most four pages.
 
 - Each function of the system is a stub of four instructions in the app that jumps through the table. The packer checks every stub and every call. A call through it costs 34 to 36 cycles more than a direct one.
-- The whole `apps` partition stays mapped for reading, so the launcher reads names and icons straight from flash. That takes 61 of the cache's 512 page entries, and the code window 4 more. There is no list of installed apps: a package's first word is written last, so a cut-off install is never found, and of two versions of the same app the newer one stays.
+- The whole `apps` partition stays mapped for reading, so the launcher reads names and icons straight from flash. That takes 45 of the cache's 512 page entries, and the code window 4 more. There is no list of installed apps: a package's first word is written last, so a cut-off install is never found, and of two versions of the same app the newer one stays.
 - ESP-IDF refuses to map flash that is already mapped somewhere else. Opening an app therefore unmaps the read view, maps the window and maps the view again at the same address, marked as shared. It takes part of the 0.5 ms an app needs to start.
 - An app's memory is one block: its 65,280-byte screen layer, a 12 KB stack, 2 KB for values it saves and what it asks for. If that does not fit, a dialog says how much is missing. The block lies at the far end of the free memory: the few bytes the system allocates and keeps while an app is open would otherwise pile up behind it and cut the free memory in two. Saved values go to the settings partition when the app has been quiet for 100 ms, and when it closes.
 - `open`, `key` and `draw` may take 3 s, `close` 1 s. Then a dialog offers to wait or to close the app. An app that crashes restarts the device, and the system offers to reopen it. Which app was open survives the restart in RTC memory, with a checksum.
@@ -129,12 +129,14 @@ RAM is the scarcest thing on this device: 512 KB, with no way to add more. With 
 | --- | --- | --- |
 | Start choice | 8 KB | Which system starts, and whether it is on trial |
 | Settings | 64 KB | Key-value storage |
-| System A | 2 MB | One of them runs, the other receives updates |
-| System B | 2 MB | |
+| System A | 2.5 MB | One of them runs, the other receives updates |
+| System B | 2.5 MB | |
 | Crash log | 64 KB | Last crash |
-| Apps | 3.8 MB | Installed apps, 61 pages of 64 KB |
+| Apps | 2.8 MB | Installed apps, 45 pages of 64 KB, the last for the apps on the card |
 
-Two megabytes for the system is an assumption. The build fails when the system outgrows its slot.
+**Why 2.5 MB.** In 0.1.0-alpha.2 the system filled 72% of a 2 MB slot, and system updates and the store were still to come. 2.5 MB leaves it about 1 MB to grow, and the apps keep 44 pages, four times what the official apps take. The build fails when the system outgrows its slot.
+
+**The sizes are final** from 0.1.0-alpha.3, the first version that updates itself. An update writes only the other slot, never the table, because a cut-off write of the table would leave a device that does not start. A device with an older version is flashed in full once.
 
 ## System updates
 

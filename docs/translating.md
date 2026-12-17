@@ -40,7 +40,9 @@ A text that depends on a number has a form for each case, named with `_one`, `_f
 }
 ```
 
-`{{count}}` is the number. A form may leave it out, as in "One song". The tests say which forms your language needs and give numbers for each. Languages in Latin script used in Europe are known. For another one the rule goes into `RULES` in [`tools/text/make.py`](../tools/text/make.py).
+`{{count}}` is the number. A form may leave it out, as in "One song". The tests say which forms your language needs and give numbers for each.
+
+A number that can be a fraction is written `{{count, fraction}}`. A fraction takes the form `other`, so Polish has four forms there: `"hours_other": "{{count, fraction}} godziny"` is for "1,5 godziny". Languages in Latin script used in Europe are known. For another one the rule goes into `RULES` in [`tools/text/make.py`](../tools/text/make.py).
 
 ## What the checks say
 

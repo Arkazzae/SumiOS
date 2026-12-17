@@ -60,6 +60,11 @@ int os_city_offset(int city, int64_t utc)
     return city_offset(city, (int32_t)minutes);
 }
 
+int os_zone_offset(int64_t utc)
+{
+    return os_city_offset(settings_current()->city, utc);
+}
+
 int os_city_find(const char *typed, int from)
 {
     return typed ? city_find(os_language(), typed, from) : -1;
