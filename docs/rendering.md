@@ -54,12 +54,16 @@ An app may also supply its own buffer with a palette. The streamer expands it on
 
 The app layer must not change while it is being sent. That leaves about 3.6 ms of drawing per frame at 60 frames per second.
 
-| System transition | Drawing† | Sending |
+| On the device, whole screen drawn again | Drawing | Combining the layers |
 | --- | --- | --- |
-| Launcher carousel | 0.65 ms | 7.2 ms, only the rows it covers |
-| Icon growing into an app | 0.3 ms | 13.06 ms |
-| Scrolling list | 0.4 ms | 13.06 ms |
-| Fade to black | none | 13.06 ms, or none with the backlight |
+| Home | 0.53 ms | 1.4 ms |
+| Launcher, moving | 2.74 ms | 1.4 ms |
+| Search | 1.10 ms | 1.4 ms |
+| Settings | 1.63 ms | 1.4 ms |
+| Dialog over an app | 3.57 ms, once | 6.2 ms |
+| Home with two cards and a computed background | 0.50 ms | 7.8 ms |
+
+Layers are combined while the previous group is on the wire, so that work adds nothing to the 13.4 ms of a full frame as long as it stays below them. `python tests/device/bench/run.py <port>` repeats these measurements.
 
 An app that needs longer runs at 30 frames per second or uses its own buffer.
 
@@ -70,11 +74,12 @@ Everything exists in C first. Nothing has to be in assembly to be smooth, becaus
 | Loop | In C | In assembly | Decision |
 | --- | --- | --- | --- |
 | Turning rows into columns | 3.3 cycles per pixel | 0.47 | Done. Every pixel of every frame goes through it: 0.07 ms per frame instead of 0.45 |
-| White over colour | 8 on a usual screen, 20 when every pixel is covered† | 3.4† | Stays in C for now |
+| White over black | 10 on a settings screen | 3† | Stays in C for now |
+| White over colour | 23 when nearly every pixel is covered | 3.4† | Next, together with the background |
 | Expanding a palette | 6 | 2† | When an emulator needs it |
 | Filling | 1.1 | 0.2† | When fills take up a measured frame |
 | The computed background | 38 | 2 to 3† | First a better version in C |
-| Glyphs and edges | being measured | no gain, the runs are short† | Stays in C |
+| Glyphs | 1,100 per glyph on the white layer, 2,240 in colour | no gain, the runs are short† | Stays in C |
 | Mixing audio | 10 per sample | 1.5 | Stays in C, it is 0.4% of one core |
 
 White and dimming use weights in 1/64 and cut instead of rounding. That is what the vector unit can do in two multiplications, and the C version is defined to give the same result bit for bit.
