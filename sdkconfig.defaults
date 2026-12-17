@@ -82,3 +82,9 @@ CONFIG_BT_CTRL_BLE_MAX_ACT=2
 CONFIG_ESP_COEX_SW_COEXIST_ENABLE=y
 # Its code stays in flash, like everything else that can wait for the cache.
 CONFIG_BT_CTRL_RUN_IN_FLASH_ONLY=y
+
+# Music goes on while flash stands still. The sound chip's interrupt runs from internal RAM, or
+# after a stall it would hand back only the last of the buffers that played. A write keeps flash
+# still for at most 1 KB, 4 pages of about 0.6 ms, instead of 8 KB.
+CONFIG_I2S_ISR_IRAM_SAFE=y
+CONFIG_SPI_FLASH_WRITE_CHUNK_SIZE=1024

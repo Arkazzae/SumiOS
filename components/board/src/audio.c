@@ -11,8 +11,10 @@
 enum {
     ADDRESS = 0x18,
     TIMEOUT_MS = 20,
-    BUFFERS = 3,
-    BUFFER_FRAMES = 256, /* Three of them hold 17 ms. */
+    /* Five hold 29 ms. A block is due when one has played, so 23 ms must outlast an erase of 4 KB,
+     * which stands still for 16 ms, and a frame to decode. */
+    BUFFERS = 5,
+    BUFFER_FRAMES = 256,
     QUEUE_MS = BUFFERS * BUFFER_FRAMES * 1000 / AUDIO_RATE + 1,
     RESET_MS = 2,
     WAKE_MS = 20, /* The codec's own sequence, which keeps the output from jumping. */

@@ -15,7 +15,7 @@ enum { AUDIO_RATE = 44100 };
  * memory, and then the other calls must wait for one that succeeds. */
 bool audio_start(void);
 
-/* Queues `count` samples and waits while more than 17 ms are queued. */
+/* Queues `count` samples and waits while more than 29 ms are queued. */
 void audio_play(const int16_t *samples, size_t count);
 
 /* Lets the queue play out, fades to silence and switches the codec off. Takes about 60 ms. */

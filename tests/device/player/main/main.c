@@ -32,6 +32,7 @@
 #include "gfx/surface.h"
 #include "nvs.h"
 #include "radio/radio.h"
+#include "sdkconfig.h"
 #include "system/play.h"
 #include "system/services.h"
 
@@ -60,14 +61,16 @@ enum {
     APP = 65280 + 12 * 1024 + 2 * 1024, /* An open app's block without its own memory. */
     SECTOR = 0x1000,
     ERASE = 0x10000,
-    PAGE = 256, /* Written at a time, so that no write stands still for long. */
-    /* The chip's queue now, with 3 buffers of 256 samples, and with 5 and 10 of them. */
-    QUEUE_MS = 17,
-    QUEUE_4K_MS = 29,
-    QUEUE_64K_MS = 58,
+    PAGE = 256,    /* Written at a time, so that no write stands still for long. */
+    QUEUE_MS = 29, /* The chip's queue: 5 buffers of 256 samples, as in board/src/audio.c. */
 };
 
 #define PATTERN 0x5A5A5A5Au
+#ifdef CONFIG_I2S_ISR_IRAM_SAFE
+#define IRAM_SAFE 1
+#else
+#define IRAM_SAFE 0
+#endif
 #ifndef STREAMS
 #define STREAMS 0 /* 1 plays streams instead of files. */
 #endif
@@ -545,7 +548,9 @@ static void erase_times(void)
          (int)(worst[3] / 1000));
 }
 
-static void condition(const char *name, TaskFunction_t load, uint32_t arg, int core, int seconds)
+/* A condition that is not `judged` is only measured. */
+static void condition(const char *name, TaskFunction_t load, uint32_t arg, int core, int seconds,
+                      bool judged)
 {
     erases = 0;
     if (load) {
@@ -562,33 +567,35 @@ static void condition(const char *name, TaskFunction_t load, uint32_t arg, int c
         while (!loading)
             wait_ms(10);
     }
-    check(s.late == 0 && facts.state == OS_PLAYING, name,
-          "%" PRIu32 " late in %d s, %" PRIu32 " frames, mean %" PRIu32 " cycles, worst %" PRIu32
-          ", state %d, %" PRIu32 " erases",
-          s.late, seconds, s.frames, s.mean, s.worst, facts.state, erases);
+    char line[128];
+    snprintf(line, sizeof line,
+             "%" PRIu32 " late in %d s, %" PRIu32 " frames, mean %" PRIu32 " cycles, worst %" PRIu32
+             ", state %d, %" PRIu32 " erases",
+             s.late, seconds, s.frames, s.mean, s.worst, facts.state, erases);
+    if (judged)
+        check(s.late == 0 && facts.state == OS_PLAYING, name, "%s", line);
+    else
+        info(name, "%s", line);
 }
 
-/* With the chip's queue as it is, then with the queues that would outlast an erase of 4 KB and
- * one of 64 KB. Only the time is modelled: the chip's interrupt must also run while flash stands
- * still, which the sink cannot show. */
+/* With the chip's queue. Erases of 4 KB, which settings and saved values make, have to pass. One
+ * erase of 64 KB stands still longer than the queue lasts, so it is only measured. The sink models
+ * the time alone: that the chip's interrupt runs while flash stands still is checked apart. */
 static void late(const char *what)
 {
     info("late source", "%s", what);
+    check(IRAM_SAFE, "sound interrupt", "%s",
+          IRAM_SAFE ? "runs while flash stands still" : "stops while flash stands still");
     app = heap_caps_malloc(APP, CAPS);
-    condition("late idle", NULL, 0, 0, CONDITION_S);
-    condition("late drawing", draw_task, 0, 1, CONDITION_S);
-    condition("late settings", settings_task, 0, 0, CONDITION_S);
+    condition("late idle", NULL, 0, 0, CONDITION_S, true);
+    condition("late drawing", draw_task, 0, 1, CONDITION_S, true);
+    condition("late settings", settings_task, 0, 0, CONDITION_S, true);
     if (!tail_free()) {
         info("late erase", "left out: the end of the running slot holds something");
     } else {
         erase_times();
-        condition("late erase 4 KB", erase_task, SECTOR, 0, SHORTER_S);
-        play_silent(QUEUE_4K_MS);
-        condition("late settings, queue 29 ms", settings_task, 0, 0, SHORTER_S);
-        condition("late erase 4 KB, queue 29 ms", erase_task, SECTOR, 0, SHORTER_S);
-        play_silent(QUEUE_64K_MS);
-        condition("late erase 64 KB, queue 58 ms", erase_task, ERASE, 0, SHORTER_S);
-        play_silent(QUEUE_MS);
+        condition("late erase 4 KB", erase_task, SECTOR, 0, SHORTER_S, true);
+        condition("late erase 64 KB", erase_task, ERASE, 0, SHORTER_S, false);
     }
     heap_caps_free(app);
     app = NULL;

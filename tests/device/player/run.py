@@ -2,8 +2,8 @@
 times, through the app interface.
 
 Needs a device with SumiOS in slot A and the ESP-IDF environment:
-    python tests/device/player/run.py /dev/ttyACM0            files from the card, 11 minutes
-    python tests/device/player/run.py /dev/ttyACM0 streams    streams, 14 minutes
+    python tests/device/player/run.py /dev/ttyACM0            files from the card, 9 minutes
+    python tests/device/player/run.py /dev/ttyACM0 streams    streams, 12 minutes
 It overwrites slot B and leaves slot A running. The sound chip stays off. With a microSD card in, it
 writes only in /sumios-test, which must not exist before or must be one an earlier run left, and
 removes it again. Streams use the networks stored on the device. It erases the last 64 KB of slot B,
