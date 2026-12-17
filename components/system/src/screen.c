@@ -162,7 +162,11 @@ static void refuse(const os_package_t *p, run_start_t why)
         text_no_room_body(l, body, sizeof body, (int)((run_need(p) + 1023) / 1024),
                           (int)(heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL) / 1024));
     }
-    ESP_LOGW(TAG, "%s", title);
+    /* The log stays in English, whatever the screens speak. */
+    ESP_LOGW(TAG, "%s %s", p->name,
+             why == RUN_TOO_NEW   ? "needs a newer CardOS"
+             : why == RUN_TOO_OLD ? "needs an older CardOS"
+                                  : "does not fit");
     shell_refuse(&shell, &(ui_dialog_t){title, body, {text_in(l, TEXT_OK), NULL}, 0});
 }
 
@@ -321,8 +325,9 @@ static void stopped(void)
     reopen = catalog_find(apps_catalog(), id);
     if (reopen < 0)
         return;
-    text_stopped(l, title, sizeof title, catalog_name(catalog_app(apps_catalog(), reopen), l));
-    ESP_LOGW(TAG, "%s", title);
+    const os_package_t *p = catalog_app(apps_catalog(), reopen);
+    text_stopped(l, title, sizeof title, catalog_name(p, l));
+    ESP_LOGW(TAG, "%s stopped working", p->name);
     shell_refuse(&shell, &(ui_dialog_t){title,
                                         text_in(l, TEXT_STOPPED_BODY),
                                         {text_in(l, TEXT_CLOSE), text_in(l, TEXT_REOPEN)},

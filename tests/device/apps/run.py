@@ -105,6 +105,9 @@ def bundle(out):
         packages.append(package)
         names[info["id"]] = packer.HEADER.unpack_from(package)[12].rstrip(b"\0").decode()
     moving = packages[-3]
+    # Level as 0.1.0-alpha.1 built it, for interface 1 with the shorter header, under another id.
+    packages.append((HERE / "older.app").read_bytes())
+    names["older"] = "Older"
     packages += [variant(moving, "newer", "Newer", api=99),
                  variant(moving, "broken", "Broken", damage=True)]
     data = b"".join(struct.pack("<I", len(p)) + p + bytes(-len(p) % 4) for p in packages)
