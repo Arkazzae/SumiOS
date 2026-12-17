@@ -3,6 +3,7 @@
 #include <string.h>
 
 #include "gfx/color.h"
+#include "word.h"
 
 static inline int min(int a, int b)
 {
@@ -73,8 +74,15 @@ static void fill_rgb565(uint16_t *p, int n, uint16_t color)
         n--;
     }
     uint32_t pair = color | (uint32_t)color << 16;
+    for (; n >= 8; n -= 8, p += 8) {
+        gfx_word_t *w = (gfx_word_t *)(void *)p;
+        w[0] = pair;
+        w[1] = pair;
+        w[2] = pair;
+        w[3] = pair;
+    }
     for (; n >= 2; n -= 2, p += 2)
-        memcpy(__builtin_assume_aligned(p, 4), &pair, sizeof pair);
+        *(gfx_word_t *)(void *)p = pair;
     if (n)
         *p = color;
 }
@@ -86,11 +94,11 @@ static void blend_white4(uint8_t *row, int x, int n, const uint8_t *cover, gfx_i
         unsigned a = cover ? cover[i] : 255;
         if (!a)
             continue;
-        a = (a * ink.alpha + 127) / 255;
+        a = gfx_div255(a * ink.alpha + 127);
         unsigned shift = (x & 1) * 4;
         uint8_t *byte = row + (x >> 1);
         unsigned old = *byte >> shift & 15;
-        unsigned level = (old * (255 - a) + ink.value * a + 127) / 255;
+        unsigned level = gfx_div255(old * (255 - a) + ink.value * a + 127);
         *byte = (uint8_t)((*byte & 0xf0 >> shift) | level << shift);
     }
 }
@@ -101,7 +109,7 @@ static void blend_rgb565(uint16_t *p, int n, const uint8_t *cover, gfx_ink_t ink
         unsigned a = cover ? cover[i] : 255;
         if (!a)
             continue;
-        a = (a * ink.alpha + 127) / 255;
+        a = gfx_div255(a * ink.alpha + 127);
         p[i] = a == 255 ? ink.value : gfx_mix565(p[i], ink.value, (uint8_t)a);
     }
 }

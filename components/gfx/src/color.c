@@ -29,14 +29,3 @@ uint16_t gfx_grey(uint8_t level)
     uint8_t v = (uint8_t)((level & 15) * 17);
     return gfx_rgb(v, v, v);
 }
-
-uint16_t gfx_mix565(uint16_t a, uint16_t b, uint8_t t)
-{
-    /* Spread the channels over 32 bits so that one multiplication serves all three: green moves up and
-     * leaves five free bits above each channel. 255 becomes 32, the ends stay exact. */
-    uint32_t wide_a = (a | (uint32_t)a << 16) & 0x07e0f81f;
-    uint32_t wide_b = (b | (uint32_t)b << 16) & 0x07e0f81f;
-    uint32_t w = (t * 32u + 127) / 255;
-    uint32_t mixed = (wide_a * (32 - w) + wide_b * w + 0x02008010) >> 5 & 0x07e0f81f;
-    return (uint16_t)(mixed | mixed >> 16);
-}
