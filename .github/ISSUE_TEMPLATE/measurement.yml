@@ -1,0 +1,17 @@
+name: A measurement or a hardware fact
+description: Something you measured on a Cardputer ADV, or a mistake in the hardware notes
+labels: [hardware]
+body:
+  - type: textarea
+    id: result
+    attributes:
+      label: What did you find?
+    validations:
+      required: true
+  - type: textarea
+    id: method
+    attributes:
+      label: How do you know?
+      description: The code and tools you measured with, or the datasheet page.
+    validations:
+      required: true

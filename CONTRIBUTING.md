@@ -1,0 +1,52 @@
+# Contributing
+
+CardOS is young, so a good question or a measurement is worth as much as code.
+
+## What helps now
+
+- **A Cardputer ADV on your desk.** Several decisions wait for measurements on the real device. They are listed in [rendering.md](docs/rendering.md#to-measure-first) and in section 9 of [hardware.md](docs/hardware.md).
+- **Code for the current step.** The order of work is in [architecture.md](docs/architecture.md#order-of-work), and open tasks are in the [issues](../../issues).
+- **Corrections.** If a document is wrong, open an issue and say how you know.
+
+For anything larger than a fix, open an issue first. It is no fun to finish something and then hear that it does not fit.
+
+**Your own app does not have to be here.** It belongs in your repository, and the store will be able to add it: [apps.md](docs/apps.md). Official apps are a short list on purpose.
+
+## Building
+
+Drawing code and its tests run on a computer. You need `make` and a C compiler, nothing else.
+
+```sh
+make test
+```
+
+The firmware needs ESP-IDF. Its build will be described here as soon as it exists.
+
+## Code
+
+- C17, formatted with the `.clang-format` in the repository.
+- `components/gfx` and `components/ui` never include Espressif headers, so they build on a computer.
+- Nothing that draws, plays sound or handles input allocates memory while running.
+- Every assembly routine has a C version that gives the same result, and a test that compares them. Say what it gained, measured on the device.
+- A comment explains why, not what. The code already says what.
+- A fact about the hardware needs a source: a datasheet page, a file with a line number or your own measurement.
+- No new dependency without talking about it first.
+
+## Changes people can see
+
+The look is described in [design.md](docs/design.md). Screens are compared with approved pictures, so a changed pixel fails a test. If the change is intended, include the new picture.
+
+## Pull requests
+
+1. One change per pull request.
+2. Explain the problem, then the solution. Add a picture if it changes the screen.
+3. Say how you tested it, and on which device.
+4. If someone using CardOS would notice, add a line to the top of [CHANGELOG.md](CHANGELOG.md) in their words. "Songs no longer skip when Wi-Fi reconnects" is good, "fix ring buffer underrun" is not.
+
+Write commit messages as a short instruction, such as `Draw the battery outline`.
+
+## Being here
+
+Be kind, assume good intent and argue about the code. People who make others feel unwelcome will be asked to leave.
+
+By sending a change you agree that it is published under the [MIT licence](LICENSE) of this project.

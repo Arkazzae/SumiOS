@@ -113,5 +113,3 @@ Input comes from the keyboard controller's interrupt. A slow poll backs it up, b
 6. **Services.** microSD, settings, Wi-Fi, time, sleep.
 7. **First apps.** Files and Notes, installed from microSD as packages.
 8. **Store.** Sources on GitHub, installing and updating over Wi-Fi, system updates from releases.
-
-The repository can go public after step 7.

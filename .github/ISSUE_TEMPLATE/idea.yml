@@ -1,0 +1,16 @@
+name: An idea
+description: Something CardOS should do, or do better
+labels: [idea]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What are you trying to do?
+      description: Describe the situation, not the button. The button can be found together.
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: How could it work?
+      description: Optional. Sketches are welcome, 240 × 135 pixels is all there is.

@@ -1,0 +1,38 @@
+name: Something is wrong
+description: It crashes, looks broken or does not do what it should
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: Include what you expected instead. A photo of the screen helps a lot.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: How can I make it happen?
+      placeholder: |
+        1. Play a song
+        2. Press Esc twice
+        3. The clock disappears
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: CardOS version
+      description: In Settings, under About. Or the commit, if you built it yourself.
+    validations:
+      required: true
+  - type: dropdown
+    id: device
+    attributes:
+      label: Device
+      options:
+        - Cardputer ADV
+        - Simulator on a computer
+        - Something else
+    validations:
+      required: true
