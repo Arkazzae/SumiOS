@@ -58,6 +58,9 @@ uint32_t catalog_names_size(const os_package_t *p);
 /* The name in `language` from the names of a package, or NULL. */
 const char *catalog_name_in(const char *names, const char *language);
 
+/* What the app is called in `language`: its own name when the package has none for it. */
+const char *catalog_name(const os_package_t *p, const char *language);
+
 /* Gives the next `size` bytes of a package, or NULL if they cannot be read. */
 typedef const void *(*catalog_read_t)(void *from, uint32_t size);
 

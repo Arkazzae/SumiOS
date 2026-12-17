@@ -11,13 +11,18 @@ What changed, for people who use CardOS. Version numbers are explained in [docs/
 - Wi-Fi: up to eight networks, entered on the device. It turns on only when something needs it, and sets the clock once a day.
 - Pairing with a computer or a phone over Bluetooth, for apps that will type on it.
 - Settings for volume, when the screen goes dark, the time zone and the 12-hour clock, and a way to erase everything.
-- Three new apps: Metronome, Paint, and QR codes for links, Wi-Fi networks and contacts.
+- Four new apps: Calendar, Metronome, Paint, and QR codes for links, Wi-Fi networks and contacts. Calendar takes an event typed in one line, such as "dentist tomorrow 14:30", and keeps it in a file on the microSD card that other programs open.
 - Fishing, a game you play by swinging and leaning the device.
 - The calculator converts units.
 
 ### Changed
 
+- The launcher is sorted by name, with the games together in one tile, and apps have Polish names too.
 - The clock keeps the time of the whole world and shows yours. On a device that already had CardOS, choose the time zone and set the time once more.
+
+### Fixed
+
+- Notes keeps the only whole copy of a note when the card fails in the middle of a save.
 
 ## 0.1.0-alpha.1 (2026-12-17)
 

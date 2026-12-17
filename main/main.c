@@ -3,12 +3,13 @@
 #include "system/screen.h"
 #include "system/slots.h"
 
-/* An installed app. Its name is the same in every language, and no app is in a group yet. */
 static void app(int i, const char *language, shell_app_t *out)
 {
-    (void)language;
     const os_package_t *p = catalog_app(apps_catalog(), i);
-    *out = (shell_app_t){p->name, p->name, p->icon ? (const uint8_t *)p + p->icon : NULL, 0};
+    out->name = catalog_name(p, language);
+    out->english = p->name;
+    out->icon = p->icon ? (const uint8_t *)p + p->icon : NULL;
+    out->group = os_package_group(p) == OS_GROUP_GAMES ? SHELL_GAMES : 0;
 }
 
 void app_main(void)

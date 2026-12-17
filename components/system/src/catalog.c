@@ -109,6 +109,13 @@ const char *catalog_name_in(const char *names, const char *language)
     return NULL;
 }
 
+const char *catalog_name(const os_package_t *p, const char *language)
+{
+    uint32_t names = os_package_names(p);
+    const char *name = names ? catalog_name_in((const char *)p + names, language) : NULL;
+    return name ? name : p->name;
+}
+
 uint32_t catalog_crc(uint32_t crc, const void *data, uint32_t size)
 {
     const uint8_t *p = data;

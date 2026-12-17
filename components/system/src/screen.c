@@ -149,15 +149,15 @@ static void end(void)
 static void refuse(const os_package_t *p, run_start_t why)
 {
     static char title[64], body[112];
-    const char *l = stored.language;
+    const char *l = stored.language, *name = catalog_name(p, l);
     if (why == RUN_TOO_NEW) {
         snprintf(title, sizeof title, "%s", text_in(l, TEXT_TOO_NEW));
-        text_too_new_body(l, body, sizeof body, p->name);
+        text_too_new_body(l, body, sizeof body, name);
     } else if (why == RUN_TOO_OLD) {
         snprintf(title, sizeof title, "%s", text_in(l, TEXT_TOO_OLD));
-        text_too_old_body(l, body, sizeof body, p->name);
+        text_too_old_body(l, body, sizeof body, name);
     } else {
-        text_no_room(l, title, sizeof title, p->name);
+        text_no_room(l, title, sizeof title, name);
         text_no_room_body(l, body, sizeof body, (int)((run_need(p) + 1023) / 1024),
                           (int)(heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL) / 1024));
     }
@@ -188,7 +188,8 @@ static void open_app(int i, int64_t now)
         refuse(p, started);
         return;
     }
-    app = (front_t){.index = i, .name = p->name, .first = true, .draw_at = INT64_MAX};
+    app = (front_t){
+        .index = i, .name = catalog_name(p, stored.language), .first = true, .draw_at = INT64_MAX};
     app.chosen = now;
     app.started = (uint32_t)(esp_timer_get_time() - now);
     memset(white, 0, sizeof white);
@@ -316,7 +317,7 @@ static void stopped(void)
     reopen = catalog_find(apps_catalog(), id);
     if (reopen < 0)
         return;
-    text_stopped(l, title, sizeof title, catalog_app(apps_catalog(), reopen)->name);
+    text_stopped(l, title, sizeof title, catalog_name(catalog_app(apps_catalog(), reopen), l));
     ESP_LOGW(TAG, "%s", title);
     shell_refuse(&shell, &(ui_dialog_t){title,
                                         text_in(l, TEXT_STOPPED_BODY),

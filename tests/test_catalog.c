@@ -206,6 +206,8 @@ static void older(void)
     CHECK(!strcmp(catalog_name_in(names, "de"), "Name"));
     CHECK(!catalog_name_in(names, "fr"));
     CHECK(!catalog_name_in(names, "p"));
+    CHECK(!strcmp(catalog_name(found, "pl"), "Nazwa"));
+    CHECK(catalog_name(found, "fr") == found->name);
     CHECK_EQ(catalog_names_size(found), 18);
     CHECK_EQ(catalog_icon_size(found), 9);
 
@@ -217,6 +219,7 @@ static void older(void)
     CHECK_EQ(os_package_group(found), OS_GROUP_NONE);
     CHECK_EQ(os_package_names(found), 0);
     CHECK_EQ(catalog_names_size(found), 0);
+    CHECK(catalog_name(found, "pl") == found->name);
 
     memset(flash, 0xff, SIZE);
     catalog_t c = fresh();
