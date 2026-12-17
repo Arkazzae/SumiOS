@@ -11,7 +11,7 @@ What changed, for people who use CardOS. Version numbers are explained in [docs/
 - Wi-Fi: up to eight networks, entered on the device. It turns on only when something needs it, and sets the clock once a day.
 - Pairing with a computer or a phone over Bluetooth, for apps that will type on it.
 - Settings for volume, when the screen goes dark, the time zone and the 12-hour clock, and a way to erase everything.
-- Two new apps: Metronome, and QR codes for links, Wi-Fi networks and contacts.
+- Three new apps: Metronome, Paint, and QR codes for links, Wi-Fi networks and contacts.
 - The calculator converts units.
 
 ### Changed
