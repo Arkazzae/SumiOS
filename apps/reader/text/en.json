@@ -15,5 +15,6 @@
   "free_space": "Free some space on the card.",
   "broken": "This file cannot be read",
   "locked": "Locked by the shop",
-  "no_contents": "This book has no list of chapters."
+  "no_contents": "This book has no list of chapters.",
+  "incomplete": "Some parts of this book could not be read."
 }

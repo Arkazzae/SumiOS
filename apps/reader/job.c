@@ -9,6 +9,7 @@
 #include <string.h>
 
 #include "reader.h"
+#include "text.h"
 
 enum {
     OPEN,
@@ -56,6 +57,10 @@ bool writer_flush(writer_t *w)
 
 static void out(writer_t *w, uint8_t b)
 {
+    if (w->offset == TEXT_MAX) {
+        w->failed = true;
+        return;
+    }
     if (w->used == sizeof w->data)
         writer_flush(w);
     w->data[w->used++] = (char)b;
@@ -149,8 +154,10 @@ bool writer_end_paragraph(writer_t *w, uint8_t next_kind)
 void writer_mark(writer_t *w, uint8_t mark)
 {
     if (mark == BREAK) {
-        if (w->open)
+        if (w->open && w->broke != w->offset) {
             out(w, BREAK);
+            w->broke = w->offset;
+        }
         w->space = false;
         return;
     }
@@ -192,7 +199,8 @@ static void find(job_t *j, uint32_t a, uint32_t b, uint8_t then, bool locate)
 static void find_step(job_t *j)
 {
     zip_entry_t e;
-    for (int i = 0; i < ENTRIES_PER_STEP; i++) {
+    /* Names can be 64 KB long, so the bytes count as well. */
+    for (uint32_t i = 0, bytes = 0; i < ENTRIES_PER_STEP && bytes < STEP; i++, bytes += e.bytes) {
         flow_t f = zip_next(&j->zip, &j->z.in, &e);
         if (f == ENDED) {
             j->phase = j->then;
@@ -330,11 +338,21 @@ static void close_file(job_t *j, os_file_t **f)
     *f = NULL;
 }
 
+/* Said at the end of a book that is not all there. */
+static void say_incomplete(writer_t *w)
+{
+    writer_mark(w, CHAPTER);
+    for (const char *p = text_in(os_language(), TEXT_INCOMPLETE); *p; p++)
+        writer_byte(w, (uint8_t)*p);
+}
+
 /* One chapter of the book, or a piece of it. Returns false when the frame has had enough. */
 static bool chapter_step(job_t *j, uint32_t *budget)
 {
     if (!j->started) {
         if (j->spine_at == j->spine_count) {
+            if (j->incomplete && j->writer.offset)
+                say_incomplete(&j->writer);
             writer_end_paragraph(&j->writer, 0);
             if (!writer_flush(&j->writer))
                 fail(j, card_trouble());
@@ -349,6 +367,7 @@ static bool chapter_step(job_t *j, uint32_t *budget)
         uint16_t s = j->spine_at;
         if (!(j->t.book.found[s / 8] & 1 << s % 8) || !entry_start(j, j->t.book.spine[s])) {
             j->spine_at++; /* A chapter that is not there is left out. */
+            j->incomplete = true;
             return j->phase != STOPPED;
         }
         j->started = true;
@@ -365,6 +384,7 @@ static bool chapter_step(job_t *j, uint32_t *budget)
         return false;
     }
     if (f != GOES_ON) {
+        j->incomplete |= f == FAILED;
         epub_end(j, TEXT);
         if (j->trouble != FINE) {
             fail(j, j->trouble);
@@ -434,6 +454,10 @@ static void pages_step(job_t *j)
             j->t.pages.start = from;
             j->t.pages.length = (uint32_t)got;
             rel = j->at - from;
+        }
+        if (rel >= j->t.pages.length) {
+            read_failed(j); /* The text is shorter than what was written. */
+            return;
         }
         int count;
         uint8_t before = rel ? (uint8_t)j->t.pages.text[rel - 1] : 0;
@@ -587,6 +611,10 @@ static void unpack_step(job_t *j)
         j->started = true;
     }
     flow_t f = inflate_run(&j->z, STEP);
+    if (j->z.made > IMAGE_MAX) {
+        no_cover(j);
+        return;
+    }
     while (j->fed != j->z.made) {
         uint32_t at = j->fed & (WINDOW - 1), n = j->z.made - j->fed;
         if (n > WINDOW - at)
@@ -848,7 +876,9 @@ flow_t job_run(job_t *j)
         flow_t f = entry_step(j, 2 * STEP);
         if (j->phase == STOPPED)
             break;
-        if (f == FAILED) {
+        if (j->writer.failed) {
+            fail(j, card_trouble());
+        } else if (f == FAILED) {
             read_failed(j);
         } else if (f == ENDED && j->phase == SNIFF) {
             inflate_start(&j->z, j->file, 0, j->size, 0);
@@ -908,6 +938,11 @@ void job_stop(job_t *j)
         if (*files[i])
             os_close(*files[i]);
         *files[i] = NULL;
+    }
+    if (j->mode == JOB_FULL && (j->trouble != FINE || j->info.stage != STAGE_READY)) {
+        /* An unfinished text can be large, and it is made again anyway. */
+        remove_file(j, "text");
+        remove_file(j, "pages");
     }
     if ((j->trouble == BROKEN || j->trouble == LOCKED) && !j->card_failed) {
         /* Remembered, so that the shelf can say it without trying again. */

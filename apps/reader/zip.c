@@ -6,6 +6,7 @@
 #include "reader.h"
 
 enum { HEADER, STORED, CODES, DONE, BROKEN_ };
+enum { HEADER_COST = 256 };
 
 /* --- Input --- */
 
@@ -270,18 +271,21 @@ static bool block_header(inflate_t *z)
 
 flow_t inflate_run(inflate_t *z, uint32_t budget)
 {
-    uint32_t until = z->made + budget;
-    while (z->made < until) {
+    /* Each byte made costs one, and a block header as much as building its codes, so that a
+     * stream of empty blocks cannot hold a frame. */
+    int32_t left = (int32_t)budget;
+    while (left > 0) {
         if (z->in.failed)
             z->state = BROKEN_;
         if (z->copy) {
             uint32_t from = z->made - z->distance;
-            for (; z->copy && z->made < until; z->copy--)
+            for (; z->copy && left > 0; z->copy--, left--)
                 put(z, z->window[from++ & (WINDOW - 1)]);
             continue;
         }
         switch (z->state) {
         case HEADER:
+            left -= HEADER_COST;
             if (!block_header(z) || z->in.failed)
                 z->state = BROKEN_;
             break;
@@ -292,6 +296,7 @@ flow_t inflate_run(inflate_t *z, uint32_t budget)
             }
             put(z, z->count >= 8 ? (uint8_t)bits(z, 8) : input_byte(&z->in));
             z->stored--;
+            left--;
             break;
         case CODES: {
             int symbol = decode(z, z->lit_count, z->lit_symbol, z->lit_fast);
@@ -300,6 +305,7 @@ flow_t inflate_run(inflate_t *z, uint32_t budget)
                     z->state = BROKEN_;
                 else
                     put(z, (uint8_t)symbol);
+                left--;
                 break;
             }
             if (symbol == 256) {
@@ -406,6 +412,7 @@ flow_t zip_next(zip_t *zip, input_t *in, zip_entry_t *entry)
         hh = hash(&b, 1, hh);
     }
     entry->name_hash = hh;
+    entry->bytes = CENTRAL_SIZE + name + extra + comment;
     if (!input_skip(in, extra + comment) || in->failed)
         return FAILED;
     zip->next++;

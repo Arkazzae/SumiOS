@@ -501,7 +501,8 @@ static flow_t segment(jpeg_t *p, unsigned marker)
 static flow_t walk(jpeg_t *p)
 {
     input_t *in = &p->head;
-    for (int budget = WALK_PER_STEP; budget > 0; budget--) {
+    /* By bytes, so that a picture of nothing but tables also waits for the next frame. */
+    for (uint32_t stop = position(in) + WALK_PER_STEP; position(in) < stop;) {
         unsigned b = input_byte(in);
         if (in->failed)
             return FAILED;

@@ -16,5 +16,6 @@
   "free_space": "Zwolnij miejsce na karcie.",
   "broken": "Nie można odczytać pliku",
   "locked": "Zablokowana przez sklep",
-  "no_contents": "Ta książka nie ma spisu rozdziałów."
+  "no_contents": "Ta książka nie ma spisu rozdziałów.",
+  "incomplete": "Części tej książki nie udało się odczytać."
 }

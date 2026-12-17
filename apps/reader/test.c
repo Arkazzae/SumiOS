@@ -812,6 +812,7 @@ static void troubles(void)
     stage_press(OS_KEY_ENTER, 0);
     settle();
     CHECK(stage_picture("pl-card-full"));
+    CHECK(!cache_text("jezioro.epub", "text")); /* What was written of it does not stay. */
     stage_close();
 }
 
@@ -1583,6 +1584,243 @@ static void edge_cases(void)
     stage_close();
 }
 
+/* --- Books made to break the reader --- */
+
+/* Text between two places that holds nothing to see. */
+static bool only_marks(const char *text, size_t from, size_t to)
+{
+    for (size_t i = from; i < to; i++)
+        if ((uint8_t)text[i] >= 32)
+            return false;
+    return true;
+}
+
+/* Every page, laid out as draw_page lays it out, ends where the next one starts. */
+static void pages_agree(const char *name)
+{
+    info_t info = info_of(name);
+    const char *text = cache_text(name, "text");
+    char path[PATH_MAX_];
+    static uint32_t starts[4096];
+    if (info.stage != STAGE_READY || info.pages > 4096 || !text)
+        return;
+    cache_path(path, book_of(name), "pages");
+    os_file_t *f = os_open(path, OS_READ);
+    CHECK(f && os_read(f, starts, info.pages * 4u) == info.pages * 4u);
+    os_close(f);
+    for (uint32_t p = 0; p < info.pages; p++) {
+        uint32_t at = starts[p], next = p + 1 < info.pages ? starts[p + 1] : info.text_size;
+        size_t skip = at ? 1 : 0, n = info.text_size - at + skip;
+        line_t lines[LINES];
+        int count;
+        if (n > PAGE_AHEAD + 512)
+            n = PAGE_AHEAD + 512;
+        size_t end =
+            at + layout_page(text + at, n - skip, skip ? (uint8_t)text[at - 1] : 0, lines, &count);
+        CHECK(count > 0 && at < next);
+        CHECK(end <= next ? only_marks(text, end, next) : only_marks(text, next, end));
+    }
+}
+
+/* Pieces that parsers trip on. */
+static const char *const pieces[] = {
+    "<",
+    ">",
+    "/>",
+    "</",
+    "&",
+    "&#x",
+    "&#1114112;",
+    "&amp",
+    "]]>",
+    "<![CDATA[",
+    "<!--",
+    "-->",
+    "<?",
+    "<!DOCTYPE x [",
+    "]>",
+    "<head>",
+    "<script>",
+    "</script>",
+    "<h2 id=\"x\">",
+    "</h2>",
+    "<br/>",
+    "<p id='x'>",
+    "</p>",
+    "\"",
+    "=",
+    "#",
+    "../",
+    "%2F",
+    "\xFF",
+    "\xC3",
+    "\x0B",
+    "\x0C",
+    "<navPoint>",
+    "<text>",
+    "<content src=\"b.xhtml#x\"/>",
+    "<itemref idref=\"a\"/>",
+    "<a href=\"#\">",
+};
+
+static size_t mutate(char *t, size_t n, size_t size)
+{
+    size_t at = os_random() % (n + 1);
+    uint32_t kind = os_random() % 5;
+    if (kind == 0 && n)
+        t[os_random() % n] = (char)os_random(); /* Zeros too. */
+    else if (kind == 1)
+        n = at;
+    else if (kind == 2 && n) {
+        size_t cut = os_random() % (n - at + 1);
+        memmove(t + at, t + at + cut, n - at - cut);
+        n -= cut;
+    } else {
+        const char *p = pieces[os_random() % (sizeof pieces / sizeof *pieces)];
+        size_t len = strlen(p);
+        for (int times = kind == 4 ? 40 : 1; times-- && n + len <= size;) {
+            memmove(t + at + len, t + at, n - at);
+            memcpy(t + at, p, len);
+            n += len;
+        }
+    }
+    return n;
+}
+
+/* A book of five files, stored, with one of them changed `changes` times. Without b.xhtml when
+ * `missing`. */
+static void broken_book(const char *path, int target, int changes, bool missing)
+{
+    static char files[5][4096];
+    static const char *const names[] = {"META-INF/container.xml", "OEBPS/content.opf",
+                                        "OEBPS/toc.ncx", "OEBPS/a.xhtml", "OEBPS/b.xhtml"};
+    strcpy(files[0], container);
+    strcpy(files[1], "<package version=\"2.0\"><metadata><dc:title>Most</dc:title><dc:creator>Ola "
+                     "Kos</dc:creator></metadata><manifest><item id=\"a\" href=\"a.xhtml\" "
+                     "media-type=\"application/xhtml+xml\"/><item id=\"b\" href=\"b.xhtml\" "
+                     "media-type=\"application/xhtml+xml\"/><item id=\"ncx\" href=\"toc.ncx\" "
+                     "media-type=\"application/x-dtbncx+xml\"/></manifest><spine><itemref "
+                     "idref=\"a\"/><itemref idref=\"b\"/></spine></package>");
+    strcpy(files[2], ncx_two);
+    for (int i = 3; i < 5; i++) {
+        size_t n = (size_t)snprintf(files[i], sizeof files[i],
+                                    "<html><head><style>p{}</style></head><body><h1 id=\"x\">Most "
+                                    "%d</h1><p>Pod mostem p&#322;ynie <b>rzeka</b>.<br/>Dalej "
+                                    "&amp; dalej.</p>",
+                                    i);
+        for (int p = 0; p < 6; p++)
+            n += (size_t)snprintf(files[i] + n, sizeof files[i] - n,
+                                  "<p id=\"p%d\">Woda niesie liście i patyki, a most stoi.</p>", p);
+        strcpy(files[i] + n, "</body></html>");
+    }
+    size_t sizes[5];
+    for (int i = 0; i < 5; i++)
+        sizes[i] = strlen(files[i]);
+    for (int c = 0; c < changes; c++)
+        sizes[target] = mutate(files[target], sizes[target], sizeof files[target]);
+    zip_begin();
+    zip_add("mimetype", "application/epub+zip");
+    for (int i = 0; i < 5 - missing; i++)
+        zip_add_packed(names[i], files[i], sizes[i], NULL, 0);
+    zip_end(path);
+}
+
+static void hostile(void)
+{
+    fresh("en");
+    /* Files changed piece by piece, read whole, then every page as it is drawn. */
+    stage_random(23);
+    for (int round = 0; round < 200; round++) {
+        broken_book("/books/m.epub", (int)(os_random() % 5), 1 + (int)(os_random() % 12), false);
+        run_job("m.epub", round % 6 ? JOB_FULL : JOB_ABOUT);
+        pages_agree("m.epub");
+    }
+
+    /* A zero in the name of an element. */
+    static const char zeros[] = "<html><body><p>a<\0p>b</\0><x\0 id=\"\0\"/>c</p></body></html>";
+    zip_begin();
+    zip_add("META-INF/container.xml", container);
+    zip_add("OEBPS/content.opf",
+            "<package><manifest><item id=\"a\" href=\"a.xhtml\" "
+            "media-type=\"application/xhtml+xml\"/></manifest><spine><itemref idref=\"a\"/>"
+            "</spine></package>");
+    zip_add_packed("OEBPS/a.xhtml", zeros, sizeof zeros - 1, NULL, 0);
+    zip_end("/books/z.epub");
+    run_job("z.epub", JOB_FULL);
+    CHECK(cache_text("z.epub", "text") && strstr(cache_text("z.epub", "text"), "a\nbc\n"));
+
+    /* Line breaks in a row make one, and a chapter that is not there is said at the end. */
+    broken_book("/books/n.epub", 0, 0, true);
+    run_job("n.epub", JOB_FULL);
+    const char *text = cache_text("n.epub", "text");
+    CHECK(text && strstr(text, "rzeka.\x0B"
+                               "Dalej"));
+    CHECK(text && strstr(text, "Some parts of this book could not be read.\n"));
+    broken_book("/books/n.epub", 0, 0, false);
+    run_job("n.epub", JOB_FULL);
+    CHECK(!strstr(cache_text("n.epub", "text"), "Some parts"));
+
+    /* Empty blocks make nothing, yet each costs time: one call reads only some of them. */
+    static uint8_t empty[12500];
+    for (size_t i = 0; i < 10000; i++) {
+        size_t bit = i * 10 + 1; /* Not last, fixed codes, then the end of the block. */
+        empty[bit / 8] |= (uint8_t)(1 << bit % 8);
+    }
+    empty[sizeof empty - 2] = 0x03; /* The last block. */
+    stage_bytes("/p", empty, sizeof empty);
+    os_file_t *f = os_open("/p", OS_READ);
+    inflate_start(&job.z, f, 0, sizeof empty, 8);
+    CHECK_EQ(inflate_run(&job.z, STEP), GOES_ON);
+    CHECK(job.z.in.left > sizeof empty / 2);
+    int calls = 1;
+    while (inflate_run(&job.z, STEP) == GOES_ON)
+        calls++;
+    CHECK(calls > 100);
+    os_close(f);
+
+    /* A picture of nothing but tables is read a part per call. */
+    static uint8_t tables[3 * 65540];
+    size_t n = 0;
+    tables[n++] = 0xFF, tables[n++] = 0xD8;
+    for (int segment = 0; segment < 3; segment++) {
+        tables[n++] = 0xFF, tables[n++] = 0xC4, tables[n++] = 0xFF, tables[n++] = 0xF2;
+        for (int t = 0; t < 240; t++, n += 273) {
+            memset(tables + n, 0, 273);
+            tables[n] = (uint8_t)(t & 1);
+            tables[n + 8] = 255; /* 255 codes of 8 bits and one of 16. */
+            tables[n + 16] = 1;
+            for (int k = 0; k < 256; k++)
+                tables[n + 17 + k] = (uint8_t)k;
+        }
+    }
+    stage_bytes("/img", tables, n);
+    f = os_open("/img", OS_READ);
+    jpeg_start(&job.jpeg, f, (uint32_t)n, NULL);
+    CHECK_EQ(jpeg_step(&job.jpeg), GOES_ON);
+    CHECK_EQ(jpeg_step(&job.jpeg), GOES_ON);
+    os_close(f);
+
+    /* Text past TEXT_MAX ends the book as broken. */
+    writer_t w;
+    f = os_open("/w", OS_WRITE);
+    writer_start(&w, f);
+    w.offset = TEXT_MAX - 3;
+    writer_char(&w, 'a');
+    CHECK(!w.failed);
+    writer_char(&w, 0x17C);
+    CHECK(w.failed);
+    os_close(f);
+
+    /* "]]]>" ends a CDATA section. */
+    static const xml_calls_t calls_ = {collect_open, collect_close, collect_text};
+    static collected_t got;
+    xml_t x;
+    static const char cdata[] = "<p><![CDATA[a]]]>b</p>";
+    xml_start(&x, &calls_, &got, " ");
+    xml_feed(&x, (const uint8_t *)cdata, strlen(cdata));
+    CHECK(!strcmp(got.text, "<p>a]b</p>"));
+}
+
 int main(void)
 {
     make_png(lake_png, 2);
@@ -1597,6 +1835,7 @@ int main(void)
     moving();
     covers();
     edge_cases();
+    hostile();
     stage_close();
     TEST_END();
 }

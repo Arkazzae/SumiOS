@@ -213,16 +213,16 @@ static void opf_item(job_t *j, const xml_t *x)
 static void opf_itemref(job_t *j, const xml_t *x)
 {
     const char *idref = xml_attr(x, "idref"), *linear = xml_attr(x, "linear");
-    if (!idref || (linear && !strcmp(linear, "no")) || j->spine_count == SPINE_MAX ||
-        j->mode != JOB_FULL)
+    if (!idref || (linear && !strcmp(linear, "no")) || j->mode != JOB_FULL)
         return;
     uint32_t h = hash(idref, strlen(idref), HASH_START);
-    for (int i = 0; i < j->manifest_count; i++) {
+    for (int i = 0; i < j->manifest_count && j->spine_count < SPINE_MAX; i++) {
         if (j->t.manifest.id[i] == h) {
             j->t.manifest.spine[j->spine_count++] = j->t.manifest.path[i];
             return;
         }
     }
+    j->incomplete |= j->spine_count == SPINE_MAX || j->manifest_count == MANIFEST_MAX;
 }
 
 /* --- Text --- */

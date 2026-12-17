@@ -143,12 +143,13 @@ static char lower(uint8_t b)
     return (char)(b >= 'A' && b <= 'Z' ? b + 32 : b);
 }
 
-/* Adds to a name, dropping a prefix such as dc: and what does not fit. */
+/* Adds to a name, dropping a prefix such as dc:, what does not fit, and zeros, which would end the
+ * name early and leave it empty. */
 static void name_add(char *name, uint8_t *len, size_t size, uint8_t b)
 {
     if (b == ':') {
         *len = 0;
-    } else if (*len < size - 1) {
+    } else if (b && *len < size - 1) {
         name[(*len)++] = lower(b);
     }
     name[*len] = 0;
@@ -393,8 +394,8 @@ static void byte(xml_t *x, uint8_t b)
             x->state = ENTITY;
             x->in_value = true;
             x->entity_len = 0;
-        } else {
-            value_add(x, (const char *)&b, 1);
+        } else if (b) {
+            value_add(x, (const char *)&b, 1); /* A zero would split the value in two. */
         }
         break;
     case SLASH:
@@ -434,13 +435,12 @@ static void byte(xml_t *x, uint8_t b)
             x->run++;
         } else if (b == '>' && x->run == 8) {
             x->state = TEXT;
+        } else if (b == ']') {
+            text_out(x, "]", 1); /* "]]]>": the first one is text. */
         } else {
             text_out(x, "]]", (size_t)(x->run - 6));
             x->run = 6;
-            if (b == ']')
-                x->run++;
-            else
-                x->calls->text(x->job, b);
+            x->calls->text(x->job, b);
         }
         break;
     case DECLARATION:

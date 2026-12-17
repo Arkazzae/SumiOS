@@ -27,6 +27,10 @@ enum {
     PAGE_BYTES = 1536, /* A page never holds more, so that it fits the buffer of a page. */
     PAGE_AHEAD = PAGE_BYTES + 512,
     STEP = 4096, /* Bytes of text made per frame while a book is converted. */
+    /* A book whose text is longer is taken for a broken one: a few MB of ZIP can inflate to
+     * gigabytes, which would fill the card. The longest novels have a few MB. */
+    TEXT_MAX = 32 << 20,
+    IMAGE_MAX = 8 << 20, /* Bytes of a cover picture, for the same reason. */
 };
 
 /* The text of a converted book is UTF-8 with these marks. A paragraph ends with '\n' and may
@@ -99,6 +103,7 @@ typedef struct {
 
 typedef struct {
     uint32_t name_hash, local;
+    uint32_t bytes; /* Of its record in the directory. */
 } zip_entry_t;
 
 typedef struct {
@@ -175,11 +180,12 @@ typedef struct {
     uint32_t offset; /* Bytes written so far. */
     uint32_t start;  /* Of the paragraph that is open. */
     uint32_t code;   /* UTF-8 being decoded. */
+    uint32_t broke;  /* The offset after the last BREAK, so that breaks in a row make one. */
     uint16_t used;
     uint8_t kind;     /* Of the paragraph that starts next: 0, HEADING or FLUSH. */
     bool open, space; /* A paragraph has text; a space waits before the next character. */
     bool heading;     /* The open paragraph is a heading. */
-    bool failed;
+    bool failed;      /* The card failed, or the text grew past TEXT_MAX. */
     uint8_t need, heading_len;
     char heading_text[ENTRY_TITLE];
     char data[512];
@@ -209,6 +215,7 @@ typedef struct {
     uint32_t opf_hash, toc_hash, cover_hash, cover_id, link_path, link_frag;
     uint8_t toc_kind, cover_kind, capture, skip, skip_tag;
     bool in_metadata, in_toc, in_link, heading_taken, titled;
+    bool incomplete; /* A part of the book was left out, which the end of its text says. */
     /* TXT: its encoding and how wide its lines are. */
     bool bad;
     uint16_t line, longest, indent;
