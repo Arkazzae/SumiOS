@@ -2,7 +2,8 @@
 
 Needs a device with CardOS in slot A and the ESP-IDF environment:
     python tests/device/apps/run.py /dev/ttyACM0
-It overwrites slot B, the apps partition and the values the apps saved, and leaves slot A running.
+It overwrites slot B, the apps partition and the values the apps saved, marks the first start as
+done, and leaves slot A running.
 Install the official apps again afterwards: python tools/apps/build.py --flash <port>
 """
 

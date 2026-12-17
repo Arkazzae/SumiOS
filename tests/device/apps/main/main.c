@@ -15,6 +15,7 @@
 #include "esp_heap_caps.h"
 #include "gfx/color.h"
 #include "nvs.h"
+#include "nvs_flash.h"
 #include "system/apps.h"
 #include "system/screen.h"
 #include "system/slots.h"
@@ -47,6 +48,14 @@ static void app(int i, const char *language, shell_app_t *out)
 
 static void start(void)
 {
+    /* Past the first start, or the keys would go to its screens. */
+    nvs_handle_t store;
+    if (nvs_flash_init_partition("settings") == ESP_OK &&
+        nvs_open_from_partition("settings", "system", NVS_READWRITE, &store) == ESP_OK) {
+        nvs_set_u8(store, "done", 1);
+        nvs_commit(store);
+        nvs_close(store);
+    }
     static shell_config_t config;
     config = (shell_config_t){.app = app, .count = apps_catalog()->count, .version = "test"};
     screen_start(&config);
