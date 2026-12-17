@@ -55,8 +55,9 @@ static bool dark;
 /* The app in front. The screen task asks it for one call at a time and stays with the keys and
  * G0 meanwhile. */
 typedef struct {
-    int index; /* In the catalog, -1 when no app is open. */
-    const char *name;
+    int index;        /* In the catalog, -1 when no app is open. */
+    const char *name; /* In the language of the screens. The log keeps the English one. */
+    const char *english;
     run_call_t call;
     bool calling, leaving, asking, first;
     os_key_t key, keys[QUEUE]; /* The key of the call, and those that wait. */
@@ -128,7 +129,7 @@ static void ask(void)
                                {text_in(l, TEXT_WAIT), text_in(l, TEXT_CLOSE)},
                                1};
     app.asking = true;
-    ESP_LOGW(TAG, "%s does not answer", app.name);
+    ESP_LOGW(TAG, "%s does not answer", app.english);
     paint();
 }
 
@@ -136,8 +137,8 @@ static void end(void)
 {
     int64_t open_us = esp_timer_get_time() - app.chosen;
     run_end();
-    ESP_LOGI(TAG, "%s: closed, %lu pictures in %lld ms, heap %u free, largest block %u", app.name,
-             (unsigned long)app.frames, open_us / 1000,
+    ESP_LOGI(TAG, "%s: closed, %lu pictures in %lld ms, heap %u free, largest block %u",
+             app.english, (unsigned long)app.frames, open_us / 1000,
              heap_caps_get_free_size(MALLOC_CAP_INTERNAL),
              heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL));
     app.index = -1;
@@ -188,8 +189,11 @@ static void open_app(int i, int64_t now)
         refuse(p, started);
         return;
     }
-    app = (front_t){
-        .index = i, .name = catalog_name(p, stored.language), .first = true, .draw_at = INT64_MAX};
+    app = (front_t){.index = i,
+                    .name = catalog_name(p, stored.language),
+                    .english = p->name,
+                    .first = true,
+                    .draw_at = INT64_MAX};
     app.chosen = now;
     app.started = (uint32_t)(esp_timer_get_time() - now);
     memset(white, 0, sizeof white);
@@ -218,7 +222,7 @@ static void returned(int64_t now)
             send_app(x0, x1);
         app.frames++;
         if (app.first)
-            ESP_LOGI(TAG, "%s: started in %lu us, first picture %lld us after Enter", app.name,
+            ESP_LOGI(TAG, "%s: started in %lu us, first picture %lld us after Enter", app.english,
                      (unsigned long)app.started, esp_timer_get_time() - app.chosen);
         app.first = false;
         app.draw_at = run_next() - SEEN_US;
@@ -268,7 +272,7 @@ static void answer(os_key_t key, int64_t now)
     } else if (key.kind != OS_PRESS || (key.code != OS_KEY_ENTER && key.code != OS_KEY_ESC)) {
         return;
     } else if (key.code == OS_KEY_ENTER && app.dialog.selected) {
-        ESP_LOGW(TAG, "%s: stopped", app.name);
+        ESP_LOGW(TAG, "%s: stopped", app.english);
         end();
     } else {
         app.deadline = now + CALL_US;

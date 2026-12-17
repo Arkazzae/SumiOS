@@ -8,6 +8,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "board/audio.h"
 #include "driver/usb_serial_jtag.h"
 #include "driver/usb_serial_jtag_vfs.h"
 #include "esp_cpu.h"
@@ -37,9 +38,11 @@ static void install(void)
 
 static void app(int i, const char *language, shell_app_t *out)
 {
-    (void)language;
     const os_package_t *p = catalog_app(apps_catalog(), i);
-    *out = (shell_app_t){p->name, p->name, p->icon ? (const uint8_t *)p + p->icon : NULL, 0};
+    out->name = catalog_name(p, language);
+    out->english = p->name;
+    out->icon = p->icon ? (const uint8_t *)p + p->icon : NULL;
+    out->group = os_package_group(p) == OS_GROUP_GAMES ? SHELL_GAMES : 0;
 }
 
 static void start(void)
@@ -71,8 +74,15 @@ static void cycles(void)
 static void command(char *line)
 {
     static void *hog;
+    static bool quiet;
     unsigned code, held;
     if (sscanf(line, "p %u %u", &code, &held) == 2) {
+        /* The games and the metronome stay silent, whatever the settings say. Before the first
+         * key the screens have set the stored volume, and nothing has played, so only the level
+         * changes. */
+        if (!quiet)
+            audio_volume(0);
+        quiet = true;
         screen_key((os_key_t){(uint16_t)code, (uint8_t)held, OS_PRESS});
         screen_key((os_key_t){(uint16_t)code, (uint8_t)held, OS_RELEASE});
     } else if (!strcmp(line, "heap")) {
