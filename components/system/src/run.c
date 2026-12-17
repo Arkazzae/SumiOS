@@ -90,6 +90,22 @@ uint32_t run_need(const os_package_t *p)
     return FIXED + ((table_of(p)->memory + 15) & ~15u);
 }
 
+/* The far end of the largest free piece of memory. The system allocates a few bytes that it keeps
+ * while an app is open, for saved values above all. At the near end they would lie behind the app's
+ * block and cut the free memory in two once it is closed, until no large app fits any more. */
+static void *far_end(uint32_t size)
+{
+    enum { CAPS = MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT };
+    /* The heap finds only pieces larger than the size rounded up by as much as 1/32. */
+    uint32_t largest = heap_caps_get_largest_free_block(CAPS), room = size + size / 32 + 64;
+    void *near = largest > room ? heap_caps_malloc(largest, CAPS) : NULL;
+    if (near)
+        near = heap_caps_realloc(near, largest - room, CAPS);
+    void *block = heap_caps_aligned_alloc(16, size, CAPS);
+    heap_caps_free(near);
+    return block;
+}
+
 run_start_t run_start(int i)
 {
     const os_package_t *p = catalog_app(apps_catalog(), i);
@@ -100,7 +116,7 @@ run_start_t run_start(int i)
     uint32_t size = run_need(p);
     if (table_of(p)->memory > OS_MEMORY_MAX)
         return RUN_NO_MEMORY;
-    run.block = heap_caps_aligned_alloc(16, size, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+    run.block = far_end(size);
     if (!run.block)
         return RUN_NO_MEMORY;
     memset(run.block, 0, size);
