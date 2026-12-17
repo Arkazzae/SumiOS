@@ -31,6 +31,9 @@ $(BUILD)/%.o: %.c $(HEADERS)
 $(BUILD)/test_%: tests/test_%.c $(OBJECTS) $(HEADERS)
 	$(CC) $(CFLAGS) $(SAN) -o $@ $< $(OBJECTS) $(LDLIBS)
 
+$(BUILD)/test_stage: tests/test_stage.c $(STAGE) $(OBJECTS) $(HEADERS)
+	$(CC) $(CFLAGS) $(SAN) -DAPP_FOLDER='"tests"' -o $@ $(filter %.c,$^) $(OBJECTS) $(LDLIBS)
+
 # Keep the objects, so that a change to one app builds only that app.
 .SECONDARY: $(OBJECTS)
 

@@ -222,6 +222,19 @@ bool os_time(os_time_t *out)
     return true;
 }
 
+uint32_t stage_seconds(void)
+{
+    os_time_t t;
+    if (!os_time(&t))
+        return 0;
+    int days = t.day - 1;
+    for (int y = 1970; y < t.year; y++)
+        days += month_days(y, 2) + 337;
+    for (int m = 1; m < t.month; m++)
+        days += month_days(t.year, m);
+    return (uint32_t)days * 86400 + t.hour * 3600u + t.minute * 60u + t.second;
+}
+
 void os_tone(unsigned hz, unsigned ms)
 {
     (void)ms;

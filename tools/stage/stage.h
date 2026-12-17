@@ -30,9 +30,11 @@ void stage_tilt(const os_tilt_t *tilt);
 void stage_random(uint32_t seed);
 void stage_card_in(bool in);
 void stage_card_space(uint32_t free_kb);
-void stage_file(const char *path,
-                const char *text); /* Puts a file on the card, with its folders. */
-void stage_forget(void);           /* Saved values and the card on the home screen. */
+void stage_forget(void); /* Saved values and the card on the home screen. */
+
+/* Puts a file on the card, with its folders. Its date is the time on the stage. */
+void stage_file(const char *path, const char *text);
+void stage_bytes(const char *path, const void *data, size_t size);
 
 /* What the app did. */
 const char *stage_file_text(const char *path); /* NULL when there is no such file. */

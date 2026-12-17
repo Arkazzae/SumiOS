@@ -52,7 +52,7 @@ typedef struct {
     char name[OS_NAME_MAX + 1];
     bool folder;
     uint32_t size;
-    uint32_t changed; /* Seconds since 1970, 0 if not known. */
+    uint32_t changed; /* Seconds since 1970 on the clock of the device, 0 if not known. */
 } os_entry_t;
 
 /* Entries come in no particular order, without "." and "..". */

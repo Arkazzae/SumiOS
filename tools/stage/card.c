@@ -13,6 +13,7 @@ static struct node {
     bool folder;
     uint8_t *data;
     size_t size;
+    uint32_t changed;
 } nodes[NODES];
 
 struct os_file {
@@ -92,6 +93,7 @@ static struct node *add(const char *path, bool folder)
         if (!*nodes[i].path) {
             strcpy(nodes[i].path, path);
             nodes[i].folder = folder;
+            nodes[i].changed = stage_seconds();
             return &nodes[i];
         }
     }
@@ -105,6 +107,7 @@ static void empty(struct node *n)
     free(n->data);
     n->data = NULL;
     n->size = 0;
+    n->changed = stage_seconds();
 }
 
 static bool put(struct node *n, size_t at, const void *data, size_t size)
@@ -121,6 +124,7 @@ static bool put(struct node *n, size_t at, const void *data, size_t size)
     }
     if (size)
         memcpy(n->data + at, data, size);
+    n->changed = stage_seconds();
     return result(OS_OK);
 }
 
@@ -134,7 +138,7 @@ void stage_card_space(uint32_t free_kb)
     room = (uint64_t)free_kb * 1024;
 }
 
-void stage_file(const char *path, const char *text)
+void stage_bytes(const char *path, const void *data, size_t size)
 {
     char name[OS_PATH_MAX + 1] = "";
     usable(path);
@@ -148,12 +152,17 @@ void stage_file(const char *path, const char *text)
     struct node *n = find(path);
     n = n ? n : add(path, false);
     empty(n);
-    stage_require(put(n, 0, text, strlen(text)), "the card of the stage is full");
+    stage_require(put(n, 0, data, size), "the card of the stage is full");
+}
+
+void stage_file(const char *path, const char *text)
+{
+    stage_bytes(path, text, strlen(text));
 }
 
 const char *stage_file_text(const char *path)
 {
-    static char text[4096];
+    static char text[65536];
     const struct node *n = find(path);
     if (!n || n->folder)
         return NULL;
@@ -236,7 +245,7 @@ static void describe(const struct node *n, os_entry_t *entry)
     snprintf(entry->name, sizeof entry->name, "%s", strrchr(n->path, '/') + 1);
     entry->folder = n->folder;
     entry->size = (uint32_t)n->size;
-    entry->changed = 1797512700; /* Always the moment the stage starts with. */
+    entry->changed = n->changed;
 }
 
 os_folder_t *os_folder_open(const char *path)
