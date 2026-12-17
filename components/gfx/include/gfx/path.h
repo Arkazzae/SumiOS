@@ -1,4 +1,4 @@
-/* Outlines: lines, arcs, polygons and icons at any size. Drawing one takes up to 3.6 KB of stack. */
+/* Outlines: lines, arcs, polygons and icons at any size. Drawing one takes up to 4.9 KB of stack. */
 #pragma once
 
 #include "gfx/surface.h"

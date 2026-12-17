@@ -88,17 +88,39 @@ static void fill_rgb565(uint16_t *p, int n, uint16_t color)
 }
 
 /* Levels are rounded, so full coverage gives exactly the level of the ink. */
+static inline unsigned mix_level(unsigned old, unsigned value, unsigned a)
+{
+    return gfx_div255(old * (255 - a) + value * a + 127);
+}
+
+/* Every pixel under the same weight: each of the 16 levels has one result. */
+static void tint_white4(uint8_t *row, int x, int n, gfx_ink_t ink)
+{
+    uint8_t to[16];
+    for (unsigned i = 0; i < 16; i++)
+        to[i] = (uint8_t)mix_level(i, ink.value, ink.alpha);
+    uint8_t *p = row + (x >> 1);
+    if (x & 1) {
+        *p = (uint8_t)((*p & 0x0f) | to[*p >> 4] << 4);
+        p++;
+        n--;
+    }
+    for (uint8_t *end = p + (n >> 1); p < end; p++)
+        *p = (uint8_t)(to[*p & 15] | to[*p >> 4] << 4);
+    if (n & 1)
+        *p = (uint8_t)((*p & 0xf0) | to[*p & 15]);
+}
+
 static void blend_white4(uint8_t *row, int x, int n, const uint8_t *cover, gfx_ink_t ink)
 {
     for (int i = 0; i < n; i++, x++) {
-        unsigned a = cover ? cover[i] : 255;
+        unsigned a = cover[i];
         if (!a)
             continue;
         a = gfx_div255(a * ink.alpha + 127);
         unsigned shift = (x & 1) * 4;
         uint8_t *byte = row + (x >> 1);
-        unsigned old = *byte >> shift & 15;
-        unsigned level = gfx_div255(old * (255 - a) + ink.value * a + 127);
+        unsigned level = mix_level(*byte >> shift & 15, ink.value, a);
         *byte = (uint8_t)((*byte & 0xf0 >> shift) | level << shift);
     }
 }
@@ -138,6 +160,8 @@ void gfx_blend_row(gfx_surface_t *s, int x, int y, int n, const uint8_t *cover, 
     if (s->format == GFX_WHITE4) {
         if (solid)
             fill_white4(row, x0, n, ink.value & 15u);
+        else if (!cover)
+            tint_white4(row, x0, n, ink);
         else
             blend_white4(row, x0, n, cover, ink);
     } else {

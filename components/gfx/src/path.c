@@ -2,25 +2,33 @@
 
 #include <string.h>
 
+#include "gfx/color.h"
+
 /* Outlines are cut into straight lines and filled band by band. Every line adds the area it leaves
  * to its right to the cells it crosses, as differences along the row; summing a row from the left
  * gives the signed coverage, and its size, cut at one pixel, gives non-zero winding.
  *
- * Positions are in 1/256 px (gfx_fx_t), areas in 1/65536 px². The working memory, CELLS cells and
- * one row of coverage, is on the stack, so tasks can draw at the same time. The deepest call, a
- * polyline, needs about 3.6 KB of stack. */
+ * Positions are in 1/256 px (gfx_fx_t), areas in 1/65536 px². The working memory, CELLS cells, one
+ * row of coverage and KEPT points, is on the stack, so tasks can draw at the same time. The deepest
+ * call, a polyline, needs about 4.9 KB of stack. */
 
-enum { CELLS = 640, ROWS_MAX = 64 };
+enum { CELLS = 640, ROWS_MAX = 64, KEPT = 160 };
 
 #define TOLERANCE 26 /* How far a curve may be from its lines: 0.1 px. */
 #define BIG GFX_FX(4096) /* Larger icons are not drawn, larger radii and widths are cut. */
 #define LONG (1 << 15) /* Longer lines are cut first, so that nothing in line() overflows. */
 #define FAR (1 << 29)  /* Points are moved no further than this, about 2 million px. */
 
+/* The first band keeps the lines of the outline, so that the others need not work them out again.
+ * A contour starts after a point whose x is BREAK. */
+#define BREAK INT32_MIN
+
 typedef struct {
     int32_t *cell;
     int stride; /* Cells per row: one more than the band is wide. */
     int32_t left, right, top, bottom;
+    gfx_point_t *kept; /* NULL when the outline is not being kept. */
+    int count;         /* Points kept, or more than KEPT when they do not fit. */
 } band_t;
 
 static inline int32_t min(int32_t a, int32_t b)
@@ -198,6 +206,62 @@ static void blend(gfx_surface_t *s, int x, int y, const uint8_t *cover, int i, i
     gfx_blend_row(s, x + i, y, j - i, cover + i, ink);
 }
 
+/* `n` pixels of one coverage. */
+static void run(gfx_surface_t *s, int x, int y, int n, uint8_t c, gfx_ink_t ink)
+{
+    if (c) {
+        ink.alpha = (uint8_t)gfx_div255(c * ink.alpha + 127);
+        gfx_blend_row(s, x, y, n, NULL, ink);
+    }
+}
+
+/* One row of cells. The coverage changes only at cells that hold a difference, so it is the same
+ * from each of them to the next. Long runs are drawn whole, the pixels between them are blended
+ * one by one. A run is long from 4 pixels, or from 16 when nothing is drawn. Clears the row.
+ * Out of line, so that its loop does not share the large frame of fill(). */
+__attribute__((noinline)) static void row_out(gfx_surface_t *s, int x, int y, int32_t *row,
+                                              int w, uint8_t *cover, gfx_ink_t ink)
+{
+    int32_t sum = 0;
+    int start = 0, from = 0;
+    uint8_t c = 0;
+    for (int i = 0; i < w; i++) {
+        if (row[i]) {
+            if (i - from >= (c ? 4 : 16)) {
+                blend(s, x, y, cover, start, from, ink);
+                run(s, x + from, y, i - from, c, ink);
+                start = i;
+            }
+            sum += row[i];
+            row[i] = 0;
+            int32_t v = sum < 0 ? -sum : sum;
+            c = v >= 65536 ? 255 : (uint8_t)((v * 255 + 32768) >> 16);
+            from = i;
+        }
+        cover[i] = c;
+    }
+    row[w] = 0;
+    if (w - from >= (c ? 4 : 16)) {
+        blend(s, x, y, cover, start, from, ink);
+        run(s, x + from, y, w - from, c, ink);
+    } else {
+        blend(s, x, y, cover, start, w, ink);
+    }
+}
+
+static void replay(band_t *b, const gfx_point_t *p, int count)
+{
+    int32_t x = 0, y = 0;
+    for (const gfx_point_t *end = p + count; p < end; p++) {
+        if (p->x == BREAK)
+            p++;
+        else if (max(y, p->y) > b->top && min(y, p->y) < b->bottom)
+            line(b, x, y, p->x, p->y);
+        x = p->x;
+        y = p->y;
+    }
+}
+
 /* Draws one band after another. `outline` adds every line of the shape to the band. */
 typedef void outline_fn(band_t *b, const void *shape);
 
@@ -212,38 +276,26 @@ static void fill(gfx_surface_t *s, int32_t x0, int32_t y0, int32_t x1, int32_t y
 
     int32_t cell[CELLS];
     uint8_t cover[GFX_W];
+    gfx_point_t kept[KEPT];
+    int count = -1;
     memset(cell, 0, sizeof cell);
     for (int x = c0; x < c1; x += GFX_W) {
         int w = min(GFX_W, c1 - x);
         int rows = min(CELLS / (w + 1), ROWS_MAX);
         for (int y = r0; y < r1; y += rows) {
             int n = min(rows, r1 - y);
-            band_t b = {cell, w + 1, x * 256, (x + w) * 256, y * 256, (y + n) * 256};
-            outline(&b, shape);
-            for (int r = 0; r < n; r++) {
-                int32_t *row = cell + r * b.stride, sum = 0;
-                for (int i = 0; i < w; i++) {
-                    sum += row[i];
-                    row[i] = 0;
-                    int32_t v = sum < 0 ? -sum : sum;
-                    cover[i] = v >= 65536 ? 255 : (uint8_t)((v * 255 + 32768) >> 16);
-                }
-                row[w] = 0;
-                /* Long solid runs are filled, the rest is blended. */
-                int start = 0;
-                for (int i = 0; i < w;) {
-                    int j = i;
-                    while (j < w && cover[j] == 255)
-                        j++;
-                    if (j - i >= 4) {
-                        blend(s, x, y + r, cover, start, i, ink);
-                        gfx_blend_row(s, x + i, y + r, j - i, NULL, ink);
-                        start = j;
-                    }
-                    i = j + 1;
-                }
-                blend(s, x, y + r, cover, start, w, ink);
+            band_t b = {cell, w + 1, x * 256, (x + w) * 256, y * 256, (y + n) * 256, NULL, 0};
+            if (count < 0) {
+                b.kept = n < r1 - y || x + w < c1 ? kept : NULL;
+                outline(&b, shape);
+                count = b.count;
+            } else if (count > KEPT) {
+                outline(&b, shape);
+            } else {
+                replay(&b, kept, count);
             }
+            for (int r = 0; r < n; r++)
+                row_out(s, x, y + r, cell + r * b.stride, w, cover, ink);
         }
     }
 }
@@ -254,9 +306,26 @@ typedef struct {
     int32_t x, y, x0, y0;
 } pen_t;
 
+static void keep(band_t *b, int32_t x0, int32_t y0, int32_t x1, int32_t y1)
+{
+    gfx_point_t *k = b->kept;
+    if (b->count > KEPT - 3) {
+        b->kept = NULL;
+        b->count = KEPT + 1;
+        return;
+    }
+    if (!b->count || k[b->count - 1].x != x0 || k[b->count - 1].y != y0) {
+        k[b->count++] = (gfx_point_t){BREAK, 0};
+        k[b->count++] = (gfx_point_t){x0, y0};
+    }
+    k[b->count++] = (gfx_point_t){x1, y1};
+}
+
 static void to(pen_t *p, int32_t x, int32_t y)
 {
     line(p->band, p->x, p->y, x, y);
+    if (p->band->kept)
+        keep(p->band, p->x, p->y, x, y);
     p->x = x;
     p->y = y;
 }
@@ -278,8 +347,10 @@ static void quad(pen_t *p, int32_t x1, int32_t y1, int32_t x2, int32_t y2)
 {
     const band_t *b = p->band;
     int32_t x0 = p->x, y0 = p->y;
-    if (max(max(y0, y1), y2) <= b->top || min(min(y0, y1), y2) >= b->bottom ||
-        max(max(x0, x1), x2) <= b->left || min(min(x0, x1), x2) >= b->right) {
+    /* Outside the band the curve adds the same as a straight line. A kept outline serves every
+     * band. */
+    if (!b->kept && (max(max(y0, y1), y2) <= b->top || min(min(y0, y1), y2) >= b->bottom ||
+                     max(max(x0, x1), x2) <= b->left || min(min(x0, x1), x2) >= b->right)) {
         to(p, x2, y2);
         return;
     }

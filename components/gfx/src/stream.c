@@ -48,13 +48,9 @@ static void picture_column(const gfx_picture_t *p, int x, uint16_t *column)
     }
 }
 
-static void sheet_column(const gfx_round_t *shape, int x, uint16_t *column)
+static inline uint16_t dimmed(uint16_t p, unsigned amount)
 {
-    gfx_span_t s;
-    gfx_round_span(shape, x, &s);
-    int y0 = s.x0 < 0 ? 0 : s.x0, y1 = s.x1 > GFX_H ? GFX_H : s.x1;
-    for (int y = y0; y < y1; y++)
-        column[y] = gfx_scale565(column[y], 64 - (coverage(&s, y) + 2u) / 4);
+    return amount >= 64 ? 0 : gfx_scale565(p, 64 - amount);
 }
 
 static void dim(uint16_t *p, int count, unsigned amount)
@@ -67,23 +63,57 @@ static void dim(uint16_t *p, int count, unsigned amount)
         p[i] = gfx_scale565(p[i], 64 - amount);
 }
 
-/* Eight pixels of the system layer share a word, and most words are empty. */
+/* Where the sheet covers a pixel fully it is black, so the pixel is not dimmed first. */
+static void sheet_column(const gfx_round_t *shape, int x, uint16_t *column, unsigned amount)
+{
+    gfx_span_t s;
+    gfx_round_span(shape, x, &s);
+    int y0 = s.x0 < 0 ? 0 : s.x0 > GFX_H ? GFX_H : s.x0;
+    int y1 = s.x1 < y0 ? y0 : s.x1 > GFX_H ? GFX_H : s.x1;
+    if (amount) {
+        dim(column, y0, amount);
+        dim(column + y1, GFX_H - y1, amount);
+    }
+    for (int y = y0; y < y1; y++) {
+        unsigned keep = 64 - (coverage(&s, y) + 2u) / 4;
+        column[y] = keep ? gfx_scale565(dimmed(column[y], amount), keep) : 0;
+    }
+}
+
+static inline uint16_t white_over(uint16_t p, unsigned level)
+{
+    return level == 15 ? 0xffff : level ? gfx_white565(p, level) : p;
+}
+
+/* Eight pixels of the system layer share a word, and most words are empty. Two rows are done at
+ * once, so that each store fills two pixels of a column. The row after the last one is left
+ * alone or set to black. */
 static void white(const uint8_t *layer, int x, int n, uint16_t *out, bool over_black)
 {
     static const uint16_t grey[16] = {
         0x0000, 0x1082, 0x2104, 0x3186, 0x4208, 0x528a, 0x630c, 0x738e,
         0x8c71, 0x9cf3, 0xad75, 0xbdf7, 0xce79, 0xdefb, 0xef7d, 0xffff,
     };
+    enum { STRIDE = GFX_STRIDE_WHITE4(GFX_W) };
     const uint8_t *row = layer + x / 2;
-    for (int y = 0; y < GFX_H; y++, row += GFX_STRIDE_WHITE4(GFX_W)) {
+    for (int y = 0; y < GFX_H; y += 2, row += 2 * STRIDE) {
         for (int i = 0; i < n; i += 8) {
-            uint32_t word = *(const gfx_word_t *)(const void *)(row + i / 2);
-            for (uint16_t *p = out + i * GFX_ROWS + y; word; word >>= 4, p += GFX_ROWS) {
-                unsigned level = word & 15;
-                if (over_black || level == 15)
-                    *p = grey[level];
-                else if (level)
-                    *p = gfx_white565(*p, level);
+            uint32_t top = *(const gfx_word_t *)(const void *)(row + i / 2);
+            uint32_t bottom = 0;
+            if (y + 1 < GFX_H)
+                bottom = *(const gfx_word_t *)(const void *)(row + STRIDE + i / 2);
+            gfx_word_t *p = (gfx_word_t *)(void *)(out + i * GFX_ROWS + y);
+            for (; top | bottom; top >>= 4, bottom >>= 4, p += GFX_ROWS / 2) {
+                unsigned a = top & 15, b = bottom & 15;
+                if (over_black) {
+                    *p = grey[a] | (uint32_t)grey[b] << 16;
+                } else if ((a & b) == 15) {
+                    *p = 0xffffffff;
+                } else if (a | b) {
+                    uint32_t v = *p;
+                    *p = white_over((uint16_t)v, a) |
+                         (uint32_t)white_over((uint16_t)(v >> 16), b) << 16;
+                }
             }
         }
     }
@@ -113,12 +143,12 @@ void gfx_stream(const gfx_scene_t *scene, int x, int n, uint16_t *out)
             picture_column(p, i, out + (i - x) * GFX_ROWS);
         black = black && x0 >= x1;
     }
-    if (scene->dim && !black)
-        dim(out, n * GFX_ROWS, scene->dim);
     if (scene->sheet && !black) {
         gfx_round_t shape = turned(*scene->sheet);
         for (int i = 0; i < n; i++)
-            sheet_column(&shape, x + i, out + i * GFX_ROWS);
+            sheet_column(&shape, x + i, out + i * GFX_ROWS, scene->dim);
+    } else if (scene->dim && !black) {
+        dim(out, n * GFX_ROWS, scene->dim);
     }
     if (scene->white)
         white(scene->white, x, n, out, black);

@@ -13,7 +13,7 @@ enum { OS_MEMORY_MAX = 48 * 1024 };
 #define OS_NEVER INT64_MAX
 
 /* The system calls these functions one after another, never two at once. They have 12 KB of stack,
- * of which drawing needs up to 4.
+ * of which drawing needs up to 5.
  *
  * `app` is the app's memory, full of zeros when it opens. Everything that changes lives there: an
  * app has no global variables except constants. An app is closed when somebody leaves it, so it

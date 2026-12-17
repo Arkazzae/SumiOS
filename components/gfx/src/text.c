@@ -151,16 +151,37 @@ __attribute__((always_inline)) static inline void words(gfx_surface_t *s, const 
     }
 }
 
+/* As gfx_mix565 with t = 17 c, with what depends only on c and the ink worked out once. */
 static void rgb565(gfx_surface_t *s, const uint8_t *bits, int pitch, int x, int x0, int x1, int y0,
                    int y1, uint16_t ink)
 {
-    uint8_t *row = (uint8_t *)s->pixels + (size_t)y0 * s->stride;
+    uint32_t wide = (ink | (uint32_t)ink << 16) & 0x07e0f81f, part[16];
+    uint8_t keep[16];
+    for (unsigned c = 0; c < 16; c++) {
+        unsigned w = gfx_div255(c * 17 * 32 + 127);
+        keep[c] = (uint8_t)(32 - w);
+        part[c] = wide * w + 0x02008010;
+    }
+    int first = x0 - x, end = x1 - x;
+    uint8_t *row = (uint8_t *)s->pixels + (size_t)y0 * s->stride + x0 * 2;
     for (; y0 < y1; y0++, bits += pitch, row += s->stride) {
         uint16_t *p = (uint16_t *)(void *)row;
-        for (int i = x0; i < x1; i++) {
-            unsigned c = bits[(i - x) >> 1] >> ((i - x) & 1) * 4 & 15;
-            if (c)
-                p[i] = c == 15 ? ink : gfx_mix565(p[i], ink, (uint8_t)(c * 17));
+        /* Up to eight pixels from one word of the glyph, until the rest of the word is empty. */
+        for (int i = first; i < end;) {
+            uint32_t word = load(bits + (i >> 1)) >> (i & 1) * 4;
+            int stop = min(end, (i | 1) + 7);
+            for (; word && i < stop; i++, word >>= 4) {
+                unsigned c = word & 15;
+                uint16_t *q = p + (i - first);
+                if (c == 15) {
+                    *q = ink;
+                } else if (c) {
+                    uint32_t m = ((*q | (uint32_t)*q << 16) & 0x07e0f81f) * keep[c] + part[c];
+                    m = m >> 5 & 0x07e0f81f;
+                    *q = (uint16_t)(m | m >> 16);
+                }
+            }
+            i = stop;
         }
     }
 }
