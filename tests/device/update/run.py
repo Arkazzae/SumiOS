@@ -24,12 +24,13 @@ from cryptography.hazmat.primitives.asymmetric import ec
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
 sys.path.insert(0, str(HERE.parents[2] / "tools" / "release"))
-from device import OTADATA, ROOT, SLOT_B, build, claim, flash, log_until, start_next  # noqa: E402
+from device import (OTADATA, ROOT, SLOT_B, build, claim, flash, log_until, partition,  # noqa: E402
+                    start_next)
 from pack import BOARD, description  # noqa: E402
 from sign import signature, update_file  # noqa: E402
 
 BUILD = ROOT / "build" / "update"
-SLOT_A, SLOT_SIZE = 0x20000, 0x200000
+SLOT_A, SLOT_SIZE = partition("system_a")
 TEST_KEY = 2  # The number of the key a test build adds, after the daily and the spare one.
 NAME = 48  # Bytes for a file's name in the bundle installer reads from slot B.
 NOTES = "- A test update.\n"
