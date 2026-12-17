@@ -21,6 +21,259 @@ static size_t saved(char *tape)
     return size - 66;
 }
 
+/* The line as it is saved, after typing `keys` into an empty one. */
+static const char *line_after(const char *keys)
+{
+    static char value[1024];
+    stage_type(keys);
+    stage_close();
+    os_load("tape", value, sizeof value);
+    stage_open(&app_calculator);
+    if (value[1])
+        clear();
+    return value + 1;
+}
+
+/* The answer to `keys`, as + after it writes it into the line. */
+static const char *answer(const char *keys)
+{
+    static char text[80];
+    stage_type(keys);
+    stage_type("\n");
+    strcpy(text, line_after("+"));
+    if (*text)
+        text[strlen(text) - 1] = 0;
+    return text;
+}
+
+/* Says what came out when it is not what was wanted. */
+static bool same(const char *got, const char *want)
+{
+    if (strcmp(got, want))
+        printf("got %s, want %s\n", got, want);
+    return !strcmp(got, want);
+}
+
+/* Keys people press, a few at a time, in any order. */
+static void random_lines(void)
+{
+    static const unsigned keys[] = {
+        '0',        '1',       '2',         '5',          '9',        '.',
+        ',',        '+',       '-',         '*',          '/',        '^',
+        '%',        '(',       ')',         ' ',          'x',        'k',
+        'm',        'M',       'g',         'G',          'b',        'B',
+        'i',        'I',       'n',         'o',          't',        'a',
+        'C',        0x15B,     0x142,       0xF3,         0x119,      OS_KEY_BACKSPACE,
+        OS_KEY_TAB, OS_KEY_UP, OS_KEY_DOWN, OS_KEY_ENTER, OS_KEY_ESC,
+    };
+    const size_t count = sizeof keys / sizeof *keys;
+    stage_random(7);
+    for (int i = 0; i < 4000; i++) {
+        if (!stage_is_open())
+            stage_open(&app_calculator);
+        stage_press(keys[os_random() % count], 0);
+    }
+    /* Saved tapes from a stranger, cut anywhere, with words in them. */
+    stage_close();
+    for (int i = 0; i < 300; i++) {
+        char value[1024] = {1};
+        size_t size = 66 + os_random() % 40;
+        for (size_t j = 66; j < size; j++)
+            value[j] = os_random() % 4
+                           ? "0123456789.+-*/^%() kmMgiIntoC\xC3\xB3\xC5"[os_random() % 33]
+                           : 0;
+        for (size_t j = 1; j < 66; j++)
+            value[j] = os_random() % 3 ? "0123456789.+- km\xC3\xB3"[os_random() % 18] : 0;
+        os_save("tape", value, size);
+        stage_open(&app_calculator);
+        stage_type("1 mi\t");
+        stage_close();
+    }
+    stage_open(&app_calculator);
+}
+
+static void units(void)
+{
+    stage_forget();
+    stage_language("pl");
+    stage_open(&app_calculator);
+    /* A word that is not a unit yet, and the longest name after a result. */
+    stage_type("5 kilom\n");
+    CHECK(stage_picture("missing-unit-pl"));
+    clear();
+    stage_type("30 ml");
+    CHECK(stage_picture("fluid-ounces-pl"));
+    clear();
+    /* The result follows the line in a unit that suits the language. Tab lists the others. */
+    stage_type("103.33x1.23\n5 mil");
+    CHECK(stage_picture("mile-pl"));
+    stage_press(OS_KEY_TAB, 0);
+    CHECK(stage_picture("units-pl"));
+
+    /* The unit chosen in the list is the one for this kind from now on. */
+    stage_press(OS_KEY_DOWN, 0);
+    stage_press(OS_KEY_DOWN, 0);
+    stage_press(OS_KEY_ENTER, 0);
+    CHECK(stage_picture("yards-pl"));
+    stage_type("\n");
+    stage_close();
+    stage_open(&app_calculator);
+    CHECK(same(answer("2 km"), "2187.22659668 yd"));
+    /* The longest names, at the end of a list that moves along. */
+    stage_type("1 l");
+    stage_press(OS_KEY_TAB, 0);
+    for (int i = 0; i < 8; i++)
+        stage_press(OS_KEY_DOWN, 0);
+    CHECK(stage_picture("volume-pl"));
+    stage_press(OS_KEY_ESC, 0);
+    clear();
+    stage_close();
+
+    /* The tape keeps the unit of each result, so the line means the same later. */
+    char tape[1024];
+    const char lines[] = "103.33*1.23\0005 mil na yd\0002 km na yd\000";
+    CHECK_EQ(saved(tape), sizeof lines - 1);
+    CHECK(!memcmp(tape, lines, sizeof lines - 1));
+    stage_forget();
+    stage_language("en");
+    stage_open(&app_calculator);
+    stage_type("-500 F\n");
+    CHECK(stage_picture("absolute-zero"));
+    clear();
+
+    /* The number can be a whole calculation, and units add up. */
+    stage_type("5 ft 11 in");
+    CHECK(stage_picture("feet-inches"));
+    stage_press(OS_KEY_TAB, 0);
+    CHECK(stage_picture("length"));
+    stage_press(OS_KEY_ESC, 0);
+    CHECK(stage_picture("feet-inches"));
+    clear();
+    stage_type("(3+4)*2 km+3 mi");
+    CHECK(stage_picture("sum"));
+    clear();
+    stage_type("-40 C\n7 GB");
+    stage_press(OS_KEY_TAB, 0);
+    for (int i = 0; i < 6; i++)
+        stage_press(OS_KEY_DOWN, 0);
+    stage_press(OS_KEY_TAB, 0);
+    clear();
+
+    /* Factors that are exact by definition come out exact. */
+    CHECK(same(answer("5 mi to km"), "8.04672 km"));
+    CHECK(same(answer("5 mile in km"), "8.04672 km"));
+    CHECK(same(answer("2 mile na m"), "3218.688 m"));
+    CHECK(same(answer("1760 yd to mi"), "1 mi"));
+    CHECK(same(answer("16 oz to lb"), "1 lb"));
+    CHECK(same(answer("1 lb to g"), "453.59237 g"));
+    CHECK(same(answer("1 gal to l"), "3.785411784 l"));
+    CHECK(same(answer("128 floz to gal"), "1 gal"));
+    CHECK(same(answer("0 C to F"), "32"));
+    CHECK(same(answer("(-40) F to C"), "(-40)"));
+    CHECK(same(answer("100 C to K"), "373.15"));
+    CHECK(same(answer("0 K to F"), "(-459.67)"));
+    CHECK(same(answer("1 GiB to MB"), "1073.741824 MB"));
+    CHECK(same(answer("8 Mb to MB"), "1 MB"));
+    CHECK(same(answer("1 KB to b"), "8000 b"));
+    CHECK(same(answer("90 min to h"), "1.5 h"));
+    CHECK(same(answer("1 yr to d"), "365.25 d"));
+    CHECK(same(answer("180 deg to rad"), "3.14159265359 rad"));
+    CHECK(same(answer("1 turn to grad"), "400 grad"));
+    CHECK(same(answer("1 atm to hPa"), "1013.25 hPa"));
+    CHECK(same(answer("1 psi to Pa"), "6894.75729317 Pa"));
+    CHECK(same(answer("1 hp to W"), "745.699871582 W"));
+    CHECK(same(answer("1 KM to W"), "735.49875 W"));
+    CHECK(same(answer("1 kcal to kJ"), "4.184 kJ"));
+    CHECK(same(answer("1 kWh to MJ"), "3.6 MJ"));
+    CHECK(same(answer("1 acre to m2"), "4046.8564224 m²"));
+    CHECK(same(answer("1 ha to a"), "100 a"));
+    CHECK(same(answer("1 kn to km/h"), "1.852 km/h"));
+    CHECK(same(answer("1 mph to km/h"), "1.609344 km/h"));
+    CHECK(same(answer("36 km/h to m/s"), "10 m/s"));
+    CHECK(same(answer("1 m3 to l"), "1000 l"));
+
+    /* Without a target, the other system in a size that reads well. */
+    CHECK(same(answer("5 km"), "3.10685596119 mi"));
+    CHECK(same(answer("5 mi"), "8.04672 km"));
+    CHECK(same(answer("6 ft"), "1.8288 m"));
+    CHECK(same(answer("2 in"), "5.08 cm"));
+    /* Not in yards, decagrams, ares or gradians, unless somebody asks. */
+    CHECK(same(answer("1.8 m"), "5.90551181102 ft"));
+    CHECK(same(answer("1 lb"), "453.59237 g"));
+    CHECK(same(answer("1 acre"), "4046.8564224 m²"));
+    CHECK(same(answer("45 deg"), "0.785398163397 rad"));
+    CHECK(same(answer("100 yd"), "91.44 m"));
+    CHECK(same(answer("200 g"), "7.05479238992 oz"));
+    CHECK(same(answer("100 km/h"), "62.1371192237 mph"));
+    CHECK(same(answer("20 C"), "68"));
+    CHECK(same(answer("300 K"), "80.33"));
+    CHECK(same(answer("2 GB"), "1.86264514923 GiB"));
+    CHECK(same(answer("90 min"), "1.5 h"));
+    CHECK(same(answer("2 bar"), "29.007547546 psi"));
+    CHECK(same(answer("10 kn"), "11.5077944802 mph"));
+
+    /* Names in both languages and their forms, case where it does not matter. */
+    CHECK(same(answer("3 stopy to cale"), "36 in"));
+    CHECK(same(answer("1 milę na jardy"), "1760 yd"));
+    CHECK(same(answer("5 KILOMETRÓW to m"), "5000 m"));
+    CHECK(same(answer("5 Mb to kb"), "5000 kb"));
+    CHECK(same(answer("5 mb to kb"), "40000 kb"));
+    CHECK(same(answer("5 KM to W"), "3677.49375 W"));
+    CHECK(same(answer("5 Km to m"), "5000 m"));
+    CHECK(same(answer("5 km-500 m to m"), "4500 m"));
+    CHECK(same(answer("2 h 30 min to min"), "150 min"));
+
+    /* What can never become complete is not taken. */
+    CHECK(same(line_after("5k"), "5 k"));
+    CHECK(same(line_after("5 ft11"), "5 ft 11"));
+    CHECK(same(line_after("5 +3"), "5+3"));
+    CHECK(same(line_after("2x3"), "2*3"));
+    CHECK(same(line_after("5 km+3 kg"), "5 km+3 k"));
+    CHECK(same(line_after("5 km*"), "5 km"));
+    CHECK(same(line_after("20 C+"), "20 C"));
+    CHECK(same(line_after("5 km to kg"), "5 km to k"));
+    CHECK(same(line_after("5  km"), "5 km"));
+    CHECK(same(line_after("5 km\b\b"), "5"));
+    CHECK(same(line_after("5 stóp\b"), "5 stó"));
+    CHECK(same(line_after("inf"), ""));
+    CHECK(same(line_after("5 inf"), "5 in"));
+    CHECK(same(line_after("5 STÓP"), "5 STÓP"));
+    CHECK(same(answer("200 km+10% to km"), "220 km"));
+    CHECK(same(line_after("200 km+10% m"), "200 km+10% "));
+    stage_type("10^307 kg\t");
+    for (int i = 0; i < 8; i++)
+        stage_press(OS_KEY_DOWN, 0);
+    stage_press(OS_KEY_ESC, 0);
+    clear();
+
+    /* The unit of the answer goes on with plus and minus. */
+    CHECK(same(line_after("3 ft\n-1"), "91.44 cm-1"));
+    CHECK(same(line_after("3 ft\n*2"), "91.44*2"));
+    CHECK(same(line_after("20 C\n+1"), "68+1"));
+
+    /* A unit chosen in the list takes the place of one named in the line. */
+    stage_type("5 mi to km");
+    stage_press(OS_KEY_TAB, 0);
+    stage_press(OS_KEY_DOWN, 0);
+    stage_press(OS_KEY_ENTER, 0);
+    CHECK(same(answer(""), "8046.72 m"));
+
+    /* A broken choice of units means starting fresh. */
+    stage_close();
+    os_save("units", "\1\377\377\377\377\377\377\377\377\377\377\377\377", 13);
+    stage_open(&app_calculator);
+    CHECK(same(answer("5 km"), "3.10685596119 mi"));
+    /* A tape saved before there were units loads as it was. */
+    stage_close();
+    char old[66 + 8] = {1, '1', '0', '3', '.', '3', '3', '*', '1', '.', '2', '3'};
+    memcpy(old + 66, "1240/12", 8);
+    os_save("tape", old, sizeof old);
+    stage_open(&app_calculator);
+    CHECK(stage_picture("tape"));
+    random_lines();
+    stage_close();
+}
+
 int main(void)
 {
     stage_open(&app_calculator);
@@ -125,5 +378,7 @@ int main(void)
     os_save("tape", "\2", 1);
     stage_open(&app_calculator);
     CHECK(stage_picture("empty"));
+    stage_close();
+    units();
     TEST_END();
 }
