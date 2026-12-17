@@ -79,6 +79,20 @@ RAM is the scarcest thing on this device: 512 KB, with no way to add more. With 
 
 **What stays from the SDK.** Wi-Fi and Bluetooth, because the radio libraries are closed, and cryptography, because home-made cryptography is a security hole. Both are trimmed through configuration.
 
+## Radios
+
+**Both radios are off until something needs them.** The status bar shows an icon only while one is on. The switches in Settings say whether it may be used at all.
+
+**Nobody turns a radio on.** A part of the system or an app asks for what it wants, such as a file from the internet or a keyboard for a computer. The radio comes on with the first request and goes off 30 s after the last one, so that opening the store twice does not connect twice. Turning Wi-Fi on takes 5 ms and 28 KB, Bluetooth 12 ms and 55 KB, and all of it comes back ([measured](hardware.md#10-measured-on-a-device)). The wait is for the connection, not for the radio, so the device remembers the channel and the address of the last network and tries them before it scans.
+
+**Wi-Fi** is for the store, updates, the time and apps that fetch something. It knows up to eight networks and takes the strongest. Once a day, while the device is in use, it connects on its own to set the clock and to look for a system update. After the battery was empty the clock is unknown, so then it connects at the start.
+
+**Bluetooth** is for being a keyboard, a mouse or a remote for another device. The chip has Bluetooth LE only, so ordinary Bluetooth headphones and speakers cannot work. The radio is on while the app that uses it is open, and while pairing. Pairing needs the code from the screen, and up to four devices are remembered.
+
+**Passwords and keys are stored readable.** Encrypting them would need a permanent change to the chip, which CardOS never makes. Every app can read them, see [apps.md](apps.md).
+
+**Memory decides.** A radio starts only if its memory and a reserve are free. If not, the request fails and the app can say so. Nothing that is already running stops.
+
 ## Flash
 
 | Region | Size | Contents |

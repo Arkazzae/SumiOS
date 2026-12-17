@@ -49,7 +49,7 @@ Every file starts with its format number. An unknown number is refused with a me
 
 **Only the system updates itself. Apps never do.** An app has full access to the device, so a new version of somebody else's code is installed only when you choose it. The store shows which apps have one.
 
-1. Once a day, when Wi-Fi is already on, the device downloads `system.json` and its signature from the project's latest GitHub release. It is a plain download: no account and nothing sent about the device.
+1. Once a day, while it is in use and knows a Wi-Fi network, the device connects and downloads `system.json` and its signature from the project's latest GitHub release. It is a plain download: no account and nothing sent about the device.
 2. If there is a newer version, it is downloaded and written to the slot that is not running. Writing to flash stops the rest of the system for moments at a time, so this happens only while the screen is off or the update screen is open, and only with enough battery.
 3. The checksum is verified against the signed file. A download that fails is deleted.
 4. The new version starts the next time the device is turned on or restarted. It never interrupts what you are doing.

@@ -520,7 +520,7 @@ Notes:
 19. Stamp-S3A differences from the StampS3 v0.3.3 schematic.
 
 ### 9.5 Memory
-20. Actual free internal heap and largest DMA-capable block after boot, with and without Wi-Fi/BLE, for this firmware's configuration.
+20. Free heap with Wi-Fi connected and a secure download running. Without a connection: section 10.
 
 ## 10. Measured on a device
 
@@ -542,3 +542,10 @@ One Cardputer ADV, December 2026, ESP-IDF 6.1.1, SPI2 through the GPIO matrix, w
 | Erasing and writing flash while that app runs | It survives. Everything in flash stands still for 43 ms per erased 64 KB, 16 ms per 4 KB, 8 ms per 4 KB written |
 | New app in the same place | 281 of 1368 bytes still read as the old one through the data view until its cache is invalidated, then none |
 | Free heap after start, nothing running | 407 KB in 4 blocks, the largest 347 KB |
+| Wi-Fi and Bluetooth LE in the firmware, both off | 351 KB free, the largest block 288 KB |
+| The Bluetooth controller's code in flash instead of RAM | 16 KB more free RAM, 90 KB more flash |
+| Wi-Fi on, not connected | 28 KB. 33 ms the first time, then 5 ms. A scan of all channels takes 2.5 s |
+| Bluetooth LE on, waiting for a connection | 55 KB, 12 ms |
+| Both on | 260 KB free, the largest block 220 KB |
+| Both off again | All of it comes back, five times out of five |
+| Country in the beacon of a Wi-Fi router | Sent by 2 of 2 networks in reach |

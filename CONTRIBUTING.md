@@ -33,6 +33,7 @@ Some things can only be tested on a device:
 
 - `python tests/device/trial/run.py <port>` installs five updates, four of them broken, and checks that the previous system comes back.
 - `python tests/device/window/run.py <port>` runs an app straight from flash, then replaces it, stops it and lets it crash.
+- `python tests/device/radio/run.py <port>` measures what Wi-Fi and Bluetooth cost in memory and time.
 
 ## Code
 
