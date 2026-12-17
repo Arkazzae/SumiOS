@@ -288,6 +288,11 @@ def mute():
     return solid(_cone(), line((19.2, 11.6), (28, 20.4), width=3.4), line((28, 11.6), (19.2, 20.4), width=3.4))
 
 
+def battery():
+    shell = tile(1.8, 8.6, 27, 23.4, 4.6)
+    return solid(shell, tile(27.6, 13.2, 30.2, 18.8, 1.2, "ne")) + cut(tile(4.8, 11.6, 24, 20.4, 2.2)) + solid(box(6.8, 13.6, 16.4, 18.4))
+
+
 def install():
     head = line((7.6, 12.4), (16, 20.8), (24.4, 12.4), width=4)
     return solid(box(14, 3.4, 18, 18.6), head, box(5, 25, 27, 29))
@@ -346,7 +351,7 @@ ICONS = {
     "clock": clock, "weather": weather, "files": files, "music": music, "notes": notes, "snake": snake,
     "calculator": calculator, "terminal": terminal, "recorder": recorder, "remote": remote, "store": store,
     "settings": settings, "wifi": wifi, "wifi-2": lambda: wifi(2), "wifi-1": lambda: wifi(1),
-    "bluetooth": bluetooth, "lock": lock, "search": search, "sound": sound, "mute": mute, "install": install,
+    "battery": battery, "bluetooth": bluetooth, "lock": lock, "search": search, "sound": sound, "mute": mute, "install": install,
     "timer": timer, "play": play, "pause": pause, "next": following, "previous": previous, "file": file,
     "text": text, "send": send, "done": done, "moon": moon,
 }

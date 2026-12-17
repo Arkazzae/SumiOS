@@ -20,7 +20,7 @@ Drawing code, apps and their tests run on a computer. You need `make` and a C co
 make test
 ```
 
-The firmware needs [ESP-IDF 6.1.1](https://docs.espressif.com/projects/esp-idf/en/v6.1.1/esp32s3/get-started/). It shows its name and answers to keys, and logs over USB.
+The firmware needs [ESP-IDF 6.1.1](https://docs.espressif.com/projects/esp-idf/en/v6.1.1/esp32s3/get-started/). It has the home screen, the launcher, search and settings, but cannot open apps yet. It logs over USB.
 
 ```sh
 idf.py build

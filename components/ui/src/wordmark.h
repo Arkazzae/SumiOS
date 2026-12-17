@@ -12,3 +12,6 @@ typedef struct {
 
 extern const ui_letter_t ui_wordmark[UI_WORDMARK_LETTERS];
 extern const gfx_fx_t ui_wordmark_y, ui_wordmark_size; /* Centre and size of every square. */
+
+/* In white, where the boot screen has it. In boot.c. */
+void wordmark(gfx_surface_t *s);

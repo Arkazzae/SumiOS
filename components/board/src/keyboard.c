@@ -25,12 +25,19 @@ enum {
 
 static i2c_master_dev_handle_t chip;
 static SemaphoreHandle_t pending;
+static volatile bool woken;
 
 static void IRAM_ATTR wake(void *unused)
 {
     BaseType_t switch_task = pdFALSE;
     xSemaphoreGiveFromISR(pending, &switch_task);
     portYIELD_FROM_ISR(switch_task);
+}
+
+void IRAM_ATTR keyboard_wake(void)
+{
+    woken = true;
+    wake(NULL);
 }
 
 static esp_err_t put(uint8_t reg, uint8_t value)
@@ -80,6 +87,10 @@ bool keyboard_next(key_event_t *event, int ms)
         if (code)
             continue;
         put(INT_STAT, 0x01);
+        if (woken) {
+            woken = false;
+            return false;
+        }
         TickType_t spent = xTaskGetTickCount() - start;
         if (spent >= wait)
             return false;

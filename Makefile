@@ -4,13 +4,14 @@ CC      ?= cc
 BUILD   ?= build/host
 WARN    := -Wall -Wextra -Wshadow -Wstrict-prototypes -Wmissing-prototypes -Wpointer-arith -Werror
 CFLAGS  := -std=c17 -O2 -g $(WARN) \
-           -Icomponents/gfx/include -Icomponents/ui/include -Icomponents/board/include \
-           -Isdk/include -Itests -Itools
+           -Icomponents/gfx/include -Icomponents/ui/include -Icomponents/shell/include \
+           -Icomponents/board/include -Icomponents/system/include -Isdk/include -Itests -Itools
 SAN     := -fsanitize=address,undefined -fno-sanitize-recover=undefined
 LDLIBS  := -lm
 
 LIB     := $(wildcard components/gfx/src/*.c components/gfx/assets/*.c components/ui/src/*.c) \
-           components/board/src/sweep.c $(wildcard tools/common/*.c)
+           $(wildcard components/shell/src/*.c) components/board/src/sweep.c \
+           components/system/src/keymap.c $(wildcard tools/common/*.c)
 OBJECTS := $(LIB:%.c=$(BUILD)/%.o)
 STAGE   := $(wildcard tools/stage/*.c)
 TESTS   := $(patsubst tests/test_%.c,$(BUILD)/test_%,$(wildcard tests/test_*.c)) \

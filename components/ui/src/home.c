@@ -1,6 +1,7 @@
 #include "ui/home.h"
 
 #include "draw.h"
+#include "wordmark.h"
 
 enum { CARD_Y = 27, CARD_SIZE = 96, PEEK_GAP = 9 };
 
@@ -25,7 +26,10 @@ static void quiet(gfx_surface_t *s, const ui_home_t *home)
     gfx_style_t notice = ui_style(UI_FONT_VALUE_STRONG, UI_FOCUS, GFX_CENTER);
     clock.track = UI_TRACK_CLOCK;
     label(s, 120, 44 + y, home->date, 216, &date);
-    label(s, 120, 97 + y, home->time, 240, &clock);
+    if (home->time)
+        label(s, 120, 97 + y, home->time, 240, &clock);
+    else
+        wordmark(s);
     label(s, 120, 116, home->notice, 216, &notice);
 }
 

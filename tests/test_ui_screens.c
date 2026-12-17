@@ -1,17 +1,11 @@
-/* Every system screen, sent through gfx_stream and compared with its approved picture in
- * tests/screens. A missing or different picture is written to build/screens. If the change is
- * intended, copy it over the approved one. */
-#define _POSIX_C_SOURCE 200809L
-
+/* Every system screen against its approved picture. If a change is intended, copy the new picture
+ * from build/pictures over the old one. */
 #include <string.h>
-#include <sys/stat.h>
 
-#include "common/png.h"
-#include "gfx/stream.h"
-#include "test.h"
 #include "gfx/color.h"
 #include "gfx/path.h"
 #include "gfx/shape.h"
+#include "screen.h"
 #include "ui/boot.h"
 #include "ui/dialog.h"
 #include "ui/home.h"
@@ -20,7 +14,6 @@
 #include "ui/search.h"
 
 static uint8_t layer[GFX_STRIDE_WHITE4(GFX_W) * GFX_H];
-static _Alignas(16) uint16_t frame[GFX_W * GFX_ROWS];
 
 static gfx_surface_t blank(void)
 {
@@ -30,55 +23,10 @@ static gfx_surface_t blank(void)
     return s;
 }
 
-/* A channel of `bits` to 8 bits, rounded. */
-static uint8_t widen(unsigned v, unsigned bits)
+static void show(const char *name, gfx_scene_t scene)
 {
-    unsigned top = (1u << bits) - 1;
-    return (uint8_t)((v * 510 + top) / (2 * top));
-}
-
-static bool same_file(const char *path, const uint8_t *data, size_t size)
-{
-    FILE *f = fopen(path, "rb");
-    if (!f)
-        return false;
-    static uint8_t old[1 << 17];
-    size_t n = fread(old, 1, sizeof old, f);
-    fclose(f);
-    return n == size && !memcmp(old, data, size);
-}
-
-static void approve(const char *name, gfx_scene_t scene)
-{
-    static uint8_t rgb[GFX_W * GFX_H * 3];
     scene.white = layer;
-    for (int x = 0; x < GFX_W; x += GFX_STREAM_COLUMNS)
-        gfx_stream(&scene, x, GFX_STREAM_COLUMNS, frame + x * GFX_ROWS);
-    for (int y = 0; y < GFX_H; y++) {
-        for (int x = 0; x < GFX_W; x++) {
-            uint16_t p = frame[x * GFX_ROWS + y];
-            uint8_t *o = rgb + (y * GFX_W + x) * 3;
-            o[0] = widen(p >> 11, 5);
-            o[1] = widen(p >> 5 & 63, 6);
-            o[2] = widen(p & 31, 5);
-        }
-    }
-    size_t size;
-    uint8_t *png = png_encode(rgb, GFX_W, GFX_H, &size);
-    char path[64];
-    snprintf(path, sizeof path, "tests/screens/%s.png", name);
-    if (!same_file(path, png, size)) {
-        mkdir("build", 0777);
-        mkdir("build/screens", 0777);
-        snprintf(path, sizeof path, "build/screens/%s.png", name);
-        FILE *f = fopen(path, "wb");
-        CHECK(f && fwrite(png, 1, size, f) == size);
-        if (f)
-            fclose(f);
-        printf("%s differs from the approved picture, see %s\n", name, path);
-        test_failures++;
-    }
-    free(png);
+    approve(name, &scene);
 }
 
 static const ui_status_t bar = {"14:05", 3, 78}, plain = {NULL, 3, 78};
@@ -87,10 +35,10 @@ static void boot(void)
 {
     gfx_surface_t s = blank();
     ui_boot(&s, UI_FRAC(0.45));
-    approve("boot", (gfx_scene_t){0});
+    show("boot", (gfx_scene_t){0});
     s = blank();
     ui_boot(&s, 0);
-    approve("boot-start", (gfx_scene_t){0});
+    show("boot-start", (gfx_scene_t){0});
 }
 
 static void status(void)
@@ -106,7 +54,7 @@ static void status(void)
     for (size_t i = 0; i < sizeof cases / sizeof *cases; i++) {
         gfx_surface_t s = blank();
         ui_status(&s, &cases[i].status);
-        approve(cases[i].name, (gfx_scene_t){0});
+        show(cases[i].name, (gfx_scene_t){0});
     }
 }
 
@@ -138,7 +86,7 @@ static void home(const char *name, const ui_home_t *h)
     gfx_surface_t s = blank();
     ui_home(&s, h);
     ui_home_scene(h, pictures, &scene);
-    approve(name, scene);
+    show(name, scene);
 }
 
 static void homes(void)
@@ -158,8 +106,8 @@ static void homes(void)
     home("home-timer", &h);
     h.next = &timer;
     home("home-next", &h);
-    h = (ui_home_t){{"Thu 17 Dec", 2, 40}, "9:41", "Thursday, 17 December", "Ignored", &black, NULL,
-                    UI_ONE};
+    h = (ui_home_t){
+        {"Thu 17 Dec", 2, 40}, "9:41", "Thursday, 17 December", "Ignored", &black, NULL, UI_ONE};
     home("home-black", &h);
     /* Halfway still shows the nearer end. */
     h.live = UI_ONE / 2 - 1;
@@ -180,7 +128,7 @@ static void launcher(const char *name, const ui_app_t *list, int count, ui_frac_
     gfx_surface_t s = blank();
     ui_launcher(&s, &(ui_launcher_t){bar, list, count, position});
     if (name)
-        approve(name, (gfx_scene_t){0});
+        show(name, (gfx_scene_t){0});
 }
 
 static void launchers(void)
@@ -194,7 +142,7 @@ static void launchers(void)
                                      UI_FRAC(3.3) + 12 * 2000 * UI_ONE};
     for (size_t i = 0; i < sizeof same / sizeof *same; i++) {
         launcher(NULL, apps, 12, same[i]);
-        approve("launcher-between", (gfx_scene_t){0});
+        show("launcher-between", (gfx_scene_t){0});
     }
     launcher(NULL, apps, 12, INT32_MIN);
     launcher(NULL, apps, 12, INT32_MAX);
@@ -210,13 +158,13 @@ static void searches(void)
     };
     gfx_surface_t s = blank();
     ui_search(&s, &(ui_search_t){"mu", "sic", NULL, found, 4, 0});
-    approve("search", (gfx_scene_t){0});
+    show("search", (gfx_scene_t){0});
     s = blank();
     ui_search(&s, &(ui_search_t){"mussic", NULL, "No results. Did you mean:", found, 1, 0});
-    approve("search-none", (gfx_scene_t){0});
+    show("search-none", (gfx_scene_t){0});
     s = blank();
     ui_search(&s, &(ui_search_t){"", NULL, NULL, NULL, 0, 0});
-    approve("search-empty", (gfx_scene_t){0});
+    show("search-empty", (gfx_scene_t){0});
 }
 
 static const ui_row_t settings_rows[] = {
@@ -239,11 +187,11 @@ static void lists(void)
 {
     gfx_surface_t s;
     settings(&s, 0, 0);
-    approve("settings", (gfx_scene_t){0});
+    show("settings", (gfx_scene_t){0});
     settings(&s, 4, UI_FRAC(2.6));
-    approve("settings-scrolled", (gfx_scene_t){0});
+    show("settings-scrolled", (gfx_scene_t){0});
     settings(&s, 5, UI_FRAC(3));
-    approve("settings-switch", (gfx_scene_t){0});
+    show("settings-switch", (gfx_scene_t){0});
 
     /* Rows stay inside a clip the caller set, which comes back afterwards. */
     gfx_rect_t half = {0, 0, GFX_W, 80};
@@ -251,7 +199,7 @@ static void lists(void)
     gfx_surface_clip(&s, &half);
     ui_list(&s, &(ui_list_t){plain, "Settings", settings_rows, 7, 1, UI_FRAC(-0.5)});
     CHECK(!memcmp(&s.clip, &half, sizeof half));
-    approve("settings-clipped", (gfx_scene_t){0});
+    show("settings-clipped", (gfx_scene_t){0});
 }
 
 static const ui_dialog_t wifi_off = {
@@ -264,7 +212,7 @@ static void dialogs(void)
     settings(&s, 0, 0);
     gfx_rect(&s, 0, 0, GFX_W, GFX_H, (gfx_ink_t){UI_BACKGROUND, UI_DIM_ALPHA});
     ui_dialog(&s, &wifi_off);
-    approve("alert", (gfx_scene_t){0});
+    show("alert", (gfx_scene_t){0});
 
     /* Over an app the scene darkens it and cuts out the sheet. */
     static _Alignas(16) uint16_t app_pixels[GFX_W * GFX_ROWS];
@@ -278,7 +226,7 @@ static void dialogs(void)
     gfx_round_t sheet = ui_dialog_sheet(&stopped);
     s = blank();
     ui_dialog(&s, &stopped);
-    approve("stopped", (gfx_scene_t){.app = &app, .dim = UI_DIM, .sheet = &sheet});
+    show("stopped", (gfx_scene_t){.app = &app, .dim = UI_DIM, .sheet = &sheet});
 
     static const ui_dialog_t wordy = {
         "A title far too long to fit even the widest sheet",
@@ -292,7 +240,7 @@ static void dialogs(void)
     CHECK_EQ(sheet.h, GFX_FX(135));
     s = blank();
     ui_dialog(&s, &wordy);
-    approve("dialog-long", (gfx_scene_t){.app = &app, .dim = UI_DIM, .sheet = &sheet});
+    show("dialog-long", (gfx_scene_t){.app = &app, .dim = UI_DIM, .sheet = &sheet});
 }
 
 int main(void)

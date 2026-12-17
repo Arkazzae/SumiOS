@@ -67,8 +67,9 @@ void ui_dialog(gfx_surface_t *s, const ui_dialog_t *dialog)
     }
 
     /* The selected choice is white and 2 px larger on every side. */
-    int bw = (l.w - 28) / 2, by = l.y + l.h - 42;
-    for (int i = 0; i < 2; i++) {
+    int count = dialog->choices[1] ? 2 : 1;
+    int bw = (l.w - 12 - 8 * count) / count, by = l.y + l.h - 42;
+    for (int i = 0; i < count; i++) {
         bool on = i == dialog->selected;
         int bx = l.x + 10 + i * (bw + 8);
         unsigned ink = on ? UI_BACKGROUND : UI_FOCUS;

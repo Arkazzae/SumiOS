@@ -10,6 +10,8 @@
 #include "gfx/surface.h"
 #include "gfx/text.h"
 #include "gfx/types.h"
+#include "shell/shell.h"
+#include "system/keymap.h"
 #include "test.h"
 
 int main(void)

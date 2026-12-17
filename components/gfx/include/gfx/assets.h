@@ -22,6 +22,7 @@ extern const gfx_font_t gfx_font_clock_62;
 /* Atkinson Hyperlegible Mono 500 at 13 px for the terminal, 8 px per character. */
 extern const gfx_font_t gfx_font_mono_13;
 
+extern const gfx_icon_t gfx_icon_battery;
 extern const gfx_icon_t gfx_icon_bluetooth;
 extern const gfx_icon_t gfx_icon_calculator;
 extern const gfx_icon_t gfx_icon_clock;

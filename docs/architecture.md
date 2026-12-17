@@ -14,6 +14,7 @@ CardOS is written in C on ESP-IDF 6.1, Espressif's SDK. FreeRTOS, Wi-Fi, Bluetoo
 | `components/board/` | Drivers: panel, keyboard, audio, battery, microSD, infrared, motion sensor |
 | `components/gfx/` | Surfaces, drawing, text, layers and streaming; assembly for the hot loops |
 | `components/ui/` | System look: focus, lists, dialogs, text fields, motion |
+| `components/shell/` | Home, launcher, search and settings as one state machine, without the device |
 | `components/system/` | App lifecycle, input, settings, storage, network, power, updates |
 | `sdk/` | The app interface: the only headers an app may include |
 | `apps/<name>/` | One folder per official app |

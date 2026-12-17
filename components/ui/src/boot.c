@@ -3,12 +3,18 @@
 #include "draw.h"
 #include "wordmark.h"
 
-void ui_boot(gfx_surface_t *s, ui_frac_t progress)
+void wordmark(gfx_surface_t *s)
 {
     for (int i = 0; i < UI_WORDMARK_LETTERS; i++) {
         const ui_letter_t *l = &ui_wordmark[i];
-        gfx_icon(s, &l->outline, GFX_FX(120) + l->x, ui_wordmark_y, ui_wordmark_size, level(UI_FOCUS));
+        gfx_icon(s, &l->outline, GFX_FX(120) + l->x, ui_wordmark_y, ui_wordmark_size,
+                 level(UI_FOCUS));
     }
+}
+
+void ui_boot(gfx_surface_t *s, ui_frac_t progress)
+{
+    wordmark(s);
     int64_t done = (int64_t)GFX_FX(129) * min(max(progress, 0), UI_ONE) >> 16;
     box(s, GFX_FX(55.5), GFX_FX(93), GFX_FX(129), GFX_FX(4), GFX_FX(2), UI_SHEET);
     box(s, GFX_FX(55.5), GFX_FX(93), (gfx_fx_t)done, GFX_FX(4), GFX_FX(2), UI_FOCUS);

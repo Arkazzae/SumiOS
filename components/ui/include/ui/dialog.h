@@ -1,4 +1,4 @@
-/* A question in the middle of the screen, with two choices.
+/* A question in the middle of the screen, with one or two choices.
  *
  * Over an app, the scene darkens the app with `dim` = UI_DIM and cuts out the sheet with
  * `sheet` = ui_dialog_sheet(), so the app's pixels are never touched. Over a system screen there is
@@ -13,7 +13,7 @@ enum { UI_DIM = 46, UI_DIM_ALPHA = 184 }; /* Both leave 28% of the brightness. *
 typedef struct {
     const char *title; /* One line. A long title makes the sheet wider. */
     const char *body;  /* Wraps to at most three lines. */
-    const char *choices[2];
+    const char *choices[2]; /* The second may be NULL. */
     int selected; /* 0 or 1. */
 } ui_dialog_t;
 

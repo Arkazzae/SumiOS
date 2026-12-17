@@ -15,7 +15,7 @@ typedef struct {
 
 typedef struct {
     ui_status_t status; /* `left` is the short date, shown only next to a card. */
-    const char *time, *date;
+    const char *time, *date; /* Without a time, quiet home shows the name of the system. */
     const char *notice;    /* One line under the clock, such as a low battery, or NULL. */
     const ui_card_t *card; /* NULL when nothing is running. */
     const ui_card_t *next; /* Shows at the right edge when several things run, or NULL. */
