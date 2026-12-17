@@ -1,0 +1,17 @@
+/* Every public header has to compile on its own and next to the others. */
+#include "gfx/color.h"
+#include "gfx/path.h"
+#include "gfx/shape.h"
+#include "gfx/stream.h"
+#include "gfx/surface.h"
+#include "gfx/text.h"
+#include "gfx/types.h"
+#include "test.h"
+
+int main(void)
+{
+    CHECK_EQ(GFX_STRIDE_WHITE4(GFX_W) * GFX_H, 16200);
+    CHECK_EQ(GFX_STRIDE_RGB565(GFX_W) * GFX_H, 64800);
+    CHECK_EQ(sizeof(gfx_backdrop_t), 45);
+    TEST_END();
+}
