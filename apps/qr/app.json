@@ -1,0 +1,8 @@
+{
+  "id": "qr",
+  "name": "QR codes",
+  "names": {"pl": "Kody QR"},
+  "version": "1.0.0",
+  "summary": "Type a link, a Wi-Fi network or a contact and show it to a phone",
+  "icon": "icon.svg"
+}
