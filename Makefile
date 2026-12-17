@@ -3,7 +3,7 @@
 CC      ?= cc
 BUILD   ?= build/host
 WARN    := -Wall -Wextra -Wshadow -Wstrict-prototypes -Wmissing-prototypes -Wpointer-arith -Werror
-CFLAGS  := -std=c17 -O2 -g $(WARN) -Icomponents/gfx/include -Itests -Itools
+CFLAGS  := -std=c17 -O2 -g $(WARN) -Icomponents/gfx/include -Icomponents/board/include -Itests -Itools
 SAN     := -fsanitize=address,undefined -fno-sanitize-recover=undefined
 LDLIBS  := -lm
 

@@ -29,8 +29,7 @@ typedef struct {
     uint8_t level[H_MAX][GFX_GLYPH_W_MAX];
 } picture_t;
 
-/* Decodes a whole bitmap the slow way, straight from the description in font.h. Returns false when
- * the code does not end with the last pixel. */
+/* Reads a whole bitmap pixel by pixel, straight from the description in font.h. */
 static bool decode(const uint8_t *b, picture_t *p)
 {
     memset(p, 0, sizeof *p);
@@ -40,26 +39,9 @@ static bool decode(const uint8_t *b, picture_t *p)
     p->y = (int8_t)b[3];
     if (p->w > GFX_GLYPH_W_MAX || p->h > H_MAX)
         return false;
-    int n = p->w * p->h, i = 0, half = 7;
-#define NEXT() (half++, b[half / 2] >> (half & 1) * 4 & 15)
-    while (i < n) {
-        int v = NEXT(), run = 1, value = v, copy = 0;
-        if (v == 0) {
-            int k = NEXT();
-            run = k < 8 ? k + 1 : k - 7;
-            value = k < 8 ? 0 : 15;
-        } else if (v == 15) {
-            run = NEXT() + 2;
-            copy = 1;
-        }
-        if (i + run > n)
-            return false;
-        for (; run--; i++) {
-            int x = i % p->w, y = i / p->w;
-            p->level[y][x] = (uint8_t)(copy ? (y ? p->level[y - 1][x] : 0) : value);
-        }
-    }
-#undef NEXT
+    for (int y = 0; y < p->h; y++)
+        for (int x = 0; x < p->w; x++)
+            p->level[y][x] = b[4 + y * ((p->w + 1) / 2) + x / 2] >> (x & 1) * 4 & 15;
     return true;
 }
 
@@ -143,42 +125,50 @@ static int utf8(uint32_t c, char *out)
     return 3;
 }
 
-/* text.c draws every character of every font as the slow decoder above reads it. */
-static void test_drawing(void)
+/* Pixels that differ when the character is drawn with its pen at X, against the slow decoder. */
+static int drawn_wrong(const gfx_font_t *f, uint32_t c, const gfx_glyph_t *g, int X)
 {
-    enum { S = 128, X = 32, Y = 96 };
+    enum { S = 128, Y = 96 };
     static uint8_t pixels[GFX_STRIDE_WHITE4(S) * S];
     static picture_t base, mark;
+    decode(f->data + g->bitmap, &base);
+    memset(&mark, 0, sizeof mark);
+    if (g->mark)
+        decode(f->data + f->marks[g->mark - 1], &mark);
+    gfx_surface_t s;
+    memset(pixels, 0, sizeof pixels);
+    gfx_surface_init(&s, pixels, S, S, GFX_WHITE4);
+    gfx_style_t style = {f, GFX_LEFT, 0, {15, 255}};
+    char text[4];
+    int len = utf8(c, text);
+    CHECK_EQ(gfx_text(&s, X, Y, text, (size_t)len, &style), g->advance);
+    int wrong = 0;
+    for (int y = 0; y < S; y++) {
+        for (int x = 0; x < S; x++) {
+            int want = 0;
+            for (const picture_t *p = &base; p; p = p == &base ? &mark : NULL) {
+                int u = x - X - p->x, v = y - Y - p->y;
+                if (u >= 0 && u < p->w && v >= 0 && v < p->h)
+                    want |= p->level[v][u];
+            }
+            wrong += (pixels[y * GFX_STRIDE_WHITE4(S) + x / 2] >> (x & 1) * 4 & 15) != want;
+        }
+    }
+    return wrong;
+}
+
+/* text.c draws every character of every font as the slow decoder reads it, at an even and an
+ * odd x. */
+static void test_drawing(void)
+{
     for (size_t i = 0; i < sizeof fonts / sizeof fonts[0]; i++) {
         const gfx_font_t *f = fonts[i];
-        gfx_style_t style = {f, GFX_LEFT, 0, {15, 255}};
         for (int r = 0; r < f->range_count; r++) {
             for (int k = 0; k < f->ranges[r].count; k++) {
                 const gfx_glyph_t *g = &f->glyphs[f->ranges[r].glyph + k];
-                decode(f->data + g->bitmap, &base);
-                memset(&mark, 0, sizeof mark);
-                if (g->mark)
-                    decode(f->data + f->marks[g->mark - 1], &mark);
-                gfx_surface_t s;
-                memset(pixels, 0, sizeof pixels);
-                gfx_surface_init(&s, pixels, S, S, GFX_WHITE4);
-                char text[4];
-                int len = utf8(f->ranges[r].first + (uint32_t)k, text);
-                CHECK_EQ(gfx_text(&s, X, Y, text, (size_t)len, &style), g->advance);
-                int wrong = 0;
-                for (int y = 0; y < S; y++) {
-                    for (int x = 0; x < S; x++) {
-                        int want = 0;
-                        for (const picture_t *p = &base; p; p = p == &base ? &mark : NULL) {
-                            int u = x - X - p->x, v = y - Y - p->y;
-                            if (u >= 0 && u < p->w && v >= 0 && v < p->h)
-                                want |= p->level[v][u];
-                        }
-                        int got = pixels[y * GFX_STRIDE_WHITE4(S) + x / 2] >> (x & 1) * 4 & 15;
-                        wrong += got != want;
-                    }
-                }
-                CHECK_EQ(wrong, 0);
+                uint32_t c = f->ranges[r].first + (uint32_t)k;
+                CHECK_EQ(drawn_wrong(f, c, g, 32), 0);
+                CHECK_EQ(drawn_wrong(f, c, g, 39), 0);
             }
         }
     }

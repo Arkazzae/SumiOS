@@ -2,6 +2,10 @@
 #pragma once
 
 enum {
+    PIN_BUTTON = 0, /* G0, low while pressed. */
+    PIN_I2C_DATA = 8,
+    PIN_I2C_CLOCK = 9,
+    PIN_KEYBOARD_EVENT = 11, /* Low while the keyboard has something to say. */
     PIN_PANEL_RESET = 33,
     PIN_PANEL_DATA_COMMAND = 34, /* Low for a command. */
     PIN_PANEL_DATA = 35,         /* Both directions. */

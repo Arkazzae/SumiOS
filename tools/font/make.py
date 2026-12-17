@@ -16,6 +16,7 @@ from PIL import Image, ImageDraw, ImageFont
 
 OUT = Path(__file__).resolve().parents[2] / "components" / "gfx" / "assets"
 W_MAX = 64
+PAD = 4
 
 LATIN = (list(range(0x20, 0x7F)) + list(range(0xA0, 0x180)) + list(range(0x218, 0x21C))
          + [0x2013, 0x2014, 0x2018, 0x2019, 0x201A, 0x201C, 0x201D, 0x201E, 0x2022, 0x2026, 0x2039,
@@ -173,43 +174,14 @@ def split(glyphs, c):
 
 
 def encode(g):
-    """Header and the shortest code for the pixels, as described in font.h."""
+    """Header and the pixels, as described in font.h."""
     rows = g["rows"]
     w, h = (len(rows[0]), len(rows)) if rows else (0, 0)
     assert w <= W_MAX and h < 256 and -128 <= g["x"] < 128 and -128 <= g["y"] < 128
-    flat = [v for row in rows for v in row]
-    above = [0] * w + flat
-    n = len(flat)
-    same = [0] * (n + 1)
-    zero = [0] * (n + 1)
-    full = [0] * (n + 1)
-    for i in range(n - 1, -1, -1):
-        same[i] = same[i + 1] + 1 if flat[i] == above[i] else 0
-        zero[i] = zero[i + 1] + 1 if flat[i] == 0 else 0
-        full[i] = full[i + 1] + 1 if flat[i] == 15 else 0
-    # Cost in nibbles to reach each pixel, and the codes that got there.
-    cost = [0] + [1 << 30] * n
-    code = [None] * (n + 1)
-    for i in range(n):
-        c = cost[i]
-        moves = []
-        if 1 <= flat[i] <= 14:
-            moves.append((1, (flat[i],)))
-        moves += [(k, (0, k - 1)) for k in range(1, min(zero[i], 8) + 1)]
-        moves += [(k, (0, k + 7)) for k in range(1, min(full[i], 8) + 1)]
-        moves += [(k, (15, k - 2)) for k in range(2, min(same[i], 17) + 1)]
-        for k, nibbles in moves:
-            if c + len(nibbles) < cost[i + k]:
-                cost[i + k] = c + len(nibbles)
-                code[i + k] = (i, nibbles)
-    nibbles = []
-    i = n
-    while i:
-        i, part = code[i]
-        nibbles[:0] = part
-    if len(nibbles) % 2:
-        nibbles.append(0)
-    body = bytes(nibbles[k] | nibbles[k + 1] << 4 for k in range(0, len(nibbles), 2))
+    body = bytearray()
+    for row in rows:
+        row = row + [0] * (w % 2)
+        body += bytes(row[i] | row[i + 1] << 4 for i in range(0, w, 2))
     return bytes([w, h, g["x"] & 255, g["y"] & 255]) + body
 
 
@@ -268,7 +240,8 @@ def build(path, size, weight, chars):
             records.append((bitmap, g["advance"], mark, c))
     missing = sum(n for f, n in table if f < MISSING)
     lacking = sorted(c for c in chars if c not in have)
-    return store.bytes, records, marks, table, missing, lacking
+    # Rows are read four bytes at a time, and a read may go four bytes past the last row.
+    return store.bytes + bytes(PAD), records, marks, table, missing, lacking
 
 
 def rows(values, per_row, form):

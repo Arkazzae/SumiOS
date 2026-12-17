@@ -2,11 +2,9 @@
  *
  * A glyph is a bitmap with 16 levels of coverage, placed at whole pixels. A bitmap starts with
  * four bytes: width, height, and the left and top edges from the pen on the baseline, both signed.
- * The pixels follow row by row, as 4-bit codes, the low half of each byte first:
- *   1 to 14   one pixel at that level
- *   0 n       n < 8: n + 1 empty pixels, otherwise n - 7 full pixels
- *   15 n      n + 2 pixels the same as in the row above; above the first row they are empty
- * A run may continue on the next row. Each bitmap starts on a whole byte.
+ * The rows follow, each (width + 1) / 2 bytes with two pixels per byte, the left one in the low
+ * half, as on GFX_WHITE4. Rows are read four bytes at a time from any byte, so the data of a font
+ * ends with 4 spare bytes.
  *
  * Most accented letters are the bitmap of the plain letter and a separate accent. The two never
  * touch, so drawing one after the other gives the same pixels as the whole letter. */

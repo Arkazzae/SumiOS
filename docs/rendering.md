@@ -1,6 +1,6 @@
 # Rendering
 
-How CardOS gets a smooth picture out of the Cardputer ADV. Figures marked † are calculated and still have to be measured on the device.
+How CardOS gets a smooth picture out of the Cardputer ADV. Figures marked † are calculated and still have to be measured on the device. All others about speed were measured on one, at 240 MHz.
 
 ## The problem
 
@@ -14,13 +14,15 @@ The panel's tearing-effect signal would normally help, but it is not connected o
 
 **Send the picture column by column, in the direction of the refresh.** The controller stays in its native orientation and the software transposes. At 40 MHz, 91% of start times are then clean with no synchronisation at all†.
 
-**Start each frame at the right moment.** The controller reports which line it is refreshing (command `45h`). Reading it twice gives the period and phase, and a timer then starts each frame just behind the refresh. An occasional read corrects the drift.
+**Start each frame at the right moment.** The controller reports which line it is refreshing (command `45h`). One look before each frame, about 0.1 ms, tells how long to wait until the refresh is out of the way: not at all nine times out of ten, and never more than 2 ms. There is nothing to calibrate and nothing to drift. Only one picture is sent per refresh, since nobody could see a second one.
 
-**Keep 40 MHz.** The panel is specified up to 62.5 MHz and the chip can only choose 40 or 80. A full frame takes 13.06 ms of the 16.86 ms available.
+**Keep 40 MHz.** The panel is specified up to 62.5 MHz and the chip can only choose 40 or 80. A full frame takes 13.40 ms of the 16.81 ms between two refreshes, 13.06 ms of it on the wire.
 
 **Send 136 rows, not 135.** The vector instructions work in blocks of 8 × 8 pixels, so every column gets one more pixel than the screen has. It lands in the part of the controller's memory that is never shown.
 
-**Let the panel swap the bytes.** It can be told to read the low byte of a pixel first, as the processor stores it, which removes work from every loop.
+**Let the panel swap the bytes.** It is told to read the low byte of a pixel first, as the processor stores it, which removes work from every loop.
+
+**Let the panel complete the colours.** It has 6 bits per channel and RGB565 has only 5 for red and blue. The panel fills the sixth with a copy of the highest, so white is fully white and greys have no tint. The setting this board usually runs with fills in a zero.
 
 ## Layers
 
@@ -42,7 +44,7 @@ The panel's tearing-effect signal would normally help, but it is not connected o
 
 **The background is computed, not stored.** Fifteen colours in a 5 × 3 grid are blended into a smooth surface while the frame is being sent, with ordered dithering to hide the steps of RGB565.
 
-The layers are combined while a frame is being sent. For each group of 16 columns the streamer takes the app or the background, adds the picture, darkens the app if a dialog is open, replaces it with black inside the dialog's shape, blends the system layer, transposes and queues the result. One group takes 0.87 ms to send, which leaves about 95 processor cycles per pixel to prepare the next†.
+The layers are combined while a frame is being sent. For each group of 16 columns the streamer takes the app or the background, adds the picture, darkens the app if a dialog is open, replaces it with black inside the dialog's shape, blends the system layer, transposes and queues the result. One group takes 0.87 ms to send, which leaves about 95 processor cycles per pixel to prepare the next.
 
 A system dialog therefore never touches the pixels of the app under it, and the app can keep moving. Over a system screen there is only one layer, so the dialog is drawn into it and the screen is drawn again when the dialog closes.
 
@@ -63,16 +65,16 @@ An app that needs longer runs at 30 frames per second or uses its own buffer.
 
 ## What is written in assembly
 
-Everything exists in C first. The worst pixel, with an app, a dialog and dimming, costs about 45 cycles in C out of the 95 available†, so nothing has to be in assembly to be smooth. Assembly gives the time back to the app.
+Everything exists in C first. Nothing has to be in assembly to be smooth, because 95 cycles per pixel are available. Assembly gives the time back to the app.
 
-| Loop | In C† | In assembly† | Decision |
+| Loop | In C | In assembly | Decision |
 | --- | --- | --- | --- |
-| Turning rows into columns | 4 to 7 cycles per pixel | 0.75 | Now. Every pixel of every frame goes through it |
-| White over colour | 20 to 25 | 3.4 | After it has been measured |
-| Expanding a palette | 7 to 9 | 2 | When an emulator needs it |
-| Filling | 0.5 to 1 | 0.2 | When fills take up a measured frame |
-| The computed background | 12 to 24 | 2 to 3 | Stays in C |
-| Glyphs and edges | 8 to 10 | no gain, the runs are short | Stays in C |
+| Turning rows into columns | 3.3 cycles per pixel | 0.47 | Done. Every pixel of every frame goes through it: 0.07 ms per frame instead of 0.45 |
+| White over colour | 8 on a usual screen, 20 when every pixel is covered† | 3.4† | Stays in C for now |
+| Expanding a palette | 6 | 2† | When an emulator needs it |
+| Filling | 1.1 | 0.2† | When fills take up a measured frame |
+| The computed background | 38 | 2 to 3† | First a better version in C |
+| Glyphs and edges | being measured | no gain, the runs are short† | Stays in C |
 | Mixing audio | 10 per sample | 1.5 | Stays in C, it is 0.4% of one core |
 
 White and dimming use weights in 1/64 and cut instead of rounding. That is what the vector unit can do in two multiplications, and the C version is defined to give the same result bit for bit.
@@ -84,19 +86,19 @@ White and dimming use weights in 1/64 and cut instead of rounding. That is what 
 - Animations are functions of time, evaluated for the moment the frame will be visible. They never count frames.
 - Drawing and streaming code lives in internal RAM, so writing to flash does not stall the picture.
 - Every assembly routine has a C version with the same result, and a test that compares them.
+- Loops read and write words through `gfx_word_t`. The SDK turns `memcpy` into a real call even for four bytes, which made filling ten times slower.
 
 ## To measure first
 
-The design depends on the first two.
+The first answers are in [hardware.md](hardware.md#10-measured-on-a-device): the line counter is readable and stable, and the panel accepts the low byte first. Still open:
 
-1. Is the line counter readable over the shared data line, and is it stable? Does the panel accept the low byte first, and does the extra row stay hidden?
+1. Does the extra row stay hidden behind the glass?
 2. Is the picture free of tearing on a high-speed camera, compared with the usual landscape mode?
-3. What do the background, transpose, blend and fill loops cost in cycles, in C and with the S3 vector instructions?
+3. What do text, shapes and dialogs cost in cycles?
 4. How much RAM is free with Wi-Fi, TLS and audio running together?
 5. Are the sixteen greys evenly spaced to the eye, and does the backlight flicker when dimmed?
 
 ## If it does not work out
 
-- Line counter unreadable: send column by column without synchronisation.
 - Too little RAM: apps draw with a palette, 32,640 B instead of 65,280 B.
 - Sending too slow: 12-bit colour takes 9.72 ms per frame.

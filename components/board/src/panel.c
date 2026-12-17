@@ -156,8 +156,10 @@ void panel_read(uint8_t code, int skip, uint8_t *out, size_t n)
 
 int panel_line(void)
 {
+    /* The answer is the line from when the panel was last asked, so it is asked twice. */
     uint8_t line[2];
-    panel_read(GSCAN, 1, line, sizeof line);
+    for (int i = 0; i < 2; i++)
+        panel_read(GSCAN, 1, line, sizeof line);
     return line[0] << 8 | line[1];
 }
 

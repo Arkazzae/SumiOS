@@ -267,6 +267,114 @@ static void test_fit(void)
     }
 }
 
+static const uint8_t *bitmap_of(const gfx_font_t *f, uint32_t c, int part)
+{
+    for (int r = 0; r < f->range_count; r++) {
+        const gfx_range_t *range = &f->ranges[r];
+        if (c - range->first < range->count) {
+            const gfx_glyph_t *g = &f->glyphs[range->glyph + c - range->first];
+            if (part == 0)
+                return f->data + g->bitmap;
+            return g->mark ? f->data + f->marks[g->mark - 1] : NULL;
+        }
+    }
+    return NULL;
+}
+
+/* gfx_blend_row with the coverage of each row, the way every other shape draws. */
+static void reference(gfx_surface_t *s, const uint8_t *b, int x, int y, gfx_ink_t ink)
+{
+    int w = b[0], h = b[1], pitch = (w + 1) / 2;
+    uint8_t cover[GFX_GLYPH_W_MAX];
+    for (int j = 0; j < h; j++) {
+        for (int i = 0; i < w; i++)
+            cover[i] = (uint8_t)((b[4 + j * pitch + i / 2] >> (i & 1) * 4 & 15) * 17);
+        gfx_blend_row(s, x + (int8_t)b[2], y + (int8_t)b[3] + j, w, cover, ink);
+    }
+}
+
+static uint32_t rng = 1;
+
+static unsigned next_random(void)
+{
+    rng = rng * 1664525u + 1013904223u;
+    return rng >> 16;
+}
+
+/* The fast paths for whole words of 4-bit pixels and for RGB565 give the pixels and dirty columns
+ * of gfx_blend_row: every ink level, every x within a word, uniform, patchy and random
+ * backgrounds, clips on every side, and a surface whose rows are not whole words. */
+static void test_fast(void)
+{
+    enum { W = 72, H = 80, BYTES = W * H * 2 };
+    static const struct {
+        const gfx_font_t *font;
+        uint32_t c;
+    } glyphs[] = {
+        {&gfx_font_inter_19_700, 'W'},
+        {&gfx_font_inter_19_700, 'g'},
+        {&gfx_font_inter_15_500, 0x105},
+        {&gfx_font_inter_12_500, 'i'},
+        {&gfx_font_clock_62, '8'},
+        {&gfx_font_mono_13, '@'},
+    };
+    static const gfx_rect_t clips[] = {
+        {0, 0, W, H}, {27, 0, W, H}, {0, 0, 31, H}, {0, 50, W, H}, {0, 0, W, 58}, {25, 45, 9, 9},
+    };
+    static _Alignas(4) uint8_t fast[BYTES], slow[BYTES], start[BYTES];
+    int wrong = 0, cases = 0;
+    for (size_t gi = 0; gi < sizeof glyphs / sizeof glyphs[0]; gi++) {
+        char text[4];
+        int len = glyphs[gi].c < 0x80 ? 1 : 2;
+        text[0] = (char)(len == 1 ? glyphs[gi].c : 0xc0 | glyphs[gi].c >> 6);
+        text[1] = (char)(0x80 | (glyphs[gi].c & 63));
+        for (int kind = 0; kind < 3; kind++) {
+            gfx_format_t format = kind == 2 ? GFX_RGB565 : GFX_WHITE4;
+            int width = kind == 1 ? 41 : W;
+            for (int bg = 0; bg < 3; bg++) {
+                unsigned level = next_random();
+                for (int i = 0; i < BYTES; i++) {
+                    if (bg == 1 && next_random() % 23 == 0)
+                        level = next_random();
+                    unsigned v = bg == 2 ? next_random() : level;
+                    start[i] = (uint8_t)(format == GFX_WHITE4 && bg < 2 ? (v & 15) * 0x11 : v);
+                }
+                for (int inks = 0; inks < 17; inks++) {
+                    unsigned value = format == GFX_WHITE4 ? (unsigned)inks : next_random();
+                    gfx_ink_t ink = {(uint16_t)value, 255};
+                    if (inks == 16)
+                        ink.alpha = (uint8_t)(next_random() | 1);
+                    for (int dx = 0; dx < 16; dx++) {
+                        for (size_t ci = 0; ci < sizeof clips / sizeof clips[0]; ci++) {
+                            gfx_surface_t a, b;
+                            memcpy(fast, start, BYTES);
+                            memcpy(slow, start, BYTES);
+                            gfx_surface_init(&a, fast, width, H, format);
+                            gfx_surface_init(&b, slow, width, H, format);
+                            gfx_surface_clip(&a, &clips[ci]);
+                            gfx_surface_clip(&b, &clips[ci]);
+                            gfx_surface_clean(&a);
+                            gfx_surface_clean(&b);
+                            gfx_style_t st = {glyphs[gi].font, GFX_LEFT, 0, ink};
+                            gfx_text(&a, 16 + dx, 60, text, (size_t)len, &st);
+                            for (int part = 0; part < 2; part++) {
+                                const uint8_t *bits;
+                                if ((bits = bitmap_of(glyphs[gi].font, glyphs[gi].c, part)))
+                                    reference(&b, bits, 16 + dx, 60, ink);
+                            }
+                            cases++;
+                            wrong += memcmp(fast, slow, BYTES) != 0 || a.dirty_x0 != b.dirty_x0 ||
+                                     a.dirty_x1 != b.dirty_x1;
+                        }
+                    }
+                }
+            }
+        }
+    }
+    CHECK(cases > 5000);
+    CHECK_EQ(wrong, 0);
+}
+
 int main(void)
 {
     test_kit();
@@ -277,5 +385,6 @@ int main(void)
     test_clip();
     test_track();
     test_fit();
+    test_fast();
     TEST_END();
 }

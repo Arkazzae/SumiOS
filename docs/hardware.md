@@ -521,3 +521,21 @@ Notes:
 
 ### 9.5 Memory
 20. Actual free internal heap and largest DMA-capable block after boot, with and without Wi-Fi/BLE, for this firmware's configuration.
+
+## 10. Measured on a device
+
+One Cardputer ADV, December 2026, ESP-IDF 6.1.1, SPI2 through the GPIO matrix, writing at 40 MHz and reading at 6 MHz over the shared data line.
+
+| Question | Result |
+|---|---|
+| Panel ID (`04h`) | `81 81 B3`. The answer starts with one empty bit, as the datasheet draws it |
+| Line counter (`45h`), format | Also one empty bit first, then 16 bits. Without skipping it the value is half the line |
+| Line counter, delay | **The answer is the line from when the panel was last asked**, not the current one. Not in the datasheet. Deselecting the panel in between does not help, asking twice does |
+| Line counter, range | Stands at 1 for 1.17 ms, which is the 24 lines of both porches, then runs from 14 to 333 through the 320 lines of the controller's memory. Memory line 40, the first visible one, is counter 54 |
+| Refresh | 16.812 ms, 59.48 Hz, 48.9 µs per line. Six measurements of 2 s each agree within 7 µs |
+| Low byte first (`B0h`, ENDIAN = 1) | Works, checked by reading the memory back (`2Eh`) |
+| 5 to 6 bits (`B0h`, EPF) | `00` adds a zero: white is stored as F8 FC F8. `10` repeats the highest bit: FC FC FC, and greys have no tint. `11` copies the lowest bit of green into red and blue |
+| Full frame of 240 × 136 pixels in 15 transfers | 13.40 ms, 13.06 ms of it data |
+| Waking up | 146 ms from reset to the first picture |
+| Flash | GigaDevice, 8 MB, runs in QIO mode at 80 MHz |
+| Free heap after start, nothing running | 407 KB in 4 blocks, the largest 347 KB |
