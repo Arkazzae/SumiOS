@@ -21,7 +21,8 @@ typedef struct {
     gfx_fx_t radius;
 } gfx_picture_t;
 
-/* Everything an app draws, as RGB565 or as one byte per pixel with a palette. 240 x 135, no padding. */
+/* Everything an app draws, as RGB565 or as one byte per pixel with a palette. GFX_W x GFX_ROWS without
+ * padding, aligned to 16 bytes. What is in the last row does not matter. */
 typedef struct {
     const uint16_t *rgb565;
     const uint8_t *indexed; /* Used when rgb565 is NULL. */
@@ -31,7 +32,7 @@ typedef struct {
 /* From back to front:
  *   app, or backdrop, or black
  *   pictures
- *   dim: 0 leaves everything above as it is, 255 makes it black
+ *   dim: from 0, everything above as it is, to 64, black
  *   sheet: a black shape behind a dialog or a notification
  *   white: the system layer */
 typedef struct {
@@ -44,6 +45,9 @@ typedef struct {
     const uint8_t *white; /* GFX_WHITE4, 240 x 135. NULL when the system shows nothing. */
 } gfx_scene_t;
 
-/* Writes `n` columns from `x`, each from top to bottom, high byte first. `n` is at most
- * GFX_STREAM_COLUMNS and `out` holds n * GFX_H pixels, aligned to 16 bytes. */
+/* Writes `n` columns from `x`, each from top to bottom, in native byte order. The panel is set to read
+ * the low byte first.
+ *
+ * `x` and `n` are multiples of 8, and `n` is at most GFX_STREAM_COLUMNS. `out` holds n * GFX_ROWS pixels
+ * and is aligned to 16 bytes. Every column takes GFX_ROWS pixels, the last one is not defined. */
 void gfx_stream(const gfx_scene_t *scene, int x, int n, uint16_t *out);

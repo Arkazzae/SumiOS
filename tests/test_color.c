@@ -56,11 +56,34 @@ static void mixing_is_close_and_exact_at_the_ends(void)
     }
 }
 
+static void white_over_black_is_grey(void)
+{
+    for (unsigned level = 0; level < 16; level++)
+        CHECK_EQ(gfx_white565(0x0000, level), gfx_grey((uint8_t)level));
+    for (unsigned p = 0; p < 65536; p++) {
+        CHECK_EQ(gfx_white565((uint16_t)p, 0), p);
+        CHECK_EQ(gfx_white565((uint16_t)p, 15), 0xffff);
+    }
+}
+
+static void scaling_cuts_every_channel(void)
+{
+    for (unsigned p = 0; p < 65536; p += 7) {
+        for (unsigned w = 0; w <= 64; w++) {
+            uint16_t c = gfx_scale565((uint16_t)p, w);
+            CHECK_EQ(red(c), red((uint16_t)p) * (int)w >> 6);
+            CHECK_EQ(green(c), green((uint16_t)p) * (int)w >> 6);
+            CHECK_EQ(blue(c), blue((uint16_t)p) * (int)w >> 6);
+        }
+    }
+}
+
 int main(void)
 {
     greys_have_no_tint();
     colours_round_to_the_nearest();
     mixing_is_close_and_exact_at_the_ends();
-    CHECK_EQ(gfx_wire(0x1234), 0x3412);
+    white_over_black_is_grey();
+    scaling_cuts_every_channel();
     TEST_END();
 }

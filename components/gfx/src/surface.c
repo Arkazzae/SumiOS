@@ -1,0 +1,142 @@
+#include "gfx/surface.h"
+
+#include <string.h>
+
+#include "gfx/color.h"
+
+static inline int min(int a, int b)
+{
+    return a < b ? a : b;
+}
+
+static inline int max(int a, int b)
+{
+    return a > b ? a : b;
+}
+
+void gfx_surface_init(gfx_surface_t *s, void *pixels, int w, int h, gfx_format_t format)
+{
+    *s = (gfx_surface_t){
+        .pixels = pixels,
+        .w = (int16_t)w,
+        .h = (int16_t)h,
+        .stride = (uint16_t)(format == GFX_WHITE4 ? GFX_STRIDE_WHITE4(w) : GFX_STRIDE_RGB565(w)),
+        .format = format,
+        .clip = {0, 0, (int16_t)w, (int16_t)h},
+        .dirty_x0 = 0,
+        .dirty_x1 = (int16_t)w,
+    };
+}
+
+void gfx_surface_clip(gfx_surface_t *s, const gfx_rect_t *r)
+{
+    int x0 = 0, y0 = 0, x1 = s->w, y1 = s->h;
+    if (r) {
+        x0 = max(x0, r->x);
+        y0 = max(y0, r->y);
+        x1 = min(x1, r->x + r->w);
+        y1 = min(y1, r->y + r->h);
+    }
+    s->clip = (gfx_rect_t){(int16_t)x0, (int16_t)y0, (int16_t)max(0, x1 - x0), (int16_t)max(0, y1 - y0)};
+}
+
+void gfx_surface_clean(gfx_surface_t *s)
+{
+    s->dirty_x0 = s->w;
+    s->dirty_x1 = 0;
+}
+
+static void touch(gfx_surface_t *s, int x0, int x1)
+{
+    s->dirty_x0 = (int16_t)min(s->dirty_x0, x0);
+    s->dirty_x1 = (int16_t)max(s->dirty_x1, x1);
+}
+
+static void fill_white4(uint8_t *row, int x, int n, unsigned level)
+{
+    if (x & 1) {
+        row[x >> 1] = (uint8_t)((row[x >> 1] & 0x0f) | level << 4);
+        x++;
+        n--;
+    }
+    memset(row + (x >> 1), (int)(level * 0x11), (size_t)(n >> 1));
+    if (n & 1) {
+        x += n - 1;
+        row[x >> 1] = (uint8_t)((row[x >> 1] & 0xf0) | level);
+    }
+}
+
+static void fill_rgb565(uint16_t *p, int n, uint16_t color)
+{
+    if (n > 0 && ((uintptr_t)p & 2)) {
+        *p++ = color;
+        n--;
+    }
+    uint32_t pair = color | (uint32_t)color << 16;
+    for (; n >= 2; n -= 2, p += 2)
+        memcpy(__builtin_assume_aligned(p, 4), &pair, sizeof pair);
+    if (n)
+        *p = color;
+}
+
+/* Levels are rounded, so full coverage gives exactly the level of the ink. */
+static void blend_white4(uint8_t *row, int x, int n, const uint8_t *cover, gfx_ink_t ink)
+{
+    for (int i = 0; i < n; i++, x++) {
+        unsigned a = cover ? cover[i] : 255;
+        if (!a)
+            continue;
+        a = (a * ink.alpha + 127) / 255;
+        unsigned shift = (x & 1) * 4;
+        uint8_t *byte = row + (x >> 1);
+        unsigned old = *byte >> shift & 15;
+        unsigned level = (old * (255 - a) + ink.value * a + 127) / 255;
+        *byte = (uint8_t)((*byte & 0xf0 >> shift) | level << shift);
+    }
+}
+
+static void blend_rgb565(uint16_t *p, int n, const uint8_t *cover, gfx_ink_t ink)
+{
+    for (int i = 0; i < n; i++) {
+        unsigned a = cover ? cover[i] : 255;
+        if (!a)
+            continue;
+        a = (a * ink.alpha + 127) / 255;
+        p[i] = a == 255 ? ink.value : gfx_mix565(p[i], ink.value, (uint8_t)a);
+    }
+}
+
+void gfx_clear(gfx_surface_t *s, uint16_t value)
+{
+    for (int y = s->clip.y; y < s->clip.y + s->clip.h; y++)
+        gfx_blend_row(s, s->clip.x, y, s->clip.w, NULL, (gfx_ink_t){value, 255});
+}
+
+void gfx_blend_row(gfx_surface_t *s, int x, int y, int n, const uint8_t *cover, gfx_ink_t ink)
+{
+    const gfx_rect_t *c = &s->clip;
+    if (y < c->y || y >= c->y + c->h || !ink.alpha)
+        return;
+    int x0 = max(x, c->x), x1 = min(x + n, c->x + c->w);
+    if (x0 >= x1)
+        return;
+    if (cover)
+        cover += x0 - x;
+    n = x1 - x0;
+    touch(s, x0, x1);
+
+    uint8_t *row = (uint8_t *)s->pixels + (size_t)y * s->stride;
+    bool solid = !cover && ink.alpha == 255;
+    if (s->format == GFX_WHITE4) {
+        if (solid)
+            fill_white4(row, x0, n, ink.value & 15u);
+        else
+            blend_white4(row, x0, n, cover, ink);
+    } else {
+        uint16_t *p = (uint16_t *)(void *)row + x0;
+        if (solid)
+            fill_rgb565(p, n, ink.value);
+        else
+            blend_rgb565(p, n, cover, ink);
+    }
+}

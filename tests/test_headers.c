@@ -11,7 +11,7 @@
 int main(void)
 {
     CHECK_EQ(GFX_STRIDE_WHITE4(GFX_W) * GFX_H, 16200);
-    CHECK_EQ(GFX_STRIDE_RGB565(GFX_W) * GFX_H, 64800);
+    CHECK_EQ(GFX_STRIDE_RGB565(GFX_W) * GFX_ROWS, 65280);
     CHECK_EQ(sizeof(gfx_backdrop_t), 45);
     TEST_END();
 }
