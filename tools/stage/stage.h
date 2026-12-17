@@ -17,7 +17,7 @@ void stage_wait(int ms);
 /* Presses and releases a key, and draws. `held` are keys like OS_SHIFT that are down as well. */
 void stage_press(unsigned code, unsigned held);
 void stage_hold(unsigned code, int ms); /* Repeats like the real keyboard. */
-void stage_type(const char *text);      /* One key per character, \n for Enter. */
+void stage_type(const char *text); /* One key per character, \n for Enter. Polish letters work. */
 
 /* True when the screen looks exactly like <folder of the app>/pictures/<name>.png. If not, the new
  * picture is in build/pictures. */

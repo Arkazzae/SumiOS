@@ -126,12 +126,21 @@ void stage_hold(unsigned code, int ms)
 
 void stage_type(const char *text)
 {
-    for (; *text; text++) {
-        unsigned c = (uint8_t)*text;
-        stage_require(typing || !strchr(";,./`:<>?~", (int)c),
+    static const char accents[] = "ąćęłńóśźżĄĆĘŁŃÓŚŹŻ";
+    const char *end = text + strlen(text);
+    for (uint32_t c; (c = gfx_utf8(&text, end));) {
+        unsigned held = c >= 'A' && c <= 'Z' ? OS_SHIFT : 0;
+        stage_require(typing || c > 127 || !strchr(";,./`:<>?~", (int)c),
                       "these keys are arrows until os_typing(true)");
-        stage_require(c < 127, "there is no key for this character");
-        stage_press(c == '\n' ? OS_KEY_ENTER : c, c >= 'A' && c <= 'Z' ? OS_SHIFT : 0);
+        if (c >= 127) {
+            const char *a = accents;
+            int place = 0;
+            for (uint32_t k; (k = gfx_utf8(&a, accents + sizeof accents - 1)) && k != c;)
+                place++;
+            stage_require(place < 18, "there is no key for this character");
+            held = OS_ALT | (place < 9 ? 0 : OS_SHIFT);
+        }
+        stage_press(c == '\n' ? OS_KEY_ENTER : c, held);
     }
 }
 
