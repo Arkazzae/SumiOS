@@ -137,6 +137,7 @@ static void publish(play_t *p)
     f.length = f.live ? 0 : atomic_load(&p->music.length);
     memcpy(f.says, p->icy.says, sizeof f.says);
     _lock_acquire(&lock);
+    memcpy(f.owner, p->owner, sizeof f.owner);
     f.count = p->tracks.count;
     if (m->track < f.count) {
         const os_track_t *t = &p->tracks.list[m->track];

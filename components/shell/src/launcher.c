@@ -22,7 +22,7 @@ static int wrap(int i, int n)
 
 shell_app_t app_of(const shell_t *sh, int app)
 {
-    shell_app_t a;
+    shell_app_t a = {0};
     sh->config->app(app, sh->settings.language, &a);
     return a;
 }

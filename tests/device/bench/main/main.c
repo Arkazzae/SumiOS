@@ -17,7 +17,9 @@
 #include "ui/home.h"
 #include "ui/launcher.h"
 #include "ui/list.h"
+#include "ui/picture.h"
 #include "ui/search.h"
+#include "ui/strip.h"
 
 void gfx_transpose_c(const uint16_t *rows, int n, uint16_t *columns);
 
@@ -148,9 +150,9 @@ static const ui_app_t apps[UI_LAUNCHER_TILES] = {
 static void home(void)
 {
     clear_layer();
-    ui_home(
-        &layer,
-        &(ui_home_t){{"Thu 17 Dec", 3, 78}, "14:05", "Thursday, 17 December", NULL, NULL, NULL, 0});
+    ui_home(&layer, &(ui_home_t){.status = {"Thu 17 Dec", 3, 78},
+                                 .time = "14:05",
+                                 .date = "Thursday, 17 December"});
 }
 
 static void launcher(void)
@@ -173,11 +175,11 @@ static void search(void)
 }
 
 static const ui_row_t rows[] = {
-    {&gfx_icon_wifi, "Wi-Fi", "Home", UI_NO_SWITCH},
-    {&gfx_icon_bluetooth, "Bluetooth", "Off", UI_NO_SWITCH},
-    {&gfx_icon_moon, "Display", "70%", UI_NO_SWITCH},
-    {&gfx_icon_sound, "Sound", "62", UI_NO_SWITCH},
-    {&gfx_icon_lock, "Lock with a code", NULL, UI_SWITCH_ON},
+    {&gfx_icon_wifi, "Wi-Fi", "Home", UI_NO_SWITCH, 0, false},
+    {&gfx_icon_bluetooth, "Bluetooth", "Off", UI_NO_SWITCH, 0, false},
+    {&gfx_icon_moon, "Display", "70%", UI_NO_SWITCH, 0, false},
+    {&gfx_icon_sound, "Sound", "62", UI_NO_SWITCH, 0, false},
+    {&gfx_icon_lock, "Lock with a code", NULL, UI_SWITCH_ON, 0, false},
 };
 
 static void settings(void)
@@ -222,13 +224,33 @@ static const gfx_backdrop_t timer_backdrop = {{
     {{66, 30, 3}, {58, 30, 3}, {53, 30, 3}, {56, 34, 3}, {59, 39, 3}},
 }};
 
-static const ui_card_t timer = {
-    {card, 96, 96, 96}, &timer_backdrop, "Pasta", "Timer", UI_FRAC(272.0 / 600)};
+static const ui_card_t timer = {.picture = {card, 96, 96, 96},
+                                .backdrop = &timer_backdrop,
+                                .title = "Pasta",
+                                .line = "Timer",
+                                .progress = UI_FRAC(272.0 / 600)};
 
 static void home_card(void)
 {
     clear_layer();
-    ui_home(&layer, &(ui_home_t){bar, "14:05", "Thursday", NULL, &timer, NULL, UI_ONE});
+    ui_home(
+        &layer,
+        &(ui_home_t){
+            .status = bar, .time = "14:05", .date = "Thursday", .card = &timer, .live = UI_ONE});
+}
+
+/* The timer in the strip over an app. */
+static uint16_t thumb[UI_THUMB * UI_THUMB];
+static gfx_round_t strip_sheet;
+static gfx_picture_t strip_picture;
+static const ui_strip_t over_app = {
+    {thumb, UI_THUMB, UI_THUMB, UI_THUMB}, false, "Pasta", "Until 14:09", NULL, UI_ONE};
+
+static void strip(void)
+{
+    clear_layer();
+    ui_thumb(&(gfx_image_t){card, 96, 96, 96}, thumb);
+    ui_strip(&layer, &over_app);
 }
 
 static gfx_scene_t scene;
@@ -295,6 +317,7 @@ static void bench(void *unused)
     measure("screen: search", NULL, search, 0, NULL);
     measure("screen: settings", NULL, settings, 0, NULL);
     measure("screen: dialog", NULL, dialog, 0, NULL);
+    measure("screen: strip", NULL, strip, 0, NULL);
     measure("picture: timer card", NULL, card_picture, 0, NULL);
 
     enum { PIXELS = GFX_W * GFX_H };
@@ -310,6 +333,10 @@ static void bench(void *unused)
     measure("stream: app, dialog", NULL, frame, PIXELS, "px");
     scene = (gfx_scene_t){.app = &rgb, .dim = UI_DIM, .sheet = &cut, .white = white};
     measure("stream: app, dim, sheet, dialog", NULL, frame, PIXELS, "px");
+    strip();
+    scene = (gfx_scene_t){.app = &rgb, .white = white};
+    ui_strip_scene(&over_app, &strip_sheet, &strip_picture, &scene);
+    measure("stream: app with the strip", NULL, frame, PIXELS, "px");
     settings();
     scene = (gfx_scene_t){.white = white};
     measure("stream: settings over black", NULL, frame, PIXELS, "px");
@@ -317,8 +344,10 @@ static void bench(void *unused)
     measure("stream: backdrop", NULL, frame, PIXELS, "px");
     home_card();
     scene = (gfx_scene_t){.white = white};
-    ui_home_scene(&(ui_home_t){bar, "14:05", "Thursday", NULL, &timer, &timer, UI_ONE}, &layers,
-                  &scene);
+    ui_home_scene(
+        &(ui_home_t){
+            .status = bar, .time = "14:05", .card = &timer, .next = &timer, .live = UI_ONE},
+        &layers, &scene);
     measure("stream: home, two cards", NULL, frame, PIXELS, "px");
 
     printf("bench: done\n");

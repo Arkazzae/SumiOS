@@ -22,6 +22,7 @@
 #include "radio/radio.h"
 #include "system/apps.h"
 #include "system/keymap.h"
+#include "system/play.h"
 #include "system/run.h"
 #include "system/services.h"
 #include "system/settings.h"
@@ -33,6 +34,7 @@
 
 #define BATTERY_US (10 * 1000 * 1000LL)
 #define HOLD_US    (500 * 1000LL)  /* G0 held this long goes home. */
+#define BOUNCE_US  (20 * 1000LL)   /* A shorter press of G0 is the contact bouncing. */
 #define SEEN_US    16812LL         /* A frame is seen about one refresh after it is drawn. */
 #define CALL_US    (3000 * 1000LL) /* An app may take this long for a call, */
 #define CLOSE_US   (1000 * 1000LL) /* and this long to close. */
@@ -52,6 +54,18 @@ static QueueHandle_t typed;
 static int reopen = -1; /* The app that stopped working, while its dialog is open. */
 static int64_t awake;   /* The last key. */
 static bool dark;
+static int then = -1; /* The app to open once the one in front has closed. */
+
+/* The list that plays, as the shell sees it, and the facts it is copied from. */
+static live_play_t played;
+static play_facts_t facts;
+_Static_assert((int)LIVE_TEXT_MAX == (int)PLAY_TEXT_MAX, "the texts of the list are copied whole");
+
+/* Picture memory for the shell, only while it wants some. */
+static uint16_t *lent;
+static size_t lent_size;
+/* What the shell draws over the app: the strip and the volume, or nothing. */
+static gfx_scene_t over;
 
 /* The app in front. The screen task asks it for one call at a time and stays with the keys and
  * G0 meanwhile. */
@@ -100,25 +114,58 @@ static int64_t clock_utc(void)
 
 /* --- The app in front --- */
 
+static void carry_out(int64_t now);
+
 static void send_app(int x0, int x1)
 {
-    gfx_scene_t scene = {.app = run_scene_layer()};
+    gfx_scene_t scene = over;
+    scene.app = run_scene_layer();
     if (app.asking)
         scene = (gfx_scene_t){.app = scene.app, .dim = UI_DIM, .sheet = &app.sheet, .white = white};
     send(&scene, x0, x1);
 }
 
-/* The question over the app, or nothing. */
+/* The question over the app, or nothing. It takes the white layer from the shell, which draws its
+ * part again after it. */
 static void paint(void)
 {
     gfx_surface_t s;
     gfx_surface_init(&s, white, GFX_W, GFX_H, GFX_WHITE4);
     gfx_clear(&s, 0);
+    over = (gfx_scene_t){0};
     if (app.asking) {
         ui_dialog(&s, &app.dialog);
         app.sheet = ui_dialog_sheet(&app.dialog);
     }
     send_app(0, GFX_W);
+    shell_redraw(&shell);
+}
+
+/* Gives the shell the picture memory it wants now. When there is none, it draws no pictures, and
+ * asks again only when it wants another size. */
+static void lend(void)
+{
+    size_t want = shell_wants(&shell);
+    if (want == lent_size)
+        return;
+    shell_lend(&shell, NULL, 0);
+    heap_caps_free(lent);
+    lent_size = want;
+    lent =
+        want ? heap_caps_malloc(want * sizeof *lent, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT) : NULL;
+    if (lent)
+        shell_lend(&shell, lent, want);
+}
+
+/* The strip and the volume over the app, while the app is between calls. */
+static void overlay(int64_t now)
+{
+    gfx_surface_t s;
+    gfx_surface_init(&s, white, GFX_W, GFX_H, GFX_WHITE4);
+    lend();
+    shell_draw(&shell, &s, &over, now + SEEN_US);
+    if (s.dirty_x0 < s.dirty_x1 && !app.first) /* The first picture of the app is sent whole. */
+        send_app(s.dirty_x0, s.dirty_x1);
 }
 
 static void ask(void)
@@ -145,7 +192,8 @@ static void end(void)
     app.index = -1;
     app.asking = false;
     keys.typing = false;
-    shell_redraw(&shell);
+    over = (gfx_scene_t){0};
+    shell_over(&shell, -1);
 }
 
 static void refuse(const os_package_t *p, run_start_t why)
@@ -189,8 +237,11 @@ static void begin(run_call_t call, int64_t now)
 static void open_app(int i, int64_t now)
 {
     const os_package_t *p = catalog_app(apps_catalog(), i);
+    shell_over(&shell, i);
+    lend(); /* The app gets the memory of the pictures. */
     run_start_t started = run_start(i);
     if (started != RUN_OPENED) {
+        shell_over(&shell, -1);
         refuse(p, started);
         return;
     }
@@ -202,6 +253,7 @@ static void open_app(int i, int64_t now)
     app.chosen = now;
     app.started = (uint32_t)(esp_timer_get_time() - now);
     memset(white, 0, sizeof white);
+    over = (gfx_scene_t){0};
     keys.typing = false;
     begin(RUN_OPEN, now);
 }
@@ -246,10 +298,18 @@ static int64_t step(int64_t now)
             return app.asking ? INT64_MAX : app.deadline;
         }
         returned(now);
-        if (app.index < 0)
+        if (app.index < 0) {
+            if (then >= 0) /* Straight to the next app, without home in between. */
+                carry_out(now);
             return now;
+        }
     }
-    keys.typing = run_typing();
+    /* With the strip the arrows are arrows. */
+    keys.typing = run_typing() && shell.strip == SHELL_THINGS;
+    if (!app.asking && shell_due(&shell) <= now) {
+        overlay(now);
+        carry_out(now);
+    }
     if (app.leaving) {
         begin(RUN_CLOSE, now);
     } else if (app.waiting) {
@@ -259,9 +319,12 @@ static int64_t step(int64_t now)
     } else if (app.draw_at <= now) {
         begin(RUN_DRAW, now);
     } else {
+        int64_t next = app.draw_at;
         if (values_waiting() && app.draw_at > now + QUIET_US)
             values_flush();
-        return app.draw_at;
+        else if (app.draw_at > now + QUIET_US)
+            next = earliest(next, settings_flush(now));
+        return app.asking ? next : earliest(next, shell_due(&shell));
     }
     return app.deadline;
 }
@@ -288,8 +351,6 @@ static void answer(os_key_t key, int64_t now)
 
 /* --- Everything around it --- */
 
-static void carry_out(int64_t now);
-
 /* The screen goes dark after a while without a key, and the key that lights it does nothing else.
  */
 static bool light(int64_t now)
@@ -310,10 +371,13 @@ static void deliver(os_key_t key, int64_t now)
     if (app.index < 0) {
         shell_key(&shell, key, now);
         carry_out(now);
-    } else if (app.asking)
+    } else if (app.asking) {
         answer(key, now);
-    else if (app.waiting < QUEUE)
+    } else if (shell_key(&shell, key, now)) {
+        carry_out(now);
+    } else if (app.waiting < QUEUE) {
         app.keys[app.waiting++] = key;
+    }
 }
 
 static void stopped(void)
@@ -335,11 +399,35 @@ static void stopped(void)
                                         1});
 }
 
+/* What the shell asks for, with an app in front or not. */
 static void carry_out(int64_t now)
 {
     int chosen = shell_open(&shell);
+    if (app.index >= 0) {
+        /* The strip opens the app of what runs: the one in front closes first. */
+        if (chosen >= 0 && chosen != app.index) {
+            then = chosen;
+            app.leaving = true;
+        }
+        chosen = -1;
+    } else if (chosen < 0) {
+        chosen = then;
+    }
+    if (app.index < 0)
+        then = -1;
     if (chosen >= 0 && chosen < apps_catalog()->count)
         open_app(chosen, now);
+    shell_told_t told;
+    while (shell_told(&shell, &told)) {
+        if (told == SHELL_PAUSE || told == SHELL_RESUME) {
+            play_pause(told == SHELL_PAUSE);
+        } else if (told == SHELL_PREVIOUS || told == SHELL_NEXT) {
+            play_step(told == SHELL_NEXT ? 1 : -1);
+        } else {
+            tone_alert();
+            light(now); /* The card that says so is seen. */
+        }
+    }
     int answered = shell_answer(&shell);
     if (reopen >= 0 && !shell.dialog_open) {
         if (answered == 1)
@@ -370,7 +458,35 @@ static void carry_out(int64_t now)
             shell_link(&shell);
         }
     }
-    keys.typing = shell_typing(&shell);
+    if (app.index < 0)
+        keys.typing = shell_typing(&shell);
+}
+
+/* The facts of the list that plays, and the card an app has left. */
+static void facts_in(int64_t now)
+{
+    if (play_facts(&facts)) {
+        played = (live_play_t){.state = facts.state,
+                               .why = facts.why,
+                               .track = facts.track,
+                               .count = facts.count,
+                               .live = facts.live,
+                               .colour = facts.colour,
+                               .seconds = facts.seconds,
+                               .length = facts.length,
+                               .picture = facts.picture};
+        memcpy(played.title, facts.title, sizeof played.title);
+        memcpy(played.line, facts.line, sizeof played.line);
+        memcpy(played.says, facts.says, sizeof played.says);
+        memcpy(played.owner, facts.owner, sizeof played.owner);
+        shell_played(&shell);
+    }
+    card_post_t post;
+    if (card_take(&post)) {
+        os_card_t card = {post.title, post.line, post.picture, post.colour,
+                          post.start, post.end,  post.alert};
+        shell_card(&shell, post.id, post.gone ? NULL : &card, now);
+    }
 }
 
 /* What the start after an update has to say, once its trial is over. */
@@ -421,6 +537,7 @@ static void run(void *config)
     static shell_config_t c;
     c = *(const shell_config_t *)config;
     c.link = &link;
+    c.play = &played;
     shell_start(&shell, &c, &stored);
     panel_backlight(shell_backlight(&shell));
     audio_volume(stored.volume);
@@ -431,11 +548,12 @@ static void run(void *config)
     stopped();
     update_start(keyboard_wake);
     link_start(&link, &stored);
+    play_start(keyboard_wake);
     /* A stuck app starves the idle task of this core, so the watchdog watches this task. */
     ESP_ERROR_CHECK(esp_task_wdt_add(NULL));
 
     int64_t battery_at = 0, pressed = -1; /* When G0 went down, INT64_MAX once it has acted. */
-    bool confirmed = false, told = false, news_told = false;
+    bool confirmed = false, told = false, news_told = false, woke = false;
     uint8_t battery = 0;
     uint8_t screen = SHELL_HOME;
     awake = esp_timer_get_time();
@@ -475,11 +593,17 @@ static void run(void *config)
         } else if (!dark && off != INT64_MAX) {
             wake = earliest(wake, awake + off);
         }
+        facts_in(now);
         bool down = button_down();
-        if (!down)
+        if (!down) {
+            /* A short press shows what runs over the app. One that lit the screen does not. */
+            if (pressed >= 0 && pressed != INT64_MAX && now - pressed >= BOUNCE_US && !woke)
+                shell_button(&shell, now);
             pressed = -1;
-        else if (pressed < 0)
+        } else if (pressed < 0) {
             pressed = now;
+            woke = light(now);
+        }
         if (down)
             light(now);
         if (down && pressed != INT64_MAX) {
@@ -487,6 +611,7 @@ static void run(void *config)
                 wake = pressed + HOLD_US;
             } else {
                 app.leaving = app.index >= 0;
+                then = -1;
                 shell_go_home(&shell);
                 pressed = INT64_MAX;
             }
@@ -520,9 +645,11 @@ static void run(void *config)
         now = esp_timer_get_time();
         if (app.index >= 0 || shell_due(&shell) > now)
             continue;
+        lend();
         shell_draw(&shell, &s, &scene, now + SEEN_US);
         if (s.dirty_x0 < s.dirty_x1)
             send(&scene, s.dirty_x0, s.dirty_x1);
+        carry_out(now); /* A card that ended asks for its sound. */
         if (!confirmed) {
             slots_confirm();
             confirmed = true;

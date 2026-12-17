@@ -68,10 +68,12 @@ size_t os_load(const char *name, void *data, size_t size);
  * while the app is closed. The system keeps a copy. */
 typedef struct {
     const char *title, *line;
-    const uint16_t *picture; /* 96 x 96 pixels. NULL shows a ring with the time that is left. */
-    uint16_t colour;         /* RGB565, the main colour of the card. */
-    int64_t start, end;      /* As `now`. The card disappears at the end. 0 for both: it stays. */
-    const char *alert;       /* Shown with a sound at the end, or NULL. */
+    /* 96 x 96 pixels, a constant of the app, or NULL for a ring with the time that is left. A
+     * picture elsewhere is gone when the app closes, so the ring shows instead. */
+    const uint16_t *picture;
+    uint16_t colour;    /* RGB565, the main colour of the card. */
+    int64_t start, end; /* As `now`. The card disappears at the end. 0 for both: it stays. */
+    const char *alert;  /* Shown with a sound at the end, or NULL. */
 } os_card_t;
 
 /* One card per app. NULL takes it away. */

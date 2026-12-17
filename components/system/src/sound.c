@@ -350,6 +350,12 @@ void os_tone(unsigned hz, unsigned ms)
     app_release();
 }
 
+void tone_alert(void)
+{
+    sound_start();
+    ask(880, 400);
+}
+
 void tone_end(void)
 {
     if (s.started)

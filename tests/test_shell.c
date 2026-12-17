@@ -6,6 +6,7 @@
 #include "shell/cities.h"
 #include "shell/shell.h"
 #include "test.h"
+#include "ui/picture.h"
 
 #define MS     1000LL
 #define MINUTE (60 * 1000 * MS)
@@ -23,12 +24,15 @@ static const char *const apps[11] = {"Clock",    "Weather", "Files",      "Music
 static void app(int i, const char *language, shell_app_t *out)
 {
     (void)language;
-    *out = (shell_app_t){apps[i], apps[i], gfx_icon_clock.data, 0};
+    static char ids[11][LIVE_ID];
+    strncpy(ids[i], apps[i], LIVE_ID);
+    *out = (shell_app_t){apps[i], apps[i], gfx_icon_clock.data, 0, ids[i]};
 }
 
 static link_t link;
-static shell_config_t config = {app, 11, "0.1.0", &link, true};
-static const shell_settings_t set_up = {"en", 7, 5, 1, 0, true, true, true, true, true};
+static live_play_t playing;
+static shell_config_t config = {app, 11, "0.1.0", &link, true, &playing};
+static const shell_settings_t set_up = {"en", 7, 5, 1, 0, true, true, true, true, true, 0};
 static const ui_dialog_t missing = {"Not here yet", "Later.", {"Close", "OK"}, 1};
 
 static uint8_t layer[GFX_STRIDE_WHITE4(GFX_W) * GFX_H];
@@ -56,7 +60,7 @@ static gfx_surface_t draw_into(shell_t *sh, uint8_t *pixels, int64_t at)
     gfx_scene_t scene;
     gfx_surface_init(&s, pixels, GFX_W, GFX_H, GFX_WHITE4);
     shell_draw(sh, &s, &scene, at);
-    CHECK(scene.white == pixels);
+    CHECK(scene.white == pixels || (sh->over >= 0 && !scene.white));
     return s;
 }
 
@@ -1236,6 +1240,39 @@ static void shake(void)
 
 /* Random keys and facts at random times, from a first start on. After each frame the layer is
  * what a fresh drawing gives, and columns outside what has to be sent did not change. */
+/* --- What runs: cards, the list that plays, the controls and the strip --- */
+
+static uint16_t lent[2 * SHELL_PICTURE + SHELL_EDGE];
+
+static const char *id_of(int app)
+{
+    static char ids[11][LIVE_ID];
+    strncpy(ids[app], apps[app], LIVE_ID);
+    return ids[app];
+}
+
+static os_card_t card(const char *title, int64_t start, int64_t end, const char *alert)
+{
+    return (os_card_t){title, "line", NULL, 0xfc40, start, end, alert};
+}
+
+static int told(shell_t *sh)
+{
+    shell_told_t t;
+    return shell_told(sh, &t) ? (int)t : -1;
+}
+
+static void play_radio(const char *owner, os_play_state_t state)
+{
+    playing = (live_play_t){0};
+    playing.state = (uint8_t)state;
+    playing.count = 3;
+    playing.live = true;
+    strcpy(playing.title, "Radio");
+    strcpy(playing.line, "Song");
+    strncpy(playing.owner, owner, LIVE_ID);
+}
+
 static void random_keys(void)
 {
     static const uint16_t codes[] = {OS_KEY_UP,     OS_KEY_DOWN, OS_KEY_LEFT,  OS_KEY_RIGHT,
@@ -1274,6 +1311,43 @@ static void random_keys(void)
         } else if (what < 80) {
             shake();
             shell_link(&sh);
+        } else if (what >= 82 && what < 130 && (what < 110 || sh.screen == SHELL_HOME)) {
+            /* What runs comes and goes, with an app in front or not. */
+            int app = (int)rnd(11);
+            switch (rnd(7)) {
+            case 0:
+                shell_card(&sh, id_of(app),
+                           rnd(4) ? &(os_card_t){"Ż", "a", NULL, 0xfc40, now, now + rnd(5000) * MS,
+                                                 rnd(2) ? "Up" : NULL}
+                                  : NULL,
+                           now);
+                break;
+            case 1:
+                play_radio(id_of(app), (os_play_state_t)rnd(6));
+                playing.why = (uint8_t)rnd(5);
+                playing.count = (uint8_t)rnd(4);
+                playing.seconds = rnd(100);
+                playing.length = rnd(100);
+                shell_played(&sh);
+                break;
+            case 2:
+                shell_over(&sh, rnd(3) ? (int)app : -1);
+                break;
+            case 3:
+                shell_button(&sh, now);
+                break;
+            case 4:
+                shell_lend(&sh, rnd(4) ? lent : NULL, sizeof lent / sizeof *lent);
+                break;
+            default:
+                key(&sh, rnd(2) ? '-' : '=', OS_PRESS, now);
+            }
+            shell_told_t t;
+            while (shell_told(&sh, &t))
+                CHECK(t <= SHELL_ALERT);
+            CHECK(sh.thing_count <= SHELL_THINGS && sh.told_count <= SHELL_TOLD_MAX);
+            CHECK(sh.front < sh.thing_count || !sh.thing_count);
+            CHECK(sh.strip == SHELL_THINGS || sh.over >= 0);
         } else if (what < 82) {
             /* A restart, sometimes before the first start is done. */
             shell_settings_t again = sh.settings;
@@ -1298,7 +1372,7 @@ static void random_keys(void)
         CHECK(sh.screen <= SHELL_SETUP);
         CHECK(sh.launcher.target >= 0 && sh.launcher.target < 12);
         CHECK(sh.settings.brightness >= 1 && sh.settings.brightness <= 10);
-        CHECK(sh.settings.volume <= 10 && sh.settings.screen_off <= 4);
+        CHECK(sh.settings.volume <= 10 && sh.settings.screen_off <= 4 && sh.settings.face <= 6);
         CHECK(city_name(NULL, sh.settings.city));
         CHECK(sh.depth <= SHELL_DEPTH);
         CHECK(sh.found_selected <= sh.found_count && sh.typed_len <= SHELL_TYPED_MAX);
@@ -1329,9 +1403,254 @@ static void random_keys(void)
                     CHECK(layer[at + x / 2] == before[at + x / 2]);
         }
     }
+    shell_over(&sh, -1);
+    playing = (live_play_t){0};
     printf("%d random frames, %d first starts\n", frames, setups);
     CHECK(frames > 3000);
     config.radios = true;
+}
+
+static void cards(void)
+{
+    shell_t sh;
+    start(&sh);
+    shell_time(&sh, NOON_UTC, 0);
+    CHECK_EQ(sh.thing_count, 0);
+
+    /* The newest card is in front. The same app replaces its card. */
+    os_card_t a = card("Timer", 0, 60 * 1000 * MS, "Time is up");
+    shell_card(&sh, id_of(0), &a, 0);
+    os_card_t b = card("Recording", 0, 0, NULL);
+    shell_card(&sh, id_of(8), &b, 0);
+    CHECK_EQ(sh.thing_count, 2);
+    CHECK(!strcmp(sh.cards[sh.things[0]].title, "Recording"));
+    /* A card that runs has no keys: down opens its app, Space and Enter do nothing. */
+    press(&sh, ' ', 0);
+    press(&sh, OS_KEY_ENTER, 0);
+    CHECK(sh.screen == SHELL_LAUNCHER && sh.thing_count == 2);
+    shell_go_home(&sh);
+    press(&sh, OS_KEY_DOWN, 0);
+    CHECK(!sh.controls);
+    CHECK_EQ(shell_open(&sh), 8);
+    b.title = "Recording 2";
+    shell_card(&sh, id_of(8), &b, 0);
+    CHECK_EQ(sh.thing_count, 2);
+    CHECK(!strcmp(sh.cards[sh.things[0]].title, "Recording 2"));
+
+    /* Long texts are cut at a whole character. */
+    os_card_t c = card("ŻŻŻŻŻŻŻŻŻŻŻŻŻŻŻŻŻŻŻŻŻŻŻŻŻŻŻŻŻŻŻŻŻŻ", 0, 0, NULL);
+    shell_card(&sh, id_of(4), &c, 0);
+    const char *t = sh.cards[sh.things[0]].title;
+    CHECK(strlen(t) == SHELL_CARD_TEXT - 1 && !strncmp(t, c.title, strlen(t)));
+
+    /* A fifth app takes the place of the oldest card. */
+    shell_card(&sh, id_of(3), &b, 0);
+    shell_card(&sh, id_of(2), &b, 0);
+    CHECK_EQ(sh.thing_count, SHELL_CARDS);
+    for (int i = 0; i < SHELL_CARDS; i++)
+        CHECK(strcmp(sh.cards[i].id, id_of(0)));
+
+    /* NULL takes a card away. */
+    shell_card(&sh, id_of(2), NULL, 0);
+    shell_card(&sh, id_of(9), NULL, 0);
+    CHECK_EQ(sh.thing_count, SHELL_CARDS - 1);
+
+    /* At its end a card without an alert goes, one with an alert stays done and asks for a sound,
+     * once, and comes forward with its controls. */
+    os_card_t gone = card("Gone", 0, 10 * 1000 * MS, NULL);
+    shell_card(&sh, id_of(2), &gone, 0);
+    shell_card(&sh, id_of(0), &a, 0); /* Evicts the oldest. */
+    press(&sh, OS_KEY_RIGHT, 0);
+    CHECK(sh.front == 1);
+    CHECK_EQ(shell_due(&sh), INT64_MIN); /* Switching. */
+    draw(&sh, 2000 * MS);
+    CHECK(shell_due(&sh) <= 10 * 1000 * MS);
+    draw(&sh, 10 * 1000 * MS);
+    CHECK_EQ(sh.thing_count, SHELL_CARDS - 1);
+    CHECK_EQ(told(&sh), -1);
+    draw(&sh, 60 * 1000 * MS);
+    int done = sh.things[sh.front];
+    CHECK(done < SHELL_CARDS && sh.cards[done].done && sh.controls);
+    CHECK(!strcmp(sh.cards[done].id, id_of(0)));
+    CHECK_EQ(told(&sh), SHELL_ALERT);
+    CHECK_EQ(told(&sh), -1);
+    draw(&sh, 61 * 1000 * MS);
+    CHECK_EQ(told(&sh), -1);
+    /* Enter dismisses it. */
+    press(&sh, OS_KEY_ENTER, 61 * 1000 * MS);
+    CHECK_EQ(sh.thing_count, SHELL_CARDS - 2);
+    for (int i = 0; i < SHELL_CARDS; i++)
+        CHECK(strcmp(sh.cards[i].id, id_of(0)));
+
+    /* A card that ends while its own app is in front does not ask for a sound. */
+    shell_card(&sh, id_of(0), &(os_card_t){"T", "", NULL, 0, 0, 70 * 1000 * MS, "Up"}, 62000 * MS);
+    shell_over(&sh, 0);
+    shell_draw(&sh, &(gfx_surface_t){0}, &(gfx_scene_t){0}, 70 * 1000 * MS);
+    CHECK_EQ(told(&sh), -1);
+    CHECK(sh.strip == SHELL_THINGS);
+    /* Over another app it shows in the strip. */
+    shell_card(&sh, id_of(0), &(os_card_t){"T", "", NULL, 0, 0, 80 * 1000 * MS, "Up"}, 71000 * MS);
+    shell_over(&sh, 1);
+    gfx_surface_t s;
+    gfx_surface_init(&s, layer, GFX_W, GFX_H, GFX_WHITE4);
+    shell_draw(&sh, &s, &(gfx_scene_t){0}, 80 * 1000 * MS);
+    CHECK_EQ(told(&sh), SHELL_ALERT);
+    CHECK(sh.strip < SHELL_CARDS && sh.cards[sh.strip].done);
+}
+
+static void list_plays(void)
+{
+    shell_t sh;
+    start(&sh);
+    shell_time(&sh, NOON_UTC, 0);
+    draw(&sh, 0);
+    play_radio("Music", OS_PLAYING);
+    shell_played(&sh);
+    CHECK_EQ(sh.thing_count, 1);
+    CHECK_EQ(shell_due(&sh), INT64_MIN);
+    draw(&sh, 0);
+    /* What does not show does not draw again: the seconds of a stream. */
+    playing.seconds = 20;
+    shell_played(&sh);
+    CHECK(shell_due(&sh) > 0);
+    strcpy(playing.line, "Another song");
+    shell_played(&sh);
+    CHECK_EQ(shell_due(&sh), INT64_MIN);
+    draw(&sh, 0);
+    /* Nothing moves on home: the next frame is the next minute. */
+    CHECK_EQ(shell_due(&sh), MINUTE);
+
+    /* Space pauses and resumes from home, through shell_told. */
+    press(&sh, ' ', 0);
+    CHECK_EQ(told(&sh), SHELL_PAUSE);
+    playing.state = OS_PAUSED;
+    shell_played(&sh);
+    press(&sh, ' ', 0);
+    CHECK_EQ(told(&sh), SHELL_RESUME);
+
+    /* The controls: left and right step, Enter is the white button, down opens the app, Esc goes
+     * back. */
+    playing.state = OS_PLAYING;
+    shell_played(&sh);
+    press(&sh, OS_KEY_DOWN, 0);
+    CHECK(sh.controls);
+    press(&sh, OS_KEY_LEFT, 0);
+    CHECK_EQ(told(&sh), SHELL_PREVIOUS);
+    CHECK_EQ(shell_due(&sh), INT64_MIN);
+    draw(&sh, 0);
+    CHECK_EQ(shell_due(&sh), 160 * MS);
+    press(&sh, OS_KEY_RIGHT, 0);
+    CHECK_EQ(told(&sh), SHELL_NEXT);
+    press(&sh, OS_KEY_ENTER, 0);
+    CHECK_EQ(told(&sh), SHELL_PAUSE);
+    CHECK_EQ(shell_open(&sh), -1);
+    press(&sh, OS_KEY_DOWN, 0);
+    CHECK_EQ(shell_open(&sh), 3);
+    press(&sh, OS_KEY_ESC, 0);
+    CHECK(!sh.controls && sh.screen == SHELL_HOME);
+    press(&sh, OS_KEY_DOWN, 0);
+    shell_go_home(&sh);
+    CHECK(!sh.controls);
+
+    /* One thing: right opens the launcher, as before. */
+    press(&sh, OS_KEY_RIGHT, 0);
+    CHECK(sh.screen == SHELL_LAUNCHER);
+    shell_go_home(&sh);
+
+    /* It goes when the list stops. */
+    playing.state = OS_SILENT;
+    shell_played(&sh);
+    CHECK_EQ(sh.thing_count, 0);
+    press(&sh, ' ', 0);
+    CHECK_EQ(told(&sh), -1);
+}
+
+static void strip(void)
+{
+    shell_t sh;
+    start(&sh);
+    shell_time(&sh, NOON_UTC, 0);
+    play_radio("Music", OS_PLAYING);
+    shell_played(&sh);
+    shell_card(&sh, id_of(0), &(os_card_t){"Timer", "", NULL, 0, 0, 0, NULL}, 0);
+    shell_lend(&sh, lent, sizeof lent / sizeof *lent);
+    CHECK_EQ(shell_wants(&sh), 2 * SHELL_PICTURE + SHELL_EDGE);
+
+    /* Over Music, G0 shows only the timer, then hides the strip. */
+    shell_over(&sh, 3);
+    CHECK_EQ(shell_wants(&sh), 0);
+    gfx_surface_t s;
+    gfx_scene_t scene;
+    gfx_surface_init(&s, layer, GFX_W, GFX_H, GFX_WHITE4);
+    shell_draw(&sh, &s, &scene, 0);
+    CHECK(!scene.white && !scene.sheet);
+    CHECK_EQ(shell_due(&sh), INT64_MAX); /* The app under it is not slowed. */
+    shell_button(&sh, 0);
+    CHECK(sh.strip < SHELL_CARDS);
+    CHECK_EQ(shell_wants(&sh), UI_THUMB * UI_THUMB + SHELL_PICTURE);
+    shell_draw(&sh, &s, &scene, 0);
+    CHECK(scene.white && scene.sheet);
+    CHECK_EQ(shell_due(&sh), INT64_MIN); /* It slides in. */
+    shell_draw(&sh, &s, &scene, 1000 * MS);
+    CHECK_EQ(shell_due(&sh), INT64_MAX);
+    shell_button(&sh, 0);
+    CHECK(sh.strip == SHELL_THINGS);
+
+    /* Over Notes it shows the timer, then the radio. Keys go to the strip, not the app. */
+    shell_over(&sh, 4);
+    shell_button(&sh, 0);
+    shell_button(&sh, 0);
+    CHECK(sh.strip == SHELL_CARDS);
+    CHECK(shell_key(&sh, (os_key_t){'a', 0, OS_PRESS}, 0));
+    CHECK(shell_key(&sh, (os_key_t){OS_KEY_RIGHT, 0, OS_PRESS}, 0));
+    CHECK_EQ(told(&sh), SHELL_NEXT);
+    CHECK(shell_key(&sh, (os_key_t){' ', 0, OS_PRESS}, 0));
+    CHECK_EQ(told(&sh), SHELL_PAUSE);
+    CHECK(shell_key(&sh, (os_key_t){OS_KEY_DOWN, 0, OS_PRESS}, 0));
+    CHECK_EQ(shell_open(&sh), 3);
+    CHECK(sh.strip == SHELL_THINGS);
+    shell_button(&sh, 0);
+    CHECK(shell_key(&sh, (os_key_t){OS_KEY_ESC, 0, OS_PRESS}, 0));
+    CHECK(sh.strip == SHELL_THINGS);
+    CHECK(!shell_key(&sh, (os_key_t){OS_KEY_ESC, 0, OS_PRESS}, 0));
+
+    /* The volume: Fn with - and = over an app, as the calculator has its own - and +. */
+    uint8_t v = sh.settings.volume;
+    CHECK(!shell_key(&sh, (os_key_t){'-', 0, OS_PRESS}, 0));
+    CHECK(!shell_key(&sh, (os_key_t){'+', 0, OS_PRESS}, 0));
+    CHECK(shell_key(&sh, (os_key_t){'-', OS_FN, OS_PRESS}, 1000 * MS));
+    CHECK(sh.settings.volume == v - 1 && shell_changed(&sh));
+    shell_draw(&sh, &s, &scene, 1000 * MS);
+    CHECK(scene.white && scene.sheet);
+    CHECK_EQ(shell_due(&sh), 2400 * MS);
+    shell_draw(&sh, &s, &scene, 2400 * MS);
+    CHECK(!scene.white);
+    CHECK(shell_key(&sh, (os_key_t){'=', OS_FN, OS_PRESS}, 0));
+    CHECK(sh.settings.volume == v);
+
+    /* Nothing runs but the app's own: G0 shows nothing. */
+    playing.state = OS_SILENT;
+    shell_played(&sh);
+    shell_card(&sh, id_of(0), NULL, 0);
+    shell_button(&sh, 0);
+    CHECK(sh.strip == SHELL_THINGS);
+    shell_over(&sh, -1);
+
+    /* On home the plain keys change the volume, up to 10 and not past it. */
+    for (int i = 0; i < 12; i++)
+        press(&sh, '=', 0);
+    CHECK_EQ(sh.settings.volume, 10);
+    press(&sh, '-', 0);
+    CHECK_EQ(sh.settings.volume, 9);
+
+    /* Without the memory nothing breaks: the pictures are left out. */
+    play_radio("Music", OS_PLAYING);
+    shell_played(&sh);
+    shell_lend(&sh, NULL, 0);
+    draw(&sh, 0);
+    shell_lend(&sh, lent, sizeof lent / sizeof *lent);
+    draw(&sh, 0);
+    playing = (live_play_t){0};
 }
 
 int main(void)
@@ -1354,6 +1673,9 @@ int main(void)
     radio_pages();
     depth();
     home_from_everywhere();
+    cards();
+    list_plays();
+    strip();
     random_keys();
     TEST_END();
 }

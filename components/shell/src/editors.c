@@ -210,6 +210,9 @@ void editor_key(shell_t *sh, os_key_t key, int64_t now)
             leave(sh);
         }
         break;
+    case EDIT_FACE:
+        face_key(sh, key);
+        break;
     }
 }
 

@@ -8,9 +8,12 @@
 #pragma once
 
 #include "sumios/key.h"
+#include "sumios/system.h"
 #include "gfx/stream.h"
 #include "shell/link.h"
+#include "shell/live.h"
 #include "ui/dialog.h"
+#include "ui/home.h"
 #include "ui/launcher.h"
 #include "ui/spring.h"
 
@@ -20,6 +23,13 @@ enum {
     SHELL_TYPED_MAX = 20,  /* Bytes of typed text. More do not fit the field. */
     SHELL_DEPTH = 3,       /* Pages of settings open at once. */
     SHELL_ASKED_MAX = 4,   /* Requests waiting for shell_request. One key makes two at most. */
+    SHELL_CARDS = 4,       /* Apps with a card on home. A fifth takes the place of the oldest. */
+    SHELL_CARD_TEXT = 47,  /* Bytes of each text of a card, cut at a whole character. */
+    SHELL_THINGS = SHELL_CARDS + 1, /* What runs: the cards and the list that plays. */
+    SHELL_TOLD_MAX = 4,             /* Requests waiting for shell_told. */
+    /* Pixels of picture memory, see shell_wants: a picture, and the left edge of one. */
+    SHELL_PICTURE = 96 * 96,
+    SHELL_EDGE = 8 * 96,
 };
 
 /* What search finds: an app by the caller's number, the shell's own tiles, or a row of the main
@@ -37,6 +47,7 @@ typedef struct {
     const char *english; /* Found in search as well. */
     const uint8_t *icon; /* A path, see gfx/path.h, or NULL. */
     uint8_t group;       /* 0, or SHELL_GAMES. */
+    const char *id;      /* LIVE_ID bytes, or NULL. Cards and the list that plays go by it. */
 } shell_app_t;
 
 typedef struct {
@@ -46,6 +57,7 @@ typedef struct {
     const char *version;
     const link_t *link;
     bool radios; /* Without them the rows and steps for Wi-Fi and Bluetooth do not appear. */
+    const live_play_t *play; /* Or NULL. */
 } shell_config_t;
 
 /* What the system keeps for the shell. */
@@ -61,6 +73,7 @@ typedef struct {
     /* The switches of the radios. The shell shows those in link_t, and the caller changes both when
      * it carries out LINK_WIFI and LINK_BLUETOOTH. */
     bool wifi, bluetooth;
+    uint8_t face; /* The look of quiet home, a ui_look_t. */
 } shell_settings_t;
 
 /* A request as it was asked. The password is not in it: it stays in the field until it is taken. */
@@ -71,6 +84,33 @@ typedef struct {
     uint8_t device;
     int64_t utc;
 } shell_asked_t;
+
+/* What the shell asks of the list that plays and of the sound, through shell_told. */
+typedef enum {
+    SHELL_PAUSE,
+    SHELL_RESUME,
+    SHELL_PREVIOUS,
+    SHELL_NEXT,
+    SHELL_ALERT, /* A card has ended with an alert: a sound to hear. */
+} shell_told_t;
+
+/* A card an app left, as the shell keeps it. */
+typedef struct {
+    char id[LIVE_ID]; /* Of the app. Zeros for a free place. */
+    char title[SHELL_CARD_TEXT + 1], line[SHELL_CARD_TEXT + 1], alert[SHELL_CARD_TEXT + 1];
+    const uint16_t *picture; /* 96 x 96, readable while the card is kept, or NULL. */
+    uint16_t colour;
+    bool done;          /* It ended with an alert, which it shows until it is dismissed. */
+    int64_t start, end; /* As `now`. 0 for both: it stays. */
+} shell_card_t;
+
+/* Which picture a place of the picture memory holds. */
+typedef struct {
+    const void *source; /* The picture, or NULL for one the system draws. */
+    int32_t value;      /* The seconds left on a ring, or the letter that stands for the picture. */
+    uint16_t colour;
+    bool ring;
+} shell_shown_t;
 
 typedef enum {
     SHELL_HOME,
@@ -121,6 +161,7 @@ typedef struct {
     uint8_t field_len, cursor; /* In bytes. */
     int16_t clock[5];          /* Hours, minutes, day, month and year. */
     uint8_t part, digits;      /* Which of them, and how many digits are typed into it. */
+    uint8_t trying;            /* The look of home being chosen. */
     bool touched;
 
     char typed[SHELL_TYPED_MAX + 1];
@@ -141,6 +182,35 @@ typedef struct {
     int64_t ask_utc; /* For the next request. */
     int64_t due;     /* When the next frame is needed. */
     int16_t drawn_x0, drawn_x1;
+
+    /* What runs, newest first: the place of a card, or SHELL_CARDS for the list that plays. */
+    shell_card_t cards[SHELL_CARDS];
+    uint8_t things[SHELL_THINGS], thing_count, front;
+    bool playing;          /* The list is among the things. */
+    uint32_t list_seen;    /* What of it shows, to draw it again only when that changes. */
+    bool controls;         /* Beside the front card instead of the clock. */
+    int8_t pressed;        /* The key of the controls just pressed, -1 or 1, 0 for none. */
+    int64_t pressed_until; /* Its grey disc shows until then. */
+    uint8_t from;          /* While cards switch, the one that goes, else SHELL_THINGS. */
+    bool backwards;        /* It slides away to the right. */
+    int64_t switched_at;   /* When the switch began. */
+    int16_t over;          /* The app in front, -1 for none. */
+    uint8_t strip;         /* The thing in the strip over it, else SHELL_THINGS. */
+    int64_t strip_at;      /* When the strip began to slide in. */
+    int64_t volume_until;  /* The volume shows until then. */
+    uint8_t told[SHELL_TOLD_MAX], told_count;
+
+    /* Picture memory the caller lends, and what each place of it holds: two pictures and an edge
+     * on home, or a small picture and a picture over an app. */
+    uint16_t *lent;
+    size_t lent_size;
+    shell_shown_t shown[3];
+    uint8_t shown_thing[3];
+    gfx_backdrop_t backdrops[2];
+    ui_home_layers_t layers;
+    gfx_round_t sheet;
+    gfx_picture_t above;
+    bool coloured; /* The last frame had a background or pictures. */
 } shell_t;
 
 /* Home, or the first start until it is done. Without a time until shell_time gives one. */
@@ -156,7 +226,35 @@ void shell_link(shell_t *sh);
 /* Microseconds since 1970 in UTC at `now`, or SHELL_TIME_UNKNOWN. */
 void shell_time(shell_t *sh, int64_t utc, int64_t now);
 
-void shell_key(shell_t *sh, os_key_t key, int64_t now);
+/* Returns whether the shell took the key. Over an app it takes only the keys of the volume, Fn
+ * with - or =, and every key while the strip shows. */
+bool shell_key(shell_t *sh, os_key_t key, int64_t now);
+
+/* A short press of G0. Over an app it shows the strip with what runs in the background, then the
+ * next thing, then hides it. */
+void shell_button(shell_t *sh, int64_t now);
+
+/* The app at `app` is in front now, or none with -1. Over an app, shell_draw draws only the strip
+ * and the volume, and leaves `app` of the scene to the caller. */
+void shell_over(shell_t *sh, int app);
+
+/* The list that plays has changed. */
+void shell_played(shell_t *sh);
+
+/* The card of the app with the id `id`, or NULL to take it away. The shell copies the texts. The
+ * picture has to stay readable while the card is kept. */
+void shell_card(shell_t *sh, const char id[LIVE_ID], const os_card_t *card, int64_t now);
+
+/* A request about the list that plays or the sound, once each. False for nothing. */
+bool shell_told(shell_t *sh, shell_told_t *out);
+
+/* Pixels of picture memory the shell wants now: 0, UI_THUMB * UI_THUMB + SHELL_PICTURE for the
+ * strip, or 2 * SHELL_PICTURE + SHELL_EDGE on home with something running. */
+size_t shell_wants(const shell_t *sh);
+
+/* Lends that memory, aligned to 4 bytes, or takes it back with NULL. Without it pictures are not
+ * drawn. */
+void shell_lend(shell_t *sh, uint16_t *pixels, size_t size);
 
 /* The shell wants characters from the keys that are arrows too, as an app does with os_typing. */
 bool shell_typing(const shell_t *sh);
@@ -197,5 +295,7 @@ int64_t shell_due(const shell_t *sh);
 
 /* Draws the frame that will be visible at `at` into the white layer `s`, which holds the previous
  * frame. Clears what that frame drew, and leaves in the dirty columns of `s` what has to be sent,
- * in multiples of 8. */
+ * in multiples of 8. The rest of the scene stays valid until the next call: the background and
+ * the pictures of home, and the sheet under the volume or the strip. Over an app with nothing
+ * over it, the scene has no white layer. Cards that have ended go away here. */
 void shell_draw(shell_t *sh, gfx_surface_t *s, gfx_scene_t *scene, int64_t at);

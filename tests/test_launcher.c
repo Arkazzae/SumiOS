@@ -25,11 +25,11 @@ static void app(int i, const char *language, shell_app_t *out)
     CHECK(i >= 0 && i < listed);
     const app_t *a = &list[i];
     *out = (shell_app_t){strcmp(language, "pl") ? a->english : a->polish, a->english,
-                         gfx_icon_clock.data, a->group};
+                         gfx_icon_clock.data, a->group, NULL};
 }
 
 static link_t link;
-static shell_config_t config = {app, 0, "0.1.0", &link, true};
+static shell_config_t config = {app, 0, "0.1.0", &link, true, NULL};
 static uint8_t layer[GFX_STRIDE_WHITE4(GFX_W) * GFX_H];
 static uint32_t seed = 1;
 
@@ -66,7 +66,7 @@ static void draw(shell_t *sh, int64_t at)
 
 static void start(shell_t *sh, int count)
 {
-    shell_settings_t settings = {"en", 7, 5, 1, 0, true, true, true, true, true};
+    shell_settings_t settings = {"en", 7, 5, 1, 0, true, true, true, true, true, 0};
     memcpy(settings.language, lang, 3);
     link = (link_t){.flash_free = 2112, .card_free = LINK_NO_CARD};
     link.wifi.connected = link.bluetooth.connected = -1;

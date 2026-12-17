@@ -29,7 +29,7 @@ Home shows the time and whatever is going on right now.
 
 **The background comes from the picture.** The main hue of the picture and a related one, at most 42° apart, fill a 5 × 3 grid that is blended into a smooth surface. Brightness is fixed so that white text always has a contrast of at least 7:1. A black and white picture gives a grey background. Text on it is never dimmer than `#BBBBBB`, which keeps 4.5:1.
 
-**Seven looks** for quiet home. Each has a place for the notice where it covers nothing, at any hour, in 12 or 24 hours, and with the longest names of days and months.
+**Seven looks** for quiet home. Each has a place for the notice where it covers nothing, at any hour, in 12 or 24 hours, and with the longest names of days and months. Clock face in the Time settings chooses one: left and right show each look with its name, Enter keeps it. Cities shows the first three of Tokyo, London, New York and Los Angeles that are not in this time zone.
 
 | Look | Clock | Notice |
 | --- | --- | --- |
@@ -48,6 +48,8 @@ Home shows the time and whatever is going on right now.
 **The strip** shows what runs in the background over an app: a dark sheet 224 × 46 px at the top with a 34 px picture, two lines and the keys. It slides down from above the screen in 200 ms. The small picture is the large one averaged, not drawn again.
 
 **The volume** is a bar along the top, over home or over an app, for a moment after a key.
+
+**Keys.** On home, down opens the keys of the card, Space pauses or resumes what plays, and left and right switch cards when there are several. In the keys, left and right act, Enter is the white button, down opens the app and Esc goes back. Over an app, a short press of G0 shows the strip with what runs, then the next thing, then hides it; holding G0 goes home. Minus and plus change the volume on home and in the strip, Fn with - and = over an app.
 
 **Switching cards** takes 260 ms. The card that comes slides in from the right over the one that goes, and the background blends from one set of colours to the other. Going back, the card that goes slides away to the right.
 

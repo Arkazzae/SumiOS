@@ -95,7 +95,7 @@ static void accents(void)
     CHECK_EQ(last.held, OS_ALT);
     CHECK_EQ(tap(&m, 0, 1), '1');
     event(&m, 2, 1, true, 0);
-    CHECK_EQ(tap(&m, 1, 9), 0xd3); /* Ó */
+    CHECK_EQ(tap(&m, 1, 9), 0xd3);   /* Ó */
     CHECK_EQ(tap(&m, 2, 10), 0x141); /* Ł */
     event(&m, 2, 1, false, 0);
     m.caps = true;
@@ -168,9 +168,21 @@ static void repeats(void)
     CHECK_EQ(keymap_next(&m), INT64_MAX);
 }
 
+/* Fn with - and = keeps the characters and says that Fn is down: the volume over an app. */
+static void volume(void)
+{
+    keymap_t m = {0};
+    event(&m, 2, 0, true, 0); /* Fn */
+    CHECK_EQ(tap(&m, 0, 11), '-');
+    CHECK_EQ(last.held, OS_FN);
+    CHECK_EQ(tap(&m, 0, 12), '=');
+    CHECK_EQ(last.held, OS_FN);
+}
+
 int main(void)
 {
     legends();
+    volume();
     modifiers();
     accents();
     typing();

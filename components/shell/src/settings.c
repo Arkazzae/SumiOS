@@ -231,6 +231,10 @@ static bool time_item(const shell_t *sh, int i, item_t *it, int64_t at)
         return true;
     case 3:
         return switch_row(it, ROW_CLOCK_24, say(sh, TEXT_CLOCK_24), sh->settings.clock_24);
+    case 4:
+        fill(it, KIND_ACTION, ROW_FACE, 0, say(sh, TEXT_CLOCK_FACE));
+        it->row.value = say(sh, (text_t)(TEXT_FACE_1 + sh->settings.face % 7));
+        return true;
     }
     return false;
 }
@@ -530,6 +534,10 @@ static void act(shell_t *sh, const item_t *it, int64_t now)
         break;
     case ROW_CLOCK:
         open_editor(sh, EDIT_CLOCK, now);
+        break;
+    case ROW_FACE:
+        sh->trying = sh->settings.face;
+        open_editor(sh, EDIT_FACE, now);
         break;
     case ROW_LANGUAGE_CODE:
         memcpy(sh->settings.language, text_codes[it->arg], sizeof sh->settings.language);

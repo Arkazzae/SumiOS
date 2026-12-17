@@ -2,6 +2,7 @@
 #pragma once
 
 #include <stdbool.h>
+#include <stdint.h>
 
 /* A stuck app is stopped by taking its task away. Between these two calls that would leave
  * something half done, such as a file or a lock, so it is stopped at the end of the call. They may
@@ -13,4 +14,23 @@ void app_release(void);
  * task, also when the app has used nothing. */
 void files_end(void);
 void tone_end(void);
+
+/* The sound of a card that has ended, from the screen task. */
+void tone_alert(void);
 void tilt_end(void);
+
+/* The card an app left with os_card, copied for the screen task. Texts are cut by bytes: the shell
+ * cuts them again at a whole character. */
+enum { CARD_TEXT = 64 };
+
+typedef struct {
+    char id[16]; /* Of the app. */
+    bool gone;   /* The app took its card away. */
+    char title[CARD_TEXT], line[CARD_TEXT], alert[CARD_TEXT];
+    const uint16_t *picture; /* In the view of the package, or NULL. */
+    uint16_t colour;
+    int64_t start, end;
+} card_post_t;
+
+/* The card posted since the last call, if any. Called from the screen task. */
+bool card_take(card_post_t *out);

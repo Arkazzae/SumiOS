@@ -69,7 +69,7 @@ The test is [`tests/device/window`](../tests/device/window). Three rules follow 
 - ESP-IDF refuses to map flash that is already mapped somewhere else. Opening an app therefore unmaps the read view, maps the window and maps the view again at the same address, marked as shared. It takes part of the 0.5 ms an app needs to start.
 - An app's memory is one block: its 65,280-byte screen layer, a 12 KB stack, 2 KB for values it saves and what it asks for. If that does not fit, a dialog says how much is missing. The block lies at the far end of the free memory: the few bytes the system allocates and keeps while an app is open would otherwise pile up behind it and cut the free memory in two. Saved values go to the settings partition when the app has been quiet for 100 ms, and when it closes.
 - `open`, `key` and `draw` may take 3 s, `close` 1 s. Then a dialog offers to wait or to close the app. An app that crashes restarts the device, and the system offers to reopen it. Which app was open survives the restart in RTC memory, with a checksum.
-- Cards on the home screen are not drawn yet, so `os_card` does nothing.
+- `os_card` copies the card for the screen task, which takes it between calls. A picture stays only if it is a constant of the app, read in the view of its package. Home keeps four cards and the list that plays, newest first, and forgets them on a restart. Their pictures are drawn into memory that the screen task allocates only while they show: 38,400 bytes on home, 20,744 with the strip over an app.
 
 ## Memory
 

@@ -1,6 +1,7 @@
 #include "internal.h"
 
 #include "gfx/shape.h"
+#include "ui/volume.h"
 
 static int64_t floor_div(int64_t a, int64_t b)
 {
@@ -76,10 +77,15 @@ ui_status_t status(const shell_t *sh, const char *left)
     return (ui_status_t){left, sh->wifi, sh->battery};
 }
 
+int32_t utc_minutes(const shell_t *sh, int64_t at)
+{
+    return (int32_t)floor_div(at + sh->utc, MINUTE_US);
+}
+
 /* Minutes since 1970 in the time zone of the device. */
 int32_t local_minutes(const shell_t *sh, int64_t at)
 {
-    int32_t utc = (int32_t)floor_div(at + sh->utc, MINUTE_US);
+    int32_t utc = utc_minutes(sh, at);
     return utc + city_offset(sh->settings.city, utc);
 }
 
@@ -152,6 +158,10 @@ void shell_start(shell_t *sh, const shell_config_t *config, const shell_settings
         .due = INT64_MIN,
         .drawn_x0 = 0,
         .drawn_x1 = GFX_W,
+        .over = -1,
+        .from = THING_NONE,
+        .strip = THING_NONE,
+        .shown_thing = {THING_NONE, THING_NONE, THING_NONE},
     };
     sh->settings.brightness = (uint8_t)clamp(sh->settings.brightness, 1, 10);
     ui_spring_rest(&sh->scroll, 0);
@@ -191,18 +201,19 @@ void shell_time(shell_t *sh, int64_t utc, int64_t now)
     redraw(sh);
 }
 
-void shell_key(shell_t *sh, os_key_t key, int64_t now)
+bool shell_key(shell_t *sh, os_key_t key, int64_t now)
 {
+    if (sh->over >= 0)
+        return over_key(sh, key, now);
     if (key.kind == OS_RELEASE)
-        return;
+        return true;
     if (sh->dialog_open) {
         dialog_key(sh, key);
-        return;
+        return true;
     }
     switch (sh->screen) {
     case SHELL_HOME:
-        home_key(sh, key);
-        break;
+        return home_key(sh, key, now);
     case SHELL_LAUNCHER:
         launcher_key(sh, key, now);
         break;
@@ -219,6 +230,7 @@ void shell_key(shell_t *sh, os_key_t key, int64_t now)
         setup_key(sh, key, now);
         break;
     }
+    return true;
 }
 
 bool shell_typing(const shell_t *sh)
@@ -229,8 +241,10 @@ bool shell_typing(const shell_t *sh)
 
 void shell_go_home(shell_t *sh)
 {
-    if (sh->screen == SHELL_HOME && !sh->dialog_open)
+    sh->strip = THING_NONE;
+    if (sh->screen == SHELL_HOME && !sh->dialog_open && !sh->controls)
         return;
+    sh->controls = false;
     if (sh->joining == 1)
         ask(sh, LINK_STOP);
     /* An update is written only while its page shows that. */
@@ -325,9 +339,9 @@ static bool clock_shown(const shell_t *sh)
     case SHELL_SEARCH:
         return sh->cities;
     case SHELL_SETTINGS:
-        return !sh->edit &&
-               (sh->pages[sh->depth - 1] == PAGE_MAIN || sh->pages[sh->depth - 1] == PAGE_TIME ||
-                sh->pages[sh->depth - 1] == PAGE_ZONES);
+        return sh->edit == EDIT_FACE || (!sh->edit && (sh->pages[sh->depth - 1] == PAGE_MAIN ||
+                                                       sh->pages[sh->depth - 1] == PAGE_TIME ||
+                                                       sh->pages[sh->depth - 1] == PAGE_ZONES));
     default:
         return sh->step == STEP_ZONE;
     }
@@ -335,33 +349,42 @@ static bool clock_shown(const shell_t *sh)
 
 void shell_draw(shell_t *sh, gfx_surface_t *s, gfx_scene_t *scene, int64_t at)
 {
+    live_expire(sh, at);
     gfx_surface_clip(s,
                      &(gfx_rect_t){sh->drawn_x0, 0, (int16_t)(sh->drawn_x1 - sh->drawn_x0), GFX_H});
     gfx_clear(s, UI_BACKGROUND);
     gfx_surface_clip(s, NULL);
     gfx_surface_clean(s);
+    *scene = (gfx_scene_t){.white = s->pixels};
 
-    switch (sh->screen) {
-    case SHELL_HOME:
-        draw_home(sh, s, at);
-        break;
-    case SHELL_LAUNCHER:
-        draw_launcher(sh, s, at);
-        break;
-    case SHELL_SEARCH:
-        draw_search(sh, s, at);
-        break;
-    case SHELL_SETTINGS:
-        if (sh->edit)
-            draw_editor(sh, s);
-        else
-            draw_page(sh, s, at);
-        break;
-    case SHELL_SETUP:
-        draw_setup(sh, s, at);
-        break;
+    if (sh->over >= 0) {
+        draw_over(sh, s, scene, at);
+    } else {
+        switch (sh->screen) {
+        case SHELL_HOME:
+            draw_home(sh, s, scene, at);
+            break;
+        case SHELL_LAUNCHER:
+            draw_launcher(sh, s, at);
+            break;
+        case SHELL_SEARCH:
+            draw_search(sh, s, at);
+            break;
+        case SHELL_SETTINGS:
+            if (sh->edit == EDIT_FACE)
+                draw_quiet(sh, s, at, sh->trying, say(sh, (text_t)(TEXT_FACE_1 + sh->trying)));
+            else if (sh->edit)
+                draw_editor(sh, s);
+            else
+                draw_page(sh, s, at);
+            break;
+        case SHELL_SETUP:
+            draw_setup(sh, s, at);
+            break;
+        }
     }
-    if (sh->dialog_open) {
+    bool coloured = scene->backdrop || scene->picture_count;
+    if (sh->dialog_open && sh->over < 0) {
         /* The shell's own dialogs about a network or a device have its name as the title. */
         char name[LINK_NAME_MAX + 1];
         ui_dialog_t dialog = sh->dialog;
@@ -371,24 +394,46 @@ void shell_draw(shell_t *sh, gfx_surface_t *s, gfx_scene_t *scene, int64_t at)
             dialog.title = name_text(name, &sh->network);
         gfx_rect(s, 0, 0, GFX_W, GFX_H, (gfx_ink_t){UI_BACKGROUND, UI_DIM_ALPHA});
         ui_dialog(s, &dialog);
+        if (coloured) {
+            sh->sheet = ui_dialog_sheet(&dialog);
+            scene->sheet = &sh->sheet;
+            scene->dim = UI_DIM;
+        }
+    }
+    if (at < sh->volume_until) {
+        ui_volume(s, sh->settings.volume * 10u);
+        if (!scene->sheet) {
+            sh->sheet = ui_volume_sheet();
+            scene->sheet = &sh->sheet;
+        }
+        scene->white = s->pixels;
     }
 
+    /* Colours under the white layer change with it, so a frame with them is sent whole. */
     int16_t x0 = s->dirty_x0 < sh->drawn_x0 ? s->dirty_x0 : sh->drawn_x0;
     int16_t x1 = s->dirty_x1 > sh->drawn_x1 ? s->dirty_x1 : sh->drawn_x1;
+    if (coloured || sh->coloured) {
+        x0 = 0;
+        x1 = GFX_W;
+    }
+    sh->coloured = coloured;
     sh->drawn_x0 = s->dirty_x0;
     sh->drawn_x1 = s->dirty_x1;
     s->dirty_x0 = (int16_t)(x0 & ~7);
     s->dirty_x1 = (int16_t)((x1 + 7) & ~7);
-    *scene = (gfx_scene_t){.white = s->pixels};
 
-    const ui_spring_t *moves = sh->screen == SHELL_LAUNCHER ? &sh->launcher
+    const ui_spring_t *moves = sh->over >= 0                  ? NULL
+                               : sh->screen == SHELL_LAUNCHER ? &sh->launcher
                                : sh->screen == SHELL_SETTINGS || sh->screen == SHELL_SETUP
                                    ? &sh->scroll
                                    : NULL;
     if (moves && !ui_spring_settled(moves, at))
         sh->due = INT64_MIN;
-    else if (sh->clock_known && clock_shown(sh))
+    else if (sh->over < 0 && sh->clock_known && clock_shown(sh))
         sh->due = (floor_div(at + sh->utc, MINUTE_US) + 1) * MINUTE_US - sh->utc;
     else
         sh->due = INT64_MAX;
+    int64_t live = live_due(sh, at);
+    if (live < sh->due)
+        sh->due = live;
 }

@@ -4,6 +4,7 @@
 
 #include "gfx/assets.h"
 #include "gfx/font.h"
+#include "gfx/number.h"
 #include "test.h"
 #include "text.h"
 #include "ui/theme.h"
@@ -25,6 +26,9 @@ typedef enum {
     MONTH,  /* setup.c, the month in the row of the date. */
     HELLO,  /* list.c, the big word of the first start. */
     TILE,   /* launcher.c, the name of a tile, also at the top left of its group and in search.c. */
+    DAY,    /* face.c, the name of the day in the Big look. */
+    CARD,   /* home.c and strip.c, the line of a card beside its picture or in the strip. */
+    PRESS,  /* controls.c and strip.c, the button of a card. */
     TEXT,   /* Not shown on its own: a dialog's title or body, checked in test_dialogs. */
 } place_t;
 
@@ -159,6 +163,34 @@ static const struct {
     {TEXT_UPDATE_DOWNLOAD, TEXT, NONE},
     {TEXT_UPDATE_NOT_NOW, TEXT, NONE},
     {TEXT_UPDATE_STALE, TEXT, NONE},
+    {TEXT_WEEKDAY_1, DAY, NONE},
+    {TEXT_WEEKDAY_2, DAY, NONE},
+    {TEXT_WEEKDAY_3, DAY, NONE},
+    {TEXT_WEEKDAY_4, DAY, NONE},
+    {TEXT_WEEKDAY_5, DAY, NONE},
+    {TEXT_WEEKDAY_6, DAY, NONE},
+    {TEXT_WEEKDAY_7, DAY, NONE},
+    {TEXT_WEEKDAY_SHORT_1, KIND, NONE},
+    {TEXT_WEEKDAY_SHORT_2, KIND, NONE},
+    {TEXT_WEEKDAY_SHORT_3, KIND, NONE},
+    {TEXT_WEEKDAY_SHORT_4, KIND, NONE},
+    {TEXT_WEEKDAY_SHORT_5, KIND, NONE},
+    {TEXT_WEEKDAY_SHORT_6, KIND, NONE},
+    {TEXT_WEEKDAY_SHORT_7, KIND, NONE},
+    {TEXT_CLOCK_FACE, ROW, CHOSEN},
+    {TEXT_FACE_1, VALUE, NONE},
+    {TEXT_FACE_2, VALUE, NONE},
+    {TEXT_FACE_3, VALUE, NONE},
+    {TEXT_FACE_4, VALUE, NONE},
+    {TEXT_FACE_5, VALUE, NONE},
+    {TEXT_FACE_6, VALUE, NONE},
+    {TEXT_FACE_7, VALUE, NONE},
+    {TEXT_STOPPED_PLAYING, CARD, NONE},
+    {TEXT_PLAY_CONNECTING, CARD, NONE},
+    {TEXT_PLAY_NO_NETWORK, CARD, NONE},
+    {TEXT_PLAY_NO_MEMORY, CARD, NONE},
+    {TEXT_PLAY_FAILED, CARD, NONE},
+    {TEXT_DISMISS, PRESS, NONE},
 };
 
 static int width(const gfx_font_t *font, const char *s)
@@ -222,6 +254,12 @@ static int chosen(const char *l, text_t id)
     }
     case TEXT_VERSION:
         return width(UI_FONT_VALUE, "10.10.10");
+    case TEXT_CLOCK_FACE: {
+        int w = 0;
+        for (int k = TEXT_FACE_1; k <= TEXT_FACE_7; k++)
+            w = max(w, width(UI_FONT_VALUE, text_in(l, (text_t)k)));
+        return w;
+    }
     default: { /* The name of a language, or a city, which the value cuts at 100 px. */
         int w = 0;
         for (int k = 0; k < TEXT_LANGUAGES; k++)
@@ -247,6 +285,22 @@ static int used(const char *l, int i)
     default:
         return chosen(l, places[i].id);
     }
+}
+
+/* The right edge of the widest hour or minute of the Big look, as face.c places its digits. */
+static int big_edge(void)
+{
+    int edge = 0;
+    for (int v = 0; v < 60; v++) {
+        char text[3] = {(char)('0' + v / 10), (char)('0' + v % 10), 0};
+        int x = 11;
+        for (const char *d = text; *d; d++) {
+            char one[2] = {*d, 0};
+            x += ((gfx_number_width(one, GFX_FX(84), false) + 128) >> 8) - 3;
+        }
+        edge = max(edge, x + 3);
+    }
+    return edge;
 }
 
 static void fit(const char *l, int i)
@@ -303,6 +357,16 @@ static void fit(const char *l, int i)
         fits(l, s, UI_FONT_APP, 216);
         fits(l, s, UI_FONT_STATUS, 172);
         fits(l, s, UI_FONT_ROW_FOCUS, 173 - width(UI_FONT_VALUE, text_in(l, TEXT_APP)));
+        break;
+    case DAY: /* Right of the widest hour and minute of the Big look. */
+        fits(l, s, UI_FONT_APP, 228 - 8 - big_edge());
+        break;
+    case CARD: /* The narrowest is the strip with keys. */
+        fits(l, s, UI_FONT_VALUE, 98);
+        break;
+    case PRESS:
+        fits(l, s, UI_FONT_ROW_FOCUS, 104 - 16);
+        fits(l, s, UI_FONT_VALUE_STRONG, 60);
         break;
     case TEXT:
         break;

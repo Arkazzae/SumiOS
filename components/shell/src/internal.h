@@ -52,6 +52,7 @@ enum {
     ROW_CLOCK,
     ROW_ZONE,
     ROW_CLOCK_24,
+    ROW_FACE,
     ROW_LANGUAGE_CODE,
     ROW_BATTERY,
     ROW_FREE,
@@ -67,7 +68,7 @@ enum {
 };
 
 /* Editors over a page. */
-enum { EDIT_NONE, EDIT_PASSWORD, EDIT_NAME, EDIT_CLOCK, EDIT_PAIRING };
+enum { EDIT_NONE, EDIT_PASSWORD, EDIT_NAME, EDIT_CLOCK, EDIT_PAIRING, EDIT_FACE };
 
 /* Steps of the first start. */
 enum { STEP_LANGUAGE, STEP_NETWORKS, STEP_PASSWORD, STEP_CLOCK, STEP_ZONE, STEP_KEYS };
@@ -93,6 +94,7 @@ void go(shell_t *sh, shell_screen_t screen);
 void ask(shell_t *sh, link_ask_t what);
 void change(shell_t *sh);
 ui_status_t status(const shell_t *sh, const char *left);
+int32_t utc_minutes(const shell_t *sh, int64_t at);
 int32_t local_minutes(const shell_t *sh, int64_t at);
 const char *clock_text(const shell_t *sh, char out[9], int minutes);
 const char *city_time(const shell_t *sh, char out[9], int city, int64_t at);
@@ -146,8 +148,31 @@ void draw_step_page(const shell_t *sh, gfx_surface_t *s, ui_list_t *list, ui_row
 void draw_setup(const shell_t *sh, gfx_surface_t *s, int64_t at);
 
 /* home.c */
-void home_key(shell_t *sh, os_key_t key);
-void draw_home(const shell_t *sh, gfx_surface_t *s, int64_t at);
+bool home_key(shell_t *sh, os_key_t key, int64_t now);
+void draw_home(shell_t *sh, gfx_surface_t *s, gfx_scene_t *scene, int64_t at);
+/* The look `face` of quiet home, with `notice` where that look puts one. */
+void draw_quiet(const shell_t *sh, gfx_surface_t *s, int64_t at, int face, const char *notice);
+/* Choosing the look in settings, with the look itself on the screen. */
+void face_key(shell_t *sh, os_key_t key);
+/* The short date for the status bar, such as "Thu 17 Dec", or NULL while the clock is not known. */
+const char *short_date(const shell_t *sh, char out[32], int64_t at);
+
+/* live.c: what runs in the background. A thing is the place of a card, or THING_LIST. */
+enum { THING_LIST = SHELL_CARDS, THING_NONE = SHELL_THINGS };
+/* Cards that have ended go away, or show their alert. */
+void live_expire(shell_t *sh, int64_t now);
+/* The keys of the volume. */
+bool volume_key(shell_t *sh, os_key_t key, int64_t now, bool plain);
+/* Keys on home with something running: the controls, switching cards and pausing. */
+bool live_key(shell_t *sh, os_key_t key, int64_t now);
+/* Over an app. False when the app gets the key. */
+bool over_key(shell_t *sh, os_key_t key, int64_t now);
+/* Home beside what runs, its pictures and its background. */
+void draw_live(shell_t *sh, gfx_surface_t *s, gfx_scene_t *scene, const char *time, int64_t at);
+/* The strip over an app. */
+void draw_over(shell_t *sh, gfx_surface_t *s, gfx_scene_t *scene, int64_t at);
+/* The next time something that runs changes the screen, INT64_MAX for never. */
+int64_t live_due(const shell_t *sh, int64_t at);
 
 /* launcher.c. An entry is one of the caller's apps or a tile, as in found[]. */
 shell_app_t app_of(const shell_t *sh, int app);

@@ -6,6 +6,7 @@
 #include "shell/cities.h"
 #include "shell/shell.h"
 #include "text.h"
+#include "ui/picture.h"
 
 #define MS     1000LL
 #define MINUTE (60 * 1000 * MS)
@@ -69,11 +70,13 @@ static void app(int i, const char *l, shell_app_t *out)
 {
     const app_t *a = &list[i];
     *out = (shell_app_t){strcmp(l, "pl") ? a->english : a->polish, a->english, a->icon->data,
-                         a->group};
+                         a->group, NULL};
 }
 
 static link_t link;
-static shell_config_t config = {app, 7, "0.1.0", &link, true};
+static live_play_t playing;
+static shell_config_t config = {app, 7, "0.1.0", &link, true, &playing};
+static uint8_t face; /* The look of home for start. */
 
 static void press(shell_t *sh, uint16_t code, int64_t now)
 {
@@ -109,7 +112,7 @@ static void start(shell_t *sh, bool done)
     link = (link_t){.flash_free = 2200, .card_free = 12 * 1024 * 1024};
     link.wifi.on = link.bluetooth.on = true;
     link.wifi.connected = link.bluetooth.connected = -1;
-    shell_settings_t s = {"en", 7, 5, 1, 0, true, true, done, true, true};
+    shell_settings_t s = {"en", 7, 5, 1, 0, true, true, done, true, true, face};
     memcpy(s.language, language, 3);
     s.city = (uint8_t)city_of_country(strcmp(language, "pl") ? "GB" : "PL");
     shell_start(sh, &config, &s);
@@ -381,6 +384,122 @@ static void update_page(void)
     moment("update-done", &sh);
     *u = (link_update_t){0};
     config.version = "0.1.0";
+/* Waves for a station, in 16 colours as os_play takes them: cream, yellow and coral on teal. */
+static os_picture_t waves;
+
+static void draw_waves(void)
+{
+    static const uint16_t colours[4] = {0x1b0f, 0xf7bb, 0xfe69, 0xf32b};
+    memcpy(waves.colours, colours, sizeof colours);
+    memset(waves.pixels, 0, sizeof waves.pixels);
+    for (int y = 0; y < 96; y++) {
+        for (int x = 0; x < 96; x++) {
+            /* A wave of period 48 px and 5 px high, one every 14 px. Fixed point in 1/16 px. */
+            static const int8_t sine[16] = {0, 2, 4, 5, 5, 5, 4, 2, 0, -2, -4, -5, -5, -5, -4, -2};
+            int band = y - sine[x / 3 % 16] - 6, k = band / 14, at = band - k * 14;
+            int c = band < 0 || at > 4 ? 0 : k % 3 == 1 ? 2 : k % 3 == 2 ? 3 : 1;
+            waves.pixels[(y * 96 + x) / 2] |= (uint8_t)(c << (x & 1) * 4);
+        }
+    }
+}
+
+static uint16_t lent[2 * SHELL_PICTURE + SHELL_EDGE];
+
+/* Home with what runs, as in the design pictures: the radio, a timer, the strip and the volume. */
+static void live(void)
+{
+    shell_t sh;
+    int64_t local = strcmp(language, "pl") ? 60 * MINUTE : 0; /* 14:05 in London too. */
+    for (face = 0; face < 7; face++) {
+        start(&sh, true);
+        shell_status(&sh, 78, 3);
+        shell_time(&sh, NOW_UTC + local, walk);
+        char name[16];
+        snprintf(name, sizeof name, "live-face-%d", face);
+        moment(name, &sh);
+    }
+    /* Choosing the look in settings shows it. */
+    face = 0;
+    start(&sh, true);
+    shell_status(&sh, 78, 3);
+    shell_time(&sh, NOW_UTC + local, walk);
+    press(&sh, OS_KEY_RIGHT, 0);
+    press(&sh, OS_KEY_LEFT, 0);
+    press(&sh, OS_KEY_ENTER, 0);
+    times(&sh, OS_KEY_DOWN, 5);
+    press(&sh, OS_KEY_ENTER, 0);
+    times(&sh, OS_KEY_DOWN, 4);
+    moment("live-face-row", &sh);
+    press(&sh, OS_KEY_ENTER, 0);
+    press(&sh, OS_KEY_RIGHT, 0);
+    moment("live-face-choose", &sh);
+    press(&sh, OS_KEY_ENTER, 0);
+    CHECK(sh.settings.face == 1 && shell_changed(&sh));
+
+    start(&sh, true);
+    shell_status(&sh, 78, 3);
+    shell_time(&sh, NOW_UTC + local, walk);
+    shell_lend(&sh, lent, sizeof lent / sizeof *lent);
+    CHECK(shell_wants(&sh) == 0);
+
+    draw_waves();
+    playing = (live_play_t){OS_PLAYING, 0, 0, 5, true, 0x1b0f, 0, 0, &waves, "", "", "", "radio"};
+    strcpy(playing.title, "Radio Fala");
+    strcpy(playing.line, say("Bay", "Zatoka"));
+    shell_played(&sh);
+    CHECK(shell_wants(&sh) == 2 * SHELL_PICTURE + SHELL_EDGE);
+    moment("live-radio", &sh);
+    playing.state = OS_PAUSED;
+    shell_played(&sh);
+    moment("live-paused", &sh);
+    playing.state = OS_WAITING;
+    playing.why = OS_PLAY_NO_NETWORK;
+    shell_played(&sh);
+    shell_status(&sh, 78, 0);
+    moment("live-lost", &sh);
+    playing.state = OS_PLAYING;
+    shell_played(&sh);
+    shell_status(&sh, 78, 3);
+    press(&sh, OS_KEY_DOWN, 0);
+    moment("live-controls", &sh);
+    press(&sh, OS_KEY_ESC, 0);
+
+    /* A timer of 10 min with 4:32 left, from the clock. */
+    int64_t now = walk + 2000 * MS;
+    os_card_t timer = {say("Pasta", "Makaron"),
+                       say("Until 14:09", "Do 14:09"),
+                       NULL,
+                       0xfc40,
+                       now + 272 * 1000 * MS - 600 * 1000 * MS,
+                       now + 272 * 1000 * MS,
+                       say("Time is up", "Czas minął")};
+    static const char clock[LIVE_ID] = "clock";
+    shell_card(&sh, clock, &timer, now);
+    walk = now - 2000 * MS;
+    moment("live-timer", &sh);
+    press(&sh, OS_KEY_RIGHT, 0);
+    moment("live-two", &sh);
+    press(&sh, OS_KEY_LEFT, 0);
+
+    /* The timer ends: its card comes forward with its controls. */
+    walk = now + 272 * 1000 * MS;
+    moment("live-done", &sh);
+    press(&sh, OS_KEY_ENTER, 0);
+    moment("live-dismissed", &sh);
+
+    /* The strip over an app, then the volume over home. */
+    shell_over(&sh, 4);
+    CHECK(shell_wants(&sh) == 0);
+    shell_button(&sh, walk);
+    CHECK(shell_wants(&sh) == UI_THUMB * UI_THUMB + SHELL_PICTURE);
+    moment("live-strip", &sh);
+    shell_button(&sh, walk);
+    shell_over(&sh, -1);
+    shell_redraw(&sh);
+    press(&sh, '-', 1500 * MS);
+    moment("live-volume", &sh);
+    playing = (live_play_t){0};
+    shell_lend(&sh, NULL, 0);
 }
 
 static void start_home(shell_t *sh)
@@ -439,6 +558,7 @@ int main(void)
         settings();
         update_page();
         group();
+        live();
     }
     strangers();
     TEST_END();

@@ -24,6 +24,7 @@ typedef struct {
     const os_picture_t *picture;
     char title[PLAY_TEXT_MAX + 1], line[PLAY_TEXT_MAX + 1];
     char says[OS_SAYS_MAX + 1]; /* What the stream says it plays, "" when nothing. */
+    char owner[16];             /* The id of the app whose list it is, zeros for the system. */
 } play_facts_t;
 
 /* `changed` is called from any task when the facts changed, and must only wake something. */
