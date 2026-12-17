@@ -14,6 +14,9 @@
 #include "sumios.h"
 #include "text.h"
 
+/* The only folder the app reads and writes. */
+#define FOLDER "/calendar"
+
 enum {
     EVENTS_MAX = 400,
     POOL = 10240,      /* Titles and exdates. */
@@ -25,7 +28,7 @@ enum {
     AHEAD = 366,       /* Days Upcoming looks ahead. */
     SEEN_MAX = 40,     /* Occurrences a view shows at most. */
     BLOCK_MAX = 16384, /* The longest event whose whole title is read back. */
-    PATH = 272,
+    PATH = sizeof FOLDER + OS_NAME_MAX + 1,
     TEXT_MAX = 900,
     CLOSE_MAX = 64 * 1024, /* Bytes close() still copies or reads to finish what it began. */
     PLACE_VERSION = 3,
@@ -41,7 +44,7 @@ enum { HEAD, BLOCK, INSERT, TAIL, SWAP, DONE };
 /* Messages at the bottom of a view, the most important first. */
 enum { QUIET, NOTICE_NO_CARD, NOTICE_UNREADABLE, NO_CLOCK, BROKEN, CROWDED, FILES };
 
-static const char new_path[] = "/calendar/calendar.new";
+static const char new_path[] = FOLDER "/calendar.new";
 
 static const uint32_t white = 0xFFFFFF, black = 0x1F1F1F, grey = 0x5F6368, line_grey = 0xDDE0E4,
                       outside = 0x6E7379, blue = 0x1B66D9, red = 0xD4372B;
@@ -57,7 +60,7 @@ typedef struct {
     uint32_t at, cut, skip; /* [0, cut) stays, [cut, skip) goes or changes, the rest stays. */
     uint32_t size;          /* Of calendar.ics as it was read: all of it must be copied. */
     bool made; /* This job made calendar.new, which may go while the old file is whole. */
-    uint8_t kind, phase;
+    uint8_t kind, phase, found; /* found: 1 when the block read back is the event opened, alone. */
     uint16_t text_size;
     char text[TEXT_MAX]; /* A new event, or the lines that replace those of an event. */
     cal_rewrite_t rewrite;
@@ -474,7 +477,7 @@ static bool same_name(const char *a, const char *b)
 
 static void path_of(const cal_t *c, int file, char out[PATH])
 {
-    snprintf(out, PATH, "/calendar/%s", c->files[file]);
+    snprintf(out, PATH, FOLDER "/%s", c->files[file]);
 }
 
 static void stop_reading(cal_t *c)
@@ -495,7 +498,7 @@ static void repair(cal_t *c)
 {
     char *own = c->files[0], *made = c->files[1], path[PATH];
     os_entry_t entry;
-    os_folder_t *folder = os_folder_open("/calendar");
+    os_folder_t *folder = os_folder_open(FOLDER);
     if (!folder)
         return;
     *own = *made = 0;
@@ -513,11 +516,11 @@ static void repair(cal_t *c)
     os_folder_close(folder);
     if (!whole || !*made)
         return;
-    snprintf(path, sizeof path, "/calendar/%s", made);
+    snprintf(path, sizeof path, FOLDER "/%s", made);
     if (*own)
         os_remove(path);
     else
-        os_rename(path, "/calendar/calendar.ics");
+        os_rename(path, FOLDER "/calendar.ics");
 }
 
 /* Reads every file again, keeping the days around `centre`. */
@@ -575,7 +578,7 @@ static void list_step(cal_t *c)
 {
     os_entry_t entry;
     if (!c->folder)
-        c->folder = os_folder_open("/calendar");
+        c->folder = os_folder_open(FOLDER);
     if (!c->folder) {
         c->listed_whole = os_error() == OS_NOT_FOUND;
         if (!c->listed_whole)
@@ -710,6 +713,17 @@ static bool put(void *context, const char *bytes, size_t size)
     return os_write(context, bytes, size);
 }
 
+/* An event read back from the block that a change or a deletion copies. Only the event that was
+ * opened, whole and alone, lets the job go on. */
+static void block_found(void *context, const cal_found_t *f)
+{
+    cal_t *c = context;
+    const cal_event_t *e = &f->event, *o = &c->opened;
+    bool same = !e->at && e->size == o->size && e->start == o->start && e->uid == o->uid &&
+                e->replaces == o->replaces && cal_hash(f->title, e->title) == c->opened_title;
+    c->job.found = same && !c->job.found ? 1 : 2;
+}
+
 static void when_lines(char *out, size_t room, size_t *n, int32_t day, int minute, int length)
 {
     char value[40];
@@ -807,21 +821,40 @@ static size_t new_event(const cal_t *c, bool newline, char *out, size_t room)
     return n < room ? n : 0;
 }
 
-static void end_job(cal_t *c, bool ok)
+/* Closes the files of a job. What it made goes only while the old file is there, or never was: a
+ * removal of the old one that failed halfway may have left the new one as the only copy. */
+static void close_job(cal_t *c)
 {
     job_t *j = &c->job;
-    os_error_t error = os_error();
+    char path[PATH];
+    os_entry_t entry;
     if (j->from)
         os_close(j->from);
     if (j->to)
         os_close(j->to);
     j->from = j->to = NULL;
-    c->saving = false;
-    bool made = j->made;
+    path_of(c, 0, path);
+    if (j->made && (!j->size || os_look(path, &entry)))
+        os_remove(new_path);
     j->made = false;
+}
+
+/* calendar.ics is not what was read, though its size and time say it is. It is read again, and the
+ * change is tried once more. */
+static void again(cal_t *c)
+{
+    close_job(c);
+    c->own_whole = false;
+    c->pending = c->job.kind;
+}
+
+static void end_job(cal_t *c, bool ok)
+{
+    job_t *j = &c->job;
+    os_error_t error = os_error();
+    close_job(c);
+    c->saving = false;
     if (!ok) {
-        if (made)
-            os_remove(new_path);
         c->failed = error == OS_OK ? OS_FAILED : error;
         c->asking = false;
         c->full = true;
@@ -853,6 +886,10 @@ static void start_job(cal_t *c, int kind)
     } else {
         j->cut = c->opened.at;
         j->skip = c->opened.at + c->opened.size;
+        c->reader.found = block_found;
+        c->reader.context = c;
+        c->reader.summary = NULL;
+        cal_read_start(&c->reader, c->reader.zone);
     }
     if (kind == CHANGE) {
         j->text_size = (uint16_t)event_lines(c, changes(c), j->text, sizeof j->text);
@@ -861,7 +898,7 @@ static void start_job(cal_t *c, int kind)
                                      .lines_size = j->text_size,
                                      .replace = (uint8_t)changes(c)};
     }
-    if (!os_make_folder("/calendar") && os_error() != OS_EXISTS)
+    if (!os_make_folder(FOLDER) && os_error() != OS_EXISTS)
         return end_job(c, false);
     char path[PATH];
     path_of(c, 0, path);
@@ -879,16 +916,19 @@ static void start_job(cal_t *c, int kind)
     j->phase = j->from ? HEAD : INSERT;
 }
 
+/* Also when the removal says it failed but the file is gone all the same. */
 static bool gone(const char *path)
 {
-    return os_remove(path) || os_error() == OS_NOT_FOUND;
+    os_entry_t entry;
+    return os_remove(path) || os_error() == OS_NOT_FOUND ||
+           (!os_look(path, &entry) && os_error() == OS_NOT_FOUND);
 }
 
-static bool starts_event_block(const char *bytes)
+static bool starts_with(const char *bytes, size_t size, const char *word)
 {
-    static const char begin[] = "BEGIN:VEVENT";
-    for (int i = 0; i < 12; i++)
-        if ((bytes[i] >= 'a' && bytes[i] <= 'z' ? bytes[i] - 32 : bytes[i]) != begin[i])
+    size_t n = strlen(word);
+    for (size_t i = 0; i < n; i++)
+        if (i == size || (bytes[i] >= 'a' && bytes[i] <= 'z' ? bytes[i] - 32 : bytes[i]) != word[i])
             return false;
     return true;
 }
@@ -900,6 +940,8 @@ static bool copy(cal_t *c, uint32_t up_to)
     if (os_read(j->from, c->chunk, n) != n)
         return false;
     j->at += n;
+    if (j->phase == BLOCK)
+        cal_read(&c->reader, c->chunk, n);
     if (j->phase == BLOCK && j->kind == DELETE)
         return true;
     if (j->phase == BLOCK) {
@@ -925,11 +967,12 @@ static void job_step(cal_t *c)
             break;
         case BLOCK:
             if (j->at < j->skip) {
-                bool first = j->at == j->cut;
                 ok = copy(c, j->skip);
-                /* The event must still be where it was read. */
-                ok &= !first || (j->at - j->cut >= 12 && starts_event_block(c->chunk));
             } else {
+                /* The block must still be the event that was opened. */
+                cal_read_end(&c->reader);
+                if (j->found != 1)
+                    return again(c);
                 ok = j->kind != CHANGE || cal_rewrite_end(&j->rewrite);
                 j->phase = TAIL;
             }
@@ -939,8 +982,12 @@ static void job_step(cal_t *c)
             j->phase = j->from ? TAIL : SWAP;
             break;
         case TAIL: {
+            /* A new event goes in front of END:VCALENDAR, which must still be where it was. */
+            bool end = j->kind == NEW && j->at == j->cut && j->cut < j->size;
             size_t got = os_read(j->from, c->chunk, CHUNK);
             j->at += (uint32_t)got;
+            if (end && !starts_with(c->chunk, got, "END:VCALENDAR"))
+                return again(c);
             ok = (got == CHUNK || os_error() == OS_OK) && (!got || os_write(j->to, c->chunk, got));
             if (got < CHUNK)
                 j->phase = SWAP;
@@ -958,7 +1005,12 @@ static void job_step(cal_t *c)
             /* Every byte of the old file went into the new one, or the old one stays. */
             int whole = ok && j->at == j->size ? cal_swap(&steps, new_path, path) : OLD_KEPT;
             j->made &= whole == OLD_KEPT;
-            return end_job(c, whole == SWAPPED);
+            end_job(c, whole != OLD_KEPT);
+            /* The change is in calendar.new, which the next listing puts in place. Saying it
+             * failed would only make a second Enter add it twice. */
+            if (whole == NEW_KEPT)
+                start_reading(c, c->centre);
+            return;
         }
         }
         if (!ok)
@@ -1479,16 +1531,7 @@ static void open(void *app, int64_t now)
 /* A change that is not finished is dropped, and the old file stays whole. */
 static void drop_job(cal_t *c)
 {
-    job_t *j = &c->job;
-    if (j->from)
-        os_close(j->from);
-    if (j->to)
-        os_close(j->to);
-    j->from = j->to = NULL;
-    /* Only what this job made, while the old file is still whole. */
-    if (j->made)
-        os_remove(new_path);
-    j->made = false;
+    close_job(c);
     c->saving = false;
     c->pending = NO_JOB;
 }

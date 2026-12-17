@@ -625,7 +625,10 @@ void cal_rewrite(cal_rewrite_t *w, const char *bytes, size_t size)
 
 bool cal_rewrite_end(cal_rewrite_t *w)
 {
-    if (w->state == HEAD || w->state == WHOLE)
+    /* END:VEVENT may be the last bytes of a file, without a line end. */
+    if (w->state == WHOLE)
+        whole_line(w);
+    if (w->state == HEAD)
         put(w, w->head, w->head_size);
     if (w->out_size)
         w->failed |= !w->put(w->context, w->out, w->out_size);

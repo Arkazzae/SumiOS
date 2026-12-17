@@ -10,6 +10,48 @@
 
 extern const os_app_t app_calendar;
 
+/* The app's own code once more, over a card that fails at a step the test chooses. The test calls
+ * its functions directly. */
+static os_error_t fault_error(void);
+static os_file_t *fault_open(const char *path, os_mode_t mode);
+static size_t fault_read(os_file_t *file, void *data, size_t size);
+static bool fault_write(os_file_t *file, const void *data, size_t size);
+static bool fault_seek(os_file_t *file, uint32_t position);
+static bool fault_close(os_file_t *file);
+static os_folder_t *fault_folder_open(const char *path);
+static bool fault_folder_next(os_folder_t *folder, os_entry_t *entry);
+static bool fault_look(const char *path, os_entry_t *entry);
+static bool fault_make_folder(const char *path);
+static bool fault_rename(const char *from, const char *to);
+static bool fault_remove(const char *path);
+#define os_error       fault_error
+#define os_open        fault_open
+#define os_read        fault_read
+#define os_write       fault_write
+#define os_seek        fault_seek
+#define os_close       fault_close
+#define os_folder_open fault_folder_open
+#define os_folder_next fault_folder_next
+#define os_look        fault_look
+#define os_make_folder fault_make_folder
+#define os_rename      fault_rename
+#define os_remove      fault_remove
+#define app_calendar   app_with_faults
+#include "app.c"
+#undef os_error
+#undef os_open
+#undef os_read
+#undef os_write
+#undef os_seek
+#undef os_close
+#undef os_folder_open
+#undef os_folder_next
+#undef os_look
+#undef os_make_folder
+#undef os_rename
+#undef os_remove
+#undef app_calendar
+
 /* --- Files --- */
 
 static char file[65536];
@@ -1140,6 +1182,734 @@ static void reopened(void)
     }
 }
 
+/* --- Every change, with the card failing at any step --- */
+
+/* How a step fails: the card is pulled out, the call fails and does nothing, it does its work and
+ * still says it failed, or the card is full from then on. */
+enum { NO_FAULT, PULLED, FAILS, DONE_BUT_FAILS, FILLS, FAULT_KINDS };
+enum { ANY_CALL, A_RENAME, A_REMOVE };
+
+/* Calls of the kind `call` are counted from 1, and `times` of them fail from `at` on. */
+typedef struct {
+    int kind, call, at, times, steps;
+    bool last; /* The last call is one that failed. */
+} fault_t;
+
+static fault_t fault;
+
+static void fail_at(int kind, int call, int at, int times)
+{
+    fault = (fault_t){kind, call, at, times, 0, false};
+}
+
+static uint32_t luck;
+
+static uint32_t roll(uint32_t n)
+{
+    luck = luck * 1664525u + 1013904223u;
+    return (luck >> 8) % n;
+}
+
+/* Whether this call fails on its own. A pulled card or a full one fails it through the stage. */
+static bool faulty(int call)
+{
+    fault.last = false;
+    if (fault.kind == NO_FAULT || (fault.call && fault.call != call))
+        return false;
+    int step = ++fault.steps;
+    if (step < fault.at || step >= fault.at + fault.times)
+        return false;
+    if (fault.kind == PULLED)
+        stage_card_in(false);
+    if (fault.kind == FILLS)
+        stage_card_space(0);
+    fault.last = fault.kind == FAILS || fault.kind == DONE_BUT_FAILS;
+    return fault.last;
+}
+
+static bool done_anyway(void)
+{
+    return fault.kind == DONE_BUT_FAILS;
+}
+
+static os_error_t fault_error(void)
+{
+    return fault.last ? OS_FAILED : os_error();
+}
+
+static os_file_t *fault_open(const char *path, os_mode_t mode)
+{
+    if (!faulty(ANY_CALL))
+        return os_open(path, mode);
+    if (done_anyway()) {
+        os_file_t *f = os_open(path, mode);
+        if (f)
+            os_close(f);
+    }
+    return NULL;
+}
+
+static size_t fault_read(os_file_t *f, void *data, size_t size)
+{
+    return os_read(f, data, faulty(ANY_CALL) ? size / 2 : size);
+}
+
+static bool fault_write(os_file_t *f, const void *data, size_t size)
+{
+    if (!faulty(ANY_CALL))
+        return os_write(f, data, size);
+    os_write(f, data, done_anyway() ? size : size / 2);
+    return false;
+}
+
+static bool fault_seek(os_file_t *f, uint32_t position)
+{
+    return !faulty(ANY_CALL) && os_seek(f, position);
+}
+
+static bool fault_close(os_file_t *f)
+{
+    bool failed = faulty(ANY_CALL);
+    return os_close(f) && !failed;
+}
+
+static os_folder_t *fault_folder_open(const char *path)
+{
+    return faulty(ANY_CALL) ? NULL : os_folder_open(path);
+}
+
+static bool fault_folder_next(os_folder_t *folder, os_entry_t *entry)
+{
+    return !faulty(ANY_CALL) && os_folder_next(folder, entry);
+}
+
+static bool fault_look(const char *path, os_entry_t *entry)
+{
+    return !faulty(ANY_CALL) && os_look(path, entry);
+}
+
+static bool fault_make_folder(const char *path)
+{
+    if (!faulty(ANY_CALL))
+        return os_make_folder(path);
+    if (done_anyway())
+        os_make_folder(path);
+    return false;
+}
+
+static bool fault_rename(const char *from, const char *to)
+{
+    if (!faulty(A_RENAME))
+        return os_rename(from, to);
+    if (done_anyway())
+        os_rename(from, to);
+    return false;
+}
+
+static bool fault_remove(const char *path)
+{
+    if (!faulty(A_REMOVE))
+        return os_remove(path);
+    if (done_anyway())
+        os_remove(path);
+    return false;
+}
+
+static cal_t *opened_app;
+
+static void open_with_faults(void *app, int64_t now)
+{
+    opened_app = app;
+    open(app, now);
+}
+
+static const os_app_t with_faults = {SUMIOS_API, sizeof(cal_t), open_with_faults, close, key, draw};
+
+/* A calendar as programs of several kinds write it, made of blocks that the test keeps track of:
+ * the head, the events and the tail. */
+enum { BLOCKS_MAX = 40, BLOCK_SIZE = 2048 };
+
+typedef struct {
+    int count;
+    size_t size[BLOCKS_MAX];
+    char text[BLOCKS_MAX][BLOCK_SIZE];
+} blocks_t;
+
+typedef struct {
+    const char *nl;
+    char *out;
+    size_t n;
+} writer_t;
+
+/* One line, folded after 75 bytes. */
+static void line_to(writer_t *w, const char *line)
+{
+    size_t size = strlen(line), at = 0, fold = 75;
+    while (size - at > fold) {
+        memcpy(w->out + w->n, line + at, fold);
+        w->n += fold;
+        w->n +=
+            (size_t)snprintf(w->out + w->n, BLOCK_SIZE - w->n, "%s%c", w->nl, roll(2) ? ' ' : '\t');
+        at += fold;
+        fold = 74;
+    }
+    w->n += (size_t)snprintf(w->out + w->n, BLOCK_SIZE - w->n, "%s%s", line + at, w->nl);
+}
+
+static void when_to(writer_t *w, const char *name, int32_t day, int minute, int form)
+{
+    static const char *const params[] = {"", ";TZID=Europe/Warsaw", ";TZID=\"Custom; zone:1\"",
+                                         ";TZID=Nowhere/Unknown", ""};
+    char line[160];
+    int y, m, d;
+    cal_date(day, &y, &m, &d);
+    if (minute < 0)
+        snprintf(line, sizeof line, "%s;VALUE=DATE:%04d%02d%02d", name, y, m, d);
+    else
+        snprintf(line, sizeof line, "%s%s:%04d%02d%02dT%02d%02d00%s", name, params[form % 5], y, m,
+                 d, minute / 60, minute % 60, form % 5 == 4 ? "Z" : "");
+    line_to(w, line);
+}
+
+/* An event. The same `look` and `number` of the same width give a block of the same size. */
+static size_t event_block(char *out, uint32_t look, int number, int32_t day, int32_t replaces,
+                          const char *nl)
+{
+    static const char *const titles[] = {
+        "Basen",
+        "Spotkanie zespołu",
+        "Kawa\\, ciastka",
+        "Lekarz; pokój 12",
+        "Dentysta",
+        "Urodziny Oli",
+        "Przegląd \"auta\"",
+        "Bardzo długi tytuł wydarzenia, który ma znacznie więcej niż siedemdziesiąt pięć bajtów "
+        "i jeszcze trochę, żeby był złamany kilka razy w pliku zapisanym przez kogoś innego, a "
+        "potem jeszcze dłuższy niż wszystko, co aplikacja trzyma w pamięci: dwieście pięćdziesiąt "
+        "sześć bajtów i dalej",
+    };
+    static const char *const rules[] = {
+        "RRULE:FREQ=WEEKLY;BYDAY=MO,WE;UNTIL=20270301T000000Z",
+        "RRULE:FREQ=DAILY;COUNT=5",
+        "RRULE:FREQ=YEARLY",
+        "RRULE:FREQ=MONTHLY;BYDAY=-1FR",
+        "RRULE:FREQ=WEEKLY;INTERVAL=2;WKST=SU",
+    };
+    static const char *const others[] = {
+        "DTSTAMP:20261201T101010Z",
+        "SEQUENCE:3",
+        "LOCATION:ul. Długa 5\\, Warszawa",
+        "ATTENDEE;CN=\"Nowak, Ewa\";ROLE=REQ-PARTICIPANT;PARTSTAT=ACCEPTED:mailto:ewa@example."
+        "com",
+        "X-EXAMPLE-CONFERENCE:https://meet.example.com/abc-defg-hij",
+        "X-EXAMPLE-BUSYSTATUS:BUSY",
+        "X-EXAMPLE-STRUCTURED-LOCATION;VALUE=URI;X-TITLE=\"Dom: tu\":geo:52.1,21.0",
+        "X-A-PROPERTY-NAME-LONGER-THAN-FORTY-BYTES-FROM-SOME-PROGRAM:1",
+        "DESCRIPTION:Pierwsza linia\\nDruga linia z przecinkiem\\, średnikiem\\; i dalej "
+        "tekst, który na pewno nie zmieści się w jednej linii pliku",
+        "STATUS:CONFIRMED",
+        "COLOR:crimson",
+        "CATEGORIES:Praca,Dom",
+        "RDATE;VALUE=DATE:20270105,20270112",
+        "BEGIN:VALARM\nTRIGGER:-PT10M\nACTION:DISPLAY\nDESCRIPTION:Przypomnienie\nSUMMARY:"
+        "Alarm\nEND:VALARM",
+    };
+    uint32_t saved = luck;
+    luck = look;
+    char line[600];
+    writer_t w = {nl, out, 0};
+    line_to(&w, "BEGIN:VEVENT");
+    if (roll(10)) {
+        snprintf(line, sizeof line, "UID:gen-%03d-%u@example.com", number, look % 1000);
+        line_to(&w, line);
+    }
+    int minute = roll(4) ? (int)roll(24) * 60 + (int)roll(4) * 15 : -1, form = (int)roll(5);
+    when_to(&w, "DTSTART", day, minute, form);
+    if (replaces != NO_DAY)
+        when_to(&w, "RECURRENCE-ID", replaces, minute, form);
+    int ends = (int)roll(3);
+    if (ends == 0 && minute >= 0)
+        when_to(&w, "DTEND", day + (minute + 150 >= DAY), (minute + 150) % DAY, form);
+    if (ends == 0 && minute < 0)
+        when_to(&w, "DTEND", day + 1 + (int)roll(3), -1, 0);
+    if (ends == 1)
+        line_to(&w, minute < 0 ? "DURATION:P2D" : "DURATION:PT1H30M");
+    if (replaces == NO_DAY && !roll(3)) {
+        line_to(&w, rules[roll(5)]);
+        if (roll(2))
+            when_to(&w, "EXDATE", day + 7, minute, form);
+    }
+    snprintf(line, sizeof line, "SUMMARY:%s %03d", titles[roll(8)], number);
+    line_to(&w, line);
+    for (int k = (int)roll(6); k > 0; k--) {
+        const char *extra = others[roll(sizeof others / sizeof *others)];
+        if (!strchr(extra, '\n')) {
+            line_to(&w, extra);
+            continue;
+        }
+        for (const char *from = extra; *from;) {
+            const char *end = strchr(from, '\n');
+            size_t size = end ? (size_t)(end - from) : strlen(from);
+            snprintf(line, sizeof line, "%.*s", (int)size, from);
+            line_to(&w, line);
+            from += size + (end != NULL);
+        }
+    }
+    line_to(&w, "END:VEVENT");
+    luck = saved;
+    return w.n;
+}
+
+/* The days most events are on, and some that are hard. */
+static int32_t some_day(void)
+{
+    static const int dates[][3] = {
+        {2028, 2, 29}, {2026, 12, 28}, {2027, 1, 3},  {2026, 12, 31},
+        {2027, 3, 28}, {2026, 10, 25}, {2024, 2, 29}, {2030, 6, 1},
+    };
+    if (roll(4))
+        return cal_day(2026, 12, 17) - 40 + (int32_t)roll(80);
+    const int *d = dates[roll(8)];
+    return cal_day(d[0], d[1], d[2]);
+}
+
+static void make_calendar(blocks_t *b)
+{
+    static const char *const heads[] = {
+        "BEGIN:VCALENDAR\nVERSION:2.0\nPRODID:-//Example//Calendar 1.0//EN\nCALSCALE:"
+        "GREGORIAN\nMETHOD:PUBLISH\nX-WR-CALNAME:Rodzina\nX-WR-TIMEZONE:Europe/Warsaw\n",
+        "BEGIN:VCALENDAR\nVERSION:2.0\nPRODID:-//Example//Desktop 16.0//EN\nBEGIN:VTIMEZONE\n"
+        "TZID:Europe/Warsaw\nBEGIN:STANDARD\nDTSTART:16011028T030000\nRRULE:FREQ=YEARLY;BYDAY="
+        "-1SU;BYMONTH=10\nTZOFFSETFROM:+0200\nTZOFFSETTO:+0100\nEND:STANDARD\nBEGIN:DAYLIGHT\n"
+        "DTSTART:16010325T020000\nRRULE:FREQ=YEARLY;BYDAY=-1SU;BYMONTH=3\nTZOFFSETFROM:+0100\n"
+        "TZOFFSETTO:+0200\nEND:DAYLIGHT\nEND:VTIMEZONE\n",
+        "BEGIN:VCALENDAR\nVERSION:2.0\nPRODID:-//Example//Phone 9//EN\n",
+    };
+    const char *nl = roll(4) ? "\r\n" : "\n";
+    bool bom = !roll(6);
+    b->count = 0;
+    writer_t w = {nl, b->text[0], 0};
+    if (bom)
+        w.n += (size_t)snprintf(w.out, BLOCK_SIZE, "\xEF\xBB\xBF");
+    const char *head = heads[roll(3)];
+    for (const char *from = head; *from;) {
+        const char *end = strchr(from, '\n');
+        char line[200];
+        snprintf(line, sizeof line, "%.*s", (int)(end - from), from);
+        line_to(&w, line);
+        from = end + 1;
+    }
+    b->size[b->count++] = w.n;
+    int events = 2 + (int)roll(20);
+    for (int i = 0; i < events && b->count < BLOCKS_MAX - 3; i++) {
+        uint32_t look = luck;
+        roll(2);
+        int32_t day = some_day();
+        b->size[b->count] = event_block(b->text[b->count], look, b->count, day, NO_DAY, nl);
+        b->count++;
+        /* One of the same size, or one that moves a day of this one. */
+        if (!roll(4)) {
+            b->size[b->count] = event_block(b->text[b->count], look, b->count, day + 1, NO_DAY, nl);
+            b->count++;
+        } else if (!roll(4)) {
+            b->size[b->count] =
+                event_block(b->text[b->count], look, b->count - 1, day + 7, day, nl);
+            b->count++;
+        }
+    }
+    /* The end of the calendar, with or without its line end, or missing with the last event cut
+     * after END:VEVENT. */
+    int tail = (int)roll(8);
+    if (!tail && roll(2))
+        b->size[b->count - 1] -= strlen(nl);
+    b->size[b->count] = (size_t)snprintf(b->text[b->count], BLOCK_SIZE, "%s%s",
+                                         tail ? "END:VCALENDAR" : "", tail > 1 ? nl : "");
+    b->count++;
+}
+
+static size_t join(const blocks_t *b, char *out, size_t *at, int block)
+{
+    size_t n = 0;
+    for (int i = 0; i < b->count; i++) {
+        if (i == block)
+            *at = n;
+        memcpy(out + n, b->text[i], b->size[i]);
+        n += b->size[i];
+    }
+    return n;
+}
+
+static char earlier[BLOCKS_MAX * BLOCK_SIZE];
+
+static size_t common_start(const char *a, size_t an, const char *b, size_t bn)
+{
+    size_t n = 0;
+    while (n < an && n < bn && a[n] == b[n])
+        n++;
+    return n;
+}
+
+static size_t common_end(const char *a, size_t an, const char *b, size_t bn)
+{
+    size_t n = 0;
+    while (n < an && n < bn && a[an - 1 - n] == b[bn - 1 - n])
+        n++;
+    return n;
+}
+
+static int count_of(const char *data, size_t size, const char *bytes)
+{
+    int n = 0;
+    for (size_t i = 0, k = strlen(bytes); i + k <= size; i++)
+        n += !memcmp(data + i, bytes, k);
+    return n;
+}
+
+/* The block of the event with `bytes` in it, from BEGIN:VEVENT to the end of the line of
+ * END:VEVENT. False when there is not exactly one. */
+static bool block_with(const char *data, size_t size, const char *bytes, size_t *at, size_t *end)
+{
+    size_t where = find_from(data, size, 0, bytes, strlen(bytes));
+    if (where == SIZE_MAX || find_from(data, size, where + 1, bytes, strlen(bytes)) != SIZE_MAX)
+        return false;
+    *at = where;
+    while (*at > 0 && memcmp(data + *at, "BEGIN:VEVENT", 12))
+        (*at)--;
+    *end = find_from(data, size, where, "END:VEVENT", 10);
+    if (*end == SIZE_MAX)
+        return false;
+    while (*end < size && data[*end] != '\n')
+        (*end)++;
+    *end += *end < size;
+    return true;
+}
+
+static bool replaced_line(const char *line)
+{
+    static const char *const names[] = {"SUMMARY",  "DTSTART", "DTEND",
+                                        "DURATION", "RRULE",   "COLOR"};
+    for (int k = 0; k < 6; k++)
+        if (!strncmp(line, names[k], strlen(names[k])))
+            return true;
+    return false;
+}
+
+static void count_found(void *context, const cal_found_t *found)
+{
+    (void)found;
+    (*(int *)context)++;
+}
+
+/* Whether the bytes are exactly one event that the app can read. */
+static bool one_event(const char *bytes, size_t size)
+{
+    int n = 0;
+    cal_reader_t r = {.found = count_found, .context = &n};
+    cal_read_start(&r, 60);
+    cal_read(&r, bytes, size);
+    cal_read_end(&r);
+    return n == 1 && !r.broken;
+}
+
+/* Whether `now` is `was` with at most the block [at, at + size) changed as `what` says: gone, in
+ * its place a block that keeps every line not replaced, or for a new event one more block in
+ * front of END:VCALENDAR or at the end. Every other byte stays. */
+static bool only_touched(const char *was, size_t was_size, const char *now, size_t now_size,
+                         int what, size_t at, size_t size)
+{
+    if (now_size == was_size && !memcmp(now, was, was_size))
+        return true;
+    if (what == NEW) {
+        size_t from, end;
+        if (!block_with(now, now_size, "SUMMARY:Basen\r\n", &from, &end))
+            return false;
+        /* What is left without it, and without the line end put in front of it when the last
+         * line had none. */
+        for (size_t extra = 0; extra <= 2 && extra <= from; extra += 2) {
+            size_t cut = from - extra;
+            if (now_size - (end - cut) == was_size && !memcmp(now, was, cut) &&
+                !memcmp(now + end, was + cut, was_size - cut) &&
+                (!extra || !memcmp(now + cut, "\r\n", 2)))
+                return one_event(now + from, end - from);
+        }
+        return false;
+    }
+    if (common_start(was, was_size, now, now_size) < at ||
+        common_end(was, was_size, now, now_size) < was_size - at - size ||
+        now_size + size < was_size)
+        return false;
+    size_t middle = now_size + size - was_size;
+    if (what == DELETE)
+        return middle == 0;
+    /* A changed event is still one event, with every line that was not replaced. */
+    const char *m = now + at;
+    if (middle < 12 || memcmp(m, "BEGIN:VEVENT", 12) || !one_event(m, middle))
+        return false;
+    bool skip = false;
+    for (size_t from = at; from < at + size;) {
+        const char *end = memchr(was + from, '\n', at + size - from);
+        size_t line = end ? (size_t)(end - (was + from)) + 1 : at + size - from;
+        if (was[from] != ' ' && was[from] != '\t')
+            skip = replaced_line(was + from);
+        if (!skip && find_from(m, middle, 0, was + from, line) == SIZE_MAX)
+            return false;
+        from += line;
+    }
+    return true;
+}
+
+static blocks_t blocks;
+
+/* Two events of the same size trade places, or one gets a line more, as a computer might write
+ * them while the app is open. The file keeps its time. Returns where `block` is now. */
+static int written_elsewhere(blocks_t *b, int block)
+{
+    static char spare[BLOCK_SIZE];
+    int how = (int)roll(3);
+    for (int i = 1; how == 0 && i + 1 < b->count - 1; i++) {
+        if (b->size[i] != b->size[i + 1] || (block != i && block != i + 1 && roll(2)))
+            continue;
+        memcpy(spare, b->text[i], b->size[i]);
+        memcpy(b->text[i], b->text[i + 1], b->size[i]);
+        memcpy(b->text[i + 1], spare, b->size[i]);
+        return block == i ? i + 1 : block == i + 1 ? i : block;
+    }
+    if (how == 1 && b->count > 2) {
+        int i = 1 + (int)roll((uint32_t)b->count - 2);
+        const char *nl = strchr(b->text[i], '\n');
+        size_t first = (size_t)(nl - b->text[i]) + 1, add = strlen("X-EXAMPLE-EDITED:1\r\n");
+        memmove(b->text[i] + first + add, b->text[i] + first, b->size[i] - first);
+        memcpy(b->text[i] + first, "X-EXAMPLE-EDITED:1\r\n", add);
+        b->size[i] += add;
+    }
+    return block;
+}
+
+typedef struct {
+    int changes, saved, said_not_but_saved;
+} tally_t;
+
+/* A generated calendar, one change made through the app's own functions, and a fault at a random
+ * step. After the next start, which repairs a swap cut short, every byte not touched is there. */
+static void one_change(uint32_t seed, tally_t *tally)
+{
+    blocks_t *b = &blocks;
+    luck = seed;
+    fresh();
+    make_calendar(b);
+    bool exists = roll(8);
+    size_t at = 0;
+    if (exists) {
+        stage_bytes(own, earlier, join(b, earlier, &at, -1));
+        if (!roll(6))
+            stage_file("/calendar/calendar.new", "BEGIN:VCAL");
+    }
+    /* Sometimes the card fails while it is read first, and may come back late. */
+    fail_at(roll(4) ? NO_FAULT : 1 + (int)roll(FAULT_KINDS - 1), ANY_CALL, 1 + (int)roll(12), 1);
+    stage_language("pl");
+    stage_open(&with_faults);
+    stage_wait(300);
+    stage_card_space(1u << 20);
+    if (roll(2))
+        stage_card_in(true);
+
+    /* A new event, or a change or deletion of one that was read. */
+    cal_t *c = opened_app;
+    int mine[EVENTS_MAX], count = 0, chosen = -1, block = -1, what = NEW;
+    for (int i = 0; i < c->count; i++)
+        if (c->events[i].file == 0)
+            mine[count++] = i;
+    if (count && roll(4)) {
+        chosen = mine[roll((uint32_t)count)];
+        what = roll(2) ? CHANGE : DELETE;
+        size_t place = 0;
+        for (int i = 0; i < b->count; place += b->size[i++])
+            block = place == c->events[chosen].at ? i : block;
+        /* A reading cut short may end the last event it has before its line end. */
+        CHECK(block > 0);
+        if (block <= 0) {
+            stage_close();
+            return;
+        }
+    }
+    if (exists && !roll(3)) {
+        block = written_elsewhere(b, block);
+        stage_bytes(own, earlier, join(b, earlier, &at, -1));
+    }
+    size_t was_size = exists ? join(b, earlier, &at, block) : 0;
+    fail_at(roll(6) ? 1 + (int)roll(FAULT_KINDS - 1) : NO_FAULT, ANY_CALL, 1 + (int)roll(40), 1);
+    if (what == NEW) {
+        start_line(c, "jutro 18 basen");
+    } else {
+        open_details(c, &(seen_t){c->events[chosen].start, (int16_t)chosen});
+        c->asking = what == DELETE;
+    }
+    bool nothing = false;
+    if (what == CHANGE) {
+        int how = (int)roll(3);
+        start_change(c);
+        if (how == 0)
+            snprintf(c->line + strlen(c->line), sizeof c->line - strlen(c->line), " zmiana");
+        if (how == 1)
+            c->colour = (uint8_t)((c->colour + 1) % COLOURS);
+        if (how == 2)
+            snprintf(c->line, sizeof c->line, "jutro 7:15 %s", c->title);
+        parse(c);
+        nothing = !changes(c);
+    }
+    stage_press(OS_KEY_ENTER, 0);
+
+    /* Closed at once or later, with the card back or not. */
+    stage_wait((int)roll(3) * 200);
+    if (fault.kind == PULLED && roll(2)) {
+        stage_card_in(true);
+        stage_wait(2500);
+    }
+    if (roll(3))
+        stage_wait(1500);
+    bool done = !c->saving && !c->pending, said_saved = done && c->screen <= NEXT_VIEW,
+         said_not = done && c->failed;
+    stage_close();
+    fail_at(NO_FAULT, ANY_CALL, 0, 0);
+    stage_card_in(true);
+    stage_card_space(1u << 20);
+    stage_open(&with_faults);
+    stage_wait(300);
+    stage_close();
+
+    size_t size;
+    const char *now = card_file(own, &size);
+    bool kept = exists ? now && only_touched(earlier, was_size, now, size, what, at,
+                                             block > 0 ? b->size[block] : 0)
+                       : !now || count_of(now, size, "BEGIN:VEVENT") <= 1;
+    bool changed = exists ? !now || size != was_size || memcmp(now, earlier, size) : now != NULL;
+    if (!kept)
+        printf("seed %u: %s lost what it did not touch\n", seed,
+               what == NEW      ? "adding"
+               : what == CHANGE ? "a change"
+                                : "deleting");
+    CHECK(kept);
+    CHECK(!card_file("/calendar/calendar.new", &size));
+    CHECK(!said_saved || changed || nothing);
+    tally->changes++;
+    tally->saved += changed;
+    tally->said_not_but_saved += changed && said_not;
+}
+
+/* With a fixed seed in every run of the tests, and with others for longer by hand. */
+static void every_fault(int count, uint32_t seed)
+{
+    tally_t tally = {0};
+    for (int i = 0; i < count; i++)
+        one_change(seed + (uint32_t)i * 7919u, &tally);
+    if (count > 1000)
+        printf("%d changes: %d saved, %d said not saved and were\n", tally.changes, tally.saved,
+               tally.said_not_but_saved);
+    CHECK(tally.saved > count / 3);
+}
+
+/* A new event with the card failing as `kind` says at the given renames or removals. */
+static void add_failing(int kind, int call, int at, int times)
+{
+    fresh();
+    own_with(0, false);
+    stage_language("pl");
+    stage_open(&with_faults);
+    stage_wait(200);
+    stage_type("jutro 18 basen");
+    fail_at(kind, call, at, times);
+    keep_own();
+    stage_press(OS_KEY_ENTER, 0);
+    stage_wait(1500);
+    fail_at(NO_FAULT, ANY_CALL, 0, 0);
+}
+
+static void half_done(void)
+{
+    /* The old file is removed, and the card says it was not: the new one is the only copy. */
+    add_failing(DONE_BUT_FAILS, A_REMOVE, 1, 1);
+    CHECK(!stage_typing());
+    CHECK(own_kept(1, 0));
+    CHECK(!stage_file_text("/calendar/calendar.new"));
+    stage_close();
+
+    /* Both renames fail: the event is saved in calendar.new, which the next look puts in place.
+     * The line is gone, so Enter cannot add it twice. */
+    add_failing(FAILS, A_RENAME, 1, 2);
+    CHECK(!stage_typing());
+    CHECK(own_kept(1, 0));
+    stage_press(OS_KEY_ENTER, 0);
+    stage_wait(500);
+    CHECK(own_kept(1, 0));
+    stage_close();
+
+    /* And when that look fails too, at the next start. */
+    add_failing(FAILS, A_RENAME, 1, 3);
+    CHECK(!stage_typing());
+    CHECK(!stage_file_text(own) && stage_file_text("/calendar/calendar.new"));
+    stage_close();
+    open_in("pl");
+    CHECK(own_kept(1, 0));
+    stage_close();
+
+    /* A rename that worked though the card said it did not. */
+    add_failing(DONE_BUT_FAILS, A_RENAME, 1, 1);
+    CHECK(!stage_typing());
+    CHECK(own_kept(1, 0));
+    stage_close();
+}
+
+/* The file is written elsewhere with the same size and time: Aaaa and Bbbb trade places, or
+ * END:VCALENDAR moves. Only the bytes tell, and the app reads the file again before it writes. */
+static void same_size(void)
+{
+    for (int what = ADD_ONE; what <= DELETE_ONE; what++) {
+        fresh();
+        own_with(0, false);
+        open_in("pl");
+        own_with(0, true);
+        act(what);
+        stage_close();
+    }
+    fresh();
+    own_with(0, false);
+    open_in("pl");
+    begin_file();
+    add(dentist);
+    add("END:VCALENDAR\r\n");
+    add(other);
+    stage_file(own, file);
+    stage_type("jutro 18 basen");
+    enter_late(1, 0);
+    CHECK(strstr(stage_file_text(own), "SUMMARY:Basen\r\nDTSTART:20261218T180000\r\nDTEND:"
+                                       "20261218T190000\r\nCOLOR:blue\r\nEND:VEVENT\r\nEND:"
+                                       "VCALENDAR\r\nBEGIN:VEVENT\r\nUID:b@"));
+    stage_close();
+}
+
+static bool into(void *context, const char *bytes, size_t size)
+{
+    strncat(context, bytes, size);
+    return true;
+}
+
+/* The last event of a file without END:VCALENDAR may end without a line end. */
+static void cut_end(void)
+{
+    static const char last[] = "BEGIN:VEVENT\r\nUID:a@example.com\r\nDTSTART:20261217T150000\r\n"
+                               "SUMMARY:Aaaa\r\nEND:VEVENT";
+    char out[256] = "";
+    cal_rewrite_t w = {.put = into,
+                       .context = out,
+                       .lines = "SUMMARY:Cccc\r\n",
+                       .lines_size = 14,
+                       .replace = NEW_TITLE};
+    cal_rewrite(&w, last, strlen(last));
+    CHECK(cal_rewrite_end(&w));
+    CHECK(!strcmp(out, "BEGIN:VEVENT\r\nUID:a@example.com\r\nDTSTART:20261217T150000\r\n"
+                       "SUMMARY:Cccc\r\nEND:VEVENT"));
+}
+
 /* A file of several megabytes is read in steps, and the app answers meanwhile. */
 static void large(void)
 {
@@ -1609,8 +2379,13 @@ static void widths(void)
     }
 }
 
-int main(void)
+int main(int argc, char **argv)
 {
+    /* A number of changes and a seed run the test of faults alone, for longer. */
+    if (argc > 2) {
+        every_fault(atoi(argv[1]), (uint32_t)strtoul(argv[2], NULL, 10));
+        TEST_END();
+    }
     widths();
     grammar_lines();
     reader();
@@ -1632,5 +2407,9 @@ int main(void)
     swaps();
     extremes();
     large();
+    every_fault(300, 1);
+    half_done();
+    same_size();
+    cut_end();
     TEST_END();
 }
