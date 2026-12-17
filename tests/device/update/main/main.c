@@ -60,7 +60,7 @@ static link_update_t settle(void)
 static void look_in(const char *name)
 {
     static char folder[48];
-    snprintf(folder, sizeof folder, ROOT "/%s/", name);
+    snprintf(folder, sizeof folder, ROOT "/%s", name);
     update_folder(folder);
     update_look();
     vTaskDelay(pdMS_TO_TICKS(50));

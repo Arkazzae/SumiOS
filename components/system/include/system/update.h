@@ -44,6 +44,6 @@ void update_stop(void);
 
 void update_test_versions(bool on);
 
-/* For tests on the device: where update files are looked for, ending with a slash, instead of
- * the root of the card. */
+/* For tests on the device: the folder where update files are looked for, such as
+ * /sumios-test/good, instead of the root of the card. */
 void update_folder(const char *path);

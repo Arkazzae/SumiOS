@@ -292,12 +292,16 @@ static bool file_name(const char *name)
 static update_offer_t look_on_card(work_t *w, const char *running, update_error_t *error)
 {
     update_offer_t best = UPDATE_NONE;
+    /* A folder is opened without a / at its end, which the card does not take. */
+    size_t n = strlen(folder);
+    const char *between = n && folder[n - 1] == '/' ? "" : "/";
     os_folder_t *list = os_folder_open(folder);
     while (list && os_folder_next(list, &w->entry)) {
         if (w->entry.folder || !file_name(w->entry.name))
             continue;
         char path[sizeof w->path];
-        if (snprintf(path, sizeof path, "%s%s", folder, w->entry.name) >= (int)sizeof path)
+        if (snprintf(path, sizeof path, "%s%s%s", folder, between, w->entry.name) >=
+            (int)sizeof path)
             continue;
         update_error_t e = from_card(w, path, false);
         if (e) {
