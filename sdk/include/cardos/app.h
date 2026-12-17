@@ -4,7 +4,7 @@
 #include "cardos/key.h"
 #include "gfx/surface.h"
 
-enum { CARDOS_API = 1 };
+enum { CARDOS_API = 2 };
 
 /* The most an app can ask for. */
 enum { OS_MEMORY_MAX = 48 * 1024 };
