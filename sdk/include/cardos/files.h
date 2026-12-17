@@ -9,6 +9,9 @@
 #include <stddef.h>
 #include <stdint.h>
 
+/* The longest name and the longest path, in bytes. */
+enum { OS_NAME_MAX = 255, OS_PATH_MAX = 511 };
+
 /* Why the last call failed. */
 typedef enum {
     OS_OK,
@@ -44,8 +47,6 @@ bool os_seek(os_file_t *file, uint32_t position);
 bool os_close(os_file_t *file);
 
 typedef struct os_folder os_folder_t;
-
-enum { OS_NAME_MAX = 255 };
 
 typedef struct {
     char name[OS_NAME_MAX + 1];

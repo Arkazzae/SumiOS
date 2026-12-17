@@ -6,10 +6,10 @@
 #include "stage/internal.h"
 #include "stage/stage.h"
 
-enum { NODES = 256, PATH_MAX_ = 300, OPEN_MAX_ = 4 };
+enum { NODES = 4096, OPEN_MAX_ = 4 };
 
 static struct node {
-    char path[PATH_MAX_]; /* Empty when the place is free. */
+    char path[OS_PATH_MAX + 1]; /* Empty when the place is free. */
     bool folder;
     uint8_t *data;
     size_t size;
@@ -22,7 +22,7 @@ struct os_file {
 };
 
 struct os_folder {
-    char path[PATH_MAX_];
+    char path[OS_PATH_MAX + 1];
     int next;
 };
 
@@ -65,7 +65,7 @@ static bool in_folder(const struct node *n, const char *folder)
 
 static bool folder_exists(const char *path, size_t length)
 {
-    char name[PATH_MAX_] = "";
+    char name[OS_PATH_MAX + 1] = "";
     if (length <= 1)
         return true;
     memcpy(name, path, length);
@@ -76,8 +76,8 @@ static bool folder_exists(const char *path, size_t length)
 static bool usable(const char *path)
 {
     size_t length = strlen(path);
-    stage_require(path[0] == '/' && length < PATH_MAX_,
-                  "a path starts with / and has at most 299 bytes");
+    stage_require(path[0] == '/' && length <= OS_PATH_MAX,
+                  "a path starts with / and has at most OS_PATH_MAX bytes");
     stage_require(!strstr(path, "//") && !strstr(path, "/../"),
                   "a path has no empty parts and no ..");
     stage_require(length == 1 || path[length - 1] != '/', "a path does not end with /");
@@ -136,7 +136,7 @@ void stage_card_space(uint32_t free_kb)
 
 void stage_file(const char *path, const char *text)
 {
-    char name[PATH_MAX_] = "";
+    char name[OS_PATH_MAX + 1] = "";
     usable(path);
     for (size_t i = 1; path[i]; i++) {
         if (path[i] != '/')
@@ -312,11 +312,11 @@ bool os_rename(const char *from, const char *to)
     if (!strncmp(to, from, old) && to[old] == '/')
         return result(OS_FAILED);
     for (int i = 0; i < NODES; i++) {
-        char *path = nodes[i].path, rest[PATH_MAX_];
+        char *path = nodes[i].path, rest[OS_PATH_MAX + 1];
         if (strncmp(path, from, old) || (path[old] && path[old] != '/'))
             continue;
         strcpy(rest, path + old);
-        stage_require(new + strlen(rest) < PATH_MAX_, "the new path is too long");
+        stage_require(new + strlen(rest) <= OS_PATH_MAX, "the new path is too long");
         memcpy(path, to, new);
         strcpy(path + new, rest);
     }
