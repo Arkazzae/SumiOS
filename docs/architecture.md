@@ -36,7 +36,7 @@ The system contains the launcher, search, settings and the store. Everything els
 - An app can leave a live card on the home screen. It is plain data: a picture, two lines, one or two hues, and a start and end time. The system draws it and counts the time, so a timer or a rain warning needs no running app. The card disappears at its end time.
 - Opening an app never writes to flash and never restarts the device.
 
-App code runs in its own task below input in priority, so a stuck app cannot block the keyboard. Holding G0 always gets back to the launcher. If the app does not respond, the system offers to close it, and if it is stuck inside the system the device restarts to get there.
+App code runs in its own task below input in priority, so a stuck app cannot block the keyboard. Holding G0 always gets back to the launcher. If the app does not respond, the system offers to close it, and if it stays stuck inside the system for another 5 s the device restarts to get there.
 
 ## Running installed apps
 
@@ -60,7 +60,7 @@ The test is [`tests/device/window`](../tests/device/window). Three rules follow 
 - **Flash is erased in small steps.** Nothing that runs from flash moves meanwhile, on either core: 16 ms for 4 KB, 43 ms for 64 KB.
 - **An app may compute for at most 3 s without a pause.** Then the system asks whether to close it.
 
-**Stopping an app.** Every call into the system marks the app as being inside it. A stuck app is stopped only while it is outside, because then it cannot hold anything the system needs. Otherwise the device restarts. The system keeps a list of the files, timers and connections an app has opened and closes them when it ends.
+**Stopping an app.** Every call into the system marks the app as being inside it. A stuck app is stopped only while it is outside, because then it cannot hold anything the system needs. If it is inside, it stops at the end of that call. Only a call that takes longer than 5 s restarts the device. The system keeps a list of the files, timers and connections an app has opened and closes them when it ends.
 
 **How it is built.** [`tools/apps/build.py`](../tools/apps/build.py) links an app for these addresses and writes a package: the header from [`sdk/package.h`](../sdk/package.h), the icon, the constants and the code, one image of at most four pages.
 

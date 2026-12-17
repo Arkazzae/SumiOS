@@ -97,7 +97,7 @@ def variant(package, ident, name, api=None, damage=False):
 
 def bundle(out):
     folders = sorted(p.parent for p in (ROOT / "apps").glob("*/app.json"))
-    folders += [HERE / name for name in ("moving", "stuck", "crash")]
+    folders += [HERE / name for name in ("busy", "moving", "stuck", "crash")]
     packages, names = [], {}
     for folder in folders:
         info = packer.build(folder, out)
@@ -112,8 +112,9 @@ def bundle(out):
     return names
 
 
-def open_close(dev, name, keys=(DOWN, UP)):
-    """Opens an app from search and closes it with Esc. The time to the first picture, or None."""
+def open_close(dev, name, keys=(UP, DOWN)):
+    """Opens an app from search and closes it with Esc. The time to the first picture, or None.
+    Up comes first, because Esc in a list first goes back to its end."""
     dev.type(name.lower())
     dev.key(ENTER)
     started = dev.expect(rf"{name}: started in (\d+) us, first picture (\d+) us after Enter")
@@ -129,6 +130,9 @@ def open_close(dev, name, keys=(DOWN, UP)):
 
 
 def cycles(dev, names):
+    # The first use of the card keeps 200 bytes until the device is turned off.
+    for name in names.values():
+        open_close(dev, name)
     before = dev.heap()
     for ident, name in names.items():
         runs = [open_close(dev, name) for _ in range(CYCLES)]
@@ -138,15 +142,16 @@ def cycles(dev, names):
             continue
         firsts = sorted(r[1] for r in done)
         start = statistics.median(r[0] for r in done)
-        result(len(done) == CYCLES, f"open {ident}",
+        # NVS keeps a little more bookkeeping as the apps save values: a namespace, a new page.
+        result(len(done) == CYCLES and done[0][2] - done[-1][2] <= 512, f"open {ident}",
                f"{len(done)} of {CYCLES}; start {start / 1000:.1f} ms, "
                f"Enter to first picture median {statistics.median(firsts) / 1000:.1f} ms, "
                f"slowest {firsts[-1] / 1000:.1f} ms; after closing heap {done[0][2]} then "
                f"{done[-1][2]}, largest {done[0][3]} then {done[-1][3]}")
     after = dev.heap()
-    # NVS keeps a little more bookkeeping as the apps save values: a namespace, a new page.
-    result(after[1] == before[1] and before[0] - after[0] <= 512, "heap",
-           f"before the first app {before[0]} free, largest {before[1]}; after all of them "
+    # The first sound keeps 2.5 KB for its queue.
+    result(after[1] == before[1] and before[0] - after[0] <= 4096, "heap",
+           f"after each app once {before[0]} free, largest {before[1]}; after all the rest "
            f"{after[0]}, {after[1]}")
 
 
@@ -192,31 +197,31 @@ def refusals(dev, installed):
     result(bool(m), "memory", "with the heap taken, opening says it does not fit")
 
 
-def stuck(dev):
+def stuck(dev, name):
     before = dev.heap()
-    times, ok = [], True
+    times, ok, stopped = [], True, 0
     for i in range(5):
-        dev.type("stuck")
+        dev.type(name.lower())
         dev.key(ENTER)
-        ok &= bool(dev.expect(r"Stuck: started"))
+        ok &= bool(dev.expect(rf"{name}: started"))
         dev.key(ENTER)
         start = time.time()
-        ok &= bool(dev.expect(r"Stuck does not answer", 6))
+        ok &= bool(dev.expect(rf"{name} does not answer", 6))
         times.append(time.time() - start)
         if i == 0:  # Wait gives it another 3 s.
             dev.key(LEFT)
             dev.key(ENTER)
             start = time.time()
-            ok &= bool(dev.expect(r"Stuck does not answer", 6))
+            ok &= bool(dev.expect(rf"{name} does not answer", 6))
             times.append(time.time() - start)
             dev.key(RIGHT)
         dev.key(ENTER)
-        ok &= bool(dev.expect(r"Stuck: stopped")) and bool(dev.expect(r"Stuck: closed"))
+        stopped += bool(dev.expect(rf"{name}: closed"))
         dev.key(ESC)
     after = dev.heap()
-    result(ok and after == before, "stuck",
-           f"asked after {min(times):.1f} to {max(times):.1f} s, stopped 5 of 5; heap {before} "
-           f"then {after}")
+    result(ok and stopped == 5 and after == before, name.lower(),
+           f"asked after {min(times):.1f} to {max(times):.1f} s, stopped {stopped} of 5; heap "
+           f"{before} then {after}")
 
 
 def crash(dev):
@@ -250,9 +255,10 @@ def main():
     else:
         time.sleep(1)  # The screens are still starting.
         refusals(dev, list(names) + ["newer"])
-        cycles(dev, {i: n for i, n in names.items() if i not in ("stuck", "crash")})
+        cycles(dev, {i: n for i, n in names.items() if i not in ("busy", "stuck", "crash")})
         moving(dev)
-        stuck(dev)
+        stuck(dev, "Stuck")
+        stuck(dev, "Busy")
         crash(dev)
     dev.line.close()
     (BUILD / "log.txt").write_text(dev.text)

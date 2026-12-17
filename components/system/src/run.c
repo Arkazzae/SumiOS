@@ -6,6 +6,7 @@
 #include "esp_attr.h"
 #include "esp_heap_caps.h"
 #include "esp_system.h"
+#include "esp_task_wdt.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "system/apps.h"
@@ -22,7 +23,7 @@ enum {
     CORE = 1,
     API_MIN = CARDOS_API,
     API_MAX = CARDOS_API,
-    TRIES = 100, /* Of catching a stuck app outside the system, one tick apart. */
+    LEAVE_MS = 5000, /* For a stuck app to come out of a call into the system. */
 };
 #define MARK 0x0A99F00Du
 
@@ -37,7 +38,7 @@ static struct {
     os_key_t key;
     int64_t now, next;
     bool used, done;
-    volatile bool typing;
+    volatile bool typing, stopping;
     volatile uint32_t held;
 } run = {.done = true};
 static StaticTask_t tcb;
@@ -110,7 +111,7 @@ run_start_t run_start(int i)
     gfx_surface_init(&run.layer, run.block, GFX_W, GFX_ROWS, GFX_RGB565);
     run.scene = (gfx_app_layer_t){.rgb565 = (const uint16_t *)(void *)run.block};
     values_start(run.block + LAYER + STACK, p->id);
-    run.typing = false;
+    run.typing = run.stopping = false;
     run.held = 0;
     run.done = true;
     memcpy(open_app.id, p->id, sizeof open_app.id);
@@ -182,18 +183,17 @@ const gfx_app_layer_t *run_scene_layer(void)
     return &run.scene;
 }
 
-/* Both tasks are on core 1 and the screen task is above the app's, so a suspended app is not
- * halfway through anything but a call into the system. */
+/* Both tasks are on core 1 and the screen task is above the app's, so the app stands still while
+ * this looks at it, and is not halfway through anything but a call into the system. It stops by
+ * itself at the end of that call. */
 static void take_task(void)
 {
-    for (int tries = 0; !run_done(); tries++) {
-        vTaskSuspend(run.task);
-        if (!run.held)
-            break;
-        if (tries == TRIES)
+    run.stopping = true;
+    for (int ms = 0; run.held; ms++) {
+        if (ms == LEAVE_MS)
             esp_restart();
-        vTaskResume(run.task);
-        vTaskDelay(1);
+        esp_task_wdt_reset();
+        vTaskDelay(pdMS_TO_TICKS(1));
     }
     vTaskDelete(run.task);
 }
@@ -227,7 +227,8 @@ void app_hold(void)
 
 void app_release(void)
 {
-    run.held--;
+    if (!--run.held && run.stopping)
+        vTaskSuspend(NULL); /* Until take_task deletes it. */
 }
 
 void os_typing(bool on)

@@ -4,8 +4,8 @@
 #include <stdbool.h>
 
 /* A stuck app is stopped by taking its task away. Between these two calls that would leave
- * something half done, such as a file or a lock. Then the device restarts instead. They may be
- * nested, and are called only in the task of the app. */
+ * something half done, such as a file or a lock, so it is stopped at the end of the call. They may
+ * be nested, and are called only in the task of the app. */
 void app_hold(void);
 void app_release(void);
 

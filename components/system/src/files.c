@@ -236,6 +236,7 @@ bool os_close(os_file_t *file)
 
 static void describe(const FILINFO *info, os_entry_t *entry)
 {
+    _Static_assert(sizeof info->fname <= sizeof entry->name, "a name may not fit");
     strcpy(entry->name, info->fname);
     entry->folder = info->fattrib & AM_DIR;
     entry->size = info->fsize;
