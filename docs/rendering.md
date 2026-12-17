@@ -95,7 +95,7 @@ White and dimming use weights in 1/64 and cut instead of rounding. That is what 
 - Nothing is sent when nothing has changed.
 - Only the changed range of columns is sent.
 - Animations are functions of time, evaluated for the moment the frame will be visible. They never count frames.
-- Drawing and streaming code lives in internal RAM, so writing to flash does not stall the picture.
+- Drawing and streaming code runs from flash. Only the turn from rows into columns (`gfx_transpose`) is in internal RAM. While flash is erased nothing that runs from flash moves, so the picture stands still meanwhile: 16 ms for 4 KB, 43 ms for 64 KB ([architecture.md](architecture.md)).
 - Every assembly routine has a C version with the same result, and a test that compares them.
 - Loops read and write words through `gfx_word_t`. The SDK turns `memcpy` into a real call even for four bytes, which made filling ten times slower.
 
