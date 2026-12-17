@@ -28,7 +28,7 @@ enum {
     PATH = 272,
     TEXT_MAX = 900,
     CLOSE_MAX = 64 * 1024, /* Bytes close() still copies or reads to finish what it began. */
-    PLACE_VERSION = 2,
+    PLACE_VERSION = 3,
     SECOND = 1000000,
     RETRY = 2 * SECOND, /* How often the card is looked at again after a problem. */
 };
@@ -68,7 +68,7 @@ typedef struct {
     int32_t chosen, today;
     /* The event being changed: where it was, and what makes sure it is still there. */
     uint32_t at, size, uid, title;
-    int32_t start, length;
+    int32_t start, length, replaces;
     char line[TYPED_MAX + 1], original[TYPED_MAX + 1];
 } place_t;
 
@@ -1087,19 +1087,29 @@ static void start_change(cal_t *c)
     snprintf(c->original_line, sizeof c->original_line, "%s", c->line);
 }
 
-/* The event being changed or deleted, in what was read last: the same UID, title and start.
- * Where it is in the file comes from that reading. */
+/* The event being changed or deleted, in what was read last: the same UID, title and start, and
+ * the same occurrence, as one of a series can have an event of its own. Where it is in the file
+ * comes from that reading. Of several, only the one in the same place will do. */
 static bool refind(cal_t *c)
 {
+    const cal_event_t *one = NULL;
     for (int i = 0; i < c->count; i++) {
         const cal_event_t *e = &c->events[i];
-        if (e->file == 0 && e->start == c->opened.start && e->uid == c->opened.uid &&
-            cal_hash(title_of(c, e), e->title) == c->opened_title) {
+        if (e->file != 0 || e->start != c->opened.start || e->uid != c->opened.uid ||
+            e->replaces != c->opened.replaces ||
+            cal_hash(title_of(c, e), e->title) != c->opened_title)
+            continue;
+        if (e->at == c->opened.at && e->size == c->opened.size) {
             c->opened = *e;
             return true;
         }
+        if (one)
+            return false;
+        one = e;
     }
-    return false;
+    if (one)
+        c->opened = *one;
+    return one;
 }
 
 /* Whether calendar.ics on the card is the one read last, whole, or is known not to be there. */
@@ -1450,7 +1460,8 @@ static void open(void *app, int64_t now)
                                       .length = place.length,
                                       .at = place.at,
                                       .size = place.size,
-                                      .uid = place.uid};
+                                      .uid = place.uid,
+                                      .replaces = place.replaces};
             c->opened_title = place.title;
             c->original_colour = place.original_colour;
             snprintf(c->original_line, sizeof c->original_line, "%s", place.original);
@@ -1499,7 +1510,8 @@ static void close(void *app)
                      .uid = c->opened.uid,
                      .title = c->opened_title,
                      .start = c->opened.start,
-                     .length = c->opened.length};
+                     .length = c->opened.length,
+                     .replaces = c->opened.replaces};
     const job_t *j = &c->job;
     if (c->saving && !c->pending && j->from && j->at + CLOSE_MAX < j->size)
         drop_job(c);

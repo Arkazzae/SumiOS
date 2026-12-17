@@ -871,6 +871,98 @@ static void card_trouble(void)
     stage_close();
 }
 
+/* An occurrence with an event of its own has the UID, the title and here even the time of the
+ * repeating one. A change of it must never reach the whole series. */
+static void one_of_series(void)
+{
+    static const char series[] =
+        "BEGIN:VEVENT\r\nUID:s@example.com\r\nDTSTART:20261217T183000\r\n"
+        "DTEND:20261217T193000\r\nRRULE:FREQ=WEEKLY\r\nSUMMARY:Aaaa\r\nEND:VEVENT\r\n";
+    static const char single[] =
+        "BEGIN:VEVENT\r\nUID:s@example.com\r\nRECURRENCE-ID:20261217T183000\r\n"
+        "DTSTART:20261217T183000\r\nDTEND:20261217T193000\r\nLOCATION:Hala\r\n"
+        "SUMMARY:Aaaa\r\nEND:VEVENT\r\n";
+    enum { SAME_FILE, MOVED_DOWN, GONE, OPENED_AGAIN };
+    for (int round = 0; round < 16; round++) {
+        bool first = round & 1, change = round & 2;
+        int how = round / 4;
+        if (how == OPENED_AGAIN && !change)
+            continue; /* Only a line is kept, not a question. */
+        fresh();
+        begin_file();
+        add(first ? single : series);
+        add(first ? series : single);
+        end_file(own);
+        open_in("pl");
+        keys(OS_KEY_TAB, 2);
+        stage_press(OS_KEY_ENTER, 0);
+        if (change) {
+            stage_press(OS_KEY_ENTER, 0);
+            keys(OS_KEY_BACKSPACE, 4);
+            stage_type("Cccc");
+        } else {
+            stage_press(OS_KEY_BACKSPACE, 0);
+        }
+        if (how == MOVED_DOWN || how == GONE) {
+            /* Written elsewhere in the meantime. */
+            stage_wait(2000);
+            begin_file();
+            add(other);
+            if (how == GONE || !first)
+                add(series);
+            if (how != GONE)
+                add(single);
+            if (how != GONE && first)
+                add(series);
+            end_file(own);
+        } else if (how == OPENED_AGAIN) {
+            stage_close();
+            open_in("pl");
+        }
+        if (how == GONE)
+            enter_late(0, 0);
+        else
+            enter_late(change ? 0 : -1, 1);
+        const char *text = stage_file_text(own);
+        CHECK(text && strstr(text, series));
+        CHECK(!text || !strstr(text, single));
+        stage_close();
+    }
+}
+
+/* Two events that nothing but their place tells apart: the one in the same place goes, and none
+ * once the file has changed. */
+static void twins(void)
+{
+    static const char twin[] = "BEGIN:VEVENT\r\nDTSTART:20261217T150000\r\n"
+                               "DTEND:20261217T160000\r\nSUMMARY:Aaaa\r\nEND:VEVENT\r\n";
+    for (int changed = 0; changed < 2; changed++) {
+        fresh();
+        begin_file();
+        add(twin);
+        add(twin);
+        end_file(own);
+        open_in("pl");
+        keys(OS_KEY_TAB, 2);
+        stage_press(OS_KEY_ENTER, 0);
+        stage_press(OS_KEY_BACKSPACE, 0);
+        if (changed) {
+            stage_wait(2000);
+            begin_file();
+            add(other);
+            add(twin);
+            add(twin);
+            end_file(own);
+        }
+        stage_press(OS_KEY_ENTER, 0);
+        stage_wait(1500);
+        size_t size;
+        const char *data = card_file(own, &size);
+        CHECK_EQ(events_in(data, size), changed ? 3 : 1);
+        stage_close();
+    }
+}
+
 /* A swap cut short between its two steps leaves calendar.new as the only copy. */
 static void only_new(void)
 {
@@ -1534,6 +1626,8 @@ int main(void)
     far_away();
     reopened();
     card_trouble();
+    one_of_series();
+    twins();
     only_new();
     swaps();
     extremes();
