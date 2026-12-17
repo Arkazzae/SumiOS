@@ -7,10 +7,10 @@ CFLAGS  := -std=c17 -O2 -g $(WARN) -Icomponents/gfx/include -Itests -Itools
 SAN     := -fsanitize=address,undefined -fno-sanitize-recover=undefined
 LDLIBS  := -lm
 
-LIB     := $(wildcard components/gfx/src/*.c components/gfx/assets/*.c)
+LIB     := $(wildcard components/gfx/src/*.c components/gfx/assets/*.c) components/board/src/sweep.c
 COMMON  := $(wildcard tools/common/*.c)
 TESTS   := $(patsubst tests/test_%.c,$(BUILD)/test_%,$(wildcard tests/test_*.c))
-HEADERS := $(wildcard components/gfx/include/gfx/*.h components/gfx/src/*.h tests/*.h tools/common/*.h)
+HEADERS := $(wildcard components/gfx/include/gfx/*.h components/gfx/src/*.h components/board/src/*.h tests/*.h tools/common/*.h)
 
 .PHONY: test clean
 test: $(TESTS)
