@@ -63,11 +63,12 @@ The app layer must not change while it is being sent. That leaves about 3.6 ms o
 | On the device, whole screen drawn again | Drawing | Combining the layers |
 | --- | --- | --- |
 | Home | 0.53 ms | 1.4 ms |
-| Launcher, moving | 2.74 ms | 1.4 ms |
-| Search | 1.10 ms | 1.4 ms |
-| Settings | 1.63 ms | 1.4 ms |
-| Dialog over an app | 3.57 ms, once | 6.2 ms |
-| Home with two cards and a computed background | 0.50 ms | 7.8 ms |
+| Launcher, moving | 2.75 ms | 1.4 ms |
+| Search | 1.11 ms | 1.4 ms |
+| Settings | 1.65 ms | 1.4 ms |
+| Dialog over an app | 3.60 ms, once | 2.6 ms |
+| Strip over an app | 2.88 ms | 1.7 ms |
+| Home with two cards and a computed background | 0.51 ms | 7.5 ms |
 
 Layers are combined while the previous group is on the wire, so that work adds nothing to the 13.4 ms of a full frame as long as it stays below them. `python tests/device/bench/run.py <port>` repeats these measurements.
 
@@ -80,7 +81,7 @@ Everything exists in C first. Nothing has to be in assembly to be smooth, becaus
 | Loop | In C | In assembly | Decision |
 | --- | --- | --- | --- |
 | Turning rows into columns | 3.3 cycles per pixel | 0.47 | Done. Every pixel of every frame goes through it: 0.07 ms per frame instead of 0.45 |
-| White over black | 10 on a settings screen | 3† | Stays in C for now |
+| White over black | 10 on a settings screen | 3† | Stays in C for now. Black under white takes one of sixteen greys from a table |
 | White over colour | 23 when nearly every pixel is covered | 3.4† | Next, together with the background |
 | Expanding a palette | 6 | 2† | When an emulator needs it |
 | Filling | 1.1 | 0.2† | When fills take up a measured frame |

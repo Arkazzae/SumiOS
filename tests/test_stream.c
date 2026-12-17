@@ -27,8 +27,9 @@ static unsigned level_at(int x, int y)
 static void fill(void)
 {
     srand(7);
+    /* Every fourth pixel of the app is black, as white over black takes a path of its own. */
     for (int i = 0; i < GFX_W * GFX_ROWS; i++) {
-        app_pixels[i] = (uint16_t)rand();
+        app_pixels[i] = rand() % 4 ? (uint16_t)rand() : 0;
         indexed[i] = (uint8_t)rand();
     }
     for (int i = 0; i < 256; i++)
@@ -46,7 +47,7 @@ static unsigned cover_at(const gfx_round_t *r, int x, int y)
     gfx_round_span(&turned, x, &s);
     if (y < s.x0 || y >= s.x1)
         return 0;
-    return y < s.solid0 ? s.left[y - s.x0] : y < s.solid1 ? 255 : s.right[y - s.solid1];
+    return y < s.solid0 ? s.left[y - s.x0] : y < s.solid1 ? s.fill : s.right[y - s.solid1];
 }
 
 static uint16_t picture_over(uint16_t p, const gfx_picture_t *i, int x, int y)
@@ -151,6 +152,15 @@ int main(void)
     gfx_picture_t left = {{cover_pixels, 40, 50, 96}, -21, 90, GFX_FX(8), 64};
     gfx_round_t sheet = {GFX_FX(12), GFX_FX(17), GFX_FX(216), GFX_FX(101), GFX_FX(18)};
     gfx_round_t sliding = {GFX_FX(8), GFX_FX(-10.4), GFX_FX(224), GFX_FX(43.3), GFX_FX(14)};
+    /* The volume bar, then sheets at odd and fractional places, cut by every edge of the screen. */
+    gfx_round_t bar = {GFX_FX(20), GFX_FX(3), GFX_FX(200), GFX_FX(22), GFX_FX(9)};
+    gfx_round_t odd = {GFX_FX(19), GFX_FX(33), GFX_FX(201), GFX_FX(69), GFX_FX(18)};
+    gfx_round_t fractions = {GFX_FX(20.6), GFX_FX(17.3), GFX_FX(199.1), GFX_FX(100.7), GFX_FX(9.5)};
+    gfx_round_t left_bottom = {GFX_FX(-7.5), GFX_FX(101.2), GFX_FX(60.3), GFX_FX(50), GFX_FX(11)};
+    gfx_round_t right_top = {GFX_FX(203.7), GFX_FX(-20.5), GFX_FX(51), GFX_FX(60.9), GFX_FX(20)};
+    gfx_round_t thin = {GFX_FX(-3), GFX_FX(60.5), GFX_FX(246), GFX_FX(0.6), 0};
+    /* The picture of the strip in its place on the sheet. */
+    gfx_picture_t strip = {{cover_pixels + 3, 34, 34, 96}, 14, -4, GFX_FX(8), 32};
 
     gfx_scene_t scenes[] = {
         {0},
@@ -164,6 +174,14 @@ int main(void)
         {.pictures = pictures, .picture_count = 2, .dim = 10, .white = white},
         {.app = &plain, .dim = 46, .sheet = &sliding, .above = &thumb, .white = white},
         {.sheet = &sliding, .above = &thumb, .white = white},
+        {.app = &plain, .sheet = &sliding, .above = &strip, .white = white},
+        {.app = &plain, .sheet = &bar, .white = white},
+        {.app = &small, .dim = 46, .sheet = &odd, .white = white},
+        {.app = &plain, .dim = 1, .sheet = &fractions, .above = &thumb, .white = white},
+        {.app = &plain, .dim = 64, .sheet = &left_bottom, .white = white},
+        {.app = &plain, .sheet = &right_top},
+        {.app = &small, .dim = 20, .sheet = &thin, .white = white},
+        {.pictures = pictures, .picture_count = 2, .dim = 33, .sheet = &fractions, .white = white},
         {.above = &left},
         {.backdrop = &(gfx_backdrop_t){{{{0}}}},
          .pictures = pictures,
