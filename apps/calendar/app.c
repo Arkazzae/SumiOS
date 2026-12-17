@@ -654,7 +654,7 @@ static void read_step(cal_t *c)
         c->reader.found = found;
         c->reader.context = c;
         c->reader.summary = NULL;
-        cal_read_start(&c->reader, c->zone);
+        cal_read_start(&c->reader);
     }
     for (int i = 0; i < CHUNKS; i++) {
         size_t got = os_read(c->file, c->chunk, CHUNK);
@@ -693,7 +693,7 @@ static void read_title(cal_t *c, const cal_event_t *e)
     if (!file)
         return;
     r.summary = c->title;
-    cal_read_start(&r, c->zone);
+    cal_read_start(&r);
     if (os_seek(file, e->at))
         for (uint32_t left = e->size; left > 0;) {
             size_t got = os_read(file, bytes, left < sizeof bytes ? left : sizeof bytes);
@@ -761,16 +761,47 @@ static void rule_line(char *out, size_t room, size_t *n, int freq, int interval)
     *n += cal_line(out + *n, room - *n, "RRULE", value, false);
 }
 
-/* What changes, as the bits of cal_rewrite_t, or all of them for a new event. */
+/* What changes, as the bits of cal_rewrite_t, or all of them for a new event. The days a
+ * repeating event leaves out move with its time, or other programs would bring them back. */
 static int changes(const cal_t *c)
 {
     const cal_line_t *a = &c->parsed, *b = &c->original;
     if (!c->editing)
         return NEW_TITLE | NEW_TIME | NEW_RULE | NEW_COLOUR;
-    return (strcmp(a->title, b->title) ? NEW_TITLE : 0) |
-           (a->day != b->day || a->minute != b->minute || a->length != b->length ? NEW_TIME : 0) |
+    bool time = a->day != b->day || a->minute != b->minute || a->length != b->length;
+    return (strcmp(a->title, b->title) ? NEW_TITLE : 0) | (time ? NEW_TIME : 0) |
+           (time && c->opened.exdates ? NEW_EXDATES : 0) |
            (a->freq != b->freq || a->interval != b->interval ? NEW_RULE : 0) |
            (c->colour != c->original_colour ? NEW_COLOUR : 0);
+}
+
+/* A repeating event with days moved apart by events of their own keeps its time: those events
+ * name the old one, in other blocks of the file. So does one with more left out days than the
+ * app keeps. */
+static bool time_locked(const cal_t *c)
+{
+    const cal_event_t *e = &c->opened;
+    return c->editing && changes(c) & NEW_TIME && e->freq != ONCE &&
+           (e->flags & MOVED || e->exdates == EXDATES_MAX);
+}
+
+/* The left out days, moved as far as the first day, at the new time. */
+static void exdate_line(const cal_t *c, char *out, size_t room, size_t *n)
+{
+    const cal_line_t *p = &c->parsed;
+    const int32_t *days = exdates_of(c, &c->opened);
+    char value[EXDATES_MAX * 17];
+    size_t v = 0;
+    for (int i = 0; i < c->opened.exdates; i++) {
+        int y, m, d;
+        cal_date(days[i] + p->day - first_day(&c->opened), &y, &m, &d);
+        v += (size_t)snprintf(value + v, sizeof value - v, "%s%04d%02d%02d", i ? "," : "", y, m, d);
+        if (p->minute >= 0)
+            v += (size_t)snprintf(value + v, sizeof value - v, "T%02d%02d00", p->minute / 60,
+                                  p->minute % 60);
+    }
+    *n +=
+        cal_line(out + *n, room - *n, p->minute < 0 ? "EXDATE;VALUE=DATE" : "EXDATE", value, false);
 }
 
 static size_t event_lines(const cal_t *c, int replace, char *out, size_t room)
@@ -783,6 +814,8 @@ static size_t event_lines(const cal_t *c, int replace, char *out, size_t room)
         when_lines(out, room, &n, p->day, p->minute, p->length);
     if (replace & NEW_RULE)
         rule_line(out, room, &n, p->freq, p->interval);
+    if (replace & NEW_EXDATES)
+        exdate_line(c, out, room, &n);
     if (replace & NEW_COLOUR)
         n += cal_line(out + n, room - n, "COLOR", cal_colour_names[c->colour], false);
     return n;
@@ -840,7 +873,7 @@ static void close_job(cal_t *c)
 }
 
 /* calendar.ics is not what was read, though its size and time say it is. It is read again, and the
- * change is tried once more. */
+ * change is tried once more: as the reading is not whole, run_pending counts the try. */
 static void again(cal_t *c)
 {
     close_job(c);
@@ -889,7 +922,7 @@ static void start_job(cal_t *c, int kind)
         c->reader.found = block_found;
         c->reader.context = c;
         c->reader.summary = NULL;
-        cal_read_start(&c->reader, c->reader.zone);
+        cal_read_start(&c->reader);
     }
     if (kind == CHANGE) {
         j->text_size = (uint16_t)event_lines(c, changes(c), j->text, sizeof j->text);
@@ -1192,7 +1225,7 @@ static void run_pending(cal_t *c)
     int kind = c->pending;
     c->pending = NO_JOB;
     if (own_current(c) && (kind == NEW || refind(c)))
-        return start_job(c, kind);
+        return kind == CHANGE && time_locked(c) ? refuse(c, OS_FAILED) : start_job(c, kind);
     if (c->tries++)
         return refuse(c, own_current(c) ? OS_NOT_FOUND : c->problem);
     c->pending = (uint8_t)kind;
@@ -1214,7 +1247,7 @@ static void request(cal_t *c, int kind)
 
 static bool can_save(const cal_t *c)
 {
-    return c->parsed.title[0] && !c->parsed.needs_clock && !c->saving;
+    return c->parsed.title[0] && !c->parsed.needs_clock && !c->saving && !time_locked(c);
 }
 
 static void save(cal_t *c)
@@ -2146,7 +2179,7 @@ static void draw_preview(cal_t *c, gfx_surface_t *s)
         snprintf(time, sizeof time, "%s", say(TEXT_ALL_DAY));
     } else {
         clock_text(p->minute, time, sizeof time);
-        if (p->length > 0)
+        if (p->length > 0 && !time_locked(c))
             length_text(p->length, length, sizeof length);
     }
     int tw = text(s, 228, 63, time, OS_FONT_15_BOLD, black, GFX_RIGHT, 100);
@@ -2156,7 +2189,9 @@ static void draw_preview(cal_t *c, gfx_surface_t *s)
         text(s, 30, 63, say(TEXT_ADD_TITLE), OS_FONT_15, grey, GFX_LEFT, 228 - tw - 8 - 30);
     int lw = text(s, 228, 80, length, OS_FONT_14, grey, GFX_RIGHT, 100);
     int room = 228 - (lw ? lw + 8 : 0) - 30;
-    if (c->failed) {
+    if (time_locked(c)) {
+        text(s, 30, 80, say(TEXT_MOVED_DAYS), OS_FONT_14, red, GFX_LEFT, room);
+    } else if (c->failed) {
         text_t why = c->failed == OS_NO_CARD ? TEXT_NOT_SAVED_CARD
                      : c->failed == OS_FULL  ? TEXT_NOT_SAVED_FULL
                                              : TEXT_NOT_SAVED;

@@ -1,6 +1,7 @@
 /* Days and the rules by which events repeat. Every occurrence is found by arithmetic from the first
  * one, so a rule that began decades ago costs as little as one from today. */
 #include "calendar.h"
+#include "sumios.h"
 
 static const uint16_t before_month[] = {0, 31, 59, 90, 120, 151, 181, 212, 243, 273, 304, 334};
 
@@ -49,9 +50,9 @@ int cal_weekday(int32_t day)
     return (int)((day % 7 + 7 + 3) % 7);
 }
 
-int32_t cal_from_utc(int32_t minute, int zone)
+int32_t cal_from_utc(int32_t minute)
 {
-    return minute + zone;
+    return minute + os_zone_offset((int64_t)minute * 60);
 }
 
 static int32_t floor_div(int32_t a, int32_t b)

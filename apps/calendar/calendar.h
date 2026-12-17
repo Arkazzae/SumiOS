@@ -1,6 +1,6 @@
 /* What the parts of the calendar share: days, events and how they repeat, the iCalendar reader and
- * the line that a new event is typed in. None of it touches the system, so the test calls it
- * directly. */
+ * the line that a new event is typed in. Only cal_from_utc touches the system, so the test calls
+ * the rest directly. */
 #pragma once
 
 #include <stdbool.h>
@@ -15,8 +15,9 @@ void cal_date(int32_t day, int *year, int *month, int *date);
 int cal_weekday(int32_t day); /* 0 is Monday. */
 int cal_month_days(int year, int month);
 
-/* The one place where a time in UTC becomes local time. `zone` is minutes ahead of UTC today. */
-int32_t cal_from_utc(int32_t minute, int zone);
+/* The one place where a time in UTC becomes local time, with the offset of the zone in Settings at
+ * that moment. Minutes since 1970. */
+int32_t cal_from_utc(int32_t minute);
 
 enum { ONCE, DAILY, WEEKLY, MONTHLY, YEARLY };
 /* ODD_RULE: a rule this app cannot follow, shown once. CANCELLED: STATUS:CANCELLED. MOVED: some
@@ -56,8 +57,7 @@ typedef struct {
 typedef struct {
     void (*found)(void *context, const cal_found_t *found);
     void *context;
-    char *summary; /* When not NULL, gets the whole title, up to VALUE_MAX bytes. */
-    int zone;
+    char *summary;   /* When not NULL, gets the whole title, up to VALUE_MAX bytes. */
     uint32_t offset; /* Of the next byte. */
     uint32_t line;   /* Where the line being read began. */
     uint32_t end;    /* Where END:VCALENDAR begins, 0 before it was seen. */
@@ -73,7 +73,7 @@ typedef struct {
     cal_found_t now;
 } cal_reader_t;
 
-void cal_read_start(cal_reader_t *r, int zone);
+void cal_read_start(cal_reader_t *r);
 void cal_read(cal_reader_t *r, const char *bytes, size_t size);
 void cal_read_end(cal_reader_t *r);
 
@@ -111,9 +111,9 @@ void cal_parse(const char *text, int32_t today, int minute, cal_line_t *out);
 size_t cal_line(char *out, size_t room, const char *name, const char *value, bool escape);
 
 /* Copies one event, from BEGIN:VEVENT on, and leaves out the properties in `replace`, one bit
- * each for SUMMARY, DTSTART, DTEND, DURATION, RRULE and COLOR, wherever they are. `lines` go in
- * just before END:VEVENT. Everything else, nested parts included, stays byte for byte. */
-enum { NEW_TITLE = 1, NEW_TIME = 2 | 4 | 8, NEW_RULE = 16, NEW_COLOUR = 32 };
+ * each for SUMMARY, DTSTART, DTEND, DURATION, RRULE, COLOR and EXDATE, wherever they are. `lines`
+ * go in just before END:VEVENT. Everything else, nested parts included, stays byte for byte. */
+enum { NEW_TITLE = 1, NEW_TIME = 2 | 4 | 8, NEW_RULE = 16, NEW_COLOUR = 32, NEW_EXDATES = 64 };
 
 typedef struct {
     bool (*put)(void *context, const char *bytes, size_t size);

@@ -1115,7 +1115,7 @@ static void extremes(void)
     int seen = 0;
     uint32_t seed = 7;
     cal_reader_t r = {.found = follow, .context = &seen};
-    cal_read_start(&r, 60);
+    cal_read_start(&r);
     for (int event = 0; event < 3000; event++) {
         size_t n =
             (size_t)snprintf(text, sizeof text, "BEGIN:VEVENT\r\nDTSTART:20261217T100000\r\n");
@@ -1249,9 +1249,17 @@ static os_file_t *fault_open(const char *path, os_mode_t mode)
     return NULL;
 }
 
+static cal_t *opened_app;
+static bool garbled; /* The bytes a change copies say Aaab where the file says Aaaa. */
+
 static size_t fault_read(os_file_t *f, void *data, size_t size)
 {
-    return os_read(f, data, faulty(ANY_CALL) ? size / 2 : size);
+    size_t got = os_read(f, data, faulty(ANY_CALL) ? size / 2 : size);
+    char *bytes = data;
+    for (size_t i = 0; garbled && f == opened_app->job.from && i + 12 <= got; i++)
+        if (!memcmp(bytes + i, "SUMMARY:Aaaa", 12))
+            bytes[i + 11] = 'b';
+    return got;
 }
 
 static bool fault_write(os_file_t *f, const void *data, size_t size)
@@ -1314,8 +1322,6 @@ static bool fault_remove(const char *path)
         os_remove(path);
     return false;
 }
-
-static cal_t *opened_app;
 
 static void open_with_faults(void *app, int64_t now)
 {
@@ -1586,9 +1592,9 @@ static bool block_with(const char *data, size_t size, const char *bytes, size_t 
 
 static bool replaced_line(const char *line)
 {
-    static const char *const names[] = {"SUMMARY",  "DTSTART", "DTEND",
-                                        "DURATION", "RRULE",   "COLOR"};
-    for (int k = 0; k < 6; k++)
+    static const char *const names[] = {"SUMMARY", "DTSTART", "DTEND", "DURATION",
+                                        "RRULE",   "COLOR",   "EXDATE"};
+    for (int k = 0; k < 7; k++)
         if (!strncmp(line, names[k], strlen(names[k])))
             return true;
     return false;
@@ -1605,7 +1611,7 @@ static bool one_event(const char *bytes, size_t size)
 {
     int n = 0;
     cal_reader_t r = {.found = count_found, .context = &n};
-    cal_read_start(&r, 60);
+    cal_read_start(&r);
     cal_read(&r, bytes, size);
     cal_read_end(&r);
     return n == 1 && !r.broken;
@@ -1891,6 +1897,126 @@ static bool into(void *context, const char *bytes, size_t size)
 {
     strncat(context, bytes, size);
     return true;
+}
+
+/* The block that a change copies is never the event that was read: the change is tried once more
+ * after reading the file again, and then refused. */
+static void never_the_same(void)
+{
+    for (int delete = 0; delete < 2; delete ++) {
+        fresh();
+        own_with(0, false);
+        stage_language("pl");
+        stage_open(&with_faults);
+        stage_wait(200);
+        keys(OS_KEY_TAB, 2);
+        stage_press(OS_KEY_ENTER, 0);
+        garbled = true;
+        keep_own();
+        if (delete) {
+            stage_press(OS_KEY_BACKSPACE, 0);
+        } else {
+            stage_press(OS_KEY_ENTER, 0);
+            stage_type(" x");
+        }
+        stage_press(OS_KEY_ENTER, 0);
+        stage_wait(3000);
+        garbled = false;
+        CHECK(!opened_app->saving && opened_app->failed);
+        CHECK(own_kept(0, 0));
+        stage_close();
+    }
+}
+
+typedef struct {
+    int count;
+    cal_found_t found[BLOCKS_MAX];
+} founds_t;
+
+static void keep_found(void *context, const cal_found_t *found)
+{
+    founds_t *f = context;
+    if (f->count < BLOCKS_MAX)
+        f->found[f->count++] = *found;
+}
+
+static bool same_event(const cal_found_t *a, const cal_found_t *b)
+{
+    return a->event.size == b->event.size && a->event.start == b->event.start &&
+           a->event.uid == b->event.uid && a->event.replaces == b->event.replaces &&
+           a->event.title == b->event.title && !memcmp(a->title, b->title, a->event.title);
+}
+
+/* An event read alone from its block is the event read in its whole file: the reader carries
+ * nothing from one event to the next, nor from the calendar around them. */
+static void alone(void)
+{
+    static founds_t whole, one;
+    luck = 5;
+    for (int i = 0; i < 300; i++) {
+        size_t at = 0, size = (make_calendar(&blocks), join(&blocks, earlier, &at, -1));
+        cal_reader_t r = {.found = keep_found, .context = &whole};
+        whole.count = 0;
+        cal_read_start(&r);
+        cal_read(&r, earlier, size);
+        cal_read_end(&r);
+        for (int k = 0; k < whole.count; k++) {
+            const cal_event_t *e = &whole.found[k].event;
+            cal_reader_t b = {.found = keep_found, .context = &one};
+            one.count = 0;
+            cal_read_start(&b);
+            cal_read(&b, earlier + e->at, e->size);
+            cal_read_end(&b);
+            one.found[0].event.at += e->at;
+            CHECK(one.count == 1 && same_event(&one.found[0], &whole.found[k]));
+        }
+    }
+}
+
+/* A new time for a repeating event moves the days it leaves out with it. One with a day moved by
+ * an event of its own keeps its time, as that event names the old one. */
+static void left_out(void)
+{
+    static const char series[] =
+        "BEGIN:VEVENT\r\nUID:swim@example.com\r\nDTSTART;TZID=Europe/Warsaw:20261208T183000\r\n"
+        "DTEND;TZID=Europe/Warsaw:20261208T193000\r\nRRULE:FREQ=WEEKLY\r\n"
+        "EXDATE;TZID=Europe/Warsaw:20261222T183000\r\nSUMMARY:Basen\r\nX-EXAMPLE:kept\r\n"
+        "EXDATE:20261229T173000Z\r\nEND:VEVENT\r\n";
+    static const char moved[] =
+        "BEGIN:VEVENT\r\nUID:swim@example.com\r\nRECURRENCE-ID:20261215T183000\r\n"
+        "DTSTART:20261216T183000\r\nDTEND:20261216T193000\r\nSUMMARY:Basen\r\nEND:VEVENT\r\n";
+    for (int with_moved = 0; with_moved < 2; with_moved++) {
+        fresh();
+        begin_file();
+        add(series);
+        if (with_moved)
+            add(moved);
+        end_file(own);
+        open_in("pl");
+        keys(OS_KEY_TAB, 2);
+        stage_press(OS_KEY_ENTER, 0);
+        stage_press(OS_KEY_ENTER, 0);
+        keys(OS_KEY_BACKSPACE, 60);
+        stage_type("9.12.2026 19-20 co tydzień Basen");
+        if (with_moved) {
+            enter(0, 0);
+            CHECK(stage_typing());
+            CHECK(stage_picture("moved-days-pl"));
+            /* The title alone may change. */
+            keys(OS_KEY_BACKSPACE, 60);
+            stage_type("8.12.2026 18:30 co tydzień Pływalnia");
+            enter(0, 1);
+            CHECK(!stage_typing());
+        } else {
+            enter(0, 1);
+            const char *text = stage_file_text(own);
+            CHECK(strstr(text, "DTSTART:20261209T190000\r\nDTEND:20261209T200000\r\nEXDATE:"
+                               "20261223T190000,20261230T190000\r\nEND:VEVENT"));
+            CHECK(!strstr(text, "EXDATE;") && !strstr(text, "EXDATE:20261229") &&
+                  strstr(text, "X-EXAMPLE:kept\r\n"));
+        }
+        stage_close();
+    }
 }
 
 /* The last event of a file without END:VCALENDAR may end without a line end. */
@@ -2199,7 +2325,7 @@ static void reader(void)
     /* The same file read in pieces of every size gives the same events. */
     for (size_t piece = 1; piece < 40; piece += 3) {
         int before = count;
-        cal_read_start(&r, 60);
+        cal_read_start(&r);
         for (size_t at = 0; at < sizeof repeating - 1; at += piece) {
             size_t left = sizeof repeating - 1 - at;
             cal_read(&r, repeating + at, left < piece ? left : piece);
@@ -2222,7 +2348,7 @@ static void reader(void)
                 noise[i] = "BEGIN:VEVENT\r\nDTSTART;RRULE=:FREQ=WEEKLY;COUNT=99;BYDAY=\\,\" 0123T"
                     [os_random() % 64];
         }
-        cal_read_start(&r, (int)(os_random() % 1500) - 720);
+        cal_read_start(&r);
         cal_read(&r, noise, size);
         cal_read_end(&r);
         cal_line_t line;
@@ -2275,7 +2401,7 @@ static void meaning(void)
     cal_reader_t r = {.found = keep};
     int32_t days[8];
     kept_count = 0;
-    cal_read_start(&r, 60);
+    cal_read_start(&r);
     cal_read(&r, text, sizeof text - 1);
     cal_read_end(&r);
     CHECK_EQ(kept_count, 4);
@@ -2325,7 +2451,16 @@ static void rules(void)
         .start = cal_day(1990, 1, 1) * DAY, .until = INT32_MAX, .interval = 3, .freq = DAILY};
     CHECK(cal_next(&e, NULL, cal_day(2026, 12, 17), &at) && (at / DAY - e.start / DAY) % 3 == 0);
     CHECK(at / DAY - cal_day(2026, 12, 17) < 3);
-    CHECK_EQ(cal_from_utc(600, 60), 660);
+    /* UTC becomes the time in Warsaw of that day, in summer and in winter, on both sides of each
+     * change of the clocks. */
+    static const int32_t utc[][6] = {
+        {2026, 7, 1, 10, 0, 120}, {2026, 12, 17, 10, 0, 60},  {2027, 3, 28, 0, 59, 60},
+        {2027, 3, 28, 1, 0, 120}, {2026, 10, 25, 0, 59, 120}, {2026, 10, 25, 1, 0, 60},
+    };
+    for (size_t i = 0; i < sizeof utc / sizeof *utc; i++) {
+        int32_t m = cal_day(utc[i][0], utc[i][1], utc[i][2]) * DAY + utc[i][3] * 60 + utc[i][4];
+        CHECK_EQ(cal_from_utc(m), m + utc[i][5]);
+    }
     char out[128];
     out[cal_line(out, sizeof out, "SUMMARY", "a;b,c\\", true)] = 0;
     CHECK(!strcmp(out, "SUMMARY:a\\;b\\,c\\\\\r\n"));
@@ -2354,6 +2489,7 @@ static void widths(void)
         {TEXT_NOT_SAVED_FULL, OS_FONT_14, 198},
         {TEXT_NOT_SAVED, OS_FONT_14, 198},
         {TEXT_SET_THE_TIME, OS_FONT_14, 198},
+        {TEXT_MOVED_DAYS, OS_FONT_14, 198},
         {TEXT_NOTHING_PLANNED, OS_FONT_15, GFX_W - 24},
         {TEXT_TYPE_TO_ADD, OS_FONT_14, GFX_W - 24},
     };
@@ -2411,5 +2547,8 @@ int main(int argc, char **argv)
     half_done();
     same_size();
     cut_end();
+    never_the_same();
+    left_out();
+    alone();
     TEST_END();
 }

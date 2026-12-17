@@ -36,7 +36,7 @@ static bool digits(const char *s, int n, int *out)
 }
 
 /* 20261222, 20261222T183000 or 20261222T173000Z. */
-static bool parse_when(const char *v, int zone, int32_t *minute, bool *date_only)
+static bool parse_when(const char *v, int32_t *minute, bool *date_only)
 {
     int y, m, d, h = 0, min = 0, s = 0;
     size_t n = strlen(v);
@@ -51,7 +51,7 @@ static bool parse_when(const char *v, int zone, int32_t *minute, bool *date_only
         return false;
     *minute = cal_day(y, m, d) * DAY + h * 60 + min;
     if (n == 16)
-        *minute = cal_from_utc(*minute, zone);
+        *minute = cal_from_utc(*minute);
     return true;
 }
 
@@ -189,7 +189,7 @@ size_t cal_unescape(const char *in, size_t size, char *out, size_t room)
 
 /* --- Reading --- */
 
-void cal_read_start(cal_reader_t *r, int zone)
+void cal_read_start(cal_reader_t *r)
 {
     void (*found)(void *, const cal_found_t *) = r->found;
     void *context = r->context;
@@ -198,7 +198,6 @@ void cal_read_start(cal_reader_t *r, int zone)
     r->found = found;
     r->context = context;
     r->summary = summary;
-    r->zone = zone;
 }
 
 static void start_event(cal_reader_t *r)
@@ -247,7 +246,7 @@ static void parse_rule(cal_reader_t *r, char *v)
             e->interval = (uint8_t)n;
         } else if (same(part, "COUNT") && number && n >= 1 && n <= COUNT_MAX) {
             r->count = n;
-        } else if (same(part, "UNTIL") && parse_when(value, r->zone, &minute, &date_only)) {
+        } else if (same(part, "UNTIL") && parse_when(value, &minute, &date_only)) {
             e->until = minute + (date_only ? DAY - 1 : 0);
         } else if (same(part, "BYDAY")) {
             for (char *day = value; day && *day;) {
@@ -330,7 +329,7 @@ static void exdate(cal_reader_t *r)
     int32_t minute;
     bool date_only;
     r->item[r->item_size] = 0;
-    if (r->item_size && parse_when(r->item, r->zone, &minute, &date_only)) {
+    if (r->item_size && parse_when(r->item, &minute, &date_only)) {
         if (e->exdates < EXDATES_MAX)
             r->now.exdates[e->exdates++] = minute / DAY - (minute % DAY < 0);
         else
@@ -373,11 +372,11 @@ static void property(cal_reader_t *r)
         e->title = (uint8_t)cal_unescape(v, r->value_size, f->title, sizeof f->title);
         if (r->summary)
             cal_unescape(v, r->value_size, r->summary, VALUE_MAX);
-    } else if (same(r->name, "DTSTART") && parse_when(v, r->zone, &minute, &date_only)) {
+    } else if (same(r->name, "DTSTART") && parse_when(v, &minute, &date_only)) {
         r->has_start = true;
         e->start = minute;
         e->flags = (uint8_t)((e->flags & ~ALL_DAY) | (date_only ? ALL_DAY : 0));
-    } else if (same(r->name, "DTEND") && parse_when(v, r->zone, &minute, &date_only)) {
+    } else if (same(r->name, "DTEND") && parse_when(v, &minute, &date_only)) {
         r->has_end = true;
         r->end_minute = minute;
     } else if (same(r->name, "DURATION")) {
@@ -393,7 +392,7 @@ static void property(cal_reader_t *r)
         f->colour = (int8_t)cal_colour(v);
     } else if (same(r->name, "UID")) {
         e->uid = cal_hash(v, r->value_size);
-    } else if (same(r->name, "RECURRENCE-ID") && parse_when(v, r->zone, &minute, &date_only)) {
+    } else if (same(r->name, "RECURRENCE-ID") && parse_when(v, &minute, &date_only)) {
         e->replaces = minute;
     } else if (same(r->name, "STATUS")) {
         e->flags = (uint8_t)((e->flags & ~CANCELLED) | (same(v, "CANCELLED") ? CANCELLED : 0));
@@ -513,7 +512,8 @@ size_t cal_line(char *out, size_t room, const char *name, const char *value, boo
     return written;
 }
 
-static const char *const replaced[] = {"SUMMARY", "DTSTART", "DTEND", "DURATION", "RRULE", "COLOR"};
+static const char *const replaced[] = {"SUMMARY", "DTSTART", "DTEND", "DURATION",
+                                       "RRULE",   "COLOR",   "EXDATE"};
 
 enum { HEAD, WHOLE, BODY, BREAK };
 
@@ -567,7 +567,7 @@ static void decide(cal_rewrite_t *w)
         return;
     }
     w->copy = true;
-    for (int i = 0; i < 6; i++)
+    for (int i = 0; i < 7; i++)
         if (w->replace >> i & 1 && w->depth == 1 && same(name, replaced[i]))
             w->copy = false;
     if (w->copy)

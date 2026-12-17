@@ -94,6 +94,7 @@
   "no_card": "Put in a card for the events",
   "unreadable": "The card cannot be read",
   "set_the_time": "Set the time in Settings",
+  "moved_days": "Days moved. Use a computer",
   "broken_one": "{{count}} event could not be read",
   "broken_other": "{{count}} events could not be read",
   "too_many": "Not all events fit in memory",
