@@ -142,10 +142,10 @@ RAM is the scarcest thing on this device: 512 KB, with no way to add more. With 
 
 The running system is never overwritten.
 
-1. An update comes from the project's GitHub releases or from a file on the microSD card. Releases are signed, and the device checks the signature.
+1. An update comes from the project's repository or from a file on the microSD card. Both are signed, and the device checks the signature before it reads anything else.
 2. It is written to the slot that is not running.
 3. The device restarts into it once, on trial.
-4. The update is kept when the home screen has drawn its first frame and the system is still running two seconds later.
+4. The update is kept when the home screen has drawn its first frame and the system is still running 20 seconds later, after what starts late, such as the card, Wi-Fi and sound. A restart the system asks for itself waits until then.
 5. If it crashes, hangs or loses power before that, the next start returns to the previous system. A watchdog turns a hang into a restart, and a system that shows nothing for 20 seconds gives up by itself.
 
 The start-up code treats a lost battery like a crash. The previous system can tell them apart by the reason for the restart, so it may try an interrupted update once more.
@@ -153,6 +153,8 @@ The start-up code treats a lost battery like a crash. The previous system can te
 Wi-Fi and the store are not part of the trial, because a missing network must not undo a good update.
 
 The system can download its own updates from GitHub, apps are only updated on request. When that happens and what a version number promises is in [versioning.md](versioning.md).
+
+The code is in three parts. [`components/update`](../components/update) reads the list and the update file, decides what to offer and writes an image to the free slot, all of it tested on a computer. `components/system/src/update.c` gives it flash, the card, the network and the keys, and runs one job at a time in a task of its own. `components/system/src/slots.c` runs the trial. The update page in the shell only shows facts and asks.
 
 ## Tasks
 

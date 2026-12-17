@@ -22,7 +22,8 @@ enum {
     PAGE_LANGUAGE,
     PAGE_DEVICE,
     PAGE_NETWORKS,
-    PAGE_ZONES
+    PAGE_ZONES,
+    PAGE_UPDATE
 };
 
 /* What Enter, Left and Right do on a row. */
@@ -38,6 +39,7 @@ enum {
     ROW_TIME,
     ROW_LANGUAGE,
     ROW_DEVICE,
+    ROW_UPDATE,
     ROWS_MAIN,
     ROW_WIFI_SWITCH = ROWS_MAIN,
     ROW_KNOWN,
@@ -55,6 +57,7 @@ enum {
     ROW_FREE,
     ROW_CARD,
     ROW_VERSION,
+    ROW_TEST_VERSIONS,
     ROW_ERASE,
     ROW_LOOKING,
     ROW_NETWORK,
@@ -121,6 +124,10 @@ void page_link(shell_t *sh);
 void choose_city(shell_t *sh, int city, int64_t now);
 void answer_dialog(shell_t *sh, int choice);
 void draw_page(const shell_t *sh, gfx_surface_t *s, int64_t at);
+
+/* update.c: the page of a system update. */
+void update_key(shell_t *sh, os_key_t key);
+void draw_update(const shell_t *sh, gfx_surface_t *s);
 
 /* editors.c */
 void open_editor(shell_t *sh, int edit, int64_t now);

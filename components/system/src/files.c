@@ -15,6 +15,7 @@
 #include "diskio_impl.h"
 #include "diskio_sdmmc.h"
 #include "esp_heap_caps.h"
+#include "esp_log.h"
 #include "esp_timer.h"
 #include "fat.h"
 #include "ff.h"
@@ -118,8 +119,11 @@ static bool ready(void)
         volume->started = true;
         ff_diskio_register_sdmmc(0, &volume->card);
         FRESULT r = f_mount(&volume->fs, "", 1);
-        if (r == FR_OK)
+        if (r == FR_OK) {
+            /* What starts after the first frame, for the length of a trial. */
+            ESP_LOGI("files", "card mounted at %lld ms", esp_timer_get_time() / 1000);
             return true;
+        }
         /* exFAT, which the SDK leaves out, or no file system at all. */
         error = r == FR_NO_FILESYSTEM ? OS_FAILED : OS_NO_CARD;
     }

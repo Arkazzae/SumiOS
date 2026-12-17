@@ -2,7 +2,8 @@
 """Makes the files of a release from a finished build, in build/release.
 
 Run it after `idf.py build` and `tools/apps/build.py`, in the same environment. With --tag it also
-checks that the tag, version.txt and the changelog agree.
+checks that the tag, version.txt and the changelog agree. system.json describes the update for
+devices; tools/release/sign.py signs it.
 """
 
 import argparse
@@ -21,6 +22,11 @@ FLASH = 0x800000
 VERSION = r"\d+\.\d+\.\d+(-(alpha|beta|rc)\.\d+)?"
 DESCRIPTION_AT = 0x20  # Of the system's image: a magic number, 12 bytes, and the version.
 DESCRIPTION = 0xABCD5432
+# Where releases are published, and the board they are made for. Every address is made from these.
+REPOSITORY = "Arkazzae/sumios"
+BOARD = "cardputer-adv"
+# What a device reads of system.json, as components/update/include/update/update.h limits it.
+TEXT_MAX, NOTES, NOTE_MAX = 2048, 4, 79
 
 
 def partition(name):
@@ -43,6 +49,41 @@ def built_version(image):
     if int.from_bytes(image[DESCRIPTION_AT:DESCRIPTION_AT + 4], "little") != DESCRIPTION:
         sys.exit("build/sumios.bin has no description")
     return image[DESCRIPTION_AT + 16:DESCRIPTION_AT + 48].split(b"\0")[0].decode()
+
+
+def api_range():
+    """The app interfaces the system runs: API_MIN in run.c to SUMIOS_API in the sdk."""
+    low = re.search(r"API_MIN = (\d+)", (ROOT / "components/system/src/run.c").read_text())
+    high = re.search(r"SUMIOS_API = (\d+)", (ROOT / "sdk/include/sumios/app.h").read_text())
+    return int(low[1]), int(high[1])
+
+
+def shorten(line):
+    """A line of the changelog as a note: plain text, at most NOTE_MAX bytes, cut at a word."""
+    line = re.sub(r"\[([^]]*)\]\([^)]*\)", r"\1", line).replace("`", "")
+    if len(line.encode()) <= NOTE_MAX:
+        return line
+    while len((line + "…").encode()) > NOTE_MAX:
+        line = line.rsplit(" ", 1)[0].rstrip(",;:")
+    return line + "…"
+
+
+def notes(section):
+    """The first lines of the changelog's section."""
+    return [shorten(m[1]) for m in re.finditer(r"^- (.+)$", section or "", re.M)][:NOTES]
+
+
+def description(version, image, section):
+    """system.json: what a device needs to decide on this version and to check its image."""
+    low, high = api_range()
+    url = f"https://github.com/{REPOSITORY}/releases/download/v{version}/sumios-{version}.bin"
+    text = json.dumps({"format": 1, "version": version, "board": BOARD, "api_min": low,
+                       "api_max": high, "size": len(image),
+                       "sha256": hashlib.sha256(image).hexdigest(), "url": url,
+                       "notes": notes(section)}, indent=2, ensure_ascii=False) + "\n"
+    if len(text.encode()) > TEXT_MAX:
+        sys.exit(f"system.json would have {len(text.encode())} bytes, a device reads {TEXT_MAX}")
+    return text
 
 
 def full_image(path):
@@ -77,15 +118,20 @@ def main():
             sys.exit(f"the tag is {args.tag}, but version.txt says {version}")
         if not section:
             sys.exit(f"CHANGELOG.md has no `## {version} (date)` with changes")
-    built = built_version((BUILD / "sumios.bin").read_bytes())
+    image = (BUILD / "sumios.bin").read_bytes()
+    built = built_version(image)
     if built != version:
         sys.exit(f"build/ holds {built}, but version.txt says {version}")
+    cache = BUILD / "CMakeCache.txt"
+    if cache.exists() and re.search(r"^SUMIOS_TEST_KEY:\w+=.", cache.read_text(), re.M):
+        sys.exit("build/ trusts the key of a test, so it cannot be released")
 
     shutil.rmtree(OUT, ignore_errors=True)
     OUT.mkdir(parents=True)
     full_image(OUT / f"sumios-{version}-full.bin")
     for kind in ("bin", "elf"):
         shutil.copyfile(BUILD / f"sumios.{kind}", OUT / f"sumios-{version}.{kind}")
+    (OUT / "system.json").write_text(description(version, image, section))
     sums = [f"{hashlib.sha256(p.read_bytes()).hexdigest()}  {p.name}\n" for p in sorted(OUT.iterdir())]
     (OUT / "SHA256SUMS").write_text("".join(sums))
     install = (ROOT / "tools" / "release" / "install.md").read_text().replace("{version}", version)

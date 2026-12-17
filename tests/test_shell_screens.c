@@ -5,6 +5,7 @@
 #include "screen.h"
 #include "shell/cities.h"
 #include "shell/shell.h"
+#include "text.h"
 
 #define MS     1000LL
 #define MINUTE (60 * 1000 * MS)
@@ -186,9 +187,9 @@ static void settings(void)
     press(&sh, OS_KEY_LEFT, 0);
     press(&sh, OS_KEY_ENTER, 0);
     moment("settings", &sh);
-    times(&sh, OS_KEY_DOWN, 7);
+    times(&sh, OS_KEY_DOWN, 8);
     moment("settings-scrolled", &sh);
-    times(&sh, OS_KEY_UP, 7);
+    times(&sh, OS_KEY_UP, 8);
     press(&sh, OS_KEY_ENTER, 0);
     press(&sh, OS_KEY_DOWN, 0);
     moment("settings-wifi", &sh);
@@ -225,7 +226,7 @@ static void settings(void)
     press(&sh, OS_KEY_ESC, 0);
     times(&sh, OS_KEY_DOWN, 2);
     press(&sh, OS_KEY_ENTER, 0);
-    times(&sh, OS_KEY_DOWN, 4);
+    times(&sh, OS_KEY_DOWN, 5);
     moment("settings-device", &sh);
     press(&sh, OS_KEY_ENTER, 0);
     moment("settings-erase", &sh);
@@ -275,6 +276,111 @@ static void group(void)
     moment("shell-games-in2", &sh);
     list = apps;
     config.count = 7;
+}
+
+/* Every state of the update page, and the dialogs after the restart that follows. */
+static void update_page(void)
+{
+    shell_t sh;
+    const char *l = language;
+    link_update_t *u = &link.update;
+    start(&sh, true);
+    shell_status(&sh, 78, 3);
+    config.version = "0.1.0-alpha.2";
+    press(&sh, OS_KEY_RIGHT, 0);
+    press(&sh, OS_KEY_LEFT, 0);
+    press(&sh, OS_KEY_ENTER, 0);
+    times(&sh, OS_KEY_DOWN, 8);
+    press(&sh, OS_KEY_ENTER, 0);
+    link_request_t r;
+    CHECK(shell_request(&sh, &r) && r.ask == LINK_UPDATE_LOOK);
+    u->state = LINK_UPDATE_LOOKING;
+    shell_link(&sh);
+    moment("update-looking", &sh);
+    u->state = LINK_UPDATE_NEWEST;
+    shell_link(&sh);
+    moment("update-newest", &sh);
+    press(&sh, OS_KEY_ENTER, 0);
+    CHECK(shell_request(&sh, &r) && r.ask == LINK_UPDATE_LOOK);
+
+    *u = (link_update_t){.state = LINK_UPDATE_FOUND, .version = "0.1.0-alpha.3", .notes = 3};
+    strcpy(u->note[0], say("Updates from the card", "Aktualizacje z karty"));
+    strcpy(u->note[1], say("Radio controlled from home", "Radio sterowane z ekranu"));
+    strcpy(u->note[2], "Calendar");
+    shell_link(&sh);
+    moment("update-found", &sh);
+    press(&sh, OS_KEY_ESC, 0);
+    moment("update-row", &sh);
+    press(&sh, OS_KEY_ENTER, 0);
+    CHECK(!shell_request(&sh, &r));
+    press(&sh, OS_KEY_ENTER, 0);
+    CHECK(shell_request(&sh, &r) && r.ask == LINK_UPDATE_INSTALL);
+
+    u->state = LINK_UPDATE_INSTALLING;
+    u->percent = 64;
+    shell_link(&sh);
+    moment("update-installing", &sh);
+    press(&sh, OS_KEY_ESC, 0);
+    CHECK(shell_request(&sh, &r) && r.ask == LINK_UPDATE_STOP);
+    u->state = LINK_UPDATE_FAILED;
+    u->why = LINK_UPDATE_STOPPED;
+    shell_link(&sh);
+    moment("update-stopped", &sh);
+    u->state = LINK_UPDATE_RESTARTING;
+    shell_link(&sh);
+    moment("update-restarting", &sh);
+    u->state = LINK_UPDATE_FAILED;
+    u->why = LINK_UPDATE_NO_KEYS;
+    shell_link(&sh);
+    moment("update-no-keys", &sh);
+    u->why = LINK_UPDATE_UNTRUSTED;
+    shell_link(&sh);
+    moment("update-untrusted", &sh);
+    /* A list online past its time never says that this is the newest version. */
+    u->why = LINK_UPDATE_STALE;
+    shell_link(&sh);
+    moment("update-stale", &sh);
+    press(&sh, OS_KEY_ENTER, 0);
+    CHECK(shell_request(&sh, &r) && r.ask == LINK_UPDATE_LOOK);
+
+    /* From the card, and one that failed says so. */
+    *u = (link_update_t){.state = LINK_UPDATE_FOUND, .version = "1.4.3", .card = true};
+    shell_link(&sh);
+    moment("update-card", &sh);
+    u->card = false;
+    u->failed = true;
+    shell_link(&sh);
+    moment("update-failed-before", &sh);
+
+    /* Going home stops what is being written. */
+    u->state = LINK_UPDATE_INSTALLING;
+    shell_link(&sh);
+    shell_go_home(&sh);
+    CHECK(shell_request(&sh, &r) && r.ask == LINK_UPDATE_STOP);
+
+    /* The dialogs of the next start, as screen.c makes them. */
+    char title[64], body[160];
+    shell_refuse(&sh, &(ui_dialog_t){text_back_on(l, title, sizeof title, "0.1.0-alpha.2"),
+                                     text_did_not_start(l, body, sizeof body, "0.1.0-alpha.3"),
+                                     {text_in(l, TEXT_OK), NULL},
+                                     0});
+    moment("update-did-not-start", &sh);
+    shell_answer(&sh);
+    shell_refuse(&sh, &(ui_dialog_t){text_back_on(l, title, sizeof title, "0.1.0-alpha.2"),
+                                     text_lost_power(l, body, sizeof body, "0.1.0-alpha.3"),
+                                     {text_in(l, TEXT_OK), NULL},
+                                     0});
+    moment("update-lost-power", &sh);
+    shell_refuse(&sh, &(ui_dialog_t){text_system_version(l, title, sizeof title, "0.1.0-alpha.3"),
+                                     say("Updates from the card and online. Radio controlled "
+                                         "from home.",
+                                         "Aktualizacje z karty i z sieci. Radio sterowane z "
+                                         "ekranu głównego."),
+                                     {text_in(l, TEXT_OK), NULL},
+                                     0});
+    moment("update-done", &sh);
+    *u = (link_update_t){0};
+    config.version = "0.1.0";
 }
 
 static void start_home(shell_t *sh)
@@ -331,6 +437,7 @@ int main(void)
         language = i ? "pl" : "en";
         first_start();
         settings();
+        update_page();
         group();
     }
     strangers();

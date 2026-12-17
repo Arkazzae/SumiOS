@@ -1,7 +1,7 @@
 /* The pages of settings. The first start shows the languages, the networks and the time zones. */
 #include "internal.h"
 
-/* The rows of the main page: 8 of 8 bytes. */
+/* The rows of the main page: 9 of 8 bytes. */
 static const struct {
     uint8_t name; /* A text_t. */
     uint8_t kind, page;
@@ -15,6 +15,7 @@ static const struct {
     [ROW_TIME] = {TEXT_TIME, KIND_PAGE, PAGE_TIME, &gfx_icon_clock},
     [ROW_LANGUAGE] = {TEXT_LANGUAGE_TITLE, KIND_PAGE, PAGE_LANGUAGE, &gfx_icon_text},
     [ROW_DEVICE] = {TEXT_THIS_DEVICE, KIND_PAGE, PAGE_DEVICE, &gfx_icon_battery},
+    [ROW_UPDATE] = {TEXT_UPDATE, KIND_PAGE, PAGE_UPDATE, &gfx_icon_install},
 };
 
 static const uint8_t TITLES[] = {
@@ -22,6 +23,7 @@ static const uint8_t TITLES[] = {
     [PAGE_BLUETOOTH] = TEXT_BLUETOOTH,     [PAGE_TIME] = TEXT_TIME,
     [PAGE_LANGUAGE] = TEXT_LANGUAGE_TITLE, [PAGE_DEVICE] = TEXT_THIS_DEVICE,
     [PAGE_NETWORKS] = TEXT_ADD_NETWORK,    [PAGE_ZONES] = TEXT_ZONE_TITLE,
+    [PAGE_UPDATE] = TEXT_UPDATE,
 };
 
 text_t row_text(int what)
@@ -124,6 +126,13 @@ static void main_value(const shell_t *sh, int what, item_t *it, int64_t at)
     case ROW_DEVICE:
         percent(v, sh->battery);
         break;
+    case ROW_UPDATE: {
+        /* Only what is offered: not one that did not start. */
+        const link_update_t *u = &link->update;
+        bool news = u->state == LINK_UPDATE_FOUND && !u->failed;
+        value = news ? u->version : NULL;
+        break;
+    }
     }
     it->row.value = value;
 }
@@ -228,12 +237,15 @@ static bool time_item(const shell_t *sh, int i, item_t *it, int64_t at)
 
 static bool device_item(const shell_t *sh, int i, item_t *it)
 {
-    static const uint8_t names[] = {TEXT_BATTERY, TEXT_FREE_MEMORY, TEXT_MEMORY_CARD, TEXT_VERSION,
-                                    TEXT_ERASE};
+    static const uint8_t names[] = {TEXT_BATTERY, TEXT_FREE_MEMORY,   TEXT_MEMORY_CARD,
+                                    TEXT_VERSION, TEXT_TEST_VERSIONS, TEXT_ERASE};
     const link_t *link = sh->config->link;
-    if (i > 4)
+    if (i > 5)
         return false;
-    fill(it, i == 4 ? KIND_ACTION : KIND_VALUE, ROW_BATTERY + i, 0, say(sh, names[i]));
+    if (i == 4)
+        return switch_row(it, ROW_TEST_VERSIONS, say(sh, names[i]), link->update.test);
+    fill(it, i == 5 ? KIND_ACTION : KIND_VALUE, i == 5 ? ROW_ERASE : ROW_BATTERY + i, 0,
+         say(sh, names[i]));
     char amount[16];
     switch (i) {
     case 0:
@@ -303,6 +315,8 @@ bool item(const shell_t *sh, int page, int i, item_t *it, int64_t at)
         return device_item(sh, i, it);
     case PAGE_NETWORKS:
         return network_item(sh, i, it);
+    case PAGE_UPDATE:
+        return false;
     default: {
         int city = zone_city(sh, i);
         if (city < 0)
@@ -340,6 +354,10 @@ static int visible_rows(const shell_t *sh)
 static void show_row(shell_t *sh, int64_t now)
 {
     int page = sh->pages[sh->depth - 1], count = items(sh, page);
+    if (page == PAGE_UPDATE) {
+        redraw(sh);
+        return;
+    }
     uint8_t *row = &sh->rows[sh->depth - 1];
     *row = (uint8_t)clamp(*row, 0, count - 1);
     int top = scroll_top((int)sh->scroll.target, *row, count, visible_rows(sh));
@@ -370,6 +388,8 @@ void open_page(shell_t *sh, int page, int row)
     sh->scroll.target = 0;
     if (page == PAGE_ZONES && sh->screen == SHELL_SETTINGS)
         sh->guess = sh->settings.city;
+    if (page == PAGE_UPDATE && sh->config->link->update.state == LINK_UPDATE_IDLE)
+        ask(sh, LINK_UPDATE_LOOK);
     if (page != PAGE_NETWORKS) {
         show_row(sh, -1);
         return;
@@ -485,6 +505,10 @@ static void act(shell_t *sh, const item_t *it, int64_t now)
         sh->settings.clock_24 = !sh->settings.clock_24;
         change(sh);
         break;
+    case ROW_TEST_VERSIONS:
+        sh->ask_on = !link->update.test;
+        ask(sh, LINK_TEST_VERSIONS);
+        break;
     case ROW_KNOWN:
         sh->network = link->wifi.known[it->arg];
         open_dialog(sh, ASK_NETWORK, NULL, 0, TEXT_FORGET, TEXT_CONNECT, 1);
@@ -542,6 +566,10 @@ static void act(shell_t *sh, const item_t *it, int64_t now)
 void page_key(shell_t *sh, os_key_t key, int64_t now)
 {
     int page = sh->pages[sh->depth - 1];
+    if (page == PAGE_UPDATE) {
+        update_key(sh, key);
+        return;
+    }
     uint8_t *row = &sh->rows[sh->depth - 1];
     item_t it;
     bool press = key.kind == OS_PRESS;
@@ -607,6 +635,10 @@ void page_link(shell_t *sh)
 void draw_page(const shell_t *sh, gfx_surface_t *s, int64_t at)
 {
     enum { SHOWN = VISIBLE_ROWS + 2 };
+    if (sh->pages[sh->depth - 1] == PAGE_UPDATE) {
+        draw_update(sh, s);
+        return;
+    }
     item_t items_shown[SHOWN];
     ui_row_t rows[SHOWN];
     int page = sh->pages[sh->depth - 1], row = sh->rows[sh->depth - 1];

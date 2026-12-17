@@ -144,8 +144,11 @@ static bool start(void)
     if (esp_wifi_init(&config) != ESP_OK)
         return false;
     if (esp_wifi_set_storage(WIFI_STORAGE_RAM) == ESP_OK &&
-        esp_wifi_set_mode(WIFI_MODE_STA) == ESP_OK && esp_wifi_start() == ESP_OK)
+        esp_wifi_set_mode(WIFI_MODE_STA) == ESP_OK && esp_wifi_start() == ESP_OK) {
+        /* What starts after the first frame, for the length of a trial. */
+        ESP_LOGI("radio", "Wi-Fi started at %lld ms", esp_timer_get_time() / 1000);
         return true;
+    }
     esp_wifi_deinit();
     return false;
 }
@@ -241,6 +244,8 @@ static void step(const radio_event_t *e)
         esp_netif_sntp_deinit();
         sntp_on = false;
     }
+    if (e->type == WIFI_SYNCED)
+        ESP_LOGI("radio", "clock set from the network at %lld ms", esp_timer_get_time() / 1000);
     if (e->type == WIFI_SYNCED && machine.synced == e->utc && keep) {
         nvs_set_i64(store, "synced", e->utc);
         nvs_commit(store);

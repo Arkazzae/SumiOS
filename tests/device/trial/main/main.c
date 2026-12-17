@@ -13,8 +13,9 @@ void app_main(void)
 #if BEHAVIOUR_crash
     crash();
 #elif BEHAVIOUR_late
+    /* After the first frame, as something that starts late might. */
     slots_confirm();
-    vTaskDelay(pdMS_TO_TICKS(1500));
+    vTaskDelay(pdMS_TO_TICKS(5000));
     crash();
 #elif BEHAVIOUR_spin
     for (;;) {

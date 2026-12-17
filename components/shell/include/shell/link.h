@@ -40,6 +40,50 @@ typedef struct {
     bool locked;
 } link_network_t;
 
+enum {
+    LINK_VERSION_MAX = 31, /* Bytes of a system version. */
+    LINK_NOTES = 4,
+    LINK_NOTE_MAX = 79,
+};
+
+/* A system update, from the first look until the device restarts into it. */
+typedef enum {
+    LINK_UPDATE_IDLE,    /* Not looked for since the start. */
+    LINK_UPDATE_LOOKING, /* On the card, then online. */
+    LINK_UPDATE_NEWEST,  /* Nothing to install. */
+    LINK_UPDATE_FOUND,
+    LINK_UPDATE_INSTALLING,
+    LINK_UPDATE_RESTARTING, /* Written, checked and chosen. */
+    LINK_UPDATE_FAILED,
+} link_update_state_t;
+
+/* Why it failed. */
+typedef enum {
+    LINK_UPDATE_STOPPED,
+    LINK_UPDATE_NO_KEYS, /* This build cannot check an update. */
+    LINK_UPDATE_UNTRUSTED,
+    LINK_UPDATE_DAMAGED,
+    LINK_UPDATE_OTHER_BOARD,
+    LINK_UPDATE_TOO_LARGE,
+    LINK_UPDATE_FLASH,
+    LINK_UPDATE_BATTERY, /* Below 20%. */
+    LINK_UPDATE_OFFLINE,
+    LINK_UPDATE_DOWNLOAD,
+    LINK_UPDATE_NOT_NOW, /* This system is still on trial. */
+    LINK_UPDATE_STALE,   /* The list online is past its time, or there is no time to tell. */
+} link_update_why_t;
+
+typedef struct {
+    uint8_t state, why; /* link_update_state_t, and link_update_why_t while LINK_UPDATE_FAILED. */
+    uint8_t percent;    /* While installing: written and read back. */
+    bool test;          /* The switch Test versions. */
+    /* What was found, from LINK_UPDATE_FOUND on. */
+    bool card, failed; /* From the card; it did not start before. */
+    char version[LINK_VERSION_MAX + 1];
+    uint8_t notes;
+    char note[LINK_NOTES][LINK_NOTE_MAX + 1];
+} link_update_t;
+
 typedef struct {
     struct {
         bool on;        /* The switch in Settings. */
@@ -64,6 +108,7 @@ typedef struct {
     int64_t synced;     /* When the network last set the clock, in seconds since 1970. 0: never. */
     int32_t flash_free; /* KB left for apps. */
     int32_t card_free;  /* KB free on the memory card, LINK_NO_CARD without one. */
+    link_update_t update;
 } link_t;
 
 typedef enum {
@@ -81,6 +126,10 @@ typedef enum {
     LINK_PAIR_STOP,
     LINK_FORGET_DEVICE, /* The paired device at `device`. */
     LINK_ERASE,         /* Everything stored, then start again. */
+    LINK_UPDATE_LOOK,   /* On the card and online, where test versions count as asked. */
+    LINK_UPDATE_INSTALL,
+    LINK_UPDATE_STOP,
+    LINK_TEST_VERSIONS, /* The switch, to `on`. */
 } link_ask_t;
 
 typedef struct {

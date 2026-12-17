@@ -134,6 +134,31 @@ static const struct {
     {TEXT_TOO_NEW, TEXT, NONE},
     {TEXT_TOO_OLD, TEXT, NONE},
     {TEXT_OK, CHOICE, NONE},
+    {TEXT_UPDATE, FOUND, CHOSEN},
+    {TEXT_TEST_VERSIONS, ROW, SWITCH},
+    {TEXT_INSTALL_NOW, TEXT, NONE},
+    {TEXT_INSTALL_AGAIN, TEXT, NONE},
+    {TEXT_LOOK_FOR_UPDATES, TEXT, NONE},
+    {TEXT_LOOKING_FOR_UPDATES, LINE, NONE},
+    {TEXT_NEWEST, LINE, NONE},
+    {TEXT_FROM_CARD, TEXT, NONE},
+    {TEXT_DID_NOT_START_BEFORE, TEXT, NONE},
+    {TEXT_ESC_STOPS_INSTALL, LINE, NONE},
+    {TEXT_OLD_VERSION_STAYS, LINE, NONE},
+    {TEXT_RESTARTING, LINE, NONE},
+    /* Lines that may break into two on the update page. */
+    {TEXT_UPDATE_STOPPED, TEXT, NONE},
+    {TEXT_UPDATE_NO_KEYS, TEXT, NONE},
+    {TEXT_UPDATE_UNTRUSTED, TEXT, NONE},
+    {TEXT_UPDATE_DAMAGED, TEXT, NONE},
+    {TEXT_UPDATE_OTHER_BOARD, TEXT, NONE},
+    {TEXT_UPDATE_TOO_LARGE, TEXT, NONE},
+    {TEXT_UPDATE_FLASH, TEXT, NONE},
+    {TEXT_UPDATE_BATTERY, TEXT, NONE},
+    {TEXT_UPDATE_OFFLINE, TEXT, NONE},
+    {TEXT_UPDATE_DOWNLOAD, TEXT, NONE},
+    {TEXT_UPDATE_NOT_NOW, TEXT, NONE},
+    {TEXT_UPDATE_STALE, TEXT, NONE},
 };
 
 static int width(const gfx_font_t *font, const char *s)
@@ -327,6 +352,35 @@ static void test_dialogs(const char *l)
     CHECK(dialog_lines(title, text_no_room_body(l, body, sizeof body, 99999, 99999)) <= 3);
     fits(l, text_in(l, TEXT_ERASE_TITLE), UI_FONT_APP, 210);
     CHECK(dialog_lines(text_in(l, TEXT_ERASE_TITLE), text_in(l, TEXT_ERASE_BODY)) <= 3);
+    /* After an update, with a long version. */
+    static const char version[] = "10.12.10-alpha.10";
+    fits(l, text_back_on(l, title, sizeof title, version), UI_FONT_APP, 210);
+    static const char *const pairs[][2] = {
+        {"0.1.0-alpha.9", "0.1.0-alpha.10"}, {version, version}, {"1.4.2", "1.4.3"}};
+    for (int i = 0; i < 3; i++) {
+        text_back_on(l, title, sizeof title, pairs[i][0]);
+        CHECK(dialog_lines(title, text_did_not_start(l, body, sizeof body, pairs[i][1])) <= 3);
+        CHECK(dialog_lines(title, text_lost_power(l, body, sizeof body, pairs[i][1])) <= 3);
+    }
+    /* The update page: its title, the button with its icon, the quieter line. */
+    fits(l, text_system_version(l, title, sizeof title, "1.12.10"), UI_FONT_TITLE, 180);
+    fits(l, text_installing(l, title, sizeof title, "1.4.3"), UI_FONT_TITLE, 216);
+    fits(l, version, UI_FONT_TITLE, 180);
+    static const text_t buttons[] = {TEXT_INSTALL_NOW, TEXT_INSTALL_AGAIN, TEXT_LOOK_FOR_UPDATES};
+    for (int i = 0; i < 3; i++)
+        fits(l, text_in(l, buttons[i]), UI_FONT_ROW_FOCUS, 186);
+    static const text_t notes[] = {TEXT_FROM_CARD, TEXT_DID_NOT_START_BEFORE};
+    for (int i = 0; i < 2; i++)
+        fits(l, text_in(l, notes[i]), &gfx_font_inter_12_500, 216);
+    for (int id = TEXT_UPDATE_STOPPED; id <= TEXT_UPDATE_STALE; id++) {
+        /* Two lines at most, broken as ui_update breaks them. */
+        const char *s = text_in(l, (text_t)id);
+        size_t n = strlen(s), fit = gfx_text_fit(UI_FONT_VALUE, s, n, 0, 216);
+        while (fit < n && fit && s[fit] != ' ')
+            fit--;
+        if (fit < n)
+            fits(l, s + fit + 1, UI_FONT_VALUE, 216);
+    }
     /* A title with a network or a device: the narrowest dialog keeps its body to three lines. */
     CHECK(dialog_lines("", text_in(l, TEXT_ERASE_BODY)) <= 3);
 }

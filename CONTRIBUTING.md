@@ -35,6 +35,7 @@ This replaces whatever is on the device. To be able to go back, save it first wi
 Some things can only be tested on a device:
 
 - `python tests/device/trial/run.py <port>` installs five updates, four of them broken, and checks that the previous system comes back.
+- `python tests/device/update/run.py <port>` installs updates from the microSD card: a good one, and ones with a wrong signature, a wrong hash, cut off, for another board, and one that crashes on trial and is then remembered. It works in `/sumios-test`, which it removes, and puts slot A back as it was. With `--network` it looks online instead, which needs a stored network.
 - `python tests/device/window/run.py <port>` runs an app straight from flash, then replaces it, stops it and lets it crash.
 - `python tests/device/radio/run.py <port>` measures what Wi-Fi and Bluetooth cost in memory and time.
 - `python tests/device/apps/run.py <port>` installs test apps, opens and closes them 100 times, measures them, and checks broken packages, stuck apps and crashes.

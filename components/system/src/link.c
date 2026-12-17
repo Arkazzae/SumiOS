@@ -4,6 +4,7 @@
 
 #include "board/keyboard.h"
 #include "radio/radio.h"
+#include "system/update.h"
 
 /* The shell and the radios do not know each other, so each has its own names for the same things.
  */
@@ -100,8 +101,8 @@ static bool bt_update(link_t *link)
 
 bool link_update(link_t *link)
 {
-    bool wifi = wifi_update(link), bt = bt_update(link);
-    return wifi || bt;
+    bool wifi = wifi_update(link), bt = bt_update(link), update = update_facts(&link->update);
+    return wifi || bt || update;
 }
 
 static bool known(const link_t *link, const link_name_t *name)
@@ -154,6 +155,18 @@ void link_ask(link_t *link, link_request_t *r)
         break;
     case LINK_FORGET_DEVICE:
         bt_forget(r->device);
+        break;
+    case LINK_UPDATE_LOOK:
+        update_look();
+        break;
+    case LINK_UPDATE_INSTALL:
+        update_install();
+        break;
+    case LINK_UPDATE_STOP:
+        update_stop();
+        break;
+    case LINK_TEST_VERSIONS:
+        update_test_versions(r->on);
         break;
     case LINK_CLOCK:
     case LINK_ERASE:

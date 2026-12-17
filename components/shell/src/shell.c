@@ -233,6 +233,9 @@ void shell_go_home(shell_t *sh)
         return;
     if (sh->joining == 1)
         ask(sh, LINK_STOP);
+    /* An update is written only while its page shows that. */
+    if (sh->config->link->update.state == LINK_UPDATE_INSTALLING)
+        ask(sh, LINK_UPDATE_STOP);
     sh->joining = 0;
     sh->dialog_open = false;
     sh->edit = EDIT_NONE;

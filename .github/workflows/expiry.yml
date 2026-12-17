@@ -1,0 +1,19 @@
+name: Update lists
+
+# Devices stop believing a list in updates/ once it expires. This fails a few weeks before, so
+# that the usual mail about a failed run says to sign it again. It only reads.
+on:
+  schedule:
+    - cron: '17 6 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  expiry:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check when the lists expire
+        run: python3 tools/release/expiry.py 30

@@ -24,7 +24,7 @@ CASES = {
     "idle": [TRIAL, r"nothing on the screen in time", BACK],
     "good": [TRIAL, r"this system stays"],
 }
-TIMEOUT = 40
+TIMEOUT = 60  # A good system is kept 20 s after its first frame.
 
 
 def main():

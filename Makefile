@@ -6,14 +6,14 @@ WARN    := -Wall -Wextra -Wshadow -Wstrict-prototypes -Wmissing-prototypes -Wpoi
 CFLAGS  := -std=c17 -D_DEFAULT_SOURCE -O2 -g $(WARN) \
            -Icomponents/gfx/include -Icomponents/ui/include -Icomponents/shell/include \
            -Icomponents/board/include -Icomponents/system/include -Icomponents/audio/include \
-           -Icomponents/player/include -Icomponents/radio/include \
+           -Icomponents/player/include -Icomponents/radio/include -Icomponents/update/include \
            -Isdk -Isdk/include -Itests -Itools
 SAN     := -fsanitize=address,undefined -fno-sanitize-recover=undefined
 LDLIBS  := -lm
 
 LIB     := $(wildcard components/gfx/src/*.c components/gfx/assets/*.c components/ui/src/*.c) \
            $(wildcard components/shell/src/*.c components/audio/src/*.c) components/board/src/sweep.c \
-           $(wildcard components/player/src/*.c) \
+           $(wildcard components/player/src/*.c) $(wildcard components/update/src/*.c) \
            components/system/src/keymap.c components/system/src/catalog.c \
            components/radio/src/machine.c \
            $(wildcard tools/common/*.c)
@@ -43,8 +43,8 @@ $(BUILD)/%.o: %.c $(HEADERS)
 $(BUILD)/test_%: tests/test_%.c $(OBJECTS) $(HEADERS)
 	$(CC) $(CFLAGS) $(SAN) -o $@ $< $(OBJECTS) $(LDLIBS)
 
-$(BUILD)/components/shell/%.o $(BUILD)/test_texts: CFLAGS += -I$(SHELL_TEXT)
-$(filter $(BUILD)/components/shell/%,$(OBJECTS)) $(BUILD)/test_texts: $(SHELL_TEXT)/text.h
+$(BUILD)/components/shell/%.o $(BUILD)/test_texts $(BUILD)/test_shell_screens: CFLAGS += -I$(SHELL_TEXT)
+$(filter $(BUILD)/components/shell/%,$(OBJECTS)) $(BUILD)/test_texts $(BUILD)/test_shell_screens: $(SHELL_TEXT)/text.h
 
 $(TEXT)/%/text.o: $(TEXT)/%/text.c
 	$(CC) $(CFLAGS) $(SAN) -c -o $@ $<

@@ -31,4 +31,4 @@ jobs:
           sha256sum -c SHA256SUMS
           case "$TAG" in *-*) trial=--prerelease ;; *) trial= ;; esac
           gh release create "$TAG" --draft $trial --verify-tag --title "SumiOS ${TAG#v}" \
-            --notes-file notes.md sumios-* SHA256SUMS
+            --notes-file notes.md sumios-* system.json SHA256SUMS

@@ -26,6 +26,7 @@
 #include "system/services.h"
 #include "system/settings.h"
 #include "system/slots.h"
+#include "system/update.h"
 #include "text.h"
 #include "ui/boot.h"
 #include "values.h"
@@ -358,7 +359,7 @@ static void carry_out(int64_t now)
             settimeofday(&(struct timeval){.tv_sec = (time_t)r.utc}, NULL);
         } else if (r.ask == LINK_ERASE) {
             settings_erase(); /* The networks and the bonds are in the same partition. */
-            esp_restart();
+            slots_restart();
         }
         link_ask(&link, &r);
         memset(r.password, 0, sizeof r.password);
@@ -370,6 +371,27 @@ static void carry_out(int64_t now)
         }
     }
     keys.typing = shell_typing(&shell);
+}
+
+/* What the start after an update has to say, once its trial is over. */
+static void news(void)
+{
+    static char title[64], body[LINK_VERSION_MAX + 340];
+    char version[LINK_VERSION_MAX + 1];
+    const char *l = stored.language, *running = shell.config->version;
+    update_news_t n = update_news(version, body, sizeof body);
+    if (n == UPDATE_NEWS_NONE)
+        return;
+    if (n == UPDATE_NEWS_DONE) {
+        text_system_version(l, title, sizeof title, version);
+    } else {
+        text_back_on(l, title, sizeof title, running);
+        if (n == UPDATE_NEWS_FAILED)
+            text_did_not_start(l, body, sizeof body, version);
+        else
+            text_lost_power(l, body, sizeof body, version);
+    }
+    shell_refuse(&shell, &(ui_dialog_t){title, body, {text_in(l, TEXT_OK), NULL}, 0});
 }
 
 /* What This device shows: room for apps, and the card. Looking for a card takes a while, so only
@@ -407,12 +429,13 @@ static void run(void *config)
     button_start();
     battery_start();
     stopped();
+    update_start(keyboard_wake);
     link_start(&link, &stored);
     /* A stuck app starves the idle task of this core, so the watchdog watches this task. */
     ESP_ERROR_CHECK(esp_task_wdt_add(NULL));
 
     int64_t battery_at = 0, pressed = -1; /* When G0 went down, INT64_MAX once it has acted. */
-    bool confirmed = false, told = false;
+    bool confirmed = false, told = false, news_told = false;
     uint8_t battery = 0;
     uint8_t screen = SHELL_HOME;
     awake = esp_timer_get_time();
@@ -432,6 +455,12 @@ static void run(void *config)
             shell_status(&shell, battery, link_bars(&link));
             shell_time(&shell, clock_utc(), now);
             told = false;
+        }
+        if (link.wifi.state == LINK_ONLINE)
+            update_daily(now);
+        if (confirmed && !news_told && app.index < 0 && !shell.dialog_open && !slots_on_trial()) {
+            news();
+            news_told = true;
         }
         if (shell.screen != screen) {
             screen = shell.screen;

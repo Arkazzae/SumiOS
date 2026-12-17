@@ -1,4 +1,5 @@
-/* Between the shell and the radios: their facts into a link_t, its requests out to them. */
+/* Between the shell and the radios and updates: their facts into a link_t, its requests out to
+ * them. */
 #pragma once
 
 #include "shell/link.h"

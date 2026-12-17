@@ -8,6 +8,7 @@
 #include "board/audio.h"
 #include "sumios/system.h"
 #include "esp_cpu.h"
+#include "esp_log.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
@@ -39,8 +40,14 @@ static struct {
 
 static bool sink_start(void)
 {
-    if (!s.silent)
-        return audio_start();
+    if (!s.silent) {
+        static bool told; /* What starts after the first frame, for the length of a trial. */
+        bool on = audio_start();
+        if (on && !told)
+            ESP_LOGI("sound", "audio started at %lld ms", esp_timer_get_time() / 1000);
+        told |= on;
+        return on;
+    }
     s.since = esp_timer_get_time();
     s.queued = 0;
     return true;

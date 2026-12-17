@@ -1,13 +1,30 @@
 idf_component_register(
     SRCS "src/apps.c" "src/catalog.c" "src/files.c" "src/keymap.c" "src/link.c" "src/play.c"
          "src/run.c" "src/screen.c" "src/services.c" "src/settings.c" "src/slots.c" "src/sound.c"
-         "src/table.c" "src/tilt.c" "src/values.c"
+         "src/table.c" "src/tilt.c" "src/update.c" "src/values.c"
     INCLUDE_DIRS "include" "../../sdk"
     REQUIRES board shell
     # espcoredump is not called from here. Without a component that needs it there is no crash log.
     PRIV_REQUIRES app_update audio esp-tls esp_app_format esp_mm esp_partition esp_timer
-                  espcoredump fatfs gfx heap lwip mbedtls nvs_flash player radio ui)
+                  espcoredump fatfs gfx heap lwip mbedtls nvs_flash player radio ui update)
 
 # The Wi-Fi library has a function called os_random too. Apps keep the name, since they find the
 # system's functions by number.
 target_compile_definitions(${COMPONENT_LIB} PRIVATE os_random=system_random)
+
+# A public key of the device tests, as "0x04,0x..,...". Only they build with it, and
+# tools/release/pack.py refuses such a build.
+if(SUMIOS_TEST_KEY)
+    target_compile_definitions(${COMPONENT_LIB} PRIVATE "SUMIOS_TEST_KEY=${SUMIOS_TEST_KEY}")
+endif()
+
+# No list of updates that expired before this system was made is believed, whatever the clock says.
+# The time of the last commit, in UTC seconds, so that the same sources give the same files.
+# Without git: the time of the build, or SOURCE_DATE_EPOCH when that is set.
+execute_process(COMMAND git -c safe.directory=* log -1 --format=%ct
+                WORKING_DIRECTORY ${CMAKE_CURRENT_LIST_DIR} OUTPUT_VARIABLE built
+                OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET)
+if(NOT built MATCHES "^[0-9]+$")
+    string(TIMESTAMP built "%s" UTC)
+endif()
+set_source_files_properties(src/update.c PROPERTIES COMPILE_DEFINITIONS "SUMIOS_BUILT=${built}")
