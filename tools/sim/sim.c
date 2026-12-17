@@ -388,6 +388,16 @@ static void take(char *to, size_t size)
             quit();
 }
 
+static void report(void);
+
+/* Draws what is due at `at` and sends it. */
+static void pass(void)
+{
+    repeat();
+    next = stage_run(at);
+    report();
+}
+
 static void command(const char *line)
 {
     unsigned a, b, c;
@@ -398,9 +408,11 @@ static void command(const char *line)
         key(a, b, c);
     else if (sscanf(line, "speed %u", &a) == 1 && a <= 100)
         speed = (int)a;
-    else if (!strcmp(line, "step"))
+    else if (!strcmp(line, "step")) {
+        /* At once, because more steps may have arrived with this one. */
         at = next == OS_NEVER ? at + REFRESH : next > at ? next : at;
-    else if (!strcmp(line, "g0"))
+        pass();
+    } else if (!strcmp(line, "g0"))
         stage_close();
     else if (!strcmp(line, "open") && !stage_is_open())
         open_app();
@@ -525,9 +537,7 @@ int main(int argc, char **argv)
         stage_run(at);
         if (ready)
             read_commands();
-        repeat();
-        next = stage_run(at);
-        report();
+        pass();
 
         if (stage_changes() != changes && !save_at)
             save_at = clock + SAVE_AFTER;

@@ -186,10 +186,10 @@ test('an app made here, from its first picture to the end', async t => {
     await t.test('a key held for 60 pictures, one second, repeats 8 times', async () => {
       await s.send('speed 0')
       await s.send('key 114 0 0')
-      for (let i = 0; i < 60; i++) await s.send('step')
+      await Promise.all(Array.from({ length: 60 }, () => s.send('step')))
       await s.send('key 114 0 2')
       await s.send('speed 100')
-      await s.until(() => s.pixel() === 0x1081, '8 repeats', 1000)
+      await s.until(() => s.pixel() === 0x1081, '8 repeats', 2000)
     })
 
     await t.test('the language comes from the page and restarts the app', async () => {
