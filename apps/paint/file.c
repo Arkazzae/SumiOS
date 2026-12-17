@@ -258,6 +258,8 @@ static bool save_begin(paint_t *p)
         return false;
     if (!*p->name && !free_name(p->name))
         return false;
+    /* After a swap that failed half way the new file is the only copy on the card. */
+    repair(p->name);
     drawing_path(path, p->name, ".new");
     p->save.file = os_open(path, OS_WRITE);
     p->save.row = GFX_H - 1;

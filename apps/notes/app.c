@@ -775,6 +775,20 @@ static bool free_name(const notes_t *n, const char *wanted, char out[OS_NAME_MAX
     return false;
 }
 
+/* A .new file next to its note is a save that was cut short: the note is whole, the new file
+ * maybe not. Without the note the new file is whole, and only the swap is missing. */
+static void repair(const char *name)
+{
+    char path[PATH], note[PATH];
+    os_entry_t entry;
+    note_path(path, name, ".new");
+    note_path(note, name, ".txt");
+    if (os_look(note, &entry))
+        os_remove(path);
+    else if (os_error() == OS_NOT_FOUND)
+        os_rename(path, note);
+}
+
 /* Gives the file the name of the title, or makes it, then opens name.new for the text. */
 static bool start_saving(notes_t *n)
 {
@@ -803,6 +817,8 @@ static bool start_saving(notes_t *n)
                 return false;
         }
     }
+    /* After a swap that failed half way the new file is the only copy on the card. */
+    repair(n->name);
     note_path(to, n->name, ".new");
     e->file = os_open(to, OS_WRITE);
     e->done = e->title_end < length(e) ? e->title_end + 1 : length(e);
@@ -852,20 +868,6 @@ static bool save_now(notes_t *n, int64_t now)
             break;
     }
     return !n->dirty || n->read_only;
-}
-
-/* A .new file next to its note is a save that was cut short: the note is whole, the new file
- * maybe not. Without the note the new file is whole, and only the swap is missing. */
-static void repair(const char *name)
-{
-    char path[PATH], note[PATH];
-    os_entry_t entry;
-    note_path(path, name, ".new");
-    note_path(note, name, ".txt");
-    if (os_look(note, &entry))
-        os_remove(path);
-    else if (os_error() == OS_NOT_FOUND)
-        os_rename(path, note);
 }
 
 /* --- The list --- */
