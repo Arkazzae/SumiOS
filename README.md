@@ -24,12 +24,28 @@ The animation above is almost five times bigger than all the memory in the devic
 
 Menus, settings and dialogs stay out of the way in sixteen shades of grey. An app gets the whole screen and any colour it likes.
 
-| | | |
-| :---: | :---: | :---: |
-| <img src="brand/apps/music.png" width="240" alt="Music player with a sunset cover"><br>**Music**<br>Paints the room in the colours of the cover. | <img src="brand/apps/weather.png" width="240" alt="Four degrees, rain until 18:00"><br>**Weather**<br>Knows when the rain stops. Cannot stop it. | <img src="brand/apps/clock.png" width="240" alt="Pasta timer, 4:32 left"><br>**Clock**<br>The whole screen is the progress bar. |
-| <img src="brand/apps/level.png" width="240" alt="Zero degrees on green"><br>**Level**<br>Turns green at zero. The shelf is still your job. | <img src="brand/apps/snake.png" width="240" alt="A snake chasing an apple"><br>**Snake**<br>Obviously. | <img src="brand/apps/terminal.png" width="240" alt="Terminal running ls, ping and grep"><br>**Terminal**<br>For looking busy in a café. |
-| <img src="brand/apps/recorder.png" width="240" alt="Recording for 1:24 on red"><br>**Recorder**<br>You will notice that it is recording. | <img src="brand/apps/remote.png" width="240" alt="Remote for the living room TV"><br>**Remote**<br>The TV never answers. It just obeys. | <img src="brand/apps/notes.png" width="240" alt="Weekend list with the first item done"><br>**Notes**<br>The bike light has been on this list for a while. |
-| <img src="brand/apps/calculator.png" width="240" alt="103.33 times 1.23 is 127.10"><br>**Calculator**<br>Nobody installs a system for the calculator. Here it is anyway. | <img src="brand/apps/files.png" width="240" alt="microSD card with 18.2 GB free"><br>**Files**<br>It was the music that ate the card. | <img src="brand/apps/store.png" width="240" alt="Store listing official apps and apps from ada/pocket-apps"><br>**Store**<br>Ours, and anyone else's. |
+<table>
+  <tr>
+    <td width="33%" align="center" valign="top"><img src="brand/apps/music.png" alt="Music player with a sunset cover"><br><b>Music</b><br>Paints the room in the colours of the cover.</td>
+    <td width="33%" align="center" valign="top"><img src="brand/apps/weather.png" alt="Four degrees, rain until 18:00"><br><b>Weather</b><br>Knows when the rain stops. Cannot stop it.</td>
+    <td width="33%" align="center" valign="top"><img src="brand/apps/clock.png" alt="Pasta timer, 4:32 left"><br><b>Clock</b><br>The whole screen is the progress bar.</td>
+  </tr>
+  <tr>
+    <td width="33%" align="center" valign="top"><img src="brand/apps/level.png" alt="Zero degrees on green"><br><b>Level</b><br>Turns green at zero. The shelf is still your job.</td>
+    <td width="33%" align="center" valign="top"><img src="brand/apps/snake.png" alt="A snake chasing an apple"><br><b>Snake</b><br>Obviously.</td>
+    <td width="33%" align="center" valign="top"><img src="brand/apps/terminal.png" alt="Terminal running ls, ping and grep"><br><b>Terminal</b><br>For looking busy in a café.</td>
+  </tr>
+  <tr>
+    <td width="33%" align="center" valign="top"><img src="brand/apps/recorder.png" alt="Recording for 1:24 on red"><br><b>Recorder</b><br>You will notice that it is recording.</td>
+    <td width="33%" align="center" valign="top"><img src="brand/apps/remote.png" alt="Remote for the living room TV"><br><b>Remote</b><br>The TV never answers. It just obeys.</td>
+    <td width="33%" align="center" valign="top"><img src="brand/apps/notes.png" alt="Weekend list with the first item done"><br><b>Notes</b><br>The bike light has been on this list for a while.</td>
+  </tr>
+  <tr>
+    <td width="33%" align="center" valign="top"><img src="brand/apps/calculator.png" alt="103.33 times 1.23 is 127.10"><br><b>Calculator</b><br>Nobody installs a system for the calculator. Here it is anyway.</td>
+    <td width="33%" align="center" valign="top"><img src="brand/apps/files.png" alt="microSD card with 18.2 GB free"><br><b>Files</b><br>It was the music that ate the card.</td>
+    <td width="33%" align="center" valign="top"><img src="brand/apps/store.png" alt="Store listing official apps and apps from ada/pocket-apps"><br><b>Store</b><br>Ours, and anyone else's.</td>
+  </tr>
+</table>
 
 ## Your repository is the app store
 
@@ -39,8 +55,8 @@ Put an app in a GitHub repository. Anyone types `you/your-repository` on the dev
 
 A phone has about sixteen thousand times more memory. So:
 
-- **The picture is sent sideways.** This panel refreshes from left to right, while nearly everyone sends it rows from top to bottom. That is why screens on this device tear. CardOS sends columns. [The whole story](docs/rendering.md)
-- **The system counts in white.** It stores only how white each pixel is, which takes a quarter of the space. Over black that makes greys, over a cover it makes frosted glass.
+- **The picture is sent sideways.** This panel refreshes from left to right, while nearly everyone sends rows from top to bottom. That is why pictures on this device tear. CardOS sends columns. [The whole story](docs/rendering.md)
+- **The system counts in white.** It stores only how white each pixel is, which takes a quarter of the space. Over black that makes greys, over a colour it makes lighter shades of that colour.
 - **A home screen background is 45 bytes.** Fifteen colours, blended while the picture is on its way to the panel.
 - **A broken update undoes itself.** New versions go into a spare slot and get one try. If that fails, the old system is back after a restart. [Updates](docs/versioning.md)
 
