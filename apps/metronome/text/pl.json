@@ -1,0 +1,9 @@
+{
+  "language": "Polski",
+  "space_starts": "Spacja uruchamia",
+  "space_stops": "Spacja zatrzymuje",
+  "enter_sets": "Enter ustawia tempo",
+  "per_minute": "{{bpm, number}} na minutę",
+  "accent": "Akcent na raz",
+  "tap": "Wybijaj spacją, a tempo się ustawi"
+}

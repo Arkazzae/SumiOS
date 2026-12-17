@@ -1,0 +1,9 @@
+{
+  "language": "English",
+  "space_starts": "Space starts",
+  "space_stops": "Space stops",
+  "enter_sets": "Enter sets the tempo",
+  "per_minute": "{{bpm, number}} a minute",
+  "accent": "Accent on one",
+  "tap": "Tap Space and the tempo follows"
+}
