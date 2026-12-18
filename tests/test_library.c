@@ -961,9 +961,12 @@ static void reseal_shelf(void)
  * after 154 of them the page has room for the name but not the icon. */
 static void crowded_file(int i, bool translated)
 {
-    char name[LIBRARY_NAME_MAX + 1], id[16];
-    snprintf(name, sizeof name, "wide-%03u-%050d.app", (unsigned)i % 1000, i);
-    snprintf(id, sizeof id, "wide-%03d", i);
+    char name[NAME], id[16];
+    unsigned number = (unsigned)i % 1000;
+    CHECK_EQ(number, i);
+    CHECK_EQ(snprintf(name, sizeof name, "wide-%03u-%050u.app", number, number),
+             LIBRARY_NAME_MAX);
+    CHECK_EQ(snprintf(id, sizeof id, "wide-%03u", number), 8);
     uint8_t p[1024];
     make(p, id, "1.0.0", sizeof p, 1);
     os_package_t *h = (os_package_t *)(void *)p;
