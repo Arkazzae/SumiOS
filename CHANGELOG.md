@@ -14,6 +14,7 @@ Radio, a calendar, a reader, a home screen that shows what runs, and updates wit
 - Home shows what plays and the cards that apps leave there, such as a running timer. A short press of G0 shows the same over an app, and the volume keys work on home and over an app.
 - Seven clock faces, chosen in Settings.
 - Settings, Update: looks for a newer version online or on the card, and installs it only when you say so. A version that does not start well is replaced by the one before.
+- An installer page, [arkazzae.github.io/SumiOS](https://arkazzae.github.io/SumiOS/): plug in the Cardputer and press one button in Chrome or Edge. It is new, and installing from it has not been tried with a device yet.
 
 ### Changed
 

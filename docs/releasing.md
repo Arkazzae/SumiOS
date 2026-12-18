@@ -40,6 +40,24 @@ Every push to `main` makes the same files with [`tools/release/pack.py`](../tool
 4. **Try it.** If the draft has the same `SHA256SUMS` as the files from step 1, they are already tried. If not, flash its full image onto a real Cardputer ADV. Also update to it from the previous version with the update file on a card.
 5. **Publish.** Versions with a suffix are marked as pre-releases. Publishing runs the Offer workflow, which signs the lists in `updates/` with a fresh expiry and commits them as `Offer 0.1.0-alpha.1`: devices find the version from that moment. Set `version.txt` to the next number, so that nobody takes a build of `main` for this release.
 
+## The installer page
+
+[arkazzae.github.io/SumiOS](https://arkazzae.github.io/SumiOS/) installs the newest release from Chrome or Edge, over Web Serial. Its sources are in [`site/`](../site/), and [`tools/site/build.py`](../tools/site/build.py) puts them together with the release's full image in `build/site`. The image is served from the page's own address, because a page cannot read GitHub's release downloads, and the page checks its SHA-256 before writing anything. esptool-js comes from npm at the version in `site/package-lock.json`, and its licence goes with the page as `licences.txt`.
+
+Publishing a release runs the Pages workflow, which makes the page for the newest published release, pre-releases included, and deploys it. To make it again by hand, run Pages from the Actions tab. To look at it on a computer:
+
+```sh
+npm ci --prefix site
+python tools/site/build.py --tag v0.1.0-alpha.3    # or --release <folder with the files>
+python -m http.server -d build/site
+```
+
+The page only knows releases whose files are named `sumios-*`, so from 0.1.0-alpha.3 on.
+
+Before the first deploy, someone with admin rights sets Settings, Pages, Source to GitHub Actions. A release runs the workflow on its tag, so the `github-pages` environment must also allow deployments from tags `v*`, or only a run started from `main` gets through.
+
+Installing from the page has only been tried in a browser without a device: the page, its languages, the checks of the image and a browser without Web Serial. Writing to a Cardputer has not been tried yet.
+
 ## Keys
 
 `python tools/release/keys.py <file outside the repository>` makes a key with a passphrase and prints its public half as a row for `KEYS` in [`components/system/src/update.c`](../components/system/src/update.c). The first row is the daily key, the second the spare, kept somewhere else. A key reaches devices only in a release, so add both before the first one that should update.
