@@ -62,7 +62,7 @@ static size_t round_trip(int x, int n)
     /* Runs only when shorter than the raw pixels. */
     CHECK(message[3] == 1 ? size < PORTAL_SCREEN_SIZE(n) : size == PORTAL_SCREEN_SIZE(n));
     uint16_t pixels[GROUP * ROWS];
-    int dx, dn;
+    int dx = -1, dn = -1;
     int got = decode(message, size, &dx, &dn, pixels);
     CHECK_EQ(got, n * ROWS);
     CHECK_EQ(dx, x);
