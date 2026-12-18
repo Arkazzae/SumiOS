@@ -36,24 +36,25 @@ Every push to `main` makes the same files with [`tools/release/pack.py`](../tool
 
 1. **Prepare.** Set `version.txt`, and turn `Unreleased` in the changelog into the version and the date. Commit it as `Release 0.1.0-alpha.1`, wait for the tests and try the files from that push on a device. A tag cannot be moved, so a mistake found later costs a number.
 2. **Tag.** `git tag -a v0.1.0-alpha.1 -m "SumiOS 0.1.0-alpha.1"`, then push the tag.
-3. **Build.** GitHub checks that the tag, `version.txt` and the changelog agree, builds twice and compares the results, runs the tests, and puts the files into a draft.
-4. **Sign.** Download `system.json` and `sumios-0.1.0-alpha.1.bin` from the draft into a folder, then on your own computer `python tools/release/sign.py <folder> --key <daily key>`. It checks them against each other, shows the list, asks for the passphrase and writes `sumios-0.1.0-alpha.1.update` and `updates/`. Add the update file to the draft.
-5. **Try it.** If the draft has the same `SHA256SUMS` as the files from step 1, they are already tried. If not, flash its full image onto a real Cardputer ADV. Also update to it from the previous version with the update file on a card.
-6. **Publish.** Versions with a suffix are marked as pre-releases. Then commit `updates/` as `Offer 0.1.0-alpha.1`: devices find the version from that moment. Set `version.txt` to the next number, so that nobody takes a build of `main` for this release.
+3. **Build and sign.** GitHub checks that the tag, `version.txt` and the changelog agree, builds twice and compares the results, runs the tests, and puts the files into a draft. Then it signs `system.json` with the daily key and adds `sumios-0.1.0-alpha.1.update` to the draft.
+4. **Try it.** If the draft has the same `SHA256SUMS` as the files from step 1, they are already tried. If not, flash its full image onto a real Cardputer ADV. Also update to it from the previous version with the update file on a card.
+5. **Publish.** Versions with a suffix are marked as pre-releases. Publishing runs the Offer workflow, which signs the lists in `updates/` with a fresh expiry and commits them as `Offer 0.1.0-alpha.1`: devices find the version from that moment. Set `version.txt` to the next number, so that nobody takes a build of `main` for this release.
 
 ## Keys
 
 `python tools/release/keys.py <file outside the repository>` makes a key with a passphrase and prints its public half as a row for `KEYS` in [`components/system/src/update.c`](../components/system/src/update.c). The first row is the daily key, the second the spare, kept somewhere else. A key reaches devices only in a release, so add both before the first one that should update.
 
+GitHub signs with the daily key, from two secrets of the repository: `SUMIOS_SIGNING_KEY`, the key file as keys.py writes it, and `SUMIOS_SIGNING_PASSPHRASE`. The spare is never given to GitHub: if the daily key leaks, a release signed with the spare can carry a new daily key. To sign by hand, `python tools/release/sign.py` asks for the passphrase, or takes it from `SUMIOS_KEY_PASSPHRASE`.
+
 ## Renewing the lists
 
-A list in `updates/` expires 180 days after it was signed (`--days` changes that), and devices then say that it is out of date. Every Monday the Update lists workflow fails when one expires within 30 days, which sends the usual mail. To sign them again with nothing else changed:
+A list in `updates/` expires 180 days after it was signed (`--days` changes that), and devices then say that it is out of date. Every Monday the Update lists workflow signs again each list that expires within 30 days and commits it. If that fails, GitHub sends the usual mail about a failed run. To do it by hand, with nothing else changed:
 
 ```sh
 python tools/release/sign.py --renew --key <daily key>
 ```
 
-Then commit `updates/`. GitHub stops scheduled workflows in a repository with no activity for 60 days, which is exactly when a list is forgotten, so keep a reminder of your own too.
+Then commit `updates/`. GitHub stops scheduled workflows in a repository with no activity for 60 days, so keep a reminder of your own too.
 
 ## When it goes wrong
 

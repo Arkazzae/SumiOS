@@ -1,0 +1,42 @@
+name: Offer
+
+# Publishing a release offers it to devices: the lists in updates/ are signed with a fresh expiry
+# and committed to main, and devices that look find the version from then on.
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: write
+
+jobs:
+  offer:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - name: Sign the lists
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.event.release.tag_name }}
+          KEY: ${{ secrets.SUMIOS_SIGNING_KEY }}
+          SUMIOS_KEY_PASSPHRASE: ${{ secrets.SUMIOS_SIGNING_PASSPHRASE }}
+        run: |
+          python3 -m venv "$RUNNER_TEMP/py" && "$RUNNER_TEMP/py/bin/pip" install --quiet cryptography==48.0.1
+          gh release download "$TAG" -p system.json -p "sumios-${TAG#v}.bin" -D "$RUNNER_TEMP/release"
+          umask 077
+          printf '%s\n' "$KEY" > "$RUNNER_TEMP/daily.pem"
+          "$RUNNER_TEMP/py/bin/python" tools/release/sign.py "$RUNNER_TEMP/release" --key "$RUNNER_TEMP/daily.pem"
+          rm "$RUNNER_TEMP/daily.pem"
+      - name: Commit them
+        env:
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add updates
+          git commit -m "Offer ${TAG#v}"
+          git pull --rebase origin main
+          git push origin HEAD:main

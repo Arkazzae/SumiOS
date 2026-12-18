@@ -1,19 +1,35 @@
 name: Update lists
 
-# Devices stop believing a list in updates/ once it expires. This fails a few weeks before, so
-# that the usual mail about a failed run says to sign it again. It only reads.
+# Devices stop believing a list in updates/ once it expires. Every week a list that expires within
+# 30 days is signed again with a new time and committed. If that fails, the usual mail about a
+# failed run says so.
 on:
   schedule:
     - cron: '17 6 * * 1'
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
-  expiry:
+  renew:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Check when the lists expire
-        run: python3 tools/release/expiry.py 30
+      - name: Renew the lists that expire soon
+        env:
+          KEY: ${{ secrets.SUMIOS_SIGNING_KEY }}
+          SUMIOS_KEY_PASSPHRASE: ${{ secrets.SUMIOS_SIGNING_PASSPHRASE }}
+        run: |
+          if python3 tools/release/expiry.py 30; then exit 0; fi
+          python3 -m venv "$RUNNER_TEMP/py" && "$RUNNER_TEMP/py/bin/pip" install --quiet cryptography==48.0.1
+          umask 077
+          printf '%s\n' "$KEY" > "$RUNNER_TEMP/daily.pem"
+          "$RUNNER_TEMP/py/bin/python" tools/release/sign.py --renew --key "$RUNNER_TEMP/daily.pem"
+          rm "$RUNNER_TEMP/daily.pem"
+          python3 tools/release/expiry.py 30
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add updates
+          git commit -m "Sign the update lists again"
+          git push origin HEAD:main
