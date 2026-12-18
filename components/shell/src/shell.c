@@ -1,6 +1,7 @@
 #include "internal.h"
 
 #include "gfx/shape.h"
+#include "ui/store.h"
 #include "ui/volume.h"
 
 static int64_t floor_div(int64_t a, int64_t b)
@@ -177,6 +178,7 @@ void shell_start(shell_t *sh, const shell_config_t *config, const shell_settings
         .from = THING_NONE,
         .strip = THING_NONE,
         .shown_thing = {THING_NONE, THING_NONE, THING_NONE},
+        .copying = -1,
     };
     sh->settings.brightness = (uint8_t)clamp(sh->settings.brightness, 1, 10);
     ui_spring_rest(&sh->scroll, 0);
@@ -334,6 +336,26 @@ bool shell_request(shell_t *sh, link_request_t *out)
     return true;
 }
 
+void shell_copying(shell_t *sh, const char *name, const uint8_t *icon, int percent)
+{
+    sh->copying = (int8_t)clamp(percent, -1, 100);
+    sh->copying_name = name;
+    sh->copying_icon = icon;
+    shell_redraw(sh);
+}
+
+/* As the store shows an app it installs, without a way to stop: a copy cut short is lost. */
+static void draw_copying(const shell_t *sh, gfx_surface_t *s)
+{
+    gfx_icon_t icon = {sh->copying_icon};
+    ui_store_progress(s, &(ui_store_progress_t){.status = status(sh, NULL),
+                                                .icon = sh->copying_icon ? &icon : NULL,
+                                                .name = sh->copying_name,
+                                                .line = say(sh, TEXT_MEMORY_CARD),
+                                                .what = say(sh, TEXT_COPYING_APP),
+                                                .percent = sh->copying});
+}
+
 void shell_refuse(shell_t *sh, const ui_dialog_t *dialog)
 {
     sh->dialog = *dialog;
@@ -410,7 +432,9 @@ void shell_draw(shell_t *sh, gfx_surface_t *s, gfx_scene_t *scene, int64_t at)
     gfx_surface_clean(s);
     *scene = (gfx_scene_t){.white = s->pixels};
 
-    if (sh->over >= 0) {
+    if (sh->copying >= 0) {
+        draw_copying(sh, s);
+    } else if (sh->over >= 0) {
         draw_over(sh, s, scene, at);
     } else {
         switch (sh->screen) {
@@ -442,7 +466,7 @@ void shell_draw(shell_t *sh, gfx_surface_t *s, gfx_scene_t *scene, int64_t at)
     bool coloured = scene->backdrop || scene->picture_count;
     if (sh->again <= at)
         sh->again = 0;
-    if (sh->dialog_open && sh->over < 0) {
+    if (sh->dialog_open && sh->over < 0 && sh->copying < 0) {
         /* The shell's own dialogs about a network or a device have its name as the title. */
         char name[LINK_NAME_MAX + 1], text[192];
         ui_dialog_t dialog = sh->dialog;

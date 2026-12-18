@@ -43,7 +43,7 @@ static bool owns(const shell_t *sh, int app, int thing)
 /* The app of a thing, by the caller's number, or -1. */
 static int app_owning(const shell_t *sh, int thing)
 {
-    for (int i = 0; owner(sh, thing)[0] && i < sh->config->count; i++)
+    for (int i = 0; owner(sh, thing)[0] && i < sh->apps; i++)
         if (owns(sh, i, thing))
             return i;
     return -1;

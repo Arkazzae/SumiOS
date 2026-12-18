@@ -191,6 +191,11 @@ static const struct {
     {TEXT_NEEDS_NEWER, NOTICE, NONE},
     {TEXT_UPDATE_SYSTEM, BUTTON, NONE},
     {TEXT_INSTALLING_APP, LINE, NONE},
+    {TEXT_COPYING_APP, LINE, NONE},
+    {TEXT_CARD_APP_NO_CARD_BODY, TEXT, NONE},
+    {TEXT_CARD_APP_GONE_BODY, TEXT, NONE},
+    {TEXT_CARD_APP_FULL_BODY, TEXT, NONE},
+    {TEXT_CARD_APP_WAIT, TEXT, NONE},
     {TEXT_APP_DONE, TEXT, NONE},
     {TEXT_ESC_TO_STORE, LINE, NONE},
     {TEXT_REMOVE_BODY, TEXT, NONE},
@@ -451,6 +456,16 @@ static void test_dialogs(const char *l)
           3);
     fits(l, text_no_room(l, title, sizeof title, app), UI_FONT_APP, 210);
     CHECK(dialog_lines(title, text_no_room_body(l, body, sizeof body, 99999, 99999)) <= 3);
+    /* An app on the memory card that cannot be opened. */
+    fits(l, text_card_app_no_card(l, title, sizeof title, app), UI_FONT_APP, 210);
+    CHECK(dialog_lines(title, text_in(l, TEXT_CARD_APP_NO_CARD_BODY)) <= 3);
+    fits(l, text_card_app_gone(l, title, sizeof title, app), UI_FONT_APP, 210);
+    CHECK(dialog_lines(title, text_in(l, TEXT_CARD_APP_GONE_BODY)) <= 3);
+    fits(l, text_card_app_full(l, title, sizeof title, app), UI_FONT_APP, 210);
+    CHECK(dialog_lines(title, text_in(l, TEXT_CARD_APP_FULL_BODY)) <= 3);
+    fits(l, text_in(l, TEXT_CARD_APP_WAIT), UI_FONT_APP, 210);
+    CHECK(dialog_lines(text_in(l, TEXT_CARD_APP_WAIT),
+                       text_card_app_wait_body(l, body, sizeof body, app)) <= 3);
     fits(l, text_in(l, TEXT_ERASE_TITLE), UI_FONT_APP, 210);
     CHECK(dialog_lines(text_in(l, TEXT_ERASE_TITLE), text_in(l, TEXT_ERASE_BODY)) <= 3);
     /* After an update, with a long version. */

@@ -225,6 +225,11 @@ typedef struct {
     gfx_round_t sheet;
     gfx_picture_t above;
     bool coloured; /* The last frame had a background or pictures. */
+
+    /* An app being copied from the memory card: how far, or -1, and what it is. */
+    int8_t copying;
+    const char *copying_name;
+    const uint8_t *copying_icon;
 } shell_t;
 
 /* Home, or the first start until it is done. Without a time until shell_time gives one. */
@@ -289,6 +294,11 @@ int shell_open(shell_t *sh);
  * until the network is joined, another network is chosen, or settings or the first start are
  * left. */
 bool shell_request(shell_t *sh, link_request_t *out);
+
+/* An app chosen from the memory card is being copied to the device: `percent` of it, with its name
+ * and icon, which stay the caller's. -1 once it is over. The caller draws, as the copy holds the
+ * screen task. */
+void shell_copying(shell_t *sh, const char *name, const uint8_t *icon, int percent);
 
 /* Shows why the app cannot be opened. The strings stay the caller's and must stay valid. */
 void shell_refuse(shell_t *sh, const ui_dialog_t *dialog);
