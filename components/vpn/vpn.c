@@ -1,5 +1,6 @@
 /* One owner for the lifetime of a node. No SDK call waits for a network operation. */
-#include "vpn/vpn.h"
+#include "wg.h"
+#include <stdlib.h>
 #include <string.h>
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
@@ -17,6 +18,30 @@
 static portMUX_TYPE lock = portMUX_INITIALIZER_UNLOCKED;
 static vpn_status_t current = {.state = VPN_OFF};
 static bool busy, portal, stop, forget;
+static vpn_mode_t selected;
+
+vpn_mode_t vpn_mode(void)
+{
+    portENTER_CRITICAL(&lock);
+    vpn_mode_t mode = selected;
+    portEXIT_CRITICAL(&lock);
+    return mode;
+}
+
+void vpn_publish(const vpn_status_t *status)
+{
+    portENTER_CRITICAL(&lock);
+    if (!stop)
+        current = *status;
+    portEXIT_CRITICAL(&lock);
+}
+
+void vpn_wipe(void *data, size_t size)
+{
+    volatile unsigned char *p = data;
+    while (size--)
+        *p++ = 0;
+}
 
 bool vpn_busy(void)
 {
@@ -43,7 +68,7 @@ void vpn_status(vpn_status_t *out)
     portEXIT_CRITICAL(&lock);
 }
 
-static bool stopping(void)
+bool vpn_stopping(void)
 {
     portENTER_CRITICAL(&lock);
     bool requested = stop;
@@ -67,7 +92,7 @@ static bool erase_identity(void)
     return true;
 }
 
-static bool online(void)
+bool vpn_online(void)
 {
     wifi_facts_t facts = {0};
     wifi_facts(&facts);
@@ -77,8 +102,8 @@ static bool online(void)
 static vpn_state_t watch(microlink_t *ml)
 {
     unsigned waiting = 0;
-    while (!stopping()) {
-        if (!online())
+    while (!vpn_stopping()) {
+        if (!vpn_online())
             return VPN_NO_WIFI;
         vpn_status_t next = {.state = VPN_STARTING};
         switch (microlink_get_state(ml)) {
@@ -108,19 +133,16 @@ static vpn_state_t watch(microlink_t *ml)
             waiting = 0;
         else if (++waiting >= 1500) /* Five minutes including interactive login. */
             return VPN_ERROR;
-        portENTER_CRITICAL(&lock);
-        if (!stop)
-            current = next;
-        portEXIT_CRITICAL(&lock);
+        vpn_publish(&next);
         vTaskDelay(pdMS_TO_TICKS(200));
     }
     return VPN_OFF;
 }
 
-static vpn_state_t session(void)
+static vpn_state_t session(wg_config_t *wg)
 {
-    for (unsigned i = 0; !online(); ++i) {
-        if (stopping())
+    for (unsigned i = 0; !vpn_online(); ++i) {
+        if (vpn_stopping())
             return VPN_OFF;
         if (i >= 150)
             return VPN_NO_WIFI;
@@ -130,16 +152,18 @@ static vpn_state_t session(void)
      * Keep the 16 KiB radio reserve above the four stacks (42 KiB), context,
      * peer cache and queues (~12 KiB), registration scratch (~32 KiB) and TCP. */
     for (unsigned i = 0; ; ++i) {
-        if (stopping())
+        if (vpn_stopping())
             return VPN_OFF;
-        if (!online())
+        if (!vpn_online())
             return VPN_NO_WIFI;
-        if (radio_room(96 * 1024))
+        if (radio_room((wg ? 32 : 96) * 1024))
             break;
         if (i >= 125)
             return VPN_NO_MEMORY;
         vTaskDelay(pdMS_TO_TICKS(200));
     }
+    if (wg)
+        return wg_session(wg);
     const microlink_config_t config = {
         .device_name = "sumios", .enable_derp = true, .enable_stun = true,
         .enable_disco = true, .streaming_map_fetch = true, .max_peers = CONFIG_ML_MAX_PEERS,
@@ -148,7 +172,7 @@ static vpn_state_t session(void)
     if (!ml)
         return VPN_NO_MEMORY;
     vpn_state_t result = VPN_NO_MEMORY;
-    if (!stopping() && microlink_start(ml) == ESP_OK)
+    if (!vpn_stopping() && microlink_start(ml) == ESP_OK)
         result = watch(ml);
 
     portENTER_CRITICAL(&lock);
@@ -161,14 +185,39 @@ static vpn_state_t session(void)
     return result;
 }
 
+static vpn_state_t read_profile(vpn_mode_t mode, wg_config_t *wg)
+{
+    unsigned limit = mode == VPN_WIREGUARD ? 4096 : 16384;
+    char *data = malloc(limit + 1);
+    if (!data)
+        return VPN_NO_MEMORY;
+    int n = vpn_read_profile(mode, data, limit);
+    vpn_state_t state = n ? VPN_INVALID_PROFILE : VPN_NO_PROFILE;
+    if (n > 0) {
+        if (mode == VPN_WIREGUARD)
+            state = wg_parse(wg, data, n);
+        else
+            state = vpn_openvpn_profile(data, n);
+    }
+    vpn_wipe(data, limit + 1);
+    free(data);
+    return state;
+}
+
 static void worker(void *arg)
 {
     (void)arg;
     vpn_state_t result = VPN_OFF;
-    if (!stopping()) {
-        wifi_hold();
-        result = session();
-        wifi_release();
+    if (!vpn_stopping()) {
+        vpn_mode_t mode = vpn_mode();
+        wg_config_t config;
+        result = mode == VPN_TAILSCALE ? VPN_STARTING : read_profile(mode, &config);
+        if (mode != VPN_OPENVPN && result == VPN_STARTING && !vpn_stopping()) {
+            wifi_hold();
+            result = session(mode == VPN_WIREGUARD ? &config : NULL);
+            wifi_release();
+        }
+        vpn_wipe(&config, sizeof config);
     }
     portENTER_CRITICAL(&lock);
     bool erase = forget;
@@ -186,10 +235,10 @@ static void worker(void *arg)
     vTaskDelete(NULL);
 }
 
-static bool request(bool connect, bool erase)
+static bool request(bool connect, bool erase, vpn_mode_t mode)
 {
     portENTER_CRITICAL(&lock);
-    if (portal || (connect && busy)) {
+    if (portal || (connect && busy) || (erase && busy && selected != VPN_TAILSCALE)) {
         portEXIT_CRITICAL(&lock);
         return false;
     }
@@ -199,14 +248,17 @@ static bool request(bool connect, bool erase)
         return true;
     }
     bool launch = !busy;
-    if (launch)
+    if (launch) {
         forget = false;
+        selected = mode;
+    }
     busy = true;
     stop = !connect;
     forget |= erase;
     current = (vpn_status_t){.state = connect ? VPN_STARTING : VPN_STOPPING};
     portEXIT_CRITICAL(&lock);
-    if (launch && xTaskCreatePinnedToCore(worker, "vpn", 6144, NULL, 3, NULL, 0) != pdPASS) {
+    unsigned stack = mode == VPN_TAILSCALE ? 6144 : 12288;
+    if (launch && xTaskCreatePinnedToCore(worker, "vpn", stack, NULL, 3, NULL, 0) != pdPASS) {
         portENTER_CRITICAL(&lock);
         busy = false;
         current = (vpn_status_t){.state = VPN_NO_MEMORY};
@@ -216,6 +268,11 @@ static bool request(bool connect, bool erase)
     return true;
 }
 
-bool vpn_connect(void) { return request(true, false); }
-bool vpn_disconnect(void) { return request(false, false); }
-bool vpn_forget(void) { return request(false, true); }
+bool vpn_start(vpn_mode_t mode)
+{
+    return (unsigned)mode <= VPN_OPENVPN && request(true, false, mode);
+}
+
+bool vpn_connect(void) { return vpn_start(VPN_TAILSCALE); }
+bool vpn_disconnect(void) { return request(false, false, VPN_TAILSCALE); }
+bool vpn_forget(void) { return request(false, true, VPN_TAILSCALE); }

@@ -61,3 +61,12 @@ substitute(internal, "ML_PEER_UPDATE_QUEUE_DEPTH 400", "ML_PEER_UPDATE_QUEUE_DEP
 substitute(internal, "ML_WG_RX_QUEUE_DEPTH    64", "ML_WG_RX_QUEUE_DEPTH    12")
 substitute(ml / "components/wireguard_lwip/src/wireguard-platform.h",
            "CONFIG_ML_MAX_PEERS > 16", "CONFIG_ML_MAX_PEERS > 0")
+
+# Keep the handshake timestamp floor across reboots on SumiOS's named partition.
+wg_src = ml / "components/wireguard_lwip/src"
+platform = wg_src / "wireguard-platform-esp32.c"
+platform.write_text(platform.read_text().replace("nvs_open(", 'nvs_open_from_partition("settings", '))
+# Discard the temporary decoded key on the task stack as well as the device on shutdown.
+substitute(wg_src / "wireguardif.c",
+           "\treturn result;\n}\n\nvoid wireguardif_peer_init(",
+           "\tcrypto_zero(private_key, sizeof(private_key));\n\treturn result;\n}\n\nvoid wireguardif_peer_init(")

@@ -1,4 +1,4 @@
-# Experimental Tailscale node for Cardputer ADV
+# Experimental VPN for Cardputer ADV
 
 The normal firmware builds offline without MicroLink and reports OS_VPN_UNAVAILABLE.
 For the experimental build, activate ESP-IDF 6.1.1 with Python 3.12 or newer and run
@@ -18,7 +18,61 @@ MicroLink logging, sizes WireGuard for three peers, reduces queues and retains o
 per region. Include the MicroLink, wireguard-lwip, x25519 and cJSON notices from LICENSES
 when distributing binaries.
 
-## Scope and limits
+## Direct WireGuard
+
+Prepare the card locally on a trusted computer. Create a plain text file named
+`/vpn/wg0.conf` (maximum 4096 bytes). Replace the two bracketed placeholders
+with the correct Base64 credentials and use your own server, port and addresses.
+The peer must already accept the Cardputer's public key and tunnel address.
+
+```ini
+[Interface]
+Address = 10.77.0.2/32
+PrivateKey = <device-private-key>
+
+[Peer]
+PublicKey = <server-public-key>
+Endpoint = vpn.example.test:51820
+AllowedIPs = 10.77.0.1/32
+PersistentKeepalive = 25
+```
+
+Open VPN, select WireGuard and connect. A connected state requires session
+keys from an authenticated handshake and a live lwIP interface. It does not
+guarantee that a service behind the peer is reachable. The initial handshake
+times out after 30 seconds. Disconnect before switching modes. Closing the
+app leaves the session running.
+
+* One IPv4 interface and one peer. Optional `PresharedKey` in the peer section.
+  Keys must be 32 bytes encoded as canonical Base64. Keepalive defaults to
+  off and accepts 0–120 seconds. UDP uses an ephemeral source port.
+* Use private RFC 1918 addresses. A single remote /32 is routed as a
+  point-to-point destination. For a connected subnet, use its network address,
+  e.g. `AllowedIPs = 10.77.0.0/24`. Prefixes /16–/31 must contain the local
+  address and match the interface prefix unless the interface uses /32.
+  Overlap with Wi-Fi or the outer endpoint is refused.
+* Endpoint accepts IPv4 or a DNS name resolved through existing Wi-Fi DNS
+  on connect. Reconnect to refresh it. The upstream transport excludes
+  100.64.0.0/10 endpoints. The tunnel MTU is 1280. IPv6, /0, multiple routes,
+  independent remote subnets, profile DNS settings, scripts and other
+  directives are unsupported. The device keeps Wi-Fi as its default route.
+  There is no kill switch. During setup, link loss or disconnection ordinary
+  traffic can leave over Wi-Fi.
+* The card contains plaintext secrets. Never share the file or place copies
+  elsewhere on the card. Only use trusted native code. Runtime buffers are
+  cleared after use, and the VPN service does not copy WireGuard credentials
+  into NVS. A timestamp floor persists for replay protection. Forget applies
+  to Tailscale only. Retire a WireGuard identity by revoking it at the peer
+  and removing the local profile.
+
+## OpenVPN profile check
+
+The OpenVPN option reads `/vpn/client.ovpn` (up to 16384 bytes) locally.
+It checks the structure of a self-contained client profile only. There is
+no OpenVPN tunnel, authentication, DNS lookup or execution of scripts.
+An unsupported result does not certify the profile or its credentials.
+
+## Tailscale scope and limits
 
 * This is a third-party beta client. Only tailnet IPv4 addresses use its lwIP interface
   (100.64.0.0/10). Internet traffic keeps its normal Wi-Fi route. There is no exit node,
@@ -42,13 +96,11 @@ when distributing binaries.
 
 ## Tests
 
-Run the SDK authorization test without a device, identity or network.
+Run the SDK authorization, parser, route and handshake state tests offline.
+These checks do not establish a WireGuard session.
 
 ```sh
-mkdir -p build
-cc -std=c17 -Wall -Wextra -Werror -Icomponents/system/include -Icomponents/vpn/include \
-  -Isdk/include tools/vpn/test_sdk.c components/system/src/vpn.c -o build/test-vpn-sdk
-build/test-vpn-sdk
+sh tools/vpn/test.sh
 ```
 
 For a separately authorized device test, use an isolated test account and a trusted
