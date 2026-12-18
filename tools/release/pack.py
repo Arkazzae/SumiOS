@@ -113,14 +113,14 @@ def licences(path, version):
     """Every licence the files of a release come under, in one text: SumiOS, the parts in
     LICENSES/, and ESP-IDF with the licence files of each component the build used. A component
     takes its own as found near its top, so the list follows ESP-IDF without being kept by hand."""
-    idf = Path(os.environ["IDF_PATH"])
+    idf = Path(os.environ["IDF_PATH"]).resolve()
     parts = [("SumiOS", ROOT, ROOT / "LICENSE")]
     parts += [(p.stem, ROOT, p) for p in sorted((ROOT / "LICENSES").iterdir())]
     parts += [("ESP-IDF", idf, idf / "LICENSE"),
               ("ESP-IDF, its parts from others", idf, idf / "docs" / "en" / "COPYRIGHT.rst")]
     built = json.loads((BUILD / "project_description.json").read_text())
     for name in sorted(n for n in built["build_components"] if n):
-        top = Path(built["build_component_info"][name]["dir"])
+        top = Path(built["build_component_info"][name]["dir"]).resolve()
         if idf not in top.parents:
             continue
         for folder, inner, files in os.walk(top):
@@ -128,6 +128,9 @@ def licences(path, version):
             inner[:] = [] if depth >= 3 else sorted(d for d in inner if d not in NOT_SHIPPED)
             parts += [(name, idf, Path(folder, f)) for f in sorted(files) if
                       LICENCE_FILE.fullmatch(f)]
+    if not any(base == idf and file.relative_to(idf).parts[0] == "components"
+               for _, base, file in parts):
+        sys.exit("no licence file was found in the components of ESP-IDF")
     text = [f"SumiOS {version}: the licences of everything in its files.\n"]
     for title, base, file in parts:
         rule = "=" * 100
