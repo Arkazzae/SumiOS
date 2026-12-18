@@ -39,8 +39,8 @@ void apps_working(void (*working)(const char *id, uint32_t done, uint32_t size))
 /* A look at the folder: the card is read on a task of its own, while the caller goes on, and the
  * shelf is made again from what it found on the caller's task with flash alone, see library_look.
  * Start returns false when a look runs already or there is no memory for one, and calls `done` from
- * the other task once the card is read. Meanwhile nothing else may read the folder: apps_open and
- * a cover from the card wait for the end of the look with apps_look_wait. */
+ * the other task once the card is read. A look and a cover read share the same file handles,
+ * so neither starts while the other is running. */
 bool apps_look_start(void (*done)(void));
 bool apps_looking(void);   /* From the start until apps_look_end. */
 bool apps_look_done(void); /* The card is read: apps_look_end does not wait. */
@@ -55,9 +55,11 @@ bool apps_look_end(bool *changed, bool *again);
  * its index in the catalog. Changes the list when it copies. */
 library_open_t apps_open(int i, int *index);
 
-/* The cover of entry `i`, see library_cover. A cover on the card is read into `room` when it is
- * not NULL, which mounts the card and lets it go again. */
-const uint8_t *apps_cover(int i, uint8_t *room);
+/* Read a cover on the card in the background. Poll from the screen task: true while busy, then
+ * give the cover to `show` if the list still matches, and free it. Drop waits and frees it too. */
+void apps_cover_start(int i, void (*done)(void));
+bool apps_cover_busy(void (*show)(int i, const uint8_t *cover));
+void apps_cover_drop(void);
 
 /* Stores which apps were opened last, if that changed, for room on a later copy from the card.
  * Called after an app closed, so that opening one never waits for flash. */

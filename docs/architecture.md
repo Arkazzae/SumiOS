@@ -82,6 +82,8 @@ Code runs only from flash, so an app in the folder `/apps` on the card is copied
 - Once after an update from a system older than the shelf, if an app lies in the last page: it is copied to free pages first, and the shelf waits until there are some.
 - When which apps were opened last changed: 64 bytes in the settings partition, after the app closes, so that opening an app from flash never waits for it. A copy or a look at the folder stores them as it ends.
 
+**Game covers.** A frame takes covers straight from flash. For a game on the card, the screen shows the icon while a task on core 0 reads the cover into its own buffer. Only one read runs at a time. If the selection moves, only the last choice is read next. The screen copies the result only if the list and the chosen game still match. A folder scan uses the same file handles, so it waits for the read to end.
+
 **Why that is safe.**
 
 - A copy is written as the store writes a download: each 4 KB sector is erased just before it is written, the checksum is compared with what flash then holds, and the first word goes last. A power cut leaves pages without a first word, which count as free. The version in flash stays until the copy is whole.

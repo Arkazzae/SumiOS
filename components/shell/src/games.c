@@ -72,6 +72,23 @@ void games_key(shell_t *sh, os_key_t key, int64_t now)
     }
 }
 
+int shell_cover_wanted(const shell_t *sh)
+{
+    if (sh->over >= 0 || sh->screen != SHELL_LAUNCHER || !sh->group || sh->cover ||
+        sh->cover_of < 0 || !sh->lent || sh->lent_size * 2 < SHELL_COVER_BYTES)
+        return -1;
+    return app_at(sh, chosen(sh)) == sh->cover_of ? sh->cover_of : -1;
+}
+
+void shell_cover_ready(shell_t *sh, int i, const uint8_t *cover)
+{
+    if (i < 0 || i != shell_cover_wanted(sh))
+        return;
+    memcpy(sh->lent, cover, SHELL_COVER_BYTES);
+    sh->cover = (const uint8_t *)sh->lent;
+    redraw(sh);
+}
+
 void games_load(shell_t *sh)
 {
     int app = app_at(sh, chosen(sh));

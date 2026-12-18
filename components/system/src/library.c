@@ -210,29 +210,47 @@ library_app_t library_app(const library_t *l, int i, const char *language)
     return a;
 }
 
+const uint8_t *library_cover(const library_t *l, int i)
+{
+    uint16_t v = l->list[i];
+    if (!(v & FLASH))
+        return NULL;
+    const os_package_t *p = catalog_app(&l->catalog, v & ~FLASH);
+    return catalog_cover_ok(p) ? (const uint8_t *)p + p->cover : NULL;
+}
+
+bool library_cover_file(const library_t *l, int i, library_cover_file_t *file)
+{
+    uint16_t v = l->list[i];
+    if (v & FLASH)
+        return false;
+    const entry_t *e = entry(l, v);
+    size_t n = strlen(e->file);
+    if (n > LIBRARY_NAME_MAX)
+        return false;
+    memcpy(file->name, e->file, n + 1);
+    file->size = e->size;
+    file->crc = e->crc;
+    return true;
+}
+
 /* The header is read again, as the file may have changed since the shelf was made, and then the
  * file up to the cover, as reading goes only forwards. The cover follows the names and the icon,
  * so that is a few hundred bytes. */
-const uint8_t *library_cover(const library_t *l, int i, uint8_t *to)
+bool library_read_cover(const library_t *l, const library_cover_file_t *file, uint8_t *to)
 {
-    uint16_t v = l->list[i];
-    if (v & FLASH) {
-        const os_package_t *p = catalog_app(&l->catalog, v & ~FLASH);
-        return catalog_cover_ok(p) ? (const uint8_t *)p + p->cover : NULL;
-    }
-    const entry_t *e = entry(l, v);
     os_package_t head;
-    if (!to || !l->open(e->file))
-        return NULL;
+    if (!l->open(file->name))
+        return false;
     bool ok = l->read(&head, sizeof head) == sizeof head && head.magic == OS_PACKAGE_MAGIC &&
-              head.size == e->size && head.crc == e->crc && catalog_cover_ok(&head);
+              head.size == file->size && head.crc == file->crc && catalog_cover_ok(&head);
     for (uint32_t at = sizeof head, n; ok && at < head.cover; at += n) {
         n = head.cover - at < OS_COVER_BYTES ? head.cover - at : OS_COVER_BYTES;
         ok = l->read(to, n) == n;
     }
     ok = ok && l->read(to, OS_COVER_BYTES) == OS_COVER_BYTES;
     l->close();
-    return ok ? to : NULL;
+    return ok;
 }
 
 /* --- Reading the folder --- */

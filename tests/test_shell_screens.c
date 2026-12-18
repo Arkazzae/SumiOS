@@ -382,6 +382,23 @@ static void group(void)
     CHECK(sh.group);
     /* Chess, Fishing, Mines, Snake, Tiles and Store; Kafelki, Saper, Snake, Szachy, Wędkowanie. */
     games_moment("games-no-cover", &sh);
+    int waiting = shell_cover_wanted(&sh);
+    CHECK(waiting >= 0);
+    shell_cover_ready(&sh, waiting + 1, fishing_cover);
+    CHECK(!sh.cover);
+    press(&sh, OS_KEY_RIGHT, 0);
+    /* A reply can arrive between the key and the next frame. */
+    shell_cover_ready(&sh, waiting, fishing_cover);
+    CHECK(!sh.cover);
+    press(&sh, OS_KEY_LEFT, 0);
+    shell_cover_ready(&sh, waiting, fishing_cover);
+    CHECK(sh.cover == (const uint8_t *)cover_room);
+    CHECK(!memcmp(cover_room, fishing_cover, SHELL_COVER_BYTES));
+    CHECK_EQ(shell_cover_wanted(&sh), -1);
+    shell_lend(&sh, NULL, 0);
+    shell_cover_ready(&sh, waiting, snake_cover);
+    CHECK_EQ(shell_cover_wanted(&sh), -1);
+    CHECK(!memcmp(cover_room, fishing_cover, SHELL_COVER_BYTES));
     times(&sh, OS_KEY_RIGHT, 5);
     games_moment("games-store", &sh);
     times(&sh, OS_KEY_LEFT, 1);

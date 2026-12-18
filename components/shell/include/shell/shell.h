@@ -301,6 +301,11 @@ size_t shell_wants(const shell_t *sh);
  * drawn. */
 void shell_lend(shell_t *sh, uint16_t *pixels, size_t size);
 
+/* The chosen game still missing its cover, or -1. A cover that arrives later is copied into the
+ * picture memory only while the same game is chosen. */
+int shell_cover_wanted(const shell_t *sh);
+void shell_cover_ready(shell_t *sh, int i, const uint8_t *cover);
+
 /* The shell wants characters from the keys that are arrows too, as an app does with os_typing. */
 bool shell_typing(const shell_t *sh);
 

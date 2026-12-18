@@ -1572,28 +1572,37 @@ static void covers(void)
     put_package("plain.app", "plain", "1.0.0", 3000, 3);
     CHECK(library_refresh(&lib, work));
     CHECK_EQ(library_count(&lib), 3);
-    const uint8_t *flashed = library_cover(&lib, entry_of("flashed"), NULL);
+    library_cover_file_t request, plain;
+    const uint8_t *flashed = library_cover(&lib, entry_of("flashed"));
     CHECK(flashed && flashed == (const uint8_t *)in_flash("flashed") + 160 && cover_of(flashed, 1));
     long opened_before = opens;
-    CHECK(!library_cover(&lib, entry_of("card"), NULL));
+    CHECK(!library_cover_file(&lib, entry_of("flashed"), &request));
+    CHECK(!library_cover(&lib, entry_of("card")));
+    CHECK(library_cover_file(&lib, entry_of("card"), &request));
     CHECK_EQ(opens, opened_before);
-    CHECK(library_cover(&lib, entry_of("card"), room) == room && cover_of(room, 2));
+    CHECK(library_read_cover(&lib, &request, room) && cover_of(room, 2));
     CHECK(!opened);
-    CHECK(!library_cover(&lib, entry_of("plain"), room));
+    CHECK(library_cover_file(&lib, entry_of("plain"), &plain));
+    CHECK(!library_read_cover(&lib, &plain, room));
+    CHECK(!opened);
 
     /* Another file of the same name, not read yet; no card. */
     memset(room, 0, sizeof room);
     put_file("card.app", with_cover("card", 30004, 4), 30004);
-    CHECK(!library_cover(&lib, entry_of("card"), room));
+    CHECK(!library_read_cover(&lib, &request, room));
     CHECK(library_refresh(&lib, work));
-    CHECK(library_cover(&lib, entry_of("card"), room) == room && cover_of(room, 4));
+    /* A delayed read still asks for the original file, even after the shelf changed. */
+    CHECK(!library_read_cover(&lib, &request, room));
+    CHECK(library_cover_file(&lib, entry_of("card"), &request));
+    CHECK(library_read_cover(&lib, &request, room) && cover_of(room, 4));
     card = false;
-    CHECK(!library_cover(&lib, entry_of("card"), room));
+    CHECK(!library_read_cover(&lib, &request, room));
     card = true;
 
     /* Once opened it is in flash, and drawn from there. */
     CHECK_EQ(open_app("card"), LIBRARY_READY);
-    CHECK(library_cover(&lib, entry_of("card"), room) == (const uint8_t *)in_flash("card") + 160);
+    CHECK(!library_cover_file(&lib, entry_of("card"), &request));
+    CHECK(library_cover(&lib, entry_of("card")) == (const uint8_t *)in_flash("card") + 160);
 }
 
 int main(int argc, char **argv)

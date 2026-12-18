@@ -279,7 +279,20 @@ static void work_end(uint8_t *work)
     files_rest();
 }
 
-/* --- A look at the folder on a task of its own --- */
+/* --- Reading the folder or a cover on a task of its own --- */
+
+/* The screen may already have given the picture memory back when the card answers. */
+typedef struct {
+    library_cover_file_t file;
+    int index;
+    uint32_t generation;
+    void (*done)(void);
+    bool ok;
+    uint8_t bytes[OS_COVER_BYTES];
+} cover_t;
+
+static cover_t *cover;
+static atomic_bool cover_done;
 
 /* Its memory, from apps_look_start until apps_look_end; `looked` says that the task is done. */
 static uint8_t *look_work;
@@ -300,14 +313,15 @@ static void look_task(void *unused)
     files_rest();
     look_took = esp_timer_get_time() - look_began;
     look_stack = (unsigned)uxTaskGetStackHighWaterMark(NULL);
+    void (*done)(void) = look_done;
     atomic_store(&looked, true);
-    look_done();
+    done();
     vTaskDelete(NULL);
 }
 
 bool apps_look_start(void (*done)(void))
 {
-    if (!partition || look_work)
+    if (!partition || look_work || cover)
         return false;
     if (!used_read)
         read_used();
@@ -389,7 +403,8 @@ library_open_t apps_open(int i, int *index)
         library.table = (uint16_t)table_count();
         return library_open(&library, i, NULL, index);
     }
-    /* A look in the background reads the folder through the same handles. */
+    /* A read in the background uses the same handles. */
+    apps_cover_drop();
     apps_look_wait();
     int64_t start = esp_timer_get_time();
     copied = 0;
@@ -401,21 +416,60 @@ library_open_t apps_open(int i, int *index)
     return why;
 }
 
-const uint8_t *apps_cover(int i, uint8_t *room)
+static void cover_task(void *arg)
 {
-    const uint8_t *cover = partition ? library_cover(&library, i, NULL) : NULL;
-    if (cover || !room || !partition || library_app(&library, i, "en").flash)
-        return cover;
+    cover_t *job = arg;
+    void (*done)(void) = job->done;
     int64_t start = esp_timer_get_time();
-    apps_lock();
-    cover = library_cover(&library, i, room);
-    close_file();
-    apps_unlock();
-    /* Only the cover's own file closes: an update may be reading the card at the same time. */
+    job->ok = library_read_cover(&library, &job->file, job->bytes);
     files_rest();
-    ESP_LOGI(TAG, "a cover from the card %s in %lld ms", cover ? "read" : "not read",
+    ESP_LOGI(TAG, "a cover from the card %s in %lld ms", job->ok ? "read" : "not read",
              (esp_timer_get_time() - start) / 1000);
-    return cover;
+    atomic_store(&cover_done, true);
+    done();
+    vTaskDelete(NULL);
+}
+
+void apps_cover_start(int i, void (*done)(void))
+{
+    library_cover_file_t file;
+    if (!partition || cover || look_work || !library_cover_file(&library, i, &file))
+        return;
+    cover = heap_caps_malloc(sizeof *cover, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+    if (!cover)
+        return;
+    cover->file = file;
+    cover->index = i;
+    cover->generation = library.generation;
+    cover->done = done;
+    atomic_store(&cover_done, false);
+    if (xTaskCreatePinnedToCore(cover_task, "cover", LOOK_STACK, cover, LOOK_PRIORITY, NULL,
+                                LOOK_CORE) != pdPASS) {
+        heap_caps_free(cover);
+        cover = NULL;
+    }
+}
+
+void apps_cover_drop(void)
+{
+    if (!cover)
+        return;
+    while (!atomic_load(&cover_done))
+        vTaskDelay(1);
+    heap_caps_free(cover);
+    cover = NULL;
+}
+
+bool apps_cover_busy(void (*show)(int i, const uint8_t *cover))
+{
+    if (!cover)
+        return false;
+    if (!atomic_load(&cover_done))
+        return true;
+    if (cover->ok && cover->generation == library.generation)
+        show(cover->index, cover->bytes);
+    apps_cover_drop();
+    return false;
 }
 
 void apps_keep(void)

@@ -124,10 +124,19 @@ static inline int library_count(const library_t *l)
 
 library_app_t library_app(const library_t *l, int i, const char *language);
 
-/* The cover of entry `i`, OS_COVER_BYTES as sdk/package.h has it: where it lies in flash, or read
- * from the card into `to` when the entry is not in flash and `to` is not NULL. NULL when there is
- * none, or the file on the card is not the one the shelf knows. */
-const uint8_t *library_cover(const library_t *l, int i, uint8_t *to);
+/* The cover of entry `i` in flash, or NULL. Never reads the card. */
+const uint8_t *library_cover(const library_t *l, int i);
+
+/* Copy the file's details while the shelf is still the one the user chose from. The card can
+ * then be read on another task without keeping a pointer into the shelf. */
+typedef struct {
+    char name[LIBRARY_NAME_MAX + 1];
+    uint32_t size, crc;
+} library_cover_file_t;
+
+bool library_cover_file(const library_t *l, int i, library_cover_file_t *file);
+/* Reads OS_COVER_BYTES into `to` if the package still matches and has a cover. */
+bool library_read_cover(const library_t *l, const library_cover_file_t *file, uint8_t *to);
 
 /* The entry with this id, or -1. */
 int library_find(const library_t *l, const char *id);

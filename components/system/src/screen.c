@@ -264,7 +264,7 @@ static bool refresh_due; /* The folder is read once no app is open and the store
 static bool copying;     /* An app the user chose is being copied, so the screen shows it. */
 static int64_t copy_drawn, refreshed;
 static atomic_bool card_asked; /* See screen_card. */
-static bool cover_waits;       /* The chosen game's cover was left for after a look. */
+static bool cover_waits;       /* Only the most recent choice needs a read. */
 
 /* No pin says when a card goes in or what was put on it, so the folder is read again when the
  * apps are looked for, once the launcher stands still. Each look mounts the card or tries to, so it
@@ -323,17 +323,31 @@ static void app_of(int i, const char *language, shell_app_t *out)
         (shell_app_t){a.name, a.english, a.icon, a.group == OS_GROUP_GAMES ? SHELL_GAMES : 0, a.id};
 }
 
-/* A cover on the card is read only while the last look found a card, as a look without one
- * waits for the card to answer, and not while an update or the store writes, as the card is
- * theirs then. The game shows its icon instead. Nor while a look reads the folder, which would
- * stop the screen until it is done: the cover is asked for again after the look. */
+/* A frame takes only covers in flash. For the chosen game the icon stands in until a cover
+ * arrives from the card. Small covers alone never start a read. */
 static const uint8_t *cover_of(int i, uint8_t *room)
 {
     _Static_assert((int)SHELL_COVER_BYTES == (int)OS_COVER_BYTES,
                    "the shell takes covers as they are");
-    bool looking = apps_looking();
-    cover_waits |= looking && room;
-    return apps_cover(listed[i], card_seen && card_free() && !looking ? room : NULL);
+    const uint8_t *cover = library_cover(apps_library(), listed[i]);
+    if (room)
+        cover_waits = !cover;
+    return cover;
+}
+
+static void show_cover(int i, const uint8_t *cover)
+{
+    shell_cover_ready(&shell, place_of(i), cover);
+}
+
+static void read_cover(void)
+{
+    if (apps_cover_busy(show_cover) || !cover_waits || apps_looking() || !card_free())
+        return;
+    cover_waits = false;
+    int place = shell_cover_wanted(&shell);
+    if (card_seen && place >= 0)
+        apps_cover_start(listed[place], keyboard_wake);
 }
 
 static uint32_t played_of(int i)
@@ -384,9 +398,8 @@ static void look_end(void)
     refreshed = esp_timer_get_time();
     /* New files left for the next look come after a frame. */
     refresh_due |= again || apps_library()->more;
-    if (changed || card_seen != seen || cover_waits)
+    if (changed || card_seen != seen)
         reshow();
-    cover_waits = false;
 }
 
 /* Why app `name`, `english` in the log, did not open: a library_open_t, or WAIT_FOR_CARD. An app
@@ -439,7 +452,8 @@ static void open_app(int i, int64_t now)
     snprintf(id, sizeof id, "%s", a.id);
     snprintf(name, sizeof name, "%s", a.name);
     snprintf(english, sizeof english, "%s", a.english);
-    /* A look that runs ends first: the app then has the memory, and a copy the folder. */
+    /* A read that runs ends first: the app then has the memory, and a copy the folder. */
+    apps_cover_drop();
     if (apps_looking()) {
         if (card_free()) {
             look_end();
@@ -829,7 +843,7 @@ static void storage(void)
         used += (catalog_app(c, i)->size + OS_APP_PAGE - 1) / OS_APP_PAGE;
     link.flash_free = (int32_t)((c->pages - used) * (OS_APP_PAGE / 1024));
     link.card_free = os_space(&free_kb, &total_kb) ? (int32_t)free_kb : LINK_NO_CARD;
-    files_end();
+    files_rest();
     shell_link(&shell);
 }
 
@@ -932,6 +946,8 @@ static void run(void *config)
         bool calm = app.index < 0 && card_free() && !shell.dialog_open && shell_due(&shell) > now;
         if (calm && apps_look_done())
             look_end();
+        if (app.index < 0)
+            read_cover();
         if (refresh_due && calm && !apps_looking() && apps_look_start(looked))
             refresh_due = false;
         if (link_update(&link)) {
