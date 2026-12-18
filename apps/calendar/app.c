@@ -1664,12 +1664,13 @@ static void strip(const cal_t *c, gfx_surface_t *s)
     text(s, 12, 129, line, OS_FONT_12_BOLD, red, GFX_LEFT, GFX_W - 24);
 }
 
-/* The right end of the first line: what the view is, or how far reading has come. */
+/* The right end of the first line: what the view is, or how far reading has come. `otherwise` may
+ * be `out` itself, which snprintf must not be given as both: glibc empties `out` first. */
 static void corner(const cal_t *c, char *out, size_t size, const char *otherwise)
 {
     if (c->reading != IDLE && c->total > 64 * 1024)
         text_reading(os_language(), out, size, (int)((uint64_t)c->done * 100 / c->total));
-    else
+    else if (otherwise != out)
         snprintf(out, size, "%s", otherwise);
 }
 
