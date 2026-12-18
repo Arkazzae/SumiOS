@@ -32,3 +32,29 @@ jobs:
           case "$TAG" in *-*) trial=--prerelease ;; *) trial= ;; esac
           gh release create "$TAG" --draft $trial --verify-tag --title "SumiOS ${TAG#v}" \
             --notes-file notes.md sumios-* system.json SHA256SUMS
+  sign:
+    # The daily key is a secret of the repository. It is written to a file only for this step.
+    needs: draft
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: release
+          path: build/release
+      - name: Sign the update file and add it to the draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+          KEY: ${{ secrets.SUMIOS_SIGNING_KEY }}
+          SUMIOS_KEY_PASSPHRASE: ${{ secrets.SUMIOS_SIGNING_PASSPHRASE }}
+        run: |
+          python3 -m venv "$RUNNER_TEMP/py" && "$RUNNER_TEMP/py/bin/pip" install --quiet cryptography==48.0.1
+          umask 077
+          trap 'rm -f "$RUNNER_TEMP/daily.pem"' EXIT
+          printf '%s\n' "$KEY" > "$RUNNER_TEMP/daily.pem"
+          "$RUNNER_TEMP/py/bin/python" tools/release/sign.py build/release --key "$RUNNER_TEMP/daily.pem"
+          gh release upload "$TAG" "build/release/sumios-${TAG#v}.update"

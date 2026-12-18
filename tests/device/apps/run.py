@@ -50,8 +50,10 @@ class Console:
     def read(self):
         try:
             self.text += self.line.read(4096).decode("utf-8", "replace")
-        except (serial.SerialException, OSError):
-            # The device restarted and the port went away for a moment.
+        except (serial.SerialException, OSError) as why:
+            # The device restarted and the port went away for a moment. What came meanwhile is
+            # lost, so the log says where.
+            self.text += f"\n[port opened again: {why}]\n"
             self.line.close()
             time.sleep(0.5)
             self.line = serial.Serial(self.port, 115200, timeout=0.1)

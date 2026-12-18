@@ -20,6 +20,7 @@
 #include "ui/picture.h"
 #include "ui/search.h"
 #include "ui/strip.h"
+#include "ui/volume.h"
 
 void gfx_transpose_c(const uint16_t *rows, int n, uint16_t *columns);
 
@@ -337,6 +338,11 @@ static void bench(void *unused)
     scene = (gfx_scene_t){.app = &rgb, .white = white};
     ui_strip_scene(&over_app, &strip_sheet, &strip_picture, &scene);
     measure("stream: app with the strip", NULL, frame, PIXELS, "px");
+    clear_layer();
+    ui_volume(&layer, 62);
+    cut = ui_volume_sheet();
+    scene = (gfx_scene_t){.app = &rgb, .sheet = &cut, .white = white};
+    measure("stream: app with the volume bar", NULL, frame, PIXELS, "px");
     settings();
     scene = (gfx_scene_t){.white = white};
     measure("stream: settings over black", NULL, frame, PIXELS, "px");

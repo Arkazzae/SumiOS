@@ -156,7 +156,7 @@ static size_t describe(char out[UPDATE_TEXT_MAX], const char *version, uint32_t 
                             "{\n  \"format\": 1,\n  \"version\": \"%s\",\n  \"board\": \"" BOARD
                             "\",\n  \"api_min\": 1,\n  \"api_max\": 3,\n  \"size\": %u,\n"
                             "  \"sha256\": \"%s\",\n  \"url\": \"https://github.com/Arkazzae/"
-                            "sumios/releases/download/v%s/sumios-%s.bin\",\n  \"notes\": "
+                            "SumiOS/releases/download/v%s/sumios-%s.bin\",\n  \"notes\": "
                             "[\"Faster launcher\", \"Longer battery life\"]%s\n}\n",
                             version, (unsigned)size, sha, version, version, extra);
 }

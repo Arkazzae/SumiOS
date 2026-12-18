@@ -77,14 +77,46 @@ static inline uint16_t dimmed(uint16_t p, unsigned amount)
     return amount >= 64 ? 0 : gfx_scale565(p, 64 - amount);
 }
 
+/* gfx_scale565 for the two pixels of a word. Every channel of both pixels has 16 bits of room, so
+ * three multiplications serve two pixels instead of four. */
+static inline uint32_t scale_two(uint32_t v, unsigned w)
+{
+    uint32_t blue = (v & 0x001f001f) * w >> 6 & 0x001f001f;
+    uint32_t green = (v >> 5 & 0x003f003f) * w >> 6 & 0x003f003f;
+    uint32_t red = (v >> 11 & 0x001f001f) * w >> 6 & 0x001f001f;
+    return blue | green << 5 | red << 11;
+}
+
 static void dim(uint16_t *p, int count, unsigned amount)
 {
     if (amount >= 64) {
         memset(p, 0, (size_t)count * sizeof *p);
         return;
     }
-    for (int i = 0; i < count; i++)
-        p[i] = gfx_scale565(p[i], 64 - amount);
+    unsigned keep = 64 - amount;
+    if (count > 0 && (uintptr_t)p & 2) {
+        *p = gfx_scale565(*p, keep);
+        p++;
+        count--;
+    }
+    gfx_word_t *two = (gfx_word_t *)(void *)p;
+    for (int i = 0; i < count / 2; i++)
+        two[i] = scale_two(two[i], keep);
+    if (count & 1)
+        p[count - 1] = gfx_scale565(p[count - 1], keep);
+}
+
+static void sheet_edge(const gfx_span_t *s, int y0, int y1, uint16_t *column, unsigned amount)
+{
+    for (int y = y0; y < y1; y++) {
+        unsigned keep = 64 - (coverage(s, y) + 2u) / 4;
+        column[y] = keep ? gfx_scale565(dimmed(column[y], amount), keep) : 0;
+    }
+}
+
+static inline int clamp(int v, int lo, int hi)
+{
+    return v < lo ? lo : v > hi ? hi : v;
 }
 
 /* Where the sheet covers a pixel fully it is black, so the pixel is not dimmed first. */
@@ -92,16 +124,19 @@ static void sheet_column(const gfx_round_t *shape, int x, uint16_t *column, unsi
 {
     gfx_span_t s;
     gfx_round_span(shape, x, &s);
-    int y0 = s.x0 < 0 ? 0 : s.x0 > GFX_H ? GFX_H : s.x0;
-    int y1 = s.x1 < y0 ? y0 : s.x1 > GFX_H ? GFX_H : s.x1;
+    int y0 = clamp(s.x0, 0, GFX_H), y1 = clamp(s.x1, y0, GFX_H);
+    int solid0 = y1, solid1 = y1;
+    if (s.fill == 255) {
+        solid0 = clamp(s.solid0, y0, y1);
+        solid1 = clamp(s.solid1, solid0, y1);
+    }
     if (amount) {
         dim(column, y0, amount);
         dim(column + y1, GFX_H - y1, amount);
     }
-    for (int y = y0; y < y1; y++) {
-        unsigned keep = 64 - (coverage(&s, y) + 2u) / 4;
-        column[y] = keep ? gfx_scale565(dimmed(column[y], amount), keep) : 0;
-    }
+    sheet_edge(&s, y0, solid0, column, amount);
+    memset(column + solid0, 0, (size_t)(solid1 - solid0) * sizeof *column);
+    sheet_edge(&s, solid1, y1, column, amount);
 }
 
 static inline uint16_t white_over(uint16_t p, unsigned level)
@@ -111,8 +146,9 @@ static inline uint16_t white_over(uint16_t p, unsigned level)
 
 /* Eight pixels of the system layer share a word, and most words are empty. Two rows are done at
  * once, so that each store fills two pixels of a column. The row after the last one is left
- * alone or set to black. */
-static void white(const uint8_t *layer, int x, int n, uint16_t *out, bool over_black)
+ * alone or set to black. Most white lies on black, on a sheet or on a screen without an app, and
+ * white over black is one of the sixteen greys. */
+static void white(const uint8_t *layer, int x, int n, uint16_t *out)
 {
     static const uint16_t grey[16] = {
         0x0000, 0x1082, 0x2104, 0x3186, 0x4208, 0x528a, 0x630c, 0x738e,
@@ -129,12 +165,12 @@ static void white(const uint8_t *layer, int x, int n, uint16_t *out, bool over_b
             gfx_word_t *p = (gfx_word_t *)(void *)(out + i * GFX_ROWS + y);
             for (; top | bottom; top >>= 4, bottom >>= 4, p += GFX_ROWS / 2) {
                 unsigned a = top & 15, b = bottom & 15;
-                if (over_black) {
+                uint32_t v = *p;
+                if (!v) {
                     *p = grey[a] | (uint32_t)grey[b] << 16;
                 } else if ((a & b) == 15) {
                     *p = 0xffffffff;
                 } else if (a | b) {
-                    uint32_t v = *p;
                     *p = white_over((uint16_t)v, a) |
                          (uint32_t)white_over((uint16_t)(v >> 16), b) << 16;
                 }
@@ -167,8 +203,8 @@ void gfx_stream(const gfx_scene_t *scene, int x, int n, uint16_t *out)
     } else if (scene->dim && !black) {
         dim(out, n * GFX_ROWS, scene->dim);
     }
-    if (scene->above && pictures(scene->above, 1, x, n, out))
-        black = false;
+    if (scene->above)
+        pictures(scene->above, 1, x, n, out);
     if (scene->white)
-        white(scene->white, x, n, out, black);
+        white(scene->white, x, n, out);
 }

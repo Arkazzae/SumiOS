@@ -11,13 +11,15 @@ read: test.json always, stable.json for a version without a suffix, each with a 
 believes a list only until it expires, 180 days after signing unless --days says otherwise, so
 that nobody can serve it an old one for ever. --renew signs the lists in updates/ again with a new
 time and changes nothing else. It checks each signature with the public key in the source before
-it writes anything. Needs the ESP-IDF environment.
+it writes anything. Needs the Python package `cryptography`, which the ESP-IDF environment has.
+GitHub signs releases and renews the lists itself, see docs/releasing.md.
 """
 
 import argparse
 import getpass
 import hashlib
 import json
+import os
 import re
 import struct
 import sys
@@ -133,8 +135,11 @@ def find(paths):
 
 
 def signer(path):
-    """The private key, its number in the source, and its public key. Asks for the passphrase."""
-    passphrase = getpass.getpass("Passphrase of the key: ").encode()
+    """The private key, its number in the source, and its public key. The passphrase comes from
+    SUMIOS_KEY_PASSPHRASE when it is set, as on GitHub, or is asked for."""
+    passphrase = os.environ.get("SUMIOS_KEY_PASSPHRASE")
+    passphrase = (passphrase if passphrase is not None else
+                  getpass.getpass("Passphrase of the key: ")).encode()
     key = serialization.load_pem_private_key(path.expanduser().read_bytes(), passphrase)
     point = key.public_key().public_bytes(serialization.Encoding.X962,
                                           serialization.PublicFormat.UncompressedPoint)

@@ -43,14 +43,13 @@ typedef struct {
 
     /* The sound task's own. */
     bool seeking, waiting; /* Decoding to find the rate before a seek; waiting for the jump. */
-    uint8_t channels;
     uint16_t have, at;     /* Of `input`. */
     uint16_t frames, done; /* Of `pcm`. */
     uint32_t skip;         /* Bytes of a long tag still to drop from the ring. */
     uint32_t junk;         /* Bytes taken since the last frame that gave samples. */
     player_rate_t rate;
     mp3_t mp3;
-    int16_t pcm[2 * MP3_MAX_SAMPLES];
+    int16_t pcm[MP3_MAX_SAMPLES];
     uint8_t input[SOUND_INPUT];
 } sound_music_t;
 

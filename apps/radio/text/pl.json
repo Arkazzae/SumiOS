@@ -1,0 +1,21 @@
+{
+  "language": "Polski",
+  "position": "{{at, number}} z {{count, number}}",
+  "connecting": "Łączę…",
+  "on_air": "Na antenie",
+  "paused": "Zatrzymane",
+  "lost": "Zerwane połączenie, ponawiam",
+  "no_wifi": "Sprawdź Wi-Fi w Ustawieniach",
+  "no_connection": "Brak połączenia",
+  "refused": "Stacja nie odpowiada",
+  "not_mp3": "Stacja nie nadaje w MP3",
+  "no_memory": "Za mało pamięci, by grać",
+  "no_card": "Brak karty, stacje startowe",
+  "not_saved": "Karta nie przyjęła listy",
+  "first_one": "Tylko pierwsza stacja",
+  "first_few": "Tylko {{count}} pierwsze stacje",
+  "first_many": "Tylko {{count}} pierwszych stacji",
+  "no_stations": "Brak stacji",
+  "unreadable": "Nie da się odczytać listy",
+  "add_them": "Dodaj je do pliku"
+}

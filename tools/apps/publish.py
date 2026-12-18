@@ -35,7 +35,7 @@ NAME = "SumiOS"
 # The file name of the index and the repository of the official source. Every path and address
 # below is made from these two.
 INDEX = "sumios.json"
-REPOSITORY = "Arkazzae/sumios"
+REPOSITORY = "Arkazzae/SumiOS"
 ADDRESS = f"https://raw.githubusercontent.com/{REPOSITORY}/HEAD/{INDEX}"  # What devices read.
 FORMAT = 1
 VERSION = re.compile(r"\d+\.\d+\.\d+(-[0-9A-Za-z.]+)?")

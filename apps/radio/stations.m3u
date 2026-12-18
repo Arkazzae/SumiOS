@@ -1,0 +1,35 @@
+#EXTM3U
+# The stations of Radio, in the order of the dial. At most 32.
+# To add one, write a line #EXTINF:-1,Name and its address under it.
+#EXTINF:-1,RMF FM
+http://rs101-krk.rmfstream.pl/rmf_fm
+#EXTINF:-1,Radio ZET
+http://zt.cdn.eurozet.pl/zet-old.mp3
+#EXTINF:-1,Radio Eska
+http://ic1.smcdn.pl/2380-1.mp3
+#EXTINF:-1,VOX FM
+http://ic1.smcdn.pl/3990-1.mp3
+#EXTINF:-1,Antyradio
+http://an.cdn.eurozet.pl/ant-web.mp3
+#EXTINF:-1,Radio 357
+http://stream.rcs.revma.com/an1ugyygzk8uv
+#EXTINF:-1,Radio Nowy Świat
+http://stream.rcs.revma.com/ypqt40u0x1zuv
+#EXTINF:-1,Złote Przeboje
+http://radiostream.pl/tuba8904-1.mp3
+#EXTINF:-1,Heart
+http://media-ice.musicradio.com/HeartUKMP3
+#EXTINF:-1,Capital
+http://media-ice.musicradio.com/CapitalMP3
+#EXTINF:-1,Heart 80s
+http://media-ice.musicradio.com/Heart80sMP3
+#EXTINF:-1,Radio X
+http://media-ice.musicradio.com/RadioXUKMP3
+#EXTINF:-1,Classic FM
+http://media-ice.musicradio.com/ClassicFMMP3
+#EXTINF:-1,LBC
+http://media-ice.musicradio.com/LBCUKMP3Low
+#EXTINF:-1,BBC World Service
+http://stream.live.vc.bbcmedia.co.uk/bbc_world_service
+#EXTINF:-1,KEXP
+http://kexp-mp3-128.streamguys1.com/kexp128.mp3

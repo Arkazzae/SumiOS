@@ -187,7 +187,7 @@ int mp3_decode(mp3_t *m, const uint8_t *in, size_t size, bool end, int16_t *pcm,
         return 0;
     if (!m->header)
         m->stored = 0;
-    else if ((h ^ m->header) & SAME_STREAM || f.channels != m->channels)
+    else if ((h ^ m->header) & SAME_STREAM)
         reset(m);
     /* What the Info frame said is about another stream. */
     if (m->rate && m->rate != rate_of(f.rate))
@@ -195,11 +195,10 @@ int mp3_decode(mp3_t *m, const uint8_t *in, size_t size, bool end, int16_t *pcm,
     m->header = h;
     m->rate = rate_of(f.rate);
     m->kbps = (uint16_t)kbps_of(h);
-    m->channels = f.channels;
 
     int n = samples_of(&f);
     if (!mp3_layer3(m, &f, in, pcm)) {
-        memset(pcm, 0, (size_t)n * f.channels * sizeof *pcm);
+        memset(pcm, 0, (size_t)n * sizeof *pcm);
         memset(m->overlap, 0, sizeof m->overlap);
         memset(m->v, 0, sizeof m->v);
     }
@@ -209,7 +208,7 @@ int mp3_decode(mp3_t *m, const uint8_t *in, size_t size, bool end, int16_t *pcm,
     if (m->left != UINT32_MAX)
         m->left -= give;
     if (skip && give)
-        memmove(pcm, pcm + skip * f.channels, give * f.channels * sizeof *pcm);
+        memmove(pcm, pcm + skip, give * sizeof *pcm);
     return (int)give;
 }
 

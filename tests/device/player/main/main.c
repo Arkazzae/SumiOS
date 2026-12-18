@@ -188,7 +188,7 @@ typedef struct {
 static void bench_task(void *arg)
 {
     static mp3_t m;
-    static int16_t pcm[2 * MP3_MAX_SAMPLES];
+    static int16_t pcm[MP3_MAX_SAMPLES];
     bench_job_t *job = arg;
     job->result = (bench_t){0};
     for (int r = 0; r < job->rounds; r++) {

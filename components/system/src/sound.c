@@ -186,7 +186,6 @@ static int decode(sound_music_t *m)
                 atomic_store(&m->length, length_of(&m->mp3, m->size));
             if (m->rate.rate != m->mp3.rate)
                 player_rate_start(&m->rate, m->mp3.rate);
-            m->channels = m->mp3.channels;
             m->frames = (uint16_t)n;
             m->done = 0;
             m->junk = 0;
@@ -226,9 +225,8 @@ static size_t fill(sound_music_t *m, int16_t *out, size_t n, bool sounds)
     while (made < n && !m->waiting && !m->seeking) {
         if (m->done < m->frames) {
             size_t got;
-            m->done += (uint16_t)player_resample(&m->rate, m->pcm + m->done * m->channels,
-                                                 m->frames - m->done, m->channels, out + made,
-                                                 n - made, &got);
+            m->done += (uint16_t)player_resample(&m->rate, m->pcm + m->done, m->frames - m->done,
+                                                 out + made, n - made, &got);
             made += got;
         } else {
             int r = decode(m);

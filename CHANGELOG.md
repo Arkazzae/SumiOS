@@ -4,9 +4,22 @@ What changed, for people who use SumiOS. Version numbers are explained in [docs/
 
 ## Unreleased
 
+Radio, a calendar, a reader, a home screen that shows what runs, and updates without a cable. Coming from 0.1.0-alpha.2, install the full image over USB once more, because the system needs more room: settings start over, and the microSD card is left alone. From this version on, updates come from the card or over Wi-Fi.
+
+### Added
+
+- Radio: stations from the internet on a dial of covers. The list is `radio/stations.m3u` on the card, made once when it is missing, and yours to change. The sound goes on after the app closes.
+- Calendar: an event typed in one line, in Polish or English, such as "jutro 9 dentysta" or "every tuesday 18:30 swim". It keeps them in `calendar/calendar.ics` on the card, which other calendars open.
+- Reader: books in EPUB and TXT from the card, with their covers and contents, each opening where you stopped.
+- Home shows what plays and the cards that apps leave there, such as a running timer. A short press of G0 shows the same over an app, and the volume keys work on home and over an app.
+- Seven clock faces, chosen in Settings.
+- Settings, Update: looks for a newer version online or on the card, and installs it only when you say so. A version that does not start well is replaced by the one before.
+
 ### Changed
 
-- The system is now called SumiOS. Apps include `sumios.h` and use `SUMIOS_API`, and the repository is [github.com/Arkazzae/sumios](https://github.com/Arkazzae/sumios).
+- The system is now called SumiOS. Apps include `sumios.h` and use `SUMIOS_API`, and the repository is [github.com/Arkazzae/SumiOS](https://github.com/Arkazzae/SumiOS).
+- The radio takes half as much of the processor, and loud stereo songs distort less.
+- Dialogs, the strip and the volume bar take less time to draw over an app.
 
 ## 0.1.0-alpha.2 (2026-12-17)
 
@@ -42,4 +55,4 @@ The first version to install, for people who want to break it. It speaks English
 - Six apps: Calculator, Clock, Files, Level, Notes and Snake. Files and Notes work with a microSD card.
 - An app that stops answering for 3 seconds can be closed, and after an app crashes the device starts again and offers to reopen it.
 - `make sim APP=<name>` shows an app in the browser and runs the new version a moment after every save.
-- The system screens are ready for other languages, with Polish first. Another language is one file, see [translating](https://github.com/Arkazzae/cardos/blob/main/docs/translating.md).
+- The system screens are ready for other languages, with Polish first. Another language is one file, see [translating](https://github.com/Arkazzae/SumiOS/blob/main/docs/translating.md).

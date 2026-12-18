@@ -1,0 +1,20 @@
+{
+  "language": "English",
+  "read": "Read",
+  "read_on": "Read on",
+  "contents": "Contents",
+  "chapters_one": "{{count}} chapter",
+  "chapters_other": "{{count}} chapters",
+  "chapter_of": "Chapter {{at, number}} of {{all, number}}",
+  "preparing": "Preparing the book",
+  "no_books": "No books yet",
+  "put_books": "Put EPUB or TXT files in the books folder on the card.",
+  "no_card": "No card",
+  "put_card": "Insert a card with a books folder.",
+  "card_full": "The card is full",
+  "free_space": "Free some space on the card.",
+  "broken": "This file cannot be read",
+  "locked": "Locked by the shop",
+  "no_contents": "This book has no list of chapters.",
+  "incomplete": "Some parts of this book could not be read."
+}

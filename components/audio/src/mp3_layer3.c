@@ -489,19 +489,49 @@ static void antialias(int32_t *x, int n)
     }
 }
 
-/* Spectrum to subband samples. Subbands from `n` on hold no values. */
-static void hybrid(int32_t *x, int32_t *overlap, const granule_t *g, int n)
+/* Alias reduction, and how many subbands hold values after it. */
+static int unalias(int32_t *x, const granule_t *g, int n)
 {
-    for (int sb = 0; sb < 32; sb++, x += 18, overlap += 18) {
-        bool long_block = g->type != 2 || (g->mixed && sb < 2);
-        if (sb >= n) {
+    if (g->type != 2) {
+        antialias(x, min(n, 31));
+        return min(n + 1, 32);
+    }
+    if (g->mixed) {
+        antialias(x, 1);
+        return max(n, 2);
+    }
+    return n;
+}
+
+static void imdct(int32_t *x, int32_t *overlap, const granule_t *g, int sb)
+{
+    if (g->type == 2 && !(g->mixed && sb < 2)) {
+        mp3_imdct12(x, overlap);
+        return;
+    }
+    int window = g->mixed ? 0 : g->type == 3 ? 2 : g->type;
+    mp3_imdct36(x, overlap, mp3_imdct_window + 36 * window);
+}
+
+/* Spectrum to subband samples, in xr[0]. Subbands from `n` on hold no values. With `n1`, xr[1]
+ * has blocks of other types and its subband samples are added, its overlap through the stack. */
+static void hybrid(mp3_t *m, const granule_t *g, int n, int n1)
+{
+    int32_t *x = m->xr[0], *y = m->xr[1], *overlap = m->overlap;
+    for (int sb = 0; sb < 32; sb++, x += 18, y += 18, overlap += 18) {
+        if (sb < n) {
+            imdct(x, overlap, g, sb);
+        } else {
             memcpy(x, overlap, 18 * sizeof *x);
             memset(overlap, 0, 18 * sizeof *overlap);
-        } else if (!long_block) {
-            mp3_imdct12(x, overlap);
-        } else {
-            int window = g->mixed ? 0 : g->type == 3 ? 2 : g->type;
-            mp3_imdct36(x, overlap, mp3_imdct_window + 36 * window);
+        }
+        if (sb < n1) {
+            int32_t tail[18] = {0};
+            imdct(y, tail, g + 1, sb);
+            for (int i = 0; i < 18; i++) {
+                x[i] += y[i];
+                overlap[i] += tail[i];
+            }
         }
         /* Every other sample of the odd subbands is inverted, ISO/IEC 11172-3 2.4.3.4.10.4. */
         for (int t = 1; t < 18 && sb & 1; t += 2)
@@ -509,9 +539,9 @@ static void hybrid(int32_t *x, int32_t *overlap, const granule_t *g, int n)
     }
 }
 
-static int synthesis(mp3_t *m, int ch, int16_t *pcm, int stride)
+static void synthesis(mp3_t *m, int16_t *pcm)
 {
-    int32_t *v = m->v[ch][0];
+    int32_t *v = m->v[0];
     int slot = m->slot;
     for (int t = 0; t < 18; t++) {
         if (!slot) {
@@ -520,10 +550,10 @@ static int synthesis(mp3_t *m, int ch, int16_t *pcm, int stride)
             slot = MP3_SLOTS - 15;
         }
         slot--;
-        mp3_dct32(v, slot, m->xr[ch] + t);
-        mp3_window(pcm + 32 * stride * t, stride, v, slot);
+        mp3_dct32(v, slot, m->xr[0] + t);
+        mp3_window(pcm + 32 * t, v, slot);
     }
-    return slot;
+    m->slot = (uint8_t)slot;
 }
 
 typedef struct {
@@ -539,49 +569,66 @@ static void gather(uint8_t *to, const main_t *data, int from, int n)
     memcpy(to + a, data->frame + from + a - data->nres, (size_t)(n - a));
 }
 
+/* Reads the scale factors of a channel, and its spectrum into `xr` unless that is NULL. Returns
+ * the subbands that hold values. */
+static int channel(mp3_t *m, const mp3_frame_t *f, granule_t *g, int ch, int scfsi, bool ms,
+                   bool is, const main_t *data, int *pos, int32_t *xr, uint8_t *nonzero,
+                   uint8_t *limit)
+{
+    /* The bits of the channel, copied together from the reservoir and the frame. */
+    int from = *pos >> 3, size = ((*pos + g->part23 + 7) >> 3) - from, end = g->part23 + (*pos & 7);
+    bits_t b;
+    gather(m->bits, data, from, size);
+    bits_init(&b, m->bits, size, *pos & 7);
+    *pos += g->part23;
+    if (f->version)
+        scalefactors2(&b, g, ch == 1 && is, m->scf[ch], limit);
+    else
+        scalefactors1(&b, g, scfsi, m->scf[ch]);
+    return xr ? spectrum(&b, end, f, g, m->scf[ch], ms, xr, nonzero) : 0;
+}
+
+/* One granule of (L + R) / 2 for stereo. Middle/side with the same blocks in both channels is the
+ * middle channel alone. Otherwise both are decoded, and with the same blocks their spectra are
+ * averaged. With different ones each half goes through its own IMDCT. */
 static void granule(mp3_t *m, const mp3_frame_t *f, granule_t *g, int gr, const uint8_t *scfsi,
                     const main_t *data, int *pos, int16_t *pcm)
 {
     bool joint = f->mode == 1 && f->channels == 2;
     bool ms = joint && f->mode_ext & 2, is = joint && f->mode_ext & 1;
+    bool apart = f->channels == 2 && (g[0].type != g[1].type || g[0].mixed != g[1].mixed);
     uint8_t nonzero[39], limit[39];
-    int top[2];
+    int32_t *l = m->xr[0], *r = m->xr[1];
+    int n = channel(m, f, g, 0, gr ? scfsi[0] : 0, ms, is, data, pos, l, nonzero, limit), n1 = 0;
 
-    for (int ch = 0; ch < f->channels; ch++) {
-        /* The bits of the channel, copied together from the reservoir and the frame. */
-        int from = *pos >> 3, size = ((*pos + g[ch].part23 + 7) >> 3) - from, end = g[ch].part23;
-        bits_t b;
-        gather(m->bits, data, from, size);
-        bits_init(&b, m->bits, size, *pos & 7);
-        end += *pos & 7;
-        if (f->version)
-            scalefactors2(&b, &g[ch], ch == 1 && is, m->scf[ch], limit);
+    if (ms && !is && !apart) {
+        /* Granule 1 of MPEG-1 may reuse the scale factors of the side channel. */
+        if (!gr && scfsi[1])
+            channel(m, f, g + 1, 1, 0, ms, is, data, pos, NULL, nonzero, limit);
         else
-            scalefactors1(&b, &g[ch], gr ? scfsi[ch] : 0, m->scf[ch]);
-        top[ch] = spectrum(&b, end, f, &g[ch], m->scf[ch], ms, m->xr[ch], nonzero);
-        *pos += g[ch].part23;
-    }
-    if (ms || is) {
-        if (!f->version)
-            memset(limit, 7, sizeof limit);
-        stereo(m, f, &g[1], nonzero, limit);
-        top[0] = top[1] = max(top[0], top[1]);
-    }
-    for (int ch = 0; ch < f->channels; ch++) {
-        int n = top[ch];
-        if (g[ch].type != 2) {
-            antialias(m->xr[ch], min(n, 31));
-            n = min(n + 1, 32);
-        } else if (g[ch].mixed) {
-            antialias(m->xr[ch], 1);
-            n = max(n, 2);
+            *pos += g[1].part23;
+    } else if (f->channels == 2) {
+        n1 = channel(m, f, g + 1, 1, gr ? scfsi[1] : 0, ms, is, data, pos, r, nonzero, limit);
+        if (ms || is) {
+            if (!f->version)
+                memset(limit, 7, sizeof limit);
+            stereo(m, f, &g[1], nonzero, limit);
         }
-        hybrid(m->xr[ch], m->overlap[ch], &g[ch], n);
+        n = n1 = max(n, n1);
+        if (apart) {
+            for (int i = 0; i < 18 * n; i++) {
+                l[i] >>= 1;
+                r[i] >>= 1;
+            }
+            n1 = unalias(r, &g[1], n1);
+        } else {
+            for (int i = 0; i < 18 * n; i++)
+                l[i] = (l[i] + r[i]) >> 1;
+            n1 = 0;
+        }
     }
-    int slot = m->slot;
-    for (int ch = 0; ch < f->channels; ch++)
-        slot = synthesis(m, ch, pcm + ch, f->channels);
-    m->slot = (uint8_t)slot;
+    hybrid(m, g, unalias(l, g, n), n1);
+    synthesis(m, pcm);
 }
 
 bool mp3_layer3(mp3_t *m, const mp3_frame_t *f, const uint8_t *frame, int16_t *pcm)
@@ -604,7 +651,7 @@ bool mp3_layer3(mp3_t *m, const mp3_frame_t *f, const uint8_t *frame, int16_t *p
         ok = bits <= 8 * (begin + n);
         main_t data = {m->reservoir + m->stored - begin, p + side, begin};
         for (int i = 0; i < (lsf ? 1 : 2) && ok; i++)
-            granule(m, f, gr[i], i, scfsi, &data, &pos, pcm + 576 * f->channels * i);
+            granule(m, f, gr[i], i, scfsi, &data, &pos, pcm + 576 * i);
     }
 
     /* Keep the end of the main data for the frames that follow. */

@@ -1,5 +1,7 @@
 #include "player/resample.h"
 
+#include <string.h>
+
 /* Each row is normalised to sum to 16384 after rounding, the largest tap taking the difference,
  * so that silence and a constant come out unchanged. The test computes them again. */
 const int16_t player_taps[PLAYER_PHASES + 1][PLAYER_TAPS] = {
@@ -82,35 +84,29 @@ static inline int16_t clamp(int32_t v)
     return (int16_t)(v < 32767 ? v : 32767);
 }
 
-static inline int mono(const int16_t *in, size_t i, unsigned channels)
-{
-    return channels == 2 ? (in[2 * i] + in[2 * i + 1]) >> 1 : in[i];
-}
-
 /* frac * 64 / 44100, rounded, without a division: frac * 48696 stays below 2^32. */
 static inline const int16_t *phase(uint32_t frac)
 {
     return player_taps[(frac * 48696u + (1u << 24)) >> 25];
 }
 
-size_t player_resample(player_rate_t *r, const int16_t *in, size_t frames, unsigned channels,
-                       int16_t *out, size_t room, size_t *made)
+size_t player_resample(player_rate_t *r, const int16_t *in, size_t count, int16_t *out, size_t room,
+                       size_t *made)
 {
     size_t used = 0, n = 0;
     if (r->rate == PLAYER_RATE) {
-        n = frames < room ? frames : room;
-        for (size_t i = 0; i < n; i++)
-            out[i] = (int16_t)mono(in, i, channels);
+        n = count < room ? count : room;
+        memcpy(out, in, n * sizeof *out);
         *made = n;
         return n;
     }
     uint32_t frac = r->frac, at = r->at;
     for (;;) {
         for (; frac >= PLAYER_RATE; frac -= PLAYER_RATE) {
-            if (used == frames)
+            if (used == count)
                 goto done;
             at = (at + 1) & (PLAYER_TAPS - 1);
-            r->window[at] = r->window[at + PLAYER_TAPS] = (int16_t)mono(in, used++, channels);
+            r->window[at] = r->window[at + PLAYER_TAPS] = in[used++];
         }
         if (n == room)
             break;

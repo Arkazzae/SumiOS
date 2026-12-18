@@ -1,0 +1,8 @@
+{
+  "id": "radio",
+  "name": "Radio",
+  "names": {"pl": "Radio"},
+  "version": "1.0.0",
+  "summary": "Stations from the internet on a dial of covers",
+  "icon": "radio.svg"
+}
