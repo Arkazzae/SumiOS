@@ -202,9 +202,21 @@ Store is the tile before Settings. It needs Wi-Fi, and says so with a way to Set
 
 ## Packages
 
-A package is one `.app` file with the code, the launcher icon, the name and its translations, and the group. The header, the names and the icon take at most the first 4 KB. The code is ready to run from flash as it is, see [architecture.md](architecture.md#running-installed-apps). The store installs it over Wi-Fi. Copying it to the microSD card and opening it in Files does the same, so the store is never required.
+A package is one `.app` file with the code, the launcher icon, the name and its translations, and the group. The header, the names and the icon take at most the first 4 KB. The code is ready to run from flash as it is, see [architecture.md](architecture.md#running-installed-apps). The store installs it over Wi-Fi. Copying it to the `apps` folder on the microSD card works too, see below, so the store is never required.
 
 The system checks the size and the checksum before it installs anything, and an interrupted download leaves the installed version alone.
+
+## Apps on the card
+
+Put `.app` files in the folder `apps` at the root of the microSD card. The launcher, search and the Games tile list them with the installed apps, in your language when the app has it. The first time one opens, the system copies it to flash and shows how far it is. After that it opens at once, like an installed app, also without the card.
+
+- The partition has 44 pages of 64 KB for apps. When it is full, an app copied earlier makes room if its exact file is still on the card, the one opened longest ago first. An app from the store, or one whose file is gone or changed, never goes this way. When nothing can make room, the app says so, and removing one in the store helps.
+- A newer version on the card, or another build of the same version, replaces the copy the next time the app opens.
+- Without the card, the apps copied earlier still open. The others say they need the card.
+- Subfolders and files whose names do not end in `.app` are left alone. The launcher shows up to 200 apps.
+- Apps on the card never open while the store installs one: wait until it is done.
+
+**The shelf.** The last page of the partition holds what the launcher needs of each app on the card: its name and translations, icon, group and version. The launcher reads it straight from flash, so it never waits for the card, and it stays when the card is out. The system reads the folder after it starts, and when you open the launcher or search, at most once a minute while a card is in.
 
 ## Trust
 

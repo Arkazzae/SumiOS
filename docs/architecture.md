@@ -34,7 +34,7 @@ The system contains the launcher, search, settings and the store. Everything els
 - An app owns the screen and may use any colour. System dialogs appear on a separate layer above it.
 - Work that has to outlive the app, such as music playback, belongs to a system service.
 - An app can leave a live card on the home screen. It is plain data: a picture, two lines, one or two hues, and a start and end time. The system draws it and counts the time, so a timer or a rain warning needs no running app. The card disappears at its end time.
-- Opening an app never writes to flash and never restarts the device.
+- Opening an app never restarts the device. Opening one in flash writes nothing. One that is only on the card is copied to flash first, see [Apps on the card](#apps-on-the-card).
 
 App code runs in its own task below input in priority, so a stuck app cannot block the keyboard. Holding G0 always gets back to the launcher. If the app does not respond, the system offers to close it, and if it stays stuck inside the system for another 5 s the device restarts to get there.
 
@@ -44,7 +44,7 @@ The device has no extra RAM. Espressif's figures minus the display leave 90 KB w
 
 **Every app is built for the same fixed addresses.** Only one app is open at a time, so they can all use one window for code and constants.
 
-1. Opening an app maps its flash pages into the code window. Nothing is copied and nothing is written to flash.
+1. Opening an app maps its flash pages into the code window. An app in flash is not copied, and nothing is written.
 2. Its stack and the memory for its state are allocated when it opens and returned when it closes.
 3. Calls into the system go through one table of functions. Where it is is written at a fixed address, so a system update can move everything else.
 
@@ -70,6 +70,24 @@ The test is [`tests/device/window`](../tests/device/window). Three rules follow 
 - An app's memory is one block: its 65,280-byte screen layer, a 12 KB stack, 2 KB for values it saves and what it asks for. If that does not fit, a dialog says how much is missing. The block lies at the far end of the free memory: the few bytes the system allocates and keeps while an app is open would otherwise pile up behind it and cut the free memory in two. Saved values go to the settings partition when the app has been quiet for 100 ms, and when it closes.
 - `open`, `key` and `draw` may take 3 s, `close` 1 s. Then a dialog offers to wait or to close the app. An app that crashes restarts the device, and the system offers to reopen it. Which app was open survives the restart in RTC memory, with a checksum.
 - `os_card` copies the card for the screen task, which takes it between calls. A picture stays only if it is a constant of the app, read in the view of its package. Home keeps four cards and the list that plays, newest first, and forgets them on a restart. Their pictures are drawn into memory that the screen task allocates only while they show: 38,400 bytes on home, 20,744 with the strip over an app.
+
+## Apps on the card
+
+Code runs only from flash, so an app in the folder `/apps` on the card is copied into the apps partition when it opens, and runs from there like an installed one. [`components/system/src/library.c`](../components/system/src/library.c) decides what is copied and what makes room, and is tested on a computer with a model of flash and the card. [apps.md](apps.md#apps-on-the-card) says what the user sees.
+
+**When flash is written.** Only by the screen task, while no app is open and the store is not downloading, and only at these times:
+
+- Opening an app that is only on the card, or whose file there is a newer version or another build of the one in flash. The package goes into free pages, or into pages of apps that make room.
+- Reading the folder, when it changed since the last look: the shelf in the last page is made again. The folder is read after the first frame at start, and when the launcher or search opens: always while no card was there, otherwise at most once a minute. Only new and changed files are read, known by their name, size and time.
+- Once after an update from a system older than the shelf, if an app lies in the last page: it is copied to free pages first, and the shelf waits until there are some.
+- After an app closes, if which apps were opened last changed: 64 bytes in the settings partition. Opening never waits for it.
+
+**Why that is safe.**
+
+- A copy is written as the store writes a download: each 4 KB sector is erased just before it is written, the checksum is compared with what flash then holds, and the first word goes last. A power cut leaves pages without a first word, which count as free. The version in flash stays until the copy is whole.
+- A file with a package's first word at a later page boundary is refused, so a cut copy never leaves a package that is found inside it.
+- Only an app whose exact package is on the card may make room, the one opened longest ago first. Just before it goes, its file is read again and the checksum compared with flash: a file replaced by another of the same size and time does not count. Anything else, such as an app from the store, stays.
+- A shelf that was cut off or damaged counts as empty and is made again from the folder.
 
 ## Memory
 

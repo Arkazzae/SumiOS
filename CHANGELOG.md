@@ -7,6 +7,7 @@ What changed, for people who use SumiOS. Version numbers are explained in [docs/
 ### Added
 
 - Portal, in Settings: the device's screen, keys and memory card in a browser at [sumi.local](http://sumi.local) or its address on the home network, after pairing with a code shown on the device. It stays off until it is turned on. The `sumi` command does the same from a terminal. See [docs/portal.md](docs/portal.md).
+- Apps on the microSD card: put `.app` files in the folder `apps` on the card, and they appear in the launcher, search and Games. The first open copies an app to flash, with its progress on the screen. Then it opens at once, also without the card. [How](docs/apps.md#apps-on-the-card)
 
 ### Changed
 
@@ -16,6 +17,7 @@ What changed, for people who use SumiOS. Version numbers are explained in [docs/
 - Every question that deletes or forgets something starts on the answer that keeps it, so Enter right away changes nothing: removing an app or a city in the world clock, forgetting a network or a device, and deleting a note, a file or folder, a drawing, a code or a calendar event. Erase everything also wants Erase pressed twice within 3 seconds.
 - The radio's decoder takes about 40 % less of the processor, with the same sound to the sample.
 - Dialogs, the strip and the volume bar over an app draw up to seven times faster.
+- Opening an app from the card writes it to flash, and flash that is full makes room with an app whose exact file is still on the card. Apps from the store are never removed this way.
 
 ### Not tried on a device yet
 
