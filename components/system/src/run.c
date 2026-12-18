@@ -6,8 +6,10 @@
 #include "esp_attr.h"
 #include "esp_heap_caps.h"
 #include "esp_task_wdt.h"
+#include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
+#include "nvs.h"
 #include "system/apps.h"
 #include "system/services.h"
 #include "system/slots.h"
@@ -40,6 +42,9 @@ static struct {
     bool used, done;
     volatile bool typing, stopping;
     volatile uint32_t held;
+    bool game;          /* Its time is counted, from run_start to run_end. */
+    int64_t started_at; /* In microseconds of esp_timer. */
+    char id[16];
 } run = {.done = true};
 static StaticTask_t tcb;
 
@@ -131,6 +136,9 @@ run_start_t run_start(int i)
     run.held = 0;
     run.done = true;
     memcpy(open_app.id, p->id, sizeof open_app.id);
+    memcpy(run.id, p->id, sizeof run.id);
+    run.game = os_package_group(p) == OS_GROUP_GAMES;
+    run.started_at = esp_timer_get_time();
     open_app.check = check();
     run.task =
         xTaskCreateStaticPinnedToCore(runner, "app", STACK, NULL, PRIORITY,
@@ -214,6 +222,36 @@ static void take_task(void)
     vTaskDelete(run.task);
 }
 
+/* The time played, in seconds by the id of each game, in the settings partition. */
+uint32_t run_played(const char *id)
+{
+    nvs_handle_t store;
+    uint32_t seconds = 0;
+    if (nvs_open_from_partition("settings", "played", NVS_READONLY, &store) != ESP_OK)
+        return 0;
+    if (nvs_get_u32(store, id, &seconds) != ESP_OK)
+        seconds = 0;
+    nvs_close(store);
+    return seconds;
+}
+
+/* Once, when the game has closed, so that playing never waits for flash. */
+static void count_played(void)
+{
+    nvs_handle_t store;
+    uint32_t seconds = (uint32_t)((esp_timer_get_time() - run.started_at + 500000) / 1000000);
+    if (!run.game || !seconds ||
+        nvs_open_from_partition("settings", "played", NVS_READWRITE, &store) != ESP_OK)
+        return;
+    uint32_t before = 0;
+    if (nvs_get_u32(store, run.id, &before) != ESP_OK)
+        before = 0;
+    uint32_t total = before + seconds < before ? UINT32_MAX : before + seconds;
+    if (nvs_set_u32(store, run.id, total) == ESP_OK)
+        nvs_commit(store);
+    nvs_close(store);
+}
+
 void run_end(void)
 {
     take_task();
@@ -225,6 +263,7 @@ void run_end(void)
     tone_end();
     tilt_end();
     open_app.check = 0;
+    count_played();
 }
 
 bool run_crashed(char id[16])

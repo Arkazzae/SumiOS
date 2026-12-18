@@ -11,7 +11,6 @@
 #include "board/button.h"
 #include "board/keyboard.h"
 #include "board/panel.h"
-#include "sumios/files.h"
 #include "esp_heap_caps.h"
 #include "esp_log.h"
 #include "esp_system.h"
@@ -321,6 +320,20 @@ static void app_of(int i, const char *language, shell_app_t *out)
     library_app_t a = library_app(apps_library(), listed[i], language);
     *out =
         (shell_app_t){a.name, a.english, a.icon, a.group == OS_GROUP_GAMES ? SHELL_GAMES : 0, a.id};
+}
+
+/* A cover on the card is read only while the last look found a card, as a look without one
+ * waits for the card to answer. */
+static const uint8_t *cover_of(int i, uint8_t *room)
+{
+    _Static_assert((int)SHELL_COVER_BYTES == (int)OS_COVER_BYTES,
+                   "the shell takes covers as they are");
+    return apps_cover(listed[i], card_seen ? room : NULL);
+}
+
+static uint32_t played_of(int i)
+{
+    return run_played(library_app(apps_library(), listed[i], "en").id);
 }
 
 static void draw_now(void)
@@ -842,6 +855,8 @@ static void run(void *config)
     c.link = &link;
     c.play = &played;
     c.app = app_of;
+    c.cover = cover_of;
+    c.played = played_of;
     c.count = relist();
     apps_working(working);
     shell_start(&shell, &c, &stored);

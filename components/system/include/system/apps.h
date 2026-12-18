@@ -39,6 +39,10 @@ bool apps_refresh(void);
  * its index in the catalog. Changes the list when it copies. */
 library_open_t apps_open(int i, int *index);
 
+/* The cover of entry `i`, see library_cover. A cover on the card is read into `room` when it is
+ * not NULL, which mounts the card and lets it go again. */
+const uint8_t *apps_cover(int i, uint8_t *room);
+
 /* Stores which apps were opened last, if that changed, for room on a later copy from the card.
  * Called after an app closed, so that opening one never waits for flash. */
 void apps_keep(void);
