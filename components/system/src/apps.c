@@ -76,7 +76,8 @@ static const char *root = "/apps";
 static os_folder_t *listing;
 static os_file_t *file;
 static os_entry_t entry;
-static char path[OS_PATH_MAX + 1];
+enum { FOLDER_MAX = 63 };
+static char path[FOLDER_MAX + 1 + LIBRARY_NAME_MAX + 1]; /* The folder, then a file in it. */
 
 static void stop_listing(void)
 {
@@ -204,6 +205,7 @@ void apps_start(void)
 
 void apps_folder(const char *path)
 {
+    assert(strlen(path) <= FOLDER_MAX);
     root = path;
 }
 

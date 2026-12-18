@@ -12,7 +12,8 @@
 /* Maps the partition and finds the apps in flash and on the shelf. Reads nothing on the card. */
 void apps_start(void);
 
-/* The folder of apps on the card, "/apps" unless a test chooses its own. Kept, not copied. */
+/* The folder of apps on the card, "/apps" unless a test chooses its own, of at most 63 bytes.
+ * Kept, not copied. */
 void apps_folder(const char *path);
 
 /* Whether `path` on the card is the folder or lies in it, with letter case ignored as the card
