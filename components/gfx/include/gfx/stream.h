@@ -45,8 +45,11 @@ typedef struct {
 enum { GFX_SPRITE_SIDE = 56, GFX_SPRITE_COLORS = 64, GFX_SPRITES = 6 };
 
 typedef struct {
-    gfx_ink_t palette[GFX_SPRITE_COLORS];
-    uint8_t pixels[GFX_SPRITE_SIDE * GFX_SPRITE_SIDE]; /* Column order. */
+    const uint8_t *pixels;
+    uint16_t columns[GFX_SPRITE_SIDE]; /* Offsets of contiguous, possibly overlapping columns. */
+    const uint16_t *palette;
+    const uint8_t *alpha;
+    uint8_t colors;
 } gfx_sprite_image_t;
 
 typedef struct {

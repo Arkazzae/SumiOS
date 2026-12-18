@@ -134,24 +134,34 @@ static void sprite(const gfx_sprite_t *p, int x, int n, uint16_t *out)
         return;
 
     uint16_t colors[GFX_SPRITE_COLORS];
-    for (int i = 0; i < GFX_SPRITE_COLORS; i++) {
-        gfx_ink_t ink = p->image->palette[i];
-        colors[i] = gfx_mix565(p->background, ink.value, ink.alpha);
+    const gfx_sprite_image_t *image = p->image;
+    for (int i = 0; i < image->colors; i++) {
+        uint8_t alpha = image->alpha[i];
+        uint16_t color = image->palette[i];
+        colors[i] = alpha == 255 ? color : gfx_mix565(p->background, color, alpha);
     }
     /* Map pixel centres in 8.8 fixed point. At full size read one sample only. */
     int step = GFX_FX(GFX_SPRITE_SIDE) / p->size;
     int start = (step - 256) / 2;
     for (int i = left; i < right; i++) {
         int u = start + (i - p->x) * step;
-        const uint8_t *a = p->image->pixels + (u >> 8) * GFX_SPRITE_SIDE;
+        const uint8_t *a = image->pixels + image->columns[u >> 8];
         uint16_t *dest = out + (i - x) * GFX_ROWS;
         if (p->size == GFX_SPRITE_SIDE) {
             for (int y = top; y < bottom; y++)
                 dest[y] = colors[a[y - p->y]];
             continue;
         }
-        const uint8_t *b = a + GFX_SPRITE_SIDE;
+        const uint8_t *b = image->pixels + image->columns[(u >> 8) + 1];
         int v = start + (top - p->y) * step;
+        /* Repeated columns share an offset. Only vertical interpolation is needed there. */
+        if (a == b || !(u & 255)) {
+            for (int y = top; y < bottom; y++, v += step) {
+                int j = v >> 8;
+                dest[y] = gfx_mix565(colors[a[j]], colors[a[j + 1]], (uint8_t)v);
+            }
+            continue;
+        }
         for (int y = top; y < bottom; y++, v += step) {
             int j = v >> 8;
             uint16_t l = gfx_mix565(colors[a[j]], colors[a[j + 1]], (uint8_t)v);

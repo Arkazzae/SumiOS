@@ -20,27 +20,48 @@ def rgb565(r, g, b):
     return (red // 255 << 11) | ((g * 63 + 127) // 255 << 5) | (blue // 255)
 
 
+def pack_columns(pixels):
+    # Reuse a whole column or overlap its leading pixels with the previous tail.
+    # Every column still takes one lookup, including while scaling a moving tile.
+    packed = b""
+    offsets = []
+    for i in range(0, len(pixels), SIDE):
+        column = pixels[i:i + SIDE]
+        offset = packed.find(column)
+        if offset < 0:
+            overlap = SIDE - 1
+            while not packed.endswith(column[:overlap]):
+                overlap -= 1
+            offset = len(packed) - overlap
+            packed += column[overlap:]
+        offsets.append(offset)
+    assert b"".join(packed[i:i + SIDE] for i in offsets) == pixels
+    return packed, offsets
+
+
+def array(name, kind, values):
+    yield f"        .{name} = " + (f"(const {kind}[])" if kind else "") + "{"
+    for i in range(0, len(values), 16):
+        yield "            " + ", ".join(map(str, values[i:i + 16])) + ","
+    yield "        },"
+
+
 def sprite(path):
     png = svg_to_bytes(svg_path=str(path), width=SIDE * 4, height=SIDE * 4,
                        skip_system_fonts=True)
     image = Image.open(BytesIO(png)).convert("RGBA").resize((SIDE, SIDE), Image.Resampling.BOX)
     indexed = image.quantize(COLORS, method=Image.Quantize.FASTOCTREE)
     palette = indexed.getpalette("RGBA")
-    yield "    {"
-    yield "        .palette = {"
-    for i in range(0, COLORS * 4, 16):
-        entries = []
-        for j in range(i, i + 16, 4):
-            r, g, b, a = palette[j:j + 4]
-            entries.append(f"{{0x{rgb565(r, g, b):04x}, {a:3}}}")
-        yield "            " + ", ".join(entries) + ","
-    yield "        },"
-    yield "        .pixels = {"
-    # Column order follows the display, so neighbouring samples share cache lines.
     pixels = indexed.transpose(Image.Transpose.TRANSPOSE).tobytes()
-    for i in range(0, len(pixels), 20):
-        yield "            " + ", ".join(map(str, pixels[i:i + 20])) + ","
-    yield "        },"
+    packed, offsets = pack_columns(pixels)
+    colors = max(pixels) + 1
+    rgb = [rgb565(*palette[i:i + 3]) for i in range(0, colors * 4, 4)]
+    yield "    {"
+    yield from array("pixels", "uint8_t", packed)
+    yield from array("columns", None, offsets)
+    yield from array("palette", "uint16_t", [f"0x{v:04x}" for v in rgb])
+    yield from array("alpha", "uint8_t", palette[3:colors * 4:4])
+    yield f"        .colors = {colors},"
     yield "    },"
 
 
