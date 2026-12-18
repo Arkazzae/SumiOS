@@ -11,6 +11,7 @@ void stage_open(const os_app_t *app);
 void stage_close(void);
 /* Pin an offline VPN snapshot, or reset the simulated node with NULL. */
 void stage_vpn(const os_vpn_status_t *status);
+void stage_vpn_mode(os_vpn_mode_t mode, const os_vpn_status_t *status);
 void stage_weather(const os_forecast_t *forecast, os_weather_state_t state);
 bool stage_is_open(void); /* Esc closes an app that has no use for it. */
 

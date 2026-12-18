@@ -1,38 +1,53 @@
-# Tailscale on Cardputer
+# VPN 1.1.0 on Cardputer
 
-Open Tailscale and press **Enter** to connect over Wi-Fi. Opening the app alone never starts a
-session. If asked to sign in, scan the QR code with your phone and approve the device. Keep this
-screen private. The app only encodes links under `https://login.tailscale.com/` and keeps the
-temporary code in RAM. The connected view shows this device's VPN IP and the peer count.
+Search for **VPN** in the launcher. Use the experimental firmware with the VPN mode SDK
+(`os_vpn_start`, `os_vpn_mode`). Close Portal before starting a session. The app opens on
+Tailscale by default. **Tab** or **Left/Right** switches tabs while idle. Opening a tab does
+not connect or read credentials.
 
-**Enter** cancels a connection attempt or disconnects. **G0** leaves the app and lets the system
-continue the session. Reopen to check progress. While disconnected, **F** opens a prompt and
-**Enter** erases the local node keys from NVS. **Esc** cancels. Remove the device separately in
-Tailscale if needed. Forgetting the local keys does not revoke the remote entry.
+| Tab | Enter |
+| --- | --- |
+| Tailscale | Connect over Wi-Fi. Scan the private QR code with your phone if prompted. |
+| WireGuard | Ask the system to connect using `/vpn/wg0.conf` on microSD. |
+| OpenVPN | Check `/vpn/client.ovpn` on microSD. This firmware has no OpenVPN tunnel engine. |
 
-Close Portal first. If Wi-Fi is down, check Settings. For low memory, stop audio before retrying.
-The firmware reports a timeout and a general failure with the same status. If the build lacks VPN
-support, the app cannot start a session.
+Keep the card private. Only the system reads the profiles. The app receives status, mode,
+VPN IP, peer count and a temporary Tailscale login link. Only links under
+`https://login.tailscale.com/` are encoded. Keep the screen private during sign-in.
+
+**Enter** cancels a connection attempt or disconnects. **G0** leaves the session running in
+the background. Reopening VPN shows the active session. A WireGuard connection indicates a
+handshake. Test any required service separately. If memory is low, stop audio before retrying.
+
+In the disconnected Tailscale tab, **F**, then **Enter**, erases local node keys from NVS.
+**Esc** cancels the prompt. Revoke the device separately in the Tailscale admin console.
+For WireGuard or OpenVPN, manage the files directly on the card.
 
 ## Obsługa
 
-Naciśnij **Enter**, aby połączyć się przez Wi-Fi. Jeśli pojawi się kod QR, zeskanuj go telefonem
-i zatwierdź urządzenie. Nie udostępniaj kodu. Po połączeniu zobaczysz własny adres IP w VPN
-i liczbę pozostałych urządzeń. **Enter** anuluje próbę lub rozłącza, a **G0** zamyka ekran
-i pozwala usłudze działać w tle. Po rozłączeniu **F**, a następnie **Enter**, usuwa lokalne
-klucze. **Esc** anuluje operację. Wpis urządzenia w Tailscale pozostaje.
+Wyszukaj **VPN**. Wymagana jest eksperymentalna wersja SumiOS z obsługą trzech trybów.
+Wyłącz Portal. Domyślna karta to **Tailscale**. Gdy połączenie jest wyłączone, zmieniaj
+karty klawiszem **Tab** lub strzałkami w lewo i w prawo. Naciśnij **Enter** na wybranej karcie.
 
-## Display memory
+- **Tailscale**  Zeskanuj kod telefonem, jeśli pojawi się prośba o logowanie. Zachowaj kod
+  dla siebie. Po rozłączeniu **F**, a następnie **Enter**, usuwa lokalne klucze z pamięci NVS.
+  **Esc** anuluje. Osobno odwołaj dostęp w konsoli administracyjnej Tailscale.
+- **WireGuard**  System odczyta profil `/vpn/wg0.conf` z karty microSD i spróbuje się połączyć.
+  Po uzgodnieniu sesji zobaczysz własny adres IPv4. Dostęp do wybranej usługi sprawdź osobno.
+- **OpenVPN**  System sprawdzi plik `/vpn/client.ovpn` na karcie microSD. Ta wersja nie
+  zestawia tunelu OpenVPN. Wykrycie pliku nie oznacza poprawności wszystkich ustawień.
 
-Firmware built with `SUMIOS_VPN=ON` selects a 16-level greyscale surface only for the native
-`vpn` package version `1.0.1` on the current SDK API. The layer uses 16,320 bytes instead of
-65,280. The panel and Portal receive RGB565 strips, with pure black and white QR modules.
-The simulator, standard firmware, older packages (including `1.0.0`) and unrecognised versions
-use RGB565 throughout. When releasing a new version, verify both formats and update the exact
-version check in `components/system/src/app_ram.c` and its test together.
+Chroń kartę z profilami. **Enter** anuluje próbę lub rozłącza, a **G0** zamyka ekran
+i pozwala usłudze działać w tle. Otwórz VPN ponownie, aby sprawdzić aktywne połączenie.
 
-## Offline tests
+## Display memory and testing
 
-Run `make build/host/app_vpn && build/host/app_vpn`. The stage uses a fictitious login path
-and IP, then simulates approval after 12 seconds. The login pictures contain only that fixture.
-The QR encoder is compiled from ../qr/qr.c for both the simulator and the device.
+With `SUMIOS_VPN=ON`, the system selects a 16-level greyscale surface for native package
+`vpn` versions `1.0.1` and `1.1.0` on the current SDK API. The layer uses 16,320 bytes
+instead of 65,280. Other versions keep RGB565. Verify both formats and update the exact
+version check in `components/system/src/app_ram.c` and its test together with each release.
+
+Run `make build/host/app_vpn && build/host/app_vpn`. The stage uses fictitious IPs and
+a fictitious login path. It simulates approval after 12 seconds. The QR encoder is compiled
+from ../qr/qr.c for the simulator and device. Tests cover English and Polish, RGB565 and
+GFX_WHITE4, including a pixel comparison of the QR area after compositing.

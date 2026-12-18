@@ -195,9 +195,20 @@ static void compact_layer(void)
 #else
     CHECK(!app_ram_compact(&p));
 #endif
+    strcpy(p.version, "1.1.0");
+#ifdef SUMIOS_VPN
+    CHECK(app_ram_compact(&p));
+#else
+    CHECK(!app_ram_compact(&p));
+#endif
+    p.api--;
+    CHECK(!app_ram_compact(&p));
+    p.api++;
     strcpy(p.id, "vpn2");
     CHECK(!app_ram_compact(&p));
     strcpy(p.id, "vpn");
+    strcpy(p.version, "1.1.1");
+    CHECK(!app_ram_compact(&p));
     strcpy(p.version, "1.0.10");
     CHECK(!app_ram_compact(&p));
 

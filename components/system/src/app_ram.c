@@ -20,7 +20,8 @@ _Static_assert((LAYER | SMALL | APP_STACK | VALUES_ROOM) % 16 == 0, "aligned app
 bool app_ram_compact(const os_package_t *p)
 {
 #ifdef SUMIOS_VPN
-    return p->api == SUMIOS_API && !strcmp(p->id, "vpn") && !strcmp(p->version, "1.0.1");
+    return p->api == SUMIOS_API && !strcmp(p->id, "vpn") &&
+           (!strcmp(p->version, "1.0.1") || !strcmp(p->version, "1.1.0"));
 #else
     (void)p;
     return false;

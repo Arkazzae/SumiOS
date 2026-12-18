@@ -7,6 +7,7 @@
 typedef struct {
     os_vpn_status_t last;
     qr_t qr;
+    os_vpn_mode_t mode;
     bool dirty, asking, failed, pl;
 } app_t;
 
@@ -36,6 +37,18 @@ static bool blocked(os_vpn_state_t state)
     return state == OS_VPN_UNAVAILABLE || state == OS_VPN_PORTAL || state == OS_VPN_STOPPING;
 }
 
+/* A running session owns the selector. Otherwise each tab only shows its own error. */
+static os_vpn_mode_t snapshot(os_vpn_mode_t selected, os_vpn_status_t *status)
+{
+    os_vpn_status(status);
+    os_vpn_mode_t mode = os_vpn_mode();
+    if (active(status->state) || status->state == OS_VPN_STOPPING)
+        return mode;
+    if (selected != mode && !blocked(status->state))
+        *status = (os_vpn_status_t){.state = OS_VPN_OFF};
+    return selected;
+}
+
 static bool key(void *app, const os_key_t *k, int64_t now)
 {
     (void)now;
@@ -45,19 +58,24 @@ static bool key(void *app, const os_key_t *k, int64_t now)
     if (k->code == OS_KEY_ESC && !a->asking)
         return false;
     os_vpn_status_t status;
-    os_vpn_status(&status);
+    os_vpn_mode_t mode = snapshot(a->mode, &status);
     a->dirty = true;
     /* Never turn a press meant to cancel a login into a new connection. */
-    if (status.state != a->last.state || blocked(status.state))
+    if (status.state != a->last.state || mode != a->mode || blocked(status.state))
         return true;
     if (a->asking) {
         a->asking = false;
         if (k->code == OS_KEY_ENTER)
             a->failed = !os_vpn_forget();
     } else if (k->code == OS_KEY_ENTER) {
-        a->failed = !(active(status.state) ? os_vpn_disconnect() : os_vpn_connect());
-    } else if ((k->code == 'f' || k->code == 'F') && !active(status.state)) {
-        a->asking = true;
+        a->failed = !(active(status.state) ? os_vpn_disconnect() : os_vpn_start(mode));
+    } else if (!active(status.state)) {
+        if (k->code == OS_KEY_TAB || k->code == OS_KEY_RIGHT || k->code == OS_KEY_LEFT) {
+            a->mode = (mode + (k->code == OS_KEY_LEFT ? 2 : 1)) % 3;
+            a->failed = false;
+        } else if (mode == OS_VPN_TAILSCALE && (k->code == 'f' || k->code == 'F')) {
+            a->asking = true;
+        }
     }
     return true;
 }
@@ -119,6 +137,9 @@ static void login(app_t *a, gfx_surface_t *s)
 static void panel(app_t *a, gfx_surface_t *s)
 {
     os_vpn_state_t state = a->last.state;
+    bool tailscale = a->mode == OS_VPN_TAILSCALE;
+    bool check = a->mode == OS_VPN_OPENVPN;
+    const char *path = tailscale ? "Tailscale" : check ? "/vpn/client.ovpn" : "/vpn/wg0.conf";
     const char *title, *detail;
     char peers[40];
     unsigned color = RED;
@@ -131,17 +152,21 @@ static void panel(app_t *a, gfx_surface_t *s)
         title = a->last.ip;
         snprintf(peers, sizeof peers, SAY("Connected   /   Peers  %u", "Połączono   /   Urządzenia  %u"),
                  a->last.peers);
-        detail = peers;
+        detail = tailscale ? peers : SAY("Connected   /   wg0.conf", "Połączono   /   wg0.conf");
         break;
     case OS_VPN_OFF:
         color = BLUE;
-        title = SAY("Disconnected", "Rozłączono");
-        detail = SAY("Connect over Wi-Fi.", "Połącz się przez Wi-Fi.");
+        title = check ? SAY("Profile check only", "Tylko kontrola pliku")
+                      : SAY("Disconnected", "Rozłączono");
+        detail = tailscale ? SAY("Tab   Switch VPN type", "Tab   Zmień rodzaj VPN") : path;
         break;
     case OS_VPN_STARTING:
         color = BLUE;
         title = SAY("Connecting...", "Łączenie...");
-        detail = SAY("Waiting for Wi-Fi and Tailscale", "Czekam na Wi-Fi i Tailscale");
+        if (check)
+            title = SAY("Checking profile...", "Sprawdzam profil...");
+        detail = tailscale ? SAY("Waiting for Wi-Fi and Tailscale", "Czekam na Wi-Fi i Tailscale")
+                           : path;
         break;
     case OS_VPN_STOPPING:
         color = MUTED;
@@ -154,7 +179,7 @@ static void panel(app_t *a, gfx_surface_t *s)
         break;
     case OS_VPN_PORTAL:
         title = SAY("Portal active", "Portal aktywny");
-        detail = SAY("Close Portal to use Tailscale.", "Zamknij Portal, aby użyć VPN.");
+        detail = SAY("Close Portal to use VPN.", "Zamknij Portal, aby użyć VPN.");
         break;
     case OS_VPN_NO_MEMORY:
         title = SAY("Low memory", "Za mało pamięci");
@@ -163,6 +188,28 @@ static void panel(app_t *a, gfx_surface_t *s)
     case OS_VPN_UNAVAILABLE:
         title = SAY("VPN unavailable", "VPN niedostępny");
         detail = SAY("No VPN in this firmware.", "Ta wersja systemu nie ma VPN.");
+        break;
+    case OS_VPN_NO_PROFILE:
+        title = SAY("Profile not found", "Nie znaleziono pliku");
+        detail = path;
+        break;
+    case OS_VPN_INVALID_PROFILE:
+        title = SAY("Invalid profile", "Błędny profil");
+        detail = path;
+        break;
+    case OS_VPN_UNSUPPORTED:
+        title = check ? SAY("No OpenVPN tunnel", "Brak tunelu OpenVPN")
+                      : SAY("Unsupported option", "Nieobsługiwana opcja");
+        detail = check ? SAY("File found. No VPN engine.", "Plik znaleziony. Brak silnika.")
+                       : path;
+        break;
+    case OS_VPN_DNS_FAILED:
+        title = SAY("DNS error", "Błąd DNS");
+        detail = SAY("Check the server address.", "Sprawdź adres serwera.");
+        break;
+    case OS_VPN_TIMEOUT:
+        title = SAY("Timed out", "Przekroczono czas");
+        detail = SAY("Check the network and server.", "Sprawdź sieć i serwer.");
         break;
     case OS_VPN_LOGIN:
     case OS_VPN_AUTH_FAILED:
@@ -173,8 +220,17 @@ static void panel(app_t *a, gfx_surface_t *s)
         title = SAY("VPN error", "Błąd VPN");
         detail = SAY("Failed or timed out.", "Błąd lub przekroczono czas.");
     }
-    gfx_circle(s, GFX_FX(17), GFX_FX(19), GFX_FX(5), ink(s, color));
-    label(s, 30, 24, "Tailscale", OS_FONT_15_BOLD, DARK);
+    const char *tabs[] = {"Tailscale", "WireGuard", "OpenVPN"};
+    for (unsigned i = 0; i < 3; i++) {
+        int x = 40 + i * 80;
+        bool selected = i == a->mode;
+        if (selected)
+            gfx_round(s, &(gfx_round_t){GFX_FX(x - 37), GFX_FX(5), GFX_FX(74), GFX_FX(24),
+                                        GFX_FX(7)}, ink(s, DARK));
+        gfx_style_t style = {os_font(OS_FONT_12_BOLD), GFX_CENTER, 0,
+                             ink(s, selected ? WHITE : MUTED)};
+        gfx_text_ellipsis(s, x, 21, tabs[i], strlen(tabs[i]), 74, &style);
+    }
     label(s, 12, 59, title, OS_FONT_19_BOLD, color);
     label(s, 12, 82, a->failed ? SAY("Request rejected", "Odrzucono żądanie") : detail,
           OS_FONT_14, MUTED);
@@ -183,12 +239,14 @@ static void panel(app_t *a, gfx_surface_t *s)
         : blocked(state) ? SAY("G0  Close", "G0  Zamknij")
         : state == OS_VPN_CONNECTED ? SAY("Enter  Disconnect", "Enter  Rozłącz")
         : active(state) ? SAY("Enter  Cancel", "Enter  Anuluj")
+        : check ? SAY("Enter  Check", "Enter  Sprawdź")
         : state == OS_VPN_OFF ? SAY("Enter  Connect", "Enter  Połącz")
         : SAY("Enter  Retry", "Enter  Ponów");
     label(s, 12, 122, action, OS_FONT_14_BOLD, a->asking ? RED : BLUE);
     if (!blocked(state))
         label(s, 145, 122, a->asking ? SAY("Esc  Cancel", "Esc  Anuluj")
-            : active(state) ? SAY("G0  Close", "G0  Zamknij") : SAY("F  Forget", "F  Zapomnij"),
+            : active(state) ? SAY("G0  Close", "G0  Zamknij")
+            : tailscale ? SAY("F  Forget", "F  Zapomnij") : SAY("Tab  Mode", "Tab  Tryb"),
             OS_FONT_14, MUTED);
 }
 
@@ -196,8 +254,9 @@ static int64_t draw(void *app, gfx_surface_t *s, int64_t now)
 {
     app_t *a = app;
     os_vpn_status_t next;
-    os_vpn_status(&next);
-    if (next.state != a->last.state) {
+    os_vpn_mode_t mode = snapshot(a->mode, &next);
+    if (next.state != a->last.state || mode != a->mode) {
+        a->mode = mode;
         a->asking = a->failed = false;
         a->dirty = true;
     }
