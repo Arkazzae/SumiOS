@@ -82,12 +82,18 @@ static int nvs_set_blob(int handle, const char *key, const void *value, size_t s
     return ESP_OK;
 }
 
+static inline int nvs_commit(nvs_handle_t handle)
+{
+    CHECK_EQ(handle, 1);
+    commits++;
+    return ESP_OK;
+}
+
 #define nvs_get_stats(partition, stats) ((stats)->available_entries = available, ESP_OK)
 #define nvs_set_u32(handle, key, value) ((void)(value), 1)
 #define nvs_get_u32(handle, key, out) ((void)(key), 1)
 #define nvs_get_blob(handle, key, data, size) 1
 #define nvs_erase_key(handle, key) ((void)0)
-#define nvs_commit(handle) (++commits, ESP_OK)
 #define nvs_close(handle) ((void)0)
 
 #include "../components/system/src/run.c"
