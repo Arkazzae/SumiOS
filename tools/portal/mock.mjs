@@ -71,12 +71,15 @@ function query(url) {
   return out
 }
 
+const vpnRoot = name => /^vpn(?:~[0-9]{1,4})?[. ]*$/i.test(name)
+
 // A path as the contract allows it, or null.
 export function cardPath(path) {
   if (typeof path !== 'string' || !path.startsWith('/') || Buffer.byteLength(path) > 255) return null
   if (path === '/') return []
   if (path.endsWith('/') || /[\\\x00-\x1f\x7f\uFFFD]/.test(path)) return null
   const parts = path.slice(1).split('/')
+  if (vpnRoot(parts[0])) return null
   return parts.every(p => p && p !== '.' && p !== '..') ? parts : null
 }
 
@@ -321,7 +324,7 @@ export function createPortal(options = {}) {
     if (k !== 'dir') return fail(res, 400, 'path')
     const entries = []
     for (const name of await readdir(path)) {
-      if (isTemporary(name)) continue
+      if (isTemporary(name) || (!parts.length && vpnRoot(name))) continue
       try {
         if ((await lstat(join(path, name))).isSymbolicLink()) continue
         entries.push(await entryOf(join(path, name), name))

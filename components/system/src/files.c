@@ -20,6 +20,7 @@
 #include "esp_timer.h"
 #include "fat.h"
 #include "ff.h"
+#include "portal/fat_private.h"
 #include "system/services.h"
 #include "vpn/vpn.h"
 
@@ -32,6 +33,7 @@ struct os_file {
 
 struct os_folder {
     FF_DIR dir;
+    bool root;
 };
 
 static struct volume {
@@ -147,7 +149,7 @@ static void enter(void)
 static bool begin(const char *path)
 {
     enter();
-    return path_usable(path) ? ready() : fail(OS_FAILED);
+    return path_usable(path) ? ready() && result(public_root(path)) : fail(OS_FAILED);
 }
 
 static bool end(bool ok)
@@ -272,6 +274,7 @@ os_folder_t *files_folder_open(const char *path, os_error_t *why)
     int i;
     if (begin(path) && (i = take(true)) >= 0) {
         folder = &volume->places[i].folder;
+        folder->root = !path[1];
         if (!result(f_opendir(&folder->dir, path))) {
             give(i);
             folder = NULL;
@@ -293,6 +296,8 @@ int files_folder_next(os_folder_t *folder, os_entry_t *entry)
     FILINFO info;
     enter();
     bool read = place(folder, true) >= 0 && result(f_readdir(&folder->dir, &info));
+    while (read && info.fname[0] && folder->root && hidden_root(&info))
+        read = result(f_readdir(&folder->dir, &info));
     if (read && info.fname[0])
         describe(&info, entry);
     int got = !read ? -1 : info.fname[0] ? 1 : 0;
@@ -353,7 +358,7 @@ static bool inside(const char *from, const char *to)
 bool os_rename(const char *from, const char *to)
 {
     bool ok = begin(from) && (path_usable(to) || fail(OS_FAILED)) &&
-              (!inside(from, to) || fail(OS_FAILED)) && result(f_rename(from, to));
+              result(public_root(to)) && (!inside(from, to) || fail(OS_FAILED)) && result(f_rename(from, to));
     return end(ok);
 }
 
@@ -445,7 +450,7 @@ bool files_play_open(const char *path, uint32_t *size)
 {
     _lock_acquire(&lock);
     os_error_t was = error;
-    bool ok = path_usable(path) && ready();
+    bool ok = path_usable(path) && ready() && public_root(path) == FR_OK;
     if (ok) {
         volume->playing = true;
         ok = f_open(&volume->play, path, FA_READ) == FR_OK;

@@ -1,6 +1,6 @@
 // The mock portal against the contract. Run: node --test tools/portal
 import assert from 'node:assert/strict'
-import { mkdtempSync, readFileSync, rmSync, symlinkSync, utimesSync } from 'node:fs'
+import { mkdirSync, writeFileSync, mkdtempSync, readFileSync, rmSync, symlinkSync, utimesSync } from 'node:fs'
 import { request } from 'node:http'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
@@ -400,6 +400,24 @@ describe('files', () => {
     assert.equal((await call('POST', '/api/move?from=/m1.txt&to=/m4.txt', { token })).json.error, 'missing')
     assert.equal((await call('POST', '/api/move?from=/notes&to=/notes/inner', { token })).json.error, 'path')
     assert.equal((await call('POST', '/api/move?from=/m2.txt&to=/m2.txt/', { token })).json.error, 'path')
+  })
+
+  test('private VPN root and FAT spellings stay out of every paired file operation', async () => {
+    mkdirSync(join(card, 'vpn'))
+    writeFileSync(join(card, 'vpn', 'client.ovpn'), 'fixture')
+    assert.ok(!(await files('/')).json.entries.some(e => e.name === 'vpn'))
+    for (const root of ['/vpn', '/vPn', '/VPN. . ', '/vpn~1', '/VPN~1234.']) {
+      const file = encodeURIComponent(root + '/client.ovpn')
+      for (const response of [
+        await files(root), await put(root + '/wg0.conf', 'fixture'),
+        await call('GET', '/api/file?download=1&path=' + file, { token }),
+        await call('POST', '/api/folder?path=' + file, { token }),
+        await call('DELETE', '/api/file?path=' + file, { token }),
+        await call('POST', '/api/move?from=' + file + '&to=/public', { token }),
+        await call('POST', '/api/move?from=/public&to=' + file, { token }),
+      ]) assert.deepEqual([response.status, response.json], [400, { error: 'path' }])
+    }
+    assert.equal(readFileSync(join(card, 'vpn', 'client.ovpn'), 'utf8'), 'fixture')
   })
 
   test('folders the system keeps are listed but refuse writes', async () => {

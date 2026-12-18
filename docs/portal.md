@@ -28,6 +28,14 @@ Open **Settings** from the dock after pairing. Adjust brightness, volume, watch 
 
 Wi-Fi and VPN are read-only here. Change networks on the device. Settings never requests network passwords, VPN keys or sign-in links. Turn off Portal before trying the [experimental Cardputer Tailscale client](../apps/vpn/README.md) on supported firmware. This ends the browser connection. Connectivity on hardware remains unverified.
 
+The Portal hides the entire `/vpn` folder, including FAT short names. Even paired clients cannot
+list, read, upload, delete or move profiles through the file API. Put `/vpn/wg0.conf` and
+`/vpn/client.ovpn` directly on the card with a trusted reader. The SD card is **unencrypted**.
+Native applications use a separate file API. Its public operations also hide the folder, including
+from Files and Terminal under remote control. The system VPN reader retains direct access.
+This does not sandbox arbitrary native code. Install only trusted apps and keep the card and
+backups private.
+
 The [standalone desktop](../tools/desktop/README.md) runs separately. Its [VPN panel](../tools/desktop/vpn.md) uses a local bridge to inspect the Mac's connections. It cannot change the Cardputer's route.
 
 ## From a terminal

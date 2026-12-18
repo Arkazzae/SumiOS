@@ -39,6 +39,10 @@ static void paths(void)
 {
     CHECK(path_usable("/"));
     CHECK(path_usable("/notes"));
+    CHECK(!path_usable("/vpn"));
+    CHECK(!path_usable("/VpN. /wg0.conf"));
+    CHECK(!path_usable("/VPN~1/client.ovpn"));
+    CHECK(path_usable("/notes/vpn"));
     CHECK(path_usable("/notes/weekend.txt"));
     CHECK(path_usable("/.hidden"));
     CHECK(path_usable("/a/...b"));

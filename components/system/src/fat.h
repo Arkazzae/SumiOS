@@ -6,6 +6,7 @@
 #include <string.h>
 
 #include "portal/private.h"
+#include "portal/path.h"
 #include "sumios/files.h"
 
 enum { FILES_OPEN = 4 }; /* Files and folders an app may have open at a time. */
@@ -16,7 +17,7 @@ static inline bool path_usable(const char *path)
     size_t n = strnlen(path, OS_PATH_MAX + 1);
     if (path[0] != '/' || n > OS_PATH_MAX || (n > 1 && path[n - 1] == '/'))
         return false;
-    if (chat_path(path) || strchr(path, '\\'))
+    if (chat_path(path) || portal_vpn_root(path + 1, n - 1) || strchr(path, '\\'))
         return false;
     for (size_t i = 0; i < n; i++)
         if ((unsigned char)path[i] < 32)

@@ -339,6 +339,13 @@ static bool owned(const char *p)
 static void owned_paths(void)
 {
     CHECK(owned("/"));
+    CHECK(owned("/vPn. . /wg0.conf"));
+    CHECK(portal_vpn_root("VPN", 3));
+    CHECK(portal_vpn_root("vpn~1234. ", 10));
+    CHECK(portal_vpn_root("VpN~1/client.ovpn", 17));
+    CHECK(!portal_vpn_root("vpn-data", 8));
+    CHECK(!portal_vpn_root("vpn~a", 5));
+    CHECK(!owned("/notes/vpn"));
     CHECK(owned("/sumios-test"));
     CHECK(owned("/sumios-test/good/sumios-1.0.0.update"));
     CHECK(owned("/sumios-0.1.0-alpha.3.update"));

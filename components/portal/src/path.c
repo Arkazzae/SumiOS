@@ -38,10 +38,28 @@ static uint8_t lower(uint8_t c)
     return c >= 'A' && c <= 'Z' ? (uint8_t)(c + 32) : c;
 }
 
+bool portal_vpn_root(const char *name, size_t size)
+{
+    const char *slash = memchr(name, '/', size);
+    size_t n = slash ? (size_t)(slash - name) : size;
+    while (n && (name[n - 1] == '.' || name[n - 1] == ' '))
+        n--;
+    if (n < 3 || lower(name[0]) != 'v' || lower(name[1]) != 'p' || lower(name[2]) != 'n')
+        return false;
+    if (n == 3)
+        return true;
+    if (n < 5 || n > 8 || name[3] != '~')
+        return false;
+    for (size_t i = 4; i < n; i++)
+        if (name[i] < '0' || name[i] > '9')
+            return false;
+    return true;
+}
+
 bool portal_path_owned(const char *path, size_t size)
 {
     const uint8_t *p = (const uint8_t *)path;
-    if (size <= 1)
+    if (size <= 1 || portal_vpn_root(path + 1, size - 1))
         return true;
     const uint8_t *slash = memchr(p + 1, '/', size - 1);
     size_t n = slash ? (size_t)(slash - p) - 1 : size - 1;
