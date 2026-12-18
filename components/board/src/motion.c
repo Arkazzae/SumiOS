@@ -73,7 +73,8 @@ static bool running(void)
 static bool wake(void)
 {
     put(CMD, 0xb6); /* A reset, which it may not acknowledge. */
-    vTaskDelay(pdMS_TO_TICKS(2));
+    /* With two ticks the chip sometimes rejects the first write after reset. */
+    vTaskDelay(pdMS_TO_TICKS(4));
     /* Without the power saving that slows every access down. Then 100 readings a second. */
     if (!put(PWR_CONF, 0x00))
         return false;

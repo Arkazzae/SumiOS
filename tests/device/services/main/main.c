@@ -18,6 +18,7 @@
 #include "driver/gpio.h"
 #include "driver/i2s_std.h"
 #include "esp_heap_caps.h"
+#include "esp_rom_sys.h"
 #include "esp_timer.h"
 #include "ff.h"
 #include "freertos/FreeRTOS.h"
@@ -124,9 +125,17 @@ static void tilt(void)
     tilt_end();
     check(chip_get(chip, 0x7d) == 0, "tilt end", "accelerometer %s after tilt_end",
           chip_get(chip, 0x7d) ? "still on" : "off");
-    ok = os_tilt(&t[0]);
-    check(ok, "tilt again", "it wakes up again");
-    tilt_end();
+    /* A delay counted in ticks can be almost a tick shorter than requested. Start the
+     * accelerometer at different times within a tick to catch short waits after reset. */
+    enum { STARTS = 24 };
+    int answered = 0;
+    for (int i = 0; i < STARTS; i++) {
+        vTaskDelay(pdMS_TO_TICKS(40));
+        esp_rom_delay_us(i * 1000 / STARTS);
+        answered += os_tilt(&t[0]);
+        tilt_end();
+    }
+    check(answered == STARTS, "tilt again", "%d of %d starts", answered, STARTS);
     check(depth == 0, "tilt hold", "nesting %d", depth);
 }
 
