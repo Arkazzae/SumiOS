@@ -460,19 +460,22 @@ static bool overlaps(const catalog_t *c, int i, uint32_t page, uint32_t count)
  * and apps that may go except `keep`, or -1. */
 static int choose(const library_t *l, uint32_t count, int keep)
 {
+    /* A free page is 0 and an app's page its use and 1, so free pages win over an app that was
+     * never opened. */
+    enum { STAYS = 257 };
     const catalog_t *c = &l->catalog;
     int best = -1;
-    unsigned lowest = 256; /* Above any use. */
+    unsigned lowest = STAYS; /* Above any use: a page that stays is never chosen. */
     for (uint32_t page = 0; page + count <= l->last; page++) {
         unsigned latest = 0;
         for (int i = 0; i < c->count && latest < lowest; i++) {
             if (!overlaps(c, i, page, count))
                 continue;
             if (!l->copy[i] || i == keep)
-                latest = 256;
+                latest = STAYS;
             for (uint32_t k = c->first[i];
-                 latest < 256 && k < c->first[i] + catalog_pages(catalog_app(c, i)); k++)
-                latest = l->used[k] > latest ? l->used[k] : latest;
+                 latest < STAYS && k < c->first[i] + catalog_pages(catalog_app(c, i)); k++)
+                latest = l->used[k] + 1u > latest ? l->used[k] + 1u : latest;
         }
         if (latest < lowest) {
             lowest = latest;

@@ -644,6 +644,23 @@ static void replaced(void)
     CHECK(in_flash("a") && !in_flash("b") && in_flash("c"));
 }
 
+/* Free pages come before an app that was never opened, though its exact copy is on the card, as
+ * on the first start of a version that kept no order of use. */
+static void free_first(void)
+{
+    fresh(13);
+    const uint8_t *p = package("alpha", "1.0.0", 3000, 1);
+    put_file("alpha.app", p, 3000);
+    install(p);
+    put_package("beta.app", "beta", "1.0.0", OS_APP_PAGE + 3000, 2);
+    CHECK(look());
+    CHECK(lib.copy[catalog_find(&lib.catalog, "alpha")]);
+    CHECK_EQ(lib.catalog.first[catalog_find(&lib.catalog, "alpha")], 0);
+    CHECK_EQ(open_app("beta"), LIBRARY_READY);
+    CHECK(in_flash("alpha") && in_flash("beta"));
+    CHECK_EQ(lib.catalog.first[catalog_find(&lib.catalog, "beta")], 1);
+}
+
 /* An app that is read again to make room is read once, however often the room is looked for, and
  * the watchdog hears of each sector. */
 static void checked_once(void)
@@ -1403,6 +1420,7 @@ int main(int argc, char **argv)
     cutting();
     long_names();
     replaced();
+    free_first();
     checked_once();
     unreadable();
     in_parts();
