@@ -160,7 +160,9 @@ def boot(port, apps):
 def shelf(port, kiwi, plum):
     """Plum lies in the last page, as a system from before the shelf may have left it."""
     apps = bytearray(b"\xff" * APPS_SIZE)
-    apps[(PAGES - 1) * packer.PAGE:][:len(plum)] = plum
+    at = (PAGES - 1) * packer.PAGE
+    apps[at:at + len(plum)] = plum
+    assert apps[at:at + 4] == b"CAPP"
     dev, ready = boot(port, bytes(apps))
     if not ready:
         return dev

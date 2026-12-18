@@ -1165,6 +1165,27 @@ static void moving(void)
     all_intact();
 }
 
+/* Only an app in the last page, as an older system leaves it on a device it used little: the shelf
+ * waits, then the app moves to the first page and the shelf takes its place. */
+static void last_alone(void)
+{
+    fresh(13);
+    lay(12, "plum", 3000, 1);
+    start();
+    CHECK(lib.waiting);
+    CHECK_EQ(lib.catalog.count, 1);
+    CHECK_EQ(library_count(&lib), 1);
+    CHECK_EQ(open_app("plum"), LIBRARY_READY);
+    CHECK(look());
+    CHECK(!lib.waiting && lib.shelf);
+    CHECK_EQ(lib.catalog.first[catalog_find(&lib.catalog, "plum")], 0);
+    CHECK_EQ(library_count(&lib), 1);
+    CHECK_EQ(open_app("plum"), LIBRARY_READY);
+    start();
+    CHECK(!lib.waiting && lib.shelf);
+    CHECK_EQ(lib.catalog.count, 1);
+}
+
 /* --- Random steps against a model --- */
 
 static uint32_t seed = 1;
@@ -1454,6 +1475,7 @@ int main(int argc, char **argv)
     swapped();
     built();
     moving();
+    last_alone();
     for (uint32_t s = first; s <= last; s++)
         random_steps(s, steps_of, counts);
     printf("info: random steps by kind %d %d %d %d %d %d %d %d\n", counts[0], counts[1], counts[2],
