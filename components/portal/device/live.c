@@ -53,6 +53,7 @@ static atomic_uint forget;     /* Units the tracker is to forget at the next pic
 static atomic_uint want;       /* Units the screen is asked to send again. */
 static atomic_llong next_at;   /* When the next picture may be taken. */
 static atomic_bool queued;     /* A sending job waits in the server's task. */
+static atomic_bool freshening; /* So does a freshen job: never more than one of each. */
 static atomic_int inside;      /* The screen task is in portal_live_group. */
 /* What the hook costs in the screen task, for the log: the longest group and the sum. */
 static atomic_uint hook_max, hook_sum, hook_groups;
@@ -322,6 +323,7 @@ static void drain(void *unused)
 static void freshen(void *unused)
 {
     (void)unused;
+    atomic_store(&freshening, false);
     portENTER_CRITICAL(&ring_lock);
     int fds[VIEWERS], n = 0;
     for (int i = 0; i < VIEWERS; i++)
@@ -346,9 +348,12 @@ void watch_tick(void)
     if (pending && !atomic_exchange(&queued, true) &&
         httpd_queue_work(portal_server, drain, NULL) != ESP_OK)
         atomic_store(&queued, false);
-    if (esp_timer_get_time() - freshened >= 1000 * 1000) {
+    /* One at a time: while the server's task is busy with a long request, jobs queued every second
+     * would fill its queue, and closing a socket or sending a picture could not be queued. */
+    if (esp_timer_get_time() - freshened >= 1000 * 1000 && !atomic_exchange(&freshening, true)) {
         freshened = esp_timer_get_time();
-        httpd_queue_work(portal_server, freshen, NULL);
+        if (httpd_queue_work(portal_server, freshen, NULL) != ESP_OK)
+            atomic_store(&freshening, false);
     }
     /* Every 10 s while somebody watches: the memory, and what the hook took of the screen task. */
     int64_t now = esp_timer_get_time();
@@ -465,6 +470,7 @@ void watch_start(void)
     atomic_store(&forget, 0);
     atomic_store(&want, 0);
     atomic_store(&queued, false);
+    atomic_store(&freshening, false);
     tracker = (portal_tracker_t){0};
     picture = false;
 }
