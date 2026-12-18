@@ -5,6 +5,7 @@
 #include <string.h>
 
 #include "terminal.h"
+#include "text.h"
 
 void term_cancel(terminal_t *t)
 {
@@ -17,10 +18,10 @@ void term_cancel(terminal_t *t)
     t->completing = false;
 }
 
-static void error(terminal_t *t, const char *what, const char *why)
+static void error(terminal_t *t, const char *what, text_t why)
 {
     char message[PATH_SIZE + 64];
-    snprintf(message, sizeof message, "%s: %s", what, why);
+    snprintf(message, sizeof message, "%s: %s", what, text_in(os_language(), why));
     term_print(t, ERROR, message);
     t->status = 1;
     t->stop = true;
@@ -30,10 +31,10 @@ static void io_error(terminal_t *t, const char *path)
 {
     os_error_t e = os_error();
     error(t, path,
-          e == OS_NOT_FOUND ? "No such file or directory"
-          : e == OS_NO_CARD ? "No memory card"
-          : e == OS_FULL    ? "Too many open files"
-                            : "I/O error");
+          e == OS_NOT_FOUND ? TEXT_MISSING
+          : e == OS_NO_CARD ? TEXT_NO_CARD
+          : e == OS_FULL    ? TEXT_TOO_MANY_FILES
+                            : TEXT_IO_ERROR);
 }
 
 static char lower(char c)
@@ -197,13 +198,13 @@ static void start_file(terminal_t *t, const char *file)
     char path[PATH_SIZE];
     os_entry_t e;
     if (!term_path(t, file, path))
-        error(t, "file", "Invalid path");
+        error(t, text_in(os_language(), TEXT_FILE), TEXT_INVALID_PATH);
     else if (!strcmp(path, "/"))
-        error(t, file, "Is a directory");
+        error(t, file, TEXT_DIRECTORY);
     else if (!os_look(path, &e))
         io_error(t, file);
     else if (e.folder)
-        error(t, file, "Is a directory");
+        error(t, file, TEXT_DIRECTORY);
     else if (!(t->file = os_open(path, OS_READ)))
         io_error(t, file);
     else if (t->lines_left) {
@@ -243,18 +244,18 @@ static void read_some(terminal_t *t)
     char *line = t->line + PREFIX;
     size_t n = os_read(t->file, bytes, sizeof bytes);
     if (os_error() != OS_OK) {
-        io_error(t, "read");
+        io_error(t, text_in(os_language(), TEXT_READ));
         return;
     }
     for (size_t i = 0; i < n && !t->stop; i++) {
         if (!bytes[i]) {
-            error(t, "read", "Binary file");
+            error(t, text_in(os_language(), TEXT_READ), TEXT_BINARY);
         } else if (bytes[i] == '\n') {
             line[t->length] = 0;
             emit(t, PLAIN, line, true);
             t->length = 0;
         } else if (t->length == LINE) {
-            error(t, "read", "Line over 2048 bytes");
+            error(t, text_in(os_language(), TEXT_READ), TEXT_LONG_LINE);
         } else {
             line[t->length++] = (char)bytes[i];
         }
@@ -274,17 +275,17 @@ static void change_folder(terminal_t *t, const command_t *cmd)
     const char *arg = cmd->count == 1 ? "/" : cmd->args[1];
     bool back = !strcmp(arg, "-");
     if (cmd->count > 2 || t->stages > 1)
-        error(t, "usage", "cd [dir]");
+        error(t, text_in(os_language(), TEXT_USAGE), TEXT_CD);
     else if (back && !t->previous[0])
-        error(t, "cd", "OLDPWD not set");
+        error(t, "cd", TEXT_PREVIOUS);
     else if (!term_path(t, back ? t->previous : arg, path))
-        error(t, "cd", "Invalid path");
+        error(t, "cd", TEXT_INVALID_PATH);
     else {
         os_folder_t *folder = os_folder_open(path);
         if (!folder) {
             os_entry_t e;
             if (os_look(path, &e) && !e.folder)
-                error(t, arg, "Not a directory");
+                error(t, arg, TEXT_NOT_DIRECTORY);
             else
                 io_error(t, arg);
             return;
@@ -321,7 +322,7 @@ static void list(terminal_t *t, const command_t *cmd)
             break;
         for (; *p; p++) {
             if (!strchr("aAl1", *p)) {
-                error(t, "usage", "ls [-aAl] [path]");
+                error(t, text_in(os_language(), TEXT_USAGE), TEXT_LS);
                 return;
             }
             dots |= *p == 'a';
@@ -332,7 +333,7 @@ static void list(terminal_t *t, const command_t *cmd)
     char path[PATH_SIZE];
     os_entry_t e;
     if (cmd->count - i > 1 || !term_path(t, i < cmd->count ? cmd->args[i] : ".", path))
-        error(t, "usage", "ls [-aAl] [path]");
+        error(t, text_in(os_language(), TEXT_USAGE), TEXT_LS);
     else if (strcmp(path, "/") && os_look(path, &e) && !e.folder)
         entry(t, &e);
     else if (!(t->folder = os_folder_open(path)))
@@ -372,29 +373,31 @@ void term_step(terminal_t *t)
         finish(t);
 }
 
+/* Keep the output of help and df stable for filters such as grep. */
+static const char *output_language(const terminal_t *t)
+{
+    return t->filters ? "en" : os_language();
+}
+
 static void help(terminal_t *t, const command_t *cmd)
 {
-    static const char *const overview[] = {
-        "pwd cd ls df cat head tail",  "grep  wc  echo  date  uname",  "basename  dirname  history",
-        "clear  true  false  help",    "cat f | grep -in key | wc -l", "Tab fills, Fn+up recalls",
-        "Shift+Fn+up pages, ^C stops", "Esc exits. help keys, syntax",
+    static const text_t overview[ROWS - 1] = {
+        TEXT_OVERVIEW_FILES,   TEXT_OVERVIEW_FILTERS, TEXT_OVERVIEW_PATHS,  TEXT_OVERVIEW_COMMANDS,
+        TEXT_OVERVIEW_EXAMPLE, TEXT_OVERVIEW_TAB,     TEXT_OVERVIEW_SCROLL, TEXT_OVERVIEW_EXIT,
     };
-    static const char *const keys[] = {
-        "Fn+up/down   history",    "Fn+left/right   move",      "Shift+Fn+up/down   scroll",
-        "Ctrl+A/E   start/end",    "Ctrl+U/K   cut left/right", "Ctrl+W     cut word",
-        "Ctrl+L     clear screen", "Ctrl+C     cancel",
+    static const text_t keys[ROWS - 1] = {
+        TEXT_KEYS_HISTORY, TEXT_KEYS_MOVE, TEXT_KEYS_SCROLL, TEXT_KEYS_ENDS,
+        TEXT_KEYS_CUT,     TEXT_KEYS_WORD, TEXT_KEYS_CLEAR,  TEXT_KEYS_CANCEL,
     };
-    static const char *const syntax[] = {
-        "ls [-aAl] [path] cd [dir|-]", "cat file  head/tail [-n N] f",
-        "grep [-Finv] text file",      "wc [-lwc] file",
-        "grep matches literal text.",  "Use | in place of a file.",
-        "Paths: /  ~  .  ..  $PWD",    "Read-only. No redirection.",
+    static const text_t syntax[ROWS - 1] = {
+        TEXT_SYNTAX_LIST,    TEXT_SYNTAX_READ, TEXT_SYNTAX_GREP,  TEXT_SYNTAX_WC,
+        TEXT_SYNTAX_LITERAL, TEXT_SYNTAX_PIPE, TEXT_SYNTAX_PATHS, TEXT_SYNTAX_REDIRECT,
     };
-    const char *const *lines = cmd->count == 1                 ? overview
-                               : !strcmp(cmd->args[1], "keys") ? keys
-                                                               : syntax;
-    for (int i = 0; i < 8; i++)
-        output(t, lines[i]);
+    const text_t *lines = cmd->count == 1                 ? overview
+                          : !strcmp(cmd->args[1], "keys") ? keys
+                                                          : syntax;
+    for (int i = 0; i < ROWS - 1; i++)
+        output(t, text_in(output_language(t), lines[i]));
 }
 
 static void simple(terminal_t *t, const command_t *cmd)
@@ -411,13 +414,13 @@ static void simple(terminal_t *t, const command_t *cmd)
         list(t, cmd);
     } else if (!strcmp(name, "cat")) {
         if (cmd->count != 2)
-            error(t, "usage", "cat file");
+            error(t, text_in(os_language(), TEXT_USAGE), TEXT_CAT);
         else
             start_file(t, arg);
     } else if (!strcmp(name, "tail")) {
         int i = 1;
         if (!line_count(cmd, &i, &t->lines_left) || i + 1 != cmd->count) {
-            error(t, "usage", "tail [-n N] file");
+            error(t, text_in(os_language(), TEXT_USAGE), TEXT_TAIL);
             return;
         }
         start_file(t, cmd->args[i]);
@@ -444,11 +447,11 @@ static void simple(terminal_t *t, const command_t *cmd)
         else if (!strcmp(arg, "-a"))
             output(t, "SumiOS cardputer-adv xtensa");
         else
-            error(t, "usage", "uname [-asm]");
+            error(t, text_in(os_language(), TEXT_USAGE), TEXT_UNAME);
     } else if (!strcmp(name, "date")) {
         os_time_t tm;
         if (!os_time(&tm)) {
-            error(t, "date", "Clock not set");
+            error(t, "date", TEXT_CLOCK);
             return;
         }
         snprintf(line, sizeof line, "%04d-%02d-%02d %02d:%02d:%02d", tm.year, tm.month, tm.day,
@@ -460,14 +463,20 @@ static void simple(terminal_t *t, const command_t *cmd)
             io_error(t, "df");
             return;
         }
+        const char *language = output_language(t);
         bool human = !strcmp(arg, "-h");
-        output(t, human ? "microSD mounted on / (MiB)" : "microSD mounted on / (KiB)");
-        snprintf(line, sizeof line, "%lu free of %lu", (unsigned long)(free_kb >> (human ? 10 : 0)),
-                 (unsigned long)(total >> (human ? 10 : 0)));
+        output(t, text_mount(language, line, sizeof line, human ? "MiB" : "KiB"));
+        char available[11], capacity[11];
+        snprintf(available, sizeof available, "%lu", (unsigned long)(free_kb >> (human ? 10 : 0)));
+        snprintf(capacity, sizeof capacity, "%lu", (unsigned long)(total >> (human ? 10 : 0)));
+        text_space(language, line, sizeof line, available, capacity);
+        if (!t->filters &&
+            gfx_text_width(os_font(OS_FONT_MONO_13), line, strlen(line), 0) > COLS * 8)
+            text_space_compact(language, line, sizeof line, available, capacity);
         output(t, line);
     } else if (!strcmp(name, "basename") || !strcmp(name, "dirname")) {
         if (cmd->count != 2 || !*arg) {
-            error(t, name, "Expected a path");
+            error(t, name, TEXT_EXPECTED_PATH);
             return;
         }
         strcpy(line, arg);
@@ -495,7 +504,7 @@ static void simple(terminal_t *t, const command_t *cmd)
     } else if (!strcmp(name, "true") || !strcmp(name, "false")) {
         t->status = name[0] == 'f';
     } else {
-        error(t, name, "command not found");
+        error(t, name, TEXT_UNKNOWN);
         t->status = 127;
     }
 }
@@ -506,7 +515,7 @@ void term_run(terminal_t *t)
     t->length = t->filters = 0;
     t->back = t->lines_left = 0;
     if (!term_parse(t)) {
-        error(t, "sh", "Syntax error");
+        error(t, "sh", TEXT_SYNTAX_ERROR);
         t->status = 2;
         return;
     }
@@ -519,11 +528,11 @@ void term_run(terminal_t *t)
         const char *name = cmd->args[0];
         if (!strcmp(name, "grep") || !strcmp(name, "wc") || !strcmp(name, "head")) {
             if ((!strcmp(name, "wc") && i + 1 != t->stages) || !filter(t, cmd, i ? NULL : &file)) {
-                error(t, name, "See help syntax");
+                error(t, name, TEXT_SEE_SYNTAX);
                 return;
             }
         } else if (i) {
-            error(t, name, "Pipe to grep, head or wc");
+            error(t, name, TEXT_PIPE);
             return;
         }
     }

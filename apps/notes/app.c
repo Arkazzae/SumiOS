@@ -7,6 +7,22 @@
 #include <string.h>
 
 #include "sumios.h"
+#include "text.h"
+
+static const text_t months[] = {
+    TEXT_MONTH_1, TEXT_MONTH_2, TEXT_MONTH_3, TEXT_MONTH_4,  TEXT_MONTH_5,  TEXT_MONTH_6,
+    TEXT_MONTH_7, TEXT_MONTH_8, TEXT_MONTH_9, TEXT_MONTH_10, TEXT_MONTH_11, TEXT_MONTH_12,
+};
+
+static const text_t weekdays[] = {
+    TEXT_WEEKDAY_1, TEXT_WEEKDAY_2, TEXT_WEEKDAY_3, TEXT_WEEKDAY_4,
+    TEXT_WEEKDAY_5, TEXT_WEEKDAY_6, TEXT_WEEKDAY_7,
+};
+
+static const char *say(text_t id)
+{
+    return text_in(os_language(), id);
+}
 
 enum {
     TEXT_MAX = 32 * 1024,    /* The longest note that can be edited. */
@@ -88,7 +104,7 @@ typedef struct {
     uint8_t notice, shown_strip, repairs;
     int64_t edited, retry_at, key_at, notice_until;
     int16_t title_width;
-    char date[16];
+    char date[20];
     uint8_t ascii[2][95]; /* Widths of the printable ASCII characters, title and text. */
     union {
         list_t list;
@@ -146,10 +162,6 @@ static int this_year(void)
     return os_time(&t) ? t.year : 0;
 }
 
-static const char *const weekdays[] = {"Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"};
-static const char *const months[] = {"Jan", "Feb", "Mar", "Apr", "May", "Jun",
-                                     "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"};
-
 /* "12 Dec", from seconds since 1970, and the year unless it is `this_year`. */
 static void day_month(uint32_t seconds, char *out, size_t size, int this_year)
 {
@@ -159,10 +171,11 @@ static void day_month(uint32_t seconds, char *out, size_t size, int this_year)
         days -= 337u + (unsigned)month_days(y++, 2);
     while (days >= (unsigned)month_days(y, m))
         days -= (unsigned)month_days(y, m++);
+    const char *month = say(months[m - 1]);
     if (y != this_year)
-        snprintf(out, size, "%u %s %d", (unsigned)days + 1, months[m - 1], y);
+        text_date_year(os_language(), out, size, days + 1, month, y);
     else
-        snprintf(out, size, "%u %s", (unsigned)days + 1, months[m - 1]);
+        text_date(os_language(), out, size, days + 1, month);
 }
 
 /* Today, Yesterday, a weekday, "12 Dec", and with the year when it is older. */
@@ -173,11 +186,11 @@ static void when(uint32_t changed, char *out, size_t size)
     if (!changed)
         return;
     if (now && day == today)
-        snprintf(out, size, "Today");
+        snprintf(out, size, "%s", say(TEXT_TODAY));
     else if (now && day + 1 == today)
-        snprintf(out, size, "Yesterday");
+        snprintf(out, size, "%s", say(TEXT_YESTERDAY));
     else if (now && day < today && day + 7 > today)
-        snprintf(out, size, "%s", weekdays[(day + 3) % 7]);
+        snprintf(out, size, "%s", say(weekdays[(day + 3) % 7]));
     else
         day_month(changed, out, size, this_year());
 }
@@ -1219,28 +1232,21 @@ static bool key(void *app, const os_key_t *key, int64_t now)
 
 static void strip(const notes_t *n, gfx_surface_t *s)
 {
-    static const char *const says[] = {
-        "",
-        "Not saved. Put the card back in",
-        "Not saved. The card is full",
-        "Not saved yet. Trying again",
-        "The note is full",
-        "Could not delete the note",
-        "Could not read all of it",
-        "Too long to edit. This is the start",
-    };
+    static const text_t messages[] = {TEXT_SAVE_CARD, TEXT_SAVE_FULL, TEXT_RETRY, TEXT_FULL,
+                                      TEXT_DELETE_FAILED, TEXT_INCOMPLETE, TEXT_TOO_LONG};
     gfx_rect(s, 0, STRIP, GFX_W, GFX_ROWS - STRIP, ink(black));
-    text(s, 12, 129, says[strip_id(n)], OS_FONT_12_BOLD, GFX_LEFT, yellow);
+    text(s, 12, 129, say(messages[strip_id(n) - 1]), OS_FONT_12_BOLD, GFX_LEFT, yellow);
 }
 
 /* The date next to the title. True when it changed, and with it the room for the title. */
 static bool set_date(notes_t *n)
 {
-    char date[16] = "", day[12];
+    char date[20] = "", day[16];
     uint32_t seconds = n->changed ? n->changed : clock_seconds();
     if (seconds) {
         day_month(seconds, day, sizeof day, this_year());
-        snprintf(date, sizeof date, "%s %s", weekdays[(seconds / 86400 + 3) % 7], day);
+        text_weekday_date(os_language(), date, sizeof date,
+                          say(weekdays[(seconds / 86400 + 3) % 7]), day);
     }
     if (n->title_width && !strcmp(date, n->date))
         return false;
@@ -1379,7 +1385,7 @@ static void draw_editor(notes_t *n, gfx_surface_t *s, int64_t now)
 /* Keep and Delete under the question, the chosen one on a yellow pill. */
 static void choices(gfx_surface_t *s, int y, bool yes)
 {
-    static const char *const two[] = {"Keep", "Delete"};
+    const char *two[] = {say(TEXT_KEEP), say(TEXT_DELETE)};
     for (int i = 0, x = 12; i < 2; i++) {
         int w = gfx_text_width(os_font(OS_FONT_12_BOLD), two[i], strlen(two[i]), 0);
         if (i == yes)
@@ -1420,7 +1426,7 @@ static void draw_row(const list_t *l, gfx_surface_t *s, int row)
             gfx_round(s, &(gfx_round_t){GFX_FX(4), GFX_FX(y), GFX_FX(232), GFX_FX(31), GFX_FX(9)},
                       ink(black));
         if (on && l->confirm) {
-            name = "Delete this note?";
+            name = say(TEXT_CONFIRM);
             size = strlen(name);
             line = "";
             choices(s, y + 27, l->yes);
@@ -1442,9 +1448,9 @@ static void draw_list(notes_t *n, gfx_surface_t *s)
     unsigned total = (unsigned)l->count + l->hidden;
     bool drew = n->full || strip_id(n) != n->shown_strip;
     if (l->hidden)
-        snprintf(count, sizeof count, "%u of %u notes", (unsigned)l->count, total);
+        text_shown(os_language(), count, sizeof count, l->count, total);
     else if (total)
-        snprintf(count, sizeof count, total == 1 ? "1 note" : "%u notes", total);
+        text_notes(os_language(), count, sizeof count, total);
     if (drew) {
         memset(l->shown, 0xFF, sizeof l->shown);
         gfx_clear(s, ink(yellow).value);
@@ -1452,16 +1458,16 @@ static void draw_list(notes_t *n, gfx_surface_t *s)
     uint32_t head = total | (uint32_t)l->state << 24;
     if (head != l->shown[3]) {
         gfx_rect(s, 0, 0, GFX_W, 33, ink(yellow));
-        text(s, 12, 24, "Notes", OS_FONT_19_BOLD, GFX_LEFT, black);
+        text(s, 12, 24, say(TEXT_TITLE), OS_FONT_19_BOLD, GFX_LEFT, black);
         if (l->state == READY)
             text(s, GFX_W - 12, 24, count, OS_FONT_12_BOLD, GFX_RIGHT, dim);
         l->shown[3] = head;
     }
     if (l->state == READY && !l->count && n->full) {
-        text(s, 12, 57, "Type to start a note.", OS_FONT_15, GFX_LEFT, black);
+        text(s, 12, 57, say(TEXT_START), OS_FONT_15, GFX_LEFT, black);
     } else if (l->state == UNREADABLE && n->full) {
         text(s, 12, 57,
-             l->error == OS_NO_CARD ? "Put in a card to see notes." : "The card cannot be read.",
+             l->error == OS_NO_CARD ? say(TEXT_NO_CARD) : say(TEXT_UNREADABLE),
              OS_FONT_15, GFX_LEFT, black);
     } else if (l->state == READY) {
         for (int row = 0; row < 3; row++) {

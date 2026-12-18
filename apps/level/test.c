@@ -40,5 +40,12 @@ int main(void)
 
     stage_press(OS_KEY_ESC, 0);
     CHECK(!stage_is_open());
+
+    stage_language("pl");
+    stage_open(&app_level);
+    CHECK(stage_picture("pl-no-sensor"));
+    lean(0, 0, 1000);
+    CHECK(stage_picture("pl-level"));
+    stage_close();
     TEST_END();
 }

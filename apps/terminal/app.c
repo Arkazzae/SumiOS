@@ -4,6 +4,7 @@
 #include <string.h>
 
 #include "terminal.h"
+#include "text.h"
 
 _Static_assert(sizeof(terminal_t) <= OS_MEMORY_MAX, "session too large");
 
@@ -139,8 +140,8 @@ static void open(void *app, int64_t now)
     terminal_t *t = app;
     strcpy(t->cwd, "/");
     os_typing(true);
-    term_print(t, ACCENT, "SumiOS Terminal");
-    term_print(t, HINT, "Type help or press Tab");
+    term_print(t, ACCENT, text_in(os_language(), TEXT_TITLE));
+    term_print(t, HINT, text_in(os_language(), TEXT_HINT));
 }
 
 static void close(void *app)
@@ -317,12 +318,12 @@ static int64_t draw(void *app, gfx_surface_t *s, int64_t now)
         draw_line(s, i, r->colour, r->text);
     }
     if (t->file || t->folder) {
-        draw_line(s, lines, HINT, "reading...     Ctrl-C  stop");
+        draw_line(s, lines, HINT, text_in(os_language(), TEXT_READING));
         return now;
     }
     if (t->scroll) {
         char scroll[40];
-        snprintf(scroll, sizeof scroll, "scrollback -%d    Shift+down", t->scroll);
+        text_scroll(os_language(), scroll, sizeof scroll, t->scroll);
         draw_line(s, lines, HINT, scroll);
         return OS_NEVER;
     }

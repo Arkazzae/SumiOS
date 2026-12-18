@@ -211,21 +211,60 @@ static void large_files(void)
     run("cat todo | wc -w", 0, "6");
 }
 
-static void pictures(void)
+static void translations(void)
 {
+    for (int pl = 0; pl <= 1; pl++) {
+        stage_language(pl ? "pl" : "en");
+        reset();
+        CHECK_EQ(t.used, 2);
+        run("help", 0, pl ? "Esc wyjdź. help keys, syntax" : "Esc exits. help keys, syntax");
+        CHECK_EQ(t.used, ROWS - 1);
+        run("help keys", 0, pl ? "Ctrl+C     przerwij" : "Ctrl+C     cancel");
+        CHECK_EQ(t.used, ROWS - 1);
+        run("help syntax", 0, pl ? "Tylko odczyt, bez > i <." : "Read-only. No redirection.");
+        CHECK_EQ(t.used, ROWS - 1);
+        stage_card_space(2048);
+        run("df -h", 0, pl ? "Wolne 2 z 65536" : "2 free of 65536");
+        CHECK_EQ(t.used, 2);
+        run("df | grep free", 0, "2048 free of 67108864");
+        run("help keys | grep cancel", 0, "Ctrl+C     cancel");
+        run("ls |", 2, pl ? "sh: Błąd składni" : "sh: Syntax error");
+        run("cat", 1, pl ? "użycie: cat plik" : "usage: cat file");
+        run("cat blob", 1, pl ? "odczyt: Plik binarny" : "read: Binary file");
+        run("cat huge", 1, pl ? "odczyt: Wiersz > 2048 bajtów" : "read: Line over 2048 bytes");
+        CHECK_EQ(t.used, 1);
+        run("wc todo", 0, "3 6 31");
+        run("date", 0, "2026-12-17 14:05:00");
+    }
+    stage_open(&app_terminal);
+    stage_type("echo ");
+    stage_press(0x0142, OS_ALT);
+    CHECK(stage_picture("prompt-pl"));
+    stage_press('c', OS_CTRL);
+    stage_type("help keys\n");
+    CHECK(stage_picture("keys-pl"));
+    stage_press(OS_KEY_ESC, 0);
+}
+
+static void pictures(bool pl)
+{
+    stage_language(pl ? "pl" : "en");
     stage_open(&app_terminal);
     CHECK(stage_typing());
-    CHECK(stage_picture("prompt"));
+    if (!pl)
+        CHECK(stage_picture("prompt"));
     stage_type("cd folder\\ one\nls\ncat d");
     stage_press(OS_KEY_TAB, 0);
     stage_type("\n");
-    CHECK(stage_picture("files"));
+    if (!pl)
+        CHECK(stage_picture("files"));
     stage_type("clear\ncat /todo | grep -in test\nwc -w /todo\n");
     stage_press(OS_KEY_UP, 0);
-    CHECK(stage_picture("pipe"));
+    if (!pl)
+        CHECK(stage_picture("pipe"));
     stage_press('c', OS_CTRL);
     stage_type("help\n");
-    CHECK(stage_picture("help"));
+    CHECK(stage_picture(pl ? "help-pl" : "help"));
     stage_press(OS_KEY_ESC, 0);
     CHECK(!stage_is_open());
     CHECK(!stage_typing());
@@ -240,6 +279,8 @@ int main(void)
     commands();
     editing();
     large_files();
-    pictures();
+    translations();
+    pictures(true);
+    pictures(false);
     TEST_END();
 }

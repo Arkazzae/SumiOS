@@ -204,11 +204,44 @@ static void restart(void)
     CHECK(stage_picture("first"));
 }
 
+static void polish(void)
+{
+    stage_close();
+    stage_forget();
+    stage_language("pl");
+    stage_open(&app_clock);
+    CHECK(stage_picture("pl-world"));
+    stage_press(OS_KEY_ENTER, 0);
+    CHECK(stage_picture("pl-type-city"));
+    stage_type("Londyn\n");
+    CHECK(!stage_typing());
+    stage_press(OS_KEY_BACKSPACE, 0);
+    CHECK(stage_picture("pl-remove"));
+    stage_press(OS_KEY_ESC, 0);
+
+    stage_press(OS_KEY_TAB, 0);
+    stage_type("130\n");
+    const os_card_t *card = stage_home_card();
+    CHECK(card && !strcmp(card->title, "Minutnik") && !strcmp(card->line, "z 1:30") &&
+          !strcmp(card->alert, "Czas minął"));
+    stage_wait(5000);
+    stage_press(OS_KEY_ENTER, 0);
+    CHECK(stage_picture("pl-paused"));
+
+    stage_press(OS_KEY_TAB, 0);
+    stage_press(OS_KEY_ENTER, 0);
+    stage_wait(21340);
+    stage_press(' ', 0);
+    CHECK(stage_picture("pl-stopwatch"));
+    stage_close();
+}
+
 int main(void)
 {
     world();
     timer();
     stopwatch();
     restart();
+    polish();
     TEST_END();
 }
