@@ -108,10 +108,20 @@ static void *far_end(uint32_t size)
      * lists between two powers of two. So up to a sixteenth of the size stays free after it. */
     uint32_t largest = heap_caps_get_largest_free_block(CAPS), room = size + size / 16 + 64;
     void *near = largest > room ? heap_caps_malloc(largest, CAPS) : NULL;
-    if (near)
-        near = heap_caps_realloc(near, largest - room, CAPS);
+    if (near) {
+        void *smaller = heap_caps_realloc(near, largest - room, CAPS);
+        if (!smaller)
+            heap_caps_free(near); /* A failed realloc leaves the original allocation live. */
+        near = smaller;
+    }
     void *block = heap_caps_aligned_alloc(16, size, CAPS);
-    heap_caps_free(near);
+    if (near) {
+        heap_caps_free(near);
+        /* A radio task can take the room just made. Give up the preferred position before
+         * refusing an app that still fits. */
+        if (!block)
+            block = heap_caps_aligned_alloc(16, size, CAPS);
+    }
     return block;
 }
 

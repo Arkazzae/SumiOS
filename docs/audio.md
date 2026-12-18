@@ -108,7 +108,7 @@ Apps hand a list of stations or files to `os_play` in [`play.h`](../sdk/include/
 
 **Nothing plays by itself**, not after a restart and not when an app opens.
 
-**Memory.** A list takes one block of 55,208 bytes when `os_play` starts it, and 7 KB for the stack of its task. Both come back when it stops. A second list reuses the block. Without the memory `os_play` returns false and what plays goes on.
+**Memory.** A list takes 22,448 bytes for the player on the S3, a 7 KB task stack and a separate ring of 32 KiB. If the full ring, the task or a TLS connection would not fit, the player tries a 16 KiB ring. The ring goes back to the heap between retries, after a stream has been paused for ten seconds and when playback ends. Stop releases the player and its task too. A replacement list reuses the player.
 
 | In the block | Bytes |
 |---|---|
@@ -130,7 +130,7 @@ The parts that need no device:
 | `http` | Status and headers of the server, `ICY 200 OK`, chunks, redirects | 2.3 KB | 0.3 KB | 1.2 KB |
 | `icy` | Song names out of the sound | 0.4 KB | | 400 B |
 | `playlist` | Entries of `.m3u` and `.pls`, text from strangers made safe | 2.0 KB | 0.1 KB | 12 B |
-| `ring` | Network to decoder, one writer, one reader, no lock | 0.2 KB | | 32 KB |
+| `ring` | Network to decoder, one writer, one reader, no lock | 0.2 KB | | 16 or 32 KiB |
 | `resample` | 8 to 48 kHz in, 44.1 kHz out | 0.3 KB | 1 KB | 44 B |
 | `mix` | Tones over the music, ducking, fades | 0.3 KB | | 4 B |
 | `tracks` | The copied list, and pictures of 16 colours drawn as RGB565 | 0.6 KB | | 4.7 KB |
@@ -142,7 +142,9 @@ Code is counted by the S3 compiler at `-O2`. On the device side, at `-Os`, the s
 
 **Names of songs.** The title ends at the first `';`, because titles have quotes inside. It is UTF-8 when it is valid UTF-8 and Windows-1252 otherwise, `\uXXXX` escapes left in by stations are decoded, and control characters become spaces. Empty and `_` mean nothing.
 
-**The ring** holds 32 KB, 2 s at 128 kbit/s and 1.4 s at 192. Servers send several seconds at once when a stream starts, so it is full at once. It only has to bridge stalls of a connection that stays up. A longer gap is a lost connection, and connecting again is better than waiting.
+**The ring** holds about 2 s at 128 kbit/s and 1.4 s at 192 kbit/s at full capacity. The smaller ring holds half as much. It bridges short stalls while a connection stays up.
+
+The [silent device test](../tests/device/player/main/memory.c) builds with `-DPLAYER_MEMORY=1` in the player test project. It checks both capacities, allocation failures, queue saturation, pause and restart, and compares free memory and the largest block before and after the cycles. It needs no station, files or speaker.
 
 **Changing the rate.** A windowed sinc of 8 taps, Kaiser window with beta 5, cut at half the input rate, in 64 phases taken at the nearest one, Q14. Against exact resampling of a sine at every input rate the signal to error is above 50 dB at a twentieth of the input rate, 44 dB at a fifth and 25 dB at 0.35, where encoders have already cut most of the sound. By the S3 compiler's code an output sample takes 73 instructions, 40 of them the taps through the multiply-accumulate unit, and an input sample 12. At 44.1 kHz the samples are only copied.
 

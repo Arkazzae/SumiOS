@@ -13,12 +13,14 @@
 
 enum {
     PLAYER_RING = 32768,       /* A power of two. */
+    PLAYER_RING_SMALL = 16384, /* When a full ring does not fit beside the decoder or TLS. */
     PLAYER_RING_START = 12288, /* Enough to start playing: 0.75 s at 128 kbit/s. */
 };
 
 typedef struct {
     _Atomic uint32_t in, out; /* Bytes ever written and read. They wrap together. */
-    uint8_t data[PLAYER_RING];
+    uint32_t capacity; /* PLAYER_RING or PLAYER_RING_SMALL. Fixed while either task uses it. */
+    uint8_t *data;
 } player_ring_t;
 
 static inline size_t player_ring_used(player_ring_t *r)
