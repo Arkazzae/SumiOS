@@ -21,6 +21,7 @@ enum {
     LIBRARY_PAGES_MAX = 64,  /* Of the partition, the shelf included. */
     LIBRARY_SHELF_MAX = 400, /* Packages on the shelf. */
     LIBRARY_NAME_MAX = 63,   /* Bytes of a file name. */
+    LIBRARY_NEW_MAX = 16,    /* New files read in one look, see library_refresh. */
     LIBRARY_LIST_MAX = CATALOG_APPS_MAX + LIBRARY_SHELF_MAX,
     LIBRARY_WORK = 2 * CATALOG_SECTOR + 4 * LIBRARY_SHELF_MAX, /* See library_refresh. */
 };
@@ -62,6 +63,7 @@ typedef struct {
     uint16_t last;  /* The page of the shelf. */
     bool waiting;   /* An app from before the shelf is in its page. */
     uint32_t shelf; /* Bytes of the shelf, 0 for none. */
+    bool more;      /* The last look left new files for the next one. */
     uint16_t count;
     uint16_t list[LIBRARY_LIST_MAX]; /* By id, see library.c. */
     uint16_t twin[CATALOG_APPS_MAX]; /* The card's version of each app in flash. */
@@ -72,8 +74,9 @@ typedef struct {
 void library_start(library_t *l);
 
 /* Reads the folder. If a file was added, changed or removed since the shelf was made, reads the
- * new and changed ones and makes the shelf again. False when there is no card. `work` has
- * LIBRARY_WORK bytes. Changes the list. */
+ * new and changed ones and makes the shelf again. A file that cannot be read is left out until a
+ * later look can, and so are the new files past LIBRARY_NEW_MAX, which sets `more`. False when
+ * there is no card. `work` has LIBRARY_WORK bytes. Changes the list. */
 bool library_refresh(library_t *l, uint8_t *work);
 
 /* Everything that can be opened, one entry per id, ordered by id. */

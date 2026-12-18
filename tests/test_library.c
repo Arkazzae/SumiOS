@@ -12,7 +12,8 @@ typedef struct {
     char name[NAME];
     uint8_t *data;
     uint32_t size, changed;
-    bool folder;
+    bool folder, unreadable;
+    long opened; /* Times it was opened. */
 } file_t;
 
 static file_t files[FILES_MAX];
@@ -45,8 +46,10 @@ static bool open_file(const char *name)
     opens++;
     opened = NULL;
     for (int i = 0; card && i < file_count; i++)
-        if (!strcmp(files[i].name, name) && !files[i].folder)
+        if (!strcmp(files[i].name, name) && !files[i].folder && !files[i].unreadable)
             opened = &files[i];
+    if (opened)
+        files[opened - files].opened++;
     offset = 0;
     return opened;
 }
@@ -93,7 +96,7 @@ static void put_file(const char *name, const uint8_t *data, uint32_t size)
     memcpy(f->data, data, size);
     f->size = size;
     f->changed = clock_s += 2;
-    f->folder = false;
+    f->folder = f->unreadable = false;
 }
 
 static void remove_file(const char *name)
@@ -131,12 +134,19 @@ static void put_package(const char *name, const char *id, const char *version, u
 
 static library_t lib;
 static long worked, worked_done; /* Calls of `working` with an id, and the bytes of the last. */
+static long idle;                /* Calls without one. */
 
+/* The list names the app being copied, as the screens show it. */
 static void working(const char *id, uint32_t done, uint32_t size)
 {
     CHECK(done <= size);
     worked += id != NULL;
+    idle += id == NULL;
     worked_done = id ? (long)done : worked_done;
+    if (id) {
+        int i = library_find(&lib, id);
+        CHECK(i >= 0 && !strcmp(library_app(&lib, i, "en").id, id));
+    }
 }
 static uint8_t work[LIBRARY_WORK];
 static uint16_t pages = FLASH_PAGES;
@@ -181,6 +191,18 @@ static void install(const uint8_t *p)
     CHECK(catalog_install(&lib.catalog, p, ((const os_package_t *)(const void *)p)->size, &why) >=
           0);
     start();
+}
+
+/* Looks at the folder until every new file is read, LIBRARY_NEW_MAX at a time. */
+static bool look(void)
+{
+    bool ok;
+    int n = 0;
+    do
+        ok = library_refresh(&lib, work);
+    while (ok && lib.more && ++n < 100);
+    CHECK(!lib.more);
+    return ok;
 }
 
 static int entry_of(const char *id)
@@ -258,7 +280,7 @@ static void basics(void)
     put_package(".app", "zeta", "1.0.0", 3000, 7);
     CHECK_EQ(library_count(&lib), 1);
 
-    CHECK(library_refresh(&lib, work));
+    CHECK(look());
     CHECK_EQ(library_count(&lib), 3);
     library_app_t a = library_app(&lib, 0, "pl");
     CHECK(!strcmp(a.id, "alpha") && !strcmp(a.name, "Nazwa") && !strcmp(a.english, "Name"));
@@ -270,7 +292,7 @@ static void basics(void)
     /* Nothing changed: the folder is read and nothing else. */
     long before = steps;
     opens = 0;
-    CHECK(library_refresh(&lib, work));
+    CHECK(look());
     CHECK_EQ(steps, before);
     CHECK_EQ(opens, 0);
 
@@ -302,7 +324,7 @@ static void basics(void)
     /* A file that went away, with and without a copy in flash. */
     remove_file("BETA.APP");
     put_package("late.app", "late", "1.0.0", 3000, 8);
-    CHECK(library_refresh(&lib, work));
+    CHECK(look());
     remove_file("late.app");
     CHECK_EQ(open_app("late"), LIBRARY_GONE);
     CHECK_EQ(open_app("beta"), LIBRARY_READY);
@@ -314,27 +336,27 @@ static void versions(void)
     library_open_t why;
     fresh(13);
     put_package("alpha.app", "alpha", "1.0.0", 9000, 1);
-    CHECK(library_refresh(&lib, work));
+    CHECK(look());
     CHECK_EQ(open_app("alpha"), LIBRARY_READY);
     uint32_t first = in_flash("alpha")->crc;
 
     put_package("alpha.app", "alpha", "1.1.0", 20000, 2);
-    CHECK(library_refresh(&lib, work));
+    CHECK(look());
     CHECK(!library_app(&lib, entry_of("alpha"), "en").flash);
     CHECK_EQ(open_app("alpha"), LIBRARY_READY);
     CHECK(!strcmp(in_flash("alpha")->version, "1.1.0"));
     CHECK_EQ(lib.catalog.count, 1);
 
     put_package("alpha.app", "alpha", "1.1.0", 20000, 3);
-    CHECK(library_refresh(&lib, work));
+    CHECK(look());
     CHECK_EQ(open_app("alpha"), LIBRARY_READY);
     CHECK(on_card(in_flash("alpha")));
 
     /* An older one on the card, also next to a newer one: flash opens without the card. */
     put_package("old.app", "alpha", "1.0.0", 9000, 1);
-    CHECK(library_refresh(&lib, work));
+    CHECK(look());
     put_package("alpha.app", "alpha", "0.9.0", 9000, 4);
-    CHECK(library_refresh(&lib, work));
+    CHECK(look());
     CHECK(library_app(&lib, entry_of("alpha"), "en").flash);
     CHECK_EQ(writes_of(open_app, "alpha", &why), 0);
     CHECK_EQ(why, LIBRARY_READY);
@@ -345,7 +367,7 @@ static void versions(void)
     ((os_package_t *)(void *)p)->api = 3;
     seal(p);
     put_file("alpha.app", p, 9000);
-    CHECK(library_refresh(&lib, work));
+    CHECK(look());
     CHECK_EQ(open_app("alpha"), LIBRARY_READY);
     CHECK(!strcmp(in_flash("alpha")->version, "1.1.0"));
 
@@ -359,7 +381,7 @@ static void versions(void)
         ((os_package_t *)(void *)p)->needs = cannot[i].needs;
         seal(p);
         put_file("beta.app", p, 9000);
-        CHECK(library_refresh(&lib, work));
+        CHECK(look());
         CHECK_EQ(open_app("beta"), cannot[i].why);
         CHECK(!in_flash("beta"));
     }
@@ -375,7 +397,7 @@ static void order(void)
         snprintf(id, sizeof id, "%c", 'a' + i);
         put_package(name, id, "1.0.0", 5000, (uint8_t)i);
     }
-    CHECK(library_refresh(&lib, work));
+    CHECK(look());
     for (int i = 0; i < 8; i++) {
         snprintf(id, sizeof id, "%c", 'a' + i);
         CHECK_EQ(open_app(id), LIBRARY_READY);
@@ -388,13 +410,13 @@ static void order(void)
     CHECK_EQ(open_app("i"), LIBRARY_READY);
     CHECK(!in_flash("b") && in_flash("a"));
     start();
-    CHECK(library_refresh(&lib, work));
+    CHECK(look());
     CHECK_EQ(open_app("j"), LIBRARY_READY);
     CHECK(!in_flash("c") && in_flash("a"));
 
     /* Pages now hold a i j d e f g h. Of four in a row, d e f g were used longest ago. */
     put_package("big.app", "big", "1.0.0", 3 * OS_APP_PAGE + 10, 9);
-    CHECK(library_refresh(&lib, work));
+    CHECK(look());
     CHECK_EQ(open_app("big"), LIBRARY_READY);
     CHECK(in_flash("a") && in_flash("i") && in_flash("j") && in_flash("h"));
     CHECK_EQ(lib.catalog.count, 5);
@@ -406,7 +428,7 @@ static void order(void)
         install(package(id, "1.0.0", 3000, 1));
     }
     put_package("a.app", "a", "1.0.0", 3000, 2);
-    CHECK(library_refresh(&lib, work));
+    CHECK(look());
     CHECK_EQ(open_app("a"), LIBRARY_FULL);
     CHECK_EQ(lib.catalog.count, 3);
 }
@@ -444,17 +466,17 @@ static void broken(void)
     put_file("long.app", package("long", "1.0.0", 3000, 1), 3001);
     put_file("empty.app", package("empty", "1.0.0", 3000, 1), 0);
     put_file("tiny.app", package("tiny", "1.0.0", 3000, 1), 50);
-    CHECK(library_refresh(&lib, work));
+    CHECK(look());
     CHECK_EQ(library_count(&lib), 0);
     long before = steps;
-    CHECK(library_refresh(&lib, work));
+    CHECK(look());
     CHECK_EQ(steps, before);
 
     /* A body that does not match its checksum is found only when it is copied. */
     uint8_t *p = (uint8_t *)package("damaged", "1.0.0", 9000, 1);
     p[5000] ^= 1;
     put_file("damaged.app", p, 9000);
-    CHECK(library_refresh(&lib, work));
+    CHECK(look());
     CHECK_EQ(library_count(&lib), 1);
     CHECK_EQ(open_app("damaged"), LIBRARY_GONE);
     CHECK(!in_flash("damaged"));
@@ -465,7 +487,7 @@ static void behind(void)
 {
     fresh(13);
     put_package("alpha.app", "alpha", "1.0.0", 9000, 1);
-    CHECK(library_refresh(&lib, work));
+    CHECK(look());
     file_t *f = find_file("alpha.app");
     make(f->data, "alpha", "1.0.0", 9000, 2);
     CHECK_EQ(open_app("alpha"), LIBRARY_READY);
@@ -494,12 +516,12 @@ static void many(void)
         snprintf(name, sizeof name, "app-%03d.app", i);
         put_file(name, p, sizeof p);
         if (i == 199) {
-            CHECK(library_refresh(&lib, work));
+            CHECK(look());
             CHECK_EQ(library_count(&lib), 200);
             CHECK_EQ(catalog_icon_size(h), 152);
         }
     }
-    CHECK(library_refresh(&lib, work));
+    CHECK(look());
     int full = library_count(&lib);
     CHECK(full > 200 && full < 250);
     printf("info: %d apps with 152-byte icons fill the shelf, %u bytes\n", full,
@@ -510,7 +532,7 @@ static void many(void)
         snprintf(id, sizeof id, "small-%03d", i);
         put_package(name, id, "1.0.0", 1000, 1);
     }
-    CHECK(library_refresh(&lib, work));
+    CHECK(look());
     CHECK_EQ(library_count(&lib), LIBRARY_SHELF_MAX);
     list_sane();
     CHECK_EQ(open_app(library_app(&lib, 0, "en").id), LIBRARY_READY);
@@ -533,13 +555,13 @@ static void cutting(void)
                 snprintf(name, sizeof name, "%d.app", i);
                 put_package(name, "other", "0.1.0", 1000 + 500 * i, (uint8_t)i);
             }
-            CHECK(library_refresh(&lib, work));
+            CHECK(look());
             CHECK_EQ(open_app("alpha"), LIBRARY_READY);
             CHECK_EQ(open_app("beta"), LIBRARY_READY); /* Flash is full now. */
             put_package("alpha.app", "alpha", "1.1.0", 12000, 4);
             put_package("new.app", "new", "1.0.0", 2000, 5);
             if (what == 0)
-                CHECK(library_refresh(&lib, work));
+                CHECK(look());
             power(cut);
             if (what)
                 library_refresh(&lib, work);
@@ -559,7 +581,7 @@ static void cutting(void)
                 CHECK(what == 0 || done);
                 CHECK(entry_of("new") >= 0);
             }
-            CHECK(library_refresh(&lib, work));
+            CHECK(look());
             CHECK(entry_of("new") >= 0 && entry_of("other") >= 0);
             list_sane();
             if (!ok || done) {
@@ -582,7 +604,7 @@ static void long_names(void)
     memset(name, 'm', sizeof name);
     memcpy(name + LIBRARY_NAME_MAX - 3, ".app", 5);
     put_package(name, "too-long", "1.0.0", 3000, 2);
-    CHECK(library_refresh(&lib, work));
+    CHECK(look());
     CHECK_EQ(library_count(&lib), 1);
     CHECK_EQ(open_app("longest"), LIBRARY_READY);
 }
@@ -596,7 +618,7 @@ static void replaced(void)
     put_package("a.app", "a", "1.0.0", 3000, 2);
     put_package("b.app", "b", "1.0.0", 3000, 3);
     put_package("c.app", "c", "1.0.0", 3000, 4);
-    CHECK(library_refresh(&lib, work));
+    CHECK(look());
     CHECK_EQ(open_app("a"), LIBRARY_READY);
     CHECK_EQ(open_app("b"), LIBRARY_READY);
 
@@ -607,7 +629,7 @@ static void replaced(void)
     f->changed = changed;
     f = find_file("b.app");
     f->data[2000] ^= 1;
-    CHECK(library_refresh(&lib, work));
+    CHECK(look());
     long before = opens;
     CHECK_EQ(open_app("c"), LIBRARY_FULL);
     CHECK_EQ(opens - before, 2); /* Each was read again. */
@@ -621,6 +643,99 @@ static void replaced(void)
     CHECK(in_flash("a") && !in_flash("b") && in_flash("c"));
 }
 
+/* An app that is read again to make room is read once, however often the room is looked for, and
+ * the watchdog hears of each sector. */
+static void checked_once(void)
+{
+    fresh(5); /* Four pages for apps. */
+    install(package("only", "1.0.0", 3000, 1));
+    put_package("a.app", "a", "1.0.0", 9000, 2);
+    put_package("b.app", "b", "1.0.0", 9000, 3);
+    put_package("c.app", "c", "1.0.0", 9000, 4);
+    put_package("d.app", "d", "1.0.0", OS_APP_PAGE + 1000, 5);
+    CHECK(look());
+    CHECK_EQ(open_app("a"), LIBRARY_READY);
+    CHECK_EQ(open_app("b"), LIBRARY_READY);
+    CHECK_EQ(open_app("c"), LIBRARY_READY);
+    file_t *a = find_file("a.app");
+    make(a->data, "a", "1.0.0", 9000, 6); /* Same name, size and time. */
+
+    /* The pages of a and b come first, a is not on the card as it is, so b and c go. */
+    long b_before = find_file("b.app")->opened, idle_before = idle;
+    CHECK_EQ(open_app("d"), LIBRARY_READY);
+    CHECK_EQ(find_file("b.app")->opened - b_before, 1);
+    CHECK(idle - idle_before >= 3 + 3); /* The sectors of a and b. */
+    CHECK(in_flash("a") && !in_flash("b") && !in_flash("c") && in_flash("d"));
+    all_intact();
+}
+
+/* A file that cannot be read is left out until it can, without the rest, and the shelf is not
+ * written again for it. */
+static void unreadable(void)
+{
+    fresh(13);
+    put_package("a.app", "a", "1.0.0", 3000, 1);
+    put_package("u.app", "u", "1.0.0", 3000, 2);
+    put_package("z.app", "z", "1.0.0", 3000, 3);
+    find_file("u.app")->unreadable = true;
+    CHECK(look());
+    CHECK(entry_of("a") >= 0 && entry_of("u") < 0 && entry_of("z") >= 0);
+    long before = steps;
+    CHECK(look());
+    CHECK_EQ(steps, before);
+    find_file("u.app")->unreadable = false;
+    CHECK(look());
+    CHECK(entry_of("u") >= 0);
+    before = steps;
+    CHECK(look());
+    CHECK_EQ(steps, before);
+
+    /* A file that is not a package is read once. */
+    put_file("notes.app", (const uint8_t *)"hello", 5);
+    CHECK(look());
+    long times = find_file("notes.app")->opened;
+    before = steps;
+    CHECK(look());
+    CHECK_EQ(find_file("notes.app")->opened, times);
+    CHECK_EQ(steps, before);
+}
+
+/* A look reads LIBRARY_NEW_MAX new files at most, and the next one goes on. */
+static void in_parts(void)
+{
+    char name[16], id[16];
+    fresh(13);
+    for (int i = 0; i < 2 * LIBRARY_NEW_MAX + 5; i++) {
+        snprintf(name, sizeof name, "p-%02d.app", i);
+        snprintf(id, sizeof id, "p-%02d", i);
+        put_package(name, id, "1.0.0", 1000, 1);
+    }
+    long before = opens;
+    CHECK(library_refresh(&lib, work));
+    CHECK_EQ(opens - before, LIBRARY_NEW_MAX);
+    CHECK(lib.more);
+    CHECK_EQ(library_count(&lib), LIBRARY_NEW_MAX);
+    CHECK(library_refresh(&lib, work));
+    CHECK_EQ(library_count(&lib), 2 * LIBRARY_NEW_MAX);
+    CHECK(library_refresh(&lib, work));
+    CHECK(!lib.more);
+    CHECK_EQ(library_count(&lib), 2 * LIBRARY_NEW_MAX + 5);
+    list_sane();
+
+    /* Opening reads them all first. */
+    empty_card();
+    for (int i = 0; i < 2 * LIBRARY_NEW_MAX + 5; i++) {
+        snprintf(name, sizeof name, "q-%02d.app", i);
+        snprintf(id, sizeof id, "q-%02d", i);
+        put_package(name, id, "1.0.0", 1000, 1);
+    }
+    CHECK(library_refresh(&lib, work));
+    CHECK(lib.more);
+    CHECK_EQ(open_app("q-00"), LIBRARY_READY);
+    CHECK(!lib.more);
+    CHECK_EQ(library_count(&lib), 2 * LIBRARY_NEW_MAX + 5);
+}
+
 /* The only two pages in a row that a newer 2-page version could take are the old version's and a
  * copy's. The old version keeps its page until the copy is whole, so it opens. */
 static void own_room(void)
@@ -629,7 +744,7 @@ static void own_room(void)
     install(package("only-a", "1.0.0", 3000, 1));
     put_package("alpha.app", "alpha", "1.0.0", 3000, 2);
     put_package("beta.app", "beta", "1.0.0", 3000, 3);
-    CHECK(library_refresh(&lib, work));
+    CHECK(look());
     CHECK_EQ(open_app("alpha"), LIBRARY_READY);
     CHECK_EQ(open_app("beta"), LIBRARY_READY);
     install(package("only-b", "1.0.0", 3000, 4));
@@ -637,14 +752,14 @@ static void own_room(void)
     CHECK_EQ(lib.catalog.first[catalog_find(&lib.catalog, "beta")], 2);
 
     put_package("alpha.app", "alpha", "2.0.0", OS_APP_PAGE + 3000, 5);
-    CHECK(library_refresh(&lib, work));
+    CHECK(look());
     CHECK_EQ(open_app("alpha"), LIBRARY_READY);
     CHECK(!strcmp(in_flash("alpha")->version, "1.0.0") && in_flash("beta"));
 
     /* With a free page next to the copy, the new version goes there. */
     catalog_forget(&lib.catalog, catalog_find(&lib.catalog, "only-b"));
     start();
-    CHECK(library_refresh(&lib, work));
+    CHECK(look());
     CHECK_EQ(open_app("alpha"), LIBRARY_READY);
     CHECK(!strcmp(in_flash("alpha")->version, "2.0.0") && !in_flash("beta"));
     CHECK_EQ(lib.catalog.first[catalog_find(&lib.catalog, "alpha")], 2);
@@ -658,7 +773,7 @@ static void squeezing(void)
     put_package("a.app", "a", "1.0.0", 3000, 1);
     put_package("b.app", "b", "1.0.0", 3000, 2);
     put_package("c.app", "c", "1.0.0", OS_APP_PAGE + 3000, 3);
-    CHECK(library_refresh(&lib, work));
+    CHECK(look());
     CHECK_EQ(open_app("a"), LIBRARY_READY);
     CHECK_EQ(open_app("b"), LIBRARY_READY);
     CHECK_EQ(open_app("c"), LIBRARY_READY);
@@ -675,7 +790,7 @@ static void squeezing(void)
 
     /* The order holds: c was used longest ago. */
     put_package("d.app", "d", "1.0.0", 3000, 4);
-    CHECK(library_refresh(&lib, work));
+    CHECK(look());
     CHECK_EQ(open_app("d"), LIBRARY_READY);
     CHECK(!in_flash("c") && in_flash("a") && in_flash("b"));
 }
@@ -718,7 +833,7 @@ static void damaged_shelf(void)
         put_package("alpha.app", "alpha", "1.0.0", 3000, 1);
         put_package("beta.app", "beta", "1.0.0", 3000, 2);
         put_package("gamma.app", "gamma", "1.0.0", 3000, 3);
-        CHECK(library_refresh(&lib, work));
+        CHECK(look());
         uint32_t bytes = shelf_word(2);
         uint8_t *first = shelf_page() + SHELF_HEAD;
         uint16_t length;
@@ -759,7 +874,7 @@ static void damaged_shelf(void)
         start();
         CHECK_EQ(lib.shelf, 0);
         CHECK_EQ(library_count(&lib), 0);
-        CHECK(library_refresh(&lib, work));
+        CHECK(look());
         CHECK_EQ(shelf_word(2), bytes);
         CHECK_EQ(library_count(&lib), 3);
         start();
@@ -774,7 +889,7 @@ static void damaged_shelf(void)
         snprintf(id, sizeof id, "s-%03d", i);
         put_package(name, id, "1.0.0", 1000, 1);
     }
-    CHECK(library_refresh(&lib, work));
+    CHECK(look());
     CHECK_EQ(library_count(&lib), LIBRARY_SHELF_MAX);
     uint32_t bytes = shelf_word(2), last = SHELF_HEAD;
     for (uint16_t n = 0; last + n < bytes; last += n)
@@ -787,7 +902,7 @@ static void damaged_shelf(void)
     reseal_shelf();
     start();
     CHECK_EQ(lib.shelf, 0);
-    CHECK(library_refresh(&lib, work));
+    CHECK(look());
     CHECK_EQ(library_count(&lib), LIBRARY_SHELF_MAX);
 }
 
@@ -807,7 +922,7 @@ static void carrier(void)
         fresh(13);
         install(package("only", "1.0.0", 3000, 4));
         put_file("carrier.app", p, sizeof p);
-        CHECK(library_refresh(&lib, work));
+        CHECK(look());
         power(cut);
         library_open_t why = open_app("carrier");
         bool done = !dead;
@@ -834,10 +949,10 @@ static void swapped(void)
     fresh(13);
     put_package("alpha.app", "alpha", "1.0.0", 9000, 1);
     put_package("beta.app", "beta", "1.0.0", 9000, 2);
-    CHECK(library_refresh(&lib, work));
+    CHECK(look());
     CHECK_EQ(open_app("alpha"), LIBRARY_READY);
     put_package("alpha.app", "alpha", "1.1.0", 9000, 3);
-    CHECK(library_refresh(&lib, work));
+    CHECK(look());
 
     /* Changed behind the shelf's back: the old version opens, and the new one is not in flash. */
     find_file("alpha.app")->data[5000] ^= 1;
@@ -853,7 +968,7 @@ static void swapped(void)
     memcpy(q, package("gamma", "1.0.0", 9000, 4), 9000);
     memset(q + 9000, 0x55, 3000);
     put_file("gamma.app", q, 9000);
-    CHECK(library_refresh(&lib, work));
+    CHECK(look());
     file_t *f = find_file("gamma.app");
     free(f->data);
     f->data = q;
@@ -893,7 +1008,7 @@ static void built(void)
     CHECK(!lib.waiting);
     CHECK_EQ(lib.catalog.count, 4);
     CHECK_EQ(library_count(&lib), 4);
-    CHECK(library_refresh(&lib, work));
+    CHECK(look());
     CHECK_EQ(library_count(&lib), 5);
     CHECK_EQ(lib.catalog.first[3], 4);
     CHECK(lib.shelf && !memcmp(shelf_page(), "SHLF", 4));
@@ -938,7 +1053,7 @@ static long move_once(uint32_t page, uint32_t size, long cut)
         CHECK_EQ(lib.used[lib.catalog.first[i]], use);
     }
     /* Whatever the cut left, the next refresh finishes. */
-    CHECK(library_refresh(&lib, work));
+    CHECK(look());
     now = in_flash("old");
     CHECK(!lib.waiting && now && !memcmp(now, old_app, size));
     CHECK(lib.catalog.first[catalog_find(&lib.catalog, "old")] < 12);
@@ -982,7 +1097,7 @@ static void moving(void)
     start();
     CHECK(lib.waiting);
     long before = steps;
-    CHECK(library_refresh(&lib, work));
+    CHECK(look());
     CHECK_EQ(steps, before);
     CHECK_EQ(library_count(&lib), 13);
     CHECK_EQ(open_app("app12"), LIBRARY_READY);
@@ -992,7 +1107,7 @@ static void moving(void)
 
     /* The app in the way taken away through the catalog: the shelf no longer waits. */
     catalog_forget(&lib.catalog, catalog_find(&lib.catalog, "app12"));
-    CHECK(library_refresh(&lib, work));
+    CHECK(look());
     CHECK(!lib.waiting && lib.shelf);
     CHECK_EQ(library_count(&lib), 13);
     CHECK(entry_of("alpha") >= 0 && entry_of("app12") < 0);
@@ -1003,7 +1118,7 @@ static void moving(void)
     /* Once an app is taken away, there is room. */
     catalog_forget(&lib.catalog, catalog_find(&lib.catalog, "app3"));
     start();
-    CHECK(library_refresh(&lib, work));
+    CHECK(look());
     CHECK(!lib.waiting);
     CHECK_EQ(lib.catalog.first[catalog_find(&lib.catalog, "app12")], 3);
     CHECK_EQ(library_count(&lib), 13);
@@ -1216,7 +1331,9 @@ static bool random_steps(uint32_t from, int count, int counts[8])
         } else if (kind < 7) {
             card = !card;
         } else if (kind < 9) {
-            refreshed = library_refresh(&lib, work);
+            /* As the screens do: again while new files wait. */
+            for (int n = 0; (refreshed = library_refresh(&lib, work)) && lib.more; n++)
+                CHECK(n < 20);
             CHECK(refreshed == card);
         } else if (kind < 13 && library_count(&lib)) {
             int i = (int)random_below((uint32_t)library_count(&lib)), index;
@@ -1285,6 +1402,9 @@ int main(int argc, char **argv)
     cutting();
     long_names();
     replaced();
+    checked_once();
+    unreadable();
+    in_parts();
     own_room();
     squeezing();
     damaged_shelf();
