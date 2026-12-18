@@ -276,6 +276,10 @@ def main():
         stuck(dev, "Stuck")
         stuck(dev, "Busy")
         crash(dev)
+        dev.send("card")
+        m = dev.expect(r"card: (.+)")
+        result(bool(m) and "came back" in m[1], "card",
+               m[1] if m else "no answer: a call of the system stopped after apps closed")
     dev.line.close()
     (BUILD / "log.txt").write_text(dev.text)
     flash(port, BUILD, {OTADATA: start_next("a")})

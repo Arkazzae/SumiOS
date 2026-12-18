@@ -236,14 +236,17 @@ bool run_crashed(char id[16])
     return true;
 }
 
+/* Only the app's own calls count. The system calls the same functions from its tasks too, such as
+ * the update task looking at the card, and none of those may stop here once an app has closed. */
 void app_hold(void)
 {
-    run.held++;
+    if (xTaskGetCurrentTaskHandle() == run.task)
+        run.held++;
 }
 
 void app_release(void)
 {
-    if (!--run.held && run.stopping)
+    if (xTaskGetCurrentTaskHandle() == run.task && !--run.held && run.stopping)
         vTaskSuspend(NULL); /* Until take_task deletes it. */
 }
 
