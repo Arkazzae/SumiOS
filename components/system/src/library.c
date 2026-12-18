@@ -167,6 +167,13 @@ static const entry_t *twin(const library_t *l, int f)
     return l->twin[f] ? entry(l, l->twin[f]) : NULL;
 }
 
+int library_find(const library_t *l, const char *id)
+{
+    bool found;
+    int i = search(l, id, &found);
+    return found ? i : -1;
+}
+
 library_app_t library_app(const library_t *l, int i, const char *language)
 {
     uint16_t v = l->list[i];
@@ -317,6 +324,8 @@ bool library_refresh(library_t *l, uint8_t *work)
     if (!l->folder())
         return false;
     while ((got = l->next(&f)) > 0) {
+        if (l->working)
+            l->working(NULL, 0, 0);
         if (!counts(&f))
             continue;
         uint32_t h = hash(f.name, f.size, f.changed);
@@ -352,6 +361,8 @@ bool library_refresh(library_t *l, uint8_t *work)
             kept = hashes[k] == h && keep[k / 8] >> k % 8 & 1;
         if (!kept)
             add(l, &w, &f, work + SECTOR, &failed);
+        if (l->working)
+            l->working(NULL, 0, 0);
     }
     failed |= got < 0;
 
@@ -430,9 +441,10 @@ typedef const void *(*source_t)(void *from, uint32_t size);
 
 /* Writes a package of `size` bytes to the pages from `page` on, a sector at a time, with its first
  * word last. NULL if it is there, otherwise why not. */
-static const char *write_package(catalog_t *c, uint32_t page, uint32_t size, source_t next,
-                                 void *from)
+static const char *write_package(library_t *l, const char *id, uint32_t page, uint32_t size,
+                                 source_t next, void *from)
 {
+    catalog_t *c = &l->catalog;
     catalog_writer_t w;
     catalog_write_start(&w, page, size);
     for (uint32_t done = 0; done < size; done += SECTOR) {
@@ -443,6 +455,8 @@ static const char *write_package(catalog_t *c, uint32_t page, uint32_t size, sou
         const char *why = catalog_write(c, &w, piece, n);
         if (why)
             return why;
+        if (l->working)
+            l->working(id, done + n, size);
     }
     return catalog_write_end(c, &w);
 }
@@ -475,7 +489,7 @@ static void make_way(library_t *l, uint8_t *work)
         uint32_t count = catalog_pages(p), from = c->first[i];
         int page = choose(l, count, i);
         move_t m = {(const uint8_t *)p, work};
-        if (page < 0 || write_package(c, (uint32_t)page, p->size, from_flash, &m))
+        if (page < 0 || write_package(l, p->id, (uint32_t)page, p->size, from_flash, &m))
             return;
         memcpy(l->used + page, l->used + from, count);
         l->used_changed = true;
@@ -592,7 +606,7 @@ static library_open_t copy(library_t *l, const entry_t *e, int f, uint8_t *work,
         if (overlaps(c, i, (uint32_t)page, count))
             catalog_forget(c, i);
     card_t card = {l, e, work, 0, false};
-    const char *why = write_package(c, (uint32_t)page, e->size, from_card, &card);
+    const char *why = write_package(l, e->id, (uint32_t)page, e->size, from_card, &card);
     l->close();
     if (why)
         catalog_scan(c);

@@ -130,6 +130,14 @@ static void put_package(const char *name, const char *id, const char *version, u
 /* --- The library --- */
 
 static library_t lib;
+static long worked, worked_done; /* Calls of `working` with an id, and the bytes of the last. */
+
+static void working(const char *id, uint32_t done, uint32_t size)
+{
+    CHECK(done <= size);
+    worked += id != NULL;
+    worked_done = id ? (long)done : worked_done;
+}
 static uint8_t work[LIBRARY_WORK];
 static uint16_t pages = FLASH_PAGES;
 
@@ -146,6 +154,7 @@ static void start(void)
         .open = open_file,
         .read = read_file,
         .close = close_file,
+        .working = working,
         .api_min = 1,
         .api_max = 2,
         .table = 50,
@@ -176,10 +185,12 @@ static void install(const uint8_t *p)
 
 static int entry_of(const char *id)
 {
+    int found = -1;
     for (int i = 0; i < library_count(&lib); i++)
         if (!strcmp(library_app(&lib, i, "en").id, id))
-            return i;
-    return -1;
+            found = i;
+    CHECK_EQ(library_find(&lib, id), found);
+    return found;
 }
 
 static const os_package_t *in_flash(const char *id)
@@ -275,8 +286,11 @@ static void basics(void)
     card = true;
 
     erases = 0;
+    worked = 0;
     CHECK_EQ(open_app("alpha"), LIBRARY_READY);
     CHECK_EQ(erases, 3); /* Only the sectors of its 9000 bytes. */
+    CHECK_EQ(worked, 3);
+    CHECK_EQ(worked_done, 9000);
     CHECK(library_app(&lib, entry_of("alpha"), "en").flash);
     CHECK(on_card(in_flash("alpha")));
     CHECK_EQ(writes_of(open_app, "alpha", &why), 0); /* In flash: no flash, no card. */

@@ -49,6 +49,10 @@ typedef struct {
     /* What the system runs: the app interfaces and the functions of its table. */
     uint16_t api_min, api_max, table;
 
+    /* Or NULL. Called often during long work: as a package is written to flash, with its id and
+     * the bytes written of its size, and with NULL as the folder is read. */
+    void (*working)(const char *id, uint32_t done, uint32_t size);
+
     /* When each page was last opened, higher is later and 0 is never. The owner keeps it across
      * restarts: `used_changed` says when to store it. */
     uint8_t used[LIBRARY_PAGES_MAX];
@@ -88,6 +92,9 @@ static inline int library_count(const library_t *l)
 }
 
 library_app_t library_app(const library_t *l, int i, const char *language);
+
+/* The entry with this id, or -1. */
+int library_find(const library_t *l, const char *id);
 
 typedef enum {
     LIBRARY_READY,
