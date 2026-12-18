@@ -1,5 +1,8 @@
 #include "desktop.h"
 #include "uart.h"
+#ifdef S3_BOOT_APPS
+#include "catalog/scan.h"
+#endif
 
 extern volatile unsigned stack_guard[];
 
@@ -23,6 +26,10 @@ void probe(void)
     emit("@desktop\n");
     for (unsigned i = 0; i < 16; ++i)
         stack_guard[i] = 0xace0face;
+#ifdef S3_BOOT_APPS
+    /* Reuse the framebuffer as temporary storage before drawing the first frame. */
+    s3_scan(pixels, emit);
+#endif
     /* Use the same System screen fixture as the native reference renderer. */
     desktop_t d = {.selection = QR, .keyboard = true, .panel = true};
     for (unsigned step = 0; step < FRAME_COUNT; ++step) {

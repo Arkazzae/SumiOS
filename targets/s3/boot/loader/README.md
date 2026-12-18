@@ -16,6 +16,8 @@ segment layouts, the fixed entry address and startup literals, the loader
 copies code into IRAM and moves data down in place. The application clears
 BSS and sets up its own stack.
 
+A missing ROM flash descriptor or a failed geometry setup reports
+`!flash-config` and stops before either slot is considered.
 A read error, unrecognized layout or hash mismatch at 0x20000 selects
 0x2a0000. If both fail, the loader reports S3:halt and spins. A stuck ROM
 call or a crash after the jump is outside this fallback mechanism. There

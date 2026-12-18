@@ -27,9 +27,40 @@ The individual test programs, maps and second-stage loader are under
 `build/s3/boot`. Run `python -B targets/s3/boot/disk.py` to repeat the
 emulation against an existing build. The host checks both esptool image
 trailers and the full-file SHA-256 values compiled into the loader. It
-creates sparse 8 MiB disks in a temporary directory, uses QEMU snapshots,
-checks that the backing files have not changed and removes them on exit.
-There is no combined disk in the build output.
+creates temporary 8 MiB disks filled with 0xff before placing the images.
+Each boot uses a QEMU snapshot. Comparing SHA-256 before and after the
+run verifies only that the backing file stayed unchanged. It cannot rule
+out attempted writes to the overlay or demonstrate persistence of user
+data. The disks are removed on exit. There is no combined disk in the
+build output.
+
+## Optional app catalog check
+
+Add pyelftools and a host C compiler with AddressSanitizer and
+UndefinedBehaviorSanitizer support. With the same toolchain as above, run
+
+```sh
+sh targets/s3/boot/build.sh --apps
+```
+
+This invokes the [app builder](../../../tools/apps/build.py) for all
+repository apps and places its output in `build/s3/boot/apps`. The
+instrumented primary and its matching loader go in `build/s3/boot/with-apps`.
+Repeat this variant without rebuilding with
+`python -B targets/s3/boot/disk.py --apps`.
+
+Before emulation, the [host scanner test](catalog/test_scan.py) checks
+the intact partition and injects corruption and read faults into each
+package in turn. It also checks an oversized package length. QEMU then
+boots with `apps.bin` at 0x530000. The primary reads the catalog through
+the ROM in 4 KiB chunks, borrowing framebuffer memory before drawing.
+The host checks the ordered UART identifiers and CRC32 values against
+the individual `.app` files in manifest order. The expected count comes
+from those files. CRC32 covers bytes from offset 16 to the package end.
+
+This checks the catalog only. No package code is mapped or executed.
+The QR editor and encoder remain statically linked into the primary,
+so the QR frames still match when the on-disk QR package is rejected.
 
 ## What the tests cover
 
@@ -42,6 +73,7 @@ parsed. The runner checks the ROM banner and ordered UART0 output.
 | Disk | Modification | Required result |
 | --- | --- | --- |
 | disk.raw, twice | None | Primary emits all 12 reference CRC32 values and `@desktop-ok` |
+| bad-app.raw, only with `--apps` | One bit changed in the final QR package byte | All packages except QR are reported and all 12 frames still match |
 | fallback.raw | One bit changed in primary data | Fallback emits `@recovery-check`, then `@recovery` |
 | rejected.raw | One bit changed in each program | Loader emits `S3:halt` and remains silent for at least one second |
 

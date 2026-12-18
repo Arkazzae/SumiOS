@@ -1,5 +1,8 @@
-"""Check the S3 ROM boot path on three disposable disk.py fixtures."""
+"""Check the S3 ROM boot path on disposable disk.py fixtures."""
+import argparse
 import hashlib
+import json
+import struct
 import os
 import selectors
 import shutil
@@ -9,18 +12,40 @@ import time
 import zlib
 from pathlib import Path
 
-FRAMES = Path(__file__).resolve().parents[4] / "build/s3/frames.rgb565"
+ROOT = Path(__file__).resolve().parents[4]
+FRAMES = ROOT / "build/s3/frames.rgb565"
 FRAME_SIZE = 240 * 135 * 2
 
 
-def desktop():
+def packages():
+    """Follow the app builder's folder order, independently of the guest scanner."""
+    folder = ROOT / "build/s3/boot/apps"
+    result = {}
+    for manifest in sorted((ROOT / "apps").glob("*/app.json")):
+        name = json.loads(manifest.read_text())["id"]
+        raw = (folder / f"{name}.app").read_bytes()
+        size, crc = struct.unpack_from("<II", raw, 8)
+        if (size != len(raw) or crc != zlib.crc32(raw[16:]) or name in result
+                or raw[36:52].split(b"\0")[0] != name.encode()):
+            raise ValueError(f"Bad reference package {name}")
+        result[name] = crc
+    if "qr" not in result or len(result) < 2:
+        raise ValueError("Need QR and at least one other package")
+    return result
+
+
+def desktop(apps=None):
     raw = FRAMES.read_bytes()
     if len(raw) != 12 * FRAME_SIZE:
         raise ValueError("Expected 12 native RGB565 frames")
     crcs = [zlib.crc32(raw[i:i + FRAME_SIZE]) for i in range(0, len(raw), FRAME_SIZE)]
     if len(set(crcs)) != 11 or crcs[0] != crcs[-1]:
         raise ValueError("Invalid host navigation sequence")
-    return ["S3:primary", "@desktop", *(f"@frame {crc:08x}" for crc in crcs), "@desktop-ok"]
+    markers = ["S3:primary", "@desktop"]
+    if apps is not None:
+        markers.extend(f"@app {name} {crc:08x}" for name, crc in apps.items())
+        markers.append(f"@apps {len(apps)}")
+    return [*markers, *(f"@frame {crc:08x}" for crc in crcs), "@desktop-ok"]
 
 
 def check_uart(process, expected):
@@ -82,16 +107,22 @@ def boot(qemu, directory, name, sequence):
 
 
 def main():
-    if len(sys.argv) != 2:
-        sys.exit("Usage: run.py FIXTURE_DIRECTORY")
-    directory = Path(sys.argv[1]).resolve(strict=True)
+    parser = argparse.ArgumentParser()
+    parser.add_argument("directory", type=Path)
+    parser.add_argument("--apps", action="store_true")
+    args = parser.parse_args()
+    directory = args.directory.resolve(strict=True)
     qemu = shutil.which(os.environ.get("QEMU_XTENSA", "qemu-system-xtensa"))
     if not qemu:
         sys.exit("Set QEMU_XTENSA to Espressif qemu-system-xtensa with the esp32s3 machine")
     qemu = os.path.abspath(qemu)
-    sequence = desktop()
+    apps = packages() if args.apps else None
+    sequence = desktop(apps)
     for _ in range(2):
         boot(qemu, directory, "disk.raw", sequence)
+    if apps is not None:
+        del apps["qr"]
+        boot(qemu, directory, "bad-app.raw", desktop(apps))
     boot(qemu, directory, "fallback.raw", ["S3:rescue", "@recovery-check", "@recovery"])
     boot(qemu, directory, "rejected.raw", ["S3:halt"])
 

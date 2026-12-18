@@ -34,7 +34,7 @@ uint32_t boot(void)
     /* Update the ROM's RAM descriptor for the 8 MiB emulated chip. Its
      * initial read limit may exclude RESCUE even with an 8 MiB image header. */
     if (!rom_flash || rom_config(rom_flash[0], 8u << 20, 65536, 4096, 256, 0xffff)) {
-        marker("S3:halt\n");
+        marker("!flash-config\n");
         return 0;
     }
     uint32_t slot = choose_image(&primary_image, &rescue_image, rom_read,
