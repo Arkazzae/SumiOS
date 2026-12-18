@@ -30,7 +30,7 @@ The system contains the launcher, search, settings and the store. Everything els
 
 - An app is a table of functions: open, close, key and draw. What it may call is in [`sdk/include/`](../sdk/include), and [apps.md](apps.md#writing-an-app) shows how it fits together.
 - Official apps use the same interface as everyone else's, with no shortcuts into the system. If the interface is not good enough for them, it gets fixed.
-- The loader reserves memory when an app opens and releases it all when the app closes. All mutable app state lives there. The app can also use constants in flash.
+- The loader reserves memory when an app opens. Only the screen layer can pass directly to the next app. All mutable app state lives there. The app can also use constants in flash.
 - An app owns the screen and may use any colour. System dialogs appear on a separate layer above it.
 - Work that has to outlive the app, such as music playback, belongs to a system service.
 - An app can leave a live card on the home screen. It is plain data: a picture, two lines, one or two hues, and a start and end time. The system draws it and counts the time, so a timer or a rain warning needs no running app. The card disappears at its end time.
@@ -40,7 +40,13 @@ App code runs in its own task below input in priority, so a stuck app cannot blo
 
 ## Running installed apps
 
-The loader owns the app's memory. Closing or stopping the app releases every block and the system closes handles and stops per-app services. A background player has its own lifetime, described in [Audio](audio.md). The loader first tries to place the whole allocation at the far end of a free region so small persistent allocations can use the near end without splitting the space left when the app closes. If shrinking the temporary reservation fails, it releases the original reservation. If a concurrent allocation takes the remaining space, the loader releases the reservation and retries without it.
+The loader owns the app's memory. Closing to the launcher or forcing an app to stop releases every block. The system closes handles and stops per-app services. A background player has its own lifetime, described in [Audio](audio.md).
+
+**Switching with G0.** When the strip opens another app directly, the screen task can pass the previous screen layer to the next app. Returning that 65,280-byte block to the heap first can make it unavailable. For example, with 16 size classes per power of two, ESP-IDF's TLSF allocator reports only 63,488 allocatable bytes for an isolated free block of that size.
+
+The old app's task ends and its saved values are flushed before its memory changes hands. If the layer shares a block with other data, the loader shrinks the block to the layer and checks its alignment. It clears the layer before the next app runs. If the remaining allocations fail, the loader releases the layer and tries a normal start. A cancelled switch, a refused app or a copy from the card releases the layer too. The system keeps no spare layer.
+
+**Normal start.** The loader first tries to place the whole allocation at the far end of a free region so small persistent allocations can use the near end without splitting the space left when the app closes. If shrinking the temporary reservation fails, it releases the original reservation. If a concurrent allocation takes the remaining space, the loader releases the reservation and retries without it.
 
 The device has no extra RAM. Espressif's figures minus the display leave 90 KB with default Wi-Fi buffers and about 180 KB with the smallest ones, before the system's own needs. Code therefore has to run directly from flash, as the system's own code does.
 

@@ -15,6 +15,7 @@ static struct {
     size_t size;
 } live[12];
 static int count, calls, fail_at;
+static bool rounded;
 
 static size_t gap(int i, uint8_t **start)
 {
@@ -32,7 +33,7 @@ size_t heap_caps_get_largest_free_block(uint32_t caps)
         if (size > largest)
             largest = size;
     }
-    return largest;
+    return rounded ? largest & ~(size_t)2047 : largest;
 }
 
 void *heap_caps_malloc(size_t size, uint32_t caps)
@@ -43,7 +44,10 @@ void *heap_caps_malloc(size_t size, uint32_t caps)
         return NULL;
     for (int i = 0; i <= count; i++) {
         uint8_t *p;
-        if (gap(i, &p) < size)
+        size_t available = gap(i, &p);
+        if (rounded)
+            available &= ~(size_t)2047;
+        if (available < size)
             continue;
         memmove(live + i + 1, live + i, (count - i) * sizeof *live);
         live[i].base = p;
@@ -117,8 +121,73 @@ static void launch(uint32_t data, int fail, int blocks)
         CHECK_EQ(*live[i].base, 0xaa);
 }
 
+static void switching(void)
+{
+    app_ram_t ram;
+    /* A split layer between persistent allocations. ESP-IDF TLSF rounds the
+     * reported size down to 63,488 and searches the next class for 65,280. */
+    void *first = heap_caps_malloc(65536, CAPS);
+    void *pin = heap_caps_malloc(65536 + 4096, CAPS);
+    heap_caps_free(first);
+    rounded = true;
+    CHECK(app_ram_take(&ram, 18336));
+    rounded = false;
+    void *barrier = heap_caps_malloc(256, CAPS);
+    rounded = true;
+    app_ram_free(&ram);
+    CHECK_EQ(heap_caps_get_largest_free_block(CAPS), 63488);
+    CHECK(!app_ram_take(&ram, 5248));
+    heap_caps_free(barrier);
+    CHECK(app_ram_take(&ram, 18336));
+    rounded = false;
+    barrier = heap_caps_malloc(256, CAPS);
+    rounded = true;
+    for (int i = 0; i < 100; i++) {
+        memset(ram.layer, 0xaa, LAYER);
+        void *layer = app_ram_detach(&ram);
+        CHECK_EQ(count, 3);
+        CHECK(app_ram_reuse(&ram, i % 2 ? 18336 : 5248, layer));
+        CHECK(ram.layer == layer && !ram.layer[0] && !ram.layer[LAYER - 1]);
+    }
+    CHECK(!app_ram_reuse(&ram, UINT32_MAX, app_ram_detach(&ram)));
+    CHECK_EQ(count, 2);
+    rounded = false;
+    heap_caps_free(barrier);
+    heap_caps_free(pin);
+
+    /* A single block shrinks to just the layer. Failure releases the original. */
+    for (int fail = 0; fail < 2; fail++) {
+        CHECK(app_ram_take(&ram, 18336));
+        CHECK_EQ(count, 1);
+        fail_at = fail ? calls + 1 : 0;
+        void *layer = app_ram_detach(&ram);
+        CHECK_EQ(count, !fail);
+        if (layer)
+            CHECK_EQ(live[0].size, LAYER);
+        CHECK(app_ram_reuse(&ram, 80, layer));
+        app_ram_free(&ram);
+        CHECK_EQ(count, 0);
+    }
+    fail_at = 0;
+
+    /* With a pinned layer, neither side fits the new data. Freeing the layer
+     * lets the ordinary allocation join both sides and retry. */
+    void *head = heap_caps_malloc(40000, CAPS);
+    void *layer = heap_caps_malloc(LAYER, CAPS);
+    void *tail = heap_caps_malloc(40000, CAPS);
+    pin = heap_caps_malloc(sizeof arena - 80000 - LAYER, CAPS);
+    heap_caps_free(head);
+    heap_caps_free(tail);
+    CHECK(app_ram_reuse(&ram, OS_MEMORY_MAX, layer));
+    CHECK_EQ(count, 2);
+    app_ram_free(&ram);
+    heap_caps_free(pin);
+    CHECK_EQ(count, 0);
+}
+
 int main(void)
 {
+    switching();
     CHECK_EQ(app_ram_need(0), 79616);
     CHECK_EQ(app_ram_need(1), 79632);
     CHECK_EQ(app_ram_need(OS_MEMORY_MAX), 128768);

@@ -93,12 +93,20 @@ uint32_t run_need(const os_package_t *p)
 
 run_start_t run_start(int i)
 {
+    return run_start_with_layer(i, NULL);
+}
+
+run_start_t run_start_with_layer(int i, void **layer)
+{
     const os_package_t *p = catalog_app(apps_catalog(), i);
     if (p->api > API_MAX || p->needs > table_count())
         return RUN_TOO_NEW;
     if (p->api < API_MIN || table_of(p)->api != p->api)
         return RUN_TOO_OLD;
-    if (!app_ram_take(&run.ram, table_of(p)->memory))
+    void *owned = layer ? *layer : NULL;
+    if (layer)
+        *layer = NULL;
+    if (!app_ram_reuse(&run.ram, table_of(p)->memory, owned))
         return RUN_NO_MEMORY;
     /* The lower priority task waits for run_open. Nothing else belongs to the app yet. */
     run.task = xTaskCreateStaticPinnedToCore(runner, "app", APP_STACK, NULL, PRIORITY,
@@ -236,10 +244,18 @@ static void count_played(void)
 
 void run_end(void)
 {
+    run_end_to(NULL);
+}
+
+void run_end_to(void **layer)
+{
     take_task();
     values_flush();
     apps_unmap();
-    app_ram_free(&run.ram);
+    if (layer)
+        *layer = app_ram_detach(&run.ram);
+    else
+        app_ram_free(&run.ram);
     files_end();
     tone_end();
     tilt_end();

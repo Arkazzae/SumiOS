@@ -48,6 +48,11 @@ const gfx_app_layer_t *run_scene_layer(void);
  * everything the app left open. */
 void run_end(void);
 
+/* A direct switch can pass the previous layer to the next start. The caller
+ * frees any layer left over if the switch is cancelled or refused. */
+void run_end_to(void **layer);
+run_start_t run_start_with_layer(int i, void **layer);
+
 /* Seconds the game with this id was played: from opening to closing, added up when it closes. 0
  * before the first time. */
 uint32_t run_played(const char *id);

@@ -142,7 +142,12 @@ static int64_t clock_utc(void)
 
 /* --- The app in front --- */
 
-static void carry_out(int64_t now);
+static void carry_with_layer(int64_t now, void **layer);
+
+static void carry_out(int64_t now)
+{
+    carry_with_layer(now, NULL);
+}
 
 static void send_app(int x0, int x1)
 {
@@ -210,10 +215,10 @@ static void ask(void)
     paint();
 }
 
-static void end(void)
+static void end(void **layer)
 {
     int64_t open_us = esp_timer_get_time() - app.chosen;
-    run_end();
+    run_end_to(layer);
     ESP_LOGI(TAG, "%s: closed, %lu pictures in %lld ms, heap %u free, largest block %u",
              app.english, (unsigned long)app.frames, open_us / 1000,
              heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT),
@@ -460,7 +465,7 @@ static void refuse_card(const char *name, const char *english, int why)
 
 /* Opens entry `i` of the library, copied from the card first when the card has the version to
  * run. The store writes into free pages, so no copy starts while it does. */
-static void open_app(int i, int64_t now)
+static void open_app(int i, int64_t now, void **layer)
 {
     char id[16], name[32], english[32];
     library_app_t a = library_app(apps_library(), i, stored.language);
@@ -483,6 +488,10 @@ static void open_app(int i, int64_t now)
         a = library_app(apps_library(), i, stored.language);
     }
     bool card = !a.flash;
+    if (card && layer && *layer) {
+        heap_caps_free(*layer);
+        *layer = NULL;
+    }
     if (card && !card_free()) {
         refuse_card(name, english, WAIT_FOR_CARD);
         return;
@@ -504,7 +513,7 @@ static void open_app(int i, int64_t now)
     const os_package_t *p = catalog_app(apps_catalog(), index);
     shell_over(&shell, i);
     lend(); /* The app gets the memory of the pictures. */
-    run_start_t started = run_start(index);
+    run_start_t started = run_start_with_layer(index, layer);
     if (started != RUN_OPENED) {
         shell_over(&shell, -1);
         refuse(p, started);
@@ -526,7 +535,7 @@ static void open_app(int i, int64_t now)
 }
 
 /* A call has returned. */
-static void returned(int64_t now)
+static void returned(int64_t now, void **next_layer)
 {
     app.calling = false;
     if (app.asking) {
@@ -551,7 +560,7 @@ static void returned(int64_t now)
         app.first = false;
         app.draw_at = run_next() - SEEN_US;
     } else {
-        end();
+        end(next_layer);
     }
 }
 
@@ -564,10 +573,13 @@ static int64_t step(int64_t now)
                 ask();
             return app.asking ? INT64_MAX : app.deadline;
         }
-        returned(now);
+        void *layer = NULL;
+        returned(now, then >= 0 ? &layer : NULL);
         if (app.index < 0) {
             if (then >= 0) /* Straight to the next app, without home in between. */
-                carry_out(now);
+                carry_with_layer(now, &layer);
+            if (layer)
+                heap_caps_free(layer);
             return now;
         }
     }
@@ -608,7 +620,7 @@ static void answer(os_key_t key, int64_t now)
         return;
     } else if (key.code == OS_KEY_ENTER && app.dialog.selected) {
         ESP_LOGW(TAG, "%s: stopped", app.english);
-        end();
+        end(NULL);
     } else {
         app.deadline = now + CALL_US;
         app.asking = false;
@@ -739,7 +751,7 @@ static void stopped(void)
 }
 
 /* What the shell asks for, with an app in front or not. */
-static void carry_out(int64_t now)
+static void carry_with_layer(int64_t now, void **layer)
 {
     int chosen = shell_open(&shell);
     if (app.index >= 0) {
@@ -755,7 +767,7 @@ static void carry_out(int64_t now)
     if (app.index < 0)
         then = -1;
     if (chosen >= 0 && chosen < listed_count)
-        open_app(listed[chosen], now);
+        open_app(listed[chosen], now, layer);
     shell_told_t told;
     while (shell_told(&shell, &told)) {
         if (told == SHELL_PAUSE || told == SHELL_RESUME) {
@@ -771,7 +783,7 @@ static void carry_out(int64_t now)
     if (reopen[0] && !shell.dialog_open) {
         int i = library_find(apps_library(), reopen);
         if (answered == 1 && i >= 0)
-            open_app(i, now);
+            open_app(i, now, NULL);
         reopen[0] = 0;
     }
     if (shell_changed(&shell)) {

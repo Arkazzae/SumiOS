@@ -58,7 +58,8 @@ void app_ram_free(app_ram_t *ram)
  * fragmentation, ask for the biggest remaining region first so small ones cannot displace it. */
 static bool split(app_ram_t *ram, uint32_t data)
 {
-    ram->layer = ram->blocks[0] = heap_caps_aligned_alloc(16, LAYER, CAPS);
+    if (!ram->layer)
+        ram->layer = ram->blocks[0] = heap_caps_aligned_alloc(16, LAYER, CAPS);
     if (!ram->layer)
         return false;
     ram->stack = ram->blocks[1] = heap_caps_aligned_alloc(16, APP_STACK + VALUES_ROOM + data, CAPS);
@@ -83,20 +84,28 @@ static bool split(app_ram_t *ram, uint32_t data)
     return true;
 }
 
-bool app_ram_take(app_ram_t *ram, uint32_t memory)
+void *app_ram_detach(app_ram_t *ram)
 {
-    uint32_t size = app_ram_need(memory);
-    *ram = (app_ram_t){0};
-    if (!size)
-        return false;
-    ram->layer = ram->blocks[0] = far_end(size);
-    if (ram->layer) {
-        ram->stack = ram->layer + LAYER;
-        ram->values = ram->stack + APP_STACK;
-        ram->memory = ram->values + VALUES_ROOM;
-        memset(ram->layer, 0, size);
-        return true;
+    void *layer = ram->blocks[0];
+    if (!ram->blocks[1]) {
+        /* The layer is the prefix of a single allocation. TLSF shrinks in place,
+         * but the heap API does not guarantee that the result stays aligned. */
+        void *smaller = heap_caps_realloc(layer, LAYER, CAPS);
+        if (!smaller || (uintptr_t)smaller % 16) {
+            if (smaller)
+                ram->blocks[0] = smaller;
+            app_ram_free(ram);
+            return NULL;
+        }
+        layer = smaller;
     }
+    ram->blocks[0] = NULL;
+    app_ram_free(ram);
+    return layer;
+}
+
+static bool take_parts(app_ram_t *ram, uint32_t size)
+{
     if (!split(ram, size - FIXED)) {
         app_ram_free(ram);
         return false;
@@ -104,7 +113,39 @@ bool app_ram_take(app_ram_t *ram, uint32_t memory)
     memset(ram->layer, 0, LAYER);
     memset(ram->stack, 0, APP_STACK);
     memset(ram->values, 0, VALUES_ROOM);
-    if (memory)
+    if (size > FIXED)
         memset(ram->memory, 0, size - FIXED);
     return true;
+}
+
+bool app_ram_take(app_ram_t *ram, uint32_t memory)
+{
+    uint32_t size = app_ram_need(memory);
+    *ram = (app_ram_t){0};
+    if (!size)
+        return false;
+    ram->layer = ram->blocks[0] = far_end(size);
+    if (!ram->layer)
+        return take_parts(ram, size);
+    ram->stack = ram->layer + LAYER;
+    ram->values = ram->stack + APP_STACK;
+    ram->memory = ram->values + VALUES_ROOM;
+    memset(ram->layer, 0, size);
+    return true;
+}
+
+bool app_ram_reuse(app_ram_t *ram, uint32_t memory, void *layer)
+{
+    if (layer) {
+        uint32_t size = app_ram_need(memory);
+        *ram = (app_ram_t){.layer = layer, .blocks = {layer}};
+        if (!size) {
+            app_ram_free(ram);
+            return false;
+        }
+        if (take_parts(ram, size))
+            return true;
+        /* Releasing the layer may have joined two holes. Try again normally. */
+    }
+    return app_ram_take(ram, memory);
 }
