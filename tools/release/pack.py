@@ -53,9 +53,12 @@ def built_version(image):
 
 
 def api_range():
-    """The app interfaces the system runs: API_MIN in run.c to SUMIOS_API in the sdk."""
-    low = re.search(r"API_MIN = (\d+)", (ROOT / "components/system/src/run.c").read_text())
+    """The app interfaces the system runs: RUN_API_MIN in run.h to SUMIOS_API in the sdk."""
+    low = re.search(r"RUN_API_MIN = (\d+)",
+                    (ROOT / "components/system/include/system/run.h").read_text())
     high = re.search(r"SUMIOS_API = (\d+)", (ROOT / "sdk/include/sumios/app.h").read_text())
+    if not low or not high:
+        sys.exit("RUN_API_MIN or SUMIOS_API is not where pack.py looks for them")
     return int(low[1]), int(high[1])
 
 
