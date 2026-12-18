@@ -77,3 +77,7 @@ enum { OS_ALBUM_SIZE = 76 };
  * Poll while visible. True when ready, copying OS_ALBUM_SIZE squared RGB565 pixels
  * into out if non-NULL. NULL expected cancels the lookup and releases its cache. */
 bool os_play_album(const os_playing_t *expected, uint16_t *out);
+
+/* Like os_play, with the smaller 16 KiB ring from the start. This leaves more
+ * memory for another connection at the cost of buffering less audio. */
+bool os_play_compact(const os_track_t *tracks, int count, int first);

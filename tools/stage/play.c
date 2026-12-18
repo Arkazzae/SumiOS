@@ -16,6 +16,7 @@ static player_t machine;
 static player_tracks_t tracks;
 static const os_app_t *owner;
 static bool network = true;
+static bool compact;
 static char says[OS_SAYS_MAX + 1];
 static player_event_t pending; /* What the open source says next, at `pending_at`. */
 static int64_t pending_at = INT64_MAX, heard, heard_at, caught_up;
@@ -99,10 +100,24 @@ bool os_play(const os_track_t *list, int count, int first)
     stage_require(stage_app(), "only an open app can play");
     if (first < 0 || first >= count || !player_tracks_copy(&tracks, list, count))
         return false;
+    compact = false;
     owner = stage_app();
     pending_at = INT64_MAX;
     carry(player_start(&machine, count, tracks.live, first, stage_now()), stage_now());
     return true;
+}
+
+bool os_play_compact(const os_track_t *list, int count, int first)
+{
+    if (!os_play(list, count, first))
+        return false;
+    compact = true;
+    return true;
+}
+
+bool stage_compact(void)
+{
+    return compact;
 }
 
 static void fill(os_playing_t *out)

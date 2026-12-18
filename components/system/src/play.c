@@ -74,6 +74,7 @@ typedef struct {
     uint32_t taken;
     _Atomic bool stopping;
     uint8_t first;
+    bool compact; /* Requested ring preference for the next list. */
     char owner[16];              /* Id of the app, "" for the system. */
     const os_package_t *package; /* Its package in the view of the partition, or NULL. */
     TaskHandle_t task;
@@ -86,6 +87,7 @@ typedef struct {
     char address[OS_SOURCE_MAX + 1]; /* The stream that is open, after redirects and lists. */
     uint8_t step;
     bool moving, held, buffered, jumping;
+    bool compact_ring, replace_ring;
     int fd;
     esp_tls_t *tls;
     uint32_t lookup, wifi_version;
@@ -174,11 +176,11 @@ static void publish(play_t *p)
 
 /* The decoder and the ring need not fit in one free piece. Only the stream task changes the
  * storage after start, and only while the sound task has let go of it. */
-static bool take_ring(player_ring_t *r)
+static bool take_ring(player_ring_t *r, bool compact)
 {
-    uint32_t size = PLAYER_RING;
+    uint32_t size = compact ? PLAYER_RING_SMALL : PLAYER_RING;
     uint8_t *data = heap_caps_malloc(size, CAPS);
-    if (!data) {
+    if (!data && !compact) {
         size = PLAYER_RING_SMALL;
         data = heap_caps_malloc(size, CAPS);
     }
@@ -268,8 +270,13 @@ static void shut(play_t *p)
 
 static player_event_t open_source(play_t *p)
 {
+    /* Only resize between sources, once the old socket and its ring are idle. */
+    if (p->replace_ring) {
+        drop_ring(p);
+        p->replace_ring = false;
+    }
     if (!p->music.ring.data) {
-        if (!take_ring(&p->music.ring))
+        if (!take_ring(&p->music.ring, p->compact_ring))
             return no_room(p);
         sound_music(&p->music);
     }
@@ -710,6 +717,10 @@ static void handle(play_t *p, const message_t *m)
         bool fresh = p->taken != p->asked;
         p->taken = p->asked;
         int first = p->first, count = p->tracks.count;
+        if (fresh && p->compact_ring != p->compact) {
+            p->compact_ring = p->compact;
+            p->replace_ring = true;
+        }
         uint32_t all = p->tracks.live;
         _lock_release(&lock);
         if (fresh)
@@ -782,7 +793,8 @@ static const os_picture_t *kept(const os_package_t *app, const os_picture_t *pic
 static bool start(play_t *p)
 {
     player_ring_t *r = &p->music.ring;
-    if (!take_ring(r))
+    p->compact_ring = p->compact;
+    if (!take_ring(r, p->compact_ring))
         return false;
     xQueueReset(queue);
     do {
@@ -793,7 +805,7 @@ static bool start(play_t *p)
     return false;
 }
 
-bool os_play(const os_track_t *tracks, int count, int first)
+static bool play_list(const os_track_t *tracks, int count, int first, bool compact)
 {
     static StaticQueue_t room;
     static uint8_t messages[QUEUE * sizeof(message_t)];
@@ -815,6 +827,7 @@ bool os_play(const os_track_t *tracks, int count, int first)
             memcpy(p->owner, app->id, sizeof p->owner);
         p->package = app;
         p->first = (uint8_t)first;
+        p->compact = compact;
         p->stopping = false;
         drop_album();
         p->asked++;
@@ -833,6 +846,16 @@ bool os_play(const os_track_t *tracks, int count, int first)
     return ok;
 }
 
+bool os_play(const os_track_t *tracks, int count, int first)
+{
+    return play_list(tracks, count, first, false);
+}
+
+bool os_play_compact(const os_track_t *tracks, int count, int first)
+{
+    return play_list(tracks, count, first, true);
+}
+
 /* Whether the list belongs to the app that asks. Under the lock. */
 static bool mine(void)
 {
@@ -845,12 +868,7 @@ static bool mine(void)
 
 /* One request and one result at most. The worker holds only its own URL and pixels.
  * A new list, station or title revokes its ticket even if the same song returns. */
-typedef struct {
-    char url[ALBUM_URL];
-    uint16_t pixels[OS_ALBUM_SIZE * OS_ALBUM_SIZE];
-} thumbnail_t;
-
-static thumbnail_t *thumbnail;
+static uint16_t *thumbnail;
 static bool busy, cancelled;
 static unsigned misses;
 static int64_t next_search, released_at;
@@ -883,21 +901,18 @@ static bool current_album(void)
 
 static void fetch_album(void *arg)
 {
-    thumbnail_t *t = arg;
-    bool ok = album_fetch(t->url, t->pixels, current_album);
+    uint16_t *pixels = album_fetch(arg, current_album);
+    free(arg);
     _lock_acquire(&lock);
     busy = false;
     released_at = now();
-    if (cancelled || !ok) {
-        free(t);
-        thumbnail = NULL;
-        if (!cancelled) {
-            /* One retry after a minute, then remember the miss until the title changes. */
-            if (++misses >= 2)
-                next_search = now() + 15000000;
-            else
-                next_search = now() + 60000000;
-        }
+    if (cancelled)
+        free(pixels);
+    else if (pixels)
+        thumbnail = pixels;
+    else {
+        /* One retry after a minute, then remember the miss until the title changes. */
+        next_search = now() + (++misses >= 2 ? 15000000 : 60000000);
     }
     _lock_release(&lock);
     vTaskDelete(NULL);
@@ -921,25 +936,24 @@ bool os_play_album(const os_playing_t *expected, uint16_t *out)
         goto done;
     if (thumbnail) {
         if (out)
-            memcpy(out, thumbnail->pixels, sizeof thumbnail->pixels);
+            memcpy(out, thumbnail, ALBUM_PIXELS);
         ready = true;
-    } else if (misses < 2 && now() >= next_search && radio_room(RADIO_NEED_TLS + 24576)) {
-        thumbnail = malloc(sizeof *thumbnail);
-        if (!thumbnail)
+    } else if (misses < 2 && now() >= next_search && radio_room(RADIO_NEED_TLS + ALBUM_WORK)) {
+        char *url = malloc(ALBUM_URL);
+        if (!url)
             goto done;
         cancelled = false;
-        if (album_query(thumbnail->url, facts.says)) {
+        if (album_query(url, facts.says)) {
             next_search = now() + 15000000;
             busy = true;
-            if (xTaskCreatePinnedToCore(fetch_album, "album", 9216, thumbnail, 2, NULL, 0) ==
+            if (xTaskCreatePinnedToCore(fetch_album, "album", ALBUM_STACK, url, 2, NULL, 0) ==
                 pdPASS)
                 goto done;
             busy = false;
         } else {
             misses = 2;
         }
-        free(thumbnail);
-        thumbnail = NULL;
+        free(url);
     }
 done:
     _lock_release(&lock);

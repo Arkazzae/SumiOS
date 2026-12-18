@@ -18,3 +18,9 @@ Only the middle cover changes. The first search result can belong to another edi
 Radio keeps one cover in RAM and releases it on close. It keeps the station picture if
 the title, network, memory or thumbnail is unavailable, including for unsupported JPEGs.
 Playback continues after you close Radio. Cover searches stop.
+
+With covers enabled, Radio starts the next station with a 16 KiB audio buffer to leave
+room for HTTPS. If you enable covers while listening, the current station keeps its
+buffer. Switch stations to apply the smaller buffer if covers cannot load. Disabling
+covers restores the usual buffer preference on the next station change. A station
+that uses HTTPS itself may leave too little memory for a second secure connection.

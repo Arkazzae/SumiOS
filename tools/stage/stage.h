@@ -47,6 +47,7 @@ void stage_bytes(const char *path, const void *data, size_t size);
 enum { STAGE_FILE_SECONDS = 180 };
 void stage_network(bool up);        /* Up at first. Down, every stream is lost. */
 /* Offline fixture for one exact title and station. NULL clears it. */
+bool stage_compact(void); /* The current list asked for the smaller ring. */
 void stage_album(int track, const char *says, const uint16_t *pixels);
 void stage_says(const char *text);  /* What the stream plays now, "" for nothing. */
 int stage_tracks(const os_track_t **list); /* The list that plays, its length, 0 for none. */

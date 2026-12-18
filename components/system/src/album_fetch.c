@@ -107,11 +107,11 @@ static bool get(request_t *r, char *url, bool search)
     return false;
 }
 
-bool album_fetch(char url[ALBUM_URL], uint16_t *pixels, bool (*current)(void))
+uint16_t *album_fetch(char url[ALBUM_URL], bool (*current)(void))
 {
     request_t *r = calloc(1, sizeof *r);
     if (!r)
-        return false;
+        return NULL;
     album_start(&r->search);
     r->current = current;
     r->end = esp_timer_get_time() + 20000000;
@@ -119,9 +119,15 @@ bool album_fetch(char url[ALBUM_URL], uint16_t *pixels, bool (*current)(void))
     if (ok) {
         snprintf(url, ALBUM_URL, "https://coverartarchive.org/release-group/%s/front-250",
                  r->search.group);
-        ok = get(r, url, false) && active(r) && album_jpeg(r->image, r->size, pixels);
+        ok = get(r, url, false) && active(r);
+    }
+    /* The largest TLS allocations are gone before the RGB image is needed. */
+    uint16_t *pixels = ok && radio_room(ALBUM_PIXELS) ? malloc(ALBUM_PIXELS) : NULL;
+    if (pixels && !album_jpeg(r->image, r->size, pixels)) {
+        free(pixels);
+        pixels = NULL;
     }
     free(r->image);
     free(r);
-    return ok;
+    return pixels;
 }

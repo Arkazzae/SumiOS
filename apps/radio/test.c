@@ -339,6 +339,7 @@ static void test_playing(void)
     stage_open(&radio);
     stage_press(OS_KEY_ENTER, 0);
     CHECK_EQ(tracks(), 16);
+    CHECK(!stage_compact());
     CHECK_EQ(playing().track, 0);
     CHECK(stage_picture("connecting-pl"));
     stage_says("Mewy - Zatoka");
@@ -619,6 +620,23 @@ static void test_artwork(void)
     stage_album(0, "Mewy - Świt", art);
     stage_wait(300);
     CHECK(!radio_memory->covers && !radio_memory->album);
+
+    /* A saved choice applies even on the first play after opening. Changing the
+     * choice leaves the current stream alone until the next station. */
+    stage_press('c', 0);
+    stage_press(OS_KEY_ENTER, 0);
+    os_stop();
+    stage_close();
+    stage_open(&radio);
+    stage_press(OS_KEY_ENTER, 0);
+    stage_wait(600);
+    CHECK(stage_compact());
+    stage_press('c', 0);
+    stage_press(OS_KEY_ENTER, 0);
+    CHECK(stage_compact());
+    stage_press(OS_KEY_RIGHT, 0);
+    stage_wait(1800);
+    CHECK(!stage_compact());
 }
 
 int main(void)
