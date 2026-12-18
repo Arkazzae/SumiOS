@@ -123,6 +123,38 @@ static void hosts(void)
     CHECK(portal_host_ok("255.255.255.255:80", 18, 0xffffffffu));
 }
 
+static bool named(const char *h, const char *name)
+{
+    return portal_host_ok_named(h, h ? strlen(h) : 0, ip, name);
+}
+
+/* After another device took sumi.local, only the name this one holds passes. */
+static void named_hosts(void)
+{
+    CHECK(named("sumi-2.local", "sumi-2.local"));
+    CHECK(named("SUMI-2.LOCAL", "sumi-2.local"));
+    CHECK(named("Sumi-2.Local", "sumi-2.local"));
+    CHECK(named("192.168.1.23", "sumi-2.local"));
+    CHECK(named("192.168.1.23:80", "sumi-2.local"));
+    CHECK(!named("sumi.local", "sumi-2.local"));
+    CHECK(!named("sumi-3.local", "sumi-2.local"));
+    CHECK(!named("sumi-2.local:80", "sumi-2.local"));
+    CHECK(!named("sumi-2.local.", "sumi-2.local"));
+    CHECK(!named("sumi-2.loca", "sumi-2.local"));
+    CHECK(!named("xsumi-2.local", "sumi-2.local"));
+    CHECK(!named("", "sumi-2.local"));
+    CHECK(!named(NULL, "sumi-2.local"));
+    CHECK(!named("192.168.1.24", "sumi-2.local"));
+    CHECK(named("sumi.local", "sumi.local"));
+    /* No name held: the address alone. */
+    CHECK(!named("sumi.local", NULL));
+    CHECK(!named("sumi.local", ""));
+    CHECK(!named("", ""));
+    CHECK(named("192.168.1.23", NULL));
+    CHECK(named("192.168.1.23:80", ""));
+    CHECK(!portal_host_ok_named("sumi-2.local\0", 13, ip, "sumi-2.local"));
+}
+
 static bool origin(const char *method, bool websocket, const char *o, const char *h, bool bearer)
 {
     return portal_origin_ok(portal_method(method), websocket, o, o ? strlen(o) : 0, h,
@@ -421,6 +453,7 @@ int main(void)
 {
     routes();
     hosts();
+    named_hosts();
     origins();
     tokens();
     paths();

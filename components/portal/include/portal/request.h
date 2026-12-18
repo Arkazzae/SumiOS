@@ -63,6 +63,11 @@ portal_route_t portal_route(portal_method_t method, const char *target, size_t s
  * without :80, or sumi.local in any letter case. */
 bool portal_host_ok(const char *host, size_t host_size, uint32_t address);
 
+/* The same with the mDNS name the device holds now, such as sumi-2.local after another device took
+ * sumi.local. `name` is lowercase; the Host may have any letter case but no port. A NULL or empty
+ * name lets only the address pass, as while no name is held. */
+bool portal_host_ok_named(const char *host, size_t host_size, uint32_t address, const char *name);
+
 /* Whether a request may come from where it says. POST, PUT, DELETE and WebSocket upgrades need an
  * Origin of exactly http:// and the Host, or no Origin at all when `without` is true: pass a
  * bearer token's presence or the route's no_origin. */
