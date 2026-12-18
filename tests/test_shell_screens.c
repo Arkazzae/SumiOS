@@ -667,7 +667,13 @@ static void store(void)
     times(&sh, OS_KEY_UP, 2);
     press(&sh, OS_KEY_ENTER, 0);
     moment("store-install", &sh);
+    shop[PAINT].card = true;
+    shell_link(&sh);
+    moment("store-install-card", &sh);
     paint(LINK_APP_UPDATE, "1.0.1");
+    shell_link(&sh);
+    moment("store-update-card", &sh);
+    shop[PAINT].card = false;
     shell_link(&sh);
     moment("store-update", &sh);
     paint(LINK_APP_INSTALLED, "1.1.0");
@@ -706,10 +712,13 @@ static void store(void)
         const char *name;
     } failures[] = {{LINK_STORE_NO_ROOM, "store-no-space"},
                     {LINK_STORE_CUT, "store-interrupted"},
-                    {LINK_STORE_DAMAGED, "store-mismatch"}};
+                    {LINK_STORE_DAMAGED, "store-mismatch"},
+                    {LINK_STORE_CARD_ERROR, "store-card-error"},
+                    {LINK_STORE_CARD_FOREIGN, "store-card-foreign"}};
     st->need_kb = 64;
     st->most_kb = 32;
-    for (int i = 0; i < 3; i++) {
+    for (size_t i = 0; i < sizeof failures / sizeof *failures; i++) {
+        shop[PAINT].card = failures[i].why >= LINK_STORE_CARD_ERROR;
         press(&sh, OS_KEY_ENTER, 0);
         press(&sh, OS_KEY_ENTER, 0);
         CHECK(asks(&sh, &r) == LINK_STORE_INSTALL && r.app == PAINT);
@@ -719,6 +728,23 @@ static void store(void)
         moment(failures[i].name, &sh);
         press(&sh, OS_KEY_ENTER, 0);
     }
+
+    /* A package not managed by the store cannot be replaced. */
+    shop[PAINT].card_foreign = true;
+    press(&sh, OS_KEY_ENTER, 0);
+    press(&sh, OS_KEY_ENTER, 0);
+    CHECK(sh.dialog_open && asks(&sh, &r) < 0);
+    press(&sh, OS_KEY_ENTER, 0);
+    shop[PAINT].card_foreign = false;
+    shop[PAINT].card_error = true;
+    press(&sh, OS_KEY_ENTER, 0);
+    paint(LINK_APP_INSTALLED, "");
+    shell_link(&sh);
+    press(&sh, OS_KEY_RIGHT, 0);
+    CHECK(sh.store_button == 0);
+    press(&sh, OS_KEY_ESC, 0);
+    shop[PAINT].card_error = false;
+    shop[PAINT].card = false;
 
     /* Removing asks first. */
     press(&sh, OS_KEY_ENTER, 0);
@@ -741,6 +767,35 @@ static void store(void)
     paint(LINK_APP_NEW, "");
     shell_status(&sh, 78, 3);
     shell_link(&sh);
+
+    /* Card removal has its own confirmation and waits for a result. */
+    shop[PAINT].card = true;
+    for (int i = 0; i < 2; i++) {
+        press(&sh, OS_KEY_ENTER, 0);
+        paint(LINK_APP_INSTALLED, "1.1.0");
+        shell_link(&sh);
+        press(&sh, OS_KEY_RIGHT, 0);
+        press(&sh, OS_KEY_ENTER, 0);
+        CHECK(sh.dialog_open);
+        if (!i)
+            moment("store-remove-card", &sh);
+        press(&sh, OS_KEY_RIGHT, 0);
+        press(&sh, OS_KEY_ENTER, 0);
+        CHECK(asks(&sh, &r) == LINK_STORE_REMOVE && r.app == PAINT);
+        store_says(&sh, LINK_STORE_WRITING);
+        press(&sh, OS_KEY_ENTER, 0);
+        CHECK(asks(&sh, &r) < 0);
+        if (!i) {
+            st->why = LINK_STORE_CARD_ERROR;
+            store_says(&sh, LINK_STORE_FAILED);
+            CHECK(sh.dialog_open);
+            press(&sh, OS_KEY_ENTER, 0);
+        } else {
+            paint(LINK_APP_NEW, "");
+            store_says(&sh, LINK_STORE_DONE);
+            CHECK(!sh.dialog_open);
+        }
+    }
 
     /* All updates, one after the other. */
     times(&sh, OS_KEY_UP, 7);

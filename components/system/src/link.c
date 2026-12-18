@@ -208,6 +208,11 @@ void link_ask(link_t *link, link_request_t *r)
         store_stop();
         break;
     case LINK_STORE_REMOVE:
+        if (r->app < link->store.count && link->store.apps[r->app].card) {
+            link->store.state = LINK_STORE_WRITING;
+            link->store.app = r->app;
+            link->store.done = 0;
+        }
         store_remove(r->app);
         break;
     case LINK_STORE_CLOSE:

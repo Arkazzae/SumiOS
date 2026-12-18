@@ -130,6 +130,9 @@ typedef struct {
     char summary[LINK_APP_SUMMARY_MAX + 1];
     char version[16], have[16]; /* Offered, and installed or "". */
     uint8_t state;              /* link_app_state_t */
+    bool card;                  /* Installed on microSD, or the target of a new install. */
+    bool card_error;            /* Cannot check the card. */
+    bool card_foreign;          /* The file is not managed by the store. */
     uint16_t api;               /* The interface of the version offered. */
     uint32_t size;              /* Bytes of the package. */
     uint16_t icon_size;         /* 0 for none. */
@@ -153,12 +156,15 @@ typedef enum {
     LINK_STORE_FAILED,
 } link_store_state_t;
 
-/* Why an install failed. */
+/* Why an install or removal failed. */
 typedef enum {
     LINK_STORE_STOPPED,
     LINK_STORE_NO_ROOM, /* `need` and `most` say how much. */
     LINK_STORE_CUT,     /* The download did not finish. */
     LINK_STORE_DAMAGED, /* Not the file the list names. Nothing changed. */
+    LINK_STORE_CARD_ERROR,
+    LINK_STORE_CARD_FOREIGN,
+    LINK_STORE_LIBRARY_FULL,
 } link_store_why_t;
 
 typedef struct {

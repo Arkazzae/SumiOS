@@ -1455,7 +1455,7 @@ static void shake_store(void)
 {
     link_store_t *st = &link.store;
     st->state = (uint8_t)rnd(LINK_STORE_FAILED + 1);
-    st->why = (uint8_t)rnd(LINK_STORE_DAMAGED + 1);
+    st->why = (uint8_t)rnd(LINK_STORE_CARD_FOREIGN + 1);
     st->count = (uint8_t)rnd(LINK_APPS_MAX + 1);
     st->app = (uint8_t)(st->count ? rnd(st->count) : 0);
     st->need_kb = rnd(1u << 20);
@@ -1468,6 +1468,9 @@ static void shake_store(void)
         memcpy(a->name, n.bytes, n.len < 31 ? n.len : 31);
         a->name[n.len < 31 ? n.len : 31] = 0;
         a->state = (uint8_t)rnd(LINK_APP_TOO_NEW + 1);
+        a->card = rnd(2);
+        a->card_error = a->card && !rnd(8);
+        a->card_foreign = a->card && !a->card_error && !rnd(8);
         static const uint8_t icon[] = {65, 10, 10, 130, 200, 10, 100, 200, 0};
         a->size = 1 + rnd(256 * 1024);
         a->icon_size = rnd(2) ? sizeof icon : 0;

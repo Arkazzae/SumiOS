@@ -422,6 +422,8 @@ static void look_end(void)
     refresh_due |= again || apps_library()->more;
     if (changed || card_seen != seen)
         reshow();
+    if (!again && (!card_seen || !apps_library()->more))
+        store_indexed(card_seen, listed, listed_count);
 }
 
 /* Why app `name`, `english` in the log, did not open: a library_open_t, or WAIT_FOR_CARD. An app
@@ -1115,7 +1117,14 @@ static void run(void *config)
             told = true;
         }
         /* Before the facts, so that an app the store installed is there when it says so. */
-        if (app.index < 0 && store_settle()) {
+        bool card_changed = false;
+        if (app.index < 0 && store_settle(&card_changed)) {
+            if (card_changed) {
+                /* A scan that began before the rename may still describe the old file. */
+                apps_look_drop();
+                apps_cover_drop();
+                refresh_due = true;
+            }
             apps_changed();
             reshow();
         }
@@ -1125,10 +1134,14 @@ static void run(void *config)
         bool calm = app.index < 0 && card_free() && !shell.dialog_open && shell_due(&shell) > now;
         if (calm && apps_look_done())
             look_end();
-        if (app.index < 0)
+        if (app.index < 0 && !store_indexing())
             read_cover();
-        if (refresh_due && calm && !apps_looking() && apps_look_start(looked))
-            refresh_due = false;
+        if (refresh_due && calm && !apps_looking()) {
+            if (apps_look_start(looked))
+                refresh_due = false;
+            else if (store_indexing())
+                store_indexed(false, NULL, 0);
+        }
         if (link_update(&link)) {
             shell_link(&shell);
             told = true;

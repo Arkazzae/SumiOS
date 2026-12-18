@@ -39,7 +39,7 @@ struct os_folder {
 static struct volume {
     FATFS fs;
     sdmmc_card_t card;
-    bool started, playing;
+    bool started, playing, storing;
     uint8_t used, folders; /* Bits of `places`. */
     union {
         struct os_file file;
@@ -49,6 +49,8 @@ static struct volume {
 } *volume;
 
 static int64_t retry_at;
+static uint32_t mount_id;
+static bool mount_failed;
 /* The web portal is on: the card stays mounted between its requests. */
 static bool portal_holds;
 static os_error_t portal_kept; /* The app's error, kept through a call of the portal. */
@@ -68,7 +70,8 @@ static bool fail(os_error_t e)
 
 static void tidy(void)
 {
-    if (volume && !volume->started && !volume->used && !volume->playing && !portal_holds) {
+    if (volume && !volume->started && !volume->used && !volume->playing && !volume->storing &&
+        !portal_holds) {
         heap_caps_free(volume);
         volume = NULL;
     }
@@ -80,7 +83,7 @@ static void let_go(void)
         f_mount(NULL, "", 0);
         ff_diskio_register(0, NULL);
         card_stop(&volume->card);
-        volume->started = false;
+        volume->started = volume->storing = false;
     }
     tidy();
 }
@@ -122,15 +125,19 @@ static bool ready(void)
     if (!volume && !(volume = heap_caps_calloc(1, sizeof *volume, MALLOC_CAP_DMA)))
         return fail(OS_FAILED);
     error = OS_NO_CARD;
+    mount_failed = false;
     if (card_start(&volume->card)) {
         volume->started = true;
         ff_diskio_register_sdmmc(0, &volume->card);
         FRESULT r = f_mount(&volume->fs, "", 1);
         if (r == FR_OK) {
+            if (!++mount_id)
+                mount_id++;
             /* What starts after the first frame, for the length of a trial. */
             ESP_LOGI("files", "card mounted at %lld ms", esp_timer_get_time() / 1000);
             return true;
         }
+        mount_failed = true;
         /* exFAT, which the SDK leaves out, or no file system at all. */
         error = r == FR_NO_FILESYSTEM ? OS_FAILED : OS_NO_CARD;
     }
@@ -383,7 +390,7 @@ bool os_space(uint32_t *free_kb, uint32_t *total_kb)
 void files_rest(void)
 {
     _lock_acquire(&lock);
-    if (volume && !volume->used && !volume->playing && !portal_holds)
+    if (volume && !volume->used && !volume->playing && !volume->storing && !portal_holds)
         let_go();
     _lock_release(&lock);
 }
@@ -405,7 +412,7 @@ void files_end(void)
     }
     volume->used = volume->folders = 0;
     retry_at = 0;
-    if (volume->playing || portal_holds)
+    if (volume->playing || volume->storing || portal_holds)
         tidy();
     else
         let_go();
@@ -484,7 +491,7 @@ void files_play_close(void)
     if (volume && volume->playing) {
         f_close(&volume->play);
         volume->playing = false;
-        if (!volume->used && !portal_holds)
+        if (!volume->used && !volume->storing && !portal_holds)
             let_go();
     }
     _lock_release(&lock);
@@ -514,7 +521,7 @@ void files_portal_hold(bool on)
 {
     _lock_acquire(&lock);
     portal_holds = on;
-    if (!on && volume && !volume->used && !volume->playing)
+    if (!on && volume && !volume->used && !volume->playing && !volume->storing)
         let_go();
     _lock_release(&lock);
 }
@@ -546,10 +553,133 @@ int vpn_read_profile(vpn_mode_t mode, char *out, unsigned limit)
         for (size_t i = 0; i < sizeof file; ++i)
             p[i] = 0;
     }
-    if (volume && !volume->playing && !volume->used && !portal_holds)
+    if (volume && !volume->playing && !volume->used && !volume->storing && !portal_holds)
         let_go();
     error = was;
     _lock_release(&lock);
     return count;
 }
 #endif
+
+/* The Store shares the card lock but never an app handle. The lock is held for one
+ * chunk at a time, then through read-back and publication. Leave os_error alone. */
+os_error_t files_store_enter(uint32_t *mount, uint32_t *card)
+{
+    _lock_acquire(&lock);
+    os_error_t was = error;
+    bool ok = ready();
+    os_error_t why = mount_failed ? OS_FAILED : error;
+    error = was;
+    if (!ok || (*mount && *mount != mount_id)) {
+        _lock_release(&lock);
+        return ok ? OS_FAILED : why;
+    }
+    *mount = mount_id;
+    *card = (uint32_t)volume->card.cid.serial;
+    return OS_OK;
+}
+
+void files_store_leave(void)
+{
+    _lock_release(&lock);
+}
+
+static FRESULT apps_folder(void)
+{
+    FILINFO info;
+    FRESULT r = f_stat("/apps", &info);
+    if (r != FR_OK)
+        return r;
+    return (info.fattrib & AM_DIR) && !strcasecmp(info.fname, "apps") ? FR_OK : FR_INVALID_NAME;
+}
+
+bool files_store_folder(void)
+{
+    FRESULT r = apps_folder();
+    return r == FR_OK || (r == FR_NO_FILE && f_mkdir("/apps") == FR_OK);
+}
+
+bool files_store_list(void (*visit)(void *, const char *), void *arg)
+{
+    FF_DIR dir;
+    FILINFO info;
+    FRESULT r = apps_folder();
+    if (r == FR_NO_FILE)
+        return true;
+    if (r != FR_OK || f_opendir(&dir, "/apps") != FR_OK)
+        return false;
+    while ((r = f_readdir(&dir, &info)) == FR_OK && info.fname[0])
+        visit(arg, info.fname);
+    return f_closedir(&dir) == FR_OK && r == FR_OK;
+}
+
+void *files_store_open(const char *path, bool create, uint32_t *size)
+{
+    FIL *f = heap_caps_calloc(1, sizeof *f, MALLOC_CAP_DMA);
+    if (f && !(create && volume->storing) &&
+        f_open(f, path, create ? FA_WRITE | FA_CREATE_NEW : FA_READ) == FR_OK) {
+        if (create)
+            volume->storing = true;
+        if (size)
+            *size = (uint32_t)f_size(f);
+        return f;
+    }
+    heap_caps_free(f);
+    return NULL;
+}
+
+bool files_store_read(void *file, void *data, size_t size)
+{
+    UINT n;
+    return f_read(file, data, size, &n) == FR_OK && n == size;
+}
+
+bool files_store_write(void *file, const void *data, size_t size)
+{
+    UINT n;
+    return f_write(file, data, size, &n) == FR_OK && n == size;
+}
+
+bool files_store_close(void *file, bool mounted)
+{
+    bool ok = mounted && f_close(file) == FR_OK;
+    heap_caps_free(file);
+    return ok;
+}
+
+bool files_store_exists(const char *path)
+{
+    FILINFO info;
+    return f_stat(path, &info) == FR_OK;
+}
+
+/* FF_FS_LOCK holds the temporary file against other writers. An ancestor
+ * directory could have moved while a network read was in progress. Reopen
+ * under the same lock and check the exact FAT entry before even unlinking. */
+bool files_store_seal(void *file, const char *path)
+{
+    FIL *f = file;
+    LBA_t sector = f->dir_sect;
+    BYTE *entry = f->dir_ptr;
+    DWORD cluster = f->obj.sclust;
+    FILINFO info;
+    volume->storing = false;
+    bool ok = f_close(f) == FR_OK && apps_folder() == FR_OK && f_stat(path, &info) == FR_OK &&
+              !strcmp(info.fname, strrchr(path, '/') + 1) && f_open(f, path, FA_READ) == FR_OK;
+    if (ok) {
+        ok = f->dir_sect == sector && f->dir_ptr == entry && f->obj.sclust == cluster;
+        ok = f_close(f) == FR_OK && ok;
+    }
+    heap_caps_free(f);
+    return ok;
+}
+
+bool files_store_move(const char *from, const char *to)
+{
+    return f_rename(from, to) == FR_OK; /* FatFs refuses an existing destination. */
+}
+
+bool files_store_remove(const char *path)
+{
+    return f_unlink(path) == FR_OK;
+}

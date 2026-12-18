@@ -30,3 +30,18 @@ void files_rest(void);
 
 /* Private, single read under the card lock. */
 bool files_chat(char *out, size_t capacity);
+
+/* Private Store operations between enter and leave. Mount zero selects the current card.
+ * A later call with the same token fails after a remount. No results depend on os_error. */
+os_error_t files_store_enter(uint32_t *mount, uint32_t *card);
+void files_store_leave(void);
+bool files_store_list(void (*visit)(void *, const char *), void *arg);
+bool files_store_folder(void);
+void *files_store_open(const char *path, bool create, uint32_t *size);
+bool files_store_read(void *file, void *data, size_t size);
+bool files_store_write(void *file, const void *data, size_t size);
+bool files_store_close(void *file, bool mounted);
+bool files_store_seal(void *file, const char *path);
+bool files_store_exists(const char *path);
+bool files_store_move(const char *from, const char *to);
+bool files_store_remove(const char *path);

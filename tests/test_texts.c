@@ -195,6 +195,17 @@ static const struct {
     {TEXT_NEW_VERSION, VALUE, NONE},
     {TEXT_APP_INSTALLED, VALUE, NONE},
     {TEXT_INSTALL, BUTTON, NONE},
+    {TEXT_INSTALL_CARD, BUTTON, NONE},
+    {TEXT_STORE_CARD, TEXT, NONE},
+    {TEXT_STORE_FLASH, TEXT, NONE},
+    {TEXT_STORE_LIBRARY_FULL, TEXT, NONE},
+    {TEXT_STORE_LIBRARY_FULL_BODY, TEXT, NONE},
+    {TEXT_STORE_CARD_ERROR, TEXT, NONE},
+    {TEXT_STORE_CARD_ERROR_BODY, TEXT, NONE},
+    {TEXT_STORE_CARD_FOREIGN, TEXT, NONE},
+    {TEXT_STORE_CARD_FOREIGN_BODY, TEXT, NONE},
+    {TEXT_REMOVE_CARD_BODY, TEXT, NONE},
+    {TEXT_REMOVING_CARD, LINE, NONE},
     {TEXT_UPDATE_APP, TEXT, NONE},
     {TEXT_REMOVE, CHOICE, NONE},
     {TEXT_OPEN, BUTTON, NONE},
@@ -533,8 +544,10 @@ static void test_store(const char *l)
     char line[96], title[64], body[192];
     /* Beside the icon, right of x 58. */
     fits(l, text_app_version_size(l, line, sizeof line, "10.12.10", 999), UI_FONT_VALUE, 170);
-    fits(l, text_app_version(l, line, sizeof line, version), UI_FONT_VALUE, 170);
-    fits(l, text_app_versions(l, line, sizeof line, "10.12.10", "10.12.11"), UI_FONT_VALUE, 170);
+    const char *storage = text_in(l, TEXT_STORE_FLASH);
+    fits(l, text_app_version(l, line, sizeof line, storage, version), UI_FONT_VALUE, 170);
+    fits(l, text_app_versions(l, line, sizeof line, storage, "10.12.10", "10.12.11"),
+         UI_FONT_VALUE, 170);
     fits(l, text_in(l, TEXT_APP_DONE), UI_FONT_VALUE, 170);
     /* Two buttons side by side, and the line of an install over the bar. */
     static const text_t pair[] = {TEXT_UPDATE_APP, TEXT_OPEN, TEXT_REMOVE};
@@ -546,6 +559,16 @@ static void test_store(const char *l)
     static const char app[] = "Calculator";
     fits(l, text_remove_title(l, title, sizeof title, app), UI_FONT_APP, 210);
     CHECK(dialog_lines(title, text_in(l, TEXT_REMOVE_BODY)) <= 3);
+    CHECK(dialog_lines(title, text_in(l, TEXT_REMOVE_CARD_BODY)) <= 3);
+    fits(l, text_in(l, TEXT_STORE_LIBRARY_FULL), UI_FONT_APP, 210);
+    CHECK(dialog_lines(text_in(l, TEXT_STORE_LIBRARY_FULL),
+                       text_in(l, TEXT_STORE_LIBRARY_FULL_BODY)) <= 3);
+    fits(l, text_in(l, TEXT_STORE_CARD_ERROR), UI_FONT_APP, 210);
+    CHECK(dialog_lines(text_in(l, TEXT_STORE_CARD_ERROR), text_in(l, TEXT_STORE_CARD_ERROR_BODY)) <=
+          3);
+    fits(l, text_in(l, TEXT_STORE_CARD_FOREIGN), UI_FONT_APP, 210);
+    CHECK(dialog_lines(text_in(l, TEXT_STORE_CARD_FOREIGN),
+                       text_in(l, TEXT_STORE_CARD_FOREIGN_BODY)) <= 3);
     /* An app takes four pages at most, and the store says so only when fewer are free. */
     fits(l, text_in(l, TEXT_NO_SPACE), UI_FONT_APP, 210);
     CHECK(dialog_lines(text_in(l, TEXT_NO_SPACE),

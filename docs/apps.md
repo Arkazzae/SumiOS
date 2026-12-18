@@ -232,12 +232,12 @@ GitHub checks every push and pull request without ESP-IDF: the index is exactly 
 
 ### The store
 
-Store is the tile before Settings. It needs Wi-Fi, and says so with a way to Settings when Wi-Fi is off. It reads the official index as it downloads and lists every app it can show, in the newest version this system runs. Updates come first, then what is not installed, then what is, each by name. With two updates or more, Update all installs them one after the other.
+Store is the tile before Settings. It needs Wi-Fi, and says so with a way to Settings when Wi-Fi is off. It reads the official index as it downloads, keeping up to 32 offers and choosing the newest version this system runs. The launcher has a separate limit of 200 apps across flash and the card. Updates come first, then what is not installed, then what is, each by name. With two updates or more, Update all installs them one after the other.
 
 - An app opens to a page with Install, Update and Remove, or Open and Remove. An app whose every version needs a newer system offers to update the system instead.
-- A package downloads straight into free pages of flash, 4 KB at a time, while its SHA-256 is taken. Its first word is written last, only when the whole file is there and its hash is the one in the index, so an interrupted or wrong download leaves the installed version alone. Then the older version goes.
-- When there is no room in a row for the package, the store says how many KB it needs and how many are free.
-- Remove asks first. The app's saved values stay, and so do its files on the card.
+- With a microSD card in place, the store puts new packages in `/apps`. It reads the temporary file back, checks its header, CRC and SHA-256 against the offer, then publishes it as `sumi-<id>-<crc>.app`. The store waits for the launcher to list it before offering Open. Removing the card during the download stops the operation.
+- Without a card, open the store again to install a new package in flash. A card entry that has never been copied to flash does not prevent this. Downloads to flash use free pages and keep the first word until the whole file and its hash have been checked. If there is no room in a row the store says how many KB it needs and how many are free.
+- Updates stay on the original medium. Remove asks first and leaves saved values and personal files alone. Updating or removing a managed card package also retires its matching copy in flash. The store leaves manually named card files alone. Resolve conflicting packages on the card and reopen the store before trying again.
 - The store downloads only while it is open. Esc stops a download, and so does leaving the store.
 
 ## Packages
@@ -250,7 +250,7 @@ The system checks the size and the checksum before it installs anything, and an 
 
 Put `.app` files in the folder `apps` at the root of the microSD card. The launcher, search and the Games tile list them with the installed apps, in your language when the app has it. The first time one opens, the system copies it to flash and shows how far it is. After that it opens at once, like an installed app, also without the card.
 
-- The partition has 44 pages of 64 KB for apps. When it is full, an app copied earlier makes room if its exact file is still on the card, the one opened longest ago first. An app from the store, or one whose file is gone or changed, never goes this way. When nothing can make room, the app says so, and removing one in the store helps.
+- The partition has 44 pages of 64 KB for apps. When it is full, an app copied earlier makes room if its exact file is still on the card, the one opened longest ago first. An app installed only in flash, or one whose file is gone or changed, never goes this way. When nothing can make room, the app says so, and removing one in the store helps.
 - A newer version on the card, or another build of the same version, replaces the copy the next time the app opens.
 - Without the card, the apps copied earlier still open. The others say they need the card.
 - Subfolders and files whose names do not end in `.app` are left alone.

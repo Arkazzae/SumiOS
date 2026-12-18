@@ -542,7 +542,7 @@ void answer_dialog(shell_t *sh, int choice)
     } else if (sh->asking == ASK_ERASE && choice == 1) {
         ask(sh, LINK_ERASE);
     } else if (sh->asking == ASK_REMOVE && choice == 1) {
-        ask(sh, LINK_STORE_REMOVE);
+        store_remove_app(sh);
     }
     sh->asking = ASK_NONE;
 }

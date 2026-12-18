@@ -1,7 +1,7 @@
 idf_component_register(
     SRCS "src/app_ram.c" "src/apps.c" "src/awake.c" "src/catalog.c" "src/files.c" "src/keymap.c" "src/library.c"
          "src/link.c" "src/listing.c" "src/play.c" "src/run.c" "src/screen.c" "src/services.c"
-         "src/settings.c" "src/slots.c" "src/sound.c" "src/store.c" "src/table.c" "src/tilt.c"
+         "src/settings.c" "src/slots.c" "src/sound.c" "src/store.c" "src/store_card.c" "src/table.c" "src/tilt.c"
          "src/update.c" "src/values.c" "src/forecast.c" "src/weather.c"
          "src/vpn.c" "src/chat.c" "src/chat_wire.c"
          "src/album.c" "src/album_fetch.c" "src/album_jpeg.c"

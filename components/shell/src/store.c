@@ -7,7 +7,7 @@
 #include "ui/store.h"
 
 /* What shows while the list is there. */
-enum { VIEW_LIST, VIEW_APP, VIEW_PROGRESS, VIEW_DONE };
+enum { VIEW_LIST, VIEW_APP, VIEW_PROGRESS, VIEW_REMOVING, VIEW_DONE };
 
 /* Updates first, then what is not installed, then what is, each by name. */
 static const uint8_t GROUP[] = {
@@ -32,11 +32,21 @@ static int compare(const shell_t *sh, int i, int j)
     return d ? d : strcmp(a->id, b->id);
 }
 
+static bool blocked(const link_app_t *a)
+{
+    return a->card_error || a->card_foreign;
+}
+
+static bool can_update(const link_app_t *a)
+{
+    return a->state == LINK_APP_UPDATE && !blocked(a);
+}
+
 static int updates(const shell_t *sh)
 {
     int n = 0;
     for (int i = 0; i < sh->store_rows; i++)
-        n += app_at(sh, i)->state == LINK_APP_UPDATE;
+        n += can_update(app_at(sh, i));
     return n;
 }
 
@@ -143,7 +153,7 @@ static void install(shell_t *sh, int app)
 static void next_update(shell_t *sh)
 {
     for (int i = 0; i < sh->store_rows; i++)
-        if (app_at(sh, sh->store_order[i])->state == LINK_APP_UPDATE) {
+        if (can_update(app_at(sh, sh->store_order[i]))) {
             install(sh, sh->store_order[i]);
             return;
         }
@@ -187,11 +197,32 @@ void store_dialog(const shell_t *sh, ui_dialog_t *d, char *out)
         d->body = text_no_space_body(l, out, 192, (int)st->need_kb, (int)st->most_kb);
 }
 
-/* What happened to an install while it shows. */
+/* Only card removal runs in the background. */
+void store_remove_app(shell_t *sh)
+{
+    const link_app_t *a = app_at(sh, sh->store_app);
+    if (blocked(a) || (a->state != LINK_APP_INSTALLED && a->state != LINK_APP_UPDATE))
+        return;
+    ask(sh, LINK_STORE_REMOVE);
+    if (a->card)
+        view(sh, VIEW_REMOVING);
+}
+
+static void card_problem(shell_t *sh, bool foreign)
+{
+    dialog(sh, ASK_STORE, foreign ? TEXT_STORE_CARD_FOREIGN : TEXT_STORE_CARD_ERROR,
+           foreign ? TEXT_STORE_CARD_FOREIGN_BODY : TEXT_STORE_CARD_ERROR_BODY, TEXT_OK, 0);
+}
+
+/* What happened to an install or a removal while it shows. */
 static void installed(shell_t *sh)
 {
     const link_store_t *st = facts(sh);
     if (st->state == LINK_STORE_DONE) {
+        if (sh->store_view == VIEW_REMOVING) {
+            view(sh, VIEW_LIST);
+            return;
+        }
         sh->store_done++;
         if (sh->store_all)
             next_update(sh);
@@ -203,7 +234,11 @@ static void installed(shell_t *sh)
         return;
     view(sh, VIEW_LIST);
     sh->store_all = 0;
-    if (st->why == LINK_STORE_NO_ROOM)
+    if (st->why == LINK_STORE_CARD_ERROR || st->why == LINK_STORE_CARD_FOREIGN)
+        card_problem(sh, st->why == LINK_STORE_CARD_FOREIGN);
+    else if (st->why == LINK_STORE_LIBRARY_FULL)
+        dialog(sh, ASK_STORE, TEXT_STORE_LIBRARY_FULL, TEXT_STORE_LIBRARY_FULL_BODY, TEXT_OK, 0);
+    else if (st->why == LINK_STORE_NO_ROOM)
         dialog(sh, ASK_STORE, TEXT_NO_SPACE, 0, TEXT_OK, 0);
     else if (st->why == LINK_STORE_CUT)
         dialog(sh, ASK_STORE, TEXT_DOWNLOAD_STOPPED, TEXT_DOWNLOAD_STOPPED_BODY, TEXT_OK, 0);
@@ -218,12 +253,17 @@ void store_link(shell_t *sh)
     bool same = st->apps && st->count == sh->store_rows && sh->store_rows;
     int app = same ? row_app(sh, sh->store_row) : -1;
     sort(sh);
+    /* Never confirm a removal against a changed list. */
+    if (!same && sh->asking == ASK_REMOVE) {
+        sh->dialog_open = false;
+        sh->asking = ASK_NONE;
+    }
     /* A list read again may be shorter. */
     if (st->state < LINK_STORE_READY || sh->store_app >= sh->store_rows) {
         sh->store_view = VIEW_LIST;
         sh->store_app = sh->store_all = 0;
     }
-    if (sh->store_view == VIEW_PROGRESS)
+    if (sh->store_view == VIEW_PROGRESS || sh->store_view == VIEW_REMOVING)
         installed(sh);
     else if (sh->store_view == VIEW_LIST && sh->store_rows)
         show_row(sh, app >= 0 ? app_row(sh, app) : sh->store_row, -1);
@@ -234,6 +274,15 @@ static void choose(shell_t *sh)
 {
     const link_app_t *a = app_at(sh, sh->store_app);
     bool second = sh->store_button == 1;
+    if (blocked(a) && a->state != LINK_APP_TOO_NEW) {
+        if (a->state == LINK_APP_INSTALLED && !second)
+            open_app(sh);
+        else {
+            view(sh, VIEW_LIST);
+            card_problem(sh, a->card_foreign);
+        }
+        return;
+    }
     switch (a->state) {
     case LINK_APP_NEW:
         install(sh, sh->store_app);
@@ -244,7 +293,8 @@ static void choose(shell_t *sh)
     default:
         if (second) {
             view(sh, VIEW_LIST);
-            dialog(sh, ASK_REMOVE, 0, TEXT_REMOVE_BODY, TEXT_CANCEL, TEXT_REMOVE);
+            dialog(sh, ASK_REMOVE, 0, a->card ? TEXT_REMOVE_CARD_BODY : TEXT_REMOVE_BODY,
+                   TEXT_CANCEL, TEXT_REMOVE);
         } else if (a->state == LINK_APP_UPDATE)
             install(sh, sh->store_app);
         else
@@ -292,8 +342,8 @@ void store_key(shell_t *sh, os_key_t key, int64_t now)
         list_key(sh, key, now);
         break;
     case VIEW_APP: {
-        uint8_t s = app_at(sh, sh->store_app)->state;
-        bool two = s == LINK_APP_UPDATE || s == LINK_APP_INSTALLED;
+        const link_app_t *a = app_at(sh, sh->store_app);
+        bool two = !blocked(a) && (a->state == LINK_APP_UPDATE || a->state == LINK_APP_INSTALLED);
         if (two && (key.code == OS_KEY_LEFT || key.code == OS_KEY_RIGHT)) {
             sh->store_button = key.code == OS_KEY_RIGHT;
             redraw(sh);
@@ -334,11 +384,13 @@ static const gfx_icon_t *icon_of(const link_app_t *a, gfx_icon_t *icon)
 static const char *line_of(const shell_t *sh, const link_app_t *a, char *out, size_t size)
 {
     const char *l = sh->settings.language;
+    const char *storage = say(sh, a->card ? TEXT_STORE_CARD : TEXT_STORE_FLASH);
     switch (a->state) {
     case LINK_APP_UPDATE:
-        return text_app_versions(l, out, size, a->have, a->version);
+        return text_app_versions(l, out, size, storage, a->have, a->version);
     case LINK_APP_INSTALLED:
-        return text_app_version(l, out, size, a->have);
+        /* An indexed app on a missing card may have no known version. */
+        return a->have[0] ? text_app_version(l, out, size, storage, a->have) : storage;
     default:
         return text_app_version_size(l, out, size, a->version, (int)kb(a->size));
     }
@@ -384,7 +436,7 @@ static void draw_app(const shell_t *sh, gfx_surface_t *s)
                         .line = line_of(sh, a, line, sizeof line)};
     switch (a->state) {
     case LINK_APP_NEW:
-        v.buttons[0] = say(sh, TEXT_INSTALL);
+        v.buttons[0] = say(sh, a->card ? TEXT_INSTALL_CARD : TEXT_INSTALL);
         break;
     case LINK_APP_UPDATE:
         v.buttons[0] = say(sh, TEXT_UPDATE_APP);
@@ -398,6 +450,11 @@ static void draw_app(const shell_t *sh, gfx_surface_t *s)
         v.note = say(sh, TEXT_NEEDS_NEWER);
         v.buttons[0] = say(sh, TEXT_UPDATE_SYSTEM);
         break;
+    }
+    if (blocked(a) && a->state != LINK_APP_TOO_NEW) {
+        v.note = say(sh, a->card_foreign ? TEXT_STORE_CARD_FOREIGN : TEXT_STORE_CARD_ERROR);
+        v.buttons[0] = say(sh, a->state == LINK_APP_INSTALLED ? TEXT_OPEN : TEXT_OK);
+        v.buttons[1] = NULL;
     }
     if (!v.note)
         v.summary = a->summary;
@@ -471,7 +528,10 @@ void draw_store(const shell_t *sh, gfx_surface_t *s, int64_t at)
             draw_app(sh, s);
         else if (sh->store_view == VIEW_PROGRESS)
             draw_progress(sh, s);
-        else if (sh->store_view == VIEW_DONE)
+        else if (sh->store_view == VIEW_REMOVING) {
+            note.line = say(sh, TEXT_REMOVING_CARD);
+            ui_store_note(s, &note);
+        } else if (sh->store_view == VIEW_DONE)
             draw_done(sh, s);
         else if (sh->store_rows)
             draw_list(sh, s, at);

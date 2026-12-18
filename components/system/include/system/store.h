@@ -1,8 +1,8 @@
 /* The store: the official apps as the repository offers them, installed, updated and removed while
  * the store is open. docs/apps.md has the index it reads.
  *
- * Downloads run in a task of their own and write only into free pages. Whatever else changes the
- * installed apps happens in the screen task, in store_settle. */
+ * The worker uses a temporary file on the selected card or free flash pages. The screen
+ * task commits the flash changes and refreshes the library before offering Open. */
 #pragma once
 
 #include <stdbool.h>
@@ -20,15 +20,20 @@ void store_look(void);
 void store_install(int app);
 void store_stop(void);
 
-/* Takes app `app` of the list away, in the next store_settle. Its values stay. */
+/* Removes an app from its original medium. Its saved values stay. */
 void store_remove(int app);
 
 /* Stops what runs and lets the list go. */
 void store_close(void);
 
 /* In the screen task, with no app in front: keeps an app that was written, takes one away, and
- * lets the list go once nothing runs. True when the installed apps changed. */
-bool store_settle(void);
+ * lets the list go once nothing runs. True when the installed apps changed. Sets
+ * `refresh` if a new look at the card is needed, even if the store has closed. */
+bool store_settle(bool *refresh);
+
+/* Wait for the new shelf before offering to open a package just written to the card. */
+bool store_indexing(void);
+void store_indexed(bool ok, const uint16_t *listed, int count);
 
 /* A download runs, so the daily look of system updates waits. */
 bool store_busy(void);
