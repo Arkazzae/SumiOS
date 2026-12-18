@@ -3,7 +3,9 @@
  *   p <code> <held>   presses and releases a key
  *   heap              free heap and the largest block
  *   hog / unhog       takes most of the largest block, and gives it back
- *   cycles            1000 calls of gfx_grey from the system, and what the app Moving measured */
+ *   cycles            1000 calls of gfx_grey from the system, and what the app Moving measured
+ *   card              a call of the system from a task of its own, after apps have closed
+ *   app               whether an app is open, without the log */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -129,6 +131,8 @@ static void command(char *line)
         cycles();
     } else if (!strcmp(line, "card")) {
         card();
+    } else if (!strcmp(line, "app")) {
+        printf("app: %s\n", xTaskGetHandle("app") ? "open" : "none");
     }
 }
 

@@ -122,8 +122,11 @@ def bundle(out):
 
 
 def open_close(dev, name, keys=(UP, DOWN)):
-    """Opens an app from search and closes it with Esc. The time to the first picture, or None.
-    Up comes first, because Esc in a list first goes back to its end."""
+    """Opens an app from search and closes it with Esc. The time to start, the time to the first
+    picture, and the heap and its largest block after closing; or None. Up comes first, because Esc
+    in a list first goes back to its end. Now and then a whole line of the log never arrives. When
+    the closing line is the one, the device is asked without the log whether the app is still open:
+    a closed one counts, without the heap."""
     dev.type(name.lower())
     dev.key(ENTER)
     started = dev.expect(rf"{name}: started in (\d+) us, first picture (\d+) us after Enter")
@@ -132,10 +135,15 @@ def open_close(dev, name, keys=(UP, DOWN)):
     dev.key(ESC)
     closed = dev.expect(rf"{name}: closed, (\d+) pictures in (\d+) ms, heap (\d+) free, "
                         r"largest block (\d+)")
+    heap = (int(closed[3]), int(closed[4])) if closed else None
+    if started and not closed:
+        dev.send("app")
+        state = dev.expect(r"app: (open|none)")
+        closed = state and state[1] == "none"
     dev.key(ESC)  # Out of search.
     if not started or not closed:
         return None
-    return int(started[1]), int(started[2]), int(closed[3]), int(closed[4])
+    return (int(started[1]), int(started[2])) + (heap or (None, None))
 
 
 # Keys an app gets before Esc, other than Up and Down. Esc in Paint first goes to its pictures, and
@@ -151,17 +159,20 @@ def cycles(dev, names):
     for ident, name in names.items():
         runs = [open_close(dev, name, KEYS.get(ident, (UP, DOWN))) for _ in range(CYCLES)]
         done = [r for r in runs if r]
-        if not done:
-            result(False, f"open {ident}", "never opened")
+        heaps = [r for r in done if r[2] is not None]
+        if not heaps:
+            result(False, f"open {ident}", f"{len(done)} of {CYCLES}, no closing line received")
             continue
         firsts = sorted(r[1] for r in done)
         start = statistics.median(r[0] for r in done)
+        lost = len(done) - len(heaps)
         # NVS keeps a little more bookkeeping as the apps save values: a namespace, a new page.
-        result(len(done) == CYCLES and done[0][2] - done[-1][2] <= 512, f"open {ident}",
+        result(len(done) == CYCLES and heaps[0][2] - heaps[-1][2] <= 512, f"open {ident}",
                f"{len(done)} of {CYCLES}; start {start / 1000:.1f} ms, "
                f"Enter to first picture median {statistics.median(firsts) / 1000:.1f} ms, "
-               f"slowest {firsts[-1] / 1000:.1f} ms; after closing heap {done[0][2]} then "
-               f"{done[-1][2]}, largest {done[0][3]} then {done[-1][3]}")
+               f"slowest {firsts[-1] / 1000:.1f} ms; after closing heap {heaps[0][2]} then "
+               f"{heaps[-1][2]}, largest {heaps[0][3]} then {heaps[-1][3]}"
+               + (f"; {lost} closing lines not received, the app was closed" if lost else ""))
     after = dev.heap()
     # The first sound keeps 2.5 KB for its queue.
     result(after[1] == before[1] and before[0] - after[0] <= 4096, "heap",
