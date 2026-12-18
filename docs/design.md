@@ -62,7 +62,12 @@ Home changes only when something happens: a track, a minute, a card, a key. Noth
 A row of tiles with the selected one in the middle. Left and right move it, Enter opens, typing searches.
 
 - Apps are in the order of their names in the language of the device, without regard to case and accents. Settings is always last.
-- From the second game on, the games share one tile, Games, which stands among the apps by its name. Enter opens a row of only the games, with the name of the group at the top left instead of the time. Esc goes back to the tile. A single game is an ordinary app.
+- From the second game on, the games share one tile, Games, which stands among the apps by its name. A single game is an ordinary app. Enter opens the Games screen:
+  - The chosen game's cover fills the top 100 rows, darker towards the bottom left and a little at the top, black from the row down. Over it are Games and the time, the name in 19 px, a white Play button and the time played, such as "Played 2 h 10 min", which shows from the first game on.
+  - Below is a row of small covers, 57 × 32 every 68 px, with a white ring around the chosen one, and Store at the end. The row moves only to keep the chosen one whole, and does not wrap.
+  - Left and Right move the ring with the spring, Enter plays, Esc goes back to the tile and typing searches. A new cover shows at once.
+  - A game without a cover shows its icon large on grey, and in the row on the same grey. So does a game still on the memory card, until it is chosen: only the chosen one is read from the card.
+  - The covers are the only colour, and they come from the games.
 - Search finds a game by its name and the tile by its own. After a game the launcher shows it in the group.
 - A row of five tiles or more wraps. A shorter one would show a tile twice, so it ends at both sides.
 - When apps come or go, the selected one stays selected, or else its place.
