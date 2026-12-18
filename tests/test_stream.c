@@ -11,7 +11,8 @@ static _Alignas(16) uint8_t indexed[GFX_W * GFX_ROWS], white[GFX_STRIDE_WHITE4(G
 static uint16_t palette[256], cover_pixels[96 * 96];
 static _Alignas(16) uint16_t frame[GFX_W * COLUMN];
 
-static const gfx_app_layer_t plain = {.rgb565 = app_pixels}, small = {.indexed = indexed, .palette = palette};
+static const gfx_app_layer_t plain = {.rgb565 = app_pixels},
+                             small = {.indexed = indexed, .palette = palette};
 
 static void stream_frame(const gfx_scene_t *s)
 {
@@ -60,13 +61,51 @@ static uint16_t picture_over(uint16_t p, const gfx_picture_t *i, int x, int y)
     return gfx_mix565(p, c, (uint8_t)cover_at(&r, x, y));
 }
 
+/* A cover of noise with every colour, and a shade from light at the top left to dark. */
+static _Alignas(4) uint8_t cover_bytes[GFX_W / 2 * GFX_H], shade_rows[GFX_H], shade_floor[GFX_H],
+    shade_columns[GFX_W];
+static uint16_t cover_palette[16];
+static gfx_cover_t cover = {cover_bytes, cover_palette, shade_rows,
+                            shade_floor, shade_columns, 100};
+
+static void fill_cover(void)
+{
+    for (size_t i = 0; i < sizeof cover_bytes; i++)
+        cover_bytes[i] = (uint8_t)rand();
+    for (int i = 0; i < 16; i++)
+        cover_palette[i] = (uint16_t)(i ? rand() : 0xffff);
+    for (int y = 0; y < GFX_H; y++) {
+        shade_rows[y] = (uint8_t)(y * 255 / (GFX_H - 1));
+        shade_floor[y] = (uint8_t)(y > 90 ? (y - 90) * 5 : y < 10 ? 100 - y * 10 : 0);
+    }
+    for (int x = 0; x < GFX_W; x++)
+        shade_columns[x] = (uint8_t)(255 - x / 2);
+}
+
+/* Each channel scaled and rounded by itself. */
+static uint16_t cover_at_pixel(const gfx_cover_t *c, int x, int y)
+{
+    if (y >= c->h)
+        return 0;
+    uint8_t byte = c->pixels[y * (GFX_W / 2) + x / 2];
+    uint16_t p = c->palette[x % 2 ? byte >> 4 : byte & 15];
+    int amount = c->rows[y] * c->columns[x] / 256;
+    if (amount < c->floor[y])
+        amount = c->floor[y];
+    double keep = (256 - amount) / 256.0;
+    int r = (int)((p >> 11) * keep + 0.5), g = (int)((p >> 5 & 63) * keep + 0.5),
+        b = (int)((p & 31) * keep + 0.5);
+    return (uint16_t)(r << 11 | g << 5 | b);
+}
+
 /* The order of the layers, written out pixel by pixel. */
 static void layers_are_combined_in_order(const gfx_scene_t *s)
 {
     stream_frame(s);
     for (int x = 0; x < GFX_W; x++) {
         for (int y = 0; y < GFX_H; y++) {
-            uint16_t p = !s->app          ? 0
+            uint16_t p = s->cover         ? cover_at_pixel(s->cover, x, y)
+                         : !s->app        ? 0
                          : s->app->rgb565 ? app_pixels[y * GFX_W + x]
                                           : palette[indexed[y * GFX_W + x]];
             for (int k = 0; k < s->picture_count; k++)
@@ -143,6 +182,10 @@ static void extreme_backgrounds_stay_in_range(void)
 int main(void)
 {
     fill();
+    fill_cover();
+    gfx_cover_t whole = cover;
+    whole.h = GFX_H;
+    gfx_round_t button = {GFX_FX(12), GFX_FX(66), GFX_FX(62), GFX_FX(22), GFX_FX(11)};
     gfx_picture_t pictures[2] = {
         {{cover_pixels, 96, 96, 96}, 124, 27, GFX_FX(13), 0},
         {{cover_pixels, 96, 96, 96}, 229, 60, GFX_FX(13), 37},
@@ -183,6 +226,15 @@ int main(void)
         {.app = &small, .dim = 20, .sheet = &thin, .white = white},
         {.pictures = pictures, .picture_count = 2, .dim = 33, .sheet = &fractions, .white = white},
         {.above = &left},
+        {.cover = &cover},
+        {.cover = &whole, .white = white},
+        /* The Games screen: a cover, small ones and a black button under the white layer. */
+        {.cover = &cover,
+         .pictures = pictures,
+         .picture_count = 2,
+         .sheet = &button,
+         .white = white},
+        {.cover = &cover, .dim = 46, .sheet = &odd, .white = white},
         {.backdrop = &(gfx_backdrop_t){{{{0}}}},
          .pictures = pictures,
          .picture_count = 2,

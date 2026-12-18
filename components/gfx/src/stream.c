@@ -27,6 +27,28 @@ static void expand_palette(const gfx_app_layer_t *app, int x, int n, uint16_t *o
     }
 }
 
+/* Each channel by itself: in one multiplication the blue would carry into the red. */
+static inline uint16_t darker(uint16_t p, unsigned keep)
+{
+    unsigned red = ((p >> 11) * keep + 128) >> 8, green = ((p >> 5 & 63) * keep + 128) >> 8,
+             blue = ((p & 31) * keep + 128) >> 8;
+    return (uint16_t)(red << 11 | green << 5 | blue);
+}
+
+static void cover(const gfx_cover_t *c, int x, int n, uint16_t *out)
+{
+    for (int i = 0; i < n; i++, out += GFX_ROWS) {
+        unsigned column = c->columns[x + i], shift = (x + i) & 1 ? 4 : 0;
+        const uint8_t *in = c->pixels + (x + i) / 2;
+        for (int y = 0; y < c->h; y++, in += GFX_W / 2) {
+            unsigned amount = c->rows[y] * column >> 8;
+            amount = amount > c->floor[y] ? amount : c->floor[y];
+            out[y] = darker(c->palette[*in >> shift & 15], 256 - amount);
+        }
+        memset(out + c->h, 0, (size_t)(GFX_H - c->h) * sizeof *out);
+    }
+}
+
 static inline uint8_t coverage(const gfx_span_t *s, int y)
 {
     if (y < s->solid0)
@@ -37,8 +59,8 @@ static inline uint8_t coverage(const gfx_span_t *s, int y)
 static void picture_column(const gfx_picture_t *p, int x, uint16_t *column)
 {
     gfx_span_t s;
-    gfx_round_t shape = turned((gfx_round_t){p->x * 256, p->y * 256, p->image.w * 256,
-                                             p->image.h * 256, p->radius});
+    gfx_round_t shape = turned(
+        (gfx_round_t){p->x * 256, p->y * 256, p->image.w * 256, p->image.h * 256, p->radius});
     gfx_round_span(&shape, x, &s);
     const uint16_t *in = p->image.pixels + (x - p->x);
     int y0 = s.x0 < 0 ? 0 : s.x0, y1 = s.x1 > GFX_H ? GFX_H : s.x1;
@@ -150,6 +172,8 @@ void gfx_stream(const gfx_scene_t *scene, int x, int n, uint16_t *out)
         expand_palette(app, x, n, out);
     } else if (scene->backdrop) {
         gfx_backdrop(scene->backdrop, x, n, out);
+    } else if (scene->cover) {
+        cover(scene->cover, x, n, out);
     } else {
         memset(out, 0, (size_t)n * GFX_ROWS * sizeof *out);
         black = true;

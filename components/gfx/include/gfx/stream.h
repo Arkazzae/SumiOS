@@ -22,6 +22,16 @@ typedef struct {
     uint8_t dim; /* From 0, as it is, to 64, black. */
 } gfx_picture_t;
 
+/* A picture of 16 colours across the top of the screen, darker where text lies on it. Each pixel
+ * goes max(rows[y] * columns[x] / 256, floor[y]) / 256 of the way to black. Below it is black. */
+typedef struct {
+    const uint8_t *pixels;       /* GFX_W / 2 bytes a row, the even x in the low four bits. */
+    const uint16_t *palette;     /* 16 colours, RGB565. */
+    const uint8_t *rows, *floor; /* `h` of each. */
+    const uint8_t *columns;      /* GFX_W. */
+    int16_t h;                   /* At most GFX_H. */
+} gfx_cover_t;
+
 /* Everything an app draws, as RGB565 or as one byte per pixel with a palette. GFX_W x GFX_ROWS
  * without padding, aligned to 16 bytes. What is in the last row does not matter. */
 typedef struct {
@@ -31,7 +41,7 @@ typedef struct {
 } gfx_app_layer_t;
 
 /* From back to front:
- *   app, or backdrop, or black
+ *   app, or backdrop, or cover, or black
  *   pictures
  *   dim: from 0, everything above as it is, to 64, black
  *   sheet: a black shape behind a dialog or a notification
@@ -40,6 +50,7 @@ typedef struct {
 typedef struct {
     const gfx_app_layer_t *app;
     const gfx_backdrop_t *backdrop;
+    const gfx_cover_t *cover;
     const gfx_picture_t *pictures;
     uint8_t picture_count;
     uint8_t dim;
