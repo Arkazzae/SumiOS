@@ -1,4 +1,4 @@
-# Czat AI w SumiOS
+# Pulpit SumiOS na komputerze
 
 Uruchom z głównego katalogu repozytorium na Node.js 22 lub nowszym.
 
@@ -6,7 +6,15 @@ Uruchom z głównego katalogu repozytorium na Node.js 22 lub nowszym.
 node tools/desktop/install.mjs --standalone /tmp/SumiOS-Chat.html
 ```
 
-Otwórz wynik w przeglądarce. To mały pulpit z jednym działającym oknem. Skrypt osadza tapetę z repozytorium, ikonę i kod czatu. Aby włączyć czat do pełnego eksportu pulpitu z 18 grudnia, podaj ścieżkę do oryginalnego pliku zamiast `--standalone` oraz osobny plik wynikowy. Integrator wymaga zgodnej wersji szablonu i sprawdza każdą zmianę przed zapisem. Fragment `#chat` otwiera okno w pełnym pulpicie.
+Otwórz wynik w przeglądarce. Pulpit zawiera okna czatu AI i VPN Maca. Skrypt osadza tapetę, ikony i kod obu okien. Aby dodać te okna do pełnego eksportu pulpitu z 18 grudnia, podaj ścieżkę do oryginalnego pliku zamiast `--standalone` oraz osobny plik wynikowy. Integrator wymaga zgodnej wersji szablonu i sprawdza każdą zmianę przed zapisem. Fragment `#chat` otwiera czat, a `#vpn` panel VPN.
+
+## VPN Maca i Portal urządzenia
+
+[Panel VPN Maca](vpn.md) wymaga lokalnego mostu do odczytu stanu połączeń. Domyślnie działa w trybie podglądu. Możesz go uruchomić bez czatu i bez kluczy. Instrukcje dla [mostu OpenCode](opencode.md) opisują tryb z czatem.
+
+Ustawienia Cardputera znajdziesz w [Portalu urządzenia](../../docs/portal.md). W tej samej zaufanej sieci LAN otwórz adres HTTP z ekranu Cardputera i wpisz kod parowania. Możesz zmienić ekran, dźwięk, czas, język i Bluetooth. Wi-Fi i VPN są tylko do odczytu. Portal nie wymaga podawania danych logowania do sieci ani VPN. Przed próbą użycia [eksperymentalnego klienta Tailscale na Cardputerze](../../apps/vpn/README.md) wyłącz Portal. Stan VPN na Macu nie potwierdza połączenia urządzenia.
+
+## Czat AI
 
 Do pracy nad samym klientem użyj `python3 -m http.server 8080 --bind 127.0.0.1 --directory tools/desktop` i otwórz [czat](http://127.0.0.1:8080/). Ten wariant ułatwia ustawienie konkretnego źródła CORS. Portal urządzenia pozostaje oddzielny.
 

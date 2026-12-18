@@ -11,7 +11,7 @@ Settings › Portal. The device joins a known Wi-Fi network and shows a 6-digit 
 - `http://sumi.local` works on most computers and phones. If another device on the network already has that name, it takes `sumi-2.local` and shows that instead.
 - `http://192.168.…` always works.
 
-Open one in a browser and type the code. The code changes after every pairing and each time the portal is turned on.
+On the same trusted LAN, open the HTTP address shown on the Cardputer and type the code. The code changes after every pairing and each time the portal is turned on.
 
 The portal stays on until it is turned off in Settings, Wi-Fi goes, or the device restarts. While it is off nothing listens, and the memory it took is given back.
 
@@ -21,6 +21,14 @@ The portal stays on until it is turned off in Settings, Wi-Fi goes, or the devic
 - **Files**: the card's folders. Send files by dropping them on the window, download, rename, make folders and delete. Folders the system keeps, such as `/sumios`, cannot be changed.
 - **Notes**: the text files in `/notes`, the same ones the Notes app opens.
 - **Paint**: drawings in `/drawings`, 240 × 135 in the device's 16 colours, saved in the same format as the Paint app.
+
+### Device settings
+
+Open **Settings** from the dock after pairing. Adjust brightness, volume, watch face, icons, screen timeout, Always On, clock format, automatic time, time zone by city, device language and Bluetooth. Choose a finite timeout before enabling Always On. **Save** applies the changes to the Cardputer. **Cancel** discards your edits. Reload the page after saving a language change to update the browser interface.
+
+Wi-Fi and VPN are read-only here. Change networks on the device. Settings never requests network passwords, VPN keys or sign-in links. Turn off Portal before trying the [experimental Cardputer Tailscale client](../apps/vpn/README.md) on supported firmware. This ends the browser connection. Connectivity on hardware remains unverified.
+
+The [standalone desktop](../tools/desktop/README.md) runs separately. Its [VPN panel](../tools/desktop/vpn.md) uses a local bridge to inspect the Mac's connections. It cannot change the Cardputer's route.
 
 ## From a terminal
 
@@ -44,6 +52,8 @@ It needs only Python 3.9. Everything it can do is in [tools/sumi/README.md](../t
 ## For developers
 
 The rules both sides follow, every address and answer, are in the portal's own code: the pure parts in [`components/portal/src`](../components/portal/src) with tests on the computer, the server in [`components/portal/device`](../components/portal/device), and the web pages in [`components/portal/web`](../components/portal/web).
+
+A paired `GET /api/settings` returns the settings, a `version` and localized `cities`. Send only changed writable fields and that version in a JSON `POST /api/settings`, for example `{"version":3,"volume":6}`. The response contains the updated snapshot. A stale version returns HTTP 409 (`conflict`). The browser keeps the draft until you choose **Refresh** to discard it and load the current values. Reapply the changes you still want. A busy device returns HTTP 503. Retry once it is ready.
 
 To work on the web pages without a device:
 
