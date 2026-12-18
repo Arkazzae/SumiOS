@@ -3,8 +3,8 @@ idf_component_register(SRCS "main.c"
 
 # Guards, so that the test cannot join a network, make a sound or write the owner's flash, and apps
 # open as on a new device. main.c says what each one does.
-set(wrapped radio_start audio_volume os_load nvs_open_from_partition nvs_flash_erase_partition
-    esp_partition_write esp_partition_write_raw esp_partition_erase_range)
+set(wrapped radio_start audio_volume os_load settings_load settings_save nvs_open_from_partition
+    nvs_flash_erase_partition esp_partition_write esp_partition_write_raw esp_partition_erase_range)
 
 # Built against a tree without the portal, the test leaves out its commands. The portal itself comes
 # in through the system, so only its header is needed here.

@@ -2,8 +2,8 @@
 built in and off, the frame rate of an app with the server linked in, and the portal turned on and
 off 20 times with Wi-Fi off, in two ways.
 
-Needs a device with SumiOS in slot A, past its first start, with the official apps installed, and
-the ESP-IDF environment:
+Needs a device with SumiOS in slot A, with the official apps installed, and the ESP-IDF environment.
+A device left in its first start is fine: the test takes it as past it, in RAM only. Run it as:
     python tests/device/portal/run.py /dev/ttyACM0 --next ../next
     python tests/device/portal/run.py /dev/ttyACM0 --next-heap FREE LARGEST
     python tests/device/portal/run.py /dev/ttyACM0
@@ -174,7 +174,7 @@ def started(dev):
     if not m:
         result(False, "start", "the device did not get ready")
     elif m[1] == "not set up":
-        result(False, "start", "the device is in its first start; finish it in slot A first")
+        result(False, "start", "the settings partition did not open")
     elif m[3] != "installed":
         result(False, "start", "the Clock is not installed: python tools/apps/build.py --flash "
                "<port>, then run this again")

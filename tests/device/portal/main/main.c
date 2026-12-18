@@ -23,6 +23,7 @@
 #include "nvs_flash.h"
 #include "radio/radio.h"
 #include "system/apps.h"
+#include "system/settings.h"
 #include "system/screen.h"
 #include "system/slots.h"
 #ifdef PORTAL
@@ -45,6 +46,22 @@ void __wrap_radio_start(const radio_config_t *config)
     wifi_in_settings = c.wifi;
     c.wifi = c.bluetooth = c.clock = c.keep = false;
     __real_radio_start(&c);
+}
+
+/* The owner's settings may be those of a first start, kept so on purpose. The test takes them as
+ * past it, in RAM only: finishing the first start would store settings, and nothing here may. */
+void __real_settings_load(settings_t *s);
+void __wrap_settings_load(settings_t *s)
+{
+    __real_settings_load(s);
+    s->done = true;
+}
+
+/* Nothing is kept: the partition is opened read-only as well, this only makes it certain. */
+void __wrap_settings_save(const settings_t *s, int64_t now)
+{
+    (void)s;
+    (void)now;
 }
 
 /* The screens set the stored volume at the start and whenever a setting changes. */
@@ -273,17 +290,11 @@ static void app(int i, const char *language, shell_app_t *out)
     out->id = p->id;
 }
 
-/* The device must be past its first start: this test writes no settings, so it cannot get there. */
+/* The settings partition opens; nothing is written to it. A device in its first start is taken as
+ * past it by the wrap of settings_load above. */
 static bool set_up(void)
 {
-    nvs_handle_t store;
-    uint8_t done = 0;
-    if (nvs_flash_init_partition("settings") != ESP_OK ||
-        nvs_open_from_partition("settings", "system", NVS_READONLY, &store) != ESP_OK)
-        return false;
-    nvs_get_u8(store, "done", &done);
-    nvs_close(store);
-    return done;
+    return nvs_flash_init_partition("settings") == ESP_OK;
 }
 
 static bool installed(const char *id)
