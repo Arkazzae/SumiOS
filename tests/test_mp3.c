@@ -387,6 +387,122 @@ static void test_synthesis(void)
     CHECK(worst < 0.75);
 }
 
+/* Lee's algorithm in loops over two arrays, as it was first written. */
+static void lee(int32_t *a)
+{
+    int32_t b[32];
+    const int32_t *k = mp3_dct32_k;
+    for (int n = 32; n > 1; k += n / 2, n /= 2) {
+        for (int o = 0; o < 32; o += n) {
+            for (int i = 0; i < n / 2; i++) {
+                int32_t p = a[o + i], q = a[o + n - 1 - i];
+                b[o + i] = p + q;
+                b[o + n / 2 + i] = (int32_t)((int64_t)(p - q) * k[i] >> 27);
+            }
+        }
+        memcpy(a, b, sizeof b);
+    }
+    for (int n = 4; n <= 32; n *= 2) {
+        for (int o = 0; o < 32; o += n) {
+            for (int i = 0; i < n / 2 - 1; i++) {
+                b[o + 2 * i] = a[o + i];
+                b[o + 2 * i + 1] = a[o + n / 2 + i] + a[o + n / 2 + i + 1];
+            }
+            b[o + n - 2] = a[o + n / 2 - 1];
+            b[o + n - 1] = a[o + n - 1];
+        }
+        memcpy(a, b, sizeof b);
+    }
+}
+
+/* The straight code of the DCT against the loops, to the bit, and against the formula, V[i] the sum
+ * over k of cos(i (2k + 1) pi / 64) X[k], in floating point. Inputs anywhere, within the cut, at
+ * its limits with random or alternating signs, and one alone, at every slot. */
+static void test_dct(void)
+{
+    static int32_t v[32 * MP3_SLOTS], x[576];
+    static double c[32][32];
+    for (int i = 0; i < 32; i++)
+        for (int k = 0; k < 32; k++)
+            c[i][k] = cos(i * (2 * k + 1) * PI / 64);
+
+    uint32_t seed = 13;
+    int differ = 0;
+    double worst = 0;
+    for (int round = 0; round < 20000; round++) {
+        int slot = round % MP3_SLOTS, kind = round / MP3_SLOTS % 5;
+        int32_t a[32];
+        for (int k = 0; k < 32; k++) {
+            int32_t r = (int32_t)random32(&seed), limit = r < 0 ? -(4 << 23) : 4 << 23;
+            x[18 * k] = kind == 0   ? r
+                        : kind == 1 ? r >> 6
+                        : kind == 2 ? limit
+                        : kind == 3 ? (k & 1 ? -(4 << 23) : 4 << 23)
+                                    : (k == round % 32 ? r : 0);
+            a[k] = x[18 * k] < -(4 << 23) ? -(4 << 23) : x[18 * k] > 4 << 23 ? 4 << 23 : x[18 * k];
+        }
+        mp3_dct32(v, slot, x);
+        int32_t want[32];
+        memcpy(want, a, sizeof a);
+        lee(want);
+        for (int i = 0; i < 32; i++) {
+            double sum = 0;
+            for (int k = 0; k < 32; k++)
+                sum += c[i][k] * a[k];
+            differ += v[i * MP3_SLOTS + slot] != want[i];
+            worst = fmax(worst, fabs(v[i * MP3_SLOTS + slot] - sum));
+        }
+    }
+    CHECK_EQ(differ, 0);
+    CHECK(worst < 32); /* Steps of Q23. It was 22.4. */
+}
+
+/* The window one tap after the other, the order the sums were first written in. */
+static void slow_window(int16_t *out, const int32_t *v, int slot)
+{
+    const int32_t *d = mp3_window_d;
+    for (int j = 0; j <= 16; j++, d += 16) {
+        int64_t a = 0, b = 0;
+        for (int i = 0; i < 8; i++) {
+            int32_t o = v[(16 - j) * MP3_SLOTS + slot + 2 * i + 1];
+            if (j == 16) {
+                a -= mp3_mulsh(d[i], o);
+                continue;
+            }
+            int32_t e = v[(16 + j) * MP3_SLOTS + slot + 2 * i];
+            a += mp3_mulsh(d[i], e) - mp3_mulsh(d[8 + i], o);
+            b += mp3_mulsh(d[15 - i], e) + mp3_mulsh(d[7 - i], o);
+        }
+        int n = j == 16 ? -8 : 0;
+        a = (a + n / 2 + 32) >> 6;
+        b = (b + 8 + 32) >> 6;
+        out[j] = (int16_t)(a < -32768 ? -32768 : a > 32767 ? 32767 : a);
+        if (j && j < 16)
+            out[32 - j] = (int16_t)(b < -32768 ? -32768 : b > 32767 ? 32767 : b);
+    }
+}
+
+/* The window against the slow one, to the bit, on values up to 2^28, many of which saturate. */
+static void test_window(void)
+{
+    static int32_t v[32 * MP3_SLOTS];
+    uint32_t seed = 17;
+    int differ = 0;
+    for (int round = 0; round < 4000; round++) {
+        int shift = 3 + round % 16;
+        for (int i = 0; i < 32 * MP3_SLOTS; i++)
+            v[i] = round % 50 ? (int32_t)random32(&seed) >> shift
+                              : (i & 1 ? -(1 << 28) : (1 << 28) - 1);
+        for (int slot = 0; slot <= MP3_SLOTS - 16; slot++) {
+            int16_t got[32], want[32];
+            mp3_window(got, v, slot);
+            slow_window(want, v, slot);
+            differ += memcmp(got, want, sizeof got) != 0;
+        }
+    }
+    CHECK_EQ(differ, 0);
+}
+
 /* Stereo frames built here, against a slow decoder that takes each channel through the formulas of
  * ISO/IEC 11172-3 and then averages them. The frames are MPEG-1 at 44.1 kHz and 256 kbit/s, left
  * and right or middle and side, and each granule of each channel has its own kind of block and its
@@ -684,6 +800,8 @@ int main(int argc, char **argv)
     test_seek_tables();
     test_imdct();
     test_synthesis();
+    test_dct();
+    test_window();
     test_built();
     test_tables();
     test_fuzz(argc > 1 ? atoi(argv[1]) : 2000);

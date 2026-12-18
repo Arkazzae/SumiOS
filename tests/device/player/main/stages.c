@@ -158,8 +158,12 @@ static void timed_synthesis(mp3_t *m, int16_t *pcm)
     int slot = m->slot;
     for (int t = 0; t < 18; t++) {
         if (!slot) {
+            /* Not memmove, which in the ROM of the S3 copies overlapping bytes one at a time.
+             * Unrolled, or GCC turns the loop back into memmove. */
             for (int k = 0; k < 32; k++)
-                memmove(v + k * MP3_SLOTS + MP3_SLOTS - 15, v + k * MP3_SLOTS, 15 * sizeof *v);
+#pragma GCC unroll 15
+                for (int i = 14; i >= 0; i--)
+                    v[k * MP3_SLOTS + MP3_SLOTS - 15 + i] = v[k * MP3_SLOTS + i];
             slot = MP3_SLOTS - 15;
         }
         slot--;
