@@ -7,12 +7,13 @@
  * and the clock. */
 #pragma once
 
-#include "sumios/key.h"
-#include "sumios/system.h"
 #include "gfx/stream.h"
 #include "shell/link.h"
 #include "shell/live.h"
+#include "sumios/key.h"
+#include "sumios/system.h"
 #include "ui/dialog.h"
+#include "ui/games.h"
 #include "ui/home.h"
 #include "ui/launcher.h"
 #include "ui/spring.h"
@@ -31,6 +32,10 @@ enum {
     /* Pixels of picture memory, see shell_wants: a picture, and the left edge of one. */
     SHELL_PICTURE = 96 * 96,
     SHELL_EDGE = 8 * 96,
+    /* A game's cover as in sdk/package.h: 16 colours, the picture and the small one. */
+    SHELL_COVER_PICTURE = 16 * 2,
+    SHELL_COVER_SMALL = SHELL_COVER_PICTURE + 240 / 2 * 135,
+    SHELL_COVER_BYTES = SHELL_COVER_SMALL + UI_GAMES_SMALL_W * UI_GAMES_SMALL_H * 2,
 };
 
 /* What search finds: an app by the caller's number, the shell's own tiles, or a row of the main
@@ -60,6 +65,13 @@ typedef struct {
     bool radios; /* Without them the store, and the rows and steps for Wi-Fi and Bluetooth, do not
                   * appear. */
     const live_play_t *play; /* Or NULL. */
+    /* The cover of app `i`, SHELL_COVER_BYTES: where it lies, or read into `room` when that is not
+     * NULL. NULL when it has none or cannot be had. Asked when the chosen game changes, with
+     * `room`, and for the small covers of the others on every frame, without. Or NULL. */
+    const uint8_t *(*cover)(int i, uint8_t *room);
+    /* Seconds app `i` was played, 0 before the first time. Asked when the chosen game changes. Or
+     * NULL. */
+    uint32_t (*played)(int i);
 } shell_config_t;
 
 /* What the system keeps for the shell. */
@@ -136,13 +148,21 @@ typedef struct {
     int64_t again; /* Until then a dialog with `twice` asks for Enter again, else 0. */
 
     /* The caller's apps by name, the games of the Games tile together from `games_at` on. The
-     * launcher shows them with the tiles, or only those games while `group` is set. */
+     * launcher shows them with the tiles, or the Games screen shows only those while `group` is
+     * set. */
     uint8_t order[SHELL_APPS_MAX];
-    uint8_t apps, games, games_at; /* `games` is 0 without the tile. */
-    bool group;
+    uint8_t apps, games, games_at;  /* `games` is 0 without the tile. */
+    bool group;                     /* The Games screen is open. */
     uint32_t selected_id, found_id; /* Of what the launcher and search select, see launcher.c. */
     ui_spring_t launcher;           /* Its target is the place of the selected tile in the row. */
-    ui_spring_t scroll;             /* Of the page on top. */
+    /* The Games screen, while `group` is set: how far its row has moved in pixels, and the chosen
+     * game's cover and time, or -2 in `cover_of` for none yet. */
+    ui_spring_t games_row;
+    int16_t cover_of;
+    const uint8_t *cover;
+    uint32_t played;
+    ui_games_layers_t games_layers;
+    ui_spring_t scroll; /* Of the page on top. */
 
     /* Settings and the first start: pages, the row selected on each, and an editor over them. */
     uint8_t depth, step, edit;
@@ -273,7 +293,8 @@ void shell_forget(shell_t *sh, const char id[LIVE_ID]);
 bool shell_told(shell_t *sh, shell_told_t *out);
 
 /* Pixels of picture memory the shell wants now: 0, UI_THUMB * UI_THUMB + SHELL_PICTURE for the
- * strip, or 2 * SHELL_PICTURE + SHELL_EDGE on home with something running. */
+ * strip, 2 * SHELL_PICTURE + SHELL_EDGE on home with something running, or SHELL_COVER_BYTES / 2
+ * on the Games screen. */
 size_t shell_wants(const shell_t *sh);
 
 /* Lends that memory, aligned to 4 bytes, or takes it back with NULL. Without it pictures are not
@@ -306,6 +327,10 @@ void shell_refuse(shell_t *sh, const ui_dialog_t *dialog);
 /* The choice taken in the last dialog of the caller, 0 or 1, once. -1 when there is none, or it
  * was left with Esc. */
 int shell_answer(shell_t *sh);
+
+/* How long a game was played, such as "2 h 10 min", into `out`. "1 min" for less than a minute,
+ * and NULL for 0. */
+const char *shell_played_text(const char *language, char *out, size_t size, uint32_t seconds);
 
 /* Draws the whole screen again, as after an app had it. */
 void shell_redraw(shell_t *sh);

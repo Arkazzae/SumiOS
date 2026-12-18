@@ -76,7 +76,7 @@ static void app(int i, const char *l, shell_app_t *out)
 
 static link_t link;
 static live_play_t playing;
-static shell_config_t config = {app, 7, "0.1.0", &link, true, &playing};
+static shell_config_t config = {app, 7, "0.1.0", &link, true, &playing, NULL, NULL};
 static uint8_t face; /* The look of home for start. */
 
 static void press(shell_t *sh, uint16_t code, int64_t now)
@@ -268,25 +268,129 @@ static void strangers(void)
     show("settings-wifi-stranger-dialog", &sh, walk);
 }
 
-/* The Games tile in the row, and each of its two games. */
+/* The covers as the packages have them, made by tools/apps/cover.py, and the time played. */
+static uint8_t fishing_cover[SHELL_COVER_BYTES], snake_cover[SHELL_COVER_BYTES];
+static bool snake_on_card; /* Read only when it is chosen, into the memory the shell lends. */
+static uint16_t cover_room[SHELL_COVER_BYTES / 2];
+
+static void read_cover(const char *game, uint8_t *out)
+{
+    char path[64];
+    snprintf(path, sizeof path, "%s/%s", COVERS, game);
+    FILE *f = fopen(path, "rb");
+    CHECK(f && fread(out, 1, SHELL_COVER_BYTES, f) == SHELL_COVER_BYTES);
+    if (f)
+        fclose(f);
+}
+
+static const uint8_t *cover(int i, uint8_t *room)
+{
+    const char *english = list[i].english;
+    if (!strcmp(english, "Fishing"))
+        return fishing_cover;
+    if (strcmp(english, "Snake"))
+        return NULL;
+    if (!snake_on_card)
+        return snake_cover;
+    if (room)
+        memcpy(room, snake_cover, SHELL_COVER_BYTES);
+    return room;
+}
+
+static uint32_t played(int i)
+{
+    const char *english = list[i].english;
+    return !strcmp(english, "Fishing") ? 2 * 3600 + 10 * 60 + 59
+           : !strcmp(english, "Snake") ? 45 * 60
+                                       : 0;
+}
+
+/* As the device does before each frame. */
+static void lend(shell_t *sh)
+{
+    size_t want = shell_wants(sh);
+    if (want != sh->lent_size) {
+        CHECK(want <= sizeof cover_room / 2);
+        shell_lend(sh, want ? cover_room : NULL, want);
+    }
+}
+
+static void games_moment(const char *name, shell_t *sh)
+{
+    lend(sh);
+    moment(name, sh);
+}
+
+/* The Games tile in the row, then the Games screen behind it, as in the design pictures:
+ * Fishing chosen, Snake chosen, Snake on the card while Fishing is chosen, a game without a cover,
+ * and more games than fit. */
+static const app_t more_games[] = {
+    {"Clock", "Zegar", &gfx_icon_clock, 0},
+    {"Fishing", "Wędkowanie", &gfx_icon_radio, SHELL_GAMES},
+    {"Snake", "Snake", &gfx_icon_snake, SHELL_GAMES},
+    {"Chess", "Szachy", &gfx_icon_games, SHELL_GAMES},
+    {"Mines", "Saper", &gfx_icon_timer, SHELL_GAMES},
+    {"Tiles", "Kafelki", &gfx_icon_moon, SHELL_GAMES},
+};
+
 static void group(void)
 {
     shell_t sh;
+    bool pl = !strcmp(language, "pl");
+    read_cover("fishing", fishing_cover);
+    read_cover("snake", snake_cover);
+    config.cover = cover;
+    config.played = played;
     list = games;
     config.count = 8;
     start(&sh, true);
     shell_status(&sh, 80, 3);
     /* 14:05 on the clock in London too, as in the pictures. */
-    shell_time(&sh, NOW_UTC + (strcmp(language, "pl") ? 60 * MINUTE : 0), walk);
+    shell_time(&sh, NOW_UTC + (pl ? 0 : 60 * MINUTE), walk);
     press(&sh, OS_KEY_ENTER, 0);
-    times(&sh, OS_KEY_RIGHT, strcmp(language, "pl") ? 2 : 1);
+    times(&sh, OS_KEY_RIGHT, pl ? 1 : 2);
     moment("shell-games", &sh);
+    /* In Polish, Snake comes before Wędkowanie. */
     press(&sh, OS_KEY_ENTER, 0);
-    moment("shell-games-in", &sh);
-    press(&sh, OS_KEY_RIGHT, 0);
-    moment("shell-games-in2", &sh);
+    if (pl)
+        press(&sh, OS_KEY_RIGHT, 0);
+    games_moment("games-fishing", &sh);
+    press(&sh, pl ? OS_KEY_LEFT : OS_KEY_RIGHT, 0);
+    games_moment("games-snake", &sh);
+    /* While the ring moves, and Right at the end of the row changes nothing. */
+    press(&sh, pl ? OS_KEY_RIGHT : OS_KEY_LEFT, 0);
+    lend(&sh);
+    show(pl ? "games-moving-pl" : "games-moving-en", &sh, walk + 120 * 1000);
+    snake_on_card = true;
+    press(&sh, OS_KEY_ESC, 0);
+    press(&sh, OS_KEY_ENTER, 0);
+    if (pl)
+        press(&sh, OS_KEY_RIGHT, 0);
+    games_moment("games-card", &sh);
+    snake_on_card = false;
+    press(&sh, OS_KEY_ESC, 0);
+    press(&sh, OS_KEY_ESC, 0);
+
+    list = more_games;
+    config.count = 6;
+    shell_apps(&sh, 6);
+    /* The launcher keeps the tile selected. */
+    press(&sh, OS_KEY_ENTER, 0);
+    press(&sh, OS_KEY_ENTER, 0);
+    CHECK(sh.group);
+    /* Chess, Fishing, Mines, Snake, Tiles and Store; Kafelki, Saper, Snake, Szachy, Wędkowanie. */
+    games_moment("games-no-cover", &sh);
+    times(&sh, OS_KEY_RIGHT, 5);
+    games_moment("games-store", &sh);
+    times(&sh, OS_KEY_LEFT, 1);
+    games_moment("games-more", &sh);
+    /* The row stays where it is while the chosen game is whole. */
+    times(&sh, OS_KEY_LEFT, 2);
+    games_moment("games-more-left", &sh);
     list = apps;
     config.count = 7;
+    config.cover = NULL;
+    config.played = NULL;
 }
 
 /* Every state of the update page, and the dialogs after the restart that follows. */

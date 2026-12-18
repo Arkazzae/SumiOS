@@ -179,9 +179,11 @@ void shell_start(shell_t *sh, const shell_config_t *config, const shell_settings
         .strip = THING_NONE,
         .shown_thing = {THING_NONE, THING_NONE, THING_NONE},
         .copying = -1,
+        .cover_of = GAMES_NONE,
     };
     sh->settings.brightness = (uint8_t)clamp(sh->settings.brightness, 1, 10);
     ui_spring_rest(&sh->scroll, 0);
+    ui_spring_rest(&sh->games_row, 0);
     launcher_start(sh);
     if (!sh->settings.done)
         setup_start(sh);
@@ -410,7 +412,7 @@ static bool clock_shown(const shell_t *sh)
     case SHELL_HOME:
         return true;
     case SHELL_LAUNCHER:
-        return !sh->group;
+        return true;
     case SHELL_SEARCH:
         return sh->cities;
     case SHELL_SETTINGS:
@@ -442,7 +444,12 @@ void shell_draw(shell_t *sh, gfx_surface_t *s, gfx_scene_t *scene, int64_t at)
             draw_home(sh, s, scene, at);
             break;
         case SHELL_LAUNCHER:
-            draw_launcher(sh, s, at);
+            if (sh->group) {
+                games_load(sh);
+                draw_games(sh, s, scene, at);
+            } else {
+                draw_launcher(sh, s, at);
+            }
             break;
         case SHELL_SEARCH:
             draw_search(sh, s, at);
@@ -463,7 +470,7 @@ void shell_draw(shell_t *sh, gfx_surface_t *s, gfx_scene_t *scene, int64_t at)
             break;
         }
     }
-    bool coloured = scene->backdrop || scene->picture_count;
+    bool coloured = scene->backdrop || scene->cover || scene->picture_count;
     if (sh->again <= at)
         sh->again = 0;
     if (sh->dialog_open && sh->over < 0 && sh->copying < 0) {
@@ -514,7 +521,8 @@ void shell_draw(shell_t *sh, gfx_surface_t *s, gfx_scene_t *scene, int64_t at)
         : sh->screen == SHELL_SETTINGS || sh->screen == SHELL_SETUP || sh->screen == SHELL_STORE
             ? &sh->scroll
             : NULL;
-    if (moves && !ui_spring_settled(moves, at))
+    bool games = sh->over < 0 && sh->screen == SHELL_LAUNCHER && sh->group;
+    if ((moves && !ui_spring_settled(moves, at)) || (games && !games_settled(sh, at)))
         sh->due = INT64_MIN;
     else if (sh->over < 0 && sh->clock_known && clock_shown(sh))
         sh->due = (floor_div(at + sh->utc, MINUTE_US) + 1) * MINUTE_US - sh->utc;

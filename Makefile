@@ -47,6 +47,14 @@ $(BUILD)/test_%: tests/test_%.c $(OBJECTS) $(HEADERS)
 	$(CC) $(CFLAGS) $(SAN) -o $@ $< $(OBJECTS) $(LDLIBS)
 
 $(BUILD)/components/shell/%.o $(BUILD)/test_texts $(BUILD)/test_shell_screens: CFLAGS += -I$(SHELL_TEXT)
+
+# The covers of the games as packages have them, for the pictures of the Games screen.
+COVERS  := $(patsubst apps/%/cover.png,$(BUILD)/covers/%,$(wildcard apps/*/cover.png))
+$(BUILD)/covers/%: apps/%/cover.png tools/apps/cover.py
+	@mkdir -p $(@D)
+	$(PYTHON) tools/apps/cover.py $< $@
+$(BUILD)/test_shell_screens: $(COVERS)
+$(BUILD)/test_shell_screens: CFLAGS += -DCOVERS='"$(BUILD)/covers"'
 $(filter $(BUILD)/components/shell/%,$(OBJECTS)) $(BUILD)/test_texts $(BUILD)/test_shell_screens: $(SHELL_TEXT)/text.h
 
 $(TEXT)/%/text.o: $(TEXT)/%/text.c

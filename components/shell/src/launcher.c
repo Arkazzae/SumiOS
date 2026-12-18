@@ -1,5 +1,5 @@
 /* The launcher: the caller's apps by name, the Games tile, Store and Settings, and the games of the
- * tile.
+ * tile, which games.c shows.
  *
  * The caller's strings end when the list changes, so the shell knows a selection by a hash of its
  * English name, which no language changes. After a change the selection is the tile with that hash
@@ -46,16 +46,16 @@ ui_app_t entry_tile(const shell_t *sh, int entry, gfx_icon_t *icon)
     return (ui_app_t){a.name, a.icon ? icon : NULL};
 }
 
-static int row_count(const shell_t *sh)
+int row_count(const shell_t *sh)
 {
-    return sh->group ? sh->games
+    return sh->group ? sh->games + sh->config->radios
                      : sh->apps - (sh->games ? sh->games - 1 : 0) + 1 + sh->config->radios;
 }
 
-static int row_entry(const shell_t *sh, int place)
+int row_entry(const shell_t *sh, int place)
 {
     if (sh->group)
-        return sh->order[sh->games_at + place];
+        return place < sh->games ? sh->order[sh->games_at + place] : SHELL_TILE_STORE;
     if (place == row_count(sh) - 1)
         return SHELL_TILE_SETTINGS;
     if (place == row_count(sh) - 2 && sh->config->radios)
@@ -116,7 +116,7 @@ static void sort(shell_t *sh)
         sh->games_at++;
 }
 
-static void hold(shell_t *sh)
+void hold(shell_t *sh)
 {
     sh->selected_id = entry_id(sh, row_entry(sh, (int)sh->launcher.target));
 }
@@ -125,6 +125,8 @@ static void show(shell_t *sh, int place)
 {
     ui_spring_rest(&sh->launcher, (float)place);
     hold(sh);
+    if (sh->group)
+        games_follow(sh, -1);
     redraw(sh);
 }
 
@@ -162,6 +164,9 @@ void list_apps(shell_t *sh)
      * place. */
     sh->launcher.target = (float)recognise(sh, held, old, row_count(sh), NULL);
     hold(sh);
+    if (sh->group)
+        games_follow(sh, -1);
+    sh->cover_of = GAMES_NONE;
     if (sh->screen == SHELL_SEARCH && !sh->cities)
         search_again(sh);
     redraw(sh);
@@ -201,11 +206,13 @@ void choose_entry(shell_t *sh, int entry)
         open_store(sh);
     } else if (entry == SHELL_TILE_GAMES) {
         sh->group = true;
+        sh->cover_of = GAMES_NONE;
         show(sh, 0);
         go(sh, SHELL_LAUNCHER);
     } else {
         shell_app_t a = app_of(sh, entry);
         sh->group = grouped(sh, &a);
+        sh->cover_of = GAMES_NONE;
         show(sh, place_of(sh, entry));
         sh->open = entry;
     }
@@ -251,26 +258,16 @@ static void row_key(shell_t *sh, os_key_t key, int64_t now)
         start_search(sh, key, false);
 }
 
-/* The games of the tile, for now as the same row under the name of the group. */
-static void group_key(shell_t *sh, os_key_t key, int64_t now)
+void leave_games(shell_t *sh)
 {
-    if (key.code == OS_KEY_ESC && key.kind == OS_PRESS) {
-        sh->group = false;
-        show(sh, sh->games_at);
-    } else {
-        row_key(sh, key, now);
-    }
-}
-
-static void draw_group(const shell_t *sh, gfx_surface_t *s, int64_t at)
-{
-    draw_row(sh, s, at, say(sh, TEXT_GAMES));
+    sh->group = false;
+    show(sh, sh->games_at);
 }
 
 void launcher_key(shell_t *sh, os_key_t key, int64_t now)
 {
     if (sh->group)
-        group_key(sh, key, now);
+        games_key(sh, key, now);
     else if (key.code == OS_KEY_ESC && key.kind == OS_PRESS)
         go(sh, SHELL_HOME);
     else
@@ -280,8 +277,5 @@ void launcher_key(shell_t *sh, os_key_t key, int64_t now)
 void draw_launcher(const shell_t *sh, gfx_surface_t *s, int64_t at)
 {
     char time[9];
-    if (sh->group)
-        draw_group(sh, s, at);
-    else
-        draw_row(sh, s, at, sh->clock_known ? clock_text(sh, time, local_minutes(sh, at)) : NULL);
+    draw_row(sh, s, at, sh->clock_known ? clock_text(sh, time, local_minutes(sh, at)) : NULL);
 }
