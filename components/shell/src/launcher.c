@@ -1,4 +1,5 @@
-/* The launcher: the caller's apps by name, the Games tile and Settings, and the games of the tile.
+/* The launcher: the caller's apps by name, the Games tile, Store and Settings, and the games of the
+ * tile.
  *
  * The caller's strings end when the list changes, so the shell knows a selection by a hash of its
  * English name, which no language changes. After a change the selection is the tile with that hash
@@ -36,6 +37,8 @@ ui_app_t entry_tile(const shell_t *sh, int entry, gfx_icon_t *icon)
 {
     if (entry == SHELL_TILE_GAMES)
         return (ui_app_t){say(sh, TEXT_GAMES), &gfx_icon_games};
+    if (entry == SHELL_TILE_STORE)
+        return (ui_app_t){say(sh, TEXT_STORE), &gfx_icon_store};
     if (entry == SHELL_TILE_SETTINGS)
         return (ui_app_t){say(sh, TEXT_SETTINGS), &gfx_icon_settings};
     shell_app_t a = app_of(sh, entry);
@@ -45,7 +48,8 @@ ui_app_t entry_tile(const shell_t *sh, int entry, gfx_icon_t *icon)
 
 static int row_count(const shell_t *sh)
 {
-    return sh->group ? sh->games : sh->apps - (sh->games ? sh->games - 1 : 0) + 1;
+    return sh->group ? sh->games
+                     : sh->apps - (sh->games ? sh->games - 1 : 0) + 1 + sh->config->radios;
 }
 
 static int row_entry(const shell_t *sh, int place)
@@ -54,6 +58,8 @@ static int row_entry(const shell_t *sh, int place)
         return sh->order[sh->games_at + place];
     if (place == row_count(sh) - 1)
         return SHELL_TILE_SETTINGS;
+    if (place == row_count(sh) - 2 && sh->config->radios)
+        return SHELL_TILE_STORE;
     if (sh->games && place >= sh->games_at) {
         if (place == sh->games_at)
             return SHELL_TILE_GAMES;
@@ -189,6 +195,10 @@ void choose_entry(shell_t *sh, int entry)
         go(sh, SHELL_SETTINGS);
         sh->depth = 0;
         open_page(sh, PAGE_MAIN, 0);
+    } else if (entry == SHELL_TILE_STORE) {
+        sh->group = false;
+        show(sh, row_count(sh) - 2);
+        open_store(sh);
     } else if (entry == SHELL_TILE_GAMES) {
         sh->group = true;
         show(sh, 0);

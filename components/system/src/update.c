@@ -25,13 +25,12 @@
 #include "system/play.h"
 #include "system/settings.h"
 #include "system/slots.h"
+#include "system/store.h"
 #include "update/update.h"
 
-/* Where updates are published, and the board they have to be made for. Every address is made from
- * these. */
-#define REPOSITORY "Arkazzae/SumiOS"
-#define CHANNELS   "https://raw.githubusercontent.com/" REPOSITORY "/HEAD/updates/"
-#define BOARD      "cardputer-adv"
+/* The board updates have to be made for. */
+#define CHANNELS "https://raw.githubusercontent.com/" UPDATE_REPOSITORY "/HEAD/updates/"
+#define BOARD    "cardputer-adv"
 /* Update files in the root of the card: sumios-<version>.update. */
 #define FILE_START "sumios-"
 #define FILE_END   ".update"
@@ -599,7 +598,8 @@ static void work(void *job)
 static bool begin(int job, link_update_state_t state)
 {
     taskENTER_CRITICAL(&lock);
-    bool idle = !busy && (job != JOB_INSTALL || facts.state == LINK_UPDATE_FOUND);
+    bool idle = !busy && (job != JOB_INSTALL || facts.state == LINK_UPDATE_FOUND) &&
+                (job != JOB_DAILY || !store_busy());
     busy |= idle;
     taskEXIT_CRITICAL(&lock);
     if (!idle)
@@ -653,6 +653,11 @@ void update_install(void)
 void update_stop(void)
 {
     stop = true;
+}
+
+bool update_busy(void)
+{
+    return busy;
 }
 
 void update_folder(const char *path)

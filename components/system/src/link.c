@@ -5,6 +5,7 @@
 #include "board/keyboard.h"
 #include "portal/device.h"
 #include "radio/radio.h"
+#include "system/store.h"
 #include "system/update.h"
 
 /* The shell and the radios do not know each other, so each has its own names for the same things.
@@ -122,8 +123,8 @@ static bool portal_update(link_t *link)
 bool link_update(link_t *link)
 {
     bool wifi = wifi_update(link), bt = bt_update(link), update = update_facts(&link->update);
-    bool web = portal_update(link);
-    return wifi || bt || update || web;
+    bool web = portal_update(link), store = store_facts(&link->store);
+    return wifi || bt || update || web || store;
 }
 
 static bool known(const link_t *link, const link_name_t *name)
@@ -191,6 +192,27 @@ void link_ask(link_t *link, link_request_t *r)
         break;
     case LINK_PORTAL:
         portal_switch(r->on);
+        break;
+    /* The list the shell shows is let go of at once, before the store writes or frees it. */
+    case LINK_STORE_LOOK:
+        link->store = (link_store_t){.state = LINK_STORE_CONNECTING};
+        store_look();
+        break;
+    case LINK_STORE_INSTALL:
+        link->store.state = LINK_STORE_DOWNLOADING;
+        link->store.app = r->app;
+        link->store.done = 0;
+        store_install(r->app);
+        break;
+    case LINK_STORE_STOP:
+        store_stop();
+        break;
+    case LINK_STORE_REMOVE:
+        store_remove(r->app);
+        break;
+    case LINK_STORE_CLOSE:
+        link->store = (link_store_t){0};
+        store_close();
         break;
     case LINK_CLOCK:
     case LINK_ERASE:

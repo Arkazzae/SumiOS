@@ -134,7 +134,7 @@ CHECK(stage_picture("one"));
 
 A source is a GitHub repository with a file called `sumios.json` in its root. The official source is this repository, with the apps in [`apps/`](../apps/).
 
-To add another one, open Store, choose Add source and type `owner/repository`. There is no server in between: the device reads `https://raw.githubusercontent.com/owner/repository/HEAD/sumios.json`, the file on the default branch, and downloads packages from the addresses in it.
+There is no server in between: the device reads `https://raw.githubusercontent.com/owner/repository/HEAD/sumios.json`, the file on the default branch, and downloads packages from the addresses in it. For now the store reads only the official source. Adding other sources comes later.
 
 ```json
 {
@@ -154,6 +154,7 @@ To add another one, open Store, choose Add source and type `owner/repository`. T
           "size": 48212,
           "sha256": "…",
           "file": "store/snake/1.3.0.app",
+          "icon": ["QQoUggABAgMA"],
           "sources": "…"
         },
         {
@@ -173,6 +174,7 @@ To add another one, open Store, choose Add source and type `owner/repository`. T
 - `versions` come newest first, at most one for each `api`, the number of the app interface it was built for, explained in [versioning.md](versioning.md). A device takes the first one whose `api` it has.
 - `file` is relative to `sumios.json`, or a full `https` address for packages kept somewhere else.
 - `group` is `none` or `games`. `names` may be empty, and `summary` has at most 127 bytes.
+- `icon` is the package's packed icon, in the format of [`gfx/path.h`](../components/gfx/include/gfx/path.h), so that one download shows the whole list. It is base64 in strings of at most 252 characters, each of which a device decodes on its own, and at most 512 bytes in all. It is an empty list for an app without an icon.
 - `sources` is a hash of what the package was made from. Devices ignore it.
 - An app is identified by source and `id` together. Two sources can both have a `snake`, and an app is only ever updated from the source it came from.
 - A repository template with a ready build makes the packages and this file, so an author only writes the app.
@@ -187,6 +189,16 @@ The packages of the official apps are in `store/`, one file for each version, an
 - `--list` shows what is published and what waits, and the table at the end of [`apps/README.md`](../apps/README.md) says the same.
 
 GitHub checks every push and pull request without ESP-IDF: the index is exactly what the tool writes, the packages match their sizes, checksums and headers, and changed sources have a higher version. A pull request does not have to publish. A tag does: every app needs its current version published. The full image of a release takes the apps from `store/`, so one version of an app is one file everywhere. A build of `main` takes a fresh package for an app that is not published yet.
+
+### The store
+
+Store is the tile before Settings. It needs Wi-Fi, and says so with a way to Settings when Wi-Fi is off. It reads the official index as it downloads and lists every app it can show, in the newest version this system runs. Updates come first, then what is not installed, then what is, each by name. With two updates or more, Update all installs them one after the other.
+
+- An app opens to a page with Install, Update and Remove, or Open and Remove. An app whose every version needs a newer system offers to update the system instead.
+- A package downloads straight into free pages of flash, 4 KB at a time, while its SHA-256 is taken. Its first word is written last, only when the whole file is there and its hash is the one in the index, so an interrupted or wrong download leaves the installed version alone. Then the older version goes.
+- When there is no room in a row for the package, the store says how many KB it needs and how many are free.
+- Remove asks first. The app's saved values stay, and so do its files on the card.
+- The store downloads only while it is open. Esc stops a download, and so does leaving the store.
 
 ## Packages
 

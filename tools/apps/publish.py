@@ -17,6 +17,7 @@ sources, so that a change to an app without a higher version is found.
 """
 
 import argparse
+import base64
 import functools
 import hashlib
 import importlib.util
@@ -40,6 +41,10 @@ ADDRESS = f"https://raw.githubusercontent.com/{REPOSITORY}/HEAD/{INDEX}"  # What
 FORMAT = 1
 VERSION = re.compile(r"\d+\.\d+\.\d+(-[0-9A-Za-z.]+)?")
 SUMMARY_MAX = 127  # Bytes, so that a device reads an entry into a small buffer.
+# The packed icon of each version, so that one download shows the whole list: base64 in strings of
+# at most 252 characters, which a device decodes one at a time, and at most ICON_MAX bytes.
+ICON_MAX = 512
+ICON_PIECE = 189
 # The first SumiOS with each app interface. Whoever raises the interface adds it here.
 SINCE = {1: "0.1.0-alpha.1", 2: "0.1.0-alpha.2", 3: "0.1.0-alpha.3"}
 TABLE = ("<!-- versions: made by tools/apps/publish.py -->", "<!-- end of versions -->")
@@ -110,7 +115,7 @@ def package(data, where):
     """What the header of a package says, after checking it as the device would."""
     if len(data) < build.HEADER.size:
         raise Refused(f"{where} is too short for a package")
-    (magic, form, header, size, crc, api, _, _, _, _, _, ident, name, version, group,
+    (magic, form, header, size, crc, api, _, _, icon, _, _, ident, name, version, group,
      names) = build.HEADER.unpack_from(data)
     if magic != build.MAGIC or form != build.FORMAT or header < build.HEADER.size:
         raise Refused(f"{where} has no header of package format {build.FORMAT}")
@@ -128,7 +133,33 @@ def package(data, where):
         names += len(code) + len(text) + 2
     text = [s.split(b"\0")[0].decode() for s in (ident, name, version)]
     return {"id": text[0], "name": text[1], "names": others, "group": build.GROUPS[group],
-            "version": text[2], "api": api, "size": size}
+            "version": text[2], "api": api, "size": size, "icon": icon_bytes(data, icon, where)}
+
+
+def icon_bytes(data, at, where):
+    """The packed icon at offset `at`, 0 for none, to its end as a device finds it. The format is in
+    components/gfx/include/gfx/path.h: a byte with the operation and a count, then the points."""
+    start = at
+    while at and at < len(data):
+        op, count = data[at] >> 6, data[at] & 63
+        at += 1
+        if op == 0:
+            if count:
+                break
+            if at - start > ICON_MAX:
+                raise Refused(f"{where} has an icon of {at - start} bytes, the most is {ICON_MAX}")
+            return data[start:at]
+        if op == 1 and count != 1:
+            break
+        at += count * (0, 2, 2, 4)[op]
+    if start:
+        raise Refused(f"{where} has a broken icon")
+    return b""
+
+
+def icon_text(icon):
+    return [base64.b64encode(icon[i:i + ICON_PIECE]).decode()
+            for i in range(0, len(icon), ICON_PIECE)]
 
 
 def load(root):
@@ -158,7 +189,8 @@ def made(root, recorded):
             if v.get("sha256", digest) != digest:
                 raise Refused(f"{file} is not the {app['id']} {v['version']} that was published, "
                               "and a published version never changes")
-            versions.append(dict(head, sha256=digest, file=file, sources=v["sources"]))
+            versions.append(dict(head, sha256=digest, file=file, icon=icon_text(head["icon"]),
+                                 sources=v["sources"]))
         versions.sort(key=functools.cmp_to_key(lambda a, b: compare(a["version"], b["version"])),
                       reverse=True)
         kept = []
@@ -171,7 +203,7 @@ def made(root, recorded):
         out.append({"id": app["id"], "name": newest["name"], "names": newest["names"],
                     "summary": app["summary"], "group": newest["group"],
                     "versions": [{k: v[k] for k in ("version", "api", "size", "sha256", "file",
-                                                     "sources")} for v in kept]})
+                                                     "icon", "sources")} for v in kept]})
     return {"format": FORMAT, "name": NAME, "apps": out}
 
 

@@ -1,5 +1,293 @@
 {
   "format": 1,
   "name": "SumiOS",
-  "apps": []
+  "apps": [
+    {
+      "id": "calculator",
+      "name": "Calculator",
+      "names": {
+        "pl": "Kalkulator"
+      },
+      "summary": "A calculator that works like a paper tape",
+      "group": "none",
+      "versions": [
+        {
+          "version": "1.1.0",
+          "api": 3,
+          "size": 22564,
+          "sha256": "9b67125e168105ac3974926316f484e0f46d643020b56efd94533411a3b39536",
+          "file": "store/calculator/1.1.0.app",
+          "icon": [
+            "QShEwigqMyA+FVcVgakVwsIVzSDYKthEgdi8wtjWzeDC66nrgVfrwj7rM+Ao1ii8QU9gg7FgsTpPOkFPloN0lnR4T3hBT82DdM10rk+uQYyWg7GWsXiMeEGMzYOxzbGujK4A"
+          ],
+          "sources": "07dc3f3a698c4a148453accd622cc18f628f15ab79a080593814aee2a762dc18"
+        }
+      ]
+    },
+    {
+      "id": "calendar",
+      "name": "Calendar",
+      "names": {
+        "pl": "Kalendarz"
+      },
+      "summary": "Events typed in one line, kept as iCalendar files on the card",
+      "group": "none",
+      "versions": [
+        {
+          "version": "1.0.0",
+          "api": 3,
+          "size": 51456,
+          "sha256": "10b045fbcf9fc6a68a1adc2b89db53275b96e8ef5e8967f5398363dce7ecafab",
+          "file": "store/calendar/1.0.0.app",
+          "icon": [
+            "QRtEwhs1Ii4oKDcogckowtgo3i7lNeVEguVgG2BBG3WC5XXlwsLl1tze1ObA5oFA5sIs5iTeG9YbwkFFEINiEGI4RThBnhCDuxC7OJ44QUW2g2i2aJNFkwA="
+          ],
+          "sources": "8d9a3e8450cc4f1b8d4887d5b187eb1de539c3a29121d66afa90f5826f02773e"
+        }
+      ]
+    },
+    {
+      "id": "clock",
+      "name": "Clock",
+      "names": {
+        "pl": "Zegar"
+      },
+      "summary": "The time in other cities, a timer and a stopwatch",
+      "group": "none",
+      "versions": [
+        {
+          "version": "1.0.1",
+          "api": 3,
+          "size": 11160,
+          "sha256": "5c891c7aebef06c0c698fc859995518ef182198c311373f4a822ede0319664e3",
+          "file": "store/clock/1.0.1.app",
+          "icon": [
+            "QYAYyKsYyjboVeiA6KvKyqvogOhV6DbKGKsYgBhVNjZVGIAYQXQ+hXSUupS6fIx8jD4A"
+          ],
+          "sources": "a97c5c4c6460738746a0b057db259217385b4eeac38cb0aee3a0ebbc64b9bb85"
+        }
+      ]
+    },
+    {
+      "id": "files",
+      "name": "Files",
+      "names": {
+        "pl": "Pliki"
+      },
+      "summary": "What is on the microSD card, and what fills it",
+      "group": "none",
+      "versions": [
+        {
+          "version": "1.0.1",
+          "api": 3,
+          "size": 18704,
+          "sha256": "6b3e4b04ad26465285ce1b9ebe530e274567db37276ff20c5b90dbe537c583b3",
+          "file": "store/files/1.0.1.app",
+          "icon": [
+            "QSZYwRhYGEqBGDbBGCgmKIFWKMFlKG8ygXM2wX1Ai0CB2kDB6EDoTIHoTMHoWNpYQRiTwhiAIHgocDtwgcVwwthw4HjogOiTgei4wujL4NPY28XbgTvbwijbINMYyxi4AA=="
+          ],
+          "sources": "21f243fd828ea8b237292910a276cc5db7f7434190cfb18aee16623ca049696d"
+        }
+      ]
+    },
+    {
+      "id": "fishing",
+      "name": "Fishing",
+      "names": {
+        "pl": "Wędkowanie"
+      },
+      "summary": "Cast by swinging the device, strike at the bite, wind in by leaning",
+      "group": "games",
+      "versions": [
+        {
+          "version": "1.0.0",
+          "api": 3,
+          "size": 31992,
+          "sha256": "6dab3d467c3004fa385010cab556b35f85047d2412a46fb8b47548e630bf0c5b",
+          "file": "store/fishing/1.0.0.app",
+          "icon": [
+            "QRqHwROAGnmBMWLBOFtBWIFfTMFoSHFKgY9RwZhTn1qBuXLBwHjHcYHmU8HtTetWgeV3weOA5YmB66rB7bPmrYHHj8HAiLmOgZ+mwZitj6+BcbbBaLhftIFBqME4pTGeQWBRwVhQXUqBcDLBdSt9LIGNLsGVLpQ2gZRQwZNYi1dBQ2jIPmg6bDZvNnU2ejp+PoJDgkmCTH5QelB1UG9MbEloQ2hBY12DY6Nzo3NdAA=="
+          ],
+          "sources": "51580ada83f14a647dc3e35e3c1a2acbfa591847b1c4fe88b37dae934c3a6fb0"
+        }
+      ]
+    },
+    {
+      "id": "level",
+      "name": "Level",
+      "names": {
+        "pl": "Poziomica"
+      },
+      "summary": "A spirit level, on an edge or lying down",
+      "group": "none",
+      "versions": [
+        {
+          "version": "1.0.1",
+          "api": 3,
+          "size": 1796,
+          "sha256": "69e1798982853344a7f41043fdf4eaad1721bf33338e37dadfac2ec0378fca50",
+          "file": "store/level/1.0.1.app",
+          "icon": [
+            "QUBQgcBQxNRQ4l7wbPCA8JTiotSwwLCBQLDELLAeohCUEIAQbB5eLFBAUEFOZINOnFucW2RBpWSDpZyynLJkQYBoyHZob29odmiAaIpvkXaYgJiKmJGRmIqYgJh2kW+KaIBoAA=="
+          ],
+          "sources": "5bf1b1f540c1020f11413ada603a2fdcd355924366f81ff430a363615a28dca1"
+        }
+      ]
+    },
+    {
+      "id": "metronome",
+      "name": "Metronome",
+      "names": {
+        "pl": "Metronom"
+      },
+      "summary": "Keeps the beat, with a tempo you type or tap",
+      "group": "none",
+      "versions": [
+        {
+          "version": "1.0.0",
+          "api": 3,
+          "size": 4728,
+          "sha256": "d0481791ea9c25d9f36cd4db43e2ef9ee33e66684c0a02bdda0a796ecc0b279c",
+          "file": "store/metronome/1.0.0.app",
+          "icon": [
+            "QVkhwVsVaBWBmBXBpRWnIYG/mMHCpbWlgUulwT6lQZhBN8jBOr1FvYG7vcHGvcnIgc7gwdDrxeuBO+vBMOsy4EGFp4OfNocxbqIA"
+          ],
+          "sources": "d46dc64153a42fcb9d35c155b01ab993bc6fd8af6d4681e5a9acf487f5594a20"
+        }
+      ]
+    },
+    {
+      "id": "notes",
+      "name": "Notes",
+      "names": {
+        "pl": "Notatki"
+      },
+      "summary": "Notes and lists to tick off, saved as plain text files",
+      "group": "none",
+      "versions": [
+        {
+          "version": "1.0.1",
+          "api": 3,
+          "size": 17528,
+          "sha256": "25c46ff0f97e953a4a28b8ca84109c39bca0c737f8c4da561845d702f0b3221c",
+          "file": "store/notes/1.0.1.app",
+          "icon": [
+            "QcQRwcoL0BGB7zDB9TbvPIHoQ8HjSN1Dgb0jwbgdvRhBqC2D01h/rFSBQUWVwUeOS5OBbbXBcrlru4E+xsE4yDrCQYjNg+jN6OqI6gA="
+          ],
+          "sources": "bf72ed6cb83e5de9dd37fd8febb68b80f7bc5886d4e1bea028c3b86907bbce1d"
+        }
+      ]
+    },
+    {
+      "id": "paint",
+      "name": "Paint",
+      "names": {
+        "pl": "Rysowanie"
+      },
+      "summary": "Draw with the arrows, keep every picture as a BMP",
+      "group": "none",
+      "versions": [
+        {
+          "version": "1.0.0",
+          "api": 3,
+          "size": 26436,
+          "sha256": "3cfa7d501f0f4c152801bd130a30af7d14196cb13ec0e9f12bf68e183875261c",
+          "file": "store/paint/1.0.0.app",
+          "icon": [
+            "QYAVyKwVzDTrVOuA66zMzKzrgOtU6zTMFawVgBVUNDRUFYAVQUuWyEOWPZw4oTipOLE9t0O9S71TvVm3XrFeqV6hWZxTlkuWQT9dyDddMWIsaCxwLHgxfTeDP4NHg0x9UnhScFJoTGJHXT9dQWUvyF0vVzVRO1FDUUtXUF1WZVZtVnJQeEt4Q3g7cjVtL2UvQaAxyJgxkjeMPYxFjE2SUphYoFioWK1Ss02zRbM9rTeoMaAxQcJhyLphtWev",
+            "bK90r3y1grqIwojKiNCC1XzVdNVs0GfKYcJhQZuVyI+Vh51+pn6yfr6Hxo/Om86nzrDGuL64srimsJ2nlZuVAA=="
+          ],
+          "sources": "41de93196c5186fa2982cd65e5336966152e77a192eca7165b34c46659f7803a"
+        }
+      ]
+    },
+    {
+      "id": "qr",
+      "name": "QR codes",
+      "names": {
+        "pl": "Kody QR"
+      },
+      "summary": "Type a link, a Wi-Fi network or a contact and show it to a phone",
+      "group": "none",
+      "versions": [
+        {
+          "version": "1.0.0",
+          "api": 3,
+          "size": 14380,
+          "sha256": "0c3e3728b459bbd9bd4bb441bf9f703927fd9b623e848cac21bf0bf1571ead72",
+          "file": "store/qr/1.0.0.app",
+          "icon": [
+            "QRs0whsmISEmGzQbgV8bwm0bciF4Jng0gXhfwnhtcnJteF94gTR4wiZ4IXIbbRtfQTVeg15eXjU1NUGINMKIJo4hkxuhG4HMG8LaG98h5SblNIHlX8Llbd9y2njMeIGheMKTeI5yiG2IX0GiXoPLXss1ojVBG6HCG5MhjiaINIiBX4jCbYhyjniTeKGBeMzCeNpy323lX+WBNOXCJuUh3xvaG8xBNcuDXsteojWiQYiIg62Ira2IrUHAiIPl",
+            "iOWtwK1BiMCDrcCt5YjlQcDAg+XA5eXA5QA="
+          ],
+          "sources": "219964ba01bc94a9fa70eb4f5436ab875e3f0538c58e67f9da2ff2e17cd7da9d"
+        }
+      ]
+    },
+    {
+      "id": "radio",
+      "name": "Radio",
+      "names": {
+        "pl": "Radio"
+      },
+      "summary": "Stations from the internet on a dial of covers",
+      "group": "none",
+      "versions": [
+        {
+          "version": "1.0.0",
+          "api": 3,
+          "size": 166532,
+          "sha256": "3166de8516ddf27ffc167ace97bd25026782f029c1471d054761aaae481b2836",
+          "file": "store/radio/1.0.0.app",
+          "icon": [
+            "QR19wh1pJWAuWEJYgb5YwtJY22DjaeN9geO2wuPK29PS277bgULbwi7bJdMdyh22QUpbwUBbSFeBsR7Buhq+IoHCKcHGMr42gX1XwXVba1tBW3XITHVBgDaKNpo2qUG0TL5bvmq+dbSAqYCagIp1gGp1W3VBmo6Dyo7Kdpp2QZq+g8q+yqaapgA="
+          ],
+          "sources": "d5357e178248bb21a634f9e864009aa5486e6baca4e9a024116ae3405016310a"
+        }
+      ]
+    },
+    {
+      "id": "reader",
+      "name": "Reader",
+      "names": {
+        "pl": "Czytnik"
+      },
+      "summary": "Books in EPUB and TXT from the card",
+      "group": "none",
+      "versions": [
+        {
+          "version": "1.0.0",
+          "api": 3,
+          "size": 46400,
+          "sha256": "5ea97a6fba774ef7f764d7a9b03ba25f9cfcbc18702b99164d5bc7bfe6a47a31",
+          "file": "store/reader/1.0.0.app",
+          "icon": [
+            "QRg9wRgwJTCBVjDBYzBsOIFsOMF0QHRNgXTOwXTba9SBa9TBYs1VzYElzcEYzRjAQejAwejN282Bq83Bns2V1IGV1MGM24zOgYxNwYxAlDiBlDjBnTCqMIHbMMHoMOg9QaNwg8twy1ijWEGjoIPLoMuIo4gA"
+          ],
+          "sources": "712f6e8c8495f34975d8316db70d62d8988f9cdf3812db997c86007be296e81b"
+        }
+      ]
+    },
+    {
+      "id": "snake",
+      "name": "Snake",
+      "names": {},
+      "summary": "The classic, with a snake that glides",
+      "group": "games",
+      "versions": [
+        {
+          "version": "1.0.1",
+          "api": 3,
+          "size": 9224,
+          "sha256": "cff483b68868889c309aef20ce25378e468ad811127fd401544a4a5bb99f3873",
+          "file": "store/snake/1.0.1.app",
+          "icon": [
+            "QRa3gaa3wqu3rrSxsbGtgbGjwrGfrpyrmaaZgVqZwkGZL4cedh5dgR5Wwh4+LyxBGloag4gaiExaTMJVTFJPT1JPVoFPXcJPYVJkVWdaZ4GmZ8K/Z9F54orio4HircLixtHXv+mm6YEW6UGLDsiaDqUZsCSwM7BCpU2aWItYfFhxTWZCZjNmJHEZfA6LDkHbHsjkHuok8SrxM/E86kLkSdtJ0knMQsY8xjPGKswk0h7bHkGTHsiOHoshhyWH",
+            "KocvizKONpM2mDacMp8vnyqfJZwhmB6THgA="
+          ],
+          "sources": "e4d6f2e7a5e894c69c3af304071f5d06ffe3a6a8c76d9908995f6c3a03cc2f71"
+        }
+      ]
+    }
+  ]
 }

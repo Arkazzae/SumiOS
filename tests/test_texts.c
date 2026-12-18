@@ -171,6 +171,34 @@ static const struct {
     {TEXT_UPDATE_DOWNLOAD, TEXT, NONE},
     {TEXT_UPDATE_NOT_NOW, TEXT, NONE},
     {TEXT_UPDATE_STALE, TEXT, NONE},
+    /* The store. Lines with numbers and buttons are checked in test_store. */
+    {TEXT_STORE, TILE, NONE},
+    {TEXT_STORE_CONNECTING, LINE, NONE},
+    {TEXT_STORE_CHECKING, LINE, NONE},
+    {TEXT_STORE_NEEDS_WIFI, NOTICE, NONE},
+    {TEXT_WIFI_SETTINGS, MAIN, NONE},
+    {TEXT_STORE_UNREACHABLE, NOTICE, NONE},
+    {TEXT_STORE_TRY_AGAIN, ROW, NONE},
+    {TEXT_STORE_EMPTY, ROW, NONE},
+    {TEXT_UPDATE_ALL, MAIN, NONE},
+    {TEXT_NEW_VERSION, VALUE, NONE},
+    {TEXT_APP_INSTALLED, VALUE, NONE},
+    {TEXT_INSTALL, BUTTON, NONE},
+    {TEXT_UPDATE_APP, TEXT, NONE},
+    {TEXT_REMOVE, CHOICE, NONE},
+    {TEXT_OPEN, BUTTON, NONE},
+    {TEXT_NEEDS_NEWER, NOTICE, NONE},
+    {TEXT_UPDATE_SYSTEM, BUTTON, NONE},
+    {TEXT_INSTALLING_APP, LINE, NONE},
+    {TEXT_APP_DONE, TEXT, NONE},
+    {TEXT_ESC_TO_STORE, LINE, NONE},
+    {TEXT_REMOVE_BODY, TEXT, NONE},
+    {TEXT_CANCEL, CHOICE, NONE},
+    {TEXT_NO_SPACE, TEXT, NONE},
+    {TEXT_DOWNLOAD_STOPPED, TEXT, NONE},
+    {TEXT_DOWNLOAD_STOPPED_BODY, TEXT, NONE},
+    {TEXT_FILE_MISMATCH, TEXT, NONE},
+    {TEXT_FILE_MISMATCH_BODY, TEXT, NONE},
     {TEXT_WEEKDAY_1, DAY, NONE},
     {TEXT_WEEKDAY_2, DAY, NONE},
     {TEXT_WEEKDAY_3, DAY, NONE},
@@ -457,6 +485,37 @@ static void test_dialogs(const char *l)
     CHECK(dialog_lines("", text_in(l, TEXT_ERASE_BODY)) <= 3);
 }
 
+/* The store, in components/ui/src/store.c, with the longest name of an official app. */
+static void test_store(const char *l)
+{
+    static const char version[] = "10.12.10-alpha.10";
+    char line[96], title[64], body[192];
+    /* Beside the icon, right of x 58. */
+    fits(l, text_app_version_size(l, line, sizeof line, "10.12.10", 999), UI_FONT_VALUE, 170);
+    fits(l, text_app_version(l, line, sizeof line, version), UI_FONT_VALUE, 170);
+    fits(l, text_app_versions(l, line, sizeof line, "10.12.10", "10.12.11"), UI_FONT_VALUE, 170);
+    fits(l, text_in(l, TEXT_APP_DONE), UI_FONT_VALUE, 170);
+    /* Two buttons side by side, and the line of an install over the bar. */
+    static const text_t pair[] = {TEXT_UPDATE_APP, TEXT_OPEN, TEXT_REMOVE};
+    for (int i = 0; i < 3; i++)
+        fits(l, text_in(l, pair[i]), UI_FONT_ROW_FOCUS, 108 - 12);
+    fits(l, text_downloading(l, line, sizeof line, 999, 999), UI_FONT_VALUE, 216);
+    fits(l, text_of_count(l, line, sizeof line, 32, 32), UI_FONT_VALUE, 216);
+    /* The dialogs. */
+    static const char app[] = "Calculator";
+    fits(l, text_remove_title(l, title, sizeof title, app), UI_FONT_APP, 210);
+    CHECK(dialog_lines(title, text_in(l, TEXT_REMOVE_BODY)) <= 3);
+    /* An app takes four pages at most, and the store says so only when fewer are free. */
+    fits(l, text_in(l, TEXT_NO_SPACE), UI_FONT_APP, 210);
+    CHECK(dialog_lines(text_in(l, TEXT_NO_SPACE),
+                       text_no_space_body(l, body, sizeof body, 256, 192)) <= 3);
+    fits(l, text_in(l, TEXT_DOWNLOAD_STOPPED), UI_FONT_APP, 210);
+    CHECK(dialog_lines(text_in(l, TEXT_DOWNLOAD_STOPPED), text_in(l, TEXT_DOWNLOAD_STOPPED_BODY)) <=
+          3);
+    fits(l, text_in(l, TEXT_FILE_MISMATCH), UI_FONT_APP, 210);
+    CHECK(dialog_lines(text_in(l, TEXT_FILE_MISMATCH), text_in(l, TEXT_FILE_MISMATCH_BODY)) <= 3);
+}
+
 /* The big word has every glyph in its own font. */
 static void test_hello(const char *l)
 {
@@ -526,6 +585,7 @@ static void test_fit(void)
         CHECK(strlen(country) == 2 && country[0] >= 'A' && country[0] <= 'Z' && country[1] >= 'A' &&
               country[1] <= 'Z');
         test_dialogs(language);
+        test_store(language);
         test_hello(language);
         test_world(language);
     }

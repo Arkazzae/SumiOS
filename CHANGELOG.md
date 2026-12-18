@@ -4,7 +4,19 @@ What changed, for people who use SumiOS. Version numbers are explained in [docs/
 
 ## Unreleased
 
-Radio, a calendar, a reader, a home screen that shows what runs, and updates without a cable. Coming from 0.1.0-alpha.2, install the full image over USB once more, because the system needs more room: settings start over, and the microSD card is left alone. From this version on, updates come from the card or over Wi-Fi.
+### Added
+
+- Portal, in Settings: the device's screen, keys and memory card in a browser at [sumi.local](http://sumi.local) or its address on the home network, after pairing with a code shown on the device. It stays off until it is turned on. The `sumi` command does the same from a terminal. See [docs/portal.md](docs/portal.md).
+
+### Not tried on a device yet
+
+Nobody has tried these on a Cardputer yet:
+
+- the portal and the `sumi` command over Wi-Fi, and the name sumi.local, which were tried against a simulated device on a computer.
+
+## 0.1.0-alpha.3 (2026-12-18)
+
+Radio, a calendar, a reader, a store, a home screen that shows what runs, and updates without a cable. Coming from 0.1.0-alpha.2, install the full image over USB once more, for example from the installer page, because the system needs more room: settings start over, and the microSD card is left alone. From this version on, updates come from the card or over Wi-Fi.
 
 ### Added
 
@@ -14,12 +26,26 @@ Radio, a calendar, a reader, a home screen that shows what runs, and updates wit
 - Home shows what plays and the cards that apps leave there, such as a running timer. A short press of G0 shows the same over an app, and the volume keys work on home and over an app.
 - Seven clock faces, chosen in Settings.
 - Settings, Update: looks for a newer version online or on the card, and installs it only when you say so. A version that does not start well is replaced by the one before.
+- Store, before Settings: installs, updates and removes the official apps over Wi-Fi, with Update all when there are several updates.
+- An installer page, [arkazzae.github.io/SumiOS](https://arkazzae.github.io/SumiOS/): plug in the Cardputer and press one button in Chrome or Edge.
 
 ### Changed
 
 - The system is now called SumiOS. Apps include `sumios.h` and use `SUMIOS_API`, and the repository is [github.com/Arkazzae/SumiOS](https://github.com/Arkazzae/SumiOS).
 - The radio takes half as much of the processor, and loud stereo songs distort less.
 - Dialogs, the strip and the volume bar take less time to draw over an app.
+
+### Not tried on a device yet
+
+Nobody has tried these on a Cardputer yet:
+
+- joining a Wi-Fi network, and with it the radio's stations and updates over Wi-Fi;
+- pairing over Bluetooth;
+- downloading apps in the store. Installing, updating and removing them were tried, with the packages sent over the cable;
+- installing from the installer page, which was tried in a browser without a device;
+- listening to the radio's new decoder, which was compared with the old one by numbers, not by ear.
+
+If one of them fails for you, please [open an issue](https://github.com/Arkazzae/SumiOS/issues).
 
 ## 0.1.0-alpha.2 (2026-12-17)
 

@@ -54,6 +54,9 @@ int catalog_find(const catalog_t *c, const char *id);
  * lie in those bytes. Not the checksum. NULL if it can, otherwise why not. */
 const char *catalog_check(const os_package_t *p, uint32_t room, uint32_t have);
 
+/* Where the icon at `p` ends, if it does before `end`, else NULL. The format is in gfx/path.h. */
+const uint8_t *catalog_icon_end(const uint8_t *p, const uint8_t *end);
+
 /* Bytes of the icon and of the names of a package that catalog_check accepted, 0 for none. */
 uint32_t catalog_icon_size(const os_package_t *p);
 uint32_t catalog_names_size(const os_package_t *p);
@@ -64,15 +67,31 @@ const char *catalog_name_in(const char *names, const char *language);
 /* What the app is called in `language`: its own name when the package has none for it. */
 const char *catalog_name(const os_package_t *p, const char *language);
 
-/* Gives the next `size` bytes of a package, or NULL if they cannot be read. */
-typedef const void *(*catalog_read_t)(void *from, uint32_t size);
+/* The first of `count` pages in a row that no app uses, or -1 and the most there are in `most`. */
+int catalog_room(const catalog_t *c, uint32_t count, uint32_t *most);
 
-/* Writes the package of `size` bytes with checksum `crc` to the pages from `page` on, which no app
- * uses. Erases only the sectors it needs, one at a time, each just before it is written. The first
- * word goes last, once the checksum of what is in flash and catalog_check agree. NULL if the app
- * is there, otherwise why not. The pages are not scanned again. */
-const char *catalog_write(catalog_t *c, uint32_t page, uint32_t size, uint32_t crc,
-                          catalog_read_t read, void *from);
+/* A package being written, in pieces as they come, to pages that no app uses. */
+typedef struct {
+    uint32_t at, size, done, sum, magic;
+} catalog_writer_t;
+
+static inline void catalog_write_start(catalog_writer_t *w, uint32_t page, uint32_t size)
+{
+    *w = (catalog_writer_t){.at = page * OS_APP_PAGE, .size = size};
+}
+
+/* Writes the next `n` bytes of the package. Each sector is erased just before the first byte goes
+ * into it, one at a time. The first word waits. NULL if they are written, otherwise why not. */
+const char *catalog_write(catalog_t *c, catalog_writer_t *w, const void *bytes, uint32_t n);
+
+/* Writes the first word once every byte is there, and the checksum of what is in flash and
+ * catalog_check agree. NULL if the app is there, otherwise why not. The pages are not scanned
+ * again. */
+const char *catalog_write_end(catalog_t *c, catalog_writer_t *w);
+
+/* After a package was written at `page`: takes away the other version of its app and finds the
+ * apps again. Returns the new one. */
+int catalog_keep(catalog_t *c, uint32_t page);
 
 /* Takes app `i` away by clearing the first word of each of its pages. The first page goes first, so
  * that an app is either whole or gone, and the others after it, so that nothing inside the app is

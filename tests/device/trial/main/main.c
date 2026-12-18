@@ -22,6 +22,11 @@ void app_main(void)
     }
 #elif BEHAVIOUR_idle
     vTaskDelay(portMAX_DELAY);
+#elif BEHAVIOUR_restart
+    /* A restart on purpose, such as for an app that does not stop, waits until the system is kept. */
+    slots_confirm();
+    vTaskDelay(pdMS_TO_TICKS(1000));
+    slots_restart();
 #else
     slots_confirm();
 #endif

@@ -79,7 +79,7 @@ enum { EDIT_NONE, EDIT_PASSWORD, EDIT_NAME, EDIT_CLOCK, EDIT_PAIRING, EDIT_FACE,
 enum { STEP_LANGUAGE, STEP_NETWORKS, STEP_PASSWORD, STEP_CLOCK, STEP_ZONE, STEP_KEYS };
 
 /* The shell's own dialogs. */
-enum { ASK_NONE, ASK_NETWORK, ASK_DEVICE, ASK_ERASE };
+enum { ASK_NONE, ASK_NETWORK, ASK_DEVICE, ASK_ERASE, ASK_REMOVE, ASK_STORE };
 
 /* How the list of networks keeps its selection when it changes. */
 enum { KEEP_FIRST, KEEP_NETWORK, KEEP_LAST };
@@ -140,6 +140,16 @@ void draw_update(const shell_t *sh, gfx_surface_t *s);
 const char *portal_address(const link_portal_t *p, char out[23]);
 /* Why the portal turned itself off, as a text_t. */
 text_t portal_why(const link_portal_t *p);
+
+/* store.c: the apps of the official source. */
+void open_store(shell_t *sh);
+/* Lets the list go, and stops what is being installed. */
+void close_store(shell_t *sh);
+void store_key(shell_t *sh, os_key_t key, int64_t now);
+void store_link(shell_t *sh);
+void draw_store(const shell_t *sh, gfx_surface_t *s, int64_t at);
+/* The title and the body of the store's own dialogs, into `out` of 192 bytes. */
+void store_dialog(const shell_t *sh, ui_dialog_t *d, char *out);
 
 /* editors.c */
 void open_editor(shell_t *sh, int edit, int64_t now);

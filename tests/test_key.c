@@ -7,7 +7,7 @@ int main(void)
     static const struct {
         uint8_t code, row, column;
     } known[] = {{1, 0, 0}, {5, 0, 1}, {61, 0, 12}, {65, 0, 13}, {2, 1, 0}, {3, 2, 0}, {57, 2, 11}, {67, 2, 13}, {4, 3, 0}};
-    key_event_t e;
+    key_event_t e = {0};
     for (unsigned i = 0; i < sizeof known / sizeof *known; i++) {
         CHECK(key_decode(known[i].code, &e) && !e.down);
         CHECK_EQ(e.key, known[i].row * 14 + known[i].column);

@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>SumiOS</title>
+<link rel="stylesheet" href="style.css">
+<link rel="icon" href="wordmark-black.svg">
+<script type="module" src="install.js"></script>
+</head>
+<body data-state="loading">
+<header>
+  <picture>
+    <source srcset="wordmark-white.svg" media="(prefers-color-scheme: dark)">
+    <img class="wordmark" src="wordmark-black.svg" alt="SumiOS" width="93" height="20">
+  </picture>
+  <nav id="languages"></nav>
+</header>
+<main>
+  <section class="text">
+    <h1 data-text="title"></h1>
+    <p class="lede" data-text="lede"></p>
+    <div class="action">
+      <button id="install" type="button" data-text="install"></button>
+      <p class="version"><span data-text="version"></span> <span data-text="changes"></span></p>
+    </div>
+    <p class="unsupported" data-text="unsupported"></p>
+    <div class="progress">
+      <p id="status" role="status" aria-live="polite"></p>
+      <div id="bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" hidden><div></div></div>
+    </div>
+    <ul class="fine">
+      <li data-text="erases"></li>
+      <li data-text="g0"></li>
+      <li data-text="other"></li>
+    </ul>
+    <details id="details" hidden>
+      <summary data-text="log"></summary>
+      <pre id="log"></pre>
+    </details>
+  </section>
+  <figure class="screen">
+    <img src="screen.png" data-alt="screen" alt="" width="720" height="405">
+  </figure>
+</main>
+<footer><p data-text="footer"></p></footer>
+</body>
+</html>

@@ -2,6 +2,8 @@
 
 For the M5Stack Cardputer ADV only. This replaces everything on the device, including its settings. The microSD card is left alone.
 
+The easiest way is [arkazzae.github.io/SumiOS](https://arkazzae.github.io/SumiOS/), in Chrome or Edge. To do it by hand:
+
 ```sh
 pip install esptool
 esptool read-flash 0 0x800000 backup.bin

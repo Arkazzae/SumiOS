@@ -5,12 +5,12 @@
 #include "board/keyboard.h"
 #include "esp_attr.h"
 #include "esp_heap_caps.h"
-#include "esp_system.h"
 #include "esp_task_wdt.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "system/apps.h"
 #include "system/services.h"
+#include "system/slots.h"
 #include "values.h"
 
 /* One block holds everything an app has, so that giving it back leaves the heap as it was:
@@ -207,7 +207,7 @@ static void take_task(void)
     run.stopping = true;
     for (int ms = 0; run.held; ms++) {
         if (ms == LEAVE_MS)
-            esp_restart();
+            slots_restart(); /* A new system on trial is kept first, as the app is at fault. */
         esp_task_wdt_reset();
         vTaskDelay(pdMS_TO_TICKS(1));
     }
@@ -236,14 +236,17 @@ bool run_crashed(char id[16])
     return true;
 }
 
+/* Only the app's own calls count. The system calls the same functions from its tasks too, such as
+ * the update task looking at the card, and none of those may stop here once an app has closed. */
 void app_hold(void)
 {
-    run.held++;
+    if (xTaskGetCurrentTaskHandle() == run.task)
+        run.held++;
 }
 
 void app_release(void)
 {
-    if (!--run.held && run.stopping)
+    if (xTaskGetCurrentTaskHandle() == run.task && !--run.held && run.stopping)
         vTaskSuspend(NULL); /* Until take_task deletes it. */
 }
 

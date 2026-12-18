@@ -21,16 +21,28 @@ README = f"# Apps\n\n{publish.TABLE[0]}\nNothing is published yet.\n{publish.TAB
 WORKFLOW = f"container: espressif/idf:v{publish.IDF}@sha256:0\n"
 
 
-def fake_package(folder, api):
+def fake_icon(lines):
+    """A packed icon with a move and `lines` lines, as tools/icons/pack.py makes them."""
+    icon = bytes([1 << 6 | 1, 10, 20])
+    while lines:
+        n = min(lines, 63)
+        icon += bytes([2 << 6 | n]) + bytes(range(2 * n))
+        lines -= n
+    return icon + b"\0"
+
+
+def fake_package(folder, api, icon=fake_icon(2)):
     """A package as tools/apps/build.py makes one, with a little code that depends on the
     sources."""
     info = json.loads((folder / "app.json").read_text(encoding="utf-8"))
     names = b"".join(f"{c}\0{n}\0".encode() for c, n in info.get("names", {}).items())
     names += b"\0" if names else b""
     code = b"".join(p.read_bytes() for p in sorted(folder.glob("*.c")) if p.name != "test.c")
-    image = bytearray(build.HEADER.size) + names + bytes(-len(names) % 4) + code
+    head = build.HEADER.size + len(names)
+    image = bytearray(build.HEADER.size) + names + icon + bytes(-(head + len(icon)) % 4) + code
     head = build.HEADER.pack(build.MAGIC, build.FORMAT, build.HEADER.size, len(image), 0, api, 1,
-                             0, 0, 0, 0, info["id"].encode(), info["name"].encode(),
+                             0, head if icon else 0, 0, 0, info["id"].encode(),
+                             info["name"].encode(),
                              info["version"].encode(),
                              build.GROUPS.index(info.get("group", "none")),
                              build.HEADER.size if names else 0)
@@ -44,6 +56,7 @@ class Publish(unittest.TestCase):
         self.dir = tempfile.TemporaryDirectory()
         self.root = Path(self.dir.name)
         self.api = 3
+        self.icon = fake_icon(2)
         self.built = []
         (self.root / "apps").mkdir()
         (self.root / "apps" / "README.md").write_text(README)
@@ -76,7 +89,7 @@ class Publish(unittest.TestCase):
 
     def make(self, folder, out):
         self.built.append(folder.name)
-        (out / f"{folder.name}.app").write_bytes(fake_package(folder, self.api))
+        (out / f"{folder.name}.app").write_bytes(fake_package(folder, self.api, self.icon))
 
     def publish(self):
         self.built = []
@@ -110,6 +123,7 @@ class Publish(unittest.TestCase):
         self.assertEqual(fish["versions"], [{
             "version": "2.1.0", "api": 3, "size": len(data),
             "sha256": publish.hashlib.sha256(data).hexdigest(), "file": "store/fish/2.1.0.app",
+            "icon": [publish.base64.b64encode(fake_icon(2)).decode()],
             "sources": publish.sources(self.root / "apps" / "fish", self.root)}])
         self.assertIn("Wędkowanie", (self.root / publish.INDEX).read_text(encoding="utf-8"))
         self.assertIn("| `snake` | 1.0.0 | 3 | 0.1.0-alpha.3 |",
@@ -214,6 +228,28 @@ class Publish(unittest.TestCase):
         with self.assertRaisesRegex(publish.Refused, "more than 127 bytes"):
             self.publish()
         self.assertEqual(self.built, [])
+        self.assertFalse((self.root / "store").exists())
+
+    def test_icons_travel_in_pieces_a_device_reads_whole(self):
+        self.icon = fake_icon(150)
+        self.publish()
+        pieces = self.index()["apps"][0]["versions"][0]["icon"]
+        self.assertEqual([len(p) for p in pieces], [252, 160])  # 307 bytes
+        self.assertEqual(b"".join(publish.base64.b64decode(p) for p in pieces), self.icon)
+        self.assertEqual(self.check(), [])
+
+    def test_no_icon_is_an_empty_list(self):
+        self.icon = b""
+        self.publish()
+        self.assertEqual(self.index()["apps"][0]["versions"][0]["icon"], [])
+
+    def test_an_icon_too_large_or_broken_is_refused(self):
+        self.icon = fake_icon(300)
+        with self.assertRaisesRegex(publish.Refused, "an icon of 609 bytes, the most is 512"):
+            self.publish()
+        self.icon = fake_icon(2)[:-1]
+        with self.assertRaisesRegex(publish.Refused, "has a broken icon"):
+            self.publish()
         self.assertFalse((self.root / "store").exists())
 
     def test_a_failed_build_publishes_nothing(self):

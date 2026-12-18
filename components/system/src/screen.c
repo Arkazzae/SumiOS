@@ -34,6 +34,7 @@
 #include "system/services.h"
 #include "system/settings.h"
 #include "system/slots.h"
+#include "system/store.h"
 #include "system/update.h"
 #include "text.h"
 #include "ui/boot.h"
@@ -659,6 +660,9 @@ static void run(void *config)
             battery_at = now + BATTERY_US;
             told = true;
         }
+        /* Before the facts, so that an app the store installed is there when it says so. */
+        if (app.index < 0 && store_settle())
+            shell_apps(&shell, apps_catalog()->count);
         if (link_update(&link)) {
             shell_link(&shell);
             told = true;

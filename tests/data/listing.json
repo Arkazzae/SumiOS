@@ -1,0 +1,84 @@
+{
+  "format": 1,
+  "name": "SumiOS",
+  "apps": [
+    {
+      "id": "fish",
+      "name": "Fish",
+      "names": {
+        "pl": "Wędkowanie"
+      },
+      "summary": "All about fish",
+      "group": "none",
+      "versions": [
+        {
+          "version": "2.1.0",
+          "api": 2,
+          "size": 343,
+          "sha256": "aec521651e79d2eeb7ac53316ab707f6b51e196bcdf33d2db2fadafed8cced4e",
+          "file": "store/fish/2.1.0.app",
+          "icon": [
+            "QQoUvwABAgMEBQYHCAkKCwwNDg8QERITFBUWFxgZGhscHR4fICEiIyQlJicoKSorLC0uLzAxMjM0NTY3ODk6Ozw9Pj9AQUJDREVGR0hJSktMTU5PUFFSU1RVVldYWVpbXF1eX2BhYmNkZWZnaGlqa2xtbm9wcXJzdHV2d3h5ent8faUAAQIDBAUGBwgJCgsMDQ4PEBESExQVFhcYGRobHB0eHyAhIiMkJSYnKCkqKywtLi8wMTIzNDU2Nzg5",
+            "Ojs8PT4/QEFCQ0RFRkdISQA="
+          ],
+          "sources": "827fa44f3eff4704d003e63ec0a13a88bb42c0d3054d1ed2055eb4c6ae4b366f"
+        }
+      ]
+    },
+    {
+      "id": "level",
+      "name": "Level",
+      "names": {
+        "pl": "Poziomica"
+      },
+      "summary": "All about level",
+      "group": "none",
+      "versions": [
+        {
+          "version": "1.2.0",
+          "api": 2,
+          "size": 340,
+          "sha256": "c40dd03fabf28f3d7bcbd7ad73367fd94827f1f9c7475f0f0b387d55449b8e59",
+          "file": "store/level/1.2.0.app",
+          "icon": [
+            "QQoUvwABAgMEBQYHCAkKCwwNDg8QERITFBUWFxgZGhscHR4fICEiIyQlJicoKSorLC0uLzAxMjM0NTY3ODk6Ozw9Pj9AQUJDREVGR0hJSktMTU5PUFFSU1RVVldYWVpbXF1eX2BhYmNkZWZnaGlqa2xtbm9wcXJzdHV2d3h5ent8faUAAQIDBAUGBwgJCgsMDQ4PEBESExQVFhcYGRobHB0eHyAhIiMkJSYnKCkqKywtLi8wMTIzNDU2Nzg5",
+            "Ojs8PT4/QEFCQ0RFRkdISQA="
+          ],
+          "sources": "cc16f123aee922ec0bda958721cafc3e93d7f92421e479c691a680542437a693"
+        }
+      ]
+    },
+    {
+      "id": "snake",
+      "name": "Snake",
+      "names": {},
+      "summary": "All about snake",
+      "group": "games",
+      "versions": [
+        {
+          "version": "1.1.0",
+          "api": 3,
+          "size": 132,
+          "sha256": "7872eb42b84d2a829dcd83919074b9c80db69af8b084b33e5f41bbc4c64a063c",
+          "file": "store/snake/1.1.0.app",
+          "icon": [
+            "QQoUggABAgMA"
+          ],
+          "sources": "1e4e0a4a28de79aea6a7c76a646ea6b9d3fbe1e5a219274e055e5bddfff0807b"
+        },
+        {
+          "version": "1.0.0",
+          "api": 2,
+          "size": 328,
+          "sha256": "d9b67aad8da5388aa5aaec1205cb15bd56eb2e3bf32e6a391a6702f9d64ad3f2",
+          "file": "store/snake/1.0.0.app",
+          "icon": [
+            "QQoUvwABAgMEBQYHCAkKCwwNDg8QERITFBUWFxgZGhscHR4fICEiIyQlJicoKSorLC0uLzAxMjM0NTY3ODk6Ozw9Pj9AQUJDREVGR0hJSktMTU5PUFFSU1RVVldYWVpbXF1eX2BhYmNkZWZnaGlqa2xtbm9wcXJzdHV2d3h5ent8faUAAQIDBAUGBwgJCgsMDQ4PEBESExQVFhcYGRobHB0eHyAhIiMkJSYnKCkqKywtLi8wMTIzNDU2Nzg5",
+            "Ojs8PT4/QEFCQ0RFRkdISQA="
+          ],
+          "sources": "1e4e0a4a28de79aea6a7c76a646ea6b9d3fbe1e5a219274e055e5bddfff0807b"
+        }
+      ]
+    }
+  ]
+}

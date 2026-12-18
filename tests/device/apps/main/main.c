@@ -3,7 +3,9 @@
  *   p <code> <held>   presses and releases a key
  *   heap              free heap and the largest block
  *   hog / unhog       takes most of the largest block, and gives it back
- *   cycles            1000 calls of gfx_grey from the system, and what the app Moving measured */
+ *   cycles            1000 calls of gfx_grey from the system, and what the app Moving measured
+ *   card              a call of the system from a task of its own, after apps have closed
+ *   app               whether an app is open, without the log */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -13,9 +15,12 @@
 #include "driver/usb_serial_jtag_vfs.h"
 #include "esp_cpu.h"
 #include "esp_heap_caps.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
 #include "gfx/color.h"
 #include "nvs.h"
 #include "nvs_flash.h"
+#include "sumios/files.h"
 #include "system/apps.h"
 #include "system/screen.h"
 #include "system/slots.h"
@@ -82,6 +87,22 @@ static void cycles(void)
            (unsigned long)app[2], (unsigned long)app[3]);
 }
 
+/* What the update task does on the card, from a task of its own, after apps have closed. */
+static void look_at_card(void *done)
+{
+    os_entry_t e;
+    os_look("/sumios-test", &e);
+    xTaskNotifyGive(done);
+    vTaskDelete(NULL);
+}
+
+static void card(void)
+{
+    xTaskCreatePinnedToCore(look_at_card, "card", 4096, xTaskGetCurrentTaskHandle(), 3, NULL, 0);
+    bool back = ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(3000));
+    printf("card: %s\n", back ? "the system's call came back" : "the system's call stopped");
+}
+
 static void command(char *line)
 {
     static void *hog;
@@ -108,6 +129,10 @@ static void command(char *line)
         printf("hog given back\n");
     } else if (!strcmp(line, "cycles")) {
         cycles();
+    } else if (!strcmp(line, "card")) {
+        card();
+    } else if (!strcmp(line, "app")) {
+        printf("app: %s\n", xTaskGetHandle("app") ? "open" : "none");
     }
 }
 

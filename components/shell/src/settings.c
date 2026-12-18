@@ -515,6 +515,8 @@ void answer_dialog(shell_t *sh, int choice)
         ask(sh, LINK_FORGET_DEVICE);
     } else if (sh->asking == ASK_ERASE && choice == 1) {
         ask(sh, LINK_ERASE);
+    } else if (sh->asking == ASK_REMOVE && choice == 1) {
+        ask(sh, LINK_STORE_REMOVE);
     }
     sh->asking = ASK_NONE;
 }
