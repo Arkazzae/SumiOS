@@ -1,6 +1,6 @@
 # sumi
 
-The command line for the web portal. It pairs with a device on the home network, moves files to and from its card and, in developer mode, installs a new system and follows the log, all without USB.
+The command line for the web portal. It pairs with a device on the home network and moves files to and from its card without USB.
 
 It needs Python 3.9 or newer and nothing else. To have it on the path:
 
@@ -34,7 +34,7 @@ Card paths are absolute.
 
 ## Developer mode
 
-Turn it on in Settings on the device first.
+Only firmware built with developer mode supports `push` and `log`. The standard SumiOS build and the 0.1.0-alpha.4 release leave it out. On a build with developer mode, turn it on in Settings first.
 
 ```sh
 sumi push --log      # build/sumios.bin of this repository, then follow the log
