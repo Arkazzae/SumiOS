@@ -323,12 +323,13 @@ static void app_of(int i, const char *language, shell_app_t *out)
 }
 
 /* A cover on the card is read only while the last look found a card, as a look without one
- * waits for the card to answer. */
+ * waits for the card to answer, and not while an update or the store writes, as the card is
+ * theirs then. The game shows its icon instead. */
 static const uint8_t *cover_of(int i, uint8_t *room)
 {
     _Static_assert((int)SHELL_COVER_BYTES == (int)OS_COVER_BYTES,
                    "the shell takes covers as they are");
-    return apps_cover(listed[i], card_seen ? room : NULL);
+    return apps_cover(listed[i], card_seen && card_free() ? room : NULL);
 }
 
 static uint32_t played_of(int i)

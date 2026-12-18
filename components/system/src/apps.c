@@ -411,7 +411,8 @@ const uint8_t *apps_cover(int i, uint8_t *room)
     cover = library_cover(&library, i, room);
     close_file();
     apps_unlock();
-    files_end();
+    /* Only the cover's own file closes: an update may be reading the card at the same time. */
+    files_rest();
     ESP_LOGI(TAG, "a cover from the card %s in %lld ms", cover ? "read" : "not read",
              (esp_timer_get_time() - start) / 1000);
     return cover;
