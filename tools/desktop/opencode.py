@@ -13,6 +13,7 @@ import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlsplit
+from vpn import VPN
 
 
 LIMIT = 256 * 1024
@@ -156,12 +157,16 @@ class Handler(BaseHTTPRequestHandler):
                 self.requestline.split()[1] in paths and self.path in paths)
 
     def do_GET(self):
+        if self.matches(("/vpn/status",)):
+            if self.headers.get_all("Origin", []) not in ([], ["http://" + self.server.authority]):
+                return self.respond(403)
+            return self.vpn_request(self.server.vpn.status)
         if not self.matches(("/", "/SumiOS-Desktop.html")):
             return self.respond(404)
         self.respond(200, self.server.desktop, "text/html; charset=utf-8")
 
     def do_POST(self):
-        if (not self.matches(("/v1/chat/completions",)) or
+        if (not self.matches(("/v1/chat/completions", "/vpn/action", "/vpn/probe")) or
                 self.headers.get_all("Origin") != ["http://" + self.server.authority] or
                 "Authorization" in self.headers or "Proxy-Authorization" in self.headers):
             return self.respond(403)
@@ -170,13 +175,30 @@ class Handler(BaseHTTPRequestHandler):
                 len(self.headers.get_all("Content-Length", [])) != 1):
             return self.respond(400)
         profile = self.server.profile
+        vpn = self.server.vpn
+        is_vpn = self.path.startswith("/vpn/")
+        if is_vpn:
+            if self.headers.get_all("X-VPN-Token") != [vpn.token]:
+                return self.respond(403)
+        elif profile is None:
+            return self.respond(404)
         try:
             length = int(self.headers["Content-Length"])
-            if not 0 < length <= LIMIT:
+            if not 0 < length <= (512 if is_vpn else LIMIT):
                 return self.respond(413)
             raw = self.rfile.read(length)
             require(len(raw) == length)
-            payload = profile.body(decode(raw))
+            data = decode(raw)
+            if is_vpn:
+                if self.path == "/vpn/probe":
+                    require(data == {} and vpn.endpoint)
+                    return self.vpn_request(lambda: {"ok": vpn.probe()})
+                if not vpn.control:
+                    return self.respond(403)
+                require(isinstance(data, dict) and set(data) == {"id", "action"}
+                        and all(isinstance(v, str) for v in data.values()))
+                return self.vpn_request(lambda: {"ok": True} if vpn.act(data["id"], data["action"]) else None)
+            payload = profile.body(data)
         except Exception:
             return self.respond(400)
         if not self.server.slot.acquire(blocking=False):
@@ -191,6 +213,20 @@ class Handler(BaseHTTPRequestHandler):
                 self.respond(502)
         finally:
             self.server.slot.release()
+
+    def vpn_request(self, operation):
+        lock = self.server.vpn.lock
+        if not lock.acquire(blocking=False):
+            return self.respond(429)
+        try:
+            result = operation()
+            if result is None:
+                return self.respond(409)
+            self.respond(200, encode(result), "application/json")
+        except Exception:
+            self.respond(502)
+        finally:
+            lock.release()
 
     def forward(self, profile, payload):
         key = profile.key()
@@ -246,7 +282,9 @@ class Handler(BaseHTTPRequestHandler):
 
 class Bridge(ThreadingHTTPServer):
     def __init__(self, args, home):
-        self.profile = Profile(args, home)
+        self.profile = None if getattr(args, "vpn_only", False) else Profile(args, home)
+        endpoint = (self.profile.host, self.profile.port) if self.profile else None
+        self.vpn = VPN(getattr(args, "vpn_control", False), endpoint)
         self.desktop = args.desktop.read_bytes()
         require(b"<html" in self.desktop.lower())
         self.slot = threading.Lock()
@@ -260,18 +298,26 @@ class Bridge(ThreadingHTTPServer):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--provider", required=True)
-    parser.add_argument("--model", required=True)
+    parser.add_argument("--vpn-only", action="store_true", help="disable chat and OpenCode configuration")
+    parser.add_argument("--vpn-control", action="store_true", help="allow local VPN actions")
+    parser.add_argument("--provider")
+    parser.add_argument("--model")
     parser.add_argument("--desktop", type=Path, required=True)
     parser.add_argument("--port", type=int, default=49841)
-    parser.add_argument("--upstream", required=True)
+    parser.add_argument("--upstream")
     parser.add_argument("--key-file", type=Path, help="private one-line token file instead of stored credentials")
     parser.add_argument("--no-thinking", action="store_true")
     args = parser.parse_args()
+    if args.vpn_only:
+        if any((args.provider, args.model, args.upstream, args.key_file, args.no_thinking)):
+            parser.error("--vpn-only excludes chat options")
+    elif not all((args.provider, args.model, args.upstream)):
+        parser.error("provide --provider, --model and --upstream or use --vpn-only")
     try:
         require(0 < args.port <= 65535)
         with Bridge(args, Path.home()) as server:
-            print("http://" + server.authority + "/SumiOS-Desktop.html#chat", flush=True)
+            page = "vpn" if args.vpn_only else "chat"
+            print("http://" + server.authority + "/SumiOS-Desktop.html#" + page, flush=True)
             server.serve_forever()
     except KeyboardInterrupt:
         pass
