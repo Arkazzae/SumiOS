@@ -246,7 +246,10 @@ def stuck(dev, name):
         stopped += bool(dev.expect(rf"{name}: closed"))
         dev.key(ESC)
     after = dev.heap()
-    result(ok and stopped == 5 and after == before, name.lower(),
+    # The order of use is saved when the app closes, and a new entry in the settings partition may
+    # take a block of NVS's list of its entries: 128 bytes and the heap's own 4.
+    kept = before[1] == after[1] and 0 <= before[0] - after[0] <= 512
+    result(ok and stopped == 5 and kept, name.lower(),
            f"asked after {min(times):.1f} to {max(times):.1f} s, stopped {stopped} of 5; heap "
            f"{before} then {after}")
 
