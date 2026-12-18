@@ -101,9 +101,10 @@ def restart(port):
     return line
 
 
-def log_until(port, *patterns, timeout):
+def log_until(port, *patterns, timeout, stop=None):
     """Restarts the device and reads its log until every pattern has appeared, in this order, or for
-    `timeout` seconds. Returns whether they all have, and the log."""
+    `timeout` seconds. An optional failure pattern stops the wait early. Returns whether they all
+    appeared, and the log."""
     text, seen, found, end = "", 0, 0, time.time() + timeout
     line = None
     while time.time() < end and found < len(patterns):
@@ -113,6 +114,8 @@ def log_until(port, *patterns, timeout):
         except (serial.SerialException, OSError):
             line = None
             time.sleep(0.1)
+        if stop and re.search(stop, text):
+            break
         while found < len(patterns) and (match := re.search(patterns[found], text[seen:])):
             seen, found = seen + match.end(), found + 1
     if line:

@@ -78,7 +78,7 @@ static void next(int step)
 
 /* The files run.py left at the start of slot B: "UPDTEST1", a count, then for each a name of 48
  * bytes, a size and the bytes. */
-static void copy_files(void)
+static bool copy_files(void)
 {
     const esp_partition_t *b = esp_ota_get_next_update_partition(NULL);
     static uint8_t piece[4096];
@@ -88,8 +88,10 @@ static void copy_files(void)
     memcpy(&count, head + 8, 4);
     if (!check(!memcmp(head, "UPDTEST1", 8) && count < 16, "files", "%lu in slot B",
                (unsigned long)count))
-        return;
-    check(os_make_folder(ROOT), "files", "made " ROOT);
+        return false;
+    /* A folder left on the card belongs to someone else. Never write into it or clean it up. */
+    if (!check(os_make_folder(ROOT), "files", "create " ROOT))
+        return false;
     for (uint32_t i = 0; i < count; i++) {
         esp_partition_read(b, at, name, sizeof name);
         esp_partition_read(b, at + sizeof name, &size, 4);
@@ -111,6 +113,7 @@ static void copy_files(void)
         check(ok, "files", "%s, %lu bytes", name, (unsigned long)size);
         at += size;
     }
+    return true;
 }
 
 static void remove_all(void)
@@ -208,7 +211,8 @@ __attribute__((unused)) static void installer(void)
 {
     switch (step_now()) {
     case COPY:
-        copy_files();
+        if (!copy_files())
+            return;
         refused("signature", LINK_UPDATE_UNTRUSTED);
         refused("board", LINK_UPDATE_OTHER_BOARD);
         broken("hash");
@@ -240,7 +244,8 @@ __attribute__((unused)) static void installer(void)
 __attribute__((unused)) static void release(void)
 {
     if (step_now() == COPY) {
-        copy_files();
+        if (!copy_files())
+            return;
         installed("release", RELEASED);
     }
     finish();

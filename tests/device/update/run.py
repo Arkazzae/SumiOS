@@ -140,9 +140,13 @@ def main():
                  OTADATA: start_next("a")}
         expected = [r"update: step 0", r"ok   good: news 1", r"update: step 1", r"update: step 2",
                     r"update: done, \d+ failed"]
+    report = BUILD / "log.txt"
     try:
         flash(port, BUILD, parts)
-        ok, log = log_until(port, *expected, timeout=TIMEOUT)
+        ok, log = log_until(port, *expected, timeout=TIMEOUT,
+                            stop=r"FAIL files: (create |\d+ in slot B)")
+        # A USB disconnect during the next flash must not cost us the result of this boot.
+        report.write_text(log)
         if release and ok:
             # The release kept itself in slot B. The installer starts once more and removes the
             # file and the records; when the release did not get that far, it already has.
@@ -150,16 +154,18 @@ def main():
             done, rest = log_until(port, r"update: step 3", r"update: done, \d+ failed",
                                    timeout=TIMEOUT)
             ok, log = done, log + rest
+            with report.open("a") as out:
+                out.write(rest)
     finally:
         flash(port, BUILD, {SLOT_A: kept, OTADATA: start_next("a")})
-    (BUILD / "log.txt").write_text(log)
     for line in log.splitlines():
         if line.startswith(("ok   ", "FAIL ")):
             print(line, flush=True)
-    failed = not ok or "FAIL " in log
+    failed = not ok or "FAIL " in log or "update: done, 0 failed" not in log
     print("ok   update" if not failed else "FAIL update", flush=True)
     log_until(port, r"from system_a,", timeout=40)
     sys.exit(failed)
 
 
-main()
+if __name__ == "__main__":
+    main()
