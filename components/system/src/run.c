@@ -5,12 +5,12 @@
 #include "board/keyboard.h"
 #include "esp_attr.h"
 #include "esp_heap_caps.h"
-#include "esp_system.h"
 #include "esp_task_wdt.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "system/apps.h"
 #include "system/services.h"
+#include "system/slots.h"
 #include "values.h"
 
 /* One block holds everything an app has, so that giving it back leaves the heap as it was:
@@ -207,7 +207,7 @@ static void take_task(void)
     run.stopping = true;
     for (int ms = 0; run.held; ms++) {
         if (ms == LEAVE_MS)
-            esp_restart();
+            slots_restart(); /* A new system on trial is kept first, as the app is at fault. */
         esp_task_wdt_reset();
         vTaskDelay(pdMS_TO_TICKS(1));
     }
