@@ -18,7 +18,7 @@
 enum { CAPS = MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT, FRAME = 417, BYTES = 160 * FRAME };
 static size_t pos;
 static atomic_uint limit, small, checks, holds;
-static atomic_bool blocked;
+static atomic_bool blocked, transient;
 
 /* A repeating silent MPEG-1 Layer III frame, 128 kbit/s mono, no padding, no spectral data. */
 bool __wrap_files_play_open(const char *path, uint32_t *size)
@@ -73,8 +73,12 @@ bool __wrap_wifi_facts(wifi_facts_t *out)
 
 bool __wrap_radio_room(size_t need)
 {
-    checks++;
-    return false;
+    static TickType_t first;
+    CHECK_EQ(need, RADIO_NEED_TLS);
+    TickType_t tick = xTaskGetTickCount();
+    if (checks++ == 0)
+        first = tick;
+    return transient && tick != first;
 }
 
 /* Reject just the ring sizes during a trial, without filling up the heap used by the RTOS. */
@@ -177,13 +181,19 @@ static void run(void *unused)
     stopped();
     CHECK(play("https://example.invalid/"));
     CHECK(until(OS_BROKEN, OS_PLAY_NO_MEMORY));
-    CHECK_EQ(checks, 2); /* Tried both sizes. */
+    CHECK_EQ(checks, 3); /* Full ring twice, then the smaller ring. */
+    CHECK_EQ(holds, 0);
     stop();
 
-    CHECK(play("http://example.invalid/"));
+    /* The loader releases its reservation on the next tick. Wi-Fi stays offline. The long
+     * pause below must release the full ring, showing that the retry avoided shrinking it. */
+    checks = 0;
+    transient = true;
+    CHECK(play("https://example.invalid/"));
     CHECK(until(OS_STARTING, OS_PLAY_FINE));
     vTaskDelay(pdMS_TO_TICKS(100));
     CHECK_EQ(holds, 1);
+    CHECK_EQ(checks, 2);
     size_t connected = available();
     os_pause(true);
     CHECK(until(OS_PAUSED, OS_PLAY_FINE));
@@ -193,6 +203,17 @@ static void run(void *unused)
     os_pause(false);
     CHECK(until(OS_STARTING, OS_PLAY_FINE));
     CHECK_EQ(holds, 1);
+    CHECK_EQ(checks, 3); /* No retry on resume when memory is available. */
+    stop();
+
+    /* Plain HTTP can wait for Wi-Fi even if TLS would not fit. */
+    checks = 0;
+    transient = false;
+    CHECK(play("http://example.invalid/"));
+    CHECK(until(OS_STARTING, OS_PLAY_FINE));
+    vTaskDelay(pdMS_TO_TICKS(100));
+    CHECK_EQ(holds, 1);
+    CHECK_EQ(checks, 0);
     stop();
 
     play_stats_t s;

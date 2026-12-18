@@ -110,7 +110,7 @@ Apps hand a list of stations or files to `os_play` in [`play.h`](../sdk/include/
 
 **Nothing plays by itself**, not after a restart and not when an app opens.
 
-**Memory.** A list takes 22,448 bytes for the player on the S3, a 7 KB task stack and a separate ring of 32 KiB. If the full ring, the task or a TLS connection would not fit, the player tries a 16 KiB ring. The ring goes back to the heap between retries, after a stream has been paused for ten seconds and when playback ends. Stop releases the player and its task too. A replacement list reuses the player.
+**Memory.** A list takes 22,448 bytes for the player on the S3, a 7 KB task stack and a separate ring of 32 KiB. If the TLS memory check fails, the player waits one scheduler tick and checks again because the app loader may be holding a temporary reservation. If the full ring, the task or a TLS connection would not fit, the player tries a 16 KiB ring. The ring goes back to the heap between retries, after a stream has been paused for ten seconds and when playback ends. Stop releases the player and its task too. A replacement list reuses the player.
 
 | In the block | Bytes |
 |---|---|
@@ -120,7 +120,7 @@ Apps hand a list of stations or files to `os_play` in [`play.h`](../sdk/include/
 | Copied list | 4,744 |
 | Server's answer, song names, address | 2,600 |
 
-The sound task has 5.2 KB of static memory, 4 KB of it its stack, 0.9 KB more than the tone task had. A stream over TLS takes about 40 KB more while it is open, and the radio asks for 48 KB before it starts one. From the 340 KB free with the launcher on screen, Wi-Fi takes 28 KB and a list 62 KB, so about 250 KB stay free for an app while a stream plays over http and about 200 KB over https. An app's block is at most 128 KB. These are sums, not yet measured together.
+The sound task has 5.2 KB of static memory, 4 KB of it its stack, 0.9 KB more than the tone task had. A stream over TLS takes about 40 KB more while it is open, and the radio asks for 48 KB before it starts one. From the 340 KB free with the launcher on screen, Wi-Fi takes 28 KB and a list 62 KB, so about 250 KB stay free for an app while a stream plays over http and about 200 KB over https. An app uses at most 128 KB across up to four blocks. These are sums, not yet measured together.
 
 **Flash.** While a page is erased everything in flash stands still, 17 to 24 ms for 4 KB and 43 to 48 ms for 64 KB of empty pages. The queue in front of the chip holds ten buffers of 5.8 ms, 58 ms in 5 KB from the first sound on, and a block is due when one has played, so 52 ms must outlast the stall and the decoding of a frame. With five buffers, 29 ms, a setting written every 100 ms made 216 blocks late in 90 s; with ten, none. The interrupt that hands played buffers back runs from internal RAM (`CONFIG_I2S_ISR_IRAM_SAFE`, 260 bytes): from flash it would hand back only the last buffer after a stall, and the others would play again what they held. A write keeps flash still for at most 1 KB, about 2.4 ms. So settings and saved values, which erase 4 KB at a time, pass under the music. One erase of 64 KB still outlasts the queue: installing an app and updating the system should erase 4 KB at a time while a list plays. [`tests/device/player`](../tests/device/player) measures the erases and the late buffers: 203 erases of 4 KB made one block late, after a stall of 160 ms that is not explained yet.
 

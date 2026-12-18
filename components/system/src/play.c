@@ -220,6 +220,10 @@ static bool room_for_tls(play_t *p)
 {
     if (radio_room(RADIO_NEED_TLS))
         return true;
+    /* The app loader on the other core briefly reserves the largest free block. */
+    vTaskDelay(1);
+    if (radio_room(RADIO_NEED_TLS))
+        return true;
     player_ring_t *r = &p->music.ring;
     if (r->capacity <= PLAYER_RING_SMALL)
         return false;
