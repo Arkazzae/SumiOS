@@ -2,22 +2,20 @@
 #include <string.h>
 
 #include "sumios.h"
+#include "text.h"
 #include "../qr/qr.h"
 
 typedef struct {
     os_vpn_status_t last;
     qr_t qr;
     os_vpn_mode_t mode;
-    bool dirty, asking, failed, pl;
+    bool dirty, asking, failed;
 } app_t;
-
-#define SAY(en, pol) (a->pl ? (pol) : (en))
 
 static void open_app(void *app, int64_t now)
 {
     (void)now;
     app_t *a = app;
-    a->pl = !strcmp(os_language(), "pl");
     a->dirty = true;
 }
 
@@ -118,16 +116,17 @@ static void label(gfx_surface_t *s, int x, int y, const char *str, os_font_t fon
 
 static void login(app_t *a, gfx_surface_t *s)
 {
+    const char *language = os_language();
     const qr_t *q = &a->qr;
     /* Four white modules on every edge, integer pixels throughout. */
     int px = GFX_H / (q->size + 8);
     int left = GFX_W - (GFX_H + q->size * px) / 2;
     int top = (GFX_H - q->size * px) / 2;
     label(s, 9, 25, "Tailscale", OS_FONT_19_BOLD, DARK);
-    label(s, 9, 55, SAY("Scan with", "Zeskanuj"), OS_FONT_15_BOLD, BLUE);
-    label(s, 9, 74, SAY("your phone", "telefonem"), OS_FONT_15_BOLD, BLUE);
-    label(s, 9, 93, SAY("to sign in", "i zaloguj się"), OS_FONT_14, MUTED);
-    label(s, 9, 122, SAY("Enter  Cancel", "Enter  Anuluj"), OS_FONT_12_BOLD, DARK);
+    label(s, 9, 55, text_in(language, TEXT_SCAN), OS_FONT_15_BOLD, BLUE);
+    label(s, 9, 74, text_in(language, TEXT_PHONE), OS_FONT_15_BOLD, BLUE);
+    label(s, 9, 93, text_in(language, TEXT_SIGN_IN), OS_FONT_14, MUTED);
+    label(s, 9, 122, text_in(language, TEXT_CANCEL), OS_FONT_12_BOLD, DARK);
     for (int y = 0; y < q->size; y++)
         for (int x = 0; x < q->size; x++)
             if (qr_dark(q, x, y))
@@ -136,89 +135,90 @@ static void login(app_t *a, gfx_surface_t *s)
 
 static void panel(app_t *a, gfx_surface_t *s)
 {
+    const char *language = os_language();
     os_vpn_state_t state = a->last.state;
     bool tailscale = a->mode == OS_VPN_TAILSCALE;
     bool check = a->mode == OS_VPN_OPENVPN;
     const char *path = tailscale ? "Tailscale" : check ? "/vpn/client.ovpn" : "/vpn/wg0.conf";
     const char *title, *detail;
-    char peers[40];
+    char peers[48], count[11];
     unsigned color = RED;
     if (a->asking) {
-        title = SAY("Forget this device?", "Usunąć klucze?");
-        detail = SAY("Only local keys will be erased.", "Usuniesz tylko lokalne klucze.");
+        title = text_in(language, TEXT_FORGET_DEVICE);
+        detail = text_in(language, TEXT_ERASE_LOCAL);
     } else switch (state) {
     case OS_VPN_CONNECTED:
         color = GREEN;
         title = a->last.ip;
-        snprintf(peers, sizeof peers, SAY("Connected   /   Peers  %u", "Połączono   /   Urządzenia  %u"),
-                 a->last.peers);
-        detail = tailscale ? peers : SAY("Connected   /   wg0.conf", "Połączono   /   wg0.conf");
+        snprintf(count, sizeof count, "%u", a->last.peers);
+        detail = tailscale ? text_peers(language, peers, sizeof peers, count)
+                           : text_in(language, TEXT_CONNECTED_WG);
         break;
     case OS_VPN_OFF:
         color = BLUE;
-        title = check ? SAY("Profile check only", "Tylko kontrola pliku")
-                      : SAY("Disconnected", "Rozłączono");
-        detail = tailscale ? SAY("Tab   Switch VPN type", "Tab   Zmień rodzaj VPN") : path;
+        title = check ? text_in(language, TEXT_PROFILE_ONLY)
+                      : text_in(language, TEXT_DISCONNECTED);
+        detail = tailscale ? text_in(language, TEXT_SWITCH_MODE) : path;
         break;
     case OS_VPN_STARTING:
         color = BLUE;
-        title = SAY("Connecting...", "Łączenie...");
+        title = text_in(language, TEXT_CONNECTING);
         if (check)
-            title = SAY("Checking profile...", "Sprawdzam profil...");
-        detail = tailscale ? SAY("Waiting for Wi-Fi and Tailscale", "Czekam na Wi-Fi i Tailscale")
+            title = text_in(language, TEXT_CHECKING);
+        detail = tailscale ? text_in(language, TEXT_WAITING)
                            : path;
         break;
     case OS_VPN_STOPPING:
         color = MUTED;
-        title = SAY("Disconnecting...", "Rozłączanie...");
-        detail = SAY("Please wait", "Poczekaj chwilę");
+        title = text_in(language, TEXT_DISCONNECTING);
+        detail = text_in(language, TEXT_WAIT);
         break;
     case OS_VPN_NO_WIFI:
-        title = SAY("No Wi-Fi", "Brak Wi-Fi");
-        detail = SAY("Check Wi-Fi in Settings.", "Sprawdź Wi-Fi w Ustawieniach.");
+        title = text_in(language, TEXT_NO_WIFI);
+        detail = text_in(language, TEXT_CHECK_WIFI);
         break;
     case OS_VPN_PORTAL:
-        title = SAY("Portal active", "Portal aktywny");
-        detail = SAY("Close Portal to use VPN.", "Zamknij Portal, aby użyć VPN.");
+        title = text_in(language, TEXT_PORTAL);
+        detail = text_in(language, TEXT_CLOSE_PORTAL);
         break;
     case OS_VPN_NO_MEMORY:
-        title = SAY("Low memory", "Za mało pamięci");
-        detail = SAY("Stop audio and try again.", "Zatrzymaj odtwarzanie.");
+        title = text_in(language, TEXT_LOW_MEMORY);
+        detail = text_in(language, TEXT_STOP_AUDIO);
         break;
     case OS_VPN_UNAVAILABLE:
-        title = SAY("VPN unavailable", "VPN niedostępny");
-        detail = SAY("No VPN in this firmware.", "Ta wersja systemu nie ma VPN.");
+        title = text_in(language, TEXT_UNAVAILABLE);
+        detail = text_in(language, TEXT_NO_VPN);
         break;
     case OS_VPN_NO_PROFILE:
-        title = SAY("Profile not found", "Nie znaleziono pliku");
+        title = text_in(language, TEXT_MISSING_PROFILE);
         detail = path;
         break;
     case OS_VPN_INVALID_PROFILE:
-        title = SAY("Invalid profile", "Błędny profil");
+        title = text_in(language, TEXT_INVALID_PROFILE);
         detail = path;
         break;
     case OS_VPN_UNSUPPORTED:
-        title = check ? SAY("No OpenVPN tunnel", "Brak tunelu OpenVPN")
-                      : SAY("Unsupported option", "Nieobsługiwana opcja");
-        detail = check ? SAY("File found. No VPN engine.", "Plik znaleziony. Brak silnika.")
+        title = check ? text_in(language, TEXT_NO_TUNNEL)
+                      : text_in(language, TEXT_UNSUPPORTED);
+        detail = check ? text_in(language, TEXT_NO_ENGINE)
                        : path;
         break;
     case OS_VPN_DNS_FAILED:
-        title = SAY("DNS error", "Błąd DNS");
-        detail = SAY("Check the server address.", "Sprawdź adres serwera.");
+        title = text_in(language, TEXT_DNS_ERROR);
+        detail = text_in(language, TEXT_CHECK_ADDRESS);
         break;
     case OS_VPN_TIMEOUT:
-        title = SAY("Timed out", "Przekroczono czas");
-        detail = SAY("Check the network and server.", "Sprawdź sieć i serwer.");
+        title = text_in(language, TEXT_TIMEOUT);
+        detail = text_in(language, TEXT_CHECK_NETWORK);
         break;
     case OS_VPN_LOGIN:
     case OS_VPN_AUTH_FAILED:
-        title = SAY("Login failed", "Błąd logowania");
-        detail = SAY("Try connecting again.", "Spróbuj połączyć się ponownie.");
+        title = text_in(language, TEXT_LOGIN_FAILED);
+        detail = text_in(language, TEXT_TRY_AGAIN);
         break;
     default:
-        title = SAY("VPN error", "Błąd VPN");
-        detail = SAY("Failed or timed out.", "Błąd lub przekroczono czas.");
+        title = text_in(language, TEXT_VPN_ERROR);
+        detail = text_in(language, TEXT_FAILED);
     }
     const char *tabs[] = {"Tailscale", "WireGuard", "OpenVPN"};
     for (unsigned i = 0; i < 3; i++) {
@@ -232,21 +232,21 @@ static void panel(app_t *a, gfx_surface_t *s)
         gfx_text_ellipsis(s, x, 21, tabs[i], strlen(tabs[i]), 74, &style);
     }
     label(s, 12, 59, title, OS_FONT_19_BOLD, color);
-    label(s, 12, 82, a->failed ? SAY("Request rejected", "Odrzucono żądanie") : detail,
+    label(s, 12, 82, a->failed ? text_in(language, TEXT_REJECTED) : detail,
           OS_FONT_14, MUTED);
     gfx_rect(s, 12, 99, 216, 1, ink(s, 0xdbe3eb));
-    const char *action = a->asking ? SAY("Enter  Erase", "Enter  Usuń")
-        : blocked(state) ? SAY("G0  Close", "G0  Zamknij")
-        : state == OS_VPN_CONNECTED ? SAY("Enter  Disconnect", "Enter  Rozłącz")
-        : active(state) ? SAY("Enter  Cancel", "Enter  Anuluj")
-        : check ? SAY("Enter  Check", "Enter  Sprawdź")
-        : state == OS_VPN_OFF ? SAY("Enter  Connect", "Enter  Połącz")
-        : SAY("Enter  Retry", "Enter  Ponów");
+    const char *action = a->asking ? text_in(language, TEXT_ERASE)
+        : blocked(state) ? text_in(language, TEXT_CLOSE)
+        : state == OS_VPN_CONNECTED ? text_in(language, TEXT_DISCONNECT)
+        : active(state) ? text_in(language, TEXT_CANCEL)
+        : check ? text_in(language, TEXT_CHECK)
+        : state == OS_VPN_OFF ? text_in(language, TEXT_CONNECT)
+        : text_in(language, TEXT_RETRY);
     label(s, 12, 122, action, OS_FONT_14_BOLD, a->asking ? RED : BLUE);
     if (!blocked(state))
-        label(s, 145, 122, a->asking ? SAY("Esc  Cancel", "Esc  Anuluj")
-            : active(state) ? SAY("G0  Close", "G0  Zamknij")
-            : tailscale ? SAY("F  Forget", "F  Zapomnij") : SAY("Tab  Mode", "Tab  Tryb"),
+        label(s, 145, 122, a->asking ? text_in(language, TEXT_ESC_CANCEL)
+            : active(state) ? text_in(language, TEXT_CLOSE)
+            : tailscale ? text_in(language, TEXT_FORGET) : text_in(language, TEXT_MODE),
             OS_FONT_14, MUTED);
 }
 

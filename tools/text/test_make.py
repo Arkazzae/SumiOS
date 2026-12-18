@@ -220,6 +220,16 @@ class Output(Tool):
                     want = next((f for f, s in forms.items() if n in numbers(s)), rest)
                     self.assertEqual(make.plural(code, n), want, f"{code} {n}")
 
+    def test_app_translations(self):
+        for manifest in sorted((make.ROOT / "apps").glob("*/app.json")):
+            folder = manifest.parent / "text"
+            if not folder.is_dir():
+                continue  # An app may have no text.
+            with self.subTest(app=manifest.parent.name):
+                order, _, missing = make.load(folder)
+                self.assertIn("pl", order)
+                self.assertEqual((missing["en"], missing["pl"]), (0, 0))
+
     def test_shell(self):
         order, texts, missing = make.load(make.ROOT / "components" / "shell" / "text")
         self.assertEqual(order[0], "en")
