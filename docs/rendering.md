@@ -62,13 +62,13 @@ The app layer must not change while it is being sent. That leaves about 3.6 ms o
 
 | On the device, whole screen drawn again | Drawing | Combining the layers |
 | --- | --- | --- |
-| Home | 0.53 ms | 1.4 ms |
-| Launcher, moving | 2.75 ms | 1.4 ms |
-| Search | 1.11 ms | 1.4 ms |
-| Settings | 1.65 ms | 1.4 ms |
-| Dialog over an app | 3.60 ms, once | 2.6 ms |
-| Strip over an app | 2.88 ms | 1.7 ms |
-| Home with two cards and a computed background | 0.51 ms | 7.5 ms |
+| Home | 0.53 ms | 0.4 ms |
+| Launcher, moving | 2.73 ms | 0.4 ms |
+| Search | 1.10 ms | 0.4 ms |
+| Settings | 1.63 ms | 0.4 ms |
+| Dialog over an app | 3.57 ms, once | 1.7 ms |
+| Strip over an app | 2.88 ms | 1.2 ms |
+| Home with two cards and a computed background | 0.50 ms | 7.0 ms |
 
 Layers are combined while the previous group is on the wire, so that work adds nothing to the 13.4 ms of a full frame as long as it stays below them. `python tests/device/bench/run.py <port>` repeats these measurements.
 
@@ -81,8 +81,8 @@ Everything exists in C first. Nothing has to be in assembly to be smooth, becaus
 | Loop | In C | In assembly | Decision |
 | --- | --- | --- | --- |
 | Turning rows into columns | 3.3 cycles per pixel | 0.47 | Done. Every pixel of every frame goes through it: 0.07 ms per frame instead of 0.45 |
-| White over black | 10 on a settings screen | 3† | Stays in C for now. Black under white takes one of sixteen greys from a table |
-| White over colour | 23 when nearly every pixel is covered | 3.4† | Next, together with the background |
+| White over black | 10 on a settings screen | 3.0 | Done, by the routine for white over colour, which gives the same sixteen greys: 0.41 ms per frame instead of 1.35. C keeps its table of greys |
+| White over colour | 23 when nearly every pixel is covered | 3.2 | Done, on columns after the turn, so it works under every scene: 0.43 ms per frame instead of 3.13. A block of 8 x 8 without white costs eight loads |
 | Expanding a palette | 6 | 2† | When an emulator needs it |
 | Filling | 1.1 | 0.2† | When fills take up a measured frame |
 | The computed background | 38 | 2 to 3† | First a better version in C |
@@ -96,7 +96,7 @@ White and dimming use weights in 1/64 and cut instead of rounding. That is what 
 - Nothing is sent when nothing has changed.
 - Only the changed range of columns is sent.
 - Animations are functions of time, evaluated for the moment the frame will be visible. They never count frames.
-- Drawing and streaming code runs from flash. Only the turn from rows into columns (`gfx_transpose`) is in internal RAM. While flash is erased nothing that runs from flash moves, so the picture stands still meanwhile: 16 ms for 4 KB, 43 ms for 64 KB ([architecture.md](architecture.md)).
+- Drawing and streaming code runs from flash. Only the turn from rows into columns (`gfx_transpose`) and white over the layers below (`gfx_white`) are in internal RAM. While flash is erased nothing that runs from flash moves, so the picture stands still meanwhile: 16 ms for 4 KB, 43 ms for 64 KB ([architecture.md](architecture.md)).
 - Every assembly routine has a C version with the same result, and a test that compares them.
 - Loops read and write words through `gfx_word_t`. The SDK turns `memcpy` into a real call even for four bytes, which made filling ten times slower.
 

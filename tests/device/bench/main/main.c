@@ -21,8 +21,10 @@
 #include "ui/search.h"
 #include "ui/strip.h"
 #include "ui/volume.h"
+#include "white.h"
 
 void gfx_transpose_c(const uint16_t *rows, int n, uint16_t *columns);
+void gfx_white_c(const uint8_t *layer, int x, int n, uint16_t *columns);
 
 enum { RUNS = 5, STACK = 12 * 1024 };
 
@@ -293,12 +295,56 @@ static void transposes(void)
     printf("bench: %-34s %s\n", "transpose, assembly against C", bad ? "FAIL" : "same");
 }
 
+/* The white layer as it is now over every place of the app, then over black. */
+static int white_places(void)
+{
+    int bad = 0;
+    for (int black = 0; black < 2; black++) {
+        for (int x = 0; x < GFX_W; x += 8) {
+            for (int n = 8; n <= GFX_STREAM_COLUMNS && x + n <= GFX_W; n += 8) {
+                gfx_transpose(app + x, n, out);
+                if (black)
+                    memset(out, 0, n / 2 * GFX_ROWS * sizeof *out);
+                memcpy(twin, out, sizeof out);
+                gfx_white(white, x, n, out);
+                gfx_white_c(white, x, n, twin);
+                bad += memcmp(out, twin, sizeof out) != 0;
+            }
+        }
+    }
+    return bad;
+}
+
+static void whites(void)
+{
+    static void (*const screens[])(void) = {settings, dialog, stopped, strip, home, launcher};
+    int bad = 0;
+    memcpy(white, dense, sizeof white);
+    bad += white_places();
+    for (size_t i = 0; i < sizeof screens / sizeof *screens; i++) {
+        screens[i]();
+        bad += white_places();
+    }
+    /* Random layers, from full to mostly empty words. */
+    uint32_t state = 1;
+    for (int k = 0; k < 16; k++) {
+        for (size_t i = 0; i < sizeof white; i += 4) {
+            state = state * 1664525u + 1013904223u;
+            uint32_t kind = state >> 29, v = kind < (unsigned)k % 8 ? 0 : kind == 7 ? ~0u : state;
+            memcpy(white + i, &v, 4);
+        }
+        bad += white_places();
+    }
+    printf("bench: %-34s %s\n", "white over colour, assembly against C", bad ? "FAIL" : "same");
+}
+
 static void bench(void *unused)
 {
     (void)unused;
     card_picture();
     layers();
     transposes();
+    whites();
 
     measure("text, empty white layer", clear_layer, text_layer, 7 * 28, "glyph");
     measure("text, over drawn white layer", filled_layer, text_over, 28, "glyph");
