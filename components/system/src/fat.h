@@ -5,6 +5,7 @@
 #include <stdint.h>
 #include <string.h>
 
+#include "portal/private.h"
 #include "sumios/files.h"
 
 enum { FILES_OPEN = 4 }; /* Files and folders an app may have open at a time. */
@@ -15,6 +16,11 @@ static inline bool path_usable(const char *path)
     size_t n = strnlen(path, OS_PATH_MAX + 1);
     if (path[0] != '/' || n > OS_PATH_MAX || (n > 1 && path[n - 1] == '/'))
         return false;
+    if (chat_path(path) || strchr(path, '\\'))
+        return false;
+    for (size_t i = 0; i < n; i++)
+        if ((unsigned char)path[i] < 32)
+            return false;
     for (const char *p = path; (p = strchr(p, '/')); p++) {
         size_t dots = strspn(p + 1, ".");
         if (p[1] == '/' || ((dots == 1 || dots == 2) && (p[1 + dots] == '/' || !p[1 + dots])))

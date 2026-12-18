@@ -7,6 +7,7 @@
  * every call holds one lock. */
 #include "files.h"
 
+#include <strings.h>
 #include <sys/lock.h>
 
 #include "sumios/files.h"
@@ -403,6 +404,31 @@ void files_end(void)
     else
         let_go();
     _lock_release(&lock);
+}
+
+bool files_chat(char *out, size_t capacity)
+{
+    enter();
+    os_error_t was = error;
+    FIL file;
+    FILINFO info;
+    UINT n = 0;
+    bool ok = ready() && f_stat("/chat.txt", &info) == FR_OK &&
+              !strcasecmp(info.fname, "chat.txt") &&
+              (!info.altname[0] || !strcasecmp(info.altname, "chat.txt")) &&
+              info.fsize && info.fsize < capacity &&
+              f_open(&file, "/chat.txt", FA_READ) == FR_OK;
+    if (ok) {
+        FRESULT r = f_read(&file, out, info.fsize, &n);
+        ok = f_close(&file) == FR_OK && r == FR_OK && n == info.fsize && !memchr(out, 0, n);
+        out[n] = 0;
+        /* A partial sector may be cached in the FIL on the app stack. */
+        volatile unsigned char *p = (volatile unsigned char *)&file;
+        for (size_t i = 0; i < sizeof file; ++i)
+            p[i] = 0;
+    }
+    error = was;
+    return end(ok);
 }
 
 /* The player's file. Its calls leave os_error to the app. */

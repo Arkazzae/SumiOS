@@ -3,6 +3,7 @@ idf_component_register(
          "src/link.c" "src/listing.c" "src/play.c" "src/run.c" "src/screen.c" "src/services.c"
          "src/settings.c" "src/slots.c" "src/sound.c" "src/store.c" "src/table.c" "src/tilt.c"
          "src/update.c" "src/values.c" "src/forecast.c" "src/weather.c"
+         "src/chat.c" "src/chat_wire.c"
          "src/album.c" "src/album_fetch.c" "src/album_jpeg.c"
     INCLUDE_DIRS "include" "../../sdk"
     REQUIRES board shell

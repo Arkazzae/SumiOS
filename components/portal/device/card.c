@@ -14,6 +14,7 @@
 #include "esp_random.h"
 #include "portal/json.h"
 #include "portal/path.h"
+#include "portal/private.h"
 
 enum {
     PATH_SIZE = PORTAL_PATH_MAX + 1,
@@ -87,7 +88,7 @@ static bool path_of(httpd_req_t *req, const char *q, size_t qs, const char *name
 {
     size_t n = 0;
     portal_query_t r = portal_query(q, qs, name, out, PATH_SIZE, &n);
-    if (r == PORTAL_QUERY_OK && portal_path_ok(out, n))
+    if (r == PORTAL_QUERY_OK && portal_path_ok(out, n) && !chat_path(out))
         return true;
     /* Given twice, or a broken escape, is a bad request; a path against the rules is a path. */
     *answered = r == PORTAL_QUERY_BAD ? http_error(req, "400 Bad Request", "bad_request")
@@ -214,6 +215,8 @@ esp_err_t web_files(httpd_req_t *req, const char *q, size_t qs)
         /* The server answers one request at a time, so no upload runs now: such a file was left by
          * a power cut during an upload, or by a rename that failed after the old file was gone, when
          * it is the only copy. So it is hidden, as the contract's mock hides it, but never deleted. */
+        if (!path[1] && chat_filename(info.fname))
+            continue;
         if (temporary(info.fname)) {
             ESP_LOGW(TAG, "%s/%s was left by an upload, %u bytes", path[1] ? path : "", info.fname,
                      (unsigned)info.fsize);

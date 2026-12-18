@@ -84,6 +84,30 @@ Colours and the layout are up to the app. Text is at least 12 px high, and the b
 
 Texts in several languages go into `text/en.json` and its translations, next to `app.c`. The build turns them into `text.h`, and `text_in(os_language(), TEXT_TITLE)` gives the one to show. [translating.md](translating.md) describes the files. A count that can be a fraction is written `{{count, fraction}}` and passed as the text to show, such as `text_hours(os_language(), out, sizeof out, "1,5")`.
 
+### Chat
+
+The [Chat service](../sdk/include/sumios/chat.h) checks the running app's ID and task. Only
+`chat` can select a profile, inspect the endpoint, model and presence of a key, or send messages.
+The system reads [the profile file](../examples/chat.txt) from `/chat.txt` on the microSD card.
+The file is reserved in the device file API and Portal. Keys are plaintext on removable media.
+Use a trusted card and trusted native packages, which share the firmware's address space.
+
+Copy only the sections you use. Each starts with `[ollama]`, `[google]`, `[openai]`,
+`[anthropic]` or `[custom]`. For Ollama and custom, put the full Chat Completions `url=`
+first. Other providers have fixed URLs. Next comes `model=`, then `key=` for the three cloud
+providers and optionally for custom. Keep the ASCII file within 4096 bytes and each section
+body below 768 bytes. Both LF and CRLF work. The sample names are editable examples.
+
+`os_chat_send` copies up to 11 messages and 2048 bytes of UTF-8. Poll `os_chat_read` for the
+answer, up to 2047 bytes. Switching profiles, cancelling and closing discard the answer.
+A new send may return `OS_CHAT_BUSY` while the old connection closes. A request already
+sent can still be processed by the provider. The stage uses offline fixtures only.
+
+Cloud profiles use the system HTTPS trust bundle and hostname checks. As elsewhere in the
+firmware, the current TLS configuration omits certificate date checks. Redirects are rejected.
+Only Ollama accepts plain HTTP, with no key and a private IPv4 literal. Anyone able to observe
+or change traffic on that network may read or alter messages. Prefer HTTPS.
+
 ## Trying an app
 
 ```sh

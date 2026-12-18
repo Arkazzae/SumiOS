@@ -74,3 +74,9 @@ unsigned stage_changes(void);       /* Grows with every change to the card or th
 void *stage_values(size_t *size);
 /* The files and folders on the card, one per call from *at = 0, NULL after the last. */
 const char *stage_card_next(int *at, bool *folder, const void **data, size_t *size);
+
+/* Offline answer for the next send, or update the one still loading. */
+void stage_chat(const char *answer, os_chat_state_t state);
+/* Last accepted send. Room for OS_CHAT_MESSAGES entries, or NULL for just the count. */
+unsigned stage_chat_sent(os_chat_message_t *out);
+void stage_chat_profile(unsigned profile, const char *url, const char *model, bool key);

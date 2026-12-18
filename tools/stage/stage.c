@@ -117,6 +117,7 @@ void stage_close(void)
     if (!app)
         return;
     app->close(memory);
+    os_chat_select(OS_CHAT_CUSTOM);
     free(memory);
     free(pixels);
     memory = pixels = NULL;
@@ -490,10 +491,106 @@ const os_card_t *stage_home_card(void)
     return has_card ? &home_card : NULL;
 }
 
+static unsigned selected = OS_CHAT_CUSTOM;
+static bool overridden[OS_CHAT_PROFILES];
+static os_chat_settings_t fixtures[OS_CHAT_PROFILES];
+
+void stage_chat_profile(unsigned profile, const char *url, const char *model, bool key)
+{
+    stage_require(profile < OS_CHAT_PROFILES, "chat profile");
+    overridden[profile] = true;
+    os_chat_settings_t *s = &fixtures[profile];
+    snprintf(s->url, sizeof s->url, "%s", url ? url : "");
+    snprintf(s->model, sizeof s->model, "%s", model ? model : "");
+    s->key = key;
+}
+
+bool os_chat_select(unsigned profile)
+{
+    os_chat_cancel();
+    selected = profile;
+    return profile < OS_CHAT_PROFILES;
+}
+
+static char answer[OS_CHAT_REPLY], sent_text[OS_CHAT_CONTEXT + OS_CHAT_MESSAGES];
+static os_chat_message_t sent[OS_CHAT_MESSAGES];
+static unsigned sent_count;
+static os_chat_state_t response = OS_CHAT_CONFIG, chat_state;
+
 void stage_forget(void)
 {
     memset(values, 0, sizeof values);
     has_card = false;
     stage_album(0, NULL, NULL);
     stage_play_forget();
+    os_chat_cancel();
+    stage_chat(NULL, OS_CHAT_CONFIG);
+    sent_count = 0;
+    selected = OS_CHAT_CUSTOM;
+    memset(overridden, 0, sizeof overridden);
+}
+
+void stage_chat(const char *text, os_chat_state_t state)
+{
+    snprintf(answer, sizeof answer, "%s", text ? text : "");
+    response = state;
+}
+
+unsigned stage_chat_sent(os_chat_message_t *out)
+{
+    if (out)
+        memcpy(out, sent, sent_count * sizeof *sent);
+    return sent_count;
+}
+
+bool os_chat_settings(os_chat_settings_t *out)
+{
+    *out = (os_chat_settings_t){0};
+    if (selected >= OS_CHAT_PROFILES || response == OS_CHAT_CONFIG)
+        return false;
+    if (overridden[selected]) {
+        *out = fixtures[selected];
+        return out->url[0] != 0;
+    }
+    *out = (os_chat_settings_t){"https://example.test/v1/chat/completions", "demo", true};
+    return true;
+}
+
+os_chat_state_t os_chat_send(const os_chat_message_t *messages, unsigned count)
+{
+    if (chat_state == OS_CHAT_LOADING)
+        return OS_CHAT_BUSY;
+    os_chat_settings_t settings;
+    if (!os_chat_settings(&settings))
+        return OS_CHAT_CONFIG;
+    if (!messages || !count || count > OS_CHAT_MESSAGES)
+        return OS_CHAT_LIMIT;
+    size_t total = 0;
+    for (unsigned i = 0; i < count; ++i)
+        if (!messages[i].text || !*messages[i].text ||
+            (total += strlen(messages[i].text)) > OS_CHAT_CONTEXT)
+            return OS_CHAT_LIMIT;
+    char *at = sent_text;
+    for (unsigned i = 0; i < count; ++i) {
+        strcpy(at, messages[i].text);
+        sent[i] = (os_chat_message_t){messages[i].assistant, at};
+        at += strlen(at) + 1;
+    }
+    sent_count = count;
+    chat_state = OS_CHAT_LOADING;
+    return chat_state;
+}
+
+os_chat_state_t os_chat_read(char *out, unsigned capacity)
+{
+    if (chat_state == OS_CHAT_LOADING)
+        chat_state = response;
+    if (out && capacity)
+        snprintf(out, capacity, "%s", chat_state == OS_CHAT_IDLE ? "" : answer);
+    return chat_state;
+}
+
+void os_chat_cancel(void)
+{
+    chat_state = OS_CHAT_IDLE;
 }

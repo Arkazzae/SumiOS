@@ -17,7 +17,7 @@ LIB     := $(wildcard components/gfx/src/*.c components/gfx/assets/*.c component
            $(wildcard components/player/src/*.c) $(wildcard components/update/src/*.c) \
            $(wildcard components/portal/src/*.c) \
            components/system/src/awake.c components/system/src/keymap.c components/system/src/catalog.c \
-           components/system/src/forecast.c components/system/src/album.c \
+           components/system/src/forecast.c components/system/src/album.c components/system/src/chat_wire.c \
            components/system/src/album_jpeg.c \
            components/system/src/listing.c components/system/src/library.c \
            components/radio/src/machine.c \

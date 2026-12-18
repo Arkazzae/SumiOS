@@ -27,3 +27,6 @@ int files_folder_next(os_folder_t *folder, os_entry_t *entry); /* 1, 0 at the en
 
 /* Lets the card go if nothing has a file or a folder open on it. */
 void files_rest(void);
+
+/* Private, single read under the card lock. */
+bool files_chat(char *out, size_t capacity);

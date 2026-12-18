@@ -250,6 +250,7 @@ void run_end(void)
 void run_end_to(void **layer)
 {
     take_task();
+    chat_end_app();
     values_flush();
     apps_unmap();
     if (layer)
@@ -270,6 +271,11 @@ bool run_crashed(char id[16])
     memcpy(id, open_app.id, sizeof open_app.id);
     open_app.check = 0;
     return true;
+}
+
+bool app_is_chat(void)
+{
+    return xTaskGetCurrentTaskHandle() == run.task && !strcmp(run.id, "chat");
 }
 
 /* Only the app's own calls count. The system calls the same functions from its tasks too, such as
