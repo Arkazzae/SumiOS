@@ -166,6 +166,8 @@ Input comes from the keyboard controller's interrupt. A slow poll backs it up, b
 
 On core 0 the sound task (priority 6) runs above the stream task of a list (5), and both above the radio task (4). The drivers of Wi-Fi and the network run above all three. On core 1 the screen task (5) runs above the app (4).
 
+**The screen dims and goes dark by itself.** The backlight drops to a quarter 10 s before the time chosen in Settings and goes off at that time. A game gets twice as long, and the app in front keeps the screen on while its list plays or its card counts, with the time starting again when that ends. The key that lights a dark screen does nothing else, from its press to its release; the rules are in `components/system/src/awake.c`, tested on a computer.
+
 ## Simulator
 
 `gfx`, `ui` and apps run in a desktop window with the same pixels as the device. The simulator also renders every system screen to an image, and the tests compare those with approved ones. Most interface work needs no device.

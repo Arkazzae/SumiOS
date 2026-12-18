@@ -8,6 +8,12 @@ What changed, for people who use SumiOS. Version numbers are explained in [docs/
 
 - Portal, in Settings: the device's screen, keys and memory card in a browser at [sumi.local](http://sumi.local) or its address on the home network, after pairing with a code shown on the device. It stays off until it is turned on. The `sumi` command does the same from a terminal. See [docs/portal.md](docs/portal.md).
 
+### Changed
+
+- The screen dims 10 seconds before it goes dark. A key or G0 then brings it back and works as usual.
+- The key that wakes a dark screen does nothing else, also while you hold it.
+- The screen stays on while the app in front plays or counts down a timer. Games wait twice as long before the screen dims.
+
 ### Not tried on a device yet
 
 Nobody has tried these on a Cardputer yet:

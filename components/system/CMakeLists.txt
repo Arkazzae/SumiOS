@@ -1,5 +1,5 @@
 idf_component_register(
-    SRCS "src/apps.c" "src/catalog.c" "src/files.c" "src/keymap.c" "src/link.c" "src/listing.c"
+    SRCS "src/apps.c" "src/awake.c" "src/catalog.c" "src/files.c" "src/keymap.c" "src/link.c" "src/listing.c"
          "src/play.c" "src/run.c" "src/screen.c" "src/services.c" "src/settings.c" "src/slots.c"
          "src/sound.c" "src/store.c" "src/table.c" "src/tilt.c" "src/update.c" "src/values.c"
     INCLUDE_DIRS "include" "../../sdk"

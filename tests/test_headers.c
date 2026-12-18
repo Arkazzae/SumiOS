@@ -22,6 +22,7 @@
 #include "player/ring.h"
 #include "player/tracks.h"
 #include "shell/shell.h"
+#include "system/awake.h"
 #include "system/keymap.h"
 #include "test.h"
 

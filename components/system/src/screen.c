@@ -28,6 +28,7 @@
 #include "radio/radio.h"
 #include "shell/cities.h"
 #include "system/apps.h"
+#include "system/awake.h"
 #include "system/keymap.h"
 #include "system/play.h"
 #include "system/run.h"
@@ -60,8 +61,8 @@ static settings_t stored;
 static link_t link = {.wifi.connected = -1, .bluetooth.connected = -1, .card_free = LINK_NO_CARD};
 static QueueHandle_t typed;
 static int reopen = -1; /* The app that stopped working, while its dialog is open. */
-static int64_t awake;   /* The last key. */
-static bool dark;
+static awake_t awake;
+static uint8_t shown; /* The awake_state_t the backlight shows. */
 static int then = -1; /* The app to open once the one in front has closed. */
 static bool retell;   /* What the web portal shows as the status changed. */
 
@@ -372,22 +373,58 @@ static void answer(os_key_t key, int64_t now)
 
 /* --- Everything around it --- */
 
-/* The screen goes dark after a while without a key, and the key that lights it does nothing else.
- */
+/* The backlight as `awake` says. */
+static void shine(void)
+{
+    if (awake.state == shown)
+        return;
+    if (awake.state == AWAKE_DARK || shown == AWAKE_DARK)
+        radio_awake(awake.state != AWAKE_DARK);
+    shown = awake.state;
+    panel_backlight(awake_level(awake.state, shell_backlight(&shell)));
+}
+
+/* Somebody is there without a key. Says whether the screen was dark. */
 static bool light(int64_t now)
 {
-    awake = now;
-    if (!dark)
-        return false;
-    dark = false;
-    panel_backlight(shell_backlight(&shell));
-    radio_awake(true);
-    return true;
+    bool woke = awake_touch(&awake, now);
+    shine();
+    return woke;
+}
+
+/* Until when the app in front keeps the screen on: while its list plays, or to the end of a card
+ * of its that counts. */
+static int64_t held(const os_package_t *p)
+{
+    bool plays =
+        played.state == OS_STARTING || played.state == OS_PLAYING || played.state == OS_WAITING;
+    if (plays && !memcmp(played.owner, p->id, sizeof played.owner))
+        return INT64_MAX;
+    for (int i = 0; i < SHELL_CARDS; i++) {
+        const shell_card_t *c = &shell.cards[i];
+        if (c->end && !c->done && !memcmp(c->id, p->id, sizeof c->id))
+            return c->end;
+    }
+    return 0;
+}
+
+/* Dims or darkens the screen when its time has come, and returns when that is next. */
+static int64_t watch(int64_t now)
+{
+    const os_package_t *p = app.index >= 0 ? apps_mapped() : NULL;
+    awake_facts_t f = {shell_screen_off(&shell), p ? held(p) : 0,
+                       p && os_package_group(p) == OS_GROUP_GAMES};
+    int64_t next;
+    awake_at(&awake, now, &f, &next);
+    shine();
+    return next;
 }
 
 static void deliver(os_key_t key, int64_t now)
 {
-    if (light(now) && key.kind == OS_PRESS)
+    bool on = awake_key(&awake, key, now);
+    shine();
+    if (!on)
         return;
     if (app.index < 0) {
         shell_key(&shell, key, now);
@@ -457,7 +494,7 @@ static void carry_out(int64_t now)
     }
     if (shell_changed(&shell)) {
         stored = shell.settings;
-        panel_backlight(shell_backlight(&shell));
+        panel_backlight(awake_level(awake.state, shell_backlight(&shell)));
         audio_volume(stored.volume);
         wifi_clock(stored.automatic);
         settings_save(&stored, now);
@@ -651,7 +688,7 @@ static void run(void *config)
     bool confirmed = false, told = false, news_told = false, woke = false;
     uint8_t battery = 0;
     uint8_t screen = SHELL_HOME;
-    awake = esp_timer_get_time();
+    awake.since = esp_timer_get_time();
     for (;;) {
         esp_task_wdt_reset();
         int64_t now = esp_timer_get_time(), wake = now + WATCH_US;
@@ -688,15 +725,8 @@ static void run(void *config)
             if (screen == SHELL_SETTINGS)
                 storage();
         }
-        int64_t off = shell_screen_off(&shell);
-        if (!dark && now - awake >= off) {
-            panel_backlight(0);
-            dark = true;
-            radio_awake(false);
-        } else if (!dark && off != INT64_MAX) {
-            wake = earliest(wake, awake + off);
-        }
         facts_in(now);
+        wake = earliest(wake, watch(now));
         bool down = button_down();
         if (!down) {
             /* A short press shows what runs over the app. One that lit the screen does not. */
@@ -706,9 +736,9 @@ static void run(void *config)
         } else if (pressed < 0) {
             pressed = now;
             woke = light(now);
-        }
-        if (down)
+        } else {
             light(now);
+        }
         if (down && pressed != INT64_MAX) {
             if (now < pressed + HOLD_US) {
                 wake = pressed + HOLD_US;

@@ -16,7 +16,7 @@ LIB     := $(wildcard components/gfx/src/*.c components/gfx/assets/*.c component
            $(wildcard components/shell/src/*.c components/audio/src/*.c) components/board/src/sweep.c \
            $(wildcard components/player/src/*.c) $(wildcard components/update/src/*.c) \
            $(wildcard components/portal/src/*.c) \
-           components/system/src/keymap.c components/system/src/catalog.c \
+           components/system/src/awake.c components/system/src/keymap.c components/system/src/catalog.c \
            components/system/src/listing.c components/radio/src/machine.c \
            $(wildcard tools/common/*.c)
 OBJECTS := $(LIB:%.c=$(BUILD)/%.o)
