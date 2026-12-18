@@ -1270,7 +1270,7 @@ static void play_radio(const char *owner, os_play_state_t state)
     playing.live = true;
     strcpy(playing.title, "Radio");
     strcpy(playing.line, "Song");
-    strncpy(playing.owner, owner, LIVE_ID);
+    memcpy(playing.owner, owner, strnlen(owner, LIVE_ID));
 }
 
 static void random_keys(void)
