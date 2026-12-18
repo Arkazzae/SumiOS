@@ -4,7 +4,7 @@
 // the live screen and keys, dev mode and the log.
 //
 //   node tools/portal/mock.mjs [--port 8080] [--card build/portal/card] [--app apps/snake | --app none]
-//                              [--lang pl|en] [--dev] [--auto-accept] [--lan]
+//                              [--lang pl|en] [--dev] [--auto-accept] [--lan] [--store-flash]
 //
 // Open the address it prints (an IPv4 address, as on the device) and type the code it prints.
 import { randomBytes, randomInt, createHash } from 'node:crypto'
@@ -502,6 +502,98 @@ export function createPortal(options = {}) {
     return api(res, 200, snapshot())
   }
 
+  // Loopback only. Store state lives in memory and never touches the card fixture.
+  const catalogue = JSON.parse(readFileSync(join(root, 'sumios.json'), 'utf8'))
+  const sources = [...catalogue.apps]
+  for (let i = 1; catalogue.apps.length < 200; i++) {
+    const n = String(i).padStart(3, '0')
+    catalogue.apps.push({ ...sources[i % sources.length], name: 'Example ' + n, names: { pl: 'Przykład ' + n },
+      id: 'sample' + n, summary: 'Test catalogue entry', summaries: { pl: 'Pozycja testowa katalogu' } })
+  }
+  const packages = new Map([['calculator', '1.0.0'], ['notes', sources.find(a => a.id === 'notes').versions[0].version]])
+  let store, owner, expires, generation = 0, began, removing
+  const clearStore = () => {
+    owner = null
+    store = { api: 4, catalog: '/api/store/catalog', state: 'closed', id: '', why: '', token: 0, done: 0, total: 0, apps: [] }
+  }
+  clearStore()
+  const working = () => ['downloading', 'writing'].includes(store.state)
+  function advance() {
+    if (!working()) {
+      if (now() >= expires) clearStore()
+      return
+    }
+    const a = store.apps[0], elapsed = now() - began
+    if (!removing) {
+      store.done = Math.min(a.size, Math.floor(elapsed * a.size / 1600))
+      if (elapsed < 1600) return
+      store.state = 'writing'
+    }
+    if (elapsed < (removing ? 400 : 2000)) return
+    if (removing) packages.delete(a.id)
+    else packages.set(a.id, a.version)
+    a.have = packages.get(a.id) ?? ''
+    a.state = removing ? 'new' : 'installed'
+    store.state = 'done'
+    expires = now() + 90000
+  }
+  async function shop(req, res, s, path, q) {
+    if (!['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(req.socket.remoteAddress))
+      return refuse(req, res, 403, 'origin')
+    advance()
+    if (path === '/api/store/installed') {
+      if (working()) return fail(res, 503, 'busy')
+      const offset = q.get('offset') ?? '0'
+      if (q.size > +q.has('offset') || !/^(0|[1-9][0-9]{0,9})$/.test(offset) || +offset > packages.size)
+        return fail(res, 400, 'bad_request')
+      const ids = [...packages.keys()].slice(+offset, +offset + 32)
+      return api(res, 200, { ids, next: +offset + ids.length < packages.size ? +offset + ids.length : 0 })
+    }
+    if (q.size) return refuse(req, res, 400, 'bad_request')
+    if (path === '/api/store/catalog') return api(res, 200, catalogue)
+    if (owner && owner !== s.key) {
+      if (req.method === 'GET') return api(res, 200, { state: 'busy', api: 4, catalog: '/api/store/catalog',
+        apps: [], why: '', id: '', token: 0, total: 0, done: 0 })
+      return refuse(req, res, 503, 'busy')
+    }
+    if (req.method === 'POST') {
+      const chunks = []
+      for await (const d of req) {
+        chunks.push(d)
+        if (Buffer.concat(chunks).length > 40) return refuse(req, res, 400, 'bad_request')
+      }
+      const op = Buffer.concat(chunks).toString()
+      const m = /^(?:select ([a-z0-9-]{1,15})|(install|remove) ([a-z0-9-]{1,15}) ([1-9][0-9]{0,9})|(stop|close) ([1-9][0-9]{0,9}))$/.exec(op)
+      if (!m || +(m[4] ?? m[6]) > 0xffffffff) return fail(res, 400, 'bad_request')
+      if (m[5] && +m[6] !== store.token) return fail(res, 409, 'conflict')
+      if (m[5] === 'stop') {
+        if (store.state !== 'downloading') return fail(res, 409, 'conflict')
+        store.state = 'failed'
+        store.why = 'stopped'
+      } else if (working()) return fail(res, 503, 'busy')
+      else if (m[5] === 'close') clearStore()
+      else if (m[1]) {
+        const a = catalogue.apps.find(a => a.id === m[1])
+        if (!a) return fail(res, 409, 'conflict')
+        const v = a.versions.find(v => v.api <= 4) ?? a.versions[0], have = packages.get(a.id) ?? ''
+        const state = have ? (have === v.version ? 'installed' : 'update') : v.api > 4 ? 'too_new' : 'new'
+        owner = s.key
+        store = { ...store, state: 'ready', why: '', id: a.id, done: 0, total: v.size, token: ++generation,
+          apps: [{ id: a.id, name: a.names?.[o.language] || a.name, summary: a.summary, size: v.size,
+            api: v.api, version: v.version, have, state, card: !o.storeFlash, card_error: false, card_foreign: false }] }
+      } else {
+        const a = store.apps[0]
+        if (store.state !== 'ready' || m[3] !== store.id || +m[4] !== store.token ||
+            (m[2] === 'remove' ? !a.have : !['update', 'new'].includes(a.state))) return fail(res, 409, 'conflict')
+        began = now()
+        removing = m[2] === 'remove'
+        store.state = removing ? 'writing' : 'downloading'
+      }
+    }
+    expires = now() + 90000
+    return api(res, 200, store)
+  }
+
   // --- Status ---
 
   const appNames = {}
@@ -588,6 +680,7 @@ export function createPortal(options = {}) {
   const ROUTES = {
     '/api/hello': ['GET'], '/api/pair': ['POST'], '/api/logout': ['POST'], '/api/logout-all': ['POST'],
     '/api/settings': ['GET', 'POST'],
+    '/api/store': ['GET', 'POST'], '/api/store/catalog': ['GET'], '/api/store/installed': ['GET'],
     '/api/status': ['GET'], '/api/files': ['GET'], '/api/file': ['GET', 'PUT', 'DELETE'], '/api/folder': ['POST'],
     '/api/move': ['POST'], '/api/dev': ['GET'], '/api/dev/system': ['POST'], '/api/screen': [], '/api/log': [],
   }
@@ -623,6 +716,8 @@ export function createPortal(options = {}) {
         for (const key of [...sessions.keys()]) endSession(key)
         note('every session ended')
         return api(res, 200, {}, { 'Set-Cookie': 'sumi=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0' })
+      case 'GET /api/store': case 'POST /api/store': case 'GET /api/store/catalog': case 'GET /api/store/installed':
+        return shop(req, res, s, path, q)
       case 'GET /api/settings': return api(res, 200, snapshot())
       case 'POST /api/settings': return changeSettings(req, res)
       case 'GET /api/status': return api(res, 200, status())
@@ -730,12 +825,12 @@ export function seed(card, language) {
 
 function main(argv) {
   const args = { port: 8080, card: 'build/portal/card', app: 'apps/snake', lang: 'pl', dev: false,
-    'auto-accept': false, lan: false }
+    'auto-accept': false, lan: false, 'store-flash': false }
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i].replace(/^--/, '')
     if (!(a in args) || !argv[i].startsWith('--')) {
       console.error('usage: node tools/portal/mock.mjs [--port 8080] [--card build/portal/card] ' +
-        '[--app apps/snake | --app none] [--lang pl|en] [--dev] [--auto-accept] [--lan]')
+        '[--app apps/snake | --app none] [--lang pl|en] [--dev] [--auto-accept] [--lan] [--store-flash]')
       process.exit(2)
     }
     args[a] = typeof args[a] === 'boolean' ? true : argv[++i]
@@ -753,7 +848,8 @@ function main(argv) {
     process.stdin.unref()
   }
   const portal = createPortal({
-    card: resolve(args.card), language: args.lang, dev: args.dev, simPort: +args.port + 100,
+    card: resolve(args.card), language: args.lang, dev: args.dev, storeFlash: args['store-flash'],
+    simPort: +args.port > 0 && +args.port <= 65435 ? +args.port + 100 : 4710,
     screen: args.app === 'none' ? 'test' : args.app,
     print: line => console.log(line),
     ask: (name, size) => {

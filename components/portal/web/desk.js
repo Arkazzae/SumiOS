@@ -9,6 +9,7 @@ import { makeDev } from './win-dev.js'
 import { makeFiles } from './win-files.js'
 import { makeNotes, notePreview } from './win-notes.js'
 import { makePaint } from './win-paint.js'
+import { makeStore } from './win-store.js'
 import { makeSettings } from './win-settings.js'
 import { makeScreen } from './win-screen.js'
 
@@ -18,10 +19,11 @@ const APPS = [
   { id: 'files', make: makeFiles, w: 640, h: 420, minW: 460, minH: 240 },
   { id: 'notes', make: makeNotes, w: 600, h: 420, minW: 420, minH: 240 },
   { id: 'paint', make: makePaint, w: 900, h: 480, minW: 760, minH: 400 },
+  { id: 'store', make: makeStore, w: 920, h: 560, minW: 330, minH: 310 },
   { id: 'settings', make: makeSettings, w: 490, h: 492, minW: 348, minH: 310 },
   { id: 'dev', make: makeDev, w: 680, h: 500, minW: 480, minH: 300, apart: true },
 ]
-const START = { settings: [0, 0], screen: [800, 120], files: [400, 60], notes: [760, 36], paint: [300, 30], dev: [520, 44] }
+const START = { store: [0, 0], settings: [0, 0], screen: [800, 120], files: [400, 60], notes: [760, 36], paint: [300, 30], dev: [520, 44] }
 const BAR = 46
 
 let current = null
@@ -225,8 +227,9 @@ export function showDesk(root, loggedOut) {
     if (!w) {
       const [x, y] = START[id]
       w = wins[id] = { app, x, y, w: app.w, h: app.h, z: ++top, min: false, max: false }
-      if (id === 'settings') {
-        w.x = Math.max(12, Math.min(430, (area.clientWidth - w.w) * .65))
+      if (id === 'settings' || id === 'store') {
+        if (id === 'store') w.w = Math.min(w.w, area.clientWidth - 24)
+        w.x = Math.max(12, Math.min(430, (area.clientWidth - w.w) * (id === 'store' ? .86 : .65)))
         w.h = Math.max(app.minH, Math.min(w.h, area.clientHeight - BAR - 120))
         w.y = Math.max(10, (area.clientHeight - w.h - BAR - 90) / 2)
       }

@@ -22,6 +22,14 @@ The portal stays on until it is turned off in Settings, Wi-Fi goes, or the devic
 - **Notes**: the text files in `/notes`, the same ones the Notes app opens.
 - **Paint**: drawings in `/drawings`, 240 × 135 in the device's 16 colours, saved in the same format as the Paint app.
 
+### Store
+
+Open **Store** from the dock. **All** lists offers from the public SumiOS catalogue. **Mine** shows the offers that match IDs in the device launcher. Packages installed manually without a matching public offer are outside this view. The browser searches and sorts across the full catalogue and shows 16 results per page. On a phone, tap a row to see its details and **App list** to return.
+
+Choose **Install…** or **Manage…** to ask the Cardputer to look up that offer independently. Check the version and destination before confirming the install, update or removal. With a microSD card the Store saves new packages in `/apps`. With no card it uses internal flash. Flash space is counted in 64 KiB pages. Opening a card app on the device creates a copy in flash. A card error stops the operation. After changing cards, cancel the pending offer and request a new one.
+
+**Stop** cancels a download before writing finishes. Closing the window during an installation lets the device finish. After a lost connection, refresh Store and check **Mine** before trying again. Only one session can act on an offer at a time. If the device is busy, close the local Store or active app and retry. The other desktop windows remain available.
+
 ### Device settings
 
 Open **Settings** from the dock after pairing. Adjust brightness, volume, watch face, icons, screen timeout, Always On, clock format, automatic time, time zone by city, device language and Bluetooth. Choose a finite timeout before enabling Always On. **Save** applies the changes to the Cardputer. **Cancel** discards your edits. Reload the page after saving a language change to update the browser interface.
@@ -51,7 +59,7 @@ It needs only Python 3.9. Everything it can do is in [tools/sumi/README.md](../t
 
 ## Safety
 
-- Only devices on the same network can reach it. Nothing goes through a server on the internet.
+- Only devices on the same network can reach the Portal. Opening Store fetches the [public index](https://raw.githubusercontent.com/Arkazzae/SumiOS/HEAD/sumios.json) directly from GitHub without credentials or a referrer. No search terms, installed IDs or session tokens are sent to GitHub. Offer verification and package downloads require the Cardputer's own internet access.
 - A browser or computer needs the code from the screen once, then stays paired for 90 days from its last visit. At most 8 are remembered.
 - After three wrong codes the device waits before it checks another, longer each time.
 - The connection is plain HTTP, as on any home device without a certificate. Use it at home, not on a shared network you do not trust.
@@ -70,3 +78,11 @@ node tools/portal/mock.mjs --app apps/snake
 ```
 
 It prints an address and a code: open the address, as you would the device's, and type the code. The simulated device shows the app on its screen and keeps its card in `build/portal/card`. `make test-portal` and `make test-sumi` test the pages' code and the command line against it.
+
+### Testing the Store
+
+The mock serves a local 200-offer catalogue to loopback clients only. Run `node tools/portal/mock.mjs --app none --lang en` and pair at the printed 127.0.0.1 address. Use `--store-flash` to simulate a missing card. The mock adds numbered examples to the repository index and simulates an available Calculator update and an installed Notes app. The Store writes to an in-memory list, never to the card fixture. Restart the mock to reset that list.
+
+The authenticated device API returns status at `GET /api/store` and launcher IDs at `GET /api/store/installed?offset=0`. Follow `next` until zero. Send plain text `select <id>` to `POST /api/store`, then poll status until ready. The selection token binds `install <id> <token>`, `remove <id> <token>`, `stop <token>` and `close <token>` to the offer. A stale token returns HTTP 409. Never repeat a write automatically on a lost response.
+
+Run `node --test tools/portal/test_mock.mjs` for the HTTP tests. With Playwright and Chromium available, run `node tools/portal/browser.test.cjs` for paired desktop and mobile checks in Polish and English. `NODE_PATH` may point to a separate Playwright installation. Set `PORTAL_SHOTS` to an output folder to save screenshots and optionally set `PORTAL_TEST_APP=apps/calculator` to start the live app simulator.

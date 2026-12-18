@@ -617,3 +617,54 @@ test('settings require a session, apply only a valid patch and reject stale edit
   assert.equal((await post({ version, volume: 8 })).status, 409)
   assert.deepEqual(await get(), saved.json)
 })
+
+test('Store requires pairing and a fresh selection, with a paged installed list and a cancellable download', async () => {
+  freshMinute()
+  const path = '/api/store'
+  const token = await pairNew(), other = await pairNew()
+  const state = () => call('GET', path, { token })
+  const post = (body, key = token) => call('POST', path, { token: key, body })
+  for (const url of [path, path + '/installed?offset=0', path + '/catalog'])
+    assert.equal((await call('GET', url)).status, 401)
+  assert.equal((await call('POST', path, { body: 'select qr' })).status, 401)
+  const { offers, results } = await import('../../components/portal/web/win-store.js')
+  const index = (await call('GET', path + '/catalog', { token })).json
+  const apps = offers(index, 4)
+  assert.equal(apps.length, 200)
+  assert.equal(apps.filter(a => a.path).length, apps.length)
+  assert.equal(results(apps, new Set(), false, 'przyklad 187', 0)[0].id, 'sample187')
+  assert.equal(results(apps, new Set(['qr']), true, '', 3)[0].id, 'qr')
+  for (const body of ['install qr 0', 'stop', 'close', 'close 001', 'stop 4294967296', 'select ../qr'])
+    assert.equal((await post(body)).status, 400, body)
+  const selected = (await post('select qr')).json
+  assert.equal(selected.apps[0].card, true)
+  assert.equal((await call('GET', path, { token: other })).json.state, 'busy')
+  assert.equal((await post('select qr', other)).status, 503)
+  const n = selected.token
+  for (const op of ['install qr', 'stop', 'close'])
+    assert.equal((await post(op + ' ' + (n + 1))).status, 409)
+  assert.equal((await post('install reader ' + n)).status, 409)
+  assert.equal((await post('install qr ' + n)).json.state, 'downloading')
+  later(0.5)
+  assert((await state()).json.done > 0)
+  assert.equal((await post('stop ' + n)).json.why, 'stopped')
+  assert.equal((await post('close ' + n)).json.state, 'closed')
+  const old = (await post('select qr')).json.token
+  later(91)
+  assert.equal((await post('install qr ' + old)).status, 409)
+  for (let i = 1; i <= 33; i++) {
+    const id = 'sample' + String(i).padStart(3, '0')
+    const s = (await post('select ' + id)).json
+    assert.equal((await post('install ' + id + ' ' + s.token)).json.state, 'downloading')
+    later(3)
+    assert.equal((await state()).json.state, 'done')
+  }
+  const ids = async offset => (await call('GET', path + '/installed?offset=' + offset, { token })).json
+  assert.equal((await ids(0)).next, 32)
+  assert.deepEqual(await ids(32), { next: 0, ids: ['sample031', 'sample032', 'sample033'] })
+  const last = (await post('select sample033')).json
+  assert.equal((await post('remove sample033 ' + last.token)).json.state, 'writing')
+  later(1)
+  assert.equal((await state()).json.state, 'done')
+  assert.deepEqual((await ids(32)).ids, ['sample031', 'sample032'])
+})
