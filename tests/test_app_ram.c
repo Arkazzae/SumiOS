@@ -95,7 +95,7 @@ static void launch(uint32_t data, int fail, int blocks)
     app_ram_t ram = {0};
     calls = 0;
     fail_at = fail;
-    bool ok = app_ram_take(&ram, data);
+    bool ok = app_ram_reuse(&ram, data, false, NULL);
     CHECK_EQ(ok, blocks > 0);
     CHECK_EQ(count, before + blocks);
     if (ok) {
@@ -130,15 +130,15 @@ static void switching(void)
     void *pin = heap_caps_malloc(65536 + 4096, CAPS);
     heap_caps_free(first);
     rounded = true;
-    CHECK(app_ram_take(&ram, 18336));
+    CHECK(app_ram_reuse(&ram, 18336, false, NULL));
     rounded = false;
     void *barrier = heap_caps_malloc(256, CAPS);
     rounded = true;
     app_ram_free(&ram);
     CHECK_EQ(heap_caps_get_largest_free_block(CAPS), 63488);
-    CHECK(!app_ram_take(&ram, 5248));
+    CHECK(!app_ram_reuse(&ram, 5248, false, NULL));
     heap_caps_free(barrier);
-    CHECK(app_ram_take(&ram, 18336));
+    CHECK(app_ram_reuse(&ram, 18336, false, NULL));
     rounded = false;
     barrier = heap_caps_malloc(256, CAPS);
     rounded = true;
@@ -146,10 +146,10 @@ static void switching(void)
         memset(ram.layer, 0xaa, LAYER);
         void *layer = app_ram_detach(&ram);
         CHECK_EQ(count, 3);
-        CHECK(app_ram_reuse(&ram, i % 2 ? 18336 : 5248, layer));
+        CHECK(app_ram_reuse(&ram, i % 2 ? 18336 : 5248, false, layer));
         CHECK(ram.layer == layer && !ram.layer[0] && !ram.layer[LAYER - 1]);
     }
-    CHECK(!app_ram_reuse(&ram, UINT32_MAX, app_ram_detach(&ram)));
+    CHECK(!app_ram_reuse(&ram, UINT32_MAX, false, app_ram_detach(&ram)));
     CHECK_EQ(count, 2);
     rounded = false;
     heap_caps_free(barrier);
@@ -157,14 +157,14 @@ static void switching(void)
 
     /* A single block shrinks to just the layer. Failure releases the original. */
     for (int fail = 0; fail < 2; fail++) {
-        CHECK(app_ram_take(&ram, 18336));
+        CHECK(app_ram_reuse(&ram, 18336, false, NULL));
         CHECK_EQ(count, 1);
         fail_at = fail ? calls + 1 : 0;
         void *layer = app_ram_detach(&ram);
         CHECK_EQ(count, !fail);
         if (layer)
             CHECK_EQ(live[0].size, LAYER);
-        CHECK(app_ram_reuse(&ram, 80, layer));
+        CHECK(app_ram_reuse(&ram, 80, false, layer));
         app_ram_free(&ram);
         CHECK_EQ(count, 0);
     }
@@ -178,19 +178,65 @@ static void switching(void)
     pin = heap_caps_malloc(sizeof arena - 80000 - LAYER, CAPS);
     heap_caps_free(head);
     heap_caps_free(tail);
-    CHECK(app_ram_reuse(&ram, OS_MEMORY_MAX, layer));
+    CHECK(app_ram_reuse(&ram, OS_MEMORY_MAX, false, layer));
     CHECK_EQ(count, 2);
     app_ram_free(&ram);
     heap_caps_free(pin);
     CHECK_EQ(count, 0);
 }
 
+static void compact_layer(void)
+{
+    os_package_t p = {.id = "vpn", .version = "1.0.0", .api = SUMIOS_API};
+    CHECK(!app_ram_compact(&p));
+    strcpy(p.version, "1.0.1");
+#ifdef SUMIOS_VPN
+    CHECK(app_ram_compact(&p));
+#else
+    CHECK(!app_ram_compact(&p));
+#endif
+    strcpy(p.id, "vpn2");
+    CHECK(!app_ram_compact(&p));
+    strcpy(p.id, "vpn");
+    strcpy(p.version, "1.0.10");
+    CHECK(!app_ram_compact(&p));
+
+    app_ram_t ram;
+    CHECK_EQ(app_ram_need(5448, true), app_ram_need(5448, false) - 48960);
+    CHECK(!app_ram_need(UINT32_MAX, true));
+    CHECK(app_ram_reuse(&ram, 0, false, NULL));
+    void *layer = app_ram_detach(&ram);
+    CHECK(layer);
+    CHECK(app_ram_reuse(&ram, 5448, true, layer));
+    CHECK_EQ(count, 1);
+    CHECK_EQ(live[0].size, app_ram_need(5448, true));
+    CHECK_EQ(ram.stack - ram.layer, 16320);
+    CHECK(!app_ram_detach(&ram));
+    CHECK_EQ(count, 0);
+
+    /* A split compact layer also stays out of the RGB565 reuse path. */
+    void *hole = heap_caps_malloc(16320, CAPS);
+    void *pin = heap_caps_malloc(sizeof arena - 16320 - 20000, CAPS);
+    heap_caps_free(hole);
+    CHECK(app_ram_reuse(&ram, 5448, true, NULL));
+    CHECK_EQ(count, 3);
+    CHECK_EQ(live[0].size, 16320);
+    CHECK(!app_ram_detach(&ram));
+    CHECK_EQ(count, 1);
+    heap_caps_free(pin);
+    CHECK(app_ram_reuse(&ram, 0, false, NULL));
+    CHECK_EQ(ram.stack - ram.layer, LAYER);
+    app_ram_free(&ram);
+    CHECK_EQ(count, 0);
+}
+
 int main(void)
 {
+    compact_layer();
     switching();
-    CHECK_EQ(app_ram_need(0), 79616);
-    CHECK_EQ(app_ram_need(1), 79632);
-    CHECK_EQ(app_ram_need(OS_MEMORY_MAX), 128768);
+    CHECK_EQ(app_ram_need(0, false), 79616);
+    CHECK_EQ(app_ram_need(1, false), 79632);
+    CHECK_EQ(app_ram_need(OS_MEMORY_MAX, false), 128768);
     launch(OS_MEMORY_MAX + 1, 0, 0);
     launch(UINT32_MAX, 0, 0);
     CHECK_EQ(calls, 0);
@@ -202,7 +248,7 @@ int main(void)
     void *first = heap_caps_malloc(65536, CAPS);
     void *system_state = heap_caps_malloc(65536, CAPS);
     heap_caps_free(first);
-    CHECK(heap_caps_get_largest_free_block(CAPS) < app_ram_need(0));
+    CHECK(heap_caps_get_largest_free_block(CAPS) < app_ram_need(0, false));
     launch(OS_MEMORY_MAX, 0, 2);
     launch(OS_MEMORY_MAX, 2, 0); /* Layer. */
     launch(OS_MEMORY_MAX, 3, 4); /* Combined remainder fails. */

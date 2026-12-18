@@ -177,6 +177,9 @@ void gfx_stream(const gfx_scene_t *scene, int x, int n, uint16_t *out)
     bool black = false;
     if (app && app->rgb565) {
         gfx_transpose(app->rgb565 + x, n, out);
+    } else if (app && !app->palette) {
+        memset(out, 0, (size_t)n * GFX_ROWS * sizeof *out);
+        gfx_white(app->indexed, x, n, out);
     } else if (app) {
         expand_palette(app, x, n, out);
     } else if (scene->backdrop) {

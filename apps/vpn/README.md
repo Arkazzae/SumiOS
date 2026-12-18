@@ -22,6 +22,15 @@ i liczbę pozostałych urządzeń. **Enter** anuluje próbę lub rozłącza, a *
 i pozwala usłudze działać w tle. Po rozłączeniu **F**, a następnie **Enter**, usuwa lokalne
 klucze. **Esc** anuluje operację. Wpis urządzenia w Tailscale pozostaje.
 
+## Display memory
+
+Firmware built with `SUMIOS_VPN=ON` selects a 16-level greyscale surface only for the native
+`vpn` package version `1.0.1` on the current SDK API. The layer uses 16,320 bytes instead of
+65,280. The panel and Portal receive RGB565 strips, with pure black and white QR modules.
+The simulator, standard firmware, older packages (including `1.0.0`) and unrecognised versions
+use RGB565 throughout. When releasing a new version, verify both formats and update the exact
+version check in `components/system/src/app_ram.c` and its test together.
+
 ## Offline tests
 
 Run `make build/host/app_vpn && build/host/app_vpn`. The stage uses a fictitious login path

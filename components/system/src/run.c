@@ -88,7 +88,7 @@ static const os_app_t *table_of(const os_package_t *p)
 
 uint32_t run_need(const os_package_t *p)
 {
-    return app_ram_need(table_of(p)->memory);
+    return app_ram_need(table_of(p)->memory, app_ram_compact(p));
 }
 
 run_start_t run_start(int i)
@@ -106,7 +106,7 @@ run_start_t run_start_with_layer(int i, void **layer)
     void *owned = layer ? *layer : NULL;
     if (layer)
         *layer = NULL;
-    if (!app_ram_reuse(&run.ram, table_of(p)->memory, owned))
+    if (!app_ram_reuse(&run.ram, table_of(p)->memory, app_ram_compact(p), owned))
         return RUN_NO_MEMORY;
     /* The lower priority task waits for run_open. Nothing else belongs to the app yet. */
     run.task = xTaskCreateStaticPinnedToCore(runner, "app", APP_STACK, NULL, PRIORITY,
@@ -117,8 +117,11 @@ run_start_t run_start_with_layer(int i, void **layer)
     }
     apps_map(i);
     run.app = (const os_app_t *)p->app;
-    gfx_surface_init(&run.layer, run.ram.layer, GFX_W, GFX_ROWS, GFX_RGB565);
-    run.scene = (gfx_app_layer_t){.rgb565 = (const uint16_t *)(void *)run.ram.layer};
+    gfx_surface_init(&run.layer, run.ram.layer, GFX_W, GFX_ROWS,
+                     run.ram.compact ? GFX_WHITE4 : GFX_RGB565);
+    run.scene = run.ram.compact
+                    ? (gfx_app_layer_t){.indexed = run.ram.layer}
+                    : (gfx_app_layer_t){.rgb565 = (const uint16_t *)(void *)run.ram.layer};
     values_start(run.ram.values, p->id);
     run.typing = run.stopping = false;
     run.held = 0;

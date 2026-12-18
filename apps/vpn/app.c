@@ -82,14 +82,19 @@ static bool encode(qr_t *q, const char *url)
 enum { WHITE = 0xffffff, DARK = 0x13263e, MUTED = 0x465c72, BLUE = 0x125bc6,
        GREEN = 0x007654, RED = 0xb53424 };
 
-static gfx_ink_t ink(unsigned rgb)
+static gfx_ink_t ink(const gfx_surface_t *s, unsigned rgb)
 {
+    if (s->format == GFX_WHITE4) {
+        unsigned level = rgb == WHITE ? 15 : rgb == 0xdbe3eb ? 13 : rgb == MUTED ? 5
+                         : rgb == DARK ? 2 : rgb == 0 ? 0 : 3;
+        return (gfx_ink_t){level, 255};
+    }
     return (gfx_ink_t){gfx_rgb(rgb >> 16, rgb >> 8, rgb), 255};
 }
 
 static void label(gfx_surface_t *s, int x, int y, const char *str, os_font_t font, unsigned color)
 {
-    gfx_style_t style = {os_font(font), GFX_LEFT, 0, ink(color)};
+    gfx_style_t style = {os_font(font), GFX_LEFT, 0, ink(s, color)};
     gfx_text_ellipsis(s, x, y, str, strlen(str), GFX_W - x - 8, &style);
 }
 
@@ -108,7 +113,7 @@ static void login(app_t *a, gfx_surface_t *s)
     for (int y = 0; y < q->size; y++)
         for (int x = 0; x < q->size; x++)
             if (qr_dark(q, x, y))
-                gfx_rect(s, left + x * px, top + y * px, px, px, ink(0));
+                gfx_rect(s, left + x * px, top + y * px, px, px, ink(s, 0));
 }
 
 static void panel(app_t *a, gfx_surface_t *s)
@@ -168,12 +173,12 @@ static void panel(app_t *a, gfx_surface_t *s)
         title = SAY("VPN error", "Błąd VPN");
         detail = SAY("Failed or timed out.", "Błąd lub przekroczono czas.");
     }
-    gfx_circle(s, GFX_FX(17), GFX_FX(19), GFX_FX(5), ink(color));
+    gfx_circle(s, GFX_FX(17), GFX_FX(19), GFX_FX(5), ink(s, color));
     label(s, 30, 24, "Tailscale", OS_FONT_15_BOLD, DARK);
     label(s, 12, 59, title, OS_FONT_19_BOLD, color);
     label(s, 12, 82, a->failed ? SAY("Request rejected", "Odrzucono żądanie") : detail,
           OS_FONT_14, MUTED);
-    gfx_rect(s, 12, 99, 216, 1, ink(0xdbe3eb));
+    gfx_rect(s, 12, 99, 216, 1, ink(s, 0xdbe3eb));
     const char *action = a->asking ? SAY("Enter  Erase", "Enter  Usuń")
         : blocked(state) ? SAY("G0  Close", "G0  Zamknij")
         : state == OS_VPN_CONNECTED ? SAY("Enter  Disconnect", "Enter  Rozłącz")
@@ -209,7 +214,7 @@ static int64_t draw(void *app, gfx_surface_t *s, int64_t now)
     }
     if (a->dirty) {
         a->last = next;
-        gfx_clear(s, ink(WHITE).value);
+        gfx_clear(s, ink(s, WHITE).value);
         if (a->qr.size)
             login(a, s);
         else

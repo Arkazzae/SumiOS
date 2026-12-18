@@ -1,5 +1,6 @@
 #include <string.h>
 
+#include "gfx/stream.h"
 #include "stage/stage.h"
 #include "test.h"
 
@@ -73,8 +74,41 @@ static void screens(const char *language)
     stage_close();
 }
 
+static void compact_login(void)
+{
+    static _Alignas(16) uint8_t packed[GFX_STRIDE_WHITE4(GFX_W) * GFX_ROWS];
+    static _Alignas(16) uint16_t rgb[GFX_W * GFX_ROWS];
+    gfx_surface_t s;
+    stage_vpn(&(os_vpn_status_t){.state = OS_VPN_LOGIN,
+                                 .login_url = "https://login.tailscale.com/a/stage-example-only"});
+    for (int i = 0; i < 2; i++) {
+        void *app = calloc(1, app_vpn.memory);
+        app_vpn.open(app, 0);
+        gfx_surface_init(&s, i ? (void *)packed : (void *)rgb, GFX_W, GFX_ROWS,
+                         i ? GFX_WHITE4 : GFX_RGB565);
+        app_vpn.draw(app, &s, 0);
+        app_vpn.close(app);
+        free(app);
+    }
+    gfx_app_layer_t layer = {.indexed = packed};
+    _Alignas(16) uint16_t strip[8 * GFX_ROWS];
+    int dark = 0;
+    for (int x = 104; x < GFX_W; x += 8) {
+        gfx_stream(&(gfx_scene_t){.app = &layer}, x, 8, strip);
+        for (int i = 0; i < 8; i++)
+            for (int y = 0; y < GFX_H; y++) {
+                uint16_t v = strip[i * GFX_ROWS + y];
+                CHECK(v == 0 || v == 0xffff);
+                CHECK_EQ(v, rgb[y * GFX_W + x + i]);
+                dark += !v;
+            }
+    }
+    CHECK(dark > 1000);
+}
+
 int main(void)
 {
+    compact_login();
     unsigned before = stage_changes();
     screens("en");
     screens("pl");

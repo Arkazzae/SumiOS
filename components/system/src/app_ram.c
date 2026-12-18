@@ -9,14 +9,32 @@
 enum {
     CAPS = MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT,
     LAYER = GFX_W * GFX_ROWS * 2,
-    FIXED = LAYER + APP_STACK + VALUES_ROOM,
+    SMALL = GFX_STRIDE_WHITE4(GFX_W) * GFX_ROWS,
+    FIXED = APP_STACK + VALUES_ROOM,
 };
 
-_Static_assert((LAYER | APP_STACK | VALUES_ROOM) % 16 == 0, "aligned app regions");
+_Static_assert((LAYER | SMALL | APP_STACK | VALUES_ROOM) % 16 == 0, "aligned app regions");
 
-uint32_t app_ram_need(uint32_t memory)
+/* Only this package explicitly supports both formats. Keep older binaries and
+ * unknown versions on the SDK's full RGB565 surface. */
+bool app_ram_compact(const os_package_t *p)
 {
-    return memory > OS_MEMORY_MAX ? 0 : FIXED + ((memory + 15) & ~15u);
+#ifdef SUMIOS_VPN
+    return p->api == SUMIOS_API && !strcmp(p->id, "vpn") && !strcmp(p->version, "1.0.1");
+#else
+    (void)p;
+    return false;
+#endif
+}
+
+static uint32_t layer_bytes(bool compact)
+{
+    return compact ? SMALL : LAYER;
+}
+
+uint32_t app_ram_need(uint32_t memory, bool compact)
+{
+    return memory > OS_MEMORY_MAX ? 0 : layer_bytes(compact) + FIXED + ((memory + 15) & ~15u);
 }
 
 /* The far end of the largest free piece of memory. The system allocates a few bytes that it keeps
@@ -59,7 +77,7 @@ void app_ram_free(app_ram_t *ram)
 static bool split(app_ram_t *ram, uint32_t data)
 {
     if (!ram->layer)
-        ram->layer = ram->blocks[0] = heap_caps_aligned_alloc(16, LAYER, CAPS);
+        ram->layer = ram->blocks[0] = heap_caps_aligned_alloc(16, layer_bytes(ram->compact), CAPS);
     if (!ram->layer)
         return false;
     ram->stack = ram->blocks[1] = heap_caps_aligned_alloc(16, APP_STACK + VALUES_ROOM + data, CAPS);
@@ -86,6 +104,10 @@ static bool split(app_ram_t *ram, uint32_t data)
 
 void *app_ram_detach(app_ram_t *ram)
 {
+    if (ram->compact) {
+        app_ram_free(ram);
+        return NULL;
+    }
     void *layer = ram->blocks[0];
     if (!ram->blocks[1]) {
         /* The layer is the prefix of a single allocation. TLSF shrinks in place,
@@ -106,38 +128,28 @@ void *app_ram_detach(app_ram_t *ram)
 
 static bool take_parts(app_ram_t *ram, uint32_t size)
 {
-    if (!split(ram, size - FIXED)) {
+    uint32_t bytes = layer_bytes(ram->compact);
+    uint32_t data = size - bytes - FIXED;
+    if (!split(ram, data)) {
         app_ram_free(ram);
         return false;
     }
-    memset(ram->layer, 0, LAYER);
+    memset(ram->layer, 0, bytes);
     memset(ram->stack, 0, APP_STACK);
     memset(ram->values, 0, VALUES_ROOM);
-    if (size > FIXED)
-        memset(ram->memory, 0, size - FIXED);
+    if (data)
+        memset(ram->memory, 0, data);
     return true;
 }
 
-bool app_ram_take(app_ram_t *ram, uint32_t memory)
+bool app_ram_reuse(app_ram_t *ram, uint32_t memory, bool compact, void *layer)
 {
-    uint32_t size = app_ram_need(memory);
-    *ram = (app_ram_t){0};
-    if (!size)
-        return false;
-    ram->layer = ram->blocks[0] = far_end(size);
-    if (!ram->layer)
-        return take_parts(ram, size);
-    ram->stack = ram->layer + LAYER;
-    ram->values = ram->stack + APP_STACK;
-    ram->memory = ram->values + VALUES_ROOM;
-    memset(ram->layer, 0, size);
-    return true;
-}
-
-bool app_ram_reuse(app_ram_t *ram, uint32_t memory, void *layer)
-{
+    uint32_t size = app_ram_need(memory, compact);
+    if (compact && layer) {
+        heap_caps_free(layer);
+        layer = NULL;
+    }
     if (layer) {
-        uint32_t size = app_ram_need(memory);
         *ram = (app_ram_t){.layer = layer, .blocks = {layer}};
         if (!size) {
             app_ram_free(ram);
@@ -147,5 +159,15 @@ bool app_ram_reuse(app_ram_t *ram, uint32_t memory, void *layer)
             return true;
         /* Releasing the layer may have joined two holes. Try again normally. */
     }
-    return app_ram_take(ram, memory);
+    *ram = (app_ram_t){.compact = compact};
+    if (!size)
+        return false;
+    ram->layer = ram->blocks[0] = far_end(size);
+    if (!ram->layer)
+        return take_parts(ram, size);
+    ram->stack = ram->layer + layer_bytes(compact);
+    ram->values = ram->stack + APP_STACK;
+    ram->memory = ram->values + VALUES_ROOM;
+    memset(ram->layer, 0, size);
+    return true;
 }

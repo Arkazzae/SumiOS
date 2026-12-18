@@ -11,6 +11,11 @@ idf_component_register(
     PRIV_REQUIRES esp_http_client app_update audio esp-tls esp_app_format esp_mm esp_partition esp_timer
                   espcoredump fatfs gfx heap lwip mbedtls nvs_flash player portal radio ui update vpn)
 
+idf_build_get_property(SUMIOS_VPN SUMIOS_VPN)
+if(SUMIOS_VPN)
+    target_compile_definitions(${COMPONENT_LIB} PRIVATE SUMIOS_VPN=1)
+endif()
+
 # The Wi-Fi library has a function called os_random too. Apps keep the name, since they find the
 # system's functions by number.
 target_compile_definitions(${COMPONENT_LIB} PRIVATE os_random=system_random)

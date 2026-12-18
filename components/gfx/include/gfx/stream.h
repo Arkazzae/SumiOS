@@ -32,11 +32,11 @@ typedef struct {
     int16_t h;                   /* At most GFX_H. */
 } gfx_cover_t;
 
-/* Everything an app draws, as RGB565 or as one byte per pixel with a palette. GFX_W x GFX_ROWS
+/* Everything an app draws, as RGB565, 8-bit indexed colour or GFX_WHITE4. GFX_W x GFX_ROWS
  * without padding, aligned to 16 bytes. What is in the last row does not matter. */
 typedef struct {
     const uint16_t *rgb565;
-    const uint8_t *indexed; /* Used when rgb565 is NULL. */
+    const uint8_t *indexed; /* Without a palette this holds GFX_WHITE4, two pixels per byte. */
     const uint16_t *palette;
 } gfx_app_layer_t;
 
