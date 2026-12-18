@@ -55,6 +55,9 @@ int catalog_find(const catalog_t *c, const char *id);
  * from the file later. Not the checksum. NULL if it can, otherwise why not. */
 const char *catalog_check(const os_package_t *p, uint32_t room, uint32_t have);
 
+/* Whether the package has a cover that lies between its header and its code. */
+bool catalog_cover_ok(const os_package_t *p);
+
 /* Where the icon at `p` ends, if it does before `end`, else NULL. The format is in gfx/path.h. */
 const uint8_t *catalog_icon_end(const uint8_t *p, const uint8_t *end);
 

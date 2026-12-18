@@ -78,11 +78,16 @@ static const char *check(const os_package_t *p, uint32_t room, uint32_t have)
         (names && (names < p->header || names >= end || !names_end(bytes + names, bytes + end))))
         return "a broken name";
     /* A cover is read in place, also beyond what the shelf reads of a file on the card. */
-    uint32_t cover = os_package_cover(p);
-    if (cover &&
-        (cover < p->header || cover % 4 || cover > p->code || p->code - cover < OS_COVER_BYTES))
+    if (os_package_cover(p) && !catalog_cover_ok(p))
         return "a broken cover";
     return NULL;
+}
+
+bool catalog_cover_ok(const os_package_t *p)
+{
+    uint32_t cover = os_package_cover(p);
+    return cover >= p->header && cover % 4 == 0 && cover <= p->code &&
+           p->code - cover >= OS_COVER_BYTES && p->code <= p->size;
 }
 
 const char *catalog_check(const os_package_t *p, uint32_t room, uint32_t have)

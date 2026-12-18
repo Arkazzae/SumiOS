@@ -1389,6 +1389,63 @@ static bool random_steps(uint32_t from, int count, int counts[8])
 
 /* With no arguments, the random steps of a few seeds. `test_library 1 50` runs seeds 1 to 50, and
  * a third number gives the steps of each. */
+/* A package with a cover after its names and icon, each byte of it its place. */
+static const uint8_t *with_cover(const char *id, uint32_t size, uint8_t fill)
+{
+    enum { COVER = 160, CODE = COVER + OS_COVER_BYTES };
+    make(package_room, id, "1.0.0", size, fill);
+    os_package_t *p = (os_package_t *)(void *)package_room;
+    p->code = CODE;
+    p->cover = COVER;
+    for (uint32_t i = 0; i < OS_COVER_BYTES; i++)
+        package_room[COVER + i] = (uint8_t)(i * 7 + fill);
+    seal(package_room);
+    return package_room;
+}
+
+static bool cover_of(const uint8_t *cover, uint8_t fill)
+{
+    for (uint32_t i = 0; cover && i < OS_COVER_BYTES; i++)
+        if (cover[i] != (uint8_t)(i * 7 + fill))
+            return false;
+    return cover;
+}
+
+/* Covers lie beyond what the shelf reads of a file, and are read from the card only when asked,
+ * and only from the file the shelf knows. */
+static void covers(void)
+{
+    static uint8_t room[OS_COVER_BYTES];
+    fresh(13);
+    install(with_cover("flashed", 30000, 1));
+    put_file("card.app", with_cover("card", 30000, 2), 30000);
+    put_package("plain.app", "plain", "1.0.0", 3000, 3);
+    CHECK(library_refresh(&lib, work));
+    CHECK_EQ(library_count(&lib), 3);
+    const uint8_t *flashed = library_cover(&lib, entry_of("flashed"), NULL);
+    CHECK(flashed && flashed == (const uint8_t *)in_flash("flashed") + 160 && cover_of(flashed, 1));
+    long opened_before = opens;
+    CHECK(!library_cover(&lib, entry_of("card"), NULL));
+    CHECK_EQ(opens, opened_before);
+    CHECK(library_cover(&lib, entry_of("card"), room) == room && cover_of(room, 2));
+    CHECK(!opened);
+    CHECK(!library_cover(&lib, entry_of("plain"), room));
+
+    /* Another file of the same name, not read yet; no card. */
+    memset(room, 0, sizeof room);
+    put_file("card.app", with_cover("card", 30004, 4), 30004);
+    CHECK(!library_cover(&lib, entry_of("card"), room));
+    CHECK(library_refresh(&lib, work));
+    CHECK(library_cover(&lib, entry_of("card"), room) == room && cover_of(room, 4));
+    card = false;
+    CHECK(!library_cover(&lib, entry_of("card"), room));
+    card = true;
+
+    /* Once opened it is in flash, and drawn from there. */
+    CHECK_EQ(open_app("card"), LIBRARY_READY);
+    CHECK(library_cover(&lib, entry_of("card"), room) == (const uint8_t *)in_flash("card") + 160);
+}
+
 int main(int argc, char **argv)
 {
     uint32_t first = argc > 1 ? (uint32_t)strtoul(argv[1], NULL, 10) : 1;
@@ -1413,6 +1470,7 @@ int main(int argc, char **argv)
     swapped();
     built();
     moving();
+    covers();
     for (uint32_t s = first; s <= last; s++)
         random_steps(s, steps_of, counts);
     printf("info: random steps by kind %d %d %d %d %d %d %d %d\n", counts[0], counts[1], counts[2],
