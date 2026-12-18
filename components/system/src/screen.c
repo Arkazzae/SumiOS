@@ -264,6 +264,7 @@ static bool refresh_due; /* The folder is read once no app is open and the store
 static bool copying;     /* An app the user chose is being copied, so the screen shows it. */
 static int64_t copy_drawn, refreshed;
 static atomic_bool card_asked; /* See screen_card. */
+static bool cover_waits;       /* The chosen game's cover was left for after a look. */
 
 /* No pin says when a card goes in or what was put on it, so the folder is read again when the
  * apps are looked for, once the launcher stands still. Each look mounts the card or tries to, so it
@@ -324,12 +325,15 @@ static void app_of(int i, const char *language, shell_app_t *out)
 
 /* A cover on the card is read only while the last look found a card, as a look without one
  * waits for the card to answer, and not while an update or the store writes, as the card is
- * theirs then. The game shows its icon instead. */
+ * theirs then. The game shows its icon instead. Nor while a look reads the folder, which would
+ * stop the screen until it is done: the cover is asked for again after the look. */
 static const uint8_t *cover_of(int i, uint8_t *room)
 {
     _Static_assert((int)SHELL_COVER_BYTES == (int)OS_COVER_BYTES,
                    "the shell takes covers as they are");
-    return apps_cover(listed[i], card_seen && card_free() ? room : NULL);
+    bool looking = apps_looking();
+    cover_waits |= looking && room;
+    return apps_cover(listed[i], card_seen && card_free() && !looking ? room : NULL);
 }
 
 static uint32_t played_of(int i)
@@ -380,8 +384,9 @@ static void look_end(void)
     refreshed = esp_timer_get_time();
     /* New files left for the next look come after a frame. */
     refresh_due |= again || apps_library()->more;
-    if (changed || card_seen != seen)
+    if (changed || card_seen != seen || cover_waits)
         reshow();
+    cover_waits = false;
 }
 
 /* Why app `name`, `english` in the log, did not open: a library_open_t, or WAIT_FOR_CARD. An app
