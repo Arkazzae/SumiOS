@@ -5,6 +5,8 @@ import shutil
 import tarfile
 import urllib.request
 
+import buffers
+
 root = Path(__file__).resolve().parents[2] / "build/vpn-deps"
 
 
@@ -82,3 +84,5 @@ substitute(manager, "    vSemaphoreDelete(ctx.done);\n    free(netif);",
            "    while (tcpip_callback_wait(wg_drained, NULL) != ERR_OK)\n"
            "        vTaskDelay(pdMS_TO_TICKS(50));\n"
            "    free(netif);")
+
+buffers.apply(ml, substitute)

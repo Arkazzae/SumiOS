@@ -103,6 +103,15 @@ These checks do not establish a WireGuard session.
 sh tools/vpn/test.sh
 ```
 
+After preparing the pinned dependencies, run the map tests offline with a host
+C compiler supporting AddressSanitizer and UndefinedBehaviorSanitizer. They use
+synthetic frames to check buffer growth, trimming, partial reads and DERP parsing.
+
+```sh
+python3 -B tools/vpn/test_buffers.py
+python3 -B tools/vpn/test_regions.py
+```
+
 For a separately authorized device test, use an isolated test account and a trusted
 Wi-Fi network. Check that Connect fails while Portal is active, then close Portal.
 Connect from the VPN app. Open the private https://login.tailscale.com/ link directly
