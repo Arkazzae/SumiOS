@@ -146,8 +146,27 @@ ROW static inline void blend_rgb565(uint16_t *p, int n, const uint8_t *cover, gf
     }
 }
 
+#if defined(__XTENSA__) && !defined(SUMI_PORTABLE_REFERENCE)
+void gfx_fill16(void *p, unsigned count, uint16_t value);
+#endif
+
 void gfx_clear(gfx_surface_t *s, uint16_t value)
 {
+#if defined(__XTENSA__) && !defined(SUMI_PORTABLE_REFERENCE)
+    /* A full-width clip is contiguous only if there are no spare pixels or nibbles. */
+    const gfx_rect_t *c = &s->clip;
+    bool white = s->format == GFX_WHITE4;
+    if (c->x == 0 && c->w > 0 && c->h > 0 &&
+        (white ? c->w == s->stride * 2 : c->w * 2 == s->stride)) {
+        uint8_t *p = (uint8_t *)s->pixels + (size_t)c->y * s->stride;
+        unsigned bytes = (unsigned)c->h * s->stride;
+        if (bytes >= 16 && !(((uintptr_t)p | bytes) & 1)) {
+            touch(s, 0, c->w);
+            gfx_fill16(p, bytes / 2, white ? (value & 15u) * 0x1111u : value);
+            return;
+        }
+    }
+#endif
     gfx_blend_rows(s, s->clip.x, s->clip.y, s->clip.w, s->clip.h, NULL, (gfx_ink_t){value, 255});
 }
 
