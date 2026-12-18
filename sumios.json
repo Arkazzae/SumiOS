@@ -34,15 +34,15 @@
       "group": "none",
       "versions": [
         {
-          "version": "1.0.0",
+          "version": "1.0.1",
           "api": 3,
-          "size": 51456,
-          "sha256": "10b045fbcf9fc6a68a1adc2b89db53275b96e8ef5e8967f5398363dce7ecafab",
-          "file": "store/calendar/1.0.0.app",
+          "size": 51624,
+          "sha256": "6033ffe27ee3cc3ea80d2c8a3c776e4012e58f3f15f3c0f44227351390c80ecc",
+          "file": "store/calendar/1.0.1.app",
           "icon": [
             "QRtEwhs1Ii4oKDcogckowtgo3i7lNeVEguVgG2BBG3WC5XXlwsLl1tze1ObA5oFA5sIs5iTeG9YbwkFFEINiEGI4RThBnhCDuxC7OJ44QUW2g2i2aJNFkwA="
           ],
-          "sources": "8d9a3e8450cc4f1b8d4887d5b187eb1de539c3a29121d66afa90f5826f02773e"
+          "sources": "e238fb8ddc10c40790862d1467deb9fb16e9e0b1374b075b2f91336d9df8c71e"
         }
       ]
     },
@@ -56,15 +56,15 @@
       "group": "none",
       "versions": [
         {
-          "version": "1.0.1",
+          "version": "1.0.2",
           "api": 3,
-          "size": 11160,
-          "sha256": "5c891c7aebef06c0c698fc859995518ef182198c311373f4a822ede0319664e3",
-          "file": "store/clock/1.0.1.app",
+          "size": 12068,
+          "sha256": "4bd8a7199ab02a8d1ddea035428bd09cd48b0329aad8bc779ec71802d0a66d59",
+          "file": "store/clock/1.0.2.app",
           "icon": [
             "QYAYyKsYyjboVeiA6KvKyqvogOhV6DbKGKsYgBhVNjZVGIAYQXQ+hXSUupS6fIx8jD4A"
           ],
-          "sources": "a97c5c4c6460738746a0b057db259217385b4eeac38cb0aee3a0ebbc64b9bb85"
+          "sources": "7a4435223e14b3746d37485bc7bdd8373fb1d217255ef42bd6fc3202e995fc19"
         }
       ]
     },
@@ -78,15 +78,15 @@
       "group": "none",
       "versions": [
         {
-          "version": "1.0.1",
+          "version": "1.0.2",
           "api": 3,
-          "size": 18704,
-          "sha256": "6b3e4b04ad26465285ce1b9ebe530e274567db37276ff20c5b90dbe537c583b3",
-          "file": "store/files/1.0.1.app",
+          "size": 19028,
+          "sha256": "6da7c18795af3c2f42b54c7150503ebc7d3d95f001edebcd951e855fdb44e9e4",
+          "file": "store/files/1.0.2.app",
           "icon": [
             "QSZYwRhYGEqBGDbBGCgmKIFWKMFlKG8ygXM2wX1Ai0CB2kDB6EDoTIHoTMHoWNpYQRiTwhiAIHgocDtwgcVwwthw4HjogOiTgei4wujL4NPY28XbgTvbwijbINMYyxi4AA=="
           ],
-          "sources": "21f243fd828ea8b237292910a276cc5db7f7434190cfb18aee16623ca049696d"
+          "sources": "c9a5658d7763c472490baeb620e128124dfd9024a3de2202adde349051fee2dc"
         }
       ]
     },
@@ -100,15 +100,15 @@
       "group": "games",
       "versions": [
         {
-          "version": "1.0.0",
+          "version": "1.1.0",
           "api": 3,
-          "size": 31992,
-          "sha256": "6dab3d467c3004fa385010cab556b35f85047d2412a46fb8b47548e630bf0c5b",
-          "file": "store/fishing/1.0.0.app",
+          "size": 51876,
+          "sha256": "02741e9da8c08244887a663ad91de29299a6c929ac73f3d75edfe9937c66ca31",
+          "file": "store/fishing/1.1.0.app",
           "icon": [
             "QRqHwROAGnmBMWLBOFtBWIFfTMFoSHFKgY9RwZhTn1qBuXLBwHjHcYHmU8HtTetWgeV3weOA5YmB66rB7bPmrYHHj8HAiLmOgZ+mwZitj6+BcbbBaLhftIFBqME4pTGeQWBRwVhQXUqBcDLBdSt9LIGNLsGVLpQ2gZRQwZNYi1dBQ2jIPmg6bDZvNnU2ejp+PoJDgkmCTH5QelB1UG9MbEloQ2hBY12DY6Nzo3NdAA=="
           ],
-          "sources": "51580ada83f14a647dc3e35e3c1a2acbfa591847b1c4fe88b37dae934c3a6fb0"
+          "sources": "8a2a4f76c22570e68680bb09db6a56b48436e35a2081b29f6bc945e2ede394f8"
         }
       ]
     },
@@ -166,15 +166,15 @@
       "group": "none",
       "versions": [
         {
-          "version": "1.0.1",
+          "version": "1.0.2",
           "api": 3,
-          "size": 17528,
-          "sha256": "25c46ff0f97e953a4a28b8ca84109c39bca0c737f8c4da561845d702f0b3221c",
-          "file": "store/notes/1.0.1.app",
+          "size": 17768,
+          "sha256": "a62c8d7292ddc8aa32609b9af56ba162db245697df463de2654249cbd50a5e3f",
+          "file": "store/notes/1.0.2.app",
           "icon": [
             "QcQRwcoL0BGB7zDB9TbvPIHoQ8HjSN1Dgb0jwbgdvRhBqC2D01h/rFSBQUWVwUeOS5OBbbXBcrlru4E+xsE4yDrCQYjNg+jN6OqI6gA="
           ],
-          "sources": "bf72ed6cb83e5de9dd37fd8febb68b80f7bc5886d4e1bea028c3b86907bbce1d"
+          "sources": "eab7ae6672e1bb22a7a63be93e0aec7852d49322ebbeff81c8aae9ab3a5266ae"
         }
       ]
     },
@@ -188,16 +188,16 @@
       "group": "none",
       "versions": [
         {
-          "version": "1.0.0",
+          "version": "1.0.1",
           "api": 3,
-          "size": 26436,
-          "sha256": "3cfa7d501f0f4c152801bd130a30af7d14196cb13ec0e9f12bf68e183875261c",
-          "file": "store/paint/1.0.0.app",
+          "size": 26820,
+          "sha256": "ca40eb43dad800cdf49f2e201ef24f51cff285669bab3afe5171bf0f38852e0a",
+          "file": "store/paint/1.0.1.app",
           "icon": [
             "QYAVyKwVzDTrVOuA66zMzKzrgOtU6zTMFawVgBVUNDRUFYAVQUuWyEOWPZw4oTipOLE9t0O9S71TvVm3XrFeqV6hWZxTlkuWQT9dyDddMWIsaCxwLHgxfTeDP4NHg0x9UnhScFJoTGJHXT9dQWUvyF0vVzVRO1FDUUtXUF1WZVZtVnJQeEt4Q3g7cjVtL2UvQaAxyJgxkjeMPYxFjE2SUphYoFioWK1Ss02zRbM9rTeoMaAxQcJhyLphtWev",
             "bK90r3y1grqIwojKiNCC1XzVdNVs0GfKYcJhQZuVyI+Vh51+pn6yfr6Hxo/Om86nzrDGuL64srimsJ2nlZuVAA=="
           ],
-          "sources": "41de93196c5186fa2982cd65e5336966152e77a192eca7165b34c46659f7803a"
+          "sources": "e4116421003291f3ad0fee01c0f5671a16576d34eb63c0197e0760fd6afbcc01"
         }
       ]
     },
@@ -211,16 +211,16 @@
       "group": "none",
       "versions": [
         {
-          "version": "1.0.0",
+          "version": "1.0.1",
           "api": 3,
-          "size": 14380,
-          "sha256": "0c3e3728b459bbd9bd4bb441bf9f703927fd9b623e848cac21bf0bf1571ead72",
-          "file": "store/qr/1.0.0.app",
+          "size": 14840,
+          "sha256": "d84671260444ac00879e3f99c75d799696d20c61301a93b429c8a481a83afa1d",
+          "file": "store/qr/1.0.1.app",
           "icon": [
             "QRs0whsmISEmGzQbgV8bwm0bciF4Jng0gXhfwnhtcnJteF94gTR4wiZ4IXIbbRtfQTVeg15eXjU1NUGINMKIJo4hkxuhG4HMG8LaG98h5SblNIHlX8Llbd9y2njMeIGheMKTeI5yiG2IX0GiXoPLXss1ojVBG6HCG5MhjiaINIiBX4jCbYhyjniTeKGBeMzCeNpy323lX+WBNOXCJuUh3xvaG8xBNcuDXsteojWiQYiIg62Ira2IrUHAiIPl",
             "iOWtwK1BiMCDrcCt5YjlQcDAg+XA5eXA5QA="
           ],
-          "sources": "219964ba01bc94a9fa70eb4f5436ab875e3f0538c58e67f9da2ff2e17cd7da9d"
+          "sources": "bab6e4c71ddf7759033e01a42c38b3c20a2f288bd5fe98e8e1b8905b5147ba20"
         }
       ]
     },
@@ -276,16 +276,16 @@
       "group": "games",
       "versions": [
         {
-          "version": "1.0.1",
+          "version": "1.1.0",
           "api": 3,
-          "size": 9224,
-          "sha256": "cff483b68868889c309aef20ce25378e468ad811127fd401544a4a5bb99f3873",
-          "file": "store/snake/1.0.1.app",
+          "size": 29108,
+          "sha256": "b876e0ef1033250a6d1321d408a69cb5a729cde985bcc69077c360711c73adb9",
+          "file": "store/snake/1.1.0.app",
           "icon": [
             "QRa3gaa3wqu3rrSxsbGtgbGjwrGfrpyrmaaZgVqZwkGZL4cedh5dgR5Wwh4+LyxBGloag4gaiExaTMJVTFJPT1JPVoFPXcJPYVJkVWdaZ4GmZ8K/Z9F54orio4HircLixtHXv+mm6YEW6UGLDsiaDqUZsCSwM7BCpU2aWItYfFhxTWZCZjNmJHEZfA6LDkHbHsjkHuok8SrxM/E86kLkSdtJ0knMQsY8xjPGKswk0h7bHkGTHsiOHoshhyWH",
             "KocvizKONpM2mDacMp8vnyqfJZwhmB6THgA="
           ],
-          "sources": "e4d6f2e7a5e894c69c3af304071f5d06ffe3a6a8c76d9908995f6c3a03cc2f71"
+          "sources": "e2df4bf5bea3eae78f505230a36c73472b00deee6e9f16c21c09eda0de926519"
         }
       ]
     }

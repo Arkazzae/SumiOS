@@ -21,16 +21,16 @@ Each version is built once, by `python tools/apps/publish.py`, and kept in `stor
 | App | Version | Interface | SumiOS since |
 | --- | --- | --- | --- |
 | `calculator` | 1.1.0 | 3 | 0.1.0-alpha.3 |
-| `calendar` | 1.0.0 | 3 | 0.1.0-alpha.3 |
-| `clock` | 1.0.1 | 3 | 0.1.0-alpha.3 |
-| `files` | 1.0.1 | 3 | 0.1.0-alpha.3 |
-| `fishing` | 1.0.0 | 3 | 0.1.0-alpha.3 |
+| `calendar` | 1.0.1 | 3 | 0.1.0-alpha.3 |
+| `clock` | 1.0.2 | 3 | 0.1.0-alpha.3 |
+| `files` | 1.0.2 | 3 | 0.1.0-alpha.3 |
+| `fishing` | 1.1.0 | 3 | 0.1.0-alpha.3 |
 | `level` | 1.0.1 | 3 | 0.1.0-alpha.3 |
 | `metronome` | 1.0.0 | 3 | 0.1.0-alpha.3 |
-| `notes` | 1.0.1 | 3 | 0.1.0-alpha.3 |
-| `paint` | 1.0.0 | 3 | 0.1.0-alpha.3 |
-| `qr` | 1.0.0 | 3 | 0.1.0-alpha.3 |
+| `notes` | 1.0.2 | 3 | 0.1.0-alpha.3 |
+| `paint` | 1.0.1 | 3 | 0.1.0-alpha.3 |
+| `qr` | 1.0.1 | 3 | 0.1.0-alpha.3 |
 | `radio` | 1.0.0 | 3 | 0.1.0-alpha.3 |
 | `reader` | 1.0.0 | 3 | 0.1.0-alpha.3 |
-| `snake` | 1.0.1 | 3 | 0.1.0-alpha.3 |
+| `snake` | 1.1.0 | 3 | 0.1.0-alpha.3 |
 <!-- end of versions -->
