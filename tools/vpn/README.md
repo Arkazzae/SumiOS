@@ -35,7 +35,8 @@ when distributing binaries.
 * Use a small test tailnet. Streaming map buffers grow on demand, with a 64 KiB JSON
   limit. A parsed map, TLS and packet buffers must also fit in RAM. Even smaller maps
   can exhaust the heap. Stop streaming audio and disable Bluetooth before testing.
-  Startup checks for 96 KiB plus the radio reserve after Wi-Fi connects.
+  Startup waits up to 25 seconds for 96 KiB plus the 16 KiB radio reserve after
+  Wi-Fi connects. Daily update checks resume after VPN shutdown.
   An unsuccessful initial login or reconnect times out after about five minutes.
   Loss of Wi-Fi stops the session. Connect again after Wi-Fi returns.
 

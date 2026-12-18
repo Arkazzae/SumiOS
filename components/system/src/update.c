@@ -27,6 +27,7 @@
 #include "system/slots.h"
 #include "system/store.h"
 #include "update/update.h"
+#include "vpn/vpn.h"
 
 /* The board updates have to be made for. */
 #define CHANNELS "https://raw.githubusercontent.com/" UPDATE_REPOSITORY "/HEAD/updates/"
@@ -632,7 +633,9 @@ void update_daily(int64_t now)
     taskENTER_CRITICAL(&lock);
     bool due = now >= daily_at;
     taskEXIT_CRITICAL(&lock);
-    if (!due)
+    /* A daily HTTPS check can take 50 KiB just as the VPN gets an address.
+     * Leave the deadline due, so the first online frame after shutdown retries. */
+    if (!due || vpn_busy())
         return;
     /* Set before the job starts, which may set it again. */
     taskENTER_CRITICAL(&lock);

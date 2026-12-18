@@ -18,6 +18,8 @@ void vpn_status(vpn_status_t *out);
 bool vpn_connect(void);
 bool vpn_disconnect(void);
 bool vpn_forget(void);
+/* Includes startup and shutdown, when the node still competes for Wi-Fi memory. */
+bool vpn_busy(void);
 
 /* Reserve the radio for Portal before its server starts, through complete shutdown. */
 bool vpn_portal_hold(bool hold);

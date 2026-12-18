@@ -18,6 +18,14 @@ static portMUX_TYPE lock = portMUX_INITIALIZER_UNLOCKED;
 static vpn_status_t current = {.state = VPN_OFF};
 static bool busy, portal, stop, forget;
 
+bool vpn_busy(void)
+{
+    portENTER_CRITICAL(&lock);
+    bool active = busy;
+    portEXIT_CRITICAL(&lock);
+    return active;
+}
+
 bool vpn_portal_hold(bool hold)
 {
     portENTER_CRITICAL(&lock);
@@ -118,11 +126,20 @@ static vpn_state_t session(void)
             return VPN_NO_WIFI;
         vTaskDelay(pdMS_TO_TICKS(200));
     }
-    if (stopping())
-        return VPN_OFF;
-    /* Four worker stacks (42 KiB), node, queues and registration scratch. */
-    if (!radio_room(96 * 1024))
-        return VPN_NO_MEMORY;
+    /* An HTTPS job begun before Connect may still be releasing its buffers.
+     * Keep the 16 KiB radio reserve above the four stacks (42 KiB), context,
+     * peer cache and queues (~12 KiB), registration scratch (~32 KiB) and TCP. */
+    for (unsigned i = 0; ; ++i) {
+        if (stopping())
+            return VPN_OFF;
+        if (!online())
+            return VPN_NO_WIFI;
+        if (radio_room(96 * 1024))
+            break;
+        if (i >= 125)
+            return VPN_NO_MEMORY;
+        vTaskDelay(pdMS_TO_TICKS(200));
+    }
     const microlink_config_t config = {
         .device_name = "sumios", .enable_derp = true, .enable_stun = true,
         .enable_disco = true, .streaming_map_fetch = true, .max_peers = CONFIG_ML_MAX_PEERS,

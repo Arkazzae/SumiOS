@@ -4,4 +4,5 @@ void vpn_status(vpn_status_t *out) { *out = (vpn_status_t){.state = VPN_UNAVAILA
 bool vpn_connect(void) { return false; }
 bool vpn_disconnect(void) { return false; }
 bool vpn_forget(void) { return false; }
+bool vpn_busy(void) { return false; }
 bool vpn_portal_hold(bool hold) { (void)hold; return true; }
