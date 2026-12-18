@@ -15,12 +15,21 @@ import serial
 ROOT = Path(__file__).resolve().parents[2]
 
 
-def partition(name):
-    """Offset and size of a partition in partitions.csv."""
+def partitions():
+    """Name, offset and size of every partition in partitions.csv."""
+    rows = []
     for line in (ROOT / "partitions.csv").read_text().splitlines():
         cells = [c.strip() for c in line.split(",")]
-        if cells[0] == name:
-            return int(cells[3], 0), int(cells[4], 0)
+        if len(cells) == 5 and not cells[0].startswith("#"):
+            rows.append((cells[0], int(cells[3], 0), int(cells[4], 0)))
+    return rows
+
+
+def partition(name):
+    """Offset and size of a partition in partitions.csv."""
+    for row in partitions():
+        if row[0] == name:
+            return row[1:]
     sys.exit(f"partitions.csv has no `{name}`")
 
 
@@ -60,9 +69,17 @@ def start_next(slot, state=CONFIRMED):
 
 
 def flash(port, out, parts):
-    """Writes `parts`, a dictionary from address to file or bytes. `out` is for temporary files."""
-    args = []
-    for address, part in parts.items():
+    """Writes `parts`, a dictionary from address to file or bytes. `out` is for temporary files.
+    Each part must lie inside one partition and apart from the others, so that a test image that
+    grew too large stops the test instead of overwriting what comes after it."""
+    args, end = [], 0
+    for address, part in sorted(parts.items()):
+        size = len(part) if isinstance(part, bytes) else Path(part).stat().st_size
+        inside = [name for name, at, length in partitions() if at <= address < at + length
+                and address + size <= at + length]
+        if not inside or address < end:
+            sys.exit(f"{size} bytes at {address:#x} do not fit one partition on their own")
+        end = address + size
         if isinstance(part, bytes):
             file = out / f"{address:x}.bin"
             file.write_bytes(part)
