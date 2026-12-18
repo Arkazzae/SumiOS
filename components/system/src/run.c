@@ -11,6 +11,7 @@
 #include "freertos/task.h"
 #include "nvs.h"
 #include "system/apps.h"
+#include "system/screen.h"
 #include "system/services.h"
 #include "system/slots.h"
 #include "values.h"
@@ -44,6 +45,7 @@ static struct {
     volatile uint32_t held;
     bool game;          /* Its time is counted, from run_start to run_end. */
     int64_t started_at; /* In microseconds of esp_timer. */
+    int64_t dark_at;    /* screen_dark_us then: the time the screen is dark is not played. */
     char id[16];
 } run = {.done = true};
 static StaticTask_t tcb;
@@ -141,6 +143,7 @@ run_start_t run_start(int i)
     memcpy(run.id, p->id, sizeof run.id);
     run.game = os_package_group(p) == OS_GROUP_GAMES;
     run.started_at = esp_timer_get_time();
+    run.dark_at = screen_dark_us(run.started_at);
     open_app.check = check();
     run.task =
         xTaskCreateStaticPinnedToCore(runner, "app", STACK, NULL, PRIORITY,
@@ -237,11 +240,14 @@ uint32_t run_played(const char *id)
     return seconds;
 }
 
-/* Once, when the game has closed, so that playing never waits for flash. */
+/* Once, when the game has closed, so that playing never waits for flash. While the screen was
+ * dark nobody played, though the game ran on. */
 static void count_played(void)
 {
     nvs_handle_t store;
-    uint32_t seconds = (uint32_t)((esp_timer_get_time() - run.started_at + 500000) / 1000000);
+    int64_t now = esp_timer_get_time();
+    int64_t played = now - run.started_at - (screen_dark_us(now) - run.dark_at);
+    uint32_t seconds = played > 0 ? (uint32_t)((played + 500000) / 1000000) : 0;
     if (!run.game || !seconds ||
         nvs_open_from_partition("settings", "played", NVS_READWRITE, &store) != ESP_OK)
         return;

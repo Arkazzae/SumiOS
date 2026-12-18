@@ -19,6 +19,9 @@ awake_state_t awake_at(awake_t *a, int64_t now, const awake_facts_t *f, int64_t 
         return AWAKE_DARK;
     int64_t quiet = now - a->since;
     a->state = quiet >= dark ? AWAKE_DARK : quiet >= dim ? AWAKE_DIMMED : AWAKE_LIT;
+    /* When it was due, which a late look does not move. */
+    if (a->state == AWAKE_DARK)
+        a->dark_from = a->since + dark;
     if (f->held > now)
         *next = f->held;
     else if (a->state != AWAKE_DARK && dark != INT64_MAX)
@@ -43,9 +46,16 @@ bool awake_key(awake_t *a, os_key_t key, int64_t now)
 bool awake_touch(awake_t *a, int64_t now)
 {
     bool dark = a->state == AWAKE_DARK;
+    if (dark)
+        a->dark_total += now - a->dark_from;
     a->since = now;
     a->state = AWAKE_LIT;
     return dark;
+}
+
+int64_t awake_dark_us(const awake_t *a, int64_t now)
+{
+    return a->dark_total + (a->state == AWAKE_DARK ? now - a->dark_from : 0);
 }
 
 uint8_t awake_level(awake_state_t state, uint8_t full)

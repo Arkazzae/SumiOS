@@ -1053,6 +1053,11 @@ void screen_key(os_key_t key)
     keyboard_wake();
 }
 
+int64_t screen_dark_us(int64_t now)
+{
+    return awake_dark_us(&awake, now);
+}
+
 void screen_card(void)
 {
     atomic_store(&card_asked, true);

@@ -15,6 +15,7 @@ typedef struct {
     int64_t since;   /* The last key, or when the app in front stopped keeping the screen on. */
     uint8_t state;   /* awake_state_t */
     uint16_t waking; /* The key that lit the screen, until it is released, else 0. */
+    int64_t dark_from, dark_total; /* When it went dark last, and how long it was dark before. */
 } awake_t;
 
 typedef struct {
@@ -33,6 +34,10 @@ bool awake_key(awake_t *a, os_key_t key, int64_t now);
 
 /* Somebody is there without a key, as with G0. Says whether the screen was dark. */
 bool awake_touch(awake_t *a, int64_t now);
+
+/* How long the screen was dark in all, up to `now`. A game is not played meanwhile, though it
+ * runs: the time played leaves it out. A dimmed screen still counts as play. */
+int64_t awake_dark_us(const awake_t *a, int64_t now);
 
 /* The backlight for a state, from `full`, the level of the settings: 0 to 255, as panel_backlight
  * takes it. */

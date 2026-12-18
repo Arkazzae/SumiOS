@@ -192,6 +192,26 @@ static void touch(void)
     CHECK(key(&a, 'a', OS_PRESS, 73 * S));
 }
 
+/* A game whose screen went dark for 60 s, seen 10 s late, then woken by a key. */
+static void dark_time(void)
+{
+    awake_t a = {0};
+    CHECK(key(&a, 'a', OS_PRESS, 1 * S));
+    CHECK_EQ(at(&a, 50 * S, 30 * S, 0, true), AWAKE_DIMMED);
+    CHECK_EQ(awake_dark_us(&a, 50 * S), 0);
+    CHECK_EQ(at(&a, 71 * S, 30 * S, 0, true), AWAKE_DARK);
+    CHECK_EQ(awake_dark_us(&a, 71 * S), 10 * S);
+    CHECK_EQ(at(&a, 100 * S, 30 * S, 0, true), AWAKE_DARK);
+    CHECK_EQ(awake_dark_us(&a, 100 * S), 39 * S);
+    CHECK(!key(&a, 'b', OS_PRESS, 121 * S));
+    CHECK_EQ(awake_dark_us(&a, 121 * S), 60 * S);
+    CHECK_EQ(awake_dark_us(&a, 500 * S), 60 * S);
+    /* Dimmed again, and dark a second time for 5 s. */
+    CHECK_EQ(at(&a, 182 * S, 30 * S, 0, true), AWAKE_DARK);
+    CHECK(awake_touch(&a, 186 * S));
+    CHECK_EQ(awake_dark_us(&a, 200 * S), 65 * S);
+}
+
 static void levels(void)
 {
     /* The ten steps of the settings, as shell_backlight gives them. */
@@ -217,6 +237,7 @@ int main(void)
     dimmed();
     waking();
     touch();
+    dark_time();
     levels();
     TEST_END();
 }
