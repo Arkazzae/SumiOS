@@ -270,6 +270,9 @@ def build(folder, out):
         raise Refused(f"it asks for {memory} bytes of memory, the most is {MEMORY_MAX}")
     if any(not CODE + code <= f < CODE + code_end for f in functions):
         raise Refused(f"{table} has a function outside the code")
+    # The system never copies such a package from the card, see components/system/src/library.c.
+    if any(image[at:at + 4] == struct.pack("<I", MAGIC) for at in range(PAGE, len(image), PAGE)):
+        raise Refused("a later page of it starts like a package")
 
     needs = max((EXPORTS.index(s) + 1 for s in stubs), default=0)
     head = HEADER.pack(MAGIC, FORMAT, HEADER.size, len(image), 0, API, needs, app,
