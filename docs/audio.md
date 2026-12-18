@@ -71,6 +71,19 @@ On the S3, on core 0 at 240 MHz, measured by [`tests/device/player`](../tests/de
 
 Inside the sound task the file at 128 kbit/s takes 552,000 cycles a frame, and 576,000 while another task draws. At 320 kbit/s, just inside the target when alone, it probably goes a little over it there. That was not measured.
 
+Where the cycles of a frame go with one channel, timed stage by stage in a copy of the decoder that gives the same samples:
+
+| Stage | 128 kbit/s | 320 kbit/s | VBR, 48 kHz |
+| --- | --- | --- | --- |
+| DCT | 223,000 | 223,000 | 223,000 |
+| Window | 117,000 | 117,000 | 117,000 |
+| IMDCT | 76,000 | 88,000 | 78,000 |
+| Huffman decoding | 61,000 | 119,000 | 72,000 |
+| Requantising | 19,000 | 60,000 | 33,000 |
+| Side information, scale factors, stereo, alias reduction | 14,000 | 20,000 | 15,000 |
+
+The DCT and the window cost the same whatever the bit rate and are 54 to 67 % of a frame. One DCT of 32 values takes 6,200 cycles, one windowed sample 101.
+
 By the compiler's code, two channels took about 540 instructions per pair at 320 kbit/s: the window 175, the DCT 133, the IMDCT 108 and Huffman decoding about 100, a rough guess. One channel runs the window, the DCT and the IMDCT once instead of twice, about 210 instructions less. Averaging the two spectra adds 7 per pair. Middle/side adds nothing and skips the Huffman decoding of the side channel too. Different blocks in the two channels cost a second IMDCT, about 54, plus 8 to halve the spectra and 12 to add the second channel. That case was not measured on the device.
 
 On the computer it was written on, the stereo test files decode in 7.3 ns per pair at 128 kbit/s, 10.5 at 320 kbit/s and 7.7 for the VBR file, against 13.4, 15.6 and 13.3 with two channels, 32 to 46 % less. The file with different blocks in each channel goes from 13.9 to 10.7.

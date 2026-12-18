@@ -1,5 +1,5 @@
-"""Measures the player on the device without a sound: decoding, late buffers, memory, stacks and
-times, through the app interface.
+"""Measures the player on the device without a sound: decoding and its stages, late buffers, memory,
+stacks and times, through the app interface.
 
 Needs a device with SumiOS in slot A and the ESP-IDF environment:
     python tests/device/player/run.py /dev/ttyACM0            files from the card, 9 minutes

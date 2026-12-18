@@ -537,6 +537,7 @@ One Cardputer ADV, December 2026, ESP-IDF 6.1.1, SPI2 through the GPIO matrix, w
 | 5 to 6 bits (`B0h`, EPF) | `00` adds a zero: white is stored as F8 FC F8. `10` repeats the highest bit: FC FC FC, and greys have no tint. `11` copies the lowest bit of green into red and blue |
 | Full frame of 240 × 136 pixels in 15 transfers | 13.40 ms, 13.06 ms of it data |
 | Waking up | 146 ms from reset to the first picture |
+| Start of the system (`tests/device/start`) | The first picture is sent 474 ms after a restart, with an image of 1.51 MB. The system's first code runs after 304 ms. Until then the bootloader reads and checks the image, 169 ms for each MB of it, measured with images of three sizes. Then 6 ms to `app_main`, 1 ms to start the slots, the apps and the screen, 147 ms until the panel is awake and 16 ms for the picture |
 | Flash | GigaDevice, 8 MB, runs in QIO mode at 80 MHz |
 | App code from its own flash region, mapped at `43000000h` | 1024 pixels take 14,356 cycles, the same code in the system 14,355. With an empty cache 20,222 and 19,861 |
 | Erasing and writing flash while that app runs | It survives. Everything in flash stands still for 43 ms per erased 64 KB, 16 ms per 4 KB, 8 ms per 4 KB written |
@@ -569,6 +570,7 @@ The same device, one 32 GB card (SDHC, FAT32), SPI3 through the GPIO matrix at 2
 | Card, gone while a file is written | With 100 bytes in the file's buffer, the next write fails after 1 ms and `os_close` reports the file as not saved. Simulated by holding chip select high, so a card that answers but stalls was not produced: each command then waits up to 1 s |
 | High speed (CMD6, then 26.7 MHz) | The switch was accepted, but the card's next answer (`SEND_CSD`) came back malformed. After that the card ignored every command, CMD0 included, across restarts of the ESP32, until it was taken out and put back. SumiOS stays at 20 MHz in default mode, the fastest clock the GPIO matrix gives below the 25 MHz limit of that mode |
 | Reading 1 MB, raw sectors | 1.31 MB/s at 20 MHz, three times the same bytes |
+| Raw reads by the size of a call (`tests/device/card`) | 735, 1378, 1566 and 1645 KB/s with 1, 8, 32 and 128 sectors a call: 0.48 ms a call and 0.30 ms a sector, of which 0.21 ms are the sector on the wire. In the driver the check sum of a sector takes 31 µs and the status command after every call 98 µs. Into a buffer that does not start at a multiple of 4 bytes, 32 sectors a call give 729 KB/s |
 | Files, 1 MB in blocks of 512 B, 4 KB, 16 KB | Writing 308, 922, 1247 KB/s. Reading 716, 1350, 1559 KB/s. Every word checked |
 | Open and close a file | 2.3 ms in a folder with one entry, 25 ms in one with 500, which FAT searches from the start |
 | Folder of 500 entries | Listed in 54 ms. Creating them took 37 s, removing them 14 s |

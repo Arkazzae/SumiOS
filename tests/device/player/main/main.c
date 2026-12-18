@@ -17,8 +17,6 @@
 #include "audio/mp3.h"
 #include "board/panel.h"
 #include "board/pins.h"
-#include "sumios/files.h"
-#include "sumios/play.h"
 #include "driver/gpio.h"
 #include "esp_cpu.h"
 #include "esp_heap_caps.h"
@@ -33,6 +31,9 @@
 #include "nvs.h"
 #include "radio/radio.h"
 #include "sdkconfig.h"
+#include "stages.h"
+#include "sumios/files.h"
+#include "sumios/play.h"
 #include "system/play.h"
 #include "system/services.h"
 
@@ -212,9 +213,9 @@ static void bench_task(void *arg)
     vTaskDelete(NULL);
 }
 
-/* Decodes a file from memory on core 0, at `priority`. */
-static void bench(const char *name, const uint8_t *start, const uint8_t *end, int priority,
-                  int rounds)
+/* Decodes a file from memory on core 0, at `priority`. Returns the mean cycles a frame. */
+static uint32_t bench(const char *name, const uint8_t *start, const uint8_t *end, int priority,
+                      int rounds)
 {
     bench_job_t job = {start, (size_t)(end - start), rounds, {0}, xTaskGetCurrentTaskHandle()};
     xTaskCreatePinnedToCore(bench_task, "bench", 4096, &job, priority, NULL, 0);
@@ -228,17 +229,89 @@ static void bench(const char *name, const uint8_t *start, const uint8_t *end, in
          " cycles a frame, worst %" PRIu32 ", %.1f %% of core 0 (budget %" PRIu32 ")",
          rate, h >> 6 & 3, job.result.frames, mean, job.result.worst,
          100.0 * mean * rate / 1152 / (MHZ * 1e6), (uint32_t)(MHZ * 1000000ull * 1152 / rate));
+    return mean;
 }
 
-static void decoding(int priority, int rounds, const char *suffix)
+typedef struct {
+    const uint8_t *data;
+    size_t size;
+    int rounds, wrong;
+    uint32_t compared;
+    stages_t all, huffman;
+    TaskHandle_t done;
+} stages_job_t;
+
+static void stages_task(void *arg)
 {
+    stages_job_t *job = arg;
+    job->wrong = stages_compare(job->data, job->size, &job->compared);
+    stages_time(job->data, job->size, job->rounds, false, &job->all);
+    stages_time(job->data, job->size, job->rounds, true, &job->huffman);
+    xTaskNotifyGive(job->done);
+    vTaskDelete(NULL);
+}
+
+static uint32_t per_frame(uint64_t cycles, const stages_t *s)
+{
+    return s->frames ? (uint32_t)(cycles / s->frames) : 0;
+}
+
+/* The stages of the decoder on a file, like bench, against `decoder`, the mean of mp3_decode. */
+static void stages(const char *name, const uint8_t *start, const uint8_t *end, int priority,
+                   int rounds, uint32_t decoder)
+{
+    stages_job_t job = {.data = start,
+                        .size = (size_t)(end - start),
+                        .rounds = rounds,
+                        .done = xTaskGetCurrentTaskHandle()};
+    xTaskCreatePinnedToCore(stages_task, "stages", 6144, &job, priority, NULL, 0);
+    ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
+    if (!check(job.wrong == 0 && job.all.frames, name,
+               "the copy gives the samples of mp3_decode, %d of %" PRIu32 " frames differ",
+               job.wrong, job.compared))
+        return;
+    uint64_t sum = 0;
+    for (int s = 0; s < STAGES; s++)
+        sum += job.all.spent[s];
+    uint32_t copy = per_frame(job.all.whole, &job.all);
+    info(name,
+         "the copy takes %" PRIu32 " cycles a frame, mp3_decode %" PRIu32
+         " (%+.1f %%); its stages add up to %" PRIu32 ", %.1f %% of it, the rest finds the frame",
+         copy, decoder, 100.0 * copy / decoder - 100, per_frame(sum, &job.all),
+         100.0 * sum / job.all.whole);
+    char line[64];
+    for (int s = 0; s < STAGES; s++) {
+        snprintf(line, sizeof line, "%s, %s", name, stage_names[s]);
+        info(line, "%" PRIu32 " cycles a frame, %.1f %%", per_frame(job.all.spent[s], &job.all),
+             100.0 * job.all.spent[s] / job.all.whole);
+    }
+    uint32_t both = per_frame(job.all.spent[STAGE_HUFFMAN], &job.all);
+    uint32_t alone = per_frame(job.huffman.spent[STAGE_HUFFMAN], &job.huffman);
+    snprintf(line, sizeof line, "%s, Huffman alone", name);
+    info(line, "%" PRIu32 " cycles a frame without requantising, so that takes about %" PRId32,
+         alone, (int32_t)(both - alone));
+}
+
+/* With `split`, the stages of each file follow its whole frames. */
+static void decoding(int priority, int rounds, const char *suffix, bool split)
+{
+    static const struct {
+        const char *name;
+        const uint8_t *start, *end;
+    } files[] = {
+        {"128k 44.1", cbr128_start, cbr128_end},
+        {"320k 44.1", s320_start, s320_end},
+        {"vbr 48", vbr48_start, vbr48_end},
+    };
     char name[48];
-    snprintf(name, sizeof name, "decode 128k 44.1%s", suffix);
-    bench(name, cbr128_start, cbr128_end, priority, rounds);
-    snprintf(name, sizeof name, "decode 320k 44.1%s", suffix);
-    bench(name, s320_start, s320_end, priority, rounds);
-    snprintf(name, sizeof name, "decode vbr 48%s", suffix);
-    bench(name, vbr48_start, vbr48_end, priority, rounds);
+    for (size_t i = 0; i < sizeof files / sizeof *files; i++) {
+        snprintf(name, sizeof name, "decode %s%s", files[i].name, suffix);
+        uint32_t mean = bench(name, files[i].start, files[i].end, priority, rounds);
+        if (split) {
+            snprintf(name, sizeof name, "stages %s", files[i].name);
+            stages(name, files[i].start, files[i].end, priority, rounds, mean);
+        }
+    }
 }
 
 static void player_stats(const char *name, bool reset)
@@ -667,7 +740,7 @@ static void streams(void)
     player_stats("stream 128k 44.1 decode", false);
     /* Above the sound task, so only the radio's own tasks interrupt it. Playing stalls meanwhile.
      */
-    decoding(7, 5, ", Wi-Fi on");
+    decoding(7, 5, ", Wi-Fi on", false);
 
     int64_t start = now_us();
     esp_wifi_disconnect();
@@ -716,7 +789,7 @@ static void run(void *unused)
     memory("start");
     look();
     check(!facts.count, "nothing plays", "no list after the start");
-    decoding(6, 20, ", alone");
+    decoding(6, 20, ", alone", true);
     radio_start(&(radio_config_t){.wifi = true, .keep = true});
     if (STREAMS) {
         if (wait_online())
