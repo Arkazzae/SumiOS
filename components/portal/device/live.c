@@ -56,7 +56,7 @@ static atomic_bool queued;     /* A sending job waits in the server's task. */
 static atomic_int inside;      /* The screen task is in portal_live_group. */
 /* What the hook costs in the screen task, for the log: the longest group and the sum. */
 static atomic_uint hook_max, hook_sum, hook_groups;
-static int64_t reported;
+static int64_t reported, freshened;
 
 /* Only the screen task touches these. */
 static portal_tracker_t tracker;
@@ -224,6 +224,28 @@ static void release(void)
     }
 }
 
+/* A viewer left: the messages it still needed no longer wait for it. Otherwise the next viewer in
+ * its place, which starts at the head, would never clear them, and the ring would stay full. In
+ * the critical section. */
+static void disown(uint8_t bit)
+{
+    uint8_t *ring = portal_block->ring;
+    active &= (uint8_t)~bit;
+    for (uint16_t at = tail; used && at != head;) {
+        uint8_t *e = ring + at;
+        size_t size = e[0] | (size_t)e[1] << 8;
+        if (size == WRAP) {
+            at = 0;
+            continue;
+        }
+        e[2] &= (uint8_t)~bit;
+        at = (uint16_t)(at + total(size));
+    }
+    release();
+}
+
+static void count(void);
+
 static void close_socket(int fd, uint16_t code)
 {
     uint8_t payload[2] = {(uint8_t)(code >> 8), (uint8_t)code};
@@ -271,13 +293,19 @@ static void drain(void *unused)
                 httpd_ws_frame_t frame = {
                     .type = HTTPD_WS_TYPE_BINARY, .payload = e + HEAD, .len = size};
                 sent = httpd_ws_send_frame_async(portal_server, fd, &frame) == ESP_OK;
+                /* Marked used now, as freshen below does every second. */
+                if (sent)
+                    httpd_sess_update_lru_counter(portal_server, fd);
             }
             portENTER_CRITICAL(&ring_lock);
             e[2] &= (uint8_t)~bit;
             viewers[i].read = (uint16_t)(r + total(size));
-            if (!sent)
-                active &= (uint8_t)~bit; /* Gone: its socket closes on its own. */
-            release();
+            if (sent) {
+                release();
+            } else {
+                disown(bit); /* Gone: its socket closes. */
+                count();
+            }
             portEXIT_CRITICAL(&ring_lock);
             if (!sent) {
                 httpd_sess_trigger_close(portal_server, fd);
@@ -287,6 +315,21 @@ static void drain(void *unused)
     }
     if (more)
         portal_poke();
+}
+
+/* Marks the viewers' sockets used now. The server counts only what comes in, and a browser that
+ * watches a still screen sends nothing: it would be the first pushed out by a new connection. */
+static void freshen(void *unused)
+{
+    (void)unused;
+    portENTER_CRITICAL(&ring_lock);
+    int fds[VIEWERS], n = 0;
+    for (int i = 0; i < VIEWERS; i++)
+        if (active >> i & 1)
+            fds[n++] = viewers[i].fd;
+    portEXIT_CRITICAL(&ring_lock);
+    for (int i = 0; i < n; i++)
+        httpd_sess_update_lru_counter(portal_server, fds[i]);
 }
 
 /* --- The portal's task --- */
@@ -303,6 +346,10 @@ void watch_tick(void)
     if (pending && !atomic_exchange(&queued, true) &&
         httpd_queue_work(portal_server, drain, NULL) != ESP_OK)
         atomic_store(&queued, false);
+    if (esp_timer_get_time() - freshened >= 1000 * 1000) {
+        freshened = esp_timer_get_time();
+        httpd_queue_work(portal_server, freshen, NULL);
+    }
     /* Every 10 s while somebody watches: the memory, and what the hook took of the screen task. */
     int64_t now = esp_timer_get_time();
     if (now - reported >= 10 * 1000 * 1000) {
@@ -371,14 +418,12 @@ void watch_remove(int fd)
     portENTER_CRITICAL(&ring_lock);
     for (int i = 0; i < VIEWERS; i++) {
         if ((active >> i & 1) && viewers[i].fd == fd) {
-            active &= (uint8_t)~(1u << i);
+            disown((uint8_t)(1u << i));
             was = true;
         }
     }
-    if (was) {
-        release();
+    if (was)
         count();
-    }
     portEXIT_CRITICAL(&ring_lock);
     if (was)
         ESP_LOGI(TAG, "a viewer left, %u watch, heap %u free, largest block %u", portal_watching,

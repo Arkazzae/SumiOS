@@ -355,6 +355,8 @@ export function createPortal(options = {}) {
     const parts = cardPath(q.get('path')), path = parts && parts.length && await place(parts)
     if (!path) return refuse(req, res, 400, 'path')
     if (reserved(parts)) return refuse(req, res, 403, 'path')
+    // The names uploads write to first are theirs alone.
+    if (isTemporary(parts.at(-1))) return refuse(req, res, 400, 'path')
     const length = req.headers['content-length']
     if (!/^\d+$/.test(length ?? '')) return refuse(req, res, 400, 'bad_request')
     const since = q.get('since')
@@ -409,6 +411,7 @@ export function createPortal(options = {}) {
     const parts = cardPath(q.get('path')), path = parts && parts.length && await place(parts)
     if (!path) return fail(res, 400, 'path')
     if (reserved(parts)) return fail(res, 403, 'path')
+    if (isTemporary(parts.at(-1))) return fail(res, 400, 'path')
     if (await kind(path)) return fail(res, 409, 'exists')
     if (await kind(dirname(path)) !== 'dir') return fail(res, 404, 'missing')
     await mkdir(path)
@@ -420,6 +423,7 @@ export function createPortal(options = {}) {
     const a = from && from.length && await place(from), b = to && to.length && await place(to)
     if (!a || !b) return fail(res, 400, 'path')
     if (reserved(from) || reserved(to)) return fail(res, 403, 'path')
+    if (isTemporary(to.at(-1))) return fail(res, 400, 'path')
     if (!await kind(a)) return fail(res, 404, 'missing')
     if (to.length > from.length && from.every((p, i) => p === to[i])) return fail(res, 400, 'path')
     // A change of case only is a rename, though the card would call the target taken.

@@ -37,7 +37,8 @@ static esp_err_t failed(httpd_req_t *req, FRESULT r)
     case FR_TOO_MANY_OPEN_FILES:
         return http_error(req, "409 Conflict", "busy");
     case FR_INVALID_NAME:
-        return http_error(req, "400 Bad Request", "path"); /* Such as a : in a name. */
+    case FR_INVALID_DRIVE: /* A : in a name reads as a drive. */
+        return http_error(req, "400 Bad Request", "path");
     case FR_DISK_ERR:
     case FR_NOT_READY:
     case FR_INVALID_OBJECT:
@@ -48,14 +49,6 @@ static esp_err_t failed(httpd_req_t *req, FRESULT r)
         ESP_LOGW(TAG, "the card answered %d", (int)r);
         return http_error(req, "500 Internal Server Error", "internal");
     }
-}
-
-/* A refusal of a body that has not been read: answered, then the connection closes, so the server
- * does not read megabytes only to throw them away. */
-static esp_err_t refuse(esp_err_t answered)
-{
-    (void)answered;
-    return ESP_FAIL;
 }
 
 /* A date and time as FAT keeps them, in seconds since 1970 on the same wall clock, 0 for the year
@@ -71,10 +64,21 @@ static uint32_t fat_seconds(uint16_t date, uint16_t time)
            (time & 31) * 2u;
 }
 
+/* A name of the form an upload writes to first: .portal-, 12 hex digits, .part. */
 static bool temporary(const char *name)
 {
-    return strlen(name) == TEMPORARY - 1 && !strncmp(name, ".portal-", 8) &&
-           !strcmp(name + 20, ".part");
+    if (strlen(name) != TEMPORARY - 1 || strncmp(name, ".portal-", 8) || strcmp(name + 20, ".part"))
+        return false;
+    for (int i = 8; i < 20; i++)
+        if (!strchr("0123456789abcdef", name[i]) || !name[i])
+            return false;
+    return true;
+}
+
+/* Such names belong to uploads, so nothing else may take one. */
+static bool temporary_path(const char *path)
+{
+    return temporary(strrchr(path, '/') + 1);
 }
 
 /* A path parameter that passed the rules of section 4, or an answer. */
@@ -204,11 +208,15 @@ esp_err_t web_files(httpd_req_t *req, const char *q, size_t qs)
     /* Entries from the front of the work buffer, pointers to them from its back. A folder with
      * more than fits is listed as far as it fits. */
     uint8_t *front = b->work, *back = b->work + WORK_SIZE;
-    int count = 0, stale = 0;
+    int count = 0;
     bool cut = false;
     while ((r = f_readdir(&b->dir, &info)) == FR_OK && info.fname[0]) {
+        /* The server answers one request at a time, so no upload runs now: such a file was left by
+         * a power cut during an upload, or by a rename that failed after the old file was gone, when
+         * it is the only copy. So it is hidden, as the contract's mock hides it, but never deleted. */
         if (temporary(info.fname)) {
-            stale++;
+            ESP_LOGW(TAG, "%s/%s was left by an upload, %u bytes", path[1] ? path : "", info.fname,
+                     (unsigned)info.fsize);
             continue;
         }
         size_t length = strlen(info.fname), need = (sizeof(listed_t) + length + 1 + 3) & ~3u;
@@ -226,17 +234,6 @@ esp_err_t web_files(httpd_req_t *req, const char *q, size_t qs)
         count++;
     }
     f_closedir(&b->dir);
-    /* A temporary file is left only by an upload that was cut: none runs now, since the server
-     * takes one request at a time. */
-    if (stale && f_opendir(&b->dir, path) == FR_OK) {
-        char gone[PATH_SIZE + TEMPORARY];
-        while (f_readdir(&b->dir, &info) == FR_OK && info.fname[0])
-            if (temporary(info.fname) &&
-                snprintf(gone, sizeof gone, "%s/%s", path[1] ? path : "", info.fname) <
-                    (int)sizeof gone)
-                f_unlink(gone);
-        f_closedir(&b->dir);
-    }
     DWORD clusters = 0;
     FATFS *fs;
     uint64_t free = 0, total = 0;
@@ -456,20 +453,22 @@ esp_err_t web_put(httpd_req_t *req, const char *q, size_t qs)
     char path[PATH_SIZE], since_text[16];
     esp_err_t answered;
     if (!path_of(req, q, qs, "path", path, &answered))
-        return refuse(answered);
+        return answered;
     if (!path[1])
-        return refuse(http_error(req, "400 Bad Request", "path"));
+        return http_error(req, "400 Bad Request", "path");
     if (portal_path_owned(path, strlen(path)))
-        return refuse(http_error(req, "403 Forbidden", "path"));
+        return http_error(req, "403 Forbidden", "path");
+    if (temporary_path(path))
+        return http_error(req, "400 Bad Request", "path");
     if (!httpd_req_get_hdr_value_len(req, "Content-Length"))
-        return refuse(http_error(req, "400 Bad Request", "bad_request"));
+        return http_error(req, "400 Bad Request", "bad_request");
     size_t n;
     uint64_t since = 0;
     portal_query_t s = portal_query(q, qs, "since", since_text, sizeof since_text, &n);
     if (s == PORTAL_QUERY_BAD || (s == PORTAL_QUERY_OK && !digits(since_text, &since)))
-        return refuse(http_error(req, "400 Bad Request", "bad_request"));
+        return http_error(req, "400 Bad Request", "bad_request");
     if (!enter(req, &answered))
-        return refuse(answered);
+        return answered;
     block_t *b = portal_block;
     bool exists;
     bool go = prepare(req, path, s == PORTAL_QUERY_OK, since, &exists, &answered);
@@ -486,15 +485,17 @@ esp_err_t web_put(httpd_req_t *req, const char *q, size_t qs)
     }
     leave();
     if (!go)
-        return refuse(answered);
+        return answered;
     if (r != FR_OK)
-        return refuse(failed(req, r));
+        return failed(req, r);
 
     /* The body, piece by piece: never a whole file in memory. */
     size_t left = req->content_len;
     int timeouts = 0;
     while (left && r == FR_OK) {
-        int got = httpd_req_recv(req, (char *)b->work, left < PIECE ? left : PIECE);
+        int got = http_recv(req, (char *)b->work, left < PIECE ? left : PIECE);
+        /* The session was checked before the body, so a weak network may stall a paired client for
+         * a moment: three waits of 3 s before the upload is given up. */
         if (got == HTTPD_SOCK_ERR_TIMEOUT && ++timeouts < 3)
             continue;
         if (got <= 0)
@@ -512,20 +513,27 @@ esp_err_t web_put(httpd_req_t *req, const char *q, size_t qs)
         left -= (size_t)got;
     }
     if (!portal_port.card_enter())
-        return refuse(http_error(req, "503 Service Unavailable", "card"));
+        return http_error(req, "503 Service Unavailable", "card");
     FRESULT closing = f_close(&b->file);
+    bool unlinked = false;
     if (r == FR_OK && !left && closing == FR_OK) {
         /* FAT cannot rename over a file, so the old one goes just before. */
-        if (exists)
-            r = f_unlink(path);
+        if (exists && (r = f_unlink(path)) == FR_OK)
+            unlinked = true;
         if (r == FR_OK)
             r = f_rename(part, path);
     }
     FILINFO info;
     bool done = r == FR_OK && !left && closing == FR_OK && f_stat(path, &info) == FR_OK;
-    if (!done)
+    /* With the old file gone, the temporary one is the only copy: it stays. */
+    bool kept = !done && unlinked && f_stat(path, &info) != FR_OK;
+    if (!done && !kept)
         f_unlink(part);
     leave();
+    if (kept) {
+        ESP_LOGE(TAG, "%s could not take the place of %s, which is gone: kept as it is", part, path);
+        return http_error(req, "500 Internal Server Error", "internal");
+    }
     if (done) {
         ESP_LOGI(TAG, "wrote %s, %u bytes", path, (unsigned)req->content_len);
         return answer_entry(req, path, &info);
@@ -533,8 +541,8 @@ esp_err_t web_put(httpd_req_t *req, const char *q, size_t qs)
     if (left && r == FR_OK)
         return ESP_FAIL; /* The transfer was cut: the old file stays. */
     if (r == FR_DENIED)
-        return refuse(http_error(req, "413 Payload Too Large", "full"));
-    return refuse(failed(req, r != FR_OK ? r : closing));
+        return http_error(req, "413 Payload Too Large", "full");
+    return failed(req, r != FR_OK ? r : closing);
 }
 
 /* --- Removing, making and moving --- */
@@ -572,6 +580,8 @@ esp_err_t web_folder(httpd_req_t *req, const char *q, size_t qs)
         return http_error(req, "400 Bad Request", "path");
     if (portal_path_owned(path, strlen(path)))
         return http_error(req, "403 Forbidden", "path");
+    if (temporary_path(path))
+        return http_error(req, "400 Bad Request", "path");
     if (!enter(req, &answered))
         return answered;
     FILINFO info;
@@ -600,6 +610,8 @@ esp_err_t web_move(httpd_req_t *req, const char *q, size_t qs)
         return http_error(req, "400 Bad Request", "path");
     if (portal_path_owned(from, strlen(from)) || portal_path_owned(to, strlen(to)))
         return http_error(req, "403 Forbidden", "path");
+    if (temporary_path(to))
+        return http_error(req, "400 Bad Request", "path");
     if (!enter(req, &answered))
         return answered;
     FILINFO info;

@@ -342,11 +342,13 @@ void draw_editor(const shell_t *sh, gfx_surface_t *s)
         ui_portal_t v = {.status = bar, .title = say(sh, TEXT_PORTAL)};
         if (p->state == LINK_PORTAL_ON) {
             v.code = code_text(code, (uint32_t)atoi(p->code));
-            v.addresses[0] = portal_address(p, address);
+            /* The name first, when it is held: it is easier to type than the address. */
+            int i = 0;
             if (p->host[0]) {
                 snprintf(host, sizeof host, "http://%s", p->host);
-                v.addresses[1] = host;
+                v.addresses[i++] = host;
             }
+            v.addresses[i] = portal_address(p, address);
             v.note = say(sh, TEXT_PORTAL_HOME);
         } else if (p->state == LINK_PORTAL_FAILED) {
             v.line = say(sh, portal_why(p));

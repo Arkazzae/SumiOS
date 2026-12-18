@@ -600,7 +600,8 @@ static void tell_portal(uint8_t battery)
 }
 
 /* Columns the browsers of the portal miss are sent again: the app's between its calls, the
- * shell's by drawing all of it once more. Asked again later when it cannot be now. */
+ * shell's by drawing all of it once more. The portal keeps those columns in its `stale` mask until
+ * they are sent, so a request skipped here comes again later. */
 static void resend(void)
 {
     int x0, x1;

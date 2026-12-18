@@ -59,7 +59,7 @@ typedef struct {
     ui_status_t status;
     const char *title;
     const char *code;          /* Digits and spaces, or NULL while there is none. */
-    const char *addresses[2];  /* Such as http://192.168.1.23 and http://sumi.local, or NULL. */
+    const char *addresses[2];  /* Such as http://sumi.local and http://192.168.1.23, or NULL. */
     const char *note;          /* A quieter line at the bottom, or NULL. */
     const char *line;          /* Instead of the code and the addresses, such as a reason. */
     bool alert;                /* The line is white. */

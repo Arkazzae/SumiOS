@@ -416,6 +416,17 @@ describe('files', () => {
     for (const r of refused) assert.deepEqual([r.status, r.json], [403, { error: 'path' }])
   })
 
+  test('the names of unfinished uploads cannot be taken', async () => {
+    const name = '.portal-0123456789ab.part'
+    const refused = [
+      await put(`/${name}`, 'x'),
+      await call('POST', `/api/folder?path=/${name}`, { token }),
+      await call('POST', `/api/move?from=/m2.txt&to=/${name}`, { token }),
+    ]
+    for (const r of refused) assert.deepEqual([r.status, r.json], [400, { error: 'path' }])
+    assert.equal((await put('/.portal-0123456789ag.part', 'x')).status, 200)
+  })
+
   test('a link that leads off the card is refused', async () => {
     symlinkSync(tmpdir(), join(card, 'out'))
     assert.equal((await files('/out')).json.error, 'path')

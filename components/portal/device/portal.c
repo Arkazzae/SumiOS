@@ -58,6 +58,11 @@ static TaskHandle_t task;
 static atomic_bool stop_asked;
 static portMUX_TYPE lock = portMUX_INITIALIZER_UNLOCKED;
 static portal_facts_t facts;
+/* The code the screen shows, under `lock`. A pairing draws the next one in the server's task while
+ * another task copies the facts; hashing cannot run in a critical section, so the server copies the
+ * new code here under the lock instead of drawing it there. */
+static char code[sizeof facts.code];
+static atomic_bool hash_broke;
 
 /* What the screen told, under `lock`. */
 static struct {
@@ -90,8 +95,8 @@ static void set_facts(uint8_t state, uint8_t why, uint32_t address)
     facts.state = state;
     facts.why = why;
     facts.address = address;
-    if (portal_block && state == PORTAL_ON)
-        memcpy(facts.code, portal_block->auth.code, sizeof facts.code);
+    if (state == PORTAL_ON)
+        memcpy(facts.code, code, sizeof facts.code);
     else
         facts.code[0] = 0;
     if (state != PORTAL_ON)
@@ -105,8 +110,9 @@ static void set_facts(uint8_t state, uint8_t why, uint32_t address)
 void portal_code_changed(void)
 {
     portENTER_CRITICAL(&lock);
+    memcpy(code, portal_block->auth.code, sizeof code);
     if (facts.state == PORTAL_ON) {
-        memcpy(facts.code, portal_block->auth.code, sizeof facts.code);
+        memcpy(facts.code, code, sizeof facts.code);
         facts.version++;
     }
     portEXIT_CRITICAL(&lock);
@@ -251,8 +257,18 @@ static void io_random(void *context, void *out, size_t size)
 static void io_sha256(void *context, const void *data, size_t size, uint8_t digest[32])
 {
     (void)context;
-    size_t length;
-    psa_hash_compute(PSA_ALG_SHA_256, data, size, digest, 32, &length);
+    size_t length = 0;
+    if (psa_hash_compute(PSA_ALG_SHA_256, data, size, digest, 32, &length) == PSA_SUCCESS &&
+        length == 32)
+        return;
+    memset(digest, 0, 32);
+    atomic_store(&hash_broke, true);
+    ESP_LOGE(TAG, "a hash failed");
+}
+
+bool portal_hash_failed(void)
+{
+    return atomic_exchange(&hash_broke, false);
 }
 
 static const portal_io_t io = {NULL, io_random, io_sha256};
@@ -423,6 +439,7 @@ void portal_switch(bool on)
         return;
     }
     load(portal_block);
+    memcpy(code, portal_block->auth.code, sizeof code); /* No other task reads it yet. */
     watch_start();
     atomic_store(&stop_asked, false);
     if (!http_start() ||

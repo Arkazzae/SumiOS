@@ -65,6 +65,8 @@ size_t portal_status_json(char *out, size_t size);
 
 /* A pairing drew a new code: the screen shows it. */
 void portal_code_changed(void);
+/* Whether a hash failed since the last call, which clears it. A failed hash matches no session. */
+bool portal_hash_failed(void);
 /* Wakes the portal's task without waiting, from any task. */
 void portal_poke(void);
 
@@ -79,6 +81,9 @@ esp_err_t http_json(httpd_req_t *req, const char *status, const char *json, size
 esp_err_t http_error(httpd_req_t *req, const char *status, const char *word);
 /* The common headers of section 7, on any answer. */
 void http_headers(httpd_req_t *req);
+/* A piece of the body, as httpd_req_recv, counted so that an answer knows whether all was read.
+ * A wait longer than the server's timeout is a failure: no client holds the server's task. */
+int http_recv(httpd_req_t *req, void *out, size_t size);
 
 /* --- card.c: section 4. Each answers the request. --- */
 

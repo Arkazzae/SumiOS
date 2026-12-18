@@ -10,6 +10,7 @@
 
 #include "device.h"
 #include "esp_log.h"
+#include "esp_timer.h"
 #include "lwip/inet.h"
 #include "lwip/sockets.h"
 #include "portal/json.h"
@@ -25,6 +26,7 @@ enum {
     JSON_MAX = 1024,   /* Bodies of JSON requests, as section 1 says. */
     KEY_MAX = 128,     /* A key event from the browser. */
     CLOSE_TRY_AGAIN = 1013,
+    WAIT_S = 3, /* The longest wait for the next piece of a request, and for a small body. */
 };
 
 static const char TAG[] = "portal";
@@ -32,6 +34,10 @@ static const char TAG[] = "portal";
 httpd_handle_t portal_server;
 
 /* --- Answers --- */
+
+/* Whether the answer sent says yes, so that a small body left unread is read rather than the
+ * connection closed. */
+static bool agreed;
 
 /* A cookie sent again on the first answer of a day, as section 2 says. Empty when none. One
  * request at a time, so it can live here until the answer is sent. */
@@ -54,6 +60,7 @@ void http_headers(httpd_req_t *req)
 
 esp_err_t http_json(httpd_req_t *req, const char *status, const char *json, size_t size)
 {
+    agreed = status[0] == '2';
     httpd_resp_set_status(req, status);
     httpd_resp_set_type(req, JSON_TYPE);
     httpd_resp_set_hdr(req, "Cache-Control", "no-store");
@@ -74,10 +81,22 @@ static esp_err_t not_found(httpd_req_t *req)
     httpd_resp_set_status(req, "404 Not Found");
     httpd_resp_set_type(req, "text/html; charset=utf-8");
     http_headers(req);
-    return httpd_resp_send(req, page, sizeof page - 1);
+    return httpd_resp_send(req, req->method == HTTP_HEAD ? NULL : page,
+                           req->method == HTTP_HEAD ? 0 : (ssize_t)sizeof page - 1);
 }
 
 /* --- Requests --- */
+
+/* Bytes of the body read so far, for the request being answered. */
+static size_t taken;
+
+int http_recv(httpd_req_t *req, void *out, size_t size)
+{
+    int n = httpd_req_recv(req, out, size);
+    if (n > 0)
+        taken += (size_t)n;
+    return n;
+}
 
 /* A header into `out` with a zero, and its length; -1 when it is missing or does not fit. */
 static int header(httpd_req_t *req, const char *name, char *out, size_t size)
@@ -129,6 +148,12 @@ static bool check(httpd_req_t *req, ask_t *a, bool upgrade, esp_err_t *answered)
     }
     a->method = method_of(req->method);
     a->route = portal_route(a->method, req->uri, strlen(req->uri));
+    /* HEAD is GET without the body, for the files of the web only: the API answers it 405. */
+    if (req->method == HTTP_HEAD) {
+        portal_route_t get = portal_route(PORTAL_GET, req->uri, strlen(req->uri));
+        if (get.handler == PORTAL_STATIC)
+            a->route = get, a->method = PORTAL_GET;
+    }
     bool bearer = header(req, "Authorization", value, value_size) >= 0 &&
                   portal_bearer(value, strlen(value), a->token);
     int origin_size = header(req, "Origin", origin, sizeof origin);
@@ -161,7 +186,10 @@ static bool check(httpd_req_t *req, ask_t *a, bool upgrade, esp_err_t *answered)
         uint16_t day = portal_day(), before[PORTAL_SESSIONS];
         for (int i = 0; i < PORTAL_SESSIONS; i++)
             before[i] = auth->sessions[i].used;
+        portal_hash_failed();
         a->session = portal_auth_find(auth, a->token, PORTAL_TOKEN_HEX, day);
+        if (portal_hash_failed())
+            a->session = -1;
         /* The first answer of a day to a cookie sends it again, so it lasts 90 days from its last
          * use. Without a clock (day 0) there are no days to count. */
         if (a->session >= 0 && cookie_token && day && before[a->session] != day)
@@ -256,21 +284,25 @@ static esp_err_t wait_answer(httpd_req_t *req, uint32_t wait)
     return http_json(req, "429 Too Many Requests", json, portal_json_end(&w));
 }
 
+/* The rest of a small body into the work buffer, all of it within about WAIT_S, so a client that
+ * sends a byte at a time cannot hold the server's task. */
+static bool read_rest(httpd_req_t *req)
+{
+    int64_t until = esp_timer_get_time() + WAIT_S * 1000000LL;
+    while (taken < req->content_len) {
+        if (req->content_len > JSON_MAX || esp_timer_get_time() > until)
+            return false;
+        size_t at = taken;
+        if (http_recv(req, (char *)portal_block->work + at, req->content_len - at) <= 0)
+            return false;
+    }
+    return true;
+}
+
 /* The whole body of a JSON request into the work buffer, or -1. */
 static int body(httpd_req_t *req)
 {
-    size_t size = req->content_len;
-    if (size > JSON_MAX)
-        return -1;
-    for (size_t at = 0; at < size;) {
-        int n = httpd_req_recv(req, (char *)portal_block->work + at, size - at);
-        if (n == HTTPD_SOCK_ERR_TIMEOUT)
-            continue;
-        if (n <= 0)
-            return -1;
-        at += (size_t)n;
-    }
-    return (int)size;
+    return read_rest(req) ? (int)req->content_len : -1;
 }
 
 static esp_err_t pair(httpd_req_t *req)
@@ -292,6 +324,7 @@ static esp_err_t pair(httpd_req_t *req)
     }
     char agent[AGENT_MAX], token[PORTAL_TOKEN_HEX + 1];
     int agent_size = header(req, "User-Agent", agent, sizeof agent);
+    portal_hash_failed();
     portal_pair_t r = portal_auth_pair(auth, address, code, code_size, now, portal_day(), agent,
                                        agent_size < 0 ? 0 : (size_t)agent_size, token, &wait);
     if (r == PORTAL_LOCKED)
@@ -304,9 +337,13 @@ static esp_err_t pair(httpd_req_t *req)
     }
     /* A ninth pairing took the place of the session used longest ago: its sockets close. */
     int session = portal_auth_find(auth, token, PORTAL_TOKEN_HEX, portal_day());
-    watch_close(session, 1008);
     portal_store();
     portal_code_changed();
+    /* A failed hash made a session no token opens. Without a session, -1 would close every
+     * viewer. */
+    if (portal_hash_failed() || session < 0)
+        return http_error(req, "500 Internal Server Error", "internal");
+    watch_close(session, 1008);
     ESP_LOGI(TAG, "%s paired", auth->sessions[session].name);
     snprintf(cookie, sizeof cookie, "sumi=%s; HttpOnly; SameSite=Strict; Path=/; Max-Age=7776000",
              token);
@@ -330,10 +367,26 @@ static esp_err_t logout(httpd_req_t *req, const ask_t *a, bool all)
 
 /* --- Every request but the sockets --- */
 
+static esp_err_t route(httpd_req_t *req);
+
+/* A refusal that left part of a body unread closes the connection after it, as section 1 says.
+ * Otherwise the server would read the rest only to throw it away, 32 bytes at a time, and a client
+ * that sends it slowly would hold the server's task. A yes keeps the connection when the rest is a
+ * small body, such as the {} of a logout, that comes in time. */
 static esp_err_t answer(httpd_req_t *req)
 {
     if (!portal_block)
         return ESP_FAIL;
+    taken = 0;
+    agreed = false;
+    esp_err_t r = route(req);
+    if (taken < req->content_len && !(r == ESP_OK && agreed && read_rest(req)))
+        return ESP_FAIL;
+    return r;
+}
+
+static esp_err_t route(httpd_req_t *req)
+{
     ask_t a;
     esp_err_t answered = ESP_OK;
     if (!check(req, &a, false, &answered))
@@ -372,10 +425,8 @@ static esp_err_t answer(httpd_req_t *req)
     case PORTAL_DEV:
         return http_json(req, "200 OK", "{\"on\":false}", 12);
     case PORTAL_DEV_SYSTEM:
-        /* Dev mode is not built yet, so it is always off. The refusal comes before the body,
-         * and the connection then closes instead of reading a system image to throw away. */
-        http_error(req, "403 Forbidden", "dev_off");
-        return ESP_FAIL;
+        /* Dev mode is not built yet, so it is always off. The body is not read. */
+        return http_error(req, "403 Forbidden", "dev_off");
     default:
         return http_error(req, "405 Method Not Allowed", "bad_request");
     }
@@ -484,7 +535,8 @@ bool http_start(void)
     c.max_uri_handlers = 9;
     /* The headers of section 7, the cache, the tag or the encoding, a cookie and a download. */
     c.max_resp_headers = 10;
-    c.recv_wait_timeout = 10;
+    /* The longest wait for the next piece of a request, as section 1 says. */
+    c.recv_wait_timeout = WAIT_S;
     c.send_wait_timeout = 5;
     c.uri_match_fn = match;
     c.close_fn = closed;
