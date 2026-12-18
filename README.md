@@ -83,4 +83,4 @@ Want to help? [Start here](CONTRIBUTING.md).
 
 ## Licence
 
-[MIT](LICENSE). If you publish your own version, please give it its own name. The interface is set in [Inter](https://rsms.me/inter/) by Rasmus Andersson, the terminal in [Atkinson Hyperlegible Mono](https://www.brailleinstitute.org/freefont/) by the Braille Institute, both under the SIL Open Font License. No connection with M5Stack.
+[MIT](LICENSE). If you publish your own version, please give it its own name. The interface is set in [Inter](https://rsms.me/inter/) by Rasmus Andersson, the terminal in [Atkinson Hyperlegible Mono](https://www.brailleinstitute.org/freefont/) by the Braille Institute, both under the SIL Open Font License. The program the motion sensor needs at start is Bosch Sensortec's, under BSD-3-Clause, and the system is built on [ESP-IDF](https://github.com/espressif/esp-idf), under Apache 2.0. Each release lists every licence it holds. No connection with M5Stack.

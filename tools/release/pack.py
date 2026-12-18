@@ -9,6 +9,7 @@ devices; tools/release/sign.py signs it.
 import argparse
 import hashlib
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -104,6 +105,40 @@ def full_image(path):
             sys.exit(f"the full image does not hold {name.name} at {at:#x}")
 
 
+LICENCE_FILE = re.compile(r"(licen[cs]e|copying)([._-].*)?", re.I)
+NOT_SHIPPED = {"test", "tests", "test_apps", "host_test", "examples", "docs", "doc"}
+
+
+def licences(path, version):
+    """Every licence the files of a release come under, in one text: SumiOS, the parts in
+    LICENSES/, and ESP-IDF with the licence files of each component the build used. A component
+    takes its own as found near its top, so the list follows ESP-IDF without being kept by hand."""
+    idf = Path(os.environ["IDF_PATH"]).resolve()
+    parts = [("SumiOS", ROOT, ROOT / "LICENSE")]
+    parts += [(p.stem, ROOT, p) for p in sorted((ROOT / "LICENSES").iterdir())]
+    parts += [("ESP-IDF", idf, idf / "LICENSE"),
+              ("ESP-IDF, its parts from others", idf, idf / "docs" / "en" / "COPYRIGHT.rst")]
+    built = json.loads((BUILD / "project_description.json").read_text())
+    for name in sorted(n for n in built["build_components"] if n):
+        top = Path(built["build_component_info"][name]["dir"]).resolve()
+        if idf not in top.parents:
+            continue
+        for folder, inner, files in os.walk(top):
+            depth = len(Path(folder).relative_to(top).parts)
+            inner[:] = [] if depth >= 3 else sorted(d for d in inner if d not in NOT_SHIPPED)
+            parts += [(name, idf, Path(folder, f)) for f in sorted(files) if
+                      LICENCE_FILE.fullmatch(f)]
+    if not any(base == idf and file.relative_to(idf).parts[0] == "components"
+               for _, base, file in parts):
+        sys.exit("no licence file was found in the components of ESP-IDF")
+    text = [f"SumiOS {version}: the licences of everything in its files.\n"]
+    for title, base, file in parts:
+        rule = "=" * 100
+        text.append(f"\n{rule}\n{title}: {file.relative_to(base)}\n{rule}\n\n")
+        text.append(file.read_text(errors="replace").rstrip() + "\n")
+    path.write_text("".join(text))
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--tag", help="the tag this release is made from")
@@ -132,6 +167,7 @@ def main():
     for kind in ("bin", "elf"):
         shutil.copyfile(BUILD / f"sumios.{kind}", OUT / f"sumios-{version}.{kind}")
     (OUT / "system.json").write_text(description(version, image, section))
+    licences(OUT / f"sumios-{version}-licences.txt", version)
     sums = [f"{hashlib.sha256(p.read_bytes()).hexdigest()}  {p.name}\n" for p in sorted(OUT.iterdir())]
     (OUT / "SHA256SUMS").write_text("".join(sums))
     install = (ROOT / "tools" / "release" / "install.md").read_text().replace("{version}", version)

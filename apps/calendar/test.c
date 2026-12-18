@@ -1759,7 +1759,8 @@ static void one_change(uint32_t seed, tally_t *tally)
         if (how == 1)
             c->colour = (uint8_t)((c->colour + 1) % COLOURS);
         if (how == 2)
-            snprintf(c->line, sizeof c->line, "jutro 7:15 %s", c->title);
+            snprintf(c->line, sizeof c->line, "jutro 7:15 %.*s",
+                     (int)(sizeof c->line - sizeof "jutro 7:15 "), c->title);
         parse(c);
         nothing = !changes(c);
     }
