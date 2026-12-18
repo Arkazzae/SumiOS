@@ -368,7 +368,9 @@ static void group(void)
         press(&sh, OS_KEY_RIGHT, 0);
     games_moment("games-card", &sh);
     snake_on_card = false;
+    CHECK_EQ(shell_wants(&sh), SHELL_COVER_BYTES / 2);
     press(&sh, OS_KEY_ESC, 0);
+    CHECK_EQ(shell_wants(&sh), 0); /* The memory of the covers goes with the screen. */
     press(&sh, OS_KEY_ESC, 0);
 
     list = more_games;
