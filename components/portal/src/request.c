@@ -94,11 +94,11 @@ static bool same_folded(const char *a, size_t size, const char *b)
     return true;
 }
 
-bool portal_host_ok(const char *host, size_t host_size, uint32_t address)
+bool portal_host_ok_named(const char *host, size_t host_size, uint32_t address, const char *name)
 {
     if (!host)
         return false;
-    if (same_folded(host, host_size, "sumi.local"))
+    if (name && *name && same_folded(host, host_size, name))
         return true;
     /* The address as a.b.c.d is written once and compared byte for byte, so leading zeros, other
      * ports and any other spelling of it do not pass. */
@@ -110,6 +110,11 @@ bool portal_host_ok(const char *host, size_t host_size, uint32_t address)
         return true;
     memcpy(ip + n, ":80", 4);
     return same(host, host_size, ip);
+}
+
+bool portal_host_ok(const char *host, size_t host_size, uint32_t address)
+{
+    return portal_host_ok_named(host, host_size, address, "sumi.local");
 }
 
 bool portal_origin_ok(portal_method_t method, bool websocket, const char *origin,

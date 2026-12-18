@@ -21,40 +21,18 @@
 #include "lwip/inet.h"
 #include "nvs.h"
 #include "portal/json.h"
-#include "psa/crypto.h"
-
-/* The mDNS responder comes from a branch of its own (portal-mdns). Until it is merged, the portal
- * answers at its address only and these do nothing. */
-#if __has_include("portal/mdns_device.h")
 #include "portal/mdns_device.h"
-#define MDNS 1
-#else
-#define MDNS 0
-static bool portal_mdns_start(uint32_t address)
-{
-    (void)address;
-    return false;
-}
-static void portal_mdns_address(uint32_t address)
-{
-    (void)address;
-}
-static void portal_mdns_stop(void)
-{
-}
-#endif
+#include "psa/crypto.h"
 
 /* The name it holds on the network, such as sumi.local, or empty while it probes or has none. */
 void portal_host_name(char out[PORTAL_HOST_MAX + 1])
 {
     out[0] = 0;
-#if MDNS
     char name[PORTAL_MDNS_NAME_MAX + 1];
     portal_mdns_name(name);
     /* sumi-9.local is the longest name it takes; a longer one is not shown at all. */
     if (strlen(name) <= PORTAL_HOST_MAX)
         memcpy(out, name, strlen(name) + 1);
-#endif
 }
 
 #define FIRST_DAY   1767225600LL /* Before 1 January 2026 the clock has not been set. */
@@ -334,8 +312,7 @@ static void heap(const char *when)
 /* Gives back everything the start took, in the reverse order. `why` < 0: turned off by hand. */
 static void stop(int why)
 {
-    if (facts.address)
-        portal_mdns_stop();
+    portal_mdns_stop(); /* Does nothing when the responder never started. */
     watch_going();
     http_stop();
     watch_stop();

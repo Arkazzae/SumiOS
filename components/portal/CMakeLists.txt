@@ -1,10 +1,12 @@
-# The pure parts in src/, tested on a computer, and the server on the device in device/. The web
+# The pure parts in src/, tested on a computer, and the server and the mDNS responder's task on the
+# device in device/ and src/mdns_device.c. The web
 # front is packed into a C table at build time, in the build folder, so no generated file is kept
 # in the repository.
 set(web_table ${CMAKE_CURRENT_BINARY_DIR}/portal_web.c)
 
 idf_component_register(
     SRCS "src/auth.c" "src/json.c" "src/name.c" "src/path.c" "src/request.c" "src/screen.c"
+         "src/mdns.c" "src/mdns_device.c"
          "device/card.c" "device/live.c" "device/portal.c" "device/server.c" ${web_table}
     INCLUDE_DIRS "include"
     PRIV_INCLUDE_DIRS "../../sdk/include"

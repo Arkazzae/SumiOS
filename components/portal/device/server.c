@@ -97,17 +97,12 @@ static portal_method_t method_of(int m)
                               : PORTAL_OTHER_METHOD;
 }
 
-/* The one place of the Host check: the address, or the mDNS name held now. Without the responder
- * (before the portal-mdns branch is merged) only the address passes, as while no name is held. */
+/* The one place of the Host check: the address, or the mDNS name held now. */
 bool http_host_ok(const char *host, size_t size)
 {
-#if __has_include("portal/mdns_device.h")
     char name[PORTAL_HOST_MAX + 1];
     portal_host_name(name);
     return portal_host_ok_named(host, size, portal_address_now(), name);
-#else
-    return portal_host_ok(host, size, portal_address_now());
-#endif
 }
 
 /* What the checks made of a request. */
