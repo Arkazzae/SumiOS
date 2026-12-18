@@ -102,7 +102,7 @@ class TestBridge(unittest.TestCase):
         self.assertEqual(context.verify_mode, ssl.CERT_REQUIRED)
         self.client.request.assert_called_once_with(
             "POST", "/service/v1/chat/completions",
-            encode({**self.data, "chat_template_kwargs": {"enable_thinking": False}}),
+            encode({**self.data, "reasoning_effort": "none"}),
             {"Content-Type": "application/json", "Authorization": "Bearer dummy-only"})
 
     def test_stream(self):

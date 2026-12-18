@@ -99,7 +99,7 @@ class Profile:
             require(isinstance(message["content"], str) and message["content"].strip())
         require(messages[-1]["role"] == "user")
         if self.no_thinking:
-            data["chat_template_kwargs"] = {"enable_thinking": False}
+            data["reasoning_effort"] = "none"
         return encode(data)
 
 
