@@ -105,11 +105,15 @@ $(BUILD)/stage/cities.o: tools/stage/cities.c $(BUILD)/stage/names.h $(SHELL_TEX
 # Keep the objects, so that a change to one app builds only that app.
 .SECONDARY: $(OBJECTS)
 
+# vpn/encoder.c includes the QR encoder, so rebuild when either source changes.
+$(BUILD)/app_vpn: INCLUDED := apps/qr/qr.c
+$(BUILD)/app_vpn: apps/qr/qr.c apps/qr/qr.h
+
 # An app and its test, in front of the stage that plays the system.
 .SECONDEXPANSION:
 $(BUILD)/app_%: $$(wildcard apps/$$*/*.[ch]) $$(call texts,apps/$$*) $(STAGE) $(OBJECTS) $(HEADERS)
 	$(CC) $(CFLAGS) -I$(TEXT)/apps/$*/text $(SAN) -DAPP_FOLDER='"apps/$*"' -o $@ \
-	  $(filter %.c $(BUILD)/stage/cities.o,$^) $(APP_OBJECTS) $(LDLIBS)
+	  $(filter %.c $(BUILD)/stage/cities.o,$(filter-out $(INCLUDED),$^)) $(APP_OBJECTS) $(LDLIBS)
 
 # An app with a text/ folder gets its own text.h and text.c, so it is not linked with the shell's.
 APP_OBJECTS = $(filter-out $(BUILD)/components/shell/% $(SHELL_TEXT)/%,$(OBJECTS))

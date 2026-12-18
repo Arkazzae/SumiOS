@@ -523,6 +523,7 @@ void stage_forget(void)
     has_card = false;
     stage_album(0, NULL, NULL);
     stage_play_forget();
+    stage_vpn(NULL);
     os_chat_cancel();
     stage_chat(NULL, OS_CHAT_CONFIG);
     sent_count = 0;
