@@ -62,6 +62,8 @@ static QueueHandle_t typed;
 static char reopen[16]; /* The id of the app that stopped working, while its dialog is open. */
 static awake_t awake;
 static uint8_t shown; /* The awake_state_t the backlight shows. */
+static bool idle_clock, restore_screen;
+static int64_t idle_due;
 static int then = -1; /* The app to open once the one in front has closed. */
 static bool retell;   /* What the web portal shows as the status changed. */
 
@@ -109,7 +111,7 @@ static int64_t earliest(int64_t a, int64_t b)
     return a < b ? a : b;
 }
 
-static void send(const gfx_scene_t *scene, int x0, int x1)
+static void transmit(const gfx_scene_t *scene, int x0, int x1)
 {
     panel_window(x0, x1 - x0);
     for (int x = x0; x < x1; x += GFX_STREAM_COLUMNS) {
@@ -120,6 +122,12 @@ static void send(const gfx_scene_t *scene, int x0, int x1)
             portal_live_group(x, n, panel_buffer(), x + n >= x1);
         panel_send(n);
     }
+}
+
+static void send(const gfx_scene_t *scene, int x0, int x1)
+{
+    if (!idle_clock)
+        transmit(scene, x0, x1);
 }
 
 /* The clock of the system holds UTC and goes on through a restart. A loss of power sends it back
@@ -608,6 +616,10 @@ static void shine(void)
 {
     if (awake.state == shown)
         return;
+    if (idle_clock) {
+        idle_clock = false;
+        restore_screen = true;
+    }
     if (awake.state == AWAKE_DARK || shown == AWAKE_DARK)
         radio_awake(awake.state != AWAKE_DARK);
     shown = awake.state;
@@ -638,6 +650,24 @@ static int64_t held(const os_package_t *p)
     return 0;
 }
 
+/* Draw once a minute without touching the shell's overlay or the app's own surface. The radio,
+ * the first key after sleep and time played follow the same rules as with the panel off. */
+static void show_clock(int64_t now)
+{
+    uint8_t *pixels = heap_caps_malloc(sizeof white, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+    if (!pixels) {
+        idle_due = now + BATTERY_US;
+        panel_backlight(0);
+        return;
+    }
+    gfx_surface_t s;
+    gfx_surface_init(&s, pixels, GFX_W, GFX_H, GFX_WHITE4);
+    idle_due = shell_idle_clock(&shell, &s, now);
+    transmit(&(gfx_scene_t){.white = pixels}, 0, GFX_W);
+    heap_caps_free(pixels);
+    panel_backlight(1);
+}
+
 /* Dims or darkens the screen when its time has come, and returns when that is next. */
 static int64_t watch(int64_t now)
 {
@@ -647,6 +677,12 @@ static int64_t watch(int64_t now)
     int64_t next;
     awake_at(&awake, now, &f, &next);
     shine();
+    if (awake.state == AWAKE_DARK && stored.always_on && shell.clock_known) {
+        if (!idle_clock || now >= idle_due)
+            show_clock(now);
+        idle_clock = true;
+        next = earliest(next, idle_due);
+    }
     return next;
 }
 
@@ -783,6 +819,10 @@ void screen_forget(const char id[16])
 /* The facts of the list that plays, and the card an app has left. */
 static void facts_in(int64_t now)
 {
+    if (weather_changed()) {
+        os_weather_read(&shell.forecast);
+        shell_redraw(&shell);
+    }
     if (atomic_load(&to_forget)) {
         forget_now(forgetting);
         atomic_store(&to_forget, false);
@@ -875,13 +915,18 @@ static void tell_portal(uint8_t battery)
  * they are sent, so a request skipped here comes again later. */
 static void resend(void)
 {
-    int x0, x1;
-    if (!portal_live_wanted(&x0, &x1))
+    int x0 = 0, x1 = GFX_W;
+    if (!restore_screen && !portal_live_wanted(&x0, &x1))
         return;
-    if (app.index < 0)
+    if (idle_clock) {
+        show_clock(esp_timer_get_time());
+    } else if (app.index < 0) {
+        restore_screen = false;
         shell_redraw(&shell);
-    else if (!app.calling && !app.first)
+    } else if (!app.calling && !app.first) {
+        restore_screen = false;
         send_app(x0, x1);
+    }
 }
 
 static void portal_key(uint16_t code, uint8_t held, uint8_t kind)
@@ -899,6 +944,7 @@ static void run(void *config)
     send(&scene, 0, GFX_W);
 
     settings_load(&stored);
+    weather_start();
     static shell_config_t c;
     c = *(const shell_config_t *)config;
     c.link = &link;

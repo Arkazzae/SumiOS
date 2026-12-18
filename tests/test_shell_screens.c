@@ -113,7 +113,7 @@ static void start(shell_t *sh, bool done)
     link = (link_t){.flash_free = 2200, .card_free = 12 * 1024 * 1024};
     link.wifi.on = link.bluetooth.on = true;
     link.wifi.connected = link.bluetooth.connected = -1;
-    shell_settings_t s = {"en", 7, 5, 1, 0, true, true, done, true, true, face};
+    shell_settings_t s = {"en", 7, 5, 1, 0, true, true, done, true, true, face, false};
     memcpy(s.language, language, 3);
     s.city = (uint8_t)city_of_country(strcmp(language, "pl") ? "GB" : "PL");
     shell_start(sh, &config, &s);
@@ -193,7 +193,21 @@ static void settings(void)
     moment("settings", &sh);
     times(&sh, OS_KEY_DOWN, 8);
     moment("settings-scrolled", &sh);
-    times(&sh, OS_KEY_UP, 8);
+    times(&sh, OS_KEY_UP, 4);
+    moment("settings-display-row", &sh);
+    press(&sh, OS_KEY_ENTER, 0);
+    moment("settings-display", &sh);
+    times(&sh, OS_KEY_DOWN, 3);
+    press(&sh, OS_KEY_ENTER, 0);
+    CHECK(sh.settings.always_on);
+    moment("settings-always-on", &sh);
+    gfx_surface_t sleep;
+    gfx_surface_init(&sleep, layer, GFX_W, GFX_H, GFX_WHITE4);
+    int64_t due = shell_idle_clock(&sh, &sleep, walk);
+    CHECK(due > walk && due <= walk + MINUTE);
+    approve(say("idle-clock-en", "idle-clock-pl"), &(gfx_scene_t){.white = layer});
+    press(&sh, OS_KEY_ESC, 0);
+    times(&sh, OS_KEY_UP, 4);
     press(&sh, OS_KEY_ENTER, 0);
     press(&sh, OS_KEY_DOWN, 0);
     moment("settings-wifi", &sh);
@@ -810,6 +824,28 @@ static void live(void)
         snprintf(name, sizeof name, "live-face-%d", face);
         moment(name, &sh);
     }
+    face = SHELL_WEATHER;
+    start(&sh, true);
+    shell_status(&sh, 78, 3);
+    shell_time(&sh, NOW_UTC, walk);
+    moment("home-weather-empty", &sh);
+    sh.forecast = (os_forecast_t){.place = {"Gdańsk", 54352, 18647},
+                                  .first = 1797512400,
+                                  .hours = {{4, 90, 61}, {4, 88, 61}, {4, 75, 61},
+                                            {3, 60, 61}, {3, 25, 3}, {2, 0, 0}}};
+    shell_redraw(&sh);
+    moment("home-weather", &sh);
+    face = SHELL_AGENDA;
+    start(&sh, true);
+    shell_status(&sh, 78, 3);
+    shell_time(&sh, NOW_UTC + local, walk);
+    moment("home-agenda-empty", &sh);
+    static const char calendar[LIVE_ID] = "calendar";
+    os_card_t event = {.title = say("Dentist", "Dentysta"),
+                       .line = say("Today at 16:30", "Dziś o 16:30"),
+                       .start = walk, .end = walk + 30 * MINUTE};
+    shell_card(&sh, calendar, &event, walk);
+    moment("home-agenda", &sh);
     /* Choosing the look in settings shows it. */
     face = 0;
     start(&sh, true);

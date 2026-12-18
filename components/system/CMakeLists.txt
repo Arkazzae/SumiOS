@@ -2,7 +2,7 @@ idf_component_register(
     SRCS "src/apps.c" "src/awake.c" "src/catalog.c" "src/files.c" "src/keymap.c" "src/library.c"
          "src/link.c" "src/listing.c" "src/play.c" "src/run.c" "src/screen.c" "src/services.c"
          "src/settings.c" "src/slots.c" "src/sound.c" "src/store.c" "src/table.c" "src/tilt.c"
-         "src/update.c" "src/values.c"
+         "src/update.c" "src/values.c" "src/forecast.c" "src/weather.c"
     INCLUDE_DIRS "include" "../../sdk"
     REQUIRES board shell
     # espcoredump is not called from here. Without a component that needs it there is no crash log.

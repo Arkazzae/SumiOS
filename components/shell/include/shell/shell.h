@@ -12,6 +12,7 @@
 #include "shell/live.h"
 #include "sumios/key.h"
 #include "sumios/system.h"
+#include "sumios/weather.h"
 #include "ui/dialog.h"
 #include "ui/games.h"
 #include "ui/home.h"
@@ -19,6 +20,7 @@
 #include "ui/spring.h"
 
 enum {
+    SHELL_WEATHER = 7, SHELL_AGENDA, SHELL_LOOKS,
     SHELL_APPS_MAX = 200,
     SHELL_FOUND_MAX = 213, /* Apps, the three tiles and the rows of the main page of settings. */
     SHELL_TYPED_MAX = 20,  /* Bytes of typed text. More do not fit the field. */
@@ -87,7 +89,8 @@ typedef struct {
     /* The switches of the radios. The shell shows those in link_t, and the caller changes both when
      * it carries out LINK_WIFI and LINK_BLUETOOTH. */
     bool wifi, bluetooth;
-    uint8_t face; /* The look of quiet home, a ui_look_t. */
+    uint8_t face; /* The look of quiet home, a ui_look_t, SHELL_WEATHER or SHELL_AGENDA. */
+    bool always_on; /* A dim clock instead of a black screen after the timeout. */
 } shell_settings_t;
 
 /* A request as it was asked. The password is not in it: it stays in the field until it is taken. */
@@ -138,6 +141,7 @@ typedef enum {
 typedef struct {
     const shell_config_t *config;
     shell_settings_t settings;
+    os_forecast_t forecast; /* The last complete forecast. */
     uint8_t screen, back; /* `back` is where search returns to. */
     bool changed;         /* The settings, since shell_changed. */
 
@@ -348,6 +352,9 @@ uint8_t shell_backlight(const shell_t *sh);
 
 /* How long the screen stays on without a key, in microseconds. INT64_MAX for always. */
 int64_t shell_screen_off(const shell_t *sh);
+
+/* A clock with no app content. Returns the next minute, or INT64_MAX without a time. */
+int64_t shell_idle_clock(const shell_t *sh, gfx_surface_t *s, int64_t now);
 
 /* When the next frame is needed: at or before `now` for at once, INT64_MAX for never. */
 int64_t shell_due(const shell_t *sh);

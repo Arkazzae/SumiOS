@@ -9,6 +9,7 @@
 
 void stage_open(const os_app_t *app);
 void stage_close(void);
+void stage_weather(const os_forecast_t *forecast, os_weather_state_t state);
 bool stage_is_open(void); /* Esc closes an app that has no use for it. */
 
 /* Lets time pass. The app draws when it has asked to, at most once per refresh of the panel. */

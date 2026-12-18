@@ -32,7 +32,7 @@ static void app(int i, const char *language, shell_app_t *out)
 static link_t link;
 static live_play_t playing;
 static shell_config_t config = {app, 11, "0.1.0", &link, true, &playing, NULL, NULL};
-static const shell_settings_t set_up = {"en", 7, 5, 1, 0, true, true, true, true, true, 0};
+static const shell_settings_t set_up = {"en", 7, 5, 1, 0, true, true, true, true, true, 0, false};
 static const ui_dialog_t missing = {"Not here yet", "Later.", {"Close", "OK"}, 1, false};
 
 static uint8_t layer[GFX_STRIDE_WHITE4(GFX_W) * GFX_H];
@@ -288,7 +288,7 @@ static void searches(void)
     CHECK_EQ(sh.screen, SHELL_SEARCH);
     /* At the start of a word first, then inside words: apps in the order of the row, then the
      * rows of settings. */
-    CHECK_EQ(sh.found_count, 7);
+    CHECK_EQ(sh.found_count, 6);
     CHECK(!strcmp(found(&sh, 0), "Notes"));
     CHECK(!strcmp(found(&sh, 1), "Snake"));
     CHECK(!strcmp(found(&sh, 2), "Terminal"));
@@ -473,6 +473,13 @@ static void steps(void)
 
     /* The screen goes off after 30 s, 1, 2 or 5 min, or never. */
     press(&sh, OS_KEY_DOWN, 0);
+    press(&sh, OS_KEY_ENTER, 0);
+    CHECK_EQ(sh.depth, 2);
+    CHECK(!sh.settings.always_on);
+    press(&sh, OS_KEY_DOWN, 0);
+    press(&sh, OS_KEY_RIGHT, 0);
+    CHECK_EQ(sh.settings.brightness, 2);
+    press(&sh, OS_KEY_DOWN, 0);
     static const int64_t off[] = {30 * 1000 * MS, MINUTE, 2 * MINUTE, 5 * MINUTE, INT64_MAX};
     for (int i = 0; i < 6; i++)
         press(&sh, OS_KEY_LEFT, 0);
@@ -482,6 +489,15 @@ static void steps(void)
         press(&sh, OS_KEY_RIGHT, 0);
     }
     CHECK_EQ(sh.settings.screen_off, 4);
+    press(&sh, OS_KEY_DOWN, 0);
+    press(&sh, OS_KEY_ENTER, 0);
+    CHECK(sh.settings.always_on);
+    CHECK_EQ(shell_screen_off(&sh), MINUTE);
+    press(&sh, OS_KEY_UP, 0);
+    for (int i = 0; i < 3; i++)
+        press(&sh, OS_KEY_RIGHT, 0);
+    CHECK(!sh.settings.always_on);
+    press(&sh, OS_KEY_ESC, 0);
     shell_changed(&sh);
 
     /* Rows that are pages take Left and Right without a change. */
@@ -1502,7 +1518,7 @@ static void random_keys(void)
         CHECK(sh.screen <= SHELL_STORE);
         CHECK(sh.launcher.target >= 0 && sh.launcher.target < 13);
         CHECK(sh.settings.brightness >= 1 && sh.settings.brightness <= 10);
-        CHECK(sh.settings.volume <= 10 && sh.settings.screen_off <= 4 && sh.settings.face <= 6);
+        CHECK(sh.settings.volume <= 10 && sh.settings.screen_off <= 4 && sh.settings.face < SHELL_LOOKS);
         CHECK(city_name(NULL, sh.settings.city));
         CHECK(sh.depth <= SHELL_DEPTH);
         CHECK(sh.found_selected <= sh.found_count && sh.typed_len <= SHELL_TYPED_MAX);

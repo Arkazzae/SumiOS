@@ -66,7 +66,7 @@ static void draw(shell_t *sh, int64_t at)
 
 static void start(shell_t *sh, int count)
 {
-    shell_settings_t settings = {"en", 7, 5, 1, 0, true, true, true, true, true, 0};
+    shell_settings_t settings = {"en", 7, 5, 1, 0, true, true, true, true, true, 0, false};
     memcpy(settings.language, lang, 3);
     link = (link_t){.flash_free = 2112, .card_free = LINK_NO_CARD};
     link.wifi.connected = link.bluetooth.connected = -1;

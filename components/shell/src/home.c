@@ -1,15 +1,19 @@
-/* Home: the time in one of seven looks, or beside what runs. */
+/* Home: the time in one of nine looks, or beside what runs. */
 #include "internal.h"
 
+#include <stdio.h>
+
+#include "gfx/number.h"
+#include "gfx/shape.h"
 #include "ui/home.h"
 #include "words.h"
 
-enum { LOW_BATTERY = 15, LOOKS = 7, WEEKEND = 0x60 };
+enum { LOW_BATTERY = 15, WEEKEND = 0x60 };
 
 _Static_assert(TEXT_WEEKDAY_7 == TEXT_WEEKDAY_1 + 6 &&
                    TEXT_WEEKDAY_SHORT_7 == TEXT_WEEKDAY_SHORT_1 + 6,
                "the days are in order in en.json");
-_Static_assert(TEXT_FACE_7 == TEXT_FACE_1 + 6, "the looks are in order in en.json");
+_Static_assert(TEXT_FACE_9 == TEXT_FACE_1 + SHELL_LOOKS - 1, "the looks are in order in en.json");
 
 /* Three cities in other zones that most people know: the first three of Tokyo, London, New York
  * and Dubai not in the zone of the device, shown from east to west. Each name fits its column in
@@ -83,8 +87,84 @@ static const ui_city_t *world(const shell_t *sh, ui_city_t out[3], int64_t at)
     return out;
 }
 
+/* Only a calendar card that has not rung yet can be folded into the day view. The usual
+ * controls and alerts keep the whole screen. */
+static const shell_card_t *appointment(const shell_t *sh)
+{
+    if (sh->thing_count != 1 || sh->controls || sh->things[0] >= SHELL_CARDS)
+        return NULL;
+    const shell_card_t *c = &sh->cards[sh->things[0]];
+    return !c->done && !strcmp(c->id, "calendar") ? c : NULL;
+}
+
+static void line(gfx_surface_t *s, int x, int y, const char *text, int width, const gfx_font_t *font,
+                 unsigned shade, gfx_align_t align)
+{
+    gfx_style_t style = ui_style(font, shade, align);
+    gfx_text_ellipsis(s, x, y, text, strlen(text), width, &style);
+}
+
+static void information(const shell_t *sh, gfx_surface_t *s, int64_t at, int face,
+                        const char *notice)
+{
+    char time[9], date[32], value[32];
+    const os_forecast_t *f = &sh->forecast;
+    bool weather = face == SHELL_WEATHER;
+    const char *left = short_date(sh, date, at);
+    if (weather && f->first)
+        left = f->place.name;
+    ui_status_t top = status(sh, notice ? notice : left);
+    ui_status(s, &top);
+    gfx_style_t clock = ui_style(UI_FONT_CLOCK_LIVE, UI_FOCUS, GFX_LEFT);
+    clock.track = UI_TRACK_CLOCK_LIVE;
+    const char *t = sh->clock_known ? clock_text(sh, time, local_minutes(sh, at)) : "--:--";
+    gfx_text(s, 10, 64, t, strlen(t), &clock);
+
+    if (!weather) {
+        const shell_card_t *event = appointment(sh);
+        line(s, 228, 61, say(sh, TEXT_FACE_9), 91, UI_FONT_VALUE_STRONG, UI_STATUS, GFX_RIGHT);
+        gfx_rect(s, 12, 78, 216, 1, (gfx_ink_t){UI_SHEET, 255});
+        line(s, 12, 101, event ? event->title : say(sh, TEXT_NO_EVENT), 216, UI_FONT_APP,
+             UI_FOCUS, GFX_LEFT);
+        line(s, 12, 122, event ? event->line : say(sh, TEXT_OPEN_CALENDAR), 216, UI_FONT_VALUE,
+             UI_STATUS, GFX_LEFT);
+        return;
+    }
+    int64_t age = sh->clock_known ? (int64_t)utc_minutes(sh, at) * 60 - f->first : -1;
+    if (!f->first || age < 0 || age >= OS_WEATHER_HOURS * 3600) {
+        gfx_icon(s, &gfx_icon_weather, GFX_FX(195), GFX_FX(50), GFX_FX(46),
+                 (gfx_ink_t){UI_FOCUS, 255});
+        line(s, 12, 101, say(sh, f->first ? TEXT_OLD_WEATHER : TEXT_FACE_8), 216, UI_FONT_APP,
+             UI_FOCUS, GFX_LEFT);
+        line(s, 12, 122, say(sh, TEXT_OPEN_WEATHER), 216, UI_FONT_VALUE, UI_STATUS, GFX_LEFT);
+        return;
+    }
+    int hour = (int)(age / 3600);
+    snprintf(value, sizeof value, "%d°", f->hours[hour].temperature);
+    gfx_number_style_t temp = {GFX_FX(39), GFX_RIGHT, false, {UI_FOCUS, 255}};
+    gfx_number(s, GFX_FX(228), GFX_FX(63), value, &temp);
+    for (int i = 0; i < OS_WEATHER_HOURS; i++) {
+        const os_hour_t *h = &f->hours[i];
+        int x = 20 + i * 40;
+        int32_t utc = (int32_t)(f->first / 60) + i * 60;
+        unsigned level = i < hour ? UI_SECONDARY : UI_FOCUS;
+        if (i == hour)
+            gfx_rect(s, x - 19, 76, 38, 59, (gfx_ink_t){UI_SHEET, 255});
+        clock_text(sh, time, utc + city_offset(sh->settings.city, utc));
+        line(s, x, 91, time, 40, UI_FONT_STATUS, UI_STATUS, GFX_CENTER);
+        snprintf(value, sizeof value, "%d°", h->temperature);
+        line(s, x, 110, value, 40, UI_FONT_ROW_FOCUS, level, GFX_CENTER);
+        snprintf(value, sizeof value, "%d%%", h->rain);
+        line(s, x, 128, value, 40, UI_FONT_STATUS, UI_STATUS, GFX_CENTER);
+    }
+}
+
 void draw_quiet(const shell_t *sh, gfx_surface_t *s, int64_t at, int face, const char *notice)
 {
+    if (face == SHELL_WEATHER || face == SHELL_AGENDA) {
+        information(sh, s, at, face, notice);
+        return;
+    }
     char time[9], date[64], day_month[48], left[32], letters[7][5];
     char lines[WORDS_LINES][WORDS_LINE];
     ui_city_t cities[3];
@@ -115,10 +195,26 @@ void draw_quiet(const shell_t *sh, gfx_surface_t *s, int64_t at, int face, const
     ui_home(s, &h);
 }
 
+int64_t shell_idle_clock(const shell_t *sh, gfx_surface_t *s, int64_t now)
+{
+    gfx_clear(s, 0);
+    if (!sh->clock_known)
+        return INT64_MAX;
+    char time[9], date[32];
+    gfx_style_t clock = ui_style(UI_FONT_CLOCK, UI_FOCUS, GFX_CENTER);
+    gfx_style_t day = ui_style(UI_FONT_VALUE_STRONG, UI_STATUS, GFX_CENTER);
+    clock.track = UI_TRACK_CLOCK;
+    clock_text(sh, time, local_minutes(sh, now));
+    gfx_text(s, 120, 80, time, strlen(time), &clock);
+    short_date(sh, date, now);
+    gfx_text_ellipsis(s, 120, 107, date, strlen(date), 216, &day);
+    return now + MINUTE_US - (now + sh->utc) % MINUTE_US;
+}
+
 void draw_home(shell_t *sh, gfx_surface_t *s, gfx_scene_t *scene, int64_t at)
 {
     char time[9], low[64];
-    if (sh->thing_count) {
+    if (sh->thing_count && !(sh->settings.face == SHELL_AGENDA && appointment(sh))) {
         draw_live(sh, s, scene,
                   sh->clock_known ? clock_text(sh, time, local_minutes(sh, at)) : NULL, at);
         return;
@@ -135,6 +231,19 @@ bool home_key(shell_t *sh, os_key_t key, int64_t now)
 {
     if (volume_key(sh, key, now, true) || live_key(sh, key, now) || key.kind != OS_PRESS)
         return true;
+    if (key.code == OS_KEY_DOWN && !sh->thing_count && sh->settings.face >= SHELL_WEATHER) {
+        const char *id = sh->settings.face == SHELL_WEATHER ? "weather" : "calendar";
+        for (int i = 0; i < sh->apps; i++) {
+            shell_app_t a = app_of(sh, i);
+            if (a.id && !strcmp(a.id, id)) {
+                choose_entry(sh, i);
+                return true;
+            }
+        }
+        if (sh->config->radios)
+            choose_entry(sh, SHELL_TILE_STORE);
+        return true;
+    }
     if (key.code == OS_KEY_ENTER || key.code == OS_KEY_RIGHT)
         go(sh, SHELL_LAUNCHER);
     else
@@ -147,7 +256,8 @@ void face_key(shell_t *sh, os_key_t key)
     if (key.kind != OS_PRESS)
         return;
     if (key.code == OS_KEY_LEFT || key.code == OS_KEY_RIGHT) {
-        sh->trying = (uint8_t)((sh->trying + (key.code == OS_KEY_LEFT ? LOOKS - 1 : 1)) % LOOKS);
+        int step = key.code == OS_KEY_LEFT ? SHELL_LOOKS - 1 : 1;
+        sh->trying = (uint8_t)((sh->trying + step) % SHELL_LOOKS);
         redraw(sh);
     } else if (key.code == OS_KEY_ENTER) {
         sh->settings.face = sh->trying;

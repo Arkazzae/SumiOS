@@ -13,3 +13,4 @@
 #include "sumios/files.h"
 #include "sumios/play.h"
 #include "sumios/system.h"
+#include "sumios/weather.h"

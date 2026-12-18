@@ -13,7 +13,7 @@ static const struct {
     [ROW_BLUETOOTH] = {TEXT_BLUETOOTH, KIND_PAGE, PAGE_BLUETOOTH, &gfx_icon_bluetooth},
     [ROW_BRIGHTNESS] = {TEXT_BRIGHTNESS, KIND_STEPS, 0, &gfx_icon_settings},
     [ROW_VOLUME] = {TEXT_VOLUME, KIND_STEPS, 0, &gfx_icon_sound},
-    [ROW_SCREEN_OFF] = {TEXT_SCREEN_OFF, KIND_STEPS, 0, &gfx_icon_moon},
+    [ROW_DISPLAY] = {TEXT_DISPLAY, KIND_PAGE, PAGE_DISPLAY, &gfx_icon_moon},
     [ROW_TIME] = {TEXT_TIME, KIND_PAGE, PAGE_TIME, &gfx_icon_clock},
     [ROW_LANGUAGE] = {TEXT_LANGUAGE_TITLE, KIND_PAGE, PAGE_LANGUAGE, &gfx_icon_text},
     [ROW_DEVICE] = {TEXT_THIS_DEVICE, KIND_PAGE, PAGE_DEVICE, &gfx_icon_battery},
@@ -28,6 +28,7 @@ static const uint16_t TITLES[] = {
     [PAGE_LANGUAGE] = TEXT_LANGUAGE_TITLE, [PAGE_DEVICE] = TEXT_THIS_DEVICE,
     [PAGE_NETWORKS] = TEXT_ADD_NETWORK,    [PAGE_ZONES] = TEXT_ZONE_TITLE,
     [PAGE_UPDATE] = TEXT_UPDATE,           [PAGE_PORTAL] = TEXT_PORTAL,
+    [PAGE_DISPLAY] = TEXT_DISPLAY,
 };
 
 text_t row_text(int what)
@@ -137,6 +138,9 @@ static void main_value(const shell_t *sh, int what, item_t *it, int64_t at)
         break;
     case ROW_VOLUME:
         percent(v, sh->settings.volume * 10u);
+        break;
+    case ROW_DISPLAY:
+        value = say(sh, (text_t)(TEXT_FACE_1 + sh->settings.face));
         break;
     case ROW_SCREEN_OFF:
         if (!sh->settings.screen_off)
@@ -265,7 +269,7 @@ static bool time_item(const shell_t *sh, int i, item_t *it, int64_t at)
         return switch_row(it, ROW_CLOCK_24, say(sh, TEXT_CLOCK_24), sh->settings.clock_24);
     case 4:
         fill(it, KIND_ACTION, ROW_FACE, 0, say(sh, TEXT_CLOCK_FACE));
-        it->row.value = say(sh, (text_t)(TEXT_FACE_1 + sh->settings.face % 7));
+        it->row.value = say(sh, (text_t)(TEXT_FACE_1 + sh->settings.face));
         return true;
     }
     return false;
@@ -366,6 +370,24 @@ bool item(const shell_t *sh, int page, int i, item_t *it, int64_t at)
         return bluetooth_item(sh, i, it);
     case PAGE_TIME:
         return time_item(sh, i, it, at);
+    case PAGE_DISPLAY:
+        switch (i) {
+        case 0:
+            fill(it, KIND_ACTION, ROW_FACE, 0, say(sh, TEXT_HOME_SCREEN));
+            it->row.value = say(sh, (text_t)(TEXT_FACE_1 + sh->settings.face));
+            return true;
+        case 1:
+            fill(it, KIND_STEPS, ROW_BRIGHTNESS, 0, say(sh, TEXT_BRIGHTNESS));
+            main_value(sh, ROW_BRIGHTNESS, it, at);
+            return true;
+        case 2:
+            fill(it, KIND_STEPS, ROW_SCREEN_OFF, 0, say(sh, TEXT_SCREEN_OFF));
+            main_value(sh, ROW_SCREEN_OFF, it, at);
+            return true;
+        case 3:
+            return switch_row(it, ROW_ALWAYS_ON, say(sh, TEXT_ALWAYS_ON), sh->settings.always_on);
+        }
+        return false;
     case PAGE_LANGUAGE:
         if (i >= TEXT_LANGUAGES)
             return false;
@@ -545,6 +567,8 @@ static void step(shell_t *sh, int what, int by)
     int to = clamp(*v + by, lo, hi);
     if (to != *v) {
         *v = (uint8_t)to;
+        if (what == ROW_SCREEN_OFF && to == 4)
+            sh->settings.always_on = false;
         change(sh);
     }
 }
@@ -567,6 +591,13 @@ static void act(shell_t *sh, const item_t *it, int64_t now)
         break;
     case ROW_CLOCK_24:
         sh->settings.clock_24 = !sh->settings.clock_24;
+        change(sh);
+        break;
+    case ROW_ALWAYS_ON:
+        sh->settings.always_on = !sh->settings.always_on;
+        /* With no timeout the clock would never appear. */
+        if (sh->settings.always_on && sh->settings.screen_off == 4)
+            sh->settings.screen_off = 1;
         change(sh);
         break;
     case ROW_TEST_VERSIONS:

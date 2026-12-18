@@ -15,6 +15,29 @@ enum {
     VALUE_MAX = 1024,
 };
 
+static os_forecast_t forecast;
+static os_weather_state_t weather_state;
+
+void stage_weather(const os_forecast_t *f, os_weather_state_t state)
+{
+    forecast = f ? *f : (os_forecast_t){0};
+    weather_state = state;
+}
+
+bool os_weather_request(const os_place_t *place)
+{
+    if (!place || weather_state == OS_WEATHER_LOADING)
+        return false;
+    weather_state = OS_WEATHER_OFFLINE;
+    return true;
+}
+
+os_weather_state_t os_weather_read(os_forecast_t *out)
+{
+    *out = forecast;
+    return weather_state;
+}
+
 void stage_require(bool ok, const char *why)
 {
     if (ok)

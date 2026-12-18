@@ -52,7 +52,10 @@ static const struct {
     {TEXT_BLUETOOTH, MAIN, CHOSEN},
     {TEXT_BRIGHTNESS, FOUND, PERCENT},
     {TEXT_VOLUME, FOUND, PERCENT},
-    {TEXT_SCREEN_OFF, FOUND, CHOSEN},
+    {TEXT_SCREEN_OFF, ROW, CHOSEN},
+    {TEXT_DISPLAY, FOUND, CHOSEN},
+    {TEXT_HOME_SCREEN, ROW, CHOSEN},
+    {TEXT_ALWAYS_ON, ROW, SWITCH},
     {TEXT_TIME, FOUND, NOT_SET_OR_TIME},
     {TEXT_LANGUAGE_TITLE, FOUND, CHOSEN},
     {TEXT_THIS_DEVICE, FOUND, PERCENT},
@@ -229,6 +232,12 @@ static const struct {
     {TEXT_FACE_5, VALUE, NONE},
     {TEXT_FACE_6, VALUE, NONE},
     {TEXT_FACE_7, VALUE, NONE},
+    {TEXT_FACE_8, VALUE, NONE},
+    {TEXT_FACE_9, VALUE, NONE},
+    {TEXT_NO_EVENT, LINE, NONE},
+    {TEXT_OPEN_CALENDAR, LINE, NONE},
+    {TEXT_OLD_WEATHER, LINE, NONE},
+    {TEXT_OPEN_WEATHER, LINE, NONE},
     {TEXT_STOPPED_PLAYING, CARD, NONE},
     {TEXT_PLAY_CONNECTING, CARD, NONE},
     {TEXT_PLAY_NO_NETWORK, CARD, NONE},
@@ -298,9 +307,11 @@ static int chosen(const char *l, text_t id)
     }
     case TEXT_VERSION:
         return width(UI_FONT_VALUE, "10.10.10");
+    case TEXT_DISPLAY:
+    case TEXT_HOME_SCREEN:
     case TEXT_CLOCK_FACE: {
         int w = 0;
-        for (int k = TEXT_FACE_1; k <= TEXT_FACE_7; k++)
+        for (int k = TEXT_FACE_1; k <= TEXT_FACE_9; k++)
             w = max(w, width(UI_FONT_VALUE, text_in(l, (text_t)k)));
         return w;
     }

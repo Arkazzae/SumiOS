@@ -25,6 +25,7 @@ enum {
     PAGE_ZONES,
     PAGE_UPDATE,
     PAGE_PORTAL,
+    PAGE_DISPLAY,
 };
 
 /* What Enter, Left and Right do on a row. */
@@ -36,7 +37,7 @@ enum {
     ROW_BLUETOOTH,
     ROW_BRIGHTNESS,
     ROW_VOLUME,
-    ROW_SCREEN_OFF,
+    ROW_DISPLAY,
     ROW_TIME,
     ROW_LANGUAGE,
     ROW_DEVICE,
@@ -55,6 +56,8 @@ enum {
     ROW_ZONE,
     ROW_CLOCK_24,
     ROW_FACE,
+    ROW_SCREEN_OFF,
+    ROW_ALWAYS_ON,
     ROW_LANGUAGE_CODE,
     ROW_BATTERY,
     ROW_FREE,
