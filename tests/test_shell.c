@@ -1835,8 +1835,32 @@ static void strip(void)
     playing = (live_play_t){0};
 }
 
+/* The time played beside Play on the Games screen. */
+static void played_times(void)
+{
+    static const struct {
+        uint32_t seconds;
+        const char *en, *pl;
+    } times[] = {
+        {1, "Played 1 min", "Grane 1 min"},
+        {59, "Played 1 min", "Grane 1 min"},
+        {60, "Played 1 min", "Grane 1 min"},
+        {45 * 60 + 59, "Played 45 min", "Grane 45 min"},
+        {3600, "Played 1 h", "Grane 1 h"},
+        {2 * 3600 + 10 * 60, "Played 2 h 10 min", "Grane 2 h 10 min"},
+        {125 * 3600 + 3 * 60 + 1, "Played 125 h 3 min", "Grane 125 h 3 min"},
+    };
+    char out[48];
+    CHECK(!shell_played_text("en", out, sizeof out, 0));
+    for (size_t i = 0; i < sizeof times / sizeof *times; i++) {
+        CHECK(!strcmp(shell_played_text("en", out, sizeof out, times[i].seconds), times[i].en));
+        CHECK(!strcmp(shell_played_text("pl", out, sizeof out, times[i].seconds), times[i].pl));
+    }
+}
+
 int main(void)
 {
+    played_times();
     launcher_wraps();
     redirects();
     opens();
