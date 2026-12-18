@@ -1,14 +1,22 @@
 #include "system/apps.h"
 
+#include <stdio.h>
+#include <string.h>
 #include <sys/lock.h>
 
+#include "sumios/app.h"
+#include "sumios/files.h"
 #include "esp_cache.h"
 #include "esp_check.h"
+#include "esp_heap_caps.h"
 #include "esp_log.h"
 #include "esp_mmu_map.h"
 #include "esp_partition.h"
+#include "nvs.h"
 #include "system/play.h"
+#include "system/run.h"
 #include "system/screen.h"
+#include "system/services.h"
 
 #define READ    (MMU_MEM_CAP_READ | MMU_MEM_CAP_8BIT | MMU_MEM_CAP_32BIT)
 #define EXECUTE (MMU_MEM_CAP_EXEC | MMU_MEM_CAP_32BIT)
@@ -18,7 +26,10 @@ enum { SUBTYPE = 0x40, LINE = 64 };
 
 static const char TAG[] = "apps";
 static const esp_partition_t *partition;
-static catalog_t catalog;
+static library_t library;
+static catalog_t *const catalog = &library.catalog;
+static uint16_t pages; /* Of the whole partition. */
+static bool used_read;
 static void *view;
 static const os_package_t *mapped;
 static _lock_t writing;
@@ -53,6 +64,96 @@ static void going(const os_package_t *p)
     screen_forget(p->id);
 }
 
+/* --- The folder on the card, through the same file layer as the apps' files --- */
+
+static const char *root = "/apps";
+static os_folder_t *listing;
+static os_file_t *file;
+static os_entry_t entry;
+static char path[OS_PATH_MAX + 1];
+
+static void stop_listing(void)
+{
+    if (listing)
+        os_folder_close(listing);
+    listing = NULL;
+}
+
+/* A card without the folder has an empty one. */
+static bool folder(void)
+{
+    stop_listing();
+    listing = os_folder_open(root);
+    return listing || os_error() == OS_NOT_FOUND;
+}
+
+static int next(library_file_t *f)
+{
+    if (!listing)
+        return 0;
+    if (!os_folder_next(listing, &entry)) {
+        bool end = os_error() == OS_OK;
+        stop_listing();
+        return end ? 0 : -1;
+    }
+    *f = (library_file_t){entry.name, entry.size, entry.changed, entry.folder};
+    return 1;
+}
+
+static bool open_file(const char *name)
+{
+    if ((size_t)snprintf(path, sizeof path, "%s/%s", root, name) >= sizeof path)
+        return false;
+    file = os_open(path, OS_READ);
+    return file;
+}
+
+static uint32_t read_file(void *to, uint32_t size)
+{
+    return file ? (uint32_t)os_read(file, to, size) : 0;
+}
+
+static void close_file(void)
+{
+    if (file)
+        os_close(file);
+    file = NULL;
+}
+
+/* --- The library --- */
+
+/* The order of use goes in the settings partition, which settings_load has started. */
+static void read_used(void)
+{
+    nvs_handle_t store;
+    size_t size = sizeof library.used;
+    used_read = true;
+    if (nvs_open_from_partition("settings", "apps", NVS_READONLY, &store) != ESP_OK)
+        return;
+    if (nvs_get_blob(store, "used", library.used, &size) != ESP_OK)
+        memset(library.used, 0, sizeof library.used);
+    nvs_close(store);
+}
+
+static void keep_used(void)
+{
+    nvs_handle_t store;
+    if (!library.used_changed ||
+        nvs_open_from_partition("settings", "apps", NVS_READWRITE, &store) != ESP_OK)
+        return;
+    if (nvs_set_blob(store, "used", library.used, sizeof library.used) == ESP_OK &&
+        nvs_commit(store) == ESP_OK)
+        library.used_changed = false;
+    nvs_close(store);
+}
+
+/* Finds the apps again, from the whole partition. */
+static void restart(void)
+{
+    catalog->pages = pages;
+    library_start(&library);
+}
+
 void apps_start(void)
 {
     partition = esp_partition_find_first(ESP_PARTITION_TYPE_DATA, SUBTYPE, "apps");
@@ -65,24 +166,44 @@ void apps_start(void)
     /* The data view of the app window shares its entries with the code view. */
     uint32_t start = (uint32_t)view, end = start + partition->size;
     assert(end <= OS_APP_DATA || start >= OS_APP_DATA + CATALOG_PAGES_MAX * OS_APP_PAGE);
-    catalog = (catalog_t){.flash = view,
-                          /* The last page is kept for the list of the apps on the card. */
-                          .pages = (uint16_t)(partition->size / OS_APP_PAGE - 1),
-                          .erase = erase,
-                          .write = write,
-                          .going = going};
-    catalog_scan(&catalog);
-    ESP_LOGI(TAG, "%d apps in %d pages at %p", catalog.count, catalog.pages, view);
+    pages = (uint16_t)(partition->size / OS_APP_PAGE);
+    assert(pages <= LIBRARY_PAGES_MAX);
+    library =
+        (library_t){.catalog = {.flash = view, .erase = erase, .write = write, .going = going},
+                    .folder = folder,
+                    .next = next,
+                    .open = open_file,
+                    .read = read_file,
+                    .close = close_file,
+                    .working = library.working,
+                    .api_min = RUN_API_MIN,
+                    .api_max = SUMIOS_API};
+    restart();
+    ESP_LOGI(TAG, "%d apps in %d pages at %p, %d listed, the shelf %s", catalog->count,
+             catalog->pages, view, library_count(&library),
+             library.waiting ? "waits for its page"
+             : library.shelf ? "read"
+                             : "empty");
+}
+
+void apps_folder(const char *path)
+{
+    root = path;
 }
 
 const catalog_t *apps_catalog(void)
 {
-    return &catalog;
+    return catalog;
+}
+
+const library_t *apps_library(void)
+{
+    return &library;
 }
 
 catalog_t *apps_writable(void)
 {
-    return &catalog;
+    return catalog;
 }
 
 /* The view steps aside while an app is mapped, so nothing reads it meanwhile. */
@@ -96,19 +217,91 @@ void apps_unlock(void)
     _lock_release(&writing);
 }
 
+void apps_changed(void)
+{
+    apps_lock();
+    restart();
+    apps_unlock();
+}
+
+void apps_working(void (*working)(const char *id, uint32_t done, uint32_t size))
+{
+    library.working = working;
+}
+
+/* Memory for the work of the library, only while it works. */
+static uint8_t *work_start(void)
+{
+    if (!used_read)
+        read_used();
+    library.table = (uint16_t)table_count();
+    uint8_t *work = heap_caps_malloc(LIBRARY_WORK, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+    apps_lock();
+    return work;
+}
+
+/* The card is let go of, as after an app. Nothing names a file in the log. */
+static void work_end(uint8_t *work)
+{
+    stop_listing();
+    close_file();
+    apps_unlock();
+    heap_caps_free(work);
+    keep_used();
+    files_end();
+}
+
+bool apps_refresh(void)
+{
+    if (!partition)
+        return false;
+    uint8_t *work = work_start();
+    bool card = work && library_refresh(&library, work);
+    work_end(work);
+    ESP_LOGI(TAG, "card %s, %d listed, the shelf %s", card ? "read" : "not read",
+             library_count(&library),
+             library.waiting ? "waits for its page"
+             : library.shelf ? "made"
+                             : "empty");
+    return card;
+}
+
+library_open_t apps_open(int i, int *index)
+{
+    if (!partition)
+        return LIBRARY_GONE;
+    /* An app in flash that the card does not replace opens without the card or the memory. */
+    if (library_app(&library, i, "en").flash) {
+        if (!used_read)
+            read_used();
+        library.table = (uint16_t)table_count();
+        library_open_t why = library_open(&library, i, NULL, index);
+        keep_used();
+        return why;
+    }
+    uint8_t *work = work_start();
+    library_open_t why = work ? library_open(&library, i, work, index) : LIBRARY_FULL;
+    work_end(work);
+    return why;
+}
+
 int apps_install(const void *package, uint32_t size, const char **why)
 {
     if (!partition) {
         *why = "there is no partition for apps";
         return -1;
     }
-    return catalog_install(&catalog, package, size, why);
+    apps_lock();
+    int i = catalog_install(catalog, package, size, why);
+    restart();
+    apps_unlock();
+    return i < 0 ? -1 : catalog_find(catalog, ((const os_package_t *)package)->id);
 }
 
 void apps_map(int i)
 {
-    uint32_t page = catalog.first[i];
-    uint32_t size = (catalog_app(&catalog, i)->size + OS_APP_PAGE - 1) & ~(OS_APP_PAGE - 1u);
+    uint32_t page = catalog->first[i];
+    uint32_t size = (catalog_app(catalog, i)->size + OS_APP_PAGE - 1) & ~(OS_APP_PAGE - 1u);
     void *at;
     /* The driver refuses to map pages again inside a mapping that encloses them, but lets a new
      * mapping overlap older ones. So the view of the partition steps aside and comes back to the
@@ -122,7 +315,7 @@ void apps_map(int i)
     apps_unlock();
     /* Mapping clears the cache for code only. */
     esp_cache_msync((void *)OS_APP_DATA, size, FORGET);
-    mapped = catalog_app(&catalog, i);
+    mapped = catalog_app(catalog, i);
 }
 
 void apps_unmap(void)

@@ -88,6 +88,7 @@ static atomic_bool to_forget;
  * G0 meanwhile. */
 typedef struct {
     int index;        /* In the catalog, -1 when no app is open. */
+    int shown;        /* In the library, which is how the shell knows it. */
     const char *name; /* In the language of the screens. The log keeps the English one. */
     const char *english;
     run_call_t call;
@@ -256,18 +257,138 @@ static void begin(run_call_t call, int64_t now)
         run_close();
 }
 
+/* --- Apps on the card --- */
+
+static bool card_seen;   /* The last look at the folder found a card. */
+static bool refresh_due; /* The folder is read once no app is open and the store is idle. */
+static bool copying;     /* An app the user chose is being copied, so the screen shows it. */
+static int64_t copy_drawn;
+
+enum { WAIT_FOR_STORE = -1, COPY_FRAME_US = 100 * 1000 };
+
+/* What the shell lists: the library, flash and card together. */
+static int listed(void)
+{
+    int n = library_count(apps_library());
+    return n < SHELL_APPS_MAX ? n : SHELL_APPS_MAX;
+}
+
+static void app_of(int i, const char *language, shell_app_t *out)
+{
+    library_app_t a = library_app(apps_library(), i, language);
+    *out =
+        (shell_app_t){a.name, a.english, a.icon, a.group == OS_GROUP_GAMES ? SHELL_GAMES : 0, a.id};
+}
+
+static void draw_now(void)
+{
+    gfx_surface_t s;
+    gfx_scene_t scene = {.white = white};
+    gfx_surface_init(&s, white, GFX_W, GFX_H, GFX_WHITE4);
+    lend();
+    shell_draw(&shell, &s, &scene, esp_timer_get_time() + SEEN_US);
+    if (s.dirty_x0 < s.dirty_x1)
+        send(&scene, s.dirty_x0, s.dirty_x1);
+}
+
+/* The library works in this task for seconds at a time: the watchdog hears of it, and a copy the
+ * user waits for shows how far it is, a few times a second. */
+static void working(const char *id, uint32_t done, uint32_t size)
+{
+    esp_task_wdt_reset();
+    if (!copying || !id || !size)
+        return;
+    int percent = (int)((uint64_t)done * 100 / size);
+    int64_t now = esp_timer_get_time();
+    int i = library_find(apps_library(), id);
+    if (i < 0 || percent == shell.copying || (now < copy_drawn + COPY_FRAME_US && done < size))
+        return;
+    copy_drawn = now;
+    library_app_t a = library_app(apps_library(), i, stored.language);
+    shell_copying(&shell, a.name, a.icon, percent);
+    draw_now();
+}
+
+static void refresh(void)
+{
+    refresh_due = false;
+    card_seen = apps_refresh();
+    shell_apps(&shell, listed());
+}
+
+/* Why app `name` from the card did not open: a library_open_t, or WAIT_FOR_STORE. */
+static void refuse_card(const char *name, int why)
+{
+    static char title[64], body[160];
+    const char *l = stored.language, *text = body;
+    switch (why) {
+    case LIBRARY_NO_CARD:
+        text_card_app_no_card(l, title, sizeof title, name);
+        text = text_in(l, TEXT_CARD_APP_NO_CARD_BODY);
+        break;
+    case LIBRARY_FULL:
+        text_card_app_full(l, title, sizeof title, name);
+        text = text_in(l, TEXT_CARD_APP_FULL_BODY);
+        break;
+    case LIBRARY_TOO_NEW:
+        snprintf(title, sizeof title, "%s", text_in(l, TEXT_TOO_NEW));
+        text_too_new_body(l, body, sizeof body, name);
+        break;
+    case LIBRARY_TOO_OLD:
+        snprintf(title, sizeof title, "%s", text_in(l, TEXT_TOO_OLD));
+        text_too_old_body(l, body, sizeof body, name);
+        break;
+    case WAIT_FOR_STORE:
+        snprintf(title, sizeof title, "%s", text_in(l, TEXT_CARD_APP_WAIT));
+        text_card_app_wait_body(l, body, sizeof body, name);
+        break;
+    default:
+        text_card_app_gone(l, title, sizeof title, name);
+        text = text_in(l, TEXT_CARD_APP_GONE_BODY);
+        break;
+    }
+    ESP_LOGW(TAG, "an app from the card did not open: %d", why);
+    shell_refuse(&shell, &(ui_dialog_t){title, text, {text_in(l, TEXT_OK), NULL}, 0, false});
+}
+
+/* Opens entry `i` of the library, copied from the card first when the card has the version to
+ * run. The store writes into free pages while it downloads, so no copy starts meanwhile. */
 static void open_app(int i, int64_t now)
 {
-    const os_package_t *p = catalog_app(apps_catalog(), i);
+    char id[16], name[32];
+    library_app_t a = library_app(apps_library(), i, stored.language);
+    snprintf(id, sizeof id, "%s", a.id);
+    snprintf(name, sizeof name, "%s", a.name);
+    bool card = !a.flash;
+    if (card && store_busy()) {
+        refuse_card(name, WAIT_FOR_STORE);
+        return;
+    }
+    int index;
+    copying = card;
+    copy_drawn = 0;
+    library_open_t why = apps_open(i, &index);
+    copying = false;
+    if (shell.copying >= 0)
+        shell_copying(&shell, NULL, NULL, -1);
+    if (card)
+        shell_apps(&shell, listed());
+    if (why != LIBRARY_READY) {
+        refuse_card(name, why);
+        return;
+    }
+    i = library_find(apps_library(), id);
+    const os_package_t *p = catalog_app(apps_catalog(), index);
     shell_over(&shell, i);
     lend(); /* The app gets the memory of the pictures. */
-    run_start_t started = run_start(i);
+    run_start_t started = run_start(index);
     if (started != RUN_OPENED) {
         shell_over(&shell, -1);
         refuse(p, started);
         return;
     }
-    app = (front_t){.index = i,
+    app = (front_t){.index = index,
+                    .shown = i,
                     .name = catalog_name(p, stored.language),
                     .english = p->name,
                     .first = true,
@@ -446,12 +567,12 @@ static void stopped(void)
     if (!run_crashed(id))
         return;
     id[sizeof id - 1] = 0;
-    reopen = catalog_find(apps_catalog(), id);
+    reopen = library_find(apps_library(), id);
     if (reopen < 0)
         return;
-    const os_package_t *p = catalog_app(apps_catalog(), reopen);
-    text_stopped(l, title, sizeof title, catalog_name(p, l));
-    ESP_LOGW(TAG, "%s stopped working", p->name);
+    library_app_t a = library_app(apps_library(), reopen, l);
+    text_stopped(l, title, sizeof title, a.name);
+    ESP_LOGW(TAG, "%s stopped working", a.english);
     shell_refuse(&shell, &(ui_dialog_t){title,
                                         text_in(l, TEXT_STOPPED_BODY),
                                         {text_in(l, TEXT_CLOSE), text_in(l, TEXT_REOPEN)},
@@ -465,7 +586,7 @@ static void carry_out(int64_t now)
     int chosen = shell_open(&shell);
     if (app.index >= 0) {
         /* The strip opens the app of what runs: the one in front closes first. */
-        if (chosen >= 0 && chosen != app.index) {
+        if (chosen >= 0 && chosen != app.shown) {
             then = chosen;
             app.leaving = true;
         }
@@ -475,7 +596,7 @@ static void carry_out(int64_t now)
     }
     if (app.index < 0)
         then = -1;
-    if (chosen >= 0 && chosen < apps_catalog()->count)
+    if (chosen >= 0 && chosen < listed())
         open_app(chosen, now);
     shell_told_t told;
     while (shell_told(&shell, &told)) {
@@ -672,6 +793,9 @@ static void run(void *config)
     c = *(const shell_config_t *)config;
     c.link = &link;
     c.play = &played;
+    c.app = app_of;
+    c.count = listed();
+    apps_working(working);
     shell_start(&shell, &c, &stored);
     panel_backlight(shell_backlight(&shell));
     audio_volume(stored.volume);
@@ -700,8 +824,12 @@ static void run(void *config)
             told = true;
         }
         /* Before the facts, so that an app the store installed is there when it says so. */
-        if (app.index < 0 && store_settle())
-            shell_apps(&shell, apps_catalog()->count);
+        if (app.index < 0 && store_settle()) {
+            apps_changed();
+            shell_apps(&shell, listed());
+        }
+        if (refresh_due && app.index < 0 && !store_busy() && !shell.dialog_open)
+            refresh();
         if (link_update(&link)) {
             shell_link(&shell);
             told = true;
@@ -726,6 +854,10 @@ static void run(void *config)
             screen = shell.screen;
             if (screen == SHELL_SETTINGS)
                 storage();
+            /* No pin says when a card goes in, so the folder is read again as the apps are
+             * looked for, as long as no card was there. */
+            if ((screen == SHELL_LAUNCHER || screen == SHELL_SEARCH) && !card_seen)
+                refresh_due = true;
         }
         facts_in(now);
         wake = earliest(wake, watch(now));
@@ -789,6 +921,7 @@ static void run(void *config)
         if (!confirmed) {
             slots_confirm();
             confirmed = true;
+            refresh_due = true; /* After the first frame, so that the card never delays it. */
         }
     }
 }

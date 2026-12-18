@@ -42,16 +42,6 @@ static void install(void)
     }
 }
 
-static void app(int i, const char *language, shell_app_t *out)
-{
-    const os_package_t *p = catalog_app(apps_catalog(), i);
-    out->name = catalog_name(p, language);
-    out->english = p->name;
-    out->icon = p->icon ? (const uint8_t *)p + p->icon : NULL;
-    out->group = os_package_group(p) == OS_GROUP_GAMES ? SHELL_GAMES : 0;
-    out->id = p->id;
-}
-
 static void start(void)
 {
     /* Past the first start, or the keys would go to its screens. */
@@ -63,7 +53,7 @@ static void start(void)
         nvs_close(store);
     }
     static shell_config_t config;
-    config = (shell_config_t){.app = app, .count = apps_catalog()->count, .version = "test"};
+    config = (shell_config_t){.version = "test"};
     screen_start(&config);
 }
 

@@ -21,7 +21,7 @@ enum {
     FIXED = LAYER + STACK + VALUES_ROOM,
     PRIORITY = 4, /* Below the screen task. */
     CORE = 1,
-    API_MIN = 1,
+    API_MIN = RUN_API_MIN,
     API_MAX = SUMIOS_API,
     LEAVE_MS = 5000, /* For a stuck app to come out of a call into the system. */
 };

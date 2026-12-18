@@ -9,6 +9,9 @@
 #include "gfx/stream.h"
 #include "package.h"
 
+/* The oldest app interface the system still runs. The newest is SUMIOS_API. */
+enum { RUN_API_MIN = 1 };
+
 typedef enum {
     RUN_OPENED,
     RUN_TOO_NEW,   /* It needs a newer system. */
