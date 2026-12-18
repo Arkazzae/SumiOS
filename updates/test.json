@@ -1,17 +1,15 @@
 {
   "format": 1,
-  "version": "0.1.0-alpha.4",
+  "version": "0.1.0-alpha.5",
   "board": "cardputer-adv",
   "api_min": 1,
   "api_max": 3,
-  "size": 1740160,
-  "sha256": "79f96dfd92a336b12965301bac7e243d46d8adf7e11e21c2b6614ef1f440bd35",
-  "url": "https://github.com/Arkazzae/SumiOS/releases/download/v0.1.0-alpha.4/sumios-0.1.0-alpha.4.bin",
+  "size": 1740704,
+  "sha256": "5c410ff651980d1a5ab648f3a54b59f7b9f9190751c46fee9727c2415d84d857",
+  "url": "https://github.com/Arkazzae/SumiOS/releases/download/v0.1.0-alpha.5/sumios-0.1.0-alpha.5.bin",
   "notes": [
-    "Portal, in Settings: the device's screen, keys and memory card in a browser…",
-    "Apps on the microSD card: put .app files in the folder apps on the card, and…",
-    "The Games tile opens a screen with the covers of the games: the chosen one…",
-    "The screen dims 10 seconds before it goes dark. A key or G0 then brings it…"
+    "Level now waits for the sensor so it shows a reading when it opens.",
+    "Games scrolls smoothly while covers load from the microSD card."
   ],
-  "expires": 1813134063
+  "expires": 1813155314
 }
