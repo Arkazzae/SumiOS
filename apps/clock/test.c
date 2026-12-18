@@ -48,7 +48,24 @@ static void world(void)
     stage_press(OS_KEY_ENTER, 0);
     stage_type("Kath\n");
     stage_press(OS_KEY_DOWN, 0);
+
+    /* Backspace asks first, on Keep. Enter, Esc and any other key keep the city. */
+    static uint16_t before[GFX_W * GFX_H];
+    memcpy(before, stage_pixels(), sizeof before);
     stage_press(OS_KEY_BACKSPACE, 0);
+    CHECK(stage_picture("remove"));
+    stage_press(OS_KEY_ENTER, 0);
+    CHECK(!memcmp(stage_pixels(), before, sizeof before));
+    stage_press(OS_KEY_BACKSPACE, 0);
+    stage_press(OS_KEY_ESC, 0);
+    CHECK(!memcmp(stage_pixels(), before, sizeof before));
+    stage_press(OS_KEY_BACKSPACE, 0);
+    stage_press(OS_KEY_TAB, 0);
+    CHECK(!memcmp(stage_pixels(), before, sizeof before));
+    stage_press(OS_KEY_BACKSPACE, 0);
+    stage_press(OS_KEY_RIGHT, 0);
+    CHECK(stage_picture("remove-chosen"));
+    stage_press(OS_KEY_ENTER, 0);
     CHECK(stage_picture("changed"));
 
     /* Without the time there is nothing to show. */

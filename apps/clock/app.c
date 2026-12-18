@@ -64,6 +64,7 @@ typedef struct {
     int selected;                          /* The band Enter changes, -1 for none. */
     int top;                               /* The first band on the screen. */
     bool editing;
+    bool asking, yes; /* The question before the selected city goes, and Remove chosen in it. */
     char search[SEARCH_MAX + 1];
     /* What is on the screen. */
     bool full;
@@ -330,6 +331,21 @@ static int found(const state_t *c, int32_t utc, int zone)
 
 static bool world_key(state_t *c, const os_key_t *key)
 {
+    if (c->asking) {
+        if (key->code == OS_KEY_LEFT || key->code == OS_KEY_RIGHT) {
+            c->yes = key->code == OS_KEY_RIGHT;
+            return true;
+        }
+        if (key->code == OS_KEY_ENTER && c->yes) {
+            c->s.count--;
+            memmove(c->s.cities + c->selected, c->s.cities + c->selected + 1,
+                    (size_t)(c->s.count - c->selected));
+            c->selected--;
+            show_selected(c);
+        }
+        c->asking = false;
+        return true;
+    }
     int32_t utc;
     int zone, second;
     if (!utc_now(&utc, &zone, &second))
@@ -375,13 +391,8 @@ static bool world_key(state_t *c, const os_key_t *key)
         show_selected(c);
         return true;
     case OS_KEY_BACKSPACE:
-        if (c->selected > 0) {
-            c->s.count--;
-            memmove(c->s.cities + c->selected, c->s.cities + c->selected + 1,
-                    (size_t)(c->s.count - c->selected));
-            c->selected--;
-            show_selected(c);
-        }
+        c->asking = c->selected > 0;
+        c->yes = false;
         return true;
     case OS_KEY_ESC:
         if (c->selected < 0)
@@ -487,7 +498,7 @@ static bool key(void *app, const os_key_t *key, int64_t now)
 {
     state_t *c = app;
     remember(c, now);
-    if (key->kind == OS_RELEASE)
+    if (key->kind == OS_RELEASE || (c->asking && key->kind == OS_REPEAT))
         return true;
     if (c->s.timer == DONE) {
         c->s.timer = SET;
@@ -498,7 +509,7 @@ static bool key(void *app, const os_key_t *key, int64_t now)
                : key->code == OS_KEY_LEFT                           ? SCREENS - 1
                                                                     : 0;
     bool used;
-    if (step && !c->editing) {
+    if (step && !c->editing && !c->asking) {
         c->s.screen = (uint8_t)((c->s.screen + step) % SCREENS);
         c->s.visited |= (uint8_t)(1 << c->s.screen);
         c->selected = -1;
@@ -619,9 +630,29 @@ static void search_line(const state_t *c, gfx_surface_t *s, int y, int city, con
         gfx_text(s, x + 3, y + 21, "Type a city", 11, &style);
 }
 
+/* Keep and Remove under the question, the chosen one on a pill in the colour of the words. Returns
+ * where the pills end. */
+static int choices(gfx_surface_t *s, int y, bool yes, const sky_t *look)
+{
+    static const char *const two[] = {"Keep", "Remove"};
+    uint32_t sky = (uint32_t)look->top[0] << 16 | look->top[1] << 8 | look->top[2];
+    int x = LEFT;
+    for (int i = 0; i < 2; i++) {
+        int w = gfx_text_width(os_font(OS_FONT_12_BOLD), two[i], strlen(two[i]), 0);
+        if (i == yes)
+            gfx_round(
+                s, &(gfx_round_t){GFX_FX(x), GFX_FX(y - 11), GFX_FX(w + 12), GFX_FX(14), GFX_FX(5)},
+                (gfx_ink_t){rgb(look->ink), 255});
+        text(s, x + 6, y, two[i], OS_FONT_12_BOLD, GFX_LEFT, i == yes ? sky : look->dim);
+        x += w + 16;
+    }
+    return x - 4;
+}
+
 static void band(const state_t *c, gfx_surface_t *s, int index, int y, int32_t utc, int zone)
 {
     bool editing = c->editing && index == c->selected;
+    bool asking = c->asking && index == c->selected;
     int city = editing ? found(c, utc, zone) : c->s.cities[index];
     int offset = city >= 0 ? ahead(city, utc) : zone;
     int minute = ((utc + (index ? offset : zone)) % 1440 + 1440) % 1440;
@@ -638,7 +669,7 @@ static void band(const state_t *c, gfx_surface_t *s, int index, int y, int32_t u
     if (editing && city < 0 && c->search[0])
         snprintf(line, sizeof line, "%s",
                  os_city_find(c->search, 0) < 0 ? "No city by that name" : "Not in this time zone");
-    else if (editing && city < 0)
+    else if ((editing && city < 0) || asking)
         line[0] = 0;
     else if (index == 0 && !editing)
         snprintf(line, sizeof line, "%s",
@@ -646,10 +677,18 @@ static void band(const state_t *c, gfx_surface_t *s, int index, int y, int32_t u
     else
         relative(line, offset - zone);
     gfx_style_t style = {os_font(OS_FONT_17_BOLD), GFX_LEFT, 0, {rgb(look->ink), 255}};
+    char question[48];
     const char *name = editing ? "" : os_city_name(city);
+    if (asking) {
+        snprintf(question, sizeof question, "Remove %s?", name);
+        name = question;
+    }
+    int room = asking ? RIGHT - LEFT : NAME_WIDTH;
     int words = max(gfx_text_width(style.font, name, strlen(name), 0),
                     gfx_text_width(os_font(OS_FONT_12), line, strlen(line), 0));
-    words = editing ? RIGHT - 90 : min(words, NAME_WIDTH);
+    words = editing ? RIGHT - 90 : min(words, room);
+    if (asking)
+        words = max(words, choices(s, y + 36, c->yes, look) - LEFT);
 
     /* Stars, where they do not touch the words. */
     int night = (from == &SKIES[NIGHT]) * (256 - mix) + (to == &SKIES[NIGHT]) * mix;
@@ -663,9 +702,9 @@ static void band(const state_t *c, gfx_surface_t *s, int index, int y, int32_t u
     if (editing)
         search_line(c, s, y, city, look);
     else
-        gfx_text_ellipsis(s, LEFT, y + 21, name, strlen(name), NAME_WIDTH, &style);
+        gfx_text_ellipsis(s, LEFT, y + 21, name, strlen(name), room, &style);
     text(s, LEFT, y + 36, line, OS_FONT_12, GFX_LEFT, look->dim);
-    if (city >= 0) {
+    if (city >= 0 && !asking) {
         snprintf(line, sizeof line, "%02d:%02d", minute / 60, minute % 60);
         gfx_number_style_t big = {GFX_FX(30), GFX_RIGHT, true, style.ink};
         gfx_number(s, GFX_FX(RIGHT), GFX_FX(y + 33), line, &big);
@@ -902,6 +941,7 @@ static void ring(state_t *c, int64_t now)
         c->s.timer = DONE;
         c->rang = c->tone = c->s.end;
         c->s.screen = TIMER;
+        c->asking = false;
         c->full = true;
         set_typing(c);
     }
