@@ -22,6 +22,8 @@ CASES = {
     "late": [TRIAL, r"IllegalInstruction", BACK],
     "spin": [TRIAL, r"Task watchdog got triggered", BACK],
     "idle": [TRIAL, r"nothing on the screen in time", BACK],
+    "restart": [TRIAL, r"restarting once this system is kept", r"this system stays",
+                r"from system_b,"],
     "good": [TRIAL, r"this system stays"],
 }
 TIMEOUT = 60  # A good system is kept 20 s after its first frame.
