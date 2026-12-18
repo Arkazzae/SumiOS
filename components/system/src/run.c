@@ -96,8 +96,10 @@ uint32_t run_need(const os_package_t *p)
 static void *far_end(uint32_t size)
 {
     enum { CAPS = MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT };
-    /* The heap finds only pieces larger than the size rounded up by as much as 1/32. */
-    uint32_t largest = heap_caps_get_largest_free_block(CAPS), room = size + size / 32 + 64;
+    /* The heap looks only among pieces of at least the size with its header and alignment, rounded
+     * up to a multiple of a sixteenth of the power of two below: a heap of 256 KB or less keeps 16
+     * lists between two powers of two. So up to a sixteenth of the size stays free after it. */
+    uint32_t largest = heap_caps_get_largest_free_block(CAPS), room = size + size / 16 + 64;
     void *near = largest > room ? heap_caps_malloc(largest, CAPS) : NULL;
     if (near)
         near = heap_caps_realloc(near, largest - room, CAPS);
