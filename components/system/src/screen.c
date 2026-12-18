@@ -362,8 +362,10 @@ static void refresh(void)
     reshow();
 }
 
-/* Why app `name` from the card did not open: a library_open_t, or WAIT_FOR_CARD. */
-static void refuse_card(const char *name, int why)
+/* Why app `name`, `english` in the log, did not open: a library_open_t, or WAIT_FOR_CARD. An app
+ * in flash is refused here too when it needs another interface, with the dialog and log line that
+ * refuse gives. */
+static void refuse_card(const char *name, const char *english, int why)
 {
     static char title[64], body[160];
     const char *l = stored.language, *text = body;
@@ -393,7 +395,11 @@ static void refuse_card(const char *name, int why)
         text = text_in(l, TEXT_CARD_APP_GONE_BODY);
         break;
     }
-    ESP_LOGW(TAG, "an app from the card did not open: %d", why);
+    if (why == LIBRARY_TOO_NEW || why == LIBRARY_TOO_OLD)
+        ESP_LOGW(TAG, "%s %s", english,
+                 why == LIBRARY_TOO_NEW ? "needs a newer SumiOS" : "needs an older SumiOS");
+    else
+        ESP_LOGW(TAG, "an app from the card did not open: %d", why);
     shell_refuse(&shell, &(ui_dialog_t){title, text, {text_in(l, TEXT_OK), NULL}, 0, false});
 }
 
@@ -401,13 +407,14 @@ static void refuse_card(const char *name, int why)
  * run. The store writes into free pages, so no copy starts while it does. */
 static void open_app(int i, int64_t now)
 {
-    char id[16], name[32];
+    char id[16], name[32], english[32];
     library_app_t a = library_app(apps_library(), i, stored.language);
     snprintf(id, sizeof id, "%s", a.id);
     snprintf(name, sizeof name, "%s", a.name);
+    snprintf(english, sizeof english, "%s", a.english);
     bool card = !a.flash;
     if (card && !card_free()) {
-        refuse_card(name, WAIT_FOR_CARD);
+        refuse_card(name, english, WAIT_FOR_CARD);
         return;
     }
     int index;
@@ -420,7 +427,7 @@ static void open_app(int i, int64_t now)
     if (card)
         reshow();
     if (why != LIBRARY_READY) {
-        refuse_card(name, why);
+        refuse_card(name, english, why);
         return;
     }
     i = place_of(library_find(apps_library(), id));
