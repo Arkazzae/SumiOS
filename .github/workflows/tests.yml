@@ -22,3 +22,10 @@ jobs:
         run: python3 tools/apps/publish.py --check ${TAG:+--tag}
         env:
           TAG: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
+      - name: Pictures that differ
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: pictures
+          path: build/pictures
+          if-no-files-found: ignore
