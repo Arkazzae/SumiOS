@@ -19,7 +19,7 @@
 
 enum {
     SHELL_APPS_MAX = 200,
-    SHELL_FOUND_MAX = 211, /* Apps, the two tiles and the rows of the main page of settings. */
+    SHELL_FOUND_MAX = 212, /* Apps, the two tiles and the rows of the main page of settings. */
     SHELL_TYPED_MAX = 20,  /* Bytes of typed text. More do not fit the field. */
     SHELL_DEPTH = 3,       /* Pages of settings open at once. */
     SHELL_ASKED_MAX = 4,   /* Requests waiting for shell_request. One key makes two at most. */

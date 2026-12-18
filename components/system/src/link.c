@@ -3,6 +3,7 @@
 #include <string.h>
 
 #include "board/keyboard.h"
+#include "portal/device.h"
 #include "radio/radio.h"
 #include "system/update.h"
 
@@ -24,7 +25,14 @@ _Static_assert(LINK_OUT_OF_REACH == 0 && (int)LINK_WRONG_PASSWORD == RADIO_WRONG
                    (int)LINK_FULL == RADIO_FULL - 1,
                "reasons count from 0 here and from 1 there");
 
+_Static_assert((int)LINK_PORTAL_OFF == (int)PORTAL_OFF && (int)LINK_PORTAL_ON == (int)PORTAL_ON &&
+                   (int)LINK_PORTAL_FAILED == (int)PORTAL_FAILED &&
+                   (int)LINK_PORTAL_NOT_STARTED == (int)PORTAL_NOT_STARTED &&
+                   (int)LINK_HOST_MAX == (int)PORTAL_HOST_MAX,
+               "the portal's facts");
+
 static uint32_t wifi_version, bt_version;
+static portal_facts_t portal;
 static uint8_t joins; /* Asked for here. */
 
 static link_name_t to_link(const radio_name_t *n)
@@ -99,10 +107,23 @@ static bool bt_update(link_t *link)
     return true;
 }
 
+/* The web portal's state, address, code and name, for its page in Settings. */
+static bool portal_update(link_t *link)
+{
+    if (!portal_facts(&portal))
+        return false;
+    link->portal = (link_portal_t){.state = portal.state, .why = portal.why,
+                                   .address = portal.address};
+    memcpy(link->portal.code, portal.code, sizeof link->portal.code);
+    memcpy(link->portal.host, portal.host, sizeof link->portal.host);
+    return true;
+}
+
 bool link_update(link_t *link)
 {
     bool wifi = wifi_update(link), bt = bt_update(link), update = update_facts(&link->update);
-    return wifi || bt || update;
+    bool web = portal_update(link);
+    return wifi || bt || update || web;
 }
 
 static bool known(const link_t *link, const link_name_t *name)
@@ -167,6 +188,9 @@ void link_ask(link_t *link, link_request_t *r)
         break;
     case LINK_TEST_VERSIONS:
         update_test_versions(r->on);
+        break;
+    case LINK_PORTAL:
+        portal_switch(r->on);
         break;
     case LINK_CLOCK:
     case LINK_ERASE:

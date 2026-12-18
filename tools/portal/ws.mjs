@@ -157,7 +157,7 @@ export function connect(port, path, headers = {}) {
     q.on('response', res => {
       let body = ''
       res.on('data', d => { body += d })
-      res.on('end', () => done({ status: res.statusCode, body }))
+      res.on('end', () => done({ status: res.statusCode, headers: res.headers, body }))
     })
     q.on('error', fail)
     q.end()

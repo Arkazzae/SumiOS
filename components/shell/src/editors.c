@@ -2,6 +2,9 @@
  * pairing. The first start uses the same. */
 #include "internal.h"
 
+#include <stdio.h>
+#include <stdlib.h>
+
 #include "ui/setup.h"
 
 enum { HOUR, MINUTE, DAY, MONTH, YEAR, PARTS };
@@ -213,6 +216,11 @@ void editor_key(shell_t *sh, os_key_t key, int64_t now)
     case EDIT_FACE:
         face_key(sh, key);
         break;
+    case EDIT_PORTAL:
+        /* The portal stays on behind the list. */
+        if (key.code == OS_KEY_ESC && key.kind == OS_PRESS)
+            leave(sh);
+        break;
     }
 }
 
@@ -326,6 +334,29 @@ void draw_editor(const shell_t *sh, gfx_surface_t *s)
             c.line = say(sh, TEXT_FIND_ME);
         }
         ui_code(s, &c);
+        break;
+    }
+    case EDIT_PORTAL: {
+        const link_portal_t *p = &link->portal;
+        char address[23], host[LINK_HOST_MAX + 8];
+        ui_portal_t v = {.status = bar, .title = say(sh, TEXT_PORTAL)};
+        if (p->state == LINK_PORTAL_ON) {
+            v.code = code_text(code, (uint32_t)atoi(p->code));
+            v.addresses[0] = portal_address(p, address);
+            if (p->host[0]) {
+                snprintf(host, sizeof host, "http://%s", p->host);
+                v.addresses[1] = host;
+            }
+            v.note = say(sh, TEXT_PORTAL_HOME);
+        } else if (p->state == LINK_PORTAL_FAILED) {
+            v.line = say(sh, portal_why(p));
+            v.note = say(sh, TEXT_ESC_TO_LIST);
+            v.alert = true;
+        } else {
+            v.line = say(sh, TEXT_PORTAL_STARTING);
+            v.note = say(sh, TEXT_PORTAL_HOME);
+        }
+        ui_portal(s, &v);
         break;
     }
     }

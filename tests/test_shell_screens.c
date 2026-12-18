@@ -389,6 +389,41 @@ static void update_page(void)
 /* Waves for a station, in 16 colours as os_play takes them: cream, yellow and coral on teal. */
 static os_picture_t waves;
 
+/* The web portal: its page, the address and the code, and a portal that turned itself off. */
+static void portal(void)
+{
+    shell_t sh;
+    link_portal_t *p = &link.portal;
+    start(&sh, true);
+    shell_status(&sh, 78, 3);
+    press(&sh, OS_KEY_RIGHT, 0);
+    press(&sh, OS_KEY_LEFT, 0);
+    press(&sh, OS_KEY_ENTER, 0);
+    times(&sh, OS_KEY_DOWN, 9);
+    press(&sh, OS_KEY_ENTER, 0);
+    moment("portal-off", &sh);
+    press(&sh, OS_KEY_ENTER, 0);
+    link_request_t r;
+    CHECK(shell_request(&sh, &r) && r.ask == LINK_PORTAL && r.on);
+    p->state = LINK_PORTAL_STARTING;
+    shell_link(&sh);
+    moment("portal-starting", &sh);
+    *p = (link_portal_t){LINK_PORTAL_ON, 0, 192u << 24 | 168u << 16 | 1u << 8 | 23, "482913", ""};
+    shell_link(&sh);
+    moment("portal-code", &sh);
+    strcpy(p->host, "sumi.local");
+    shell_link(&sh);
+    moment("portal-code-named", &sh);
+    press(&sh, OS_KEY_ESC, 0);
+    moment("portal-on", &sh);
+    *p = (link_portal_t){.state = LINK_PORTAL_FAILED, .why = LINK_PORTAL_NO_WIFI};
+    shell_link(&sh);
+    moment("portal-failed", &sh);
+    press(&sh, OS_KEY_ENTER, 0);
+    CHECK(shell_request(&sh, &r) && r.ask == LINK_PORTAL && r.on);
+    *p = (link_portal_t){0};
+}
+
 static void draw_waves(void)
 {
     static const uint16_t colours[4] = {0x1b0f, 0xf7bb, 0xfe69, 0xf32b};
@@ -559,6 +594,7 @@ int main(void)
         first_start();
         settings();
         update_page();
+        portal();
         group();
         live();
     }

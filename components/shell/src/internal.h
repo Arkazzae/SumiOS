@@ -23,7 +23,8 @@ enum {
     PAGE_DEVICE,
     PAGE_NETWORKS,
     PAGE_ZONES,
-    PAGE_UPDATE
+    PAGE_UPDATE,
+    PAGE_PORTAL,
 };
 
 /* What Enter, Left and Right do on a row. */
@@ -40,6 +41,7 @@ enum {
     ROW_LANGUAGE,
     ROW_DEVICE,
     ROW_UPDATE,
+    ROW_PORTAL, /* Last, so that it hides with the radios as the first two do. */
     ROWS_MAIN,
     ROW_WIFI_SWITCH = ROWS_MAIN,
     ROW_KNOWN,
@@ -65,10 +67,13 @@ enum {
     ROW_OTHER,
     ROW_WITHOUT,
     ROW_CITY,
+    ROW_PORTAL_SWITCH,
+    ROW_PORTAL_SHOW, /* The address and the code. */
+    ROW_PORTAL_WHY,  /* Why it turned itself off. */
 };
 
 /* Editors over a page. */
-enum { EDIT_NONE, EDIT_PASSWORD, EDIT_NAME, EDIT_CLOCK, EDIT_PAIRING, EDIT_FACE };
+enum { EDIT_NONE, EDIT_PASSWORD, EDIT_NAME, EDIT_CLOCK, EDIT_PAIRING, EDIT_FACE, EDIT_PORTAL };
 
 /* Steps of the first start. */
 enum { STEP_LANGUAGE, STEP_NETWORKS, STEP_PASSWORD, STEP_CLOCK, STEP_ZONE, STEP_KEYS };
@@ -130,6 +135,11 @@ void draw_page(const shell_t *sh, gfx_surface_t *s, int64_t at);
 /* update.c: the page of a system update. */
 void update_key(shell_t *sh, os_key_t key);
 void draw_update(const shell_t *sh, gfx_surface_t *s);
+
+/* settings.c, the web portal: "http://192.168.1.23" into `out`, which has room for 23 bytes. */
+const char *portal_address(const link_portal_t *p, char out[23]);
+/* Why the portal turned itself off, as a text_t. */
+text_t portal_why(const link_portal_t *p);
 
 /* editors.c */
 void open_editor(shell_t *sh, int edit, int64_t now);

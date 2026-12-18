@@ -1,7 +1,9 @@
 /* The pages of settings. The first start shows the languages, the networks and the time zones. */
+#include <stdio.h>
+
 #include "internal.h"
 
-/* The rows of the main page: 9 of 8 bytes. */
+/* The rows of the main page: 10 of 8 bytes. */
 static const struct {
     uint16_t name; /* A text_t. */
     uint8_t kind, page;
@@ -16,6 +18,7 @@ static const struct {
     [ROW_LANGUAGE] = {TEXT_LANGUAGE_TITLE, KIND_PAGE, PAGE_LANGUAGE, &gfx_icon_text},
     [ROW_DEVICE] = {TEXT_THIS_DEVICE, KIND_PAGE, PAGE_DEVICE, &gfx_icon_battery},
     [ROW_UPDATE] = {TEXT_UPDATE, KIND_PAGE, PAGE_UPDATE, &gfx_icon_install},
+    [ROW_PORTAL] = {TEXT_PORTAL, KIND_PAGE, PAGE_PORTAL, &gfx_icon_remote},
 };
 
 /* The titles of the pages, as text_t. */
@@ -24,7 +27,7 @@ static const uint16_t TITLES[] = {
     [PAGE_BLUETOOTH] = TEXT_BLUETOOTH,     [PAGE_TIME] = TEXT_TIME,
     [PAGE_LANGUAGE] = TEXT_LANGUAGE_TITLE, [PAGE_DEVICE] = TEXT_THIS_DEVICE,
     [PAGE_NETWORKS] = TEXT_ADD_NETWORK,    [PAGE_ZONES] = TEXT_ZONE_TITLE,
-    [PAGE_UPDATE] = TEXT_UPDATE,
+    [PAGE_UPDATE] = TEXT_UPDATE,           [PAGE_PORTAL] = TEXT_PORTAL,
 };
 
 text_t row_text(int what)
@@ -84,6 +87,31 @@ static const char *synced(const shell_t *sh, char *out, size_t room, int64_t at)
     return text_synced_days(l, out, room, days);
 }
 
+/* The switch of the portal is on from the moment it is asked for until it stops. */
+static bool portal_on(const link_t *link)
+{
+    return link->portal.state == LINK_PORTAL_STARTING || link->portal.state == LINK_PORTAL_ON;
+}
+
+const char *portal_address(const link_portal_t *p, char out[23])
+{
+    uint32_t a = p->address;
+    snprintf(out, 23, "http://%u.%u.%u.%u", (unsigned)(a >> 24), (unsigned)(a >> 16 & 255),
+             (unsigned)(a >> 8 & 255), (unsigned)(a & 255));
+    return out;
+}
+
+text_t portal_why(const link_portal_t *p)
+{
+    static const uint16_t WHY[] = {
+        [LINK_PORTAL_NO_WIFI] = TEXT_PORTAL_NO_WIFI,
+        [LINK_PORTAL_WIFI_OFF] = TEXT_WIFI_IS_OFF,
+        [LINK_PORTAL_NO_MEMORY] = TEXT_PORTAL_NO_MEMORY,
+        [LINK_PORTAL_NOT_STARTED] = TEXT_PORTAL_NOT_STARTED,
+    };
+    return (text_t)(p->why < sizeof WHY / sizeof *WHY ? WHY[p->why] : TEXT_PORTAL_NOT_STARTED);
+}
+
 static void main_value(const shell_t *sh, int what, item_t *it, int64_t at)
 {
     static const uint8_t minutes[] = {1, 2, 5};
@@ -134,6 +162,9 @@ static void main_value(const shell_t *sh, int what, item_t *it, int64_t at)
         value = news ? u->version : NULL;
         break;
     }
+    case ROW_PORTAL:
+        value = text_in(l, portal_on(link) ? TEXT_WIFI_ON : TEXT_WIFI_OFF);
+        break;
     }
     it->row.value = value;
 }
@@ -272,6 +303,30 @@ static bool device_item(const shell_t *sh, int i, item_t *it)
     return true;
 }
 
+/* The switch, then the address and the code while it is on, or why it turned itself off. */
+static bool portal_item(const shell_t *sh, int i, item_t *it)
+{
+    const link_portal_t *p = &sh->config->link->portal;
+    if (i == 0)
+        return switch_row(it, ROW_PORTAL_SWITCH, say(sh, TEXT_PORTAL), portal_on(sh->config->link));
+    if (i > 1 || p->state == LINK_PORTAL_OFF)
+        return false;
+    if (p->state == LINK_PORTAL_FAILED) {
+        fill(it, KIND_VALUE, ROW_PORTAL_WHY, 0, say(sh, portal_why(p)));
+        return true;
+    }
+    fill(it, KIND_ACTION, ROW_PORTAL_SHOW, 0, say(sh, TEXT_PORTAL_ADDRESS));
+    if (p->state == LINK_PORTAL_ON) {
+        /* Without the http:// the address fits next to the label. */
+        char address[23];
+        snprintf(it->value, sizeof it->value, "%s", portal_address(p, address) + 7);
+        it->row.value = it->value;
+    } else {
+        it->row.value = say(sh, TEXT_PORTAL_STARTING);
+    }
+    return true;
+}
+
 static bool network_item(const shell_t *sh, int i, item_t *it)
 {
     const link_t *link = sh->config->link;
@@ -298,7 +353,7 @@ bool item(const shell_t *sh, int page, int i, item_t *it, int64_t at)
     switch (page) {
     case PAGE_MAIN: {
         int what = i + (sh->config->radios ? 0 : ROW_BRIGHTNESS);
-        if (what >= ROWS_MAIN)
+        if (what >= ROWS_MAIN || (what == ROW_PORTAL && !sh->config->radios))
             return false;
         fill(it, MAIN[what].kind, what, MAIN[what].page, say(sh, MAIN[what].name));
         it->row.icon = MAIN[what].icon;
@@ -322,6 +377,8 @@ bool item(const shell_t *sh, int page, int i, item_t *it, int64_t at)
         return network_item(sh, i, it);
     case PAGE_UPDATE:
         return false;
+    case PAGE_PORTAL:
+        return portal_item(sh, i, it);
     default: {
         int city = zone_city(sh, i);
         if (city < 0)
@@ -513,6 +570,16 @@ static void act(shell_t *sh, const item_t *it, int64_t now)
     case ROW_TEST_VERSIONS:
         sh->ask_on = !link->update.test;
         ask(sh, LINK_TEST_VERSIONS);
+        break;
+    case ROW_PORTAL_SWITCH:
+        /* Turned on, it shows at once what a browser needs. */
+        sh->ask_on = !portal_on(link);
+        ask(sh, LINK_PORTAL);
+        if (sh->ask_on)
+            open_editor(sh, EDIT_PORTAL, now);
+        break;
+    case ROW_PORTAL_SHOW:
+        open_editor(sh, EDIT_PORTAL, now);
         break;
     case ROW_KNOWN:
         sh->network = link->wifi.known[it->arg];

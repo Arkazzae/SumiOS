@@ -7,7 +7,7 @@ import { dirname, join } from 'node:path'
 import { after, before, beforeEach, describe, test } from 'node:test'
 import { gunzipSync } from 'node:zlib'
 import { apply, W, H } from '../../components/portal/web/codec.js'
-import { createPortal, fatTime, sessionName, SLOT } from './mock.mjs'
+import { createPortal, etagOf, fatTime, SECURITY, sessionName, SLOT } from './mock.mjs'
 import { connect } from './ws.mjs'
 
 const card = join(mkdtempSync(join(tmpdir(), 'portal-')), 'card')
@@ -277,10 +277,32 @@ describe('auth', () => {
     assert.equal(r.headers['cache-control'], 'no-cache')
     assert.match(gunzipSync(r.raw).toString(), /<!doctype html>/i)
     const js = await call('GET', '/app.js')
-    assert.deepEqual([js.status, js.headers['cache-control']], [200, 'max-age=86400'])
+    assert.deepEqual([js.status, js.headers['cache-control']], [200, 'no-cache'])
+    assert.equal(js.headers.etag, etagOf(js.raw))
+    assert.match(js.headers.etag, /^"[0-9a-f]{16}"$/)
     const missing = await call('GET', '/nothing.js')
     assert.equal(missing.status, 404)
     assert.match(missing.headers['content-type'], /text\/html/)
+  })
+
+  test('a file the browser has costs a 304 without a body', async () => {
+    const first = await call('GET', '/style.css')
+    const again = await call('GET', '/style.css', { headers: { 'if-none-match': first.headers.etag } })
+    assert.deepEqual([again.status, again.raw.length, again.headers.etag], [304, 0, first.headers.etag])
+    const other = await call('GET', '/style.css', { headers: { 'if-none-match': '"0000000000000000"' } })
+    assert.equal(other.status, 200)
+  })
+
+  test('every answer carries the security headers', async () => {
+    const token = await pairNew('10.0.0.201')
+    const answers = [await call('GET', '/'), await call('GET', '/nothing.js'), await call('GET', '/api/hello'),
+      await call('GET', '/api/status', { token }), await call('GET', '/api/nothing'),
+      await call('GET', '/', { headers: { host: 'evil.example' } }), await call('POST', '/api/hello')]
+    for (const r of answers)
+      for (const [k, v] of Object.entries(SECURITY)) assert.equal(r.headers[k.toLowerCase()], v, `${r.status} ${k}`)
+    const refused = await connect(port, '/api/screen', { host, origin: `http://${host}` })
+    assert.equal(refused.status, 401)
+    for (const [k, v] of Object.entries(SECURITY)) assert.equal(refused.headers?.[k.toLowerCase()], v, k)
   })
 })
 

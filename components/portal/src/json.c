@@ -233,6 +233,23 @@ bool portal_read_code(const void *body, size_t size, char code[PORTAL_CODE_MAX +
     return true;
 }
 
+static bool on_any(void *context, const json_t *j, json_kind_t kind, const char *text, size_t size)
+{
+    bool *object = context;
+    (void)text, (void)size;
+    if (j->depth == 0)
+        *object = kind == JSON_OBJECT || (*object && kind == JSON_CLOSE);
+    return j->depth > 0 || *object;
+}
+
+bool portal_json_is_object(const void *body, size_t size)
+{
+    json_t j;
+    bool object = false;
+    json_start(&j, on_any, &object);
+    return json_feed(&j, body, size) && json_end(&j) && object;
+}
+
 typedef struct {
     uint32_t code, held;
     int kind;

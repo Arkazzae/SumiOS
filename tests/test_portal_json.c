@@ -342,6 +342,24 @@ static void codes(void)
 #undef READ
 }
 
+/* A pairing body that is an object counts as a wrong code; anything else is a bad request. */
+static void objects(void)
+{
+#define OBJECT(s) portal_json_is_object(s, strlen(s))
+    CHECK(OBJECT("{}"));
+    CHECK(OBJECT(" {\"code\":123456} "));
+    CHECK(OBJECT("{\"code\":\"1\",\"code\":\"2\"}"));
+    CHECK(OBJECT("{\"a\":[1,{\"b\":null}]}"));
+    CHECK(!OBJECT(""));
+    CHECK(!OBJECT("[]"));
+    CHECK(!OBJECT("\"123456\""));
+    CHECK(!OBJECT("123456"));
+    CHECK(!OBJECT("{} {}"));
+    CHECK(!OBJECT("{\"code\":"));
+    CHECK(!OBJECT("code=123456"));
+#undef OBJECT
+}
+
 static void keys(void)
 {
     uint16_t code;
@@ -377,6 +395,7 @@ int main(void)
     escaping();
     limits();
     codes();
+    objects();
     keys();
     TEST_END();
 }

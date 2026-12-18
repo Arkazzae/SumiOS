@@ -44,7 +44,7 @@ CONFIG_FATFS_LFN_STACK=y
 CONFIG_FATFS_API_ENCODING_UTF_8=y
 # CONFIG_FATFS_USE_DYN_BUFFERS is not set
 CONFIG_WL_SECTOR_SIZE_512=y
-CONFIG_FATFS_FS_LOCK=7
+CONFIG_FATFS_FS_LOCK=9
 
 # Wi-Fi as a station with few buffers, for downloads that can take a little longer. Nothing about it
 # goes to flash: SumiOS keeps the networks itself.
@@ -66,6 +66,14 @@ CONFIG_LWIP_LOCAL_HOSTNAME=""
 CONFIG_LWIP_DHCP_DISABLE_CLIENT_ID=y
 # The certificates of the common authorities, enough for GitHub.
 CONFIG_MBEDTLS_CERTIFICATE_BUNDLE_DEFAULT_CMN=y
+
+# The web portal at sumi.local: its live screen over a WebSocket, whose requests are checked before
+# the handshake and counted after it. A move carries two paths of up to 255 bytes, each up to three
+# times as long once percent-encoded.
+CONFIG_HTTPD_WS_SUPPORT=y
+CONFIG_HTTPD_WS_PRE_HANDSHAKE_CB_SUPPORT=y
+CONFIG_HTTPD_WS_POST_HANDSHAKE_CB_SUPPORT=y
+CONFIG_HTTPD_MAX_URI_LEN=1600
 
 # Bluetooth LE as one peripheral, such as a keyboard, remembering four devices.
 CONFIG_BT_ENABLED=y

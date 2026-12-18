@@ -53,3 +53,16 @@ typedef struct {
 } ui_code_t;
 
 void ui_code(gfx_surface_t *s, const ui_code_t *code);
+
+/* Where to open the web portal: a smaller code, up to two addresses under it and a note. */
+typedef struct {
+    ui_status_t status;
+    const char *title;
+    const char *code;          /* Digits and spaces, or NULL while there is none. */
+    const char *addresses[2];  /* Such as http://192.168.1.23 and http://sumi.local, or NULL. */
+    const char *note;          /* A quieter line at the bottom, or NULL. */
+    const char *line;          /* Instead of the code and the addresses, such as a reason. */
+    bool alert;                /* The line is white. */
+} ui_portal_t;
+
+void ui_portal(gfx_surface_t *s, const ui_portal_t *portal);

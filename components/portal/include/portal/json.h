@@ -52,6 +52,11 @@ size_t portal_json_error(void *out, size_t size, const char *word);
 bool portal_read_code(const void *body, size_t size, char code[PORTAL_CODE_MAX + 1],
                       size_t *length);
 
+/* Whether `body` is one JSON object, whatever it holds, within the limits of the reader above. A
+ * pairing body that is an object without a code of the right form is a wrong code; one that is not
+ * JSON at all is a bad request. */
+bool portal_json_is_object(const void *body, size_t size);
+
 /* A key event from the web: {"key":<code>,"held":<bits>,"kind":"press"}, or "repeat" or
  * "release". `code` and `held` are those of os_key_t in sumios/key.h, `kind` its os_key_kind_t. */
 bool portal_read_key(const void *message, size_t size, uint16_t *code, uint8_t *held,

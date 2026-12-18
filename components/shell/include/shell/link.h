@@ -84,6 +84,31 @@ typedef struct {
     char note[LINK_NOTES][LINK_NOTE_MAX + 1];
 } link_update_t;
 
+/* The web portal at sumi.local, from the switch in Settings until it stops. */
+typedef enum {
+    LINK_PORTAL_OFF,
+    LINK_PORTAL_STARTING, /* Waiting for Wi-Fi, or starting the server. */
+    LINK_PORTAL_ON,
+    LINK_PORTAL_FAILED, /* It turned itself off, for `why`. */
+} link_portal_state_t;
+
+/* Why it turned itself off. */
+typedef enum {
+    LINK_PORTAL_NO_WIFI,     /* No network to join, or it went away. */
+    LINK_PORTAL_WIFI_OFF,    /* The switch of Wi-Fi is off. */
+    LINK_PORTAL_NO_MEMORY,   /* Not enough memory to start. */
+    LINK_PORTAL_NOT_STARTED, /* The server did not start. */
+} link_portal_why_t;
+
+enum { LINK_HOST_MAX = 15 }; /* Bytes of the mDNS name the portal holds, such as sumi-2.local. */
+
+typedef struct {
+    uint8_t state, why; /* link_portal_state_t, and link_portal_why_t while LINK_PORTAL_FAILED. */
+    uint32_t address;   /* IPv4, a << 24 | b << 16 | c << 8 | d, while on. */
+    char code[7];       /* The six digits to pair a browser, while on. */
+    char host[LINK_HOST_MAX + 1]; /* The name it answers to on the network, or empty. */
+} link_portal_t;
+
 typedef struct {
     struct {
         bool on;        /* The switch in Settings. */
@@ -109,6 +134,7 @@ typedef struct {
     int32_t flash_free; /* KB left for apps. */
     int32_t card_free;  /* KB free on the memory card, LINK_NO_CARD without one. */
     link_update_t update;
+    link_portal_t portal;
 } link_t;
 
 typedef enum {
@@ -130,6 +156,7 @@ typedef enum {
     LINK_UPDATE_INSTALL,
     LINK_UPDATE_STOP,
     LINK_TEST_VERSIONS, /* The switch, to `on`. */
+    LINK_PORTAL,        /* The switch of the web portal, to `on`. */
 } link_ask_t;
 
 typedef struct {

@@ -5,10 +5,12 @@
 
 Every file under components/portal/web/ is gzipped the same way each time (no time, no name, a
 fixed level), so the source changes only when a file does. The table holds the path the browser
-asks for, the content type, the gzipped bytes and their size. Fails when the bundle passes the
-budget of the contract.
+asks for, the content type, the gzipped bytes, their size and their ETag: the first 16 hex digits of
+the SHA-256 of the gzipped bytes, quoted, as section 7 of the contract says. Fails when the bundle
+passes the budget of the contract.
 """
 import gzip
+import hashlib
 import os
 import sys
 
@@ -55,24 +57,18 @@ def main():
             sys.exit(f"pack.py: no content type for {rel}")
         with open(os.path.join(WEB, rel), "rb") as f:
             packed = gzip.compress(f.read(), compresslevel=LEVEL, mtime=0)
+        etag = '"' + hashlib.sha256(packed).hexdigest()[:16] + '"'
         total += len(packed)
         print(f"{len(packed):8d}  {rel}")
         rows = [", ".join(f"0x{b:02x}" for b in packed[at:at + 16]) for at in range(0, len(packed), 16)]
         data.append(f"static const uint8_t file_{i}[{len(packed)}] = {{\n    " + ",\n    ".join(rows) + ",\n};\n")
-        table.append(f"    {{{c_string('/' + rel)}, {c_string(kind)}, file_{i}, {len(packed)}}},")
+        table.append(f"    {{{c_string('/' + rel)}, {c_string(kind)}, file_{i}, {len(packed)}, {c_string(etag)}}},")
     print(f"{total:8d}  total, gzipped (budget {BUDGET})")
     if total > BUDGET:
         sys.exit(f"pack.py: the bundle is {total} bytes gzipped, over the budget of {BUDGET}")
     source = (
         "/* Made by tools/portal/pack.py from components/portal/web. Do not edit. */\n"
-        "#include <stddef.h>\n#include <stdint.h>\n\n"
-        "/* Each file is gzipped; it is sent as it is, with Content-Encoding: gzip. */\n"
-        "typedef struct {\n"
-        "    const char *path; /* As the browser asks for it, such as \"/app.js\". */\n"
-        "    const char *type;\n"
-        "    const uint8_t *data;\n"
-        "    uint32_t size;\n"
-        "} portal_web_file_t;\n\n"
+        "#include \"portal/web.h\"\n\n"
         + "\n".join(data)
         + f"\nconst portal_web_file_t portal_web_files[{len(table)}] = {{\n"
         + "\n".join(table)

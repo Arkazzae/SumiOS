@@ -1,6 +1,25 @@
-# Only the parts that need no device. Nothing requires it yet.
+# The pure parts in src/, tested on a computer, and the server on the device in device/. The web
+# front is packed into a C table at build time, in the build folder, so no generated file is kept
+# in the repository.
+set(web_table ${CMAKE_CURRENT_BINARY_DIR}/portal_web.c)
+
 idf_component_register(
     SRCS "src/auth.c" "src/json.c" "src/name.c" "src/path.c" "src/request.c" "src/screen.c"
+         "device/card.c" "device/live.c" "device/portal.c" "device/server.c" ${web_table}
     INCLUDE_DIRS "include"
     PRIV_INCLUDE_DIRS "../../sdk/include"
-    PRIV_REQUIRES update)
+    PRIV_REQUIRES update esp_http_server esp_netif esp_timer fatfs lwip mbedtls nvs_flash radio)
+
+# A file added to web/ shows on the next configure, a change to one at once.
+file(GLOB_RECURSE web_files CONFIGURE_DEPENDS ${CMAKE_CURRENT_LIST_DIR}/web/*)
+idf_build_get_property(python PYTHON)
+add_custom_command(
+    OUTPUT ${web_table}
+    COMMAND ${python} ${CMAKE_CURRENT_LIST_DIR}/../../tools/portal/pack.py ${web_table}
+    DEPENDS ${web_files} ${CMAKE_CURRENT_LIST_DIR}/../../tools/portal/pack.py
+    COMMENT "Packing the portal's web front"
+    VERBATIM)
+
+# The encoder and the hashes run inside the screen's sending, for every group, so they are built
+# for speed like the components that draw.
+set_source_files_properties(src/screen.c device/live.c PROPERTIES COMPILE_OPTIONS "-O2")

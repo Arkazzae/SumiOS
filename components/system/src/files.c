@@ -45,6 +45,9 @@ static struct volume {
 } *volume;
 
 static int64_t retry_at;
+/* The web portal is on: the card stays mounted between its requests. */
+static bool portal_holds;
+static os_error_t portal_kept; /* The app's error, kept through a call of the portal. */
 static os_error_t error;
 static _lock_t lock;
 
@@ -61,7 +64,7 @@ static bool fail(os_error_t e)
 
 static void tidy(void)
 {
-    if (volume && !volume->started && !volume->used && !volume->playing) {
+    if (volume && !volume->started && !volume->used && !volume->playing && !portal_holds) {
         heap_caps_free(volume);
         volume = NULL;
     }
@@ -373,7 +376,7 @@ void files_end(void)
     }
     volume->used = volume->folders = 0;
     retry_at = 0;
-    if (volume->playing)
+    if (volume->playing || portal_holds)
         tidy();
     else
         let_go();
@@ -427,8 +430,37 @@ void files_play_close(void)
     if (volume && volume->playing) {
         f_close(&volume->play);
         volume->playing = false;
-        if (!volume->used)
+        if (!volume->used && !portal_holds)
             let_go();
     }
+    _lock_release(&lock);
+}
+
+/* The portal's calls go to the FAT code itself, with files and folders of its own, so they leave
+ * os_error to the app as the player's do. */
+
+bool files_portal_enter(void)
+{
+    _lock_acquire(&lock);
+    portal_kept = error;
+    if (ready())
+        return true;
+    error = portal_kept;
+    _lock_release(&lock);
+    return false;
+}
+
+void files_portal_leave(void)
+{
+    error = portal_kept;
+    _lock_release(&lock);
+}
+
+void files_portal_hold(bool on)
+{
+    _lock_acquire(&lock);
+    portal_holds = on;
+    if (!on && volume && !volume->used && !volume->playing)
+        let_go();
     _lock_release(&lock);
 }

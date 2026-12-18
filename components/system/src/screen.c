@@ -21,8 +21,12 @@
 #include "freertos/queue.h"
 #include "freertos/semphr.h"
 #include "freertos/task.h"
+#include "files.h"
 #include "link.h"
+#include "portal/device.h"
+#include "portal/live.h"
 #include "radio/radio.h"
+#include "shell/cities.h"
 #include "system/apps.h"
 #include "system/keymap.h"
 #include "system/play.h"
@@ -58,6 +62,7 @@ static int reopen = -1; /* The app that stopped working, while its dialog is ope
 static int64_t awake;   /* The last key. */
 static bool dark;
 static int then = -1; /* The app to open once the one in front has closed. */
+static bool retell;   /* What the web portal shows as the status changed. */
 
 /* The list that plays, as the shell sees it, and the facts it is copied from. */
 static live_play_t played;
@@ -108,6 +113,9 @@ static void send(const gfx_scene_t *scene, int x0, int x1)
     for (int x = x0; x < x1; x += GFX_STREAM_COLUMNS) {
         int n = x1 - x < GFX_STREAM_COLUMNS ? x1 - x : GFX_STREAM_COLUMNS;
         gfx_stream(scene, x, n, panel_buffer());
+        /* The web portal's live screen reads the group before the panel takes it. */
+        if (portal_watched())
+            portal_live_group(x, n, panel_buffer(), x + n >= x1);
         panel_send(n);
     }
 }
@@ -200,6 +208,7 @@ static void end(void)
              heap_caps_get_free_size(MALLOC_CAP_INTERNAL),
              heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL));
     app.index = -1;
+    retell = true;
     app.asking = false;
     keys.typing = false;
     over = (gfx_scene_t){0};
@@ -261,6 +270,7 @@ static void open_app(int i, int64_t now)
                     .first = true,
                     .draw_at = INT64_MAX};
     app.chosen = now;
+    retell = true;
     app.started = (uint32_t)(esp_timer_get_time() - now);
     memset(white, 0, sizeof white);
     over = (gfx_scene_t){0};
@@ -450,6 +460,7 @@ static void carry_out(int64_t now)
         audio_volume(stored.volume);
         wifi_clock(stored.automatic);
         settings_save(&stored, now);
+        retell = true;
     }
     link_request_t r;
     while (shell_request(&shell, &r)) {
@@ -565,6 +576,47 @@ static void storage(void)
     shell_link(&shell);
 }
 
+/* What the web portal's status shows. Copied there, so it is told only when it changes. */
+static void tell_portal(uint8_t battery)
+{
+    const os_package_t *p = app.index >= 0 ? catalog_app(apps_catalog(), app.index) : NULL;
+    const link_name_t *network = &link.wifi.known[0]; /* Online means the first. */
+    int64_t utc = clock_utc();
+    bool online = link.wifi.state == LINK_ONLINE;
+    portal_tell(&(portal_status_t){
+        .version = shell.config->version,
+        .language = stored.language,
+        .zone = (int16_t)(utc == SHELL_TIME_UNKNOWN
+                              ? 0
+                              : city_offset(stored.city, (int32_t)(utc / 60000000))),
+        .battery = battery,
+        .online = online,
+        .bars = link_bars(&link),
+        .wifi = (const uint8_t *)network->bytes,
+        .wifi_size = online ? network->len : 0,
+        .app_id = p ? p->id : NULL,
+        .app_name = p ? app.name : NULL,
+    });
+}
+
+/* Columns the browsers of the portal miss are sent again: the app's between its calls, the
+ * shell's by drawing all of it once more. Asked again later when it cannot be now. */
+static void resend(void)
+{
+    int x0, x1;
+    if (!portal_live_wanted(&x0, &x1))
+        return;
+    if (app.index < 0)
+        shell_redraw(&shell);
+    else if (!app.calling && !app.first)
+        send_app(x0, x1);
+}
+
+static void portal_key(uint16_t code, uint8_t held, uint8_t kind)
+{
+    screen_key((os_key_t){code, held, kind});
+}
+
 static void run(void *config)
 {
     gfx_surface_t s;
@@ -614,6 +666,11 @@ static void run(void *config)
             shell_status(&shell, battery, link_bars(&link));
             shell_time(&shell, clock_utc(), now);
             told = false;
+            retell = true;
+        }
+        if (retell) {
+            tell_portal(battery);
+            retell = false;
         }
         if (link.wifi.state == LINK_ONLINE)
             update_daily(now);
@@ -663,6 +720,7 @@ static void run(void *config)
         while (xQueueReceive(typed, &key, 0))
             deliver(key, now);
 
+        resend();
         if (app.index >= 0) {
             wake = earliest(wake, step(now));
         } else {
@@ -705,6 +763,11 @@ void screen_start(const shell_config_t *config)
     static StaticSemaphore_t done;
     typed = xQueueCreateStatic(QUEUE, sizeof(os_key_t), storage, &queue);
     forgotten = xSemaphoreCreateBinaryStatic(&done);
+    portal_init(&(portal_port_t){.key = portal_key,
+                                 .wake = keyboard_wake,
+                                 .card_enter = files_portal_enter,
+                                 .card_leave = files_portal_leave,
+                                 .card_hold = files_portal_hold});
     table_start();
     xTaskCreatePinnedToCore(run, "screen", STACK, (void *)config, PRIORITY, &task, CORE);
 }

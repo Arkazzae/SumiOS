@@ -40,9 +40,21 @@ const extension = name => /\.([^./]+)$/.exec(name)?.[1].toLowerCase() ?? ''
 
 const sha256 = s => createHash('sha256').update(s).digest('hex')
 
+// What every answer carries, static or API, as section 7 of the contract says.
+export const SECURITY = {
+  'Content-Security-Policy': "default-src 'self'; img-src 'self' blob: data:; style-src 'self' 'unsafe-inline'; " +
+    "connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
+  'X-Content-Type-Options': 'nosniff', 'X-Frame-Options': 'DENY', 'Referrer-Policy': 'no-referrer',
+}
+const securityLines = Object.entries(SECURITY).map(([k, v]) => `${k}: ${v}\r\n`).join('')
+
+// The ETag of a static file as tools/portal/pack.py computes it: the first 16 hex digits of the
+// SHA-256 of the gzipped bytes, quoted.
+export const etagOf = gzipped => `"${sha256(gzipped).slice(0, 16)}"`
+
 function send(res, status, body, headers = {}) {
   const data = typeof body === 'string' || Buffer.isBuffer(body) ? body : JSON.stringify(body)
-  res.writeHead(status, { 'Content-Length': Buffer.byteLength(data), ...headers })
+  res.writeHead(status, { ...SECURITY, 'Content-Length': Buffer.byteLength(data), ...headers })
   res.end(data)
 }
 const api = (res, status, body, headers = {}) =>
@@ -250,13 +262,17 @@ export function createPortal(options = {}) {
     if (!file || (req.method !== 'GET' && req.method !== 'HEAD'))
       return send(res, 404, '<!doctype html><meta charset="utf-8"><title>404</title><p>Not found.</p>\n',
         { 'Content-Type': 'text/html; charset=utf-8' })
-    const body = gzipSync(readFileSync(file), { level: 9 })
-    res.writeHead(200, {
-      'Content-Type': TYPES[extension(file)] ?? 'application/octet-stream', 'Content-Encoding': 'gzip',
-      'Content-Length': body.length,
-      'Cache-Control': file.endsWith('/index.html') ? 'no-cache' : 'max-age=86400',
+    const body = gzipSync(readFileSync(file), { level: 9 }), etag = etagOf(body)
+    // A browser asks again every time, and a file it already has costs one small answer.
+    const same = (req.headers['if-none-match'] ?? '').split(/\s*,\s*/).some(t => t === etag || t === '*')
+    res.writeHead(same ? 304 : 200, {
+      ...SECURITY, 'Cache-Control': 'no-cache', ETag: etag,
+      ...(same ? {} : {
+        'Content-Type': TYPES[extension(file)] ?? 'application/octet-stream', 'Content-Encoding': 'gzip',
+        'Content-Length': body.length,
+      }),
     })
-    res.end(req.method === 'HEAD' ? undefined : body)
+    res.end(same || req.method === 'HEAD' ? undefined : body)
   }
 
   // --- Files on the card ---
@@ -583,7 +599,7 @@ export function createPortal(options = {}) {
     const refuseSocket = (status, word) => {
       const body = JSON.stringify({ error: word })
       socket.end(`HTTP/1.1 ${status} ${word}\r\nContent-Type: application/json; charset=utf-8\r\n` +
-        `Cache-Control: no-store\r\nContent-Length: ${body.length}\r\nConnection: close\r\n\r\n${body}`)
+        `Cache-Control: no-store\r\n${securityLines}Content-Length: ${body.length}\r\nConnection: close\r\n\r\n${body}`)
     }
     const path = req.url.split('?')[0]
     if (!hostAllowed(req.headers.host)) return refuseSocket(421, 'host')

@@ -112,8 +112,10 @@ sim:
 test-sim:
 	node --test tools/sim/test_sim.mjs
 
-# The web front of the portal and the mock of the device it talks to. Needs Node 20 and python3.
+# The web front of the portal and the mock of the device it talks to, and the device's encoder
+# against the browser's decoder. Needs Node 20 and python3.
 .PHONY: test-portal
-test-portal:
-	node --test tools/portal/test_mock.mjs tools/portal/test_codec.mjs
+test-portal: $(BUILD)/test_portal_cross
+	$(BUILD)/test_portal_cross
+	node --test tools/portal/test_mock.mjs tools/portal/test_codec.mjs tools/portal/test_cross.mjs
 	$(PYTHON) tools/portal/pack.py

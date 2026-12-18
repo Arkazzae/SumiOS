@@ -116,6 +116,27 @@ void ui_keys(gfx_surface_t *s, const ui_keys_t *k)
     label(s, 120, 122, k->button, 208, &button);
 }
 
+void ui_portal(gfx_surface_t *s, const ui_portal_t *p)
+{
+    title(s, &p->status, p->title);
+    if (!p->code) {
+        lines(s, 52, p->line, p->note, p->alert);
+        return;
+    }
+    gfx_number(s, GFX_FX(120), GFX_FX(56), p->code,
+               &(gfx_number_style_t){GFX_FX(34), GFX_CENTER, true, level(UI_FOCUS)});
+    gfx_style_t address = ui_style(UI_FONT_VALUE, UI_STATUS, GFX_LEFT);
+    gfx_style_t note = ui_style(UI_FONT_VALUE, UI_SECONDARY, GFX_LEFT);
+    int y = 91;
+    for (int i = 0; i < 2; i++) {
+        if (p->addresses[i]) {
+            label(s, 12, y, p->addresses[i], 216, &address);
+            y += 18;
+        }
+    }
+    label(s, 12, y, p->note, 216, &note);
+}
+
 void ui_code(gfx_surface_t *s, const ui_code_t *c)
 {
     title(s, &c->status, c->title);

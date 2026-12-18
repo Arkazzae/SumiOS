@@ -6,7 +6,7 @@ idf_component_register(
     REQUIRES board shell
     # espcoredump is not called from here. Without a component that needs it there is no crash log.
     PRIV_REQUIRES app_update audio esp-tls esp_app_format esp_mm esp_partition esp_timer
-                  espcoredump fatfs gfx heap lwip mbedtls nvs_flash player radio ui update)
+                  espcoredump fatfs gfx heap lwip mbedtls nvs_flash player portal radio ui update)
 
 # The Wi-Fi library has a function called os_random too. Apps keep the name, since they find the
 # system's functions by number.

@@ -10,3 +10,10 @@ bool files_play_open(const char *path, uint32_t *size);
 int files_play_read(void *to, size_t size); /* Bytes, 0 at the end, -1 when the card failed. */
 bool files_play_seek(uint32_t at);
 void files_play_close(void);
+
+/* The web portal's own files, next to the app's and the player's, under the same lock. Enter returns
+ * true with the card mounted and the lock held; false means no card, and the lock is let go. The
+ * card stays mounted between the portal's requests while it holds it. */
+bool files_portal_enter(void);
+void files_portal_leave(void);
+void files_portal_hold(bool on);
