@@ -32,7 +32,7 @@ STAGE   := $(filter-out tools/stage/cities.c,$(wildcard tools/stage/*.c)) $(BUIL
 TESTS   := $(patsubst tests/test_%.c,$(BUILD)/test_%,$(wildcard tests/test_*.c)) \
            $(patsubst apps/%/test.c,$(BUILD)/app_%,$(wildcard apps/*/test.c))
 TESTS   += $(BUILD)/test_make $(BUILD)/test_app_rom $(BUILD)/test_publish $(BUILD)/test_site
-TESTS   += $(BUILD)/test_s3_keys
+TESTS   += $(BUILD)/test_s3_keys $(BUILD)/test_s3_launcher
 HEADERS := $(wildcard components/*/include/*/*.h components/*/src/*.h tests/*.h tools/*/*.h \
            sdk/*.h sdk/include/*.h sdk/include/*/*.h)
 
@@ -51,6 +51,11 @@ $(BUILD)/test_s3_keys: targets/s3/tests/test_keys.c components/system/src/keymap
                        targets/s3/keys.c targets/s3/keys.h $(HEADERS)
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) $(SAN) -o $@ $(wordlist 1,2,$^)
+
+# Draw the standalone carousel and the system launcher with the same host renderer.
+$(BUILD)/test_s3_launcher: targets/s3/tests/test_launcher.c targets/s3/launcher.c \
+                           targets/s3/launcher.h targets/s3/desktop.h $(OBJECTS) $(HEADERS)
+	$(CC) $(CFLAGS) $(SAN) -o $@ $< $(OBJECTS) $(LDLIBS)
 
 # Exercise the firmware allocator against a fragmented heap on the host.
 $(BUILD)/test_app_ram: tests/test_app_ram.c components/system/src/app_ram.c \

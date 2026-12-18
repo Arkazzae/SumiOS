@@ -2,6 +2,7 @@
 #include "panel.h"
 #include "keys.h"
 #include "app.h"
+#include "tools.h"
 
 #define REG(a) (*(volatile unsigned *)(a))
 #define FIFO REG(0x60038000)
@@ -64,6 +65,7 @@ static bool guarded(void)
 static void interact(desktop_t *d)
 {
     unsigned last = cycles(), button_since = last;
+    int offset = 0;
     bool raw = s3_button(), pressed = raw;
     for (;;) {
         unsigned now = cycles(), ms = (now - last) / PER_MS;
@@ -73,7 +75,9 @@ static void interact(desktop_t *d)
         unsigned before = d->elapsed / 100;
         if (d->running)
             d->elapsed = (d->elapsed + ms) % 6000000;
-        int key = d->keyboard ? s3_key_typing(s3_qr_typing()) : 0;
+        bool dirty = s3_tool_tick(d->view, ms);
+        bool typing = s3_qr_typing() || s3_tool_typing(d->view);
+        int key = d->keyboard ? s3_key_typing(typing) : 0;
         bool sample = s3_button();
         if (sample != raw) {
             button_since = now;
@@ -83,8 +87,17 @@ static void interact(desktop_t *d)
             if (pressed)
                 key = GO_HOME;
         }
-        if (dispatch(d, key) || (d->view == STOPWATCH && d->elapsed / 100 != before)) {
-            render(d);
+        unsigned selected = d->selection;
+        bool handled = dispatch(d, key);
+        if (handled || dirty || offset || (d->view == STOPWATCH && d->elapsed / 100 != before)) {
+            /* Ease each step over three transfers, polling between frames. */
+            if (selected != d->selection)
+                offset = key == S3_KEY_LEFT || key == S3_KEY_UP ? -38 : 38;
+            else if (d->view != HOME)
+                offset = 0;
+            else
+                offset = offset > 10 ? 10 : offset < -10 ? -10 : 0;
+            render(d, offset);
             if (!guarded() || !s3_panel_draw(pixels))
                 return;
         }
@@ -106,7 +119,7 @@ void probe(unsigned entry)
     }
     unsigned id = s3_panel_probe();
     unsigned madctl = s3_panel_madctl();
-    desktop_t d = {.selection = STOPWATCH, .keyboard = s3_keys_init(), .panel = madctl == 0x6c};
+    desktop_t d = {.selection = QR, .keyboard = s3_keys_init(), .panel = madctl == 0x6c};
     report('P', id, madctl, d.keyboard);
     for (unsigned i = 0; i < (DEMO ? 1 : FRAME_COUNT); ++i) {
         if (!exercise(&d, i)) {
@@ -114,7 +127,7 @@ void probe(unsigned entry)
             return;
         }
         unsigned start = cycles();
-        render(&d);
+        render(&d, 0);
         unsigned draw = cycles();
         if (!s3_panel_draw(pixels) || !guarded()) {
             send("!frame\n");

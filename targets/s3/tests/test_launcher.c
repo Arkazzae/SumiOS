@@ -1,0 +1,46 @@
+/* Compare all five selections at every whole-pixel step in both directions. */
+#include "test.h"
+#include "ui/launcher.h"
+#include "../launcher.c" /* Share the exact icon paths and names with ui_launcher. */
+
+static void compare(int selected, int offset)
+{
+    static uint16_t frame[GFX_W * GFX_H];
+    static uint8_t layer[GFX_STRIDE_WHITE4(GFX_W) * GFX_H];
+    gfx_surface_t actual, reference;
+    gfx_surface_init(&actual, frame, GFX_W, GFX_H, GFX_RGB565);
+    gfx_surface_init(&reference, layer, GFX_W, GFX_H, GFX_WHITE4);
+    gfx_clear(&reference, 0);
+
+    /* A positive offset shifts the tile right. The system launcher measures
+     * forward from the tile on the left, with a nonnegative fraction. */
+    enum { COUNT = NOTES - COUNTDOWN + 1 };
+    int position = (selected - COUNTDOWN + COUNT) * UI_ONE - offset * UI_ONE / S3_TILE_STEP;
+    ui_launcher_t row = {.frac = position % UI_ONE};
+    for (int i = 0; i < UI_LAUNCHER_TILES; ++i) {
+        int index = COUNTDOWN + (position / UI_ONE + i - 3) % COUNT;
+        row.tiles[i] = (ui_app_t){apps[index].name, apps[index].icon};
+    }
+    ui_launcher(&reference, &row);
+    s3_launcher(&actual, selected, offset);
+
+    /* The RAM target has its own status bar above the carousel. */
+    for (int i = 24 * GFX_W; i < GFX_W * GFX_H; ++i) {
+        uint8_t level = (layer[i / 2] >> (4 * (i % 2))) & 15;
+        uint16_t expected = gfx_grey(level);
+        if (frame[i] != expected) {
+            printf("%s at offset %d, pixel (%d, %d)\n", apps[selected].name, offset,
+                   i % GFX_W, i / GFX_W);
+            CHECK_EQ(frame[i], expected);
+            return;
+        }
+    }
+}
+
+int main(void)
+{
+    for (int selected = COUNTDOWN; selected <= NOTES; ++selected)
+        for (int offset = -S3_TILE_STEP; offset <= S3_TILE_STEP; ++offset)
+            compare(selected, offset);
+    TEST_END();
+}

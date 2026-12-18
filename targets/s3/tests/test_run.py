@@ -77,11 +77,11 @@ class Loader(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     run.checked()
 
-    def session(self, rom, image):
+    def session(self, rom, image, expected=(0x112233, 0x445566)):
         with patch.object(run, "claim", return_value=contextlib.nullcontext()), \
              patch.object(run, "identify", return_value=contextlib.nullcontext(rom)) as identify:
             try:
-                run.session(OPTS, image, [0x112233, 0x445566])
+                run.session(OPTS, image, list(expected))
             finally:
                 identify.assert_called_once_with("fake")
                 self.assertEqual(rom.resets, 1)
@@ -90,6 +90,21 @@ class Loader(unittest.TestCase):
         rom = ROM()
         self.session(rom, run.checked())
         self.assertCountEqual(rom.addresses, [run.DRAM, run.IRAM])
+
+    def test_carousel_and_demo(self):
+        expected = run.frames()
+        self.assertEqual(expected, [
+            0xd8e919c9, 0x043f9cbc, 0x2eadabb3, 0xefd2ad3c, 0x17e590aa, 0xa4c90574,
+            0x0eb77f82, 0xe387e071, 0x817a96d1, 0x508a2bfd, 0x27b7f876, 0xd8e919c9,
+        ])
+        for demo in (False, True):
+            series = expected[:1] if demo else expected
+            report = REPORT[:REPORT.index(b"F0011")]
+            for index, crc in enumerate(series):
+                if run.NAMES[index] == "qr":
+                    report += b"R00fcfcfc 00000000 00fcfcfc\n"
+                report += b"F%08x 00000001 00000002\n" % crc
+            self.session(ROM(report + b"@interactive\n"), run.checked(demo), series)
 
     def test_interrupted(self):
         with self.assertRaises(KeyboardInterrupt):

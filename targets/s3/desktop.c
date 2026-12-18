@@ -2,39 +2,22 @@
 #include "keys.h"
 #include "app.h"
 #include "gfx/assets.h"
-#include "gfx/shape.h"
+#include "launcher.h"
+#include "tools.h"
 
 _Alignas(16) uint16_t pixels[GFX_W * GFX_H];
 static gfx_surface_t screen;
 #define SMALL (&gfx_font_inter_12_600)
 #define BODY (&gfx_font_inter_15_600)
-#define INK(c) ((gfx_ink_t){c, 255})
-enum { WHITE = 0xffff, DIM = 0xbdf7, CARD = 0x2124 };
+enum { WHITE = 0xffff, DIM = 0xbdf7 };
 
 static void label(int x, int y, const char *s, const gfx_font_t *font, int align, int color)
 {
     size_t n = 0;
     while (s[n])
         ++n;
-    gfx_style_t style = {font, align, font == &gfx_font_clock_44 ? -23 : 0, INK(color)};
+    gfx_style_t style = {font, align, font == &gfx_font_clock_44 ? -23 : 0, {color, 255}};
     gfx_text(&screen, x, y, s, n, &style);
-}
-
-static void tile(int x, const char *name, const gfx_icon_t *icon, bool selected)
-{
-    gfx_round_t box = {GFX_FX(x), GFX_FX(29), GFX_FX(72), GFX_FX(78), GFX_FX(15)};
-    int fg = selected ? 0 : WHITE;
-    gfx_round(&screen, &box, INK(selected ? WHITE : CARD));
-    if (icon)
-        gfx_icon(&screen, icon, GFX_FX(x + 36), GFX_FX(56), GFX_FX(34), INK(fg));
-    else {
-        static const uint8_t rows[] = {0x77, 0x55, 0x77, 0, 0x57, 0x15, 0x67};
-        for (int j = 0; j < 7; ++j)
-            for (int i = 0; i < 7; ++i)
-                if (rows[j] & (1 << i))
-                    gfx_rect(&screen, x + 22 + 4*i, 42 + 4*j, 4, 4, INK(fg));
-    }
-    label(x + 36, 95, name, SMALL, GFX_CENTER, fg);
 }
 
 static void pair(char *out, unsigned n)
@@ -49,24 +32,25 @@ static void row(int y, const char *name, const char *value)
     label(230, y, value, BODY, GFX_RIGHT, WHITE);
 }
 
-void render(const desktop_t *d)
+void render(const desktop_t *d, int offset)
 {
     gfx_surface_init(&screen, pixels, GFX_W, GFX_H, GFX_RGB565);
     if (d->view == QR) {
         s3_qr_draw(&screen);
         return;
     }
-    gfx_clear(&screen, 0);
-    const char *title = d->view == HOME ? "SumiOS" : d->view == SYSTEM ? "System" : "Stopwatch";
-    label(10, 19, title, BODY, GFX_LEFT, WHITE);
-    label(230, 18, d->view == HOME ? "RAM" : "Esc  Back", SMALL, GFX_RIGHT, DIM);
     if (d->view == HOME) {
-        tile(6, "Stopwatch", &gfx_icon_timer, d->selection == STOPWATCH);
-        tile(84, "QR", NULL, d->selection == QR);
-        tile(162, "System", &gfx_icon_settings, d->selection == SYSTEM);
-        label(10, 126, "Arrows  Select", SMALL, GFX_LEFT, DIM);
-        label(230, 126, "Enter  Open", SMALL, GFX_RIGHT, WHITE);
-    } else if (d->view == SYSTEM) {
+        s3_launcher(&screen, d->selection, offset);
+        return;
+    }
+    if (d->view == COUNTDOWN || d->view == NOTES) {
+        s3_tool_draw(&screen, d->view);
+        return;
+    }
+    gfx_clear(&screen, 0);
+    label(10, 19, d->view == SYSTEM ? "System" : "Stopwatch", BODY, GFX_LEFT, WHITE);
+    label(230, 18, "Esc  Back", SMALL, GFX_RIGHT, DIM);
+    if (d->view == SYSTEM) {
         row(44, "ESP32-S3", "40 MHz");
         row(66, "Display", "240 x 135");
         row(88, "Panel readback", d->panel ? "OK" : "Unavailable");
@@ -96,16 +80,17 @@ bool dispatch(desktop_t *d, int key)
         if (d->selection == QR && !s3_qr_open())
             return false;
         d->view = d->selection;
-    }
+    } else if (d->view == COUNTDOWN || d->view == NOTES)
+        return s3_tool_key(d->view, key);
     else if (key == S3_KEY_ENTER && d->view == STOPWATCH)
         d->running = !d->running;
     else if ((key == 'r' || key == 'R') && d->view == STOPWATCH) {
         d->running = false;
         d->elapsed = 0;
     } else if (d->view == HOME && (key == S3_KEY_LEFT || key == S3_KEY_UP))
-        d->selection = d->selection == STOPWATCH ? SYSTEM : d->selection - 1;
+        d->selection = d->selection == COUNTDOWN ? NOTES : d->selection - 1;
     else if (d->view == HOME && (key == S3_KEY_RIGHT || key == S3_KEY_DOWN))
-        d->selection = d->selection == SYSTEM ? STOPWATCH : d->selection + 1;
+        d->selection = d->selection == NOTES ? COUNTDOWN : d->selection + 1;
     else
         return false;
     return true;
@@ -115,11 +100,12 @@ bool dispatch(desktop_t *d, int key)
 bool exercise(desktop_t *d, unsigned step)
 {
     switch (step) {
-    case 0: return d->view == HOME && d->selection == STOPWATCH;
-    case 1: return dispatch(d, S3_KEY_ENTER) && d->view == STOPWATCH;
-    case 2: return dispatch(d, S3_KEY_ESC) && dispatch(d, S3_KEY_RIGHT) && d->selection == QR;
+    case 0: return d->view == HOME && d->selection == QR;
+    case 1: return dispatch(d, S3_KEY_LEFT) && d->selection == STOPWATCH;
+    case 2: return dispatch(d, S3_KEY_ENTER) && d->view == STOPWATCH;
     case 3:
-        if (!dispatch(d, S3_KEY_ENTER) || d->view != QR)
+        if (!dispatch(d, S3_KEY_ESC) || !dispatch(d, S3_KEY_RIGHT) ||
+            !dispatch(d, S3_KEY_ENTER) || d->view != QR)
             return false;
         for (const char *p = "SUMIOS"; *p; ++p)
             if (!dispatch(d, *p))
@@ -130,8 +116,15 @@ bool exercise(desktop_t *d, unsigned step)
         if (!dispatch(d, GO_HOME) || d->view != HOME)
             return false;
         s3_qr_reset();
-        return dispatch(d, S3_KEY_RIGHT) && dispatch(d, S3_KEY_ENTER) && d->view == SYSTEM;
-    case 6: return dispatch(d, S3_KEY_ESC) && dispatch(d, S3_KEY_RIGHT) && d->selection == STOPWATCH;
+        return dispatch(d, S3_KEY_RIGHT) && d->selection == SYSTEM;
+    case 6: return dispatch(d, S3_KEY_ENTER) && d->view == SYSTEM;
+    case 7: return dispatch(d, S3_KEY_ESC) && dispatch(d, S3_KEY_RIGHT) && d->selection == NOTES;
+    case 8: return dispatch(d, S3_KEY_ENTER) && d->view == NOTES;
+    case 9: return dispatch(d, S3_KEY_ESC) && dispatch(d, S3_KEY_RIGHT) && d->selection == COUNTDOWN;
+    case 10: return dispatch(d, S3_KEY_ENTER) && d->view == COUNTDOWN;
+    case 11:
+        return dispatch(d, S3_KEY_ESC) && dispatch(d, S3_KEY_RIGHT) &&
+               dispatch(d, S3_KEY_RIGHT) && d->selection == QR;
     default: return false;
     }
 }
@@ -140,15 +133,24 @@ bool exercise(desktop_t *d, unsigned step)
 #include <stdio.h>
 int main(void)
 {
-    desktop_t d = {.selection = STOPWATCH, .keyboard = true, .panel = true};
+    desktop_t d = {.selection = QR, .keyboard = true, .panel = true};
     for (unsigned i = 0; i < FRAME_COUNT; ++i) {
         if (!exercise(&d, i))
             return 1;
-        render(&d);
+        render(&d, 0);
         if (fwrite(pixels, sizeof pixels, 1, stdout) != 1)
             return 1;
     }
-    return !(dispatch(&d, S3_KEY_ENTER) && dispatch(&d, S3_KEY_ENTER) && d.running &&
+    for (unsigned i = 0; i < 5; ++i) {
+        if (!dispatch(&d, S3_KEY_UP))
+            return 1;
+        render(&d, -38);
+        render(&d, -10);
+        render(&d, 0);
+    }
+    s3_tools_test();
+    return !(d.selection == QR && dispatch(&d, S3_KEY_LEFT) &&
+             dispatch(&d, S3_KEY_ENTER) && dispatch(&d, S3_KEY_ENTER) && d.running &&
              dispatch(&d, 'r') && !d.running);
 }
 #endif

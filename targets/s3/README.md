@@ -10,7 +10,9 @@ persistent storage, networking or custom exception handling.
 
 Put the Xtensa GCC 15.2 S3 wrapper, a native C compiler and Python 3.11+ with
 esptool 5.7 on PATH. The target uses GCC headers and compiler arithmetic
-helpers from libgcc. It links its own memory primitives.
+helpers from libgcc. It links its own memory primitives. The host build
+extracts the Inter 17 glyphs for the five app labels from the existing
+font asset. The fonts for editable text remain complete.
 
 ```sh
 unset IDF_PATH
@@ -18,7 +20,9 @@ sh targets/s3/build.sh
 python targets/s3/run.py
 ```
 
-Without a port the check stays offline. The native executable runs the same
+Without a port the check stays offline. The twelve diagnostic frames
+cover all five carousel selections, all five views, the enlarged QR
+code and the return to the original selection. The native executable runs the same
 navigation sequence and writes little-endian RGB565 frames. See the PNGs in
 `build/s3`. Each device checksum covers all 64,800 bytes of a framebuffer.
 Matching CRC32 values check the source pixels. The loader also checks three
@@ -73,14 +77,22 @@ The startup uses the ROM windowed ABI context and checks for a 40 MHz crystal
 with divider one. The loop accumulates unsigned cycle differences at 40,000
 cycles per millisecond, carrying fractional milliseconds across polls.
 
-Use the [keyboard](keys.md) arrows to select and Enter to open. G0 returns
+QR Codes starts in the centre of the carousel. The [keyboard](keys.md)
+arrows move one place with wraparound. Enter opens the selection. G0 returns
 home. Esc backs out one level. The [QR app](app.md) uses the SumiOS app
 headers and runs the original editor and encoder with volatile records.
-Use Fn with arrows while typing. Enter starts and pauses the stopwatch, R clears it. It keeps
-running in the background and wraps at 100 minutes. System shows the
+Use Fn with arrows while typing. Notes keeps up to 512 ASCII characters
+in RAM. Enter inserts a line break and Backspace removes a character.
+
+Timer accepts minutes and seconds as four digits. Enter starts or pauses
+either timer. R restores the countdown duration or clears the stopwatch.
+Both run in the background. The stopwatch wraps at 100 minutes. System shows the
 [panel](panel.md) configuration readback and keyboard initialization result.
 
-## Cardputer ADV measurements
+## Historical Cardputer ADV measurements
+
+These results cover the three-tile build at `b4aab42`. The five-app
+carousel, Timer and Notes have only been tested offline.
 
 Three runs of the diagnostic image with the same 40 MHz clock produced
 these timings. The host starts timing just before MEM_END. The first

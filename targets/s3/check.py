@@ -4,7 +4,8 @@ import zlib
 from pathlib import Path
 
 OUT = Path(__file__).resolve().parents[2] / "build/s3"
-NAMES = ("home", "stopwatch", "selection", "editor", "qr", "system", "back")
+NAMES = ("home", "selection", "stopwatch", "editor", "qr", "select-system", "system",
+         "select-notes", "notes", "select-countdown", "countdown", "back")
 W, H = 240, 135
 
 

@@ -76,8 +76,9 @@ idf.py build flash monitor
 ```
 
 The separate [Cardputer ADV RAM experiment](targets/s3/README.md) builds with
-`sh targets/s3/build.sh` without ESP-IDF. It runs a small launcher, stopwatch,
-QR app and system view until reset. The build alone stays offline.
+`sh targets/s3/build.sh` without ESP-IDF. Its carousel opens Timer, Stopwatch,
+QR Codes, System and Notes. All changes last until reset. The build alone
+stays offline.
 
 Want to help? [Start here](CONTRIBUTING.md).
 
