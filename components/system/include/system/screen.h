@@ -11,6 +11,9 @@ void screen_start(const shell_config_t *config);
 /* Takes a key as if it had been typed. For tests that drive the device over USB. */
 void screen_key(os_key_t key);
 
+/* How long the screen was dark in all, up to `now`, as awake_dark_us. Only for the screen task. */
+int64_t screen_dark_us(int64_t now);
+
 /* The apps folder on the card may have changed: it is read again once no app is open and the store
  * is idle. */
 void screen_card(void);
