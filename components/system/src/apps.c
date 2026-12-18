@@ -287,9 +287,7 @@ library_open_t apps_open(int i, int *index)
         if (!used_read)
             read_used();
         library.table = (uint16_t)table_count();
-        library_open_t why = library_open(&library, i, NULL, index);
-        keep_used();
-        return why;
+        return library_open(&library, i, NULL, index);
     }
     int64_t start = esp_timer_get_time();
     copied = 0;
@@ -299,6 +297,11 @@ library_open_t apps_open(int i, int *index)
     ESP_LOGI(TAG, "from the card: %d, %lu bytes copied in %lld ms", why, (unsigned long)copied,
              (esp_timer_get_time() - start) / 1000);
     return why;
+}
+
+void apps_keep(void)
+{
+    keep_used();
 }
 
 int apps_install(const void *package, uint32_t size, const char **why)

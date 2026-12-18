@@ -211,6 +211,7 @@ static void end(void)
              app.english, (unsigned long)app.frames, open_us / 1000,
              heap_caps_get_free_size(MALLOC_CAP_INTERNAL),
              heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL));
+    apps_keep();
     app.index = -1;
     retell = true;
     app.asking = false;

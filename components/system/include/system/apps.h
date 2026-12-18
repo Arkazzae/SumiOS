@@ -39,6 +39,10 @@ bool apps_refresh(void);
  * its index in the catalog. Changes the list when it copies. */
 library_open_t apps_open(int i, int *index);
 
+/* Stores which apps were opened last, if that changed, for room on a later copy from the card.
+ * Called after an app closed, so that opening one never waits for flash. */
+void apps_keep(void);
+
 /* See catalog_install. Flash stands still meanwhile. */
 int apps_install(const void *package, uint32_t size, const char **why);
 
