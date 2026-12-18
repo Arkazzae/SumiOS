@@ -75,10 +75,10 @@ The test is [`tests/device/window`](../tests/device/window). Three rules follow 
 
 Code runs only from flash, so an app in the folder `/apps` on the card is copied into the apps partition when it opens, and runs from there like an installed one. [`components/system/src/library.c`](../components/system/src/library.c) decides what is copied and what makes room, and is tested on a computer with a model of flash and the card. [apps.md](apps.md#apps-on-the-card) says what the user sees.
 
-**When flash is written.** Only by the screen task, while no app is open and the store is not downloading, and only at these times:
+**When flash is written.** Only by the screen task, while no app is open, the store neither installs nor waits to keep what it wrote, and no system update reads the card. Only at these times:
 
 - Opening an app that is only on the card, or whose file there is a newer version or another build of the one in flash. The package goes into free pages, or into pages of apps that make room.
-- Reading the folder, when it changed since the last look: the shelf in the last page is made again. The folder is read after the first frame at start, and after the launcher or search has drawn its first frame: at most every 10 s while no card was there, otherwise at most once a minute. The log says how long each look took. Only new and changed files are read, known by their name, size and time.
+- Reading the folder, when it changed since the last look: the shelf in the last page is made again. The folder is read after the first frame at start, and once the launcher or search has slid in: at most every 10 s while no card was there, otherwise at most once a minute. Only new and changed files are read, known by their name, size and time, and 16 at most in one look: the rest come in the next ones, a frame apart, so the screen never stops for long. Opening an app from the card reads them all first. A file that cannot be read is tried again at the next look; a file that is not a package is remembered by its name and not read again. The log says how long each look took.
 - Once after an update from a system older than the shelf, if an app lies in the last page: it is copied to free pages first, and the shelf waits until there are some.
 - When which apps were opened last changed: 64 bytes in the settings partition, after the app closes, so that opening an app from flash never waits for it. A copy or a look at the folder stores them as it ends.
 
@@ -88,6 +88,7 @@ Code runs only from flash, so an app in the folder `/apps` on the card is copied
 - A file with a package's first word at a later page boundary is refused, so a cut copy never leaves a package that is found inside it.
 - Only an app whose exact package is on the card may make room, the one opened longest ago first. Just before it goes, its file is read again and the checksum compared with flash: a file replaced by another of the same size and time does not count. Anything else, such as an app from the store, stays.
 - A shelf that was cut off or damaged counts as empty and is made again from the folder.
+- The library closes only the files it opened, so an update read from the card goes on.
 
 ## Memory
 

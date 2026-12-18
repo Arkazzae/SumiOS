@@ -264,7 +264,7 @@ static void describe(const FILINFO *info, os_entry_t *entry)
     entry->changed = fat_seconds(info->fdate, info->ftime);
 }
 
-os_folder_t *os_folder_open(const char *path)
+os_folder_t *files_folder_open(const char *path, os_error_t *why)
 {
     os_folder_t *folder = NULL;
     int i;
@@ -275,18 +275,32 @@ os_folder_t *os_folder_open(const char *path)
             folder = NULL;
         }
     }
+    *why = error;
     end(true);
     return folder;
 }
 
-bool os_folder_next(os_folder_t *folder, os_entry_t *entry)
+os_folder_t *os_folder_open(const char *path)
+{
+    os_error_t why;
+    return files_folder_open(path, &why);
+}
+
+int files_folder_next(os_folder_t *folder, os_entry_t *entry)
 {
     FILINFO info;
     enter();
-    bool ok = place(folder, true) >= 0 && result(f_readdir(&folder->dir, &info)) && info.fname[0];
-    if (ok)
+    bool read = place(folder, true) >= 0 && result(f_readdir(&folder->dir, &info));
+    if (read && info.fname[0])
         describe(&info, entry);
-    return end(ok);
+    int got = !read ? -1 : info.fname[0] ? 1 : 0;
+    end(true);
+    return got;
+}
+
+bool os_folder_next(os_folder_t *folder, os_entry_t *entry)
+{
+    return files_folder_next(folder, entry) > 0;
 }
 
 void os_folder_close(os_folder_t *folder)
@@ -357,6 +371,14 @@ bool os_space(uint32_t *free_kb, uint32_t *total_kb)
         *total_kb = (uint32_t)((uint64_t)(fs->n_fatent - 2) * fs->csize / 2);
     }
     return end(ok);
+}
+
+void files_rest(void)
+{
+    _lock_acquire(&lock);
+    if (volume && !volume->used && !volume->playing)
+        let_go();
+    _lock_release(&lock);
 }
 
 void files_end(void)

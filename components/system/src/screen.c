@@ -60,7 +60,7 @@ static keymap_t keys;
 static settings_t stored;
 static link_t link = {.wifi.connected = -1, .bluetooth.connected = -1, .card_free = LINK_NO_CARD};
 static QueueHandle_t typed;
-static int reopen = -1; /* The app that stopped working, while its dialog is open. */
+static char reopen[16]; /* The id of the app that stopped working, while its dialog is open. */
 static awake_t awake;
 static uint8_t shown; /* The awake_state_t the backlight shows. */
 static int then = -1; /* The app to open once the one in front has closed. */
@@ -88,7 +88,7 @@ static atomic_bool to_forget;
  * G0 meanwhile. */
 typedef struct {
     int index;        /* In the catalog, -1 when no app is open. */
-    int shown;        /* In the library, which is how the shell knows it. */
+    int shown;        /* Its place in what the shell lists. */
     const char *name; /* In the language of the screens. The log keeps the English one. */
     const char *english;
     run_call_t call;
@@ -267,25 +267,58 @@ static int64_t copy_drawn, refreshed;
 static atomic_bool card_asked; /* See screen_card. */
 
 /* No pin says when a card goes in or what was put on it, so the folder is read again when the
- * apps are looked for, after their first frame. Each look mounts the card or tries to, so it comes
- * every 10 s at most while no card was there, and every minute with one. */
+ * apps are looked for, once the launcher stands still. Each look mounts the card or tries to, so it
+ * comes every 10 s at most while no card was there, and every minute with one. */
 enum {
-    WAIT_FOR_STORE = -1,
+    WAIT_FOR_CARD = -1,
     COPY_FRAME_US = 100 * 1000,
     NO_CARD_US = 10 * 1000 * 1000,
     REFRESH_US = 60 * 1000 * 1000,
 };
 
-/* What the shell lists: the library, flash and card together. */
-static int listed(void)
+/* What the shell lists, by place: every app in flash first, then those on the card as far as there
+ * is room. Entries of the library. */
+static uint16_t listed[SHELL_APPS_MAX];
+static int listed_count;
+
+static int relist(void)
 {
-    int n = library_count(apps_library());
-    return n < SHELL_APPS_MAX ? n : SHELL_APPS_MAX;
+    const library_t *l = apps_library();
+    int n = 0;
+    for (int installed = 1; installed >= 0; installed--)
+        for (int i = 0; i < library_count(l) && n < SHELL_APPS_MAX; i++)
+            if (library_app(l, i, "en").installed == installed)
+                listed[n++] = (uint16_t)i;
+    return listed_count = n;
+}
+
+/* The place of entry `i` of the library in what the shell lists, or -1. */
+static int place_of(int i)
+{
+    for (int k = 0; k < listed_count; k++)
+        if (listed[k] == i)
+            return k;
+    return -1;
+}
+
+/* The library changed: the shell lists it again, and an app to open next goes. */
+static void reshow(void)
+{
+    relist();
+    then = -1;
+    shell_apps(&shell, listed_count);
+}
+
+/* Nothing else uses the card's apps folder or the free pages of flash: no update reads the card,
+ * and the store neither installs nor waits to keep what it wrote. */
+static bool card_free(void)
+{
+    return !store_writing() && !update_busy();
 }
 
 static void app_of(int i, const char *language, shell_app_t *out)
 {
-    library_app_t a = library_app(apps_library(), i, language);
+    library_app_t a = library_app(apps_library(), listed[i], language);
     *out =
         (shell_app_t){a.name, a.english, a.icon, a.group == OS_GROUP_GAMES ? SHELL_GAMES : 0, a.id};
 }
@@ -324,10 +357,12 @@ static void refresh(void)
     refresh_due = false;
     card_seen = apps_refresh();
     refreshed = esp_timer_get_time();
-    shell_apps(&shell, listed());
+    /* New files left for the next look come after a frame. */
+    refresh_due = apps_library()->more;
+    reshow();
 }
 
-/* Why app `name` from the card did not open: a library_open_t, or WAIT_FOR_STORE. */
+/* Why app `name` from the card did not open: a library_open_t, or WAIT_FOR_CARD. */
 static void refuse_card(const char *name, int why)
 {
     static char title[64], body[160];
@@ -349,7 +384,7 @@ static void refuse_card(const char *name, int why)
         snprintf(title, sizeof title, "%s", text_in(l, TEXT_TOO_OLD));
         text_too_old_body(l, body, sizeof body, name);
         break;
-    case WAIT_FOR_STORE:
+    case WAIT_FOR_CARD:
         snprintf(title, sizeof title, "%s", text_in(l, TEXT_CARD_APP_WAIT));
         text_card_app_wait_body(l, body, sizeof body, name);
         break;
@@ -363,7 +398,7 @@ static void refuse_card(const char *name, int why)
 }
 
 /* Opens entry `i` of the library, copied from the card first when the card has the version to
- * run. The store writes into free pages while it downloads, so no copy starts meanwhile. */
+ * run. The store writes into free pages, so no copy starts while it does. */
 static void open_app(int i, int64_t now)
 {
     char id[16], name[32];
@@ -371,8 +406,8 @@ static void open_app(int i, int64_t now)
     snprintf(id, sizeof id, "%s", a.id);
     snprintf(name, sizeof name, "%s", a.name);
     bool card = !a.flash;
-    if (card && store_busy()) {
-        refuse_card(name, WAIT_FOR_STORE);
+    if (card && !card_free()) {
+        refuse_card(name, WAIT_FOR_CARD);
         return;
     }
     int index;
@@ -383,12 +418,12 @@ static void open_app(int i, int64_t now)
     if (shell.copying >= 0)
         shell_copying(&shell, NULL, NULL, -1);
     if (card)
-        shell_apps(&shell, listed());
+        reshow();
     if (why != LIBRARY_READY) {
         refuse_card(name, why);
         return;
     }
-    i = library_find(apps_library(), id);
+    i = place_of(library_find(apps_library(), id));
     const os_package_t *p = catalog_app(apps_catalog(), index);
     shell_over(&shell, i);
     lend(); /* The app gets the memory of the pictures. */
@@ -578,10 +613,11 @@ static void stopped(void)
     if (!run_crashed(id))
         return;
     id[sizeof id - 1] = 0;
-    reopen = library_find(apps_library(), id);
-    if (reopen < 0)
+    int i = library_find(apps_library(), id);
+    if (i < 0)
         return;
-    library_app_t a = library_app(apps_library(), reopen, l);
+    memcpy(reopen, id, sizeof reopen);
+    library_app_t a = library_app(apps_library(), i, l);
     text_stopped(l, title, sizeof title, a.name);
     ESP_LOGW(TAG, "%s stopped working", a.english);
     shell_refuse(&shell, &(ui_dialog_t){title,
@@ -607,8 +643,8 @@ static void carry_out(int64_t now)
     }
     if (app.index < 0)
         then = -1;
-    if (chosen >= 0 && chosen < listed())
-        open_app(chosen, now);
+    if (chosen >= 0 && chosen < listed_count)
+        open_app(listed[chosen], now);
     shell_told_t told;
     while (shell_told(&shell, &told)) {
         if (told == SHELL_PAUSE || told == SHELL_RESUME) {
@@ -621,10 +657,11 @@ static void carry_out(int64_t now)
         }
     }
     int answered = shell_answer(&shell);
-    if (reopen >= 0 && !shell.dialog_open) {
-        if (answered == 1)
-            open_app(reopen, now);
-        reopen = -1;
+    if (reopen[0] && !shell.dialog_open) {
+        int i = library_find(apps_library(), reopen);
+        if (answered == 1 && i >= 0)
+            open_app(i, now);
+        reopen[0] = 0;
     }
     if (shell_changed(&shell)) {
         stored = shell.settings;
@@ -805,7 +842,7 @@ static void run(void *config)
     c.link = &link;
     c.play = &played;
     c.app = app_of;
-    c.count = listed();
+    c.count = relist();
     apps_working(working);
     shell_start(&shell, &c, &stored);
     panel_backlight(shell_backlight(&shell));
@@ -837,11 +874,13 @@ static void run(void *config)
         /* Before the facts, so that an app the store installed is there when it says so. */
         if (app.index < 0 && store_settle()) {
             apps_changed();
-            shell_apps(&shell, listed());
+            reshow();
         }
         if (atomic_exchange(&card_asked, false))
             refresh_due = true;
-        if (refresh_due && app.index < 0 && !store_busy() && !shell.dialog_open)
+        /* Not while the launcher slides, which would stop for it. */
+        if (refresh_due && app.index < 0 && card_free() && !shell.dialog_open &&
+            shell_due(&shell) > now)
             refresh();
         if (link_update(&link)) {
             shell_link(&shell);

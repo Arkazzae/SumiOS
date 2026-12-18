@@ -6,6 +6,8 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "sumios/files.h"
+
 bool files_play_open(const char *path, uint32_t *size);
 int files_play_read(void *to, size_t size); /* Bytes, 0 at the end, -1 when the card failed. */
 bool files_play_seek(uint32_t at);
@@ -17,3 +19,11 @@ void files_play_close(void);
 bool files_portal_enter(void);
 void files_portal_leave(void);
 void files_portal_hold(bool on);
+
+/* The apps folder, read from the screen task while other tasks may use the card. os_error is of
+ * whichever call came last, so these say how their own call went. */
+os_folder_t *files_folder_open(const char *path, os_error_t *why);
+int files_folder_next(os_folder_t *folder, os_entry_t *entry); /* 1, 0 at the end, -1 failed. */
+
+/* Lets the card go if nothing has a file or a folder open on it. */
+void files_rest(void);

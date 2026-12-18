@@ -191,14 +191,15 @@ library_app_t library_app(const library_t *l, int i, const char *language)
                             p->name,
                             p->icon ? (const uint8_t *)p + p->icon : NULL,
                             os_package_group(p),
-                            !e || !wins(e, p)};
+                            !e || !wins(e, p),
+                            true};
         if (os_package_names(p))
             names = (const char *)p + os_package_names(p);
     } else {
         const entry_t *e = entry(l, v);
-        a = (library_app_t){e->id,    e->name,
-                            e->name,  e->icon ? (const uint8_t *)e + e->icon : NULL,
-                            e->group, false};
+        a = (library_app_t){
+            e->id,    e->name, e->name, e->icon ? (const uint8_t *)e + e->icon : NULL,
+            e->group, false,   false};
         if (e->names)
             names = (const char *)e + e->names;
     }

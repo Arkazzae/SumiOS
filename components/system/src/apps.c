@@ -19,6 +19,8 @@
 #include "system/screen.h"
 #include "system/services.h"
 
+#include "files.h"
+
 #define READ    (MMU_MEM_CAP_READ | MMU_MEM_CAP_8BIT | MMU_MEM_CAP_32BIT)
 #define EXECUTE (MMU_MEM_CAP_EXEC | MMU_MEM_CAP_32BIT)
 #define FORGET  (ESP_CACHE_MSYNC_FLAG_DIR_M2C | ESP_CACHE_MSYNC_FLAG_TYPE_DATA)
@@ -85,19 +87,20 @@ static void stop_listing(void)
 /* A card without the folder has an empty one. */
 static bool folder(void)
 {
+    os_error_t why;
     stop_listing();
-    listing = os_folder_open(root);
-    return listing || os_error() == OS_NOT_FOUND;
+    listing = files_folder_open(root, &why);
+    return listing || why == OS_NOT_FOUND;
 }
 
 static int next(library_file_t *f)
 {
     if (!listing)
         return 0;
-    if (!os_folder_next(listing, &entry)) {
-        bool end = os_error() == OS_OK;
+    int got = files_folder_next(listing, &entry);
+    if (got <= 0) {
         stop_listing();
-        return end ? 0 : -1;
+        return got;
     }
     *f = (library_file_t){entry.name, entry.size, entry.changed, entry.folder};
     return 1;
@@ -252,7 +255,8 @@ static uint8_t *work_start(void)
     return work;
 }
 
-/* The card is let go of, as after an app. Nothing names a file in the log. */
+/* The library closes only what it opened: the card may be in use by another task, such as an
+ * update read from it. Nothing names a file in the log. */
 static void work_end(uint8_t *work)
 {
     stop_listing();
@@ -260,7 +264,7 @@ static void work_end(uint8_t *work)
     apps_unlock();
     heap_caps_free(work);
     keep_used();
-    files_end();
+    files_rest();
 }
 
 bool apps_refresh(void)

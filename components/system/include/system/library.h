@@ -87,6 +87,7 @@ typedef struct {
     const uint8_t *icon; /* NULL for none. See gfx/path.h. */
     uint8_t group;       /* os_group_t */
     bool flash;          /* Opens without the card. */
+    bool installed;      /* Some version of it is in flash. */
 } library_app_t;
 
 static inline int library_count(const library_t *l)

@@ -32,3 +32,7 @@ bool store_settle(void);
 
 /* A download runs, so the daily look of system updates waits. */
 bool store_busy(void);
+
+/* An install runs, or an app was written or taken away and store_settle has not kept it yet.
+ * Until then the free pages of the partition are not free, so nothing else writes there. */
+bool store_writing(void);

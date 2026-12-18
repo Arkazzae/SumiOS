@@ -213,10 +213,11 @@ Put `.app` files in the folder `apps` at the root of the microSD card. The launc
 - The partition has 44 pages of 64 KB for apps. When it is full, an app copied earlier makes room if its exact file is still on the card, the one opened longest ago first. An app from the store, or one whose file is gone or changed, never goes this way. When nothing can make room, the app says so, and removing one in the store helps.
 - A newer version on the card, or another build of the same version, replaces the copy the next time the app opens.
 - Without the card, the apps copied earlier still open. The others say they need the card.
-- Subfolders and files whose names do not end in `.app` are left alone. The launcher shows up to 200 apps.
-- Apps on the card never open while the store installs one: wait until it is done.
+- Subfolders and files whose names do not end in `.app` are left alone.
+- The launcher shows 200 apps at most: every app in flash, then those only on the card, by id. Further ones on the card are not listed until there is room.
+- Apps on the card do not open while the store installs an app or the system looks for or installs an update: wait a moment.
 
-**The shelf.** The last page of the partition holds what the launcher needs of each app on the card: its name and translations, icon, group and version. The launcher reads it straight from flash, so it shows at once and the list stays when the card is out. The system reads the folder after it starts, and just after you open the launcher or search: at most once a minute while a card is in, and every 10 s while there is none, so a card that goes in is noticed. Keys typed meanwhile wait until it is done.
+**The shelf.** The last page of the partition holds what the launcher needs of each app on the card: its name and translations, icon, group and version. The launcher reads it straight from flash, so it shows at once and the list stays when the card is out. The system reads the folder after it starts, and once the launcher or search has slid in: at most once a minute while a card is in, and every 10 s while there is none, so a card that goes in is noticed. Many new apps show up 16 at a time. Keys typed meanwhile wait until it is done.
 
 ## Trust
 

@@ -287,7 +287,7 @@ static void basics(void)
     CHECK(a.icon && a.icon[0] == (GFX_PATH_MOVE << 6 | 1) && a.group == OS_GROUP_GAMES && !a.flash);
     CHECK(!strcmp(library_app(&lib, 0, "fr").name, "Name"));
     CHECK(!strcmp(library_app(&lib, 1, "en").id, "beta"));
-    CHECK(library_app(&lib, 2, "en").flash);
+    CHECK(library_app(&lib, 2, "en").flash && library_app(&lib, 2, "en").installed && !a.installed);
 
     /* Nothing changed: the folder is read and nothing else. */
     long before = steps;
@@ -343,6 +343,7 @@ static void versions(void)
     put_package("alpha.app", "alpha", "1.1.0", 20000, 2);
     CHECK(look());
     CHECK(!library_app(&lib, entry_of("alpha"), "en").flash);
+    CHECK(library_app(&lib, entry_of("alpha"), "en").installed);
     CHECK_EQ(open_app("alpha"), LIBRARY_READY);
     CHECK(!strcmp(in_flash("alpha")->version, "1.1.0"));
     CHECK_EQ(lib.catalog.count, 1);

@@ -42,7 +42,7 @@ typedef union {
 static portMUX_TYPE lock = portMUX_INITIALIZER_UNLOCKED;
 static link_store_t facts; /* Under the lock, with `version`. */
 static uint32_t version, copied;
-static volatile bool busy, stop;
+static volatile bool busy, stop, installing;
 
 /* Only the screen task changes these while no job runs. A job writes the list before it is
  * published and reads it after. */
@@ -239,7 +239,7 @@ static void work(void *job)
     link_app_t *dropped = closing ? list : NULL;
     list = closing ? NULL : list;
     closing = false;
-    busy = false;
+    busy = installing = false;
     publish();
     heap_caps_free(dropped);
     vTaskDelete(NULL);
@@ -251,6 +251,7 @@ static bool begin(int job)
     taskENTER_CRITICAL(&lock);
     bool idle = !busy;
     busy = true;
+    installing |= idle && job == JOB_INSTALL;
     taskEXIT_CRITICAL(&lock);
     if (!idle)
         return false;
@@ -259,7 +260,7 @@ static bool begin(int job)
                                 CORE) == pdPASS)
         return true;
     taskENTER_CRITICAL(&lock);
-    busy = false;
+    busy = installing = false;
     taskEXIT_CRITICAL(&lock);
     return false;
 }
@@ -367,4 +368,12 @@ bool store_settle(void)
 bool store_busy(void)
 {
     return busy;
+}
+
+bool store_writing(void)
+{
+    taskENTER_CRITICAL(&lock);
+    bool writing = installing || kept >= 0 || removing[0];
+    taskEXIT_CRITICAL(&lock);
+    return writing;
 }
