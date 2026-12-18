@@ -224,6 +224,89 @@ static void area_is_exact(void)
     CHECK(fabs(sum - area / 2) < 0.5);
 }
 
+/* Coverage of the overlap of [a0, a1) with pixel c, in 1/256 px. */
+static int overlap(int a0, int a1, int c)
+{
+    int lo = a0 > c * 256 ? a0 : c * 256, hi = a1 < c * 256 + 256 ? a1 : c * 256 + 256;
+    return hi > lo ? hi - lo : 0;
+}
+
+/* Rows that no corner reaches cover each pixel as much as the rectangle does. */
+static void straight_rows_are_rectangles(void)
+{
+    srand(11);
+    for (int i = 0; i < 20000; i++) {
+        int w = 1 + rand() % 6000, h = 1 + rand() % 6000, r = i % 2 ? 0 : rand() % 1200;
+        gfx_round_t g = {rand() % 5000 - 1000, rand() % 2000 - 1000, w, h, r};
+        int reach = r * 32 / 25 + 256; /* Where corners can still be. */
+        for (int y = (g.y >> 8) - 1; y <= (g.y + h) >> 8; y++) {
+            if (r && (y * 256 < g.y + reach || y * 256 + 256 > g.y + h - reach))
+                continue;
+            gfx_span_t s;
+            gfx_round_span(&g, y, &s);
+            int rows = overlap(g.y, g.y + h, y);
+            if (!rows) {
+                CHECK_EQ(s.x0, s.x1);
+                continue;
+            }
+            CHECK_EQ(s.x0, g.x >> 8);
+            CHECK_EQ(s.x1, (g.x + w + 255) >> 8);
+            CHECK(s.solid0 - s.x0 <= 1 && s.x1 - s.solid1 <= 1);
+            for (int c = s.x0; c < s.x1; c++) {
+                int want = (overlap(g.x, g.x + w, c) * rows * 255 + 32768) >> 16;
+                int got = c < s.solid0   ? s.left[c - s.x0]
+                          : c < s.solid1 ? s.fill
+                                         : s.right[c - s.solid1];
+                CHECK_EQ(got, want);
+            }
+        }
+    }
+}
+
+/* Drawing a shape blends its spans row by row, wherever it lies, however it is clipped. */
+static void drawn_as_its_spans(void)
+{
+    enum { SW = 40, SH = 30 };
+    static uint16_t a[SW * SH], b[SW * SH];
+    srand(3);
+    for (int i = 0; i < 6000; i++) {
+        bool rgb = i & 1;
+        gfx_round_t g = {rand() % 11000 - 1500, rand() % 8000 - 1000, rand() % 9000 + 1,
+                         rand() % 7000 + 1, rand() % 5000 - 100};
+        if (i % 3 == 0) { /* Whole pixels, so that sides and corners repeat. */
+            g.x &= ~255;
+            g.y &= ~255;
+            g.w = (g.w + 255) & ~255;
+            g.h = (g.h + 255) & ~255;
+        }
+        gfx_rect_t clip = {(int16_t)(rand() % 12 - 2), (int16_t)(rand() % 10 - 2),
+                           (int16_t)(rand() % 44), (int16_t)(rand() % 34)};
+        gfx_ink_t ink = {(uint16_t)(rgb ? rand() : rand() % 16),
+                         (uint8_t)(i % 4 ? 255 : rand() % 256)};
+        for (int j = 0; j < SW * SH; j++)
+            a[j] = b[j] = (uint16_t)rand();
+        gfx_surface_t sa, sb;
+        gfx_surface_init(&sa, a, SW, SH, rgb ? GFX_RGB565 : GFX_WHITE4);
+        gfx_surface_init(&sb, b, SW, SH, rgb ? GFX_RGB565 : GFX_WHITE4);
+        gfx_surface_clip(&sa, &clip);
+        gfx_surface_clip(&sb, &clip);
+        gfx_surface_clean(&sa);
+        gfx_surface_clean(&sb);
+        gfx_round(&sa, &g, ink);
+        for (int y = 0; y < SH; y++) {
+            gfx_span_t s;
+            gfx_round_span(&g, y, &s);
+            gfx_ink_t run = {ink.value, (uint8_t)((ink.alpha * s.fill + 127) / 255)};
+            gfx_blend_row(&sb, s.x0, y, s.solid0 - s.x0, s.left, ink);
+            gfx_blend_row(&sb, s.solid0, y, s.solid1 - s.solid0, NULL, run);
+            gfx_blend_row(&sb, s.solid1, y, s.x1 - s.solid1, s.right, ink);
+        }
+        CHECK(!memcmp(a, b, sizeof a));
+        CHECK_EQ(sa.dirty_x0, sb.dirty_x0);
+        CHECK_EQ(sa.dirty_x1, sb.dirty_x1);
+    }
+}
+
 static void drawing(void)
 {
     enum { SW = 50, SH = 30 };
@@ -293,6 +376,8 @@ int main(void)
     edges_fit();
     extremes_are_safe();
     area_is_exact();
+    straight_rows_are_rectangles();
+    drawn_as_its_spans();
     drawing();
     TEST_END();
 }

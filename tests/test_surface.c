@@ -1,5 +1,6 @@
 #include <string.h>
 
+#include "../components/gfx/src/rows.h"
 #include "gfx/color.h"
 #include "gfx/surface.h"
 #include "test.h"
@@ -104,10 +105,56 @@ static void coverage_is_exact_at_the_ends_and_monotonic(void)
         CHECK((color[i] & 31) >= (color[i - 1] & 31));
 }
 
+/* Many rows at once give what one row after another gives, pixels and dirty columns alike. */
+static void rows_match_single_rows(void)
+{
+    enum { SW = 23, SH = 9 };
+    static const gfx_rect_t clips[] = {{0, 0, SW, SH}, {3, 2, 11, 5}, {0, 4, SW, 1}, {5, 0, 0, SH}};
+    uint8_t cover[SW + 10];
+    for (int i = 0; i < SW + 10; i++)
+        cover[i] = (uint8_t)(i % 4 ? i * 37 : i % 8 ? 255 : 0);
+    srand(5);
+    for (int i = 0; i < 4000; i++) {
+        bool rgb = i & 1;
+        uint16_t a[SW * SH], b[SW * SH];
+        for (int j = 0; j < SW * SH; j++)
+            a[j] = b[j] = (uint16_t)rand();
+        gfx_surface_t one, many;
+        gfx_surface_init(&one, a, SW, SH, rgb ? GFX_RGB565 : GFX_WHITE4);
+        gfx_surface_init(&many, b, SW, SH, rgb ? GFX_RGB565 : GFX_WHITE4);
+        gfx_surface_clip(&one, &clips[i / 2 % 4]);
+        gfx_surface_clip(&many, &clips[i / 2 % 4]);
+        gfx_surface_clean(&one);
+        gfx_surface_clean(&many);
+        int x = rand() % (SW + 6) - 3, y = rand() % (SH + 6) - 3;
+        int n = i % 3 ? 1 + rand() % 3 : rand() % (SW + 2) - 1, rows = rand() % (SH + 2) - 1;
+        const uint8_t *c = i % 5 ? cover + rand() % 10 : NULL;
+        uint8_t alpha = (uint8_t)(i % 4 ? 255 : rand() % 3 ? rand() : 0);
+        gfx_ink_t ink = {(uint16_t)(rgb ? rand() : rand() % 16), alpha};
+        for (int r = 0; r < rows; r++)
+            gfx_blend_row(&one, x, y + r, n, c, ink);
+        gfx_blend_rows(&many, x, y, n, rows, c, ink);
+        CHECK(!memcmp(a, b, sizeof a));
+        CHECK_EQ(many.dirty_x0, one.dirty_x0);
+        CHECK_EQ(many.dirty_x1, one.dirty_x1);
+    }
+    /* Rows far outside never overflow. */
+    uint16_t a[SW * SH] = {0};
+    gfx_surface_t s;
+    gfx_surface_init(&s, a, SW, SH, GFX_RGB565);
+    gfx_blend_rows(&s, 0, INT32_MAX - 1, SW, INT32_MAX, NULL, (gfx_ink_t){1, 255});
+    gfx_blend_rows(&s, 0, INT32_MIN, SW, INT32_MAX, NULL, (gfx_ink_t){1, 255});
+    CHECK_EQ(a[0], 0);
+    gfx_blend_rows(&s, 0, -5, SW, INT32_MAX, NULL, (gfx_ink_t){1, 255});
+    CHECK_EQ(a[0], 1);
+    CHECK_EQ(a[SW * SH - 1], 1);
+}
+
 int main(void)
 {
     solid_rows_touch_nothing_else();
     clip_and_dirty_columns();
     coverage_is_exact_at_the_ends_and_monotonic();
+    rows_match_single_rows();
     TEST_END();
 }

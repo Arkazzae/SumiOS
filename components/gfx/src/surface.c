@@ -3,6 +3,7 @@
 #include <string.h>
 
 #include "gfx/color.h"
+#include "rows.h"
 #include "word.h"
 
 static inline int min(int a, int b)
@@ -61,7 +62,11 @@ void gfx_surface_dirty(gfx_surface_t *s, int x0, int x1)
         touch(s, x0, x1);
 }
 
-static void fill_white4(uint8_t *row, int x, int n, unsigned level)
+/* What draws a row is a part of both gfx_blend_row and gfx_blend_rows: a call for every row costs
+ * more than the second copy. */
+#define ROW __attribute__((always_inline))
+
+ROW static inline void fill_white4(uint8_t *row, int x, int n, unsigned level)
 {
     if (x & 1) {
         row[x >> 1] = (uint8_t)((row[x >> 1] & 0x0f) | level << 4);
@@ -75,7 +80,7 @@ static void fill_white4(uint8_t *row, int x, int n, unsigned level)
     }
 }
 
-static void fill_rgb565(uint16_t *p, int n, uint16_t color)
+ROW static inline void fill_rgb565(uint16_t *p, int n, uint16_t color)
 {
     if (n > 0 && ((uintptr_t)p & 2)) {
         *p++ = color;
@@ -101,12 +106,9 @@ static inline unsigned mix_level(unsigned old, unsigned value, unsigned a)
     return gfx_div255(old * (255 - a) + value * a + 127);
 }
 
-/* Every pixel under the same weight: each of the 16 levels has one result. */
-static void tint_white4(uint8_t *row, int x, int n, gfx_ink_t ink)
+/* Every pixel under the same weight: each of the 16 levels has one result, in `to`. */
+ROW static inline void tint_white4(uint8_t *row, int x, int n, const uint8_t *to)
 {
-    uint8_t to[16];
-    for (unsigned i = 0; i < 16; i++)
-        to[i] = (uint8_t)mix_level(i, ink.value, ink.alpha);
     uint8_t *p = row + (x >> 1);
     if (x & 1) {
         *p = (uint8_t)((*p & 0x0f) | to[*p >> 4] << 4);
@@ -119,7 +121,7 @@ static void tint_white4(uint8_t *row, int x, int n, gfx_ink_t ink)
         *p = (uint8_t)((*p & 0xf0) | to[*p & 15]);
 }
 
-static void blend_white4(uint8_t *row, int x, int n, const uint8_t *cover, gfx_ink_t ink)
+ROW static inline void blend_white4(uint8_t *row, int x, int n, const uint8_t *cover, gfx_ink_t ink)
 {
     for (int i = 0; i < n; i++, x++) {
         unsigned a = cover[i];
@@ -133,7 +135,7 @@ static void blend_white4(uint8_t *row, int x, int n, const uint8_t *cover, gfx_i
     }
 }
 
-static void blend_rgb565(uint16_t *p, int n, const uint8_t *cover, gfx_ink_t ink)
+ROW static inline void blend_rgb565(uint16_t *p, int n, const uint8_t *cover, gfx_ink_t ink)
 {
     for (int i = 0; i < n; i++) {
         unsigned a = cover ? cover[i] : 255;
@@ -146,14 +148,16 @@ static void blend_rgb565(uint16_t *p, int n, const uint8_t *cover, gfx_ink_t ink
 
 void gfx_clear(gfx_surface_t *s, uint16_t value)
 {
-    for (int y = s->clip.y; y < s->clip.y + s->clip.h; y++)
-        gfx_blend_row(s, s->clip.x, y, s->clip.w, NULL, (gfx_ink_t){value, 255});
+    gfx_blend_rows(s, s->clip.x, s->clip.y, s->clip.w, s->clip.h, NULL, (gfx_ink_t){value, 255});
 }
 
-void gfx_blend_row(gfx_surface_t *s, int x, int y, int n, const uint8_t *cover, gfx_ink_t ink)
+/* Rows y0 to y1, which are inside the clip. Inlined in both callers, so that a single row pays
+ * nothing for the loop. */
+ROW static inline void blend(gfx_surface_t *s, int x, int n, int y0, int y1, const uint8_t *cover,
+                             gfx_ink_t ink)
 {
     const gfx_rect_t *c = &s->clip;
-    if (y < c->y || y >= c->y + c->h || !ink.alpha)
+    if (!ink.alpha)
         return;
     int x0 = max(x, c->x), x1 = min(x + n, c->x + c->w);
     if (x0 >= x1)
@@ -163,20 +167,50 @@ void gfx_blend_row(gfx_surface_t *s, int x, int y, int n, const uint8_t *cover, 
     n = x1 - x0;
     touch(s, x0, x1);
 
-    uint8_t *row = (uint8_t *)s->pixels + (size_t)y * s->stride;
+    uint8_t *row = (uint8_t *)s->pixels + (size_t)y0 * s->stride;
     bool solid = !cover && ink.alpha == 255;
     if (s->format == GFX_WHITE4) {
-        if (solid)
-            fill_white4(row, x0, n, ink.value & 15u);
-        else if (!cover)
-            tint_white4(row, x0, n, ink);
-        else
-            blend_white4(row, x0, n, cover, ink);
+        /* A column of one pixel has the same weight on every row. */
+        if (cover && n == 1 && y1 - y0 > 1) {
+            ink.alpha = (uint8_t)gfx_div255(*cover * ink.alpha + 127u);
+            cover = NULL;
+        }
+        uint8_t to[16];
+        if (!solid && !cover)
+            for (unsigned i = 0; i < 16; i++)
+                to[i] = (uint8_t)mix_level(i, ink.value, ink.alpha);
+        for (int y = y0; y < y1; y++, row += s->stride) {
+            if (solid)
+                fill_white4(row, x0, n, ink.value & 15u);
+            else if (!cover)
+                tint_white4(row, x0, n, to);
+            else
+                blend_white4(row, x0, n, cover, ink);
+        }
     } else {
-        uint16_t *p = (uint16_t *)(void *)row + x0;
-        if (solid)
-            fill_rgb565(p, n, ink.value);
-        else
-            blend_rgb565(p, n, cover, ink);
+        for (int y = y0; y < y1; y++, row += s->stride) {
+            uint16_t *p = (uint16_t *)(void *)row + x0;
+            if (solid)
+                fill_rgb565(p, n, ink.value);
+            else
+                blend_rgb565(p, n, cover, ink);
+        }
     }
+}
+
+void gfx_blend_row(gfx_surface_t *s, int x, int y, int n, const uint8_t *cover, gfx_ink_t ink)
+{
+    const gfx_rect_t *c = &s->clip;
+    if (y >= c->y && y < c->y + c->h)
+        blend(s, x, n, y, y + 1, cover, ink);
+}
+
+void gfx_blend_rows(gfx_surface_t *s, int x, int y, int n, int rows, const uint8_t *cover,
+                    gfx_ink_t ink)
+{
+    const gfx_rect_t *c = &s->clip;
+    int64_t end = (int64_t)y + rows;
+    int y0 = max(y, c->y), y1 = end < c->y + c->h ? (int)end : c->y + c->h;
+    if (y0 < y1)
+        blend(s, x, n, y0, y1, cover, ink);
 }

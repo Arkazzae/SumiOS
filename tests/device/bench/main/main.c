@@ -10,6 +10,7 @@
 
 #include "gfx/color.h"
 #include "gfx/path.h"
+#include "gfx/span.h"
 #include "gfx/stream.h"
 #include "gfx/text.h"
 #include "transpose.h"
@@ -284,6 +285,16 @@ static void strip(void)
 }
 
 static gfx_scene_t scene;
+static gfx_round_t sheet_now;
+
+/* The spans the streamer asks for under a sheet, one for each column. */
+static void sheet_spans(void)
+{
+    gfx_round_t turned = {sheet_now.y, sheet_now.x, sheet_now.h, sheet_now.w, sheet_now.radius};
+    gfx_span_t s;
+    for (int x = 0; x < GFX_W; x++)
+        gfx_round_span(&turned, x, &s);
+}
 
 static void frame(void)
 {
@@ -402,6 +413,8 @@ static void bench(void *unused)
     gfx_app_layer_t rgb = {.rgb565 = app};
     ui_home_layers_t layers;
     gfx_round_t cut = ui_dialog_sheet(&question);
+    sheet_now = cut;
+    measure("spans: dialog sheet, every column", NULL, sheet_spans, GFX_W, "column");
     scene = (gfx_scene_t){.app = &rgb};
     measure("stream: app", NULL, frame, PIXELS, "px");
     scene.white = dense;
@@ -418,6 +431,8 @@ static void bench(void *unused)
     clear_layer();
     ui_volume(&layer, 62);
     cut = ui_volume_sheet();
+    sheet_now = cut;
+    measure("spans: volume sheet, every column", NULL, sheet_spans, GFX_W, "column");
     scene = (gfx_scene_t){.app = &rgb, .sheet = &cut, .white = white};
     measure("stream: app with the volume bar", NULL, frame, PIXELS, "px");
     settings();

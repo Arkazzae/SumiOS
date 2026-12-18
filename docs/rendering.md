@@ -63,12 +63,12 @@ The app layer must not change while it is being sent. That leaves about 3.6 ms o
 | On the device, whole screen drawn again | Drawing | Combining the layers |
 | --- | --- | --- |
 | Home | 0.53 ms | 0.4 ms |
-| Launcher, moving | 2.73 ms | 0.4 ms |
-| Search | 1.10 ms | 0.4 ms |
+| Launcher, moving | 2.61 ms | 0.4 ms |
+| Search | 1.07 ms | 0.4 ms |
 | Settings | 1.63 ms | 0.4 ms |
-| Dialog over an app | 3.57 ms, once | 1.7 ms |
-| Strip over an app | 2.88 ms | 1.2 ms |
-| Home with two cards and a computed background | 0.50 ms | 7.0 ms |
+| Dialog over an app | 3.46 ms, once | 1.6 ms |
+| Strip over an app | 2.86 ms | 1.0 ms |
+| Home with two cards and a computed background | 0.49 ms | 6.9 ms |
 
 Layers are combined while the previous group is on the wire, so that work adds nothing to the 13.4 ms of a full frame as long as it stays below them. `python tests/device/bench/run.py <port>` repeats these measurements.
 

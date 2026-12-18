@@ -3,6 +3,7 @@
 #include <string.h>
 
 #include "gfx/span.h"
+#include "rows.h"
 
 /* Positions are in 1/256 px (gfx_fx_t). Areas are in 1/65536 px², so a fully covered pixel is
  * 65536. */
@@ -146,7 +147,11 @@ static void part(rows_part_t *k, int i, int32_t e, int32_t p, int32_t q)
     k->q[i] = q;
     k->j[i] = piece(e, q);
     k->near = min(k->near, reach(e, k->j[i], q));
-    k->far = max(k->far, reach(e, piece(e, p), p));
+    /* Rows are thin, so the piece that holds p is found by stepping from the one that holds q. */
+    int j = k->j[i];
+    while (j < 23 && depth(e, j + 1) >= p)
+        j++;
+    k->far = max(k->far, reach(e, j, p));
 }
 
 /* One side, turned so that the inside is to the right of x, which is 0 to 255. On return acc[i]
@@ -186,12 +191,24 @@ static void set(gfx_span_t *out, int x0, int solid0, int solid1, int x1, uint8_t
 
 static void span(const box_t *b, int y, gfx_span_t *out)
 {
-    set(out, 0, 0, 0, 0, 0);
-    if (y < (b->y0 >> 8) || y > (b->y1 - 1) >> 8)
+    if (y < (b->y0 >> 8) || y > (b->y1 - 1) >> 8) {
+        set(out, 0, 0, 0, 0, 0);
         return;
+    }
     int32_t top = max(y * 256, b->y0), bottom = min(y * 256 + 256, b->y1);
-    int32_t full = (bottom - top) * 256;
-    int32_t e = b->e, l[GFX_EDGE_MAX + 2], right[GFX_EDGE_MAX + 2], *r = right;
+    int32_t full = (bottom - top) * 256, e = b->e;
+    int lx = b->x0 >> 8, rx = (b->x1 + 255) >> 8;
+    int32_t lf = b->x0 - lx * 256, rf = rx * 256 - b->x1;
+    /* A row no corner reaches: each side covers at most one pixel in part. */
+    if (top >= b->y0 + e && bottom <= b->y1 - e && lx + (lf > 0) <= rx - (rf > 0)) {
+        set(out, lx, lx + (lf > 0), rx - (rf > 0), rx, cover(full));
+        if (lf)
+            out->left[0] = cover((256 - lf) * (bottom - top));
+        if (rf)
+            out->right[0] = cover((256 - rf) * (bottom - top));
+        return;
+    }
+    int32_t l[GFX_EDGE_MAX + 2], right[GFX_EDGE_MAX + 2], *r = right;
     rows_part_t k = {.near = INT32_MAX};
     if (top < b->y0 + e)
         part(&k, 0, e, top - b->y0, min(bottom - b->y0, e));
@@ -200,14 +217,14 @@ static void span(const box_t *b, int y, gfx_span_t *out)
     k.straight = max(min(bottom, b->y1 - e) - max(top, b->y0 + e), 0);
     if (k.straight)
         k.near = 0;
-    int lx = b->x0 >> 8, rx = (b->x1 + 255) >> 8, ls, rs;
-    int lw = side(l, b->x0 - lx * 256, &k, e, &ls), rw = lw;
+    int ls, rs;
+    int lw = side(l, lf, &k, e, &ls), rw = lw;
     /* Often both sides lie the same way on the pixels, and then they are the same. */
-    if (b->x0 - lx * 256 == rx * 256 - b->x1) {
+    if (lf == rf) {
         r = l;
         rs = ls;
     } else {
-        rw = side(r, rx * 256 - b->x1, &k, e, &rs);
+        rw = side(r, rf, &k, e, &rs);
     }
     lx += ls;
     rx -= rs;
@@ -236,54 +253,68 @@ static void span(const box_t *b, int y, gfx_span_t *out)
 
 void gfx_round_span(const gfx_round_t *r, int y, gfx_span_t *out)
 {
+    /* The streamer asks for every column, and most miss the shape. */
+    int64_t top = (int64_t)y * 256;
     box_t b;
-    if (make_box(r->x, r->y, r->w, r->h, r->radius, &b))
+    if (top < (int64_t)r->y + r->h && top + 256 > r->y &&
+        make_box(r->x, r->y, r->w, r->h, r->radius, &b))
         span(&b, y, out);
     else
         set(out, 0, 0, 0, 0, 0);
 }
 
-typedef void row_fn(gfx_surface_t *s, int y, const gfx_span_t *sp, const void *job);
+/* Draws `n` rows from y that all have the same span. */
+typedef void rows_fn(gfx_surface_t *s, int y, int n, const gfx_span_t *sp, const void *job);
 
 /* Draws every row of the box inside the clip. Rows that no corner reaches all look the same, so
- * they share one span. When the box starts and ends at the same fraction of a pixel, each row of
- * the bottom corners is the mirror image of one at the top, so it is the same span. */
-static void rows(gfx_surface_t *s, const box_t *b, row_fn *draw, const void *job)
+ * they are drawn together. When the box starts and ends at the same fraction of a pixel, each row
+ * of the bottom corners is the mirror image of one at the top, so it is the same span. */
+static void rows(gfx_surface_t *s, const box_t *b, rows_fn *draw, const void *job)
 {
     int y0 = max(b->y0 >> 8, s->clip.y), y1 = min((b->y1 + 255) >> 8, s->clip.y + s->clip.h);
     int same0 = (b->y0 + b->e + 255) >> 8, same1 = (b->y1 - b->e) >> 8;
     bool mirror = !((b->y0 + b->y1) & 255);
     int turn = ((b->y0 + b->y1) >> 8) - 1; /* A row and its mirror image add up to this. */
-    gfx_span_t same, sp;
-    if (same0 < same1 && y0 < y1)
-        span(b, same0, &same);
+    gfx_span_t sp;
+    int from = max(same0, y0), to = min(same1, y1);
+    if (from < to) {
+        span(b, same0, &sp);
+        draw(s, from, to - from, &sp, job);
+    }
     for (int y = y0; y < y1; y++) {
         int z = turn - y;
         if (y >= same0 && y < same1) {
-            draw(s, y, &same, job);
+            y = to - 1; /* Drawn above. */
         } else if (!mirror || z >= y || z < y0) {
             span(b, y, &sp);
-            draw(s, y, &sp, job);
+            draw(s, y, 1, &sp, job);
             if (mirror && z > y && z < y1)
-                draw(s, z, &sp, job);
+                draw(s, z, 1, &sp, job);
         }
     }
 }
 
-static void round_row(gfx_surface_t *s, int y, const gfx_span_t *sp, const void *job)
+static void round_rows(gfx_surface_t *s, int y, int n, const gfx_span_t *sp, const void *job)
 {
     gfx_ink_t ink = *(const gfx_ink_t *)job, run = ink;
-    run.alpha = (uint8_t)((ink.alpha * sp->fill + 127) / 255);
-    gfx_blend_row(s, sp->x0, y, sp->solid0 - sp->x0, sp->left, ink);
-    gfx_blend_row(s, sp->solid0, y, sp->solid1 - sp->solid0, NULL, run);
-    gfx_blend_row(s, sp->solid1, y, sp->x1 - sp->solid1, sp->right, ink);
+    if (sp->fill < 255)
+        run.alpha = (uint8_t)((ink.alpha * sp->fill + 127) / 255);
+    if (n == 1) { /* Cheaper than gfx_blend_rows for one row. */
+        gfx_blend_row(s, sp->x0, y, sp->solid0 - sp->x0, sp->left, ink);
+        gfx_blend_row(s, sp->solid0, y, sp->solid1 - sp->solid0, NULL, run);
+        gfx_blend_row(s, sp->solid1, y, sp->x1 - sp->solid1, sp->right, ink);
+        return;
+    }
+    gfx_blend_rows(s, sp->x0, y, sp->solid0 - sp->x0, n, sp->left, ink);
+    gfx_blend_rows(s, sp->solid0, y, sp->solid1 - sp->solid0, n, NULL, run);
+    gfx_blend_rows(s, sp->solid1, y, sp->x1 - sp->solid1, n, sp->right, ink);
 }
 
 void gfx_round(gfx_surface_t *s, const gfx_round_t *r, gfx_ink_t ink)
 {
     box_t b;
     if (make_box(r->x, r->y, r->w, r->h, r->radius, &b))
-        rows(s, &b, round_row, &ink);
+        rows(s, &b, round_rows, &ink);
 }
 
 void gfx_rect(gfx_surface_t *s, int x, int y, int w, int h, gfx_ink_t ink)
@@ -293,8 +324,8 @@ void gfx_rect(gfx_surface_t *s, int x, int y, int w, int h, gfx_ink_t ink)
     int x0 = max(x, c->x), y0 = max(y, c->y);
     x1 = x1 < c->x + c->w ? x1 : c->x + c->w;
     y1 = y1 < c->y + c->h ? y1 : c->y + c->h;
-    for (int row = y0; row < y1 && x0 < x1; row++)
-        gfx_blend_row(s, x0, row, (int)(x1 - x0), NULL, ink);
+    if (x0 < x1 && y0 < y1)
+        gfx_blend_rows(s, x0, y0, (int)(x1 - x0), (int)(y1 - y0), NULL, ink);
 }
 
 typedef struct {
@@ -302,9 +333,8 @@ typedef struct {
     int x, y;
 } image_job_t;
 
-static void image_row(gfx_surface_t *s, int row, const gfx_span_t *sp, const void *job)
+static void image_row(gfx_surface_t *s, int row, const gfx_span_t *sp, const image_job_t *j)
 {
-    const image_job_t *j = job;
     const uint16_t *src = j->im->pixels + (row - j->y) * j->im->stride;
     for (int c = sp->x0; c < sp->solid0; c++)
         gfx_blend_row(s, c, row, 1, &sp->left[c - sp->x0], (gfx_ink_t){src[c - j->x], 255});
@@ -319,10 +349,16 @@ static void image_row(gfx_surface_t *s, int row, const gfx_span_t *sp, const voi
     s->dirty_x1 = (int16_t)max(s->dirty_x1, c1);
 }
 
+static void image_rows(gfx_surface_t *s, int y, int n, const gfx_span_t *sp, const void *job)
+{
+    for (; n > 0; n--, y++)
+        image_row(s, y, sp, job);
+}
+
 void gfx_image(gfx_surface_t *s, const gfx_image_t *im, int x, int y, gfx_fx_t radius)
 {
     box_t b;
     if (s->format == GFX_RGB565 &&
         make_box((int64_t)x * 256, (int64_t)y * 256, im->w * 256, im->h * 256, radius, &b))
-        rows(s, &b, image_row, &(image_job_t){im, x, y});
+        rows(s, &b, image_rows, &(image_job_t){im, x, y});
 }
