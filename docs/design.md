@@ -19,7 +19,7 @@ Home shows the time and whatever is going on right now.
 
 | State | Screen |
 | --- | --- |
-| Nothing is running | Black, with the clock in one of seven looks |
+| Nothing is running | A clock face, Weather or Agenda |
 | Something is running | The clock shrinks to 44 px and moves left, a live card takes the right side |
 | Several things are running | The card moves to x 128 and the next one shows 105 px further, at the right edge. Left and right switch |
 | A card has keys | The keys and its two lines take the place of the clock, which moves to the status bar |
@@ -29,7 +29,11 @@ Home shows the time and whatever is going on right now.
 
 **The background comes from the picture.** The main hue of the picture and a related one, at most 42° apart, fill a 5 × 3 grid that is blended into a smooth surface. Brightness is fixed so that white text always has a contrast of at least 7:1. A black and white picture gives a grey background. Text on it is never dimmer than `#BBBBBB`, which keeps 4.5:1.
 
-**Seven looks** for quiet home. Each has a place for the notice where it covers nothing, at any hour, in 12 or 24 hours, and with the longest names of days and months. Clock face in the Time settings chooses one: left and right show each look with its name, Enter keeps it. Cities shows the first three of Tokyo, London, New York and Los Angeles that are not in this time zone.
+**Settings → Display → Home screen** lets you preview each look with left and right. Enter keeps the choice. The same picker is available from Time. The seven clock faces leave room for a notice. Cities shows three places in other time zones.
+
+**Weather** shows the last forecast saved by the [Weather app](../apps/weather), even when offline. Six columns show local time on the device, temperature in Celsius and precipitation probability. The current hour is highlighted. Once the six hours pass, home prompts you to open Weather. Only Enter in the app starts a download. **Agenda** shows the next reminder posted by Calendar. Other live activities and alerts keep their controls. On an empty home screen, Down opens the corresponding app or takes you to the store if available.
+
+**Always On** is off by default. Display groups the switch with brightness and the idle timeout. With Always On enabled, a device that knows the time shows the time and date at the lowest backlight level after the timeout. The clock redraws once per minute. The first key wakes the previous screen. The backlight uses power even on a black screen. Choosing Never turns Always On off. Enabling it with Never selected sets a one-minute timeout.
 
 | Look | Clock | Notice |
 | --- | --- | --- |

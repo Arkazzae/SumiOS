@@ -1,6 +1,6 @@
 # Architecture
 
-This is the plan. The first step in the [order of work](#order-of-work) is done, the rest is not built yet.
+See the [development plan](roadmap.md) for current work and release checks.
 
 ## Foundation
 
@@ -39,6 +39,8 @@ The system contains the launcher, search, settings and the store. Everything els
 App code runs in its own task below input in priority, so a stuck app cannot block the keyboard. Holding G0 always gets back to the launcher. If the app does not respond, the system offers to close it, and if it stays stuck inside the system for another 5 s the device restarts to get there.
 
 ## Running installed apps
+
+The loader owns the app's memory as one block. Closing or stopping the app releases the block and the system closes handles and stops per-app services. A background player has its own lifetime, described in [Audio](audio.md). The loader tries to keep app memory at the far end of a free region to limit fragmentation. If shrinking the temporary reservation fails, it releases the original reservation. If a concurrent allocation takes the remaining space, the loader releases the reservation and retries without it.
 
 The device has no extra RAM. Espressif's figures minus the display leave 90 KB with default Wi-Fi buffers and about 180 KB with the smallest ones, before the system's own needs. Code therefore has to run directly from flash, as the system's own code does.
 
