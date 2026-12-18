@@ -433,6 +433,76 @@ static void polygon_matches_area(void)
     CHECK_EQ(px[10 * W + 10], 0xffff);
 }
 
+/* How far x y is inside one side of the pixel at px py. */
+static double within(int side, int px, int py, double x, double y)
+{
+    double d[4] = {x - px, px + 1 - x, y - py, py + 1 - y};
+    return d[side];
+}
+
+/* The area of a triangle inside the pixel at x y: the triangle cut to the pixel's square. */
+static double area_in_pixel(const double *tx, const double *ty, int x, int y)
+{
+    double px[9], py[9], qx[9], qy[9];
+    int n = 3;
+    memcpy(px, tx, 3 * sizeof *px);
+    memcpy(py, ty, 3 * sizeof *py);
+    for (int side = 0; side < 4 && n; side++) {
+        int m = 0;
+        for (int i = 0; i < n; i++) {
+            int j = (i + 1) % n;
+            double a = within(side, x, y, px[i], py[i]), b = within(side, x, y, px[j], py[j]);
+            if (a >= 0) {
+                qx[m] = px[i];
+                qy[m++] = py[i];
+            }
+            if ((a < 0) != (b < 0)) {
+                qx[m] = px[i] + (px[j] - px[i]) * a / (a - b);
+                qy[m++] = py[i] + (py[j] - py[i]) * a / (a - b);
+            }
+        }
+        n = m;
+        memcpy(px, qx, (size_t)n * sizeof *px);
+        memcpy(py, qy, (size_t)n * sizeof *py);
+    }
+    double sum = 0;
+    for (int i = 0; i < n; i++)
+        sum += px[i] * py[(i + 1) % n] - px[(i + 1) % n] * py[i];
+    return fabs(sum) / 2;
+}
+
+/* Long shallow and steep edges, on a surface wider than one band, against the exact area of each
+ * pixel. */
+static void triangles_match_exact_area(void)
+{
+    enum { TW = 400, TH = 100 };
+    static uint16_t big[TW * TH];
+    gfx_surface_t s;
+    gfx_surface_init(&s, big, TW, TH, GFX_RGB565);
+    srand(5);
+    double worst = 0;
+    for (int i = 0; i < 12; i++) {
+        memset(big, 0, sizeof big);
+        gfx_point_t p[3];
+        double x[3], y[3];
+        for (int j = 0; j < 3; j++) {
+            p[j] = (gfx_point_t){rand() % GFX_FX(TW + 40) - GFX_FX(20),
+                                 rand() % GFX_FX(TH + 40) - GFX_FX(20)};
+            x[j] = p[j].x / 256.0;
+            y[j] = p[j].y / 256.0;
+        }
+        gfx_polygon(&s, p, 3, white);
+        for (int py = 0; py < TH; py++)
+            for (int px = 0; px < TW; px++) {
+                double got = (big[py * TW + px] >> 5 & 63) * 255 / 63.0;
+                worst = fmax(worst, fabs(got - shown(area_in_pixel(x, y, px, py))));
+            }
+    }
+    printf("triangles: worst %.1f/255 against the exact area\n", worst);
+    /* No more than one step of the blend's 1/32. */
+    CHECK(worst < 8.2);
+}
+
 static int32_t wild(void)
 {
     switch (rand() % 5) {
@@ -493,6 +563,7 @@ int main(void)
     clipping_changes_nothing_inside();
     circles_arcs_and_lines();
     polygon_matches_area();
+    triangles_match_exact_area();
     fuzz();
     TEST_END();
 }

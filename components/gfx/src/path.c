@@ -162,7 +162,8 @@ static void line(band_t *b, int32_t x0, int32_t y0, int32_t x1, int32_t y1)
     }
     if (y1 <= b->top || y0 >= b->bottom || min(x0, x1) >= b->right)
         return;
-    int64_t dx = (int64_t)x1 - x0, dy = (int64_t)y1 - y0;
+    /* Points are never more than FAR away, so these fit. */
+    int32_t dx = x1 - x0, dy = y1 - y0;
     if (max(x0, x1) > b->left && (dx >= LONG || dx <= -LONG || dy >= LONG)) {
         long_line(b, x0, y0, x1, y1, dir);
         return;
@@ -179,8 +180,8 @@ static void line(band_t *b, int32_t x0, int32_t y0, int32_t x1, int32_t y1)
         }
         return;
     }
-    int32_t dxdy = (int32_t)dx * 65536 / (int32_t)dy;
-    int32_t k = dx ? (int32_t)dy * 65536 / (int32_t)(dx < 0 ? -dx : dx) : 0;
+    int32_t dxdy = dx * 65536 / dy;
+    int32_t k = dx ? dy * 65536 / (dx < 0 ? -dx : dx) : 0;
     k = min(k, 1 << 22) * dir;
     x0 -= b->left;
     x1 -= b->left;

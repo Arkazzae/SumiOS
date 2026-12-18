@@ -135,6 +135,25 @@ static void icon(void)
     gfx_icon(&layer, icon_now, GFX_FX(120), GFX_FX(60), GFX_FX(28), (gfx_ink_t){15, 255});
 }
 
+/* The middle tile and its icon in the moving launcher below, and the same tile at rest. */
+static void tile_moving(void)
+{
+    gfx_fx_t z = GFX_FX(65.4);
+    gfx_round(&layer, &(gfx_round_t){GFX_FX(99.3) - z / 2, GFX_FX(62) - z / 2, z, z, z * 6 / 25},
+              (gfx_ink_t){11, 255});
+}
+
+static void tile_still(void)
+{
+    gfx_round(&layer, &(gfx_round_t){GFX_FX(84), GFX_FX(26), GFX_FX(72), GFX_FX(72), GFX_FX(17.28)},
+              (gfx_ink_t){15, 255});
+}
+
+static void icon_moving(void)
+{
+    gfx_icon(&layer, &gfx_icon_clock, GFX_FX(99.3), GFX_FX(62), GFX_FX(37.9), (gfx_ink_t){3, 255});
+}
+
 static void arc(void)
 {
     gfx_arc(&layer, GFX_FX(120), GFX_FX(67), GFX_FX(40), GFX_FX(6), 0, 65536 * 3 / 4,
@@ -162,6 +181,14 @@ static void launcher(void)
 {
     clear_layer();
     ui_launcher_t row = {bar, .frac = UI_FRAC(0.3)};
+    memcpy(row.tiles, apps, sizeof apps);
+    ui_launcher(&layer, &row);
+}
+
+static void launcher_still(void)
+{
+    clear_layer();
+    ui_launcher_t row = {bar, .frac = 0};
     memcpy(row.tiles, apps, sizeof apps);
     ui_launcher(&layer, &row);
 }
@@ -356,11 +383,15 @@ static void bench(void *unused)
         icon_now = icons[i];
         measure("icon, 28 px", clear_layer, icon, 0, NULL);
     }
+    measure("tile 65 px, moving, white layer", clear_layer, tile_moving, 0, NULL);
+    measure("tile 72 px, still, white layer", clear_layer, tile_still, 0, NULL);
+    measure("icon, 38 px, moving", clear_layer, icon_moving, 0, NULL);
     measure("arc, radius 40, width 6", clear_layer, arc, 0, NULL);
 
     measure("screen: home", NULL, home, 0, NULL);
     measure("screen: home with a card", NULL, home_card, 0, NULL);
     measure("screen: launcher, moving", NULL, launcher, 0, NULL);
+    measure("screen: launcher, still", NULL, launcher_still, 0, NULL);
     measure("screen: search", NULL, search, 0, NULL);
     measure("screen: settings", NULL, settings, 0, NULL);
     measure("screen: dialog", NULL, dialog, 0, NULL);
