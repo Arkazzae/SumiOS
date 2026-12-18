@@ -62,6 +62,7 @@ const os_app_t app_counter = {SUMIOS_API, sizeof(counter_t), open, close, key, d
 - From the C library an app can use `string.h`, `math.h`, `snprintf`, and the number, sorting and searching functions of `stdlib.h`. What comes from the system is listed in [`sdk/exports.h`](../sdk/exports.h). The string functions, `abs`, `div` and `qsort` are in the chip's ROM, and `bsearch`, `atoi`, `atol`, `atof` and `strtof` are built into the app from [`sdk/libc.c`](../sdk/libc.c). Memory, files, time and random numbers come from the system.
 - [`tools/apps/build.py`](../tools/apps/build.py) makes the package. It refuses an app that has a global variable that changes, calls something it does not have, or is larger than 256 KB, and says why. The folder needs an `app.json` with the id, name, version, a one-line summary and optionally an icon.
 - The launcher shows the name in the language of the device when `app.json` has it, such as `"names": {"pl": "Notatki"}`, and the English name otherwise. Codes have two lower case letters, and a name has at most 31 bytes and only characters the fonts have. A game says `"group": "games"`, so that the launcher puts it with the others.
+- **A game's cover.** The Games screen shows the chosen game on its cover, and the others as small covers in a row. Add `"cover": "cover.png"` to `app.json` with a PNG of 240 × 135 pixels in at most 16 colours, without transparency, next to `app.c`. The top 100 rows show behind the name, darker at the bottom left where the words are, so keep the subject at the right and the top. The build packs it with its palette, about 20 KB, and makes the small cover of 57 × 32 by averaging. A game without a cover shows its icon on grey.
 
 ### Sound that goes on
 
@@ -202,7 +203,7 @@ Store is the tile before Settings. It needs Wi-Fi, and says so with a way to Set
 
 ## Packages
 
-A package is one `.app` file with the code, the launcher icon, the name and its translations, and the group. The header, the names and the icon take at most the first 4 KB. The code is ready to run from flash as it is, see [architecture.md](architecture.md#running-installed-apps). The store installs it over Wi-Fi. Copying it to the `apps` folder on the microSD card works too, see below, so the store is never required.
+A package is one `.app` file with the code, the launcher icon, the name and its translations, the group and a game's cover. The header, the names and the icon take at most the first 4 KB, and the cover follows them. [`sdk/package.h`](../sdk/package.h) has the layout. The code is ready to run from flash as it is, see [architecture.md](architecture.md#running-installed-apps). The store installs it over Wi-Fi. Copying it to the `apps` folder on the microSD card works too, see below, so the store is never required.
 
 The system checks the size and the checksum before it installs anything, and an interrupted download leaves the installed version alone.
 

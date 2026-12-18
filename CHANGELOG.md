@@ -8,6 +8,7 @@ What changed, for people who use SumiOS. Version numbers are explained in [docs/
 
 - Portal, in Settings: the device's screen, keys and memory card in a browser at [sumi.local](http://sumi.local) or its address on the home network, after pairing with a code shown on the device. It stays off until it is turned on. The `sumi` command does the same from a terminal. See [docs/portal.md](docs/portal.md).
 - Apps on the microSD card: put `.app` files in the folder `apps` on the card, and they appear in the launcher, search and Games. The first open copies an app to flash, with its progress on the screen. Then it opens at once, also without the card. [How](docs/apps.md#apps-on-the-card)
+- The Games tile opens a screen with the covers of the games: the chosen one large with Play and the time you played it, the others in a row with Store at the end. Fishing and Snake have covers, and any game can bring one. [How](docs/apps.md#writing-an-app)
 
 ### Changed
 
