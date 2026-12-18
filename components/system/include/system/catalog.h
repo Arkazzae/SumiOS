@@ -51,7 +51,8 @@ int catalog_find(const catalog_t *c, const char *id);
 
 /* Whether the header of a package that may take `room` bytes can be trusted, when only its first
  * `have` bytes can be read: sizes, offsets, the strings, and the icon and the names, which have to
- * lie in those bytes. Not the checksum. NULL if it can, otherwise why not. */
+ * lie in those bytes. The cover only has to lie between the header and the code, as it is read
+ * from the file later. Not the checksum. NULL if it can, otherwise why not. */
 const char *catalog_check(const os_package_t *p, uint32_t room, uint32_t have);
 
 /* Where the icon at `p` ends, if it does before `end`, else NULL. The format is in gfx/path.h. */

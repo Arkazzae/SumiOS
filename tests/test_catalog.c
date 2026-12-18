@@ -1,6 +1,7 @@
 #include <stddef.h>
 #include <string.h>
 
+#include "data/catalog_alpha3.h"
 #include "flash.h"
 #include "gfx/path.h"
 
@@ -365,6 +366,48 @@ static void told(void)
     CHECK(!strcmp(gone[0], "snake"));
 }
 
+/* A package with a cover at `cover`, its constants and code after it. */
+static void with_cover(uint8_t *p, uint32_t cover)
+{
+    enum { CODE = 160 + OS_COVER_BYTES };
+    make(p, "fishing", "1.1.0", CODE + 1000, 1);
+    os_package_t *h = (os_package_t *)(void *)p;
+    h->code = CODE;
+    h->cover = cover;
+    seal(p);
+}
+
+/* The cover lies between the header and the code, beyond the 4 KB that the shelf reads, and the
+ * check of 0.1.0-alpha.3 takes such a package as it takes any other. */
+static void covers(void)
+{
+    static uint8_t p[2 * OS_APP_PAGE];
+    uint32_t have = sizeof(os_package_t) + 27, code = 160 + OS_COVER_BYTES;
+    with_cover(p, 160);
+    const os_package_t *h = (const os_package_t *)(const void *)p;
+    CHECK_EQ(os_package_cover(h), 160);
+    CHECK(!strcmp(check(p, have), "accepted"));
+    CHECK(!strcmp(check(p, h->size), "accepted"));
+    CHECK(!alpha3_check(h, 5 * OS_APP_PAGE, have));
+    CHECK(!alpha3_check(h, 5 * OS_APP_PAGE, CATALOG_SECTOR));
+
+    const uint32_t broken[] = {4, sizeof(os_package_t) - 4, 162, 164, code, code + 4};
+    for (size_t i = 0; i < sizeof broken / sizeof *broken; i++) {
+        with_cover(p, broken[i]);
+        CHECK(!strcmp(check(p, h->size), "a broken cover"));
+    }
+    with_cover(p, code - OS_COVER_BYTES);
+    CHECK(!strcmp(check(p, h->size), "accepted"));
+
+    /* An older header ends before the cover, whatever lies there. */
+    with_cover(p, 1);
+    os_package_t *older = (os_package_t *)(void *)p;
+    older->header = offsetof(os_package_t, cover);
+    seal(p);
+    CHECK_EQ(os_package_cover(older), 0);
+    CHECK(!strcmp(check(p, have), "accepted"));
+}
+
 int main(void)
 {
     make(a1, "snake", "1.0.0", OS_APP_PAGE + 4000, 1);
@@ -378,5 +421,6 @@ int main(void)
     inside();
     cutting();
     told();
+    covers();
     TEST_END();
 }
