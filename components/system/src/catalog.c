@@ -77,6 +77,11 @@ static const char *check(const os_package_t *p, uint32_t room, uint32_t have)
         !terminated(p->version, sizeof p->version) ||
         (names && (names < p->header || names >= end || !names_end(bytes + names, bytes + end))))
         return "a broken name";
+    /* A cover is read in place, also beyond what the shelf reads of a file on the card. */
+    uint32_t cover = os_package_cover(p);
+    if (cover &&
+        (cover < p->header || cover % 4 || cover > p->code || p->code - cover < OS_COVER_BYTES))
+        return "a broken cover";
     return NULL;
 }
 

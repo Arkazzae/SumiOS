@@ -47,7 +47,27 @@ typedef struct {
     /* Offset of the names in other languages, 0 for none: pairs of zero-ended strings, a code
      * such as "pl" and the name, ended by an empty one. */
     uint32_t names;
+    /* Offset of the cover, 0 for none. A game shows it in the Games screen of the launcher. */
+    uint32_t cover;
 } os_package_t;
+
+/* A cover lies after the names and the icon and before the constants, at a multiple of 4. It is
+ * OS_COVER_BYTES:
+ *   16 colours, RGB565 in native byte order, the unused ones 0;
+ *   the picture, OS_COVER_W x OS_COVER_H pixels from the top left, a row after the other, two
+ *   pixels per byte with the even x in the low four bits, each the number of its colour;
+ *   the small cover, OS_COVER_SMALL_W x OS_COVER_SMALL_H pixels of RGB565, the average of the
+ *   part of the picture each one covers. */
+enum {
+    OS_COVER_W = 240,
+    OS_COVER_H = 135,
+    OS_COVER_SMALL_W = 57,
+    OS_COVER_SMALL_H = 32,
+    OS_COVER_PALETTE = 16 * 2,
+    OS_COVER_PICTURE = OS_COVER_W / 2 * OS_COVER_H,
+    OS_COVER_SMALL = OS_COVER_PALETTE + OS_COVER_PICTURE, /* Where the small cover starts. */
+    OS_COVER_BYTES = OS_COVER_SMALL + OS_COVER_SMALL_W * OS_COVER_SMALL_H * 2,
+};
 
 static inline uint8_t os_package_group(const os_package_t *p)
 {
@@ -57,5 +77,10 @@ static inline uint8_t os_package_group(const os_package_t *p)
 static inline uint32_t os_package_names(const os_package_t *p)
 {
     return p->header >= offsetof(os_package_t, names) + 4 ? p->names : 0;
+}
+
+static inline uint32_t os_package_cover(const os_package_t *p)
+{
+    return p->header >= offsetof(os_package_t, cover) + 4 ? p->cover : 0;
 }
 #endif
