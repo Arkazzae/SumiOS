@@ -2,6 +2,7 @@
 
 import argparse
 import http.client
+import importlib.util
 import json
 import os
 from pathlib import Path
@@ -13,7 +14,15 @@ import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlsplit
-from vpn import VPN
+
+# The isolated launcher uses runpy and omits the script directory from sys.path.
+if sys.flags.isolated or __name__ == "__main__":
+    spec = importlib.util.spec_from_file_location("vpn", Path(__file__).resolve().with_name("vpn.py"))
+    vpn = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(vpn)
+    VPN = vpn.VPN
+else:
+    from vpn import VPN
 
 
 LIMIT = 256 * 1024
