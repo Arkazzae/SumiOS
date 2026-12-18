@@ -267,11 +267,12 @@ bool apps_refresh(void)
 {
     if (!partition)
         return false;
+    int64_t start = esp_timer_get_time();
     uint8_t *work = work_start();
     bool card = work && library_refresh(&library, work);
     work_end(work);
-    ESP_LOGI(TAG, "card %s, %d listed, the shelf %s", card ? "read" : "not read",
-             library_count(&library),
+    ESP_LOGI(TAG, "card %s, %d listed in %lld ms, the shelf %s", card ? "read" : "not read",
+             library_count(&library), (esp_timer_get_time() - start) / 1000,
              library.waiting ? "waits for its page"
              : library.shelf ? "made"
                              : "empty");

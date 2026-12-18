@@ -267,9 +267,14 @@ static int64_t copy_drawn, refreshed;
 static atomic_bool card_asked; /* See screen_card. */
 
 /* No pin says when a card goes in or what was put on it, so the folder is read again when the
- * apps are looked for: always while no card was there, otherwise once a minute at most, as each
- * look mounts the card. */
-enum { WAIT_FOR_STORE = -1, COPY_FRAME_US = 100 * 1000, REFRESH_US = 60 * 1000 * 1000 };
+ * apps are looked for, after their first frame. Each look mounts the card or tries to, so it comes
+ * every 10 s at most while no card was there, and every minute with one. */
+enum {
+    WAIT_FOR_STORE = -1,
+    COPY_FRAME_US = 100 * 1000,
+    NO_CARD_US = 10 * 1000 * 1000,
+    REFRESH_US = 60 * 1000 * 1000,
+};
 
 /* What the shell lists: the library, flash and card together. */
 static int listed(void)
@@ -863,7 +868,7 @@ static void run(void *config)
             if (screen == SHELL_SETTINGS)
                 storage();
             if ((screen == SHELL_LAUNCHER || screen == SHELL_SEARCH) &&
-                (!card_seen || now - refreshed >= REFRESH_US))
+                now - refreshed >= (card_seen ? REFRESH_US : NO_CARD_US))
                 refresh_due = true;
         }
         facts_in(now);

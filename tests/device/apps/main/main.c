@@ -129,6 +129,8 @@ static void command(char *line)
 void app_main(void)
 {
     slots_start();
+    /* The owner's apps on the card stay out of the test's list. */
+    apps_folder("/sumios-test/apps");
     apps_start();
     install();
     start();

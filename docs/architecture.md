@@ -78,7 +78,7 @@ Code runs only from flash, so an app in the folder `/apps` on the card is copied
 **When flash is written.** Only by the screen task, while no app is open and the store is not downloading, and only at these times:
 
 - Opening an app that is only on the card, or whose file there is a newer version or another build of the one in flash. The package goes into free pages, or into pages of apps that make room.
-- Reading the folder, when it changed since the last look: the shelf in the last page is made again. The folder is read after the first frame at start, and when the launcher or search opens: always while no card was there, otherwise at most once a minute. Only new and changed files are read, known by their name, size and time.
+- Reading the folder, when it changed since the last look: the shelf in the last page is made again. The folder is read after the first frame at start, and after the launcher or search has drawn its first frame: at most every 10 s while no card was there, otherwise at most once a minute. The log says how long each look took. Only new and changed files are read, known by their name, size and time.
 - Once after an update from a system older than the shelf, if an app lies in the last page: it is copied to free pages first, and the shelf waits until there are some.
 - After an app closes, if which apps were opened last changed: 64 bytes in the settings partition. Opening never waits for it.
 

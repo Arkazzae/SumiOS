@@ -216,7 +216,7 @@ Put `.app` files in the folder `apps` at the root of the microSD card. The launc
 - Subfolders and files whose names do not end in `.app` are left alone. The launcher shows up to 200 apps.
 - Apps on the card never open while the store installs one: wait until it is done.
 
-**The shelf.** The last page of the partition holds what the launcher needs of each app on the card: its name and translations, icon, group and version. The launcher reads it straight from flash, so it never waits for the card, and it stays when the card is out. The system reads the folder after it starts, and when you open the launcher or search, at most once a minute while a card is in.
+**The shelf.** The last page of the partition holds what the launcher needs of each app on the card: its name and translations, icon, group and version. The launcher reads it straight from flash, so it shows at once and the list stays when the card is out. The system reads the folder after it starts, and just after you open the launcher or search: at most once a minute while a card is in, and every 10 s while there is none, so a card that goes in is noticed. Keys typed meanwhile wait until it is done.
 
 ## Trust
 
