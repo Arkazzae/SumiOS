@@ -718,6 +718,28 @@ static void unreadable(void)
     CHECK_EQ(steps, before);
 }
 
+/* A shelf of more than one sector and a file that cannot be read: later looks erase nothing. */
+static void big_shelf(void)
+{
+    char name[16], id[16];
+    fresh(13);
+    for (int i = 0; i < 60; i++) {
+        snprintf(name, sizeof name, "big-%02d.app", i);
+        snprintf(id, sizeof id, "big-%02d", i);
+        put_package(name, id, "1.0.0", 1000, 1);
+    }
+    put_package("u.app", "u", "1.0.0", 1000, 2);
+    find_file("u.app")->unreadable = true;
+    CHECK(look());
+    CHECK(lib.shelf > 4096);
+    CHECK_EQ(library_count(&lib), 60);
+    long before = erases;
+    for (int i = 0; i < 3; i++)
+        CHECK(look());
+    CHECK_EQ(erases, before);
+    CHECK_EQ(library_count(&lib), 60);
+}
+
 /* A look reads LIBRARY_NEW_MAX new files at most, and the next one goes on. */
 static void in_parts(void)
 {
@@ -1424,6 +1446,7 @@ int main(int argc, char **argv)
     checked_once();
     unreadable();
     in_parts();
+    big_shelf();
     own_room();
     squeezing();
     damaged_shelf();
