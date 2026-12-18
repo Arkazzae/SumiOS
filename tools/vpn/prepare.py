@@ -6,6 +6,7 @@ import tarfile
 import urllib.request
 
 import buffers
+import regions
 
 root = Path(__file__).resolve().parents[2] / "build/vpn-deps"
 
@@ -86,3 +87,4 @@ substitute(manager, "    vSemaphoreDelete(ctx.done);\n    free(netif);",
            "    free(netif);")
 
 buffers.apply(ml, substitute)
+regions.apply(ml, substitute)

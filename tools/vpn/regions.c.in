@@ -1,0 +1,38 @@
+typedef struct {
+    ml_derp_region_t *regions;
+    unsigned count;
+} map_stage_t;
+
+static cJSON_bool collect_region(void *context, const cJSON *region_obj)
+{
+    map_stage_t *stage = context;
+    if (!cJSON_IsObject(region_obj)) return false;
+    if (!stage || stage->count >= ML_MAX_DERP_REGIONS) return true;
+    if (!stage->regions) {
+        stage->regions = ml_psram_calloc(ML_MAX_DERP_REGIONS, sizeof(ml_derp_region_t));
+        if (!stage->regions) return false;
+    }
+    ml_derp_region_t *r = &stage->regions[stage->count++];
+/* REGION_FIELDS */
+    return true;
+}
+
+/* Probe with ml == NULL. A failed parse must not publish a partial region table.
+ * Every other field including PacketFilter(s) stays in the returned tree. */
+static cJSON *read_control_map(microlink_t *ml, const char *data, size_t len)
+{
+    map_stage_t stage = {0};
+    cJSON *map = cJSON_ParseMap(data, len, collect_region, ml ? &stage : NULL);
+    cJSON *derp = cJSON_GetObjectItem(map, "DERPMap");
+    cJSON *regions = cJSON_GetObjectItem(derp, "Regions");
+    if (!cJSON_IsObject(map) || (regions && !cJSON_IsObject(regions) && !cJSON_IsNull(regions))) {
+        cJSON_Delete(map);
+        map = NULL;
+    } else if (ml && regions) {
+        if (stage.count)
+            memcpy(ml->derp_regions, stage.regions, stage.count * sizeof(ml_derp_region_t));
+        ml->derp_region_count = stage.count;
+    }
+    free(stage.regions);
+    return map;
+}

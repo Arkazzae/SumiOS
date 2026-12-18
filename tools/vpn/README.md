@@ -106,6 +106,8 @@ sh tools/vpn/test.sh
 After preparing the pinned dependencies, run the map tests offline with a host
 C compiler supporting AddressSanitizer and UndefinedBehaviorSanitizer. They use
 synthetic frames to check buffer growth, trimming, partial reads and DERP parsing.
+The region test also verifies that a truncated map or allocation failure leaves the
+relay table intact and an unreadable update clears stale rules for new connections.
 
 ```sh
 python3 -B tools/vpn/test_buffers.py
