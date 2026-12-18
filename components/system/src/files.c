@@ -21,6 +21,7 @@
 #include "fat.h"
 #include "ff.h"
 #include "system/services.h"
+#include "vpn/vpn.h"
 
 /* Looking for a missing card takes 25 ms, so not at every call. */
 #define RETRY_US (500 * 1000LL)
@@ -512,3 +513,38 @@ void files_portal_hold(bool on)
         let_go();
     _lock_release(&lock);
 }
+
+#ifdef SUMIOS_VPN
+
+/* Called from the VPN worker, independently of the foreground app and its handles. */
+int vpn_read_profile(vpn_mode_t mode, char *out, unsigned limit)
+{
+    const char *path = mode == VPN_WIREGUARD ? "/vpn/wg0.conf" : "/vpn/client.ovpn";
+    _lock_acquire(&lock);
+    os_error_t was = error;
+    FIL file;
+    FILINFO info;
+    int count = 0;
+    if (ready() && f_stat("/vpn", &info) == FR_OK && (info.fattrib & AM_DIR) &&
+        !strcasecmp(info.fname, "vpn") && f_stat(path, &info) == FR_OK) {
+        count = -1;
+        if (!strcasecmp(info.fname, path + 5) && info.fsize && info.fsize <= limit &&
+            f_open(&file, path, FA_READ) == FR_OK) {
+            UINT n = 0;
+            FRESULT r = f_read(&file, out, info.fsize, &n);
+            if (f_close(&file) == FR_OK && r == FR_OK && n == info.fsize && !memchr(out, 0, n)) {
+                out[n] = 0;
+                count = (int)n;
+            }
+        }
+        volatile unsigned char *p = (volatile unsigned char *)&file;
+        for (size_t i = 0; i < sizeof file; ++i)
+            p[i] = 0;
+    }
+    if (volume && !volume->playing && !volume->used && !portal_holds)
+        let_go();
+    error = was;
+    _lock_release(&lock);
+    return count;
+}
+#endif
