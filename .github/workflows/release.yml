@@ -54,7 +54,7 @@ jobs:
         run: |
           python3 -m venv "$RUNNER_TEMP/py" && "$RUNNER_TEMP/py/bin/pip" install --quiet cryptography==48.0.1
           umask 077
+          trap 'rm -f "$RUNNER_TEMP/daily.pem"' EXIT
           printf '%s\n' "$KEY" > "$RUNNER_TEMP/daily.pem"
           "$RUNNER_TEMP/py/bin/python" tools/release/sign.py build/release --key "$RUNNER_TEMP/daily.pem"
-          rm "$RUNNER_TEMP/daily.pem"
           gh release upload "$TAG" "build/release/sumios-${TAG#v}.update"

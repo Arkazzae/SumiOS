@@ -24,9 +24,9 @@ jobs:
           if python3 tools/release/expiry.py 30; then exit 0; fi
           python3 -m venv "$RUNNER_TEMP/py" && "$RUNNER_TEMP/py/bin/pip" install --quiet cryptography==48.0.1
           umask 077
+          trap 'rm -f "$RUNNER_TEMP/daily.pem"' EXIT
           printf '%s\n' "$KEY" > "$RUNNER_TEMP/daily.pem"
           "$RUNNER_TEMP/py/bin/python" tools/release/sign.py --renew --key "$RUNNER_TEMP/daily.pem"
-          rm "$RUNNER_TEMP/daily.pem"
           python3 tools/release/expiry.py 30
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
