@@ -67,6 +67,12 @@ $(BUILD)/test_s3_loader: $(addprefix $(S3_LOADER)/,test_loader.c image.c sha256.
                          $(BUILD)/loader_vectors.h tests/test.h
 	$(CC) $(CFLAGS) $(SAN) -I$(BUILD) -o $@ $(filter %.c,$^)
 
+$(BUILD)/test_portal_store: tests/test_portal_store.c components/system/src/web_store.c \
+                            components/portal/src/store.c components/portal/src/json.c \
+                            components/update/src/json.c $(HEADERS)
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) $(SAN) -o $@ $(filter %.c,$^)
+
 $(BUILD)/test_store_card: tests/test_store_card.c components/system/src/store_card.c components/system/src/catalog.c $(HEADERS)
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) $(SAN) -Icomponents/system/src -o $@ $(filter %.c,$^)

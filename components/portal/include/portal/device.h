@@ -5,6 +5,7 @@
 #pragma once
 
 #include "portal/settings.h"
+#include "portal/store.h"
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
@@ -24,6 +25,7 @@ typedef struct {
     /* What lies at `path` on the card was written, removed or moved, and the lock is let go. */
     void (*card_changed)(const char *path);
     bool (*vpn_hold)(bool hold);
+    portal_result_t (*shop)(portal_store_request_t *request);
     portal_result_t (*settings)(portal_settings_t *request);
     const char *(*city_name)(const char *, int);
 } portal_port_t;

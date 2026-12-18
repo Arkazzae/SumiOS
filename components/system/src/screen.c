@@ -38,6 +38,7 @@
 #include "system/slots.h"
 #include "system/store.h"
 #include "system/update.h"
+#include "system/web_store.h"
 #include "text.h"
 #include "ui/boot.h"
 #include "values.h"
@@ -476,6 +477,13 @@ static void open_app(int i, int64_t now, void **layer)
     snprintf(id, sizeof id, "%s", a.id);
     snprintf(name, sizeof name, "%s", a.name);
     snprintf(english, sizeof english, "%s", a.english);
+    /* A web install also settles on this task, with no mapped app. Refuse a
+     * launch only for the duration of a write or the scan that commits it. */
+    if (store_writing() || store_indexing()) {
+        refuse_card(name, english, WAIT_FOR_CARD);
+        return;
+    }
+    web_store_release(&link.store);
     /* A read that runs ends first: the app then has the memory, and a copy the folder. */
     apps_cover_drop();
     if (apps_looking()) {
@@ -813,6 +821,8 @@ static void carry_with_layer(int64_t now, void **layer)
             settings_erase(); /* The networks and the bonds are in the same partition. */
             slots_restart();
         }
+        if (r.ask == LINK_STORE_LOOK)
+            web_store_release(&link.store);
         link_ask(&link, &r);
         memset(r.password, 0, sizeof r.password);
         if (r.ask == LINK_WIFI || r.ask == LINK_BLUETOOTH) {
@@ -966,29 +976,64 @@ static void resend(void)
     }
 }
 
-/* A single HTTP worker submits a patch or a read. Only the screen task touches the
+/* A single HTTP worker submits a settings or Store request. Only the screen task touches the
  * shell. A timed-out request is withdrawn before the HTTP worker returns. */
-static _lock_t settings_lock;
-static SemaphoreHandle_t settings_done;
+static _lock_t web_lock;
+static SemaphoreHandle_t web_done;
 static portal_settings_t *settings_waiting;
-static portal_result_t settings_result;
-static atomic_bool settings_requested;
+static portal_store_request_t *shop_waiting;
+static portal_result_t web_result;
+static atomic_bool web_requested;
+
+static portal_result_t web_exchange(portal_settings_t *settings, portal_store_request_t *shop)
+{
+    _lock_acquire(&web_lock);
+    xSemaphoreTake(web_done, 0);
+    settings_waiting = settings;
+    shop_waiting = shop;
+    web_result = PS_BUSY;
+    atomic_store(&web_requested, true);
+    _lock_release(&web_lock);
+    keyboard_wake();
+    xSemaphoreTake(web_done, pdMS_TO_TICKS(shop ? 200 : 1500));
+    _lock_acquire(&web_lock);
+    settings_waiting = NULL;
+    shop_waiting = NULL;
+    portal_result_t answer = web_result;
+    _lock_release(&web_lock);
+    return answer;
+}
 
 static portal_result_t web_settings(portal_settings_t *request)
 {
-    _lock_acquire(&settings_lock);
-    xSemaphoreTake(settings_done, 0);
-    settings_waiting = request;
-    settings_result = PS_BUSY;
-    atomic_store(&settings_requested, true);
-    _lock_release(&settings_lock);
-    keyboard_wake();
-    xSemaphoreTake(settings_done, pdMS_TO_TICKS(1500));
-    _lock_acquire(&settings_lock);
-    settings_waiting = NULL;
-    portal_result_t answer = settings_result;
-    _lock_release(&settings_lock);
-    return answer;
+    return web_exchange(request, NULL);
+}
+
+static portal_result_t web_shop(portal_store_request_t *request)
+{
+    return web_exchange(NULL, request);
+}
+
+static portal_result_t exchange_shop(portal_store_request_t *r, int64_t now)
+{
+    if (!stored.done || link.portal.state != LINK_PORTAL_ON)
+        return PS_BUSY;
+    if (r->command == WEB_STORE_IDS) {
+        if (store_writing() || store_indexing())
+            return PS_BUSY;
+        if (r->offset > (uint32_t)listed_count)
+            return PS_INVALID;
+        int i = (int)r->offset;
+        while (i < listed_count && r->count < PORTAL_STORE_IDS_PER_PAGE) {
+            library_app_t a = library_app(apps_library(), listed[i++], "en");
+            snprintf(r->ids[r->count++], sizeof r->ids[0], "%s", a.id);
+        }
+        r->next = i < listed_count ? (uint32_t)i : 0;
+        return PS_OK;
+    }
+    bool local = app.index >= 0 || shell.screen == SHELL_STORE || update_busy() ||
+                 (shell.dialog_open && r->command != WEB_STORE_STATUS);
+    return web_store_exchange(&link.store, r, now, local);
 }
 
 static portal_result_t exchange_settings(portal_settings_t *p, int64_t now)
@@ -1051,16 +1096,17 @@ static portal_result_t exchange_settings(portal_settings_t *p, int64_t now)
     return PS_OK;
 }
 
-static void serve_settings(int64_t now)
+static void serve_web(int64_t now)
 {
-    if (!atomic_exchange(&settings_requested, false))
+    if (!atomic_exchange(&web_requested, false))
         return;
-    _lock_acquire(&settings_lock);
-    if (settings_waiting) {
-        settings_result = exchange_settings(settings_waiting, now);
-        xSemaphoreGive(settings_done);
+    _lock_acquire(&web_lock);
+    if (settings_waiting || shop_waiting) {
+        web_result = shop_waiting ? exchange_shop(shop_waiting, now)
+                                  : exchange_settings(settings_waiting, now);
+        xSemaphoreGive(web_done);
     }
-    _lock_release(&settings_lock);
+    _lock_release(&web_lock);
 }
 
 static void portal_key(uint16_t code, uint8_t held, uint8_t kind)
@@ -1152,7 +1198,8 @@ static void run(void *config)
             told = false;
             retell = true;
         }
-        serve_settings(now);
+        web_store_tick(&link.store, now, link.portal.state == LINK_PORTAL_ON);
+        serve_web(now);
         if (retell) {
             tell_portal(battery);
             retell = false;
@@ -1253,9 +1300,11 @@ void screen_start(const shell_config_t *config)
     typed = xQueueCreateStatic(QUEUE, sizeof(os_key_t), storage, &queue);
     forgotten = xSemaphoreCreateBinaryStatic(&done);
     static StaticSemaphore_t completed;
-    settings_done = xSemaphoreCreateBinaryStatic(&completed);
+    web_done = xSemaphoreCreateBinaryStatic(&completed);
+    web_store_seed(esp_random());
     portal_init(&(portal_port_t){.key = portal_key,
                                  .settings = web_settings,
+                                 .shop = web_shop,
                                  .city_name = city_name,
                                  .vpn_hold = vpn_portal_hold,
                                  .wake = keyboard_wake,

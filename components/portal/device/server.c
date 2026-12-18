@@ -44,7 +44,9 @@ static bool agreed;
 static char cookie[96];
 
 static const char CSP[] = "default-src 'self'; img-src 'self' blob: data:; style-src 'self' "
-                          "'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'; "
+                          "'unsafe-inline'; connect-src 'self' "
+                          "https://raw.githubusercontent.com/Arkazzae/SumiOS/HEAD/sumios.json; "
+                          "frame-ancestors 'none'; "
                           "base-uri 'none'; form-action 'self'";
 static const char JSON_TYPE[] = "application/json; charset=utf-8";
 
@@ -429,6 +431,36 @@ static esp_err_t route(httpd_req_t *req)
             break;
         }
         size_t n = portal_settings_json(json, WORK_SIZE, &request, portal_port.city_name);
+        return n ? http_json(req, "200 OK", json, n)
+                 : http_error(req, "500 Internal Server Error", "internal");
+    }
+    case PORTAL_STORE_IDS:
+    case PORTAL_STORE: {
+        portal_store_request_t r = {.command = WEB_STORE_STATUS};
+        char *json = (char *)portal_block->work;
+        bool valid;
+        if (a.route.handler == PORTAL_STORE_IDS) {
+            valid = !req->content_len && portal_store_offset(&r, q, qs);
+        } else if (a.method == PORTAL_POST) {
+            int size = !qs && req->content_len <= PORTAL_STORE_BODY ? body(req) : -1;
+            valid = size > 0 && portal_store_command(&r, json, (size_t)size);
+        } else {
+            valid = !qs && !req->content_len;
+        }
+        if (!valid)
+            return http_error(req, "400 Bad Request", "bad_request");
+        memcpy(r.session, portal_block->auth.sessions[a.session].hash, sizeof r.session);
+        switch (portal_port.shop(&r)) {
+        case PS_INVALID:
+            return http_error(req, "400 Bad Request", "bad_request");
+        case PS_CONFLICT:
+            return http_error(req, "409 Conflict", "conflict");
+        case PS_BUSY:
+            return http_error(req, "503 Service Unavailable", "busy");
+        case PS_OK:
+            break;
+        }
+        size_t n = portal_store_json(json, WORK_SIZE, &r);
         return n ? http_json(req, "200 OK", json, n)
                  : http_error(req, "500 Internal Server Error", "internal");
     }
