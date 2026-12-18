@@ -17,5 +17,11 @@
   "first_many": "Tylko {{count}} pierwszych stacji",
   "no_stations": "Brak stacji",
   "unreadable": "Nie da się odczytać listy",
-  "add_them": "Dodaj je do pliku"
+  "add_them": "Dodaj je do pliku",
+  "covers": "Okładki płyt",
+  "artist": "Wysyłać wykonawcę i tytuł",
+  "provider": "do MusicBrainz po okładki?",
+  "enable": "Enter   Włącz     Esc   Anuluj",
+  "disable": "Enter   Wyłącz     Esc   Wróć",
+  "save_failed": "Nie udało się zapisać wyboru"
 }

@@ -38,6 +38,34 @@ os_weather_state_t os_weather_read(os_forecast_t *out)
     return weather_state;
 }
 
+static uint16_t artwork[OS_ALBUM_SIZE * OS_ALBUM_SIZE];
+static char album_title[OS_SAYS_MAX + 1];
+static int album_track;
+
+void stage_album(int track, const char *says, const uint16_t *pixels)
+{
+    album_track = track;
+    snprintf(album_title, sizeof album_title, "%s", says && pixels ? says : "");
+    if (pixels)
+        memcpy(artwork, pixels, sizeof artwork);
+}
+
+bool os_play_album(const os_playing_t *expected, uint16_t *out)
+{
+    os_playing_t p;
+    if (!expected) {
+        stage_album(0, NULL, NULL);
+        return false;
+    }
+    if (!*album_title || !os_playing(&p) || !p.live || p.state != OS_PLAYING ||
+        p.track != album_track || expected->track != album_track ||
+        strcmp(p.says, album_title) || strcmp(expected->says, album_title))
+        return false;
+    if (out)
+        memcpy(out, artwork, sizeof artwork);
+    return true;
+}
+
 void stage_require(bool ok, const char *why)
 {
     if (ok)
@@ -466,5 +494,6 @@ void stage_forget(void)
 {
     memset(values, 0, sizeof values);
     has_card = false;
+    stage_album(0, NULL, NULL);
     stage_play_forget();
 }

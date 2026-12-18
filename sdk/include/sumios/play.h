@@ -70,3 +70,10 @@ void os_pause(bool pause);           /* A stream paused for long starts again wh
 void os_step(int by);                /* Next or previous, around the ends. */
 void os_play_seek(uint32_t seconds); /* Within a file. */
 void os_stop(void);
+
+enum { OS_ALBUM_SIZE = 76 };
+/* Opt-in only. For the calling app's current live track, send the artist and title in
+ * expected->says to MusicBrainz and look up its front cover at Cover Art Archive.
+ * Poll while visible. True when ready, copying OS_ALBUM_SIZE squared RGB565 pixels
+ * into out if non-NULL. NULL expected cancels the lookup and releases its cache. */
+bool os_play_album(const os_playing_t *expected, uint16_t *out);

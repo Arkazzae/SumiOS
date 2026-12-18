@@ -124,3 +124,4 @@ EXPORT(gfx_surface_dirty)
 /* Interface 4. */
 EXPORT(os_weather_request)
 EXPORT(os_weather_read)
+EXPORT(os_play_album)

@@ -16,5 +16,11 @@
   "first_other": "Only the first {{count}} stations",
   "no_stations": "No stations",
   "unreadable": "The list cannot be read",
-  "add_them": "Add them to the file"
+  "add_them": "Add them to the file",
+  "covers": "Album covers",
+  "artist": "Send artist and song titles",
+  "provider": "to MusicBrainz for cover art?",
+  "enable": "Enter   Enable     Esc   Cancel",
+  "disable": "Enter   Disable     Esc   Back",
+  "save_failed": "Could not save your choice"
 }

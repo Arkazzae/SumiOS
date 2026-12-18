@@ -46,6 +46,8 @@ void stage_bytes(const char *path, const void *data, size_t size);
  * plays until the network goes. A file opens in 20 ms and lasts STAGE_FILE_SECONDS. */
 enum { STAGE_FILE_SECONDS = 180 };
 void stage_network(bool up);        /* Up at first. Down, every stream is lost. */
+/* Offline fixture for one exact title and station. NULL clears it. */
+void stage_album(int track, const char *says, const uint16_t *pixels);
 void stage_says(const char *text);  /* What the stream plays now, "" for nothing. */
 int stage_tracks(const os_track_t **list); /* The list that plays, its length, 0 for none. */
 bool stage_playing(os_playing_t *out); /* As os_playing, for whichever app it is. */

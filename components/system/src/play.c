@@ -15,6 +15,7 @@
 #include <sys/lock.h>
 #include <unistd.h>
 
+#include "album.h"
 #include "esp_crt_bundle.h"
 #include "esp_heap_caps.h"
 #include "esp_timer.h"
@@ -127,6 +128,9 @@ static bool live(const play_t *p)
     return p->machine.live >> p->machine.track & 1;
 }
 
+static void drop_album(void);
+static player_event_t no_room(play_t *p);
+
 /* --- The facts --- */
 
 static void publish(play_t *p)
@@ -156,6 +160,8 @@ static void publish(play_t *p)
     f.version = facts.version;
     bool news = memcmp(&f, &facts, sizeof f) != 0;
     if (news) {
+        if (f.track != facts.track || strcmp(f.says, facts.says) || f.state != OS_PLAYING)
+            drop_album();
         f.version++;
         memcpy(&facts, &f, sizeof f);
     }
@@ -264,7 +270,7 @@ static player_event_t open_source(play_t *p)
 {
     if (!p->music.ring.data) {
         if (!take_ring(&p->music.ring))
-            return PLAYER_NO_MEMORY;
+            return no_room(p);
         sound_music(&p->music);
     }
     bool moved = p->moving;
@@ -290,7 +296,7 @@ static player_event_t open_source(play_t *p)
     if (!player_url(&p->url, p->address))
         return PLAYER_REFUSED;
     if (p->url.secure && !room_for_tls(p))
-        return PLAYER_NO_MEMORY;
+        return no_room(p);
     if (!p->held)
         wifi_hold();
     p->held = true;
@@ -429,7 +435,7 @@ static player_event_t handshake(play_t *p)
 {
     if (!p->tls) {
         if (!room_for_tls(p) || !(p->tls = esp_tls_init()))
-            return PLAYER_NO_MEMORY;
+            return no_room(p);
         /* The socket is connected already, so ESP-TLS starts at the handshake. */
         esp_tls_set_conn_sockfd(p->tls, p->fd);
         esp_tls_set_conn_state(p->tls, ESP_TLS_CONNECTING);
@@ -682,6 +688,7 @@ static bool leave(play_t *p)
     _lock_acquire(&lock);
     bool more = p->asked != p->taken;
     if (!more) {
+        drop_album();
         block = NULL;
         uint32_t version = facts.version;
         memset(&facts, 0, sizeof facts);
@@ -809,6 +816,7 @@ bool os_play(const os_track_t *tracks, int count, int first)
         p->package = app;
         p->first = (uint8_t)first;
         p->stopping = false;
+        drop_album();
         p->asked++;
         atomic_store(&p->music.sounds, false);
         sound_kick();
@@ -833,6 +841,110 @@ static bool mine(void)
     if (app)
         memcpy(id, app->id, sizeof id);
     return block && !memcmp(block->owner, id, sizeof id);
+}
+
+/* One request and one result at most. The worker holds only its own URL and pixels.
+ * A new list, station or title revokes its ticket even if the same song returns. */
+typedef struct {
+    char url[ALBUM_URL];
+    uint16_t pixels[OS_ALBUM_SIZE * OS_ALBUM_SIZE];
+} thumbnail_t;
+
+static thumbnail_t *thumbnail;
+static bool busy, cancelled;
+static unsigned misses;
+static int64_t next_search, released_at;
+
+static player_event_t no_room(play_t *p)
+{
+    _lock_acquire(&lock);
+    player_event_t e = album_pressure(live(p), busy, released_at, now());
+    _lock_release(&lock);
+    return e;
+}
+
+static void drop_album(void)
+{
+    cancelled = true;
+    misses = 0;
+    if (!busy && thumbnail) {
+        free(thumbnail);
+        thumbnail = NULL;
+    }
+}
+
+static bool current_album(void)
+{
+    _lock_acquire(&lock);
+    bool ok = !cancelled;
+    _lock_release(&lock);
+    return ok;
+}
+
+static void fetch_album(void *arg)
+{
+    thumbnail_t *t = arg;
+    bool ok = album_fetch(t->url, t->pixels, current_album);
+    _lock_acquire(&lock);
+    busy = false;
+    released_at = now();
+    if (cancelled || !ok) {
+        free(t);
+        thumbnail = NULL;
+        if (!cancelled) {
+            /* One retry after a minute, then remember the miss until the title changes. */
+            if (++misses >= 2)
+                next_search = now() + 15000000;
+            else
+                next_search = now() + 60000000;
+        }
+    }
+    _lock_release(&lock);
+    vTaskDelete(NULL);
+}
+
+bool os_play_album(const os_playing_t *expected, uint16_t *out)
+{
+    bool ready = false;
+    app_hold();
+    _lock_acquire(&lock);
+    if (!mine())
+        goto done;
+    if (!expected) {
+        drop_album();
+        goto done;
+    }
+    if (memcmp(block->owner, facts.owner, sizeof facts.owner) ||
+        busy || block->stopping || block->asked != block->taken || !facts.live ||
+        facts.state != OS_PLAYING || facts.track != expected->track ||
+        strncmp(facts.says, expected->says, sizeof facts.says))
+        goto done;
+    if (thumbnail) {
+        if (out)
+            memcpy(out, thumbnail->pixels, sizeof thumbnail->pixels);
+        ready = true;
+    } else if (misses < 2 && now() >= next_search && radio_room(RADIO_NEED_TLS + 24576)) {
+        thumbnail = malloc(sizeof *thumbnail);
+        if (!thumbnail)
+            goto done;
+        cancelled = false;
+        if (album_query(thumbnail->url, facts.says)) {
+            next_search = now() + 15000000;
+            busy = true;
+            if (xTaskCreatePinnedToCore(fetch_album, "album", 9216, thumbnail, 2, NULL, 0) ==
+                pdPASS)
+                goto done;
+            busy = false;
+        } else {
+            misses = 2;
+        }
+        free(thumbnail);
+        thumbnail = NULL;
+    }
+done:
+    _lock_release(&lock);
+    app_release();
+    return ready;
 }
 
 /* Silences the music at once when the request does, then asks the task. */

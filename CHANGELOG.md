@@ -6,6 +6,7 @@ What changed, for people who use SumiOS. Version numbers are explained in [docs/
 
 - Settings → Display puts the home screen, brightness and idle timeout together. Always On shows a dim clock after the timeout if enabled. It starts off.
 - Weather shows a six-hour forecast on home and in a separate app. Agenda shows the next Calendar reminder.
+- Radio 1.1.0 can show album covers. Press C and confirm with Enter to enable searches. This sends the artist and song title to MusicBrainz. Covers start off.
 - Terminal reads the microSD card and runs 19 commands with pipes, history and Tab completion.
 - The player can start with smaller free blocks and releases its buffer between retries and during long radio pauses. Stop still works when the command queue is full.
 - Opening an app recovers the temporary reservation if resizing it fails. Dimming the screen behind a dialog takes less time on the ESP32-S3.

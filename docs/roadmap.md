@@ -12,7 +12,8 @@
 | Playback | Separate buffers and a smaller ring under memory pressure | Repeat local file and live stream tests with the network active, including pause, retry and stop. Record the free heap and largest block |
 | Terminal | Read-only commands, command history and text filters | Check a card with long names, UTF-8 and removal during a read |
 | Rendering | ESP32-S3 dimming loop and portable reference | Keep device pixel comparisons and timings alongside the host screen tests |
-| Packages | Interface 4 adds the two weather calls | Check an upgrade with interface 3 apps, then publish the new packages and check the store image before tagging |
+| Radio | Optional album covers during playback | Measure free heap and the largest free block before, during and after a cover download on the device while streaming over HTTPS. Change stations mid-download and check for audio gaps |
+| Packages | Interface 4 adds the two weather calls and `os_play_album` | Check an upgrade with interface 3 apps, then publish the new packages and check the store image before tagging |
 
 ## After the device checks
 

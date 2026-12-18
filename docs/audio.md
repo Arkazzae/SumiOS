@@ -106,6 +106,8 @@ Apps hand a list of stations or files to `os_play` in [`play.h`](../sdk/include/
 
 **Pictures** are constants in an app's package. `os_play` keeps them where they lie in the view of the `apps` partition, which stays mapped, so they stay readable after the app closes and another one takes the window. A picture anywhere else is dropped. When the pages of that package are erased, the list stops first.
 
+**Album covers.** [Radio](../apps/radio) can opt into a separate lookup while a live stream plays. The app polls `os_play_album` with the current track and title. A worker fetches and decodes one thumbnail into a 76 × 76 RGB565 buffer. Changing the track or title invalidates the result. Closing Radio cancels the lookup and releases the buffer once the worker finishes. The station picture remains available throughout.
+
 **Nothing plays by itself**, not after a restart and not when an app opens.
 
 **Memory.** A list takes 22,448 bytes for the player on the S3, a 7 KB task stack and a separate ring of 32 KiB. If the full ring, the task or a TLS connection would not fit, the player tries a 16 KiB ring. The ring goes back to the heap between retries, after a stream has been paused for ten seconds and when playback ends. Stop releases the player and its task too. A replacement list reuses the player.
