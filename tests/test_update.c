@@ -514,6 +514,10 @@ static void writing(void)
     fresh_slot();
     update_write_start(&w, &io, &d);
     CHECK_EQ(update_write(&w, image, IMAGE), UPDATE_OK);
+    /* Reading back needs space to make progress. */
+    CHECK_EQ(update_check(&w, buffer, 0, keep_going, &(uint32_t){0}), UPDATE_FLASH);
+    CHECK_EQ(update_check(&w, NULL, 1, keep_going, &(uint32_t){0}), UPDATE_FLASH);
+    CHECK_EQ(update_check(&w, swapped, sizeof swapped, keep_going, &(uint32_t){0}), UPDATE_OK);
     dev.flash[IMAGE - 1] ^= 4;
     uint32_t last = 0;
     CHECK_EQ(update_check(&w, buffer, sizeof buffer, keep_going, &last), UPDATE_DAMAGED);

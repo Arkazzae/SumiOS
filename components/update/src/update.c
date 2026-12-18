@@ -263,9 +263,11 @@ update_error_t update_check(update_writer_t *w, void *buffer, size_t size,
     uint8_t digest[32];
     if (w->at != total)
         return UPDATE_CUT;
+    if (!buffer || !size)
+        return UPDATE_FLASH;
     update_error_t e = UPDATE_OK;
     io->hash_start(io->context);
-    for (uint32_t at = 0; at < total && !e; at += (uint32_t)size) {
+    for (uint32_t at = 0; at < total && !e;) {
         size_t n = total - at < size ? total - at : size;
         if (!go_on(context, at))
             e = UPDATE_STOPPED;
@@ -273,6 +275,7 @@ update_error_t update_check(update_writer_t *w, void *buffer, size_t size,
             e = UPDATE_FLASH;
         else
             io->hash_add(io->context, buffer, n);
+        at += (uint32_t)n;
     }
     io->hash_end(io->context, digest);
     if (!e && memcmp(digest, w->d->sha256, sizeof digest))

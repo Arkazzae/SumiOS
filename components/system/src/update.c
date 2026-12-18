@@ -9,6 +9,7 @@
 
 #include "board/battery.h"
 #include "sumios/files.h"
+#ifndef SUMIOS_HOST_TEST
 #include "esp_app_desc.h"
 #include "esp_heap_caps.h"
 #include "esp_log.h"
@@ -20,6 +21,7 @@
 #include "freertos/task.h"
 #include "nvs.h"
 #include "psa/crypto.h"
+#endif
 #include "radio/radio.h"
 #include "system/catalog.h"
 #include "system/play.h"
@@ -92,7 +94,7 @@ static const char *folder = "/";
 static int64_t daily_at;
 
 static nvs_handle_t store;
-static bool stored;
+static bool stored, uncertain_boot;
 static uint8_t test;
 static char failed[LINK_VERSION_MAX + 1]; /* The version that did not start, or "". */
 
@@ -156,6 +158,7 @@ static uint32_t keys(void)
 
 static bool verify(void *context, int key, const uint8_t digest[32], const uint8_t rs[64])
 {
+    (void)context;
     psa_key_attributes_t a = PSA_KEY_ATTRIBUTES_INIT;
     psa_set_key_type(&a, PSA_KEY_TYPE_ECC_PUBLIC_KEY(PSA_ECC_FAMILY_SECP_R1));
     psa_set_key_bits(&a, 256);
@@ -172,6 +175,7 @@ static bool verify(void *context, int key, const uint8_t digest[32], const uint8
 
 static void hash_start(void *context)
 {
+    (void)context;
     psa_hash_abort(&hashing);
     hashing = psa_hash_operation_init();
     psa_hash_setup(&hashing, PSA_ALG_SHA_256);
@@ -179,14 +183,16 @@ static void hash_start(void *context)
 
 static void hash_add(void *context, const void *data, size_t size)
 {
+    (void)context;
     psa_hash_update(&hashing, data, size);
 }
 
 /* A hash that failed gives zeros, which no signed description names. */
 static void hash_end(void *context, uint8_t digest[32])
 {
+    (void)context;
     size_t n;
-    if (psa_hash_finish(&hashing, digest, 32, &n) != PSA_SUCCESS)
+    if (psa_hash_finish(&hashing, digest, 32, &n) != PSA_SUCCESS || n != 32)
         memset(digest, 0, 32);
 }
 
@@ -194,16 +200,19 @@ static void hash_end(void *context, uint8_t digest[32])
  * queue covers the first, not the second. */
 static bool erase(void *context, uint32_t at, uint32_t size)
 {
+    (void)context;
     return esp_partition_erase_range(slot, at, size) == ESP_OK;
 }
 
 static bool write(void *context, uint32_t at, const void *data, size_t size)
 {
+    (void)context;
     return esp_partition_write(slot, at, data, size) == ESP_OK;
 }
 
 static bool read(void *context, uint32_t at, void *data, size_t size)
 {
+    (void)context;
     return esp_partition_read(slot, at, data, size) == ESP_OK;
 }
 
@@ -250,6 +259,7 @@ static link_update_why_t why(update_error_t e)
 
 static bool going_on(void *context, uint32_t checked)
 {
+    (void)context;
     progress(found.size + checked, 2 * found.size);
     return !stop;
 }
@@ -270,7 +280,9 @@ static update_error_t from_card(work_t *w, const char *path, bool install)
         if (f->stage == UPDATE_FILE_IMAGE && !f->install) {
             if (!install)
                 break;
-            if (strcmp(f->d.version, found.version)) {
+            /* The card could have changed since the owner saw the offer. */
+            if (strcmp(f->d.version, found.version) || f->d.size != found.size ||
+                memcmp(f->d.sha256, found.sha256, sizeof found.sha256)) {
                 e = UPDATE_DAMAGED;
                 break;
             }
@@ -502,7 +514,7 @@ static update_error_t download_image(work_t *w)
     download_result_t r = download(found.url, found.size, 15 * 60, write_piece, writer);
     wifi_release();
     ESP_LOGI(TAG, "%s: %d after %lu bytes", found.url, r, (unsigned long)writer->at);
-    if (r == DOWNLOAD_STOPPED)
+    if (written)
         return written;
     if (r == DOWNLOAD_TOO_LARGE)
         return UPDATE_DAMAGED;
@@ -541,14 +553,30 @@ static bool choose(void)
     return false;
 }
 
+/* Checking a candidate must never overwrite the fallback for an unconfirmed
+ * boot. A factory installation can legitimately have no otadata record. */
+static bool can_install(void)
+{
+    if (!stored || uncertain_boot || slots_on_trial() || !free_slot())
+        return false;
+    esp_ota_img_states_t state;
+    esp_err_t err = esp_ota_get_state_partition(esp_ota_get_running_partition(), &state);
+    return err == ESP_ERR_NOT_FOUND ||
+           (err == ESP_OK && (state == ESP_OTA_IMG_VALID || state == ESP_OTA_IMG_UNDEFINED));
+}
+
 static void install(work_t *w)
 {
     if (battery_percent() < BATTERY_MIN) {
         set(LINK_UPDATE_FAILED, LINK_UPDATE_BATTERY);
         return;
     }
-    if (slots_on_trial() || !free_slot()) {
+    if (!can_install()) {
         set(LINK_UPDATE_FAILED, LINK_UPDATE_NOT_NOW);
+        return;
+    }
+    if (found.size > io.slot) {
+        set(LINK_UPDATE_FAILED, LINK_UPDATE_TOO_LARGE);
         return;
     }
     /* Never an older version or the same one, whatever offered it. */
@@ -560,6 +588,8 @@ static void install(work_t *w)
     ESP_LOGI(TAG, "installing %s from %s into %s", found.version,
              found_card ? found_path : found.url, slot->label);
     update_error_t e = found_card ? from_card(w, found_path, true) : download_image(w);
+    if (!e && stop) /* A stop during the very last readback still counts. */
+        e = UPDATE_STOPPED;
     if (e) {
         ESP_LOGW(TAG, "not installed (%d)", e);
         set(LINK_UPDATE_FAILED, e == UPDATE_CUT && !found_card ? LINK_UPDATE_DOWNLOAD : why(e));
@@ -691,11 +721,12 @@ bool update_facts(link_update_t *out)
 
 /* --- Starts --- */
 
-static void read_text(const char *key, char *out, size_t size)
+static bool read_text(const char *key, char *out, size_t size)
 {
-    out[0] = 0;
-    if (stored && nvs_get_str(store, key, out, &size) != ESP_OK)
+    esp_err_t err = stored ? nvs_get_str(store, key, out, &size) : ESP_FAIL;
+    if (err != ESP_OK)
         out[0] = 0;
+    return err == ESP_OK || err == ESP_ERR_NVS_NOT_FOUND;
 }
 
 /* A crash, a watchdog or giving up: the new system failed. Anything else cut it off. */
@@ -741,11 +772,22 @@ void update_start(void (*on_change)(void))
     if (!stored || nvs_get_u8(store, "test", &test) != ESP_OK || test > TEST_ON)
         test = TEST_UNSET;
     read_text("failed", failed, sizeof failed);
-    read_text("pending", pending, sizeof pending);
+    uncertain_boot = !read_text("pending", pending, sizeof pending);
     facts.test = test_on();
     if (!pending[0])
         return;
     if (!strcmp(pending, running)) {
+        /* Missing otadata is normal on a fresh install without a pending
+         * update. For a known candidate, only a trial or a confirmed image
+         * can account for this boot. Otherwise preserve the fallback slot. */
+        if (!slots_on_trial()) {
+            esp_ota_img_states_t state;
+            if (esp_ota_get_state_partition(esp_ota_get_running_partition(), &state) != ESP_OK ||
+                state != ESP_OTA_IMG_VALID) {
+                uncertain_boot = true;
+                return;
+            }
+        }
         /* Told once the trial is over, and forgotten only then. */
         news = UPDATE_NEWS_DONE;
         memcpy(news_version, pending, sizeof news_version);

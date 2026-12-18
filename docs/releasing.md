@@ -40,6 +40,33 @@ Every push to `main` makes the same files with [`tools/release/pack.py`](../tool
 4. **Try it.** If the draft has the same `SHA256SUMS` as the files from step 1, they are already tried. If not, flash its full image onto a real Cardputer ADV. Also update to it from the previous version with the update file on a card.
 5. **Publish.** Versions with a suffix are marked as pre-releases. Publishing runs the Offer workflow, which signs the lists in `updates/` with a fresh expiry and commits them as `Offer 0.1.0-alpha.1`: devices find the version from that moment. Set `version.txt` to the next number, so that nobody takes a build of `main` for this release.
 
+## Release checks
+
+Complete these checks before publishing. Record the candidate commit, artifact checksums,
+device revision and results. Repeat the affected checks if the draft differs.
+
+- [ ] Run `make test` with sanitizers. `test_update` checks the format and image writer.
+  `test_update_system` runs the OTA worker and trial timers with simulated storage,
+  signatures, bootloader and power loss. The separate no-IDF/QEMU prototype does not
+  exercise this release's OTA path.
+- [ ] On a prepared Cardputer ADV with stable power, verify a fresh installation and an
+  upgrade from the previous release using the signed `.update`. Check the expected
+  version and slot, first frame, 20-second confirmation, next restart, settings and apps.
+- [ ] Check the low-battery refusal below 20%. Interrupt a write on the test unit and
+  verify the old system still starts. Confirm rollback on a crash before and after the
+  first frame, and on a missed first-frame deadline.
+- [ ] With internet radio playing, switch between the launcher, Store and Portal.
+  Record minimum free heap and largest free block. Check for crashes, allocation
+  failures and memory lost over repeated switches. For an experimental USB build,
+  turn device Wi-Fi off, pair over USB, install through the browser, disconnect during
+  an update of that app and verify its previous version still opens.
+
+**Destructive device tests.** Use [update](../tests/device/update/run.py) and
+[trial](../tests/device/trial/run.py) only on a backed-up test unit with SumiOS in
+slot A and a disposable card without `/sumios-test`. They rewrite firmware slots
+and OTA selection. The update suite also clears update records and normally restores
+slot A at the end. Have a recovery image ready before interrupting power.
+
 ## The installer page
 
 [arkazzae.github.io/SumiOS](https://arkazzae.github.io/SumiOS/) installs the newest release from Chrome or Edge, over Web Serial. Its sources are in [`site/`](../site/), and [`tools/site/build.py`](../tools/site/build.py) puts them together with the release's full image in `build/site`. The image is served from the page's own address, because a page cannot read GitHub's release downloads, and the page checks its SHA-256 before writing anything. esptool-js comes from npm at the version in `site/package-lock.json`, and its licence goes with the page as `licences.txt`.

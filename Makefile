@@ -68,6 +68,13 @@ $(BUILD)/test_s3_loader: $(addprefix $(S3_LOADER)/,test_loader.c image.c sha256.
                          $(BUILD)/loader_vectors.h tests/test.h
 	$(CC) $(CFLAGS) $(SAN) -I$(BUILD) -o $@ $(filter %.c,$^)
 
+# Run the real OTA worker and trial timers with simulated partitions and power cuts.
+$(BUILD)/test_update_system: tests/test_update_system.c components/system/src/update.c \
+                             components/system/src/slots.c components/system/src/catalog.c \
+                             components/update/src/update.c components/update/src/json.c $(HEADERS)
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) $(SAN) -Icomponents/vpn/include -o $@ $< $(wordlist 4,6,$^)
+
 $(BUILD)/test_portal_store_usb: CFLAGS += -DSUMIOS_USB_PORTAL=1
 $(BUILD)/test_portal_store $(BUILD)/test_portal_store_usb: tests/test_portal_store.c \
                             components/system/src/web_store.c components/portal/src/request.c \

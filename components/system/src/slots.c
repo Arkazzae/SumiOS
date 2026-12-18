@@ -2,6 +2,7 @@
 
 #include <stdatomic.h>
 
+#ifndef SUMIOS_HOST_TEST
 #include "esp_app_desc.h"
 #include "esp_log.h"
 #include "esp_ota_ops.h"
@@ -10,6 +11,7 @@
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
+#endif
 
 static const char TAG[] = "slots";
 
@@ -24,12 +26,14 @@ static esp_timer_handle_t timer;
 
 static void give_up(void *unused)
 {
+    (void)unused;
     ESP_LOGE(TAG, "nothing on the screen in time, going back to the previous system");
     esp_restart();
 }
 
 static void keep(void *unused)
 {
+    (void)unused;
     ESP_ERROR_CHECK(esp_ota_mark_app_valid_cancel_rollback());
     atomic_store(&on_trial, false);
     ESP_LOGI(TAG, "the trial went well, this system stays (at %lld ms)",
