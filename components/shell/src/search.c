@@ -15,17 +15,20 @@ static int main_rows(const shell_t *sh)
 
 int item_count(const shell_t *sh)
 {
-    return sh->cities ? CITY_COUNT : sh->apps + (sh->games > 0) + 1 + main_rows(sh);
+    return sh->cities ? CITY_COUNT
+                      : sh->apps + (sh->games > 0) + sh->config->radios + 1 + main_rows(sh);
 }
 
 /* The item found at place `i` of everything there is to find: the apps in the order of the
- * launcher with the games after their tile, Settings and the rows of settings. */
+ * launcher with the games after their tile, Store, Settings and the rows of settings. */
 static int item_at(const shell_t *sh, int i)
 {
-    int tiles = sh->apps + (sh->games > 0);
+    int tiles = sh->apps + (sh->games > 0) + sh->config->radios;
     if (sh->cities)
         return i;
     if (i < tiles) {
+        if (sh->config->radios && i == tiles - 1)
+            return SHELL_TILE_STORE;
         if (sh->games && i >= sh->games_at && i-- == sh->games_at)
             return SHELL_TILE_GAMES;
         return sh->order[i];
@@ -51,6 +54,7 @@ static void names(const shell_t *sh, int found, const char *out[2])
     } else {
         text_t id = found >= SHELL_ROWS         ? row_text(found - SHELL_ROWS)
                     : found == SHELL_TILE_GAMES ? TEXT_GAMES
+                    : found == SHELL_TILE_STORE ? TEXT_STORE
                                                 : TEXT_SETTINGS;
         out[0] = text_in(l, id);
         out[1] = text_in(NULL, id);

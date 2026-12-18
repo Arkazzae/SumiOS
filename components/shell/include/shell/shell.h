@@ -1,5 +1,5 @@
-/* The system screens as one state machine: home, launcher, search, settings, the first start and a
- * dialog.
+/* The system screens as one state machine: home, launcher, search, settings, the store, the first
+ * start and a dialog.
  *
  * Nothing here knows the device, so the same code runs on a computer. The caller owns the memory,
  * passes the time in microseconds into every call, draws when shell_due says so, and carries out
@@ -19,7 +19,7 @@
 
 enum {
     SHELL_APPS_MAX = 200,
-    SHELL_FOUND_MAX = 211, /* Apps, the two tiles and the rows of the main page of settings. */
+    SHELL_FOUND_MAX = 212, /* Apps, the three tiles and the rows of the main page of settings. */
     SHELL_TYPED_MAX = 20,  /* Bytes of typed text. More do not fit the field. */
     SHELL_DEPTH = 3,       /* Pages of settings open at once. */
     SHELL_ASKED_MAX = 4,   /* Requests waiting for shell_request. One key makes two at most. */
@@ -35,7 +35,7 @@ enum {
 
 /* What search finds: an app by the caller's number, the shell's own tiles, or a row of the main
  * page of settings from SHELL_ROWS on. */
-enum { SHELL_TILE_GAMES = SHELL_APPS_MAX, SHELL_TILE_SETTINGS, SHELL_ROWS };
+enum { SHELL_TILE_GAMES = SHELL_APPS_MAX, SHELL_TILE_STORE, SHELL_TILE_SETTINGS, SHELL_ROWS };
 
 /* Apps in a group. From the second one on they share one tile in the launcher. */
 enum { SHELL_GAMES = 1 };
@@ -57,7 +57,8 @@ typedef struct {
     int count; /* At most SHELL_APPS_MAX. */
     const char *version;
     const link_t *link;
-    bool radios; /* Without them the rows and steps for Wi-Fi and Bluetooth do not appear. */
+    bool radios; /* Without them the store, and the rows and steps for Wi-Fi and Bluetooth, do not
+                  * appear. */
     const live_play_t *play; /* Or NULL. */
 } shell_config_t;
 
@@ -82,7 +83,7 @@ typedef struct {
     uint8_t ask; /* A link_ask_t. */
     bool on;
     link_name_t name;
-    uint8_t device;
+    uint8_t device, app;
     int64_t utc;
 } shell_asked_t;
 
@@ -118,7 +119,8 @@ typedef enum {
     SHELL_LAUNCHER,
     SHELL_SEARCH,
     SHELL_SETTINGS,
-    SHELL_SETUP
+    SHELL_SETUP,
+    SHELL_STORE,
 } shell_screen_t;
 
 typedef struct {
@@ -164,6 +166,13 @@ typedef struct {
     uint8_t part, digits;      /* Which of them, and how many digits are typed into it. */
     uint8_t trying;            /* The look of home being chosen. */
     bool touched;
+
+    /* The store: what it shows, the app it is about, the button chosen there, the row of the
+     * list, and the list as it is shown. While all updates are installed, how many there are and
+     * how many are done. */
+    uint8_t store_view, store_app, store_button, store_row;
+    uint8_t store_order[LINK_APPS_MAX], store_rows;
+    uint8_t store_all, store_done;
 
     char typed[SHELL_TYPED_MAX + 1];
     uint8_t typed_len;

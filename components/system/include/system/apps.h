@@ -9,6 +9,12 @@ void apps_start(void);
 
 const catalog_t *apps_catalog(void);
 
+/* For the store. Its task writes into free pages between apps_lock and apps_unlock, during which
+ * apps_map waits. The screen task keeps or takes away apps while nothing is written. */
+catalog_t *apps_writable(void);
+void apps_lock(void);
+void apps_unlock(void);
+
 /* See catalog_install. Flash stands still meanwhile. */
 int apps_install(const void *package, uint32_t size, const char **why);
 

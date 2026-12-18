@@ -33,8 +33,8 @@ void ask(shell_t *sh, link_ask_t what)
 {
     if (sh->asked_count == SHELL_ASKED_MAX)
         return;
-    sh->asked[sh->asked_count++] =
-        (shell_asked_t){(uint8_t)what, sh->ask_on, sh->network, sh->device, sh->ask_utc};
+    sh->asked[sh->asked_count++] = (shell_asked_t){(uint8_t)what, sh->ask_on,    sh->network,
+                                                   sh->device,    sh->store_app, sh->ask_utc};
 }
 
 void change(shell_t *sh)
@@ -182,6 +182,11 @@ void shell_status(shell_t *sh, uint8_t battery, uint8_t wifi_bars)
 
 void shell_link(shell_t *sh)
 {
+    if (sh->screen == SHELL_STORE) {
+        store_link(sh);
+        redraw(sh);
+        return;
+    }
     if (sh->screen != SHELL_SETTINGS && sh->screen != SHELL_SETUP)
         return;
     editor_link(sh);
@@ -229,6 +234,9 @@ static bool take(shell_t *sh, os_key_t key, int64_t now)
     case SHELL_SETUP:
         setup_key(sh, key, now);
         break;
+    case SHELL_STORE:
+        store_key(sh, key, now);
+        break;
     }
     return true;
 }
@@ -275,6 +283,8 @@ void shell_go_home(shell_t *sh)
     /* An update is written only while its page shows that. */
     if (sh->config->link->update.state == LINK_UPDATE_INSTALLING)
         ask(sh, LINK_UPDATE_STOP);
+    if (sh->screen == SHELL_STORE)
+        close_store(sh);
     sh->joining = 0;
     sh->dialog_open = false;
     sh->edit = EDIT_NONE;
@@ -300,6 +310,7 @@ bool shell_request(shell_t *sh, link_request_t *out)
                             .on = sh->asked[0].on,
                             .name = sh->asked[0].name,
                             .device = sh->asked[0].device,
+                            .app = sh->asked[0].app,
                             .utc = sh->asked[0].utc};
     if (out->ask == LINK_JOIN)
         memcpy(out->password, sh->field, sizeof out->password);
@@ -406,14 +417,19 @@ void shell_draw(shell_t *sh, gfx_surface_t *s, gfx_scene_t *scene, int64_t at)
         case SHELL_SETUP:
             draw_setup(sh, s, at);
             break;
+        case SHELL_STORE:
+            draw_store(sh, s, at);
+            break;
         }
     }
     bool coloured = scene->backdrop || scene->picture_count;
     if (sh->dialog_open && sh->over < 0) {
         /* The shell's own dialogs about a network or a device have its name as the title. */
-        char name[LINK_NAME_MAX + 1];
+        char name[LINK_NAME_MAX + 1], text[192];
         ui_dialog_t dialog = sh->dialog;
-        if (sh->asking == ASK_DEVICE)
+        if (sh->asking >= ASK_REMOVE)
+            store_dialog(sh, &dialog, text);
+        else if (sh->asking == ASK_DEVICE)
             dialog.title = device_text(sh, name, sh->device);
         else if (sh->asking && !dialog.title)
             dialog.title = name_text(name, &sh->network);
@@ -447,11 +463,12 @@ void shell_draw(shell_t *sh, gfx_surface_t *s, gfx_scene_t *scene, int64_t at)
     s->dirty_x0 = (int16_t)(x0 & ~7);
     s->dirty_x1 = (int16_t)((x1 + 7) & ~7);
 
-    const ui_spring_t *moves = sh->over >= 0                  ? NULL
-                               : sh->screen == SHELL_LAUNCHER ? &sh->launcher
-                               : sh->screen == SHELL_SETTINGS || sh->screen == SHELL_SETUP
-                                   ? &sh->scroll
-                                   : NULL;
+    const ui_spring_t *moves =
+        sh->over >= 0                  ? NULL
+        : sh->screen == SHELL_LAUNCHER ? &sh->launcher
+        : sh->screen == SHELL_SETTINGS || sh->screen == SHELL_SETUP || sh->screen == SHELL_STORE
+            ? &sh->scroll
+            : NULL;
     if (moves && !ui_spring_settled(moves, at))
         sh->due = INT64_MIN;
     else if (sh->over < 0 && sh->clock_known && clock_shown(sh))

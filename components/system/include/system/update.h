@@ -11,6 +11,9 @@
 
 #include "shell/link.h"
 
+/* Where the system and its official apps are published. Every address is made from it. */
+#define UPDATE_REPOSITORY "Arkazzae/SumiOS"
+
 /* What the last start left to say, once. */
 typedef enum {
     UPDATE_NEWS_NONE,
@@ -41,6 +44,9 @@ void update_daily(int64_t now);
  * app open. It restarts the device into it once it is written, read back and chosen. */
 void update_install(void);
 void update_stop(void);
+
+/* A job runs, so the store waits before it downloads. */
+bool update_busy(void);
 
 void update_test_versions(bool on);
 

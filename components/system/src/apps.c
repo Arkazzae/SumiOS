@@ -1,5 +1,7 @@
 #include "system/apps.h"
 
+#include <sys/lock.h>
+
 #include "esp_cache.h"
 #include "esp_check.h"
 #include "esp_log.h"
@@ -19,6 +21,7 @@ static const esp_partition_t *partition;
 static catalog_t catalog;
 static void *view;
 static const os_package_t *mapped;
+static _lock_t writing;
 
 /* Writing changes flash under the view, but not what the cache still holds of it. */
 static void forget(uint32_t at, uint32_t size)
@@ -77,6 +80,22 @@ const catalog_t *apps_catalog(void)
     return &catalog;
 }
 
+catalog_t *apps_writable(void)
+{
+    return &catalog;
+}
+
+/* The view steps aside while an app is mapped, so nothing reads it meanwhile. */
+void apps_lock(void)
+{
+    _lock_acquire(&writing);
+}
+
+void apps_unlock(void)
+{
+    _lock_release(&writing);
+}
+
 int apps_install(const void *package, uint32_t size, const char **why)
 {
     if (!partition) {
@@ -94,11 +113,13 @@ void apps_map(int i)
     /* The driver refuses to map pages again inside a mapping that encloses them, but lets a new
      * mapping overlap older ones. So the view of the partition steps aside and comes back to the
      * same addresses. */
+    apps_lock();
     ESP_ERROR_CHECK(esp_mmu_unmap(view));
     ESP_ERROR_CHECK(esp_mmu_map_virt(OS_APP_CODE, partition->address + page * OS_APP_PAGE, size,
                                      MMU_TARGET_FLASH0, EXECUTE, 0, &at));
     ESP_ERROR_CHECK(esp_mmu_map_virt((uint32_t)view, partition->address, partition->size,
                                      MMU_TARGET_FLASH0, READ, ESP_MMU_MMAP_FLAG_PADDR_SHARED, &at));
+    apps_unlock();
     /* Mapping clears the cache for code only. */
     esp_cache_msync((void *)OS_APP_DATA, size, FORGET);
     mapped = catalog_app(&catalog, i);

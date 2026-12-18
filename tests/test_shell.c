@@ -16,7 +16,7 @@
 enum { ROW_BRIGHTNESS = 2, ROW_TIME = 5, ROW_DEVICE = 7 }; /* Rows of the main page, with radios. */
 
 /* By name: Calculator, Clock, Files, Music, Notes, Recorder, Remote, Snake, Terminal, Weather,
- * Żółty kot, then the shell's Settings. */
+ * Żółty kot, then the shell's Store and Settings. */
 static const char *const apps[11] = {"Clock",    "Weather", "Files",      "Music",
                                      "Notes",    "Snake",   "Calculator", "Terminal",
                                      "Recorder", "Remote",  "Żółty kot"};
@@ -160,20 +160,20 @@ static void launcher_wraps(void)
     press(&sh, OS_KEY_RIGHT, 0);
     CHECK_EQ(sh.screen, SHELL_LAUNCHER);
     press(&sh, OS_KEY_LEFT, 1000 * MS);
-    CHECK_EQ(sh.launcher.target, 11);
+    CHECK_EQ(sh.launcher.target, 12);
     /* The row moves on from where it was, a whole turn later. */
-    CHECK(fabsf(position(&sh, 1000 * MS) - 12) < 1e-4f);
-    CHECK(position(&sh, 1100 * MS) < 12 && position(&sh, 1100 * MS) > 11);
-    CHECK_EQ(position(&sh, 3000 * MS), 11);
+    CHECK(fabsf(position(&sh, 1000 * MS) - 13) < 1e-4f);
+    CHECK(position(&sh, 1100 * MS) < 13 && position(&sh, 1100 * MS) > 12);
+    CHECK_EQ(position(&sh, 3000 * MS), 12);
     press(&sh, OS_KEY_RIGHT, 3000 * MS);
     press(&sh, OS_KEY_RIGHT, 3000 * MS);
     CHECK_EQ(sh.launcher.target, 1);
     CHECK(fabsf(position(&sh, 3000 * MS) + 1) < 1e-4f);
 
     /* Held: every repeat moves on, and the target never leaves the row. */
-    for (int i = 0; i < 25; i++) {
+    for (int i = 0; i < 27; i++) {
         key(&sh, OS_KEY_LEFT, i ? OS_REPEAT : OS_PRESS, 4000 * MS + i * 90 * MS);
-        CHECK(sh.launcher.target >= 0 && sh.launcher.target < 12);
+        CHECK(sh.launcher.target >= 0 && sh.launcher.target < 13);
     }
     CHECK_EQ(sh.launcher.target, 0);
     CHECK(!ui_spring_settled(&sh.launcher, 6200 * MS));
@@ -228,16 +228,55 @@ static void opens(void)
     CHECK_EQ(shell_answer(&sh), -1);
     CHECK_EQ(sh.screen, SHELL_LAUNCHER);
 
-    /* Settings is not an app to open. */
+    /* Store and Settings are not apps to open. The store reads its list as it opens, and lets
+     * it go as it closes. */
     for (int i = 0; i < 10; i++)
         press(&sh, OS_KEY_RIGHT, 0);
+    drain(&sh);
+    press(&sh, OS_KEY_ENTER, 0);
+    CHECK_EQ(shell_open(&sh), -1);
+    CHECK_EQ(sh.screen, SHELL_STORE);
+    CHECK_EQ(asked(&sh, NULL), LINK_STORE_LOOK);
+    press(&sh, OS_KEY_ESC, 0);
+    CHECK_EQ(asked(&sh, NULL), LINK_STORE_CLOSE);
+    CHECK_EQ(sh.screen, SHELL_LAUNCHER);
+    CHECK_EQ(sh.launcher.target, 11);
+    press(&sh, OS_KEY_RIGHT, 0);
     press(&sh, OS_KEY_ENTER, 0);
     CHECK_EQ(shell_open(&sh), -1);
     CHECK_EQ(sh.screen, SHELL_SETTINGS);
     CHECK_EQ(page(&sh), 0);
     press(&sh, OS_KEY_ESC, 0);
     CHECK_EQ(sh.screen, SHELL_LAUNCHER);
-    CHECK_EQ(sh.launcher.target, 11);
+    CHECK_EQ(sh.launcher.target, 12);
+}
+
+/* An index without apps, as the repository's is before anything is published. */
+static void empty_store(void)
+{
+    shell_t sh;
+    start(&sh);
+    press(&sh, OS_KEY_ENTER, 0);
+    press(&sh, OS_KEY_LEFT, 0);
+    press(&sh, OS_KEY_LEFT, 0);
+    press(&sh, OS_KEY_ENTER, 0);
+    CHECK_EQ(sh.screen, SHELL_STORE);
+    drain(&sh);
+    static link_app_t none[1];
+    link.store = (link_store_t){.state = LINK_STORE_READY, .apps = none};
+    shell_link(&sh);
+    static const uint16_t keys[] = {OS_KEY_DOWN, OS_KEY_UP, OS_KEY_ENTER, OS_KEY_RIGHT};
+    for (int i = 0; i < 4; i++) {
+        press(&sh, keys[i], 0);
+        draw(&sh, (i + 1) * 100 * MS);
+        CHECK_EQ(sh.store_row, 0);
+        CHECK_EQ(sh.screen, SHELL_STORE);
+        CHECK_EQ(asked(&sh, NULL), -1);
+    }
+    press(&sh, OS_KEY_ESC, 0);
+    CHECK_EQ(asked(&sh, NULL), LINK_STORE_CLOSE);
+    CHECK_EQ(sh.screen, SHELL_LAUNCHER);
+    link.store = (link_store_t){0};
 }
 
 static void searches(void)
@@ -311,7 +350,7 @@ static void searches(void)
     CHECK_EQ(sh.screen, SHELL_SETTINGS);
     CHECK_EQ(sh.depth, 1);
     CHECK_EQ(row(&sh), ROW_BRIGHTNESS);
-    CHECK_EQ(sh.launcher.target, 11);
+    CHECK_EQ(sh.launcher.target, 12);
     shell_go_home(&sh);
     type(&sh, "this dev", 0);
     press(&sh, OS_KEY_ENTER, 0);
@@ -1208,8 +1247,40 @@ static link_name_t broken(void)
 }
 
 /* Facts that change within what link.h allows. */
+/* Apps of the store with names of every length, in every state. */
+static link_app_t offered[LINK_APPS_MAX];
+
+static void shake_store(void)
+{
+    link_store_t *st = &link.store;
+    st->state = (uint8_t)rnd(LINK_STORE_FAILED + 1);
+    st->why = (uint8_t)rnd(LINK_STORE_DAMAGED + 1);
+    st->count = (uint8_t)rnd(LINK_APPS_MAX + 1);
+    st->app = (uint8_t)(st->count ? rnd(st->count) : 0);
+    st->need_kb = rnd(1u << 20);
+    st->most_kb = rnd(1u << 20);
+    st->apps = st->state >= LINK_STORE_READY ? offered : NULL;
+    st->count = st->apps ? st->count : 0;
+    for (int i = 0; i < st->count; i++) {
+        link_app_t *a = &offered[i];
+        link_name_t n = broken();
+        memcpy(a->name, n.bytes, n.len < 31 ? n.len : 31);
+        a->name[n.len < 31 ? n.len : 31] = 0;
+        a->state = (uint8_t)rnd(LINK_APP_TOO_NEW + 1);
+        static const uint8_t icon[] = {65, 10, 10, 130, 200, 10, 100, 200, 0};
+        a->size = 1 + rnd(256 * 1024);
+        a->icon_size = rnd(2) ? sizeof icon : 0;
+        memcpy(a->icon, icon, sizeof icon);
+        strcpy(a->version, rnd(2) ? "1.10.100-beta.1" : "2");
+        strcpy(a->have, "1.0.0");
+        memset(a->summary, 'W', rnd(LINK_APP_SUMMARY_MAX + 1));
+    }
+    st->done = st->count ? rnd(offered[st->app].size + 1) : 0;
+}
+
 static void shake(void)
 {
+    shake_store();
     link.wifi.on = rnd(4);
     link.wifi.state = (uint8_t)rnd(5);
     link.wifi.reason = (uint8_t)rnd(6);
@@ -1363,14 +1434,14 @@ static void random_keys(void)
         CHECK(sh.asked_count < SHELL_ASKED_MAX);
         link_request_t r;
         while (shell_request(&sh, &r)) {
-            CHECK(r.ask <= LINK_TEST_VERSIONS);
+            CHECK(r.ask <= LINK_STORE_CLOSE);
             CHECK(r.ask == LINK_JOIN || !r.password[0]);
             CHECK(r.device < LINK_DEVICES_MAX);
         }
         shell_changed(&sh);
 
-        CHECK(sh.screen <= SHELL_SETUP);
-        CHECK(sh.launcher.target >= 0 && sh.launcher.target < 12);
+        CHECK(sh.screen <= SHELL_STORE);
+        CHECK(sh.launcher.target >= 0 && sh.launcher.target < 13);
         CHECK(sh.settings.brightness >= 1 && sh.settings.brightness <= 10);
         CHECK(sh.settings.volume <= 10 && sh.settings.screen_off <= 4 && sh.settings.face <= 6);
         CHECK(city_name(NULL, sh.settings.city));
@@ -1710,6 +1781,7 @@ int main(void)
     launcher_wraps();
     redirects();
     opens();
+    empty_store();
     searches();
     typos();
     polish();

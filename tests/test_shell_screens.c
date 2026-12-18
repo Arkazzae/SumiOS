@@ -2,6 +2,7 @@
  * start and settings use the facts of the design pictures, in English and in Polish. */
 #include <string.h>
 
+#include "data/app_icons.h"
 #include "screen.h"
 #include "shell/cities.h"
 #include "shell/shell.h"
@@ -386,6 +387,220 @@ static void update_page(void)
     config.version = "0.1.0";
 }
 
+/* --- The store, with the facts of its design pictures --- */
+
+static const gfx_icon_t app_calculator = {icon_calculator}, app_clock = {icon_clock},
+                        app_files = {icon_files}, app_notes = {icon_notes},
+                        app_snake = {icon_snake};
+
+/* Installed: by name Calculator, Clock, Files, Notes, Snake. */
+static const app_t installed[] = {
+    {"Calculator", "Kalkulator", &app_calculator, 0},
+    {"Clock", "Zegar", &app_clock, 0},
+    {"Files", "Pliki", &app_files, 0},
+    {"Notes", "Notatki", &app_notes, 0},
+    {"Snake", "Snake", &app_snake, 0},
+};
+
+/* What the store offers, in the order of the index. */
+enum { CALCULATOR, CLOCK, FILES, FISHING, LEVEL, METRONOME, NOTES, PAINT, QR, SNAKE, OFFERED };
+static link_app_t shop[OFFERED];
+
+static void offer(int i, const char *id, const char *en, const char *pl, const uint8_t *icon,
+                  size_t icon_size, uint8_t state, int kb)
+{
+    link_app_t *a = &shop[i];
+    *a = (link_app_t){.state = state, .api = 3, .size = (uint32_t)kb * 1024};
+    strcpy(a->id, id);
+    strcpy(a->name, say(en, pl));
+    strcpy(a->version, "1.1.0");
+    strcpy(a->have, state == LINK_APP_UPDATE      ? "1.0.1"
+                    : state == LINK_APP_INSTALLED ? "1.1.0"
+                                                  : "");
+    strcpy(a->summary, say("Draw with the arrows, keep every picture as a BMP",
+                           "Rysuj strzałkami, każdy obrazek zostaje jako BMP"));
+    memcpy(a->icon, icon, icon_size);
+    a->icon_size = (uint16_t)icon_size;
+}
+
+#define OFFER(i, id, en, pl, state, kb)                                                            \
+    offer(i, #id, en, pl, icon_##id, sizeof icon_##id, state, kb)
+
+static void stock(void)
+{
+    OFFER(CALCULATOR, calculator, "Calculator", "Kalkulator", LINK_APP_INSTALLED, 8);
+    OFFER(CLOCK, clock, "Clock", "Zegar", LINK_APP_UPDATE, 30);
+    OFFER(FILES, files, "Files", "Pliki", LINK_APP_UPDATE, 40);
+    OFFER(FISHING, fishing, "Fishing", "Wędkowanie", LINK_APP_NEW, 41);
+    OFFER(LEVEL, level, "Level", "Poziomica", LINK_APP_NEW, 9);
+    OFFER(METRONOME, metronome, "Metronome", "Metronom", LINK_APP_NEW, 12);
+    OFFER(NOTES, notes, "Notes", "Notatki", LINK_APP_UPDATE, 20);
+    OFFER(PAINT, paint, "Paint", "Rysowanie", LINK_APP_NEW, 23);
+    OFFER(QR, qr, "QR codes", "Kody QR", LINK_APP_NEW, 18);
+    OFFER(SNAKE, snake, "Snake", "Snake", LINK_APP_INSTALLED, 16);
+}
+
+/* Paint as it is now. */
+static void paint(uint8_t state, const char *have)
+{
+    shop[PAINT].state = state;
+    strcpy(shop[PAINT].have, have);
+}
+
+static void store_says(shell_t *sh, uint8_t state)
+{
+    link.store.state = state;
+    shell_link(sh);
+}
+
+static int asks(shell_t *sh, link_request_t *r)
+{
+    return shell_request(sh, r) ? (int)r->ask : -1;
+}
+
+static void store(void)
+{
+    shell_t sh;
+    link_request_t r;
+    link_store_t *st = &link.store;
+    list = installed;
+    config.count = 5;
+    start(&sh, true);
+    shell_status(&sh, 78, 3);
+    shell_time(&sh, NOW_UTC + (strcmp(language, "pl") ? 60 * MINUTE : 0), walk);
+    press(&sh, OS_KEY_ENTER, 0);
+    times(&sh, OS_KEY_LEFT, 2);
+    moment("store-launcher", &sh);
+    press(&sh, OS_KEY_ENTER, 0);
+    CHECK_EQ(asks(&sh, &r), LINK_STORE_LOOK);
+
+    shell_status(&sh, 78, 0);
+    store_says(&sh, LINK_STORE_CONNECTING);
+    moment("store-connecting", &sh);
+    shell_status(&sh, 78, 3);
+    store_says(&sh, LINK_STORE_CHECKING);
+    moment("store-checking", &sh);
+    shell_status(&sh, 78, 0);
+    store_says(&sh, LINK_STORE_OFFLINE);
+    moment("store-no-wifi", &sh);
+    store_says(&sh, LINK_STORE_UNREACHABLE);
+    moment("store-github", &sh);
+    press(&sh, OS_KEY_ENTER, 0);
+    CHECK_EQ(asks(&sh, &r), LINK_STORE_LOOK);
+
+    /* An index with nothing this device can show. */
+    st->apps = shop;
+    st->count = 0;
+    shell_status(&sh, 78, 3);
+    store_says(&sh, LINK_STORE_READY);
+    moment("store-empty", &sh);
+
+    /* The list: updates, then what is not installed, then what is, each by name. */
+    stock();
+    st->apps = shop;
+    st->count = OFFERED;
+    shell_status(&sh, 78, 3);
+    store_says(&sh, LINK_STORE_READY);
+    moment("store-list", &sh);
+    times(&sh, OS_KEY_DOWN, 9);
+    moment("store-list-middle", &sh);
+
+    /* Paint in each of its states. */
+    times(&sh, OS_KEY_UP, 2);
+    press(&sh, OS_KEY_ENTER, 0);
+    moment("store-install", &sh);
+    paint(LINK_APP_UPDATE, "1.0.1");
+    shell_link(&sh);
+    moment("store-update", &sh);
+    paint(LINK_APP_INSTALLED, "1.1.0");
+    shell_link(&sh);
+    moment("store-installed", &sh);
+    paint(LINK_APP_TOO_NEW, "");
+    shell_link(&sh);
+    moment("store-newer", &sh);
+
+    /* Installed as it downloads, then the button that opens it. */
+    paint(LINK_APP_NEW, "");
+    shell_link(&sh);
+    press(&sh, OS_KEY_ENTER, 0);
+    CHECK(asks(&sh, &r) == LINK_STORE_INSTALL && r.app == PAINT);
+    st->app = PAINT;
+    st->done = 12300;
+    store_says(&sh, LINK_STORE_DOWNLOADING);
+    moment("store-downloading", &sh);
+    store_says(&sh, LINK_STORE_WRITING);
+    moment("store-installing", &sh);
+    paint(LINK_APP_INSTALLED, "1.1.0");
+    store_says(&sh, LINK_STORE_DONE);
+    moment("store-done", &sh);
+    press(&sh, OS_KEY_ESC, 0);
+    press(&sh, OS_KEY_ESC, 0);
+    CHECK_EQ(asks(&sh, &r), LINK_STORE_CLOSE);
+    CHECK_EQ(sh.screen, SHELL_LAUNCHER);
+
+    /* What goes wrong shows over the list, on the app. */
+    paint(LINK_APP_NEW, "");
+    press(&sh, OS_KEY_ENTER, 0);
+    CHECK_EQ(asks(&sh, &r), LINK_STORE_LOOK);
+    times(&sh, OS_KEY_DOWN, 7);
+    static const struct {
+        uint8_t why;
+        const char *name;
+    } failures[] = {{LINK_STORE_NO_ROOM, "store-no-space"},
+                    {LINK_STORE_CUT, "store-interrupted"},
+                    {LINK_STORE_DAMAGED, "store-mismatch"}};
+    st->need_kb = 64;
+    st->most_kb = 32;
+    for (int i = 0; i < 3; i++) {
+        press(&sh, OS_KEY_ENTER, 0);
+        press(&sh, OS_KEY_ENTER, 0);
+        CHECK(asks(&sh, &r) == LINK_STORE_INSTALL && r.app == PAINT);
+        store_says(&sh, LINK_STORE_DOWNLOADING);
+        st->why = failures[i].why;
+        store_says(&sh, LINK_STORE_FAILED);
+        moment(failures[i].name, &sh);
+        press(&sh, OS_KEY_ENTER, 0);
+    }
+
+    /* Removing asks first. */
+    press(&sh, OS_KEY_ENTER, 0);
+    paint(LINK_APP_INSTALLED, "1.1.0");
+    shell_link(&sh);
+    press(&sh, OS_KEY_RIGHT, 0);
+    shell_status(&sh, 78, 0);
+    press(&sh, OS_KEY_ENTER, 0);
+    moment("store-remove", &sh);
+    press(&sh, OS_KEY_RIGHT, 0);
+    press(&sh, OS_KEY_ENTER, 0);
+    CHECK(asks(&sh, &r) == LINK_STORE_REMOVE && r.app == PAINT);
+    paint(LINK_APP_NEW, "");
+    shell_status(&sh, 78, 3);
+    shell_link(&sh);
+
+    /* All updates, one after the other. */
+    times(&sh, OS_KEY_UP, 7);
+    press(&sh, OS_KEY_ENTER, 0);
+    int first = strcmp(language, "pl") ? CLOCK : NOTES;
+    CHECK(asks(&sh, &r) == LINK_STORE_INSTALL && r.app == first);
+    st->app = (uint8_t)first;
+    store_says(&sh, LINK_STORE_DOWNLOADING);
+    shop[first].state = LINK_APP_INSTALLED;
+    store_says(&sh, LINK_STORE_DONE);
+    CHECK(asks(&sh, &r) == LINK_STORE_INSTALL && r.app == FILES);
+    st->app = FILES;
+    st->done = shop[FILES].size * 30 / 100;
+    store_says(&sh, LINK_STORE_DOWNLOADING);
+    moment("store-update-all", &sh);
+
+    /* Going home stops it and lets the list go. */
+    shell_go_home(&sh);
+    CHECK_EQ(asks(&sh, &r), LINK_STORE_STOP);
+    CHECK_EQ(asks(&sh, &r), LINK_STORE_CLOSE);
+    link.store = (link_store_t){0};
+    list = apps;
+    config.count = 7;
+}
+
 /* Waves for a station, in 16 colours as os_play takes them: cream, yellow and coral on teal. */
 static os_picture_t waves;
 
@@ -559,6 +774,7 @@ int main(void)
         first_start();
         settings();
         update_page();
+        store();
         group();
         live();
     }

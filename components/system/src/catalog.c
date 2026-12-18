@@ -24,8 +24,7 @@ static bool id_ok(const char *id)
     return true;
 }
 
-/* Where the icon at `p` ends, if it does before `end`. The format is in gfx/path.h. */
-static const uint8_t *icon_end(const uint8_t *p, const uint8_t *end)
+const uint8_t *catalog_icon_end(const uint8_t *p, const uint8_t *end)
 {
     static const uint8_t group[] = {0, 2, 2, 4};
     while (p < end) {
@@ -72,7 +71,7 @@ static const char *check(const os_package_t *p, uint32_t room, uint32_t have)
         return "the app's table is not among its constants";
     uint32_t end = p->code < have ? p->code : have, names = os_package_names(p);
     if (p->icon &&
-        (p->icon < p->header || p->icon >= end || !icon_end(bytes + p->icon, bytes + end)))
+        (p->icon < p->header || p->icon >= end || !catalog_icon_end(bytes + p->icon, bytes + end)))
         return "a broken icon";
     if (!id_ok(p->id) || !terminated(p->name, sizeof p->name) ||
         !terminated(p->version, sizeof p->version) ||
@@ -91,7 +90,7 @@ const char *catalog_check(const os_package_t *p, uint32_t room, uint32_t have)
 uint32_t catalog_icon_size(const os_package_t *p)
 {
     const uint8_t *icon = (const uint8_t *)p + p->icon;
-    return p->icon ? (uint32_t)(icon_end(icon, (const uint8_t *)p + p->code) - icon) : 0;
+    return p->icon ? (uint32_t)(catalog_icon_end(icon, (const uint8_t *)p + p->code) - icon) : 0;
 }
 
 uint32_t catalog_names_size(const os_package_t *p)
@@ -264,51 +263,62 @@ void catalog_scan(catalog_t *c)
     keep_newer(c);
 }
 
-/* The first `count` pages in a row that no app uses, or -1. */
-static int free_pages(const catalog_t *c, uint32_t count)
+int catalog_room(const catalog_t *c, uint32_t count, uint32_t *most)
 {
     uint32_t start = 0;
+    *most = 0;
     for (int i = 0; i <= c->count; i++) {
         uint32_t end = i < c->count ? c->first[i] : c->pages;
         if (end >= start + count)
             return (int)start;
+        *most = end - start > *most ? end - start : *most;
         if (i < c->count)
             start = c->first[i] + catalog_pages(catalog_app(c, i));
     }
     return -1;
 }
 
-const char *catalog_write(catalog_t *c, uint32_t page, uint32_t size, uint32_t crc,
-                          catalog_read_t read, void *from)
+const char *catalog_write(catalog_t *c, catalog_writer_t *w, const void *bytes, uint32_t n)
 {
-    uint32_t at = page * OS_APP_PAGE, sum = 0, magic = 0;
-    for (uint32_t done = 0; done < size; done += CATALOG_SECTOR) {
-        uint32_t n = size - done < CATALOG_SECTOR ? size - done : CATALOG_SECTOR, skip = 0;
-        const uint8_t *piece = read(from, n);
-        if (!piece)
-            return "it could not be read";
-        if (!done) {
-            memcpy(&magic, piece, sizeof magic);
-            skip = sizeof magic;
-        }
-        if (!erase(c, at + done, CATALOG_SECTOR) ||
-            !write(c, at + done + skip, piece + skip, n - skip))
+    const uint8_t *b = bytes;
+    if (n > w->size - w->done)
+        return "larger than it says";
+    while (n) {
+        uint32_t at = w->done, k = CATALOG_SECTOR - at % CATALOG_SECTOR, skip = 0;
+        k = n < k ? n : k;
+        if (!(at % CATALOG_SECTOR) && !erase(c, w->at + at, CATALOG_SECTOR))
             return "it could not be written";
-        skip = done ? 0 : CRC_FROM;
-        sum = catalog_crc(sum, c->flash + at + done + skip, n - skip);
+        for (; at + skip < sizeof w->magic && skip < k; skip++)
+            ((uint8_t *)&w->magic)[at + skip] = b[skip];
+        if (k > skip && !write(c, w->at + at + skip, b + skip, k - skip))
+            return "it could not be written";
+        uint32_t from = at < CRC_FROM ? CRC_FROM : at;
+        if (at + k > from)
+            w->sum = catalog_crc(w->sum, c->flash + w->at + from, at + k - from);
+        w->done += k;
+        b += k;
+        n -= k;
     }
-    const os_package_t *p = (const os_package_t *)(const void *)(c->flash + at);
-    if (sum != crc || p->crc != crc || p->size != size || magic != OS_PACKAGE_MAGIC ||
-        check(p, size, size))
-        return "damaged";
-    return write(c, at, &magic, sizeof magic) ? NULL : "it could not be written";
+    return NULL;
 }
 
-static const void *from_memory(void *from, uint32_t size)
+const char *catalog_write_end(catalog_t *c, catalog_writer_t *w)
 {
-    const uint8_t **at = from, *piece = *at;
-    *at += size;
-    return piece;
+    const os_package_t *p = (const os_package_t *)(const void *)(c->flash + w->at);
+    if (w->done != w->size || w->magic != OS_PACKAGE_MAGIC || p->crc != w->sum ||
+        p->size != w->size || check(p, w->size, w->size))
+        return "damaged";
+    return write(c, w->at, &w->magic, sizeof w->magic) ? NULL : "it could not be written";
+}
+
+int catalog_keep(catalog_t *c, uint32_t page)
+{
+    const os_package_t *p = (const os_package_t *)(const void *)(c->flash + page * OS_APP_PAGE);
+    int old = catalog_find(c, p->id);
+    if (old >= 0)
+        catalog_forget(c, old);
+    catalog_scan(c);
+    return catalog_find(c, p->id);
 }
 
 int catalog_install(catalog_t *c, const void *package, uint32_t size, const char **why)
@@ -325,15 +335,16 @@ int catalog_install(catalog_t *c, const void *package, uint32_t size, const char
     int old = catalog_find(c, p->id);
     if (old >= 0 && catalog_app(c, old)->size == size && !memcmp(catalog_app(c, old), p, size))
         return old;
-    int page = free_pages(c, catalog_pages(p));
+    uint32_t most;
+    int page = catalog_room(c, catalog_pages(p), &most);
     if (page < 0) {
         *why = "no room for it";
         return -1;
     }
-    const uint8_t *from = package;
-    *why = catalog_write(c, (uint32_t)page, size, p->crc, from_memory, &from);
-    if (!*why && old >= 0)
-        catalog_forget(c, old);
-    catalog_scan(c);
-    return *why ? -1 : catalog_find(c, p->id);
+    catalog_writer_t w;
+    catalog_write_start(&w, (uint32_t)page, size);
+    *why = catalog_write(c, &w, package, size);
+    if (!*why)
+        *why = catalog_write_end(c, &w);
+    return *why ? -1 : catalog_keep(c, (uint32_t)page);
 }

@@ -1,6 +1,7 @@
 idf_component_register(
     SRCS "src/cities.c" "src/editors.c" "src/find.c" "src/home.c" "src/launcher.c" "src/live.c"
-         "src/search.c" "src/settings.c" "src/setup.c" "src/shell.c" "src/update.c" "src/words.c"
+         "src/search.c" "src/settings.c" "src/setup.c" "src/shell.c" "src/store.c" "src/update.c"
+         "src/words.c"
     INCLUDE_DIRS "include" "../../sdk/include"
     REQUIRES gfx ui)
 

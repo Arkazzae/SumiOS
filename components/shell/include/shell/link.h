@@ -84,6 +84,68 @@ typedef struct {
     char note[LINK_NOTES][LINK_NOTE_MAX + 1];
 } link_update_t;
 
+enum {
+    LINK_APPS_MAX = 32,      /* In the list of the store. */
+    LINK_APP_ICON_MAX = 512, /* Bytes of a packed icon, as tools/apps/publish.py allows. */
+    LINK_APP_FILE_MAX = 95,
+    LINK_APP_SUMMARY_MAX = 127,
+};
+
+typedef enum {
+    LINK_APP_NEW,       /* Not installed. */
+    LINK_APP_UPDATE,    /* Installed, and a newer version is offered. */
+    LINK_APP_INSTALLED, /* The newest one this system can run. */
+    LINK_APP_TOO_NEW,   /* Not installed, and every version needs a newer system. */
+} link_app_state_t;
+
+/* An app of the store: the version offered to this system, or the newest one if none is. */
+typedef struct {
+    char id[16];
+    char name[32]; /* In the language of the device. */
+    char summary[LINK_APP_SUMMARY_MAX + 1];
+    char version[16], have[16]; /* Offered, and installed or "". */
+    uint8_t state;              /* link_app_state_t */
+    uint16_t api;               /* The interface of the version offered. */
+    uint32_t size;              /* Bytes of the package. */
+    uint16_t icon_size;         /* 0 for none. */
+    uint8_t icon[LINK_APP_ICON_MAX];
+    /* For the system: the package, relative to the index or a full address, and its hash. */
+    char file[LINK_APP_FILE_MAX + 1];
+    uint8_t sha256[32];
+} link_app_t;
+
+/* The store, from opening it until it is closed. */
+typedef enum {
+    LINK_STORE_CLOSED,
+    LINK_STORE_CONNECTING, /* Waiting for Wi-Fi. */
+    LINK_STORE_CHECKING,   /* Reading the list. */
+    LINK_STORE_OFFLINE,    /* Wi-Fi is off, or no network answered. */
+    LINK_STORE_UNREACHABLE,
+    LINK_STORE_READY,
+    LINK_STORE_DOWNLOADING, /* App `app`. */
+    LINK_STORE_WRITING,     /* Its last bytes are checked and the first word is written. */
+    LINK_STORE_DONE,
+    LINK_STORE_FAILED,
+} link_store_state_t;
+
+/* Why an install failed. */
+typedef enum {
+    LINK_STORE_STOPPED,
+    LINK_STORE_NO_ROOM, /* `need` and `most` say how much. */
+    LINK_STORE_CUT,     /* The download did not finish. */
+    LINK_STORE_DAMAGED, /* Not the file the list names. Nothing changed. */
+} link_store_why_t;
+
+typedef struct {
+    uint8_t state, why; /* link_store_state_t, and link_store_why_t while LINK_STORE_FAILED. */
+    uint8_t app;        /* What an install is about, a place in `apps`. */
+    uint8_t count;
+    uint32_t done;          /* Bytes downloaded of it. */
+    uint32_t need_kb;       /* Room it needs, */
+    uint32_t most_kb;       /* and the most there is in one piece. */
+    const link_app_t *apps; /* From LINK_STORE_READY until the store closes. */
+} link_store_t;
+
 typedef struct {
     struct {
         bool on;        /* The switch in Settings. */
@@ -109,6 +171,7 @@ typedef struct {
     int32_t flash_free; /* KB left for apps. */
     int32_t card_free;  /* KB free on the memory card, LINK_NO_CARD without one. */
     link_update_t update;
+    link_store_t store;
 } link_t;
 
 typedef enum {
@@ -130,6 +193,11 @@ typedef enum {
     LINK_UPDATE_INSTALL,
     LINK_UPDATE_STOP,
     LINK_TEST_VERSIONS, /* The switch, to `on`. */
+    LINK_STORE_LOOK,    /* Opens the store, or reads the list again. */
+    LINK_STORE_INSTALL, /* App `app` of the list, or its update. */
+    LINK_STORE_STOP,
+    LINK_STORE_REMOVE, /* App `app`. Its saved values stay. */
+    LINK_STORE_CLOSE,  /* The list is let go. */
 } link_ask_t;
 
 typedef struct {
@@ -137,6 +205,7 @@ typedef struct {
     bool on;
     link_name_t name;
     uint8_t device; /* A place in `devices`. */
+    uint8_t app;    /* A place in the list of the store. */
     char password[LINK_PASSWORD_MAX + 1];
     int64_t utc; /* Seconds since 1970. */
 } link_request_t;

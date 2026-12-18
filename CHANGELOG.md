@@ -15,6 +15,7 @@ Radio, a calendar, a reader, a home screen that shows what runs, and updates wit
 - Home shows what plays and the cards that apps leave there, such as a running timer. A short press of G0 shows the same over an app, and the volume keys work on home and over an app.
 - Seven clock faces, chosen in Settings.
 - Settings, Update: looks for a newer version online or on the card, and installs it only when you say so. A version that does not start well is replaced by the one before.
+- Store, before Settings: installs, updates and removes the official apps over Wi-Fi, with Update all when there are several updates.
 
 ### Changed
 
@@ -28,6 +29,7 @@ So far these have run only in the tests on a computer:
 
 - joining a Wi-Fi network, and with it the radio's stations and updates over Wi-Fi;
 - pairing over Bluetooth;
+- downloading apps in the store (installing, updating and removing them were tried on a device, with the packages sent over the cable);
 - installing from the installer page, which was tried in a browser without a device;
 - the sound of the radio's new decoder, which was compared with the old one by numbers, not by ear.
 

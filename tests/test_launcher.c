@@ -1,5 +1,5 @@
-/* The launcher with 0 to 200 apps, the Games tile, and lists that change under the launcher, the
- * group and search, against a slow model of what they should show. */
+/* The launcher with 0 to 200 apps, the Games and Store tiles, and lists that change under the
+ * launcher, the group and search, against a slow model of what they should show. */
 #include <ctype.h>
 #include <stdlib.h>
 #include <string.h>
@@ -139,7 +139,7 @@ static int compare(const void *pa, const void *pb)
 
 typedef struct {
     int sorted[SHELL_APPS_MAX];
-    int row[SHELL_APPS_MAX + 1], n; /* The main row. */
+    int row[SHELL_APPS_MAX + 2], n; /* The main row. */
     int games[SHELL_APPS_MAX], g;   /* The games of the tile, none without it. */
     int tile;                       /* The place of the tile in the row. */
 } rows_t;
@@ -163,12 +163,14 @@ static void model_rows(rows_t *m)
             m->row[m->n++] = i;
         }
     }
+    m->row[m->n++] = SHELL_TILE_STORE;
     m->row[m->n++] = SHELL_TILE_SETTINGS;
 }
 
 static const char *id_of(int entry)
 {
     return entry == SHELL_TILE_GAMES      ? "#games"
+           : entry == SHELL_TILE_STORE    ? "#store"
            : entry == SHELL_TILE_SETTINGS ? "#settings"
                                           : list[entry].english;
 }
@@ -204,12 +206,12 @@ static void numbered(int n)
 }
 
 /* Through the whole row both ways, with presses and with repeats of a held key. Enter opens the
- * app in the middle, or Settings at the end. */
+ * app in the middle, or Store or Settings at the end. */
 static void rows(void)
 {
     static const int counts[] = {0, 1, 2, 3, 4, 5, 8, 64, 200};
     for (size_t c = 0; c < sizeof counts / sizeof *counts; c++) {
-        int n = counts[c], tiles = n + 1;
+        int n = counts[c], tiles = n + 2;
         shell_t sh;
         numbered(n);
         start(&sh, n);
@@ -235,7 +237,7 @@ static void rows(void)
                         CHECK_EQ(shell_open(&sh), m.row[expect]);
                         CHECK_EQ((sh.order[expect] * 7 + 3) % n, expect);
                     } else {
-                        CHECK_EQ(sh.screen, SHELL_SETTINGS);
+                        CHECK_EQ(sh.screen, expect == n ? SHELL_STORE : SHELL_SETTINGS);
                         press(&sh, OS_KEY_ESC);
                     }
                     CHECK_EQ(sh.screen, SHELL_LAUNCHER);
@@ -294,7 +296,7 @@ static void games(void)
             /* No tile: a single game is an app of the row. */
             for (int p = 0; p < m.n; p++)
                 CHECK(m.row[p] != SHELL_TILE_GAMES);
-            CHECK_EQ(m.n, listed + 1);
+            CHECK_EQ(m.n, listed + 2);
             if (g) {
                 type(&sh, "snake");
                 press(&sh, OS_KEY_ENTER);
@@ -303,8 +305,8 @@ static void games(void)
             }
             continue;
         }
-        /* Calendar, Clock, Games, Music, Paint, Reader, Settings. */
-        CHECK_EQ(m.n, 7);
+        /* Calendar, Clock, Games, Music, Paint, Reader, Store, Settings. */
+        CHECK_EQ(m.n, 8);
         CHECK_EQ(m.tile, 2);
         press(&sh, OS_KEY_RIGHT);
         press(&sh, OS_KEY_RIGHT);
@@ -357,7 +359,8 @@ static void games(void)
         CHECK_EQ(place(&sh), 0);
         type(&sh, "s");
         CHECK_EQ(sh.found[0], find("Snake"));
-        CHECK_EQ(sh.found[1], SHELL_TILE_SETTINGS);
+        CHECK_EQ(sh.found[1], SHELL_TILE_STORE);
+        CHECK_EQ(sh.found[2], SHELL_TILE_SETTINGS);
         press(&sh, OS_KEY_ESC);
         CHECK(sh.group);
 
@@ -415,10 +418,10 @@ static void language(void)
     rows_t m;
     model_rows(&m);
     check_order(&sh, &m);
-    /* Czytnik, Kalendarz, Muzyka, Notatki, Rysowanie, Zegar, Ustawienia. */
+    /* Czytnik, Kalendarz, Muzyka, Notatki, Rysowanie, Zegar, Sklep, Ustawienia. */
     CHECK_EQ(m.row[0], find("Reader"));
     CHECK_EQ(m.row[5], find("Clock"));
-    CHECK_EQ(place(&sh), 6);
+    CHECK_EQ(place(&sh), 7);
     lang = "en";
 }
 
@@ -483,9 +486,11 @@ static int match(int entry, const char *typed)
 {
     bool pl = !strcmp(lang, "pl");
     const char *local = entry == SHELL_TILE_GAMES      ? (pl ? "Gry" : "Games")
+                        : entry == SHELL_TILE_STORE    ? (pl ? "Sklep" : "Store")
                         : entry == SHELL_TILE_SETTINGS ? (pl ? "Ustawienia" : "Settings")
                                                        : name_of(entry);
     const char *english = entry == SHELL_TILE_GAMES      ? "Games"
+                          : entry == SHELL_TILE_STORE    ? "Store"
                           : entry == SHELL_TILE_SETTINGS ? "Settings"
                                                          : list[entry].english;
     int a = match_one(local, typed), b = match_one(english, typed);
@@ -494,7 +499,7 @@ static int match(int entry, const char *typed)
 
 static void model_search(model_t *s)
 {
-    int items[SHELL_APPS_MAX + 2], n = 0;
+    int items[SHELL_APPS_MAX + 3], n = 0;
     for (int p = 0; p < s->m.n; p++) {
         items[n++] = s->m.row[p];
         if (s->m.row[p] == SHELL_TILE_GAMES)
@@ -605,7 +610,7 @@ static void random_steps(const char *language)
     lang = language;
     listed = 0;
     start(&sh, 0);
-    model_t s = {.screen = SHELL_HOME, .held = "#settings"};
+    model_t s = {.screen = SHELL_HOME, .held = "#store"};
     model_rows(&s.m);
     int failures = test_failures, under[3] = {0}, found = 0;
     for (int i = 0; i < 20000 && test_failures == failures; i++) {
@@ -647,8 +652,8 @@ static void random_steps(const char *language)
                     s.group = true;
                     s.place = 0;
                     hold(&s);
-                } else if (entry == SHELL_TILE_SETTINGS) {
-                    CHECK_EQ(sh.screen, SHELL_SETTINGS);
+                } else if (entry == SHELL_TILE_STORE || entry == SHELL_TILE_SETTINGS) {
+                    CHECK_EQ(sh.screen, entry == SHELL_TILE_STORE ? SHELL_STORE : SHELL_SETTINGS);
                     press(&sh, OS_KEY_ESC);
                 } else {
                     CHECK_EQ(shell_open(&sh), entry);
@@ -690,8 +695,8 @@ static void random_steps(const char *language)
                     s.group = true;
                     s.place = 0;
                     hold(&s);
-                } else if (entry == SHELL_TILE_SETTINGS) {
-                    CHECK_EQ(sh.screen, SHELL_SETTINGS);
+                } else if (entry == SHELL_TILE_STORE || entry == SHELL_TILE_SETTINGS) {
+                    CHECK_EQ(sh.screen, entry == SHELL_TILE_STORE ? SHELL_STORE : SHELL_SETTINGS);
                     press(&sh, OS_KEY_ESC);
                     s.screen = SHELL_LAUNCHER;
                     model_show(&s, entry);
