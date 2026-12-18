@@ -2,6 +2,15 @@
 
 What changed, for people who use SumiOS. Version numbers are explained in [docs/versioning.md](docs/versioning.md).
 
+## 0.1.0-alpha.5 (2026-12-18)
+
+Two fixes for Level and Games. Install from Settings, Update on 0.1.0-alpha.3 or later to keep your apps and settings.
+
+### Fixed
+
+- Level now waits for the sensor so it shows a reading when it opens.
+- Games scrolls smoothly while covers load from the microSD card.
+
 ## 0.1.0-alpha.4 (2026-12-18)
 
 Apps from the microSD card, a Games screen with covers, and a portal to the device from a browser. Coming from 0.1.0-alpha.3, Settings, Update installs this version from the card or over Wi-Fi, and your settings and apps stay.
