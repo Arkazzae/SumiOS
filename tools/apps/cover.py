@@ -139,3 +139,10 @@ def blob(data):
     small_cover = small(pixels)
     return (struct.pack(f"<{COLOURS}H", *palette) + bytes(picture) +
             struct.pack(f"<{len(small_cover)}H", *small_cover))
+
+
+if __name__ == "__main__":
+    import sys
+    # For the tests of the screens: python3 tools/apps/cover.py cover.png out
+    with open(sys.argv[1], "rb") as source, open(sys.argv[2], "wb") as out:
+        out.write(blob(source.read()))

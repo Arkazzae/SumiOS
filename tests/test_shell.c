@@ -31,7 +31,7 @@ static void app(int i, const char *language, shell_app_t *out)
 
 static link_t link;
 static live_play_t playing;
-static shell_config_t config = {app, 11, "0.1.0", &link, true, &playing};
+static shell_config_t config = {app, 11, "0.1.0", &link, true, &playing, NULL, NULL};
 static const shell_settings_t set_up = {"en", 7, 5, 1, 0, true, true, true, true, true, 0};
 static const ui_dialog_t missing = {"Not here yet", "Later.", {"Close", "OK"}, 1, false};
 

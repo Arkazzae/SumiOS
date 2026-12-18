@@ -211,4 +211,22 @@ void launcher_start(shell_t *sh);
 void list_apps(shell_t *sh);
 void choose_entry(shell_t *sh, int entry);
 void launcher_key(shell_t *sh, os_key_t key, int64_t now);
+/* The row of tiles. The Games screen is drawn by draw_games. */
 void draw_launcher(const shell_t *sh, gfx_surface_t *s, int64_t at);
+/* The places of the row that shows, the Games screen's included, and what is at each. */
+int row_count(const shell_t *sh);
+int row_entry(const shell_t *sh, int place);
+/* Keeps the id of what the row selects. */
+void hold(shell_t *sh);
+/* From the Games screen back to its tile. */
+void leave_games(shell_t *sh);
+
+/* games.c: the Games screen, while sh->group is set. Its places are those of the row. */
+enum { GAMES_NONE = -2 }; /* In sh->cover_of: nothing asked of the caller yet. */
+/* The row moves to show the selected place whole, or is there at once for a negative `now`. */
+void games_follow(shell_t *sh, int64_t now);
+void games_key(shell_t *sh, os_key_t key, int64_t now);
+/* Asks the caller for the cover and the time of the chosen game, when it has changed. */
+void games_load(shell_t *sh);
+void draw_games(shell_t *sh, gfx_surface_t *s, gfx_scene_t *scene, int64_t at);
+bool games_settled(const shell_t *sh, int64_t at);

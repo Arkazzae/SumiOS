@@ -6,6 +6,7 @@
 #include "gfx/font.h"
 #include "gfx/number.h"
 #include "shell/cities.h"
+#include "shell/shell.h"
 #include "test.h"
 #include "text.h"
 #include "ui/theme.h"
@@ -46,6 +47,7 @@ static const struct {
     {TEXT_COUNTRY, TEXT, NONE},
     {TEXT_SETTINGS, TITLE, NONE},
     {TEXT_GAMES, TILE, NONE},
+    {TEXT_PLAY, TEXT, NONE}, /* In test_games. */
     {TEXT_WIFI, MAIN, CHOSEN},
     {TEXT_BLUETOOTH, MAIN, CHOSEN},
     {TEXT_BRIGHTNESS, FOUND, PERCENT},
@@ -532,6 +534,19 @@ static void test_store(const char *l)
     CHECK(dialog_lines(text_in(l, TEXT_FILE_MISMATCH), text_in(l, TEXT_FILE_MISMATCH_BODY)) <= 3);
 }
 
+/* The Games screen, in components/ui/src/games.c: the word on the button and the time played
+ * beside it, as long as it gets. */
+static void test_games(const char *l)
+{
+    char line[64];
+    fits(l, text_in(l, TEXT_PLAY), UI_FONT_VALUE_STRONG, 32);
+    fits(l, text_in(l, TEXT_GAMES), &gfx_font_inter_12_500, 150);
+    fits(l, text_in(l, TEXT_STORE), &gfx_font_inter_12_500, 53);
+    fits(l, shell_played_text(l, line, sizeof line, 9999 * 3600 + 59 * 60), &gfx_font_inter_12_500,
+         144);
+    CHECK(!shell_played_text(l, line, sizeof line, 0));
+}
+
 /* The big word has every glyph in its own font. */
 static void test_hello(const char *l)
 {
@@ -602,6 +617,7 @@ static void test_fit(void)
               country[1] <= 'Z');
         test_dialogs(language);
         test_store(language);
+        test_games(language);
         test_hello(language);
         test_world(language);
     }

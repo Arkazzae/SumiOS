@@ -179,6 +179,10 @@ void shell_card(shell_t *sh, const char id[LIVE_ID], const os_card_t *card, int6
 
 void shell_forget(shell_t *sh, const char id[LIVE_ID])
 {
+    /* A cover may lie in that flash, so the chosen one is asked for again. The others are asked
+     * for on every frame. */
+    sh->cover_of = GAMES_NONE;
+    sh->cover = NULL;
     for (int i = 0; i < SHELL_CARDS; i++) {
         if (used(&sh->cards[i]) && sh->cards[i].picture && !memcmp(sh->cards[i].id, id, LIVE_ID)) {
             sh->cards[i].picture = NULL;
@@ -459,6 +463,8 @@ size_t shell_wants(const shell_t *sh)
 {
     if (sh->over >= 0)
         return sh->strip != THING_NONE ? THUMB_PIXELS + SHELL_PICTURE : 0;
+    if (sh->screen == SHELL_LAUNCHER && sh->group)
+        return SHELL_COVER_BYTES / 2;
     return sh->screen == SHELL_HOME && sh->thing_count ? 2 * SHELL_PICTURE + SHELL_EDGE : 0;
 }
 
@@ -467,6 +473,7 @@ void shell_lend(shell_t *sh, uint16_t *pixels, size_t size)
     sh->lent = pixels;
     sh->lent_size = pixels ? size : 0;
     memset(sh->shown_thing, THING_NONE, sizeof sh->shown_thing);
+    sh->cover_of = GAMES_NONE;
     redraw(sh);
 }
 
@@ -738,6 +745,7 @@ void shell_button(shell_t *sh, int64_t now)
 void shell_over(shell_t *sh, int app)
 {
     sh->over = (int16_t)app;
+    sh->cover_of = GAMES_NONE; /* A game that closes was played longer. */
     sh->strip = THING_NONE;
     sh->controls = false;
     memset(sh->shown_thing, THING_NONE, sizeof sh->shown_thing);

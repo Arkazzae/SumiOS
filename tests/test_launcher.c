@@ -29,7 +29,7 @@ static void app(int i, const char *language, shell_app_t *out)
 }
 
 static link_t link;
-static shell_config_t config = {app, 0, "0.1.0", &link, true, NULL};
+static shell_config_t config = {app, 0, "0.1.0", &link, true, NULL, NULL, NULL};
 static uint8_t layer[GFX_STRIDE_WHITE4(GFX_W) * GFX_H];
 static uint32_t seed = 1;
 
@@ -139,9 +139,9 @@ static int compare(const void *pa, const void *pb)
 
 typedef struct {
     int sorted[SHELL_APPS_MAX];
-    int row[SHELL_APPS_MAX + 2], n; /* The main row. */
-    int games[SHELL_APPS_MAX], g;   /* The games of the tile, none without it. */
-    int tile;                       /* The place of the tile in the row. */
+    int row[SHELL_APPS_MAX + 2], n;   /* The main row. */
+    int games[SHELL_APPS_MAX + 1], g; /* The games of the tile, none without it, then Store. */
+    int tile;                         /* The place of the tile in the row. */
 } rows_t;
 
 static void model_rows(rows_t *m)
@@ -165,6 +165,7 @@ static void model_rows(rows_t *m)
     }
     m->row[m->n++] = SHELL_TILE_STORE;
     m->row[m->n++] = SHELL_TILE_SETTINGS;
+    m->games[m->g] = SHELL_TILE_STORE;
 }
 
 static const char *id_of(int entry)
@@ -314,19 +315,27 @@ static void games(void)
         CHECK_EQ(shell_open(&sh), -1);
         CHECK(sh.group);
         CHECK_EQ(place(&sh), 0);
-        /* The group's row ends at both sides. */
+        /* The group's row ends at both sides, with Store last. */
         press(&sh, OS_KEY_LEFT);
         CHECK_EQ(place(&sh), 0);
         for (int i = 0; i < g + 2; i++) {
-            press(&sh, OS_KEY_ENTER);
-            CHECK_EQ(shell_open(&sh), m.games[place(&sh)]);
+            if (i < g) {
+                press(&sh, OS_KEY_ENTER);
+                CHECK_EQ(shell_open(&sh), m.games[place(&sh)]);
+            }
             key(&sh, OS_KEY_RIGHT, i ? OS_REPEAT : OS_PRESS);
         }
-        CHECK_EQ(place(&sh), g - 1);
-        /* No clock at the top, so nothing to draw once it rests. */
+        CHECK_EQ(place(&sh), g);
+        press(&sh, OS_KEY_ENTER);
+        CHECK_EQ(sh.screen, SHELL_STORE);
+        press(&sh, OS_KEY_ESC);
+        CHECK_EQ(sh.screen, SHELL_LAUNCHER);
+        CHECK(sh.group);
+        CHECK_EQ(place(&sh), g);
+        /* The clock at the top, so the next frame is at the next minute. */
         shell_time(&sh, 0, 0);
         draw(&sh, 5000 * MS);
-        CHECK_EQ(shell_due(&sh), INT64_MAX);
+        CHECK_EQ(shell_due(&sh), MINUTE);
         press(&sh, OS_KEY_ESC);
         CHECK(!sh.group);
         CHECK_EQ(place(&sh), 2);
@@ -457,7 +466,7 @@ typedef struct {
 
 static const int *view(const model_t *s, int *n)
 {
-    *n = s->group ? s->m.g : s->m.n;
+    *n = s->group ? s->m.g + 1 : s->m.n;
     return s->group ? s->m.games : s->m.row;
 }
 
@@ -642,7 +651,7 @@ static void random_steps(const char *language)
                 int step = rnd(2) ? 1 : -1;
                 key(&sh, step > 0 ? OS_KEY_RIGHT : OS_KEY_LEFT, rnd(2) ? OS_REPEAT : OS_PRESS);
                 int p = s.place + step;
-                if (n >= 5 || (p >= 0 && p < n))
+                if ((n >= 5 && !s.group) || (p >= 0 && p < n))
                     s.place = (p + n) % n;
                 hold(&s);
             } else if (what < 15) {
@@ -653,6 +662,7 @@ static void random_steps(const char *language)
                     s.place = 0;
                     hold(&s);
                 } else if (entry == SHELL_TILE_STORE || entry == SHELL_TILE_SETTINGS) {
+                    /* Store in the group comes back to the group. */
                     CHECK_EQ(sh.screen, entry == SHELL_TILE_STORE ? SHELL_STORE : SHELL_SETTINGS);
                     press(&sh, OS_KEY_ESC);
                 } else {
