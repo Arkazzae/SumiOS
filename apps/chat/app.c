@@ -19,12 +19,18 @@ typedef struct {
     char data[HISTORY];
 } record_t;
 
+/* size includes the terminator of the last string. An empty file has a hash,
+ * while an absent one is represented by two zeros. */
+typedef struct {
+    uint32_t size, hash;
+} stamp_t;
+
 typedef struct {
     record_t record;
     unsigned used, count;
     const char *items[MESSAGES];
     bool dirty, damaged;
-    uint32_t saved;
+    stamp_t saved, staged;
 } thread_t;
 
 typedef struct {
@@ -85,39 +91,104 @@ static bool index_messages(thread_t *t)
     return t->count && !(t->count % 2);
 }
 
+static uint32_t fingerprint(uint32_t hash, const void *bytes, size_t n)
+{
+    const uint8_t *p = bytes;
+    while (n--)
+        hash = (hash ^ *p++) * 16777619u;
+    return hash;
+}
+
+static bool present(stamp_t stamp)
+{
+    return stamp.size || stamp.hash;
+}
+
+/* Save a fingerprint even for a malformed record so it can still be deleted by
+ * confirmation. Never read or remove a directory or an oversized foreign file. */
+static bool inspect(const char *path, record_t *record, stamp_t *stamp)
+{
+    *stamp = (stamp_t){0};
+    os_entry_t entry;
+    if (!os_look(path, &entry))
+        return os_error() == OS_NOT_FOUND;
+    if (entry.folder || entry.size > sizeof(record_t))
+        return false;
+    os_file_t *f = os_open(path, OS_READ);
+    if (!f)
+        return false;
+    uint32_t hash = 2166136261u;
+    size_t at = 0;
+    while (at < entry.size) {
+        uint8_t buffer[512];
+        size_t n = entry.size - at;
+        if (!record && n > sizeof buffer)
+            n = sizeof buffer;
+        void *bytes = record ? (uint8_t *)record + at : buffer;
+        if (os_read(f, bytes, n) != n)
+            break;
+        hash = fingerprint(hash, bytes, n);
+        at += n;
+    }
+    if (!os_close(f) || at != entry.size)
+        return false;
+    *stamp = (stamp_t){entry.size, hash};
+    return true;
+}
+
+static bool unchanged(const char *path, stamp_t expected)
+{
+    stamp_t current;
+    return inspect(path, NULL, &current) && current.size == expected.size &&
+           current.hash == expected.hash;
+}
+
+static bool promote(thread_t *t, const char *path, const char *temp)
+{
+    if (!os_rename(temp, path))
+        return false;
+    t->saved = t->staged;
+    t->staged = (stamp_t){0};
+    return true;
+}
+
 static void restore(const chat_t *c, thread_t *t, unsigned index)
 {
     char path[24], temp[24];
     paths(c, index, path, temp);
-    os_entry_t entry;
-    if (!os_look(path, &entry)) {
-        if (os_error() != OS_NOT_FOUND || !os_look(temp, &entry))
-            return;
-        if (!os_rename(temp, path)) {
-            t->damaged = true;
+    if (!inspect(path, &t->record, &t->saved)) {
+        t->damaged = os_error() != OS_NO_CARD;
+        return;
+    }
+    /* A second file next to a committed record has unknown ownership. Leave
+     * it alone. Its presence will block changes until the conflict is resolved. */
+    if (!present(t->saved) && !inspect(temp, &t->record, &t->staged)) {
+        t->damaged = true;
+        return;
+    }
+    if (!present(t->saved) && !present(t->staged))
+        return;
+    size_t size = present(t->saved) ? t->saved.size : t->staged.size;
+    if (size > offsetof(record_t, data) && !memcmp(t->record.magic, "SC01", 4)) {
+        t->used = size - offsetof(record_t, data);
+        if (index_messages(t)) {
+            if (present(t->staged))
+                promote(t, path, temp);
             return;
         }
     }
-    size_t header = offsetof(record_t, data);
-    if (!entry.folder && entry.size > header && entry.size <= sizeof(record_t)) {
-        os_file_t *f = os_open(path, OS_READ);
-        if (f) {
-            t->used = entry.size - header;
-            size_t n = os_read(f, &t->record, entry.size);
-            if (os_close(f) && n == entry.size && !memcmp(t->record.magic, "SC01", 4) &&
-                index_messages(t)) {
-                t->saved = t->record.sequence;
-                return;
-            }
-        }
-    }
-    memset(t, 0, sizeof *t);
+    t->count = 0;
+    t->record.sequence = 0;
+    t->record.year = 0;
     t->damaged = true;
 }
 
-static bool remove_file(const char *path)
+static bool erase(const char *path, stamp_t *stamp)
 {
-    return os_remove(path) || os_error() == OS_NOT_FOUND;
+    if (present(*stamp) && !os_remove(path))
+        return false;
+    *stamp = (stamp_t){0};
+    return true;
 }
 
 static bool write_thread(const chat_t *c, thread_t *t, unsigned index)
@@ -126,28 +197,28 @@ static bool write_thread(const chat_t *c, thread_t *t, unsigned index)
     paths(c, index, path, temp);
     if (!os_make_folder("/chat") && os_error() != OS_EXISTS)
         return false;
-    /* A card might have been inserted or exchanged since the app opened. */
-    os_file_t *old = os_open(path, OS_READ);
-    if (old) {
-        uint32_t header[3];
-        size_t got = os_read(old, header, sizeof header);
-        if (!os_close(old) || got != sizeof header || memcmp(header, "SC01", 4) ||
-            !t->saved || header[1] != t->saved || header[2] != t->record.profile)
-            return false;
-    } else if (os_error() != OS_NOT_FOUND)
+    if (!unchanged(path, t->saved) || !unchanged(temp, t->staged))
+        return false;
+    /* After an interrupted rename this may still be the only saved copy. */
+    if (!present(t->saved) && present(t->staged) && !promote(t, path, temp))
         return false;
     os_file_t *f = os_open(temp, OS_WRITE);
     if (!f)
         return false;
-    bool ok = os_write(f, &t->record, offsetof(record_t, data) + t->used);
+    size_t n = offsetof(record_t, data) + t->used;
+    bool ok = os_write(f, &t->record, n);
+    t->staged = (stamp_t){0};
     if (!os_close(f) || !ok) {
-        os_remove(temp);
+        /* Only clean up a partial write matching our own bytes. */
+        stamp_t partial;
+        if (inspect(temp, NULL, &partial) && partial.size <= n &&
+            partial.hash == fingerprint(2166136261u, &t->record, partial.size))
+            erase(temp, &partial);
         return false;
     }
-    if (!remove_file(path) || !os_rename(temp, path))
-        return false;
-    t->saved = t->record.sequence;
-    return true;
+    t->staged = (stamp_t){n, fingerprint(2166136261u, &t->record, n)};
+    return unchanged(temp, t->staged) && unchanged(path, t->saved) &&
+           erase(path, &t->saved) && promote(t, path, temp);
 }
 
 static void sort_threads(chat_t *c)
@@ -384,7 +455,9 @@ static void list_key(chat_t *c, unsigned code)
             return;
         char path[24], temp[24];
         paths(c, i, path, temp);
-        if (!remove_file(temp) || !remove_file(path)) {
+        thread_t *t = &c->threads[i];
+        if (!unchanged(path, t->saved) || !unchanged(temp, t->staged) ||
+            !erase(temp, &t->staged) || !erase(path, &t->saved)) {
             c->notice = TEXT_ERROR;
             return;
         }

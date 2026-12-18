@@ -173,6 +173,124 @@ static void limits(void)
     stage_close();
 }
 
+static void expect_file(const char *path, const void *data, size_t n)
+{
+    size_t size;
+    const void *bytes = stage_file_bytes(path, &size);
+    CHECK(bytes && size == n && !memcmp(data, bytes, n));
+}
+
+static void delete_first(void)
+{
+    press(OS_KEY_TAB);
+    press(OS_KEY_DELETE);
+    press(OS_KEY_ENTER);
+}
+
+static void exchanged_card(void)
+{
+    static const char path[] = "/chat/4-1.dat", temp[] = "/chat/4-1.new";
+    stage_forget();
+    stage_chat("reply", OS_CHAT_DONE);
+    CHECK(os_remove(path));
+    CHECK(os_remove("/chat/4-2.dat"));
+    CHECK(os_remove("/chat/4-3.dat"));
+    stage_open(&app_chat);
+    stage_type("question\n");
+    size_t size;
+    const void *bytes = stage_file_bytes(path, &size);
+    char original[64], other[64];
+    if (!bytes || size < 2 || size > sizeof original) {
+        CHECK(false);
+        return;
+    }
+    memcpy(original, bytes, size);
+    memcpy(other, bytes, size);
+    other[size - 2] = 'X'; /* Same header, same byte count, different text. */
+    stage_bytes(path, other, size);
+    stage_type("save\n");
+    expect_file(path, other, size);
+    size_t unused;
+    CHECK(!stage_file_bytes(temp, &unused));
+    stage_bytes(path, original, size);
+    press(OS_KEY_TAB);
+    press(OS_KEY_DELETE);
+    stage_bytes(path, other, size);
+    press(OS_KEY_ENTER);
+    expect_file(path, other, size);
+    stage_close();
+
+    /* An absent file on another card must not receive the old transcript. */
+    stage_open(&app_chat);
+    CHECK(os_remove(path));
+    stage_type("new card\n");
+    CHECK(!stage_file_bytes(path, &unused));
+    stage_close();
+
+    /* A replacement card can also contain a pending recovery in a free slot. */
+    stage_open(&app_chat);
+    stage_bytes(temp, original, size);
+    stage_type("new question\n");
+    delete_first();
+    expect_file(temp, original, size);
+    CHECK(!stage_file_bytes(path, &unused));
+    stage_close();
+
+    /* A lone temporary record is recovered. A second one is a conflict. */
+    stage_open(&app_chat);
+    expect_file(path, original, size);
+    CHECK(!stage_file_bytes(temp, &unused));
+    stage_bytes(temp, other, size);
+    stage_type("retry\n");
+    delete_first();
+    expect_file(path, original, size);
+    expect_file(temp, other, size);
+    stage_close();
+    stage_open(&app_chat);
+    stage_type("still protected\n");
+    expect_file(temp, other, size);
+    CHECK(os_remove(temp));
+    stage_card_space(0);
+    stage_type("full\n");
+    expect_file(path, original, size);
+    CHECK(!stage_file_bytes(temp, &unused));
+    stage_card_space(32);
+    stage_type("retry\n");
+    CHECK(stage_file_bytes(path, &unused) && unused > size);
+    delete_first();
+    CHECK(!stage_file_bytes(path, &unused));
+    stage_close();
+
+    /* Even an unreadable record must match the one the user saw. */
+    stage_file(path, "broken");
+    stage_open(&app_chat);
+    stage_file(path, "edited");
+    delete_first();
+    expect_file(path, "edited", 6);
+    stage_file(path, "broken");
+    press(OS_KEY_DELETE);
+    press(OS_KEY_ENTER);
+    CHECK(!stage_file_bytes(path, &unused));
+    stage_close();
+    stage_file(temp, "partial");
+    stage_open(&app_chat);
+    stage_file(temp, "changed");
+    delete_first();
+    expect_file(temp, "changed", 7);
+    stage_file(temp, "partial");
+    press(OS_KEY_DELETE);
+    press(OS_KEY_ENTER);
+    CHECK(!stage_file_bytes(temp, &unused));
+    stage_close();
+
+    char huge[8192] = {0};
+    stage_bytes(path, huge, sizeof huge);
+    stage_open(&app_chat);
+    delete_first();
+    expect_file(path, huge, sizeof huge);
+    stage_close();
+}
+
 int main(void)
 {
     conversation();
@@ -186,5 +304,6 @@ int main(void)
     stage_type("Only Ollama\n");
     CHECK_EQ(stage_chat_sent(NULL), 3);
     stage_close();
+    exchanged_card();
     TEST_END();
 }
