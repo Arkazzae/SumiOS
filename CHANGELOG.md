@@ -21,6 +21,16 @@ Radio, a calendar, a reader, a home screen that shows what runs, and updates wit
 - The radio takes half as much of the processor, and loud stereo songs distort less.
 - Dialogs, the strip and the volume bar take less time to draw over an app.
 
+### Not tried on a device yet
+
+So far these have run only in the tests on a computer:
+
+- joining a Wi-Fi network, and with it the radio's stations and updates over Wi-Fi;
+- pairing over Bluetooth;
+- the sound of the radio's new decoder, which was compared with the old one by numbers, not by ear.
+
+If one of them fails for you, please [open an issue](https://github.com/Arkazzae/SumiOS/issues).
+
 ## 0.1.0-alpha.2 (2026-12-17)
 
 Polish, a first start, Wi-Fi and Bluetooth, and four more apps. Wi-Fi and Bluetooth are new and not yet tried with many networks and phones, so tell us what does not work.
