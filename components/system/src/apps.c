@@ -2,6 +2,7 @@
 
 #include <stdio.h>
 #include <string.h>
+#include <strings.h>
 #include <sys/lock.h>
 
 #include "sumios/app.h"
@@ -204,6 +205,12 @@ void apps_start(void)
 void apps_folder(const char *path)
 {
     root = path;
+}
+
+bool apps_holds(const char *path)
+{
+    size_t n = strlen(root);
+    return !strncasecmp(root, path, n) && (!path[n] || path[n] == '/');
 }
 
 const catalog_t *apps_catalog(void)

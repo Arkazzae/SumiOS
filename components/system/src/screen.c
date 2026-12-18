@@ -977,6 +977,13 @@ static void run(void *config)
     }
 }
 
+/* An app put on the card from the portal shows up without waiting for the next look. */
+static void portal_changed(const char *path)
+{
+    if (apps_holds(path))
+        screen_card();
+}
+
 void screen_start(const shell_config_t *config)
 {
     static StaticQueue_t queue;
@@ -988,7 +995,8 @@ void screen_start(const shell_config_t *config)
                                  .wake = keyboard_wake,
                                  .card_enter = files_portal_enter,
                                  .card_leave = files_portal_leave,
-                                 .card_hold = files_portal_hold});
+                                 .card_hold = files_portal_hold,
+                                 .card_changed = portal_changed});
     table_start();
     xTaskCreatePinnedToCore(run, "screen", STACK, (void *)config, PRIORITY, &task, CORE);
 }

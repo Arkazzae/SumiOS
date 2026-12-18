@@ -20,6 +20,8 @@ typedef struct {
     void (*card_leave)(void);
     /* Keeps the card mounted between the portal's requests while it is on. */
     void (*card_hold)(bool on);
+    /* What lies at `path` on the card was written, removed or moved, and the lock is let go. */
+    void (*card_changed)(const char *path);
 } portal_port_t;
 
 /* As link_portal_t in shell/link.h, which the system copies it into. */

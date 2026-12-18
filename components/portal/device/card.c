@@ -536,6 +536,7 @@ esp_err_t web_put(httpd_req_t *req, const char *q, size_t qs)
     }
     if (done) {
         ESP_LOGI(TAG, "wrote %s, %u bytes", path, (unsigned)req->content_len);
+        portal_port.card_changed(path);
         return answer_entry(req, path, &info);
     }
     if (left && r == FR_OK)
@@ -567,6 +568,7 @@ esp_err_t web_delete(httpd_req_t *req, const char *q, size_t qs)
     if (r != FR_OK)
         return failed(req, r);
     ESP_LOGI(TAG, "deleted %s", path);
+    portal_port.card_changed(path);
     return http_json(req, "200 OK", "{}", 2);
 }
 
@@ -630,5 +632,7 @@ esp_err_t web_move(httpd_req_t *req, const char *q, size_t qs)
     if (r != FR_OK)
         return failed(req, r);
     ESP_LOGI(TAG, "moved %s to %s", from, to);
+    portal_port.card_changed(from);
+    portal_port.card_changed(to);
     return answer_entry(req, to, &info);
 }

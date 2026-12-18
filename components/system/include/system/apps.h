@@ -15,6 +15,10 @@ void apps_start(void);
 /* The folder of apps on the card, "/apps" unless a test chooses its own. Kept, not copied. */
 void apps_folder(const char *path);
 
+/* Whether `path` on the card is the folder or lies in it, with letter case ignored as the card
+ * does. */
+bool apps_holds(const char *path);
+
 const catalog_t *apps_catalog(void);
 const library_t *apps_library(void);
 
