@@ -72,8 +72,9 @@ enum {
     ROW_WITHOUT,
     ROW_CITY,
     ROW_PORTAL_SWITCH,
+    ROW_PORTAL_USB,
     ROW_PORTAL_SHOW, /* The address and the code. */
-    ROW_PORTAL_WHY,  /* Why it turned itself off. */
+    ROW_PORTAL_WHY,  /* A note or a reason it turned itself off. */
 };
 
 /* Editors over a page. */

@@ -109,6 +109,7 @@ text_t portal_why(const link_portal_t *p)
         [LINK_PORTAL_WIFI_OFF] = TEXT_WIFI_IS_OFF,
         [LINK_PORTAL_NO_MEMORY] = TEXT_PORTAL_NO_MEMORY,
         [LINK_PORTAL_NOT_STARTED] = TEXT_PORTAL_NOT_STARTED,
+        [LINK_PORTAL_USB_DISCONNECTED] = TEXT_PORTAL_USB_DISCONNECTED,
     };
     return (text_t)(p->why < sizeof WHY / sizeof *WHY ? WHY[p->why] : TEXT_PORTAL_NOT_STARTED);
 }
@@ -310,9 +311,29 @@ static bool device_item(const shell_t *sh, int i, item_t *it)
 /* The switch, then the address and the code while it is on, or why it turned itself off. */
 static bool portal_item(const shell_t *sh, int i, item_t *it)
 {
-    const link_portal_t *p = &sh->config->link->portal;
-    if (i == 0)
-        return switch_row(it, ROW_PORTAL_SWITCH, say(sh, TEXT_PORTAL), portal_on(sh->config->link));
+    const link_t *link = sh->config->link;
+    const link_portal_t *p = &link->portal;
+    bool on = portal_on(link);
+    if (link->portal_usb_available) {
+        if (i < 2) {
+            bool usb = i == 1;
+            const char *label = say(sh, usb ? TEXT_PORTAL_USB : TEXT_PORTAL_WIFI);
+            if (on && usb != p->usb) {
+                /* Switch off the active transport before starting another. */
+                fill(it, KIND_VALUE, ROW_PORTAL_WHY, 0, label);
+                it->row.value = say(sh, TEXT_PORTAL_INACTIVE);
+                return true;
+            }
+            return switch_row(it, usb ? ROW_PORTAL_USB : ROW_PORTAL_SWITCH, label, on);
+        }
+        if (i == 2 && p->state == LINK_PORTAL_OFF) {
+            fill(it, KIND_VALUE, ROW_PORTAL_WHY, 0, say(sh, TEXT_PORTAL_USB_CONSOLE));
+            return true;
+        }
+        i--;
+    } else if (i == 0) {
+        return switch_row(it, ROW_PORTAL_SWITCH, say(sh, TEXT_PORTAL), on);
+    }
     if (i > 1 || p->state == LINK_PORTAL_OFF)
         return false;
     if (p->state == LINK_PORTAL_FAILED) {
@@ -620,9 +641,10 @@ static void act(shell_t *sh, const item_t *it, int64_t now)
         ask(sh, LINK_TEST_VERSIONS);
         break;
     case ROW_PORTAL_SWITCH:
+    case ROW_PORTAL_USB:
         /* Turned on, it shows at once what a browser needs. */
         sh->ask_on = !portal_on(link);
-        ask(sh, LINK_PORTAL);
+        ask(sh, it->what == ROW_PORTAL_USB ? LINK_PORTAL_USB : LINK_PORTAL);
         if (sh->ask_on)
             open_editor(sh, EDIT_PORTAL, now);
         break;

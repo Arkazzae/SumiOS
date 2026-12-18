@@ -17,7 +17,14 @@
 #include "portal/path.h"
 #include "portal/request.h"
 #include "portal/web.h"
+#ifdef SUMIOS_USB_PORTAL
+#include <stdatomic.h>
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
+#include "portal/transport.h"
 
+static atomic_bool usb_listening;
+#endif
 
 enum {
     HOST_MAX = 64,
@@ -121,6 +128,10 @@ static portal_method_t method_of(int m)
 /* The one place of the Host check: the address, or the mDNS name held now. */
 bool http_host_ok(const char *host, size_t size)
 {
+#ifdef SUMIOS_USB_PORTAL
+    if (portal_over_usb() && (!atomic_load(&usb_listening) || !portal_usb_ready()))
+        return false;
+#endif
     char name[PORTAL_HOST_MAX + 1];
     portal_host_name(name);
     return portal_host_ok_named(host, size, portal_address_now(), name);
@@ -576,6 +587,16 @@ static void closed(httpd_handle_t server, int fd)
     close(fd);
 }
 
+#ifdef SUMIOS_USB_PORTAL
+/* Runs before the server reads HTTP or upgrades a WebSocket. The listener itself
+ * is bound to the USB netif, so another interface cannot claim the same subnet. */
+static esp_err_t usb_open(httpd_handle_t server, int fd)
+{
+    (void)server;
+    return atomic_load(&usb_listening) && portal_usb_accept(fd) ? ESP_OK : ESP_FAIL;
+}
+#endif
+
 bool http_start(void)
 {
     httpd_config_t c = HTTPD_DEFAULT_CONFIG();
@@ -594,6 +615,15 @@ bool http_start(void)
     c.send_wait_timeout = 5;
     c.uri_match_fn = match;
     c.close_fn = closed;
+#ifdef SUMIOS_USB_PORTAL
+    struct ifreq iface;
+    if (portal_over_usb()) {
+        if (!portal_usb_interface(&iface))
+            return false;
+        c.if_name = &iface; /* esp_http_server sets SO_BINDTODEVICE in httpd_start. */
+        c.open_fn = usb_open;
+    }
+#endif
     if (httpd_start(&portal_server, &c) != ESP_OK) {
         portal_server = NULL;
         return false;
@@ -622,6 +652,10 @@ bool http_start(void)
                                                                        .method = methods[i],
                                                                        .handler = answer}) ==
               ESP_OK;
+#ifdef SUMIOS_USB_PORTAL
+    if (portal_over_usb())
+        atomic_store(&usb_listening, ok);
+#endif
     if (!ok)
         http_stop();
     return ok;
@@ -629,6 +663,15 @@ bool http_start(void)
 
 void http_stop(void)
 {
+#ifdef SUMIOS_USB_PORTAL
+    if (portal_over_usb()) {
+        atomic_store(&usb_listening, false);
+        /* A failed send to the HTTP control socket leaves a live server. Keep
+         * its netif and buffers until the worker has really stopped. */
+        while (portal_server && httpd_stop(portal_server) != ESP_OK)
+            vTaskDelay(pdMS_TO_TICKS(250));
+    } else
+#endif
     if (portal_server)
         httpd_stop(portal_server);
     portal_server = NULL;

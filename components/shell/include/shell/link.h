@@ -98,12 +98,14 @@ typedef enum {
     LINK_PORTAL_WIFI_OFF,    /* The switch of Wi-Fi is off. */
     LINK_PORTAL_NO_MEMORY,   /* Not enough memory to start. */
     LINK_PORTAL_NOT_STARTED, /* The server did not start. */
+    LINK_PORTAL_USB_DISCONNECTED,
 } link_portal_why_t;
 
 enum { LINK_HOST_MAX = 15 }; /* Bytes of the mDNS name the portal holds, such as sumi-2.local. */
 
 typedef struct {
     uint8_t state, why; /* link_portal_state_t, and link_portal_why_t while LINK_PORTAL_FAILED. */
+    bool usb;           /* Portal over USB instead of Wi-Fi. */
     uint32_t address;   /* IPv4, a << 24 | b << 16 | c << 8 | d, while on. */
     char code[7];       /* The six digits to pair a browser, while on. */
     char host[LINK_HOST_MAX + 1]; /* The name it answers to on the network, or empty. */
@@ -204,6 +206,7 @@ typedef struct {
     int32_t flash_free; /* KB left for apps. */
     int32_t card_free;  /* KB free on the memory card, LINK_NO_CARD without one. */
     link_update_t update;
+    bool portal_usb_available; /* Offered only by builds with USB Ethernet. */
     link_portal_t portal;
     link_store_t store;
 } link_t;
@@ -228,6 +231,7 @@ typedef enum {
     LINK_UPDATE_STOP,
     LINK_TEST_VERSIONS, /* The switch, to `on`. */
     LINK_PORTAL,        /* The switch of the web portal, to `on`. */
+    LINK_PORTAL_USB,    /* The USB switch of the same portal. */
     LINK_STORE_LOOK,    /* Opens the store, or reads the list again. */
     LINK_STORE_PAGE,    /* Read the requested page. */
     LINK_STORE_INSTALL, /* App `app` of the list, or its update. */

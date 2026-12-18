@@ -4,7 +4,9 @@ The portal shows the device in a browser on the same home network: its screen, l
 
 It has not been tried on a device with Wi-Fi yet. Tell us what you find.
 
-## Turning it on
+The optional [USB Portal](portal-usb.md) uses a direct cable connection. It is experimental and disabled in regular builds.
+
+## Turning it on over Wi-Fi
 
 Settings › Portal. The device joins a known Wi-Fi network and shows a 6-digit code and two addresses:
 

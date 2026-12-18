@@ -12,6 +12,9 @@
 #include "freertos/task.h"
 #include "esp_random.h"
 #include "lwip/sockets.h"
+#ifdef SUMIOS_USB_PORTAL
+#include "portal/transport.h"
+#endif
 
 enum {
     STACK = 3072, /* Bytes. Reading a packet takes about one kilobyte of it. */
@@ -62,7 +65,7 @@ static void send_from(responder_t *r, uint32_t address)
 
 /* The group is joined on any interface rather than at the station's address. lwIP keeps a
  * membership under the address it was joined at, so after DHCP gives another one it could no
- * longer be left; the station is the only interface that takes part in IGMP. */
+ * longer be left. USB has a fixed address and must never join on the Wi-Fi station. */
 static int open_socket(uint32_t address)
 {
     int s = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
@@ -77,6 +80,17 @@ static int open_socket(uint32_t address)
         .imr_multiaddr.s_addr = htonl(PORTAL_MDNS_GROUP),
         .imr_interface.s_addr = htonl(INADDR_ANY),
     };
+#ifdef SUMIOS_USB_PORTAL
+    if (portal_over_usb()) {
+        struct ifreq iface;
+        if (!portal_usb_interface(&iface) ||
+            setsockopt(s, SOL_SOCKET, SO_BINDTODEVICE, &iface, sizeof iface) < 0) {
+            close(s);
+            return -1;
+        }
+        group.imr_interface.s_addr = htonl(address);
+    }
+#endif
     struct in_addr from = {.s_addr = htonl(address)};
     /* RFC 6762 section 11: packets go out with a TTL of 255, so that receivers can tell they came
      * from the same link. Our own multicast is not handed back. */
@@ -100,6 +114,10 @@ static void close_socket(int s)
         .imr_multiaddr.s_addr = htonl(PORTAL_MDNS_GROUP),
         .imr_interface.s_addr = htonl(INADDR_ANY),
     };
+#ifdef SUMIOS_USB_PORTAL
+    if (portal_over_usb())
+        group.imr_interface.s_addr = htonl(portal_usb_address());
+#endif
     setsockopt(s, IPPROTO_IP, IP_DROP_MEMBERSHIP, &group, sizeof group);
     close(s);
 }
@@ -156,6 +174,11 @@ static void run(void *arg)
         struct sockaddr_in from;
         socklen_t size = sizeof from;
         int n = recvfrom(r->socket, r->in, sizeof r->in, 0, (struct sockaddr *)&from, &size);
+#ifdef SUMIOS_USB_PORTAL
+        if (portal_over_usb() && n > 0 &&
+            (from.sin_family != AF_INET || !portal_usb_peer(ntohl(from.sin_addr.s_addr))))
+            continue;
+#endif
         if (n > 0 && from.sin_family == AF_INET &&
             portal_mdns_receive(&r->machine, r->in, (size_t)n, ntohl(from.sin_addr.s_addr),
                                 ntohs(from.sin_port), &r->out))

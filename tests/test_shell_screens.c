@@ -844,7 +844,9 @@ static void portal(void)
     p->state = LINK_PORTAL_STARTING;
     shell_link(&sh);
     moment("portal-starting", &sh);
-    *p = (link_portal_t){LINK_PORTAL_ON, 0, 192u << 24 | 168u << 16 | 1u << 8 | 23, "482913", ""};
+    *p = (link_portal_t){.state = LINK_PORTAL_ON,
+                         .address = 192u << 24 | 168u << 16 | 1u << 8 | 23,
+                         .code = "482913"};
     shell_link(&sh);
     moment("portal-code", &sh);
     strcpy(p->host, "sumi.local");
@@ -858,6 +860,68 @@ static void portal(void)
     press(&sh, OS_KEY_ENTER, 0);
     CHECK(shell_request(&sh, &r) && r.ask == LINK_PORTAL && r.on);
     *p = (link_portal_t){0};
+}
+
+/* An optional transport, with no change to the regular Wi-Fi screen above. */
+static void usb_portal(void)
+{
+    shell_t sh;
+    link_request_t r;
+    link_portal_t *p = &link.portal;
+    start(&sh, true);
+    link.portal_usb_available = true;
+    link.wifi.on = false;
+    press(&sh, OS_KEY_RIGHT, 0);
+    press(&sh, OS_KEY_LEFT, 0);
+    press(&sh, OS_KEY_ENTER, 0);
+    times(&sh, OS_KEY_DOWN, 9);
+    press(&sh, OS_KEY_ENTER, 0);
+    press(&sh, OS_KEY_DOWN, 0);
+    moment("portal-usb-off", &sh);
+    press(&sh, OS_KEY_ENTER, 0);
+    CHECK(shell_request(&sh, &r) && r.ask == LINK_PORTAL_USB && r.on);
+    CHECK(!shell_request(&sh, &r));
+    *p = (link_portal_t){.state = LINK_PORTAL_STARTING, .usb = true};
+    shell_link(&sh);
+    moment("portal-usb-starting", &sh);
+    p->state = LINK_PORTAL_ON;
+    p->address = 192u << 24 | 168u << 16 | 77u << 8 | 1;
+    strcpy(p->code, "048203");
+    strcpy(p->host, "sumi.local");
+    shell_link(&sh);
+    moment("portal-usb-code", &sh);
+    press(&sh, OS_KEY_ESC, 0);
+    moment("portal-usb-on", &sh);
+    press(&sh, OS_KEY_UP, 0);
+    press(&sh, OS_KEY_ENTER, 0);
+    CHECK(!shell_request(&sh, &r)); /* No Wi-Fi start while USB owns the portal. */
+    times(&sh, OS_KEY_DOWN, 2);
+    press(&sh, OS_KEY_ENTER, 0);
+    p->state = LINK_PORTAL_FAILED;
+    p->why = LINK_PORTAL_USB_DISCONNECTED;
+    shell_link(&sh);
+    moment("portal-usb-failed", &sh);
+    press(&sh, OS_KEY_ESC, 0);
+    press(&sh, OS_KEY_UP, 0);
+    press(&sh, OS_KEY_ENTER, 0);
+    CHECK(shell_request(&sh, &r) && r.ask == LINK_PORTAL_USB && r.on);
+    p->state = LINK_PORTAL_STARTING;
+    shell_link(&sh);
+    press(&sh, OS_KEY_ESC, 0);
+    press(&sh, OS_KEY_ENTER, 0);
+    CHECK(shell_request(&sh, &r) && r.ask == LINK_PORTAL_USB && !r.on);
+    *p = (link_portal_t){0};
+    shell_link(&sh);
+    press(&sh, OS_KEY_UP, 0);
+    press(&sh, OS_KEY_ENTER, 0);
+    CHECK(shell_request(&sh, &r) && r.ask == LINK_PORTAL && r.on);
+    p->state = LINK_PORTAL_STARTING;
+    shell_link(&sh);
+    press(&sh, OS_KEY_ESC, 0);
+    moment("portal-usb-wifi", &sh);
+    press(&sh, OS_KEY_DOWN, 0);
+    press(&sh, OS_KEY_ENTER, 0);
+    CHECK(!shell_request(&sh, &r)); /* Likewise while the Wi-Fi server starts. */
 }
 
 static void draw_waves(void)
@@ -1056,6 +1120,7 @@ int main(void)
         settings();
         update_page();
         portal();
+        usb_portal();
         store();
         group();
         live();

@@ -4,13 +4,23 @@
 # in the repository.
 set(web_table ${CMAKE_CURRENT_BINARY_DIR}/portal_web.c)
 
+idf_build_get_property(usb_portal SUMIOS_USB_PORTAL)
+if(usb_portal)
+    set(usb_transport portal_usb)
+endif()
+
 idf_component_register(
     SRCS "src/auth.c" "src/json.c" "src/name.c" "src/path.c" "src/request.c" "src/store.c" "src/screen.c"
          "src/mdns.c" "src/mdns_device.c"
          "device/card.c" "device/live.c" "device/portal.c" "device/server.c" ${web_table}
     INCLUDE_DIRS "include"
     PRIV_INCLUDE_DIRS "../../sdk/include"
-    PRIV_REQUIRES update esp_http_server esp_netif esp_timer fatfs lwip mbedtls nvs_flash radio)
+    PRIV_REQUIRES update esp_http_server esp_netif esp_timer fatfs lwip mbedtls nvs_flash radio
+                  ${usb_transport})
+
+if(usb_portal)
+    target_compile_definitions(${COMPONENT_LIB} PUBLIC SUMIOS_USB_PORTAL=1)
+endif()
 
 # A file added to web/ shows on the next configure, a change to one at once.
 file(GLOB_RECURSE web_files CONFIGURE_DEPENDS ${CMAKE_CURRENT_LIST_DIR}/web/*)

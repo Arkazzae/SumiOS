@@ -339,7 +339,7 @@ void draw_editor(const shell_t *sh, gfx_surface_t *s)
     case EDIT_PORTAL: {
         const link_portal_t *p = &link->portal;
         char address[23], host[LINK_HOST_MAX + 8];
-        ui_portal_t v = {.status = bar, .title = say(sh, TEXT_PORTAL)};
+        ui_portal_t v = {.status = bar, .title = say(sh, p->usb ? TEXT_PORTAL_USB : TEXT_PORTAL)};
         if (p->state == LINK_PORTAL_ON) {
             v.code = code_text(code, (uint32_t)atoi(p->code));
             /* The name first, when it is held: it is easier to type than the address. */
@@ -349,14 +349,14 @@ void draw_editor(const shell_t *sh, gfx_surface_t *s)
                 v.addresses[i++] = host;
             }
             v.addresses[i] = portal_address(p, address);
-            v.note = say(sh, TEXT_PORTAL_HOME);
+            v.note = say(sh, p->usb ? TEXT_PORTAL_USB_RETURN : TEXT_PORTAL_HOME);
         } else if (p->state == LINK_PORTAL_FAILED) {
             v.line = say(sh, portal_why(p));
             v.note = say(sh, TEXT_ESC_TO_LIST);
             v.alert = true;
         } else {
-            v.line = say(sh, TEXT_PORTAL_STARTING);
-            v.note = say(sh, TEXT_PORTAL_HOME);
+            v.line = say(sh, p->usb ? TEXT_PORTAL_USB_WAIT : TEXT_PORTAL_STARTING);
+            v.note = say(sh, p->usb ? TEXT_PORTAL_USB_RETURN : TEXT_PORTAL_HOME);
         }
         ui_portal(s, &v);
         break;
