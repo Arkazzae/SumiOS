@@ -297,6 +297,80 @@ static void icon_style(int style)
     CHECK_EQ(s.dirty_x1, GFX_W);
 }
 
+static void store_pages(void)
+{
+    shell_t sh;
+    link_request_t r;
+    static link_app_t page[LINK_APPS_MAX];
+    for (int i = 0; i < LINK_APPS_MAX; i++) {
+        snprintf(page[i].id, sizeof page[i].id, "app%02d", i);
+        snprintf(page[i].name, sizeof page[i].name, "App %02d", i);
+    }
+    start(&sh);
+    press(&sh, OS_KEY_ENTER, 0);
+    press(&sh, OS_KEY_LEFT, 0);
+    press(&sh, OS_KEY_LEFT, 0);
+    drain(&sh);
+    press(&sh, OS_KEY_ENTER, 0);
+    CHECK_EQ(asked(&sh, NULL), LINK_STORE_LOOK);
+    link.store = (link_store_t){.state = LINK_STORE_READY,
+                                .apps = page,
+                                .token = 41,
+                                .count = LINK_APPS_MAX,
+                                .total = 257};
+    shell_link(&sh);
+    press(&sh, OS_KEY_LEFT, 0);
+    CHECK(asked(&sh, NULL) < 0);
+    press(&sh, OS_KEY_RIGHT, 0);
+    CHECK_EQ(asked(&sh, &r), LINK_STORE_PAGE);
+    CHECK_EQ(r.store.page, 1);
+    CHECK_EQ(r.store.token, 41);
+    link.store.page = 1;
+    link.store.token++;
+    shell_link(&sh);
+    CHECK_EQ(sh.store_row, 1);
+    press(&sh, OS_KEY_ENTER, 0);
+    press(&sh, OS_KEY_ESC, 0);
+    CHECK_EQ(sh.store_row, 1);
+    press(&sh, OS_KEY_UP, 0);
+    press(&sh, OS_KEY_ENTER, 0);
+    CHECK_EQ(asked(&sh, &r), LINK_STORE_PAGE);
+    CHECK_EQ(r.store.page, 0);
+    link.store.page = 0;
+    link.store.token++;
+    shell_link(&sh);
+    CHECK_EQ(sh.store_row, LINK_APPS_MAX - 1);
+    press(&sh, OS_KEY_DOWN, 0);
+    press(&sh, OS_KEY_ENTER, 0);
+    CHECK_EQ(asked(&sh, &r), LINK_STORE_PAGE);
+    CHECK_EQ(r.store.page, 1);
+    link.store.page = 16;
+    link.store.count = 1;
+    link.store.token++;
+    shell_link(&sh);
+    CHECK_EQ(sh.store_row, 1);
+    press(&sh, OS_KEY_RIGHT, 0);
+    CHECK(asked(&sh, NULL) < 0);
+    press(&sh, OS_KEY_ENTER, 0);
+    press(&sh, OS_KEY_ENTER, 0);
+    CHECK_EQ(asked(&sh, &r), LINK_STORE_INSTALL);
+    CHECK_EQ(r.app, 0);
+    CHECK_EQ(r.store.token, 44);
+    /* Even a same-sized replacement must cancel the old confirmation. */
+    page[0].state = LINK_APP_INSTALLED;
+    link.store.token++;
+    shell_link(&sh);
+    press(&sh, OS_KEY_ENTER, 0);
+    press(&sh, OS_KEY_RIGHT, 0);
+    press(&sh, OS_KEY_ENTER, 0);
+    CHECK(sh.dialog_open);
+    link.store.token++;
+    shell_link(&sh);
+    CHECK(!sh.dialog_open);
+    CHECK(asked(&sh, NULL) < 0);
+    link.store = (link_store_t){0};
+}
+
 static void opens(void)
 {
     shell_t sh;
@@ -2012,6 +2086,7 @@ int main(void)
     icon_style(SHELL_ICONS_DARK);
     icon_style(SHELL_ICONS_LIGHT);
     opens();
+    store_pages();
     empty_store();
     searches();
     typos();

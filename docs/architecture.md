@@ -109,6 +109,10 @@ RAM is the scarcest thing on this device: 512 KB, with no way to add more. With 
 
 **Budgets.** Every component has a limit for RAM and flash, kept in one file. For RAM the largest free block counts as well as the total, because Wi-Fi and Bluetooth need a large one to start. A build that exceeds one fails, and every change shows what it added or saved.
 
+**Store pages.** The device streams up to 4 MiB of index data per request and counts valid offers with a 32-bit counter. Skipped entries use the same validation as the selected page without an extra offer buffer. A page holds at most 16 offers. A Portal request for one id keeps a single offer from the official index and rejects duplicate matches. A new list gets a new token so an old install or removal cannot target the same row of a different list.
+
+On ESP32-S3 each offer uses 864 bytes including its icon, plus 32 bytes for card state. A full window uses 14,336 bytes and a Portal selection 896 bytes. The worker uses another 800 bytes for parsing. These sizes exclude the task stack, allocator overhead and network buffers. The store releases the previous window before requesting the next and tries to shrink the final partial page after parsing.
+
 **System screens are cheap.** They are black and white, so they need 4 bits per pixel instead of 16. Together with the transfer buffers that is 29 KB, against 94 KB with an app in front. The store and system updates are system screens, so the memory is free exactly when a secure connection needs it.
 
 **Memory during playback and drawing.** The system reserves the buffers that drawing, input and sound mixing need before those operations start. Opening an app or starting a stream can still require new allocations.

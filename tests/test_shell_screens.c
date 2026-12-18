@@ -706,6 +706,7 @@ static void store(void)
     paint(LINK_APP_NEW, "");
     press(&sh, OS_KEY_ENTER, 0);
     CHECK_EQ(asks(&sh, &r), LINK_STORE_LOOK);
+    store_says(&sh, LINK_STORE_READY);
     times(&sh, OS_KEY_DOWN, 7);
     static const struct {
         uint8_t why;

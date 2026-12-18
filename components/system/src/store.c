@@ -26,7 +26,7 @@
 #define URL_SIZE (sizeof SOURCE + LINK_APP_FILE_MAX)
 
 /* A download needs 6 KB of stack. The list and what a job needs are taken from the heap. */
-enum { STACK = 8192, PRIORITY = 3, CORE = 0, ONLINE_MS = 20000, INDEX_MAX = 256 * 1024 };
+enum { STACK = 8192, PRIORITY = 3, CORE = 0, ONLINE_MS = 20000 };
 enum { JOB_LOOK, JOB_INSTALL, JOB_REMOVE };
 
 static const char TAG[] = "store";
@@ -47,7 +47,12 @@ typedef union {
 
 static portMUX_TYPE lock = portMUX_INITIALIZER_UNLOCKED;
 static link_store_t facts; /* Under the lock, with `version`. */
-static uint32_t version, copied;
+static uint32_t version, copied, generation;
+typedef struct {
+    uint32_t page;
+    char id[16]; /* One offer for the portal, or empty for a whole page. */
+} query_t;
+static query_t requested;
 static volatile bool busy, stop, installing;
 
 /* Only the screen task changes these while no job runs. A job writes the list before it is
@@ -162,18 +167,33 @@ static void compare(int count)
 static void look(work_t *w)
 {
     wait_for_update();
-    /* Nothing shows the list meanwhile. It is as long as the last index. */
-    link_app_t *longer = heap_caps_realloc(list, LINK_APPS_MAX * sizeof *list, MALLOC_CAP_INTERNAL);
-    list = longer ? longer : list;
-    if (!online() || !longer) {
+    taskENTER_CRITICAL(&lock);
+    query_t query = requested;
+    taskEXIT_CRITICAL(&lock);
+    if (stop)
+        return;
+    /* The old page is no longer visible. Drop it before allocating a larger window. */
+    heap_caps_free(list);
+    int limit = query.id[0] ? 1 : LINK_APPS_MAX;
+    size_t per_offer = sizeof *list + sizeof *cards;
+    list = heap_caps_malloc(limit * per_offer, MALLOC_CAP_INTERNAL);
+    if (!list) {
+        set(LINK_STORE_UNREACHABLE, 0);
+        return;
+    }
+    if (!online()) {
         wifi_release();
         set(stop ? LINK_STORE_CLOSED : LINK_STORE_OFFLINE, 0);
         return;
     }
     set(LINK_STORE_CHECKING, 0);
     listing_reader_t *r = &w->reader;
-    listing_start(r, list, LINK_APPS_MAX, settings_current()->language, SUMIOS_API);
-    download_result_t d = download(INDEX, INDEX_MAX, 20, feed, r);
+    const char *language = settings_current()->language;
+    if (query.id[0])
+        listing_select(r, list, query.id, language, SUMIOS_API);
+    else
+        listing_page(r, list, limit, query.page * LINK_APPS_MAX, language, SUMIOS_API);
+    download_result_t d = download(INDEX, LISTING_BYTES_MAX, 120, feed, r);
     wifi_release();
     int count = d == DOWNLOAD_DONE ? listing_end(r) : -1;
     ESP_LOGI(TAG, "index: %d, %d apps", d, count);
@@ -181,20 +201,27 @@ static void look(work_t *w)
         set(stop ? LINK_STORE_CLOSED : LINK_STORE_UNREACHABLE, 0);
         return;
     }
-    size_t bytes = (count ? count : 1) * (sizeof *list + sizeof *cards);
-    link_app_t *shorter = heap_caps_realloc(list, bytes, MALLOC_CAP_INTERNAL);
-    if (!shorter && bytes > LINK_APPS_MAX * sizeof *list) {
-        set(LINK_STORE_UNREACHABLE, 0);
-        return;
+    if (!count) {
+        heap_caps_free(list);
+        list = NULL;
+    } else {
+        if (count < limit) {
+            link_app_t *shorter = heap_caps_realloc(list, count * per_offer, MALLOC_CAP_INTERNAL);
+            if (shorter)
+                list = shorter;
+        }
+        compare(count);
     }
-    list = shorter ? shorter : list;
-    compare(count);
     files_rest();
     taskENTER_CRITICAL(&lock);
     if (stop || closing) {
         taskEXIT_CRITICAL(&lock);
         return;
     }
+    if (!++generation)
+        generation++;
+    facts.token = generation;
+    facts.total = r->total;
     facts.apps = list;
     facts.count = (uint8_t)count;
     facts.state = LINK_STORE_READY;
@@ -390,6 +417,8 @@ static void work(void *job)
     ESP_LOGI(TAG, "%u bytes of stack never used", (unsigned)uxTaskGetStackHighWaterMark(NULL));
     /* After a close, the list goes with the job. A close after this finds the job gone. */
     taskENTER_CRITICAL(&lock);
+    if (closing)
+        facts = (link_store_t){.state = LINK_STORE_CLOSED};
     link_app_t *dropped = closing ? list : NULL;
     list = closing ? NULL : list;
     closing = false;
@@ -430,49 +459,84 @@ bool store_facts(link_store_t *out)
     return fresh;
 }
 
-void store_look(void)
+void store_peek(link_store_t *out)
 {
     taskENTER_CRITICAL(&lock);
-    closing = false;
-    facts = (link_store_t){.state = LINK_STORE_CONNECTING};
-    publish();
-    if (busy || indexing || changed_card.id[0] || kept >= 0 || removing[0]) {
-        again = true;
-        stop = true;
-    } else if (!begin(JOB_LOOK)) {
-        set(LINK_STORE_UNREACHABLE, 0);
-    }
+    *out = facts;
+    taskEXIT_CRITICAL(&lock);
 }
 
-static void change(int app, int job)
+static bool request(query_t query)
 {
-    if (!list || busy || indexing || app < 0 || app >= facts.count) {
-        set(LINK_STORE_FAILED, LINK_STORE_STOPPED);
-        return;
-    }
+    taskENTER_CRITICAL(&lock);
+    requested = query;
+    closing = false;
+    facts = (link_store_t){.state = LINK_STORE_CONNECTING, .page = query.page};
+    bool defer = busy || indexing || changed_card.id[0] || kept >= 0 || removing[0];
+    again = defer;
+    if (defer)
+        stop = true;
+    publish();
+    if (defer || begin(JOB_LOOK))
+        return true;
+    set(LINK_STORE_UNREACHABLE, 0);
+    return false;
+}
+
+bool store_page(uint32_t page)
+{
+    return page <= LISTING_BYTES_MAX / LINK_APPS_MAX && request((query_t){.page = page});
+}
+
+void store_look(void)
+{
+    store_page(0);
+}
+
+bool store_select(const char *id)
+{
+    query_t query = {0};
+    if (!id || !*id || strnlen(id, sizeof query.id) >= sizeof query.id ||
+        id[strspn(id, "abcdefghijklmnopqrstuvwxyz0123456789-")])
+        return false;
+    strcpy(query.id, id);
+    return request(query);
+}
+
+static bool change(int app, int job, uint32_t token)
+{
+    /* A delayed request belongs to exactly one window. Never reuse its array index. */
+    if (busy || indexing || !token || facts.token != token || !list || app < 0 ||
+        app >= facts.count || store_writing())
+        return false;
     const link_app_t *a = &list[app];
     if (a->card_foreign || a->card_error) {
         set(LINK_STORE_FAILED, a->card_foreign ? LINK_STORE_CARD_FOREIGN : LINK_STORE_CARD_ERROR);
-        return;
+        return false;
     }
+    if (a->state != LINK_APP_UPDATE &&
+        a->state != (job == JOB_REMOVE ? LINK_APP_INSTALLED : LINK_APP_NEW))
+        return false;
     selected = app;
-    if (job == JOB_REMOVE && !a->card) {
-        memcpy(removing, a->id, sizeof removing);
-        return;
-    }
     taskENTER_CRITICAL(&lock);
     facts.app = (uint8_t)app;
     facts.done = 0;
     facts.why = 0;
     facts.state = job == JOB_REMOVE ? LINK_STORE_WRITING : LINK_STORE_DOWNLOADING;
     publish();
-    if (!begin(job))
-        set(LINK_STORE_FAILED, LINK_STORE_STOPPED);
+    if (job == JOB_REMOVE && !a->card) {
+        memcpy(removing, a->id, sizeof removing);
+        return true;
+    }
+    if (begin(job))
+        return true;
+    set(LINK_STORE_FAILED, LINK_STORE_STOPPED);
+    return false;
 }
 
-void store_install(int app)
+bool store_install(int app, uint32_t token)
 {
-    change(app, JOB_INSTALL);
+    return change(app, JOB_INSTALL, token);
 }
 
 void store_stop(void)
@@ -480,9 +544,9 @@ void store_stop(void)
     stop = true;
 }
 
-void store_remove(int app)
+bool store_remove(int app, uint32_t token)
 {
-    change(app, JOB_REMOVE);
+    return change(app, JOB_REMOVE, token);
 }
 
 /* The shell has let go of the list already. A job that runs lets it go as it ends. */
@@ -520,6 +584,8 @@ bool store_settle(bool *refresh)
         if (i >= 0)
             catalog_forget(c, i);
         removing[0] = 0;
+        if (list && !again)
+            set(i >= 0 ? LINK_STORE_DONE : LINK_STORE_FAILED, i >= 0 ? 0 : LINK_STORE_STOPPED);
     }
     if (changed && list && !again) {
         link_app_t *a = &list[selected];
@@ -554,10 +620,8 @@ bool store_settle(bool *refresh)
         changed_card.id[0] = 0;
         *refresh = changed = true;
     }
-    if (again && !indexing && !changed) {
-        again = false;
-        store_look();
-    }
+    if (again && !indexing && !changed)
+        request(requested);
     return changed;
 }
 

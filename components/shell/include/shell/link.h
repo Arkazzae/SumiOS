@@ -110,7 +110,7 @@ typedef struct {
 } link_portal_t;
 
 enum {
-    LINK_APPS_MAX = 32,      /* In the list of the store. */
+    LINK_APPS_MAX = 16,      /* One page of the store. */
     LINK_APP_ICON_MAX = 512, /* Bytes of a packed icon, as tools/apps/publish.py allows. */
     LINK_APP_FILE_MAX = 95,
     LINK_APP_SUMMARY_MAX = 127,
@@ -171,10 +171,12 @@ typedef struct {
     uint8_t state, why; /* link_store_state_t, and link_store_why_t while LINK_STORE_FAILED. */
     uint8_t app;        /* What an install is about, a place in `apps`. */
     uint8_t count;
+    uint32_t page, total;   /* Zero-based page, valid offers in the entire source. */
+    uint32_t token;         /* Identifies the offer list an action was chosen from. */
     uint32_t done;          /* Bytes downloaded of it. */
     uint32_t need_kb;       /* Room it needs, */
     uint32_t most_kb;       /* and the most there is in one piece. */
-    const link_app_t *apps; /* From LINK_STORE_READY until the store closes. */
+    const link_app_t *apps; /* Until the next look, page change or close. */
 } link_store_t;
 
 typedef struct {
@@ -227,11 +229,16 @@ typedef enum {
     LINK_TEST_VERSIONS, /* The switch, to `on`. */
     LINK_PORTAL,        /* The switch of the web portal, to `on`. */
     LINK_STORE_LOOK,    /* Opens the store, or reads the list again. */
+    LINK_STORE_PAGE,    /* Read the requested page. */
     LINK_STORE_INSTALL, /* App `app` of the list, or its update. */
     LINK_STORE_STOP,
     LINK_STORE_REMOVE, /* App `app`. Its saved values stay. */
     LINK_STORE_CLOSE,  /* The list is let go. */
 } link_ask_t;
+
+typedef struct {
+    uint32_t token, page;
+} link_store_request_t;
 
 typedef struct {
     link_ask_t ask;
@@ -240,5 +247,8 @@ typedef struct {
     uint8_t device; /* A place in `devices`. */
     uint8_t app;    /* A place in the list of the store. */
     char password[LINK_PASSWORD_MAX + 1];
-    int64_t utc; /* Seconds since 1970. */
+    union {
+        int64_t utc; /* Seconds since 1970. */
+        link_store_request_t store;
+    };
 } link_request_t;

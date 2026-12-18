@@ -198,22 +198,20 @@ void link_ask(link_t *link, link_request_t *r)
         link->store = (link_store_t){.state = LINK_STORE_CONNECTING};
         store_look();
         break;
+    case LINK_STORE_PAGE:
+        if (link->store.token == r->store.token && store_page(r->store.page))
+            store_peek(&link->store);
+        break;
     case LINK_STORE_INSTALL:
-        link->store.state = LINK_STORE_DOWNLOADING;
-        link->store.app = r->app;
-        link->store.done = 0;
-        store_install(r->app);
+        store_install(r->app, r->store.token);
+        store_peek(&link->store);
         break;
     case LINK_STORE_STOP:
         store_stop();
         break;
     case LINK_STORE_REMOVE:
-        if (r->app < link->store.count && link->store.apps[r->app].card) {
-            link->store.state = LINK_STORE_WRITING;
-            link->store.app = r->app;
-            link->store.done = 0;
-        }
-        store_remove(r->app);
+        store_remove(r->app, r->store.token);
+        store_peek(&link->store);
         break;
     case LINK_STORE_CLOSE:
         link->store = (link_store_t){0};

@@ -103,7 +103,10 @@ typedef struct {
     bool on;
     link_name_t name;
     uint8_t device, app;
-    int64_t utc;
+    union {
+        int64_t utc;
+        link_store_request_t store;
+    };
 } shell_asked_t;
 
 /* What the shell asks of the list that plays and of the sound, through shell_told. */
@@ -202,6 +205,8 @@ typedef struct {
     uint8_t store_view, store_app, store_button, store_row;
     uint8_t store_order[LINK_APPS_MAX], store_rows;
     uint8_t store_all, store_done;
+    link_store_request_t store;
+    bool store_back;
 
     char typed[SHELL_TYPED_MAX + 1];
     uint8_t typed_len;

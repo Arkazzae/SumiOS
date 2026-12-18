@@ -34,8 +34,16 @@ void ask(shell_t *sh, link_ask_t what)
 {
     if (sh->asked_count == SHELL_ASKED_MAX)
         return;
-    sh->asked[sh->asked_count++] = (shell_asked_t){(uint8_t)what, sh->ask_on,    sh->network,
-                                                   sh->device,    sh->store_app, sh->ask_utc};
+    shell_asked_t *q = &sh->asked[sh->asked_count++];
+    *q = (shell_asked_t){.ask = (uint8_t)what,
+                         .on = sh->ask_on,
+                         .name = sh->network,
+                         .device = sh->device,
+                         .app = sh->store_app};
+    if (what == LINK_CLOCK)
+        q->utc = sh->ask_utc;
+    else
+        q->store = sh->store;
 }
 
 void change(shell_t *sh)
@@ -336,8 +344,11 @@ bool shell_request(shell_t *sh, link_request_t *out)
                             .on = sh->asked[0].on,
                             .name = sh->asked[0].name,
                             .device = sh->asked[0].device,
-                            .app = sh->asked[0].app,
-                            .utc = sh->asked[0].utc};
+                            .app = sh->asked[0].app};
+    if (out->ask == LINK_CLOCK)
+        out->utc = sh->asked[0].utc;
+    else
+        out->store = sh->asked[0].store;
     if (out->ask == LINK_JOIN)
         memcpy(out->password, sh->field, sizeof out->password);
     memmove(sh->asked, sh->asked + 1, --sh->asked_count * sizeof *sh->asked);

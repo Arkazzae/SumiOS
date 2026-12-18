@@ -232,8 +232,10 @@ GitHub checks every push and pull request without ESP-IDF: the index is exactly 
 
 ### The store
 
-Store is the tile before Settings. It needs Wi-Fi, and says so with a way to Settings when Wi-Fi is off. It reads the official index as it downloads, keeping up to 32 offers and choosing the newest version this system runs. The launcher has a separate limit of 200 apps across flash and the card. Updates come first, then what is not installed, then what is, each by name. With two updates or more, Update all installs them one after the other.
+Store is the tile before Settings. It needs Wi-Fi and offers a shortcut to Settings when Wi-Fi is off. Each page shows up to 16 valid offers from the official index, in source order before sorting. On that page updates come first, then new apps, then installed apps, each group by name. The launcher can show 200 installed apps across flash and the card.
 
+- Use Left and Right on the list, or choose Previous page or Next page. The title shows the page number and page count. Each page change reads the index again. Esc from an app returns to its row.
+- The store chooses the newest version this system can run. When two or more updates are available, the batch action updates just the current page.
 - An app opens to a page with Install, Update and Remove, or Open and Remove. An app whose every version needs a newer system offers to update the system instead.
 - With a microSD card in place, the store puts new packages in `/apps`. It reads the temporary file back, checks its header, CRC and SHA-256 against the offer, then publishes it as `sumi-<id>-<crc>.app`. The store waits for the launcher to list it before offering Open. Removing the card during the download stops the operation.
 - Without a card, open the store again to install a new package in flash. A card entry that has never been copied to flash does not prevent this. Downloads to flash use free pages and keep the first word until the whole file and its hash have been checked. If there is no room in a row the store says how many KB it needs and how many are free.

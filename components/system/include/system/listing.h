@@ -12,15 +12,19 @@
 #include "system/catalog.h"
 #include "update/json.h"
 
-enum { LISTING_FORMAT = 1 };
+enum { LISTING_FORMAT = 1, LISTING_BYTES_MAX = 4 * 1024 * 1024 };
 
 /* Reads the index into `apps`. For each app it keeps the first version, newest first, whose
  * interface this system runs, or else the first one. An app or a version that is broken or too
- * long for its field is left out, and so are apps past `max`. */
+ * long for its field is left out. Count valid offers across the whole file, but decode
+ * icons and keep offers only for one window or a single requested id. */
 typedef struct {
     json_t json;
     link_app_t *apps;
     uint8_t count, max;
+    uint32_t skip, total, bytes;
+    const char *wanted; /* A single id instead of a page, or NULL. */
+    bool active, valid_id, has_name, matches, duplicate;
     const char *language;
     uint16_t api; /* The newest interface this system runs. The oldest is 1. */
     bool format;  /* The index said its format, and it is this one. */
@@ -39,6 +43,15 @@ typedef struct {
 
 void listing_start(listing_reader_t *r, link_app_t *apps, int max, const char *language,
                    unsigned api);
+
+/* Skip this many valid offers, then keep up to max. total includes both sides of the page. */
+void listing_page(listing_reader_t *r, link_app_t *apps, int max, uint32_t skip,
+                  const char *language, unsigned api);
+
+/* Keep at most one offer. The caller keeps id alive through listing_end.
+ * Repeated valid offers of the requested id make the selection ambiguous and fail. */
+void listing_select(listing_reader_t *r, link_app_t *app, const char *id,
+                    const char *language, unsigned api);
 
 /* As download_piece_t: false once the reader has stopped. */
 bool listing_feed(void *reader, const uint8_t *bytes, size_t size);

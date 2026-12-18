@@ -10,18 +10,22 @@
 #include "shell/link.h"
 
 /* Copies the facts if they changed since the last call, and says whether they did. The list they
- * point to stays until the next store_close. */
+ * point to stays until a new page or selection is requested or the store closes. */
 bool store_facts(link_store_t *out);
+/* Another reader on the screen task, without consuming change notifications. */
+void store_peek(link_store_t *out);
 
 /* Reads the index. Wi-Fi must be on in Settings. */
 void store_look(void);
+bool store_page(uint32_t page);
+bool store_select(const char *id);
 
 /* Installs or updates app `app` of the list. */
-void store_install(int app);
+bool store_install(int app, uint32_t token);
 void store_stop(void);
 
 /* Removes an app from its original medium. Its saved values stay. */
-void store_remove(int app);
+bool store_remove(int app, uint32_t token);
 
 /* Stops what runs and lets the list go. */
 void store_close(void);

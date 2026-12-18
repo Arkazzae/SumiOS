@@ -56,16 +56,38 @@ static bool all_row(const shell_t *sh)
     return updates(sh) >= 2;
 }
 
-static int rows(const shell_t *sh)
+enum { UPDATE_PAGE = -1, PREVIOUS = -2, NEXT = -3 };
+
+static bool previous(const shell_t *sh)
 {
-    return sh->store_rows + all_row(sh);
+    return sh->store_rows && facts(sh)->page > 0;
 }
 
-/* The app of a row, or -1 for "Update all". */
+static bool next(const shell_t *sh)
+{
+    const link_store_t *st = facts(sh);
+    return sh->store_rows && st->page * LINK_APPS_MAX + st->count < st->total;
+}
+
+static int rows(const shell_t *sh)
+{
+    return sh->store_rows + all_row(sh) + previous(sh) + next(sh);
+}
+
+/* An offer index, or the action of a row outside the sorted offers. */
 static int row_app(const shell_t *sh, int row)
 {
-    bool all = all_row(sh);
-    return all && !row ? -1 : sh->store_order[row - all];
+    if (previous(sh)) {
+        if (!row)
+            return PREVIOUS;
+        row--;
+    }
+    if (all_row(sh)) {
+        if (!row)
+            return UPDATE_PAGE;
+        row--;
+    }
+    return row < sh->store_rows ? sh->store_order[row] : NEXT;
 }
 
 static int app_row(const shell_t *sh, int app)
@@ -116,8 +138,10 @@ void open_store(shell_t *sh)
     sh->store_view = VIEW_LIST;
     sh->store_app = sh->store_row = sh->store_all = 0;
     ui_spring_rest(&sh->scroll, 0);
+    sh->store = (link_store_request_t){0};
+    sh->store_rows = 0;
+    sh->store_back = false;
     ask(sh, LINK_STORE_LOOK);
-    sort(sh);
 }
 
 void close_store(shell_t *sh)
@@ -250,8 +274,10 @@ void store_link(shell_t *sh)
 {
     /* The selected app stays selected as the list sorts again. */
     const link_store_t *st = facts(sh);
-    bool same = st->apps && st->count == sh->store_rows && sh->store_rows;
+    bool same = st->apps && st->token == sh->store.token && st->count == sh->store_rows &&
+                sh->store_rows;
     int app = same ? row_app(sh, sh->store_row) : -1;
+    sh->store = (link_store_request_t){st->token, st->page};
     sort(sh);
     /* Never confirm a removal against a changed list. */
     if (!same && sh->asking == ASK_REMOVE) {
@@ -259,11 +285,18 @@ void store_link(shell_t *sh)
         sh->asking = ASK_NONE;
     }
     /* A list read again may be shorter. */
-    if (st->state < LINK_STORE_READY || sh->store_app >= sh->store_rows) {
+    if (!same || st->state < LINK_STORE_READY || sh->store_app >= sh->store_rows) {
         sh->store_view = VIEW_LIST;
         sh->store_app = sh->store_all = 0;
     }
-    if (sh->store_view == VIEW_PROGRESS || sh->store_view == VIEW_REMOVING)
+    if (!same && st->state == LINK_STORE_READY && !sh->store_rows && st->page) {
+        /* A shorter index may have lost the requested page. Start again at the first. */
+        ask(sh, LINK_STORE_LOOK);
+    } else if (!same && sh->store_rows) {
+        int first = previous(sh), last = rows(sh) - 1 - next(sh);
+        show_row(sh, sh->store_back ? last : first, -1);
+        sh->store_back = false;
+    } else if (sh->store_view == VIEW_PROGRESS || sh->store_view == VIEW_REMOVING)
         installed(sh);
     else if (sh->store_view == VIEW_LIST && sh->store_rows)
         show_row(sh, app >= 0 ? app_row(sh, app) : sh->store_row, -1);
@@ -302,15 +335,30 @@ static void choose(shell_t *sh)
     }
 }
 
+static void turn_page(shell_t *sh, bool back)
+{
+    sh->store_back = back;
+    sh->store.page = back ? facts(sh)->page - 1 : facts(sh)->page + 1;
+    ask(sh, LINK_STORE_PAGE);
+}
+
 static void list_key(shell_t *sh, os_key_t key, int64_t now)
 {
-    if ((key.code == OS_KEY_UP || key.code == OS_KEY_DOWN) && rows(sh)) {
+    if (key.kind == OS_PRESS && key.code == OS_KEY_LEFT && previous(sh)) {
+        turn_page(sh, true);
+    } else if (key.kind == OS_PRESS && key.code == OS_KEY_RIGHT && next(sh)) {
+        turn_page(sh, false);
+    } else if ((key.code == OS_KEY_UP || key.code == OS_KEY_DOWN) && rows(sh)) {
         int to = clamp(sh->store_row + (key.code == OS_KEY_UP ? -1 : 1), 0, rows(sh) - 1);
         if (to != sh->store_row)
             show_row(sh, to, now);
     } else if (key.code == OS_KEY_ENTER && key.kind == OS_PRESS && rows(sh)) {
         int app = row_app(sh, sh->store_row);
-        if (app < 0) {
+        if (app == PREVIOUS || app == NEXT) {
+            turn_page(sh, app == PREVIOUS);
+            return;
+        }
+        if (app == UPDATE_PAGE) {
             sh->store_all = (uint8_t)updates(sh);
             sh->store_done = 0;
             next_update(sh);
@@ -334,7 +382,7 @@ void store_key(shell_t *sh, os_key_t key, int64_t now)
         else if (key.code == OS_KEY_ENTER && press && state == LINK_STORE_OFFLINE)
             settings(sh, ROW_WIFI);
         else if (key.code == OS_KEY_ENTER && press && state == LINK_STORE_UNREACHABLE)
-            ask(sh, LINK_STORE_LOOK);
+            ask(sh, sh->store.page ? LINK_STORE_PAGE : LINK_STORE_LOOK);
         return;
     }
     switch (sh->store_view) {
@@ -406,10 +454,16 @@ static void draw_list(const shell_t *sh, gfx_surface_t *s, int64_t at)
     int first = clamp((int)scroll, 0, 255), count = 0;
     for (; count < SHOWN && first + count < rows(sh); count++) {
         int app = row_app(sh, first + count);
-        if (app < 0) {
+        if (app == PREVIOUS || app == NEXT) {
+            text_t name = app == PREVIOUS ? TEXT_STORE_PREVIOUS : TEXT_STORE_NEXT;
+            shown[count] = (ui_row_t){.label = say(sh, name)};
+            continue;
+        }
+        if (app == UPDATE_PAGE) {
+            text_t name = facts(sh)->total > LINK_APPS_MAX ? TEXT_STORE_UPDATE_PAGE : TEXT_UPDATE_ALL;
             snprintf(values[count], sizeof values[count], "%d", updates(sh));
             shown[count] = (ui_row_t){.icon = &gfx_icon_install,
-                                      .label = say(sh, TEXT_UPDATE_ALL),
+                                      .label = say(sh, name),
                                       .value = values[count]};
             continue;
         }
@@ -421,7 +475,15 @@ static void draw_list(const shell_t *sh, gfx_surface_t *s, int64_t at)
         shown[count] =
             (ui_row_t){.icon = icon_of(a, &icons[count]), .label = a->name, .value = value};
     }
-    ui_list(s, &(ui_list_t){status(sh, NULL), say(sh, TEXT_STORE), shown, count,
+    const link_store_t *st = facts(sh);
+    const char *title = say(sh, TEXT_STORE);
+    char page[48];
+    if (st->total > LINK_APPS_MAX) {
+        unsigned pages = (st->total - 1) / LINK_APPS_MAX + 1;
+        snprintf(page, sizeof page, "%s  %u/%u", title, (unsigned)st->page + 1, pages);
+        title = page;
+    }
+    ui_list(s, &(ui_list_t){status(sh, NULL), title, shown, count,
                             sh->store_row - first, (ui_frac_t)((scroll - (float)first) * UI_ONE)});
 }
 

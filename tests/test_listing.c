@@ -375,10 +375,104 @@ static void cutting(void)
     }
 }
 
+/* No complete index in memory. Invalid ids and incomplete versions between valid
+ * offers must not consume a page position, even after 255 valid offers. */
+static void part(listing_reader_t *r, const char *s)
+{
+    size_t n = strlen(s);
+    for (size_t i = 0; i < n; i += 29)
+        CHECK(listing_feed(r, (const uint8_t *)s + i, n - i < 29 ? n - i : 29));
+}
+
+static int offers(listing_reader_t *r, unsigned count)
+{
+    part(r, "{\"format\":1,\"apps\":[");
+    for (unsigned i = 0; i < count; i++) {
+        char offer[384];
+        if (i)
+            part(r, ",");
+        if (!(i % 5))
+            part(r, "{\"id\":\"missing\",\"name\":\"Missing\",\"versions\":[{}]},");
+        int n = snprintf(offer, sizeof offer,
+                         "{\"name\":\"Example\",\"names\":{\"pl\":\"Przykład\"},"
+                         "\"versions\":[{\"api\":2,\"version\":\"1.0\",\"size\":132,"
+                         "\"sha256\":\"7872eb42b84d2a829dcd83919074b9c80db69af8b084b33e5f41bbc4c64a063c\","
+                         "\"file\":\"demo.app\",\"icon\":[\"QQoUggABAgMA\"]}],\"id\":\"demo%u\"}",
+                         i);
+        CHECK(n > 0 && (size_t)n < sizeof offer);
+        part(r, offer);
+        if (!(i % 7)) {
+            char *id = strstr(offer, "\"id\":\"demo");
+            CHECK(id);
+            if (id)
+                id[6] = 'D';
+            part(r, ",");
+            part(r, offer);
+        }
+    }
+    part(r, "]}");
+    return listing_end(r);
+}
+
+static void pages(void)
+{
+    const unsigned counts[] = {13, 33, 200, 257, 303};
+    listing_reader_t r;
+    for (size_t k = 0; k < sizeof counts / sizeof *counts; k++) {
+        unsigned n = counts[k];
+        for (unsigned skip = 0; skip < n; skip += LINK_APPS_MAX) {
+            unsigned size = n - skip < LINK_APPS_MAX ? n - skip : LINK_APPS_MAX;
+            listing_page(&r, apps, LINK_APPS_MAX, skip, "pl", 2);
+            CHECK_EQ(offers(&r, n), size);
+            CHECK_EQ(r.total, n);
+            for (unsigned j = 0; j < size; j++) {
+                char id[24];
+                snprintf(id, sizeof id, "demo%u", skip + j);
+                CHECK(!strcmp(apps[j].id, id));
+                CHECK(!strcmp(apps[j].name, "Przykład"));
+                CHECK_EQ(apps[j].icon_size, 9);
+            }
+        }
+        listing_page(&r, apps, LINK_APPS_MAX, n, "en", 3);
+        CHECK_EQ(offers(&r, n), 0);
+        CHECK_EQ(r.total, n);
+    }
+    listing_select(&r, apps, "demo256", "en", 3);
+    CHECK_EQ(offers(&r, 303), 1);
+    CHECK_EQ(r.total, 303);
+    CHECK(!strcmp(apps[0].id, "demo256") && apps[0].icon_size == 9);
+    listing_select(&r, apps, "missing", "en", 3);
+    CHECK_EQ(offers(&r, 303), 0);
+    listing_select(&r, apps, "fish", "en", 3);
+    char *other = strstr(index_text, "\"level\"");
+    CHECK(other);
+    if (other) {
+        memcpy(other, "\"fish\" ", 7);
+        part(&r, index_text);
+        CHECK_EQ(listing_end(&r), -1);
+        memcpy(other, "\"level\"", 7);
+    }
+
+    /* A complete document may end exactly at the byte limit. */
+    listing_start(&r, apps, LINK_APPS_MAX, "en", 3);
+    part(&r, index_text);
+    uint8_t blank[1024];
+    memset(blank, ' ', sizeof blank);
+    for (size_t left = LISTING_BYTES_MAX - index_size; left;) {
+        size_t n = left < sizeof blank ? left : sizeof blank;
+        CHECK(listing_feed(&r, blank, n));
+        left -= n;
+    }
+    CHECK_EQ(listing_end(&r), 3);
+    CHECK(!listing_feed(&r, blank, 1));
+    CHECK_EQ(listing_end(&r), -1);
+}
+
 int main(void)
 {
     load();
     reading();
+    pages();
     choosing();
     refusing();
     installing();
