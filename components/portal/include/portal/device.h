@@ -63,6 +63,8 @@ void portal_switch(bool on);
 #ifdef SUMIOS_USB_PORTAL
 /* Start the same local Portal on the USB Ethernet link only. Either switch can stop it. */
 void portal_switch_usb(bool on);
+/* Already stopping, even if the sockets and USB PHY are still being released. */
+bool portal_stopping(void);
 #endif
 
 /* Copies the facts if they changed since `out` was filled. */

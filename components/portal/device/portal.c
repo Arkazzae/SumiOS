@@ -76,6 +76,11 @@ static atomic_bool hash_broke;
 /* Fixed before the server starts, unchanged until its sockets are closed. */
 static bool via_usb, usb_cleanup;
 
+bool portal_stopping(void)
+{
+    return atomic_load(&stop_asked);
+}
+
 bool portal_over_usb(void)
 {
     return via_usb;
@@ -474,6 +479,7 @@ static void run_usb(void *unused)
         int due = portal_server ? watch_due() : -1;
         ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(due < 0 || due > 250 ? 250 : due));
     }
+    atomic_store(&stop_asked, true);
     stop(why);
     task = NULL;
     vTaskDelete(NULL);

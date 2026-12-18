@@ -1,6 +1,6 @@
 // The page's texts in Polish and English, chosen by the device's language. Polish comes first.
 
-const PL = {
+export const PL = {
   store: 'Sklep', shopAll: 'Wszystkie', shopMine: 'Moje', shopSearch: 'Szukaj aplikacji',
   shopSort: 'Sortowanie', shopSorts: ['Nazwa A–Z', 'Nazwa Z–A', 'Najmniejsze', 'Największe'],
   shopEmpty: 'Brak wyników', shopNone: 'W tym katalogu nie ma Twoich aplikacji.',
@@ -26,6 +26,13 @@ const PL = {
   shopFull: 'Biblioteka jest pełna.', shopDamaged: 'Weryfikacja pakietu nie powiodła się.',
   shopLost: 'Nie udało się sprawdzić stanu. Odśwież Sklep przed ponowieniem operacji.',
   shopRefresh: 'Odśwież Sklep', shopBack: 'Wróć', shopLibrary: 'Biblioteka',
+  shopTrusted: 'Dla tego systemu przez USB dostępna jest wersja {version} ({size}).',
+  shopUSB: 'Przeglądarka pobierze pakiet i wyśle go przez USB. Pozostaw okno Sklepu otwarte.',
+  shopFetch: 'Pobieram pakiet w przeglądarce…', shopSend: 'Przesyłam przez USB · {done} / {total}',
+  shopUnknown: 'Ten system nie rozpoznaje tej wersji pakietu. Sprawdź aktualizacje SumiOS.',
+  shopFetchError: 'Nie udało się pobrać lub zweryfikować pakietu. Sprawdź internet i odśwież Sklep.',
+  shopUSBError: 'Przerwano przesyłanie przez USB. Sprawdź kabel i odśwież Sklep.',
+  shopUSBStopped: 'Przerwano przesyłanie pakietu.',
   shopDevice: 'Cardputer nie ma dostępu do katalogu. Sprawdź Wi-Fi.',
   settings: 'Ustawienia', prefsTabs: ['Ekran i dźwięk', 'Czas i język', 'Łączność'],
   prefsLight: 'Jasność', prefsVolume: 'Głośność', prefsOff: 'Wygaszanie', prefsNever: 'Nigdy',
@@ -144,7 +151,7 @@ const PL = {
   logClosed: 'Dziennik rozłączony. Łączę ponownie.',
 }
 
-const EN = {
+export const EN = {
   store: 'Store', shopAll: 'All', shopMine: 'Mine', shopSearch: 'Search apps',
   shopSort: 'Sort by', shopSorts: ['Name A–Z', 'Name Z–A', 'Smallest', 'Largest'],
   shopEmpty: 'No matches', shopNone: 'None of your apps are in this catalogue.',
@@ -170,6 +177,13 @@ const EN = {
   shopFull: 'The library is full.', shopDamaged: 'Package verification failed.',
   shopLost: 'Could not check the status. Refresh Store before trying again.',
   shopRefresh: 'Refresh Store', shopBack: 'Back', shopLibrary: 'Library',
+  shopTrusted: 'This system offers version {version} ({size}) over USB.',
+  shopUSB: 'The browser will download the package and send it over USB. Keep Store open.',
+  shopFetch: 'Downloading package in the browser…', shopSend: 'Sending over USB · {done} / {total}',
+  shopUnknown: 'This system does not recognise this package version. Check for SumiOS updates.',
+  shopFetchError: 'Could not download or verify the package. Check your internet connection and refresh Store.',
+  shopUSBError: 'USB transfer interrupted. Check the cable and refresh Store.',
+  shopUSBStopped: 'Package transfer stopped.',
   shopDevice: 'Cardputer cannot reach the catalogue. Check Wi-Fi.',
   settings: 'Settings', prefsTabs: ['Display & sound', 'Time & language', 'Connections'],
   prefsLight: 'Brightness', prefsVolume: 'Volume', prefsOff: 'Screen timeout', prefsNever: 'Never',

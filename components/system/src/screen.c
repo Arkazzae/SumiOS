@@ -1018,6 +1018,10 @@ static portal_result_t exchange_shop(portal_store_request_t *r, int64_t now)
 {
     if (!stored.done || link.portal.state != LINK_PORTAL_ON)
         return PS_BUSY;
+#ifdef SUMIOS_USB_PORTAL
+    if (r->usb != link.portal.usb || (r->usb && portal_stopping()))
+        return PS_BUSY;
+#endif
     if (r->command == WEB_STORE_IDS) {
         if (store_writing() || store_indexing())
             return PS_BUSY;
@@ -1198,7 +1202,12 @@ static void run(void *config)
             told = false;
             retell = true;
         }
-        web_store_tick(&link.store, now, link.portal.state == LINK_PORTAL_ON);
+        bool portal_on = link.portal.state == LINK_PORTAL_ON;
+#ifdef SUMIOS_USB_PORTAL
+        if (link.portal.usb && portal_stopping())
+            portal_on = false;
+#endif
+        web_store_tick(&link.store, now, portal_on);
         serve_web(now);
         if (retell) {
             tell_portal(battery);

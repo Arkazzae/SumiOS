@@ -13,6 +13,10 @@
 #include "files.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
+#ifdef SUMIOS_USB_PORTAL
+#include "freertos/semphr.h"
+#include "store_upload.h"
+#endif
 #include "psa/crypto.h"
 #include "radio/radio.h"
 #include "sumios/app.h"
@@ -50,6 +54,9 @@ static link_store_t facts; /* Under the lock, with `version`. */
 static uint32_t version, copied, generation;
 typedef struct {
     uint32_t page;
+#ifdef SUMIOS_USB_PORTAL
+    bool usb;
+#endif
     char id[16]; /* One offer for the portal, or empty for a whole page. */
 } query_t;
 static query_t requested;
@@ -164,6 +171,59 @@ static void compare(int count)
     apps_unlock();
 }
 
+#ifdef SUMIOS_USB_PORTAL
+/* Frozen while a job runs, even if a different Store view is requested. */
+static bool usb_selection;
+
+static int local_offer(const char *id)
+{
+    for (int i = 0; i < store_usb_count(); i++) {
+        const store_usb_app_t *a = store_usb_offer(i);
+        if (strcmp(a->id, id))
+            continue;
+        memset(list, 0, sizeof *list);
+        strcpy(list->id, a->id);
+        strcpy(list->name, !strcmp(settings_current()->language, "pl") ? a->pl : a->name);
+        strcpy(list->version, a->version);
+        strcpy(list->file, a->file);
+        list->api = a->api;
+        list->size = a->size;
+        memcpy(list->sha256, a->sha256, sizeof list->sha256);
+        return 1;
+    }
+    return 0;
+}
+#endif
+
+static int offers(work_t *w, const query_t *query, int limit)
+{
+#ifdef SUMIOS_USB_PORTAL
+    if (query->usb) {
+        w->reader.total = store_usb_count();
+        return local_offer(query->id);
+    }
+#endif
+    if (!online()) {
+        wifi_release();
+        set(stop ? LINK_STORE_CLOSED : LINK_STORE_OFFLINE, 0);
+        return -1;
+    }
+    set(LINK_STORE_CHECKING, 0);
+    listing_reader_t *r = &w->reader;
+    const char *language = settings_current()->language;
+    if (query->id[0])
+        listing_select(r, list, query->id, language, SUMIOS_API);
+    else
+        listing_page(r, list, limit, query->page * LINK_APPS_MAX, language, SUMIOS_API);
+    download_result_t d = download(INDEX, LISTING_BYTES_MAX, 120, feed, r);
+    wifi_release();
+    int count = d == DOWNLOAD_DONE ? listing_end(r) : -1;
+    ESP_LOGI(TAG, "index: %d, %d apps", d, count);
+    if (count < 0)
+        set(LINK_STORE_UNREACHABLE, 0);
+    return count;
+}
+
 static void look(work_t *w)
 {
     wait_for_update();
@@ -181,24 +241,11 @@ static void look(work_t *w)
         set(LINK_STORE_UNREACHABLE, 0);
         return;
     }
-    if (!online()) {
-        wifi_release();
-        set(stop ? LINK_STORE_CLOSED : LINK_STORE_OFFLINE, 0);
+    int count = offers(w, &query, limit);
+    if (count < 0)
         return;
-    }
-    set(LINK_STORE_CHECKING, 0);
-    listing_reader_t *r = &w->reader;
-    const char *language = settings_current()->language;
-    if (query.id[0])
-        listing_select(r, list, query.id, language, SUMIOS_API);
-    else
-        listing_page(r, list, limit, query.page * LINK_APPS_MAX, language, SUMIOS_API);
-    download_result_t d = download(INDEX, LISTING_BYTES_MAX, 120, feed, r);
-    wifi_release();
-    int count = d == DOWNLOAD_DONE ? listing_end(r) : -1;
-    ESP_LOGI(TAG, "index: %d, %d apps", d, count);
-    if (count < 0 || stop) {
-        set(stop ? LINK_STORE_CLOSED : LINK_STORE_UNREACHABLE, 0);
+    if (stop) {
+        set(LINK_STORE_CLOSED, 0);
         return;
     }
     if (!count) {
@@ -221,7 +268,10 @@ static void look(work_t *w)
     if (!++generation)
         generation++;
     facts.token = generation;
-    facts.total = r->total;
+#ifdef SUMIOS_USB_PORTAL
+    usb_selection = query.usb;
+#endif
+    facts.total = w->reader.total;
     facts.apps = list;
     facts.count = (uint8_t)count;
     facts.state = LINK_STORE_READY;
@@ -287,6 +337,95 @@ static bool verify(void *arg, const void *bytes, size_t size)
     return !w->install.damaged;
 }
 
+#ifdef SUMIOS_USB_PORTAL
+/* A single bounded mail slot, owned by the worker. The caller never waits for
+ * flash, FAT or a free slot. Keep it occupied until the writer consumes it. */
+static store_upload_t *upload;
+/* A signal can arrive just after the worker leaves. Its storage stays valid,
+ * and a future worker always checks the slot again after a wake. */
+static StaticSemaphore_t signal_buffer;
+static SemaphoreHandle_t signal_ready;
+
+store_usb_result_t store_usb_piece(uint32_t token, uint32_t offset, const void *data, size_t size)
+{
+    taskENTER_CRITICAL(&lock);
+    store_usb_result_t result = STORE_USB_CONFLICT;
+    if (usb_selection && busy && installing && !stop && facts.state == LINK_STORE_DOWNLOADING &&
+        token && facts.token == token) {
+        if (upload)
+            result = store_upload_put(upload, token, offset, data, size);
+        else if (!offset && !facts.done && data && size && size <= STORE_USB_PIECE_MAX &&
+                 size <= list[selected].size)
+            result = STORE_USB_BUSY; /* Still preparing the medium. */
+    }
+    taskEXIT_CRITICAL(&lock);
+    if (result == STORE_USB_OK)
+        xSemaphoreGive(signal_ready);
+    return result;
+}
+
+static download_result_t receive(uint32_t size, download_piece_t *write, void *arg)
+{
+    store_upload_t *slot = heap_caps_malloc(sizeof *slot, MALLOC_CAP_INTERNAL);
+    if (!slot)
+        return DOWNLOAD_NO_MEMORY;
+    if (!signal_ready)
+        signal_ready = xSemaphoreCreateBinaryStatic(&signal_buffer);
+    slot->size = slot->next = 0;
+    slot->total = size;
+    taskENTER_CRITICAL(&lock);
+    slot->token = facts.token;
+    upload = slot;
+    taskEXIT_CRITICAL(&lock);
+    TickType_t last = xTaskGetTickCount();
+    uint32_t done = 0;
+    download_result_t result;
+    for (;;) {
+        TickType_t now = xTaskGetTickCount();
+        taskENTER_CRITICAL(&lock);
+        size_t n = slot->size;
+        if (stop || done == size || (!n && now - last >= pdMS_TO_TICKS(30000))) {
+            result = stop ? DOWNLOAD_STOPPED : done == size ? DOWNLOAD_DONE : DOWNLOAD_TIMEOUT;
+            upload = NULL;
+            taskEXIT_CRITICAL(&lock);
+            break;
+        }
+        taskEXIT_CRITICAL(&lock);
+        if (!n) {
+            xSemaphoreTake(signal_ready, pdMS_TO_TICKS(250));
+            continue;
+        }
+        bool ok = write(arg, slot->bytes, n);
+        taskENTER_CRITICAL(&lock);
+        if (!ok)
+            upload = NULL;
+        slot->size = 0;
+        taskEXIT_CRITICAL(&lock);
+        if (!ok) {
+            result = DOWNLOAD_STOPPED;
+            break;
+        }
+        done += n;
+        last = xTaskGetTickCount();
+    }
+    heap_caps_free(slot);
+    return result;
+}
+#endif
+
+static download_result_t transfer(work_t *w, uint32_t size, download_piece_t *write, void *arg)
+{
+#ifdef SUMIOS_USB_PORTAL
+    if (usb_selection)
+        return receive(size, write, arg);
+#endif
+    download_result_t d = DOWNLOAD_FAILED;
+    if (online())
+        d = download(w->install.url, size, 5 * 60, write, arg);
+    wifi_release();
+    return d;
+}
+
 static link_store_why_t card_job(work_t *w, int i, bool remove)
 {
     const link_app_t *app = &list[i];
@@ -306,10 +445,7 @@ static link_store_why_t card_job(work_t *w, int i, bool remove)
             return LINK_STORE_LIBRARY_FULL;
         if (!store_card_start(card, app, old))
             return LINK_STORE_CARD_ERROR;
-        download_result_t d = DOWNLOAD_FAILED;
-        if (online())
-            d = download(w->install.url, app->size, 5 * 60, card_piece, w);
-        wifi_release();
+        download_result_t d = transfer(w, app->size, card_piece, w);
         if (stop || d != DOWNLOAD_DONE || card->done != app->size) {
             store_card_cancel(card);
             if (stop)
@@ -341,6 +477,11 @@ static link_store_why_t download_app(work_t *w, int i, bool remove)
         return LINK_STORE_STOPPED;
     if (remove)
         return card_job(w, i, true);
+#ifdef SUMIOS_USB_PORTAL
+    if (usb_selection)
+        snprintf(w->install.url, URL_SIZE, "usb:%s", app->id);
+    else
+#endif
     if (strncmp(app->file, "https://", 8))
         snprintf(w->install.url, URL_SIZE, SOURCE "%s", app->file);
     else
@@ -364,10 +505,7 @@ static link_store_why_t download_app(work_t *w, int i, bool remove)
     }
     in->hash = hash;
     in->context = h;
-    download_result_t d = DOWNLOAD_FAILED;
-    if (online())
-        d = download(w->install.url, app->size, 5 * 60, piece, in);
-    wifi_release();
+    download_result_t d = transfer(w, app->size, piece, in);
     ESP_LOGI(TAG, "%s: %d after %lu bytes", w->install.url, d, (unsigned long)in->writer.done);
     uint8_t digest[32];
     size_t n;
@@ -493,9 +631,8 @@ void store_look(void)
     store_page(0);
 }
 
-bool store_select(const char *id)
+static bool select_id(query_t query, const char *id)
 {
-    query_t query = {0};
     if (!id || !*id || strnlen(id, sizeof query.id) >= sizeof query.id ||
         id[strspn(id, "abcdefghijklmnopqrstuvwxyz0123456789-")])
         return false;
@@ -503,12 +640,29 @@ bool store_select(const char *id)
     return request(query);
 }
 
+bool store_select(const char *id)
+{
+    return select_id((query_t){0}, id);
+}
+
+#ifdef SUMIOS_USB_PORTAL
+bool store_select_usb(const char *id)
+{
+    return select_id((query_t){.usb = true}, id);
+}
+#endif
+
 static bool change(int app, int job, uint32_t token)
 {
     /* A delayed request belongs to exactly one window. Never reuse its array index. */
     if (busy || indexing || !token || facts.token != token || !list || app < 0 ||
         app >= facts.count || store_writing())
         return false;
+#ifdef SUMIOS_USB_PORTAL
+    /* Every USB transfer needs a fresh selection, including retries. */
+    if (usb_selection && facts.state != LINK_STORE_READY)
+        return false;
+#endif
     const link_app_t *a = &list[app];
     if (a->card_foreign || a->card_error) {
         set(LINK_STORE_FAILED, a->card_foreign ? LINK_STORE_CARD_FOREIGN : LINK_STORE_CARD_ERROR);

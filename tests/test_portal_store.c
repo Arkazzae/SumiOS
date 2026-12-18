@@ -12,6 +12,32 @@ static link_app_t app;
 static bool working, indexing, reject;
 static uint32_t generation;
 static int installs, removes, stops;
+#ifdef SUMIOS_USB_PORTAL
+#include "../components/system/src/store_upload.h"
+static bool usb, stopped;
+static store_upload_t slot;
+static int selections;
+
+bool store_select_usb(const char *id)
+{
+    selections++;
+    if (!store_select(id))
+        return false;
+    strcpy(app.file, "store/qr/1.0.0.app");
+    app.sha256[0] = 0xab;
+    app.sha256[31] = 0x0f;
+    app.size = 2050;
+    slot = (store_upload_t){.token = generation + 1, .total = app.size};
+    stopped = false;
+    return true;
+}
+
+store_usb_result_t store_usb_piece(uint32_t token, uint32_t offset, const void *data, size_t size)
+{
+    CHECK(usb && working && token == generation && data && size <= STORE_USB_PIECE_MAX);
+    return stopped ? STORE_USB_CONFLICT : store_upload_put(&slot, token, offset, data, size);
+}
+#endif
 
 void store_peek(link_store_t *out)
 {
@@ -85,6 +111,9 @@ void store_close(void)
 void store_stop(void)
 {
     stops++;
+#ifdef SUMIOS_USB_PORTAL
+    stopped = true;
+#endif
 }
 
 static portal_store_request_t r;
@@ -95,6 +124,9 @@ static char json[2048];
 static portal_result_t exchange(const char *cmd, int session)
 {
     r = (portal_store_request_t){.session = {(uint8_t)session}};
+#ifdef SUMIOS_USB_PORTAL
+    r.usb = usb;
+#endif
     if (cmd)
         CHECK(portal_store_command(&r, cmd, strlen(cmd)));
     portal_result_t result = web_store_exchange(&shown, &r, now, local);
@@ -135,6 +167,102 @@ static void parser(void)
     r.count++;
     CHECK(!portal_store_json(json, sizeof json, &r));
 }
+
+#ifdef SUMIOS_USB_PORTAL
+static const uint8_t bytes[2049] = {0, 0xab, 0xcd, 0xff};
+
+static portal_result_t put(const char *query, size_t length, int session)
+{
+    r = (portal_store_request_t){.usb = usb, .session = {(uint8_t)session}};
+    if (!portal_store_piece(&r, query, strlen(query), bytes, length))
+        return PS_INVALID;
+    portal_result_t result = web_store_exchange(&shown, &r, now, local);
+    if (result == PS_OK)
+        CHECK(portal_store_json(json, sizeof json, &r));
+    return result;
+}
+
+static void transfer(void)
+{
+    const char *q = "id=qr&token=71&offset=0";
+    const char *bad[] = {
+        "", "id=&token=71&offset=0", "id=q/r&token=71&offset=0", "id=qr&offset=0&token=71",
+        "id=qr&token=0&offset=0", "id=qr&token=01&offset=0", "id=qr&token=71&offset=-1",
+        "id=qr&token=71&offset=0&offset=0", "id=qr&token=71&offset=4294967295",
+        "id=qr&token=4294967296&offset=0", "id=qr&token=71&offset=0&file=x",
+    };
+    for (size_t i = 0; i < sizeof bad / sizeof *bad; i++)
+        CHECK_EQ(put(bad[i], 1, 1), PS_INVALID);
+    char hidden[] = "id=q\0&token=71&offset=0";
+    CHECK(!portal_store_piece(&r, hidden, sizeof hidden - 1, bytes, 1));
+    CHECK_EQ(put(q, 0, 1), PS_INVALID);
+    CHECK_EQ(put(q, 2049, 1), PS_INVALID);
+    CHECK_EQ(exchange(NULL, 1), PS_OK);
+    CHECK(!strstr(json, "\"usb\"") && !strstr(json, "\"sha256\"") && !selections);
+    usb = true;
+    web_store_seed(70);
+    CHECK_EQ(exchange("select qr", 1), PS_OK);
+    CHECK_EQ(selections, 1);
+    ready();
+    CHECK_EQ(exchange(NULL, 1), PS_OK);
+    CHECK(strstr(json, "\"usb\":true") && strstr(json, "store/qr/1.0.0.app"));
+    CHECK(strlen(r.sha256) == 64 && !strncmp(r.sha256, "ab", 2) && !strcmp(r.sha256 + 62, "0f"));
+    CHECK_EQ(put(q, 2048, 1), PS_CONFLICT);
+    CHECK_EQ(exchange("install qr 71", 1), PS_OK);
+    usb = false;
+    CHECK_EQ(exchange(NULL, 1), PS_OK);
+    CHECK(!strcmp(r.state, "busy") && !r.offer && !r.token && !strstr(json, "\"sha256\""));
+    CHECK_EQ(put(q, 2048, 1), PS_CONFLICT);
+    usb = true;
+    CHECK_EQ(put(q, 2048, 2), PS_BUSY);
+    CHECK_EQ(put("id=qr&token=70&offset=0", 2048, 1), PS_CONFLICT);
+    CHECK_EQ(put("id=q&token=71&offset=0", 2048, 1), PS_CONFLICT);
+    CHECK_EQ(put("id=qr&token=71&offset=1", 2048, 1), PS_CONFLICT);
+    facts.token++;
+    CHECK_EQ(put(q, 2048, 1), PS_CONFLICT);
+    facts.token--;
+    slot.size = 1;
+    CHECK_EQ(put(q, 2048, 1), PS_BUSY);
+    CHECK_EQ(slot.next, 0);
+    slot.size = 0;
+    CHECK_EQ(put(q, 2048, 1), PS_OK);
+    CHECK(!strcmp(json, "{\"next\":2048}"));
+    CHECK_EQ(put(q, 2048, 1), PS_CONFLICT);
+    CHECK_EQ(slot.size, 2048);
+    CHECK(!memcmp(slot.bytes, bytes, slot.size));
+    CHECK_EQ(put("id=qr&token=71&offset=2048", 2, 1), PS_BUSY);
+    slot.size = 0;
+    CHECK_EQ(put("id=qr&token=71&offset=2048", 3, 1), PS_CONFLICT);
+    CHECK_EQ(put("id=qr&token=71&offset=2048", 2, 1), PS_OK);
+    CHECK_EQ(slot.next, 2050);
+    facts.state = LINK_STORE_DONE;
+    working = false;
+    CHECK_EQ(put(q, 1, 1), PS_CONFLICT);
+    CHECK_EQ(exchange("select qr", 1), PS_OK);
+    ready();
+    CHECK_EQ(exchange(NULL, 1), PS_OK);
+    CHECK_EQ(exchange("install qr 72", 1), PS_OK);
+    CHECK_EQ(exchange("stop 72", 1), PS_OK);
+    CHECK_EQ(put("id=qr&token=72&offset=0", 1, 1), PS_CONFLICT);
+    working = false;
+    facts.state = LINK_STORE_FAILED;
+    CHECK_EQ(exchange("select qr", 1), PS_OK);
+    ready();
+    CHECK_EQ(exchange(NULL, 1), PS_OK);
+    CHECK_EQ(exchange("install qr 73", 1), PS_OK);
+    CHECK_EQ(put("id=qr&token=73&offset=0", 1, 1), PS_OK);
+    web_store_tick(&shown, now, false);
+    CHECK(!working && !shown.apps && facts.state == LINK_STORE_CLOSED);
+    CHECK_EQ(put("id=qr&token=73&offset=1", 1, 1), PS_CONFLICT);
+    CHECK_EQ(exchange("select unknown", 1), PS_OK);
+    ready();
+    facts.count = 0;
+    CHECK_EQ(exchange(NULL, 1), PS_OK);
+    CHECK(!strcmp(r.why, "unknown") && !r.offer);
+    CHECK_EQ(exchange("install unknown 74", 1), PS_CONFLICT);
+    web_store_release(&shown);
+}
+#endif
 
 int main(void)
 {
@@ -219,5 +347,14 @@ int main(void)
     ready();
     web_store_release(&shown);
     CHECK(!shown.apps && facts.state == LINK_STORE_CLOSED);
+    const char *path = "/api/store/package";
+    portal_route_t route = portal_route(PORTAL_PUT, path, strlen(path));
+#ifdef SUMIOS_USB_PORTAL
+    CHECK(route.handler == PORTAL_STORE_PACKAGE && route.session && !route.no_origin);
+    CHECK_EQ(portal_route(PORTAL_POST, path, strlen(path)).handler, PORTAL_NO_METHOD);
+    transfer();
+#else
+    CHECK_EQ(route.handler, PORTAL_NOT_FOUND);
+#endif
     TEST_END();
 }

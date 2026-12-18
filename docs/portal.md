@@ -30,7 +30,9 @@ Open **Store** from the dock. **All** lists offers from the public SumiOS catalo
 
 Choose **Install…** or **Manage…** to ask the Cardputer to look up that offer independently. Check the version and destination before confirming the install, update or removal. With a microSD card the Store saves new packages in `/apps`. With no card it uses internal flash. Flash space is counted in 64 KiB pages. Opening a card app on the device creates a copy in flash. A card error stops the operation. After changing cards, cancel the pending offer and request a new one.
 
-**Stop** cancels a download before writing finishes. Closing the window during an installation lets the device finish. After a lost connection, refresh Store and check **Mine** before trying again. Only one session can act on an offer at a time. If the device is busy, close the local Store or active app and retry. The other desktop windows remain available.
+On **Wi-Fi**, the Cardputer downloads the selected package itself. Closing the window lets the device finish. In the [experimental USB Portal](portal-usb.md), only the computer needs internet access. Check the version offered for USB before confirming. The browser downloads the official package, then sends it over the cable. Keep Store open until the transfer finishes. Closing the window cancels an incomplete transfer. Once the device has all the bytes it can finish writing independently.
+
+**Stop** cancels a download or a transfer before the final write. After a lost connection, refresh Store and check **Mine** before trying again. Only one session can act on an offer at a time. If the device is busy, close the local Store or active app and retry. The other desktop windows remain available.
 
 ### Device settings
 
@@ -61,7 +63,7 @@ It needs only Python 3.9. Everything it can do is in [tools/sumi/README.md](../t
 
 ## Safety
 
-- Only devices on the same network can reach the Portal. Opening Store fetches the [public index](https://raw.githubusercontent.com/Arkazzae/SumiOS/HEAD/sumios.json) directly from GitHub without credentials or a referrer. No search terms, installed IDs or session tokens are sent to GitHub. Offer verification and package downloads require the Cardputer's own internet access.
+- Only devices on the same network can reach the Portal. Opening Store fetches the [public index](https://raw.githubusercontent.com/Arkazzae/SumiOS/HEAD/sumios.json) directly from GitHub without credentials or a referrer. Search terms, the installed list and Portal session credentials stay local. Over USB the browser also requests the confirmed package from the official repository. GitHub sees that package path. The browser omits credentials and the referrer and rejects redirects.
 - A browser or computer needs the code from the screen once, then stays paired for 90 days from its last visit. At most 8 are remembered.
 - After three wrong codes the device waits before it checks another, longer each time.
 - The connection is plain HTTP, as on any home device without a certificate. Use it at home, not on a shared network you do not trust.
@@ -85,6 +87,12 @@ It prints an address and a code: open the address, as you would the device's, an
 
 The mock serves a local 200-offer catalogue to loopback clients only. Run `node tools/portal/mock.mjs --app none --lang en` and pair at the printed 127.0.0.1 address. Use `--store-flash` to simulate a missing card. The mock adds numbered examples to the repository index and simulates an available Calculator update and an installed Notes app. The Store writes to an in-memory list, never to the card fixture. Restart the mock to reset that list.
 
+For the USB flow, use `node tools/portal/mock.mjs --app none --store-usb`, optionally with `--store-flash`. This mode is loopback-only. The browser fetches the real public index and packages. The mock trusts the checkout's `sumios.json` and verifies the uploaded bytes against it. It only changes the in-memory installed list after accepting the entire package and matching its digest.
+
 The authenticated device API returns status at `GET /api/store` and launcher IDs at `GET /api/store/installed?offset=0`. Follow `next` until zero. Send plain text `select <id>` to `POST /api/store`, then poll status until ready. The selection token binds `install <id> <token>`, `remove <id> <token>`, `stop <token>` and `close <token>` to the offer. A stale token returns HTTP 409. Never repeat a write automatically on a lost response.
 
+With `usb: true`, the device looks up a trusted offer locally. Its `file`, `size`, `version` and `sha256` determine the download. After the user confirms and the browser has checked the file, `install` starts the receiver. Send raw chunks of up to 2048 bytes with `PUT /api/store/package?id=<id>&token=<token>&offset=<offset>`. Begin at zero and require `next` to equal the offset plus the chunk length. Retry a chunk only on explicit HTTP 503. Poll the Store for the final outcome. The last acknowledgement alone does not establish a successful installation.
+
 Run `node --test tools/portal/test_mock.mjs` for the HTTP tests. With Playwright and Chromium available, run `node tools/portal/browser.test.cjs` for paired desktop and mobile checks in Polish and English. `NODE_PATH` may point to a separate Playwright installation. Set `PORTAL_SHOTS` to an output folder to save screenshots and optionally set `PORTAL_TEST_APP=apps/calculator` to start the live app simulator.
+
+By default the Chromium tests intercept GitHub requests and serve the index and packages from the checkout. Set `PORTAL_PUBLIC=1` for a live public index and QR package download in the Polish USB test. Uploads still go only to the loopback mock. Set `PORTAL_USB_SHOTS` to a folder for USB confirmation and transfer screenshots.

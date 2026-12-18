@@ -26,11 +26,11 @@ async function check(res) {
   throw e
 }
 
-export async function request(method, url, { json, body } = {}) {
+export async function request(method, url, { json, body, signal } = {}) {
   let res
   try {
     res = await fetch(url, {
-      method,
+      method, signal,
       headers: json === undefined ? {} : { 'Content-Type': 'application/json' },
       body: json === undefined ? body : JSON.stringify(json),
       credentials: 'same-origin',

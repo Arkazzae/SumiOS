@@ -174,7 +174,7 @@ CHECK(stage_picture("one"));
 
 A source is a GitHub repository with a file called `sumios.json` in its root. The official source is this repository, with the apps in [`apps/`](../apps/).
 
-There is no server in between: the device reads `https://raw.githubusercontent.com/owner/repository/HEAD/sumios.json`, the file on the default branch, and downloads packages from the addresses in it. For now the store reads only the official source. Adding other sources comes later.
+On Wi-Fi the device reads `https://raw.githubusercontent.com/owner/repository/HEAD/sumios.json`, the file on the default branch, and downloads packages from the addresses in it. For now the store reads only the official source. Adding other sources comes later.
 
 ```json
 {
@@ -232,7 +232,7 @@ GitHub checks every push and pull request without ESP-IDF: the index is exactly 
 
 ### The store
 
-Store is the tile before Settings. It needs Wi-Fi and offers a shortcut to Settings when Wi-Fi is off. Each page shows up to 16 valid offers from the official index, in source order before sorting. On that page updates come first, then new apps, then installed apps, each group by name. The launcher can show 200 installed apps across flash and the card.
+On the device, Store is the tile before Settings. It needs Wi-Fi and offers a shortcut to Settings when Wi-Fi is off. Each page shows up to 16 valid offers from the official index, in source order before sorting. On that page updates come first, then new apps, then installed apps, each group by name. The launcher can show 200 installed apps across flash and the card.
 
 - Use Left and Right on the list, or choose Previous page or Next page. The title shows the page number and page count. Each page change reads the index again. Esc from an app returns to its row.
 - The store chooses the newest version this system can run. When two or more updates are available, the batch action updates just the current page.
@@ -242,9 +242,28 @@ Store is the tile before Settings. It needs Wi-Fi and offers a shortcut to Setti
 - Updates stay on the original medium. Remove asks first and leaves saved values and personal files alone. Updating or removing a managed card package also retires its matching copy in flash. The store leaves manually named card files alone. Resolve conflicting packages on the card and reopen the store before trying again.
 - The store downloads only while it is open. Esc stops a download, and so does leaving the store.
 
+### Installing through the USB Portal
+
+In the [experimental USB Portal](portal-usb.md), the computer downloads the package and
+sends it over the paired USB connection. The Cardputer does not start Wi-Fi for the
+selection, transfer, update or removal. This path does not switch to a network download
+if the computer disconnects.
+
+The [build tool](../tools/apps/usb_store.py) reads the checkout's `sumios.json` and keeps
+one compatible version per official app in firmware, with English and Polish names, API,
+relative path, size and SHA-256. The browser may see a newer live catalogue. The firmware
+chooses the exact version and verifies the bytes against its own table. If that package
+is no longer available at the published path, the USB installation cannot proceed.
+
+The worker accepts sequential pieces of up to 2048 bytes for the current selection.
+A busy response leaves the offset unchanged. A missing piece for 30 seconds stops the
+transfer. After cancellation or failure, select the app again and start at byte zero.
+The same flash and microSD checks apply as on Wi-Fi. An incomplete update never
+replaces the previous version.
+
 ## Packages
 
-A package is one `.app` file with the code, the launcher icon, the name and its translations, the group and a game's cover. The header, the names and the icon take at most the first 4 KB, and the cover follows them. [`sdk/package.h`](../sdk/package.h) has the layout. The code is ready to run from flash as it is, see [architecture.md](architecture.md#running-installed-apps). The store installs it over Wi-Fi. Copying it to the `apps` folder on the microSD card works too, see below, so the store is never required.
+A package is one `.app` file with the code, the launcher icon, the name and its translations, the group and a game's cover. The header, the names and the icon take at most the first 4 KB, and the cover follows them. [`sdk/package.h`](../sdk/package.h) has the layout. The code is ready to run from flash as it is, see [architecture.md](architecture.md#running-installed-apps). The store installs it over Wi-Fi or through the experimental USB Portal. Copying it to the `apps` folder on the microSD card works too, see below, so the store is never required.
 
 The system checks the size and the checksum before it installs anything, and an interrupted download leaves the installed version alone.
 

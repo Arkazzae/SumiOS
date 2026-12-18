@@ -123,9 +123,157 @@ async function test(browser, language, storeFlash) {
   }
 }
 
-async function main() {
-  const browser = await chromium.launch({ headless: true })
+async function testUSB(browser, language, storeFlash) {
+  const { createPortal } = await import('./mock.mjs')
+  const { readFileSync } = require('node:fs')
+  const root = join(__dirname, '../..')
+  const card = mkdtempSync(join(tmpdir(), 'sumi-usb-'))
+  const portal = createPortal({ card, language, storeFlash, storeUSB: true })
+  await new Promise(resolve => portal.server.listen(0, '127.0.0.1', resolve))
+  const origin = 'http://sumi.local:' + portal.server.address().port
+  const page = await browser.newPage({ viewport: { width: 1440, height: 900 } })
+  page.setDefaultTimeout(7000)
+  const upstream = 'https://raw.githubusercontent.com/Arkazzae/SumiOS/HEAD/'
+  const index = JSON.parse(readFileSync(join(root, 'sumios.json')))
+  const version = id => index.apps.find(a => a.id === id).versions[0]
+  const files = new Map(['qr', 'calculator'].map(id => [upstream + version(id).file, readFileSync(join(root, version(id).file))]))
+  const errors = [], external = [], writes = []
+  page.on('pageerror', e => errors.push(e))
+  const live = process.env.PORTAL_PUBLIC === '1' && language === 'pl'
+  const headers = { 'Access-Control-Allow-Origin': '*' }
+  let scenario = 'valid', attempts = 0, busy = true
+  const delay = ms => new Promise(resolve => setTimeout(resolve, ms))
+  const shot = async name => {
+    if (process.env.PORTAL_USB_SHOTS)
+      await page.screenshot({ path: join(process.env.PORTAL_USB_SHOTS, language + '-usb-' + name + '.png') })
+  }
+  await page.route('**/*', async route => {
+    const r = route.request(), url = new URL(r.url())
+    if (url.origin === origin) {
+      if (url.pathname === '/api/store/package') {
+        attempts++
+        if (busy) {
+          busy = false
+          return route.fulfill({ status: 503, json: { error: 'busy' } })
+        }
+        await delay(scenario === 'stop' ? 350 : 90)
+        writes.push({ offset: Number(url.searchParams.get('offset')), data: r.postDataBuffer() })
+      }
+      return route.continue()
+    }
+    external.push(r)
+    if (r.url() === upstream + 'sumios.json') {
+      if (live) return route.continue()
+      // HEAD has advanced but the firmware only trusts the earlier Calculator.
+      const newer = structuredClone(index)
+      newer.apps.find(a => a.id === 'calculator').versions[0].version = '9.0.0'
+      newer.apps.find(a => a.id === 'notes').versions[0].sha256 = 'f'.repeat(64)
+      return route.fulfill({ headers, json: newer })
+    }
+    const original = files.get(r.url())
+    if (!original) {
+      errors.push('unexpected external request')
+      return route.abort()
+    }
+    if (scenario === 'cancel') {
+      await delay(800)
+      return route.abort()
+    }
+    if (live && scenario === 'valid') return route.continue()
+    const body = Buffer.from(original)
+    if (scenario === 'bad') body[100] ^= 1
+    return route.fulfill({ headers, body })
+  })
+  const one = selector => page.locator(selector).first()
+  const click = selector => one(selector).click()
+  const ready = '.shop-state > button.white', confirm = '.shop-actions button:last-child'
+  const search = text => one('.shop-search input').fill(text)
+  const problem = async re => {
+    await one('.shop-state [role=alert]').waitFor()
+    assert.match(await one('.shop-state').innerText(), re)
+    await click('.shop-state button')
+    await one(ready).waitFor()
+  }
   try {
+    await page.goto(origin)
+    assert.equal(await page.evaluate(() => window.isSecureContext || !!window.crypto.subtle), false)
+    await one('.digit').fill(portal.code)
+    await click('button:has(img[src="/icons/store.svg"])')
+    await search('qr')
+    await click(ready)
+    await one(confirm).waitFor()
+    const label = await one('.shop-state').innerText()
+    assert.match(label, /USB/)
+    assert.match(label, storeFlash ? /Internal storage/ : /microSD/)
+    assert(label.includes(version('qr').version))
+    await shot('confirm')
+    const response = page.waitForResponse(r => r.url() === upstream + version('qr').file, { timeout: 30000 })
+    await click(confirm)
+    assert.equal((await response).status(), 200)
+    await one('progress[value]:not([value="0"])').waitFor()
+    assert.match(await one('.shop-state').innerText(), /Przesyłam przez USB|Sending over USB/)
+    await shot('transfer')
+    await one(ready).waitFor()
+    assert.match(await one('.shop-state').innerText(), /Gotowe|Done/)
+    assert.equal(attempts, writes.length + 1)
+    assert.deepEqual(Buffer.concat(writes.map(x => x.data)), files.get(upstream + version('qr').file))
+    writes.forEach((v, i) => assert.equal(v.offset, i * 2048))
+    assert.equal(external.length, 2)
+    for (const r of external) {
+      const h = await r.allHeaders()
+      for (const k of ['authorization', 'cookie', 'referer']) assert(!(k in h))
+    }
+    console.log(language, live ? 'real GitHub' : 'repository', version('qr').file, writes.length, 'chunks verified')
+    await click(ready)
+    await click('.shop-actions .danger')
+    await one(ready).waitFor()
+    assert.equal(await one('.shop-tabs button:nth-child(2) span').innerText(), '2')
+    const before = attempts
+    scenario = 'cancel'
+    await click(ready)
+    await click(confirm)
+    await click('.shop-state button')
+    await problem(/Przerwano|stopped/)
+    scenario = 'bad'
+    await click(ready)
+    await click(confirm)
+    await problem(/zweryfikować|verify/)
+    assert.equal(attempts, before)
+    scenario = 'stop'
+    await click(ready)
+    await click(confirm)
+    await one('progress[value]:not([value="0"])').waitFor()
+    await click('.shop-state button')
+    await problem(/Przerwano|stopped/)
+    assert.equal(await one('.shop-tabs button:nth-child(2) span').innerText(), '2')
+    scenario = 'update'
+    await search('calculator')
+    await click(ready)
+    await one(confirm).waitFor()
+    assert((await one('.shop-state').innerText()).includes(version('calculator').version))
+    await click(confirm)
+    await one(ready).waitFor()
+    assert.match(await one('.shop-state').innerText(), /Gotowe|Done/)
+    if (!live) {
+      await search('notes')
+      await click(ready)
+      await problem(/nie rozpoznaje|does not recognise/)
+    }
+    assert.deepEqual(errors, [])
+    console.log(language, 'USB removal, fetch cancellation, damaged package, transfer cancellation, update passed')
+  } finally {
+    await page.close()
+    await portal.close()
+    rmSync(card, { recursive: true, force: true })
+  }
+}
+
+async function main() {
+  // Exercise ordinary device HTTP without Web Crypto. All device traffic stays on loopback.
+  const browser = await chromium.launch({ headless: true, args: ['--host-resolver-rules=MAP sumi.local 127.0.0.1'] })
+  try {
+    await testUSB(browser, 'pl', false)
+    await testUSB(browser, 'en', true)
     await test(browser, 'pl', false)
     await test(browser, 'en', true)
   } finally { await browser.close() }

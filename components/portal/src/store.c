@@ -26,6 +26,46 @@ bool portal_store_offset(portal_store_request_t *r, const char *query, size_t n)
     return !n || (n > 7 && !memcmp(query, "offset=", 7) && number(query + 7, n - 7, &r->offset));
 }
 
+static bool app_id(portal_store_request_t *r, const char *s, size_t n)
+{
+    if (!n || n >= sizeof r->id)
+        return false;
+    for (size_t i = 0; i < n; i++) {
+        char c = s[i];
+        if (c != '-' && !(c >= '0' && c <= '9') && !(c >= 'a' && c <= 'z'))
+            return false;
+    }
+    memcpy(r->id, s, n);
+    r->id[n] = 0;
+    return true;
+}
+
+#ifdef SUMIOS_USB_PORTAL
+bool portal_store_piece(portal_store_request_t *r, const char *query, size_t n,
+                        const void *data, size_t length)
+{
+    const size_t max = strlen("id=&token=&offset=") + sizeof r->id - 1 + 2 * 10;
+    if (!query || !data || !length || length > PORTAL_STORE_PIECE_MAX ||
+        n < 3 || n > max || memcmp(query, "id=", 3))
+        return false;
+    const char *end = query + n, *token = memchr(query + 3, '&', n - 3);
+    if (!token || end - token < 7 || memcmp(token, "&token=", 7) ||
+        !app_id(r, query + 3, token - (query + 3)))
+        return false;
+    token += 7;
+    const char *offset = memchr(token, '&', end - token);
+    if (!offset || end - offset < 8 || memcmp(offset, "&offset=", 8) ||
+        !number(token, offset - token, &r->token) || !r->token ||
+        !number(offset + 8, end - (offset + 8), &r->offset) ||
+        length > UINT32_MAX - r->offset)
+        return false;
+    r->command = WEB_STORE_PIECE;
+    r->chunk = data;
+    r->length = length;
+    return true;
+}
+#endif
+
 bool portal_store_command(portal_store_request_t *r, const char *body, size_t n)
 {
     if (!body || !n || n > PORTAL_STORE_BODY)
@@ -50,15 +90,10 @@ bool portal_store_command(portal_store_request_t *r, const char *body, size_t n)
         return false;
     }
     size_t start = i;
-    for (; i < n && body[i] != ' '; i++) {
-        char c = body[i];
-        if (c != '-' && !(c >= '0' && c <= '9') && !(c >= 'a' && c <= 'z'))
-            return false;
-    }
-    if (i == start || i - start >= sizeof r->id)
+    while (i < n && body[i] != ' ')
+        i++;
+    if (!app_id(r, body + start, i - start))
         return false;
-    memcpy(r->id, body + start, i - start);
-    r->id[i - start] = 0;
     if (r->command == WEB_STORE_SELECT)
         return i == n;
     return i < n && number(body + i + 1, n - i - 1, &r->token) && r->token;
@@ -79,7 +114,18 @@ size_t portal_store_json(void *out, size_t size, const portal_store_request_t *r
         for (uint32_t i = 0; i < r->count; i++)
             portal_json_string(&w, r->ids[i]);
         portal_json_close(&w);
+#ifdef SUMIOS_USB_PORTAL
+    } else if (r->command == WEB_STORE_PIECE) {
+        portal_json_key(&w, "next");
+        portal_json_int(&w, r->offset + r->length);
+#endif
     } else {
+#ifdef SUMIOS_USB_PORTAL
+        if (r->usb) {
+            portal_json_key(&w, "usb");
+            portal_json_bool(&w, true);
+        }
+#endif
         portal_json_key(&w, "api");
         portal_json_int(&w, r->api);
         portal_json_key(&w, "state");
@@ -114,6 +160,14 @@ size_t portal_store_json(void *out, size_t size, const portal_store_request_t *r
             portal_json_int(&w, r->requires_api);
             portal_json_key(&w, "size");
             portal_json_int(&w, r->size);
+#ifdef SUMIOS_USB_PORTAL
+            if (r->usb) {
+                portal_json_key(&w, "file");
+                portal_json_string(&w, r->file);
+                portal_json_key(&w, "sha256");
+                portal_json_string(&w, r->sha256);
+            }
+#endif
             portal_json_key(&w, "card");
             portal_json_bool(&w, r->card);
             portal_json_key(&w, "card_error");

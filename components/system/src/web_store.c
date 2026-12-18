@@ -14,6 +14,9 @@ static char selected[16];
 /* Session tabs share cookies. A tab must also name the exact selection it saw,
  * even while the worker is still resolving it and has no offer token yet. */
 static uint32_t selection, offer_token;
+#ifdef SUMIOS_USB_PORTAL
+static bool usb_selection;
+#endif
 
 void web_store_seed(uint32_t seed)
 {
@@ -38,6 +41,13 @@ void web_store_tick(link_store_t *shown, int64_t now, bool portal_on)
 {
     if (!expires)
         return;
+#ifdef SUMIOS_USB_PORTAL
+    /* Without the USB listener no client can finish sending the package. */
+    if (usb_selection && !portal_on) {
+        web_store_release(shown);
+        return;
+    }
+#endif
     if (active())
         expires = now + IDLE_US;
     else if (!portal_on || now >= expires)
@@ -66,6 +76,10 @@ static void snapshot(portal_store_request_t *r, const link_store_t *s)
     r->api = SUMIOS_API;
     r->state = states[s->state];
     r->why = s->state == LINK_STORE_FAILED ? errors[s->why] : "";
+#ifdef SUMIOS_USB_PORTAL
+    if (r->usb && s->state == LINK_STORE_READY && !s->count)
+        r->why = "unknown";
+#endif
     r->done = s->done;
     r->token = expires ? selection : 0;
     if (expires)
@@ -87,6 +101,19 @@ static void snapshot(portal_store_request_t *r, const link_store_t *s)
     memcpy(r->have, a->have, sizeof a->have);
     r->requires_api = a->api;
     r->size = a->size;
+#ifdef SUMIOS_USB_PORTAL
+    if (r->usb) {
+        _Static_assert(sizeof r->file == sizeof a->file &&
+                       sizeof r->sha256 == sizeof a->sha256 * 2 + 1, "USB offer must fit");
+        static const char hex[] = "0123456789abcdef";
+        memcpy(r->file, a->file, sizeof a->file);
+        for (size_t i = 0; i < sizeof a->sha256; i++) {
+            r->sha256[2 * i] = hex[a->sha256[i] >> 4];
+            r->sha256[2 * i + 1] = hex[a->sha256[i] & 15];
+        }
+        r->sha256[sizeof r->sha256 - 1] = 0;
+    }
+#endif
     r->card = a->card;
     r->card_error = a->card_error;
     r->card_foreign = a->card_foreign;
@@ -97,6 +124,13 @@ portal_result_t web_store_exchange(link_store_t *shown, portal_store_request_t *
 {
     link_store_t s;
     store_peek(&s);
+#ifdef SUMIOS_USB_PORTAL
+    if (expires && usb_selection != r->usb) {
+        if (r->command != WEB_STORE_STATUS)
+            return PS_CONFLICT;
+        local = true; /* Catalogue remains readable on a different transport. */
+    }
+#endif
     if (local || (expires && memcmp(r->session, owner, sizeof owner)) ||
         (!expires && (s.state != LINK_STORE_CLOSED || active()))) {
         if (r->command != WEB_STORE_STATUS)
@@ -112,11 +146,17 @@ portal_result_t web_store_exchange(link_store_t *shown, portal_store_request_t *
     switch (r->command) {
     case WEB_STORE_STATUS:
         break;
-    case WEB_STORE_SELECT:
+    case WEB_STORE_SELECT: {
         if (active())
             return PS_BUSY;
         *shown = (link_store_t){0}; /* Drop the old pointer before the worker starts. */
-        if (!store_select(r->id)) {
+#ifdef SUMIOS_USB_PORTAL
+        usb_selection = r->usb;
+        bool started = r->usb ? store_select_usb(r->id) : store_select(r->id);
+#else
+        bool started = store_select(r->id);
+#endif
+        if (!started) {
             store_close();
             expires = 0;
             return PS_BUSY;
@@ -128,6 +168,20 @@ portal_result_t web_store_exchange(link_store_t *shown, portal_store_request_t *
         memcpy(selected, r->id, sizeof selected);
         expires = now + IDLE_US;
         break;
+    }
+#ifdef SUMIOS_USB_PORTAL
+    case WEB_STORE_PIECE: {
+        _Static_assert((int)PORTAL_STORE_PIECE_MAX == (int)STORE_USB_PIECE_MAX, "USB chunk size");
+        if (!r->usb || s.state != LINK_STORE_DOWNLOADING || !offer_token ||
+            s.token != offer_token || s.count != 1 || !s.apps || strcmp(r->id, selected) ||
+            strcmp(s.apps->id, selected))
+            return PS_CONFLICT;
+        /* The worker checks offset and bounds while taking the slot, and
+         * copies accepted data before HTTP reuses its work buffer. */
+        store_usb_result_t result = store_usb_piece(offer_token, r->offset, r->chunk, r->length);
+        return result == STORE_USB_OK ? PS_OK : result == STORE_USB_BUSY ? PS_BUSY : PS_CONFLICT;
+    }
+#endif
     case WEB_STORE_CLOSE:
         if (active())
             return PS_BUSY;

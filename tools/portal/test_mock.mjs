@@ -668,3 +668,75 @@ test('Store requires pairing and a fresh selection, with a paged installed list 
   assert.equal((await state()).json.state, 'done')
   assert.deepEqual((await ids(32)).ids, ['sample031', 'sample032'])
 })
+
+test('Portal PL and EN keys match, including Store placeholders and sort options', async () => {
+  const { PL, EN } = await import('../../components/portal/web/i18n.js')
+  assert.deepEqual(Object.keys(PL).sort(), Object.keys(EN).sort())
+  const params = s => (s.match(/\{\w+\}/g) ?? []).sort()
+  for (const key of Object.keys(PL).filter(k => /^(shop|store)/.test(k))) {
+    const pl = [PL[key]].flat(), en = [EN[key]].flat()
+    assert.equal(pl.length, en.length, key)
+    pl.forEach((v, i) => {
+      assert(v.trim() && en[i].trim(), key)
+      assert.deepEqual(params(v), params(en[i]), key)
+    })
+  }
+})
+
+test('USB packages use only exact official paths and bounded package metadata', async () => {
+  const { packageURL } = await import('../../components/portal/web/store-package.js')
+  const a = { id: 'qr', version: '1.2.3-alpha.1', size: 262144, sha256: 'a0'.repeat(32), file: 'store/qr/1.2.3-alpha.1.app' }
+  assert.equal(packageURL(a), 'https://raw.githubusercontent.com/Arkazzae/SumiOS/HEAD/' + a.file)
+  for (const file of ['https://other.invalid/', '/store/', a.file + '?test', 'store/qr/../x.app', 'store/qr/%2e.app'])
+    assert.equal(packageURL({ ...a, file }), null)
+  for (const version of ['../../x', '1.2', '1.2.3-x/path', '1.2.3-1234567890'])
+    assert.equal(packageURL({ ...a, version, file: 'store/qr/' + version + '.app' }), null)
+  for (const bad of [{ id: '..' }, { sha256: 'f'.repeat(63) }, { size: 99 }, { size: 262145 }, { size: 200.5 }])
+    assert.equal(packageURL({ ...a, ...bad }), null)
+})
+
+test('USB Store accepts only the selected real package, in order, and checks its SHA-256', async () => {
+  const usb = createPortal({ card, now: () => clock, storeUSB: true })
+  await new Promise(resolve => usb.server.listen(0, '127.0.0.1', resolve))
+  const origin = 'http://127.0.0.1:' + usb.server.address().port
+  try {
+    const auth = await fetch(origin + '/api/pair', { method: 'POST', headers: { origin }, body: JSON.stringify({ code: usb.code }) })
+    const headers = { origin, cookie: 'sumi=' + (await auth.json()).token }
+    const url = origin + '/api/store'
+    const command = async body => (await fetch(url, { method: body ? 'POST' : 'GET', body, headers })).json()
+    const ids = async () => (await (await fetch(url + '/installed?offset=0', { headers })).json()).ids
+    const put = (token, offset, body) => fetch(url + '/package?id=qr&token=' + token + '&offset=' + offset,
+      { method: 'PUT', body, headers })
+    assert.equal((await command('select unknown')).why, 'unknown')
+    const s = await command('select qr'), n = s.token
+    assert(s.usb)
+    const bytes = readFileSync(new URL('../../' + s.apps[0].file, import.meta.url))
+    assert.equal(bytes.length, s.apps[0].size)
+    await command('install qr ' + n)
+    later(3)
+    assert.equal((await command()).state, 'downloading')
+    assert.equal((await put(n, 1, bytes.subarray(0, 100))).status, 409)
+    assert.equal((await put(n + 1, 0, bytes.subarray(0, 100))).status, 409)
+    assert.equal((await put(n, 0, bytes.subarray(0, 2049))).status, 400)
+    assert.equal((await put(n, 0, bytes.subarray(0, 100))).status, 200)
+    assert.equal((await put(n, 0, bytes.subarray(0, 100))).status, 409)
+    await command('stop ' + n)
+    assert.equal((await put(n, 100, bytes.subarray(100, 200))).status, 409)
+    assert(!(await ids()).includes('qr'))
+    for (const damaged of [true, false]) {
+      const t = (await command('select qr')).token
+      await command('install qr ' + t)
+      const data = Buffer.from(bytes)
+      if (damaged) data[99] ^= 1
+      for (let i = 0; i < bytes.length; i += 2048) {
+        const part = data.subarray(i, i + 2048)
+        assert.equal((await (await put(t, i, part)).json()).next, i + part.length)
+      }
+      later(1)
+      const state = await command()
+      assert.equal(state.state, damaged ? 'failed' : 'done')
+      if (damaged) assert.equal(state.why, 'damaged')
+      assert.equal((await ids()).includes('qr'), !damaged)
+    }
+  } finally { await usb.close() }
+})

@@ -1,5 +1,6 @@
 // Browse locally. Only ask Cardputer to look up an offer when the user requests an action.
 import { get, request } from './api.js'
+import { download, packageURL } from './store-package.js'
 import { cardChanged } from './device.js'
 import { h, icon } from './dom.js'
 import { language, locale, t } from './i18n.js'
@@ -8,11 +9,11 @@ const url = '/api/store'
 const source = 'https://raw.githubusercontent.com/Arkazzae/SumiOS/HEAD/sumios.json'
 const pageSize = 16
 const busy = s => ['connecting', 'checking', 'downloading', 'writing'].includes(s)
-const command = async body => (await request('POST', url, { body })).json()
+const command = async (body, signal) => (await request('POST', url, { body, signal })).json()
 const fold = s => s.toLowerCase().replaceAll('ł', 'l').normalize('NFD').replace(/\p{M}/gu, '')
 const amount = bytes => new Intl.NumberFormat(locale(), { maximumFractionDigits: 1 }).format(bytes / 1024) + ' KiB'
 const failure = {
-  stopped: 'shopStopped', no_room: 'shopRoom', cut: 'shopDevice', damaged: 'shopDamaged',
+  unknown: 'shopUnknown', stopped: 'shopStopped', no_room: 'shopRoom', cut: 'shopDevice', damaged: 'shopDamaged',
   card_error: 'shopCard', card_foreign: 'shopForeign', library_full: 'shopFull',
 }
 
@@ -66,7 +67,7 @@ export function offers(index, api) {
     const translated = language() === 'pl' ? pl.get(a.summary) : null
     const summary = String(a.summaries?.[language()] ?? translated ?? a.summary ?? '')
     apps.push({ id: a.id, name, summary, version: v.version, api: v.api, size: v.size,
-      path: unpack(v.icon), keys: fold([name, a.name, a.id, summary].join(' ')) })
+      file: v.file, sha256: v.sha256, path: unpack(v.icon), keys: fold([name, a.name, a.id, summary].join(' ')) })
   }
   return apps
 }
@@ -110,6 +111,7 @@ const error = e => t(e.status === 503 ? 'shopBusy' : e.status === 409 ? 'shopCha
 export function makeStore(body) {
   let apps = [], installed = new Set(), current, mine = false, page = 0, disposed = false
   let timer, pending = false, offer, token, deleting = false, api, locked = false
+  let usb = false, transfer
   let selecting = false, mineKnown = false, ownSelection = false
   const root = h('div', { class: 'shop' })
   const all = btn('', () => filter(false), ''), own = btn('', () => filter(true), '')
@@ -189,14 +191,14 @@ export function makeStore(body) {
     detail.scrollTop = 0
     status.replaceChildren()
     if (!a) return goBack()
-    const old = a.api > api && !installed.has(a.id)
+    const old = !usb && a.api > api && !installed.has(a.id)
     content.append(h('div', { class: 'shop-head' }, tile(a), h('div', {}, h('h2', { text: a.name }),
       small(t('shopVersion') + ' ' + a.version + ' · ' + a.id))),
     h('p', { text: a.summary }), h('dl', {}, pair(t('shopFile'), amount(a.size)),
       pair(t('shopCopy'), amount(Math.ceil(a.size / 65536) * 65536)), pair('SumiOS API', a.api)), status)
     if (old) status.append(t('shopOld'))
     else status.append(btn(t(installed.has(a.id) ? 'shopManage' : 'shopInstall') + '…', select, 'btn white'),
-      small(t('shopVerify')))
+      small(t(usb ? 'shopUSB' : 'shopVerify')))
   }
   function lock(value) {
     locked = side.inert = back.disabled = value
@@ -233,7 +235,8 @@ export function makeStore(body) {
     if (a.state === 'update' && !remove)
       buttons.append(btn(t('shopRemove') + '…', () => { deleting = true; review() }))
     buttons.append(btn(t(label), () => apply(remove), remove ? 'btn danger' : 'btn white'))
-    status.replaceChildren(h('strong', { text: a.name + ' · ' + target }),
+    status.replaceChildren(h('strong', { text: a.name + ' · ' + target + (usb ? ' · USB' : '') }),
+      usb && !remove ? h('span', { text: t('shopTrusted', { version: a.version, size: amount(a.size) }) }) : '',
       a.have ? small(t('shopHave') + ' · ' + a.have) : '', t(note), buttons)
     buttons.firstChild.focus({ preventScroll: true })
     status.scrollIntoView({ block: 'nearest' })
@@ -253,6 +256,7 @@ export function makeStore(body) {
     if (!offer || pending || disposed) return
     pending = true
     deleting = remove
+    if (usb && !remove) return sendPackage()
     status.replaceChildren(t('shopWriting'))
     try {
       await track(await command((remove ? 'remove ' : 'install ') + offer.id + ' ' + token))
@@ -265,10 +269,86 @@ export function makeStore(body) {
       try { await track(await get(url)) } catch { problem(t('shopLost')) }
     }
   }
+  async function sendPackage() {
+    const a = offer, controller = new AbortController()
+    transfer = controller
+    const { signal } = controller
+    const progress = h('progress', { max: a.size })
+    const label = h('span', { text: t('shopFetch') })
+    const stop = btn(t('shopStop'), () => { stop.disabled = true; controller.abort() })
+    status.replaceChildren(label, progress, stop)
+    status.scrollIntoView({ block: 'nearest' })
+    let started = false, sent = 0
+    const update = () => {
+      progress.value = sent
+      label.textContent = t('shopSend', { done: amount(sent), total: amount(a.size) })
+    }
+    const deadline = () => setTimeout(() => controller.abort('timeout'), 30000)
+    let timeout = deadline()
+    try {
+      const data = await download(a, signal)
+      clearTimeout(timeout)
+      signal.throwIfAborted()
+      timeout = deadline()
+      update()
+      started = true
+      const s = await command('install ' + a.id + ' ' + token, signal)
+      if (!s.usb || s.id !== a.id || s.token !== token || s.state !== 'downloading') return await track(s)
+      const path = url + '/package?id=' + a.id + '&token=' + token + '&offset='
+      while (sent < data.length) {
+        const part = data.subarray(sent, sent + 2048)
+        for (let retry = 0; ; retry++) {
+          signal.throwIfAborted()
+          try {
+            const response = await request('PUT', path + sent, { body: part, signal })
+            const ack = await response.json()
+            if (ack.next !== sent + part.length) throw Error('offset')
+            break
+          } catch (e) {
+            // Only an explicit busy response means the chunk was never accepted.
+            if (e.status !== 503 || retry >= 150) throw e
+            await new Promise(resolve => setTimeout(resolve, 100))
+          }
+        }
+        clearTimeout(timeout)
+        timeout = deadline()
+        sent += part.length
+        update()
+      }
+      clearTimeout(timeout)
+      transfer = null
+      status.replaceChildren(t('shopWriting'))
+      await track(await get(url))
+    } catch (e) {
+      // Never replay a command or an unacknowledged PUT after a network error.
+      const cancelled = signal.aborted && signal.reason !== 'timeout'
+      if (started && sent < a.size) {
+        try { await command('stop ' + token) } catch { /* The last block may already be committed. */ }
+      }
+      if (started && !disposed) {
+        try {
+          const s = await get(url)
+          if (s.token === token && s.why === 'stopped' && !cancelled) {
+            pending = false
+            return problem(t('shopUSBError'))
+          }
+          if (s.token === token && ['failed', 'writing', 'done'].includes(s.state)) return await track(s)
+        } catch { /* Show the interruption and let the user check the device. */ }
+      }
+      pending = false
+      if (disposed) return release()
+      if (cancelled) return problem(t('shopUSBStopped'))
+      if (!started) return problem(t(e.message === 'damaged' ? 'shopDamaged' : 'shopFetchError'))
+      problem(e.status === 409 || e.status === 503 ? error(e) : t('shopUSBError'))
+    } finally {
+      clearTimeout(timeout)
+      transfer = null
+    }
+  }
   async function track(s) {
     selecting = ['connecting', 'checking'].includes(s.state)
     if (disposed) return release()
-    if (s.state === 'busy' || s.id !== current.id || !token || s.token !== token) {
+    if (!!s.usb !== usb || s.state === 'busy' || s.id !== current.id || !token || s.token !== token) {
       ownSelection = pending = false
       return problem(t(s.state === 'busy' ? 'shopBusy' : 'shopChanged'))
     }
@@ -282,7 +362,9 @@ export function makeStore(body) {
           stop.disabled = true
           try { await command('stop ' + token) } catch { /* The next status is authoritative. */ }
         })
-        status.replaceChildren(t('shopDownloading') + ' · ' + amount(s.done) + ' / ' + amount(s.total),
+        const message = usb ? t('shopSend', { done: amount(s.done), total: amount(s.total) }) :
+          t('shopDownloading') + ' · ' + amount(s.done) + ' / ' + amount(s.total)
+        status.replaceChildren(message,
           h('progress', { max: s.total || 1, value: s.done }), stop)
       } else status.replaceChildren(t(s.state === 'writing' ? 'shopWriting' : 'shopCheck'))
       timer = setTimeout(async () => {
@@ -292,6 +374,9 @@ export function makeStore(body) {
     }
     const acted = pending
     pending = false
+    if (usb && s.why === 'unknown') return problem(t('shopUnknown'))
+    if (usb && s.why === 'stopped') return problem(t('shopUSBStopped'))
+    if (usb && (s.why === 'cut' || ['offline', 'unreachable'].includes(s.state))) return problem(t('shopUSBError'))
     if (s.state === 'failed') return problem(t(failure[s.why] || 'shopFailed'))
     if (['offline', 'unreachable'].includes(s.state)) return problem(t('shopDevice'))
     if (s.state === 'done' && acted) {
@@ -308,8 +393,14 @@ export function makeStore(body) {
       return
     }
     const a = s.apps?.find(a => a.id === current.id)
-    if (acted || s.state !== 'ready' || !a || !s.token || a.version !== current.version ||
-        a.size !== current.size || a.api !== current.api) return problem(t('shopChanged'))
+    if (acted || s.state !== 'ready' || !a || !s.token) return problem(t('shopChanged'))
+    const changed = a.version !== current.version || a.size !== current.size || a.api !== current.api
+    if (usb) {
+      // HEAD can already list a newer version. Only offer the exact package trusted by this firmware.
+      if (!packageURL(a) || !Number.isInteger(a.api) || a.api < 1 || a.api > api) return problem(t('shopUnknown'))
+      if (a.version === current.version && (changed || a.file !== current.file || a.sha256 !== current.sha256))
+        return problem(t('shopUnknown'))
+    } else if (changed) return problem(t('shopChanged'))
     if (a.card_error || a.card_foreign) return problem(t(a.card_foreign ? 'shopForeign' : 'shopCard'))
     if (!['installed', 'update', 'new'].includes(a.state)) return problem(t('shopOld'))
     offer = a
@@ -324,6 +415,7 @@ export function makeStore(body) {
     try {
       s = await get(url)
       api = s.api
+      usb = s.usb === true
       mineKnown = false
       installed = new Set()
       try {
@@ -363,6 +455,7 @@ export function makeStore(body) {
   return { dispose() {
     disposed = true
     clearTimeout(timer)
+    transfer?.abort()
     release()
   } }
 }

@@ -32,6 +32,7 @@ STAGE   := $(filter-out tools/stage/cities.c,$(wildcard tools/stage/*.c)) $(BUIL
 TESTS   := $(patsubst tests/test_%.c,$(BUILD)/test_%,$(wildcard tests/test_*.c)) \
            $(patsubst apps/%/test.c,$(BUILD)/app_%,$(wildcard apps/*/test.c))
 TESTS   += $(BUILD)/test_make $(BUILD)/test_app_rom $(BUILD)/test_publish $(BUILD)/test_site
+TESTS   += $(BUILD)/test_portal_store_usb
 TESTS   += $(BUILD)/test_s3_keys $(BUILD)/test_s3_launcher $(BUILD)/test_s3_loader
 HEADERS := $(wildcard components/*/include/*/*.h components/*/src/*.h tests/*.h tools/*/*.h \
            sdk/*.h sdk/include/*.h sdk/include/*/*.h)
@@ -67,7 +68,9 @@ $(BUILD)/test_s3_loader: $(addprefix $(S3_LOADER)/,test_loader.c image.c sha256.
                          $(BUILD)/loader_vectors.h tests/test.h
 	$(CC) $(CFLAGS) $(SAN) -I$(BUILD) -o $@ $(filter %.c,$^)
 
-$(BUILD)/test_portal_store: tests/test_portal_store.c components/system/src/web_store.c \
+$(BUILD)/test_portal_store_usb: CFLAGS += -DSUMIOS_USB_PORTAL=1
+$(BUILD)/test_portal_store $(BUILD)/test_portal_store_usb: tests/test_portal_store.c \
+                            components/system/src/web_store.c components/portal/src/request.c \
                             components/portal/src/store.c components/portal/src/json.c \
                             components/update/src/json.c $(HEADERS)
 	@mkdir -p $(@D)

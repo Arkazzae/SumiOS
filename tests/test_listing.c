@@ -4,6 +4,8 @@
 #include <stdio.h>
 #include <string.h>
 
+#define SUMIOS_USB_PORTAL 1
+#include "../components/system/src/store_upload.h"
 #include "flash.h"
 #include "system/listing.h"
 #include "test.h"
@@ -273,6 +275,62 @@ static bool holds(const catalog_t *c, const char *id, const char *version)
     return i >= 0 && !strcmp(catalog_app(c, i)->version, version) && intact(c, i);
 }
 
+/* A browser sends a three-page update. Its first and last byte can each
+ * arrive on their own. An abandoned or substituted package must not replace 1.0. */
+static void usb_update(void)
+{
+    static uint8_t bytes[2 * OS_APP_PAGE + 500];
+    catalog_t c = {.flash = flash, .pages = PAGES, .erase = flash_erase, .write = flash_write};
+    memset(flash, 0xff, SIZE);
+    catalog_scan(&c);
+    make(bytes, "radio", "1.0", 4096, 1);
+    const char *why;
+    CHECK(catalog_install(&c, bytes, 4096, &why) >= 0);
+    make(bytes, "radio", "2.0", sizeof bytes, 2);
+    link_app_t app = offered(bytes);
+    for (uint32_t token = 1; token <= 3; token++) {
+        store_upload_t slot = {.token = token, .total = sizeof bytes};
+        listing_install_t in = {.hash = hash};
+        uint32_t need, most;
+        CHECK(listing_install_start(&in, &c, &app, &need, &most));
+        hash_start();
+        CHECK_EQ(store_upload_put(&slot, token, 0, bytes, 0), STORE_USB_CONFLICT);
+        CHECK_EQ(store_upload_put(&slot, token, 0, bytes, sizeof slot.bytes + 1), STORE_USB_CONFLICT);
+        while (slot.next < sizeof bytes) {
+            uint32_t at = slot.next, left = sizeof bytes - at;
+            if (left == 1) {
+                CHECK_EQ(store_upload_put(&slot, token, at, bytes, 2), STORE_USB_CONFLICT);
+                if (token == 1)
+                    break;
+            }
+            size_t n = at == 0 || left == 1 ? 1 : left > sizeof slot.bytes ? sizeof slot.bytes
+                                                                          : left - 1;
+            CHECK_EQ(store_upload_put(&slot, token - 1, at, bytes + at, n), STORE_USB_CONFLICT);
+            CHECK_EQ(store_upload_put(&slot, token, at + 1, bytes + at, n), STORE_USB_CONFLICT);
+            if (store_upload_put(&slot, token, at, bytes + at, n) != STORE_USB_OK) {
+                CHECK(false);
+                return;
+            }
+            CHECK_EQ(store_upload_put(&slot, token, at, bytes + at, n), STORE_USB_CONFLICT);
+            if (slot.next < sizeof bytes)
+                CHECK_EQ(store_upload_put(&slot, token, slot.next, bytes, 1), STORE_USB_BUSY);
+            CHECK_EQ(slot.size, n);
+            CHECK(listing_install_piece(&in, slot.bytes, slot.size));
+            slot.size = 0;
+        }
+        uint8_t got[32];
+        digest(got);
+        if (token == 2)
+            got[0] ^= 1;
+        CHECK_EQ(listing_install_end(&in, &app, got) == NULL, token == 3);
+        if (token == 3)
+            CHECK(catalog_keep(&c, in.page) >= 0);
+        catalog_scan(&c);
+        CHECK_EQ(c.count, 1);
+        CHECK(holds(&c, "radio", token == 3 ? "2.0" : "1.0"));
+    }
+}
+
 static void installing(void)
 {
     static uint8_t a1[OS_APP_PAGE + 4000], a2[OS_APP_PAGE + 9000], b[30000];
@@ -475,6 +533,7 @@ int main(void)
     pages();
     choosing();
     refusing();
+    usb_update();
     installing();
     cutting();
     TEST_END();
