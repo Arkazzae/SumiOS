@@ -67,8 +67,9 @@ def download(tag, folder):
                     "--pattern", "sumios-*-full.bin", "--pattern", "SHA256SUMS"], check=True)
 
 
-def vendor(modules, out):
-    """esptool-js as the one module it publishes for browsers, and the licences of all it holds."""
+def licences(modules):
+    """The licences of esptool-js and the packages it is built with, after checking that each is
+    one this page takes."""
     pinned = json.loads((SITE / "package.json").read_text())["dependencies"]["esptool-js"]
     texts = []
     for name, allowed in PACKAGES.items():
@@ -87,12 +88,19 @@ def vendor(modules, out):
         for file in files:
             texts.append((f"{name} {info['version']}: {file.name}", file.read_text()))
     # pako's own licence file is MIT only, and the zlib licence is in the head of its zlib port.
-    head = (modules / "pako/lib/zlib/deflate.js").read_text().splitlines()
-    notice = [line[3:] for line in head[2:] if line.startswith("//")]
-    if not any("altered" in line for line in notice):
+    notice = []
+    for line in (modules / "pako/lib/zlib/deflate.js").read_text().splitlines()[2:]:
+        if not line.startswith("//"):
+            break
+        notice.append(line[3:])
+    if not any("altered" in line.lower() for line in notice):
         fail("pako's zlib notice was not found")
     texts.append(("pako: the zlib licence of lib/zlib", "\n".join(notice)))
+    return texts
 
+
+def vendor(modules, out, texts):
+    """esptool-js as the one module it publishes for browsers, and the licences of all it holds."""
     (out / "vendor").mkdir()
     shutil.copyfile(modules / "esptool-js" / "bundle.js", out / "vendor" / "esptool-js.js")
     rule = "=" * 100
@@ -111,6 +119,7 @@ def build(folder, modules, out):
     size = image.stat().st_size
     if size != FLASH:
         fail(f"{image.name} has {size} bytes, the flash {FLASH}")
+    texts = licences(modules)
 
     shutil.rmtree(out, ignore_errors=True)
     out.mkdir(parents=True)
@@ -118,7 +127,7 @@ def build(folder, modules, out):
         shutil.copyfile(SITE / name, out / name)
     for source, name in BRAND.items():
         shutil.copyfile(ROOT / "brand" / source, out / name)
-    vendor(modules, out)
+    vendor(modules, out, texts)
     shutil.copyfile(image, out / image.name)
     release = {"version": version, "file": image.name, "size": size, "sha256": digest,
                "repository": REPOSITORY}

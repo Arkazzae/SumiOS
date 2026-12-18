@@ -26,7 +26,7 @@ OBJECTS += $(SHELL_TEXT)/text.o
 STAGE   := $(filter-out tools/stage/cities.c,$(wildcard tools/stage/*.c)) $(BUILD)/stage/cities.o
 TESTS   := $(patsubst tests/test_%.c,$(BUILD)/test_%,$(wildcard tests/test_*.c)) \
            $(patsubst apps/%/test.c,$(BUILD)/app_%,$(wildcard apps/*/test.c))
-TESTS   += $(BUILD)/test_make $(BUILD)/test_publish
+TESTS   += $(BUILD)/test_make $(BUILD)/test_publish $(BUILD)/test_site
 HEADERS := $(wildcard components/*/include/*/*.h components/*/src/*.h tests/*.h tools/*/*.h \
            sdk/*.h sdk/include/*.h sdk/include/*/*.h)
 
@@ -60,6 +60,13 @@ $(BUILD)/test_make: tools/text/test_make.py
 $(BUILD)/test_publish: tests/test_publish.py
 	@mkdir -p $(@D)
 	printf '#!/bin/sh\nout=$$(%s -B tests/test_publish.py 2>&1) || { echo "$$out"; exit 1; }\n' \
+	  "$(PYTHON)" > $@
+	@chmod +x $@
+
+# The tests of the tool that makes the installer page, on an invented release.
+$(BUILD)/test_site: tests/test_site.py
+	@mkdir -p $(@D)
+	printf '#!/bin/sh\nout=$$(%s -B tests/test_site.py 2>&1) || { echo "$$out"; exit 1; }\n' \
 	  "$(PYTHON)" > $@
 	@chmod +x $@
 
@@ -102,10 +109,14 @@ clean:
 	rm -rf $(BUILD)
 
 # An app in the browser, built again after every change: make sim APP=snake. Needs Node 20.
-.PHONY: sim test-sim
+.PHONY: sim test-sim test-site
 sim:
 	$(if $(APP),,$(error Say which app, such as make sim APP=snake))
 	node tools/sim/sim.mjs apps/$(APP) $(PORT)
 
 test-sim:
 	node --test tools/sim/test_sim.mjs
+
+# The installer page's logic: languages, a browser without Web Serial, the checks of the image.
+test-site:
+	node --test site/test_site.mjs

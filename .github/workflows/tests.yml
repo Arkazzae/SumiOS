@@ -18,6 +18,7 @@ jobs:
       - run: make clean
       - run: make -j test CC=clang
       - run: make test-sim
+      - run: make test-site
       - name: Published apps
         run: python3 tools/apps/publish.py --check ${TAG:+--tag}
         env:
