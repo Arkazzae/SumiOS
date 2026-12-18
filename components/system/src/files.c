@@ -376,7 +376,7 @@ bool os_space(uint32_t *free_kb, uint32_t *total_kb)
 void files_rest(void)
 {
     _lock_acquire(&lock);
-    if (volume && !volume->used && !volume->playing)
+    if (volume && !volume->used && !volume->playing && !portal_holds)
         let_go();
     _lock_release(&lock);
 }
