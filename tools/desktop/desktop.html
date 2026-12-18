@@ -2,7 +2,7 @@
 <html lang="pl">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>SumiOS · Chat AI</title>
+<title>SumiOS · Czat AI</title>
 <style>
 *{box-sizing:border-box}
 body{margin:0;font:500 14px system-ui;color:#191924;background:#192456 url("wallpaper.jpg") center/cover fixed}
@@ -21,14 +21,14 @@ sumi-chat{height:calc(100% - 44px)}
 #dock img{width:46px}
 @media(max-height:500px){.win{inset:44px 0 0;width:100%;height:auto;border-radius:0;z-index:1}}
 </style>
-<header><b>SumiOS</b><button onclick="openChat()">Chat AI</button></header>
+<header><b>SumiOS</b><button onclick="openChat()">Czat AI</button></header>
 <section class="win">
-<div class="title"><img src="chat.svg" alt=""><b>Chat AI</b>
+<div class="title"><img src="chat.svg" alt=""><b>Czat AI</b>
 <button aria-label="Minimalizuj" onclick="win.hidden=true">−</button>
 <button aria-label="Powiększ lub przywróć" onclick="win.classList.toggle('max')">□</button>
 <button aria-label="Zamknij" onclick="win.hidden=true;win.querySelector('sumi-chat').remove()">×</button></div>
 </section>
-<div id="dock"><button data-app="chat" aria-label="Chat AI" onclick="openChat()"><img src="chat.svg" alt=""></button></div>
+<div id="dock"><button data-app="chat" aria-label="Czat AI" onclick="openChat()"><img src="chat.svg" alt=""></button></div>
 <script>
 const win = document.querySelector('.win')
 function openChat() {

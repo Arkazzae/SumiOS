@@ -59,6 +59,14 @@ async function test(browser, url, desktop) {
     assert.equal(request.messages.length, 1)
     assert.equal(request.stream, true)
   }
+  await click('#prefs')
+  await el('#name').fill('other-model')
+  await click('#save')
+  assert.equal(await el('#rows b').count(), 0)
+  await click('#prefs')
+  await el('#name').fill('test-model')
+  await click('#save')
+  await click('#rows b')
   mode = 'fail'
   await send('Drugie pytanie')
   await el('#retry').waitFor()
@@ -97,6 +105,12 @@ async function test(browser, url, desktop) {
   await el('#welcome').waitFor()
   await el('#model').selectOption('gpt')
   assert.equal(await el('#secret').inputValue(), '')
+  for (const broken of ['{', '{"provider":{},"profiles":{"gpt":{"model":[]}},"chats":[null,{}]}']) {
+    await page.evaluate(raw => localStorage.setItem('sumi.chat.v1', raw), broken)
+    await page.reload()
+    await el('#welcome').waitFor()
+    assert.equal(await el('#rows b').count(), 0)
+  }
   assert.deepEqual(errors, [])
   await page.close()
 }

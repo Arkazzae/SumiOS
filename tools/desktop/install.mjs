@@ -24,7 +24,7 @@ if (source === '--standalone') {
   patch('<script>', '<script>\n' + bundle + '\n')
 } else {
   patch('const glyphs={', 'const glyphs={chat:' + icon(false) + ',')
-  patch('const apps={', 'const apps={chat:["Chat AI",' + icon(true) + '],')
+  patch('const apps={', 'const apps={chat:["Czat AI",' + icon(true) + '],')
   patch('files weather notes radio', 'files weather notes radio chat')
   patch('files calendar clock calculator paint', 'files calendar chat clock calculator paint')
   patch("if(panel.open&&e.target===query&&e.key==='Enter')grid.querySelector('button')?.click()",

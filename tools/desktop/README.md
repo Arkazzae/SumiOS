@@ -1,4 +1,4 @@
-# Chat AI w SumiOS
+# Czat AI w SumiOS
 
 Uruchom z głównego katalogu repozytorium na Node.js 22 lub nowszym.
 

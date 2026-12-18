@@ -77,6 +77,15 @@ form{margin-inline:max(14px,calc((100% - 750px)/2))}
  #shell:not(.closed) #app{visibility:hidden}
  #shell{overflow:hidden}
 }
+@media(min-height:600px){
+ @container(min-width:721px){
+  #app:has(#welcome):not(:has(#log[hidden]))::after{content:"";flex:1}
+  #log:has(#welcome){padding-bottom:0}
+  #welcome{margin:auto auto 0}
+  #welcome h1{margin-bottom:6px}
+  form{margin-inline:max(26px,calc((100% - 750px)/2))}
+ }
+}
 </style>
 <div id="shell">
 <div id="history">
@@ -137,14 +146,24 @@ function mount(root, host) {
   try {
     saved = JSON.parse(localStorage.getItem(storage))
     if (saved) {
-      if (Object.hasOwn(profiles, saved.provider)) provider = saved.provider
-      chats = saved.chats
-      theme = saved.theme
+      if (typeof saved.provider === 'string' && Object.hasOwn(profiles, saved.provider)) provider = saved.provider
+      if (typeof saved.theme === 'boolean') theme = saved.theme
+      if (Array.isArray(saved.chats)) chats = saved.chats.filter(chat =>
+        typeof chat?.provider === 'string' && Object.hasOwn(profiles, chat.provider) &&
+        typeof chat.address === 'string' && typeof chat.model === 'string' &&
+        Number.isFinite(chat.time) && Array.isArray(chat.messages) && chat.messages.length &&
+        chat.messages.every(message => ['user', 'assistant'].includes(message?.role) &&
+          typeof message.content === 'string'))
     }
   } catch { writable = false }
   for (const [id, [label, url, model]] of Object.entries(profiles)) {
     const item = saved?.profiles?.[id]
-    configs[id] = { address: ['custom','ollama'].includes(id) ? item?.address ?? url : url, model: item?.model ?? model, key: '' }
+    let address = url
+    if (['custom', 'ollama'].includes(id) && typeof item?.address === 'string' && item.address) {
+      try { address = endpoint(item.address) } catch { /* use the default */ }
+    }
+    const modelId = typeof item?.model === 'string' && item.model.trim() ? item.model.trim() : model
+    configs[id] = { address, model: modelId, key: '' }
     picker.add(new Option(label, id))
   }
   profile = configs[provider]
@@ -243,7 +262,7 @@ function mount(root, host) {
     log.replaceChildren()
     if (current) {
       for (const { role, content } of current.messages) bubble(role, content)
-      if (current.address !== profile.address) status('Rozmowa z innego serwera. Zacznij nową rozmowę lub przywróć adres.')
+      if (!matches(current)) status('Przywróć poprzedni model i adres lub rozpocznij nową rozmowę.')
       else if (current.messages.at(-1).role === 'user') status('Brak odpowiedzi.', true)
     } else {
       log.innerHTML = '<div id="welcome"><h1>W czym mogę pomóc?</h1></div>'
@@ -302,7 +321,7 @@ function mount(root, host) {
       $('#warning').textContent = 'Podaj klucz API.'
       return
     }
-    if (url !== profile.address) {
+    if (url !== profile.address || name.value.trim() !== profile.model) {
       current = null
       if (profile.address) input.value = ''
     }
@@ -310,12 +329,15 @@ function mount(root, host) {
     store()
     show('talk')
   }
+  function matches(chat) {
+    return chat.provider === provider && chat.address === profile.address && chat.model === profile.model
+  }
   function history() {
     const rows = $('#rows')
     rows.replaceChildren()
 
     for (const chat of chats) {
-      if (chat.provider !== provider || chat.address !== profile.address) continue
+      if (!matches(chat)) continue
       const row = document.createElement('div')
       row.className = 'row'
       row.innerHTML = '<button class="grow"><b></b></button><button aria-label="Usuń rozmowę" title="Usuń rozmowę"><svg viewBox="0 0 24 24"><path d="M3 6h18M9 6V3h6v3m-10 0 1 15h12l1-15M10 10v7m4-7v7"/></svg></button>'
@@ -341,12 +363,12 @@ function mount(root, host) {
   async function send(retry) {
     if (job) return job.abort()
     if (needsSetup()) return configure()
-    if (current && (current.address !== profile.address || current.provider !== provider)) return show('talk')
+    if (current && !matches(current)) return show('talk')
     if (!retry) {
       const content = input.value.trim()
       if (!content) return
       if (Object.values(configs).some(item => item.key && content.includes(item.key))) return status('Usuń klucz API z wiadomości.')
-      current ??= { provider, address: profile.address, messages: [] }
+      current ??= { provider, address: profile.address, model: profile.model, messages: [] }
       current.messages.push({ role: 'user', content })
       current.time = Date.now()
       chats = [current, ...chats.filter(item => item !== current)]
