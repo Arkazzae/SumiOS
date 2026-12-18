@@ -29,7 +29,7 @@
 
 /* Where updates are published, and the board they have to be made for. Every address is made from
  * these. */
-#define REPOSITORY "Arkazzae/sumios"
+#define REPOSITORY "Arkazzae/SumiOS"
 #define CHANNELS   "https://raw.githubusercontent.com/" REPOSITORY "/HEAD/updates/"
 #define BOARD      "cardputer-adv"
 /* Update files in the root of the card: sumios-<version>.update. */

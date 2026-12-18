@@ -23,7 +23,7 @@ VERSION = r"\d+\.\d+\.\d+(-(alpha|beta|rc)\.\d+)?"
 DESCRIPTION_AT = 0x20  # Of the system's image: a magic number, 12 bytes, and the version.
 DESCRIPTION = 0xABCD5432
 # Where releases are published, and the board they are made for. Every address is made from these.
-REPOSITORY = "Arkazzae/sumios"
+REPOSITORY = "Arkazzae/SumiOS"
 BOARD = "cardputer-adv"
 # What a device reads of system.json, as components/update/include/update/update.h limits it.
 TEXT_MAX, NOTES, NOTE_MAX = 2048, 4, 79

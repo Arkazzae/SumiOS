@@ -79,13 +79,13 @@ Settings, Device, Test versions says whether versions with a suffix are offered.
   "api_max": 3,
   "size": 1468416,
   "sha256": "…",
-  "url": "https://github.com/Arkazzae/sumios/releases/download/v1.4.3/sumios-1.4.3.bin",
+  "url": "https://github.com/Arkazzae/SumiOS/releases/download/v1.4.3/sumios-1.4.3.bin",
   "notes": ["Faster launcher", "Longer battery life"],
   "expires": 1797000000
 }
 ```
 
-The device reads `updates/stable.json`, or `updates/test.json` with test versions on, from the repository through `https://raw.githubusercontent.com/Arkazzae/sumios/HEAD/updates/`. "Not found" means that there is no update.
+The device reads `updates/stable.json`, or `updates/test.json` with test versions on, from the repository through `https://raw.githubusercontent.com/Arkazzae/SumiOS/HEAD/updates/`. "Not found" means that there is no update.
 
 A second file, `<list>.json.sig`, holds the signature of the exact bytes of the list: a format byte, a byte that names the key, and 64 bytes of ECDSA P-256 over SHA-256. The checksum inside the list then vouches for the download.
 

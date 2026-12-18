@@ -6,7 +6,7 @@ What changed, for people who use SumiOS. Version numbers are explained in [docs/
 
 ### Changed
 
-- The system is now called SumiOS. Apps include `sumios.h` and use `SUMIOS_API`, and the repository is [github.com/Arkazzae/sumios](https://github.com/Arkazzae/sumios).
+- The system is now called SumiOS. Apps include `sumios.h` and use `SUMIOS_API`, and the repository is [github.com/Arkazzae/SumiOS](https://github.com/Arkazzae/SumiOS).
 - Loud stereo songs distort less.
 
 ## 0.1.0-alpha.2 (2026-12-17)
@@ -43,4 +43,4 @@ The first version to install, for people who want to break it. It speaks English
 - Six apps: Calculator, Clock, Files, Level, Notes and Snake. Files and Notes work with a microSD card.
 - An app that stops answering for 3 seconds can be closed, and after an app crashes the device starts again and offers to reopen it.
 - `make sim APP=<name>` shows an app in the browser and runs the new version a moment after every save.
-- The system screens are ready for other languages, with Polish first. Another language is one file, see [translating](https://github.com/Arkazzae/cardos/blob/main/docs/translating.md).
+- The system screens are ready for other languages, with Polish first. Another language is one file, see [translating](https://github.com/Arkazzae/SumiOS/blob/main/docs/translating.md).
