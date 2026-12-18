@@ -225,18 +225,20 @@ typedef struct {
     /* What runs, newest first: the place of a card, or SHELL_CARDS for the list that plays. */
     shell_card_t cards[SHELL_CARDS];
     uint8_t things[SHELL_THINGS], thing_count, front;
-    bool playing;          /* The list is among the things. */
-    uint32_t list_seen;    /* What of it shows, to draw it again only when that changes. */
-    bool controls;         /* Beside the front card instead of the clock. */
-    int8_t pressed;        /* The key of the controls just pressed, -1 or 1, 0 for none. */
-    int64_t pressed_until; /* Its grey disc shows until then. */
-    uint8_t from;          /* While cards switch, the one that goes, else SHELL_THINGS. */
-    bool backwards;        /* It slides away to the right. */
-    int64_t switched_at;   /* When the switch began. */
-    int16_t over;          /* The app in front, -1 for none. */
-    uint8_t strip;         /* The thing in the strip over it, else SHELL_THINGS. */
-    int64_t strip_at;      /* When the strip began to slide in. */
-    int64_t volume_until;  /* The volume shows until then. */
+    bool playing;            /* The list is among the things. */
+    uint32_t list_seen;      /* What of it shows, to draw it again only when that changes. */
+    bool controls;           /* Beside the front card instead of the clock. */
+    int8_t pressed;          /* The key of the controls just pressed, -1 or 1, 0 for none. */
+    int64_t pressed_until;   /* Its grey disc shows until then. */
+    uint8_t from;            /* While cards switch, the one that goes, else SHELL_THINGS. */
+    bool backwards;          /* It slides away to the right. */
+    int64_t switched_at;     /* When the switch began. */
+    int16_t over;            /* The app in front, -1 for none. */
+    uint8_t strip;           /* The thing in the strip over it, else SHELL_THINGS. */
+    uint8_t previous_volume; /* Last nonzero level before mute. */
+    uint16_t volume_code;    /* The most recent press owns repeats even if Fn is released. */
+    int64_t strip_at;        /* When the strip began to slide in. */
+    int64_t volume_until;    /* The volume shows until then. */
     uint8_t told[SHELL_TOLD_MAX], told_count;
     /* Keys whose press the shell took, so that their release does not reach an app either. */
     uint16_t keys_down[SHELL_KEYS_DOWN];
@@ -273,8 +275,11 @@ void shell_link(shell_t *sh);
 /* Microseconds since 1970 in UTC at `now`, or SHELL_TIME_UNKNOWN. */
 void shell_time(shell_t *sh, int64_t utc, int64_t now);
 
+/* While the system asks about an unresponsive app, only these keys go to shell_key. */
+bool shell_volume_shortcut(const shell_t *sh, os_key_t key);
+
 /* Returns whether the shell took the key. Over an app it takes only the keys of the volume, Fn
- * with - or =, and every key pressed while the strip shows. A release or a repeat goes where its
+ * with -, = or M, and every key pressed while the strip shows. A release or a repeat goes where its
  * press went, also when the app came or the strip went in between. */
 bool shell_key(shell_t *sh, os_key_t key, int64_t now);
 

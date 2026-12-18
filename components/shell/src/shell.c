@@ -229,6 +229,8 @@ void shell_time(shell_t *sh, int64_t utc, int64_t now)
 
 static bool take(shell_t *sh, os_key_t key, int64_t now)
 {
+    if (key.kind != OS_RELEASE && volume_key(sh, key, now))
+        return true;
     if (sh->over >= 0)
         return over_key(sh, key, now);
     if (key.kind == OS_RELEASE)
@@ -275,6 +277,8 @@ bool shell_key(shell_t *sh, os_key_t key, int64_t now)
     } else {
         taken = take(sh, key, now);
     }
+    if (key.kind == OS_RELEASE && key.code == sh->volume_code)
+        sh->volume_code = 0;
     if (key.kind == OS_RELEASE && held >= 0) {
         sh->down_count--;
         memmove(sh->keys_down + held, sh->keys_down + held + 1,

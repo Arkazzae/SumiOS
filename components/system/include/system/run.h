@@ -27,7 +27,7 @@ uint32_t table_count(void);
 
 /* Maps installed app `i`, takes its memory and starts its task. Nothing is called yet. */
 run_start_t run_start(int i);
-uint32_t run_need(const os_package_t *p); /* Bytes of memory. */
+uint32_t run_need(const os_package_t *p); /* Total bytes, zero above the app limit. */
 
 /* Starts a call. The last one has to be done. */
 void run_open(int64_t now);

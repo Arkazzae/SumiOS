@@ -30,7 +30,7 @@ The system contains the launcher, search, settings and the store. Everything els
 
 - An app is a table of functions: open, close, key and draw. What it may call is in [`sdk/include/`](../sdk/include), and [apps.md](apps.md#writing-an-app) shows how it fits together.
 - Official apps use the same interface as everyone else's, with no shortcuts into the system. If the interface is not good enough for them, it gets fixed.
-- An app gets a block of memory when it opens, and the system takes the whole block back when it closes. All its state lives there: an app has constants, but no global variables that change.
+- The loader reserves memory when an app opens and releases it all when the app closes. All mutable app state lives there. The app can also use constants in flash.
 - An app owns the screen and may use any colour. System dialogs appear on a separate layer above it.
 - Work that has to outlive the app, such as music playback, belongs to a system service.
 - An app can leave a live card on the home screen. It is plain data: a picture, two lines, one or two hues, and a start and end time. The system draws it and counts the time, so a timer or a rain warning needs no running app. The card disappears at its end time.
@@ -40,7 +40,7 @@ App code runs in its own task below input in priority, so a stuck app cannot blo
 
 ## Running installed apps
 
-The loader owns the app's memory as one block. Closing or stopping the app releases the block and the system closes handles and stops per-app services. A background player has its own lifetime, described in [Audio](audio.md). The loader tries to keep app memory at the far end of a free region to limit fragmentation. If shrinking the temporary reservation fails, it releases the original reservation. If a concurrent allocation takes the remaining space, the loader releases the reservation and retries without it.
+The loader owns the app's memory. Closing or stopping the app releases every block and the system closes handles and stops per-app services. A background player has its own lifetime, described in [Audio](audio.md). The loader first tries to place the whole allocation at the far end of a free region so small persistent allocations can use the near end without splitting the space left when the app closes. If shrinking the temporary reservation fails, it releases the original reservation. If a concurrent allocation takes the remaining space, the loader releases the reservation and retries without it.
 
 The device has no extra RAM. Espressif's figures minus the display leave 90 KB with default Wi-Fi buffers and about 180 KB with the smallest ones, before the system's own needs. Code therefore has to run directly from flash, as the system's own code does.
 
@@ -69,7 +69,7 @@ The test is [`tests/device/window`](../tests/device/window). Three rules follow 
 - Each function of the system is a stub of four instructions in the app that jumps through the table. The packer checks every stub and every call. A call through it costs 34 to 36 cycles more than a direct one.
 - The whole `apps` partition stays mapped for reading, so the launcher reads names and icons straight from flash. That takes 45 of the cache's 512 page entries, and the code window 4 more. There is no list of installed apps: a package's first word is written last, so a cut-off install is never found, and of two versions of the same app the newer one stays.
 - ESP-IDF refuses to map flash that is already mapped somewhere else. Opening an app therefore unmaps the read view, maps the window and maps the view again at the same address, marked as shared. It takes part of the 0.5 ms an app needs to start.
-- An app's memory is one block: its 65,280-byte screen layer, a 12 KB stack, 2 KB for values it saves and what it asks for. If that does not fit, a dialog says how much is missing. The block lies at the far end of the free memory: the few bytes the system allocates and keeps while an app is open would otherwise pile up behind it and cut the free memory in two. Saved values go to the settings partition when the app has been quiet for 100 ms, and when it closes.
+- An app needs a 65,280-byte screen layer, a 12 KB stack, 2 KB for saved values and up to 48 KB of app data. If one block does not fit, the loader allocates the screen layer separately, then tries the rest together or in separate blocks, largest first. Each region stays contiguous and aligned to 16 bytes. If any allocation fails on the last attempt, the loader releases everything before the dialog shows the total needed and the largest free block. Saved values go to the settings partition when the app has been quiet for 100 ms, and when it closes.
 - `open`, `key` and `draw` may take 3 s, `close` 1 s. Then a dialog offers to wait or to close the app. An app that crashes restarts the device, and the system offers to reopen it. Which app was open survives the restart in RTC memory, with a checksum.
 - `os_card` copies the card for the screen task, which takes it between calls. A picture stays only if it is a constant of the app, read in the view of its package. Home keeps four cards and the list that plays, newest first, and forgets them on a restart. Their pictures are drawn into memory that the screen task allocates only while they show: 38,400 bytes on home, 20,744 with the strip over an app.
 
@@ -102,7 +102,7 @@ RAM is the scarcest thing on this device: 512 KB, with no way to add more. With 
 
 **System screens are cheap.** They are black and white, so they need 4 bits per pixel instead of 16. Together with the transfer buffers that is 29 KB, against 94 KB with an app in front. The store and system updates are system screens, so the memory is free exactly when a secure connection needs it.
 
-**Fixed blocks.** The system takes its memory at start and reuses it. Nothing in drawing, input or audio allocates while running, so memory cannot fragment.
+**Memory during playback and drawing.** The system reserves the buffers that drawing, input and sound mixing need before those operations start. Opening an app or starting a stream can still require new allocations.
 
 **What the chip already contains.** Its ROM has a JPEG decoder and a decompressor. They cost no flash.
 
@@ -110,7 +110,7 @@ RAM is the scarcest thing on this device: 512 KB, with no way to add more. With 
 
 **Assembly for speed, not for size.** It is used in loops that run for every pixel or sample: transposing and blending, filling, scaling, mixing audio. Each has a C version first, a measurement that shows the gain, and a test that compares the two.
 
-**Playing takes one block.** A list that plays after its app has closed takes 55 KB and the 7 KB stack of its task when `os_play` starts it, and gives both back when it stops. Without that memory `os_play` says no and what plays goes on. About 250 KB stay free for an app while a stream plays over http, 200 KB over https, by the sums in [audio.md](audio.md#player).
+**Playback memory.** A list can keep playing after its app closes. The player uses 22,448 bytes, a 7 KiB task stack and a separate 32 KiB ring buffer. If memory is tight, it can use a 16 KiB ring instead. The player releases the ring between retries, after a stream has been paused for ten seconds and when playback ends. Stopping also releases the player and its task. See the [audio memory estimates](audio.md#player).
 
 **What stays from the SDK.** Wi-Fi and Bluetooth, because the radio libraries are closed, and cryptography, because home-made cryptography is a security hole. Both are trimmed through configuration.
 

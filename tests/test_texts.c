@@ -145,6 +145,7 @@ static const struct {
     {TEXT_WAIT, CHOICE, NONE},
     {TEXT_CLOSE, CHOICE, NONE},
     {TEXT_STOPPED_BODY, TEXT, NONE},
+    {TEXT_APP_MEMORY_LIMIT, TEXT, NONE},
     {TEXT_REOPEN, CHOICE, NONE},
     {TEXT_TOO_NEW, TEXT, NONE},
     {TEXT_TOO_OLD, TEXT, NONE},
@@ -479,6 +480,7 @@ static void test_dialogs(const char *l)
           3);
     fits(l, text_no_room(l, title, sizeof title, app), UI_FONT_APP, 210);
     CHECK(dialog_lines(title, text_no_room_body(l, body, sizeof body, 99999, 99999)) <= 3);
+    CHECK(dialog_lines(title, text_in(l, TEXT_APP_MEMORY_LIMIT)) <= 3);
     /* An app on the memory card that cannot be opened. */
     fits(l, text_card_app_no_card(l, title, sizeof title, app), UI_FONT_APP, 210);
     CHECK(dialog_lines(title, text_in(l, TEXT_CARD_APP_NO_CARD_BODY)) <= 3);

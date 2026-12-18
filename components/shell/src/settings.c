@@ -572,6 +572,8 @@ static void step(shell_t *sh, int what, int by)
     int hi = what == ROW_SCREEN_OFF ? 4 : what == ROW_ICON_STYLE ? SHELL_ICON_STYLES - 1 : 10;
     int to = clamp(*v + by, lo, hi);
     if (to != *v) {
+        if (what == ROW_VOLUME && !to)
+            sh->previous_volume = *v;
         *v = (uint8_t)to;
         if (what == ROW_SCREEN_OFF && to == 4)
             sh->settings.always_on = false;
@@ -598,6 +600,9 @@ static void act(shell_t *sh, const item_t *it, int64_t now)
     case ROW_CLOCK_24:
         sh->settings.clock_24 = !sh->settings.clock_24;
         change(sh);
+        break;
+    case ROW_VOLUME:
+        mute_volume(sh, now);
         break;
     case ROW_ICON_STYLE:
         sh->settings.icon_style = (sh->settings.icon_style + 1) % SHELL_ICON_STYLES;

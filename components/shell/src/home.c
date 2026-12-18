@@ -229,7 +229,7 @@ void draw_home(shell_t *sh, gfx_surface_t *s, gfx_scene_t *scene, int64_t at)
 
 bool home_key(shell_t *sh, os_key_t key, int64_t now)
 {
-    if (volume_key(sh, key, now, true) || live_key(sh, key, now) || key.kind != OS_PRESS)
+    if (live_key(sh, key, now) || key.kind != OS_PRESS)
         return true;
     if (key.code == OS_KEY_DOWN && !sh->thing_count && sh->settings.face >= SHELL_WEATHER) {
         const char *id = sh->settings.face == SHELL_WEATHER ? "weather" : "calendar";

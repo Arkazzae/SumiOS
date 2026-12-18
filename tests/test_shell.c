@@ -187,6 +187,55 @@ static void launcher_wraps(void)
     CHECK_EQ(shell_open(&sh), -1);
 }
 
+static void volume_shortcuts(void)
+{
+    shell_t sh;
+    shell_settings_t settings = set_up;
+    settings.volume = 0;
+    radios(true);
+    start_with(&sh, &settings);
+    press(&sh, OS_KEY_RIGHT, 0);
+    CHECK(shell_key(&sh, (os_key_t){'M', OS_FN, OS_PRESS}, 0));
+    key(&sh, 'M', OS_RELEASE, 0);
+    CHECK_EQ(sh.settings.volume, 5);
+    CHECK_EQ(sh.screen, SHELL_LAUNCHER);
+    type(&sh, "cl", 0);
+    CHECK_EQ(sh.screen, SHELL_SEARCH);
+    CHECK(shell_key(&sh, (os_key_t){'=', OS_FN, OS_PRESS}, 0));
+    key(&sh, '=', OS_REPEAT, 0);
+    key(&sh, '=', OS_RELEASE, 0);
+    CHECK_EQ(sh.settings.volume, 7);
+    CHECK(!strcmp(sh.typed, "cl"));
+    shell_refuse(&sh, &missing);
+    CHECK(shell_key(&sh, (os_key_t){'m', OS_FN, OS_PRESS}, 0));
+    key(&sh, 'm', OS_RELEASE, 0);
+    CHECK(sh.dialog_open && !sh.settings.volume);
+    press(&sh, OS_KEY_ESC, 0);
+    shell_over(&sh, 0);
+    CHECK(!shell_volume_shortcut(&sh, (os_key_t){OS_KEY_ENTER, OS_FN, OS_PRESS}));
+    CHECK(!shell_volume_shortcut(&sh, (os_key_t){'m', 0, OS_PRESS}));
+    CHECK(shell_volume_shortcut(&sh, (os_key_t){'m', OS_FN, OS_PRESS}));
+    CHECK(!shell_key(&sh, (os_key_t){'m', 0, OS_PRESS}, 0));
+    CHECK(!shell_key(&sh, (os_key_t){'m', OS_FN, OS_RELEASE}, 0));
+    CHECK(!shell_key(&sh, (os_key_t){'=', 0, OS_PRESS}, 0));
+    CHECK(!shell_key(&sh, (os_key_t){'=', OS_FN, OS_REPEAT}, 0));
+    CHECK(!shell_key(&sh, (os_key_t){'=', OS_FN, OS_RELEASE}, 0));
+    CHECK_EQ(sh.settings.volume, 0);
+    CHECK(shell_key(&sh, (os_key_t){'m', OS_FN, OS_PRESS}, 0));
+    CHECK(shell_volume_shortcut(&sh, (os_key_t){'m', 0, OS_REPEAT}));
+    CHECK(shell_key(&sh, (os_key_t){'m', 0, OS_REPEAT}, 0));
+    CHECK(shell_key(&sh, (os_key_t){'m', 0, OS_RELEASE}, 0));
+    CHECK_EQ(sh.settings.volume, 7);
+    CHECK(shell_key(&sh, (os_key_t){'-', OS_FN, OS_PRESS}, 0));
+    for (int i = 0; i < 7; i++)
+        CHECK(shell_key(&sh, (os_key_t){'-', 0, OS_REPEAT}, 0));
+    CHECK(shell_key(&sh, (os_key_t){'-', 0, OS_RELEASE}, 0));
+    CHECK_EQ(sh.settings.volume, 0);
+    CHECK(shell_key(&sh, (os_key_t){'m', OS_FN, OS_PRESS}, 0));
+    CHECK(shell_key(&sh, (os_key_t){'m', 0, OS_RELEASE}, 0));
+    CHECK_EQ(sh.settings.volume, 1);
+}
+
 static void redirects(void)
 {
     shell_t sh;
@@ -515,6 +564,12 @@ static void steps(void)
     for (int i = 0; i < 3; i++)
         press(&sh, OS_KEY_RIGHT, 0);
     CHECK_EQ(sh.settings.volume, 3);
+    press(&sh, OS_KEY_ENTER, 0);
+    CHECK_EQ(sh.settings.volume, 0);
+    key(&sh, OS_KEY_ENTER, OS_REPEAT, 0);
+    CHECK_EQ(sh.settings.volume, 0);
+    press(&sh, OS_KEY_ENTER, 0);
+    CHECK_EQ(sh.settings.volume, 3);
 
     /* The screen goes off after 30 s, 1, 2 or 5 min, or never. */
     press(&sh, OS_KEY_DOWN, 0);
@@ -782,6 +837,14 @@ static void walk_straight(void)
     press(&sh, OS_KEY_ENTER, 0);
     CHECK_EQ(sh.edit, 1);
     CHECK(shell_typing(&sh));
+    CHECK(shell_key(&sh, (os_key_t){'m', OS_FN, OS_PRESS}, 0));
+    key(&sh, 'm', OS_REPEAT, 0);
+    CHECK_EQ(sh.settings.volume, 0);
+    key(&sh, 'm', OS_RELEASE, 0);
+    type(&sh, "m-+=", 0);
+    CHECK(!strcmp(sh.field, "m-+="));
+    for (int i = 0; i < 4; i++)
+        press(&sh, OS_KEY_BACKSPACE, 0);
     type(&sh, "tajne has", 0);
     press(&sh, 0x142, 0); /* ł */
     type(&sh, "o", 0);
@@ -1942,6 +2005,7 @@ int main(void)
     played_times();
     launcher_wraps();
     redirects();
+    volume_shortcuts();
     icon_style(SHELL_ICONS_DARK);
     icon_style(SHELL_ICONS_LIGHT);
     opens();

@@ -190,7 +190,8 @@ enum { THING_LIST = SHELL_CARDS, THING_NONE = SHELL_THINGS };
 /* Cards that have ended go away, or show their alert. */
 void live_expire(shell_t *sh, int64_t now);
 /* The keys of the volume. */
-bool volume_key(shell_t *sh, os_key_t key, int64_t now, bool plain);
+bool volume_key(shell_t *sh, os_key_t key, int64_t now);
+void mute_volume(shell_t *sh, int64_t now);
 /* Keys on home with something running: the controls, switching cards and pausing. */
 bool live_key(shell_t *sh, os_key_t key, int64_t now);
 /* Over an app. False when the app gets the key. */

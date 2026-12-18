@@ -51,9 +51,9 @@ Home shows the time and whatever is going on right now.
 
 **The strip** shows what runs in the background over an app: a dark sheet 224 × 46 px at the top with a 34 px picture, two lines and the keys. It slides down from above the screen in 200 ms. The small picture is the large one averaged, not drawn again.
 
-**The volume** is a bar along the top, over home or over an app, for a moment after a key.
+**Keys.** On home, down opens the keys of the card, Space pauses or resumes what plays, and left and right switch cards when there are several. In the keys, left and right act, Enter is the white button, down opens the app and Esc goes back. Over an app, a short press of G0 shows the strip with what runs, then the next thing, then hides it; holding G0 goes home.
 
-**Keys.** On home, down opens the keys of the card, Space pauses or resumes what plays, and left and right switch cards when there are several. In the keys, left and right act, Enter is the white button, down opens the app and Esc goes back. Over an app, a short press of G0 shows the strip with what runs, then the next thing, then hides it; holding G0 goes home. Minus and plus change the volume on home and in the strip, Fn with - and = over an app.
+**Volume.** Press Fn + − or Fn + = to lower or raise the volume in steps of 10% on system screens and in apps. On home and in the strip, minus and plus also work alone. The volume bar at the top stays visible for 1.4 seconds after the last shortcut. The prompt about an unresponsive app takes priority over the bar, but volume shortcuts still work. Fn + M mutes or restores the previous level. If the device starts muted, the first restore sets it to 50%. In Settings → Volume, use Left and Right to adjust the level or Enter to mute and restore it.
 
 **Switching cards** takes 260 ms. The card that comes slides in from the right over the one that goes, and the background blends from one set of colours to the other. Going back, the card that goes slides away to the right.
 

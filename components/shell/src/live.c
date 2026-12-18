@@ -614,18 +614,51 @@ int64_t live_due(const shell_t *sh, int64_t at)
 
 /* --- Keys --- */
 
-bool volume_key(shell_t *sh, os_key_t key, int64_t now, bool plain)
+static void show_volume(shell_t *sh, int level, int64_t now)
 {
-    int by = key.code == '-' || key.code == '_' ? -1 : key.code == '=' || key.code == '+' ? 1 : 0;
-    if (!by || key.kind == OS_RELEASE || !(plain || key.held & OS_FN))
-        return false;
-    int to = clamp(sh->settings.volume + by, 0, 10);
-    if (to != sh->settings.volume) {
-        sh->settings.volume = (uint8_t)to;
+    if (level != sh->settings.volume) {
+        if (!level)
+            sh->previous_volume = sh->settings.volume;
+        sh->settings.volume = (uint8_t)level;
         sh->changed = true;
     }
     sh->volume_until = now + VOLUME_US;
     redraw(sh);
+}
+
+void mute_volume(shell_t *sh, int64_t now)
+{
+    int restore = sh->previous_volume ? sh->previous_volume : 5;
+    show_volume(sh, sh->settings.volume ? 0 : restore, now);
+}
+
+static int volume_step(uint16_t code)
+{
+    return code == '-' || code == '_' ? -1 : code == '=' || code == '+' ? 1 : 0;
+}
+
+bool shell_volume_shortcut(const shell_t *sh, os_key_t key)
+{
+    if (key.kind != OS_PRESS)
+        return sh->volume_code && sh->volume_code == key.code;
+    return (key.held & OS_FN) && (volume_step(key.code) || key.code == 'm' || key.code == 'M');
+}
+
+bool volume_key(shell_t *sh, os_key_t key, int64_t now)
+{
+    int by = volume_step(key.code);
+    if (key.kind == OS_PRESS) {
+        bool plain = sh->over >= 0 ? sh->strip != THING_NONE
+                                   : sh->screen == SHELL_HOME && !sh->dialog_open;
+        bool taken = (by && plain) || shell_volume_shortcut(sh, key);
+        sh->volume_code = taken ? key.code : 0;
+    }
+    if (!sh->volume_code || sh->volume_code != key.code)
+        return false;
+    if (by)
+        show_volume(sh, clamp(sh->settings.volume + by, 0, 10), now);
+    else if (key.kind == OS_PRESS)
+        mute_volume(sh, now);
     return true;
 }
 
@@ -722,8 +755,6 @@ bool live_key(shell_t *sh, os_key_t key, int64_t now)
 bool over_key(shell_t *sh, os_key_t key, int64_t now)
 {
     bool strip = sh->strip != THING_NONE;
-    if (volume_key(sh, key, now, strip))
-        return true;
     if (strip && key.kind == OS_PRESS)
         control_key(sh, sh->strip, key, now);
     return strip;

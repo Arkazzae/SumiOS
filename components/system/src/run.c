@@ -2,9 +2,9 @@
 
 #include <string.h>
 
+#include "app_ram.h"
 #include "board/keyboard.h"
 #include "esp_attr.h"
-#include "esp_heap_caps.h"
 #include "esp_task_wdt.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
@@ -16,12 +16,7 @@
 #include "system/slots.h"
 #include "values.h"
 
-/* One block holds everything an app has, so that giving it back leaves the heap as it was:
- * its layer, its stack, the values it saves and its memory. */
 enum {
-    LAYER = GFX_W * GFX_ROWS * 2,
-    STACK = 12 * 1024,
-    FIXED = LAYER + STACK + VALUES_ROOM,
     PRIORITY = 4, /* Below the screen task. */
     CORE = 1,
     API_MIN = RUN_API_MIN,
@@ -32,8 +27,7 @@ enum {
 
 static struct {
     const os_app_t *app;
-    uint8_t *block;
-    void *memory;
+    app_ram_t ram;
     gfx_surface_t layer;
     gfx_app_layer_t scene;
     TaskHandle_t task;
@@ -68,18 +62,18 @@ static void runner(void *unused)
         const os_app_t *a = run.app;
         switch (run.call) {
         case RUN_OPEN:
-            a->open(run.memory, run.now);
+            a->open(run.ram.memory, run.now);
             break;
         case RUN_KEY:
-            run.used = a->key(run.memory, &run.key, run.now);
+            run.used = a->key(run.ram.memory, &run.key, run.now);
             break;
         case RUN_DRAW: {
-            int64_t next = a->draw(run.memory, &run.layer, run.now);
+            int64_t next = a->draw(run.ram.memory, &run.layer, run.now);
             run.next = next > run.now ? next : run.now;
             break;
         }
         case RUN_CLOSE:
-            a->close(run.memory);
+            a->close(run.ram.memory);
             break;
         }
         __atomic_store_n(&run.done, true, __ATOMIC_RELEASE);
@@ -94,35 +88,7 @@ static const os_app_t *table_of(const os_package_t *p)
 
 uint32_t run_need(const os_package_t *p)
 {
-    return FIXED + ((table_of(p)->memory + 15) & ~15u);
-}
-
-/* The far end of the largest free piece of memory. The system allocates a few bytes that it keeps
- * while an app is open, for saved values above all. At the near end they would lie behind the app's
- * block and cut the free memory in two once it is closed, until no large app fits any more. */
-static void *far_end(uint32_t size)
-{
-    enum { CAPS = MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT };
-    /* The heap looks only among pieces of at least the size with its header and alignment, rounded
-     * up to a multiple of a sixteenth of the power of two below: a heap of 256 KB or less keeps 16
-     * lists between two powers of two. So up to a sixteenth of the size stays free after it. */
-    uint32_t largest = heap_caps_get_largest_free_block(CAPS), room = size + size / 16 + 64;
-    void *near = largest > room ? heap_caps_malloc(largest, CAPS) : NULL;
-    if (near) {
-        void *smaller = heap_caps_realloc(near, largest - room, CAPS);
-        if (!smaller)
-            heap_caps_free(near); /* A failed realloc leaves the original allocation live. */
-        near = smaller;
-    }
-    void *block = heap_caps_aligned_alloc(16, size, CAPS);
-    if (near) {
-        heap_caps_free(near);
-        /* A radio task can take the room just made. Give up the preferred position before
-         * refusing an app that still fits. */
-        if (!block)
-            block = heap_caps_aligned_alloc(16, size, CAPS);
-    }
-    return block;
+    return app_ram_need(table_of(p)->memory);
 }
 
 run_start_t run_start(int i)
@@ -132,20 +98,20 @@ run_start_t run_start(int i)
         return RUN_TOO_NEW;
     if (p->api < API_MIN || table_of(p)->api != p->api)
         return RUN_TOO_OLD;
-    uint32_t size = run_need(p);
-    if (table_of(p)->memory > OS_MEMORY_MAX)
+    if (!app_ram_take(&run.ram, table_of(p)->memory))
         return RUN_NO_MEMORY;
-    run.block = far_end(size);
-    if (!run.block)
+    /* The lower priority task waits for run_open. Nothing else belongs to the app yet. */
+    run.task = xTaskCreateStaticPinnedToCore(runner, "app", APP_STACK, NULL, PRIORITY,
+                                             (StackType_t *)(void *)run.ram.stack, &tcb, CORE);
+    if (!run.task) {
+        app_ram_free(&run.ram);
         return RUN_NO_MEMORY;
-    memset(run.block, 0, size);
+    }
     apps_map(i);
-
     run.app = (const os_app_t *)p->app;
-    run.memory = run.block + FIXED;
-    gfx_surface_init(&run.layer, run.block, GFX_W, GFX_ROWS, GFX_RGB565);
-    run.scene = (gfx_app_layer_t){.rgb565 = (const uint16_t *)(void *)run.block};
-    values_start(run.block + LAYER + STACK, p->id);
+    gfx_surface_init(&run.layer, run.ram.layer, GFX_W, GFX_ROWS, GFX_RGB565);
+    run.scene = (gfx_app_layer_t){.rgb565 = (const uint16_t *)(void *)run.ram.layer};
+    values_start(run.ram.values, p->id);
     run.typing = run.stopping = false;
     run.held = 0;
     run.done = true;
@@ -155,9 +121,6 @@ run_start_t run_start(int i)
     run.started_at = esp_timer_get_time();
     run.dark_at = screen_dark_us(run.started_at);
     open_app.check = check();
-    run.task =
-        xTaskCreateStaticPinnedToCore(runner, "app", STACK, NULL, PRIORITY,
-                                      (StackType_t *)(void *)(run.block + LAYER), &tcb, CORE);
     return RUN_OPENED;
 }
 
@@ -235,6 +198,7 @@ static void take_task(void)
         vTaskDelay(pdMS_TO_TICKS(1));
     }
     vTaskDelete(run.task);
+    run.task = NULL;
 }
 
 /* The time played, in seconds by the id of each game, in the settings partition. */
@@ -275,8 +239,7 @@ void run_end(void)
     take_task();
     values_flush();
     apps_unmap();
-    heap_caps_free(run.block);
-    run.block = NULL;
+    app_ram_free(&run.ram);
     files_end();
     tone_end();
     tilt_end();

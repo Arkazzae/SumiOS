@@ -45,6 +45,12 @@ $(BUILD)/%.o: %.c $(HEADERS)
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) $(SAN) -c -o $@ $<
 
+# Exercise the firmware allocator against a fragmented heap on the host.
+$(BUILD)/test_app_ram: tests/test_app_ram.c components/system/src/app_ram.c \
+                       tests/heap/esp_heap_caps.h $(HEADERS)
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) $(SAN) -Itests/heap -Icomponents/system/src -o $@ $(wordlist 1,2,$^)
+
 $(BUILD)/test_%: tests/test_%.c $(OBJECTS) $(HEADERS)
 	$(CC) $(CFLAGS) $(SAN) -o $@ $< $(OBJECTS) $(LDLIBS)
 

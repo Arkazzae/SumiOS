@@ -4,6 +4,8 @@ What changed, for people who use SumiOS. Version numbers are explained in [docs/
 
 ## Unreleased
 
+- Apps can start when free memory is fragmented. The loader can now reserve several smaller blocks for an app.
+- Fn + − and Fn + = adjust the volume across system screens and apps. Fn + M or Enter on Settings → Volume mutes and restores the previous level.
 - Settings → Display → Icon style offers colour icons on a dark or light launcher. Classic keeps the original monochrome icons and remains the default.
 - Settings → Display puts the home screen, brightness and idle timeout together. Always On shows a dim clock after the timeout if enabled. It starts off.
 - Weather shows a six-hour forecast on home and in a separate app. Agenda shows the next Calendar reminder.

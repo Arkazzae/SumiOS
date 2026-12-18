@@ -216,8 +216,8 @@ static void end(void)
     run_end();
     ESP_LOGI(TAG, "%s: closed, %lu pictures in %lld ms, heap %u free, largest block %u",
              app.english, (unsigned long)app.frames, open_us / 1000,
-             heap_caps_get_free_size(MALLOC_CAP_INTERNAL),
-             heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL));
+             heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT),
+             heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT));
     apps_keep();
     app.index = -1;
     retell = true;
@@ -238,15 +238,22 @@ static void refuse(const os_package_t *p, run_start_t why)
         snprintf(title, sizeof title, "%s", text_in(l, TEXT_TOO_OLD));
         text_too_old_body(l, body, sizeof body, name);
     } else {
+        enum { CAPS = MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT };
+        uint32_t need = run_need(p);
+        size_t largest = heap_caps_get_largest_free_block(CAPS);
         text_no_room(l, title, sizeof title, name);
-        text_no_room_body(l, body, sizeof body, (int)((run_need(p) + 1023) / 1024),
-                          (int)(heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL) / 1024));
+        if (need)
+            text_no_room_body(l, body, sizeof body, (int)((need + 1023) / 1024),
+                              (int)(largest / 1024));
+        else
+            snprintf(body, sizeof body, "%s", text_in(l, TEXT_APP_MEMORY_LIMIT));
+        ESP_LOGW(TAG, "%s: %s, need %lu, heap %u free, largest block %u", p->name,
+                 need ? "does not fit" : "app memory limit exceeded", (unsigned long)need,
+                 heap_caps_get_free_size(CAPS), largest);
     }
-    /* The log stays in English, whatever the screens speak. */
-    ESP_LOGW(TAG, "%s %s", p->name,
-             why == RUN_TOO_NEW   ? "needs a newer SumiOS"
-             : why == RUN_TOO_OLD ? "needs an older SumiOS"
-                                  : "does not fit");
+    if (why != RUN_NO_MEMORY)
+        ESP_LOGW(TAG, "%s %s", p->name,
+                 why == RUN_TOO_NEW ? "needs a newer SumiOS" : "needs an older SumiOS");
     shell_refuse(&shell, &(ui_dialog_t){title, body, {text_in(l, TEXT_OK), NULL}, 0, false});
 }
 
@@ -696,7 +703,13 @@ static void deliver(os_key_t key, int64_t now)
         shell_key(&shell, key, now);
         carry_out(now);
     } else if (app.asking) {
-        answer(key, now);
+        /* Keep the question visible while the app is unresponsive. */
+        if (shell_volume_shortcut(&shell, key)) {
+            shell_key(&shell, key, now);
+            carry_out(now);
+        } else {
+            answer(key, now);
+        }
     } else if (shell_key(&shell, key, now)) {
         carry_out(now);
     } else if (app.waiting < QUEUE) {
