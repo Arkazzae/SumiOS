@@ -5,7 +5,7 @@
     python tools/apps/build.py <folder>...     only these
     python tools/apps/build.py --flash <port>  also writes the image to the device
 
-Needs the ESP-IDF environment. Packages go to build/apps/<id>.app, the image to build/apps/apps.bin.
+Needs Xtensa ESP GCC and pyelftools. Packages go to build/apps/<id>.app, the image to build/apps/apps.bin.
 Writing the image replaces every app installed on the device, so it is never part of `idf.py flash`.
 
 A folder holds the app's C files, app.json, maybe text/ with translations, and maybe a test.c,
@@ -20,7 +20,6 @@ out, and so may "group", which is "games" for a game, and "cover", a PNG file in
 import argparse
 import importlib.util
 import json
-import os
 import re
 import struct
 import subprocess
@@ -36,13 +35,6 @@ OBJCOPY = "xtensa-esp32s3-elf-objcopy"
 OBJDUMP = "xtensa-esp32s3-elf-objdump"
 PAGES_MAX = 4  # Pages one app may take, as in components/system/include/system/catalog.h.
 
-# Functions of the ROM an app may call. They read and write only what they are given, which was
-# checked in the disassembly of the ROM: itoa, strcasestr and the ctype functions read tables in
-# the ROM, strdup allocates, strtol and atoi keep errno in the ROM's own data.
-ROM_LIBC = """memset memcpy memmove memcmp bzero memccpy memchr strcpy strncpy strcmp strncmp
-strlen strnlen strstr strcat strncat strchr strrchr strcspn strspn strlcat strlcpy strsep strtok_r
-abs labs div ldiv qsort""".split()
-
 HEADER = struct.Struct("<IHHIIHHIIII16s32s16sB3xII")
 NAMED = struct.Struct("<IHHIIHHIIII16s32s16sB3xI")  # The header before covers, which is read too.
 MAGIC, FORMAT = 0x50504143, 1
@@ -50,7 +42,7 @@ CRC_END = 16  # The CRC covers everything after its own field.
 GROUPS = ["none", "games"]  # os_group_t
 HEAD = 4096  # The header, the names and the icon lie in this much, which the shelf reads.
 
-# _DEFAULT_SOURCE declares the functions of ROM_LIBC that are not in C17, such as strlcpy. The
+# _DEFAULT_SOURCE declares the functions of rom.LIBC that are not in C17, such as strlcpy. The
 # Makefile builds the tests with it too.
 CFLAGS = ["-std=c17", "-D_DEFAULT_SOURCE", "-O2", "-g", "-Wall", "-Wextra", "-Werror",
           "-mlongcalls", "-ffunction-sections", "-fdata-sections", "-fno-common",
@@ -188,7 +180,7 @@ def check_code(elf, code, image):
 
 
 def build(folder, out):
-    # Imported here so that tools/apps/publish.py can read packages without ESP-IDF.
+    # Imported here so that tools/apps/publish.py can read packages without pyelftools.
     from elftools.elf.elffile import ELFFile
 
     folder = Path(folder).resolve()
@@ -236,15 +228,14 @@ def build(folder, out):
     changing(objects[:-2])
 
     table = "app_" + ident.replace("-", "_")
-    rom = Path(os.environ["IDF_PATH"]) / "components" / "esp_rom" / "esp32s3" / "ld"
-    libc = (rom / "esp32s3.rom.libc.ld").read_text()
-    addresses = dict(re.findall(r"^(\w+) = (0x[0-9a-f]+);", libc, re.M))
+    rom = tool(Path(__file__).with_name("rom.py"))
     elf_path = work / f"{ident}.elf"
     run([CC, "-nostdlib", "-nostartfiles", *map(str, objects), "-o", str(elf_path),
-         f"-Wl,-T,{SDK / 'app.ld'}", f"-Wl,-T,{rom / 'esp32s3.rom.libgcc.ld'}",
+         f"-Wl,-T,{SDK / 'app.ld'}",
          f"-Wl,--defsym=os_app_data={DATA:#x}", f"-Wl,--defsym=os_app_code={CODE:#x}",
          f"-Wl,--defsym=os_app_size={PAGES_MAX * PAGE:#x}", f"-Wl,--defsym=start={start:#x}",
-         *(f"-Wl,--defsym={f}={addresses[f]}" for f in ROM_LIBC),
+         *(f"-Wl,--defsym={name}={address:#x}"
+           for symbols in (rom.LIBGCC, rom.LIBC) for name, address in symbols.items()),
          "-Wl,--gc-sections", f"-Wl,-u,{table}", f"-Wl,-Map={work / 'map.txt'}"], "linking")
 
     with open(elf_path, "rb") as f:

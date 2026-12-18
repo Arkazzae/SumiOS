@@ -31,7 +31,7 @@ OBJECTS += $(SHELL_TEXT)/text.o
 STAGE   := $(filter-out tools/stage/cities.c,$(wildcard tools/stage/*.c)) $(BUILD)/stage/cities.o
 TESTS   := $(patsubst tests/test_%.c,$(BUILD)/test_%,$(wildcard tests/test_*.c)) \
            $(patsubst apps/%/test.c,$(BUILD)/app_%,$(wildcard apps/*/test.c))
-TESTS   += $(BUILD)/test_make $(BUILD)/test_publish $(BUILD)/test_site
+TESTS   += $(BUILD)/test_make $(BUILD)/test_app_rom $(BUILD)/test_publish $(BUILD)/test_site
 HEADERS := $(wildcard components/*/include/*/*.h components/*/src/*.h tests/*.h tools/*/*.h \
            sdk/*.h sdk/include/*.h sdk/include/*/*.h)
 
@@ -75,10 +75,10 @@ $(BUILD)/test_make: tools/text/test_make.py
 	  "$(CC)" "$(CFLAGS) $(SAN)" "$(PYTHON)" > $@
 	@chmod +x $@
 
-# The tests of the tool that publishes apps, which also check sumios.json.
-$(BUILD)/test_publish: tests/test_publish.py
+# The ROM allowlist and the tool that publishes apps, including sumios.json.
+$(BUILD)/test_app_rom $(BUILD)/test_publish: $(BUILD)/%: tests/%.py
 	@mkdir -p $(@D)
-	printf '#!/bin/sh\nout=$$(%s -B tests/test_publish.py 2>&1) || { echo "$$out"; exit 1; }\n' \
+	printf '#!/bin/sh\nout=$$(%s -B $< 2>&1) || { echo "$$out"; exit 1; }\n' \
 	  "$(PYTHON)" > $@
 	@chmod +x $@
 

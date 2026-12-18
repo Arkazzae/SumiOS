@@ -64,6 +64,21 @@ const os_app_t app_counter = {SUMIOS_API, sizeof(counter_t), open, close, key, d
 - The launcher shows the name in the language of the device when `app.json` has it, such as `"names": {"pl": "Notatki"}`, and the English name otherwise. Codes have two lower case letters, and a name has at most 31 bytes and only characters the fonts have. A game says `"group": "games"`, so that the launcher puts it with the others.
 - **A game's cover.** The Games screen shows the chosen game on its cover, and the others as small covers in a row. Add `"cover": "cover.png"` to `app.json` with a PNG of 240 × 135 pixels in at most 16 colours, without transparency, next to `app.c`. The top 100 rows show behind the name, darker at the bottom left where the words are, so keep the subject at the right and the top. The build packs it with its palette, about 20 KB, and makes the small cover of 57 × 32 by averaging. A game without a cover shows its icon on grey.
 
+### Building packages
+
+Run `python tools/apps/build.py` from the repository root to write the packages and
+`apps.bin` to `build/apps/`. Use `--out DIR` to choose another folder. Building needs
+Python with `pyelftools` and the Xtensa ESP toolchain on PATH (`xtensa-esp32s3-elf-gcc`
+with picolibc, `objcopy` and `objdump`). ESP-IDF and a separate ROM image are unnecessary.
+The optional `--flash` operation also needs `esptool` and replaces the installed apps.
+
+[rom.py](../tools/apps/rom.py) lists the 29 allowed libc functions and 90 libgcc
+helpers. The ESP32-S3 linker addresses are the public `__call_<name>` entry points
+in Espressif's `esp-rom-elfs` release 20260528. The implementation symbols can have
+different addresses. To check all entries against that release, run
+`python tools/apps/rom.py path/to/esp32s3_rev0_rom.elf` (ELF SHA-256
+`c0ce0f338d1de1bdc6efbef1591779a2a42c1ab7d759d3c6ae8ae63a7dd34cfd`).
+
 ### Sound that goes on
 
 Radio and music keep playing after the app is closed, so the system plays them. The app hands over a list, and may close at once:
