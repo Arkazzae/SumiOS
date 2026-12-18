@@ -24,6 +24,7 @@ import importlib.util
 import json
 import os
 import re
+import struct
 import sys
 import tempfile
 import zlib
@@ -58,6 +59,7 @@ def module(path):
 
 
 build = module(HERE / "build.py")
+COVER_BYTES = module(HERE / "cover.py").BYTES
 
 
 class Refused(Exception):
@@ -95,7 +97,7 @@ def apps(root):
 
 def sources(folder, root):
     """Hash of what goes into the package: the C files and headers, the texts, app.json without
-    its version, and the icon. Not test.c or the pictures. Not the SDK, its libc.c and app.ld, or
+    its version, the icon and the cover. Not test.c or the pictures. Not the SDK, its libc.c and app.ld, or
     the compiler: they are shared by every app, an old package keeps working without them, and an
     app that wants a change in them gets it with a higher version."""
     info = read_json(folder / "app.json")
@@ -104,6 +106,8 @@ def sources(folder, root):
     if info.get("icon"):
         own = folder / info["icon"]
         files["icon"] = own if own.exists() else root / "brand" / "icons" / info["icon"]
+    if info.get("cover"):
+        files["cover"] = folder / info["cover"]
     del info["version"]
     h = hashlib.sha256(json.dumps(info, sort_keys=True, ensure_ascii=False).encode())
     for name in sorted(files):
@@ -113,14 +117,18 @@ def sources(folder, root):
 
 def package(data, where):
     """What the header of a package says, after checking it as the device would."""
-    if len(data) < build.HEADER.size:
+    if len(data) < build.NAMED.size:
         raise Refused(f"{where} is too short for a package")
-    (magic, form, header, size, crc, api, _, _, icon, _, _, ident, name, version, group,
-     names) = build.HEADER.unpack_from(data)
-    if magic != build.MAGIC or form != build.FORMAT or header < build.HEADER.size:
+    newer = struct.unpack_from("<H", data, 6)[0] >= build.HEADER.size
+    (magic, form, header, size, crc, api, _, _, icon, code, _, ident, name, version, group, names,
+     *cover) = (build.HEADER if newer else build.NAMED).unpack_from(data)
+    if magic != build.MAGIC or form != build.FORMAT or header < build.NAMED.size:
         raise Refused(f"{where} has no header of package format {build.FORMAT}")
     if size != len(data) or crc != zlib.crc32(data[build.CRC_END:]):
         raise Refused(f"{where} does not match the size or the checksum in its header")
+    if cover and cover[0] and (cover[0] < header or cover[0] % 4 or
+                               cover[0] + COVER_BYTES > code):
+        raise Refused(f"{where} has a cover outside its place")
     if group >= len(build.GROUPS):
         raise Refused(f"{where} has an unknown group")
     others = {}

@@ -14,6 +14,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools" / "apps"))
+import cover  # noqa: E402
 import publish  # noqa: E402
 
 build = publish.build
@@ -45,7 +46,7 @@ def fake_package(folder, api, icon=fake_icon(2)):
                              info["name"].encode(),
                              info["version"].encode(),
                              build.GROUPS.index(info.get("group", "none")),
-                             build.HEADER.size if names else 0)
+                             build.HEADER.size if names else 0, 0)
     image[:build.HEADER.size] = head
     struct.pack_into("<I", image, 12, zlib.crc32(image[build.CRC_END:]))
     return bytes(image)
@@ -172,6 +173,32 @@ class Publish(unittest.TestCase):
         self.assertTrue(changed(lambda: (folder / "shared.svg").write_text('<path d="M2 2"/>')))
         self.assertTrue(changed(lambda: (folder / "app.json").write_text(
             info.replace("All about", "Everything about"), encoding="utf-8")))
+        shutil.copy(ROOT / "apps" / "fishing" / "cover.png", folder)
+        self.assertFalse(changed(lambda: None))
+        info = json.loads((folder / "app.json").read_text(encoding="utf-8"))
+        self.assertTrue(changed(lambda: (folder / "app.json").write_text(
+            json.dumps(dict(info, cover="cover.png")), encoding="utf-8")))
+        self.assertTrue(changed(lambda: (folder / "cover.png").write_bytes(
+            (ROOT / "apps" / "snake" / "cover.png").read_bytes())))
+
+    def test_packages_with_and_without_a_cover_are_read(self):
+        folder = self.root / "apps" / "fish"
+        data = bytearray(fake_package(folder, 3))
+        self.assertEqual(publish.package(bytes(data), "it")["id"], "fish")
+        # One from before covers: the same header without its last field.
+        older = data[:build.NAMED.size] + data[build.HEADER.size:]
+        struct.pack_into("<HI", older, 6, build.NAMED.size, len(older))
+        # The icon, the code and the names move up with what follows the header.
+        for field in (24, 28, build.NAMED.size - 4):
+            at = struct.unpack_from("<I", older, field)[0]
+            struct.pack_into("<I", older, field, at - 4 if at else 0)
+        struct.pack_into("<I", older, 12, zlib.crc32(older[build.CRC_END:]))
+        self.assertEqual(publish.package(bytes(older), "it")["icon"], fake_icon(2))
+        # A cover has to lie before the code.
+        struct.pack_into("<I", data, build.HEADER.size - 4, build.HEADER.size)
+        struct.pack_into("<I", data, 12, zlib.crc32(data[build.CRC_END:]))
+        with self.assertRaisesRegex(publish.Refused, "it has a cover outside its place"):
+            publish.package(bytes(data), "it")
 
     def test_a_lower_or_broken_version_is_refused(self):
         self.publish()
@@ -378,6 +405,67 @@ class Publish(unittest.TestCase):
                                "--check"], env={"LC_ALL": "C", "PATH": "/usr/bin:/bin"},
                               stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
         self.assertEqual((done.returncode, done.stdout), (0, ""))
+
+
+class Cover(unittest.TestCase):
+    """The bytes of a cover, which sdk/package.h describes, and what is refused."""
+
+    def png(self, width, height, rows, colour=2, palette=b""):
+        """A PNG file of 8-bit RGB pixels, or of palette indexes with colour 3."""
+        def chunk(kind, body):
+            return (struct.pack(">I", len(body)) + kind + body +
+                    struct.pack(">I", zlib.crc32(kind + body)))
+        raw = b"".join(b"\0" + bytes(v for p in row for v in (p if colour == 2 else (p,)))
+                       for row in rows)
+        head = struct.pack(">IIBBBBB", width, height, 8, colour, 0, 0, 0)
+        more = chunk(b"PLTE", palette) if palette else b""
+        return (cover.SIGNATURE + chunk(b"IHDR", head) + more + chunk(b"IDAT", zlib.compress(raw))
+                + chunk(b"IEND", b""))
+
+    def test_the_layout(self):
+        # Left half red, right half blue, the top row green.
+        rows = [[(0, 255, 0)] * 240] + [[(255, 0, 0)] * 120 + [(0, 0, 255)] * 120] * 134
+        data = cover.blob(self.png(240, 135, rows))
+        self.assertEqual(len(data), cover.BYTES)
+        self.assertEqual(cover.BYTES, 19880)
+        palette = struct.unpack_from("<16H", data)
+        self.assertEqual(palette[:3], (0x001F, 0x07E0, 0xF800))
+        self.assertEqual(palette[3:], (0,) * 13)
+        picture = data[32:32 + 120 * 135]
+        self.assertEqual(picture[:120], bytes([0x11]) * 120)
+        self.assertEqual(picture[120:240], bytes([0x22]) * 60 + bytes([0x00]) * 60)
+        small = struct.unpack_from(f"<{57 * 32}H", data, 32 + 120 * 135)
+        # Column 28 covers 4.21 pixels from 117.9 on, half red and half blue.
+        self.assertEqual(small[57 + 28], cover.rgb565(128, 0, 128))
+        self.assertEqual(small[57], 0xF800)
+        self.assertEqual(small[57 + 56], 0x001F)
+        # The first row covers 135 / 32 rows of the picture, one of them green.
+        self.assertEqual(small[0], cover.rgb565(195, 60, 0))
+
+    def test_the_covers_of_the_games(self):
+        for game in ("fishing", "snake"):
+            png = (ROOT / "apps" / game / "cover.png").read_bytes()
+            self.assertEqual(len(cover.blob(png)), cover.BYTES)
+            self.assertEqual(cover.blob(png), cover.blob(png))
+
+    def test_a_palette_and_rgb_give_the_same_bytes(self):
+        colours = [(10 * i, 255 - 10 * i, 3 * i) for i in range(16)]
+        indexes = [[(x // 15 + y) % 16 for x in range(240)] for y in range(135)]
+        palette = b"".join(bytes(c) for c in reversed(colours))
+        by_palette = self.png(240, 135, [[15 - i for i in row] for row in indexes], 3, palette)
+        by_rgb = self.png(240, 135, [[colours[i] for i in row] for row in indexes])
+        self.assertEqual(cover.blob(by_palette), cover.blob(by_rgb))
+
+    def test_what_is_refused(self):
+        def refused(data, why):
+            with self.assertRaisesRegex(cover.Refused, why):
+                cover.blob(data)
+        refused(b"GIF89a", "it is not a PNG file")
+        refused(self.png(240, 134, [[(0, 0, 0)] * 240] * 134), "it is 240 x 134 pixels")
+        sixteen = [[(x * 8, 0, 0) for x in range(16) for _ in range(15)]] * 135
+        self.assertEqual(len(cover.blob(self.png(240, 135, sixteen))), cover.BYTES)
+        many = [[(min(x // 14, 16) * 8, 0, 0) for x in range(240)]] * 135
+        refused(self.png(240, 135, many), "it has 17 colours on the screen, a cover has at most 16")
 
 
 if __name__ == "__main__":

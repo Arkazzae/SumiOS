@@ -13,7 +13,8 @@ which is not part of the app:
     {"id": "notes", "name": "Notes", "version": "1.0.0", "summary": "...", "icon": "notes.svg",
      "names": {"pl": "Notatki"}}
 The icon is a file in the folder or in brand/icons. It and the names in other languages may be left
-out, and so may "group", which is "games" for a game. sdk/package.h describes the package.
+out, and so may "group", which is "games" for a game, and "cover", a PNG file in the folder of
+240 x 135 pixels in at most 16 colours. sdk/package.h describes the package.
 """
 
 import argparse
@@ -42,7 +43,8 @@ ROM_LIBC = """memset memcpy memmove memcmp bzero memccpy memchr strcpy strncpy s
 strlen strnlen strstr strcat strncat strchr strrchr strcspn strspn strlcat strlcpy strsep strtok_r
 abs labs div ldiv qsort""".split()
 
-HEADER = struct.Struct("<IHHIIHHIIII16s32s16sB3xI")
+HEADER = struct.Struct("<IHHIIHHIIII16s32s16sB3xII")
+NAMED = struct.Struct("<IHHIIHHIIII16s32s16sB3xI")  # The header before covers, which is read too.
 MAGIC, FORMAT = 0x50504143, 1
 CRC_END = 16  # The CRC covers everything after its own field.
 GROUPS = ["none", "games"]  # os_group_t
@@ -204,10 +206,18 @@ def build(folder, out):
     if info.get("icon"):
         own = folder / info["icon"]
         icon = icon_bytes(own if own.exists() else ROOT / "brand" / "icons" / info["icon"])
-    start = (HEADER.size + len(names) + len(icon) + 3) & ~3
-    if start > HEAD:
-        raise Refused(f"the names and the icon take {start - HEADER.size} bytes, the most is "
+    cover = (HEADER.size + len(names) + len(icon) + 3) & ~3
+    if cover > HEAD:
+        raise Refused(f"the names and the icon take {cover - HEADER.size} bytes, the most is "
                       f"{HEAD - HEADER.size}")
+    picture = b""
+    if info.get("cover"):
+        covers = tool(ROOT / "tools" / "apps" / "cover.py")
+        try:
+            picture = covers.blob((folder / info["cover"]).read_bytes())
+        except (OSError, covers.Refused) as why:
+            raise Refused(f"the cover {info['cover']} cannot be used: {why}")
+    start = cover + len(picture)
 
     work = out / ident
     work.mkdir(parents=True, exist_ok=True)
@@ -255,7 +265,7 @@ def build(folder, out):
         raw = work / f"{ident}.bin"
         run([OBJCOPY, "-O", "binary", str(elf_path), str(raw)], "objcopy")
         image = bytearray(HEADER.size) + names + icon
-        image += bytes(start - len(image)) + raw.read_bytes()
+        image += bytes(cover - len(image)) + picture + raw.read_bytes()
         if len(image) != code_end:
             raise Refused(f"the image has {len(image)} bytes, but the code ends at {code_end}")
         first = elf.get_section_by_name(".symtab").get_symbol_by_name("instructions")[0]
@@ -277,11 +287,13 @@ def build(folder, out):
     needs = max((EXPORTS.index(s) + 1 for s in stubs), default=0)
     head = HEADER.pack(MAGIC, FORMAT, HEADER.size, len(image), 0, API, needs, app,
                        HEADER.size + len(names) if icon else 0, code, code_end, ident.encode(),
-                       name.encode(), version.encode(), group, HEADER.size if names else 0)
+                       name.encode(), version.encode(), group, HEADER.size if names else 0,
+                       cover if picture else 0)
     image[:HEADER.size] = head
     struct.pack_into("<I", image, 12, zlib.crc32(image[CRC_END:]))
     (out / f"{ident}.app").write_bytes(image)
     return {"id": ident, "version": version, "size": len(image), "icon": len(icon),
+            "cover": len(picture),
             "constants": code - start, "code": code_end - code, "needs": needs, "memory": memory}
 
 
@@ -323,10 +335,10 @@ def main():
             print(f"{folder.name}: {why}", file=sys.stderr)
             failed += 1
     print(f"{'app':<12}{'version':>9}{'bytes':>8}{'pages':>7}{'code':>8}{'constants':>11}"
-          f"{'icon':>6}{'memory':>8}{'needs':>7}")
+          f"{'icon':>6}{'cover':>7}{'memory':>8}{'needs':>7}")
     for r in rows:
         print(f"{r['id']:<12}{r['version']:>9}{r['size']:>8}{-(-r['size'] // PAGE):>7}"
-              f"{r['code']:>8}{r['constants']:>11}{r['icon']:>6}{r['memory']:>8}{r['needs']:>7}")
+              f"{r['code']:>8}{r['constants']:>11}{r['icon']:>6}{r['cover']:>7}{r['memory']:>8}{r['needs']:>7}")
     if failed:
         sys.exit(1)
 
