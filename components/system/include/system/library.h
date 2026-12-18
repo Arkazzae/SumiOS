@@ -9,7 +9,7 @@
  * in the folder, so that both read it straight from flash and never wait for the card. It stays
  * when the card is taken out. A shelf that was cut off or damaged counts as empty and is made
  * again. A system from before the shelf may have left an app in that page: it stays there, and the
- * shelf waits, until library_refresh finds free pages to move it to.
+ * shelf waits, until library_look_end finds free pages to move it to.
  *
  * Nothing here knows the device: the partition and the folder are functions, so all of it is
  * tested on a computer. */
@@ -21,9 +21,13 @@ enum {
     LIBRARY_PAGES_MAX = 64,  /* Of the partition, the shelf included. */
     LIBRARY_SHELF_MAX = 400, /* Packages on the shelf. */
     LIBRARY_NAME_MAX = 63,   /* Bytes of a file name. */
-    LIBRARY_NEW_MAX = 16,    /* New files read in one look, see library_refresh. */
+    LIBRARY_NEW_MAX = 16,    /* New files read in one look, see library_look. */
     LIBRARY_LIST_MAX = CATALOG_APPS_MAX + LIBRARY_SHELF_MAX,
-    LIBRARY_WORK = 2 * CATALOG_SECTOR + 4 * LIBRARY_SHELF_MAX, /* See library_refresh. */
+    /* What a look keeps of the shelf, 7 bytes for each entry, and the entries of new files: the
+     * look leaves those that do not fit in LIBRARY_ADDED bytes for the next one. */
+    LIBRARY_LOOK = 64 + 7 * LIBRARY_SHELF_MAX,
+    LIBRARY_ADDED = 2 * CATALOG_SECTOR,
+    LIBRARY_WORK = LIBRARY_LOOK + CATALOG_SECTOR + LIBRARY_ADDED, /* See library_look. */
 };
 
 /* An entry of the folder. */
@@ -60,10 +64,11 @@ typedef struct {
     bool used_changed;
 
     /* Filled in here. */
-    uint16_t last;  /* The page of the shelf. */
-    bool waiting;   /* An app from before the shelf is in its page. */
-    uint32_t shelf; /* Bytes of the shelf, 0 for none. */
-    bool more;      /* The last look left new files for the next one. */
+    uint16_t last;       /* The page of the shelf. */
+    bool waiting;        /* An app from before the shelf is in its page. */
+    uint32_t shelf;      /* Bytes of the shelf, 0 for none. */
+    bool more;           /* The last look left new files for the next one. */
+    uint32_t generation; /* Changes with the list, which a look started before then cannot use. */
     uint16_t count;
     uint16_t list[LIBRARY_LIST_MAX]; /* By id, see library.c. */
     uint16_t twin[CATALOG_APPS_MAX]; /* The card's version of each app in flash. */
@@ -73,10 +78,32 @@ typedef struct {
 /* Finds the apps in flash and on the shelf. `catalog` has the whole partition at each call. */
 void library_start(library_t *l);
 
-/* Reads the folder. If a file was added, changed or removed since the shelf was made, reads the
- * new and changed ones and makes the shelf again. A file that cannot be read is left out until a
- * later look can, and so are the new files past LIBRARY_NEW_MAX, which sets `more`. False when
- * there is no card. `work` has LIBRARY_WORK bytes. Changes the list. */
+/* A look at the folder, in three steps so that the card can be read on another task than the one
+ * that uses the library. `work` has LIBRARY_WORK bytes and is the look's until it ends.
+ *
+ * library_look_start notes what the shelf holds, from flash. */
+void library_look_start(const library_t *l, uint8_t *work);
+
+/* Then library_look reads the folder, and uses nothing of the library but the functions of the
+ * folder, so it may run while the list is used elsewhere. If a file was added, changed or removed
+ * since the shelf was made, it reads the new and changed ones. A file that cannot be read is left
+ * out until a later look can, and so are the new files past LIBRARY_NEW_MAX or LIBRARY_ADDED bytes,
+ * which set `more` at the end. False when there is no card. */
+bool library_look(const library_t *l, uint8_t *work);
+
+typedef enum {
+    LIBRARY_KEPT,  /* The shelf is as it was. */
+    LIBRARY_MADE,  /* The shelf was made again. */
+    LIBRARY_WAITS, /* The shelf waits for its page. */
+    LIBRARY_AGAIN, /* The list changed since the look started: it was not used. */
+} library_shelf_t;
+
+/* Then library_look_end makes the shelf again from the look if anything changed, with flash alone.
+ * It first moves an app out of the shelf's page if it can, with a card or without. Changes the
+ * list. */
+library_shelf_t library_look_end(library_t *l, uint8_t *work);
+
+/* The three steps one after the other. False when there is no card. */
 bool library_refresh(library_t *l, uint8_t *work);
 
 /* Everything that can be opened, one entry per id, ordered by id. */

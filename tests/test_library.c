@@ -740,6 +740,96 @@ static void big_shelf(void)
     CHECK_EQ(library_count(&lib), 60);
 }
 
+/* The card is read in library_look alone, so that it can run on a task of its own, and
+ * library_look_end needs only flash: with 45 apps on the card it reads nothing from the card and
+ * erases only the sectors of the new shelf, and none when nothing changed. A look that started
+ * before the list changed is not used. */
+static void apart(void)
+{
+    char name[16], id[16];
+    fresh(13);
+    for (int i = 0; i < 45; i++) {
+        snprintf(name, sizeof name, "app-%02d.app", i);
+        snprintf(id, sizeof id, "app-%02d", i);
+        put_package(name, id, "1.0.0", 1000, 1);
+    }
+    int rounds = 0;
+    long most = 0;
+    do {
+        library_look_start(&lib, work);
+        CHECK(library_look(&lib, work));
+        long calls = folder_calls + opens, before = erases;
+        CHECK_EQ(library_look_end(&lib, work), LIBRARY_MADE);
+        CHECK_EQ(folder_calls + opens, calls);
+        CHECK(erases - before <= (long)(lib.shelf + 4095) / 4096);
+        most = erases - before > most ? erases - before : most;
+    } while (lib.more && ++rounds < 10);
+    CHECK_EQ(rounds, 2);
+    CHECK_EQ(library_count(&lib), 45);
+    printf("info: 45 apps make a shelf of %u bytes, a look that adds some erases %ld sectors\n",
+           (unsigned)lib.shelf, most);
+
+    long opened_before = opens, before = steps;
+    library_look_start(&lib, work);
+    CHECK(library_look(&lib, work));
+    CHECK_EQ(opens, opened_before);
+    CHECK_EQ(library_look_end(&lib, work), LIBRARY_KEPT);
+    CHECK_EQ(steps, before);
+
+    put_package("new.app", "new", "1.0.0", 1000, 2);
+    library_look_start(&lib, work);
+    CHECK(library_look(&lib, work));
+    const char *why;
+    CHECK(catalog_install(&lib.catalog, package("other", "1.0.0", 3000, 3), 3000, &why) >= 0);
+    library_start(&lib);
+    before = steps;
+    CHECK_EQ(library_look_end(&lib, work), LIBRARY_AGAIN);
+    CHECK_EQ(steps, before);
+    CHECK(entry_of("new") < 0);
+    CHECK(look());
+    CHECK(entry_of("new") >= 0 && entry_of("other") >= 0);
+    CHECK_EQ(library_count(&lib), 47);
+    all_intact();
+}
+
+/* Icons of almost 3 KB: a look keeps the entries of new files in LIBRARY_ADDED bytes, and leaves
+ * those that do not fit for the next look. */
+static void wide_icons(void)
+{
+    static uint8_t p[4000];
+    char name[16];
+    fresh(13);
+    for (int i = 0; i < 6; i++) {
+        make(p, "x", "1.0.0", sizeof p, 1);
+        os_package_t *h = (os_package_t *)(void *)p;
+        uint32_t at = 136;
+        h->icon = at;
+        p[at] = GFX_PATH_MOVE << 6 | 1;
+        for (at += 3; at < 136 + 2700; at += 127)
+            p[at] = GFX_PATH_LINE << 6 | 63;
+        p[at] = GFX_PATH_END;
+        h->app = OS_APP_DATA + ((at + 4) & ~3u);
+        h->code = ((at + 4) & ~3u) + 24;
+        snprintf(h->id, sizeof h->id, "wide-%d", i);
+        seal(p);
+        CHECK(catalog_icon_size(h) > 2700);
+        snprintf(name, sizeof name, "wide-%d.app", i);
+        put_file(name, p, sizeof p);
+    }
+    CHECK(library_refresh(&lib, work));
+    CHECK(lib.more);
+    CHECK(library_count(&lib) >= 2 && library_count(&lib) < 6);
+    CHECK(look());
+    CHECK_EQ(library_count(&lib), 6);
+    for (int i = 0; i < 6; i++) {
+        snprintf(name, sizeof name, "wide-%d", i);
+        CHECK(library_app(&lib, entry_of(name), "en").icon);
+    }
+    long before = steps;
+    CHECK(look());
+    CHECK_EQ(steps, before);
+}
+
 /* A look reads LIBRARY_NEW_MAX new files at most, and the next one goes on. */
 static void in_parts(void)
 {
@@ -1468,6 +1558,8 @@ int main(int argc, char **argv)
     unreadable();
     in_parts();
     big_shelf();
+    apart();
+    wide_icons();
     own_room();
     squeezing();
     damaged_shelf();

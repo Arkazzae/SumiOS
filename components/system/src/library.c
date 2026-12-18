@@ -103,6 +103,7 @@ static void index_apps(library_t *l)
 {
     const catalog_t *c = &l->catalog;
     bool found;
+    l->generation++;
     l->count = 0;
     for (int i = 0; i < c->count; i++) {
         int at = search(l, catalog_app(c, i)->id, &found);
@@ -233,7 +234,6 @@ typedef struct {
     const catalog_t *c;
     uint8_t *out; /* The sector being filled. */
     uint32_t shelf, at, crc;
-    int entries;
     bool failed;
 } writer_t;
 
@@ -260,19 +260,44 @@ static void put(writer_t *w, const void *data, uint32_t size)
     }
 }
 
-static bool room(const writer_t *w, uint32_t length)
+/* A look at the folder, at the start of `work`: what the shelf held when it started, then what the
+ * folder holds. The entries of new files follow in `work`, after a sector for reading a file. */
+typedef struct {
+    uint32_t generation; /* Of the library when the look started. */
+    uint32_t shelf, old; /* Bytes and fingerprint of the shelf then, 0 for none. */
+    uint32_t at;     /* Where the new shelf ends, with the entries that stay and the new ones. */
+    uint32_t bytes;  /* Of the new entries. */
+    uint32_t looked; /* The fingerprint of the files looked at. */
+    int entries;     /* Of the shelf when the look started. */
+    int kept, added; /* Its entries that stay, and the new ones. */
+    bool card, failed, same, more;
+    uint8_t keep[(LIBRARY_SHELF_MAX + 7) / 8];
+    uint32_t hash[LIBRARY_SHELF_MAX]; /* Of each entry, then its length. */
+    uint16_t length[LIBRARY_SHELF_MAX];
+} look_t;
+
+_Static_assert(sizeof(look_t) <= LIBRARY_LOOK, "a look fits its part of the work");
+_Static_assert(LIBRARY_LOOK % 4 == 0 && HEAD == SECTOR, "a sector after the look");
+
+static look_t *look_of(uint8_t *work)
 {
-    return w->entries < LIBRARY_SHELF_MAX && w->at + length <= OS_APP_PAGE;
+    return (look_t *)(void *)work;
+}
+
+static bool room(uint32_t at, int entries, uint32_t length)
+{
+    return entries < LIBRARY_SHELF_MAX && at + length <= OS_APP_PAGE;
 }
 
 /* Whether an entry for file `f` with nothing else in it still fits. */
-static bool fits(const writer_t *w, const library_file_t *f)
+static bool fits(const look_t *k, const library_file_t *f)
 {
-    return room(w, (uint32_t)(sizeof(entry_t) + strlen(f->name) + 1 + 3) & ~3u);
+    return room(k->at, k->kept + k->added,
+                (uint32_t)(sizeof(entry_t) + strlen(f->name) + 1 + 3) & ~3u);
 }
 
 /* Whether the head of file `f` can be read now. */
-static bool readable(library_t *l, const library_file_t *f, uint8_t *head)
+static bool readable(const library_t *l, const library_file_t *f, uint8_t *head)
 {
     uint32_t n = f->size < HEAD ? f->size : HEAD;
     bool opened = l->open(f->name), read = opened && l->read(head, n) == n;
@@ -281,183 +306,196 @@ static bool readable(library_t *l, const library_file_t *f, uint8_t *head)
     return read;
 }
 
-/* The entry of a new file: a package, or a file that is not one. False when the card did not give
- * the file. */
-static bool add(library_t *l, writer_t *w, const library_file_t *f, uint8_t *head)
+/* Adds the entry of new file `f` to the look: a package, or a file that is not one. False when the
+ * card did not give the file, or when there is no memory left for its entry in this look. */
+static bool add(const library_t *l, look_t *k, const library_file_t *f, uint8_t *head,
+                uint8_t *added)
 {
     uint32_t n = f->size < HEAD ? f->size : HEAD;
     if (!readable(l, f, head))
         return false;
     const os_package_t *p = (const os_package_t *)(const void *)head;
-    uint32_t file = (uint32_t)strlen(f->name) + 1;
-    if (catalog_check(p, f->size, n) || p->size != f->size) {
-        entry_t e = {.length = (uint16_t)((sizeof e + file + 3) & ~3u),
-                     .other = 1,
-                     .size = f->size,
-                     .changed = f->changed};
-        put(w, &e, sizeof e);
-        put(w, f->name, file);
-        put(w, &zero, e.length - sizeof e - file);
-        w->entries++;
-        return true;
+    uint32_t file = (uint32_t)strlen(f->name) + 1, names = 0, icon = 0;
+    bool package = !catalog_check(p, f->size, n) && p->size == f->size;
+    entry_t e = {.other = 1, .size = f->size, .changed = f->changed};
+    if (package) {
+        names = catalog_names_size(p);
+        icon = catalog_icon_size(p);
+        e = (entry_t){
+            .names = (uint16_t)(names ? sizeof e + file : 0),
+            .icon = (uint16_t)(icon ? sizeof e + file + names : 0),
+            .group = os_package_group(p),
+            .size = p->size,
+            .crc = p->crc,
+            .changed = f->changed,
+            .api = p->api,
+            .needs = p->needs,
+        };
+        memcpy(e.id, p->id, sizeof e.id);
+        memcpy(e.name, p->name, sizeof e.name);
+        memcpy(e.version, p->version, sizeof e.version);
     }
-    uint32_t names = catalog_names_size(p);
-    uint32_t icon = catalog_icon_size(p), size = sizeof(entry_t) + file + names + icon;
-    entry_t e = {
-        .length = (uint16_t)((size + 3) & ~3u),
-        .names = (uint16_t)(names ? sizeof e + file : 0),
-        .icon = (uint16_t)(icon ? sizeof e + file + names : 0),
-        .group = os_package_group(p),
-        .size = p->size,
-        .crc = p->crc,
-        .changed = f->changed,
-        .api = p->api,
-        .needs = p->needs,
-    };
-    if (!room(w, e.length))
+    uint32_t size = sizeof e + file + names + icon;
+    e.length = (uint16_t)((size + 3) & ~3u);
+    if (!room(k->at, k->kept + k->added, e.length))
         return true; /* Left out, as there is no room for its icon. */
-    memcpy(e.id, p->id, sizeof e.id);
-    memcpy(e.name, p->name, sizeof e.name);
-    memcpy(e.version, p->version, sizeof e.version);
-    put(w, &e, sizeof e);
-    put(w, f->name, file);
-    put(w, head + os_package_names(p), names);
-    put(w, head + p->icon, icon);
-    put(w, &zero, e.length - size);
-    w->entries++;
+    if (k->bytes + e.length > LIBRARY_ADDED) {
+        k->more = true;
+        return false;
+    }
+    uint8_t *to = added + k->bytes;
+    memcpy(to, &e, sizeof e);
+    memcpy(to + sizeof e, f->name, file);
+    if (names)
+        memcpy(to + sizeof e + file, head + os_package_names(p), names);
+    if (icon)
+        memcpy(to + sizeof e + file + names, head + p->icon, icon);
+    memset(to + size, 0, e.length - size);
+    k->bytes += e.length;
+    k->at += e.length;
+    k->added++;
     return true;
 }
 
-typedef struct {
-    uint32_t looked; /* The fingerprint of the files looked at. */
-    bool added;      /* A new file was read: the shelf changes. */
-    bool failed;     /* The folder was not read to the end. */
-} second_t;
-
-/* The folder again, past the files on the shelf that stay. With `write`, the new files go on the
- * shelf after them. Without, it only finds out whether one can be read, and stops there. */
-static second_t second_look(library_t *l, writer_t *w, bool write, const uint32_t *hashes,
-                            int entries, const uint8_t *keep, uint8_t *head)
+void library_look_start(const library_t *l, uint8_t *work)
 {
-    second_t r = {0};
-    library_file_t f;
-    int got = 0, reads = 0;
-    r.failed = !l->folder();
-    l->more = false;
-    while (!r.failed && !(r.added && !write) && (got = l->next(&f)) > 0) {
-        if (!counts(&f))
-            continue;
-        uint32_t h = hash(f.name, f.size, f.changed);
-        bool kept = false, read = true;
-        for (int k = 0; k < entries && !kept; k++)
-            kept = hashes[k] == h && keep[k / 8] >> k % 8 & 1;
-        /* With the shelf full, a new file is left out as it is, unread. */
-        if (!kept && fits(w, &f) && reads == LIBRARY_NEW_MAX) {
-            l->more = true;
-            continue;
-        }
-        if (!kept && fits(w, &f)) {
-            reads++;
-            read = write ? add(l, w, &f, head) : readable(l, &f, head);
-            r.added |= read;
-        }
-        r.looked += read ? h : 0;
-        if (l->working)
-            l->working(NULL, 0, 0);
-    }
-    r.failed |= got < 0;
-    r.looked += !r.looked;
-    return r;
-}
-
-static void make_way(library_t *l, uint8_t *work);
-
-bool library_refresh(library_t *l, uint8_t *work)
-{
-    l->more = false;
-    if (l->waiting)
-        make_way(l, work);
-    /* The shelf waits for its page, but the list of what is in flash is right as it is. */
-    if (l->waiting)
-        return l->folder();
+    look_t *k = look_of(work);
     const shelf_t *old = (const shelf_t *)(const void *)(l->catalog.flash + shelf_at(l));
-    uint32_t *hashes = (uint32_t *)(void *)(work + SECTOR + HEAD);
-    uint8_t keep[(LIBRARY_SHELF_MAX + 7) / 8] = {0};
-    int entries = 0;
+    k->generation = l->generation;
+    k->shelf = l->shelf;
+    k->old = l->shelf ? old->fingerprint : 0;
+    k->entries = 0;
     for (uint32_t at = sizeof *old; at < l->shelf; at += entry(l, at / 4)->length) {
         const entry_t *e = entry(l, at / 4);
-        hashes[entries++] = hash(e->file, e->size, e->changed);
+        k->hash[k->entries] = hash(e->file, e->size, e->changed);
+        k->length[k->entries++] = e->length;
     }
+}
+
+static bool kept(const look_t *k, uint32_t h)
+{
+    for (int i = 0; i < k->entries; i++)
+        if (k->hash[i] == h && k->keep[i / 8] >> i % 8 & 1)
+            return true;
+    return false;
+}
+
+bool library_look(const library_t *l, uint8_t *work)
+{
+    look_t *k = look_of(work);
+    uint8_t *head = work + LIBRARY_LOOK, *added = head + HEAD;
+    memset(k->keep, 0, sizeof k->keep);
+    k->at = sizeof(shelf_t);
+    k->bytes = k->looked = 0;
+    k->kept = k->added = 0;
+    k->card = k->failed = k->same = k->more = false;
 
     /* Which files are on the shelf already. */
     library_file_t f;
     uint32_t fingerprint = 0;
-    int got;
+    int got = 0;
     if (!l->folder())
         return false;
     while ((got = l->next(&f)) > 0) {
-        if (l->working)
-            l->working(NULL, 0, 0);
         if (!counts(&f))
             continue;
         uint32_t h = hash(f.name, f.size, f.changed);
         fingerprint += h;
-        for (int k = 0; k < entries; k++)
-            if (hashes[k] == h)
-                keep[k / 8] |= (uint8_t)(1 << k % 8);
+        for (int i = 0; i < k->entries; i++)
+            if (k->hash[i] == h)
+                k->keep[i / 8] |= (uint8_t)(1 << i % 8);
     }
     if (got < 0)
         return false;
+    k->card = true;
     fingerprint += !fingerprint;
-    /* An app whose file was found changed as it was to make room may count as a copy again: it is
-     * read once more before it goes. */
-    if (l->shelf && old->fingerprint == fingerprint) {
-        index_apps(l);
+    k->same = k->shelf && k->old == fingerprint;
+    if (k->same)
         return true;
+
+    /* The folder again, for the new files after the entries that stay. */
+    for (int i = 0; i < k->entries; i++) {
+        if (k->keep[i / 8] >> i % 8 & 1) {
+            k->at += k->length[i];
+            k->kept++;
+        }
+    }
+    int reads = 0;
+    k->failed = !l->folder();
+    while (!k->failed && (got = l->next(&f)) > 0) {
+        if (!counts(&f))
+            continue;
+        uint32_t h = hash(f.name, f.size, f.changed);
+        /* With the shelf full, a new file is left out as it is, unread. */
+        bool fresh = !kept(k, h) && fits(k, &f), read = true;
+        if (fresh && reads == LIBRARY_NEW_MAX) {
+            k->more = true;
+            continue;
+        }
+        if (fresh) {
+            reads++;
+            read = add(l, k, &f, head, added);
+        }
+        k->looked += read ? h : 0;
+    }
+    k->failed |= got < 0;
+    k->looked += !k->looked;
+    return true;
+}
+
+static void make_way(library_t *l, uint8_t *work);
+
+library_shelf_t library_look_end(library_t *l, uint8_t *work)
+{
+    look_t *k = look_of(work);
+    uint8_t *out = work + LIBRARY_LOOK, *added = out + HEAD;
+    l->more = false;
+    if (k->generation != l->generation)
+        return LIBRARY_AGAIN;
+    if (l->waiting)
+        make_way(l, out);
+    /* The shelf waits for its page, but the list of what is in flash is right as it is. */
+    if (l->waiting)
+        return LIBRARY_WAITS;
+    if (!k->card)
+        return LIBRARY_KEPT;
+    l->more = k->more;
+    /* Nothing went, nothing came and the same files were looked at: the shelf stays, and no sector
+     * of it is erased. An app whose file was found changed as it was to make room may count as a
+     * copy again: it is read once more before it goes. */
+    uint32_t fingerprint = k->failed ? 0 : k->looked;
+    if (k->same || (k->shelf && k->kept == k->entries && !k->added && fingerprint == k->old)) {
+        index_apps(l);
+        return LIBRARY_KEPT;
     }
 
-    /* The entries that stay, in their order, then the new files. A file that cannot be read is
-     * left for the next look, and so are those past LIBRARY_NEW_MAX. */
-    writer_t w = {.c = &l->catalog, .out = work, .shelf = shelf_at(l), .at = sizeof *old};
-    writer_t staying = w;
-    int k = 0;
-    for (uint32_t at = sizeof *old; at < l->shelf; at += entry(l, at / 4)->length, k++) {
-        if (keep[k / 8] >> k % 8 & 1) {
-            staying.at += entry(l, at / 4)->length;
-            staying.entries++;
-        }
-    }
-    /* Nothing went: whether anything comes is found out before the shelf's first sector is
-     * erased, so that a file that still cannot be read leaves the shelf alone. */
-    if (l->shelf && staying.entries == entries) {
-        second_t dry = second_look(l, &staying, false, hashes, entries, keep, work + SECTOR);
-        if (!dry.failed && !dry.added && dry.looked == old->fingerprint) {
-            index_apps(l);
-            return true;
-        }
-    }
-    k = 0;
-    for (uint32_t at = sizeof *old, n; at < l->shelf; at += n, k++) {
+    /* The entries that stay, in their order, then the new ones. */
+    const catalog_t *c = &l->catalog;
+    writer_t w = {.c = c, .out = out, .shelf = shelf_at(l), .at = sizeof(shelf_t)};
+    int i = 0;
+    for (uint32_t at = sizeof(shelf_t), n; at < k->shelf; at += n, i++) {
         const entry_t *e = entry(l, at / 4);
         n = e->length;
-        if (keep[k / 8] >> k % 8 & 1) {
+        if (k->keep[i / 8] >> i % 8 & 1)
             put(&w, e, n);
-            w.entries++;
-        }
     }
-    second_t done = second_look(l, &w, true, hashes, entries, keep, work + SECTOR);
-    bool failed = done.failed;
-    uint32_t looked = done.looked;
-
+    put(&w, added, k->bytes);
     if (w.at % SECTOR)
         flush(&w);
-    shelf_t s = {MAGIC, w.crc, w.at, failed ? 0 : looked};
-    const catalog_t *c = &l->catalog;
+    shelf_t s = {MAGIC, w.crc, w.at, fingerprint};
     if (!w.failed && c->write(shelf_at(l) + 4, &s.crc, sizeof s - 4))
         c->write(shelf_at(l), &s.magic, 4);
     l->shelf = shelf_bytes(l);
     index_apps(l);
-    return true;
+    return LIBRARY_MADE;
+}
+
+bool library_refresh(library_t *l, uint8_t *work)
+{
+    library_look_start(l, work);
+    bool card = library_look(l, work);
+    library_look_end(l, work);
+    return card;
 }
 
 /* --- Opening --- */
@@ -717,8 +755,10 @@ static library_open_t copy(library_t *l, const entry_t *e, int f, uint8_t *work,
 static bool look_all(library_t *l, uint8_t *work)
 {
     bool card;
-    while ((card = library_refresh(l, work)) && l->more) {
-    }
+    do {
+        if (l->working)
+            l->working(NULL, 0, 0);
+    } while ((card = library_refresh(l, work)) && l->more);
     return card;
 }
 

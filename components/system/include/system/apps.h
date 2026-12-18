@@ -33,12 +33,23 @@ void apps_unlock(void);
 /* After the apps in flash changed other than through this file: finds them again. */
 void apps_changed(void);
 
-/* Called often during apps_refresh and apps_open, see library_t. Or NULL. */
+/* Called often during apps_look_end and apps_open, see library_t. Or NULL. */
 void apps_working(void (*working)(const char *id, uint32_t done, uint32_t size));
 
-/* Reads the folder and makes the shelf again if it changed. False when there is no card or no
- * memory for the work. Changes the list. */
-bool apps_refresh(void);
+/* A look at the folder: the card is read on a task of its own, while the caller goes on, and the
+ * shelf is made again from what it found on the caller's task with flash alone, see library_look.
+ * Start returns false when a look runs already or there is no memory for one, and calls `done` from
+ * the other task once the card is read. Meanwhile nothing else may read the folder: apps_open and
+ * a cover from the card wait for the end of the look with apps_look_wait. */
+bool apps_look_start(void (*done)(void));
+bool apps_looking(void);   /* From the start until apps_look_end. */
+bool apps_look_done(void); /* The card is read: apps_look_end does not wait. */
+void apps_look_wait(void);
+void apps_look_drop(void); /* Waits for the card and forgets what the look found. */
+
+/* Makes the shelf again if the folder changed. Whether the look found a card, whether the list
+ * changed, and whether another look is due because the list changed while this one ran. */
+bool apps_look_end(bool *changed, bool *again);
 
 /* Makes entry `i` of the library ready to run, copying it from the card if it has to, and gives
  * its index in the catalog. Changes the list when it copies. */

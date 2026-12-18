@@ -352,14 +352,22 @@ static void working(const char *id, uint32_t done, uint32_t size)
     draw_now();
 }
 
-static void refresh(void)
+/* The card is read on another task, which wakes this one when it is done. */
+static void looked(void)
 {
-    refresh_due = false;
-    card_seen = apps_refresh();
+    keyboard_wake();
+}
+
+/* What the look found, with flash alone: nothing at all when nothing changed. */
+static void look_end(void)
+{
+    bool changed, again, seen = card_seen;
+    card_seen = apps_look_end(&changed, &again);
     refreshed = esp_timer_get_time();
     /* New files left for the next look come after a frame. */
-    refresh_due = apps_library()->more;
-    reshow();
+    refresh_due |= again || apps_library()->more;
+    if (changed || card_seen != seen)
+        reshow();
 }
 
 /* Why app `name`, `english` in the log, did not open: a library_open_t, or WAIT_FOR_CARD. An app
@@ -412,6 +420,20 @@ static void open_app(int i, int64_t now)
     snprintf(id, sizeof id, "%s", a.id);
     snprintf(name, sizeof name, "%s", a.name);
     snprintf(english, sizeof english, "%s", a.english);
+    /* A look that runs ends first: the app then has the memory, and a copy the folder. */
+    if (apps_looking()) {
+        if (card_free()) {
+            look_end();
+        } else {
+            apps_look_drop();
+            refresh_due = true;
+        }
+        if ((i = library_find(apps_library(), id)) < 0) {
+            refuse_card(name, english, LIBRARY_GONE);
+            return;
+        }
+        a = library_app(apps_library(), i, stored.language);
+    }
     bool card = !a.flash;
     if (card && !card_free()) {
         refuse_card(name, english, WAIT_FOR_CARD);
@@ -886,9 +908,11 @@ static void run(void *config)
         if (atomic_exchange(&card_asked, false))
             refresh_due = true;
         /* Not while the launcher slides, which would stop for it. */
-        if (refresh_due && app.index < 0 && card_free() && !shell.dialog_open &&
-            shell_due(&shell) > now)
-            refresh();
+        bool calm = app.index < 0 && card_free() && !shell.dialog_open && shell_due(&shell) > now;
+        if (calm && apps_look_done())
+            look_end();
+        if (refresh_due && calm && !apps_looking() && apps_look_start(looked))
+            refresh_due = false;
         if (link_update(&link)) {
             shell_link(&shell);
             told = true;

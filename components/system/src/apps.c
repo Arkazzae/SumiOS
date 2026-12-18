@@ -1,5 +1,6 @@
 #include "system/apps.h"
 
+#include <stdatomic.h>
 #include <stdio.h>
 #include <string.h>
 #include <strings.h>
@@ -14,6 +15,8 @@
 #include "esp_mmu_map.h"
 #include "esp_partition.h"
 #include "esp_timer.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
 #include "nvs.h"
 #include "system/play.h"
 #include "system/run.h"
@@ -276,20 +279,103 @@ static void work_end(uint8_t *work)
     files_rest();
 }
 
-bool apps_refresh(void)
+/* --- A look at the folder on a task of its own --- */
+
+/* Its memory, from apps_look_start until apps_look_end; `looked` says that the task is done. */
+static uint8_t *look_work;
+static atomic_bool looked;
+static bool look_card;
+static int64_t look_began, look_took;
+static void (*look_done)(void);
+static unsigned look_stack; /* Bytes of its stack it never used. */
+
+enum { LOOK_STACK = 8192, LOOK_PRIORITY = 3, LOOK_CORE = 0 };
+
+static void look_task(void *unused)
 {
-    if (!partition)
+    (void)unused;
+    look_card = library_look(&library, look_work);
+    stop_listing();
+    close_file();
+    files_rest();
+    look_took = esp_timer_get_time() - look_began;
+    look_stack = (unsigned)uxTaskGetStackHighWaterMark(NULL);
+    atomic_store(&looked, true);
+    look_done();
+    vTaskDelete(NULL);
+}
+
+bool apps_look_start(void (*done)(void))
+{
+    if (!partition || look_work)
         return false;
+    if (!used_read)
+        read_used();
+    look_work = heap_caps_malloc(LIBRARY_WORK, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+    if (!look_work)
+        return false;
+    look_began = esp_timer_get_time();
+    apps_lock();
+    library_look_start(&library, look_work);
+    apps_unlock();
+    atomic_store(&looked, false);
+    look_done = done;
+    if (xTaskCreatePinnedToCore(look_task, "look", LOOK_STACK, NULL, LOOK_PRIORITY, NULL,
+                                LOOK_CORE) == pdPASS)
+        return true;
+    heap_caps_free(look_work);
+    look_work = NULL;
+    return false;
+}
+
+bool apps_looking(void)
+{
+    return look_work;
+}
+
+bool apps_look_done(void)
+{
+    return look_work && atomic_load(&looked);
+}
+
+void apps_look_wait(void)
+{
+    while (look_work && !atomic_load(&looked))
+        vTaskDelay(1);
+}
+
+void apps_look_drop(void)
+{
+    apps_look_wait();
+    heap_caps_free(look_work);
+    look_work = NULL;
+}
+
+bool apps_look_end(bool *changed, bool *again)
+{
+    apps_look_wait();
     int64_t start = esp_timer_get_time();
-    uint8_t *work = work_start();
-    bool card = work && library_refresh(&library, work);
-    work_end(work);
-    ESP_LOGI(TAG, "card %s, %d listed in %lld ms, the shelf %s", card ? "read" : "not read",
-             library_count(&library), (esp_timer_get_time() - start) / 1000,
-             library.waiting ? "waits for its page"
-             : library.shelf ? "made"
-                             : "empty");
-    return card;
+    apps_lock();
+    library.table = (uint16_t)table_count();
+    library_shelf_t shelf = library_look_end(&library, look_work);
+    apps_unlock();
+    apps_look_drop();
+    keep_used();
+    *changed = shelf != LIBRARY_KEPT;
+    *again = shelf == LIBRARY_AGAIN;
+    int64_t here = (esp_timer_get_time() - start) / 1000;
+    if (*again)
+        ESP_LOGI(TAG, "a look at the card was not used, as the list changed meanwhile");
+    else
+        ESP_LOGI(TAG,
+                 "card %s, %d listed in %lld ms here and %lld ms on the side, the shelf %s, %u "
+                 "bytes of stack never used",
+                 look_card ? "read" : "not read", library_count(&library), here, look_took / 1000,
+                 shelf == LIBRARY_KEPT   ? "kept"
+                 : shelf == LIBRARY_MADE ? "made"
+                                         : "waits for its page",
+                 look_stack);
+    return look_card;
 }
 
 library_open_t apps_open(int i, int *index)
@@ -303,6 +389,8 @@ library_open_t apps_open(int i, int *index)
         library.table = (uint16_t)table_count();
         return library_open(&library, i, NULL, index);
     }
+    /* A look in the background reads the folder through the same handles. */
+    apps_look_wait();
     int64_t start = esp_timer_get_time();
     copied = 0;
     uint8_t *work = work_start();
