@@ -4,12 +4,14 @@
 
 #include "app_ram.h"
 #include "board/keyboard.h"
+#ifndef SUMIOS_HOST_TEST
 #include "esp_attr.h"
 #include "esp_task_wdt.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "nvs.h"
+#endif
 #include "system/apps.h"
 #include "system/screen.h"
 #include "system/services.h"
@@ -57,6 +59,7 @@ static uint32_t check(void)
 
 static void runner(void *unused)
 {
+    (void)unused;
     for (;;) {
         ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
         const os_app_t *a = run.app;
@@ -116,7 +119,7 @@ run_start_t run_start_with_layer(int i, void **layer)
         return RUN_NO_MEMORY;
     }
     apps_map(i);
-    run.app = (const os_app_t *)p->app;
+    run.app = (const os_app_t *)(uintptr_t)p->app;
     gfx_surface_init(&run.layer, run.ram.layer, GFX_W, GFX_ROWS,
                      run.ram.compact ? GFX_WHITE4 : GFX_RGB565);
     run.scene = run.ram.compact

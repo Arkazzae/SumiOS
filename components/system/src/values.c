@@ -4,7 +4,9 @@
 #include <string.h>
 
 #include "sumios/system.h"
+#ifndef SUMIOS_HOST_TEST
 #include "nvs.h"
+#endif
 #include "system/catalog.h"
 #include "system/services.h"
 
@@ -111,17 +113,19 @@ static bool keep(const char *name, const void *data, size_t size)
     if (!fits(name, size))
         return false;
     record_t *old = find(name);
-    if (old) {
+    record_t r = {.size = (uint16_t)size};
+    /* A larger replacement can force a flush. Keep the last accepted value
+     * in the queue until the settings partition can actually be opened. */
+    if (used - (old ? length(old) : 0) + length(&r) > VALUES_ROOM) {
+        values_flush();
+        if (used)
+            return false;
+    } else if (old) {
         uint32_t at = (uint32_t)((uint8_t *)old - room), n = length(old);
         memmove(old, room + at + n, used - at - n);
         used -= n;
     }
-    record_t r = {.size = (uint16_t)size};
     strcpy(r.name, name);
-    if (used + length(&r) > VALUES_ROOM)
-        values_flush();
-    if (used + length(&r) > VALUES_ROOM)
-        return false; /* The settings partition could not be opened. */
     memcpy(room + used, &r, sizeof r);
     if (size)
         memcpy(room + used + sizeof r, data, size);

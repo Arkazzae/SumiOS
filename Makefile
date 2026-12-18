@@ -80,6 +80,13 @@ $(BUILD)/test_store_card: tests/test_store_card.c components/system/src/store_ca
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) $(SAN) -Icomponents/system/src -o $@ $(filter %.c,$^)
 
+# Run the app lifecycle against simulated tasks, NVS and a bounded host heap.
+$(BUILD)/test_run: tests/test_run.c components/system/src/app_ram.c components/system/src/catalog.c \
+                   components/gfx/src/surface.c components/system/src/run.c components/system/src/values.c \
+                   tests/heap/esp_heap_caps.h $(HEADERS)
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) $(SAN) -DSUMIOS_VPN=1 -Itests/heap -Icomponents/system/src -o $@ $(wordlist 1,4,$^)
+
 # Exercise the firmware allocator against a fragmented heap on the host.
 $(BUILD)/test_app_ram: tests/test_app_ram.c components/system/src/app_ram.c \
                        tests/heap/esp_heap_caps.h $(HEADERS)
