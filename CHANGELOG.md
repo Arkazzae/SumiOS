@@ -29,7 +29,7 @@ So far these have run only in the tests on a computer:
 
 - joining a Wi-Fi network, and with it the radio's stations and updates over Wi-Fi;
 - pairing over Bluetooth;
-- downloading apps in the store (installing, updating and removing them were tried on a device, with the packages sent over the cable);
+- downloading apps in the store, which no test has done yet: installing, updating and removing them were tried on a device, with the packages sent over the cable;
 - installing from the installer page, which was tried in a browser without a device;
 - the sound of the radio's new decoder, which was compared with the old one by numbers, not by ear.
 
