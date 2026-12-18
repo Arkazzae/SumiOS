@@ -1,0 +1,189 @@
+/* Black and white like the system, in the greys of docs/design.md. Colour comes only from the
+   screen beside the text. */
+:root {
+  --ink: #000;
+  --paper: #fff;
+  --quiet: #666;
+  --line: #ddd;
+  --hover: #333;
+  color-scheme: light dark;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --ink: #fff;
+    --paper: #000;
+    --quiet: #999;
+    --line: #333;
+    --hover: #ccc;
+  }
+}
+
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  background: var(--paper);
+  color: var(--ink);
+  font: 17px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif;
+  -webkit-text-size-adjust: 100%;
+}
+
+header, main, footer {
+  max-width: 1440px;
+  margin: 0 auto;
+  padding: 0 24px;
+}
+
+header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 72px;
+}
+
+.wordmark { display: block; height: 22px; width: auto; }
+
+a { color: inherit; text-underline-offset: 3px; }
+
+#languages button {
+  border: 0;
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  font-size: 15px;
+  padding: 8px 0 8px 16px;
+  cursor: pointer;
+}
+#languages button:hover { text-decoration: underline; text-underline-offset: 3px; }
+
+main {
+  display: grid;
+  gap: 48px;
+  padding-top: 32px;
+  padding-bottom: 64px;
+}
+
+h1 {
+  margin: 0;
+  font-size: 36px;
+  line-height: 1.1;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  max-width: 14em;
+}
+
+.lede {
+  margin: 16px 0 0;
+  font-size: 19px;
+  line-height: 1.45;
+  max-width: 30em;
+}
+
+.action { margin-top: 32px; }
+
+#install {
+  border: 0;
+  border-radius: 10px;
+  background: var(--ink);
+  color: var(--paper);
+  font: inherit;
+  font-weight: 600;
+  padding: 14px 32px;
+  min-width: 160px;
+  cursor: pointer;
+}
+#install:hover { background: var(--hover); }
+#install:disabled { background: var(--quiet); cursor: default; }
+:focus-visible { outline: 2px solid var(--ink); outline-offset: 3px; }
+
+.version {
+  margin: 12px 0 0;
+  font-size: 15px;
+  color: var(--quiet);
+}
+
+.unsupported, .progress { display: none; }
+
+.unsupported {
+  margin: 32px 0 0;
+  font-weight: 600;
+  max-width: 30em;
+}
+
+#status { margin: 0; }
+
+#bar {
+  height: 4px;
+  max-width: 360px;
+  margin-top: 12px;
+  background: var(--line);
+  border-radius: 2px;
+  overflow: hidden;
+}
+#bar[hidden] { display: none; }
+#bar div { height: 100%; width: 0; background: var(--ink); }
+
+.fine {
+  margin: 40px 0 0;
+  padding: 24px 0 0;
+  border-top: 1px solid var(--line);
+  list-style: none;
+  font-size: 15px;
+  color: var(--quiet);
+  max-width: 34em;
+}
+.fine li + li { margin-top: 8px; }
+/* The one line that costs something stays in the colour of the text. */
+.fine li:first-child { color: var(--ink); }
+
+details { margin-top: 24px; font-size: 15px; color: var(--quiet); }
+summary { cursor: pointer; }
+pre {
+  max-height: 240px;
+  overflow: auto;
+  font-size: 12px;
+  white-space: pre-wrap;
+}
+
+/* The screen is drawn by the firmware at three times its size. Black around it reads as the panel. */
+.screen { margin: 0; }
+.screen img {
+  display: block;
+  width: 100%;
+  height: auto;
+  border-radius: 12px;
+  background: #000;
+  outline: 1px solid var(--line);
+}
+
+footer {
+  padding-top: 24px;
+  padding-bottom: 40px;
+  font-size: 13px;
+  color: var(--quiet);
+}
+footer p { margin: 0; max-width: 60em; }
+
+body[data-state="busy"] .progress,
+body[data-state="done"] .progress,
+body[data-state="failed"] .progress { display: block; margin-top: 24px; }
+body[data-state="failed"] #status, body[data-state="done"] #status { font-weight: 600; max-width: 30em; }
+body[data-state="done"] .action, body[data-state="unsupported"] .action { display: none; }
+body[data-state="unsupported"] .unsupported { display: block; }
+
+@media (min-width: 1000px) {
+  header, main, footer { padding-left: 80px; padding-right: 80px; }
+  header { height: 96px; }
+  .wordmark { height: 26px; }
+  main {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 640px);
+    gap: 80px;
+    align-items: center;
+    padding-top: 64px;
+    padding-bottom: 96px;
+  }
+  h1 { font-size: 56px; line-height: 1.05; }
+  .lede { font-size: 21px; margin-top: 20px; }
+  .action { margin-top: 40px; }
+}
