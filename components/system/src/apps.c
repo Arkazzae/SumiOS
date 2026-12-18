@@ -6,8 +6,6 @@
 #include <strings.h>
 #include <sys/lock.h>
 
-#include "sumios/app.h"
-#include "sumios/files.h"
 #include "esp_cache.h"
 #include "esp_check.h"
 #include "esp_heap_caps.h"
@@ -18,6 +16,8 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "nvs.h"
+#include "sumios/app.h"
+#include "sumios/files.h"
 #include "system/play.h"
 #include "system/run.h"
 #include "system/screen.h"
@@ -399,6 +399,22 @@ library_open_t apps_open(int i, int *index)
     ESP_LOGI(TAG, "from the card: %d, %lu bytes copied in %lld ms", why, (unsigned long)copied,
              (esp_timer_get_time() - start) / 1000);
     return why;
+}
+
+const uint8_t *apps_cover(int i, uint8_t *room)
+{
+    const uint8_t *cover = partition ? library_cover(&library, i, NULL) : NULL;
+    if (cover || !room || !partition || library_app(&library, i, "en").flash)
+        return cover;
+    int64_t start = esp_timer_get_time();
+    apps_lock();
+    cover = library_cover(&library, i, room);
+    close_file();
+    apps_unlock();
+    files_end();
+    ESP_LOGI(TAG, "a cover from the card %s in %lld ms", cover ? "read" : "not read",
+             (esp_timer_get_time() - start) / 1000);
+    return cover;
 }
 
 void apps_keep(void)

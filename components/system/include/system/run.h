@@ -5,9 +5,9 @@
  * the app's task wakes it with keyboard_wake() when a call has returned. */
 #pragma once
 
-#include "sumios.h"
 #include "gfx/stream.h"
 #include "package.h"
+#include "sumios.h"
 
 /* The oldest app interface the system still runs. The newest is SUMIOS_API. */
 enum { RUN_API_MIN = 1 };
@@ -47,6 +47,10 @@ const gfx_app_layer_t *run_scene_layer(void);
  * task away, unless it is inside the system: then the device restarts. Gives back the memory and
  * everything the app left open. */
 void run_end(void);
+
+/* Seconds the game with this id was played: from opening to closing, added up when it closes. 0
+ * before the first time. */
+uint32_t run_played(const char *id);
 
 /* The id of the app that was running when the device restarted without closing it. Once. */
 bool run_crashed(char id[16]);
