@@ -467,6 +467,38 @@ export function createPortal(options = {}) {
     }
   }
 
+  // City indices are persistent. Use the same order and translations as the shell.
+  const cityKeys = [...readFileSync(join(root, 'components/shell/src/cities.c'), 'utf8')
+    .matchAll(/TEXT_(CITY_\w+)\}/g)].map(m => m[1].toLowerCase())
+  const cities = {}
+  for (const language of ['en', 'pl']) {
+    const labels = JSON.parse(readFileSync(join(root, 'components/shell/text', language + '.json'), 'utf8'))
+    cities[language] = cityKeys.map(k => labels[k])
+  }
+  let settings = { version: 1, language: o.language, brightness: 7, volume: 5, screen_off: 1,
+    city: 0, clock_24: true, automatic: true, wifi: true, bluetooth: true, face: 0,
+    icon_style: 0, always_on: false, vpn: 'unavailable' }
+  const limits = { brightness: [1, 10], volume: [0, 10], screen_off: [0, 4], city: [0, cityKeys.length - 1],
+    face: [0, 8], icon_style: [0, 2] }
+  function allowed([key, value]) {
+    if (key === 'language') return value === 'en' || value === 'pl'
+    if (['automatic', 'clock_24', 'bluetooth', 'always_on'].includes(key)) return typeof value === 'boolean'
+    return Object.hasOwn(limits, key) && Number.isInteger(value) &&
+      value >= limits[key][0] && value <= limits[key][1]
+  }
+  const snapshot = () => ({ ...settings, cities: cities[settings.language] })
+  async function changeSettings(req, res) {
+    const { version, ...patch } = await readJson(req) || {}
+    if (!Number.isInteger(version) || !Object.keys(patch).length || !Object.entries(patch).every(allowed))
+      return fail(res, 400, 'bad_request')
+    if (version !== settings.version) return fail(res, 409, 'conflict')
+    const next = { ...settings, ...patch, version: version + 1 }
+    if (next.always_on && next.screen_off === 4) return fail(res, 400, 'bad_request')
+    settings = next
+    o.language = settings.language
+    return api(res, 200, snapshot())
+  }
+
   // --- Status ---
 
   const appNames = {}
@@ -552,6 +584,7 @@ export function createPortal(options = {}) {
   // Each path and its methods. The sockets answer plain requests as a wrong method.
   const ROUTES = {
     '/api/hello': ['GET'], '/api/pair': ['POST'], '/api/logout': ['POST'], '/api/logout-all': ['POST'],
+    '/api/settings': ['GET', 'POST'],
     '/api/status': ['GET'], '/api/files': ['GET'], '/api/file': ['GET', 'PUT', 'DELETE'], '/api/folder': ['POST'],
     '/api/move': ['POST'], '/api/dev': ['GET'], '/api/dev/system': ['POST'], '/api/screen': [], '/api/log': [],
   }
@@ -587,6 +620,8 @@ export function createPortal(options = {}) {
         for (const key of [...sessions.keys()]) endSession(key)
         note('every session ended')
         return api(res, 200, {}, { 'Set-Cookie': 'sumi=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0' })
+      case 'GET /api/settings': return api(res, 200, snapshot())
+      case 'POST /api/settings': return changeSettings(req, res)
       case 'GET /api/status': return api(res, 200, status())
       case 'GET /api/files': return files(req, res, q)
       case 'GET /api/file': return getFile(req, res, q)

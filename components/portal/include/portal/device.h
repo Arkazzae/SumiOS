@@ -4,6 +4,7 @@
  * the two components do not depend on each other both ways. All of it is for the device only. */
 #pragma once
 
+#include "portal/settings.h"
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
@@ -22,6 +23,9 @@ typedef struct {
     void (*card_hold)(bool on);
     /* What lies at `path` on the card was written, removed or moved, and the lock is let go. */
     void (*card_changed)(const char *path);
+    bool (*vpn_hold)(bool hold);
+    portal_result_t (*settings)(portal_settings_t *request);
+    const char *(*city_name)(const char *, int);
 } portal_port_t;
 
 /* As link_portal_t in shell/link.h, which the system copies it into. */

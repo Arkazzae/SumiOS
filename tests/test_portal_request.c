@@ -26,6 +26,8 @@ static void routes(void)
         {"POST", "/api/logout", PORTAL_LOGOUT, true, false},
         {"POST", "/api/logout-all", PORTAL_LOGOUT_ALL, true, false},
         {"GET", "/api/status", PORTAL_STATUS, true, false},
+        {"GET", "/api/settings", PORTAL_SETTINGS, true, false},
+        {"POST", "/api/settings", PORTAL_SETTINGS, true, false},
         {"GET", "/api/files?path=/notes", PORTAL_FILES, true, false},
         {"GET", "/api/file?path=/a.txt&download=1", PORTAL_FILE_GET, true, false},
         {"PUT", "/api/file?path=/a.txt&since=5", PORTAL_FILE_PUT, true, false},

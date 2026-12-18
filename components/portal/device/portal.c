@@ -339,6 +339,7 @@ static void stop(int why)
     portal_block = NULL;
     heap_caps_free(b);
     set_facts(why < 0 ? PORTAL_OFF : PORTAL_FAILED, why < 0 ? 0 : (uint8_t)why, 0);
+    portal_port.vpn_hold(false);
     heap("portal stopped");
 }
 
@@ -430,10 +431,15 @@ void portal_switch(bool on)
     }
     if (task)
         return; /* On, or still stopping. */
+    if (!portal_port.vpn_hold(true)) {
+        set_facts(PORTAL_FAILED, PORTAL_NOT_STARTED, 0);
+        return;
+    }
     heap("portal starting");
     if (!radio_room(NEED) ||
         !(portal_block = heap_caps_calloc(1, sizeof *portal_block,
                                           MALLOC_CAP_INTERNAL | MALLOC_CAP_DMA))) {
+        portal_port.vpn_hold(false);
         ESP_LOGW(TAG, "not enough memory to start");
         set_facts(PORTAL_FAILED, PORTAL_NO_MEMORY, 0);
         return;
@@ -449,6 +455,7 @@ void portal_switch(bool on)
         task = NULL;
         heap_caps_free(portal_block);
         portal_block = NULL;
+        portal_port.vpn_hold(false);
         set_facts(PORTAL_FAILED, PORTAL_NOT_STARTED, 0);
         return;
     }

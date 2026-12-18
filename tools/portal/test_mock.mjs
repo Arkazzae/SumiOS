@@ -577,3 +577,25 @@ test('status follows the contract', async () => {
   assert.equal(s.time, Math.floor(clock / 1000))
   assert.equal(s.app, null)
 })
+
+test('settings require a session, apply only a valid patch and reject stale edits', async () => {
+  freshMinute()
+  const path = '/api/settings'
+  assert.equal((await call('GET', path)).status, 401)
+  const token = await pairNew()
+  const get = async () => (await call('GET', path, { token })).json
+  const post = body => call('POST', path, { token, body })
+  const before = await get()
+  assert.equal(before.cities.length, 85)
+  assert.ok(before.cities.every(name => typeof name === 'string'))
+  const { version } = before
+  for (const patch of [{ wifi: false }, { done: true }, { language: 'zz' }, { city: 85 },
+    { brightness: 0 }, { volume: 11 }, { clock_24: 1 }, { always_on: true, screen_off: 4 }])
+    assert.equal((await post({ version, ...patch })).status, 400)
+  assert.deepEqual(await get(), before)
+  const saved = await post({ version, brightness: 3, bluetooth: false })
+  assert.equal(saved.status, 200)
+  assert.deepEqual(saved.json, { ...before, version: version + 1, brightness: 3, bluetooth: false })
+  assert.equal((await post({ version, volume: 8 })).status, 409)
+  assert.deepEqual(await get(), saved.json)
+})

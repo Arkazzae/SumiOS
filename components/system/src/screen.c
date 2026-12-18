@@ -13,6 +13,7 @@
 #include "board/panel.h"
 #include "esp_heap_caps.h"
 #include "esp_log.h"
+#include "esp_random.h"
 #include "esp_system.h"
 #include "esp_task_wdt.h"
 #include "esp_timer.h"
@@ -24,6 +25,7 @@
 #include "link.h"
 #include "portal/device.h"
 #include "portal/live.h"
+#include "vpn/vpn.h"
 #include "radio/radio.h"
 #include "shell/cities.h"
 #include "system/apps.h"
@@ -750,6 +752,19 @@ static void stopped(void)
                                         false});
 }
 
+static uint32_t settings_version;
+
+static void save_shell(int64_t now)
+{
+    settings_version++;
+    stored = shell.settings;
+    panel_backlight(awake_level(awake.state, shell_backlight(&shell)));
+    audio_volume(stored.volume);
+    wifi_clock(stored.automatic);
+    settings_save(&stored, now);
+    retell = true;
+}
+
 /* What the shell asks for, with an app in front or not. */
 static void carry_with_layer(int64_t now, void **layer)
 {
@@ -786,14 +801,8 @@ static void carry_with_layer(int64_t now, void **layer)
             open_app(i, now, NULL);
         reopen[0] = 0;
     }
-    if (shell_changed(&shell)) {
-        stored = shell.settings;
-        panel_backlight(awake_level(awake.state, shell_backlight(&shell)));
-        audio_volume(stored.volume);
-        wifi_clock(stored.automatic);
-        settings_save(&stored, now);
-        retell = true;
-    }
+    if (shell_changed(&shell))
+        save_shell(now);
     link_request_t r;
     while (shell_request(&shell, &r)) {
         if (r.ask == LINK_CLOCK) {
@@ -807,6 +816,7 @@ static void carry_with_layer(int64_t now, void **layer)
         if (r.ask == LINK_WIFI || r.ask == LINK_BLUETOOTH) {
             shell.settings.wifi = stored.wifi = link.wifi.on;
             shell.settings.bluetooth = stored.bluetooth = link.bluetooth.on;
+            settings_version++;
             settings_save(&stored, now);
             shell_link(&shell);
         }
@@ -954,6 +964,103 @@ static void resend(void)
     }
 }
 
+/* A single HTTP worker submits a patch or a read. Only the screen task touches the
+ * shell. A timed-out request is withdrawn before the HTTP worker returns. */
+static _lock_t settings_lock;
+static SemaphoreHandle_t settings_done;
+static portal_settings_t *settings_waiting;
+static portal_result_t settings_result;
+static atomic_bool settings_requested;
+
+static portal_result_t web_settings(portal_settings_t *request)
+{
+    _lock_acquire(&settings_lock);
+    xSemaphoreTake(settings_done, 0);
+    settings_waiting = request;
+    settings_result = PS_BUSY;
+    atomic_store(&settings_requested, true);
+    _lock_release(&settings_lock);
+    keyboard_wake();
+    xSemaphoreTake(settings_done, pdMS_TO_TICKS(1500));
+    _lock_acquire(&settings_lock);
+    settings_waiting = NULL;
+    portal_result_t answer = settings_result;
+    _lock_release(&settings_lock);
+    return answer;
+}
+
+static portal_result_t exchange_settings(portal_settings_t *p, int64_t now)
+{
+    if (!stored.done)
+        return PS_BUSY;
+    if (p->fields) {
+        if (p->value[PS_VERSION] != settings_version)
+            return PS_CONFLICT;
+        if (shell.dialog_open || shell.changed)
+            return PS_BUSY;
+        settings_t next = shell.settings;
+        if (p->fields & (1u << PS_LANGUAGE))
+            memcpy(next.language, p->value[PS_LANGUAGE] ? "pl" : "en", 3);
+#define SET_IF_PRESENT(field, index) \
+        if (p->fields & (1u << index)) next.field = p->value[index]
+        SET_IF_PRESENT(brightness, PS_BRIGHTNESS);
+        SET_IF_PRESENT(volume, PS_VOLUME);
+        SET_IF_PRESENT(screen_off, PS_SCREEN_OFF);
+        SET_IF_PRESENT(city, PS_CITY);
+        SET_IF_PRESENT(face, PS_FACE);
+        SET_IF_PRESENT(icon_style, PS_ICON_STYLE);
+        SET_IF_PRESENT(clock_24, PS_CLOCK_24);
+        SET_IF_PRESENT(automatic, PS_AUTOMATIC);
+        SET_IF_PRESENT(always_on, PS_ALWAYS_ON);
+        SET_IF_PRESENT(bluetooth, PS_BLUETOOTH);
+#undef SET_IF_PRESENT
+        if (!city_name(NULL, next.city) ||
+            ((p->fields & ((1u << PS_SCREEN_OFF) | (1u << PS_ALWAYS_ON))) &&
+             next.always_on && next.screen_off == 4))
+            return PS_INVALID;
+        if (next.bluetooth != stored.bluetooth) {
+            link_request_t r = {.ask = LINK_BLUETOOTH, .on = next.bluetooth};
+            link_ask(&link, &r);
+            next.bluetooth = link.bluetooth.on;
+            shell_link(&shell);
+        }
+        bool language = strcmp(next.language, stored.language) != 0;
+        shell.settings = next;
+        if (language)
+            shell_apps(&shell, listed_count);
+        save_shell(now);
+        shell_time(&shell, clock_utc(), now);
+        shell_redraw(&shell);
+    }
+    vpn_status_t vpn;
+    vpn_status(&vpn);
+    *p = (portal_settings_t){
+        .vpn = vpn.state == VPN_UNAVAILABLE ? "unavailable" : "portal",
+        .value = {
+            [PS_VERSION] = settings_version, [PS_LANGUAGE] = !strcmp(stored.language, "pl"),
+            [PS_BRIGHTNESS] = stored.brightness, [PS_VOLUME] = stored.volume,
+            [PS_SCREEN_OFF] = stored.screen_off, [PS_CITY] = stored.city,
+            [PS_FACE] = stored.face, [PS_ICON_STYLE] = stored.icon_style,
+            [PS_CLOCK_24] = stored.clock_24, [PS_AUTOMATIC] = stored.automatic,
+            [PS_ALWAYS_ON] = stored.always_on, [PS_BLUETOOTH] = stored.bluetooth,
+            [PS_WIFI] = stored.wifi,
+        },
+    };
+    return PS_OK;
+}
+
+static void serve_settings(int64_t now)
+{
+    if (!atomic_exchange(&settings_requested, false))
+        return;
+    _lock_acquire(&settings_lock);
+    if (settings_waiting) {
+        settings_result = exchange_settings(settings_waiting, now);
+        xSemaphoreGive(settings_done);
+    }
+    _lock_release(&settings_lock);
+}
+
 static void portal_key(uint16_t code, uint8_t held, uint8_t kind)
 {
     screen_key((os_key_t){code, held, kind});
@@ -969,6 +1076,7 @@ static void run(void *config)
     send(&scene, 0, GFX_W);
 
     settings_load(&stored);
+    settings_version = esp_random(); /* A stale browser tab may outlive a reboot. */
     weather_start();
     static shell_config_t c;
     c = *(const shell_config_t *)config;
@@ -1031,6 +1139,7 @@ static void run(void *config)
             told = false;
             retell = true;
         }
+        serve_settings(now);
         if (retell) {
             tell_portal(battery);
             retell = false;
@@ -1130,7 +1239,12 @@ void screen_start(const shell_config_t *config)
     static StaticSemaphore_t done;
     typed = xQueueCreateStatic(QUEUE, sizeof(os_key_t), storage, &queue);
     forgotten = xSemaphoreCreateBinaryStatic(&done);
+    static StaticSemaphore_t completed;
+    settings_done = xSemaphoreCreateBinaryStatic(&completed);
     portal_init(&(portal_port_t){.key = portal_key,
+                                 .settings = web_settings,
+                                 .city_name = city_name,
+                                 .vpn_hold = vpn_portal_hold,
                                  .wake = keyboard_wake,
                                  .card_enter = files_portal_enter,
                                  .card_leave = files_portal_leave,

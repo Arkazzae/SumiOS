@@ -410,6 +410,28 @@ static esp_err_t route(httpd_req_t *req)
         return n ? http_json(req, "200 OK", json, n)
                  : http_error(req, "500 Internal Server Error", "internal");
     }
+    case PORTAL_SETTINGS: {
+        portal_settings_t request = {0};
+        char *json = (char *)portal_block->work;
+        if (a.method == PORTAL_POST) {
+            int size = body(req);
+            if (size < 0 || !portal_read_settings(json, (size_t)size, &request))
+                return http_error(req, "400 Bad Request", "bad_request");
+        }
+        switch (portal_port.settings(&request)) {
+        case PS_INVALID:
+            return http_error(req, "400 Bad Request", "bad_request");
+        case PS_CONFLICT:
+            return http_error(req, "409 Conflict", "conflict");
+        case PS_BUSY:
+            return http_error(req, "503 Service Unavailable", "busy");
+        case PS_OK:
+            break;
+        }
+        size_t n = portal_settings_json(json, WORK_SIZE, &request, portal_port.city_name);
+        return n ? http_json(req, "200 OK", json, n)
+                 : http_error(req, "500 Internal Server Error", "internal");
+    }
     case PORTAL_FILES:
         return web_files(req, q, qs);
     case PORTAL_FILE_GET:
