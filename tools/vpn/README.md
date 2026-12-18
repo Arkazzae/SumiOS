@@ -14,7 +14,7 @@ The first command downloads [MicroLink 2.3.0](https://github.com/CamM2325/microl
 and [cJSON 1.7.19](https://github.com/DaveGamble/cJSON/tree/v1.7.19).
 It verifies both archive digests, reuses cached archives and recreates the two generated
 component directories under build/vpn-deps. It adapts the NVS partition name, turns off
-MicroLink logging, sizes WireGuard for three peers, reduces queues and retains one relay
+MicroLink logging, sizes WireGuard for six peers, reduces queues and retains one relay
 per region. Include the MicroLink, wireguard-lwip, x25519 and cJSON notices from LICENSES
 when distributing binaries.
 
@@ -86,6 +86,9 @@ An unsupported result does not certify the profile or its credentials.
   to read the flash may recover it. Disconnect keeps the identity. Forget clears
   local namespaces, which does not revoke the device in the Tailscale admin console
   or securely wipe old flash pages. Remove the node there as well when retiring it.
+* Tailscale supports up to six peers at a time on this device. If more than six
+  other devices are active, the peer you want may have no slot and be unreachable.
+  The peer count can include cached devices that are offline.
 * Use a small test tailnet. Streaming map buffers grow on demand, with a 64 KiB JSON
   limit. A parsed map, TLS and packet buffers must also fit in RAM. Even smaller maps
   can exhaust the heap. Stop streaming audio and disable Bluetooth before testing.
@@ -121,7 +124,7 @@ on a trusted device, verify the displayed node and authorize it. Keep the link a
 QR code out of recordings and logs. Verify that Portal remains unavailable.
 Check the node's IPv4 address against the admin console. From an allowed peer,
 send an ordinary ICMP ping to this address and verify replies. A connected state
-checks registration and interface readiness only. A peer count includes cached peers.
+checks registration and interface readiness only.
 Disconnect and check the replies stop. Reconnect and verify the same identity returns.
 Repeat while observing free heap and largest block, including cancellation during login.
 Finally forget the test identity and remove the test device in the admin console.
