@@ -8,13 +8,13 @@ Radio, a calendar, a reader, a home screen that shows what runs, and updates wit
 
 ### Added
 
+- An installer page, [arkazzae.github.io/SumiOS](https://arkazzae.github.io/SumiOS/): plug in the Cardputer and press one button in Chrome or Edge. It is new, and installing from it has not been tried with a device yet.
 - Radio: stations from the internet on a dial of covers. The list is `radio/stations.m3u` on the card, made once when it is missing, and yours to change. The sound goes on after the app closes.
 - Calendar: an event typed in one line, in Polish or English, such as "jutro 9 dentysta" or "every tuesday 18:30 swim". It keeps them in `calendar/calendar.ics` on the card, which other calendars open.
 - Reader: books in EPUB and TXT from the card, with their covers and contents, each opening where you stopped.
 - Home shows what plays and the cards that apps leave there, such as a running timer. A short press of G0 shows the same over an app, and the volume keys work on home and over an app.
 - Seven clock faces, chosen in Settings.
 - Settings, Update: looks for a newer version online or on the card, and installs it only when you say so. A version that does not start well is replaced by the one before.
-- An installer page, [arkazzae.github.io/SumiOS](https://arkazzae.github.io/SumiOS/): plug in the Cardputer and press one button in Chrome or Edge. It is new, and installing from it has not been tried with a device yet.
 
 ### Changed
 

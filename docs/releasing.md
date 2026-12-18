@@ -54,7 +54,7 @@ python -m http.server -d build/site
 
 The page only knows releases whose files are named `sumios-*`, so from 0.1.0-alpha.3 on.
 
-Before the first deploy, someone with admin rights sets Settings, Pages, Source to GitHub Actions. A release runs the workflow on its tag, so the `github-pages` environment must also allow deployments from tags `v*`, or only a run started from `main` gets through.
+Before the first deploy, someone with admin rights sets Settings, Pages, Source to GitHub Actions. A release runs the workflow on its tag. If GitHub refuses that deploy because of the rules of the `github-pages` environment, allow tags `v*` there, or start the workflow from `main` by hand.
 
 Installing from the page has only been tried in a browser without a device: the page, its languages, the checks of the image and a browser without Web Serial. Writing to a Cardputer has not been tried yet.
 
