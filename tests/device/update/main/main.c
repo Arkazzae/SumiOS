@@ -4,13 +4,16 @@
  * B, and the installer first copies them to /sumios-test on the card, which must not exist before
  * and is removed at the end. Each case has a folder of its own. A good update starts, says so and
  * goes back to slot A; one that crashes on trial comes back to slot A, which must remember it.
- * Restarts in between are counted in the settings, under "update-test". */
+ * Restarts in between are counted in the settings, under "update-test".
+ *
+ * Built as "release", the installer takes one real update instead, signed with the daily key and
+ * trusted by the keys in the source alone. It starts from slot B, and run.py writes the installer
+ * back to remove what is left. */
 #include <stdarg.h>
 #include <stdio.h>
 #include <string.h>
 
 #include "board/battery.h"
-#include "sumios/files.h"
 #include "esp_app_desc.h"
 #include "esp_ota_ops.h"
 #include "esp_partition.h"
@@ -20,13 +23,14 @@
 #include "nvs.h"
 #include "nvs_flash.h"
 #include "radio/radio.h"
+#include "sumios/files.h"
 #include "system/settings.h"
 #include "system/slots.h"
 #include "system/update.h"
 
 #define ROOT "/sumios-test"
 
-enum { COPY, CRASH, REMEMBERED };
+enum { COPY, CRASH, REMEMBERED, RELEASED };
 
 static int failed;
 static nvs_handle_t steps;
@@ -185,18 +189,24 @@ static void finish(void)
     printf("update: done, %d failed\n", failed);
 }
 
-__attribute__((unused)) static void installer(void)
+/* The step this start is at. Files left in slot B mean a new run, whatever an earlier one that was
+ * cut off left. */
+static uint8_t step_now(void)
 {
     uint8_t step = COPY;
     nvs_open_from_partition("settings", "update-test", NVS_READWRITE, &steps);
     nvs_get_u8(steps, "step", &step);
-    /* Files left in slot B: a new run, whatever an earlier one that was cut off left. */
     char head[8];
     esp_partition_read(esp_ota_get_next_update_partition(NULL), 0, head, sizeof head);
     if (!memcmp(head, "UPDTEST1", 8))
         step = COPY;
     printf("update: step %d\n", step);
-    switch (step) {
+    return step;
+}
+
+__attribute__((unused)) static void installer(void)
+{
+    switch (step_now()) {
     case COPY:
         copy_files();
         refused("signature", LINK_UPDATE_UNTRUSTED);
@@ -221,6 +231,17 @@ __attribute__((unused)) static void installer(void)
     }
     default:
         break;
+    }
+    finish();
+}
+
+/* A release from GitHub: found, written and started. run.py starts this again once the release has
+ * kept itself. */
+__attribute__((unused)) static void release(void)
+{
+    if (step_now() == COPY) {
+        copy_files();
+        installed("release", RELEASED);
     }
     finish();
 }
@@ -276,6 +297,9 @@ void app_main(void)
     __asm__ volatile("ill");
 #elif BEHAVIOUR_network
     network();
+#elif BEHAVIOUR_release
+    radio_start(&(radio_config_t){0});
+    release();
 #else
     /* With Wi-Fi off in the settings, updates are looked for only on the card. */
     radio_start(&(radio_config_t){0});

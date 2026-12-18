@@ -5,14 +5,21 @@ Needs a device with SumiOS in slot A, a memory card without /sumios-test and the
 environment:
     python tests/device/update/run.py /dev/ttyACM0
     python tests/device/update/run.py /dev/ttyACM0 --network
+    python tests/device/update/run.py /dev/ttyACM0 --release sumios-0.1.0-alpha.3.update
 The test runs from slot A and installs into slot B, so it keeps a copy of slot A and writes it back
 at the end, which starts it again. It forgets the device's records of updates. With --network it
 looks for an update online instead, which needs a stored network; it installs nothing.
+
+With --release it installs one real update file, as GitHub signs it, and checks that it starts from
+slot B and keeps itself. Its installer takes only the keys in the source, so the file must be signed
+with the daily or the spare key. The release stays in slot B, unused, once slot A is written back.
 
 The updates are signed with a key made for this run, which is never written anywhere. The builds
 take its public key, which a release refuses.
 """
 
+import json
+import re
 import struct
 import subprocess
 import sys
@@ -38,13 +45,21 @@ TIMEOUT = 300
 
 
 def made(behaviour, version, key):
-    """Builds the installer, or an update that behaves as `behaviour`, and returns its image."""
+    """Builds the installer, or an update that behaves as `behaviour`, and returns its image.
+    Without `key` it trusts only the keys in the source."""
     out = BUILD / behaviour
-    public = key.public_key().public_bytes(serialization.Encoding.X962,
-                                           serialization.PublicFormat.UncompressedPoint)
+    public = b"" if key is None else key.public_key().public_bytes(
+        serialization.Encoding.X962, serialization.PublicFormat.UncompressedPoint)
     build(HERE, out, f"-DBEHAVIOUR={behaviour}", f"-DVERSION={version}",
           "-DSUMIOS_TEST_KEY=" + ",".join(f"0x{b:02x}" for b in public))
     return (out / "update.bin").read_bytes()
+
+
+def release_version(data):
+    """The version a real update file says it holds."""
+    if data[:8] != b"SUMIOSUP":
+        sys.exit("not an update file")
+    return json.loads(data[24:24 + struct.unpack_from("<I", data, 12)[0]])["version"]
 
 
 def files(key, good, crash):
@@ -92,7 +107,10 @@ def read_slot_a(port, to):
 
 
 def main():
-    port, network = sys.argv[1], "--network" in sys.argv[2:]
+    port, options = sys.argv[1], sys.argv[2:]
+    network = "--network" in options
+    release = Path(options[options.index("--release") + 1]).read_bytes() if "--release" in options \
+        else None
     device = claim(port)  # Until the end of the program.
     key = ec.generate_private_key(ec.SECP256R1())
     BUILD.mkdir(parents=True, exist_ok=True)
@@ -103,7 +121,15 @@ def main():
         sys.exit(f"Slot A holds the installer of this test. Write {kept} back from an earlier run, "
                  "or flash SumiOS, first.")
     read.replace(kept)
-    if network:
+    if release:
+        version = release_version(release)
+        installer = made("release", "0.0.1", None)
+        parts = {SLOT_A: installer, SLOT_B: bundle({f"release/sumios-{version}.update": release}),
+                 OTADATA: start_next("a")}
+        expected = [r"update: step 0", r"ok   release: found ",
+                    rf"SumiOS {re.escape(version)} from system_b on trial",
+                    r"the trial went well, this system stays"]
+    elif network:
         installer = made("network", "0.0.1", key)
         parts = {SLOT_A: installer, OTADATA: start_next("a")}
         expected = [r"update: done, \d+ failed"]
@@ -117,6 +143,13 @@ def main():
     try:
         flash(port, BUILD, parts)
         ok, log = log_until(port, *expected, timeout=TIMEOUT)
+        if release and ok:
+            # The release kept itself in slot B. The installer starts once more and removes the
+            # file and the records; when the release did not get that far, it already has.
+            flash(port, BUILD, {SLOT_A: installer, OTADATA: start_next("a")})
+            done, rest = log_until(port, r"update: step 3", r"update: done, \d+ failed",
+                                   timeout=TIMEOUT)
+            ok, log = done, log + rest
     finally:
         flash(port, BUILD, {SLOT_A: kept, OTADATA: start_next("a")})
     (BUILD / "log.txt").write_text(log)
