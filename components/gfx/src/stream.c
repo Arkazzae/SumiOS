@@ -3,11 +3,11 @@
 #include <string.h>
 
 #include "backdrop.h"
+#include "dim.h"
 #include "gfx/color.h"
 #include "gfx/span.h"
 #include "transpose.h"
 #include "white.h"
-#include "word.h"
 
 /* Everything is combined in column order, directly in the transfer buffer. Only the app layer has
  * to be turned. A shape with continuous corners looks the same with its axes swapped, so a column
@@ -24,6 +24,7 @@ static void expand_palette(const gfx_app_layer_t *app, int x, int n, uint16_t *o
         const uint8_t *in = app->indexed + x + i;
         for (int y = 0; y < GFX_H; y++, in += GFX_W)
             out[y] = app->palette[*in];
+        out[GFX_H] = 0;
     }
 }
 
@@ -45,7 +46,7 @@ static void cover(const gfx_cover_t *c, int x, int n, uint16_t *out)
             amount = amount > c->floor[y] ? amount : c->floor[y];
             out[y] = darker(c->palette[*in >> shift & 15], 256 - amount);
         }
-        memset(out + c->h, 0, (size_t)(GFX_H - c->h) * sizeof *out);
+        memset(out + c->h, 0, (size_t)(GFX_ROWS - c->h) * sizeof *out);
     }
 }
 
@@ -95,45 +96,11 @@ static bool pictures(const gfx_picture_t *p, int count, int x, int n, uint16_t *
     return drawn;
 }
 
-static inline uint16_t dimmed(uint16_t p, unsigned amount)
-{
-    return amount >= 64 ? 0 : gfx_scale565(p, 64 - amount);
-}
-
-/* gfx_scale565 for the two pixels of a word. Every channel of both pixels has 16 bits of room, so
- * three multiplications serve two pixels instead of four. */
-static inline uint32_t scale_two(uint32_t v, unsigned w)
-{
-    uint32_t blue = (v & 0x001f001f) * w >> 6 & 0x001f001f;
-    uint32_t green = (v >> 5 & 0x003f003f) * w >> 6 & 0x003f003f;
-    uint32_t red = (v >> 11 & 0x001f001f) * w >> 6 & 0x001f001f;
-    return blue | green << 5 | red << 11;
-}
-
-static void dim(uint16_t *p, int count, unsigned amount)
-{
-    if (amount >= 64) {
-        memset(p, 0, (size_t)count * sizeof *p);
-        return;
-    }
-    unsigned keep = 64 - amount;
-    if (count > 0 && (uintptr_t)p & 2) {
-        *p = gfx_scale565(*p, keep);
-        p++;
-        count--;
-    }
-    gfx_word_t *two = (gfx_word_t *)(void *)p;
-    for (int i = 0; i < count / 2; i++)
-        two[i] = scale_two(two[i], keep);
-    if (count & 1)
-        p[count - 1] = gfx_scale565(p[count - 1], keep);
-}
-
-static void sheet_edge(const gfx_span_t *s, int y0, int y1, uint16_t *column, unsigned amount)
+static void sheet_edge(const gfx_span_t *s, int y0, int y1, uint16_t *column)
 {
     for (int y = y0; y < y1; y++) {
         unsigned keep = 64 - (coverage(s, y) + 2u) / 4;
-        column[y] = keep ? gfx_scale565(dimmed(column[y], amount), keep) : 0;
+        column[y] = gfx_scale565(column[y], keep);
     }
 }
 
@@ -142,8 +109,7 @@ static inline int clamp(int v, int lo, int hi)
     return v < lo ? lo : v > hi ? hi : v;
 }
 
-/* Where the sheet covers a pixel fully it is black, so the pixel is not dimmed first. */
-static void sheet_column(const gfx_round_t *shape, int x, uint16_t *column, unsigned amount)
+static void sheet_column(const gfx_round_t *shape, int x, uint16_t *column)
 {
     gfx_span_t s;
     gfx_round_span(shape, x, &s);
@@ -153,13 +119,9 @@ static void sheet_column(const gfx_round_t *shape, int x, uint16_t *column, unsi
         solid0 = clamp(s.solid0, y0, y1);
         solid1 = clamp(s.solid1, solid0, y1);
     }
-    if (amount) {
-        dim(column, y0, amount);
-        dim(column + y1, GFX_H - y1, amount);
-    }
-    sheet_edge(&s, y0, solid0, column, amount);
+    sheet_edge(&s, y0, solid0, column);
     memset(column + solid0, 0, (size_t)(solid1 - solid0) * sizeof *column);
-    sheet_edge(&s, solid1, y1, column, amount);
+    sheet_edge(&s, solid1, y1, column);
 }
 
 void gfx_stream(const gfx_scene_t *scene, int x, int n, uint16_t *out)
@@ -181,12 +143,15 @@ void gfx_stream(const gfx_scene_t *scene, int x, int n, uint16_t *out)
 
     if (pictures(scene->pictures, scene->picture_count, x, n, out))
         black = false;
+    /* A group of columns is aligned and whole, including the hidden row. Dim it in one pass
+     * before the sheet, whose fractional edges take a second, separate rounding. */
+    _Static_assert(8 * GFX_ROWS % 16 == 0, "eight columns are whole groups of 16 pixels");
+    if (scene->dim && !black)
+        gfx_dim(out, (unsigned)n * GFX_ROWS / 16, scene->dim >= 64 ? 0 : 64u - scene->dim);
     if (scene->sheet && !black) {
         gfx_round_t shape = turned(*scene->sheet);
         for (int i = 0; i < n; i++)
-            sheet_column(&shape, x + i, out + i * GFX_ROWS, scene->dim);
-    } else if (scene->dim && !black) {
-        dim(out, n * GFX_ROWS, scene->dim);
+            sheet_column(&shape, x + i, out + i * GFX_ROWS);
     }
     if (scene->above)
         pictures(scene->above, 1, x, n, out);
