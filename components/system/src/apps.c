@@ -12,6 +12,7 @@
 #include "esp_log.h"
 #include "esp_mmu_map.h"
 #include "esp_partition.h"
+#include "esp_timer.h"
 #include "nvs.h"
 #include "system/play.h"
 #include "system/run.h"
@@ -33,6 +34,8 @@ static bool used_read;
 static void *view;
 static const os_package_t *mapped;
 static _lock_t writing;
+static void (*told)(const char *id, uint32_t done, uint32_t size);
+static uint32_t copied; /* Bytes written by the last apps_open. */
 
 /* Writing changes flash under the view, but not what the cache still holds of it. */
 static void forget(uint32_t at, uint32_t size)
@@ -154,6 +157,15 @@ static void restart(void)
     library_start(&library);
 }
 
+/* Counts what a copy writes, for the log, and tells the owner. */
+static void working(const char *id, uint32_t done, uint32_t size)
+{
+    if (id)
+        copied = done;
+    if (told)
+        told(id, done, size);
+}
+
 void apps_start(void)
 {
     partition = esp_partition_find_first(ESP_PARTITION_TYPE_DATA, SUBTYPE, "apps");
@@ -175,7 +187,7 @@ void apps_start(void)
                     .open = open_file,
                     .read = read_file,
                     .close = close_file,
-                    .working = library.working,
+                    .working = working,
                     .api_min = RUN_API_MIN,
                     .api_max = SUMIOS_API};
     restart();
@@ -226,7 +238,7 @@ void apps_changed(void)
 
 void apps_working(void (*working)(const char *id, uint32_t done, uint32_t size))
 {
-    library.working = working;
+    told = working;
 }
 
 /* Memory for the work of the library, only while it works. */
@@ -279,9 +291,13 @@ library_open_t apps_open(int i, int *index)
         keep_used();
         return why;
     }
+    int64_t start = esp_timer_get_time();
+    copied = 0;
     uint8_t *work = work_start();
     library_open_t why = work ? library_open(&library, i, work, index) : LIBRARY_FULL;
     work_end(work);
+    ESP_LOGI(TAG, "from the card: %d, %lu bytes copied in %lld ms", why, (unsigned long)copied,
+             (esp_timer_get_time() - start) / 1000);
     return why;
 }
 

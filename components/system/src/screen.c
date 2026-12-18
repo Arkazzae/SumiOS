@@ -262,9 +262,13 @@ static void begin(run_call_t call, int64_t now)
 static bool card_seen;   /* The last look at the folder found a card. */
 static bool refresh_due; /* The folder is read once no app is open and the store is idle. */
 static bool copying;     /* An app the user chose is being copied, so the screen shows it. */
-static int64_t copy_drawn;
+static int64_t copy_drawn, refreshed;
+static atomic_bool card_asked; /* See screen_card. */
 
-enum { WAIT_FOR_STORE = -1, COPY_FRAME_US = 100 * 1000 };
+/* No pin says when a card goes in or what was put on it, so the folder is read again when the
+ * apps are looked for: always while no card was there, otherwise once a minute at most, as each
+ * look mounts the card. */
+enum { WAIT_FOR_STORE = -1, COPY_FRAME_US = 100 * 1000, REFRESH_US = 60 * 1000 * 1000 };
 
 /* What the shell lists: the library, flash and card together. */
 static int listed(void)
@@ -313,6 +317,7 @@ static void refresh(void)
 {
     refresh_due = false;
     card_seen = apps_refresh();
+    refreshed = esp_timer_get_time();
     shell_apps(&shell, listed());
 }
 
@@ -828,6 +833,8 @@ static void run(void *config)
             apps_changed();
             shell_apps(&shell, listed());
         }
+        if (atomic_exchange(&card_asked, false))
+            refresh_due = true;
         if (refresh_due && app.index < 0 && !store_busy() && !shell.dialog_open)
             refresh();
         if (link_update(&link)) {
@@ -854,9 +861,8 @@ static void run(void *config)
             screen = shell.screen;
             if (screen == SHELL_SETTINGS)
                 storage();
-            /* No pin says when a card goes in, so the folder is read again as the apps are
-             * looked for, as long as no card was there. */
-            if ((screen == SHELL_LAUNCHER || screen == SHELL_SEARCH) && !card_seen)
+            if ((screen == SHELL_LAUNCHER || screen == SHELL_SEARCH) &&
+                (!card_seen || now - refreshed >= REFRESH_US))
                 refresh_due = true;
         }
         facts_in(now);
@@ -945,5 +951,11 @@ void screen_start(const shell_config_t *config)
 void screen_key(os_key_t key)
 {
     xQueueSend(typed, &key, 0);
+    keyboard_wake();
+}
+
+void screen_card(void)
+{
+    atomic_store(&card_asked, true);
     keyboard_wake();
 }
