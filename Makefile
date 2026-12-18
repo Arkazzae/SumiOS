@@ -32,7 +32,7 @@ STAGE   := $(filter-out tools/stage/cities.c,$(wildcard tools/stage/*.c)) $(BUIL
 TESTS   := $(patsubst tests/test_%.c,$(BUILD)/test_%,$(wildcard tests/test_*.c)) \
            $(patsubst apps/%/test.c,$(BUILD)/app_%,$(wildcard apps/*/test.c))
 TESTS   += $(BUILD)/test_make $(BUILD)/test_app_rom $(BUILD)/test_publish $(BUILD)/test_site
-TESTS   += $(BUILD)/test_s3_keys $(BUILD)/test_s3_launcher
+TESTS   += $(BUILD)/test_s3_keys $(BUILD)/test_s3_launcher $(BUILD)/test_s3_loader
 HEADERS := $(wildcard components/*/include/*/*.h components/*/src/*.h tests/*.h tools/*/*.h \
            sdk/*.h sdk/include/*.h sdk/include/*/*.h)
 
@@ -56,6 +56,16 @@ $(BUILD)/test_s3_keys: targets/s3/tests/test_keys.c components/system/src/keymap
 $(BUILD)/test_s3_launcher: targets/s3/tests/test_launcher.c targets/s3/launcher.c \
                            targets/s3/launcher.h targets/s3/desktop.h $(OBJECTS) $(HEADERS)
 	$(CC) $(CFLAGS) $(SAN) -o $@ $< $(OBJECTS) $(LDLIBS)
+
+# Check the S3 image selector on the host without an Xtensa toolchain or emulator.
+S3_LOADER := targets/s3/boot/loader
+$(BUILD)/loader_vectors.h: $(S3_LOADER)/vectors.py $(S3_LOADER)/pins.py
+	@mkdir -p $(@D)
+	$(PYTHON) -B $< > $@.tmp && mv $@.tmp $@
+
+$(BUILD)/test_s3_loader: $(addprefix $(S3_LOADER)/,test_loader.c image.c sha256.c image.h) \
+                         $(BUILD)/loader_vectors.h tests/test.h
+	$(CC) $(CFLAGS) $(SAN) -I$(BUILD) -o $@ $(filter %.c,$^)
 
 # Exercise the firmware allocator against a fragmented heap on the host.
 $(BUILD)/test_app_ram: tests/test_app_ram.c components/system/src/app_ram.c \

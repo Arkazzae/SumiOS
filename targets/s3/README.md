@@ -6,6 +6,10 @@ It reuses the SumiOS graphics renderer, Inter fonts, icons, vector fill and an i
 one core with interrupts masked. There is no cold boot path, scheduler, heap,
 persistent storage, networking or custom exception handling.
 
+For an isolated ROM-to-desktop test with an independent fallback, see
+[cold boot in QEMU](boot/README.md). That test uses temporary virtual disks
+and requires no connected device.
+
 ## Build and preview
 
 Put the Xtensa GCC 15.2 S3 wrapper, a native C compiler and Python 3.11+ with
