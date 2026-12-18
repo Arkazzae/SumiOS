@@ -7,7 +7,7 @@ Needs a device with SumiOS in slot A, a microSD card in it, and the ESP-IDF envi
     python tests/device/library/run.py /dev/ttyACM0
 It overwrites slot B with the test, and of the rest only the apps and settings partitions, which it
 reads first and writes back at the end. On the card it works in /sumios-test/apps alone and removes
-/sumios-test at the end. Slot A is left running.
+/sumios-test at the end, or says so when it could not. Slot A is left running.
 """
 
 import re
@@ -86,7 +86,7 @@ class Console:
 
     def refresh(self):
         self.send("refresh")
-        m = self.expect(r"card (read|not read), (\d+) listed", 60)
+        m = self.expect(r"card (read|not read), (\d+) listed in (\d+) ms", 60)
         return bool(m) and m[1] == "read"
 
     def flash(self):
@@ -148,7 +148,7 @@ def boot(port, apps):
         result(False, "start", "the device did not get ready")
         return dev, False
     # The screens read the folder after their first frame.
-    if not dev.expect(r"card (read|not read), \d+ listed", 30) or not dev.refresh():
+    if not dev.expect(r"card (read|not read), \d+ listed in", 30) or not dev.refresh():
         result(False, "start", "no card, or the card did not answer")
         return dev, False
     return dev, True
@@ -232,13 +232,21 @@ def main():
         devs.append(shelf(port, kiwi, plum))
         devs[-1].line.close()
         devs.append(full(port, fills, mango))
-        result(devs[-1].say("leave"), "leave", "/sumios-test is gone from the card")
     finally:
+        # Also after a failure, as long as the test still answers.
+        try:
+            left = bool(devs) and devs[-1].say("leave")
+        except Exception:  # noqa: BLE001
+            left = False
+        result(left, "leave", "/sumios-test is gone from the card" if left else
+               "remove /sumios-test from the card by hand")
         for dev in devs:
             dev.line.close()
         (BUILD / "log.txt").write_text("".join(dev.text for dev in devs))
         flash(port, BUILD, {APPS_AT: apps_before, SETTINGS_AT: settings_before,
                             OTADATA: start_next("a")})
+        # The settings may hold Wi-Fi passwords.
+        settings_before.unlink()
     log_until(port, BACK, timeout=40)
     print(f"library: done, {failed} failed, whole log in {BUILD / 'log.txt'}")
     device.close()
