@@ -258,7 +258,7 @@ static void repairs(void)
     stage_close();
 }
 
-/* Backspace asks before deleting. */
+/* Backspace asks before deleting, with Keep chosen. */
 static void deleting(void)
 {
     stage_forget();
@@ -272,9 +272,20 @@ static void deleting(void)
     CHECK(stage_file_text("/notes/Old bills.txt"));
     stage_press(OS_KEY_BACKSPACE, 0);
     stage_press(OS_KEY_ENTER, 0);
+    CHECK(stage_file_text("/notes/Old bills.txt"));
+    stage_press(OS_KEY_BACKSPACE, 0);
+    stage_press(OS_KEY_RIGHT, 0);
+    CHECK(stage_picture("delete-chosen"));
+    stage_press(OS_KEY_LEFT, 0);
+    stage_press(OS_KEY_ENTER, 0);
+    CHECK(stage_file_text("/notes/Old bills.txt"));
+    stage_press(OS_KEY_BACKSPACE, 0);
+    stage_press(OS_KEY_RIGHT, 0);
+    stage_press(OS_KEY_ENTER, 0);
     CHECK(!stage_file_text("/notes/Old bills.txt"));
     stage_card_in(false);
     stage_press(OS_KEY_BACKSPACE, 0);
+    stage_press(OS_KEY_RIGHT, 0);
     stage_press(OS_KEY_ENTER, 0);
     CHECK(stage_picture("not-deleted"));
     stage_card_in(true);

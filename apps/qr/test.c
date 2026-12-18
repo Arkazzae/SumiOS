@@ -300,13 +300,19 @@ static void list(void)
     stage_type("more");
     CHECK(!stage_typing());
 
-    /* The question replaces the row. Esc keeps the code, Enter deletes it. */
+    /* The question replaces the row, with Keep chosen. Esc and Enter keep the code, Delete chosen
+     * with Right and Enter deletes it. */
     keys(OS_KEY_UP, 2);
     stage_press(OS_KEY_BACKSPACE, 0);
     CHECK(stage_picture("delete"));
     stage_press(OS_KEY_ESC, 0);
     CHECK(stage_is_open());
     stage_press(OS_KEY_BACKSPACE, 0);
+    stage_press(OS_KEY_ENTER, 0);
+    CHECK(saved("cn") > 0);
+    stage_press(OS_KEY_BACKSPACE, 0);
+    stage_press(OS_KEY_RIGHT, 0);
+    CHECK(stage_picture("delete-chosen"));
     stage_press(OS_KEY_ENTER, 0);
     CHECK_EQ(saved("cn"), 0);
 
@@ -341,6 +347,7 @@ static void list(void)
     stage_press(OS_KEY_ESC, 0);
     for (int i = 0; i < 16; i++) {
         stage_press(OS_KEY_BACKSPACE, 0);
+        stage_press(OS_KEY_RIGHT, 0);
         stage_press(OS_KEY_ENTER, 0);
     }
     CHECK(stage_typing());
@@ -455,5 +462,8 @@ int main(void)
     stage_press(OS_KEY_ESC, 0);
     keys(OS_KEY_UP, 3);
     CHECK(stage_picture("list-pl"));
+    stage_press(OS_KEY_BACKSPACE, 0);
+    stage_press(OS_KEY_RIGHT, 0);
+    CHECK(stage_picture("delete-pl"));
     TEST_END();
 }

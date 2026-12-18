@@ -100,6 +100,7 @@
   "erase_body": "Ustawienia, sieci i dane apek znikną. SumiOS zacznie od nowa.",
   "keep": "Zostaw",
   "erase_button": "Wymaż",
+  "again": "Ponownie",
   "set_the_time": "Ustaw czas w Ustawieniach",
   "battery_low": "Bateria słaba, {{percent, number}}%",
   "app": "Apka",

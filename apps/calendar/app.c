@@ -123,6 +123,7 @@ typedef struct {
     /* Screens. */
     uint8_t screen, view, focus, colour;
     bool from_month, asking, full, top_changed;
+    bool yes; /* Delete is chosen in the question. */
     int32_t chosen;
     int16_t selected, scroll, first_row;
     seen_t seen[SEEN_MAX];
@@ -1438,8 +1439,14 @@ static void details_key(cal_t *c, const os_key_t *key)
         c->failed = OS_OK;
     } else if (code == OS_KEY_BACKSPACE && own) {
         c->asking = true;
+        c->yes = false;
+    } else if ((code == OS_KEY_LEFT || code == OS_KEY_RIGHT) && own && c->asking) {
+        c->yes = code == OS_KEY_RIGHT;
     } else if (code == OS_KEY_ENTER && own && c->asking) {
-        request(c, DELETE);
+        if (c->yes)
+            request(c, DELETE);
+        else
+            c->asking = false;
     } else if (code == OS_KEY_ENTER && own) {
         start_change(c);
     }
@@ -2093,6 +2100,20 @@ static int wrap(gfx_surface_t *s, const char *title, int y)
     }
 }
 
+/* Keep and Delete under the question, the chosen one on a blue pill. */
+static void choices(gfx_surface_t *s, int y, bool yes)
+{
+    const char *two[] = {say(TEXT_KEEP), say(TEXT_DELETE_IT)};
+    for (int i = 0, x = 12; i < 2; i++) {
+        int w = width_of(two[i], OS_FONT_12_BOLD);
+        if (i == yes)
+            gfx_round(
+                s, &(gfx_round_t){GFX_FX(x), GFX_FX(y - 11), GFX_FX(w + 12), GFX_FX(14), GFX_FX(5)},
+                ink(blue));
+        text(s, x + 6, y, two[i], OS_FONT_12_BOLD, i == yes ? white : grey, GFX_LEFT, w);
+        x += w + 16;
+    }
+}
 static void draw_details(cal_t *c, gfx_surface_t *s)
 {
     const cal_event_t *e = &c->opened;
@@ -2133,7 +2154,7 @@ static void draw_details(cal_t *c, gfx_surface_t *s)
         gfx_rect(s, 0, 96, GFX_W, GFX_ROWS - 96, ink(white));
         text_t question = e->freq != ONCE ? TEXT_DELETE_ALL_QUESTION : TEXT_DELETE_QUESTION;
         text(s, 12, 112, say(question), OS_FONT_15_BOLD, black, GFX_LEFT, 216);
-        text(s, 12, 129, say(TEXT_DELETE_HINT), OS_FONT_12, grey, GFX_LEFT, 216);
+        choices(s, 129, c->yes);
     } else if (c->failed) {
         text(s, 12, 129, say(TEXT_NOT_DELETED), OS_FONT_12_BOLD, red, GFX_LEFT, 216);
     } else if (!e->file && y < 112) {

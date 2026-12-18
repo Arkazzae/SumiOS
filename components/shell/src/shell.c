@@ -128,16 +128,31 @@ bool type_into(char *text, uint8_t *len, int max, os_key_t key)
     return true;
 }
 
-static void dialog_key(shell_t *sh, os_key_t key)
+enum { AGAIN_US = 3000000 };
+
+/* A held Enter neither confirms nor lets go of a choice that waits for it again. */
+static void dialog_key(shell_t *sh, os_key_t key, int64_t now)
 {
+    bool enter = key.code == OS_KEY_ENTER, again = sh->again > now;
+    if (enter && key.kind == OS_REPEAT)
+        return;
+    if (sh->again) {
+        sh->again = 0;
+        redraw(sh);
+    }
     if (sh->dialog.choices[1] && (key.code == OS_KEY_LEFT || key.code == OS_KEY_RIGHT)) {
         int selected = key.code == OS_KEY_RIGHT;
         if (selected != sh->dialog.selected) {
             sh->dialog.selected = selected;
             redraw(sh);
         }
-    } else if (key.kind == OS_PRESS && (key.code == OS_KEY_ENTER || key.code == OS_KEY_ESC)) {
-        int choice = key.code == OS_KEY_ENTER ? sh->dialog.selected : -1;
+    } else if (key.kind == OS_PRESS && (enter || key.code == OS_KEY_ESC)) {
+        int choice = enter ? sh->dialog.selected : -1;
+        if (choice == 1 && sh->dialog.twice && !again) {
+            sh->again = now + AGAIN_US;
+            redraw(sh);
+            return;
+        }
         sh->dialog_open = false;
         redraw(sh);
         if (sh->asking)
@@ -213,7 +228,7 @@ static bool take(shell_t *sh, os_key_t key, int64_t now)
     if (key.kind == OS_RELEASE)
         return true;
     if (sh->dialog_open) {
-        dialog_key(sh, key);
+        dialog_key(sh, key, now);
         return true;
     }
     switch (sh->screen) {
@@ -287,6 +302,7 @@ void shell_go_home(shell_t *sh)
         close_store(sh);
     sh->joining = 0;
     sh->dialog_open = false;
+    sh->again = 0;
     sh->edit = EDIT_NONE;
     wipe(sh);
     if (sh->settings.done)
@@ -322,6 +338,7 @@ void shell_refuse(shell_t *sh, const ui_dialog_t *dialog)
 {
     sh->dialog = *dialog;
     sh->dialog_open = true;
+    sh->again = 0;
     sh->asking = ASK_NONE;
     redraw(sh);
 }
@@ -423,6 +440,8 @@ void shell_draw(shell_t *sh, gfx_surface_t *s, gfx_scene_t *scene, int64_t at)
         }
     }
     bool coloured = scene->backdrop || scene->picture_count;
+    if (sh->again <= at)
+        sh->again = 0;
     if (sh->dialog_open && sh->over < 0) {
         /* The shell's own dialogs about a network or a device have its name as the title. */
         char name[LINK_NAME_MAX + 1], text[192];
@@ -433,6 +452,8 @@ void shell_draw(shell_t *sh, gfx_surface_t *s, gfx_scene_t *scene, int64_t at)
             dialog.title = device_text(sh, name, sh->device);
         else if (sh->asking && !dialog.title)
             dialog.title = name_text(name, &sh->network);
+        if (sh->again)
+            dialog.choices[1] = say(sh, TEXT_AGAIN);
         gfx_rect(s, 0, 0, GFX_W, GFX_H, (gfx_ink_t){UI_BACKGROUND, UI_DIM_ALPHA});
         ui_dialog(s, &dialog);
         if (coloured) {
@@ -478,4 +499,6 @@ void shell_draw(shell_t *sh, gfx_surface_t *s, gfx_scene_t *scene, int64_t at)
     int64_t live = live_due(sh, at);
     if (live < sh->due)
         sh->due = live;
+    if (sh->again && sh->again < sh->due)
+        sh->due = sh->again;
 }

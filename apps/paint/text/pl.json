@@ -38,10 +38,12 @@
   "refused": "Tylko 240 x 135 w 16 kolorach",
   "not_opened": "Nie udało się otworzyć ostatniego rysunku",
   "delete": "Usunąć ten rysunek?",
+  "keep": "Zostaw",
+  "delete_it": "Usuń",
   "not_deleted": "Nie udało się usunąć",
   "taken": "Jest już rysunek o tej nazwie",
   "not_renamed": "Nie udało się zmienić nazwy",
   "lose": "Rysunek przepadnie",
   "lose_new": "N zaczyna nowy",
-  "lose_open": "Enter otwiera tamten"
+  "open_instead": "Otwórz tamten"
 }

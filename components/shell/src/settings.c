@@ -501,7 +501,7 @@ static void open_dialog(shell_t *sh, int asking, const char *title, text_t body,
 {
     sh->asking = (uint8_t)asking;
     sh->dialog = (ui_dialog_t){
-        title, body ? say(sh, body) : NULL, {say(sh, first), say(sh, second)}, selected};
+        title, body ? say(sh, body) : NULL, {say(sh, first), say(sh, second)}, selected, false};
     sh->dialog_open = true;
     redraw(sh);
 }
@@ -594,6 +594,7 @@ static void act(shell_t *sh, const item_t *it, int64_t now)
     case ROW_ERASE:
         open_dialog(sh, ASK_ERASE, say(sh, TEXT_ERASE_TITLE), TEXT_ERASE_BODY, TEXT_KEEP,
                     TEXT_ERASE_BUTTON, 0);
+        sh->dialog.twice = true;
         break;
     case ROW_PAIR:
         ask(sh, LINK_PAIR);

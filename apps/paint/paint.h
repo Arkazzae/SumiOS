@@ -74,6 +74,7 @@ typedef struct {
     os_error_t error;
     os_folder_t *folder;
     bool confirm, naming, full, line;
+    bool yes;                    /* The second answer is chosen in a question. */
     uint16_t new_seen, new_left; /* Saves cut short met in this scan, and those left alone. */
     uint16_t losing; /* The key that, pressed again, gives up the drawing that is not saved. */
     int64_t retry_at, notice_until;

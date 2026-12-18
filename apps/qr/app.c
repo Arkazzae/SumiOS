@@ -51,6 +51,7 @@ typedef struct {
     uint8_t screen, field, dirty;
     int8_t slot; /* Of the code on the screen, -1 while it is new. */
     bool asking, failed;
+    bool yes;        /* Delete is chosen in the question. */
     uint16_t excess; /* Characters too many, 0 when the code fits. */
     uint32_t shown;  /* What the code on the screen was made from. */
     code_t code;
@@ -604,9 +605,11 @@ static bool edit_key(app_t *a, const os_key_t *k, const char *bytes, size_t n)
 
 static bool list_key(app_t *a, const os_key_t *k, const char *bytes, size_t n)
 {
-    if (a->asking) {
+    if (a->asking && (k->code == OS_KEY_LEFT || k->code == OS_KEY_RIGHT)) {
+        a->yes = k->code == OS_KEY_RIGHT;
+    } else if (a->asking) {
         a->asking = false;
-        if (k->code == OS_KEY_ENTER)
+        if (k->code == OS_KEY_ENTER && a->yes)
             delete_selected(a);
         if (!a->count)
             start_new(a);
@@ -620,6 +623,7 @@ static bool list_key(app_t *a, const os_key_t *k, const char *bytes, size_t n)
         show_entry(a);
     } else if (k->code == OS_KEY_BACKSPACE) {
         a->asking = true;
+        a->yes = false;
     } else if (n && a->count < SLOTS) {
         start_new(a);
         type(a, bytes, n);
@@ -686,6 +690,27 @@ static void draw_code(gfx_surface_t *s, const qr_t *q, int left, int top, int px
         }
 }
 
+/* Keep and Delete at the right of the row, the chosen one on a white pill. Returns their width. */
+static int choices(gfx_surface_t *s, int y, bool yes)
+{
+    const char *two[] = {say(TEXT_KEEP), say(TEXT_DELETE_IT)};
+    int w[2], x;
+    for (int i = 0; i < 2; i++)
+        w[i] = gfx_text_width(os_font(OS_FONT_12_BOLD), two[i], strlen(two[i]), 0);
+    x = 228 - w[0] - w[1] - 28;
+    for (int i = 0; i < 2; i++) {
+        if (i == yes)
+            gfx_round(
+                s,
+                &(gfx_round_t){GFX_FX(x), GFX_FX(y - 12), GFX_FX(w[i] + 12), GFX_FX(16), GFX_FX(6)},
+                ink(white));
+        text(s, x + 6, y, two[i], strlen(two[i]), OS_FONT_12_BOLD, i == yes ? black : pale,
+             GFX_LEFT, GFX_W);
+        x += w[i] + 16;
+    }
+    return w[0] + w[1] + 28;
+}
+
 static void draw_row(const app_t *a, gfx_surface_t *s, int row)
 {
     int i = a->first + row, y = 34 + 25 * row;
@@ -696,12 +721,14 @@ static void draw_row(const app_t *a, gfx_surface_t *s, int row)
         gfx_round(s, &(gfx_round_t){GFX_FX(4), GFX_FX(y), GFX_FX(232), GFX_FX(24), GFX_FX(9)},
                   ink(black));
     }
+    int w;
     if (on && a->asking) {
         name = say(TEXT_DELETE);
-        kind = say(TEXT_ENTER_DELETES);
+        w = choices(s, y + 17, a->yes);
+    } else {
+        w = gfx_text_width(os_font(OS_FONT_14), kind, strlen(kind), 0);
+        text(s, 228, y + 17, kind, strlen(kind), OS_FONT_14, on ? pale : quiet, GFX_RIGHT, GFX_W);
     }
-    int w = gfx_text_width(os_font(OS_FONT_14), kind, strlen(kind), 0);
-    text(s, 228, y + 17, kind, strlen(kind), OS_FONT_14, on ? pale : quiet, GFX_RIGHT, GFX_W);
     text(s, 12, y + 17, name, strlen(name), on ? OS_FONT_15_BOLD : OS_FONT_15, on ? white : black,
          GFX_LEFT, 216 - w - 8);
 }

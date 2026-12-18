@@ -171,7 +171,8 @@ static void dialog(shell_t *sh, int asking, text_t title, text_t body, text_t fi
     sh->dialog = (ui_dialog_t){title ? say(sh, title) : NULL,
                                body ? say(sh, body) : NULL,
                                {say(sh, first), second ? say(sh, second) : NULL},
-                               0};
+                               0,
+                               false};
     sh->dialog_open = true;
     redraw(sh);
 }

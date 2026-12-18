@@ -234,6 +234,13 @@ static void settings(void)
     moment("settings-device", &sh);
     press(&sh, OS_KEY_ENTER, 0);
     moment("settings-erase", &sh);
+    /* Erase waits for a second Enter. */
+    press(&sh, OS_KEY_RIGHT, walk);
+    press(&sh, OS_KEY_ENTER, walk);
+    char name[32];
+    snprintf(name, sizeof name, "settings-erase-again-%s", language);
+    show(name, &sh, walk + 1000 * MS);
+    CHECK(sh.dialog_open);
 }
 
 /* Names from the air as they come: cut with an ellipsis, a zero shown as a box, broken UTF-8. */
@@ -367,13 +374,15 @@ static void update_page(void)
     shell_refuse(&sh, &(ui_dialog_t){text_back_on(l, title, sizeof title, "0.1.0-alpha.2"),
                                      text_did_not_start(l, body, sizeof body, "0.1.0-alpha.3"),
                                      {text_in(l, TEXT_OK), NULL},
-                                     0});
+                                     0,
+                                     false});
     moment("update-did-not-start", &sh);
     shell_answer(&sh);
     shell_refuse(&sh, &(ui_dialog_t){text_back_on(l, title, sizeof title, "0.1.0-alpha.2"),
                                      text_lost_power(l, body, sizeof body, "0.1.0-alpha.3"),
                                      {text_in(l, TEXT_OK), NULL},
-                                     0});
+                                     0,
+                                     false});
     moment("update-lost-power", &sh);
     shell_refuse(&sh, &(ui_dialog_t){text_system_version(l, title, sizeof title, "0.1.0-alpha.3"),
                                      say("Updates from the card and online. Radio controlled "
@@ -381,7 +390,8 @@ static void update_page(void)
                                          "Aktualizacje z karty i z sieci. Radio sterowane z "
                                          "ekranu głównego."),
                                      {text_in(l, TEXT_OK), NULL},
-                                     0});
+                                     0,
+                                     false});
     moment("update-done", &sh);
     *u = (link_update_t){0};
     config.version = "0.1.0";
@@ -570,6 +580,13 @@ static void store(void)
     shell_status(&sh, 78, 0);
     press(&sh, OS_KEY_ENTER, 0);
     moment("store-remove", &sh);
+    /* Enter at once keeps the app. */
+    press(&sh, OS_KEY_ENTER, 0);
+    CHECK(!sh.dialog_open && asks(&sh, &r) < 0);
+    press(&sh, OS_KEY_ENTER, 0);
+    press(&sh, OS_KEY_RIGHT, 0);
+    press(&sh, OS_KEY_ENTER, 0);
+    CHECK(sh.dialog_open);
     press(&sh, OS_KEY_RIGHT, 0);
     press(&sh, OS_KEY_ENTER, 0);
     CHECK(asks(&sh, &r) == LINK_STORE_REMOVE && r.app == PAINT);
@@ -779,8 +796,11 @@ int main(void)
     show("shell-launcher-held", &sh, 560 * MS);
 
     press(&sh, OS_KEY_ENTER, 2000 * MS);
-    static const ui_dialog_t missing = {
-        "Snake is not here yet", "It comes with a later version of SumiOS.", {"OK", NULL}, 0};
+    static const ui_dialog_t missing = {"Snake is not here yet",
+                                        "It comes with a later version of SumiOS.",
+                                        {"OK", NULL},
+                                        0,
+                                        false};
     CHECK_EQ(shell_open(&sh), 5);
     shell_refuse(&sh, &missing);
     show("shell-refused", &sh, 2000 * MS);

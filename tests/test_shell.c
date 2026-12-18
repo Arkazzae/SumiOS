@@ -33,7 +33,7 @@ static link_t link;
 static live_play_t playing;
 static shell_config_t config = {app, 11, "0.1.0", &link, true, &playing};
 static const shell_settings_t set_up = {"en", 7, 5, 1, 0, true, true, true, true, true, 0};
-static const ui_dialog_t missing = {"Not here yet", "Later.", {"Close", "OK"}, 1};
+static const ui_dialog_t missing = {"Not here yet", "Later.", {"Close", "OK"}, 1, false};
 
 static uint8_t layer[GFX_STRIDE_WHITE4(GFX_W) * GFX_H];
 
@@ -981,6 +981,77 @@ static void walk_changing_list(void)
     CHECK(!r.password[0]);
 }
 
+/* This device: erase asks first, with Keep selected, and Erase acts on a second Enter within 3 s
+ * only. Any other key in between, or the 3 s, give the first press back. */
+static void erases(void)
+{
+    enum { S = 1000000 };
+    shell_t sh;
+    start(&sh);
+    type(&sh, "this", 0);
+    press(&sh, OS_KEY_ENTER, 0);
+    for (int i = 0; i < 6; i++)
+        press(&sh, OS_KEY_DOWN, 0);
+    press(&sh, OS_KEY_ENTER, 0);
+    CHECK(sh.dialog_open && sh.dialog.twice);
+    CHECK_EQ(sh.dialog.selected, 0);
+    press(&sh, OS_KEY_ENTER, 0);
+    CHECK(!sh.dialog_open);
+    CHECK_EQ(asked(&sh, NULL), -1);
+
+    /* One Enter, then the 3 s run out on the screen: the label comes back by itself. */
+    press(&sh, OS_KEY_ENTER, 0);
+    press(&sh, OS_KEY_RIGHT, 0);
+    press(&sh, OS_KEY_ENTER, 10 * S);
+    CHECK(sh.dialog_open && sh.again);
+    draw(&sh, 10 * S);
+    CHECK_EQ(shell_due(&sh), 13 * S);
+    draw(&sh, 13 * S);
+    CHECK(sh.dialog_open && !sh.again);
+    CHECK_EQ(asked(&sh, NULL), -1);
+
+    /* Two with 3 s between do not act, and the second waits for a third. */
+    press(&sh, OS_KEY_ENTER, 20 * S);
+    press(&sh, OS_KEY_ENTER, 23 * S);
+    CHECK(sh.dialog_open && sh.again);
+    CHECK_EQ(asked(&sh, NULL), -1);
+
+    /* Another key between them gives the first back. A held Enter does not count. */
+    press(&sh, OS_KEY_DOWN, 24 * S);
+    CHECK(!sh.again);
+    press(&sh, OS_KEY_ENTER, 30 * S);
+    key(&sh, OS_KEY_ENTER, OS_REPEAT, 30 * S + S / 2);
+    CHECK(sh.dialog_open && sh.again);
+    press(&sh, OS_KEY_LEFT, 31 * S);
+    press(&sh, OS_KEY_RIGHT, 31 * S);
+    press(&sh, OS_KEY_ENTER, 32 * S);
+    CHECK(sh.dialog_open);
+    CHECK_EQ(asked(&sh, NULL), -1);
+
+    /* Esc keeps, and the dialog opens again with nothing pressed. */
+    press(&sh, OS_KEY_ESC, 33 * S);
+    CHECK(!sh.dialog_open && !sh.again);
+    press(&sh, OS_KEY_ENTER, 34 * S);
+    press(&sh, OS_KEY_RIGHT, 34 * S);
+    press(&sh, OS_KEY_ENTER, 35 * S);
+    CHECK(sh.dialog_open);
+    shell_go_home(&sh);
+    CHECK(!sh.again);
+
+    /* Two within 3 s erase. */
+    type(&sh, "this", 40 * S);
+    press(&sh, OS_KEY_ENTER, 40 * S);
+    for (int i = 0; i < 6; i++)
+        press(&sh, OS_KEY_DOWN, 40 * S);
+    press(&sh, OS_KEY_ENTER, 40 * S);
+    press(&sh, OS_KEY_RIGHT, 40 * S);
+    press(&sh, OS_KEY_ENTER, 41 * S);
+    CHECK_EQ(asked(&sh, NULL), -1);
+    press(&sh, OS_KEY_ENTER, 44 * S - 1);
+    CHECK(!sh.dialog_open);
+    CHECK_EQ(asked(&sh, NULL), LINK_ERASE);
+}
+
 /* Wi-Fi and Bluetooth in settings: known networks, forgetting, pairing. */
 static void radio_pages(void)
 {
@@ -1067,6 +1138,10 @@ static void radio_pages(void)
     CHECK(sh.dialog_open);
     CHECK_EQ(sh.dialog.selected, 0);
     draw(&sh, 0);
+    press(&sh, OS_KEY_ENTER, 0);
+    CHECK(!sh.dialog_open);
+    CHECK_EQ(asked(&sh, NULL), -1);
+    press(&sh, OS_KEY_ENTER, 0);
     press(&sh, OS_KEY_RIGHT, 0);
     press(&sh, OS_KEY_ENTER, 0);
     CHECK_EQ(asked(&sh, &r), LINK_FORGET_DEVICE);
@@ -1100,22 +1175,6 @@ static void radio_pages(void)
     press(&sh, OS_KEY_ESC, 0);
     CHECK(!sh.edit);
     CHECK_EQ(asked(&sh, NULL), LINK_PAIR_STOP);
-
-    /* This device: erase asks first, with Keep selected. */
-    shell_go_home(&sh);
-    type(&sh, "this", 0);
-    press(&sh, OS_KEY_ENTER, 0);
-    for (int i = 0; i < 6; i++)
-        press(&sh, OS_KEY_DOWN, 0);
-    press(&sh, OS_KEY_ENTER, 0);
-    CHECK(sh.dialog_open);
-    CHECK_EQ(sh.dialog.selected, 0);
-    press(&sh, OS_KEY_ENTER, 0);
-    CHECK_EQ(asked(&sh, NULL), -1);
-    press(&sh, OS_KEY_ENTER, 0);
-    press(&sh, OS_KEY_RIGHT, 0);
-    press(&sh, OS_KEY_ENTER, 0);
-    CHECK_EQ(asked(&sh, NULL), LINK_ERASE);
 }
 
 /* Settings 3 pages deep at most, Esc one page back with the row kept. */
@@ -1795,6 +1854,7 @@ int main(void)
     walk_back();
     walk_changing_list();
     radio_pages();
+    erases();
     depth();
     home_from_everywhere();
     cards();

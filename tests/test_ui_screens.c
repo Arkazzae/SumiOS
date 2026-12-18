@@ -229,7 +229,7 @@ static void lists(void)
 }
 
 static const ui_dialog_t wifi_off = {
-    "Turn off Wi-Fi?", "Weather won\xe2\x80\x99t update.", {"Cancel", "Turn off"}, 1};
+    "Turn off Wi-Fi?", "Weather won\xe2\x80\x99t update.", {"Cancel", "Turn off"}, 1, false};
 
 static void dialogs(void)
 {
@@ -248,7 +248,7 @@ static void dialogs(void)
             app_pixels[y * GFX_W + x] = (x / 12 + y / 12) & 1 ? light : dark;
     gfx_app_layer_t app = {.rgb565 = app_pixels};
     static const ui_dialog_t stopped = {
-        "Snake stopped working", "Anything unsaved is lost.", {"Close", "Reopen"}, 1};
+        "Snake stopped working", "Anything unsaved is lost.", {"Close", "Reopen"}, 1, false};
     gfx_round_t sheet = ui_dialog_sheet(&stopped);
     s = blank();
     ui_dialog(&s, &stopped);
@@ -260,6 +260,7 @@ static void dialogs(void)
         "ends with an ellipsis.",
         {"Keep the first", "Second"},
         0,
+        false,
     };
     sheet = ui_dialog_sheet(&wordy);
     CHECK_EQ(sheet.w, GFX_FX(232));

@@ -15,6 +15,7 @@ typedef struct {
     const char *body;  /* Wraps to at most three lines. */
     const char *choices[2]; /* The second may be NULL. */
     int selected; /* 0 or 1. */
+    bool twice; /* The second choice wipes much at once: it acts on the second Enter only. */
 } ui_dialog_t;
 
 gfx_round_t ui_dialog_sheet(const ui_dialog_t *dialog);

@@ -133,6 +133,7 @@ typedef struct {
     uint8_t asking; /* What the shell's own dialog is about, 0 for the caller's. */
     ui_dialog_t dialog;
     int8_t answer; /* See shell_answer. */
+    int64_t again; /* Until then a dialog with `twice` asks for Enter again, else 0. */
 
     /* The caller's apps by name, the games of the Games tile together from `games_at` on. The
      * launcher shows them with the tiles, or only those games while `group` is set. */

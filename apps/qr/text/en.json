@@ -19,6 +19,7 @@
   "too_long_other": "{{count}} characters",
   "too_many": "too many",
   "delete": "Delete code?",
-  "enter_deletes": "Enter deletes",
+  "keep": "Keep",
+  "delete_it": "Delete",
   "not_saved": "Not saved"
 }

@@ -314,6 +314,7 @@ static void open_selected(paint_t *p, int64_t now)
         return start_drawing(p, now);
     if (p->dirty) {
         g->losing = OS_KEY_ENTER;
+        g->yes = false;
         return;
     }
     if (!load_start(p, file, LOAD_OPEN)) {
@@ -409,8 +410,14 @@ bool gallery_key(paint_t *p, const os_key_t *key, int64_t now)
     g->losing = 0;
     g->line = true;
     if (losing) {
-        /* The drawing cannot be saved: the same key again gives it up, any other keeps it. */
-        if (code == losing || (losing == 'n' && code == 'N')) {
+        /* The drawing cannot be saved. N again gives it up for a new one. Opening another one
+         * asks with Keep chosen. Any other key keeps it. */
+        if (losing == OS_KEY_ENTER && (code == OS_KEY_LEFT || code == OS_KEY_RIGHT)) {
+            g->losing = losing;
+            g->yes = code == OS_KEY_RIGHT;
+            return true;
+        }
+        if (losing == OS_KEY_ENTER ? code == OS_KEY_ENTER && g->yes : code == 'n' || code == 'N') {
             save_stop(p);
             p->dirty = false;
             if (code == OS_KEY_ENTER)
@@ -430,9 +437,13 @@ bool gallery_key(paint_t *p, const os_key_t *key, int64_t now)
             type(g, key);
         return true;
     }
+    if (ask && (code == OS_KEY_LEFT || code == OS_KEY_RIGHT)) {
+        g->yes = code == OS_KEY_RIGHT;
+        return true;
+    }
     g->confirm = false;
     if (ask) {
-        if (code == OS_KEY_ENTER)
+        if (code == OS_KEY_ENTER && g->yes)
             delete_selected(p, now);
         return true;
     }
@@ -450,9 +461,10 @@ bool gallery_key(paint_t *p, const os_key_t *key, int64_t now)
         new_drawing(p, now);
     else if (ready && code == OS_KEY_ENTER)
         open_selected(p, now);
-    else if (ready && code == OS_KEY_BACKSPACE)
+    else if (ready && code == OS_KEY_BACKSPACE) {
         g->confirm = true;
-    else if (ready && (code == 'r' || code == 'R')) {
+        g->yes = false;
+    } else if (ready && (code == 'r' || code == 'R')) {
         const char *file = file_of(g, g->selected);
         snprintf(g->typed, sizeof g->typed, "%.*s", (int)strlen(file) - 4, file);
         g->naming = true;
@@ -515,6 +527,21 @@ static void two_lines(gfx_surface_t *s, const char *first, size_t length, const 
     text(s, 12, 128, second, OS_FONT_14, GFX_LEFT, PALE);
 }
 
+/* Keep and the action under a question, the chosen one on a white pill. */
+static void choices(gfx_surface_t *s, int y, bool yes, int action)
+{
+    const char *two[] = {say_text(TEXT_KEEP), say_text(action)};
+    for (int i = 0, x = 12; i < 2; i++) {
+        int w = gfx_text_width(os_font(OS_FONT_12_BOLD), two[i], strlen(two[i]), 0);
+        if (i == yes)
+            gfx_round(
+                s, &(gfx_round_t){GFX_FX(x), GFX_FX(y - 11), GFX_FX(w + 12), GFX_FX(14), GFX_FX(5)},
+                ink(WHITE_RGB));
+        text(s, x + 6, y, two[i], OS_FONT_12_BOLD, GFX_LEFT, i == yes ? NIGHT : PALE);
+        x += w + 16;
+    }
+}
+
 static void draw_line(paint_t *p, gfx_surface_t *s, int64_t now)
 {
     gallery_t *g = &p->gallery;
@@ -538,16 +565,18 @@ static void draw_line(paint_t *p, gfx_surface_t *s, int64_t now)
     }
     if (g->losing) {
         const char *lost = say_text(TEXT_LOSE);
-        return two_lines(s, lost, strlen(lost),
-                         say_text(g->losing == 'n' ? TEXT_LOSE_NEW : TEXT_LOSE_OPEN));
+        if (g->losing == 'n')
+            return two_lines(s, lost, strlen(lost), say_text(TEXT_LOSE_NEW));
+        text(s, 12, 114, lost, OS_FONT_15_BOLD, GFX_LEFT, WHITE_RGB);
+        return choices(s, 129, g->yes, TEXT_OPEN_INSTEAD);
     }
     if (g->state != READY || !g->count)
         return;
     const char *file = file_of(g, g->selected);
     size_t length = strlen(file) - 4;
     if (g->confirm) {
-        text(s, 12, 121, say_text(TEXT_DELETE), OS_FONT_15_BOLD, GFX_LEFT, WHITE_RGB);
-        return;
+        text(s, 12, 114, say_text(TEXT_DELETE), OS_FONT_15_BOLD, GFX_LEFT, WHITE_RGB);
+        return choices(s, 129, g->yes, TEXT_DELETE_IT);
     }
     if (*mark_of(g, g->selected) & BAD)
         return two_lines(s, file, length, say_text(TEXT_REFUSED));

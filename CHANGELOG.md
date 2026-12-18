@@ -13,6 +13,7 @@ What changed, for people who use SumiOS. Version numbers are explained in [docs/
 - The screen dims 10 seconds before it goes dark. A key or G0 then brings it back and works as usual.
 - The key that wakes a dark screen does nothing else, also while you hold it.
 - The screen stays on while the app in front plays or counts down a timer. Games wait twice as long before the screen dims.
+- Every question that deletes or forgets something starts on the answer that keeps it, so Enter right away changes nothing: removing an app, forgetting a network or a device, and deleting a note, a file or folder, a drawing, a code or a calendar event. Erase everything also wants Erase pressed twice within 3 seconds.
 
 ### Not tried on a device yet
 

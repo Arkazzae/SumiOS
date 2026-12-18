@@ -655,7 +655,8 @@ static void gallery(void)
     stage_wait(300);
     CHECK(stage_picture("foreign"));
 
-    /* Deleting asks first. The open drawing goes, and a new one takes its place. */
+    /* Deleting asks first, with Keep chosen. The open drawing goes, and a new one takes its
+     * place. */
     to_gallery(0);
     int count = files_in("/drawings");
     tap(OS_KEY_BACKSPACE, 0);
@@ -664,6 +665,12 @@ static void gallery(void)
     CHECK(stage_is_open());
     CHECK_EQ(files_in("/drawings"), count);
     tap(OS_KEY_BACKSPACE, 0);
+    tap(OS_KEY_ENTER, 0);
+    stage_wait(500);
+    CHECK_EQ(files_in("/drawings"), count);
+    tap(OS_KEY_BACKSPACE, 0);
+    tap(OS_KEY_RIGHT, 0);
+    CHECK(stage_picture("delete-chosen"));
     tap(OS_KEY_ENTER, 0);
     stage_wait(500);
     CHECK_EQ(files_in("/drawings"), count - 1);
@@ -708,6 +715,11 @@ static void card_trouble(void)
     stage_card_in(true);
     stage_wait(3000);
     CHECK_EQ(files_in("/drawings"), count + 1);
+    tap(OS_KEY_BACKSPACE, 0);
+    tap(OS_KEY_RIGHT, 0);
+    CHECK(stage_picture("delete-pl"));
+    tap(OS_KEY_ESC, 0);
+    CHECK_EQ(files_in("/drawings"), count + 1);
     tap(OS_KEY_ESC, 0);
 
     /* A full card. */
@@ -717,6 +729,15 @@ static void card_trouble(void)
     dab(100, 60);
     stage_wait(3500);
     CHECK(stage_picture("card-full"));
+    /* Opening another drawing asks with Keep chosen, and Enter keeps this one, dot and all. */
+    to_gallery(0);
+    tap(OS_KEY_RIGHT, 0);
+    tap(OS_KEY_ENTER, 0);
+    CHECK(stage_picture("lose-open"));
+    tap(OS_KEY_ENTER, 0);
+    tap(OS_KEY_LEFT, 0);
+    tap(OS_KEY_ENTER, 0);
+    CHECK(stage_picture("lose-kept"));
     stage_card_space(1 << 20);
     stage_wait(2500);
 
@@ -741,6 +762,23 @@ static void card_trouble(void)
     tap('n', 0);
     CHECK(stage_is_open());
     stage_card_in(true);
+    stage_close();
+    CHECK_EQ(files_in("/drawings"), before);
+
+    /* Open the other, chosen, gives this drawing up. */
+    stage_open(&app_paint);
+    stage_wait(200);
+    stage_card_space(0);
+    dab(60, 100);
+    to_gallery(0);
+    tap(OS_KEY_RIGHT, 0);
+    tap(OS_KEY_ENTER, 0);
+    tap(OS_KEY_RIGHT, 0);
+    CHECK(stage_picture("lose-open-chosen"));
+    tap(OS_KEY_ENTER, 0);
+    stage_wait(500);
+    CHECK(stage_picture("lose-open-done"));
+    stage_card_space(1 << 20);
     stage_close();
     CHECK_EQ(files_in("/drawings"), before);
     stage_language("en");

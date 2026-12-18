@@ -459,7 +459,8 @@ static void changing(void)
                  "DTSTART:20261223T100000\r\nDTEND:20261223T110000\r\n"));
     stage_close();
 
-    /* Deleting asks once. Esc keeps the event, Enter deletes it. */
+    /* Deleting asks once, with Keep chosen. Esc and Enter keep the event, Delete chosen with Right
+     * and Enter deletes it. */
     fresh();
     stage_file("/calendar/calendar.ics", repeating);
     open_in("pl");
@@ -469,6 +470,12 @@ static void changing(void)
     CHECK(stage_picture("delete-pl"));
     stage_press(OS_KEY_ESC, 0);
     stage_press(OS_KEY_BACKSPACE, 0);
+    stage_press(OS_KEY_ENTER, 0);
+    stage_wait(500);
+    CHECK(!strcmp(stage_file_text("/calendar/calendar.ics"), repeating));
+    stage_press(OS_KEY_BACKSPACE, 0);
+    stage_press(OS_KEY_RIGHT, 0);
+    CHECK(stage_picture("delete-chosen-pl"));
     enter(-1, 1);
     at = strstr(repeating, "BEGIN:VEVENT\r\nUID:dentist");
     end = strstr(at, "END:VCALENDAR");
@@ -629,6 +636,7 @@ static void trouble(void)
     keys(OS_KEY_TAB, 2);
     stage_press(OS_KEY_ENTER, 0);
     stage_press(OS_KEY_BACKSPACE, 0);
+    stage_press(OS_KEY_RIGHT, 0);
     stage_card_in(false);
     enter(0, 0);
     CHECK(stage_picture("not-deleted-pl"));
@@ -820,6 +828,7 @@ static void act(int what)
         enter_late(0, 1);
     } else {
         stage_press(OS_KEY_BACKSPACE, 0);
+        stage_press(OS_KEY_RIGHT, 0);
         enter_late(-1, 1);
     }
     const char *text = stage_file_text(own);
@@ -944,6 +953,7 @@ static void one_of_series(void)
             stage_type("Cccc");
         } else {
             stage_press(OS_KEY_BACKSPACE, 0);
+            stage_press(OS_KEY_RIGHT, 0);
         }
         if (how == MOVED_DOWN || how == GONE) {
             /* Written elsewhere in the meantime. */
@@ -988,6 +998,7 @@ static void twins(void)
         keys(OS_KEY_TAB, 2);
         stage_press(OS_KEY_ENTER, 0);
         stage_press(OS_KEY_BACKSPACE, 0);
+        stage_press(OS_KEY_RIGHT, 0);
         if (changed) {
             stage_wait(2000);
             begin_file();
@@ -1916,6 +1927,7 @@ static void never_the_same(void)
         keep_own();
         if (delete) {
             stage_press(OS_KEY_BACKSPACE, 0);
+            stage_press(OS_KEY_RIGHT, 0);
         } else {
             stage_press(OS_KEY_ENTER, 0);
             stage_type(" x");
@@ -2483,7 +2495,8 @@ static void widths(void)
         {TEXT_ODD_RULE, OS_FONT_14, 198},
         {TEXT_DELETE_QUESTION, OS_FONT_15_BOLD, 216},
         {TEXT_DELETE_ALL_QUESTION, OS_FONT_15_BOLD, 216},
-        {TEXT_DELETE_HINT, OS_FONT_12, 216},
+        {TEXT_KEEP, OS_FONT_12_BOLD, 90},
+        {TEXT_DELETE_IT, OS_FONT_12_BOLD, 90},
         {TEXT_NOT_DELETED, OS_FONT_12_BOLD, 216},
         {TEXT_CHANGE_HINT, OS_FONT_12, 216},
         {TEXT_NOT_SAVED_CARD, OS_FONT_14, 198},

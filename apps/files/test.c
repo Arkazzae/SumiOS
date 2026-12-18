@@ -200,7 +200,7 @@ static void changing(void)
     stage_wait(100);
     CHECK(exists("/Holiday/Best/beach.jpg") && !exists("/Holiday/beach.jpg"));
 
-    /* A file of the same name is replaced only when Enter says so. */
+    /* A file of the same name is replaced only when Replace is chosen, not by Enter at once. */
     stage_file("/Holiday/Best/ferry.pdf", "an older ferry ticket");
     stage_press(OS_KEY_ESC, 0);
     stage_wait(100);
@@ -219,16 +219,29 @@ static void changing(void)
     stage_press(OS_KEY_ENTER, 0);
     stage_press(OS_KEY_ENTER, 0);
     stage_wait(100);
+    CHECK(exists("/Holiday/ferry.pdf"));
+    stage_press(OS_KEY_TAB, 0);
+    stage_press(OS_KEY_ENTER, 0);
+    stage_press(OS_KEY_RIGHT, 0);
+    CHECK(stage_picture("replace"));
+    stage_press(OS_KEY_ENTER, 0);
+    stage_wait(100);
     CHECK(!exists("/Holiday/ferry.pdf"));
     os_entry_t entry;
     CHECK(os_look("/Holiday/Best/ferry.pdf", &entry) && entry.size == 340 * 1024);
 
-    /* Backspace asks, and a folder goes with what is in it. */
+    /* Backspace asks with Keep chosen, and a folder goes with what is in it. */
     stage_press(OS_KEY_ESC, 0);
     stage_wait(100);
     stage_press(OS_KEY_DOWN, 0);
     stage_press(OS_KEY_BACKSPACE, 0);
     CHECK(stage_picture("delete"));
+    stage_press(OS_KEY_ENTER, 0);
+    stage_wait(200);
+    CHECK(exists("/Holiday/Recordings/Take 1.wav"));
+    stage_press(OS_KEY_BACKSPACE, 0);
+    stage_press(OS_KEY_RIGHT, 0);
+    CHECK(stage_picture("delete-chosen"));
     stage_press(OS_KEY_ENTER, 0);
     stage_wait(200);
     CHECK(!exists("/Holiday/Recordings") && !exists("/Holiday/Recordings/Take 1.wav"));
@@ -259,6 +272,7 @@ static void stopping(void)
     stage_open(&app_files);
     stage_type("old");
     stage_press(OS_KEY_BACKSPACE, 0);
+    stage_press(OS_KEY_RIGHT, 0);
     stage_press(OS_KEY_ENTER, 0);
     stage_wait(80);
     CHECK(stage_picture("deleting"));
@@ -269,6 +283,7 @@ static void stopping(void)
     stage_wait(3000);
     stage_type("old");
     stage_press(OS_KEY_BACKSPACE, 0);
+    stage_press(OS_KEY_RIGHT, 0);
     stage_press(OS_KEY_ENTER, 0);
     stage_wait(80);
     stage_card_in(false);
@@ -278,6 +293,7 @@ static void stopping(void)
     stage_wait(3000);
     stage_type("old");
     stage_press(OS_KEY_BACKSPACE, 0);
+    stage_press(OS_KEY_RIGHT, 0);
     stage_press(OS_KEY_ENTER, 0);
     stage_wait(3000);
     CHECK(!exists("/Old"));

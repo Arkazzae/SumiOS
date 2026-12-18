@@ -118,6 +118,7 @@ typedef struct {
     int64_t typed_at;
 
     uint8_t menu[4], menu_size, menu_selected, action;
+    bool yes; /* The second answer is chosen in the question. */
     char field[OS_NAME_MAX + 1];
     uint16_t field_cursor;
     const char *field_problem;
@@ -702,6 +703,7 @@ static void ask(files_t *f, int action)
 {
     f->action = (uint8_t)action;
     f->screen = ASK;
+    f->yes = false;
 }
 
 static void put_down(files_t *f, int64_t now)
@@ -1033,9 +1035,11 @@ static bool key(void *app, const os_key_t *key, int64_t now)
         field_key(f, code, typed, size);
         return true;
     case ASK:
-        if (code == OS_KEY_ENTER)
+        if (code == OS_KEY_LEFT || code == OS_KEY_RIGHT)
+            f->yes = code == OS_KEY_RIGHT;
+        else if (code == OS_KEY_ENTER && f->yes)
             answer(f, now);
-        else if (code == OS_KEY_ESC)
+        else if (code == OS_KEY_ENTER || code == OS_KEY_ESC)
             back(f);
         return true;
     case VIEW:
@@ -1272,9 +1276,18 @@ static void draw_ask(const files_t *f, gfx_surface_t *s)
         snprintf(detail, sizeof detail,
                  e->items == 1 ? "With the 1 item in it" : "With the %u items in it", e->items);
     text(s, 12, 79, detail, OS_FONT_14, GFX_LEFT, dim);
-    text(s, 12, 128,
-         f->action == REPLACE ? "Enter replaces it, Esc keeps it" : "Enter deletes, Esc keeps it",
-         OS_FONT_12_BOLD, GFX_LEFT, dim);
+
+    /* Keep and the action, the chosen one on a blue pill. */
+    const char *two[] = {"Keep", f->action == REPLACE ? "Replace" : "Delete"};
+    for (int i = 0, x = 12; i < 2; i++) {
+        int w = gfx_text_width(os_font(OS_FONT_14_BOLD), two[i], strlen(two[i]), 0);
+        if (i == f->yes)
+            gfx_round(s,
+                      &(gfx_round_t){GFX_FX(x), GFX_FX(110), GFX_FX(w + 16), GFX_FX(22), GFX_FX(8)},
+                      ink(blue));
+        text(s, x + 8, 126, two[i], OS_FONT_14_BOLD, GFX_LEFT, i == f->yes ? white : dim);
+        x += w + 24;
+    }
 }
 
 static void draw_info(const files_t *f, gfx_surface_t *s)

@@ -195,7 +195,8 @@ static void ask(void)
     app.dialog = (ui_dialog_t){text_not_answering(l, title, sizeof title, app.name),
                                text_in(l, TEXT_NOT_ANSWERING_BODY),
                                {text_in(l, TEXT_WAIT), text_in(l, TEXT_CLOSE)},
-                               1};
+                               1,
+                               false};
     app.asking = true;
     ESP_LOGW(TAG, "%s does not answer", app.english);
     paint();
@@ -237,7 +238,7 @@ static void refuse(const os_package_t *p, run_start_t why)
              why == RUN_TOO_NEW   ? "needs a newer SumiOS"
              : why == RUN_TOO_OLD ? "needs an older SumiOS"
                                   : "does not fit");
-    shell_refuse(&shell, &(ui_dialog_t){title, body, {text_in(l, TEXT_OK), NULL}, 0});
+    shell_refuse(&shell, &(ui_dialog_t){title, body, {text_in(l, TEXT_OK), NULL}, 0, false});
 }
 
 static void begin(run_call_t call, int64_t now)
@@ -454,7 +455,8 @@ static void stopped(void)
     shell_refuse(&shell, &(ui_dialog_t){title,
                                         text_in(l, TEXT_STOPPED_BODY),
                                         {text_in(l, TEXT_CLOSE), text_in(l, TEXT_REOPEN)},
-                                        1});
+                                        1,
+                                        false});
 }
 
 /* What the shell asks for, with an app in front or not. */
@@ -597,7 +599,7 @@ static void news(void)
         else
             text_lost_power(l, body, sizeof body, version);
     }
-    shell_refuse(&shell, &(ui_dialog_t){title, body, {text_in(l, TEXT_OK), NULL}, 0});
+    shell_refuse(&shell, &(ui_dialog_t){title, body, {text_in(l, TEXT_OK), NULL}, 0, false});
 }
 
 /* What This device shows: room for apps, and the card. Looking for a card takes a while, so only

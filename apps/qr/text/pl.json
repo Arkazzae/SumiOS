@@ -20,6 +20,7 @@
   "too_long_many": "{{count}} znaków",
   "too_many": "za dużo",
   "delete": "Usunąć kod?",
-  "enter_deletes": "Enter usuwa",
+  "keep": "Zostaw",
+  "delete_it": "Usuń",
   "not_saved": "Nie zapisano"
 }

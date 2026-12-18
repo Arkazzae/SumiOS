@@ -2,7 +2,7 @@
   "id": "calendar",
   "name": "Calendar",
   "names": {"pl": "Kalendarz"},
-  "version": "1.0.0",
+  "version": "1.0.1",
   "summary": "Events typed in one line, kept as iCalendar files on the card",
   "icon": "icon.svg"
 }

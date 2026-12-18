@@ -220,7 +220,7 @@ static void settings(void)
 }
 
 static const ui_dialog_t question = {
-    "Turn off Wi-Fi?", "Weather won\xe2\x80\x99t update.", {"Cancel", "Turn off"}, 1};
+    "Turn off Wi-Fi?", "Weather won\xe2\x80\x99t update.", {"Cancel", "Turn off"}, 1, false};
 
 static void dialog(void)
 {

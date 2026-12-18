@@ -98,6 +98,7 @@
   "erase_body": "Settings, networks and app data go away. SumiOS starts again.",
   "keep": "Keep",
   "erase_button": "Erase",
+  "again": "Again",
   "set_the_time": "Set the time in Settings",
   "battery_low": "Battery low, {{percent, number}}%",
   "app": "App",

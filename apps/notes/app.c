@@ -70,7 +70,7 @@ typedef struct {
     int16_t selected, first;
     uint8_t state;
     os_error_t error;
-    bool confirm;
+    bool confirm, yes; /* The question, and Delete chosen in it. */
     os_folder_t *folder;
     char stray[OS_NAME_MAX + 1]; /* A note whose saving was cut short. */
     char preview[3][PREVIEW];
@@ -1063,7 +1063,11 @@ static void list_key(notes_t *n, const os_key_t *key, const char typed[3], size_
 {
     list_t *l = &n->list;
     if (l->confirm) {
-        if (key->code == OS_KEY_ENTER)
+        if (key->code == OS_KEY_LEFT || key->code == OS_KEY_RIGHT) {
+            l->yes = key->code == OS_KEY_RIGHT;
+            return;
+        }
+        if (key->code == OS_KEY_ENTER && l->yes)
             delete_selected(n);
         l->confirm = false;
         return;
@@ -1074,9 +1078,10 @@ static void list_key(notes_t *n, const os_key_t *key, const char typed[3], size_
         l->selected--;
     else if (key->code == OS_KEY_DOWN && l->selected + 1 < l->count)
         l->selected++;
-    else if (key->code == OS_KEY_BACKSPACE && l->count && key->kind == OS_PRESS)
+    else if (key->code == OS_KEY_BACKSPACE && l->count && key->kind == OS_PRESS) {
         l->confirm = true;
-    else if (key->code == OS_KEY_ENTER && l->count && key->kind == OS_PRESS) {
+        l->yes = false;
+    } else if (key->code == OS_KEY_ENTER && l->count && key->kind == OS_PRESS) {
         char name[OS_NAME_MAX + 1];
         snprintf(name, sizeof name, "%s", name_of(l, l->selected));
         n->cursor = -1;
@@ -1371,6 +1376,21 @@ static void draw_editor(notes_t *n, gfx_surface_t *s, int64_t now)
     n->full = false;
 }
 
+/* Keep and Delete under the question, the chosen one on a yellow pill. */
+static void choices(gfx_surface_t *s, int y, bool yes)
+{
+    static const char *const two[] = {"Keep", "Delete"};
+    for (int i = 0, x = 12; i < 2; i++) {
+        int w = gfx_text_width(os_font(OS_FONT_12_BOLD), two[i], strlen(two[i]), 0);
+        if (i == yes)
+            gfx_round(
+                s, &(gfx_round_t){GFX_FX(x), GFX_FX(y - 11), GFX_FX(w + 12), GFX_FX(14), GFX_FX(5)},
+                ink(yellow));
+        text(s, x + 6, y, two[i], OS_FONT_12_BOLD, GFX_LEFT, i == yes ? black : pale);
+        x += w + 16;
+    }
+}
+
 static uint32_t row_sign(const list_t *l, int row)
 {
     int i = l->first + row;
@@ -1378,7 +1398,7 @@ static uint32_t row_sign(const list_t *l, int row)
         return 0;
     return ((uint32_t)l->order[i] + 1) | (uint32_t)(i == l->selected) << 16 |
            (uint32_t)(i == l->selected && l->confirm) << 17 |
-           (uint32_t)(l->preview_of[row] >= 0) << 18;
+           (uint32_t)(l->preview_of[row] >= 0) << 18 | (uint32_t)l->yes << 19;
 }
 
 static void draw_row(const list_t *l, gfx_surface_t *s, int row)
@@ -1402,7 +1422,8 @@ static void draw_row(const list_t *l, gfx_surface_t *s, int row)
         if (on && l->confirm) {
             name = "Delete this note?";
             size = strlen(name);
-            line = "Enter deletes it, Esc keeps it";
+            line = "";
+            choices(s, y + 27, l->yes);
         } else {
             when(date_of(l, i), date, sizeof date);
             text(s, GFX_W - 12, y + 14, date, OS_FONT_12_BOLD, GFX_RIGHT, second);
