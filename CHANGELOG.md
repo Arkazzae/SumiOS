@@ -2,7 +2,9 @@
 
 What changed, for people who use SumiOS. Version numbers are explained in [docs/versioning.md](docs/versioning.md).
 
-## Unreleased
+## 0.1.0-alpha.4 (2026-12-18)
+
+Apps from the microSD card, a Games screen with covers, and a portal to the device from a browser. Coming from 0.1.0-alpha.3, Settings, Update installs this version from the card or over Wi-Fi, and your settings and apps stay.
 
 ### Added
 
@@ -24,7 +26,10 @@ What changed, for people who use SumiOS. Version numbers are explained in [docs/
 
 Nobody has tried these on a Cardputer yet:
 
-- the portal and the `sumi` command over Wi-Fi, and the name sumi.local, which were tried against a simulated device on a computer.
+- the portal and the `sumi` command over Wi-Fi, and the name sumi.local, which were tried against a simulated device on a computer;
+- updating to this version over Wi-Fi. Updating from the card was tried.
+
+If one of them fails for you, please [open an issue](https://github.com/Arkazzae/SumiOS/issues).
 
 ## 0.1.0-alpha.3 (2026-12-18)
 
