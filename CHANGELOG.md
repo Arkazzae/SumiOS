@@ -4,11 +4,11 @@ What changed, for people who use SumiOS. Version numbers are explained in [docs/
 
 ## Unreleased
 
-Radio, a calendar, a reader, a home screen that shows what runs, and updates without a cable. Coming from 0.1.0-alpha.2, install the full image over USB once more, because the system needs more room: settings start over, and the microSD card is left alone. From this version on, updates come from the card or over Wi-Fi.
+Radio, a calendar, a reader, a home screen that shows what runs, and updates without a cable. Coming from 0.1.0-alpha.2, install the full image over USB once more, for example from the installer page, because the system needs more room: settings start over, and the microSD card is left alone. From this version on, updates come from the card or over Wi-Fi.
 
 ### Added
 
-- An installer page, [arkazzae.github.io/SumiOS](https://arkazzae.github.io/SumiOS/): plug in the Cardputer and press one button in Chrome or Edge. It is new, and installing from it has not been tried with a device yet.
+- An installer page, [arkazzae.github.io/SumiOS](https://arkazzae.github.io/SumiOS/): plug in the Cardputer and press one button in Chrome or Edge.
 - Radio: stations from the internet on a dial of covers. The list is `radio/stations.m3u` on the card, made once when it is missing, and yours to change. The sound goes on after the app closes.
 - Calendar: an event typed in one line, in Polish or English, such as "jutro 9 dentysta" or "every tuesday 18:30 swim". It keeps them in `calendar/calendar.ics` on the card, which other calendars open.
 - Reader: books in EPUB and TXT from the card, with their covers and contents, each opening where you stopped.
@@ -28,6 +28,7 @@ So far these have run only in the tests on a computer:
 
 - joining a Wi-Fi network, and with it the radio's stations and updates over Wi-Fi;
 - pairing over Bluetooth;
+- installing from the installer page, which was tried in a browser without a device;
 - the sound of the radio's new decoder, which was compared with the old one by numbers, not by ear.
 
 If one of them fails for you, please [open an issue](https://github.com/Arkazzae/SumiOS/issues).
