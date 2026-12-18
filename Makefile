@@ -32,6 +32,7 @@ STAGE   := $(filter-out tools/stage/cities.c,$(wildcard tools/stage/*.c)) $(BUIL
 TESTS   := $(patsubst tests/test_%.c,$(BUILD)/test_%,$(wildcard tests/test_*.c)) \
            $(patsubst apps/%/test.c,$(BUILD)/app_%,$(wildcard apps/*/test.c))
 TESTS   += $(BUILD)/test_make $(BUILD)/test_app_rom $(BUILD)/test_publish $(BUILD)/test_site
+TESTS   += $(BUILD)/test_s3_keys
 HEADERS := $(wildcard components/*/include/*/*.h components/*/src/*.h tests/*.h tools/*/*.h \
            sdk/*.h sdk/include/*.h sdk/include/*/*.h)
 
@@ -44,6 +45,12 @@ test: $(TESTS)
 $(BUILD)/%.o: %.c $(HEADERS)
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) $(SAN) -c -o $@ $<
+
+# Compare the standalone ADV decoder with the system keymap on a simulated bus.
+$(BUILD)/test_s3_keys: targets/s3/tests/test_keys.c components/system/src/keymap.c \
+                       targets/s3/keys.c targets/s3/keys.h $(HEADERS)
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) $(SAN) -o $@ $(wordlist 1,2,$^)
 
 # Exercise the firmware allocator against a fragmented heap on the host.
 $(BUILD)/test_app_ram: tests/test_app_ram.c components/system/src/app_ram.c \
