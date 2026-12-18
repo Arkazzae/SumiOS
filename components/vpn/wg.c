@@ -14,6 +14,13 @@
 #include "wireguardif.h"
 #include "wireguard-filter.h"
 
+#if !LWIP_ESP_NETIF_DATA
+#error "ESP-IDF needs separate netif client data for WireGuard. Rebuild with fresh VPN defaults."
+#endif
+#if LWIP_TCPIP_CORE_LOCKING
+#error "VPN teardown requires tcpip_callback_wait to queue a mailbox barrier."
+#endif
+
 /* Upstream also declares this externally in ml_wg_mgr.c. Takes ownership of p. */
 extern void wireguardif_network_rx(void *arg, struct udp_pcb *pcb, struct pbuf *p,
                                   const ip_addr_t *addr, u16_t port);
@@ -98,10 +105,17 @@ static void detach(void *arg)
     wireguardif_shutdown(&t->net);
     netif_remove(&t->net);
 #if LWIP_NETIF_LOOPBACK
-    if (t->net.loop_first)
-        pbuf_free(t->net.loop_first);
+    struct pbuf *loop = t->net.loop_first;
+    t->net.loop_first = t->net.loop_last = NULL;
+    if (loop)
+        pbuf_free(loop);
 #endif
     wireguardif_free(&t->net);
+}
+
+static void drained(void *arg)
+{
+    (void)arg;
 }
 
 static void release_device(void *arg)
@@ -233,6 +247,11 @@ vpn_state_t wg_session(wg_config_t *config)
     /* Wait behind pending input/link callbacks before releasing any context. */
     while (tcpip_callback_wait(attached ? detach : release_device, &t) != ERR_OK)
         vTaskDelay(pdMS_TO_TICKS(50));
+    /* Earlier input can post a loopback poll behind detach. The removed
+     * interface cannot queue another, so drain that poll before t expires. */
+    if (attached)
+        while (tcpip_callback_wait(drained, NULL) != ERR_OK)
+            vTaskDelay(pdMS_TO_TICKS(50));
 done:
     if (t.tx) {
         struct pbuf *p;

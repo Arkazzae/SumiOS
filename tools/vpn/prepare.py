@@ -70,3 +70,15 @@ platform.write_text(platform.read_text().replace("nvs_open(", 'nvs_open_from_par
 substitute(wg_src / "wireguardif.c",
            "\treturn result;\n}\n\nvoid wireguardif_peer_init(",
            "\tcrypto_zero(private_key, sizeof(private_key));\n\treturn result;\n}\n\nvoid wireguardif_peer_init(")
+
+# A loopback poll can be posted behind the callback removing the interface.
+# MicroLink already clears the pbuf queue. Keep its netif alive until the poll drains.
+manager = ml / "src/ml_wg_mgr.c"
+substitute(manager, "static void wg_teardown_interface(microlink_t *ml) {",
+           "static void wg_drained(void *arg) { (void)arg; }\n\n"
+           "static void wg_teardown_interface(microlink_t *ml) {")
+substitute(manager, "    vSemaphoreDelete(ctx.done);\n    free(netif);",
+           "    vSemaphoreDelete(ctx.done);\n"
+           "    while (tcpip_callback_wait(wg_drained, NULL) != ERR_OK)\n"
+           "        vTaskDelay(pdMS_TO_TICKS(50));\n"
+           "    free(netif);")

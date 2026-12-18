@@ -1,7 +1,7 @@
 idf_build_get_property(SUMIOS_VPN SUMIOS_VPN)
 if(SUMIOS_VPN)
     idf_component_register(SRCS "vpn.c" "wg.c" "wg_profile.c" "wg_transport.c" "openvpn.c"
-        INCLUDE_DIRS "include" PRIV_REQUIRES radio microlink esp_timer)
+        INCLUDE_DIRS "include" PRIV_REQUIRES radio microlink esp_timer esp_eth)
     idf_component_get_property(ml microlink COMPONENT_DIR)
     target_include_directories(${COMPONENT_LIB} PRIVATE "${ml}/components/wireguard_lwip/src")
     target_compile_definitions(${COMPONENT_LIB} PRIVATE WIREGUARD_CRYPTO_REFC=1)
