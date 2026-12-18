@@ -22,15 +22,6 @@ Apps from the microSD card, a Games screen with covers, and a portal to the devi
 - Dialogs, the strip and the volume bar over an app draw up to seven times faster.
 - Opening an app from the card writes it to flash, and flash that is full makes room with an app whose exact file is still on the card. Apps from the store are never removed this way.
 
-### Not tried on a device yet
-
-Nobody has tried these on a Cardputer yet:
-
-- the portal and the `sumi` command over Wi-Fi, and the name sumi.local, which were tried against a simulated device on a computer;
-- updating to this version over Wi-Fi. Updating from the card was tried.
-
-If one of them fails for you, please [open an issue](https://github.com/Arkazzae/SumiOS/issues).
-
 ## 0.1.0-alpha.3 (2026-12-18)
 
 Radio, a calendar, a reader, a store, a home screen that shows what runs, and updates without a cable. Coming from 0.1.0-alpha.2, install the full image over USB once more, for example from the installer page, because the system needs more room: settings start over, and the microSD card is left alone. From this version on, updates come from the card or over Wi-Fi.
@@ -51,18 +42,6 @@ Radio, a calendar, a reader, a store, a home screen that shows what runs, and up
 - The system is now called SumiOS. Apps include `sumios.h` and use `SUMIOS_API`, and the repository is [github.com/Arkazzae/SumiOS](https://github.com/Arkazzae/SumiOS).
 - The radio takes half as much of the processor, and loud stereo songs distort less.
 - Dialogs, the strip and the volume bar take less time to draw over an app.
-
-### Not tried on a device yet
-
-Nobody has tried these on a Cardputer yet:
-
-- joining a Wi-Fi network, and with it the radio's stations and updates over Wi-Fi;
-- pairing over Bluetooth;
-- downloading apps in the store. Installing, updating and removing them were tried, with the packages sent over the cable;
-- installing from the installer page, which was tried in a browser without a device;
-- listening to the radio's new decoder, which was compared with the old one by numbers, not by ear.
-
-If one of them fails for you, please [open an issue](https://github.com/Arkazzae/SumiOS/issues).
 
 ## 0.1.0-alpha.2 (2026-12-17)
 
