@@ -268,7 +268,16 @@ export function createPortal(options = {}) {
     if (!file || (req.method !== 'GET' && req.method !== 'HEAD'))
       return send(res, 404, '<!doctype html><meta charset="utf-8"><title>404</title><p>Not found.</p>\n',
         { 'Content-Type': 'text/html; charset=utf-8' })
-    const body = gzipSync(readFileSync(file), { level: 9 }), etag = etagOf(body)
+    let data = readFileSync(file)
+    if (path === '/i18n.js') {
+      // Mirror pack.py. Read on demand so the next refresh sees translation edits.
+      const source = ['pl', 'en'].map(lang => {
+        const text = JSON.parse(readFileSync(join(o.web, '..', 'text', lang + '.json'), 'utf8'))
+        return 'const ' + lang.toUpperCase() + ' = ' + JSON.stringify(text)
+      })
+      data = data.toString().replace("import { PL, EN } from '../text/load.mjs'", () => source.join('\n'))
+    }
+    const body = gzipSync(data, { level: 9 }), etag = etagOf(body)
     // A browser asks again every time, and a file it already has costs one small answer.
     const same = (req.headers['if-none-match'] ?? '').split(/\s*,\s*/).some(t => t === etag || t === '*')
     res.writeHead(same ? 304 : 200, {
@@ -482,7 +491,7 @@ export function createPortal(options = {}) {
     cities[language] = cityKeys.map(k => labels[k])
   }
   let settings = { version: 1, language: o.language, brightness: 7, volume: 5, screen_off: 1,
-    city: 0, clock_24: true, automatic: true, wifi: true, bluetooth: true, face: 0,
+    city: 0, clock_24: true, automatic: true, wifi: !o.storeUSB, bluetooth: true, face: 0,
     icon_style: 0, always_on: false, vpn: 'unavailable' }
   const limits = { brightness: [1, 10], volume: [0, 10], screen_off: [0, 4], city: [0, cityKeys.length - 1],
     face: [0, 8], icon_style: [0, 2] }
@@ -639,7 +648,8 @@ export function createPortal(options = {}) {
     return {
       version: o.version, language: o.language, time: Math.floor(now() / 1000),
       zone: -new Date(now()).getTimezoneOffset(),
-      battery: { percent: 78, charging: false }, wifi: { name: 'Dom', bars: 3 },
+      battery: { percent: 78, charging: false }, wifi: settings.wifi ? { name: 'Dom', bars: 3 } : null,
+      ...(o.storeUSB ? { usb: true } : {}),
       app: running, dev: o.dev,
     }
   }

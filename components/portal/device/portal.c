@@ -225,6 +225,12 @@ size_t portal_status_json(char *out, size_t size)
     portal_json_key(&w, "charging");
     portal_json_bool(&w, false);
     portal_json_close(&w);
+#ifdef SUMIOS_USB_PORTAL
+    if (portal_over_usb()) {
+        portal_json_key(&w, "usb");
+        portal_json_bool(&w, true);
+    }
+#endif
     portal_json_key(&w, "wifi");
     if (t.online) {
         portal_json_object(&w);

@@ -91,6 +91,13 @@ $(BUILD)/test_%: tests/test_%.c $(OBJECTS) $(HEADERS)
 
 $(BUILD)/components/shell/%.o $(BUILD)/test_texts $(BUILD)/test_shell_screens: CFLAGS += -I$(SHELL_TEXT)
 
+# The Store reuses the Portal's translations for unchanged English summaries.
+$(TEXT)/store_summaries.h: tools/portal/pack.py components/portal/text/en.json components/portal/text/pl.json
+	@mkdir -p $(@D)
+	$(PYTHON) $< --summaries $@
+$(BUILD)/components/system/src/listing.o $(BUILD)/test_listing: $(TEXT)/store_summaries.h
+$(BUILD)/components/system/src/listing.o $(BUILD)/test_listing: CFLAGS += -I$(TEXT)
+
 # The covers of the games as packages have them, for the pictures of the Games screen.
 COVERS  := $(patsubst apps/%/cover.png,$(BUILD)/covers/%,$(wildcard apps/*/cover.png))
 $(BUILD)/covers/%: apps/%/cover.png tools/apps/cover.py

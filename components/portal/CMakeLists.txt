@@ -29,6 +29,7 @@ add_custom_command(
     OUTPUT ${web_table}
     COMMAND ${python} ${CMAKE_CURRENT_LIST_DIR}/../../tools/portal/pack.py ${web_table}
     DEPENDS ${web_files} ${CMAKE_CURRENT_LIST_DIR}/../../tools/portal/pack.py
+            ${CMAKE_CURRENT_LIST_DIR}/text/pl.json ${CMAKE_CURRENT_LIST_DIR}/text/en.json
     COMMENT "Packing the portal's web front"
     VERBATIM)
 

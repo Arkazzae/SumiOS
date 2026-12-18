@@ -3,7 +3,7 @@ import { get, request } from './api.js'
 import { download, packageURL } from './store-package.js'
 import { cardChanged } from './device.js'
 import { h, icon } from './dom.js'
-import { language, locale, t } from './i18n.js'
+import { EN, PL, language, locale, t } from './i18n.js'
 
 const url = '/api/store'
 const source = 'https://raw.githubusercontent.com/Arkazzae/SumiOS/HEAD/sumios.json'
@@ -37,21 +37,6 @@ function unpack(parts) {
 }
 
 // The published index currently has English summaries only. Unknown or revised copy stays verbatim.
-const pl = new Map([
-  ['A calculator that works like a paper tape', 'Kalkulator z historią obliczeń na taśmie.'],
-  ['Events typed in one line, kept as iCalendar files on the card', 'Wpisuj wydarzenia w jednym wierszu. Kalendarz zapisuje pliki iCalendar na karcie.'],
-  ['The time in other cities, a timer and a stopwatch', 'Sprawdź godzinę w innych miastach, ustaw minutnik lub włącz stoper.'],
-  ['What is on the microSD card, and what fills it', 'Przeglądaj zawartość karty microSD i sprawdzaj, co zajmuje miejsce.'],
-  ['Cast by swinging the device, strike at the bite, wind in by leaning', 'Zarzuć wędkę ruchem urządzenia, zatnij przy braniu i zwijaj żyłkę, przechylając Cardputera.'],
-  ['A spirit level, on an edge or lying down', 'Sprawdź poziom, kładąc urządzenie płasko lub stawiając je na krawędzi.'],
-  ['Keeps the beat, with a tempo you type or tap', 'Wpisz tempo albo wystukaj rytm, który ma odmierzać metronom.'],
-  ['Notes and lists to tick off, saved as plain text files', 'Twórz notatki i listy zadań zapisywane w plikach tekstowych.'],
-  ['Draw with the arrows, keep every picture as a BMP', 'Rysuj strzałkami i zapisuj obrazy w formacie BMP.'],
-  ['Type a link, a Wi-Fi network or a contact and show it to a phone', 'Zamień link, dane sieci Wi-Fi lub kontakt w kod QR do zeskanowania telefonem.'],
-  ['Stations from the internet on a dial of covers', 'Wybieraj internetowe stacje radiowe, przeglądając ich okładki.'],
-  ['Books in EPUB and TXT from the card', 'Czytaj książki EPUB i TXT z karty microSD.'],
-  ['The classic, with a snake that glides', 'Klasyczna gra w węża z płynnym ruchem.'],
-])
 
 export function offers(index, api) {
   if (index?.format !== 1 || !Array.isArray(index.apps)) throw Error('catalogue')
@@ -64,7 +49,8 @@ export function offers(index, api) {
     const name = a.names?.[language()] || a.name
     if (!v || typeof name !== 'string' || !name) continue
     seen.add(a.id)
-    const translated = language() === 'pl' ? pl.get(a.summary) : null
+    const key = 'shopSummary_' + a.id
+    const translated = language() === 'pl' && EN[key] === a.summary ? PL[key] : null
     const summary = String(a.summaries?.[language()] ?? translated ?? a.summary ?? '')
     apps.push({ id: a.id, name, summary, version: v.version, api: v.api, size: v.size,
       file: v.file, sha256: v.sha256, path: unpack(v.icon), keys: fold([name, a.name, a.id, summary].join(' ')) })

@@ -2,6 +2,8 @@
 
 #include <string.h>
 
+#include "store_summaries.h"
+
 /* What a version has to say. */
 enum { VERSION = 1, API = 2, SIZE = 4, SHA256 = 8, FILE_ = 16, ALL = 31 };
 
@@ -113,6 +115,17 @@ static void app_end(listing_reader_t *r, link_app_t *a)
     }
     if (!a)
         return;
+    /* The current public index has only English descriptions. Translate only
+     * known, unchanged text, using the existing buffer of a retained offer. */
+    if (!r->localized && !strcmp(r->language, "pl")) {
+        for (size_t i = 0; i < sizeof store_summaries / sizeof *store_summaries; i++) {
+            if (!strcmp(a->id, store_summaries[i].id) && !strcmp(a->summary, store_summaries[i].en)) {
+                const char *pl = store_summaries[i].pl;
+                copy(a->summary, sizeof a->summary, pl, strlen(pl));
+                break;
+            }
+        }
+    }
     const uint8_t *icon = a->icon;
     if (!r->icon_ok ||
         (a->icon_size && catalog_icon_end(icon, icon + a->icon_size) != icon + a->icon_size))
@@ -164,7 +177,7 @@ static bool event(void *context, const json_t *j, json_kind_t kind, const char *
                 memset(a, 0, sizeof *a);
             r->active = true;
             r->matches = r->valid_id = r->has_name = false;
-            r->named = r->seen = r->chosen = false;
+            r->named = r->localized = r->seen = r->chosen = false;
             r->app_ok = r->icon_ok = true;
         } else if (kind == JSON_CLOSE && r->active) {
             r->active = false;
@@ -182,7 +195,7 @@ static bool event(void *context, const json_t *j, json_kind_t kind, const char *
                 copy(a->id, sizeof a->id, text, n);
         } else if (!strcmp(key, "summary")) {
             r->app_ok &= n < sizeof a->summary;
-            if (a)
+            if (a && !r->localized)
                 copy(a->summary, sizeof a->summary, text, n);
         } else if (!strcmp(key, "name") && !r->named) {
             r->has_name = n && *text;
@@ -198,6 +211,9 @@ static bool event(void *context, const json_t *j, json_kind_t kind, const char *
             r->app_ok &= r->named;
             if (a)
                 copy(a->name, sizeof a->name, text, n);
+        } else if (!strcmp(above, "summaries") && kind == JSON_STRING && !strcmp(key, r->language)) {
+            if (a && copy(a->summary, sizeof a->summary, text, n))
+                r->localized = true;
         } else if (!strcmp(above, "versions") && kind == JSON_OBJECT) {
             r->fields = 0;
             r->good = true;

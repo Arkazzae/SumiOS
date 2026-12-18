@@ -29,6 +29,7 @@ typedef struct {
     uint16_t api; /* The newest interface this system runs. The oldest is 1. */
     bool format;  /* The index said its format, and it is this one. */
     bool named;   /* The app has its name in `language`. */
+    bool localized; /* The index provided a summary in that language. */
     bool seen;    /* The app has a version already, */
     bool chosen;  /* and it is one this system runs. */
     bool app_ok, icon_ok;

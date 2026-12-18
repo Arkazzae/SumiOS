@@ -7,6 +7,9 @@
 #define SUMIOS_USB_PORTAL 1
 #include "../components/system/src/store_upload.h"
 #include "flash.h"
+#include "gfx/text.h"
+#include "store_summaries.h"
+#include "ui/theme.h"
 #include "system/listing.h"
 #include "test.h"
 
@@ -472,6 +475,55 @@ static int offers(listing_reader_t *r, unsigned count)
     return listing_end(r);
 }
 
+static void summaries(void)
+{
+    /* The Store detail view has two lines. Wrap at the last space as ui_store_app does. */
+    for (size_t i = 0; i < sizeof store_summaries / sizeof *store_summaries; i++) {
+        const char *s = store_summaries[i].pl;
+        size_t n = strlen(s), end = gfx_text_fit(UI_FONT_VALUE, s, n, 0, 216);
+        if (end < n) {
+            size_t k = end;
+            while (k && s[k] != ' ')
+                k--;
+            if (k)
+                end = k;
+            while (end < n && s[end] == ' ')
+                end++;
+            CHECK_EQ(gfx_text_fit(UI_FONT_VALUE, s + end, n - end, 0, 216), n - end);
+        }
+    }
+
+    /* The catalogue may localize either before or after its English field. */
+    const char *source = "\"summary\":\"A calculator that works like a paper tape\"";
+    const char *localized = "\"summaries\":{\"pl\":\"Nowy opis\",\"en\":\"New text\"}";
+    for (unsigned order = 0; order < 5; order++) {
+        listing_reader_t r;
+        listing_start(&r, apps, 1, order == 4 ? "en" : "pl", 3);
+        part(&r, "{\"format\":1,\"apps\":[{\"id\":\"calculator\",\"name\":\"Calculator\",");
+        if (order == 1) {
+            part(&r, localized);
+            part(&r, ",");
+        }
+        part(&r, order == 3 ? "\"summary\":\"Revised\"" : source);
+        if (order == 2) {
+            part(&r, ",");
+            part(&r, localized);
+        }
+        part(&r, ",\"versions\":[{\"api\":3,\"version\":\"1.0\",\"size\":132,"
+                 "\"sha256\":\"7872eb42b84d2a829dcd83919074b9c80db69af8b084b33e5f41bbc4c64a063c\","
+                 "\"file\":\"demo.app\"}]}]}");
+        CHECK_EQ(listing_end(&r), 1);
+        if (!order)
+            CHECK(!strncmp(apps[0].summary, "Kalkulator", 10));
+        else if (order == 3)
+            CHECK(!strcmp(apps[0].summary, "Revised"));
+        else if (order == 4)
+            CHECK(!strcmp(apps[0].summary, "A calculator that works like a paper tape"));
+        else
+            CHECK(!strcmp(apps[0].summary, "Nowy opis"));
+    }
+}
+
 static void pages(void)
 {
     const unsigned counts[] = {13, 33, 200, 257, 303};
@@ -530,6 +582,7 @@ int main(void)
 {
     load();
     reading();
+    summaries();
     pages();
     choosing();
     refusing();

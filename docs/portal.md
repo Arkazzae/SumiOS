@@ -83,6 +83,12 @@ node tools/portal/mock.mjs --app apps/snake
 
 It prints an address and a code: open the address, as you would the device's, and type the code. The simulated device shows the app on its screen and keeps its card in `build/portal/card`. `make test-portal` and `make test-sumi` test the pages' code and the command line against it.
 
+### Translating the Portal
+
+Edit [pl.json](../components/portal/text/pl.json) and [en.json](../components/portal/text/en.json) together. Keep the same keys, named placeholders such as `{version}` and array order. Plurals use `one` and `other` in English and `one`, `few`, `many` and `other` in Polish. The Portal and Cardputer share the Polish `shopSummary_` translations. They apply only to matching app IDs with unchanged English summaries and no localized catalogue description. Keep each Polish summary within the two lines checked by `test_listing`.
+
+The firmware packer and the local mock embed both dictionaries in `/i18n.js`. Switching language needs no extra request. Run `make test-portal` to check the translations and compare the two generated modules.
+
 ### Testing the Store
 
 The mock serves a local 200-offer catalogue to loopback clients only. Run `node tools/portal/mock.mjs --app none --lang en` and pair at the printed 127.0.0.1 address. Use `--store-flash` to simulate a missing card. The mock adds numbered examples to the repository index and simulates an available Calculator update and an installed Notes app. The Store writes to an in-memory list, never to the card fixture. Restart the mock to reset that list.

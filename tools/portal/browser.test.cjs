@@ -35,6 +35,8 @@ async function test(browser, language, storeFlash) {
     await page.goto('http://127.0.0.1:' + portal.server.address().port)
     await one('.digit').fill(portal.code)
     await wait(store)
+    await wait('.pill .pill-part')
+    assert.doesNotMatch(await one('.pill').innerText(), /USB/)
     if (process.env.PORTAL_TEST_APP)
       await page.waitForFunction(() => document.querySelector('.tile-screen .tile-head span').textContent.includes('·'),
         null, { timeout: 45000 })
@@ -199,6 +201,12 @@ async function testUSB(browser, language, storeFlash) {
     assert.equal(await page.evaluate(() => window.isSecureContext || !!window.crypto.subtle), false)
     await one('.digit').fill(portal.code)
     await click('button:has(img[src="/icons/store.svg"])')
+    await one('.pill .pill-part:text-is("USB")').waitFor()
+    assert.equal(await page.locator('.pill .pill-part').count(), 2) // USB and battery
+    assert.deepEqual(await page.evaluate(async () => [
+      (await (await fetch('/api/status')).json()).wifi,
+      (await (await fetch('/api/settings')).json()).wifi,
+    ]), [null, false])
     await search('qr')
     await click(ready)
     await one(confirm).waitFor()

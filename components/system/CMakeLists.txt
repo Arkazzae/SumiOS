@@ -16,9 +16,19 @@ idf_component_register(
     PRIV_REQUIRES esp_http_client app_update audio esp-tls esp_app_format esp_mm esp_partition esp_timer
                   espcoredump fatfs gfx heap lwip mbedtls nvs_flash player portal radio ui update vpn)
 
+idf_build_get_property(python PYTHON)
+set(root ${CMAKE_CURRENT_LIST_DIR}/../..)
+set(summaries ${CMAKE_CURRENT_BINARY_DIR}/store_summaries.h)
+add_custom_command(
+    OUTPUT ${summaries}
+    COMMAND ${python} ${root}/tools/portal/pack.py --summaries ${summaries}
+    DEPENDS ${root}/tools/portal/pack.py ${root}/components/portal/text/pl.json
+            ${root}/components/portal/text/en.json
+    VERBATIM)
+target_sources(${COMPONENT_LIB} PRIVATE ${summaries})
+target_include_directories(${COMPONENT_LIB} PRIVATE ${CMAKE_CURRENT_BINARY_DIR})
+
 if(usb_portal)
-    idf_build_get_property(python PYTHON)
-    set(root ${CMAKE_CURRENT_LIST_DIR}/../..)
     add_custom_command(
         OUTPUT ${usb_offers}
         COMMAND ${python} ${root}/tools/apps/usb_store.py ${usb_offers}

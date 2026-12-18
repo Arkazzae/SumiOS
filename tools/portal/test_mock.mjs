@@ -1,5 +1,7 @@
 // The mock portal against the contract. Run: node --test tools/portal
 import assert from 'node:assert/strict'
+import { execFileSync } from 'node:child_process'
+import { fileURLToPath } from 'node:url'
 import { mkdirSync, writeFileSync, mkdtempSync, readFileSync, rmSync, symlinkSync, utimesSync } from 'node:fs'
 import { request } from 'node:http'
 import { tmpdir } from 'node:os'
@@ -669,18 +671,49 @@ test('Store requires pairing and a fresh selection, with a paged installed list 
   assert.deepEqual((await ids(32)).ids, ['sample031', 'sample032'])
 })
 
-test('Portal PL and EN keys match, including Store placeholders and sort options', async () => {
+test('Portal dictionaries match in Node, the firmware and the mock', async () => {
   const { PL, EN } = await import('../../components/portal/web/i18n.js')
+  const pack = fileURLToPath(new URL('./pack.py', import.meta.url))
+  const firmware = execFileSync(process.env.PYTHON || 'python3', [pack, '--i18n'])
+  const response = await call('GET', '/i18n.js')
+  assert.equal(response.status, 200)
+  assert.deepEqual(gunzipSync(response.raw), firmware)
+  // A data URL cannot resolve any relative imports, just like a standalone packed module.
+  const packed = await import('data:text/javascript;base64,' + firmware.toString('base64'))
+  assert.deepEqual(packed.PL, PL)
+  assert.deepEqual(packed.EN, EN)
   assert.deepEqual(Object.keys(PL).sort(), Object.keys(EN).sort())
   const params = s => (s.match(/\{\w+\}/g) ?? []).sort()
-  for (const key of Object.keys(PL).filter(k => /^(shop|store)/.test(k))) {
-    const pl = [PL[key]].flat(), en = [EN[key]].flat()
+  for (const key of Object.keys(EN)) {
+    const values = (dict, forms) => {
+      const value = dict[key]
+      if (typeof value === 'string') return [value]
+      if (Array.isArray(value)) return value
+      assert.deepEqual(Object.keys(value).sort(), forms, key)
+      for (const form of forms) {
+        assert(value[form].trim(), key)
+        assert.deepEqual(params(value[form]), params(value.other), key)
+      }
+      return [value.other]
+    }
+    const pl = values(PL, ['few', 'many', 'one', 'other']), en = values(EN, ['one', 'other'])
     assert.equal(pl.length, en.length, key)
     pl.forEach((v, i) => {
       assert(v.trim() && en[i].trim(), key)
       assert.deepEqual(params(v), params(en[i]), key)
     })
   }
+  assert.equal(packed.t('notesCount', { n: 2 }), '2 notatki')
+})
+
+test('Store translations only fill in known, unchanged English summaries', async () => {
+  const { offers } = await import('../../components/portal/web/win-store.js')
+  const { PL, EN } = await import('../../components/portal/web/i18n.js')
+  const qr = { id: 'qr', name: 'QR', summary: EN.shopSummary_qr, versions: [{ api: 4, size: 12, version: '1' }] }
+  const summary = fields => offers({ format: 1, apps: [{ ...qr, ...fields }] }, 4)[0].summary
+  assert.equal(summary({}), PL.shopSummary_qr)
+  assert.equal(summary({ summary: 'Updated text' }), 'Updated text')
+  assert.equal(summary({ summaries: { pl: 'Opis z katalogu' } }), 'Opis z katalogu')
 })
 
 test('USB packages use only exact official paths and bounded package metadata', async () => {

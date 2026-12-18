@@ -49,6 +49,7 @@ export function showDesk(root, loggedOut) {
   function renderPill(s) {
     if (!s) return pill.replaceChildren()
     const parts = []
+    if (s.usb === true) parts.push(h('span', { class: 'pill-part', text: 'USB' }))
     const wifiLabel = s.wifi ? t('wifi', { name: s.wifi.name }) : t('noWifi')
     if (s.wifi) parts.push(h('span', { class: 'pill-part', title: wifiLabel }, wifiIcon(s.wifi.bars), h('span', { class: 'sr', text: wifiLabel })))
     if (s.battery) {
