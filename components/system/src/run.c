@@ -296,3 +296,8 @@ void os_typing(bool on)
 {
     run.typing = on;
 }
+
+bool app_is_vpn(void)
+{
+    return xTaskGetCurrentTaskHandle() == run.task && !strcmp(run.id, "vpn");
+}

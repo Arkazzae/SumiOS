@@ -1,0 +1,6 @@
+idf_build_get_property(SUMIOS_VPN SUMIOS_VPN)
+if(SUMIOS_VPN)
+    idf_component_register(SRCS "vpn.c" INCLUDE_DIRS "include" PRIV_REQUIRES radio microlink)
+else()
+    idf_component_register(SRCS "disabled.c" INCLUDE_DIRS "include")
+endif()

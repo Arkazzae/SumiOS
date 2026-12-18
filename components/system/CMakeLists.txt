@@ -3,13 +3,13 @@ idf_component_register(
          "src/link.c" "src/listing.c" "src/play.c" "src/run.c" "src/screen.c" "src/services.c"
          "src/settings.c" "src/slots.c" "src/sound.c" "src/store.c" "src/table.c" "src/tilt.c"
          "src/update.c" "src/values.c" "src/forecast.c" "src/weather.c"
-         "src/chat.c" "src/chat_wire.c"
+         "src/vpn.c" "src/chat.c" "src/chat_wire.c"
          "src/album.c" "src/album_fetch.c" "src/album_jpeg.c"
     INCLUDE_DIRS "include" "../../sdk"
     REQUIRES board shell
     # espcoredump is not called from here. Without a component that needs it there is no crash log.
     PRIV_REQUIRES esp_http_client app_update audio esp-tls esp_app_format esp_mm esp_partition esp_timer
-                  espcoredump fatfs gfx heap lwip mbedtls nvs_flash player portal radio ui update)
+                  espcoredump fatfs gfx heap lwip mbedtls nvs_flash player portal radio ui update vpn)
 
 # The Wi-Fi library has a function called os_random too. Apps keep the name, since they find the
 # system's functions by number.

@@ -7,6 +7,7 @@
 /* A stuck app is stopped by taking its task away. Between these two calls that would leave
  * something half done, such as a file or a lock, so it is stopped at the end of the call. They may
  * be nested, and are called only in the task of the app. */
+bool app_is_vpn(void);
 bool app_is_chat(void);
 void app_hold(void);
 void app_release(void);
