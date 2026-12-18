@@ -32,7 +32,8 @@ static void app(int i, const char *language, shell_app_t *out)
 static link_t link;
 static live_play_t playing;
 static shell_config_t config = {app, 11, "0.1.0", &link, true, &playing, NULL, NULL};
-static const shell_settings_t set_up = {"en", 7, 5, 1, 0, true, true, true, true, true, 0, false};
+static const shell_settings_t set_up = {
+    "en", 7, 5, 1, 0, true, true, true, true, true, 0, false, SHELL_ICONS_CLASSIC};
 static const ui_dialog_t missing = {"Not here yet", "Later.", {"Close", "OK"}, 1, false};
 
 static uint8_t layer[GFX_STRIDE_WHITE4(GFX_W) * GFX_H];
@@ -201,6 +202,50 @@ static void redirects(void)
     CHECK(fabsf(position(&sh, 120 * MS) - before) < 1e-4f);
     CHECK(fabsf(position(&sh, 120 * MS + 10) - position(&sh, 120 * MS) - step) < 1e-5f);
     CHECK_EQ(position(&sh, 2000 * MS), 1);
+}
+
+static void icon_style(int style)
+{
+    shell_t sh;
+    start(&sh);
+    press(&sh, OS_KEY_RIGHT, 0);
+    press(&sh, OS_KEY_LEFT, 0);
+    gfx_surface_t s;
+    gfx_scene_t scene;
+    gfx_surface_init(&s, layer, GFX_W, GFX_H, GFX_WHITE4);
+    shell_draw(&sh, &s, &scene, 2000 * MS);
+    CHECK(!scene.sprite_count && !sh.coloured);
+
+    /* Switch styles in Settings and return to the same tile. */
+    uint32_t selected = sh.selected_id;
+    press(&sh, OS_KEY_ENTER, 2000 * MS);
+    for (int i = 0; i < 4; i++)
+        press(&sh, OS_KEY_DOWN, 2000 * MS);
+    press(&sh, OS_KEY_ENTER, 2000 * MS);
+    for (int i = 0; i < 4; i++)
+        press(&sh, OS_KEY_DOWN, 2000 * MS);
+    for (int i = 0; i < style; i++)
+        press(&sh, OS_KEY_ENTER, 2000 * MS);
+    CHECK(sh.settings.icon_style == style && shell_changed(&sh));
+    press(&sh, OS_KEY_ESC, 2000 * MS);
+    press(&sh, OS_KEY_ESC, 2000 * MS);
+    CHECK_EQ(sh.screen, SHELL_LAUNCHER);
+    CHECK_EQ(sh.selected_id, selected);
+    shell_draw(&sh, &s, &scene, 4000 * MS);
+    CHECK((layer[0] != 0) == (style == SHELL_ICONS_LIGHT));
+    shell_refuse(&sh, &missing);
+    shell_draw(&sh, &s, &scene, 4000 * MS);
+    CHECK(scene.sprite_count && sh.coloured);
+    CHECK(scene.sheet && scene.dim == UI_DIM);
+    CHECK_EQ(s.dirty_x0, 0);
+    CHECK_EQ(s.dirty_x1, GFX_W);
+    press(&sh, OS_KEY_ESC, 4000 * MS);
+    press(&sh, OS_KEY_ESC, 4000 * MS);
+    shell_draw(&sh, &s, &scene, 5000 * MS);
+    CHECK_EQ(layer[0], 0);
+    CHECK(!scene.sprite_count && !sh.coloured);
+    CHECK_EQ(s.dirty_x0, 0);
+    CHECK_EQ(s.dirty_x1, GFX_W);
 }
 
 static void opens(void)
@@ -490,6 +535,24 @@ static void steps(void)
     }
     CHECK_EQ(sh.settings.screen_off, 4);
     press(&sh, OS_KEY_DOWN, 0);
+    press(&sh, OS_KEY_DOWN, 0);
+    shell_changed(&sh);
+    CHECK(sh.settings.icon_style == SHELL_ICONS_CLASSIC);
+    press(&sh, OS_KEY_LEFT, 0);
+    CHECK(!shell_changed(&sh));
+    press(&sh, OS_KEY_RIGHT, 0);
+    CHECK(sh.settings.icon_style == SHELL_ICONS_DARK && shell_changed(&sh));
+    key(&sh, OS_KEY_RIGHT, OS_REPEAT, 0);
+    CHECK(sh.settings.icon_style == SHELL_ICONS_LIGHT && shell_changed(&sh));
+    key(&sh, OS_KEY_RIGHT, OS_REPEAT, 0);
+    key(&sh, OS_KEY_ENTER, OS_REPEAT, 0);
+    CHECK(!shell_changed(&sh));
+    press(&sh, OS_KEY_LEFT, 0);
+    CHECK(sh.settings.icon_style == SHELL_ICONS_DARK && shell_changed(&sh));
+    press(&sh, OS_KEY_LEFT, 0);
+    CHECK(sh.settings.icon_style == SHELL_ICONS_CLASSIC && shell_changed(&sh));
+    CHECK_EQ(sh.settings.screen_off, 4);
+    press(&sh, OS_KEY_UP, 0);
     press(&sh, OS_KEY_ENTER, 0);
     CHECK(sh.settings.always_on);
     CHECK_EQ(shell_screen_off(&sh), MINUTE);
@@ -1879,6 +1942,8 @@ int main(void)
     played_times();
     launcher_wraps();
     redirects();
+    icon_style(SHELL_ICONS_DARK);
+    icon_style(SHELL_ICONS_LIGHT);
     opens();
     empty_store();
     searches();

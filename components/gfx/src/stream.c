@@ -124,6 +124,43 @@ static void sheet_column(const gfx_round_t *shape, int x, uint16_t *column)
     sheet_edge(&s, solid1, y1, column);
 }
 
+/* Blend the palette with the tile once per strip. Interpolate the resulting
+ * opaque pixels so that transparent edges stay smooth as a tile moves. */
+static void sprite(const gfx_sprite_t *p, int x, int n, uint16_t *out)
+{
+    int left = clamp(p->x, x, x + n), right = clamp(p->x + p->size, x, x + n);
+    int top = clamp(p->y, 0, GFX_H), bottom = clamp(p->y + p->size, 0, GFX_H);
+    if (left >= right || top >= bottom)
+        return;
+
+    uint16_t colors[GFX_SPRITE_COLORS];
+    for (int i = 0; i < GFX_SPRITE_COLORS; i++) {
+        gfx_ink_t ink = p->image->palette[i];
+        colors[i] = gfx_mix565(p->background, ink.value, ink.alpha);
+    }
+    /* Map pixel centres in 8.8 fixed point. At full size read one sample only. */
+    int step = GFX_FX(GFX_SPRITE_SIDE) / p->size;
+    int start = (step - 256) / 2;
+    for (int i = left; i < right; i++) {
+        int u = start + (i - p->x) * step;
+        const uint8_t *a = p->image->pixels + (u >> 8) * GFX_SPRITE_SIDE;
+        uint16_t *dest = out + (i - x) * GFX_ROWS;
+        if (p->size == GFX_SPRITE_SIDE) {
+            for (int y = top; y < bottom; y++)
+                dest[y] = colors[a[y - p->y]];
+            continue;
+        }
+        const uint8_t *b = a + GFX_SPRITE_SIDE;
+        int v = start + (top - p->y) * step;
+        for (int y = top; y < bottom; y++, v += step) {
+            int j = v >> 8;
+            uint16_t l = gfx_mix565(colors[a[j]], colors[a[j + 1]], (uint8_t)v);
+            uint16_t r = gfx_mix565(colors[b[j]], colors[b[j + 1]], (uint8_t)v);
+            dest[y] = gfx_mix565(l, r, (uint8_t)u);
+        }
+    }
+}
+
 void gfx_stream(const gfx_scene_t *scene, int x, int n, uint16_t *out)
 {
     const gfx_app_layer_t *app = scene->app;
@@ -143,6 +180,10 @@ void gfx_stream(const gfx_scene_t *scene, int x, int n, uint16_t *out)
 
     if (pictures(scene->pictures, scene->picture_count, x, n, out))
         black = false;
+    for (int i = 0; i < scene->sprite_count; i++) {
+        sprite(&scene->sprites[i], x, n, out);
+        black = false;
+    }
     /* A group of columns is aligned and whole, including the hidden row. Dim it in one pass
      * before the sheet, whose fractional edges take a second, separate rounding. */
     _Static_assert(8 * GFX_ROWS % 16 == 0, "eight columns are whole groups of 16 pixels");

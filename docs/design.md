@@ -2,16 +2,16 @@
 
 ## Where colour comes from
 
-**The system has no colour of its own.** Boot, launcher, search, settings, dialogs, notifications and the status bar are black, white and the greys below.
+**The system starts in greyscale.** Boot, search, settings, dialogs, notifications and the status bar use black, white and the greys below.
 
-**Colour comes from content.** An album cover, a running timer or a picture of an app keeps its colours wherever the system shows it.
+**Content keeps its colour.** An album cover, a running timer or a picture of an app keeps its colours wherever the system shows it.
 
 **Apps are free.** An app owns the whole 240 × 135 screen and picks its own colours, type and layout. It can use the system components, but it does not have to.
 
 Where the two meet, the system wins:
 
 - A system dialog or notification over an app is drawn in system greys. It comes from the top edge or sits in the middle, and the app around it stays visible.
-- An app's icon in the launcher is a single-colour glyph, because the launcher is part of the system.
+- Launcher icons are monochrome by default. Search always uses monochrome glyphs.
 
 ## Home
 
@@ -62,6 +62,14 @@ Home shows the time and whatever is going on right now.
 Home changes only when something happens: a track, a minute, a card, a key. Nothing on it moves by itself.
 
 ## Launcher
+
+**Settings → Display → Icon style** starts on **Classic** for new and updated devices. This keeps the original monochrome launcher. **Color (dark)** and **Color (light)** show the same colour icons on dark and light backgrounds. Apps without colour artwork keep their original glyphs. The choice affects only the launcher and survives a restart.
+
+Press Left or Right to change the style. Enter cycles through all three.
+
+| Color (dark) | Color (light) |
+| --- | --- |
+| ![Dark launcher](../tests/screens/launcher-color.png) | ![Light launcher](../tests/screens/launcher-light.png) |
 
 A row of tiles with the selected one in the middle. Left and right move it, Enter opens, typing searches.
 
@@ -154,7 +162,7 @@ Corners are continuous curves, not circular arcs.
 
 ## Icons
 
-The icons are our own, drawn for this screen. They are in [`brand/icons/`](../brand/icons/).
+The Classic icons are our own, drawn for this screen. They are in [`brand/icons/`](../brand/icons/).
 
 - Solid shapes. A line is used only where the thing itself is a line, such as Wi-Fi.
 - Corners use the same curve as the launcher tiles.
@@ -162,4 +170,8 @@ The icons are our own, drawn for this screen. They are in [`brand/icons/`](../br
 - Cuts and gaps are never narrower than 3 units of the 32-unit square. That is still a pixel and a half in a 17 px icon.
 - An icon shows the thing itself: Snake is a snake, not a game controller. The controller stands for all games, on their tile.
 
-The set is drawn by [`tools/icons/draw.py`](../tools/icons/draw.py), where a handful of numbers shape every icon. The device stores outlines, not pictures, so one icon serves every size.
+The set is drawn by [`tools/icons/draw.py`](../tools/icons/draw.py), where a handful of numbers shape every icon. The device scales each outline to every size.
+
+Both colour styles use [separate artwork](../components/ui/icons/) for launcher tiles. The system matches it by app ID so changing the language keeps the same icon. Apps still provide their usual outline.
+
+To rebuild the colour artwork after editing an SVG, run `python3 components/ui/icons/pack.py` with Pillow 11.3.0 and resvg-py 0.3.2. The generated images are in the repository, so regular builds need neither package.

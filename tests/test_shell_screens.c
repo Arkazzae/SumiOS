@@ -113,7 +113,8 @@ static void start(shell_t *sh, bool done)
     link = (link_t){.flash_free = 2200, .card_free = 12 * 1024 * 1024};
     link.wifi.on = link.bluetooth.on = true;
     link.wifi.connected = link.bluetooth.connected = -1;
-    shell_settings_t s = {"en", 7, 5, 1, 0, true, true, done, true, true, face, false};
+    shell_settings_t s = {
+        "en", 7, 5, 1, 0, true, true, done, true, true, face, false, SHELL_ICONS_CLASSIC};
     memcpy(s.language, language, 3);
     s.city = (uint8_t)city_of_country(strcmp(language, "pl") ? "GB" : "PL");
     shell_start(sh, &config, &s);
@@ -201,6 +202,16 @@ static void settings(void)
     press(&sh, OS_KEY_ENTER, 0);
     CHECK(sh.settings.always_on);
     moment("settings-always-on", &sh);
+    press(&sh, OS_KEY_DOWN, 0);
+    CHECK_EQ(sh.settings.icon_style, SHELL_ICONS_CLASSIC);
+    press(&sh, OS_KEY_ENTER, 0);
+    CHECK_EQ(sh.settings.icon_style, SHELL_ICONS_DARK);
+    moment("settings-color-icons", &sh);
+    press(&sh, OS_KEY_ENTER, 0);
+    CHECK_EQ(sh.settings.icon_style, SHELL_ICONS_LIGHT);
+    moment("settings-light-icons", &sh);
+    press(&sh, OS_KEY_ENTER, 0);
+    CHECK_EQ(sh.settings.icon_style, SHELL_ICONS_CLASSIC);
     gfx_surface_t sleep;
     gfx_surface_init(&sleep, layer, GFX_W, GFX_H, GFX_WHITE4);
     int64_t due = shell_idle_clock(&sh, &sleep, walk);

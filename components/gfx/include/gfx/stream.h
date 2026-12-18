@@ -40,9 +40,25 @@ typedef struct {
     const uint16_t *palette;
 } gfx_app_layer_t;
 
+/* Square, indexed artwork scaled down over a solid tile. Each placement belongs to
+ * the scene so the frame can be sent after the UI call returns. */
+enum { GFX_SPRITE_SIDE = 56, GFX_SPRITE_COLORS = 64, GFX_SPRITES = 6 };
+
+typedef struct {
+    gfx_ink_t palette[GFX_SPRITE_COLORS];
+    uint8_t pixels[GFX_SPRITE_SIDE * GFX_SPRITE_SIDE]; /* Column order. */
+} gfx_sprite_image_t;
+
+typedef struct {
+    const gfx_sprite_image_t *image;
+    int16_t x, y;
+    uint16_t background;
+    uint8_t size; /* 1 to GFX_SPRITE_SIDE. */
+} gfx_sprite_t;
+
 /* From back to front:
  *   app, or backdrop, or cover, or black
- *   pictures
+ *   pictures, then sprites
  *   dim: from 0, everything above as it is, to 64, black
  *   sheet: a black shape behind a dialog or a notification
  *   above: one picture on the sheet
@@ -57,6 +73,8 @@ typedef struct {
     const gfx_round_t *sheet;
     const gfx_picture_t *above; /* Or NULL. */
     const uint8_t *white;       /* GFX_WHITE4, 240 x 135. NULL when the system shows nothing. */
+    uint8_t sprite_count;
+    gfx_sprite_t sprites[GFX_SPRITES];
 } gfx_scene_t;
 
 /* Writes `n` columns from `x`, each from top to bottom, in native byte order. The panel is set to

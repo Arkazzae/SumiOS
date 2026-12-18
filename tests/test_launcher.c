@@ -6,7 +6,8 @@
 
 #include "gfx/assets.h"
 #include "shell/shell.h"
-#include "test.h"
+#include "screen.h"
+#include "ui/launcher.h"
 
 #define MS     1000LL
 #define MINUTE (60 * 1000 * MS)
@@ -66,7 +67,8 @@ static void draw(shell_t *sh, int64_t at)
 
 static void start(shell_t *sh, int count)
 {
-    shell_settings_t settings = {"en", 7, 5, 1, 0, true, true, true, true, true, 0, false};
+    shell_settings_t settings = {"en", 7, 5, 1, 0, true, true, true, true, true, 0, false,
+                                 SHELL_ICONS_CLASSIC};
     memcpy(settings.language, lang, 3);
     link = (link_t){.flash_free = 2112, .card_free = LINK_NO_CARD};
     link.wifi.connected = link.bluetooth.connected = -1;
@@ -730,8 +732,90 @@ static void random_steps(const char *language)
     lang = "en";
 }
 
+static void styles(void)
+{
+    ui_launcher_t row = {
+        .status = {"14:05", 3, 78},
+        .tiles = {[1] = {"Clock", &gfx_icon_clock},
+                  [2] = {"Files", &gfx_icon_files},
+                  [3] = {"Games", &gfx_icon_games},
+                  [4] = {"Weather", &gfx_icon_weather},
+                  [5] = {"Store", &gfx_icon_store}},
+        .color_ids = {[1] = "clock", "files", "@games", "weather", "@store"},
+    };
+    gfx_surface_t s;
+    gfx_surface_init(&s, layer, GFX_W, GFX_H, GFX_WHITE4);
+    for (int light = 0; light <= 1; light++) {
+        gfx_clear(&s, 0);
+        row.light = light;
+        gfx_scene_t scene = {.white = layer};
+        ui_launcher_scene(&s, &row, &scene);
+        CHECK_EQ(scene.sprite_count, 5);
+        approve(light ? "launcher-light" : "launcher-color", &scene);
+    }
+
+    /* A third-party app can have the same title as a system tile. */
+    row = (ui_launcher_t){.tiles = {[3] = {"Games", &gfx_icon_clock}}};
+    static uint8_t expected[sizeof layer];
+    gfx_clear(&s, 0);
+    ui_launcher(&s, &row);
+    memcpy(expected, layer, sizeof layer);
+    row.color_ids[3] = "games";
+    gfx_clear(&s, 0);
+    gfx_scene_t mono = {.white = layer};
+    ui_launcher_scene(&s, &row, &mono);
+    CHECK_EQ(mono.sprite_count, 0);
+    CHECK(!memcmp(expected, layer, sizeof layer));
+}
+
+/* All icon sizes during a slide, including partial columns at both ends. */
+static void slide(void)
+{
+    static const char *const ids[] = {
+        "calculator", "calendar", "clock", "files", "fishing", "level",
+        "metronome", "notes", "paint", "qr", "radio", "reader",
+        "snake", "terminal", "weather", "@games", "@store", "@settings",
+    };
+    gfx_surface_t s;
+    gfx_surface_init(&s, layer, GFX_W, GFX_H, GFX_WHITE4);
+    int count = sizeof ids / sizeof *ids;
+    for (int i = 0; i < count; i++) {
+        ui_launcher_t row = {.light = i % 2, .frac = i * UI_ONE / count};
+        for (int k = 0; k < UI_LAUNCHER_TILES; k++) {
+            row.tiles[k].name = "App";
+            row.color_ids[k] = ids[i];
+        }
+        gfx_scene_t scene = {.white = layer};
+        gfx_clear(&s, 0);
+        ui_launcher_scene(&s, &row, &scene);
+        CHECK(scene.sprite_count >= 4 && scene.sprite_count <= 5);
+        for (int x = 0; x < GFX_W; x += GFX_STREAM_COLUMNS) {
+            _Alignas(16) uint16_t strip[GFX_STREAM_COLUMNS * GFX_ROWS];
+            gfx_stream(&scene, x, GFX_STREAM_COLUMNS, strip);
+        }
+    }
+}
+
+static void leave_light(void)
+{
+    shell_t sh;
+    start(&sh, 0);
+    sh.settings.icon_style = SHELL_ICONS_LIGHT;
+    press(&sh, OS_KEY_ENTER);
+    draw(&sh, 0);
+    CHECK_EQ(layer[0], 0xee);
+    CHECK_EQ(layer[sizeof layer - 1], 0xee);
+    press(&sh, OS_KEY_ESC);
+    draw(&sh, 0);
+    CHECK_EQ(layer[0], 0);
+    CHECK_EQ(layer[sizeof layer - 1], 0);
+}
+
 int main(void)
 {
+    styles();
+    slide();
+    leave_light();
     rows();
     games();
     language();

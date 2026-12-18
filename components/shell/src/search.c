@@ -219,7 +219,7 @@ void draw_search(const shell_t *sh, gfx_surface_t *s, int64_t at)
         } else if (found >= SHELL_ROWS) {
             results[count] = (ui_result_t){row_icon(found - SHELL_ROWS), n[0], kinds[1]};
         } else {
-            ui_app_t tile = entry_tile(sh, found, &icons[count]);
+            ui_app_t tile = entry_tile(sh, found, &icons[count], NULL);
             results[count] = (ui_result_t){tile.icon, tile.name, kinds[0]};
         }
     }

@@ -4,6 +4,7 @@ What changed, for people who use SumiOS. Version numbers are explained in [docs/
 
 ## Unreleased
 
+- Settings → Display → Icon style offers colour icons on a dark or light launcher. Classic keeps the original monochrome icons and remains the default.
 - Settings → Display puts the home screen, brightness and idle timeout together. Always On shows a dim clock after the timeout if enabled. It starts off.
 - Weather shows a six-hour forecast on home and in a separate app. Agenda shows the next Calendar reminder.
 - Radio 1.1.0 can show album covers. Press C and confirm with Enter to enable searches. This sends the artist and song title to MusicBrainz. Covers start off.

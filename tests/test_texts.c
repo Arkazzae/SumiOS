@@ -56,6 +56,10 @@ static const struct {
     {TEXT_DISPLAY, FOUND, CHOSEN},
     {TEXT_HOME_SCREEN, ROW, CHOSEN},
     {TEXT_ALWAYS_ON, ROW, SWITCH},
+    {TEXT_ICON_STYLE, ROW, CHOSEN},
+    {TEXT_ICONS_CLASSIC, VALUE, NONE},
+    {TEXT_ICONS_DARK, VALUE, NONE},
+    {TEXT_ICONS_LIGHT, VALUE, NONE},
     {TEXT_TIME, FOUND, NOT_SET_OR_TIME},
     {TEXT_LANGUAGE_TITLE, FOUND, CHOSEN},
     {TEXT_THIS_DEVICE, FOUND, PERCENT},
@@ -307,6 +311,12 @@ static int chosen(const char *l, text_t id)
     }
     case TEXT_VERSION:
         return width(UI_FONT_VALUE, "10.10.10");
+    case TEXT_ICON_STYLE: {
+        int w = 0;
+        for (int k = TEXT_ICONS_CLASSIC; k <= TEXT_ICONS_LIGHT; k++)
+            w = max(w, width(UI_FONT_VALUE, text_in(l, (text_t)k)));
+        return w;
+    }
     case TEXT_DISPLAY:
     case TEXT_HOME_SCREEN:
     case TEXT_CLOCK_FACE: {

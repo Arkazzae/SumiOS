@@ -28,6 +28,7 @@ static const struct {
     {"wifi", 0, 1, offsetof(settings_t, wifi)},
     {"bluetooth", 0, 1, offsetof(settings_t, bluetooth)},
     {"face", 0, SHELL_LOOKS - 1, offsetof(settings_t, face)},
+    {"icon_style", 0, SHELL_ICON_STYLES - 1, offsetof(settings_t, icon_style)},
     {"always_on", 0, 1, offsetof(settings_t, always_on)},
 };
 

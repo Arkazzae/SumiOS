@@ -76,6 +76,9 @@ typedef struct {
     uint32_t (*played)(int i);
 } shell_config_t;
 
+/* Launcher styles, in the order stored in settings. */
+enum { SHELL_ICONS_CLASSIC, SHELL_ICONS_DARK, SHELL_ICONS_LIGHT, SHELL_ICON_STYLES };
+
 /* What the system keeps for the shell. */
 typedef struct {
     char language[3];   /* A code such as "pl". */
@@ -91,6 +94,7 @@ typedef struct {
     bool wifi, bluetooth;
     uint8_t face; /* The look of quiet home, a ui_look_t, SHELL_WEATHER or SHELL_AGENDA. */
     bool always_on; /* A dim clock instead of a black screen after the timeout. */
+    uint8_t icon_style; /* SHELL_ICONS_CLASSIC, SHELL_ICONS_DARK or SHELL_ICONS_LIGHT. */
 } shell_settings_t;
 
 /* A request as it was asked. The password is not in it: it stays in the field until it is taken. */

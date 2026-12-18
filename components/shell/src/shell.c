@@ -182,6 +182,8 @@ void shell_start(shell_t *sh, const shell_config_t *config, const shell_settings
         .cover_of = GAMES_NONE,
     };
     sh->settings.brightness = (uint8_t)clamp(sh->settings.brightness, 1, 10);
+    if (sh->settings.icon_style >= SHELL_ICON_STYLES)
+        sh->settings.icon_style = SHELL_ICONS_CLASSIC;
     ui_spring_rest(&sh->scroll, 0);
     ui_spring_rest(&sh->games_row, 0);
     launcher_start(sh);
@@ -448,7 +450,7 @@ void shell_draw(shell_t *sh, gfx_surface_t *s, gfx_scene_t *scene, int64_t at)
                 games_load(sh);
                 draw_games(sh, s, scene, at);
             } else {
-                draw_launcher(sh, s, at);
+                draw_launcher(sh, s, scene, at);
             }
             break;
         case SHELL_SEARCH:
@@ -470,7 +472,7 @@ void shell_draw(shell_t *sh, gfx_surface_t *s, gfx_scene_t *scene, int64_t at)
             break;
         }
     }
-    bool coloured = scene->backdrop || scene->cover || scene->picture_count;
+    bool coloured = scene->backdrop || scene->cover || scene->picture_count || scene->sprite_count;
     if (sh->again <= at)
         sh->again = 0;
     if (sh->dialog_open && sh->over < 0 && sh->copying < 0) {

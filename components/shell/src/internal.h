@@ -58,6 +58,7 @@ enum {
     ROW_FACE,
     ROW_SCREEN_OFF,
     ROW_ALWAYS_ON,
+    ROW_ICON_STYLE,
     ROW_LANGUAGE_CODE,
     ROW_BATTERY,
     ROW_FREE,
@@ -205,7 +206,7 @@ int64_t live_due(const shell_t *sh, int64_t at);
 shell_app_t app_of(const shell_t *sh, int app);
 uint32_t entry_id(const shell_t *sh, int entry);
 /* `icon` holds the icon of an app while the result is used. */
-ui_app_t entry_tile(const shell_t *sh, int entry, gfx_icon_t *icon);
+ui_app_t entry_tile(const shell_t *sh, int entry, gfx_icon_t *icon, const char **color_id);
 /* The place among `n` of the row, or of `found` when it is not NULL, whose id is `held`: the
  * nearest to `old` when there are more, and else `old` within them. */
 int recognise(const shell_t *sh, uint32_t held, int old, int n, const uint8_t *found);
@@ -215,7 +216,7 @@ void list_apps(shell_t *sh);
 void choose_entry(shell_t *sh, int entry);
 void launcher_key(shell_t *sh, os_key_t key, int64_t now);
 /* The row of tiles. The Games screen is drawn by draw_games. */
-void draw_launcher(const shell_t *sh, gfx_surface_t *s, int64_t at);
+void draw_launcher(const shell_t *sh, gfx_surface_t *s, gfx_scene_t *scene, int64_t at);
 /* The places of the row that shows, the Games screen's included, and what is at each. */
 int row_count(const shell_t *sh);
 int row_entry(const shell_t *sh, int place);

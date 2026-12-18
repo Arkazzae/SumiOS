@@ -386,6 +386,10 @@ bool item(const shell_t *sh, int page, int i, item_t *it, int64_t at)
             return true;
         case 3:
             return switch_row(it, ROW_ALWAYS_ON, say(sh, TEXT_ALWAYS_ON), sh->settings.always_on);
+        case 4:
+            fill(it, KIND_STEPS, ROW_ICON_STYLE, 0, say(sh, TEXT_ICON_STYLE));
+            it->row.value = say(sh, (text_t)(TEXT_ICONS_CLASSIC + sh->settings.icon_style));
+            return true;
         }
         return false;
     case PAGE_LANGUAGE:
@@ -560,10 +564,12 @@ void choose_city(shell_t *sh, int city, int64_t now)
 
 static void step(shell_t *sh, int what, int by)
 {
-    uint8_t *v = what == ROW_BRIGHTNESS ? &sh->settings.brightness
-                 : what == ROW_VOLUME   ? &sh->settings.volume
-                                        : &sh->settings.screen_off;
-    int lo = what == ROW_BRIGHTNESS, hi = what == ROW_SCREEN_OFF ? 4 : 10;
+    uint8_t *v = what == ROW_BRIGHTNESS   ? &sh->settings.brightness
+                 : what == ROW_VOLUME     ? &sh->settings.volume
+                 : what == ROW_ICON_STYLE ? &sh->settings.icon_style
+                                          : &sh->settings.screen_off;
+    int lo = what == ROW_BRIGHTNESS;
+    int hi = what == ROW_SCREEN_OFF ? 4 : what == ROW_ICON_STYLE ? SHELL_ICON_STYLES - 1 : 10;
     int to = clamp(*v + by, lo, hi);
     if (to != *v) {
         *v = (uint8_t)to;
@@ -591,6 +597,10 @@ static void act(shell_t *sh, const item_t *it, int64_t now)
         break;
     case ROW_CLOCK_24:
         sh->settings.clock_24 = !sh->settings.clock_24;
+        change(sh);
+        break;
+    case ROW_ICON_STYLE:
+        sh->settings.icon_style = (sh->settings.icon_style + 1) % SHELL_ICON_STYLES;
         change(sh);
         break;
     case ROW_ALWAYS_ON:
