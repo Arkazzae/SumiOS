@@ -2,7 +2,7 @@
 <html lang="pl">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>SumiOS · Czat AI</title>
+<title>SumiOS · Czat AI i VPN</title>
 <style>
 *{box-sizing:border-box}
 body{margin:0;font:500 14px system-ui;color:#191924;background:#192456 url("wallpaper.jpg") center/cover fixed}
@@ -16,26 +16,37 @@ img{display:block;width:24px}
 .title{background:#f8f8fb;gap:4px}
 .title b{flex:1}
 .title button{font-size:18px}
-sumi-chat{height:calc(100% - 44px)}
-#dock{position:fixed;bottom:10px;left:50%;transform:translateX(-50%);background:white;border-radius:18px;padding:6px}
+sumi-chat,sumi-vpn{height:calc(100% - 44px)}
+#dock{display:flex;position:fixed;bottom:10px;left:50%;transform:translateX(-50%);background:white;border-radius:18px;padding:6px}
 #dock img{width:46px}
 @media(max-height:500px){.win{inset:44px 0 0;width:100%;height:auto;border-radius:0;z-index:1}}
 </style>
-<header><b>SumiOS</b><button onclick="openChat()">Czat AI</button></header>
+<header><b>SumiOS</b><button onclick="openApp('chat')">Czat AI</button><button onclick="openApp('vpn')">VPN</button></header>
 <section class="win">
 <div class="title"><img src="chat.svg" alt=""><b>Czat AI</b>
 <button aria-label="Minimalizuj" onclick="win.hidden=true">−</button>
 <button aria-label="Powiększ lub przywróć" onclick="win.classList.toggle('max')">□</button>
-<button aria-label="Zamknij" onclick="win.hidden=true;win.querySelector('sumi-chat').remove()">×</button></div>
+<button aria-label="Zamknij" onclick="win.hidden=true;win.querySelector('sumi-'+active).remove()">×</button></div>
 </section>
-<div id="dock"><button data-app="chat" aria-label="Czat AI" onclick="openChat()"><img src="chat.svg" alt=""></button></div>
+<div id="dock"><button data-app="chat" aria-label="Czat AI" onclick="openApp('chat')"><img src="chat.svg" alt=""></button>
+<button data-app="vpn" aria-label="VPN" onclick="openApp('vpn')"><img src="vpn.svg" alt=""></button></div>
 <script>
 const win = document.querySelector('.win')
-function openChat() {
+let active
+function openApp(id) {
+  active = id
   win.hidden = false
-  if (!win.querySelector('sumi-chat')) win.append(document.createElement('sumi-chat'))
-  win.querySelector('sumi-chat').resume?.()
+  win.querySelector('.title img').src = document.querySelector('#dock [data-app="'+id+'"] img').src
+  win.querySelector('.title b').textContent = id === 'vpn' ? 'VPN' : 'Czat AI'
+  win.querySelectorAll('sumi-chat,sumi-vpn').forEach(el => el.hidden = true)
+  let app = win.querySelector('sumi-'+id)
+  if (!app) {
+    app = document.createElement('sumi-'+id)
+    win.append(app)
+  } else app.hidden = false
+  app.resume?.()
 }
-openChat()
+onhashchange = () => openApp(location.hash === '#vpn' ? 'vpn' : 'chat')
+onhashchange()
 </script>
 </html>
