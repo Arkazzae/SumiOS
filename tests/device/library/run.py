@@ -5,9 +5,11 @@ Silent: the test app plays nothing and the volume is 0.
 
 Needs a device with SumiOS in slot A, a microSD card in it, and the ESP-IDF environment:
     python tests/device/library/run.py /dev/ttyACM0
-It overwrites slot B with the test, and of the rest only the apps and settings partitions, which it
-reads first and writes back at the end. On the card it works in /sumios-test/apps alone and removes
-/sumios-test at the end, or says so when it could not. Slot A is left running.
+It first compares the device's partition table with this build's, and writes nothing when they
+differ. It overwrites slot B with the test, and of the rest only the apps and settings partitions,
+which it reads first and writes back at the end, also after a failure or Ctrl-C; it says how to do
+that by hand if it cannot. On the card it works in /sumios-test/apps alone and removes /sumios-test
+at the end, or says so when it could not. Slot A is left running.
 """
 
 import re
@@ -29,6 +31,7 @@ import build as packer  # noqa: E402
 BUILD = ROOT / "build" / "device-library"
 APPS_AT, APPS_SIZE = packer.partition()
 SETTINGS_AT, SETTINGS_SIZE = partition("settings")
+TABLE_AT = 0x8000  # CONFIG_PARTITION_TABLE_OFFSET
 PAGES = APPS_SIZE // packer.PAGE
 ENTER, ESC = 13, 27
 BACK = r"from system_a,"
@@ -213,6 +216,51 @@ def full(port, fills, mango):
     return dev
 
 
+def leave(port):
+    """Removes /sumios-test, through a console of its own: the last one may be gone."""
+    dev = Console(port)
+    try:
+        if not dev.expect(r"library-test: ready", 60):
+            return dev, False
+        # The screens may still be reading the folder after their first frame.
+        for _ in range(3):
+            if dev.say("leave"):
+                return dev, True
+            time.sleep(1)
+        return dev, False
+    finally:
+        dev.line.close()
+
+
+def restore(port, apps_before, settings_before):
+    """Writes back what was read and starts slot A. Whether that worked."""
+    parts = {OTADATA: start_next("a")}
+    if apps_before:
+        parts[APPS_AT] = apps_before
+    if settings_before:
+        parts[SETTINGS_AT] = settings_before
+    try:
+        flash(port, BUILD, parts)
+        return True
+    except BaseException as why:  # noqa: BLE001 - a second Ctrl-C too
+        print(f"RESTORE FAILED ({why!r}). The device may still start the test. Write the apps "
+              f"back and start slot A with:\n"
+              f"    python -m esptool --chip esp32s3 -p {port} write-flash "
+              f"{APPS_AT:#x} {BUILD / 'apps-before.bin'} {OTADATA:#x} {BUILD / 'start-a.bin'}\n"
+              f"The settings on the device are the owner's, with the few the test added.",
+              flush=True)
+        (BUILD / "start-a.bin").write_bytes(start_next("a"))
+        return False
+
+
+def same_table(port):
+    """Whether the device has the partition table this build has. A device on another layout would
+    get the test in the wrong place, so then nothing is written."""
+    built = (BUILD / "partition_table" / "partition-table.bin").read_bytes()
+    there = read(port, TABLE_AT, len(built), BUILD / "table-device.bin").read_bytes()
+    return there == built
+
+
 def main():
     port = sys.argv[1]
     out = BUILD / "packages"
@@ -225,32 +273,41 @@ def main():
     fills = [variant(base, f"fill-{i:02}", f"Fill {i:02}") for i in range(PAGES - 1)]
     build(HERE, BUILD)
     device = claim(port)  # Until the end of the program.
-    apps_before = read(port, APPS_AT, APPS_SIZE, BUILD / "apps-before.bin")
-    settings_before = read(port, SETTINGS_AT, SETTINGS_SIZE, BUILD / "settings-before.bin")
-    devs = []
+    if not same_table(port):
+        sys.exit("The device has another partition table than this version of SumiOS: install "
+                 "it in full first. Nothing was written.")
+    apps_before = settings_before = None
+    devs, started = [], False
     try:
+        apps_before = read(port, APPS_AT, APPS_SIZE, BUILD / "apps-before.bin")
+        settings_before = read(port, SETTINGS_AT, SETTINGS_SIZE, BUILD / "settings-before.bin")
+        started = True
         devs.append(shelf(port, kiwi, plum))
         devs[-1].line.close()
         devs.append(full(port, fills, mango))
     finally:
-        # Also after a failure, as long as the test still answers.
         try:
-            left = bool(devs) and devs[-1].say("leave")
-        except Exception:  # noqa: BLE001
-            left = False
-        result(left, "leave", "/sumios-test is gone from the card" if left else
-               "remove /sumios-test from the card by hand")
-        for dev in devs:
-            dev.line.close()
-        (BUILD / "log.txt").write_text("".join(dev.text for dev in devs))
-        flash(port, BUILD, {APPS_AT: apps_before, SETTINGS_AT: settings_before,
-                            OTADATA: start_next("a")})
-        # The settings may hold Wi-Fi passwords.
-        settings_before.unlink()
-    log_until(port, BACK, timeout=40)
-    print(f"library: done, {failed} failed, whole log in {BUILD / 'log.txt'}")
+            for dev in devs:
+                dev.line.close()
+            if started:
+                dev, left = leave(port)
+                devs.append(dev)
+                result(left, "leave", "/sumios-test is gone from the card" if left else
+                       "remove /sumios-test from the card by hand")
+            (BUILD / "log.txt").write_text("".join(dev.text for dev in devs))
+        except BaseException as why:  # noqa: BLE001 - the restore comes first
+            print(f"cleaning up stopped: {why!r}; remove /sumios-test from the card by hand",
+                  flush=True)
+        finally:
+            try:
+                restored = restore(port, apps_before, settings_before)
+            finally:
+                # The settings may hold Wi-Fi passwords.
+                (BUILD / "settings-before.bin").unlink(missing_ok=True)
+    if restored:
+        log_until(port, BACK, timeout=40)
+    print(f"library: done, {failed + (not restored)} failed, whole log in {BUILD / 'log.txt'}")
     device.close()
-    sys.exit(min(failed, 1))
-
+    sys.exit(min(failed + (not restored), 1))
 
 main()
