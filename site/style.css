@@ -146,9 +146,11 @@ pre {
   white-space: pre-wrap;
 }
 
-/* The screen is drawn by the firmware at three times its size. Black around it reads as the panel. */
+/* The screen is drawn by the firmware at three times its size. At 480 px wide every pixel of the
+   panel is two or four pixels here, at 1x and 2x, and nearest-neighbour keeps them square. */
 .screen { margin: 0; }
 .screen img {
+  image-rendering: pixelated;
   display: block;
   width: 100%;
   height: auto;
@@ -177,9 +179,10 @@ body[data-state="unsupported"] .unsupported { display: block; }
   header { height: 96px; }
   .wordmark { height: 26px; }
   main {
-    grid-template-columns: minmax(0, 1fr) minmax(0, 640px);
+    grid-template-columns: minmax(0, 1fr) 480px;
     gap: 80px;
-    align-items: center;
+    /* At the top, so the picture stays put when the progress appears. */
+    align-items: start;
     padding-top: 64px;
     padding-bottom: 96px;
   }
@@ -187,3 +190,6 @@ body[data-state="unsupported"] .unsupported { display: block; }
   .lede { font-size: 21px; margin-top: 20px; }
   .action { margin-top: 40px; }
 }
+
+/* Until release.json is in, there is no version to show and nothing to install. */
+body[data-state="loading"] .action { visibility: hidden; }

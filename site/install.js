@@ -78,8 +78,10 @@ async function download() {
   return image.subarray(0, at)
 }
 
+// A port whose device restarted may never finish closing, and the page must not wait for it.
 async function close(transport) {
-  try { await transport.disconnect() } catch { /* the device restarted and the port is gone */ }
+  const gone = new Promise(done => setTimeout(done, 2000))
+  try { await Promise.race([transport.disconnect(), gone]) } catch { /* the port is gone */ }
 }
 
 function failed(key) {
@@ -162,6 +164,8 @@ async function install() {
 }
 
 async function start() {
+  // The words first, so a slow release.json does not leave the page empty.
+  render()
   release = await (await fetch('release.json', { cache: 'no-cache' })).json()
   const page = releasePage(release.repository, release.version)
   values = { version: release.version, size: megabytes(release.size) }
