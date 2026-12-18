@@ -1,17 +1,17 @@
 {
   "format": 1,
-  "version": "0.1.0-alpha.3",
+  "version": "0.1.0-alpha.4",
   "board": "cardputer-adv",
   "api_min": 1,
   "api_max": 3,
-  "size": 1584928,
-  "sha256": "d049f794febb86a5e5965ef7649364ad09d00177d5f3720621f1476e5b05ac9b",
-  "url": "https://github.com/Arkazzae/SumiOS/releases/download/v0.1.0-alpha.3/sumios-0.1.0-alpha.3.bin",
+  "size": 1740160,
+  "sha256": "79f96dfd92a336b12965301bac7e243d46d8adf7e11e21c2b6614ef1f440bd35",
+  "url": "https://github.com/Arkazzae/SumiOS/releases/download/v0.1.0-alpha.4/sumios-0.1.0-alpha.4.bin",
   "notes": [
-    "Radio: stations from the internet on a dial of covers. The list is…",
-    "Calendar: an event typed in one line, in Polish or English, such as \"jutro 9…",
-    "Reader: books in EPUB and TXT from the card, with their covers and contents…",
-    "Home shows what plays and the cards that apps leave there, such as a running…"
+    "Portal, in Settings: the device's screen, keys and memory card in a browser…",
+    "Apps on the microSD card: put .app files in the folder apps on the card, and…",
+    "The Games tile opens a screen with the covers of the games: the chosen one…",
+    "The screen dims 10 seconds before it goes dark. A key or G0 then brings it…"
   ],
-  "expires": 1813116215
+  "expires": 1813134063
 }
