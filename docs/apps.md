@@ -257,7 +257,7 @@ Put `.app` files in the folder `apps` at the root of the microSD card. The launc
 - The launcher shows 200 apps at most: every app in flash, then those only on the card, by id. Further ones on the card are not listed until there is room.
 - Apps on the card do not open while the store installs an app or the system looks for or installs an update: wait a moment.
 
-**The shelf.** The last page of the partition holds what the launcher needs of each app on the card: its name and translations, icon, group and version. The launcher reads it straight from flash, so it shows at once and the list stays when the card is out. The system reads the folder after it starts, and once the launcher or search has slid in: at most once a minute while a card is in, and every 10 s while there is none, so a card that goes in is noticed. Many new apps show up 16 at a time. Keys typed meanwhile wait until it is done.
+**The shelf.** The last 64 KB page of the partition holds the index of up to 400 files in `/apps`. It keeps each package’s id, name, group and version. If the page would fill up, the index leaves out some icons first, then translations if necessary. The launcher can fall back to the English name. The package on the card stays whole, and once copied to flash it supplies its full icon and translations. The launcher reads it straight from flash, so it shows at once and the list stays when the card is out. The system reads the folder after it starts, and once the launcher or search has slid in: at most once a minute while a card is in, and every 10 s while there is none, so a card that goes in is noticed. Many new apps show up 16 at a time. Keys typed meanwhile wait until it is done.
 
 ## Trust
 

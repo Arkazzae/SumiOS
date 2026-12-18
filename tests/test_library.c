@@ -495,7 +495,7 @@ static void behind(void)
     CHECK(on_card(in_flash("alpha")));
 }
 
-/* 200 apps with icons of the usual size fit, and a full shelf leaves the rest out. */
+/* Keep every icon when they fit. Make room for more apps before leaving any out. */
 static void many(void)
 {
     static uint8_t p[2000];
@@ -520,13 +520,16 @@ static void many(void)
             CHECK(look());
             CHECK_EQ(library_count(&lib), 200);
             CHECK_EQ(catalog_icon_size(h), 152);
+            for (int j = 0; j < library_count(&lib); j++)
+                CHECK(library_app(&lib, j, "en").icon);
         }
     }
     CHECK(look());
-    int full = library_count(&lib);
-    CHECK(full > 200 && full < 250);
-    printf("info: %d apps with 152-byte icons fill the shelf, %u bytes\n", full,
-           (unsigned)lib.shelf);
+    CHECK_EQ(library_count(&lib), 250);
+    int icons = 0;
+    for (int i = 0; i < library_count(&lib); i++)
+        icons += library_app(&lib, i, "en").icon != NULL;
+    CHECK(icons > 200 && icons < 250);
     empty_card();
     for (int i = 0; i < 450; i++) {
         snprintf(name, sizeof name, "small-%03d.app", i);
@@ -952,6 +955,129 @@ static void reseal_shelf(void)
     uint32_t bytes = shelf_word(2);
     if (bytes >= SHELF_HEAD && bytes <= OS_APP_PAGE)
         set_shelf_word(1, catalog_crc(0, shelf_page() + SHELF_HEAD, bytes - SHELF_HEAD));
+}
+
+/* A long file name and a 254-byte icon. With translations the entry needs 424 bytes:
+ * after 154 of them the page has room for the name but not the icon. */
+static void crowded_file(int i, bool translated)
+{
+    char name[LIBRARY_NAME_MAX + 1], id[16];
+    snprintf(name, sizeof name, "wide-%03u-%050d.app", (unsigned)i % 1000, i);
+    snprintf(id, sizeof id, "wide-%03d", i);
+    uint8_t p[1024];
+    make(p, id, "1.0.0", sizeof p, 1);
+    os_package_t *h = (os_package_t *)(void *)p;
+    h->icon = 136;
+    p[136] = GFX_PATH_MOVE << 6 | 1;
+    p[139] = GFX_PATH_LINE << 6 | 63;
+    p[266] = GFX_PATH_LINE << 6 | 61;
+    p[389] = GFX_PATH_END;
+    if (translated) {
+        h->names = 392;
+        uint8_t *at = p + h->names;
+        for (char code = 'a'; code <= 'z'; code++) {
+            memcpy(at, "pa\0Long name", 13);
+            at[1] = code;
+            at += 13;
+        }
+        *at = 0;
+    }
+    h->app = OS_APP_DATA + 740;
+    h->code = 764;
+    seal(p);
+    CHECK_EQ(catalog_icon_size(h), 254);
+    put_file(name, p, sizeof p);
+}
+
+static void crowded(void)
+{
+    fresh(45);
+    for (int i = 0; i < 200; i++)
+        crowded_file(i, false);
+    /* A scan must make progress. In particular it cannot reject the same 16 files
+     * on every pass because their icons would overflow the shelf. */
+    for (int i = 0; i < 13; i++) {
+        CHECK(library_refresh(&lib, work));
+        CHECK_EQ(lib.more, i < 12);
+    }
+    CHECK_EQ(library_count(&lib), 200);
+    if (lib.more || lib.count != 200)
+        return;
+
+    /* Simulate the older shelf: the fingerprint already includes all 200 files. */
+    uint32_t fingerprint = shelf_word(3);
+    memset(shelf_page(), 0xff, OS_APP_PAGE);
+    start();
+    file_count = 154;
+    CHECK(look());
+    CHECK_EQ(lib.shelf, SHELF_HEAD + 154 * 424);
+    file_count = 200;
+    set_shelf_word(3, fingerprint);
+    reseal_shelf();
+    start();
+    CHECK_EQ(lib.count, 154);
+    CHECK(look());
+    CHECK_EQ(lib.count, 200);
+    start();
+    int missing = 0;
+    for (int i = 0; i < lib.count; i++) {
+        library_app_t a = library_app(&lib, i, "pl");
+        CHECK(!strcmp(a.name, "Nazwa"));
+        missing += !a.icon;
+    }
+    CHECK(missing > 0 && missing < 100);
+    long before = steps;
+    CHECK(look());
+    CHECK_EQ(steps, before);
+    CHECK_EQ(lib.catalog.count, 0);
+
+    remove_file(files[0].name);
+    char path[NAME];
+    strcpy(path, files[1].name);
+    put_package(path, "replacement", "2.0.0", 2048, 2);
+    CHECK(look());
+    CHECK_EQ(lib.count, 199);
+    CHECK(entry_of("wide-000") < 0 && entry_of("wide-001") < 0);
+    CHECK(entry_of("replacement") >= 0);
+    CHECK_EQ(open_app("wide-199"), LIBRARY_READY);
+    CHECK(library_app(&lib, entry_of("wide-199"), "pl").icon);
+    CHECK(on_card(in_flash("wide-199")));
+
+    /* Even translations alone can overflow the page. A missing translation falls
+     * back to English until the app has been copied into flash. */
+    fresh(45);
+    for (int i = 0; i < 205; i++)
+        crowded_file(i, true);
+    CHECK(look());
+    CHECK_EQ(lib.count, 205);
+    if (lib.more || lib.count != 205)
+        return;
+    CHECK(!strcmp(library_app(&lib, 0, "pl").name, "Long name"));
+    CHECK(!strcmp(library_app(&lib, 204, "pl").name, "Name"));
+    CHECK_EQ(open_app("wide-204"), LIBRARY_READY);
+    CHECK(!strcmp(library_app(&lib, 204, "pl").name, "Long name"));
+    list_sane();
+}
+
+/* A whole batch of unreadable files cannot hold an opening in the scan loop. */
+static void stalled(void)
+{
+    fresh(45);
+    put_package("first.app", "first", "1.0.0", 1024, 1);
+    CHECK(look());
+    for (int i = 0; i <= LIBRARY_NEW_MAX; i++) {
+        crowded_file(i, false);
+        files[i + 1].unreadable = true;
+    }
+    CHECK(library_refresh(&lib, work));
+    CHECK(!lib.more);
+    if (lib.more)
+        return;
+    CHECK_EQ(open_app("first"), LIBRARY_READY);
+    for (int i = 1; i < file_count; i++)
+        files[i].unreadable = false;
+    CHECK(look());
+    CHECK_EQ(lib.count, LIBRARY_NEW_MAX + 2);
 }
 
 /* A shelf that was cut off or is damaged counts as empty, and the next refresh makes it again. */
@@ -1616,6 +1742,8 @@ int main(int argc, char **argv)
     broken();
     behind();
     many();
+    crowded();
+    stalled();
     cutting();
     long_names();
     replaced();
