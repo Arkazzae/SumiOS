@@ -1,6 +1,17 @@
 // The page's texts in Polish and English, chosen by the device's language. Polish comes first.
 
 const PL = {
+  settings: 'Ustawienia', prefsTabs: ['Ekran i dźwięk', 'Czas i język', 'Łączność'],
+  prefsLight: 'Jasność', prefsVolume: 'Głośność', prefsOff: 'Wygaszanie', prefsNever: 'Nigdy',
+  prefsFace: 'Tarcza', prefsIcons: 'Ikony', prefsStyles: ['Klasyczne', 'Kolor (ciemny)', 'Kolor (jasny)'],
+  prefsFaces: ['Klasyczny', 'Wielki', 'Dzień', 'Tydzień', 'Miasta', 'Wskazówki', 'Słowami', 'Pogoda', 'Plan dnia'],
+  prefsLimit: 'Aby włączyć Always On, wybierz czas wygaszania.',
+  prefsCity: 'Strefa czasowa', prefsAuto: 'Czas z sieci', prefs24: 'Zegar 24-godzinny', prefsLang: 'Język urządzenia',
+  prefsLangHint: 'Aby zmienić też język Portalu, po zapisaniu odśwież stronę.',
+  prefsOn: 'Włączone', prefsDisabled: 'Wyłączone', prefsVpn: 'Niedostępny', prefsPaused: 'Portal jest aktywny',
+  prefsNetwork: 'Sieć zmienisz na Cardputerze w Ustawieniach Wi-Fi. Aby użyć VPN, wyłącz Portal na urządzeniu.',
+  prefsReload: 'Odśwież', prefsConflict: 'Ustawienia zmieniono na urządzeniu. Odśwież, aby odrzucić swój szkic.',
+  prefsReady: 'Połączono', prefsFailed: 'Sprawdź ustawienia i spróbuj ponownie.',
   desk: 'Pulpit',
   connect: 'Połącz',
   connectTitle: 'Połącz',
@@ -108,6 +119,17 @@ const PL = {
 }
 
 const EN = {
+  settings: 'Settings', prefsTabs: ['Display & sound', 'Time & language', 'Connections'],
+  prefsLight: 'Brightness', prefsVolume: 'Volume', prefsOff: 'Screen timeout', prefsNever: 'Never',
+  prefsFace: 'Watch face', prefsIcons: 'Icons', prefsStyles: ['Classic', 'Color (dark)', 'Color (light)'],
+  prefsFaces: ['Classic', 'Big', 'Day', 'Week', 'Cities', 'Hands', 'Words', 'Weather', 'Agenda'],
+  prefsLimit: 'Choose a screen timeout to enable Always On.',
+  prefsCity: 'Time zone', prefsAuto: 'Network time', prefs24: '24-hour clock', prefsLang: 'Device language',
+  prefsLangHint: 'To change the Portal language too, reload the page after saving.',
+  prefsOn: 'On', prefsDisabled: 'Off', prefsVpn: 'Unavailable', prefsPaused: 'Portal is active',
+  prefsNetwork: 'Change networks in Wi-Fi settings on the Cardputer. To use VPN, turn off Portal on the device.',
+  prefsReload: 'Refresh', prefsConflict: 'Device settings changed. Refresh to discard your draft.',
+  prefsReady: 'Connected', prefsFailed: 'Check the settings and try again.',
   desk: 'Desktop',
   connect: 'Connect',
   connectTitle: 'Connect',
