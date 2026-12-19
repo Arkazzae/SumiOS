@@ -2,17 +2,36 @@
 
 What changed, for people who use SumiOS. Version numbers are explained in [docs/versioning.md](docs/versioning.md).
 
-## Unreleased
+## 0.1.0-alpha.6 (2026-12-19)
 
-- Apps can start when free memory is fragmented. The loader can now reserve several smaller blocks for an app.
-- Fn + − and Fn + = adjust the volume across system screens and apps. Fn + M or Enter on Settings → Volume mutes and restores the previous level.
-- Settings → Display → Icon style offers colour icons on a dark or light launcher. Classic keeps the original monochrome icons and remains the default.
-- Settings → Display puts the home screen, brightness and idle timeout together. Always On shows a dim clock after the timeout if enabled. It starts off.
-- Weather shows a six-hour forecast on home and in a separate app. Agenda shows the next Calendar reminder.
-- Radio 1.1.0 can show album covers. Press C and confirm with Enter to enable searches. This sends the artist and song title to MusicBrainz. Covers start off.
-- Terminal reads the microSD card and runs 19 commands with pipes, history and Tab completion.
-- The player can start with smaller free blocks and releases its buffer between retries and during long radio pauses. Stop still works when the command queue is full.
-- Opening an app recovers the temporary reservation if resizing it fails. Dimming the screen behind a dialog takes less time on the ESP32-S3.
+**Keep your apps and settings.** On alpha.3 or later, use Settings → Update over Wi-Fi or put the signed `.update` file at the root of the microSD card and select it there. Both methods update only the system. Install new or updated apps separately through the Store when available, or copy individual `.app` files to `/apps` on the card and open them from the launcher.
+
+**Fresh install.** The `-full.bin` image includes all 17 apps and overwrites internal flash, including settings and saved app data. It leaves the microSD card alone.
+
+### System
+
+- Weather shows a six-hour forecast on Home. Agenda shows your next reminder.
+- Pick dark or light colour icons, or keep Classic, in Settings → Display.
+- Press Fn + − or Fn + = for volume and Fn + M to mute or restore sound.
+- Manage apps and device settings from the paired Wi-Fi Portal.
+- Always On can show a dim clock after the display timeout. It starts off.
+- The Store installs new apps on microSD when present and in internal flash otherwise. Updates stay on the original medium.
+
+### Apps
+
+- Weather also opens as a standalone app. Terminal reads the microSD card with 19 commands, pipes, history and Tab completion.
+- AI Chat keeps separate conversation histories by model. Configure profiles in `/chat.txt` on the microSD card. Keys are stored in plain text.
+- Radio 1.1.0 can fetch album covers. Press C and confirm with Enter to send the artist and song title to MusicBrainz. Searches start off.
+- Clock, Files, Level, Notes, Snake and Terminal support English and Polish.
+
+### Fixes
+
+- Apps and audio playback can start with smaller blocks of free memory. Stop works even when the player queue is full.
+- Failed saves keep pending app values for retry. Updates protect the fallback slot during a trial boot.
+
+### Experimental features
+
+The standard firmware includes the VPN app, but VPN connections and USB Portal require separate experimental builds.
 
 ## 0.1.0-alpha.5 (2026-12-18)
 

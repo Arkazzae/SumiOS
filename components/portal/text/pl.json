@@ -278,6 +278,7 @@
   "logClosed": "Dziennik rozłączony. Łączę ponownie.",
   "shopSummary_calculator": "Kalkulator z historią obliczeń na taśmie.",
   "shopSummary_calendar": "Wpisuj wydarzenia w wierszu. Zapisuj je jako iCalendar.",
+  "shopSummary_chat": "Rozmawiaj z wybranym AI i zapisuj czaty na karcie.",
   "shopSummary_clock": "Czas w innych miastach, minutnik i stoper.",
   "shopSummary_files": "Przeglądaj kartę microSD i sprawdzaj, co zajmuje miejsce.",
   "shopSummary_fishing": "Zarzuć wędkę, zatnij i zwiń żyłkę ruchem Cardputera.",
@@ -288,5 +289,8 @@
   "shopSummary_qr": "Zamień link, dane sieci Wi-Fi lub kontakt w kod QR.",
   "shopSummary_radio": "Wybieraj stacje internetowe, przeglądając okładki.",
   "shopSummary_reader": "Czytaj książki EPUB i TXT z karty microSD.",
-  "shopSummary_snake": "Klasyczna gra w węża z płynnym ruchem."
+  "shopSummary_snake": "Klasyczna gra w węża z płynnym ruchem.",
+  "shopSummary_terminal": "Przeglądaj kartę i filtruj tekst potokami poleceń.",
+  "shopSummary_vpn": "VPN wymaga eksperymentalnej wersji SumiOS.",
+  "shopSummary_weather": "Prognoza Open-Meteo na 6 godzin, także offline."
 }

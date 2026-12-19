@@ -41,6 +41,7 @@ async function test(browser, language, storeFlash) {
       await page.waitForFunction(() => document.querySelector('.tile-screen .tile-head span').textContent.includes('·'),
         null, { timeout: 45000 })
     assert.deepEqual(calls, [])
+    const catalogue = page.waitForResponse('**/api/store/catalog')
     await click(store)
     await wait('.shop-row')
     await shot('desktop')
@@ -49,7 +50,8 @@ async function test(browser, language, storeFlash) {
     await click('.shop-pager button:last-child')
     assert.equal(await one('.shop-pager span').textContent(), '2 / 13')
     await one('.shop-search select').selectOption({ index: 2 })
-    await search('sample187')
+    const { apps } = await (await catalogue).json()
+    await search(apps.at(-1).id)
     assert.equal(await page.locator('.shop-row').count(), 1)
     await click('.shop-row')
     assert.equal(calls.length, opened)

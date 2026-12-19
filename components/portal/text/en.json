@@ -276,6 +276,7 @@
   "logClosed": "The log disconnected. Connecting again.",
   "shopSummary_calculator": "A calculator that works like a paper tape",
   "shopSummary_calendar": "Events typed in one line, kept as iCalendar files on the card",
+  "shopSummary_chat": "Ask your own AI provider and keep conversations on the card",
   "shopSummary_clock": "The time in other cities, a timer and a stopwatch",
   "shopSummary_files": "What is on the microSD card, and what fills it",
   "shopSummary_fishing": "Cast by swinging the device, strike at the bite, wind in by leaning",
@@ -286,5 +287,8 @@
   "shopSummary_qr": "Type a link, a Wi-Fi network or a contact and show it to a phone",
   "shopSummary_radio": "Stations from the internet on a dial of covers",
   "shopSummary_reader": "Books in EPUB and TXT from the card",
-  "shopSummary_snake": "The classic, with a snake that glides"
+  "shopSummary_snake": "The classic, with a snake that glides",
+  "shopSummary_terminal": "A local shell to browse the card and filter text with pipes",
+  "shopSummary_vpn": "Connect via Tailscale or WireGuard and check an OpenVPN profile",
+  "shopSummary_weather": "Six hours of weather from Open-Meteo, saved for offline use"
 }

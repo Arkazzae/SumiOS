@@ -634,7 +634,9 @@ test('Store requires pairing and a fresh selection, with a paged installed list 
   const apps = offers(index, 4)
   assert.equal(apps.length, 200)
   assert.equal(apps.filter(a => a.path).length, apps.length)
-  assert.equal(results(apps, new Set(), false, 'przyklad 187', 0)[0].id, 'sample187')
+  const sample = index.apps.at(-1).id
+  assert.match(sample, /^sample\d+$/)
+  assert.equal(results(apps, new Set(), false, sample.replace('sample', 'przyklad '), 0)[0].id, sample)
   assert.equal(results(apps, new Set(['qr']), true, '', 3)[0].id, 'qr')
   for (const body of ['install qr 0', 'stop', 'close', 'close 001', 'stop 4294967296', 'select ../qr'])
     assert.equal((await post(body)).status, 400, body)
