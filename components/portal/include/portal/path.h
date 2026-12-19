@@ -14,8 +14,12 @@ enum {
  * PORTAL_PATH_MAX bytes. */
 bool portal_path_ok(const char *path, size_t size);
 
+/* The root VPN folder and conventional short aliases. Pass a root component,
+ * optionally followed by / and the rest of the path, without the initial slash. */
+bool portal_vpn_root(const char *name, size_t size);
+
 /* Whether a path that passed portal_path_ok belongs to the system, which refuses to write, remove,
- * make or move it: the root itself, and every name in the root that starts with sumios, such as the
+ * make or move it: the root itself, /vpn and every name in the root that starts with sumios, such as the
  * update files and the folder of the device tests, with all that is inside. The card ignores
  * letter case and trailing dots and spaces, and also answers to the short 8.3 names, so a name in
  * the root with ~ and a digit counts as well. */

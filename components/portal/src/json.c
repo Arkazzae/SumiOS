@@ -1,4 +1,5 @@
 #include "portal/json.h"
+#include "portal/settings.h"
 
 #include <string.h>
 
@@ -307,4 +308,73 @@ bool portal_read_key(const void *message, size_t size, uint16_t *code, uint8_t *
     *held = (uint8_t)r.held;
     *kind = (uint8_t)r.kind;
     return true;
+}
+
+/* --- Paired system settings --- */
+
+static const char *const fields[PS_COUNT] = {
+    "version", "language", "brightness", "volume", "screen_off", "city", "face",
+    "icon_style", "clock_24", "automatic", "always_on", "bluetooth", "wifi",
+};
+
+static bool on_setting(void *context, const json_t *j, json_kind_t kind, const char *text, size_t size)
+{
+    portal_settings_t *p = context;
+    if (!j->depth)
+        return kind == JSON_OBJECT || kind == JSON_CLOSE;
+    int i = 0;
+    while (i < PS_WIFI && strcmp(json_key(j), fields[i]))
+        i++;
+    if (j->depth != 1 || i == PS_WIFI || (p->fields & (1u << i)))
+        return false;
+    p->fields |= 1u << i;
+    if (i == PS_LANGUAGE) {
+        if (kind != JSON_STRING || size != 2 || (strcmp(text, "pl") && strcmp(text, "en")))
+            return false;
+        p->value[i] = !strcmp(text, "pl");
+        return true;
+    }
+    if (i >= PS_CLOCK_24) {
+        p->value[i] = kind == JSON_TRUE;
+        return kind == JSON_TRUE || kind == JSON_FALSE;
+    }
+    static const uint32_t max[] = {UINT32_MAX, 1, 10, 10, 4, 255, 8, 2};
+    return kind == JSON_NUMBER && json_whole(text, max[i], &p->value[i]) &&
+           (i != PS_BRIGHTNESS || p->value[i] > 0);
+}
+
+bool portal_read_settings(const void *body, size_t size, portal_settings_t *patch)
+{
+    json_t j;
+    *patch = (portal_settings_t){0};
+    json_start(&j, on_setting, patch);
+    return json_feed(&j, body, size) && json_end(&j) && (patch->fields & 1) && patch->fields != 1;
+}
+
+size_t portal_settings_json(void *out, size_t size, const portal_settings_t *s,
+                            const char *(*city_name)(const char *, int))
+{
+    portal_json_t w;
+    const char *language = s->value[PS_LANGUAGE] ? "pl" : "en";
+    portal_json_start(&w, out, size);
+    portal_json_object(&w);
+    for (int i = 0; i < PS_COUNT; i++) {
+        portal_json_key(&w, fields[i]);
+        if (i == PS_LANGUAGE)
+            portal_json_string(&w, language);
+        else if (i >= PS_CLOCK_24)
+            portal_json_bool(&w, s->value[i]);
+        else
+            portal_json_int(&w, s->value[i]);
+    }
+    portal_json_key(&w, "vpn");
+    portal_json_string(&w, s->vpn);
+    portal_json_key(&w, "cities");
+    portal_json_array(&w);
+    const char *name;
+    for (int i = 0; (name = city_name(language, i)); i++)
+        portal_json_string(&w, name);
+    portal_json_close(&w);
+    portal_json_close(&w);
+    return portal_json_end(&w);
 }

@@ -17,6 +17,8 @@ LIB     := $(wildcard components/gfx/src/*.c components/gfx/assets/*.c component
            $(wildcard components/player/src/*.c) $(wildcard components/update/src/*.c) \
            $(wildcard components/portal/src/*.c) \
            components/system/src/awake.c components/system/src/keymap.c components/system/src/catalog.c \
+           components/system/src/forecast.c components/system/src/album.c components/system/src/chat_wire.c \
+           components/system/src/album_jpeg.c \
            components/system/src/listing.c components/system/src/library.c \
            components/radio/src/machine.c \
            $(wildcard tools/common/*.c)
@@ -29,7 +31,9 @@ OBJECTS += $(SHELL_TEXT)/text.o
 STAGE   := $(filter-out tools/stage/cities.c,$(wildcard tools/stage/*.c)) $(BUILD)/stage/cities.o
 TESTS   := $(patsubst tests/test_%.c,$(BUILD)/test_%,$(wildcard tests/test_*.c)) \
            $(patsubst apps/%/test.c,$(BUILD)/app_%,$(wildcard apps/*/test.c))
-TESTS   += $(BUILD)/test_make $(BUILD)/test_publish $(BUILD)/test_site
+TESTS   += $(BUILD)/test_make $(BUILD)/test_app_rom $(BUILD)/test_publish $(BUILD)/test_site
+TESTS   += $(BUILD)/test_portal_store_usb
+TESTS   += $(BUILD)/test_s3_keys $(BUILD)/test_s3_launcher $(BUILD)/test_s3_loader
 HEADERS := $(wildcard components/*/include/*/*.h components/*/src/*.h tests/*.h tools/*/*.h \
            sdk/*.h sdk/include/*.h sdk/include/*/*.h)
 
@@ -43,10 +47,70 @@ $(BUILD)/%.o: %.c $(HEADERS)
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) $(SAN) -c -o $@ $<
 
+# Compare the standalone ADV decoder with the system keymap on a simulated bus.
+$(BUILD)/test_s3_keys: targets/s3/tests/test_keys.c components/system/src/keymap.c \
+                       targets/s3/keys.c targets/s3/keys.h $(HEADERS)
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) $(SAN) -o $@ $(wordlist 1,2,$^)
+
+# Draw the standalone carousel and the system launcher with the same host renderer.
+$(BUILD)/test_s3_launcher: targets/s3/tests/test_launcher.c targets/s3/launcher.c \
+                           targets/s3/launcher.h targets/s3/desktop.h $(OBJECTS) $(HEADERS)
+	$(CC) $(CFLAGS) $(SAN) -o $@ $< $(OBJECTS) $(LDLIBS)
+
+# Check the S3 image selector on the host without an Xtensa toolchain or emulator.
+S3_LOADER := targets/s3/boot/loader
+$(BUILD)/loader_vectors.h: $(S3_LOADER)/vectors.py $(S3_LOADER)/pins.py
+	@mkdir -p $(@D)
+	$(PYTHON) -B $< > $@.tmp && mv $@.tmp $@
+
+$(BUILD)/test_s3_loader: $(addprefix $(S3_LOADER)/,test_loader.c image.c sha256.c image.h) \
+                         $(BUILD)/loader_vectors.h tests/test.h
+	$(CC) $(CFLAGS) $(SAN) -I$(BUILD) -o $@ $(filter %.c,$^)
+
+# Run the real OTA worker and trial timers with simulated partitions and power cuts.
+$(BUILD)/test_update_system: tests/test_update_system.c components/system/src/update.c \
+                             components/system/src/slots.c components/system/src/catalog.c \
+                             components/update/src/update.c components/update/src/json.c $(HEADERS)
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) $(SAN) -Icomponents/vpn/include -o $@ $< $(wordlist 4,6,$^)
+
+$(BUILD)/test_portal_store_usb: CFLAGS += -DSUMIOS_USB_PORTAL=1
+$(BUILD)/test_portal_store $(BUILD)/test_portal_store_usb: tests/test_portal_store.c \
+                            components/system/src/web_store.c components/portal/src/request.c \
+                            components/portal/src/store.c components/portal/src/json.c \
+                            components/update/src/json.c $(HEADERS)
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) $(SAN) -o $@ $(filter %.c,$^)
+
+$(BUILD)/test_store_card: tests/test_store_card.c components/system/src/store_card.c components/system/src/catalog.c $(HEADERS)
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) $(SAN) -Icomponents/system/src -o $@ $(filter %.c,$^)
+
+# Run the app lifecycle against simulated tasks, NVS and a bounded host heap.
+$(BUILD)/test_run: tests/test_run.c components/system/src/app_ram.c components/system/src/catalog.c \
+                   components/gfx/src/surface.c components/system/src/run.c components/system/src/values.c \
+                   tests/heap/esp_heap_caps.h $(HEADERS)
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) $(SAN) -DSUMIOS_VPN=1 -Itests/heap -Icomponents/system/src -o $@ $(wordlist 1,4,$^)
+
+# Exercise the firmware allocator against a fragmented heap on the host.
+$(BUILD)/test_app_ram: tests/test_app_ram.c components/system/src/app_ram.c \
+                       tests/heap/esp_heap_caps.h $(HEADERS)
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) $(SAN) -Itests/heap -Icomponents/system/src -o $@ $(wordlist 1,2,$^)
+
 $(BUILD)/test_%: tests/test_%.c $(OBJECTS) $(HEADERS)
 	$(CC) $(CFLAGS) $(SAN) -o $@ $< $(OBJECTS) $(LDLIBS)
 
 $(BUILD)/components/shell/%.o $(BUILD)/test_texts $(BUILD)/test_shell_screens: CFLAGS += -I$(SHELL_TEXT)
+
+# The Store reuses the Portal's translations for unchanged English summaries.
+$(TEXT)/store_summaries.h: tools/portal/pack.py components/portal/text/en.json components/portal/text/pl.json
+	@mkdir -p $(@D)
+	$(PYTHON) $< --summaries $@
+$(BUILD)/components/system/src/listing.o $(BUILD)/test_listing: $(TEXT)/store_summaries.h
+$(BUILD)/components/system/src/listing.o $(BUILD)/test_listing: CFLAGS += -I$(TEXT)
 
 # The covers of the games as packages have them, for the pictures of the Games screen.
 COVERS  := $(patsubst apps/%/cover.png,$(BUILD)/covers/%,$(wildcard apps/*/cover.png))
@@ -67,10 +131,10 @@ $(BUILD)/test_make: tools/text/test_make.py
 	  "$(CC)" "$(CFLAGS) $(SAN)" "$(PYTHON)" > $@
 	@chmod +x $@
 
-# The tests of the tool that publishes apps, which also check sumios.json.
-$(BUILD)/test_publish: tests/test_publish.py
+# The ROM allowlist and the tool that publishes apps, including sumios.json.
+$(BUILD)/test_app_rom $(BUILD)/test_publish: $(BUILD)/%: tests/%.py
 	@mkdir -p $(@D)
-	printf '#!/bin/sh\nout=$$(%s -B tests/test_publish.py 2>&1) || { echo "$$out"; exit 1; }\n' \
+	printf '#!/bin/sh\nout=$$(%s -B $< 2>&1) || { echo "$$out"; exit 1; }\n' \
 	  "$(PYTHON)" > $@
 	@chmod +x $@
 
@@ -97,11 +161,15 @@ $(BUILD)/stage/cities.o: tools/stage/cities.c $(BUILD)/stage/names.h $(SHELL_TEX
 # Keep the objects, so that a change to one app builds only that app.
 .SECONDARY: $(OBJECTS)
 
+# vpn/encoder.c includes the QR encoder, so rebuild when either source changes.
+$(BUILD)/app_vpn: INCLUDED := apps/qr/qr.c
+$(BUILD)/app_vpn: apps/qr/qr.c apps/qr/qr.h
+
 # An app and its test, in front of the stage that plays the system.
 .SECONDEXPANSION:
 $(BUILD)/app_%: $$(wildcard apps/$$*/*.[ch]) $$(call texts,apps/$$*) $(STAGE) $(OBJECTS) $(HEADERS)
 	$(CC) $(CFLAGS) -I$(TEXT)/apps/$*/text $(SAN) -DAPP_FOLDER='"apps/$*"' -o $@ \
-	  $(filter %.c $(BUILD)/stage/cities.o,$^) $(APP_OBJECTS) $(LDLIBS)
+	  $(filter %.c $(BUILD)/stage/cities.o,$(filter-out $(INCLUDED),$^)) $(APP_OBJECTS) $(LDLIBS)
 
 # An app with a text/ folder gets its own text.h and text.c, so it is not linked with the shell's.
 APP_OBJECTS = $(filter-out $(BUILD)/components/shell/% $(SHELL_TEXT)/%,$(OBJECTS))

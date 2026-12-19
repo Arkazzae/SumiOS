@@ -32,7 +32,8 @@ static void app(int i, const char *language, shell_app_t *out)
 static link_t link;
 static live_play_t playing;
 static shell_config_t config = {app, 11, "0.1.0", &link, true, &playing, NULL, NULL};
-static const shell_settings_t set_up = {"en", 7, 5, 1, 0, true, true, true, true, true, 0};
+static const shell_settings_t set_up = {
+    "en", 7, 5, 1, 0, true, true, true, true, true, 0, false, SHELL_ICONS_CLASSIC};
 static const ui_dialog_t missing = {"Not here yet", "Later.", {"Close", "OK"}, 1, false};
 
 static uint8_t layer[GFX_STRIDE_WHITE4(GFX_W) * GFX_H];
@@ -186,6 +187,55 @@ static void launcher_wraps(void)
     CHECK_EQ(shell_open(&sh), -1);
 }
 
+static void volume_shortcuts(void)
+{
+    shell_t sh;
+    shell_settings_t settings = set_up;
+    settings.volume = 0;
+    radios(true);
+    start_with(&sh, &settings);
+    press(&sh, OS_KEY_RIGHT, 0);
+    CHECK(shell_key(&sh, (os_key_t){'M', OS_FN, OS_PRESS}, 0));
+    key(&sh, 'M', OS_RELEASE, 0);
+    CHECK_EQ(sh.settings.volume, 5);
+    CHECK_EQ(sh.screen, SHELL_LAUNCHER);
+    type(&sh, "cl", 0);
+    CHECK_EQ(sh.screen, SHELL_SEARCH);
+    CHECK(shell_key(&sh, (os_key_t){'=', OS_FN, OS_PRESS}, 0));
+    key(&sh, '=', OS_REPEAT, 0);
+    key(&sh, '=', OS_RELEASE, 0);
+    CHECK_EQ(sh.settings.volume, 7);
+    CHECK(!strcmp(sh.typed, "cl"));
+    shell_refuse(&sh, &missing);
+    CHECK(shell_key(&sh, (os_key_t){'m', OS_FN, OS_PRESS}, 0));
+    key(&sh, 'm', OS_RELEASE, 0);
+    CHECK(sh.dialog_open && !sh.settings.volume);
+    press(&sh, OS_KEY_ESC, 0);
+    shell_over(&sh, 0);
+    CHECK(!shell_volume_shortcut(&sh, (os_key_t){OS_KEY_ENTER, OS_FN, OS_PRESS}));
+    CHECK(!shell_volume_shortcut(&sh, (os_key_t){'m', 0, OS_PRESS}));
+    CHECK(shell_volume_shortcut(&sh, (os_key_t){'m', OS_FN, OS_PRESS}));
+    CHECK(!shell_key(&sh, (os_key_t){'m', 0, OS_PRESS}, 0));
+    CHECK(!shell_key(&sh, (os_key_t){'m', OS_FN, OS_RELEASE}, 0));
+    CHECK(!shell_key(&sh, (os_key_t){'=', 0, OS_PRESS}, 0));
+    CHECK(!shell_key(&sh, (os_key_t){'=', OS_FN, OS_REPEAT}, 0));
+    CHECK(!shell_key(&sh, (os_key_t){'=', OS_FN, OS_RELEASE}, 0));
+    CHECK_EQ(sh.settings.volume, 0);
+    CHECK(shell_key(&sh, (os_key_t){'m', OS_FN, OS_PRESS}, 0));
+    CHECK(shell_volume_shortcut(&sh, (os_key_t){'m', 0, OS_REPEAT}));
+    CHECK(shell_key(&sh, (os_key_t){'m', 0, OS_REPEAT}, 0));
+    CHECK(shell_key(&sh, (os_key_t){'m', 0, OS_RELEASE}, 0));
+    CHECK_EQ(sh.settings.volume, 7);
+    CHECK(shell_key(&sh, (os_key_t){'-', OS_FN, OS_PRESS}, 0));
+    for (int i = 0; i < 7; i++)
+        CHECK(shell_key(&sh, (os_key_t){'-', 0, OS_REPEAT}, 0));
+    CHECK(shell_key(&sh, (os_key_t){'-', 0, OS_RELEASE}, 0));
+    CHECK_EQ(sh.settings.volume, 0);
+    CHECK(shell_key(&sh, (os_key_t){'m', OS_FN, OS_PRESS}, 0));
+    CHECK(shell_key(&sh, (os_key_t){'m', 0, OS_RELEASE}, 0));
+    CHECK_EQ(sh.settings.volume, 1);
+}
+
 static void redirects(void)
 {
     shell_t sh;
@@ -201,6 +251,124 @@ static void redirects(void)
     CHECK(fabsf(position(&sh, 120 * MS) - before) < 1e-4f);
     CHECK(fabsf(position(&sh, 120 * MS + 10) - position(&sh, 120 * MS) - step) < 1e-5f);
     CHECK_EQ(position(&sh, 2000 * MS), 1);
+}
+
+static void icon_style(int style)
+{
+    shell_t sh;
+    start(&sh);
+    press(&sh, OS_KEY_RIGHT, 0);
+    press(&sh, OS_KEY_LEFT, 0);
+    gfx_surface_t s;
+    gfx_scene_t scene;
+    gfx_surface_init(&s, layer, GFX_W, GFX_H, GFX_WHITE4);
+    shell_draw(&sh, &s, &scene, 2000 * MS);
+    CHECK(!scene.sprite_count && !sh.coloured);
+
+    /* Switch styles in Settings and return to the same tile. */
+    uint32_t selected = sh.selected_id;
+    press(&sh, OS_KEY_ENTER, 2000 * MS);
+    for (int i = 0; i < 4; i++)
+        press(&sh, OS_KEY_DOWN, 2000 * MS);
+    press(&sh, OS_KEY_ENTER, 2000 * MS);
+    for (int i = 0; i < 4; i++)
+        press(&sh, OS_KEY_DOWN, 2000 * MS);
+    for (int i = 0; i < style; i++)
+        press(&sh, OS_KEY_ENTER, 2000 * MS);
+    CHECK(sh.settings.icon_style == style && shell_changed(&sh));
+    press(&sh, OS_KEY_ESC, 2000 * MS);
+    press(&sh, OS_KEY_ESC, 2000 * MS);
+    CHECK_EQ(sh.screen, SHELL_LAUNCHER);
+    CHECK_EQ(sh.selected_id, selected);
+    shell_draw(&sh, &s, &scene, 4000 * MS);
+    CHECK((layer[0] != 0) == (style == SHELL_ICONS_LIGHT));
+    shell_refuse(&sh, &missing);
+    shell_draw(&sh, &s, &scene, 4000 * MS);
+    CHECK(scene.sprite_count && sh.coloured);
+    CHECK(scene.sheet && scene.dim == UI_DIM);
+    CHECK_EQ(s.dirty_x0, 0);
+    CHECK_EQ(s.dirty_x1, GFX_W);
+    press(&sh, OS_KEY_ESC, 4000 * MS);
+    press(&sh, OS_KEY_ESC, 4000 * MS);
+    shell_draw(&sh, &s, &scene, 5000 * MS);
+    CHECK_EQ(layer[0], 0);
+    CHECK(!scene.sprite_count && !sh.coloured);
+    CHECK_EQ(s.dirty_x0, 0);
+    CHECK_EQ(s.dirty_x1, GFX_W);
+}
+
+static void store_pages(void)
+{
+    shell_t sh;
+    link_request_t r;
+    static link_app_t page[LINK_APPS_MAX];
+    for (int i = 0; i < LINK_APPS_MAX; i++) {
+        snprintf(page[i].id, sizeof page[i].id, "app%02d", i);
+        snprintf(page[i].name, sizeof page[i].name, "App %02d", i);
+    }
+    start(&sh);
+    press(&sh, OS_KEY_ENTER, 0);
+    press(&sh, OS_KEY_LEFT, 0);
+    press(&sh, OS_KEY_LEFT, 0);
+    drain(&sh);
+    press(&sh, OS_KEY_ENTER, 0);
+    CHECK_EQ(asked(&sh, NULL), LINK_STORE_LOOK);
+    link.store = (link_store_t){.state = LINK_STORE_READY,
+                                .apps = page,
+                                .token = 41,
+                                .count = LINK_APPS_MAX,
+                                .total = 257};
+    shell_link(&sh);
+    press(&sh, OS_KEY_LEFT, 0);
+    CHECK(asked(&sh, NULL) < 0);
+    press(&sh, OS_KEY_RIGHT, 0);
+    CHECK_EQ(asked(&sh, &r), LINK_STORE_PAGE);
+    CHECK_EQ(r.store.page, 1);
+    CHECK_EQ(r.store.token, 41);
+    link.store.page = 1;
+    link.store.token++;
+    shell_link(&sh);
+    CHECK_EQ(sh.store_row, 1);
+    press(&sh, OS_KEY_ENTER, 0);
+    press(&sh, OS_KEY_ESC, 0);
+    CHECK_EQ(sh.store_row, 1);
+    press(&sh, OS_KEY_UP, 0);
+    press(&sh, OS_KEY_ENTER, 0);
+    CHECK_EQ(asked(&sh, &r), LINK_STORE_PAGE);
+    CHECK_EQ(r.store.page, 0);
+    link.store.page = 0;
+    link.store.token++;
+    shell_link(&sh);
+    CHECK_EQ(sh.store_row, LINK_APPS_MAX - 1);
+    press(&sh, OS_KEY_DOWN, 0);
+    press(&sh, OS_KEY_ENTER, 0);
+    CHECK_EQ(asked(&sh, &r), LINK_STORE_PAGE);
+    CHECK_EQ(r.store.page, 1);
+    link.store.page = 16;
+    link.store.count = 1;
+    link.store.token++;
+    shell_link(&sh);
+    CHECK_EQ(sh.store_row, 1);
+    press(&sh, OS_KEY_RIGHT, 0);
+    CHECK(asked(&sh, NULL) < 0);
+    press(&sh, OS_KEY_ENTER, 0);
+    press(&sh, OS_KEY_ENTER, 0);
+    CHECK_EQ(asked(&sh, &r), LINK_STORE_INSTALL);
+    CHECK_EQ(r.app, 0);
+    CHECK_EQ(r.store.token, 44);
+    /* Even a same-sized replacement must cancel the old confirmation. */
+    page[0].state = LINK_APP_INSTALLED;
+    link.store.token++;
+    shell_link(&sh);
+    press(&sh, OS_KEY_ENTER, 0);
+    press(&sh, OS_KEY_RIGHT, 0);
+    press(&sh, OS_KEY_ENTER, 0);
+    CHECK(sh.dialog_open);
+    link.store.token++;
+    shell_link(&sh);
+    CHECK(!sh.dialog_open);
+    CHECK(asked(&sh, NULL) < 0);
+    link.store = (link_store_t){0};
 }
 
 static void opens(void)
@@ -288,7 +456,7 @@ static void searches(void)
     CHECK_EQ(sh.screen, SHELL_SEARCH);
     /* At the start of a word first, then inside words: apps in the order of the row, then the
      * rows of settings. */
-    CHECK_EQ(sh.found_count, 7);
+    CHECK_EQ(sh.found_count, 6);
     CHECK(!strcmp(found(&sh, 0), "Notes"));
     CHECK(!strcmp(found(&sh, 1), "Snake"));
     CHECK(!strcmp(found(&sh, 2), "Terminal"));
@@ -470,8 +638,21 @@ static void steps(void)
     for (int i = 0; i < 3; i++)
         press(&sh, OS_KEY_RIGHT, 0);
     CHECK_EQ(sh.settings.volume, 3);
+    press(&sh, OS_KEY_ENTER, 0);
+    CHECK_EQ(sh.settings.volume, 0);
+    key(&sh, OS_KEY_ENTER, OS_REPEAT, 0);
+    CHECK_EQ(sh.settings.volume, 0);
+    press(&sh, OS_KEY_ENTER, 0);
+    CHECK_EQ(sh.settings.volume, 3);
 
     /* The screen goes off after 30 s, 1, 2 or 5 min, or never. */
+    press(&sh, OS_KEY_DOWN, 0);
+    press(&sh, OS_KEY_ENTER, 0);
+    CHECK_EQ(sh.depth, 2);
+    CHECK(!sh.settings.always_on);
+    press(&sh, OS_KEY_DOWN, 0);
+    press(&sh, OS_KEY_RIGHT, 0);
+    CHECK_EQ(sh.settings.brightness, 2);
     press(&sh, OS_KEY_DOWN, 0);
     static const int64_t off[] = {30 * 1000 * MS, MINUTE, 2 * MINUTE, 5 * MINUTE, INT64_MAX};
     for (int i = 0; i < 6; i++)
@@ -482,6 +663,33 @@ static void steps(void)
         press(&sh, OS_KEY_RIGHT, 0);
     }
     CHECK_EQ(sh.settings.screen_off, 4);
+    press(&sh, OS_KEY_DOWN, 0);
+    press(&sh, OS_KEY_DOWN, 0);
+    shell_changed(&sh);
+    CHECK(sh.settings.icon_style == SHELL_ICONS_CLASSIC);
+    press(&sh, OS_KEY_LEFT, 0);
+    CHECK(!shell_changed(&sh));
+    press(&sh, OS_KEY_RIGHT, 0);
+    CHECK(sh.settings.icon_style == SHELL_ICONS_DARK && shell_changed(&sh));
+    key(&sh, OS_KEY_RIGHT, OS_REPEAT, 0);
+    CHECK(sh.settings.icon_style == SHELL_ICONS_LIGHT && shell_changed(&sh));
+    key(&sh, OS_KEY_RIGHT, OS_REPEAT, 0);
+    key(&sh, OS_KEY_ENTER, OS_REPEAT, 0);
+    CHECK(!shell_changed(&sh));
+    press(&sh, OS_KEY_LEFT, 0);
+    CHECK(sh.settings.icon_style == SHELL_ICONS_DARK && shell_changed(&sh));
+    press(&sh, OS_KEY_LEFT, 0);
+    CHECK(sh.settings.icon_style == SHELL_ICONS_CLASSIC && shell_changed(&sh));
+    CHECK_EQ(sh.settings.screen_off, 4);
+    press(&sh, OS_KEY_UP, 0);
+    press(&sh, OS_KEY_ENTER, 0);
+    CHECK(sh.settings.always_on);
+    CHECK_EQ(shell_screen_off(&sh), MINUTE);
+    press(&sh, OS_KEY_UP, 0);
+    for (int i = 0; i < 3; i++)
+        press(&sh, OS_KEY_RIGHT, 0);
+    CHECK(!sh.settings.always_on);
+    press(&sh, OS_KEY_ESC, 0);
     shell_changed(&sh);
 
     /* Rows that are pages take Left and Right without a change. */
@@ -703,6 +911,14 @@ static void walk_straight(void)
     press(&sh, OS_KEY_ENTER, 0);
     CHECK_EQ(sh.edit, 1);
     CHECK(shell_typing(&sh));
+    CHECK(shell_key(&sh, (os_key_t){'m', OS_FN, OS_PRESS}, 0));
+    key(&sh, 'm', OS_REPEAT, 0);
+    CHECK_EQ(sh.settings.volume, 0);
+    key(&sh, 'm', OS_RELEASE, 0);
+    type(&sh, "m-+=", 0);
+    CHECK(!strcmp(sh.field, "m-+="));
+    for (int i = 0; i < 4; i++)
+        press(&sh, OS_KEY_BACKSPACE, 0);
     type(&sh, "tajne has", 0);
     press(&sh, 0x142, 0); /* ł */
     type(&sh, "o", 0);
@@ -1313,7 +1529,7 @@ static void shake_store(void)
 {
     link_store_t *st = &link.store;
     st->state = (uint8_t)rnd(LINK_STORE_FAILED + 1);
-    st->why = (uint8_t)rnd(LINK_STORE_DAMAGED + 1);
+    st->why = (uint8_t)rnd(LINK_STORE_CARD_FOREIGN + 1);
     st->count = (uint8_t)rnd(LINK_APPS_MAX + 1);
     st->app = (uint8_t)(st->count ? rnd(st->count) : 0);
     st->need_kb = rnd(1u << 20);
@@ -1326,6 +1542,9 @@ static void shake_store(void)
         memcpy(a->name, n.bytes, n.len < 31 ? n.len : 31);
         a->name[n.len < 31 ? n.len : 31] = 0;
         a->state = (uint8_t)rnd(LINK_APP_TOO_NEW + 1);
+        a->card = rnd(2);
+        a->card_error = a->card && !rnd(8);
+        a->card_foreign = a->card && !a->card_error && !rnd(8);
         static const uint8_t icon[] = {65, 10, 10, 130, 200, 10, 100, 200, 0};
         a->size = 1 + rnd(256 * 1024);
         a->icon_size = rnd(2) ? sizeof icon : 0;
@@ -1502,7 +1721,7 @@ static void random_keys(void)
         CHECK(sh.screen <= SHELL_STORE);
         CHECK(sh.launcher.target >= 0 && sh.launcher.target < 13);
         CHECK(sh.settings.brightness >= 1 && sh.settings.brightness <= 10);
-        CHECK(sh.settings.volume <= 10 && sh.settings.screen_off <= 4 && sh.settings.face <= 6);
+        CHECK(sh.settings.volume <= 10 && sh.settings.screen_off <= 4 && sh.settings.face < SHELL_LOOKS);
         CHECK(city_name(NULL, sh.settings.city));
         CHECK(sh.depth <= SHELL_DEPTH);
         CHECK(sh.found_selected <= sh.found_count && sh.typed_len <= SHELL_TYPED_MAX);
@@ -1863,7 +2082,11 @@ int main(void)
     played_times();
     launcher_wraps();
     redirects();
+    volume_shortcuts();
+    icon_style(SHELL_ICONS_DARK);
+    icon_style(SHELL_ICONS_LIGHT);
     opens();
+    store_pages();
     empty_store();
     searches();
     typos();

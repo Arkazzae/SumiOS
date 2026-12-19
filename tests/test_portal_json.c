@@ -4,6 +4,7 @@
 #include <string.h>
 
 #include "portal/json.h"
+#include "portal/settings.h"
 #include "sumios/key.h"
 #include "test.h"
 #include "update/json.h"
@@ -389,8 +390,41 @@ static void keys(void)
 #undef READ
 }
 
+static const char *test_city(const char *language, int i)
+{
+    return i ? NULL : !strcmp(language, "pl") ? "Warszawa" : "Warsaw";
+}
+
+static void settings(void)
+{
+    portal_settings_t p;
+#define READ(s) portal_read_settings(s, strlen(s), &p)
+    CHECK(!READ("{}"));
+    CHECK(!READ("{\"volume\":1}"));
+    CHECK(!READ("{\"version\":1}"));
+    CHECK(!READ("{\"version\":1,\"volume\":11}"));
+    CHECK(!READ("{\"version\":1,\"brightness\":0}"));
+    CHECK(!READ("{\"version\":1,\"volume\":0,\"volume\":3}"));
+    CHECK(!READ("{\"version\":1,\"wifi\":false}"));
+    CHECK(!READ("{\"version\":1,\"done\":true}"));
+    CHECK(!READ("{\"version\":1,\"language\":\"xx\"}"));
+    CHECK(!READ("{\"version\":1,\"automatic\":1}"));
+    CHECK(!READ("{\"version\":1,\"face\":{}}"));
+    CHECK(READ("{\"version\":2,\"volume\":0,\"language\":\"pl\",\"always_on\":true}"));
+    CHECK(p.value[PS_VERSION] == 2 && p.value[PS_LANGUAGE] == 1 && p.value[PS_ALWAYS_ON]);
+    CHECK(p.fields & (1u << PS_VOLUME));
+    CHECK(!(p.fields & (1u << PS_BRIGHTNESS)));
+    char out[512], last[300];
+    p.vpn = "portal";
+    size_t n = portal_settings_json(out, sizeof out, &p, test_city);
+    CHECK(n && valid(out, n, last) && !strcmp(last, "Warszawa"));
+    CHECK(!portal_settings_json(out, 10, &p, test_city));
+#undef READ
+}
+
 int main(void)
 {
+    settings();
     writing();
     escaping();
     limits();

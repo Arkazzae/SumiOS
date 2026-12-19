@@ -2,6 +2,37 @@
 
 What changed, for people who use SumiOS. Version numbers are explained in [docs/versioning.md](docs/versioning.md).
 
+## 0.1.0-alpha.6 (2026-12-19)
+
+**Keep your apps and settings.** On alpha.3 or later, use Settings → Update over Wi-Fi or put the signed `.update` file at the root of the microSD card and select it there. Both methods update only the system. Install new or updated apps separately through the Store when available, or copy individual `.app` files to `/apps` on the card and open them from the launcher.
+
+**Fresh install.** The `-full.bin` image includes all 17 apps and overwrites internal flash, including settings and saved app data. It leaves the microSD card alone.
+
+### System
+
+- Weather shows a six-hour forecast on Home. Agenda shows your next reminder.
+- Pick dark or light colour icons, or keep Classic, in Settings → Display.
+- Press Fn + − or Fn + = for volume and Fn + M to mute or restore sound.
+- Manage apps and device settings from the paired Wi-Fi Portal.
+- Always On can show a dim clock after the display timeout. It starts off.
+- The Store installs new apps on microSD when present and in internal flash otherwise. Updates stay on the original medium.
+
+### Apps
+
+- Weather also opens as a standalone app. Terminal reads the microSD card with 19 commands, pipes, history and Tab completion.
+- AI Chat keeps separate conversation histories by model. Configure profiles in `/chat.txt` on the microSD card. Keys are stored in plain text.
+- Radio 1.1.0 can fetch album covers. Press C and confirm with Enter to send the artist and song title to MusicBrainz. Searches start off.
+- Clock, Files, Level, Notes, Snake and Terminal support English and Polish.
+
+### Fixes
+
+- Apps and audio playback can start with smaller blocks of free memory. Stop works even when the player queue is full.
+- Failed saves keep pending app values for retry. Updates protect the fallback slot during a trial boot.
+
+### Experimental features
+
+The standard firmware includes the VPN app, but VPN connections and USB Portal require separate experimental builds.
+
 ## 0.1.0-alpha.5 (2026-12-18)
 
 Two fixes for Level and Games. Install from Settings, Update on 0.1.0-alpha.3 or later to keep your apps and settings.

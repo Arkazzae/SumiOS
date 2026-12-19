@@ -10,6 +10,9 @@
 #include "gfx/text.h"
 
 #include "sumios/app.h"
+#include "sumios/chat.h"
 #include "sumios/files.h"
 #include "sumios/play.h"
 #include "sumios/system.h"
+#include "sumios/vpn.h"
+#include "sumios/weather.h"

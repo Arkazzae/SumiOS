@@ -17,7 +17,14 @@
 #include "portal/path.h"
 #include "portal/request.h"
 #include "portal/web.h"
+#ifdef SUMIOS_USB_PORTAL
+#include <stdatomic.h>
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
+#include "portal/transport.h"
 
+static atomic_bool usb_listening;
+#endif
 
 enum {
     HOST_MAX = 64,
@@ -43,14 +50,24 @@ static bool agreed;
  * request at a time, so it can live here until the answer is sent. */
 static char cookie[96];
 
-static const char CSP[] = "default-src 'self'; img-src 'self' blob: data:; style-src 'self' "
-                          "'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'; "
-                          "base-uri 'none'; form-action 'self'";
+#define REPOSITORY "https://raw.githubusercontent.com/Arkazzae/SumiOS/HEAD/"
+#define POLICY(connect) "default-src 'self'; img-src 'self' blob: data:; style-src 'self' " \
+                        "'unsafe-inline'; connect-src 'self' " REPOSITORY "sumios.json" connect \
+                        "; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"
+static const char CSP[] = POLICY("");
+#ifdef SUMIOS_USB_PORTAL
+static const char CSP_USB[] = POLICY(" " REPOSITORY "store/");
+#endif
 static const char JSON_TYPE[] = "application/json; charset=utf-8";
 
 void http_headers(httpd_req_t *req)
 {
-    httpd_resp_set_hdr(req, "Content-Security-Policy", CSP);
+    const char *policy = CSP;
+#ifdef SUMIOS_USB_PORTAL
+    if (portal_over_usb())
+        policy = CSP_USB;
+#endif
+    httpd_resp_set_hdr(req, "Content-Security-Policy", policy);
     httpd_resp_set_hdr(req, "X-Content-Type-Options", "nosniff");
     httpd_resp_set_hdr(req, "X-Frame-Options", "DENY");
     httpd_resp_set_hdr(req, "Referrer-Policy", "no-referrer");
@@ -119,6 +136,10 @@ static portal_method_t method_of(int m)
 /* The one place of the Host check: the address, or the mDNS name held now. */
 bool http_host_ok(const char *host, size_t size)
 {
+#ifdef SUMIOS_USB_PORTAL
+    if (portal_over_usb() && (!atomic_load(&usb_listening) || !portal_usb_ready()))
+        return false;
+#endif
     char name[PORTAL_HOST_MAX + 1];
     portal_host_name(name);
     return portal_host_ok_named(host, size, portal_address_now(), name);
@@ -286,11 +307,11 @@ static esp_err_t wait_answer(httpd_req_t *req, uint32_t wait)
 
 /* The rest of a small body into the work buffer, all of it within about WAIT_S, so a client that
  * sends a byte at a time cannot hold the server's task. */
-static bool read_rest(httpd_req_t *req)
+static bool read_rest(httpd_req_t *req, size_t limit)
 {
     int64_t until = esp_timer_get_time() + WAIT_S * 1000000LL;
     while (taken < req->content_len) {
-        if (req->content_len > JSON_MAX || esp_timer_get_time() > until)
+        if (req->content_len > limit || esp_timer_get_time() > until)
             return false;
         size_t at = taken;
         if (http_recv(req, (char *)portal_block->work + at, req->content_len - at) <= 0)
@@ -302,7 +323,7 @@ static bool read_rest(httpd_req_t *req)
 /* The whole body of a JSON request into the work buffer, or -1. */
 static int body(httpd_req_t *req)
 {
-    return read_rest(req) ? (int)req->content_len : -1;
+    return read_rest(req, JSON_MAX) ? (int)req->content_len : -1;
 }
 
 static esp_err_t pair(httpd_req_t *req)
@@ -380,7 +401,7 @@ static esp_err_t answer(httpd_req_t *req)
     taken = 0;
     agreed = false;
     esp_err_t r = route(req);
-    if (taken < req->content_len && !(r == ESP_OK && agreed && read_rest(req)))
+    if (taken < req->content_len && !(r == ESP_OK && agreed && read_rest(req, JSON_MAX)))
         return ESP_FAIL;
     return r;
 }
@@ -407,6 +428,76 @@ static esp_err_t route(httpd_req_t *req)
     case PORTAL_STATUS: {
         char *json = (char *)portal_block->work;
         size_t n = portal_status_json(json, WORK_SIZE);
+        return n ? http_json(req, "200 OK", json, n)
+                 : http_error(req, "500 Internal Server Error", "internal");
+    }
+    case PORTAL_SETTINGS: {
+        portal_settings_t request = {0};
+        char *json = (char *)portal_block->work;
+        if (a.method == PORTAL_POST) {
+            int size = body(req);
+            if (size < 0 || !portal_read_settings(json, (size_t)size, &request))
+                return http_error(req, "400 Bad Request", "bad_request");
+        }
+        switch (portal_port.settings(&request)) {
+        case PS_INVALID:
+            return http_error(req, "400 Bad Request", "bad_request");
+        case PS_CONFLICT:
+            return http_error(req, "409 Conflict", "conflict");
+        case PS_BUSY:
+            return http_error(req, "503 Service Unavailable", "busy");
+        case PS_OK:
+            break;
+        }
+        size_t n = portal_settings_json(json, WORK_SIZE, &request, portal_port.city_name);
+        return n ? http_json(req, "200 OK", json, n)
+                 : http_error(req, "500 Internal Server Error", "internal");
+    }
+#ifdef SUMIOS_USB_PORTAL
+    case PORTAL_STORE_PACKAGE:
+#endif
+    case PORTAL_STORE_IDS:
+    case PORTAL_STORE: {
+        portal_store_request_t r = {.command = WEB_STORE_STATUS};
+        char *json = (char *)portal_block->work;
+        bool valid;
+#ifdef SUMIOS_USB_PORTAL
+        r.usb = portal_over_usb();
+#endif
+        if (a.route.handler == PORTAL_STORE_IDS) {
+            valid = !req->content_len && portal_store_offset(&r, q, qs);
+#ifdef SUMIOS_USB_PORTAL
+        } else if (a.route.handler == PORTAL_STORE_PACKAGE) {
+            _Static_assert((int)PORTAL_STORE_PIECE_MAX <= (int)WORK_SIZE, "USB chunk fits");
+            if (!r.usb)
+                return http_error(req, "404 Not Found", "missing");
+            valid = portal_store_piece(&r, q, qs, json, req->content_len) &&
+                    read_rest(req, PORTAL_STORE_PIECE_MAX);
+#endif
+        } else if (a.method == PORTAL_POST) {
+            int size = !qs && req->content_len <= PORTAL_STORE_BODY ? body(req) : -1;
+            valid = size > 0 && portal_store_command(&r, json, (size_t)size);
+        } else {
+            valid = !qs && !req->content_len;
+        }
+        if (!valid)
+            return http_error(req, "400 Bad Request", "bad_request");
+#ifdef SUMIOS_USB_PORTAL
+        if (r.usb && (portal_stopping() || !atomic_load(&usb_listening) || !portal_usb_ready()))
+            return http_error(req, "409 Conflict", "conflict");
+#endif
+        memcpy(r.session, portal_block->auth.sessions[a.session].hash, sizeof r.session);
+        switch (portal_port.shop(&r)) {
+        case PS_INVALID:
+            return http_error(req, "400 Bad Request", "bad_request");
+        case PS_CONFLICT:
+            return http_error(req, "409 Conflict", "conflict");
+        case PS_BUSY:
+            return http_error(req, "503 Service Unavailable", "busy");
+        case PS_OK:
+            break;
+        }
+        size_t n = portal_store_json(json, WORK_SIZE, &r);
         return n ? http_json(req, "200 OK", json, n)
                  : http_error(req, "500 Internal Server Error", "internal");
     }
@@ -522,6 +613,16 @@ static void closed(httpd_handle_t server, int fd)
     close(fd);
 }
 
+#ifdef SUMIOS_USB_PORTAL
+/* Runs before the server reads HTTP or upgrades a WebSocket. The listener itself
+ * is bound to the USB netif, so another interface cannot claim the same subnet. */
+static esp_err_t usb_open(httpd_handle_t server, int fd)
+{
+    (void)server;
+    return atomic_load(&usb_listening) && portal_usb_accept(fd) ? ESP_OK : ESP_FAIL;
+}
+#endif
+
 bool http_start(void)
 {
     httpd_config_t c = HTTPD_DEFAULT_CONFIG();
@@ -540,6 +641,15 @@ bool http_start(void)
     c.send_wait_timeout = 5;
     c.uri_match_fn = match;
     c.close_fn = closed;
+#ifdef SUMIOS_USB_PORTAL
+    struct ifreq iface;
+    if (portal_over_usb()) {
+        if (!portal_usb_interface(&iface))
+            return false;
+        c.if_name = &iface; /* esp_http_server sets SO_BINDTODEVICE in httpd_start. */
+        c.open_fn = usb_open;
+    }
+#endif
     if (httpd_start(&portal_server, &c) != ESP_OK) {
         portal_server = NULL;
         return false;
@@ -568,6 +678,10 @@ bool http_start(void)
                                                                        .method = methods[i],
                                                                        .handler = answer}) ==
               ESP_OK;
+#ifdef SUMIOS_USB_PORTAL
+    if (portal_over_usb())
+        atomic_store(&usb_listening, ok);
+#endif
     if (!ok)
         http_stop();
     return ok;
@@ -575,6 +689,15 @@ bool http_start(void)
 
 void http_stop(void)
 {
+#ifdef SUMIOS_USB_PORTAL
+    if (portal_over_usb()) {
+        atomic_store(&usb_listening, false);
+        /* A failed send to the HTTP control socket leaves a live server. Keep
+         * its netif and buffers until the worker has really stopped. */
+        while (portal_server && httpd_stop(portal_server) != ESP_OK)
+            vTaskDelay(pdMS_TO_TICKS(250));
+    } else
+#endif
     if (portal_server)
         httpd_stop(portal_server);
     portal_server = NULL;

@@ -1,0 +1,12 @@
+{
+  "language": "Polski",
+  "start": "Zacznij strzałką",
+  "paused": "Pauza",
+  "resume": "Naciśnij Enter, aby wznowić",
+  "best_score": "Rekord {{score, number}}",
+  "won": "Plansza pełna!",
+  "new_best": "Nowy rekord",
+  "again": "Enter rozpoczyna nową grę",
+  "score": "Wynik",
+  "best": "Rekord"
+}

@@ -75,6 +75,11 @@ The firmware needs [ESP-IDF 6.1.1](https://docs.espressif.com/projects/esp-idf/e
 idf.py build flash monitor
 ```
 
+The separate [Cardputer ADV RAM experiment](targets/s3/README.md) builds with
+`sh targets/s3/build.sh` without ESP-IDF. Its carousel opens Timer, Stopwatch,
+QR Codes, System and Notes. All changes last until reset. The build alone
+stays offline.
+
 Want to help? [Start here](CONTRIBUTING.md).
 
 ## Documents

@@ -11,3 +11,4 @@ typedef struct {
 } ui_status_t;
 
 void ui_status(gfx_surface_t *s, const ui_status_t *status);
+void ui_status_light(gfx_surface_t *s, const ui_status_t *status);

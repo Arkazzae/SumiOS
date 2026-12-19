@@ -61,6 +61,19 @@ static void keys(unsigned code, int times)
 static void everyday(void)
 {
     notes();
+
+    stage_language("pl");
+    stage_open(&app_notes);
+    CHECK(stage_picture("pl-list"));
+    stage_press(OS_KEY_BACKSPACE, 0);
+    CHECK(stage_picture("pl-delete"));
+    stage_press(OS_KEY_ESC, 0);
+    stage_press(OS_KEY_ENTER, 0);
+    CHECK(stage_picture("pl-weekend"));
+    stage_close();
+    stage_forget();
+    stage_language("en");
+
     stage_open(&app_notes);
     CHECK(stage_picture("list"));
     CHECK(!stage_typing());
@@ -407,6 +420,22 @@ static void many(void)
     stage_close();
 }
 
+/* An older date with both śr and paź takes more bytes than its English equivalent. */
+static void polish_date(void)
+{
+    stage_forget();
+    empty_card();
+    stage_language("pl");
+    stage_time(&(os_time_t){2024, 10, 30, 2, 9, 30, 0, 60});
+    stage_file("/notes/Środa.txt", "Żółty rower");
+    day(19, 5);
+    stage_open(&app_notes);
+    stage_press(OS_KEY_ENTER, 0);
+    CHECK(stage_picture("pl-date"));
+    stage_close();
+    stage_language("en");
+}
+
 int main(void)
 {
     everyday();
@@ -417,6 +446,7 @@ int main(void)
     deleting();
     large();
     nasty();
+    polish_date();
     many();
     stage_forget();
     TEST_END();

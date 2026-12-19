@@ -4,7 +4,12 @@
 #include <stdio.h>
 #include <string.h>
 
+#define SUMIOS_USB_PORTAL 1
+#include "../components/system/src/store_upload.h"
 #include "flash.h"
+#include "gfx/text.h"
+#include "store_summaries.h"
+#include "ui/theme.h"
 #include "system/listing.h"
 #include "test.h"
 
@@ -273,6 +278,62 @@ static bool holds(const catalog_t *c, const char *id, const char *version)
     return i >= 0 && !strcmp(catalog_app(c, i)->version, version) && intact(c, i);
 }
 
+/* A browser sends a three-page update. Its first and last byte can each
+ * arrive on their own. An abandoned or substituted package must not replace 1.0. */
+static void usb_update(void)
+{
+    static uint8_t bytes[2 * OS_APP_PAGE + 500];
+    catalog_t c = {.flash = flash, .pages = PAGES, .erase = flash_erase, .write = flash_write};
+    memset(flash, 0xff, SIZE);
+    catalog_scan(&c);
+    make(bytes, "radio", "1.0", 4096, 1);
+    const char *why;
+    CHECK(catalog_install(&c, bytes, 4096, &why) >= 0);
+    make(bytes, "radio", "2.0", sizeof bytes, 2);
+    link_app_t app = offered(bytes);
+    for (uint32_t token = 1; token <= 3; token++) {
+        store_upload_t slot = {.token = token, .total = sizeof bytes};
+        listing_install_t in = {.hash = hash};
+        uint32_t need, most;
+        CHECK(listing_install_start(&in, &c, &app, &need, &most));
+        hash_start();
+        CHECK_EQ(store_upload_put(&slot, token, 0, bytes, 0), STORE_USB_CONFLICT);
+        CHECK_EQ(store_upload_put(&slot, token, 0, bytes, sizeof slot.bytes + 1), STORE_USB_CONFLICT);
+        while (slot.next < sizeof bytes) {
+            uint32_t at = slot.next, left = sizeof bytes - at;
+            if (left == 1) {
+                CHECK_EQ(store_upload_put(&slot, token, at, bytes, 2), STORE_USB_CONFLICT);
+                if (token == 1)
+                    break;
+            }
+            size_t n = at == 0 || left == 1 ? 1 : left > sizeof slot.bytes ? sizeof slot.bytes
+                                                                          : left - 1;
+            CHECK_EQ(store_upload_put(&slot, token - 1, at, bytes + at, n), STORE_USB_CONFLICT);
+            CHECK_EQ(store_upload_put(&slot, token, at + 1, bytes + at, n), STORE_USB_CONFLICT);
+            if (store_upload_put(&slot, token, at, bytes + at, n) != STORE_USB_OK) {
+                CHECK(false);
+                return;
+            }
+            CHECK_EQ(store_upload_put(&slot, token, at, bytes + at, n), STORE_USB_CONFLICT);
+            if (slot.next < sizeof bytes)
+                CHECK_EQ(store_upload_put(&slot, token, slot.next, bytes, 1), STORE_USB_BUSY);
+            CHECK_EQ(slot.size, n);
+            CHECK(listing_install_piece(&in, slot.bytes, slot.size));
+            slot.size = 0;
+        }
+        uint8_t got[32];
+        digest(got);
+        if (token == 2)
+            got[0] ^= 1;
+        CHECK_EQ(listing_install_end(&in, &app, got) == NULL, token == 3);
+        if (token == 3)
+            CHECK(catalog_keep(&c, in.page) >= 0);
+        catalog_scan(&c);
+        CHECK_EQ(c.count, 1);
+        CHECK(holds(&c, "radio", token == 3 ? "2.0" : "1.0"));
+    }
+}
+
 static void installing(void)
 {
     static uint8_t a1[OS_APP_PAGE + 4000], a2[OS_APP_PAGE + 9000], b[30000];
@@ -375,12 +436,157 @@ static void cutting(void)
     }
 }
 
+/* No complete index in memory. Invalid ids and incomplete versions between valid
+ * offers must not consume a page position, even after 255 valid offers. */
+static void part(listing_reader_t *r, const char *s)
+{
+    size_t n = strlen(s);
+    for (size_t i = 0; i < n; i += 29)
+        CHECK(listing_feed(r, (const uint8_t *)s + i, n - i < 29 ? n - i : 29));
+}
+
+static int offers(listing_reader_t *r, unsigned count)
+{
+    part(r, "{\"format\":1,\"apps\":[");
+    for (unsigned i = 0; i < count; i++) {
+        char offer[384];
+        if (i)
+            part(r, ",");
+        if (!(i % 5))
+            part(r, "{\"id\":\"missing\",\"name\":\"Missing\",\"versions\":[{}]},");
+        int n = snprintf(offer, sizeof offer,
+                         "{\"name\":\"Example\",\"names\":{\"pl\":\"Przykład\"},"
+                         "\"versions\":[{\"api\":2,\"version\":\"1.0\",\"size\":132,"
+                         "\"sha256\":\"7872eb42b84d2a829dcd83919074b9c80db69af8b084b33e5f41bbc4c64a063c\","
+                         "\"file\":\"demo.app\",\"icon\":[\"QQoUggABAgMA\"]}],\"id\":\"demo%u\"}",
+                         i);
+        CHECK(n > 0 && (size_t)n < sizeof offer);
+        part(r, offer);
+        if (!(i % 7)) {
+            char *id = strstr(offer, "\"id\":\"demo");
+            CHECK(id);
+            if (id)
+                id[6] = 'D';
+            part(r, ",");
+            part(r, offer);
+        }
+    }
+    part(r, "]}");
+    return listing_end(r);
+}
+
+static void summaries(void)
+{
+    /* The Store detail view has two lines. Wrap at the last space as ui_store_app does. */
+    for (size_t i = 0; i < sizeof store_summaries / sizeof *store_summaries; i++) {
+        const char *s = store_summaries[i].pl;
+        size_t n = strlen(s), end = gfx_text_fit(UI_FONT_VALUE, s, n, 0, 216);
+        if (end < n) {
+            size_t k = end;
+            while (k && s[k] != ' ')
+                k--;
+            if (k)
+                end = k;
+            while (end < n && s[end] == ' ')
+                end++;
+            CHECK_EQ(gfx_text_fit(UI_FONT_VALUE, s + end, n - end, 0, 216), n - end);
+        }
+    }
+
+    /* The catalogue may localize either before or after its English field. */
+    const char *source = "\"summary\":\"A calculator that works like a paper tape\"";
+    const char *localized = "\"summaries\":{\"pl\":\"Nowy opis\",\"en\":\"New text\"}";
+    for (unsigned order = 0; order < 5; order++) {
+        listing_reader_t r;
+        listing_start(&r, apps, 1, order == 4 ? "en" : "pl", 3);
+        part(&r, "{\"format\":1,\"apps\":[{\"id\":\"calculator\",\"name\":\"Calculator\",");
+        if (order == 1) {
+            part(&r, localized);
+            part(&r, ",");
+        }
+        part(&r, order == 3 ? "\"summary\":\"Revised\"" : source);
+        if (order == 2) {
+            part(&r, ",");
+            part(&r, localized);
+        }
+        part(&r, ",\"versions\":[{\"api\":3,\"version\":\"1.0\",\"size\":132,"
+                 "\"sha256\":\"7872eb42b84d2a829dcd83919074b9c80db69af8b084b33e5f41bbc4c64a063c\","
+                 "\"file\":\"demo.app\"}]}]}");
+        CHECK_EQ(listing_end(&r), 1);
+        if (!order)
+            CHECK(!strncmp(apps[0].summary, "Kalkulator", 10));
+        else if (order == 3)
+            CHECK(!strcmp(apps[0].summary, "Revised"));
+        else if (order == 4)
+            CHECK(!strcmp(apps[0].summary, "A calculator that works like a paper tape"));
+        else
+            CHECK(!strcmp(apps[0].summary, "Nowy opis"));
+    }
+}
+
+static void pages(void)
+{
+    const unsigned counts[] = {13, 33, 200, 257, 303};
+    listing_reader_t r;
+    for (size_t k = 0; k < sizeof counts / sizeof *counts; k++) {
+        unsigned n = counts[k];
+        for (unsigned skip = 0; skip < n; skip += LINK_APPS_MAX) {
+            unsigned size = n - skip < LINK_APPS_MAX ? n - skip : LINK_APPS_MAX;
+            listing_page(&r, apps, LINK_APPS_MAX, skip, "pl", 2);
+            CHECK_EQ(offers(&r, n), size);
+            CHECK_EQ(r.total, n);
+            for (unsigned j = 0; j < size; j++) {
+                char id[24];
+                snprintf(id, sizeof id, "demo%u", skip + j);
+                CHECK(!strcmp(apps[j].id, id));
+                CHECK(!strcmp(apps[j].name, "Przykład"));
+                CHECK_EQ(apps[j].icon_size, 9);
+            }
+        }
+        listing_page(&r, apps, LINK_APPS_MAX, n, "en", 3);
+        CHECK_EQ(offers(&r, n), 0);
+        CHECK_EQ(r.total, n);
+    }
+    listing_select(&r, apps, "demo256", "en", 3);
+    CHECK_EQ(offers(&r, 303), 1);
+    CHECK_EQ(r.total, 303);
+    CHECK(!strcmp(apps[0].id, "demo256") && apps[0].icon_size == 9);
+    listing_select(&r, apps, "missing", "en", 3);
+    CHECK_EQ(offers(&r, 303), 0);
+    listing_select(&r, apps, "fish", "en", 3);
+    char *other = strstr(index_text, "\"level\"");
+    CHECK(other);
+    if (other) {
+        memcpy(other, "\"fish\" ", 7);
+        part(&r, index_text);
+        CHECK_EQ(listing_end(&r), -1);
+        memcpy(other, "\"level\"", 7);
+    }
+
+    /* A complete document may end exactly at the byte limit. */
+    listing_start(&r, apps, LINK_APPS_MAX, "en", 3);
+    part(&r, index_text);
+    uint8_t blank[1024];
+    memset(blank, ' ', sizeof blank);
+    for (size_t left = LISTING_BYTES_MAX - index_size; left;) {
+        size_t n = left < sizeof blank ? left : sizeof blank;
+        CHECK(listing_feed(&r, blank, n));
+        left -= n;
+    }
+    CHECK_EQ(listing_end(&r), 3);
+    CHECK(!listing_feed(&r, blank, 1));
+    CHECK_EQ(listing_end(&r), -1);
+}
+
 int main(void)
 {
     load();
     reading();
+    summaries();
+    pages();
     choosing();
     refusing();
+    usb_update();
     installing();
     cutting();
     TEST_END();

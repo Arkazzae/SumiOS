@@ -106,9 +106,11 @@ Apps hand a list of stations or files to `os_play` in [`play.h`](../sdk/include/
 
 **Pictures** are constants in an app's package. `os_play` keeps them where they lie in the view of the `apps` partition, which stays mapped, so they stay readable after the app closes and another one takes the window. A picture anywhere else is dropped. When the pages of that package are erased, the list stops first.
 
+**Album covers.** [Radio](../apps/radio) can opt into a separate lookup while a live stream plays. The app polls `os_play_album` with the current track and title. A worker fetches and decodes one thumbnail into a 76 × 76 RGB565 buffer. Changing the track or title invalidates the result. Closing Radio cancels the lookup and releases the buffer once the worker finishes. The station picture remains available throughout.
+
 **Nothing plays by itself**, not after a restart and not when an app opens.
 
-**Memory.** A list takes one block of 55,208 bytes when `os_play` starts it, and 7 KB for the stack of its task. Both come back when it stops. A second list reuses the block. Without the memory `os_play` returns false and what plays goes on.
+**Memory.** A list takes 22,448 bytes for the player on the S3, a 7 KB task stack and a separate ring of 32 KiB. If the TLS memory check fails, the player waits one scheduler tick and checks again because the app loader may be holding a temporary reservation. If the full ring, the task or a TLS connection would not fit, the player tries a 16 KiB ring. The ring goes back to the heap between retries, after a stream has been paused for ten seconds and when playback ends. Stop releases the player and its task too. A replacement list reuses the player.
 
 | In the block | Bytes |
 |---|---|
@@ -118,7 +120,7 @@ Apps hand a list of stations or files to `os_play` in [`play.h`](../sdk/include/
 | Copied list | 4,744 |
 | Server's answer, song names, address | 2,600 |
 
-The sound task has 5.2 KB of static memory, 4 KB of it its stack, 0.9 KB more than the tone task had. A stream over TLS takes about 40 KB more while it is open, and the radio asks for 48 KB before it starts one. From the 340 KB free with the launcher on screen, Wi-Fi takes 28 KB and a list 62 KB, so about 250 KB stay free for an app while a stream plays over http and about 200 KB over https. An app's block is at most 128 KB. These are sums, not yet measured together.
+The sound task has 5.2 KB of static memory, 4 KB of it its stack, 0.9 KB more than the tone task had. A stream over TLS takes about 40 KB more while it is open, and the radio asks for 48 KB before it starts one. From the 340 KB free with the launcher on screen, Wi-Fi takes 28 KB and a list 62 KB, so about 250 KB stay free for an app while a stream plays over http and about 200 KB over https. An app uses at most 128 KB across up to four blocks. These are sums, not yet measured together.
 
 **Flash.** While a page is erased everything in flash stands still, 17 to 24 ms for 4 KB and 43 to 48 ms for 64 KB of empty pages. The queue in front of the chip holds ten buffers of 5.8 ms, 58 ms in 5 KB from the first sound on, and a block is due when one has played, so 52 ms must outlast the stall and the decoding of a frame. With five buffers, 29 ms, a setting written every 100 ms made 216 blocks late in 90 s; with ten, none. The interrupt that hands played buffers back runs from internal RAM (`CONFIG_I2S_ISR_IRAM_SAFE`, 260 bytes): from flash it would hand back only the last buffer after a stall, and the others would play again what they held. A write keeps flash still for at most 1 KB, about 2.4 ms. So settings and saved values, which erase 4 KB at a time, pass under the music. One erase of 64 KB still outlasts the queue: installing an app and updating the system should erase 4 KB at a time while a list plays. [`tests/device/player`](../tests/device/player) measures the erases and the late buffers: 203 erases of 4 KB made one block late, after a stall of 160 ms that is not explained yet.
 
@@ -130,7 +132,7 @@ The parts that need no device:
 | `http` | Status and headers of the server, `ICY 200 OK`, chunks, redirects | 2.3 KB | 0.3 KB | 1.2 KB |
 | `icy` | Song names out of the sound | 0.4 KB | | 400 B |
 | `playlist` | Entries of `.m3u` and `.pls`, text from strangers made safe | 2.0 KB | 0.1 KB | 12 B |
-| `ring` | Network to decoder, one writer, one reader, no lock | 0.2 KB | | 32 KB |
+| `ring` | Network to decoder, one writer, one reader, no lock | 0.2 KB | | 16 or 32 KiB |
 | `resample` | 8 to 48 kHz in, 44.1 kHz out | 0.3 KB | 1 KB | 44 B |
 | `mix` | Tones over the music, ducking, fades | 0.3 KB | | 4 B |
 | `tracks` | The copied list, and pictures of 16 colours drawn as RGB565 | 0.6 KB | | 4.7 KB |
@@ -142,7 +144,9 @@ Code is counted by the S3 compiler at `-O2`. On the device side, at `-Os`, the s
 
 **Names of songs.** The title ends at the first `';`, because titles have quotes inside. It is UTF-8 when it is valid UTF-8 and Windows-1252 otherwise, `\uXXXX` escapes left in by stations are decoded, and control characters become spaces. Empty and `_` mean nothing.
 
-**The ring** holds 32 KB, 2 s at 128 kbit/s and 1.4 s at 192. Servers send several seconds at once when a stream starts, so it is full at once. It only has to bridge stalls of a connection that stays up. A longer gap is a lost connection, and connecting again is better than waiting.
+**The ring** holds about 2 s at 128 kbit/s and 1.4 s at 192 kbit/s at full capacity. The smaller ring holds half as much. It bridges short stalls while a connection stays up.
+
+The [silent device test](../tests/device/player/main/memory.c) builds with `-DPLAYER_MEMORY=1` in the player test project. It checks both capacities, allocation failures, queue saturation, pause and restart, and compares free memory and the largest block before and after the cycles. It needs no station, files or speaker.
 
 **Changing the rate.** A windowed sinc of 8 taps, Kaiser window with beta 5, cut at half the input rate, in 64 phases taken at the nearest one, Q14. Against exact resampling of a sine at every input rate the signal to error is above 50 dB at a twentieth of the input rate, 44 dB at a fifth and 25 dB at 0.35, where encoders have already cut most of the sound. By the S3 compiler's code an output sample takes 73 instructions, 40 of them the taps through the multiply-accumulate unit, and an input sample 12. At 44.1 kHz the samples are only copied.
 

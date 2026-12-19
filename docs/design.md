@@ -2,16 +2,16 @@
 
 ## Where colour comes from
 
-**The system has no colour of its own.** Boot, launcher, search, settings, dialogs, notifications and the status bar are black, white and the greys below.
+**The system starts in greyscale.** Boot, search, settings, dialogs, notifications and the status bar use black, white and the greys below.
 
-**Colour comes from content.** An album cover, a running timer or a picture of an app keeps its colours wherever the system shows it.
+**Content keeps its colour.** An album cover, a running timer or a picture of an app keeps its colours wherever the system shows it.
 
 **Apps are free.** An app owns the whole 240 × 135 screen and picks its own colours, type and layout. It can use the system components, but it does not have to.
 
 Where the two meet, the system wins:
 
 - A system dialog or notification over an app is drawn in system greys. It comes from the top edge or sits in the middle, and the app around it stays visible.
-- An app's icon in the launcher is a single-colour glyph, because the launcher is part of the system.
+- Launcher icons are monochrome by default. Search always uses monochrome glyphs.
 
 ## Home
 
@@ -19,7 +19,7 @@ Home shows the time and whatever is going on right now.
 
 | State | Screen |
 | --- | --- |
-| Nothing is running | Black, with the clock in one of seven looks |
+| Nothing is running | A clock face, Weather or Agenda |
 | Something is running | The clock shrinks to 44 px and moves left, a live card takes the right side |
 | Several things are running | The card moves to x 128 and the next one shows 105 px further, at the right edge. Left and right switch |
 | A card has keys | The keys and its two lines take the place of the clock, which moves to the status bar |
@@ -29,7 +29,11 @@ Home shows the time and whatever is going on right now.
 
 **The background comes from the picture.** The main hue of the picture and a related one, at most 42° apart, fill a 5 × 3 grid that is blended into a smooth surface. Brightness is fixed so that white text always has a contrast of at least 7:1. A black and white picture gives a grey background. Text on it is never dimmer than `#BBBBBB`, which keeps 4.5:1.
 
-**Seven looks** for quiet home. Each has a place for the notice where it covers nothing, at any hour, in 12 or 24 hours, and with the longest names of days and months. Clock face in the Time settings chooses one: left and right show each look with its name, Enter keeps it. Cities shows the first three of Tokyo, London, New York and Los Angeles that are not in this time zone.
+**Settings → Display → Home screen** lets you preview each look with left and right. Enter keeps the choice. The same picker is available from Time. The seven clock faces leave room for a notice. Cities shows three places in other time zones.
+
+**Weather** shows the last forecast saved by the [Weather app](../apps/weather), even when offline. Six columns show local time on the device, temperature in Celsius and precipitation probability. The current hour is highlighted. Once the six hours pass, home prompts you to open Weather. Only Enter in the app starts a download. **Agenda** shows the next reminder posted by Calendar. Other live activities and alerts keep their controls. On an empty home screen, Down opens the corresponding app or takes you to the store if available.
+
+**Always On** is off by default. Display groups the switch with brightness and the idle timeout. With Always On enabled, a device that knows the time shows the time and date at the lowest backlight level after the timeout. The clock redraws once per minute. The first key wakes the previous screen. The backlight uses power even on a black screen. Choosing Never turns Always On off. Enabling it with Never selected sets a one-minute timeout.
 
 | Look | Clock | Notice |
 | --- | --- | --- |
@@ -47,9 +51,9 @@ Home shows the time and whatever is going on right now.
 
 **The strip** shows what runs in the background over an app: a dark sheet 224 × 46 px at the top with a 34 px picture, two lines and the keys. It slides down from above the screen in 200 ms. The small picture is the large one averaged, not drawn again.
 
-**The volume** is a bar along the top, over home or over an app, for a moment after a key.
+**Keys.** On home, down opens the keys of the card, Space pauses or resumes what plays, and left and right switch cards when there are several. In the keys, left and right act, Enter is the white button, down opens the app and Esc goes back. Over an app, a short press of G0 shows the strip with what runs, then the next thing, then hides it; holding G0 goes home.
 
-**Keys.** On home, down opens the keys of the card, Space pauses or resumes what plays, and left and right switch cards when there are several. In the keys, left and right act, Enter is the white button, down opens the app and Esc goes back. Over an app, a short press of G0 shows the strip with what runs, then the next thing, then hides it; holding G0 goes home. Minus and plus change the volume on home and in the strip, Fn with - and = over an app.
+**Volume.** Press Fn + − or Fn + = to lower or raise the volume in steps of 10% on system screens and in apps. On home and in the strip, minus and plus also work alone. The volume bar at the top stays visible for 1.4 seconds after the last shortcut. The prompt about an unresponsive app takes priority over the bar, but volume shortcuts still work. Fn + M mutes or restores the previous level. If the device starts muted, the first restore sets it to 50%. In Settings → Volume, use Left and Right to adjust the level or Enter to mute and restore it.
 
 **Switching cards** takes 260 ms. The card that comes slides in from the right over the one that goes, and the background blends from one set of colours to the other. Going back, the card that goes slides away to the right.
 
@@ -58,6 +62,14 @@ Home shows the time and whatever is going on right now.
 Home changes only when something happens: a track, a minute, a card, a key. Nothing on it moves by itself.
 
 ## Launcher
+
+**Settings → Display → Icon style** starts on **Classic** for new and updated devices. This keeps the original monochrome launcher. **Color (dark)** and **Color (light)** show the same colour icons on dark and light backgrounds. Apps without colour artwork keep their original glyphs. The choice affects only the launcher and survives a restart.
+
+Press Left or Right to change the style. Enter cycles through all three.
+
+| Color (dark) | Color (light) |
+| --- | --- |
+| ![Dark launcher](../tests/screens/launcher-color.png) | ![Light launcher](../tests/screens/launcher-light.png) |
 
 A row of tiles with the selected one in the middle. Left and right move it, Enter opens, typing searches.
 
@@ -150,7 +162,7 @@ Corners are continuous curves, not circular arcs.
 
 ## Icons
 
-The icons are our own, drawn for this screen. They are in [`brand/icons/`](../brand/icons/).
+The Classic icons are our own, drawn for this screen. They are in [`brand/icons/`](../brand/icons/).
 
 - Solid shapes. A line is used only where the thing itself is a line, such as Wi-Fi.
 - Corners use the same curve as the launcher tiles.
@@ -158,4 +170,8 @@ The icons are our own, drawn for this screen. They are in [`brand/icons/`](../br
 - Cuts and gaps are never narrower than 3 units of the 32-unit square. That is still a pixel and a half in a 17 px icon.
 - An icon shows the thing itself: Snake is a snake, not a game controller. The controller stands for all games, on their tile.
 
-The set is drawn by [`tools/icons/draw.py`](../tools/icons/draw.py), where a handful of numbers shape every icon. The device stores outlines, not pictures, so one icon serves every size.
+The set is drawn by [`tools/icons/draw.py`](../tools/icons/draw.py), where a handful of numbers shape every icon. The device scales each outline to every size.
+
+Both colour styles use [separate artwork](../components/ui/icons/) for launcher tiles. The system matches it by app ID so changing the language keeps the same icon. Apps still provide their usual outline.
+
+To rebuild the colour artwork after editing an SVG, run `python3 components/ui/icons/pack.py` with Pillow 11.3.0 and resvg-py 0.3.2. The generated images are in the repository, so regular builds need neither package.

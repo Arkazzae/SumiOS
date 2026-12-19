@@ -5,6 +5,7 @@
 #include <string.h>
 
 #include "sumios.h"
+#include "text.h"
 
 enum { WORLD, TIMER, STOPWATCH, SCREENS };
 enum { SET, RUNNING, PAUSED, DONE };
@@ -188,9 +189,10 @@ static void post_card(const state_t *c)
     }
     char total[16], line[24];
     duration(total, c->s.total);
-    snprintf(line, sizeof line, "of %s", total);
-    os_card(&(os_card_t){c->s.name[0] ? c->s.name : "Timer", line, NULL, rgb(ORANGE),
-                         c->s.end - c->s.total * SECOND, c->s.end, "Time is up"});
+    text_total(os_language(), line, sizeof line, total);
+    os_card(&(os_card_t){c->s.name[0] ? c->s.name : text_in(os_language(), TEXT_TIMER), line, NULL,
+                         rgb(ORANGE), c->s.end - c->s.total * SECOND, c->s.end,
+                         text_in(os_language(), TEXT_TIME_UP)});
 }
 
 static void start_timer(state_t *c, int64_t now)
@@ -431,6 +433,7 @@ static void start_fresh(state_t *c)
     }
     c->s = (saved_t){.count = 3};
     c->s.cities[0] = (uint8_t)(os_city_name(home) ? home : 0);
+    /* Lookup also accepts English names. The system supplies localized display names. */
     c->s.cities[1] = (uint8_t)os_city_find("Tokyo", 0);
     c->s.cities[2] = (uint8_t)os_city_find("Chicago", 0);
 }
@@ -601,18 +604,20 @@ static void text(gfx_surface_t *s, int x, int y, const char *line, os_font_t fon
     gfx_text(s, x, y, line, strlen(line), &style);
 }
 
-static void relative(char out[32], int difference)
+static const char *relative(char out[32], int difference)
 {
+    const char *language = os_language();
     int h = abs(difference) / 60, m = abs(difference) % 60;
-    const char *way = difference > 0 ? "ahead" : "behind";
     if (!difference)
-        snprintf(out, 32, "Same time");
-    else if (!m)
-        snprintf(out, 32, "%d h %s", h, way);
-    else if (!h)
-        snprintf(out, 32, "%d min %s", m, way);
-    else
-        snprintf(out, 32, "%d h %d min %s", h, m, way);
+        return text_in(language, TEXT_SAME_TIME);
+    if (!m)
+        return difference > 0 ? text_hours_ahead(language, out, 32, h)
+                              : text_hours_behind(language, out, 32, h);
+    if (!h)
+        return difference > 0 ? text_minutes_ahead(language, out, 32, m)
+                              : text_minutes_behind(language, out, 32, m);
+    return difference > 0 ? text_both_ahead(language, out, 32, h, m)
+                          : text_both_behind(language, out, 32, h, m);
 }
 
 /* The name being typed: what matches so far in full colour, the rest of the city dimmed. */
@@ -626,15 +631,18 @@ static void search_line(const state_t *c, gfx_surface_t *s, int y, int city, con
     gfx_rect(s, x, y + 8, 2, 17, style.ink);
     style.ink.value = rgb(look->dim);
     gfx_text_ellipsis(s, x + 3, y + 21, rest, strlen(rest), RIGHT - 90 - x, &style);
-    if (!c->search[0])
-        gfx_text(s, x + 3, y + 21, "Type a city", 11, &style);
+    if (!c->search[0]) {
+        const char *hint = text_in(os_language(), TEXT_TYPE_CITY);
+        gfx_text(s, x + 3, y + 21, hint, strlen(hint), &style);
+    }
 }
 
 /* Keep and Remove under the question, the chosen one on a pill in the colour of the words. Returns
  * where the pills end. */
 static int choices(gfx_surface_t *s, int y, bool yes, const sky_t *look)
 {
-    static const char *const two[] = {"Keep", "Remove"};
+    const char *const two[] = {text_in(os_language(), TEXT_KEEP),
+                               text_in(os_language(), TEXT_REMOVE)};
     uint32_t sky = (uint32_t)look->top[0] << 16 | look->top[1] << 8 | look->top[2];
     int x = LEFT;
     for (int i = 0; i < 2; i++) {
@@ -666,26 +674,25 @@ static void band(const state_t *c, gfx_surface_t *s, int index, int y, int32_t u
     sky(s, y, from, to, mix);
 
     char line[32];
+    const char *caption = "";
     if (editing && city < 0 && c->search[0])
-        snprintf(line, sizeof line, "%s",
-                 os_city_find(c->search, 0) < 0 ? "No city by that name" : "Not in this time zone");
-    else if ((editing && city < 0) || asking)
-        line[0] = 0;
-    else if (index == 0 && !editing)
-        snprintf(line, sizeof line, "%s",
-                 c->s.visited & 1 << TIMER ? "You are here" : "Tab for timer");
-    else
-        relative(line, offset - zone);
+        caption = text_in(os_language(),
+                          os_city_find(c->search, 0) < 0 ? TEXT_UNKNOWN_CITY : TEXT_WRONG_ZONE);
+    else if (!asking && city >= 0)
+        caption =
+            index == 0 && !editing
+                ? text_in(os_language(), c->s.visited & 1 << TIMER ? TEXT_HERE : TEXT_TAB_TIMER)
+                : relative(line, offset - zone);
     gfx_style_t style = {os_font(OS_FONT_17_BOLD), GFX_LEFT, 0, {rgb(look->ink), 255}};
     char question[48];
     const char *name = editing ? "" : os_city_name(city);
     if (asking) {
-        snprintf(question, sizeof question, "Remove %s?", name);
+        text_remove_city(os_language(), question, sizeof question, name);
         name = question;
     }
     int room = asking ? RIGHT - LEFT : NAME_WIDTH;
     int words = max(gfx_text_width(style.font, name, strlen(name), 0),
-                    gfx_text_width(os_font(OS_FONT_12), line, strlen(line), 0));
+                    gfx_text_width(os_font(OS_FONT_12), caption, strlen(caption), 0));
     words = editing ? RIGHT - 90 : min(words, room);
     if (asking)
         words = max(words, choices(s, y + 36, c->yes, look) - LEFT);
@@ -703,7 +710,7 @@ static void band(const state_t *c, gfx_surface_t *s, int index, int y, int32_t u
         search_line(c, s, y, city, look);
     else
         gfx_text_ellipsis(s, LEFT, y + 21, name, strlen(name), room, &style);
-    text(s, LEFT, y + 36, line, OS_FONT_12, GFX_LEFT, look->dim);
+    text(s, LEFT, y + 36, caption, OS_FONT_12, GFX_LEFT, look->dim);
     if (city >= 0 && !asking) {
         snprintf(line, sizeof line, "%02d:%02d", minute / 60, minute % 60);
         gfx_number_style_t big = {GFX_FX(30), GFX_RIGHT, true, style.ink};
@@ -720,8 +727,8 @@ static int64_t draw_world(state_t *c, gfx_surface_t *s, int64_t now)
     if (!utc_now(&utc, &zone, &second)) {
         if (c->full || c->minute != -1) {
             gfx_clear(s, rgb(0x101A38));
-            text(s, GFX_W / 2, 72, "Set the time in Settings", OS_FONT_15_BOLD, GFX_CENTER,
-                 0xFFFFFF);
+            text(s, GFX_W / 2, 72, text_in(os_language(), TEXT_SET_TIME), OS_FONT_15_BOLD,
+                 GFX_CENTER, 0xFFFFFF);
         }
         c->minute = -1;
         return now + SECOND;
@@ -733,8 +740,8 @@ static int64_t draw_world(state_t *c, gfx_surface_t *s, int64_t now)
         if (shown < 3) {
             gfx_rect(s, 0, shown * BAND, GFX_W, GFX_ROWS, (gfx_ink_t){0, 255});
             if (c->selected < 0)
-                text(s, LEFT, shown * BAND + 26, "Enter adds a city", OS_FONT_12, GFX_LEFT,
-                     0x999999);
+                text(s, LEFT, shown * BAND + 26, text_in(os_language(), TEXT_ADD_CITY), OS_FONT_12,
+                     GFX_LEFT, 0x999999);
         }
         uint16_t *pixels = s->pixels;
         memcpy(pixels + GFX_H * GFX_W, pixels + (GFX_H - 1) * GFX_W, GFX_W * sizeof *pixels);
@@ -748,9 +755,9 @@ static int64_t draw_world(state_t *c, gfx_surface_t *s, int64_t now)
 /* --- Drawing the timer --- */
 
 typedef struct {
-    char name[NAME_MAX + 1], right[24], big[16];
+    char typed[NAME_MAX + 1], total[24], big[16];
     os_font_t right_font;
-    const char *hint;
+    const char *name, *right, *hint;
     int border; /* Where the orange part ends, in 1/16 px. */
     int size;
 } timer_view_t;
@@ -770,11 +777,11 @@ static void microwave(char out[16], const char *digits)
     out[k] = 0;
 }
 
-static const char *const HINTS[] = {
-    [SET] = "Enter starts",
-    [RUNNING] = "Enter pauses",
-    [PAUSED] = "Enter goes on, Backspace resets",
-    [DONE] = "Any key stops the sound",
+static const text_t HINTS[] = {
+    [SET] = TEXT_START,
+    [RUNNING] = TEXT_PAUSE,
+    [PAUSED] = TEXT_RESUME,
+    [DONE] = TEXT_SILENCE,
 };
 
 static void timer_view(const state_t *c, int64_t now, timer_view_t *v)
@@ -782,27 +789,28 @@ static void timer_view(const state_t *c, int64_t now, timer_view_t *v)
     char digits[DIGITS_MAX + 1], total[16];
     int64_t left = remaining(c, now), length = c->s.total * SECOND;
     typed_seconds(c, digits);
-    if (c->s.timer == SET && c->typed[0])
-        typed_name(c, v->name);
-    else
-        strcpy(v->name, c->s.name);
+    v->name = c->s.name;
+    if (c->s.timer == SET && c->typed[0]) {
+        typed_name(c, v->typed);
+        v->name = v->typed;
+    }
     if (!v->name[0])
-        strcpy(v->name, "Timer");
+        v->name = text_in(os_language(), TEXT_TIMER);
     if (c->s.timer == SET && digits[0])
         microwave(v->big, digits);
     else
         duration(v->big, ceil_div(left, SECOND));
     v->border = c->s.timer == SET ? STEPS : length ? (int)ceil_div(STEPS * left, length) : 0;
     duration(total, c->s.total);
-    snprintf(v->right, sizeof v->right, "of %s", total);
+    v->right = text_total(os_language(), v->total, sizeof v->total, total);
     v->right_font = c->s.timer == SET ? OS_FONT_12_BOLD : OS_FONT_15_BOLD;
     if (c->s.timer == SET)
-        strcpy(v->right, c->s.visited & 1 << STOPWATCH ? "" : "Tab for stopwatch");
+        v->right = c->s.visited & 1 << STOPWATCH ? "" : text_in(os_language(), TEXT_TAB_STOPWATCH);
     if (c->s.timer == DONE)
-        strcpy(v->right, "Time is up");
-    v->hint = HINTS[c->s.timer];
+        v->right = text_in(os_language(), TEXT_TIME_UP);
+    v->hint = text_in(os_language(), HINTS[c->s.timer]);
     if (c->s.timer == SET && !c->s.total && !digits[0])
-        v->hint = "Type a time and a name";
+        v->hint = text_in(os_language(), TEXT_TYPE_TIMER);
     if (c->s.timer == DONE && !c->tone)
         v->hint = "";
     v->size = 80;
@@ -907,14 +915,14 @@ static int64_t draw_stopwatch(state_t *c, gfx_surface_t *s, int64_t now)
     if (c->full || size != c->size || x != c->big_x0) {
         gfx_clear(s, blue);
         char line[40], lap[24];
-        text(s, LEFT, 22, "Stopwatch", OS_FONT_17_BOLD, GFX_LEFT, NAVY);
+        text(s, LEFT, 22, text_in(os_language(), TEXT_STOPWATCH), OS_FONT_17_BOLD, GFX_LEFT, NAVY);
         lap_text(lap, c->s.lap_time);
-        snprintf(line, sizeof line, "Lap %d  %s", c->s.laps, lap);
+        text_lap(os_language(), line, sizeof line, c->s.laps, lap);
         if (c->s.laps)
             text(s, RIGHT, 22, line, OS_FONT_15_BOLD, GFX_RIGHT, NAVY);
-        const char *hint = c->s.running ? "Space takes a lap"
-                           : e          ? "Backspace resets"
-                                        : "Enter starts";
+        const char *hint = c->s.running ? text_in(os_language(), TEXT_TAKE_LAP)
+                           : e          ? text_in(os_language(), TEXT_RESET)
+                                        : text_in(os_language(), TEXT_START);
         text(s, LEFT, 125, hint, OS_FONT_12_BOLD, GFX_LEFT, NAVY);
         c->big[0] = c->small[0] = 0;
     }

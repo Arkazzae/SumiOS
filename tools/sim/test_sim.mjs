@@ -109,14 +109,14 @@ async function start(folder) {
   s.press = async code => { await s.send(`key ${code} 0 0`); await s.send(`key ${code} 0 2`) }
   s.pixel = () => s.pictures.at(-1)
   s.count = async ms => { const n = s.pictures.length; await sleep(ms); return s.pictures.length - n }
-  s.running = () => +[...s.log.matchAll(/runs as process (\d+)/g)].at(-1)?.[1]
+  s.running = () => +[...s.log.matchAll(/runs as process (\d+)\r?\n/g)].at(-1)?.[1]
   s.end = async () => {
     const pid = s.running()
     sim.kill('SIGINT')
     await new Promise(done => sim.exitCode === null ? sim.on('exit', done) : done())
     return pid
   }
-  await s.until(() => s.state.open && s.pictures.length, 'picture')
+  await s.until(() => s.running() && s.state.open && s.pictures.length, 'process and picture')
   return s
 }
 
@@ -148,10 +148,11 @@ test('an app made here, from its first picture to the end', async t => {
     assert.ok(!existsSync(join(card, 'old.txt')))
   }
   const s = await start(folder)
-  const save = async (source, ok) => {
-    const n = s.log.split('runs as process').length
+  const save = async (source, pixel) => {
+    const pid = s.running()
     writeFileSync(join(folder, 'app.c'), source)
-    await s.until(ok ?? (() => s.log.split('runs as process').length > n && s.state.open), 'new build')
+    // The picture arrives over HTTP and the PID on stdout, in either order.
+    await s.until(() => s.running() !== pid && s.state.open && s.pixel() === pixel, 'new process and picture')
   }
 
   try {
@@ -225,26 +226,28 @@ test('an app made here, from its first picture to the end', async t => {
     })
 
     await t.test('a saved value and the card survive a new build', async () => {
-      await save(probe(2), () => s.pixel() === 0x2001)
+      await save(probe(2), 0x2001)
       assert.equal(readFileSync(join(card, 'kept.txt'), 'utf8'), 'kept')
       unchanged()
     })
 
     await t.test('a build error keeps the old version running', async () => {
       const pid = s.running()
-      await save(probe(2) + 'int broken(void) { return }\n', () => s.state.build?.ok === false)
+      writeFileSync(join(folder, 'app.c'), probe(2) + 'int broken(void) { return }\n')
+      await s.until(() => s.state.build?.ok === false, 'build error')
       assert.match(s.state.build.text, /app\.c:\d+:\d+: error/)
       assert.ok(await s.count(300) > 5)
       assert.equal(s.running(), pid)
+      assert.ok(!gone(pid))
     })
 
     await t.test('a crash is reported with its line, and the next save repairs it', async () => {
-      await save(probe(3, true))
+      await save(probe(3, true), 0x3001)
       await s.press(120)
       await s.until(() => s.state.error, 'report')
       assert.match(s.state.error, /app\.c:\d+/)
       assert.equal(s.state.open, false)
-      await save(probe(4), () => s.state.open && s.pixel() === 0x4001)
+      await save(probe(4), 0x4001)
       assert.equal(s.state.error, null)
     })
   } finally {

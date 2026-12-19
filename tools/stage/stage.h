@@ -9,6 +9,10 @@
 
 void stage_open(const os_app_t *app);
 void stage_close(void);
+/* Pin an offline VPN snapshot, or reset the simulated node with NULL. */
+void stage_vpn(const os_vpn_status_t *status);
+void stage_vpn_mode(os_vpn_mode_t mode, const os_vpn_status_t *status);
+void stage_weather(const os_forecast_t *forecast, os_weather_state_t state);
 bool stage_is_open(void); /* Esc closes an app that has no use for it. */
 
 /* Lets time pass. The app draws when it has asked to, at most once per refresh of the panel. */
@@ -45,6 +49,9 @@ void stage_bytes(const char *path, const void *data, size_t size);
  * plays until the network goes. A file opens in 20 ms and lasts STAGE_FILE_SECONDS. */
 enum { STAGE_FILE_SECONDS = 180 };
 void stage_network(bool up);        /* Up at first. Down, every stream is lost. */
+/* Offline fixture for one exact title and station. NULL clears it. */
+bool stage_compact(void); /* The current list asked for the smaller ring. */
+void stage_album(int track, const char *says, const uint16_t *pixels);
 void stage_says(const char *text);  /* What the stream plays now, "" for nothing. */
 int stage_tracks(const os_track_t **list); /* The list that plays, its length, 0 for none. */
 bool stage_playing(os_playing_t *out); /* As os_playing, for whichever app it is. */
@@ -70,3 +77,9 @@ unsigned stage_changes(void);       /* Grows with every change to the card or th
 void *stage_values(size_t *size);
 /* The files and folders on the card, one per call from *at = 0, NULL after the last. */
 const char *stage_card_next(int *at, bool *folder, const void **data, size_t *size);
+
+/* Offline answer for the next send, or update the one still loading. */
+void stage_chat(const char *answer, os_chat_state_t state);
+/* Last accepted send. Room for OS_CHAT_MESSAGES entries, or NULL for just the count. */
+unsigned stage_chat_sent(os_chat_message_t *out);
+void stage_chat_profile(unsigned profile, const char *url, const char *model, bool key);

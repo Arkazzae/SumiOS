@@ -72,6 +72,12 @@ static bool close(json_t *j)
 
 static bool add(json_t *j, uint8_t c)
 {
+    if (!j->is_key && j->value) {
+        if (j->size + 1 >= j->capacity)
+            return fail(j);
+        j->value[j->size++] = (char)c;
+        return true;
+    }
     if (j->size >= (j->is_key ? JSON_KEY_MAX : JSON_TEXT_MAX))
         return fail(j);
     j->text[j->size++] = (char)c;
@@ -114,9 +120,14 @@ static bool escaped(json_t *j)
 
 static bool string_end(json_t *j)
 {
+    if (!j->is_key) {
+        if (j->value && j->size >= j->capacity)
+            return fail(j);
+        char *value = j->value ? j->value : j->text;
+        value[j->size] = 0;
+        return emit(j, JSON_STRING, value, j->size) && after(j);
+    }
     j->text[j->size] = 0;
-    if (!j->is_key)
-        return emit(j, JSON_STRING, j->text, j->size) && after(j);
     for (int i = 0; i <= j->size; i++)
         j->key[j->depth][i] = j->text[i];
     j->state = COLON;
@@ -183,8 +194,9 @@ static bool number_end(json_t *j)
     uint8_t p = j->part;
     if (p != N_ZERO && p != N_INT && p != N_FRAC && p != N_EXP)
         return fail(j);
-    j->text[j->size] = 0;
-    return emit(j, JSON_NUMBER, j->text, j->size) && after(j);
+    char *value = j->value ? j->value : j->text;
+    value[j->size] = 0;
+    return emit(j, JSON_NUMBER, value, j->size) && after(j);
 }
 
 static bool step(json_t *j, uint8_t c)

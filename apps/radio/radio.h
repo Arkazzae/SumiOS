@@ -61,9 +61,9 @@ typedef struct {
     os_playing_t seen;
     bool mine; /* What plays is this list. */
     bool failed, full, moving;
+    bool covers, prompt, save_failed, album;
     uint8_t notice, failed_at, mark;
     uint32_t shown; /* The line under the name, to tell when it changed. */
-    uint16_t pixels[BIG * BIG];
 } radio_t;
 
 /* A cover at a size of the dial, stored like os_picture_t. */

@@ -27,7 +27,7 @@ uint32_t table_count(void);
 
 /* Maps installed app `i`, takes its memory and starts its task. Nothing is called yet. */
 run_start_t run_start(int i);
-uint32_t run_need(const os_package_t *p); /* Bytes of memory. */
+uint32_t run_need(const os_package_t *p); /* Total bytes, zero above the app limit. */
 
 /* Starts a call. The last one has to be done. */
 void run_open(int64_t now);
@@ -47,6 +47,11 @@ const gfx_app_layer_t *run_scene_layer(void);
  * task away, unless it is inside the system: then the device restarts. Gives back the memory and
  * everything the app left open. */
 void run_end(void);
+
+/* A direct switch can pass the previous layer to the next start. The caller
+ * frees any layer left over if the switch is cancelled or refused. */
+void run_end_to(void **layer);
+run_start_t run_start_with_layer(int i, void **layer);
 
 /* Seconds the game with this id was played: from opening to closing, added up when it closes. 0
  * before the first time. */

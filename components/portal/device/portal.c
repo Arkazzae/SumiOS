@@ -23,6 +23,9 @@
 #include "portal/json.h"
 #include "portal/mdns_device.h"
 #include "psa/crypto.h"
+#ifdef SUMIOS_USB_PORTAL
+#include "portal/transport.h"
+#endif
 
 /* The name it holds on the network, such as sumi.local, or empty while it probes or has none. */
 void portal_host_name(char out[PORTAL_HOST_MAX + 1])
@@ -47,6 +50,11 @@ enum {
     /* What starting needs besides the block: the server's task and sockets, this task, and room for
      * requests. radio_room adds the reserve every radio leaves. */
     NEED = sizeof(block_t) + 6144 + STACK + 8 * 1024,
+#ifdef SUMIOS_USB_PORTAL
+    USB_STACK = 4096,
+    /* The NCM task, up to five queued Ethernet frames and lwIP receive buffers. */
+    USB_NEED = NEED + (USB_STACK - STACK) + 17 * 1024,
+#endif
 };
 
 static const char TAG[] = "portal", NVS_PART[] = "settings", SPACE[] = "portal", KEY[] = "sessions";
@@ -63,6 +71,21 @@ static portal_facts_t facts;
  * new code here under the lock instead of drawing it there. */
 static char code[sizeof facts.code];
 static atomic_bool hash_broke;
+
+#ifdef SUMIOS_USB_PORTAL
+/* Fixed before the server starts, unchanged until its sockets are closed. */
+static bool via_usb, usb_cleanup;
+
+bool portal_stopping(void)
+{
+    return atomic_load(&stop_asked);
+}
+
+bool portal_over_usb(void)
+{
+    return via_usb;
+}
+#endif
 
 /* What the screen told, under `lock`. */
 static struct {
@@ -95,6 +118,9 @@ static void set_facts(uint8_t state, uint8_t why, uint32_t address)
     facts.state = state;
     facts.why = why;
     facts.address = address;
+#ifdef SUMIOS_USB_PORTAL
+    facts.usb = state != PORTAL_OFF && via_usb;
+#endif
     if (state == PORTAL_ON)
         memcpy(facts.code, code, sizeof facts.code);
     else
@@ -199,6 +225,12 @@ size_t portal_status_json(char *out, size_t size)
     portal_json_key(&w, "charging");
     portal_json_bool(&w, false);
     portal_json_close(&w);
+#ifdef SUMIOS_USB_PORTAL
+    if (portal_over_usb()) {
+        portal_json_key(&w, "usb");
+        portal_json_bool(&w, true);
+    }
+#endif
     portal_json_key(&w, "wifi");
     if (t.online) {
         portal_json_object(&w);
@@ -311,6 +343,10 @@ static void load(block_t *b)
 
 uint32_t portal_address_now(void)
 {
+#ifdef SUMIOS_USB_PORTAL
+    if (via_usb)
+        return portal_usb_ready() ? portal_usb_address() : 0;
+#endif
     esp_netif_ip_info_t info;
     esp_netif_t *station = esp_netif_get_handle_from_ifkey("WIFI_STA_DEF");
     if (!station || esp_netif_get_ip_info(station, &info) != ESP_OK)
@@ -333,12 +369,21 @@ static void stop(int why)
     http_stop();
     watch_stop();
     portal_port.card_hold(false);
-    wifi_release();
+#ifdef SUMIOS_USB_PORTAL
+    if (via_usb) {
+        /* Do not remove the netif until both socket owners have stopped. */
+        usb_cleanup = !portal_usb_stop();
+        if (usb_cleanup)
+            why = PORTAL_NOT_STARTED;
+    } else
+#endif
+        wifi_release();
     portal_store();
     block_t *b = portal_block;
     portal_block = NULL;
     heap_caps_free(b);
     set_facts(why < 0 ? PORTAL_OFF : PORTAL_FAILED, why < 0 ? 0 : (uint8_t)why, 0);
+    portal_port.vpn_hold(false);
     heap("portal stopped");
 }
 
@@ -403,6 +448,50 @@ static void run(void *unused)
     vTaskDelete(NULL);
 }
 
+#ifdef SUMIOS_USB_PORTAL
+/* No Wi-Fi hold or radio request on this path. The local server comes up only
+ * after the host has opened the Ethernet link. A disconnect ends the session. */
+static void run_usb(void *unused)
+{
+    (void)unused;
+    int why = -1;
+    int64_t started = esp_timer_get_time(), checked = 0;
+    if (!atomic_load(&stop_asked) && !portal_usb_start())
+        why = PORTAL_NOT_STARTED;
+    while (why < 0 && !atomic_load(&stop_asked)) {
+        int64_t now = esp_timer_get_time();
+        if (!portal_usb_ready()) {
+            if (portal_server || now - started >= JOIN_US) {
+                why = PORTAL_USB_DISCONNECTED;
+                break;
+            }
+        } else {
+            if (!portal_server) {
+                uint32_t address = portal_usb_address();
+                if (!address || !http_start()) {
+                    why = PORTAL_NOT_STARTED;
+                    break;
+                }
+                if (!portal_mdns_start(address))
+                    ESP_LOGW(TAG, "no USB mDNS: only the address works");
+                set_facts(PORTAL_ON, 0, address);
+            }
+            if (now - checked >= CHECK_US) {
+                checked = now;
+                host_changed();
+            }
+            watch_tick();
+        }
+        int due = portal_server ? watch_due() : -1;
+        ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(due < 0 || due > 250 ? 250 : due));
+    }
+    atomic_store(&stop_asked, true);
+    stop(why);
+    task = NULL;
+    vTaskDelete(NULL);
+}
+#endif
+
 void portal_poke(void)
 {
     TaskHandle_t t = task;
@@ -417,7 +506,11 @@ void portal_init(const portal_port_t *port)
     portal_port = *port;
 }
 
+#ifdef SUMIOS_USB_PORTAL
+static void switch_portal(bool on, bool usb)
+#else
 void portal_switch(bool on)
+#endif
 {
     if (!on) {
         if (task) {
@@ -430,10 +523,29 @@ void portal_switch(bool on)
     }
     if (task)
         return; /* On, or still stopping. */
+#ifdef SUMIOS_USB_PORTAL
+    via_usb = usb;
+    /* A failed teardown must never leave a USB interface beside a Wi-Fi listener. */
+    if (usb_cleanup && !portal_usb_stop()) {
+        set_facts(PORTAL_FAILED, PORTAL_NOT_STARTED, 0);
+        return;
+    }
+    usb_cleanup = false;
+#endif
+    if (!portal_port.vpn_hold(true)) {
+        set_facts(PORTAL_FAILED, PORTAL_NOT_STARTED, 0);
+        return;
+    }
     heap("portal starting");
-    if (!radio_room(NEED) ||
+    size_t need = NEED;
+#ifdef SUMIOS_USB_PORTAL
+    if (usb)
+        need = USB_NEED;
+#endif
+    if (!radio_room(need) ||
         !(portal_block = heap_caps_calloc(1, sizeof *portal_block,
                                           MALLOC_CAP_INTERNAL | MALLOC_CAP_DMA))) {
+        portal_port.vpn_hold(false);
         ESP_LOGW(TAG, "not enough memory to start");
         set_facts(PORTAL_FAILED, PORTAL_NO_MEMORY, 0);
         return;
@@ -442,6 +554,18 @@ void portal_switch(bool on)
     memcpy(code, portal_block->auth.code, sizeof code); /* No other task reads it yet. */
     watch_start();
     atomic_store(&stop_asked, false);
+#ifdef SUMIOS_USB_PORTAL
+    if (usb) {
+        portal_port.card_hold(true);
+        set_facts(PORTAL_STARTING, 0, 0);
+        if (xTaskCreatePinnedToCore(run_usb, "portal", USB_STACK, NULL, PRIORITY, &task, CORE) !=
+            pdPASS) {
+            task = NULL;
+            stop(PORTAL_NOT_STARTED);
+        }
+        return;
+    }
+#endif
     if (!http_start() ||
         xTaskCreatePinnedToCore(run, "portal", STACK, NULL, PRIORITY, &task, CORE) != pdPASS) {
         ESP_LOGW(TAG, "the server did not start");
@@ -449,6 +573,7 @@ void portal_switch(bool on)
         task = NULL;
         heap_caps_free(portal_block);
         portal_block = NULL;
+        portal_port.vpn_hold(false);
         set_facts(PORTAL_FAILED, PORTAL_NOT_STARTED, 0);
         return;
     }
@@ -457,3 +582,15 @@ void portal_switch(bool on)
     set_facts(PORTAL_STARTING, 0, 0);
     heap("portal started");
 }
+
+#ifdef SUMIOS_USB_PORTAL
+void portal_switch(bool on)
+{
+    switch_portal(on, false);
+}
+
+void portal_switch_usb(bool on)
+{
+    switch_portal(on, true);
+}
+#endif

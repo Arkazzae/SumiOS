@@ -8,6 +8,17 @@
 #include <string.h>
 
 #include "sumios.h"
+#include "text.h"
+
+static const text_t months[] = {
+    TEXT_MONTH_1, TEXT_MONTH_2, TEXT_MONTH_3, TEXT_MONTH_4,  TEXT_MONTH_5,  TEXT_MONTH_6,
+    TEXT_MONTH_7, TEXT_MONTH_8, TEXT_MONTH_9, TEXT_MONTH_10, TEXT_MONTH_11, TEXT_MONTH_12,
+};
+
+static const char *say(text_t id)
+{
+    return text_in(os_language(), id);
+}
 
 enum {
     POOL = 24 * 1024, /* Names of the entries in the open folder. */
@@ -298,17 +309,17 @@ static void parent(char *path)
 
 static const char *last_part(const char *path)
 {
-    return path[1] ? strrchr(path, '/') + 1 : "microSD card";
+    return path[1] ? strrchr(path, '/') + 1 : say(TEXT_CARD);
 }
 
 /* "2.1 MB", "340 KB", "64 GB". */
 static void bytes(uint64_t size, char *out, size_t room)
 {
-    static const char *const units[] = {"KB", "MB", "GB", "TB"};
+    static const text_t units[] = {TEXT_KB, TEXT_MB, TEXT_GB, TEXT_TB};
     uint64_t amount = (size + 1023) / 1024;
     int unit = 0;
     if (!size) {
-        snprintf(out, room, "Empty");
+        snprintf(out, room, "%s", say(TEXT_EMPTY));
         return;
     }
     while (amount >= 1000 * 1024 && unit < 2) {
@@ -317,11 +328,12 @@ static void bytes(uint64_t size, char *out, size_t room)
     }
     unsigned tenths = (unsigned)((amount * 10 + 512) / 1024);
     if (amount < 1000)
-        snprintf(out, room, "%u %s", (unsigned)amount, units[unit]);
+        snprintf(out, room, "%u %s", (unsigned)amount, say(units[unit]));
     else if (tenths < 100)
-        snprintf(out, room, "%u.%u %s", tenths / 10, tenths % 10, units[unit + 1]);
+        snprintf(out, room, "%u%s%u %s", tenths / 10, say(TEXT_DECIMAL), tenths % 10,
+                 say(units[unit + 1]));
     else
-        snprintf(out, room, "%u %s", (unsigned)((amount + 512) / 1024), units[unit + 1]);
+        snprintf(out, room, "%u %s", (unsigned)((amount + 512) / 1024), say(units[unit + 1]));
 }
 
 /* --- The folder on the screen --- */
@@ -509,7 +521,7 @@ static void go_into(files_t *f, const char *name, int64_t now)
 {
     char path[OS_PATH_MAX + 1];
     if (!join(path, f->path, name))
-        return notice(f, "The path is too long to open", now);
+        return notice(f, say(TEXT_PATH_OPEN), now);
     strcpy(f->path, path);
     relist(f, "");
 }
@@ -612,8 +624,9 @@ static void card_step(files_t *f)
 
 static void stop_deleting(files_t *f, const char *why, int64_t now)
 {
-    char line[48];
-    snprintf(line, sizeof line, "%s. %u deleted", why, (unsigned)f->deleted);
+    char line[sizeof f->notice], removed[11];
+    snprintf(removed, sizeof removed, "%u", (unsigned)f->deleted);
+    text_interrupted(os_language(), line, sizeof line, why, removed);
     relist(f, "");
     notice(f, line, now);
 }
@@ -639,7 +652,7 @@ static void delete_step(files_t *f, int64_t now)
         }
         if (failed || !os_remove(more ? path : w->path))
             return stop_deleting(
-                f, os_error() == OS_NO_CARD ? "The card is out" : "Could not go on", now);
+                f, os_error() == OS_NO_CARD ? say(TEXT_CARD_OUT) : say(TEXT_CANNOT_CONTINUE), now);
         f->deleted++;
         if (more)
             continue;
@@ -655,9 +668,9 @@ static void delete_step(files_t *f, int64_t now)
 static const char *failure(void)
 {
     os_error_t e = os_error();
-    return e == OS_NO_CARD ? "The card is out"
-           : e == OS_FULL  ? "The card is full"
-                           : "That did not work";
+    return e == OS_NO_CARD ? say(TEXT_CARD_OUT)
+           : e == OS_FULL  ? say(TEXT_CARD_FULL)
+                           : say(TEXT_FAILED);
 }
 
 static const entry_t *selected(const files_t *f)
@@ -714,16 +727,16 @@ static void put_down(files_t *f, int64_t now)
     size_t n = strlen(f->carry);
     back(f);
     if (!join(to, f->path, name))
-        return notice(f, "The path would be too long", now);
+        return notice(f, say(TEXT_PATH_LONG), now);
     if (!strcmp(to, f->carry)) {
         f->carrying = false;
         return;
     }
     if (!strncmp(to, f->carry, n) && to[n] == '/')
-        return notice(f, "A folder cannot go inside itself", now);
+        return notice(f, say(TEXT_RECURSIVE), now);
     if (os_look(to, &there)) {
         if (there.folder || !os_look(f->carry, &moving) || moving.folder)
-            return notice(f, "Something with this name is here", now);
+            return notice(f, say(TEXT_EXISTS), now);
         return ask(f, REPLACE);
     }
     if (!os_rename(f->carry, to))
@@ -768,11 +781,11 @@ static const char *name_problem(const char *name)
 {
     size_t n = strlen(name);
     if (!n)
-        return "Type a name";
+        return say(TEXT_NAME);
     if (name[strcspn(name, "\\/:*?\"<>|")])
-        return "No \\ / : * ? \" < > | in a name";
+        return say(TEXT_INVALID);
     if (name[n - 1] == '.' || name[n - 1] == ' ' || name[0] == ' ')
-        return "No space or dot at the ends";
+        return say(TEXT_ENDS);
     return NULL;
 }
 
@@ -783,14 +796,14 @@ static void finish_field(files_t *f)
     os_entry_t there;
     f->field_problem = name_problem(f->field);
     if (!f->field_problem && !join(to, f->path, f->field))
-        f->field_problem = "The name is too long";
+        f->field_problem = say(TEXT_NAME_LONG);
     if (f->field_problem)
         return;
     if (f->action == RENAME && e && !strcmp(e->name, f->field)) {
         f->screen = BROWSE;
     } else if (os_look(to, &there) &&
                !(f->action == RENAME && e && same_letters(e->name, f->field))) {
-        f->field_problem = "This name is taken";
+        f->field_problem = say(TEXT_TAKEN);
     } else if (f->action == NEW_FOLDER ? os_make_folder(to)
                                        : e && join(from, f->path, e->name) && os_rename(from, to)) {
         relist(f, f->field);
@@ -1067,7 +1080,7 @@ static bool key(void *app, const os_key_t *key, int64_t now)
     default:
         if (code == OS_KEY_ESC) {
             walk_stop(&f->walk);
-            stop_deleting(f, "Stopped", now);
+            stop_deleting(f, say(TEXT_STOPPED), now);
         }
         return true;
     }
@@ -1117,12 +1130,12 @@ static void close(void *app)
 static void strip(const files_t *f, gfx_surface_t *s)
 {
     gfx_style_t style = {os_font(OS_FONT_12_BOLD), GFX_LEFT, 0, ink(white)};
-    char line[OS_PATH_MAX + 8];
+    char line[OS_NAME_MAX + 48];
     gfx_rect(s, 0, 114, GFX_W, GFX_ROWS - 114, ink(*f->notice ? ink_text : blue));
     if (*f->notice)
         snprintf(line, sizeof line, "%s", f->notice);
     else
-        snprintf(line, sizeof line, "Moving %s", last_part(f->carry));
+        text_moving_name(os_language(), line, sizeof line, last_part(f->carry));
     middle(s, 12, 129, line, GFX_W - 24, &style);
 }
 
@@ -1140,9 +1153,9 @@ static void items(unsigned n, char *out, size_t room)
     if (n == NOT_COUNTED)
         *out = 0;
     else if (!n)
-        snprintf(out, room, "Empty");
+        snprintf(out, room, "%s", say(TEXT_EMPTY));
     else
-        snprintf(out, room, n == 1 ? "1 item" : "%u items", n);
+        text_items(os_language(), out, room, n);
 }
 
 static uint32_t row_sign(const files_t *f, int row)
@@ -1158,8 +1171,8 @@ static uint32_t row_sign(const files_t *f, int row)
 
 static void draw_row(const files_t *f, gfx_surface_t *s, int row)
 {
-    static const char *const labels[] = {"Rename",      "Move",        "Delete", "New folder",
-                                         "Put it here", "Stop moving", ""};
+    static const text_t labels[] = {TEXT_RENAME,   TEXT_MOVE,        TEXT_DELETE, TEXT_NEW_FOLDER,
+                                    TEXT_PUT_HERE, TEXT_STOP_MOVING, TEXT_REPLACE};
     int y = 34 + row * 25, i = f->first + row;
     if (row >= visible_rows(f) && strip_shown(f))
         return;
@@ -1174,7 +1187,8 @@ static void draw_row(const files_t *f, gfx_surface_t *s, int row)
             gfx_round(s, &(gfx_round_t){GFX_FX(4), GFX_FX(y), GFX_FX(232), GFX_FX(24), GFX_FX(9)},
                       ink(blue));
         if (f->screen == MENU) {
-            gfx_text(s, 12, y + 17, labels[f->menu[row]], strlen(labels[f->menu[row]]), &name);
+            const char *label = say(labels[f->menu[row]]);
+            gfx_text(s, 12, y + 17, label, strlen(label), &name);
         } else {
             const entry_t *e = entry(f, i);
             if (e->kind == FOLDER)
@@ -1211,16 +1225,16 @@ static void draw_browse(files_t *f, gfx_surface_t *s)
             strip(f, s);
     }
     if (f->screen == MENU) {
-        snprintf(right, sizeof right, f->carrying ? "Moving" : "");
+        snprintf(right, sizeof right, "%s", f->carrying ? say(TEXT_MOVING) : "");
         if (f->full)
             heading(s, f->carrying ? last_part(f->carry) : e ? e->name : last_part(f->path), right);
     } else if (f->full) {
         snprintf(up, sizeof up, "%s", f->path);
         parent(up);
         if (f->hidden)
-            snprintf(right, sizeof right, "%u of %u", f->count, (unsigned)(f->count + f->hidden));
+            text_shown(os_language(), right, sizeof right, f->count, f->count + f->hidden);
         else if (!f->listed)
-            snprintf(right, sizeof right, "Reading");
+            snprintf(right, sizeof right, "%s", say(TEXT_READING));
         else if (!f->path[1] && !f->error)
             items(f->count, right, sizeof right);
         else if (f->path[1])
@@ -1233,10 +1247,10 @@ static void draw_browse(files_t *f, gfx_surface_t *s)
         f->shown[row] = row_sign(f, row);
     }
     if (f->full && f->screen == BROWSE && f->listed && !f->count) {
-        const char *line = f->error == OS_NO_CARD ? "Put in a microSD card."
-                           : f->error             ? "This folder cannot be read."
-                           : f->path[1]           ? "This folder is empty."
-                                                  : "The card is empty.";
+        const char *line = f->error == OS_NO_CARD ? say(TEXT_NO_CARD)
+                           : f->error             ? say(TEXT_UNREADABLE)
+                           : f->path[1]           ? say(TEXT_FOLDER_EMPTY)
+                                                  : say(TEXT_CARD_EMPTY);
         text(s, 12, 57, line, OS_FONT_15, GFX_LEFT, ink_text);
     }
 }
@@ -1252,7 +1266,7 @@ static void draw_field(const files_t *f, gfx_surface_t *s)
             start++;
     }
     gfx_clear(s, ink(ground).value);
-    heading(s, f->action == RENAME ? "Rename" : "New folder", "");
+    heading(s, f->action == RENAME ? say(TEXT_RENAME) : say(TEXT_NEW_FOLDER), "");
     gfx_text_ellipsis(s, 12, 60, f->field + start, n - start, GFX_W - 24, &style);
     int x = 12 + gfx_text_width(font, f->field + start, f->field_cursor - start, 0);
     gfx_rect(s, x, 47, 2, 17, ink(blue));
@@ -1268,17 +1282,16 @@ static void draw_ask(const files_t *f, gfx_surface_t *s)
     char detail[64] = "";
     const char *name = f->action == REPLACE ? last_part(f->carry) : e ? e->name : "";
     gfx_clear(s, ink(ground).value);
-    heading(s, f->action == REPLACE ? "Replace" : "Delete", "");
+    heading(s, f->action == REPLACE ? say(TEXT_REPLACE) : say(TEXT_DELETE), "");
     middle(s, 12, 57, name, GFX_W - 24, &style);
     if (f->action == REPLACE)
-        snprintf(detail, sizeof detail, "A file with this name is here");
+        snprintf(detail, sizeof detail, "%s", say(TEXT_FILE_EXISTS));
     else if (e && e->kind == FOLDER && e->items != NOT_COUNTED && e->items)
-        snprintf(detail, sizeof detail,
-                 e->items == 1 ? "With the 1 item in it" : "With the %u items in it", e->items);
+        text_contents(os_language(), detail, sizeof detail, e->items);
     text(s, 12, 79, detail, OS_FONT_14, GFX_LEFT, dim);
 
     /* Keep and the action, the chosen one on a blue pill. */
-    const char *two[] = {"Keep", f->action == REPLACE ? "Replace" : "Delete"};
+    const char *two[] = {say(TEXT_KEEP), say(f->action == REPLACE ? TEXT_REPLACE : TEXT_DELETE)};
     for (int i = 0, x = 12; i < 2; i++) {
         int w = gfx_text_width(os_font(OS_FONT_14_BOLD), two[i], strlen(two[i]), 0);
         if (i == f->yes)
@@ -1292,9 +1305,8 @@ static void draw_ask(const files_t *f, gfx_surface_t *s)
 
 static void draw_info(const files_t *f, gfx_surface_t *s)
 {
-    static const char *const kinds[] = {"Folder", "Text", "PDF", "Sound", "Picture", "File"};
-    static const char *const months[] = {"Jan", "Feb", "Mar", "Apr", "May", "Jun",
-                                         "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"};
+    static const text_t kinds[] = {TEXT_FOLDER, TEXT_TEXT,    TEXT_PDF,
+                                   TEXT_SOUND,  TEXT_PICTURE, TEXT_FILE};
     const entry_t *e = selected(f);
     const gfx_font_t *font = os_font(OS_FONT_17_BOLD);
     gfx_style_t style = {font, GFX_LEFT, 0, ink(ink_text)};
@@ -1314,7 +1326,7 @@ static void draw_info(const files_t *f, gfx_surface_t *s)
         }
     }
     bytes(f->file_size, size, sizeof size);
-    snprintf(line, sizeof line, "%s, %s", kinds[e->kind], size);
+    text_info(os_language(), line, sizeof line, say(kinds[e->kind]), size);
     text(s, 12, y + 6, line, OS_FONT_14, GFX_LEFT, ink_text);
     if (f->file_changed) {
         uint32_t days = f->file_changed / 86400, minutes = f->file_changed / 60 % 1440;
@@ -1330,8 +1342,11 @@ static void draw_info(const files_t *f, gfx_surface_t *s)
         bool leap = year % 4 == 0 && (year % 100 || year % 400 == 0);
         for (; days >= (unsigned)(lengths[month] + (month == 1 && leap)); month++)
             days -= lengths[month] + (month == 1 && leap);
-        snprintf(line, sizeof line, "Changed %u %s %d, %02u:%02u", (unsigned)days + 1,
-                 months[month], year, (unsigned)(minutes / 60), (unsigned)(minutes % 60));
+        char time[6];
+        snprintf(time, sizeof time, "%02u:%02u", (unsigned)(minutes / 60),
+                 (unsigned)(minutes % 60));
+        text_changed(os_language(), line, sizeof line, days + 1, say(months[month]), year,
+                     time);
         text(s, 12, y + 26, line, OS_FONT_14, GFX_LEFT, dim);
     }
 }
@@ -1363,9 +1378,9 @@ static void amount(uint64_t kb, char *out, size_t room)
 {
     unsigned tenths = (unsigned)((kb * 10 + (1 << 19)) >> 20);
     if (!tenths)
-        snprintf(out, room, kb ? "<0.1" : "0");
+        snprintf(out, room, "%s", kb ? say(TEXT_SMALL) : "0");
     else
-        snprintf(out, room, "%u.%u", tenths / 10, tenths % 10);
+        snprintf(out, room, "%u%s%u", tenths / 10, say(TEXT_DECIMAL), tenths % 10);
 }
 
 /* The shares as parts of one rounded bar, a thin gap after each, the free space in grey. */
@@ -1396,32 +1411,35 @@ static void bar(const files_t *f, gfx_surface_t *s, const uint32_t colours[4])
 
 static void draw_card(const files_t *f, gfx_surface_t *s)
 {
-    static const char *const names[] = {"Music", "Photos", "Recordings", "Other"};
+    static const text_t names[] = {TEXT_MUSIC, TEXT_PHOTOS, TEXT_RECORDINGS, TEXT_REST};
     static const uint32_t colours[] = {0xE8436F, 0xF59E0B, 0x16A36A, 0x8A8A96};
     gfx_style_t name = {os_font(OS_FONT_12_BOLD), GFX_LEFT, 0, ink(ink_text)};
     gfx_style_t value = {os_font(OS_FONT_12), GFX_LEFT, 0, ink(dim)};
     char number[24], line[32];
     if (f->full) {
         gfx_clear(s, ink(ground).value);
-        text(s, 12, 17, "microSD card", OS_FONT_12_BOLD, GFX_LEFT, dim);
+        text(s, 12, 17, say(TEXT_CARD), OS_FONT_12_BOLD, GFX_LEFT, dim);
         if (!f->total_kb) {
-            text(s, 12, 57, "Put in a microSD card.", OS_FONT_15, GFX_LEFT, ink_text);
+            text(s, 12, 57, say(TEXT_NO_CARD), OS_FONT_15, GFX_LEFT, ink_text);
             return;
         }
         uint64_t free_kb = f->free_kb;
-        const char *unit = free_kb >= 1024 * 1024 ? "GB free"
-                           : free_kb >= 1024      ? "MB free"
-                                                  : "KB free";
+        const char *unit = free_kb >= 1024 * 1024 ? say(TEXT_GB_FREE)
+                           : free_kb >= 1024      ? say(TEXT_MB_FREE)
+                                                  : say(TEXT_KB_FREE);
         if (free_kb >= 1024 * 1024)
             amount(free_kb, number, sizeof number);
         else
             snprintf(number, sizeof number, "%u",
                      (unsigned)(free_kb >= 1024 ? free_kb >> 10 : free_kb));
         gfx_number_style_t big = {GFX_FX(44), GFX_LEFT, false, ink(ink_text)};
+        int room = GFX_W - 27 - gfx_text_width(os_font(OS_FONT_17_BOLD), unit, strlen(unit), 0);
+        while (big.size > GFX_FX(28) && gfx_number_width(number, big.size, false) > GFX_FX(room))
+            big.size -= GFX_FX(2);
         gfx_fx_t w = gfx_number(s, GFX_FX(10), GFX_FX(58), number, &big);
         text(s, 10 + w / 256 + 5, 58, unit, OS_FONT_17_BOLD, GFX_LEFT, ink_text);
         bytes((uint64_t)f->total_kb * 1024, number, sizeof number);
-        snprintf(line, sizeof line, "of %s", number);
+        text_capacity(os_language(), line, sizeof line, number);
         text(s, 12, 76, line, OS_FONT_14, GFX_LEFT, dim);
     }
     if (!f->total_kb)
@@ -1432,7 +1450,8 @@ static void draw_card(const files_t *f, gfx_surface_t *s)
         int lx = 12 + k % 2 * 120, ly = 116 + k / 2 * 15;
         gfx_round(s, &(gfx_round_t){GFX_FX(lx), GFX_FX(ly - 8), GFX_FX(8), GFX_FX(8), GFX_FX(2.2)},
                   ink(colours[k]));
-        int nx = lx + 12 + gfx_text(s, lx + 12, ly, names[k], strlen(names[k]), &name) + 4;
+        const char *label = say(names[k]);
+        int nx = lx + 12 + gfx_text(s, lx + 12, ly, label, strlen(label), &name) + 4;
         amount(f->kinds[k] / 1024 + (f->kinds[k] % 1024 != 0), number, sizeof number);
         gfx_text(s, nx, ly, number, strlen(number), &value);
     }
@@ -1443,12 +1462,18 @@ static void draw_deleting(const files_t *f, gfx_surface_t *s)
     gfx_style_t style = {os_font(OS_FONT_15), GFX_LEFT, 0, ink(ink_text)};
     char line[32];
     gfx_clear(s, ink(ground).value);
-    heading(s, "Deleting", "");
+    heading(s, say(TEXT_DELETING), "");
     middle(s, 12, 57, f->select, GFX_W - 24, &style);
-    snprintf(line, sizeof line, f->deleted == 1 ? "1 item deleted" : "%u items deleted",
-             (unsigned)f->deleted);
+    /* Long counts can exceed the width of the line and the signed plural argument. */
+    if (f->deleted < 10000000) {
+        text_deleted(os_language(), line, sizeof line, (int)f->deleted);
+    } else {
+        char removed[11];
+        snprintf(removed, sizeof removed, "%u", (unsigned)f->deleted);
+        text_deleted_large(os_language(), line, sizeof line, removed);
+    }
     text(s, 12, 79, line, OS_FONT_14, GFX_LEFT, dim);
-    text(s, 12, 128, "Esc stops", OS_FONT_12_BOLD, GFX_LEFT, dim);
+    text(s, 12, 128, say(TEXT_STOP), OS_FONT_12_BOLD, GFX_LEFT, dim);
 }
 
 /* Work that goes on between keys, a little in each frame. Returns when it wants the next one. */

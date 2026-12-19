@@ -6,6 +6,7 @@
 #include <string.h>
 
 #include "sumios.h"
+#include "text.h"
 
 /* Angles are in 1/100 of a degree. */
 enum {
@@ -120,7 +121,7 @@ static int64_t draw(void *app, gfx_surface_t *s, int64_t now)
         os_tilt_t tilt;
         if (!os_tilt(&tilt)) {
             gfx_clear(s, night);
-            text(s, 72, "The sensor does not answer", yellow);
+            text(s, 72, text_in(os_language(), TEXT_SENSOR_ERROR), yellow);
             l->ready = false;
             l->shown = NOTHING;
             return now + 1000000;
@@ -143,7 +144,7 @@ static int64_t draw(void *app, gfx_surface_t *s, int64_t now)
     gfx_clear(s, l->level ? green : night);
     gfx_number(s, GFX_FX(124), GFX_FX(97), number, &style);
     if (l->level)
-        text(s, 122, "Level", leaf);
+        text(s, 122, text_in(os_language(), TEXT_LEVEL), leaf);
     else
         swap_half(s, up, yellow, night);
     return l->sampled + SAMPLE;

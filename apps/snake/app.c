@@ -5,6 +5,7 @@
 #include <string.h>
 
 #include "snake.h"
+#include "text.h"
 
 /* Positions are in 1/256 px. */
 enum {
@@ -191,24 +192,26 @@ static void words(gfx_surface_t *s, const snake_t *a)
 {
     const game_t *g = &a->game;
     if (g->phase == READY) {
-        text(s, GFX_W / 2, 117, "Press an arrow to start", OS_FONT_15_BOLD, GFX_CENTER, LETTERS);
+        text(s, GFX_W / 2, 117, text_in(os_language(), TEXT_START), OS_FONT_15_BOLD, GFX_CENTER,
+             LETTERS);
         return;
     }
     if (g->phase == PAUSED) {
-        text(s, GFX_W / 2, 86, "Paused", OS_FONT_19_BOLD, GFX_CENTER, LIGHT);
-        text(s, GFX_W / 2, 106, "Press Enter to go on", OS_FONT_12, GFX_CENTER, DIM);
+        text(s, GFX_W / 2, 86, text_in(os_language(), TEXT_PAUSED), OS_FONT_19_BOLD, GFX_CENTER,
+             LIGHT);
+        text(s, GFX_W / 2, 106, text_in(os_language(), TEXT_RESUME), OS_FONT_12, GFX_CENTER, DIM);
         return;
     }
     char line[16];
     snprintf(line, sizeof line, "%d", g->score);
     gfx_number_style_t big = {GFX_FX(44), GFX_CENTER, true, ink(LIGHT)};
     gfx_number(s, GFX_FX(GFX_W / 2), GFX_FX(82), line, &big);
-    snprintf(line, sizeof line, "Best %d", a->best);
-    const char *says = g->phase == WON             ? "You filled the field"
-                       : g->score > a->best_before ? "New best"
+    text_best_score(os_language(), line, sizeof line, a->best);
+    const char *says = g->phase == WON             ? text_in(os_language(), TEXT_WON)
+                       : g->score > a->best_before ? text_in(os_language(), TEXT_NEW_BEST)
                                                    : line;
     text(s, GFX_W / 2, 104, says, OS_FONT_15_BOLD, GFX_CENTER, LIGHT);
-    text(s, GFX_W / 2, 124, "Enter plays again", OS_FONT_12, GFX_CENTER, DIM);
+    text(s, GFX_W / 2, 124, text_in(os_language(), TEXT_AGAIN), OS_FONT_12, GFX_CENTER, DIM);
 }
 
 static void darken(gfx_surface_t *s, gfx_rect_t r)
@@ -374,14 +377,16 @@ static void draw_strip(gfx_surface_t *s, const snake_t *a, bool score, bool best
         gfx_clear(s, ink(BAR).value);
         snprintf(number, sizeof number, "%d", a->game.score);
         int w = text(s, 12, 21, number, OS_FONT_17_BOLD, GFX_LEFT, LETTERS);
-        text(s, 12 + w + 6, 21, "Score", OS_FONT_12_BOLD, GFX_LEFT, LETTERS);
+        text(s, 12 + w + 6, 21, text_in(os_language(), TEXT_SCORE), OS_FONT_12_BOLD, GFX_LEFT,
+             LETTERS);
     }
     if (best) {
         gfx_surface_clip(s, &(gfx_rect_t){GFX_W / 2, 0, GFX_W / 2, TOP});
         gfx_clear(s, ink(BAR).value);
         snprintf(number, sizeof number, "%d", a->best);
         int w = text(s, GFX_W - 12, 21, number, OS_FONT_17_BOLD, GFX_RIGHT, LETTERS);
-        text(s, GFX_W - 12 - w - 6, 21, "Best", OS_FONT_12_BOLD, GFX_RIGHT, LETTERS);
+        text(s, GFX_W - 12 - w - 6, 21, text_in(os_language(), TEXT_BEST), OS_FONT_12_BOLD,
+             GFX_RIGHT, LETTERS);
     }
     gfx_surface_clip(s, NULL);
 }

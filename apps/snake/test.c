@@ -513,6 +513,21 @@ static void screens(void)
     stage_close();
 }
 
+static void polish(void)
+{
+    stage_language("pl");
+    stage_forget();
+    stage_open(&app_snake);
+    CHECK(stage_picture("pl-ready"));
+    stage_press(OS_KEY_UP, 0);
+    stage_press(' ', 0);
+    CHECK(stage_picture("pl-paused"));
+    stage_press(OS_KEY_ENTER, 0);
+    stage_wait(2000);
+    CHECK(stage_picture("pl-lost"));
+    stage_close();
+}
+
 int main(void)
 {
     rules();
@@ -522,5 +537,6 @@ int main(void)
     drawing();
     filling_drawn();
     screens();
+    polish();
     TEST_END();
 }

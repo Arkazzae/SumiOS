@@ -1,0 +1,12 @@
+{
+  "language": "English",
+  "start": "Press an arrow to start",
+  "paused": "Paused",
+  "resume": "Press Enter to go on",
+  "best_score": "Best {{score, number}}",
+  "won": "You filled the field",
+  "new_best": "New best",
+  "again": "Enter plays again",
+  "score": "Score",
+  "best": "Best"
+}

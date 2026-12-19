@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="pl">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SumiOS · Czat AI i VPN</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;font:500 14px system-ui;color:#191924;background:#192456 url("wallpaper.jpg") center/cover fixed}
+header,.title{display:flex;align-items:center;gap:8px;background:white;height:44px;padding:0 12px}
+header b{font-size:20px;letter-spacing:-1px;margin-right:20px}
+button{color:inherit;background:none;border:0;border-radius:8px;cursor:pointer;font:inherit;min-height:34px;min-width:34px}
+button:hover{background:#0001}
+img{display:block;width:24px}
+.win{position:fixed;inset:50px 0 84px;margin:auto;width:min(96vw,960px);height:min(100dvh - 134px,684px);border-radius:15px;overflow:hidden;box-shadow:0 18px 55px #10142b52}
+.win.max{width:100%;height:auto;border-radius:0;inset:44px 0 0;z-index:1}
+.title{background:#f8f8fb;gap:4px}
+.title b{flex:1}
+.title button{font-size:18px}
+sumi-chat,sumi-vpn{height:calc(100% - 44px)}
+#dock{display:flex;position:fixed;bottom:10px;left:50%;transform:translateX(-50%);background:white;border-radius:18px;padding:6px}
+#dock img{width:46px}
+@media(max-height:500px){.win{inset:44px 0 0;width:100%;height:auto;border-radius:0;z-index:1}}
+</style>
+<header><b>SumiOS</b><button onclick="openApp('chat')">Czat AI</button><button onclick="openApp('vpn')">VPN</button></header>
+<section class="win">
+<div class="title"><img src="chat.svg" alt=""><b>Czat AI</b>
+<button aria-label="Minimalizuj" onclick="win.hidden=true">−</button>
+<button aria-label="Powiększ lub przywróć" onclick="win.classList.toggle('max')">□</button>
+<button aria-label="Zamknij" onclick="win.hidden=true;win.querySelector('sumi-'+active).remove()">×</button></div>
+</section>
+<div id="dock"><button data-app="chat" aria-label="Czat AI" onclick="openApp('chat')"><img src="chat.svg" alt=""></button>
+<button data-app="vpn" aria-label="VPN" onclick="openApp('vpn')"><img src="vpn.svg" alt=""></button></div>
+<script>
+const win = document.querySelector('.win')
+let active
+function openApp(id) {
+  active = id
+  win.hidden = false
+  win.querySelector('.title img').src = document.querySelector('#dock [data-app="'+id+'"] img').src
+  win.querySelector('.title b').textContent = id === 'vpn' ? 'VPN' : 'Czat AI'
+  win.querySelectorAll('sumi-chat,sumi-vpn').forEach(el => el.hidden = true)
+  let app = win.querySelector('sumi-'+id)
+  if (!app) {
+    app = document.createElement('sumi-'+id)
+    win.append(app)
+  } else app.hidden = false
+  app.resume?.()
+}
+onhashchange = () => openApp(location.hash === '#vpn' ? 'vpn' : 'chat')
+onhashchange()
+</script>
+</html>

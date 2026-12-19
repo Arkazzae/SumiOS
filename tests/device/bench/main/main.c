@@ -8,6 +8,7 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 
+#include "dim.h"
 #include "gfx/color.h"
 #include "gfx/path.h"
 #include "gfx/span.h"
@@ -24,6 +25,7 @@
 #include "ui/volume.h"
 #include "white.h"
 
+void gfx_dim_c(uint16_t *pixels, unsigned groups, unsigned keep);
 void gfx_transpose_c(const uint16_t *rows, int n, uint16_t *columns);
 void gfx_white_c(const uint8_t *layer, int x, int n, uint16_t *columns);
 
@@ -318,6 +320,25 @@ static void layers(void)
               (gfx_ink_t){6, 255});
 }
 
+/* Every colour at every weight. Spare pixels at either end must stay as they were. */
+static void dimming(void)
+{
+    enum { PIXELS = 2048 };
+    _Static_assert(PIXELS + 16 <= sizeof out / sizeof *out, "room for the guards");
+    int bad = 0;
+    for (unsigned keep = 0; keep <= 64; keep++) {
+        for (unsigned base = 0; base < 65536; base += PIXELS) {
+            for (unsigned i = 0; i < sizeof out / sizeof *out; i++)
+                out[i] = (uint16_t)(base + i - 8);
+            memcpy(twin, out, sizeof out);
+            gfx_dim(out + 8, PIXELS / 16, keep);
+            gfx_dim_c(twin + 8, PIXELS / 16, keep);
+            bad += memcmp(out, twin, sizeof out) != 0;
+        }
+    }
+    printf("bench: %-34s %s\n", "dim, assembly against C", bad ? "FAIL" : "same");
+}
+
 static void transposes(void)
 {
     int bad = 0;
@@ -381,6 +402,7 @@ static void bench(void *unused)
     (void)unused;
     card_picture();
     layers();
+    dimming();
     transposes();
     whites();
 

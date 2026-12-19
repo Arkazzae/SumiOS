@@ -42,6 +42,7 @@ Every build compares `sdk/` with the last release, including the layout of struc
 | 1 | 0.1.0-alpha.1 | |
 | 2 | 0.1.0-alpha.2 | Cities: `os_city_name`, `os_city_offset`, `os_city_find`. Sound that goes on: `os_play` to `os_stop` |
 | 3 | 0.1.0-alpha.3 | `os_forget`, `os_zone_offset`, `gfx_surface_dirty` |
+| 4 | 0.1.0-alpha.6 | `os_weather_request`, `os_weather_read`, `os_play_album`, `os_play_compact`, `os_chat_settings` through `os_chat_select`, `os_vpn_status` through `os_vpn_mode` |
 
 ## Settings
 

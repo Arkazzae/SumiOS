@@ -4,7 +4,7 @@
 
 /* Each row is normalised to sum to 16384 after rounding, the largest tap taking the difference,
  * so that silence and a constant come out unchanged. The test computes them again. */
-const int16_t player_taps[PLAYER_PHASES + 1][PLAYER_TAPS] = {
+_Alignas(4) const int16_t player_taps[PLAYER_PHASES + 1][PLAYER_TAPS] = {
     {0, 0, 0, 16384, 0, 0, 0, 0},
     {-19, 70, -218, 16378, 227, -72, 20, -2},
     {-37, 136, -426, 16359, 462, -146, 41, -5},
@@ -111,9 +111,42 @@ size_t player_resample(player_rate_t *r, const int16_t *in, size_t count, int16_
         if (n == room)
             break;
         const int16_t *w = r->window + at + 1, *h = phase(frac);
+#if defined(__XTENSA__) && !defined(SUMI_PORTABLE_REFERENCE)
+        /* Each coefficient pair is aligned, but w can start on either halfword.
+         * Load the next sample between the load and first use of each pair. */
+        _Static_assert(PLAYER_TAPS == 8, "MAC16 kernel consumes eight taps");
+        int32_t sum, pair, lo, hi;
+        __asm__ volatile(
+            "l16ui %[lo], %[w], 0\n"
+            "l32i %[pair], %[h], 0\n"
+            "l16ui %[hi], %[w], 2\n"
+            "mul.aa.ll %[lo], %[pair]\n"
+            "mula.aa.lh %[hi], %[pair]\n"
+            "l16ui %[lo], %[w], 4\n"
+            "l32i %[pair], %[h], 4\n"
+            "l16ui %[hi], %[w], 6\n"
+            "mula.aa.ll %[lo], %[pair]\n"
+            "mula.aa.lh %[hi], %[pair]\n"
+            "l16ui %[lo], %[w], 8\n"
+            "l32i %[pair], %[h], 8\n"
+            "l16ui %[hi], %[w], 10\n"
+            "mula.aa.ll %[lo], %[pair]\n"
+            "mula.aa.lh %[hi], %[pair]\n"
+            "l16ui %[lo], %[w], 12\n"
+            "l32i %[pair], %[h], 12\n"
+            "l16ui %[hi], %[w], 14\n"
+            "mula.aa.ll %[lo], %[pair]\n"
+            "mula.aa.lh %[hi], %[pair]\n"
+            "rsr.acclo %[sum]"
+            : [sum] "=a"(sum), [pair] "=&a"(pair), [lo] "=&a"(lo), [hi] "=&a"(hi)
+            : [w] "a"(w), [h] "a"(h)
+            : "acc", "memory");
+        sum += 1 << 13;
+#else
         int32_t sum = 1 << 13;
         for (int k = 0; k < PLAYER_TAPS; k++)
             sum += w[k] * h[k];
+#endif
         out[n++] = clamp(sum >> 14);
         frac += r->rate;
     }

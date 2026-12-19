@@ -52,7 +52,14 @@ static const struct {
     {TEXT_BLUETOOTH, MAIN, CHOSEN},
     {TEXT_BRIGHTNESS, FOUND, PERCENT},
     {TEXT_VOLUME, FOUND, PERCENT},
-    {TEXT_SCREEN_OFF, FOUND, CHOSEN},
+    {TEXT_SCREEN_OFF, ROW, CHOSEN},
+    {TEXT_DISPLAY, FOUND, CHOSEN},
+    {TEXT_HOME_SCREEN, ROW, CHOSEN},
+    {TEXT_ALWAYS_ON, ROW, SWITCH},
+    {TEXT_ICON_STYLE, ROW, CHOSEN},
+    {TEXT_ICONS_CLASSIC, VALUE, NONE},
+    {TEXT_ICONS_DARK, VALUE, NONE},
+    {TEXT_ICONS_LIGHT, VALUE, NONE},
     {TEXT_TIME, FOUND, NOT_SET_OR_TIME},
     {TEXT_LANGUAGE_TITLE, FOUND, CHOSEN},
     {TEXT_THIS_DEVICE, FOUND, PERCENT},
@@ -138,12 +145,20 @@ static const struct {
     {TEXT_WAIT, CHOICE, NONE},
     {TEXT_CLOSE, CHOICE, NONE},
     {TEXT_STOPPED_BODY, TEXT, NONE},
+    {TEXT_APP_MEMORY_LIMIT, TEXT, NONE},
     {TEXT_REOPEN, CHOICE, NONE},
     {TEXT_TOO_NEW, TEXT, NONE},
     {TEXT_TOO_OLD, TEXT, NONE},
     {TEXT_OK, CHOICE, NONE},
     {TEXT_UPDATE, FOUND, CHOSEN},
     {TEXT_PORTAL, FOUND, CHOSEN},
+    {TEXT_PORTAL_USB, ROW, NONE},
+    {TEXT_PORTAL_WIFI, ROW, NONE},
+    {TEXT_PORTAL_INACTIVE, VALUE, NONE},
+    {TEXT_PORTAL_USB_CONSOLE, ROW, NONE},
+    {TEXT_PORTAL_USB_RETURN, LINE, NONE},
+    {TEXT_PORTAL_USB_WAIT, LINE, NONE},
+    {TEXT_PORTAL_USB_DISCONNECTED, ROW, NONE},
     {TEXT_PORTAL_ADDRESS, ROW, CHOSEN},
     {TEXT_PORTAL_STARTING, VALUE, NONE},
     {TEXT_PORTAL_HOME, LINE, NONE},
@@ -183,10 +198,24 @@ static const struct {
     {TEXT_STORE_UNREACHABLE, NOTICE, NONE},
     {TEXT_STORE_TRY_AGAIN, ROW, NONE},
     {TEXT_STORE_EMPTY, ROW, NONE},
+    {TEXT_STORE_PREVIOUS, ROW, NONE},
+    {TEXT_STORE_NEXT, ROW, NONE},
+    {TEXT_STORE_UPDATE_PAGE, MAIN, NONE},
     {TEXT_UPDATE_ALL, MAIN, NONE},
     {TEXT_NEW_VERSION, VALUE, NONE},
     {TEXT_APP_INSTALLED, VALUE, NONE},
     {TEXT_INSTALL, BUTTON, NONE},
+    {TEXT_INSTALL_CARD, BUTTON, NONE},
+    {TEXT_STORE_CARD, TEXT, NONE},
+    {TEXT_STORE_FLASH, TEXT, NONE},
+    {TEXT_STORE_LIBRARY_FULL, TEXT, NONE},
+    {TEXT_STORE_LIBRARY_FULL_BODY, TEXT, NONE},
+    {TEXT_STORE_CARD_ERROR, TEXT, NONE},
+    {TEXT_STORE_CARD_ERROR_BODY, TEXT, NONE},
+    {TEXT_STORE_CARD_FOREIGN, TEXT, NONE},
+    {TEXT_STORE_CARD_FOREIGN_BODY, TEXT, NONE},
+    {TEXT_REMOVE_CARD_BODY, TEXT, NONE},
+    {TEXT_REMOVING_CARD, LINE, NONE},
     {TEXT_UPDATE_APP, TEXT, NONE},
     {TEXT_REMOVE, CHOICE, NONE},
     {TEXT_OPEN, BUTTON, NONE},
@@ -229,6 +258,12 @@ static const struct {
     {TEXT_FACE_5, VALUE, NONE},
     {TEXT_FACE_6, VALUE, NONE},
     {TEXT_FACE_7, VALUE, NONE},
+    {TEXT_FACE_8, VALUE, NONE},
+    {TEXT_FACE_9, VALUE, NONE},
+    {TEXT_NO_EVENT, LINE, NONE},
+    {TEXT_OPEN_CALENDAR, LINE, NONE},
+    {TEXT_OLD_WEATHER, LINE, NONE},
+    {TEXT_OPEN_WEATHER, LINE, NONE},
     {TEXT_STOPPED_PLAYING, CARD, NONE},
     {TEXT_PLAY_CONNECTING, CARD, NONE},
     {TEXT_PLAY_NO_NETWORK, CARD, NONE},
@@ -298,9 +333,17 @@ static int chosen(const char *l, text_t id)
     }
     case TEXT_VERSION:
         return width(UI_FONT_VALUE, "10.10.10");
+    case TEXT_ICON_STYLE: {
+        int w = 0;
+        for (int k = TEXT_ICONS_CLASSIC; k <= TEXT_ICONS_LIGHT; k++)
+            w = max(w, width(UI_FONT_VALUE, text_in(l, (text_t)k)));
+        return w;
+    }
+    case TEXT_DISPLAY:
+    case TEXT_HOME_SCREEN:
     case TEXT_CLOCK_FACE: {
         int w = 0;
-        for (int k = TEXT_FACE_1; k <= TEXT_FACE_7; k++)
+        for (int k = TEXT_FACE_1; k <= TEXT_FACE_9; k++)
             w = max(w, width(UI_FONT_VALUE, text_in(l, (text_t)k)));
         return w;
     }
@@ -458,6 +501,7 @@ static void test_dialogs(const char *l)
           3);
     fits(l, text_no_room(l, title, sizeof title, app), UI_FONT_APP, 210);
     CHECK(dialog_lines(title, text_no_room_body(l, body, sizeof body, 99999, 99999)) <= 3);
+    CHECK(dialog_lines(title, text_in(l, TEXT_APP_MEMORY_LIMIT)) <= 3);
     /* An app on the memory card that cannot be opened. */
     fits(l, text_card_app_no_card(l, title, sizeof title, app), UI_FONT_APP, 210);
     CHECK(dialog_lines(title, text_in(l, TEXT_CARD_APP_NO_CARD_BODY)) <= 3);
@@ -510,8 +554,10 @@ static void test_store(const char *l)
     char line[96], title[64], body[192];
     /* Beside the icon, right of x 58. */
     fits(l, text_app_version_size(l, line, sizeof line, "10.12.10", 999), UI_FONT_VALUE, 170);
-    fits(l, text_app_version(l, line, sizeof line, version), UI_FONT_VALUE, 170);
-    fits(l, text_app_versions(l, line, sizeof line, "10.12.10", "10.12.11"), UI_FONT_VALUE, 170);
+    const char *storage = text_in(l, TEXT_STORE_FLASH);
+    fits(l, text_app_version(l, line, sizeof line, storage, version), UI_FONT_VALUE, 170);
+    fits(l, text_app_versions(l, line, sizeof line, storage, "10.12.10", "10.12.11"),
+         UI_FONT_VALUE, 170);
     fits(l, text_in(l, TEXT_APP_DONE), UI_FONT_VALUE, 170);
     /* Two buttons side by side, and the line of an install over the bar. */
     static const text_t pair[] = {TEXT_UPDATE_APP, TEXT_OPEN, TEXT_REMOVE};
@@ -523,6 +569,16 @@ static void test_store(const char *l)
     static const char app[] = "Calculator";
     fits(l, text_remove_title(l, title, sizeof title, app), UI_FONT_APP, 210);
     CHECK(dialog_lines(title, text_in(l, TEXT_REMOVE_BODY)) <= 3);
+    CHECK(dialog_lines(title, text_in(l, TEXT_REMOVE_CARD_BODY)) <= 3);
+    fits(l, text_in(l, TEXT_STORE_LIBRARY_FULL), UI_FONT_APP, 210);
+    CHECK(dialog_lines(text_in(l, TEXT_STORE_LIBRARY_FULL),
+                       text_in(l, TEXT_STORE_LIBRARY_FULL_BODY)) <= 3);
+    fits(l, text_in(l, TEXT_STORE_CARD_ERROR), UI_FONT_APP, 210);
+    CHECK(dialog_lines(text_in(l, TEXT_STORE_CARD_ERROR), text_in(l, TEXT_STORE_CARD_ERROR_BODY)) <=
+          3);
+    fits(l, text_in(l, TEXT_STORE_CARD_FOREIGN), UI_FONT_APP, 210);
+    CHECK(dialog_lines(text_in(l, TEXT_STORE_CARD_FOREIGN),
+                       text_in(l, TEXT_STORE_CARD_FOREIGN_BODY)) <= 3);
     /* An app takes four pages at most, and the store says so only when fewer are free. */
     fits(l, text_in(l, TEXT_NO_SPACE), UI_FONT_APP, 210);
     CHECK(dialog_lines(text_in(l, TEXT_NO_SPACE),

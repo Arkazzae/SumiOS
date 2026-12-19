@@ -11,6 +11,10 @@ Each folder holds one file per language, named by its two letter ISO 639-1 code:
 
 The format is i18next JSON v4, flat, which translation sites such as Weblate and Crowdin read and write. A file is one object of keys and texts, such as `{"language": "Čeština", "battery": "Baterie"}`.
 
+### Web Portal
+
+The [Portal dictionaries](../components/portal/text) support English and Polish. They use single braces such as `{name}`, ordered arrays for choices, and objects for plural forms. Keep both files complete. See [Translating the Portal](portal.md#translating-the-portal) for details. The instructions below apply to the system and apps.
+
 ## Adding a language in the browser
 
 1. Open `en.json` on GitHub and copy it.

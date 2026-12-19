@@ -32,6 +32,11 @@ _Static_assert((int)LINK_PORTAL_OFF == (int)PORTAL_OFF && (int)LINK_PORTAL_ON ==
                    (int)LINK_HOST_MAX == (int)PORTAL_HOST_MAX,
                "the portal's facts");
 
+#ifdef SUMIOS_USB_PORTAL
+_Static_assert((int)LINK_PORTAL_USB_DISCONNECTED == (int)PORTAL_USB_DISCONNECTED,
+               "the USB portal's failure");
+#endif
+
 static uint32_t wifi_version, bt_version;
 static portal_facts_t portal;
 static uint8_t joins; /* Asked for here. */
@@ -57,6 +62,9 @@ static uint8_t reason(uint8_t r)
 
 void link_start(link_t *link, const settings_t *s)
 {
+#ifdef SUMIOS_USB_PORTAL
+    link->portal_usb_available = true;
+#endif
     link->wifi.on = s->wifi;
     link->bluetooth.on = s->bluetooth;
     radio_start(&(radio_config_t){.wifi = s->wifi,
@@ -115,6 +123,9 @@ static bool portal_update(link_t *link)
         return false;
     link->portal = (link_portal_t){.state = portal.state, .why = portal.why,
                                    .address = portal.address};
+#ifdef SUMIOS_USB_PORTAL
+    link->portal.usb = portal.usb;
+#endif
     memcpy(link->portal.code, portal.code, sizeof link->portal.code);
     memcpy(link->portal.host, portal.host, sizeof link->portal.host);
     return true;
@@ -193,22 +204,30 @@ void link_ask(link_t *link, link_request_t *r)
     case LINK_PORTAL:
         portal_switch(r->on);
         break;
+    case LINK_PORTAL_USB:
+#ifdef SUMIOS_USB_PORTAL
+        portal_switch_usb(r->on);
+#endif
+        break;
     /* The list the shell shows is let go of at once, before the store writes or frees it. */
     case LINK_STORE_LOOK:
         link->store = (link_store_t){.state = LINK_STORE_CONNECTING};
         store_look();
         break;
+    case LINK_STORE_PAGE:
+        if (link->store.token == r->store.token && store_page(r->store.page))
+            store_peek(&link->store);
+        break;
     case LINK_STORE_INSTALL:
-        link->store.state = LINK_STORE_DOWNLOADING;
-        link->store.app = r->app;
-        link->store.done = 0;
-        store_install(r->app);
+        store_install(r->app, r->store.token);
+        store_peek(&link->store);
         break;
     case LINK_STORE_STOP:
         store_stop();
         break;
     case LINK_STORE_REMOVE:
-        store_remove(r->app);
+        store_remove(r->app, r->store.token);
+        store_peek(&link->store);
         break;
     case LINK_STORE_CLOSE:
         link->store = (link_store_t){0};

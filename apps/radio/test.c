@@ -339,6 +339,7 @@ static void test_playing(void)
     stage_open(&radio);
     stage_press(OS_KEY_ENTER, 0);
     CHECK_EQ(tracks(), 16);
+    CHECK(!stage_compact());
     CHECK_EQ(playing().track, 0);
     CHECK(stage_picture("connecting-pl"));
     stage_says("Mewy - Zatoka");
@@ -562,6 +563,82 @@ static void test_saved(void)
     CHECK_EQ(radio_memory->sel, 3);
 }
 
+static void test_artwork(void)
+{
+    fresh("pl");
+    stage_open(&radio);
+    stage_press(OS_KEY_ENTER, 0);
+    stage_says("Mewy - Zatoka");
+    /* An invented sunset over waves, with no external image or connection. */
+    static uint16_t art[BIG * BIG];
+    for (int y = 0; y < BIG; y++) {
+        for (int x = 0; x < BIG; x++) {
+            int dx = x - 39, dy = y - 34;
+            uint16_t c = dx * dx + dy * dy < 22 * 22 ? 0xfeb1 : 0xe9eb + (y / 3) * 32;
+            for (int i = 0; i < 5; i++) {
+                int w = (x + 12 * i) % 46 - 23;
+                if (y >= 40 + i * 7 + w * w / 80)
+                    c = (uint16_t)(0x4478 - i * 0x880);
+            }
+            art[y * BIG + x] = c;
+        }
+    }
+    stage_album(0, "Mewy - Zatoka", art);
+    stage_wait(600);
+    CHECK(stage_picture("playing-pl"));
+    stage_press('c', 0);
+    CHECK(stage_picture("covers-pl"));
+    stage_press(OS_KEY_ESC, 0);
+    CHECK(!radio_memory->covers);
+    stage_values_full(true);
+    stage_press('c', 0);
+    stage_press(OS_KEY_ENTER, 0);
+    CHECK(!radio_memory->covers && radio_memory->save_failed);
+    stage_press(OS_KEY_ESC, 0);
+    stage_values_full(false);
+    stage_press('c', 0);
+    stage_press(OS_KEY_ENTER, 0);
+    stage_wait(300);
+    CHECK(radio_memory->album);
+    CHECK(stage_picture("album-pl"));
+    stage_close();
+    stage_open(&radio);
+    stage_wait(300);
+    CHECK(stage_picture("playing-pl"));
+    stage_album(0, "Mewy - Zatoka", art);
+    stage_wait(300);
+    CHECK(stage_picture("album-pl"));
+    stage_says("Mewy - Świt");
+    stage_wait(300);
+    CHECK(!radio_memory->album);
+    CHECK(stage_pixels()[50 * GFX_W + GFX_W / 2] != art[38 * BIG + 38]);
+    stage_album(1, "Mewy - Świt", art);
+    stage_wait(300);
+    CHECK(!radio_memory->album);
+    stage_press('C', 0);
+    stage_press(OS_KEY_ENTER, 0);
+    stage_album(0, "Mewy - Świt", art);
+    stage_wait(300);
+    CHECK(!radio_memory->covers && !radio_memory->album);
+
+    /* A saved choice applies even on the first play after opening. Changing the
+     * choice leaves the current stream alone until the next station. */
+    stage_press('c', 0);
+    stage_press(OS_KEY_ENTER, 0);
+    os_stop();
+    stage_close();
+    stage_open(&radio);
+    stage_press(OS_KEY_ENTER, 0);
+    stage_wait(600);
+    CHECK(stage_compact());
+    stage_press('c', 0);
+    stage_press(OS_KEY_ENTER, 0);
+    CHECK(stage_compact());
+    stage_press(OS_KEY_RIGHT, 0);
+    stage_wait(1800);
+    CHECK(!stage_compact());
+}
+
 int main(void)
 {
     radio = app_radio;
@@ -576,5 +653,6 @@ int main(void)
     test_other_app();
     test_late_key();
     test_saved();
+    test_artwork();
     TEST_END();
 }

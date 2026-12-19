@@ -1,0 +1,8 @@
+{
+  "id": "weather",
+  "name": "Weather",
+  "names": {"pl": "Pogoda"},
+  "version": "1.0.0",
+  "summary": "Six hours of weather from Open-Meteo, saved for offline use",
+  "icon": "weather.svg"
+}

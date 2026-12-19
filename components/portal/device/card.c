@@ -14,6 +14,7 @@
 #include "esp_random.h"
 #include "portal/json.h"
 #include "portal/path.h"
+#include "portal/fat_private.h"
 
 enum {
     PATH_SIZE = PORTAL_PATH_MAX + 1,
@@ -87,7 +88,8 @@ static bool path_of(httpd_req_t *req, const char *q, size_t qs, const char *name
 {
     size_t n = 0;
     portal_query_t r = portal_query(q, qs, name, out, PATH_SIZE, &n);
-    if (r == PORTAL_QUERY_OK && portal_path_ok(out, n))
+    if (r == PORTAL_QUERY_OK && portal_path_ok(out, n) && !chat_path(out) &&
+        !portal_vpn_root(out + 1, n - 1))
         return true;
     /* Given twice, or a broken escape, is a bad request; a path against the rules is a path. */
     *answered = r == PORTAL_QUERY_BAD ? http_error(req, "400 Bad Request", "bad_request")
@@ -95,12 +97,19 @@ static bool path_of(httpd_req_t *req, const char *q, size_t qs, const char *name
     return false;
 }
 
-/* The card, or 503. */
-static bool enter(httpd_req_t *req, esp_err_t *answered)
+static bool enter(httpd_req_t *req, esp_err_t *answered, char *path, char *to)
 {
-    if (portal_port.card_enter())
+    if (!portal_port.card_enter()) {
+        *answered = http_error(req, "503 Service Unavailable", "card");
+        return false;
+    }
+    FRESULT r = public_root(path);
+    if (r == FR_OK && to)
+        r = public_root(to);
+    if (r == FR_OK)
         return true;
-    *answered = http_error(req, "503 Service Unavailable", "card");
+    portal_port.card_leave();
+    *answered = failed(req, r);
     return false;
 }
 
@@ -190,7 +199,7 @@ esp_err_t web_files(httpd_req_t *req, const char *q, size_t qs)
 {
     char path[PATH_SIZE];
     esp_err_t answered;
-    if (!path_of(req, q, qs, "path", path, &answered) || !enter(req, &answered))
+    if (!path_of(req, q, qs, "path", path, &answered) || !enter(req, &answered, path, NULL))
         return answered;
     block_t *b = portal_block;
     FILINFO info;
@@ -214,6 +223,8 @@ esp_err_t web_files(httpd_req_t *req, const char *q, size_t qs)
         /* The server answers one request at a time, so no upload runs now: such a file was left by
          * a power cut during an upload, or by a rename that failed after the old file was gone, when
          * it is the only copy. So it is hidden, as the contract's mock hides it, but never deleted. */
+        if (!path[1] && hidden_root(&info))
+            continue;
         if (temporary(info.fname)) {
             ESP_LOGW(TAG, "%s/%s was left by an upload, %u bytes", path[1] ? path : "", info.fname,
                      (unsigned)info.fsize);
@@ -331,7 +342,7 @@ esp_err_t web_get(httpd_req_t *req, const char *q, size_t qs)
         return http_error(req, "400 Bad Request", "bad_request");
     if (!path[1])
         return http_error(req, "400 Bad Request", "path");
-    if (!enter(req, &answered))
+    if (!enter(req, &answered, path, NULL))
         return answered;
     block_t *b = portal_block;
     FILINFO info;
@@ -467,7 +478,7 @@ esp_err_t web_put(httpd_req_t *req, const char *q, size_t qs)
     portal_query_t s = portal_query(q, qs, "since", since_text, sizeof since_text, &n);
     if (s == PORTAL_QUERY_BAD || (s == PORTAL_QUERY_OK && !digits(since_text, &since)))
         return http_error(req, "400 Bad Request", "bad_request");
-    if (!enter(req, &answered))
+    if (!enter(req, &answered, path, NULL))
         return answered;
     block_t *b = portal_block;
     bool exists;
@@ -515,6 +526,12 @@ esp_err_t web_put(httpd_req_t *req, const char *q, size_t qs)
     if (!portal_port.card_enter())
         return http_error(req, "503 Service Unavailable", "card");
     FRESULT closing = f_close(&b->file);
+    /* A native app may have renamed a directory while the body arrived. */
+    FRESULT root = public_root(path);
+    if (root != FR_OK) {
+        leave();
+        return failed(req, root);
+    }
     bool unlinked = false;
     if (r == FR_OK && !left && closing == FR_OK) {
         /* FAT cannot rename over a file, so the old one goes just before. */
@@ -556,7 +573,7 @@ esp_err_t web_delete(httpd_req_t *req, const char *q, size_t qs)
         return answered;
     if (portal_path_owned(path, strlen(path)))
         return http_error(req, "403 Forbidden", "path");
-    if (!enter(req, &answered))
+    if (!enter(req, &answered, path, NULL))
         return answered;
     FILINFO info;
     FRESULT r = f_stat(path, &info);
@@ -584,7 +601,7 @@ esp_err_t web_folder(httpd_req_t *req, const char *q, size_t qs)
         return http_error(req, "403 Forbidden", "path");
     if (temporary_path(path))
         return http_error(req, "400 Bad Request", "path");
-    if (!enter(req, &answered))
+    if (!enter(req, &answered, path, NULL))
         return answered;
     FILINFO info;
     FRESULT r = f_stat(path, &info) == FR_OK ? FR_EXIST : f_mkdir(path);
@@ -614,7 +631,7 @@ esp_err_t web_move(httpd_req_t *req, const char *q, size_t qs)
         return http_error(req, "403 Forbidden", "path");
     if (temporary_path(to))
         return http_error(req, "400 Bad Request", "path");
-    if (!enter(req, &answered))
+    if (!enter(req, &answered, from, to))
         return answered;
     FILINFO info;
     FRESULT r = f_stat(from, &info);

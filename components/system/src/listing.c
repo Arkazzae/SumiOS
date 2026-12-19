@@ -2,6 +2,8 @@
 
 #include <string.h>
 
+#include "store_summaries.h"
+
 /* What a version has to say. */
 enum { VERSION = 1, API = 2, SIZE = 4, SHA256 = 8, FILE_ = 16, ALL = 31 };
 
@@ -89,7 +91,7 @@ static void version_end(listing_reader_t *r, link_app_t *a)
     bool runs = r->api_of >= 1 && r->api_of <= r->api;
     if (!r->good || r->fields != ALL)
         return;
-    if (!r->chosen && (runs || !r->seen)) {
+    if (a && !r->chosen && (runs || !r->seen)) {
         memcpy(a->version, r->version, sizeof a->version);
         memcpy(a->sha256, r->sha256, sizeof a->sha256);
         memcpy(a->file, r->file, sizeof a->file);
@@ -102,12 +104,33 @@ static void version_end(listing_reader_t *r, link_app_t *a)
 
 static void app_end(listing_reader_t *r, link_app_t *a)
 {
+    if (!r->app_ok || !r->seen || !r->valid_id || !r->has_name)
+        return;
+    r->total++;
+    if (r->wanted) {
+        if (!r->matches)
+            return;
+        if (r->count)
+            r->duplicate = true;
+    }
+    if (!a)
+        return;
+    /* The current public index has only English descriptions. Translate only
+     * known, unchanged text, using the existing buffer of a retained offer. */
+    if (!r->localized && !strcmp(r->language, "pl")) {
+        for (size_t i = 0; i < sizeof store_summaries / sizeof *store_summaries; i++) {
+            if (!strcmp(a->id, store_summaries[i].id) && !strcmp(a->summary, store_summaries[i].en)) {
+                const char *pl = store_summaries[i].pl;
+                copy(a->summary, sizeof a->summary, pl, strlen(pl));
+                break;
+            }
+        }
+    }
     const uint8_t *icon = a->icon;
     if (!r->icon_ok ||
         (a->icon_size && catalog_icon_end(icon, icon + a->icon_size) != icon + a->icon_size))
         a->icon_size = 0;
-    if (r->app_ok && r->seen && id_ok(a->id) && a->name[0])
-        r->count++;
+    r->count++;
 }
 
 /* A field of a version, at level 5. */
@@ -138,42 +161,63 @@ static void version_field(listing_reader_t *r, const char *key, json_kind_t kind
 static bool event(void *context, const json_t *j, json_kind_t kind, const char *text, size_t n)
 {
     listing_reader_t *r = context;
-    link_app_t *a = r->count < r->max ? &r->apps[r->count] : NULL;
+    /* Outside the window, validate the same fields without an extra offer buffer. */
+    link_app_t *a = r->total >= r->skip && r->count < r->max ? &r->apps[r->count] : NULL;
     uint32_t format;
     if (j->depth == 1 && !strcmp(json_key(j), "format"))
         r->format =
             kind == JSON_NUMBER && json_whole(text, 255, &format) && format == LISTING_FORMAT;
-    if (j->depth < 2 || strcmp(j->key[1], "apps") || !a)
+    if (j->depth < 2 || strcmp(j->key[1], "apps") || (j->depth > 2 && !r->active))
         return true;
     const char *key = json_key(j), *above = j->key[j->depth - 1];
     switch (j->depth) {
     case 2:
         if (kind == JSON_OBJECT) {
-            memset(a, 0, sizeof *a);
-            r->named = r->seen = r->chosen = false;
+            if (a)
+                memset(a, 0, sizeof *a);
+            r->active = true;
+            r->matches = r->valid_id = r->has_name = false;
+            r->named = r->localized = r->seen = r->chosen = false;
             r->app_ok = r->icon_ok = true;
-        } else if (kind == JSON_CLOSE) {
+        } else if (kind == JSON_CLOSE && r->active) {
+            r->active = false;
             app_end(r, a);
         }
         break;
     case 3:
         if (kind != JSON_STRING)
             break;
-        if (!strcmp(key, "id"))
-            r->app_ok &= copy(a->id, sizeof a->id, text, n);
-        else if (!strcmp(key, "summary"))
-            r->app_ok &= copy(a->summary, sizeof a->summary, text, n);
-        else if (!strcmp(key, "name") && !r->named)
-            r->app_ok &= copy(a->name, sizeof a->name, text, n);
+        if (!strcmp(key, "id")) {
+            r->valid_id = n < sizeof a->id && id_ok(text);
+            r->matches = r->wanted && !strcmp(r->wanted, text);
+            r->app_ok &= n < sizeof a->id;
+            if (a)
+                copy(a->id, sizeof a->id, text, n);
+        } else if (!strcmp(key, "summary")) {
+            r->app_ok &= n < sizeof a->summary;
+            if (a && !r->localized)
+                copy(a->summary, sizeof a->summary, text, n);
+        } else if (!strcmp(key, "name") && !r->named) {
+            r->has_name = n && *text;
+            r->app_ok &= n < sizeof a->name;
+            if (a)
+                copy(a->name, sizeof a->name, text, n);
+        }
         break;
     case 4:
         if (!strcmp(above, "names") && kind == JSON_STRING && !strcmp(key, r->language)) {
-            r->named = copy(a->name, sizeof a->name, text, n);
+            r->named = n < sizeof a->name;
+            r->has_name = n && *text;
             r->app_ok &= r->named;
+            if (a)
+                copy(a->name, sizeof a->name, text, n);
+        } else if (!strcmp(above, "summaries") && kind == JSON_STRING && !strcmp(key, r->language)) {
+            if (a && copy(a->summary, sizeof a->summary, text, n))
+                r->localized = true;
         } else if (!strcmp(above, "versions") && kind == JSON_OBJECT) {
             r->fields = 0;
             r->good = true;
-            if (!r->chosen) {
+            if (a && !r->chosen) {
                 a->icon_size = 0;
                 r->icon_ok = true;
             }
@@ -186,7 +230,7 @@ static bool event(void *context, const json_t *j, json_kind_t kind, const char *
             version_field(r, key, kind, text, n);
         break;
     case 6:
-        if (!strcmp(j->key[3], "versions") && !strcmp(above, "icon") && !r->chosen)
+        if (a && !r->chosen && !strcmp(j->key[3], "versions") && !strcmp(above, "icon"))
             r->icon_ok &= kind == JSON_STRING && base64(a, text, n);
         break;
     }
@@ -196,19 +240,43 @@ static bool event(void *context, const json_t *j, json_kind_t kind, const char *
 void listing_start(listing_reader_t *r, link_app_t *apps, int max, const char *language,
                    unsigned api)
 {
-    *r = (listing_reader_t){
-        .apps = apps, .max = (uint8_t)max, .language = language, .api = (uint16_t)api};
+    listing_page(r, apps, max, 0, language, api);
+}
+
+void listing_select(listing_reader_t *r, link_app_t *app, const char *id,
+                    const char *language, unsigned api)
+{
+    listing_start(r, app, 1, language, api);
+    r->wanted = id;
+}
+
+void listing_page(listing_reader_t *r, link_app_t *apps, int max, uint32_t skip,
+                  const char *language, unsigned api)
+{
+    *r = (listing_reader_t){.apps = apps,
+                            .max = max > 0 && max <= UINT8_MAX ? (uint8_t)max : 0,
+                            .language = language,
+                            .api = (uint16_t)api,
+                            .skip = skip};
     json_start(&r->json, event, r);
 }
 
 bool listing_feed(void *reader, const uint8_t *bytes, size_t size)
 {
-    return json_feed(&((listing_reader_t *)reader)->json, bytes, size);
+    listing_reader_t *r = reader;
+    if (r->bytes > LISTING_BYTES_MAX || size > LISTING_BYTES_MAX - r->bytes) {
+        r->bytes = LISTING_BYTES_MAX + 1;
+        return false;
+    }
+    r->bytes += (uint32_t)size;
+    return json_feed(&r->json, bytes, size);
 }
 
 int listing_end(listing_reader_t *r)
 {
-    return json_end(&r->json) && r->format ? r->count : -1;
+    if (r->bytes > LISTING_BYTES_MAX || r->duplicate || !r->format || !json_end(&r->json))
+        return -1;
+    return r->count;
 }
 
 void listing_compare(link_app_t *apps, int count, const catalog_t *c, unsigned api)

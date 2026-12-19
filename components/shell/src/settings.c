@@ -13,7 +13,7 @@ static const struct {
     [ROW_BLUETOOTH] = {TEXT_BLUETOOTH, KIND_PAGE, PAGE_BLUETOOTH, &gfx_icon_bluetooth},
     [ROW_BRIGHTNESS] = {TEXT_BRIGHTNESS, KIND_STEPS, 0, &gfx_icon_settings},
     [ROW_VOLUME] = {TEXT_VOLUME, KIND_STEPS, 0, &gfx_icon_sound},
-    [ROW_SCREEN_OFF] = {TEXT_SCREEN_OFF, KIND_STEPS, 0, &gfx_icon_moon},
+    [ROW_DISPLAY] = {TEXT_DISPLAY, KIND_PAGE, PAGE_DISPLAY, &gfx_icon_moon},
     [ROW_TIME] = {TEXT_TIME, KIND_PAGE, PAGE_TIME, &gfx_icon_clock},
     [ROW_LANGUAGE] = {TEXT_LANGUAGE_TITLE, KIND_PAGE, PAGE_LANGUAGE, &gfx_icon_text},
     [ROW_DEVICE] = {TEXT_THIS_DEVICE, KIND_PAGE, PAGE_DEVICE, &gfx_icon_battery},
@@ -28,6 +28,7 @@ static const uint16_t TITLES[] = {
     [PAGE_LANGUAGE] = TEXT_LANGUAGE_TITLE, [PAGE_DEVICE] = TEXT_THIS_DEVICE,
     [PAGE_NETWORKS] = TEXT_ADD_NETWORK,    [PAGE_ZONES] = TEXT_ZONE_TITLE,
     [PAGE_UPDATE] = TEXT_UPDATE,           [PAGE_PORTAL] = TEXT_PORTAL,
+    [PAGE_DISPLAY] = TEXT_DISPLAY,
 };
 
 text_t row_text(int what)
@@ -108,6 +109,7 @@ text_t portal_why(const link_portal_t *p)
         [LINK_PORTAL_WIFI_OFF] = TEXT_WIFI_IS_OFF,
         [LINK_PORTAL_NO_MEMORY] = TEXT_PORTAL_NO_MEMORY,
         [LINK_PORTAL_NOT_STARTED] = TEXT_PORTAL_NOT_STARTED,
+        [LINK_PORTAL_USB_DISCONNECTED] = TEXT_PORTAL_USB_DISCONNECTED,
     };
     return (text_t)(p->why < sizeof WHY / sizeof *WHY ? WHY[p->why] : TEXT_PORTAL_NOT_STARTED);
 }
@@ -137,6 +139,9 @@ static void main_value(const shell_t *sh, int what, item_t *it, int64_t at)
         break;
     case ROW_VOLUME:
         percent(v, sh->settings.volume * 10u);
+        break;
+    case ROW_DISPLAY:
+        value = say(sh, (text_t)(TEXT_FACE_1 + sh->settings.face));
         break;
     case ROW_SCREEN_OFF:
         if (!sh->settings.screen_off)
@@ -265,7 +270,7 @@ static bool time_item(const shell_t *sh, int i, item_t *it, int64_t at)
         return switch_row(it, ROW_CLOCK_24, say(sh, TEXT_CLOCK_24), sh->settings.clock_24);
     case 4:
         fill(it, KIND_ACTION, ROW_FACE, 0, say(sh, TEXT_CLOCK_FACE));
-        it->row.value = say(sh, (text_t)(TEXT_FACE_1 + sh->settings.face % 7));
+        it->row.value = say(sh, (text_t)(TEXT_FACE_1 + sh->settings.face));
         return true;
     }
     return false;
@@ -306,9 +311,29 @@ static bool device_item(const shell_t *sh, int i, item_t *it)
 /* The switch, then the address and the code while it is on, or why it turned itself off. */
 static bool portal_item(const shell_t *sh, int i, item_t *it)
 {
-    const link_portal_t *p = &sh->config->link->portal;
-    if (i == 0)
-        return switch_row(it, ROW_PORTAL_SWITCH, say(sh, TEXT_PORTAL), portal_on(sh->config->link));
+    const link_t *link = sh->config->link;
+    const link_portal_t *p = &link->portal;
+    bool on = portal_on(link);
+    if (link->portal_usb_available) {
+        if (i < 2) {
+            bool usb = i == 1;
+            const char *label = say(sh, usb ? TEXT_PORTAL_USB : TEXT_PORTAL_WIFI);
+            if (on && usb != p->usb) {
+                /* Switch off the active transport before starting another. */
+                fill(it, KIND_VALUE, ROW_PORTAL_WHY, 0, label);
+                it->row.value = say(sh, TEXT_PORTAL_INACTIVE);
+                return true;
+            }
+            return switch_row(it, usb ? ROW_PORTAL_USB : ROW_PORTAL_SWITCH, label, on);
+        }
+        if (i == 2 && p->state == LINK_PORTAL_OFF) {
+            fill(it, KIND_VALUE, ROW_PORTAL_WHY, 0, say(sh, TEXT_PORTAL_USB_CONSOLE));
+            return true;
+        }
+        i--;
+    } else if (i == 0) {
+        return switch_row(it, ROW_PORTAL_SWITCH, say(sh, TEXT_PORTAL), on);
+    }
     if (i > 1 || p->state == LINK_PORTAL_OFF)
         return false;
     if (p->state == LINK_PORTAL_FAILED) {
@@ -366,6 +391,28 @@ bool item(const shell_t *sh, int page, int i, item_t *it, int64_t at)
         return bluetooth_item(sh, i, it);
     case PAGE_TIME:
         return time_item(sh, i, it, at);
+    case PAGE_DISPLAY:
+        switch (i) {
+        case 0:
+            fill(it, KIND_ACTION, ROW_FACE, 0, say(sh, TEXT_HOME_SCREEN));
+            it->row.value = say(sh, (text_t)(TEXT_FACE_1 + sh->settings.face));
+            return true;
+        case 1:
+            fill(it, KIND_STEPS, ROW_BRIGHTNESS, 0, say(sh, TEXT_BRIGHTNESS));
+            main_value(sh, ROW_BRIGHTNESS, it, at);
+            return true;
+        case 2:
+            fill(it, KIND_STEPS, ROW_SCREEN_OFF, 0, say(sh, TEXT_SCREEN_OFF));
+            main_value(sh, ROW_SCREEN_OFF, it, at);
+            return true;
+        case 3:
+            return switch_row(it, ROW_ALWAYS_ON, say(sh, TEXT_ALWAYS_ON), sh->settings.always_on);
+        case 4:
+            fill(it, KIND_STEPS, ROW_ICON_STYLE, 0, say(sh, TEXT_ICON_STYLE));
+            it->row.value = say(sh, (text_t)(TEXT_ICONS_CLASSIC + sh->settings.icon_style));
+            return true;
+        }
+        return false;
     case PAGE_LANGUAGE:
         if (i >= TEXT_LANGUAGES)
             return false;
@@ -516,7 +563,7 @@ void answer_dialog(shell_t *sh, int choice)
     } else if (sh->asking == ASK_ERASE && choice == 1) {
         ask(sh, LINK_ERASE);
     } else if (sh->asking == ASK_REMOVE && choice == 1) {
-        ask(sh, LINK_STORE_REMOVE);
+        store_remove_app(sh);
     }
     sh->asking = ASK_NONE;
 }
@@ -538,13 +585,19 @@ void choose_city(shell_t *sh, int city, int64_t now)
 
 static void step(shell_t *sh, int what, int by)
 {
-    uint8_t *v = what == ROW_BRIGHTNESS ? &sh->settings.brightness
-                 : what == ROW_VOLUME   ? &sh->settings.volume
-                                        : &sh->settings.screen_off;
-    int lo = what == ROW_BRIGHTNESS, hi = what == ROW_SCREEN_OFF ? 4 : 10;
+    uint8_t *v = what == ROW_BRIGHTNESS   ? &sh->settings.brightness
+                 : what == ROW_VOLUME     ? &sh->settings.volume
+                 : what == ROW_ICON_STYLE ? &sh->settings.icon_style
+                                          : &sh->settings.screen_off;
+    int lo = what == ROW_BRIGHTNESS;
+    int hi = what == ROW_SCREEN_OFF ? 4 : what == ROW_ICON_STYLE ? SHELL_ICON_STYLES - 1 : 10;
     int to = clamp(*v + by, lo, hi);
     if (to != *v) {
+        if (what == ROW_VOLUME && !to)
+            sh->previous_volume = *v;
         *v = (uint8_t)to;
+        if (what == ROW_SCREEN_OFF && to == 4)
+            sh->settings.always_on = false;
         change(sh);
     }
 }
@@ -569,14 +622,29 @@ static void act(shell_t *sh, const item_t *it, int64_t now)
         sh->settings.clock_24 = !sh->settings.clock_24;
         change(sh);
         break;
+    case ROW_VOLUME:
+        mute_volume(sh, now);
+        break;
+    case ROW_ICON_STYLE:
+        sh->settings.icon_style = (sh->settings.icon_style + 1) % SHELL_ICON_STYLES;
+        change(sh);
+        break;
+    case ROW_ALWAYS_ON:
+        sh->settings.always_on = !sh->settings.always_on;
+        /* With no timeout the clock would never appear. */
+        if (sh->settings.always_on && sh->settings.screen_off == 4)
+            sh->settings.screen_off = 1;
+        change(sh);
+        break;
     case ROW_TEST_VERSIONS:
         sh->ask_on = !link->update.test;
         ask(sh, LINK_TEST_VERSIONS);
         break;
     case ROW_PORTAL_SWITCH:
+    case ROW_PORTAL_USB:
         /* Turned on, it shows at once what a browser needs. */
         sh->ask_on = !portal_on(link);
-        ask(sh, LINK_PORTAL);
+        ask(sh, it->what == ROW_PORTAL_USB ? LINK_PORTAL_USB : LINK_PORTAL);
         if (sh->ask_on)
             open_editor(sh, EDIT_PORTAL, now);
         break;

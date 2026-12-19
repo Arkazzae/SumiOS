@@ -1,6 +1,6 @@
-/* os_play on the device. A list has one block of memory and a stream task on core 0, both there
+/* os_play on the device. A list has a block of memory and a stream task on core 0, both there
  * only while it exists. The task owns the state machine and the source: a file through files.c, or
- * a stream over a plain socket or ESP-TLS. It writes the MP3 bytes into the ring of the block,
+ * a stream over a plain socket or ESP-TLS. It writes the MP3 bytes into a separate ring,
  * which the sound task reads. Requests reach it through a queue.
  *
  * Nothing in the task waits for long. Names are looked up through lwIP's callback, sockets do not
@@ -15,6 +15,7 @@
 #include <sys/lock.h>
 #include <unistd.h>
 
+#include "album.h"
 #include "esp_crt_bundle.h"
 #include "esp_heap_caps.h"
 #include "esp_timer.h"
@@ -48,7 +49,11 @@ enum {
     POLL_MS = 30,
     PIECE = 4096, /* Read from a source at a time. */
     LIST = 16384, /* Bytes of an .m3u or .pls that are read. */
+    CAPS = MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT,
 };
+
+_Static_assert((int)LIST <= (int)PLAYER_RING_SMALL && (int)PLAYER_REQUEST_MAX <= PLAYER_RING_SMALL,
+               "the smaller ring also holds a list or request");
 
 typedef enum { ASK_PLAY, ASK_PAUSE, ASK_RESUME, ASK_STEP, ASK_SEEK, ASK_STOP, FOUND, POKE } kind_t;
 
@@ -65,8 +70,11 @@ typedef struct {
     sound_music_t music;
     /* Written under the lock, by os_play. */
     player_tracks_t tracks;
-    uint32_t asked, taken; /* Lists handed over, and the last one started. */
+    _Atomic uint32_t asked; /* Lists handed over, and the last one started. */
+    uint32_t taken;
+    _Atomic bool stopping;
     uint8_t first;
+    bool compact; /* Requested ring preference for the next list. */
     char owner[16];              /* Id of the app, "" for the system. */
     const os_package_t *package; /* Its package in the view of the partition, or NULL. */
     TaskHandle_t task;
@@ -79,6 +87,7 @@ typedef struct {
     char address[OS_SOURCE_MAX + 1]; /* The stream that is open, after redirects and lists. */
     uint8_t step;
     bool moving, held, buffered, jumping;
+    bool compact_ring, replace_ring;
     int fd;
     esp_tls_t *tls;
     uint32_t lookup, wifi_version;
@@ -121,6 +130,9 @@ static bool live(const play_t *p)
     return p->machine.live >> p->machine.track & 1;
 }
 
+static void drop_album(void);
+static player_event_t no_room(play_t *p);
+
 /* --- The facts --- */
 
 static void publish(play_t *p)
@@ -150,6 +162,8 @@ static void publish(play_t *p)
     f.version = facts.version;
     bool news = memcmp(&f, &facts, sizeof f) != 0;
     if (news) {
+        if (f.track != facts.track || strcmp(f.says, facts.says) || f.state != OS_PLAYING)
+            drop_album();
         f.version++;
         memcpy(&facts, &f, sizeof f);
     }
@@ -159,6 +173,65 @@ static void publish(play_t *p)
 }
 
 /* --- Sources --- */
+
+/* The decoder and the ring need not fit in one free piece. Only the stream task changes the
+ * storage after start, and only while the sound task has let go of it. */
+static bool take_ring(player_ring_t *r, bool compact)
+{
+    uint32_t size = compact ? PLAYER_RING_SMALL : PLAYER_RING;
+    uint8_t *data = heap_caps_malloc(size, CAPS);
+    if (!data && !compact) {
+        size = PLAYER_RING_SMALL;
+        data = heap_caps_malloc(size, CAPS);
+    }
+    if (!data)
+        return false;
+    *r = (player_ring_t){.data = data, .capacity = size};
+    return true;
+}
+
+static void detach(play_t *p)
+{
+    sound_music(NULL);
+    p->music.seeking = false;
+    atomic_store(&p->music.said, 0); /* A pending seek belonged to the old file. */
+}
+
+static void drop_ring(play_t *p)
+{
+    if (p->music.ring.data) {
+        detach(p);
+        heap_caps_free(p->music.ring.data);
+        p->music.ring = (player_ring_t){0};
+    }
+}
+
+static bool shrink_ring(player_ring_t *r)
+{
+    uint8_t *data = heap_caps_realloc(r->data, PLAYER_RING_SMALL, CAPS);
+    if (data)
+        *r = (player_ring_t){.data = data, .capacity = PLAYER_RING_SMALL};
+    return data != NULL;
+}
+
+/* Wi-Fi itself may have used some of the room since the last check. Both checks come before
+ * the first request, while the ring has no bytes of the new stream. */
+static bool room_for_tls(play_t *p)
+{
+    if (radio_room(RADIO_NEED_TLS))
+        return true;
+    /* The app loader on the other core briefly reserves the largest free block. */
+    vTaskDelay(1);
+    if (radio_room(RADIO_NEED_TLS))
+        return true;
+    player_ring_t *r = &p->music.ring;
+    if (r->capacity <= PLAYER_RING_SMALL)
+        return false;
+    detach(p);
+    bool smaller = shrink_ring(r);
+    sound_music(&p->music);
+    return smaller && radio_room(RADIO_NEED_TLS);
+}
 
 static uint8_t *scratch(play_t *p)
 {
@@ -189,6 +262,7 @@ static void shut(play_t *p)
         close(p->fd);
     p->tls = NULL;
     p->fd = -1;
+    p->request = 0; /* A partly sent request belonged to the old socket and its ring. */
     if (p->step == FILED)
         files_play_close();
     if (p->held)
@@ -200,10 +274,24 @@ static void shut(play_t *p)
 
 static player_event_t open_source(play_t *p)
 {
+    /* Only resize between sources, once the old socket and its ring are idle. */
+    if (p->replace_ring) {
+        drop_ring(p);
+        p->replace_ring = false;
+    }
+    if (!p->music.ring.data) {
+        if (!take_ring(&p->music.ring, p->compact_ring))
+            return no_room(p);
+        sound_music(&p->music);
+    }
     bool moved = p->moving;
     p->moving = false;
     if (!moved) {
         _lock_acquire(&lock);
+        if (p->taken != p->asked) {
+            _lock_release(&lock);
+            return PLAYER_TICK; /* The old index no longer names a source in this list. */
+        }
         strcpy(p->address, p->tracks.list[p->machine.track].source);
         _lock_release(&lock);
     }
@@ -218,8 +306,8 @@ static player_event_t open_source(play_t *p)
     }
     if (!player_url(&p->url, p->address))
         return PLAYER_REFUSED;
-    if (p->url.secure && !radio_room(RADIO_NEED_TLS))
-        return PLAYER_NO_MEMORY;
+    if (p->url.secure && !room_for_tls(p))
+        return no_room(p);
     if (!p->held)
         wifi_hold();
     p->held = true;
@@ -261,6 +349,10 @@ static void apply(play_t *p, unsigned todo)
     p->moving = false; /* Also when the machine gave up instead of following. */
     if (atomic_exchange(&p->music.sounds, player_sounds(&p->machine)) != player_sounds(&p->machine))
         sound_kick();
+    /* A paused file keeps its bytes. A closed source only needs its list to resume. Keep the
+     * ring across quick changes of station, but give it back on a long pause, failure or end. */
+    if (!p->machine.open && p->machine.state != OS_STARTING)
+        drop_ring(p);
 }
 
 static void feed(play_t *p, player_event_t e, int32_t value)
@@ -353,8 +445,8 @@ static int receive(play_t *p, uint8_t *to, size_t size)
 static player_event_t handshake(play_t *p)
 {
     if (!p->tls) {
-        if (!radio_room(RADIO_NEED_TLS) || !(p->tls = esp_tls_init()))
-            return PLAYER_NO_MEMORY;
+        if (!room_for_tls(p) || !(p->tls = esp_tls_init()))
+            return no_room(p);
         /* The socket is connected already, so ESP-TLS starts at the handshake. */
         esp_tls_set_conn_sockfd(p->tls, p->fd);
         esp_tls_set_conn_state(p->tls, ESP_TLS_CONNECTING);
@@ -588,7 +680,7 @@ static void pump(play_t *p)
 static TickType_t patience(play_t *p)
 {
     uint8_t *at;
-    bool room = player_ring_room(&p->music.ring, &at) > 0;
+    bool room = p->step != NONE && player_ring_room(&p->music.ring, &at) > 0;
     bool moves = !atomic_load(&p->music.end) &&
                  (p->step == FILED ? room : p->step >= CONNECT && (p->step < HEAD || room));
     if (moves)
@@ -604,10 +696,10 @@ static TickType_t patience(play_t *p)
 /* Gives the block up unless another list came meanwhile. */
 static bool leave(play_t *p)
 {
-    sound_music(NULL);
     _lock_acquire(&lock);
     bool more = p->asked != p->taken;
     if (!more) {
+        drop_album();
         block = NULL;
         uint32_t version = facts.version;
         memset(&facts, 0, sizeof facts);
@@ -616,14 +708,12 @@ static bool leave(play_t *p)
         stream_unused = stream_unused && stream_unused < unused ? stream_unused : unused;
     }
     _lock_release(&lock);
-    if (more)
-        sound_music(&p->music);
-    else if (changed)
+    if (!more && changed)
         changed();
     return !more;
 }
 
-static bool handle(play_t *p, const message_t *m)
+static void handle(play_t *p, const message_t *m)
 {
     switch (m->kind) {
     case ASK_PLAY: {
@@ -631,6 +721,10 @@ static bool handle(play_t *p, const message_t *m)
         bool fresh = p->taken != p->asked;
         p->taken = p->asked;
         int first = p->first, count = p->tracks.count;
+        if (fresh && p->compact_ring != p->compact) {
+            p->compact_ring = p->compact;
+            p->replace_ring = true;
+        }
         uint32_t all = p->tracks.live;
         _lock_release(&lock);
         if (fresh)
@@ -649,9 +743,6 @@ static bool handle(play_t *p, const message_t *m)
     case ASK_SEEK:
         feed(p, PLAYER_SEEK, m->value);
         break;
-    case ASK_STOP:
-        feed(p, PLAYER_STOP, 0);
-        return !leave(p);
     case FOUND:
         if (p->step == LOOKUP && (uint32_t)m->value == p->lookup)
             feed(p, m->ip ? connect_to(p, m->ip) : PLAYER_LOST, 0);
@@ -659,7 +750,6 @@ static bool handle(play_t *p, const message_t *m)
     default:
         break; /* POKE only wakes the task. */
     }
-    return true;
 }
 
 static void run(void *arg)
@@ -667,12 +757,20 @@ static void run(void *arg)
     play_t *p = arg;
     p->fd = -1;
     sound_music(&p->music);
-    for (bool going = true; going;) {
+    for (;;) {
         message_t m;
-        for (TickType_t wait = patience(p); going && xQueueReceive(queue, &m, wait); wait = 0)
-            going = handle(p, &m);
-        if (!going)
-            break;
+        for (TickType_t wait = patience(p); xQueueReceive(queue, &m, wait); wait = 0)
+            handle(p, &m);
+        /* Even a full queue wakes the task. Recover a replacement list or stop whose wake-up
+         * could not fit, so neither the stream task nor its buffers are left behind. */
+        if (p->taken != p->asked)
+            handle(p, &(message_t){.kind = ASK_PLAY});
+        if (p->stopping) {
+            feed(p, PLAYER_STOP, 0);
+            if (leave(p))
+                break;
+            continue;
+        }
         heard(p);
         pump(p);
         if (now() >= p->machine.due)
@@ -698,11 +796,20 @@ static const os_picture_t *kept(const os_package_t *app, const os_picture_t *pic
 
 static bool start(play_t *p)
 {
+    player_ring_t *r = &p->music.ring;
+    p->compact_ring = p->compact;
+    if (!take_ring(r, p->compact_ring))
+        return false;
     xQueueReset(queue);
-    return xTaskCreatePinnedToCore(run, "stream", STACK, p, PRIORITY, &p->task, CORE) == pdPASS;
+    do {
+        if (xTaskCreatePinnedToCore(run, "stream", STACK, p, PRIORITY, &p->task, CORE) == pdPASS)
+            return true;
+    } while (r->capacity > PLAYER_RING_SMALL && shrink_ring(r));
+    heap_caps_free(r->data);
+    return false;
 }
 
-bool os_play(const os_track_t *tracks, int count, int first)
+static bool play_list(const os_track_t *tracks, int count, int first, bool compact)
 {
     static StaticQueue_t room;
     static uint8_t messages[QUEUE * sizeof(message_t)];
@@ -714,7 +821,7 @@ bool os_play(const os_track_t *tracks, int count, int first)
         queue = xQueueCreateStatic(QUEUE, sizeof(message_t), messages, &room);
     play_t *p = block;
     if (!p)
-        p = heap_caps_calloc(1, sizeof *p, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+        p = heap_caps_calloc(1, sizeof *p, CAPS);
     bool ok = p && first >= 0 && first < count && player_tracks_copy(&p->tracks, tracks, count);
     if (ok) {
         for (int i = 0; i < count; i++)
@@ -724,6 +831,9 @@ bool os_play(const os_track_t *tracks, int count, int first)
             memcpy(p->owner, app->id, sizeof p->owner);
         p->package = app;
         p->first = (uint8_t)first;
+        p->compact = compact;
+        p->stopping = false;
+        drop_album();
         p->asked++;
         atomic_store(&p->music.sounds, false);
         sound_kick();
@@ -740,6 +850,16 @@ bool os_play(const os_track_t *tracks, int count, int first)
     return ok;
 }
 
+bool os_play(const os_track_t *tracks, int count, int first)
+{
+    return play_list(tracks, count, first, false);
+}
+
+bool os_play_compact(const os_track_t *tracks, int count, int first)
+{
+    return play_list(tracks, count, first, true);
+}
+
 /* Whether the list belongs to the app that asks. Under the lock. */
 static bool mine(void)
 {
@@ -750,17 +870,116 @@ static bool mine(void)
     return block && !memcmp(block->owner, id, sizeof id);
 }
 
+/* One request and one result at most. The worker holds only its own URL and pixels.
+ * A new list, station or title revokes its ticket even if the same song returns. */
+static uint16_t *thumbnail;
+static bool busy, cancelled;
+static unsigned misses;
+static int64_t next_search, released_at;
+
+static player_event_t no_room(play_t *p)
+{
+    _lock_acquire(&lock);
+    player_event_t e = album_pressure(live(p), busy, released_at, now());
+    _lock_release(&lock);
+    return e;
+}
+
+static void drop_album(void)
+{
+    cancelled = true;
+    misses = 0;
+    if (!busy && thumbnail) {
+        free(thumbnail);
+        thumbnail = NULL;
+    }
+}
+
+static bool current_album(void)
+{
+    _lock_acquire(&lock);
+    bool ok = !cancelled;
+    _lock_release(&lock);
+    return ok;
+}
+
+static void fetch_album(void *arg)
+{
+    uint16_t *pixels = album_fetch(arg, current_album);
+    free(arg);
+    _lock_acquire(&lock);
+    busy = false;
+    released_at = now();
+    if (cancelled)
+        free(pixels);
+    else if (pixels)
+        thumbnail = pixels;
+    else {
+        /* One retry after a minute, then remember the miss until the title changes. */
+        next_search = now() + (++misses >= 2 ? 15000000 : 60000000);
+    }
+    _lock_release(&lock);
+    vTaskDelete(NULL);
+}
+
+bool os_play_album(const os_playing_t *expected, uint16_t *out)
+{
+    bool ready = false;
+    app_hold();
+    _lock_acquire(&lock);
+    if (!mine())
+        goto done;
+    if (!expected) {
+        drop_album();
+        goto done;
+    }
+    if (memcmp(block->owner, facts.owner, sizeof facts.owner) ||
+        busy || block->stopping || block->asked != block->taken || !facts.live ||
+        facts.state != OS_PLAYING || facts.track != expected->track ||
+        strncmp(facts.says, expected->says, sizeof facts.says))
+        goto done;
+    if (thumbnail) {
+        if (out)
+            memcpy(out, thumbnail, ALBUM_PIXELS);
+        ready = true;
+    } else if (misses < 2 && now() >= next_search && radio_room(RADIO_NEED_TLS + ALBUM_WORK)) {
+        char *url = malloc(ALBUM_URL);
+        if (!url)
+            goto done;
+        cancelled = false;
+        if (album_query(url, facts.says)) {
+            next_search = now() + 15000000;
+            busy = true;
+            if (xTaskCreatePinnedToCore(fetch_album, "album", ALBUM_STACK, url, 2, NULL, 0) ==
+                pdPASS)
+                goto done;
+            busy = false;
+        } else {
+            misses = 2;
+        }
+        free(url);
+    }
+done:
+    _lock_release(&lock);
+    app_release();
+    return ready;
+}
+
 /* Silences the music at once when the request does, then asks the task. */
 static void control(kind_t kind, int32_t value, bool owned)
 {
     _lock_acquire(&lock);
     bool ok = block && (!owned || mine());
     if (ok && kind != ASK_RESUME && kind != ASK_SEEK) {
+        if (kind == ASK_STOP)
+            block->stopping = true;
         atomic_store(&block->music.sounds, false);
         sound_kick();
     }
     _lock_release(&lock);
-    if (ok)
+    if (ok && kind == ASK_STOP)
+        play_poke();
+    else if (ok)
         post(kind, value);
 }
 

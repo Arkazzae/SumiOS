@@ -13,6 +13,7 @@
 #include "board/panel.h"
 #include "esp_heap_caps.h"
 #include "esp_log.h"
+#include "esp_random.h"
 #include "esp_system.h"
 #include "esp_task_wdt.h"
 #include "esp_timer.h"
@@ -24,6 +25,7 @@
 #include "link.h"
 #include "portal/device.h"
 #include "portal/live.h"
+#include "vpn/vpn.h"
 #include "radio/radio.h"
 #include "shell/cities.h"
 #include "system/apps.h"
@@ -36,6 +38,7 @@
 #include "system/slots.h"
 #include "system/store.h"
 #include "system/update.h"
+#include "system/web_store.h"
 #include "text.h"
 #include "ui/boot.h"
 #include "values.h"
@@ -62,6 +65,8 @@ static QueueHandle_t typed;
 static char reopen[16]; /* The id of the app that stopped working, while its dialog is open. */
 static awake_t awake;
 static uint8_t shown; /* The awake_state_t the backlight shows. */
+static bool idle_clock, restore_screen;
+static int64_t idle_due;
 static int then = -1; /* The app to open once the one in front has closed. */
 static bool retell;   /* What the web portal shows as the status changed. */
 
@@ -109,7 +114,7 @@ static int64_t earliest(int64_t a, int64_t b)
     return a < b ? a : b;
 }
 
-static void send(const gfx_scene_t *scene, int x0, int x1)
+static void transmit(const gfx_scene_t *scene, int x0, int x1)
 {
     panel_window(x0, x1 - x0);
     for (int x = x0; x < x1; x += GFX_STREAM_COLUMNS) {
@@ -120,6 +125,12 @@ static void send(const gfx_scene_t *scene, int x0, int x1)
             portal_live_group(x, n, panel_buffer(), x + n >= x1);
         panel_send(n);
     }
+}
+
+static void send(const gfx_scene_t *scene, int x0, int x1)
+{
+    if (!idle_clock)
+        transmit(scene, x0, x1);
 }
 
 /* The clock of the system holds UTC and goes on through a restart. A loss of power sends it back
@@ -134,7 +145,12 @@ static int64_t clock_utc(void)
 
 /* --- The app in front --- */
 
-static void carry_out(int64_t now);
+static void carry_with_layer(int64_t now, void **layer);
+
+static void carry_out(int64_t now)
+{
+    carry_with_layer(now, NULL);
+}
 
 static void send_app(int x0, int x1)
 {
@@ -202,14 +218,14 @@ static void ask(void)
     paint();
 }
 
-static void end(void)
+static void end(void **layer)
 {
     int64_t open_us = esp_timer_get_time() - app.chosen;
-    run_end();
+    run_end_to(layer);
     ESP_LOGI(TAG, "%s: closed, %lu pictures in %lld ms, heap %u free, largest block %u",
              app.english, (unsigned long)app.frames, open_us / 1000,
-             heap_caps_get_free_size(MALLOC_CAP_INTERNAL),
-             heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL));
+             heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT),
+             heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT));
     apps_keep();
     app.index = -1;
     retell = true;
@@ -230,15 +246,22 @@ static void refuse(const os_package_t *p, run_start_t why)
         snprintf(title, sizeof title, "%s", text_in(l, TEXT_TOO_OLD));
         text_too_old_body(l, body, sizeof body, name);
     } else {
+        enum { CAPS = MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT };
+        uint32_t need = run_need(p);
+        size_t largest = heap_caps_get_largest_free_block(CAPS);
         text_no_room(l, title, sizeof title, name);
-        text_no_room_body(l, body, sizeof body, (int)((run_need(p) + 1023) / 1024),
-                          (int)(heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL) / 1024));
+        if (need)
+            text_no_room_body(l, body, sizeof body, (int)((need + 1023) / 1024),
+                              (int)(largest / 1024));
+        else
+            snprintf(body, sizeof body, "%s", text_in(l, TEXT_APP_MEMORY_LIMIT));
+        ESP_LOGW(TAG, "%s: %s, need %lu, heap %u free, largest block %u", p->name,
+                 need ? "does not fit" : "app memory limit exceeded", (unsigned long)need,
+                 heap_caps_get_free_size(CAPS), largest);
     }
-    /* The log stays in English, whatever the screens speak. */
-    ESP_LOGW(TAG, "%s %s", p->name,
-             why == RUN_TOO_NEW   ? "needs a newer SumiOS"
-             : why == RUN_TOO_OLD ? "needs an older SumiOS"
-                                  : "does not fit");
+    if (why != RUN_NO_MEMORY)
+        ESP_LOGW(TAG, "%s %s", p->name,
+                 why == RUN_TOO_NEW ? "needs a newer SumiOS" : "needs an older SumiOS");
     shell_refuse(&shell, &(ui_dialog_t){title, body, {text_in(l, TEXT_OK), NULL}, 0, false});
 }
 
@@ -400,6 +423,8 @@ static void look_end(void)
     refresh_due |= again || apps_library()->more;
     if (changed || card_seen != seen)
         reshow();
+    if (!again && (!card_seen || !apps_library()->more))
+        store_indexed(card_seen, listed, listed_count);
 }
 
 /* Why app `name`, `english` in the log, did not open: a library_open_t, or WAIT_FOR_CARD. An app
@@ -445,13 +470,20 @@ static void refuse_card(const char *name, const char *english, int why)
 
 /* Opens entry `i` of the library, copied from the card first when the card has the version to
  * run. The store writes into free pages, so no copy starts while it does. */
-static void open_app(int i, int64_t now)
+static void open_app(int i, int64_t now, void **layer)
 {
     char id[16], name[32], english[32];
     library_app_t a = library_app(apps_library(), i, stored.language);
     snprintf(id, sizeof id, "%s", a.id);
     snprintf(name, sizeof name, "%s", a.name);
     snprintf(english, sizeof english, "%s", a.english);
+    /* A web install also settles on this task, with no mapped app. Refuse a
+     * launch only for the duration of a write or the scan that commits it. */
+    if (store_writing() || store_indexing()) {
+        refuse_card(name, english, WAIT_FOR_CARD);
+        return;
+    }
+    web_store_release(&link.store);
     /* A read that runs ends first: the app then has the memory, and a copy the folder. */
     apps_cover_drop();
     if (apps_looking()) {
@@ -468,6 +500,10 @@ static void open_app(int i, int64_t now)
         a = library_app(apps_library(), i, stored.language);
     }
     bool card = !a.flash;
+    if (card && layer && *layer) {
+        heap_caps_free(*layer);
+        *layer = NULL;
+    }
     if (card && !card_free()) {
         refuse_card(name, english, WAIT_FOR_CARD);
         return;
@@ -489,7 +525,7 @@ static void open_app(int i, int64_t now)
     const os_package_t *p = catalog_app(apps_catalog(), index);
     shell_over(&shell, i);
     lend(); /* The app gets the memory of the pictures. */
-    run_start_t started = run_start(index);
+    run_start_t started = run_start_with_layer(index, layer);
     if (started != RUN_OPENED) {
         shell_over(&shell, -1);
         refuse(p, started);
@@ -511,7 +547,7 @@ static void open_app(int i, int64_t now)
 }
 
 /* A call has returned. */
-static void returned(int64_t now)
+static void returned(int64_t now, void **next_layer)
 {
     app.calling = false;
     if (app.asking) {
@@ -536,7 +572,7 @@ static void returned(int64_t now)
         app.first = false;
         app.draw_at = run_next() - SEEN_US;
     } else {
-        end();
+        end(next_layer);
     }
 }
 
@@ -549,10 +585,13 @@ static int64_t step(int64_t now)
                 ask();
             return app.asking ? INT64_MAX : app.deadline;
         }
-        returned(now);
+        void *layer = NULL;
+        returned(now, then >= 0 ? &layer : NULL);
         if (app.index < 0) {
             if (then >= 0) /* Straight to the next app, without home in between. */
-                carry_out(now);
+                carry_with_layer(now, &layer);
+            if (layer)
+                heap_caps_free(layer);
             return now;
         }
     }
@@ -593,7 +632,7 @@ static void answer(os_key_t key, int64_t now)
         return;
     } else if (key.code == OS_KEY_ENTER && app.dialog.selected) {
         ESP_LOGW(TAG, "%s: stopped", app.english);
-        end();
+        end(NULL);
     } else {
         app.deadline = now + CALL_US;
         app.asking = false;
@@ -608,6 +647,10 @@ static void shine(void)
 {
     if (awake.state == shown)
         return;
+    if (idle_clock) {
+        idle_clock = false;
+        restore_screen = true;
+    }
     if (awake.state == AWAKE_DARK || shown == AWAKE_DARK)
         radio_awake(awake.state != AWAKE_DARK);
     shown = awake.state;
@@ -638,6 +681,24 @@ static int64_t held(const os_package_t *p)
     return 0;
 }
 
+/* Draw once a minute without touching the shell's overlay or the app's own surface. The radio,
+ * the first key after sleep and time played follow the same rules as with the panel off. */
+static void show_clock(int64_t now)
+{
+    uint8_t *pixels = heap_caps_malloc(sizeof white, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+    if (!pixels) {
+        idle_due = now + BATTERY_US;
+        panel_backlight(0);
+        return;
+    }
+    gfx_surface_t s;
+    gfx_surface_init(&s, pixels, GFX_W, GFX_H, GFX_WHITE4);
+    idle_due = shell_idle_clock(&shell, &s, now);
+    transmit(&(gfx_scene_t){.white = pixels}, 0, GFX_W);
+    heap_caps_free(pixels);
+    panel_backlight(1);
+}
+
 /* Dims or darkens the screen when its time has come, and returns when that is next. */
 static int64_t watch(int64_t now)
 {
@@ -647,6 +708,12 @@ static int64_t watch(int64_t now)
     int64_t next;
     awake_at(&awake, now, &f, &next);
     shine();
+    if (awake.state == AWAKE_DARK && stored.always_on && shell.clock_known) {
+        if (!idle_clock || now >= idle_due)
+            show_clock(now);
+        idle_clock = true;
+        next = earliest(next, idle_due);
+    }
     return next;
 }
 
@@ -660,7 +727,13 @@ static void deliver(os_key_t key, int64_t now)
         shell_key(&shell, key, now);
         carry_out(now);
     } else if (app.asking) {
-        answer(key, now);
+        /* Keep the question visible while the app is unresponsive. */
+        if (shell_volume_shortcut(&shell, key)) {
+            shell_key(&shell, key, now);
+            carry_out(now);
+        } else {
+            answer(key, now);
+        }
     } else if (shell_key(&shell, key, now)) {
         carry_out(now);
     } else if (app.waiting < QUEUE) {
@@ -689,8 +762,21 @@ static void stopped(void)
                                         false});
 }
 
+static uint32_t settings_version;
+
+static void save_shell(int64_t now)
+{
+    settings_version++;
+    stored = shell.settings;
+    panel_backlight(awake_level(awake.state, shell_backlight(&shell)));
+    audio_volume(stored.volume);
+    wifi_clock(stored.automatic);
+    settings_save(&stored, now);
+    retell = true;
+}
+
 /* What the shell asks for, with an app in front or not. */
-static void carry_out(int64_t now)
+static void carry_with_layer(int64_t now, void **layer)
 {
     int chosen = shell_open(&shell);
     if (app.index >= 0) {
@@ -706,7 +792,7 @@ static void carry_out(int64_t now)
     if (app.index < 0)
         then = -1;
     if (chosen >= 0 && chosen < listed_count)
-        open_app(listed[chosen], now);
+        open_app(listed[chosen], now, layer);
     shell_told_t told;
     while (shell_told(&shell, &told)) {
         if (told == SHELL_PAUSE || told == SHELL_RESUME) {
@@ -722,17 +808,11 @@ static void carry_out(int64_t now)
     if (reopen[0] && !shell.dialog_open) {
         int i = library_find(apps_library(), reopen);
         if (answered == 1 && i >= 0)
-            open_app(i, now);
+            open_app(i, now, NULL);
         reopen[0] = 0;
     }
-    if (shell_changed(&shell)) {
-        stored = shell.settings;
-        panel_backlight(awake_level(awake.state, shell_backlight(&shell)));
-        audio_volume(stored.volume);
-        wifi_clock(stored.automatic);
-        settings_save(&stored, now);
-        retell = true;
-    }
+    if (shell_changed(&shell))
+        save_shell(now);
     link_request_t r;
     while (shell_request(&shell, &r)) {
         if (r.ask == LINK_CLOCK) {
@@ -741,11 +821,14 @@ static void carry_out(int64_t now)
             settings_erase(); /* The networks and the bonds are in the same partition. */
             slots_restart();
         }
+        if (r.ask == LINK_STORE_LOOK)
+            web_store_release(&link.store);
         link_ask(&link, &r);
         memset(r.password, 0, sizeof r.password);
         if (r.ask == LINK_WIFI || r.ask == LINK_BLUETOOTH) {
             shell.settings.wifi = stored.wifi = link.wifi.on;
             shell.settings.bluetooth = stored.bluetooth = link.bluetooth.on;
+            settings_version++;
             settings_save(&stored, now);
             shell_link(&shell);
         }
@@ -783,6 +866,10 @@ void screen_forget(const char id[16])
 /* The facts of the list that plays, and the card an app has left. */
 static void facts_in(int64_t now)
 {
+    if (weather_changed()) {
+        os_weather_read(&shell.forecast);
+        shell_redraw(&shell);
+    }
     if (atomic_load(&to_forget)) {
         forget_now(forgetting);
         atomic_store(&to_forget, false);
@@ -875,13 +962,155 @@ static void tell_portal(uint8_t battery)
  * they are sent, so a request skipped here comes again later. */
 static void resend(void)
 {
-    int x0, x1;
-    if (!portal_live_wanted(&x0, &x1))
+    int x0 = 0, x1 = GFX_W;
+    if (!restore_screen && !portal_live_wanted(&x0, &x1))
         return;
-    if (app.index < 0)
+    if (idle_clock) {
+        show_clock(esp_timer_get_time());
+    } else if (app.index < 0) {
+        restore_screen = false;
         shell_redraw(&shell);
-    else if (!app.calling && !app.first)
+    } else if (!app.calling && !app.first) {
+        restore_screen = false;
         send_app(x0, x1);
+    }
+}
+
+/* A single HTTP worker submits a settings or Store request. Only the screen task touches the
+ * shell. A timed-out request is withdrawn before the HTTP worker returns. */
+static _lock_t web_lock;
+static SemaphoreHandle_t web_done;
+static portal_settings_t *settings_waiting;
+static portal_store_request_t *shop_waiting;
+static portal_result_t web_result;
+static atomic_bool web_requested;
+
+static portal_result_t web_exchange(portal_settings_t *settings, portal_store_request_t *shop)
+{
+    _lock_acquire(&web_lock);
+    xSemaphoreTake(web_done, 0);
+    settings_waiting = settings;
+    shop_waiting = shop;
+    web_result = PS_BUSY;
+    atomic_store(&web_requested, true);
+    _lock_release(&web_lock);
+    keyboard_wake();
+    xSemaphoreTake(web_done, pdMS_TO_TICKS(shop ? 200 : 1500));
+    _lock_acquire(&web_lock);
+    settings_waiting = NULL;
+    shop_waiting = NULL;
+    portal_result_t answer = web_result;
+    _lock_release(&web_lock);
+    return answer;
+}
+
+static portal_result_t web_settings(portal_settings_t *request)
+{
+    return web_exchange(request, NULL);
+}
+
+static portal_result_t web_shop(portal_store_request_t *request)
+{
+    return web_exchange(NULL, request);
+}
+
+static portal_result_t exchange_shop(portal_store_request_t *r, int64_t now)
+{
+    if (!stored.done || link.portal.state != LINK_PORTAL_ON)
+        return PS_BUSY;
+#ifdef SUMIOS_USB_PORTAL
+    if (r->usb != link.portal.usb || (r->usb && portal_stopping()))
+        return PS_BUSY;
+#endif
+    if (r->command == WEB_STORE_IDS) {
+        if (store_writing() || store_indexing())
+            return PS_BUSY;
+        if (r->offset > (uint32_t)listed_count)
+            return PS_INVALID;
+        int i = (int)r->offset;
+        while (i < listed_count && r->count < PORTAL_STORE_IDS_PER_PAGE) {
+            library_app_t a = library_app(apps_library(), listed[i++], "en");
+            snprintf(r->ids[r->count++], sizeof r->ids[0], "%s", a.id);
+        }
+        r->next = i < listed_count ? (uint32_t)i : 0;
+        return PS_OK;
+    }
+    bool local = app.index >= 0 || shell.screen == SHELL_STORE || update_busy() ||
+                 (shell.dialog_open && r->command != WEB_STORE_STATUS);
+    return web_store_exchange(&link.store, r, now, local);
+}
+
+static portal_result_t exchange_settings(portal_settings_t *p, int64_t now)
+{
+    if (!stored.done)
+        return PS_BUSY;
+    if (p->fields) {
+        if (p->value[PS_VERSION] != settings_version)
+            return PS_CONFLICT;
+        if (shell.dialog_open || shell.changed)
+            return PS_BUSY;
+        settings_t next = shell.settings;
+        if (p->fields & (1u << PS_LANGUAGE))
+            memcpy(next.language, p->value[PS_LANGUAGE] ? "pl" : "en", 3);
+#define SET_IF_PRESENT(field, index) \
+        if (p->fields & (1u << index)) next.field = p->value[index]
+        SET_IF_PRESENT(brightness, PS_BRIGHTNESS);
+        SET_IF_PRESENT(volume, PS_VOLUME);
+        SET_IF_PRESENT(screen_off, PS_SCREEN_OFF);
+        SET_IF_PRESENT(city, PS_CITY);
+        SET_IF_PRESENT(face, PS_FACE);
+        SET_IF_PRESENT(icon_style, PS_ICON_STYLE);
+        SET_IF_PRESENT(clock_24, PS_CLOCK_24);
+        SET_IF_PRESENT(automatic, PS_AUTOMATIC);
+        SET_IF_PRESENT(always_on, PS_ALWAYS_ON);
+        SET_IF_PRESENT(bluetooth, PS_BLUETOOTH);
+#undef SET_IF_PRESENT
+        if (!city_name(NULL, next.city) ||
+            ((p->fields & ((1u << PS_SCREEN_OFF) | (1u << PS_ALWAYS_ON))) &&
+             next.always_on && next.screen_off == 4))
+            return PS_INVALID;
+        if (next.bluetooth != stored.bluetooth) {
+            link_request_t r = {.ask = LINK_BLUETOOTH, .on = next.bluetooth};
+            link_ask(&link, &r);
+            next.bluetooth = link.bluetooth.on;
+            shell_link(&shell);
+        }
+        bool language = strcmp(next.language, stored.language) != 0;
+        shell.settings = next;
+        if (language)
+            shell_apps(&shell, listed_count);
+        save_shell(now);
+        shell_time(&shell, clock_utc(), now);
+        shell_redraw(&shell);
+    }
+    vpn_status_t vpn;
+    vpn_status(&vpn);
+    *p = (portal_settings_t){
+        .vpn = vpn.state == VPN_UNAVAILABLE ? "unavailable" : "portal",
+        .value = {
+            [PS_VERSION] = settings_version, [PS_LANGUAGE] = !strcmp(stored.language, "pl"),
+            [PS_BRIGHTNESS] = stored.brightness, [PS_VOLUME] = stored.volume,
+            [PS_SCREEN_OFF] = stored.screen_off, [PS_CITY] = stored.city,
+            [PS_FACE] = stored.face, [PS_ICON_STYLE] = stored.icon_style,
+            [PS_CLOCK_24] = stored.clock_24, [PS_AUTOMATIC] = stored.automatic,
+            [PS_ALWAYS_ON] = stored.always_on, [PS_BLUETOOTH] = stored.bluetooth,
+            [PS_WIFI] = stored.wifi,
+        },
+    };
+    return PS_OK;
+}
+
+static void serve_web(int64_t now)
+{
+    if (!atomic_exchange(&web_requested, false))
+        return;
+    _lock_acquire(&web_lock);
+    if (settings_waiting || shop_waiting) {
+        web_result = shop_waiting ? exchange_shop(shop_waiting, now)
+                                  : exchange_settings(settings_waiting, now);
+        xSemaphoreGive(web_done);
+    }
+    _lock_release(&web_lock);
 }
 
 static void portal_key(uint16_t code, uint8_t held, uint8_t kind)
@@ -899,6 +1128,8 @@ static void run(void *config)
     send(&scene, 0, GFX_W);
 
     settings_load(&stored);
+    settings_version = esp_random(); /* A stale browser tab may outlive a reboot. */
+    weather_start();
     static shell_config_t c;
     c = *(const shell_config_t *)config;
     c.link = &link;
@@ -936,7 +1167,14 @@ static void run(void *config)
             told = true;
         }
         /* Before the facts, so that an app the store installed is there when it says so. */
-        if (app.index < 0 && store_settle()) {
+        bool card_changed = false;
+        if (app.index < 0 && store_settle(&card_changed)) {
+            if (card_changed) {
+                /* A scan that began before the rename may still describe the old file. */
+                apps_look_drop();
+                apps_cover_drop();
+                refresh_due = true;
+            }
             apps_changed();
             reshow();
         }
@@ -946,10 +1184,14 @@ static void run(void *config)
         bool calm = app.index < 0 && card_free() && !shell.dialog_open && shell_due(&shell) > now;
         if (calm && apps_look_done())
             look_end();
-        if (app.index < 0)
+        if (app.index < 0 && !store_indexing())
             read_cover();
-        if (refresh_due && calm && !apps_looking() && apps_look_start(looked))
-            refresh_due = false;
+        if (refresh_due && calm && !apps_looking()) {
+            if (apps_look_start(looked))
+                refresh_due = false;
+            else if (store_indexing())
+                store_indexed(false, NULL, 0);
+        }
         if (link_update(&link)) {
             shell_link(&shell);
             told = true;
@@ -960,6 +1202,13 @@ static void run(void *config)
             told = false;
             retell = true;
         }
+        bool portal_on = link.portal.state == LINK_PORTAL_ON;
+#ifdef SUMIOS_USB_PORTAL
+        if (link.portal.usb && portal_stopping())
+            portal_on = false;
+#endif
+        web_store_tick(&link.store, now, portal_on);
+        serve_web(now);
         if (retell) {
             tell_portal(battery);
             retell = false;
@@ -1059,7 +1308,14 @@ void screen_start(const shell_config_t *config)
     static StaticSemaphore_t done;
     typed = xQueueCreateStatic(QUEUE, sizeof(os_key_t), storage, &queue);
     forgotten = xSemaphoreCreateBinaryStatic(&done);
+    static StaticSemaphore_t completed;
+    web_done = xSemaphoreCreateBinaryStatic(&completed);
+    web_store_seed(esp_random());
     portal_init(&(portal_port_t){.key = portal_key,
+                                 .settings = web_settings,
+                                 .shop = web_shop,
+                                 .city_name = city_name,
+                                 .vpn_hold = vpn_portal_hold,
                                  .wake = keyboard_wake,
                                  .card_enter = files_portal_enter,
                                  .card_leave = files_portal_leave,

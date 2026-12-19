@@ -1,0 +1,17 @@
+{
+  "language": "English",
+  "pick": "Choose a city",
+  "refresh": "Enter to refresh",
+  "load": "Enter for forecast",
+  "online": "Updating…",
+  "offline": "No Wi-Fi",
+  "failed": "Update failed",
+  "sun": "Clear",
+  "cloud": "Cloudy",
+  "fog": "Fog",
+  "rain": "Rain",
+  "snow": "Snow",
+  "storm": "Storms",
+  "expired": "Old forecast",
+  "saved": "Saved forecast"
+}

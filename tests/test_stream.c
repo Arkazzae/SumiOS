@@ -12,6 +12,7 @@ static uint16_t palette[256], cover_pixels[96 * 96];
 static _Alignas(16) uint16_t frame[GFX_W * COLUMN];
 
 static const gfx_app_layer_t plain = {.rgb565 = app_pixels},
+                             mono = {.indexed = white},
                              small = {.indexed = indexed, .palette = palette};
 
 static void stream_frame(const gfx_scene_t *s)
@@ -107,7 +108,8 @@ static void layers_are_combined_in_order(const gfx_scene_t *s)
             uint16_t p = s->cover         ? cover_at_pixel(s->cover, x, y)
                          : !s->app        ? 0
                          : s->app->rgb565 ? app_pixels[y * GFX_W + x]
-                                          : palette[indexed[y * GFX_W + x]];
+                                          : s->app->palette ? palette[indexed[y * GFX_W + x]]
+                                           : gfx_grey(level_at(x, y));
             for (int k = 0; k < s->picture_count; k++)
                 p = picture_over(p, &s->pictures[k], x, y);
             p = gfx_scale565(p, 64u - s->dim);
@@ -210,6 +212,8 @@ int main(void)
         {.white = white},
         {.app = &plain},
         {.app = &small},
+        {.app = &mono},
+        {.app = &mono, .dim = 46, .sheet = &odd, .white = white},
         {.app = &small, .dim = 64, .white = white},
         {.app = &plain, .dim = 46, .sheet = &sheet, .white = white},
         {.app = &plain, .sheet = &sliding, .white = white},

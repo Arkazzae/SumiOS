@@ -163,9 +163,41 @@ static void test_language(void)
     stage_language("en");
 }
 
+static void test_chat(void)
+{
+    char answer[20];
+    char prompt[] = "Hi";
+    os_chat_message_t question = {false, prompt}, sent[OS_CHAT_MESSAGES];
+    os_chat_settings_t settings;
+    stage_open(&probe);
+    CHECK(!os_chat_settings(&settings));
+    stage_chat("ok", OS_CHAT_LOADING);
+    CHECK(os_chat_select(OS_CHAT_GOOGLE));
+    CHECK(os_chat_settings(&settings));
+    CHECK_EQ(os_chat_send(&question, 1), OS_CHAT_LOADING);
+    prompt[0] = 'X';
+    CHECK_EQ(stage_chat_sent(sent), 1);
+    CHECK(!strcmp(sent[0].text, "Hi"));
+    CHECK_EQ(os_chat_send(&question, 1), OS_CHAT_BUSY);
+    CHECK_EQ(os_chat_read(answer, sizeof answer), OS_CHAT_LOADING);
+    CHECK(!strcmp(answer, "ok"));
+    CHECK(os_chat_select(OS_CHAT_CUSTOM));
+    stage_chat("late", OS_CHAT_DONE);
+    CHECK_EQ(os_chat_read(answer, sizeof answer), OS_CHAT_IDLE);
+    CHECK(!*answer);
+    CHECK_EQ(os_chat_send(&question, 1), OS_CHAT_LOADING);
+    os_chat_cancel();
+    CHECK_EQ(os_chat_read(answer, sizeof answer), OS_CHAT_IDLE);
+    CHECK_EQ(os_chat_send(&question, 1), OS_CHAT_LOADING);
+    stage_close();
+    CHECK_EQ(os_chat_read(answer, sizeof answer), OS_CHAT_IDLE);
+    stage_forget();
+}
+
 int main(void)
 {
     test_exports();
+    test_chat();
     test_card();
     test_life();
     test_language();

@@ -26,6 +26,13 @@ static void routes(void)
         {"POST", "/api/logout", PORTAL_LOGOUT, true, false},
         {"POST", "/api/logout-all", PORTAL_LOGOUT_ALL, true, false},
         {"GET", "/api/status", PORTAL_STATUS, true, false},
+        {"GET", "/api/settings", PORTAL_SETTINGS, true, false},
+        {"POST", "/api/settings", PORTAL_SETTINGS, true, false},
+        {"GET", "/api/store", PORTAL_STORE, true, false},
+        {"POST", "/api/store", PORTAL_STORE, true, false},
+        {"GET", "/api/store/installed?offset=32", PORTAL_STORE_IDS, true, false},
+        {"DELETE", "/api/store", PORTAL_NO_METHOD, true, false},
+        {"POST", "/api/store/installed", PORTAL_NO_METHOD, true, false},
         {"GET", "/api/files?path=/notes", PORTAL_FILES, true, false},
         {"GET", "/api/file?path=/a.txt&download=1", PORTAL_FILE_GET, true, false},
         {"PUT", "/api/file?path=/a.txt&since=5", PORTAL_FILE_PUT, true, false},
@@ -337,6 +344,13 @@ static bool owned(const char *p)
 static void owned_paths(void)
 {
     CHECK(owned("/"));
+    CHECK(owned("/vPn. . /wg0.conf"));
+    CHECK(portal_vpn_root("VPN", 3));
+    CHECK(portal_vpn_root("vpn~1234. ", 10));
+    CHECK(portal_vpn_root("VpN~1/client.ovpn", 17));
+    CHECK(!portal_vpn_root("vpn-data", 8));
+    CHECK(!portal_vpn_root("vpn~a", 5));
+    CHECK(!owned("/notes/vpn"));
     CHECK(owned("/sumios-test"));
     CHECK(owned("/sumios-test/good/sumios-1.0.0.update"));
     CHECK(owned("/sumios-0.1.0-alpha.3.update"));

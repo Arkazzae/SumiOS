@@ -33,8 +33,12 @@ uint32_t entry_id(const shell_t *sh, int entry)
     return entry < SHELL_APPS_MAX ? hash(app_of(sh, entry).english) : (uint32_t)entry;
 }
 
-ui_app_t entry_tile(const shell_t *sh, int entry, gfx_icon_t *icon)
+ui_app_t entry_tile(const shell_t *sh, int entry, gfx_icon_t *icon, const char **color_id)
 {
+    if (color_id && entry >= SHELL_APPS_MAX) {
+        static const char *const ids[] = {"@games", "@store", "@settings"};
+        *color_id = ids[entry - SHELL_APPS_MAX];
+    }
     if (entry == SHELL_TILE_GAMES)
         return (ui_app_t){say(sh, TEXT_GAMES), &gfx_icon_games};
     if (entry == SHELL_TILE_STORE)
@@ -42,6 +46,8 @@ ui_app_t entry_tile(const shell_t *sh, int entry, gfx_icon_t *icon)
     if (entry == SHELL_TILE_SETTINGS)
         return (ui_app_t){say(sh, TEXT_SETTINGS), &gfx_icon_settings};
     shell_app_t a = app_of(sh, entry);
+    if (color_id)
+        *color_id = a.id;
     icon->data = a.icon;
     return (ui_app_t){a.name, a.icon ? icon : NULL};
 }
@@ -232,18 +238,23 @@ static void move(shell_t *sh, int step, int64_t now)
     redraw(sh);
 }
 
-static void draw_row(const shell_t *sh, gfx_surface_t *s, int64_t at, const char *left)
+static void draw_row(const shell_t *sh, gfx_surface_t *s, gfx_scene_t *scene, int64_t at,
+                     const char *left)
 {
     ui_frac_t position = (ui_frac_t)(ui_spring_at(&sh->launcher, at) * UI_ONE);
     ui_launcher_t l = {.status = status(sh, left), .frac = position & (UI_ONE - 1)};
+    l.light = sh->settings.icon_style == SHELL_ICONS_LIGHT;
     gfx_icon_t icons[UI_LAUNCHER_TILES];
     int n = row_count(sh), first = (position - l.frac) / UI_ONE - 3;
     for (int k = 0; k < UI_LAUNCHER_TILES; k++) {
         int place = n < UI_LAUNCHER_WRAPS ? first + k : wrap(first + k, n);
-        if (place >= 0 && place < n)
-            l.tiles[k] = entry_tile(sh, row_entry(sh, place), &icons[k]);
+        if (place >= 0 && place < n) {
+            const char **id =
+                sh->settings.icon_style != SHELL_ICONS_CLASSIC ? &l.color_ids[k] : NULL;
+            l.tiles[k] = entry_tile(sh, row_entry(sh, place), &icons[k], id);
+        }
     }
-    ui_launcher(s, &l);
+    ui_launcher_scene(s, &l, scene);
 }
 
 static void row_key(shell_t *sh, os_key_t key, int64_t now)
@@ -274,8 +285,9 @@ void launcher_key(shell_t *sh, os_key_t key, int64_t now)
         row_key(sh, key, now);
 }
 
-void draw_launcher(const shell_t *sh, gfx_surface_t *s, int64_t at)
+void draw_launcher(const shell_t *sh, gfx_surface_t *s, gfx_scene_t *scene, int64_t at)
 {
     char time[9];
-    draw_row(sh, s, at, sh->clock_known ? clock_text(sh, time, local_minutes(sh, at)) : NULL);
+    draw_row(sh, s, scene, at,
+             sh->clock_known ? clock_text(sh, time, local_minutes(sh, at)) : NULL);
 }

@@ -34,8 +34,16 @@ void ask(shell_t *sh, link_ask_t what)
 {
     if (sh->asked_count == SHELL_ASKED_MAX)
         return;
-    sh->asked[sh->asked_count++] = (shell_asked_t){(uint8_t)what, sh->ask_on,    sh->network,
-                                                   sh->device,    sh->store_app, sh->ask_utc};
+    shell_asked_t *q = &sh->asked[sh->asked_count++];
+    *q = (shell_asked_t){.ask = (uint8_t)what,
+                         .on = sh->ask_on,
+                         .name = sh->network,
+                         .device = sh->device,
+                         .app = sh->store_app};
+    if (what == LINK_CLOCK)
+        q->utc = sh->ask_utc;
+    else
+        q->store = sh->store;
 }
 
 void change(shell_t *sh)
@@ -182,6 +190,8 @@ void shell_start(shell_t *sh, const shell_config_t *config, const shell_settings
         .cover_of = GAMES_NONE,
     };
     sh->settings.brightness = (uint8_t)clamp(sh->settings.brightness, 1, 10);
+    if (sh->settings.icon_style >= SHELL_ICON_STYLES)
+        sh->settings.icon_style = SHELL_ICONS_CLASSIC;
     ui_spring_rest(&sh->scroll, 0);
     ui_spring_rest(&sh->games_row, 0);
     launcher_start(sh);
@@ -227,6 +237,8 @@ void shell_time(shell_t *sh, int64_t utc, int64_t now)
 
 static bool take(shell_t *sh, os_key_t key, int64_t now)
 {
+    if (key.kind != OS_RELEASE && volume_key(sh, key, now))
+        return true;
     if (sh->over >= 0)
         return over_key(sh, key, now);
     if (key.kind == OS_RELEASE)
@@ -273,6 +285,8 @@ bool shell_key(shell_t *sh, os_key_t key, int64_t now)
     } else {
         taken = take(sh, key, now);
     }
+    if (key.kind == OS_RELEASE && key.code == sh->volume_code)
+        sh->volume_code = 0;
     if (key.kind == OS_RELEASE && held >= 0) {
         sh->down_count--;
         memmove(sh->keys_down + held, sh->keys_down + held + 1,
@@ -330,8 +344,11 @@ bool shell_request(shell_t *sh, link_request_t *out)
                             .on = sh->asked[0].on,
                             .name = sh->asked[0].name,
                             .device = sh->asked[0].device,
-                            .app = sh->asked[0].app,
-                            .utc = sh->asked[0].utc};
+                            .app = sh->asked[0].app};
+    if (out->ask == LINK_CLOCK)
+        out->utc = sh->asked[0].utc;
+    else
+        out->store = sh->asked[0].store;
     if (out->ask == LINK_JOIN)
         memcpy(out->password, sh->field, sizeof out->password);
     memmove(sh->asked, sh->asked + 1, --sh->asked_count * sizeof *sh->asked);
@@ -448,7 +465,7 @@ void shell_draw(shell_t *sh, gfx_surface_t *s, gfx_scene_t *scene, int64_t at)
                 games_load(sh);
                 draw_games(sh, s, scene, at);
             } else {
-                draw_launcher(sh, s, at);
+                draw_launcher(sh, s, scene, at);
             }
             break;
         case SHELL_SEARCH:
@@ -470,7 +487,7 @@ void shell_draw(shell_t *sh, gfx_surface_t *s, gfx_scene_t *scene, int64_t at)
             break;
         }
     }
-    bool coloured = scene->backdrop || scene->cover || scene->picture_count;
+    bool coloured = scene->backdrop || scene->cover || scene->picture_count || scene->sprite_count;
     if (sh->again <= at)
         sh->again = 0;
     if (sh->dialog_open && sh->over < 0 && sh->copying < 0) {

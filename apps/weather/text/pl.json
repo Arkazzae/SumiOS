@@ -1,0 +1,17 @@
+{
+  "language": "Polski",
+  "pick": "Wybierz miasto",
+  "refresh": "Enter odświeża",
+  "load": "Enter pobiera prognozę",
+  "online": "Pobieranie…",
+  "offline": "Brak Wi-Fi",
+  "failed": "Błąd pobierania",
+  "sun": "Pogodnie",
+  "cloud": "Pochmurno",
+  "fog": "Mgła",
+  "rain": "Deszcz",
+  "snow": "Śnieg",
+  "storm": "Burze",
+  "expired": "Stara prognoza",
+  "saved": "Zapisana prognoza"
+}

@@ -1,3 +1,4 @@
+#include "../components/gfx/src/dim.h"
 #include "gfx/color.h"
 #include "test.h"
 
@@ -68,12 +69,18 @@ static void white_over_black_is_grey(void)
 
 static void scaling_cuts_every_channel(void)
 {
-    for (unsigned p = 0; p < 65536; p += 7) {
-        for (unsigned w = 0; w <= 64; w++) {
-            uint16_t c = gfx_scale565((uint16_t)p, w);
-            CHECK_EQ(red(c), red((uint16_t)p) * (int)w >> 6);
-            CHECK_EQ(green(c), green((uint16_t)p) * (int)w >> 6);
-            CHECK_EQ(blue(c), blue((uint16_t)p) * (int)w >> 6);
+    _Alignas(16) uint16_t pixels[256];
+    for (unsigned w = 0; w <= 64; w++) {
+        for (unsigned base = 0; base < 65536; base += 256) {
+            for (unsigned i = 0; i < 256; i++)
+                pixels[i] = (uint16_t)(base + i);
+            gfx_dim(pixels, 256 / 16, w);
+            for (unsigned i = 0; i < 256; i++) {
+                uint16_t p = (uint16_t)(base + i), c = pixels[i];
+                CHECK_EQ(red(c), red(p) * (int)w >> 6);
+                CHECK_EQ(green(c), green(p) * (int)w >> 6);
+                CHECK_EQ(blue(c), blue(p) * (int)w >> 6);
+            }
         }
     }
 }

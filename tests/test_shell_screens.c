@@ -113,7 +113,8 @@ static void start(shell_t *sh, bool done)
     link = (link_t){.flash_free = 2200, .card_free = 12 * 1024 * 1024};
     link.wifi.on = link.bluetooth.on = true;
     link.wifi.connected = link.bluetooth.connected = -1;
-    shell_settings_t s = {"en", 7, 5, 1, 0, true, true, done, true, true, face};
+    shell_settings_t s = {
+        "en", 7, 5, 1, 0, true, true, done, true, true, face, false, SHELL_ICONS_CLASSIC};
     memcpy(s.language, language, 3);
     s.city = (uint8_t)city_of_country(strcmp(language, "pl") ? "GB" : "PL");
     shell_start(sh, &config, &s);
@@ -193,7 +194,31 @@ static void settings(void)
     moment("settings", &sh);
     times(&sh, OS_KEY_DOWN, 8);
     moment("settings-scrolled", &sh);
-    times(&sh, OS_KEY_UP, 8);
+    times(&sh, OS_KEY_UP, 4);
+    moment("settings-display-row", &sh);
+    press(&sh, OS_KEY_ENTER, 0);
+    moment("settings-display", &sh);
+    times(&sh, OS_KEY_DOWN, 3);
+    press(&sh, OS_KEY_ENTER, 0);
+    CHECK(sh.settings.always_on);
+    moment("settings-always-on", &sh);
+    press(&sh, OS_KEY_DOWN, 0);
+    CHECK_EQ(sh.settings.icon_style, SHELL_ICONS_CLASSIC);
+    press(&sh, OS_KEY_ENTER, 0);
+    CHECK_EQ(sh.settings.icon_style, SHELL_ICONS_DARK);
+    moment("settings-color-icons", &sh);
+    press(&sh, OS_KEY_ENTER, 0);
+    CHECK_EQ(sh.settings.icon_style, SHELL_ICONS_LIGHT);
+    moment("settings-light-icons", &sh);
+    press(&sh, OS_KEY_ENTER, 0);
+    CHECK_EQ(sh.settings.icon_style, SHELL_ICONS_CLASSIC);
+    gfx_surface_t sleep;
+    gfx_surface_init(&sleep, layer, GFX_W, GFX_H, GFX_WHITE4);
+    int64_t due = shell_idle_clock(&sh, &sleep, walk);
+    CHECK(due > walk && due <= walk + MINUTE);
+    approve(say("idle-clock-en", "idle-clock-pl"), &(gfx_scene_t){.white = layer});
+    press(&sh, OS_KEY_ESC, 0);
+    times(&sh, OS_KEY_UP, 4);
     press(&sh, OS_KEY_ENTER, 0);
     press(&sh, OS_KEY_DOWN, 0);
     moment("settings-wifi", &sh);
@@ -642,7 +667,13 @@ static void store(void)
     times(&sh, OS_KEY_UP, 2);
     press(&sh, OS_KEY_ENTER, 0);
     moment("store-install", &sh);
+    shop[PAINT].card = true;
+    shell_link(&sh);
+    moment("store-install-card", &sh);
     paint(LINK_APP_UPDATE, "1.0.1");
+    shell_link(&sh);
+    moment("store-update-card", &sh);
+    shop[PAINT].card = false;
     shell_link(&sh);
     moment("store-update", &sh);
     paint(LINK_APP_INSTALLED, "1.1.0");
@@ -675,16 +706,20 @@ static void store(void)
     paint(LINK_APP_NEW, "");
     press(&sh, OS_KEY_ENTER, 0);
     CHECK_EQ(asks(&sh, &r), LINK_STORE_LOOK);
+    store_says(&sh, LINK_STORE_READY);
     times(&sh, OS_KEY_DOWN, 7);
     static const struct {
         uint8_t why;
         const char *name;
     } failures[] = {{LINK_STORE_NO_ROOM, "store-no-space"},
                     {LINK_STORE_CUT, "store-interrupted"},
-                    {LINK_STORE_DAMAGED, "store-mismatch"}};
+                    {LINK_STORE_DAMAGED, "store-mismatch"},
+                    {LINK_STORE_CARD_ERROR, "store-card-error"},
+                    {LINK_STORE_CARD_FOREIGN, "store-card-foreign"}};
     st->need_kb = 64;
     st->most_kb = 32;
-    for (int i = 0; i < 3; i++) {
+    for (size_t i = 0; i < sizeof failures / sizeof *failures; i++) {
+        shop[PAINT].card = failures[i].why >= LINK_STORE_CARD_ERROR;
         press(&sh, OS_KEY_ENTER, 0);
         press(&sh, OS_KEY_ENTER, 0);
         CHECK(asks(&sh, &r) == LINK_STORE_INSTALL && r.app == PAINT);
@@ -694,6 +729,23 @@ static void store(void)
         moment(failures[i].name, &sh);
         press(&sh, OS_KEY_ENTER, 0);
     }
+
+    /* A package not managed by the store cannot be replaced. */
+    shop[PAINT].card_foreign = true;
+    press(&sh, OS_KEY_ENTER, 0);
+    press(&sh, OS_KEY_ENTER, 0);
+    CHECK(sh.dialog_open && asks(&sh, &r) < 0);
+    press(&sh, OS_KEY_ENTER, 0);
+    shop[PAINT].card_foreign = false;
+    shop[PAINT].card_error = true;
+    press(&sh, OS_KEY_ENTER, 0);
+    paint(LINK_APP_INSTALLED, "");
+    shell_link(&sh);
+    press(&sh, OS_KEY_RIGHT, 0);
+    CHECK(sh.store_button == 0);
+    press(&sh, OS_KEY_ESC, 0);
+    shop[PAINT].card_error = false;
+    shop[PAINT].card = false;
 
     /* Removing asks first. */
     press(&sh, OS_KEY_ENTER, 0);
@@ -716,6 +768,35 @@ static void store(void)
     paint(LINK_APP_NEW, "");
     shell_status(&sh, 78, 3);
     shell_link(&sh);
+
+    /* Card removal has its own confirmation and waits for a result. */
+    shop[PAINT].card = true;
+    for (int i = 0; i < 2; i++) {
+        press(&sh, OS_KEY_ENTER, 0);
+        paint(LINK_APP_INSTALLED, "1.1.0");
+        shell_link(&sh);
+        press(&sh, OS_KEY_RIGHT, 0);
+        press(&sh, OS_KEY_ENTER, 0);
+        CHECK(sh.dialog_open);
+        if (!i)
+            moment("store-remove-card", &sh);
+        press(&sh, OS_KEY_RIGHT, 0);
+        press(&sh, OS_KEY_ENTER, 0);
+        CHECK(asks(&sh, &r) == LINK_STORE_REMOVE && r.app == PAINT);
+        store_says(&sh, LINK_STORE_WRITING);
+        press(&sh, OS_KEY_ENTER, 0);
+        CHECK(asks(&sh, &r) < 0);
+        if (!i) {
+            st->why = LINK_STORE_CARD_ERROR;
+            store_says(&sh, LINK_STORE_FAILED);
+            CHECK(sh.dialog_open);
+            press(&sh, OS_KEY_ENTER, 0);
+        } else {
+            paint(LINK_APP_NEW, "");
+            store_says(&sh, LINK_STORE_DONE);
+            CHECK(!sh.dialog_open);
+        }
+    }
 
     /* All updates, one after the other. */
     times(&sh, OS_KEY_UP, 7);
@@ -763,7 +844,9 @@ static void portal(void)
     p->state = LINK_PORTAL_STARTING;
     shell_link(&sh);
     moment("portal-starting", &sh);
-    *p = (link_portal_t){LINK_PORTAL_ON, 0, 192u << 24 | 168u << 16 | 1u << 8 | 23, "482913", ""};
+    *p = (link_portal_t){.state = LINK_PORTAL_ON,
+                         .address = 192u << 24 | 168u << 16 | 1u << 8 | 23,
+                         .code = "482913"};
     shell_link(&sh);
     moment("portal-code", &sh);
     strcpy(p->host, "sumi.local");
@@ -777,6 +860,68 @@ static void portal(void)
     press(&sh, OS_KEY_ENTER, 0);
     CHECK(shell_request(&sh, &r) && r.ask == LINK_PORTAL && r.on);
     *p = (link_portal_t){0};
+}
+
+/* An optional transport, with no change to the regular Wi-Fi screen above. */
+static void usb_portal(void)
+{
+    shell_t sh;
+    link_request_t r;
+    link_portal_t *p = &link.portal;
+    start(&sh, true);
+    link.portal_usb_available = true;
+    link.wifi.on = false;
+    press(&sh, OS_KEY_RIGHT, 0);
+    press(&sh, OS_KEY_LEFT, 0);
+    press(&sh, OS_KEY_ENTER, 0);
+    times(&sh, OS_KEY_DOWN, 9);
+    press(&sh, OS_KEY_ENTER, 0);
+    press(&sh, OS_KEY_DOWN, 0);
+    moment("portal-usb-off", &sh);
+    press(&sh, OS_KEY_ENTER, 0);
+    CHECK(shell_request(&sh, &r) && r.ask == LINK_PORTAL_USB && r.on);
+    CHECK(!shell_request(&sh, &r));
+    *p = (link_portal_t){.state = LINK_PORTAL_STARTING, .usb = true};
+    shell_link(&sh);
+    moment("portal-usb-starting", &sh);
+    p->state = LINK_PORTAL_ON;
+    p->address = 192u << 24 | 168u << 16 | 77u << 8 | 1;
+    strcpy(p->code, "048203");
+    strcpy(p->host, "sumi.local");
+    shell_link(&sh);
+    moment("portal-usb-code", &sh);
+    press(&sh, OS_KEY_ESC, 0);
+    moment("portal-usb-on", &sh);
+    press(&sh, OS_KEY_UP, 0);
+    press(&sh, OS_KEY_ENTER, 0);
+    CHECK(!shell_request(&sh, &r)); /* No Wi-Fi start while USB owns the portal. */
+    times(&sh, OS_KEY_DOWN, 2);
+    press(&sh, OS_KEY_ENTER, 0);
+    p->state = LINK_PORTAL_FAILED;
+    p->why = LINK_PORTAL_USB_DISCONNECTED;
+    shell_link(&sh);
+    moment("portal-usb-failed", &sh);
+    press(&sh, OS_KEY_ESC, 0);
+    press(&sh, OS_KEY_UP, 0);
+    press(&sh, OS_KEY_ENTER, 0);
+    CHECK(shell_request(&sh, &r) && r.ask == LINK_PORTAL_USB && r.on);
+    p->state = LINK_PORTAL_STARTING;
+    shell_link(&sh);
+    press(&sh, OS_KEY_ESC, 0);
+    press(&sh, OS_KEY_ENTER, 0);
+    CHECK(shell_request(&sh, &r) && r.ask == LINK_PORTAL_USB && !r.on);
+    *p = (link_portal_t){0};
+    shell_link(&sh);
+    press(&sh, OS_KEY_UP, 0);
+    press(&sh, OS_KEY_ENTER, 0);
+    CHECK(shell_request(&sh, &r) && r.ask == LINK_PORTAL && r.on);
+    p->state = LINK_PORTAL_STARTING;
+    shell_link(&sh);
+    press(&sh, OS_KEY_ESC, 0);
+    moment("portal-usb-wifi", &sh);
+    press(&sh, OS_KEY_DOWN, 0);
+    press(&sh, OS_KEY_ENTER, 0);
+    CHECK(!shell_request(&sh, &r)); /* Likewise while the Wi-Fi server starts. */
 }
 
 static void draw_waves(void)
@@ -810,6 +955,28 @@ static void live(void)
         snprintf(name, sizeof name, "live-face-%d", face);
         moment(name, &sh);
     }
+    face = SHELL_WEATHER;
+    start(&sh, true);
+    shell_status(&sh, 78, 3);
+    shell_time(&sh, NOW_UTC, walk);
+    moment("home-weather-empty", &sh);
+    sh.forecast = (os_forecast_t){.place = {"Gdańsk", 54352, 18647},
+                                  .first = 1797512400,
+                                  .hours = {{4, 90, 61}, {4, 88, 61}, {4, 75, 61},
+                                            {3, 60, 61}, {3, 25, 3}, {2, 0, 0}}};
+    shell_redraw(&sh);
+    moment("home-weather", &sh);
+    face = SHELL_AGENDA;
+    start(&sh, true);
+    shell_status(&sh, 78, 3);
+    shell_time(&sh, NOW_UTC + local, walk);
+    moment("home-agenda-empty", &sh);
+    static const char calendar[LIVE_ID] = "calendar";
+    os_card_t event = {.title = say("Dentist", "Dentysta"),
+                       .line = say("Today at 16:30", "Dziś o 16:30"),
+                       .start = walk, .end = walk + 30 * MINUTE};
+    shell_card(&sh, calendar, &event, walk);
+    moment("home-agenda", &sh);
     /* Choosing the look in settings shows it. */
     face = 0;
     start(&sh, true);
@@ -953,6 +1120,7 @@ int main(void)
         settings();
         update_page();
         portal();
+        usb_portal();
         store();
         group();
         live();

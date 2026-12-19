@@ -50,6 +50,9 @@ struct json {
     uint32_t code, high; /* Of a \u escape, and a first half waiting for its second. */
     const char *rest;    /* Of true, false or null. */
     char text[JSON_TEXT_MAX + 1];
+    /* Optional external value buffer, set after json_start. Keys retain their usual limit. */
+    char *value;
+    uint16_t capacity; /* Including the terminator. */
 };
 
 void json_start(json_t *j, json_event_t *event, void *context);

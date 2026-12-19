@@ -25,6 +25,7 @@ enum {
     PAGE_ZONES,
     PAGE_UPDATE,
     PAGE_PORTAL,
+    PAGE_DISPLAY,
 };
 
 /* What Enter, Left and Right do on a row. */
@@ -36,7 +37,7 @@ enum {
     ROW_BLUETOOTH,
     ROW_BRIGHTNESS,
     ROW_VOLUME,
-    ROW_SCREEN_OFF,
+    ROW_DISPLAY,
     ROW_TIME,
     ROW_LANGUAGE,
     ROW_DEVICE,
@@ -55,6 +56,9 @@ enum {
     ROW_ZONE,
     ROW_CLOCK_24,
     ROW_FACE,
+    ROW_SCREEN_OFF,
+    ROW_ALWAYS_ON,
+    ROW_ICON_STYLE,
     ROW_LANGUAGE_CODE,
     ROW_BATTERY,
     ROW_FREE,
@@ -68,8 +72,9 @@ enum {
     ROW_WITHOUT,
     ROW_CITY,
     ROW_PORTAL_SWITCH,
+    ROW_PORTAL_USB,
     ROW_PORTAL_SHOW, /* The address and the code. */
-    ROW_PORTAL_WHY,  /* Why it turned itself off. */
+    ROW_PORTAL_WHY,  /* A note or a reason it turned itself off. */
 };
 
 /* Editors over a page. */
@@ -147,6 +152,7 @@ void open_store(shell_t *sh);
 void close_store(shell_t *sh);
 void store_key(shell_t *sh, os_key_t key, int64_t now);
 void store_link(shell_t *sh);
+void store_remove_app(shell_t *sh);
 void draw_store(const shell_t *sh, gfx_surface_t *s, int64_t at);
 /* The title and the body of the store's own dialogs, into `out` of 192 bytes. */
 void store_dialog(const shell_t *sh, ui_dialog_t *d, char *out);
@@ -186,7 +192,8 @@ enum { THING_LIST = SHELL_CARDS, THING_NONE = SHELL_THINGS };
 /* Cards that have ended go away, or show their alert. */
 void live_expire(shell_t *sh, int64_t now);
 /* The keys of the volume. */
-bool volume_key(shell_t *sh, os_key_t key, int64_t now, bool plain);
+bool volume_key(shell_t *sh, os_key_t key, int64_t now);
+void mute_volume(shell_t *sh, int64_t now);
 /* Keys on home with something running: the controls, switching cards and pausing. */
 bool live_key(shell_t *sh, os_key_t key, int64_t now);
 /* Over an app. False when the app gets the key. */
@@ -202,7 +209,7 @@ int64_t live_due(const shell_t *sh, int64_t at);
 shell_app_t app_of(const shell_t *sh, int app);
 uint32_t entry_id(const shell_t *sh, int entry);
 /* `icon` holds the icon of an app while the result is used. */
-ui_app_t entry_tile(const shell_t *sh, int entry, gfx_icon_t *icon);
+ui_app_t entry_tile(const shell_t *sh, int entry, gfx_icon_t *icon, const char **color_id);
 /* The place among `n` of the row, or of `found` when it is not NULL, whose id is `held`: the
  * nearest to `old` when there are more, and else `old` within them. */
 int recognise(const shell_t *sh, uint32_t held, int old, int n, const uint8_t *found);
@@ -212,7 +219,7 @@ void list_apps(shell_t *sh);
 void choose_entry(shell_t *sh, int entry);
 void launcher_key(shell_t *sh, os_key_t key, int64_t now);
 /* The row of tiles. The Games screen is drawn by draw_games. */
-void draw_launcher(const shell_t *sh, gfx_surface_t *s, int64_t at);
+void draw_launcher(const shell_t *sh, gfx_surface_t *s, gfx_scene_t *scene, int64_t at);
 /* The places of the row that shows, the Games screen's included, and what is at each. */
 int row_count(const shell_t *sh);
 int row_entry(const shell_t *sh, int place);

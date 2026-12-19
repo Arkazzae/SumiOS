@@ -34,6 +34,10 @@ jobs:
         run: |
           . "$IDF_PATH/export.sh" > /dev/null
           python tools/apps/build.py
+      - name: Verify the public update signature
+        run: |
+          . "$IDF_PATH/export.sh" > /dev/null
+          python -B tools/release/test_sign.py
       - name: The same sources give the same files
         run: |
           . "$IDF_PATH/export.sh" > /dev/null

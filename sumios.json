@@ -47,6 +47,28 @@
       ]
     },
     {
+      "id": "chat",
+      "name": "AI Chat",
+      "names": {
+        "pl": "Czat AI"
+      },
+      "summary": "Ask your own AI provider and keep conversations on the card",
+      "group": "none",
+      "versions": [
+        {
+          "version": "1.0.0",
+          "api": 4,
+          "size": 12616,
+          "sha256": "c893ec436c67d717cfa2afb35b4f6402bfb049ceaa53d85368e931b1c6bbfc57",
+          "file": "store/chat/1.0.0.app",
+          "icon": [
+            "QRZTwhY3IiwuIEoggbYgwtIg3izqN+pTgeqIwuqk3q/Su7a7gUq7wi67Iq8WpBaIQTumwTugQqCBeqDBgKB8pYE/68E78DvqQUNlg71lvU1DTUFDkoOTkpN6Q3oA"
+          ],
+          "sources": "7825957b0753e5ec8a9d319c64f5dfa25a7a274e8954a5690279bf058dc36b52"
+        }
+      ]
+    },
+    {
       "id": "clock",
       "name": "Clock",
       "names": {
@@ -55,6 +77,17 @@
       "summary": "The time in other cities, a timer and a stopwatch",
       "group": "none",
       "versions": [
+        {
+          "version": "1.1.0",
+          "api": 4,
+          "size": 14580,
+          "sha256": "5c97a60f31d1e120d7e559bbd73f3beccae9049c653498cffe4b13e531fb7a0e",
+          "file": "store/clock/1.1.0.app",
+          "icon": [
+            "QYAYyKsYyjboVeiA6KvKyqvogOhV6DbKGKsYgBhVNjZVGIAYQXQ+hXSUupS6fIx8jD4A"
+          ],
+          "sources": "a11bbe74e1fad2eeb47d3611ae69f3eeab8e3be9912e8a25c80b8e479bae0f17"
+        },
         {
           "version": "1.0.2",
           "api": 3,
@@ -77,6 +110,17 @@
       "summary": "What is on the microSD card, and what fills it",
       "group": "none",
       "versions": [
+        {
+          "version": "1.1.0",
+          "api": 4,
+          "size": 22888,
+          "sha256": "d4a38b7cad8eb88671b506a6a5033569ff542b784979ac0de83160bc05be6359",
+          "file": "store/files/1.1.0.app",
+          "icon": [
+            "QSZYwRhYGEqBGDbBGCgmKIFWKMFlKG8ygXM2wX1Ai0CB2kDB6EDoTIHoTMHoWNpYQRiTwhiAIHgocDtwgcVwwthw4HjogOiTgei4wujL4NPY28XbgTvbwijbINMYyxi4AA=="
+          ],
+          "sources": "583f51b4f581edf0ef7444ae54b3f43325e225e29bc8ea8cf46b695dd8d2c530"
+        },
         {
           "version": "1.0.2",
           "api": 3,
@@ -122,6 +166,17 @@
       "group": "none",
       "versions": [
         {
+          "version": "1.1.0",
+          "api": 4,
+          "size": 2020,
+          "sha256": "77784ca79cff4f2253d1d0bcd75a2b1a4e7dffba9e1b3544523abc368e039ff0",
+          "file": "store/level/1.1.0.app",
+          "icon": [
+            "QUBQgcBQxNRQ4l7wbPCA8JTiotSwwLCBQLDELLAeohCUEIAQbB5eLFBAUEFOZINOnFucW2RBpWSDpZyynLJkQYBoyHZob29odmiAaIpvkXaYgJiKmJGRmIqYgJh2kW+KaIBoAA=="
+          ],
+          "sources": "4556ada01b9a8802599b14819cfd3c43e384d82a6cd01c2cc93e655c1cc33758"
+        },
+        {
           "version": "1.0.1",
           "api": 3,
           "size": 1796,
@@ -165,6 +220,17 @@
       "summary": "Notes and lists to tick off, saved as plain text files",
       "group": "none",
       "versions": [
+        {
+          "version": "1.1.0",
+          "api": 4,
+          "size": 19596,
+          "sha256": "1294a5dc241696a26f723f9b7cdaa62791fd4448cd1b7dc13c8af37569e8314b",
+          "file": "store/notes/1.1.0.app",
+          "icon": [
+            "QcQRwcoL0BGB7zDB9TbvPIHoQ8HjSN1Dgb0jwbgdvRhBqC2D01h/rFSBQUWVwUeOS5OBbbXBcrlru4E+xsE4yDrCQYjNg+jN6OqI6gA="
+          ],
+          "sources": "270f55ffbf72e6e93e0b06bd6ba3e5b3a948202cf20337fc26fdd6a4af7bdc03"
+        },
         {
           "version": "1.0.2",
           "api": 3,
@@ -234,6 +300,17 @@
       "group": "none",
       "versions": [
         {
+          "version": "1.1.0",
+          "api": 4,
+          "size": 168128,
+          "sha256": "f3063508d2848a4f77544f6d70f7e9f8736cba3f04ffe92b050be44c6f240ade",
+          "file": "store/radio/1.1.0.app",
+          "icon": [
+            "QR19wh1pJWAuWEJYgb5YwtJY22DjaeN9geO2wuPK29PS277bgULbwi7bJdMdyh22QUpbwUBbSFeBsR7Buhq+IoHCKcHGMr42gX1XwXVba1tBW3XITHVBgDaKNpo2qUG0TL5bvmq+dbSAqYCagIp1gGp1W3VBmo6Dyo7Kdpp2QZq+g8q+yqaapgA="
+          ],
+          "sources": "117848d94ca04cac79ee1b50d0fc72b636b215baf7af0a4f3a427e327098120d"
+        },
+        {
           "version": "1.0.0",
           "api": 3,
           "size": 166532,
@@ -271,10 +348,24 @@
     {
       "id": "snake",
       "name": "Snake",
-      "names": {},
+      "names": {
+        "pl": "Wąż"
+      },
       "summary": "The classic, with a snake that glides",
       "group": "games",
       "versions": [
+        {
+          "version": "1.2.0",
+          "api": 4,
+          "size": 29792,
+          "sha256": "13bf71d70cb165fe28b385cebb6351f668bb35d7ae59ed0dd23bb9f5f766ef8f",
+          "file": "store/snake/1.2.0.app",
+          "icon": [
+            "QRa3gaa3wqu3rrSxsbGtgbGjwrGfrpyrmaaZgVqZwkGZL4cedh5dgR5Wwh4+LyxBGloag4gaiExaTMJVTFJPT1JPVoFPXcJPYVJkVWdaZ4GmZ8K/Z9F54orio4HircLixtHXv+mm6YEW6UGLDsiaDqUZsCSwM7BCpU2aWItYfFhxTWZCZjNmJHEZfA6LDkHbHsjkHuok8SrxM/E86kLkSdtJ0knMQsY8xjPGKswk0h7bHkGTHsiOHoshhyWH",
+            "KocvizKONpM2mDacMp8vnyqfJZwhmB6THgA="
+          ],
+          "sources": "50270faa637f28b04d0e5cee478d40d1939ddfa785fb695a2db40245d73a8c9c"
+        },
         {
           "version": "1.1.0",
           "api": 3,
@@ -286,6 +377,68 @@
             "KocvizKONpM2mDacMp8vnyqfJZwhmB6THgA="
           ],
           "sources": "e2df4bf5bea3eae78f505230a36c73472b00deee6e9f16c21c09eda0de926519"
+        }
+      ]
+    },
+    {
+      "id": "terminal",
+      "name": "Terminal",
+      "names": {},
+      "summary": "A local shell to browse the card and filter text with pipes",
+      "group": "none",
+      "versions": [
+        {
+          "version": "1.0.0",
+          "api": 4,
+          "size": 16460,
+          "sha256": "987dd05a9cbfd2b3d48c80bce07798f298cdc87f717c6801dc7db016298444d0",
+          "file": "store/terminal/1.0.0.app",
+          "icon": [
+            "QRZYwhY8IjEuJUolgbYlwtIl3jHqPOpYgeqowurE3s/S27bbgUrbwi7bIs8WxBaoQTtdhV2AO6NMtH+ATExBha6Dvq6+loWWAA=="
+          ],
+          "sources": "c2cffeb1dcf5a489871d480a2c0e21e5787a66d7d46e63c1ca249f5abfafa67b"
+        }
+      ]
+    },
+    {
+      "id": "vpn",
+      "name": "VPN",
+      "names": {},
+      "summary": "Connect via Tailscale or WireGuard and check an OpenVPN profile",
+      "group": "none",
+      "versions": [
+        {
+          "version": "1.1.0",
+          "api": 4,
+          "size": 11444,
+          "sha256": "7ac189d1351e0c8afff0e6fb82cda254427e42577a051edba42b940d9ca956c1",
+          "file": "store/vpn/1.1.0.app",
+          "icon": [
+            "QYAIwawk6CyB6HDC6MiA/BjIGHCBGCzBVCSACEGAJMFYPDBAgTBwwjC4gODQuNBwgdBAwag8gCRBWmeFgJOmX7JpgK1OcUFobMhodGJ6XIBUgEyARnpAdEBsQGRGXkxYVFhcWGJeaGRobEGUoMiUqI6uiLSAtHi0cq5sqGygbJhykniMgIyIjI6SlJiUoEHAZMjAbLpytHiseKR4nnKYbJhkmFyeVqRQrFC0ULpWwFzAZAA="
+          ],
+          "sources": "d3d5cb152a9967ee30ec404b0b4bae78b93cd3b5fbedbc272b1eb72ea6cb0f42"
+        }
+      ]
+    },
+    {
+      "id": "weather",
+      "name": "Weather",
+      "names": {
+        "pl": "Pogoda"
+      },
+      "summary": "Six hours of weather from Open-Meteo, saved for offline use",
+      "group": "none",
+      "versions": [
+        {
+          "version": "1.0.0",
+          "api": 4,
+          "size": 10620,
+          "sha256": "d09781ebfbcc15f0907e95b9f497beae5aef66702b15d047ca09a6779eb8bab3",
+          "file": "store/weather/1.0.0.app",
+          "icon": [
+            "QU5DyGRDdFODYoN4g450nWStTq05rSmdGo4aeBpiKVM5Q05DQZUTyLETxCfYO9hW2HLEhrGalZp5mmWGUnJSVlI7ZSd5E5UTQb5TyNFT3mDrbeuA65PeoNGtvq2srZ+gkpOSgJJtn2CsU75TQU5gg75gvq1OrUFuxYNY8kLnWLtBocWDi/J154y7QdTFg77yqOe/uwA="
+          ],
+          "sources": "7acd8de0f15604f813252322012e3a2db9cde53606765171a3f8e9495a735148"
         }
       ]
     }

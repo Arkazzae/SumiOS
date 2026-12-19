@@ -16,6 +16,14 @@ static const route_t routes[] = {
     {"/api/logout", PORTAL_POST, PORTAL_LOGOUT, true, false},
     {"/api/logout-all", PORTAL_POST, PORTAL_LOGOUT_ALL, true, false},
     {"/api/status", PORTAL_GET, PORTAL_STATUS, true, false},
+    {"/api/settings", PORTAL_GET, PORTAL_SETTINGS, true, false},
+    {"/api/settings", PORTAL_POST, PORTAL_SETTINGS, true, false},
+    {"/api/store", PORTAL_GET, PORTAL_STORE, true, false},
+    {"/api/store", PORTAL_POST, PORTAL_STORE, true, false},
+#ifdef SUMIOS_USB_PORTAL
+    {"/api/store/package", PORTAL_PUT, PORTAL_STORE_PACKAGE, true, false},
+#endif
+    {"/api/store/installed", PORTAL_GET, PORTAL_STORE_IDS, true, false},
     {"/api/files", PORTAL_GET, PORTAL_FILES, true, false},
     {"/api/file", PORTAL_GET, PORTAL_FILE_GET, true, false},
     {"/api/file", PORTAL_PUT, PORTAL_FILE_PUT, true, false},

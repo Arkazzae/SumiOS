@@ -27,6 +27,8 @@ enum {
     VERSION = 1,
 };
 
+_Static_assert((int)BIG == OS_ALBUM_SIZE, "the middle cover fits the album");
+
 typedef enum { MARK_NONE, MARK_PLAY, MARK_WIFI } mark_t;
 
 typedef enum { NOTICE_NONE, NOTICE_NO_CARD, NOTICE_NOT_SAVED, NOTICE_FIRST } notice_t;
@@ -85,6 +87,14 @@ static curve_t curve(int32_t a, int32_t b, int32_t c, int g)
     };
 }
 
+/* Start partway down the same rounded curve as a full redraw. */
+static curve_t advance(curve_t c, int rows)
+{
+    c.value += rows * c.step + rows * (rows - 1) / 2 * c.bend;
+    c.step += rows * c.bend;
+    return c;
+}
+
 static void column(int32_t control[3][3], const uint32_t threshold[4], uint16_t *out, int y0,
                    int y1)
 {
@@ -96,9 +106,10 @@ static void column(int32_t control[3][3], const uint32_t threshold[4], uint16_t 
         if (from >= to)
             continue;
         const int32_t *a = control[parts[s].a], *b = control[parts[s].b], *c = control[parts[s].c];
-        int g = parts[s].g + 4 * (from - parts[s].y0);
-        curve_t red = curve(a[0], b[0], c[0], g), green = curve(a[1], b[1], c[1], g);
-        curve_t blue = curve(a[2], b[2], c[2], g);
+        int g = parts[s].g, skip = from - parts[s].y0;
+        curve_t red = advance(curve(a[0], b[0], c[0], g), skip);
+        curve_t green = advance(curve(a[1], b[1], c[1], g), skip);
+        curve_t blue = advance(curve(a[2], b[2], c[2], g), skip);
         for (int y = from; y < to; y++) {
             uint32_t t = threshold[y & 3];
             out[y * GFX_W] = (uint16_t)(((uint32_t)red.value + t) >> (FRACTION - 11) & 0xf800) |
@@ -166,17 +177,23 @@ static void cover(radio_t *r, gfx_surface_t *s, int i, int32_t at, bool dim)
     int x = (GFX_W / 2 * 256 + (at < 0 ? -dx : dx) - z * 128 + 128) >> 8;
     if (x >= GFX_W || x + z <= 0)
         return;
+    /* The caption is painted last. All covers end above its first row, so even
+     * moving covers can use this part of the RGB565 layer as their scratch space. */
+    _Static_assert(DIAL_Y + BIG / 2 <= TEXT_TOP, "no overlap with the dial");
+    _Static_assert(BIG * BIG <= (GFX_ROWS - TEXT_TOP) * GFX_W, "room below the dial");
+    uint16_t *pixels = (uint16_t *)s->pixels + TEXT_TOP * GFX_W;
     uint8_t look = r->list.stations[i].look;
     int light = dim ? DIM_COVER : 64;
-    if (look >= COVERS)
-        letter(title_of(r, i), radio_letters[look - COVERS], z, light, r->pixels);
-    else if (z == BIG)
-        unpack(radio_big[look].colours, radio_big[look].pixels, z, light, r->pixels);
+    bool album = z == BIG && i == r->sel && r->album && os_play_album(&r->seen, pixels);
+    if (!album && look >= COVERS)
+        letter(title_of(r, i), radio_letters[look - COVERS], z, light, pixels);
+    else if (!album && z == BIG)
+        unpack(radio_big[look].colours, radio_big[look].pixels, z, light, pixels);
     else if (z == MID)
-        unpack(radio_mid[look].colours, radio_mid[look].pixels, z, light, r->pixels);
-    else
-        unpack(radio_small[look].colours, radio_small[look].pixels, z, light, r->pixels);
-    gfx_image_t im = {r->pixels, (int16_t)z, (int16_t)z, (int16_t)z};
+        unpack(radio_mid[look].colours, radio_mid[look].pixels, z, light, pixels);
+    else if (z == SMALL)
+        unpack(radio_small[look].colours, radio_small[look].pixels, z, light, pixels);
+    gfx_image_t im = {pixels, (int16_t)z, (int16_t)z, (int16_t)z};
     gfx_image(s, &im, x, DIAL_Y - z / 2, GFX_FX(z) * 14 / 100);
 }
 
@@ -243,7 +260,8 @@ static void play(radio_t *r)
                                  st->look < COVERS ? 0 : radio_letters[st->look - COVERS]};
     }
     r->tune_at = 0;
-    r->failed = !os_play(tracks, r->list.count, r->sel);
+    r->failed = !(r->covers ? os_play_compact(tracks, r->list.count, r->sel)
+                            : os_play(tracks, r->list.count, r->sel));
     r->failed_at = (uint8_t)r->sel;
     if (!r->failed) {
         r->saved.played = r->hash;
@@ -347,6 +365,8 @@ static void open(void *app, int64_t now)
         saved.heard <= 1)
         r->saved = saved;
     r->saved.version = VERSION;
+    uint8_t enabled;
+    r->covers = os_load("covers", &enabled, 1) == 1 && enabled == 1;
     start_reading(r);
     if (r->list.state != LIST_READING)
         ready(r);
@@ -355,6 +375,8 @@ static void open(void *app, int64_t now)
 static void close(void *app)
 {
     radio_t *r = app;
+    if (r->covers)
+        os_play_album(NULL, NULL);
     if (r->file)
         os_close(r->file);
     if (r->list.count)
@@ -375,6 +397,8 @@ static void turn(radio_t *r, int by, int64_t now)
     int n = r->list.count, to = r->sel + by;
     if (n < 5 && (to < 0 || to >= n))
         return;
+    r->album = false;
+    r->look_at = 0;
     r->sel = (to + n) % n;
     int32_t at = offset(r, now) + by * 256;
     r->from = at > 3 * 256 ? 3 * 256 : at < -3 * 256 ? -3 * 256 : at;
@@ -389,6 +413,27 @@ static void turn(radio_t *r, int by, int64_t now)
 static bool key(void *app, const os_key_t *key, int64_t now)
 {
     radio_t *r = app;
+    if (r->prompt || key->code == 'c' || key->code == 'C') {
+        if (key->kind != OS_PRESS || r->list.state != LIST_READY)
+            return true;
+        if (r->prompt && key->code == OS_KEY_ENTER) {
+            uint8_t enabled = !r->covers;
+            r->save_failed = enabled && !os_save("covers", &enabled, 1);
+            if (!r->save_failed)
+                r->covers = enabled;
+            if (!enabled) {
+                os_forget("covers");
+                os_play_album(NULL, NULL);
+            }
+            r->prompt = r->save_failed;
+        } else if (key->code == OS_KEY_ESC || key->code == 'c' || key->code == 'C') {
+            r->prompt = !r->prompt;
+            r->save_failed = false;
+        }
+        r->look_at = 0;
+        r->full = true;
+        return true;
+    }
     bool turns = key->code == OS_KEY_LEFT || key->code == OS_KEY_RIGHT;
     bool enter = key->code == OS_KEY_ENTER || key->code == ' ';
     if (!turns && !enter)
@@ -480,10 +525,25 @@ static int64_t draw(void *app, gfx_surface_t *s, int64_t now)
         r->full = false;
         return OS_NEVER;
     }
+    if (r->prompt) {
+        const char *lang = os_language();
+        backdrop(s, &radio_grey, false, 0, GFX_ROWS);
+        label(s, 29, text_in(lang, TEXT_COVERS), OS_FONT_17_BOLD, 255);
+        label(s, 57, text_in(lang, TEXT_ARTIST), OS_FONT_14, 255);
+        label(s, 75, text_in(lang, TEXT_PROVIDER), OS_FONT_14, 255);
+        text_t action = r->covers ? TEXT_DISABLE : TEXT_ENABLE;
+        label(s, 111, text_in(lang, r->save_failed ? TEXT_SAVE_FAILED : action), OS_FONT_14,
+              SECONDARY);
+        return OS_NEVER;
+    }
     if (r->tune_at && now >= r->tune_at)
         play(r);
     if (now >= r->look_at) {
         look(r);
+        bool ready = r->covers && here(r) && r->seen.state == OS_PLAYING && r->seen.live &&
+                     *r->seen.says && os_play_album(&r->seen, NULL);
+        r->full |= ready != r->album;
+        r->album = ready;
         r->look_at = now + LOOK_US;
     }
 
@@ -495,21 +555,17 @@ static int64_t draw(void *app, gfx_surface_t *s, int64_t now)
     int32_t at = offset(r, now);
     const backdrop_t *back = &radio_backdrops[r->list.stations[r->sel].look];
     bool whole = r->full || mark != r->mark, moves = at || r->moving;
-    bool texts = whole || shown != r->shown;
-    if (!whole && !moves && !texts)
+    if (!whole && !moves && shown == r->shown)
         return next(r);
     if (whole)
-        backdrop(s, back, still, 0, GFX_ROWS);
+        backdrop(s, back, still, 0, TEXT_TOP);
     else if (moves)
         backdrop(s, back, still, DIAL_Y - BIG / 2, DIAL_Y + BIG / 2);
-    if (!whole && texts)
-        backdrop(s, back, still, TEXT_TOP, GFX_ROWS);
     if (whole || moves)
         dial(r, s, at, mark);
-    if (texts) {
-        label(s, NAME_Y, title_of(r, r->sel), OS_FONT_17_BOLD, 255);
-        label(s, LINE_Y, line, OS_FONT_14, SECONDARY);
-    }
+    backdrop(s, back, still, TEXT_TOP, GFX_ROWS);
+    label(s, NAME_Y, title_of(r, r->sel), OS_FONT_17_BOLD, 255);
+    label(s, LINE_Y, line, OS_FONT_14, SECONDARY);
     r->shown = shown;
     r->mark = (uint8_t)mark;
     r->full = false;

@@ -1,13 +1,46 @@
+idf_build_get_property(usb_portal SUMIOS_USB_PORTAL)
+if(usb_portal)
+    set(usb_offers ${CMAKE_CURRENT_BINARY_DIR}/usb_store.c)
+endif()
+
 idf_component_register(
-    SRCS "src/apps.c" "src/awake.c" "src/catalog.c" "src/files.c" "src/keymap.c" "src/library.c"
+    SRCS "src/app_ram.c" "src/apps.c" "src/awake.c" "src/catalog.c" "src/files.c" "src/keymap.c" "src/library.c"
          "src/link.c" "src/listing.c" "src/play.c" "src/run.c" "src/screen.c" "src/services.c"
-         "src/settings.c" "src/slots.c" "src/sound.c" "src/store.c" "src/table.c" "src/tilt.c"
-         "src/update.c" "src/values.c"
+         "src/settings.c" "src/slots.c" "src/sound.c" "src/store.c" "src/store_card.c" "src/web_store.c" "src/table.c" "src/tilt.c"
+         "src/update.c" "src/values.c" "src/forecast.c" "src/weather.c"
+         "src/vpn.c" "src/chat.c" "src/chat_wire.c"
+         "src/album.c" "src/album_fetch.c" "src/album_jpeg.c" ${usb_offers}
     INCLUDE_DIRS "include" "../../sdk"
     REQUIRES board shell
     # espcoredump is not called from here. Without a component that needs it there is no crash log.
-    PRIV_REQUIRES app_update audio esp-tls esp_app_format esp_mm esp_partition esp_timer
-                  espcoredump fatfs gfx heap lwip mbedtls nvs_flash player portal radio ui update)
+    PRIV_REQUIRES esp_http_client app_update audio esp-tls esp_app_format esp_mm esp_partition esp_timer
+                  espcoredump fatfs gfx heap lwip mbedtls nvs_flash player portal radio ui update vpn)
+
+idf_build_get_property(python PYTHON)
+set(root ${CMAKE_CURRENT_LIST_DIR}/../..)
+set(summaries ${CMAKE_CURRENT_BINARY_DIR}/store_summaries.h)
+add_custom_command(
+    OUTPUT ${summaries}
+    COMMAND ${python} ${root}/tools/portal/pack.py --summaries ${summaries}
+    DEPENDS ${root}/tools/portal/pack.py ${root}/components/portal/text/pl.json
+            ${root}/components/portal/text/en.json
+    VERBATIM)
+target_sources(${COMPONENT_LIB} PRIVATE ${summaries})
+target_include_directories(${COMPONENT_LIB} PRIVATE ${CMAKE_CURRENT_BINARY_DIR})
+
+if(usb_portal)
+    add_custom_command(
+        OUTPUT ${usb_offers}
+        COMMAND ${python} ${root}/tools/apps/usb_store.py ${usb_offers}
+        DEPENDS ${root}/tools/apps/usb_store.py ${root}/sumios.json ${root}/sdk/include/sumios/app.h
+        COMMENT "Pinning official USB Store offers"
+        VERBATIM)
+endif()
+
+idf_build_get_property(SUMIOS_VPN SUMIOS_VPN)
+if(SUMIOS_VPN)
+    target_compile_definitions(${COMPONENT_LIB} PRIVATE SUMIOS_VPN=1)
+endif()
 
 # The Wi-Fi library has a function called os_random too. Apps keep the name, since they find the
 # system's functions by number.

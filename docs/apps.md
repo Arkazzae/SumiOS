@@ -64,6 +64,21 @@ const os_app_t app_counter = {SUMIOS_API, sizeof(counter_t), open, close, key, d
 - The launcher shows the name in the language of the device when `app.json` has it, such as `"names": {"pl": "Notatki"}`, and the English name otherwise. Codes have two lower case letters, and a name has at most 31 bytes and only characters the fonts have. A game says `"group": "games"`, so that the launcher puts it with the others.
 - **A game's cover.** The Games screen shows the chosen game on its cover, and the others as small covers in a row. Add `"cover": "cover.png"` to `app.json` with a PNG of 240 × 135 pixels in at most 16 colours, without transparency, next to `app.c`. The top 100 rows show behind the name, darker at the bottom left where the words are, so keep the subject at the right and the top. The build packs it with its palette, about 20 KB, and makes the small cover of 57 × 32 by averaging. A game without a cover shows its icon on grey.
 
+### Building packages
+
+Run `python tools/apps/build.py` from the repository root to write the packages and
+`apps.bin` to `build/apps/`. Use `--out DIR` to choose another folder. Building needs
+Python with `pyelftools` and the Xtensa ESP toolchain on PATH (`xtensa-esp32s3-elf-gcc`
+with picolibc, `objcopy` and `objdump`). ESP-IDF and a separate ROM image are unnecessary.
+The optional `--flash` operation also needs `esptool` and replaces the installed apps.
+
+[rom.py](../tools/apps/rom.py) lists the 29 allowed libc functions and 90 libgcc
+helpers. The ESP32-S3 linker addresses are the public `__call_<name>` entry points
+in Espressif's `esp-rom-elfs` release 20260528. The implementation symbols can have
+different addresses. To check all entries against that release, run
+`python tools/apps/rom.py path/to/esp32s3_rev0_rom.elf` (ELF SHA-256
+`c0ce0f338d1de1bdc6efbef1591779a2a42c1ab7d759d3c6ae8ae63a7dd34cfd`).
+
 ### Sound that goes on
 
 Radio and music keep playing after the app is closed, so the system plays them. The app hands over a list, and may close at once:
@@ -83,6 +98,30 @@ Colours and the layout are up to the app. Text is at least 12 px high, and the b
 `os_time` gives local time in the zone chosen in Settings, and `os_zone_offset` that zone's difference from UTC at any moment, such as the time of a meeting next summer. For other places, `os_city_find` finds one of the system's cities by name in the user's language, `os_city_name` gives its name and `os_city_offset` the difference from UTC at a moment, summer time included. [`apps/clock`](../apps/clock) shows them in use.
 
 Texts in several languages go into `text/en.json` and its translations, next to `app.c`. The build turns them into `text.h`, and `text_in(os_language(), TEXT_TITLE)` gives the one to show. [translating.md](translating.md) describes the files. A count that can be a fraction is written `{{count, fraction}}` and passed as the text to show, such as `text_hours(os_language(), out, sizeof out, "1,5")`.
+
+### Chat
+
+The [Chat service](../sdk/include/sumios/chat.h) checks the running app's ID and task. Only
+`chat` can select a profile, inspect the endpoint, model and presence of a key, or send messages.
+The system reads [the profile file](../examples/chat.txt) from `/chat.txt` on the microSD card.
+The file is reserved in the device file API and Portal. Keys are plaintext on removable media.
+Use a trusted card and trusted native packages, which share the firmware's address space.
+
+Copy only the sections you use. Each starts with `[ollama]`, `[google]`, `[openai]`,
+`[anthropic]` or `[custom]`. For Ollama and custom, put the full Chat Completions `url=`
+first. Other providers have fixed URLs. Next comes `model=`, then `key=` for the three cloud
+providers and optionally for custom. Keep the ASCII file within 4096 bytes and each section
+body below 768 bytes. Both LF and CRLF work. The sample names are editable examples.
+
+`os_chat_send` copies up to 11 messages and 2048 bytes of UTF-8. Poll `os_chat_read` for the
+answer, up to 2047 bytes. Switching profiles, cancelling and closing discard the answer.
+A new send may return `OS_CHAT_BUSY` while the old connection closes. A request already
+sent can still be processed by the provider. The stage uses offline fixtures only.
+
+Cloud profiles use the system HTTPS trust bundle and hostname checks. As elsewhere in the
+firmware, the current TLS configuration omits certificate date checks. Redirects are rejected.
+Only Ollama accepts plain HTTP, with no key and a private IPv4 literal. Anyone able to observe
+or change traffic on that network may read or alter messages. Prefer HTTPS.
 
 ## Trying an app
 
@@ -135,7 +174,7 @@ CHECK(stage_picture("one"));
 
 A source is a GitHub repository with a file called `sumios.json` in its root. The official source is this repository, with the apps in [`apps/`](../apps/).
 
-There is no server in between: the device reads `https://raw.githubusercontent.com/owner/repository/HEAD/sumios.json`, the file on the default branch, and downloads packages from the addresses in it. For now the store reads only the official source. Adding other sources comes later.
+On Wi-Fi the device reads `https://raw.githubusercontent.com/owner/repository/HEAD/sumios.json`, the file on the default branch, and downloads packages from the addresses in it. For now the store reads only the official source. Adding other sources comes later.
 
 ```json
 {
@@ -193,17 +232,38 @@ GitHub checks every push and pull request without ESP-IDF: the index is exactly 
 
 ### The store
 
-Store is the tile before Settings. It needs Wi-Fi, and says so with a way to Settings when Wi-Fi is off. It reads the official index as it downloads and lists every app it can show, in the newest version this system runs. Updates come first, then what is not installed, then what is, each by name. With two updates or more, Update all installs them one after the other.
+On the device, Store is the tile before Settings. It needs Wi-Fi and offers a shortcut to Settings when Wi-Fi is off. Each page shows up to 16 valid offers from the official index, in source order before sorting. On that page updates come first, then new apps, then installed apps, each group by name. The launcher can show 200 installed apps across flash and the card.
 
+- Use Left and Right on the list, or choose Previous page or Next page. The title shows the page number and page count. Each page change reads the index again. Esc from an app returns to its row.
+- The store chooses the newest version this system can run. When two or more updates are available, the batch action updates just the current page.
 - An app opens to a page with Install, Update and Remove, or Open and Remove. An app whose every version needs a newer system offers to update the system instead.
-- A package downloads straight into free pages of flash, 4 KB at a time, while its SHA-256 is taken. Its first word is written last, only when the whole file is there and its hash is the one in the index, so an interrupted or wrong download leaves the installed version alone. Then the older version goes.
-- When there is no room in a row for the package, the store says how many KB it needs and how many are free.
-- Remove asks first. The app's saved values stay, and so do its files on the card.
+- With a microSD card in place, the store puts new packages in `/apps`. It reads the temporary file back, checks its header, CRC and SHA-256 against the offer, then publishes it as `sumi-<id>-<crc>.app`. The store waits for the launcher to list it before offering Open. Removing the card during the download stops the operation.
+- Without a card, open the store again to install a new package in flash. A card entry that has never been copied to flash does not prevent this. Downloads to flash use free pages and keep the first word until the whole file and its hash have been checked. If there is no room in a row the store says how many KB it needs and how many are free.
+- Updates stay on the original medium. Remove asks first and leaves saved values and personal files alone. Updating or removing a managed card package also retires its matching copy in flash. The store leaves manually named card files alone. Resolve conflicting packages on the card and reopen the store before trying again.
 - The store downloads only while it is open. Esc stops a download, and so does leaving the store.
+
+### Installing through the USB Portal
+
+In the [experimental USB Portal](portal-usb.md), the computer downloads the package and
+sends it over the paired USB connection. The Cardputer does not start Wi-Fi for the
+selection, transfer, update or removal. This path does not switch to a network download
+if the computer disconnects.
+
+The [build tool](../tools/apps/usb_store.py) reads the checkout's `sumios.json` and keeps
+one compatible version per official app in firmware, with English and Polish names, API,
+relative path, size and SHA-256. The browser may see a newer live catalogue. The firmware
+chooses the exact version and verifies the bytes against its own table. If that package
+is no longer available at the published path, the USB installation cannot proceed.
+
+The worker accepts sequential pieces of up to 2048 bytes for the current selection.
+A busy response leaves the offset unchanged. A missing piece for 30 seconds stops the
+transfer. After cancellation or failure, select the app again and start at byte zero.
+The same flash and microSD checks apply as on Wi-Fi. An incomplete update never
+replaces the previous version.
 
 ## Packages
 
-A package is one `.app` file with the code, the launcher icon, the name and its translations, the group and a game's cover. The header, the names and the icon take at most the first 4 KB, and the cover follows them. [`sdk/package.h`](../sdk/package.h) has the layout. The code is ready to run from flash as it is, see [architecture.md](architecture.md#running-installed-apps). The store installs it over Wi-Fi. Copying it to the `apps` folder on the microSD card works too, see below, so the store is never required.
+A package is one `.app` file with the code, the launcher icon, the name and its translations, the group and a game's cover. The header, the names and the icon take at most the first 4 KB, and the cover follows them. [`sdk/package.h`](../sdk/package.h) has the layout. The code is ready to run from flash as it is, see [architecture.md](architecture.md#running-installed-apps). The store installs it over Wi-Fi or through the experimental USB Portal. Copying it to the `apps` folder on the microSD card works too, see below, so the store is never required.
 
 The system checks the size and the checksum before it installs anything, and an interrupted download leaves the installed version alone.
 
@@ -211,14 +271,14 @@ The system checks the size and the checksum before it installs anything, and an 
 
 Put `.app` files in the folder `apps` at the root of the microSD card. The launcher, search and the Games tile list them with the installed apps, in your language when the app has it. The first time one opens, the system copies it to flash and shows how far it is. After that it opens at once, like an installed app, also without the card.
 
-- The partition has 44 pages of 64 KB for apps. When it is full, an app copied earlier makes room if its exact file is still on the card, the one opened longest ago first. An app from the store, or one whose file is gone or changed, never goes this way. When nothing can make room, the app says so, and removing one in the store helps.
+- The partition has 44 pages of 64 KB for apps. When it is full, an app copied earlier makes room if its exact file is still on the card, the one opened longest ago first. An app installed only in flash, or one whose file is gone or changed, never goes this way. When nothing can make room, the app says so, and removing one in the store helps.
 - A newer version on the card, or another build of the same version, replaces the copy the next time the app opens.
 - Without the card, the apps copied earlier still open. The others say they need the card.
 - Subfolders and files whose names do not end in `.app` are left alone.
 - The launcher shows 200 apps at most: every app in flash, then those only on the card, by id. Further ones on the card are not listed until there is room.
 - Apps on the card do not open while the store installs an app or the system looks for or installs an update: wait a moment.
 
-**The shelf.** The last page of the partition holds what the launcher needs of each app on the card: its name and translations, icon, group and version. The launcher reads it straight from flash, so it shows at once and the list stays when the card is out. The system reads the folder after it starts, and once the launcher or search has slid in: at most once a minute while a card is in, and every 10 s while there is none, so a card that goes in is noticed. Many new apps show up 16 at a time. Keys typed meanwhile wait until it is done.
+**The shelf.** The last 64 KB page of the partition holds the index of up to 400 files in `/apps`. It keeps each package’s id, name, group and version. If the page would fill up, the index leaves out some icons first, then translations if necessary. The launcher can fall back to the English name. The package on the card stays whole, and once copied to flash it supplies its full icon and translations. The launcher reads it straight from flash, so it shows at once and the list stays when the card is out. The system reads the folder after it starts, and once the launcher or search has slid in: at most once a minute while a card is in, and every 10 s while there is none, so a card that goes in is noticed. Many new apps show up 16 at a time. Keys typed meanwhile wait until it is done.
 
 ## Trust
 

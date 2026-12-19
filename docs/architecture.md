@@ -1,6 +1,6 @@
 # Architecture
 
-This is the plan. The first step in the [order of work](#order-of-work) is done, the rest is not built yet.
+See the [development plan](roadmap.md) for current work and release checks.
 
 ## Foundation
 
@@ -30,7 +30,7 @@ The system contains the launcher, search, settings and the store. Everything els
 
 - An app is a table of functions: open, close, key and draw. What it may call is in [`sdk/include/`](../sdk/include), and [apps.md](apps.md#writing-an-app) shows how it fits together.
 - Official apps use the same interface as everyone else's, with no shortcuts into the system. If the interface is not good enough for them, it gets fixed.
-- An app gets a block of memory when it opens, and the system takes the whole block back when it closes. All its state lives there: an app has constants, but no global variables that change.
+- The loader reserves memory when an app opens. Only the screen layer can pass directly to the next app. All mutable app state lives there. The app can also use constants in flash.
 - An app owns the screen and may use any colour. System dialogs appear on a separate layer above it.
 - Work that has to outlive the app, such as music playback, belongs to a system service.
 - An app can leave a live card on the home screen. It is plain data: a picture, two lines, one or two hues, and a start and end time. The system draws it and counts the time, so a timer or a rain warning needs no running app. The card disappears at its end time.
@@ -39,6 +39,14 @@ The system contains the launcher, search, settings and the store. Everything els
 App code runs in its own task below input in priority, so a stuck app cannot block the keyboard. Holding G0 always gets back to the launcher. If the app does not respond, the system offers to close it, and if it stays stuck inside the system for another 5 s the device restarts to get there.
 
 ## Running installed apps
+
+The loader owns the app's memory. Closing to the launcher or forcing an app to stop releases every block. The system closes handles and stops per-app services. A background player has its own lifetime, described in [Audio](audio.md).
+
+**Switching with G0.** When the strip opens another app directly, the screen task can pass the previous screen layer to the next app. Returning that 65,280-byte block to the heap first can make it unavailable. For example, with 16 size classes per power of two, ESP-IDF's TLSF allocator reports only 63,488 allocatable bytes for an isolated free block of that size.
+
+The old app's task ends and its saved values are flushed before its memory changes hands. If the layer shares a block with other data, the loader shrinks the block to the layer and checks its alignment. It clears the layer before the next app runs. If the remaining allocations fail, the loader releases the layer and tries a normal start. A cancelled switch, a refused app or a copy from the card releases the layer too. The system keeps no spare layer.
+
+**Normal start.** The loader first tries to place the whole allocation at the far end of a free region so small persistent allocations can use the near end without splitting the space left when the app closes. If shrinking the temporary reservation fails, it releases the original reservation. If a concurrent allocation takes the remaining space, the loader releases the reservation and retries without it.
 
 The device has no extra RAM. Espressif's figures minus the display leave 90 KB with default Wi-Fi buffers and about 180 KB with the smallest ones, before the system's own needs. Code therefore has to run directly from flash, as the system's own code does.
 
@@ -67,7 +75,7 @@ The test is [`tests/device/window`](../tests/device/window). Three rules follow 
 - Each function of the system is a stub of four instructions in the app that jumps through the table. The packer checks every stub and every call. A call through it costs 34 to 36 cycles more than a direct one.
 - The whole `apps` partition stays mapped for reading, so the launcher reads names and icons straight from flash. That takes 45 of the cache's 512 page entries, and the code window 4 more. There is no list of installed apps: a package's first word is written last, so a cut-off install is never found, and of two versions of the same app the newer one stays.
 - ESP-IDF refuses to map flash that is already mapped somewhere else. Opening an app therefore unmaps the read view, maps the window and maps the view again at the same address, marked as shared. It takes part of the 0.5 ms an app needs to start.
-- An app's memory is one block: its 65,280-byte screen layer, a 12 KB stack, 2 KB for values it saves and what it asks for. If that does not fit, a dialog says how much is missing. The block lies at the far end of the free memory: the few bytes the system allocates and keeps while an app is open would otherwise pile up behind it and cut the free memory in two. Saved values go to the settings partition when the app has been quiet for 100 ms, and when it closes.
+- An app needs a 65,280-byte screen layer, a 12 KB stack, 2 KB for saved values and up to 48 KB of app data. If one block does not fit, the loader allocates the screen layer separately, then tries the rest together or in separate blocks, largest first. Each region stays contiguous and aligned to 16 bytes. If any allocation fails on the last attempt, the loader releases everything before the dialog shows the total needed and the largest free block. Saved values go to the settings partition when the app has been quiet for 100 ms, and when it closes.
 - `open`, `key` and `draw` may take 3 s, `close` 1 s. Then a dialog offers to wait or to close the app. An app that crashes restarts the device, and the system offers to reopen it. Which app was open survives the restart in RTC memory, with a checksum.
 - `os_card` copies the card for the screen task, which takes it between calls. A picture stays only if it is a constant of the app, read in the view of its package. Home keeps four cards and the list that plays, newest first, and forgets them on a restart. Their pictures are drawn into memory that the screen task allocates only while they show: 38,400 bytes on home, 20,744 with the strip over an app.
 
@@ -75,9 +83,12 @@ The test is [`tests/device/window`](../tests/device/window). Three rules follow 
 
 Code runs only from flash, so an app in the folder `/apps` on the card is copied into the apps partition when it opens, and runs from there like an installed one. [`components/system/src/library.c`](../components/system/src/library.c) decides what is copied and what makes room, and is tested on a computer with a model of flash and the card. [apps.md](apps.md#apps-on-the-card) says what the user sees.
 
-**When flash is written.** Only by the screen task, while no app is open, the store neither installs nor waits to keep what it wrote, and no system update reads the card. Only at these times:
+The store worker streams a new download to a temporary file in `/apps` when a card is present. It verifies the file on the same card before renaming it. Without a card a new installation uses free flash pages. An update stays on its original medium.
+
+**When the card library writes flash.** The screen task works while no app is open, the store has finished writing the package and no system update reads the card.
 
 - Opening an app that is only on the card, or whose file there is a newer version or another build of the one in flash. The package goes into free pages, or into pages of apps that make room.
+- After a successful store update or removal on the card, the screen task retires a cached copy matching the old id, size and CRC. It discards any earlier folder scan and requests a fresh one.
 - Reading the folder, when it changed since the last look: the shelf in the last page is made again. The folder is read after the first frame at start, and once the launcher or search has slid in: at most every 10 s while no card was there, otherwise at most once a minute. The card is read on a task of its own, the look task on core 0 (priority 3), which lives only for the look: it mounts the card, lists the folder and, only if the folder changed, reads the new and changed files, known by their name, size and time, 16 at most and 8 KB of their entries in one look: the rest come in the next ones, a frame apart. The screen task then makes the shelf again from what it found with flash alone, and does nothing at all when the folder is as it was. Opening an app from the card waits for a look that runs and reads them all first. A file that cannot be read is tried again at the next look; a file that is not a package is remembered by its name and not read again. The log says how long each look took on the screen task and on its own.
 - Once after an update from a system older than the shelf, if an app lies in the last page: it is copied to free pages first, and the shelf waits until there are some.
 - When which apps were opened last changed: 64 bytes in the settings partition, after the app closes, so that opening an app from flash never waits for it. A copy or a look at the folder stores them as it ends.
@@ -86,9 +97,9 @@ Code runs only from flash, so an app in the folder `/apps` on the card is copied
 
 **Why that is safe.**
 
-- A copy is written as the store writes a download: each 4 KB sector is erased just before it is written, the checksum is compared with what flash then holds, and the first word goes last. A power cut leaves pages without a first word, which count as free. The version in flash stays until the copy is whole.
+- A copy uses the same checks as a store download to flash. Each 4 KB sector is erased just before it is written, the checksum is compared with what flash then holds, and the first word goes last. A power cut leaves pages without a first word, which count as free. The version in flash stays until the copy is whole.
 - A file with a package's first word at a later page boundary is refused, so a cut copy never leaves a package that is found inside it.
-- Only an app whose exact package is on the card may make room, the one opened longest ago first. Just before it goes, its file is read again and the checksum compared with flash: a file replaced by another of the same size and time does not count. Anything else, such as an app from the store, stays.
+- Only an app whose exact package is on the card may make room, the one opened longest ago first. Just before it goes, the system reads the file again and compares it byte for byte with flash. The rule applies equally to manual copies and store packages on the card. A package that exists only in flash stays.
 - A shelf that was cut off or damaged counts as empty and is made again from the folder.
 - The library closes only the files it opened, so an update read from the card goes on.
 
@@ -98,9 +109,13 @@ RAM is the scarcest thing on this device: 512 KB, with no way to add more. With 
 
 **Budgets.** Every component has a limit for RAM and flash, kept in one file. For RAM the largest free block counts as well as the total, because Wi-Fi and Bluetooth need a large one to start. A build that exceeds one fails, and every change shows what it added or saved.
 
+**Store pages.** The device streams up to 4 MiB of index data per request and counts valid offers with a 32-bit counter. Skipped entries use the same validation as the selected page without an extra offer buffer. A page holds at most 16 offers. A Portal request for one id keeps a single offer from the official index and rejects duplicate matches. A new list gets a new token so an old install or removal cannot target the same row of a different list.
+
+On ESP32-S3 each offer uses 864 bytes including its icon, plus 32 bytes for card state. A full window uses 14,336 bytes and a Portal selection 896 bytes. The worker uses another 800 bytes for parsing. These sizes exclude the task stack, allocator overhead and network buffers. The store releases the previous window before requesting the next and tries to shrink the final partial page after parsing.
+
 **System screens are cheap.** They are black and white, so they need 4 bits per pixel instead of 16. Together with the transfer buffers that is 29 KB, against 94 KB with an app in front. The store and system updates are system screens, so the memory is free exactly when a secure connection needs it.
 
-**Fixed blocks.** The system takes its memory at start and reuses it. Nothing in drawing, input or audio allocates while running, so memory cannot fragment.
+**Memory during playback and drawing.** The system reserves the buffers that drawing, input and sound mixing need before those operations start. Opening an app or starting a stream can still require new allocations.
 
 **What the chip already contains.** Its ROM has a JPEG decoder and a decompressor. They cost no flash.
 
@@ -108,7 +123,7 @@ RAM is the scarcest thing on this device: 512 KB, with no way to add more. With 
 
 **Assembly for speed, not for size.** It is used in loops that run for every pixel or sample: transposing and blending, filling, scaling, mixing audio. Each has a C version first, a measurement that shows the gain, and a test that compares the two.
 
-**Playing takes one block.** A list that plays after its app has closed takes 55 KB and the 7 KB stack of its task when `os_play` starts it, and gives both back when it stops. Without that memory `os_play` says no and what plays goes on. About 250 KB stay free for an app while a stream plays over http, 200 KB over https, by the sums in [audio.md](audio.md#player).
+**Playback memory.** A list can keep playing after its app closes. The player uses 22,448 bytes, a 7 KiB task stack and a separate 32 KiB ring buffer. If memory is tight, it can use a 16 KiB ring instead. The player releases the ring between retries, after a stream has been paused for ten seconds and when playback ends. Stopping also releases the player and its task. See the [audio memory estimates](audio.md#player).
 
 **What stays from the SDK.** Wi-Fi and Bluetooth, because the radio libraries are closed, and cryptography, because home-made cryptography is a security hole. Both are trimmed through configuration.
 

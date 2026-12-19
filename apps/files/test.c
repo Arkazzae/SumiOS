@@ -4,6 +4,7 @@
 
 #include "stage/stage.h"
 #include "test.h"
+#include "text.h"
 
 extern const os_app_t app_files;
 
@@ -40,6 +41,21 @@ static void browsing(void)
     stage_file("/notes/Weekend.txt", "- [ ] Fix the bike light\n");
     stage_file("/Music/Album/01 Intro.mp3", "ID3");
     stage_file("/readme.txt", "Hello");
+
+    stage_language("pl");
+    stage_open(&app_files);
+    stage_wait(100);
+    CHECK(stage_picture("pl-root"));
+    stage_press(OS_KEY_ENTER, 0);
+    stage_wait(100);
+    stage_press(OS_KEY_TAB, 0);
+    CHECK(stage_picture("pl-menu"));
+    stage_press(OS_KEY_ESC, 0);
+    stage_press(OS_KEY_BACKSPACE, 0);
+    CHECK(stage_picture("pl-delete"));
+    stage_close();
+    stage_forget();
+    stage_language("en");
 
     stage_open(&app_files);
     stage_wait(100);
@@ -305,6 +321,14 @@ static void card(void)
 {
     stage_card_space(19084083);
     stage_forget();
+    stage_language("pl");
+    stage_open(&app_files);
+    stage_press(OS_KEY_LEFT, 0);
+    stage_wait(1000);
+    CHECK(stage_picture("pl-card"));
+    stage_close();
+    stage_language("en");
+    stage_forget();
     stage_open(&app_files);
     stage_press(OS_KEY_LEFT, 0);
     stage_wait(1000);
@@ -380,8 +404,31 @@ static void no_card(void)
     stage_close();
 }
 
+/* Neither the reason nor the unsigned count should disappear at the end of the strip. */
+static void deletion_labels(void)
+{
+    static const text_t reasons[] = {TEXT_CARD_OUT, TEXT_CANNOT_CONTINUE, TEXT_STOPPED};
+    static const char *const counts[] = {"4294967295", "3888888888"};
+    char line[64];
+    for (int l = 0; l < TEXT_LANGUAGES; l++) {
+        const char *lang = text_codes[l];
+        for (size_t i = 0; i < sizeof counts / sizeof counts[0]; i++) {
+            text_deleted_large(lang, line, sizeof line, counts[i]);
+            CHECK(strlen(line) < 32 && strstr(line, counts[i]));
+            CHECK(gfx_text_width(os_font(OS_FONT_14), line, strlen(line), 0) <= GFX_W - 24);
+            for (size_t j = 0; j < sizeof reasons / sizeof reasons[0]; j++) {
+                text_interrupted(lang, line, sizeof line, text_in(lang, reasons[j]), counts[i]);
+                CHECK(strlen(line) < 48 && strstr(line, counts[i]));
+                int width = gfx_text_width(os_font(OS_FONT_12_BOLD), line, strlen(line), 0);
+                CHECK(width <= GFX_W - 24);
+            }
+        }
+    }
+}
+
 int main(void)
 {
+    deletion_labels();
     browsing();
     reading();
     changing();

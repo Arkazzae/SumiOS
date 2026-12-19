@@ -12,6 +12,7 @@
 #include "shell/live.h"
 #include "sumios/key.h"
 #include "sumios/system.h"
+#include "sumios/weather.h"
 #include "ui/dialog.h"
 #include "ui/games.h"
 #include "ui/home.h"
@@ -19,6 +20,7 @@
 #include "ui/spring.h"
 
 enum {
+    SHELL_WEATHER = 7, SHELL_AGENDA, SHELL_LOOKS,
     SHELL_APPS_MAX = 200,
     SHELL_FOUND_MAX = 213, /* Apps, the three tiles and the rows of the main page of settings. */
     SHELL_TYPED_MAX = 20,  /* Bytes of typed text. More do not fit the field. */
@@ -74,6 +76,9 @@ typedef struct {
     uint32_t (*played)(int i);
 } shell_config_t;
 
+/* Launcher styles, in the order stored in settings. */
+enum { SHELL_ICONS_CLASSIC, SHELL_ICONS_DARK, SHELL_ICONS_LIGHT, SHELL_ICON_STYLES };
+
 /* What the system keeps for the shell. */
 typedef struct {
     char language[3];   /* A code such as "pl". */
@@ -87,7 +92,9 @@ typedef struct {
     /* The switches of the radios. The shell shows those in link_t, and the caller changes both when
      * it carries out LINK_WIFI and LINK_BLUETOOTH. */
     bool wifi, bluetooth;
-    uint8_t face; /* The look of quiet home, a ui_look_t. */
+    uint8_t face; /* The look of quiet home, a ui_look_t, SHELL_WEATHER or SHELL_AGENDA. */
+    bool always_on; /* A dim clock instead of a black screen after the timeout. */
+    uint8_t icon_style; /* SHELL_ICONS_CLASSIC, SHELL_ICONS_DARK or SHELL_ICONS_LIGHT. */
 } shell_settings_t;
 
 /* A request as it was asked. The password is not in it: it stays in the field until it is taken. */
@@ -96,7 +103,10 @@ typedef struct {
     bool on;
     link_name_t name;
     uint8_t device, app;
-    int64_t utc;
+    union {
+        int64_t utc;
+        link_store_request_t store;
+    };
 } shell_asked_t;
 
 /* What the shell asks of the list that plays and of the sound, through shell_told. */
@@ -138,6 +148,7 @@ typedef enum {
 typedef struct {
     const shell_config_t *config;
     shell_settings_t settings;
+    os_forecast_t forecast; /* The last complete forecast. */
     uint8_t screen, back; /* `back` is where search returns to. */
     bool changed;         /* The settings, since shell_changed. */
 
@@ -194,6 +205,8 @@ typedef struct {
     uint8_t store_view, store_app, store_button, store_row;
     uint8_t store_order[LINK_APPS_MAX], store_rows;
     uint8_t store_all, store_done;
+    link_store_request_t store;
+    bool store_back;
 
     char typed[SHELL_TYPED_MAX + 1];
     uint8_t typed_len;
@@ -217,18 +230,20 @@ typedef struct {
     /* What runs, newest first: the place of a card, or SHELL_CARDS for the list that plays. */
     shell_card_t cards[SHELL_CARDS];
     uint8_t things[SHELL_THINGS], thing_count, front;
-    bool playing;          /* The list is among the things. */
-    uint32_t list_seen;    /* What of it shows, to draw it again only when that changes. */
-    bool controls;         /* Beside the front card instead of the clock. */
-    int8_t pressed;        /* The key of the controls just pressed, -1 or 1, 0 for none. */
-    int64_t pressed_until; /* Its grey disc shows until then. */
-    uint8_t from;          /* While cards switch, the one that goes, else SHELL_THINGS. */
-    bool backwards;        /* It slides away to the right. */
-    int64_t switched_at;   /* When the switch began. */
-    int16_t over;          /* The app in front, -1 for none. */
-    uint8_t strip;         /* The thing in the strip over it, else SHELL_THINGS. */
-    int64_t strip_at;      /* When the strip began to slide in. */
-    int64_t volume_until;  /* The volume shows until then. */
+    bool playing;            /* The list is among the things. */
+    uint32_t list_seen;      /* What of it shows, to draw it again only when that changes. */
+    bool controls;           /* Beside the front card instead of the clock. */
+    int8_t pressed;          /* The key of the controls just pressed, -1 or 1, 0 for none. */
+    int64_t pressed_until;   /* Its grey disc shows until then. */
+    uint8_t from;            /* While cards switch, the one that goes, else SHELL_THINGS. */
+    bool backwards;          /* It slides away to the right. */
+    int64_t switched_at;     /* When the switch began. */
+    int16_t over;            /* The app in front, -1 for none. */
+    uint8_t strip;           /* The thing in the strip over it, else SHELL_THINGS. */
+    uint8_t previous_volume; /* Last nonzero level before mute. */
+    uint16_t volume_code;    /* The most recent press owns repeats even if Fn is released. */
+    int64_t strip_at;        /* When the strip began to slide in. */
+    int64_t volume_until;    /* The volume shows until then. */
     uint8_t told[SHELL_TOLD_MAX], told_count;
     /* Keys whose press the shell took, so that their release does not reach an app either. */
     uint16_t keys_down[SHELL_KEYS_DOWN];
@@ -265,8 +280,11 @@ void shell_link(shell_t *sh);
 /* Microseconds since 1970 in UTC at `now`, or SHELL_TIME_UNKNOWN. */
 void shell_time(shell_t *sh, int64_t utc, int64_t now);
 
+/* While the system asks about an unresponsive app, only these keys go to shell_key. */
+bool shell_volume_shortcut(const shell_t *sh, os_key_t key);
+
 /* Returns whether the shell took the key. Over an app it takes only the keys of the volume, Fn
- * with - or =, and every key pressed while the strip shows. A release or a repeat goes where its
+ * with -, = or M, and every key pressed while the strip shows. A release or a repeat goes where its
  * press went, also when the app came or the strip went in between. */
 bool shell_key(shell_t *sh, os_key_t key, int64_t now);
 
@@ -348,6 +366,9 @@ uint8_t shell_backlight(const shell_t *sh);
 
 /* How long the screen stays on without a key, in microseconds. INT64_MAX for always. */
 int64_t shell_screen_off(const shell_t *sh);
+
+/* A clock with no app content. Returns the next minute, or INT64_MAX without a time. */
+int64_t shell_idle_clock(const shell_t *sh, gfx_surface_t *s, int64_t now);
 
 /* When the next frame is needed: at or before `now` for at once, INT64_MAX for never. */
 int64_t shell_due(const shell_t *sh);

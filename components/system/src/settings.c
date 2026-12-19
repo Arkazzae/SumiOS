@@ -12,8 +12,7 @@
 
 static const char TAG[] = "settings", PARTITION[] = "settings";
 
-/* The settings of one byte, by their names in the store, with the largest value each can have. 10
- * entries of 14 bytes. */
+/* The one-byte settings, by their names in the store, with their allowed ranges. */
 static const struct {
     char name[11];
     uint8_t lo, hi;
@@ -28,7 +27,9 @@ static const struct {
     {"done", 0, 1, offsetof(settings_t, done)},
     {"wifi", 0, 1, offsetof(settings_t, wifi)},
     {"bluetooth", 0, 1, offsetof(settings_t, bluetooth)},
-    {"face", 0, 6, offsetof(settings_t, face)},
+    {"face", 0, SHELL_LOOKS - 1, offsetof(settings_t, face)},
+    {"icon_style", 0, SHELL_ICON_STYLES - 1, offsetof(settings_t, icon_style)},
+    {"always_on", 0, 1, offsetof(settings_t, always_on)},
 };
 
 enum { CITY = 3, DONE = 6 };

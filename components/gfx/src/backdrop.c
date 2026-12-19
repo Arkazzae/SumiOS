@@ -89,5 +89,6 @@ void gfx_backdrop(const gfx_backdrop_t *b, int x, int n, uint16_t *out)
         for (int y = 0; y < 4; y++)
             threshold[y] = (2 * order[(x + i) & 3][y] + 1) << (FRACTION - 5);
         column(control, threshold, out);
+        out[GFX_H] = 0;
     }
 }

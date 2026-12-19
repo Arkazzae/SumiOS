@@ -4,6 +4,8 @@
  * the two components do not depend on each other both ways. All of it is for the device only. */
 #pragma once
 
+#include "portal/settings.h"
+#include "portal/store.h"
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
@@ -22,6 +24,10 @@ typedef struct {
     void (*card_hold)(bool on);
     /* What lies at `path` on the card was written, removed or moved, and the lock is let go. */
     void (*card_changed)(const char *path);
+    bool (*vpn_hold)(bool hold);
+    portal_result_t (*shop)(portal_store_request_t *request);
+    portal_result_t (*settings)(portal_settings_t *request);
+    const char *(*city_name)(const char *, int);
 } portal_port_t;
 
 /* As link_portal_t in shell/link.h, which the system copies it into. */
@@ -31,6 +37,9 @@ typedef enum {
     PORTAL_WIFI_OFF,
     PORTAL_NO_MEMORY,
     PORTAL_NOT_STARTED,
+#ifdef SUMIOS_USB_PORTAL
+    PORTAL_USB_DISCONNECTED,
+#endif
 } portal_why_t;
 
 enum { PORTAL_HOST_MAX = 15 };
@@ -38,6 +47,9 @@ enum { PORTAL_HOST_MAX = 15 };
 typedef struct {
     uint32_t version; /* Changes with every change of the rest. */
     uint8_t state, why;
+#ifdef SUMIOS_USB_PORTAL
+    bool usb;
+#endif
     uint32_t address;
     char code[7];
     char host[PORTAL_HOST_MAX + 1]; /* The mDNS name it holds, or empty. */
@@ -48,6 +60,12 @@ void portal_init(const portal_port_t *port);
 /* The switch in Settings. Turning it on takes the memory, starts the server and holds Wi-Fi, so call
  * it only where no app is open. Off stops everything and gives it all back. */
 void portal_switch(bool on);
+#ifdef SUMIOS_USB_PORTAL
+/* Start the same local Portal on the USB Ethernet link only. Either switch can stop it. */
+void portal_switch_usb(bool on);
+/* Already stopping, even if the sockets and USB PHY are still being released. */
+bool portal_stopping(void);
+#endif
 
 /* Copies the facts if they changed since `out` was filled. */
 bool portal_facts(portal_facts_t *out);
