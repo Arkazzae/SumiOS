@@ -498,7 +498,7 @@ void wifi_receive(wifi_station_t *s, const uint8_t *frame, unsigned size, int rs
         !wifi_parse_header(frame, size, &h))
         return;
     bool ours = s->state >= WIFI_AUTHENTICATING && from_ap(s, &h);
-    unsigned a, b, status, reason;
+    unsigned a = 0, b = 0, status = 0, reason = 0;
     switch (h.kind) {
     case WIFI_BEACON:
     case WIFI_PROBE_RESPONSE:

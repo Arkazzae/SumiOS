@@ -243,7 +243,9 @@ void wifi_pbkdf2(const char *pass, size_t pass_size, const uint8_t *salt, size_t
 
 bool wifi_psk_begin(wifi_pbkdf2_t *p, const char *pass, const uint8_t *ssid, size_t ssid_size)
 {
-    size_t size = strnlen(pass, 64);
+    size_t size = 0;
+    while (size < 64 && pass[size])
+        ++size;
     if (size < 8 || size > 63 || !ssid_size || ssid_size > 32)
         return false;
     for (size_t i = 0; i < size; ++i)

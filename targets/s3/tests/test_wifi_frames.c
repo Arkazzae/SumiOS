@@ -198,7 +198,7 @@ static void management(void)
     n = wifi_build_auth(f, sizeof f, me, ap, 8);
     CHECK_EQ(n, 30);
     CHECK(wifi_parse_header(f, n, &h) && h.kind == WIFI_AUTH && !memcmp(h.a1, ap, 6));
-    unsigned algorithm, sequence, status, aid, reason;
+    unsigned algorithm = 0, sequence = 0, status = 0, aid = 0, reason = 0;
     CHECK(wifi_parse_auth(&h, &algorithm, &sequence, &status));
     CHECK(algorithm == 0 && sequence == 1 && status == 0);
     h.size = 5;
@@ -309,7 +309,7 @@ static void fuzz(const uint8_t *f, unsigned n)
     wifi_header_t h;
     wifi_bss_t bss;
     wifi_rsn_t rsn;
-    unsigned a, b, c;
+    unsigned a = 0, b = 0, c = 0;
     uint8_t out[WIFI_ETHER_MAX + 64];
     parsed += wifi_parse_bss(f, n, &bss);
     wifi_parse_rsn(f, n, &rsn);
