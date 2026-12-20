@@ -19,14 +19,75 @@ The portal stays on until it is turned off in Settings, Wi-Fi goes, or the devic
 
 ## In the browser
 
-- **Screen**: what the device shows, up to 15 times a second. "Control with keyboard" sends your keys to the device; Esc twice gives the keyboard back. At most two browsers watch at once.
-- **Files**: the card's folders. Send files by dropping them on the window, download, rename, make folders and delete. Folders the system keeps, such as `/sumios`, cannot be changed.
+Open **Applications** from the dock or the desktop context menu. **On Cardputer** lists the installed apps from flash and the card. Search by name or app ID and press Enter to open the first match. Opening an app here switches the device to it and brings up **Live screen**. Choose **Control with keyboard** to interact with it. **Web desktop** opens tools in the browser. Press Esc to leave Applications.
+
+Open **Widgets** from the top bar or by right-clicking the desktop. Choose which of the clock, latest note and latest drawing to display. The browser remembers these choices for this address. Right-click a widget and choose **Hide widget** to hide it without changing the card. The top bar stays visible in full screen.
+
+- **Live screen** streams up to 15 frames per second. Minimizing the window, hiding the browser tab or pressing **Pause** releases the viewer slot. You can save the paused frame as a PNG. **Controls** shows the arrow keys, Esc and Enter for touch or mouse input. **Control with keyboard** sends your keys to the device. Press Esc twice to take the keyboard back. At most two browsers can watch at once.
+- **Files** lets you browse the card, preview or download files, upload, create folders, rename and delete items. The system protects folders such as `/sumios` from changes.
 - **Notes**: the text files in `/notes`, the same ones the Notes app opens.
 - **Paint**: drawings in `/drawings`, 240 × 135 in the device's 16 colours, saved in the same format as the Paint app.
+- **Terminal** runs the SumiOS shell against the same card as Files. It has read-only access. Click the path in the toolbar to open that folder in Files. Type `help` for commands, Tab for completion or Ctrl+C to cancel. **History** puts a previous command back at the prompt for editing. Reading a file transfers it to the browser, even for `head` and `tail`. Closing the window clears command history.
+
+Right-click the desktop, a widget, a dock icon, a window title bar, a note in the list or an item in Files for actions. In Files, right-click a folder and choose **Open in Terminal** to start there. Shift+F10 opens the menu for a focused item. Use the arrow keys to navigate, Enter to select or Esc to dismiss.
+
+### Using the desktop
+
+Click **SumiOS** for system actions, the current app name for commands and open windows, or the clock in the top bar for device details. With a menu open, move the pointer between the titles or press the left and right arrow keys. You can also hold the mouse button on a title and release over a command.
+
+On a desktop, click the wallpaper to reveal your widgets. Click it again or press Esc to bring back just the windows you were using. Drag a window by its title bar to the left or right edge to use half the screen, or to the top to maximize. Press Esc during a drag to cancel. Double-click the title bar to restore the window.
+
+Click an active app in the dock to minimize it and click again to bring it back. Hold an icon to open its menu. Drag icons with the mouse or focus one and press **Shift+Left** or **Shift+Right** to reorder. The browser remembers the order locally. Shortcuts stay with their apps. Right-click any icon and choose **Restore dock layout** to undo a rearrangement.
+
+The dock magnifies near the mouse. Minimizing and restoring a window moves it toward or away from its icon. The desktop skips these effects on narrow screens and when the system's reduced motion preference is on.
+
+### Browsing Files
+
+Use the back and forward buttons or **Alt+Left** and **Alt+Right** to revisit folders. Click a folder in the path to jump to it. Switch between a list and icons with **Ctrl+Shift+L** and **Ctrl+Shift+G**. The browser remembers the view. Sort by name, size or modification time. Folders always come first. Search filters the current folder and ignores case and accents.
+
+Select a file to preview it. The browser reads common text formats up to 256 KiB and BMP, PNG, JPEG or WebP images up to 4 MiB. On a wide screen you can expand the preview. The arrows beside the date step through the filtered files. Press Esc to return to the list. Use **Download** to save the file to your computer. Text files in `/notes` and BMP files in `/drawings` also open in the matching web editor.
+
+Drop files on the window or choose **Send files**. Confirm each existing name you want to replace. Declining skips that file and continues the upload.
+
+### Writing in Notes
+
+The list button hides or shows the sidebar. On a phone it switches between the list and the open note. Sort by date or title. **Ctrl+F** searches titles and text, ignoring case and accents. The browser reads up to twelve previews first, then reads other notes one at a time during a search. Files over 32 KB are searched by title until you open them. The Cardputer can only read the first 32 KB of such files.
+
+Notes with tasks open in **Preview**. Tick a box to update the count, then **Save** to write the changes to the card. **Edit** shows the plain text, including the Cardputer's `- [ ] ` and `- [x] ` markers. **Ctrl+Shift+E** switches views.
+
+In the editor, select one or more lines and choose **Checklist** (**Ctrl+Shift+9**) or **Bulleted list** (**Ctrl+Shift+8**). Press Enter to continue a list and Enter on an empty item to end it. **Ctrl+Shift+Enter** checks or unchecks the selected tasks.
+
+The title sets the filename in `/notes`. The **…** menu lets you download the current text as a TXT file, save a separate copy or refresh from the card. If the device has a newer version, you can save your changes as a copy or load the device version.
+
+### Drawing in Paint
+
+Choose a colour with a click. Right-click a swatch to choose a second colour, then draw with the right mouse button to use it. **X** swaps the colours. Alt-click the canvas to sample a colour.
+
+Drag a line (**L**), rectangle (**R**) or ellipse (**O**). Hold Shift to snap a line to 45° steps or draw a square or circle. **F** toggles solid fill for rectangles and ellipses. Press Esc during a stroke to cancel it. Each finished stroke takes one undo step.
+
+Zoom with the mouse wheel or the **−** and **+** controls. Move around with the hand tool (**H**), middle mouse button or the overview on larger screens. **D** toggles the pixel grid and **0** fits the canvas to the window.
+
+**Save** writes a 240 × 135, 16-colour BMP to the Cardputer. The arrow beside **Save** lets you save a copy, download a PNG or BMP to your computer or clear the canvas. You can undo a clear. On narrow screens the same menu includes **New** and **Insert photo**.
+
+### Keyboard shortcuts
+
+Press **?** outside a text field, **Ctrl+/** or **⌘+/** to open the searchable shortcut guide for the current app. The keyboard button in the top bar and the desktop context menu also open it. **Esc** closes the guide. On a Mac, **⌥** means Option (Alt) and **⌘** means Command.
+
+Open **Settings → Shortcuts** or click the pencil in the guide. Search by action or key, click the combination you want to change, press the new keys and choose **Save**. If the combination is taken, the editor shows which action uses it. Separate apps can use the same combination. You can disable one shortcut, return it to its default or use **Restore defaults** for all apps.
+
+The browser saves changes locally for this Portal address. The guide, tooltips and menus update immediately. Text fields keep normal typing and editing keys. Standard controls such as Tab, Enter and Esc and the double Esc to release the Cardputer keyboard stay fixed.
+
+The default shortcuts include the following.
+
+- **Alt+1** opens Applications. **Alt+2** through **Alt+8** open the other dock apps in their original order. **Ctrl+K** or **⌘+K** also opens Applications. In Terminal, Ctrl+K cuts text after the cursor.
+- **Ctrl+Alt+Left** and **Ctrl+Alt+Right** tile the current window when there is enough room. On Mac, use Control and Option with the arrow keys.
+- **Alt+0** hides or restores visible windows. **Alt+M** minimizes the current window, **Alt+Enter** toggles its size and **Alt+W** closes it. Use **Alt+G** for Widgets and **Alt+Shift+F** for full screen.
+- Use **Ctrl+F** to search Files, Notes, Settings or Store, **Ctrl+Enter** to create a folder, note or drawing and **Ctrl+S** to save. On Mac these also work with Command. In Files, focus a row with the arrow keys, then use **F2** to rename, **Delete** to request deletion or **Alt+T** to open the folder in Terminal.
+- In Live screen, **Alt+P** pauses or resumes the preview, **Alt+J** toggles the on-screen controls and **Alt+K** sends keyboard input to the Cardputer. Press **Esc** twice to return to desktop shortcuts. Browser and system shortcuts may take priority.
 
 ### Store
 
-Open **Store** from the dock. **All** lists offers from the public SumiOS catalogue. **Mine** shows the offers that match IDs in the device launcher. Packages installed manually without a matching public offer are outside this view. The browser searches and sorts across the full catalogue and shows 16 results per page. On a phone, tap a row to see its details and **App list** to return.
+Open **Store** from the dock. **All** lists offers from the public SumiOS catalogue. **Mine** shows the offers that match IDs in the device launcher. **Discover** shows the remaining offers. Select an installed app and choose **Launch on Cardputer** to start it and open Live screen. Packages installed manually without a matching public offer are outside this view. The browser searches and sorts across the full catalogue and shows 16 results per page. On a phone, tap a row to see its details and **App list** to return.
 
 Choose **Install…** or **Manage…** to ask the Cardputer to look up that offer independently. Check the version and destination before confirming the install, update or removal. With a microSD card the Store saves new packages in `/apps`. With no card it uses internal flash. Flash space is counted in 64 KiB pages. Opening a card app on the device creates a copy in flash. A card error stops the operation. After changing cards, cancel the pending offer and request a new one.
 
@@ -37,6 +98,10 @@ On **Wi-Fi**, the Cardputer downloads the selected package itself. Closing the w
 ### Device settings
 
 Open **Settings** from the dock after pairing. Adjust brightness, volume, watch face, icons, screen timeout, Always On, clock format, automatic time, time zone by city, device language and Bluetooth. Choose a finite timeout before enabling Always On. **Save** applies the changes to the Cardputer. **Cancel** discards your edits. Reload the page after saving a language change to update the browser interface.
+
+Use **Search settings** to find a control or keyboard shortcut. Press Enter to open the first result. Switching sections preserves unsaved changes.
+
+Open **Settings → Developer mode** for the device log and firmware upload. You can also right-click **Settings** in the dock to go there directly. The log keeps up to 2,000 lines. Filter entries by text and use the download button to save matching lines as a text file. Firmware upload requires developer mode on the device.
 
 Wi-Fi and VPN are read-only here. Change networks on the device. Settings never requests network passwords, VPN keys or sign-in links. Turn off Portal before trying the [experimental Cardputer Tailscale client](../apps/vpn/README.md) on supported firmware. This ends the browser connection. Connectivity on hardware remains unverified.
 
