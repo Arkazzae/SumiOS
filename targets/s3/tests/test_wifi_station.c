@@ -169,6 +169,173 @@ static void noise(wifi_station_t *s, unsigned rounds)
     }
 }
 
+/* Calls a parser on an exact-size heap copy so ASan sees any overread. */
+static wifi_eapol_result_t eapol_copy(wifi_supplicant_t *p, const uint8_t *in, unsigned n)
+{
+    uint8_t *copy = malloc(n ? n : 1), out[WIFI_EAPOL_MAX];
+    memcpy(copy, in, n);
+    unsigned size = 0;
+    wifi_eapol_result_t r = wifi_eapol_input(p, copy, n, out, sizeof out, &size);
+    CHECK(size <= sizeof out);
+    free(copy);
+    return r;
+}
+
+/* An EAPOL-Key frame with a valid MIC around the given key data. */
+static unsigned key_frame(uint8_t *f, unsigned info, uint64_t replay, const uint8_t *anonce,
+                          const uint8_t *ptk, const uint8_t *data, unsigned size, bool wrap)
+{
+    memset(f, 0, 99);
+    f[0] = 2;
+    f[1] = 3;
+    f[4] = 2;
+    f[5] = info >> 8;
+    f[6] = info;
+    for (unsigned i = 0; i < 8; ++i)
+        f[9 + i] = replay >> (56 - 8 * i);
+    if (anonce)
+        memcpy(f + 17, anonce, 32);
+    unsigned n = size;
+    if (wrap) {
+        wifi_wrap(ptk + 16, data, size, f + 99);
+        n += 8;
+    } else {
+        memcpy(f + 99, data, size);
+    }
+    f[97] = n >> 8;
+    f[98] = n;
+    f[2] = (95 + n) >> 8;
+    f[3] = 95 + n;
+    if (ptk) {
+        uint8_t mic[20];
+        wifi_hmac(ptk, 16, f, 99 + n, mic);
+        memcpy(f + 81, mic, 16);
+    }
+    return 99 + n;
+}
+
+static void supplicant_fuzz(void)
+{
+    static const uint8_t pmk[32] = {1, 2, 3}, snonce[32] = {9}, anonce[32] = {7};
+    uint8_t f[600], data[264], ptk[48];
+    wifi_supplicant_t p;
+    wifi_supplicant_begin(&p, pmk, ap, me, wifi_rsn_element, sizeof wifi_rsn_element, snonce);
+    wifi_ptk(pmk, ap, me, anonce, snonce, ptk);
+    enum { M1 = 2 | WIFI_KEY_PAIRWISE | WIFI_KEY_ACK,
+           M3 = M1 | WIFI_KEY_INSTALL | WIFI_KEY_MIC | WIFI_KEY_SECURE | WIFI_KEY_ENCRYPTED,
+           G1 = 2 | WIFI_KEY_ACK | WIFI_KEY_MIC | WIFI_KEY_SECURE | WIFI_KEY_ENCRYPTED };
+    uint64_t replay = 1;
+    CHECK_EQ(eapol_copy(&p, f, key_frame(f, M1, replay, anonce, NULL, NULL, 0, false)),
+             WIFI_EAPOL_REPLY);
+
+    /* Message 3 with random but well-wrapped key data and a valid MIC:
+     * the key data parser sees arbitrary element sequences. */
+    for (unsigned round = 0; round < 20000; ++round) {
+        unsigned size = 16 + 8 * (next() % 31);
+        for (unsigned i = 0; i < size; ++i)
+            data[i] = next();
+        if (round & 1) {
+            /* Plausible elements with random lengths. */
+            unsigned at = 0;
+            while (at + 2 <= size) {
+                unsigned len = next() % 40;
+                data[at] = next() & 1 ? 0xdd : 48;
+                data[at + 1] = len;
+                if (data[at] == 0xdd && at + 6 <= size)
+                    memcpy(data + at + 2, "\x00\x0f\xac\x01", 4);
+                at += 2 + len;
+            }
+        }
+        CHECK(eapol_copy(&p, f, key_frame(f, M3, ++replay, anonce, ptk, data, size, true)) !=
+              WIFI_EAPOL_PAIRWISE);
+    }
+    CHECK(!p.installed);
+
+    /* A valid message 3, then random group messages. */
+    unsigned n = 0;
+    memcpy(data, wifi_rsn_element, sizeof wifi_rsn_element);
+    n = sizeof wifi_rsn_element;
+    memcpy(data + n, "\xdd\x16\x00\x0f\xac\x01\x01\x00", 8);
+    memset(data + n + 8, 0x33, 16);
+    n += 24;
+    data[n++] = 0xdd;
+    while (n % 8)
+        data[n++] = 0;
+    CHECK_EQ(eapol_copy(&p, f, key_frame(f, M3, ++replay, anonce, ptk, data, n, true)),
+             WIFI_EAPOL_PAIRWISE);
+    CHECK(p.installed && p.gtk_id == 1);
+    for (unsigned round = 0; round < 20000; ++round) {
+        unsigned size = 16 + 8 * (next() % 20);
+        for (unsigned i = 0; i < size; ++i)
+            data[i] = next();
+        if (round & 1) {
+            memcpy(data, "\xdd\x16\x00\x0f\xac\x01", 6);
+            data[1] = next() % 48;
+        }
+        wifi_eapol_result_t r = eapol_copy(&p, f, key_frame(f, G1, ++replay, NULL, ptk, data, size,
+                                                            true));
+        CHECK(r == WIFI_EAPOL_IGNORED || r == WIFI_EAPOL_GROUP || r == WIFI_EAPOL_AGAIN);
+    }
+
+    /* Raw noise and truncations of a valid frame. */
+    n = key_frame(f, G1, ++replay, NULL, ptk, data, 24, true);
+    for (unsigned len = 0; len <= n; ++len)
+        eapol_copy(&p, f, len);
+    for (unsigned round = 0; round < 50000; ++round) {
+        unsigned len = next() % 400;
+        for (unsigned i = 0; i < len; ++i)
+            f[i] = next();
+        if (round & 1 && len > 8) {
+            f[1] = 3;
+            f[4] = 2;
+        }
+        eapol_copy(&p, f, len);
+    }
+
+    /* CCMP on exact-size copies, including frames shaped like data. */
+    wifi_key_t k;
+    wifi_key_set(&k, ptk + 32, 0, NULL);
+    for (unsigned round = 0; round < 50000; ++round) {
+        unsigned len = next() % 120;
+        uint8_t *copy = malloc(len ? len : 1);
+        for (unsigned i = 0; i < len; ++i)
+            copy[i] = next();
+        if (len >= 24 && round & 1) {
+            copy[0] = round & 2 ? WIFI_QOS_DATA : WIFI_DATA;
+            copy[1] = WIFI_FROM_DS | WIFI_PROTECTED | (round & 4 ? WIFI_ORDER : 0);
+            if (len > 27)
+                copy[27] = 0x20;
+        }
+        int id = wifi_ccmp_key_id(copy, len);
+        CHECK(id >= -1 && id <= 3);
+        CHECK(wifi_ccmp_open(&k, copy, len) <= len);
+        free(copy);
+    }
+}
+
+/* Sixteen stronger networks must not push the wanted one out of the table. */
+static void crowded(wifi_station_t *s)
+{
+    uint8_t f[256];
+    wifi_connect(s, (const uint8_t *)"Sumi", 4, NULL);
+    for (unsigned i = 0; i < 40 && s->state == WIFI_SCANNING; ++i) {
+        if (channel == 6) {
+            for (unsigned j = 0; j < 20; ++j) {
+                unsigned n = beacon(f, false);
+                f[15] = f[21] = j;
+                f[38] = 'a' + j;
+                wifi_receive(s, f, n, -20, 6);
+            }
+            wifi_receive(s, f, beacon(f, false), -90, 6);
+        }
+        clock_ms += 121;
+        wifi_tick(s);
+    }
+    CHECK_EQ(s->state, WIFI_AUTHENTICATING);
+    CHECK(!memcmp(s->target.bss.bssid, ap, 6));
+    CHECK_EQ(s->seen_count, 1);
+}
+
 int main(void)
 {
     static wifi_station_t s;
@@ -245,6 +412,9 @@ int main(void)
     noise(&s, 20000);
     wifi_disconnect(&s);
     CHECK_EQ(s.state, WIFI_IDLE);
+    crowded(&s);
+    wifi_disconnect(&s);
+    supplicant_fuzz();
     CHECK(sizeof s < 8192);
     TEST_END();
 }

@@ -30,7 +30,8 @@ millisecond counter may wrap. It never allocates memory.
    characters) and starts PBKDF2. Each tick runs 64 iterations.
 2. The scan listens on each enabled channel for 120 ms. With
    `active` set, it also sends a probe request for the SSID. It keeps
-   up to 16 networks and replaces the weakest when full.
+   up to 16 networks and replaces the weakest when full. While
+   connecting it keeps only networks with the wanted SSID.
 3. It picks the strongest network with the SSID and the expected
    security. It authenticates with open system and associates. The
    association request carries the AP's rates and an RSN element
@@ -38,8 +39,10 @@ millisecond counter may wrap. It never allocates memory.
 4. The supplicant answers message 1 and installs keys after message 3.
    Then data flows. Received frames become Ethernet II for the IP stack.
 5. Every wait has a deadline. Authentication and association each send
-   three times, 300 ms apart. Each handshake message has 2 s. Ten
-   seconds without a beacon count as a lost link.
+   three times, 300 ms apart. Each handshake message has 2 s, and the
+   whole handshake at most 6 s, because unauthenticated repeats of
+   message 1 must not hold the station. Ten seconds without a beacon
+   count as a lost link.
 6. A failed attempt waits 1 s, then 2, 4 and up to 32 s, and scans
    again. After six failed attempts the station stops. A deauthentication
    while connected is reported and restarts the count.
@@ -89,7 +92,8 @@ from its beacon. Otherwise the station leaves with reason 17.
 * `random`: random octets for the SNonce.
 
 The driver hands every received frame to `wifi_receive()` with the
-RSSI and channel. Everything runs on one task.
+RSSI and channel. Everything runs on one task. Group frames that the
+AP relays back from our own address are dropped.
 
 ## Memory
 
@@ -97,7 +101,7 @@ Sizes come from `xtensa-esp32s3-elf-gcc` 15.2 with `-Os`.
 
 | Item | Bytes |
 | --- | --- |
-| `wifi_station_t`, all state | 7,576 |
+| `wifi_station_t`, all state | 7,584 |
 | of which the scan table, 16 × 188 | 3,008 |
 | of which the frame buffer | 1,554 |
 | of which the Ethernet buffer | 1,514 |
@@ -105,7 +109,7 @@ Sizes come from `xtensa-esp32s3-elf-gcc` 15.2 with `-Os`.
 | of which the supplicant | 344 |
 | of which PBKDF2 | 168 |
 | AES S-box and inverse, built on first use | 512 |
-| Code, all five files | 14,982 |
+| Code, all five files | 15,114 |
 | Deepest stack: receive, EAPOL, key unwrap | about 1,700 |
 
 Each entry removed from `WIFI_SCAN_MAX` saves 188 bytes.
@@ -150,15 +154,18 @@ without changing PBKDF2.
   security case above, frame builders, data conversion, every prefix
   of a beacon and 200,000 random or mutated frames.
 * [test_wifi_station.c](../tests/test_wifi_station.c): PBKDF2 over ticks,
-  a failing random source, key offload, beacon loss and random frames
-  in every state.
+  a failing random source, beacon loss, a scan among 20 stronger
+  networks and random frames in every state. It also feeds the
+  supplicant and CCMP exact-size random frames, and messages 3 and
+  group messages whose wrapped key data is random but whose MIC is valid.
 * [test_wifi.py](../tests/test_wifi.py) drives the station through
   [a pipe](../tests/wifi_bridge.c). An access point and authenticator
   in Python run the scan, authentication, association and 4-way
   handshake. They then exchange CCMP data both ways, including QoS and
   group frames. The test covers replays, bad MICs, a lost message 4,
   group rekeying, deauthentication, a wrong passphrase, an RSN mismatch,
-  WPA3-only and legacy networks and active probing. The Python side
+  repeated message 1, key offload to the driver, WPA3-only and legacy
+  networks and active probing. The Python side
   computes keys with `hashlib` and its own AES, CCM and key wrap.
 
 ```sh
