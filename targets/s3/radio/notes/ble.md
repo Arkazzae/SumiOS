@@ -4,8 +4,26 @@ This note maps the BLE controller hardware for a native link layer.
 It uses ESP-IDF v6.1.1 C sources and headers, and disassembly of
 `libbtdm_app.a` (`bt/controller/lib_esp32c3_family/esp32s3/`) and
 `libbtbb.a` (`esp_phy/lib/esp32s3/`). Nothing here is measured.
-No public RivieraWaves header was read for this note (see
-[RivieraWaves](#rivierawaves-hypothesis)).
+Register offsets were compared with public RivieraWaves headers from
+other chips (see [RivieraWaves](#rivierawaves-hypothesis)). Only facts
+were taken from them: offsets, field positions, sizes. No header text.
+
+External sources, read-only:
+
+| Key | Source | IP generation |
+| --- | --- | --- |
+| [BK3633] | Beken BK3633 SDK, `platform/mcu/bk3633/beken/ip/ble/ll/import/reg/` (`reg_blecore.h`, `reg_em_ble_cs.h`, `reg_em_ble_rx_desc.h`), `ip/sch/import/reg_em_et.h` | RW BLE 5.x |
+| [BK7231N] | OpenBK7231N, `platforms/bk7231n/bk7231n_os/beken378/driver/ble/ble_pub/plf/refip/src/build/ble_full/reg/fw/` (`reg_blecore.h`, `reg_ble_em_cs.h`, `reg_ble_em_rx_desc.h`, `reg_common_em_et.h`) | RW BLE 4.2 |
+| [DA14580] | Dialog DA14580 SDK copy, `old/src/dialog/include/reg_blecore.h` | RW BLE 4.x |
+| [OER-315] | Public research on undocumented ESP32 radio internals, issue 315 | — |
+
+[BK3633]: https://github.com/bekencorp/bk3633_mesh_sdk
+[BK7231N]: https://github.com/openshwprojects/OpenBK7231N
+[DA14580]: https://github.com/yangchengxcy/da14580/blob/master/old/src/dialog/include/reg_blecore.h
+[OER-315]: https://github.com/ermacv/open-esp-radio/issues/315
+
+In BK3633 the core registers start at block offset `0x800`. Offsets
+from that header are given here relative to the block start.
 
 Evidence tags: `[header]` open ESP-IDF source, `[static]` disassembly,
 `[external]` public document, `[hypothesis]` inference.
@@ -21,10 +39,10 @@ function's literal pool to its relocation symbol.
 | Finding | Evidence |
 | --- | --- |
 | The BLE link-layer core is at `0x60031000`, not at `DR_REG_BT_BASE`. `0x60011000` is the Espressif BT baseband/AGC block. | `[static]` table below |
-| The controller is a RivieraWaves BLE 5.x stack (rwip, sch_arb/sch_prog, lld_/llc_/llm_, ke, co, EM, CS, ET) on a RivieraWaves-style core with Espressif additions. | `[static]` names, access patterns |
+| The controller is a RivieraWaves BLE 5.x stack (rwip, sch_arb/sch_prog, lld_/llc_/llm_, ke, co, EM, CS, ET). The core is a RivieraWaves core between the public 4.2 and 5.x header generations, with Espressif additions. No public header matches it exactly. | `[static]` names, access patterns; `[external]` comparison in [RivieraWaves](#rivierawaves-hypothesis) |
 | The exchange memory (EM) is not a fixed RAM. An Espressif mapping unit at `0x60031204..` maps 1 KiB-aligned EM offsets onto internal SRAM words. | `[static]` `emi.o` |
 | Most link-layer code runs from mask ROM (about 160 KB by the size of the library copies) and calls itself through function tables. The library patches 91 slots and adds about 77 KB of its own code. | `[static]` ROM scripts, `*_funcs.o`; sizes `[hypothesis]` |
-| CRC, whitening and access-address matching are hardware. Software writes sync word and CRC init into the control structure. | `[static]` `lld_scan.o:r_lld_scan_start` |
+| CRC, whitening and access-address matching are hardware. Software writes sync word and CRC init into the control structure. | `[static]` `lld_scan.o:r_lld_scan_start`; `[external]` CRC and whitening disable bits in RWBLECNTL ([BK3633], [BK7231N]) |
 | On a port without IDF startup, the BT clock bits 11, 16, 17 of `SYSCON_WIFI_CLK_EN` are probably clear and must be set explicitly. | `[header]` startup code; need for it `[hypothesis]` until oracle stage N |
 
 ## Location
@@ -52,41 +70,47 @@ be set by `libphy` during PHY init (see the Wi-Fi notes).
 
 ### BLE core registers at `0x60031000`
 
-Names are roles derived from access patterns. The RivieraWaves
-names in the last column are `[hypothesis]` until compared with a
-public header.
+Names are roles derived from access patterns. The last column gives
+the register at the same offset in the public headers `[external]`:
+"4.2" is [BK7231N], "5.x" is [BK3633]. A name without a generation
+means both agree. "none" means neither header has a matching register
+there. Field meanings from the headers still need confirmation on the S3.
 
-| Offset | Role | How it is used | Evidence | Possible RW name |
+| Offset | Role | How it is used | Evidence | Public header register `[external]` |
 | --- | --- | --- | --- | --- |
-| `+0x000` | Core control | Init writes `((x+1)>>1) \| 0x100600`; radio init ORs `0xF` | `[static]` `lld.o:r_lld_core_init`, `bt_rw_v9.o:r_rf_rw_v9_le_init` | RWBLECNTL |
-| `+0x004` | Touched at core init | — | `[static]` `lld.o:r_lld_core_init` | VERSION? |
-| `+0x00C` | Interrupt enable mask | Init writes `0x00040166` or `0x00640166`; timer code sets/clears bit 11; AES clears bit 7 | `[static]` `r_lld_core_init`, `rwip_driver.o:r_rwip_timer_hus_set`, `rwip_aes_encrypt_sync` | INTCNTL |
-| `+0x010` | Interrupt status | Read at ISR entry | `[static]` `rwble.o:r_rwble_isr_hack` | INTSTAT |
-| `+0x018` | Interrupt acknowledge, write 1 to clear | Every handled bit is written here | `[static]` `rwip_driver.o:r_rwip_isr` | INTACK |
-| `+0x01C` | Half-slot clock (312.5 µs), bits 27:0; bit 31 = sample request | Set bit 31, poll until clear, then read | `[static]` `rwip_driver.o:r_rwip_time_get` | SLOTCLK |
-| `+0x020` | Fine counter within half slot | Time = `0x270 - value` half-µs (624 = half slot − 1) | `[static]` `r_rwip_time_get` | FINETIMECNT |
-| `+0x024` | RX descriptor pointer | Written at init and on RX buffer update | `[static]` `lld.o:r_lld_update_rxbuf*` | CURRENTRXDESCPTR? |
-| `+0x040`, `+0x044` | Wake-up correction | Written on wake-up | `[static]` `rwip_driver.o:r_rwip_wakeup` | FINECNTCORR, CLKNCNTCORR? |
-| `+0x048` | Scan continuation / coexistence status | Read by scan and PTI code | `[static]` `lld_scan.o:r_lld_scan_try_sched_hack`, `libbtbb:coex_pti_v2` | — |
+| `+0x000` | Core control | Init writes `((x+1)>>1) \| 0x100600`; radio init ORs `0xF` | `[static]` `lld.o:r_lld_core_init`, `bt_rw_v9.o:r_rf_rw_v9_le_init` | RWBLECNTL. Init bits 3:0, 9, 10 fit 5.x (RXWINSZDEF, ADVERTFILT_EN, ANONYMOUS_ADV_FILT_EN); bit 20 is MD_DSB in 5.x, NESN_DSB in 4.2 |
+| `+0x004` | Touched at core init | — | `[static]` `lld.o:r_lld_core_init` | VERSION |
+| `+0x00C` | Interrupt enable mask | Init writes `0x00040166` or `0x00640166`; timer code sets/clears bit 11; AES clears bit 7 | `[static]` `r_lld_core_init`, `rwip_driver.o:r_rwip_timer_hus_set`, `rwip_aes_encrypt_sync` | INTCNTL (4.2); INTCNTL0 (5.x) |
+| `+0x010` | Interrupt status | Read at ISR entry | `[static]` `rwble.o:r_rwble_isr_hack` | INTSTAT (4.2); INTSTAT0 (5.x) |
+| `+0x018` | Interrupt acknowledge, write 1 to clear | Every handled bit is written here | `[static]` `rwip_driver.o:r_rwip_isr` | INTACK (4.2). In 5.x INTACK0 is at `+0x014` and `+0x018` is INTCNTL1 |
+| `+0x01C` | Half-slot clock (312.5 µs), bits 27:0; bit 31 = sample request | Set bit 31, poll until clear, then read | `[static]` `rwip_driver.o:r_rwip_time_get` | BASETIMECNT (4.2, sample bit 31). 5.x has SLOTCLK at `+0xF8` with the same fields |
+| `+0x020` | Fine counter within half slot | Time = `0x270 - value` half-µs (624 = half slot − 1) | `[static]` `r_rwip_time_get` | FINETIMECNT (4.2). 5.x has it at `+0xFC` |
+| `+0x024` | RX descriptor pointer | Written at init and on RX buffer update | `[static]` `lld.o:r_lld_update_rxbuf*` | Hypothesis: the 4.2 ET_CURRENTRXDESCPTR (`+0x2C`) moved down by the removed BDADDRL/BDADDRU at `+0x24/+0x28`. 5.x has CURRENTRXDESCPTR at `+0x28` |
+| `+0x040`, `+0x044` | Wake-up correction | Written on wake-up | `[static]` `rwip_driver.o:r_rwip_wakeup` | FINECNTCORR, CLKNCNTCORR |
+| `+0x048` | Scan continuation / coexistence status | Read by scan and PTI code | `[static]` `lld_scan.o:r_lld_scan_try_sched_hack`, `libbtbb:coex_pti_v2` | none |
 | `+0x050` | Diagnostic port select | Written `0x83828180`, `0x87828180`, `0x80808080` before reading `+0x054` | `[static]` `rwble.o:r_rwble_isr_hack`, `arch_main.o:btdm_sleep_clock_sync` | DIAGCNTL |
 | `+0x054` | Diagnostic port value | Read after `+0x050` | `[static]` same | DIAGSTAT |
-| `+0x060` | Error type status | Read on status bit 8 and passed to an ip-table handler; its bits 21 and 22 select extra reads of `+0x2CC` (14-bit field) and `+0x2DC` | `[static]` `r_rwble_isr_hack` | ERRORTYPESTAT |
+| `+0x060` | Error type status | Read on status bit 8 and passed to `r_rwble_isr_hw_fixed`; its bits 21 and 22 select extra reads of `+0x2CC` (14-bit field) and `+0x2DC` | `[static]` `r_rwble_isr_hack` | ERRORTYPESTAT |
 | `+0x070..+0x07C` | Radio control 0..3 | Init: `+0x70 = 0`, `+0x74 \|= 0x1020`, `+0x78 = 0x0CC00100` then bit 16 | `[static]` `r_rf_rw_v9_le_init` | RADIOCNTL0..3 |
-| `+0x080..+0x08C` | Four radio power-up registers | Each gets 100 in bits 7:0 and 100 in bits 23:16 | `[static]` `r_rf_rw_v9_le_init` | RADIOPWRUPDN0..3 (per PHY) |
-| `+0x090..+0x09C` | Four radio TX/RX timing registers | Low byte 13; later `+0x94 = 0x20202`, `+0x98 = +0x9C = 0x0F020202` | `[static]` `r_rf_rw_v9_le_init`, `lld.o:r_lld_reset_reg` | RADIOTXRXTIM0..3 |
-| `+0x0B0` | AES control, bit 0 = start, self-clearing | Polled until clear | `[static]` `rwip_driver.o:rwip_aes_encrypt_sync` | AESCNTL |
-| `+0x0B4..+0x0C0` | AES key, 4 little-endian words | Key byte 0 in bits 7:0 of `+0xB4` | `[static]` same | AESKEY |
-| `+0x0C4` | AES data pointer (EM offset) | Written `0x128`; ciphertext read at EM `0x138` | `[static]` same | AESPTR |
-| `+0x0D0` | RF test control | Bit 12 cleared at init | `[static]` `r_lld_core_init`, `lld_test.o:r_lld_test_start` | RFTESTCNTL |
-| `+0x0E0` | Prefetch timing | Bits 8:0 and 25:16, in half-µs; radio init writes 250 and 446 | `[static]` `r_lld_core_init`, `r_rf_rw_v9_le_init` | TIMGENCNTL |
-| `+0x0E4` | 10 ms timer target | — | `[static]` `rwip_driver.o:r_rwip_timer_10ms_set` | — |
-| `+0x0E8` | Half-slot timer target | — | `[static]` `r_rwip_timer_hs_set` | — |
-| `+0x0EC`, `+0x0F0` | Half-µs timer: half-slot target and `624 - hus` | Then ack and enable bit 11 | `[static]` `r_rwip_timer_hus_set` | — |
-| `+0x0F8` | Phase calibration | Test mode | `[static]` `bt_rw_v9.o:r_cali_phase_match_p` | — |
-| `+0x100` | Event program kick | Written last when an event is pushed: bits 3:0 = exchange-table index (asserted < 16), bit 31 = start | `[static]` `sch_prog.o:r_sch_prog_ble_push_hack` | — |
-| `+0x120..+0x13C`, `+0x148`, `+0x170`, `+0x174` | Per-PHY timing words | Init: `+0x120 = 0xFFFF02D9`, `+0x130 = +0x138 = 0x000C0C00`, `+0x134 = +0x13C = 0xC00`, `+0x170 = 0xA0C60`, `+0x174 = 0xC60`, `+0x148 = 16` | `[static]` `r_lld_core_init` | — |
-| `+0x150`, `+0x15C`, `+0x160` | Wi-Fi coexistence interface | — | `[static]` `rwip.o:r_rwip_wlcoex_set` | COEXIFCNTL? |
-| `+0x178`, `+0x17C` | RPA renew timing, bit 31 set, 22-bit value | — | `[static]` `lld.o:lld_rpa_renew_start` | — |
+| `+0x080..+0x08C` | Four radio power-up registers | Each gets 100 in bits 7:0 and 100 in bits 23:16 | `[static]` `r_rf_rw_v9_le_init` | RADIOPWRUPDN0..3 (TXPWRUP 7:0, RXPWRUP 23:16 in both) |
+| `+0x090..+0x09C` | Four radio TX/RX timing registers | Low byte 13; later `+0x94 = 0x20202`, `+0x98 = +0x9C = 0x0F020202` | `[static]` `r_rf_rw_v9_le_init`, `lld.o:r_lld_reset_reg` | RADIOTXRXTIM0..3. The `0x0F` in bits 31:24 fits the 4.2 placement of SYNC_POSITION; 5.x moves it to RADIOPWRUPDN |
+| `+0x0B0` | AES control, bit 0 = start, self-clearing | Polled until clear | `[static]` `rwip_driver.o:rwip_aes_encrypt_sync` | AESCNTL (5.x; 4.2 has it at `+0xE0`) |
+| `+0x0B4..+0x0C0` | AES key, 4 little-endian words | Key byte 0 in bits 7:0 of `+0xB4` | `[static]` same | AESKEY31_0..AESKEY127_96 (5.x) |
+| `+0x0C4` | AES data pointer (EM offset) | Written `0x128`; ciphertext read at EM `0x138` | `[static]` same | AESPTR (5.x) |
+| `+0x0D0` | RF test control | Bit 12 cleared at init | `[static]` `r_lld_core_init`, `lld_test.o:r_lld_test_start` | RFTESTCNTL (5.x; 4.2 at `+0x100`) |
+| `+0x0E0` | Prefetch timing | Bits 8:0 and 25:16, in half-µs; radio init writes 250 and 446 | `[static]` `r_lld_core_init`, `r_rf_rw_v9_le_init` | TIMGENCNTL (5.x: PREFETCH_TIME 8:0, PREFETCHABORT_TIME 25:16; 4.2 at `+0x110`) |
+| `+0x0E4` | 10 ms timer target | — | `[static]` `rwip_driver.o:r_rwip_timer_10ms_set` | FINETIMTGT (5.x) |
+| `+0x0E8` | Half-slot timer target | — | `[static]` `r_rwip_timer_hs_set` | CLKNTGT1 (5.x) |
+| `+0x0EC`, `+0x0F0` | Half-µs timer: half-slot target and `624 - hus` | Then ack and enable bit 11 | `[static]` `r_rwip_timer_hus_set` | Partial: 5.x has HMICROSECTGT1 at `+0xEC` and CLKNTGT2/HMICROSECTGT2 at `+0xF0/+0xF4`, so the S3 pair is 4 bytes lower than timer 2 |
+| `+0x0F8` | Phase calibration | Test mode | `[static]` `bt_rw_v9.o:r_cali_phase_match_p` | none (5.x SLOTCLK) |
+| `+0x100` | Event program kick | Written last when an event is pushed: bits 3:0 = exchange-table index (asserted < 16), bit 31 = start | `[static]` `sch_prog.o:r_sch_prog_ble_push_hack` | ACTSCHCNTL (5.x: START_ACT bit 31, ENTRY_IDX 3:0). Exact |
+| `+0x120` | Advertising timing | Init `0xFFFF02D9` | `[static]` `r_lld_core_init` | ADVTIM (5.x: TX_AUXPTR_THR 31:24, RX_AUXPTR_THR 23:16, ADVINT 13:0) |
+| `+0x130`, `+0x134` | White list control and current pointer | Init `0x000C0C00` and `0xC00`: 12 entries at EM `0xC00` | `[static]` `r_lld_core_init` | WPALCNTL (5.x: count 23:16, base 13:0), WPALCURRENTPTR. The init value decodes to the 12 × 8 B list in segment `+0x20C` |
+| `+0x138`, `+0x13C` | Second list with the same init values | Init `0x000C0C00` and `0xC00` | `[static]` `r_lld_core_init` | none. From here up the S3 registers sit `+0x10` above their 5.x offsets |
+| `+0x148` | Search timeout | Init 16 | `[static]` `r_lld_core_init` | SEARCH_TIMEOUT (5.x `+0x138`, reset value 16) |
+| `+0x170`, `+0x174` | Resolving list control and current pointer | Init `0xA0C60` and `0xC60`: 10 entries at EM `0xC60` | `[static]` `r_lld_core_init` | RALCNTL (5.x `+0x160`: count 23:16, base 13:0), RALCURRENTPTR |
+| `+0x150`, `+0x15C`, `+0x160` | Wi-Fi coexistence interface | — | `[static]` `rwip.o:r_rwip_wlcoex_set` | COEXIFCNTL0, BLEMPRIO0, BLEMPRIO1 (5.x `+0x140/+0x14C/+0x150`, shift `+0x10`) |
+| `+0x178`, `+0x17C` | RPA renew timing, bit 31 set, 22-bit value | — | `[static]` `lld.o:lld_rpa_renew_start` | RAL_LOCAL_RND, RAL_PEER_RND (5.x `+0x168/+0x16C`: INIT bit 31, value 21:0) |
 | `+0x204..+0x2A0` | EM mapping registers | See [Exchange memory](#exchange-memory) | `[static]` `emi.o` | Espressif |
 | `+0x2C4`, `+0x2C8` | EM mapping enable bitmaps (entries 0–31, 32+) | — | `[static]` `emi.o:r_emi_em_base_init` | Espressif |
 | `+0x2D0`, `+0x2D4` | RX buffer handling | — | `[static]` `lld.o:r_lld_update_rxbuf` | Espressif? |
@@ -111,9 +135,9 @@ other functions.
 
 | Reg | EM offset | Size | Role | Evidence |
 | --- | --- | --- | --- | --- |
-| `+0x204` | `0x0000` | `0x148` | Frequency table (80 B), exchange-table entries (16 B each), AES plain text at `0x128`, cipher text at `0x138` | `[static]` `bt_rw_v9.o:r_rw_v9_init_em_radio_table`, `sch_prog.o:r_sch_prog_ble_push_hack`, `rwip_aes_encrypt_sync`; overlap is open, see Q4 |
+| `+0x204` | `0x0000` | `0x148` | Exchange table, 16 entries × 16 B at `0x000..0x0FF`; frequency table, 40 B at `0x100`; AES plain text at `0x128`, cipher text at `0x138`. These fill `0x148` exactly. | `[static]` `sch_prog.o:r_sch_prog_ble_push_hack` (index < 16), `bt_rw_v9.o:r_rf_em_init` (copy to offset `0x100`), `rwip_aes_encrypt_sync` |
 | `+0x208` | `0x0400` | `0x438` | 12 control structures × 90 B | `[static]` `lld_scan.o:lld_scan_sched_optimize`, `r_lld_scan_start`, `lld_con.o:r_lld_con_enc_key_load` (base `0x400`, stride 90) |
-| `+0x20C` | `0x0C00` | `0x268` | Starts with 12 × 8 B cleared at init | `[static]` `r_lld_core_init` |
+| `+0x20C` | `0x0C00` | `0x268` | White list, 12 × 8 B at `0xC00`; resolving list, 10 × 52 B at `0xC60` (fills the rest exactly) | `[static]` `r_lld_core_init` (clears the 12 × 8 B, programs `+0x130` and `+0x170`); entry sizes `[external]`: 4.2 RAL entry 52 B, 5.x WPAL entry 10 B with a 2 B SID that the S3 seems to lack |
 | `+0x210` | `0x1000` | `0xC8` | RX descriptor ring, 10 × 20 B, word 0 = next descriptor offset | `[static]` `r_lld_core_init` loop |
 | `+0x214` | `0x1400` | `0x4EC` | Unknown; scan start computes `0x1400 + 14*n` | `[static]` `r_lld_scan_start` |
 | `+0x218` | `0x1C00` | `0x21C` | Unknown | `[static]` |
@@ -129,6 +153,7 @@ and program the same registers `[hypothesis]`.
 
 | CS offset | Written value | Meaning | Evidence |
 | --- | --- | --- | --- |
+| `+2` (half-word) | `r_lld_con_rx_enc` toggles bit 8, `r_lld_con_tx_enc` toggles bit 9 | RX and TX encryption enable. 4.2 has RXCRYPT_EN 8 and TXCRYPT_EN 9, but in LINK at `+4` | `[static]` `lld_con.o`; `[external]` [BK7231N] |
 | `+12`, `+14` | `0xBED6`, `0x8E89` | Access address (sync word) low and high | `[static]` `lld_scan.o:r_lld_scan_start` |
 | `+16`, `+18` | `0x5555`, `0x55` | CRC init low 16 bits and high 8 bits | `[static]` same |
 | `+32` | event duration | Written by scan scheduling optimisation | `[static]` `lld_scan.o:lld_scan_sched_optimize` |
@@ -136,10 +161,60 @@ and program the same registers `[hypothesis]`.
 | `+60..` | IV | Loaded with the key | `[static]` same |
 | `+68..+78` | Zeroed when a key is loaded | Packet counters `[hypothesis]` | `[static]` same |
 | `+70` | Zeroed by scan start | — | `[static]` `r_lld_scan_start` |
-| `+2` (word) | Encryption enable bits toggled | — | `[static]` `lld_con.o:r_lld_con_tx_enc`, `r_lld_con_rx_enc` |
+
+The S3 fields from the sync word on sit exactly 4 bytes above the 4.2
+layout: sync word `+8` → `+12`, CRC init `+12` → `+16`, MAXEVTIME `+28`
+→ `+32`, key `+40` → `+44`, IV `+56` → `+60` `[external]` [BK7231N].
+The 5.x layout does not fit (sync word `+14`, key `+56`, IV `+72`, size
+108 B) `[external]` [BK3633]. The 4.2 CS is 92 B; the S3 CS is 90 B.
+
+Predicted S3 layout for a scan event. Fields and bits come from the
+4.2 and 5.x headers, which agree on them. Offsets are the 4.2 offset
+plus 4. All of it is `[hypothesis]` and must be confirmed against an
+oracle dump (stage C) before use.
+
+| Predicted S3 offset | Field | Bits in the public headers |
+| --- | --- | --- |
+| `+0` | CNTL | FORMAT 4:0 (event type), DNABORT 8, RXBSY_EN 9, TXBSY_EN 10 |
+| `+2` | LINK-like | LINKLBL, RXCRYPT_EN 8, TXCRYPT_EN 9 (4.2 bit positions) |
+| `+4` | THRCNTL_RATECNTL? | TXRATE 1:0, RXRATE 3:2, RXTHR 15:12 |
+| `+6..+11` | Local BD address? | 5.x holds a 6-byte LEBDADDR before the sync word. Dropping the 4.2 FCNTOFFSET (2 B) and adding these 6 B gives the +4 shift exactly |
+| `+12`, `+14` | SYNCWL, SYNCWH | Access address |
+| `+16`, `+18` | CRCINIT0, CRCINIT1 | 24-bit CRC init |
+| `+20` | FILTPOL_RALCNTL | RAL_EN 0, RAL_MODE 1, filter policy 15:8 |
+| `+22` | HOPCNTL | CH_IDX 5:0 (channel for scan and advertising), HOP_INT 12:8, FH_EN 15; 5.x adds HOP_MODE 14:13 for CSA#2 |
+| `+24` | TXRXCNTL | TXPWR 7:0, NESN 12, SN 13, LASTEMPTY 14, RXBUFF_FULL 15 |
+| `+26` | RXWINCNTL | RXWINSZ 13:0 (14:0 in 5.x), RXWIDE 15 |
+| `+28` | TXDESCPTR | TX descriptor EM pointer |
+| `+30` | WINOFFSET / MINEVTIME | — |
+| `+32` | MAXEVTIME | Matches the scan duration write above |
+| `+34..+38` | CONNINTERVAL / CHMAP0..2 | Channel map for connections |
+| `+40`, `+42` | RXMAXBUF, RXMAXTIME | — |
+| `+44` | SK / ADV_BD_ADDR / PEER_RALPTR | Matches key write |
+| `+60` | IV | Matches IV write |
+| `+68..+78` | TXCCMPKTCNT0..2, RXCCMPKTCNT0..2 | Matches the zeroed range |
+| `+80` | EVTCNT | — |
+
+### Exchange table and RX descriptors
 
 The exchange-table entry (16 B) holds the CS pointer in half-words at
 `+8` (`(0x400 + 90*i) / 2`) `[static]` `r_sch_prog_ble_push_hack`.
+This matches the 5.x entry: 16 B, CSPTR at `+8` `[external]` [BK3633].
+The 4.2 entry is 4 B and does not match `[external]` [BK7231N].
+
+5.x entry fields, to confirm on the S3 `[external]` [BK3633]:
+`+0` mode 2:0, status 5:3, ISO 6, priority 15:11; `+2..+5` raw
+timestamp (half-slot); `+6` fine timestamp; `+8` CSPTR; `+10` PRIOBW;
+`+12` PRIOLVL; `+14` PTI and channel.
+
+RX descriptors are 20 B on the S3, 12 B in 4.2 and 28 B in 5.x
+`[external]`. Both headers agree on the first four half-words:
+`+0` RXCNTL (next pointer 14:0 or 13:0, RXDONE 15), `+2` RXSTAT (sync error bit 0,
+length error bit 2, CRC error bit 3; other bits differ), `+4` RXPHADV (PDU type 3:0,
+TxAdd 6, RxAdd 7, length 15:8), `+6` RXCHASS (RSSI 7:0, channel index
+13:8). The S3 data-pointer position is not known; 4.2 has it at `+8`,
+5.x at `+20`. The S3 RX ring uses word 0 as the next link, which fits
+RXCNTL `[static]`.
 
 ## Power-on
 
@@ -174,10 +249,10 @@ keep the modem powered and never sleep `[hypothesis]`.
 | BT parts of libphy | `bt_tx_gain_init`, `bt_tx_pwctrl_init`, `bt_txdc_cal`, `bt_txiq_cal`, `bt_chan_pwr_interp`, `bt_txpwr_freq`, `phy_bt_power_track`, `ant_btrx_cfg`, `ant_bttx_cfg`, `btbb_wifi_bb_cfg2` | `[static]` `nm libphy.a` |
 | libbtbb (33 functions) | RX/TX path setup (`bt_bb_v2_rx_set`, `bt_bb_v2_tx_set`), gain and AGC targets, detection and restart thresholds, correlator (`bt_bb_corr_set`), DPO, filter select, channel power measurement, TX CCA, coexistence PTI | `[static]` `nm`, `mmio_scan.py` |
 | Channel tuning | `bt_set_chn(ch)` sets bit 25 of `0x6000E0C4` then calls `set_chan_freq_sw_start` (libphy) | `[static]` `libbtbb:bt_set_chn` |
-| Frequency table | 80 bytes written to EM offset 0: bytes 0–39 = 0, 2, … 78 (MHz above 2402, by RF channel); bytes 40–79 = 1, 3, … 77 (odd offsets, likely RX LO with 1 MHz IF `[hypothesis]`). Arithmetic, not calibration data. | `[static]` `bt_rw_v9.o:r_rw_v9_init_em_radio_table` |
-| Channel index to RF channel | The table is linear in RF channel, so the core or radio interface must map BLE channel index (37 → 2402, 38 → 2426, 39 → 2480) to RF index. Not located. | `[hypothesis]`, Q5 |
+| Frequency table | 40 bytes at EM offset `0x100`: 0, 2, … 78 (MHz above 2402, by RF channel). Arithmetic, not calibration data. `r_rw_v9_init_em_radio_table` would write an 80-byte variant at EM offset 0, but it sits in modules-table slot `0x1BC`, no library code loads that slot, and the ROM has no direct caller, so it appears unused. | `[static]` `bt_rw_v9.o:r_rf_em_init` (called from `r_rw_rf_init` via modules slot `0x1E4`) |
+| Channel index to RF channel | The table is linear in RF channel, so BLE channel index (37 → 2402, 38 → 2426, 39 → 2480) must be mapped to RF index somewhere. Both public headers have a HOP_REMAP_DSB bit in RWBLECNTL (bit 12 in 5.x, 16 in 4.2); the S3 init value leaves both clear. The name may refer to channel-map remapping in the hop algorithm rather than index-to-RF mapping, so this is not settled. | `[external]` [BK3633], [BK7231N]; reading `[hypothesis]`, Q5 |
 | 40 channels, 2 MHz spacing | Matches table above | `[static]` |
-| Whitening | No software whitening or CRC routine exists in the library or ROM symbol lists. | `[static]` symbol search |
+| Whitening | No software whitening or CRC routine exists in the library or ROM symbol lists. The public headers have WHIT_DSB and CRC_DSB in RWBLECNTL (bits 14 and 13 in 5.x, 18 and 17 in 4.2), clear by default. | `[static]` symbol search; `[external]` [BK3633], [BK7231N] |
 | TX power | 16 levels, −24 to +20 dBm in 3 dB steps (`ESP_PWR_LVL_N24..P20`). Per-activity level is converted to a CS power index (`r_rf_txpwr_cs_get_hack`) via tables `cs_rf_pwr_tbl_chip` (12 B) and `cs_bt_pwr_tbl_idx2dbm_chip` (16 B) in `rf_txpwr.o`. Tables flagged, not copied. | `[header]` `esp_bt.h`; `[static]` `nm -S rf_txpwr.o` |
 | TX power apply | Candidates by name only: `bt_bb_get_tx_pwr_table`, `bt_bb_tx_pwr_table_get`. `bt_get_channel_pwr_set` touches `0x60011004` and `0x6000E0C4`, role unknown. | `[hypothesis]` from names; addresses `[static]` |
 | Coexistence | PTI priorities written into Wi-Fi MAC coex registers `0x60035084`, `0x60035098`, `0x6003509C`, timers at `0x600350A8/B0/0x60035100`; core-side coex interface at `+0x150/+0x15C/+0x160` and status at `+0x048` and `+0x530` (`0x60031530`, read by `coex_pti_v2` and `coex_pti_print`) | `[static]` `libbtbb:coex_pti_v2`, `rwip.o:r_rwip_wlcoex_set` |
@@ -188,15 +263,15 @@ keep the modem powered and never sleep `[hypothesis]`.
 | Function | Side | Evidence |
 | --- | --- | --- |
 | T_IFS turnaround (150 µs) | Hardware `[hypothesis]`. Radio power-up (`+0x80..+0x8C`) and path delays (`+0x90..+0x9C`) are programmed once; no software path runs between RX end and TX start. | `[static]` `r_rf_rw_v9_le_init`; no per-packet ISR before response |
-| CRC generation and check | Hardware. Software writes CRC init (`0x555555`) into the CS. | `[static]` `r_lld_scan_start` |
-| Whitening | Hardware. No software routine. | `[static]` absence |
+| CRC generation and check | Hardware. Software writes CRC init (`0x555555`) into the CS. | `[static]` `r_lld_scan_start`; `[external]` CRC_DSB bit in RWBLECNTL |
+| Whitening | Hardware. No software routine. | `[static]` absence; `[external]` WHIT_DSB bit in RWBLECNTL |
 | Access address match | Hardware correlator. Software writes `0x8E89BED6` into CS `+12/+14`; `libbtbb:bt_bb_corr_set` tunes the correlator. | `[static]` |
 | Advertising event timing | Hardware executes each event from the ET entry and CS; software (`sch_arb`, `lld_adv`) programs the next event before its start time, bounded by the prefetch time at `+0xE0`. | `[static]` `sch_prog.o`, `r_lld_core_init` |
 | Connection event scheduling | Same model: software arbitration (`sch_arb`, `sch_plan`) on the half-slot clock, hardware runs anchor timing and packet exchange inside an event. | `[static]` names; `[hypothesis]` for inside-event behaviour |
 | AES-128 block | Hardware block at `+0xB0..+0xC4`, operand in EM. Used for key derivation and `ah()`. | `[static]` `rwip_aes_encrypt_sync` |
-| AES-CCM per packet | Hardware `[hypothesis]`: software loads session key, IV and zeroes counters in the CS and toggles enable bits. No software CCM was found on the link-layer path. Callers of `aes_ccm.o` were not traced. | `[static]` `lld_con.o:r_lld_con_enc_key_load`, `r_lld_con_tx_enc` |
-| Address resolution | Unknown. `lld_priv_rpa_res` and `lld_wl_rpa_res` use `memcmp` and a resolving list; the RPA renew timer is at `+0x178/+0x17C`. | `[static]`; Q6 |
-| Whitelist filtering | Unknown, `lld_wl_search` is a software search over a list | `[static]` |
+| AES-CCM per packet | Hardware `[hypothesis]`: software loads session key, IV and zeroes counters in the CS and toggles enable bits. The public CS has CCM packet counters and crypt enable bits, and RWBLECNTL has CRYPT_DSB `[external]`. No software CCM was found on the link-layer path. Callers of `aes_ccm.o` were not traced. | `[static]` `lld_con.o:r_lld_con_enc_key_load`, `r_lld_con_tx_enc` |
+| Address resolution | Hardware likely `[hypothesis]`: a 10-entry resolving list in EM (`0xC60`, 52 B entries, the 4.2 RAL size) is programmed into RALCNTL-like `+0x170`, with RPA renew random values at `+0x178/+0x17C`. Software still keeps a copy (`lld_priv_rpa_res`, `lld_wl_rpa_res` use `memcmp`). | `[static]` `r_lld_core_init`, `lld_rpa_renew_start`; `[external]` [BK3633], [BK7231N]; Q6 |
+| Whitelist filtering | Hardware likely `[hypothesis]`: a 12-entry list at EM `0xC00` is programmed into WPALCNTL-like `+0x130`. `lld_wl_search` maintains the list in software. | `[static]`; `[external]` [BK3633] |
 | Duplicate filtering, reports | Software (`llm_scan`, `lld_scan_process_pkt_rx_*`) | `[static]` |
 
 ## Interrupts
@@ -225,7 +300,7 @@ resolving each literal pool to its table symbol.
 | 5 | `r_sch_prog_end_isr` | Event end | ISR: next event must be pushed before prefetch |
 | 6 | `r_sch_prog_skip_isr` | Event skipped | ISR |
 | 7 | `r_rwip_crypt_isr_handler` | AES done | Tick (can poll `+0xB0`) |
-| 8 | reads `+0x060`, calls ip-table slot 3, dumps diagnostics (`+0x50/+0x54`, `0x6001106C..0x60011080`) | Error interrupt | Tick (log), but the event is lost |
+| 8 | Acks `0x100`, reads `+0x060`, calls `r_rwble_isr_hw_fixed` (ip-table slot `0x90C`, library only). That treats error types `0x20000` and `0x400001` as recoverable and returns 0; any other value sets an error state and returns −1, and the ISR then dumps diagnostics (`+0x50/+0x54`, `0x6001106C..0x60011080`) | Error interrupt | Tick (log), but the event is lost |
 | 9 | `r_rwip_timer_10ms_handler` | 10 ms timer | Tick |
 | 10 | `r_rwip_timer_hs_handler` | Half-slot timer target | ISR (scheduler arbitration) |
 | 11 | `r_rwip_timer_hus_handler_hack` | Half-µs timer target | ISR |
@@ -237,6 +312,24 @@ resolving each literal pool to its table symbol.
 
 Init enables bits 1, 2, 5, 6, 8, 18 (`0x40166`), plus 21, 22 when a flag
 is set `[static]` `r_lld_core_init`.
+
+The ROM `r_rwble_isr` has the same error flow without the
+`r_rwble_isr_hw_fixed` call `[static]`. In the error path, ERRORTYPESTAT
+bit 21 adds a read of `+0x2CC` (14 bits) and a dump of the EM mapping
+registers (`r_emi_em_base_reg_show`, `r_emi_base_reg_lut_show`), so it
+probably reports an EM access outside a mapped segment. Bit 22 adds a
+read of `+0x2DC` `[static]` `r_rwble_isr_hack`. Public names for these
+ERRORTYPESTAT bits: 5.x bit 17 RAL_UNDERRUN, bit 21 FIFOINTOVF, bit 22
+DFCNTL_EMACC_ERROR; 4.2 bit 0 TXCRYPT_ERROR, bit 17 CONCEVTIRQ_ERROR
+`[external]` [BK3633], [BK7231N]. The S3 meanings are not confirmed.
+
+The status bit order matches neither public header `[external]`. 4.2
+uses one INTSTAT with CSCNT 0, RX 1, SLP 2, EVENT 3, CRYPT 4, ERROR 5,
+GROSSTGTIM 6, FINETGTIM 7, EVENTAPFA 8, SW 9. 5.x splits status into
+INTSTAT0 (error), INTSTAT1 (CLKN, SLP, CRYPT, SW, FINETGT, two timestamp
+targets) and ACTFIFOSTAT (START, END, SKIP, TX, RX). The S3 has the 4.2
+register positions and the 5.x event set (TX, RX, end, skip, two timer
+targets) in one register, in its own order.
 
 Scheduler fit `[header]` `targets/s3/scheduler.c`, `targets/s3/README.md`:
 the native scheduler is cooperative with millisecond resolution, input
@@ -281,34 +374,71 @@ be written from scratch. Only the hardware behaviour can be reused.
 | Four radio power-up and four TX/RX timing registers, one set per PHY rate | `[static]` `r_rf_rw_v9_le_init` |
 | Diagnostic port select/read pair at `+0x50/+0x54` | `[static]` |
 
-Not done yet: an offset-by-offset comparison with public RivieraWaves
-register headers (`reg_blecore.h`, `reg_ipcore.h`, `reg_em_ble_cs.h`,
-`reg_em_et.h` from vendor SDKs such as Dialog DA1458x). The 2025 public
-research on undocumented ESP32 HCI commands was not read either.
+### Comparison with public headers
 
-Verdict so far: the software stack is RivieraWaves BLE 5.x, by names and
-structure `[static]`. The hardware access patterns fit a RivieraWaves
-core, but no offset has been checked against a public header. Four
-per-PHY radio timing sets suggest a BLE 5.x generation core rather than
-the BLE 4.x DA1458x one `[hypothesis]`. The EM mapper and the registers
-above `+0x200` are Espressif additions `[static]`. Fingerprints to check:
+Each fingerprint was compared with the 5.x header [BK3633] and the 4.x
+headers [BK7231N] and [DA14580]. All rows are `[external]` against the
+`[static]` S3 facts above.
 
-1. `SLOTCLK` at `+0x1C` with sample bit 31; `FINETIMECNT` at `+0x20`.
-2. `AESCNTL` at `+0xB0`, keys `+0xB4..+0xC0`, `AESPTR` `+0xC4`.
-3. `DIAGCNTL/DIAGSTAT` at `+0x50/+0x54`; `ERRORTYPESTAT` at `+0x60`.
-4. `RADIOPWRUPDN0..3` at `+0x80`, `RADIOTXRXTIM0..3` at `+0x90`.
-5. `TIMGENCNTL` at `+0xE0` with fields 8:0 and 25:16.
-6. Interrupt bit order (table above) against `INTSTAT`.
-7. CS: size 90 B, sync word at `+12`, CRC init at `+16`, key at `+44`.
-8. ET entry: 16 B, CS pointer at `+8` in half-words.
+| # | S3 fingerprint | 5.x | 4.x | Result |
+| --- | --- | --- | --- | --- |
+| 1 | Clock at `+0x1C` (sample bit 31, count 27:0), fine counter `+0x20` | SLOTCLK `+0xF8`, FINETIMECNT `+0xFC`, same fields | BASETIMECNT `+0x1C` (sample bit 31, count 26:0), FINETIMECNT `+0x20` | 4.x position, 5.x field width |
+| 2 | AESCNTL `+0xB0`, keys `+0xB4..+0xC0`, AESPTR `+0xC4` | Same offsets, start bit 0 | 4.2 `+0xE0..+0xF4`; DA14580 `+0xC0` | 5.x |
+| 3 | DIAGCNTL/DIAGSTAT `+0x50/+0x54`, ERRORTYPESTAT `+0x60` | Same | Same | Both |
+| 4 | RADIOPWRUPDN0..3 `+0x80`, RADIOTXRXTIM0..3 `+0x90` | Same offsets; SYNC_POSITION in PWRUPDN 31:24 | Same offsets in 4.2, SYNC_POSITION in TXRXTIM 31:24; DA14580 has one set | Offsets both; field placement 4.2 |
+| 5 | TIMGENCNTL `+0xE0`, fields 8:0 and 25:16 | Same offset and fields | 4.2 `+0x110`, same fields | 5.x |
+| 5a | Timers `+0xE4`, `+0xE8`, `+0xEC/+0xF0` | FINETIMTGT `+0xE4`, CLKNTGT1 `+0xE8`; second target pair at `+0xF0/+0xF4` | GROSSTIMTGT/FINETIMTGT `+0x114/+0x118` | 5.x for `+0xE4`, `+0xE8`; pair shifted by 4 |
+| 5b | Event kick `+0x100`: bit 31 start, 3:0 ET index | ACTSCHCNTL, same bits | No match (RFTESTCNTL) | 5.x, exact |
+| 6 | INTCNTL `+0x0C`, INTSTAT `+0x10`, INTACK `+0x18`, one register; bit order (see [Interrupts](#interrupts)) | INTCNTL0/INTSTAT0/INTACK0 at `+0x0C/+0x10/+0x14` plus INTSTAT1 and ACTFIFOSTAT | INTCNTL/INTSTAT/INTRAWSTAT/INTACK at `+0x0C/+0x10/+0x14/+0x18` | 4.2 positions; bit order matches neither |
+| 7 | CS 90 B; sync word `+12`, CRC init `+16`, key `+44`, IV `+60` | 108 B; `+14`, `+18`, `+56`, `+72` | 4.2: 92 B; `+8`, `+12`, `+40`, `+56` | 4.2 layout + 4 bytes |
+| 8 | ET entry 16 B, CS pointer at `+8` in half-words | 16 B, CSPTR `+8` | 4 B | 5.x |
+| 9 | List block `+0x120..+0x17C`: init values for a 12-entry list at `0xC00` and a 10-entry list at `0xC60`, RPA random values | ADVTIM, WPALCNTL at the same offsets; COEXIFCNTL0, BLEMPRIO, SEARCH_TIMEOUT, RALCNTL, RAL_*_RND `+0x10` lower | ISO, coexistence and RAL registers elsewhere | 5.x, shifted by `+0x10` above `+0x138` |
 
-If 1–5 match, the public header becomes the main register reference.
+Other offsets that match both headers: RADIOCNTL0..3 at `+0x70`,
+FINECNTCORR and CLKNCNTCORR at `+0x40/+0x44`, VERSION at `+0x04`.
+RFTESTCNTL at `+0xD0` matches 5.x only.
+
+The list block matches 5.x by field and init value: ADVTIM, WPALCNTL and
+WPALCURRENTPTR at the 5.x offsets `+0x120..+0x134`; then, after two
+extra S3 registers at `+0x138/+0x13C`, SEARCH_TIMEOUT, COEXIFCNTL0,
+BLEMPRIO0/1, RALCNTL, RALCURRENTPTR and RAL_LOCAL_RND/RAL_PEER_RND all
+sit `+0x10` above their 5.x offsets. The decoded init values point at
+the white list and resolving list in EM segment `+0x20C`. The mapping is
+`[hypothesis]` built on `[external]` offsets and `[static]` values.
+
+Offsets that match neither: `+0x048`, `+0x0F8`, `+0x138/+0x13C` and
+everything from `+0x200` (EM mapper and other Espressif registers).
+`+0x024` fits 4.2 only if BDADDRL/BDADDRU were removed.
+
+[OER-315] holds no S3 register facts. It treats the producer of the
+Espressif BLE hardware IP as unknown.
+
+### Verdict
+
+The core is RivieraWaves `[external]`. Its generation sits between the
+public 4.2 and 5.x headers, which fits the `bt_rw_v9` naming in the
+library `[hypothesis]`:
+
+- Register positions from `+0x00` to `+0x9C` follow 4.2. Fields are
+  mixed: RWBLECNTL init bits fit 5.x, RADIOTXRXTIM fits 4.2.
+- AES, timer generator, timer targets and the event kick from `+0xB0`
+  to `+0x100` follow the 5.x layout.
+- The control structure is the 4.2 layout shifted by 4 bytes. The
+  exchange table is the 5.x layout.
+- The list, coexistence and RAL block from `+0x120` follows 5.x, with
+  two extra registers that shift the rest up by `+0x10`.
+- The interrupt bit order and everything from `+0x200` are Espressif's
+  own.
+
+No public header is an exact map. Both headers are a strong field
+reference for the matching registers, and every use of a header field
+on the S3 needs an oracle confirmation first.
 
 ## Staged plan
 
 | Stage | Hardware pieces | Unknowns |
 | --- | --- | --- |
-| 1. Passive scan, RX only, channels 37/38/39 | Modem power and clocks (steps 0–4), PHY init and calibration (shared with Wi-Fi work), BT baseband RX setup (`libbtbb` RX path equivalents), EM mapping with segments 0–3, frequency table, one CS (sync word, CRC init, channel, RX window), ET entry and kick (`+0x100`), RX descriptor ring, interrupts on source 8 bits 2, 5, 6 at level 3 | Exact ET entry format; CS field for channel and RX window; how channel index maps to RF; which baseband/AGC writes are needed for RX sensitivity; whether `bt_set_chn` is needed with the core driving the radio |
+| 1. Passive scan, RX only, channels 37/38/39 | Modem power and clocks (steps 0–4), PHY init and calibration (shared with Wi-Fi work), BT baseband RX setup (`libbtbb` RX path equivalents), EM mapping with segments 0–3, frequency table, one CS (sync word, CRC init, channel, RX window), ET entry and kick (`+0x100`), RX descriptor ring, interrupts on source 8 bits 2, 5, 6 at level 3 | Confirm the predicted CS fields (FORMAT value for passive scan, CH_IDX, RXWINSZ) and the 5.x ET entry fields; which baseband/AGC writes are needed for RX sensitivity; whether `bt_set_chn` is needed with the core driving the radio |
 | 2. Advertising (planned, no TX now) | TX power index in CS, TX descriptors and buffers in EM, advertising channel map, TX interrupt bit 1 | TX descriptor format; TX power table meaning; regulatory checks |
 | 3. Peripheral connections | Connection CS (access address, CRC init, channel map, hop, CSA#2), anchor timing, half-slot and half-µs timers (bits 10, 11), event-end handling within prefetch, sleep clock if sleeping | Window widening and drift handling registers; CSA#2 in hardware or software; ack/flow bits in descriptors |
 | 4. Encryption and pairing | AES block (`+0xB0`), CS key/IV/counters, encryption enable bits, P-256 in software (ROM `ecc` excluded) | Exact CCM enable bits and counter layout; MIC failure reporting |
@@ -329,7 +459,7 @@ Stage N: native boot before any radio init.
 | `0x600C0028`, `0x600C002C` | N, A | Sleep clock source and divider 40 |
 | `0x60031000..0x60031383` (225 words) | A, B, C | Register roles above; init values from `r_lld_core_init` and `r_rf_rw_v9_le_init` |
 | `0x60031204..0x600312A0`, `0x600312C4`, `0x600312C8` | A, C | Mapping format; offsets 0, 0x400, 0xC00, 0x1000 … |
-| EM via each mapping (segments 0–3 at least) | B, C | Frequency table at offset 0 vs ET overlap (Q4); CS layout; RX descriptor ring and received PDUs |
+| EM via each mapping (segments 0–3 at least) | B, C | ET at `0x000`, frequency table at `0x100`; predicted CS layout; RX descriptor fields and received PDUs |
 | `0x60011000..0x600110DF`, `0x60011800..0x600118B3` | A, B, C | Baseband RX state, AGC settings, interrupt mask |
 | `0x6001C000..0x6001C1FF` | B, C | Shared AGC block settings used by BLE |
 | `0x60042000..0x6004200F` | A, B | Low-power block; bit 7 state |
@@ -359,12 +489,15 @@ untested.
 
 | Rank | Question | Why it matters |
 | --- | --- | --- |
-| Q1 | Does a public BLE 5.x RivieraWaves header match the fingerprints above? | Decides whether we have register documentation |
-| Q2 | ET entry and CS field layouts for a scan event (channel, window, RX descriptor link) | Needed for milestone 1 |
+| Q1 | Answered in part: the core is RivieraWaves between 4.2 and 5.x and the public headers match by block (see [Verdict](#verdict)). Open: which bits of RWBLECNTL and RADIOTXRXTIM follow which generation on the S3. | Decides how far the headers can be trusted |
+| Q2 | Confirm the predicted CS layout (4.2 + 4 bytes), the unknown bytes `+4..+11`, the FORMAT code for passive scan and the RX descriptor data-pointer offset | Needed for milestone 1 |
 | Q3 | Minimal baseband/AGC/PHY writes for BLE RX after shared PHY init | RX sensitivity; overlaps Wi-Fi PHY work |
-| Q4 | Frequency table and ET entries are both written at EM offset 0. Is EM offset 0 remapped (`r_emi_overwrite_em_mapping_by_offset`) during radio init, or does the ET start elsewhere? | EM layout correctness |
-| Q5 | Where is BLE channel index mapped to RF channel? | Channel selection |
-| Q6 | Is address resolution hardware (resolving list in EM) or software? | Privacy support, stage 3 |
-| Q7 | Meaning of status bits 21, 22, the error handler in ip-table slot 3, and the Espressif registers `+0x2CC..+0x2DC`, `+0x38C` | ISR correctness |
+| Q5 | Where BLE channel index becomes RF index: in hardware (HOP_REMAP_DSB meaning and position) or in software before CH_IDX is written | Channel selection |
+| Q6 | Confirm that the core resolves addresses from the list at `+0x170` and filters with the list at `+0x130`; what the second list at `+0x138/+0x13C` is | Privacy and filtering, stage 3 |
+| Q7 | Meaning of status bits 21 and 22 and of ERRORTYPESTAT bits 17, 21, 22 on the S3; what `+0x2CC`, `+0x2DC`, `+0x2D8` and `+0x38C` hold | ISR correctness |
 | Q8 | What `0x60042000` does and whether the core runs without it configured | Power-on order |
-| Q9 | TX power index format in the CS | Stage 2 |
+| Q9 | TX power index format in the CS (TXPWR 7:0 of TXRXCNTL in the headers) | Stage 2 |
+
+Q4 is resolved: EM segment 0 holds the exchange table at `0x000`, the
+frequency table at `0x100` and the AES operands at `0x128/0x138`. The
+80-byte table writer at offset 0 is not called `[static]`.
