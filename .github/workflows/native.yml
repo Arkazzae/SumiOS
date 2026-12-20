@@ -36,6 +36,9 @@ jobs:
           make test-s3
           make test-s3-apps
           python3 -BS targets/s3/boot/bundle.py --check
+          python3 -BS targets/s3/boot/bundle.py --factory --check
+          python3 -BS tools/release/installer.py --check
+          python3 -IBS build/s3/sumios-s3-install.pyz check
           if build/host/check_update build/s3/update/fixture.update; then
             echo "Production verifier accepted a test key" >&2
             exit 1

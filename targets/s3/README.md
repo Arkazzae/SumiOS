@@ -11,9 +11,10 @@ QEMU disk. It can also check an existing release update. The temporary
 USB builds keep changes in RAM until reset.
 
 The cold boot images have only been exercised in [QEMU](boot/README.md).
-They use fixed offsets. First installation and migration from the ESP-IDF
-firmware are still out of scope. Keep these images out of release updates.
-No build or emulator test opens a physical port.
+The experimental [USB installer](install.md) replaces the entire flash,
+saves a private backup and can import settings. Tests use a ROM model and
+disposable QEMU disks. Keep these images out of release updates. Builds
+and emulator tests never connect to a physical board.
 
 ## Build and preview
 
@@ -38,6 +39,7 @@ python3 targets/s3/run.py
 | `make s3` | RAM diagnostic `ram.bin`, interactive `demo.bin`, cold boot `cardputer/{loader,primary,rescue}.bin` and PNG previews | None |
 | `make s3-apps` | RAM images, `cardputer/with-apps/` and `boot/apps/apps.bin` with pinned applications executed from flash | Xtensa objdump from the same toolchain, host ASan and UBSan |
 | `make s3-bundle` | Package build and [native development archive](boot/README.md#development-archive) in `sumios-s3-qemu.zip` | The standalone compiler distribution with its licence notices |
+| `make s3-factory` | Package build, `sumios-s3-factory.zip` and [portable installer](install.md) `sumios-s3-install.pyz` | Same as `make s3-bundle` |
 | `make test-s3` | Board startup, scheduled input and drawing, persistent edits across reboots, 12 diagnostic frames and fallback tests | Espressif QEMU with its ESP32-S3 ROM |
 | `make test-s3-apps` | Those tests plus package execution, signed A/B updates, rollback and boot of the development archive | Bundle prerequisites, QEMU and the openssl command |
 
@@ -65,7 +67,8 @@ for memory layout, allowed ROM commands, telemetry and reset on error.
 
 ## Temporary run
 
-Install pyserial for this step only. Close serial monitors and use a board
+Python 3 on macOS and Linux uses the [native serial driver](../../tools/s3_tty.py).
+Windows requires pyserial. Close serial monitors and use a board
 that already boots SumiOS from slot A.
 Replace PORT with the USB serial device. Set the expected version and count
 to match the installation. These checks happen after reset.
@@ -345,7 +348,7 @@ The [flash driver](flash.c) limits ROM operations to 0x10000–0x1ffff on the
 native layout. It pauses and restores both caches around each operation.
 This range coincides with the release settings partition. A foreign volume
 such as existing NVS disables writes. Conversion is [offline](#convert-a-settings-backup).
-There is no in-place migration or device installer.
+The [USB installer](install.md) can convert a verified backup before its first erase.
 
 The first 4 KiB sector holds the format signature. A blank volume stays
 untouched until the first save. Five 12 KiB banks follow. Each snapshot
@@ -375,7 +378,6 @@ the release `settings` partition. Run these commands from the repository root,
 substituting paths in your private directory.
 
 ```sh
-make build/host/settings_image
 python3 -BS tools/s3_settings.py /path/to/old.bin /path/to/new.bin
 ```
 
@@ -393,8 +395,9 @@ launchable packages with saved data. Including `--app qr` may copy passwords.
 App values are opaque, and an older app's format may differ. Missing selections,
 invalid QR keys or values that exceed the space in one bank fail the conversion.
 
-The [writer](../../tools/settings_image.c) runs the firmware store on a blank
-in-memory NOR model, commits once, remounts and compares every selected value.
+The portable writer encodes the first native snapshot using only Python.
+Tests compare its entire output with the [firmware writer](../../tools/settings_image.c),
+which commits on a blank NOR model, remounts and checks every value.
 The output is a new, owner-only, **unencrypted** native settings image. Existing
 files are never overwritten. Neither program connects to a device. Keep the
 original backup for the release firmware. Do not write a native volume to a

@@ -14,7 +14,7 @@ import zlib
 
 TOOLS = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(TOOLS))
-from s3_serial import claim
+from s3_serial import claim, open_line
 
 HEAD = struct.Struct("<4sBIH")
 CRC = struct.Struct("<I")
@@ -157,17 +157,12 @@ def main():
     app = sub.add_parser("app", help="install a package pinned by this firmware")
     app.add_argument("source", type=Path)
     args = parser.parse_args()
-    import serial
-    with claim(args.port):
-        line = serial.Serial(baudrate=115200, timeout=0.1, write_timeout=5)
-        line.port = args.port
-        line.dtr = line.rts = False
-        with line:
-            line.reset_input_buffer()
-            if args.action == "get":
-                n = download(line, args.remote, args.output)
-            else:
-                n = upload(line, args.source, getattr(args, "remote", None))
+    with claim(args.port), open_line(args.port, write_timeout=5) as line:
+        line.reset_input_buffer()
+        if args.action == "get":
+            n = download(line, args.remote, args.output)
+        else:
+            n = upload(line, args.source, getattr(args, "remote", None))
     print(f"Verified {n} bytes")
 
 

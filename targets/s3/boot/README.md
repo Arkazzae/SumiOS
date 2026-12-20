@@ -67,6 +67,11 @@ SHA-256 checksums. The native loader has a dedicated rescue slot and
 the app partition includes cache tags. Keep this unsigned test disk out
 of the web installer, release assets and OTA channels.
 
+The [factory build](../install.md) uses the same board binaries and
+adds the partition table for ROM backup and restore. Its image, installer
+and checksums are generated separately. The installer refuses this QEMU
+archive.
+
 `make test-s3-apps` also builds the archive and [tests](../tests/test_bundle.py)
 its exact contents. Tests boot the extracted disk, reject test firmware
 and try mismatched packages. With the build tree still present and the

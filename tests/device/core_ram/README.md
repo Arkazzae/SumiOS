@@ -10,7 +10,7 @@ python3 -BS tests/device/core_ram/run.py
 make test-s3
 ```
 
-For a physical measurement, close the serial monitor, install pyserial and
+For a physical measurement, close the serial monitor, install pyserial on Windows and
 run `python3 tests/device/core_ram/run.py PORT` with the USB Serial/JTAG port
 of a Cardputer ADV running SumiOS in slot A. The optional `--expect-version`
 and `--expect-apps` check the installed version and count after reset.

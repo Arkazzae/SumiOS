@@ -9,12 +9,12 @@ from pathlib import Path
 import stat
 import struct
 import subprocess
-import sys
 import zlib
 
+from flash_layout import native_apps
+
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / "targets/s3/boot/catalog"))
-from bind import NAMES
+NAMES = tuple(native_apps())
 
 VOLUME, PAGE, ENTRY = 65536, 4096, 32
 U8, STRING, BLOB, CHUNK, INDEX = 1, 0x21, 0x41, 0x42, 0x48
@@ -153,22 +153,58 @@ def selected(raw, apps):
             yield ident, key, value
 
 
-def convert(raw, apps=(), helper=HELPER):
-    records = bytearray(b"S3K1")
-    for ident, key, value in selected(raw, apps):
-        records.extend(struct.pack("<16s16sH", ident, key, len(value)))
-        records.extend(value)
-    if len(records) == 4:
+def row(ident, key, value):
+    return struct.pack("<16s16sH", ident, key, len(value)) + value
+
+
+def snapshot(records):
+    """Encode the first native commit, leaving the other four banks erased."""
+    if not records:
         raise ValueError("No matching settings")
-    if not helper.is_file():
-        raise ValueError("Build the writer with make build/host/settings_image")
-    result = subprocess.run([helper], input=records, stdout=subprocess.PIPE)
-    if result.returncode or len(result.stdout) != VOLUME:
-        raise ValueError("Native store rejected the records. Check capacity and QR keys.")
-    return result.stdout
+    fixed = [b""] * 19
+    qr = [b"c" + bytes([letter]) for letter in range(ord("a"), ord("q"))] + [b"place"]
+    named = {}
+    for ident, key, value in records:
+        if (not 0 < len(ident) < 16 or not 0 < len(key) < 16
+                or b"\0" in ident + key or not 0 < len(value) <= 1024):
+            raise ValueError("Invalid native settings record")
+        if ident == b"qr":
+            if key not in qr or len(value) > 571 or fixed[2 + qr.index(key)]:
+                raise ValueError("Invalid or repeated QR value")
+            fixed[2 + qr.index(key)] = value
+        elif (ident, key) in named:
+            raise ValueError("Duplicate native settings key")
+        else:
+            named[ident, key] = value
+    payload = struct.pack("<19H", *map(len, fixed)) + b"".join(fixed)
+    payload += b"".join(row(*key, named[key]) for key in sorted(named))
+    # Reserve Notes, Timer and absent system preferences, as in store.c.
+    reserve = 512 + 4
+    for key, size in ((b"display", 7), (b"home", 6)):
+        if (b"!system", key) not in named:
+            reserve += 34 + size
+    size = 16 + len(payload)
+    if size + reserve > 3 * PAGE:
+        raise ValueError("Selected records exceed the native settings bank capacity")
+    header = struct.pack("<4sII", b"SKV2" if named else b"SKV1", 1, size)
+    data = header + struct.pack("<I", zlib.crc32(header + payload)) + payload + bytes(-size % 4)
+    return (b"SumiOS S3 KV 01\0".ljust(PAGE, b"\xff") + data).ljust(VOLUME, b"\xff")
 
 
-def migrate(source, target, apps, helper=HELPER):
+def convert(raw, apps=(), helper=None):
+    records = list(selected(raw, apps))
+    data = snapshot(records)
+    if helper is not None:
+        # Host and emulator tests compare every byte against the actual C
+        # writer after it has mounted and read back its own output.
+        stream = b"S3K1" + b"".join(row(*record) for record in records)
+        result = subprocess.run([helper], input=stream, stdout=subprocess.PIPE)
+        if result.returncode or result.stdout != data:
+            raise ValueError("Native store and portable settings writer disagree")
+    return data
+
+
+def migrate(source, target, apps, helper=None):
     info = source.stat()
     if not stat.S_ISREG(info.st_mode) or info.st_size != VOLUME:
         raise ValueError("Expected a 64 KiB regular file")

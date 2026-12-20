@@ -15,8 +15,6 @@ import sys
 import time
 from pathlib import Path
 
-import serial
-
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
 from device import OTADATA, ROOT, SLOT_B, build, claim, flash, log_until, partition, restart, \
@@ -177,7 +175,7 @@ def main():
     else:
         try:
             test(dev)
-        except (serial.SerialException, OSError) as why:
+        except OSError as why:
             result(False, "port", f"the device went away: {why}")
     dev.line.close()
     (BUILD / "log.txt").write_text(dev.text)

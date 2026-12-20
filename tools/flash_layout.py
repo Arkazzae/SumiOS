@@ -1,6 +1,8 @@
 """The Cardputer's 8 MiB flash layout, shared by builds and offline boot tests."""
 import hashlib
+import re
 import struct
+import zipimport
 from pathlib import Path
 from typing import NamedTuple
 
@@ -18,10 +20,29 @@ class Partition(NamedTuple):
     subtype: int
 
 
+CATALOG = "targets/s3/boot/catalog/apps.inc"
+
+
+def source(name, root=ROOT):
+    """Read the same layout inputs from a checkout or the standalone installer."""
+    if root == ROOT and isinstance(__loader__, zipimport.zipimporter):
+        return __loader__.get_data(name).decode("utf-8")
+    return (root / name).read_text()
+
+
+def native_apps():
+    yield "qr"
+    for line in source(CATALOG).splitlines():
+        match = re.fullmatch(r"S3_PACKAGE\(([a-z]+), ([A-Z]+)\)", line)
+        if not match or match[1].upper() != match[2]:
+            raise ValueError(f"Bad native package declaration: {line!r}")
+        yield match[1]
+
+
 def partitions(root=ROOT):
     result = {}
     end = TABLE + SECTOR
-    for line in (root / "partitions.csv").read_text().splitlines():
+    for line in source("partitions.csv", root).splitlines():
         line = line.partition("#")[0].strip()
         if not line:
             continue

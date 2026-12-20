@@ -28,7 +28,7 @@ done
 "$python" -B tests/test_rom.py
 "$python" -B tests/test_run.py
 
-# Interactive Cardputer build. No installer or device I/O.
+# Interactive Cardputer build. Packaging and device I/O are separate.
 dir="$out/cardputer"
 if [ "$#" -eq 1 ]; then
     "$python" -B ../../tools/apps/build.py --out "$out/boot/apps"

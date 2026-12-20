@@ -71,6 +71,30 @@ SAMPLE = backup(page(9, u8(0, b"wifi", 5), item(5, b"pass", 0x21, SECRET + b"\0"
 
 
 class Migration(unittest.TestCase):
+    def test_portable_writer_matches_firmware(self):
+        fixed = [(b"qr", b"c" + bytes([ord("a") + i]), bytes([i]) * (i * 35 + 1))
+                 for i in range(16)] + [(b"qr", b"place", b"p" * 571)]
+        named = [(b"level", b"xyz", b"v" * 1024), (b"clock", b"alarm", b"q" * 7)]
+        for records in (fixed, list(reversed(fixed)), named, named + fixed,
+                        fixed[1:] + named, fixed[:1], fixed[:2], fixed[:3]):
+            stream = b"S3K1" + b"".join(struct.pack("<16s16sH", app, key, len(value)) + value
+                                        for app, key, value in records)
+            actual = subprocess.run([WRITER], input=stream, stdout=subprocess.PIPE, check=True)
+            self.assertEqual(settings.snapshot(records), actual.stdout)
+        # 12 KiB bank, less 54 header bytes and 597 reserved by the desktop.
+        full = [(b"level", str(i).encode(), b"x" * 1024) for i in range(10)]
+        full += [(b"level", b"end", b"x" * 1023)]
+        stream = b"S3K1" + b"".join(settings.row(*r) for r in full)
+        proc = subprocess.run([WRITER], input=stream, stdout=subprocess.PIPE, check=True)
+        self.assertEqual(settings.snapshot(full), proc.stdout)
+        for bad in (full[:-1] + [(b"level", b"end", b"x" * 1024)], named * 2,
+                    [(b"qr", b"ca", bytes(572))], [(b"qr", b"cq", b"x")]):
+            with self.assertRaises(ValueError):
+                settings.snapshot(bad)
+            stream = b"S3K1" + b"".join(settings.row(*r) for r in bad)
+            self.assertNotEqual(subprocess.run([WRITER], input=stream,
+                                               stdout=subprocess.PIPE).returncode, 0)
+
     def decode(self, raw=SAMPLE, *apps):
         data = settings.convert(raw, apps, WRITER)
         self.assertEqual(len(data), 65536)

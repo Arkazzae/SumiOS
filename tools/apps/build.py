@@ -6,7 +6,7 @@
     python tools/apps/build.py --flash <port>  also writes the image to the device
 
 Needs Xtensa ESP GCC, objdump and Python 3. Packages go to build/apps/<id>.app, the image
-to build/apps/apps.bin. Writing the image with pyserial replaces every installed app.
+to build/apps/apps.bin. Writing the image over USB replaces every installed app.
 
 A folder holds the app's C files, app.json, maybe text/ with translations, and maybe a test.c,
 which is not part of the app:

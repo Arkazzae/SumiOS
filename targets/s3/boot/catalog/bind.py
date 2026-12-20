@@ -8,18 +8,10 @@ import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[4] / "tools/apps"))
 from build import API, CODE, DATA, EXPORTS, HEADER, PAGE, ROOT, icon_bytes, image, read_elf
+from flash_layout import native_apps
 
 
-def names():
-    yield "qr"
-    for line in Path(__file__).with_name("apps.inc").read_text().splitlines():
-        match = re.fullmatch(r"S3_PACKAGE\(([a-z]+), ([A-Z]+)\)", line)
-        if not match or match[1].upper() != match[2]:
-            raise ValueError(f"Bad native package declaration: {line!r}")
-        yield match[1]
-
-
-NAMES = tuple(names())
+NAMES = tuple(native_apps())
 
 
 def package(folder, name):

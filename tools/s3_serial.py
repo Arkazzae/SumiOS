@@ -6,7 +6,7 @@ import tempfile
 import time
 from contextlib import contextmanager, nullcontext
 
-SYNC, INFO = 8, 0x14
+SYNC, READ_REG, INFO = 8, 0x0a, 0x14
 HEADER = struct.Struct("<BBHI")
 SYNC_WORD = b"\x07\x07\x12\x20"
 
@@ -74,12 +74,15 @@ def reply(port, op, length=0, timeout=1):
         raise RuntimeError(f"ROM command {op:#x} failed with {packet[-3]:#x}")
     if op == SYNC and packet[4:8] != SYNC_WORD:
         raise RuntimeError("Missing ESP32-S3 ROM sync echo")
+    if op == READ_REG:
+        # READ_REG returns a word in the header, before the status bytes.
+        return packet[4:8]
     return packet[HEADER.size:-4]
 
 
 def identify(port):
     # Walk the USB bridge through idle, G0 asserted, reset, G0 released,
-    # then release reset. pyserial's DTR and RTS are both active low.
+    # then release reset. DTR and RTS are both active low.
     for dtr, rts in [(False, False), (True, False), (True, True), (False, True), (False, False)]:
         port.dtr = dtr
         port.rts = rts
@@ -112,14 +115,24 @@ def hard_reset(port):
     time.sleep(0.2)
 
 
-@contextmanager
-def connect(port):
+def open_line(port, *, write_timeout=1):
+    if os.name == "posix":
+        from s3_tty import Line
+        return Line(port, write_timeout)
+
+    # Keep COM port support on Windows.
     import serial
 
-    line = serial.Serial(baudrate=115200, timeout=0.1, write_timeout=1)
+    line = serial.Serial(baudrate=115200, timeout=0.1, write_timeout=write_timeout)
     line.port = port
     line.dtr = line.rts = False
-    with line:
+    line.open()
+    return line
+
+
+@contextmanager
+def connect(port):
+    with open_line(port) as line:
         try:
             flags, crypt = identify(line)
         except BaseException:

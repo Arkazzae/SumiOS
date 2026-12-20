@@ -53,6 +53,8 @@ test: $(TESTS) test-s3-host
 
 test-s3-host: $(BUILD)/check_update $(BUILD)/transfer_bridge $(BUILD)/settings_image test-s3-ota
 	$(BUILD)/check_update updates/test.json updates/test.json.sig
+	$(PYTHON) -BS tests/test_s3_install.py
+	$(PYTHON) -BS tests/test_s3_tty.py
 	$(PYTHON) -BS tests/test_s3_settings.py $(BUILD)/settings_image
 	$(PYTHON) -BS targets/s3/tests/test_transfer.py $(BUILD)/transfer_bridge
 	$(PYTHON) -B targets/s3/tests/test_image.py
@@ -377,7 +379,7 @@ test-site:
 	node --test site/test_site.mjs site/test_rom.mjs
 
 # Standalone Cardputer ADV builds. These targets never open a device.
-.PHONY: s3 s3-apps s3-bundle test-s3 test-s3-apps
+.PHONY: s3 s3-apps s3-bundle s3-factory test-s3 test-s3-apps
 s3:
 	PYTHON="$(PYTHON)" sh targets/s3/build.sh
 
@@ -387,9 +389,16 @@ s3-apps:
 s3-bundle: s3-apps
 	cd targets/s3 && . ./sources.sh && "$(PYTHON)" -BS boot/bundle.py
 
+s3-factory: s3-apps
+	cd targets/s3 && . ./sources.sh && "$(PYTHON)" -BS boot/bundle.py --factory
+	cd targets/s3 && . ./sources.sh && "$(PYTHON)" -BS ../../tools/release/installer.py
+
 test-s3:
 	PYTHON="$(PYTHON)" sh targets/s3/boot/build.sh
 
 test-s3-apps: $(BUILD)/settings_image
 	PYTHON="$(PYTHON)" sh targets/s3/boot/build.sh --apps
 	$(PYTHON) -BS tests/test_s3_migration.py $(BUILD)/settings_image
+	cd targets/s3 && . ./sources.sh && "$(PYTHON)" -BS boot/bundle.py --factory
+	cd targets/s3 && . ./sources.sh && "$(PYTHON)" -BS ../../tools/release/installer.py
+	$(PYTHON) -BS tests/test_s3_factory.py

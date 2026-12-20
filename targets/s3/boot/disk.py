@@ -34,6 +34,11 @@ def programs(folder):
     loader = checked(folder, "loader")
     primary = checked(folder, "primary")
     rescue = checked(folder, "rescue")
+    check_pins(loader, primary, rescue)
+    return loader, {"system_a": primary, "system_b": rescue}
+
+
+def check_pins(loader, primary, rescue):
     for name, payload in (("primary", primary), ("rescue", rescue)):
         size = decode(payload, cold=True).resident_size
         digest = hashlib.sha256(payload[:size]).digest()
@@ -42,7 +47,6 @@ def programs(folder):
             raise ValueError("The rescue must run entirely in RAM")
         if pin not in loader:
             raise ValueError("Loader and test images are from different builds")
-    return loader, {"system_a": primary, "system_b": rescue}
 
 
 def window_fixture(directory):

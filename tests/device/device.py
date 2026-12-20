@@ -9,13 +9,11 @@ import time
 import zlib
 from pathlib import Path
 
-import serial
-
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tools"))
 import flash_layout
 import s3_flash
-from s3_serial import claim
+from s3_serial import claim, open_line
 
 
 def partitions():
@@ -75,11 +73,7 @@ def backup(port, address, size, path):
 
 def restart(port):
     """Opening the port with both control lines released restarts the device once."""
-    line = serial.Serial()
-    line.port, line.baudrate, line.timeout = port, 115200, 0.1
-    line.dtr = line.rts = False
-    line.open()
-    return line
+    return open_line(port, write_timeout=5)
 
 
 def log_until(port, *patterns, timeout, stop=None):
@@ -92,7 +86,9 @@ def log_until(port, *patterns, timeout, stop=None):
         try:
             line = line or restart(port)
             text += line.read(4096).decode("utf-8", "replace")
-        except (serial.SerialException, OSError):
+        except OSError:
+            if line:
+                line.close()
             line = None
             time.sleep(0.1)
         if stop and re.search(stop, text):

@@ -5,7 +5,6 @@ import struct
 import sys
 import tempfile
 import unittest
-from types import SimpleNamespace
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
@@ -26,11 +25,13 @@ class Board:
         header = bytes.fromhex("e9 03 02 3f a0 88 3c 40 ee 00 00 00 09 00 00 00 00 63 00 00 00 00 00 01")
         self.flash = bytearray(flash_layout.compose(LAYOUT, header, {}, table=True))
         self.flags = self.crypt = 0
+        self.registers = {0x60007044: 0xc0db0201, 0x60007048: 0x81446655, 0x60007050: 1 << 27}
         self.fail = self.wrong_digest = None
         self.erases = []
         self.ops = []
         self.ready = self.closed = False
         self.rts_log = []
+        self.boot = b""
 
     def __enter__(self):
         return self
@@ -40,6 +41,8 @@ class Board:
 
     def set_rts(self, rts):
         self.rts_log.append(rts)
+        if self.ready and self.rts_log[-2:] == [True, False]:
+            self.input += self.boot
 
     rts = property(fset=set_rts)
 
@@ -62,6 +65,9 @@ class Board:
         if op == 8:
             assert data == bytes.fromhex("07071220") + b"U" * 32
             value, repeat = 0x20120707, 8
+        elif op == 10:
+            address, = struct.unpack("<I", data)
+            value = self.registers[address]
         elif op == 20:
             payload = struct.pack("<IB7xII", self.flags, self.crypt, 9, 0)
         elif op == 13:
@@ -108,8 +114,8 @@ class Board:
 class Transfers(unittest.TestCase):
     def setUp(self):
         self.board = Board()
-        serial = SimpleNamespace(Serial=lambda **kw: self.board)
-        for mock in (patch.dict(sys.modules, serial=serial), patch.object(flash.wire.time, "sleep")):
+        for mock in (patch.object(flash.wire, "open_line", lambda port: self.board),
+                     patch.object(flash.wire.time, "sleep")):
             mock.start()
             self.addCleanup(mock.stop)
 
@@ -138,8 +144,7 @@ class Transfers(unittest.TestCase):
 
     def test_device_backup_and_table(self):
         sys.path.insert(0, str(Path(__file__).resolve().parent / "device"))
-        with patch.dict(sys.modules, serial=SimpleNamespace()):
-            import device
+        import device
         with tempfile.TemporaryDirectory() as work:
             path = Path(work) / "copy.bin"
             table = flash_layout.partition_table(LAYOUT)

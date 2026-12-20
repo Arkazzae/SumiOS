@@ -15,7 +15,7 @@ Both link the same measurement, fill and copy objects, compiled at -O2.
 They use the desktop's startup, 12 KiB stack and image checks. The emulated
 versions report on UART0. The suite checks all 11 batches for each path.
 
-For the USB run, close serial monitors, install pyserial and choose a
+For the USB run, close serial monitors, install pyserial on Windows and choose a
 Cardputer ADV running SumiOS in slot A. Both probes require the 40 MHz
 crystal setting left by the ROM. The runner alternates order and measures
 the interval from MEM_END until it reads the ready marker. The reported

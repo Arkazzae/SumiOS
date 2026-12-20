@@ -44,11 +44,15 @@ def _verify(port, address, data):
         raise RuntimeError(f"Flash readback mismatch at {address:#x}")
 
 
-def _attach(port, flags, crypt, layout):
+def _configure(port, flags, crypt):
     if flags & 5 or crypt:
         raise RuntimeError("Plain flash access requires an unprotected test board")
     _command(port, ATTACH, bytes(8))
     _command(port, PARAMS, struct.pack("<6I", 0, FLASH, 65536, SECTOR, 256, 0xffff))
+
+
+def _attach(port, flags, crypt, layout):
+    _configure(port, flags, crypt)
     header = _read(port, 0, 24)
     if (header[0] != 0xe9 or not 1 <= header[1] <= 16 or header[3] >> 4 != 3 or
             header[12:14] != b"\x09\x00"):

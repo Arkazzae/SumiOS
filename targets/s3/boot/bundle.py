@@ -1,4 +1,4 @@
-"""Make a reproducible native development archive for the ESP32-S3 QEMU machine."""
+"""Make reproducible native archives for QEMU and Cardputer ADV test boards."""
 import argparse
 import hashlib
 import io
@@ -11,7 +11,7 @@ import tempfile
 import zipfile
 
 from disk import LAYOUT, OUT, programs
-from flash_layout import compose
+from flash_layout import TABLE, compose, partition_table
 from emulator.run import packages
 from catalog.bind import NAMES, native_image
 from build import image as app_partition
@@ -25,6 +25,19 @@ from public_keys import source_keys
 DEST = OUT.parent / "sumios-s3-qemu.zip"
 BOARD = OUT.parent / "cardputer/with-apps"
 DISK = "sumios-s3.raw"
+FACTORY = DEST.with_name("sumios-s3-factory.zip")
+FACTORY_IMAGE = "sumios-s3-factory.bin"
+FACTORY_README = """SumiOS for the Cardputer ADV, experimental first installation
+
+This unsigned image replaces all 8 MiB, including the bootloader, apps
+and settings. Use a test device with the matching tools/s3_install.py
+and a trusted SHA-256 of this entire archive. The installer saves a
+private full backup before its first erase. A power cut can require
+manual ROM download mode and a restore from the same computer.
+See targets/s3/install.md for the procedure and current limitations.
+
+Keep this archive out of release channels. It is not a microSD update.
+"""
 README = """SumiOS for the Cardputer ADV, native development build
 
 This is an unsigned QEMU test disk. Keep it separate from installed
@@ -106,7 +119,7 @@ def app_image(apps):
     return bytes(raw)
 
 
-def entries():
+def entries(*, factory=False):
     loader, slots = programs(BOARD)
     apps = catalog()
     elf = (BOARD / "primary.elf").read_bytes()
@@ -115,18 +128,25 @@ def entries():
     version = (ROOT / "version.txt").read_text().strip()
     verify_loader((BOARD / "loader.elf").read_bytes(), loader, pins, version)
     slots["apps"] = app_image(apps)
-    raw = compose(LAYOUT, loader, slots)
+    if len(slots["system_a"]) > LAYOUT["system_a"].size - 0x20000:
+        raise ValueError("Primary image exceeds the native A/B slot")
+    raw = compose(LAYOUT, loader, slots, table=factory)
+    disk = FACTORY_IMAGE if factory else DISK
     parts = {"loader": loader, **slots}
     manifest = {
         "format": 1, "target": "cardputer-adv", "machine": "esp32s3",
-        "channel": "native-qemu", "source_version": version, "catalog_sha256": pins.hex(),
+        "channel": "native-factory" if factory else "native-qemu",
+        "source_version": version, "catalog_sha256": pins.hex(),
         "bytes": len(raw), "sha256": digest(raw),
         "regions": {name: {"offset": 0 if name == "loader" else LAYOUT[name].offset,
                             "bytes": len(data), "sha256": digest(data)} for name, data in parts.items()},
         "packages": {name: {"launchable": name in NAMES, "sha256": digest(blob)}
                      for name, blob in apps.items()},
     }
-    files = {DISK: raw, "README.txt": README.encode(), "licences.txt": notices(),
+    if factory:
+        table = partition_table(LAYOUT)
+        manifest["regions"]["table"] = {"offset": TABLE, "bytes": len(table), "sha256": digest(table)}
+    files = {disk: raw, "README.txt": (FACTORY_README if factory else README).encode(), "licences.txt": notices(),
              "manifest.json": (json.dumps(manifest, indent=2, sort_keys=True) + "\n").encode()}
     files["SHA256SUMS"] = "".join(f"{digest(blob)}  {name}\n" for name, blob in files.items()).encode()
     return files
@@ -148,16 +168,18 @@ def archive(files):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--check", action="store_true", help="compare against the current board build")
+    parser.add_argument("--factory", action="store_true", help="include the real partition table for first installation")
     args = parser.parse_args()
-    expected = archive(entries())
+    dest = FACTORY if args.factory else DEST
+    expected = archive(entries(factory=args.factory))
     if not args.check:
-        with tempfile.TemporaryDirectory(dir=DEST.parent) as tmp:
-            path = Path(tmp) / DEST.name
+        with tempfile.TemporaryDirectory(dir=dest.parent) as tmp:
+            path = Path(tmp) / dest.name
             path.write_bytes(expected)
-            path.replace(DEST)
-    if DEST.read_bytes() != expected:
+            path.replace(dest)
+    if dest.read_bytes() != expected:
         raise ValueError("Archive differs from the native board build")
-    print(f"{digest(expected)}  {DEST.name}")
+    print(f"{digest(expected)}  {dest.name}")
 
 
 if __name__ == "__main__":

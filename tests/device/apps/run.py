@@ -16,8 +16,6 @@ import time
 import zlib
 from pathlib import Path
 
-import serial
-
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
 from device import OTADATA, ROOT, SLOT_B, build, claim, flash, log_until, restart, start_next
@@ -50,13 +48,13 @@ class Console:
     def read(self):
         try:
             self.text += self.line.read(4096).decode("utf-8", "replace")
-        except (serial.SerialException, OSError) as why:
+        except OSError as why:
             # The device restarted and the port went away for a moment. What came meanwhile is
             # lost, so the log says where.
             self.text += f"\n[port opened again: {why}]\n"
             self.line.close()
             time.sleep(0.5)
-            self.line = serial.Serial(self.port, 115200, timeout=0.1)
+            self.line = restart(self.port)
 
     def expect(self, pattern, timeout=10):
         """The next match after the last one, or None."""

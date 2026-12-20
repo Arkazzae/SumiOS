@@ -4,7 +4,9 @@ For maintainers. What the numbers mean is in [versioning.md](versioning.md).
 
 This procedure still builds the ESP-IDF firmware. The experimental
 [native A/B format](../targets/s3/update/README.md) requires its own loader.
-Keep native images and test keys out of the release channels.
+The [native installer](../targets/s3/install.md) and its backup tool build
+independently with `make s3-factory`. Keep native images and test keys out of
+the release channels.
 
 ## What a release contains
 
@@ -89,7 +91,7 @@ slot A at the end. Have a recovery image ready before interrupting power.
 ## Check the installed layout over USB
 
 On a Cardputer ADV running the release firmware, close serial monitors,
-install pyserial and replace PORT with its USB Serial/JTAG port.
+install pyserial on Windows and replace PORT with its USB Serial/JTAG port.
 
 ```sh
 python3 tools/s3_flash.py PORT --check

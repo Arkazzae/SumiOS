@@ -1,5 +1,6 @@
 # Build output
 build/
+*.s3bak
 __pycache__/
 sdkconfig
 sdkconfig.old

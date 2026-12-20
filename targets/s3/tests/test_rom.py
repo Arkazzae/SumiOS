@@ -2,7 +2,6 @@
 import sys
 import unittest
 from pathlib import Path
-from types import SimpleNamespace
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -49,8 +48,8 @@ class Bridge:
 class Transport(unittest.TestCase):
     def setUp(self):
         self.line = Bridge()
-        module = SimpleNamespace(Serial=lambda **kwargs: self.line)
-        for mock in (patch.dict(sys.modules, serial=module), patch.object(rom.wire.time, "sleep")):
+        for mock in (patch.object(rom.wire, "open_line", lambda port: self.line),
+                     patch.object(rom.wire.time, "sleep")):
             mock.start()
             self.addCleanup(mock.stop)
 
