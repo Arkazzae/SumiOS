@@ -1,6 +1,8 @@
 # sumi
 
-The command line for the web portal. It pairs with a device on the home network and moves files to and from its card without USB.
+The command line for the web portal. It pairs with a device on the home network and moves files to and from its card.
+
+On the experimental [native USB Portal](../../targets/s3/net/README.md), open System → C → P and run `sumi pair 192.168.77.1`. The supported commands are `pair`, `status`, `ls`, `get`, `put` to a new name, and `logout`. Pair again each time you reopen the Portal. The other examples below require the full Portal.
 
 It needs Python 3.9 or newer and nothing else. To have it on the path:
 

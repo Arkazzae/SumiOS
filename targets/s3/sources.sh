@@ -58,6 +58,9 @@ offline="voice.c transfer.c ../../components/player/src/mix.c"
 test_files="-DS3_FILE_TEST tests/card_model.c tests/files_disk.c tests/vault_random.c tests/usb_model.c"
 vault="vault.c vault_gcm.c"
 hid="usb/hid.c usb/otg.c usb/turn.c"
+portal="../../components/portal/src"
+network="usb/ncm.c net/portal.c net/ether.c net/tcp.c net/http.c
+         $portal/auth.c $portal/request.c $portal/name.c $portal/json.c $portal/mdns.c"
 awake=../../components/system/src/awake.c
 keymap=../../components/system/src/keymap.c
 desktop="desktop.c tour.c launcher.c tools.c store.c preferences.c app_host.c app_string.c ../../components/ui/src/tiles.c
@@ -90,7 +93,7 @@ interactive_objects() (
     sources=
     for arg in $drivers flash.c speaker.c $offline transfer_usb.c vault_random.c -I../../components/update/include \
                card/read.c card/cache.c update/p256.c update/ota.c ../../components/update/src/update.c \
-               ../../components/update/src/json.c $mapped_sources; do
+               ../../components/update/src/json.c $mapped_sources $network; do
         case "$arg" in
             -I*) flags="$flags $arg" ;;
             *.c|*.S) sources="$sources $arg" ;;
@@ -101,7 +104,13 @@ interactive_objects() (
     for src in $sources; do
         n=$((n + 1))
         obj="$shared/$n-${src##*/}.o"
-        "$cc" $flags -c "$src" -o "$obj"
+        extra=
+        case "$src" in
+            net/*|usb/ncm.c|"$portal"/*)
+                obj="$shared/s3shell-net-$n-${src##*/}.o"
+                extra=-Dsnprintf=s3_snprintf ;;
+        esac
+        "$cc" $flags $extra -c "$src" -o "$obj"
         printf '%s\n' "$obj"
     done > "$shared/objects"
 )

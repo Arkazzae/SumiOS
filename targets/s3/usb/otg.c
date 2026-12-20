@@ -9,10 +9,11 @@
 #define W(off, value) otg_write(DWC + (off), (value))
 #define IN(ep) (0x900 + (ep) * 32)
 #define OUT 0xb00
+#define BULK_OUT (OUT + 64)
 #define FIFO(ep) (0x1000 * (1 + (ep)))
 enum {
     AHB = 8, USB = 12, RESET = 16, STATUS = 20, MASK = 24, POP = 32, RX = 36,
-    TX0 = 40, ID = 64, TX1 = 0x104, CONFIG = 0x800, CONTROL = 0x804, STATE = 0x808,
+    TX0 = 40, ID = 64, TX1 = 0x104, TX2 = 0x108, CONFIG = 0x800, CONTROL = 0x804, STATE = 0x808,
     INT = 8, SIZE = 16, SPACE = 24,
     SOF = BIT(3), DATA = BIT(4), SUSPEND = BIT(11), BUS_RESET = BIT(12),
     ENUMERATED = BIT(13), DISCONNECT = BIT(29),
@@ -24,10 +25,12 @@ enum {
 #define RESUME BIT(31)
 #define EVENTS (SOF | DATA | SUSPEND | BUS_RESET | ENUMERATED | DISCONNECT | RESUME)
 
+static const otg_function_t *owner;
 static struct {
-    uint8_t command[8], reply[USB_CONTROL], packet[2];
+    uint8_t command[8], reply[USB_CONTROL], packet[8];
     unsigned offset, remain, received;
     bool setup, output, zero, busy, enabled, fault, sleeping;
+    bool bulk, sending, listening;
 } ep;
 
 static bool await_bits(unsigned reg, uint32_t mask, uint32_t bits)
@@ -68,6 +71,8 @@ static struct {
 
 void otg_release(void)
 {
+    if (!owner)
+        return;
     otg_write(RST, otg_read(RST) | CLOCK);
     otg_write(RST, otg_read(RST) & ~CLOCK);
     otg_write(WRAP, pins.wrap);
@@ -80,6 +85,7 @@ void otg_release(void)
     restore(RST, CLOCK, pins.reset);
     restore(GATE, CLOCK, pins.gate);
     memset(&ep, 0, sizeof ep);
+    owner = NULL;
 }
 
 void otg_connect(bool on)
@@ -87,8 +93,11 @@ void otg_connect(bool on)
     W(CONTROL, on ? R(CONTROL) & ~DETACH : R(CONTROL) | DETACH);
 }
 
-bool otg_start(void)
+bool otg_start(const otg_function_t *function)
 {
+    if (owner || !function)
+        return false;
+    owner = function;
     memset(&ep, 0, sizeof ep);
     pins.gate = otg_read(GATE);
     pins.reset = otg_read(RST);
@@ -148,12 +157,14 @@ static void listen(void)
 static bool reset(void)
 {
     memset(&ep, 0, sizeof ep);
-    hid_reset();
+    owner->reset();
     otg_address(0);
-    /* Three disjoint ranges of the 256-word SPRAM. */
+    /* Share the last 64 words between notifications and bulk IN. */
     W(RX, 128);
     W(TX0, 128 | (64u << 16));
-    W(TX1, 192 | (64u << 16));
+    W(TX1, 192 | ((owner->receive ? 32u : 64u) << 16));
+    if (owner->receive)
+        W(TX2, 224 | (32u << 16));
     if (!flush(FLUSH_TX, 16) || !flush(FLUSH_RX, 0))
         return false;
     W(IN(1), SET_NAK);
@@ -164,7 +175,13 @@ static bool reset(void)
     W(OUT + INT, ~0u);
     W(0x810, COMPLETE | BIT(3)); /* DIEPMSK */
     W(0x814, COMPLETE | BIT(3)); /* DOEPMSK */
-    W(0x81c, BIT(16) | 3);      /* DAINTMSK */
+    if (owner->receive) {
+        W(IN(2), SET_NAK);
+        W(BULK_OUT, SET_NAK);
+        W(IN(2) + INT, ~0u);
+        W(BULK_OUT + INT, ~0u);
+    }
+    W(0x81c, BIT(16) | 3 | (owner->receive ? BIT(18) | BIT(2) : 0)); /* DAINTMSK */
     listen();
     return true;
 }
@@ -219,6 +236,60 @@ void otg_send(const uint8_t *packet, unsigned count)
     send_packet(1, packet, count);
 }
 
+static bool receive(void);
+
+bool otg_bulk(bool on)
+{
+    if (!owner || !owner->receive || !abort_in(2))
+        return false;
+    if (R(BULK_OUT) & ENABLE) {
+        W(CONTROL, R(CONTROL) | BIT(9)); /* Global OUT NAK during disable. */
+        /* Slave mode posts the global OUT NAK in the receive FIFO. */
+        for (unsigned i = 0; i < 2048 && !(R(STATUS) & BIT(7)); ++i)
+            if ((R(STATUS) & DATA) && !receive()) {
+                ep.fault = true;
+                return false;
+            }
+        if (!(R(STATUS) & BIT(7))) {
+            ep.fault = true;
+            return false;
+        }
+        W(BULK_OUT, R(BULK_OUT) | DISABLE | SET_NAK);
+        bool ok = await_bits(BULK_OUT, ENABLE, 0);
+        W(CONTROL, R(CONTROL) | BIT(10));
+        if (!ok)
+            return false;
+    }
+    ep.bulk = on;
+    ep.listening = ep.sending = false;
+    W(BULK_OUT + INT, ~0u);
+    uint32_t ctl = ACTIVE | 64 | (2u << 18) | DATA0;
+    W(IN(2), SET_NAK | (on ? ctl | (2u << 22) : 0));
+    W(BULK_OUT, SET_NAK | (on ? ctl : 0));
+    return true;
+}
+
+bool otg_bulk_ready(void)
+{
+    return ep.bulk && !ep.sending && !ep.sleeping && !(R(IN(2)) & ENABLE) &&
+           (R(IN(2) + SPACE) & 0xffff) >= 16;
+}
+
+void otg_bulk_send(const uint8_t *packet, unsigned count)
+{
+    ep.sending = true;
+    send_packet(2, packet, count);
+}
+
+void otg_bulk_listen(void)
+{
+    if (ep.bulk && !ep.sleeping && !ep.listening && !(R(BULK_OUT) & ENABLE)) {
+        W(BULK_OUT + SIZE, ONE_PACKET | 64);
+        W(BULK_OUT, R(BULK_OUT) | ENABLE | CLEAR_NAK);
+        ep.listening = true;
+    }
+}
+
 static void stall(void)
 {
     ep.remain = 0;
@@ -251,13 +322,13 @@ static void control(void)
     ep.offset = ep.remain = 0;
     ep.output = ep.zero = false;
     ep.received = 0;
-    int n = hid_setup(ep.command, ep.reply);
+    int n = owner->setup(ep.command, ep.reply);
     if (n == USB_STALL) {
         stall();
         return;
     }
     listen();
-    if (n == USB_LED) {
+    if (n == USB_OUTPUT) {
         ep.output = true;
         return;
     }
@@ -282,6 +353,8 @@ static bool receive(void)
         uint32_t v = R(FIFO(0));
         memcpy(packet + at, &v, 4);
     }
+    if ((status & 15) == 2 && kind == 2 && ep.bulk && ep.listening)
+        owner->receive(packet, bytes);
     if (!ours)
         return true;
     if (kind == 6) { /* SETUP data */
@@ -292,7 +365,7 @@ static bool receive(void)
             stall();
     } else if (kind == 2) {
         ep.received = bytes;
-        if (bytes <= 2)
+        if (bytes <= sizeof ep.packet)
             memcpy(ep.packet, packet, bytes);
     }
     return true;
@@ -314,10 +387,10 @@ bool otg_poll(void)
             return false;
         ep.sleeping = true;
         ep.busy = false;
-        hid_suspend(true);
+        owner->suspend(true);
     } else if (ep.sleeping && (events & (RESUME | SOF))) {
         ep.sleeping = false;
-        hid_suspend(false);
+        owner->suspend(false);
     }
     /* Reading GRXSTSP consumes exactly one entry. Hardware raises
      * STUP and XFRC after the corresponding status entry is popped. */
@@ -328,6 +401,15 @@ bool otg_poll(void)
     W(OUT + INT, out);
     W(IN(0) + INT, in);
     W(IN(1) + INT, interrupt);
+    if (owner->receive) {
+        unsigned sent = R(IN(2) + INT), got = R(BULK_OUT + INT);
+        W(IN(2) + INT, sent);
+        W(BULK_OUT + INT, got);
+        if (sent & COMPLETE)
+            ep.sending = false;
+        if (got & COMPLETE)
+            ep.listening = false;
+    }
     if (out & BIT(3)) {
         if (ep.setup)
             control();
@@ -339,7 +421,7 @@ bool otg_poll(void)
         ep.zero = false;
         if (ep.output) {
             ep.output = false;
-            if (hid_output(ep.packet, ep.received)) {
+            if (ep.received <= sizeof ep.packet && owner->output(ep.packet, ep.received)) {
                 listen();
                 send_packet(0, ep.reply, 0);
             } else {

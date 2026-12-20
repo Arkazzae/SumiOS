@@ -30,6 +30,8 @@ The board supplies [register access and delays](mmio.c). The driver saves
 the pin routing, selects the internal PHY and waits 25 ms before attaching.
 The [scheduler](../runtime.c) requests another poll after 1 ms while the
 port is active. Drawing and other cooperative tasks can delay that poll.
+The [USB Portal](../net/README.md) uses the same controller with a separate
+[CDC-NCM function](ncm.c). Only one function can own the port at a time.
 
 The [HID implementation](hid.c) exposes one [HID 1.11](https://www.usb.org/sites/default/files/documents/hid1_11.pdf)
 report interface. EP0 handles enumeration, configuration, idle periods,

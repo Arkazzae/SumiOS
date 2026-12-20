@@ -3,8 +3,9 @@
 **Experimental, full flash replacement.** The cold boot and installation
 tests run on virtual disks. A physical install and recovery have not been
 verified yet. Use a disposable [Cardputer ADV](https://docs.m5stack.com/en/core/Cardputer-Adv)
-with the ESP32-S3FN8 and 8 MiB of flash. The native system currently works
-offline. Keep a second copy of any important data. Remove the microSD
+with the ESP32-S3FN8 and 8 MiB of flash. The native system works
+offline and includes an experimental [USB file Portal](net/README.md).
+Keep a second copy of any important data. Remove the microSD
 card and close other serial tools.
 
 ## Build and check offline

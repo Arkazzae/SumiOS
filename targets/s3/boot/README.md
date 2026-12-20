@@ -221,6 +221,7 @@ the ROM banner and ordered UART0 output.
 | session.raw | Scripted keyboard and writable temporary copy | Persistent edits, read-only reopens and recovery after damaged commits |
 | disk.raw, twice | None | Primary emits all 12 or 110 reference CRC32 values and `@desktop-ok` |
 | hid.raw, only with `--apps` | [Simulated USB host](hid_session.c) and no sensor | Check local startup, Ctrl+U, device descriptor, configuration, key press and release, mouse movement, exit with button down and return to serial mode |
+| portal.raw, only with `--apps` | [Simulated USB Ethernet peer](portal_session.c) | Open System → C → P, configure NCM, pair over TCP with the displayed code, exit during the reply and verify the serial pins and cleared session |
 | vault.raw, only with `--apps` | FAT32 and fixed test salt and nonces | Verify the empty and populated SV01 files against OpenSSL, close and reopen the saved account, and check the TOTP MAC |
 | voice.raw, only with `--apps` | Synthetic microphone, FAT32 and FAT16 cards | Save a silent WAV, reopen, pause, resume, stop and remove the card. Play a silent 48 kHz MP3 across a QR launch and close |
 | card.raw, only with `--apps` | Signed test file and Level missing from flash | Verify a file, reject a changed byte, recover from removal and bad data, load Level and relaunch without the card |

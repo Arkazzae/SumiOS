@@ -119,7 +119,7 @@ def fixtures(directory, apps=False):
         limit = len(data) - len(order) * 65536
         if data[:limit] != unpinned.ljust(limit, b"\xff"):
             raise ValueError("Unexpected change outside native app slots")
-        for source in ("voice", "vault", "hid"):
+        for source in ("voice", "vault", "hid", "portal"):
             loader, images = programs(OUT / "with-apps" / source)
             images["apps"] = data
             (directory / f"{source}.raw").write_bytes(compose(LAYOUT, loader, images))

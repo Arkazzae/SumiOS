@@ -4,6 +4,7 @@
 #include "voice.h"
 #include "playback.h"
 #include "transfer.h"
+#include "net/portal.h"
 #include "card/files.h"
 #endif
 #include "app.h"
@@ -371,6 +372,23 @@ static bool transfer_key(desktop_t *d, int key)
     return true;
 }
 
+static void portal_view(void)
+{
+    const s3_portal_view_t *p = s3_portal();
+    label(10, 19, "USB Portal", BODY, GFX_LEFT, WHITE);
+    label(230, 18, s3_text(TEXT_BACK), SMALL, GFX_RIGHT, DIM);
+    if (p->state != USB_LISTEN) {
+        label(120, 74, s3_text(p->state == USB_FAILED ? TEXT_CARD_NET_FAILED : TEXT_CARD_USB_WAIT),
+              BODY, GFX_CENTER, DIM);
+        return;
+    }
+    label(120, 46, "http://192.168.77.1", BODY, GFX_CENTER, WHITE);
+    label(120, 92, p->code, &gfx_font_clock_44, GFX_CENTER, 0x67d5);
+    label(10, 124, s3_text(p->paired ? TEXT_CARD_NET_PAIRED : TEXT_CARD_NET_PAIR),
+          SMALL, GFX_LEFT, DIM);
+    label(230, 124, p->host, SMALL, GFX_RIGHT, DIM);
+}
+
 static void card_view(const desktop_t *d)
 {
     static const text_t status[] = {
@@ -398,7 +416,7 @@ static void card_view(const desktop_t *d)
     label(120, 59, version ? d->checked : name,
           version && strlen(d->checked) > 18 ? SMALL : BODY, GFX_CENTER, WHITE);
     if (d->card != CARD_BUSY) {
-        label(120, 18, "U  USB", SMALL, GFX_CENTER, DIM);
+        label(122, 18, "U USB  P Portal", SMALL, GFX_CENTER, DIM);
         label(14, 59, "<", BODY, GFX_LEFT, WHITE);
         label(226, 59, ">", BODY, GFX_RIGHT, WHITE);
         if (d->card != CARD_STAGED)
@@ -421,6 +439,8 @@ static bool card_key(desktop_t *d, int key)
             d->view = HOME;
     } else if (d->card == CARD_BUSY) {
         return false;
+    } else if (key == 'p' || key == 'P') {
+        s3_portal_open();
     } else if (key == 'u' || key == 'U') {
         d->row = 0;
         s3_transfer_open(d->now / 1000);
@@ -501,6 +521,10 @@ void render(desktop_t *d, int offset)
     }
     if (s3_voice()->state != VOICE_CLOSED) {
         voice_view();
+        return;
+    }
+    if (s3_portal()->state != USB_OFF) {
+        portal_view();
         return;
     }
     if (s3_transfer()->state != LINK_CLOSED) {
@@ -663,10 +687,16 @@ bool dispatch_event(desktop_t *d, const os_key_t *event)
         d->view = HOME;
         return true;
     }
+    if (s3_portal()->state != USB_OFF) {
+        if (event->kind != OS_PRESS || (key != S3_KEY_ESC && key != GO_HOME))
+            return false;
+        s3_portal_close();
+        return key != GO_HOME || card_key(d, GO_HOME);
+    }
     if (s3_transfer()->state != LINK_CLOSED)
         return event->kind == OS_PRESS && transfer_key(d, key);
     if (d->card != CARD_CLOSED) {
-        if ((key == 'i' || key == 'I') && event->kind != OS_PRESS)
+        if ((key == 'i' || key == 'I' || key == 'p' || key == 'P') && event->kind != OS_PRESS)
             return false;
         return card_key(d, key);
     }

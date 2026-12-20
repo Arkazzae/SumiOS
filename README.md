@@ -10,7 +10,7 @@
 
 The [ESP-IDF development bundle](docs/aplikacje.md) contains 30 packages. Mail, GitHub, Nami, News, Docker, FTP and SSH connect to their services directly from the Cardputer. Each has a 240 × 135 screen and a [browser window in Portal](docs/portal.md#application-windows). You can close the browser after setting up the accounts. Testing on hardware is still pending.
 
-The [native build](targets/s3/README.md#build-and-preview) includes the same 30 packages. It can launch 19, including [Passwords and 2FA](targets/s3/app.md#passwords-and-2fa) with disposable test data and [Keyboard and Mouse](targets/s3/usb/README.md) over USB. The USB HID tests use a simulated host. Bluetooth and the network services for the other 11 apps are still missing.
+The [native build](targets/s3/README.md#build-and-preview) includes the same 30 packages. It can launch 19, including [Passwords and 2FA](targets/s3/app.md#passwords-and-2fa) with disposable test data and [Keyboard and Mouse](targets/s3/usb/README.md) over USB. The [native USB Portal](targets/s3/net/README.md) pairs with a browser and transfers microSD files. HID and Portal tests use a simulated USB host. Bluetooth, Wi-Fi and the online services for the other 11 apps remain open.
 
 ## Screens
 

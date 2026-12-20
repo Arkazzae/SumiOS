@@ -73,14 +73,14 @@ static void neutral(void)
     h.count = 2;
 }
 
-void hid_reset(void)
+static void hid_reset(void)
 {
     h.configured = h.addressed = h.suspended = h.halted = false;
     h.idle[0] = h.idle[1] = h.leds = h.expected = 0;
     clear();
 }
 
-void hid_suspend(bool suspend)
+static void hid_suspend(bool suspend)
 {
     if (h.suspended != suspend) {
         h.suspended = suspend;
@@ -134,7 +134,7 @@ static unsigned word(const uint8_t *p)
 
 /* Return the descriptor's true size. The controller handles truncation
  * to wLength, short packets and the status stage. */
-int hid_setup(const uint8_t setup[8], uint8_t reply[USB_CONTROL])
+static int hid_setup(const uint8_t setup[8], uint8_t reply[USB_CONTROL])
 {
     unsigned v = word(setup + 2), i = word(setup + 4), n = word(setup + 6);
     h.expected = 0;
@@ -210,7 +210,7 @@ int hid_setup(const uint8_t setup[8], uint8_t reply[USB_CONTROL])
     case 0x2109:
         if (!i && h.configured && v == 0x201 && (n == 1 || n == 2)) {
             h.expected = n;
-            return USB_LED;
+            return USB_OUTPUT;
         }
         break;
     case 0x210a: /* SET_IDLE, in units of four milliseconds */
@@ -231,7 +231,7 @@ int hid_setup(const uint8_t setup[8], uint8_t reply[USB_CONTROL])
     return USB_STALL;
 }
 
-bool hid_output(const uint8_t *packet, unsigned count)
+static bool hid_output(const uint8_t *packet, unsigned count)
 {
     unsigned expected = h.expected;
     h.expected = 0;
@@ -277,7 +277,8 @@ bool os_hid(int transport)
     }
     if (h.phase != OFF)
         return h.phase <= ATTACHED;
-    if (!otg_start())
+    static const otg_function_t device_class = {hid_setup, hid_output, hid_reset, hid_suspend, NULL};
+    if (!otg_start(&device_class))
         return false;
     hid_reset();
     h.phase = STARTING;

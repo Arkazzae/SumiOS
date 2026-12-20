@@ -349,6 +349,8 @@ def main():
         boot(qemu, directory, "hid.raw",
              [*startup, "@motion-offline", "@hid-local", "@hid-online", "@hid-key",
               "@hid-mouse", "@hid-ok"])
+        boot(qemu, directory, "portal.raw",
+             [*startup, "@portal-link", "@portal-paired", "@portal-ok"])
         boot(qemu, directory, "vault.raw",
              [*startup, "@vault-working", "@vault-empty", "@vault-saved", "@vault-working",
               "@vault-open", "@vault-ok"])

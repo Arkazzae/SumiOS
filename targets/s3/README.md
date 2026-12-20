@@ -3,7 +3,7 @@
 This port boots a five-tool desktop from flash or temporarily over USB.
 The loader, startup, scheduler, flash store, keyboard and display drivers
 live here. It reuses the SumiOS renderer, fonts, icons and QR app.
-It runs on one core with static memory and no network stack. The interactive
+It runs on one core with static memory. The interactive
 flash build keeps notes, a timer preset, QR records, volume and display preferences
 across boots. The package build has a [read/write microSD driver](card/README.md)
 and supports [signed native A/B updates](update/README.md) on a disposable
@@ -59,6 +59,10 @@ needs a board check. This build has no Bluetooth support.
 
 In this build, System → C opens the [microSD reader](card/README.md).
 Press U there to [transfer a file or install a pinned app over USB](transfer.md).
+Press P for the [USB Portal](net/README.md). A trusted computer with an NCM
+driver can pair at `http://192.168.77.1` and transfer files. Esc closes
+all Portal sessions and restores the serial port. Tests use a simulated
+cable. Wi-Fi and Internet access remain unavailable.
 The native app partition with
 reserved card slots is `cardputer/with-apps/apps.bin`. Use a spare card with
 backed-up data. File operations are experimental and can modify the card.

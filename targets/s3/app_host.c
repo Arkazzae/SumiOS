@@ -17,6 +17,9 @@
 #include "playback.h"
 #include "vault.h"
 #include "usb/hid.h"
+#ifdef S3_CARD
+#include "net/internal.h"
+#endif
 #endif
 
 #if defined(S3_BOOT_APPS) && !defined(HOST)
@@ -29,18 +32,21 @@ extern const os_app_t app_qr;
 #undef S3_PACKAGE
 #endif
 #endif
-/* The app still has a 48 KiB limit. Only the shell and SD or USB
- * staging can use the whole page, after the app has closed. */
+/* The app still has a 48 KiB limit. The shell, cable Portal and SD or
+ * USB staging can each use the whole page after the app has closed. */
 static union {
 #ifdef S3_BOOT_APPS
     _Alignas(16) uint8_t bytes[OS_APP_PAGE];
     s3_home_frame_t home;
+#ifdef S3_CARD
+    s3_net_t portal;
+#endif
 #else
     _Alignas(16) uint8_t bytes[8192];
 #endif
 } page;
 #ifdef S3_BOOT_APPS
-_Static_assert(sizeof page == OS_APP_PAGE, "shell buffers exceed the shared page");
+_Static_assert(sizeof page == OS_APP_PAGE, "desktop buffers exceed the shared page");
 static const char *namespace;
 #endif
 static const os_app_t *active;
@@ -111,6 +117,10 @@ bool s3_app_typing(void)
 
 bool s3_app_open(unsigned index, int64_t now)
 {
+#ifdef S3_CARD
+    if (s3_portal()->state != USB_OFF)
+        return false;
+#endif
     if (active || index >= S3_APP_COUNT)
         return false;
 #if defined(S3_BOOT_APPS) && !defined(HOST)
@@ -202,11 +212,26 @@ void s3_qr_reset(void)
 #ifdef S3_BOOT_APPS
 uint8_t *s3_app_buffer(unsigned size)
 {
+#ifdef S3_CARD
+    if (s3_portal()->state != USB_OFF)
+        return NULL;
+#endif
     return !active && size <= sizeof page.bytes ? page.bytes : NULL;
 }
 
+#ifdef S3_CARD
+s3_net_t *s3_net_memory(void)
+{
+    return active ? NULL : &page.portal;
+}
+#endif
+
 s3_home_frame_t *s3_home_frame(void)
 {
+#ifdef S3_CARD
+    if (s3_portal()->state != USB_OFF)
+        return NULL;
+#endif
     return active ? NULL : &page.home;
 }
 #endif

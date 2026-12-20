@@ -18,6 +18,7 @@
 #include "playback.h"
 #include "vault.h"
 #include "usb/hid.h"
+#include "net/portal.h"
 #endif
 #include "system/awake.h"
 #ifdef S3_BOOT_APPS
@@ -94,7 +95,7 @@ static bool guarded(void)
 
 enum { TIMERS, INPUT, SENSOR, SAVE,
 #ifdef S3_CARD
-    HID,
+    USB_TASK,
 #endif
     REDRAW, LIGHT,
 #ifdef S3_FLASH_STORE
@@ -225,7 +226,7 @@ static void light(void *context, uint32_t now)
     awake_facts_t facts = {.off = s3_off_time()};
 #ifdef S3_CARD
     if (s3_voice_capture() || s3_pcm_active() || s3_transfer()->state != LINK_CLOSED ||
-        s3_hid_pending())
+        s3_hid_pending() || s3_portal_pending())
         facts.held = s->desktop->now + 1000000;
 #endif
 #ifdef S3_BOOT_APPS
@@ -552,12 +553,14 @@ static void paint(void *context, uint32_t now)
 }
 
 #ifdef S3_CARD
-static void hid(void *context, uint32_t now)
+static void usb_step(void *context, uint32_t now)
 {
     session_t *s = context;
     s3_hid_step(now);
-    if (s3_hid_pending())
-        s3_arm(&s->tasks[HID], now, 1, 0);
+    if (s3_portal_step(now, s->desktop->battery))
+        redraw(s, now);
+    if (s3_hid_pending() || s3_portal_pending())
+        s3_arm(&s->tasks[USB_TASK], now, 1, 0);
 }
 
 static void derive(void *context, uint32_t now)
@@ -581,7 +584,7 @@ static void interact(desktop_t *d)
     s.tasks[TRANSFER].run = transfer;
     s.tasks[HEALTH].run = health;
     s.tasks[DERIVE].run = derive;
-    s.tasks[HID].run = hid;
+    s.tasks[USB_TASK].run = usb_step;
 #endif
     s.tasks[LIGHT].run = light;
     s3_arm(&s.tasks[LIGHT], 0, 0, 0);
@@ -613,8 +616,8 @@ static void interact(desktop_t *d)
 #ifdef S3_FLASH_STORE
 #ifdef S3_CARD
             bool audio = s3_voice_pending() || s3_play_pending();
-            if (!s.tasks[HID].armed && s3_hid_pending())
-                s3_arm(&s.tasks[HID], now, 0, 0);
+            if (!s.tasks[USB_TASK].armed && (s3_hid_pending() || s3_portal_pending()))
+                s3_arm(&s.tasks[USB_TASK], now, 0, 0);
             /* Run one batch per pass after all input and device work. */
             if (s3_vault_pending())
                 s3_arm(&s.tasks[DERIVE], now, 0, 0);

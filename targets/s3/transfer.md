@@ -3,8 +3,8 @@
 The interactive **flash** image from `make s3-apps` has a single-request
 file and package transfer screen. It speaks directly to the ESP32-S3
 USB Serial/JTAG endpoint. It works without a network or a USB Ethernet
-driver. The [release Portal](../../docs/portal-usb.md) uses a separate
-transport and pairing protocol. The release system and the temporary
+driver. Press P instead of U to pair a browser over the separate
+[native USB Portal](net/README.md). The release system and the temporary
 RAM diagnostic cannot accept these transfers.
 
 This implementation is experimental. Use a test device with a backup

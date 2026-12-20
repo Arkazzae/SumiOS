@@ -5,6 +5,7 @@
 #include "boot/catalog/xip.h"
 #ifdef S3_CARD
 #include "usb/hid.h"
+#include "net/portal.h"
 #endif
 
 #define FIFO (*(volatile uint32_t *)0x60038000)
@@ -13,7 +14,7 @@
 static unsigned receive(uint8_t *bytes, unsigned room)
 {
 #ifdef S3_CARD
-    if (s3_hid_pending())
+    if (s3_hid_pending() || s3_portal_pending())
         return 0;
 #endif
     unsigned n = 0;
@@ -25,7 +26,7 @@ static unsigned receive(uint8_t *bytes, unsigned room)
 static unsigned send(const uint8_t *bytes, unsigned count)
 {
 #ifdef S3_CARD
-    if (s3_hid_pending())
+    if (s3_hid_pending() || s3_portal_pending())
         return 0;
 #endif
     if (!(STATUS & 2))

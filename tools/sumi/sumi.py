@@ -368,13 +368,21 @@ def cmd_status(args):
 def cmd_ls(args):
     device = connect(args)
     path = card_path(args.path)
-    listing = device.call("GET", "/api/files", {"path": path}, says={
-        "path": "That is a file, not a folder.", "missing": f"There is no folder {path} on the card."})
-    for e in listing.get("entries", []):
-        # The card's times are local wall-clock time written as if they were UTC.
-        when = time.strftime("%Y-%m-%d %H:%M", time.gmtime(e["time"])) if e.get("time") else " " * 16
-        size = "" if e.get("dir") else size_words(e.get("size", 0))
-        print(f"{size:>10}  {when}  {e['name']}{'/' if e.get('dir') else ''}")
+    query = {"path": path}
+    while True:
+        listing = device.call("GET", "/api/files", query, says={
+            "path": "That is a file, not a folder.", "missing": f"There is no folder {path} on the card."})
+        for e in listing.get("entries", []):
+            # The card stores local time as if it were UTC.
+            when = time.strftime("%Y-%m-%d %H:%M", time.gmtime(e["time"])) if e.get("time") else " " * 16
+            size = "" if e.get("dir") else size_words(e.get("size", 0))
+            print(f"{size:>10}  {when}  {e['name']}{'/' if e.get('dir') else ''}")
+        if "next" not in listing:
+            break
+        after = listing["next"]
+        if type(after) is not int or not query.get("after", 0) < after <= 0xffffffff:
+            raise Failure("The device returned an invalid folder position.")
+        query["after"] = after
     if "free" in listing:
         print(f"{size_words(listing['free'])} free of {size_words(listing.get('total', 0))}")
 
@@ -461,7 +469,7 @@ def cmd_put(args):
         entry = device.call("PUT", "/api/file", {"path": path}, body=f, length=size,
                             progress=Progress("put", size), timeout=60, says={
                                 "missing": "The folder to put it in does not exist. Make it with sumi mkdir.",
-                                "exists": "There is a folder with that name. End the path with / to put the file in it."})
+                                "exists": "That name is already in use. Choose a new name or end a folder path with /."})
     print(f"{args.local} -> {path}, {size_words(entry.get('size', size))}")
 
 

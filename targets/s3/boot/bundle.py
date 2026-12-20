@@ -91,6 +91,8 @@ def verify_primary(elf, primary, apps):
         raise ValueError("Expected the board entropy source and crypto engines")
     if not {"otg_read", "otg_write", "otg_start", "s3_hid_step", "os_turn"} <= symbols:
         raise ValueError("Expected the board USB and motion drivers")
+    if not {"ncm_open", "s3_portal_step", "net_step", "portal_auth_pair", "tcp_input"} <= symbols:
+        raise ValueError("Expected the native USB Portal")
     pins = bytearray()
     for name in NAMES:
         blob = apps[name]

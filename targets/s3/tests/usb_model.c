@@ -18,8 +18,8 @@ static const uint32_t initial[] = {
 static struct {
     uint32_t words[0xe04 / 4], pins[12];
     bool invalid, stuck, flush;
-    uint32_t status[2], rx[16], tx[2][16];
-    unsigned pops, read, put[2], size[2];
+    uint32_t status[2], rx[16], tx[3][16];
+    unsigned pops, read, put[3], size[3];
 } bus;
 
 void usb_model_init(void)
@@ -30,7 +30,7 @@ void usb_model_init(void)
     REG(0x804) = 2;
     REG(0x808) = 6;
     REG(RESET) = ENABLE;
-    REG(0x918) = REG(0x938) = 64;
+    REG(0x918) = REG(0x938) = REG(0x958) = 64;
 }
 
 bool usb_model_valid(void)
@@ -76,15 +76,20 @@ void otg_delay(unsigned us)
 
 uint32_t otg_read(uint32_t address)
 {
-    if (address < BASE || address >= BASE + 0x3000)
+    if (address < BASE || address >= BASE + 0x4000)
         return *pin(address);
     unsigned off = address - BASE;
     if (off == 0x20 && bus.pops) {
         uint32_t s = bus.status[2 - bus.pops--];
         if (!bus.pops) {
             REG(GINT) &= ~16u;
-            REG(OUT0 + 8) |= ((s >> 17) & 15) == 4 ? 8 : 1;
-            REG(OUT0) &= ~ENABLE;
+            if (s == (1u << 17)) {
+                REG(GINT) |= 128;
+                return s;
+            }
+            unsigned reg = OUT0 + (s & 15) * 32;
+            REG(reg + 8) |= ((s >> 17) & 15) == 4 ? 8 : 1;
+            REG(reg) &= ~ENABLE;
         }
         return s;
     }
@@ -99,12 +104,12 @@ uint32_t otg_read(uint32_t address)
 
 void otg_write(uint32_t address, uint32_t value)
 {
-    if (address < BASE || address >= BASE + 0x3000) {
+    if (address < BASE || address >= BASE + 0x4000) {
         *pin(address) = value;
         return;
     }
     unsigned off = address - BASE;
-    if (off == 0x1000 || off == 0x2000) {
+    if (off == 0x1000 || off == 0x2000 || off == 0x3000) {
         unsigned ep = off / 4096 - 1;
         if (!(REG(IN0 + ep * 32) & ENABLE) || bus.put[ep] * 4 >= bus.size[ep] ||
             bus.put[ep] >= 16) {
@@ -123,15 +128,32 @@ void otg_write(uint32_t address, uint32_t value)
         REG(off) = ENABLE | (((value & 1) ? bus.stuck : bus.flush) ? value : 0);
         if (value & 32) {
             unsigned n = (value >> 6) & 31;
-            for (unsigned i = 0; i < 2; ++i)
+            for (unsigned i = 0; i < 3; ++i)
                 if (n == 16 || n == i)
                     bus.put[i] = 0;
         }
         break;
-    case GINT: case 0x908: case 0x928: case 0xb08:
+    case 0x804:
+        if (value & (1u << 9)) {
+            if (bus.pops)
+                bus.invalid = true;
+            bus.status[1] = 1u << 17;
+            bus.pops = 1;
+            REG(GINT) |= 16;
+        }
+        if (value & (1u << 10))
+            REG(GINT) &= ~128u;
+        REG(off) = value & ~(3u << 9);
+        break;
+    case 0xb40:
+        if ((value & (1u << 30)) && !(REG(GINT) & 128))
+            bus.invalid = true;
+        REG(off) = value & (1u << 30) ? 0 : value & ~(7u << 26);
+        break;
+    case GINT: case 0x908: case 0x928: case 0x948: case 0xb08: case 0xb48:
         REG(off) &= ~value;
         break;
-    case 0x900: case 0x920: {
+    case 0x900: case 0x920: case 0x940: {
         unsigned n = (off - IN0) / 32;
         if (value & (1u << 30)) {
             REG(off) &= ~ENABLE;
@@ -141,7 +163,7 @@ void otg_write(uint32_t address, uint32_t value)
         if (value & ENABLE) {
             unsigned length = REG(off + 16) & 0x7ffff;
             if ((REG(off) & ENABLE) || (REG(off + 16) >> 19) != 1 ||
-                length > (n ? USB_INTERRUPT : 64) || !(value & (1 << 26)))
+                length > (n == 1 ? USB_INTERRUPT : 64) || !(value & (1 << 26)))
                 bus.invalid = true;
             bus.size[n] = length;
             bus.put[n] = 0;
@@ -161,12 +183,13 @@ void usb_model_event(uint32_t bits)
         bus.pops = 0;
         REG(GINT) &= ~16u;
         REG(IN0) = REG(IN0 + 32) = REG(OUT0) = 0;
+        REG(IN0 + 64) = REG(OUT0 + 64) = 0;
     }
 }
 
-static void push(bool setup, const uint8_t *data, unsigned size)
+static void push(unsigned ep, bool setup, const uint8_t *data, unsigned size)
 {
-    if (bus.pops || size > 64 || !(REG(OUT0) & ENABLE)) {
+    if (bus.pops || size > 64 || !(REG(OUT0 + ep * 32) & ENABLE)) {
         bus.invalid = true;
         return;
     }
@@ -174,8 +197,8 @@ static void push(bool setup, const uint8_t *data, unsigned size)
         REG(IN0) &= ~STALL;
         REG(OUT0) &= ~STALL;
     }
-    bus.status[0] = ((setup ? 6u : 2u) << 17) | (size << 4);
-    bus.status[1] = (setup ? 4u : 3u) << 17;
+    bus.status[0] = ((setup ? 6u : 2u) << 17) | (size << 4) | ep;
+    bus.status[1] = ((setup ? 4u : 3u) << 17) | ep;
     bus.pops = 2;
     bus.read = 0;
     if (size)
@@ -186,18 +209,26 @@ static void push(bool setup, const uint8_t *data, unsigned size)
 void usb_model_setup(unsigned type, unsigned request, unsigned value, unsigned index, unsigned length)
 {
     uint8_t b[8] = {type, request, value, value >> 8, index, index >> 8, length, length >> 8};
-    push(true, b, 8);
+    push(0, true, b, 8);
 }
 
 void usb_model_out(const uint8_t *data, unsigned size)
 {
-    push(false, data, size);
+    push(0, false, data, size);
+}
+
+bool usb_model_bulk(const uint8_t *data, unsigned size)
+{
+    if (bus.pops || !usb_model_connected() || !(REG(OUT0 + 64) & ENABLE))
+        return false;
+    push(2, false, data, size);
+    return true;
 }
 
 int usb_model_take(unsigned ep, uint8_t packet[64])
 {
     unsigned reg = IN0 + ep * 32;
-    if (ep > 1 || !usb_model_connected())
+    if (ep > 2 || !usb_model_connected())
         return -1;
     if (REG(reg) & STALL)
         return -2;

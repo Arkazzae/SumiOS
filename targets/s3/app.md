@@ -17,7 +17,9 @@ The built-in QR app has 8 KiB. Package mode enforces the SDK limit of
 48 KiB per app. Closing an app clears its declared state. The [shell](home.c)
 borrows the same 64 KiB page for its white layer, columns and pictures.
 The [card reader](card/README.md) and [USB transfer](transfer.md) use the
-page for package staging outside the shell. The [native store](store.c)
+page for package staging outside the shell. The [USB Portal](net/README.md)
+uses that page for network buffers and session state while it is open.
+Closing the Portal clears this state. The [native store](store.c)
 holds 17 records of up to 571 bytes each for the sixteen slots and cursor
 or draft. Closing the app saves its place. The interactive flash build
 [persists these records](README.md#persistent-data) across resets in plaintext.

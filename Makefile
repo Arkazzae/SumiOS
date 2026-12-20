@@ -60,8 +60,11 @@ test-s3-interop:
 	CC="$(CC)" OPENSSL_ROOT="$(OPENSSL_ROOT)" $(PYTHON) -BS targets/s3/tests/test_vault_interop.py
 
 test-s3-host: $(BUILD)/check_update $(BUILD)/transfer_bridge $(BUILD)/settings_image \
-              $(BUILD)/test_s3_vault $(BUILD)/test_s3_vault_random $(BUILD)/test_s3_hid test-s3-ota
+              $(BUILD)/test_s3_vault $(BUILD)/test_s3_vault_random $(BUILD)/test_s3_hid \
+              $(BUILD)/test_s3_ncm $(BUILD)/net_bridge test-s3-ota
 	$(BUILD)/test_s3_hid
+	$(BUILD)/test_s3_ncm
+	$(PYTHON) -BS targets/s3/tests/test_net.py $(BUILD)/net_bridge
 	$(BUILD)/test_s3_vault
 	$(BUILD)/test_s3_vault_random
 	$(BUILD)/check_update updates/test.json updates/test.json.sig
@@ -126,6 +129,25 @@ $(BUILD)/test_s3_cache: targets/s3/tests/test_cache.c targets/s3/card/cache.c ta
 
 S3_FILES := $(addprefix targets/s3/card/,sd.c fat.c blocks.c names.c volume.c directory.c files.c) \
             components/portal/src/path.c targets/s3/tests/card_model.c targets/s3/tests/files_disk.c
+S3_NCM := targets/s3/usb/ncm.c targets/s3/usb/otg.c targets/s3/tests/usb_model.c \
+          targets/s3/usb/ncm.h targets/s3/usb/otg.h targets/s3/tests/usb_model.h
+$(BUILD)/test_s3_ncm: targets/s3/tests/test_ncm.c $(S3_NCM) tests/test.h
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) $(SAN) -o $@ $(filter %.c,$^)
+
+$(BUILD)/s3_page.h: targets/s3/net/page.py targets/s3/net/index.html version.txt
+	@mkdir -p $(@D)
+	$(PYTHON) -BS $< $@
+
+$(BUILD)/net_bridge: targets/s3/tests/net_bridge.c $(S3_NCM) $(S3_FILES) $(BUILD)/s3_page.h \
+                     $(wildcard targets/s3/net/*.[ch] targets/s3/card/*.h) $(HEADERS) \
+                     targets/s3/boot/loader/sha256.c targets/s3/boot/loader/sha256.h \
+                     targets/s3/vault.h targets/s3/civil.h targets/s3/tests/files_disk.h \
+                     components/portal_usb/dhcp.h components/portal/src/utf8.h \
+                     $(addprefix components/portal/src/,auth.c request.c name.c json.c mdns.c) \
+                     components/update/src/json.c
+	$(CC) $(CFLAGS) $(SAN) -DS3_FILE_TEST -Icomponents/portal/src -I$(BUILD) -o $@ $(filter %.c,$^)
+
 $(BUILD)/transfer_bridge: targets/s3/tests/transfer_bridge.c $(S3_FILES) targets/s3/transfer.c targets/s3/transfer.h \
                          targets/s3/card/cache.c targets/s3/boot/loader/sha256.c targets/s3/boot/catalog/apps.inc \
                          targets/s3/app.h targets/s3/flash.h targets/s3/tests/card_model.h targets/s3/tests/files_disk.h \

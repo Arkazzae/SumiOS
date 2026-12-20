@@ -37,6 +37,7 @@ if [ "$#" -eq 1 ]; then
     "$python" -B ../../tools/text/make.py ../../components/shell/text "$out/shell"
     sanitize="-fsanitize=address,undefined -fno-sanitize-recover=undefined"
     shell_objects host cc $sanitize
+    "$python" -BS net/page.py "$out/s3_page.h"
     shell_objects board "$cc" $freestanding -Dsnprintf=s3_snprintf
     # Compile each app with its own dictionary. Do not pick up tests or stale objects.
     native=$("$python" -B boot/catalog/bind.py --host)
@@ -55,6 +56,7 @@ if [ "$#" -eq 1 ]; then
         -DHOST -DS3_BOOT_APPS -DS3_CARD -DS3_I2S_TEST -I$board $offline $player boot/loader/sha256.c \
         i2s.c speaker.c -DS3_IR_MODEL ir.c $desktop $qr_sources $numbers $package_fonts \
         effects.c $calendar $files $test_files $vault tests/vault_engine.c $hid \
+        $network ../../components/update/src/json.c \
         "$out"/shell/host/s3shell-*.o $objects -lm -o "$out/preview-apps"
     "$out/preview-apps" "$out/flash-apps.rgb565" "$out/system-apps.rgb565" \
         "$out/card.rgb565" "$out/card-pl.rgb565" "$out/check-pl.rgb565" "$out/battery.rgb565" \

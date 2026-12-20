@@ -13,6 +13,22 @@ int *__errno(void)
 
 #ifdef S3_BOOT_APPS
 #include "decimal.h"
+char *strcpy(char *dst, const char *src)
+{
+    char *start = dst;
+    while ((*dst++ = *src++)) {}
+    return start;
+}
+
+char *strcat(char *dst, const char *src)
+{
+    char *end = dst;
+    while (*end)
+        ++end;
+    strcpy(end, src);
+    return dst;
+}
+
 int atoi(const char *text)
 {
     return (int)s3_strtol(text, NULL, 10);
