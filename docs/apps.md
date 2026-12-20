@@ -68,9 +68,16 @@ const os_app_t app_counter = {SUMIOS_API, sizeof(counter_t), open, close, key, d
 
 Run `python tools/apps/build.py` from the repository root to write the packages and
 `apps.bin` to `build/apps/`. Use `--out DIR` to choose another folder. Building needs
-Python with `pyelftools` and the Xtensa ESP toolchain on PATH (`xtensa-esp32s3-elf-gcc`
-with picolibc, `objcopy` and `objdump`). ESP-IDF and a separate ROM image are unnecessary.
-The optional `--flash` operation also needs `esptool` and replaces the installed apps.
+Python 3.9 or later and the Xtensa ESP toolchain on PATH (`xtensa-esp32s3-elf-gcc`
+with picolibc and `objdump`). The [ELF reader](../tools/xtensa_elf.py) extracts the linked
+sections and symbols using Python's standard library. The build runs without ESP-IDF or a ROM image.
+The optional `--flash PORT` operation uses pyserial and the
+[SumiOS flash tool](../tools/s3_flash.py). **It replaces all installed apps.**
+It requires the 8 MiB release layout on an unprotected test board. It
+checks the boot header and partition table before erasing and checks
+the ROM's digest before requesting a reset. The transfer protocol has
+only been tested with a [simulated serial bridge](../tests/test_s3_flash.py).
+Back up the board before hardware testing.
 
 [rom.py](../tools/apps/rom.py) lists the 29 allowed libc functions and 90 libgcc
 helpers. The ESP32-S3 linker addresses are the public `__call_<name>` entry points
@@ -235,7 +242,7 @@ On Wi-Fi the device reads `https://raw.githubusercontent.com/owner/repository/HE
 
 ### The official source
 
-The packages of the official apps are in `store/`, one file for each version, and [`sumios.json`](../sumios.json) lists them. Only the `version` in an app's `app.json` is written by hand. Before a release, a maintainer runs `python tools/apps/publish.py` in the ESP-IDF version the firmware is built with:
+The packages of the official apps are in `store/`, one file for each version, and [`sumios.json`](../sumios.json) lists them. Only the `version` in an app's `app.json` is written by hand. To publish new versions, a maintainer runs `python tools/apps/publish.py`. It checks GCC and objdump against the [pinned toolchain](https://github.com/espressif/crosstool-NG/releases/tag/esp-15.2.0_20251204). Run `python tools/apps/publish.py --check-toolchain` to check the tools without writing files.
 
 - A version is built once. Its package is never made again or replaced, even when the SDK or the compiler changes. An app that wants such a change gets it with a higher version. Publishing and `--check` refuse a file in `store/` whose checksum is not the one in the index.
 - The C files and headers, the texts, `app.json` without its version and the icon are the app's sources. If they differ from what the newest published version was made from, the version has to be higher. Tests and pictures do not count.

@@ -4,7 +4,9 @@ See the [development plan](roadmap.md) for current work and release checks.
 
 ## Foundation
 
-SumiOS is written in C on ESP-IDF 6.1, Espressif's SDK. FreeRTOS, Wi-Fi, Bluetooth, TLS and the file system come from the SDK. The drivers for the board, the renderer, the interface and the apps are our own. There is no Arduino, M5Unified or LVGL.
+The [native ESP32-S3 port](../targets/s3/README.md) has its own bootloader, cooperative scheduler, board drivers and flash store. Its [emulator tests](../targets/s3/boot/README.md) run independently of the release SDK. The rest of this page describes the release path.
+
+The release firmware is written in C on ESP-IDF 6.1, Espressif's SDK. FreeRTOS, Wi-Fi, Bluetooth, TLS and the file system come from the SDK. The drivers for the board, the renderer, the interface and the apps are our own. There is no Arduino, M5Unified or LVGL.
 
 ## Layout
 
