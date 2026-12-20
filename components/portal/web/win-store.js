@@ -1,39 +1,21 @@
 // Browse locally. Only ask Cardputer to look up an offer when the user requests an action.
 import { get, request } from './api.js'
 import { download, packageURL } from './store-package.js'
+import { deviceIcon, launchDeviceApp, unpack } from './device-app.js'
 import { cardChanged } from './device.js'
 import { h, icon } from './dom.js'
-import { EN, PL, language, locale, t } from './i18n.js'
+import { EN, PL, fold, language, locale, t } from './i18n.js'
+import { hint, moveInList } from './shortcuts.js'
 
 const url = '/api/store'
 const source = 'https://raw.githubusercontent.com/Arkazzae/SumiOS/HEAD/sumios.json'
 const pageSize = 16
 const busy = s => ['connecting', 'checking', 'downloading', 'writing'].includes(s)
 const command = async (body, signal) => (await request('POST', url, { body, signal })).json()
-const fold = s => s.toLowerCase().replaceAll('ł', 'l').normalize('NFD').replace(/\p{M}/gu, '')
 const amount = bytes => new Intl.NumberFormat(locale(), { maximumFractionDigits: 1 }).format(bytes / 1024) + ' KiB'
 const failure = {
   unknown: 'shopUnknown', stopped: 'shopStopped', no_room: 'shopRoom', cut: 'shopDevice', damaged: 'shopDamaged',
   card_error: 'shopCard', card_foreign: 'shopForeign', library_full: 'shopFull',
-}
-
-// Packed GFX paths contain only absolute moves, lines and quadratic curves.
-function unpack(parts) {
-  if (!Array.isArray(parts)) return ''
-  const data = parts.join('')
-  if (data.length > 684) return ''
-  let raw
-  try { raw = atob(data) } catch { return '' }
-  let d = ''
-  for (let i = 0; i < raw.length;) {
-    const b = raw.charCodeAt(i++), op = b >> 6, n = b & 63
-    if (!op) return !n && i === raw.length ? d : ''
-    const end = i + n * (op === 3 ? 4 : 2)
-    if (end > raw.length || !n || (op === 1 && n !== 1)) return ''
-    d += ' MLQ'[op]
-    while (i < end) d += raw.charCodeAt(i++) + ' '
-  }
-  return ''
 }
 
 // The published index currently has English summaries only. Unknown or revised copy stays verbatim.
@@ -90,23 +72,23 @@ async function catalogue(status) {
 const btn = (label, action, cls = 'btn') => h('button', { type: 'button', class: cls, onClick: action }, label)
 const small = text => h('span', { class: 'quiet small', text })
 const pair = (key, value) => h('div', {}, h('dt', { text: key }), h('dd', { text: value }))
-const tile = a => h('span', { class: 'shop-icon', 'aria-hidden': 'true' },
-  a.path ? icon(a.path, { size: 28, box: 256, fill: true }) : a.name[0])
+const tile = a => deviceIcon(a, 'shop-icon')
 const error = e => t(e.status === 503 ? 'shopBusy' : e.status === 409 ? 'shopChanged' : 'shopLost')
 
-export function makeStore(body) {
-  let apps = [], installed = new Set(), current, mine = false, page = 0, disposed = false
+export function makeStore(body, { openApp }) {
+  let apps = [], installed = new Set(), current, view = 'all', page = 0, disposed = false
   let timer, pending = false, offer, token, deleting = false, api, locked = false
   let usb = false, transfer
   let selecting = false, mineKnown = false, ownSelection = false
   const root = h('div', { class: 'shop' })
-  const all = btn('', () => filter(false), ''), own = btn('', () => filter(true), '')
+  const all = btn('', () => filter('all'), ''), own = btn('', () => filter('mine'), '')
+  const discover = btn('', () => filter('discover'), '')
   const refresh = btn(icon('M14 7a6 6 0 1 0-1 4M14 2v5H9'), load, 'ib')
-  refresh.title = t('shopRefresh')
-  refresh.setAttribute('aria-label', refresh.title)
+  hint(refresh, 'shopRefresh', 'store')
+  refresh.setAttribute('aria-label', t('shopRefresh'))
   const search = h('input', { type: 'search', placeholder: t('shopSearch'), 'aria-label': t('shopSearch'),
-    onInput: () => filter(mine) })
-  const sort = h('select', { 'aria-label': t('shopSort'), onChange: () => filter(mine) },
+    onInput: () => filter(view) })
+  const sort = h('select', { 'aria-label': t('shopSort'), onChange: () => filter(view) },
     t('shopSorts').map(text => h('option', { text })))
   const list = h('div', { class: 'shop-list' })
   const count = h('span', { role: 'status' })
@@ -114,7 +96,7 @@ export function makeStore(body) {
     onClick: () => { page += step; current = null; show() } }, icon(d))
   const prev = arrow(-1, 'shopPrev', 'M10 3L5 8l5 5'), next = arrow(1, 'shopNext', 'M6 3l5 5-5 5')
   const pager = h('div', { class: 'shop-pager' }, prev, count, next)
-  const tabs = h('div', { class: 'shop-tabs' }, all, own, refresh)
+  const tabs = h('div', { class: 'shop-tabs' }, all, own, discover, refresh)
   const controls = h('div', { class: 'shop-search' }, h('label', {},
     icon('M11 10l4 4M12 6.5a5 5 0 1 1-10 0 5 5 0 0 1 10 0'), search), sort)
   const side = h('div', { class: 'shop-side' }, tabs, controls, list, pager)
@@ -125,8 +107,8 @@ export function makeStore(body) {
   detail.append(back, content)
   root.append(side, detail)
   body.append(root)
-  function filter(ownOnly) {
-    mine = ownOnly
+  function filter(nextView) {
+    view = nextView
     page = 0
     current = null
     show()
@@ -136,7 +118,8 @@ export function makeStore(body) {
     list.querySelector('[aria-current=true]')?.focus()
   }
   function show() {
-    const matches = results(apps, installed, mine, search.value, sort.selectedIndex)
+    const catalogue = view === 'discover' ? apps.filter(a => !installed.has(a.id)) : apps
+    const matches = results(catalogue, installed, view === 'mine', search.value, sort.selectedIndex)
     const pages = Math.ceil(matches.length / pageSize)
     page = Math.max(0, Math.min(page, pages - 1))
     const rows = matches.slice(page * pageSize, (page + 1) * pageSize)
@@ -145,15 +128,17 @@ export function makeStore(body) {
       b.replaceChildren(t(text), small(n))
       b.setAttribute('aria-pressed', String(on))
     }
-    tab(all, 'shopAll', apps.length, !mine)
-    own.disabled = !mineKnown
-    tab(own, 'shopMine', mineKnown ? apps.filter(a => installed.has(a.id)).length : '–', mine)
+    const have = apps.filter(a => installed.has(a.id)).length
+    tab(all, 'shopAll', apps.length, view === 'all')
+    own.disabled = discover.disabled = !mineKnown
+    tab(own, 'shopMine', mineKnown ? have : '–', view === 'mine')
+    tab(discover, 'shopDiscover', mineKnown ? apps.length - have : '–', view === 'discover')
     count.textContent = (page + 1) + ' / ' + pages
     pager.hidden = pages < 2
     prev.disabled = page === 0
     next.disabled = page + 1 >= pages
     list.replaceChildren(...rows.map(a => {
-      const row = btn([tile(a), h('span', {}, h('strong', { text: a.name }), small(amount(a.size))),
+      const row = btn([tile(a), h('span', {}, h('strong', { text: a.name }), small(a.summary || amount(a.size))),
         installed.has(a.id) ? h('span', { title: t('shopInstalled') },
           icon('M2 8l4 4 8-8', { stroke: 2 }), h('span', { class: 'sr', text: t('shopInstalled') })) : null],
       () => {
@@ -166,7 +151,8 @@ export function makeStore(body) {
       return row
     }))
     list.scrollTop = 0
-    if (!current) list.append(h('p', { class: 'quiet', text: t(mine && !search.value ? 'shopNone' : 'shopEmpty') }))
+    if (!current) list.append(h('p', { class: 'quiet', text: t(view === 'mine' && !search.value ? 'shopNone' : 'shopEmpty') }),
+      btn(t('shopReset'), () => { search.value = ''; filter('all'); search.focus() }))
     describe()
   }
   function describe() {
@@ -183,8 +169,22 @@ export function makeStore(body) {
     h('p', { text: a.summary }), h('dl', {}, pair(t('shopFile'), amount(a.size)),
       pair(t('shopCopy'), amount(Math.ceil(a.size / 65536) * 65536)), pair('SumiOS API', a.api)), status)
     if (old) status.append(t('shopOld'))
-    else status.append(btn(t(installed.has(a.id) ? 'shopManage' : 'shopInstall') + '…', select, 'btn white'),
-      small(t(usb ? 'shopUSB' : 'shopVerify')))
+    else {
+      if (installed.has(a.id)) status.append(btn([icon('M4 2l9 6-9 6z', { fill: true }), t('shopRun')], run, 'btn primary shop-run'))
+      status.append(btn(t(installed.has(a.id) ? 'shopManage' : 'shopInstall') + '…', select, 'btn white'),
+        small(t(usb ? 'shopUSB' : 'shopVerify')))
+    }
+  }
+  async function run() {
+    if (locked || disposed || !installed.has(current.id)) return
+    lock(true)
+    status.replaceChildren(t('launcherOpening', { name: current.name }))
+    try { await launchDeviceApp(current.id) }
+    catch (e) { return problem(t(e.status === 503 ? 'launcherBusy' : 'launcherFailed')) }
+    if (disposed) return
+    lock(false)
+    describe()
+    openApp('screen', 'resume')
   }
   function lock(value) {
     locked = side.inert = back.disabled = value
@@ -374,6 +374,11 @@ export function makeStore(body) {
       if (disposed) return
       lock(false)
       const before = current
+      // Keep the new app selected so it can be launched immediately after installation.
+      if (view === 'discover' && installed.has(before.id)) {
+        view = 'all'
+        page = Math.floor(results(apps, installed, false, search.value, sort.selectedIndex).indexOf(before) / pageSize)
+      }
       show()
       if (current === before) status.prepend(h('strong', { text: t('shopDone') }))
       return
@@ -418,7 +423,7 @@ export function makeStore(body) {
     body.replaceChildren(root)
     root.classList.remove('focus-app')
     lock(false)
-    filter(false)
+    filter('all')
     if (busy(s.state) && s.id && apps.some(a => a.id === s.id)) {
       search.value = ''
       const order = results(apps, installed, false, '', sort.selectedIndex)
@@ -433,15 +438,34 @@ export function makeStore(body) {
       await track(s)
     }
   }
+  const move = key => moveInList([...list.querySelectorAll('.shop-row')], key)
+  search.addEventListener('keydown', e => {
+    if (e.isComposing || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey || locked) return
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault()
+      move(e.key)
+    } else if (e.key === 'Enter') {
+      e.preventDefault()
+      list.querySelector('.shop-row')?.click()
+    }
+  })
   root.addEventListener('keydown', e => {
     if (e.key === 'Escape' && offer && !pending) reset()
     else if (e.key === 'Escape' && !locked) goBack()
   })
   load()
-  return { dispose() {
-    disposed = true
-    clearTimeout(timer)
-    transfer?.abort()
-    release()
-  } }
+  const commands = {
+    shopSearch() { root.classList.remove('focus-app'); search.focus(); search.select() },
+    shopRefresh: () => refresh.click(), keyUp: () => move('ArrowUp'), keyDown: () => move('ArrowDown'),
+    keyPrev: () => prev.click(), keyNext: () => next.click(),
+  }
+  return {
+    get commands() { return !locked && root.isConnected ? commands : null },
+    dispose() {
+      disposed = true
+      clearTimeout(timer)
+      transfer?.abort()
+      release()
+    },
+  }
 }
