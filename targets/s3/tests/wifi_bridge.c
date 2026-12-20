@@ -9,6 +9,7 @@
 static wifi_station_t station;
 static uint32_t clock_ms;
 static uint8_t counter;
+static bool offload;
 
 static void put(int type, const void *data, unsigned size)
 {
@@ -49,7 +50,7 @@ static bool install_key(void *context, bool pairwise, unsigned id, const uint8_t
     if (key)
         memcpy(record + 2, key, 16);
     put('K', record, key ? 18 : 2);
-    return false;
+    return offload;
 }
 
 static uint32_t milliseconds(void *context)
@@ -111,6 +112,7 @@ int main(void)
             wifi_config_t config = wifi_default_config;
             config.kdf_budget = 8192;
             config.active = size > 6 && in[6];
+            offload = size > 7 && in[7];
             wifi_init(&station, &driver, &upper, &config, in);
             break;
         }

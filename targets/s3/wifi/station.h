@@ -69,9 +69,9 @@ struct wifi_station {
     uint8_t mac[6];
     uint8_t ssid[WIFI_SSID_MAX], ssid_size;
     bool scan_only, have_pmk, sent_m2, hw_pairwise, hw_group;
-    uint8_t channel, tries, attempts, handshakes;
+    uint8_t channel, tries, attempts, handshakes, group_id;
     uint16_t sequence, aid;
-    uint32_t deadline, backoff, last_beacon;
+    uint32_t deadline, limit, backoff, last_beacon;
     wifi_seen_t seen[WIFI_SCAN_MAX];
     uint8_t seen_count;
     wifi_seen_t target;

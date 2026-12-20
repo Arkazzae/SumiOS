@@ -70,10 +70,12 @@ static void install(wifi_station_t *s, bool pairwise, unsigned id, const uint8_t
     const wifi_driver_t *d = s->driver;
     bool hardware = d->install_key && d->install_key(d->context, pairwise, id, key, rsc) && key;
     wifi_key_t *k = pairwise ? &s->pairwise : &s->group;
-    if (pairwise)
+    if (pairwise) {
         s->hw_pairwise = hardware;
-    else
+    } else {
         s->hw_group = hardware;
+        s->group_id = id;
+    }
     if (key && !hardware)
         wifi_key_set(k, key, id, rsc);
     else
@@ -85,7 +87,7 @@ static void forget_keys(wifi_station_t *s)
     if (s->pairwise.valid || s->hw_pairwise)
         install(s, true, 0, NULL, NULL);
     if (s->group.valid || s->hw_group)
-        install(s, false, s->group.id, NULL, NULL);
+        install(s, false, s->group_id, NULL, NULL);
     wifi_key_clear(&s->pairwise);
     wifi_key_clear(&s->group);
     s->hw_pairwise = s->hw_group = false;
@@ -365,6 +367,10 @@ static void remember(wifi_station_t *s, const uint8_t *frame, unsigned size, con
         e.bss.channel = channel;
     if (!e.bss.channel || e.bss.channel > WIFI_CHANNELS)
         return;
+    /* While connecting, other networks must not push the target out. */
+    if (!s->scan_only &&
+        (e.bss.ssid_size != s->ssid_size || memcmp(e.bss.ssid, s->ssid, s->ssid_size)))
+        return;
     e.rssi = rssi < -128 ? -128 : rssi > 0 ? 0 : rssi;
     e.rsn_size = rsn_element(h, e.rsn_element);
     if (e.bss.has_rsn && !e.rsn_size) {
@@ -427,9 +433,13 @@ static void eapol(wifi_station_t *s, const uint8_t *in, unsigned size)
     const wifi_supplicant_t *p = &s->supplicant;
     switch (r) {
     case WIFI_EAPOL_REPLY:
+        /* Message 1 has no MIC, so repeats may extend the wait only up
+         * to the overall limit set at association. */
         if (s->state == WIFI_HANDSHAKE) {
             s->sent_m2 = true;
             arm(s, s->config.handshake);
+            if ((int32_t)(s->deadline - s->limit) > 0)
+                s->deadline = s->limit;
         }
         break;
     case WIFI_EAPOL_PAIRWISE:
@@ -440,7 +450,7 @@ static void eapol(wifi_station_t *s, const uint8_t *in, unsigned size)
         break;
     case WIFI_EAPOL_GROUP:
         if (s->group.valid || s->hw_group)
-            install(s, false, s->group.id, NULL, NULL);
+            install(s, false, s->group_id, NULL, NULL);
         install(s, false, p->gtk_id, p->gtk, p->gtk_rsc);
         break;
     default:
@@ -459,6 +469,9 @@ static void data(wifi_station_t *s, const uint8_t *frame, unsigned size)
     if (!wifi_parse_header(s->frame, size, &h))
         return;
     bool group = h.a1[0] & 1;
+    /* The AP relays our own group frames back to the BSS. */
+    if (group && !memcmp(h.a3, s->mac, 6))
+        return;
     if (h.flags & WIFI_PROTECTED) {
         wifi_key_t *k = group ? &s->group : &s->pairwise;
         if (!k->valid || wifi_ccmp_key_id(s->frame, size) != k->id)
@@ -544,6 +557,7 @@ void wifi_receive(wifi_station_t *s, const uint8_t *frame, unsigned size, int rs
             wifi_wipe(snonce, sizeof snonce);
             s->state = WIFI_HANDSHAKE;
             s->sent_m2 = false;
+            s->limit = now(s) + 3u * s->config.handshake;
             arm(s, s->config.handshake);
         }
         break;

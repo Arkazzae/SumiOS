@@ -260,11 +260,11 @@ def pad_key_data(data):
 
 
 class Bridge:
-    def __init__(self, active=False):
+    def __init__(self, active=False, offload=False):
         self.proc = subprocess.Popen([str(BRIDGE)], stdin=subprocess.PIPE, stdout=subprocess.PIPE)
         self.now = 0
         self.channel = 0
-        self.call("I", STA + bytes([active]))
+        self.call("I", STA + bytes([active, offload]))
 
     def close(self):
         self.proc.stdin.close()
@@ -355,9 +355,9 @@ class AccessPoint:
         assert frames(out) == []
         assert self.bridge.state() == HANDSHAKE
 
-    def data_frame(self, payload, encrypted=None, qos_tid=None, da=STA, group_key=False):
+    def data_frame(self, payload, encrypted=None, qos_tid=None, da=STA, group_key=False, sa=PEER):
         kind = 0x88 if qos_tid is not None else 0x08
-        header = bytes([kind, 0x02]) + b"\0\0" + da + AP + PEER + struct.pack("<H", 0x0120)
+        header = bytes([kind, 0x02]) + b"\0\0" + da + AP + sa + struct.pack("<H", 0x0120)
         if qos_tid is not None:
             header += bytes([qos_tid, 0])
         body = SNAP + payload
@@ -483,6 +483,11 @@ class Handshake(unittest.TestCase):
         out = self.bridge.receive(self.ap.data_frame(b"\x08\x06" + arp, self.ap.gtk,
                                                      da=b"\xff" * 6, group_key=True))
         self.assertEqual(out, [])
+        # Our own broadcast, relayed by the AP, is not delivered back.
+        self.ap.group_pn = 20
+        out = self.bridge.receive(self.ap.data_frame(b"\x08\x06" + arp, self.ap.gtk,
+                                                     da=b"\xff" * 6, group_key=True, sa=STA))
+        self.assertEqual(out, [])
 
         # Station to access point.
         payload = bytes(range(60))
@@ -576,6 +581,55 @@ class Handshake(unittest.TestCase):
                 self.bridge.tick(1000)
         self.assertEqual(events(out), [(WRONG_PASSWORD, 0)])
         self.assertEqual(self.bridge.state(), IDLE)
+
+    def test_repeated_message1_is_bounded(self):
+        self.bridge.connect(SSID, PASS)
+        self.ap.associate()
+        sent = 0
+        out = []
+        for _ in range(10):
+            sent += len(self.ap.message1())
+            out = self.bridge.tick(1500)
+            if frames(out):
+                break
+        # The overall limit is three handshake timeouts after association.
+        self.assertEqual(sent, 4)
+        self.assertEqual(frames(out)[0][24:26], b"\x0f\x00")
+        self.assertEqual(self.bridge.state(), WAITING)
+
+    def test_key_offload(self):
+        self.bridge.close()
+        self.bridge = Bridge(offload=True)
+        self.ap = AccessPoint(self.bridge)
+        self.bridge.connect(SSID, PASS)
+        self.ap.associate()
+        out = self.ap.handshake()
+        self.assertEqual(events(out), [(CONNECTED, 0)])
+        # The driver now decrypts: frames reach the station in the clear.
+        payload = bytes(range(40))
+        out = self.bridge.receive(self.ap.data_frame(b"\x08\x00" + payload))
+        self.assertEqual(out, [("P", ether(STA, PEER, 0x0800, payload))])
+        out = self.bridge.receive(self.ap.data_frame(b"\x08\x06" + payload, da=b"\xff" * 6))
+        self.assertEqual(len(out), 1)
+        # Encrypted frames are the driver's job; the station drops them.
+        self.assertEqual(self.bridge.receive(self.ap.data_frame(b"\x08\x00" + payload,
+                                                                self.ap.tk)), [])
+        out = self.bridge.call("E", ether(PEER, STA, 0x0800, payload))
+        self.assertEqual(frames(out)[0][:2], b"\x08\x01")
+        self.assertEqual(frames(out)[0][24:], SNAP + b"\x08\x00" + payload)
+        # Group rekey removes the old key by its own ID, then installs the new one.
+        self.ap.replay += 1
+        gtk = bytes(range(0x60, 0x70))
+        data = key_wrap(self.ap.ptk[16:32], pad_key_data(gtk_kde(3, gtk)))
+        group1 = eapol_key(INFO_V2 | ACK | MIC | SECURE | ENCRYPTED, self.ap.replay, data=data,
+                           kck=self.ap.ptk[:16])
+        out = self.bridge.receive(self.ap.eapol(group1))
+        keys = [d for k, d in out if k == "K"]
+        self.assertEqual(keys, [bytes([0, 1]), bytes([0, 3]) + gtk])
+        self.assertEqual(frames(out)[0][1], 0x01)
+        out = self.bridge.call("D")
+        keys = [d for k, d in out if k == "K"]
+        self.assertEqual(keys, [bytes([1, 0]), bytes([0, 3])])
 
     def test_deauth_during_handshake(self):
         self.bridge.connect(SSID, "not the passphrase")
