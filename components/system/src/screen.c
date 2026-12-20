@@ -1022,12 +1022,44 @@ static portal_result_t exchange_shop(portal_store_request_t *r, int64_t now)
     if (r->usb != link.portal.usb || (r->usb && portal_stopping()))
         return PS_BUSY;
 #endif
-    if (r->command == WEB_STORE_IDS) {
+    if (r->command == WEB_APP_OPEN) {
+        /* Queue an existing launcher entry. Normal screen processing closes
+         * the previous app and handles card copies after the HTTP reply. */
+        if (store_writing() || store_indexing() || update_busy() || shell.dialog_open ||
+            shell.screen == SHELL_STORE || shell.open >= 0 || then >= 0 ||
+            (app.index >= 0 && (app.asking || app.leaving)))
+            return PS_BUSY;
+        int place = place_of(library_find(apps_library(), r->id));
+        if (place < 0)
+            return PS_CONFLICT;
+        light(now);
+        if (app.index < 0) {
+            then = place;
+        } else if (place != app.shown) {
+            then = place;
+            app.leaving = true;
+        }
+        return PS_OK;
+    }
+    if (r->command == WEB_STORE_IDS || r->command == WEB_APP_LIST) {
         if (store_writing() || store_indexing())
             return PS_BUSY;
         if (r->offset > (uint32_t)listed_count)
             return PS_INVALID;
         int i = (int)r->offset;
+        if (r->command == WEB_APP_LIST) {
+            portal_app_t page[PORTAL_APPS_PER_PAGE];
+            size_t count = 0;
+            while (i < listed_count && count < PORTAL_APPS_PER_PAGE) {
+                library_app_t a = library_app(apps_library(), listed[i++], stored.language);
+                const uint8_t *end = a.icon ? catalog_icon_end(a.icon, a.icon + PORTAL_APP_ICON_MAX)
+                                            : NULL;
+                page[count++] = (portal_app_t){a.id, a.name, a.icon, end ? (size_t)(end - a.icon) : 0};
+            }
+            r->written = portal_apps_json(r->buffer, r->capacity, page, count,
+                                          i < listed_count ? (uint32_t)i : 0);
+            return PS_OK;
+        }
         while (i < listed_count && r->count < PORTAL_STORE_IDS_PER_PAGE) {
             library_app_t a = library_app(apps_library(), listed[i++], "en");
             snprintf(r->ids[r->count++], sizeof r->ids[0], "%s", a.id);

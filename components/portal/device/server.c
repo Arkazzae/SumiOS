@@ -456,6 +456,7 @@ static esp_err_t route(httpd_req_t *req)
 #ifdef SUMIOS_USB_PORTAL
     case PORTAL_STORE_PACKAGE:
 #endif
+    case PORTAL_APPS:
     case PORTAL_STORE_IDS:
     case PORTAL_STORE: {
         portal_store_request_t r = {.command = WEB_STORE_STATUS};
@@ -464,7 +465,15 @@ static esp_err_t route(httpd_req_t *req)
 #ifdef SUMIOS_USB_PORTAL
         r.usb = portal_over_usb();
 #endif
-        if (a.route.handler == PORTAL_STORE_IDS) {
+        if (a.route.handler == PORTAL_APPS && a.method == PORTAL_POST) {
+            int size = !qs && req->content_len < sizeof r.id ? body(req) : -1;
+            valid = size > 0 && portal_app_open(&r, json, (size_t)size);
+        } else if (a.route.handler == PORTAL_APPS) {
+            valid = !req->content_len && portal_store_offset(&r, q, qs);
+            r.command = WEB_APP_LIST;
+            r.buffer = json;
+            r.capacity = WORK_SIZE;
+        } else if (a.route.handler == PORTAL_STORE_IDS) {
             valid = !req->content_len && portal_store_offset(&r, q, qs);
 #ifdef SUMIOS_USB_PORTAL
         } else if (a.route.handler == PORTAL_STORE_PACKAGE) {
@@ -497,7 +506,7 @@ static esp_err_t route(httpd_req_t *req)
         case PS_OK:
             break;
         }
-        size_t n = portal_store_json(json, WORK_SIZE, &r);
+        size_t n = r.command == WEB_APP_LIST ? r.written : portal_store_json(json, WORK_SIZE, &r);
         return n ? http_json(req, "200 OK", json, n)
                  : http_error(req, "500 Internal Server Error", "internal");
     }

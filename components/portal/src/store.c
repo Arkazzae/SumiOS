@@ -40,6 +40,60 @@ static bool app_id(portal_store_request_t *r, const char *s, size_t n)
     return true;
 }
 
+bool portal_app_open(portal_store_request_t *r, const char *id, size_t n)
+{
+    r->command = WEB_APP_OPEN;
+    return id && app_id(r, id, n);
+}
+
+/* Packed icons use the same base64 representation as the Store. Use the end
+ * of the HTTP work buffer for scratch space, away from the screen task stack. */
+size_t portal_apps_json(void *out, size_t size, const portal_app_t *apps, size_t count,
+                        uint32_t next)
+{
+    static const char digits[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    const size_t scratch = (PORTAL_APP_ICON_MAX + 2) / 3 * 4;
+    if (size <= scratch || count > PORTAL_APPS_PER_PAGE)
+        return 0;
+    char *encoded = (char *)out + size - scratch;
+    portal_json_t w;
+    portal_json_start(&w, out, size - scratch);
+    portal_json_object(&w);
+    portal_json_key(&w, "next");
+    portal_json_int(&w, next);
+    portal_json_key(&w, "apps");
+    portal_json_array(&w);
+    for (size_t i = 0; i < count; i++) {
+        const portal_app_t *a = &apps[i];
+        portal_json_object(&w);
+        portal_json_key(&w, "id");
+        portal_json_string(&w, a->id);
+        portal_json_key(&w, "name");
+        portal_json_string(&w, a->name);
+        if (a->icon && a->icon_size && a->icon_size <= PORTAL_APP_ICON_MAX) {
+            size_t n = 0;
+            for (size_t j = 0; j < a->icon_size; j += 3) {
+                size_t left = a->icon_size - j;
+                uint32_t bits = (uint32_t)a->icon[j] << 16;
+                if (left > 1)
+                    bits |= (uint32_t)a->icon[j + 1] << 8;
+                if (left > 2)
+                    bits |= a->icon[j + 2];
+                encoded[n++] = digits[bits >> 18];
+                encoded[n++] = digits[(bits >> 12) & 63];
+                encoded[n++] = left > 1 ? digits[(bits >> 6) & 63] : '=';
+                encoded[n++] = left > 2 ? digits[bits & 63] : '=';
+            }
+            portal_json_key(&w, "icon");
+            portal_json_bytes(&w, encoded, n);
+        }
+        portal_json_close(&w);
+    }
+    portal_json_close(&w);
+    portal_json_close(&w);
+    return portal_json_end(&w);
+}
+
 #ifdef SUMIOS_USB_PORTAL
 bool portal_store_piece(portal_store_request_t *r, const char *query, size_t n,
                         const void *data, size_t length)
@@ -104,7 +158,10 @@ size_t portal_store_json(void *out, size_t size, const portal_store_request_t *r
     portal_json_t w;
     portal_json_start(&w, out, size);
     portal_json_object(&w);
-    if (r->command == WEB_STORE_IDS) {
+    if (r->command == WEB_APP_OPEN) {
+        portal_json_key(&w, "id");
+        portal_json_string(&w, r->id);
+    } else if (r->command == WEB_STORE_IDS) {
         if (r->count > PORTAL_STORE_IDS_PER_PAGE)
             return 0;
         portal_json_key(&w, "next");

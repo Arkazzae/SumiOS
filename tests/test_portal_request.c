@@ -31,6 +31,8 @@ static void routes(void)
         {"GET", "/api/store", PORTAL_STORE, true, false},
         {"POST", "/api/store", PORTAL_STORE, true, false},
         {"GET", "/api/store/installed?offset=32", PORTAL_STORE_IDS, true, false},
+        {"GET", "/api/apps?offset=5", PORTAL_APPS, true, false},
+        {"POST", "/api/apps", PORTAL_APPS, true, false},
         {"DELETE", "/api/store", PORTAL_NO_METHOD, true, false},
         {"POST", "/api/store/installed", PORTAL_NO_METHOD, true, false},
         {"GET", "/api/files?path=/notes", PORTAL_FILES, true, false},

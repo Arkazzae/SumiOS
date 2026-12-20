@@ -598,6 +598,25 @@ test('status follows the contract', async () => {
   assert.equal(s.app, null)
 })
 
+test('launcher lists installed apps only and accepts only a paired launch by id', async () => {
+  freshMinute()
+  const path = '/api/apps'
+  assert.equal((await call('GET', path)).status, 401)
+  assert.equal((await call('POST', path, { body: 'calculator' })).status, 401)
+  const token = await pairNew()
+  const { apps, next } = (await call('GET', path, { token })).json
+  assert.deepEqual(apps.map(a => a.id), ['calculator', 'notes'])
+  assert(apps.every(a => a.name && a.icon))
+  assert.equal(next, 0)
+  assert.equal((await call('GET', path + '?offset=1', { token })).json.apps[0].id, 'notes')
+  assert.equal((await call('GET', path + '?offset=3', { token })).status, 400)
+  for (const body of ['../calculator', 'a/b', 'snake ', 'bad\0id', '']) {
+    assert.equal((await call('POST', path, { token, body })).status, 400)
+  }
+  assert.equal((await call('POST', path, { token, body: 'calendar' })).status, 409)
+  assert.equal((await call('POST', path, { token, body: 'calculator', headers: { origin: 'https://example.com' } })).status, 403)
+})
+
 test('settings require a session, apply only a valid patch and reject stale edits', async () => {
   freshMinute()
   const path = '/api/settings'
