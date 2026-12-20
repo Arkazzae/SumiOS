@@ -47,6 +47,7 @@ TESTS   += $(BUILD)/test_s3_format $(BUILD)/test_s3_sd $(BUILD)/test_s3_fat $(BU
 TESTS   += $(BUILD)/test_s3_cache $(BUILD)/test_s3_card $(BUILD)/test_s3_update
 TESTS   += $(BUILD)/test_s3_tls_interop $(BUILD)/test_s3_tls_cert $(BUILD)/test_s3_tls
 TESTS   += $(BUILD)/test_s3_wifi_crypto
+TESTS   += $(BUILD)/test_s3_wifi_crypto $(BUILD)/test_s3_wifi_frames
 HEADERS := $(wildcard components/*/include/*/*.h components/*/src/*.h tests/*.h tools/*/*.h \
            sdk/*.h sdk/include/*.h sdk/include/*/*.h)
 
@@ -254,6 +255,11 @@ S3_WIFI := $(wildcard targets/s3/wifi/*.c)
 S3_WIFI_HEADERS := $(wildcard targets/s3/wifi/*.h)
 $(BUILD)/test_s3_wifi_crypto: targets/s3/tests/test_wifi_crypto.c targets/s3/wifi/crypto.c \
                               targets/s3/wifi/crypto.h tests/test.h
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) $(SAN) -o $@ $(filter %.c,$^)
+
+$(BUILD)/test_s3_wifi_frames: targets/s3/tests/test_wifi_frames.c targets/s3/wifi/frame.c \
+                              targets/s3/wifi/frame.h tests/test.h
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) $(SAN) -o $@ $(filter %.c,$^)
 
