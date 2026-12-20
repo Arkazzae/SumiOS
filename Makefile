@@ -46,6 +46,7 @@ TESTS   += $(BUILD)/test_s3_speaker $(BUILD)/test_s3_voice $(BUILD)/test_s3_calc
 TESTS   += $(BUILD)/test_s3_format $(BUILD)/test_s3_sd $(BUILD)/test_s3_fat $(BUILD)/test_s3_files
 TESTS   += $(BUILD)/test_s3_cache $(BUILD)/test_s3_card $(BUILD)/test_s3_update
 TESTS   += $(BUILD)/test_s3_tls_interop $(BUILD)/test_s3_tls_cert $(BUILD)/test_s3_tls
+TESTS   += $(BUILD)/test_s3_wifi_crypto
 HEADERS := $(wildcard components/*/include/*/*.h components/*/src/*.h tests/*.h tools/*/*.h \
            sdk/*.h sdk/include/*.h sdk/include/*/*.h)
 
@@ -247,6 +248,14 @@ $(BUILD)/test_s3_vault: targets/s3/tests/test_vault.c targets/s3/tests/vault_eng
                         targets/s3/vault.h targets/s3/app.h sdk/include/sumios/vault.h tests/test.h
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) $(SAN) -DS3_BOOT_APPS -DS3_VAULT_TEST -o $@ $(filter %.c,$^)
+
+# Native Wi-Fi station: host-only, no radio or driver code.
+S3_WIFI := $(wildcard targets/s3/wifi/*.c)
+S3_WIFI_HEADERS := $(wildcard targets/s3/wifi/*.h)
+$(BUILD)/test_s3_wifi_crypto: targets/s3/tests/test_wifi_crypto.c targets/s3/wifi/crypto.c \
+                              targets/s3/wifi/crypto.h tests/test.h
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) $(SAN) -o $@ $(filter %.c,$^)
 
 $(BUILD)/test_s3_vault_random: targets/s3/tests/test_vault_random.c targets/s3/tests/adc_model.h \
                                targets/s3/battery.c targets/s3/battery.h targets/s3/vault_random.c \
