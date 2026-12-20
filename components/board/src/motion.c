@@ -7,116 +7,66 @@
 #include "freertos/task.h"
 #include "i2c.h"
 
-enum {
-    CHIP_ID = 0x00,
-    ACC_X = 0x0c,
-    INTERNAL_STATUS = 0x21, /* Its low 4 bits are 1 once the program runs. */
-    ACC_CONF = 0x40,
-    ACC_RANGE = 0x41,
-    INIT_CTRL = 0x59,
-    INIT_ADDR = 0x5b, /* Two bytes: the place in the program in words, low 4 bits first. */
-    INIT_DATA = 0x5e,
-    PWR_CONF = 0x7c,
-    PWR_CTRL = 0x7d,
-    CMD = 0x7e,
-};
-
-enum {
-    ADDRESS = 0x69,
-    ID = 0x24,
-    TIMEOUT_MS = 20,
-    WAIT_MS = 30,   /* For the program to start. */
-    FIRST_MS = 100, /* For the first reading, which took 30 to 50 ms. */
-    CHUNK = 64,     /* 1.6 ms on the bus, which the keyboard shares. */
-};
-
+enum { TIMEOUT_MS = 20 };
 static i2c_master_dev_handle_t chip;
+static bmi270_t sensor;
+static bool gyro_on;
 
-static bool put(uint8_t reg, uint8_t value)
+static bool write_register(uint8_t address, uint8_t reg, const uint8_t *data, size_t count)
 {
-    return i2c_master_transmit(chip, (uint8_t[]){reg, value}, 2, TIMEOUT_MS) == ESP_OK;
-}
-
-static bool get(uint8_t reg, uint8_t *out, size_t n)
-{
-    return i2c_master_transmit_receive(chip, &reg, 1, out, n, TIMEOUT_MS) == ESP_OK;
-}
-
-/* 128 writes of CHUNK bytes, 220 ms in all. */
-static bool load(void)
-{
-    uint8_t chunk[1 + CHUNK] = {INIT_DATA};
-    if (!put(INIT_CTRL, 0x00))
+    uint8_t packet[1 + BMI270_CHUNK] = {reg};
+    if (address != BMI270_ADDRESS || count > BMI270_CHUNK)
         return false;
-    for (int at = 0; at < BMI270_CONFIG_SIZE; at += CHUNK) {
-        const uint8_t place[] = {INIT_ADDR, (uint8_t)(at / 2 & 15), (uint8_t)(at / 2 >> 4)};
-        memcpy(chunk + 1, bmi270_config + at, CHUNK);
-        if (i2c_master_transmit(chip, place, sizeof place, TIMEOUT_MS) != ESP_OK ||
-            i2c_master_transmit(chip, chunk, sizeof chunk, TIMEOUT_MS) != ESP_OK)
-            return false;
-    }
-    return put(INIT_CTRL, 0x01);
+    memcpy(packet + 1, data, count);
+    return i2c_master_transmit(chip, packet, count + 1, TIMEOUT_MS) == ESP_OK;
 }
 
-/* Until the program has started, for up to WAIT_MS. */
-static bool running(void)
+static bool read_register(uint8_t address, uint8_t reg, uint8_t *out, size_t count)
 {
-    uint8_t status = 0;
-    for (int ms = 0; ms < WAIT_MS && (status & 15) != 1; ms++) {
-        vTaskDelay(pdMS_TO_TICKS(1));
-        get(INTERNAL_STATUS, &status, 1);
-    }
-    return (status & 15) == 1;
+    return address == BMI270_ADDRESS &&
+           i2c_master_transmit_receive(chip, &reg, 1, out, count, TIMEOUT_MS) == ESP_OK;
 }
 
-/* From a reset to the first reading. */
-static bool wake(void)
-{
-    put(CMD, 0xb6); /* A reset, which it may not acknowledge. */
-    /* With two ticks the chip sometimes rejects the first write after reset. */
-    vTaskDelay(pdMS_TO_TICKS(4));
-    /* Without the power saving that slows every access down. Then 100 readings a second. */
-    if (!put(PWR_CONF, 0x00))
-        return false;
-    vTaskDelay(pdMS_TO_TICKS(1));
-    if (!load() || !running() || !put(ACC_CONF, 0xa8) || !put(ACC_RANGE, 0x00) ||
-        !put(PWR_CTRL, 0x04))
-        return false;
-    /* Until the first reading. Its flag for new data stays 0 here, measured, but no real reading
-     * is exactly 0 on all three axes. */
-    int16_t a[3] = {0};
-    for (int ms = 0; ms < FIRST_MS && !(a[0] | a[1] | a[2]); ms++) {
-        vTaskDelay(pdMS_TO_TICKS(1));
-        motion_read(a);
-    }
-    return a[0] | a[1] | a[2];
-}
+static const bmi270_bus_t bus = {.read = read_register, .write = write_register};
 
 bool motion_start(void)
 {
-    uint8_t id = 0;
     if (!chip)
-        chip = i2c_device(ADDRESS);
-    if (!get(CHIP_ID, &id, 1) || id != ID)
-        return false;
-    if (wake())
-        return true;
-    motion_stop(); /* Not left half awake. */
-    return false;
+        chip = i2c_device(BMI270_ADDRESS);
+    sensor = (bmi270_t){0};
+    int16_t sample[3];
+    for (;;) {
+        int delay = bmi270_step(&sensor, &bus, sample);
+        if (delay < 0)
+            return delay == BMI270_READY;
+        if (delay)
+            vTaskDelay(pdMS_TO_TICKS(delay));
+    }
 }
 
 bool motion_read(int16_t out[3])
 {
-    uint8_t raw[6];
-    if (!get(ACC_X, raw, sizeof raw))
+    return chip && bmi270_read(&bus, out);
+}
+
+bool motion_turn(int16_t out[3])
+{
+    if (!chip)
         return false;
-    for (int i = 0; i < 3; i++)
-        out[i] = (int16_t)(raw[2 * i] | raw[2 * i + 1] << 8);
-    return true;
+    if (!gyro_on) {
+        /* GYR_CONF: 100 Hz, normal filtering. GYR_RANGE: +/-2000 deg/s. */
+        const uint8_t config[] = {0xe8, 0x00}, power = 6;
+        if (!write_register(BMI270_ADDRESS, 0x42, config, sizeof config) ||
+            !write_register(BMI270_ADDRESS, 0x7d, &power, 1))
+            return false;
+        gyro_on = true;
+        vTaskDelay(pdMS_TO_TICKS(85));
+    }
+    return read_register(BMI270_ADDRESS, 0x12, (uint8_t *)out, 6);
 }
 
 void motion_stop(void)
 {
-    put(PWR_CTRL, 0x00);
-    put(PWR_CONF, 0x03);
+    gyro_on = false;
+    bmi270_stop(&sensor, &bus);
 }

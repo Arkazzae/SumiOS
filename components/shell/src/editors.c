@@ -338,14 +338,14 @@ void draw_editor(const shell_t *sh, gfx_surface_t *s)
     }
     case EDIT_PORTAL: {
         const link_portal_t *p = &link->portal;
-        char address[23], host[LINK_HOST_MAX + 8];
+        char address[24], host[LINK_HOST_MAX + 9];
         ui_portal_t v = {.status = bar, .title = say(sh, p->usb ? TEXT_PORTAL_USB : TEXT_PORTAL)};
         if (p->state == LINK_PORTAL_ON) {
             v.code = code_text(code, (uint32_t)atoi(p->code));
             /* The name first, when it is held: it is easier to type than the address. */
             int i = 0;
             if (p->host[0]) {
-                snprintf(host, sizeof host, "http://%s", p->host);
+                snprintf(host, sizeof host, "%s://%s", p->https ? "https" : "http", p->host);
                 v.addresses[i++] = host;
             }
             v.addresses[i] = portal_address(p, address);

@@ -3,7 +3,7 @@ import { get } from './api.js'
 import { onCardChange } from './device.js'
 import { h, icon, PATHS } from './dom.js'
 import { fold, locale, t } from './i18n.js'
-import { deviceIcon, launchDeviceApp } from './device-app.js'
+import { deviceIcon, hasWebApp, launchDeviceApp } from './device-app.js'
 
 const appIcon = app => app.web
   ? h('img', { src: `/icons/${app.id}.svg`, width: 76, height: 76, alt: '' })
@@ -34,7 +34,15 @@ export function makeLauncher({ apps, openApp, close, menu }) {
       for (const app of matches) {
         const run = () => launch(app)
         grid.append(h('button', { type: 'button', class: 'app-tile', title: app.name, onClick: run,
-          onContextmenu: e => menu(e, [{ text: t('menuOpen'), run }]) },
+          'data-device': app.web ? null : app.id, onContextmenu: e => {
+            const twin = hasWebApp(app.id) && (app.web ? installed : web).find(a => a.id === app.id)
+            if (!twin) return menu(e, [{ text: t('menuOpen'), run }])
+            const local = app.web ? app : twin, remote = app.web ? twin : app
+            menu(e, [
+              { text: t('openWeb'), run: () => launch(local) },
+              { text: t('shopRun'), run: () => launch(remote) },
+            ])
+          } },
         appIcon(app), h('span', { class: 'app-name', text: app.name })))
       }
       list.append(h('section', { 'aria-label': t(title) }, h('h2', { text: t(title) }), grid))

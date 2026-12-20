@@ -1,4 +1,5 @@
 import { get, post } from './api.js'
+import { services } from './device-app.js'
 import { device, onStatus, refresh } from './device.js'
 import { h, icon } from './dom.js'
 import { errorText, fold, t } from './i18n.js'
@@ -56,7 +57,12 @@ export function makeSettings(body, ctx, first) {
   ]
   const keys = h('div', { class: 'key-prefs', hidden: true })
   const dev = h('div', { hidden: true, 'aria-label': t('dev') })
-  const titles = [...t('prefsTabs'), t('keyTab'), t('dev')]
+  const accounts = h('div', { class: 'account-list', hidden: true },
+    ...services.map(id => h('button', { type: 'button', onClick: () => ctx.openApp(id, 'settings') },
+      h('img', { src: '/icons/' + id + '.svg', alt: '', width: 36, height: 36 }),
+      h('span', {}, h('strong', { text: t(id) }), h('small', { text: t('net_' + id) })),
+      icon('M6 3l5 5-5 5'))))
+  const titles = [...t('prefsTabs'), t('keyTab'), t('netAccounts'), t('dev')]
   const heading = h('h2')
   let developer, editor, visible = true
   function show(index) {
@@ -64,7 +70,8 @@ export function makeSettings(body, ctx, first) {
     filter()
     heading.textContent = titles[index]
     keys.hidden = index !== panels.length
-    dev.hidden = index !== panels.length + 1
+    accounts.hidden = index !== panels.length + 1
+    dev.hidden = index !== panels.length + 2
     actions.hidden = index >= panels.length
     content.hidden = actions.hidden || !base
     if (!keys.hidden) editor ??= makeShortcutSettings(keys)
@@ -81,6 +88,7 @@ export function makeSettings(body, ctx, first) {
     'M14.5 8a6.5 6.5 0 1 1-13 0 6.5 6.5 0 1 1 13 0M8 4v4l3 2',
     'M1 5a11 11 0 0 1 14 0M3.5 8a7 7 0 0 1 9 0M6 11a3 3 0 0 1 4 0M8 14h.1',
     'M6 6V4a2 2 0 1 0-2 2h8a2 2 0 1 0-2-2v8a2 2 0 1 0 2-2H4a2 2 0 1 0 2 2z',
+    'M3 14v-1a5 4 0 0 1 10 0v1M11 5a3 3 0 1 1-6 0 3 3 0 0 1 6 0',
     'M4.5 4L1 8l3.5 4M11.5 4L15 8l-3.5 4M9 2L7 14',
   ]
   const tabs = titles.map((text, i) => h('button', { type: 'button', onClick: () => show(i) }, icon(symbols[i]), text))
@@ -161,7 +169,7 @@ export function makeSettings(body, ctx, first) {
   const reload = h('button', { class: 'btn', text: t('prefsReload'), onClick: () => sync(conflict || !base ? 'load' : 'retry') })
   body.classList.add('prefs')
   const actions = h('div', { class: 'pref-actions' }, status, reload, cancel, save)
-  body.append(h('div', { class: 'pref-layout' }, sidebar, h('div', { class: 'pref-main' }, heading, content, actions, keys, dev)))
+  body.append(h('div', { class: 'pref-layout' }, sidebar, h('div', { class: 'pref-main' }, heading, content, actions, keys, accounts, dev)))
 
   function apply(data) {
     base = data
@@ -242,7 +250,7 @@ export function makeSettings(body, ctx, first) {
   }
 
   function open(tab) {
-    show(tab === 'dev' ? panels.length + 1 : tab?.section ? panels.length : tab?.panel ?? 0)
+    show(tab === 'dev' ? panels.length + 2 : tab?.section ? panels.length : tab?.panel ?? 0)
     if (tab?.section) editor.filter(tab.section, tab.search)
   }
   open(first)

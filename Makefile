@@ -29,6 +29,9 @@ TEXT    := $(BUILD)/text
 SHELL_TEXT := $(TEXT)/components/shell/text
 OBJECTS += $(SHELL_TEXT)/text.o
 STAGE   := $(filter-out tools/stage/cities.c,$(wildcard tools/stage/*.c)) $(BUILD)/stage/cities.o
+OPENSSL_ROOT ?= $(firstword $(wildcard /opt/homebrew/opt/openssl@3 /usr/local/opt/openssl@3))
+$(BUILD)/test_stage $(BUILD)/app_passwords: LDLIBS += $(if $(OPENSSL_ROOT),-I$(OPENSSL_ROOT)/include -L$(OPENSSL_ROOT)/lib) -lcrypto
+$(BUILD)/test_stage $(BUILD)/app_passwords: tools/vault/openssl.c
 TESTS   := $(patsubst tests/test_%.c,$(BUILD)/test_%,$(wildcard tests/test_*.c)) \
            $(patsubst apps/%/test.c,$(BUILD)/app_%,$(wildcard apps/*/test.c))
 TESTS   += $(BUILD)/test_make $(BUILD)/test_app_rom $(BUILD)/test_publish $(BUILD)/test_site
@@ -100,6 +103,12 @@ $(BUILD)/test_app_ram: tests/test_app_ram.c components/system/src/app_ram.c \
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) $(SAN) -Itests/heap -Icomponents/system/src -o $@ $(wordlist 1,2,$^)
 
+DIRECT := $(addprefix components/system/src/direct/,direct.c api.c mail.c feeds.c ftp.c)
+$(BUILD)/test_direct: tests/test_direct.c $(DIRECT) components/update/src/json.c \
+                      components/system/src/direct/direct.h components/update/include/update/json.h
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) $(SAN) -o $@ $(filter %.c,$^)
+
 $(BUILD)/test_%: tests/test_%.c $(OBJECTS) $(HEADERS)
 	$(CC) $(CFLAGS) $(SAN) -o $@ $< $(OBJECTS) $(LDLIBS)
 
@@ -167,7 +176,7 @@ $(BUILD)/app_vpn: apps/qr/qr.c apps/qr/qr.h
 
 # An app and its test, in front of the stage that plays the system.
 .SECONDEXPANSION:
-$(BUILD)/app_%: $$(wildcard apps/$$*/*.[ch]) $$(call texts,apps/$$*) $(STAGE) $(OBJECTS) $(HEADERS)
+$(BUILD)/app_%: $$(wildcard apps/$$*/*.[ch]) $$(call texts,apps/$$*) $(wildcard apps/common/*.h) $(STAGE) $(OBJECTS) $(HEADERS)
 	$(CC) $(CFLAGS) -I$(TEXT)/apps/$*/text $(SAN) -DAPP_FOLDER='"apps/$*"' -o $@ \
 	  $(filter %.c $(BUILD)/stage/cities.o,$(filter-out $(INCLUDED),$^)) $(APP_OBJECTS) $(LDLIBS)
 

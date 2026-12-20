@@ -1,4 +1,8 @@
 idf_build_get_property(usb_portal SUMIOS_USB_PORTAL)
+idf_build_get_property(usb_hid SUMIOS_USB_HID)
+if(usb_hid)
+    set(hid_libs tinyusb esp_tinyusb)
+endif()
 if(usb_portal)
     set(usb_offers ${CMAKE_CURRENT_BINARY_DIR}/usb_store.c)
 endif()
@@ -8,13 +12,20 @@ idf_component_register(
          "src/link.c" "src/listing.c" "src/play.c" "src/run.c" "src/screen.c" "src/services.c"
          "src/settings.c" "src/slots.c" "src/sound.c" "src/store.c" "src/store_card.c" "src/web_store.c" "src/table.c" "src/tilt.c"
          "src/update.c" "src/values.c" "src/forecast.c" "src/weather.c"
-         "src/vpn.c" "src/chat.c" "src/chat_wire.c"
+         "src/vpn.c" "src/chat.c" "src/chat_wire.c" "src/connect.c" "src/direct/direct.c" "src/direct/card.c"
+         "src/direct/network.c" "src/direct/ssh.c" "src/direct/api.c"
+         "src/direct/mail.c" "src/direct/feeds.c" "src/direct/ftp.c"
+         "src/devices.c" "src/vault.c"
          "src/album.c" "src/album_fetch.c" "src/album_jpeg.c" ${usb_offers}
     INCLUDE_DIRS "include" "../../sdk"
     REQUIRES board shell
     # espcoredump is not called from here. Without a component that needs it there is no crash log.
-    PRIV_REQUIRES esp_http_client app_update audio esp-tls esp_app_format esp_mm esp_partition esp_timer
-                  espcoredump fatfs gfx heap lwip mbedtls nvs_flash player portal radio ui update vpn)
+    PRIV_REQUIRES sock_utils libssh esp_http_client app_update audio esp-tls esp_app_format esp_mm esp_partition esp_timer
+                  espcoredump fatfs gfx heap lwip mbedtls nvs_flash player portal radio ui update vpn
+                  esp_driver_rmt ${hid_libs})
+if(usb_hid)
+    target_compile_definitions(${COMPONENT_LIB} PRIVATE SUMIOS_USB_HID=1)
+endif()
 
 idf_build_get_property(python PYTHON)
 set(root ${CMAKE_CURRENT_LIST_DIR}/../..)

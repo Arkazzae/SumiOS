@@ -809,12 +809,12 @@ static bool start(play_t *p)
     return false;
 }
 
-static bool play_list(const os_track_t *tracks, int count, int first, bool compact)
+static bool play_list(const os_track_t *tracks, int count, int first, bool compact, bool web)
 {
     static StaticQueue_t room;
     static uint8_t messages[QUEUE * sizeof(message_t)];
     app_hold();
-    const os_package_t *app = apps_mapped();
+    const os_package_t *app = web ? NULL : apps_mapped();
     sound_start();
     _lock_acquire(&lock);
     if (!queue)
@@ -829,6 +829,7 @@ static bool play_list(const os_track_t *tracks, int count, int first, bool compa
         memset(p->owner, 0, sizeof p->owner);
         if (app)
             memcpy(p->owner, app->id, sizeof p->owner);
+        if (web) strcpy(p->owner, "nami");
         p->package = app;
         p->first = (uint8_t)first;
         p->compact = compact;
@@ -852,12 +853,17 @@ static bool play_list(const os_track_t *tracks, int count, int first, bool compa
 
 bool os_play(const os_track_t *tracks, int count, int first)
 {
-    return play_list(tracks, count, first, false);
+    return play_list(tracks, count, first, false, false);
+}
+
+bool play_nami(const os_track_t *tracks, int count, int first)
+{
+    return play_list(tracks, count, first, true, true);
 }
 
 bool os_play_compact(const os_track_t *tracks, int count, int first)
 {
-    return play_list(tracks, count, first, true);
+    return play_list(tracks, count, first, true, false);
 }
 
 /* Whether the list belongs to the app that asks. Under the lock. */

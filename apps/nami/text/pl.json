@@ -1,0 +1,22 @@
+{
+  "language": "Polski",
+  "loading": "Łączenie…",
+  "needs_setup": "Ustaw konto w Portalu",
+  "offline": "Sprawdź Wi-Fi",
+  "denied": "Brak dostępu",
+  "link_fail": "Błąd połączenia",
+  "limit": "Za dużo danych",
+  "busy": "Połączenie zajęte",
+  "changed": "Dane zmienione",
+  "again": "R odświeża",
+  "empty": "Tu jeszcze nic nie ma",
+  "storage": "Błąd zapisu",
+  "missing": "Sprawdź kartę",
+  "play_fail": "Błąd odtwarzania",
+  "servers": "Serwery Subsonic",
+  "add_server": "Dodaj serwer",
+  "settings": "Dodaj w Portalu",
+  "reload": "Enter odświeża",
+  "tracks": "Brak utworów",
+  "page": "Następna strona"
+}

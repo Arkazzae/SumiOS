@@ -257,6 +257,16 @@ void run_end_to(void **layer)
 {
     take_task();
     chat_end_app();
+#ifndef SUMIOS_HOST_TEST
+    connect_end_app();
+    devices_end_app();
+    if (!strcmp(run.id, "passwords")) {
+        vault_end_app();
+        memset(run.ram.stack, 0, APP_STACK);
+        memset(run.ram.memory, 0, run.app->memory);
+        memset(run.ram.layer, 0, run.layer.stride * GFX_ROWS);
+    }
+#endif
     values_flush();
     apps_unmap();
     if (layer)
@@ -282,6 +292,11 @@ bool run_crashed(char id[16])
 bool app_is_chat(void)
 {
     return xTaskGetCurrentTaskHandle() == run.task && !strcmp(run.id, "chat");
+}
+
+const char *app_caller(void)
+{
+    return xTaskGetCurrentTaskHandle() == run.task ? run.id : NULL;
 }
 
 /* Only the app's own calls count. The system calls the same functions from its tasks too, such as

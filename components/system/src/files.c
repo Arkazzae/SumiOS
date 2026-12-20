@@ -39,7 +39,7 @@ struct os_folder {
 static struct volume {
     FATFS fs;
     sdmmc_card_t card;
-    bool started, playing, storing;
+    bool started, playing, storing, transferring;
     uint8_t used, folders; /* Bits of `places`. */
     union {
         struct os_file file;
@@ -70,7 +70,7 @@ static bool fail(os_error_t e)
 
 static void tidy(void)
 {
-    if (volume && !volume->started && !volume->used && !volume->playing && !volume->storing &&
+    if (volume && !volume->started && !volume->used && !volume->playing && !volume->storing && !volume->transferring &&
         !portal_holds) {
         heap_caps_free(volume);
         volume = NULL;
@@ -83,7 +83,7 @@ static void let_go(void)
         f_mount(NULL, "", 0);
         ff_diskio_register(0, NULL);
         card_stop(&volume->card);
-        volume->started = volume->storing = false;
+        volume->started = volume->storing = volume->transferring = false;
     }
     tidy();
 }
@@ -390,7 +390,7 @@ bool os_space(uint32_t *free_kb, uint32_t *total_kb)
 void files_rest(void)
 {
     _lock_acquire(&lock);
-    if (volume && !volume->used && !volume->playing && !volume->storing && !portal_holds)
+    if (volume && !volume->used && !volume->playing && !volume->storing && !volume->transferring && !portal_holds)
         let_go();
     _lock_release(&lock);
 }
@@ -412,7 +412,7 @@ void files_end(void)
     }
     volume->used = volume->folders = 0;
     retry_at = 0;
-    if (volume->playing || volume->storing || portal_holds)
+    if (volume->playing || volume->storing || volume->transferring || portal_holds)
         tidy();
     else
         let_go();
@@ -491,7 +491,7 @@ void files_play_close(void)
     if (volume && volume->playing) {
         f_close(&volume->play);
         volume->playing = false;
-        if (!volume->used && !volume->storing && !portal_holds)
+        if (!volume->used && !volume->storing && !volume->transferring && !portal_holds)
             let_go();
     }
     _lock_release(&lock);
@@ -521,7 +521,7 @@ void files_portal_hold(bool on)
 {
     _lock_acquire(&lock);
     portal_holds = on;
-    if (!on && volume && !volume->used && !volume->playing && !volume->storing)
+    if (!on && volume && !volume->used && !volume->playing && !volume->storing && !volume->transferring)
         let_go();
     _lock_release(&lock);
 }
@@ -553,7 +553,7 @@ int vpn_read_profile(vpn_mode_t mode, char *out, unsigned limit)
         for (size_t i = 0; i < sizeof file; ++i)
             p[i] = 0;
     }
-    if (volume && !volume->playing && !volume->used && !volume->storing && !portal_holds)
+    if (volume && !volume->playing && !volume->used && !volume->storing && !volume->transferring && !portal_holds)
         let_go();
     error = was;
     _lock_release(&lock);
@@ -577,6 +577,11 @@ os_error_t files_store_enter(uint32_t *mount, uint32_t *card)
     *mount = mount_id;
     *card = (uint32_t)volume->card.cid.serial;
     return OS_OK;
+}
+
+void files_transferring(bool on)
+{
+    volume->transferring = on;
 }
 
 void files_store_leave(void)

@@ -22,6 +22,7 @@
 #include "freertos/semphr.h"
 #include "freertos/task.h"
 #include "files.h"
+#include "direct/direct.h"
 #include "link.h"
 #include "portal/device.h"
 #include "portal/live.h"
@@ -87,6 +88,8 @@ static _lock_t forget_lock;
 static SemaphoreHandle_t forgotten;
 static char forgetting[16];
 static atomic_bool to_forget;
+/* The password vault is local, even with a paired browser open. */
+static atomic_bool private_screen;
 
 /* The app in front. The screen task asks it for one call at a time and stays with the keys and
  * G0 meanwhile. */
@@ -121,7 +124,7 @@ static void transmit(const gfx_scene_t *scene, int x0, int x1)
         int n = x1 - x < GFX_STREAM_COLUMNS ? x1 - x : GFX_STREAM_COLUMNS;
         gfx_stream(scene, x, n, panel_buffer());
         /* The web portal's live screen reads the group before the panel takes it. */
-        if (portal_watched())
+        if (!private_screen && portal_watched())
             portal_live_group(x, n, panel_buffer(), x + n >= x1);
         panel_send(n);
     }
@@ -222,6 +225,7 @@ static void end(void **layer)
 {
     int64_t open_us = esp_timer_get_time() - app.chosen;
     run_end_to(layer);
+    private_screen = false;
     ESP_LOGI(TAG, "%s: closed, %lu pictures in %lld ms, heap %u free, largest block %u",
              app.english, (unsigned long)app.frames, open_us / 1000,
              heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT),
@@ -531,6 +535,7 @@ static void open_app(int i, int64_t now, void **layer)
         refuse(p, started);
         return;
     }
+    private_screen = !strcmp(id, "passwords");
     app = (front_t){.index = index,
                     .shown = i,
                     .name = catalog_name(p, stored.language),
@@ -963,7 +968,7 @@ static void tell_portal(uint8_t battery)
 static void resend(void)
 {
     int x0 = 0, x1 = GFX_W;
-    if (!restore_screen && !portal_live_wanted(&x0, &x1))
+    if (!restore_screen && (private_screen || !portal_live_wanted(&x0, &x1)))
         return;
     if (idle_clock) {
         show_clock(esp_timer_get_time());
@@ -1147,7 +1152,8 @@ static void serve_web(int64_t now)
 
 static void portal_key(uint16_t code, uint8_t held, uint8_t kind)
 {
-    screen_key((os_key_t){code, held, kind});
+    if (!private_screen)
+        screen_key((os_key_t){code, held, kind});
 }
 
 static void run(void *config)
@@ -1333,6 +1339,9 @@ static void portal_changed(const char *path)
         screen_card();
 }
 
+int connect_service(portal_service_t *request);
+void connect_service_tick(bool stopping);
+
 void screen_start(const shell_config_t *config)
 {
     static StaticQueue_t queue;
@@ -1345,6 +1354,9 @@ void screen_start(const shell_config_t *config)
     web_store_seed(esp_random());
     portal_init(&(portal_port_t){.key = portal_key,
                                  .settings = web_settings,
+                                 .service = connect_service,
+                                 .service_tick = connect_service_tick,
+                                 .credential = profile_load,
                                  .shop = web_shop,
                                  .city_name = city_name,
                                  .vpn_hold = vpn_portal_hold,

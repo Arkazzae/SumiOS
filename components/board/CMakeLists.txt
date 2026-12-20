@@ -1,5 +1,5 @@
 idf_component_register(
-    SRCS "src/audio.c" "src/battery.c" "src/bmi270_config.c" "src/button.c" "src/card.c" "src/i2c.c"
+    SRCS "src/audio.c" "src/battery.c" "src/bmi270.c" "src/bmi270_config.c" "src/button.c" "src/card.c" "src/i2c.c"
         "src/keyboard.c" "src/motion.c" "src/panel.c" "src/sweep.c"
     INCLUDE_DIRS "include"
     REQUIRES sdmmc

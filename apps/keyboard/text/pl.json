@@ -1,0 +1,21 @@
+{
+  "language": "Polski",
+  "keyboard": "Klawiatura",
+  "pair": "Sparuj w Ustawieniach",
+  "mouse": "Mysz",
+  "present": "Prezentacja",
+  "hint": "Tab: mysz, prezentacja, skróty",
+  "move": "Przechylaj",
+  "click": "Spacja klika",
+  "talk": "z %d minut",
+  "usb": "Podłącz USB",
+  "switch": "Ctrl+U zmienia USB / BT",
+  "usb_off": "Brak USB w systemie",
+  "shortcuts": "Skróty",
+  "copy": "Kopiuj",
+  "paste": "Wklej",
+  "undo": "Cofnij",
+  "all": "Zaznacz wszystko",
+  "send": "Brak połączenia",
+  "gyro": "Żyroskop"
+}

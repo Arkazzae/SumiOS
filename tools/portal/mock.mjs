@@ -72,7 +72,7 @@ function query(url) {
   return out
 }
 
-const vpnRoot = name => /^vpn(?:~[0-9]{1,4})?[. ]*$/i.test(name)
+const privateRoot = name => /^(?:vpn(?:~[0-9]{1,4})?|accounts|accoun~[0-9]|(?:chat|link)(?:~[0-9]{1,3})?\.txt)[. ]*$/i.test(name)
 
 // A path as the contract allows it, or null.
 export function cardPath(path) {
@@ -80,7 +80,7 @@ export function cardPath(path) {
   if (path === '/') return []
   if (path.endsWith('/') || /[\\\x00-\x1f\x7f\uFFFD]/.test(path)) return null
   const parts = path.slice(1).split('/')
-  if (vpnRoot(parts[0])) return null
+  if (privateRoot(parts[0])) return null
   return parts.every(p => p && p !== '.' && p !== '..') ? parts : null
 }
 
@@ -340,7 +340,7 @@ export function createPortal(options = {}) {
     if (k !== 'dir') return fail(res, 400, 'path')
     const entries = []
     for (const name of await readdir(path)) {
-      if (isTemporary(name) || (!parts.length && vpnRoot(name))) continue
+      if (isTemporary(name) || (!parts.length && privateRoot(name))) continue
       try {
         if ((await lstat(join(path, name))).isSymbolicLink()) continue
         entries.push(await entryOf(join(path, name), name))
@@ -781,7 +781,7 @@ export function createPortal(options = {}) {
   const ROUTES = {
     '/api/hello': ['GET'], '/api/pair': ['POST'], '/api/logout': ['POST'], '/api/logout-all': ['POST'],
     '/api/apps': ['GET', 'POST'],
-    '/api/settings': ['GET', 'POST'],
+    '/api/service': ['POST'], '/api/settings': ['GET', 'POST'],
     '/api/store/package': ['PUT'], '/api/store': ['GET', 'POST'], '/api/store/catalog': ['GET'], '/api/store/installed': ['GET'],
     '/api/status': ['GET'], '/api/files': ['GET'], '/api/file': ['GET', 'PUT', 'DELETE'], '/api/folder': ['POST'],
     '/api/move': ['POST'], '/api/dev': ['GET'], '/api/dev/system': ['POST'], '/api/screen': [], '/api/log': [],
@@ -821,6 +821,7 @@ export function createPortal(options = {}) {
       case 'PUT /api/store/package':
       case 'GET /api/store': case 'POST /api/store': case 'GET /api/store/catalog': case 'GET /api/store/installed':
         return shop(req, res, s, path, q)
+      case 'POST /api/service': return api(res, 403, { error: 'https' })
       case 'GET /api/settings': return api(res, 200, snapshot())
       case 'POST /api/settings': return changeSettings(req, res)
       case 'GET /api/status': return api(res, 200, status())

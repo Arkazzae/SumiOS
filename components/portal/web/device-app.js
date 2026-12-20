@@ -31,6 +31,9 @@ export function deviceIcon(app, cls) {
     path ? icon(path, { size: 50, box: 256, fill: true }) : [...app.name][0])
 }
 
+export const services = ['mail', 'github', 'nami', 'news', 'docker', 'ftp', 'ssh']
+export const hasWebApp = id => services.includes(id) || ['notes', 'paint', 'files', 'terminal'].includes(id)
+
 export async function launchDeviceApp(id) {
   await request('POST', '/api/apps', { body: id })
   refresh()

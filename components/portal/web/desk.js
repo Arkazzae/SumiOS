@@ -1,6 +1,7 @@
 // The desktop: the top bar, the clock and widgets, the dock and the windows.
 import { post } from './api.js'
 import { desktopMotion } from './desktop-motion.js'
+import { services } from './device-app.js'
 import { device, localNow, refresh, startStatus, stopStatus } from './device.js'
 import { dockGestures } from './dock.js'
 import { batteryIcon, h, icon, PATHS, wifiIcon } from './dom.js'
@@ -14,6 +15,7 @@ import { makeFiles } from './win-files.js'
 import { makeNotes } from './win-notes.js'
 import { makePaint } from './win-paint.js'
 import { makeStore } from './win-store.js'
+import { makeService } from './win-service.js'
 import { makeSettings } from './win-settings.js'
 import { makeScreen } from './win-screen.js'
 
@@ -27,6 +29,8 @@ const APPS = [
   { id: 'settings', make: makeSettings, w: 810, h: 516, minW: 348, minH: 348 },
   { id: 'terminal', make: makeTerminal, w: 704, h: 418, minW: 340, minH: 212, apart: true },
 ]
+APPS.push(...services.map(id => ({ id, service: true, w: 896, h: 556, minW: 326, minH: 322,
+  make: (body, ctx, arg) => makeService(id, body, ctx, arg) })))
 const START = { store: [0, 0], settings: [0, 0], screen: [800, 120], files: [400, 60], notes: [760, 36], paint: [300, 30], terminal: [740, 96] }
 const BAR = 46
 
@@ -174,6 +178,7 @@ export function showDesk(root, loggedOut) {
     activeName.setAttribute('aria-label', t('appActions', { name: activeName.textContent }))
     document.title = page !== 'desk' || a ? `${activeName.textContent} · SumiOS` : 'SumiOS'
     for (const app of APPS) {
+      if (app.service) continue
       const w = wins[app.id], item = dockItems[app.id]
       item.mark.dataset.state = !w ? 'closed' : w.min ? 'min' : 'open'
       item.button.setAttribute('aria-label', !w ? t('open', { name: t(app.id) }) : t(w.min ? 'minState' : 'openState', { name: t(app.id) }))
@@ -361,7 +366,7 @@ export function showDesk(root, loggedOut) {
     const app = APPS.find(a => a.id === id)
     let w = wins[id]
     if (!w) {
-      const [x, y] = START[id]
+      const [x, y] = START[id] ?? [0, 0]
       w = wins[id] = { app, x, y, w: app.w, h: app.h, z: ++top, min: false, slot: '' }
       if (id !== 'terminal') {
         w.w = Math.min(w.w, area.clientWidth - 24)
@@ -475,6 +480,10 @@ export function showDesk(root, loggedOut) {
     ]) }, h('img', { src: '/icons/launcher.svg', alt: '', draggable: 'false', width: 54, height: 54 }))
   dock.append(h('div', { class: 'dock-item' }, hint(launchButton, 'launcher', 'dock')))
   for (const app of APPS) {
+    if (app.service) {
+      dockItems[app.id] = { button: launchButton }
+      continue
+    }
     if (app.apart) dock.append(h('span', { class: 'dock-sep', 'aria-hidden': 'true' }))
     const button = h('button', { type: 'button', class: 'dt', onContextmenu: e => appMenu(e, app.id), onClick: () => {
       const w = wins[app.id]

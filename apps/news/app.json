@@ -1,0 +1,10 @@
+{
+  "id": "news",
+  "name": "RSS News",
+  "names": {
+    "pl": "Wiadomości RSS"
+  },
+  "version": "1.0.0",
+  "summary": "Read RSS and Atom feeds offline",
+  "icon": "icon.svg"
+}

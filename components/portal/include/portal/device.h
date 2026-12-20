@@ -10,12 +10,24 @@
 #include <stddef.h>
 #include <stdint.h>
 
+typedef struct {
+    const uint8_t *owner;
+    char *body;
+    char ticket[17];
+    const void *reply;
+    void *memory;
+    void (*release)(void *);
+} portal_service_t;
+
 /* What the portal needs of the system, given once. */
 typedef struct {
     /* A key from the browser, as the keyboard would give it. */
     void (*key)(uint16_t code, uint8_t held, uint8_t kind);
     /* Wakes the screen task, after the facts changed or when the live screen wants a picture. */
     void (*wake)(void);
+    int (*service)(portal_service_t *);
+    void (*service_tick)(bool stopping);
+    int (*credential)(const char *, char *, size_t);
     /* The card, shared with the app and the player under one lock. card_enter takes the lock and
      * returns true with the card mounted; false means no card, and the lock is not held. */
     bool (*card_enter)(void);
@@ -47,6 +59,7 @@ enum { PORTAL_HOST_MAX = 15 };
 typedef struct {
     uint32_t version; /* Changes with every change of the rest. */
     uint8_t state, why;
+    bool https;
 #ifdef SUMIOS_USB_PORTAL
     bool usb;
 #endif

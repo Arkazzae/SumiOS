@@ -25,7 +25,7 @@ function open() {
   if (socket || !users.size || document.hidden) return
   live.state = 'connecting'
   tell()
-  const ws = new WebSocket(`ws://${location.host}/api/screen`)
+  const ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/api/screen`)
   ws.binaryType = 'arraybuffer'
   socket = ws
   ws.onmessage = e => {

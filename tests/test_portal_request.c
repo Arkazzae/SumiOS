@@ -28,6 +28,8 @@ static void routes(void)
         {"GET", "/api/status", PORTAL_STATUS, true, false},
         {"GET", "/api/settings", PORTAL_SETTINGS, true, false},
         {"POST", "/api/settings", PORTAL_SETTINGS, true, false},
+        {"POST", "/api/service", PORTAL_SERVICE, true, false},
+        {"GET", "/api/service", PORTAL_NO_METHOD, true, false},
         {"GET", "/api/store", PORTAL_STORE, true, false},
         {"POST", "/api/store", PORTAL_STORE, true, false},
         {"GET", "/api/store/installed?offset=32", PORTAL_STORE_IDS, true, false},
@@ -200,6 +202,9 @@ static void origins(void)
         CHECK(!origin(m, false, "http://192.168.1.23", NULL, true));
     }
     /* A WebSocket upgrade is a GET that is checked like a write. */
+    CHECK(portal_origin_for(true, PORTAL_POST, false, "https://sumi.local", 18, "sumi.local", 10, false));
+    CHECK(!portal_origin_for(true, PORTAL_POST, false, "http://sumi.local", 17, "sumi.local", 10, false));
+    CHECK(!portal_origin_for(true, PORTAL_GET, true, "https://else.local", 18, "sumi.local", 10, false));
     CHECK(origin("GET", true, "http://192.168.1.23", "192.168.1.23", false));
     CHECK(!origin("GET", true, "http://evil.example", "192.168.1.23", false));
     CHECK(!origin("GET", true, NULL, "192.168.1.23", false));

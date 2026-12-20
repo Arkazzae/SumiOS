@@ -1,0 +1,18 @@
+{
+  "language": "Polski",
+  "title": "Dyktafon",
+  "recording": "Nagranie",
+  "start": "Nowe nagranie",
+  "pause": "Pauza",
+  "playing": "Odsłuch",
+  "empty": "Enter zaczyna nagranie",
+  "error": "Błąd karty",
+  "retry": "R odświeża",
+  "busy": "Dźwięk zajęty",
+  "stop": "Zatrzymaj odtwarzanie",
+  "corrupt": "Błędny plik WAV",
+  "limit": "Limit nagrań",
+  "confirm": "Usunąć nagranie?",
+  "yes": "Enter usuwa",
+  "full": "Brak miejsca"
+}

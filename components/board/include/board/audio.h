@@ -23,3 +23,8 @@ void audio_stop(void);
 
 /* 0 is silent, 10 as loud as the speaker takes, in even steps. Any task may call it. */
 void audio_volume(int level);
+
+/* The ADC shares the clock and data bus with playback. */
+bool microphone_start(void);
+size_t microphone_read(int16_t *out, size_t count);
+void microphone_stop(void);

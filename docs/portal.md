@@ -8,14 +8,19 @@ The optional [USB Portal](portal-usb.md) uses a direct cable connection. It is e
 
 ## Turning it on over Wi-Fi
 
-Settings › Portal. The device joins a known Wi-Fi network and shows a 6-digit code and two addresses:
+Choose **Settings → Portal**. The device joins a known Wi-Fi network and shows a six-digit code, its local name and its IP address. Open the displayed address on a trusted LAN. If the name is already in use the device tries the next one, such as `sumi-2.local`. The code changes on each pairing and each time you turn on Portal.
 
-- `http://sumi.local` works on most computers and phones. If another device on the network already has that name, it takes `sumi-2.local` and shows that instead.
-- `http://192.168.…` always works.
+For the application windows, create a unique certificate with `sh tools/portal/portal-tls.sh ./SD` and keep the displayed SHA-256 fingerprint. The script requires OpenSSL. It accepts an optional second argument with a fixed IPv4 address if you need to connect by IP. With Portal off, copy the new pair to `/accounts/portal.crt` and `/accounts/portal.key` on the microSD. Open [https://sumi.local](https://sumi.local) or the matching HTTPS name shown on the device. Verify the self-signed certificate fingerprint before entering the pairing code. Protect the private key and replace the pair before its one-year expiry.
 
-On the same trusted LAN, open the HTTP address shown on the Cardputer and type the code. The code changes after every pairing and each time the portal is turned on.
+The [HTTPS server](https://docs.espressif.com/projects/esp-idf/en/stable/esp32s3/api-reference/protocols/esp_https_server.html) runs on the Cardputer. With no certificate, the standard Portal starts on HTTP and the service API is blocked. Check the displayed scheme before pairing. HTTP and HTTPS keep separate sessions.
 
 The portal stays on until it is turned off in Settings, Wi-Fi goes, or the device restarts. While it is off nothing listens, and the memory it took is given back.
+
+## Application windows
+
+Open **Applications → Web desktop** for Mail, GitHub, Nami, News, Docker, FTP and SSH. Select **Settings → App accounts** or the account icon in an application to manage profiles. The Cardputer connects to the configured servers. Each application has a separate browser window and a native view that works with Portal off. Nami plays on the device. The native and browser interfaces share the profiles and one network worker. If it is busy, wait for the active operation to finish.
+
+The [Polish guide](aplikacje.md) covers setup, supported protocols and controls. You can also edit the [sample profiles](../examples/accounts/) and copy the ones you need to `/accounts` on the card. Ordinary file access hides that directory. The account editor never returns stored secrets. Passwords, tokens and keys on the microSD are readable to anyone with the card or native code execution. Paired browsers can act as the configured users. Grant limited access and pair only trusted clients.
 
 ## In the browser
 
@@ -117,6 +122,8 @@ The [standalone desktop](../tools/desktop/README.md) runs separately. Its [VPN p
 
 ## From a terminal
 
+The current `sumi` CLI uses plain HTTP. Use the browser for the HTTPS Portal and application windows.
+
 ```sh
 sumi pair sumi.local        # asks for the code
 sumi ls /notes
@@ -131,12 +138,14 @@ It needs only Python 3.9. Everything it can do is in [tools/sumi/README.md](../t
 - Only devices on the same network can reach the Portal. Opening Store fetches the [public index](https://raw.githubusercontent.com/Arkazzae/SumiOS/HEAD/sumios.json) directly from GitHub without credentials or a referrer. Search terms, the installed list and Portal session credentials stay local. Over USB the browser also requests the confirmed package from the official repository. GitHub sees that package path. The browser omits credentials and the referrer and rejects redirects.
 - A browser or computer needs the code from the screen once, then stays paired for 90 days from its last visit. At most 8 are remembered.
 - After three wrong codes the device waits before it checks another, longer each time.
-- The connection is plain HTTP, as on any home device without a certificate. Use it at home, not on a shared network you do not trust.
+- Only pair over a trusted network. Without a certificate HTTP carries screen, file and session data in clear text. HTTPS uses secure cookies and WSS.
 - "Disconnect from the Cardputer" in the browser ends that pairing. `sumi logout --all` ends every one, browsers too.
 
 ## For developers
 
 The rules both sides follow, every address and answer, are in the portal's own code: the pure parts in [`components/portal/src`](../components/portal/src) with tests on the computer, the server in [`components/portal/device`](../components/portal/device), and the web pages in [`components/portal/web`](../components/portal/web).
+
+A paired `POST /api/service` accepts a plain text body with the application ID, action and arguments separated by newlines. It requires HTTPS over Wi-Fi or the experimental USB transport. A 202 response provides a ticket for that session. Send `poll` or `cancel` followed by a newline and the ticket to the same endpoint. Keep polling while the result is 202. Completed responses expire after 15 seconds. Cancellation cannot undo an operation already executed on the server. Check the outcome before repeating a write.
 
 A paired `GET /api/settings` returns the settings, a `version` and localized `cities`. Send only changed writable fields and that version in a JSON `POST /api/settings`, for example `{"version":3,"volume":6}`. The response contains the updated snapshot. A stale version returns HTTP 409 (`conflict`). The browser keeps the draft until you choose **Refresh** to discard it and load the current values. Reapply the changes you still want. A busy device returns HTTP 503. Retry once it is ready.
 
@@ -170,6 +179,6 @@ The authenticated device API returns status at `GET /api/store` and launcher IDs
 
 With `usb: true`, the device looks up a trusted offer locally. Its `file`, `size`, `version` and `sha256` determine the download. After the user confirms and the browser has checked the file, `install` starts the receiver. Send raw chunks of up to 2048 bytes with `PUT /api/store/package?id=<id>&token=<token>&offset=<offset>`. Begin at zero and require `next` to equal the offset plus the chunk length. Retry a chunk only on explicit HTTP 503. Poll the Store for the final outcome. The last acknowledgement alone does not establish a successful installation.
 
-Run `node --test tools/portal/test_mock.mjs` for the HTTP tests. With Playwright and Chromium available, run `node tools/portal/browser.test.cjs` for paired desktop and mobile checks in Polish and English. `NODE_PATH` may point to a separate Playwright installation. Set `PORTAL_SHOTS` to an output folder to save screenshots and optionally set `PORTAL_TEST_APP=apps/calculator` to start the live app simulator.
+Run `node tools/portal/services.test.cjs` with Playwright and Chromium for the seven application windows on a simulated device. Set `SUMI_SHOTS` for screenshots and optionally `CHROME_BIN` for a local Chromium executable. Run `node --test tools/portal/test_mock.mjs` for the HTTP tests. With Playwright and Chromium available, run `node tools/portal/browser.test.cjs` for paired desktop and mobile checks in Polish and English. `NODE_PATH` may point to a separate Playwright installation. Set `PORTAL_SHOTS` to an output folder to save screenshots and optionally set `PORTAL_TEST_APP=apps/calculator` to start the live app simulator.
 
 By default the Chromium tests intercept GitHub requests and serve the index and packages from the checkout. Set `PORTAL_PUBLIC=1` for a live public index and QR package download in the Polish USB test. Uploads still go only to the loopback mock. Set `PORTAL_USB_SHOTS` to a folder for USB confirmation and transfer screenshots.

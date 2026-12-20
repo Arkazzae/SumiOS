@@ -8,6 +8,18 @@ if(SUMIOS_VPN)
 endif()
 
 option(SUMIOS_USB_PORTAL "Experimental local USB Ethernet for the Portal" OFF)
+option(SUMIOS_USB_HID "USB keyboard and mouse for the foreground Keyboard app" OFF)
+if(SUMIOS_USB_HID)
+    if(SUMIOS_USB_PORTAL)
+        message(FATAL_ERROR "Choose a single USB device mode")
+    endif()
+    set(SDKCONFIG "${CMAKE_BINARY_DIR}/sdkconfig")
+    if(NOT SDKCONFIG_DEFAULTS)
+        set(SDKCONFIG_DEFAULTS "sdkconfig.defaults")
+    endif()
+    list(APPEND SDKCONFIG_DEFAULTS "components/system/hid.defaults")
+    include(components/portal_usb/deps.cmake)
+endif()
 if(SUMIOS_USB_PORTAL)
     set(SDKCONFIG "${CMAKE_BINARY_DIR}/sdkconfig")
     if(NOT SDKCONFIG_DEFAULTS)
@@ -17,6 +29,7 @@ if(SUMIOS_USB_PORTAL)
     include(components/portal_usb/deps.cmake)
 endif()
 
+include(components/system/ssh.cmake)
 include($ENV{IDF_PATH}/tools/cmake/project.cmake)
 
 # Only what main needs, so nothing unused is even compiled.
@@ -24,5 +37,6 @@ idf_build_set_property(MINIMAL_BUILD ON)
 idf_build_set_property(SUMIOS_VPN "${SUMIOS_VPN}")
 
 idf_build_set_property(SUMIOS_USB_PORTAL "${SUMIOS_USB_PORTAL}")
+idf_build_set_property(SUMIOS_USB_HID "${SUMIOS_USB_HID}")
 
 project(sumios)

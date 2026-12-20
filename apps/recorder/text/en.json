@@ -1,0 +1,18 @@
+{
+  "language": "English",
+  "title": "Recorder",
+  "recording": "Recording",
+  "start": "New recording",
+  "pause": "Paused",
+  "playing": "Playback",
+  "empty": "Press Enter to record",
+  "error": "Card error",
+  "retry": "R to refresh",
+  "busy": "Audio busy",
+  "stop": "Stop playback first",
+  "corrupt": "Invalid WAV file",
+  "limit": "Recording limit reached",
+  "confirm": "Delete recording?",
+  "yes": "Enter deletes",
+  "full": "Not enough space"
+}

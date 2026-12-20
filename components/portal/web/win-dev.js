@@ -102,7 +102,7 @@ export function makeDev(body) {
   }
   function connect() {
     if (!visible) return
-    const s = new WebSocket(`ws://${location.host}/api/log`)
+    const s = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/api/log`)
     ws = s
     s.onopen = () => {
       if (ws !== s) return

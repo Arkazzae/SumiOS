@@ -29,6 +29,7 @@ typedef enum {
     PORTAL_STATUS,
     PORTAL_APPS,
     PORTAL_SETTINGS,
+    PORTAL_SERVICE,
     PORTAL_STORE,
     PORTAL_STORE_IDS,
 #ifdef SUMIOS_USB_PORTAL
@@ -80,6 +81,10 @@ bool portal_host_ok_named(const char *host, size_t host_size, uint32_t address, 
  * bearer token's presence or the route's no_origin. */
 bool portal_origin_ok(portal_method_t method, bool websocket, const char *origin,
                       size_t origin_size, const char *host, size_t host_size, bool without);
+
+/* Same check using the active listener's scheme. */
+bool portal_origin_for(bool https, portal_method_t method, bool websocket, const char *origin,
+                       size_t origin_size, const char *host, size_t host_size, bool without);
 
 /* The token of `Authorization: Bearer <token>`, as 32 lowercase hex digits and a zero. False for
  * any other header, or one whose token has another form. */

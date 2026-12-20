@@ -1,0 +1,10 @@
+{
+  "id": "remote",
+  "name": "IR Remote",
+  "names": {
+    "pl": "Pilot IR"
+  },
+  "version": "1.0.0",
+  "summary": "Control appliances with the infrared LED",
+  "icon": "icon.svg"
+}

@@ -9,6 +9,10 @@
  * be nested, and are called only in the task of the app. */
 bool app_is_vpn(void);
 bool app_is_chat(void);
+const char *app_caller(void);
+void connect_end_app(void);
+void devices_end_app(void);
+void vault_end_app(void);
 void app_hold(void);
 void app_release(void);
 

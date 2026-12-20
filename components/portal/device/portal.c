@@ -118,6 +118,7 @@ static void set_facts(uint8_t state, uint8_t why, uint32_t address)
     facts.state = state;
     facts.why = why;
     facts.address = address;
+    facts.https = state == PORTAL_ON && portal_block && portal_block->https;
 #ifdef SUMIOS_USB_PORTAL
     facts.usb = state != PORTAL_OFF && via_usb;
 #endif
@@ -315,7 +316,7 @@ void portal_store(void)
     nvs_handle_t store;
     if (nvs_open_from_partition(NVS_PART, SPACE, NVS_READWRITE, &store) != ESP_OK)
         return;
-    if (nvs_set_blob(store, KEY, b->blob, sizeof b->blob) != ESP_OK || nvs_commit(store) != ESP_OK)
+    if (nvs_set_blob(store, b->https ? "tls_sessions" : KEY, b->blob, sizeof b->blob) != ESP_OK || nvs_commit(store) != ESP_OK)
         ESP_LOGW(TAG, "the sessions were not stored");
     nvs_close(store);
 }
@@ -327,7 +328,7 @@ static void load(block_t *b)
     if (nvs_open_from_partition(NVS_PART, SPACE, NVS_READONLY, &store) != ESP_OK)
         return; /* Nothing stored yet. */
     size_t size = sizeof b->blob;
-    esp_err_t err = nvs_get_blob(store, KEY, b->blob, &size);
+    esp_err_t err = nvs_get_blob(store, b->https ? "tls_sessions" : KEY, b->blob, &size);
     nvs_close(store);
     if (err == ESP_ERR_NVS_NOT_FOUND)
         return;
@@ -367,6 +368,7 @@ static void stop(int why)
     portal_mdns_stop(); /* Does nothing when the responder never started. */
     watch_going();
     http_stop();
+    if (portal_port.service_tick) portal_port.service_tick(true);
     watch_stop();
     portal_port.card_hold(false);
 #ifdef SUMIOS_USB_PORTAL
@@ -406,6 +408,7 @@ static void run(void *unused)
         if (atomic_load(&stop_asked))
             break;
         watch_tick();
+        if (portal_port.service_tick) portal_port.service_tick(false);
         int64_t now = esp_timer_get_time();
         if (now - checked < CHECK_US)
             continue;
@@ -423,7 +426,7 @@ static void run(void *unused)
                     ESP_LOGW(TAG, "no mDNS: only the address works");
                 address = a;
                 set_facts(PORTAL_ON, 0, a);
-                ESP_LOGI(TAG, "on at http://%u.%u.%u.%u", (unsigned)(a >> 24),
+                ESP_LOGI(TAG, "on at %s://%u.%u.%u.%u", portal_block->https ? "https" : "http", (unsigned)(a >> 24),
                          (unsigned)(a >> 16 & 255), (unsigned)(a >> 8 & 255),
                          (unsigned)(a & 255));
             }
@@ -481,6 +484,7 @@ static void run_usb(void *unused)
                 host_changed();
             }
             watch_tick();
+            if (portal_port.service_tick) portal_port.service_tick(false);
         }
         int due = portal_server ? watch_due() : -1;
         ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(due < 0 || due > 250 ? 250 : due));
@@ -550,6 +554,12 @@ void portal_switch(bool on)
         set_facts(PORTAL_FAILED, PORTAL_NO_MEMORY, 0);
         return;
     }
+    /* Never accept a session issued over HTTP on the encrypted listener. */
+    char *probe = (char *)portal_block->work;
+    portal_block->https = portal_port.credential && portal_port.credential("portal.crt", probe, WORK_SIZE) != -1;
+#ifdef SUMIOS_USB_PORTAL
+    if (usb) portal_block->https = false;
+#endif
     load(portal_block);
     memcpy(code, portal_block->auth.code, sizeof code); /* No other task reads it yet. */
     watch_start();

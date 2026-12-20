@@ -21,6 +21,7 @@ const san = ['-fsanitize=address,undefined', '-fno-sanitize-recover=undefined']
 const warn = ['-Wall', '-Wextra', '-Wshadow', '-Wstrict-prototypes', '-Wmissing-prototypes', '-Wpointer-arith']
 const flags = ['-std=c17', '-D_DEFAULT_SOURCE', '-g', ...san, ...warn, ...include]
 const env = { ...process.env, ASAN_OPTIONS: 'abort_on_error=0:detect_leaks=0', UBSAN_OPTIONS: 'print_stacktrace=1' }
+const openssl = process.env.OPENSSL_ROOT || ['/opt/homebrew/opt/openssl@3', '/usr/local/opt/openssl@3'].find(p => existsSync(p))
 
 if (!/^[a-z][a-z0-9_]*$/.test(name) || !existsSync(folder)) {
   console.error(`usage: node tools/sim/sim.mjs <folder of the app> [port]
@@ -93,6 +94,15 @@ async function build() {
   const symbol = files.map(f => readFileSync(f, 'utf8').match(/const\s+os_app_t\s+(\w+)\s*=/)?.[1]).find(Boolean)
   if (!symbol) return { ok: false, text: `No file in ${folder} defines a const os_app_t.\n` }
   const app = ['-O0', '-I' + join(out, 'text')]
+  const crypto = []
+  if (name === 'passwords') {
+    files.push(join(root, 'tools/vault/openssl.c'))
+    if (openssl) {
+      app.push('-I' + join(openssl, 'include'))
+      crypto.push('-L' + join(openssl, 'lib'))
+    }
+    crypto.push('-lcrypto')
+  }
   if (existsSync(join(folder, 'text'))) {
     const text = await run(python, [join(root, 'tools/text/make.py'), join(folder, 'text'), join(out, 'text')])
     if (!text.ok) return text
@@ -106,7 +116,7 @@ async function build() {
   const steps = [...system, ...compiled], text = steps.map(s => s.text).join('')
   if (!steps.every(s => s.ok)) return { ok: false, text }
   const own = [...files.map((_, i) => join(objects, `${i}.o`)), join(objects, 'sim.o')]
-  const link = await run(cc, [...san, ...system.map(s => s.o), ...own, '-lm', '-o', join(out, 'app.new')])
+  const link = await run(cc, [...san, ...system.map(s => s.o), ...own, ...crypto, '-lm', '-o', join(out, 'app.new')])
   if (!link.ok) return { ok: false, text: text + link.text }
   renameSync(join(out, 'app.new'), join(out, 'app')) // A running app keeps its file.
   slot = basename(objects)

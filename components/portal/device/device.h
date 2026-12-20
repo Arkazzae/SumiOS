@@ -26,6 +26,7 @@ enum {
  * taken from the Settings screen, where no app is open, so it cannot split the memory of one. The
  * card reads into the file and folder here, so the block is in memory that DMA can reach. */
 typedef struct {
+    bool https;
     portal_auth_t auth;
     wifi_facts_t wifi; /* 1.4 KB, too much for a stack. */
     uint8_t blob[PORTAL_BLOB_SIZE];

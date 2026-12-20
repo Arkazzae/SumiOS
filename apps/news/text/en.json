@@ -1,0 +1,17 @@
+{
+  "language": "English",
+  "loading": "Connecting…",
+  "needs_setup": "Set up in Portal",
+  "offline": "Check Wi-Fi",
+  "denied": "Access denied",
+  "link_fail": "Request failed",
+  "limit": "Too much data",
+  "busy": "Connection busy",
+  "changed": "Data changed",
+  "again": "R to refresh",
+  "empty": "Nothing here yet",
+  "storage": "Cannot save",
+  "missing": "Check the card",
+  "all": "All",
+  "news": "News"
+}

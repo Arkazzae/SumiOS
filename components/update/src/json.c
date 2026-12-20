@@ -74,12 +74,17 @@ static bool add(json_t *j, uint8_t c)
 {
     if (!j->is_key && j->value) {
         if (j->size + 1 >= j->capacity)
-            return fail(j);
+            return (j->clip_strings && j->state == STRING) || fail(j);
         j->value[j->size++] = (char)c;
         return true;
     }
-    if (j->size >= (j->is_key ? JSON_KEY_MAX : JSON_TEXT_MAX))
-        return fail(j);
+    if (j->size >= (j->is_key ? JSON_KEY_MAX : JSON_TEXT_MAX)) {
+        if (!j->clip_strings || j->state != STRING)
+            return fail(j);
+        if (j->is_key)
+            j->text[0] = 0;
+        return true;
+    }
     j->text[j->size++] = (char)c;
     return true;
 }

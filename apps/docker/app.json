@@ -1,0 +1,10 @@
+{
+  "id": "docker",
+  "name": "Docker",
+  "names": {
+    "pl": "Docker"
+  },
+  "version": "1.0.0",
+  "summary": "Inspect containers and logs and control their state",
+  "icon": "icon.svg"
+}

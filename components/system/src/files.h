@@ -35,6 +35,7 @@ bool files_chat(char *out, size_t capacity);
  * A later call with the same token fails after a remount. No results depend on os_error. */
 os_error_t files_store_enter(uint32_t *mount, uint32_t *card);
 void files_store_leave(void);
+void files_transferring(bool on);
 bool files_store_list(void (*visit)(void *, const char *), void *arg);
 bool files_store_folder(void);
 void *files_store_open(const char *path, bool create, uint32_t *size);

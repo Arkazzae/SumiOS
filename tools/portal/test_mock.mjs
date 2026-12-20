@@ -249,7 +249,7 @@ describe('auth', () => {
   const endpoints = [
     ['POST', '/api/logout'], ['POST', '/api/logout-all'], ['GET', '/api/status'], ['GET', '/api/files?path=/'],
     ['GET', '/api/file?path=/notes/Weekend.txt'], ['PUT', '/api/file?path=/x.txt'], ['DELETE', '/api/file?path=/x.txt'],
-    ['POST', '/api/folder?path=/x'], ['POST', '/api/move?from=/a&to=/b'], ['GET', '/api/dev'], ['POST', '/api/dev/system'],
+    ['POST', '/api/service'], ['POST', '/api/folder?path=/x'], ['POST', '/api/move?from=/a&to=/b'], ['GET', '/api/dev'], ['POST', '/api/dev/system'],
   ]
 
   test('every endpoint but hello and pair needs a session', async () => {
@@ -414,11 +414,15 @@ describe('files', () => {
     assert.equal((await call('POST', '/api/move?from=/m2.txt&to=/m2.txt/', { token })).json.error, 'path')
   })
 
-  test('private VPN root and FAT spellings stay out of every paired file operation', async () => {
+  test('private profiles, VPN root and FAT spellings stay out of every paired file operation', async () => {
     mkdirSync(join(card, 'vpn'))
     writeFileSync(join(card, 'vpn', 'client.ovpn'), 'fixture')
     assert.ok(!(await files('/')).json.entries.some(e => e.name === 'vpn'))
-    for (const root of ['/vpn', '/vPn', '/VPN. . ', '/vpn~1', '/VPN~1234.']) {
+    mkdirSync(join(card, 'accounts'))
+    writeFileSync(join(card, 'accounts', 'mail.ini'), 'fixture')
+    assert.ok(!(await files('/')).json.entries.some(e => e.name === 'accounts'))
+    assert.equal((await call('POST', '/api/service', { token, body: 'mail\nlist\n' })).json.error, 'https')
+    for (const root of ['/vpn', '/vPn', '/VPN. . ', '/vpn~1', '/VPN~1234.', '/accounts', '/ACCOUNTS. ', '/accoun~1']) {
       const file = encodeURIComponent(root + '/client.ovpn')
       for (const response of [
         await files(root), await put(root + '/wg0.conf', 'fixture'),

@@ -1,0 +1,21 @@
+{
+  "language": "English",
+  "keyboard": "Keyboard",
+  "pair": "Pair in Settings",
+  "mouse": "Mouse",
+  "present": "Slides",
+  "hint": "Tab for mouse, slides, shortcuts",
+  "move": "Tilt to move",
+  "click": "Space clicks",
+  "talk": "of %d minutes",
+  "usb": "Connect USB",
+  "switch": "Ctrl+U switches USB / BT",
+  "usb_off": "USB unavailable",
+  "shortcuts": "Shortcuts",
+  "copy": "Copy",
+  "paste": "Paste",
+  "undo": "Undo",
+  "all": "Select all",
+  "send": "Not connected",
+  "gyro": "Gyroscope"
+}

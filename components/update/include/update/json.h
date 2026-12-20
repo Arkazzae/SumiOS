@@ -46,6 +46,9 @@ struct json {
     uint16_t arrays; /* Bit d: level d is an array. */
     bool first;      /* Nothing in the object or array yet. */
     bool is_key;
+    /* API readers may clip long strings and ignore oversized keys. Signed
+     * catalogs and settings retain the strict defaults from json_start. */
+    bool clip_strings;
     uint16_t size;
     uint32_t code, high; /* Of a \u escape, and a first half waiting for its second. */
     const char *rest;    /* Of true, false or null. */

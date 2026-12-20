@@ -1,0 +1,10 @@
+{
+  "id": "tuner",
+  "name": "Tuner",
+  "names": {
+    "pl": "Stroik"
+  },
+  "version": "1.0.0",
+  "summary": "Tune a guitar using the microphone",
+  "icon": "icon.svg"
+}

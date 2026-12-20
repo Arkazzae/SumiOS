@@ -33,6 +33,7 @@ void play_start(void (*changed)(void));
 /* Copies the facts if they changed since `out` was filled, and says whether they did. */
 bool play_facts(play_facts_t *out);
 
+bool play_nami(const os_track_t *tracks, int count, int first);
 void play_pause(bool pause); /* Pause or resume. */
 void play_step(int by);      /* Next or previous. */
 void play_stop(void);

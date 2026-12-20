@@ -20,5 +20,6 @@ enum {
     PIN_SOUND_CLOCK = 41, /* The codec also takes its main clock from here. */
     PIN_SOUND_OUT = 42,
     PIN_SOUND_FRAME = 43,
+    PIN_IR = 44,
     PIN_SOUND_IN = 46,
 };

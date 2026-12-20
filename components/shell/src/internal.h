@@ -141,8 +141,8 @@ void draw_page(const shell_t *sh, gfx_surface_t *s, int64_t at);
 void update_key(shell_t *sh, os_key_t key);
 void draw_update(const shell_t *sh, gfx_surface_t *s);
 
-/* settings.c, the web portal: "http://192.168.1.23" into `out`, which has room for 23 bytes. */
-const char *portal_address(const link_portal_t *p, char out[23]);
+/* settings.c, the web portal: "https://192.168.1.23" including a terminator. */
+const char *portal_address(const link_portal_t *p, char out[24]);
 /* Why the portal turned itself off, as a text_t. */
 text_t portal_why(const link_portal_t *p);
 
