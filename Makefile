@@ -45,6 +45,7 @@ TESTS   += $(BUILD)/test_s3_ir
 TESTS   += $(BUILD)/test_s3_speaker $(BUILD)/test_s3_voice $(BUILD)/test_s3_calculator $(BUILD)/test_s3_civil
 TESTS   += $(BUILD)/test_s3_format $(BUILD)/test_s3_sd $(BUILD)/test_s3_fat $(BUILD)/test_s3_files
 TESTS   += $(BUILD)/test_s3_cache $(BUILD)/test_s3_card $(BUILD)/test_s3_update
+TESTS   += $(BUILD)/test_s3_tls_interop $(BUILD)/test_s3_tls_cert $(BUILD)/test_s3_tls
 HEADERS := $(wildcard components/*/include/*/*.h components/*/src/*.h tests/*.h tools/*/*.h \
            sdk/*.h sdk/include/*.h sdk/include/*/*.h)
 
@@ -134,6 +135,24 @@ S3_NCM := targets/s3/usb/ncm.c targets/s3/usb/otg.c targets/s3/tests/usb_model.c
 $(BUILD)/test_s3_ncm: targets/s3/tests/test_ncm.c $(S3_NCM) tests/test.h
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) $(SAN) -o $@ $(filter %.c,$^)
+
+# The TLS client, checked against OpenSSL keys, certificates and a local
+# openssl s_server. Nothing leaves 127.0.0.1.
+S3_TLS := $(addprefix targets/s3/tls/,aead.c cert.c curve.c rsa.c) targets/s3/boot/loader/sha256.c
+S3_TLS_HEADERS := $(wildcard targets/s3/tls/*.h) targets/s3/boot/loader/sha256.h targets/s3/vault.h tests/test.h
+S3_TLS_CHAIN := targets/s3/tests/tls_chain.c targets/s3/tests/tls_chain.h
+OPENSSL_FLAGS := $(if $(OPENSSL_ROOT),-I$(OPENSSL_ROOT)/include -L$(OPENSSL_ROOT)/lib)
+$(BUILD)/test_s3_tls_interop: targets/s3/tests/test_tls_interop.c targets/s3/tls/client.c $(S3_TLS) $(S3_TLS_HEADERS)
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) $(SAN) $(OPENSSL_FLAGS) -o $@ $< $(S3_TLS) -lcrypto
+
+$(BUILD)/test_s3_tls_cert: targets/s3/tests/test_tls_cert.c $(S3_TLS_CHAIN) $(S3_TLS) $(S3_TLS_HEADERS)
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) $(SAN) $(OPENSSL_FLAGS) -o $@ $(filter %.c,$^) -lcrypto
+
+$(BUILD)/test_s3_tls: targets/s3/tests/test_tls.c targets/s3/tls/client.c $(S3_TLS_CHAIN) $(S3_TLS) $(S3_TLS_HEADERS)
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) $(SAN) $(OPENSSL_FLAGS) -o $@ $< targets/s3/tests/tls_chain.c $(S3_TLS) -lssl -lcrypto
 
 $(BUILD)/s3_page.h: targets/s3/net/page.py targets/s3/net/index.html version.txt
 	@mkdir -p $(@D)
