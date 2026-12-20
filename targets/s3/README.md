@@ -147,18 +147,23 @@ carousel and built-in tools remain available. Look under `build/s3` for
 and `icons.png`.
 
 The package build maps the shell, shared graphics code and read-only assets
-from [verified flash pages](boot/loader/README.md). A 4-bit white layer
-persists between frames. The renderer composes eight columns at a time
-into the RGB565 panel buffer. Picture memory is borrowed from the inactive
-app and released before launch. The RAM and rescue paths keep the small
-font subset and [tile renderer](../../components/ui/src/tiles.c).
+from [verified flash pages](boot/loader/README.md). The shell borrows the
+[inactive app's 64 KiB page](app_host.c) for pictures, a 4-bit white layer
+(16,320 bytes) and eight columns of RGB565 scratch space (2,176 bytes).
+This saves 18,496 bytes of static RAM on the interactive build. The white
+layer persists between shell frames. Returning from a tool or app triggers
+a full redraw because other views can overwrite the entire page. The RAM
+and rescue paths keep the small font subset and [tile renderer](../../components/ui/src/tiles.c).
 
 Resident code occupies a 64 KiB window at 0x40380000 with data alias 0x3fc90000.
 Data starts at 0x3fca0000. The ROM download build has 128 KiB ending
 at 0x3fcc0000. Cold boot can [reuse the loader's memory](boot/loader/README.md)
 after the jump, for a total of 284 KiB ending at 0x3fce7000.
 It holds constants, zeroed BSS including the framebuffer, a checked 64-byte
-guard and a 12 KiB downward-growing stack. See `ram.map` for current usage.
+guard and a 12 KiB downward-growing stack. In the package build, subtract
+`stack_top` in `build/s3/cardputer/with-apps/primary.map` from 0x3fce7000
+to measure unused data RAM after these reservations. See `ram.map` for
+the USB diagnostic.
 The RAM build requires the 40 MHz crystal.
 Cold boot also accepts the ROM's 80, 160 or 240 MHz PLL settings. Delays
 and elapsed milliseconds use the selected frequency.

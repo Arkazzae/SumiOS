@@ -173,10 +173,13 @@ track before stopping playback. IR Remote uses a register model.
 Recorder saves a silent WAV file and starts replay. Tuner opens the
 virtual microphone, changes mode and adjusts its reference frequency.
 Passwords starts creating a vault and closes during key derivation.
-Host callbacks also run under ASan and UBSan.
-The diagnostic then
-alternates QR and Level 100 times, checking the stack guard after each
-pair. All apps use a shared, cleared 48 KiB state area. Each runs
+Host callbacks also run under ASan and UBSan. The host and emulator fill
+the shared 64 KiB page with different byte patterns before setup and after
+leaving a game. The frame checks catch any visible stale pixels. A running
+game also checks that the shell and transfer buffers are unavailable.
+The diagnostic then alternates QR and Level 100 times, checking the stack
+guard after each pair. The system clears each app's declared state on
+entry and exit, with a limit of 48 KiB per app. Each runs
 at system privilege. There is no general package isolation or preemption.
 
 ## Card launch

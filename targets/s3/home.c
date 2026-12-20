@@ -1,6 +1,6 @@
 /* Adapter between the same shell as the release firmware and the
  * single-threaded native desktop. No package is mapped while drawing
- * the shell. Its picture memory belongs to the next app on launch. */
+ * the shell. Return all drawing buffers to the next app on launch. */
 #include "home.h"
 #include "app.h"
 #include "card/files.h"
@@ -19,8 +19,8 @@ static shell_config_t config = {
     .app = s3_home_app, .count = VIEW_END - COUNTDOWN,
     .version = "SumiOS S3", .link = &links, .cover = s3_home_cover,
 };
-static _Alignas(16) uint8_t white[GFX_W * GFX_ROWS / 2];
-static _Alignas(16) uint16_t columns[8 * GFX_ROWS];
+_Static_assert(SHELL_COVER_BYTES <= sizeof ((s3_home_frame_t *)0)->pictures,
+               "game cover exceeds shell picture memory");
 
 static void display(shell_settings_t *s)
 {
@@ -119,6 +119,7 @@ static void restore(desktop_t *d)
         shell_card(&shell, identity(i), n->active || n->expired ? &card : NULL, d->now);
     }
     s3_home_played();
+    /* A package or a transfer may have replaced every pixel. */
     shell_redraw(&shell);
 }
 
@@ -198,7 +199,7 @@ bool s3_home_key(desktop_t *d, os_key_t key)
     return true;
 }
 
-static void composite(const gfx_scene_t *scene)
+static void composite(const gfx_scene_t *scene, uint16_t *columns)
 {
     for (int x = 0; x < GFX_W; x += 8) {
         gfx_stream(scene, x, 8, columns);
@@ -210,6 +211,9 @@ static void composite(const gfx_scene_t *scene)
 
 void s3_home_render(desktop_t *d)
 {
+    s3_home_frame_t *frame = s3_home_frame();
+    if (!frame)
+        return;
     restore(d);
     shell_status(&shell, d->battery < 0 ? UINT8_MAX : d->battery, 0);
     if ((d->unsaved || s3_storage() == S3_FAILED) && !shell.dialog_open) {
@@ -223,14 +227,14 @@ void s3_home_render(desktop_t *d)
     }
     size_t want = shell_wants(&shell);
     if (want != shell.lent_size) {
-        uint8_t *buffer = want ? s3_app_buffer(want * sizeof(uint16_t)) : NULL;
-        shell_lend(&shell, (uint16_t *)buffer, want);
+        size_t capacity = sizeof frame->pictures / sizeof *frame->pictures;
+        shell_lend(&shell, want && want <= capacity ? frame->pictures : NULL, want);
     }
     gfx_surface_t layer;
-    gfx_surface_init(&layer, white, GFX_W, GFX_H, GFX_WHITE4);
+    gfx_surface_init(&layer, frame->white, GFX_W, GFX_H, GFX_WHITE4);
     gfx_scene_t scene;
     shell_draw(&shell, &layer, &scene, d->now);
-    composite(&scene);
+    composite(&scene, frame->columns);
     shell_told_t told;
     while (shell_told(&shell, &told)) {
         /* The timer task already owns SHELL_ALERT. */
@@ -251,10 +255,13 @@ bool s3_home_idle(const desktop_t *d)
 
 int64_t s3_home_clock(int64_t now)
 {
+    s3_home_frame_t *frame = s3_home_frame();
+    if (!frame)
+        return INT64_MAX;
     gfx_surface_t layer;
-    gfx_surface_init(&layer, white, GFX_W, GFX_H, GFX_WHITE4);
+    gfx_surface_init(&layer, frame->white, GFX_W, GFX_H, GFX_WHITE4);
     int64_t next = shell_idle_clock(&shell, &layer, now);
-    composite(&(gfx_scene_t){.white = white});
+    composite(&(gfx_scene_t){.white = frame->white}, frame->columns);
     shell_redraw(&shell);
     return next;
 }

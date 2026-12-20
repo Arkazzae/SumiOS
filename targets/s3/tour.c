@@ -20,7 +20,24 @@
 #include "playback.h"
 #include "card/files.h"
 #include "home.h"
+#include "package.h"
 #include "preferences.h"
+
+/* Simulate a full SD/USB transfer before the shell reclaims this page.
+ * The following frames must not depend on the old contents. */
+static bool dirty_page(void)
+{
+    uint8_t *page = s3_app_buffer(OS_APP_PAGE);
+    if (!page || s3_app_buffer(OS_APP_PAGE + 1) || (void *)page != (void *)s3_home_frame())
+        return false;
+    /* Different patterns make a stale pixel fail the QEMU/host comparison. */
+#ifdef HOST
+    memset(page, 0x5a, OS_APP_PAGE);
+#else
+    memset(page, 0xa5, OS_APP_PAGE);
+#endif
+    return true;
+}
 
 static bool type(desktop_t *d, const char *s)
 {
@@ -377,7 +394,7 @@ bool exercise(desktop_t *d, unsigned step)
                 return false;
         return dispatch(d, S3_KEY_RIGHT) && dispatch(d, S3_KEY_RIGHT) && d->selection == QR;
     case 69:
-        return dispatch(d, 'h') && d->shell && dispatch(d, S3_KEY_DOWN);
+        return dirty_page() && dispatch(d, 'h') && d->shell && dispatch(d, S3_KEY_DOWN);
     case 70:
         return dispatch(d, S3_KEY_ENTER) && !strcmp(s3_preferences()->language, "pl");
     case 71:
@@ -398,10 +415,11 @@ bool exercise(desktop_t *d, unsigned step)
         settle(d);
         return true;
     case 78:
-        return dispatch(d, S3_KEY_ENTER) && (d->view == SNAKE || d->view == FISHING);
+        return dispatch(d, S3_KEY_ENTER) && (d->view == SNAKE || d->view == FISHING) &&
+               !s3_home_frame() && !s3_app_buffer(1) && s3_home_clock(d->now) == INT64_MAX;
     case 79:
-        return dispatch(d, GO_HOME) && d->view == HOME && d->shell && type(d, "settings") &&
-               dispatch(d, S3_KEY_ENTER);
+        return dispatch(d, GO_HOME) && d->view == HOME && d->shell && dirty_page() &&
+               type(d, "settings") && dispatch(d, S3_KEY_ENTER);
     case 80:
         if (!dispatch(d, S3_KEY_RIGHT) || s3_preferences()->brightness != 8 ||
             !dispatch(d, S3_KEY_DOWN) || !dispatch(d, S3_KEY_DOWN) || !dispatch(d, S3_KEY_ENTER))

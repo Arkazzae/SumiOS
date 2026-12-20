@@ -10,6 +10,8 @@
 #ifdef S3_BOOT_APPS
 #include "card/files.h"
 #include "civil.h"
+#include "home.h"
+#include "package.h"
 #include "ir.h"
 #include "pcm.h"
 #include "playback.h"
@@ -18,7 +20,6 @@
 
 #if defined(S3_BOOT_APPS) && !defined(HOST)
 #include "boot/catalog/xip.h"
-#include "package.h"
 #else
 extern const os_app_t app_qr;
 #ifdef S3_BOOT_APPS
@@ -27,17 +28,19 @@ extern const os_app_t app_qr;
 #undef S3_PACKAGE
 #endif
 #endif
+/* The app still has a 48 KiB limit. Only the shell and SD or USB
+ * staging can use the whole page, after the app has closed. */
+static union {
 #ifdef S3_BOOT_APPS
-/* Inactive app memory doubles as a full-page card staging buffer.
- * App state itself is always restricted to the SDK's 48 KiB. */
-#ifdef S3_FLASH_STORE
-static _Alignas(16) unsigned char state[OS_APP_PAGE];
+    _Alignas(16) uint8_t bytes[OS_APP_PAGE];
+    s3_home_frame_t home;
 #else
-static _Alignas(16) unsigned char state[OS_MEMORY_MAX];
+    _Alignas(16) uint8_t bytes[8192];
 #endif
+} page;
+#ifdef S3_BOOT_APPS
+_Static_assert(sizeof page == OS_APP_PAGE, "shell buffers exceed the shared page");
 static const char *namespace;
-#else
-static _Alignas(16) unsigned char state[8192];
 #endif
 static const os_app_t *active;
 static const os_tilt_t *reading;
@@ -122,7 +125,7 @@ bool s3_app_open(unsigned index, int64_t now)
 #else
     const os_app_t *app = index == S3_APP_QR ? &app_qr : NULL;
 #endif
-    if (!app || app->api != SUMIOS_API || app->memory > OS_MEMORY_MAX || app->memory > sizeof state)
+    if (!app || app->api != SUMIOS_API || app->memory > OS_MEMORY_MAX || app->memory > sizeof page.bytes)
         return false;
 #ifdef S3_BOOT_APPS
     s3_notice_focus(index);
@@ -133,16 +136,16 @@ bool s3_app_open(unsigned index, int64_t now)
     namespace = index == S3_APP_QR ? NULL : ((const os_package_t *)OS_APP_DATA)->id;
 #endif
 #endif
-    memset(state, 0, app->memory);
+    memset(page.bytes, 0, app->memory);
     active = app;
-    app->open(state, now);
+    app->open(page.bytes, now);
     return true;
 }
 
 void s3_app_close(void)
 {
     if (active) {
-        active->close(state);
+        active->close(page.bytes);
 #ifdef S3_BOOT_APPS
         s3_ir_close();
         s3_vault_close();
@@ -151,7 +154,7 @@ void s3_app_close(void)
         s3_files_release();
         s3_notice_focus(S3_APP_COUNT);
 #endif
-        memset(state, 0, active->memory);
+        memset(page.bytes, 0, active->memory);
     }
 #ifdef S3_BOOT_APPS
     namespace = NULL;
@@ -163,7 +166,7 @@ void s3_app_close(void)
 bool s3_app_event(const os_key_t *key, int64_t now, const os_tilt_t *sample)
 {
     reading = sample;
-    bool handled = active && active->key(state, key, now);
+    bool handled = active && active->key(page.bytes, key, now);
     reading = NULL;
     return handled;
 }
@@ -179,7 +182,7 @@ int64_t s3_app_draw(gfx_surface_t *surface, int64_t now, const os_tilt_t *sample
     if (!active)
         return OS_NEVER;
     reading = sample;
-    int64_t next = active->draw(state, surface, now);
+    int64_t next = active->draw(page.bytes, surface, now);
     reading = NULL;
     return next;
 }
@@ -189,7 +192,7 @@ void s3_qr_reset(void)
     if (s3_storage() != S3_RAM)
         return;
     s3_app_close();
-    memset(state, 0, sizeof state);
+    memset(page.bytes, 0, sizeof page.bytes);
     for (unsigned key = S3_QR_FIRST; key <= S3_QR_PLACE; ++key)
         s3_save(key, NULL, 0);
 }
@@ -197,6 +200,11 @@ void s3_qr_reset(void)
 #ifdef S3_BOOT_APPS
 uint8_t *s3_app_buffer(unsigned size)
 {
-    return !active && size <= sizeof state ? state : NULL;
+    return !active && size <= sizeof page.bytes ? page.bytes : NULL;
+}
+
+s3_home_frame_t *s3_home_frame(void)
+{
+    return active ? NULL : &page.home;
 }
 #endif

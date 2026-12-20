@@ -14,8 +14,10 @@ The build reads [the additional packages](boot/catalog/apps.inc) in
 stable order for the launcher, service table and native cache.
 
 The built-in QR app has 8 KiB. Package mode enforces the SDK limit of
-48 KiB per app. When no app is active the [card reader](card/README.md)
-can reuse the full 64 KiB backing buffer. It closes the active app before changing the mapping. The [native store](store.c)
+48 KiB per app. Closing an app clears its declared state. The [shell](home.c)
+borrows the same 64 KiB page for its white layer, columns and pictures.
+The [card reader](card/README.md) and [USB transfer](transfer.md) use the
+page for package staging outside the shell. The [native store](store.c)
 holds 17 records of up to 571 bytes each for the sixteen slots and cursor
 or draft. Closing the app saves its place. The interactive flash build
 [persists these records](README.md#persistent-data) across resets in plaintext.
