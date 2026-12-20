@@ -52,8 +52,8 @@ TESTS   += $(BUILD)/test_s3_wifi_crypto $(BUILD)/test_s3_wifi_frames $(BUILD)/te
 HEADERS := $(wildcard components/*/include/*/*.h components/*/src/*.h tests/*.h tools/*/*.h \
            sdk/*.h sdk/include/*.h sdk/include/*/*.h)
 
-.PHONY: test clean test-s3-host test-s3-ota test-s3-interop
-test: $(TESTS) test-s3-host test-s3-interop
+.PHONY: test clean test-s3-host test-s3-ota test-s3-interop test-s3-wifi
+test: $(TESTS) test-s3-host test-s3-interop test-s3-wifi
 	@fail=0; for t in $(TESTS); do \
 	  if $$t; then echo "ok    $$(basename $$t)"; else echo "FAIL  $$(basename $$t)"; fail=1; fi; \
 	done; exit $$fail
@@ -267,6 +267,14 @@ $(BUILD)/test_s3_wifi_frames: targets/s3/tests/test_wifi_frames.c targets/s3/wif
 $(BUILD)/test_s3_wifi_station: targets/s3/tests/test_wifi_station.c $(S3_WIFI) $(S3_WIFI_HEADERS) tests/test.h
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) $(SAN) -o $@ $(filter %.c,$^)
+
+$(BUILD)/wifi_bridge: targets/s3/tests/wifi_bridge.c $(S3_WIFI) $(S3_WIFI_HEADERS)
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) $(SAN) -o $@ $(filter %.c,$^)
+
+# The station against an access point and authenticator written in Python.
+test-s3-wifi: $(BUILD)/wifi_bridge
+	$(PYTHON) -BS targets/s3/tests/test_wifi.py $(BUILD)/wifi_bridge
 
 $(BUILD)/test_s3_vault_random: targets/s3/tests/test_vault_random.c targets/s3/tests/adc_model.h \
                                targets/s3/battery.c targets/s3/battery.h targets/s3/vault_random.c \
