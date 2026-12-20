@@ -1,0 +1,370 @@
+# ESP32-S3 Bluetooth LE controller hardware
+
+This note maps the BLE controller hardware for a native link layer.
+It uses ESP-IDF v6.1.1 C sources and headers, and disassembly of
+`libbtdm_app.a` (`bt/controller/lib_esp32c3_family/esp32s3/`) and
+`libbtbb.a` (`esp_phy/lib/esp32s3/`). Nothing here is measured.
+No public RivieraWaves header was read for this note (see
+[RivieraWaves](#rivierawaves-hypothesis)).
+
+Evidence tags: `[header]` open ESP-IDF source, `[static]` disassembly,
+`[external]` public document, `[hypothesis]` inference.
+Object references are `object.o:function` from `libbtdm_app.a`, unless
+`libbtbb` is named.
+
+MMIO tables come from scanning every `l32r` literal in the objects for
+`0x6000_0000..0x600F_FFFF`. Table-call targets come from resolving each
+function's literal pool to its relocation symbol.
+
+## Summary
+
+| Finding | Evidence |
+| --- | --- |
+| The BLE link-layer core is at `0x60031000`, not at `DR_REG_BT_BASE`. `0x60011000` is the Espressif BT baseband/AGC block. | `[static]` table below |
+| The controller is a RivieraWaves BLE 5.x stack (rwip, sch_arb/sch_prog, lld_/llc_/llm_, ke, co, EM, CS, ET) on a RivieraWaves-style core with Espressif additions. | `[static]` names, access patterns |
+| The exchange memory (EM) is not a fixed RAM. An Espressif mapping unit at `0x60031204..` maps 1 KiB-aligned EM offsets onto internal SRAM words. | `[static]` `emi.o` |
+| Most link-layer code runs from mask ROM (about 160 KB by the size of the library copies) and calls itself through function tables. The library patches 91 slots and adds about 77 KB of its own code. | `[static]` ROM scripts, `*_funcs.o`; sizes `[hypothesis]` |
+| CRC, whitening and access-address matching are hardware. Software writes sync word and CRC init into the control structure. | `[static]` `lld_scan.o:r_lld_scan_start` |
+| On a port without IDF startup, the BT clock bits 11, 16, 17 of `SYSCON_WIFI_CLK_EN` are probably clear and must be set explicitly. | `[header]` startup code; need for it `[hypothesis]` until oracle stage N |
+
+## Location
+
+### Register blocks
+
+| Base | Size seen | Name used here | What touches it | Evidence |
+| --- | --- | --- | --- | --- |
+| `0x60031000` | 225 words (`0x000..0x383`) backed up; accesses up to `+0x38C` | BLE core ("LC") | rwip, lld, sch_prog, emi, rwble | `[static]` `arch_main.o:btdm_ble_power_down_dma_copy` copies `0x60031000`, 225 words (buffer `lc_mem_addr`); `mmio_scan.py` |
+| `0x60031204..0x600312A0` | up to 40 words + second bank | EM mapping registers | `emi.o:*` | `[static]` |
+| `0x60011000` | 56 words backed up (`0x000..0x0DF`) | BT baseband (`DR_REG_BT_BASE`) | `intc.o` BB interrupt, `libbtbb` | `[header]` `soc/esp32s3/register/soc/reg_base.h`; `[static]` backup copy (`bb_mem_addr`) |
+| `0x60011800` | 45 words backed up (`0x800..0x8B3`) | BT baseband AGC | `libbtbb:bt_bb_gain_set`, `bt_bb_target_set` | `[static]` backup copy (`bb_agc_mem_addr`) |
+| `0x60042000` | 4 words seen (`+0x0..+0xC`) | BT low-power / sleep timer (hypothesis: "RW_BTLP") | `rwip_driver.o:r_rwip_sleep`, `r_rwip_wakeup`, `rwip_time_get_us`, `arch_main.o:btdm_sleep_clock_sync` | `[static]`; name `[hypothesis]` from `SYSTEM_RW_BTLP_RST` in `[header]` `syscon_reg.h` |
+| `0x6001C000` | `+0x058..+0x1A4` seen | Shared baseband/AGC block (not in `reg_base.h`) | `libbtbb:bt_bb_detect_set`, `bt_bb_restart_set`, `coex_pti_v2` | `[static]` |
+| `0x6000E0C4` | 1 word | Analog I2C master area (`I2C_MST_ANA_CONF0_REG` is `0x6000E040`) | `libbtbb:bt_set_chn`, `bt_get_channel_pwr_set` | `[header]` `soc/esp32s3/include/soc/regi2c_defs.h`; `[static]` |
+| `0x600060FC` | 1 word | FE | `libbtbb:bt_bb_v2_init_cmplx` | `[static]` |
+| `0x60033C18`, `0x60035084..0x60035100` | few words | Wi-Fi MAC: coexistence and PTI | `libbtbb:coex_pti_v2`, `force_coex_timer*` | `[static]`; MAC block `[header]` `wdev_reg.h` (`0x6003507C` RNG), `esp_coex` test app (`0x60035084` coex conf) |
+| `0x60026010/14/18` | 3 words | SYSCON: modem clock enable and reset | bt.c, phy, `arch_main.o:ble_deepsleep_*` | `[header]` `syscon_reg.h` |
+| `0x600C0028/2C` | 2 words | SYSTEM `BT_LPCK_DIV_INT`, `BT_LPCK_DIV_FRAC` (sleep clock) | `arch_main.o:btdm_lpclk_set_div`, `btdm_lpclk_select_src` | `[header]` `system_reg.h`; `[static]` |
+| `0x60008090/94` | 2 words | RTC `DIG_PWC`, `DIG_ISO` (modem power domain) | `esp_phy/src/phy_init.c:esp_wifi_bt_power_domain_on` | `[header]` |
+
+NRX (`0x6001CC00`), BB (`0x6001D000`) and FE2 (`0x60005000`) are not
+referenced by `libbtdm_app.a` or `libbtbb.a` `[static]`. They may still
+be set by `libphy` during PHY init (see the Wi-Fi notes).
+
+### BLE core registers at `0x60031000`
+
+Names are roles derived from access patterns. The RivieraWaves
+names in the last column are `[hypothesis]` until compared with a
+public header.
+
+| Offset | Role | How it is used | Evidence | Possible RW name |
+| --- | --- | --- | --- | --- |
+| `+0x000` | Core control | Init writes `((x+1)>>1) \| 0x100600`; radio init ORs `0xF` | `[static]` `lld.o:r_lld_core_init`, `bt_rw_v9.o:r_rf_rw_v9_le_init` | RWBLECNTL |
+| `+0x004` | Touched at core init | — | `[static]` `lld.o:r_lld_core_init` | VERSION? |
+| `+0x00C` | Interrupt enable mask | Init writes `0x00040166` or `0x00640166`; timer code sets/clears bit 11; AES clears bit 7 | `[static]` `r_lld_core_init`, `rwip_driver.o:r_rwip_timer_hus_set`, `rwip_aes_encrypt_sync` | INTCNTL |
+| `+0x010` | Interrupt status | Read at ISR entry | `[static]` `rwble.o:r_rwble_isr_hack` | INTSTAT |
+| `+0x018` | Interrupt acknowledge, write 1 to clear | Every handled bit is written here | `[static]` `rwip_driver.o:r_rwip_isr` | INTACK |
+| `+0x01C` | Half-slot clock (312.5 µs), bits 27:0; bit 31 = sample request | Set bit 31, poll until clear, then read | `[static]` `rwip_driver.o:r_rwip_time_get` | SLOTCLK |
+| `+0x020` | Fine counter within half slot | Time = `0x270 - value` half-µs (624 = half slot − 1) | `[static]` `r_rwip_time_get` | FINETIMECNT |
+| `+0x024` | RX descriptor pointer | Written at init and on RX buffer update | `[static]` `lld.o:r_lld_update_rxbuf*` | CURRENTRXDESCPTR? |
+| `+0x040`, `+0x044` | Wake-up correction | Written on wake-up | `[static]` `rwip_driver.o:r_rwip_wakeup` | FINECNTCORR, CLKNCNTCORR? |
+| `+0x048` | Scan continuation / coexistence status | Read by scan and PTI code | `[static]` `lld_scan.o:r_lld_scan_try_sched_hack`, `libbtbb:coex_pti_v2` | — |
+| `+0x050` | Diagnostic port select | Written `0x83828180`, `0x87828180`, `0x80808080` before reading `+0x054` | `[static]` `rwble.o:r_rwble_isr_hack`, `arch_main.o:btdm_sleep_clock_sync` | DIAGCNTL |
+| `+0x054` | Diagnostic port value | Read after `+0x050` | `[static]` same | DIAGSTAT |
+| `+0x060` | Error type status | Read on status bit 8 and passed to an ip-table handler; its bits 21 and 22 select extra reads of `+0x2CC` (14-bit field) and `+0x2DC` | `[static]` `r_rwble_isr_hack` | ERRORTYPESTAT |
+| `+0x070..+0x07C` | Radio control 0..3 | Init: `+0x70 = 0`, `+0x74 \|= 0x1020`, `+0x78 = 0x0CC00100` then bit 16 | `[static]` `r_rf_rw_v9_le_init` | RADIOCNTL0..3 |
+| `+0x080..+0x08C` | Four radio power-up registers | Each gets 100 in bits 7:0 and 100 in bits 23:16 | `[static]` `r_rf_rw_v9_le_init` | RADIOPWRUPDN0..3 (per PHY) |
+| `+0x090..+0x09C` | Four radio TX/RX timing registers | Low byte 13; later `+0x94 = 0x20202`, `+0x98 = +0x9C = 0x0F020202` | `[static]` `r_rf_rw_v9_le_init`, `lld.o:r_lld_reset_reg` | RADIOTXRXTIM0..3 |
+| `+0x0B0` | AES control, bit 0 = start, self-clearing | Polled until clear | `[static]` `rwip_driver.o:rwip_aes_encrypt_sync` | AESCNTL |
+| `+0x0B4..+0x0C0` | AES key, 4 little-endian words | Key byte 0 in bits 7:0 of `+0xB4` | `[static]` same | AESKEY |
+| `+0x0C4` | AES data pointer (EM offset) | Written `0x128`; ciphertext read at EM `0x138` | `[static]` same | AESPTR |
+| `+0x0D0` | RF test control | Bit 12 cleared at init | `[static]` `r_lld_core_init`, `lld_test.o:r_lld_test_start` | RFTESTCNTL |
+| `+0x0E0` | Prefetch timing | Bits 8:0 and 25:16, in half-µs; radio init writes 250 and 446 | `[static]` `r_lld_core_init`, `r_rf_rw_v9_le_init` | TIMGENCNTL |
+| `+0x0E4` | 10 ms timer target | — | `[static]` `rwip_driver.o:r_rwip_timer_10ms_set` | — |
+| `+0x0E8` | Half-slot timer target | — | `[static]` `r_rwip_timer_hs_set` | — |
+| `+0x0EC`, `+0x0F0` | Half-µs timer: half-slot target and `624 - hus` | Then ack and enable bit 11 | `[static]` `r_rwip_timer_hus_set` | — |
+| `+0x0F8` | Phase calibration | Test mode | `[static]` `bt_rw_v9.o:r_cali_phase_match_p` | — |
+| `+0x100` | Event program kick | Written last when an event is pushed: bits 3:0 = exchange-table index (asserted < 16), bit 31 = start | `[static]` `sch_prog.o:r_sch_prog_ble_push_hack` | — |
+| `+0x120..+0x13C`, `+0x148`, `+0x170`, `+0x174` | Per-PHY timing words | Init: `+0x120 = 0xFFFF02D9`, `+0x130 = +0x138 = 0x000C0C00`, `+0x134 = +0x13C = 0xC00`, `+0x170 = 0xA0C60`, `+0x174 = 0xC60`, `+0x148 = 16` | `[static]` `r_lld_core_init` | — |
+| `+0x150`, `+0x15C`, `+0x160` | Wi-Fi coexistence interface | — | `[static]` `rwip.o:r_rwip_wlcoex_set` | COEXIFCNTL? |
+| `+0x178`, `+0x17C` | RPA renew timing, bit 31 set, 22-bit value | — | `[static]` `lld.o:lld_rpa_renew_start` | — |
+| `+0x204..+0x2A0` | EM mapping registers | See [Exchange memory](#exchange-memory) | `[static]` `emi.o` | Espressif |
+| `+0x2C4`, `+0x2C8` | EM mapping enable bitmaps (entries 0–31, 32+) | — | `[static]` `emi.o:r_emi_em_base_init` | Espressif |
+| `+0x2D0`, `+0x2D4` | RX buffer handling | — | `[static]` `lld.o:r_lld_update_rxbuf` | Espressif? |
+| `+0x2D8` | Error/AGC control, bit 31 and bits 1–4 set at init | — | `[static]` `r_lld_core_init`, `r_rwble_isr_hack` | Espressif? |
+| `+0x2CC`, `+0x2DC` | Error detail, read in error path | — | `[static]` `r_rwble_isr_hack` | — |
+| `+0x360`, `+0x364` | Software CCA, scan upper limit | — | `[static]` `rwble.o:r_ble_sw_cca_check_isr`, `lld_scan.o:r_lld_scan_start` | Espressif |
+| `+0x38C` | Mirror write of acknowledged bits (`0x800`) when a flag is set | Beyond the backed-up range | `[static]` `r_rwip_timer_hus_set`, `r_rwip_isr` neighbours | Espressif? |
+
+### Exchange memory
+
+| Fact | Evidence |
+| --- | --- |
+| EM is addressed by 16-bit offsets. Code converts an offset to a CPU pointer with `r_emi_get_mem_addr_by_offset` (plf table slot `0xBC`). | `[static]` `emi.o`, `plf_funcs.o` |
+| Mapping register `m` is at `0x60031204 + 4*m` for `m <= 47`, `0x60031220 + 4*m` above. Bits 31:18 = EM start offset / 4. Bits 17:0 = SRAM word address. CPU pointer = `0x3FC00000 \| ((reg << 2) & 0xFFFFC)` + (offset − start). | `[static]` `emi.o:r_emi_get_mem_addr_by_offset` |
+| So every EM segment must lie in `0x3FC00000..0x3FCFFFFF`, which is internal SRAM in the data bus view. | `[hypothesis]` from the address math |
+| A lookup table indexed by offset bits 15:10 selects the register. The code asserts index ≤ 50, so EM spans at most 51 KiB of offsets. | `[static]` same |
+| `r_emi_em_base_init` allocates each segment from the heap (`r_osi_funcs_p` malloc), clears it, writes its mapping register and sets its enable bit in `+0x2C4`/`+0x2C8`. | `[static]` `emi.o:r_emi_em_base_init` |
+| `bt.c` names a failure mode "EM BASE MISMATCH" when module reset is unbalanced. | `[header]` `bt/controller/esp32c3/bt.c` comment in `esp_bt_controller_init` |
+
+Segments set up by `r_emi_em_base_init` `[static]`. Roles are from
+other functions.
+
+| Reg | EM offset | Size | Role | Evidence |
+| --- | --- | --- | --- | --- |
+| `+0x204` | `0x0000` | `0x148` | Frequency table (80 B), exchange-table entries (16 B each), AES plain text at `0x128`, cipher text at `0x138` | `[static]` `bt_rw_v9.o:r_rw_v9_init_em_radio_table`, `sch_prog.o:r_sch_prog_ble_push_hack`, `rwip_aes_encrypt_sync`; overlap is open, see Q4 |
+| `+0x208` | `0x0400` | `0x438` | 12 control structures × 90 B | `[static]` `lld_scan.o:lld_scan_sched_optimize`, `r_lld_scan_start`, `lld_con.o:r_lld_con_enc_key_load` (base `0x400`, stride 90) |
+| `+0x20C` | `0x0C00` | `0x268` | Starts with 12 × 8 B cleared at init | `[static]` `r_lld_core_init` |
+| `+0x210` | `0x1000` | `0xC8` | RX descriptor ring, 10 × 20 B, word 0 = next descriptor offset | `[static]` `r_lld_core_init` loop |
+| `+0x214` | `0x1400` | `0x4EC` | Unknown; scan start computes `0x1400 + 14*n` | `[static]` `r_lld_scan_start` |
+| `+0x218` | `0x1C00` | `0x21C` | Unknown | `[static]` |
+| `+0x21C` | `0x2000` | `0x2EE` | Unknown | `[static]` |
+| `+0x220` | computed | computed | Buffers sized from configuration | `[static]` |
+| `+0x248`, `+0x24C`, `+0x2A0` | `0x7400` (29 KiB) and others | `0x66`, `0x110`, … | Further buffers (index up to 39 seen) | `[static]` |
+
+Fixed segments total about 4.7 KiB before the configurable buffers
+`[static]`. A native controller can place EM in one static array
+and program the same registers `[hypothesis]`.
+
+### Control structure fields seen (stride 90 B, base EM `0x400`)
+
+| CS offset | Written value | Meaning | Evidence |
+| --- | --- | --- | --- |
+| `+12`, `+14` | `0xBED6`, `0x8E89` | Access address (sync word) low and high | `[static]` `lld_scan.o:r_lld_scan_start` |
+| `+16`, `+18` | `0x5555`, `0x55` | CRC init low 16 bits and high 8 bits | `[static]` same |
+| `+32` | event duration | Written by scan scheduling optimisation | `[static]` `lld_scan.o:lld_scan_sched_optimize` |
+| `+44..+59` | 16-byte session key | Loaded for encryption | `[static]` `lld_con.o:r_lld_con_enc_key_load` |
+| `+60..` | IV | Loaded with the key | `[static]` same |
+| `+68..+78` | Zeroed when a key is loaded | Packet counters `[hypothesis]` | `[static]` same |
+| `+70` | Zeroed by scan start | — | `[static]` `r_lld_scan_start` |
+| `+2` (word) | Encryption enable bits toggled | — | `[static]` `lld_con.o:r_lld_con_tx_enc`, `r_lld_con_rx_enc` |
+
+The exchange-table entry (16 B) holds the CS pointer in half-words at
+`+8` (`(0x400 + 90*i) / 2`) `[static]` `r_sch_prog_ble_push_hack`.
+
+## Power-on
+
+Order used by ESP-IDF on the S3 (`esp_bt_controller_init`,
+`esp_bt_controller_enable` in `bt/controller/esp32c3/bt.c`) `[header]`.
+Steps 0 and 4 are where a native port differs.
+
+| Step | Action | Registers | Evidence |
+| --- | --- | --- | --- |
+| 0 | IDF startup ORs `0x00FB9FCF` into `SYSCON_WIFI_CLK_EN`. This sets BT clock bits 11 (baseband) and 16, 17 (LC). The reset value `0xFFFCE030` has them clear. The S3 `SYSTEM_WIFI_CLK_BT_EN_M` is 0, so nothing else sets them. **A native port must set bits 11, 16, 17 itself.** | `0x60026014` | `[header]` `esp_system/port/soc/esp32s3/clk.c`, `syscon_reg.h` |
+| 1 | `esp_phy_modem_init` (sleep bookkeeping only) | — | `[header]` |
+| 2 | Modem power domain on: clear `RTC_CNTL_WIFI_FORCE_PD` (bit 17), wait 10 µs, enable common clocks (`0x78078F`), pulse `MODEM_RESET_FIELD_WHEN_PU` (bits 0, 1, 2, 3, 4, 9, 11, 13), clear `RTC_CNTL_WIFI_FORCE_ISO` (bit 28), disable common clocks | `0x60008090`, `0x60026014`, `0x60026018`, `0x60008094` | `[header]` `esp_phy/src/phy_init.c:esp_wifi_bt_power_domain_on`; `soc_caps.h` has `SOC_PM_SUPPORT_MODEM_PD`, not `SOC_PM_SUPPORT_BT_PD`, so the `RTC_CNTL_BT_FORCE_PD/ISO` code in bt.c is not built for the S3 |
+| 3 | ROM data init (`btdm_controller_rom_data_init`) | ROM `.data/.bss` | `[header]`; not needed natively |
+| 4 | `periph_module_enable(PERIPH_BT_MODULE)`: clock mask is 0 on the S3. `periph_module_reset`: pulse bits 3, 9, 10, 11, 12, 13 (BTBB, RW_BTMAC, RW_BTLP and their register resets) | `0x60026018` | `[header]` `esp_hal_clock/esp32s3/include/hal/clk_gate_ll.h` |
+| 5 | Sleep clock: select source bit in `0x600C002C` (bits 25–28: 8M, XTAL, XTAL32K, RTC) and divider `0x600C0028[11:0]`. With main XTAL, divider = XTAL MHz (40), giving 1 µs per sleep-clock cycle. | `0x600C0028/2C` | `[header]` bt.c `btdm_low_power_mode_init`, `system_reg.h`; `[static]` `arch_main.o:btdm_lpclk_*` |
+| 6 | Controller init: EM mapping (`r_emi_em_base_init`), core init (`r_lld_core_init`), radio-interface init (`r_rf_rw_v9_le_init`), interrupt allocation (`r_intc_init`) | `0x60031xxx` | `[static]` |
+| 7 | `esp_phy_enable(PHY_MODEM_BT)`: common clocks, `phy_module_enable`, PHY calibration and init from `libphy`, PLL tracking | many | `[header]` `phy_init.c` |
+| 8 | `coex_enable`, `btdm_controller_enable`, then `coex_pti_v2` (`libbtbb`) | Wi-Fi MAC coex regs | `[header]` bt.c; `[static]` |
+| 9 | `btdm_rf_bb_init_phase2` must follow PHY enable; `bt_bb_v2_init_cmplx` runs from `arch_main.o` | `0x60011xxx`, `0x6001Cxxx`, `0x6000E0C4`, `0x600060FC` | `[header]` bt.c comment; `[static]` |
+
+Sleep and power-down: before modem power-down the library DMA-copies the
+three blocks above to RAM and waits for `0x60042000` bit 7
+`[static]` `btdm_ble_power_down_dma_copy`. The first milestones should
+keep the modem powered and never sleep `[hypothesis]`.
+
+## Radio side
+
+| Topic | Finding | Evidence |
+| --- | --- | --- |
+| PHY init | BLE needs the shared PHY initialised and calibrated by `libphy` (`esp_phy_enable`). There is no BLE-only PHY init. | `[header]` `phy_init.c`, bt.c |
+| BT parts of ROM PHY | `rom_bt_index_to_bb`, `rom_bt_bb_to_index`, `rom_bt_tx_dig_gain`, `rom_bt_get_tx_gain`, `rom_bt_set_tx_gain`, `rom_bt_filter_reg`, `rom_bt_track_pll_cap`, `rom_bt_track_tx_power`, plus shared `rom_chan_to_freq`, `rom_write_chan_freq`, `rom_set_chan_reg` | `[static]` `rom_phy` group of `esp32s3.rom.ld` |
+| BT parts of libphy | `bt_tx_gain_init`, `bt_tx_pwctrl_init`, `bt_txdc_cal`, `bt_txiq_cal`, `bt_chan_pwr_interp`, `bt_txpwr_freq`, `phy_bt_power_track`, `ant_btrx_cfg`, `ant_bttx_cfg`, `btbb_wifi_bb_cfg2` | `[static]` `nm libphy.a` |
+| libbtbb (33 functions) | RX/TX path setup (`bt_bb_v2_rx_set`, `bt_bb_v2_tx_set`), gain and AGC targets, detection and restart thresholds, correlator (`bt_bb_corr_set`), DPO, filter select, channel power measurement, TX CCA, coexistence PTI | `[static]` `nm`, `mmio_scan.py` |
+| Channel tuning | `bt_set_chn(ch)` sets bit 25 of `0x6000E0C4` then calls `set_chan_freq_sw_start` (libphy) | `[static]` `libbtbb:bt_set_chn` |
+| Frequency table | 80 bytes written to EM offset 0: bytes 0–39 = 0, 2, … 78 (MHz above 2402, by RF channel); bytes 40–79 = 1, 3, … 77 (odd offsets, likely RX LO with 1 MHz IF `[hypothesis]`). Arithmetic, not calibration data. | `[static]` `bt_rw_v9.o:r_rw_v9_init_em_radio_table` |
+| Channel index to RF channel | The table is linear in RF channel, so the core or radio interface must map BLE channel index (37 → 2402, 38 → 2426, 39 → 2480) to RF index. Not located. | `[hypothesis]`, Q5 |
+| 40 channels, 2 MHz spacing | Matches table above | `[static]` |
+| Whitening | No software whitening or CRC routine exists in the library or ROM symbol lists. | `[static]` symbol search |
+| TX power | 16 levels, −24 to +20 dBm in 3 dB steps (`ESP_PWR_LVL_N24..P20`). Per-activity level is converted to a CS power index (`r_rf_txpwr_cs_get_hack`) via tables `cs_rf_pwr_tbl_chip` (12 B) and `cs_bt_pwr_tbl_idx2dbm_chip` (16 B) in `rf_txpwr.o`. Tables flagged, not copied. | `[header]` `esp_bt.h`; `[static]` `nm -S rf_txpwr.o` |
+| TX power apply | Candidates by name only: `bt_bb_get_tx_pwr_table`, `bt_bb_tx_pwr_table_get`. `bt_get_channel_pwr_set` touches `0x60011004` and `0x6000E0C4`, role unknown. | `[hypothesis]` from names; addresses `[static]` |
+| Coexistence | PTI priorities written into Wi-Fi MAC coex registers `0x60035084`, `0x60035098`, `0x6003509C`, timers at `0x600350A8/B0/0x60035100`; core-side coex interface at `+0x150/+0x15C/+0x160` and status at `+0x048` and `+0x530` (`0x60031530`, read by `coex_pti_v2` and `coex_pti_print`) | `[static]` `libbtbb:coex_pti_v2`, `rwip.o:r_rwip_wlcoex_set` |
+| Shared with Wi-Fi | RF front end, PLL, analog I2C, AGC block at `0x6001C000`, PHY calibration, modem power domain and common clocks. BLE alone still needs these. With Wi-Fi active, coexistence arbitration is mandatory. | `[static]`, `[header]` |
+
+## Hardware versus software
+
+| Function | Side | Evidence |
+| --- | --- | --- |
+| T_IFS turnaround (150 µs) | Hardware `[hypothesis]`. Radio power-up (`+0x80..+0x8C`) and path delays (`+0x90..+0x9C`) are programmed once; no software path runs between RX end and TX start. | `[static]` `r_rf_rw_v9_le_init`; no per-packet ISR before response |
+| CRC generation and check | Hardware. Software writes CRC init (`0x555555`) into the CS. | `[static]` `r_lld_scan_start` |
+| Whitening | Hardware. No software routine. | `[static]` absence |
+| Access address match | Hardware correlator. Software writes `0x8E89BED6` into CS `+12/+14`; `libbtbb:bt_bb_corr_set` tunes the correlator. | `[static]` |
+| Advertising event timing | Hardware executes each event from the ET entry and CS; software (`sch_arb`, `lld_adv`) programs the next event before its start time, bounded by the prefetch time at `+0xE0`. | `[static]` `sch_prog.o`, `r_lld_core_init` |
+| Connection event scheduling | Same model: software arbitration (`sch_arb`, `sch_plan`) on the half-slot clock, hardware runs anchor timing and packet exchange inside an event. | `[static]` names; `[hypothesis]` for inside-event behaviour |
+| AES-128 block | Hardware block at `+0xB0..+0xC4`, operand in EM. Used for key derivation and `ah()`. | `[static]` `rwip_aes_encrypt_sync` |
+| AES-CCM per packet | Hardware `[hypothesis]`: software loads session key, IV and zeroes counters in the CS and toggles enable bits. No software CCM was found on the link-layer path. Callers of `aes_ccm.o` were not traced. | `[static]` `lld_con.o:r_lld_con_enc_key_load`, `r_lld_con_tx_enc` |
+| Address resolution | Unknown. `lld_priv_rpa_res` and `lld_wl_rpa_res` use `memcmp` and a resolving list; the RPA renew timer is at `+0x178/+0x17C`. | `[static]`; Q6 |
+| Whitelist filtering | Unknown, `lld_wl_search` is a software search over a list | `[static]` |
+| Duplicate filtering, reports | Software (`llm_scan`, `lld_scan_process_pkt_rx_*`) | `[static]` |
+
+## Interrupts
+
+Sources and CPU routing `[header]` `soc/esp32s3/include/soc/interrupts.h`,
+bt.c `interrupt_alloc_wrapper` (level 3):
+
+| Source | No. | Used | Evidence |
+| --- | --- | --- | --- |
+| `ETS_RWBLE_INTR_SOURCE` | 8 | Always: main core interrupt | `[static]` `intc.o:r_intc_init` (source 8) |
+| `ETS_BT_BB_INTR_SOURCE` | 5 | When a config flag is set (CCA / BB recorrection) | `[static]` `r_intc_init` (source 5) |
+| `ETS_RWBLE_NMI_SOURCE`, `ETS_BT_BB_NMI_SOURCE`, `ETS_RWBT_*` | 10, 6, 7, 9 | Not seen | `[static]` |
+
+BT baseband interrupt: mask `0x60011084`, status `0x6001108C`, clear
+`0x60011090` `[static]` `intc.o:r_bt_bb_*`.
+
+Core status bits (`+0x010`, ack `+0x018`). The handler is verified by
+resolving each literal pool to its table symbol.
+
+| Bit | Handler | Meaning | Latency class |
+| --- | --- | --- | --- |
+| 0 | `r_rwip_wakeup_end` (modules table) | Wake-up complete | Tick |
+| 1 | `r_sch_prog_tx_isr` (ip table) | Packet transmitted | ISR (connections) |
+| 2 | `r_sch_prog_rx_isr` | Packet received | ISR soon: frees RX descriptors (ring of 10) |
+| 3 | `r_rwip_wakeup_hack` | Sleep timer wake-up | ISR |
+| 5 | `r_sch_prog_end_isr` | Event end | ISR: next event must be pushed before prefetch |
+| 6 | `r_sch_prog_skip_isr` | Event skipped | ISR |
+| 7 | `r_rwip_crypt_isr_handler` | AES done | Tick (can poll `+0xB0`) |
+| 8 | reads `+0x060`, calls ip-table slot 3, dumps diagnostics (`+0x50/+0x54`, `0x6001106C..0x60011080`) | Error interrupt | Tick (log), but the event is lost |
+| 9 | `r_rwip_timer_10ms_handler` | 10 ms timer | Tick |
+| 10 | `r_rwip_timer_hs_handler` | Half-slot timer target | ISR (scheduler arbitration) |
+| 11 | `r_rwip_timer_hus_handler_hack` | Half-µs timer target | ISR |
+| 12 | `r_rwip_sw_int_handler` | Software interrupt | Tick |
+| 18 | `r_lld_update_rxbuf_isr` | RX buffer update (Espressif) | ISR |
+| 19 | `r_ble_sw_cca_check_isr` (ip table `+0x118`) | Software CCA (Espressif) | Optional |
+| 22 | flag-gated Espressif path at ISR entry: reads and rewrites `+0x2D8` | Unknown | Unknown |
+| 21 | enabled with bit 22 when the flag is set; no handler identified | Unknown | Unknown |
+
+Init enables bits 1, 2, 5, 6, 8, 18 (`0x40166`), plus 21, 22 when a flag
+is set `[static]` `r_lld_core_init`.
+
+Scheduler fit `[header]` `targets/s3/scheduler.c`, `targets/s3/README.md`:
+the native scheduler is cooperative with millisecond resolution, input
+polling every 4 ms and unbounded callbacks (flash, SD, drawing). Its only
+interrupt use is CCOMPARE1 at level 3 for idle wake-up. There is no 1 ms
+tick. Consequences `[hypothesis]`:
+
+- Passive scan can run as one long RX event. Each received PDU uses one
+  of 10 RX descriptors. A short advertising PDU lasts about 0.1 ms, so a
+  busy channel can fill the ring in roughly 1–4 ms. Polling every 1 ms
+  might keep up; a long flash erase or SD transfer will not.
+- A real level-3 handler for source 8 that drains RX descriptors and
+  re-arms the scan event is a prerequisite for milestone 1.
+- Connections need the event-end and timer interrupts within the
+  prefetch window (`+0xE0`: 250 half-µs = 125 µs) of the next anchor.
+  This must be interrupt-driven.
+
+## Link layer in ROM
+
+| Measure | Value | Evidence |
+| --- | --- | --- |
+| BT symbols in ROM scripts | 880 in `bt_funcs.ld`, 123 in `ble_*.ld`, 141 in the `bluetooth` group; 1108 unique | `[static]` `esp_rom/esp32s3/ld/` |
+| By prefix (bt_funcs) | lld_ 290, llc_ 117, hci_ 63, ke_ 51, llm_ 42, sch_ 41, bt_ 34, rwip_ 26, ll_ 23, ble_ 21, h4tl_ 20, co_ 20, aes_ 14, emi_ 7 | `[static]` |
+| Library copies | `libbtdm_app.a` defines 920 of those names too. When `CONFIG_BT_CTRL_RUN_IN_FLASH_ONLY` is off, `esp_rom/CMakeLists.txt` adds `bt_funcs.ld` and the ROM addresses win. `libbtdm_app_flash.a` is the all-flash variant. | `[header]` `esp_rom/CMakeLists.txt` |
+| `ble_*.ld` | Map disabled features to `0x40000000` stubs (feature strip), not extra code | `[static]` `esp32s3.rom.ble_scan.ld` |
+| Function tables | ROM code calls through `r_ip_funcs_p` (633 slots), `r_modules_funcs_p` (244), `r_plf_funcs_p` (70), `r_cca_funcs` (39), `r_osi_funcs_p`, `r_hli_funcs_p`. Of 915 relocated slots, 758 name ROM functions. | `[static]` `ip_funcs.o`, `modules_funcs.o`, `plf_funcs.o` |
+| Patching | `ble_*_funcs_reset` (`arch_main.o`) replace 91 slots with `_hack`/`_eco` versions: base 24, con 19, 42_adv 12, scan 12, ext_adv 9, enc 7, ext_scan 3, dtm 2, cca 2, init 1 | `[static]` |
+| Size estimate | Library copies of ROM-named functions: about 160 KB of code (lld about 76 KB). Library-only code: about 77 KB. | `[hypothesis]` from `nm -S` of `libbtdm_app.a` |
+
+Verdict: the whole link layer (lld_, llc_, llm_, sch_, rwip_, ke_, hci_) lives
+in ROM or in the library. The rules exclude both, so the controller must
+be written from scratch. Only the hardware behaviour can be reused.
+
+## RivieraWaves hypothesis
+
+| Evidence for | Type |
+| --- | --- |
+| Object and function names: `rwip`, `rwble`, `rwip_driver`, `sch_arb`, `sch_prog`, `sch_plan`, `sch_alarm`, `sch_slice`, `lld_*`, `llc_*`, `llm_*`, `ke_*`, `co_list`, `co_utils`, `h4tl`, `dbg_trc`, `nvds`, `emi`, `bt_rw_v9.o` | `[static]` `ar t libbtdm_app.a` |
+| Time read: sample bit 31 of `+0x1C`, wait, read half-slot count, then `624 − fine counter` | `[static]` `r_rwip_time_get` |
+| AES block: key in four words, operand pointer into EM, start bit self-clears, result 16 B after the operand | `[static]` `rwip_aes_encrypt_sync` |
+| Control structures and exchange-table entries in EM, CS pointer stored in half-word units, RX descriptor ring with next-offset links | `[static]` |
+| Four radio power-up and four TX/RX timing registers, one set per PHY rate | `[static]` `r_rf_rw_v9_le_init` |
+| Diagnostic port select/read pair at `+0x50/+0x54` | `[static]` |
+
+Not done yet: an offset-by-offset comparison with public RivieraWaves
+register headers (`reg_blecore.h`, `reg_ipcore.h`, `reg_em_ble_cs.h`,
+`reg_em_et.h` from vendor SDKs such as Dialog DA1458x). The 2025 public
+research on undocumented ESP32 HCI commands was not read either.
+
+Verdict so far: the software stack is RivieraWaves BLE 5.x, by names and
+structure `[static]`. The hardware access patterns fit a RivieraWaves
+core, but no offset has been checked against a public header. Four
+per-PHY radio timing sets suggest a BLE 5.x generation core rather than
+the BLE 4.x DA1458x one `[hypothesis]`. The EM mapper and the registers
+above `+0x200` are Espressif additions `[static]`. Fingerprints to check:
+
+1. `SLOTCLK` at `+0x1C` with sample bit 31; `FINETIMECNT` at `+0x20`.
+2. `AESCNTL` at `+0xB0`, keys `+0xB4..+0xC0`, `AESPTR` `+0xC4`.
+3. `DIAGCNTL/DIAGSTAT` at `+0x50/+0x54`; `ERRORTYPESTAT` at `+0x60`.
+4. `RADIOPWRUPDN0..3` at `+0x80`, `RADIOTXRXTIM0..3` at `+0x90`.
+5. `TIMGENCNTL` at `+0xE0` with fields 8:0 and 25:16.
+6. Interrupt bit order (table above) against `INTSTAT`.
+7. CS: size 90 B, sync word at `+12`, CRC init at `+16`, key at `+44`.
+8. ET entry: 16 B, CS pointer at `+8` in half-words.
+
+If 1–5 match, the public header becomes the main register reference.
+
+## Staged plan
+
+| Stage | Hardware pieces | Unknowns |
+| --- | --- | --- |
+| 1. Passive scan, RX only, channels 37/38/39 | Modem power and clocks (steps 0–4), PHY init and calibration (shared with Wi-Fi work), BT baseband RX setup (`libbtbb` RX path equivalents), EM mapping with segments 0–3, frequency table, one CS (sync word, CRC init, channel, RX window), ET entry and kick (`+0x100`), RX descriptor ring, interrupts on source 8 bits 2, 5, 6 at level 3 | Exact ET entry format; CS field for channel and RX window; how channel index maps to RF; which baseband/AGC writes are needed for RX sensitivity; whether `bt_set_chn` is needed with the core driving the radio |
+| 2. Advertising (planned, no TX now) | TX power index in CS, TX descriptors and buffers in EM, advertising channel map, TX interrupt bit 1 | TX descriptor format; TX power table meaning; regulatory checks |
+| 3. Peripheral connections | Connection CS (access address, CRC init, channel map, hop, CSA#2), anchor timing, half-slot and half-µs timers (bits 10, 11), event-end handling within prefetch, sleep clock if sleeping | Window widening and drift handling registers; CSA#2 in hardware or software; ack/flow bits in descriptors |
+| 4. Encryption and pairing | AES block (`+0xB0`), CS key/IV/counters, encryption enable bits, P-256 in software (ROM `ecc` excluded) | Exact CCM enable bits and counter layout; MIC failure reporting |
+| 5. HID over GATT | No new hardware; ATT/GATT/HID in software over stage 3–4 | Throughput limits from descriptor count |
+
+## Oracle list
+
+Capture on a lab board with the IDF controller; dump only, no TX.
+Stage A: after `esp_bt_controller_init`. Stage B: after
+`esp_bt_controller_enable`. Stage C: during a passive scan with
+received advertisements (scan is RX only; scan requests stay off).
+Stage N: native boot before any radio init.
+
+| Range | Stages | Hypothesis tested |
+| --- | --- | --- |
+| `0x60026014`, `0x60026018` | N, A | BT clock bits 11, 16, 17 needed; reset bits released |
+| `0x60008090`, `0x60008094` | N, A | Modem power domain and isolation state |
+| `0x600C0028`, `0x600C002C` | N, A | Sleep clock source and divider 40 |
+| `0x60031000..0x60031383` (225 words) | A, B, C | Register roles above; init values from `r_lld_core_init` and `r_rf_rw_v9_le_init` |
+| `0x60031204..0x600312A0`, `0x600312C4`, `0x600312C8` | A, C | Mapping format; offsets 0, 0x400, 0xC00, 0x1000 … |
+| EM via each mapping (segments 0–3 at least) | B, C | Frequency table at offset 0 vs ET overlap (Q4); CS layout; RX descriptor ring and received PDUs |
+| `0x60011000..0x600110DF`, `0x60011800..0x600118B3` | A, B, C | Baseband RX state, AGC settings, interrupt mask |
+| `0x6001C000..0x6001C1FF` | B, C | Shared AGC block settings used by BLE |
+| `0x60042000..0x6004200F` | A, B | Low-power block; bit 7 state |
+| `0x600350A0..0x60035120` | B, C | Coexistence PTI state |
+
+Read with side effects, or registers not to touch blindly:
+
+| Register | Effect | Evidence |
+| --- | --- | --- |
+| `0x60031018` INTACK | Write 1 clears status; reads harmless | `[static]` |
+| `0x6003101C` bit 31 | Writing starts a clock sample | `[static]` |
+| `0x600310B0` bit 0 | Writing starts AES | `[static]` |
+| `0x60031050` | Writing changes what `+0x054` returns | `[static]` |
+| `0x60031100` | Write programs an event | `[static]` |
+| `0x6003138C` | Write-only mirror? Outside the backup range; do not read | `[static]` |
+| `0x600312C4/C8`, mapping registers | Writing remaps EM under a running core | `[static]` |
+| `0x60011090` | BB interrupt clear | `[static]` |
+| `0x60026018` | Writes reset the modem | `[header]` |
+
+Reads of `0x60031000..0x60031383`, `0x60011000..0x600110DF` and
+`0x60011800..0x600118B3` are done by IDF itself through backup DMA, so
+reading them while the core is idle is expected to be safe
+`[static]` `btdm_ble_power_down_dma_copy`. Reads while an event runs are
+untested.
+
+## Open questions
+
+| Rank | Question | Why it matters |
+| --- | --- | --- |
+| Q1 | Does a public BLE 5.x RivieraWaves header match the fingerprints above? | Decides whether we have register documentation |
+| Q2 | ET entry and CS field layouts for a scan event (channel, window, RX descriptor link) | Needed for milestone 1 |
+| Q3 | Minimal baseband/AGC/PHY writes for BLE RX after shared PHY init | RX sensitivity; overlaps Wi-Fi PHY work |
+| Q4 | Frequency table and ET entries are both written at EM offset 0. Is EM offset 0 remapped (`r_emi_overwrite_em_mapping_by_offset`) during radio init, or does the ET start elsewhere? | EM layout correctness |
+| Q5 | Where is BLE channel index mapped to RF channel? | Channel selection |
+| Q6 | Is address resolution hardware (resolving list in EM) or software? | Privacy support, stage 3 |
+| Q7 | Meaning of status bits 21, 22, the error handler in ip-table slot 3, and the Espressif registers `+0x2CC..+0x2DC`, `+0x38C` | ISR correctness |
+| Q8 | What `0x60042000` does and whether the core runs without it configured | Power-on order |
+| Q9 | TX power index format in the CS | Stage 2 |
