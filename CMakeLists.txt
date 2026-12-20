@@ -40,3 +40,13 @@ idf_build_set_property(SUMIOS_USB_PORTAL "${SUMIOS_USB_PORTAL}")
 idf_build_set_property(SUMIOS_USB_HID "${SUMIOS_USB_HID}")
 
 project(sumios)
+
+# ESP-IDF maps the project and IDF roots for __FILE__. These two components
+# are extracted below the build directory, which can be outside either root.
+if(CONFIG_APP_REPRODUCIBLE_BUILD)
+    foreach(dep IN ITEMS libssh sock_utils)
+        idf_component_get_property(dep_lib ${dep} COMPONENT_LIB)
+        idf_component_get_property(dep_dir ${dep} COMPONENT_DIR)
+        target_compile_options(${dep_lib} PRIVATE "-fmacro-prefix-map=${dep_dir}=./direct-deps/${dep}")
+    endforeach()
+endif()

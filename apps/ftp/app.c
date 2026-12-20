@@ -4,14 +4,15 @@
 enum { CONFIRM = HOME + 1, TRANSFER, QUEUE };
 enum { LIST, START };
 enum { MAX_FILES = 40, QUEUED = 5, MAX_BYTES = 16 * 1024 * 1024 };
+enum { MAX_NAME = 128, MAX_DIR = 255 };
 typedef struct {
-    char name[129], dir[256];
+    char name[MAX_NAME + 1], dir[MAX_DIR + 1];
     uint32_t size;
     bool upload;
 } job_t;
 typedef struct {
     hosts_t h;
-    char data[6144], *rows[MAX_FILES * 3], dir[256], local[150];
+    char data[6144], *rows[MAX_FILES * 3], dir[MAX_DIR + 1], local[sizeof "/ftp/" + MAX_NAME];
     job_t jobs[QUEUED];
     int count, selected, op, queued;
     bool card;
@@ -21,7 +22,7 @@ typedef struct {
 static bool safe(const char *name)
 {
     size_t n = strlen(name);
-    return n && n <= 128 && name[n - 1] != '.' && name[n - 1] != ' ' && strcmp(name, ".part") &&
+    return n && n <= MAX_NAME && name[n - 1] != '.' && name[n - 1] != ' ' && strcmp(name, ".part") &&
            !name[strcspn(name, "/\\:*?\"<>|\t\r\n")] && valid_utf8(name, n);
 }
 static void listing(ftp_t *a)
@@ -66,7 +67,7 @@ static void start(ftp_t *a)
     if (!a->queued)
         return;
     job_t *j = a->jobs;
-    snprintf(a->local, sizeof a->local, "/ftp/%s", j->name);
+    snprintf(a->local, sizeof a->local, "/ftp/%.*s", MAX_NAME, j->name);
     os_entry_t e;
     os_make_folder("/ftp");
     a->h.screen = QUEUE;
@@ -81,9 +82,9 @@ static void start(ftp_t *a)
             return;
         }
     }
-    char query[420];
-    snprintf(query, sizeof query, "%s%s%s\n%u", j->dir, *j->dir ? "/" : "", j->name,
-             (unsigned)j->size);
+    char query[MAX_DIR + MAX_NAME + sizeof "/\n4294967295"];
+    snprintf(query, sizeof query, "%.*s%s%.*s\n%u", MAX_DIR, j->dir, *j->dir ? "/" : "",
+             MAX_NAME, j->name, (unsigned)j->size);
     a->op = START;
     a->h.status = host_request(&a->h, j->upload ? "put" : "get", query, 2);
     if (a->h.status != OS_PENDING) {

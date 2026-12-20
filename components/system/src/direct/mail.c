@@ -221,9 +221,16 @@ static bool tagged(stream_t *c, inbox_t *box)
     }
     return false;
 }
-static void envelope(direct_t *d, const char *data, const char *line, const char *valid)
+/* FETCH can put UID and FLAGS on either side of the header literal. */
+static const char *attribute(const char *before, const char *after, const char *name)
 {
-    const char *uid = find_ci(line, "UID ");
+    const char *match = find_ci(before, name);
+    return match ? match : find_ci(after, name);
+}
+static void envelope(direct_t *d, const char *data, const char *before, const char *after,
+                     const char *valid)
+{
+    const char *uid = attribute(before, after, "UID ");
     if (!uid)
         return;
     uid += 4;
@@ -247,8 +254,8 @@ static void envelope(direct_t *d, const char *data, const char *line, const char
     clip(from, 76, from, false);
     size_t was = d->used;
     if (put(d, "%s\t%s\t%s\t%s%s\t%s\t%s:%.*s\n", *from ? from : addr, subject, time,
-            find_ci(line, "\\Seen") ? "" : "u", find_ci(line, "\\Flagged") ? "*" : "", addr, valid,
-            key, uid)) {
+            attribute(before, after, "\\Seen") ? "" : "u",
+            attribute(before, after, "\\Flagged") ? "*" : "", addr, valid, key, uid)) {
         /* FETCH normally runs oldest first. Reverse complete records only. */
         size_t n = d->used - was;
         char row[512];
@@ -284,8 +291,9 @@ static int literals(stream_t *c, inbox_t *box, direct_t *d, bool list, bool repl
         int n = number(start, 131072);
         if (n < 0)
             break;
-        char meta[1024];
-        clip(meta, sizeof meta, s, false);
+        char meta[sizeof box->line];
+        if (list)
+            clip(meta, sizeof meta, s, false);
         int kept = 0;
         while (n) {
             char skip[256];
@@ -301,10 +309,9 @@ static int literals(stream_t *c, inbox_t *box, direct_t *d, bool list, bool repl
         data[kept] = 0;
         if (read_line(c, s, sizeof box->line) < 0)
             break;
-        strncat(meta, s, sizeof meta - strlen(meta) - 1);
         found = true;
         if (list)
-            envelope(d, data, meta, box->valid);
+            envelope(d, data, meta, s, box->valid);
         else if (reply)
             header(data, "Message-ID", box->message, sizeof box->message);
         else
