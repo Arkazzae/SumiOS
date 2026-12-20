@@ -60,6 +60,16 @@ static const char CSP_USB[] = POLICY(" " REPOSITORY "store/");
 #endif
 static const char JSON_TYPE[] = "application/json; charset=utf-8";
 
+static void response_headers(httpd_req_t *req, const char *policy)
+{
+    httpd_resp_set_hdr(req, "Content-Security-Policy", policy);
+    httpd_resp_set_hdr(req, "X-Content-Type-Options", "nosniff");
+    httpd_resp_set_hdr(req, "X-Frame-Options", "DENY");
+    httpd_resp_set_hdr(req, "Referrer-Policy", "no-referrer");
+    if (cookie[0])
+        httpd_resp_set_hdr(req, "Set-Cookie", cookie);
+}
+
 void http_headers(httpd_req_t *req)
 {
     const char *policy = CSP;
@@ -67,12 +77,7 @@ void http_headers(httpd_req_t *req)
     if (portal_over_usb())
         policy = CSP_USB;
 #endif
-    httpd_resp_set_hdr(req, "Content-Security-Policy", policy);
-    httpd_resp_set_hdr(req, "X-Content-Type-Options", "nosniff");
-    httpd_resp_set_hdr(req, "X-Frame-Options", "DENY");
-    httpd_resp_set_hdr(req, "Referrer-Policy", "no-referrer");
-    if (cookie[0])
-        httpd_resp_set_hdr(req, "Set-Cookie", cookie);
+    response_headers(req, policy);
 }
 
 esp_err_t http_json(httpd_req_t *req, const char *status, const char *json, size_t size)
@@ -246,7 +251,12 @@ static esp_err_t web_file(httpd_req_t *req, const ask_t *a)
     char match[80];
     httpd_resp_set_hdr(req, "Cache-Control", "no-cache");
     httpd_resp_set_hdr(req, "ETag", f->etag);
-    http_headers(req);
+    /* Only the dedicated Terminal worker compiles WebAssembly. */
+    if (!strcmp(path, "/terminal-worker.js"))
+        response_headers(req, "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; "
+                              "connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'");
+    else
+        http_headers(req);
     /* A list of tags, or *, as If-None-Match allows. */
     if (header(req, "If-None-Match", match, sizeof match) >= 0 &&
         (strstr(match, f->etag) || !strcmp(match, "*"))) {

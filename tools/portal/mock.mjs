@@ -26,6 +26,7 @@ const JSON_MAX = 1024, LOG_KEEP = 8 * 1024, SESSIONS = 8, ADDRESSES = 16, VIEWER
 const DAY = 86400000, FPS = 15
 
 export const TYPES = {
+  wasm: 'application/wasm',
   html: 'text/html; charset=utf-8', css: 'text/css; charset=utf-8', js: 'text/javascript; charset=utf-8',
   mjs: 'text/javascript; charset=utf-8', svg: 'image/svg+xml', jpg: 'image/jpeg', jpeg: 'image/jpeg',
   png: 'image/png', json: 'application/json', ico: 'image/x-icon', txt: 'text/plain; charset=utf-8',
@@ -280,8 +281,11 @@ export function createPortal(options = {}) {
     const body = gzipSync(data, { level: 9 }), etag = etagOf(body)
     // A browser asks again every time, and a file it already has costs one small answer.
     const same = (req.headers['if-none-match'] ?? '').split(/\s*,\s*/).some(t => t === etag || t === '*')
+    const csp = path === '/terminal-worker.js'
+      ? "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
+      : policy
     res.writeHead(same ? 304 : 200, {
-      ...SECURITY, 'Content-Security-Policy': policy, 'Cache-Control': 'no-cache', ETag: etag,
+      ...SECURITY, 'Content-Security-Policy': csp, 'Cache-Control': 'no-cache', ETag: etag,
       ...(same ? {} : {
         'Content-Type': TYPES[extension(file)] ?? 'application/octet-stream', 'Content-Encoding': 'gzip',
         'Content-Length': body.length,

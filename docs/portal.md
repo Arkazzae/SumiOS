@@ -85,6 +85,10 @@ node tools/portal/mock.mjs --app apps/snake
 
 It prints an address and a code: open the address, as you would the device's, and type the code. The simulated device shows the app on its screen and keeps its card in `build/portal/card`. `make test-portal` and `make test-sumi` test the pages' code and the command line against it.
 
+### Updating Terminal
+
+The browser runs the parser, shell and translations from [apps/terminal](../apps/terminal) in a worker. After changing them, run `sh tools/portal/terminal/build.sh` and include the updated `components/portal/web/terminal.wasm`. The script needs Python 3, Clang with a wasm32 target and `wasm-ld` (it also looks in the Rust toolchain). Regular firmware builds use the bundled module.
+
 ### Translating the Portal
 
 Edit [pl.json](../components/portal/text/pl.json) and [en.json](../components/portal/text/en.json) together. Keep the same keys, named placeholders such as `{version}` and array order. Plurals use `one` and `other` in English and `one`, `few`, `many` and `other` in Polish. The Portal and Cardputer share the Polish `shopSummary_` translations. They apply only to matching app IDs with unchanged English summaries and no localized catalogue description. Keep each Polish summary within the two lines checked by `test_listing`.

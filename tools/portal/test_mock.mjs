@@ -287,6 +287,16 @@ describe('auth', () => {
     assert.match(missing.headers['content-type'], /text\/html/)
   })
 
+  test('only the Terminal worker needs permission to compile the shell', async () => {
+    const [page, worker, wasm] = await Promise.all(
+      ['/', '/terminal-worker.js', '/terminal.wasm'].map(path => call('GET', path)))
+    assert.doesNotMatch(page.headers['content-security-policy'], /unsafe-eval/)
+    assert.match(worker.headers['content-security-policy'], /'wasm-unsafe-eval'/)
+    assert.doesNotMatch(worker.headers['content-security-policy'], /'unsafe-eval'/)
+    assert.equal(wasm.headers['content-type'], 'application/wasm')
+    assert(WebAssembly.validate(gunzipSync(wasm.raw)))
+  })
+
   test('a file the browser has costs a 304 without a body', async () => {
     const first = await call('GET', '/style.css')
     const again = await call('GET', '/style.css', { headers: { 'if-none-match': first.headers.etag } })
