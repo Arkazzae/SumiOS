@@ -81,8 +81,12 @@ def verify_primary(elf, primary, apps):
     if not keys or program.constant("KEYS") != b"".join(k or bytes(65) for k in keys):
         raise ValueError("Native build contains a test or unknown update key")
     symbols = {symbol.name for symbol in program.symbols()}
+    if "__wrap_vault_random" in symbols:
+        raise ValueError("Test entropy source in board firmware")
     if not {"probe", "s3_home_render", "s3_key_event"} <= symbols or "s3_key_typing" in symbols:
         raise ValueError("Expected the interactive board firmware")
+    if not {"vault_random", "s3_battery_yield", "vault_aes", "vault_sha"} <= symbols:
+        raise ValueError("Expected the board entropy source and crypto engines")
     pins = bytearray()
     for name in NAMES:
         blob = apps[name]

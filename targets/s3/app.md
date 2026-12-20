@@ -9,7 +9,7 @@ uses the same [adapter](app_host.c) with callbacks from verified
 `qr.app`, `level.app`, `metronome.app`, `snake.app`, `calculator.app`,
 `clock.app`, `fishing.app`, `terminal.app`, `notes.app`, `files.app`,
 `calendar.app`, `paint.app`, `reader.app`, `music.app`, `remote.app`,
-`recorder.app` and `tuner.app` files.
+`recorder.app`, `tuner.app` and `passwords.app` files.
 The build reads [the additional packages](boot/catalog/apps.inc) in
 stable order for the launcher, service table and native cache.
 
@@ -46,7 +46,7 @@ monotonic time for the deadline, including while the screen is off.
 Fishing uses the wall clock for daylight and the BMI270 for tilt. Hold
 Space to charge a cast and release to throw.
 
-The [file API](card/README.md#files-in-apps) backs nine packages. SD Notes
+The [file API](card/README.md#files-in-apps) backs ten packages. SD Notes
 saves plain text in `/notes`. The built-in Notes keeps one short draft in
 the flash store. Calendar and Clock have separate reminder records. The
 launcher shows an expired alarm until acknowledgement, then the earliest
@@ -67,6 +67,43 @@ channel. Recorder receives 1,024 silent samples, pauses, finalizes a
 WAV file and starts playback from it. Tuner switches mode and adjusts
 its reference pitch. These cases use the [device API](../../sdk/include/sumios/devices.h)
 with no physical microphone, speaker or infrared output.
+
+## Passwords and 2FA
+
+Use a spare card and test credentials. The [package](../../apps/passwords/app.c)
+reads and writes `/passwords/vault.bin` in the same SV01 format as the
+release. A new vault needs a passphrase of at least 12 characters entered
+twice. Press Ctrl+N to add an entry. Set the date, time and city before
+using one-time codes. The port has no network time synchronization.
+
+The [key derivation job](vault.c) performs 600,000 iterations of
+[PBKDF2-HMAC-SHA256](https://www.rfc-editor.org/rfc/rfc8018#section-5.2).
+One scheduler pass runs at most 64 additional iterations after the
+first. The job retains HMAC state and intermediate values in RAM. Exiting
+the app clears the job, including any result the app has yet to collect.
+The [AES-256-GCM implementation](vault_gcm.c) checks the full 16-byte tag
+before decrypting. The [chip driver](vault_engine.c) uses the SHA and
+AES registers directly. SHA-1 is used only for the existing
+[TOTP](https://www.rfc-editor.org/rfc/rfc6238) format.
+
+The [random source](vault_random.c) pauses battery measurement to run the
+digital SAR ADCs on internal channels while reading the RNG. It restores
+the peripheral settings before returning. See the [ESP32-S3 reference
+manual](https://documentation.espressif.com/esp32-s3_technical_reference_manual_en.pdf#page=920),
+chapters 18, 19, 25 and 39. Failed register checks or repeated adjacent
+samples stop the request. These checks cannot establish entropy quality.
+
+`make test-s3-host` exercises authentication failures, the full KDF,
+cancellation and ADC handoff with register models. `make test-s3-interop`
+uses the simulator's OpenSSL development headers to compare key derivation,
+TOTP MACs and encryption in both directions. The [QEMU test](boot/vault_session.c)
+uses synthetic input, a disposable FAT32 volume and deterministic test
+salt and nonces. It compares both complete files with SHA-256 digests
+from the [OpenSSL reference](../../tools/vault/openssl.c), closes and
+reopens the package and reads the saved record. Factory packaging excludes
+this test image. On-device entropy, timing and card recovery are unverified.
+The code has not been independently audited. Packages share system
+privileges and the vault cannot protect secrets from a compromised system.
 
 ## Host regression
 

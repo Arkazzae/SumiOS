@@ -48,13 +48,21 @@ TESTS   += $(BUILD)/test_s3_cache $(BUILD)/test_s3_card $(BUILD)/test_s3_update
 HEADERS := $(wildcard components/*/include/*/*.h components/*/src/*.h tests/*.h tools/*/*.h \
            sdk/*.h sdk/include/*.h sdk/include/*/*.h)
 
-.PHONY: test clean test-s3-host test-s3-ota
-test: $(TESTS) test-s3-host
+.PHONY: test clean test-s3-host test-s3-ota test-s3-interop
+test: $(TESTS) test-s3-host test-s3-interop
 	@fail=0; for t in $(TESTS); do \
 	  if $$t; then echo "ok    $$(basename $$t)"; else echo "FAIL  $$(basename $$t)"; fail=1; fi; \
 	done; exit $$fail
 
-test-s3-host: $(BUILD)/check_update $(BUILD)/transfer_bridge $(BUILD)/settings_image test-s3-ota
+# The desktop simulator already links OpenSSL. Leave its headers out of
+# the standalone firmware and emulator prerequisites.
+test-s3-interop:
+	CC="$(CC)" OPENSSL_ROOT="$(OPENSSL_ROOT)" $(PYTHON) -BS targets/s3/tests/test_vault_interop.py
+
+test-s3-host: $(BUILD)/check_update $(BUILD)/transfer_bridge $(BUILD)/settings_image \
+              $(BUILD)/test_s3_vault $(BUILD)/test_s3_vault_random test-s3-ota
+	$(BUILD)/test_s3_vault
+	$(BUILD)/test_s3_vault_random
 	$(BUILD)/check_update updates/test.json updates/test.json.sig
 	$(PYTHON) -BS tests/test_s3_install.py
 	$(PYTHON) -BS tests/test_s3_tty.py
@@ -183,6 +191,20 @@ $(BUILD)/test_s3_ir: targets/s3/tests/test_ir.c targets/s3/ir.c targets/s3/ir.h 
                      targets/s3/clock.h components/board/include/board/pins.h sdk/include/sumios/devices.h tests/test.h
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) $(SAN) -o $@ $<
+
+$(BUILD)/test_s3_vault: targets/s3/tests/test_vault.c targets/s3/tests/vault_engine.c \
+                        targets/s3/tests/vault_random.c targets/s3/vault.c targets/s3/vault_gcm.c \
+                        targets/s3/boot/loader/sha256.c targets/s3/boot/loader/sha256.h \
+                        targets/s3/vault.h targets/s3/app.h sdk/include/sumios/vault.h tests/test.h
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) $(SAN) -DS3_BOOT_APPS -DS3_VAULT_TEST -o $@ $(filter %.c,$^)
+
+$(BUILD)/test_s3_vault_random: targets/s3/tests/test_vault_random.c targets/s3/tests/adc_model.h \
+                               targets/s3/battery.c targets/s3/battery.h targets/s3/vault_random.c \
+                               targets/s3/vault.h targets/s3/boot/loader/sha256.h targets/s3/boot/loader/sha256.c \
+                               components/board/src/lipo.h components/board/include/board/pins.h tests/test.h
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) $(SAN) -Icomponents/board/src -o $@ $< targets/s3/boot/loader/sha256.c
 
 $(BUILD)/test_s3_battery: targets/s3/tests/test_battery.c targets/s3/tests/adc_model.h \
                           targets/s3/battery.c targets/s3/battery.h components/board/src/lipo.h \

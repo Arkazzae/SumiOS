@@ -1,5 +1,6 @@
 /* Cardputer ADV diagnostics after ROM MEM_END. No flash or card writes.
- * The codec stays powered down. Only the two GDMA directions are timed. */
+ * The codec stays powered down. Crypto tests use only public fixtures. */
+#include "app.h"
 #include "battery.h"
 #include "bmi270.h"
 #include "bus.h"
@@ -12,6 +13,8 @@
 #include "keys.h"
 #include "scheduler.h"
 #include "usb.h"
+#include "vault.h"
+#include "sumios/vault.h"
 #include <string.h>
 
 enum { BATTERY, MOTION, CARD, TASKS, PER_MS = 40000, BURST = 40 };
@@ -43,6 +46,37 @@ static void result(const char *name, int a, int b, int c, bool ok)
     s3_snprintf(line, sizeof line, "service %s %d %d %d %s\n", name, a, b, c, ok ? "ok" : "fail");
     usb_send(line);
     failures += !ok;
+}
+
+const char *s3_app_id(void) { return "passwords"; }
+
+static void vault_probe(void)
+{
+    uint8_t bytes[64], zero[32] = {0};
+    /* Deliberately borrow the SAR ADC in the middle of a battery burst.
+     * The ordinary sample task below must still complete 16 new samples. */
+    bool ok = s3_battery_step(&battery, -1) == S3_ADC_PENDING &&
+              os_entropy(bytes, 32) && !battery.pending && os_entropy(bytes + 32, 32) &&
+              memcmp(bytes, bytes + 32, 32);
+    vault_wipe(bytes, sizeof bytes);
+    result("rng", 2, 32, 0, ok);
+
+    uint8_t block[64] = {'a', 'b', 'c', 128, [63] = 24};
+    vault_acquire();
+    ok = vault_sha(false, true, bytes, block);
+    vault_release();
+    ok = ok && !memcmp(bytes, "\xba\x78\x16\xbf\x8f\x01\xcf\xea\x41\x41\x40\xde\x5d\xae\x22\x23"
+                              "\xb0\x03\x61\xa3\x96\x17\x7a\x9c\xb4\x10\xff\x61\xf2\x00\x15\xad", 32);
+    bool aes = os_seal(zero, zero, zero, 16, bytes) &&
+               !memcmp(bytes, "\xce\xa7\x40\x3d\x4d\x60\x6b\x6e\x07\x4e\xc5\xd3\xba\xf3\x9d\x18"
+                              "\xd0\xd1\xc8\xa7\x99\x99\x6b\xf0\x26\x5b\x98\xb5\xd4\x8a\xb9\x19", 32);
+    bool kdf = os_derive("sample passphrase", zero);
+    uint32_t start = cycles();
+    s3_vault_step();
+    unsigned us = (cycles() - start) / 40;
+    kdf = kdf && s3_vault_pending() && os_derived(bytes) == 0;
+    s3_vault_close();
+    result("vault", ok, aes, us, ok && aes && kdf && os_derived(bytes) == -1);
 }
 
 static void sample(void *unused, uint32_t now)
@@ -134,6 +168,7 @@ void probe(void)
         usb_send("@services-failed\n");
         return;
     }
+    vault_probe();
     tasks[BATTERY].run = sample;
     tasks[MOTION].run = tilt;
     tasks[CARD].run = mount;

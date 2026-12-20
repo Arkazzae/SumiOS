@@ -16,6 +16,7 @@
 #include "i2s.h"
 #include "tests/files_disk.h"
 #include "tests/silence.h"
+#include "vault.h"
 #include "playback.h"
 #include "card/files.h"
 #include "home.h"
@@ -506,7 +507,19 @@ bool exercise(desktop_t *d, unsigned step)
     case 100:
         if (!dispatch(d, GO_HOME) || s3_pcm_active() || model.started || model.fault)
             return false;
-        for (int i = QR; i < TUNER; ++i)
+        files_fixture(true);
+        return launch_next(d, PASSWORDS) && s3_app_typing();
+    case 101:
+        return type(d, "sample passphrase") && dispatch(d, S3_KEY_ENTER) && s3_app_typing();
+    case 102:
+        return type(d, "sample passphrase") && dispatch(d, S3_KEY_ENTER) &&
+               !s3_app_typing() && s3_vault_pending();
+    case 103:
+        s3_vault_step();
+        if (!s3_vault_pending() || !dispatch(d, S3_KEY_ESC) || s3_vault_pending() ||
+            s3_app_typing() || model.started || model.fault)
+            return false;
+        for (int i = QR; i < PASSWORDS; ++i)
             if (!dispatch(d, S3_KEY_LEFT))
                 return false;
         return d->view == HOME && d->selection == QR;

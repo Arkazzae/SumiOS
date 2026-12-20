@@ -13,3 +13,5 @@ typedef struct {
 enum { S3_ADC_PENDING = -2, S3_NO_BATTERY = -1 };
 unsigned s3_battery_delay(const s3_battery_t *b);
 int s3_battery_step(s3_battery_t *b, int shown);
+/* Cancel any pending burst. The next step starts with a fresh accumulator. */
+void s3_battery_yield(void);

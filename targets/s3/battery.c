@@ -1,9 +1,10 @@
-/* Cardputer ADV battery divider on GPIO10. ADC1 is owned exclusively by
- * this task. Leave the RTC pad floating between bursts, with no pull. */
+/* Cardputer ADV battery divider on GPIO10. Leave the RTC pad floating
+ * between bursts. Yield both ADCs before sampling internal noise. */
 #include "battery.h"
 #include "board/pins.h"
 #include "lipo.h"
 #include <stdbool.h>
+#include <stddef.h>
 
 _Static_assert(PIN_BATTERY == 10, "check ADC1 channel and RTC pad");
 enum { CHANNEL = 9, SAMPLES = 16, POLLS = 4, SETTLE = POLLS + 1 };
@@ -36,6 +37,8 @@ static bool trim(uint8_t reg, uint8_t high, uint8_t low, uint8_t value)
     return rom_analog_read(0x69, 1, reg, high, low) == value;
 }
 
+static s3_battery_t *active;
+
 static void stop(s3_battery_t *b)
 {
     SAR(0x0c) = DISCONNECTED;
@@ -44,6 +47,13 @@ static void stop(s3_battery_t *b)
     APB_RESET = (APB_RESET & ~ADC_CLOCK) | b->reset;
     APB_CLOCK = (APB_CLOCK & ~ADC_CLOCK) | b->clocks;
     b->pending = 0;
+    active = NULL;
+}
+
+void s3_battery_yield(void)
+{
+    if (active)
+        stop(active);
 }
 
 static bool begin(s3_battery_t *b)
@@ -113,6 +123,7 @@ int s3_battery_step(s3_battery_t *b, int shown)
         b->millivolts = 0;
         if (!begin(b))
             return S3_NO_BATTERY;
+        active = b;
     } else if (b->pending == SETTLE) {
         SAR(0x0c) = CONTROL;
         SAR(0x0c) = CONTROL | START;

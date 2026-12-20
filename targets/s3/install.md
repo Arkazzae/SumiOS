@@ -18,6 +18,9 @@ python3 -IBS build/s3/sumios-s3-install.pyz check
 ```
 
 The build produces two unsigned development files under `build/s3`.
+Adding Passwords changes the pinned package catalog. A [native A/B
+update](update/README.md) from the earlier 17-package build cannot add
+the new package. Keep a backup of the flash and use a spare microSD card.
 The [factory archive](boot/bundle.py) contains the interactive image,
 partition table, rescue, app cache, manifest, notices and checksums.
 The [installer](../../tools/release/installer.py) embeds the same verified

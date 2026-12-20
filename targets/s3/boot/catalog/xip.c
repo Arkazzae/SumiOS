@@ -8,6 +8,7 @@
 #include "sumios/files.h"
 #include "sumios/devices.h"
 #include "sumios/play.h"
+#include "sumios/vault.h"
 #include "gfx/color.h"
 #include "gfx/shape.h"
 #include "gfx/path.h"

@@ -119,9 +119,10 @@ def fixtures(directory, apps=False):
         limit = len(data) - len(order) * 65536
         if data[:limit] != unpinned.ljust(limit, b"\xff"):
             raise ValueError("Unexpected change outside native app slots")
-        voice_loader, voice_images = programs(OUT / "with-apps/voice")
-        voice_images["apps"] = data
-        (directory / "voice.raw").write_bytes(compose(LAYOUT, voice_loader, voice_images))
+        for source in ("voice", "vault"):
+            loader, images = programs(OUT / "with-apps" / source)
+            images["apps"] = data
+            (directory / f"{source}.raw").write_bytes(compose(LAYOUT, loader, images))
         # Level has to be installed from the virtual SD card or USB endpoint.
         card_data = bytearray(data)
         level = (OUT / "apps/level.app").read_bytes()

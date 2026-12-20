@@ -16,6 +16,7 @@
 #include "pcm.h"
 #include "transfer.h"
 #include "playback.h"
+#include "vault.h"
 #endif
 #include "system/awake.h"
 #ifdef S3_BOOT_APPS
@@ -95,7 +96,7 @@ enum { TIMERS, INPUT, SENSOR, SAVE, REDRAW, LIGHT,
     BATTERY, SOUND,
 #endif
 #ifdef S3_CARD
-    CARD, TRANSFER, HEALTH,
+    CARD, TRANSFER, HEALTH, DERIVE,
 #endif
     TASKS
 };
@@ -534,6 +535,16 @@ static void paint(void *context, uint32_t now)
     }
 }
 
+#ifdef S3_CARD
+static void derive(void *context, uint32_t now)
+{
+    session_t *s = context;
+    s3_vault_step();
+    if (!s3_vault_pending() && s->desktop->view == PASSWORDS)
+        redraw(s, now);
+}
+#endif
+
 static void interact(desktop_t *d)
 {
     session_t s = {.desktop = d};
@@ -545,6 +556,7 @@ static void interact(desktop_t *d)
     s.tasks[CARD].run = card;
     s.tasks[TRANSFER].run = transfer;
     s.tasks[HEALTH].run = health;
+    s.tasks[DERIVE].run = derive;
 #endif
     s.tasks[LIGHT].run = light;
     s3_arm(&s.tasks[LIGHT], 0, 0, 0);
@@ -576,6 +588,9 @@ static void interact(desktop_t *d)
 #ifdef S3_FLASH_STORE
 #ifdef S3_CARD
             bool audio = s3_voice_pending() || s3_play_pending();
+            /* Run one batch per pass after all input and device work. */
+            if (s3_vault_pending())
+                s3_arm(&s.tasks[DERIVE], now, 0, 0);
             if (s3_play_changed()) {
                 if (d->view == HOME && d->shell) {
                     s3_home_played();

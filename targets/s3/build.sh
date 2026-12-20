@@ -54,7 +54,8 @@ if [ "$#" -eq 1 ]; then
     cc $sanitize $common -I../../components/update/include -I../../components/system/src \
         -DHOST -DS3_BOOT_APPS -DS3_CARD -DS3_I2S_TEST -I$board $offline $player boot/loader/sha256.c \
         i2s.c speaker.c -DS3_IR_MODEL ir.c $desktop $qr_sources $numbers $package_fonts \
-        effects.c $calendar $files $test_files "$out"/shell/host/s3shell-*.o $objects -lm -o "$out/preview-apps"
+        effects.c $calendar $files $test_files $vault tests/vault_engine.c \
+        "$out"/shell/host/s3shell-*.o $objects -lm -o "$out/preview-apps"
     "$out/preview-apps" "$out/flash-apps.rgb565" "$out/system-apps.rgb565" \
         "$out/card.rgb565" "$out/card-pl.rgb565" "$out/check-pl.rgb565" "$out/battery.rgb565" \
         "$out/record-pl.rgb565" "$out/voice-pl.rgb565" "$out/player-pl.rgb565" \

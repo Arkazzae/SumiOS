@@ -46,11 +46,12 @@ python3 targets/s3/run.py
 Use `PYTHON=/path/to/python3` to choose another interpreter. Timer, Stopwatch,
 System and Notes are built in. The optional build runs QR, Level, Metronome,
 Snake, Calculator, Clock, Fishing, Terminal, SD Notes, Files, Calendar,
-Paint, Reader, Music, IR Remote, Recorder and Tuner from packages.
-The image includes all 30 packages. The launcher can open the 17 listed
-above. Chat, Docker, FTP, GitHub, Keyboard, Mail, Nami, News, Passwords,
+Paint, Reader, Music, IR Remote, Recorder, Tuner and [Passwords](app.md#passwords-and-2fa) from packages.
+The image includes all 30 packages. The launcher can open the 18 listed
+above. Chat, Docker, FTP, GitHub, Keyboard, Mail, Nami, News,
 Radio, SSH, VPN and Weather remain in the catalog until their network,
-Bluetooth, HID or vault services are available.
+Bluetooth or HID services are available. Use only disposable test credentials
+in the native vault until the hardware path has been verified.
 
 In this build, System → C opens the [microSD reader](card/README.md).
 Press U there to [transfer a file or install a pinned app over USB](transfer.md).
@@ -63,7 +64,7 @@ cover all five carousel selections, all five views, the enlarged QR
 code and the return to the original selection. The native executable runs the same
 navigation sequence and writes little-endian RGB565 frames. See the PNGs in
 `build/s3`. Each device checksum covers all 64,800 bytes of a framebuffer.
-The [package tour](tour.c) compares 101 frames and runs against a simulated
+The [package tour](tour.c) compares 104 frames and runs against a simulated
 card. Matching CRC32 values check the source pixels. The loader also checks three
 pixels in display RAM. Neither test checks the visible image or physical
 keys. The build runs the native [QR tests](app.md) and offline loader tests
@@ -422,6 +423,13 @@ snapshot and reuses the damaged bank for the seventh. It also checks
 that a failed last-sector read leaves no tentative values visible.
 
 ## Cardputer ADV RAM checks
+
+The current [service probe](../../tests/device/services/ram.c) also checks
+that two separate RNG requests succeed and differ, resumes ADC sampling,
+checks SHA-256 and AES-GCM against fixed vectors, and times one 64-round
+key derivation batch. The third value of the `vault` row is the batch time
+in microseconds at 40 MHz. No random bytes or keys are printed. Those
+additional checks still need a device run.
 
 One 40 MHz run of the five-tool diagnostic matched all 12 reference
 frame checksums. The panel reported ID 8181b3 and MADCTL 6c. Its three

@@ -3,6 +3,8 @@
 
 #ifdef S3_VOICE_SESSION
 enum { TEST_CLUSTERS = 40 };
+#elif defined(S3_VAULT_SESSION)
+enum { TEST_CLUSTERS = 56 };
 #else
 enum { TEST_CLUSTERS = 80 };
 #endif

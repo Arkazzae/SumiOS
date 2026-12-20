@@ -3,6 +3,8 @@
 SECTIONS {
     .irom 0x42100000 : {
         *s3shell-*.o(.literal .literal.* .text .text.* .iram1.text)
+        *-vault*.c.o(.literal .literal.* .text .text.*)
+        *(.text.vault_* .text.s3_vault_*)
         *(.text.s3_home_* .text.shell_* .text.s3_voice_* .text.s3_temp_* .text.s3_play_* .text.s3_stream_*)
         *(.text.s3_transfer_* .text.transfer_*)
         *(.text.ota_* .text.card_*)

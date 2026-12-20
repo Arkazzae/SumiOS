@@ -156,7 +156,7 @@ publishes the service table at the SDK's reserved word. A missing or
 changed package leaves the launcher usable.
 
 The diagnostic calls the original open, key, draw and close functions
-through this mapping. It checks all 101 frames against the host builds,
+through this mapping. It checks all 104 frames against the host builds,
 including Level calibration, two Metronome beats and a Snake game
 paused on close and restored on reopen. Calculator evaluates a power,
 converts miles to kilometres and reopens its saved tape. Clock crosses the
@@ -172,6 +172,7 @@ return to the carousel. Music opens a test album and pauses a silent
 track before stopping playback. IR Remote uses a register model.
 Recorder saves a silent WAV file and starts replay. Tuner opens the
 virtual microphone, changes mode and adjusts its reference frequency.
+Passwords starts creating a vault and closes during key derivation.
 Host callbacks also run under ASan and UBSan.
 The diagnostic then
 alternates QR and Level 100 times, checking the stack guard after each
@@ -212,7 +213,8 @@ the ROM banner and ordered UART0 output.
 | core.raw | Separate graphics and resampling comparison | Identical results and all 22 rows present |
 | cardputer.raw | Interactive firmware and its own loader | Flash launcher CRC matches and two timer interrupts wake the scheduler |
 | session.raw | Scripted keyboard and writable temporary copy | Persistent edits, read-only reopens and recovery after damaged commits |
-| disk.raw, twice | None | Primary emits all 12 or 101 reference CRC32 values and `@desktop-ok` |
+| disk.raw, twice | None | Primary emits all 12 or 104 reference CRC32 values and `@desktop-ok` |
+| vault.raw, only with `--apps` | FAT32 and fixed test salt and nonces | Verify the empty and populated SV01 files against OpenSSL, close and reopen the saved account, and check the TOTP MAC |
 | voice.raw, only with `--apps` | Synthetic microphone, FAT32 and FAT16 cards | Save a silent WAV, reopen, pause, resume, stop and remove the card. Play a silent 48 kHz MP3 across a QR launch and close |
 | card.raw, only with `--apps` | Signed test file and Level missing from flash | Verify a file, reject a changed byte, recover from removal and bad data, load Level and relaunch without the card |
 | transfer.raw, only with `--apps` | USB requests and Level missing from flash | Decline, accept, install, check all flash bytes and launch after reboot |

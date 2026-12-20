@@ -28,11 +28,11 @@ def check(esp, image, require_card):
         if re.fullmatch(rb"service [a-z0-9]+( -?[0-9]+){3} (ok|fail)", line):
             print(line.decode("ascii"), flush=True)
             rows.append(line.split())
-    expected = b"keyboard scheduler adc bmi270 sd codec tx rx stack".split()
+    expected = b"keyboard rng vault scheduler adc bmi270 sd codec tx rx stack".split()
     if ([r[1] for r in rows] != expected or any(r[-1] != b"ok" for r in rows)
             or b"@services-ok\n" not in data):
         raise RuntimeError("Incomplete or failed RAM tests")
-    if rows[4][3] not in (b"16", b"32"):
+    if rows[expected.index(b"sd")][3] not in (b"16", b"32"):
         if require_card:
             raise RuntimeError("Expected FAT16 or FAT32 on a test card")
         print("No readable SD volume. Card check skipped.")

@@ -3,7 +3,7 @@
 
 static struct {
     uint32_t version, high, reference, sar[66], clocks, reset, pad, oe, mask, enable;
-    uint8_t analogue[3];
+    uint8_t analogue[8];
     unsigned writes, raw;
     bool stuck, mismatch;
 } chip = {.version = 1, .reference = 100u << 1, .raw = 2350};
@@ -32,7 +32,7 @@ static uint32_t *adc_reg(uint32_t address)
 
 static uint8_t bits(uint8_t block, uint8_t host, uint8_t reg, uint8_t high, uint8_t low)
 {
-    if (block != 0x69 || host != 1 || reg > 2 || low > high || high > 7 ||
+    if (block != 0x69 || host != 1 || reg >= sizeof chip.analogue || low > high || high > 7 ||
         (chip.mask & (1u << 18)) || !(chip.enable & (1u << 16)))
         return 0;
     return (2u << high) - (1u << low);
