@@ -9,7 +9,7 @@ uses the same [adapter](app_host.c) with callbacks from verified
 `qr.app`, `level.app`, `metronome.app`, `snake.app`, `calculator.app`,
 `clock.app`, `fishing.app`, `terminal.app`, `notes.app`, `files.app`,
 `calendar.app`, `paint.app`, `reader.app`, `music.app`, `remote.app`,
-`recorder.app`, `tuner.app` and `passwords.app` files.
+`recorder.app`, `tuner.app`, `passwords.app` and `keyboard.app` files.
 The build reads [the additional packages](boot/catalog/apps.inc) in
 stable order for the launcher, service table and native cache.
 
@@ -69,6 +69,14 @@ channel. Recorder receives 1,024 silent samples, pauses, finalizes a
 WAV file and starts playback from it. Tuner switches mode and adjusts
 its reference pitch. These cases use the [device API](../../sdk/include/sumios/devices.h)
 with no physical microphone, speaker or infrared output.
+
+## Keyboard and Mouse
+
+Opening [the app](../../apps/keyboard/app.c) leaves the USB port in
+serial mode. Ctrl+U enables the [wired HID driver](usb/README.md).
+The tour uses a simulated bus to check the keyboard, mouse, presentation
+timer and shortcuts. See `keyboard.png`, `usb-connect.png`, `usb-key.png`,
+`usb-mouse.png`, `usb-slides.png` and `usb-shortcuts.png` in `build/s3`.
 
 ## Passwords and 2FA
 

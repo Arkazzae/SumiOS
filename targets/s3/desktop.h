@@ -56,7 +56,7 @@ void render(desktop_t *d, int offset);
 bool exercise(desktop_t *d, unsigned step);
 #ifdef S3_BOOT_APPS
 unsigned s3_app_view(unsigned index);
-enum { FRAME_COUNT = 104 };
+enum { FRAME_COUNT = 110 };
 #else
 enum { FRAME_COUNT = 12 };
 #endif

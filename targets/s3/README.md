@@ -46,12 +46,16 @@ python3 targets/s3/run.py
 Use `PYTHON=/path/to/python3` to choose another interpreter. Timer, Stopwatch,
 System and Notes are built in. The optional build runs QR, Level, Metronome,
 Snake, Calculator, Clock, Fishing, Terminal, SD Notes, Files, Calendar,
-Paint, Reader, Music, IR Remote, Recorder, Tuner and [Passwords](app.md#passwords-and-2fa) from packages.
-The image includes all 30 packages. The launcher can open the 18 listed
-above. Chat, Docker, FTP, GitHub, Keyboard, Mail, Nami, News,
-Radio, SSH, VPN and Weather remain in the catalog until their network,
-Bluetooth or HID services are available. Use only disposable test credentials
-in the native vault until the hardware path has been verified.
+Paint, Reader, Music, IR Remote, Recorder, Tuner, [Passwords](app.md#passwords-and-2fa)
+and [Keyboard and Mouse](usb/README.md) from packages. The image includes
+all 30 packages. The launcher can open the 19 listed above. Chat, Docker,
+FTP, GitHub, Mail, Nami, News, Radio, SSH, VPN and Weather still need
+network services. Use only disposable test credentials in the native vault.
+
+Keyboard and Mouse starts disconnected. Ctrl+U switches the USB port
+between serial and wired HID. Tab cycles through typing, mouse, slides
+and shortcuts. Tests use a simulated USB host. Physical USB HID still
+needs a board check. This build has no Bluetooth support.
 
 In this build, System → C opens the [microSD reader](card/README.md).
 Press U there to [transfer a file or install a pinned app over USB](transfer.md).
@@ -64,8 +68,8 @@ cover all five carousel selections, all five views, the enlarged QR
 code and the return to the original selection. The native executable runs the same
 navigation sequence and writes little-endian RGB565 frames. See the PNGs in
 `build/s3`. Each device checksum covers all 64,800 bytes of a framebuffer.
-The [package tour](tour.c) compares 104 frames and runs against a simulated
-card. Matching CRC32 values check the source pixels. The loader also checks three
+The [package tour](tour.c) compares 110 frames with a simulated card
+and USB host. Matching CRC32 values check the source pixels. The loader also checks three
 pixels in display RAM. Neither test checks the visible image or physical
 keys. The build runs the native [QR tests](app.md) and offline loader tests
 for memory layout, allowed ROM commands, telemetry and reset on error.

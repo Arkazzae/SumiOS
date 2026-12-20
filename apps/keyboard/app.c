@@ -6,7 +6,7 @@ enum { CYAN = 0x1fc2cc, DARK = 0x002729, RING = 0x17aeb7 };
 typedef struct {
     int screen, transport, minutes, slot, dx, dy;
     int64_t started, elapsed, last, until;
-    bool running, gyro;
+    bool running, gyro, wired_only;
     uint8_t bytes[8], buttons;
     unsigned modifiers;
     char key[12];
@@ -65,7 +65,7 @@ static void open_app(void *app, int64_t now)
     a->transport = OS_HID_BLE;
     a->minutes = 20;
     a->last = now;
-    os_hid(a->transport);
+    a->wired_only = !os_hid(a->transport);
     os_typing(true);
 }
 static void close_app(void *app)
@@ -155,6 +155,12 @@ static bool key(void *app, const os_key_t *k, int64_t now)
     if (c == 'u' && (k->held & OS_CTRL)) {
         if (press) {
             release(a);
+            if (a->wired_only && a->transport == OS_HID_USB) {
+                os_hid(OS_HID_OFF);
+                a->transport = OS_HID_OFF;
+                a->error = NULL;
+                return true;
+            }
             a->transport = a->transport == OS_HID_USB ? OS_HID_BLE : OS_HID_USB;
             if (!os_hid(a->transport)) {
                 a->transport = OS_HID_BLE;
@@ -244,14 +250,16 @@ static int64_t draw(void *app, gfx_surface_t *s, int64_t now)
     if (!state.online || a->error) {
         memset(a->bytes, 0, sizeof a->bytes);
         a->buttons = 0;
-        message(s, CYAN, DARK, a->error ? a->error : usb ? T(USB) : T(PAIR), T(SWITCH));
-        symbol(s, usb);
+        const char *info = usb ? (state.failed ? T(USB_OFF) : T(USB))
+                               : a->wired_only ? T(WIRED) : T(PAIR);
+        message(s, CYAN, DARK, a->error ? a->error : info, a->wired_only ? T(TOGGLE) : T(SWITCH));
+        symbol(s, usb || a->wired_only);
         return now + 200000;
     }
     clear(s, CYAN);
     if (a->screen == TYPE) {
         fit(12, 25,
-            usb                                                         ? "USB"
+            usb                                                         ? T(KEYBOARD)
             : *state.peer && valid_utf8(state.peer, strlen(state.peer)) ? state.peer
                                                                         : T(KEYBOARD),
             Title, DARK, 190);

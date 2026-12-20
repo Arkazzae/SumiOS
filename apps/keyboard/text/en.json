@@ -9,6 +9,8 @@
   "click": "Space clicks",
   "talk": "of %d minutes",
   "usb": "Connect USB",
+  "wired": "USB keyboard",
+  "toggle": "Ctrl+U turns USB on or off",
   "switch": "Ctrl+U switches USB / BT",
   "usb_off": "USB unavailable",
   "shortcuts": "Shortcuts",

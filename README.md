@@ -10,7 +10,7 @@
 
 The [ESP-IDF development bundle](docs/aplikacje.md) contains 30 packages. Mail, GitHub, Nami, News, Docker, FTP and SSH connect to their services directly from the Cardputer. Each has a 240 × 135 screen and a [browser window in Portal](docs/portal.md#application-windows). You can close the browser after setting up the accounts. Testing on hardware is still pending.
 
-The [native build](targets/s3/README.md#build-and-preview) includes the same 30 packages. It can launch 18 of them, including [Passwords and 2FA](targets/s3/app.md#passwords-and-2fa) for use with disposable test data. The other 12 need network, Bluetooth or HID services.
+The [native build](targets/s3/README.md#build-and-preview) includes the same 30 packages. It can launch 19, including [Passwords and 2FA](targets/s3/app.md#passwords-and-2fa) with disposable test data and [Keyboard and Mouse](targets/s3/usb/README.md) over USB. The USB HID tests use a simulated host. Bluetooth and the network services for the other 11 apps are still missing.
 
 ## Screens
 
@@ -73,7 +73,7 @@ On a Cardputer ADV, install the newest [release](../../releases). Without one, t
 make sim APP=snake
 ```
 
-Build the [native port](targets/s3/README.md) offline with Xtensa GCC, a host C compiler and Python 3. It has its own bootloader, cooperative scheduler and flash store. `make s3` builds the five-tool desktop. `make s3-apps` adds [microSD storage](targets/s3/card/README.md) and runs [18 packages](targets/s3/app.md). Press H on the carousel to set up the SumiOS home screen, search and Settings. The [QEMU tests](targets/s3/boot/README.md) compare the rendered screens, simulate card removal and check persistent data across cold boots.
+Build the [native port](targets/s3/README.md) offline with Xtensa GCC, a host C compiler and Python 3. It has its own bootloader, cooperative scheduler and flash store. `make s3` builds the five-tool desktop. `make s3-apps` adds [microSD storage](targets/s3/card/README.md) and runs [19 packages](targets/s3/app.md). Press H on the carousel to set up the SumiOS home screen, search and Settings. The [QEMU tests](targets/s3/boot/README.md) compare the rendered screens, simulate card removal and check persistent data across cold boots.
 
 ```sh
 make s3

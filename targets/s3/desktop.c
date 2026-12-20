@@ -550,7 +550,7 @@ void render(desktop_t *d, int offset)
                            d->mhz == 80 ? "80 MHz" : "40 MHz");
         row(66, s3_text(TEXT_DISPLAY), "240 x 135");
         row(88, s3_text(TEXT_PANEL), d->panel ? "OK" : s3_text(TEXT_UNAVAILABLE));
-        row(110, s3_text(TEXT_KEYBOARD), s3_text(d->keyboard ? TEXT_READY : TEXT_OFFLINE));
+        row(110, s3_text(TEXT_KEYBOARD_DEVICE), s3_text(d->keyboard ? TEXT_READY : TEXT_OFFLINE));
         if (d->motion == MOTION_IDLE)
             label(230, 130, s3_text(TEXT_OPEN_MOTION), SMALL, GFX_RIGHT, DIM);
         label(10, 130, s3_text(TEXT_OPEN_SETTINGS), SMALL, GFX_LEFT, DIM);
@@ -583,7 +583,8 @@ bool s3_launch(desktop_t *d)
             return false;
         gfx_surface_init(&screen, pixels, GFX_W, BUFFER_ROWS, GFX_RGB565);
         gfx_clear(&screen, 0);
-        if (index == S3_APP_LEVEL || index == S3_APP_FISHING || index == S3_APP_PAINT)
+        if (index == S3_APP_LEVEL || index == S3_APP_FISHING || index == S3_APP_PAINT ||
+            index == S3_APP_KEYBOARD)
             d->motion = MOTION_LOADING;
     }
     d->view = d->selection;

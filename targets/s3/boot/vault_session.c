@@ -62,8 +62,13 @@ int s3_key_typing(bool typing)
     if (++polls < 6)
         return 0;
     switch (step) {
-    case 0: case 1: case 2: ++step; return S3_KEY_LEFT;
-    case 3: ++step; return S3_KEY_ENTER;
+    case 0:
+        /* Begin on QR. Pass Stopwatch and Timer before wrapping. */
+        if (cursor++ < S3_APP_COUNT - S3_APP_PASSWORDS + 2)
+            return S3_KEY_LEFT;
+        cursor = 0;
+        step = 4;
+        return S3_KEY_ENTER;
     case 4:
         if (!typing || strcmp(s3_app_id(), "passwords")) {
             emit("!vault-launch\n");

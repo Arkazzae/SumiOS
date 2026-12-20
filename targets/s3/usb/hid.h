@@ -1,0 +1,13 @@
+#pragma once
+#include <stdbool.h>
+#include <stdint.h>
+#include "../../../components/board/src/bmi270.h"
+
+/* The close handshake can outlive the package. Wait for the serial
+ * controller to own the pins again before attempting USB file I/O. */
+bool s3_hid_pending(void);
+bool s3_hid_draining(void);
+void s3_hid_step(uint32_t now);
+void s3_hid_close(void);
+void s3_hid_motion(uint32_t now, const bmi270_bus_t *bus);
+void s3_turn_reset(void);

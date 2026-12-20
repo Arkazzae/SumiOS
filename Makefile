@@ -60,7 +60,8 @@ test-s3-interop:
 	CC="$(CC)" OPENSSL_ROOT="$(OPENSSL_ROOT)" $(PYTHON) -BS targets/s3/tests/test_vault_interop.py
 
 test-s3-host: $(BUILD)/check_update $(BUILD)/transfer_bridge $(BUILD)/settings_image \
-              $(BUILD)/test_s3_vault $(BUILD)/test_s3_vault_random test-s3-ota
+              $(BUILD)/test_s3_vault $(BUILD)/test_s3_vault_random $(BUILD)/test_s3_hid test-s3-ota
+	$(BUILD)/test_s3_hid
 	$(BUILD)/test_s3_vault
 	$(BUILD)/test_s3_vault_random
 	$(BUILD)/check_update updates/test.json updates/test.json.sig
@@ -191,6 +192,13 @@ $(BUILD)/test_s3_ir: targets/s3/tests/test_ir.c targets/s3/ir.c targets/s3/ir.h 
                      targets/s3/clock.h components/board/include/board/pins.h sdk/include/sumios/devices.h tests/test.h
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) $(SAN) -o $@ $<
+
+$(BUILD)/test_s3_hid: targets/s3/tests/test_hid.c targets/s3/tests/usb_model.c targets/s3/tests/usb_model.h \
+                      targets/s3/usb/hid.c targets/s3/usb/otg.c targets/s3/usb/turn.c targets/s3/usb/hid.h \
+                      targets/s3/usb/otg.h targets/s3/app.h sdk/include/sumios/devices.h \
+                      components/board/src/bmi270.h tests/test.h
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) $(SAN) -DS3_BOOT_APPS -o $@ $(filter %.c,$^)
 
 $(BUILD)/test_s3_vault: targets/s3/tests/test_vault.c targets/s3/tests/vault_engine.c \
                         targets/s3/tests/vault_random.c targets/s3/vault.c targets/s3/vault_gcm.c \

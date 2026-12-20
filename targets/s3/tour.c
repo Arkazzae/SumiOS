@@ -17,6 +17,9 @@
 #include "tests/files_disk.h"
 #include "tests/silence.h"
 #include "vault.h"
+#include "usb/hid.h"
+#include "tests/usb_model.h"
+#include "sumios/devices.h"
 #include "playback.h"
 #include "card/files.h"
 #include "home.h"
@@ -537,10 +540,62 @@ bool exercise(desktop_t *d, unsigned step)
         if (!s3_vault_pending() || !dispatch(d, S3_KEY_ESC) || s3_vault_pending() ||
             s3_app_typing() || model.started || model.fault)
             return false;
-        for (int i = QR; i < PASSWORDS; ++i)
+        return launch_next(d, KEYBOARD) && !s3_hid_pending() && s3_app_typing();
+    case 104: {
+        usb_model_init();
+        os_key_t start = {.code = 'u', .held = OS_CTRL, .kind = OS_PRESS};
+        if (!dispatch_event(d, &start) || !s3_hid_pending())
+            return false;
+        s3_hid_step(0);
+        s3_hid_step(25);
+        return usb_model_connected();
+    }
+    case 105: {
+        uint8_t packet[64];
+        usb_model_event(3u << 12);
+        s3_hid_step(26);
+        usb_model_setup(0, 5, 7, 0, 0);
+        s3_hid_step(27);
+        if (usb_model_take(0, packet) != 0)
+            return false;
+        usb_model_setup(0, 9, 1, 0, 0);
+        s3_hid_step(28);
+        if (usb_model_take(0, packet) != 0 || !dispatch(d, 'a'))
+            return false;
+        s3_hid_step(29);
+        return usb_model_take(1, packet) == 9 && packet[0] == 1 && packet[3] == 4;
+    }
+    case 106:
+        d->motion = MOTION_READING;
+        d->tilt = (os_tilt_t){585, -450, 600};
+        d->now += 25000;
+        return dispatch(d, S3_KEY_TAB) && !s3_app_typing();
+    case 107:
+        return dispatch(d, S3_KEY_TAB) && dispatch(d, ' ');
+    case 108:
+        return dispatch(d, S3_KEY_TAB);
+    case 109: {
+        uint8_t packet[64];
+        if (!dispatch(d, GO_HOME) || s3_app_typing() || *s3_app_id())
+            return false;
+        for (unsigned id = 1; id <= 2; ++id) {
+            s3_hid_step(29 + id);
+            int n = usb_model_take(1, packet);
+            if (n != (id == 1 ? 9 : 5) || packet[0] != id)
+                return false;
+            for (int i = 1; i < n; ++i)
+                if (packet[i])
+                    return false;
+        }
+        s3_hid_step(32);
+        s3_hid_step(57);
+        if (s3_hid_pending() || !usb_model_restored())
+            return false;
+        for (int i = QR; i < KEYBOARD; ++i)
             if (!dispatch(d, S3_KEY_LEFT))
                 return false;
         return d->view == HOME && d->selection == QR;
+    }
 #else
         for (int i = FISHING; i <= LAST_VIEW; ++i)
             if (!dispatch(d, S3_KEY_RIGHT))

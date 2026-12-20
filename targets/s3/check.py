@@ -68,7 +68,9 @@ if __name__ == "__main__":
                             (92, "recorder"), (93, "recorder-start"), (94, "recorder-paused"),
                             (95, "recordings"), (96, "recorder-play"), (97, "tuner"),
                             (98, "tuner-mode"), (99, "tuner-reference"), (100, "passwords"),
-                            (101, "passwords-repeat"), (102, "passwords-unlock")):
+                            (101, "passwords-repeat"), (102, "passwords-unlock"),
+                            (103, "keyboard"), (104, "usb-connect"), (105, "usb-key"),
+                            (106, "usb-mouse"), (107, "usb-slides"), (108, "usb-shortcuts")):
             preview(name, raw[index * W * H * 2:(index + 1) * W * H * 2])
         sys.exit(0)
     print("Reference CRC32", *(f"{crc:08x}" for crc in frames()))

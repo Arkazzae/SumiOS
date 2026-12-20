@@ -39,7 +39,7 @@ def packages():
 
 def frame_crcs(packaged):
     raw = (FRAMES.with_name("frames-apps.rgb565") if packaged else FRAMES).read_bytes()
-    if len(raw) != (104 if packaged else 12) * FRAME_SIZE:
+    if len(raw) != (110 if packaged else 12) * FRAME_SIZE:
         raise ValueError("Unexpected number of native RGB565 frames")
     crcs = [zlib.crc32(raw[i:i + FRAME_SIZE]) for i in range(0, len(raw), FRAME_SIZE)]
     if len(set(crcs[:12])) != 11 or crcs[0] != crcs[11] or crcs[0] != crcs[-1]:
@@ -65,8 +65,10 @@ def frame_crcs(packaged):
         raise ValueError("Invalid IR Remote package frames")
     if packaged and (len(set(crcs[92:97])) != 5 or len(set(crcs[97:100])) != 3):
         raise ValueError("Invalid Recorder or Tuner package frames")
-    if packaged and (len(set(crcs[100:103])) != 3 or crcs[103] != crcs[0]):
-        raise ValueError("Invalid Passwords or close frames")
+    if packaged and len(set(crcs[100:103])) != 3:
+        raise ValueError("Invalid Passwords frames")
+    if packaged and (len(set(crcs[103:109])) != 6 or crcs[109] != crcs[0]):
+        raise ValueError("Invalid keyboard, mouse or close frames")
     return crcs
 
 
@@ -344,6 +346,9 @@ def main():
     for _ in range(2):
         boot(qemu, directory, "disk.raw", sequence)
     if apps is not None:
+        boot(qemu, directory, "hid.raw",
+             [*startup, "@motion-offline", "@hid-local", "@hid-online", "@hid-key",
+              "@hid-mouse", "@hid-ok"])
         boot(qemu, directory, "vault.raw",
              [*startup, "@vault-working", "@vault-empty", "@vault-saved", "@vault-working",
               "@vault-open", "@vault-ok"])

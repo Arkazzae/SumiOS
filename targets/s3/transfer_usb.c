@@ -3,12 +3,19 @@
 #include "transfer.h"
 #include "app.h"
 #include "boot/catalog/xip.h"
+#ifdef S3_CARD
+#include "usb/hid.h"
+#endif
 
 #define FIFO (*(volatile uint32_t *)0x60038000)
 #define STATUS (*(volatile uint32_t *)0x60038004)
 
 static unsigned receive(uint8_t *bytes, unsigned room)
 {
+#ifdef S3_CARD
+    if (s3_hid_pending())
+        return 0;
+#endif
     unsigned n = 0;
     while (n < room && n < 64 && (STATUS & 4))
         bytes[n++] = FIFO;
@@ -17,6 +24,10 @@ static unsigned receive(uint8_t *bytes, unsigned room)
 
 static unsigned send(const uint8_t *bytes, unsigned count)
 {
+#ifdef S3_CARD
+    if (s3_hid_pending())
+        return 0;
+#endif
     if (!(STATUS & 2))
         return 0;
     unsigned n = count < 63 ? count : 63;

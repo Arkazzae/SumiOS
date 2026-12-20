@@ -64,6 +64,8 @@ if [ "$#" -eq 1 ]; then
         -DS3_VOICE_SESSION -DS3_I2S_TEST -DS3_AUDIO_SESSION -DS3_ADC_TEST -Wl,--wrap=s3_bus_write
     board_boot "$dir/vault" --apps --virtual-files boot/input.c boot/vault_session.c \
         -DS3_VAULT_SESSION -DS3_I2S_TEST -DS3_ADC_TEST -Wl,--wrap=vault_random
+    board_boot "$dir/hid" --apps --virtual-usb boot/hid_session.c \
+        -DS3_I2S_TEST -DS3_ADC_TEST -Wl,--wrap=s3_bus_read
     board_boot "$dir/session" --apps $session -Wl,--wrap=s3_bus_read
     "$python" -BS boot/bundle.py
     "$python" -BS tests/test_bundle.py

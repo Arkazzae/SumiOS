@@ -16,6 +16,7 @@
 #include "pcm.h"
 #include "playback.h"
 #include "vault.h"
+#include "usb/hid.h"
 #endif
 
 #if defined(S3_BOOT_APPS) && !defined(HOST)
@@ -148,6 +149,7 @@ void s3_app_close(void)
         active->close(page.bytes);
 #ifdef S3_BOOT_APPS
         s3_ir_close();
+        s3_hid_close();
         s3_vault_close();
         s3_pcm_close();
         s3_play_forget();

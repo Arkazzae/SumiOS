@@ -9,6 +9,8 @@
   "click": "Spacja klika",
   "talk": "z %d minut",
   "usb": "Podłącz USB",
+  "wired": "Klawiatura USB",
+  "toggle": "Ctrl+U włącza lub wyłącza USB",
   "switch": "Ctrl+U zmienia USB / BT",
   "usb_off": "Brak USB w systemie",
   "shortcuts": "Skróty",

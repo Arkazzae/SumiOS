@@ -55,8 +55,9 @@ files="-I../../components/portal/include -I../../components/portal/src ../../com
        card/sd.c card/fat.c card/blocks.c card/names.c card/volume.c card/directory.c card/files.c"
 player="playback.c pcm.c -I../../components/audio/include -I../../components/player/include"
 offline="voice.c transfer.c ../../components/player/src/mix.c"
-test_files="-DS3_FILE_TEST tests/card_model.c tests/files_disk.c tests/vault_random.c"
+test_files="-DS3_FILE_TEST tests/card_model.c tests/files_disk.c tests/vault_random.c tests/usb_model.c"
 vault="vault.c vault_gcm.c"
+hid="usb/hid.c usb/otg.c usb/turn.c"
 awake=../../components/system/src/awake.c
 keymap=../../components/system/src/keymap.c
 desktop="desktop.c tour.c launcher.c tools.c store.c preferences.c app_host.c app_string.c ../../components/ui/src/tiles.c
@@ -73,7 +74,7 @@ numbers="$gfx/src/number.c $gfx/assets/digits.c"
 board=../../components/board/src
 drivers="runtime.c scheduler.c idle.S bus.c panel.c $awake -I$board -I../../components/system/src
          $board/bmi270.c $board/bmi270_config.c"
-mapped_sources="$calendar $files $player $desktop ir.c $numbers $package_fonts $vault vault_engine.c -I../../sdk
+mapped_sources="$calendar $files $player $desktop ir.c $numbers $package_fonts $vault vault_engine.c $hid -I../../sdk
                 boot/catalog/scan.c boot/catalog/xip.c boot/loader/sha256.c
                 ../../components/system/src/catalog.c format.c decimal.c"
 interactive="-DDEMO=1 -DS3_FLASH_STORE -DS3_BOOT_APPS -DS3_CARD"
@@ -178,6 +179,12 @@ board_boot() (
             set -- "$@" tests/card_model.c tests/card_disk.c
         else
             set -- "$@" card/spi.c
+        fi
+        if [ "${1:-}" = --virtual-usb ]; then
+            shift
+            set -- "$@" tests/usb_model.c
+        else
+            set -- "$@" usb/mmio.c
         fi
         cold_boot "$folder" --interactive $interactive -I$board -I../../sdk \
             -I../../components/update/include -I../../components/portal/include \

@@ -17,6 +17,7 @@
 #include "transfer.h"
 #include "playback.h"
 #include "vault.h"
+#include "usb/hid.h"
 #endif
 #include "system/awake.h"
 #ifdef S3_BOOT_APPS
@@ -91,7 +92,11 @@ static bool guarded(void)
     return true;
 }
 
-enum { TIMERS, INPUT, SENSOR, SAVE, REDRAW, LIGHT,
+enum { TIMERS, INPUT, SENSOR, SAVE,
+#ifdef S3_CARD
+    HID,
+#endif
+    REDRAW, LIGHT,
 #ifdef S3_FLASH_STORE
     BATTERY, SOUND,
 #endif
@@ -146,6 +151,10 @@ static void motion(void *context, uint32_t now)
         bool first = d->motion == MOTION_LOADING;
         d->motion = MOTION_READING;
         d->tilt = tilt_from_chip(chip);
+#ifdef S3_CARD
+        if (d->view == KEYBOARD)
+            s3_hid_motion(now, &bus);
+#endif
         if (first || d->view == SYSTEM)
             redraw(s, now);
         result = d->view == SYSTEM ? 100 : 25;
@@ -215,7 +224,8 @@ static void light(void *context, uint32_t now)
     session_t *s = context;
     awake_facts_t facts = {.off = s3_off_time()};
 #ifdef S3_CARD
-    if (s3_voice_capture() || s3_pcm_active() || s3_transfer()->state != LINK_CLOSED)
+    if (s3_voice_capture() || s3_pcm_active() || s3_transfer()->state != LINK_CLOSED ||
+        s3_hid_pending())
         facts.held = s->desktop->now + 1000000;
 #endif
 #ifdef S3_BOOT_APPS
@@ -515,6 +525,12 @@ static void paint(void *context, uint32_t now)
     if (s->awake.state == AWAKE_DARK)
         return;
 #ifdef S3_CARD
+    /* A full launcher redraw can outlast the deadline for the host to
+     * collect the two release reports. Keep polling until we detach. */
+    if (s3_hid_draining()) {
+        s3_arm(&s->tasks[REDRAW], now, 1, 0);
+        return;
+    }
     /* Recorder supplies one PCM chunk per draw. Keep servicing input
      * and DMA until the previous chunk has left the package queue. */
     if (s3_pcm_queued()) {
@@ -536,6 +552,14 @@ static void paint(void *context, uint32_t now)
 }
 
 #ifdef S3_CARD
+static void hid(void *context, uint32_t now)
+{
+    session_t *s = context;
+    s3_hid_step(now);
+    if (s3_hid_pending())
+        s3_arm(&s->tasks[HID], now, 1, 0);
+}
+
 static void derive(void *context, uint32_t now)
 {
     session_t *s = context;
@@ -557,6 +581,7 @@ static void interact(desktop_t *d)
     s.tasks[TRANSFER].run = transfer;
     s.tasks[HEALTH].run = health;
     s.tasks[DERIVE].run = derive;
+    s.tasks[HID].run = hid;
 #endif
     s.tasks[LIGHT].run = light;
     s3_arm(&s.tasks[LIGHT], 0, 0, 0);
@@ -588,6 +613,8 @@ static void interact(desktop_t *d)
 #ifdef S3_FLASH_STORE
 #ifdef S3_CARD
             bool audio = s3_voice_pending() || s3_play_pending();
+            if (!s.tasks[HID].armed && s3_hid_pending())
+                s3_arm(&s.tasks[HID], now, 0, 0);
             /* Run one batch per pass after all input and device work. */
             if (s3_vault_pending())
                 s3_arm(&s.tasks[DERIVE], now, 0, 0);

@@ -44,7 +44,8 @@ class Bundle(unittest.TestCase):
                   f"F{zlib.crc32(frame):08x}", "@interactive", "@timer-ok"])
 
     def test_test_firmware_is_rejected(self):
-        for name, reason in (("session", "interactive"), ("vault", "entropy"), ("card", "key")):
+        for name, reason in (("session", "interactive"), ("vault", "entropy"), ("card", "key"),
+                             ("hid", "USB host")):
             folder = bundle.OUT / "with-apps" / name
             with self.subTest(name=name), self.assertRaisesRegex(ValueError, reason):
                 bundle.verify_primary((folder / "primary.elf").read_bytes(),
