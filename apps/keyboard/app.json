@@ -1,0 +1,10 @@
+{
+  "id": "keyboard",
+  "name": "Keyboard and mouse",
+  "names": {
+    "pl": "Klawiatura i mysz"
+  },
+  "version": "1.0.0",
+  "summary": "Type, move the pointer and change slides",
+  "icon": "icon.svg"
+}

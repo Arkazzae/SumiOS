@@ -4,8 +4,11 @@
 #include <string.h>
 static const int16_t *pcm;
 static size_t available, replayed;
-static int voice;
-static unsigned ir;
+static int voice, transport;
+static unsigned ir, last;
+static uint8_t report[8];
+static char peer[33];
+static int16_t turn[3];
 void stage_mic(const int16_t *samples, size_t count)
 {
     pcm = samples;
@@ -56,4 +59,44 @@ unsigned stage_ir(void)
     unsigned code = ir;
     ir = 0;
     return code;
+}
+bool os_hid(int mode)
+{
+    transport = mode;
+    return true;
+}
+void stage_peer(const char *name)
+{
+    snprintf(peer, sizeof peer, "%s", name ? name : "");
+}
+void os_hid_state(os_hid_t *out)
+{
+    *out = (os_hid_t){.code = -1, .online = transport && peer[0]};
+    if (out->online)
+        strcpy(out->peer, peer);
+}
+bool os_hid_send(unsigned id, const uint8_t *bytes, size_t size)
+{
+    if (!transport || !*peer || !bytes || !((id == 1 && size == 8) || (id == 2 && size == 4)))
+        return false;
+    last = id;
+    memset(report, 0, sizeof report);
+    memcpy(report, bytes, size);
+    return true;
+}
+unsigned stage_report(uint8_t bytes[8])
+{
+    memcpy(bytes, report, 8);
+    return last;
+}
+void stage_turn(int16_t x, int16_t y, int16_t z)
+{
+    turn[0] = x;
+    turn[1] = y;
+    turn[2] = z;
+}
+bool os_turn(int16_t xyz[3])
+{
+    memcpy(xyz, turn, sizeof turn);
+    return true;
 }

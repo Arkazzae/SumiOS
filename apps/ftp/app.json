@@ -1,0 +1,10 @@
+{
+  "id": "ftp",
+  "name": "FTP",
+  "names": {
+    "pl": "FTP"
+  },
+  "version": "1.0.0",
+  "summary": "Browse a remote folder and transfer files to and from the card",
+  "icon": "icon.svg"
+}

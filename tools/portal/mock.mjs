@@ -26,6 +26,7 @@ const JSON_MAX = 1024, LOG_KEEP = 8 * 1024, SESSIONS = 8, ADDRESSES = 16, VIEWER
 const DAY = 86400000, FPS = 15
 
 export const TYPES = {
+  wasm: 'application/wasm',
   html: 'text/html; charset=utf-8', css: 'text/css; charset=utf-8', js: 'text/javascript; charset=utf-8',
   mjs: 'text/javascript; charset=utf-8', svg: 'image/svg+xml', jpg: 'image/jpeg', jpeg: 'image/jpeg',
   png: 'image/png', json: 'application/json', ico: 'image/x-icon', txt: 'text/plain; charset=utf-8',
@@ -71,7 +72,7 @@ function query(url) {
   return out
 }
 
-const vpnRoot = name => /^vpn(?:~[0-9]{1,4})?[. ]*$/i.test(name)
+const privateRoot = name => /^(?:vpn(?:~[0-9]{1,4})?|accounts|accoun~[0-9]|(?:chat|link)(?:~[0-9]{1,3})?\.txt)[. ]*$/i.test(name)
 
 // A path as the contract allows it, or null.
 export function cardPath(path) {
@@ -79,7 +80,7 @@ export function cardPath(path) {
   if (path === '/') return []
   if (path.endsWith('/') || /[\\\x00-\x1f\x7f\uFFFD]/.test(path)) return null
   const parts = path.slice(1).split('/')
-  if (vpnRoot(parts[0])) return null
+  if (privateRoot(parts[0])) return null
   return parts.every(p => p && p !== '.' && p !== '..') ? parts : null
 }
 
@@ -280,8 +281,11 @@ export function createPortal(options = {}) {
     const body = gzipSync(data, { level: 9 }), etag = etagOf(body)
     // A browser asks again every time, and a file it already has costs one small answer.
     const same = (req.headers['if-none-match'] ?? '').split(/\s*,\s*/).some(t => t === etag || t === '*')
+    const csp = path === '/terminal-worker.js'
+      ? "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
+      : policy
     res.writeHead(same ? 304 : 200, {
-      ...SECURITY, 'Content-Security-Policy': policy, 'Cache-Control': 'no-cache', ETag: etag,
+      ...SECURITY, 'Content-Security-Policy': csp, 'Cache-Control': 'no-cache', ETag: etag,
       ...(same ? {} : {
         'Content-Type': TYPES[extension(file)] ?? 'application/octet-stream', 'Content-Encoding': 'gzip',
         'Content-Length': body.length,
@@ -336,7 +340,7 @@ export function createPortal(options = {}) {
     if (k !== 'dir') return fail(res, 400, 'path')
     const entries = []
     for (const name of await readdir(path)) {
-      if (isTemporary(name) || (!parts.length && vpnRoot(name))) continue
+      if (isTemporary(name) || (!parts.length && privateRoot(name))) continue
       try {
         if ((await lstat(join(path, name))).isSymbolicLink()) continue
         entries.push(await entryOf(join(path, name), name))
@@ -642,7 +646,9 @@ export function createPortal(options = {}) {
 
   // --- Status ---
 
-  const appNames = {}
+  // The simulator started on the command line is also available in the launcher.
+  const initialApp = o.screen === 'test' ? '' : o.screen.replace(/\/$/, '').split('/').pop()
+  const nameOf = a => a.names?.[o.language] || a.name
   let running = null // {id, name} of the app on the simulator's screen.
   function status() {
     return {
@@ -659,18 +665,66 @@ export function createPortal(options = {}) {
   const test = new TestPicture()
   let picture = test.draw(now()), simulator = null
   const viewers = new Set()
-  if (o.screen !== 'test') {
-    const id = o.screen.replace(/\/$/, '').split('/').pop()
-    try { appNames[id] = JSON.parse(readFileSync(join(root, o.screen, 'app.json'), 'utf8')).name } catch {}
-    simulator = new SimScreen({
-      root, app: o.screen, port: o.simPort, language: o.language, log,
-      picture: p => { picture = p },
+  function simulate(folder, id, ready) {
+    simulator?.stop()
+    running = null
+    const source = sources.find(a => a.id === id)
+    const sim = new SimScreen({
+      root, app: folder, port: o.simPort, language: o.language, log,
+      picture: p => { if (sim === simulator) picture = p },
       state: s => {
-        if ('open' in s) running = s.open ? { id, name: appNames[id] ?? id } : null
+        if (sim !== simulator) return
+        if ('open' in s) running = s.open ? { id, name: source ? nameOf(source) : id } : null
         if (s.error) log(s.error)
+        if (s.open || s.error || s.build?.ok === false) ready?.(!!s.open)
       },
     })
-    simulator.start()
+    simulator = sim
+    sim.start()
+  }
+  if (initialApp) simulate(o.screen, initialApp)
+
+  let starting = false
+  async function apps(req, res, q) {
+    advance()
+    if (working() || starting) return refuse(req, res, 503, 'busy')
+    const installed = new Set(packages.keys())
+    if (initialApp) installed.add(initialApp)
+    if (req.method === 'GET') {
+      const offset = q.get('offset') ?? '0'
+      if (q.size > +q.has('offset') || !/^(0|[1-9][0-9]{0,9})$/.test(offset) || +offset > installed.size)
+        return fail(res, 400, 'bad_request')
+      const apps = [...installed].slice(+offset, +offset + 5).map(id => {
+        const a = catalogue.apps.find(a => a.id === id)
+        return { id, name: a ? nameOf(a) : id, icon: a?.versions[0].icon?.join('') }
+      })
+      const next = +offset + apps.length
+      return api(res, 200, { apps, next: next < installed.size ? next : 0 })
+    }
+    // Only the loopback mock may start one of the checked-in simulator targets.
+    // Store uploads and card files are never executed on the computer.
+    if (!['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(req.socket.remoteAddress))
+      return refuse(req, res, 403, 'origin')
+    if (q.size) return refuse(req, res, 400, 'bad_request')
+    let id = ''
+    for await (const chunk of req) {
+      id += chunk.toString()
+      if (id.length > 15) return refuse(req, res, 400, 'bad_request')
+    }
+    if (!/^[a-z0-9-]{1,15}$/.test(id)) return fail(res, 400, 'bad_request')
+    if (!installed.has(id)) return fail(res, 409, 'conflict')
+    if (running?.id === id) return api(res, 200, { id })
+    if (!sources.some(a => a.id === id) || !existsSync(join(root, 'apps', id, 'app.json')))
+      return fail(res, 404, 'missing')
+    if (starting || working()) return fail(res, 503, 'busy')
+    starting = true
+    try {
+      const opened = await new Promise(resolve => {
+        const timeout = setTimeout(() => resolve(false), 30000)
+        simulate('apps/' + id, id, ok => { clearTimeout(timeout); resolve(ok) })
+      })
+      return opened ? api(res, 200, { id }) : fail(res, 503, 'busy')
+    } finally { starting = false }
   }
 
   function sendPicture(v) {
@@ -726,7 +780,8 @@ export function createPortal(options = {}) {
   // Each path and its methods. The sockets answer plain requests as a wrong method.
   const ROUTES = {
     '/api/hello': ['GET'], '/api/pair': ['POST'], '/api/logout': ['POST'], '/api/logout-all': ['POST'],
-    '/api/settings': ['GET', 'POST'],
+    '/api/apps': ['GET', 'POST'],
+    '/api/service': ['POST'], '/api/settings': ['GET', 'POST'],
     '/api/store/package': ['PUT'], '/api/store': ['GET', 'POST'], '/api/store/catalog': ['GET'], '/api/store/installed': ['GET'],
     '/api/status': ['GET'], '/api/files': ['GET'], '/api/file': ['GET', 'PUT', 'DELETE'], '/api/folder': ['POST'],
     '/api/move': ['POST'], '/api/dev': ['GET'], '/api/dev/system': ['POST'], '/api/screen': [], '/api/log': [],
@@ -766,9 +821,11 @@ export function createPortal(options = {}) {
       case 'PUT /api/store/package':
       case 'GET /api/store': case 'POST /api/store': case 'GET /api/store/catalog': case 'GET /api/store/installed':
         return shop(req, res, s, path, q)
+      case 'POST /api/service': return api(res, 403, { error: 'https' })
       case 'GET /api/settings': return api(res, 200, snapshot())
       case 'POST /api/settings': return changeSettings(req, res)
       case 'GET /api/status': return api(res, 200, status())
+      case 'GET /api/apps': case 'POST /api/apps': return apps(req, res, q)
       case 'GET /api/files': return files(req, res, q)
       case 'GET /api/file': return getFile(req, res, q)
       case 'PUT /api/file': return putFile(req, res, q)

@@ -1,8 +1,9 @@
 // The live screen, with keys sent to the device while "Steruj klawiaturą" is on.
-import { localNow } from './device.js'
-import { download, h } from './dom.js'
+import { device, localNow, onStatus } from './device.js'
+import { download, h, icon } from './dom.js'
 import { t } from './i18n.js'
-import { draw, live, sendKey, watch } from './live.js'
+import { draw, sendKey, watch } from './live.js'
+import { hint as shortcutHint, keyLabel } from './shortcuts.js'
 
 const NAMED = { ArrowUp: 0xF700, ArrowDown: 0xF701, ArrowLeft: 0xF702, ArrowRight: 0xF703,
   Enter: 13, Escape: 27, Backspace: 8, Tab: 9, Delete: 127 }
@@ -20,21 +21,84 @@ export function keyOf(e) {
 
 export function makeScreen(body) {
   const canvas = h('canvas', { width: 240, height: 135, class: 'live', role: 'img', 'aria-label': t('liveAlt') })
-  const hint = h('span', { class: 'hint' })
-  const status = h('p', { class: 'quiet small', role: 'status' })
-  const toggle = h('button', { type: 'button', class: 'btn', 'aria-pressed': 'false', onClick: () => setKeys(!keys) })
-  const shot = h('button', { type: 'button', class: 'btn', text: t('shot'), onClick: screenshot })
-  let keys = false, focused = true, lastEsc = 0
+  const app = h('strong')
+  const status = h('span', { role: 'status' })
+  const state = h('div', { class: 'live-state' }, app, status)
+  let keys = false, focused = false, visible = false, paused = false, lastEsc = 0
+  let stop = null, connection = ''
   const down = new Map()
+  const label = (button, id) => {
+    button.setAttribute('aria-label', t(id))
+    button.lastElementChild.textContent = t(id)
+  }
+  function action(id, path, onClick) {
+    const b = h('button', { type: 'button', class: 'btn', onClick }, icon(path), h('span'))
+    label(b, id)
+    return shortcutHint(b, id, 'screen')
+  }
+  const pause = action('screenPause', 'M5 3v10M11 3v10', togglePause)
+  const toggle = action('kbdOff', 'M1 3h14v10H1zM4 6h.1M8 6h.1M12 6h.1M5 10h6', () => setKeys(!keys))
+  const padButton = action('screenPad', 'M6 2h4v4h4v4h-4v4H6v-4H2V6h4z', () => {
+    pad.hidden = !pad.hidden
+    padButton.setAttribute('aria-pressed', String(!pad.hidden))
+    padButton.classList.toggle('on', !pad.hidden)
+  })
+  padButton.setAttribute('aria-pressed', 'false')
+  const pad = h('div', { class: 'live-pad', hidden: true, role: 'group', 'aria-label': t('screenPad') },
+    ['Escape', 'ArrowLeft', 'ArrowUp', 'ArrowDown', 'ArrowRight', 'Enter'].map(key =>
+      h('button', { type: 'button', text: keyLabel(key), onClick: () => {
+        sendKey(NAMED[key], 0, 'press')
+        sendKey(NAMED[key], 0, 'release')
+      } })))
+  const shot = action('shot', 'M1 5h3l1-2h6l1 2h3v8H1zM10.5 9a2.5 2.5 0 1 1-5 0 2.5 2.5 0 1 1 5 0', screenshot)
+  shot.disabled = true
+  const showApp = s => { if (!paused) app.textContent = s?.app?.name || 'Cardputer' }
+  const unsubscribe = onStatus(showApp)
+
+  function describe() {
+    const live = connection === 'live' && !paused
+    state.classList.toggle('on', live)
+    toggle.disabled = pad.inert = !live
+    status.textContent = t(paused ? 'screenPaused' : live ? keys ? 'kbdHintOn' : 'kbdHintOff'
+      : connection === 'busy' ? 'busyLong' : connection === 'off' ? 'offlineShort' : 'connecting')
+  }
+
+  function togglePause() {
+    paused = !paused
+    pause.replaceChild(paused ? icon('M4 2l9 6-9 6z', { fill: true }) : icon('M5 3v10M11 3v10'), pause.firstChild)
+    updateStream()
+  }
+
+  function updateStream() {
+    if (visible && !paused) {
+      showApp(device.status)
+      stop ??= watch(frame)
+    } else {
+      if (keys) setKeys(false)
+      stop?.()
+      stop = null
+      connection = ''
+    }
+    const id = paused ? 'resume' : 'pause'
+    label(pause, id)
+    shortcutHint(pause, 'screenPause', 'screen', t(id))
+    describe()
+  }
 
   function setKeys(on) {
     if (!on) releaseAll()
+    lastEsc = 0
     keys = on
-    toggle.textContent = t(on ? 'kbdOn' : 'kbdOff')
+    label(toggle, on ? 'kbdOn' : 'kbdOff')
     toggle.setAttribute('aria-pressed', String(on))
     toggle.classList.toggle('on', on)
     canvas.classList.toggle('ring', on)
-    hint.textContent = t(on ? 'kbdHintOn' : 'kbdHintOff')
+    describe()
+    if (on) {
+      toggle.title = t('kbdHintOn')
+      delete toggle.dataset.shortcut
+      toggle.removeAttribute('aria-keyshortcuts')
+    } else shortcutHint(toggle, 'kbdOff', 'screen')
   }
   function releaseAll() {
     for (const [code, held] of down.values()) sendKey(code, held, 'release')
@@ -42,7 +106,7 @@ export function makeScreen(body) {
   }
 
   // Keys go to the device only while this window is in front and nothing on the page takes text.
-  const taking = e => keys && focused && !e.metaKey && !e.target.closest?.('input, textarea, select')
+  const taking = e => keys && focused && !e.metaKey && !e.target.closest?.('input, textarea, select, [role=menu], dialog')
   function keydown(e) {
     if (!taking(e)) return
     const k = keyOf(e)
@@ -50,7 +114,7 @@ export function makeScreen(body) {
     e.preventDefault()
     e.stopPropagation()
     if (e.key === 'Escape' && !e.repeat) {
-      if (performance.now() - lastEsc < 700) {
+      if (lastEsc && performance.now() - lastEsc < 700) {
         lastEsc = 0
         return setKeys(false)
       }
@@ -71,31 +135,41 @@ export function makeScreen(body) {
   window.addEventListener('blur', releaseAll)
 
   function screenshot() {
-    const c = h('canvas', { width: 240, height: 135 })
-    draw(c)
     const s = new Date(localNow() * 1000).toISOString().slice(0, 19).replace('T', '-').replaceAll(':', '')
-    c.toBlob(b => b && download(b, `sumios-${s}.png`), 'image/png')
+    canvas.toBlob(b => b && download(b, `sumios-${s}.png`), 'image/png')
   }
 
-  const stop = watch(l => {
-    if (l.frames) draw(canvas)
-    shot.disabled = !l.frames
-    status.textContent = l.state === 'busy' ? t('busyLong') : l.state === 'live' ? '' : t(l.state === 'off' ? 'offlineShort' : 'connecting')
-  })
+  function frame(l) {
+    if (l.frames) {
+      draw(canvas)
+      if (shot.disabled) shot.disabled = false
+    }
+    if (connection === l.state) return
+    connection = l.state
+    if (keys && connection !== 'live') setKeys(false)
+    else describe()
+  }
 
   setKeys(false)
-  body.classList.add('pane', 'screen-pane')
-  body.append(h('div', { class: 'live-box' }, canvas),
-    h('div', { class: 'row' }, toggle, shot, h('div', { class: 'grow' }, status), hint))
+  body.classList.add('screen-pane')
+  body.append(state, h('div', { class: 'live-box' }, canvas), pad,
+    h('div', { class: 'live-actions' }, pause, toggle, padButton, shot))
 
   return {
-    active(on) {
+    open(action) { if (action === 'resume' && paused) togglePause() },
+    commands: { kbdOff: () => toggle.click(), shot: () => shot.click(), screenPause: togglePause, screenPad: () => padButton.click() },
+    active(on, shown) {
       focused = on
       if (!on) releaseAll()
+      if (visible !== shown) {
+        visible = shown
+        updateStream()
+      }
     },
     dispose() {
+      unsubscribe()
       releaseAll()
-      stop()
+      stop?.()
       window.removeEventListener('keydown', keydown, true)
       window.removeEventListener('keyup', keyup, true)
       window.removeEventListener('blur', releaseAll)

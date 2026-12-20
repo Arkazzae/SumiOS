@@ -15,7 +15,7 @@ idf_component_register(
          "device/card.c" "device/live.c" "device/portal.c" "device/server.c" ${web_table}
     INCLUDE_DIRS "include"
     PRIV_INCLUDE_DIRS "../../sdk/include"
-    PRIV_REQUIRES update esp_http_server esp_netif esp_timer fatfs lwip mbedtls nvs_flash radio
+    PRIV_REQUIRES update esp_https_server esp_http_server esp_netif esp_timer fatfs lwip mbedtls nvs_flash radio
                   ${usb_transport})
 
 if(usb_portal)

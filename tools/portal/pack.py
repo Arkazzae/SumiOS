@@ -20,10 +20,11 @@ import sys
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 WEB = os.path.join(ROOT, "components", "portal", "web")
 OUT = os.path.join(ROOT, "build", "portal", "portal_web.c")
-BUDGET = 160 * 1024
+BUDGET = 184 * 1024  # Desktop and the seven on-device service clients.
 LEVEL = 9
 
 TYPES = {
+    ".wasm": "application/wasm",
     ".html": "text/html; charset=utf-8",
     ".css": "text/css; charset=utf-8",
     ".js": "text/javascript; charset=utf-8",

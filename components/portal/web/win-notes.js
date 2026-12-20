@@ -1,15 +1,17 @@
 // Notes: plain text files in /notes, the name is the title, as the device's Notes keeps them.
-import { cleanName, freeName, list, put, q, request, text } from './api.js'
+import { cleanName, fileUrl, freeName, list, put, q, request, text } from './api.js'
 import { cardChanged, localNow } from './device.js'
-import { h } from './dom.js'
+import { download, h, icon, PATHS } from './dom.js'
 import { errorText, t, when } from './i18n.js'
-
-const BOX = /^- \[([ xX])\] (.*)$/
+import { makeNoteEditor } from './note-editor.js'
+import { makeNoteList } from './note-list.js'
+import { BOX } from './note-text.js'
+import { hint } from './shortcuts.js'
 
 // The first lines of a note, with boxes drawn for "- [ ]" and "- [x]" items.
 export function notePreview(body, lines) {
   const out = h('span', { class: 'preview' })
-  for (const line of body.split('\n').filter(l => l.trim()).slice(0, lines)) {
+  for (const line of body.split(/\r?\n/).filter(l => l.trim()).slice(0, lines)) {
     const m = BOX.exec(line)
     if (!m) out.append(h('span', { class: 'pv-line', text: line }))
     else {
@@ -21,174 +23,255 @@ export function notePreview(body, lines) {
   return out
 }
 
-export function makeNotes(body, ctx, first) {
-  let notes = [], note = null, saving = false
-  const previews = new Map(), copies = new Map()
-  const count = h('span', { class: 'count' })
-  const listEl = h('div', { class: 'note-list', role: 'list' })
-  const title = h('input', { class: 'note-title', 'aria-label': t('noteTitle'), maxlength: 240 })
-  const area = h('textarea', { class: 'note-text', 'aria-label': t('noteText'), spellcheck: 'true' })
-  const day = h('span', { class: 'note-day' })
+const path = name => '/notes/' + name
+const blank = () => ({ name: null, title: '', text: '', time: 0 })
+const sidebar = 'M1.5 2.5h13v11h-13zM6 3v10'
+const moreIcon = 'M3 8h.1M8 8h.1M13 8h.1'
+const disk = 'M2 2h9l3 3v9H2zM5 2v4h5V2M5 14V9h6v5'
+
+export function makeNotes(body, { menu, openApp }, first) {
+  let notes = [], note = blank(), saving = false, opening = false, disposed = false
+  let compact = body.clientWidth < 650, browsing = false, collapsed = false
+  const editor = makeNoteEditor(changed)
+  const { title, day, area, sheet } = editor
+  const library = makeNoteList(open, context, () => write(true))
+  const status = h('span', { class: 'note-status', role: 'status' })
+  const banner = h('div', { class: 'note-banner', role: 'alert', hidden: true })
   const footer = h('span', { class: 'note-path' })
-  const status = h('span', { class: 'note-status', role: 'status', 'aria-live': 'polite' })
-  const banner = h('div', { class: 'banner', hidden: true })
-  const saveButton = h('button', { type: 'button', class: 'btn dark', text: t('save'), onClick: save })
+  const sideButton = h('button', { type: 'button', class: 'ib', 'aria-label': t('noteSide'), title: t('noteSide'),
+    onClick: toggleSide }, icon(sidebar, { size: 19, stroke: 1.35 }))
+  const newButton = hint(h('button', { type: 'button', class: 'note-new', onClick: fresh, 'aria-label': t('newNote') },
+    icon('M3 8h10M8 3v10'), h('span', { text: t('newNote') })), 'newNote', 'notes')
+  const more = h('button', { type: 'button', class: 'ib', 'aria-label': t('noteMore'), title: t('noteMore'),
+    'aria-haspopup': 'menu', onClick: options }, icon(moreIcon, { size: 18, stroke: 2.5 }))
+  const saveButton = hint(h('button', { type: 'button', class: 'btn yellow', onClick: () => save() },
+    icon(disk, { stroke: 1.4 }), t('save')), 'save', 'notes')
+  const actions = h('div', { class: 'note-actions' }, ...editor.tools, h('span', { class: 'grow' }), more, saveButton)
+  const main = h('div', { class: 'note-main' }, banner, sheet,
+    h('div', { class: 'note-foot' }, footer, status, editor.stats))
 
-  const path = name => `/notes/${name}`
-  const dirty = () => note && (note.text !== area.value || note.title !== title.value)
-  const say = s => { status.textContent = s }
-
-  async function load() {
-    try {
-      const r = await list('/notes')
-      notes = r.entries.filter(e => !e.dir && e.name.toLowerCase().endsWith('.txt')).sort((a, b) => b.time - a.time)
-    } catch (e) {
-      notes = []
-      if (e.word !== 'missing') say(errorText(e))
-    }
-    renderList()
-    // Previews of the newest dozen, read once each.
-    for (const e of notes.slice(0, 12)) {
-      const key = `${e.name}@${e.time}`
-      if (previews.has(key)) continue
-      try {
-        previews.set(key, (await text(path(e.name))).split('\n').find(l => l.trim()) ?? '')
-        renderList()
-      } catch {}
-    }
+  const dirty = () => note.text !== area.value || note.title !== title.value
+  const discard = () => !saving && !opening && (!dirty() || window.confirm(t('keyDiscard')))
+  function say(message) {
+    status.textContent = status.title = message
+    status.classList.toggle('pending', dirty())
+    footer.hidden = !!message
+  }
+  function changed() {
+    if (!saving) say(dirty() ? t('unsaved') : '')
   }
 
-  function renderList() {
-    count.textContent = t('notesCount', { n: notes.length })
-    const now = localNow()
-    listEl.replaceChildren(...notes.map(e => {
-      const name = e.name.slice(0, -4), copy = copies.get(e.name)
-      const line = previews.get(`${e.name}@${e.time}`)
-      const first = line === undefined ? '' : (BOX.exec(line)?.[2] ?? line)
-      return h('button', { type: 'button', role: 'listitem', class: `note-item${note?.name === e.name ? ' on' : ''}${copy ? ' copy' : ''}`,
-        'aria-current': note?.name === e.name ? 'true' : null, onClick: () => open(path(e.name)) },
-      h('span', { class: 'ni-head' }, h('span', { class: 'ni-title', text: name }), h('span', { class: 'ni-day', text: when(e.time, now) })),
-      h('span', { class: 'ni-line', text: copy ? t('copyNote', { time: copy }) : first }))
-    }))
-    if (!notes.length) listEl.append(h('p', { class: 'ni-empty', text: t('noNotes') }))
+  // At phone widths the library and the editor take turns using the whole window.
+  function layout() {
+    library.side.hidden = compact ? !browsing : collapsed
+    actions.hidden = main.hidden = compact && browsing
+    sideButton.setAttribute('aria-expanded', String(!library.side.hidden))
+  }
+  const resize = new ResizeObserver(([entry]) => {
+    if (!entry.contentRect.width) return
+    const small = entry.contentRect.width < 650
+    if (compact === small) return
+    compact = small
+    browsing = library.searching
+    layout()
+  })
+  function write(focus = false) {
+    browsing = false
+    layout()
+    if (focus) editor.focus()
+  }
+  function find() {
+    if (compact) browsing = true
+    else collapsed = false
+    layout()
+    library.focus()
+  }
+  function toggleSide() {
+    if (library.side.hidden) return find()
+    if (!compact) collapsed = true
+    write(true)
   }
 
-  function show() {
-    title.value = note.title
-    area.value = note.text
-    day.textContent = note.time ? when(note.time, localNow()) : ''
-    footer.textContent = note.name ? t('noteFooter', { path: path(note.name) }) : t('noteNew')
+  function downloadNote() {
+    const name = cleanName(title.value) || t('untitled')
+    download(new Blob([area.value], { type: 'text/plain;charset=utf-8' }), name + '.txt')
+  }
+  const showFiles = { text: t('menuShowFiles'), run: () => openApp('files', '/notes') }
+  function options(e) {
+    menu(e, [
+      { text: t('saveCopy'), key: 'saveCopy', scope: 'notes', run: () => save(true) },
+      { text: t('noteDownload'), run: downloadNote },
+      null, showFiles, { text: t('prefsReload'), key: 'prefsReload', scope: 'notes', run: refresh },
+    ])
+  }
+  function context(e, name) {
+    menu(e, [
+      { text: t('menuOpen'), run: () => open(path(name)) },
+      { text: t('menuRename'), run: async () => {
+        if (await open(path(name))) { title.focus(); title.select() }
+      } },
+      name === note.name ? { text: t('noteDownload'), run: downloadNote }
+        : { text: t('noteDownload'), href: fileUrl(path(name), true), download: name },
+      null, showFiles,
+    ])
+  }
+
+  function metadata() {
+    day.textContent = note.time ? when(note.time, localNow()) : t('noteNew')
+    footer.textContent = note.name ? path(note.name) : ''
+    footer.title = note.name ? t('noteFooter', { path: path(note.name) }) : ''
     banner.hidden = true
     say('')
-    renderList()
   }
-
-  async function open(p) {
-    const name = p.split('/').pop()
-    const e = notes.find(n => n.name === name)
-    try {
-      const body = await text(p)
-      note = { name, title: name.slice(0, -4), text: body, time: e?.time ?? 0 }
-      show()
-    } catch (err) {
-      say(errorText(err))
-    }
+  function show(next, relist = false) {
+    note = next
+    editor.show(note)
+    metadata()
+    if (relist) library.reset(notes, note)
+    else library.select(note)
+    write()
   }
-
   function fresh() {
-    note = { name: null, title: '', text: '', time: 0 }
-    show()
+    if (!discard()) return
+    library.clear()
+    show(blank())
     title.focus()
   }
 
-  // The device makes "Title 2.txt" when "Title.txt" is taken.
-  const nameFor = (wanted, except) => freeName(notes.map(n => n.name).filter(n => n !== except),
-    n => n === 1 ? `${wanted}.txt` : `${wanted} ${n}.txt`)
-
-  async function ensureFolder() {
-    try { await request('POST', '/api/folder?path=/notes') } catch (e) { if (e.word !== 'exists') throw e }
-  }
-
-  async function save() {
-    if (!note || saving) return
-    saving = true
-    say(t('saving'))
+  async function entries(create = false) {
     try {
-      await ensureFolder()
-      await load()
-      const wanted = cleanName(title.value) || t('untitled')
-      let name = note.name
-      if (!name) name = nameFor(wanted)
-      else if (wanted !== note.title) {
-        const to = nameFor(wanted, note.name)
-        await request('POST', `/api/move?from=${q(path(note.name))}&to=${q(path(to))}`)
-        name = to
-      }
-      const entry = await put(path(name), new Blob([area.value]), note.name ? note.time : undefined)
-      note = { name, title: name.slice(0, -4), text: area.value, time: entry.time }
-      await load()
-      show()
-      say(t('saved'))
-      cardChanged('/notes')
+      const result = await list('/notes')
+      return result.entries.filter(e => !e.dir && e.name.toLowerCase().endsWith('.txt')).sort((a, b) => b.time - a.time)
     } catch (e) {
-      if (e.word === 'changed') conflict(e.body.time)
-      else say(errorText(e))
-    } finally {
-      saving = false
+      if (e.word !== 'missing') throw e
+      if (create) await request('POST', '/api/folder?path=/notes')
+      return []
     }
   }
 
-  // The note changed on the device while it was edited here: keep both.
+  function busy() {
+    sheet.inert = opening
+    newButton.disabled = saveButton.disabled = more.disabled = saving || opening
+    for (const button of editor.tools) button.disabled = opening
+  }
+  async function open(p, reload = false) {
+    if (opening || saving) return false
+    const name = p?.split('/').pop()
+    if (name && name === note.name && !reload) { write(true); return true }
+    if (!discard()) return false
+    opening = true
+    busy()
+    say(t('loading'))
+    try {
+      const relist = reload || !notes.some(n => n.name === name)
+      if (relist) notes = await entries()
+      const entry = name ? notes.find(n => n.name === name) : notes[0]
+      let next = blank()
+      if (entry || name) {
+        const file = entry?.name ?? name
+        const value = (await text(path(file))).replace(/\r\n?/g, '\n')
+        next = { name: file, title: file.slice(0, -4), text: value, time: entry?.time ?? 0 }
+      }
+      if (disposed) return false
+      show(next, relist)
+      return true
+    } catch (e) {
+      if (!disposed) {
+        if (!note.name && !dirty()) editor.show(note)
+        library.reset(notes, note)
+        write()
+        say(errorText(e))
+      }
+      return false
+    } finally {
+      opening = false
+      busy()
+    }
+  }
+  const refresh = () => open(note.name && path(note.name), true)
+
   function conflict(time) {
     say('')
-    const copyButton = h('button', { type: 'button', class: 'btn yellow', text: t('saveCopy'), onClick: saveCopy })
-    banner.replaceChildren(h('span', { text: t('conflict', { time: when(time, localNow()) }) }), copyButton,
-      h('button', { type: 'button', class: 'btn yellow', text: t('reload'), onClick: () => open(path(note.name)) }))
+    const copy = hint(h('button', { type: 'button', class: 'btn yellow', text: t('saveCopy'),
+      onClick: () => save(true) }), 'saveCopy', 'notes')
+    banner.replaceChildren(h('span', { text: t('conflict', { time: when(time, localNow()) }) }), copy,
+      h('button', { type: 'button', class: 'btn', text: t('reload'), onClick: refresh }))
     banner.hidden = false
-    copyButton.focus()
+    copy.focus()
   }
 
-  async function saveCopy() {
+  async function save(copy = false) {
+    if (opening || saving) return
+    // Keep edits made while the network request is in flight dirty, including edits to the title.
+    const head = title.value, value = area.value
+    const wanted = cleanName(head) || t('untitled')
+    saving = true
+    busy()
+    say(t('saving'))
     try {
-      const base = `${cleanName(title.value) || t('untitled')} (${t('copySuffix')}`
-      const name = freeName(notes.map(n => n.name), n => n === 1 ? `${base}).txt` : `${base} ${n}).txt`)
-      const entry = await put(path(name), new Blob([area.value]))
-      copies.set(name, when(entry.time, localNow()))
-      note = { name, title: name.slice(0, -4), text: area.value, time: entry.time }
-      await load()
-      show()
-      say(t('saved'))
+      notes = await entries(true)
+      const original = copy ? null : note.name
+      const names = notes.map(n => n.name).filter(n => n !== original)
+      let name = original
+      if (copy) {
+        const base = wanted + ' (' + t('copySuffix')
+        name = freeName(names, n => n === 1 ? base + ').txt' : base + ' ' + n + ').txt')
+      } else if (!original || wanted !== note.title) {
+        name = freeName(names, n => n === 1 ? wanted + '.txt' : wanted + ' ' + n + '.txt')
+      }
+      if (original && original !== name) {
+        // A conflict must not rename someone else's update before the user can choose.
+        const current = notes.find(n => n.name === original)
+        if (current && current.time > note.time) return conflict(current.time)
+        const moved = await request('POST', '/api/move?from=' + q(path(original)) + '&to=' + q(path(name)))
+        // A rename can succeed even if the following upload fails. Keep the new path for retry.
+        const entry = await moved.json()
+        note = { ...note, name, title: name.slice(0, -4), time: entry.time }
+        notes = [entry, ...notes.filter(n => n.name !== original)]
+        if (!disposed) library.reset(notes, note, true)
+      }
+      const entry = await put(path(name), new Blob([value]), original ? note.time : 0)
+      note = { name, title: name.slice(0, -4), text: value, time: entry.time }
+      if (title.value === head) title.value = note.title
+      title.removeAttribute('placeholder')
+      notes = [entry, ...notes.filter(n => n.name !== original && n.name !== name)]
+      if (!disposed) {
+        metadata()
+        library.clear()
+        library.reset(notes, note, true)
+        say(t(dirty() ? 'unsaved' : 'saved'))
+      }
       cardChanged('/notes')
     } catch (e) {
-      say(errorText(e))
+      if (e.word === 'changed' && !copy && note.name) conflict(e.body.time)
+      else say(e.word === 'changed' ? t('e_exists') : errorText(e))
+    } finally {
+      saving = false
+      busy()
     }
   }
 
-  const changed = () => say(dirty() ? t('unsaved') : '')
-  title.addEventListener('input', changed)
-  area.addEventListener('input', changed)
-  body.addEventListener('keydown', e => {
-    if ((e.ctrlKey || e.metaKey) && e.key === 's') {
-      e.preventDefault()
-      save()
-    }
-  })
-
   body.classList.add('notes-pane')
-  body.append(
-    h('div', { class: 'note-side' },
-      h('div', { class: 'note-side-head' }, count, h('button', { type: 'button', class: 'btn outline', text: t('newNote'), onClick: fresh })),
-      listEl),
-    h('div', { class: 'note-main' },
-      banner,
-      h('div', { class: 'note-head' }, title, day),
-      area,
-      h('div', { class: 'note-foot' }, footer, status, saveButton)))
-
-  load().then(() => {
-    if (first) open(first)
-    else if (notes.length) open(path(notes[0].name))
-    else fresh()
-  })
-  return { open }
+  body.append(h('div', { class: 'note-bar' }, h('div', { class: 'note-nav' }, sideButton, newButton), actions),
+    h('div', { class: 'note-layout' }, library.side, main))
+  resize.observe(body)
+  layout()
+  open(first, true)
+  function dispose() {
+    disposed = true
+    resize.disconnect()
+    library.dispose()
+  }
+  const edit = run => () => {
+    if (opening) return
+    write()
+    run()
+  }
+  // An external open may follow an upload in Files. Keep the current draft if it is being edited.
+  return { open: path => open(path, !dirty()), dirty, dispose, commands: {
+    newNote: fresh, save, saveCopy: () => save(true), noteSearch: find, prefsReload: refresh,
+    keyUp: () => library.move('ArrowUp'), keyDown: () => library.move('ArrowDown'),
+    noteView: edit(editor.commands.noteView), noteChecklist: edit(editor.commands.noteChecklist),
+    noteBullets: edit(editor.commands.noteBullets), noteTick: edit(editor.commands.noteTick),
+  } }
 }

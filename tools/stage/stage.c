@@ -114,10 +114,12 @@ void stage_open(const os_app_t *which)
 
 void stage_close(void)
 {
-    os_voice(OS_VOICE_OFF);
     if (!app)
         return;
     app->close(memory);
+    os_cancel();
+    os_voice(OS_VOICE_OFF);
+    os_hid(OS_HID_OFF);
     os_chat_select(OS_CHAT_CUSTOM);
     free(memory);
     free(pixels);

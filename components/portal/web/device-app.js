@@ -1,0 +1,40 @@
+// Apps installed on the Cardputer share their icons and launch action in Store and Applications.
+import { request } from './api.js'
+import { refresh } from './device.js'
+import { h, icon } from './dom.js'
+
+// Packed GFX paths contain only absolute moves, lines and quadratic curves.
+export function unpack(parts) {
+  if (!Array.isArray(parts)) return ''
+  const data = parts.join('')
+  if (data.length > 684) return ''
+  let raw
+  try { raw = atob(data) } catch { return '' }
+  let d = ''
+  for (let i = 0; i < raw.length;) {
+    const b = raw.charCodeAt(i++), op = b >> 6, n = b & 63
+    if (!op) return !n && i === raw.length ? d : ''
+    const end = i + n * (op === 3 ? 4 : 2)
+    if (end > raw.length || !n || (op === 1 && n !== 1)) return ''
+    d += ' MLQ'[op]
+    while (i < end) d += raw.charCodeAt(i++) + ' '
+  }
+  return ''
+}
+
+const colours = ['blue', 'green', 'violet', 'pink', 'orange', 'cyan']
+
+export function deviceIcon(app, cls) {
+  const index = [...app.id].reduce((n, c) => n + c.charCodeAt(0), 0) % colours.length
+  const path = app.path ?? unpack([app.icon || ''])
+  return h('span', { class: cls + ' device-icon ' + colours[index], 'aria-hidden': 'true' },
+    path ? icon(path, { size: 50, box: 256, fill: true }) : [...app.name][0])
+}
+
+export const services = ['mail', 'github', 'nami', 'news', 'docker', 'ftp', 'ssh']
+export const hasWebApp = id => services.includes(id) || ['notes', 'paint', 'files', 'terminal'].includes(id)
+
+export async function launchDeviceApp(id) {
+  await request('POST', '/api/apps', { body: id })
+  refresh()
+}

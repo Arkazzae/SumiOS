@@ -1,0 +1,10 @@
+{
+  "id": "github",
+  "name": "GitHub",
+  "names": {
+    "pl": "GitHub"
+  },
+  "version": "1.0.0",
+  "summary": "Follow repository activity, read issues and review changes",
+  "icon": "icon.svg"
+}

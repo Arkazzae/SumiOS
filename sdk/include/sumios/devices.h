@@ -12,3 +12,15 @@ bool os_replay(const int16_t *samples, size_t count);
 
 /* Single 38 kHz frame. Address and command are in wire (LSB-first) order. */
 bool os_ir(uint8_t address, uint8_t command, bool samsung);
+
+enum { OS_HID_OFF, OS_HID_BLE, OS_HID_USB };
+typedef struct {
+    bool online, failed, pairing;
+    int32_t code;
+    char peer[33];
+} os_hid_t;
+bool os_hid(int transport);
+void os_hid_state(os_hid_t *out);
+bool os_hid_send(unsigned report, const uint8_t *bytes, size_t size);
+/* Raw gyro X,Y,Z at 16.4 units per degree per second. */
+bool os_turn(int16_t xyz[3]);

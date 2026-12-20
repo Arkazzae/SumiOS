@@ -1,0 +1,22 @@
+{
+  "language": "Polski",
+  "loading": "Łączenie…",
+  "needs_setup": "Ustaw konto w Portalu",
+  "offline": "Sprawdź Wi-Fi",
+  "denied": "Brak dostępu",
+  "link_fail": "Błąd połączenia",
+  "limit": "Za dużo danych",
+  "busy": "Połączenie zajęte",
+  "changed": "Dane zmienione",
+  "again": "R odświeża",
+  "empty": "Tu jeszcze nic nie ma",
+  "storage": "Błąd zapisu",
+  "missing": "Sprawdź kartę",
+  "hosts": "Hosty",
+  "choose": "Enter otwiera",
+  "confirm": "Enter potwierdza",
+  "cancel": "Esc anuluje",
+  "enter": "Enter wykonuje",
+  "done": "Polecenie zakończone",
+  "history": "Historia"
+}

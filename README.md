@@ -8,6 +8,10 @@
 > [!NOTE]
 > **An early version.** It runs thirteen apps, plays internet radio, has Wi-Fi and Bluetooth, speaks English and Polish, updates itself from the card or online, and comes back after a crash. [Install it](../../releases) if you like breaking things.
 
+The [ESP-IDF development bundle](docs/aplikacje.md) contains 30 packages. Mail, GitHub, Nami, News, Docker, FTP and SSH connect to their services directly from the Cardputer. Each has a 240 × 135 screen and a [browser window in Portal](docs/portal.md#application-windows). You can close the browser after setting up the accounts. Testing on hardware is still pending.
+
+The [native build](targets/s3/README.md#build-and-preview) includes the same 30 packages. It can launch 17 of them. The other 13 need network, Bluetooth, HID or vault services that the native port still lacks.
+
 ## Screens
 
 <table>
@@ -90,4 +94,4 @@ Want to help? [Start here](CONTRIBUTING.md).
 
 ## Licence
 
-[MIT](LICENSE). If you publish your own version, please give it its own name. The interface is set in [Inter](https://rsms.me/inter/) by Rasmus Andersson, the terminal in [Atkinson Hyperlegible Mono](https://www.brailleinstitute.org/freefont/) by the Braille Institute, both under the SIL Open Font License. The program the motion sensor needs at start is Bosch Sensortec's, under BSD-3-Clause, and the system is built on [ESP-IDF](https://github.com/espressif/esp-idf), under Apache 2.0. Each release lists every licence it holds. No connection with M5Stack.
+[MIT](LICENSE). If you publish your own version, please give it its own name. The interface is set in [Inter](https://rsms.me/inter/) by Rasmus Andersson, the terminal in [Atkinson Hyperlegible Mono](https://www.brailleinstitute.org/freefont/) by the Braille Institute, both under the SIL Open Font License. The program the motion sensor needs at start is Bosch Sensortec's, under BSD-3-Clause, and the system is built on [ESP-IDF](https://github.com/espressif/esp-idf), under Apache 2.0. The SSH client uses [libssh](https://components.espressif.com/components/david-cermak/libssh/versions/0.12.2/readme) under [LGPL 2.1](LICENSES/libssh-LGPL-2.1.txt) and sock_utils under [Apache 2.0](LICENSES/sock_utils-Apache-2.0.txt). Each release lists every licence it holds. No connection with M5Stack.

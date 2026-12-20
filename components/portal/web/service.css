@@ -1,0 +1,228 @@
+/* App windows share the desktop chrome. Resize the app against its own pane. */
+.account-list { overflow: auto; padding: 0 24px 24px; }
+.account-list button {
+  width: 100%; padding: 13px 0; color: inherit; background: none; display: flex;
+  gap: 14px; align-items: center; border: 0; border-bottom: 1px solid var(--line); text-align: left;
+}
+.account-list button:hover strong { text-decoration: underline; }
+.account-list span { min-width: 0; flex: 1; }
+.account-list small { display: block; color: var(--quiet); margin-top: 3px; text-overflow: ellipsis; white-space: nowrap; overflow: hidden; }
+
+.svc {
+  --bg: #101317; --pane: #171b20; --rule: #30373f; --faint: #abb5c0; --accent: #9ecbff;
+  --selected: #203851; --fg: #f3f5f8; --action: #9ecbff; --on-action: #10233a;
+  flex: 1; min-height: 0; display: flex; flex-direction: column; font-size: 14px;
+  color: var(--fg); background: var(--bg); container: app / inline-size;
+}
+.svc-mail, .svc-news {
+  color-scheme: light; --bg: #fff; --pane: #f3f7fc; --rule: #dce1e6; --faint: #515967;
+  --accent: #0b57d0; --selected: #c5e7ff; --fg: #1f1f1f; --action: #c5e7ff; --on-action: #052d56;
+}
+.svc-news { --accent: #a43800; --pane: #f7f6f3; --selected: #fae8de; --action: #a43800; --on-action: white; }
+.svc-github { --bg: #0d1117; --pane: #151a22; --rule: #30363d; --accent: #58a6ff; --selected: #1a3049; }
+.svc-nami {
+  --bg: #0b1919; --pane: #102525; --rule: #264141; --accent: #7de6c6; --faint: #a1bdb7;
+  --action: #7de6c6; --on-action: #052820; --selected: #1c3e39;
+}
+.svc-ssh { --bg: #0b0e11; --accent: #7adbb1; --action: #7adbb1; --on-action: #102820; }
+.svc-ftp { --accent: #ffd185; --action: #ffd185; --on-action: #282218; }
+.svc :focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.svc button {
+  display: inline-flex; gap: 8px; align-items: center; justify-content: center;
+  font-weight: 550; background: none; border: 0; border-radius: 8px; padding: 8px 11px; line-height: 1.25;
+}
+.svc button:not(:disabled):hover { background-color: var(--pane); color: var(--accent); }
+.svc button.primary, .svc button.primary:hover {
+  background: var(--action); color: var(--on-action); padding: 10px 17px; font-weight: 650;
+}
+.svc button.primary:hover { filter: brightness(.94); }
+.svc h2 { font-weight: 650; font-size: 23px; margin: 0; letter-spacing: -.025em; line-height: 1.22; overflow-wrap: anywhere; }
+.svc input, .svc select, .svc textarea {
+  color: var(--fg); background: var(--pane); border: 1px solid var(--rule); border-radius: 8px;
+  min-width: 0; padding: 8px 11px; accent-color: var(--accent); line-height: 1.4;
+}
+.svc input::placeholder, .svc textarea::placeholder { color: var(--faint); }
+.svc-top, .svc-context, .svc-name, .svc-actions, .svc-labelbar, .svc-articlebar, .svc-byline, .svc-search, .svc-tabs {
+  display: flex; min-width: 0; align-items: center; gap: 9px;
+}
+.svc-top { border-bottom: 1px solid var(--rule); padding: 11px 15px; min-height: 58px; gap: 4px; }
+.svc-name { font-size: 17px; flex: none; letter-spacing: -.02em; font-weight: 700; }
+.svc-context { flex: 1; margin-right: 8px; gap: 22px; }
+.svc-context select { max-width: 50%; text-overflow: ellipsis; font-weight: 550; }
+.svc button.svc-tool { width: 34px; height: 34px; padding: 0; flex: none; color: var(--faint); }
+.svc .svc-search { background: var(--pane); border-radius: 20px; padding-left: 13px; flex: 1; max-width: 385px; margin-left: auto; color: var(--faint); }
+.svc-search input { padding: 8px 12px 8px 0; background: transparent; border: 0; width: 100%; outline: 0; }
+.svc-search:focus-within { box-shadow: inset 0 0 0 2px var(--accent); }
+.svc-panel { display: flex; flex-direction: column; flex: 1; min-height: 0; overflow: auto; }
+.svc-status:not(:empty) { background: var(--pane); color: var(--fg); font-size: 13px; padding: 9px 16px; border-top: 1px solid var(--rule); }
+.svc[aria-busy] .svc-status { color: var(--accent); }
+.svc-tabs { border-bottom: 1px solid var(--rule); padding: 7px 16px; overflow-x: auto; flex: none; }
+.svc-tabs button { font-size: 13px; white-space: nowrap; color: var(--faint); }
+.svc-tabs [aria-pressed=true] { color: var(--accent); background: var(--pane); }
+.svc-mail .svc-tabs button { border-radius: 18px; }
+.svc-github .svc-tabs { padding-top: 0; padding-bottom: 0; }
+.svc-github .svc-tabs button { padding: 15px 11px; border-radius: 0; }
+.svc-github .svc-tabs [aria-pressed=true] { box-shadow: inset 0 -2px #f78166; color: var(--fg); background: none; }
+.svc-columns, .ftp-pair, .nami-library { display: flex; flex: 1; min-height: 0; }
+.svc-list, .svc-article, .ftp-side, .nami-albums, .nami-tracks, .container-detail { flex: 1; min-width: 0; overflow: auto; overscroll-behavior: contain; }
+.svc:not(.detail) .svc-article { display: none; }
+.svc.detail .svc-list, .svc-docker .svc-list { flex: 0 0 36%; border-right: 1px solid var(--rule); }
+.svc-row { display: flex; align-items: center; min-width: 0; border-bottom: 1px solid var(--rule); }
+.svc .svc-row:hover { background: var(--pane); }
+.svc .svc-row.selected { background: var(--selected); }
+.svc-github .selected { box-shadow: inset 3px 0 var(--accent); }
+.svc button.svc-entry, .svc button.svc-container, .svc button.nami-album {
+  flex: 1; text-align: left; min-width: 0; padding: 15px 18px; justify-content: start; gap: 14px; border-radius: 0; width: 100%;
+}
+.svc .svc-row button.svc-entry:hover { color: inherit; background: none; }
+.svc-main { flex: 1; min-width: 0; }
+.svc-main > * { display: block; }
+.svc-main > :is(strong,span), .svc-ref, .ftp-item span:first-of-type, .nami-song strong {
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-weight: inherit;
+}
+.svc-main span { margin-top: 4px; font-size: 13px; color: var(--faint); font-weight: 450; }
+.svc-date, .svc-ref, .running { color: var(--faint); font-variant-numeric: tabular-nums; font-size: 13px; }
+.svc-ref { color: var(--accent); max-width: 32%; }
+.gh-p { color: #bc8cff; }
+.gh-i, .running { color: #68dda0; }
+.gh-x { color: #fc8382; }
+.svc-news .svc-main strong { white-space: normal; font-size: 17px; font-weight: 650; }
+.svc-news .svc-main span { color: var(--accent); }
+.svc-mail button.svc-entry { font-weight: 450; padding-right: 5px; }
+.svc-mail .unread .svc-main > *, .svc-mail .unread .svc-date { font-weight: 680; color: var(--fg); }
+.svc-mail .unread .svc-date { color: var(--accent); }
+.svc-avatar {
+  height: 36px; width: 36px; border-radius: 50%; flex: none; display: grid; place-items: center;
+  font-size: 17px; font-weight: 550; color: #fff; background: #834abe;
+}
+.svc-avatar.hue-1 { background: #057c71; }
+.svc-avatar.hue-2 { background: #ba4a22; }
+.svc-avatar.hue-3 { background: #345cb7; }
+.svc-avatar.hue-4 { background: #af4264; }
+.svc .svc-star { font-size: 22px; color: var(--faint); padding: 8px 10px; margin-right: 6px; }
+.svc .svc-star.on { color: #e89a00; }
+.svc-article, .container-detail { padding: 17px 24px 26px; }
+.svc-articlebar { margin: -4px 0 12px -8px; }
+.svc-articlebar .svc-tool { margin-right: auto; }
+.svc-articlebar button:last-child:not(:first-child) { background: var(--pane); color: var(--accent); }
+.svc-byline { color: var(--faint); font-size: 13px; margin: 16px 0; overflow-wrap: anywhere; }
+.svc-copy { font-size: 15px; white-space: pre-wrap; line-height: 1.6; overflow-wrap: anywhere; }
+.svc-diff { border: 1px solid var(--rule); border-radius: 8px; overflow: auto; font: 13px/1.65 ui-monospace, monospace; }
+.svc-diff > div { padding: 0 10px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.svc-diff .diff-path { display: flex; gap: 12px; padding: 8px 10px; background: var(--pane); }
+.diff-path span:first-child { flex: 1; }
+.ins, .added { color: #98f2b1; }
+.del, .deleted { color: #ffb1b8; }
+.ins { background: #103420; }
+.del { background: #481e27; }
+.hunk { background: var(--selected); color: var(--accent); }
+.svc-compose { display: flex; flex-direction: column; gap: 12px; min-height: 100%; }
+.svc-compose label { display: flex; align-items: center; gap: 12px; }
+.svc-compose input, .svc-compose textarea { flex: 1; }
+.svc-compose textarea { min-height: 125px; resize: vertical; }
+.svc-actions { flex-wrap: wrap; justify-content: end; }
+.svc-actions button { border: 1px solid var(--rule); }
+.svc-empty, .svc-help { font-size: 13px; line-height: 1.5; color: var(--faint); }
+.svc-empty { padding: 30px 18px; text-align: center; }
+.svc-guide, .svc-settings { max-width: 690px; padding: 24px; width: 100%; margin: 0 auto; }
+.svc-guide h2 { margin-top: 26px; }
+.svc-guide p { line-height: 1.6; }
+.svc-guide code { color: var(--accent); }
+.svc-settings .svc-help { margin-top: 9px; }
+.svc-profile { border: 0; padding: 0; margin: 22px 0; min-width: 0; }
+.svc-profile legend { margin-bottom: 7px; padding: 0; font-size: 16px; font-weight: 650; width: 100%; line-height: 34px; overflow-wrap: anywhere; }
+.svc-profile .remove { float: right; color: var(--faint); font-size: 13px; margin-right: -10px; }
+.svc-profile label { display: flex; align-items: center; gap: 16px; border-top: 1px solid var(--rule); padding: 8px 0; }
+.svc-profile label span { width: 33%; }
+.svc-profile label:not(.check) input { flex: 1; }
+.svc-profile label.check span { width: auto; flex: 1; }
+.svc-profile input[type=checkbox] { width: 18px; height: 18px; }
+.svc-settings .svc-actions {
+  position: sticky; bottom: -1px; padding: 12px 0; background: var(--bg); border-top: 1px solid var(--rule);
+}
+.svc-settings .svc-actions button:first-child { margin-right: auto; }
+
+/* Nami */
+.nami-albums { flex: 0 0 31%; border-right: 1px solid var(--rule); }
+.nami-heading, .nami-pages, .nami-player, .nami-info { display: flex; align-items: center; gap: 10px; }
+.nami-heading { padding: 10px 12px 6px 18px; justify-content: space-between; }
+.nami-pages { justify-content: center; gap: 3px; font-size: 12px; color: var(--faint); }
+.svc button.nami-album { gap: 11px; padding: 10px 16px; }
+.nami-album canvas { width: 45px; height: 45px; border-radius: 7px; }
+.svc .nami-album[aria-pressed=true], .svc .svc-container[aria-pressed=true] { background: var(--selected); }
+.nami-tracks { padding: 22px 26px 8px; background: linear-gradient(165deg, #22463e 0%, var(--bg) 72%); }
+.nami-info { gap: 22px; margin-bottom: 22px; }
+.nami-cover { display: flex; }
+.nami-cover canvas { height: 112px; width: 112px; border-radius: 14px; box-shadow: 0 8px 22px #0004; }
+.nami-info h2 { font-size: clamp(20px, 3.6cqw, 34px); }
+.nami-info .svc-main span { color: #d3ebe4; font-size: 15px; }
+.svc button.nami-song { width: 100%; gap: 16px; padding: 11px 14px; text-align: left; font-weight: 500; background: #ffffff0d; margin-bottom: 4px; }
+.svc button.nami-song:hover { background: #f1fff8; color: #14332d; }
+.nami-song strong { flex: 1; }
+.nami-song span { font-variant-numeric: tabular-nums; opacity: .8; }
+.nami-song span:first-child { width: 18px; text-align: right; }
+.nami-player { padding: 9px 18px; min-height: 66px; background: var(--pane); gap: 5px; border-top: 1px solid var(--rule); }
+.nami-player button.play { border-radius: 50%; width: 40px; height: 40px; flex: none; background: var(--accent); color: var(--bg); }
+.nami-player .svc-date { padding-right: 12px; }
+
+/* Hosts */
+.svc-container { border-bottom: 1px solid var(--rule) !important; }
+.container-detail { display: flex; flex-direction: column; }
+.container-detail .svc-actions { justify-content: start; }
+.container-detail .svc-byline { margin: 8px 0 18px; }
+.container-log, .ssh-output, .ssh-cmd, .ssh-output pre { font: 13px/1.6 ui-monospace, SFMono-Regular, Menlo, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
+.container-log, .ssh-output { overflow: auto; flex: 1; padding: 18px; min-height: 96px; }
+.container-log { margin-bottom: 0; border-radius: 8px; background: #090b0e; color: #c8d6e5; }
+.svc-labelbar { justify-content: space-between; border-bottom: 1px solid var(--rule); min-height: 50px; padding: 6px 14px; overflow-wrap: anywhere; }
+.ssh-line span:first-child, .ssh-cmd > span { color: var(--accent); }
+.ssh-output pre { margin: 4px 0 16px; }
+.ssh-cmd { display: flex; align-items: center; gap: 9px; margin: 0 16px; }
+.ssh-cmd input { flex: 1; }
+.svc-ssh .svc-help { padding: 8px 16px 14px 36px; }
+.ftp-side:first-child { border-right: 1px solid var(--rule); }
+.ftp-side .svc-labelbar { position: sticky; top: 0; background: var(--pane); }
+.ftp-side:first-child .svc-labelbar { justify-content: start; padding-left: 6px; }
+.svc button.ftp-item { width: 100%; justify-content: start; border-bottom: 1px solid var(--rule); border-radius: 0; }
+.ftp-item span:first-of-type { text-align: left; flex: 1; }
+.ftp-item svg, .ftp-item span:last-child { color: var(--accent); }
+.ftp-item span:nth-of-type(2) { color: var(--faint); font-size: 12px; }
+
+@container app (min-width: 680px) {
+  .svc-mail:not(.detail) .svc-main, .svc-github:not(.detail) .svc-main { display: flex; align-items: center; gap: 20px; }
+  .svc-mail:not(.detail) .svc-main strong { width: 30%; }
+  .svc-mail:not(.detail) .svc-main span { flex: 1; font-size: 14px; margin: 0; }
+  .svc-github:not(.detail) .svc-main strong { flex: 1; }
+  .svc-github:not(.detail) .svc-main span { margin: 0; }
+}
+@container app (max-width: 660px) {
+  .svc.detail .svc-list, .svc.detail .svc-tabs { display: none; }
+  .svc-top { padding: 8px 10px; gap: 2px; }
+  .svc-context { gap: 8px; margin-right: 2px; }
+  .svc-context select { flex: 1; max-width: none; }
+  .svc-article, .container-detail, .svc-settings, .svc-guide { padding: 16px; }
+  .svc-tabs { padding-left: 10px; gap: 4px; }
+  .svc-name { font-size: 15px; gap: 6px; }
+  .svc-ftp .ftp-pair, .svc-docker .svc-columns, .nami-library { flex-direction: column; }
+  .svc-docker .svc-list { border: 0; border-bottom: 1px solid var(--rule); flex-basis: 31%; }
+  .ftp-side:first-child { border-right: 0; border-bottom: 1px solid var(--rule); }
+  .nami-albums { display: flex; border: 0; flex: 0 0 86px; overflow-y: hidden; }
+  .nami-albums button.nami-album { padding: 7px 10px; flex: 0 0 102px; flex-direction: column; gap: 5px; }
+  .nami-album .svc-main { width: 100%; text-align: center; }
+  .nami-album .svc-main span, .nami-heading strong, .nami-player .svc-date { display: none; }
+  .nami-heading { padding: 4px; }
+  .nami-tracks { padding: 14px; }
+  .nami-cover canvas { width: 70px; height: 70px; }
+  .nami-info { gap: 14px; margin-bottom: 14px; }
+  .nami-player { padding: 8px; }
+  .nami-player button { padding: 6px; }
+  .nami-player .svc-main { font-size: 12px; }
+}
+@container app (max-width: 490px) {
+  .svc-github .svc-search { display: none; }
+  .svc-github .svc-name { display: none; }
+  .svc-github .svc-tabs button { font-size: 12px; padding: 12px 7px; }
+  .svc .svc-entry { gap: 9px; padding: 12px; }
+  .svc-profile label { gap: 8px; }
+  .svc-compose label { align-items: start; flex-direction: column; gap: 6px; }
+  .svc-compose input { width: 100%; }
+}

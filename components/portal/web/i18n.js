@@ -9,6 +9,8 @@ export function setLanguage(l) {
   document.documentElement.lang = lang
 }
 export const locale = () => (lang === 'en' ? 'en-GB' : 'pl-PL')
+// Searches in all the desktop apps accept input without Polish accents.
+export const fold = s => s.toLowerCase().replaceAll('ł', 'l').normalize('NFD').replace(/\p{M}/gu, '')
 
 export function t(key, vars = {}) {
   let s = (lang === 'en' ? EN : PL)[key] ?? PL[key] ?? key

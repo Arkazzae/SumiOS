@@ -10,6 +10,8 @@
 
 #include "device.h"
 #include "esp_log.h"
+#include "esp_https_server.h"
+#include "sumios/connect.h"
 #include "esp_timer.h"
 #include "lwip/inet.h"
 #include "lwip/sockets.h"
@@ -48,7 +50,7 @@ static bool agreed;
 
 /* A cookie sent again on the first answer of a day, as section 2 says. Empty when none. One
  * request at a time, so it can live here until the answer is sent. */
-static char cookie[96];
+static char cookie[128];
 
 #define REPOSITORY "https://raw.githubusercontent.com/Arkazzae/SumiOS/HEAD/"
 #define POLICY(connect) "default-src 'self'; img-src 'self' blob: data:; style-src 'self' " \
@@ -60,6 +62,19 @@ static const char CSP_USB[] = POLICY(" " REPOSITORY "store/");
 #endif
 static const char JSON_TYPE[] = "application/json; charset=utf-8";
 
+static void response_headers(httpd_req_t *req, const char *policy)
+{
+    httpd_resp_set_hdr(req, "Content-Security-Policy", policy);
+    httpd_resp_set_hdr(req, "X-Content-Type-Options", "nosniff");
+    httpd_resp_set_hdr(req, "X-Frame-Options", "DENY");
+    httpd_resp_set_hdr(req, "Referrer-Policy", "no-referrer");
+    if (cookie[0]) {
+        if (portal_block->https && !strstr(cookie, "; Secure"))
+            strcat(cookie, "; Secure");
+        httpd_resp_set_hdr(req, "Set-Cookie", cookie);
+    }
+}
+
 void http_headers(httpd_req_t *req)
 {
     const char *policy = CSP;
@@ -67,12 +82,7 @@ void http_headers(httpd_req_t *req)
     if (portal_over_usb())
         policy = CSP_USB;
 #endif
-    httpd_resp_set_hdr(req, "Content-Security-Policy", policy);
-    httpd_resp_set_hdr(req, "X-Content-Type-Options", "nosniff");
-    httpd_resp_set_hdr(req, "X-Frame-Options", "DENY");
-    httpd_resp_set_hdr(req, "Referrer-Policy", "no-referrer");
-    if (cookie[0])
-        httpd_resp_set_hdr(req, "Set-Cookie", cookie);
+    response_headers(req, policy);
 }
 
 esp_err_t http_json(httpd_req_t *req, const char *status, const char *json, size_t size)
@@ -142,6 +152,12 @@ bool http_host_ok(const char *host, size_t size)
 #endif
     char name[PORTAL_HOST_MAX + 1];
     portal_host_name(name);
+    if (portal_block->https) {
+        if (size >= 4 && !memcmp(host + size - 4, ":443", 4))
+            size -= 4;
+        if (memchr(host, ':', size))
+            return false;
+    }
     return portal_host_ok_named(host, size, portal_address_now(), name);
 }
 
@@ -181,7 +197,7 @@ static bool check(httpd_req_t *req, ask_t *a, bool upgrade, esp_err_t *answered)
     bool origin_there = httpd_req_get_hdr_value_len(req, "Origin") > 0;
     if (origin_there && origin_size < 0)
         origin_size = 0, origin[0] = 0; /* Too long to be ours: compared as empty, so refused. */
-    if (!portal_origin_ok(a->method, upgrade && a->route.websocket, origin_there ? origin : NULL,
+    if (!portal_origin_for(portal_block->https, a->method, upgrade && a->route.websocket, origin_there ? origin : NULL,
                           (size_t)(origin_there ? origin_size : 0), host, (size_t)host_size,
                           bearer || a->route.no_origin)) {
         *answered = http_error(req, "403 Forbidden", "origin");
@@ -246,7 +262,12 @@ static esp_err_t web_file(httpd_req_t *req, const ask_t *a)
     char match[80];
     httpd_resp_set_hdr(req, "Cache-Control", "no-cache");
     httpd_resp_set_hdr(req, "ETag", f->etag);
-    http_headers(req);
+    /* Only the dedicated Terminal worker compiles WebAssembly. */
+    if (!strcmp(path, "/terminal-worker.js"))
+        response_headers(req, "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; "
+                              "connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'");
+    else
+        http_headers(req);
     /* A list of tags, or *, as If-None-Match allows. */
     if (header(req, "If-None-Match", match, sizeof match) >= 0 &&
         (strstr(match, f->etag) || !strcmp(match, "*"))) {
@@ -431,6 +452,40 @@ static esp_err_t route(httpd_req_t *req)
         return n ? http_json(req, "200 OK", json, n)
                  : http_error(req, "500 Internal Server Error", "internal");
     }
+    case PORTAL_SERVICE: {
+        bool secure = portal_block->https;
+#ifdef SUMIOS_USB_PORTAL
+        secure |= portal_over_usb();
+#endif
+        if (!secure || !portal_port.service) return http_error(req, "403 Forbidden", "https");
+        char *data = (char *)portal_block->work;
+        bool valid = !qs && read_rest(req, WORK_SIZE - 1) && req->content_len &&
+                     !memchr(data, 0, req->content_len);
+        if (!valid) {
+            memset(data, 0, WORK_SIZE);
+            return http_error(req, "400 Bad Request", "bad_request");
+        }
+        data[req->content_len] = 0;
+        portal_service_t service = {.owner = portal_block->auth.sessions[a.session].hash,
+                                    .body = data};
+        int n = portal_port.service(&service);
+        memset(data, 0, WORK_SIZE);
+        esp_err_t sent;
+        if (n == OS_PENDING)
+            sent = http_json(req, "202 Accepted", service.ticket, strlen(service.ticket));
+        else if (n < 0) {
+            snprintf(data, 40, "{\"error\":\"service\",\"code\":%d}", n);
+            sent = http_json(req, "409 Conflict", data, strlen(data));
+        } else {
+            agreed = true;
+            http_headers(req);
+            httpd_resp_set_hdr(req, "Cache-Control", "no-store");
+            httpd_resp_set_type(req, "application/octet-stream");
+            sent = httpd_resp_send(req, n ? service.reply : "", n);
+        }
+        if (service.release) service.release(service.memory);
+        return sent;
+    }
     case PORTAL_SETTINGS: {
         portal_settings_t request = {0};
         char *json = (char *)portal_block->work;
@@ -456,6 +511,7 @@ static esp_err_t route(httpd_req_t *req)
 #ifdef SUMIOS_USB_PORTAL
     case PORTAL_STORE_PACKAGE:
 #endif
+    case PORTAL_APPS:
     case PORTAL_STORE_IDS:
     case PORTAL_STORE: {
         portal_store_request_t r = {.command = WEB_STORE_STATUS};
@@ -464,7 +520,15 @@ static esp_err_t route(httpd_req_t *req)
 #ifdef SUMIOS_USB_PORTAL
         r.usb = portal_over_usb();
 #endif
-        if (a.route.handler == PORTAL_STORE_IDS) {
+        if (a.route.handler == PORTAL_APPS && a.method == PORTAL_POST) {
+            int size = !qs && req->content_len < sizeof r.id ? body(req) : -1;
+            valid = size > 0 && portal_app_open(&r, json, (size_t)size);
+        } else if (a.route.handler == PORTAL_APPS) {
+            valid = !req->content_len && portal_store_offset(&r, q, qs);
+            r.command = WEB_APP_LIST;
+            r.buffer = json;
+            r.capacity = WORK_SIZE;
+        } else if (a.route.handler == PORTAL_STORE_IDS) {
             valid = !req->content_len && portal_store_offset(&r, q, qs);
 #ifdef SUMIOS_USB_PORTAL
         } else if (a.route.handler == PORTAL_STORE_PACKAGE) {
@@ -497,7 +561,7 @@ static esp_err_t route(httpd_req_t *req)
         case PS_OK:
             break;
         }
-        size_t n = portal_store_json(json, WORK_SIZE, &r);
+        size_t n = r.command == WEB_APP_LIST ? r.written : portal_store_json(json, WORK_SIZE, &r);
         return n ? http_json(req, "200 OK", json, n)
                  : http_error(req, "500 Internal Server Error", "internal");
     }
@@ -650,7 +714,25 @@ bool http_start(void)
         c.open_fn = usb_open;
     }
 #endif
-    if (httpd_start(&portal_server, &c) != ESP_OK) {
+    esp_err_t started = ESP_FAIL;
+    if (portal_block->https) {
+        httpd_ssl_config_t ssl = HTTPD_SSL_CONFIG_DEFAULT();
+        c.stack_size = 10240;
+        c.max_open_sockets = 2;
+        ssl.httpd = c;
+        unsigned char *pem = portal_block->work;
+        int n = portal_port.credential("portal.crt", (char *)pem, WORK_SIZE / 2);
+        int k = portal_port.credential("portal.key", (char *)pem + WORK_SIZE / 2, WORK_SIZE / 2);
+        if (n > 0 && k > 0) {
+            ssl.servercert = pem;
+            ssl.servercert_len = n + 1;
+            ssl.prvtkey_pem = pem + WORK_SIZE / 2;
+            ssl.prvtkey_len = k + 1;
+            started = httpd_ssl_start(&portal_server, &ssl);
+        }
+        memset(pem, 0, WORK_SIZE);
+    } else started = httpd_start(&portal_server, &c);
+    if (started != ESP_OK) {
         portal_server = NULL;
         return false;
     }
@@ -698,7 +780,9 @@ void http_stop(void)
             vTaskDelay(pdMS_TO_TICKS(250));
     } else
 #endif
-    if (portal_server)
-        httpd_stop(portal_server);
+    if (portal_server) {
+        if (portal_block->https) httpd_ssl_stop(portal_server);
+        else httpd_stop(portal_server);
+    }
     portal_server = NULL;
 }

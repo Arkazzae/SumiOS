@@ -106,6 +106,7 @@ enum { LINK_HOST_MAX = 15 }; /* Bytes of the mDNS name the portal holds, such as
 typedef struct {
     uint8_t state, why; /* link_portal_state_t, and link_portal_why_t while LINK_PORTAL_FAILED. */
     bool usb;           /* Portal over USB instead of Wi-Fi. */
+    bool https;         /* Use the encrypted listener's scheme in both addresses. */
     uint32_t address;   /* IPv4, a << 24 | b << 16 | c << 8 | d, while on. */
     char code[7];       /* The six digits to pair a browser, while on. */
     char host[LINK_HOST_MAX + 1]; /* The name it answers to on the network, or empty. */

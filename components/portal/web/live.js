@@ -1,5 +1,4 @@
-// One /api/screen socket for the whole page: the thumbnail and the window both draw from it, since
-// the device lets only two viewers in.
+// Only a visible Screen window needs a viewer slot on the Cardputer.
 import { apply, rgba, W, H } from './codec.js'
 
 export const live = { state: 'off', pixels: new Uint16Array(W * H), frames: 0 }
@@ -26,11 +25,11 @@ function open() {
   if (socket || !users.size || document.hidden) return
   live.state = 'connecting'
   tell()
-  const ws = new WebSocket(`ws://${location.host}/api/screen`)
+  const ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/api/screen`)
   ws.binaryType = 'arraybuffer'
   socket = ws
   ws.onmessage = e => {
-    if (typeof e.data === 'string') return
+    if (socket !== ws || typeof e.data === 'string') return
     if (apply(new Uint8Array(e.data), live.pixels) > 0) frame()
   }
   ws.onclose = e => {
@@ -49,6 +48,7 @@ function close() {
   socket = null
   ws?.close()
   live.state = 'off'
+  live.frames = 0
 }
 
 export function watch(f) {

@@ -84,7 +84,16 @@ void stage_chat(const char *answer, os_chat_state_t state);
 unsigned stage_chat_sent(os_chat_message_t *out);
 void stage_chat_profile(unsigned profile, const char *url, const char *model, bool key);
 
+/* One answer per request. A negative length simulates an error. */
+void stage_reply(const void *data, int length);
+void stage_services(bool connected); /* Wait for the next fixture if none is queued. */
+void stage_reply_text(const char *data);
+const char *stage_request(const char **action, size_t *length);
+
 void stage_mic(const int16_t *samples, size_t count);
 size_t stage_replayed(void);
 int stage_voice(void);
 unsigned stage_ir(void);
+void stage_peer(const char *name);
+void stage_turn(int16_t x, int16_t y, int16_t z);
+unsigned stage_report(uint8_t bytes[8]);

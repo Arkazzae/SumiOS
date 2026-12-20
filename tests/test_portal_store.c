@@ -158,6 +158,24 @@ static void parser(void)
     CHECK_EQ(r.offset, 32);
     CHECK(!portal_store_offset(&r, "offset=-1", 9));
     CHECK(!portal_store_offset(&r, "offset=1&x", 10));
+    CHECK(!portal_app_open(&r, "../app", 6));
+    CHECK(!portal_app_open(&r, "q\0r", 3));
+    CHECK(portal_app_open(&r, "abc-9", 5));
+    CHECK_EQ(r.command, WEB_APP_OPEN);
+    CHECK(portal_store_json(json, sizeof json, &r));
+    CHECK(!strcmp(json, "{\"id\":\"abc-9\"}"));
+    static char page[6144];
+    static const uint8_t icon[PORTAL_APP_ICON_MAX] = {65, 123, 32, 0};
+    portal_app_t apps[PORTAL_APPS_PER_PAGE];
+    for (unsigned i = 0; i < PORTAL_APPS_PER_PAGE; i++)
+        apps[i] = (portal_app_t){"a-very-long-app", "A \"name\"", icon, sizeof icon};
+    CHECK(portal_apps_json(page, sizeof page, apps, PORTAL_APPS_PER_PAGE, 5));
+    CHECK(strstr(page, "\"next\":5") && strstr(page, "\"icon\":\"QXsg"));
+    apps[0].icon_size = 4;
+    CHECK(portal_apps_json(page, sizeof page, apps, 1, 0));
+    CHECK(strstr(page, "\"icon\":\"QXsgAA==\""));
+    CHECK(!portal_apps_json(page, 16, apps, 1, 0));
+    CHECK(portal_store_offset(&r, NULL, 0));
     r.count = PORTAL_STORE_IDS_PER_PAGE;
     r.next = 64;
     for (unsigned i = 0; i < r.count; i++)

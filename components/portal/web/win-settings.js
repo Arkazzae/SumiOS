@@ -1,15 +1,19 @@
 import { get, post } from './api.js'
-import { refresh } from './device.js'
-import { h } from './dom.js'
-import { errorText, t } from './i18n.js'
+import { services } from './device-app.js'
+import { device, onStatus, refresh } from './device.js'
+import { h, icon } from './dom.js'
+import { errorText, fold, t } from './i18n.js'
+import { makeDev } from './win-dev.js'
+import { hint as shortcutHint, moveInList, sections, shortcutRows } from './shortcuts.js'
+import { makeShortcutSettings } from './shortcut-settings.js'
 
 const url = '/api/settings'
 
-export function makeSettings(body) {
+export function makeSettings(body, ctx, first) {
   let base, busy = false, disposed = false, conflict = false, offline = false
   let message = '', problem = ''
   const controls = {}
-  const row = (label, control) => h('label', { class: 'pref-row' }, label, control)
+  const row = (label, control) => h('label', { class: 'pref-row' }, h('span', { text: label }), control)
   function input(name, props, tag = 'input') {
     return controls[name] = h(tag, { name, ...props, onInput: () => {
       message = problem = ''
@@ -51,17 +55,112 @@ export function makeSettings(body) {
     h('div', {}, group(row('Bluetooth', toggle('bluetooth'))),
       group(row('Wi-Fi', wifi), row('VPN', vpn)), hint('prefsNetwork')),
   ]
+  const keys = h('div', { class: 'key-prefs', hidden: true })
+  const dev = h('div', { hidden: true, 'aria-label': t('dev') })
+  const accounts = h('div', { class: 'account-list', hidden: true },
+    ...services.map(id => h('button', { type: 'button', onClick: () => ctx.openApp(id, 'settings') },
+      h('img', { src: '/icons/' + id + '.svg', alt: '', width: 36, height: 36 }),
+      h('span', {}, h('strong', { text: t(id) }), h('small', { text: t('net_' + id) })),
+      icon('M6 3l5 5-5 5'))))
+  const titles = [...t('prefsTabs'), t('keyTab'), t('netAccounts'), t('dev')]
+  const heading = h('h2')
+  let developer, editor, visible = true
   function show(index) {
+    search.value = ''
+    filter()
+    heading.textContent = titles[index]
+    keys.hidden = index !== panels.length
+    accounts.hidden = index !== panels.length + 1
+    dev.hidden = index !== panels.length + 2
+    actions.hidden = index >= panels.length
+    content.hidden = actions.hidden || !base
+    if (!keys.hidden) editor ??= makeShortcutSettings(keys)
+    if (!dev.hidden) developer ??= makeDev(dev)
+    developer?.visible(visible && !dev.hidden)
     panels.forEach((panel, i) => {
       panel.hidden = i !== index
-      tabs[i].setAttribute('aria-pressed', String(i === index))
     })
+    tabs.forEach((tab, i) => tab.setAttribute('aria-pressed', String(i === index)))
     content.scrollTop = 0
   }
-  const tabs = t('prefsTabs').map((text, i) => h('button', { text, onClick: () => show(i) }))
+  const symbols = [
+    'M1 2.5h14v9H1zM8 12v2M5 14h6',
+    'M14.5 8a6.5 6.5 0 1 1-13 0 6.5 6.5 0 1 1 13 0M8 4v4l3 2',
+    'M1 5a11 11 0 0 1 14 0M3.5 8a7 7 0 0 1 9 0M6 11a3 3 0 0 1 4 0M8 14h.1',
+    'M6 6V4a2 2 0 1 0-2 2h8a2 2 0 1 0-2-2v8a2 2 0 1 0 2-2H4a2 2 0 1 0 2 2z',
+    'M3 14v-1a5 4 0 0 1 10 0v1M11 5a3 3 0 1 1-6 0 3 3 0 0 1 6 0',
+    'M4.5 4L1 8l3.5 4M11.5 4L15 8l-3.5 4M9 2L7 14',
+  ]
+  const tabs = titles.map((text, i) => h('button', { type: 'button', onClick: () => show(i) }, icon(symbols[i]), text))
+  shortcutHint(tabs.at(-1), 'dev', 'dock')
+  for (const [i, tab] of tabs.entries()) {
+    tab.addEventListener('keydown', e => {
+      if (e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return
+      const target = { ArrowRight: i + 1, ArrowDown: i + 1, ArrowLeft: i - 1, ArrowUp: i - 1, Home: 0, End: tabs.length - 1 }[e.key]
+      if (target === undefined) return
+      e.preventDefault()
+      const next = (target + tabs.length) % tabs.length
+      tabs[next].focus()
+      show(next)
+    })
+  }
+  const nav = h('div', { class: 'pref-tabs' }, tabs)
+  const results = h('div', { class: 'pref-results', hidden: true })
+  const search = shortcutHint(h('input', { type: 'search', placeholder: t('prefsSearch'),
+    'aria-label': t('prefsSearch'), onInput: filter }), 'prefsSearch', 'settings')
+  const system = h('span', { class: 'pref-version' })
+  const version = data => { system.textContent = 'SumiOS ' + (data?.version || '') }
+  version(device.status)
+  const unsubscribe = onStatus(version)
+  const sidebar = h('div', { class: 'pref-sidebar' },
+    h('label', { class: 'pref-search' }, icon('M11 6.5a4.5 4.5 0 1 1-9 0 4.5 4.5 0 1 1 9 0M10 10l4 4'), search),
+    nav, results, system)
+
+  function filter() {
+    const raw = search.value.trim(), query = fold(raw)
+    results.replaceChildren()
+    nav.hidden = !!query
+    results.hidden = !query
+    if (!query) return
+    const add = (i, title, pick) => results.append(h('button', { type: 'button', onClick() {
+      show(i)
+      if (pick) pick()
+      else tabs[i].focus()
+    } }, icon(symbols[i]), title))
+    titles.forEach((title, i) => {
+      if (fold(title).includes(query)) add(i, title)
+      for (const item of panels[i]?.querySelectorAll('label') || []) {
+        const label = item.firstChild.textContent
+        if (fold(label).includes(query)) add(i, label, () => {
+          item.scrollIntoView({ block: 'nearest' })
+          const field = item.querySelector('input, select')
+          if (field && !field.matches(':disabled')) field.focus({ preventScroll: true })
+          else tabs[i].focus()
+        })
+      }
+    })
+    if (fold(t('log')).includes(query)) add(titles.length - 1, t('log'), () => dev.querySelector('[type=search]').focus())
+    if (sections.some(s => !shortcutRows(s, raw, true).next().done))
+      add(panels.length, t('keyTab') + ' · ' + raw, () => editor.filter('', raw))
+    if (!results.childElementCount) results.append(h('p', { role: 'status', text: t('prefsNone') }))
+    results.scrollTop = 0
+  }
+  sidebar.addEventListener('keydown', e => {
+    if (results.hidden || e.metaKey || e.ctrlKey || e.altKey || e.isComposing) return
+    const list = [...results.querySelectorAll('button')]
+    if (e.key === 'Escape') {
+      search.value = ''
+      filter()
+      search.focus()
+    } else if (e.key === 'Enter' && e.target === search) list[0]?.click()
+    else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') moveInList([search, ...list], e.key)
+    else return
+    e.preventDefault()
+  })
   const content = h('fieldset', { class: 'pref-content' }, panels)
   const status = h('div', { role: 'status', class: 'small grow' })
   const save = h('button', { class: 'btn primary', text: t('save'), onClick: () => sync('save') })
+  shortcutHint(save, 'save', 'settings')
   const cancel = h('button', { class: 'btn', text: t('cancel'), onClick: () => {
     apply(base)
     if (conflict || offline) sync('load')
@@ -69,8 +168,8 @@ export function makeSettings(body) {
   } })
   const reload = h('button', { class: 'btn', text: t('prefsReload'), onClick: () => sync(conflict || !base ? 'load' : 'retry') })
   body.classList.add('prefs')
-  body.append(h('div', { class: 'pref-tabs' }, tabs), content,
-    h('div', { class: 'pref-actions' }, status, reload, cancel, save))
+  const actions = h('div', { class: 'pref-actions' }, status, reload, cancel, save)
+  body.append(h('div', { class: 'pref-layout' }, sidebar, h('div', { class: 'pref-main' }, heading, content, actions, keys, accounts, dev)))
 
   function apply(data) {
     base = data
@@ -99,7 +198,7 @@ export function makeSettings(body) {
     controls.screen_off.options[4].disabled = controls.always_on.checked
     for (const el of [controls.brightness, controls.volume]) el.nextSibling.textContent = el.value
     content.disabled = busy || !base
-    content.hidden = !base
+    content.hidden = actions.hidden || !base
     save.disabled = busy || !dirty || conflict || offline
     cancel.disabled = busy || !dirty
     reload.hidden = !conflict && !!base && !offline && !problem
@@ -150,8 +249,29 @@ export function makeSettings(body) {
     }
   }
 
-  show(0)
+  function open(tab) {
+    show(tab === 'dev' ? panels.length + 2 : tab?.section ? panels.length : tab?.panel ?? 0)
+    if (tab?.section) editor.filter(tab.section, tab.search)
+  }
+  open(first)
   sync('load')
   const timer = setInterval(() => sync('poll'), 15000)
-  return { dispose() { disposed = true; clearInterval(timer) } }
+  return {
+    open,
+    dirty: () => base && Object.keys(changes()).length > 0,
+    commands: {
+      save: () => { if (!actions.hidden) save.click() },
+      prefsSearch: () => { search.focus(); search.select() },
+    },
+    active(on, shown) {
+      visible = shown
+      developer?.visible(shown && !dev.hidden)
+    },
+    dispose() {
+      disposed = true
+      unsubscribe()
+      clearInterval(timer)
+      developer?.visible(false)
+    },
+  }
 }

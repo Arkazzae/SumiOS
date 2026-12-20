@@ -1,0 +1,10 @@
+{
+  "id": "passwords",
+  "name": "Passwords and 2FA",
+  "names": {
+    "pl": "Hasła i 2FA"
+  },
+  "version": "1.0.0",
+  "summary": "Unlock an encrypted vault and read one-time codes",
+  "icon": "icon.svg"
+}

@@ -16,8 +16,11 @@ static const route_t routes[] = {
     {"/api/logout", PORTAL_POST, PORTAL_LOGOUT, true, false},
     {"/api/logout-all", PORTAL_POST, PORTAL_LOGOUT_ALL, true, false},
     {"/api/status", PORTAL_GET, PORTAL_STATUS, true, false},
+    {"/api/apps", PORTAL_GET, PORTAL_APPS, true, false},
+    {"/api/apps", PORTAL_POST, PORTAL_APPS, true, false},
     {"/api/settings", PORTAL_GET, PORTAL_SETTINGS, true, false},
     {"/api/settings", PORTAL_POST, PORTAL_SETTINGS, true, false},
+    {"/api/service", PORTAL_POST, PORTAL_SERVICE, true, false},
     {"/api/store", PORTAL_GET, PORTAL_STORE, true, false},
     {"/api/store", PORTAL_POST, PORTAL_STORE, true, false},
 #ifdef SUMIOS_USB_PORTAL
@@ -128,12 +131,20 @@ bool portal_host_ok(const char *host, size_t host_size, uint32_t address)
 bool portal_origin_ok(portal_method_t method, bool websocket, const char *origin,
                       size_t origin_size, const char *host, size_t host_size, bool without)
 {
+    return portal_origin_for(false, method, websocket, origin, origin_size, host, host_size, without);
+}
+
+bool portal_origin_for(bool https, portal_method_t method, bool websocket, const char *origin,
+                       size_t origin_size, const char *host, size_t host_size, bool without)
+{
     if (method == PORTAL_GET && !websocket)
         return true;
     if (!origin)
         return without;
-    return host && origin_size == 7 + host_size && !memcmp(origin, "http://", 7) &&
-           !memcmp(origin + 7, host, host_size);
+    size_t n = https ? 8 : 7;
+    return host && origin_size >= n && origin_size - n == host_size &&
+           !memcmp(origin, https ? "https://" : "http://", n) &&
+           !memcmp(origin + n, host, host_size);
 }
 
 static bool take_token(const char *from, size_t size, char token[PORTAL_TOKEN_HEX + 1])

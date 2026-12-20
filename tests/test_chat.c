@@ -62,6 +62,15 @@ static void profiles(void)
     CHECK(!path_usable("/chat.txt"));
     CHECK(!path_usable("/ChaT.TXT.   "));
     CHECK(!path_usable("/chat~1.txt"));
+    CHECK(!path_usable("/link.txt"));
+    CHECK(!path_usable("/ACCOUNTS"));
+    CHECK(!path_usable("/accounts/mail.ini"));
+    CHECK(!path_usable("/Accounts. /portal.key"));
+    CHECK(!path_usable("/accoun~1/portal.crt"));
+    CHECK(path_usable("/notes/accounts/test.txt"));
+    CHECK(!path_usable("/LINK.TXT.   "));
+    CHECK(!path_usable("/link~1.txt"));
+    CHECK(path_usable("/notes/link.txt"));
     CHECK(!path_usable("/\\chat.txt"));
     CHECK(!path_usable("/chat.txt\t"));
     CHECK(path_usable("/chat/0-1.dat"));

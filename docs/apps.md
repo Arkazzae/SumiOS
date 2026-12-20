@@ -170,6 +170,20 @@ CHECK(stage_picture("one"));
 
 [`apps/level`](../apps/level) is a complete small app to start from.
 
+## Cardputer development bundle
+
+The [Polish setup and controls guide](aplikacje.md) covers the thirteen new packages, the
+two ESP-IDF builds, card layout, keyboard shortcuts and [example profiles](../examples/accounts/).
+The Cardputer connects to each configured service directly. Its seven [Portal windows](portal.md#application-windows) share the profiles on the memory card.
+
+The [connection API](../sdk/include/sumios/connect.h) gives the foreground package one
+outstanding request. The [device API](../sdk/include/sumios/devices.h) leases audio, infrared,
+HID and gyroscope access. The [vault API](../sdk/include/sumios/vault.h) derives keys on a
+worker and provides authenticated encryption and TOTP operations. Exiting an app releases its
+devices and discards pending responses. Host tests use fixtures in [tools/stage](../tools/stage)
+and OpenSSL libcrypto for the vault. On macOS, set `OPENSSL_ROOT` if OpenSSL 3 is outside
+the default Homebrew prefix.
+
 ## Sources
 
 A source is a GitHub repository with a file called `sumios.json` in its root. The official source is this repository, with the apps in [`apps/`](../apps/).

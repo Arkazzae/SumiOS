@@ -96,10 +96,10 @@ static bool portal_on(const link_t *link)
     return link->portal.state == LINK_PORTAL_STARTING || link->portal.state == LINK_PORTAL_ON;
 }
 
-const char *portal_address(const link_portal_t *p, char out[23])
+const char *portal_address(const link_portal_t *p, char out[24])
 {
     uint32_t a = p->address;
-    snprintf(out, 23, "http://%u.%u.%u.%u", (unsigned)(a >> 24), (unsigned)(a >> 16 & 255),
+    snprintf(out, 24, "%s://%u.%u.%u.%u", p->https ? "https" : "http", (unsigned)(a >> 24), (unsigned)(a >> 16 & 255),
              (unsigned)(a >> 8 & 255), (unsigned)(a & 255));
     return out;
 }
@@ -349,9 +349,9 @@ static bool portal_item(const shell_t *sh, int i, item_t *it)
     }
     fill(it, KIND_ACTION, ROW_PORTAL_SHOW, 0, say(sh, TEXT_PORTAL_ADDRESS));
     if (p->state == LINK_PORTAL_ON) {
-        /* Without the http:// the address fits next to the label. */
-        char address[23];
-        snprintf(it->value, sizeof it->value, "%s", portal_address(p, address) + 7);
+        /* Without the scheme the address fits next to the label. */
+        char address[24];
+        snprintf(it->value, sizeof it->value, "%s", portal_address(p, address) + (p->https ? 8 : 7));
         it->row.value = it->value;
     } else {
         it->row.value = say(sh, TEXT_PORTAL_STARTING);

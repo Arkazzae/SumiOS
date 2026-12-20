@@ -122,7 +122,7 @@ static bool portal_update(link_t *link)
     if (!portal_facts(&portal))
         return false;
     link->portal = (link_portal_t){.state = portal.state, .why = portal.why,
-                                   .address = portal.address};
+                                   .address = portal.address, .https = portal.https};
 #ifdef SUMIOS_USB_PORTAL
     link->portal.usb = portal.usb;
 #endif

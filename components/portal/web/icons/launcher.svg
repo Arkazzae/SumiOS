@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128">
+  <defs>
+    <linearGradient id="back" x2="0" y2="1">
+      <stop stop-color="#565d72"/><stop offset="1" stop-color="#242836"/>
+    </linearGradient>
+    <rect id="tile" width="24" height="24" rx="7"/>
+  </defs>
+  <rect x="1" y="1" width="126" height="126" rx="32" fill="url(#back)" stroke="#ffffff" stroke-opacity=".15"/>
+  <use href="#tile" x="20" y="20" fill="#ff7566"/><use href="#tile" x="52" y="20" fill="#ffbd3e"/><use href="#tile" x="84" y="20" fill="#ffe657"/>
+  <use href="#tile" x="20" y="52" fill="#61dc89"/><use href="#tile" x="52" y="52" fill="#72dcfc"/><use href="#tile" x="84" y="52" fill="#4493ff"/>
+  <use href="#tile" x="20" y="84" fill="#6c73ff"/><use href="#tile" x="52" y="84" fill="#c693ff"/><use href="#tile" x="84" y="84" fill="#ff83bf"/>
+</svg>

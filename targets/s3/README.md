@@ -47,8 +47,12 @@ Use `PYTHON=/path/to/python3` to choose another interpreter. Timer, Stopwatch,
 System and Notes are built in. The optional build runs QR, Level, Metronome,
 Snake, Calculator, Clock, Fishing, Terminal, SD Notes, Files, Calendar,
 Paint, Reader, Music, IR Remote, Recorder and Tuner from packages.
-Other packages are catalog entries
-only. In this build, System → C opens the [microSD reader](card/README.md).
+The image includes all 30 packages. The launcher can open the 17 listed
+above. Chat, Docker, FTP, GitHub, Keyboard, Mail, Nami, News, Passwords,
+Radio, SSH, VPN and Weather remain in the catalog until their network,
+Bluetooth, HID or vault services are available.
+
+In this build, System → C opens the [microSD reader](card/README.md).
 Press U there to [transfer a file or install a pinned app over USB](transfer.md).
 The native app partition with
 reserved card slots is `cardputer/with-apps/apps.bin`. Use a spare card with
