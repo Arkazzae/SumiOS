@@ -1,0 +1,164 @@
+"""Make a reproducible native development archive for the ESP32-S3 QEMU machine."""
+import argparse
+import hashlib
+import io
+import json
+from pathlib import Path
+import shutil
+import struct
+import sys
+import tempfile
+import zipfile
+
+from disk import LAYOUT, OUT, programs
+from flash_layout import compose
+from emulator.run import packages
+from catalog.bind import NAMES, native_image
+from build import image as app_partition
+from image import encode
+from xtensa_elf import Elf
+
+ROOT = Path(__file__).resolve().parents[3]
+sys.path.insert(0, str(ROOT / "tools/release"))
+from public_keys import source_keys
+
+DEST = OUT.parent / "sumios-s3-qemu.zip"
+BOARD = OUT.parent / "cardputer/with-apps"
+DISK = "sumios-s3.raw"
+README = """SumiOS for the Cardputer ADV, native development build
+
+This is an unsigned QEMU test disk. Keep it separate from installed
+systems and OTA files. It has a different loader and storage format.
+The test requires Espressif QEMU with its ESP32-S3 ROM. Run in this
+directory with the virtual flash in snapshot mode.
+
+qemu-system-xtensa -machine esp32s3 -nographic -monitor none -serial stdio -nic none -drive file=sumios-s3.raw,if=mtd,format=raw,snapshot=on
+
+Look for @first, @interactive and @timer-ok on UART. The emulated board
+has no physical keyboard or panel. See targets/s3/boot/README.md in
+the SumiOS source for interactive controls and simulated input tests.
+"""
+
+
+def digest(data):
+    return hashlib.sha256(data).hexdigest()
+
+
+def notices():
+    compiler = shutil.which("xtensa-esp32s3-elf-gcc")
+    if not compiler:
+        raise ValueError("Put the standalone Xtensa compiler on PATH")
+    licenses = Path(compiler).resolve().parents[1] / "share/licenses"
+    files = [ROOT / "LICENSE", *(ROOT / "LICENSES" / name for name in (
+        "AtkinsonHyperlegibleMono-OFL.txt", "BMI270-BSD-3-Clause.txt", "Inter-OFL.txt"))]
+    files += [licenses / name for name in ("gcc/COPYING3", "gcc/COPYING.RUNTIME",
+                                           "newlib/COPYING.NEWLIB", "picolibc/COPYING.picolibc")]
+    text = []
+    for path in files:
+        title = path.relative_to(licenses if licenses in path.parents else ROOT)
+        text.append(f"===== {title} =====\n\n{path.read_text(errors='replace').rstrip()}\n")
+    return "\n".join(text).encode()
+
+
+def verify_primary(elf, primary, apps):
+    if encode(elf, cold=True) != primary:
+        raise ValueError("Board ELF and primary image disagree")
+    program = Elf(elf)
+    keys = source_keys()
+    if not keys or program.constant("KEYS") != b"".join(k or bytes(65) for k in keys):
+        raise ValueError("Native build contains a test or unknown update key")
+    symbols = {symbol.name for symbol in program.symbols()}
+    if not {"probe", "s3_home_render", "s3_key_event"} <= symbols or "s3_key_typing" in symbols:
+        raise ValueError("Expected the interactive board firmware")
+    pins = bytearray()
+    for name in NAMES:
+        blob = apps[name]
+        words = struct.unpack(">8I", hashlib.sha256(blob).digest())
+        pins.extend(struct.pack("<9I", len(blob), *words))
+    if program.constant("images") != pins:
+        raise ValueError("Native package pins and packages disagree")
+
+
+def verify_loader(elf, loader, pins, version):
+    if encode(elf) != loader:
+        raise ValueError("Loader ELF and image disagree")
+    program = Elf(elf)
+    keys = source_keys()
+    if not keys or program.constant("KEYS") != b"".join(k or bytes(65) for k in keys):
+        raise ValueError("Loader contains a test or unknown update key")
+    if program.constant("ota_identity") != version.encode().ljust(32, b"\0") + pins:
+        raise ValueError("Loader version or package pins disagree")
+
+
+def catalog():
+    # The complete catalog and its order come from the source manifests.
+    # packages() checks the CRC, size and ID of every current package.
+    return {name: (OUT / "apps" / f"{name}.app").read_bytes() for name in packages()}
+
+
+def app_image(apps):
+    raw = app_partition(apps.values(), LAYOUT["apps"].size)
+    if raw != (OUT / "apps/apps.bin").read_bytes():
+        raise ValueError("Release app partition does not match the catalog")
+    raw = native_image(apps, len(raw))
+    if raw != (BOARD / "apps.bin").read_bytes():
+        raise ValueError("Incorrect native cache slots")
+    return bytes(raw)
+
+
+def entries():
+    loader, slots = programs(BOARD)
+    apps = catalog()
+    elf = (BOARD / "primary.elf").read_bytes()
+    verify_primary(elf, slots["system_a"], apps)
+    pins = hashlib.sha256(Elf(elf).constant("images")).digest()
+    version = (ROOT / "version.txt").read_text().strip()
+    verify_loader((BOARD / "loader.elf").read_bytes(), loader, pins, version)
+    slots["apps"] = app_image(apps)
+    raw = compose(LAYOUT, loader, slots)
+    parts = {"loader": loader, **slots}
+    manifest = {
+        "format": 1, "target": "cardputer-adv", "machine": "esp32s3",
+        "channel": "native-qemu", "source_version": version, "catalog_sha256": pins.hex(),
+        "bytes": len(raw), "sha256": digest(raw),
+        "regions": {name: {"offset": 0 if name == "loader" else LAYOUT[name].offset,
+                            "bytes": len(data), "sha256": digest(data)} for name, data in parts.items()},
+        "packages": {name: {"launchable": name in NAMES, "sha256": digest(blob)}
+                     for name, blob in apps.items()},
+    }
+    files = {DISK: raw, "README.txt": README.encode(), "licences.txt": notices(),
+             "manifest.json": (json.dumps(manifest, indent=2, sort_keys=True) + "\n").encode()}
+    files["SHA256SUMS"] = "".join(f"{digest(blob)}  {name}\n" for name, blob in files.items()).encode()
+    return files
+
+
+def archive(files):
+    # Fixed timestamps, paths, permissions and ordering. Use stored entries
+    # to keep the result independent of the host compression library.
+    stream = io.BytesIO()
+    with zipfile.ZipFile(stream, "w") as out:
+        for name, blob in files.items():
+            entry = zipfile.ZipInfo(name)
+            entry.create_system = 3
+            entry.external_attr = 0o100644 << 16
+            out.writestr(entry, blob)
+    return stream.getvalue()
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--check", action="store_true", help="compare against the current board build")
+    args = parser.parse_args()
+    expected = archive(entries())
+    if not args.check:
+        with tempfile.TemporaryDirectory(dir=DEST.parent) as tmp:
+            path = Path(tmp) / DEST.name
+            path.write_bytes(expected)
+            path.replace(DEST)
+    if DEST.read_bytes() != expected:
+        raise ValueError("Archive differs from the native board build")
+    print(f"{digest(expected)}  {DEST.name}")
+
+
+if __name__ == "__main__":
+    main()

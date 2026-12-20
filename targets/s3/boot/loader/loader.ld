@@ -13,6 +13,6 @@ SECTIONS {
     stack_top = ORIGIN(dram) + LENGTH(dram);
     ASSERT(SIZEOF(.bss) == 0, "startup expects no BSS")
     ASSERT(SIZEOF(.data) <= LENGTH(dram) - 12K, "insufficient boot stack")
-    ASSERT(ORIGIN(iram) - 0x6f0000 >= 0x3fcc0000, "overlaps application RAM")
+    ASSERT(ORIGIN(iram) - 0x6f0000 >= 0x3fcc0000, "overlaps staged image")
     ASSERT(ORIGIN(iram) + LENGTH(iram) - 0x6f0000 <= ORIGIN(dram), "SRAM alias")
 }

@@ -6,32 +6,67 @@ if [ "$#" -gt 1 ] || { [ "$#" -eq 1 ] && [ "$1" != --apps ]; }; then
     exit 2
 fi
 cd "$(dirname "$0")/.."
-sh build.sh
+sh build.sh "$@"
 . ./sources.sh
+"$python" -B ../../tests/device/services/ram.py
+"$python" -B ../../tests/device/ir_ram/run.py
+sh ../../tests/device/core_ram/build.sh --qemu
+sh ../../tests/device/bare_ram/build.sh --qemu
+sh ../../tests/device/kv_ram/build.sh --qemu
+sh ../../tests/device/transfer_ram/build.sh --qemu
+sh ../../tests/device/bench/build.sh
+unit=../../tests/device/update
+dest="$out/update"
+mkdir -p "$dest"
+"$python" -B "$unit/native_vectors.py" --key > "$dest/update_test_key.h"
+"$python" -B "$unit/native_vectors.py" > "$dest/update_vectors.h"
+program "$dest/primary" --cold -I"$dest" -include "$dest/update_test_key.h" \
+    -I../../components/update/include "$unit/native.c" update/verify.c update/auth.c update/p256.c \
+    boot/loader/sha256.c ../../components/update/src/update.c ../../components/update/src/json.c \
+    memory.c app_string.c
+cp "$out/rescue/rescue.bin" "$dest/rescue.bin"
+sh boot/loader/build.sh "$dest/primary.bin" "$dest/rescue.bin" "$dest"
+for variant in A B; do
+    "$python" -B ../../tests/device/window/app/build.py "$variant" "$out/window/app_$variant"
+done
+win=../../tests/device/window
+program "$out/window/primary" --cold "$win/main/native.c" "$win/app/work.c" memory.c -T boot/rom.ld
+cp "$out/rescue/rescue.bin" "$out/window/rescue.bin"
+sh boot/loader/build.sh "$out/window/primary.bin" "$out/window/rescue.bin" "$out/window"
 dir="$out/boot"
 if [ "$#" -eq 1 ]; then
-    python -B ../../tools/apps/build.py --out "$dir/apps"
-    python -B boot/catalog/test_scan.py "$dir/apps/apps.bin"
+    "$python" -B boot/catalog/test_scan.py "$dir/apps/apps.bin"
     dir="$dir/with-apps"
 fi
-mkdir -p "$dir"
-fixture() {
-    name=$1
-    shift
-    $cc $common -DS3_COLD_BOOT -I. -ffreestanding -fno-tree-loop-distribute-patterns -mlongcalls \
-        -mtext-section-literals -nostdlib -T ram.ld -Wl,--gc-sections,-Map="$dir/$name.map" \
-        start.S "boot/$name.c" "$@" -lgcc -o "$dir/$name.elf"
-    xtensa-esp32s3-elf-size "$dir/$name.elf"
-    python -m esptool --chip esp32s3 elf2image -o "$dir/$name.bin" "$dir/$name.elf"
-}
 if [ "$#" -eq 1 ]; then
-    fixture primary memory.c $render "$gfx/src/fill_s3.S" -DS3_BOOT_APPS \
-        -I../../components/system/include -I../../sdk boot/catalog/scan.c \
-        ../../components/system/src/catalog.c \
-        -Wl,--defsym=rom_read=0x40000a20,--defsym=strnlen=0x400013f8
+    cold_boot "$dir" --apps boot/primary.c $test_files
 else
-    fixture primary memory.c $render "$gfx/src/fill_s3.S"
+    cold_boot "$dir" "" boot/primary.c
 fi
-fixture rescue
-sh boot/loader/build.sh "$dir/primary.bin" "$dir/rescue.bin" "$dir"
-python -B boot/disk.py "$@"
+mkdir -p "$dir/trial"
+program "$dir/trial/primary" --cold boot/trial_test.c
+cp "$dir/rescue.bin" "$dir/trial/rescue.bin"
+sh boot/loader/build.sh "$dir/trial/primary.bin" "$dir/trial/rescue.bin" "$dir/trial"
+session="boot/input.c boot/session.c -DS3_ADC_TEST -DS3_I2S_TEST -DS3_AUDIO_SESSION
+         -Wl,--wrap=s3_battery_step,--wrap=s3_bus_write"
+if [ "$#" -eq 1 ]; then
+    "$python" -B "$unit/native_vectors.py" --file > "$out/update/fixture.update"
+    board_boot "$dir/card" --apps --virtual-card boot/input.c boot/card.c boot/card.S \
+        -include "$out/update/update_test_key.h"
+    ota="$dir/ota"
+    "$python" -BS "$unit/ota_vectors.py" "$ota" --board "$out/cardputer/with-apps"
+    board_boot "$ota" --apps --virtual-card boot/input.c boot/ota.c boot/ota.S \
+        -DS3_ADC_TEST -include "$ota/key.h"
+    sh boot/loader/build.sh "$ota/primary.bin" "$ota/rescue.bin" "$ota" --ota "$ota/key.h"
+    board_boot "$dir/transfer" --apps --virtual-card boot/input.c boot/transfer.c \
+        -Wl,--wrap=s3_transfer_usb
+    board_boot "$dir/voice" --apps --virtual-files boot/input.c boot/voice.c \
+        -DS3_VOICE_SESSION -DS3_I2S_TEST -DS3_AUDIO_SESSION -DS3_ADC_TEST -Wl,--wrap=s3_bus_write
+    board_boot "$dir/session" --apps $session -Wl,--wrap=s3_bus_read
+    "$python" -BS boot/bundle.py
+    "$python" -BS tests/test_bundle.py
+    "$python" -BS tests/test_ota.py
+else
+    board_boot "$dir/session" "" $session
+fi
+"$python" -B boot/disk.py "$@"

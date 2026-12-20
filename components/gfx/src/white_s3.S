@@ -122,10 +122,20 @@ gfx_white:
     addmi   t, table, 1024
     addi    t, t, 4
     ee.vldbc.16     mask, t
+#ifdef SUMI_TEST_LDXQ
+    /* Only the emulator benchmark probes for an indexed-load bias. */
+    movi    t, bench_ldxq_adjust
+    l32i    t, t, 0
+    add     table, table, t
+#endif
 .Lcolumns:
     movi    left, 17
 .Lrows:
+#ifdef SUMI_TEST_LDXQ
+    movi    t, weights + 1024           /* scalar loads have no bias */
+#else
     addmi   t, table, 1024              /* the word of zeros */
+#endif
     addi    left, left, -1
     addmi   r7, w, 7 * ROW - 72
     addi    r7, r7, 72

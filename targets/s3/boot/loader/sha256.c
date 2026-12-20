@@ -1,5 +1,6 @@
 /* FIPS 180-4, section 6.2. One bounded buffer at a time, no heap or hardware engine. */
 #include "image.h"
+#include "sha256.h"
 
 static uint32_t rotate(uint32_t x, unsigned n)
 {
@@ -54,9 +55,9 @@ static void compress(uint32_t state[8], const uint8_t *block)
     state[7] += h;
 }
 
-bool sha256_matches(const uint8_t *input, uint32_t size, const uint32_t expected[8])
+void s3_sha256_begin(s3_sha256_t *hash)
 {
-    uint32_t state[8];
+    uint32_t *state = hash->state;
     state[0] = 0x6a09e667;
     state[1] = 0xbb67ae85;
     state[2] = 0x3c6ef372;
@@ -65,25 +66,65 @@ bool sha256_matches(const uint8_t *input, uint32_t size, const uint32_t expected
     state[5] = 0x9b05688c;
     state[6] = 0x1f83d9ab;
     state[7] = 0x5be0cd19;
-    if (size > IMAGE_LIMIT)
-        return false;
-    uint32_t bits = size * 8;
-    while (size >= 64) {
-        compress(state, input);
-        size -= 64;
-        input += 64;
+    hash->bytes = 0;
+}
+
+void s3_sha256_add(s3_sha256_t *hash, const void *input, size_t size)
+{
+    const uint8_t *p = input;
+    unsigned used = hash->bytes % 64;
+    hash->bytes += size;
+    while (size) {
+        if (!used && size >= 64) {
+            compress(hash->state, p);
+            p += 64;
+            size -= 64;
+        } else {
+            hash->block[used++] = *p++;
+            --size;
+            if (used == 64) {
+                compress(hash->state, hash->block);
+                used = 0;
+            }
+        }
     }
-    uint8_t last[128];
-    unsigned n = size < 56 ? 64 : 128;
-    for (unsigned i = 0; i < n; ++i)
-        last[i] = i < size ? input[i] : 0;
-    last[size] = 0x80;
-    for (unsigned i = 0; i < 4; ++i)
-        last[n - 1 - i] = (uint8_t)(bits >> (8 * i));
-    for (unsigned i = 0; i < n; i += 64)
-        compress(state, last + i);
+}
+
+static void finish(s3_sha256_t *hash)
+{
+    uint64_t bits = hash->bytes * 8;
+    unsigned at = hash->bytes % 64;
+    hash->block[at++] = 0x80;
+    if (at > 56) {
+        while (at < 64)
+            hash->block[at++] = 0;
+        compress(hash->state, hash->block);
+        at = 0;
+    }
+    while (at < 56)
+        hash->block[at++] = 0;
     for (unsigned i = 0; i < 8; ++i)
-        if (state[i] != expected[i])
+        hash->block[63 - i] = (uint8_t)(bits >> (8 * i));
+    compress(hash->state, hash->block);
+}
+
+void s3_sha256_end(s3_sha256_t *hash, uint8_t digest[32])
+{
+    finish(hash);
+    for (unsigned i = 0; i < 32; ++i)
+        digest[i] = (uint8_t)(hash->state[i / 4] >> (24 - 8 * (i % 4)));
+}
+
+bool sha256_matches(const uint8_t *input, uint32_t size, const uint32_t expected[8])
+{
+    if (size > MAPPED_LIMIT)
+        return false;
+    s3_sha256_t hash;
+    s3_sha256_begin(&hash);
+    s3_sha256_add(&hash, input, size);
+    finish(&hash);
+    for (unsigned i = 0; i < 8; ++i)
+        if (hash.state[i] != expected[i])
             return false;
     return true;
 }

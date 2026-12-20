@@ -5,65 +5,152 @@ import struct
 import subprocess
 import sys
 import tempfile
+import zlib
 from pathlib import Path
 
-import esptool
-
 HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE.parent))
+sys.path.insert(0, str(HERE.parents[2] / "tools"))
+from image import decode
+from flash_layout import compose, partitions
+
 OUT = HERE.parents[2] / "build/s3/boot"
-PRIMARY = 0x20000
-RESCUE = 0x2A0000
-APPS = 0x530000
-SIZE = 8 * 1024 * 1024
+LAYOUT = partitions()
+PRIMARY = LAYOUT["system_a"].offset
+RESCUE = LAYOUT["system_b"].offset
+APPS = LAYOUT["apps"].offset
 
 
 def checked(folder, name):
     raw = (folder / f"{name}.bin").read_bytes()
-    if not 96 <= len(raw) <= PRIMARY or len(raw) % 16:
-        raise ValueError(f"{name}: invalid image size")
-    image = esptool.bin_image.LoadFirmwareImage("esp32s3", raw)
-    if (image.chip_id != 9 or not image.append_digest or image.data_length + 32 != len(raw)
-            or image.stored_digest != image.calc_digest or image.checksum != image.calculate_checksum()):
-        raise ValueError(f"{name}: invalid ESP32-S3 image")
+    try:
+        decode(raw, loader=name == "loader", cold=True)
+    except ValueError as error:
+        raise ValueError(f"{name}: {error}") from error
     return raw
 
 
-def fixtures(directory, apps=False):
-    folder = OUT / "with-apps" if apps else OUT
+def programs(folder):
     loader = checked(folder, "loader")
     primary = checked(folder, "primary")
     rescue = checked(folder, "rescue")
-    for payload in (primary, rescue):
-        digest = hashlib.sha256(payload).digest()
-        pin = struct.pack("<9I", len(payload), *struct.unpack(">8I", digest))
+    for name, payload in (("primary", primary), ("rescue", rescue)):
+        size = decode(payload, cold=True).resident_size
+        digest = hashlib.sha256(payload[:size]).digest()
+        pin = struct.pack("<9I", size, *struct.unpack(">8I", digest))
+        if name == "rescue" and size != len(rescue):
+            raise ValueError("The rescue must run entirely in RAM")
         if pin not in loader:
             raise ValueError("Loader and test images are from different builds")
+    return loader, {"system_a": primary, "system_b": rescue}
+
+
+def window_fixture(directory):
+    root = OUT.parent / "window"
+    loader, images = programs(root)
+    a, b = ((root / f"app_{variant}.bin").read_bytes() for variant in "AB")
+    corrupt = bytearray(b)
+    corrupt[-1] ^= 1
+    data, bss = bytearray(a), bytearray(b)
+    # Each invalid header would pass a 32-bit check based on adding sizes.
+    struct.pack_into("<I", data, 20, 0xfffffffc)
+    struct.pack_into("<I", data, 28, len(data) + 4)
+    struct.pack_into("<I", bss, 32, 0xffffffff)
+    for blob in (data, bss):
+        struct.pack_into("<I", blob, 40, 0)
+        struct.pack_into("<I", blob, 40, zlib.crc32(blob))
+    images["apps"] = b"".join(v.ljust(65536, b"\xff") for v in (a, b, corrupt, data, bss))
+    (directory / "window.raw").write_bytes(compose(LAYOUT, loader, images))
+
+
+def fixtures(directory, apps=False):
+    window_fixture(directory)
+    update = programs(OUT.parent / "update")
+    (directory / "update.raw").write_bytes(compose(LAYOUT, *update))
+    for variant in ("direct", "scheduled"):
+        pair = programs(OUT.parents[1] / "bare_ram" / variant)
+        (directory / f"{variant}.raw").write_bytes(compose(LAYOUT, *pair))
+    bench = programs(OUT.parent / "bench")
+    (directory / "bench.raw").write_bytes(compose(LAYOUT, *bench))
+    core = programs(OUT.parents[1] / "core_ram")
+    (directory / "core.raw").write_bytes(compose(LAYOUT, *core))
+    snapshots = programs(OUT.parents[1] / "kv_ram")
+    (directory / "kv.raw").write_bytes(compose(LAYOUT, *snapshots))
+    transfer = programs(OUT.parents[1] / "transfer_ram")
+    (directory / "file.raw").write_bytes(compose(LAYOUT, *transfer))
+    desktop = programs(OUT / "with-apps" if apps else OUT)
+    board = programs(OUT.parent / "cardputer" / ("with-apps" if apps else ""))
+    session = programs(OUT / ("with-apps" if apps else "") / "session")
+    trial = programs(OUT / ("with-apps" if apps else "") / "trial")
+    (directory / "trial.raw").write_bytes(compose(LAYOUT, *trial))
     # Change one byte of payload data in each failed slot. The loader, headers
     # and expected digests stay identical between the three boot cases.
-    cases = [("disk", ()), ("fallback", (PRIMARY,)), ("rejected", (PRIMARY, RESCUE))]
+    cases = [("cardputer", ()), ("session", ()), ("disk", ()), ("fallback", (PRIMARY,)),
+             ("rejected", (PRIMARY, RESCUE))]
     if apps:
-        data = (OUT / "apps/apps.bin").read_bytes()
+        data = (OUT.parent / "cardputer/with-apps/apps.bin").read_bytes()
+        release = (OUT / "apps/apps.bin").read_bytes()
+        # Check each native slot against the ordinary release. Only
+        # launchable packages move from their original order.
+        from catalog.bind import NAMES
+        order = ("level", "qr", *NAMES[2:])
+        unpinned = bytearray()
+        at = 0
+        while at < len(release) and release[at:at + 4] == b"CAPP":
+            size, = struct.unpack_from("<I", release, at + 8)
+            name = release[at + 36:at + 52].split(b"\0")[0].decode("ascii")
+            span = (size + 65535) & ~65535
+            if not span or at + span > len(release):
+                raise ValueError("Invalid reference package")
+            if name in order:
+                blob = release[at:at + size]
+                end = len(data) - order.index(name) * 65536
+                pin = struct.pack("<8sI8I", b"S3CACHE1", size,
+                                  *struct.unpack(">8I", hashlib.sha256(blob).digest()))
+                if data[end - 65536:end] != blob.ljust(65536 - len(pin), b"\xff") + pin:
+                    raise ValueError(f"Incorrect native slot for {name}")
+            else:
+                unpinned += release[at:at + span]
+            at += span
+        limit = len(data) - len(order) * 65536
+        if data[:limit] != unpinned.ljust(limit, b"\xff"):
+            raise ValueError("Unexpected change outside native app slots")
+        voice_loader, voice_images = programs(OUT / "with-apps/voice")
+        voice_images["apps"] = data
+        (directory / "voice.raw").write_bytes(compose(LAYOUT, voice_loader, voice_images))
+        # Level has to be installed from the virtual SD card or USB endpoint.
+        card_data = bytearray(data)
+        level = (OUT / "apps/level.app").read_bytes()
+        start = card_data.index(level)
+        card_data[start:start + len(level)] = bytes([255]) * len(level)
+        for source in ("card", "transfer"):
+            card_loader, card_images = programs(OUT / "with-apps" / source)
+            card_images["apps"] = card_data
+            (directory / f"{source}.raw").write_bytes(compose(LAYOUT, card_loader, card_images))
         qr = (OUT / "apps/qr.app").read_bytes()
         start = data.index(qr)
-        if len(data) != SIZE - APPS or start % 65536 or len(qr) <= 16:
+        if len(data) != LAYOUT["apps"].size or start % 65536 or len(qr) <= 16:
             raise ValueError("Unexpected apps partition or QR package layout")
-        cases.append(("bad-app", ()))
+        cases.extend([("mapped-error", (PRIMARY + 0x20000,)),
+                      ("mapped-tail", (PRIMARY + len(desktop[1]["system_a"]) - 1,)),
+                      ("bad-app", ()), ("changed-app", ()), ("changed-level", ())])
     for name, bad in cases:
+        loader, contents = {"cardputer": board, "session": session}.get(name, desktop)
+        if apps:
+            contents = {**contents, "apps": data}
+        raw = bytearray(compose(LAYOUT, loader, contents))
+        for offset in bad:
+            raw[offset if name.startswith("mapped-") else offset + 32] ^= 1
+        if name in ("bad-app", "changed-app", "changed-level"):
+            altered = bytearray((OUT / "apps/level.app").read_bytes() if name == "changed-level" else qr)
+            start = data.index(altered)
+            altered[-1] ^= 1
+            if name != "bad-app":
+                # Pass the catalog CRC. Execution still requires a pinned digest.
+                struct.pack_into("<I", altered, 12, zlib.crc32(altered[16:]))
+            raw[APPS + start:APPS + start + len(altered)] = altered
         with (directory / f"{name}.raw").open("xb") as disk:
-            disk.write(b"\xff" * SIZE)
-            for offset, raw in ((0, loader), (PRIMARY, primary), (RESCUE, rescue)):
-                disk.seek(offset)
-                disk.write(raw)
-                if offset in bad:
-                    disk.seek(offset + 32)
-                    disk.write(bytes([raw[32] ^ 1]))
-            if apps:
-                disk.seek(APPS)
-                disk.write(data)
-                if name == "bad-app":
-                    # Preserve the header and stored CRC. Flip one payload bit.
-                    disk.seek(APPS + start + len(qr) - 1)
-                    disk.write(bytes([qr[-1] ^ 1]))
+            disk.write(raw)
 
 
 def main():

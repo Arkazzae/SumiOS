@@ -15,6 +15,16 @@ static int read_file(uint32_t address, uint32_t *buffer, int32_t bytes)
     return fseek(source, address - base, SEEK_SET) || fread(buffer, bytes, 1, source) != 1;
 }
 
+static const uint8_t *map(uint32_t offset, uint32_t size)
+{
+    static uint8_t payload[MAPPED_LIMIT];
+    if (size > sizeof payload || base != PRIMARY || offset != base + IMAGE_LIMIT ||
+        fseek(source, IMAGE_LIMIT, SEEK_SET) ||
+        fread(payload, size, 1, source) != 1 || fgetc(source) != EOF)
+        return NULL;
+    return payload;
+}
+
 int main(int argc, char **argv)
 {
     if (argc != 3)
@@ -24,7 +34,7 @@ int main(int argc, char **argv)
         if (!source)
             return 1;
         base = i == 1 ? PRIMARY : RESCUE;
-        uint32_t selected = choose_image(&primary_image, &rescue_image, read_file, data, code);
+        uint32_t selected = choose_image(&primary_image, &rescue_image, read_file, map, data, code);
         fclose(source);
         if (selected != base) {
             fprintf(stderr, "Loader rejected %s\n", argv[i]);

@@ -1,12 +1,14 @@
 ENTRY(_start)
 MEMORY {
     iram (rx) : ORIGIN = 0x40380000, LENGTH = 64K
-    dram (rw) : ORIGIN = 0x3fca0000, LENGTH = 128K
+    dram (rw) : ORIGIN = 0x3fca0000, LENGTH = DEFINED(cold_boot) ? 284K : 128K
 }
 SECTIONS {
-    .text : { *(.literal*) *(.text*) . = ALIGN(4); } >iram
-    .data : { *(.rodata*) *(.data*) . = ALIGN(4); } >dram
-    .bss (NOLOAD) : {
+    /* Keep startup literals at zero even when an archive brings its own pools. */
+    .text : { *(.text.boot) *(.literal*) *(.text*) *(.iram1.text) *(.idle_vectors) . = ALIGN(4); } >iram
+    ASSERT(_start == ORIGIN(iram) + 12, "unexpected startup literal pool")
+    .data : { KEEP(*(.mapped)) *(.rodata*) *(.data*) . = ALIGN(4); } >dram
+    .bss ALIGN(16) (NOLOAD) : {
         bss_start = .;
         *(.bss*) *(COMMON)
         . = ALIGN(16);
@@ -17,5 +19,9 @@ SECTIONS {
         stack_top = .;
     } >dram
     ASSERT(ORIGIN(iram) + LENGTH(iram) - 0x6f0000 <= ORIGIN(dram), "SRAM alias")
-    ASSERT(stack_top <= 0x3fcc0000, "stack outside RAM budget")
+    ASSERT(stack_top <= ORIGIN(dram) + LENGTH(dram), "stack outside RAM budget")
+    /* All copies finish before the loader jumps. BSS and stack can
+     * reclaim it once start.S has changed stacks and discarded the caller. */
+    ASSERT(SIZEOF(.data) <= 64K, "resident data exceeds staging budget")
+    ASSERT(ORIGIN(dram) + LENGTH(dram) <= 0x3fce7000, "ROM and ABI storage")
 }

@@ -1,0 +1,12 @@
+#pragma once
+#include <stdbool.h>
+#include <stdint.h>
+
+/* One foreground device lease. Each block on the codec side is 256
+ * mono samples at 44.1 kHz. The package side runs at one quarter rate. */
+void s3_pcm_close(void);
+bool s3_pcm_input(void);
+bool s3_pcm_active(void);
+bool s3_pcm_queued(void);
+bool s3_pcm_push(const int16_t *samples);
+void s3_pcm_output(int16_t *samples);

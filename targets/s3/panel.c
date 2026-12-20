@@ -1,5 +1,7 @@
 /* Cardputer ADV only. SPI2 writes and a shared data pin for ST7789V2 reads. */
 #include "panel.h"
+#include "clock.h"
+#include "board/backlight.h"
 
 #define REG(addr) (*(volatile uint32_t *)(addr))
 #define BIT(n) (1u << (n))
@@ -7,6 +9,7 @@
 #define MUX(pin) REG(0x60009004u + 4u * (pin))
 #define ROUTE(pin) GPIO(0x554u + 4u * (pin))
 #define SPI(offset) REG(0x60024000u + (offset))
+#define LEDC(offset) REG(0x60019000u + (offset))
 #define CLOCK_ENABLE REG(0x600c0018u)
 #define RESET_ENABLE REG(0x600c0020u)
 
@@ -35,7 +38,7 @@ static inline uint32_t cycles(void)
 static void delay_us(uint32_t us)
 {
     uint32_t start = cycles();
-    while (cycles() - start < 40u * us) {}
+    while (cycles() - start < s3_ticks_us * us) {}
 }
 
 static void pins(void)
@@ -48,6 +51,44 @@ static void pins(void)
         MUX(pin) = BIT(12) | (2u << 10) | (pin == SDA ? BIT(9) : 0);
         DRIVE = MASK(pin);
     }
+}
+
+void s3_panel_light(uint8_t level)
+{
+    /* Timer 0 uses the 40 MHz crystal, independent of the CPU clock.
+     * The divider has eight fractional bits. Channel duty has four. */
+    enum {
+        PWM = BIT(11), CHANNEL = 73,
+        DIVIDER = (40000000ULL << 8) / (BACKLIGHT_HZ << BACKLIGHT_BITS),
+        TIMER = BIT(25) | (DIVIDER << 4) | BACKLIGHT_BITS,
+    };
+    static int last = -1;
+    static bool ready;
+    if (level == last)
+        return;
+    last = level;
+    if (level != 0 && level != 255 && !ready) {
+        CLOCK_ENABLE |= PWM;
+        RESET_ENABLE |= PWM;
+        RESET_ENABLE &= ~PWM;
+        LEDC(0xd0) = BIT(31) | 3;
+        LEDC(0xa0) = TIMER | BIT(23);
+        LEDC(0xa0) = TIMER;
+        LEDC(0x04) = 0;
+        ready = (LEDC(0xa0) & 0x3fffff) == (TIMER & 0x3fffff);
+    }
+    if (!ready || !level || level == 255) {
+        if (level)
+            SET = MASK(LIGHT);
+        else
+            CLEAR = MASK(LIGHT);
+        ROUTE(LIGHT) = GPIO_OE | GPIO_OUT;
+        return;
+    }
+    LEDC(0x08) = backlight_duty(level) << 4;
+    LEDC(0x0c) = BIT(31) | BIT(30) | BIT(20) | BIT(10);
+    LEDC(0x00) = BIT(4) | BIT(2);
+    ROUTE(LIGHT) = GPIO_OE | CHANNEL;
 }
 
 static void route_spi(void)
@@ -74,7 +115,7 @@ static bool run(uint32_t request)
     uint32_t start = cycles();
     CMD = request;
     while (CMD & request) {
-        if (cycles() - start >= 40000u) {
+        if (cycles() - start >= 1000u * s3_ticks_us) {
             SET = MASK(CS);
             return false;
         }
@@ -175,7 +216,7 @@ bool s3_panel_draw(const uint16_t *pixels)
             return false;
         left -= n;
     }
-    SET = MASK(CS) | MASK(LIGHT);
+    SET = MASK(CS);
     return true;
 }
 

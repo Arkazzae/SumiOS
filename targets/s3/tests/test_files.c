@@ -1,0 +1,309 @@
+#include "files_disk.h"
+#include "../card/files.h"
+#include "../card/names.h"
+#include "test.h"
+#include "sumios/system.h"
+#include <string.h>
+
+bool os_time(os_time_t *time)
+{
+    *time = (os_time_t){.year = 2026, .month = 12, .day = 19, .hour = 12, .minute = 34, .second = 57};
+    return true;
+}
+
+static const char name[] = "Dziennik łodzi 🌲.txt";
+static const char path[] = "/DOCS/Dziennik łodzi 🌲.txt";
+
+static void read_volume(bool wide)
+{
+    files_fixture(wide);
+    os_entry_t e;
+    const char *invalid[] = {NULL, "", "a", "/.", "/..", "/a/..", "//", "/DOCS//a",
+        "/DOCS/", "/d\\x", "/bad?", "/\xe0\x80\x80", "/info.txt.", "/:bad", "/chat.txt",
+        "/vpn", "/Vpn~1", "/public", "/public/DZIENN~1.TXT"};
+    for (unsigned i = 0; i < sizeof invalid / sizeof *invalid; ++i)
+        CHECK(!os_look(invalid[i], &e));
+    CHECK(os_look("/", &e) && e.folder);
+    os_folder_t *root = os_folder_open("/");
+    CHECK(root);
+    CHECK(os_folder_next(root, &e) && e.folder && !strcmp(e.name, "DOCS"));
+    os_folder_t *folder = os_folder_open("/docs");
+    CHECK(folder && os_folder_next(folder, &e));
+    CHECK(!strcmp(e.name, name) && !e.folder);
+    CHECK_EQ(e.size, 529);
+    CHECK_EQ(e.changed, 1797683696);
+    CHECK(!os_folder_next(folder, &e) && os_error() == OS_OK);
+    CHECK(os_folder_next(root, &e) && !strcmp(e.name, "info.txt"));
+    CHECK(os_folder_next(root, &e) && !strcmp(e.name, "EMPTY.TXT"));
+    CHECK(!os_folder_next(root, &e) && os_error() == OS_OK);
+    CHECK(os_look("/docs/DZIENNIK ŁODZI 🌲.TXT", &e));
+    CHECK(os_look("/docs/dzienn~1.txt", &e) && !strcmp(e.name, name));
+    CHECK(!os_look("/docs/missing", &e) && os_error() == OS_NOT_FOUND);
+    CHECK(!os_folder_open("/INFO.TXT"));
+    CHECK(!os_open("/docs", OS_READ));
+    os_file_t *file = os_open(path, OS_READ);
+    os_file_t *empty = os_open("/empty.txt", OS_READ);
+    CHECK(file && empty && file != empty);
+    CHECK(!os_open("/info.txt", OS_READ) && os_error() == OS_FULL);
+    CHECK(!os_folder_open("/") && os_error() == OS_FULL);
+    uint8_t bytes[600];
+    CHECK_EQ(os_read((os_file_t *)root, bytes, 2), 0);
+    CHECK_EQ(os_error(), OS_FAILED);
+    CHECK_EQ(os_read(empty, bytes, 1), 0);
+    CHECK_EQ(os_error(), OS_OK);
+    CHECK(os_close(empty));
+    CHECK(!os_close(empty));
+    CHECK_EQ(os_read(file, bytes, 510), 510);
+    CHECK_EQ(os_read(file, bytes, sizeof bytes), 19);
+    CHECK(!memcmp(bytes, "a\nDrugi fragment.\n\n", 19));
+    CHECK_EQ(os_read(file, bytes, 1), 0);
+    CHECK_EQ(os_error(), OS_OK);
+    CHECK(os_seek(file, 503));
+    CHECK_EQ(os_read(file, bytes, 16), 16);
+    CHECK(!memcmp(bytes, "aaaaaaaa\nDrugi f", 16));
+    CHECK(os_seek(file, UINT32_MAX) && !os_read(file, bytes, 1) && os_error() == OS_OK);
+    CHECK(os_seek(file, 0));
+    CHECK_EQ(os_read(file, bytes, sizeof bytes), 529);
+    CHECK(os_close(file));
+    os_folder_close(root);
+    os_folder_close(folder);
+    uint32_t available, total;
+    CHECK(os_space(&available, &total));
+    CHECK_EQ(total, (files_disk.sectors - files_disk.data) / 2);
+    CHECK_EQ(available, total - 3);
+    if (wide) {
+        CHECK(model.reads < 80);
+        s3_files_release();
+        files_disk.info[484] ^= 1;
+        CHECK(os_space(&available, &total));
+        CHECK_EQ(available, total - 3);
+        CHECK(model.reads > 1000);
+    }
+    s3_files_release();
+    CHECK(!model.fault && !model.started);
+}
+
+static void failure(void)
+{
+    files_fixture(true);
+    os_file_t *file = os_open(path, OS_READ);
+    os_folder_t *folder = os_folder_open("/");
+    uint8_t bytes[529];
+    os_entry_t e;
+    CHECK(file && folder && os_read(file, bytes, 512) == 512);
+    model.disconnected = true;
+    CHECK(!os_read(file, bytes, 17) && os_error() == OS_NO_CARD);
+    CHECK(!model.started && !model.fault);
+    model.disconnected = false;
+    CHECK(os_look(path, &e));
+    CHECK(!os_seek(file, 0) && os_error() == OS_NO_CARD);
+    CHECK(!os_folder_next(folder, &e) && os_error() == OS_NO_CARD);
+    CHECK(!os_close(file) && os_error() == OS_NO_CARD);
+    os_folder_close(folder);
+    s3_files_release();
+    for (unsigned i = 0; i < 4; ++i) {
+        files_fixture(false);
+        unsigned link = (unsigned[]){0, 4, 65527, 65535}[i];
+        files_disk.fat[0][8] = link;
+        files_disk.fat[0][9] = link >> 8;
+        file = os_open(path, OS_READ);
+        CHECK(file);
+        CHECK_EQ(os_read(file, bytes, sizeof bytes), 512);
+        CHECK_EQ(os_error(), OS_FAILED);
+        s3_files_release();
+    }
+    files_fixture(true);
+    files_disk.cluster[6][13] ^= 1;
+    CHECK(!os_look(path, &e) && os_error() == OS_NOT_FOUND);
+    CHECK(os_look("/DOCS/DZIENN~1.TXT", &e) && !strcmp(e.name, "DZIENN~1.TXT"));
+    s3_files_release();
+    files_fixture(true);
+    files_disk.cluster[6][5] = 0;
+    files_disk.cluster[6][6] = 0xdc;
+    CHECK(!os_look(path, &e));
+    s3_files_release();
+    files_fixture(true);
+    files_disk.boot[13] = 3;
+    CHECK(!os_look(path, &e) && os_error() == OS_FAILED);
+    CHECK(!model.started);
+}
+
+static void write_volume(bool wide)
+{
+    files_fixture(wide);
+    os_entry_t e;
+    CHECK(!os_make_folder("/") && os_error() == OS_EXISTS);
+    CHECK(!os_make_folder("/docs") && os_error() == OS_EXISTS);
+    CHECK(!os_make_folder("/public") && os_error() == OS_FAILED);
+    CHECK(!os_open("/chat.txt", OS_WRITE) && os_error() == OS_FAILED);
+    CHECK(!os_open("/bad/path", OS_WRITE) && os_error() == OS_NOT_FOUND);
+    CHECK(!model.writes);
+    CHECK(os_make_folder("/notes"));
+    const char *test = "/notes/Zażółć gęślą 🌲.txt";
+    os_file_t *f = os_open(test, OS_WRITE);
+    CHECK(f && os_write(f, "gęś", 5));
+    CHECK(!os_rename(test, "/moved") && os_error() == OS_FAILED);
+    CHECK(!os_remove(test) && os_error() == OS_FAILED);
+    CHECK(!os_open(test, OS_READ) && os_error() == OS_FAILED);
+    CHECK(os_close(f));
+    CHECK(os_look(test, &e));
+    CHECK(!strcmp(e.name, test + 7) && e.size == 5 && e.changed == 1797683696);
+    f = os_open(test, OS_APPEND);
+    CHECK(f && os_write(f, "!", 1) && os_close(f));
+    CHECK(os_look(test, &e) && e.size == 6);
+    f = os_open(test, OS_READ);
+    char bytes[3100];
+    CHECK(f && !os_write(f, bytes, 2) && os_error() == OS_FAILED);
+    CHECK(os_read(f, bytes, 6) == 6 && !memcmp(bytes, "gęś!", 6) && os_close(f));
+    f = os_open("/notes/seek.bin", OS_WRITE);
+    CHECK(f && !os_read(f, bytes, 1) && os_error() == OS_FAILED);
+    CHECK(os_write(f, "ab", 2) && os_seek(f, 3000) && os_write(f, "z", 1));
+    CHECK(os_seek(f, 1) && os_write(f, "B", 1) && os_close(f));
+    s3_files_release();
+    CHECK(!model.fault && !model.started);
+    f = os_open("/NOTES/SEEK.BIN", OS_READ);
+    CHECK(f && os_read(f, bytes, sizeof bytes) == 3001 && os_close(f));
+    CHECK(!memcmp(bytes, "aB", 2) && bytes[3000] == 'z');
+    for (unsigned i = 2; i < 3000; ++i)
+        CHECK(!bytes[i]);
+    CHECK(!os_remove("/notes") && os_error() == OS_FAILED);
+    CHECK(os_make_folder("/a") && os_make_folder("/a/b"));
+    CHECK(!os_rename("/a", "/A/b/a") && os_error() == OS_FAILED);
+    CHECK(os_rename("/a", "/A2") && os_look("/a2/b", &e) && e.folder);
+    CHECK(os_rename("/A2/b", "/notes/b"));
+    CHECK(os_remove("/A2"));
+    CHECK(!os_rename(test, "/notes/seek.bin") && os_error() == OS_EXISTS);
+    CHECK(os_rename(test, "/notes/b/Moved here.txt"));
+    CHECK(!os_look(test, &e) && os_error() == OS_NOT_FOUND);
+    CHECK(os_look("/NOTES/B/moved here.txt", &e) && e.size == 6);
+    CHECK(os_remove("/notes/b/Moved here.txt") && os_remove("/notes/b"));
+    CHECK(os_remove("/notes/seek.bin"));
+    os_file_t *opened[4];
+    char pathbuf[32];
+    for (unsigned i = 0; i < 4; ++i) {
+        snprintf(pathbuf, sizeof pathbuf, "/notes/file%u", i);
+        opened[i] = os_open(pathbuf, OS_WRITE);
+        CHECK(opened[i]);
+    }
+    CHECK(!os_open("/notes/extra", OS_WRITE) && os_error() == OS_FULL);
+    CHECK(os_write(opened[0], "x", 1));
+    s3_files_release();
+    CHECK(os_look("/notes/file0", &e) && e.size == 1);
+    CHECK(!os_look("/notes/extra", &e) && os_error() == OS_NOT_FOUND);
+    for (unsigned i = 0; i < 4; ++i) {
+        snprintf(pathbuf, sizeof pathbuf, "/notes/file%u", i);
+        CHECK(os_remove(pathbuf));
+    }
+    char longpath[OS_NAME_MAX + 8] = "/notes/";
+    memset(longpath + 7, 'a', OS_NAME_MAX);
+    longpath[7 + OS_NAME_MAX] = 0;
+    f = os_open(longpath, OS_WRITE);
+    CHECK(f && os_close(f) && os_look(longpath, &e));
+    CHECK(strlen(e.name) == OS_NAME_MAX);
+    CHECK(os_remove(longpath));
+    CHECK(os_remove("/notes"));
+    uint32_t available, total;
+    CHECK(os_space(&available, &total) && available == total - 3);
+    if (wide) {
+        uint8_t zero[512] = {0};
+        CHECK(!memcmp(files_disk.fat[0], zero, 512));
+    } else {
+        CHECK(!memcmp(files_disk.fat[0], files_disk.fat[1], 512));
+    }
+    CHECK(!model.fault);
+    s3_files_release();
+}
+
+static void interrupted(void)
+{
+    unsigned operations = 0;
+    for (unsigned cut = 0; cut <= operations; ++cut) {
+        files_fixture(false);
+        model.fail_write = cut;
+        os_file_t *f = os_open("/info.txt", OS_WRITE);
+        char bytes[600];
+        memset(bytes, 'b', sizeof bytes);
+        bool wrote = f && os_write(f, bytes, sizeof bytes);
+        bool closed = f && os_close(f);
+        if (!cut) {
+            CHECK(wrote && closed);
+            operations = model.writes;
+            CHECK(operations > 6 && operations < 20);
+        } else {
+            CHECK(!wrote || !closed);
+            CHECK_EQ(model.writes, cut);
+        }
+        s3_files_release();
+        model.fail_write = 0;
+        f = os_open("/info.txt", OS_READ);
+        size_t n = os_read(f, bytes, sizeof bytes);
+        CHECK(os_error() == OS_OK);
+        if (n == 15) {
+            CHECK(!memcmp(bytes, "Witaj, SumiOS!\n", 15));
+        } else {
+            CHECK_EQ(n, 600);
+            for (unsigned i = 0; i < n; ++i)
+                CHECK_EQ(bytes[i], 'b');
+        }
+        CHECK(os_close(f));
+        s3_files_release();
+    }
+    files_fixture(false);
+    files_disk.fat[1][32] = 0xff;
+    CHECK(!os_make_folder("/new") && !model.writes);
+    s3_files_release();
+    files_fixture(false);
+    files_disk.fat[0][10] = 5; /* loop */
+    files_disk.fat[0][11] = 0;
+    CHECK(!os_remove("/info.txt") && !model.writes);
+    CHECK(!os_open("/info.txt", OS_WRITE) && !model.writes);
+    s3_files_release();
+}
+
+static void temporary(bool wide)
+{
+    files_fixture(wide);
+    uint8_t before[sizeof files_disk.fat];
+    memcpy(before, files_disk.fat, sizeof before);
+    os_entry_t entry;
+    uint8_t body[1050] = {1, 2, 3};
+    os_file_t *f = s3_temp_open();
+    CHECK(f && os_write(f, body, sizeof body));
+    CHECK(!os_look("/voice.wav", &entry) && os_error() == OS_NOT_FOUND);
+    CHECK(s3_temp_finish(f, NULL));
+    CHECK(!memcmp(before, files_disk.fat, sizeof before));
+    f = s3_temp_open();
+    CHECK(f && os_write(f, body, sizeof body));
+    CHECK(!s3_temp_finish(f, "/INFO.txt"));
+    CHECK_EQ(os_error(), OS_EXISTS);
+    CHECK(os_look("/info.txt", &entry) && entry.size == 15);
+    CHECK(!memcmp(before, files_disk.fat, sizeof before));
+    f = s3_temp_open();
+    CHECK(f && os_write(f, body, sizeof body));
+    s3_files_release();
+    CHECK(!memcmp(before, files_disk.fat, sizeof before));
+    f = s3_temp_open();
+    CHECK(f && os_write(f, body, sizeof body));
+    CHECK(os_seek(f, 0) && os_write(f, "ABC", 3));
+    CHECK(s3_temp_finish(f, "/voice.wav"));
+    s3_files_release();
+    CHECK(os_look("/voice.wav", &entry) && entry.size == sizeof body);
+    f = os_open("/voice.wav", OS_READ);
+    CHECK(!s3_temp_finish(f, NULL));
+    CHECK(f && os_read(f, body, sizeof body) == sizeof body && !memcmp(body, "ABC", 3));
+    CHECK(os_close(f));
+    s3_files_release();
+}
+
+int main(void)
+{
+    read_volume(false);
+    read_volume(true);
+    failure();
+    write_volume(false);
+    write_volume(true);
+    temporary(false);
+    temporary(true);
+    interrupted();
+    TEST_END();
+}

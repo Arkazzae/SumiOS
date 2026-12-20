@@ -1,6 +1,12 @@
-/* QEMU ESP32-S3 only. ROM has already set up SPI flash, UART0 and CPU0. */
+/* ESP32-S3. ROM has already set up SPI flash, UART0 and CPU0. */
 #include "image.h"
 #include "pins.h"
+#include "trial.h"
+#include "../mapper.h"
+#ifdef S3_AB_BOOT
+#include "slots.h"
+#include <string.h>
+#endif
 
 #define REG(addr) (*(volatile uint32_t *)(addr))
 
@@ -20,6 +26,27 @@ static void marker(const char *text)
     }
 }
 
+static const uint8_t *map(uint32_t offset, uint32_t size)
+{
+    map_flash_pages(MAPPED_PAGE, offset, (size + 65535) / 65536);
+    return (const uint8_t *)MAPPED_BASE;
+}
+
+#ifdef S3_AB_BOOT
+static bool read_meta(uint32_t at, void *out, unsigned n)
+{
+    return rom_read(at, out, n) == 0;
+}
+
+static bool consume_trial(uint32_t at, const void *src, unsigned n)
+{
+    extern int rom_write(uint32_t, const uint32_t *, int32_t);
+    if (n != 4 || (at != OTA_META_A + OTA_TRIED && at != OTA_META_B + OTA_TRIED))
+        return false;
+    return rom_write(at, src, n) == 0;
+}
+#endif
+
 uint32_t boot(void)
 {
     /* End ROM flash-boot protection only. Leave unrelated watchdog bits alone. */
@@ -31,14 +58,35 @@ uint32_t boot(void)
     REG(0x6001f064) = 0;
 
     marker("S3:loader\n");
-    /* Update the ROM's RAM descriptor for the 8 MiB emulated chip. Its
+    /* Update the ROM's RAM descriptor for the 8 MiB chip. Its
      * initial read limit may exclude RESCUE even with an 8 MiB image header. */
     if (!rom_flash || rom_config(rom_flash[0], 8u << 20, 65536, 4096, 256, 0xffff)) {
         marker("!flash-config\n");
         return 0;
     }
-    uint32_t slot = choose_image(&primary_image, &rescue_image, rom_read,
+    uint32_t cause = REG(0x60008038) & 63;
+#ifdef S3_AB_BOOT
+    const ota_io_t io = {.read = read_meta, .program = consume_trial};
+    OTA_RUNNING->state = OTA_FACTORY;
+    OTA_RUNNING->slot = OTA_A;
+    OTA_RUNNING->resident = primary_image;
+    memcpy(OTA_RUNNING->version, ota_identity, 32);
+    memcpy(OTA_RUNNING->catalog, ota_identity + 32, 32);
+    if (s3_load_slot(OTA_RUNNING, &io, rom_read, map, (uint32_t *)RAM_DATA,
+                     (uint32_t *)RAM_CODE, S3_TRIAL, cause)) {
+        marker(OTA_RUNNING->slot == OTA_A ? "S3:slot-a\n" : "S3:slot-b\n");
+        s3_begin_boot(&OTA_RUNNING->resident, OTA_RUNNING->slot);
+        marker("S3:primary\n");
+        return ENTRY;
+    }
+#endif
+    bool failed = S3_TRIAL->slot == PRIMARY && s3_unconfirmed(S3_TRIAL, cause, &primary_image);
+    if (failed)
+        marker("S3:unconfirmed\n");
+    uint32_t slot = choose_image(failed ? NULL : &primary_image, &rescue_image, rom_read, map,
                                  (uint32_t *)RAM_DATA, (uint32_t *)RAM_CODE);
+    if (slot == PRIMARY)
+        s3_begin_boot(&primary_image, PRIMARY);
     marker(slot == PRIMARY ? "S3:primary\n" : slot == RESCUE ? "S3:rescue\n" : "S3:halt\n");
     return slot ? ENTRY : 0;
 }

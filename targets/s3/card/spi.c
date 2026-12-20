@@ -1,0 +1,115 @@
+/* Cardputer ADV SPI3. The display has its own SPI2 controller. */
+#include "spi.h"
+#include "board/pins.h"
+#include "clock.h"
+#include <stddef.h>
+
+#define BIT(n) (1u << (n))
+#define REG(a) (*(volatile uint32_t *)(a))
+#define GPIO(off) REG(0x60004000u + (off))
+#define ROUTE(pin) GPIO(0x554u + 4u * (pin))
+#define INPUT(signal) GPIO(0x154u + 4u * (signal))
+#define MUX(pin) REG(0x60009004u + 4u * (pin))
+#define CLOCK_ENABLE REG(0x600c0018u)
+#define RESET_ENABLE REG(0x600c0020u)
+#define SPI(off) REG(0x60025000u + (off))
+#define WORD(i) SPI(0x98u + 4u * (i))
+
+enum {
+    CS = PIN_CARD_SELECT, MOSI = PIN_CARD_OUT, MISO = PIN_CARD_IN, SCK = PIN_CARD_CLOCK,
+    GPIO_OUT = 256, GPIO_OE = BIT(10), FUNCTION = BIT(12) | (2u << 10),
+    SPI3_CLOCK = 66, SPI3_Q, SPI3_D, SPI3 = BIT(16), UPDATE = BIT(23), START = BIT(24)
+};
+
+void card_spi_select(bool active)
+{
+    GPIO(active ? 0x0c : 0x08) = BIT(CS);
+}
+
+void card_spi_start(void)
+{
+    card_spi_select(false);
+    ROUTE(CS) = GPIO_OE | GPIO_OUT;
+    MUX(CS) = FUNCTION;
+    GPIO(0x24) = BIT(CS);
+    CLOCK_ENABLE |= SPI3;
+    RESET_ENABLE |= SPI3;
+    RESET_ENABLE &= ~SPI3;
+    SPI(0xe8) = 3; /* XTAL, clock enabled */
+    SPI(0x08) = 0;
+    SPI(0x0c) = (49u << 18) | BIT(12) | 1; /* 40 MHz / 50 / 2 */
+    SPI(0x10) = BIT(28) | BIT(27) | BIT(0); /* Full duplex */
+    SPI(0x20) = 0x3f;
+    GPIO(0x34) = BIT(MISO - 32);
+    ROUTE(MISO) = GPIO_OE | GPIO_OUT;
+    MUX(MISO) = FUNCTION | BIT(9) | BIT(8); /* Input and pull-up */
+    INPUT(SPI3_Q) = BIT(7) | MISO;
+    MUX(MOSI) = MUX(SCK) = FUNCTION;
+    ROUTE(MOSI) = GPIO_OE | SPI3_D;
+    ROUTE(SCK) = GPIO_OE | SPI3_CLOCK;
+    GPIO(0x24) = BIT(MOSI);
+    GPIO(0x30) = BIT(SCK - 32);
+}
+
+void card_spi_fast(void)
+{
+    SPI(0x0c) = (3u << 12) | BIT(6) | 3; /* 10 MHz */
+}
+
+static uint32_t cycles(void)
+{
+    uint32_t now;
+    __asm__ volatile ("rsr.ccount %0" : "=a"(now));
+    return now;
+}
+
+static bool run(unsigned request)
+{
+    uint32_t start = cycles();
+    SPI(0) = request;
+    while (SPI(0) & request)
+        if (cycles() - start >= 2000u * s3_ticks_us)
+            return false;
+    return true;
+}
+
+bool card_spi_transfer(const uint8_t *tx, uint8_t *rx, unsigned count)
+{
+    while (count) {
+        unsigned n = count < 64 ? count : 64;
+        for (unsigned i = 0; i < n; i += 4) {
+            uint32_t word = ~0u;
+            if (tx)
+                for (unsigned j = 0; j < 4 && i + j < n; ++j)
+                    ((uint8_t *)&word)[j] = tx[i + j];
+            WORD(i / 4) = word;
+        }
+        SPI(0x1c) = n * 8 - 1;
+        if (!run(UPDATE) || !run(START))
+            return false;
+        if (rx) {
+            for (unsigned i = 0; i < n; i += 4) {
+                uint32_t word = WORD(i / 4);
+                for (unsigned j = 0; j < 4 && i + j < n; ++j)
+                    rx[i + j] = word >> (j * 8);
+            }
+            rx += n;
+        }
+        if (tx)
+            tx += n;
+        count -= n;
+    }
+    return true;
+}
+
+void card_spi_stop(void)
+{
+    card_spi_select(false);
+    GPIO(0x28) = BIT(MOSI);
+    GPIO(0x34) = BIT(SCK - 32);
+    ROUTE(MOSI) = ROUTE(SCK) = GPIO_OE | GPIO_OUT;
+    MUX(MISO) = FUNCTION;
+    INPUT(SPI3_Q) = 0;
+    RESET_ENABLE |= SPI3;
+    CLOCK_ENABLE &= ~SPI3;
+}

@@ -23,14 +23,20 @@ SumiOS 0.1.0-alpha.6 uses ESP-IDF. Regular releases continue on ESP-IDF independ
 
 ## Native ESP32-S3
 
-The goal is to run SumiOS without ESP-IDF. Work on this track is deferred. These milestones have no release dates.
+The [native build](../targets/s3/README.md) runs without ESP-IDF, FreeRTOS or esptool. The goal is to bring the rest of SumiOS to that build. These milestones have no release dates.
 
-The [RAM prototype](../targets/s3/README.md) runs until reset. An earlier three-tile build ran on a Cardputer ADV. The five-app build has only been tested offline. In [QEMU](../targets/s3/boot/README.md), a custom loader checks fixed image hashes and starts a RAM test if the primary image fails validation. The emulator can scan app packages. It cannot yet launch them or roll back after a crash.
+The native desktop has a temporary RAM build and a cold boot build. On a Cardputer ADV the [RAM tests](../targets/s3/README.md#cardputer-adv-ram-checks) verified 12 frames, interrupt-driven scheduler wakeups, sensor reads, FAT32 geometry and silent I2S DMA. A scheduled save to simulated NOR recovered the previous commit after a torn header. The USB hardware also transferred a test file in both directions against a RAM-backed FAT32 card. The internal RMT timer completed two frames with all outputs disconnected. The ROM readback check matched the release partition table. Cold boot and native flash writes still need a separate hardware run.
+
+In [QEMU](../targets/s3/boot/README.md), the cooperative scheduler runs timers, input, sensor transactions, battery sampling, saves and redraws. Notes, a timer preset, QR records, Level calibration, language, brightness, volume, city and screen timeout survive cold boots. Tests recover the previous snapshot after an interrupted write. The [application tour](../targets/s3/app.md) runs 17 pinned packages, compares 101 frames with the host and switches between QR and Level 100 times with a stack guard. Apps that depend on the network, Bluetooth or the account bridge still need those services. Set the time manually after boot. Register models exercise ADC calibration, speaker startup, DMA and shutdown. QEMU records silent [voice notes](../targets/s3/README.md#voice-notes) on a writable FAT32 fixture and checks playback, pause, resume and stop. A silent 48 kHz MP3 on a FAT16 fixture exercises decoding, resampling and continued playback through a package launch and close. A [virtual microSD card](../targets/s3/card/README.md) tests FAT16 and FAT32, directory and file writes, removal mid-copy, rejection of a changed package and a launch after reboot without the card. The [native USB transfer](../targets/s3/transfer.md) uses local confirmation per request. A simulated host installs Level after a refusal and verifies the entire flash on reboot. The browser Portal still needs its own native transport. The loader selects a RAM-only rescue desktop on a bad image or a reset before confirmation.
+
+Press H on the carousel to open the [shared shell](../targets/s3/home.c). QEMU verifies first setup, search, game covers, offline Settings, launch and recovery of the chosen home on reboot. The [offline converter](../targets/s3/README.md#convert-a-settings-backup) imports a release settings backup into a separate native volume. QEMU checks that startup leaves the original and the converted disks intact. The native firmware still needs the online services, a general installer and physical validation of startup, drivers and recovery.
+
+The package build can also install a [signed native system update](../targets/s3/update/README.md) from a virtual card into the inactive slot. QEMU checks startup, confirmation and fallback after a failed trial. The native format requires an existing native loader and the same app catalog. Physical A/B updates and migration from the current release remain untested.
 
 ### M1 Native Core
 
 - Cold boot from flash to the full launcher and Settings on a test Cardputer ADV. Change a setting and verify it survives a power cycle.
-- Run input and rendering under the native kernel with interrupts, timers and a scheduler. Record heap and stack use over 100 app launches and check for leaks and stack overflows.
+- Verify scheduled input, drawing and flash writes on the board. Record heap and stack use over 100 app launches and check for leaks and stack overflows.
 - Launch packaged apps from flash and microSD. Remove the card during a copy and verify that the previous app still opens.
 - Boot a known good fallback after a corrupt image, a crash before confirmation or a missed startup deadline.
 

@@ -14,22 +14,22 @@ static void compare(int selected, int offset)
 
     /* A positive offset shifts the tile right. The system launcher measures
      * forward from the tile on the left, with a nonnegative fraction. */
-    enum { COUNT = NOTES - COUNTDOWN + 1 };
+    enum { COUNT = PAD - COUNTDOWN + 1 };
     int position = (selected - COUNTDOWN + COUNT) * UI_ONE - offset * UI_ONE / S3_TILE_STEP;
     ui_launcher_t row = {.frac = position % UI_ONE};
     for (int i = 0; i < UI_LAUNCHER_TILES; ++i) {
         int index = COUNTDOWN + (position / UI_ONE + i - 3) % COUNT;
-        row.tiles[i] = (ui_app_t){apps[index].name, apps[index].icon};
+        row.tiles[i] = (ui_app_t){s3_text(apps[index].name), apps[index].icon};
     }
     ui_launcher(&reference, &row);
-    s3_launcher(&actual, selected, offset);
+    s3_launcher(&actual, selected, offset, "RAM", -1);
 
     /* The RAM target has its own status bar above the carousel. */
     for (int i = 24 * GFX_W; i < GFX_W * GFX_H; ++i) {
         uint8_t level = (layer[i / 2] >> (4 * (i % 2))) & 15;
         uint16_t expected = gfx_grey(level);
         if (frame[i] != expected) {
-            printf("%s at offset %d, pixel (%d, %d)\n", apps[selected].name, offset,
+            printf("%s at offset %d, pixel (%d, %d)\n", s3_text(apps[selected].name), offset,
                    i % GFX_W, i / GFX_W);
             CHECK_EQ(frame[i], expected);
             return;
@@ -39,8 +39,11 @@ static void compare(int selected, int offset)
 
 int main(void)
 {
-    for (int selected = COUNTDOWN; selected <= NOTES; ++selected)
-        for (int offset = -S3_TILE_STEP; offset <= S3_TILE_STEP; ++offset)
-            compare(selected, offset);
+    for (int i = 0; i < TEXT_LANGUAGES; ++i) {
+        for (int selected = COUNTDOWN; selected <= PAD; ++selected)
+            for (int offset = -S3_TILE_STEP; offset <= S3_TILE_STEP; ++offset)
+                compare(selected, offset);
+        CHECK(s3_adjust(PREF_LANGUAGE, 1));
+    }
     TEST_END();
 }

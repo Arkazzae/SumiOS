@@ -1,5 +1,14 @@
 #include <stddef.h>
 
+int memcmp(const void *a, const void *b, size_t n)
+{
+    const unsigned char *p = a, *q = b;
+    for (size_t i = 0; i < n; ++i)
+        if (p[i] != q[i])
+            return p[i] - q[i];
+    return 0;
+}
+
 void *memset(void *dst, int value, size_t n)
 {
     unsigned char *p = dst;

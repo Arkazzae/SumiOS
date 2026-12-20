@@ -1,46 +1,37 @@
-"""Check the two inputs and bind the full files to this emulator build."""
+"""Check the two inputs and bind their resident images and any mapped payload to this emulator build."""
 import hashlib
+import re
 from pathlib import Path
 import struct
 import sys
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+from image import decode
+from xtensa_elf import Elf
+
 
 def pin(raw, path):
-    if not 96 <= len(raw) <= 131072 or len(raw) % 16:
-        raise ValueError(f"{path}: invalid size")
-    if raw[:2] != b"\xe9\x02" or raw[12:14] != b"\x09\0" or raw[23] != 1:
-        raise ValueError(f"{path}: expected two ESP32-S3 segments and a digest")
-    if struct.unpack_from("<I", raw, 4)[0] != 0x4038000C:
-        raise ValueError(f"{path}: unexpected entry")
-    pos = 24
-    checksum = 0xEF
-    for target in (0x3FCA0000, 0x40380000):
-        if pos + 8 > len(raw):
-            raise ValueError(f"{path}: missing segment")
-        addr, size = struct.unpack_from("<II", raw, pos)
-        pos += 8
-        if addr != target or not 0 < size <= 65536 or size % 4 or pos + size > len(raw):
-            raise ValueError(f"{path}: invalid segment")
-        if addr == 0x3FCA0000:
-            bss = addr + ((size + 15) & ~15)
-        else:
-            if size < 16:
-                raise ValueError(f"{path}: missing entry")
-            top, start, end = struct.unpack_from("<III", raw, pos)
-            if start != bss or end <= start or end % 16 or top != end + 12352 or top > 0x3FCC0000:
-                raise ValueError(f"{path}: unexpected startup literals")
-        for byte in raw[pos:pos + size]:
-            checksum ^= byte
-        pos += size
-    if not 1 <= len(raw) - pos - 32 <= 16 or any(raw[pos:-33]) or raw[-33] != checksum:
-        raise ValueError(f"{path}: invalid padding or checksum")
-    if hashlib.sha256(raw[:-32]).digest() != raw[-32:]:
-        raise ValueError(f"{path}: invalid appended SHA-256")
-    return len(raw), hashlib.sha256(raw).digest()
+    try:
+        image = decode(raw, cold=True)
+    except ValueError as error:
+        raise ValueError(f"{path}: {error}") from error
+    return image.resident_size, hashlib.sha256(raw[:image.resident_size]).digest()
 
 
 if __name__ == "__main__":
-    primary, rescue = (pin(Path(p).read_bytes(), p) for p in sys.argv[1:])
+    primary, rescue = (pin(Path(p).read_bytes(), p) for p in sys.argv[1:3])
+    if len(sys.argv) > 3:
+        if sys.argv[3] != "--ota":
+            raise ValueError("Unexpected loader mode")
+        version = (Path(__file__).resolve().parents[4] / "version.txt").read_text().strip()
+        if not re.fullmatch(r"[0-9]{1,5}(?:\.[0-9]{1,5}){2}(?:-(?:alpha|beta|rc)\.[0-9]{1,5})?", version):
+            raise ValueError("Bad firmware version")
+        path = Path(sys.argv[1])
+        if path.stat().st_size > 0x260000:
+            raise ValueError("Primary too large for A/B updates")
+        catalog = Elf(path.with_suffix(".elf").read_bytes()).constant("images")
+        identity = version.encode().ljust(32, b"\0") + hashlib.sha256(catalog).digest()
+        print("static const uint8_t ota_identity[] = {" + ",".join(map(str, identity)) + "};")
     if primary == rescue:
         raise ValueError("Expected distinct primary and rescue images")
     for name, (size, digest) in (("primary", primary), ("rescue", rescue)):

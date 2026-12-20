@@ -1,0 +1,20 @@
+{
+  "language": "Polski",
+  "title": "Pilot",
+  "add": "Dodaj urządzenie",
+  "test": "Test zasilania",
+  "worked": "Czy się wyłączył?",
+  "yes": "Tak",
+  "next": "Następny",
+  "power": "Zasilanie",
+  "level": "Głośność",
+  "channel": "Kanał",
+  "mute": "Cisza",
+  "tv": "Telewizor",
+  "name": "Nazwa urządzenia",
+  "error": "Błąd nadajnika",
+  "full": "Błąd zapisu",
+  "remove": "Usunąć pilota?",
+  "confirm": "Enter potwierdza",
+  "send": "Enter wysyła"
+}

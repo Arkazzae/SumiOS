@@ -5,8 +5,8 @@
     python tools/apps/build.py <folder>...     only these
     python tools/apps/build.py --flash <port>  also writes the image to the device
 
-Needs Xtensa ESP GCC and pyelftools. Packages go to build/apps/<id>.app, the image to build/apps/apps.bin.
-Writing the image replaces every app installed on the device, so it is never part of `idf.py flash`.
+Needs Xtensa ESP GCC, objdump and Python 3. Packages go to build/apps/<id>.app, the image
+to build/apps/apps.bin. Writing the image with pyserial replaces every installed app.
 
 A folder holds the app's C files, app.json, maybe text/ with translations, and maybe a test.c,
 which is not part of the app:
@@ -28,10 +28,13 @@ import zlib
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "tools"))
+import xtensa_elf
+from flash_layout import partitions
+
 SDK = ROOT / "sdk"
 OUT = ROOT / "build" / "apps"
 CC = "xtensa-esp32s3-elf-gcc"
-OBJCOPY = "xtensa-esp32s3-elf-objcopy"
 OBJDUMP = "xtensa-esp32s3-elf-objdump"
 PAGES_MAX = 4  # Pages one app may take, as in components/system/include/system/catalog.h.
 
@@ -120,23 +123,24 @@ def explain(log):
     return None
 
 
+def read_elf(path, kind=xtensa_elf.EXECUTABLE):
+    try:
+        return xtensa_elf.Elf(path.read_bytes(), kind)
+    except ValueError as why:
+        raise Refused(f"{path.name}: {why}") from why
+
+
 def changing(objects):
     """Global variables in the compiled files, which the link would refuse less clearly."""
-    from elftools.elf.elffile import ELFFile
-
     found = []
     for path in objects:
-        with open(path, "rb") as f:
-            elf = ELFFile(f)
-            for symbol in elf.get_section_by_name(".symtab").iter_symbols():
-                index = symbol["st_shndx"]
-                if index == "SHN_COMMON":
-                    found.append(symbol.name)
-                elif (isinstance(index, int)
-                      and symbol["st_info"]["type"] in ("STT_OBJECT", "STT_TLS")):
-                    name = elf.get_section(index).name
-                    if re.match(r"\.(data|bss|tdata|tbss)\b", name):
-                        found.append(symbol.name)
+        elf = read_elf(path, xtensa_elf.OBJECT)
+        for symbol in elf.symbols():
+            if symbol.section == xtensa_elf.COMMON:
+                found.append(symbol.name)
+            elif (symbol.kind in (1, 6) and symbol.section < len(elf.sections) and
+                  re.match(r"\.(data|bss|tdata|tbss)\b", elf.sections[symbol.section].name)):
+                found.append(symbol.name)
     if found:
         raise Refused(f"{', '.join(sorted(found))} can change. An app keeps everything that "
                       "changes in its memory and has no global variables except constants")
@@ -150,10 +154,9 @@ def disassembly(elf_path, start):
             for m in re.finditer(r"^[ \t]*([0-9a-f]+):[ \t]+(\S+)[ \t]*(.*)$", text, re.M)]
 
 
-def check_code(elf, code, image):
+def check_code(symbols, code, image):
     """Calls are call8 or callx8, and every stub is the four instructions that rely on it. Returns
     the functions of the system the app uses."""
-    symbols = {s.name: s["st_value"] for s in elf.get_section_by_name(".symtab").iter_symbols()}
     stubs = {symbols[name]: name for name in EXPORTS if name in symbols}
     at = {address: i for i, (address, op, args) in enumerate(code)}
     for address, op, args in code:
@@ -180,9 +183,6 @@ def check_code(elf, code, image):
 
 
 def build(folder, out):
-    # Imported here so that tools/apps/publish.py can read packages without pyelftools.
-    from elftools.elf.elffile import ELFFile
-
     folder = Path(folder).resolve()
     info = json.loads((folder / "app.json").read_text())
     ident, name, version = info["id"], info["name"], info["version"]
@@ -238,31 +238,34 @@ def build(folder, out):
            for symbols in (rom.LIBGCC, rom.LIBC) for name, address in symbols.items()),
          "-Wl,--gc-sections", f"-Wl,-u,{table}", f"-Wl,-Map={work / 'map.txt'}"], "linking")
 
-    with open(elf_path, "rb") as f:
-        elf = ELFFile(f)
-        placed = {s.name: s for s in elf.iter_sections() if s["sh_flags"] & 2 and s["sh_size"]}
-        if set(placed) - {".rodata", ".text"}:
-            raise Refused(f"sections {sorted(set(placed) - {'.rodata', '.text'})} have no place "
-                          "in an app")
-        if ".text" not in placed:
-            raise Refused("there is no code")
-        symbol = elf.get_section_by_name(".symtab").get_symbol_by_name(table)
-        if not symbol:
-            raise Refused(f"there is no `const os_app_t {table}`")
-        app = symbol[0]["st_value"]
-        text = placed[".text"]
-        code, code_end = text["sh_addr"] - CODE, text["sh_addr"] + text["sh_size"] - CODE
+    elf = read_elf(elf_path)
+    allocated = [s for s in elf.sections if s.flags & 2 and s.size]
+    if sorted(s.name for s in allocated) != [".rodata", ".text"]:
+        raise Refused("an app needs exactly one constants section and one code section")
+    const, text = elf.section(".rodata"), elf.section(".text")
+    code = text.address - CODE
+    code_end = code + text.size
+    if (const.kind != xtensa_elf.PROGBITS or text.kind != xtensa_elf.PROGBITS
+            or const.address != DATA + start or code != start + const.size
+            or const.flags & 4 or not text.flags & 4 or code_end > PAGES_MAX * PAGE):
+        raise Refused("the linked sections do not follow the app layout")
+    symbols = {s.name: s.value for s in elf.symbols() if s.section != xtensa_elf.UNDEFINED}
+    if table not in symbols:
+        raise Refused(f"there is no `const os_app_t {table}`")
+    app = symbols[table]
+    first = symbols.get("instructions", 0)
+    if not text.address <= first < CODE + code_end:
+        raise Refused("the instructions do not start inside the code")
 
-        raw = work / f"{ident}.bin"
-        run([OBJCOPY, "-O", "binary", str(elf_path), str(raw)], "objcopy")
-        image = bytearray(HEADER.size) + names + icon
-        image += bytes(cover - len(image)) + picture + raw.read_bytes()
-        if len(image) != code_end:
-            raise Refused(f"the image has {len(image)} bytes, but the code ends at {code_end}")
-        first = elf.get_section_by_name(".symtab").get_symbol_by_name("instructions")[0]
-        stubs = check_code(elf, disassembly(elf_path, first["st_value"]), image)
+    raw = elf.contents(const) + elf.contents(text)
+    (work / f"{ident}.bin").write_bytes(raw)
+    image = bytearray(HEADER.size) + names + icon
+    image += bytes(cover - len(image)) + picture + raw
+    if len(image) != code_end:
+        raise Refused(f"the image has {len(image)} bytes, but the code ends at {code_end}")
+    stubs = check_code(symbols, disassembly(elf_path, first), image)
 
-    if not start <= app - DATA <= len(image) - 24 or app - DATA >= code:
+    if not start <= app - DATA <= code - 24:
         raise Refused(f"{table} is not among the constants")
     api, memory, *functions = struct.unpack_from("<6I", image, app - DATA)
     if api != API:
@@ -290,11 +293,7 @@ def build(folder, out):
 
 def partition(root=ROOT):
     """Offset and size of `apps` in partitions.csv."""
-    for line in (root / "partitions.csv").read_text().splitlines():
-        cells = [c.strip() for c in line.split(",")]
-        if cells[0] == "apps":
-            return int(cells[3], 0), int(cells[4], 0)
-    raise SystemExit("partitions.csv has no `apps`")
+    return partitions(root)["apps"][:2]
 
 
 def image(packages, size):
@@ -335,11 +334,11 @@ def main():
 
     offset, size = partition()
     packages = [(args.out / f"{r['id']}.app").read_bytes() for r in rows]
-    (args.out / "apps.bin").write_bytes(image(packages, size))
+    payload = image(packages, size)
+    (args.out / "apps.bin").write_bytes(payload)
     if args.flash:
-        subprocess.run([sys.executable, "-m", "esptool", "--chip", "esp32s3", "-p", args.flash,
-                        "write-flash", hex(offset), str(args.out / "apps.bin")],
-                       check=True, stdout=subprocess.DEVNULL)
+        from s3_flash import install_apps
+        install_apps(args.flash, payload)
         print(f"written to the apps partition at {offset:#x}")
 
 

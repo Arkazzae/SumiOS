@@ -1,0 +1,23 @@
+/* Linked before ram.ld. Keep the flash, MMU, interrupt and startup
+ * paths in IRAM. Code and constants share physical pages in the S3 MMU. */
+SECTIONS {
+    .irom 0x42100000 : {
+        *s3shell-*.o(.literal .literal.* .text .text.* .iram1.text)
+        *(.text.s3_home_* .text.shell_* .text.s3_voice_* .text.s3_temp_* .text.s3_play_* .text.s3_stream_*)
+        *(.text.s3_transfer_* .text.transfer_*)
+        *(.text.ota_* .text.card_*)
+        *(.text.render .text.render.* .text.dispatch_event .text.dispatch_event.*)
+        *(.text.gfx_* .text.ui_* .text.player_*)
+        *(.text.city_* .text.find_* .text.os_city_* .text.s3_wall_* .text.s3_city_*)
+        *(.text.s3_strto* .text.s3_decimal .text.s3_snprintf)
+        *(.text.os_* .text.volume_* .text.fat_* .text.blocks_* .text.sd_* .text.file_*)
+        *libm.a:*(.literal .literal.* .text .text.*)
+        . = ALIGN(16);
+    }
+    .drom (0x3c100000 + SIZEOF(.irom)) : {
+        *(.rodata*)
+        . = ALIGN(16);
+    }
+    ASSERT(SIZEOF(.irom) > 0 && SIZEOF(.drom) > 0, "missing mapped content")
+    ASSERT(SIZEOF(.irom) + SIZEOF(.drom) <= 0x260000, "mapped payload outside slot")
+}

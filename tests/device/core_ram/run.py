@@ -1,59 +1,54 @@
-"""Run the standalone S3 comparison in RAM. The board resets twice."""
-
+"""Build the freestanding comparison and optionally run it from RAM over USB."""
+import argparse
+from pathlib import Path
+import re
+import subprocess
 import sys
 import time
-from pathlib import Path
 
-import esptool
+from results import check
 
 HERE = Path(__file__).resolve().parent
-sys.path.insert(0, str(HERE.parent))
-from device import ROOT, build, claim
+ROOT = HERE.parents[2]
+sys.path.insert(0, str(ROOT / "targets/s3"))
+from image import decode
+from run import download, temporary
 
-BUILD = ROOT / "build" / "core_ram"
-RAM = ((0x3FC88000, 0x3FD00000), (0x40370000, 0x403E0000), (0x50000000, 0x50002000))
 
-
-def read_until(port, marker, seconds):
-    port.timeout = 0.1
-    end = time.monotonic() + seconds
-    text = ""
-    while time.monotonic() < end:
-        part = port.read(4096).decode("utf-8", "replace")
-        print(part, end="", flush=True)
-        text += part
-        if marker in text or "core: FAIL" in text:
+def compare(esp, image):
+    download(esp, image)
+    started = time.monotonic()
+    end = started + 30
+    data = bytearray()
+    reported = 0
+    while time.monotonic() < end and len(data) < 8192:
+        data.extend(esp.port.read(esp.port.in_waiting or 1))
+        # Report only completed probe lines, including progress before
+        # a disconnect. Never dump a ROM packet or a subsequent boot log.
+        while (eol := data.find(b"\n", reported)) != -1:
+            line = re.search(rb"(@core-|core: )[ -~]{1,112}$", data[reported:eol])
+            if line:
+                print(f"{time.monotonic() - started:.3f}s", line[0].decode("ascii"), flush=True)
+            reported = eol + 1
+        if b"core: done\n" in data or b"core: FAIL" in data:
             break
-    return text
+    check(data)
 
 
-def main(port):
-    build(HERE, BUILD)
-    data = (BUILD / "core_ram.bin").read_bytes()
-    image = esptool.bin_image.LoadFirmwareImage("esp32s3", data)
-    for segment in image.segments:
-        if not any(lo <= segment.addr and segment.addr + len(segment.data) <= hi for lo, hi in RAM):
-            sys.exit("Unexpected address")
-    if not 0x40370000 <= image.entrypoint < 0x403E0000:
-        sys.exit("Unexpected entry point")
-
-    with claim(port):
-        try:
-            with esptool.detect_chip(port) as esp:
-                if esp.CHIP_NAME != "ESP32-S3":
-                    sys.exit("Expected ESP32-S3")
-                esptool.load_ram(esp, data)
-                text = read_until(esp._port, "core: done", 25)
-        finally:
-            with esptool.detect_chip(port) as rom:
-                rom.hard_reset()
-                boot = read_until(rom._port, "Returned from app_main", 15)
-            if "slots: SumiOS " not in boot:
-                sys.exit("Could not verify the return to SumiOS")
-    markers = ("core: graphics same", "core: rate same", "core: done")
-    if "FAIL" in text or not all(marker in text for marker in markers):
-        sys.exit("RAM test failed")
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("port", nargs="?", help="omit for an offline build and validation")
+    parser.add_argument("--expect-native", action="store_true")
+    parser.add_argument("--expect-version")
+    parser.add_argument("--expect-apps", type=int)
+    args = parser.parse_args()
+    if args.expect_native and (args.expect_version is not None or args.expect_apps is not None):
+        parser.error("--expect-native cannot check a release version or app count")
+    subprocess.run(["sh", HERE / "build.sh"], cwd=ROOT, check=True)
+    image = decode((ROOT / "build/core_ram/core_ram.bin").read_bytes())
+    if args.port:
+        temporary(args, lambda esp: compare(esp, image))
 
 
 if __name__ == "__main__":
-    main(sys.argv[1])
+    main()

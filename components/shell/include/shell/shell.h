@@ -327,6 +327,9 @@ void shell_cover_ready(shell_t *sh, int i, const uint8_t *cover);
 /* The shell wants characters from the keys that are arrows too, as an app does with os_typing. */
 bool shell_typing(const shell_t *sh);
 
+/* The caller can refresh the storage counters when this page opens. */
+bool shell_device_shown(const shell_t *sh);
+
 /* Back to home from anywhere, as when G0 is held. The first start goes back to its beginning. */
 void shell_go_home(shell_t *sh);
 

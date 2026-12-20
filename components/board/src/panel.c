@@ -3,6 +3,7 @@
 #include <string.h>
 
 #include "board/pins.h"
+#include "board/backlight.h"
 #include "driver/gpio.h"
 #include "driver/ledc.h"
 #include "driver/spi_master.h"
@@ -229,15 +230,12 @@ void panel_start(void)
 
 void panel_backlight(uint8_t level)
 {
-    /* The backlight hangs on a load switch that is too slow for a high frequency and shows nothing
-     * below a few percent. */
-    enum { BITS = 9, LOWEST = 32 };
     static bool ready;
     if (!ready) {
         const ledc_timer_config_t timer = {
             .speed_mode = LEDC_LOW_SPEED_MODE,
-            .duty_resolution = BITS,
-            .freq_hz = 256,
+            .duty_resolution = BACKLIGHT_BITS,
+            .freq_hz = BACKLIGHT_HZ,
             .clk_cfg = LEDC_AUTO_CLK,
         };
         const ledc_channel_config_t channel = {
@@ -248,7 +246,7 @@ void panel_backlight(uint8_t level)
         ESP_ERROR_CHECK(ledc_channel_config(&channel));
         ready = true;
     }
-    uint32_t duty = level ? LOWEST + (level * ((1u << BITS) - LOWEST) + 127) / 255 : 0;
+    uint32_t duty = backlight_duty(level);
     ESP_ERROR_CHECK(ledc_set_duty(LEDC_LOW_SPEED_MODE, LEDC_CHANNEL_0, duty));
     ESP_ERROR_CHECK(ledc_update_duty(LEDC_LOW_SPEED_MODE, LEDC_CHANNEL_0));
 }

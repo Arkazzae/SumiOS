@@ -1,47 +1,77 @@
-# SumiOS in ESP32-S3 RAM
+# Native SumiOS for the Cardputer ADV
 
-This target runs on a Cardputer ADV through its USB Serial/JTAG ROM loader.
-It reuses the SumiOS graphics renderer, Inter fonts, icons, vector fill and an instrumented version of the
-[RAM entry](../../tests/device/bare_ram/start.S). It runs a polling loop on
-one core with interrupts masked. There is no cold boot path, scheduler, heap,
-persistent storage, networking or custom exception handling.
+This port boots a five-tool desktop from flash or temporarily over USB.
+The loader, startup, scheduler, flash store, keyboard and display drivers
+live here. It reuses the SumiOS renderer, fonts, icons and QR app.
+It runs on one core with static memory and no network stack. The interactive
+flash build keeps notes, a timer preset, QR records, volume and display preferences
+across boots. The package build has a [read/write microSD driver](card/README.md)
+and supports [signed native A/B updates](update/README.md) on a disposable
+QEMU disk. It can also check an existing release update. The temporary
+USB builds keep changes in RAM until reset.
 
-For an isolated ROM-to-desktop test with an independent fallback, see
-[cold boot in QEMU](boot/README.md). That test uses temporary virtual disks
-and requires no connected device.
+The cold boot images have only been exercised in [QEMU](boot/README.md).
+They use fixed offsets. First installation and migration from the ESP-IDF
+firmware are still out of scope. Keep these images out of release updates.
+No build or emulator test opens a physical port.
 
 ## Build and preview
 
-Put the Xtensa GCC 15.2 S3 wrapper, a native C compiler and Python 3.11+ with
-esptool 5.7 on PATH. The target uses GCC headers and compiler arithmetic
-helpers from libgcc. It links its own memory primitives. The host build
-extracts the Inter 17 glyphs for the five app labels from the existing
-font asset. The fonts for editable text remain complete.
+Use [Xtensa GCC 15.2](https://github.com/espressif/crosstool-NG/releases/tag/esp-15.2.0_20251204) with the `xtensa-esp32s3-elf-gcc` wrapper, a host C
+compiler and Python 3.9 or later. Put the tools on PATH. The build also
+looks for the compiler under `~/esp/tools/tools` and `~/.espressif/tools`.
+No SDK setup script, ESP-IDF, FreeRTOS, esptool or Python packages are
+needed for either build. They use compiler headers, arithmetic helpers
+from libgcc and the chip's mask ROM. The package build also uses the
+standalone compiler's libm for Level and Calculator. Our [image tool](image.py) converts
+linked ELF files into the ROM's two-segment format and validates the RAM
+layout, entry, stack, padding, checksum and digest.
 
 ```sh
 unset IDF_PATH
-sh targets/s3/build.sh
-python targets/s3/run.py
+make s3
+python3 targets/s3/run.py
 ```
 
-Without a port the check stays offline. The twelve diagnostic frames
+| Target | Output under `build/s3` | Additional requirements |
+| --- | --- | --- |
+| `make s3` | RAM diagnostic `ram.bin`, interactive `demo.bin`, cold boot `cardputer/{loader,primary,rescue}.bin` and PNG previews | None |
+| `make s3-apps` | RAM images, `cardputer/with-apps/` and `boot/apps/apps.bin` with pinned applications executed from flash | Xtensa objdump from the same toolchain, host ASan and UBSan |
+| `make s3-bundle` | Package build and [native development archive](boot/README.md#development-archive) in `sumios-s3-qemu.zip` | The standalone compiler distribution with its licence notices |
+| `make test-s3` | Board startup, scheduled input and drawing, persistent edits across reboots, 12 diagnostic frames and fallback tests | Espressif QEMU with its ESP32-S3 ROM |
+| `make test-s3-apps` | Those tests plus package execution, signed A/B updates, rollback and boot of the development archive | Bundle prerequisites, QEMU and the openssl command |
+
+Use `PYTHON=/path/to/python3` to choose another interpreter. Timer, Stopwatch,
+System and Notes are built in. The optional build runs QR, Level, Metronome,
+Snake, Calculator, Clock, Fishing, Terminal, SD Notes, Files, Calendar,
+Paint, Reader, Music, IR Remote, Recorder and Tuner from packages.
+Other packages are catalog entries
+only. In this build, System → C opens the [microSD reader](card/README.md).
+Press U there to [transfer a file or install a pinned app over USB](transfer.md).
+The native app partition with
+reserved card slots is `cardputer/with-apps/apps.bin`. Use a spare card with
+backed-up data. File operations are experimental and can modify the card.
+
+Without a port the check stays offline. The first twelve diagnostic frames
 cover all five carousel selections, all five views, the enlarged QR
 code and the return to the original selection. The native executable runs the same
 navigation sequence and writes little-endian RGB565 frames. See the PNGs in
 `build/s3`. Each device checksum covers all 64,800 bytes of a framebuffer.
-Matching CRC32 values check the source pixels. The loader also checks three
+The [package tour](tour.c) compares 101 frames and runs against a simulated
+card. Matching CRC32 values check the source pixels. The loader also checks three
 pixels in display RAM. Neither test checks the visible image or physical
 keys. The build runs the native [QR tests](app.md) and offline loader tests
 for memory layout, allowed ROM commands, telemetry and reset on error.
 
 ## Temporary run
 
-Close serial monitors and use a board that already boots SumiOS from slot A.
+Install pyserial for this step only. Close serial monitors and use a board
+that already boots SumiOS from slot A.
 Replace PORT with the USB serial device. Set the expected version and count
 to match the installation. These checks happen after reset.
 
 ```sh
-python targets/s3/run.py PORT --expect-version 0.1.0-alpha.6 --expect-apps 17
+python3 targets/s3/run.py PORT --expect-version 0.1.0-alpha.6 --expect-apps 17
 ```
 
 For two minutes of interactive use starting directly on the launcher, run
@@ -49,17 +79,22 @@ this instead. The demo checks the first frame and skips the diagnostic tour.
 Both commands default to the version and count above.
 
 ```sh
-python targets/s3/run.py PORT --demo --hold 120
+python3 targets/s3/run.py PORT --demo --hold 120
 ```
 
-The runner takes the shared device lock and requires ESP32-S3 ROM. It sends
-two checked segments using MEM_BEGIN and MEM_DATA, then MEM_END with the
+The runner takes the shared device lock. Our [serial transport](../../tools/s3_serial.py)
+uses the [ROM protocol](https://docs.espressif.com/projects/esptool/en/latest/esp32s3/advanced-topics/serial-protocol.html)
+to synchronize and check the chip ID and download mode. It sends
+two checked segments through the [RAM adapter](rom.py) using MEM_BEGIN
+and MEM_DATA, then MEM_END with the
 entry address. It reports elapsed host time from MEM_END to the ready packet
 (including USB scheduling, excluding the download and peripheral setup),
 panel readback, keyboard configuration status, frame checksums and cycle
 counts for rendering and SPI writes. No typed content is sent. The automatic
-sequence runs before input polling. The hold interval is in seconds, default
-2, maximum 300. Keep G0 released during reset.
+sequence runs before input polling. After the first two timer interrupts
+the host expects one scheduler heartbeat each second throughout the hold
+interval. The default is 2 seconds and the maximum is 300. Keep G0 released
+during reset.
 
 The runner attempts a hard reset in `finally` through the open port and checks
 slot, version and app count from the normal boot log. It issues no storage
@@ -68,23 +103,77 @@ reconnect the device and check the normal boot before another run. The
 following command requests ROM identification and a hard reset only.
 
 ```sh
-python targets/s3/run.py PORT --restore-only
+python3 targets/s3/run.py PORT --restore-only
 ```
+
+For a test board already running this native flash build, use
+`--expect-native` on either run or restore. It checks the USB startup
+marker sent after two timer interrupts. It cannot verify an app count or
+a release version. The USB transport has been exercised on an ADV with a
+release installation. The native cold boot marker has only been checked
+in simulation. A rescue boot has its own marker
+and is reported separately from a successful primary boot.
+
+The [second stage](boot/loader/README.md) selects the rescue if the
+primary fails validation or the same primary resets during its startup
+trial. `Rescue RAM` has the five built-in tools and no flash store.
+Edits there last until reset. Power cycling tries the primary again.
 
 ## Memory and controls
 
-Code occupies a 64 KiB window at 0x40380000 with data alias 0x3fc90000.
-The 128 KiB data window starts at 0x3fca0000 and ends before 0x3fcc0000.
+In the package build, press **H** on the carousel to open the
+[SumiOS shell](home.c). Choose a language, a time and a city. Press Enter
+without editing the time to skip it. The next boot opens the chosen home.
+Press Enter to see the apps, or type part of a name in English or Polish
+to find an app or a setting. Games opens the two cover images from the
+same packages. G0 returns from an app or a settings page. Press G0 again
+on quiet home to restore the small carousel. G0 also exits unfinished setup.
+
+The shared [shell](../../components/shell/src) has seven clock faces,
+Agenda, reminder cards, icon styles and a dim idle clock on the system
+screens. This device reports the space available for app records and
+checks the memory card when the page opens. The offline build omits
+network services, Weather, update channels and factory reset. The small
+carousel and built-in tools remain available. Look under `build/s3` for
+`language.png`, `quiet.png`, `search.png`, `games.png`, `settings.png`
+and `icons.png`.
+
+The package build maps the shell, shared graphics code and read-only assets
+from [verified flash pages](boot/loader/README.md). A 4-bit white layer
+persists between frames. The renderer composes eight columns at a time
+into the RGB565 panel buffer. Picture memory is borrowed from the inactive
+app and released before launch. The RAM and rescue paths keep the small
+font subset and [tile renderer](../../components/ui/src/tiles.c).
+
+Resident code occupies a 64 KiB window at 0x40380000 with data alias 0x3fc90000.
+Data starts at 0x3fca0000. The ROM download build has 128 KiB ending
+at 0x3fcc0000. Cold boot can [reuse the loader's memory](boot/loader/README.md)
+after the jump, for a total of 284 KiB ending at 0x3fce7000.
 It holds constants, zeroed BSS including the framebuffer, a checked 64-byte
 guard and a 12 KiB downward-growing stack. See `ram.map` for current usage.
-The startup uses the ROM windowed ABI context and checks for a 40 MHz crystal
-with divider one. The loop accumulates unsigned cycle differences at 40,000
-cycles per millisecond, carrying fractional milliseconds across polls.
+The RAM build requires the 40 MHz crystal.
+Cold boot also accepts the ROM's 80, 160 or 240 MHz PLL settings. Delays
+and elapsed milliseconds use the selected frequency.
+
+The [scheduler](scheduler.c) runs callbacks cooperatively on the same
+stack. It accounts for elapsed time before polling input every 4 ms.
+One-shot tasks handle saves, sensor transactions, backlight and redraws. App callbacks
+receive elapsed microseconds at millisecond resolution. Drawing can request
+the next frame, an absolute deadline or a wait for input. The launcher schedules its next
+animation frame after 16 ms. A late periodic task runs once and keeps its
+original phase. Time includes rendering and flash operations, with fractional
+milliseconds carried over across CCOUNT wrap. A long callback delays the
+other tasks. There is no preemption. The synchronous SDK file calls can delay input
+or audio, especially on a large card with no cached free space count.
+
+When idle, both desktop builds [arm CCOMPARE1](idle.S) for the nearest deadline
+and waits for CPU interrupt 15. Only this wait uses the local level 3
+vector. Returning restores the ROM vectors before any window spill or fill.
 
 QR Codes starts in the centre of the carousel. The [keyboard](keys.md)
 arrows move one place with wraparound. Enter opens the selection. G0 returns
 home. Esc backs out one level. The [QR app](app.md) uses the SumiOS app
-headers and runs the original editor and encoder with volatile records.
+headers and runs the original editor and encoder.
 Use Fn with arrows while typing. Notes keeps up to 512 ASCII characters
 in RAM. Enter inserts a line break and Backspace removes a character.
 
@@ -93,10 +182,273 @@ either timer. R restores the countdown duration or clears the stopwatch.
 Both run in the background. The stopwatch wraps at 100 minutes. System shows the
 [panel](panel.md) configuration readback and keyboard initialization result.
 
+In System press S for Settings. Select a row with Up or Down and change it
+with Left, Right or Enter. Defaults are English, brightness 7/10 and a
+one-minute screen timeout. The primary desktop also has a volume control
+from 0 (muted) to 10, initially 5. Polish is also available. The [backlight](panel.md)
+dims ten seconds before shutdown. The first key wakes a dark screen without
+acting on the current selection. Choose Never to keep the display on.
+See `settings-pl.png`, `flash-pl.png` and `rescue.png` in `build/s3`.
+
+In the package build, press T in System to set [local time](civil.c). Use
+Left or Right to choose one of 85 cities. Enter twelve digits in
+`YYYYMMDDhhmm` order and press Enter. Valid years are 2026–2099. A skipped
+spring hour is rejected. A repeated autumn hour uses its second occurrence.
+Once set, leave the digits empty to switch city at the same instant.
+Only the city survives reset. The launcher shows no hour until the next
+manual setting. See `set-clock.png`, `world-clock.png` and `clock-card.png`.
+
+The primary desktop samples [GPIO10](../../docs/hardware.md) every ten seconds.
+The [ADC1 driver](battery.c) uses channel 9, 12 dB attenuation, the factory
+eFuse block 2 trim and the 850 mV calibration point. The task disconnects
+the ADC input between conversions and yields for 25 ms so the battery
+divider can settle. It polls for completion after 1 ms and averages 16
+valid samples. Leaving the pad selected across turns pulled the measured
+voltage down on an ADV. Only the on-chip analogue
+register bus uses ROM calls. The launcher shows the same battery icon and
+[LiPo estimate](../../components/board/src/lipo.h) as the release firmware.
+Missing calibration, invalid readings and timeouts hide the icon. See
+`battery.png` in `build/s3`. The [register model](tests/adc_model.h) supplies
+a 65% reading during the QEMU keyboard test. Voltage accuracy still needs a comparison with a meter.
+See the [S3 reference manual, chapter 39](https://documentation.espressif.com/esp32-s3_technical_reference_manual_en.pdf#page=1488).
+
+The primary desktop uses the [speaker task](speaker.c) for timer alerts,
+volume feedback and `os_tone`. The [I2S0 driver](i2s.c) clocks the ES8311
+at 44.1 kHz from the crystal. It keeps ten 256-sample blocks in internal
+SRAM. The DMA controller returns each block to the producer before reuse.
+A descriptor error, a stalled queue or an I²C failure shuts down the output.
+The codec uses GPIO43 for WS while running, so the UART0 TX pin is restored
+on stop. The [codec sequence](../../components/board/src/es8311.h) is
+shared with the release build. See the [clock divider](https://documentation.espressif.com/esp32-s3_technical_reference_manual_en.pdf#page=1075)
+and [DMA channel](https://documentation.espressif.com/esp32-s3_technical_reference_manual_en.pdf#page=379)
+in the reference manual. The tests use register models. Check clock timing,
+sample order, volume and shutdown on hardware before relying on playback.
+
+### IR Remote
+
+The [Remote app](../../apps/remote/app.c) reads optional presets from
+`/remote.txt`. A button press queues one NEC or Samsung32 command.
+The [driver](ir.c) configures RMT channel 0 for a 1 MHz counter and a
+nominal 38 kHz active-high carrier on GPIO44. It returns immediately.
+The scheduler releases the pad on completion, error or a 100 ms timeout.
+Closing Remote cancels any remaining transmission. See
+[S3 reference manual, chapter 37](https://documentation.espressif.com/esp32-s3_technical_reference_manual_en.pdf#page=1431).
+
+`python3 tests/device/ir_ram/run.py PORT` measures two internal frames
+without enabling a pin. It refuses to start when any pin is already
+routed to RMT0. An ADV reported 68,004 µs and 61,245 µs from the start
+of each request through completion, including setup and polling.
+These times cover the envelope. Optical carrier frequency, duty cycle
+and range still need testing with a receiver.
+
+### Voice notes
+
+In the package build, press M in System. The [recorder](voice.c) scans
+the root of the card for the highest numbered voice note. Press R to
+start the microphone. After the half-second warm-up, Enter saves to the
+next free number (starting at `/VOIC0001.WAV`). It saves automatically
+after five minutes. Esc discards a pending recording. G0 discards it and
+returns home. The display stays on while recording.
+
+Press Enter when idle to hear the latest note. Enter pauses or resumes
+and Esc stops. This player expects its own WAV format, 44.1 kHz mono
+16-bit PCM in whole 256-sample blocks. The two directions share the same
+DMA buffers. Alert playback waits for the microphone to shut down.
+GPIO46 carries the left input slot. See [board wiring](../../docs/hardware.md#5-audio-es8311-codec-ns4150b-amplifier)
+and the [I2S registers](https://documentation.espressif.com/esp32-s3_technical_reference_manual_en.pdf#page=1063).
+The QEMU test uses digital silence. Real sample timing, analogue levels
+and the effect of long SD writes still need a device check.
+
+### Recorder and Tuner packages
+
+[Recorder](../../apps/recorder/app.c) and [Tuner](../../apps/tuner/app.c)
+share a [foreground PCM service](pcm.c) at 11,025 Hz. Recorder writes
+`/recordings/S0001.wav` and subsequent numbers. Enter starts and stops,
+Space pauses or resumes. Tuner requests microphone input when opened.
+Tab switches between guitar and chromatic modes. Left and Right change
+the reference pitch. Stop background playback before opening either
+app. Closing an app releases its audio device.
+
+The service averages groups of four input samples and repeats each
+output sample four times. It accepts up to 512 samples per call.
+The microphone and DAC share a DMA ring. The scheduler waits for the
+previous playback chunk to enter that ring before drawing the next one.
+Only Recorder can request output. The [SDK](../../sdk/include/sumios/devices.h)
+and the built-in voice notes use different sample rates and file paths.
+
+### Local playback
+
+From System press M, then Tab to scan `/music`. The [player](playback.c)
+lists up to 32 MP3 files in directory order, within the SDK's 4096-byte
+list budget. Enter starts, pauses or resumes. Left and Right change
+tracks. Up and Down seek by ten seconds. Esc or G0 leaves playback
+running. The shared home controls can pause, resume and skip. M returns
+to the active list from System. Space stops and clears it, R rescans
+and Tab stops it to return to voice notes. Opening the package reader
+also stops playback before it takes control of SPI3.
+
+The native port shares the [decoder](../../components/audio/src/mp3.c),
+player state machine, resampler and alert mixer with the release firmware.
+The scheduler splits opening, reading, decoding and resampling into
+separate turns. A private read handle protects the playing file and
+leaves four file slots per foreground app. The shell can keep the title
+after an app closes. Pictures belonging to an unmapped app are dropped.
+The queue uses static RAM, including 24 KiB for input (16 KiB in use
+for the compact list) and 3072 mono output samples before the DMA ring.
+Streaming, album lookup and Radio remain unavailable. A slow SD operation
+can still stall the whole scheduler. Use a disposable test card.
+
+### Temporary hardware checks
+
+`python3 tests/device/services/ram.py PORT` builds and runs a separate
+USB RAM diagnostic on an ADV. It checks the scheduler, keyboard controller,
+ADC, BMI270, ES8311 register readback and both I2S DMA directions with
+the analogue circuit powered down. The microSD check reads geometry only.
+Use `--require-card` to fail on a missing FAT16 or FAT32 card. The probe
+has no flash or SD writer. It resets and checks the installed system on
+exit in the same way as the desktop RAM test.
+
+### Motion
+
+In the flash builds press Enter in System to see Motion. It displays the
+three axes in thousandths of gravity about ten times a second. Esc returns
+to System. The [BMI270 driver](../../components/board/src/bmi270.c) uploads
+the Bosch program in 128 separate 64-byte writes. Leaving the view cancels
+the remaining steps. Level in the package build uses the same sensor.
+Enter sets or clears its zero point. Leaving the app saves its calibration. Fishing and Paint also request
+the sensor. Paint reads it on G to set the neutral angle.
+
+## Persistent data
+
+The launcher shows `Flash` when the [native store](store.c) is available.
+Notes saves up to 512 ASCII characters including newlines. Timer remembers
+the last duration accepted with Enter and starts paused on boot. Stopwatch
+and the elapsed portion of a countdown reset. QR saves up to sixteen codes
+and captures its current screen or draft on close. Settings keeps the language
+code, brightness, screen timeout, volume and city in a seven-byte record in
+the `!system` namespace. Five-byte records default to volume 5. Both five-
+and six-byte records default to Warsaw. A separate six-byte `!system/home`
+record holds the launcher choice, setup completion, 24-hour format, face,
+idle clock and icon style. Missing or invalid records select the carousel.
+
+Changes wait for 750 ms of inactivity, with a five-second limit during
+continuous input. Returning home requests a save immediately. Wait for
+`Saved` in Notes or `Flash` on the launcher before powering down. A failed
+mount or write leaves the session usable in RAM and disables further flash
+writes until reset. The launcher shows `RAM only` and Notes shows `Unsaved`.
+The USB diagnostics and demo show `RAM` and omit the flash driver.
+
+**Data is unencrypted.** QR records and drafts can contain Wi-Fi passwords.
+Earlier versions, including deleted records, can remain until a bank is reused.
+
+The [flash driver](flash.c) limits ROM operations to 0x10000–0x1ffff on the
+native layout. It pauses and restores both caches around each operation.
+This range coincides with the release settings partition. A foreign volume
+such as existing NVS disables writes. Conversion is [offline](#convert-a-settings-backup).
+There is no in-place migration or device installer.
+
+The first 4 KiB sector holds the format signature. A blank volume stays
+untouched until the first save. Five 12 KiB banks follow. Each snapshot
+starts on a 256-byte boundary and contains a 16-byte header, 19 little-endian
+lengths and the occupied bytes in key order. Snapshots without extra
+package values retain the SKV1 format. SKV2 adds a sorted list of
+16-byte app IDs, 16-byte keys, two-byte lengths and values of up to
+1024 bytes each. App values share the remaining space after reserving
+room for Notes, Timer and system preferences. Older builds skip SKV2 records and may restore
+older settings. Writes append to a bank, then
+rotate when it fills. Each payload page is checked by readback before the
+header with generation, length and CRC32 is written last. Boot borrows the
+first 12 KiB of the framebuffer to scan one bank at a time. A read failure
+in any bank discards even a previously validated candidate, since the
+unread bank might contain a later commit. A torn tail forces rotation on
+the next save, preserving the previous commit.
+
+Run `make test` for the [scheduler](tests/test_scheduler.c) and
+[simulated NOR flash](tests/test_store.c) tests, including interrupted writes,
+sector reuse, read errors and damaged records. The [QEMU tests](boot/README.md)
+also reopen the same virtual flash across separate CPU boots.
+
+### Convert a settings backup
+
+Use a private working directory and an existing unencrypted 64 KiB copy of
+the release `settings` partition. Run these commands from the repository root,
+substituting paths in your private directory.
+
+```sh
+make build/host/settings_image
+python3 -BS tools/s3_settings.py /path/to/old.bin /path/to/new.bin
+```
+
+The [reader](../../tools/s3_settings.py) accepts healthy
+[NVS v2 pages](https://docs.espressif.com/projects/esp-idf/en/stable/esp32s3/api-reference/storage/nvs_flash.html#internals).
+It checks page, record and payload CRCs, resolves blob chunks by namespace,
+key and index, and rejects damaged or ambiguous snapshots. It copies English
+or Polish, brightness, timeout, volume, city, setup progress, clock format,
+face, idle clock and icon style. Completed setup selects the shared home.
+The offline shell falls back to the default face for weather.
+
+Wi-Fi, Bluetooth, Portal and account namespaces are excluded. Append
+`--app level` to include Level's saved values. Repeat the flag for other
+launchable packages with saved data. Including `--app qr` may copy passwords.
+App values are opaque, and an older app's format may differ. Missing selections,
+invalid QR keys or values that exceed the space in one bank fail the conversion.
+
+The [writer](../../tools/settings_image.c) runs the firmware store on a blank
+in-memory NOR model, commits once, remounts and compares every selected value.
+The output is a new, owner-only, **unencrypted** native settings image. Existing
+files are never overwritten. Neither program connects to a device. Keep the
+original backup for the release firmware. Do not write a native volume to a
+device running the release firmware, which can erase unrecognized settings.
+
+`make test-s3-host` checks conversion and rejection with synthetic backups.
+`make test-s3-apps` also boots two writable QEMU disks. The old volume must
+show `RAM only`, the converted one must open in Polish and both entire disks
+must remain unchanged through the first timer interrupt checks.
+
+For [scheduled recovery checks](../../tests/device/kv_ram/probe.c) on an
+ADV, run `python3 tests/device/kv_ram/run.py PORT` with the same version
+and app count options as the desktop. The test image links a 64 KiB NOR
+model in RAM. The physical flash driver and the SD driver are absent.
+The test crosses the 32-bit millisecond wrap, fills all five banks,
+interrupts the sixth commit halfway through the header, recovers the fifth
+snapshot and reuses the damaged bank for the seventh. It also checks
+that a failed last-sector read leaves no tentative values visible.
+
+## Cardputer ADV RAM checks
+
+One 40 MHz run of the five-tool diagnostic matched all 12 reference
+frame checksums. The panel reported ID 8181b3 and MADCTL 6c. Its three
+QR pixels read back as fcfcfc, 000000 and fcfcfc. Keyboard controller
+initialization passed. This checks the controller and display memory.
+Physical key presses and the visible image need a separate check.
+
+| Host ready | Host first frame | Entry to first frame | One SPI frame |
+| ---: | ---: | ---: | ---: |
+| 2.895 ms | 301.967 ms | 12,064,703 cycles | 1,262,000 cycles |
+
+Host times start at MEM_END. The runner observed the first two timer
+interrupts and all 16 one-second scheduler heartbeats, then verified the
+installed release after a hard reset. The separate snapshot test used
+seven interrupt wakeups and completed in 0.80 seconds. The [USB
+transfer test](transfer.md#tests) also ran with a virtual card on the ADV.
+The [scheduler comparison](../../tests/device/bare_ram/README.md) and
+[graphics and resampling checks](../../tests/device/core_ram/README.md)
+also ran over USB. The ROM can leave watchdogs running after a USB reset.
+RAM probes [feed them on progress](usb.h) and leave their deadlines and
+reset actions intact. See the [S3 reference manual, chapter 13](https://documentation.espressif.com/esp32-s3_technical_reference_manual_en.pdf#page=678).
+
+The [service probe](../../tests/device/services/ram.c) ran 158 scheduler
+turns in 1,110 ms. The ADC averaged 2,274 counts with the power switch on
+and USB connected. The estimated 3,950 mV and 70% have no independent
+meter reading. The BMI270 returned three axes and the card reported a
+FAT32 volume with 32 sectors per cluster. With the codec analogue circuit
+off, TX and RX each completed 40 DMA blocks in 230.3 and 232.2 ms
+respectively. This run neither tested audible output nor recorded audio.
+The stack guard remained intact. No native firmware was installed.
+
 ## Historical Cardputer ADV measurements
 
-These results cover the three-tile build at `b4aab42`. The five-app
-carousel, Timer and Notes have only been tested offline.
+These results cover the three-tile build at `b4aab42`.
 
 Three runs of the diagnostic image with the same 40 MHz clock produced
 these timings. The host starts timing just before MEM_END. The first
@@ -136,6 +488,4 @@ third run the USB port remained visible but stopped returning boot data.
 These measurements used a loader that re-entered ROM before resetting.
 The current loader requests a single hard reset on the existing connection.
 After reconnection the operator saw SumiOS on the display. The port was
-unavailable for another version and app count check. The single-reset path
-has been tested against a simulated ROM. The separate demo image has only
-been checked offline.
+unavailable for another version and app count check. The five-tool checks above used the single-reset path.

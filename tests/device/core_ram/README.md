@@ -1,19 +1,49 @@
 # S3 clear and resampling comparison
 
-Close the serial monitor, activate ESP-IDF 6.1.1 and run
-`IDF_COMPONENT_MANAGER=0 python tests/device/core_ram/run.py PORT` from the repository root.
-Use the USB Serial/JTAG port of a Cardputer ADV running SumiOS. The runner loads a
-pure RAM image through the ROM and resets back into the installed system. The test
-does not write flash or drive the display or speaker.
+Build and validate the RAM image offline with the [native tools](../../../targets/s3/README.md).
+The [QEMU suite](../../../targets/s3/boot/README.md) runs the same comparison
+and checks all 22 timing rows. Emulated cycle counts are useful only to
+check the report format.
+
+```sh
+python3 -BS tests/device/core_ram/run.py
+make test-s3
+```
+
+For a physical measurement, close the serial monitor, install pyserial and
+run `python3 tests/device/core_ram/run.py PORT` with the USB Serial/JTAG port
+of a Cardputer ADV running SumiOS in slot A. The optional `--expect-version`
+and `--expect-apps` check the installed version and count after reset.
+Use `--expect-native` for the native desktop. The shared [ROM transport](../../../targets/s3/rom.py)
+loads the two segments, resets once after the test and checks the installed
+boot log. It sends no flash commands and the test leaves the panel and codec
+alone. The USB test leaves the ROM's 40 MHz clock unchanged.
 
 A compiles the portable C paths with the same target flags as B, which uses PIE stores
 and MAC16. The test checks every byte of the affected surfaces, including untouched
 nibbles, guard regions and dirty columns. It varies clip widths, offsets and row counts.
+The 128 KiB RAM build replays identical seeds to compare large surfaces in
+16 KiB slices. The timed paths still clear the original full region.
 For nine sample rates it compares random input in chunks, checking consumed and produced
 counts, output with guards and the complete filter state. Offsets in the output log
 are bytes for surfaces and samples for rate conversion.
 
-## Cardputer ADV at 240 MHz
+## Cardputer ADV RAM run at 40 MHz
+
+The native image completed all 22 checks in about 9 seconds. Early runs
+lost the USB connection near 8 seconds. Feeding the ROM watchdogs at
+progress markers allowed the full run and verification of the installed
+system after reset. Selected medians in CPU cycles follow.
+
+| Case | Calls per batch | A | B |
+|---|---:|---:|---:|
+| RGB565 240 × 136 | 1 | 26377 | 4169 |
+| RGB565 240 × 135, offset 2 | 1 | 28479 | 4151 |
+| WHITE4 240 × 135 | 1 | 37785 | 1113 |
+| 48 kHz, 256 outputs | 4 | 99843 | 91274 |
+| 48 kHz, 1024 outputs, offset 2 | 4 | 398563 | 363898 |
+
+## Historical Cardputer ADV at 240 MHz
 
 Measured against 068a0d9 with ESP-IDF 6.1.1 at -O2. Each cell gives the median cycle
 count of 11 timed batches after a warm-up, alternating A/B and B/A. Initialization and

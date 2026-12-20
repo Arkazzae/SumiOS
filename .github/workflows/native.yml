@@ -1,0 +1,61 @@
+name: Native ESP32-S3
+
+on:
+  workflow_call:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  native:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Standalone Xtensa tools and emulator
+        run: |
+          cd "$RUNNER_TEMP"
+          curl --fail --location --retry 3 -o gcc.tar.xz \
+            https://github.com/espressif/crosstool-NG/releases/download/esp-15.2.0_20251204/xtensa-esp-elf-15.2.0_20251204-x86_64-linux-gnu.tar.xz
+          curl --fail --location --retry 3 -o qemu.tar.xz \
+            https://github.com/espressif/qemu/releases/download/esp-develop-9.2.2-20260417/qemu-xtensa-softmmu-esp_develop_9.2.2_20260417-x86_64-linux-gnu.tar.xz
+          echo '3d50f5cd5f173acfd524e07c1cd69bc99585731a415ca2e5bce879997fe602b8  gcc.tar.xz' | sha256sum -c
+          echo '0eecb2a34a5586c0e59110f77b9343b7b336e82fdb0e1a30e1dc1bab8a547e35  qemu.tar.xz' | sha256sum -c
+          mkdir compiler emulator
+          tar -xJf gcc.tar.xz --strip-components=1 -C compiler
+          tar -xJf qemu.tar.xz --strip-components=1 -C emulator
+      - name: Boot both native builds and rebuild the app partition
+        run: |
+          env -i HOME="$RUNNER_TEMP" PATH="$RUNNER_TEMP/compiler/bin:$RUNNER_TEMP/emulator/bin:/usr/bin:/bin" \
+            PYTHONNOUSERSITE=1 bash -eu <<'S3'
+          python3 -BS tools/apps/publish.py --check-toolchain
+          python3 -BS tests/test_s3_flash.py
+          python3 -BS tests/test_usb_prepare.py
+          make test-s3-host
+          qemu-system-xtensa --version
+          make test-s3
+          make test-s3-apps
+          python3 -BS targets/s3/boot/bundle.py --check
+          if build/host/check_update build/s3/update/fixture.update; then
+            echo "Production verifier accepted a test key" >&2
+            exit 1
+          fi
+          python3 -BS tools/apps/build.py
+          cmp build/s3/boot/apps/apps.bin build/apps/apps.bin
+          S3
+      - uses: actions/upload-artifact@v4
+        with:
+          name: native-qemu
+          path: build/s3/sumios-s3-qemu.zip
+          if-no-files-found: error
+          retention-days: 7
+      - name: Assemble the release partition from published apps
+        run: python3 -BS tools/apps/publish.py --image ${TAG:+--tag}
+        env:
+          TAG: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: apps
+          path: build/apps/apps.bin
+          if-no-files-found: error
+          retention-days: 1

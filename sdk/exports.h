@@ -137,3 +137,16 @@ EXPORT(os_vpn_disconnect)
 EXPORT(os_vpn_forget)
 EXPORT(os_vpn_start)
 EXPORT(os_vpn_mode)
+
+/* The native package binder resolves these optional stubs by slot. Reserve
+ * the three connection slots before the device calls. A release firmware
+ * with a shorter function table rejects packages needing these slots. */
+#ifdef __ASSEMBLER__
+EXPORT(os_request)
+EXPORT(os_response)
+EXPORT(os_cancel)
+EXPORT(os_voice)
+EXPORT(os_record)
+EXPORT(os_replay)
+EXPORT(os_ir)
+#endif

@@ -1,0 +1,50 @@
+#pragma once
+#include "fat.h"
+#include "names.h"
+
+/* Cluster zero denotes only the fixed FAT16 root or an empty file. */
+typedef struct {
+    uint32_t first, current, index, anchor;
+} chain_t;
+
+typedef struct {
+    chain_t chain;
+    uint32_t slot;
+    bool ended;
+} directory_t;
+
+typedef struct {
+    os_entry_t entry;
+    char alias[FAT_ALIAS_BYTES];
+    uint8_t raw[32];
+    uint32_t first, parent, slot;
+    uint8_t parts, attributes;
+} item_t;
+
+extern fat_volume_t volume;
+extern uint32_t volume_generation;
+extern os_error_t file_error;
+bool file_fail(os_error_t error);
+bool volume_ready(void);
+void volume_release(void);
+bool volume_sync(void);
+bool volume_live(void);
+const uint8_t *volume_read(uint32_t lba);
+bool volume_sector(chain_t *chain, uint32_t index, uint32_t *lba);
+bool volume_lookup(const char *path, item_t *out);
+bool volume_next(directory_t *dir, item_t *out);
+bool volume_child(uint32_t parent, const char *part, size_t length, item_t *out);
+bool volume_parent(const char *path, uint32_t avoid, uint32_t *parent, const char **leaf);
+uint8_t *volume_edit(uint32_t lba);
+bool volume_commit(uint32_t lba, const uint8_t bytes[512]);
+bool volume_grow(chain_t *chain, bool directory);
+bool volume_check(uint32_t first, uint32_t parent, uint32_t size);
+bool volume_free(uint32_t first);
+
+static inline void fat_put(uint8_t *p, uint32_t value, unsigned bytes)
+{
+    while (bytes--) {
+        *p++ = value;
+        value >>= 8;
+    }
+}

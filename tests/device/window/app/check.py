@@ -10,9 +10,10 @@ function in ROM. The system's functions can then only be reached through the tab
 import struct
 import sys
 import zlib
+from pathlib import Path
 
-from elftools.elf.elffile import ELFFile
-from elftools.elf.relocation import RelocationSection
+sys.path.insert(0, str(Path(__file__).resolve().parents[4] / "tools"))
+from xtensa_elf import ABSOLUTE, UNDEFINED, Elf
 
 CODE, ALIAS, PAGE = 0x43000000, 0x06000000, 0x10000
 RAM, RAM_SIZE = 0x3FCE5000, 0x4000
@@ -30,10 +31,10 @@ def fail(message):
 def windows(elf):
     """The address ranges the app may point into, by name."""
     found = {}
-    for section in elf.iter_sections():
-        if not section["sh_flags"] & 2 or not section["sh_size"]:
+    for section in elf.sections:
+        if not section.flags & 2 or not section.size:
             continue
-        start, end = section["sh_addr"], section["sh_addr"] + section["sh_size"]
+        start, end = section.address, section.address + section.size
         name = section.name
         if name == ".text" and CODE <= start and end <= CODE + PAGE:
             found["code"] = (start, end)
@@ -47,44 +48,33 @@ def windows(elf):
 
 
 def check_targets(elf, ranges):
-    symbols = elf.get_section_by_name(".symtab")
-    for symbol in symbols.iter_symbols():
-        if symbol["st_shndx"] == "SHN_UNDEF" and symbol.name:
+    for symbol in elf.symbols():
+        if symbol.section == UNDEFINED and symbol.name:
             fail(f"undefined symbol {symbol.name}")
     count = 0
-    for section in elf.iter_sections():
-        if not isinstance(section, RelocationSection):
+    for section, offset, kind, symbol, addend in elf.relocations():
+        if not section.flags & 2 or not kind:  # R_XTENSA_NONE
             continue
-        target_section = elf.get_section(section["sh_info"])
-        if not target_section["sh_flags"] & 2:
+        target = symbol.value + addend
+        count += 1
+        # Sizes and offsets in the header are numbers, not addresses.
+        if offset < CODE + HEADER.size and symbol.section == ABSOLUTE:
             continue
-        for rel in section.iter_relocations():
-            kind = rel["r_info_type"]
-            if kind == 0:  # R_XTENSA_NONE
-                continue
-            symbol = symbols.get_symbol(rel["r_info_sym"])
-            target = symbol["st_value"] + rel["r_addend"]
-            count += 1
-            # Sizes and offsets in the header are numbers, not addresses.
-            if rel["r_offset"] < CODE + HEADER.size and symbol["st_shndx"] == "SHN_ABS":
-                continue
-            if any(a <= target <= b for a, b in ranges.values()):
-                continue
-            if ROM[0] <= target < ROM[1] and symbol.name in ALLOWED:
-                continue
-            fail(f"{target_section.name}+{rel['r_offset']:#x} points at {target:#x} "
-                 f"({symbol.name or 'section'}, type {kind})")
+        if any(a <= target <= b for a, b in ranges.values()):
+            continue
+        if ROM[0] <= target < ROM[1] and symbol.name in ALLOWED:
+            continue
+        fail(f"{section.name}+{offset:#x} points at {target:#x} "
+             f"({symbol.name or 'section'}, type {kind})")
     return count
 
 
-def main():
-    elf_path, raw_path, out_path = sys.argv[1:4]
-    with open(elf_path, "rb") as f:
-        elf = ELFFile(f)
-        ranges = windows(elf)
-        count = check_targets(elf, ranges)
-        entry = elf["e_entry"]
-    image = bytearray(open(raw_path, "rb").read())
+def check(elf_path, raw_path, out_path):
+    elf = Elf(Path(elf_path).read_bytes())
+    ranges = windows(elf)
+    count = check_targets(elf, ranges)
+    entry = elf.entry
+    image = bytearray(Path(raw_path).read_bytes())
     head = HEADER.unpack_from(image)
     magic, abi, base, size, text_end, data_load, data, data_size, bss_size, entry_field, _ = head
     if base != CODE or size != len(image) or entry_field != entry:
@@ -92,9 +82,10 @@ def main():
     if not ranges["code"][0] <= entry < text_end <= ranges["code"][1]:
         fail("entry point outside the code")
     struct.pack_into("<I", image, CRC_AT, zlib.crc32(image))
-    open(out_path, "wb").write(image)
+    Path(out_path).write_bytes(image)
     print(f"{out_path}: {len(image)} bytes, code {text_end - CODE}, data {data_size}, "
           f"bss {bss_size}, {count} relocations checked")
 
 
-main()
+if __name__ == "__main__":
+    check(*sys.argv[1:4])

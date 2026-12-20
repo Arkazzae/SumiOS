@@ -1,16 +1,25 @@
 #!/bin/sh
-# QEMU only. All arguments are file or directory paths, never device names.
+# All arguments are file or directory paths, never device names.
 set -eu
 src=$(dirname "$0")
+python=${PYTHON:-python3}
 mkdir -p "$3"
-python -B "$src/pins.py" "$1" "$2" > "$3/pins.h"
+"$python" -B "$src/pins.py" "$1" "$2" ${4:+"$4"} > "$3/pins.h"
 cc -std=c17 -Os -Wall -Wextra -Werror -I"$3" "$src/check.c" "$src/image.c" \
     "$src/sha256.c" -o "$3/check-loader"
 "$3/check-loader" "$1" "$2"
+ota=
+if [ "${4:-}" = --ota ]; then
+    ota="-DS3_AB_BOOT -I$src/../../../../components/update/include
+         $src/slots.c $src/../../memory.c $src/../../update/ota.c
+         $src/../../update/auth.c $src/../../update/p256.c"
+    if [ "$#" = 5 ]; then
+        ota="$ota -include $5"
+    fi
+fi
 xtensa-esp32s3-elf-gcc -std=c17 -Os -Wall -Wextra -Werror -ffreestanding \
     -fno-tree-loop-distribute-patterns -mlongcalls -mtext-section-literals -nostdlib \
-    -I"$3" -T "$src/loader.ld" -Wl,-Map="$3/loader.map" \
-    "$src/start.S" "$src/boot.c" "$src/image.c" "$src/sha256.c" -lgcc -o "$3/loader.elf"
-python -m esptool --chip esp32s3 elf2image --flash-mode dio --flash-size 8MB \
-    --flash-freq 40m -o "$3/loader.bin" "$3/loader.elf"
-test "$(wc -c < "$3/loader.bin")" -le 32768
+    -ffunction-sections -fdata-sections -Wl,--gc-sections \
+    -I"$3" -T "$src/loader.ld" -T "$src/../rom.ld" -Wl,-Map="$3/loader.map" \
+    "$src/start.S" "$src/boot.c" "$src/image.c" "$src/sha256.c" $ota -lgcc -o "$3/loader.elf"
+"$python" -B "$src/../../image.py" "$3/loader.elf" "$3/loader.bin"

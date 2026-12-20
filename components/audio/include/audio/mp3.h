@@ -66,3 +66,7 @@ int mp3_decode(mp3_t *m, const uint8_t *in, size_t size, bool end, int16_t *pcm,
  * a Xing frame it can land up to a frame early or late. Without one it guesses from the last bit
  * rate. Needs the first frame to have been decoded. */
 uint32_t mp3_seek(mp3_t *m, uint32_t sample);
+
+/* File duration in seconds from a decoded header or the last bit rate.
+ * Unknown durations and clips shorter than one second return zero. */
+uint32_t mp3_duration(const mp3_t *mp3, uint32_t size);

@@ -44,6 +44,10 @@ def test(path, folder):
     def check(file, skip=None, *args):
         lines = [text for at, _, text in entries if at != skip]
         lines.append(f"@apps {len(lines)}")
+        for name in ("qr", "level", "absent"):
+            matches = [at + 0x530000 for at, _, text in entries
+                       if at != skip and text.startswith(f"@app {name} ")]
+            lines.append(f"{name} {matches[0] if len(matches) == 1 else 0:x}")
         got = subprocess.check_output([binary, file, *args], text=True).splitlines()
         if got != lines:
             raise ValueError(f"Expected {lines}, got {got}")
@@ -61,7 +65,15 @@ def test(path, folder):
     struct.pack_into("<I", sample, entries[0][0] + 8, 0xFFFFFFFF)
     broken.write_bytes(sample)
     check(broken, entries[0][0])
-    print(f"Verified {len(entries)} packages, individual corruption and read faults, oversized header")
+    # A duplicate in the last (normally erased) page must make lookup ambiguous.
+    qr = path.with_name("qr.app").read_bytes()
+    if len(qr) > PAGE or data[-PAGE:] != b"\xff" * PAGE:
+        raise ValueError("Expected one-page QR and a spare page")
+    sample = data[:-PAGE] + qr.ljust(PAGE, b"\xff")
+    entries = list(packages(sample))
+    broken.write_bytes(sample)
+    check(broken)
+    print("Verified package lookup, individual corruption and read faults, oversized header and duplicate QR")
 
 
 if __name__ == "__main__":

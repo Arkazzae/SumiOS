@@ -11,8 +11,8 @@ static gfx_surface_t screen;
 
 static bool press(int key)
 {
-    bool handled = s3_qr_key(key);
-    s3_qr_draw(&screen);
+    bool handled = s3_app_key(key, 0);
+    s3_app_draw(&screen, 0, NULL);
     return handled;
 }
 
@@ -58,29 +58,29 @@ static void check_full_screen(void)
 int main(void)
 {
     gfx_surface_init(&screen, frame, GFX_W, GFX_H, GFX_RGB565);
-    assert(s3_qr_open() && s3_qr_typing());
-    s3_qr_draw(&screen);
+    assert(s3_app_open(S3_APP_QR, 0) && s3_app_typing());
+    s3_app_draw(&screen, 0, NULL);
     for (const char *p = "SUMIX"; *p; ++p)
         assert(press(*p));
     assert(press(S3_KEY_BACKSPACE));
-    s3_qr_close();
-    assert(!s3_qr_typing());
-    assert(s3_qr_open() && s3_qr_typing());
+    s3_app_close();
+    assert(!s3_app_typing());
+    assert(s3_app_open(S3_APP_QR, 0) && s3_app_typing());
     assert(press('O') && press('S'));
-    assert(press(S3_KEY_ENTER) && !s3_qr_typing());
+    assert(press(S3_KEY_ENTER) && !s3_app_typing());
     assert(press(' '));
     check_full_screen();
     assert(press(S3_KEY_ESC) && press(S3_KEY_ESC) && !press(S3_KEY_ESC));
-    s3_qr_close();
-    assert(s3_qr_open() && !s3_qr_typing());
+    s3_app_close();
+    assert(s3_app_open(S3_APP_QR, 0) && !s3_app_typing());
     assert(press(S3_KEY_ENTER) && press(' '));
     check_full_screen();
     assert(press(S3_KEY_ESC) && press(S3_KEY_ESC));
     assert(press(S3_KEY_BACKSPACE) && press(S3_KEY_RIGHT) && press(S3_KEY_ENTER));
-    assert(s3_qr_typing() && !os_load("ca", NULL, 0));
+    assert(s3_app_typing() && !os_load("ca", NULL, 0));
     s3_qr_reset();
-    assert(!s3_qr_typing() && !os_load("place", NULL, 0));
-    assert(s3_qr_open() && !press(S3_KEY_ESC));
-    s3_qr_close();
+    assert(!s3_app_typing() && !os_load("place", NULL, 0));
+    assert(s3_app_open(S3_APP_QR, 0) && !press(S3_KEY_ESC));
+    s3_app_close();
     return 0;
 }

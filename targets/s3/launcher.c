@@ -1,8 +1,10 @@
 #include "launcher.h"
 #include "desktop.h"
+#include "preferences.h"
 #include "gfx/assets.h"
 #include "gfx/color.h"
-#include "gfx/shape.h"
+#include "../../components/ui/src/tiles.h"
+#include "../../components/ui/src/battery.h"
 #include <string.h>
 
 /* apps/qr/icon.svg in the same format as the system icons. */
@@ -23,56 +25,58 @@ static const uint8_t qr_data[] = {
     229, 192, 229, 229, 192, 229, 0,
 };
 static const gfx_icon_t qr_icon = {qr_data};
+#ifdef S3_BOOT_APPS
+#include "home.h"
+#include "app_icons.h"
+#endif
 static const struct {
-    const char *name;
+    text_t name;
     const gfx_icon_t *icon;
 } apps[] = {
-    [COUNTDOWN] = {"Timer", &gfx_icon_clock},
-    [STOPWATCH] = {"Stopwatch", &gfx_icon_timer},
-    [QR] = {"QR Codes", &qr_icon},
-    [SYSTEM] = {"System", &gfx_icon_settings},
-    [NOTES] = {"Notes", &gfx_icon_notes},
+    [COUNTDOWN] = {TEXT_TIMER, &gfx_icon_clock},
+    [STOPWATCH] = {TEXT_STOPWATCH, &gfx_icon_timer},
+    [QR] = {TEXT_QR_CODES, &qr_icon},
+    [SYSTEM] = {TEXT_SYSTEM, &gfx_icon_settings},
+    [PAD] = {TEXT_PAD, &gfx_icon_notes},
+#ifdef S3_BOOT_APPS
+#define S3_PACKAGE(id, key) [key] = {TEXT_##key, &id##_icon},
+#include "boot/catalog/apps.inc"
+#undef S3_PACKAGE
+#endif
 };
 
-/* Same geometry and grey levels as components/ui/src/launcher.c.
- * Only the first three intervals can reach the glass. */
-enum { ONE = 65536 };
-
-static gfx_fx_t along(const uint8_t *values, int distance)
+#ifdef S3_BOOT_APPS
+void s3_home_app(int index, const char *language, shell_app_t *out)
 {
-    int i = distance / ONE;
-    int part = distance % ONE;
-    return GFX_FX(values[i]) + (((values[i + 1] - values[i]) * part) >> 8);
+    static const char ids[VIEW_END][LIVE_ID] = {
+        [COUNTDOWN] = "timer", [STOPWATCH] = "stopwatch", [QR] = "qr",
+        [SYSTEM] = "system", [PAD] = "pad",
+#define S3_PACKAGE(name, key) [key] = #name,
+#include "boot/catalog/apps.inc"
+#undef S3_PACKAGE
+    };
+    int i = COUNTDOWN + index;
+    *out = (shell_app_t){
+        .id = ids[i],
+        .name = s3_text_in(language, apps[i].name),
+        .english = s3_text_in("en", apps[i].name),
+        .icon = apps[i].icon->data,
+        .group = i == SNAKE || i == FISHING ? SHELL_GAMES : 0,
+    };
 }
 
-static void tile(gfx_surface_t *s, int app, int position)
+const uint8_t *s3_home_cover(int index, uint8_t *room)
 {
-    static const uint8_t sizes[] = {72, 50, 38, 34};
-    static const uint8_t offsets[] = {0, 69, 121, 165};
-    int distance = position < 0 ? -position : position;
-    if (distance >= 3 * ONE)
-        return;
-    gfx_fx_t size = along(sizes, distance);
-    gfx_fx_t dx = along(offsets, distance);
-    gfx_fx_t x = GFX_FX(120) + (position < 0 ? -dx : dx);
-    gfx_fx_t y = GFX_FX(62);
-    if (x + size / 2 <= 0 || x - size / 2 >= GFX_FX(GFX_W))
-        return;
-    int fade = distance < ONE ? distance : ONE;
-    int card = 2 + (13 * (ONE - fade) + ONE / 2) / ONE;
-    int icon = (11 * fade + ONE / 2) / ONE;
-    gfx_round_t box = {x - size / 2, y - size / 2, size, size, size * 6 / 25};
-    gfx_round(s, &box, (gfx_ink_t){card, 255});
-    gfx_icon(s, apps[app].icon, x, y, size * 29 / 50, (gfx_ink_t){icon, 255});
-
-    int alpha = 255 * (ONE - distance * 11 / 5) / ONE;
-    if (alpha > 5) {
-        gfx_style_t style = {&gfx_font_inter_17_600, GFX_CENTER, 0, {15, alpha}};
-        gfx_text(s, 120, 120, apps[app].name, strlen(apps[app].name), &style);
-    }
+    (void)room;
+    _Static_assert(sizeof snake_cover == SHELL_COVER_BYTES &&
+                   sizeof fishing_cover == SHELL_COVER_BYTES, "packed game covers");
+    int i = COUNTDOWN + index;
+    return i == SNAKE ? snake_cover : i == FISHING ? fishing_cover : NULL;
 }
+#endif
 
-void s3_launcher(gfx_surface_t *surface, unsigned selection, int offset)
+void s3_launcher(gfx_surface_t *surface, unsigned selection, int offset, const char *storage,
+                 int battery)
 {
     /* Borrow the start of the frame for the shell's packed 4-bit layer.
      * Expand backwards so unread pixel pairs are never overwritten. */
@@ -82,12 +86,25 @@ void s3_launcher(gfx_surface_t *surface, unsigned selection, int offset)
     gfx_style_t status = {&gfx_font_inter_12_600, GFX_LEFT, 0, {11, 255}};
     gfx_text(&layer, 12, 17, "SumiOS", 6, &status);
     status.align = GFX_RIGHT;
-    gfx_text(&layer, 228, 17, "RAM", 3, &status);
-    enum { COUNT = NOTES - COUNTDOWN + 1 };
-    for (int i = -3; i <= 3; ++i) {
-        int app = COUNTDOWN + ((int)selection - COUNTDOWN + i + COUNT) % COUNT;
-        tile(&layer, app, i * ONE + offset * ONE / S3_TILE_STEP);
+    int right = 228;
+#if defined(S3_FLASH_STORE) || defined(HOST)
+    if (battery >= 0) {
+        ui_battery(&layer, battery, UI_STATUS, UI_OUTLINE, UI_BACKGROUND);
+        right = 201;
     }
+#else
+    (void)battery;
+#endif
+    gfx_text(&layer, right, 17, storage, strlen(storage), &status);
+    enum { COUNT = VIEW_END - COUNTDOWN };
+    int position = ((int)selection - COUNTDOWN + COUNT) * UI_ONE -
+                   offset * UI_ONE / S3_TILE_STEP;
+    ui_launcher_t row = {.frac = position % UI_ONE};
+    for (int i = 0; i < UI_LAUNCHER_TILES; ++i) {
+        int app = COUNTDOWN + (position / UI_ONE + i - 3) % COUNT;
+        row.tiles[i] = (ui_app_t){s3_text(apps[app].name), apps[app].icon};
+    }
+    ui_launcher_tiles(&layer, &row, NULL, NULL);
     uint16_t grey[16];
     for (unsigned i = 0; i < 16; ++i)
         grey[i] = gfx_grey(i);

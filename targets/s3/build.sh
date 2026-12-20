@@ -1,25 +1,71 @@
 #!/bin/sh
 set -eu
+if [ "$#" -gt 1 ] || { [ "$#" -eq 1 ] && [ "$1" != --apps ]; }; then
+    echo "Usage: sh targets/s3/build.sh [--apps]" >&2
+    exit 2
+fi
 cd "$(dirname "$0")"
 . ./sources.sh
 mkdir -p "$out"
-python ../../tools/text/make.py ../../apps/qr/text "$out/qr"
-cc $common labels.c "$gfx/assets/font_inter_17_600.c" "$gfx/assets/latin.c" -o "$out/labels"
+"$python" -B ../../tools/text/make.py ../../apps/qr/text "$out/qr"
+"$python" -B ../../tools/text/make.py text "$out/text"
+"$python" -B dictionaries.py "$out/compact/text"
+cc $common labels.c "$out/text/text.c" "$gfx/assets/font_inter_17_600.c" "$gfx/assets/latin.c" -o "$out/labels"
 "$out/labels" > "$out/labels.c"
 cc $common -DHOST $render -o "$out/preview"
-"$out/preview" > "$out/frames.rgb565"
-python check.py
-cc $common -I../../apps/qr -ffreestanding -fno-builtin app_test.c memory.c ${render#desktop.c } -o "$out/app_test"
+"$out/preview" "$out/flash.rgb565" "$out/rescue.rgb565" "$out/flash-pl.rgb565" \
+    "$out/settings-pl.rgb565" > "$out/frames.rgb565"
+"$python" -B check.py
+cc $common -I../../apps/qr -ffreestanding -fno-builtin app_test.c memory.c ${render#desktop.c tour.c } -o "$out/app_test"
 "$out/app_test"
 for mode in ram demo; do
     demo=0
     if [ "$mode" = demo ]; then demo=1; fi
-    $cc $common -DDEMO="$demo" -ffreestanding -fno-tree-loop-distribute-patterns -mlongcalls \
-        -mtext-section-literals -nostdlib -T ram.ld -Wl,--gc-sections,-Map="$out/$mode.map" \
-        start.S runtime.c keys.c panel.c memory.c \
-        $render "$gfx/src/fill_s3.S" -lgcc -o "$out/$mode.elf"
-    xtensa-esp32s3-elf-size "$out/$mode.elf"
+    program "$out/$mode" -DDEMO="$demo" runtime.c scheduler.c idle.S keys.c $keymap bus.c panel.c memory.c $awake $render "$gfx/src/fill_s3.S"
     xtensa-esp32s3-elf-nm -n "$out/$mode.elf" | grep -E ' (_start|bss_start|bss_end|stack_top)$'
-    python -m esptool --chip esp32s3 elf2image -o "$out/$mode.bin" "$out/$mode.elf"
 done
-python -B tests/test_run.py
+"$python" -B tests/test_image.py
+"$python" -B tests/test_rom.py
+"$python" -B tests/test_run.py
+
+# Interactive Cardputer build. No installer or device I/O.
+dir="$out/cardputer"
+if [ "$#" -eq 1 ]; then
+    "$python" -B ../../tools/apps/build.py --out "$out/boot/apps"
+    "$python" -BS tests/transfer_vectors.py "$out/boot/apps/level.app" > "$out/transfer_vectors.h"
+    "$python" -B boot/catalog/bind.py --icons "$out/boot/apps" > "$out/app_icons.h"
+    "$python" -B ../../tools/text/make.py ../../components/shell/text "$out/shell"
+    sanitize="-fsanitize=address,undefined -fno-sanitize-recover=undefined"
+    shell_objects host cc $sanitize
+    shell_objects board "$cc" $freestanding -Dsnprintf=s3_snprintf
+    # Compile each app with its own dictionary. Do not pick up tests or stale objects.
+    native=$("$python" -B boot/catalog/bind.py --host)
+    objects=
+    for id in $native; do
+        pkg="$out/boot/apps/$id"
+        "$python" -B boot/catalog/bind.py --host-header "$pkg" > "$pkg/host.h"
+        for src in "../../apps/$id"/*.c "$pkg/text.c"; do
+            if [ "${src##*/}" = test.c ]; then continue; fi
+            obj="$pkg/host-${src##*/}.o"
+            cc $sanitize -I"$pkg" $common -include "$pkg/host.h" -c "$src" -o "$obj"
+            objects="$objects $obj"
+        done
+    done
+    cc $sanitize $common -I../../components/update/include -I../../components/system/src \
+        -DHOST -DS3_BOOT_APPS -DS3_CARD -DS3_I2S_TEST -I$board $offline $player boot/loader/sha256.c \
+        i2s.c speaker.c -DS3_IR_MODEL ir.c $desktop $qr_sources $numbers $package_fonts \
+        effects.c $calendar $files $test_files "$out"/shell/host/s3shell-*.o $objects -lm -o "$out/preview-apps"
+    "$out/preview-apps" "$out/flash-apps.rgb565" "$out/system-apps.rgb565" \
+        "$out/card.rgb565" "$out/card-pl.rgb565" "$out/check-pl.rgb565" "$out/battery.rgb565" \
+        "$out/record-pl.rgb565" "$out/voice-pl.rgb565" "$out/player-pl.rgb565" \
+        "$out/transfer-pl.rgb565" "$out/ram-only.rgb565" "$out/install-pl.rgb565" \
+        "$out/installing-pl.rgb565" > "$out/frames-apps.rgb565"
+    "$python" -B check.py --card
+    interactive_objects
+    dir="$dir/with-apps"
+fi
+rescue_boot
+board_boot "$dir" "${1:-}" keys.c $keymap
+if [ "$#" -eq 1 ]; then
+    "$python" -B boot/catalog/bind.py --reserve "$out/boot/apps" "$dir/apps.bin"
+fi

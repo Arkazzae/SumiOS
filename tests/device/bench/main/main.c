@@ -1,12 +1,7 @@
 /* Times the drawing code on the device. Every case runs once to fill the cache, then five more
- * times, and the fastest of the five is printed in processor cycles at 240 MHz. run.py reads the
- * lines that start with "bench:". */
-#include <stdio.h>
+ * times. Both startup adapters report the fastest of the five in CPU cycles. */
+#include "bench.h"
 #include <string.h>
-
-#include "esp_cpu.h"
-#include "freertos/FreeRTOS.h"
-#include "freertos/task.h"
 
 #include "dim.h"
 #include "gfx/color.h"
@@ -29,7 +24,7 @@ void gfx_dim_c(uint16_t *pixels, unsigned groups, unsigned keep);
 void gfx_transpose_c(const uint16_t *rows, int n, uint16_t *columns);
 void gfx_white_c(const uint8_t *layer, int x, int n, uint16_t *columns);
 
-enum { RUNS = 5, STACK = 12 * 1024 };
+enum { RUNS = 5 };
 
 static _Alignas(16) uint16_t app[GFX_W * GFX_ROWS];
 static _Alignas(16) uint16_t out[GFX_STREAM_COLUMNS * GFX_ROWS];
@@ -41,12 +36,11 @@ static gfx_surface_t layer, colour;
 
 static const char line28[] = "Sphinx of black quartz, judg";
 
-static void report(const char *name, uint32_t cycles, int count, const char *unit)
+static inline uint32_t cycles(void)
 {
-    printf("bench: %-34s %8lu cycles %7.2f ms", name, (unsigned long)cycles, cycles / 240e3);
-    if (count)
-        printf(" %8.1f per %s", (double)cycles / count, unit);
-    printf("\n");
+    uint32_t tick;
+    __asm__ volatile ("rsr.ccount %0" : "=a"(tick) :: "memory");
+    return tick;
 }
 
 /* `setup` runs before every run and is not timed. */
@@ -57,14 +51,13 @@ static void measure(const char *name, void (*setup)(void), void (*run)(void), in
     for (int i = 0; i <= RUNS; i++) {
         if (setup)
             setup();
-        uint32_t t = esp_cpu_get_cycle_count();
+        uint32_t t = cycles();
         run();
-        t = esp_cpu_get_cycle_count() - t;
+        t = cycles() - t;
         if (i && t < best)
             best = t;
     }
-    report(name, best, count, unit);
-    vTaskDelay(1);
+    bench_report(name, best, count, unit);
 }
 
 static void clear_layer(void)
@@ -336,7 +329,7 @@ static void dimming(void)
             bad += memcmp(out, twin, sizeof out) != 0;
         }
     }
-    printf("bench: %-34s %s\n", "dim, assembly against C", bad ? "FAIL" : "same");
+    bench_check("dim, assembly against C", bad);
 }
 
 static void transposes(void)
@@ -351,7 +344,7 @@ static void transposes(void)
             bad += memcmp(out, twin, sizeof out) != 0;
         }
     }
-    printf("bench: %-34s %s\n", "transpose, assembly against C", bad ? "FAIL" : "same");
+    bench_check("transpose, assembly against C", bad);
 }
 
 /* The white layer as it is now over every place of the app, then over black. */
@@ -394,12 +387,11 @@ static void whites(void)
         }
         bad += white_places();
     }
-    printf("bench: %-34s %s\n", "white over colour, assembly against C", bad ? "FAIL" : "same");
+    bench_check("white over colour, assembly against C", bad);
 }
 
-static void bench(void *unused)
+void bench(void)
 {
-    (void)unused;
     card_picture();
     layers();
     dimming();
@@ -469,14 +461,4 @@ static void bench(void *unused)
             .status = bar, .time = "14:05", .card = &timer, .next = &timer, .live = UI_ONE},
         &layers, &scene);
     measure("stream: home, two cards", NULL, frame, PIXELS, "px");
-
-    printf("bench: done\n");
-    vTaskDelete(NULL);
-}
-
-void app_main(void)
-{
-    /* A program that fails at once would leave no time to replace it. */
-    vTaskDelay(pdMS_TO_TICKS(2000));
-    xTaskCreatePinnedToCore(bench, "bench", STACK, NULL, 5, NULL, 1);
 }

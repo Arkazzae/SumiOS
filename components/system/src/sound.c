@@ -138,19 +138,6 @@ static void refill(sound_music_t *m)
     m->have += (uint16_t)player_ring_read(&m->ring, m->input + m->have, SOUND_INPUT - m->have);
 }
 
-static uint32_t length_of(const mp3_t *mp3, uint32_t size)
-{
-    const mp3_info_t *i = &mp3->info;
-    if (i->frames) {
-        int64_t samples = (int64_t)i->frames * (mp3->rate >= 32000 ? 1152 : 576);
-        samples -= i->delay + i->padding;
-        return samples > 0 ? (uint32_t)(samples / mp3->rate) : 0;
-    }
-    if (size <= mp3->audio || !mp3->kbps)
-        return 0;
-    return (uint32_t)((uint64_t)(size - mp3->audio) * 8 / (mp3->kbps * 1000u));
-}
-
 static void count(uint32_t cycles)
 {
     s.stats.frames++;
@@ -183,7 +170,7 @@ static int decode(sound_music_t *m)
         if (n > 0) {
             count(t);
             if (!m->rate.rate)
-                atomic_store(&m->length, length_of(&m->mp3, m->size));
+                atomic_store(&m->length, mp3_duration(&m->mp3, m->size));
             if (m->rate.rate != m->mp3.rate)
                 player_rate_start(&m->rate, m->mp3.rate);
             m->frames = (uint16_t)n;

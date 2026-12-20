@@ -2,8 +2,8 @@
  * OS_APP_CODE, the same bytes in both views. tools/apps/build.py defines the symbols from
  * package.h, and `start`, the room it leaves for the header and the icon.
  *
- * Load addresses are those of the data view, so `objcopy -O binary` gives the file from `start`
- * on. */
+ * The packer checks that .rodata and .text are consecutive in the data view
+ * and writes both sections from `start` on. */
 
 SECTIONS
 {

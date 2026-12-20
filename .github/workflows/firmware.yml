@@ -10,6 +10,8 @@ permissions:
   contents: read
 
 jobs:
+  apps:
+    uses: ./.github/workflows/native.yml
   build:
     runs-on: ubuntu-latest
     # ESP-IDF 6.1.1, pinned to the exact image so that a build can be repeated.
@@ -30,32 +32,51 @@ jobs:
           . "$IDF_PATH/export.sh" > /dev/null
           idf.py size | tee size.txt
           { echo '```'; cat size.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
-      - name: Apps
-        run: |
-          . "$IDF_PATH/export.sh" > /dev/null
-          python tools/apps/build.py
-      - name: Verify the public update signature
-        run: |
-          . "$IDF_PATH/export.sh" > /dev/null
-          python -B tools/release/test_sign.py
       - name: The same sources give the same files
         run: |
           . "$IDF_PATH/export.sh" > /dev/null
           idf.py -B /tmp/again build > again.log 2>&1 || { cat again.log; exit 1; }
-          python tools/apps/build.py --out /tmp/again/apps > /dev/null
-          for f in bootloader/bootloader.bin partition_table/partition-table.bin sumios.bin apps/apps.bin; do
+          for f in bootloader/bootloader.bin partition_table/partition-table.bin sumios.bin; do
             cmp "build/$f" "/tmp/again/$f"
           done
-      - name: Apps from the store
+      - name: Export firmware hashes and component notices
+        run: python3 -BS tools/release/prepare.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: firmware-inputs
+          path: |
+            build/firmware.json
+            build/bootloader/bootloader.bin
+            build/partition_table/partition-table.bin
+            build/ota_data_initial.bin
+            build/sumios.bin
+            build/sumios.elf
+          if-no-files-found: error
+          retention-days: 1
+  package:
+    needs: [build, apps]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: firmware-inputs
+          path: build
+      - uses: actions/download-artifact@v4
+        with:
+          name: apps
+          path: build/apps
+      - name: Verify the public update signature
         run: |
-          . "$IDF_PATH/export.sh" > /dev/null
-          python tools/apps/publish.py --image ${TAG:+--tag}
-        env:
-          TAG: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
+          make build/host/check_update
+          build/host/check_update updates/test.json updates/test.json.sig
+          python3 -m venv "$RUNNER_TEMP/py"
+          "$RUNNER_TEMP/py/bin/pip" install --quiet cryptography==48.0.1
+          "$RUNNER_TEMP/py/bin/python" -B tools/release/test_sign.py
       - name: Files of a release
         run: |
-          . "$IDF_PATH/export.sh" > /dev/null
-          python tools/release/pack.py ${TAG:+--tag "$TAG"}
+          python3 -BS tools/release/pack.py --prepared ${TAG:+--tag "$TAG"}
+          (cd build/release && sha256sum -c SHA256SUMS)
         env:
           TAG: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
       - uses: actions/upload-artifact@v4

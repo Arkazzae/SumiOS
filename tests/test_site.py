@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""Tests of tools/site/build.py on an invented release and invented npm packages, so they need
-neither the network nor npm."""
+"""Offline tests of the installer with a synthetic full S3 image."""
 
 import hashlib
 import json
+import struct
 import subprocess
 import sys
 import tempfile
@@ -14,21 +14,15 @@ ROOT = Path(__file__).resolve().parents[1]
 BUILD = ROOT / "tools" / "site" / "build.py"
 VERSION = "0.1.0-alpha.9"
 FULL = f"sumios-{VERSION}-full.bin"
-PINNED = json.loads((ROOT / "site" / "package.json").read_text())["dependencies"]["esptool-js"]
-ZLIB = "// (C) 1995-2013 Jean-loup Gailly and Mark Adler\n//\n// 2. Altered source versions\n"
+sys.path.insert(0, str(ROOT / "tools"))
+from flash_layout import compose, partitions
 
 
 def image():
-    data = bytearray(b"\xff" * 0x800000)
-    data[:16] = bytes(range(16))
-    return bytes(data)
-
-
-def package(modules, name, version, licence):
-    folder = modules / name
-    folder.mkdir(parents=True)
-    (folder / "package.json").write_text(json.dumps({"version": version, "license": licence}))
-    (folder / "LICENSE").write_text(f"the licence of {name}\n")
+    rom = bytes.fromhex("e901023fa0883c40ee000000090000000063000000000001")
+    rom += struct.pack("<II", 0x403cb700, 4) + bytes([1, 2, 3, 4]) + bytes(11) + bytes([0xeb])
+    rom += hashlib.sha256(rom).digest()
+    return compose(partitions(), rom, {"system_a": rom}, table=True)
 
 
 class Build(unittest.TestCase):
@@ -41,13 +35,6 @@ class Build(unittest.TestCase):
         (self.release / FULL).write_bytes(self.data)
         self.digest = hashlib.sha256(self.data).hexdigest()
         self.sums(self.digest)
-        self.modules = self.top / "modules"
-        package(self.modules, "esptool-js", PINNED, "Apache-2.0")
-        (self.modules / "esptool-js" / "bundle.js").write_text("export const ESPLoader = 1\n")
-        package(self.modules, "pako", "2.2.0", "(MIT AND Zlib)")
-        (self.modules / "pako/lib/zlib").mkdir(parents=True)
-        (self.modules / "pako/lib/zlib/deflate.js").write_text("'use strict';\n\n" + ZLIB)
-        package(self.modules, "atob-lite", "2.0.0", "MIT")
         self.out = self.top / "site"
 
     def tearDown(self):
@@ -59,7 +46,7 @@ class Build(unittest.TestCase):
 
     def build(self):
         return subprocess.run([sys.executable, "-B", str(BUILD), "--release", str(self.release),
-                               "--modules", str(self.modules), "--out", str(self.out)],
+                               "--out", str(self.out)],
                               capture_output=True, text=True)
 
     def refused(self, words):
@@ -74,16 +61,14 @@ class Build(unittest.TestCase):
         names = {str(p.relative_to(self.out)) for p in self.out.rglob("*") if p.is_file()}
         self.assertEqual(names, {"index.html", "style.css", "install.js", "page.js", "texts.js",
                                  "md5.js", "wordmark-black.svg", "wordmark-white.svg",
-                                 "screen.png", "vendor/esptool-js.js", "licences.txt",
+                                 "screen.png", "rom.js", "licences.txt",
                                  "release.json", FULL})
         self.assertEqual((self.out / FULL).read_bytes(), self.data)
         self.assertEqual(json.loads((self.out / "release.json").read_text()),
                          {"version": VERSION, "file": FULL, "size": len(self.data),
                           "sha256": self.digest, "repository": "Arkazzae/SumiOS"})
-        licences = (self.out / "licences.txt").read_text()
-        for words in ("MIT License", "the licence of esptool-js", "the licence of pako",
-                      "the licence of atob-lite", "Jean-loup Gailly"):
-            self.assertIn(words, licences)
+        self.assertEqual((self.out / "licences.txt").read_bytes(), (ROOT / "LICENSE").read_bytes())
+        self.assertEqual((self.out / "rom.js").read_bytes(), (ROOT / "site/rom.js").read_bytes())
 
     def test_mismatch(self):
         self.sums("1" * 64)
@@ -102,19 +87,23 @@ class Build(unittest.TestCase):
         self.sums(hashlib.sha256(self.data[:-4096]).hexdigest())
         self.refused("the flash")
 
-    def test_licence_not_taken(self):
-        (self.modules / "atob-lite/package.json").write_text(json.dumps(
-            {"version": "2.0.0", "license": "GPL-3.0"}))
-        self.refused("which this page does not take")
+    def changed(self, at):
+        bad = bytearray(self.data)
+        bad[at] ^= 1
+        (self.release / FULL).write_bytes(bad)
+        self.sums(hashlib.sha256(bad).hexdigest())
 
-    def test_other_esptool(self):
-        (self.modules / "esptool-js/package.json").write_text(json.dumps(
-            {"version": "0.0.1", "license": "Apache-2.0"}))
-        self.refused("run `npm ci`")
+    def test_other_layout(self):
+        self.changed(0x8004)
+        self.refused("partition table")
 
-    def test_no_modules(self):
-        self.modules = self.top / "nothing"
-        self.refused("run `npm ci`")
+    def test_bad_loader_digest(self):
+        self.changed(79)
+        self.refused("Bad S3 image trailer")
+
+    def test_bad_firmware_checksum(self):
+        self.changed(0x20000 + 32)
+        self.refused("Bad S3 image trailer")
 
 
 if __name__ == "__main__":

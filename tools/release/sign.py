@@ -11,7 +11,7 @@ read: test.json always, stable.json for a version without a suffix, each with a 
 believes a list only until it expires, 180 days after signing unless --days says otherwise, so
 that nobody can serve it an old one for ever. --renew signs the lists in updates/ again with a new
 time and changes nothing else. It checks each signature with the public key in the source before
-it writes anything. Needs the Python package `cryptography`, which the ESP-IDF environment has.
+it writes anything. Needs the Python package `cryptography`.
 GitHub signs releases and renews the lists itself, see docs/releasing.md.
 """
 
@@ -34,23 +34,12 @@ from cryptography.hazmat.primitives.asymmetric.utils import (decode_dss_signatur
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from pack import BOARD, NOTE_MAX, NOTES, ROOT, TEXT_MAX  # noqa: E402
+from public_keys import SOURCE, source_keys  # noqa: E402
 
-SOURCE = ROOT / "components" / "system" / "src" / "update.c"
 CHANNELS = ROOT / "updates"
 FORMAT = 1
 MAGIC = b"SUMIOSUP"
 VERSION = r"\d{1,5}\.\d{1,5}\.\d{1,5}(-(alpha|beta|rc)\.\d{1,5})?"
-
-
-def source_keys():
-    """The public keys in the source by their number, None where there is none yet."""
-    table = re.search(r"KEYS\[\]\[65\] = \{(.*?)^(#|\};)", SOURCE.read_text(), re.S | re.M)
-    rows = re.findall(r"\{([^{}]*)\}", re.sub(r"/\*.*?\*/", "", table[1], flags=re.S))
-    keys = []
-    for row in rows:
-        point = bytes(int(x, 0) for x in row.replace(",", " ").split())
-        keys.append(point if len(point) == 65 and point[0] == 4 else None)
-    return keys
 
 
 def expiring(text, days):

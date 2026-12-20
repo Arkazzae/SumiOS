@@ -11,6 +11,7 @@
 
 #include "sumios/app.h"
 #include "sumios/chat.h"
+#include "sumios/devices.h"
 #include "sumios/files.h"
 #include "sumios/play.h"
 #include "sumios/system.h"

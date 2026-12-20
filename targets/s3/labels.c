@@ -3,20 +3,32 @@
 #include <stdio.h>
 #include "gfx/assets.h"
 #include "gfx/font.h"
+#include "text/text.h"
 
 int main(void)
 {
     const gfx_font_t *f = &gfx_font_inter_17_600;
-    static const char labels[] = "Timer Stopwatch QR Codes System Notes";
+    static const text_t names[] = {TEXT_TIMER, TEXT_STOPWATCH, TEXT_QR_CODES, TEXT_SYSTEM,
+                                   TEXT_PAD};
+    unsigned char labels[128] = {0};
+    for (unsigned i = 0; i < TEXT_LANGUAGES; ++i)
+        for (unsigned j = 0; j < sizeof names / sizeof *names; ++j) {
+            const char *name = text_in(text_codes[i], names[j]);
+            while (*name) {
+                unsigned c = (unsigned char)*name++;
+                if (c < 32 || c > 126) {
+                    fprintf(stderr, "Unsupported launcher label in %s\n", text_codes[i]);
+                    return 1;
+                }
+                labels[c] = 1;
+            }
+        }
     unsigned offset[128] = {0}, size = 0;
     puts("/* Inter 4.001, SIL OFL 1.1. See LICENSES/Inter-OFL.txt. */");
     puts("#include \"gfx/assets.h\"\n#include \"gfx/font.h\"");
     puts("static const uint8_t data[] = {");
-    for (unsigned i = 0; labels[i]; ++i) {
-        unsigned c = (unsigned char)labels[i];
-        if (c < 32 || c > 126)
-            return 1;
-        if (offset[c])
+    for (unsigned c = 32; c <= 126; ++c) {
+        if (!labels[c])
             continue;
         offset[c] = size + 1;
         const gfx_glyph_t *g = &f->glyphs[c - 32];

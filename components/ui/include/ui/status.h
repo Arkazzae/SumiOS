@@ -7,7 +7,7 @@
 typedef struct {
     const char *left; /* The time or the date, or NULL. */
     uint8_t wifi;     /* 0 for no icon, 1 to 3 bars. */
-    uint8_t battery;  /* Percent. */
+    uint8_t battery;  /* Percent, UINT8_MAX until the first reading. */
 } ui_status_t;
 
 void ui_status(gfx_surface_t *s, const ui_status_t *status);

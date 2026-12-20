@@ -121,6 +121,9 @@ typedef struct {
 
 void update_write_start(update_writer_t *w, const update_io_t *io, const update_description_t *d);
 
+/* Also used by a read-only check before a file is offered for installation. */
+bool update_image_header(const uint8_t head[UPDATE_HEAD], const update_description_t *description);
+
 /* UPDATE_OK, or why the image cannot be the one described: more bytes than its size, not an image
  * of this system, another version inside, or flash that failed. */
 update_error_t update_write(update_writer_t *w, const void *data, size_t size);

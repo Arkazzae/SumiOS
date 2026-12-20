@@ -1,11 +1,26 @@
 #include "desktop.h"
 #include "keys.h"
+#ifdef S3_CARD
+#include "voice.h"
+#include "playback.h"
+#include "transfer.h"
+#include "card/files.h"
+#endif
 #include "app.h"
+#ifdef S3_BOOT_APPS
+#include "civil.h"
+#include "home.h"
+#include "shell/cities.h"
+#endif
+#include <string.h>
 #include "gfx/assets.h"
+#include "gfx/shape.h"
 #include "launcher.h"
 #include "tools.h"
+#include "store.h"
+#include "preferences.h"
 
-_Alignas(16) uint16_t pixels[GFX_W * GFX_H];
+_Alignas(16) uint16_t pixels[GFX_W * BUFFER_ROWS];
 static gfx_surface_t screen;
 #define SMALL (&gfx_font_inter_12_600)
 #define BODY (&gfx_font_inter_15_600)
@@ -32,55 +47,678 @@ static void row(int y, const char *name, const char *value)
     label(230, y, value, BODY, GFX_RIGHT, WHITE);
 }
 
-void render(const desktop_t *d, int offset)
+static void axis(int y, const char *name, int v)
 {
-    gfx_surface_init(&screen, pixels, GFX_W, GFX_H, GFX_RGB565);
-    if (d->view == QR) {
-        s3_qr_draw(&screen);
+    char text[10] = "       mg";
+    unsigned n = v < 0 ? -v : v;
+    int i = 6;
+    do {
+        text[--i] = '0' + n % 10;
+        n /= 10;
+    } while (n);
+    if (v < 0)
+        text[--i] = '-';
+    row(y, name, text + i);
+}
+
+static void settings(const desktop_t *d)
+{
+    const s3_preferences_t *p = s3_preferences();
+    label(10, 19, s3_text(TEXT_SETTINGS), BODY, GFX_LEFT, WHITE);
+    label(230, 18, s3_text(TEXT_BACK), SMALL, GFX_RIGHT, DIM);
+    char light[] = "10 / 10", volume[] = "10 / 10";
+    pair(volume, p->volume);
+    pair(light, p->brightness);
+    static const char *const times[] = {"30 s", "1 min", "2 min", "5 min"};
+    static const text_t names[] = {TEXT_LANGUAGE_TITLE, TEXT_BRIGHTNESS, TEXT_SCREEN_OFF, TEXT_VOLUME};
+    const char *values[] = {s3_text(TEXT_LANGUAGE), light + (p->brightness < 10),
+                            p->off < 4 ? times[p->off] : s3_text(TEXT_NEVER),
+                            volume + (p->volume < 10)};
+    for (unsigned i = 0; i < PREF_COUNT; ++i) {
+        int y = PREF_COUNT == 4 ? 40 + i * 21 : 47 + i * 26;
+        if (d->row == i)
+            gfx_rect(&screen, 4, y - 16, 232, 21, (gfx_ink_t){0x198b, 255});
+        row(y, s3_text(names[i]), values[i]);
+    }
+    label(10, 126, s3_text(d->unsaved || s3_storage() == S3_FAILED ? TEXT_UNSAVED : TEXT_CHANGE),
+          SMALL, GFX_LEFT, DIM);
+}
+
+#ifdef S3_BOOT_APPS
+static void time_fields(char *out, const os_time_t *time)
+{
+    pair(out, time->year / 100);
+    pair(out + 2, time->year);
+    pair(out + 5, time->month);
+    pair(out + 8, time->day);
+    pair(out + 11, time->hour);
+    pair(out + 14, time->minute);
+}
+
+static void time_view(const desktop_t *d)
+{
+    label(10, 19, s3_text(TEXT_SET_TIME), BODY, GFX_LEFT, WHITE);
+    label(230, 18, s3_text(TEXT_BACK), SMALL, GFX_RIGHT, DIM);
+    gfx_rect(&screen, 4, 29, 232, 28, (gfx_ink_t){0x198b, 255});
+    label(14, 48, "<", BODY, GFX_LEFT, WHITE);
+    label(226, 48, ">", BODY, GFX_RIGHT, WHITE);
+    label(120, 48, os_city_name(d->city), BODY, GFX_CENTER, WHITE);
+    char value[] = "YYYY-MM-DD HH:MM";
+    os_time_t local;
+    if (!d->digit_count && s3_wall_local(d->city, &local))
+        time_fields(value, &local);
+    else {
+        static const uint8_t positions[] = {0, 1, 2, 3, 5, 6, 8, 9, 11, 12, 14, 15};
+        for (unsigned i = 0; i < d->digit_count; ++i)
+            value[positions[i]] = d->digits[i];
+    }
+    label(120, 84, value, &gfx_font_mono_13, GFX_CENTER, WHITE);
+    label(120, 119, s3_text(d->time_error ? TEXT_BAD_TIME : TEXT_APPLY_TIME),
+          SMALL, GFX_CENTER, d->time_error ? 0xfbaa : DIM);
+}
+
+static bool time_key(desktop_t *d, int key)
+{
+    d->time_error = false;
+    if (key == S3_KEY_ESC || key == GO_HOME) {
+        d->setting_time = false;
+        if (key == GO_HOME)
+            d->view = HOME;
+    } else if (key == S3_KEY_LEFT || key == S3_KEY_RIGHT) {
+        d->city = (d->city + CITY_COUNT + (key == S3_KEY_LEFT ? -1 : 1)) % CITY_COUNT;
+    } else if (key == S3_KEY_ENTER) {
+        d->time_error = !s3_wall_set(d->city, d->digits, d->digit_count);
+        d->setting_time = d->time_error;
+    } else if (key == S3_KEY_BACKSPACE && d->digit_count) {
+        --d->digit_count;
+    } else if (key >= '0' && key <= '9' && d->digit_count < sizeof d->digits) {
+        d->digits[d->digit_count++] = key;
+    } else {
+        return false;
+    }
+    return true;
+}
+
+/* Show an unacknowledged alarm first, then the earliest deadline. */
+static void status_time(desktop_t *d)
+{
+    const s3_notice_t *card = s3_notice();
+    if (card->active || card->expired) {
+        gfx_rect(&screen, 0, 0, 148, 23, (gfx_ink_t){0, 255});
+        gfx_style_t style = {SMALL, GFX_LEFT, 0, {card->colour, 255}};
+        const char *name = card->expired ? card->alert : card->title;
+        gfx_text_ellipsis(&screen, 12, 17, name, strlen(name), card->expired ? 127 : 68, &style);
+        if (card->active && card->end > d->now + INT64_C(359999000000)) {
+            gfx_style_t detail = {SMALL, GFX_RIGHT, 0, {WHITE, 255}};
+            gfx_text_ellipsis(&screen, 142, 17, card->line, strlen(card->line), 60, &detail);
+            if (card->end != INT64_MAX)
+                d->next_draw = card->end - INT64_C(359999000000);
+        } else if (card->active) {
+            unsigned left = card->end > d->now ? (card->end - d->now + 999999) / 1000000 : 0;
+            char remaining[] = "00:00:00";
+            pair(remaining, left / 3600);
+            pair(remaining + 3, left / 60 % 60);
+            pair(remaining + 6, left % 60);
+            label(142, 17, remaining + (left < 3600 ? 3 : 0), SMALL, GFX_RIGHT, WHITE);
+            d->next_draw = left ? card->end - (int64_t)(left - 1) * 1000000 : INT64_MAX;
+        }
+    } else {
+        os_time_t local;
+        if (os_time(&local)) {
+            char hhmm[] = "00:00";
+            pair(hhmm, local.hour);
+            pair(hhmm + 3, local.minute);
+            label(100, 17, hhmm, SMALL, GFX_CENTER, DIM);
+            d->next_draw = d->now + 1000000;
+        } else if (d->selection == SYSTEM) {
+            label(101, 17, s3_text(TEXT_OPEN_HOME), SMALL, GFX_CENTER, DIM);
+        }
+    }
+}
+
+unsigned s3_app_view(unsigned index)
+{
+    return index == S3_APP_QR ? QR : LEVEL + index - S3_APP_LEVEL;
+}
+_Static_assert(LAST_VIEW - LEVEL == S3_APP_COUNT - S3_APP_LEVEL - 1, "package views");
+#endif
+
+#ifdef S3_CARD
+static void music_view(void)
+{
+    const live_play_t *p = s3_play;
+    label(10, 19, "MP3", BODY, GFX_LEFT, WHITE);
+    label(230, 18, s3_text(p->count ? TEXT_CARD_MUSIC_BACK : TEXT_BACK), SMALL, GFX_RIGHT, DIM);
+    label(10, 126, s3_text(TEXT_CARD_TAB_MIC), SMALL, GFX_LEFT, DIM);
+    if (!p->count) {
+        bool reading = s3_play_scanning();
+        label(120, 71, s3_text(reading ? TEXT_CARD_READ : TEXT_CARD_NO_MUSIC), BODY, GFX_CENTER, WHITE);
+        if (!reading)
+            label(230, 126, s3_text(TEXT_CARD_RESCAN), SMALL, GFX_RIGHT, WHITE);
+        return;
+    }
+    char progress[] = "00/00    00:00";
+    pair(progress, p->track + 1);
+    pair(progress + 3, p->count);
+    pair(progress + 9, p->seconds / 60);
+    pair(progress + 12, p->seconds % 60);
+    label(10, 48, p->title, BODY, GFX_LEFT, WHITE);
+    label(10, 71, progress, SMALL, GFX_LEFT, DIM);
+    text_t status = p->state == OS_BROKEN ? TEXT_CARD_BROKEN : p->state == OS_PAUSED ?
+                    TEXT_PAUSED : p->state == OS_STARTING ? TEXT_CARD_READ :
+                    p->state == OS_PLAYING ? TEXT_CARD_PLAYING : TEXT_READY;
+    label(230, 71, s3_text(status), SMALL, GFX_RIGHT, 0x67d5);
+    label(120, 99, s3_text(TEXT_CARD_TRACKS), SMALL, GFX_CENTER, DIM);
+    label(230, 126, s3_text(p->state == OS_PLAYING || p->state == OS_STARTING ?
+                            TEXT_PAUSE : TEXT_CARD_PLAY), SMALL, GFX_RIGHT, WHITE);
+}
+
+static bool music_key(desktop_t *d, unsigned key)
+{
+    if (key == S3_KEY_ESC || key == GO_HOME) {
+        s3_play_cancel_scan();
+        d->music = false;
+        if (key == GO_HOME)
+            d->view = HOME;
+    } else if (key == S3_KEY_TAB) {
+        s3_play_stop();
+        d->music = false;
+        s3_voice_open();
+    } else if (key == ' ') {
+        s3_play_stop();
+    } else if (key == 'r' || key == 'R') {
+        s3_play_scan();
+    } else if (!s3_play->count) {
+        return false;
+    } else if (key == S3_KEY_ENTER) {
+        s3_play_pause(s3_play->state == OS_PLAYING || s3_play->state == OS_STARTING);
+    } else if (key == S3_KEY_LEFT || key == S3_KEY_RIGHT) {
+        s3_play_move(key == S3_KEY_RIGHT ? 1 : -1);
+    } else if (key == S3_KEY_UP || key == S3_KEY_DOWN) {
+        uint32_t t = s3_play->seconds;
+        s3_play_seek(key == S3_KEY_UP ? t + 10 : t > 10 ? t - 10 : 0);
+    } else {
+        return false;
+    }
+    return true;
+}
+
+static void voice_view(void)
+{
+    const voice_t *v = s3_voice();
+    static const text_t status[] = {
+        [VOICE_SCAN] = TEXT_CARD_READ, [VOICE_READY] = TEXT_CARD_LIMIT,
+        [VOICE_STARTING] = TEXT_CARD_WARMING, [VOICE_RECORDING] = TEXT_CARD_RECORDING,
+        [VOICE_PLAY] = TEXT_CARD_PLAYING, [VOICE_PAUSED] = TEXT_PAUSED,
+        [VOICE_CARD_ERROR] = TEXT_CARD_ERROR, [VOICE_AUDIO_ERROR] = TEXT_CARD_AUDIO_ERROR,
+        [VOICE_FORMAT_ERROR] = TEXT_CARD_BAD_WAV, [VOICE_FULL] = TEXT_FULL,
+        [VOICE_MUTED] = TEXT_CARD_MUTED,
+    };
+    bool play = v->state == VOICE_PLAY || v->state == VOICE_PAUSED;
+    bool mic = s3_voice_capture();
+    label(10, 19, s3_text(TEXT_CARD_VOICE), BODY, GFX_LEFT, WHITE);
+    label(230, 18, s3_text(mic ? TEXT_CARD_DISCARD : play ? TEXT_CARD_STOP : TEXT_BACK),
+          SMALL, GFX_RIGHT, DIM);
+    if (!mic && !play)
+        label(122, 18, "Tab  MP3", SMALL, GFX_CENTER, DIM);
+    if (mic || play) {
+        char time[] = "00:00";
+        pair(time, v->seconds / 60);
+        pair(time + 3, v->seconds % 60);
+        label(120, 71, time, &gfx_font_clock_44, GFX_CENTER, mic ? 0xfaca : 0x67d5);
+    } else {
+        const char *name = v->state == VOICE_READY && v->number ? v->path + 1 : "microSD";
+        label(120, 61, name, BODY, GFX_CENTER, WHITE);
+    }
+    label(120, 94, s3_text(status[v->state]), BODY, GFX_CENTER, DIM);
+    if (v->state == VOICE_READY) {
+        label(10, 125, s3_text(TEXT_CARD_RECORD), SMALL, GFX_LEFT, WHITE);
+        if (v->number)
+            label(230, 125, s3_text(TEXT_CARD_PLAY), SMALL, GFX_RIGHT, WHITE);
+    } else if (v->state != VOICE_STARTING && v->state != VOICE_SCAN) {
+        text_t action = v->state == VOICE_PLAY ? TEXT_PAUSE :
+                        v->state == VOICE_PAUSED ? TEXT_CARD_RESUME :
+                        mic ? TEXT_CARD_SAVE : TEXT_AGAIN;
+        label(120, 125, s3_text(action), SMALL, GFX_CENTER, WHITE);
+    }
+}
+
+static unsigned transfer_fit(const char *p)
+{
+    return gfx_text_fit(BODY, p, strlen(p), 0, 192);
+}
+
+static void transfer_view(const desktop_t *d)
+{
+    const s3_transfer_view_t *v = s3_transfer();
+    bool confirm = v->state == LINK_CONFIRM;
+    bool active = confirm || v->state == LINK_BUSY;
+    label(10, 19, "USB", BODY, GFX_LEFT, WHITE);
+    label(230, 18, s3_text(active ? TEXT_CARD_USB_CANCEL : TEXT_BACK), SMALL, GFX_RIGHT, DIM);
+    if (v->state == LINK_LISTEN || v->state == LINK_ERROR) {
+        static const text_t errors[] = {
+            TEXT_CARD_USB_WAIT, TEXT_CARD_USB_FRAME, TEXT_CARD_USB_DECLINED, TEXT_CARD_USB_TIMEOUT,
+            TEXT_CARD_USB_PATH, TEXT_CARD_USB_IO, TEXT_CARD_USB_EXISTS, TEXT_CARD_USB_HASH,
+            TEXT_CARD_CHANGED,
+        };
+        label(120, 73, s3_text(errors[v->error]), BODY, GFX_CENTER, v->error ? 0xfaca : WHITE);
+        return;
+    }
+    text_t op = v->op == LINK_APP ? TEXT_CARD_USB_APP :
+                v->op == LINK_GET ? TEXT_CARD_USB_GET : TEXT_CARD_USB_PUT;
+    label(109, 18, s3_text(op), SMALL, GFX_CENTER, WHITE);
+    const char *path = v->name + d->row;
+    unsigned n = transfer_fit(path);
+    gfx_style_t style = {BODY, GFX_CENTER, 0, {WHITE, 255}};
+    gfx_text(&screen, 120, 42, path, n, &style);
+    if (d->row)
+        label(12, 42, "<", BODY, GFX_LEFT, DIM);
+    if (path[n])
+        label(228, 42, ">", BODY, GFX_RIGHT, DIM);
+    if (!confirm || v->op != LINK_GET) {
+        char size[14];
+        char *p = size + sizeof size - 3;
+        memcpy(p, " B", 3);
+        uint32_t value = v->size;
+        do {
+            *--p = '0' + value % 10;
+            value /= 10;
+        } while (value);
+        label(120, 60, p, SMALL, GFX_CENTER, DIM);
+    }
+    if (confirm) {
+        label(120, 101, v->code, &gfx_font_clock_44, GFX_CENTER, 0x67d5);
+        label(120, 127, s3_text(TEXT_CARD_USB_ACCEPT), SMALL, GFX_CENTER, WHITE);
+    } else if (active) {
+        char percent[] = "000%";
+        pair(percent + 1, v->percent);
+        percent[0] += v->percent / 100;
+        label(120, 99, percent + (v->percent < 100) + (v->percent < 10), BODY, GFX_CENTER, DIM);
+    } else {
+        label(120, 99, s3_text(TEXT_CARD_USB_DONE), BODY, GFX_CENTER, 0x67d5);
+    }
+}
+
+static bool transfer_key(desktop_t *d, int key)
+{
+    const s3_transfer_view_t *v = s3_transfer();
+    if (key == GO_HOME) {
+        s3_transfer_close();
+        d->card = CARD_CLOSED;
+        d->view = HOME;
+    } else if (key == S3_KEY_ESC) {
+        if (v->state == LINK_CONFIRM || v->state == LINK_BUSY)
+            s3_transfer_cancel();
+        else
+            s3_transfer_close();
+    } else if (key == S3_KEY_ENTER) {
+        return s3_transfer_allow(d->now / 1000);
+    } else if (key == S3_KEY_RIGHT) {
+        unsigned n = transfer_fit(v->name + d->row);
+        if (!v->name[d->row + n])
+            return false;
+        d->row += n;
+    } else if (key == S3_KEY_LEFT && d->row) {
+        unsigned previous = 0;
+        for (unsigned pos = 0; pos < d->row;) {
+            previous = pos;
+            pos += transfer_fit(v->name + pos);
+        }
+        d->row = previous;
+    } else {
+        return false;
+    }
+    return true;
+}
+
+static void card_view(const desktop_t *d)
+{
+    static const text_t status[] = {
+        [CARD_CHOOSE] = TEXT_CHANGE, [CARD_BUSY] = TEXT_CARD_READ,
+        [CARD_UNAVAILABLE] = TEXT_CARD_ERROR, [CARD_FORMAT] = TEXT_CARD_FORMAT,
+        [CARD_MISSING] = TEXT_CARD_MISSING, [CARD_CHANGED] = TEXT_CARD_CHANGED,
+        [CARD_STORAGE] = TEXT_CARD_STORAGE, [CARD_NO_UPDATE] = TEXT_CARD_ABSENT,
+        [CARD_REJECTED] = TEXT_CARD_INVALID, [CARD_SIGNED] = TEXT_CARD_SIGNED,
+        [CARD_NO_NATIVE] = TEXT_CARD_NO_NATIVE, [CARD_APPROVE] = TEXT_CARD_SIGNED,
+        [CARD_STAGED] = TEXT_CARD_STAGED, [CARD_POWER] = TEXT_CARD_POWER,
+    };
+    label(10, 19, "microSD", BODY, GFX_LEFT, WHITE);
+    label(230, 18, s3_text(TEXT_BACK), SMALL, GFX_RIGHT, DIM);
+    gfx_rect(&screen, 4, 38, 232, 32, (gfx_ink_t){0x198b, 255});
+    static const text_t names[] = {
+        TEXT_QR_CODES,
+#define S3_PACKAGE(name, key) TEXT_##key,
+#include "boot/catalog/apps.inc"
+#undef S3_PACKAGE
+    };
+    bool update = d->package >= S3_APP_COUNT;
+    const char *name = d->package == S3_CARD_NATIVE ? "SUMIOS.S3U" :
+                       update ? "SUMIOS.UPD" : s3_text(names[d->package]);
+    bool version = d->card == CARD_SIGNED || d->card == CARD_APPROVE || d->card == CARD_STAGED;
+    label(120, 59, version ? d->checked : name,
+          version && strlen(d->checked) > 18 ? SMALL : BODY, GFX_CENTER, WHITE);
+    if (d->card != CARD_BUSY) {
+        label(120, 18, "U  USB", SMALL, GFX_CENTER, DIM);
+        label(14, 59, "<", BODY, GFX_LEFT, WHITE);
+        label(226, 59, ">", BODY, GFX_RIGHT, WHITE);
+        if (d->card != CARD_STAGED)
+            label(120, 124, s3_text(d->card == CARD_APPROVE ? TEXT_CARD_INSTALL :
+                  update ? TEXT_CARD_CHECK : TEXT_CARD_OPEN), SMALL, GFX_CENTER, WHITE);
+    } else if (d->package == S3_CARD_NATIVE) {
+        gfx_rect(&screen, 20, 111, 200, 4, (gfx_ink_t){0x3186, 255});
+        gfx_rect(&screen, 20, 111, 10 * d->progress, 4, (gfx_ink_t){0x2f94, 255});
+    }
+    label(120, 93, s3_text(d->installing ? TEXT_CARD_WRITING : status[d->card]),
+          SMALL, GFX_CENTER, DIM);
+}
+
+static bool card_key(desktop_t *d, int key)
+{
+    if (key == S3_KEY_ESC || key == GO_HOME) {
+        d->card = CARD_CLOSED;
+        d->installing = false;
+        if (key == GO_HOME)
+            d->view = HOME;
+    } else if (d->card == CARD_BUSY) {
+        return false;
+    } else if (key == 'u' || key == 'U') {
+        d->row = 0;
+        s3_transfer_open(d->now / 1000);
+    } else if (key == S3_KEY_LEFT || key == S3_KEY_RIGHT) {
+        enum { ITEMS = S3_CARD_ITEMS };
+        d->package = (d->package + (key == S3_KEY_LEFT ? ITEMS - 1 : 1)) % ITEMS;
+        d->card = CARD_CHOOSE;
+    } else if (d->card == CARD_APPROVE && (key == 'i' || key == 'I')) {
+        d->installing = d->battery >= 20;
+        d->card = d->installing ? CARD_BUSY : CARD_POWER;
+    } else if (key == S3_KEY_ENTER && d->card != CARD_STAGED) {
+        d->card = CARD_BUSY;
+    } else {
+        return false;
+    }
+    return true;
+}
+#endif
+
+static unsigned application(unsigned view)
+{
+#ifdef S3_BOOT_APPS
+    if (view >= LEVEL && view <= LAST_VIEW)
+        return S3_APP_LEVEL + view - LEVEL;
+#endif
+    return view == QR ? S3_APP_QR : S3_APP_COUNT;
+}
+
+void render(desktop_t *d, int offset)
+{
+    bool app = application(d->view) != S3_APP_COUNT;
+    gfx_surface_init(&screen, pixels, GFX_W, app ? BUFFER_ROWS : GFX_H, GFX_RGB565);
+    d->next_draw = INT64_MAX;
+#ifdef S3_CARD
+    if (d->audio_error != AUDIO_OK) {
+        gfx_clear(&screen, 0);
+        label(120, 67, s3_text(d->audio_error == AUDIO_MUTED ? TEXT_CARD_MUTED :
+                              TEXT_CARD_AUDIO_ERROR), BODY, GFX_CENTER, WHITE);
+        label(120, 111, s3_text(TEXT_BACK), SMALL, GFX_CENTER, DIM);
+        return;
+    }
+#endif
+#ifdef S3_BOOT_APPS
+    s3_wall_update(d->now);
+    if (d->view == HOME && d->shell) {
+        s3_home_render(d);
+        return;
+    }
+#endif
+    if (app) {
+        d->next_draw = s3_app_draw(&screen, d->now,
+                                   d->motion == MOTION_READING ? &d->tilt : NULL);
         return;
     }
     if (d->view == HOME) {
-        s3_launcher(&screen, d->selection, offset);
+#ifdef S3_RECOVERY
+        s3_launcher(&screen, d->selection, offset, "Rescue RAM", -1);
+#else
+        enum s3_storage storage = s3_storage();
+        s3_launcher(&screen, d->selection, offset, storage == S3_FLASH ? "Flash" :
+                    storage == S3_PENDING ? s3_text(TEXT_SAVING) :
+                    storage == S3_FAILED ? s3_text(TEXT_RAM_ONLY) : "RAM", d->battery);
+#ifdef S3_BOOT_APPS
+        status_time(d);
+#endif
+#endif
         return;
     }
-    if (d->view == COUNTDOWN || d->view == NOTES) {
+    if (d->view == COUNTDOWN || d->view == PAD) {
         s3_tool_draw(&screen, d->view);
         return;
     }
     gfx_clear(&screen, 0);
-    label(10, 19, d->view == SYSTEM ? "System" : "Stopwatch", BODY, GFX_LEFT, WHITE);
-    label(230, 18, "Esc  Back", SMALL, GFX_RIGHT, DIM);
+#ifdef S3_CARD
+    if (d->music) {
+        music_view();
+        return;
+    }
+    if (s3_voice()->state != VOICE_CLOSED) {
+        voice_view();
+        return;
+    }
+    if (s3_transfer()->state != LINK_CLOSED) {
+        transfer_view(d);
+        return;
+    }
+    if (d->card != CARD_CLOSED) {
+        card_view(d);
+        return;
+    }
+#endif
+#ifdef S3_BOOT_APPS
+    if (d->setting_time) {
+        time_view(d);
+        return;
+    }
+#endif
+    if (d->view == SYSTEM && d->settings) {
+        settings(d);
+        return;
+    }
+    if (d->view == SYSTEM && d->motion >= MOTION_LOADING) {
+        label(10, 19, s3_text(TEXT_MOTION), BODY, GFX_LEFT, WHITE);
+        label(230, 18, s3_text(TEXT_BACK), SMALL, GFX_RIGHT, DIM);
+        if (d->motion == MOTION_READING) {
+            axis(50, "X", d->tilt.x);
+            axis(78, "Y", d->tilt.y);
+            axis(106, "Z", d->tilt.z);
+        } else {
+            label(120, 76, s3_text(d->motion == MOTION_FAILED ? TEXT_NO_SENSOR : TEXT_STARTING),
+                  BODY, GFX_CENTER, DIM);
+        }
+        return;
+    }
+    label(10, 19, s3_text(d->view == SYSTEM ? TEXT_SYSTEM : TEXT_STOPWATCH), BODY, GFX_LEFT, WHITE);
+    label(230, 18, s3_text(TEXT_BACK), SMALL, GFX_RIGHT, DIM);
     if (d->view == SYSTEM) {
-        row(44, "ESP32-S3", "40 MHz");
-        row(66, "Display", "240 x 135");
-        row(88, "Panel readback", d->panel ? "OK" : "Unavailable");
-        row(110, "Keyboard", d->keyboard ? "Ready" : "Offline");
+#ifdef S3_BOOT_APPS
+#ifdef S3_CARD
+        if (d->motion == MOTION_IDLE)
+            label(117, 18, s3_text(TEXT_CARD_CLOCK_MIC), SMALL, GFX_CENTER, DIM);
+        else
+#endif
+            label(120, 18, s3_text(TEXT_OPEN_TIME), SMALL, GFX_CENTER, DIM);
+#endif
+        row(44, "ESP32-S3", d->mhz == 240 ? "240 MHz" : d->mhz == 160 ? "160 MHz" :
+                           d->mhz == 80 ? "80 MHz" : "40 MHz");
+        row(66, s3_text(TEXT_DISPLAY), "240 x 135");
+        row(88, s3_text(TEXT_PANEL), d->panel ? "OK" : s3_text(TEXT_UNAVAILABLE));
+        row(110, s3_text(TEXT_KEYBOARD), s3_text(d->keyboard ? TEXT_READY : TEXT_OFFLINE));
+        if (d->motion == MOTION_IDLE)
+            label(230, 130, s3_text(TEXT_OPEN_MOTION), SMALL, GFX_RIGHT, DIM);
+        label(10, 130, s3_text(TEXT_OPEN_SETTINGS), SMALL, GFX_LEFT, DIM);
+#ifdef S3_CARD
+        if (d->motion != MOTION_OFF)
+            label(116, 130, s3_text(TEXT_OPEN_CARD), SMALL, GFX_CENTER, DIM);
+#endif
     } else {
         char time[] = "00:00:0";
         pair(time, d->elapsed / 60000);
         pair(time + 3, d->elapsed / 1000 % 60);
         time[6] += d->elapsed / 100 % 10;
         label(120, 83, time, &gfx_font_clock_44, GFX_CENTER, d->running ? 0x67d5 : WHITE);
-        label(10, 126, "R  Reset", SMALL, GFX_LEFT, DIM);
-        label(230, 126, d->running ? "Enter  Pause" : "Enter  Start", SMALL, GFX_RIGHT, WHITE);
+        label(10, 126, s3_text(TEXT_RESET), SMALL, GFX_LEFT, DIM);
+        label(230, 126, s3_text(d->running ? TEXT_PAUSE : TEXT_START), SMALL, GFX_RIGHT, WHITE);
     }
 }
 
 bool dispatch(desktop_t *d, int key)
 {
+    return key > 0 && key <= UINT16_MAX &&
+           dispatch_event(d, &(os_key_t){.code = (uint16_t)key, .kind = OS_PRESS});
+}
+
+bool s3_launch(desktop_t *d)
+{
+    unsigned index = application(d->selection);
+    if (index != S3_APP_COUNT) {
+        if (!s3_app_open(index, d->now))
+            return false;
+        gfx_surface_init(&screen, pixels, GFX_W, BUFFER_ROWS, GFX_RGB565);
+        gfx_clear(&screen, 0);
+        if (index == S3_APP_LEVEL || index == S3_APP_FISHING || index == S3_APP_PAINT)
+            d->motion = MOTION_LOADING;
+    }
+    d->view = d->selection;
+    return true;
+}
+
+bool dispatch_event(desktop_t *d, const os_key_t *event)
+{
+    int key = event->code;
     if (!key)
         return false;
-    if (d->view == QR && key != GO_HOME && s3_qr_key(key))
+#ifdef S3_CARD
+    if (d->audio_error != AUDIO_OK) {
+        if (event->kind != OS_PRESS)
+            return false;
+        d->audio_error = AUDIO_OK;
         return true;
+    }
+#endif
+#ifdef S3_BOOT_APPS
+    s3_wall_update(d->now);
+    if (d->setting_time && event->kind == OS_PRESS)
+        return time_key(d, key);
+    if (d->setting_time)
+        return false;
+    if (d->view == HOME && d->shell) {
+        if (s3_home_key(d, *event) && !s3_launch(d))
+            s3_home_refuse(d->selection);
+        return true;
+    }
+    if (d->view == HOME && event->kind == OS_PRESS && s3_notice()->expired) {
+        s3_notice_ack();
+        return true;
+    }
+    if (d->view == HOME && event->kind == OS_PRESS && (key == 'h' || key == 'H')) {
+        s3_home_start(d, true);
+        return true;
+    }
+#endif
+    bool app = application(d->view) != S3_APP_COUNT;
+    const os_tilt_t *sample = d->motion == MOTION_READING ? &d->tilt : NULL;
+    if (app && key != GO_HOME && s3_app_event(event, d->now, sample))
+        return true;
+    if (event->kind == OS_RELEASE ||
+        (event->kind == OS_REPEAT && (key == S3_KEY_ENTER || key == S3_KEY_ESC)))
+        return false;
+    if (d->view == SYSTEM && d->settings) {
+        if (key == S3_KEY_UP || key == S3_KEY_DOWN)
+            d->row = (d->row + (key == S3_KEY_UP ? PREF_COUNT - 1 : 1)) % PREF_COUNT;
+        else if (key == S3_KEY_LEFT || key == S3_KEY_RIGHT || key == S3_KEY_ENTER)
+            d->unsaved = !s3_adjust(d->row, key == S3_KEY_LEFT ? -1 : 1);
+        else if (key == S3_KEY_ESC || key == GO_HOME) {
+            d->settings = false;
+            if (key == GO_HOME)
+                d->view = HOME;
+        } else
+            return false;
+        return true;
+    }
+#ifdef S3_CARD
+    if (d->music)
+        return event->kind == OS_PRESS && music_key(d, key);
+    if (s3_voice()->state != VOICE_CLOSED) {
+        if (event->kind != OS_PRESS)
+            return false;
+        if (key == S3_KEY_TAB && !s3_voice_capture() &&
+            s3_voice()->state != VOICE_PLAY && s3_voice()->state != VOICE_PAUSED) {
+            s3_voice_close();
+            d->music = true;
+            s3_play_scan();
+            return true;
+        }
+        if (key != GO_HOME)
+            return s3_voice_key(key);
+        s3_voice_close();
+        d->view = HOME;
+        return true;
+    }
+    if (s3_transfer()->state != LINK_CLOSED)
+        return event->kind == OS_PRESS && transfer_key(d, key);
+    if (d->card != CARD_CLOSED) {
+        if ((key == 'i' || key == 'I') && event->kind != OS_PRESS)
+            return false;
+        return card_key(d, key);
+    }
+    if (d->view == SYSTEM && d->motion == MOTION_IDLE &&
+        event->kind == OS_PRESS && (key == 'm' || key == 'M')) {
+        d->music = s3_play->count != 0;
+        if (!d->music)
+            s3_voice_open();
+        return true;
+    }
+    if (d->view == SYSTEM && d->motion == MOTION_IDLE && (key == 'c' || key == 'C')) {
+        s3_play_stop();
+        s3_files_release();
+        d->card = CARD_CHOOSE;
+        return true;
+    }
+#endif
+#ifdef S3_BOOT_APPS
+    if (d->view == SYSTEM && d->motion <= MOTION_IDLE && (key == 't' || key == 'T')) {
+        d->setting_time = true;
+        d->city = s3_preferences()->city;
+        d->digit_count = 0;
+        d->time_error = false;
+        return true;
+    }
+#endif
+    if (d->view == SYSTEM && d->motion <= MOTION_IDLE && (key == 's' || key == 'S')) {
+        d->settings = true;
+        d->row = 0;
+        return true;
+    }
+    if (d->view == SYSTEM && d->motion != MOTION_OFF) {
+        if (key == S3_KEY_ENTER && d->motion == MOTION_IDLE) {
+            d->motion = MOTION_LOADING;
+            return true;
+        }
+        if (key == S3_KEY_ESC && d->motion >= MOTION_LOADING) {
+            d->motion = MOTION_IDLE;
+            return true;
+        }
+        if (key == GO_HOME)
+            d->motion = MOTION_IDLE;
+    }
     if (key == S3_KEY_ESC || key == GO_HOME) {
-        if (d->view == QR)
-            s3_qr_close();
+        if (app) {
+            s3_app_close();
+            if (d->motion != MOTION_OFF)
+                d->motion = MOTION_IDLE;
+        }
         d->view = HOME;
     } else if (key == S3_KEY_ENTER && d->view == HOME) {
-        if (d->selection == QR && !s3_qr_open())
-            return false;
-        d->view = d->selection;
-    } else if (d->view == COUNTDOWN || d->view == NOTES)
+        return s3_launch(d);
+    } else if (d->view == COUNTDOWN || d->view == PAD)
         return s3_tool_key(d->view, key);
     else if (key == S3_KEY_ENTER && d->view == STOPWATCH)
         d->running = !d->running;
@@ -88,60 +726,53 @@ bool dispatch(desktop_t *d, int key)
         d->running = false;
         d->elapsed = 0;
     } else if (d->view == HOME && (key == S3_KEY_LEFT || key == S3_KEY_UP))
-        d->selection = d->selection == COUNTDOWN ? NOTES : d->selection - 1;
+        d->selection = d->selection == COUNTDOWN ? LAST_VIEW : d->selection - 1;
     else if (d->view == HOME && (key == S3_KEY_RIGHT || key == S3_KEY_DOWN))
-        d->selection = d->selection == NOTES ? COUNTDOWN : d->selection + 1;
+        d->selection = d->selection == LAST_VIEW ? COUNTDOWN : d->selection + 1;
     else
         return false;
     return true;
 }
 
-/* Same path as physical keys. The clock stays frozen during the test. */
-bool exercise(desktop_t *d, unsigned step)
-{
-    switch (step) {
-    case 0: return d->view == HOME && d->selection == QR;
-    case 1: return dispatch(d, S3_KEY_LEFT) && d->selection == STOPWATCH;
-    case 2: return dispatch(d, S3_KEY_ENTER) && d->view == STOPWATCH;
-    case 3:
-        if (!dispatch(d, S3_KEY_ESC) || !dispatch(d, S3_KEY_RIGHT) ||
-            !dispatch(d, S3_KEY_ENTER) || d->view != QR)
-            return false;
-        for (const char *p = "SUMIOS"; *p; ++p)
-            if (!dispatch(d, *p))
-                return false;
-        return true;
-    case 4: return dispatch(d, S3_KEY_ENTER) && dispatch(d, ' ');
-    case 5:
-        if (!dispatch(d, GO_HOME) || d->view != HOME)
-            return false;
-        s3_qr_reset();
-        return dispatch(d, S3_KEY_RIGHT) && d->selection == SYSTEM;
-    case 6: return dispatch(d, S3_KEY_ENTER) && d->view == SYSTEM;
-    case 7: return dispatch(d, S3_KEY_ESC) && dispatch(d, S3_KEY_RIGHT) && d->selection == NOTES;
-    case 8: return dispatch(d, S3_KEY_ENTER) && d->view == NOTES;
-    case 9: return dispatch(d, S3_KEY_ESC) && dispatch(d, S3_KEY_RIGHT) && d->selection == COUNTDOWN;
-    case 10: return dispatch(d, S3_KEY_ENTER) && d->view == COUNTDOWN;
-    case 11:
-        return dispatch(d, S3_KEY_ESC) && dispatch(d, S3_KEY_RIGHT) &&
-               dispatch(d, S3_KEY_RIGHT) && d->selection == QR;
-    default: return false;
-    }
-}
-
 #ifdef HOST
 #include <stdio.h>
-int main(void)
+static bool preview(const char *path, const desktop_t *d, const char *status)
 {
-    desktop_t d = {.selection = QR, .keyboard = true, .panel = true};
+    FILE *out = fopen(path, "wb");
+    if (status) {
+        gfx_surface_init(&screen, pixels, GFX_W, GFX_H, GFX_RGB565);
+        s3_launcher(&screen, d->selection, 0, status, d->battery);
+    }
+    return out && fwrite(pixels, VISIBLE_BYTES, 1, out) == 1 && !fclose(out);
+}
+
+#ifdef S3_CARD
+#include "tests/audio_preview.h"
+#include "tests/transfer_preview.h"
+#endif
+
+int main(int argc, char **argv)
+{
+    desktop_t d = {.battery = -1, .selection = QR, .keyboard = true, .panel = true};
+    if (argc > 1 && !preview(argv[1], &d, "Flash"))
+        return 1;
+#ifndef S3_CARD
+    if (argc > 2 && !preview(argv[2], &d, "Rescue RAM"))
+        return 1;
+#else
+    if (argc != 14 || !preview(argv[11], &d, s3_text(TEXT_RAM_ONLY)))
+        return 1;
+#endif
     for (unsigned i = 0; i < FRAME_COUNT; ++i) {
-        if (!exercise(&d, i))
+        if (!exercise(&d, i)) {
+            fprintf(stderr, "Desktop test failed at frame %u\n", i);
             return 1;
+        }
         render(&d, 0);
-        if (fwrite(pixels, sizeof pixels, 1, stdout) != 1)
+        if (fwrite(pixels, VISIBLE_BYTES, 1, stdout) != 1)
             return 1;
     }
-    for (unsigned i = 0; i < 5; ++i) {
+    for (unsigned i = COUNTDOWN; i <= LAST_VIEW; ++i) {
         if (!dispatch(&d, S3_KEY_UP))
             return 1;
         render(&d, -38);
@@ -149,6 +780,71 @@ int main(void)
         render(&d, 0);
     }
     s3_tools_test();
+#ifdef S3_CARD
+    d.motion = MOTION_IDLE;
+    d.battery = 65;
+    if (!preview(argv[6], &d, "Flash"))
+        return 1;
+    if (!dispatch(&d, S3_KEY_RIGHT) || !dispatch(&d, S3_KEY_ENTER))
+        return 1;
+    render(&d, 0);
+    if (!preview(argv[2], &d, NULL) || !dispatch(&d, 'C'))
+        return 1;
+    render(&d, 0);
+    if (!preview(argv[3], &d, NULL) || !dispatch(&d, S3_KEY_RIGHT) ||
+        !dispatch(&d, S3_KEY_ENTER) || d.card != CARD_BUSY || dispatch(&d, S3_KEY_LEFT) ||
+        !s3_adjust(PREF_LANGUAGE, 1))
+        return 1;
+    d.card = CARD_MISSING;
+    render(&d, 0);
+    if (!preview(argv[4], &d, NULL) || !transfer_preview(&d, argv[10]))
+        return 1;
+    for (unsigned i = S3_APP_LEVEL; i < S3_APP_COUNT; ++i)
+        if (!dispatch(&d, S3_KEY_RIGHT))
+            return 1;
+    if (d.package != S3_CARD_NATIVE || dispatch(&d, 'I') || !dispatch(&d, S3_KEY_ENTER))
+        return 1;
+    memcpy(d.checked, "1.2.3-rc.7", sizeof "1.2.3-rc.7");
+    d.card = CARD_APPROVE;
+    render(&d, 0);
+    if (!preview(argv[12], &d, NULL))
+        return 1;
+    d.battery = 19;
+    if (!dispatch(&d, 'I') || d.card != CARD_POWER || d.installing)
+        return 1;
+    d.battery = 20;
+    d.card = CARD_APPROVE;
+    if (!dispatch(&d, 'I') || d.card != CARD_BUSY || !d.installing)
+        return 1;
+    d.progress = 12;
+    render(&d, 0);
+    if (!preview(argv[13], &d, NULL) || !dispatch(&d, S3_KEY_ESC) || d.installing ||
+        !dispatch(&d, 'C') || !dispatch(&d, S3_KEY_RIGHT) || d.package != S3_CARD_RELEASE)
+        return 1;
+    d.battery = 65;
+    d.card = CARD_SIGNED;
+    render(&d, 0);
+    if (!preview(argv[5], &d, NULL) || !dispatch(&d, S3_KEY_ESC) ||
+        d.card != CARD_CLOSED || !audio_preview(&d, argv + 7) ||
+        !dispatch(&d, GO_HOME) || !dispatch(&d, S3_KEY_LEFT) ||
+        !s3_adjust(PREF_LANGUAGE, -1))
+        return 1;
+#else
+    if (argc > 3) {
+        if (!dispatch(&d, S3_KEY_RIGHT) || !dispatch(&d, S3_KEY_ENTER) ||
+            !dispatch(&d, 's') || !dispatch(&d, S3_KEY_RIGHT) ||
+            !dispatch(&d, S3_KEY_DOWN) || !dispatch(&d, S3_KEY_RIGHT) ||
+            !dispatch(&d, S3_KEY_DOWN) || !dispatch(&d, S3_KEY_RIGHT) ||
+            !d.settings || d.unsaved || s3_preferences()->brightness != 8 ||
+            s3_off_time() != 120000000 || s3_preferences()->language[0] != 'p')
+            return 1;
+        render(&d, 0);
+        if ((argc > 4 && !preview(argv[4], &d, NULL)) ||
+            !dispatch(&d, S3_KEY_ESC) || d.settings || !dispatch(&d, GO_HOME) ||
+            !dispatch(&d, S3_KEY_LEFT) || !preview(argv[3], &d, "Flash"))
+            return 1;
+    }
+#endif
     return !(d.selection == QR && dispatch(&d, S3_KEY_LEFT) &&
              dispatch(&d, S3_KEY_ENTER) && dispatch(&d, S3_KEY_ENTER) && d.running &&
              dispatch(&d, 'r') && !d.running);

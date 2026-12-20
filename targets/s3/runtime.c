@@ -3,12 +3,46 @@
 #include "keys.h"
 #include "app.h"
 #include "tools.h"
+#include "clock.h"
+#include "usb.h"
+#include "scheduler.h"
+#include "store.h"
+#include "preferences.h"
+#include "battery.h"
+#include "speaker.h"
+#ifdef S3_CARD
+#include <string.h>
+#include "voice.h"
+#include "pcm.h"
+#include "transfer.h"
+#include "playback.h"
+#endif
+#include "system/awake.h"
+#ifdef S3_BOOT_APPS
+#include "boot/catalog/xip.h"
+#include "civil.h"
+#include "ir.h"
+#include "home.h"
+#endif
+#ifdef S3_COLD_BOOT
+#include "boot/uart.h"
+#include "boot/loader/trial.h"
+#include "bus.h"
+#include "bmi270.h"
+#include "axes.h"
+unsigned s3_ticks_us;
+#endif
+#ifdef S3_RECOVERY
+#if defined(S3_FLASH_STORE) || defined(S3_BOOT_APPS)
+#error "The recovery desktop must be independent of settings and app flash"
+#endif
+extern bool s3_recovery_check(void);
+#endif
 
 #define REG(a) (*(volatile unsigned *)(a))
-#define FIFO REG(0x60038000)
-#define STATUS REG(0x60038004)
-#define CLOCK REG(0x600c0060)
-enum { PER_MS = 40000 };
+#define CLOCK_SOURCE REG(0x600c0060)
+#define CPU REG(0x600c0010)
+#define PER_MS (s3_ticks_us * 1000u)
 extern volatile unsigned stack_guard[];
 
 static inline unsigned cycles(void)
@@ -18,17 +52,11 @@ static inline unsigned cycles(void)
     return v;
 }
 
-/* One short USB Serial/JTAG packet per marker. */
-static void send(const char *s)
-{
-    unsigned start = cycles();
-    while (!(STATUS & 2))
-        if (cycles() - start > 100 * PER_MS)
-            return;
-    while (*s)
-        FIFO = *s++;
-    STATUS = 1;
-}
+#ifdef S3_COLD_BOOT
+#define send emit
+#else
+#define send usb_send
+#endif
 
 static void report(char tag, unsigned a, unsigned b, unsigned c)
 {
@@ -46,7 +74,7 @@ static unsigned checksum(void)
 {
     const unsigned char *p = (const unsigned char *)pixels;
     unsigned crc = ~0u;
-    for (unsigned i = 0; i < sizeof pixels; i++) {
+    for (unsigned i = 0; i < VISIBLE_BYTES; i++) {
         crc ^= p[i];
         for (unsigned j = 0; j < 8; j++)
             crc = (crc >> 1) ^ (crc & 1 ? 0xedb88320u : 0);
@@ -62,65 +90,573 @@ static bool guarded(void)
     return true;
 }
 
+enum { TIMERS, INPUT, SENSOR, SAVE, REDRAW, LIGHT,
+#ifdef S3_FLASH_STORE
+    BATTERY, SOUND,
+#endif
+#ifdef S3_CARD
+    CARD, TRANSFER, HEALTH,
+#endif
+    TASKS
+};
+typedef struct {
+    desktop_t *desktop;
+    s3_task_t tasks[TASKS];
+    s3_clock_t clock;
+    awake_t awake;
+    keymap_t keys;
+#ifdef S3_FLASH_STORE
+    s3_battery_t battery;
+#endif
+#ifdef S3_COLD_BOOT
+    bmi270_t sensor;
+#endif
+#ifdef S3_CARD
+    card_reader_t reader;
+#endif
+    uint32_t previous, button_since, dirty_since;
+    bool raw, pressed, failed;
+    int offset;
+} session_t;
+
+static void redraw(session_t *s, uint32_t now)
+{
+    s3_arm(&s->tasks[REDRAW], now, 0, 0);
+}
+
+#ifdef S3_COLD_BOOT
+static const bmi270_bus_t bus = {.read = s3_bus_read, .write = s3_bus_write};
+
+static void motion(void *context, uint32_t now)
+{
+    session_t *s = context;
+    desktop_t *d = s->desktop;
+    int16_t chip[3];
+    int result = d->motion == MOTION_LOADING ? bmi270_step(&s->sensor, &bus, chip) :
+                 bmi270_read(&bus, chip) ? BMI270_READY : BMI270_ERROR;
+    if (result == BMI270_ERROR) {
+        bmi270_stop(&s->sensor, &bus);
+        d->motion = MOTION_FAILED;
+        send("@motion-offline\n");
+        redraw(s, now);
+        return;
+    }
+    if (result == BMI270_READY) {
+        bool first = d->motion == MOTION_LOADING;
+        d->motion = MOTION_READING;
+        d->tilt = tilt_from_chip(chip);
+        if (first || d->view == SYSTEM)
+            redraw(s, now);
+        result = d->view == SYSTEM ? 100 : 25;
+    }
+    /* Minimum waits start after the last I2C byte. A zero-delay upload
+     * chunk yields to other tasks before continuing. */
+    unsigned delay = result ? (cycles() - s->clock.boundary) / PER_MS + 1 + result : 0;
+    s3_arm(&s->tasks[SENSOR], now, delay, 0);
+}
+#endif
+
+#ifdef S3_FLASH_STORE
+static void sound(void *context, uint32_t now)
+{
+    session_t *s = context;
+    /* A flash commit or a frame may have occupied most of the ring
+     * since the scheduler sampled the clock at the start of this pass. */
+    now += (cycles() - s->clock.boundary) / PER_MS;
+#ifdef S3_CARD
+    enum voice_state state = s3_voice()->state;
+    unsigned seconds = s3_voice()->seconds;
+    unsigned volume = s3_preferences()->volume;
+    if (!volume && !s3_play_scanning() && s3_play_pending())
+        s3_play_pause(true);
+    int wait = s3_play_step();
+    bool package_audio = s3_pcm_active();
+    int delay = s3_voice_step(now, volume);
+    if (package_audio && !s3_pcm_active()) {
+        /* A device failure has no representation in os_record's count.
+         * Let Recorder finalize the prefix before showing the error. */
+        dispatch(s->desktop, GO_HOME);
+        s->desktop->audio_error = volume ? AUDIO_FAILED : AUDIO_MUTED;
+        redraw(s, now);
+    }
+    if (delay == S3_SPEAKER_ERROR)
+        s3_play_pause(true);
+    else if (wait >= 0 && (delay < 0 || wait < delay))
+        delay = wait;
+    if (state != s3_voice()->state || seconds != s3_voice()->seconds)
+        redraw(s, now);
+#else
+    int delay = s3_speaker_step(now, s3_preferences()->volume);
+#endif
+    if (delay == S3_SPEAKER_ERROR)
+        send("@speaker-offline\n");
+    if (delay >= 0)
+        s3_arm(&s->tasks[SOUND], now, delay, 0);
+}
+
+static void battery(void *context, uint32_t now)
+{
+    session_t *s = context;
+    desktop_t *d = s->desktop;
+    int result = s3_battery_step(&s->battery, d->battery);
+    if (result != S3_ADC_PENDING && result != d->battery) {
+        d->battery = result;
+        if (d->view == HOME)
+            redraw(s, now);
+    }
+    unsigned delay = result == S3_ADC_PENDING ? s3_battery_delay(&s->battery) : 10000;
+    s3_arm(&s->tasks[BATTERY], now, (cycles() - s->clock.boundary) / PER_MS + delay, 0);
+}
+#endif
+
+static void light(void *context, uint32_t now)
+{
+    session_t *s = context;
+    awake_facts_t facts = {.off = s3_off_time()};
+#ifdef S3_CARD
+    if (s3_voice_capture() || s3_pcm_active() || s3_transfer()->state != LINK_CLOSED)
+        facts.held = s->desktop->now + 1000000;
+#endif
+#ifdef S3_BOOT_APPS
+    facts.game = s->desktop->view == SNAKE || s->desktop->view == FISHING;
+#endif
+    int64_t next;
+    awake_state_t state = awake_at(&s->awake, s->desktop->now, &facts, &next);
+#ifdef S3_BOOT_APPS
+    if (state == AWAKE_DARK && s3_home_idle(s->desktop)) {
+        next = s3_home_clock(s->desktop->now);
+        if (!guarded() || !s3_panel_draw(pixels))
+            s->failed = true;
+        state = AWAKE_DIMMED;
+    }
+#endif
+    s3_panel_light(awake_level(state, s3_brightness()));
+    if (next != INT64_MAX)
+        s3_arm(&s->tasks[LIGHT], now, s3_draw_delay(s->desktop->now, next), 0);
+}
+
+static void timers(void *context, uint32_t now)
+{
+    session_t *s = context;
+    desktop_t *d = s->desktop;
+    uint32_t ms = now - s->previous;
+#ifndef S3_COLD_BOOT
+    if ((now >> 9) != (s->previous >> 9))
+        s3_ram_progress();
+    if (now / 1000 != s->previous / 1000)
+        send("@tick\n");
+#endif
+    s->previous = now;
+#ifdef S3_BOOT_APPS
+    s3_ir_poll();
+    if (s3_notice_tick(d->now)) {
+        os_tone(880, 400);
+        awake_touch(&s->awake, d->now);
+        s3_arm(&s->tasks[LIGHT], now, 0, 0);
+        if (d->view == HOME)
+            redraw(s, now);
+    }
+#endif
+    unsigned before = d->elapsed / 100;
+    if (d->running)
+        d->elapsed = (d->elapsed + ms) % 6000000;
+    if (s3_tool_tick(d->view, ms) || (d->view == STOPWATCH && d->elapsed / 100 != before))
+        redraw(s, now);
+}
+
+#ifdef S3_FLASH_STORE
+static void schedule_save(session_t *s, uint32_t now)
+{
+    s3_task_t *task = &s->tasks[SAVE];
+    if (!task->armed)
+        s->dirty_since = now;
+    /* Coalesce edits, bound continuous typing and commit on exit. */
+    uint32_t age = now - s->dirty_since;
+    bool home = s->desktop->view == HOME;
+#ifdef S3_BOOT_APPS
+    if (home && s->desktop->shell && s3_home_editing())
+        home = false;
+#endif
+    unsigned delay = home || age >= 5000 ? 0 : age > 4250 ? 5000 - age : 750;
+    s3_arm(task, now, delay, 0);
+}
+
+static void save(void *context, uint32_t now)
+{
+    session_t *s = context;
+    if (!s3_store_flush())
+        send("@store-failed\n");
+    if (s->desktop->view == HOME || s->desktop->view == PAD || s->desktop->settings)
+        redraw(s, now);
+}
+#endif
+
+#ifdef S3_CARD
+static s3_update_t update;
+static ota_stream_t native_update;
+static ota_header_t approved;
+
+/* A new signed version must stay responsive for twenty seconds after
+ * the first frame. A stalled callback cannot service the hardware watchdog. */
+static void health(void *context, uint32_t now)
+{
+    session_t *s = context;
+    if (now < 20000) {
+        s3_watchdog_progress();
+        return;
+    }
+    s3_cancel(&s->tasks[HEALTH]);
+    if (!guarded() || s3_storage() == S3_FAILED || !ota_confirm(&s3_slot_io, OTA_RUNNING)) {
+        send("!native-confirm\n");
+        s->failed = true;
+        return;
+    }
+    s3_confirm_boot();
+    send("@native-confirmed\n");
+}
+
+static void transfer(void *context, uint32_t now)
+{
+    session_t *s = context;
+    const s3_transfer_view_t *v = s3_transfer();
+    s3_transfer_state_t state = v->state;
+    unsigned percent = v->percent;
+    int delay = s3_transfer_step(now, &s3_transfer_usb);
+    if (state != v->state || percent != v->percent)
+        redraw(s, now);
+    if (delay >= 0)
+        s3_arm(&s->tasks[TRANSFER], now, delay, 0);
+}
+
+static void card(void *context, uint32_t now)
+{
+    session_t *s = context;
+    desktop_t *d = s->desktop;
+    if (s->reader.ota && d->installing && d->battery < 20)
+        d->card = CARD_POWER;
+    else
+        d->card = card_step(&s->reader, now);
+    if (d->card == CARD_BUSY) {
+        if (s->reader.ota && s->reader.fat.file && s->reader.fat.size) {
+            unsigned progress = 20 * s->reader.fat.copied / s->reader.fat.size;
+            if (progress != d->progress) {
+                d->progress = progress;
+                redraw(s, now);
+            }
+        }
+        s3_arm(&s->tasks[CARD], now, 1, 0);
+        return;
+    }
+    if (s->reader.ota) {
+        if (d->card == CARD_APPROVE) {
+            approved = native_update.header;
+            memcpy(d->checked, approved.version, sizeof d->checked);
+            send("@native-verified\n");
+        } else if (d->card == CARD_STAGED) {
+            send("@native-staged\n");
+        } else {
+            send("@native-rejected\n");
+        }
+        card_stop(&s->reader);
+        d->installing = false;
+        redraw(s, now);
+        return;
+    }
+    if (s->reader.update) {
+        if (d->card == CARD_SIGNED) {
+            for (unsigned i = 0; i < sizeof d->checked; ++i)
+                d->checked[i] = update.file.d.version[i];
+            send("@card-signed\n");
+        } else {
+            send("@card-rejected\n");
+        }
+        card_stop(&s->reader);
+        redraw(s, now);
+        return;
+    }
+    bool ready = d->card == CARD_VERIFIED &&
+                 s3_package_stage(d->package, s->reader.fat.out);
+    card_stop(&s->reader);
+    if (ready) {
+        d->card = CARD_CLOSED;
+        d->view = HOME;
+        d->selection = s3_app_view(d->package);
+        if (s3_launch(d)) {
+            if (d->motion == MOTION_LOADING)
+                s3_arm(&s->tasks[SENSOR], now, 0, 0);
+            send("@card-open\n");
+        } else {
+            d->card = CARD_STORAGE;
+            d->view = d->selection = SYSTEM;
+        }
+    } else if (d->card == CARD_VERIFIED) {
+        d->card = CARD_STORAGE;
+    }
+    if (d->card != CARD_CLOSED)
+        send("@card-failed\n");
+    redraw(s, now);
+}
+
+static void card_request(session_t *s, uint32_t now)
+{
+    desktop_t *d = s->desktop;
+    if (d->card != CARD_BUSY) {
+        s3_cancel(&s->tasks[CARD]);
+        card_stop(&s->reader);
+        return;
+    }
+    if (d->package == S3_CARD_NATIVE) {
+        if (d->installing && !s3_store_flush()) {
+            d->card = CARD_STORAGE;
+            d->installing = false;
+            return;
+        }
+        d->progress = 0;
+        ota_begin(&native_update, OTA_RUNNING, d->installing ? &s3_slot_io : NULL,
+                  d->installing ? &approved : NULL);
+        card_native_begin(&s->reader, now, &native_update);
+        s3_arm(&s->tasks[CARD], now, 2, 0);
+        return;
+    }
+    if (d->package == S3_CARD_RELEASE) {
+        card_update_begin(&s->reader, now, &update);
+        s3_arm(&s->tasks[CARD], now, 2, 0);
+        return;
+    }
+    const image_t *image = s3_package_pin(d->package);
+    uint8_t *buffer = image ? s3_app_buffer(image->size) : NULL;
+    if (!buffer) {
+        d->card = CARD_STORAGE;
+        return;
+    }
+    card_begin(&s->reader, now, image, buffer);
+    s3_arm(&s->tasks[CARD], now, 2, 0);
+}
+#endif
+
+static void input(void *context, uint32_t now)
+{
+    session_t *s = context;
+    desktop_t *d = s->desktop;
+    s->keys.typing = s3_app_typing() || s3_tool_typing(d->view);
+#ifdef S3_BOOT_APPS
+    if (d->view == HOME && d->shell)
+        s->keys.typing = s3_home_typing();
+#endif
+    os_key_t event = {0};
+    bool input_ready = d->keyboard && s3_key_event(&s->keys, d->now, &event);
+    bool sample = s3_button();
+    if (sample != s->raw) {
+        s->button_since = now;
+        s->raw = sample;
+    } else if (s->pressed != s->raw && now - s->button_since >= 25) {
+        s->pressed = s->raw;
+        if (s->pressed) {
+            event = (os_key_t){.code = GO_HOME, .kind = OS_PRESS};
+            input_ready = true;
+        }
+    }
+    if (!input_ready)
+        return;
+    if (event.kind != OS_RELEASE)
+        s3_arm(&s->tasks[LIGHT], now, 0, 0);
+    if (event.kind != OS_RELEASE && awake_touch(&s->awake, d->now)) {
+        s->keys.repeating = 0;
+        redraw(s, now);
+        return;
+    }
+    unsigned selected = d->selection;
+#ifdef S3_FLASH_STORE
+    unsigned volume = s3_preferences()->volume;
+#endif
+#ifdef S3_COLD_BOOT
+    enum motion_view before = d->motion;
+#endif
+#ifdef S3_CARD
+    enum card_status old_card = d->card;
+#endif
+    if (!dispatch_event(d, &event))
+        return;
+#ifdef S3_CARD
+    if ((old_card == CARD_BUSY) != (d->card == CARD_BUSY))
+        card_request(s, now);
+    if (s3_transfer()->state != LINK_CLOSED)
+        s3_arm(&s->tasks[TRANSFER], now, 0, 0);
+    else
+        s3_cancel(&s->tasks[TRANSFER]);
+#endif
+#ifdef S3_COLD_BOOT
+    if (before != d->motion) {
+        if (d->motion == MOTION_LOADING)
+            s3_arm(&s->tasks[SENSOR], now, 0, 0);
+        else {
+            s3_cancel(&s->tasks[SENSOR]);
+            bmi270_stop(&s->sensor, &bus);
+        }
+    }
+#endif
+    if (selected != d->selection && d->view == HOME)
+        s->offset = event.code == S3_KEY_LEFT || event.code == S3_KEY_UP ? -38 : 38;
+    else if (d->view != HOME)
+        s->offset = 0;
+#ifdef S3_FLASH_STORE
+    if (volume != s3_preferences()->volume)
+        os_tone(880, 40);
+    if (s3_storage() == S3_PENDING)
+        schedule_save(s, now);
+#endif
+    redraw(s, now);
+}
+
+static void paint(void *context, uint32_t now)
+{
+    session_t *s = context;
+    if (s->awake.state == AWAKE_DARK)
+        return;
+#ifdef S3_CARD
+    /* Recorder supplies one PCM chunk per draw. Keep servicing input
+     * and DMA until the previous chunk has left the package queue. */
+    if (s3_pcm_queued()) {
+        s3_arm(&s->tasks[REDRAW], now, 2, 0);
+        return;
+    }
+#endif
+    render(s->desktop, s->offset);
+    if (!guarded() || !s3_panel_draw(pixels)) {
+        s->failed = true;
+        return;
+    }
+    if (s->offset) {
+        s->offset = s->offset > 10 ? 10 : s->offset < -10 ? -10 : 0;
+        s3_arm(&s->tasks[REDRAW], now, 16, 0);
+    } else if (s->desktop->next_draw != INT64_MAX) {
+        s3_arm(&s->tasks[REDRAW], now, s3_draw_delay(s->desktop->now, s->desktop->next_draw), 0);
+    }
+}
+
 static void interact(desktop_t *d)
 {
-    unsigned last = cycles(), button_since = last;
-    int offset = 0;
-    bool raw = s3_button(), pressed = raw;
-    for (;;) {
-        unsigned now = cycles(), ms = (now - last) / PER_MS;
-        if (!ms)
+    session_t s = {.desktop = d};
+    s.raw = s.pressed = s3_button();
+    s.tasks[TIMERS].run = timers;
+    s.tasks[INPUT].run = input;
+    s.tasks[REDRAW].run = paint;
+#ifdef S3_CARD
+    s.tasks[CARD].run = card;
+    s.tasks[TRANSFER].run = transfer;
+    s.tasks[HEALTH].run = health;
+#endif
+    s.tasks[LIGHT].run = light;
+    s3_arm(&s.tasks[LIGHT], 0, 0, 0);
+#ifdef S3_FLASH_STORE
+    s.tasks[SAVE].run = save;
+    s.tasks[SOUND].run = sound;
+    s.tasks[BATTERY].run = battery;
+    s3_arm(&s.tasks[BATTERY], 0, 12, 0);
+#endif
+    /* Charge elapsed time to the old state before accepting a new key. */
+    s3_arm(&s.tasks[TIMERS], 0, 4, 4);
+    s3_arm(&s.tasks[INPUT], 0, 4, 4);
+    s.clock.boundary = cycles();
+    unsigned wakes = 0;
+#ifdef S3_COLD_BOOT
+    s.tasks[SENSOR].run = motion;
+    d->motion = MOTION_IDLE;
+#endif
+    while (!s.failed && guarded()) {
+        uint32_t previous = s.clock.ms;
+        uint32_t now = s3_clock_update(&s.clock, cycles(), PER_MS);
+        d->now += (int64_t)(now - previous) * 1000;
+#ifdef S3_CARD
+        s3_play_time(d->now);
+#endif
+        uint32_t wait = s3_wait(s.tasks, TASKS, now);
+        if (!wait) {
+            s3_run(s.tasks, TASKS, &s, now);
+#ifdef S3_FLASH_STORE
+#ifdef S3_CARD
+            bool audio = s3_voice_pending() || s3_play_pending();
+            if (s3_play_changed()) {
+                if (d->view == HOME && d->shell) {
+                    s3_home_played();
+                    redraw(&s, now);
+                } else if (d->music) {
+                    redraw(&s, now);
+                }
+            }
+#else
+            bool audio = s3_speaker_pending();
+#endif
+            if (!s.tasks[SOUND].armed && audio)
+                s3_arm(&s.tasks[SOUND], now, 0, 0);
+            /* An app may also save during open, a timed draw or close.
+             * Do not postpone a pending flush on every frame. */
+            if (!s.tasks[SAVE].armed && s3_storage() == S3_PENDING)
+                schedule_save(&s, now);
+#endif
             continue;
-        last += ms * PER_MS;
-        unsigned before = d->elapsed / 100;
-        if (d->running)
-            d->elapsed = (d->elapsed + ms) % 6000000;
-        bool dirty = s3_tool_tick(d->view, ms);
-        bool typing = s3_qr_typing() || s3_tool_typing(d->view);
-        int key = d->keyboard ? s3_key_typing(typing) : 0;
-        bool sample = s3_button();
-        if (sample != raw) {
-            button_since = now;
-            raw = sample;
-        } else if (pressed != raw && now - button_since >= 25 * PER_MS) {
-            pressed = raw;
-            if (pressed)
-                key = GO_HOME;
         }
-        unsigned selected = d->selection;
-        bool handled = dispatch(d, key);
-        if (handled || dirty || offset || (d->view == STOPWATCH && d->elapsed / 100 != before)) {
-            /* Ease each step over three transfers, polling between frames. */
-            if (selected != d->selection)
-                offset = key == S3_KEY_LEFT || key == S3_KEY_UP ? -38 : 38;
-            else if (d->view != HOME)
-                offset = 0;
+        /* The two periodic tasks bound the alarm to at most 4 ms. */
+        if (s3_idle_until(s.clock.boundary + wait * PER_MS) && wakes < 2 && ++wakes == 2) {
+#if defined(S3_COLD_BOOT) && !defined(S3_RECOVERY)
+#ifdef S3_CARD
+            if (OTA_RUNNING->state == OTA_TRIAL)
+                s3_arm(&s.tasks[HEALTH], 0, 500, 500);
             else
-                offset = offset > 10 ? 10 : offset < -10 ? -10 : 0;
-            render(d, offset);
-            if (!guarded() || !s3_panel_draw(pixels))
-                return;
+                s3_confirm_boot();
+#else
+            s3_confirm_boot();
+#endif
+#endif
+            send("@timer-ok\n");
+#ifdef S3_RECOVERY
+            usb_send("@sumios-s3-recovery\n");
+#elif defined(S3_COLD_BOOT)
+            usb_send("@sumios-s3-running\n");
+#endif
         }
     }
 }
 
 void probe(unsigned entry)
 {
-    if (CLOCK & 0xfff) {
+#ifdef S3_RECOVERY
+    if (!s3_recovery_check())
+        return;
+#endif
+    unsigned mhz = s3_clock_mhz(CLOCK_SOURCE, CPU);
+#ifdef S3_COLD_BOOT
+    s3_ticks_us = mhz;
+#endif
+    if (!mhz || mhz != s3_ticks_us) {
         send("!clock\n");
         return;
     }
     send("@ready\n");
     for (unsigned i = 0; i < 16; ++i)
         stack_guard[i] = 0xace0face;
+#ifdef S3_BOOT_APPS
+    s3_catalog_init(pixels, emit);
+    send(s3_map_app(S3_APP_QR) ? "@qr-mapped\n" : "@qr-refused\n");
+#endif
+#ifdef S3_FLASH_STORE
+    send(s3_store_mount(pixels, sizeof pixels) ? "@store-ready\n" : "@store-disabled\n");
+    s3_tools_restore();
+    s3_preferences_restore();
+#endif
     if (!s3_panel_init()) {
         send("!panel\n");
         return;
     }
     unsigned id = s3_panel_probe();
     unsigned madctl = s3_panel_madctl();
-    desktop_t d = {.selection = QR, .keyboard = s3_keys_init(), .panel = madctl == 0x6c};
+    desktop_t d = {.battery = -1, .selection = QR, .keyboard = s3_keys_init(), .panel = madctl == 0x6c,
+                   .mhz = s3_ticks_us};
     report('P', id, madctl, d.keyboard);
+#ifdef S3_BOOT_APPS
+    if (DEMO)
+        s3_home_start(&d, false);
+#endif
     for (unsigned i = 0; i < (DEMO ? 1 : FRAME_COUNT); ++i) {
         if (!exercise(&d, i)) {
             send("!navigation\n");
@@ -135,6 +671,7 @@ void probe(unsigned entry)
         }
         unsigned end = cycles();
         if (i == 0) {
+            s3_panel_light(s3_brightness());
             send("@first\n");
             report('T', end - entry, draw - start, end - draw);
         }

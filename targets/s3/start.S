@@ -14,6 +14,12 @@ _start:
     addi a2, a1, -12
     s32i a3, a2, 0
     memw
+#ifdef S3_BOOT_APPS
+    /* CP0 is the single precision FPU. Only the foreground app uses it. */
+    movi a2, 1
+    wsr.cpenable a2
+    rsync
+#endif
 #endif
     movi a2, bss_start
     movi a3, bss_end
@@ -25,3 +31,10 @@ _start:
     call8 probe
 .Lidle:
     j .Lidle
+
+#ifdef S3_MAPPED
+    /* The packer fills the size and SHA-256 before sealing the RAM image. */
+    .section .mapped,"a"
+    .ascii "S3MAP001"
+    .space 36
+#endif

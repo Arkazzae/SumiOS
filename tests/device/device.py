@@ -1,6 +1,5 @@
 """What the device tests share: building, writing to flash and reading the log."""
 
-import fcntl
 import re
 import struct
 import subprocess
@@ -13,16 +12,15 @@ from pathlib import Path
 import serial
 
 ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "tools"))
+import flash_layout
+import s3_flash
+from s3_serial import claim
 
 
 def partitions():
     """Name, offset and size of every partition in partitions.csv."""
-    rows = []
-    for line in (ROOT / "partitions.csv").read_text().splitlines():
-        cells = [c.strip() for c in line.split(",")]
-        if len(cells) == 5 and not cells[0].startswith("#"):
-            rows.append((cells[0], int(cells[3], 0), int(cells[4], 0)))
-    return rows
+    return [(name, p.offset, p.size) for name, p in flash_layout.partitions().items()]
 
 
 def partition(name):
@@ -38,13 +36,6 @@ OTADATA = partition("otadata")[0]
 
 # States of a slot. A new one is on trial once it has started.
 NEW, CONFIRMED = 0, 2
-
-
-def claim(port):
-    """Waits until no other test uses the device. Keep the result for as long as you need it."""
-    lock = open(Path(tempfile.gettempdir()) / f"sumios-{Path(port).name}.lock", "w")
-    fcntl.flock(lock, fcntl.LOCK_EX)
-    return lock
 
 
 def build(project, out, *options):
@@ -69,27 +60,17 @@ def start_next(slot, state=CONFIRMED):
 
 
 def flash(port, out, parts):
-    """Writes `parts`, a dictionary from address to file or bytes. `out` is for temporary files.
-    Each part must lie inside one partition and apart from the others, so that a test image that
-    grew too large stops the test instead of overwriting what comes after it."""
-    args, end = [], 0
-    for address, part in sorted(parts.items()):
-        size = len(part) if isinstance(part, bytes) else Path(part).stat().st_size
-        inside = [name for name, at, length in partitions() if at <= address < at + length
-                and address + size <= at + length]
-        if not inside or address < end:
-            sys.exit(f"{size} bytes at {address:#x} do not fit one partition on their own")
-        end = address + size
-        if isinstance(part, bytes):
-            file = out / f"{address:x}.bin"
-            file.write_bytes(part)
-            part = file
-        args += [hex(address), str(part)]
-    # The log is read from the first start after writing, so esptool must not cause one itself.
-    subprocess.run(
-        [sys.executable, "-m", "esptool", "--chip", "esp32s3", "-p", port, "-b", "460800",
-         "--after", "no-reset", "write-flash", *args],
-        check=True, stdout=subprocess.DEVNULL)
+    """Test builds share this interface. The ROM stays in download mode until restart()."""
+    s3_flash.write(port, parts)
+
+
+def backup(port, address, size, path):
+    """Save only verified data. A failed transfer must leave a prior backup intact."""
+    data = s3_flash.read(port, address, size)
+    with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as saved:
+        saved.write(data)
+    Path(saved.name).replace(path)
+    return path
 
 
 def restart(port):

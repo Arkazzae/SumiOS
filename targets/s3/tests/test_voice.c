@@ -1,0 +1,413 @@
+#include "test.h"
+#include "files_disk.h"
+#include "silence.h"
+#include "es8311.h"
+#include "sumios/system.h"
+#include "sumios/devices.h"
+#include "../pcm.h"
+#include "../bus.h"
+#include "../card/files.h"
+#include "../keys.h"
+#include "../speaker.h"
+#include "../voice.h"
+#include "../app.h"
+#include "../playback.h"
+
+#define S3_I2S_TEST
+#include "../i2s.c"
+
+static unsigned now, writes, nack;
+static uint8_t regs[256];
+static const char *owner = "player";
+
+const char *s3_app_id(void) { return owner; }
+
+bool os_time(os_time_t *time)
+{
+    (void)time;
+    return false;
+}
+
+bool s3_bus_write(uint8_t address, uint8_t reg, const uint8_t *data, size_t count)
+{
+    CHECK(started && address == ES_ADDRESS && count == 1);
+    regs[reg] = *data;
+    return ++writes != nack;
+}
+
+static int step(unsigned volume)
+{
+    int delay = s3_voice_step(now, volume);
+    if (delay > 0)
+        now += delay;
+    return delay;
+}
+
+static void drain(void)
+{
+    for (unsigned i = 0; i < 5000 && s3_voice_pending(); ++i)
+        step(5);
+    CHECK(!s3_voice_pending());
+    CHECK(!started);
+}
+
+static void setup(bool wide)
+{
+    CHECK(!started);
+    files_fixture(wide);
+    memset(&audio_model, 0, sizeof audio_model);
+    now = UINT32_MAX - 100;
+    writes = nack = 0;
+    s3_voice_open();
+    drain();
+    CHECK_EQ(s3_voice()->state, VOICE_READY);
+    CHECK(!s3_voice()->number);
+    CHECK(!writes);
+}
+
+static void start_memo(void)
+{
+    CHECK(s3_voice_key('R'));
+    CHECK_EQ(s3_voice()->state, VOICE_STARTING);
+    CHECK_EQ(step(5), 0);
+    CHECK(started && receiving);
+    for (unsigned i = 0; i < 105 && s3_voice()->state == VOICE_STARTING; ++i) {
+        capture();
+        now += 6;
+        step(5);
+    }
+    CHECK_EQ(s3_voice()->state, VOICE_RECORDING);
+    CHECK_EQ(regs[ES_CLOCK], 0xba);
+    CHECK_EQ(regs[0x0a], 12);
+    CHECK_EQ(regs[0x14], 0x18);
+    CHECK_EQ(regs[ES_RESET], 0x80);
+}
+
+static void run(bool wide)
+{
+    setup(wide);
+    CHECK(!s3_voice_key(S3_KEY_ENTER));
+    start_memo();
+    for (unsigned i = 0; i < 15; ++i) {
+        unsigned n = audio_model.tail;
+        capture();
+        /* Two PCM boundary values in an otherwise silent test block. */
+        if (i == 0) {
+            blocks[n][0] = INT16_MIN;
+            blocks[n][255] = INT16_MAX;
+        }
+        now += 6;
+        step(5);
+    }
+    os_entry_t e;
+    CHECK(!os_look("/VOIC0001.WAV", &e));
+    CHECK(s3_voice_key(S3_KEY_ENTER));
+    CHECK_EQ(s3_voice()->state, VOICE_READY);
+    CHECK_EQ(regs[ES_POWER], 0xfc);
+    CHECK_EQ(regs[0x0e], 0x6a);
+    CHECK_EQ(regs[0], 0);
+    CHECK(!started);
+    CHECK_EQ(s3_voice()->number, 1);
+    CHECK(!strcmp(s3_voice()->path, "/VOIC0001.WAV"));
+    CHECK(os_look("/VOIC0001.WAV", &e));
+    CHECK_EQ(e.size, 44 + 16 * 512);
+    os_file_t *f = os_open("/VOIC0001.WAV", OS_READ);
+    unsigned char wav[44 + 2 * 512];
+    CHECK_EQ(os_read(f, wav, sizeof wav), sizeof wav);
+    static const unsigned char expected[] = {
+        'R','I','F','F',36,32,0,0,'W','A','V','E','f','m','t',' ',
+        16,0,0,0,1,0,1,0,68,172,0,0,136,88,1,0,2,0,16,0,'d','a','t','a',0,32,0,0,
+    };
+    CHECK(!memcmp(wav, expected, sizeof expected));
+    CHECK(!wav[556] && wav[557] == 128 && wav[1066] == 255 && wav[1067] == 127);
+    CHECK(os_close(f));
+    s3_voice_close();
+    CHECK_EQ(s3_voice()->state, VOICE_CLOSED);
+    s3_voice_open();
+    drain();
+    CHECK_EQ(s3_voice()->number, 1);
+    audio_model.period = 3;
+    CHECK(s3_voice_key(S3_KEY_ENTER));
+    CHECK_EQ(s3_voice()->state, VOICE_PLAY);
+    for (unsigned i = 0; i < 1000 && !audio_model.audible; ++i)
+        step(5);
+    CHECK_EQ(audio_model.audible, 1);
+    CHECK(s3_voice_key(S3_KEY_ENTER));
+    drain();
+    CHECK_EQ(s3_voice()->state, VOICE_PAUSED);
+    CHECK(s3_voice_key(S3_KEY_ENTER));
+    drain();
+    CHECK_EQ(s3_voice()->state, VOICE_READY);
+    CHECK(s3_voice_key(S3_KEY_ENTER));
+    CHECK(s3_voice_key(S3_KEY_ESC));
+    CHECK_EQ(s3_voice()->state, VOICE_READY);
+    CHECK(s3_voice_key(S3_KEY_ENTER));
+    step(0);
+    CHECK_EQ(s3_voice()->state, VOICE_MUTED);
+    CHECK(s3_voice_key(S3_KEY_ENTER));
+    drain();
+    audio_model.period = 0;
+    start_memo();
+    CHECK(s3_voice_key(S3_KEY_ESC));
+    CHECK(!started);
+    CHECK(!os_look("/VOIC0002.WAV", &e));
+    start_memo();
+    CHECK(s3_voice_key(S3_KEY_ENTER));
+    CHECK(os_look("/VOIC0002.WAV", &e));
+    CHECK_EQ(e.size, 556);
+    CHECK(os_look("/VOIC0001.WAV", &e));
+    CHECK_EQ(e.size, 44 + 16 * 512);
+    s3_voice_close();
+}
+
+static void faults(void)
+{
+    for (unsigned i = 1; i <= 11; ++i) {
+        setup(true);
+        nack = i;
+        CHECK(s3_voice_key('r'));
+        for (unsigned j = 0; j < 20; ++j) {
+            step(5);
+            ++now;
+        }
+        CHECK_EQ(s3_voice()->state, VOICE_AUDIO_ERROR);
+        CHECK(!started);
+        s3_voice_close();
+    }
+    setup(true);
+    CHECK(s3_voice_key('r'));
+    drain(); /* No RX descriptors retire. */
+    CHECK_EQ(s3_voice()->state, VOICE_AUDIO_ERROR);
+    s3_voice_close();
+    setup(false);
+    start_memo();
+    model.disconnected = true;
+    capture();
+    step(5);
+    CHECK(!started);
+    CHECK_EQ(s3_voice()->state, VOICE_CARD_ERROR);
+    model.disconnected = false;
+    os_entry_t e;
+    CHECK(!os_look("/VOIC0001.WAV", &e) && os_error() == OS_NOT_FOUND);
+    s3_voice_close();
+    setup(true);
+    start_memo();
+    nack = writes + 1;
+    CHECK(s3_voice_key(S3_KEY_ENTER));
+    CHECK(!started && s3_voice()->state == VOICE_AUDIO_ERROR);
+    CHECK(!os_look("/VOIC0001.WAV", &e));
+    os_file_t *f = os_open("/voic0056.wav", OS_WRITE);
+    CHECK(os_write(f, "bad", 3) && os_close(f));
+    s3_voice_close();
+    s3_voice_open();
+    drain();
+    CHECK_EQ(s3_voice()->number, 56);
+    CHECK(s3_voice_key(S3_KEY_ENTER));
+    CHECK_EQ(s3_voice()->state, VOICE_FORMAT_ERROR);
+    s3_voice_close();
+}
+
+static int64_t time_us;
+
+static unsigned render_blocks(unsigned limit)
+{
+    int16_t block[S3_FRAMES];
+    unsigned count = 0;
+    for (unsigned i = 0; s3_play_pending() && i < 30000 && count < limit; ++i) {
+        s3_play_time(time_us += 1000);
+        s3_play_step();
+        if (s3_play_output(block)) {
+            for (unsigned j = 0; j < S3_FRAMES; ++j)
+                CHECK_EQ(block[j], 0);
+            ++count;
+        }
+    }
+    return count;
+}
+
+static void music(bool wide)
+{
+    files_fixture(wide);
+    CHECK(os_make_folder("/music"));
+    CHECK(silent_file("/music/One.MP3", false, 80, 2048));
+    CHECK(silent_file("/music/Two.mp3", true, 12, 0));
+    CHECK(silent_file("/music/ignore.bin", false, 3, 0));
+    s3_files_release();
+
+    char name[] = "/music/One.MP3", title[] = "One";
+    os_track_t track = {.source = name, .title = title};
+    os_playing_t view;
+    CHECK(!os_play(NULL, 1, 0));
+    CHECK(!os_play(&track, 1, 1));
+    CHECK(os_play(&track, 1, 0));
+    title[0] = name[0] = 'Z';
+    CHECK(!os_play(&track, 1, 0));
+    CHECK(!os_play(&(os_track_t){.source = "https://example.invalid", .title = "live"}, 1, 0));
+    CHECK_EQ(render_blocks(5), 5);
+    CHECK(!strcmp(s3_play->title, "One"));
+    CHECK(os_playing(&view) && view.state == OS_PLAYING && view.length == 2);
+    owner = "files";
+    CHECK(!os_playing(&view));
+    os_stop();
+    os_pause(true);
+    CHECK_EQ(s3_play->state, OS_PLAYING);
+    CHECK(!os_remove("/music/One.MP3"));
+    CHECK(!os_open("/music/One.MP3", OS_WRITE));
+    CHECK(!os_rename("/music/One.MP3", "/other.mp3"));
+    for (unsigned i = 0; i < 4; ++i)
+        CHECK(os_open("/info.txt", OS_READ));
+    CHECK(!os_open("/info.txt", OS_READ));
+    s3_files_release();
+    CHECK(model.started);
+    CHECK_EQ(render_blocks(355), 355);
+    CHECK_EQ(render_blocks(10), 0);
+    CHECK_EQ(s3_play->state, OS_SILENT);
+    CHECK(!model.started);
+    owner = "player";
+    os_pause(false);
+    CHECK_EQ(render_blocks(1), 1);
+    os_pause(true);
+    os_play_seek(1);
+    CHECK(!s3_play_pending());
+    CHECK(!render_blocks(5));
+    os_pause(false);
+    CHECK_EQ(render_blocks(1), 1);
+    CHECK(os_playing(&view) && view.seconds == 1);
+    os_play_seek(UINT32_MAX);
+    CHECK(!render_blocks(10));
+    CHECK_EQ(s3_play->state, OS_SILENT);
+    os_stop();
+    CHECK(!os_playing(&view));
+
+    owner = "";
+    s3_play_scan();
+    CHECK(s3_play_scanning());
+    CHECK(!render_blocks(10));
+    CHECK(!s3_play_scanning() && s3_play->count == 2 && s3_play->state == OS_PAUSED);
+    CHECK(!strcmp(s3_play->title, "One.MP3"));
+    s3_play_move(-1);
+    CHECK_EQ(s3_play->track, 1);
+    CHECK(!strcmp(s3_play->title, "Two.mp3"));
+    CHECK_EQ(render_blocks(60), 50); /* 12 frames resampled from 48 kHz. */
+    CHECK(s3_play->state == OS_SILENT);
+    s3_play_move(1);
+    CHECK_EQ(render_blocks(500), 410);
+    CHECK_EQ(s3_play->state, OS_SILENT);
+
+    os_track_t broken[] = {
+        {.source = "/missing.mp3", .title = "missing"},
+        {.source = "/info.txt", .title = "text"},
+    };
+    CHECK(os_play_compact(broken, 2, 0));
+    CHECK(!render_blocks(50));
+    CHECK(s3_play->state == OS_BROKEN && s3_play->why == OS_PLAY_NOT_MP3);
+    os_stop();
+    CHECK(silent_file("/music/long.mp3", false, 180, 0));
+    s3_files_release();
+    CHECK(os_play_compact(&(os_track_t){.source = "/music/long.mp3", .title = "long"}, 1, 0));
+    CHECK_EQ(render_blocks(1), 1);
+    model.disconnected = true;
+    CHECK(render_blocks(900) < 809);
+    CHECK(s3_play->state == OS_BROKEN && s3_play->why == OS_PLAY_REFUSED);
+    model.disconnected = false;
+    os_stop();
+    CHECK(!model.started);
+    s3_files_release();
+    owner = "player";
+}
+
+static void package_audio(void)
+{
+    int16_t block[512] = {0}, out[256];
+    owner = "files";
+    CHECK(!os_voice(OS_MICROPHONE) && !os_voice(OS_SPEAKER));
+    CHECK(!os_record(block, 1) && !os_replay(block, 1));
+    owner = "tuner";
+    CHECK(!os_voice(OS_SPEAKER) && !os_voice(3));
+    setup(true);
+    CHECK(!os_voice(OS_MICROPHONE)); /* Built-in recorder has the card. */
+    s3_voice_close();
+    CHECK(os_voice(OS_MICROPHONE));
+    CHECK(s3_pcm_input() && started && receiving);
+    CHECK(os_voice(OS_MICROPHONE));
+    CHECK(!os_replay(block, 1));
+    for (unsigned j = 0; j < 110; ++j) {
+        capture();
+        now += 6;
+        step(5);
+    }
+    CHECK_EQ(regs[ES_RESET], 0x80);
+    CHECK(!os_record(NULL, 4) && !os_record(block, 513));
+    CHECK(os_record(block, 512));
+    while (os_record(block, 512)) {}
+    unsigned n = audio_model.tail;
+    capture();
+    for (unsigned j = 0; j < 4; ++j) {
+        blocks[n][j] = INT16_MIN;
+        blocks[n][4 + j] = INT16_MAX;
+    }
+    blocks[n][8] = -9;
+    now += 6;
+    step(5);
+    CHECK_EQ(os_record(block, 1), 1);
+    CHECK_EQ(block[0], INT16_MIN);
+    CHECK_EQ(os_record(block, 512), 63);
+    CHECK_EQ(block[0], INT16_MAX);
+    CHECK_EQ(block[1], -2);
+    for (int i = 0; i < 17; ++i) {
+        for (int j = 0; j < 256; ++j)
+            out[j] = i;
+        CHECK(s3_pcm_push(out));
+    }
+    for (int half = 0; half < 2; ++half) {
+        CHECK_EQ(os_record(block, 512), 512);
+        for (int j = 0; j < 512; ++j)
+            CHECK_EQ(block[j], 1 + half * 8 + j / 64);
+    }
+    CHECK(os_voice(OS_VOICE_OFF));
+    CHECK(!started && !s3_pcm_active() && !s3_voice_pending());
+    CHECK_EQ(regs[ES_POWER], 0xfc);
+    owner = "recorder";
+    CHECK(os_voice(OS_MICROPHONE));
+    nack = writes + 1;
+    step(5);
+    CHECK(!started && !s3_pcm_active() && !s3_voice_pending());
+    nack = 0;
+    CHECK(os_voice(OS_MICROPHONE));
+    for (int i = 0; i < 16; ++i)
+        CHECK(s3_pcm_push(out));
+    CHECK(!s3_pcm_push(out));
+    s3_pcm_close();
+    CHECK(os_voice(OS_SPEAKER));
+    CHECK(!os_replay(NULL, 2) && !os_replay(block, 513));
+    CHECK(os_replay(block, 65) && s3_pcm_queued() && !os_replay(block, 1));
+    s3_pcm_output(out);
+    for (int i = 0; i < 256; ++i)
+        CHECK_EQ(out[i], block[i / 4]);
+    CHECK(s3_pcm_queued());
+    s3_pcm_output(out);
+    for (int i = 0; i < 256; ++i)
+        CHECK_EQ(out[i], i < 4 ? block[64] : 0);
+    CHECK(!s3_pcm_queued() && os_replay(block, 512));
+    audio_model.period = 3;
+    drain();
+    CHECK(!s3_pcm_queued() && audio_model.audible == 8);
+    CHECK(os_replay(block, 1));
+    step(0);
+    CHECK(!s3_pcm_active() && !s3_voice_pending());
+    CHECK(os_voice(OS_MICROPHONE));
+    s3_pcm_close();
+    CHECK(!started && !s3_pcm_active());
+    owner = "player";
+}
+
+int main(void)
+{
+    run(false);
+    run(true);
+    faults();
+    package_audio();
+    music(false);
+    music(true);
+    TEST_END();
+}

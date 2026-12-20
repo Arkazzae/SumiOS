@@ -1,83 +1,232 @@
 # ESP32-S3 cold boot in QEMU
 
 This is a boot test for an emulated CPU and a disposable virtual disk.
-It contains no installer. It cannot replace the firmware on a Cardputer.
-The [interactive RAM experiment](../README.md) remains a separate build.
+The tests write only virtual flash. They never connect to a Cardputer.
+It runs the [interactive Cardputer firmware](../README.md), a second build
+with scripted key events and a diagnostic that checks display pixels.
 
 ## Run
 
-Use the [RAM build prerequisites](../README.md#build-and-preview) plus
-Espressif QEMU with its `esp32s3` machine and matching ROM. Put
+Use the [native build prerequisites](../README.md#build-and-preview) plus
+[Espressif QEMU](https://github.com/espressif/qemu/releases/tag/esp-develop-9.2.2-20260417) with its `esp32s3` machine and matching ROM. Put
 `qemu-system-xtensa` on PATH or set `QEMU_XTENSA` to its executable path.
 Run from the root of the repository.
 
 ```sh
 unset IDF_PATH
-sh targets/s3/boot/build.sh
+make test-s3
 ```
+
+The [buffer probes](../../../tests/device/bare_ram/README.md) run the
+same fill and copy comparison at entry and from a scheduler callback.
+The [core comparison](../../../tests/device/core_ram/README.md) checks
+the S3 PIE clear and MAC16 resampler against the portable implementations.
+The RAM download image and emulated image share the code, log validator
+and memory bounds.
 
 The build first runs the native reference and the ordinary RAM build.
 It reuses the same generated QR strings, Inter glyphs and graphics sources.
-The two CPU test programs use the same [RAM layout](../ram.ld), including
+The test programs use the same [RAM layout](../ram.ld), including
 the 12 KiB stack and 64-byte guard. For cold boot, the entry reserves the
 first 64 bytes of stack for a register window spill and saves the previous
 stack pointer. The ROM download build keeps its original startup sequence.
+Both window fixtures in `tests/device/window/app` are linked and checked
+for unexpected relocations with the standalone Xtensa tools. The
+[native window test](../../../tests/device/window/main/native.c) switches
+between the two programs 100 times at the same virtual addresses. It
+checks code, constants, callbacks, division, a pixel transform, globals
+and zeroed BSS. A bad CRC and two wrapping segment lengths must all be
+rejected before the next valid launch. The physical core 1 timing,
+cancellation and crash tests still use the release harness.
 
 The individual test programs, maps and second-stage loader are under
-`build/s3/boot`. Run `python -B targets/s3/boot/disk.py` to repeat the
-emulation against an existing build. The host checks both esptool image
-trailers and the full-file SHA-256 values compiled into the loader. It
+`build/s3/boot`. The interactive images are under `build/s3/cardputer`.
+Run `python3 -B targets/s3/boot/disk.py` to repeat the emulation against an
+existing build. The host checks the ROM image trailers and the
+resident SHA-256 values compiled into each loader, including the pin of
+any [mapped code and assets](loader/README.md). It
 creates temporary 8 MiB disks filled with 0xff before placing the images.
-Each boot uses a QEMU snapshot. Comparing SHA-256 before and after the
-run verifies only that the backing file stayed unchanged. It cannot rule
-out attempted writes to the overlay or demonstrate persistence of user
-data. The disks are removed on exit. There is no combined disk in the
-build output.
+The startup, frame and fallback checks use QEMU snapshots. Comparing
+SHA-256 before and after each run verifies that the backing file stayed
+unchanged. The persistence test uses a separate writable copy. The disks
+are removed on exit. The package build keeps a separate test archive.
 
-## Optional app catalog check
+## Development archive
 
-Add pyelftools and a host C compiler with AddressSanitizer and
+`make s3-bundle` builds the interactive firmware and creates
+`build/s3/sumios-s3-qemu.zip`. After extracting it to a new directory,
+run the command in `README.txt` there. The UART should reach `@first`,
+`@interactive` and `@timer-ok`. The command runs without networking and
+discards changes to the virtual flash on exit.
+
+The [packager](bundle.py) checks the board executable against the linked
+images, both boot pins, the public key table and the SHA-256 of every
+launchable package. The archive has a fixed order and timestamps. It
+includes the 8 MiB disk, per-region and per-app metadata, notices and
+SHA-256 checksums. The native loader has a dedicated rescue slot and
+the app partition includes cache tags. Keep this unsigned test disk out
+of the web installer, release assets and OTA channels.
+
+`make test-s3-apps` also builds the archive and [tests](../tests/test_bundle.py)
+its exact contents. Tests boot the extracted disk, reject test firmware
+and try mismatched packages. With the build tree still present and the
+Xtensa tools on PATH, `python3 -BS targets/s3/boot/bundle.py --check`
+reconstructs the archive and compares all bytes.
+
+## Persistent sessions
+
+The [scripted session](session.c) replaces the board's key driver.
+It first opens System and checks the missing-sensor path. With `--apps`,
+the test also supplies simulated accelerometer registers for Level. It
+checks the 128 program writes, samples a 30° slope, presses Enter, exits
+and checks that the sensor powers down. The next boot must recover the
+calibration, and Python checks the SKV2 data independently.
+The rest of the board program, including the timer interrupt, scheduler,
+screen driver and [flash store](../store.c), stays the same. The runner
+copies `session.raw` into a new temporary directory and starts a fresh
+QEMU process on that copy for each boot. It compares all bytes outside
+the 64 KiB settings window after every run.
+
+The first session selects Polish, brightness 8/10, a two-minute screen
+timeout and volume 6/10. Each later boot checks all four settings before
+any input. The supplied [ADC registers](../tests/adc_model.h) must produce
+a 65% reading. A volume change must start the ES8311, send nonzero samples
+through the [simulated I2S ring](../tests/i2s_model.h) and power down.
+The session saves a QR code and a 90-second preset on exit, then
+types a note and waits for the scheduled save. The next boot appends a
+character to the restored note. The third checks the values and opens QR
+without changing any bytes on disk. The writing sessions also reopen QR
+after flash operations to exercise cache restoration in package mode.
+
+With packages, a separate copy of the saved data starts first setup in
+Polish, skips the clock and searches for London. The test checks the
+six-byte home record and starts a fresh QEMU process. Its first frame must
+match the host's Polish home with an unknown clock. Searching for QR and
+opening the saved code must leave every flash byte unchanged.
+
+The runner independently checks the snapshot CRCs, wraps the generation
+counter through zero and inserts an oversized timer value with a valid
+CRC. A separate case removes the newest commit header and dirties the next
+bank. Both damaged cases require the previous note to reappear, accept
+the same edit and survive another reboot. The latter also requires a
+sector erase. The [host model](../tests/test_store.c) injects failures
+before, during and after each erase and program in a full bank rollover.
+
+## Execution from flash
+
+Use a host C compiler with AddressSanitizer and
 UndefinedBehaviorSanitizer support. With the same toolchain as above, run
 
 ```sh
-sh targets/s3/boot/build.sh --apps
+make test-s3-apps
 ```
 
 This invokes the [app builder](../../../tools/apps/build.py) for all
 repository apps and places its output in `build/s3/boot/apps`. The
 instrumented primary and its matching loader go in `build/s3/boot/with-apps`.
 Repeat this variant without rebuilding with
-`python -B targets/s3/boot/disk.py --apps`.
+`python3 -B targets/s3/boot/disk.py --apps`.
+The runner allows 15 seconds of host time between expected UART
+markers, or 40 seconds for audio. Use `S3_QEMU_TIMEOUT=120` on a slow
+machine. This setting leaves the firmware deadlines unchanged.
 
 Before emulation, the [host scanner test](catalog/test_scan.py) checks
 the intact partition and injects corruption and read faults into each
-package in turn. It also checks an oversized package length. QEMU then
+package in turn. It also checks an oversized length and a duplicate QR ID. QEMU then
 boots with `apps.bin` at 0x530000. The primary reads the catalog through
 the ROM in 4 KiB chunks, borrowing framebuffer memory before drawing.
 The host checks the ordered UART identifiers and CRC32 values against
-the individual `.app` files in manifest order. The expected count comes
-from those files. CRC32 covers bytes from offset 16 to the package end.
+the individual `.app` files in [native slot order](../card/README.md).
+The expected count comes from the source manifests. CRC32 covers bytes
+from offset 16 to the package end.
 
-This checks the catalog only. No package code is mapped or executed.
-The QR editor and encoder remain statically linked into the primary,
-so the QR frames still match when the on-disk QR package is rejected.
+The package primaries omit all app sources. The [binding tool](catalog/bind.py)
+checks each package against its ELF and generates the union of the function
+table entries used by the pinned packages. The [mapping code](catalog/xip.c)
+requires a unique CRC-checked entry for the selected app. It maps one 64 KiB flash page to
+0x43000000 for instructions and 0x3d000000 for data through the same S3
+MMU entry. It checks the SHA-256 of the mapped bytes against the build's
+expected size and digest, validates the API and callback addresses, then
+publishes the service table at the SDK's reserved word. A missing or
+changed package leaves the launcher usable.
+
+The diagnostic calls the original open, key, draw and close functions
+through this mapping. It checks all 101 frames against the host builds,
+including Level calibration, two Metronome beats and a Snake game
+paused on close and restored on reopen. Calculator evaluates a power,
+converts miles to kilometres and reopens its saved tape. Clock crosses the
+Warsaw daylight saving boundary and leaves a countdown on the launcher.
+Fishing charges a cast and reacts to a key release. Terminal lists long
+names, reads a file and handles card removal. SD Notes saves and reopens
+a note. Files navigates into a directory. Calendar saves an event, Paint
+stores a BMP and Reader opens a text book. The Calendar reminder survives
+all of those remaps. These cases use a [virtual FAT32 volume](../tests/files_disk.c)
+and the real SPI protocol. The same tour drives first start, search,
+both game covers, launch from Games, Settings, icon styles, QR and
+return to the carousel. Music opens a test album and pauses a silent
+track before stopping playback. IR Remote uses a register model.
+Recorder saves a silent WAV file and starts replay. Tuner opens the
+virtual microphone, changes mode and adjusts its reference frequency.
+Host callbacks also run under ASan and UBSan.
+The diagnostic then
+alternates QR and Level 100 times, checking the stack guard after each
+pair. All apps use a shared, cleared 48 KiB state area. Each runs
+at system privilege. There is no general package isolation or preemption.
+
+## Card launch
+
+A [separate keyboard fixture](card.c) uses a [simulated SPI device](../tests/card_model.c)
+and a fragmented FAT32 file. On first boot Level is absent from flash.
+The first read loses the card mid-file. The next reads a changed package.
+In both cases the fixture must still map QR and must refuse Level. A third
+attempt opens the original package. The runner compares every byte of the
+disk and requires exactly the Level file in its [native cache slot](../card/README.md).
+The next boot launches it from the carousel with no SPI3 access or writes.
+The [USB fixture](transfer.c) starts from the same missing package.
+It substitutes the endpoint and keys, checks an explicit refusal, then
+confirms a fresh request and compares each response with the Python
+client's expected bytes. The same full-disk and reboot checks apply.
 
 ## What the tests cover
 
 Each run starts with the emulated ESP32-S3 ROM. The ROM reads the loader
-at offset zero. The [loader](loader/) tries the primary at 0x20000 and,
-on validation failure, the fallback at 0x2a0000. These offsets belong to
-the synthetic fixture. No installed partition table or OTA metadata is
-parsed. The runner checks the ROM banner and ordered UART0 output.
+at offset zero. The [loader](loader/) in the package build checks native
+A/B records first. The factory path tries the primary at 0x20000 and
+then the fallback at 0x2a0000. The layout is fixed and does not interpret
+the release partition table or ESP-IDF OTA records. The runner checks
+the ROM banner and ordered UART0 output.
 
 | Disk | Modification | Required result |
 | --- | --- | --- |
-| disk.raw, twice | None | Primary emits all 12 reference CRC32 values and `@desktop-ok` |
-| bad-app.raw, only with `--apps` | One bit changed in the final QR package byte | All packages except QR are reported and all 12 frames still match |
-| fallback.raw | One bit changed in primary data | Fallback emits `@recovery-check`, then `@recovery` |
+| direct.raw, scheduled.raw | Direct and scheduled buffer comparison | 11 nonzero timing rows from each |
+| kv.raw | Scheduled commits to a 64 KiB NOR model in RAM | Recovery after a torn header, bank reuse and read failure handling |
+| file.raw | Fixed two-way USB transcript and RAM FAT32 disk | Refuse the first offer, upload, download and verify all bytes |
+| bench.raw | Full mapped renderer | Three assembly comparisons and all 36 graphics cases |
+| window.raw | Two different programs at one virtual address | 100 remaps, bad CRC and wrapping segment sizes rejected, first program runs again |
+| update.raw | Signed public list and separate test key | [Signature and image checks](../update/README.md), damaged and truncated input rejected |
+| core.raw | Separate graphics and resampling comparison | Identical results and all 22 rows present |
+| cardputer.raw | Interactive firmware and its own loader | Flash launcher CRC matches and two timer interrupts wake the scheduler |
+| session.raw | Scripted keyboard and writable temporary copy | Persistent edits, read-only reopens and recovery after damaged commits |
+| disk.raw, twice | None | Primary emits all 12 or 101 reference CRC32 values and `@desktop-ok` |
+| voice.raw, only with `--apps` | Synthetic microphone, FAT32 and FAT16 cards | Save a silent WAV, reopen, pause, resume, stop and remove the card. Play a silent 48 kHz MP3 across a QR launch and close |
+| card.raw, only with `--apps` | Signed test file and Level missing from flash | Verify a file, reject a changed byte, recover from removal and bad data, load Level and relaunch without the card |
+| transfer.raw, only with `--apps` | USB requests and Level missing from flash | Decline, accept, install, check all flash bytes and launch after reboot |
+| bad-app.raw, only with `--apps` | One bit changed in the final QR package byte | QR is absent from the catalog, launch fails and the home frame matches |
+| changed-app.raw, only with `--apps` | Same change with recomputed CRC | QR is listed, launch fails and the home frame matches |
+| mapped-error.raw and mapped-tail.raw, only with `--apps` | First or last byte of mapped firmware changed | Rescue starts |
+| changed-level.raw, only with `--apps` | Last Level byte changed with recomputed CRC | QR runs, Level launch fails |
+| fallback.raw | One bit changed in primary data | Rescue reaches the RAM desktop and leaves a writable disk byte-for-byte unchanged |
+| trial.raw | Two software resets, the second after a watchdog interrupt | Confirmed primary restarts, then the unconfirmed primary is skipped and rescue starts |
 | rejected.raw | One bit changed in each program | Loader emits `S3:halt` and remains silent for at least one second |
 
-The primary runs the same keyboard dispatch sequence, QR encoder,
+The [graphics benchmark](../../../tests/device/bench/README.md) probes
+indexed loads before comparing the vector routines. The pinned QEMU
+version has a one-word bias. Only the emulator benchmark compensates
+for it. The hardware loops keep their original addressing.
+
+The interactive build uses the board drivers. QEMU cannot verify the
+physical panel, keyboard, USB reset sequence or actual clock speed.
+The diagnostic primary runs the same keyboard dispatch sequence, QR encoder,
 carousel and S3 vector fill as the RAM diagnostic. Each checksum covers
 all 64,800 bytes of a freshly rendered RGB565 frame. The native renderer
 supplies the expected values. The test substitutes fixed keyboard and
@@ -86,12 +235,16 @@ scan physical keys or run an interactive session.
 
 The independent fallback checks that startup cleared a 64-byte scratch
 area, writes a pattern and verifies it. It reports `!recovery-bss` or
-`!recovery-ram` on failure. This demonstrates a second boot path only.
-Recovery menus, installation, repair and automatic rollback after a
-runtime failure remain future work.
+`!recovery-ram` on failure. On success it starts a separate five-tool
+desktop with built-in QR, no settings driver and no app mapping. The
+test checks the `Rescue RAM` launcher frame and timer wakeups. The
+[trial test](loader/README.md) does not verify physical watchdog reset.
 
-The loader pins both payloads at build time. Modifying either requires
-rebuilding the loader. These digests detect corrupt or mismatched payloads
-when the loader itself is trusted. The emulator test does not establish
-a hardware root of trust, authenticate updates or verify power-loss
-recovery. The host tests for image selection also run under `make test`.
+The [native update test](../tests/test_ota.py) uses a separate loader
+and a disposable signing key. It checks installation from a fragmented
+card into B, rejection of altered data, recovery from an interrupted
+trial, confirmation of B, and a second trial in a preloaded A. It compares
+the entire disk after each run and checks that the normal loader rejects
+the test key. See the [update format and limits](../update/README.md).
+The emulator cannot establish a hardware root of trust or verify physical
+power loss. The host tests for image selection also run under `make test`.

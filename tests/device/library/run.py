@@ -14,7 +14,6 @@ at the end, or says so when it could not. Slot A is left running.
 
 import re
 import struct
-import subprocess
 import sys
 import time
 import zlib
@@ -22,7 +21,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
-from device import (OTADATA, ROOT, SLOT_B, build, claim, flash, log_until, partition, restart,
+from device import (OTADATA, ROOT, SLOT_B, backup, build, claim, flash, log_until, partition, restart,
                     start_next)
 
 sys.path.insert(0, str(ROOT / "tools" / "apps"))
@@ -136,13 +135,6 @@ def variant(package, ident, name, version="1.0.0", build=0):
     return bytes(data)
 
 
-def read(port, at, size, file):
-    subprocess.run([sys.executable, "-m", "esptool", "--chip", "esp32s3", "-p", port, "-b",
-                    "460800", "--after", "no-reset", "read-flash", hex(at), hex(size), str(file)],
-                   check=True, stdout=subprocess.DEVNULL)
-    return file
-
-
 def boot(port, apps):
     """Starts the test with `apps` as the whole apps partition."""
     flash(port, BUILD, {SLOT_B: BUILD / "library.bin", OTADATA: start_next("b"), APPS_AT: apps})
@@ -247,8 +239,8 @@ def restore(port, apps_before, settings_before):
     except BaseException as why:  # noqa: BLE001 - a second Ctrl-C too
         print(f"RESTORE FAILED ({why!r}). The device may still start the test. Write the apps "
               f"back and start slot A with:\n"
-              f"    python -m esptool --chip esp32s3 -p {port} write-flash "
-              f"{APPS_AT:#x} {BUILD / 'apps-before.bin'} {OTADATA:#x} {BUILD / 'start-a.bin'}\n"
+              f"    python tools/s3_flash.py {port} --apps "
+              f"{BUILD / 'apps-before.bin'} --otadata {BUILD / 'start-a.bin'}\n"
               f"The settings on the device are the owner's, with the few the test added.",
               flush=True)
         (BUILD / "start-a.bin").write_bytes(start_next("a"))
@@ -259,7 +251,7 @@ def same_table(port):
     """Whether the device has the partition table this build has. A device on another layout would
     get the test in the wrong place, so then nothing is written."""
     built = (BUILD / "partition_table" / "partition-table.bin").read_bytes()
-    there = read(port, TABLE_AT, len(built), BUILD / "table-device.bin").read_bytes()
+    there = backup(port, TABLE_AT, len(built), BUILD / "table-device.bin").read_bytes()
     return there == built
 
 
@@ -281,8 +273,8 @@ def main():
     apps_before = settings_before = None
     devs, started = [], False
     try:
-        apps_before = read(port, APPS_AT, APPS_SIZE, BUILD / "apps-before.bin")
-        settings_before = read(port, SETTINGS_AT, SETTINGS_SIZE, BUILD / "settings-before.bin")
+        apps_before = backup(port, APPS_AT, APPS_SIZE, BUILD / "apps-before.bin")
+        settings_before = backup(port, SETTINGS_AT, SETTINGS_SIZE, BUILD / "settings-before.bin")
         started = True
         devs.append(shelf(port, kiwi, plum))
         devs[-1].line.close()

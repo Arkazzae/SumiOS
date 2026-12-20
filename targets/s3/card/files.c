@@ -1,0 +1,432 @@
+/* SumiOS file handles live here, outside the package's 48 KiB state. */
+#include "files.h"
+#include "directory.h"
+#include "../../../components/system/src/fat.h"
+#include <string.h>
+
+struct os_file {
+    chain_t chain;
+    uint32_t size, position;
+    item_t original;
+    bool writer, dirty, temporary;
+    os_error_t failed;
+    uint32_t page, lba;
+    uint8_t bytes[512];
+};
+
+struct os_folder {
+    directory_t dir;
+};
+
+static struct {
+    union {
+        os_file_t file;
+        os_folder_t folder;
+    };
+    uint32_t generation;
+    bool directory;
+} slots[FILES_OPEN];
+
+static uint8_t used;
+#ifdef S3_BOOT_APPS
+static os_file_t stream;
+static uint32_t generation;
+static bool streaming;
+
+static bool live_stream(void)
+{
+    return streaming && volume_live() && generation == volume_generation;
+}
+
+void s3_stream_close(void)
+{
+    if (streaming && !used && live_stream()) {
+        volume_sync();
+        volume_release();
+    }
+    streaming = false;
+}
+
+bool s3_stream_open(const char *path, uint32_t *size)
+{
+    os_error_t previous = file_error;
+    s3_stream_close();
+    item_t item;
+    if (volume_lookup(path, &item) && !item.entry.folder && !file_busy(&item, false)) {
+        generation = volume_generation;
+        stream = (os_file_t){.chain.first = item.first, .size = item.entry.size, .original = item};
+        *size = stream.size;
+        streaming = true;
+    } else if (!used) {
+        volume_sync();
+        volume_release();
+    }
+    file_error = previous;
+    return streaming;
+}
+#endif
+
+void s3_files_release(void)
+{
+    for (unsigned i = 0; i < FILES_OPEN; ++i)
+        if ((used & (1u << i)) && !slots[i].directory)
+            os_close(&slots[i].file);
+    volume_sync();
+#ifdef S3_BOOT_APPS
+    if (!live_stream())
+#endif
+        volume_release();
+    used = 0;
+    file_error = OS_OK;
+    memset(slots, 0, sizeof slots);
+}
+
+bool file_busy(const item_t *item, bool exclusive)
+{
+#ifdef S3_BOOT_APPS
+    if (exclusive && live_stream() && item->parent == stream.original.parent &&
+        item->slot == stream.original.slot)
+        return true;
+#endif
+    for (unsigned i = 0; i < FILES_OPEN; ++i) {
+        if (!(used & (1u << i)) || slots[i].generation != volume_generation)
+            continue;
+        if (slots[i].directory) {
+            if (item->entry.folder && slots[i].folder.dir.chain.first == item->first)
+                return true;
+            continue;
+        }
+        const os_file_t *f = &slots[i].file;
+        if (!f->temporary && (exclusive || f->writer) && item->parent == f->original.parent &&
+            item->slot == f->original.slot)
+            return true;
+    }
+    return false;
+}
+
+static int take(bool folder)
+{
+    int slot = place_take(&used);
+    if (slot < 0) {
+        file_fail(OS_FULL);
+        return -1;
+    }
+    slots[slot].generation = volume_generation;
+    slots[slot].directory = folder;
+    return slot;
+}
+
+/* Compare before dereferencing even if the package passed a bad pointer.
+ * A remount invalidates existing handles until their owners close them. */
+static bool handle(const void *p, bool folder, bool closing)
+{
+    for (unsigned i = 0; i < FILES_OPEN; ++i) {
+        if (p != &slots[i] || !(used & (1u << i)) || slots[i].directory != folder)
+            continue;
+        if (closing)
+            used &= ~(1u << i);
+        if (!volume_live() || slots[i].generation != volume_generation)
+            return file_fail(OS_NO_CARD);
+        file_error = OS_OK;
+        return true;
+    }
+    return file_fail(OS_FAILED);
+}
+
+bool os_look(const char *path, os_entry_t *entry)
+{
+    item_t item;
+    if (!entry)
+        return file_fail(OS_FAILED);
+    if (!volume_lookup(path, &item))
+        return false;
+    *entry = item.entry;
+    return true;
+}
+
+os_folder_t *os_folder_open(const char *path)
+{
+    item_t item;
+    if (!volume_lookup(path, &item))
+        return NULL;
+    if (!item.entry.folder) {
+        file_fail(OS_NOT_FOUND);
+        return NULL;
+    }
+    int i = take(true);
+    if (i < 0)
+        return NULL;
+    slots[i].folder = (os_folder_t){.dir.chain.first = item.first};
+    return &slots[i].folder;
+}
+
+bool os_folder_next(os_folder_t *folder, os_entry_t *entry)
+{
+    item_t item;
+    if (!entry)
+        return file_fail(OS_FAILED);
+    if (!handle(folder, true, false) || !volume_next(&folder->dir, &item))
+        return false;
+    *entry = item.entry;
+    return true;
+}
+
+void os_folder_close(os_folder_t *folder)
+{
+    handle(folder, true, true);
+}
+
+static bool flush(os_file_t *f)
+{
+    if (!f->dirty)
+        return true;
+    if (!volume_commit(f->lba, f->bytes))
+        return false;
+    f->dirty = false;
+    return true;
+}
+
+/* The writer builds an independent chain. Never expose old cluster
+ * contents, even when seeking forward across multiple pages. */
+static bool write_page(os_file_t *f)
+{
+    uint32_t page = f->position / 512;
+    if (f->dirty && f->page == page)
+        return true;
+    if (!flush(f))
+        return false;
+    if (!f->chain.first || !volume_sector(&f->chain, page, &f->lba)) {
+        if (file_error != OS_OK || !volume_grow(&f->chain, false) ||
+            !volume_sector(&f->chain, page, &f->lba))
+            return false;
+    }
+    if (page * 512 < f->size) {
+        const uint8_t *old = volume_read(f->lba);
+        if (!old)
+            return false;
+        memcpy(f->bytes, old, 512);
+    } else {
+        memset(f->bytes, 0, 512);
+    }
+    f->page = page;
+    f->dirty = true;
+    return true;
+}
+
+static bool write_bytes(os_file_t *f, const uint8_t *source, size_t size)
+{
+    if (f->failed)
+        return file_fail(f->failed);
+    if (size > UINT32_MAX - f->position ||
+        f->position + size > (uint64_t)volume.clusters * volume.span * 512) {
+        f->failed = OS_FULL;
+        return file_fail(OS_FULL);
+    }
+    while (size) {
+        if (!write_page(f)) {
+            f->failed = file_error == OS_OK ? OS_FAILED : file_error;
+            return file_fail(f->failed);
+        }
+        unsigned offset = f->position % 512;
+        size_t n = 512 - offset;
+        if (n > size)
+            n = size;
+        if (source) {
+            memcpy(f->bytes + offset, source, n);
+            source += n;
+        } else {
+            memset(f->bytes + offset, 0, n);
+        }
+        f->position += n;
+        if (f->position > f->size)
+            f->size = f->position;
+        size -= n;
+    }
+    return true;
+}
+
+static bool copy_original(os_file_t *f)
+{
+    chain_t chain = {.first = f->original.first};
+    for (uint32_t pos = 0; pos < f->original.entry.size;) {
+        uint8_t copy[512];
+        uint32_t lba;
+        if (!volume_sector(&chain, pos / 512, &lba))
+            return false;
+        const uint8_t *b = volume_read(lba);
+        if (!b)
+            return false;
+        size_t n = f->original.entry.size - pos;
+        if (n > 512)
+            n = 512;
+        memcpy(copy, b, n);
+        if (!write_bytes(f, copy, n))
+            return false;
+        pos += n;
+    }
+    return true;
+}
+
+os_file_t *os_open(const char *path, os_mode_t mode)
+{
+    bool writer = mode != OS_READ;
+    if (writer && mode != OS_APPEND && mode != OS_WRITE) {
+        file_fail(OS_FAILED);
+        return NULL;
+    }
+    if (used == (1u << FILES_OPEN) - 1) {
+        file_fail(OS_FULL);
+        return NULL;
+    }
+    item_t item;
+    if (!volume_lookup(path, &item)) {
+        if (!writer || file_error != OS_NOT_FOUND || !directory_new(path, &item))
+            return NULL;
+    } else {
+        if (item.entry.folder) {
+            file_fail(OS_NOT_FOUND);
+            return NULL;
+        }
+        if (file_busy(&item, writer) || (writer && (item.attributes & 1))) {
+            file_fail(OS_FAILED);
+            return NULL;
+        }
+        if (writer && !volume_check(item.first, item.parent, item.entry.size))
+            return NULL;
+    }
+    int i = take(false);
+    if (i < 0)
+        return NULL;
+    os_file_t *f = &slots[i].file;
+    *f = (os_file_t){.original = item, .writer = writer};
+    if (!writer) {
+        f->chain.first = item.first;
+        f->size = item.entry.size;
+    } else if (mode == OS_APPEND && !copy_original(f)) {
+        used &= ~(1u << i);
+        if (volume_live())
+            volume_free(f->chain.first);
+        return NULL;
+    }
+    return f;
+}
+
+bool os_write(os_file_t *file, const void *data, size_t size)
+{
+    if (!handle(file, false, false))
+        return false;
+    if (!file->writer || (!data && size))
+        return file_fail(OS_FAILED);
+    return write_bytes(file, data, size);
+}
+
+static size_t read_file(os_file_t *file, void *data, size_t size)
+{
+    if (size > file->size - file->position)
+        size = file->size - file->position;
+    size_t done = 0;
+    while (done < size) {
+        uint32_t lba;
+        if (!volume_sector(&file->chain, file->position / 512, &lba)) {
+            if (file_error == OS_OK)
+                file_fail(OS_FAILED); /* end of chain before end of file */
+            break;
+        }
+        const uint8_t *b = volume_read(lba);
+        if (!b)
+            break;
+        size_t offset = file->position % 512;
+        size_t n = 512 - offset;
+        if (n > size - done)
+            n = size - done;
+        memcpy((uint8_t *)data + done, b + offset, n);
+        done += n;
+        file->position += n;
+    }
+    return done;
+}
+
+size_t os_read(os_file_t *file, void *data, size_t size)
+{
+    if (!handle(file, false, false))
+        return 0;
+    if (file->writer || (size && !data)) {
+        file_fail(OS_FAILED);
+        return 0;
+    }
+    return read_file(file, data, size);
+}
+
+#ifdef S3_BOOT_APPS
+bool s3_stream_read(uint32_t position, void *data, size_t count)
+{
+    if (!live_stream() || !data || position > stream.size || count > stream.size - position)
+        return false;
+    os_error_t previous = file_error;
+    file_error = OS_OK;
+    stream.position = position;
+    bool ok = read_file(&stream, data, count) == count;
+    file_error = previous;
+    return ok;
+}
+#endif
+
+bool os_seek(os_file_t *file, uint32_t position)
+{
+    if (!handle(file, false, false))
+        return false;
+    if (file->writer && position > file->size) {
+        file->position = file->size;
+        return write_bytes(file, NULL, position - file->size);
+    }
+    file->position = position > file->size ? file->size : position;
+    return true;
+}
+
+os_file_t *s3_temp_open(void)
+{
+    if (!volume_ready())
+        return NULL;
+    int slot = take(false);
+    if (slot < 0)
+        return NULL;
+    os_file_t *f = &slots[slot].file;
+    *f = (os_file_t){.writer = true, .temporary = true};
+    return f;
+}
+
+bool s3_temp_finish(os_file_t *file, const char *path)
+{
+    if (!handle(file, false, false) || !file->temporary)
+        return false;
+    if (!path || file->failed)
+        return os_close(file);
+    if (!handle(file, false, true))
+        return false;
+    if (flush(file) && directory_publish_new(path, file->chain.first, file->size))
+        return true;
+    /* A failed physical write unmounts the card. Only free on a known
+     * live volume, where no short entry has been committed. */
+    os_error_t error = file_error;
+    if (volume_live())
+        volume_free(file->chain.first);
+    return file_fail(error);
+}
+
+bool os_close(os_file_t *file)
+{
+    if (!handle(file, false, true))
+        return false;
+    if (!file->writer)
+        return true;
+    if (file->failed) {
+        if (!volume_free(file->chain.first))
+            return false;
+        return file_fail(file->failed);
+    }
+    if (file->temporary)
+        return volume_free(file->chain.first);
+    if (!flush(file) || !directory_replace(&file->original, file->chain.first, file->size))
+        return false;
+    return volume_free(file->original.first);
+}

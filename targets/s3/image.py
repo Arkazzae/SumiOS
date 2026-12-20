@@ -1,0 +1,166 @@
+"""Pack and check the two ESP32-S3 ROM image layouts built by this target."""
+import argparse
+import hashlib
+import struct
+import sys
+from pathlib import Path
+from typing import NamedTuple
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools"))
+import xtensa_elf
+
+DRAM, IRAM = 0x3FCA0000, 0x40380000
+USB_LIMIT, COLD_LIMIT = DRAM + 128 * 1024, DRAM + 284 * 1024
+LOADER_DATA, LOADER_CODE = 0x3FCE2700, 0x403CB700
+MAPPED_OFFSET, SLOT_SIZE = 0x20000, 0x280000
+IROM, DROM = 0x42100000, 0x3c100000
+TAG = b"S3MAP001"
+
+
+def mapped_pin(payload):
+    words = struct.unpack(">8I", hashlib.sha256(payload).digest())
+    return struct.pack("<8sI8I", TAG, len(payload), *words)
+
+
+class Segment(NamedTuple):
+    addr: int
+    data: bytes
+
+
+class Image(NamedTuple):
+    entrypoint: int
+    segments: tuple
+    resident_size: int
+
+
+def header(loader):
+    # Only the second stage is booted from SPI flash (DIO, 8 MiB, 40 MHz).
+    # Chip 9, no revision restriction, appended SHA-256.
+    mode, size_freq, entry = (2, 0x30, LOADER_CODE + 4) if loader else (0, 0, IRAM + 12)
+    return struct.pack("<BBBBIB3xH3xH4xB", 0xE9, 2, mode, size_freq, entry, 0xEE, 9, 0xFFFF, 1)
+
+
+def trailer(body, segments):
+    # XOR only loaded bytes. The checksum occupies the last byte of a 16-byte block.
+    checksum = 0xEF
+    for segment in segments:
+        for byte in segment.data:
+            checksum ^= byte
+    padding = bytes(15 - len(body) % 16) + bytes([checksum])
+    return padding + hashlib.sha256(body + padding).digest()
+
+
+def decode(raw, *, loader=False, cold=False):
+    limit = 32768 if loader else SLOT_SIZE if cold else MAPPED_OFFSET
+    if not 96 <= len(raw) <= limit or len(raw) % 16 or raw[:24] != header(loader):
+        raise ValueError("Invalid ESP32-S3 image header or size")
+    layout = ((LOADER_DATA, 8 * 1024), (LOADER_CODE, 28 * 1024)) if loader else (
+        (DRAM, 65536), (IRAM, 65536))
+    segments = []
+    pos = 24
+    for address, capacity in layout:
+        if pos + 8 > len(raw):
+            raise ValueError("Missing segment")
+        addr, size = struct.unpack_from("<II", raw, pos)
+        pos += 8
+        if addr != address or size % 4 or not 0 < size <= capacity or pos + size > len(raw):
+            raise ValueError("Invalid RAM segment")
+        segments.append(Segment(addr, raw[pos:pos + size]))
+        pos += size
+    seal = trailer(raw[:pos], segments)
+    resident = pos + len(seal)
+    if resident > MAPPED_OFFSET or raw[pos:resident] != seal:
+        raise ValueError("Invalid padding, checksum or SHA-256")
+
+    data, code = segments
+    if data.data.startswith(TAG):
+        if (loader or not cold or len(raw) <= MAPPED_OFFSET or
+                raw[resident:MAPPED_OFFSET] != bytes([255]) * (MAPPED_OFFSET - resident) or
+                not data.data.startswith(mapped_pin(raw[MAPPED_OFFSET:]))):
+            raise ValueError("Invalid mapped payload or digest")
+    elif len(raw) != resident:
+        raise ValueError("Unexpected trailing bytes")
+    entry, = struct.unpack_from("<I", raw, 4)
+    if entry >= code.addr + len(code.data):
+        raise ValueError("Missing startup code")
+    # start.S literals. The loader reserves at least 12 KiB above its data.
+    if loader:
+        if struct.unpack_from("<I", code.data)[0] != LOADER_DATA + 20 * 1024:
+            raise ValueError("Invalid loader stack")
+    else:
+        top, start, end = struct.unpack_from("<III", code.data)
+        if (start != DRAM + ((len(data.data) + 15) & ~15) or not start < end or end % 16
+                or top != end + 64 + 12288 or top > (COLD_LIMIT if cold else USB_LIMIT)):
+            raise ValueError("Invalid BSS or stack")
+    return Image(entry, tuple(segments), resident)
+
+
+def encode(elf, *, cold=False):
+    # Read allocated sections. A LOAD program header can also include the ELF
+    # header and file padding below the loader's actual DRAM origin.
+    program = xtensa_elf.Elf(elf)
+    entry = program.entry
+    if entry not in (IRAM + 12, LOADER_CODE + 4):
+        raise ValueError("Expected a known entry")
+    segments, bss, occupied, mapped = [], [], [], {}
+    for section in program.sections:
+        if not (section.flags & 2) or not section.size:  # SHF_ALLOC
+            continue
+        addr, off, size = section.address, section.offset, section.size
+        if section.kind == xtensa_elf.NOBITS:  # Includes guard and stack in ram.ld.
+            bss.append((addr, addr + size))
+            continue
+        if section.kind != xtensa_elf.PROGBITS:
+            raise ValueError("Invalid allocated ELF section")
+        if any(off < end and start < off + size for start, end in occupied):
+            raise ValueError("Overlapping ELF sections")
+        occupied.append((off, off + size))
+        if section.name in (".irom", ".drom"):
+            executable = section.name == ".irom"
+            if (not cold or entry != IRAM + 12 or section.name in mapped or
+                    size % 16 or size > SLOT_SIZE - MAPPED_OFFSET or
+                    bool(section.flags & 4) != executable or section.flags & 1):
+                raise ValueError("Invalid mapped ELF section")
+            mapped[section.name] = Segment(addr, program.contents(section))
+            continue
+        if size > 65536 or bool(section.flags & 4) != (addr in (IRAM, LOADER_CODE)):
+            raise ValueError("Invalid executable section")
+        segments.append(Segment(addr, program.contents(section)))
+    if len(segments) != 2:
+        raise ValueError("Expected data and code")
+    segments.sort()
+    loader = entry == LOADER_CODE + 4
+    if mapped:
+        if set(mapped) != {".irom", ".drom"}:
+            raise ValueError("Incomplete mapping")
+        text, constants = mapped[".irom"], mapped[".drom"]
+        payload = text.data + constants.data
+        pin = mapped_pin(payload)
+        if (segments[0].addr != DRAM or text.addr != IROM or constants.addr != DROM + len(text.data) or
+                len(payload) > SLOT_SIZE - MAPPED_OFFSET or
+                not segments[0].data.startswith(TAG + bytes(36))):
+            raise ValueError("Invalid mapped layout")
+        segments[0] = Segment(DRAM, pin + segments[0].data[len(pin):])
+    body = header(loader)
+    for addr, data in segments:
+        body += struct.pack("<II", addr, len(data)) + data
+    raw = body + trailer(body, segments)
+    if mapped:
+        raw = raw.ljust(MAPPED_OFFSET, bytes([255])) + payload
+    decode(raw, loader=loader, cold=cold)
+    expected = []
+    if not loader:
+        top, start = struct.unpack_from("<II", segments[1].data)
+        expected.append((start, top))
+    if bss != expected:
+        raise ValueError("ELF BSS does not match startup")
+    return raw
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--cold", action="store_true", help="use the flash boot BSS and stack limit")
+    parser.add_argument("elf", type=Path)
+    parser.add_argument("output", type=Path)
+    args = parser.parse_args()
+    args.output.write_bytes(encode(args.elf.read_bytes(), cold=args.cold))

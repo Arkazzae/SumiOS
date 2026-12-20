@@ -4,10 +4,20 @@ The [Portal](portal.md) can use the Cardputer ADV's USB data cable as a private 
 
 ## Build the experiment
 
-From the repository root with the project's ESP-IDF environment active and `IDF_PATH` set, run:
+Prepare the optional dependencies with Python 3 alone. The helper
+checks the pinned archives and all installed component files, including
+existing installations. To use local archives, pass `--archives DIR` with
+[`espressif__esp_tinyusb-v2.4.0.zip`](https://components-file.espressif.com/components/espressif/esp_tinyusb/2.4.0/espressif__esp_tinyusb-v2.4.0.zip)
+and [`espressif__tinyusb-v0.21.0_6.zip`](https://components-file.espressif.com/components/espressif/tinyusb/0.21.0~6/espressif__tinyusb-v0.21.0_6.zip)
+in that directory. Use `--check` to verify an installation offline.
 
 ```sh
-python tools/portal_usb/prepare.py
+python3 -BS tools/portal_usb/prepare.py
+```
+
+The experimental firmware itself still requires the ESP-IDF environment.
+
+```sh
 IDF_COMPONENT_MANAGER=0 idf.py -B build/usb -DSUMIOS_USB_PORTAL=ON build
 ```
 

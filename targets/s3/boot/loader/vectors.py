@@ -6,19 +6,20 @@ from pins import pin
 
 
 def make(fill):
-    buf = bytearray(24)
-    struct.pack_into("<BB2xI4xH", buf, 0, 0xE9, 2, 0x4038000C, 9)
-    buf[23] = 1
+    buf = bytearray.fromhex("e9 02 00 00 0c 00 38 40 ee 00 00 00 09 00 00 00 00 ff ff 00 00 00 00 01")
     buf += struct.pack("<II", 0x3FCA0000, 16) + bytes([fill]) * 16
     buf += struct.pack("<II", 0x40380000, 1024)
-    buf += struct.pack("<III", 0x3FCA3060, 0x3FCA0010, 0x3FCA0020)
+    # Also exercise a valid image with a stack at the cold-boot limit.
+    top = 0x3FCE7000 if fill == 2 else 0x3FCA3060
+    buf += struct.pack("<III", top, 0x3FCA0010, top - 0x3040)
     buf += bytes([fill]) * (1024 - 12)
     return buf
 
 
 def seal(buf):
     checksum = 0xEF
-    for byte in buf[32:48] + buf[56:]:
+    data_end = 32 + struct.unpack_from("<I", buf, 28)[0]
+    for byte in buf[32:data_end] + buf[data_end + 8:]:
         checksum ^= byte
     data = buf + bytes(15 - len(buf) % 16) + bytes([checksum])
     return data + hashlib.sha256(data).digest()
@@ -65,3 +66,18 @@ for offset in (-1, -33, -34):
         pass
     else:
         raise ValueError(f"Invalid trailer accepted at {offset}")
+
+
+# Keep the same total length as primary_bytes. Replace 32 code bytes
+# with the extra data needed for an independently pinned mapping.
+payload = bytes(range(96))
+words = struct.unpack(">8I", hashlib.sha256(payload).digest())
+prefix = make(1)[:28] + struct.pack("<I8sI8I4x", 48, b"S3MAP001", len(payload), *words)
+prefix += struct.pack("<5I", 0x40380000, 992, 0x3fca3080, 0x3fca0030, 0x3fca0040)
+resident = seal(prefix + bytes(980))
+assert len(resident) == len(a)
+size, digest = pin(resident.ljust(0x20000, bytes([255])) + payload, "mapped")
+assert size == len(a) and digest == hashlib.sha256(resident).digest()
+words = ", ".join(hex(x) for x in struct.unpack(">8I", digest))
+print(f"static const image_t mapped = {{{size}, {{{words}}}}};")
+print("static const uint8_t mapped_bytes[] = {" + ",".join(map(str, resident)) + "};")

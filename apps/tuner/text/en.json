@@ -1,0 +1,12 @@
+{
+  "language": "English",
+  "tuned": "In tune",
+  "low": "Tighten",
+  "high": "Loosen",
+  "listen": "Play a string",
+  "error": "Microphone busy",
+  "retry": "Enter to retry",
+  "cents": "%d cents",
+  "chromatic": "Chromatic",
+  "b": "B"
+}

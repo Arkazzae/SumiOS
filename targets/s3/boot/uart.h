@@ -6,7 +6,10 @@ static inline void emit(const char *text)
     volatile unsigned *fifo = (volatile unsigned *)0x60000000;
     volatile unsigned *status = (volatile unsigned *)0x6000001c;
     while (*text) {
-        while (((*status >> 16) & 1023) >= 127) {}
+        unsigned tries = 100000;
+        while (((*status >> 16) & 1023) >= 127)
+            if (!--tries)
+                return;
         *fifo = (unsigned char)*text++;
     }
 }

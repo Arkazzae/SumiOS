@@ -4,6 +4,8 @@
 #include "gfx/assets.h"
 #include "gfx/shape.h"
 #include "keys.h"
+#include "store.h"
+#include "preferences.h"
 
 #define SMALL (&gfx_font_inter_12_600)
 #define BODY (&gfx_font_inter_15_600)
@@ -41,6 +43,7 @@ static bool countdown(int key)
             if (!left)
                 return false;
             total = left;
+            s3_save(S3_DURATION, &total, sizeof total);
             typed = digits = 0;
         }
         if (!left)
@@ -71,6 +74,10 @@ bool s3_tool_tick(unsigned view, unsigned ms)
     unsigned before = seconds();
     left = ms < left ? left - ms : 0;
     running = left != 0;
+#ifdef S3_FLASH_STORE
+    if (!running)
+        os_tone(880, 400);
+#endif
     return view == COUNTDOWN && before != seconds();
 }
 
@@ -83,20 +90,40 @@ static void draw_countdown(gfx_surface_t *s)
     value[1] += t / 60 % 10;
     value[3] += t % 60 / 10;
     value[4] += t % 10;
-    label(s, 10, 19, "Timer", BODY, GFX_LEFT, WHITE);
-    label(s, 230, 18, done ? "Time is up" : running ? "Running" : typed ? "Set time" :
-          left == total ? "Type MMSS" : "Paused", SMALL, GFX_RIGHT, done ? ORANGE : DIM);
+    label(s, 10, 19, s3_text(TEXT_TIMER), BODY, GFX_LEFT, WHITE);
+    label(s, 230, 18, done ? s3_text(TEXT_TIME_UP) : running ? s3_text(TEXT_RUNNING) : typed ? s3_text(TEXT_SET_TIME) :
+          left == total ? s3_text(TEXT_TYPE_TIME) : s3_text(TEXT_PAUSED), SMALL, GFX_RIGHT, done ? ORANGE : DIM);
     label(s, 120, 78, value, &gfx_font_clock_44, GFX_CENTER, done ? ORANGE : WHITE);
     gfx_rect(s, 10, 94, 220, 3, INK(0x3186));
     gfx_rect(s, 10, 94, typed ? 220 : 220 * left / total, 3, INK(ORANGE));
-    label(s, 10, 126, "R  Reset", SMALL, GFX_LEFT, DIM);
-    label(s, 230, 126, running ? "Enter  Pause" : done ? "Enter  Again" : "Enter  Start",
+    label(s, 10, 126, s3_text(TEXT_RESET), SMALL, GFX_LEFT, DIM);
+    label(s, 230, 126, running ? s3_text(TEXT_PAUSE) : done ? s3_text(TEXT_AGAIN) : s3_text(TEXT_START),
           SMALL, GFX_RIGHT, WHITE);
 }
 
 /* One ASCII scratchpad, no terminator required. end excludes any newline. */
-static char note[512];
+static char note[S3_NOTE_MAX];
 static unsigned length, cursor;
+
+void s3_tools_restore(void)
+{
+    uint32_t preset;
+    if (s3_load(S3_DURATION, &preset, sizeof preset) != sizeof preset ||
+        !preset || preset >= 6000000 || preset % 1000)
+        preset = 60000;
+    total = left = preset;
+    digits = typed = 0;
+    running = false;
+    length = s3_load(S3_NOTE, note, sizeof note);
+    for (unsigned i = 0; i < length; ++i) {
+        if (note[i] != '\n' && (note[i] < 32 || note[i] > 126)) {
+            length = 0;
+            break;
+        }
+    }
+    cursor = length;
+}
+
 typedef struct {
     unsigned start, end, next;
 } line_t;
@@ -142,11 +169,13 @@ static bool edit(int key)
         --length;
         for (unsigned i = cursor; i < length; ++i)
             note[i] = note[i + 1];
+        s3_save(S3_NOTE, note, length);
     } else if (length < sizeof note && (key == S3_KEY_ENTER || (key >= 32 && key <= 126))) {
         for (unsigned i = length; i > cursor; --i)
             note[i] = note[i - 1];
         note[cursor++] = key == S3_KEY_ENTER ? '\n' : (char)key;
         ++length;
+        s3_save(S3_NOTE, note, length);
     } else {
         return false;
     }
@@ -155,9 +184,12 @@ static bool edit(int key)
 
 static void draw_notes(gfx_surface_t *s)
 {
-    label(s, 10, 19, "Notes", BODY, GFX_LEFT, WHITE);
-    label(s, 230, 18, length == sizeof note ? "Full" : "RAM only", SMALL, GFX_RIGHT,
-          length == sizeof note ? ORANGE : DIM);
+    label(s, 10, 19, s3_text(TEXT_PAD), BODY, GFX_LEFT, WHITE);
+    enum s3_storage storage = s3_storage();
+    const char *status = storage == S3_FAILED ? s3_text(TEXT_UNSAVED) : length == sizeof note ? s3_text(TEXT_FULL) :
+                         storage == S3_FLASH ? s3_text(TEXT_SAVED) : storage == S3_PENDING ? s3_text(TEXT_SAVING) : s3_text(TEXT_RAM_ONLY);
+    label(s, 230, 18, status, SMALL, GFX_RIGHT,
+          length == sizeof note || storage == S3_FAILED ? ORANGE : DIM);
     line_t rows[LINES];
     unsigned count = 0, start = 0;
     do {
@@ -166,7 +198,7 @@ static void draw_notes(gfx_surface_t *s)
         start = row.next;
     } while (start <= cursor);
     if (!length)
-        label(s, 15, 44, "Type a note", BODY, GFX_LEFT, DIM);
+        label(s, 15, 44, s3_text(TEXT_TYPE_NOTE), BODY, GFX_LEFT, DIM);
     gfx_style_t style = {BODY, GFX_LEFT, 0, INK(WHITE)};
     unsigned first = count > LINES ? count - LINES : 0;
     for (unsigned i = first; i < first + LINES; ++i) {
@@ -184,26 +216,26 @@ static void draw_notes(gfx_surface_t *s)
             gfx_rect(s, 10 + x, y - 13, 2, 16, INK(ORANGE));
         }
     }
-    label(s, 10, 126, "Fn + arrows  Move", SMALL, GFX_LEFT, DIM);
-    label(s, 230, 126, "Enter  New line", SMALL, GFX_RIGHT, WHITE);
+    label(s, 10, 126, s3_text(TEXT_MOVE), SMALL, GFX_LEFT, DIM);
+    label(s, 230, 126, s3_text(TEXT_NEW_LINE), SMALL, GFX_RIGHT, WHITE);
 }
 
 bool s3_tool_typing(unsigned view)
 {
-    return view == NOTES;
+    return view == PAD;
 }
 
 bool s3_tool_key(unsigned view, int key)
 {
     if (view == COUNTDOWN)
         return countdown(key);
-    return view == NOTES && edit(key);
+    return view == PAD && edit(key);
 }
 
 void s3_tool_draw(gfx_surface_t *s, unsigned view)
 {
     gfx_clear(s, 0);
-    if (view == NOTES)
+    if (view == PAD)
         draw_notes(s);
     else if (view == COUNTDOWN)
         draw_countdown(s);
@@ -231,20 +263,32 @@ void s3_tools_test(void)
     s3_tool_draw(&s, COUNTDOWN);
     assert(s3_tool_key(COUNTDOWN, 'R') && left == 90000);
 
-    assert(s3_tool_typing(NOTES) && !s3_tool_typing(COUNTDOWN));
-    assert(s3_tool_key(NOTES, 'a') && s3_tool_key(NOTES, S3_KEY_ENTER));
-    assert(s3_tool_key(NOTES, 'b') && s3_tool_key(NOTES, S3_KEY_UP) && cursor == 1);
-    assert(s3_tool_key(NOTES, 'c') && note[1] == 'c' && note[3] == 'b');
-    assert(s3_tool_key(NOTES, S3_KEY_DOWN) && cursor == 4);
-    assert(s3_tool_key(NOTES, S3_KEY_BACKSPACE) && cursor == 3);
-    assert(s3_tool_key(NOTES, S3_KEY_LEFT) && s3_tool_key(NOTES, 127) && length == 2);
+    assert(s3_tool_typing(PAD) && !s3_tool_typing(COUNTDOWN));
+    assert(s3_tool_key(PAD, 'a') && s3_tool_key(PAD, S3_KEY_ENTER));
+    assert(s3_tool_key(PAD, 'b') && s3_tool_key(PAD, S3_KEY_UP) && cursor == 1);
+    assert(s3_tool_key(PAD, 'c') && note[1] == 'c' && note[3] == 'b');
+    assert(s3_tool_key(PAD, S3_KEY_DOWN) && cursor == 4);
+    assert(s3_tool_key(PAD, S3_KEY_BACKSPACE) && cursor == 3);
+    assert(s3_tool_key(PAD, S3_KEY_LEFT) && s3_tool_key(PAD, 127) && length == 2);
     while (length < sizeof note)
-        assert(s3_tool_key(NOTES, length % 70 ? 'W' : S3_KEY_ENTER));
-    assert(!s3_tool_key(NOTES, 'x'));
-    s3_tool_draw(&s, NOTES);
+        assert(s3_tool_key(PAD, length % 70 ? 'W' : S3_KEY_ENTER));
+    assert(!s3_tool_key(PAD, 'x'));
+    s3_tool_draw(&s, PAD);
     while (cursor)
-        assert(s3_tool_key(NOTES, S3_KEY_LEFT));
-    s3_tool_draw(&s, NOTES);
-    assert(!s3_tool_key(NOTES, S3_KEY_BACKSPACE));
+        assert(s3_tool_key(PAD, S3_KEY_LEFT));
+    s3_tool_draw(&s, PAD);
+    assert(!s3_tool_key(PAD, S3_KEY_BACKSPACE));
+    assert(s3_tool_key(COUNTDOWN, S3_KEY_ENTER));
+    assert(!s3_tool_tick(HOME, 4000) && left == 86000);
+    s3_tools_restore();
+    assert(!running && total == 90000 && left == total);
+    assert(cursor == sizeof note && length == sizeof note);
+    assert(s3_tool_key(PAD, S3_KEY_BACKSPACE));
+    s3_tools_restore();
+    assert(cursor == sizeof note - 1 && length == cursor);
+    assert(s3_save(S3_NOTE, "a\0b", 3));
+    assert(s3_save(S3_DURATION, &(uint32_t){1}, 4));
+    s3_tools_restore();
+    assert(!length && !cursor && total == 60000);
 }
 #endif

@@ -221,12 +221,12 @@ void update_write_start(update_writer_t *w, const update_io_t *io, const update_
 }
 
 /* The image starts like one of this system, and holds the version it is described as. */
-static bool head_fits(const update_writer_t *w)
+bool update_image_header(const uint8_t head[UPDATE_HEAD], const update_description_t *description)
 {
     char version[UPDATE_VERSION_MAX + 2] = {0};
-    memcpy(version, w->head + APP_VERSION, sizeof w->head - APP_VERSION);
-    return w->head[0] == IMAGE_MAGIC && !memcmp(w->head + APP_AT, APP_MAGIC, sizeof APP_MAGIC) &&
-           !strcmp(version, w->d->version);
+    memcpy(version, head + APP_VERSION, UPDATE_HEAD - APP_VERSION);
+    return head[0] == IMAGE_MAGIC && !memcmp(head + APP_AT, APP_MAGIC, sizeof APP_MAGIC) &&
+           !strcmp(version, description->version);
 }
 
 update_error_t update_write(update_writer_t *w, const void *data, size_t size)
@@ -241,7 +241,7 @@ update_error_t update_write(update_writer_t *w, const void *data, size_t size)
         if (at < sizeof w->head) {
             uint32_t k = n < sizeof w->head - at ? n : (uint32_t)sizeof w->head - at;
             memcpy(w->head + at, p, k);
-            if (at + k == sizeof w->head && !head_fits(w))
+            if (at + k == sizeof w->head && !update_image_header(w->head, w->d))
                 return UPDATE_DAMAGED;
         }
         if (at % UPDATE_SECTOR == 0 && !io->erase(io->context, at, UPDATE_SECTOR))

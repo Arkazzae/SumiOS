@@ -1,4 +1,4 @@
-# Everything that runs on a computer: tests and desktop tools. The firmware is built with ESP-IDF.
+# Host tests, desktop tools and freestanding ESP32-S3 builds.
 
 CC      ?= cc
 BUILD   ?= build/host
@@ -27,44 +27,195 @@ OBJECTS := $(LIB:%.c=$(BUILD)/%.o)
 PYTHON  ?= python3
 TEXT    := $(BUILD)/text
 SHELL_TEXT := $(TEXT)/components/shell/text
+S3_PREFS := targets/s3/preferences.c targets/s3/preferences.h targets/s3/store.c targets/s3/store.h \
+            $(TEXT)/targets/s3/text/text.h $(TEXT)/targets/s3/text/text.c
 OBJECTS += $(SHELL_TEXT)/text.o
 STAGE   := $(filter-out tools/stage/cities.c,$(wildcard tools/stage/*.c)) $(BUILD)/stage/cities.o
 TESTS   := $(patsubst tests/test_%.c,$(BUILD)/test_%,$(wildcard tests/test_*.c)) \
            $(patsubst apps/%/test.c,$(BUILD)/app_%,$(wildcard apps/*/test.c))
-TESTS   += $(BUILD)/test_make $(BUILD)/test_app_rom $(BUILD)/test_publish $(BUILD)/test_site
+PYTESTS := $(addprefix $(BUILD)/test_,app_rom publish xtensa_elf flash_layout usb_prepare s3_flash)
+TESTS   += $(BUILD)/test_make $(BUILD)/test_site $(PYTESTS)
 TESTS   += $(BUILD)/test_portal_store_usb
 TESTS   += $(BUILD)/test_s3_keys $(BUILD)/test_s3_launcher $(BUILD)/test_s3_loader
+TESTS   += $(BUILD)/test_s3_scheduler $(BUILD)/test_s3_store $(BUILD)/test_s3_motion $(BUILD)/test_s3_battery
+TESTS   += $(BUILD)/test_s3_ir
+TESTS   += $(BUILD)/test_s3_speaker $(BUILD)/test_s3_voice $(BUILD)/test_s3_calculator $(BUILD)/test_s3_civil
+TESTS   += $(BUILD)/test_s3_format $(BUILD)/test_s3_sd $(BUILD)/test_s3_fat $(BUILD)/test_s3_files
+TESTS   += $(BUILD)/test_s3_cache $(BUILD)/test_s3_card $(BUILD)/test_s3_update
 HEADERS := $(wildcard components/*/include/*/*.h components/*/src/*.h tests/*.h tools/*/*.h \
            sdk/*.h sdk/include/*.h sdk/include/*/*.h)
 
-.PHONY: test clean
-test: $(TESTS)
+.PHONY: test clean test-s3-host test-s3-ota
+test: $(TESTS) test-s3-host
 	@fail=0; for t in $(TESTS); do \
 	  if $$t; then echo "ok    $$(basename $$t)"; else echo "FAIL  $$(basename $$t)"; fail=1; fi; \
 	done; exit $$fail
+
+test-s3-host: $(BUILD)/check_update $(BUILD)/transfer_bridge $(BUILD)/settings_image test-s3-ota
+	$(BUILD)/check_update updates/test.json updates/test.json.sig
+	$(PYTHON) -BS tests/test_s3_settings.py $(BUILD)/settings_image
+	$(PYTHON) -BS targets/s3/tests/test_transfer.py $(BUILD)/transfer_bridge
+	$(PYTHON) -B targets/s3/tests/test_image.py
+	$(PYTHON) -B targets/s3/tests/test_rom.py
+
+test-s3-ota:
+	$(PYTHON) -BS tests/device/update/ota_vectors.py $(BUILD)/ota
+	$(CC) $(CFLAGS) $(SAN) -include $(BUILD)/ota/key.h -o $(BUILD)/test_s3_ota \
+	    targets/s3/tests/test_ota.c targets/s3/boot/loader/slots.c targets/s3/boot/loader/image.c \
+	    targets/s3/boot/loader/sha256.c targets/s3/update/ota.c targets/s3/update/auth.c targets/s3/update/p256.c
+	$(BUILD)/test_s3_ota $(BUILD)/ota/first.s3u $(BUILD)/ota/second.s3u
 
 $(BUILD)/%.o: %.c $(HEADERS)
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) $(SAN) -c -o $@ $<
 
-# Compare the standalone ADV decoder with the system keymap on a simulated bus.
+S3_UPDATE := targets/s3/update/p256.c targets/s3/update/auth.c targets/s3/update/verify.c targets/s3/boot/loader/sha256.c \
+             components/update/src/json.c components/update/src/update.c
+S3_UPDATE_HEADERS := $(wildcard components/update/include/update/*.h targets/s3/update/*.h) \
+                     targets/s3/boot/loader/sha256.h targets/s3/boot/loader/image.h
+
+$(BUILD)/check_update: tools/release/check_update.c $(S3_UPDATE) $(S3_UPDATE_HEADERS)
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) -Itargets/s3 -o $@ $(filter %.c,$^)
+
+$(BUILD)/settings_image: tools/settings_image.c targets/s3/store.c targets/s3/store.h targets/s3/flash.h \
+                         targets/s3/tests/nor.c targets/s3/tests/nor.h
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) -Itargets/s3 -DS3_FLASH_STORE -o $@ $(filter %.c,$^)
+
+$(BUILD)/update_vectors.h: tests/device/update/native_vectors.py updates/test.json updates/test.json.sig
+	@mkdir -p $(@D)
+	$(PYTHON) -B $< > $@.tmp && mv $@.tmp $@
+
+$(BUILD)/update_test_key.h: tests/device/update/native_vectors.py
+	@mkdir -p $(@D)
+	$(PYTHON) -B $< --key > $@.tmp && mv $@.tmp $@
+
+$(BUILD)/test_s3_update: tests/device/update/native.c $(S3_UPDATE) $(S3_UPDATE_HEADERS) tests/test.h \
+                         $(BUILD)/update_vectors.h $(BUILD)/update_test_key.h
+	$(CC) $(CFLAGS) $(SAN) -Itargets/s3 -I$(BUILD) -include $(BUILD)/update_test_key.h \
+	    -o $@ $(filter %.c,$^)
+
+$(BUILD)/test_s3_card: targets/s3/tests/test_card.c targets/s3/tests/card_disk.c targets/s3/tests/card_model.c \
+                      targets/s3/tests/card_disk.h targets/s3/tests/card_model.h tests/test.h \
+                      targets/s3/card/read.c targets/s3/card/sd.c targets/s3/card/fat.c targets/s3/update/ota.c \
+                      $(wildcard targets/s3/card/*.h) $(S3_UPDATE) $(S3_UPDATE_HEADERS)
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) $(SAN) -o $@ $(filter %.c,$^)
+
+$(BUILD)/test_s3_cache: targets/s3/tests/test_cache.c targets/s3/card/cache.c targets/s3/card/cache.h targets/s3/boot/catalog/apps.inc \
+                       targets/s3/boot/loader/sha256.c targets/s3/boot/loader/image.h targets/s3/app.h \
+                       targets/s3/flash.h targets/s3/boot/catalog/scan.h sdk/package.h tests/test.h \
+                       targets/s3/boot/loader/sha256.h
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) $(SAN) -o $@ $(filter %.c,$^)
+
+S3_FILES := $(addprefix targets/s3/card/,sd.c fat.c blocks.c names.c volume.c directory.c files.c) \
+            components/portal/src/path.c targets/s3/tests/card_model.c targets/s3/tests/files_disk.c
+$(BUILD)/transfer_bridge: targets/s3/tests/transfer_bridge.c $(S3_FILES) targets/s3/transfer.c targets/s3/transfer.h \
+                         targets/s3/card/cache.c targets/s3/boot/loader/sha256.c targets/s3/boot/catalog/apps.inc \
+                         targets/s3/app.h targets/s3/flash.h targets/s3/tests/card_model.h targets/s3/tests/files_disk.h \
+                         $(wildcard targets/s3/card/*.h targets/s3/boot/loader/*.h) $(HEADERS)
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) $(SAN) -DS3_FILE_TEST -Icomponents/portal/src -o $@ $(filter %.c,$^)
+
+$(BUILD)/test_s3_files: targets/s3/tests/test_files.c $(S3_FILES) $(wildcard targets/s3/card/*.h) \
+                       targets/s3/tests/card_model.h targets/s3/tests/files_disk.h components/system/src/fat.h \
+                       components/portal/include/portal/private.h components/portal/src/utf8.h \
+                       components/portal/include/portal/path.h sdk/include/sumios/files.h tests/test.h
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) $(SAN) -DS3_FILE_TEST -Icomponents/portal/src -o $@ $(filter %.c,$^)
+
+$(BUILD)/test_s3_fat: targets/s3/tests/test_fat.c targets/s3/tests/card_disk.c targets/s3/tests/card_disk.h \
+                     targets/s3/card/fat.c targets/s3/card/fat.h targets/s3/tests/card_model.h tests/test.h
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) $(SAN) -o $@ $(filter %.c,$^)
+
+$(BUILD)/test_s3_sd: targets/s3/tests/test_sd.c targets/s3/tests/card_model.c targets/s3/tests/card_model.h \
+                    targets/s3/card/sd.c targets/s3/card/sd.h targets/s3/card/spi.h tests/test.h
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) $(SAN) -o $@ $(filter %.c,$^)
+
+$(BUILD)/test_s3_format: targets/s3/tests/test_format.c targets/s3/format.c targets/s3/format.h \
+                         targets/s3/decimal.c targets/s3/decimal.h tests/test.h
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) $(SAN) -o $@ $(filter %.c,$^)
+
+$(BUILD)/test_s3_scheduler: targets/s3/tests/test_scheduler.c targets/s3/scheduler.c \
+                            targets/s3/scheduler.h tests/test.h
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) $(SAN) -o $@ $(filter %.c,$^)
+
+$(BUILD)/test_s3_store: targets/s3/tests/test_store.c $(S3_PREFS) targets/s3/flash.h \
+                        targets/s3/tests/nor.c targets/s3/tests/nor.h \
+                        components/board/include/board/backlight.h tests/test.h
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) $(SAN) -DS3_FLASH_STORE -I$(TEXT)/targets/s3 -o $@ $< \
+	    targets/s3/store.c targets/s3/preferences.c targets/s3/tests/nor.c
+
+$(BUILD)/test_s3_speaker: targets/s3/tests/test_speaker.c targets/s3/tests/i2s_model.h \
+                          targets/s3/i2s.c targets/s3/i2s.h targets/s3/speaker.c targets/s3/speaker.h \
+                          targets/s3/effects.c targets/s3/effects.h targets/s3/bus.h \
+                          components/system/src/synth.h components/board/src/es8311.h $(HEADERS)
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) $(SAN) -Icomponents/board/src -Icomponents/system/src -o $@ $< targets/s3/speaker.c targets/s3/effects.c
+
+S3_PLAYBACK := targets/s3/playback.c targets/s3/pcm.c $(wildcard components/audio/src/*.c) \
+               $(addprefix components/player/src/,machine.c mix.c resample.c tracks.c)
+$(BUILD)/test_s3_voice: targets/s3/tests/test_voice.c targets/s3/tests/silence.h $(S3_FILES) $(S3_PLAYBACK) targets/s3/voice.c \
+                        $(wildcard components/player/include/player/*.h components/audio/include/audio/*.h) \
+                        components/audio/src/mp3_internal.h components/shell/include/shell/live.h \
+                        targets/s3/tests/i2s_model.h targets/s3/tests/card_model.h targets/s3/tests/files_disk.h \
+                        targets/s3/speaker.c targets/s3/effects.c targets/s3/i2s.c \
+                        $(wildcard targets/s3/card/*.h targets/s3/*.h) components/board/src/es8311.h \
+                        components/system/src/synth.h components/system/src/fat.h components/player/include/player/mix.h \
+                        sdk/include/sumios/files.h tests/test.h
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) $(SAN) -DS3_CARD -DS3_BOOT_APPS -DS3_FILE_TEST -Icomponents/portal/src -Icomponents/board/src -Icomponents/system/src \
+		-o $@ $(filter-out targets/s3/i2s.c,$(filter %.c,$^))
+
+$(BUILD)/test_s3_ir: targets/s3/tests/test_ir.c targets/s3/ir.c targets/s3/ir.h targets/s3/app.h \
+                     targets/s3/clock.h components/board/include/board/pins.h sdk/include/sumios/devices.h tests/test.h
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) $(SAN) -o $@ $<
+
+$(BUILD)/test_s3_battery: targets/s3/tests/test_battery.c targets/s3/tests/adc_model.h \
+                          targets/s3/battery.c targets/s3/battery.h components/board/src/lipo.h \
+                          components/board/include/board/pins.h tests/test.h
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) $(SAN) -Icomponents/board/src -o $@ $<
+
+$(BUILD)/test_s3_civil: targets/s3/tests/test_civil.c targets/s3/civil.c targets/s3/civil.h \
+                        components/system/src/city_api.c components/shell/include/shell/date.h \
+                        $(S3_PREFS) $(OBJECTS) $(HEADERS)
+	$(CC) $(CFLAGS) $(SAN) -I$(TEXT)/targets/s3 -o $@ $< targets/s3/civil.c \
+	    components/system/src/city_api.c targets/s3/preferences.c targets/s3/store.c $(OBJECTS) $(LDLIBS)
+
+$(BUILD)/test_s3_motion: targets/s3/tests/test_motion.c components/board/src/bmi270.c \
+                         components/board/src/bmi270_config.c $(HEADERS)
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) $(SAN) -Icomponents/board/src -Icomponents/system/src -o $@ $(filter %.c,$^)
+
+# Run the ADV driver and the shared keymap over a simulated GPIO bus.
 $(BUILD)/test_s3_keys: targets/s3/tests/test_keys.c components/system/src/keymap.c \
-                       targets/s3/keys.c targets/s3/keys.h $(HEADERS)
+                       targets/s3/keys.c targets/s3/keys.h targets/s3/clock.h components/board/src/key.h \
+                       targets/s3/bus.c targets/s3/bus.h $(HEADERS)
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) $(SAN) -o $@ $(wordlist 1,2,$^)
 
 # Draw the standalone carousel and the system launcher with the same host renderer.
 $(BUILD)/test_s3_launcher: targets/s3/tests/test_launcher.c targets/s3/launcher.c \
-                           targets/s3/launcher.h targets/s3/desktop.h $(OBJECTS) $(HEADERS)
-	$(CC) $(CFLAGS) $(SAN) -o $@ $< $(OBJECTS) $(LDLIBS)
+                           targets/s3/launcher.h targets/s3/desktop.h $(OBJECTS) $(HEADERS) $(S3_PREFS)
+	$(CC) $(CFLAGS) $(SAN) -I$(TEXT)/targets/s3 -o $@ $< targets/s3/preferences.c \
+	    targets/s3/store.c $(OBJECTS) $(LDLIBS)
 
 # Check the S3 image selector on the host without an Xtensa toolchain or emulator.
 S3_LOADER := targets/s3/boot/loader
-$(BUILD)/loader_vectors.h: $(S3_LOADER)/vectors.py $(S3_LOADER)/pins.py
+$(BUILD)/loader_vectors.h: $(S3_LOADER)/vectors.py $(S3_LOADER)/pins.py targets/s3/image.py tools/xtensa_elf.py
 	@mkdir -p $(@D)
 	$(PYTHON) -B $< > $@.tmp && mv $@.tmp $@
 
-$(BUILD)/test_s3_loader: $(addprefix $(S3_LOADER)/,test_loader.c image.c sha256.c image.h) \
+$(BUILD)/test_s3_loader: $(addprefix $(S3_LOADER)/,test_loader.c image.c sha256.c image.h trial.h sha256.h) \
                          $(BUILD)/loader_vectors.h tests/test.h
 	$(CC) $(CFLAGS) $(SAN) -I$(BUILD) -o $@ $(filter %.c,$^)
 
@@ -131,8 +282,8 @@ $(BUILD)/test_make: tools/text/test_make.py
 	  "$(CC)" "$(CFLAGS) $(SAN)" "$(PYTHON)" > $@
 	@chmod +x $@
 
-# The ROM allowlist and the tool that publishes apps, including sumios.json.
-$(BUILD)/test_app_rom $(BUILD)/test_publish: $(BUILD)/%: tests/%.py
+# Offline build tools and the published app index.
+$(PYTESTS): $(BUILD)/%: tests/%.py
 	@mkdir -p $(@D)
 	printf '#!/bin/sh\nout=$$(%s -B $< 2>&1) || { echo "$$out"; exit 1; }\n' \
 	  "$(PYTHON)" > $@
@@ -155,7 +306,7 @@ $(BUILD)/stage/names.h: $(SHELL_TEXT)/stamp $(SHELL_TEXT)/text.h components/shel
 	@mkdir -p $(@D)
 	grep -ho '\<\(text\|find\|city\)_[a-z0-9_]*\>' $^ | sort -u | sed 's/.*/#define & stage_&/' > $@
 
-$(BUILD)/stage/cities.o: tools/stage/cities.c $(BUILD)/stage/names.h $(SHELL_TEXT)/text.c $(HEADERS)
+$(BUILD)/stage/cities.o: tools/stage/cities.c components/system/src/city_api.c $(BUILD)/stage/names.h $(SHELL_TEXT)/text.c $(HEADERS)
 	$(CC) $(CFLAGS) $(SAN) -I$(SHELL_TEXT) -include $(BUILD)/stage/names.h -c -o $@ $<
 
 # Keep the objects, so that a change to one app builds only that app.
@@ -167,9 +318,21 @@ $(BUILD)/app_vpn: apps/qr/qr.c apps/qr/qr.h
 
 # An app and its test, in front of the stage that plays the system.
 .SECONDEXPANSION:
-$(BUILD)/app_%: $$(wildcard apps/$$*/*.[ch]) $$(call texts,apps/$$*) $(STAGE) $(OBJECTS) $(HEADERS)
+$(BUILD)/app_%: $$(wildcard apps/$$*/*.[ch]) $$(call texts,apps/$$*) $(wildcard apps/common/*.h) $(STAGE) $(OBJECTS) $(HEADERS)
 	$(CC) $(CFLAGS) -I$(TEXT)/apps/$*/text $(SAN) -DAPP_FOLDER='"apps/$*"' -o $@ \
 	  $(filter %.c $(BUILD)/stage/cities.o,$(filter-out $(INCLUDED),$^)) $(APP_OBJECTS) $(LDLIBS)
+
+# Exercise the full Calculator suite with the same conversions as the S3 ABI.
+$(BUILD)/s3/calculator.o: apps/calculator/app.c apps/calculator/units.h $(TEXT)/apps/calculator/text/text.h $(HEADERS)
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) $(SAN) -I$(TEXT)/apps/calculator/text -Dstrtod=s3_strtod \
+	  -Dstrtol=s3_strtol -Dsnprintf=s3_snprintf -c $< -o $@
+
+$(BUILD)/test_s3_calculator: $(BUILD)/s3/calculator.o apps/calculator/test.c apps/calculator/units.c \
+                             $(TEXT)/apps/calculator/text/text.c $(STAGE) $(OBJECTS) $(HEADERS) \
+                             targets/s3/format.c targets/s3/format.h targets/s3/decimal.c targets/s3/decimal.h
+	$(CC) $(CFLAGS) $(SAN) -I$(TEXT)/apps/calculator/text -DAPP_FOLDER='"apps/calculator"' \
+	  -o $@ $< $(filter %.c $(BUILD)/stage/cities.o,$^) $(APP_OBJECTS) $(LDLIBS)
 
 # An app with a text/ folder gets its own text.h and text.c, so it is not linked with the shell's.
 APP_OBJECTS = $(filter-out $(BUILD)/components/shell/% $(SHELL_TEXT)/%,$(OBJECTS))
@@ -211,4 +374,22 @@ test-sumi:
 
 # The installer page's logic: languages, a browser without Web Serial, the checks of the image.
 test-site:
-	node --test site/test_site.mjs
+	node --test site/test_site.mjs site/test_rom.mjs
+
+# Standalone Cardputer ADV builds. These targets never open a device.
+.PHONY: s3 s3-apps s3-bundle test-s3 test-s3-apps
+s3:
+	PYTHON="$(PYTHON)" sh targets/s3/build.sh
+
+s3-apps:
+	PYTHON="$(PYTHON)" sh targets/s3/build.sh --apps
+
+s3-bundle: s3-apps
+	cd targets/s3 && . ./sources.sh && "$(PYTHON)" -BS boot/bundle.py
+
+test-s3:
+	PYTHON="$(PYTHON)" sh targets/s3/boot/build.sh
+
+test-s3-apps: $(BUILD)/settings_image
+	PYTHON="$(PYTHON)" sh targets/s3/boot/build.sh --apps
+	$(PYTHON) -BS tests/test_s3_migration.py $(BUILD)/settings_image

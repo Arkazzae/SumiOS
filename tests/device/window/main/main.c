@@ -29,7 +29,7 @@
 #include "spi_flash_mmap.h"
 #include "system/slots.h"
 
-#include "app.h"
+#include "window.h"
 #include "work.h"
 
 /* The globals window is never part of the heap. */
@@ -47,7 +47,6 @@ enum { PAGE_A = 0, PAGE_B = 1, PAGE_SCRATCH = 3 };
 #define SECTOR    0x1000u
 #define BLOCK     8192u /* stack of the app task, allocated when it opens */
 #define MHZ       240u
-#define CRC_FIELD offsetof(struct app_header, crc)
 
 struct image {
     const uint8_t *data;
@@ -110,16 +109,6 @@ static struct image image(int variant)
     return (struct image){app_b_start, app_b_end - app_b_start};
 }
 
-static uint32_t crc32(uint32_t crc, const uint8_t *p, uint32_t n)
-{
-    while (n--) {
-        crc ^= *p++;
-        for (int i = 0; i < 8; i++)
-            crc = crc >> 1 ^ (0xEDB88320u & -(crc & 1));
-    }
-    return crc;
-}
-
 /* The system side of the table. Each call marks the app as inside the system. */
 static void sys_say(const char *format, ...)
 {
@@ -167,24 +156,7 @@ static const char *check_header(uint32_t page)
 {
     if (esp_partition_read(apps, page * APP_WINDOW, &head, sizeof(head)) != ESP_OK)
         return "cannot read";
-    const struct app_header *h = &head;
-    if (h->magic != APP_MAGIC)
-        return "not an app";
-    if (h->abi != APP_ABI)
-        return "other interface version";
-    if (h->base != APP_CODE)
-        return "linked for another address";
-    if (h->size < sizeof(*h) || h->size > APP_WINDOW)
-        return "size";
-    if (h->text_end <= APP_CODE + sizeof(*h) || h->text_end > APP_CODE + h->size)
-        return "code size";
-    if (h->entry < APP_CODE + sizeof(*h) || h->entry >= h->text_end)
-        return "entry point outside the code";
-    if (h->data_load < h->text_end - APP_CODE || h->data_load + h->data_size != h->size)
-        return "starting values of .data";
-    if (h->data != APP_RAM || h->data_size + h->bss_size > APP_RAM_SIZE)
-        return "globals outside the RAM window";
-    return NULL;
+    return window_header(&head);
 }
 
 static bool map(uint32_t page)
@@ -210,26 +182,6 @@ static void forget_constants(void)
                     ESP_CACHE_MSYNC_FLAG_DIR_M2C | ESP_CACHE_MSYNC_FLAG_TYPE_DATA);
 }
 
-static const char *verify(void)
-{
-    const uint8_t *p = (const uint8_t *)APP_CONST;
-    if (memcmp(p, &head, CRC_FIELD))
-        return "header in the data view differs from flash";
-    static const uint8_t zero[4];
-    uint32_t crc = crc32(~0u, p, CRC_FIELD);
-    crc = crc32(crc, zero, 4);
-    crc = ~crc32(crc, p + CRC_FIELD + 4, head.size - CRC_FIELD - 4);
-    if (crc != head.crc)
-        return "CRC";
-    return NULL;
-}
-
-static void load_globals(void)
-{
-    memcpy((void *)APP_RAM, (const void *)(APP_CONST + head.data_load), head.data_size);
-    memset((void *)(APP_RAM + head.data_size), 0, APP_RAM_SIZE - head.data_size);
-}
-
 static bool open_app(uint32_t page)
 {
     const char *why = check_header(page);
@@ -240,13 +192,13 @@ static bool open_app(uint32_t page)
     if (!map(page))
         return false;
     forget_constants();
-    why = verify();
+    why = window_verify(&head, (const uint8_t *)APP_CONST);
     if (why) {
         result(false, "header", "page %" PRIu32 " after mapping: %s", page, why);
         esp_mmu_unmap((void *)APP_CODE);
         return false;
     }
-    load_globals();
+    window_load(&head);
     return true;
 }
 

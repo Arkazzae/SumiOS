@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Makes the files of a release from a finished build, in build/release.
 
-Run it after `idf.py build` and `tools/apps/build.py`, in the same environment. With --tag it also
+Run after building the firmware and the apps. Use --prepared with inputs from prepare.py on
+a machine with Python alone. With --tag it also
 checks that the tag, version.txt and the changelog agree. system.json describes the update for
 devices; tools/release/sign.py signs it.
 """
@@ -9,17 +10,21 @@ devices; tools/release/sign.py signs it.
 import argparse
 import hashlib
 import json
-import os
+import functools
+import operator
 import re
 import shutil
-import subprocess
+import struct
 import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "tools"))
+from flash_layout import FLASH, compose, partition_table, partitions
+from prepare import check_key, hashes, prepare
+
 BUILD = ROOT / "build"
 OUT = BUILD / "release"
-FLASH = 0x800000
 VERSION = r"\d+\.\d+\.\d+(-(alpha|beta|rc)\.\d+)?"
 DESCRIPTION_AT = 0x20  # Of the system's image: a magic number, 12 bytes, and the version.
 DESCRIPTION = 0xABCD5432
@@ -28,14 +33,6 @@ REPOSITORY = "Arkazzae/SumiOS"
 BOARD = "cardputer-adv"
 # What a device reads of system.json, as components/update/include/update/update.h limits it.
 TEXT_MAX, NOTES, NOTE_MAX = 2048, 4, 79
-
-
-def partition(name):
-    for line in (ROOT / "partitions.csv").read_text().splitlines():
-        cells = [c.strip() for c in line.split(",")]
-        if cells[0] == name:
-            return int(cells[3], 0)
-    sys.exit(f"partitions.csv has no `{name}`")
 
 
 def changes(version):
@@ -90,61 +87,65 @@ def description(version, image, section):
     return text
 
 
+def check_image(raw, *, embedded=False):
+    """Verify an S3 ROM envelope and digest, optionally inside a larger slot."""
+    if (len(raw) < 80 or len(raw) % 16 or raw[0] != 0xe9 or not 1 <= raw[1] <= 16 or
+            raw[2:4] != b"\x02\x3f" or raw[12:14] != b"\x09\0" or raw[23] != 1):
+        sys.exit("Expected an S3 image with DIO, 8 MiB, 80 MHz and a digest")
+    offset, checksum = 24, 0xef
+    for _ in range(raw[1]):
+        if offset + 8 > len(raw) - 32:
+            sys.exit("Truncated segment header")
+        size = struct.unpack_from("<I", raw, offset + 4)[0]
+        offset += 8
+        if size % 4 or size > len(raw) - offset - 32:
+            sys.exit("Invalid S3 segment size")
+        checksum = functools.reduce(operator.xor, raw[offset:offset + size], checksum)
+        offset += size
+    tail = bytes(15 - offset % 16) + bytes([checksum])
+    if embedded:
+        raw = raw[:offset + len(tail) + 32]
+    if raw[offset:-32] != tail or hashlib.sha256(raw[:-32]).digest() != raw[-32:]:
+        sys.exit("Bad S3 image trailer")
+
+
 def full_image(path):
     """Everything a new device needs, from address 0 to the end of the flash."""
-    args = json.loads((BUILD / "flasher_args.json").read_text())
-    files = {int(at, 0): BUILD / name for at, name in args["flash_files"].items()}
-    files[partition("apps")] = BUILD / "apps" / "apps.bin"
-    subprocess.run([sys.executable, "-m", "esptool", "--chip", "esp32s3", "merge-bin", "-o",
-                    str(path), *args["write_flash_args"],
-                    *(str(x) for at in sorted(files) for x in (hex(at), files[at]))],
-                   check=True, stdout=subprocess.DEVNULL)
-    image = path.read_bytes()
-    if len(image) != FLASH:
-        sys.exit(f"the full image has {len(image)} bytes, the flash {FLASH}")
-    for at, name in files.items():
-        data = name.read_bytes()
-        if image[at:at + len(data)] != data:
-            sys.exit(f"the full image does not hold {name.name} at {at:#x}")
+    layout = partitions(ROOT)
+    loader = (BUILD / "bootloader/bootloader.bin").read_bytes()
+    firmware = (BUILD / "sumios.bin").read_bytes()
+    check_image(loader)
+    check_image(firmware)
+    if (BUILD / "partition_table/partition-table.bin").read_bytes() != partition_table(layout):
+        sys.exit("Built partition table does not match partitions.csv")
+    apps = (BUILD / "apps/apps.bin").read_bytes()
+    if len(apps) != layout["apps"].size:
+        sys.exit("Expected the full apps partition")
+    if (BUILD / "ota_data_initial.bin").read_bytes() != b"\xff" * layout["otadata"].size:
+        sys.exit("Expected empty OTA selection data")
+    image = compose(layout, loader, {"system_a": firmware, "apps": apps}, table=True)
+    path.write_bytes(image)
+    if len(image) != FLASH or path.read_bytes() != image:
+        sys.exit("Could not verify the full image")
 
 
-LICENCE_FILE = re.compile(r"(licen[cs]e|copying)([._-].*)?", re.I)
-NOT_SHIPPED = {"test", "tests", "test_apps", "host_test", "examples", "docs", "doc"}
-
-
-def licences(path, version):
-    """Every licence the files of a release come under, in one text: SumiOS, the parts in
-    LICENSES/, and ESP-IDF with the licence files of each component the build used. A component
-    takes its own as found near its top, so the list follows ESP-IDF without being kept by hand."""
-    idf = Path(os.environ["IDF_PATH"]).resolve()
-    parts = [("SumiOS", ROOT, ROOT / "LICENSE")]
-    parts += [(p.stem, ROOT, p) for p in sorted((ROOT / "LICENSES").iterdir())]
-    parts += [("ESP-IDF", idf, idf / "LICENSE"),
-              ("ESP-IDF, its parts from others", idf, idf / "docs" / "en" / "COPYRIGHT.rst")]
-    built = json.loads((BUILD / "project_description.json").read_text())
-    for name in sorted(n for n in built["build_components"] if n):
-        top = Path(built["build_component_info"][name]["dir"]).resolve()
-        if idf not in top.parents:
-            continue
-        for folder, inner, files in os.walk(top):
-            depth = len(Path(folder).relative_to(top).parts)
-            inner[:] = [] if depth >= 3 else sorted(d for d in inner if d not in NOT_SHIPPED)
-            parts += [(name, idf, Path(folder, f)) for f in sorted(files) if
-                      LICENCE_FILE.fullmatch(f)]
-    if not any(base == idf and file.relative_to(idf).parts[0] == "components"
-               for _, base, file in parts):
-        sys.exit("no licence file was found in the components of ESP-IDF")
-    text = [f"SumiOS {version}: the licences of everything in its files.\n"]
-    for title, base, file in parts:
-        rule = "=" * 100
-        text.append(f"\n{rule}\n{title}: {file.relative_to(base)}\n{rule}\n\n")
-        text.append(file.read_text(errors="replace").rstrip() + "\n")
-    path.write_text("".join(text))
+def licences(version, prepared):
+    if (BUILD / "CMakeCache.txt").exists():
+        check_key(BUILD)
+    inputs = (json.loads((BUILD / "firmware.json").read_text()) if prepared
+              else prepare(ROOT, BUILD))
+    text = inputs.get("licences")
+    if (inputs.get("format") != 1 or inputs.get("version") != version or
+            inputs.get("files") != hashes(BUILD) or not isinstance(text, str) or
+            not text.startswith(f"SumiOS {version}: ") or not text.strip()):
+        sys.exit("Firmware inputs and notices do not match this build")
+    return text
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--tag", help="the tag this release is made from")
+    parser.add_argument("--prepared", action="store_true", help="use the exported build and notices")
     args = parser.parse_args()
 
     version = (ROOT / "version.txt").read_text().strip()
@@ -160,9 +161,7 @@ def main():
     built = built_version(image)
     if built != version:
         sys.exit(f"build/ holds {built}, but version.txt says {version}")
-    cache = BUILD / "CMakeCache.txt"
-    if cache.exists() and re.search(r"^SUMIOS_TEST_KEY:\w+=.", cache.read_text(), re.M):
-        sys.exit("build/ trusts the key of a test, so it cannot be released")
+    notices = licences(version, args.prepared)
 
     shutil.rmtree(OUT, ignore_errors=True)
     OUT.mkdir(parents=True)
@@ -170,7 +169,7 @@ def main():
     for kind in ("bin", "elf"):
         shutil.copyfile(BUILD / f"sumios.{kind}", OUT / f"sumios-{version}.{kind}")
     (OUT / "system.json").write_text(description(version, image, section))
-    licences(OUT / f"sumios-{version}-licences.txt", version)
+    (OUT / f"sumios-{version}-licences.txt").write_text(notices)
     sums = [f"{hashlib.sha256(p.read_bytes()).hexdigest()}  {p.name}\n" for p in sorted(OUT.iterdir())]
     (OUT / "SHA256SUMS").write_text("".join(sums))
     install = (ROOT / "tools" / "release" / "install.md").read_text().replace("{version}", version)

@@ -44,11 +44,10 @@ jobs:
         with:
           name: release
           path: build/release
-      - name: Sign the update file and add it to the draft
+      - name: Build the native public verifier
+        run: make build/host/check_update
+      - name: Sign the update file
         env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-          TAG: ${{ github.ref_name }}
           KEY: ${{ secrets.SUMIOS_SIGNING_KEY }}
           SUMIOS_KEY_PASSPHRASE: ${{ secrets.SUMIOS_SIGNING_PASSPHRASE }}
         run: |
@@ -57,4 +56,11 @@ jobs:
           trap 'rm -f "$RUNNER_TEMP/daily.pem"' EXIT
           printf '%s\n' "$KEY" > "$RUNNER_TEMP/daily.pem"
           "$RUNNER_TEMP/py/bin/python" tools/release/sign.py build/release --key "$RUNNER_TEMP/daily.pem"
+      - name: Verify the signed file and add it to the draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          build/host/check_update "build/release/sumios-${TAG#v}.update"
           gh release upload "$TAG" "build/release/sumios-${TAG#v}.update"

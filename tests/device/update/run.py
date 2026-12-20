@@ -21,7 +21,6 @@ take its public key, which a release refuses.
 import json
 import re
 import struct
-import subprocess
 import sys
 from pathlib import Path
 
@@ -31,7 +30,7 @@ from cryptography.hazmat.primitives.asymmetric import ec
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
 sys.path.insert(0, str(HERE.parents[2] / "tools" / "release"))
-from device import (OTADATA, ROOT, SLOT_B, build, claim, flash, log_until, partition,  # noqa: E402
+from device import (OTADATA, ROOT, SLOT_B, backup, build, claim, flash, log_until, partition,  # noqa: E402
                     start_next)
 from pack import BOARD, description  # noqa: E402
 from sign import signature, update_file  # noqa: E402
@@ -100,10 +99,7 @@ def bundle(found):
 
 
 def read_slot_a(port, to):
-    subprocess.run(
-        [sys.executable, "-m", "esptool", "--chip", "esp32s3", "-p", port, "-b", "460800",
-         "--after", "no-reset", "read-flash", hex(SLOT_A), hex(SLOT_SIZE), str(to)],
-        check=True, stdout=subprocess.DEVNULL)
+    backup(port, SLOT_A, SLOT_SIZE, to)
 
 
 def main():

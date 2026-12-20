@@ -1,28 +1,71 @@
-# ESP32-S3 second stage for QEMU
+# ESP32-S3 second stage
 
-The only target is the synthetic 8 MiB disk used by the emulator. The ROM
+Both the interactive and diagnostic builds use this loader. Tests use
+a temporary 8 MiB disk in QEMU. The ROM
 loads this stage at reset from offset zero. Its stack and code windows sit
-above both application windows. At entry, reset the register windows and
+above the staging area. At entry, reset the register windows and
 reserve a caller frame for the Xtensa window spill handler. Keep the ROM
 exception vectors. Clear the two automatic flash boot watchdog flags and
 set the ROM's in-memory flash geometry before reading beyond 2 MiB.
 
-The build checks both esptool envelopes, including padding, XOR checksum
-and appended SHA-256. It compiles each file length and its full SHA-256
-into the loader. Either file changing requires rebuilding the loader.
-The ROM SPI read function copies one file at a time into the application's
-128 KiB data window. The hash covers this exact copy. After checking both
+The [image tool](../../image.py) checks both envelopes, including padding, XOR checksum
+and appended SHA-256. It pins the length and SHA-256 of each resident
+factory image in the loader. Changing a factory pin requires rebuilding
+the loader. The package build can also boot a signed native image.
+The ROM SPI read function stages one resident image at a time in the first 128 KiB
+of application data RAM. Each loaded segment is at most 64 KiB. Only
+zeroed BSS, stack and guard may extend to the 284 KiB cold boot limit
+at 0x3fce7000. The final jump has no return address. Startup switches
+stacks and prepares a fresh spill frame before the first BSS write.
+That lets BSS and the stack reclaim the loader's aliased code, data and
+old stack while staying below the app ABI word at 0x3fce9700. The
+[internal SRAM map](https://documentation.espressif.com/esp32-s3_technical_reference_manual_en.pdf#page=403)
+describes the instruction and data aliases.
+The hash covers the staged file. After checking both
 segment layouts, the fixed entry address and startup literals, the loader
-copies code into IRAM and moves data down in place. The application clears
-BSS and sets up its own stack.
+copies code into IRAM and moves data down in place. The application sets up
+its own stack and clears BSS.
+
+The package desktop and full graphics test also have [mapped sections](../mapped.ld).
+The first 44 bytes of resident data hold `S3MAP001`, a byte count and the
+eight SHA-256 words of this payload in little-endian order. The payload
+starts at offset 0x20000 within the primary slot. The builder fills the
+gap with erased bytes. The factory mapping can use up to 0x260000 bytes.
+For a signed A/B image the entire file must fit within 0x260000 bytes,
+including the resident image and gap. The [slot selector](slots.c)
+checks this whole file against the signed digest before attempting a map.
+
+After checking the resident hash, the loader [maps](../mapper.h) the
+payload starting at MMU page 16. Code at 0x42100000 includes graphics,
+city and clock services, decimal conversions and linked math routines. Read-only data
+follows it in the 0x3c100000 alias of the same pages. The loader checks the
+digest through that alias before copying the resident code or starting it.
+The app window at page 256 is independent. Flash writes, page changes,
+startup and interrupt vectors stay in internal RAM. The rescue image
+cannot request a mapping. See the [S3 memory map](https://documentation.espressif.com/esp32-s3_technical_reference_manual_en.pdf#page=405).
 
 A missing ROM flash descriptor or a failed geometry setup reports
 `!flash-config` and stops before either slot is considered.
-A read error, unrecognized layout or hash mismatch at 0x20000 selects
-0x2a0000. If both fail, the loader reports S3:halt and spins. A stuck ROM
-call or a crash after the jump is outside this fallback mechanism. There
-is no persistent boot state, signature verification, write operation or
-rollback after launch. Replacing the loader would also replace the hashes.
+The package loader tries [native updates](../../update/README.md)
+in descending version order. If none boots, or in a build without A/B,
+it tries the pinned factory image at 0x20000 and then the rescue at
+0x2a0000. If both fail, the loader reports S3:halt and spins.
+
+Before entering a verified primary, the loader records its SHA-256,
+slot and a pending flag in the first 40 bytes of RTC slow RAM. It arms timer
+group 0's watchdog for a digital core reset after 16,000 ticks with
+an APB divider of 40,000. The interactive primary normally confirms after
+a first frame and two scheduler wakeups. A new signed trial also needs
+20 seconds of scheduler progress and a persistent confirmation in flash.
+Confirmation clears the flag and stops the watchdog. A software or
+watchdog reset before confirmation skips the matching slot and digest.
+Power-on ignores the RTC marker. The flash trial markers survive power loss.
+
+The [test fixture](../trial_test.c) checks the configuration, runs an
+abbreviated interrupt stage and triggers software resets in QEMU. Automatic
+watchdog reset and RTC retention still need a physical test. There is no
+deadline for a stuck ROM call before the trial or for a crash after confirmation.
+Replacing the loader would also replace the hashes.
 This design does not implement secure boot or the installed OTA protocol.
 
 Run `make build/host/test_s3_loader && build/host/test_s3_loader` from the
@@ -33,6 +76,8 @@ also runs the same C selector against the two actual binaries on the host.
 
 Reference locations in Espressif's ESP32-S3 sources (v6.1):
 
+- [Technical reference manual, chapters 12 and 13](https://documentation.espressif.com/esp32-s3_technical_reference_manual_en.pdf#page=665)
+- [QEMU timer group implementation](https://github.com/espressif/qemu/blob/esp-develop-9.2.2-20260417/hw/timer/esp_timg.c)
 - [ROM address map](https://github.com/espressif/esp-idf/blob/v6.1/components/esp_rom/esp32s3/ld/esp32s3.rom.ld)
   and [SPI flash ABI](https://github.com/espressif/esp-idf/blob/v6.1/components/esp_rom/include/esp_rom_spiflash.h)
 - [Memory layout](https://github.com/espressif/esp-idf/blob/v6.1/components/bootloader/subproject/main/ld/esp32s3/bootloader.memory.ld.in)

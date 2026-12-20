@@ -7,8 +7,8 @@
     python tools/apps/publish.py --check --tag  also that every app is published
     python tools/apps/publish.py --image        build/apps/apps.bin, with the apps from store/
 
-Publishing needs ESP-IDF in the version the firmware is built with, and refuses another. The rest
-runs with Python alone.
+Publishing checks the actual Xtensa compiler and binutils release.
+The list, image and catalog checks run with Python alone.
 
 Only `version` in apps/<id>/app.json is written by hand. A package is built once and never again:
 store/<id>/<version>.app. The index keeps, for each interface, the newest version built for it,
@@ -22,7 +22,6 @@ import functools
 import hashlib
 import importlib.util
 import json
-import os
 import re
 import struct
 import sys
@@ -32,7 +31,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
-IDF = "6.1.1"  # As in .github/workflows/firmware.yml.
+TOOLCHAIN = "esp-15.2.0_20251204"
 NAME = "SumiOS"
 # The file name of the index and the repository of the official source. Every path and address
 # below is made from these two.
@@ -293,19 +292,18 @@ def check(root, tag):
             failed.append(f"{info['id']} {info['version']} is not published")
         elif now not in ("new", "published"):
             failed.append(f"{info['id']}: {now}")
-    workflow = (root / ".github" / "workflows" / "firmware.yml").read_text(encoding="utf-8")
-    if f"espressif/idf:v{IDF}@" not in workflow:
-        failed.append(f"the firmware is not built with ESP-IDF {IDF}, which publish.py pins")
     return failed
 
 
-def idf_version(idf_path):
-    path = Path(idf_path or "/") / "components" / "esp_common" / "include" / "esp_idf_version.h"
-    if not idf_path or not path.is_file():
-        raise Refused("publishing needs the ESP-IDF environment")
-    header = path.read_text(encoding="utf-8")
-    return ".".join(re.search(rf"#define ESP_IDF_VERSION_{part}\s+(\d+)", header)[1]
-                    for part in ("MAJOR", "MINOR", "PATCH"))
+def check_toolchain():
+    """Check the programs that actually build packages, including mixed PATHs."""
+    for program in (build.CC, build.OBJDUMP):
+        try:
+            version = build.run([program, "--version"], program).partition("\n")[0]
+        except OSError as error:
+            raise Refused(f"need {program} from {TOOLCHAIN} on PATH: {error}") from error
+        if f"(crosstool-NG {TOOLCHAIN})" not in version:
+            raise Refused(f"expected {program} from {TOOLCHAIN}, got {version!r}")
 
 
 def publish(root, make):
@@ -412,6 +410,7 @@ def main():
     what = parser.add_mutually_exclusive_group()
     what.add_argument("--list", action="store_true")
     what.add_argument("--check", action="store_true")
+    what.add_argument("--check-toolchain", action="store_true", help="verify the package build tools")
     what.add_argument("--image", action="store_true")
     parser.add_argument("--tag", action="store_true", help="every app has to be published")
     args = parser.parse_args()
@@ -426,10 +425,11 @@ def main():
                 sys.exit("\n".join(failed))
         elif args.image:
             print("\n".join(image(ROOT, build.OUT, args.tag)))
+        elif args.check_toolchain:
+            check_toolchain()
+            print(TOOLCHAIN)
         else:
-            found = idf_version(os.environ.get("IDF_PATH"))
-            if found != IDF:
-                raise Refused(f"this is ESP-IDF {found}, packages are built with {IDF}")
+            check_toolchain()
             print("\n".join(publish(ROOT, build.build)) or "Nothing to publish.")
     except (Refused, build.Refused) as why:
         sys.exit(str(why))

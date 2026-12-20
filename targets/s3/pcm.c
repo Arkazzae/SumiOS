@@ -1,0 +1,112 @@
+/* Foreground package audio. A package never receives a DMA pointer. */
+#include "pcm.h"
+#include "app.h"
+#include "i2s.h"
+#include "playback.h"
+#include "sumios/devices.h"
+#ifdef S3_CARD
+#include "speaker.h"
+#include "voice.h"
+#endif
+#include <string.h>
+
+enum { CHUNK = 512, QUEUE = 2 * CHUNK, RATIO = 4 };
+_Static_assert(OS_VOICE_RATE * RATIO == 44100 && !(S3_FRAMES % RATIO), "voice rate");
+
+static struct {
+    int mode;
+    unsigned first, count;
+    int16_t samples[QUEUE];
+} pcm;
+
+bool s3_pcm_input(void) { return pcm.mode == OS_MICROPHONE; }
+bool s3_pcm_active(void) { return pcm.mode != OS_VOICE_OFF; }
+bool s3_pcm_queued(void) { return pcm.mode == OS_SPEAKER && pcm.count; }
+
+void s3_pcm_close(void)
+{
+    if (!s3_pcm_active())
+        return;
+#ifdef S3_CARD
+    if (s3_pcm_input())
+        s3_voice_input_stop();
+#endif
+    memset(&pcm, 0, sizeof pcm);
+}
+
+bool os_voice(int mode)
+{
+    const char *id = s3_app_id();
+    if (mode < OS_VOICE_OFF || mode > OS_SPEAKER ||
+        (strcmp(id, "recorder") && (strcmp(id, "tuner") || mode == OS_SPEAKER)))
+        return false;
+    if (pcm.mode == mode)
+        return true;
+    s3_pcm_close();
+    if (mode != OS_VOICE_OFF) {
+        if (s3_play_pending())
+            return false;
+#ifdef S3_CARD
+        if (s3_voice()->state != VOICE_CLOSED ||
+            (mode == OS_MICROPHONE && (s3_speaker_pending() || !s3_voice_input_start())))
+            return false;
+#endif
+    }
+    pcm.mode = mode;
+    return true;
+}
+
+bool s3_pcm_push(const int16_t *samples)
+{
+    if (!s3_pcm_input())
+        return false;
+    /* A tuner wants the newest window. A recorder must stop rather
+     * than silently drop part of an utterance when a draw falls behind. */
+    if (pcm.count + S3_FRAMES / RATIO > QUEUE && strcmp(s3_app_id(), "tuner"))
+        return false;
+    for (unsigned i = 0; i < S3_FRAMES; i += RATIO) {
+        int sum = samples[i] + samples[i + 1] + samples[i + 2] + samples[i + 3];
+        pcm.samples[(pcm.first + pcm.count) % QUEUE] = sum / RATIO;
+        if (pcm.count == QUEUE)
+            pcm.first = (pcm.first + 1) % QUEUE;
+        else
+            ++pcm.count;
+    }
+    return true;
+}
+
+size_t os_record(int16_t *samples, size_t count)
+{
+    if (!s3_pcm_input() || !samples || count > CHUNK)
+        return 0;
+    if (count > pcm.count)
+        count = pcm.count;
+    for (unsigned i = 0; i < count; ++i)
+        samples[i] = pcm.samples[(pcm.first + i) % QUEUE];
+    pcm.first = (pcm.first + count) % QUEUE;
+    pcm.count -= count;
+    return count;
+}
+
+bool os_replay(const int16_t *samples, size_t count)
+{
+    if (pcm.mode != OS_SPEAKER || !samples || count > CHUNK || pcm.count)
+        return false;
+    memcpy(pcm.samples, samples, count * sizeof *samples);
+    pcm.first = 0;
+    pcm.count = count;
+    return true;
+}
+
+void s3_pcm_output(int16_t *samples)
+{
+    for (unsigned i = 0; i < S3_FRAMES; i += RATIO) {
+        int16_t value = 0;
+        if (s3_pcm_queued()) {
+            value = pcm.samples[pcm.first++];
+            --pcm.count;
+        }
+        for (unsigned j = 0; j < RATIO; ++j)
+            samples[i + j] = value;
+    }
+}

@@ -1,0 +1,176 @@
+/* Cardputer ADV diagnostics after ROM MEM_END. No flash or card writes.
+ * The codec stays powered down. Only the two GDMA directions are timed. */
+#include "battery.h"
+#include "bmi270.h"
+#include "bus.h"
+#include "card/fat.h"
+#include "card/sd.h"
+#include "clock.h"
+#include "es8311.h"
+#include "format.h"
+#include "i2s.h"
+#include "keys.h"
+#include "scheduler.h"
+#include "usb.h"
+#include <string.h>
+
+enum { BATTERY, MOTION, CARD, TASKS, PER_MS = 40000, BURST = 40 };
+static s3_clock_t clock_ms;
+static s3_task_t tasks[TASKS];
+static s3_battery_t battery;
+static bmi270_t motion;
+static const bmi270_bus_t bus = {.read = s3_bus_read, .write = s3_bus_write};
+static sd_t card;
+static fat_volume_t fat;
+static uint64_t capacity;
+static uint32_t lba;
+static uint8_t sector[512];
+static int16_t axes[3];
+static int charge = S3_NO_BATTERY, status = BMI270_ERROR, volume;
+static unsigned failures;
+extern volatile unsigned stack_guard[];
+
+static uint32_t cycles(void)
+{
+    uint32_t v;
+    __asm__ volatile ("rsr.ccount %0" : "=a"(v) :: "memory");
+    return v;
+}
+
+static void result(const char *name, int a, int b, int c, bool ok)
+{
+    char line[64];
+    s3_snprintf(line, sizeof line, "service %s %d %d %d %s\n", name, a, b, c, ok ? "ok" : "fail");
+    usb_send(line);
+    failures += !ok;
+}
+
+static void sample(void *unused, uint32_t now)
+{
+    (void)unused;
+    int p = s3_battery_step(&battery, -1);
+    if (p == S3_ADC_PENDING)
+        s3_arm(tasks + BATTERY, now, (cycles() - clock_ms.boundary) / PER_MS +
+               s3_battery_delay(&battery), 0);
+    else
+        charge = p;
+}
+
+static void tilt(void *unused, uint32_t now)
+{
+    (void)unused;
+    status = bmi270_step(&motion, &bus, axes);
+    if (status >= 0) {
+        uint32_t wait = status ? (cycles() - clock_ms.boundary) / PER_MS + 1 + status : 0;
+        s3_arm(tasks + MOTION, now, wait, 0);
+    }
+}
+
+static void mount(void *unused, uint32_t now)
+{
+    (void)unused;
+    if (!capacity) {
+        int state = sd_init(&card, now);
+        if (state == SD_ERROR)
+            return; /* No card is required. */
+        if (state == SD_READY)
+            capacity = card.sectors;
+    } else {
+        int state = sd_read(&card, now, lba, sector);
+        if (state == SD_ERROR)
+            return;
+        if (state == SD_READY) {
+            int r = fat_mount(&fat, &lba, &capacity, sector);
+            if (r != FAT_READ) {
+                volume = r == FAT_MATCH ? (fat.wide ? 32 : 16) : -1;
+                return;
+            }
+        }
+    }
+    s3_arm(tasks + CARD, now, 1, 0);
+}
+
+static void dma(bool rx)
+{
+    unsigned n = 0;
+    bool started = rx ? s3_rx_start() : s3_tx_start();
+    uint32_t first = cycles();
+    while (started && n < BURST && cycles() - first < 500 * PER_MS) {
+        int16_t *out;
+        const int16_t *in;
+        int slot = rx ? s3_rx_take(&in) : s3_tx_take(&out);
+        if (slot < 0)
+            break;
+        if (!slot)
+            continue;
+        if (rx) {
+            s3_rx_release();
+        } else {
+            memset(out, 0, S3_FRAMES * sizeof *out);
+            s3_tx_publish();
+        }
+        ++n;
+    }
+    unsigned us = (cycles() - first) / 40;
+    if (rx)
+        s3_rx_stop();
+    else
+        s3_tx_stop();
+    result(rx ? "rx" : "tx", n, us, 0, n == BURST && us > 220000 && us < 245000);
+}
+
+void probe(void)
+{
+    usb_send("@services-ram\n");
+    if (s3_clock_mhz(*(volatile unsigned *)0x600c0060, *(volatile unsigned *)0x600c0010) != 40) {
+        usb_send("!clock\n");
+        return;
+    }
+    for (unsigned i = 0; i < 16; ++i)
+        stack_guard[i] = 0xace0face;
+    bool keyboard = s3_keys_init();
+    result("keyboard", keyboard, 0, 0, keyboard);
+    if (!keyboard) {
+        usb_send("@services-failed\n");
+        return;
+    }
+    tasks[BATTERY].run = sample;
+    tasks[MOTION].run = tilt;
+    tasks[CARD].run = mount;
+    sd_start(&card, 0);
+    for (unsigned i = 0; i < TASKS; ++i)
+        s3_arm(tasks + i, 0, 0, 0);
+    clock_ms.boundary = cycles();
+    unsigned turns = 0;
+    for (;;) {
+        uint32_t ms = s3_clock_update(&clock_ms, cycles(), PER_MS);
+        uint32_t wait = s3_wait(tasks, TASKS, ms);
+        if (wait == UINT32_MAX || ms >= 4000)
+            break;
+        if (!wait) {
+            s3_run(tasks, TASKS, NULL, ms);
+            ++turns;
+        }
+    }
+    bool block = card.block;
+    sd_stop(&card);
+    bmi270_stop(&motion, &bus);
+    result("scheduler", turns, clock_ms.ms, 0, clock_ms.ms < 4000 && turns > 1);
+    unsigned raw = battery.count ? (battery.sum + battery.count / 2) / battery.count : 0;
+    result("adc", charge, raw, battery.millivolts, battery.count == 16 && charge >= 0 && charge <= 100);
+    result("bmi270", axes[0], axes[1], axes[2], status == BMI270_READY);
+    result("sd", block, volume, fat.span, !capacity || volume > 0);
+    uint8_t power = 0xfc, read = 0;
+    bool muted = s3_bus_write(ES_ADDRESS, ES_POWER, &power, 1) &&
+                 s3_bus_read(ES_ADDRESS, ES_POWER, &read, 1) && read == power;
+    result("codec", read, 0, 0, muted);
+    if (muted) {
+        dma(false);
+        dma(true);
+    }
+    bool ok = true;
+    for (unsigned i = 0; i < 16; ++i)
+        ok &= stack_guard[i] == 0xace0face;
+    result("stack", 0, 0, 0, ok);
+    usb_send(failures ? "@services-failed\n" : "@services-ok\n");
+}

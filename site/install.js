@@ -1,8 +1,8 @@
 // The page: one button that downloads the full image, checks it and writes it from address 0.
 import texts from './texts.js'
-import { md5 } from './md5.js'
+import { installImage } from './rom.js'
 import {
-  canFlash, isPublished, languages, megabytes, percent, pickLanguage, releasePage, show, trouble,
+  canFlash, languages, megabytes, percent, pickLanguage, releasePage, show, trouble,
 } from './page.js'
 
 const $ = id => document.getElementById(id)
@@ -58,12 +58,12 @@ function state(name, text, more = {}) {
 const terminal = {
   clean() { $('log').textContent = '' },
   writeLine(line) { $('log').textContent += `${line}\n` },
-  write(text) { $('log').textContent += text },
 }
 
 async function download() {
   const response = await fetch(release.file)
   if (!response.ok) throw new Error(`HTTP ${response.status}`)
+  if (release.size !== 8 * 1024 * 1024) throw new Error('badDownload')
   const image = new Uint8Array(release.size)
   const reader = response.body.getReader()
   let at = 0
@@ -76,12 +76,6 @@ async function download() {
     state('busy', 'download', { percent: percent(at, image.length) })
   }
   return image.subarray(0, at)
-}
-
-// A port whose device restarted may never finish closing, and the page must not wait for it.
-async function close(transport) {
-  const gone = new Promise(done => setTimeout(done, 2000))
-  try { await Promise.race([transport.disconnect(), gone]) } catch { /* the port is gone */ }
 }
 
 function failed(key) {
@@ -111,54 +105,16 @@ async function install() {
     return failed(trouble(error, 'download'))
   }
   state('busy', 'check')
-  if (!(await isPublished(image, release))) return failed('badDownload')
-
-  state('busy', 'connect')
-  let transport, loader
+  let stage = 'download'
   try {
-    const { ESPLoader, Transport } = await import('./vendor/esptool-js.js')
-    transport = new Transport(port, false)
-    // Both rates the same, so the loader never switches: over the chip's own USB they mean nothing.
-    loader = new ESPLoader({ transport, baudrate: 115200, romBaudrate: 115200, terminal })
-    await loader.main()
+    await installImage(port, image, release, (step, percent) => {
+      stage = step === 'connect' ? 'connect' : 'write'
+      state('busy', step, percent === undefined ? {} : { percent })
+    }, terminal.writeLine)
   } catch (error) {
     terminal.writeLine(String(error))
-    if (transport) await close(transport)
-    return failed(trouble(error, 'connect'))
+    return failed(trouble(error, stage))
   }
-  if (loader.chip.CHIP_NAME !== 'ESP32-S3') {
-    await close(transport)
-    return failed('wrongChip')
-  }
-
-  try {
-    await loader.writeFlash({
-      fileArray: [{ data: image, address: 0 }],
-      // keep: the image already says how its flash works, and anything else would change its
-      // first bytes after they were checked.
-      flashSize: 'keep',
-      flashMode: 'keep',
-      flashFreq: 'keep',
-      eraseAll: false,
-      compress: true,
-      reportProgress: (file, written, total) => {
-        if (written < total) state('busy', 'write', { percent: percent(written, total) })
-        else state('busy', 'verify', { percent: 100 })
-      },
-      calculateMD5Hash: md5,
-    })
-  } catch (error) {
-    terminal.writeLine(String(error))
-    await close(transport)
-    return failed(trouble(error, 'write'))
-  }
-  // The image is written and checked. If the restart does not come, the person's own reset does it.
-  try {
-    await loader.after('hard_reset')
-  } catch (error) {
-    terminal.writeLine(String(error))
-  }
-  await close(transport)
   window.onbeforeunload = null
   state('done', 'done')
 }

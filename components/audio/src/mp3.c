@@ -242,3 +242,18 @@ uint32_t mp3_seek(mp3_t *m, uint32_t sample)
         m->left = (uint32_t)(total - info->delay - info->padding - sample);
     return m->pos;
 }
+
+uint32_t mp3_duration(const mp3_t *mp3, uint32_t size)
+{
+    const mp3_info_t *i = &mp3->info;
+    if (!mp3->rate)
+        return 0;
+    if (i->frames) {
+        int64_t samples = (int64_t)i->frames * (mp3->rate >= 32000 ? 1152 : 576);
+        samples -= i->delay + i->padding;
+        return samples > 0 ? (uint32_t)(samples / mp3->rate) : 0;
+    }
+    if (size <= mp3->audio || !mp3->kbps)
+        return 0;
+    return (uint32_t)((uint64_t)(size - mp3->audio) * 8 / (mp3->kbps * 1000u));
+}

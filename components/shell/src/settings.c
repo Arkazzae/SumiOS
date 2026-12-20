@@ -44,6 +44,8 @@ const gfx_icon_t *row_icon(int what)
 /* "78%". `out` has room for 5 bytes. */
 static const char *percent(char *out, unsigned v)
 {
+    if (v == UINT8_MAX)
+        return memcpy(out, "--", 3);
     char *p = out;
     if (v >= 100)
         *p++ = (char)('0' + v / 100);
@@ -276,12 +278,17 @@ static bool time_item(const shell_t *sh, int i, item_t *it, int64_t at)
     return false;
 }
 
+bool shell_device_shown(const shell_t *sh)
+{
+    return sh->screen == SHELL_SETTINGS && sh->depth && sh->pages[sh->depth - 1] == PAGE_DEVICE;
+}
+
 static bool device_item(const shell_t *sh, int i, item_t *it)
 {
     static const uint8_t names[] = {TEXT_BATTERY, TEXT_FREE_MEMORY,   TEXT_MEMORY_CARD,
                                     TEXT_VERSION, TEXT_TEST_VERSIONS, TEXT_ERASE};
     const link_t *link = sh->config->link;
-    if (i > 5)
+    if (i > 5 || (link->fixed_firmware && i >= 4))
         return false;
     if (i == 4)
         return switch_row(it, ROW_TEST_VERSIONS, say(sh, names[i]), link->update.test);
@@ -378,7 +385,8 @@ bool item(const shell_t *sh, int page, int i, item_t *it, int64_t at)
     switch (page) {
     case PAGE_MAIN: {
         int what = i + (sh->config->radios ? 0 : ROW_BRIGHTNESS);
-        if (what >= ROWS_MAIN || (what == ROW_PORTAL && !sh->config->radios))
+        if (what >= ROWS_MAIN || (what == ROW_PORTAL && !sh->config->radios) ||
+            (what == ROW_UPDATE && sh->config->link->fixed_firmware))
             return false;
         fill(it, MAIN[what].kind, what, MAIN[what].page, say(sh, MAIN[what].name));
         it->row.icon = MAIN[what].icon;

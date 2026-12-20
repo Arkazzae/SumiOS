@@ -1,6 +1,12 @@
 #define REG(a) (*(volatile unsigned *)(a))
-#define FIFO REG(0x60038000)
-#define STATUS REG(0x60038004)
+#ifdef S3_COLD_BOOT
+#include "boot/uart.h"
+#include "boot/loader/trial.h"
+#define send emit
+#else
+#include "usb.h"
+#define send usb_send
+#endif
 #define CLOCK REG(0x600c0060)
 
 enum { WORDS = 384, REPS = 16, RUNS = 11 };
@@ -25,14 +31,6 @@ static inline unsigned cycles(void)
     unsigned v;
     __asm__ volatile ("rsr.ccount %0" : "=a"(v) :: "memory");
     return v;
-}
-
-static void send(const char *s)
-{
-    while (!(STATUS & 2)) {}
-    while (*s)
-        FIFO = *s++;
-    STATUS = 1;
 }
 
 static unsigned batch(unsigned test, unsigned seed)
@@ -63,12 +61,16 @@ static unsigned batch(unsigned test, unsigned seed)
     return elapsed;
 }
 
-void probe(void)
+void measure_buffers(void)
 {
+#ifdef S3_COLD_BOOT
+    s3_confirm_boot();
+#else
     if (CLOCK & 0xfff) {
         send("!clock\n");
         return;
     }
+#endif
     send("@ready\n");
     for (int i = -1; i < RUNS; ++i) {
         for (int j = 0; j < 3; ++j) {

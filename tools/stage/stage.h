@@ -83,3 +83,8 @@ void stage_chat(const char *answer, os_chat_state_t state);
 /* Last accepted send. Room for OS_CHAT_MESSAGES entries, or NULL for just the count. */
 unsigned stage_chat_sent(os_chat_message_t *out);
 void stage_chat_profile(unsigned profile, const char *url, const char *model, bool key);
+
+void stage_mic(const int16_t *samples, size_t count);
+size_t stage_replayed(void);
+int stage_voice(void);
+unsigned stage_ir(void);

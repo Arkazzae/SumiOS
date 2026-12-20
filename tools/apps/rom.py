@@ -133,14 +133,18 @@ LIBGCC = {
 
 
 def verify(path):
-    from elftools.elf.elffile import ELFFile
+    from pathlib import Path
+    import sys
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+    from xtensa_elf import Elf
 
-    with open(path, "rb") as stream:
-        symbols = ELFFile(stream).get_section_by_name(".symtab")
-        for name, address in {**LIBC, **LIBGCC}.items():
-            matches = symbols.get_symbol_by_name("__call_" + name) or []
-            if len(matches) != 1 or matches[0]["st_value"] != address:
-                raise SystemExit(f"{path}: expected __call_{name} at {address:#x}")
+    calls = {}
+    for symbol in Elf(Path(path).read_bytes()).symbols():
+        if symbol.name.startswith("__call_"):
+            calls.setdefault(symbol.name[7:], []).append(symbol.value)
+    for name, address in {**LIBC, **LIBGCC}.items():
+        if calls.get(name) != [address]:
+            raise SystemExit(f"{path}: expected __call_{name} at {address:#x}")
 
 
 if __name__ == "__main__":

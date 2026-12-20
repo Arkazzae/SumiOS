@@ -3,7 +3,7 @@
   <img src="brand/banner.webp" width="100%" alt="SumiOS. The letter O turns over like a card and becomes a timer, a sky, an album cover, a spirit level and a snake.">
 </picture>
 
-**An operating system for the [M5Stack Cardputer ADV](https://docs.m5stack.com/en/core/Cardputer-Adv), written from scratch in C.** Our own drivers, renderer, fonts and interface on ESP-IDF, with assembly in the loops that touch every pixel.
+**An operating system for the [M5Stack Cardputer ADV](https://docs.m5stack.com/en/core/Cardputer-Adv), written in C.** Our own drivers, renderer and interface, with assembly in the loops that touch every pixel. The [native ESP32-S3 port](targets/s3/README.md) builds without ESP-IDF. Current releases still use ESP-IDF.
 
 > [!NOTE]
 > **An early version.** It runs thirteen apps, plays internet radio, has Wi-Fi and Bluetooth, speaks English and Polish, updates itself from the card or online, and comes back after a crash. [Install it](../../releases) if you like breaking things.
@@ -69,16 +69,18 @@ On a Cardputer ADV, install the newest [release](../../releases). Without one, t
 make sim APP=snake
 ```
 
-The firmware needs [ESP-IDF 6.1.1](https://docs.espressif.com/projects/esp-idf/en/v6.1.1/esp32s3/get-started/) and replaces what is on the device, so [save that first](CONTRIBUTING.md#building):
+Build the [native port](targets/s3/README.md) offline with Xtensa GCC, a host C compiler and Python 3. It has its own bootloader, cooperative scheduler and flash store. `make s3` builds the five-tool desktop. `make s3-apps` adds [microSD storage](targets/s3/card/README.md) and runs [17 packages](targets/s3/app.md). Press H on the carousel to set up the SumiOS home screen, search and Settings. The [QEMU tests](targets/s3/boot/README.md) compare the rendered screens, simulate card removal and check persistent data across cold boots.
+
+```sh
+make s3
+make s3-apps
+```
+
+The **release firmware** needs [ESP-IDF 6.1.1](https://docs.espressif.com/projects/esp-idf/en/v6.1.1/esp32s3/get-started/) and replaces what is on the device, so [save that first](CONTRIBUTING.md#building):
 
 ```sh
 idf.py build flash monitor
 ```
-
-The separate [Cardputer ADV RAM experiment](targets/s3/README.md) builds with
-`sh targets/s3/build.sh` without ESP-IDF. Its carousel opens Timer, Stopwatch,
-QR Codes, System and Notes. All changes last until reset. The build alone
-stays offline.
 
 Want to help? [Start here](CONTRIBUTING.md).
 

@@ -1,5 +1,5 @@
 // What the page decides without a device: the language, whether the browser can flash, and whether
-// a download is the published image. Kept apart from esptool-js so that Node can test it.
+// a download is the published image. Node can test it without Web Serial.
 import texts from './texts.js'
 
 export const languages = Object.keys(texts)
@@ -69,11 +69,11 @@ export function show(doc, lang, values, hrefs) {
   for (const el of doc.querySelectorAll('[data-alt]')) el.alt = words[el.dataset.alt]
 }
 
-// One error from the browser or esptool-js as the key of a message. The name of a DOMException
-// says what happened; esptool-js only has words.
+// Map a Web Serial exception or a local check to the corresponding message.
 export function trouble(error, stage) {
   const name = error && error.name
   const words = String((error && error.message) || error)
+  if (['wrongChip', 'wrongFlash', 'protectedChip', 'badDownload'].includes(words)) return words
   if (stage === 'port' && name === 'NotFoundError') return null
   if (stage === 'download') return 'downloadFailed'
   if (stage === 'connect') {

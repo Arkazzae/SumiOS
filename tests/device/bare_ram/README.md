@@ -1,40 +1,59 @@
 # ESP32-S3 RAM startup and buffer probes
 
-Close serial monitors. Use a Cardputer ADV with SumiOS already selected in slot A.
-From the repository root with the Espressif GCC 15.2 S3 wrapper and Python esptool
-5.7 on PATH, the first build works with IDF_PATH unset. It links no libraries.
+Use the [native toolchain](../../../targets/s3/README.md) to build the pair
+from the repository root. No serial port is opened by these commands.
 
 ```sh
 sh tests/device/bare_ram/build.sh
-python tests/device/bare_ram/run.py PORT --bare-only
+python3 -BS tests/device/bare_ram/run.py
+make test-s3
 ```
 
-For the paired run, activate ESP-IDF 6.1.1 using the same toolchain. Build the
-standalone image first, since the reference links the same three probe objects.
+The first probe calls the measurement routine at entry. The second runs
+it as a one-shot task in the [SumiOS scheduler](../../../targets/s3/scheduler.c).
+Both link the same measurement, fill and copy objects, compiled at -O2.
+They use the desktop's startup, 12 KiB stack and image checks. The emulated
+versions report on UART0. The suite checks all 11 batches for each path.
+
+For the USB run, close serial monitors, install pyserial and choose a
+Cardputer ADV running SumiOS in slot A. Both probes require the 40 MHz
+crystal setting left by the ROM. The runner alternates order and measures
+the interval from MEM_END until it reads the ready marker. The reported
+time includes USB and host scheduling.
 
 ```sh
-sh tests/device/bare_ram/build.sh
-out="$PWD/build/bare_ram/ref"
-IDF_COMPONENT_MANAGER=0 idf.py -C tests/device/bare_ram/ref -B "$out" -DSDKCONFIG="$out/sdkconfig" build
-python tests/device/bare_ram/run.py PORT --pairs 2 --expect-apps 16
+python3 tests/device/bare_ram/run.py PORT --bare-only
+python3 tests/device/bare_ram/run.py PORT --pairs 2 --expect-apps 17
 ```
 
-Omit --expect-apps to allow any reported count. The runner locks the port,
-checks RAM segments and entry, identifies the chip and uses the ROM RAM commands.
-It attempts a hard reset in finally and checks slot A and the app list. No slot
-selection or flash operations are issued. If the USB port stops responding,
-reconnect the device and verify the normal SumiOS boot before continuing.
+Omit `--expect-apps` to allow any reported count. Use `--expect-native`
+instead for a board running the native desktop. The runner locks the port,
+checks RAM segments and entry, identifies the chip and uses the ROM RAM
+commands. It attempts a hard reset in `finally` and checks the installed
+boot log. No slot selection or flash operations are issued. If the USB
+port stops responding, reconnect the device and verify the normal SumiOS
+boot before continuing.
 
-The freestanding entry uses the ROM's existing windowed ABI context and USB
-Serial/JTAG connection, sets up a 4 KiB stack and clears BSS. See the ESP32-S3
-Technical Reference Manual, System and Clock and USB Serial/JTAG registers.
-This is a download-mode experiment, with no exception vectors or cold boot path.
-The uniprocessor pure RAM reference starts with IDF configured for 80 MHz,
-logging off, then temporarily switches to the 40 MHz crystal in app_main.
-Both probes check XTAL and divider 1 before the USB marker and run with
-interrupts masked. Only the reference initializes the RTOS.
+## Native Cardputer ADV at 40 MHz
 
-## Cardputer ADV measurements
+Two pairs ran in direct, scheduled, scheduled, direct order. All 44
+batches passed the data and guard checks. Each cycle count covers 16
+operations on a 1,536-byte buffer. The host intervals include USB latency
+and are too short to resolve the cost of one scheduler dispatch.
+
+| Entry | Image bytes | Host ready times, ms | Fill cycles | C copy cycles | PIE copy cycles |
+|---|---:|---:|---:|---:|---:|
+| Direct | 1648 | 0.510, 0.332 | 2098 | 15677 | 3420 |
+| Scheduled | 1808 | 0.361, 0.331 | 2098 | 15677 | 3420 |
+
+The runner verified the installed slot, version and listed app count
+after the last hard reset.
+
+## Historical Cardputer ADV measurements
+
+These results predate the native pair. The old bare image used a 4 KiB
+stack. The reference initialized FreeRTOS on ESP-IDF 6.1.1 at 80 MHz and
+switched to the 40 MHz crystal before the probe.
 
 | Bytes | Bare | IDF |
 |---|---:|---:|

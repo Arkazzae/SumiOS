@@ -1,6 +1,6 @@
 #include "white.h"
 
-#if !defined(__XTENSA__)
+#if !defined(__XTENSA__) || defined(SUMI_PORTABLE_WHITE)
 
 #include "gfx/color.h"
 #include "gfx/surface.h"

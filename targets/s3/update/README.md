@@ -1,0 +1,94 @@
+# Offline SumiOS updates
+
+## Native A/B updates
+
+The package build accepts `/SUMIOS.S3U` on a FAT16 or FAT32 card.
+Use disposable QEMU disks for now. This requires an existing native
+loader, a newer native version and the same ordered set of app hashes.
+It cannot migrate an installed ESP-IDF release, replace the loader,
+update apps or repair the rescue image.
+
+1. Open System, press C, choose `SUMIOS.S3U` and press Enter. The
+   [reader](../card/read.c) scans the whole file without writing flash.
+2. Press I to approve. The runtime flushes pending settings and requires
+   at least 20% battery. It reopens the file and checks the same signed
+   header before touching the inactive slot. The [writer](ota.c) verifies
+   the written pages and hashes, then publishes the header last.
+3. Reset to try the new version. The [loader](../boot/loader/slots.c)
+   verifies the signed image again and records that the trial has started.
+   The desktop must draw, receive timer interrupts and keep scheduling
+   for 20 seconds to confirm the new slot. If the trial ends early,
+   the next boot skips it even after a power cycle.
+
+The signed [header](ota.h) occupies 256 bytes. Its first 192 bytes bind
+the format, board, version, signing key index, layout, image length,
+resident hash and length, full image hash and app catalog hash. A raw
+64-byte P-256 signature follows, then the native primary image. Slot A
+starts at 0x20000 and B at 0x2c0000. Each allows 0x260000 bytes. Rescue
+occupies 128 KiB at 0x2a0000. Each slot has a 4 KiB metadata sector
+(0x9000 or 0xa000) with the header and separate tried and accepted
+markers at offsets 256 and 512. These records are specific to this loader.
+
+The [signing tool](../../../tools/release/native.py) reads the output of
+`make s3-apps`, checks its loader, catalog and public keys, and uses
+`version.txt`. It requires the release signing environment and a registered
+key. It creates a new file and refuses to overwrite an existing one.
+The normal release workflow does not distribute this experimental format.
+
+`make test-s3-ota` checks both directions, invalid inputs and interrupted
+writes on simulated flash. `make test-s3-apps` also exercises the
+[QEMU boot sequence](../tests/test_ota.py). Both use the openssl command
+to generate a disposable test key. The regular loader rejects that key.
+Physical flash recovery and watchdog reset still need testing. Version
+ordering relies on the loader and flash contents. There is no hardware
+anti-rollback counter or verified root of trust.
+
+## Checking existing release files
+
+In the package desktop, open System, press C and select `SUMIOS.UPD`.
+Enter checks a copy of an existing signed Cardputer ADV `.update` file
+saved under that exact short name in the root of a FAT16 or FAT32 card.
+Success shows the authenticated version. Esc leaves the reader.
+
+The [reader](../card/read.c) feeds one sector at a time to the
+[stream verifier](verify.c). It uses the [existing format](../../../docs/versioning.md),
+[public release keys](../../../components/update/include/update/keys.h)
+and [device parser](../../../components/update/src/update.c). It checks
+the signature over the exact description bytes before interpreting them.
+Then it checks the board, slot limit, image header and version, file length,
+SHA-256 of every image byte and the end of the FAT cluster chain. A
+signature check runs synchronously during one card step. The working
+state is fixed in size even for a multi-megabyte file.
+
+This operation cannot select or write a boot slot. It verifies the current
+release format, which the native loader cannot run. A valid signature
+alone gives no guarantee of freshness, downgrade protection, installation
+success or bootability. Expiry is a separate check on online lists.
+The release firmware still uses PSA for cryptography.
+
+The [host tool](../../../tools/release/check_update.c) runs the same C
+code. Two arguments check a signed list. One argument checks the whole
+card update. The latter is also run before uploading an update to a draft.
+
+```sh
+make build/host/check_update
+build/host/check_update updates/test.json updates/test.json.sig
+build/host/check_update build/release/sumios-0.1.0.update
+```
+
+## Verification tests
+
+`make test` exercises chunk boundaries, malformed points and scalars,
+altered signatures, truncated and extended files. The [same test](../../../tests/device/update/native.c)
+runs under Xtensa in `make test-s3`, including a signed public list and
+a frozen, nonbootable test pattern. The extra verification key is supplied
+only to test builds. The package desktop test uses a fragmented virtual card
+and changes the last byte of a previously valid file. The ordinary checker
+has to reject the test key in CI.
+
+The [SHA-256](../boot/loader/sha256.c) implementation is shared with the
+loader. [P-256](p256.c) verifies public data in variable time. It must
+never be used with secrets. It has not had an independent security audit.
+References include [FIPS 186-5, §6.4.2](https://nvlpubs.nist.gov/nistpubs/FIPS/NIST.FIPS.186-5.pdf#page=34),
+[NIST SP 800-186, P-256](https://nvlpubs.nist.gov/nistpubs/SpecialPublications/NIST.SP.800-186.pdf#page=22)
+and the [RFC 6979 A.2.5 test vector](https://www.rfc-editor.org/rfc/rfc6979#appendix-A.2.5).

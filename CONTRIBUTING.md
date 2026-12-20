@@ -21,7 +21,9 @@ Drawing code, apps and their tests run on a computer. You need `make`, a C compi
 make test
 ```
 
-The firmware needs [ESP-IDF 6.1.1](https://docs.espressif.com/projects/esp-idf/en/v6.1.1/esp32s3/get-started/). It has the home screen, the launcher, search and settings, and opens installed apps. It logs over USB.
+For the [native ESP32-S3 port](targets/s3/README.md), add Xtensa GCC and run `make s3`. With Espressif QEMU, run `make test-s3` for cold boot and `make test-s3-apps` for execution from flash. These targets operate offline. Keep native images separate from release updates.
+
+The release firmware needs [ESP-IDF 6.1.1](https://docs.espressif.com/projects/esp-idf/en/v6.1.1/esp32s3/get-started/). It has the home screen, the launcher, search and settings, and opens installed apps. It logs over USB.
 
 ```sh
 idf.py build

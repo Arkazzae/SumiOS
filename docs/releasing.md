@@ -2,6 +2,10 @@
 
 For maintainers. What the numbers mean is in [versioning.md](versioning.md).
 
+This procedure still builds the ESP-IDF firmware. The experimental
+[native A/B format](../targets/s3/update/README.md) requires its own loader.
+Keep native images and test keys out of the release channels.
+
 ## What a release contains
 
 | File | For |
@@ -16,6 +20,21 @@ For maintainers. What the numbers mean is in [versioning.md](versioning.md).
 Everything stays on GitHub. The files and the tag of a published release are never replaced.
 
 Every push to `main` makes the same files with [`tools/release/pack.py`](../tools/release/pack.py), as the artifact `release` of the Firmware run. A release can therefore be tried before it has a tag.
+
+The [native job](../.github/workflows/native.yml) builds the apps twice with
+standalone Xtensa tools, checks both native boot paths in QEMU and assembles
+the release app partition from the store. It keeps the independent
+[native development disk](../targets/s3/boot/README.md#development-archive)
+in a separate `native-qemu` artifact. The current system firmware is
+still compiled in an ESP-IDF container. [prepare.py](../tools/release/prepare.py)
+checks for test keys and exports its component notices and binary hashes.
+The packaging job needs only Python to run `python3 -BS tools/release/pack.py --prepared`
+with those inputs under `build/` and the app partition at `build/apps/apps.bin`.
+It verifies both ROM image trailers, the partition table and all input hashes.
+The separate signature test uses the same `cryptography` package as signing.
+The [native public verifier](../targets/s3/update/README.md) checks the
+signed list independently. After signing, the release workflow runs it
+over the entire update file before uploading that file to the draft.
 
 ## One version, one place
 
@@ -67,27 +86,64 @@ slot A and a disposable card without `/sumios-test`. They rewrite firmware slots
 and OTA selection. The update suite also clears update records and normally restores
 slot A at the end. Have a recovery image ready before interrupting power.
 
+## Check the installed layout over USB
+
+On a Cardputer ADV running the release firmware, close serial monitors,
+install pyserial and replace PORT with its USB Serial/JTAG port.
+
+```sh
+python3 tools/s3_flash.py PORT --check
+```
+
+This command checks the chip and protection flags, the 8 MiB bootloader
+header, the table against [partitions.csv](../partitions.csv) and the
+ROM digest of that table. It then resets the board. It reads no settings
+or app data. This check passed on an ADV. An actual erase, installation
+and recovery still need a backed-up test device.
+
 ## The installer page
 
-[arkazzae.github.io/SumiOS](https://arkazzae.github.io/SumiOS/) installs the newest release from Chrome or Edge, over Web Serial. Its sources are in [`site/`](../site/), and [`tools/site/build.py`](../tools/site/build.py) puts them together with the release's full image in `build/site`. The image is served from the page's own address, because a page cannot read GitHub's release downloads, and the page checks its SHA-256 before writing anything. esptool-js comes from npm at the version in `site/package-lock.json`, and its licence goes with the page as `licences.txt`.
+[arkazzae.github.io/SumiOS](https://arkazzae.github.io/SumiOS/) serves
+the release installer for Chrome and Edge. [The page builder](../tools/site/build.py)
+assembles the [source files](../site/) and a same-origin copy of the
+full image in `build/site`. It checks the published digest, partition
+table and both ROM image trailers. The page has no npm dependencies.
+
+The [browser adapter](../site/rom.js) uses
+[Web Serial](https://developer.chrome.com/docs/capabilities/serial)
+to talk directly to the [ESP32-S3 ROM](https://docs.espressif.com/projects/esptool/en/latest/esp32s3/advanced-topics/serial-protocol.html).
+It checks the downloaded bytes against the SHA-256 in `release.json`
+before opening the selected port. It checks the chip ID, protection
+flags, SPI flash density and digest support before erasing. The UI
+requires the user to select the Cardputer ADV. The chip ID alone cannot
+identify the board.
+
+Each packet carries 1024 uncompressed bytes. The installer writes from
+64 KiB to the end of flash, checks that range, then writes the first
+64 KiB and checks the whole disk before resetting. The ROM's MD5 is
+only a transfer check. Installing replaces all flash data, including
+settings. Power loss during either write can leave the board unbootable.
 
 Publishing a release runs the Pages workflow, which makes the page for the newest published release, pre-releases included, and deploys it. To make it again by hand, run Pages from the Actions tab. To look at it on a computer:
 
 ```sh
-npm ci --prefix site
+make test-site
 python tools/site/build.py --tag v0.1.0-alpha.3    # or --release <folder with the files>
 python -m http.server -d build/site
 ```
 
-The page only knows releases whose files are named `sumios-*`, so from 0.1.0-alpha.3 on.
+The installer expects `sumios-*` assets with the current 8 MiB release layout.
 
 Before the first deploy, someone with admin rights sets Settings, Pages, Source to GitHub Actions. A release runs the workflow on its tag. If GitHub refuses that deploy because of the rules of the `github-pages` environment, allow tags `v*` there, or start the workflow from `main` by hand.
 
-Installing from the page has only been tried in a browser without a device: the page, its languages, the checks of the image and a browser without Web Serial. Writing to a Cardputer has not been tried yet.
+`make test-site` covers the page, its languages and [a simulated serial
+port](../site/test_rom.mjs) with fragmented replies, protection checks,
+disconnects and readback failures. The new installer still needs an
+end-to-end test on a backed-up Cardputer ADV before deployment.
 
 ## Keys
 
-`python tools/release/keys.py <file outside the repository>` makes a key with a passphrase and prints its public half as a row for `KEYS` in [`components/system/src/update.c`](../components/system/src/update.c). The first row is the daily key, the second the spare, kept somewhere else. A key reaches devices only in a release, so add both before the first one that should update.
+`python tools/release/keys.py <file outside the repository>` makes a key with a passphrase and prints its public half as a row for `KEYS` in [`components/update/include/update/keys.h`](../components/update/include/update/keys.h). The first row is the daily key, the second the spare, kept somewhere else. A key reaches devices only in a release, so add both before the first one that should update.
 
 GitHub signs with the daily key, from two secrets of the repository: `SUMIOS_SIGNING_KEY`, the key file as keys.py writes it, and `SUMIOS_SIGNING_PASSPHRASE`. The spare is never given to GitHub: if the daily key leaks, a release signed with the spare can carry a new daily key. To sign by hand, `python tools/release/sign.py` asks for the passphrase, or takes it from `SUMIOS_KEY_PASSPHRASE`. The Offer and Update lists workflows push to `main` with the workflow's own token, so if `main` is ever protected, they need a token that may push past the protection.
 

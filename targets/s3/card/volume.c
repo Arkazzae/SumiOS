@@ -1,0 +1,493 @@
+/* Single app, synchronous SDK calls. The package/update reader runs only
+ * after all handles have been released and the bus has been stopped. */
+#include "volume.h"
+#include "blocks.h"
+#include "../../../components/system/src/fat.h"
+#include <string.h>
+
+fat_volume_t volume;
+uint32_t volume_generation;
+os_error_t file_error;
+
+typedef struct {
+    bool valid;
+    uint32_t lba;
+    uint8_t bytes[SD_BYTES];
+} sector_t;
+
+static sector_t data, links;
+static uint32_t candidate;
+static uint32_t available;
+static bool info_changed;
+
+bool file_fail(os_error_t error)
+{
+    file_error = error;
+    return false;
+}
+
+os_error_t os_error(void)
+{
+    return file_error;
+}
+
+void volume_release(void)
+{
+    blocks_stop();
+    data.valid = links.valid = false;
+    volume = (fat_volume_t){0};
+}
+
+bool volume_live(void)
+{
+    return volume.clusters != 0;
+}
+
+static const uint8_t *read_sector(sector_t *buffer, uint32_t lba)
+{
+    if (!buffer->valid || buffer->lba != lba) {
+        if (!blocks_read(lba, buffer->bytes)) {
+            volume_release();
+            file_fail(OS_NO_CARD);
+            return NULL;
+        }
+        buffer->lba = lba;
+        buffer->valid = true;
+    }
+    return buffer->bytes;
+}
+
+const uint8_t *volume_read(uint32_t lba)
+{
+    return read_sector(&data, lba);
+}
+
+bool volume_ready(void)
+{
+    file_error = OS_OK;
+    /* Recheck the directory on each new path lookup. */
+    data.valid = false;
+    if (volume_live())
+        return true;
+    uint64_t count = blocks_start();
+    if (!count)
+        return file_fail(OS_NO_CARD);
+    ++volume_generation;
+    candidate = 2;
+    available = UINT32_MAX;
+    info_changed = false;
+    uint32_t lba = 0;
+    for (;;) {
+        const uint8_t *b = volume_read(lba);
+        if (!b)
+            return false;
+        enum fat_result r = fat_mount(&volume, &lba, &count, b);
+        if (r == FAT_MATCH)
+            return true;
+        if (r != FAT_READ) {
+            volume_release();
+            return file_fail(OS_FAILED);
+        }
+    }
+}
+
+static bool link_at(uint32_t cluster, uint32_t *next)
+{
+    uint32_t lba = volume.fat + cluster / (volume.wide ? 128 : 256);
+    const uint8_t *block = read_sector(&links, lba);
+    if (!block)
+        return false;
+    *next = fat_entry(&volume, block, cluster);
+    return true;
+}
+
+/* Return false with OS_OK at the end of a directory chain. Keep a
+ * checkpoint at powers of two to detect cycles without a visited bitmap. */
+bool volume_sector(chain_t *chain, uint32_t index, uint32_t *lba)
+{
+    if (!chain->first && !volume.wide) {
+        if (index >= volume.data - volume.root)
+            return false;
+        *lba = volume.root + index;
+        return true;
+    }
+    if (!fat_valid(&volume, chain->first))
+        return file_fail(OS_FAILED);
+    uint32_t target = index / volume.span;
+    if (!chain->current || target < chain->index) {
+        chain->current = chain->anchor = chain->first;
+        chain->index = 0;
+    }
+    while (chain->index < target) {
+        uint32_t next;
+        if (!link_at(chain->current, &next))
+            return false;
+        if (fat_last(&volume, next))
+            return false;
+        if (!fat_valid(&volume, next) || next == chain->current || next == chain->first ||
+            next == chain->anchor || chain->index + 1 >= volume.clusters)
+            return file_fail(OS_FAILED);
+        ++chain->index;
+        chain->current = next;
+        if (!(chain->index & (chain->index - 1)))
+            chain->anchor = next;
+    }
+    *lba = volume.data + (chain->current - 2) * volume.span + index % volume.span;
+    return true;
+}
+
+static bool hidden(const char *name)
+{
+    return chat_filename(name) || portal_vpn_root(name, strlen(name));
+}
+
+static bool next(directory_t *dir, item_t *out, bool all)
+{
+    if (dir->ended)
+        return false;
+    fat_name_t name = {0};
+    while (dir->slot < 65536) {
+        uint32_t lba;
+        if (!volume_sector(&dir->chain, dir->slot / 16, &lba)) {
+            dir->ended = file_error == OS_OK;
+            return false;
+        }
+        const uint8_t *b = volume_read(lba);
+        if (!b)
+            return false;
+        const uint8_t *p = b + dir->slot % 16 * 32;
+        ++dir->slot;
+        if (!*p) {
+            dir->ended = true;
+            return false;
+        }
+        if (*p == 0xe5 || *p == '.') {
+            name.parts = name.left = 0;
+            continue;
+        }
+        if (p[11] == 15) {
+            fat_name_part(&name, p);
+            continue;
+        }
+        if ((p[11] & 8) || !fat_alias(p, out->alias)) {
+            name.parts = name.left = 0;
+            continue;
+        }
+        os_entry_t *e = &out->entry;
+        out->parts = fat_name_read(&name, p, e->name) ? name.parts : 0;
+        name.parts = name.left = 0;
+        if (!out->parts)
+            memcpy(e->name, out->alias, strlen(out->alias) + 1);
+        /* Keep the same private-root boundary as the release firmware,
+         * even for an unrelated 8.3 alias of a protected long name. */
+        if (!all && dir->chain.first == volume.root_cluster && (hidden(e->name) || hidden(out->alias)))
+            continue;
+        out->slot = dir->slot - 1;
+        memcpy(out->raw, p, 32);
+        out->parent = dir->chain.first;
+        out->attributes = p[11];
+        out->first = fat_le16(p + 26);
+        if (volume.wide)
+            out->first |= (uint32_t)(fat_le16(p + 20) & 0x0fff) << 16;
+        e->folder = (p[11] & 16) != 0;
+        e->size = fat_le32(p + 28);
+        e->changed = fat_seconds(fat_le16(p + 24), fat_le16(p + 22));
+        return true;
+    }
+    dir->ended = true;
+    return false;
+}
+
+bool volume_next(directory_t *dir, item_t *out)
+{
+    return next(dir, out, false);
+}
+
+bool volume_child(uint32_t parent, const char *part, size_t length, item_t *out)
+{
+    directory_t dir = {.chain.first = parent};
+    do {
+        if (!next(&dir, out, true))
+            return file_error == OS_OK ? file_fail(OS_NOT_FOUND) : false;
+    } while (!fat_same(out->entry.name, part, length) && !fat_same(out->alias, part, length));
+    if (parent == volume.root_cluster && (hidden(out->entry.name) || hidden(out->alias)))
+        return file_fail(OS_FAILED);
+    if ((out->entry.folder || out->entry.size || out->first) &&
+        (!fat_valid(&volume, out->first) || out->first == parent || out->first == volume.root_cluster))
+        return file_fail(OS_FAILED);
+    return true;
+}
+
+static bool lookup(const char *path, item_t *out, uint32_t avoid, const char **leaf)
+{
+    if (!path || !path_usable(path))
+        return file_fail(OS_FAILED);
+    if (!volume_ready())
+        return false;
+    *out = (item_t){.first = volume.root_cluster, .entry = {.folder = true, .name = "/"}};
+    const char *part = path + 1;
+    while (*part) {
+        const char *slash = strchr(part, '/');
+        size_t length = slash ? (size_t)(slash - part) : strlen(part);
+        if (!fat_component(part, length, NULL))
+            return file_fail(OS_FAILED);
+        if (!out->entry.folder)
+            return file_fail(OS_NOT_FOUND);
+        if (avoid && out->first == avoid)
+            return file_fail(OS_FAILED);
+        if (!slash && leaf) {
+            *leaf = part;
+            return true;
+        }
+        if (!volume_child(out->first, part, length, out))
+            return false;
+        if (!slash)
+            break;
+        part = slash + 1;
+    }
+    return !leaf || file_fail(OS_EXISTS);
+}
+
+bool volume_lookup(const char *path, item_t *out)
+{
+    return lookup(path, out, 0, NULL);
+}
+
+bool volume_parent(const char *path, uint32_t avoid, uint32_t *parent, const char **leaf)
+{
+    item_t dir;
+    if (!lookup(path, &dir, avoid, leaf))
+        return false;
+    *parent = dir.first;
+    return !(dir.attributes & 1) || file_fail(OS_FAILED);
+}
+
+bool os_space(uint32_t *free_kb, uint32_t *total_kb)
+{
+    if (!free_kb || !total_kb)
+        return file_fail(OS_FAILED);
+    if (!volume_ready())
+        return false;
+    uint32_t free = available;
+    if (volume.info && free == UINT32_MAX) {
+        const uint8_t *b = volume_read(volume.info);
+        if (!b)
+            return false;
+        if (fat_le32(b) == 0x41615252 && fat_le32(b + 484) == 0x61417272 &&
+            fat_le32(b + 508) == 0xaa550000)
+            free = fat_le32(b + 488);
+    }
+    if (free > volume.clusters) {
+        free = 0;
+        for (uint32_t i = 2; i < volume.clusters + 2; ++i) {
+            uint32_t entry;
+            if (!link_at(i, &entry))
+                return false;
+            if (!entry && fat_valid(&volume, i))
+                ++free;
+        }
+    }
+    available = free;
+    *free_kb = (uint32_t)((uint64_t)free * volume.span / 2);
+    *total_kb = (uint32_t)((uint64_t)volume.clusters * volume.span / 2);
+    return true;
+}
+
+static bool program(uint32_t lba, const uint8_t bytes[512])
+{
+    if (!blocks_write(lba, bytes)) {
+        volume_release();
+        return file_fail(OS_NO_CARD);
+    }
+    if (data.lba == lba)
+        data.valid = false;
+    if (links.lba == lba)
+        links.valid = false;
+    return true;
+}
+
+static bool writable(uint32_t lba)
+{
+    uint32_t start = volume.wide ? volume.data : volume.root;
+    return volume_live() && lba >= start &&
+           (uint64_t)lba < volume.data + (uint64_t)volume.clusters * volume.span;
+}
+
+uint8_t *volume_edit(uint32_t lba)
+{
+    if (!writable(lba)) {
+        file_fail(OS_FAILED);
+        return NULL;
+    }
+    return volume_read(lba) ? data.bytes : NULL;
+}
+
+bool volume_commit(uint32_t lba, const uint8_t bytes[512])
+{
+    if (!writable(lba))
+        return file_fail(OS_FAILED);
+    return program(lba, bytes);
+}
+
+/* FSInfo is advisory. Invalidate its counters before the first allocation
+ * change. A later mount can always count the actual allocation table. */
+static bool forget_count(void)
+{
+    if (!volume.info || info_changed)
+        return true;
+    const uint8_t *p = volume_read(volume.info);
+    if (!p)
+        return false;
+    if (fat_le32(p) == 0x41615252 && fat_le32(p + 484) == 0x61417272 &&
+        fat_le32(p + 508) == 0xaa550000 &&
+        (fat_le32(p + 488) != UINT32_MAX || fat_le32(p + 492) != UINT32_MAX)) {
+        if (available == UINT32_MAX && fat_le32(p + 488) <= volume.clusters)
+            available = fat_le32(p + 488);
+        memset(data.bytes + 488, 255, 8);
+        if (!program(volume.info, data.bytes))
+            return false;
+    }
+    info_changed = true;
+    return true;
+}
+
+bool volume_sync(void)
+{
+    if (!volume_live() || !info_changed || available == UINT32_MAX)
+        return true;
+    const uint8_t *p = volume_read(volume.info);
+    if (!p)
+        return false;
+    if (fat_le32(p) != 0x41615252 || fat_le32(p + 484) != 0x61417272 ||
+        fat_le32(p + 508) != 0xaa550000)
+        return true;
+    fat_put(data.bytes + 488, available, 4);
+    fat_put(data.bytes + 492, UINT32_MAX, 4);
+    return program(volume.info, data.bytes);
+}
+
+/* Check mirrored sectors before writing either one. Change the primary
+ * last. FAT32 volumes with mirroring off have exactly one active copy. */
+static bool replace_link(uint32_t cluster, uint32_t expected, uint32_t value)
+{
+    uint32_t old;
+    if (!fat_valid(&volume, cluster))
+        return file_fail(OS_FAILED);
+    if (!link_at(cluster, &old))
+        return false;
+    if (old != expected)
+        return file_fail(OS_FAILED);
+    uint32_t lba = links.lba;
+    if (volume.copies == 2) {
+        const uint8_t *other = volume_read(lba + volume.fat_sectors);
+        if (!other)
+            return false;
+        if (memcmp(other, links.bytes, 512))
+            return file_fail(OS_FAILED);
+    }
+    if (!forget_count())
+        return false;
+    unsigned size = volume.wide ? 4 : 2;
+    uint8_t *entry = links.bytes + cluster % (512 / size) * size;
+    if (volume.wide)
+        value = (fat_le32(entry) & 0xf0000000) | (value & 0x0fffffff);
+    fat_put(entry, value, size);
+    if ((volume.copies == 2 && !program(lba + volume.fat_sectors, links.bytes)) ||
+        !program(lba, links.bytes))
+        return false;
+    if (available != UINT32_MAX) {
+        if (!expected)
+            available = available ? available - 1 : UINT32_MAX;
+        else if (!(value & (volume.wide ? 0x0fffffffu : 0xffffu)))
+            available = available < volume.clusters ? available + 1 : UINT32_MAX;
+    }
+    return true;
+}
+
+static bool reserve(uint32_t *out)
+{
+    for (uint32_t n = 0; n < volume.clusters; ++n) {
+        if (candidate - 2 >= volume.clusters)
+            candidate = 2;
+        uint32_t index = candidate++, value;
+        if (!fat_valid(&volume, index) || index == volume.root_cluster)
+            continue;
+        if (!link_at(index, &value))
+            return false;
+        if (!value) {
+            if (!replace_link(index, 0, UINT32_MAX))
+                return false;
+            *out = index;
+            return true;
+        }
+    }
+    return file_fail(OS_FULL);
+}
+
+bool volume_grow(chain_t *chain, bool directory)
+{
+    uint32_t last = 0, cluster;
+    if (chain->first) {
+        if (!link_at(chain->current, &last))
+            return false;
+        if (!fat_last(&volume, last))
+            return file_fail(OS_FAILED);
+    }
+    if (!reserve(&cluster))
+        return false;
+    if (directory) {
+        static const uint8_t empty[512];
+        uint32_t base = volume.data + (cluster - 2) * volume.span;
+        for (unsigned i = 0; i < volume.span; ++i)
+            if (!volume_commit(base + i, empty))
+                return false;
+    }
+    if (chain->first) {
+        if (!replace_link(chain->current, last, cluster))
+            return false;
+        ++chain->index;
+    } else {
+        chain->first = chain->anchor = cluster;
+    }
+    chain->current = cluster;
+    return true;
+}
+
+/* Validate the whole old chain while it is still reachable. A corrupt
+ * length, loop, parent or root reference must never reach the free pass. */
+bool volume_check(uint32_t first, uint32_t parent, uint32_t size)
+{
+    if (!first)
+        return !size || file_fail(OS_FAILED);
+    uint32_t cluster = first, anchor = first;
+    for (uint32_t n = 1; n <= volume.clusters; ++n) {
+        if (!fat_valid(&volume, cluster) || cluster == parent || cluster == volume.root_cluster)
+            return file_fail(OS_FAILED);
+        uint32_t next;
+        if (!link_at(cluster, &next))
+            return false;
+        if (fat_last(&volume, next))
+            return (uint64_t)n * volume.span * 512 >= size || file_fail(OS_FAILED);
+        if (next == first || next == anchor || next == cluster)
+            return file_fail(OS_FAILED);
+        cluster = next;
+        if (!(n & (n - 1)))
+            anchor = cluster;
+    }
+    return file_fail(OS_FAILED);
+}
+
+bool volume_free(uint32_t first)
+{
+    while (first) {
+        uint32_t next;
+        if (!fat_valid(&volume, first) || first == volume.root_cluster)
+            return file_fail(OS_FAILED);
+        if (!link_at(first, &next) || !replace_link(first, next, 0))
+            return false;
+        if (fat_last(&volume, next))
+            return true;
+        first = next;
+    }
+    return true;
+}

@@ -1,4 +1,4 @@
-/* The motion sensor, a BMI270. Only its accelerometer is used. */
+/* The motion sensor, a BMI270. */
 #pragma once
 
 #include <stdbool.h>
@@ -13,6 +13,7 @@ bool motion_start(void);
 /* What it feels, in the axes of the chip: x, y, z. Gravity reads as up, so lying flat on its back
  * the chip gives 0, 0, MOTION_G. False when it does not answer. */
 bool motion_read(int16_t out[3]);
+bool motion_turn(int16_t out[3]);
 
 /* Puts it back to sleep. */
 void motion_stop(void);

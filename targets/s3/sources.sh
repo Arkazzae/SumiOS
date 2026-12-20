@@ -1,10 +1,188 @@
-# Shared by the temporary RAM launcher and emulator builds. Run from targets/s3.
+# Shared by the RAM, Cardputer and emulator builds. Run from targets/s3.
 gfx=../../components/gfx
 out=../../build/s3
 cc=xtensa-esp32s3-elf-gcc
-common="-I../../sdk/include -I$out/qr -Os -Wall -Wextra -Werror -I$gfx/include -ffunction-sections -fdata-sections"
-render="desktop.c launcher.c tools.c $out/labels.c app_qr.c app_string.c
-        ../../apps/qr/app.c ../../apps/qr/qr.c $out/qr/text.c
+python=${PYTHON:-python3}
+# A standalone compiler on PATH takes priority. Also find an unpacked
+# toolchain without sourcing any SDK's export script.
+if ! command -v "$cc" >/dev/null 2>&1; then
+    for bin in "$HOME"/esp/tools/tools/xtensa-esp-elf/*/xtensa-esp-elf/bin \
+               "$HOME"/.espressif/tools/xtensa-esp-elf/*/xtensa-esp-elf/bin; do
+        if [ -x "$bin/$cc" ]; then
+            export PATH="$bin:$PATH"
+            break
+        fi
+    done
+    command -v "$cc" >/dev/null 2>&1 || {
+        echo "Put the Xtensa GCC 15.2 directory containing $cc on PATH" >&2
+        exit 1
+    }
+fi
+freestanding="-ffreestanding -fno-tree-loop-distribute-patterns -mlongcalls -mtext-section-literals -nostdlib"
+common="-I../../components/shell/include -I../../components/ui/include -I../../sdk/include -I../../components/board/include -I../../components/system/include -I$out -I$out/qr -Os -Wall -Wextra -Werror -I$gfx/include -ffunction-sections -fdata-sections"
+# Host and board use the release shell and the same generated strings.
+# Use named objects so the linker can put all the shell code in flash.
+shell_objects() (
+    dir="$out/shell/$1"
+    shift
+    mkdir -p "$dir"
+    extra="$gfx/src/dim.c $gfx/src/transpose.c"
+    if [ "$1" = "$cc" ]; then
+        extra="$gfx/src/dim_s3.S $gfx/src/transpose_s3.S"
+    fi
+    for src in ../../components/shell/src/*.c "$out/shell/text.c" ../../components/ui/src/*.c \
+               "$gfx"/src/backdrop.c "$gfx"/src/stream.c "$gfx"/src/palette.c \
+               "$gfx"/src/white.c "$gfx"/assets/font_clock_62.c "$gfx"/assets/font_words_29.c $extra; do
+        case "$src" in
+            */tiles.c) continue ;; # also used by the small desktop
+            */ui/src/*) name=ui ;;
+            */gfx/*) name=gfx ;;
+            *) name=shell ;;
+        esac
+        "$@" -I"$out/shell" $common -Dtext_codes=s3_shell_codes -Dtext_in=s3_shell_text \
+            -DSUMI_PORTABLE_WHITE -c "$src" -o "$dir/s3shell-$name-${src##*/}.o"
+    done
+    options=
+    if [ "$1" = "$cc" ]; then options="-fno-schedule-insns"; fi
+    for src in ../../components/audio/src/mp3*.c ../../components/player/src/machine.c \
+               ../../components/player/src/tracks.c ../../components/player/src/resample.c; do
+        "$@" $common -I../../components/audio/include -I../../components/player/include \
+            -O2 $options -c "$src" -o "$dir/s3shell-audio-${src##*/}.o"
+    done
+)
+calendar="civil.c home.c ../../components/system/src/city_api.c"
+files="-I../../components/portal/include -I../../components/portal/src ../../components/portal/src/path.c
+       card/sd.c card/fat.c card/blocks.c card/names.c card/volume.c card/directory.c card/files.c"
+player="playback.c pcm.c -I../../components/audio/include -I../../components/player/include"
+offline="voice.c transfer.c ../../components/player/src/mix.c"
+test_files="-DS3_FILE_TEST tests/card_model.c tests/files_disk.c"
+awake=../../components/system/src/awake.c
+keymap=../../components/system/src/keymap.c
+desktop="desktop.c tour.c launcher.c tools.c store.c preferences.c app_host.c app_string.c ../../components/ui/src/tiles.c
         $gfx/src/surface.c $gfx/src/shape.c $gfx/src/text.c $gfx/src/color.c
         $gfx/src/path.c $gfx/assets/latin.c $gfx/assets/icons.c
         $gfx/assets/font_inter_12_600.c $gfx/assets/font_inter_15_600.c $gfx/assets/font_clock_44.c"
+package_fonts="../../components/system/src/fonts.c $gfx/assets/font_inter_12_500.c
+         $gfx/assets/font_inter_14_500.c $gfx/assets/font_inter_14_600.c
+         $gfx/assets/font_inter_15_500.c $gfx/assets/font_inter_17_600.c
+         $gfx/assets/font_inter_19_700.c $gfx/assets/font_mono_13.c"
+qr_sources="../../apps/qr/app.c ../../apps/qr/qr.c $out/qr/text.c"
+render="$desktop $out/labels.c $qr_sources"
+numbers="$gfx/src/number.c $gfx/assets/digits.c"
+board=../../components/board/src
+drivers="runtime.c scheduler.c idle.S bus.c panel.c $awake -I$board -I../../components/system/src
+         $board/bmi270.c $board/bmi270_config.c"
+mapped_sources="$calendar $files $player $desktop ir.c $numbers $package_fonts -I../../sdk
+                boot/catalog/scan.c boot/catalog/xip.c boot/loader/sha256.c
+                ../../components/system/src/catalog.c format.c decimal.c"
+interactive="-DDEMO=1 -DS3_FLASH_STORE -DS3_BOOT_APPS -DS3_CARD"
+shared="$out/interactive"
+
+# Compile the exact same interactive code once for the board and all
+# scripted sessions. The ADC, DMA, update keys and input sources stay
+# separate. Always regenerate the list so a removed file cannot be linked.
+interactive_objects() (
+    mkdir -p "$shared"
+    "$python" -B boot/catalog/bind.py "$out/boot/apps" > "$shared/app_bind.h"
+    flags="$common $freestanding -I. $interactive -DS3_MAPPED -DS3_COLD_BOOT -I$shared"
+    sources=
+    for arg in $drivers flash.c speaker.c $offline transfer_usb.c -I../../components/update/include \
+               card/read.c card/cache.c update/p256.c update/ota.c ../../components/update/src/update.c \
+               ../../components/update/src/json.c $mapped_sources; do
+        case "$arg" in
+            -I*) flags="$flags $arg" ;;
+            *.c|*.S) sources="$sources $arg" ;;
+            *) echo "Unexpected board source: $arg" >&2; exit 1 ;;
+        esac
+    done
+    n=0
+    for src in $sources; do
+        n=$((n + 1))
+        obj="$shared/$n-${src##*/}.o"
+        "$cc" $flags -c "$src" -o "$obj"
+        printf '%s\n' "$obj"
+    done > "$shared/objects"
+)
+
+program() {
+    base=$1
+    shift
+    layout=
+    image_mode=
+    compact=
+    if [ "$1" = --cold ]; then
+        shift
+        layout="-DS3_COLD_BOOT -Wl,--defsym=cold_boot=1"
+        image_mode=--cold
+        if [ "$1" = --mapped ]; then
+            shift
+            layout="$layout -DS3_MAPPED -T boot/mapped.ld"
+        fi
+    else
+        compact="-I$out/compact"
+    fi
+    $cc $compact $common $freestanding -I. $layout -T ram.ld -Wl,--gc-sections,-Map="$base.map" \
+        start.S "$@" -lgcc -o "$base.elf"
+    xtensa-esp32s3-elf-size "$base.elf"
+    "$python" -B image.py $image_mode "$base.elf" "$base.bin"
+}
+
+# The rescue always uses the built-in apps and RAM-only storage. Compile
+# it once so the diagnostic and the interactive builds test the same bytes.
+rescue_boot() {
+    mkdir -p "$out/rescue"
+    program "$out/rescue/rescue" --cold -DDEMO=1 -DS3_RECOVERY boot/rescue.c keys.c $keymap $drivers \
+        memory.c "$gfx/src/fill_s3.S" $render
+}
+
+# The interactive board and the diagnostic primary use the same boot path.
+# In package mode neither includes a built-in copy of QR or its translations.
+cold_boot() {
+    dir=$1
+    mode=$2
+    shift 2
+    mkdir -p "$dir"
+    mapped=
+    if [ "$mode" = --interactive ]; then
+        mapped=--mapped
+        set -- "$@" "@$shared/objects" "$out"/shell/board/s3shell-*.o -lm
+    elif [ "$mode" = --apps ]; then
+        mapped=--mapped
+        "$python" -B boot/catalog/bind.py "$out/boot/apps" > "$dir/app_bind.h"
+        set -- "$@" "$out"/shell/board/s3shell-*.o $mapped_sources -DS3_BOOT_APPS -DS3_IR_MODEL -I"$dir" -lm
+    else
+        set -- "$@" $render
+    fi
+    program "$dir/primary" --cold $mapped -T boot/rom.ld -I../../components/system/src \
+        effects.c memory.c "$gfx/src/fill_s3.S" "$@"
+    cp "$out/rescue/rescue.bin" "$dir/rescue.bin"
+    if [ "$mode" = --interactive ]; then
+        sh boot/loader/build.sh "$dir/primary.bin" "$dir/rescue.bin" "$dir" --ota
+    else
+        sh boot/loader/build.sh "$dir/primary.bin" "$dir/rescue.bin" "$dir"
+    fi
+}
+
+# The persistent QEMU session supplies its own inputs.
+board_boot() (
+    folder=$1
+    kind=$2
+    shift 2
+    if [ "$kind" = --apps ]; then
+        if [ "$1" = --virtual-files ]; then
+            shift
+            set -- "$@" tests/card_model.c tests/files_disk.c
+        elif [ "$1" = --virtual-card ]; then
+            shift
+            set -- "$@" tests/card_model.c tests/card_disk.c
+        else
+            set -- "$@" card/spi.c
+        fi
+        cold_boot "$folder" --interactive $interactive -I$board -I../../sdk \
+            -I../../components/update/include -I../../components/portal/include \
+            -I../../components/audio/include -I../../components/player/include \
+            battery.c i2s.c update/verify.c update/auth.c "$@"
+    else
+        cold_boot "$folder" "$kind" -DDEMO=1 -DS3_FLASH_STORE $drivers flash.c battery.c i2s.c speaker.c "$@"
+    fi
+)

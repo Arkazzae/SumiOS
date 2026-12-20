@@ -258,10 +258,13 @@ test('an app made here, from its first picture to the end', async t => {
 })
 
 test('every official app opens', async t => {
-  for (const app of readdirSync(join(root, 'apps'), { withFileTypes: true }).filter(d => d.isDirectory()))
-    await t.test(app.name, async () => {
-      const s = await start(join(root, 'apps', app.name))
+  const apps = join(root, 'apps')
+  for (const name of readdirSync(apps)) {
+    if (!existsSync(join(apps, name, 'app.json'))) continue
+    await t.test(name, async () => {
+      const s = await start(join(apps, name))
       assert.ok(s.state.memory > 0 && s.state.memory <= 48 * 1024)
       assert.ok(gone(await s.end()))
     })
+  }
 })

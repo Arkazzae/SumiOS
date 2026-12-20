@@ -4,8 +4,8 @@
     python tools/release/keys.py ~/keys/daily.pem
 
 The private key goes to the path given, which must lie outside the repository, protected by a
-passphrase. The public half is printed as a row of KEYS in components/system/src/update.c. Needs
-the ESP-IDF environment, which has the Python package `cryptography`.
+passphrase. The public half is printed as a row of KEYS in components/update/include/update/keys.h. Needs
+Python 3 with the `cryptography` package.
 """
 
 import getpass
@@ -55,7 +55,7 @@ def main():
         f.write(pem)
     print(f"The private key is in {path}. Keep a copy somewhere safe: without it, devices take no")
     print("update signed with another key. Put this row in place of a row of zeros of KEYS in")
-    print("components/system/src/update.c, the first for daily use, the second for the spare:\n")
+    print("components/update/include/update/keys.h, the first for daily use, the second for the spare:\n")
     print(c_row(key.public_key()))
 
 

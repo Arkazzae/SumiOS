@@ -1,0 +1,32 @@
+/* USB Serial/JTAG endpoint 1. No port reset and no change of USB mode.
+ * Only the open transfer screen calls these routines. */
+#include "transfer.h"
+#include "app.h"
+#include "boot/catalog/xip.h"
+
+#define FIFO (*(volatile uint32_t *)0x60038000)
+#define STATUS (*(volatile uint32_t *)0x60038004)
+
+static unsigned receive(uint8_t *bytes, unsigned room)
+{
+    unsigned n = 0;
+    while (n < room && n < 64 && (STATUS & 4))
+        bytes[n++] = FIFO;
+    return n;
+}
+
+static unsigned send(const uint8_t *bytes, unsigned count)
+{
+    if (!(STATUS & 2))
+        return 0;
+    unsigned n = count < 63 ? count : 63;
+    for (unsigned i = 0; i < n; ++i)
+        FIFO = bytes[i];
+    STATUS = 1;
+    return n;
+}
+
+const s3_transfer_link_t s3_transfer_usb = {
+    .receive = receive, .send = send, .pin = s3_package_pin,
+    .buffer = s3_app_buffer, .stage = s3_package_stage,
+};

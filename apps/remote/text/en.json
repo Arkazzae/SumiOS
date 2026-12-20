@@ -1,0 +1,20 @@
+{
+  "language": "English",
+  "title": "Remote",
+  "add": "Add device",
+  "test": "Test power",
+  "worked": "Did it switch off?",
+  "yes": "Yes",
+  "next": "Next",
+  "power": "Power",
+  "level": "Volume",
+  "channel": "Channel",
+  "mute": "Mute",
+  "tv": "Television",
+  "name": "Device name",
+  "error": "IR unavailable",
+  "full": "Cannot save",
+  "remove": "Remove this remote?",
+  "confirm": "Enter confirms",
+  "send": "Enter sends"
+}

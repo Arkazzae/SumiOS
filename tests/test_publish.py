@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Tests of tools/apps/publish.py on invented apps. Packages are made here instead of by the
-compiler, so they need neither ESP-IDF nor anything beyond Python."""
+compiler, so the tests need only Python."""
 
 import json
 import shutil
@@ -9,6 +9,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 import zlib
 from pathlib import Path
 
@@ -20,7 +21,6 @@ import usb_store  # noqa: E402
 
 build = publish.build
 README = f"# Apps\n\n{publish.TABLE[0]}\nNothing is published yet.\n{publish.TABLE[1]}\n"
-WORKFLOW = f"container: espressif/idf:v{publish.IDF}@sha256:0\n"
 
 
 def fake_icon(lines):
@@ -62,8 +62,6 @@ class Publish(unittest.TestCase):
         self.built = []
         (self.root / "apps").mkdir()
         (self.root / "apps" / "README.md").write_text(README)
-        (self.root / ".github" / "workflows").mkdir(parents=True)
-        (self.root / ".github" / "workflows" / "firmware.yml").write_text(WORKFLOW)
         (self.root / "brand" / "icons").mkdir(parents=True)
         (self.root / "brand" / "icons" / "shared.svg").write_text('<path d="M0 0"/>')
         shutil.copy(ROOT / "partitions.csv", self.root)
@@ -370,11 +368,9 @@ class Publish(unittest.TestCase):
         with self.assertRaisesRegex(publish.Refused, "a published version never changes"):
             self.publish()
 
-    def test_the_check_needs_the_pinned_esp_idf_in_the_firmware_build(self):
-        (self.root / ".github" / "workflows" / "firmware.yml").write_text(
-            "container: espressif/idf:v6.2.0@sha256:0\n")
-        self.assertEqual(self.check(), [f"the firmware is not built with ESP-IDF {publish.IDF}, "
-                                        "which publish.py pins"])
+    def test_catalog_checks_do_not_require_build_tools_or_ci_files(self):
+        with patch.object(build, "run", side_effect=AssertionError):
+            self.assertEqual(self.check(), [])
 
     def test_an_index_with_a_package_somewhere_else_is_refused(self):
         self.publish()
@@ -419,15 +415,20 @@ class Publish(unittest.TestCase):
             for j, b in enumerate(order):
                 self.assertEqual(publish.compare(a, b), (i > j) - (i < j), (a, b))
 
-    def test_publishing_needs_the_pinned_esp_idf(self):
-        with self.assertRaisesRegex(publish.Refused, "needs the ESP-IDF environment"):
-            publish.idf_version(None)
-        header = self.root / "idf" / "components" / "esp_common" / "include"
-        header.mkdir(parents=True)
-        (header / "esp_idf_version.h").write_text(
-            "#define ESP_IDF_VERSION_MAJOR   6\n#define ESP_IDF_VERSION_MINOR   2\n"
-            "#define ESP_IDF_VERSION_PATCH   0\n")
-        self.assertEqual(publish.idf_version(str(self.root / "idf")), "6.2.0")
+    def test_publishing_checks_the_actual_compiler_and_binutils(self):
+        gcc = f"xtensa-esp-elf-gcc (crosstool-NG {publish.TOOLCHAIN}) 15.2.0\n"
+        dump = f"GNU objdump (crosstool-NG {publish.TOOLCHAIN}) 2.45\n"
+        with patch.object(build, "run", side_effect=[gcc, dump]) as run:
+            publish.check_toolchain()
+            self.assertEqual([call.args[0] for call in run.call_args_list],
+                             [[build.CC, "--version"], [build.OBJDUMP, "--version"]])
+        for versions in (["gcc 15.2.0"], [gcc, "GNU objdump (crosstool-NG other) 2.45"]):
+            with patch.object(build, "run", side_effect=versions), self.assertRaisesRegex(
+                    publish.Refused, "expected xtensa"):
+                publish.check_toolchain()
+        with patch.object(build, "run", side_effect=FileNotFoundError), self.assertRaisesRegex(
+                publish.Refused, "on PATH"):
+            publish.check_toolchain()
 
     def test_the_repository_passes_the_check(self):
         self.assertEqual(publish.check(ROOT, tag=False), [])

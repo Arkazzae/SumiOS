@@ -20,14 +20,13 @@ otadata is refused, so the settings and the apps stay as they were. Nothing in i
 the end otadata is written back as it was, which starts slot A again. A run that was cut off may
 leave otadata starting this test from slot B: run it again, which finds the copy it kept, or write
 that copy back:
-    python -m esptool --chip esp32s3 -p /dev/ttyACM0 write-flash 0x9000 \
+    python tools/s3_flash.py /dev/ttyACM0 --otadata \
         build/device-portal/otadata-before.bin
 """
 
 import argparse
 import re
 import struct
-import subprocess
 import sys
 import time
 import zlib
@@ -37,7 +36,7 @@ import serial
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
-from device import (OTADATA, ROOT, SLOT_B, build, claim, flash, log_until, restart,  # noqa: E402
+from device import (OTADATA, ROOT, SLOT_B, backup, build, claim, flash, log_until, restart,  # noqa: E402
                     start_next)
 
 BUILD = ROOT / "build" / "device-portal"
@@ -130,11 +129,7 @@ class Console:
 # --- Flash: what is there before anything is written ---
 
 def read_flash(port, address, size, to):
-    subprocess.run(
-        [sys.executable, "-m", "esptool", "--chip", "esp32s3", "-p", port, "-b", "460800",
-         "--after", "no-reset", "read-flash", hex(address), hex(size), str(to)],
-        check=True, stdout=subprocess.DEVNULL)
-    return to.read_bytes()
+    return backup(port, address, size, to).read_bytes()
 
 
 def started_slot(otadata):
@@ -337,9 +332,9 @@ def main():
     finally:
         try:
             flash(args.port, BUILD, {OTADATA: kept})
-        except subprocess.CalledProcessError:
-            print(f"otadata was not written back. Write it with:\n    python -m esptool --chip "
-                  f"esp32s3 -p {args.port} write-flash {hex(OTADATA)} {KEPT}", flush=True)
+        except (OSError, RuntimeError, ValueError):
+            print(f"otadata was not written back. Write it with:\n    python tools/s3_flash.py "
+                  f"{args.port} --otadata {KEPT}", flush=True)
             raise
     compare(heap, rate, next_heap, next_rate)
     back, _ = log_until(args.port, BACK, timeout=40)

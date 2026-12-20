@@ -1,0 +1,412 @@
+/* Local MP3 playback. A pass opens one file, reads at most two sectors
+ * worth of data, decodes one frame or resamples part of it. The shell
+ * and foreground app share the same state machine and output queue. */
+#include "playback.h"
+#include "app.h"
+#include "audio/mp3.h"
+#include "card/files.h"
+#include "i2s.h"
+#include "player/machine.h"
+#include "player/resample.h"
+#include "player/tracks.h"
+#include <limits.h>
+#include <string.h>
+
+enum { COMPACT = 16384, NORMAL = 24576, SAMPLES = S3_FRAMES * 12 };
+static struct {
+    player_t state;
+    player_tracks_t tracks;
+    live_play_t live;
+    int64_t now;
+    bool changed, open, eof, jump, played;
+    os_folder_t *scan;
+    size_t names;
+    mp3_t decoder;
+    player_rate_t rate;
+    uint32_t size, offset, at, have, room, fraction;
+    unsigned first, queued, done, count;
+    uint8_t input[NORMAL];
+    int16_t pcm[MP3_MAX_SAMPLES], out[SAMPLES];
+} p;
+
+const live_play_t *const s3_play = &p.live;
+
+void s3_play_time(int64_t now) { p.now = now; }
+bool s3_play_scanning(void) { return p.scan != NULL; }
+
+bool s3_play_changed(void)
+{
+    bool changed = p.changed;
+    p.changed = false;
+    return changed;
+}
+
+bool s3_play_pending(void)
+{
+    return p.scan || p.state.state == OS_STARTING || p.state.state == OS_PLAYING;
+}
+
+static void text(char *to, const char *from)
+{
+    size_t n = from ? strlen(from) : 0;
+    if (n > LIVE_TEXT_MAX) {
+        n = LIVE_TEXT_MAX;
+        while ((from[n] & 0xc0) == 0x80)
+            --n;
+    }
+    if (n)
+        memcpy(to, from, n);
+    to[n] = 0;
+}
+
+static void describe(void)
+{
+    const os_track_t *track = p.tracks.list + p.state.track;
+    p.live.track = p.state.track;
+    p.live.count = p.state.count;
+    p.live.colour = track->colour;
+    p.live.picture = track->picture;
+    text(p.live.title, track->title);
+    text(p.live.line, track->line);
+    p.live.seconds = p.live.length = 0;
+    p.changed = true;
+}
+
+static void flush(void)
+{
+    p.queued = p.first = p.fraction = p.done = p.count = 0;
+    p.rate.rate = 0;
+    p.eof = false;
+}
+
+static void action(unsigned todo)
+{
+    if (todo & PLAYER_DO_CLOSE) {
+        s3_stream_close();
+        p.open = p.jump = false;
+        flush();
+    }
+    if ((todo & PLAYER_DO_OPEN) || p.state.track != p.live.track) {
+        describe();
+        p.open = (todo & PLAYER_DO_OPEN) != 0;
+        p.jump = p.state.seek != 0;
+        p.played = false;
+    }
+    if (todo & PLAYER_DO_SEEK) {
+        flush();
+        p.jump = true;
+    }
+    if (p.state.state != p.live.state || p.state.why != p.live.why) {
+        p.live.state = p.state.state;
+        p.live.why = p.state.why;
+        p.changed = true;
+    }
+}
+
+static void event(player_event_t kind, int value)
+{
+    action(player_event(&p.state, kind, value, p.now));
+}
+
+static void start(int first, const char *owner, bool compact)
+{
+    p.live = (live_play_t){0};
+    memcpy(p.live.owner, owner, strlen(owner) + 1);
+    p.room = compact ? COMPACT : NORMAL;
+    action(player_start(&p.state, p.tracks.count, 0, first, p.now));
+}
+
+/* Validate before replacing the current list. Online URLs need a
+ * transport that is not yet available in the native build. */
+static bool request(const os_track_t *tracks, int count, int first, bool compact)
+{
+    const char *owner = s3_app_id();
+    if (p.scan || !tracks || first < 0 || first >= count || count > OS_TRACKS_MAX ||
+        strlen(owner) >= sizeof p.live.owner)
+        return false;
+    for (int i = 0; i < count; ++i)
+        if (!tracks[i].source || tracks[i].source[0] != '/')
+            return false;
+    if (!player_tracks_copy(&p.tracks, tracks, count))
+        return false;
+    start(first, owner, compact);
+    return true;
+}
+
+bool os_play(const os_track_t *tracks, int count, int first)
+{
+    return request(tracks, count, first, false);
+}
+
+bool os_play_compact(const os_track_t *tracks, int count, int first)
+{
+    return request(tracks, count, first, true);
+}
+
+static bool mine(void)
+{
+    return p.live.count && !strcmp(p.live.owner, s3_app_id());
+}
+
+bool os_playing(os_playing_t *out)
+{
+    if (!mine() || !out)
+        return false;
+    *out = (os_playing_t){.state = p.live.state, .why = p.live.why, .track = p.live.track,
+                          .seconds = p.live.seconds, .length = p.live.length};
+    return true;
+}
+
+void s3_play_pause(bool pause)
+{
+    if (p.live.count)
+        event(pause ? PLAYER_PAUSE : PLAYER_RESUME, 0);
+}
+
+void s3_play_move(int by)
+{
+    if (p.live.count)
+        event(PLAYER_STEP, by % p.live.count);
+}
+
+void s3_play_seek(uint32_t seconds)
+{
+    if (p.live.count)
+        event(PLAYER_SEEK, seconds > INT32_MAX ? INT32_MAX : (int)seconds);
+}
+
+void s3_play_cancel_scan(void)
+{
+    if (p.scan) {
+        os_folder_close(p.scan);
+        p.scan = NULL;
+        s3_files_release();
+        p.changed = true;
+    }
+}
+
+void s3_play_stop(void)
+{
+    s3_play_cancel_scan();
+    event(PLAYER_STOP, 0);
+    p.state = (player_t){0};
+    p.live = (live_play_t){0};
+    p.tracks.count = 0;
+    p.changed = true;
+}
+
+void os_pause(bool pause) { if (mine()) s3_play_pause(pause); }
+void os_step(int by) { if (mine()) s3_play_move(by); }
+void os_play_seek(uint32_t seconds) { if (mine()) s3_play_seek(seconds); }
+void os_stop(void) { if (mine()) s3_play_stop(); }
+
+void s3_play_forget(void)
+{
+    /* A package picture address will refer to another app after remapping. */
+    for (unsigned i = 0; i < p.tracks.count; ++i)
+        p.tracks.list[i].picture = NULL;
+    if (p.live.picture) {
+        p.live.picture = NULL;
+        p.changed = true;
+    }
+}
+
+void s3_play_scan(void)
+{
+    s3_play_stop();
+    p.names = 0;
+    p.scan = os_folder_open("/music");
+    if (!p.scan)
+        s3_files_release();
+}
+
+static void scan(void)
+{
+    os_entry_t e;
+    if (p.tracks.count == OS_TRACKS_MAX || !os_folder_next(p.scan, &e)) {
+        bool ok = p.tracks.count == OS_TRACKS_MAX || os_error() == OS_OK;
+        s3_play_cancel_scan();
+        if (ok && p.tracks.count) {
+            start(0, "", true);
+            s3_play_pause(true);
+        }
+        return;
+    }
+    size_t n = strlen(e.name);
+    if (e.folder || n < 5 || n + 8 > sizeof p.tracks.text - p.names)
+        return;
+    const char *ext = e.name + n - 4;
+    if (ext[0] != '.' || (ext[1] | 32) != 'm' || (ext[2] | 32) != 'p' || ext[3] != '3')
+        return;
+    char *name = p.tracks.text + p.names;
+    memcpy(name, "/music/", 7);
+    memcpy(name + 7, e.name, n + 1);
+    p.names += n + 8;
+    p.tracks.list[p.tracks.count++] = (os_track_t){
+        .source = name, .title = name + 7, .line = "microSD", .colour = 0x198b,
+    };
+}
+
+static void refill(void)
+{
+    uint32_t left = p.have - p.at;
+    if (p.room - p.have < 1024 && p.at) {
+        memmove(p.input, p.input + p.at, left);
+        p.at = 0;
+        p.have = left;
+    }
+    uint32_t n = p.size - p.offset;
+    if (n > 1024)
+        n = 1024;
+    if (n > p.room - p.have)
+        n = p.room - p.have;
+    if (!s3_stream_read(p.offset, p.input + p.have, n)) {
+        event(PLAYER_LOST, 0);
+        return;
+    }
+    p.offset += n;
+    p.have += n;
+}
+
+static void seek(void)
+{
+    uint32_t seconds = p.state.seek;
+    if (seconds > UINT32_MAX / p.decoder.rate ||
+        (p.live.length && seconds >= p.live.length)) {
+        event(PLAYER_ENDED, 0);
+        return;
+    }
+    uint32_t position = mp3_seek(&p.decoder, seconds * p.decoder.rate);
+    if (position >= p.size) {
+        event(PLAYER_ENDED, 0);
+        return;
+    }
+    p.offset = position;
+    p.at = p.have = 0;
+    p.jump = false;
+    flush();
+    p.live.seconds = seconds;
+    p.changed = true;
+}
+
+static void decode(void)
+{
+    size_t used, left = p.have - p.at;
+    bool end = p.offset == p.size;
+    int n = mp3_decode(&p.decoder, p.input + p.at, left, end, p.pcm, &used);
+    if (!used) {
+        if (end)
+            p.eof = true;
+        else
+            event(PLAYER_NOT_MP3, 0);
+        return;
+    }
+    if (used > left) {
+        /* A long ID3 tag can extend beyond the entire input window. */
+        size_t skip = used - left;
+        p.offset += skip > p.size - p.offset ? p.size - p.offset : (uint32_t)skip;
+        p.at = p.have = 0;
+    } else {
+        p.at += used;
+    }
+    if (n) {
+        if (p.rate.rate != p.decoder.rate) {
+            player_rate_start(&p.rate, p.decoder.rate);
+            p.live.length = mp3_duration(&p.decoder, p.size);
+            p.changed = true;
+        }
+        p.count = n;
+        p.done = 0;
+    }
+}
+
+static void produce(void)
+{
+    unsigned tail = (p.first + p.queued) % SAMPLES;
+    size_t room = SAMPLES - tail, made;
+    if (room > SAMPLES - p.queued)
+        room = SAMPLES - p.queued;
+    if (room > S3_FRAMES * 2)
+        room = S3_FRAMES * 2;
+    p.done += player_resample(&p.rate, p.pcm + p.done, p.count - p.done, p.out + tail, room, &made);
+    p.queued += made;
+}
+
+/* Return a delay in ms. Once buffered, let the speaker set the cadence. */
+int s3_play_step(void)
+{
+    if (p.scan) {
+        scan();
+        return 0;
+    }
+    if (!s3_play_pending())
+        return -1;
+    if (p.state.due <= p.now)
+        event(PLAYER_TICK, 0);
+    if (!p.state.open)
+        return 4;
+    if (p.open) {
+        p.open = false;
+        if (!s3_stream_open(p.tracks.list[p.state.track].source, &p.size)) {
+            event(PLAYER_REFUSED, 0);
+            return 0;
+        }
+        mp3_init(&p.decoder);
+        p.offset = p.have = p.at = 0;
+        flush();
+        return 0;
+    }
+    if (p.jump && p.decoder.rate) {
+        seek();
+        return 0;
+    }
+    if (p.eof && !p.queued) {
+        event(p.played ? PLAYER_ENDED : PLAYER_NOT_MP3, 0);
+        return 0;
+    }
+    if (p.state.state == OS_STARTING && (p.queued >= 4 * S3_FRAMES || p.eof))
+        event(PLAYER_BUFFERED, 0);
+    if (p.queued == SAMPLES || p.eof) {
+        if (!p.eof && p.offset < p.size && p.room - (p.have - p.at) >= 1024 &&
+            (p.have + 1024 <= p.room || p.at > p.room / 2)) {
+            refill();
+            return 0;
+        }
+        return 2;
+    }
+    if (p.done < p.count)
+        produce();
+    else if (p.have - p.at < MP3_MIN_INPUT && p.offset < p.size)
+        refill();
+    else
+        decode();
+    return 0;
+}
+
+bool s3_play_ready(void)
+{
+    return player_sounds(&p.state) && (p.queued >= S3_FRAMES || (p.eof && p.queued));
+}
+
+bool s3_play_output(int16_t *samples)
+{
+    if (!s3_play_ready())
+        return false;
+    unsigned n = p.queued > S3_FRAMES ? S3_FRAMES : p.queued;
+    /* first advances in whole DMA blocks except for the final partial one. */
+    memcpy(samples, p.out + p.first, n * sizeof *samples);
+    if (n < S3_FRAMES)
+        memset(samples + n, 0, (S3_FRAMES - n) * sizeof *samples);
+    p.first = (p.first + n) % SAMPLES;
+    p.queued -= n;
+    p.played = true;
+    p.fraction += n;
+    if (p.fraction >= PLAYER_RATE) {
+        p.fraction -= PLAYER_RATE;
+        ++p.live.seconds;
+        p.changed = true;
+    }
+    if (!p.eof && p.queued < S3_FRAMES)
+        event(PLAYER_EMPTY, 0);
+    return true;
+}

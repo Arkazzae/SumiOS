@@ -2,9 +2,6 @@
   "name": "sumios-site",
   "private": true,
   "type": "module",
-  "description": "The installer page. Only esptool-js comes from npm; tools/site/build.py copies it into the site.",
-  "license": "MIT",
-  "dependencies": {
-    "esptool-js": "0.7.1"
-  }
+  "description": "SumiOS Web Serial installer",
+  "license": "MIT"
 }

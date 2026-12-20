@@ -12,7 +12,6 @@ import hashlib
 import json
 import re
 import struct
-import subprocess
 import sys
 import time
 import zlib
@@ -20,7 +19,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
-from device import OTADATA, ROOT, SLOT_B, build, claim, flash, log_until, restart, start_next
+from device import OTADATA, ROOT, SLOT_B, backup, build, claim, flash, log_until, restart, start_next
 
 sys.path.insert(0, str(ROOT / "tools" / "apps"))
 import publish  # noqa: E402
@@ -97,11 +96,7 @@ def index(packages):
 
 def read_apps(port, out):
     """The apps partition as it is, to write back at the end."""
-    file = out / "apps-before.bin"
-    subprocess.run([sys.executable, "-m", "esptool", "--chip", "esp32s3", "-p", port, "-b",
-                    "460800", "--after", "no-reset", "read-flash", hex(APPS_AT), hex(APPS_SIZE),
-                    str(file)], check=True, stdout=subprocess.DEVNULL)
-    return file
+    return backup(port, APPS_AT, APPS_SIZE, out / "apps-before.bin")
 
 
 def install(dev, data, size=None, wrong=False):

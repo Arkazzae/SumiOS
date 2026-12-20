@@ -114,6 +114,7 @@ void stage_open(const os_app_t *which)
 
 void stage_close(void)
 {
+    os_voice(OS_VOICE_OFF);
     if (!app)
         return;
     app->close(memory);

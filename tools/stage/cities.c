@@ -5,22 +5,4 @@
 
 #include "../../components/shell/src/cities.c"
 #include "../../components/shell/src/find.c"
-#include "sumios.h"
-
-const char *os_city_name(int city)
-{
-    return city_name(os_language(), city);
-}
-
-int os_city_offset(int city, int64_t utc)
-{
-    int64_t minutes = utc / 60 - (utc % 60 < 0);
-    if (!city_name(NULL, city) || minutes < INT32_MIN || minutes > INT32_MAX)
-        return 0;
-    return city_offset(city, (int32_t)minutes);
-}
-
-int os_city_find(const char *typed, int from)
-{
-    return typed ? city_find(os_language(), typed, from) : -1;
-}
+#include "../../components/system/src/city_api.c"
