@@ -1,0 +1,168 @@
+# Native Wi-Fi station
+
+This folder holds the hardware-independent half of a Wi-Fi client for
+the native ESP32-S3 build. It joins open and WPA2-PSK networks on
+2.4 GHz. It has no radio driver yet, so nothing here can transmit. The
+code is not linked into any firmware image. Only host tests run it.
+
+It is written from IEEE 802.11-2020, FIPS 180-4, FIPS 197 and RFCs
+2104, 3394, 3610 and 8018. It uses no Espressif library or ROM routine.
+
+## Files
+
+| File | Contents |
+| --- | --- |
+| [crypto.c](crypto.c) | SHA-1, HMAC-SHA1, PBKDF2, the 802.11 PRF, AES-128, key wrap and CCM |
+| [frame.c](frame.c) | Beacon, probe, authentication, association and deauthentication frames, the RSN element, 802.11 and Ethernet II data |
+| [ccmp.c](ccmp.c) | CCMP encryption, nonce and AAD, packet numbers and replay counters |
+| [eapol.c](eapol.c) | The 4-way and group key handshakes as a supplicant |
+| [station.c](station.c) | The state machine |
+| [driver.h](driver.h) | The interface a MAC/PHY driver implements |
+
+## Station
+
+The station runs on three inputs: received frames, `wifi_tick()` and
+user calls (`wifi_scan`, `wifi_connect`, `wifi_disconnect`, `wifi_send`).
+It reads time from the driver and compares only differences, so the
+millisecond counter may wrap. It never allocates memory.
+
+1. `wifi_connect` checks the passphrase (8 to 63 printable ASCII
+   characters) and starts PBKDF2. Each tick runs 64 iterations.
+2. The scan listens on each enabled channel for 120 ms. With
+   `active` set, it also sends a probe request for the SSID. It keeps
+   up to 16 networks and replaces the weakest when full.
+3. It picks the strongest network with the SSID and the expected
+   security. It authenticates with open system and associates. The
+   association request carries the AP's rates and an RSN element
+   for CCMP and PSK.
+4. The supplicant answers message 1 and installs keys after message 3.
+   Then data flows. Received frames become Ethernet II for the IP stack.
+5. Every wait has a deadline. Authentication and association each send
+   three times, 300 ms apart. Each handshake message has 2 s. Ten
+   seconds without a beacon count as a lost link.
+6. A failed attempt waits 1 s, then 2, 4 and up to 32 s, and scans
+   again. After six failed attempts the station stops. A deauthentication
+   while connected is reported and restarts the count.
+7. If the AP does not answer message 2 in two attempts, the station
+   reports a likely wrong passphrase and stops.
+
+All limits are in `wifi_config_t`. `wifi_default_config` has the values
+above.
+
+### Security
+
+| Network | Result |
+| --- | --- |
+| No privacy bit, no RSN element | Open, supported |
+| RSN with PSK, CCMP pairwise and CCMP group | WPA2-PSK, supported |
+| PSK and SAE, management protection capable but not required | WPA2-PSK, supported |
+| SAE only, or SAE with management protection required | WPA3, refused |
+| PSK with management protection required | Refused: no BIP yet |
+| No PSK AKM, including 802.1X | Enterprise, refused |
+| TKIP pairwise only, or a TKIP group cipher | Refused |
+| Privacy bit without an RSN element | WEP or WPA1, refused |
+| Malformed RSN element or version other than 1 | Refused |
+
+An RSN element that ends early takes the defaults of 9.4.2.24: CCMP
+and 802.1X. A version-only element is therefore enterprise. Refused
+networks are reported with `WIFI_EVENT_UNSUPPORTED` and the reasons.
+
+The station ignores a message 1 or 3 whose replay counter is not
+greater than the last one with a valid MIC. A repeated message 3 with a
+new counter gets message 4 again in the clear, without reinstalling the
+PTK or resetting packet numbers. A repeated group key is not
+reinstalled either. Message 3 must carry exactly the AP's RSN element
+from its beacon. Otherwise the station leaves with reason 17.
+
+## Driver interface
+
+[driver.h](driver.h) defines `wifi_driver_t`. A driver provides:
+
+* `send`: queue one MPDU without FCS. The driver adds the FCS and handles
+  acknowledgements and retries;
+* `set_channel`: tune to channels 1 to 13;
+* `set_filter`: our MAC address, and a BSSID or none during scans;
+* `install_key`: pairwise and group CCMP keys with the receive counter.
+  Return true to take over encryption. The station then exchanges
+  plaintext frames with the driver;
+* `milliseconds`: a monotonic time source;
+* `random`: random octets for the SNonce.
+
+The driver hands every received frame to `wifi_receive()` with the
+RSSI and channel. Everything runs on one task.
+
+## Memory
+
+Sizes come from `xtensa-esp32s3-elf-gcc` 15.2 with `-Os`.
+
+| Item | Bytes |
+| --- | --- |
+| `wifi_station_t`, all state | 7,576 |
+| of which the scan table, 16 × 188 | 3,008 |
+| of which the frame buffer | 1,554 |
+| of which the Ethernet buffer | 1,514 |
+| of which two CCMP keys, 2 × 344 | 688 |
+| of which the supplicant | 344 |
+| of which PBKDF2 | 168 |
+| AES S-box and inverse, built on first use | 512 |
+| Code, all five files | 14,982 |
+| Deepest stack: receive, EAPOL, key unwrap | about 1,700 |
+
+Each entry removed from `WIFI_SCAN_MAX` saves 188 bytes.
+
+## PBKDF2 cost
+
+The PMK takes 4096 iterations for each of two 20-byte blocks. That is
+16,384 SHA-1 compressions plus eight for the setup.
+
+* Host, Apple M5, `-O2`: 2.24 ms (best of 20 runs).
+* ESP32-S3 at 240 MHz, estimated: about 0.3 s. The `-O2` compression
+  loop executes about 50 instructions per round. Assuming about 55 cycles
+  per round from internal RAM, one compression takes about 4,400
+  cycles. Code running through the flash cache will be slower. This has not been measured.
+
+At 64 iterations per tick, each tick costs about 2.4 ms, spread over 128 ticks.
+`wifi_sha1_compress` points to the software compression function. The
+chip's SHA engine can continue from a saved state (see
+[vault_engine.c](../vault_engine.c)), so a hardware version can replace it
+without changing PBKDF2.
+
+## Not done yet
+
+* The MAC/PHY driver. The station only runs in tests.
+* DHCP, DNS and outbound TCP. The [native IPv4 stack](../net/README.md)
+  serves only USB Ethernet.
+* WPA3 (SAE), management frame protection (BIP), enterprise, TKIP and WEP.
+* Fragmentation, A-MSDU, power save, roaming, PMKSA caching, HT and WMM
+  association, 5 GHz and regional channel rules.
+
+## Tests
+
+`make test` runs four suites under ASan and UBSan:
+
+* [test_wifi_crypto.c](../tests/test_wifi_crypto.c): published vectors.
+  These are FIPS 180-4 and RFC 2202 for SHA-1 and HMAC, and RFC 6070
+  for PBKDF2, except the 16,777,216-iteration case. They also cover the
+  J.4 passphrase vectors including "password"/"IEEE", PRF test case 1
+  from J.3, FIPS 197, RFC 3394 4.1, RFC 3610 packet 1 and the CCMP
+  vector from J.6.4.
+* [test_wifi_frames.c](../tests/test_wifi_frames.c): beacons, every
+  security case above, frame builders, data conversion, every prefix
+  of a beacon and 200,000 random or mutated frames.
+* [test_wifi_station.c](../tests/test_wifi_station.c): PBKDF2 over ticks,
+  a failing random source, key offload, beacon loss and random frames
+  in every state.
+* [test_wifi.py](../tests/test_wifi.py) drives the station through
+  [a pipe](../tests/wifi_bridge.c). An access point and authenticator
+  in Python run the scan, authentication, association and 4-way
+  handshake. They then exchange CCMP data both ways, including QoS and
+  group frames. The test covers replays, bad MICs, a lost message 4,
+  group rekeying, deauthentication, a wrong passphrase, an RSN mismatch,
+  WPA3-only and legacy networks and active probing. The Python side
+  computes keys with `hashlib` and its own AES, CCM and key wrap.
+
+```sh
+make build/host/test_s3_wifi_crypto build/host/test_s3_wifi_frames build/host/test_s3_wifi_station
+build/host/test_s3_wifi_crypto && build/host/test_s3_wifi_frames && build/host/test_s3_wifi_station
+make test-s3-wifi
+```
