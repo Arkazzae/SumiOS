@@ -1,6 +1,10 @@
 #pragma once
 #include <stddef.h>
 
+/* Keep these shell helpers private when the S3 runtime also provides them. */
+#define strcmp terminal_strcmp
+#define strspn terminal_strspn
+
 void *memcpy(void *dst, const void *src, size_t n);
 void *memchr(const void *src, int value, size_t n);
 void *memset(void *dst, int value, size_t n);
