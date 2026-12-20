@@ -254,7 +254,7 @@ $(BUILD)/test_s3_vault: targets/s3/tests/test_vault.c targets/s3/tests/vault_eng
 S3_WIFI := $(wildcard targets/s3/wifi/*.c)
 S3_WIFI_HEADERS := $(wildcard targets/s3/wifi/*.h)
 $(BUILD)/test_s3_wifi_crypto: targets/s3/tests/test_wifi_crypto.c targets/s3/wifi/crypto.c \
-                              targets/s3/wifi/crypto.h tests/test.h
+                              targets/s3/wifi/ccmp.c targets/s3/wifi/frame.c $(S3_WIFI_HEADERS) tests/test.h
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) $(SAN) -o $@ $(filter %.c,$^)
 

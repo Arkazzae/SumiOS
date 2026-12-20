@@ -1,17 +1,13 @@
 /* Published vectors for the Wi-Fi primitives: FIPS 180-4, RFC 2202,
  * RFC 6070, IEEE 802.11-2020 annex J, FIPS 197 and RFC 3394. */
 #include "test.h"
-#include "../wifi/crypto.h"
+#include "../wifi/ccmp.h"
 #include <string.h>
 
 static unsigned hex(const char *text, uint8_t *out)
 {
     unsigned n = 0;
     for (; text[0] && text[1]; text += 2) {
-        if (*text == ' ') {
-            --text;
-            continue;
-        }
         unsigned v;
         sscanf(text, "%2x", &v);
         out[n++] = v;
@@ -187,6 +183,72 @@ static void ccm(void)
     CHECK(!wifi_ccm_open(&a, nonce, packet, 8, packet + 8, n - 8, tag));
 }
 
+static void ccmp(void)
+{
+    /* Annex J.6.4: a non-QoS data frame, PN 0xb5039776e70c, key ID 0. */
+    uint8_t tk[16], frame[128], plain[128];
+    hex("c97c1f67ce371185514a8a19f2bdd52f", tk);
+    unsigned n = hex("0808c32c0fd2e128a57c5030f1844408abaea5b8fcba8033"
+                     "f8ba1a55d02f85ae967bb62fb6cda8eb7e78a050", frame);
+    memcpy(plain, frame, n);
+    wifi_key_t k;
+    wifi_key_set(&k, tk, 0, NULL);
+    k.next = 0xb5039776e70cull;
+    unsigned sealed = wifi_ccmp_seal(&k, frame, n, sizeof frame);
+    CHECK_EQ(sealed, n + 16);
+    CHECK(same(frame, "0848c32c0fd2e128a57c5030f1844408abaea5b8fcba8033"
+                      "0ce70020769703b5"));
+    CHECK(same(frame + 32, "f3d0a2fe9a3dbf2342a643e43246e80c3c04d019"));
+    CHECK(same(frame + 52, "7845ce0b16f97623"));
+    CHECK_EQ(wifi_ccmp_key_id(frame, sealed), 0);
+    CHECK_EQ(k.next, 0xb5039776e70dull);
+
+    uint8_t copy[128];
+    memcpy(copy, frame, sealed);
+    wifi_key_t r;
+    wifi_key_set(&r, tk, 0, NULL);
+    CHECK_EQ(wifi_ccmp_open(&r, frame, sealed), n);
+    CHECK(!memcmp(frame, plain, n));
+    CHECK_EQ(r.seen[16], 0xb5039776e70cull);
+    /* The same packet again is a replay. */
+    memcpy(frame, copy, sealed);
+    CHECK_EQ(wifi_ccmp_open(&r, frame, sealed), 0);
+    /* A counter set from an RSC refuses older packets. */
+    uint8_t rsc[6] = {0x0c, 0xe7, 0x76, 0x97, 0x03, 0xb5};
+    wifi_key_set(&r, tk, 0, rsc);
+    memcpy(frame, copy, sealed);
+    CHECK_EQ(wifi_ccmp_open(&r, frame, sealed), 0);
+    rsc[0] = 0x0b;
+    wifi_key_set(&r, tk, 0, rsc);
+    memcpy(frame, copy, sealed);
+    CHECK_EQ(wifi_ccmp_open(&r, frame, sealed), n);
+    /* Wrong key ID, flipped MIC, flipped masked and unmasked header bits. */
+    wifi_key_set(&r, tk, 1, NULL);
+    memcpy(frame, copy, sealed);
+    CHECK_EQ(wifi_ccmp_open(&r, frame, sealed), 0);
+    wifi_key_set(&r, tk, 0, NULL);
+    memcpy(frame, copy, sealed);
+    frame[sealed - 1] ^= 1;
+    CHECK_EQ(wifi_ccmp_open(&r, frame, sealed), 0);
+    CHECK_EQ(r.seen[16], 0);
+    memcpy(frame, copy, sealed);
+    frame[1] ^= WIFI_RETRY | WIFI_MORE_DATA;
+    frame[22] ^= 0x50; /* sequence number, not fragment */
+    CHECK_EQ(wifi_ccmp_open(&r, frame, sealed), n);
+    wifi_key_set(&r, tk, 0, NULL);
+    memcpy(frame, copy, sealed);
+    frame[22] ^= 1; /* fragment number is authenticated */
+    CHECK_EQ(wifi_ccmp_open(&r, frame, sealed), 0);
+    memcpy(frame, copy, sealed);
+    frame[10] ^= 1; /* A2 is in the nonce and the AAD */
+    CHECK_EQ(wifi_ccmp_open(&r, frame, sealed), 0);
+    memcpy(frame, copy, sealed);
+    CHECK_EQ(wifi_ccmp_open(&r, frame, 24 + 15), 0);
+    CHECK_EQ(wifi_ccmp_seal(&k, plain, n, n + 15), 0);
+    k.next = 1ull << 48;
+    CHECK_EQ(wifi_ccmp_seal(&k, plain, n, sizeof plain), 0);
+}
+
 int main(void)
 {
     sha1();
@@ -196,6 +258,7 @@ int main(void)
     aes();
     wrap();
     ccm();
+    ccmp();
     CHECK(wifi_equal("abc", "abc", 3));
     CHECK(!wifi_equal("abc", "abd", 3));
     TEST_END();
