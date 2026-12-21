@@ -3,9 +3,12 @@
 This directory holds a small IPv4 stack in freestanding C. It has no
 heap, no threads and no blocking calls. The caller owns every buffer
 and connection, and a cooperative scheduler polls the stack. The
-[USB Portal](../net/README.md) uses it today. A future Wi-Fi station
-would be a second link. No app, TLS or Wi-Fi code uses it in the
-firmware yet. Tests cover the client features.
+[USB Portal](../net/README.md) uses it today. The
+[service layer](../svc/README.md) runs on it in the QEMU service test and,
+behind `S3_SERVICES`, in the Cardputer runtime. A future Wi-Fi station
+would be a second link, the first one that may carry services: the
+cable is private and carries no Internet by design. No firmware service
+uses the stack yet. Tests cover the client features.
 
 ## Parts
 
@@ -164,5 +167,12 @@ stack against a peer it was not written with. Without QEMU or
 `restrict=on` keeps the guest away from the host's network and the
 Internet. It also drops the guest's UDP to slirp's DNS and NTP
 addresses. Without it, slirp would forward DNS to the host's real
-resolvers. DNS and SNTP are therefore tested only against the local
-simulated servers in the host tests.
+resolvers.
+
+The [QEMU service test](../../../tests/device/svc_qemu/run.py) runs DHCP,
+DNS, SNTP and TLS together under the release Weather service, still with
+`restrict=on`. QEMU's network there is a hub: the guest's MAC, slirp and
+a UDP socket on 127.0.0.1. The runner answers ARP for a test resolver at
+10.0.2.53 and relays its DNS and SNTP datagrams to servers on 127.0.0.1,
+so the client side sends real UDP and nothing reaches a real resolver
+or time server. See the [service README](../svc/README.md#weather-on-the-native-image).

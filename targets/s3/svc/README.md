@@ -7,10 +7,14 @@ parks the fiber. The scheduler resumes it when the connection is ready,
 a deadline passes or the fiber is cancelled. The service files compile
 unchanged or nearly so.
 
-**Nothing here is linked into a native image yet.** `make s3` compiles
-every file for Xtensa as objects only. The host tests run the whole path
-against a local server. There is no Wi-Fi or Internet route on the
-device, so no service can reach a server from it today.
+The [QEMU service test](../../../tests/device/svc_qemu/run.py) links the
+whole layer into a native image and runs the release Weather service over
+the [native IPv4 stack](../ip/README.md), end to end. The Cardputer
+runtime has the hook behind `S3_SERVICES`, and `make test-s3-apps` links
+a board image with it (`build/s3/services`) to check that it fits. The
+packaged firmware leaves it out for now: the Cardputer has no link with a
+default route until the Wi-Fi station exists, so every service would
+report offline. The host tests run the seam against a local server.
 
 ## Fibers
 
@@ -55,7 +59,67 @@ timings.
 TCP/IP stack: open by host name and port, poll status flags, send and
 receive without blocking, close. Name lookup is part of `svc_tcp_open`.
 The [test version](../tests/svc_posix.c) uses POSIX sockets and a route
-table to 127.0.0.1. The native stack provides a small adapter.
+table to 127.0.0.1.
+
+[`stack.c`](stack.c) is the native version, on `ip_tcp` and the
+[resolver](../ip/dns.h):
+
+* One stack, resolver and service link are bound by pointer. Only a link
+  that is up, has an address and a default route and is not private
+  carries services. The USB cable is private and carries no Internet by
+  design. A dotted address on its subnet would route there on-link, so
+  a connection whose link is not the service link is aborted before its
+  SYN leaves and reports `SVC_TCP_REFUSED`. With no such link every open
+  fails at once with the same error.
+* Three handles, `SVC_CONNECTIONS` plus one that may still be closing,
+  each with a static 2,920-byte receive buffer (the window it offers) and
+  a 1,024-byte send buffer, room for two TLS records. A static assert
+  keeps three of the stack's six TCP slots (`IP_TCP_MAX`) for the
+  Portal's three clients.
+* A dotted IPv4 address or a cached name connects at once. Any other
+  name starts a lookup that `svc_stack_step` advances on each scheduler
+  turn. The status stays 0 until the handshake ends.
+* Errors map onto `transport.h`: a reset, refusal or unreachable host
+  before the handshake is `SVC_TCP_REFUSED`, a reset after it is
+  `SVC_TCP_RESET`, a failed lookup `SVC_TCP_NO_NAME`, a full pool
+  `SVC_TCP_NO_ROOM` and anything else, such as the 20-second connect
+  deadline or a lost address, `SVC_TCP_FAILED`.
+* `svc_tcp_close` queues FIN and gives the handle back to the pool's
+  background. The FIN exchange finishes there. A peer that never
+  answers is cut off after 5 s. Until then the handle counts as busy.
+
+[`test_svc_stack.c`](../tests/test_svc_stack.c) runs it under
+AddressSanitizer and UBSan against a second stack that plays router,
+DNS server and peer, with a private link that stands for the cable:
+both offline cases, a dotted address on the cable's subnet, names from
+the server and the cache, an unknown name, a refused port, a reset after
+the handshake, a lost address, the peer closing first, a peer that never
+answers FIN, an unanswered SYN, a full pool and unbinding.
+
+## Network and scheduling
+
+[`net.c`](net.c) owns the stack, DHCP on the service link, the resolver
+and SNTP. `svc_net_run` is one scheduler callback: `ip_input`, DHCP, the
+clock, the adapter, the service fibers, then `ip_output`, so what a fiber
+writes leaves with the ACK of what it read. `svc_net_arm` arms its
+scheduler task from `svc_net_due`: the earliest fiber deadline, the
+stack's timers and, while a link is attached, a poll every 2 ms. It never
+pushes an earlier turn back.
+
+* It runs on the scheduler's stack, never from an interrupt, so fibers
+  switch only there and PS.INTLEVEL stays at 5 outside `idle.S`.
+* `svc_net_attach` refuses a private link. A lease sets the default
+  route and the resolver's servers. A lost lease clears them.
+* Once the link is online, the clock is asked for once: `pool.ntp.org`,
+  as in the release, through the resolver, then SNTP. A failure is
+  retried every 30 s. The trust check refuses every host until the clock
+  is set.
+* In the runtime (`S3_SERVICES` in [`runtime.c`](../runtime.c)) the
+  callback is the `SERVICES` task, re-armed after every pass, and a
+  service's `keyboard_wake` becomes a redraw. [`board.c`](board.c) starts
+  it with a seed from the chip, takes `svc_random` from it and sets the
+  wall clock in [`civil.c`](../civil.c). No link is attached on the
+  Cardputer yet.
 
 ## The seam
 
@@ -121,9 +185,16 @@ Built with the native flags (`-Os`, Xtensa GCC 15.2). Sizes are from
 | `svc/download.c` | 371 | 0 |
 | `svc/md5.c` | 799 | 0 |
 | `svc/trust.c` | 81 | 0 |
-| `svc/tasks.c` | 412 | 20,608 |
+| `svc/tasks.c` | 394 | 20,592 |
+| `svc/stack.c` | 1,318 | 13,924 |
+| `svc/net.c` | 977 | 2,344 |
+| `svc/system.c` | 774 | 2,352 |
+| `svc/board.c` | 180 | 0 |
 
 Each connection takes 24,272 bytes, mostly the TLS record buffer.
+`stack.c` holds three TCP handles with their 3,944 bytes of buffers and
+a 560-byte DNS query each. `net.c` holds the stack, the resolver with
+its cache, DHCP and SNTP.
 `network.c` keeps 9 KiB for the Docker PEM files. There
 are two, for FTP's control and data connections. Set `SVC_CONNECTIONS`,
 `SVC_TASKS` and `SVC_TASK_STACK` to change the pools.
@@ -138,11 +209,15 @@ Stack from `-fstack-usage` (see `build/s3/svc/*.su`), above the caller:
 | `stream_open`, `stream_secure` | handshake, `tls_read` | 3,070 |
 | `stream_read` | `tls_read` | 2,910 |
 | any wait | `s3_fiber_park` and the spill chain | 370 |
+| Weather's `fetch` | `download`, handshake, `tls_read` | 4,416 |
 
 These were measured with the TLS 1.3-only client, whose `tls_read`
 took 2,848. The current client peaks lower, at 2,544 in `tls_poll` and
 2,416 in `tls_read`, so the figures still bound it. Sinks run on top of the `download` frame
 (688) or the `fetch_url` frame (1,488).
+
+Measured with `s3_fiber_peak` in the QEMU service test, the whole
+Weather fiber peaks at 3,808 bytes, below its static 4,416.
 
 ## Weather
 
@@ -169,10 +244,77 @@ CA), `stream_*` with TLS and with an FTP-style `AUTH TLS`
 upgrade, close_notify on both sides, the RFC 1321 vectors, URL parsing,
 cancellation during a stall and a full connection pool.
 
-On Xtensa the Weather files only compile. The shim provides tasks and
-NVS. A device build still needs `malloc` (one 672-byte reader),
-`strtod`, `lround` and `snprintf`, an NVS adapter on the native store and
-the `wifi_*`, `settings_current` and `keyboard_wake` calls.
+### Weather on the native image
+
+The [QEMU service test](../../../tests/device/svc_qemu/run.py) links
+`weather.c` and `forecast.c` unchanged with `download.c`, `conn.c`,
+`http.c`, the TLS client, the IPv4 stack and [`net.c`](net.c) into one
+native image. `make test-s3` and `make test-s3-apps` run it after the
+IPv4 test. It takes about 2.5 s.
+
+1. With no service link, as on the Cardputer today, `os_weather_request`
+   ends in `OS_WEATHER_OFFLINE` after about 1.1 s of guest time, with
+   nothing allocated or held.
+2. The emulated OpenCores MAC becomes the service link. slirp, with
+   `restrict=on`, gives the lease. Under `restrict=on` the lease names no
+   router and no DNS server, so the image, built with `SVC_TEST_NET`,
+   fills in 10.0.2.2 and a test resolver at 10.0.2.53.
+3. SNTP sets the clock: `pool.ntp.org` through the test resolver, then
+   the runner's SNTP server.
+4. Weather resolves `api.open-meteo.com` to the `guestfwd` address and
+   fetches the forecast over TLS 1.2 from the runner's HTTPS server. Its
+   certificate comes from a CA made for each build, trusted only in this
+   image through `SVC_TEST_TRUST`.
+
+The runner checks the lease, the clock against the host's, the request
+line and Host field, close_notify, the parsed forecast (including
+`lround` of 2.5 and -0.5), the copy saved in the native store, the two
+DNS questions and the single SNTP request. Nothing leaves the machine.
+slirp forwards only the one `guestfwd` port. `guestfwd` carries only TCP
+and slirp drops guest UDP under `restrict=on`, so QEMU's network is a hub
+with a third port: a UDP socket on 127.0.0.1 that the runner reads. The
+runner answers ARP for 10.0.2.53 and relays the DNS and SNTP payloads to
+a resolver and an SNTP server on 127.0.0.1. It also sees every frame the
+guest sends and fails if one is addressed anywhere but 10.0.2.53,
+10.0.2.100 or the DHCP broadcast. The server keeps to TLS 1.2 so that
+every host runs the same exchange: the system Python on macOS has no
+TLS 1.3. The [IPv4 test](../../../tests/device/ip_qemu/run.py) and the
+host test cover TLS 1.3.
+
+What the Weather files need beyond the seam, and where it comes from:
+
+| Piece | Native version | Stand-in until later work |
+|---|---|---|
+| `malloc`, `free` | [`system.c`](system.c): two static blocks of 768 and 1,536 bytes for the 672-byte reader and the 1.4 KiB `wifi_facts_t` that `online()` holds at the same time | |
+| `strtod`, `snprintf` | `s3_strtod` ([`decimal.c`](../decimal.c)) and `s3_snprintf` ([`format.c`](../format.c)) through `-D` | |
+| `lround` | the toolchain's `libm` | |
+| NVS | [`system.c`](system.c) on the [native store](../store.h): namespace `weather` is id `!weather` | |
+| `keyboard_wake` | [`system.c`](system.c): a flag the runtime turns into a redraw | |
+| `wifi_facts` | | Online while the service link has a default route, failed otherwise. A request without a link ends offline in about a second. The Wi-Fi station replaces it. |
+| `wifi_hold`, `wifi_release` | | Counted only. There is no radio to keep on. |
+| `settings_current` | | Wi-Fi allowed: the native settings have no Wi-Fi switch yet. |
+| `app_hold`, `app_release` | | Nothing: a native app is not unloaded while a service runs. |
+| `svc_random`, `svc_utc` | [`board.c`](board.c): the chip's generator and [`civil.c`](../civil.c) | The QEMU image uses the stack's generator with a fixed seed and its own clock. |
+
+`fetch_url` in [`network.c`](network.c) is not in the QEMU image: Weather
+uses `download`. The host test covers `fetch_url`.
+
+The Weather fiber's measured peak in QEMU is 3,808 bytes of its
+10,240-byte slot (the release asks for 9,216), with TLS 1.2,
+ECDHE-RSA and ChaCha20-Poly1305 and RSA-2048 certificates. The static
+estimate is 4,416: `fetch` (336) above the `download` path (4,080).
+
+### Room on the Cardputer
+
+`make test-s3-apps` links the interactive board with `S3_SERVICES` as
+`build/s3/services/primary.elf`. With the network, the adapter and the
+hook, BSS grows by 16,384 bytes to 249,664, which fits the 284 KiB
+budget. Nothing calls a service there, so the linker drops the
+connections and task stacks. Linking Weather in as well
+(`-u os_weather_request`) overflows the budget by about 42 KiB: two
+24 KiB connections and two 10 KiB task stacks do not fit next to the
+desktop. The TLS record buffers need another home, such as the 64 KiB
+page the Portal borrows, before a service can ship in the firmware.
 
 ## Porting the other services
 
