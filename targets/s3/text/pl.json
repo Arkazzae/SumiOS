@@ -22,6 +22,8 @@
   "chat": "Czat AI",
   "mail": "Poczta",
   "ftp": "FTP",
+  "github": "GitHub",
+  "docker": "Docker",
   "level": "Poziomica",
   "clock": "Zegar",
   "fishing": "Wędkowanie",

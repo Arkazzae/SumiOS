@@ -22,6 +22,8 @@
   "chat": "AI Chat",
   "mail": "Mail",
   "ftp": "FTP",
+  "github": "GitHub",
+  "docker": "Docker",
   "level": "Level",
   "clock": "Clock",
   "fishing": "Fishing",

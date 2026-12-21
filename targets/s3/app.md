@@ -10,11 +10,12 @@ uses the same [adapter](app_host.c) with callbacks from verified
 `clock.app`, `fishing.app`, `terminal.app`, `notes.app`, `files.app`,
 `calendar.app`, `paint.app`, `reader.app`, `music.app`, `remote.app`,
 `recorder.app`, `tuner.app`, `passwords.app`, `keyboard.app`, `weather.app`,
-`news.app`, `nami.app`, `chat.app`, `mail.app` and `ftp.app` files. The
-last six reach the network through the [service layer](svc/README.md#the-job-layer-and-accounts):
-Weather's forecast, Chat's calls and the job layer behind News, Nami,
-Mail and FTP. With no Wi-Fi link yet they show their offline or setup
-screens, and the tour opens each of them.
+`news.app`, `nami.app`, `chat.app`, `mail.app`, `ftp.app`, `github.app`
+and `docker.app` files. The last eight reach the network through the
+[service layer](svc/README.md#the-job-layer-and-accounts): Weather's
+forecast, Chat's calls and the job layer behind News, Nami, Mail, FTP,
+GitHub and Docker. With no Wi-Fi link yet they show their offline or
+setup screens, and the tour opens each of them.
 The build reads [the additional packages](boot/catalog/apps.inc) in
 stable order for the launcher, service table and native cache.
 

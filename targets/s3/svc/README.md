@@ -504,6 +504,7 @@ back-to-back connections.
 | packaged, before | 233,280 | 57,264 |
 | packaged, with the service network, no caller | 245,168 | 45,376 |
 | packaged, with the six network apps | 284,128 | 6,368 |
+| packaged, with GitHub and Docker as well | 284,576 | 5,920 |
 
 The static part is 34,680 bytes: the connection, one stack and the
 bookkeeping. Weather's other state (the heap, its forecast and reader)
@@ -511,12 +512,14 @@ brings the total to 37,120. 8,384 bytes are left, and the Wi-Fi
 station's buffers will need a home of their own.
 
 The six apps and their services take 1,968 bytes of BSS over Weather
-alone, 1,344 of them `civil.c`'s notices for six more apps. Their
+alone, 1,344 of them `civil.c`'s notices for six more apps. GitHub and
+Docker add 448, their two notices: their services were already linked.
+Their
 buffers (about 41 KiB with the
 old fixed pools, Docker's PEM files and Chat's request) are all leases
 on the page the open app lends ([The job layer](#the-job-layer-and-accounts)).
 
-Since Weather, News, Nami, Chat, Mail and FTP are native packages
+Since Weather, News, Nami, Chat, Mail, FTP, GitHub and Docker are native packages
 (`boot/catalog/apps.inc`), the packaged board is the services image.
 The QEMU sessions for the update, transfer, USB keyboard and audio link
 the same objects. The card, voice and Portal sessions do not: their
@@ -524,7 +527,8 @@ test files leave too little room, and their network calls report
 offline ([`offline.c`](offline.c)). Nor does the vault session, which
 scripts `vault_random`, and the network's seed would draw from it at
 boot. The interactive QEMU board has no network device either: its tour
-opens all six apps on the offline calls and checks each screen. The USB
+opens all eight apps on the offline calls and checks each screen.
+Docker's empty host list is the same screen as FTP's. The USB
 keyboard session runs on the services objects, and after its own checks
 opens News there: the real job layer runs `direct_run` once on the app's
 lent page, which ends unconfigured with no card, News reads the result,

@@ -609,9 +609,13 @@ bool exercise(desktop_t *d, unsigned step)
     case 115:
         return launch_next(d, FTP);
     case 116:
+        return launch_next(d, GITHUB);
+    case 117:
+        return launch_next(d, DOCKER);
+    case 118:
         if (!dispatch(d, GO_HOME) || *s3_app_id() || model.started || model.fault)
             return false;
-        for (int i = QR; i < FTP; ++i)
+        for (int i = QR; i < DOCKER; ++i)
             if (!dispatch(d, S3_KEY_LEFT))
                 return false;
         return d->view == HOME && d->selection == QR;

@@ -46,11 +46,13 @@ python3 targets/s3/run.py
 Use `PYTHON=/path/to/python3` to choose another interpreter. Timer, Stopwatch,
 System and Notes are built in. The optional build runs QR, Level, Metronome,
 Snake, Calculator, Clock, Fishing, Terminal, SD Notes, Files, Calendar,
-Paint, Reader, Music, IR Remote, Recorder, Tuner, [Passwords](app.md#passwords-and-2fa)
-and [Keyboard and Mouse](usb/README.md) from packages. The image includes
-all 30 packages. The launcher can open the 19 listed above. Chat, Docker,
-FTP, GitHub, Mail, Nami, News, Radio, SSH, VPN and Weather still need
-network services. Use only disposable test credentials in the native vault.
+Paint, Reader, Music, IR Remote, Recorder, Tuner, [Passwords](app.md#passwords-and-2fa),
+[Keyboard and Mouse](usb/README.md), Weather, News, Nami, Chat, Mail, FTP,
+GitHub and Docker from packages. The image includes all 30 packages. The
+launcher can open the 27 listed above. The last eight use the
+[network services](svc/README.md) and stay offline until the Wi-Fi link
+exists. Radio, SSH and VPN still need network services. Use only
+disposable test credentials in the native vault.
 
 Keyboard and Mouse starts disconnected. Ctrl+U switches the USB port
 between serial and wired HID. Tab cycles through typing, mouse, slides
