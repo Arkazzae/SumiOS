@@ -9,7 +9,7 @@ unchanged or nearly so.
 
 The [QEMU service test](../../../tests/device/svc_qemu/run.py) links the
 whole layer into a native image and runs the release Weather, News,
-Nami, Mail and FTP services and the chat service over the
+Nami, Mail, FTP, GitHub and Docker services and the chat service over the
 [native IPv4 stack](../ip/README.md), end to end. The Cardputer
 runtime has the hook behind `S3_SERVICES`, and `make test-s3-apps` links
 a board image with it and Weather (`build/s3/services`) to check that it
@@ -165,9 +165,9 @@ pushes an earlier turn back.
   and `dockN.key` as the release does, decodes the PEM in place and
   trusts only that CA. A missing file gives `OS_UNCONFIGURED`. An
   encrypted key or broken PEM gives `OS_FAILED_REQUEST` before any
-  connection. The three 3 KiB buffers are static, so one Docker request
-  runs at a time. A request with a client certificate follows no
-  redirect.
+  connection. The three 3 KiB files are one lease on the page the open
+  app lends ([GitHub and Docker](#github-and-docker)). A request with a
+  client certificate follows no redirect.
 * [`tasks.c`](tasks.c) and [`compat/`](compat) map `xTaskCreatePinnedToCore`,
   `vTaskDelete`, `vTaskDelay`, critical sections and NVS onto fibers.
   Critical sections are empty, because nothing runs between two parks.
@@ -1019,6 +1019,90 @@ counts instructions: per second of 128 kbit/s audio the player
 240 MHz core at one instruction a cycle, and the service task with TCP
 and the stream fiber 0.39 M, 0.16 %.
 
+## GitHub and Docker
+
+GitHub and Docker are the release
+[`api.c`](../../../components/system/src/direct/api.c) behind
+`direct.c`, compiled unchanged with the other direct files. They needed
+no native code of their own: `fetch_url` in [`network.c`](network.c)
+already sends GitHub's token and makes Docker's mutual TLS, and every
+block they ask for is a lease.
+
+* GitHub reads the inbox (open issues and pull requests, then the
+  failed workflow runs with `actions=1`), an issue with its comments, a
+  pull request's files and a run's jobs from `api.github.com`. The
+  token goes in `Authorization: Bearer`, built on the worker's stack and
+  wiped once sent. api.github.com chains to Sectigo Public Server
+  Authentication Root E46, cross-signed by USERTrust ECC, both in the
+  built-in roots.
+* Docker lists containers, reads a container's last 60 log lines
+  (multiplexed frames or a terminal's raw stream) and starts, stops or
+  restarts one with an empty POST, on port 2376 or the profile's own.
+  Only the CA in `dockN.ca` is trusted, by name or by IP address, and
+  the client certificate in `dockN.crt` with its RSA or P-256 key in
+  `dockN.key` is shown to the daemon.
+* The release reads each Docker file into 3,072 bytes. An RSA-4096 key
+  in PEM is about 3,270 bytes, so it is unconfigured there and here.
+  RSA-2048 and RSA-3072 keys fit.
+* A response head must fit the connection's 2,048 bytes
+  ([The seam](#the-seam)). api.github.com sends about 1,500 bytes
+  without a token. The release had no such limit.
+
+What one job takes of the page the app lends, with `sizeof` on Xtensa:
+
+| App | Own memory | Lent | Leases at once | Left |
+|---|---:|---:|---|---:|
+| GitHub (`hub_t`) | 15,208 | 50,320 | the job with an 8 KiB answer, the accounts (4,896), the reader with two 4 KiB strings (9,600): about 22,800 | about 27,500 |
+| Docker (`docker_t`) | 13,864 | 51,664 | the job with a 6 KiB answer, the accounts, the reader with two 512-byte strings (2,432), the PEM files (9,216): about 22,800 | about 28,800 |
+
+Both leave room for a borrowed task stack. Nothing of either is static.
+
+[`test_svc_github.c`](../tests/test_svc_github.c) runs both on host
+fibers under AddressSanitizer and UBSan, each in the page its app
+leaves, against two local OpenSSL servers: one for the GitHub REST API
+with a CA made for each run, and a Docker daemon with a CA of its own
+that refuses a client without a certificate it signed. GitHub: the
+inbox with a pull request and a failed run, a second profile without a
+token or actions, the index wrapping over profiles, runs failing while
+issues load, 25 of a page of 30, rows left out when the answer is
+full, an issue with comments, a title for an empty body, a body
+clipped to the reader's 4 KiB and to the answer, a diff and an empty
+one, a run's jobs, refused kinds and ids, 401, 403, 404, 409, 410, 422,
+500 and 503, a redirect not followed, a wrong and a missing token,
+broken, cut and HTML bodies, a length over 2 MiB, 2 MiB without a
+length, a head like the API's and one over 2,048 bytes, a stall on
+virtual time, cancellation, offline and bad account files. Docker: the
+list over TLS 1.3 with an RSA-3072 client and over TLS 1.2 with a P-256
+client from `dock2.*` to a dotted address on another port, 28 of 30
+containers, a short id skipped, rows left out when the answer is full,
+multiplexed and chunked logs, raw logs, logs over the limit, start,
+stop and restart with 204, 304, 401, 403, 404, 409 and 500, refused
+controls and ids, each file missing or not PEM, an encrypted key, the
+key of another certificate, an RSA-4096 key, a daemon from another CA,
+a client from another CA, a name the daemon's certificate lacks, a
+public host, broken and oversized lists, cancellation, offline and bad
+account files. With nothing lent both fail before any connection.
+
+The QEMU test runs both after the radio stream through `os_request` and
+`os_response`, each with 48 KiB lent, less than either app leaves.
+GitHub reads the inbox, an issue with comments, a diff and a run's
+jobs from the runner's HTTPS server as `api.github.com`. Docker lists,
+reads logs and restarts a container on a daemon at the forward address,
+port 2376, with a certificate for that address from a CA made for each
+build. The daemon is Python's `ssl` with `CERT_REQUIRED`, and the card
+holds the build's `dock1.ca`, `dock1.crt` and an RSA-3072 `dock1.key`.
+The runner checks every request line, the token, the client's name on
+each Docker connection, the empty POST, the answers and close_notify.
+
+| Fiber | QEMU peak |
+|---|---:|
+| GitHub inbox, issue, diff and jobs | 4,768 |
+| Docker list, with the RSA-3072 signature | 5,312 |
+| Docker logs and restart | 5,280 |
+
+All are below two thirds of the 10,240-byte slot. The release asks
+14,336 for the direct services.
+
 ## Porting the other services
 
 Stack is the service's own deepest path from `-fstack-usage` of the
@@ -1029,7 +1113,7 @@ chip before fixing a size.
 | Service | Release task | Needs beyond the seam | Stack | What to change |
 |---|---|---|---:|---|
 | `direct.c` and `connect.c` | services, 14,336 | `xTaskCreatePinnedToCore`, `vTaskDelete`, `vTaskDelay`, critical sections, `esp_timer` deadline, `esp_random`, atomics, `wifi_*`, `radio_room`, calloc of 4,896 and 4,096 | 112 before a service, 3,360 for a Portal save | Shim `esp_timer_get_time` with fiber time. A static allocator for the job and profile buffers. |
-| `api.c` | services | calloc 1,404 plus up to 8 KiB, malloc 16,384 for covers, `play_*` through `music_command`, `album_jpeg` | 1,984 + 4,880 = 6,900; 6,272 in QEMU | Ported for Nami (see above). `music_command` is [`music.c`](music.c) on the native player. Moving `url[1100]` out of `nami` saves 1 KiB. |
+| `api.c` | services | calloc 1,404 plus up to 8 KiB, malloc 16,384 for covers, `play_*` through `music_command`, `album_jpeg` | 1,984 + 4,880 = 6,900; 6,272 in QEMU | Ported for Nami, GitHub and Docker (see above). `music_command` is [`music.c`](music.c) on the native player. Moving `url[1100]` out of `nami` saves 1 KiB. |
 | `feeds.c` | services | none | 1,568 + 4,880 = 6,450; 5,856 in QEMU | Ported (see above). `feed_t` (1,412) can leave the stack. |
 | `ftp.c` | services | `transfer_nonce`, card `file_*` on FAT, a second connection | 5,008 under `command`, 3,104 + 3,070 at the upgrade; 5,552 in QEMU | Ported (see [Mail and FTP](#mail-and-ftp)). The data connection is a lease. `buf[2048]` stays on the stack. |
 | `mail.c` | services | malloc 3,073 or 12,289, `strtol` | 4,864 + 2,910 = 7,780, recursion in `mime` to depth 5; 5,264 in QEMU | Ported (see [Mail and FTP](#mail-and-ftp)). The block is a lease and holds `meta` too. `inbox_t` stays on the stack. |

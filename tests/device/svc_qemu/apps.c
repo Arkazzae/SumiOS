@@ -17,6 +17,7 @@
 #include "svc/svc.h"
 #include "sumios/system.h"
 #include "app.h"
+#include "docker.h"
 
 /* ---- The open app ---------------------------------------------------------- */
 
@@ -72,6 +73,34 @@ bool app_accounts(void)
     os_entry_t e;
     ok = ok && !os_look("/accounts", &e) && !os_look("/chat.txt", &e) &&
          !os_open("/accounts/news.ini", OS_READ);
+    s3_files_release();
+    return ok;
+}
+
+/* GitHub's and Docker's accounts. The Docker files are the build's own
+ * CA, client certificate and key (docker.h, made by chain.c), written to
+ * /accounts as the paired browser saves them. The daemon is the forward
+ * address, as a Docker host on the LAN is usually named. */
+static const char github_ini[] = "[profile]\nname=Board\nrepo=sumi-test/board\ntoken=test-token-1\nactions=1\n";
+static const char docker_ini[] = "[profile]\nname=Lab\nhost=10.0.2.100\ncontrol=1\n";
+
+static bool private_file(const char *path, const char *text)
+{
+    os_file_t *f = os_open(path, OS_WRITE);
+    bool ok = f && os_write(f, text, strlen(text));
+    return f && os_close(f) && ok;
+}
+
+bool app_github_docker_accounts(void)
+{
+    bool ok = profile_store("github", github_ini) && profile_store("docker", docker_ini);
+    volume_private = true;
+    ok = private_file("/accounts/dock1.ca", dock_ca) && private_file("/accounts/dock1.crt", dock_crt) &&
+         private_file("/accounts/dock1.key", dock_key) && ok;
+    volume_private = false;
+    s3_files_release();
+    os_entry_t e;
+    ok = ok && !os_open("/accounts/dock1.key", OS_READ) && !os_look("/accounts/dock1.key", &e);
     s3_files_release();
     return ok;
 }

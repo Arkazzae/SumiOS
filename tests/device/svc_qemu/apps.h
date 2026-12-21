@@ -8,6 +8,8 @@
 void app_use(const char *id);
 /* Writes the test accounts and /chat.txt, and checks an app sees neither. */
 bool app_accounts(void);
+/* Writes GitHub's and Docker's accounts and Docker's three files. */
+bool app_github_docker_accounts(void);
 
 /* direct_run for Nami's play as from the paired browser, on a service task. */
 bool app_play_start(const char *input);

@@ -30,6 +30,11 @@ repository's test MP3 (tests/data/mp3/cbr128.mp3) end to end with a title
 every 8,000 bytes. The guest hashes the samples that reach its speaker;
 build.sh's reference decodes the same stream here to compare. Nothing is
 played aloud.
+
+GitHub reaches the same HTTPS server as api.github.com and must send its
+token. Docker reaches a daemon on port 2376 of the forward address, by
+address, with a certificate from a CA of its own that also signed the
+client certificate on the card. The daemon refuses a client without one.
 """
 import hashlib
 import os
@@ -61,7 +66,8 @@ FORWARD = "10.0.2.100"  # guestfwd to the HTTPS server
 ROUTER = "10.0.2.2"     # slirp, which forwards nothing under restrict=on
 MAC = bytes.fromhex("020000000053")
 HOSTS = ["api.open-meteo.com", "news.example.test", "music.example.test", "chat.example.test",
-         "mail.example.test", "smtp.example.test", "ftp.example.test", "radio.example.test"]
+         "mail.example.test", "smtp.example.test", "ftp.example.test", "radio.example.test",
+         "api.github.com"]
 NAMES = {"pool.ntp.org": RESOLVER, **{host: FORWARD for host in HOSTS}}
 NTP_EPOCH = 2208988800
 
@@ -119,6 +125,28 @@ CHAT = (b': keep-alive\n\n'
         b'data: {"choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}\n\n'
         b'data: [DONE]\n\n')
 CHAT_BODY = b'{"model":"demo-1","stream":true,"messages":[{"role":"user","content":"Say hello"}]}'
+REPO = "/repos/sumi-test/board/"
+ISSUES = (b'[{"number":42,"title":"Crash on boot","user":{"login":"anna"},"comments":2,'
+          b'"updated_at":"2026-12-21T09:41:00Z"},{"number":7,"title":"Faster screen","user":{"login":"bo"},'
+          b'"pull_request":{"merged_at":null},"updated_at":"2026-12-20T18:05:00Z"}]')
+RUNS = (b'{"total_count":1,"workflow_runs":[{"id":9001,"name":"CI","head_branch":"main",'
+        b'"conclusion":"failure","updated_at":"2026-12-21T08:05:00Z","actor":{"login":"robot"}}]}')
+ISSUE = b'{"number":42,"title":"Crash on boot","comments":2,"body":"Steps:\\r\\n1. Boot"}'
+COMMENTS = b'[{"user":{"login":"bo"},"body":"Seen it too"}]'
+FILES = (b'[{"filename":"src/boot.c","status":"modified","additions":3,"deletions":1,'
+         b'"patch":"@@ -1 +1 @@\\n-old\\n+new"}]')
+JOBS = (b'{"total_count":2,"jobs":[{"id":5,"name":"build","conclusion":"success"},'
+        b'{"id":6,"name":"test","conclusion":"failure"}]}')
+GITHUB = {"list": "sumi-test/board|i|Crash on boot|#42|42|@anna|09:41/"
+                  "sumi-test/board|p|Faster screen|#7|7|@bo|18:05/sumi-test/board|x|CI|main|9001|@robot|08:05/",
+          "issue": "Steps:/1. Boot//@bo/Seen it too", "diff": "src/boot.c|+3|???1/@@ -1 +1 @@/-old/+new",
+          "jobs": "build  success/test  failure/"}
+CONTAINER = "4f9a3c2d1e0b8a7f6e5d4c3b2a1908f7e6d5c4b3a291807f6e5d4c3b2a190807"
+CONTAINERS = (b'[{"Id":"%s","Names":["/web"],"Image":"nginx:1.27","State":"running","Status":"Up 2 hours"}]'
+              % CONTAINER.encode())
+LOG_LINES = [b"server up\n", b"warn: slow\n"]
+LOGS = b"".join(bytes([1 + i % 2, 0, 0, 0]) + len(line).to_bytes(4, "big") + line
+                for i, line in enumerate(LOG_LINES))
 RELAY = """import os, socket, sys, threading
 s = socket.create_connection(("127.0.0.1", int(sys.argv[1])))
 def up():
@@ -166,6 +194,26 @@ def answer(method, path):
     if method == "POST" and path == "/v1/chat":
         return "chat.example.test", (b"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\n"
                                      b"Transfer-Encoding: chunked\r\n\r\n" + chunked(CHAT))
+    github = {"issues?state=open&sort=updated&per_page=20": ISSUES,
+              "actions/runs?status=failure&per_page=5": RUNS, "issues/42": ISSUE,
+              "issues/42/comments?per_page=10": COMMENTS, "pulls/7/files?per_page=10": FILES,
+              "actions/runs/9001/jobs?per_page=20": JOBS}
+    if method == "GET" and path.startswith(REPO) and path[len(REPO):] in github:
+        return "api.github.com", ok(b"application/json; charset=utf-8", github[path[len(REPO):]])
+    return None, b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\n\r\n"
+
+
+def docker_answer(method, path):
+    """The Docker Engine API's reply for one request line."""
+    host = "10.0.2.100:2376"
+    if method == "GET" and path == "/containers/json?all=1&limit=28":
+        return host, (b"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: %d\r\n\r\n"
+                      % len(CONTAINERS) + CONTAINERS)
+    if method == "GET" and path == f"/containers/{CONTAINER}/logs?stdout=1&stderr=1&tail=60":
+        return host, (b"HTTP/1.1 200 OK\r\nContent-Type: application/vnd.docker.multiplexed-stream\r\n"
+                      b"Transfer-Encoding: chunked\r\n\r\n" + chunked(LOGS, 7))
+    if method == "POST" and path == f"/containers/{CONTAINER}/restart":
+        return host, b"HTTP/1.1 204 No Content\r\n\r\n"
     return None, b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\n\r\n"
 
 
@@ -316,6 +364,8 @@ class Hub(threading.Thread):
 class Https(threading.Thread):
     """HTTPS for every connection the guest opens through guestfwd."""
 
+    answer = staticmethod(answer)
+
     def __init__(self, work):
         super().__init__(daemon=True)
         chain = Path(work) / "chain.pem"
@@ -366,7 +416,8 @@ class Https(threading.Thread):
                 body += chunk
             exchange["request"], exchange["body"] = head + b"\r\n\r\n", body
             method, path = head.decode("ascii", "replace").split(" ")[:2]
-            exchange["host"], reply = answer(method, path)
+            exchange["host"], reply = self.answer(method, path)
+            exchange["peer"] = dict(x[0] for x in (tls.getpeercert() or {}).get("subject", ()))
             tls.sendall(reply)
             # The client ends with close_notify before its FIN.
             tls.settimeout(30)
@@ -429,6 +480,62 @@ class Radio(threading.Thread):
             self.error = error
         finally:
             conn.close()
+
+
+class Docker(Https):
+    """The Docker daemon: a certificate from its own CA, and only clients
+    with a certificate from that CA, as dockerd --tlsverify."""
+
+    answer = staticmethod(docker_answer)
+
+    def __init__(self, work):
+        super().__init__(work)
+        self.context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        self.context.load_cert_chain(BUILD / "docker-leaf.pem", BUILD / "docker-leaf.key")
+        self.context.maximum_version = ssl.TLSVersion.TLSv1_2
+        self.context.verify_mode = ssl.CERT_REQUIRED
+        self.context.load_verify_locations(BUILD / "docker-ca.pem")
+
+
+def check_github(lines, exchanges):
+    """The four GitHub jobs: their answers, requests and token."""
+    want = [f"GET {REPO}issues?state=open&sort=updated&per_page=20", f"GET {REPO}actions/runs?status=failure&per_page=5",
+            f"GET {REPO}issues/42", f"GET {REPO}issues/42/comments?per_page=10", f"GET {REPO}pulls/7/files?per_page=10",
+            f"GET {REPO}actions/runs/9001/jobs?per_page=20"]
+    got = [e["request"].split(b"\r\n", 1)[0].decode("ascii", "replace") for e in exchanges]
+    if got != [f"{w} HTTP/1.1" for w in want]:
+        raise RuntimeError(f"Unexpected GitHub requests {got}")
+    for e in exchanges:
+        head = e["request"].decode("ascii", "replace")
+        if "\r\nAuthorization: Bearer test-token-1\r\n" not in head or "\r\nUser-Agent: SumiOS\r\n" not in head:
+            raise RuntimeError(f"Unexpected GitHub request {head!r}")
+    peaks = []
+    for line, name in zip(lines, ("list", "issue", "diff", "jobs")):
+        parts = line.split(" ", 4)
+        if int(parts[2]) <= 0 or parts[4] != GITHUB[name]:
+            raise RuntimeError(f"Unexpected GitHub {name}: {line}")
+        peaks.append(f"{name} {parts[3]}")
+    return ", ".join(peaks)
+
+
+def check_docker(lines, daemon):
+    """The three Docker jobs, each over mutual TLS with the card's client."""
+    want = ["GET /containers/json?all=1&limit=28", f"GET /containers/{CONTAINER}/logs?stdout=1&stderr=1&tail=60",
+            f"POST /containers/{CONTAINER}/restart"]
+    got = [e["request"].split(b"\r\n", 1)[0].decode("ascii", "replace") for e in daemon.exchanges]
+    if got != [f"{w} HTTP/1.1" for w in want]:
+        raise RuntimeError(f"Unexpected Docker requests {got}")
+    for e in daemon.exchanges:
+        head = e["request"].decode("ascii", "replace")
+        if (e["peer"].get("commonName") != "sumi docker client" or not e["notified"] or
+                f"\r\nHost: {e['host']}\r\n" not in head or "Authorization" in head):
+            raise RuntimeError(f"Unexpected Docker exchange {head!r} {e['peer']}")
+    if "\r\nContent-Length: 0\r\n" not in daemon.exchanges[2]["request"].decode("ascii"):
+        raise RuntimeError("The restart was not an empty POST")
+    listed, logs, restart = (line.split(" ", 4) for line in lines)
+    if listed[4] != f"{CONTAINER}|web|running|nginx:1.27/" or logs[4] != "server up/warn: slow/" or restart[2] != "0":
+        raise RuntimeError(f"Unexpected Docker answers {lines}")
+    return f"list {listed[3]}, logs {logs[3]}, restart {restart[3]}"
 
 
 def expect(process, markers, timeout):
@@ -529,8 +636,9 @@ def main():
     hub = Hub(dns, sntp)
     hub.start()
     with tempfile.TemporaryDirectory(prefix="sumi-svc-") as work:
-        https = Https(work)
+        https, daemon = Https(work), Docker(work)
         https.start()
+        daemon.start()
         imap, smtp, ftp = (kind(https.context) for kind in (scripted.Imap, scripted.Smtp, scripted.Ftp))
         for server in (imap, smtp, ftp):
             server.start()
@@ -541,7 +649,7 @@ def main():
         disk = Path(work) / "svc.raw"
         disk.write_bytes(compose(LAYOUT, *programs(BUILD)))
         ports = {443: https.port, 993: imap.port, 465: smtp.port, 21: ftp.port, scripted.DATA_PORT: ftp.data_port,
-                 80: radio.port}
+                 80: radio.port, 2376: daemon.port}
         forwards = ",".join(f"guestfwd=tcp:{FORWARD}:{guest}-cmd:{sys.executable} -I {relay} {host}"
                             for guest, host in ports.items())
         net = ["-net", "nic,model=open_eth",
@@ -562,7 +670,9 @@ def main():
                                           "@svc-albums", "@svc-cover", "@svc-play", "@svc-nami-stream",
                                           "@svc-chat", "@svc-mail-list", "@svc-mail-read", "@svc-mail-star",
                                           "@svc-mail-send", "@svc-ftp-list", "@svc-ftp-get",
-                                          "@svc-ftp-put", "@svc-ftp-cut", "@svc-radio",
+                                          "@svc-ftp-put", "@svc-ftp-cut", "@svc-radio", "@svc-github-list",
+                                          "@svc-github-issue", "@svc-github-diff", "@svc-github-jobs",
+                                          "@svc-docker-list", "@svc-docker-logs", "@svc-docker-restart",
                                           "@svc-apps", "@svc-done"], timeout)
             finally:
                 p.terminate()
@@ -571,9 +681,10 @@ def main():
                 except subprocess.TimeoutExpired:
                     p.kill()
         https.server.close()
+        daemon.server.close()
         for server in (imap, smtp, ftp, radio):
             server.server.close()
-    for part in (https, imap, smtp, ftp, radio, hub, dns, sntp):
+    for part in (https, daemon, imap, smtp, ftp, radio, hub, dns, sntp):
         if part.error:
             raise part.error
     lease = found[2].split()
@@ -593,7 +704,7 @@ def main():
     streams = [e for e in https.exchanges if " /rest/stream.view?" in first(e)]
     exchanges = [e for e in https.exchanges if e not in streams]
     lines = [first(e) for e in exchanges]
-    if len(exchanges) != 10 or not 1 <= len(streams) <= 2:
+    if len(exchanges) != 16 or not 1 <= len(streams) <= 2:
         raise RuntimeError(f"Unexpected requests {lines} {[first(e) for e in streams]}")
     for e in streams:
         line = first(e)
@@ -608,6 +719,8 @@ def main():
             raise RuntimeError(f"The guest did not end TLS with close_notify after {line}")
         if "/rest/" in line and not signed(line.split(" ")[1]):
             raise RuntimeError(f"Bad Subsonic signature in {line}")
+    github_peaks = check_github(found[22:26], exchanges[10:])
+    docker_peaks = check_docker(found[26:29], daemon)
     # Weather and the mirror ran at once, so their order is the server's.
     if lines[0] != f"GET {PATH} HTTP/1.1" or sorted(lines[1:3]) != sorted([lines[0], MIRROR]):
         raise RuntimeError(f"Unexpected requests {lines}")
@@ -659,9 +772,9 @@ def main():
             "\r\nIcy-MetaData: 1\r\n" not in radio.requests[0]:
         raise RuntimeError(f"Unexpected radio requests {radio.requests}")
     # The spare slot ran the mirror in the queue step: idle or done, never parked.
-    apps = found[22].split()[1:]
+    apps = found[29].split()[1:]
     if apps[:5] != ["0", "0", "0", "0", "0"] or apps[5] not in ("0", "3"):
-        raise RuntimeError(f"Memory left in use {found[22]}")
+        raise RuntimeError(f"Memory left in use {found[29]}")
     # Weather and the mirror at once on one connection: the mirror waits.
     queue = [int(v) for v in found[6].split()[1:]]
     if queue[1:7] != [0, 0, len(FORECAST), 1, 0, 1]:
@@ -686,7 +799,7 @@ def main():
           f"chat {chat_line[1]}; Subsonic tokens, feeds, cover pixels and the chat answer checked")
     print(f"svc_qemu fiber peaks of {peak[2]} bytes: Weather {peak[1]}, News {news[3]}, "
           f"albums {albums[3]}, cover {cover[3]}, play {play[3]}, chat {chat_line[3]}; "
-          f"whole run {(times[23] - started):.1f} s")
+          f"whole run {(times[30] - started):.1f} s")
     print(f"svc_qemu one connection, Weather and a second download (on a borrowed stack) at once: one waited, "
           f"both done in {queue[0]} guest ms, a third task refused; peaks {queue[7]} and "
           f"{queue[9]} of {queue[8]} bytes")
@@ -710,6 +823,8 @@ def main():
               f"{int(service) / 1000:.1f} M, idle {int(idle) / 1000:.1f} M")
     print(f"svc_qemu Mail list, read, star and a reply, fiber peaks {mail_peaks}; FTP list, get, put "
           f"and a cut get, fiber peaks {ftp_peaks}; logins, transcripts, files and close_notify checked")
+    print(f"svc_qemu GitHub inbox, issue, diff and jobs with the token, fiber peaks {github_peaks}; "
+          f"Docker list, logs and restart over mutual TLS (RSA-3072 client), fiber peaks {docker_peaks}")
 
 
 if __name__ == "__main__":

@@ -15,6 +15,9 @@
  * lease then names no router and no DNS server. SVC_TEST_NET fills in
  * both. The CA is made for each build and trusted only through
  * SVC_TEST_TRUST. The seed is fixed: fine for a test image, nowhere else.
+ * After Mail and FTP, GitHub's jobs reach the same server as
+ * api.github.com, and Docker's a daemon on port 2376 of the forward
+ * address over mutual TLS with the build's Docker CA and client.
  *
  * The loop is the runtime's in small: one scheduler task for svc_net_run,
  * armed by svc_net_arm, with s3_idle_until in between. */
@@ -727,6 +730,52 @@ static bool ftp(void)
     return absent && ok && after == before;
 }
 
+/* ---- GitHub and Docker ------------------------------------------------- */
+
+/* One job whose answer is printed after the line's numbers. */
+static bool shown(const char *marker, const char *app, const char *action, const char *input, unsigned limit,
+                  int *result)
+{
+    line_t l = {0};
+    if (!job(&l, marker, app, action, input, limit, result))
+        return false;
+    put(&l, " ");
+    text(&l, answer.out, *result > 0 ? (size_t)*result : 0);
+    say(&l);
+    return true;
+}
+
+/* The inbox with its failed run, an issue with its comments, a pull
+ * request's files and a run's jobs, with the token on every request. */
+static bool github(void)
+{
+    int n;
+    if (!shown("@svc-github-list", "github", "list", "0", 6143, &n) || n <= 0)
+        return fail("!svc-github-list\n");
+    if (!shown("@svc-github-issue", "github", "read", "0\ti\t42", 8191, &n) || n <= 0)
+        return fail("!svc-github-issue\n");
+    if (!shown("@svc-github-diff", "github", "diff", "0\tp\t7", 8191, &n) || n <= 0)
+        return fail("!svc-github-diff\n");
+    if (!shown("@svc-github-jobs", "github", "read", "0\tx\t9001", 8191, &n) || n <= 0)
+        return fail("!svc-github-jobs\n");
+    return true;
+}
+
+/* The containers, one's logs and a restart, over mutual TLS with the
+ * card's client certificate and RSA-3072 key, to a daemon by address. */
+#define CONTAINER "4f9a3c2d1e0b8a7f6e5d4c3b2a1908f7e6d5c4b3a291807f6e5d4c3b2a190807"
+static bool docker(void)
+{
+    int n;
+    if (!shown("@svc-docker-list", "docker", "list", "0\n", 6143, &n) || n <= 0)
+        return fail("!svc-docker-list\n");
+    if (!shown("@svc-docker-logs", "docker", "logs", "0\n" CONTAINER, 6143, &n) || n <= 0)
+        return fail("!svc-docker-logs\n");
+    if (!shown("@svc-docker-restart", "docker", "restart", "0\n" CONTAINER, 6143, &n) || n)
+        return fail("!svc-docker-restart\n");
+    return true;
+}
+
 /* Every block came back and none was missing but Nami's in the small page. */
 static bool settled(void)
 {
@@ -864,9 +913,10 @@ void probe(void)
     svc_play_start();
     emit("@svc-start\n");
     ram_card_format();
-    if (!app_accounts())
+    if (!app_accounts() || !app_github_docker_accounts())
         return (void)fail("!svc-accounts\n");
     if (offline() && lease() && synced() && weather() && queue() && lent(news) && lent(nami) &&
-        lent(chat) && lent(mail) && lent(ftp) && lent(radio) && settled())
+        lent(chat) && lent(mail) && lent(ftp) && lent(radio) && lent(github) && lent(docker) &&
+        settled())
         emit("@svc-done\n");
 }

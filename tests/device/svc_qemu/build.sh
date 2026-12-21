@@ -18,7 +18,8 @@ if ! printf '#include <openssl/evp.h>\n' | cc $ssl -E - >/dev/null 2>&1; then
     echo "skip  QEMU service test: no OpenSSL headers, set OPENSSL_ROOT"
     exit 0
 fi
-# A fresh test CA for each build. Its DER goes into the image.
+# A fresh test CA for each build. Its DER goes into the image, with
+# Docker's CA, client certificate and key as PEM (docker.h).
 cc -std=c17 -O2 -Wall -Wextra -Werror $ssl -Itests "$src/chain.c" tests/tls_chain.c -lcrypto -o "$dest/chain"
 "$dest/chain" "$dest"
 "$python" -B tls/roots.py tls/roots/names.txt tls/roots/mozilla.crt "$dest/roots.c"
