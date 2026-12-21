@@ -205,8 +205,9 @@ board_boot() (
 )
 
 # The service layer (S3_SERVICES) for the interactive board: the shared
-# interactive objects with runtime.c rebuilt and the service network
-# added, listed in $dir/objects. The packaged board links them. Nothing
+# interactive objects with runtime.c and app_host.c rebuilt (the hook and
+# the page lent to the service room) and the service network added,
+# listed in $dir/objects. The packaged board links them. Nothing
 # in it calls a service yet, so the linker drops the room and the TLS
 # client there. The Cardputer has no link with a default route yet, so
 # every service would report offline.
@@ -221,6 +222,7 @@ services_objects() (
            -DS3_SERVICES -Dsnprintf=s3_snprintf -Dstrtod=s3_strtod"
     "$python" -B tls/roots.py tls/roots/names.txt tls/roots/mozilla.crt "$dir/roots.c"
     "$cc" $flags -c runtime.c -o "$dir/obj/runtime.o"
+    "$cc" $flags -c app_host.c -o "$dir/obj/app_host.o"
     n=0
     # ip/core.c, ip/tcp.c, json.c, the store, civil time and the number
     # formats are already in the interactive objects.
@@ -233,7 +235,7 @@ services_objects() (
         n=$((n + 1))
         "$cc" $flags -c "$file" -o "$dir/obj/s3shell-svc-$n-${file##*/}.o"
     done
-    grep -v -- '-runtime\.c\.o$' "$shared/objects" > "$dir/objects"
+    grep -v -e '-runtime\.c\.o$' -e '-app_host\.c\.o$' "$shared/objects" > "$dir/objects"
     ls "$dir"/obj/*.o >> "$dir/objects"
 )
 

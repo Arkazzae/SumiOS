@@ -35,10 +35,19 @@ BaseType_t xTaskCreatePinnedToCore(TaskFunction_t fn, const char *name, uint32_t
         /* A broken stack stays out of use until reset. */
         if (alive(t) || t->fiber.state == S3_FIBER_BROKEN)
             continue;
+        /* The first stacks are static. The others are borrowed and go
+         * back when the task ends. */
+        uint8_t *room = i < SVC_ROOM_STACKS ? svc_room_stack(i)
+                                            : svc_room_lease(&t->fiber, SVC_TASK_STACK);
+        if (!room)
+            continue;
         t->fn = fn;
         t->arg = arg;
-        if (!s3_fiber_start(&t->fiber, svc_room_stack(i), SVC_TASK_STACK, run, t))
+        if (!s3_fiber_start(&t->fiber, room, SVC_TASK_STACK, run, t)) {
+            if (i >= SVC_ROOM_STACKS)
+                svc_room_return(room);
             return pdFAIL;
+        }
         if (handle)
             *handle = t;
         return pdPASS;
@@ -61,9 +70,13 @@ void vTaskDelay(TickType_t ticks)
 unsigned svc_tasks_step(uint32_t now)
 {
     unsigned live = 0;
-    for (unsigned i = 0; i < SVC_TASKS; ++i)
-        live += s3_fiber_step(&tasks[i].fiber, now) == S3_FIBER_PARKED ||
-                tasks[i].fiber.state == S3_FIBER_READY;
+    for (unsigned i = 0; i < SVC_TASKS; ++i) {
+        s3_fiber_state_t state = s3_fiber_step(&tasks[i].fiber, now);
+        live += state == S3_FIBER_PARKED || state == S3_FIBER_READY;
+        /* What an ended task still holds goes back before the slot is reused. */
+        if (state == S3_FIBER_DONE || state == S3_FIBER_BROKEN)
+            svc_room_forget(&tasks[i].fiber);
+    }
     return live;
 }
 

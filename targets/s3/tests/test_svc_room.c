@@ -9,8 +9,24 @@
 #include "../svc/transport.h"
 #include "freertos/task.h"
 
-_Static_assert(SVC_CONNECTIONS == 1 && SVC_TASKS == 2 && SVC_TASK_STACK == 6144,
+_Static_assert(SVC_CONNECTIONS == 1 && SVC_TASKS == 2 && SVC_ROOM_STACKS == 1 &&
+                   SVC_TASK_STACK == 10240,
                "the test expects the board's room");
+
+/* The app page. An open app owns the bottom, the room may borrow the rest. */
+static _Alignas(16) uint8_t page[65536];
+
+static void app_open(size_t memory)
+{
+    CHECK(svc_room_recall());
+    svc_room_lend(page + memory, sizeof page - memory);
+}
+
+static bool in_page(const void *p, size_t size)
+{
+    const uint8_t *b = p;
+    return b >= page && b + size <= page + sizeof page;
+}
 
 /* ---- Stand-ins -------------------------------------------------------- */
 
@@ -271,16 +287,23 @@ static void napper(void *arg)
 static void tasks(void)
 {
     TaskHandle_t a = NULL, b = NULL, c = NULL;
-    /* Weather asks for 9,216 and gets the native stack. */
-    CHECK_EQ(xTaskCreatePinnedToCore(napper, "weather", 9216, (void *)100, 3, &a, 0), pdPASS);
+    /* With no app open nothing is lent: one task, on the static stack.
+     * Weather asks for 9,216 and gets the native stack. */
+    CHECK(svc_room_recall());
+    CHECK_EQ(xTaskCreatePinnedToCore(napper, "update", 9216, (void *)100, 3, &a, 0), pdPASS);
     CHECK_EQ(svc_task(0)->stack, svc_room_stack(0));
     CHECK_EQ(svc_task(0)->size, SVC_TASK_STACK);
+    CHECK(!svc_room_stack(SVC_ROOM_STACKS));
+    CHECK_EQ(xTaskCreatePinnedToCore(napper, "news", 4096, (void *)200, 3, &b, 0), pdFAIL);
+    /* An app opens: the second task borrows its stack from the page. */
+    app_open(18960);
     CHECK_EQ(xTaskCreatePinnedToCore(napper, "news", 4096, (void *)200, 3, &b, 0), pdPASS);
-    CHECK_EQ(svc_task(1)->stack, svc_room_stack(1));
+    CHECK(in_page(svc_task(1)->stack, SVC_TASK_STACK));
+    CHECK(svc_task(1)->stack >= page + 18960);
+    CHECK_EQ(svc_room_stats().leases, 1);
     /* Both slots are taken: busy, at once. */
     CHECK_EQ(xTaskCreatePinnedToCore(napper, "chat", 4096, (void *)1, 3, &c, 0), pdFAIL);
     CHECK(!c);
-    CHECK(!svc_room_stack(SVC_TASKS));
     /* SSH asks for 20,480: no native slot serves it. */
     CHECK_EQ(xTaskCreatePinnedToCore(napper, "ssh", 20480, NULL, 3, NULL, 0), pdFAIL);
     CHECK_EQ(xTaskCreatePinnedToCore(napper, "x", SVC_TASK_ASK + 1, NULL, 3, NULL, 0), pdFAIL);
@@ -290,6 +313,8 @@ static void tasks(void)
     }
     CHECK_EQ(slept, 2);
     CHECK_EQ(svc_tasks_due(now), UINT32_MAX);
+    /* The ended task's stack went back at once. */
+    CHECK_EQ(svc_room_stats().leases, 0);
     CHECK_EQ(xTaskCreatePinnedToCore(napper, "chat", SVC_TASK_ASK, (void *)1, 3, &c, 0), pdPASS);
     svc_tasks_step(now);
     now += 5;
@@ -312,20 +337,154 @@ static void fetch(void *arg)
     vTaskDelete(NULL);
 }
 
+static void run_tasks(void)
+{
+    for (unsigned i = 0; i < 40 && svc_tasks_due(now) != UINT32_MAX; ++i) {
+        now += 50;
+        svc_tasks_step(now);
+    }
+}
+
 static void contention(void)
 {
     svc_room_stats_t before = svc_room_stats();
     CHECK_EQ(xTaskCreatePinnedToCore(fetch, "weather", 9216, (void *)0, 3, NULL, 0), pdPASS);
     CHECK_EQ(xTaskCreatePinnedToCore(fetch, "news", 8192, (void *)1, 3, NULL, 0), pdPASS);
-    for (unsigned i = 0; i < 40 && svc_tasks_due(now) != UINT32_MAX; ++i) {
-        now += 50;
-        svc_tasks_step(now);
-    }
+    run_tasks();
     CHECK_EQ(fetched[0], 1);
     CHECK_EQ(fetched[1], 2);
     CHECK_EQ(svc_room_stats().waited, before.waited + 1);
     CHECK_EQ(svc_room_stats().refused, before.refused);
     CHECK_EQ(svc_room_stats().used, 0);
+}
+
+/* A task that ends holding the connection: the next one in the same slot
+ * gets it at once. */
+static void leak(void *arg)
+{
+    (void)arg;
+    svc_conn_take();
+    vTaskDelete(NULL);
+}
+
+static void ended(void)
+{
+    unsigned reclaimed = svc_room_stats().reclaimed;
+    CHECK_EQ(xTaskCreatePinnedToCore(leak, "leak", 4096, NULL, 3, NULL, 0), pdPASS);
+    run_tasks();
+    CHECK_EQ(svc_room_stats().used, 0);
+    CHECK_EQ(svc_room_stats().reclaimed, reclaimed + 1);
+    fetched[0] = fetch_order = 0;
+    CHECK_EQ(xTaskCreatePinnedToCore(fetch, "weather", 9216, (void *)0, 3, NULL, 0), pdPASS);
+    run_tasks();
+    CHECK_EQ(fetched[0], 1);
+}
+
+/* ---- Leases on the lent page ------------------------------------------- */
+
+/* News and Nami's buffers: accounts, the reader, one cover. */
+static void *pieces[4];
+static bool hold_on;
+
+
+static void borrower(void *arg)
+{
+    (void)arg;
+    pieces[0] = svc_room_borrow(4896);
+    pieces[1] = svc_room_borrow(2460);
+    pieces[2] = svc_room_borrow(16384);
+    /* Wait for the result, as a download would. */
+    while (hold_on && s3_fiber_sleep(1000))
+        ;
+    svc_room_return(pieces[1]);
+    svc_room_return(pieces[0]);
+    vTaskDelete(NULL);
+}
+
+static void leases(void)
+{
+    CHECK(!svc_room_borrow(16)); /* outside a fiber */
+    app_open(40348);             /* Nami: 25,188 bytes above it */
+    CHECK_EQ(svc_room_stats().lent, sizeof page - 40352);
+    hold_on = true;
+    CHECK_EQ(xTaskCreatePinnedToCore(borrower, "nami", 9216, NULL, 3, NULL, 0), pdPASS);
+    svc_tasks_step(now);
+    CHECK(pieces[0] && pieces[1] && pieces[2]);
+    for (unsigned i = 0; i < 3; ++i)
+        CHECK(in_page(pieces[i], 16) && (uintptr_t)pieces[i] % 16 == 0 &&
+              (uint8_t *)pieces[i] >= page + 40348);
+    CHECK((uint8_t *)pieces[0] >= (uint8_t *)pieces[1] + 2464);
+    CHECK((uint8_t *)pieces[1] >= (uint8_t *)pieces[2] + 16384);
+    CHECK_EQ(svc_room_stats().leases, 3);
+    CHECK_EQ(svc_room_stats().borrowed, 4896 + 2464 + 16384);
+    /* The page is full for a second task's stack: refused at once. */
+    CHECK_EQ(xTaskCreatePinnedToCore(napper, "chat", 4096, (void *)1, 3, NULL, 0), pdFAIL);
+    /* The app closes and the shell wants the page: the holder is
+     * cancelled, lets go of everything and the page is the app host's. */
+    CHECK(svc_room_recall());
+    CHECK_EQ(svc_room_stats().lent, 0);
+    CHECK_EQ(svc_room_stats().leases, 0);
+    CHECK_EQ(svc_task(0)->state, S3_FIBER_DONE);
+    /* Nothing is lent now: no borrowed stack, a static one still works. */
+    CHECK_EQ(xTaskCreatePinnedToCore(napper, "update", 4096, (void *)1, 3, NULL, 0), pdPASS);
+    CHECK_EQ(xTaskCreatePinnedToCore(napper, "chat", 4096, (void *)1, 3, NULL, 0), pdFAIL);
+    run_tasks();
+
+    /* A piece freed between two others is used again, highest first. */
+    app_open(1024);
+    hold_on = true;
+    CHECK_EQ(xTaskCreatePinnedToCore(borrower, "news", 9216, NULL, 3, NULL, 0), pdPASS);
+    svc_tasks_step(now);
+    void *gap = pieces[1];
+    svc_room_return(gap);
+    CHECK_EQ(svc_room_stats().leases, 2);
+    CHECK(svc_room_lease(svc_task(0), 2000) == (uint8_t *)gap + 464);
+    CHECK(!svc_room_lease(svc_task(0), sizeof page));
+    CHECK(!svc_room_lease(NULL, 16));
+    hold_on = false;
+    run_tasks();
+    CHECK_EQ(svc_room_stats().leases, 0);
+}
+
+/* The Portal wants the page while Chat waits for its reply with three
+ * leases out. One recall cancels Chat, which ends within that step, as
+ * every wait of a cancelled fiber fails at once. A recall asked from a
+ * fiber is refused, and nothing new is lent or borrowed meanwhile. */
+static bool recalled_inside;
+
+static void recaller(void *arg)
+{
+    (void)arg;
+    recalled_inside = svc_room_recall();
+    vTaskDelete(NULL);
+}
+
+static void portal(void)
+{
+    app_open(18848); /* Chat */
+    hold_on = true;
+    CHECK_EQ(xTaskCreatePinnedToCore(borrower, "chat", 9216, NULL, 3, NULL, 0), pdPASS);
+    svc_tasks_step(now);
+    CHECK_EQ(svc_room_stats().leases, 3);
+    recalled_inside = true;
+    CHECK_EQ(xTaskCreatePinnedToCore(recaller, "x", 4096, NULL, 3, NULL, 0), pdPASS);
+    svc_tasks_step(now);
+    CHECK(!recalled_inside);
+    CHECK_EQ(svc_room_stats().leases, 3);
+    /* A second loan is ignored while the first is out. */
+    svc_room_lend(page, sizeof page);
+    CHECK_EQ(svc_room_stats().lent, sizeof page - 18848);
+    CHECK(svc_room_recall());
+    CHECK_EQ(svc_task(0)->state, S3_FIBER_DONE);
+    CHECK_EQ(svc_room_stats().lent, 0);
+    CHECK_EQ(svc_room_stats().leases, 0);
+    CHECK(!svc_room_lease(svc_task(0), 16));
+    hold_on = false;
+    run_tasks();
+    /* The next app opens with a fresh loan. */
+    app_open(72);
+    CHECK_EQ(svc_room_stats().lent, sizeof page - 80);
+    CHECK(svc_room_recall());
 }
 
 int main(void)
@@ -339,7 +498,11 @@ int main(void)
     broken();
     tasks();
     contention();
+    ended();
+    leases();
+    portal();
     svc_room_stats_t s = svc_room_stats();
     printf("svc room: %u waited, %u refused, %u reclaimed\n", s.waited, s.refused, s.reclaimed);
+    CHECK(svc_room_recall());
     TEST_END();
 }

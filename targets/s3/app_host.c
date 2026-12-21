@@ -21,6 +21,9 @@
 #include "net/internal.h"
 #endif
 #endif
+#ifdef S3_SERVICES
+#include "svc/room.h"
+#endif
 
 #if defined(S3_BOOT_APPS) && !defined(HOST)
 #include "boot/catalog/xip.h"
@@ -52,6 +55,30 @@ static const char *namespace;
 static const os_app_t *active;
 static const os_tilt_t *reading;
 static bool typing;
+
+/* With the service layer, the page above the open app's memory is lent
+ * to the service room (svc/room.h). Anything that takes more of the
+ * page first asks for it back. A service still holding a lease after
+ * its cancel keeps the page from the next user until it lets go. */
+static bool page_back(void)
+{
+#ifdef S3_SERVICES
+    return svc_room_recall();
+#else
+    return true;
+#endif
+}
+
+static void page_lend(uint32_t memory)
+{
+#ifdef S3_SERVICES
+    uint32_t used = (memory + 15) & ~15u;
+    if (used < sizeof page.bytes)
+        svc_room_lend(page.bytes + used, sizeof page.bytes - used);
+#else
+    (void)memory;
+#endif
+}
 
 #ifdef S3_BOOT_APPS
 const char *s3_app_id(void)
@@ -121,7 +148,7 @@ bool s3_app_open(unsigned index, int64_t now)
     if (s3_portal()->state != USB_OFF)
         return false;
 #endif
-    if (active || index >= S3_APP_COUNT)
+    if (active || index >= S3_APP_COUNT || !page_back())
         return false;
 #if defined(S3_BOOT_APPS) && !defined(HOST)
     const os_app_t *app = s3_map_app(index);
@@ -149,6 +176,7 @@ bool s3_app_open(unsigned index, int64_t now)
 #endif
     memset(page.bytes, 0, app->memory);
     active = app;
+    page_lend(app->memory);
     app->open(page.bytes, now);
     return true;
 }
@@ -167,6 +195,7 @@ void s3_app_close(void)
         s3_notice_focus(S3_APP_COUNT);
 #endif
         memset(page.bytes, 0, active->memory);
+        page_back();
     }
 #ifdef S3_BOOT_APPS
     namespace = NULL;
@@ -204,6 +233,8 @@ void s3_qr_reset(void)
     if (s3_storage() != S3_RAM)
         return;
     s3_app_close();
+    if (!page_back())
+        return;
     memset(page.bytes, 0, sizeof page.bytes);
     for (unsigned key = S3_QR_FIRST; key <= S3_QR_PLACE; ++key)
         s3_save(key, NULL, 0);
@@ -216,13 +247,13 @@ uint8_t *s3_app_buffer(unsigned size)
     if (s3_portal()->state != USB_OFF)
         return NULL;
 #endif
-    return !active && size <= sizeof page.bytes ? page.bytes : NULL;
+    return !active && size <= sizeof page.bytes && page_back() ? page.bytes : NULL;
 }
 
 #ifdef S3_CARD
 s3_net_t *s3_net_memory(void)
 {
-    return active ? NULL : &page.portal;
+    return active || !page_back() ? NULL : &page.portal;
 }
 #endif
 
@@ -232,6 +263,6 @@ s3_home_frame_t *s3_home_frame(void)
     if (s3_portal()->state != USB_OFF)
         return NULL;
 #endif
-    return active ? NULL : &page.home;
+    return active || !page_back() ? NULL : &page.home;
 }
 #endif

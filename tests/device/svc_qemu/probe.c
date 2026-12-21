@@ -417,11 +417,16 @@ static bool both_busy(void)
     return loading() || !mirror.done;
 }
 
+/* Stands for the app page above an open app, lent to the room. */
+static _Alignas(16) uint8_t tail[SVC_TASK_STACK + 4096];
+
 /* Weather and a second download at once with one connection: the second
- * waits in line and then runs. A third task finds both slots taken and
- * is refused at once. */
+ * task borrows its stack from the lent memory, waits in line and then
+ * runs. A third task finds both slots taken and is refused at once. The
+ * memory is then recalled. */
 static bool queue(void)
 {
+    svc_room_lend(tail, sizeof tail);
     svc_room_stats_t before = svc_room_stats();
     uint32_t start = now();
     if (!os_weather_request(&warsaw))
@@ -450,6 +455,10 @@ static bool queue(void)
     for (unsigned i = 0; i < SVC_TASKS; ++i)
         if (s3_fiber_peak(svc_task(i)) * 3 / 2 > svc_task(i)->size || !s3_fiber_intact(svc_task(i)))
             return fail("!svc-margin\n");
+    const uint8_t *borrowed = svc_task(1)->stack;
+    if (borrowed < tail || borrowed + svc_task(1)->size > tail + sizeof tail || after.leases ||
+        !svc_room_recall() || svc_room_stats().lent)
+        return fail("!svc-lent\n");
     return os_weather_read(&f) == OS_WEATHER_IDLE && mirror.result == DOWNLOAD_DONE &&
            after.waited == before.waited + 1 && after.refused == before.refused && refused &&
            !after.used && !after.waiting && !svc_heap_used() && !svc_wifi_holds();

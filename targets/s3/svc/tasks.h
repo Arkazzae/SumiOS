@@ -3,14 +3,15 @@
 #include <stdint.h>
 #include "../fiber.h"
 
-/* Tasks at once. Each has a stack in the room (room.h). */
+/* Tasks at once. The first SVC_ROOM_STACKS have a static stack in the
+ * room (room.h); the others borrow theirs. */
 #ifndef SVC_TASKS
 #define SVC_TASKS 2
 #endif
-/* The native stack of every task: 1.5 times Weather's measured peak and
- * 1.25 times its static bound (README.md, "Room on the Cardputer"). */
+/* The native stack of every task: 1.5 times the deepest measured peak,
+ * the update check's 6,672 (README.md, "Room on the Cardputer"). */
 #ifndef SVC_TASK_STACK
-#define SVC_TASK_STACK 6144
+#define SVC_TASK_STACK 10240
 #endif
 /* The largest stack a release service may ask for. Release sizes count
  * ESP-IDF's lwIP and mbedTLS frames, so a request up to this gets the

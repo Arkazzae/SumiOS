@@ -1,5 +1,5 @@
-/* The service room. Connections and fiber stacks, all static. Only the
- * scheduler's turn and the fibers it steps call in here, one at a time. */
+/* The service room: the static connections and stacks, and leases on
+ * the memory an owner lends. See room.h. */
 #include "room.h"
 #include "transport.h"
 #include "../vault.h"
@@ -9,7 +9,7 @@ static svc_conn_t pool[SVC_CONNECTIONS];
 static const s3_fiber_t *owner[SVC_CONNECTIONS];
 /* Apart from the task control blocks, so an overflow past a canary
  * cannot reach the fiber the check reads. */
-static uint8_t stacks[SVC_TASKS][SVC_TASK_STACK] __attribute__((aligned(16)));
+static uint8_t stacks[SVC_ROOM_STACKS][SVC_TASK_STACK] __attribute__((aligned(16)));
 /* Fibers waiting for a connection, first come first. */
 static const s3_fiber_t *queue[SVC_ROOM_QUEUE];
 static unsigned queued;
@@ -17,7 +17,7 @@ static svc_room_stats_t stats;
 
 uint8_t *svc_room_stack(unsigned index)
 {
-    return index < SVC_TASKS ? stacks[index] : NULL;
+    return index < SVC_ROOM_STACKS ? stacks[index] : NULL;
 }
 
 /* A fiber that broke or ended can no longer give back or wait. */
@@ -116,8 +116,21 @@ static svc_conn_t *grab(void)
     return NULL;
 }
 
+/* The connections a fiber left behind go back when it ends. Reached
+ * through a pointer that only svc_conn_take sets, so an image that never
+ * takes a connection links neither this nor the pool. */
+static void drop_connections(const s3_fiber_t *f)
+{
+    for (unsigned i = 0; i < SVC_CONNECTIONS; ++i)
+        if (pool[i].used && owner[i] == f)
+            reclaim(i);
+}
+
+static void (*forget_connections)(const s3_fiber_t *);
+
 svc_conn_t *svc_conn_take(void)
 {
+    forget_connections = drop_connections;
     if (!head()) {
         svc_conn_t *c = grab();
         if (c)
@@ -152,9 +165,163 @@ void svc_conn_give(svc_conn_t *c)
             owner[i] = NULL;
 }
 
+/* ---- Lent memory ---------------------------------------------------------- */
+
+enum { ALIGN = 16 };
+
+typedef struct {
+    uint8_t *at;
+    size_t size;
+    const s3_fiber_t *holder;
+} lease_t;
+
+static struct {
+    uint8_t *base;
+    size_t size;
+    bool recalling;
+    lease_t leases[SVC_ROOM_LEASES];
+} lent;
+
+static void drop(lease_t *l)
+{
+    *l = (lease_t){0};
+}
+
+/* Leases of fibers that ended or broke go back. */
+static void tidy(void)
+{
+    for (unsigned i = 0; i < SVC_ROOM_LEASES; ++i)
+        if (lent.leases[i].at && gone(lent.leases[i].holder))
+            drop(&lent.leases[i]);
+}
+
+static bool overlaps(const uint8_t *at, size_t size)
+{
+    for (unsigned i = 0; i < SVC_ROOM_LEASES; ++i) {
+        const lease_t *l = &lent.leases[i];
+        if (l->at && at < l->at + l->size && l->at < at + size)
+            return true;
+    }
+    return false;
+}
+
+void svc_room_lend(void *base, size_t size)
+{
+    if (lent.base || lent.recalling || !base)
+        return;
+    /* Keep only whole aligned pieces. */
+    uintptr_t from = ((uintptr_t)base + ALIGN - 1) & ~(uintptr_t)(ALIGN - 1);
+    uintptr_t to = ((uintptr_t)base + size) & ~(uintptr_t)(ALIGN - 1);
+    if (to <= from)
+        return;
+    lent.base = (uint8_t *)from;
+    lent.size = to - from;
+}
+
+void *svc_room_lease(const s3_fiber_t *holder, size_t size)
+{
+    if (!holder || !lent.base || lent.recalling || !size || size > lent.size)
+        return NULL;
+    tidy();
+    size = (size + ALIGN - 1) & ~(size_t)(ALIGN - 1);
+    lease_t *slot = NULL;
+    for (unsigned i = 0; i < SVC_ROOM_LEASES && !slot; ++i)
+        if (!lent.leases[i].at)
+            slot = &lent.leases[i];
+    if (!slot)
+        return NULL;
+    /* Highest fit: below the top or below the start of another lease. */
+    uint8_t *best = NULL;
+    for (unsigned i = 0; i <= SVC_ROOM_LEASES; ++i) {
+        uint8_t *end = i < SVC_ROOM_LEASES ? lent.leases[i].at : lent.base + lent.size;
+        if (!end || (size_t)(end - lent.base) < size)
+            continue;
+        uint8_t *at = end - size;
+        if ((!best || at > best) && !overlaps(at, size))
+            best = at;
+    }
+    if (!best)
+        return NULL;
+    *slot = (lease_t){best, size, holder};
+    return best;
+}
+
+void *svc_room_borrow(size_t size)
+{
+    return svc_room_lease(s3_fiber_self(), size);
+}
+
+void svc_room_return(void *p)
+{
+    if (!p)
+        return;
+    for (unsigned i = 0; i < SVC_ROOM_LEASES; ++i)
+        if (lent.leases[i].at == p)
+            drop(&lent.leases[i]);
+}
+
+void svc_room_forget(const s3_fiber_t *f)
+{
+    if (!f)
+        return;
+    for (unsigned i = 0; i < SVC_ROOM_LEASES; ++i)
+        if (lent.leases[i].at && lent.leases[i].holder == f)
+            drop(&lent.leases[i]);
+    if (forget_connections)
+        forget_connections(f);
+    leave(f);
+}
+
+static unsigned out(void)
+{
+    unsigned n = 0;
+    for (unsigned i = 0; i < SVC_ROOM_LEASES; ++i)
+        n += lent.leases[i].at != NULL;
+    return n;
+}
+
+bool svc_room_recall(void)
+{
+    if (s3_fiber_self())
+        return false;
+    if (!lent.base)
+        return true;
+    lent.recalling = true;
+    for (unsigned round = 0; round < SVC_ROOM_RECALL_STEPS; ++round) {
+        tidy();
+        if (!out())
+            break;
+        for (unsigned i = 0; i < SVC_ROOM_LEASES; ++i) {
+            /* The cast is the fiber API's; the room only cancels and steps. */
+            s3_fiber_t *f = (s3_fiber_t *)(uintptr_t)lent.leases[i].holder;
+            if (!lent.leases[i].at || !f)
+                continue;
+            s3_fiber_cancel(f);
+            /* A cancelled fiber's waits end at once; its own time is enough. */
+            s3_fiber_step(f, f->now);
+        }
+    }
+    tidy();
+    if (out())
+        return false;
+    /* A stack lease's fiber is gone too, so nothing points in here now. */
+    lent.base = NULL;
+    lent.size = 0;
+    lent.recalling = false;
+    return true;
+}
+
 svc_room_stats_t svc_room_stats(void)
 {
     svc_room_stats_t s = stats;
+    s.lent = lent.base ? lent.size : 0;
+    s.leases = 0;
+    s.borrowed = 0;
+    for (unsigned i = 0; i < SVC_ROOM_LEASES; ++i)
+        if (lent.leases[i].at) {
+            ++s.leases;
+            s.borrowed += lent.leases[i].size;
+        }
     s.used = 0;
     for (unsigned i = 0; i < SVC_CONNECTIONS; ++i)
         s.used += pool[i].used;
