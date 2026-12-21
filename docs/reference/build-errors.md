@@ -16,6 +16,12 @@ The path is wrong. It counts from the folder you are in.
 
 The simulator takes the id from `app.json`, and from the name of the folder while there is no `app.json`. The message says which of the two to change.
 
+### `app.json is not valid JSON: …`
+
+### `app.json has no "id"…`
+
+As in the [package builder](#the-package-builder-appjson-and-its-files).
+
 ### `there is no such font`
 
 `os_font` got a number that is not in [its table](system.md#os_font).
@@ -41,12 +47,6 @@ See the rules for [paths](files.md). `a path has no empty parts and no ..`, `a p
 Give the [card](system.md#os_card_t) both a `title` and a `line`.
 
 An AddressSanitizer or UndefinedBehaviorSanitizer report names the file and the line of a mistake with memory. Fix it even if the app seems to work: on the device the same mistake damages the system. `SEGV on unknown address 0x000000000000` at the start means that a function in the table is `NULL`.
-
-### `app.json is not valid JSON: …`
-
-### `app.json has no "id"…`
-
-As in the [package builder](#the-package-builder-appjson-and-its-files).
 
 ## The package builder: what you wrote in C
 
