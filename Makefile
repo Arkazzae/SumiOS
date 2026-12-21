@@ -48,6 +48,7 @@ TESTS   += $(BUILD)/test_s3_speaker $(BUILD)/test_s3_voice $(BUILD)/test_s3_calc
 TESTS   += $(BUILD)/test_s3_format $(BUILD)/test_s3_sd $(BUILD)/test_s3_fat $(BUILD)/test_s3_files
 TESTS   += $(BUILD)/test_s3_cache $(BUILD)/test_s3_card $(BUILD)/test_s3_update
 TESTS   += $(BUILD)/test_s3_tls_interop $(BUILD)/test_s3_tls_cert $(BUILD)/test_s3_tls
+TESTS   += $(BUILD)/test_s3_tls_server
 TESTS   += $(BUILD)/test_s3_wifi_crypto
 TESTS   += $(BUILD)/test_s3_wifi_frames
 TESTS   += $(BUILD)/test_s3_wifi_station $(BUILD)/test_s3_wifi_mac
@@ -185,6 +186,14 @@ $(BUILD)/test_s3_tls_cert: targets/s3/tests/test_tls_cert.c $(S3_TLS_CHAIN) $(S3
 $(BUILD)/test_s3_tls: targets/s3/tests/test_tls.c targets/s3/tls/client.c $(S3_TLS_CHAIN) $(S3_TLS) $(S3_TLS_HEADERS)
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) $(SAN) $(OPENSSL_FLAGS) -Itargets/s3/tls -o $@ $< targets/s3/tests/tls_chain.c $(S3_TLS) -lssl -lcrypto
+
+# The TLS server against libssl clients and openssl s_client on 127.0.0.1,
+# with an identity made by the release script in the build directory.
+$(BUILD)/test_s3_tls_server: targets/s3/tests/test_tls_server.c targets/s3/tls/server.c tools/portal/portal-tls.sh \
+                             $(S3_TLS_CHAIN) $(S3_TLS) $(S3_TLS_HEADERS)
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) $(SAN) $(OPENSSL_FLAGS) -Itargets/s3/tls -DSCRATCH='"$(BUILD)/tls_server"' -o $@ $< \
+	    targets/s3/tests/tls_chain.c $(S3_TLS) -lssl -lcrypto
 
 # The IPv4 stack and its services against simulated peers. The QEMU
 # test link is Xtensa only. Nothing leaves the process.
