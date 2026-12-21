@@ -98,3 +98,7 @@ sh ../../tests/device/ip_qemu/build.sh
 # in QEMU, against local DNS, SNTP and HTTPS servers.
 sh ../../tests/device/svc_qemu/build.sh
 "$python" -B ../../tests/device/svc_qemu/run.py
+# The native Store and system update over the same network, then the A/B
+# loader booting what they wrote, with keys made for this build.
+sh ../../tests/device/store_qemu/build.sh
+"$python" -B ../../tests/device/store_qemu/run.py

@@ -144,9 +144,9 @@ static void other_slot(other_t *o)
         memcmp(h.magic, "SumiOS S3 OTA 01", sizeof h.magic))
         return;
     if (tried == OTA_MARK && accepted != OTA_MARK) {
-        size_t n = strnlen(h.version, sizeof h.version);
-        if (n < sizeof o->failed)
-            memcpy(o->failed, h.version, n);
+        const char *end = memchr(h.version, 0, sizeof h.version);
+        if (end && (size_t)(end - h.version) < sizeof o->failed)
+            memcpy(o->failed, h.version, (size_t)(end - h.version));
     } else if (tried == UINT32_MAX && accepted == UINT32_MAX) {
         /* The loader would try it on the next start. As ota.c's prepare. */
         o->pending = ota_authorize(&h, r);
