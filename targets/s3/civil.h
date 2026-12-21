@@ -20,13 +20,15 @@ void s3_notice_focus_card(const char *id);
 /* The id of the app on the card that owns card `app`, NULL for a pinned
  * package's. An empty id for a card never used. */
 const char *s3_notice_owner(unsigned app);
-/* The times come first, so the fields pack without padding between them. */
-typedef struct {
+/* Packed to whole words, without padding: the times come first and are
+ * read as two words, which the S3 does at any word address. */
+typedef struct __attribute__((packed, aligned(4))) {
     int64_t start, end;
     char title[64], line[64], alert[64];
     uint16_t colour;
     bool active, expired;
 } s3_notice_t;
+_Static_assert(sizeof(s3_notice_t) == 212, "notice without padding");
 const s3_notice_t *s3_notice(void);
 const s3_notice_t *s3_notice_at(unsigned app);
 void s3_notice_dismiss(unsigned app);

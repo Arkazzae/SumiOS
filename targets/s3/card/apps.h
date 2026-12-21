@@ -25,9 +25,10 @@ enum {
     S3_LIBRARY_BYTES = S3_LIBRARY_PAGES * OS_APP_PAGE,
     S3_LIBRARY_ENTRY = 64, /* MMU entries 64 on. The system uses 16 to 53, apps 256 to 259. */
     S3_LIBRARY_VIEW = 0x3c000000 + S3_LIBRARY_ENTRY * OS_APP_PAGE,
-    /* The library's work, then the entry of the folder being read. A look
-     * also offers the card's list of official apps in the same memory. */
-    S3_APPS_WORK = LIBRARY_WORK + 272,
+    /* The library's work, then the folder's entry and the open folder and
+     * file. A look also offers the card's list of official apps in the
+     * same memory. */
+    S3_APPS_WORK = LIBRARY_WORK + 288,
 };
 _Static_assert(S3_LIBRARY_PAGES >= 2 && (int)S3_LIBRARY_PAGES <= (int)LIBRARY_PAGES_MAX, "library pages");
 _Static_assert(S3_LIBRARY_ENTRY + S3_LIBRARY_PAGES <= 256, "library view below the app window");

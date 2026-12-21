@@ -83,38 +83,47 @@ bool s3_apps_write(uint32_t at, const void *data, uint32_t size)
 /* --- /apps through the card's file layer --- */
 
 static const char folder_path[] = "/apps";
-static os_folder_t *listing;
-static os_file_t *file;
-static os_entry_t *entry; /* In the work memory, after the library's part. */
-_Static_assert(LIBRARY_WORK % 4 == 0 && sizeof(os_entry_t) <= S3_APPS_WORK - LIBRARY_WORK,
-               "the folder's entry in the work memory");
+/* What a look or an open reads the card with, in the work memory after
+ * the library's part. */
+typedef struct {
+    os_entry_t entry;
+    os_folder_t *listing;
+    os_file_t *file;
+} card_t;
+static card_t *card;
+_Static_assert(LIBRARY_WORK % 4 == 0 && sizeof(card_t) <= S3_APPS_WORK - LIBRARY_WORK,
+               "the card's state in the work memory");
 
 static void stop_listing(void)
 {
-    if (listing)
-        os_folder_close(listing);
-    listing = NULL;
+    if (card && card->listing)
+        os_folder_close(card->listing);
+    if (card)
+        card->listing = NULL;
 }
 
 /* A card without the folder has an empty one. */
 static bool folder(void)
 {
+    if (!card)
+        return false;
     stop_listing();
-    listing = os_folder_open(folder_path);
-    return listing || os_error() == OS_NOT_FOUND;
+    card->listing = os_folder_open(folder_path);
+    return card->listing || os_error() == OS_NOT_FOUND;
 }
 
 static int next(library_file_t *f)
 {
     working();
-    if (!listing)
+    if (!card || !card->listing)
         return 0;
-    if (!entry || !os_folder_next(listing, entry)) {
+    os_entry_t *e = &card->entry;
+    if (!os_folder_next(card->listing, e)) {
         bool end = os_error() == OS_OK;
         stop_listing();
         return end ? 0 : -1;
     }
-    *f = (library_file_t){entry->name, entry->size, entry->changed, entry->folder};
+    *f = (library_file_t){e->name, e->size, e->changed, e->folder};
     return 1;
 }
 
@@ -122,26 +131,27 @@ static bool open_file(const char *name)
 {
     char path[sizeof folder_path + LIBRARY_NAME_MAX + 1];
     size_t n = strlen(name);
-    if (n > LIBRARY_NAME_MAX)
+    if (!card || n > LIBRARY_NAME_MAX)
         return false;
     memcpy(path, folder_path, sizeof folder_path - 1);
     path[sizeof folder_path - 1] = '/';
     memcpy(path + sizeof folder_path, name, n + 1);
-    file = os_open(path, OS_READ);
-    return file;
+    card->file = os_open(path, OS_READ);
+    return card->file;
 }
 
 static uint32_t read_file(void *to, uint32_t size)
 {
     working();
-    return file ? (uint32_t)os_read(file, to, size) : 0;
+    return card && card->file ? (uint32_t)os_read(card->file, to, size) : 0;
 }
 
 static void close_file(void)
 {
-    if (file)
-        os_close(file);
-    file = NULL;
+    if (card && card->file)
+        os_close(card->file);
+    if (card)
+        card->file = NULL;
 }
 
 /* The library closes only what it opened. The volume goes back too,
@@ -151,12 +161,14 @@ static void card_done(void)
     stop_listing();
     close_file();
     s3_files_release();
-    entry = NULL;
+    card = NULL;
 }
 
 static void card_start(uint8_t *work)
 {
-    entry = (os_entry_t *)(void *)(work + LIBRARY_WORK);
+    card = (card_t *)(void *)(work + LIBRARY_WORK);
+    card->listing = NULL;
+    card->file = NULL;
 }
 
 /* --- The list --- */
@@ -234,11 +246,11 @@ bool s3_apps_look(uint8_t *work, bool offer)
         board->offer(work, S3_APPS_WORK);
     card_start(work);
     writable = true;
-    bool card = false;
+    bool found = false;
     /* Each pass reads at most LIBRARY_NEW_MAX new files. */
     for (int pass = 0; pass < LIBRARY_SHELF_MAX / LIBRARY_NEW_MAX + 1; ++pass) {
-        card = library_refresh(&s->library, work);
-        if (!card || !s->library.more)
+        found = library_refresh(&s->library, work);
+        if (!found || !s->library.more)
             break;
     }
     writable = false;
@@ -246,7 +258,7 @@ bool s3_apps_look(uint8_t *work, bool offer)
     keep_used();
     listed_again();
     ++changes;
-    return card;
+    return found;
 }
 
 int s3_apps_count(void)
