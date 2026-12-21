@@ -36,7 +36,10 @@ for unexpected relocations with the standalone Xtensa tools. The
 between the two programs 100 times at the same virtual addresses. It
 checks code, constants, callbacks, division, a pixel transform, globals
 and zeroed BSS. A bad CRC and two wrapping segment lengths must all be
-rejected before the next valid launch. The physical core 1 timing,
+rejected before the next valid launch. The [fiber test](../../../tests/device/fiber/native.c)
+switches three fibers 12,000 times across deep call chains, checks
+WINDOWSTART after each spill and catches a deliberate stack overflow
+with the canary. It prints the emulated cycles per switch. The physical core 1 timing,
 cancellation and crash tests still use the release harness.
 
 The individual test programs, maps and second-stage loader are under

@@ -188,6 +188,11 @@ milliseconds carried over across CCOUNT wrap. A long callback delays the
 other tasks. There is no preemption. The synchronous SDK file calls can delay input
 or audio, especially on a large card with no cached free space count.
 
+Blocking service code can run on [fibers](fiber.h) with their own
+stacks. A fiber parks at a wait and a scheduler callback resumes it.
+The [service layer](svc/README.md) implements the release network seam
+on top. `make s3` compiles it for Xtensa, but no image links it yet.
+
 When idle, both desktop builds [arm CCOMPARE1](idle.S) for the nearest deadline
 and waits for CPU interrupt 15. Only this wait uses the local level 3
 vector. Returning restores the ROM vectors before any window spill or fill.
