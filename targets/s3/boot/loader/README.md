@@ -40,7 +40,7 @@ payload starting at MMU page 16. Code at 0x42100000 includes graphics,
 city and clock services, decimal conversions and linked math routines. Read-only data
 follows it in the 0x3c100000 alias of the same pages. The loader checks the
 digest through that alias before copying the resident code or starting it.
-The app window at page 256 is independent. Flash writes, page changes,
+The app window at entries 256 to 259 is independent. Flash writes, page changes,
 startup and interrupt vectors stay in internal RAM. The rescue image
 cannot request a mapping. See the [S3 memory map](https://documentation.espressif.com/esp32-s3_technical_reference_manual_en.pdf#page=405).
 

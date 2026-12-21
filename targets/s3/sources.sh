@@ -78,7 +78,7 @@ board=../../components/board/src
 drivers="runtime.c scheduler.c idle.S bus.c panel.c $awake -I$board -I../../components/system/src
          $board/bmi270.c $board/bmi270_config.c"
 mapped_sources="$calendar $files $player $desktop ir.c $numbers $package_fonts $vault vault_engine.c $hid svc/offline.c -I../../sdk
-                boot/catalog/scan.c boot/catalog/xip.c boot/loader/sha256.c
+                boot/catalog/scan.c boot/catalog/map.c boot/catalog/xip.c boot/loader/sha256.c
                 ../../components/system/src/catalog.c format.c decimal.c"
 interactive="-DDEMO=1 -DS3_FLASH_STORE -DS3_BOOT_APPS -DS3_CARD"
 shared="$out/interactive"

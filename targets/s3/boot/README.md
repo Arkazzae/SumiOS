@@ -151,12 +151,26 @@ from offset 16 to the package end.
 The package primaries omit all app sources. The [binding tool](catalog/bind.py)
 checks each package against its ELF and generates the union of the function
 table entries used by the pinned packages. The [mapping code](catalog/xip.c)
-requires a unique CRC-checked entry for the selected app. It maps one 64 KiB flash page to
-0x43000000 for instructions and 0x3d000000 for data through the same S3
-MMU entry. It checks the SHA-256 of the mapped bytes against the build's
-expected size and digest, validates the API and callback addresses, then
-publishes the service table at the SDK's reserved word. A missing or
-changed package leaves the launcher usable.
+requires a unique CRC-checked entry for the selected app. The [launch
+checks](catalog/map.c) take the page count from the pin, not from flash:
+up to four contiguous 64 KiB pages that end inside the app partition. They
+are mapped to 0x43000000 for instructions and 0x3d000000 for data through
+the same S3 MMU entries. The app window is entries 256 to 259. Entries the
+app does not use are marked invalid, so nothing of a longer app stays
+mapped. The system's mapped payload uses entries 16 to 53, and every other
+entry stays free. The checks compare the SHA-256 of the pin's size from the
+first mapped byte with the build's digest, validate the API and callback
+addresses, then publish the service table at the SDK's reserved word. Any
+refusal unmaps the whole window. A missing or changed package leaves the
+launcher usable. The pinned packages are still one page each: SD and USB
+staging hold a package in the 64 KiB app page.
+
+A [host test](../tests/test_map.c) runs these checks over a flash image in
+memory. It maps packages of one to four pages, refuses a changed byte on
+each page with a repaired CRC, a pin shorter than its package, pins over
+four pages, offsets outside the partition or one page past its end, and
+callbacks outside the code. It also relaunches a four-page package after
+a one-page one.
 
 The diagnostic calls the original open, key, draw and close functions
 through this mapping. It checks all 110 frames against the host builds,

@@ -22,6 +22,7 @@
 #include "decimal.h"
 #include "../loader/image.h"
 #include "app_bind.h"
+#include "map.h"
 
 #include "../mapper.h"
 enum { PAGE = (OS_APP_DATA & 0x1ffffff) / OS_APP_PAGE };
@@ -39,35 +40,23 @@ void s3_catalog_init(void *scratch, void (*send)(const char *))
     complete = s3_scan(scratch, send, targets, S3_APP_COUNT);
 }
 
-static bool in_code(const os_package_t *p, uintptr_t address)
+/* The app window is MMU entries PAGE to PAGE + CATALOG_PAGES_MAX - 1 (256 to
+ * 259), shared by the code and data aliases. The system's mapped payload
+ * uses entries 16 to 53. Every other entry stays free. */
+static const uint8_t *window(uint32_t offset, unsigned pages)
 {
-    return address >= OS_APP_CODE + p->code && address < OS_APP_CODE + p->code_end;
+    map_app_window(PAGE, offset, pages, CATALOG_PAGES_MAX);
+    return (const uint8_t *)OS_APP_DATA;
 }
 
 const os_app_t *s3_map_app(unsigned index)
 {
     if (index >= S3_APP_COUNT)
         return NULL;
-    uint32_t offset = targets[index].offset;
-    const image_t *image = &images[index];
-    if (offset < S3_APPS || offset >= S3_END || offset % OS_APP_PAGE ||
-        image->size > OS_APP_PAGE)
-        return NULL;
-    map_flash_pages(PAGE, offset, 1);
-    const os_package_t *p = (const os_package_t *)OS_APP_DATA;
-    /* Hash exactly the mapping to be executed, using the trusted length
-     * even if the package's own length and CRC have been replaced. */
-    if (!sha256_matches((const uint8_t *)p, image->size, image->digest) ||
-        catalog_check(p, image->size, image->size) || p->size != image->size ||
-        p->api != SUMIOS_API || p->needs > services.count)
-        return NULL;
-
-    const os_app_t *app = (const os_app_t *)p->app;
-    if (app->api != SUMIOS_API || !in_code(p, (uintptr_t)app->open) ||
-        !in_code(p, (uintptr_t)app->close) || !in_code(p, (uintptr_t)app->key) ||
-        !in_code(p, (uintptr_t)app->draw))
-        return NULL;
-    *(const os_table_t *volatile *)OS_TABLE_AT = &services;
+    const os_app_t *app = s3_map_package(&images[index], targets[index].offset, services.count,
+                                         window);
+    if (app)
+        *(const os_table_t *volatile *)OS_TABLE_AT = &services;
     return app;
 }
 

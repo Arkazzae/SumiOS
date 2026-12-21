@@ -48,6 +48,7 @@ TESTS   += $(BUILD)/test_s3_svc_github
 TESTS   += $(BUILD)/test_s3_speaker $(BUILD)/test_s3_voice $(BUILD)/test_s3_calculator $(BUILD)/test_s3_civil
 TESTS   += $(BUILD)/test_s3_format $(BUILD)/test_s3_string $(BUILD)/test_s3_sd $(BUILD)/test_s3_fat $(BUILD)/test_s3_files
 TESTS   += $(BUILD)/test_s3_cache $(BUILD)/test_s3_card $(BUILD)/test_s3_update $(BUILD)/test_s3_official
+TESTS   += $(BUILD)/test_s3_map
 TESTS   += $(BUILD)/test_s3_tls_interop $(BUILD)/test_s3_tls_cert $(BUILD)/test_s3_tls
 TESTS   += $(BUILD)/test_s3_tls_server
 TESTS   += $(BUILD)/test_s3_wifi_crypto
@@ -149,6 +150,13 @@ $(BUILD)/test_s3_cache: targets/s3/tests/test_cache.c targets/s3/card/cache.c ta
                        targets/s3/boot/loader/sha256.c targets/s3/boot/loader/image.h targets/s3/app.h \
                        targets/s3/flash.h targets/s3/boot/catalog/scan.h sdk/package.h tests/test.h \
                        targets/s3/boot/loader/sha256.h
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) $(SAN) -o $@ $(filter %.c,$^)
+
+$(BUILD)/test_s3_map: targets/s3/tests/test_map.c targets/s3/boot/catalog/map.c targets/s3/boot/catalog/map.h \
+                     targets/s3/boot/catalog/scan.h targets/s3/boot/loader/sha256.c targets/s3/boot/loader/sha256.h \
+                     targets/s3/boot/loader/image.h components/system/src/catalog.c \
+                     components/system/include/system/catalog.h sdk/package.h tests/test.h
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) $(SAN) -o $@ $(filter %.c,$^)
 
