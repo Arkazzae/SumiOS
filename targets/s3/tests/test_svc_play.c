@@ -135,8 +135,10 @@ static bool emit(pace_t *s, const void *b, size_t n)
 {
     if (!s->chunked)
         return peer_write(s->peer, b, n);
-    char size[16];
-    snprintf(size, sizeof size, "%zx\r\n", n);
+    char size[24]; /* 16 hex digits of a size_t, CR LF and the terminator */
+    int w = snprintf(size, sizeof size, "%zx\r\n", n);
+    if (w <= 0 || (size_t)w >= sizeof size)
+        return false;
     return peer_write(s->peer, size, strlen(size)) && peer_write(s->peer, b, n) &&
            peer_write(s->peer, "\r\n", 2);
 }
