@@ -361,6 +361,9 @@ static void invariants(void)
     CHECK(seen == ll.busy || ll.state != 2);
     CHECK((uint8_t)(ll.filled - ll.taken) <= BLE_RADIO_RX);
     CHECK((uint8_t)(ll.parsed - ll.taken) <= (uint8_t)(ll.filled - ll.taken));
+    /* A PDU longer than its buffer never gets to the host. */
+    for (uint8_t i = ll.taken; i != ll.parsed; ++i)
+        CHECK(ll.air.rx[i % BLE_RADIO_RX][1] <= BLE_RADIO_OCTETS);
     const ble_radio_event_t *e = core.event;
     if (!e || core.running)
         return;

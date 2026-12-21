@@ -161,12 +161,12 @@ def build(src, link, objects):
 
 
 def fails(cmd):
-    """Also for a test that never ends: a stall is a failure."""
+    """How a test failed, or None. A stall is a failure too, but says so."""
     try:
-        return subprocess.run(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                              timeout=300).returncode != 0
+        r = subprocess.run(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=1200)
+        return "failed" if r.returncode else None
     except subprocess.TimeoutExpired:
-        return True
+        return "did not end"
 
 
 def killed(src, link):
@@ -180,7 +180,11 @@ def killed(src, link):
         steps = [("C robustness", [str(src / "test_ble_host")]),
                  ("central", central[:2] + [central[2] + "/test_ble.py", str(src / "ble_bridge"),
                                          "-f"])]
-    return next((name for name, cmd in steps if fails(cmd)), None)
+    for name, cmd in steps:
+        how = fails(cmd)
+        if how:
+            return f"{name} ({how})"
+    return None
 
 
 def main():

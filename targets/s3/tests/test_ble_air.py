@@ -989,6 +989,14 @@ class LinkControl(LinkBase):
         for op, size in want.items():
             for n in range(1, size):
                 self.assertEqual(self.exchange(op, bytes(n - 1)), [bytes([UNKNOWN, op])], (op, n))
+        # Nor is what an older PDU left in the buffer taken for the missing part.
+        far = struct.pack("<H", (self.link.counter + 20000) & 0xFFFF)
+        for op, params in ((UPDATE, struct.pack("<BHHHH", 2, 5, 40, 2, 300) + far),
+                           (MAP, ALL.to_bytes(5, "little") + far)):
+            for n in range(len(params)):
+                for _ in range(4):
+                    self.assertEqual(self.exchange(0x80, params), [bytes([UNKNOWN, 0x80])])
+                self.assertEqual(self.exchange(op, params[:n]), [bytes([UNKNOWN, op])], (op, n))
         # Longer than needed is read as far as known.
         self.assertEqual(self.exchange(PING_REQ, bytes(26)), [bytes([PING_RSP])])
         self.assertEqual(self.exchange(UPDATE, struct.pack("<BHHHHH", 2, 0, 5, 0, 400, 9)),
