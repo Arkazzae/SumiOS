@@ -31,8 +31,9 @@ removed during a write or an interrupted power supply can leak clusters.
    from the CSD. It sends CRC7 on commands and verifies CRC16 for each
    block. The scheduler retries activation and data tokens separately.
    Card startup times out in 1.5 s, the data token in 100 ms and a stalled
-   controller transaction in 2 ms. A failed transfer releases CS and the
-   shared pins.
+   controller transaction in 2 ms. The driver asks the card before it
+   counts the time, so a pause in the system does not fail a card that has
+   answered meanwhile. A failed transfer releases CS and the shared pins.
 3. [FAT](fat.c) accepts a FAT16 or FAT32 volume at sector zero or in the
    first supported primary MBR partition. Sectors are 512 bytes. It follows
    the active FAT, handles fragmented chains, and looks for the short

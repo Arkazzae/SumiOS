@@ -69,8 +69,6 @@ static enum sd_result data(sd_t *card, uint32_t now, uint8_t *dst, unsigned size
 {
     /* Leave CS asserted between polls. Never wait here for the entire
      * access timeout on a removed or slow card. */
-    if (now - card->since > 100)
-        return error(card);
     for (unsigned i = 0; i < 16; ++i) {
         uint8_t token;
         if (!card_spi_transfer(NULL, &token, 1))
@@ -86,7 +84,7 @@ static enum sd_result data(sd_t *card, uint32_t now, uint8_t *dst, unsigned size
         card->phase = READY;
         return SD_READY;
     }
-    return SD_WAIT;
+    return now - card->since > 100 ? error(card) : SD_WAIT;
 }
 
 void sd_start(sd_t *card, uint32_t now)
@@ -118,8 +116,6 @@ static uint64_t capacity(const uint8_t csd[16], bool block)
 enum sd_result sd_init(sd_t *card, uint32_t now)
 {
     uint8_t reply[4];
-    if (card->phase < CAPACITY && now - card->since > 1500)
-        return error(card);
     switch (card->phase) {
     case POWER:
         if (now == card->since)
@@ -147,6 +143,8 @@ enum sd_result sd_init(sd_t *card, uint32_t now)
             return error(card);
         if (!r)
             card->phase = OCR;
+        else if (now - card->since > 1500)
+            return error(card);
         break;
     }
     case OCR:
@@ -167,7 +165,7 @@ enum sd_result sd_init(sd_t *card, uint32_t now)
             return error(card);
         card->since = now;
         card->phase = CAPACITY;
-        break;
+        /* fall through */
     case CAPACITY: {
         uint8_t csd[16];
         enum sd_result result = data(card, now, csd, sizeof csd);
@@ -221,7 +219,7 @@ enum sd_result sd_write(sd_t *card, uint32_t now, uint32_t lba, const uint8_t in
         card->phase = PROGRAM;
         card->since = now;
         card->sector = lba;
-    } else if (card->phase != PROGRAM || card->sector != lba || now - card->since > 1000) {
+    } else if (card->phase != PROGRAM || card->sector != lba) {
         return error(card);
     }
     for (unsigned i = 0; i < 16; ++i) {
@@ -236,5 +234,5 @@ enum sd_result sd_write(sd_t *card, uint32_t now, uint32_t lba, const uint8_t in
         card->phase = READY;
         return SD_READY;
     }
-    return SD_WAIT;
+    return now - card->since > 1000 ? error(card) : SD_WAIT;
 }

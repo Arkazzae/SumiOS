@@ -35,8 +35,63 @@ static enum card_status run(unsigned remove_at, unsigned cancel_at)
     return status;
 }
 
+static bool take(uint32_t lba, const uint8_t in[512])
+{
+    (void)lba;
+    (void)in;
+    return true;
+}
+
+/* Starts the card with `pause` milliseconds between the steps after its
+ * activation, which takes a few tries. */
+static enum sd_result start(sd_t *card, uint32_t *now, uint32_t pause)
+{
+    enum sd_result result = SD_WAIT;
+    sd_start(card, *now);
+    for (unsigned i = 0; i < 100 && result == SD_WAIT; ++i)
+        result = sd_init(card, *now += card->block ? pause : 1);
+    return result;
+}
+
+/* A limit counts only while the card has nothing to say. */
+static void late(void)
+{
+    static uint8_t sector[512];
+    enum { LONG = 60000 };
+    sd_t card;
+    uint32_t now = 0;
+    model = (card_model_t){.program = take};
+    CHECK_EQ(start(&card, &now, LONG), SD_READY);
+    CHECK_EQ(sd_read(&card, now, 0, sector), SD_WAIT);
+    CHECK_EQ(sd_read(&card, now += LONG, 0, sector), SD_READY);
+    CHECK_EQ(sd_write(&card, now, 0, sector), SD_WAIT);
+    CHECK_EQ(sd_write(&card, now += LONG, 0, sector), SD_READY);
+
+    model.busy = true;
+    CHECK_EQ(sd_read(&card, now, 0, sector), SD_WAIT);
+    CHECK_EQ(sd_read(&card, now + 100, 0, sector), SD_WAIT);
+    CHECK_EQ(sd_read(&card, now + 101, 0, sector), SD_ERROR);
+    CHECK(!model.selected && !model.started && !model.fault);
+
+    model = (card_model_t){.program = take, .program_busy = true};
+    CHECK_EQ(start(&card, &now, 1), SD_READY);
+    CHECK_EQ(sd_write(&card, now, 0, sector), SD_WAIT);
+    CHECK_EQ(sd_write(&card, now + 1, 0, sector), SD_WAIT);
+    CHECK_EQ(sd_write(&card, now + 1000, 0, sector), SD_WAIT);
+    CHECK_EQ(sd_write(&card, now + 1001, 0, sector), SD_ERROR);
+    CHECK(!model.selected && !model.started && !model.fault);
+
+    model = (card_model_t){.idle = true};
+    sd_start(&card, 0);
+    for (now = 1; now <= 1500; ++now)
+        CHECK_EQ(sd_init(&card, now), SD_WAIT);
+    CHECK_EQ(sd_init(&card, 1501), SD_ERROR);
+    CHECK(!model.selected && !model.started && !model.fault);
+}
+
 int main(void)
 {
+    late();
     for (unsigned i = 0; i < sizeof bytes; ++i)
         bytes[i] = i;
     disk = (card_disk_t){.bytes = bytes, .size = sizeof bytes, .wide = true, .partition = true};

@@ -13,7 +13,10 @@ typedef struct {
 
 /* Each step yields between commands and while waiting for a data token.
  * The caller supplies wrapping milliseconds and repeats the same request
- * on SD_WAIT. Output is valid only on SD_READY. Stop releases the bus. */
+ * on SD_WAIT. Output is valid only on SD_READY. Stop releases the bus.
+ *
+ * Each step asks the card before it counts the time, so a caller held up
+ * past a limit still takes an answer that came meanwhile. */
 void sd_start(sd_t *card, uint32_t now);
 enum sd_result sd_init(sd_t *card, uint32_t now);
 enum sd_result sd_read(sd_t *card, uint32_t now, uint32_t lba, uint8_t out[SD_BYTES]);
