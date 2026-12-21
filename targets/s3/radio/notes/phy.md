@@ -680,10 +680,16 @@ modem power-on [measured].
 [static: `rom_bt_tx_dig_gain`, `ram_wifi_tx_dig_gain_reg`]. The PHY no
 longer writes them.
 
-Two assumptions wait for a device run [hypothesis]: the estimator works
-without the TX digital clock, which libphy also turns on here, and the
-gain memory entries above the Wi-Fi ladder (index `0x53` on) are not used
-for Wi-Fi.
+The estimator works without the TX digital clock, which libphy also turns
+on here (`20261221-225803-rxcal-1`) [measured]. One assumption is open
+[hypothesis]: the gain memory entries above the Wi-Fi ladder (index `0x53`
+on) are not used for Wi-Fi. No received header shows a higher index than
+82 (228 raw headers) [measured].
+
+**AGC index.** Byte 23 of the RX header holds the gain index the AGC
+chose. From −28 to −74 dBm the RSSI falls by 1 dB per index. Index 82 is
+the highest and is reached at about −83 dBm; below that only the digital
+level falls [measured, 228 raw headers].
 
 ### regi2c details [static]
 
@@ -886,6 +892,41 @@ channel 1: the Mac scan before the runs had the strong networks there
   −96 to −99 gave 0.80, 0.04 and 0 in the reference runs, and 0.10,
   0.08, 0 and 0 in ours.
 
+### Cold start and own receive calibration
+
+`20261221-222252-c-powercycle` was the first run after the board had been
+without power, with the PHY of the B3 runs and captured calibration. It
+received as before, so the start does not depend on what an earlier run
+left behind.
+
+`20261221-225803-rxcal-1` ran the calibration described above. The same
+image as in the cold start, with captured calibration, followed one minute
+later (`20261221-225905-c-after-rxcal`). Channel 1, two networks with two
+BSSIDs each:
+
+| Run | A: RSSI, delivery | B: RSSI, delivery | Noise |
+| --- | --- | --- | --- |
+| cold start, captured | −74, 1.00 / 1.00 | −80, 0.98 / 1.00 | −99 |
+| own calibration | −73, 1.00 / 0.98 | −88, 0.92 / 0.94 | −99 |
+| captured, after | −73, 1.00 / 1.00 | −80, 1.00 / 0.98 | −99 |
+
+- The calibration itself did what it should. The TX lines read zero in all
+  244 estimates and after every write of the loop. No estimate was noisy
+  (highest variance 170, limit 1024). The RC code was `0x2b`, one of the two
+  known codes. Of 26 DC codes 22 lie in the range of the ten reference
+  runs and 4 are one code outside.
+- Reception does not match yet: network B read 8 dB lower and lost
+  beacons. The cause is open. RSSI is steady within a run and moves between
+  runs: over the other 11 pairs of runs at most five minutes apart, a
+  network moved by up to 6 dB. The 8 dB are therefore unusual, but one run
+  cannot separate the calibration from the room. The next test has to
+  switch the calibration inside one run.
+- The DC codes are for 2484 MHz. In nine of ten reference runs the top
+  gain needed a lower I code on channel 1 than there, by 1 code on average.
+  Our run had 3 codes more than the captured values on channel 1, about 22
+  estimator units at the highest gain, where the noise is about 25. This can
+  cost sensitivity at the highest gain. It does not explain a lower RSSI.
+
 ### Steps still open
 
 - RC filter, digital LDO and bias trim searches. Their results are in
@@ -896,8 +937,8 @@ channel 1: the Mac scan before the runs had the strong networks there
   passes NULL until that is decided.
 - RX IQ correction: zero for now. Finding it needs a tone and the RF
   loopback, or an estimate from received frames.
-- The receive calibration has run on the host model only, not on a
-  device.
+- Reception with the own calibration, see above, and DC codes per channel
+  for the highest gain.
 - Noise floor and CCA loop.
 - Temperature: read once at start. The conversion uses the header
   formula and has not been checked against a thermometer.
