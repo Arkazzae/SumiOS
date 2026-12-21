@@ -147,6 +147,12 @@ static void guard(void)
         CHECK(s3_fiber_start(&g, stacks[0], sizeof stacks[0], parked, NULL));
         stacks[0][i] ^= 1;
         CHECK_EQ(s3_fiber_step(&g, 0), S3_FIBER_BROKEN);
+        if (g.state != S3_FIBER_BROKEN) {
+            /* A missed check let it run. Finish it rather than hang. */
+            s3_fiber_cancel(&g);
+            s3_fiber_step(&g, 1);
+            break;
+        }
         s3_fiber_collect(&g);
     }
 }
