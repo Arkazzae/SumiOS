@@ -48,7 +48,7 @@ TESTS   += $(BUILD)/test_s3_cache $(BUILD)/test_s3_card $(BUILD)/test_s3_update
 TESTS   += $(BUILD)/test_s3_tls_interop $(BUILD)/test_s3_tls_cert $(BUILD)/test_s3_tls
 TESTS   += $(BUILD)/test_s3_wifi_crypto
 TESTS   += $(BUILD)/test_s3_wifi_frames
-TESTS   += $(BUILD)/test_s3_wifi_station
+TESTS   += $(BUILD)/test_s3_wifi_station $(BUILD)/test_s3_wifi_mac
 TESTS   += $(patsubst targets/s3/tests/test_ip_%.c,$(BUILD)/test_s3_ip_%,$(wildcard targets/s3/tests/test_ip_*.c))
 TESTS   += $(BUILD)/test_s3_ble_crypto
 TESTS   += $(BUILD)/test_s3_ble_host
@@ -297,6 +297,11 @@ $(BUILD)/test_s3_wifi_crypto: targets/s3/tests/test_wifi_crypto.c targets/s3/wif
 
 $(BUILD)/test_s3_wifi_frames: targets/s3/tests/test_wifi_frames.c targets/s3/wifi/frame.c \
                               targets/s3/wifi/frame.h tests/test.h
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) $(SAN) -o $@ $(filter %.c,$^)
+
+$(BUILD)/test_s3_wifi_mac: targets/s3/tests/test_wifi_mac.c targets/s3/wifi/mac.c \
+                           targets/s3/wifi/mac.h targets/s3/wifi/driver.h tests/test.h
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) $(SAN) -o $@ $(filter %.c,$^)
 

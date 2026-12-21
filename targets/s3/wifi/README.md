@@ -2,8 +2,10 @@
 
 This folder holds the hardware-independent half of a Wi-Fi client for
 the native ESP32-S3 build. It joins open and WPA2-PSK networks on
-2.4 GHz. It has no radio driver yet, so nothing here can transmit. The
-code is not linked into any firmware image. Only host tests run it.
+2.4 GHz. The radio driver so far is receive-only ([mac.c](mac.c)), so
+nothing here can transmit. The code is not linked into any firmware
+image. Host tests run it, and a lab image has run the receive driver on
+a device.
 
 It is written from IEEE 802.11-2020, FIPS 180-4, FIPS 197 and RFCs
 2104, 3394, 3610 and 8018. It uses no Espressif library or ROM routine.
@@ -18,6 +20,7 @@ It is written from IEEE 802.11-2020, FIPS 180-4, FIPS 197 and RFCs
 | [eapol.c](eapol.c) | The 4-way and group key handshakes as a supplicant |
 | [station.c](station.c) | The state machine |
 | [driver.h](driver.h) | The interface a MAC/PHY driver implements |
+| [mac.c](mac.c), [mac.h](mac.h) | Receive side of the ESP32-S3 MAC: RX ring, sniffer mode, polling |
 
 ## Station
 
@@ -115,6 +118,50 @@ without the Protected bit and without `decrypted`. Anyone can send
 such a frame with the AP's address. EAPOL frames are the exception:
 their MIC protects them.
 
+## Receive driver
+
+[mac.c](mac.c) drives the receive half of the ESP32-S3 Wi-Fi MAC at
+`0x60033000`. The register facts come from
+[../radio/notes/wifi-mac.md](../radio/notes/wifi-mac.md). It does not
+bring up the PHY. The caller powers and calibrates the PHY and passes a
+`tune()` hook for channel changes.
+
+What it does:
+
+* `wifi_mac_start` resets the MAC through the caller's `reset()` hook,
+  wakes it, masks and clears its interrupts and turns off the address
+  filter in all four slots. It then sets the RX fields, enters sniffer
+  mode, links the descriptor ring with canaries and turns RX on.
+* `wifi_mac_poll` takes finished descriptors in ring order. A
+  descriptor is finished when the hardware has set `eof`. The hardware
+  leaves the owner bit set, so the driver does not wait for it. Each
+  buffer goes back to the hardware at once, behind the old tail, with
+  the reload handshake. If the hardware ran out, the driver writes the
+  ring base again.
+* Frames are checked before delivery: `rx_state` 0, a length from 14
+  bytes to the buffer size, and an intact trailing canary. A frame that
+  spans several descriptors is dropped and counted.
+* `wifi_mac_filter` keeps frames from one BSSID in software.
+* `wifi_mac_driver` fills a `wifi_driver_t`. `send()` refuses every
+  frame and `install_key` is NULL. `set_filter` ignores our own address:
+  it is never loaded into an address slot.
+
+What it never does:
+
+* Transmit. It writes no TX queue, TX configuration or response
+  register.
+* Enable an address filter slot (bit 16 of `0x60033064 + 8i`). That
+  bit also makes the hardware acknowledge frames sent to the address.
+  `wifi_mac_quiet()` reads all four slots and the start fails with
+  `WIFI_MAC_ACK_ON` if one is still enabled.
+
+Size with the Xtensa toolchain at `-Os`: 2046 bytes of code and 300
+bytes of read-only tables, no data. `wifi_mac_t` holds the state. The
+caller provides the descriptors (12 bytes each) and the buffers
+(`WIFI_MAC_BUFFERS(count, size)`, 1604 bytes per 1600-byte buffer).
+
+The driver does not yet handle interrupts, the PHY or transmission.
+
 ## Memory
 
 Sizes come from `xtensa-esp32s3-elf-gcc` 15.2 with `-Os`.
@@ -154,7 +201,8 @@ without changing PBKDF2.
 
 ## Not done yet
 
-* The MAC/PHY driver. The station only runs in tests.
+* Transmission and the PHY. The MAC driver only receives, and a lab
+  image still brings up the PHY with Espressif's library.
 * DHCP, DNS and outbound TCP. The [native IPv4 stack](../net/README.md)
   serves only USB Ethernet.
 * WPA3 (SAE), management frame protection (BIP), enterprise, TKIP and WEP.
@@ -163,7 +211,7 @@ without changing PBKDF2.
 
 ## Tests
 
-`make test` runs four suites under ASan and UBSan:
+`make test` runs five suites under ASan and UBSan:
 
 * [test_wifi_crypto.c](../tests/test_wifi_crypto.c): published vectors.
   These are FIPS 180-4 and RFC 2202 for SHA-1 and HMAC, and RFC 6070
@@ -179,6 +227,12 @@ without changing PBKDF2.
   networks and random frames in every state. It also feeds the
   supplicant and CCMP exact-size random frames, and messages 3 and
   group messages whose wrapped key data is random but whose MIC is valid.
+* [test_wifi_mac.c](../tests/test_wifi_mac.c): the receive driver
+  against a model register file and a model DMA engine. It checks the
+  start sequence, that no TX register and no address filter enable bit
+  is ever written, 1000 frames over several ring laps with and without
+  overruns, rejected frames (bad state, bad length, split frames,
+  overwritten canaries) and 20,000 random frames.
 * [test_wifi.py](../tests/test_wifi.py) drives the station through
   [a pipe](../tests/wifi_bridge.c). An access point and authenticator
   in Python run the scan, authentication, association and 4-way
@@ -193,7 +247,7 @@ without changing PBKDF2.
   computes keys with `hashlib` and its own AES, CCM and key wrap.
 
 ```sh
-make build/host/test_s3_wifi_crypto build/host/test_s3_wifi_frames build/host/test_s3_wifi_station
-build/host/test_s3_wifi_crypto && build/host/test_s3_wifi_frames && build/host/test_s3_wifi_station
+make build/host/test_s3_wifi_crypto build/host/test_s3_wifi_frames build/host/test_s3_wifi_station build/host/test_s3_wifi_mac
+build/host/test_s3_wifi_crypto && build/host/test_s3_wifi_frames && build/host/test_s3_wifi_station && build/host/test_s3_wifi_mac
 make test-s3-wifi
 ```

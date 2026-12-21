@@ -11,6 +11,7 @@ All addresses are ESP32-S3 physical addresses. "Word" means 32 bits.
 | `[static]` | Disassembly of `libpp.a`, `libnet80211.a` or `libphy.a` for esp32s3 (v6.1.1) |
 | `[external]` | esp32-open-mac, arXiv 2501.17684, Espressif docs |
 | `[hypothesis]` | Our inference, to be confirmed on hardware |
+| `[device]` | Seen on an ESP32-S3 board from a RAM image, 2026-12-21 |
 
 Method. Every object in `libpp.a`, `libnet80211.a`, `libcore.a` and `libphy.a`
 was disassembled with `xtensa-esp32s3-elf-objdump -dr`. A script tracked
@@ -466,6 +467,66 @@ Gaps for this milestone:
 - Which promiscuous bits are needed for beacons from other BSSIDs.
 - Ring size against native task latency.
 - The RX header fields that software, not hardware, fills.
+
+### 11.1 Results on the device
+
+A lab RAM image ran the receive driver ([../../wifi/mac.c](../../wifi/mac.c))
+with Espressif's `libphy` for the PHY. Nothing in it transmits apart
+from the PHY's own calibration. Findings:
+
+- **Clocks.** After the ROM download mode, `SYSTEM_WIFI_CLK_EN`
+  (`0x60026014`) lacks bits 6, 16 and 17. MAC register writes are
+  ignored and `0x60033D14` bit 0 never sets. With the ESP-IDF value
+  `0x00FB9FCF` OR-ed in, the MAC answers. `[device]` `[header]`
+  `soc/esp32s3` `SYSTEM_WIFI_CLK_EN` default
+- **Reset state.** Out of `SYSTEM_WIFIMAC_RST`, RX is on (`0x60033084`
+  bit 31) with a stale ring base (`0x000C8000`).
+  Address slot 0 and BSSID slot 0 have their enable bit 16 set, with
+  address 0 and mask `0xFFFF`. A driver must clear both before RX
+  starts. `[device]`
+- **MAC left running.** A MAC that ran before the driver keeps its
+  old ring and delivers nothing to the new one. Pulsing
+  `SYSTEM_WIFIMAC_RST` (bit 2 of `0x60026018`) first fixes it. The PHY
+  words did not change across this reset. `[device]`
+- **Completion.** The hardware sets `eof` (bit 30) and the received
+  length (bits [23:12]) but leaves the owner bit (31) set. A finished
+  descriptor reads like `0xC00A4640`: eof, owner, length 164, size
+  1600. Completion must be detected by `eof`, not by the owner bit.
+  This corrects §3.1. `[device]`
+- **RX header.** Byte 0 is the RSSI. Word 11 holds the length
+  including the FCS in bits [11:0] and `rx_state` 0 in bits [31:24],
+  as in §3.3. `[device]`
+- **RX interrupt.** The driver polls with the interrupt enable
+  register at 0 and clears bits 14 and 24 (RX success, §3.5) through
+  `0x60033C40` after each poll. `[static]` for the bits; polling works
+  `[device]`
+- **Ring.** 16 buffers of 1600 bytes wrapped 3 times in one run with
+  no canary hit, no split frame, no reload timeout and no refill.
+  `[device]`
+- **Counters.** From the names `libpp` prints in its statistics dump,
+  read as deltas per channel: `0x600332C0` CCK errors, `0x600332C4`
+  OFDM errors, `0x600332C8` AGC, `0x600332CC` frame starts,
+  `0x600332D0` aborts, `0x600332D4` FCS errors, `0x600332D8` FIFO
+  full. `[static]` names, `[device]` values move as named
+- **Channel change.** ESP-IDF changes channel with the MAC asleep:
+  `hal_mac_deinit` sets `0x60033CA0` bits 12 and [23:16], waits until
+  bits [14:13] read 0, then the PHY retunes and `hal_mac_init` clears
+  the bits again. `[static]` `chm_set_current_channel`,
+  `hal_mac_deinit`, `hal_mac_init`
+- **PHY.** Across MAC start, one stable PHY word changed
+  (`0x600060C0`); the others that moved are status words that also move
+  at idle. `[device]`
+
+Open after these runs:
+
+- Delivered frames were 1 Mbps DSSS beacons and probe requests at
+  -73 to -87 dBm. On every channel almost every frame start ended as
+  an OFDM error, and a strong nearby access point was not heard. OFDM
+  reception does not work yet with this PHY bring-up. `[device]`
+  Candidates are the run-time PHY steps that ESP-IDF performs after
+  calibration and the lab does not: `phy_init_param_set(1)` before
+  calibration, `set_rx_sense`, `noise_check_loop` and PLL tracking.
+  `[hypothesis]`
 
 ## 12. Open questions
 
