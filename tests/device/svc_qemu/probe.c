@@ -1,0 +1,265 @@
+/* QEMU only. The release Weather service on the native service layer and
+ * IPv4 stack, end to end, with nothing leaving the machine.
+ *
+ * First there is no service link, as on the Cardputer today, and Weather
+ * must report offline. Then the OpenCores MAC that QEMU emulates becomes
+ * the service link: a lease from slirp, the time from an SNTP server the
+ * runner answers, the Weather host from the runner's resolver and the
+ * forecast over TLS from the runner's HTTPS server through guestfwd. The
+ * runner passes restrict=on, so slirp forwards nothing else, and its
+ * lease then names no router and no DNS server. SVC_TEST_NET fills in
+ * both. The CA is made for each build and trusted only through
+ * SVC_TEST_TRUST. The seed is fixed: fine for a test image, nowhere else.
+ *
+ * The loop is the runtime's in small: one scheduler task for svc_net_run,
+ * armed by svc_net_arm, with s3_idle_until in between. */
+#include <string.h>
+#include "boot/uart.h"
+#include "boot/loader/trial.h"
+#include "clock.h"
+#include "fiber.h"
+#include "scheduler.h"
+#include "store.h"
+#include "ip/opencores.h"
+#include "svc/net.h"
+#include "svc/svc.h"
+#include "svc/system.h"
+#include "svc/tasks.h"
+#include "system/services.h"
+#include "sumios/weather.h"
+#include "ca.h"
+
+#define REG(a) (*(volatile uint32_t *)(uintptr_t)(a))
+#define ROUTER (10u << 24 | 2u << 8 | 2u)    /* slirp's host alias, which forwards nothing here */
+#define RESOLVER (10u << 24 | 2u << 8 | 53u) /* the runner's DNS and SNTP responder */
+enum { WAIT = 60000 };
+
+static struct {
+    oeth_t eth;
+    s3_task_t task;
+    s3_clock_t clock;
+    unsigned per_ms;
+    int64_t wall;
+    bool known;
+} g;
+
+static uint32_t now(void)
+{
+    uint32_t v;
+    __asm__ volatile ("rsr.ccount %0" : "=a"(v) :: "memory");
+    return s3_clock_update(&g.clock, v, g.per_ms);
+}
+
+/* ---- Platform hooks ---------------------------------------------------- */
+
+static void set_time(void *context, int64_t utc_us)
+{
+    (void)context;
+    g.wall = utc_us - (int64_t)now() * 1000;
+    g.known = true;
+}
+
+int64_t svc_utc(void)
+{
+    return g.known ? (g.wall + (int64_t)now() * 1000) / 1000000 : 0;
+}
+
+void svc_random(void *out, size_t size)
+{
+    ip_random(svc_net_stack(), out, size);
+}
+
+/* ---- Output ------------------------------------------------------------ */
+
+typedef struct {
+    char text[256];
+    unsigned size;
+} line_t;
+
+static void put(line_t *l, const char *s)
+{
+    while (*s && l->size < sizeof l->text - 2)
+        l->text[l->size++] = *s++;
+}
+
+static void number(line_t *l, int64_t v)
+{
+    char d[24];
+    unsigned k = 0;
+    uint64_t u = v < 0 ? (uint64_t)-v : (uint64_t)v;
+    do {
+        d[k++] = (char)('0' + u % 10);
+        u /= 10;
+    } while (u);
+    if (v < 0)
+        d[k++] = '-';
+    put(l, " ");
+    while (k) {
+        char c[2] = {d[--k], 0};
+        put(l, c);
+    }
+}
+
+static void hex(line_t *l, uint32_t v)
+{
+    char c[10] = " ";
+    for (unsigned i = 0; i < 8; ++i)
+        c[1 + i] = "0123456789abcdef"[v >> (28 - 4 * i) & 15];
+    c[9] = 0;
+    put(l, c);
+}
+
+static void say(line_t *l)
+{
+    l->text[l->size++] = '\n';
+    l->text[l->size] = 0;
+    emit(l->text);
+}
+
+static bool fail(const char *why)
+{
+    emit(why);
+    return false;
+}
+
+/* ---- The runtime's loop ------------------------------------------------ */
+
+static void turn(void)
+{
+    uint32_t t = now();
+    svc_net_arm(&g.task, t);
+    uint32_t wait = s3_wait(&g.task, 1, t);
+    if (!wait) {
+        s3_run(&g.task, 1, NULL, t);
+        return;
+    }
+    /* Nothing is due: sleep until the next millisecond that is. */
+    if (wait > 50)
+        wait = 50;
+    s3_idle_until(g.clock.boundary + wait * g.per_ms);
+}
+
+static bool loading(void)
+{
+    os_forecast_t f;
+    return os_weather_read(&f) == OS_WEATHER_LOADING;
+}
+
+static bool until(bool (*busy)(void), bool want_busy, uint32_t limit)
+{
+    for (uint32_t start = now(); busy() == want_busy;) {
+        turn();
+        if (now() - start > limit)
+            return false;
+    }
+    return true;
+}
+
+static const os_place_t warsaw = {"Warsaw", 52229, 21012};
+
+/* No link carries services yet: Weather ends offline, nothing leaks. */
+static bool offline(void)
+{
+    uint32_t start = now();
+    if (!os_weather_request(&warsaw) || !until(loading, true, WAIT))
+        return fail("!svc-offline-stuck\n");
+    os_forecast_t f;
+    if (os_weather_read(&f) != OS_WEATHER_OFFLINE || f.first || svc_heap_used() || svc_wifi_holds())
+        return fail("!svc-offline\n");
+    line_t l = {0};
+    put(&l, "@svc-offline");
+    number(&l, now() - start);
+    say(&l);
+    return true;
+}
+
+static bool lease(void)
+{
+    if (!oeth_open(&g.eth))
+        return fail("!open-eth\n");
+    g.eth.link.up = true;
+    svc_net_test_route(ROUTER, RESOLVER);
+    if (!svc_net_attach(&g.eth.link, now()))
+        return fail("!svc-attach\n");
+    if (!until(svc_net_online, false, WAIT))
+        return fail("!svc-lease\n");
+    const dhcp_t *d = svc_net_lease();
+    line_t l = {0};
+    put(&l, "@svc-lease");
+    hex(&l, d->address);
+    hex(&l, d->mask);
+    hex(&l, d->router);
+    hex(&l, d->dns[0]);
+    hex(&l, g.eth.link.gateway);
+    say(&l);
+    return true;
+}
+
+static bool synced(void)
+{
+    if (!until(svc_net_clock_set, false, WAIT) || !g.known)
+        return fail("!svc-time\n");
+    line_t l = {0};
+    put(&l, "@svc-time");
+    number(&l, svc_utc());
+    say(&l);
+    return true;
+}
+
+static bool weather(void)
+{
+    svc_trust_test_ca(test_ca, sizeof test_ca);
+    uint32_t start = now();
+    if (!os_weather_request(&warsaw) || !until(loading, true, WAIT))
+        return fail("!svc-weather-stuck\n");
+    os_forecast_t f;
+    if (os_weather_read(&f) != OS_WEATHER_IDLE || !weather_changed())
+        return fail("!svc-weather\n");
+    line_t l = {0};
+    put(&l, "@svc-weather");
+    number(&l, now() - start);
+    number(&l, f.first);
+    for (unsigned i = 0; i < OS_WEATHER_HOURS; ++i) {
+        number(&l, f.hours[i].temperature);
+        number(&l, f.hours[i].rain);
+        number(&l, f.hours[i].code);
+    }
+    put(&l, " ");
+    put(&l, f.place.name);
+    say(&l);
+
+    /* The forecast went into the native store through the NVS adapter. */
+    os_forecast_t saved;
+    size_t n = s3_app_load("!weather", "forecast1", &saved, sizeof saved);
+    if (n != sizeof saved || memcmp(&saved, &f, sizeof f))
+        return fail("!svc-saved\n");
+    const s3_fiber_t *fiber = svc_task(0);
+    l = (line_t){0};
+    put(&l, "@svc-peak");
+    number(&l, s3_fiber_peak(fiber));
+    number(&l, fiber->size);
+    number(&l, svc_heap_used());
+    number(&l, svc_heap_failures());
+    say(&l);
+    return fiber->state == S3_FIBER_DONE && !svc_heap_used() && !svc_heap_failures() &&
+           !svc_wifi_holds();
+}
+
+void probe(void)
+{
+    s3_confirm_boot();
+    unsigned mhz = s3_clock_mhz(REG(0x600c0060), REG(0x600c0010));
+    if (!mhz)
+        return (void)fail("!clock\n");
+    g.per_ms = mhz * 1000;
+    uint32_t v;
+    __asm__ volatile ("rsr.ccount %0" : "=a"(v) :: "memory");
+    g.clock.boundary = v;
+    g.task.run = svc_net_run;
+    static const uint8_t seed[32] = "SumiOS QEMU service test seed";
+    svc_net_start(seed, set_time, now());
+    weather_start();
+    emit("@svc-start\n");
+    if (offline() && lease() && synced() && weather())
+        emit("@svc-done\n");
+}
