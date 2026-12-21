@@ -129,7 +129,7 @@ declares no output item, so report-protocol hosts will not write it
 until the map gains the five LED bits that the [USB descriptor](../usb/hid.c)
 already has. The Protocol Mode characteristic reads report protocol.
 Boot protocol writes are stored but change nothing: there are no boot
-reports. Computers, phones and tablets use report protocol; boot
+reports. Each connection starts in report protocol, not suspended. Computers, phones and tablets use report protocol; boot
 protocol is for BIOS-level hosts, which rarely have Bluetooth LE.
 
 The database hash follows Vol 3 Part G 7.3. Service Changed is indicated
@@ -240,14 +240,17 @@ The AES key schedule and encryption it shares with Wi-Fi in
 `make test` runs three suites under ASan and UBSan:
 
 * [test_ble_crypto.c](../tests/test_ble_crypto.c): RFC 4493 for AES-CMAC,
-  Core Vol 3 Part H Appendix D for c1, s1, f4, f5, f6, g2 and ah, and
-  the debug key pair of 2.3.5.6.1 through the P-256 adapter.
+  the c1 and s1 examples of Core Vol 3 Part H 2.2.3 and 2.2.4, Appendix
+  D for f4, f5, f6, g2 and ah, and the debug key pair of 2.3.5.6.1
+  through the P-256 adapter.
 * [test_ble_host.c](../tests/test_ble_host.c): snapshots of the host in
   ten states of Secure Connections and legacy pairing. Each state gets
   6,000 random or exact-size PDUs on every channel, cut into random
   fragments, and every prefix of the commands it expects. Then 60,000
   events, API calls, clock jumps and failing random and store calls in
-  random order, and 20,000 damaged stored records.
+  random order, 20,000 damaged stored records, and 30,000 runs of raw ACL
+  fragments with any header, any boundary flags, oversized fragments
+  and lengths near 0xFFFF.
 * [test_ble.py](../tests/test_ble.py) drives the host through
   [an HCI pipe](../tests/ble_bridge.c). A central written in Python from
   the specifications, with its own AES, CMAC and P-256, checks every
@@ -264,7 +267,7 @@ The AES key schedule and encryption it shares with Wi-Fi in
 
 Three more checks run separately:
 
-* `make test-s3-ble-mutants` breaks twelve security checks in a copy of
+* `make test-s3-ble-mutants` breaks fourteen security and bounds checks in a copy of
   the sources and expects a test to fail for each.
 * `make s3-ble` compiles every file for Xtensa with the native flags and
   `-Werror`.

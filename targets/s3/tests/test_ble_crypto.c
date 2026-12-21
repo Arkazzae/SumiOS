@@ -1,8 +1,9 @@
-/* Published vectors: RFC 4493 for AES-CMAC and Bluetooth Core
- * Specification Vol 3 Part H Appendix D for c1, s1, f4, f5, f6, g2 and
- * ah, plus the P-256 debug key pair of 2.3.5.6.1 through the test
- * adapter. Appendix D prints values most significant octet first; they
- * are reversed here into the order the functions take. */
+/* Published vectors: RFC 4493 for AES-CMAC, and for the Security
+ * Manager the sample data of Bluetooth Core Specification Vol 3 Part H:
+ * the c1 and s1 examples of 2.2.3 and 2.2.4, Appendix D for f4, f5, f6,
+ * g2 and ah, and the debug key pair of 2.3.5.6.1 through the P-256
+ * adapter. The specification prints values most significant octet
+ * first; they are reversed here into the order the functions take. */
 #include "test.h"
 #include "../ble/crypto.h"
 #include "../ble/p256.h"
@@ -84,7 +85,7 @@ static void cmac(void)
 
 static void legacy(void)
 {
-    /* D.1 to D.3 style values for c1 and s1 (Part H 2.2.3, 2.2.4). */
+    /* Part H 2.2.3 and 2.2.4. */
     uint8_t k[16] = {0}, r[16], preq[7], pres[7], ia[6], ra[6], out[16];
     le("5783d52156ad6f0e6388274ec6702ee0", r);
     le("07071000000101", preq);
@@ -103,13 +104,13 @@ static void legacy(void)
 static void secure(void)
 {
     uint8_t u[32], v[32], x[16], y[16], out[16];
-    /* D.2 f4. */
+    /* Appendix D: f4. */
     le("20b003d2f297be2c5e2c83a7e9f9a5b9eff49111acf4fddbcc0301480e359de6", u);
     le("55188b3d32f6bb9a900afcfbeed4e72a59cb9ac2f19d7cfb6b4fdd49f47fc5fd", v);
     le("d5cb8454d177733effffb2ec712baeab", x);
     ble_f4(u, v, x, 0, out);
     CHECK(same_le(out, "f2c916f107a9bd1cf1eda1bea974872d"));
-    /* D.3 f5. */
+    /* Appendix D: f5. */
     uint8_t w[32], n1[16], n2[16], a1[7], a2[7], mackey[16], ltk[16];
     le("ec0234a357c8ad05341010a60a397d9b99796b13b4f866f1868d34f373bfa698", w);
     le("d5cb8454d177733effffb2ec712baeab", n1);
@@ -119,16 +120,16 @@ static void secure(void)
     ble_f5(w, n1, n2, a1, a2, mackey, ltk);
     CHECK(same_le(mackey, "2965f176a1084a02fd3f6a20ce636e20"));
     CHECK(same_le(ltk, "69867911 69d7cd23 980522b5 94750a38"));
-    /* D.4 f6. */
+    /* Appendix D: f6. */
     uint8_t r[16], io[3];
     le("12a3343bb453bb5408da42d20c2d0fc8", r);
     le("010102", io);
     ble_f6(mackey, n1, n2, r, io, a1, a2, out);
     CHECK(same_le(out, "e3c473989cd0e8c5d26c0b09da958f61"));
-    /* D.5 g2. */
+    /* Appendix D: g2. */
     le("a6e8e7cc25a75f6e216583f7ff3dc4cf", y);
     CHECK_EQ(ble_g2(u, v, x, y), 0x2f9ed5ba);
-    /* D.7 ah. */
+    /* Appendix D: ah. */
     uint8_t irk[16], prand[3], hash[3];
     le("ec0234a357c8ad05341010a60a397d9b", irk);
     le("708194", prand);

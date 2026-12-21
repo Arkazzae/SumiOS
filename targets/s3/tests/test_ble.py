@@ -654,6 +654,9 @@ class Pairing(Base):
         # Protected before encryption: no key yet, so authentication.
         r = c.read(report_map)
         self.assertEqual((r[0], r[4]), (ERROR, 0x05))
+        keyboard = c.handles(0x2A4D)[0]
+        r = c.write(c.cccd_of(keyboard), b"\x01\x00")
+        self.assertEqual((r[0], r[4]), (ERROR, 0x05), "no subscription without a bond")
         self.assertEqual(c.read(c.handles(0x2A00)[0])[1:], b"Cardputer")
         self.assertEqual(c.read(c.handles(0x2A01)[0])[1:], b"\xc1\x03")
         self.assertEqual(c.read(c.handles(0x2A50)[0])[1:], bytes([2, 0, 0, 0, 0, 0, 1]))
@@ -723,6 +726,8 @@ class Pairing(Base):
         self.assertEqual(c.take_pdus(6), [b"\x0b\x0d"])
         r = c.read(report_map)
         self.assertEqual((r[0], r[4]), (ERROR, 0x0F), "a key exists, so encryption")
+        r = c.write(c.cccd_of(inputs[0]), b"\x00\x00")
+        self.assertEqual((r[0], r[4]), (ERROR, 0x0F))
         c.encrypt()
         self.online(c)
         self.assertEqual(c.take_pdus(4), [], "same database: no Service Changed")

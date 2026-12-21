@@ -228,11 +228,18 @@ static void restart_advertising(ble_host_t *host)
     advertise(host);
 }
 
+/* HCI does not allow the resolving list to change while advertising
+ * with resolution enabled (Vol 4 Part E 7.8.38), so advertising pauses. */
 static void resolving_list(ble_host_t *host)
 {
     const ble_controller_t *c = host->controller;
     if (!c->resolving_list_add || !c->resolving_list_clear)
         return;
+    bool advertising = host->advertising;
+    if (advertising) {
+        c->set_advertising_enable(c->context, false);
+        host->advertising = false;
+    }
     if (c->address_resolution)
         c->address_resolution(c->context, false);
     c->resolving_list_clear(c->context);
@@ -245,6 +252,8 @@ static void resolving_list(ble_host_t *host)
     }
     if (c->address_resolution && any)
         c->address_resolution(c->context, true);
+    if (advertising)
+        advertise(host);
 }
 
 void ble_disconnect(ble_host_t *host, uint8_t reason)
@@ -425,6 +434,11 @@ static void connected(ble_host_t *host, const ble_event_t *e)
     l->bond = (int8_t)bond;
     ble_smp_reset(host);
     ble_l2cap_reset(host);
+    /* HIDS 2.4: each connection starts in report protocol, not suspended,
+     * with no key held. */
+    host->protocol_mode = 1;
+    host->suspended = false;
+    memset(host->reports, 0, sizeof host->reports);
     ble_changed(host);
     if (!host->pairing && bond < 0) {
         /* Not paired and not pairing: sent away, like the release. */
@@ -732,10 +746,11 @@ uint32_t ble_poll(ble_host_t *host)
     ble_link_t *l = &host->link;
     if (l->up && !l->closing) {
         if (!l->online) {
-            if (now - l->since >= AUTHORIZE_MS && !ble_smp_busy(host))
-                ble_disconnect(host, 0x13);
-            else
+            if (now - l->since < AUTHORIZE_MS)
                 wait = sooner(wait, until(now, l->since + AUTHORIZE_MS));
+            else if (!ble_smp_busy(host))
+                ble_disconnect(host, 0x13);
+            /* Otherwise the pairing's own timeout ends it. */
         }
         if (l->indicating) {
             if (now - l->indicated >= INDICATION_MS)
