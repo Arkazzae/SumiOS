@@ -128,9 +128,15 @@ static bool hex(uint8_t out[32], const char *text, size_t n)
     return true;
 }
 
+/* Relative to the index, or https. The native string functions have no strstr. */
 static bool file_ok(const char *file)
 {
-    return *file && (!strstr(file, "://") || !strncmp(file, "https://", 8));
+    if (!strncmp(file, "https://", 8))
+        return file[8] != 0;
+    for (const char *p = file; *p; ++p)
+        if (p[0] == ':' && p[1] == '/' && p[2] == '/')
+            return false;
+    return *file != 0;
 }
 
 static int package_of(const char *id)
