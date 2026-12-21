@@ -2,7 +2,7 @@
 
 ## Look closely in the simulator
 
-`make sim APP=level` runs an app of this repository, `node tools/sim/sim.mjs ../my_app` any other. It builds again when you save a file, and the app keeps its saved values and its card.
+`make sim APP=level` runs an app of this repository, `node tools/sim/sim.mjs ../my-app` any other. It builds again when you save a file, and the app keeps its saved values and its card.
 
 | To see | Use |
 | --- | --- |

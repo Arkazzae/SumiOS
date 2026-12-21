@@ -8,9 +8,13 @@ What the simulator and the package builder say, why, and what to do. `…` stand
 
 The app has no table. Add `const os_app_t app_<id> = {…};` in one of its `.c` files.
 
-### `usage: node tools/sim/sim.mjs <folder of the app> [port]`
+### `There is no folder …`
 
-The folder does not exist, or its name does not fit. The simulator wants a small letter first, then small letters, digits and `_`. An `id` may have a `-`, so the folder of `my-app` is called `my_app`.
+The path is wrong. It counts from the folder you are in.
+
+### `… An id has 1 to 15 lower case letters, digits and -. …`
+
+The simulator takes the id from `app.json`, and from the name of the folder while there is no `app.json`. The message says which of the two to change.
 
 ### `there is no such font`
 
@@ -38,7 +42,17 @@ Give the [card](system.md#os_card_t) both a `title` and a `line`.
 
 An AddressSanitizer or UndefinedBehaviorSanitizer report names the file and the line of a mistake with memory. Fix it even if the app seems to work: on the device the same mistake damages the system. `SEGV on unknown address 0x000000000000` at the start means that a function in the table is `NULL`.
 
+### `app.json is not valid JSON: …`
+
+### `app.json has no "id"…`
+
+As in the [package builder](#the-package-builder-appjson-and-its-files).
+
 ## The package builder: what you wrote in C
+
+### `… is not on PATH. docs/first-app.md says how to get it, in step 6`
+
+The compiler for the device is missing, or this terminal does not know where it is. [Make the package](../first-app.md#6-make-the-package) says where to get it and what to type.
 
 ### `compiling … failed:`
 
@@ -54,9 +68,9 @@ The name before it is a global variable, or a `static` one inside a function whe
 
 If the name is that of the app's table, write `const os_app_t`.
 
-### `an app needs exactly one constants section and one code section`
+### `there is no const os_app_t …. The table is called app_ and the id, …`
 
-The builder did not find the table, so nothing was left to build. The table's name has to be `app_` and the `id` from `app.json`, with `_` for `-`.
+The table in the C file and the `id` in `app.json` do not match. With `my-app` in `app.json` the table is `app_my_app`. When the message says `only app_…`, that is the name it found.
 
 ### `… has a function outside the code`
 
@@ -75,6 +89,28 @@ The app's structure is too large. Look for the largest arrays, keep pictures and
 Code and constants take more than 256 KB together with the icon and the cover. Pictures are usually the reason: [`os_picture_t`](play.md#os_picture_t) shows a format with a quarter of the size.
 
 ## The package builder: app.json and its files
+
+### `there is no …. docs/reference/app-json.md shows what goes into it`
+
+The folder has no `app.json`, or the path you gave is wrong.
+
+### `app.json is not valid JSON in line …, column …: …`
+
+Look there and at the end of the line before. Usually a comma is missing between two keys, or there is one after the last.
+
+### `app.json has no "…". …`
+
+`id`, `name` and `version` are required.
+
+### `app.json has to be one object in { }`
+
+### `"names" in app.json has to be an object, such as {"pl": "Zegar"}`
+
+[app.json](app-json.md) has a whole one to copy.
+
+### `"…" in app.json has to be a text in quotes`
+
+Such as `"version": "1.0.0"`, not `1.0`.
 
 ### `the id has 1 to 15 lower case letters, digits and -`
 
@@ -96,6 +132,30 @@ Bytes, not letters: `ą` takes two.
 
 The fonts have the Latin letters of Europe. Emoji, Cyrillic and Chinese are not in them.
 
+### `the icon … is neither in the app's folder nor in brand/icons`
+
+`icon` is the name of a file, such as `icon.svg`.
+
+### `the icon … has … paths. Combine all shapes into one …`
+
+The builder reads one `<path d="…">`. Circles, rectangles and further paths have to become part of it.
+
+### `the icon … uses …. Its path can have only M, L, Q and Z, in capitals`
+
+Small letters are relative commands, and `C`, `S`, `A`, `H` and `V` are other kinds of lines. [Icon and cover](../guides/icon-and-cover.md#an-apps-icon) shows how to draw one without them.
+
+### `the icon … has fractions. Round the numbers of its path`
+
+### `the icon … leaves its square: … is not from 0 to 255`
+
+Scale the drawing to a square of 256 units.
+
+### `the icon … is empty. Its path has to draw something with L or Q`
+
+### `the icon … has a path that cannot be read: …`
+
+`M` and `L` need two numbers each and `Q` four, and a path starts with `M`.
+
 ### `the names and the icon take … bytes, the most is …`
 
 Simplify the icon. It needs a byte for each number in its path and one for each group of commands.
@@ -110,21 +170,4 @@ The message after it names the file in `text/`, the key and what to do. [Texts i
 
 ### `its Portal window: …`
 
-See [the Portal](../portal.md).
-
-### Python errors
-
-Some mistakes end in a Python traceback. The last line tells which:
-
-| Last line | Cause |
-| --- | --- |
-| `FileNotFoundError: … 'xtensa-esp32s3-elf-gcc'` | The compiler is not on `PATH`: [how to get it](../first-app.md#6-make-the-package) |
-| `FileNotFoundError: … app.json` | The folder has no `app.json`, or the path is wrong |
-| `KeyError: 'version'` | `app.json` lacks this key |
-| `json.decoder.JSONDecodeError: … line 4 column 3` | `app.json` is not valid JSON there. Look for a comma too many or too few |
-| `FileNotFoundError: … brand/icons/icon.svg` | The icon is neither in the app's folder nor in `brand/icons` |
-| `ValueError: invalid literal for int() …` | The icon's path has fractions, or commands other than `M`, `L`, `Q` and `Z` |
-| `AssertionError: coordinates are 0 to 255` | The icon is larger than its square of 256 units |
-| `IndexError: list index out of range` | The icon has no `<path d="…">` |
-
-An icon whose path is written only in small letters (`m`, `l`, `q`) builds without a message and comes out empty: the table then says 1 under `icon`.
+[Write a window](../portal.md#write-a-window) has the rules.

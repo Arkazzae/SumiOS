@@ -1,6 +1,6 @@
 # app.json
 
-Describes an app to the package builder and the store. It lies next to `app.c`. The simulator does not need it.
+Describes an app to the package builder and the store. It lies next to `app.c`. The simulator uses only the `id`, and the name of the folder while there is no `app.json`.
 
 ```json
 {
@@ -25,6 +25,6 @@ Describes an app to the package builder and the store. It lies next to `app.c`. 
 | `icon` | no | An SVG in the app's folder or in [`brand/icons`](../../brand/icons). The rules are in [Icon and cover](../guides/icon-and-cover.md) |
 | `group` | no | `none`, or `games` to put the app with the games |
 | `cover` | no | A PNG of 240 × 135 pixels for the Games screen, see [Icon and cover](../guides/icon-and-cover.md#a-games-cover) |
-| `portal` | no | The app's [window in the Portal](../portal.md) |
+| `portal` | no | The app's [window in the Portal](../portal.md#write-a-window) |
 
 The names and the icon together take less than 4 KB. A key the builder does not know is ignored, so check the spelling when one seems to have no effect.

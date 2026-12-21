@@ -407,7 +407,7 @@ class BuildErrors(unittest.TestCase):
                  ROOT / "tools/stage/stage.c", ROOT / "tools/stage/card.c",
                  ROOT / "tools/stage/play.c"]
         text = "\n".join(path.read_text(encoding="utf-8") for path in files)
-        text = re.sub(r'"\s*\n\s*f?"', "", text)
+        text = re.sub(r""""\s*\n\s*f?"|"\s*\n\s*'|'\s*\n\s*f?\"""", "", text)
         text += "\n" + "".join(f"{what} failed:" for what in re.findall(r'f?"([^"]+)"\)', text))
         for message in self.quoted():
             for part in message.split("…"):
@@ -421,8 +421,11 @@ class BuildErrors(unittest.TestCase):
             app = Path(folder) / "tally"
             shutil.copytree(FIRST, app)
             info = json.loads((app / "app.json").read_text())
-            change(app, info)
-            (app / "app.json").write_text(json.dumps(info))
+            raw = change(app, info)
+            if raw is None:
+                raw = json.dumps(info)
+            if raw:
+                (app / "app.json").write_text(raw)
             with contextlib.redirect_stderr(io.StringIO()):
                 with self.assertRaises(build.Refused) as refused:
                     build.build(app, Path(folder) / "out")
@@ -437,10 +440,40 @@ class BuildErrors(unittest.TestCase):
             return lambda app, info: info.update(keys)
         for change in (put(id="Tally!"), put(version="1.0.0-with-a-tail"), put(group="tools"),
                        put(names={"polish": "Licznik"}), put(name=""), put(names={"ja": "数"}),
-                       put(cover="none.png")):
+                       put(cover="none.png"), put(version=1), put(names=["pl"]), put(icon="no.svg"),
+                       lambda app, info: info.pop("version") and None,
+                       lambda app, info: (app / "app.json").unlink() or "",
+                       lambda app, info: '{\n  "id": "tally"\n  "name": "Tally"\n}',
+                       lambda app, info: "[]"):
             message = self.refusal(change)
             with self.subTest(message):
                 self.documented(message)
+
+    def test_refusals_of_icons(self):
+        def draw(*paths):
+            def change(app, info):
+                svg = "".join(f'<path d="{d}"/>' for d in paths)
+                (app / "icon.svg").write_text(f"<svg>{svg}</svg>")
+            return change
+        for change, says in ((draw(), "0 paths"), (draw("M1 1L2 2Z", "M1 1L2 2Z"), "2 paths"),
+                             (draw("m10 10l50 0l0 50z"), "uses l m z"),
+                             (draw("M10 10C1 2 3 4 5 6Z"), "uses C"), (draw("M10 10H50Z"), "uses H"),
+                             (draw("M10.5 10L50 10Z"), "fractions"), (draw("M10 10L256 10Z"), "256"),
+                             (draw("M10-5L50 10Z"), "-5"), (draw(""), "is empty"),
+                             (draw("M10 10Z"), "is empty"), (draw("M10 10L50Z"), "cannot be read"),
+                             (draw("L10 10Z"), "cannot be read")):
+            message = self.refusal(change)
+            with self.subTest(message):
+                self.assertIn(says, message)
+                self.documented(message)
+
+    def test_missing_compiler(self):
+        done = subprocess.run([sys.executable, str(ROOT / "tools/apps/build.py"), str(FIRST)],
+                              env={**os.environ, "PATH": "/usr/bin:/bin"}, stdout=subprocess.PIPE,
+                              stderr=subprocess.STDOUT, universal_newlines=True)
+        self.assertEqual(done.returncode, 1)
+        self.assertEqual(done.stdout.count("\n"), 1, done.stdout)
+        self.documented(done.stdout)
 
     def test_refusals_of_the_code(self):
         if not shutil.which("xtensa-esp32s3-elf-gcc"):
@@ -456,7 +489,7 @@ class BuildErrors(unittest.TestCase):
         table = "const os_app_t app_tally = {"
         for change in (swap("(void)now;\n    os_load", "(void)now;\n    malloc(3);\n    os_load"),
                        swap("#include <stdio.h>", "#include <stdio.h>\nint changes;"),
-                       swap("app_tally", "app_other"),
+                       swap("app_tally", "app_other"), swap("const os_app_t app_tally", "const os_app_t tally"),
                        swap(table + "SUMIOS_API", table + "3"),
                        swap("sizeof(tally_t), open", "64 * 1024, open"),
                        swap("snprintf(text", "int unused; snprintf(text"),

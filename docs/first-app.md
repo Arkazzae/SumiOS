@@ -79,7 +79,8 @@ If it does not start:
 
 - **`No file in … defines a const os_app_t`**: the last line of the listing is missing.
 - **`AddressSanitizer: SEGV on unknown address 0x000000000000`**: one of the four functions is `NULL`. All four are required, even when they do nothing.
-- **`usage: node tools/sim/sim.mjs <folder of the app>`**: the path is wrong, or the folder's name has something other than small letters, digits and `_`, or starts with a digit.
+- **`There is no folder …`**: the path is wrong.
+- **`An id has 1 to 15 lower case letters, digits and -`**: rename the folder.
 
 ## 2. Answer keys
 
@@ -238,8 +239,8 @@ tally           1.0.0     …      1     …         …    41      0      16   
 
 The package is `build/apps/tally.app`, less than 1 KB. If the build stops instead:
 
-- **`No such file or directory: 'xtensa-esp32s3-elf-gcc'`**: the compiler is not on `PATH` in this terminal.
-- **`KeyError: 'version'`**: `app.json` lacks that key.
+- **`xtensa-esp32s3-elf-gcc is not on PATH`**: type the `export` line again. It counts only for one terminal.
+- **`there is no const os_app_t app_…`**: the `id` in `app.json` and the name of the table do not match.
 - **`error: 'open' defined but not used`**: every warning is an error here. The simulator only prints them, so look at its terminal first.
 
 [Build errors](reference/build-errors.md) has the others.

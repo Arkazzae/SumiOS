@@ -24,6 +24,7 @@ import argparse
 import importlib.util
 import json
 import re
+import shutil
 import struct
 import subprocess
 import sys
@@ -83,9 +84,58 @@ def tool(path):
     return module
 
 
-def icon_bytes(path):
-    paths = re.findall(r' d="([^"]*)"', path.read_text())
-    return tool(ROOT / "tools" / "icons" / "pack.py").pack(paths[0])
+def about(folder):
+    """What app.json says, after checking what the rest of this file relies on."""
+    path = folder / "app.json"
+    if not path.is_file():
+        raise Refused(f"there is no {path}. docs/reference/app-json.md shows what goes into it")
+    try:
+        info = json.loads(path.read_text(encoding="utf-8"))
+    except json.JSONDecodeError as why:
+        raise Refused(f"app.json is not valid JSON in line {why.lineno}, column {why.colno}: "
+                      f"{why.msg}. Look for a comma or a quote too many or too few")
+    except UnicodeDecodeError:
+        raise Refused("app.json is not UTF-8. Save it with that encoding")
+    if not isinstance(info, dict):
+        raise Refused("app.json has to be one object in { }")
+    for key in ("id", "name", "version"):
+        if key not in info:
+            raise Refused(f'app.json has no "{key}". Add it, docs/reference/app-json.md says how')
+    names = info.get("names", {})
+    if not isinstance(names, dict):
+        raise Refused('"names" in app.json has to be an object, such as {"pl": "Zegar"}')
+    texts = {key: info[key] for key in ("id", "name", "version", "icon", "group", "cover")
+             if info.get(key) is not None}
+    for key, value in [*texts.items(), *names.items()]:
+        if not isinstance(value, str):
+            raise Refused(f'"{key}" in app.json has to be a text in quotes')
+    return info
+
+
+def icon_bytes(folder, name):
+    """The packed icon. The checks say in words what pack() would stop at, or let pass empty."""
+    path = next((p for p in (folder / name, ROOT / "brand" / "icons" / name) if p.is_file()), None)
+    if not path:
+        raise Refused(f"the icon {name} is neither in the app's folder nor in brand/icons")
+    paths = re.findall(r' d="([^"]*)"', path.read_text(encoding="utf-8", errors="replace"))
+    if len(paths) != 1:
+        raise Refused(f"the icon {name} has {len(paths)} paths. Combine all shapes into one "
+                      '<path d="…">')
+    other = sorted(set(re.findall(r"[A-Za-z]", paths[0])) - set("MLQZ"))
+    if other:
+        raise Refused(f"the icon {name} uses {' '.join(other)}. Its path can have only M, L, Q "
+                      "and Z, in capitals")
+    if "." in paths[0]:
+        raise Refused(f"the icon {name} has fractions. Round the numbers of its path")
+    outside = [n for n in re.findall(r"-?\d+", paths[0]) if not 0 <= int(n) <= 255]
+    if outside:
+        raise Refused(f"the icon {name} leaves its square: {outside[0]} is not from 0 to 255")
+    if not re.search(r"[LQ]", paths[0]):
+        raise Refused(f"the icon {name} is empty. Its path has to draw something with L or Q")
+    try:
+        return tool(ROOT / "tools" / "icons" / "pack.py").pack(paths[0])
+    except (AssertionError, ValueError) as why:
+        raise Refused(f"the icon {name} has a path that cannot be read: {why}")
 
 
 def names_bytes(info):
@@ -149,6 +199,18 @@ def changing(objects):
                       "changes in its memory and has no global variables except constants")
 
 
+def has_table(table, ident, objects):
+    """Without the table the link leaves everything out and complains about empty sections."""
+    defined = {s.name for path in objects for s in read_elf(path, xtensa_elf.OBJECT).symbols()
+               if s.section != xtensa_elf.UNDEFINED}
+    if table in defined:
+        return
+    others = sorted(name for name in defined if re.fullmatch(r"app_\w+", name))
+    found = f", only {others[0]}" if others else ""
+    raise Refused(f"there is no const os_app_t {table}{found}. The table is called app_ and the "
+                  f"id, which is {ident} in app.json")
+
+
 def disassembly(elf_path, start):
     """(address, mnemonic, operands) of every instruction, which follow the literals."""
     text = run([OBJDUMP, "-d", "--no-show-raw-insn", "-j", ".text", f"--start-address={start:#x}",
@@ -187,7 +249,7 @@ def check_code(symbols, code, image):
 
 def build(folder, out):
     folder = Path(folder).resolve()
-    info = json.loads((folder / "app.json").read_text())
+    info = about(folder)
     ident, name, version = info["id"], info["name"], info["version"]
     if not re.fullmatch(r"[a-z0-9-]{1,15}", ident):
         raise Refused("the id has 1 to 15 lower case letters, digits and -")
@@ -199,8 +261,7 @@ def build(folder, out):
     names = names_bytes(info)
     icon = b""
     if info.get("icon"):
-        own = folder / info["icon"]
-        icon = icon_bytes(own if own.exists() else ROOT / "brand" / "icons" / info["icon"])
+        icon = icon_bytes(folder, info["icon"])
     cover = (HEADER.size + len(names) + len(icon) + 3) & ~3
     if cover > HEAD:
         raise Refused(f"the names and the icon take {cover - HEADER.size} bytes, the most is "
@@ -231,6 +292,7 @@ def build(folder, out):
     changing(objects[:-2])
 
     table = "app_" + ident.replace("-", "_")
+    has_table(table, ident, objects[:-2])
     rom = tool(Path(__file__).with_name("rom.py"))
     elf_path = work / f"{ident}.elf"
     run([CC, "-nostdlib", "-nostartfiles", *map(str, objects), "-o", str(elf_path),
@@ -253,8 +315,6 @@ def build(folder, out):
             or const.flags & 4 or not text.flags & 4 or code_end > PAGES_MAX * PAGE):
         raise Refused("the linked sections do not follow the app layout")
     symbols = {s.name: s.value for s in elf.symbols() if s.section != xtensa_elf.UNDEFINED}
-    if table not in symbols:
-        raise Refused(f"there is no `const os_app_t {table}`")
     app = symbols[table]
     first = symbols.get("instructions", 0)
     if not text.address <= first < CODE + code_end:
@@ -323,6 +383,8 @@ def main():
     parser.add_argument("--out", type=Path, default=OUT)
     parser.add_argument("--flash", metavar="PORT")
     args = parser.parse_args()
+    if not shutil.which(CC):
+        sys.exit(f"{CC} is not on PATH. docs/first-app.md says how to get it, in step 6")
     folders = args.folders or sorted(p.parent for p in (ROOT / "apps").glob("*/app.json"))
     args.out.mkdir(parents=True, exist_ok=True)
 

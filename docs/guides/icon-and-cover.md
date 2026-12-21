@@ -4,10 +4,10 @@
 
 The launcher draws the icon on a tile in one colour: black on white when the app is chosen, grey otherwise. Set it in [`app.json`](../reference/app-json.md) with `"icon": "icon.svg"`. Without one the tile is empty.
 
-The builder reads the first `<path d="…">` of the SVG and nothing else: no `fill`, no `transform`, no second path. The path has to follow four rules:
+The builder reads the first `<path d="…">` of the SVG and nothing else: no `fill` and no `transform`. It refuses a second path. The path has to follow four rules:
 
 - A square of 256 units. Every coordinate is a whole number from 0 to 255.
-- Only `M`, `L`, `Q` and `Z`, in capitals. Any other letter ends in a Python error. A path written only in small letters gives an empty icon **without a message**.
+- Only `M`, `L`, `Q` and `Z`, in capitals. The builder refuses any other letter.
 - Solid shapes, no strokes. A line is a thin rectangle.
 - A hole runs the other way round than the shape it is in.
 
