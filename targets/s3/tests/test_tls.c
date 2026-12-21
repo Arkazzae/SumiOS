@@ -391,7 +391,8 @@ static bool forged(const forgery_t *f)
     size_t n = 0, size = 0;
     body[0] = f->extensions_size >> 8;
     body[1] = f->extensions_size;
-    memcpy(body + 2, f->extensions, f->extensions_size);
+    if (f->extensions_size)
+        memcpy(body + 2, f->extensions, f->extensions_size);
     n += append(changed + n, 8, body, 2 + f->extensions_size);
 
     body[0] = f->context;

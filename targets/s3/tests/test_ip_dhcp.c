@@ -142,7 +142,8 @@ static unsigned build(uint8_t *m, const reply_t *r)
         *o++ = 1, *o++ = 4, wire_put32(o, MASK), o += 4;
     if (!r->no_lease)
         *o++ = 51, *o++ = 4, wire_put32(o, r->lease ? r->lease : 3600), o += 4;
-    memcpy(o, r->extra, r->extra_size);
+    if (r->extra_size)
+        memcpy(o, r->extra, r->extra_size);
     o += r->extra_size;
     *o++ = 255;
     return 300;
