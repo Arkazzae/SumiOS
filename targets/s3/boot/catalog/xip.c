@@ -15,6 +15,7 @@
 #include "sumios/connect.h"
 #include "sumios/weather.h"
 #include "sumios/chat.h"
+#include "sumios/vpn.h"
 #include "gfx/color.h"
 #include "gfx/shape.h"
 #include "gfx/path.h"
@@ -32,6 +33,13 @@ enum { PAGE = (OS_APP_DATA & 0x1ffffff) / OS_APP_PAGE };
 _Static_assert(OS_APP_PAGE == 65536 && OS_APP_DATA == 0x3c000000 + PAGE * OS_APP_PAGE &&
                OS_APP_CODE == 0x42000000 + PAGE * OS_APP_PAGE, "S3 shared MMU window");
 _Static_assert(sizeof(os_app_t) == 24, "Xtensa package ABI");
+
+/* Every export has its slot, so an app from the card finds any of them. */
+#define EXPORT(name) +1
+_Static_assert(S3_SERVICE_SLOTS == 0
+#include "exports.h"
+               , "a service for every export of the SDK");
+#undef EXPORT
 
 _Static_assert(sizeof targets / sizeof *targets == S3_APP_COUNT &&
                sizeof images / sizeof *images == S3_APP_COUNT, "native package list");

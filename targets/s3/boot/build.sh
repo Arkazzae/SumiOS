@@ -106,7 +106,12 @@ if [ "$#" -eq 1 ]; then
     # seed would also draw from at boot.
     board_boot "$dir/vault" --apps --virtual-files boot/input.c boot/vault_session.c \
         -DS3_VAULT_SESSION -DS3_I2S_TEST -DS3_ADC_TEST -Wl,--wrap=vault_random
-    board_objects="$out/services/objects"
+    # The hid session's USB model leaves no room for the VPN or the album
+    # picture, which it does not use: there those calls refuse
+    # (boot/catalog/absent.c).
+    grep -v -e '-vpn\.c\.o$' -e '-wg\.c\.o$' -e '-blake2s\.c\.o$' -e '-wg_profile\.c\.o$' \
+        -e '-wg_transport\.c\.o$' -e '-openvpn\.c\.o$' -e '-album_fetch\.c\.o$' "$out/services/objects" > "$out/services/hid-objects"
+    board_objects="$out/services/hid-objects"
     board_boot "$dir/hid" --apps --virtual-usb boot/hid_session.c \
         -DS3_I2S_TEST -DS3_ADC_TEST -Wl,--wrap=s3_bus_read,--wrap=direct_run
     board_objects=
@@ -118,14 +123,16 @@ if [ "$#" -eq 1 ]; then
     # Apps on an emulated card through the board's library, gate and flash.
     cards=../../tests/device/card_apps
     mkdir -p "$out/card_apps"
-    "$python" -B "$cards/fixture.py" "$out/multipage/apps" "$out/cardputer/with-apps/apps.bin" \
-        "$out/card_apps"
+    "$python" -B ../../tools/apps/build.py "$cards/probe" --out "$out/card_apps/apps"
+    "$python" -B "$cards/fixture.py" "$out/multipage/apps" "$out/card_apps/apps" \
+        "$out/cardputer/with-apps/apps.bin" "$out/card_apps"
     program "$out/card_apps/primary" --cold -I"$out/card_apps" -I"$cards" -I../../tests/device/multipage \
         -include "$out/card_apps/key.h" -DS3_BOOT_APPS -T boot/rom.ld -I../../sdk \
         -I../../components/system/src -I../../components/update/include $files \
         "$cards/native.c" "$cards/card.c" tests/card_model.c card/apps.c boot/catalog/gate.c \
         ../../components/system/src/library.c ../../components/system/src/catalog.c boot/catalog/map.c \
-        boot/loader/sha256.c update/official.c update/verify.c update/auth.c update/p256.c flash.c \
+        boot/loader/sha256.c boot/catalog/absent.c update/official.c update/verify.c update/auth.c \
+        update/p256.c flash.c \
         ../../components/update/src/update.c ../../components/update/src/json.c memory.c app_string.c
     cp "$out/rescue/rescue.bin" "$out/card_apps/rescue.bin"
     sh boot/loader/build.sh "$out/card_apps/primary.bin" "$out/card_apps/rescue.bin" "$out/card_apps"

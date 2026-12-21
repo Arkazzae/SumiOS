@@ -1,4 +1,4 @@
-"""Pin launchable packages and the union of their imported ABI slots."""
+"""Pin launchable packages and give every export of the SDK its slot."""
 import hashlib
 import json
 import re
@@ -50,9 +50,15 @@ def bind(folder):
         imports.update(stubs)
         print(f"    [S3_APP_{name.upper()}] = {image},")
     print("};")
-    print(f"static const os_table_t services = {{.count = {max(imports) + 1}, .functions = {{")
-    for slot, name in sorted(imports.items()):
-        if name in ("snprintf", "strtod", "strtol", "strtoul"):
+    # Every export, not only the pinned apps' imports: an app from the card
+    # may call any of them. Those the board has no service for yet refuse
+    # (absent.c).
+    if any(EXPORTS[slot] != name for slot, name in imports.items()):
+        raise ValueError("Pinned imports do not match sdk/exports.h")
+    print(f"#define S3_SERVICE_SLOTS {len(EXPORTS)}")
+    print(f"static const os_table_t services = {{.count = {len(EXPORTS)}, .functions = {{")
+    for slot, name in enumerate(EXPORTS):
+        if name in ("snprintf", "vsnprintf", "strtod", "strtol", "strtoul"):
             name = f"s3_{name}"
         print(f"    [{slot}] = (void (*)(void)){name},")
     print("}};")

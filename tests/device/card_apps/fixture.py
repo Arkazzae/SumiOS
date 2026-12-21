@@ -1,13 +1,14 @@
 """Apps on the card for the native library test in the emulator.
 
-    python fixture.py <multipage apps> <board apps.bin> <folder>
+    python fixture.py <multipage apps> <probe apps> <board apps.bin> <folder>
 
 From the multi-page test's packages, a four-page `wide` and a one-page
-`narrow`, makes in <folder>:
+`narrow`, and `probe`, which imports services no pinned app uses, makes
+in <folder>:
 
 - foreign.app and mismatch.app, copies of narrow under other ids;
-- a list of official apps signed by a key made here, which names wide and
-  narrow, names mismatch's id for other bytes and mismatch's bytes under
+- a list of official apps signed by a key made here, which names wide,
+  narrow and probe, names mismatch's id for other bytes and mismatch's bytes under
   another id, and leaves foreign out; key.h for the build to trust the key;
 - card.img, the start of a FAT16 card with these files in /apps, for the
   card model (card.c), which reads the rest of the card as zeros;
@@ -32,7 +33,7 @@ from vectors import make_key, sign  # noqa: E402
 
 PAGE = 65536
 LIBRARY_PAGES = 17  # Below the 28 pinned pages of the 45-page partition.
-FREE = 5            # Pages the fillers leave free below the shelf.
+FREE = 6            # Pages the fillers leave free below the shelf.
 
 
 def renamed(raw, ident):
@@ -119,10 +120,12 @@ def card(files):
 
 
 def main():
-    apps, board, out = Path(sys.argv[1]), Path(sys.argv[2]), Path(sys.argv[3])
+    apps, probes = Path(sys.argv[1]), Path(sys.argv[2])
+    board, out = Path(sys.argv[3]), Path(sys.argv[4])
     out.mkdir(parents=True, exist_ok=True)
     wide = (apps / "wide.app").read_bytes()
     narrow = (apps / "narrow.app").read_bytes()
+    probe = (probes / "probe.app").read_bytes()
     if -(-len(wide) // PAGE) != 4 or -(-len(narrow) // PAGE) != 1:
         raise ValueError("Expected the four-page wide and the one-page narrow package")
     foreign = renamed(narrow, "foreign")
@@ -132,24 +135,24 @@ def main():
     key = out / "key.pem"
     point = make_key(key)
     slot = len(source_keys())
-    listed = render([entry("wide", wide), entry("narrow", narrow), entry("mismatch", decoy),
-                     entry("renamed", mismatch)], 9)
+    listed = render([entry("wide", wide), entry("narrow", narrow), entry("probe", probe),
+                     entry("mismatch", decoy), entry("renamed", mismatch)], 9)
     signature = sign(key, listed, slot)
     key.unlink()
     (out / "key.h").write_text("#define SUMIOS_TEST_KEY " + ",".join(map(str, point)) + "\n")
 
     image = card([
         ("narrow.app", narrow), ("wide.app", wide), ("foreign.app", foreign),
-        ("mismatch.app", mismatch), ("sumios-apps.list", listed),
+        ("mismatch.app", mismatch), ("probe.app", probe), ("sumios-apps.list", listed),
         ("sumios-apps.list.sig", signature),
     ])
     (out / "card.img").write_bytes(image)
 
-    # Fillers: wide twice and narrow three times under their own ids, in
-    # flash only, so that five pages stay free below the shelf.
+    # Fillers: wide twice and narrow twice under their own ids, in flash
+    # only, so that six pages stay free below the shelf.
     part = bytearray(board.read_bytes())
     fillers = [renamed(wide, "filler-a"), renamed(wide, "filler-b")] + [
-        renamed(narrow, f"filler-{c}") for c in "cde"]
+        renamed(narrow, f"filler-{c}") for c in "cd"]
     library = bytearray(b"\xff" * (LIBRARY_PAGES * PAGE))
     at = 0
     for blob in fillers:

@@ -321,14 +321,16 @@ def official(qemu, directory):
 
 def card_apps(qemu, directory):
     """Apps on the card: copied, refused, run, evicted and run again without
-    the card. Only the library's pages and the official list change."""
+    the card, one with services no pinned app imports. Only the library's
+    pages and the official list change."""
     with tempfile.TemporaryDirectory(prefix="sumi-flash-") as work:
         disk = Path(work) / "card-apps.raw"
         shutil.copyfile(directory / "card-apps.raw", disk)
         before = disk.read_bytes()
         boot(qemu, disk.parent, disk.name, ["S3:primary", "@apps-start", "@apps-look",
-                                            "@apps-foreign", "@apps-mismatch", "@apps-wide",
-                                            "@apps-evict", "@apps-without-card", "@apps-done"],
+                                            "@apps-foreign", "@apps-mismatch", "@apps-probe",
+                                            "@apps-wide", "@apps-evict", "@apps-without-card",
+                                            "@apps-done"],
              persist=True)
         after = disk.read_bytes()
     sys.path.insert(0, str(ROOT / "tools"))

@@ -98,12 +98,19 @@ lists only the built-in apps.
   again. The cache's lines go with the ROM's `Cache_Invalidate_Addr`.
   Only the emulator has run this.
 - Apps from the card share four notice slots, by package id.
+- An app from the card may import any function of
+  [exports.h](../../../sdk/exports.h), so the board's table has a slot
+  for each. The VPN and the album picture come from the service layer.
+  An image built without them, like the hid test session, gets calls that
+  refuse as the release does with the service off
+  ([absent.c](../boot/catalog/absent.c)).
 
 The [host test](../tests/test_apps.c) runs the flash callbacks on the NOR
 model, the gate and opening, eviction and a restart without the card.
 [The QEMU test](../../../tests/device/card_apps/native.c) does the same on
 an emulated FAT16 card and checks that only the library's pages and the
-official list change in flash.
+official list change in flash. It also opens an app that imports the VPN
+calls and the album picture, which no pinned app uses.
 
 ## Files in apps
 

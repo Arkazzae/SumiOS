@@ -1,0 +1,7 @@
+{
+  "id": "probe",
+  "name": "Probe",
+  "version": "1.0.0",
+  "summary": "Imports services that no pinned app uses",
+  "icon": "files.svg"
+}

@@ -1,8 +1,10 @@
 /* Apps on the card through the board's library, flash and gate, on an
- * emulated card (card.c) and flash prepared by fixture.py: five apps that
- * are only in flash, five pages free, and on the card wide (four pages)
- * and narrow (one page) on a signed list, foreign off it, and mismatch,
- * whose bytes the list names under another id. Only for emulator disks. */
+ * emulated card (card.c) and flash prepared by fixture.py: four apps that
+ * are only in flash, six pages free, and on the card wide (four pages),
+ * narrow (one page) and probe on a signed list, foreign off it, and
+ * mismatch, whose bytes the list names under another id. Probe imports
+ * services no pinned app uses; the board refuses them in absent.c. Only
+ * for emulator disks. */
 #include "card/apps.h"
 #include "card/files.h"
 #include "update/official.h"
@@ -14,9 +16,45 @@
 #include "card.h"
 #include "fixture.h"
 #include "table.h"
+#include "probe.h"
+#include "sumios/play.h"
+#include "sumios/vpn.h"
 #include <string.h>
 
-enum { PAGE = (OS_APP_DATA & 0x1ffffff) / OS_APP_PAGE, TABLE = 200 };
+/* The table of services by the slots of exports.h, as the board's. Only
+ * what probe imports is there; any other call stops the test. */
+#define EXPORT(name) SLOT_##name,
+enum {
+#include "exports.h"
+    TABLE
+};
+#undef EXPORT
+enum { PAGE = (OS_APP_DATA & 0x1ffffff) / OS_APP_PAGE };
+static struct {
+    uint32_t count;
+    void (*functions[TABLE])(void);
+} services;
+
+static void unexpected(void)
+{
+    emit("!apps-service\n");
+    for (;;) {
+    }
+}
+
+static void services_start(void)
+{
+    services.count = TABLE;
+    for (unsigned i = 0; i < TABLE; ++i)
+        services.functions[i] = unexpected;
+    services.functions[SLOT_os_vpn_status] = (void (*)(void))os_vpn_status;
+    services.functions[SLOT_os_vpn_mode] = (void (*)(void))os_vpn_mode;
+    services.functions[SLOT_os_vpn_connect] = (void (*)(void))os_vpn_connect;
+    services.functions[SLOT_os_vpn_start] = (void (*)(void))os_vpn_start;
+    services.functions[SLOT_os_vpn_disconnect] = (void (*)(void))os_vpn_disconnect;
+    services.functions[SLOT_os_vpn_forget] = (void (*)(void))os_vpn_forget;
+    services.functions[SLOT_os_play_album] = (void (*)(void))os_play_album;
+}
 
 static unsigned writes; /* Also gives the image a BSS for start.S. */
 static _Alignas(16) uint8_t state[S3_APPS_STATE], work[S3_APPS_WORK];
@@ -52,7 +90,10 @@ bool os_time(os_time_t *out)
 
 static const os_app_t *map(const image_t *pin, uint32_t address)
 {
-    return s3_map_package(pin, address, TABLE, window);
+    const os_app_t *app = s3_map_package(pin, address, TABLE, window);
+    if (app)
+        *(const void *volatile *)OS_TABLE_AT = &services;
+    return app;
 }
 
 static void offer(void *bytes, size_t size)
@@ -120,10 +161,24 @@ static s3_apps_open_t opened(const char *id, uint32_t words)
     return ok ? S3_APPS_READY : S3_APPS_GONE;
 }
 
+/* Opens probe, which calls each service it imports in open(). */
+static bool probed(void)
+{
+    const os_app_t *app = NULL;
+    int k = find("probe");
+    if (k < 0 || s3_apps_open(k, work, &app) != S3_APPS_READY)
+        return false;
+    probe_t p = {0};
+    app->open(&p, 0);
+    app->close(&p);
+    return p.opened == PROBE_OPENED && p.state == OS_VPN_UNAVAILABLE &&
+           p.mode == OS_VPN_TAILSCALE && !p.accepted;
+}
+
 static unsigned fillers(void)
 {
     unsigned n = 0;
-    for (char c = 'a'; c <= 'e'; ++c)
+    for (char c = 'a'; c < 'a' + FILLERS; ++c)
         n += installed((char[]){'f', 'i', 'l', 'l', 'e', 'r', '-', c, 0});
     return n;
 }
@@ -131,6 +186,7 @@ static unsigned fillers(void)
 void probe(void)
 {
     emit("@apps-start\n");
+    services_start();
     s3_ticks_us = s3_clock_mhz(*(volatile uint32_t *)0x600c0060, *(volatile uint32_t *)0x600c0010);
     card_map();
     map_flash_pages(S3_LIBRARY_ENTRY, S3_APPS, S3_LIBRARY_PAGES);
@@ -140,7 +196,7 @@ void probe(void)
         return;
     }
     /* The card's list is stored, then /apps is read onto the shelf. */
-    if (!s3_apps_look(work, true) || s3_apps_count() != FILLERS + 4 ||
+    if (!s3_apps_look(work, true) || s3_apps_count() != FILLERS + 5 ||
         !s3_official_named("wide", WIDE_SIZE) || installed("wide") || installed("foreign")) {
         emit("!apps-look\n");
         return;
@@ -161,6 +217,12 @@ void probe(void)
         return;
     }
     emit("@apps-mismatch\n");
+    /* Its imports are on no pinned app's list. */
+    if (!probed() || !installed("probe")) {
+        emit("!apps-probe\n");
+        return;
+    }
+    emit("@apps-probe\n");
     /* Four pages fit in the four still free. */
     if (opened("wide", WIDE_WORDS) != S3_APPS_READY || !installed("wide") ||
         fillers() != FILLERS) {
@@ -176,14 +238,14 @@ void probe(void)
         return;
     }
     emit("@apps-evict\n");
-    /* Without the card, from the memory made again: both run from flash
-     * with no writes, and foreign still refuses. */
+    /* Without the card, from the memory made again: the three run from
+     * flash with no writes, and foreign still refuses. */
     model.disconnected = true;
     ++lent;
     memset(state, 0xa5, sizeof state);
     before = writes;
     if (opened("wide", WIDE_WORDS) != S3_APPS_READY ||
-        opened("narrow", NARROW_WORDS) != S3_APPS_READY ||
+        opened("narrow", NARROW_WORDS) != S3_APPS_READY || !probed() ||
         opened("foreign", NARROW_WORDS) != S3_APPS_FOREIGN || writes != before) {
         emit("!apps-without-card\n");
         return;
