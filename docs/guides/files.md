@@ -86,7 +86,7 @@ While `a->folder` is set, return `now` from `draw`. The files come in no order: 
 
 ## Try it
 
-In the simulator the card is the folder `build/sim/<app>/card`. Files you drop on the page land there. Tick **No card** and **Card full** and watch what your app says.
+In the simulator the card is the folder `build/sim/<app>/card`. Files you drop on the page land there. The device ignores the case of letters in names, but this folder does not: `/Tally` and `/tally` are two folders here. Tick **No card** and **Card full** and watch what your app says.
 
 Give your app a folder of its own, such as `/tally`, and use plain formats. The user can then open the files on a computer.
 

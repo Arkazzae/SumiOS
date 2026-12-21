@@ -129,4 +129,4 @@ Put `.app` files in the folder `apps` at the root of the microSD card. The launc
 **An app has full access to the device.** It runs as native code, and SumiOS does not fence apps in yet, so it can read saved Wi-Fi passwords and everything on the card. Copy only packages from people you trust.
 
 - The store offers only apps of the official source. The checksum proves that the file is the one the source published. It does not prove that the app is safe.
-- The release system starts any valid package from the card. The native build starts only those on the [list of official apps](versioning.md#the-list-of-official-apps).
+- The release system starts any valid package from the card that was built for interface 1 to 4. The native build starts only those for interface 4 on the [list of official apps](versioning.md#the-list-of-official-apps).

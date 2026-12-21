@@ -71,4 +71,4 @@ The space for all saved values depends on the build: a share of the settings par
 
 | Constant | Value | |
 | --- | --- | --- |
-| `SUMIOS_API` | 4 | The interface this SDK builds for. [Versions](../versioning.md#app-interface) says what each one added |
+| `SUMIOS_API` | 4 | The interface this SDK builds for. The release system runs apps for 1 to 4, the native build only for 4. [Versions](../versioning.md#app-interface) says what each one added |
