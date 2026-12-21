@@ -162,7 +162,9 @@ char *strsep(char **cursor, const char *set)
 }
 
 /* The C locale's classes as newlib's <ctype.h> macros read them: entry 0
- * is EOF, entry c + 1 is the byte c. Bytes above 127 are in no class. */
+ * is EOF, entry c + 1 is the byte c. Bytes above 127 are in no class. The
+ * desktop build on another C library has its own. */
+#ifdef __NEWLIB__
 #define CLASS(from, to, bits) [(from) + 1 ... (to) + 1] = (bits)
 const char _ctype_[1 + 256] = {
     CLASS(0, '\t' - 1, _C), CLASS('\t', '\r', _C | _S), CLASS('\r' + 1, 31, _C),
@@ -171,4 +173,5 @@ const char _ctype_[1 + 256] = {
     CLASS('a', 'f', _L | _X), CLASS('g', 'z', _L), CLASS('{', '~', _P), CLASS(127, 127, _C),
 };
 #undef CLASS
+#endif
 #endif
