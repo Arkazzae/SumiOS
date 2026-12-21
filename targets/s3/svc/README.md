@@ -1291,6 +1291,34 @@ Tests:
   replayed, behind the window or truncated, the cookie reply and mac2,
   and the timers. No public Noise_IKpsk2 vector for this suite was
   found, so the handshake is checked against that independent peer.
+* [`wg_interop.py`](../tests/wg_interop.py) (`make test-s3-wg-interop`)
+  runs the unchanged engine, behind one UDP socket in
+  [`wg_try.c`](../tests/wg_try.c), against a WireGuard we did not write.
+  The peer is the Linux kernel's, in a network namespace of its own. That
+  needs root, `wg` and Python 3.12, and the test skips without them; on
+  GitHub it runs in the `wireguard` job of `tests.yml`, where a missing
+  part is a failure. `--peer COMMAND` takes a peer in user space instead.
+  Fresh keys every run, and these cases:
+  * either side starts, with and without a pre-shared key; ping and UDP
+    echo both ways with 0, 1, 15, 16, 17 and 1,392 bytes;
+  * a wrong key on either side and a wrong pre-shared key: no session
+    and no data, whoever starts;
+  * data sent twice arrives once; truncated and damaged data is dropped,
+    both ways, and the session goes on;
+  * our UDP port changes and the peer follows;
+  * each handshake message and the first data message lost once, in both
+    roles;
+  * a cookie reply from a peer under load, and the mac2 made from it:
+    only with `--peer`, or with `--load` against the kernel. Whether a
+    flood fills the kernel's queue every time is not shown yet, so GitHub
+    runs without it;
+  * a session of each role kept busy past 120 s: a new handshake and no
+    echo lost. `--quick` leaves this one out.
+
+  It does not cover the Xtensa build, [`vpn.c`](vpn.c) (the profile, the
+  routes, the status) or the [IP stack](../ip/README.md): `wg_try` has its
+  own few lines of IPv4 and runs on the host. Nor does it cover a real
+  network between the two sides, or a session that ages past 180 s.
 * [`test_ip_core.c`](../tests/test_ip_core.c) checks the tunnel link,
   [`test_files.c`](../tests/test_files.c) the profile reader.
 * The [QEMU test](../../../tests/device/svc_qemu/run.py) brings the

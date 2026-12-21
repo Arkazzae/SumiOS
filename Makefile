@@ -68,7 +68,7 @@ TESTS   += $(BUILD)/test_vpn_sdk $(BUILD)/test_vpn_wg $(BUILD)/test_vpn_openvpn
 HEADERS := $(wildcard components/*/include/*/*.h components/*/src/*.h tests/*.h tools/*/*.h \
            sdk/*.h sdk/include/*.h sdk/include/*/*.h)
 
-.PHONY: test clean test-s3-host test-s3-ota test-s3-interop test-s3-ssh-interop test-s3-wifi test-s3-wifi-mutants test-s3-ble test-s3-ble-mutants s3-ble test-s3-isolated test-s3-vectors
+.PHONY: test clean test-s3-host test-s3-ota test-s3-interop test-s3-ssh-interop test-s3-wg-interop test-s3-wifi test-s3-wifi-mutants test-s3-ble test-s3-ble-mutants s3-ble test-s3-isolated test-s3-vectors
 test: $(TESTS) test-s3-host test-s3-interop test-s3-wifi test-s3-ble test-s3-vectors
 	@fail=0; for t in $(TESTS); do \
 	  if $$t; then echo "ok    $$(basename $$t)"; else echo "FAIL  $$(basename $$t)"; fail=1; fi; \
@@ -220,6 +220,16 @@ $(BUILD)/test_s3_wg: targets/s3/tests/test_wg.c targets/s3/tests/wg_peer.c $(S3_
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) $(SAN) $(OPENSSL_FLAGS) -o $@ $< targets/s3/tests/wg_peer.c $(S3_WG) -lcrypto
 
+# The same engine against a real peer: the Linux kernel's, in a network
+# namespace of its own, which needs root. Skips without it. WG_INTEROP
+# takes the script's options, such as --quick or --peer COMMAND.
+$(BUILD)/wg_try: targets/s3/tests/wg_try.c $(S3_WG) $(wildcard targets/s3/wg/*.h) targets/s3/tls/crypto.h $(S3_CRYPTO_HEADERS)
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) $(SAN) -o $@ $< $(S3_WG)
+
+test-s3-wg-interop: $(BUILD)/wg_try targets/s3/tests/wg_interop.py
+	$(PYTHON) -BS targets/s3/tests/wg_interop.py $(WG_INTEROP) $(BUILD)/wg_try
+
 # The VPN files the native build takes from components/: the os_vpn_* calls,
 # the WireGuard profile and route rules and the OpenVPN profile grammar.
 VPN_HEADERS := $(wildcard components/vpn/*.h components/vpn/include/vpn/*.h)
@@ -231,7 +241,7 @@ $(BUILD)/test_vpn_sdk $(BUILD)/test_vpn_wg $(BUILD)/test_vpn_openvpn:
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) $(SAN) -o $@ $(filter %.c,$^)
 
-# The same client against OpenSSH's sshd, run unprivileged on 127.0.0.1
+# The SSH client against OpenSSH's sshd, run unprivileged on 127.0.0.1
 # with its own config and keys in $(BUILD)/ssh_interop. Skips without sshd.
 $(BUILD)/ssh_try: targets/s3/tests/ssh_try.c $(S3_SSH) $(wildcard targets/s3/ssh/*.h)
 	@mkdir -p $(@D)
