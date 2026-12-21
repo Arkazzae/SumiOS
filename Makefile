@@ -50,6 +50,7 @@ TESTS   += $(BUILD)/test_s3_wifi_crypto
 TESTS   += $(BUILD)/test_s3_wifi_frames
 TESTS   += $(BUILD)/test_s3_wifi_station
 TESTS   += $(patsubst targets/s3/tests/test_ip_%.c,$(BUILD)/test_s3_ip_%,$(wildcard targets/s3/tests/test_ip_*.c))
+TESTS   += $(BUILD)/test_s3_ble_crypto
 HEADERS := $(wildcard components/*/include/*/*.h components/*/src/*.h tests/*.h tools/*/*.h \
            sdk/*.h sdk/include/*.h sdk/include/*/*.h)
 
@@ -289,6 +290,14 @@ $(BUILD)/wifi_bridge: targets/s3/tests/wifi_bridge.c $(S3_WIFI) $(S3_WIFI_HEADER
 # The station against an access point and authenticator written in Python.
 test-s3-wifi: $(BUILD)/wifi_bridge
 	$(PYTHON) -BS targets/s3/tests/test_wifi.py $(BUILD)/wifi_bridge
+
+# Native Bluetooth LE host: host-only. OpenSSL stands in for the P-256
+# module in tests; firmware never links ble_p256_openssl.c.
+S3_BLE_HEADERS := $(wildcard targets/s3/ble/*.h) targets/s3/wifi/crypto.h
+S3_BLE_CRYPTO := targets/s3/ble/crypto.c targets/s3/wifi/crypto.c targets/s3/tests/ble_p256_openssl.c
+$(BUILD)/test_s3_ble_crypto: targets/s3/tests/test_ble_crypto.c $(S3_BLE_CRYPTO) $(S3_BLE_HEADERS) tests/test.h
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) $(SAN) $(OPENSSL_FLAGS) -o $@ $(filter %.c,$^) -lcrypto
 
 $(BUILD)/test_s3_vault_random: targets/s3/tests/test_vault_random.c targets/s3/tests/adc_model.h \
                                targets/s3/battery.c targets/s3/battery.h targets/s3/vault_random.c \
