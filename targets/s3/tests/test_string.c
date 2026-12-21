@@ -1,5 +1,10 @@
 /* The freestanding string functions of app_string.c on the host, renamed
- * so that they do not replace the C library's. */
+ * so that they do not replace the C library's. The C library's headers
+ * come first: glibc defines some of these functions inline in them, and
+ * those definitions must keep their own names. */
+#include <ctype.h>
+#include <stdlib.h>
+#include <string.h>
 #define __errno t_errno
 #define strcpy t_strcpy
 #define strcat t_strcat
