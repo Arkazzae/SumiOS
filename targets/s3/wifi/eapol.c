@@ -49,7 +49,7 @@ void wifi_supplicant_begin(wifi_supplicant_t *s, const uint8_t pmk[32], const ui
     memcpy(s->aa, aa, 6);
     memcpy(s->spa, spa, 6);
     memcpy(s->snonce, snonce, 32);
-    if (ap_rsn_size <= WIFI_RSN_MAX) {
+    if (ap_rsn && ap_rsn_size <= WIFI_RSN_MAX) {
         memcpy(s->ap_rsn, ap_rsn, ap_rsn_size);
         s->ap_rsn_size = ap_rsn_size;
     }
@@ -95,7 +95,9 @@ static unsigned reply(const wifi_supplicant_t *s, const uint8_t *kck, const uint
     if (nonce)
         memcpy(out + NONCE, nonce, 32);
     put_be16(out + DATA_SIZE, data_size);
-    memcpy(out + DATA, data, data_size);
+    /* Message 4 and group message 2 have no key data and pass NULL. */
+    if (data_size)
+        memcpy(out + DATA, data, data_size);
     mic(kck, out, size, out + MIC);
     return size;
 }

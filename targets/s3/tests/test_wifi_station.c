@@ -201,7 +201,7 @@ static unsigned key_frame(uint8_t *f, unsigned info, uint64_t replay, const uint
     if (wrap) {
         wifi_wrap(ptk + 16, data, size, f + 99);
         n += 8;
-    } else {
+    } else if (size) {
         memcpy(f + 99, data, size);
     }
     f[97] = n >> 8;

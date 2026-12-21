@@ -270,7 +270,9 @@ unsigned wifi_build_probe(uint8_t *out, unsigned room, const uint8_t mac[6], con
     unsigned at = header(out, WIFI_PROBE_REQUEST, everyone, mac, everyone, sequence);
     out[at++] = 0;
     out[at++] = ssid_size;
-    memcpy(out + at, ssid, ssid_size);
+    /* A wildcard probe passes NULL and 0. */
+    if (ssid_size)
+        memcpy(out + at, ssid, ssid_size);
     at += ssid_size;
     return at + put_rates(out + at, rates, sizeof rates);
 }

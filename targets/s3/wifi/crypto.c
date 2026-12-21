@@ -110,7 +110,7 @@ static void pads(const uint8_t *key, size_t size, uint32_t inner[5], uint32_t ou
         wifi_sha1_begin(&s);
         wifi_sha1_add(&s, key, size);
         wifi_sha1_end(&s, block);
-    } else {
+    } else if (size) {
         memcpy(block, key, size);
     }
     for (unsigned i = 0; i < 64; ++i)
@@ -184,7 +184,8 @@ bool wifi_pbkdf2_begin(wifi_pbkdf2_t *p, const char *pass, size_t pass_size, con
     if (!rounds || !out_size || out_size > sizeof p->out || salt_size > sizeof p->salt)
         return false;
     pads((const uint8_t *)pass, pass_size, p->inner, p->outer);
-    memcpy(p->salt, salt, salt_size);
+    if (salt_size)
+        memcpy(p->salt, salt, salt_size);
     p->salt_size = salt_size;
     p->rounds = rounds;
     p->blocks = (out_size + 19) / 20;
