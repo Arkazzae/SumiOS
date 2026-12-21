@@ -8,6 +8,7 @@ import argparse
 import hashlib
 from pathlib import Path
 import struct
+import tempfile
 
 from flash_layout import FLASH, SECTOR, TABLE, partition_table, partitions
 import s3_serial as wire
@@ -124,6 +125,15 @@ def read(port, address, size):
         data = _read(line, address, size)
         _verify(line, address, data)
         return data
+
+
+def backup(port, address, size, path):
+    """Save only verified data. A failed transfer must leave a prior backup intact."""
+    data = read(port, address, size)
+    with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as saved:
+        saved.write(data)
+    Path(saved.name).replace(path)
+    return path
 
 
 def write(port, parts, *, reset=False):

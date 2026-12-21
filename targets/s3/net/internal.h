@@ -6,7 +6,7 @@
 #include "portal/auth.h"
 #include "portal/mdns.h"
 #include "portal/path.h"
-#include "../../../components/portal_usb/dhcp.h"
+#include "usb_dhcp.h"
 
 /* Fixed working set. The Portal borrows the inactive package page. Each
  * connection has one MSS to send and one to receive, so the cable stays

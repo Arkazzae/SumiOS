@@ -4,7 +4,6 @@ import re
 import struct
 import subprocess
 import sys
-import tempfile
 import time
 import zlib
 from pathlib import Path
@@ -13,6 +12,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tools"))
 import flash_layout
 import s3_flash
+from s3_flash import backup  # noqa: F401, the device tests import it from here
 from s3_serial import claim, open_line
 
 
@@ -60,15 +60,6 @@ def start_next(slot, state=CONFIRMED):
 def flash(port, out, parts):
     """Test builds share this interface. The ROM stays in download mode until restart()."""
     s3_flash.write(port, parts)
-
-
-def backup(port, address, size, path):
-    """Save only verified data. A failed transfer must leave a prior backup intact."""
-    data = s3_flash.read(port, address, size)
-    with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as saved:
-        saved.write(data)
-    Path(saved.name).replace(path)
-    return path
 
 
 def restart(port):

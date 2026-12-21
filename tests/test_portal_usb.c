@@ -1,5 +1,5 @@
 /* A directly attached host. Its Internet route and DNS must not change. */
-#include "../components/portal_usb/dhcp.h"
+#include "../targets/s3/net/usb_dhcp.h"
 #include "test.h"
 
 static const uint8_t discover[USB_DHCP_LIMIT] = {

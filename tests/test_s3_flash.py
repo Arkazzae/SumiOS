@@ -142,17 +142,15 @@ class Transfers(unittest.TestCase):
         with self.assertRaises(RuntimeError):
             flash.read("test", SLOT, len(data))
 
-    def test_device_backup_and_table(self):
-        sys.path.insert(0, str(Path(__file__).resolve().parent / "device"))
-        import device
+    def test_saved_backup_and_table(self):
         with tempfile.TemporaryDirectory() as work:
             path = Path(work) / "copy.bin"
             table = flash_layout.partition_table(LAYOUT)
-            self.assertEqual(device.backup("test", flash_layout.TABLE, len(table), path), path)
+            self.assertEqual(flash.backup("test", flash_layout.TABLE, len(table), path), path)
             self.assertEqual(path.read_bytes(), table)
             self.board.wrong_digest = APPS
             with self.assertRaises(RuntimeError):
-                device.backup("test", APPS, 256, path)
+                flash.backup("test", APPS, 256, path)
             self.assertEqual(path.read_bytes(), table)
             self.assertFalse(self.board.erases)
 

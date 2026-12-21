@@ -2,7 +2,7 @@
  * task owns the interface and the UDP PCB. Only the USB task runs TinyUSB. */
 #include "portal_usb.h"
 
-#include "dhcp.h"
+#include "../../targets/s3/net/usb_dhcp.h"
 #include "net.h"
 
 #include "esp_mac.h"
