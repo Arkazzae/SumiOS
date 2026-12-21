@@ -21,7 +21,7 @@ One task at a time:
 | [Texts in more languages](guides/languages.md) | Translate the app, with plural forms |
 | [Icon and cover](guides/icon-and-cover.md) | Give the app its icon and a game its cover |
 | [Test an app](guides/test-an-app.md) | Find mistakes in a debugger and compare screens in a test |
-| [A window in the Portal](portal.md#windows-that-apps-bring) | Show the app's data in a browser |
+| [A window in the Portal](portal.md#write-a-window) | Show the app's data in a browser |
 
 Look something up:
 
