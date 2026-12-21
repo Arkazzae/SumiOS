@@ -63,6 +63,7 @@ TESTS   += $(BUILD)/test_s3_ble_p256
 TESTS   += $(BUILD)/test_s3_tls_ec
 TESTS   += $(BUILD)/test_s3_ssh_crypto $(BUILD)/test_s3_ssh
 TESTS   += $(BUILD)/test_s3_wg
+TESTS   += $(BUILD)/test_vpn_sdk $(BUILD)/test_vpn_wg $(BUILD)/test_vpn_openvpn
 HEADERS := $(wildcard components/*/include/*/*.h components/*/src/*.h tests/*.h tools/*/*.h \
            sdk/*.h sdk/include/*.h sdk/include/*/*.h)
 
@@ -217,6 +218,17 @@ $(BUILD)/test_s3_wg: targets/s3/tests/test_wg.c targets/s3/tests/wg_peer.c $(S3_
                      $(wildcard targets/s3/wg/*.h) targets/s3/tests/wg_peer.h targets/s3/tls/crypto.h tests/test.h
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) $(SAN) $(OPENSSL_FLAGS) -o $@ $< targets/s3/tests/wg_peer.c $(S3_WG) -lcrypto
+
+# The VPN files the native build takes from components/: the os_vpn_* calls,
+# the WireGuard profile and route rules and the OpenVPN profile grammar.
+VPN_HEADERS := $(wildcard components/vpn/*.h components/vpn/include/vpn/*.h)
+$(BUILD)/test_vpn_%: CFLAGS += -Icomponents/vpn -Icomponents/vpn/include
+$(BUILD)/test_vpn_sdk: tools/vpn/test_sdk.c components/system/src/vpn.c $(VPN_HEADERS) $(HEADERS)
+$(BUILD)/test_vpn_wg: tools/vpn/test_wg.c components/vpn/wg_profile.c components/vpn/wg_transport.c $(VPN_HEADERS)
+$(BUILD)/test_vpn_openvpn: tools/vpn/test_openvpn.c components/vpn/openvpn.c $(VPN_HEADERS)
+$(BUILD)/test_vpn_sdk $(BUILD)/test_vpn_wg $(BUILD)/test_vpn_openvpn:
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) $(SAN) -o $@ $(filter %.c,$^)
 
 # The same client against OpenSSH's sshd, run unprivileged on 127.0.0.1
 # with its own config and keys in $(BUILD)/ssh_interop. Skips without sshd.
