@@ -42,6 +42,7 @@ TESTS   += $(BUILD)/test_portal_store_usb
 TESTS   += $(BUILD)/test_s3_keys $(BUILD)/test_s3_launcher $(BUILD)/test_s3_loader
 TESTS   += $(BUILD)/test_s3_scheduler $(BUILD)/test_s3_store $(BUILD)/test_s3_motion $(BUILD)/test_s3_battery
 TESTS   += $(BUILD)/test_s3_ir $(BUILD)/test_s3_fiber $(BUILD)/test_s3_svc $(BUILD)/test_s3_svc_stack
+TESTS   += $(BUILD)/test_s3_svc_store
 TESTS   += $(BUILD)/test_s3_speaker $(BUILD)/test_s3_voice $(BUILD)/test_s3_calculator $(BUILD)/test_s3_civil
 TESTS   += $(BUILD)/test_s3_format $(BUILD)/test_s3_sd $(BUILD)/test_s3_fat $(BUILD)/test_s3_files
 TESTS   += $(BUILD)/test_s3_cache $(BUILD)/test_s3_card $(BUILD)/test_s3_update
@@ -258,6 +259,24 @@ $(BUILD)/test_s3_svc: targets/s3/tests/test_svc.c $(S3_SVC) $(S3_TLS_CHAIN) $(S3
 	$(CC) $(CFLAGS) $(SAN) $(OPENSSL_FLAGS) -DSVC_TEST_TRUST -Itargets/s3/tls -Itargets/s3/svc/compat -Icomponents/system/src/direct \
 	    -Itargets/s3/tests -o $@ $< $(S3_SVC) targets/s3/tests/tls_chain.c $(S3_TLS) $(OBJECTS) \
 	    $(LDLIBS) -lssl -lcrypto -lpthread
+
+# The native Store and system update on the same seam. The update key is
+# made for each build into $(BUILD)/svc_store and trusted only here.
+$(BUILD)/svc_store/key.h: tests/device/svc_store/keys.py tools/release/public_keys.py
+	@mkdir -p $(@D)
+	$(PYTHON) -BS $< $(@D)
+
+S3_SVC_STORE := $(addprefix targets/s3/svc/,conn.c http.c download.c trust.c tasks.c app_store.c system_update.c) \
+                targets/s3/fiber.c targets/s3/tests/fiber_host.c targets/s3/tests/svc_posix.c targets/s3/tls/client.c \
+                targets/s3/update/ota.c targets/s3/update/auth.c targets/s3/update/p256.c \
+                components/update/src/json.c components/update/src/update.c
+$(BUILD)/test_s3_svc_store: targets/s3/tests/test_svc_store.c $(S3_SVC_STORE) $(S3_TLS_CHAIN) $(S3_TLS) \
+                            $(S3_TLS_HEADERS) $(wildcard targets/s3/svc/*.h targets/s3/svc/compat/*.h \
+                            targets/s3/svc/compat/*/*.h targets/s3/update/*.h) $(BUILD)/svc_store/key.h $(HEADERS)
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) $(SAN) $(OPENSSL_FLAGS) -DSVC_TEST_TRUST -Itargets/s3/tls -Itargets/s3/svc/compat \
+	    -Itargets/s3/tests -include $(BUILD)/svc_store/key.h -DSVC_TEST_KEY_FILE='"$(BUILD)/svc_store/key.pem"' \
+	    -o $@ $< $(S3_SVC_STORE) targets/s3/tests/tls_chain.c $(S3_TLS) $(LDLIBS) -lssl -lcrypto -lpthread
 
 $(BUILD)/test_s3_scheduler: targets/s3/tests/test_scheduler.c targets/s3/scheduler.c \
                             targets/s3/scheduler.h tests/test.h
