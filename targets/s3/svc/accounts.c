@@ -16,6 +16,7 @@
 #include "../card/volume.h"
 #include "../../../components/system/src/files.h"
 #include "system/services.h"
+#include "../../../components/vpn/include/vpn/vpn.h"
 
 static os_error_t before;
 
@@ -131,6 +132,22 @@ bool profile_store(const char *id, const char *contents)
         os_remove(tmp);
     leave();
     return ok;
+}
+
+/* The release's fixed VPN profiles (components/vpn/vpn.h): the byte
+ * count, 0 when missing, -1 when unusable or longer than limit. */
+int vpn_read_profile(vpn_mode_t mode, char *out, unsigned limit)
+{
+    if (!out || !limit || mode == VPN_TAILSCALE)
+        return -1;
+    const char *path = mode == VPN_WIREGUARD ? "/vpn/wg0.conf" : "/vpn/client.ovpn";
+    enter();
+    os_entry_t e;
+    int r = -1;
+    if (os_look("/vpn", &e) && e.folder && !strcasecmp(e.name, "vpn"))
+        r = read_whole(path, path + 5, out, (size_t)limit + 1);
+    leave();
+    return r == -1 ? 0 : r == -2 ? -1 : r;
 }
 
 bool files_chat(char *out, size_t capacity)

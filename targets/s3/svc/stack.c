@@ -28,7 +28,7 @@ typedef struct {
 static struct {
     ip_stack_t *ip;
     dns_t *dns;
-    ip_link_t *link;
+    ip_link_t *link, *tunnel;
     uint32_t now;
     handle_t handles[SVC_STACK_HANDLES];
 } st;
@@ -58,10 +58,16 @@ void svc_stack_bind(ip_stack_t *ip, dns_t *dns, ip_link_t *link)
     st.ip = ip;
     st.dns = dns;
     st.link = ip ? link : NULL;
+    st.tunnel = NULL;
     for (unsigned i = 0; i < SVC_STACK_HANDLES; ++i) {
         handle_t *h = &st.handles[i];
         ip_tcp_init(&h->tcp, h->rx, sizeof h->rx, h->tx, sizeof h->tx);
     }
+}
+
+void svc_stack_tunnel(ip_link_t *link)
+{
+    st.tunnel = link;
 }
 
 bool svc_stack_online(void)
@@ -108,8 +114,8 @@ static void begin(handle_t *h, uint32_t address)
     if (e != IP_OK)
         return fail(h, failure(h, e));
     /* A dotted address on another link's subnet routes on-link there.
-     * Only the service link may carry the connection. */
-    if (h->tcp.link != st.link) {
+     * Only the service link or the VPN tunnel may carry the connection. */
+    if (h->tcp.link != st.link && (!st.tunnel || h->tcp.link != st.tunnel)) {
         ip_tcp_abort(st.ip, &h->tcp);
         ip_tcp_release(&h->tcp);
         return fail(h, SVC_TCP_REFUSED);

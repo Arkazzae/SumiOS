@@ -100,6 +100,12 @@ bool app_is_chat(void)
 {
     return active && namespace && !strcmp(namespace, "chat");
 }
+
+/* The release VPN calls answer only the app named vpn. */
+bool app_is_vpn(void)
+{
+    return active && namespace && !strcmp(namespace, "vpn");
+}
 #endif
 
 size_t os_load(const char *name, void *data, size_t size)

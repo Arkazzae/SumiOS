@@ -44,6 +44,11 @@ bool app_is_chat(void)
     return open_app && !strcmp(open_app, "chat");
 }
 
+bool app_is_vpn(void)
+{
+    return open_app && !strcmp(open_app, "vpn");
+}
+
 /* ---- The card's private files -------------------------------------------- */
 
 static const char news_ini[] = "[profile]\nname=Tech\nurl=https://news.example.test/rss\n"
@@ -109,6 +114,22 @@ bool app_github_docker_accounts(void)
     s3_files_release();
     os_entry_t e;
     ok = ok && !os_open("/accounts/dock1.key", OS_READ) && !os_look("/accounts/dock1.key", &e);
+    s3_files_release();
+    return ok;
+}
+
+/* /vpn/wg0.conf with this build's keys (wg_test.h, made by wg_peer), put
+ * on the card as a computer would. An app sees neither the file nor its
+ * folder. */
+#include "wg_test.h"
+bool app_vpn_profile(void)
+{
+    volume_private = true;
+    bool ok = os_make_folder("/vpn") && private_file("/vpn/wg0.conf", WG_TEST_CONF);
+    volume_private = false;
+    s3_files_release();
+    os_entry_t e;
+    ok = ok && !os_look("/vpn", &e) && !os_open("/vpn/wg0.conf", OS_READ);
     s3_files_release();
     return ok;
 }

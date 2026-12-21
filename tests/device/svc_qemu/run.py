@@ -43,6 +43,7 @@ password, so the image logs in with its test-only Ed25519 key, listed in
 an authorized_keys file in the build directory; the password path is
 checked as a refusal. Without sshd the SSH checks are skipped.
 """
+import atexit
 import hashlib
 import os
 import re
@@ -75,7 +76,9 @@ MAC = bytes.fromhex("020000000053")
 HOSTS = ["api.open-meteo.com", "news.example.test", "music.example.test", "chat.example.test",
          "mail.example.test", "smtp.example.test", "ftp.example.test", "radio.example.test",
          "api.github.com", "ssh.example.test"]
-NAMES = {"pool.ntp.org": RESOLVER, **{host: FORWARD for host in HOSTS}}
+VPN_HOST = "vpn.example.test"  # the WireGuard server, on RESOLVER's address through the hub
+NAMES = {"pool.ntp.org": RESOLVER, **{host: FORWARD for host in HOSTS}, VPN_HOST: RESOLVER}
+WG_PORT = 51820
 NTP_EPOCH = 2208988800
 
 # Open-Meteo's shape. 2.5 checks that lround rounds halves away from zero.
@@ -298,7 +301,7 @@ def ntp(server, query):
 class Hub(threading.Thread):
     """The third hub port: ARP and UDP for RESOLVER, relayed to 127.0.0.1."""
 
-    def __init__(self, dns, sntp):
+    def __init__(self, dns, sntp, wg=None):
         super().__init__(daemon=True)
         self.socket = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         self.socket.bind(("127.0.0.1", 0))
@@ -308,6 +311,13 @@ class Hub(threading.Thread):
         self.qemu = probe.getsockname()[1]
         probe.close()
         self.relay = {53: dns.address, 123: sntp.address}
+        # WireGuard needs both directions at any time: one socket to the
+        # server, read by its own thread.
+        self.wg = wg
+        self.wg_socket = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        self.wg_socket.bind(("127.0.0.1", 0))
+        self.wg_port = None
+        self.wg_frames = 0
         self.guest_mac = None
         self.destinations = set()
         self.relayed = 0
@@ -323,10 +333,31 @@ class Hub(threading.Thread):
                      frame[38:42] + frame[22:28] + frame[28:32])
             self.send(reply)
 
+    def deliver(self, mac, source, destination, sport, dport, answer):
+        udp = struct.pack("!HHHH", sport, dport, 8 + len(answer), 0) + answer
+        pseudo = source + destination + struct.pack("!BBH", 0, 17, len(udp))
+        udp = udp[:6] + struct.pack("!H", checksum(pseudo + udp) or 0xffff) + udp[8:]
+        ip = struct.pack("!BBHHHBBH4s4s", 0x45, 0, 20 + len(udp), 0, 0x4000, 64, 17, 0,
+                         source, destination)
+        ip = ip[:10] + struct.pack("!H", checksum(ip)) + ip[12:]
+        self.send(mac + MAC + b"\x08\x00" + ip + udp)
+
+    def wg_back(self):
+        while True:
+            data, _ = self.wg_socket.recvfrom(2048)
+            if self.guest_mac and self.wg_port:
+                self.deliver(self.guest_mac, socket.inet_aton(RESOLVER), socket.inet_aton(GUEST),
+                             WG_PORT, self.wg_port, data)
+
     def udp(self, frame, header):
         source, destination = frame[26:30], frame[30:34]
         sport, dport, length = struct.unpack("!HHH", frame[14 + header:20 + header])
         payload = frame[22 + header:14 + header + length]
+        if destination == socket.inet_aton(RESOLVER) and dport == WG_PORT and self.wg:
+            self.wg_port = sport
+            self.wg_frames += 1
+            self.wg_socket.sendto(payload, self.wg)
+            return
         target = self.relay.get(dport)
         if destination != socket.inet_aton(RESOLVER) or not target:
             return
@@ -349,6 +380,7 @@ class Hub(threading.Thread):
         self.send(frame[6:12] + MAC + b"\x08\x00" + ip + udp)
 
     def run(self):
+        threading.Thread(target=self.wg_back, daemon=True).start()
         while True:
             frame, _ = self.socket.recvfrom(2048)
             try:
@@ -692,6 +724,65 @@ def check_ssh(lines, sshd):
     return ", ".join(f"{name} {f[3]}" for name, f in zip(("exec", "limit", "status", "pin", "password"), fields))
 
 
+class WgServer:
+    """The build's WireGuard server (wg_peer serve) on a port of 127.0.0.1."""
+
+    def __init__(self):
+        binary = BUILD / "wg_peer"
+        self.ready = binary.exists() and (BUILD / "wg_peer.txt").exists()
+        self.lines = []
+        self.address = None
+        if not self.ready:
+            return
+        self.process = subprocess.Popen([binary, "serve", BUILD], stdout=subprocess.PIPE,
+                                        stderr=subprocess.DEVNULL, text=True)
+        atexit.register(self.stop)
+        first = self.process.stdout.readline().split()
+        self.address = ("127.0.0.1", int(first[1]))
+        threading.Thread(target=self.read, daemon=True).start()
+
+    def read(self):
+        for line in self.process.stdout:
+            self.lines.append(line.strip())
+
+    def stop(self):
+        if self.ready and self.process.poll() is None:
+            self.process.terminate()
+            self.process.wait(timeout=5)
+
+
+VPN_MARKERS = ["@svc-vpn-none", "@svc-vpn-up", "@svc-vpn-udp", "@svc-vpn-off"]
+VPN_TEXT = b"through the tunnel and back"
+
+
+def check_vpn(lines, server, hub):
+    """As the app sees it: OpenVPN and WireGuard with no profile (state 11),
+    then CONNECTED (4) with 10.9.0.2, one peer, mode WireGuard; UDP echoed
+    through the tunnel from 10.9.0.1; the server's view: a handshake, the
+    keepalive that confirms it, the echo and its ping answered; then OFF."""
+    none = lines[0].split()
+    if none[1:] != ["11", "11"]:
+        raise RuntimeError(f"Unexpected VPN states with no profile {lines[0]}")
+    up = lines[1].split()
+    if up[2:] != ["4", "10.9.0.2", "1", "1"]:
+        raise RuntimeError(f"Unexpected VPN status {lines[1]}")
+    udp = lines[2].split()
+    if udp[2] != str(len(VPN_TEXT)) or udp[4] != "0a090001" or udp[5] != "1":
+        raise RuntimeError(f"Unexpected UDP through the tunnel {lines[2]}")
+    off = lines[3].split()
+    if off[1:] != ["4", "1", "1"]:
+        raise RuntimeError(f"Unexpected VPN close {lines[3]}")
+    seen = server.lines
+    for want in ("handshake", "keepalive", f"udp {len(VPN_TEXT)}", "ping-reply"):
+        if want not in seen:
+            raise RuntimeError(f"The WireGuard server did not see {want}: {seen}")
+    bad = [line for line in seen if line.split()[0] in ("refused", "bad-data", "bad-ip", "other",
+                                                         "other-data", "unknown", "cookie")]
+    if bad or seen.count("handshake") != 1:
+        raise RuntimeError(f"Unexpected WireGuard traffic {seen}")
+    return f"up in {up[1]} guest ms, echo in {udp[1]} ms, {hub.wg_frames} datagrams to the server"
+
+
 def main():
     qemu = shutil.which(os.environ.get("QEMU_XTENSA", "qemu-system-xtensa"))
     if not qemu:
@@ -705,7 +796,8 @@ def main():
     dns, sntp = Udp(resolve), Udp(ntp)
     dns.start()
     sntp.start()
-    hub = Hub(dns, sntp)
+    wg = WgServer()
+    hub = Hub(dns, sntp, wg.address)
     hub.start()
     with tempfile.TemporaryDirectory(prefix="sumi-svc-") as work:
         https, daemon = Https(work), Docker(work)
@@ -752,7 +844,7 @@ def main():
                                           "@svc-ftp-put", "@svc-ftp-cut", "@svc-radio", "@svc-github-list",
                                           "@svc-github-issue", "@svc-github-diff", "@svc-github-jobs",
                                           "@svc-docker-list", "@svc-docker-logs", "@svc-docker-restart", *SSH_MARKERS,
-                                          "@svc-apps", "@svc-done"], timeout)
+                                          *VPN_MARKERS, "@svc-apps", "@svc-done"], timeout)
             finally:
                 p.terminate()
                 try:
@@ -764,7 +856,9 @@ def main():
         for server in (imap, smtp, ftp, radio):
             server.server.close()
         sshd.stop()
+        wg.stop()
         ssh_peaks = check_ssh(found[29:34], sshd)
+        vpn_said = check_vpn(found[34:38], wg, hub)
     for part in (https, daemon, imap, smtp, ftp, radio, hub, dns, sntp):
         if part.error:
             raise part.error
@@ -855,16 +949,16 @@ def main():
             "\r\nIcy-MetaData: 1\r\n" not in radio.requests[0]:
         raise RuntimeError(f"Unexpected radio requests {radio.requests}")
     # The spare slot ran the mirror in the queue step: idle or done, never parked.
-    apps = found[34].split()[1:]
+    apps = found[38].split()[1:]
     if apps[:5] != ["0", "0", "0", "0", "0"] or apps[5] not in ("0", "3"):
-        raise RuntimeError(f"Memory left in use {found[34]}")
+        raise RuntimeError(f"Memory left in use {found[38]}")
     # Weather and the mirror at once on one connection: the mirror waits.
     queue = [int(v) for v in found[6].split()[1:]]
     if queue[1:7] != [0, 0, len(FORECAST), 1, 0, 1]:
         raise RuntimeError(f"Unexpected line through the room {found[6]}")
     # A retry on a busy host repeats a question, so compare first sightings.
     names = list(dict.fromkeys(dns.asked))
-    if names != ["pool.ntp.org", *HOSTS]:
+    if names != ["pool.ntp.org", *HOSTS, VPN_HOST]:
         raise RuntimeError(f"Unexpected DNS questions {dns.asked}")
     if not sntp.asked:
         raise RuntimeError("No SNTP request reached the server")
@@ -882,7 +976,7 @@ def main():
           f"chat {chat_line[1]}; Subsonic tokens, feeds, cover pixels and the chat answer checked")
     print(f"svc_qemu fiber peaks of {peak[2]} bytes: Weather {peak[1]}, News {news[3]}, "
           f"albums {albums[3]}, cover {cover[3]}, play {play[3]}, chat {chat_line[3]}; "
-          f"whole run {(times[35] - started):.1f} s")
+          f"whole run {(times[39] - started):.1f} s")
     print(f"svc_qemu one connection, Weather and a second download (on a borrowed stack) at once: one waited, "
           f"both done in {queue[0]} guest ms, a third task refused; peaks {queue[7]} and "
           f"{queue[9]} of {queue[8]} bytes")
@@ -910,6 +1004,7 @@ def main():
           f"Docker list, logs and restart over mutual TLS (RSA-3072 client), fiber peaks {docker_peaks}")
     print(f"svc_qemu SSH against sshd: exec, an answer cut at 4096, a failing command, a wrong pin "
           f"and a wrong password, fiber peaks {ssh_peaks}")
+    print(f"svc_qemu WireGuard against the build's server through the hub: {vpn_said}")
 
 
 if __name__ == "__main__":

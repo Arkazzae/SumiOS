@@ -49,6 +49,7 @@
 #include "playback.h"
 #include "svc/play.h"
 #include "sumios/play.h"
+#include "sumios/vpn.h"
 #include "player/resample.h"
 
 #define REG(a) (*(volatile uint32_t *)(uintptr_t)(a))
@@ -811,6 +812,119 @@ static bool ssh(void)
            ssh_job("@svc-ssh-password", "0\necho never", 8191, false);
 }
 
+/* ---- WireGuard ------------------------------------------------------------ */
+
+static os_vpn_state_t vpn_now(void)
+{
+    os_vpn_status_t st;
+    os_vpn_status(&st);
+    return st.state;
+}
+
+/* Turns until the state leaves want, or limit ms. */
+static os_vpn_state_t vpn_leave(os_vpn_state_t want, uint32_t limit)
+{
+    for (uint32_t start = now(); vpn_now() == want && now() - start < limit;)
+        turn();
+    return vpn_now();
+}
+
+static struct {
+    ip_udp_t socket;
+    unsigned got, size;
+    uint32_t hash, from;
+} echo;
+
+static void echoed(void *context, ip_udp_t *socket, const ip_datagram_t *d)
+{
+    (void)context;
+    (void)socket;
+    ++echo.got;
+    echo.size = (unsigned)d->size;
+    echo.hash = fnv(d->data, d->size, 2166136261u);
+    echo.from = d->source;
+}
+
+static bool vpn_echo_back(void)
+{
+    return echo.got == 0;
+}
+
+/* As the VPN app: the OpenVPN check and WireGuard with no profile, then
+ * the tunnel up against the runner's server through the hub, UDP echoed
+ * through it, the server's ping answered, and the session closed. */
+static bool vpn(void)
+{
+    app_use("vpn");
+    line_t l = {0};
+    put(&l, "@svc-vpn-none");
+    if (!os_vpn_start(OS_VPN_OPENVPN) || os_vpn_mode() != OS_VPN_OPENVPN)
+        return fail("!svc-vpn-start\n");
+    number(&l, vpn_leave(OS_VPN_STARTING, 5000));
+    if (!os_vpn_start(OS_VPN_WIREGUARD))
+        return fail("!svc-vpn-start\n");
+    number(&l, vpn_leave(OS_VPN_STARTING, 5000));
+    say(&l);
+    if (!app_vpn_profile())
+        return fail("!svc-vpn-profile\n");
+    uint32_t start = now();
+    if (!os_vpn_start(OS_VPN_WIREGUARD) || os_vpn_start(OS_VPN_WIREGUARD))
+        return fail("!svc-vpn-start\n");
+    os_vpn_state_t s = vpn_leave(OS_VPN_STARTING, 20000);
+    os_vpn_status_t st;
+    os_vpn_status(&st);
+    l = (line_t){0};
+    put(&l, "@svc-vpn-up");
+    number(&l, now() - start);
+    number(&l, s);
+    put(&l, " ");
+    put(&l, st.ip[0] ? st.ip : "-");
+    number(&l, st.peers);
+    number(&l, os_vpn_mode());
+    say(&l);
+    if (s != OS_VPN_CONNECTED)
+        return false;
+    /* UDP through the tunnel: a socket on any link routes 10.9.0.1 there. */
+    static const char text[] = "through the tunnel and back";
+    if (ip_udp_open(svc_net_stack(), &echo.socket, NULL, 0, echoed, NULL) != IP_OK)
+        return fail("!svc-vpn-udp\n");
+    start = now();
+    int e = IP_AGAIN;
+    while (e == IP_AGAIN && now() - start < 5000) {
+        e = ip_udp_send(svc_net_stack(), &echo.socket, 10u << 24 | 9u << 16 | 1u, 7, text, sizeof text - 1);
+        turn();
+    }
+    bool back = e == IP_OK && until(vpn_echo_back, true, 5000);
+    ip_udp_close(svc_net_stack(), &echo.socket);
+    l = (line_t){0};
+    put(&l, "@svc-vpn-udp");
+    number(&l, now() - start);
+    number(&l, echo.size);
+    hex(&l, echo.hash);
+    hex(&l, echo.from);
+    number(&l, fnv((const uint8_t *)text, sizeof text - 1, 2166136261u) == echo.hash);
+    say(&l);
+    if (!back)
+        return false;
+    /* Quiet for a while: the session holds, then it closes as the app asks. */
+    for (uint32_t t = now(); now() - t < 1500;)
+        turn();
+    s = vpn_now();
+    bool closed = os_vpn_disconnect() && vpn_now() == OS_VPN_OFF;
+    /* The tunnel's link is gone from the stack again. */
+    unsigned links = 0;
+    for (unsigned i = 0; i < IP_LINKS; ++i)
+        links += svc_net_stack()->links[i] != NULL;
+    l = (line_t){0};
+    put(&l, "@svc-vpn-off");
+    number(&l, s);
+    number(&l, closed);
+    number(&l, links);
+    say(&l);
+    app_use(NULL);
+    return s == OS_VPN_CONNECTED && closed && links == 1;
+}
+
 /* Every block came back and none was missing but Nami's in the small page. */
 static bool settled(void)
 {
@@ -952,6 +1066,6 @@ void probe(void)
         return (void)fail("!svc-accounts\n");
     if (offline() && lease() && synced() && weather() && queue() && lent(news) && lent(nami) &&
         lent(chat) && lent(mail) && lent(ftp) && lent(radio) && lent(github) && lent(docker) &&
-        lent(ssh) && settled())
+        lent(ssh) && lent(vpn) && settled())
         emit("@svc-done\n");
 }

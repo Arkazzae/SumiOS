@@ -2,6 +2,7 @@
 #include "../card/files.h"
 #include "../card/names.h"
 #include "test.h"
+#include "../../../components/vpn/include/vpn/vpn.h"
 #include "../card/volume.h"
 #include "../../../components/system/src/files.h"
 #include "sumios/system.h"
@@ -355,6 +356,23 @@ static void accounts(bool wide)
         CHECK(strcasecmp(e.name, "accounts") && strcasecmp(e.name, "chat.txt"));
     if (d)
         os_folder_close(d);
+    s3_files_release();
+    /* The VPN profiles: missing, read whole, too long, and never an app's. */
+    CHECK_EQ(vpn_read_profile(VPN_WIREGUARD, out, 64), 0);
+    volume_private = true;
+    /* The fixture's card already holds the folder, as "vpn" over the alias PUBLIC. */
+    CHECK(os_look("/vpn", &e) && e.folder && !os_make_folder("/vpn") && os_error() == OS_EXISTS);
+    f = os_open("/vpn/wg0.conf", OS_WRITE);
+    CHECK(f && os_write(f, "[Interface]\n", 12) && os_close(f));
+    CHECK(!os_look("/vpn~1", &e) && !os_look("/vpn./wg0.conf", &e));
+    volume_private = false;
+    s3_files_release();
+    CHECK_EQ(vpn_read_profile(VPN_WIREGUARD, out, 64), 12);
+    CHECK(!memcmp(out, "[Interface]\n", 12));
+    CHECK_EQ(vpn_read_profile(VPN_WIREGUARD, out, 11), -1);
+    CHECK_EQ(vpn_read_profile(VPN_OPENVPN, out, 64), 0);
+    CHECK_EQ(vpn_read_profile(VPN_TAILSCALE, out, 64), -1);
+    CHECK(!os_look("/vpn", &e) && !os_open("/vpn/wg0.conf", OS_READ) && !os_make_folder("/vpn"));
     s3_files_release();
 }
 

@@ -251,6 +251,15 @@ services_objects() (
         "$cc" $flags -I$system/direct -Dvsnprintf=s3_vsnprintf -Dstrtol=s3_strtol $heap \
             -c "$file" -o "$dir/obj/s3shell-svc-$n-${file##*/}.o"
     done
+    # The VPN: the release os_vpn_* calls, profile parsers and route checks
+    # unchanged, on svc/vpn.c and the WireGuard client. Nothing pinned calls
+    # them yet, so the board drops them until an app from the card does.
+    for file in svc/vpn.c wg/wg.c wg/blake2s.c "$system/vpn.c" ../../components/vpn/wg_profile.c \
+                ../../components/vpn/wg_transport.c ../../components/vpn/openvpn.c; do
+        n=$((n + 1))
+        "$cc" $flags -I../../components/vpn -I../../components/vpn/include \
+            -c "$file" -o "$dir/obj/s3shell-svc-$n-${file##*/}.o"
+    done
     grep -v -e '-runtime\.c\.o$' -e '-app_host\.c\.o$' -e '-offline\.c\.o$' "$shared/objects" > "$dir/objects"
     ls "$dir"/obj/*.o >> "$dir/objects"
 )
@@ -271,5 +280,6 @@ services_boot() (
         "@$dir/objects" "$out"/shell/board/s3shell-*.o -lm \
         -Wl,-u,os_weather_request,-u,os_weather_read,-u,os_request,-u,os_response,-u,os_cancel \
         -Wl,-u,os_chat_send,-u,os_chat_read,-u,os_chat_settings,-u,os_chat_select,-u,os_chat_cancel \
-        -Wl,-u,svc_play_start,-u,os_play_album
+        -Wl,-u,svc_play_start,-u,os_play_album \
+        -Wl,-u,os_vpn_start,-u,os_vpn_mode,-u,os_vpn_status,-u,os_vpn_disconnect,-u,os_vpn_connect,-u,os_vpn_forget
 )

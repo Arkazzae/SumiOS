@@ -115,6 +115,8 @@ int wg_receive(wg_t *w, uint32_t now, uint8_t *data, size_t size, uint8_t **plai
  * after them. The message size, or 0 with no session to send on: then a
  * handshake starts as soon as the timers allow. */
 size_t wg_seal(wg_t *w, uint32_t now, uint8_t *buf, size_t size);
+/* Ask for a session: a handshake starts as soon as the timers allow. */
+void wg_want(wg_t *w, uint32_t now);
 /* A session to send on. */
 bool wg_up(const wg_t *w, uint32_t now);
 

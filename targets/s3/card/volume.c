@@ -138,20 +138,24 @@ bool volume_sector(chain_t *chain, uint32_t index, uint32_t *lba)
 
 bool volume_private;
 
+/* The private mode sees the VPN folder under its own three letters
+ * only, never under a short alias or with trailing dots. */
 static bool hidden(const char *name)
 {
+    size_t n = strlen(name);
     if (volume_private)
-        return portal_vpn_root(name, strlen(name));
-    return chat_filename(name) || portal_vpn_root(name, strlen(name));
+        return n != 3 && portal_vpn_root(name, n);
+    return chat_filename(name) || portal_vpn_root(name, n);
 }
 
-/* The system's own files: /chat.txt, and /accounts with what is inside
- * it under the public rules. Only while volume_private is set. */
+/* The system's own files: /chat.txt, /accounts and /vpn with what is
+ * inside them under the public rules. Only while volume_private is set. */
 static bool private_path(const char *path)
 {
-    if (!strcmp(path, "/chat.txt") || !strcmp(path, "/accounts"))
+    if (!strcmp(path, "/chat.txt") || !strcmp(path, "/accounts") || !strcmp(path, "/vpn"))
         return true;
-    return !strncmp(path, "/accounts/", 10) && path_usable(path + 9);
+    size_t skip = !strncmp(path, "/accounts/", 10) ? 9 : !strncmp(path, "/vpn/", 5) ? 4 : 0;
+    return skip && path_usable(path + skip);
 }
 
 static bool next(directory_t *dir, item_t *out, bool all)

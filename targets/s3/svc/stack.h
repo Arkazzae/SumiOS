@@ -33,6 +33,9 @@ enum {
 
 /* NULL unbinds and aborts every connection. Call between steps only. */
 void svc_stack_bind(ip_stack_t *ip, dns_t *dns, ip_link_t *link);
+/* A VPN tunnel on the same stack, NULL when none. Connections that
+ * route into it are allowed next to the service link's. */
+void svc_stack_tunnel(ip_link_t *link);
 /* True when the bound link may carry services now. */
 bool svc_stack_online(void);
 /* Runs lookups, starts connections and finishes background closes. */

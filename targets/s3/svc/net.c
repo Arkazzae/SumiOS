@@ -19,6 +19,8 @@ static struct {
     uint32_t retry;
     clock_phase_t clock;
     bool started;
+    svc_net_step_fn *step;
+    svc_net_due_fn *due;
 #ifdef SVC_TEST_NET
     uint32_t test_router, test_dns;
 #endif
@@ -61,6 +63,22 @@ const dhcp_t *svc_net_lease(void)
 ip_stack_t *svc_net_stack(void)
 {
     return &net.ip;
+}
+
+void svc_net_hook(svc_net_step_fn *step, svc_net_due_fn *due)
+{
+    net.step = step;
+    net.due = due;
+}
+
+dns_t *svc_net_dns(void)
+{
+    return &net.dns;
+}
+
+ip_link_t *svc_net_link(void)
+{
+    return net.link;
 }
 
 #ifdef SVC_TEST_NET
@@ -170,6 +188,8 @@ void svc_net_run(void *context, uint32_t now)
         }
         clock_step(now);
     }
+    if (net.step)
+        net.step(now);
     svc_stack_step(now);
     svc_tasks_step(now);
     /* What the fibers queued leaves with the ACKs of what they read. */
@@ -184,7 +204,9 @@ uint32_t svc_net_due(uint32_t now)
     /* Received frames are only seen by polling the link. */
     if (net.link && due > SVC_NET_POLL)
         due = SVC_NET_POLL;
-    uint32_t timers = ip_wait(&net.ip, now);
+    uint32_t timers = ip_wait(&net.ip, now), extra = net.due ? net.due(now) : UINT32_MAX;
+    if (extra < due)
+        due = extra;
     return timers < due ? timers : due;
 }
 

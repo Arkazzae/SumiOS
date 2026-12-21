@@ -42,6 +42,16 @@ bool svc_net_online(void);
 bool svc_net_clock_set(void);
 const dhcp_t *svc_net_lease(void);
 ip_stack_t *svc_net_stack(void);
+dns_t *svc_net_dns(void);
+/* The service link, NULL before one attaches. */
+ip_link_t *svc_net_link(void);
+
+/* One more piece of work on every turn, after ip_input: the VPN session
+ * (vpn.c) while it runs. due says when it next has work. NULLs remove it.
+ * A hook, so a build without the VPN links none of it. */
+typedef void svc_net_step_fn(uint32_t now);
+typedef uint32_t svc_net_due_fn(uint32_t now);
+void svc_net_hook(svc_net_step_fn *step, svc_net_due_fn *due);
 
 #ifdef SVC_TEST_NET
 /* QEMU only: slirp leaves the router and DNS options out of its leases

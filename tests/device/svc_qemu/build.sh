@@ -22,6 +22,10 @@ fi
 # Docker's CA, client certificate and key as PEM (docker.h).
 cc -std=c17 -O2 -Wall -Wextra -Werror $ssl -Itests "$src/chain.c" tests/tls_chain.c -lcrypto -o "$dest/chain"
 "$dest/chain" "$dest"
+# The WireGuard server and this build's keys: the image's /vpn/wg0.conf
+# in wg_test.h, the server's side in wg_peer.txt.
+cc -std=c17 -O2 -Wall -Wextra -Werror $ssl -Itests "$src/wg_peer.c" tests/wg_peer.c -lcrypto -o "$dest/wg_peer"
+"$dest/wg_peer" keys "$dest"
 # SSH host keys, a login key and the image's view of them, for this build.
 "$python" -B "$src/ssh_keys.py" "$dest"
 "$python" -B tls/roots.py tls/roots/names.txt tls/roots/mozilla.crt "$dest/roots.c"
@@ -42,7 +46,7 @@ for file in svc/net.c svc/stack.c svc/system.c svc/room.c svc/conn.c svc/http.c 
            svc/tasks.c fiber.c fiber_s3.S ip/core.c ip/tcp.c ip/dhcp.c ip/dns.c ip/sntp.c ip/opencores.c \
            tls/client.c tls/aead.c tls/cert.c tls/curve.c tls/hash.c tls/rsa.c crypto/*.c "$dest/roots.c" \
            boot/loader/sha256.c "$system/weather.c" "$system/forecast.c" ../../components/update/src/json.c \
-           store.c format.c decimal.c ssh/ssh.c ssh/packet.c ssh/ed25519.c; do
+           store.c format.c decimal.c ssh/ssh.c ssh/packet.c ssh/ed25519.c wg/wg.c wg/blake2s.c; do
     n=$((n + 1))
     "$cc" $flags -c "$file" -o "$dest/obj/s3shell-svc-$n-${file##*/}.o"
 done
@@ -56,6 +60,14 @@ for file in "$system/direct/direct.c" "$system/direct/feeds.c" "$system/direct/a
     case $file in *mail.c) heap="-Dmalloc=svc_lent_malloc -Dfree=svc_lent_free" ;; svc/*) heap= ;; esac
     "$cc" $flags -I$system/direct -Dvsnprintf=s3_vsnprintf -Dstrtol=s3_strtol $heap \
         -c "$file" -o "$dest/obj/s3shell-svc-$n-${file##*/}.o"
+done
+# The VPN: the release os_vpn_* calls, profile parsers and route checks
+# unchanged, on svc/vpn.c.
+vpn="-I../../components/vpn -I../../components/vpn/include"
+for file in svc/vpn.c "$system/vpn.c" ../../components/vpn/wg_profile.c ../../components/vpn/wg_transport.c \
+           ../../components/vpn/openvpn.c; do
+    n=$((n + 1))
+    "$cc" $flags $vpn -I../../sdk/include -c "$file" -o "$dest/obj/s3shell-svc-$n-${file##*/}.o"
 done
 # FTP's files on the native FAT, on a card in RAM instead of SD.
 for file in svc/card.c card/fat.c card/names.c card/volume.c card/directory.c card/files.c \

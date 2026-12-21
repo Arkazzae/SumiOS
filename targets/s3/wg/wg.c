@@ -588,12 +588,17 @@ uint32_t wg_due(const wg_t *w, uint32_t now)
     return until(w->zero_on, w->zero_at, now, best);
 }
 
+void wg_want(wg_t *w, uint32_t now)
+{
+    if (!usable(&w->current, now) && !w->retry_on)
+        initiate(w, now);
+}
+
 size_t wg_seal(wg_t *w, uint32_t now, uint8_t *buf, size_t size)
 {
     wg_keypair_t *k = &w->current;
     if (!usable(k, now)) {
-        if (!w->retry_on)
-            initiate(w, now);
+        wg_want(w, now);
         return 0;
     }
     /* Section 6.2: the initiator of a session rekeys it as it ages. */
