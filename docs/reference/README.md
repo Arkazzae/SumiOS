@@ -1,0 +1,34 @@
+# Reference
+
+Every function, type and constant an app can use. `#include "sumios.h"` brings in all of it.
+
+| Page | What is in it |
+| --- | --- |
+| [The app](app.md) | [`os_app_t`](app.md#os_app_t), when each function is called and how long it may take |
+| [Keys](key.md) | [`os_key_t`](key.md#os_key_t), [`os_typing`](key.md#os_typing), [`os_key_text`](key.md#os_key_text) |
+| [Surface and colour](gfx-surface.md) | [`gfx_rgb`](gfx-surface.md#gfx_rgb), [`gfx_clear`](gfx-surface.md#gfx_clear), [`gfx_surface_clip`](gfx-surface.md#gfx_surface_clip), writing pixels |
+| [Shapes, pictures and icons](gfx-shapes.md) | [`gfx_rect`](gfx-shapes.md#gfx_rect), [`gfx_round`](gfx-shapes.md#gfx_round), [`gfx_image`](gfx-shapes.md#gfx_image), [`gfx_icon`](gfx-shapes.md#gfx_icon), [`gfx_arc`](gfx-shapes.md#gfx_arc) and other outlines |
+| [Text and numbers](gfx-text.md) | [`gfx_text`](gfx-text.md#gfx_text), measuring and cutting text, [`gfx_number`](gfx-text.md#gfx_number) |
+| [System](system.md) | [`os_font`](system.md#os_font), [`os_time`](system.md#os_time), [`os_save`](system.md#os_save), [`os_card`](system.md#os_card), [`os_tone`](system.md#os_tone), [`os_tilt`](system.md#os_tilt), [`os_random`](system.md#os_random), cities, language |
+| [Files](files.md) | [`os_open`](files.md#os_open), folders, [`os_error`](files.md#os_error) |
+| [Music and radio](play.md) | [`os_play`](play.md#os_play) and its controls |
+| [Weather](weather.md) | [`os_weather_request`](weather.md#os_weather_request), [`os_weather_read`](weather.md#os_weather_read) |
+| [C library](c-library.md) | What works from `string.h`, `stdlib.h`, `stdio.h` and `math.h` |
+
+Reserved for official apps. Yours is refused on the device:
+
+| Page | What is in it |
+| --- | --- |
+| [Microphone, infrared, keyboard and gyroscope](devices.md) | `os_voice`, `os_ir`, `os_hid`, `os_turn` |
+| [Requests of the network apps](connect.md) | `os_request`, `os_response` |
+| [Chat](chat.md), [VPN](vpn.md), [Encryption for Passwords](vault.md) | One app each |
+
+Around the code: [app.json](app-json.md), [limits](limits.md), [build errors](build-errors.md).
+
+## The three builds
+
+An entry says so when the builds differ.
+
+- **Simulator** runs your code on the computer, compiled for the computer. Tests use the same stand-in for the system.
+- **Release system** is what the [releases](../../../../releases) install. It is built with ESP-IDF.
+- **Native build** is the [port without ESP-IDF](../../targets/s3/README.md). It starts only official packages.
