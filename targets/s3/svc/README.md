@@ -12,8 +12,9 @@ whole layer into a native image and runs the release Weather, News and
 Nami services and the chat service over the
 [native IPv4 stack](../ip/README.md), end to end. The Cardputer
 runtime has the hook behind `S3_SERVICES`, and `make test-s3-apps` links
-a board image with it (`build/s3/services`) to check that it fits. The
-packaged firmware leaves it out for now: the Cardputer has no link with a
+a board image with it and Weather (`build/s3/services`) to check that it
+fits in the [room](#room-on-the-cardputer). The packaged firmware leaves
+it out for now: the Cardputer has no link with a
 default route until the Wi-Fi station exists, so every service would
 report offline. The host tests run the seam against a local server.
 
@@ -72,7 +73,7 @@ table to 127.0.0.1.
   a connection whose link is not the service link is aborted before its
   SYN leaves and reports `SVC_TCP_REFUSED`. With no such link every open
   fails at once with the same error.
-* Three handles, `SVC_CONNECTIONS` plus one that may still be closing,
+* Two handles, `SVC_CONNECTIONS` plus one that may still be closing,
   each with a static 2,920-byte receive buffer (the window it offers) and
   a 1,024-byte send buffer, room for two TLS records. A static assert
   keeps three of the stack's six TCP slots (`IP_TCP_MAX`) for the
@@ -168,7 +169,9 @@ pushes an earlier turn back.
 * [`tasks.c`](tasks.c) and [`compat/`](compat) map `xTaskCreatePinnedToCore`,
   `vTaskDelete`, `vTaskDelay`, critical sections and NVS onto fibers.
   Critical sections are empty, because nothing runs between two parks.
-  The pool has two 10 KiB slots by default. A larger stack request fails.
+  Tasks run on the stacks of the [room](#room-on-the-cardputer): two of
+  6,144 bytes. A release request up to 10,240 bytes gets one. A larger
+  request, or a third task at once, fails.
 
 Platform hooks: `svc_random`, `svc_utc` and `interrupted()`. Outside a
 fiber every wait fails at once.
@@ -182,14 +185,15 @@ Built with the native flags (`-Os`, Xtensa GCC 15.2). Sizes are from
 |---|---:|---:|
 | `fiber.c` | 927 | 12 |
 | `fiber_s3.S` | 110 | 0 |
-| `svc/conn.c` | 1,588 | 48,544 |
+| `svc/room.c` | 789 | 36,604 |
+| `svc/conn.c` | 1,479 | 0 |
 | `svc/http.c` | 4,261 | 0 |
 | `svc/network.c` | 1,400 | 9,217 |
 | `svc/download.c` | 371 | 0 |
 | `svc/md5.c` | 799 | 0 |
 | `svc/trust.c` | 81 | 0 |
-| `svc/tasks.c` | 394 | 20,592 |
-| `svc/stack.c` | 1,318 | 13,924 |
+| `svc/tasks.c` | 396 | 112 |
+| `svc/stack.c` | 1,327 | 9,288 |
 | `svc/net.c` | 977 | 2,344 |
 | `svc/system.c` | 774 | 2,352 |
 | `svc/board.c` | 180 | 0 |
@@ -198,13 +202,13 @@ Built with the native flags (`-Os`, Xtensa GCC 15.2). Sizes are from
 | `svc/glue.c` | 487 | 23,747 |
 | `svc/chat.c` | 1,801 | 8,023 |
 
-Each connection takes 24,272 bytes, mostly the TLS record buffer.
-`stack.c` holds three TCP handles with their 3,944 bytes of buffers and
-a 560-byte DNS query each. `net.c` holds the stack, the resolver with
-its cache, DHCP and SNTP.
-`network.c` keeps 9 KiB for the Docker PEM files. There
-are two, for FTP's control and data connections. Set `SVC_CONNECTIONS`,
-`SVC_TASKS` and `SVC_TASK_STACK` to change the pools.
+`room.c` holds the one connection, 24,272 bytes and mostly the TLS
+record buffer, and the two task stacks. `stack.c` holds two TCP
+handles with their 3,944 bytes of buffers and a 560-byte DNS query
+each. `net.c` holds the stack, the resolver with its cache, DHCP and
+SNTP. `network.c` keeps 9 KiB for the Docker PEM files. Set
+`SVC_CONNECTIONS`, `SVC_TASKS`, `SVC_TASK_STACK` and `SVC_ROOM_WAIT` to
+change the room.
 
 Stack from `-fstack-usage` (see `build/s3/svc/*.su`), above the caller:
 
@@ -273,8 +277,8 @@ cancellation during a stall and a full connection pool.
 The [QEMU service test](../../../tests/device/svc_qemu/run.py) links
 `weather.c` and `forecast.c` unchanged with `download.c`, `conn.c`,
 `http.c`, the TLS client, the IPv4 stack and [`net.c`](net.c) into one
-native image. `make test-s3` and `make test-s3-apps` run it after the
-IPv4 test. It takes about 2.5 s.
+native image, with the room's sizes. `make test-s3` and
+`make test-s3-apps` run it after the IPv4 test. It takes about 2.7 s.
 
 1. With no service link, as on the Cardputer today, `os_weather_request`
    ends in `OS_WEATHER_OFFLINE` after about 1.1 s of guest time, with
@@ -291,12 +295,22 @@ IPv4 test. It takes about 2.5 s.
    server takes every request of the run. Its
    certificate comes from a CA made for each build, trusted only in this
    image through `SVC_TEST_TRUST`.
+5. Weather and a second download start at once on the room's one
+   connection. The second waits in line and runs when Weather gives the
+   connection back. A third task finds both stacks taken and is refused
+   at once. Both downloads end with the full body, and nothing is left
+   taken, waiting or allocated.
 
-The runner checks the lease, the clock against the host's, the request
+The image fails if a task's measured peak times 1.5 exceeds its stack,
+the room's stated margin. The runner checks the lease, the clock against the host's, the request
 line and Host field, close_notify, the parsed forecast (including
 `lround` of 2.5 and -0.5), the copy saved in the native store, the two
-DNS questions in order and the SNTP request. Nothing leaves the machine.
-slirp forwards only the one `guestfwd` port. `guestfwd` carries only TCP
+DNS questions in order, the SNTP request and the line in step 5: the
+three requests, one wait, no refusal. Nothing leaves the machine.
+slirp forwards only the one `guestfwd` port. A `tcp:` target would open
+one host connection for the whole run, so the target is `cmd:`, a
+relay to the runner's HTTPS server that QEMU starts for each guest
+connection. `guestfwd` carries only TCP
 and slirp drops guest UDP under `restrict=on`, so QEMU's network is a hub
 with a third port: a UDP socket on 127.0.0.1 that the runner reads. The
 runner answers ARP for 10.0.2.53 and relays the DNS and SNTP payloads to
@@ -326,21 +340,132 @@ Weather uses `download`. News and Nami, later in the same run, use
 `fetch_url`.
 
 The Weather fiber's measured peak in QEMU is 3,808 bytes of its
-10,240-byte slot (the release asks for 9,216), with TLS 1.2,
+6,144-byte stack (the release asks for 9,216), with TLS 1.2,
 ECDHE-RSA and ChaCha20-Poly1305 and RSA-2048 certificates. The static
 estimate is 4,416: `fetch` (336) above the `download` path (4,080).
 
 ### Room on the Cardputer
 
-`make test-s3-apps` links the interactive board with `S3_SERVICES` as
-`build/s3/services/primary.elf`. With the network, the adapter and the
-hook, BSS grows by 16,400 bytes to 249,680, which fits the 284 KiB
-budget. Nothing calls a service there, so the linker drops the
-connections and task stacks. Linking Weather in as well
-(`-u os_weather_request`) overflows the budget by about 42 KiB: two
-24 KiB connections and two 10 KiB task stacks do not fit next to the
-desktop. The TLS record buffers need another home, such as the 64 KiB
-page the Portal borrows, before a service can ship in the firmware.
+A cold-boot image has 284 KiB of data RAM from 0x3fca0000: resident
+data, then BSS, then the 12 KiB main stack and its 64-byte guard. What
+is left above the stack is spare. `make test-s3-apps` links
+`build/s3/services/primary.elf`: the interactive board with
+`S3_SERVICES` and the release Weather service linked in
+(`-Wl,-u,os_weather_request`), as a native Weather app would. Its link
+and `image.py` fail when it does not fit.
+
+Before the room, that board fitted only because nothing called a
+service, so the linker dropped the pools: BSS 249,680, 40,864 bytes
+spare. With Weather linked it needed 30,592 bytes more than the budget:
+two connections of 24,272, two 10 KiB stacks and the 2,304-byte heap.
+
+#### What uses the RAM
+
+The largest BSS users of the board with Weather linked, from
+`build/s3/services/primary.map`:
+
+| Symbol | File | Bytes | What it is | Shared |
+|---|---|---:|---|---|
+| `page` | `app_host.c` | 65,536 | the app page | The open app (up to 48 KiB), or with no app open the shell's frame (56,896), the Portal (59,116), SD and USB staging or the tour. Never two at once. |
+| `pixels` | `desktop.c` | 65,280 | the panel's frame buffer | Drawn every frame. The store borrows it to mount at boot. |
+| `p` | `playback.c` | 49,000 | the music player and MP3 decoder | In use while music plays, over the shell and every app. |
+| `pool` | `svc/room.c` | 24,272 | the service connection | Room |
+| main stack | `ram.ld` | 12,352 | the scheduler's stack and guard | |
+| `stacks` | `svc/room.c` | 12,288 | two service fiber stacks | Room |
+| `image` | `store.c` | 12,288 | the settings store's RAM copy | |
+| `st` | `svc/stack.c` | 9,288 | two TCP handles with buffers | |
+| `blocks` | `i2s.c` | 5,120 | audio DMA buffers | |
+| `notices` | `civil.c` | 4,256 | a notice per app | |
+| `slots` | `card/files.c` | 3,664 | open files | |
+| `update` | `runtime.c` | 3,104 | the SD card update | |
+| `shell` | `home.c` | 2,456 | the shell's state | |
+| `net` | `svc/net.c` | 2,344 | stack, resolver, DHCP, SNTP | |
+| `small`, `large` | `svc/system.c` | 2,304 | the Weather heap | |
+| `pcm` | `pcm.c` | 2,060 | an app's own audio | |
+
+#### Where the room is, and why
+
+One connection needs 24,272 bytes in one piece, 16,640 of them for the
+TLS record buffer. Places that could lend it:
+
+* **The app page.** With an app open, 65,536 minus the app's memory is
+  free, at least 16,384: 256 bytes short of one record buffer. With no
+  app open the shell's frame leaves 8,640 bytes and the Portal 6,420.
+  Services run with no app open too (the Store, the update download),
+  and a Weather fiber outlives the app that asked (`app_hold` is a
+  stand-in), so every hand-over of the page would need a synchronous
+  revoke: cancel, step the fibers until they end, release. The page
+  would serve some services some of the time, for the most complex
+  rules.
+* **Sharing with the Portal.** The Portal takes 59,116 of the page
+  whenever the cable is up, while the shell stays usable and may start
+  a download. Either the Portal or the service would have to wait or be
+  cut off.
+* **The player buffer.** Music plays over everything, including while
+  a forecast loads.
+* **The frame buffer.** Drawn every frame.
+
+So the room is static and smaller, in [`room.c`](room.c):
+
+* **One connection** instead of two. A fiber that finds it taken waits
+  in a first-come line for up to 10 s (`SVC_ROOM_WAIT`). Then it is
+  told there is no room: `download` returns `DOWNLOAD_NO_MEMORY`,
+  Weather publishes `OS_WEATHER_FAILED`, `stream_open` returns NULL.
+  Cancelling the fiber ends the wait at once. A fiber that holds the
+  connection is refused a second one at once instead of waiting on
+  itself, so FTP, which holds control and data connections, needs a
+  second connection from somewhere before it can run here. The line has
+  `SVC_TASKS + 2` places, and a fiber that breaks or ends leaves it.
+* **A connection whose fiber broke or ended** without giving it back is
+  taken back by the next taker: TLS cleared, TCP closed without
+  close_notify, the whole connection wiped.
+* **Two task stacks of 6,144 bytes** instead of 10,240. Weather's
+  measured peak is 3,808 (1.5 times is 5,712). Its static bound is
+  4,416 plus 370 for a park (1.25 times is 5,983). 6,144 covers both,
+  and the QEMU test fails when a task's peak times 1.5 exceeds its
+  stack. A release request up to 10,240 bytes gets a native stack,
+  because release sizes count ESP-IDF's lwIP and mbedTLS frames. Larger
+  requests (SSH asks 20,480, `direct.c` 14,336) and a third task at
+  once are refused, and Weather then publishes `OS_WEATHER_FAILED`.
+  Services whose static estimates are deeper (News 6,450, Nami 6,900,
+  mail 7,780) must be measured on a fiber first. Each 1 KiB more per
+  stack costs 2 KiB of BSS.
+* **Two TCP handles** in `stack.c` instead of three, since there is
+  one connection plus one that may still be closing.
+
+The Portal and the room never share memory: the Portal lives in the
+page, the room in BSS. A service may run while the Portal is up, and
+the Portal may start while a service runs. The one thing they would
+share is the TCP table once the cable and a Wi-Fi link use one stack:
+the Portal's three clients and the two service handles stay within
+`IP_TCP_MAX`.
+
+[`test_svc_room.c`](../tests/test_svc_room.c) checks the rules under
+AddressSanitizer and UBSan on host fibers: the order of the line, a
+newcomer that may not pass a waiter, the 10 s limit, cancelling, the
+second connection refused to its holder, a full line, a broken holder
+and a broken waiter, the task slots and request sizes, and two tasks
+sharing the connection. [`test_svc_stack.c`](../tests/test_svc_stack.c)
+runs three Portal clients and both service handles on one stack at
+once, both carrying data, with a third service handle refused.
+
+#### The result
+
+| Board image | BSS | Spare |
+|---|---:|---:|
+| services, before the room, Weather not linked | 249,680 | 40,864 |
+| services, before the room, Weather linked | 308,784 | 30,592 over |
+| services, with the room, Weather linked | 284,080 | 6,464 |
+
+The room is 36,604 bytes. Weather's other state (the heap, its forecast
+and reader) brings the total to 39,040. 6,464 bytes are left, and the
+Wi-Fi station's buffers will need a home of their own. One stack fewer
+(`SVC_TASKS` 1) gives back 6,144 bytes; a second service then gets
+"failed" at once instead of waiting in line.
+
+Weather is not a native package yet (`boot/catalog/apps.inc`), so the
+interactive QEMU board cannot open it, and that board has no network
+device: it would show the forecast offline.
 
 ## Store and system updates
 
