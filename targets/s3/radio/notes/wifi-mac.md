@@ -541,11 +541,46 @@ from the PHY's own calibration. Findings:
   `SYSTEM_WIFIMAC_RST` and `0xC1800004` before it. The driver writes no
   register in `0x60033400`–`0x6003344F`. `[device]`
 
+- **Sensitivity against ESP-IDF on the same board.** A lab reference
+  ran ESP-IDF's own Wi-Fi stack (v6.1.1, null mode, promiscuous
+  receive) from RAM on the same Cardputer. It ran without the 1 s PLL
+  and temperature tracking timer, like the driver image. Four
+  reference runs and four driver runs alternated with the board left
+  in place. Both followed the same schedule: 5 s on channels 1, 6 and
+  11, then six sweeps of 200 ms per channel over 1–13. `[device]`
+  - Both images heard the same three BSSIDs of one access point on
+    channel 6 and no other network.
+  - Both missed the same networks: two that a laptop listed on channel
+    13 at -74 dBm and one on channel 9 at -94 dBm.
+  - Median RSSI per BSSID was equal (-74 dBm) in seven of the eight
+    runs. One reference run read -78 dBm and one driver run swung
+    between -73 and -81 dBm in its sweeps, so the swing follows the
+    room, not the image.
+  - Delivery in the 5 s dwell was 0.96–1.00 of the beacons expected at
+    102.4 ms in both images.
+  - Noise floor was -99 dBm in both.
+  - The driver therefore misses no step that changes what is received.
+    A low RSSI against a laptop comes from the board's antenna and
+    placement, not from the MAC set-up.
+- **Registers ESP-IDF sets and the driver does not.** At the end of the
+  reference run on channel 11, these MAC words differ from the
+  driver's: the frame classifier for the reserved last buffer
+  (`0x6003311C`–`0x6003316C`), the rate and ACK words `0x6003340C` (IDF
+  `0x19191919`, reset value `0x11111110`) and `0x60033418` (IDF `0`,
+  reset value `0x11111110`), crypto `0x60033800`–`0x60033840`, the
+  interrupt enable `0x60033C34`, the own-address slots, and the TSF and
+  coexistence words `0x60035028` and `0x60035058`. None of them changed
+  delivery or RSSI in the comparison above. `[device]`
+- **Noise floor in the header.** Byte 20 of the RX header reads -97 to
+  -99 dBm in frames from the driver, which writes nothing there. The
+  hardware fills the noise-floor field (§3.3). `[device]`
+
 Open after these runs:
 
-- The RSSI the MAC reports for one access point was about 29 dB below
-  what a laptop next to the board reported. Whether that is the board's
-  antenna or a missing RSSI offset is not known. `[device]`
+- After a channel change the ring can still hold frames received on
+  the old channel, and the driver tags them with the new one. In one
+  run, the first beacon of each channel-6 BSSID was tagged channel 11
+  after a retune from 6 to 11. `[device]`
 - The meaning of the RX end state at `0x600330A8`. Sampled while
   receiving, it takes values such as `0x00`, `0x41`, `0x51`, `0x53` and
   `0x63`. `[device]`
@@ -559,7 +594,7 @@ Ranked by how much each blocks the first milestone.
 | 1 | Minimum `mac_txrx_init` and sniffer register state for promiscuous RX | M1 | Stage B/D dumps; then bisect from a full register image with our own code |
 | 2 | Can the MAC be reset or re-inited without breaking the scaffold's PHY and channel? | M1 | Stage C comparison; try ordering on hardware |
 | 3 | Clock bit that gates the MAC inside `0x78078F`, and the power domain state without `CONFIG_MAC_BB_PD` | M1 | Stage A vs. B for S1/S2 |
-| 4 | Does hardware write the full 48-byte header (channel, noise floor, timestamp)? | M1 quality | Stage D buffer dumps compared with the promiscuous callback output |
+| 4 | Does hardware write the full 48-byte header (channel, noise floor, timestamp)? | M1 quality | Noise floor: yes (§11.1). Channel and timestamp: stage D buffer dumps compared with the promiscuous callback output |
 | 5 | Meaning of interrupt bits 21, 23, 27, 28, 5, 6, 12, 13 and of watchdog bit 11 | M1 robustness | Stage D status sampling |
 | 6 | Which copy of the 102 shared `rom_pp`/`libpp` functions runs (ROM assignment vs. library) | Analysis accuracy | Link map of the lab build. Disassembling `esp32s3_rev0_rom.elf` would need a decision under the rules. |
 | 7 | TXQ state types 0/1 bit meanings; PLCP word fields on the S3 | M2+ (TX) | Further static work on `lmacProcessTxComplete`, `mac_tx_set_plcp1`. No hardware TX until approved. |
