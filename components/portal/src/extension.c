@@ -89,7 +89,9 @@ bool portal_extension_card_path(const char *id, char path[PORTAL_EXTENSION_CARD_
     return true;
 }
 
-/* As RESERVED in components/portal/web/ext-bridge.js and tools/apps/portal.py. */
+/* The Portal's own windows, every service client of the system, even one whose window the firmware
+ * no longer keeps in the Portal, and the words its service API takes. RESERVED in
+ * components/portal/web/ext-bridge.js leaves out the services whose windows are carried. */
 static const char *const reserved[] = {
     "screen", "files", "notes", "paint", "store", "settings", "terminal", "launcher",
     "mail", "nami", "news", "docker", "ftp", "ssh", "poll", "cancel",

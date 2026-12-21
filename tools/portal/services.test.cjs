@@ -83,12 +83,26 @@ async function test(browser, language, mobile) {
       await get('.win:has(.svc)').screenshot({ path: join(process.env.SUMI_SHOTS, file), animations: 'disabled' })
     }
   }
-  // GitHub's window comes from its app, in a sandboxed frame that reaches the device only
-  // through the Portal's checks.
-  async function github() {
+  // A window an app brings, in a sandboxed frame that reaches the device only through the
+  // Portal's checks. Everything in it is looked for inside the frame.
+  const frame = page.frameLocator('.ext-frame')
+  const inside = css => frame.locator(css)
+  const enter = async id => {
     await get('.dock [data-shortcut="launcher"]').click()
-    await get('.app-tile:not([data-device]):has(img[src="/x/github/icon.svg"])').click()
-    const gh = page.frameLocator('.ext-frame')
+    await get('.app-tile:not([data-device]):has(img[src="/x/' + id + '/icon.svg"])').click()
+  }
+  const leave = () => get('.win:has(.ext) .wx').click()
+  const picture = async name => {
+    const layout = await inside('.svc').evaluate(el => [el.scrollWidth, el.clientWidth])
+    assert.equal(layout[0], layout[1], name)
+    if (process.env.SUMI_SHOTS) {
+      const file = (mobile ? 'mobile-' : '') + name + '.png'
+      await get('.win:has(.ext)').screenshot({ path: join(process.env.SUMI_SHOTS, file), animations: 'disabled' })
+    }
+  }
+  async function github() {
+    const gh = frame
+    await enter('github')
     await gh.locator('.svc:not([aria-busy]) .svc-entry').first().waitFor()
     assert.equal(await gh.locator('.svc-entry').count(), 3)
     assert.equal(await gh.locator('select option').first().textContent(), 'Arkazzae/SumiOS')
@@ -99,13 +113,10 @@ async function test(browser, language, mobile) {
     await gh.locator('.svc:not([aria-busy]) .svc-diff .ins').waitFor()
     for (const line of ['github\nhosts\n', 'github\nlist\n0', 'github\nread\n0\tp\t43', 'github\ndiff\n0\tp\t43'])
       assert(sent.includes(line), line)
-    if (process.env.SUMI_SHOTS) {
-      const file = (mobile ? 'mobile-' : '') + 'github.png'
-      await get('.win:has(.ext)').screenshot({ path: join(process.env.SUMI_SHOTS, file), animations: 'disabled' })
-    }
+    await picture('github')
     const before = sent.length
-    const inside = page.frames().find(f => f.url().endsWith('/x/github/index.html'))
-    const probe = await inside.evaluate(async () => {
+    const own = page.frames().find(f => f.url().endsWith('/x/github/index.html'))
+    const probe = await own.evaluate(async () => {
       const out = { origin: self.origin }
       try { out.cookie = document.cookie } catch (e) { out.cookie = e.name }
       try { out.storage = !!localStorage } catch (e) { out.storage = e.name }
@@ -151,7 +162,7 @@ async function test(browser, language, mobile) {
     assert.deepEqual(away, [])
     assert.equal(asked.length, 1)
     assert(!/sumi=/.test(asked[0].cookie || ''), JSON.stringify(asked))
-    await get('.win:has(.ext) .wx').click()
+    await leave()
   }
 
   try {
@@ -178,11 +189,19 @@ async function test(browser, language, mobile) {
     await wait()
     assert(sent.includes('nami\nplay\n0\ta\t0\t1'))
     await close()
-    await launch('news')
-    await get('.svc-entry').first().click()
-    await get('.svc-copy').waitFor()
-    await shot('news')
-    await close()
+    await enter('news')
+    await inside('.svc:not([aria-busy]) .svc-entry').first().waitFor()
+    assert.equal(await inside('.svc-entry').count(), 3)
+    await inside('.svc-tabs button').nth(2).click()
+    assert.equal(await inside('.svc-entry').count(), 1)
+    await inside('.svc-tabs button').first().click()
+    await inside('.svc-search input').fill('polnocy')
+    assert.equal(await inside('.svc-entry').count(), 1)
+    await inside('.svc-search input').fill('')
+    await inside('.svc-entry').first().click()
+    assert.match(await inside('.svc-copy').innerText(), /Most łączy/)
+    await picture('news')
+    await leave()
     await launch('docker')
     await get('.container-detail button.primary').click()
     await wait()
@@ -202,18 +221,21 @@ async function test(browser, language, mobile) {
     await shot('ssh')
     await close()
     missing = true
-    await launch('news')
+    await enter('news')
     await get('.svc-profile [name=name]').fill('Serwis')
     await get('.svc-profile [name=url]').fill('https://example.test/feed')
     missing = false
     await get('.svc-settings [type=submit]').click()
-    await wait()
+    await inside('.svc:not([aria-busy]) .svc-entry').first().waitFor()
     assert(sent.some(x => x.startsWith('news\nsave\n[profile]\nname=Serwis\nurl=https://example.test/feed\n')))
-    await close()
+    await leave()
     locked = true
     await launch('mail')
     await get('.svc-guide').waitFor()
     await close()
+    await enter('news')
+    assert.equal(await inside('.svc-guide code').innerText(), 'https://127.0.0.1')
+    await leave()
     locked = false
     await get('.dock [data-shortcut=settings]').click()
     await get('.pref-tabs button').nth(4).click()

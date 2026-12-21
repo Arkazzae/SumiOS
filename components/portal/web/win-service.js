@@ -102,7 +102,7 @@ export function makeService(id, body, ctx, first) {
   }
   async function home() {
     clear()
-    if (id !== 'mail' && id !== 'news') {
+    if (id !== 'mail') {
       hosts = rows(await send(id === 'nami' ? 'servers' : 'hosts'))
       if (!hosts.length) return settings()
       if (index >= hosts.length) index = 0
@@ -113,7 +113,7 @@ export function makeService(id, body, ctx, first) {
       current: () => live && version === view, onLeave: fn => { leave = fn },
       changed: value => { edited = value }, check }
     if (id === 'nami') await showPlayer(ui)
-    else if (['mail', 'news'].includes(id)) await inbox(ui)
+    else if (id === 'mail') await inbox(ui)
     else await showHost(ui)
   }
   function open(arg) {
@@ -129,8 +129,7 @@ export function makeService(id, body, ctx, first) {
 const initials = name => label([...name][0]?.toUpperCase() || '·', 'svc-avatar hue-' + (name.charCodeAt(0) % 5))
 
 async function inbox(ui) {
-  const { id, panel, head, root, send, run, check, changed } = ui
-  const mail = id === 'mail'
+  const { panel, head, root, send, run, check, changed } = ui
   const items = rows(await send('list', ''))
   const list = el('svc-list')
   const article = h('article', { class: 'svc-article' })
@@ -147,15 +146,10 @@ async function inbox(ui) {
     b.dataset.filter = value
     actions.append(b)
   }
-  if (mail) {
-    actions.append(button(t('netCompose'), () => compose(), 'primary'))
-    tab(t('netInbox'), '')
-    tab(t('netStars'), '*')
-    tab(t('netUnread'), 'u')
-  } else {
-    tab(t('netAll'), '')
-    for (const name of new Set(items.map(item => item[0]))) tab(name, name)
-  }
+  actions.append(button(t('netCompose'), () => compose(), 'primary'))
+  tab(t('netInbox'), '')
+  tab(t('netStars'), '*')
+  tab(t('netUnread'), 'u')
   const back = () => {
     if (!check()) return
     changed(false)
@@ -211,32 +205,28 @@ async function inbox(ui) {
   }
   async function read(r) {
     if (!check()) return
-    const reply = mail ? await send('read', r[5]) : r[3]
+    const reply = await send('read', r[5])
     const tools = el('svc-articlebar', tool('back', t('netBack'), back))
     const title = h('h2', { text: r[1] })
     const text = h('div', { class: 'svc-copy', text: reply || t('netNoText') })
-    if (mail) {
-      r[3] = r[3].replace('u', '')
-      tools.append(star(r), button(t('netReply'), () => compose(r)))
-    }
-    const meta = [r[0], mail ? r[4] : '', r[2]]
+    r[3] = r[3].replace('u', '')
+    tools.append(star(r), button(t('netReply'), () => compose(r)))
+    const meta = [r[0], r[4], r[2]]
     changed(false)
-    detail(r, tools, title, el('svc-byline', mail ? initials(r[0]) : null, label(meta.filter(Boolean).join(' · '))), text)
+    detail(r, tools, title, el('svc-byline', initials(r[0]), label(meta.filter(Boolean).join(' · '))), text)
   }
 
   function draw() {
     for (const b of actions.querySelectorAll('[data-filter]')) b.setAttribute('aria-pressed', String(b.dataset.filter === filter))
     const query = fold(search.value)
-    const matching = items.filter(r => (!filter || (mail ? r[3].includes(filter) : r[0] === filter)) &&
+    const matching = items.filter(r => (!filter || r[3].includes(filter)) &&
       fold(r.join(' ')).includes(query))
     list.replaceChildren()
     for (const r of matching) {
-      let content
-      if (mail) content = [initials(r[0]), el('svc-main', h('strong', { text: r[0] }), label(r[1])), label(r[2], 'svc-date')]
-      else content = [el('svc-main', h('strong', { text: r[1] }), label(r[0])), label(r[2], 'svc-date')]
-      const item = el('svc-row', button(content, () => run(() => read(r)), 'svc-entry'), mail ? star(r) : null)
+      const content = [initials(r[0]), el('svc-main', h('strong', { text: r[0] }), label(r[1])), label(r[2], 'svc-date')]
+      const item = el('svc-row', button(content, () => run(() => read(r)), 'svc-entry'), star(r))
       item.classList.toggle('selected', selected === r)
-      item.classList.toggle('unread', mail && r[3].includes('u'))
+      item.classList.toggle('unread', r[3].includes('u'))
       list.append(item)
     }
     if (!matching.length) list.append(el('svc-empty', t('netEmpty')))

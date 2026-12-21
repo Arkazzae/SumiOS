@@ -4,6 +4,7 @@
 import gzip
 import hashlib
 import json
+import re
 import shutil
 import struct
 import sys
@@ -73,6 +74,21 @@ class Pack(unittest.TestCase):
             with self.subTest(ident):
                 (self.app / "app.json").write_text(json.dumps(dict(self.info, id=ident)))
                 self.refused(f"a window of its own called {ident}")
+
+    def test_every_list_of_taken_ids_agrees(self):
+        def ids(path, start):
+            text = (ROOT / path).read_text(encoding="utf-8")
+            text = text[text.index(start):]
+            return set(re.findall(r"[\"']([a-z]+)[\"']", text[:re.search(r"[}\])];?\n", text).end()]))
+
+        carried = set(json.loads((ROOT / "components/portal/extensions.json").read_text()))
+        self.assertFalse(carried & portal.RESERVED)
+        self.assertEqual(ids("tools/portal/pack.py", "CORE = {"), portal.RESERVED)
+        self.assertEqual(ids("components/portal/web/ext-bridge.js", "RESERVED = new"), portal.RESERVED)
+        # A file on the card never takes a system service's id, carried or not.
+        device = ids("components/portal/src/extension.c", "reserved[] = {")
+        self.assertEqual(device, portal.RESERVED | carried - {"github"})
+        self.assertEqual(ids("tools/portal/mock.mjs", "RESERVED = new"), device)
 
     def test_the_files_are_checked(self):
         (self.app / "portal" / "Big.js").write_text("")

@@ -16,11 +16,10 @@
   flex: 1; min-height: 0; display: flex; flex-direction: column; font-size: 14px;
   color: var(--fg); background: var(--bg); container: app / inline-size;
 }
-.svc-mail, .svc-news {
+.svc-mail {
   color-scheme: light; --bg: #fff; --pane: #f3f7fc; --rule: #dce1e6; --faint: #515967;
   --accent: #0b57d0; --selected: #c5e7ff; --fg: #1f1f1f; --action: #c5e7ff; --on-action: #052d56;
 }
-.svc-news { --accent: #a43800; --pane: #f7f6f3; --selected: #fae8de; --action: #a43800; --on-action: white; }
 .svc-nami {
   --bg: #0b1919; --pane: #102525; --rule: #264141; --accent: #7de6c6; --faint: #a1bdb7;
   --action: #7de6c6; --on-action: #052820; --selected: #1c3e39;
@@ -80,8 +79,6 @@
 .svc-main span { margin-top: 4px; font-size: 13px; color: var(--faint); font-weight: 450; }
 .svc-date, .running { color: var(--faint); font-variant-numeric: tabular-nums; font-size: 13px; }
 .running { color: #68dda0; }
-.svc-news .svc-main strong { white-space: normal; font-size: 17px; font-weight: 650; }
-.svc-news .svc-main span { color: var(--accent); }
 .svc-mail button.svc-entry { font-weight: 450; padding-right: 5px; }
 .svc-mail .unread .svc-main > *, .svc-mail .unread .svc-date { font-weight: 680; color: var(--fg); }
 .svc-mail .unread .svc-date { color: var(--accent); }

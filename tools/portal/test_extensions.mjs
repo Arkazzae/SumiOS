@@ -2,7 +2,7 @@
 // mock serves the extension files as the device does. Run: node --test tools/portal/test_extensions.mjs
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { request } from 'node:http'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
@@ -98,7 +98,7 @@ describe('the checks of a message from an app window', () => {
 
   test('a window never takes the id of a Portal window or a service word', () => {
     for (const id of ['poll', 'cancel', 'mail', 'files', 'settings', 'Git', 'a'.repeat(16), '', 7]) assert.equal(extensionIdOk(id), false, String(id))
-    for (const id of ['github', 'my-app', 'x1']) assert.equal(extensionIdOk(id), true, id)
+    for (const id of ['github', 'news', 'my-app', 'x1']) assert.equal(extensionIdOk(id), true, id)
     assert.equal(readDeclaration('poll', { ...declared, id: 'poll' }), null)
   })
 })
@@ -155,6 +155,7 @@ describe('the bridge of one window', () => {
 describe('extension files in the mock', () => {
   const card = join(mkdtempSync(join(tmpdir(), 'portal-ext-')), 'card')
   const portal = createPortal({ card })
+  const carried = JSON.parse(readFileSync(join(root, 'components/portal/extensions.json')))
   let port, token
   const call = (method, path, cookie) => new Promise((done, fail) => {
     const headers = { host: `127.0.0.1:${port}` }
@@ -181,7 +182,7 @@ describe('extension files in the mock', () => {
   test('the list needs a session and names the carried windows first', async () => {
     assert.equal((await call('GET', '/api/extensions')).status, 401)
     const r = await call('GET', '/api/extensions', token)
-    assert.deepEqual(JSON.parse(r.raw), { extensions: ['github'] })
+    assert.deepEqual(JSON.parse(r.raw), { extensions: carried })
   })
 
   test('each file goes gzipped, sandboxed and framed only by the Portal', async () => {
@@ -216,12 +217,14 @@ describe('extension files in the mock', () => {
     writeFileSync(join(card, 'apps', 'other.portal'), data)
     writeFileSync(join(card, 'apps', 'broken.portal'), data.subarray(0, 100))
     // The mock has calculator and notes installed. Notes is one of the Portal's own windows.
-    for (const id of ['calculator', 'demo', 'notes', 'mail'])
+    for (const id of ['calculator', 'demo', 'notes', 'mail', 'news'])
       writeFileSync(join(card, 'apps', id + '.portal'), card_file(data, id))
-    assert.deepEqual(JSON.parse((await call('GET', '/api/extensions', token)).raw), { extensions: ['github', 'calculator'] })
+    assert.deepEqual(JSON.parse((await call('GET', '/api/extensions', token)).raw), { extensions: [...carried, 'calculator'] })
     assert.equal((await call('GET', '/x/calculator/app.js')).status, 200)
     for (const id of ['demo', 'notes', 'mail', 'other', 'broken'])
       assert.equal((await call('GET', `/x/${id}/app.js`)).status, 404, id)
+    // A carried window stays the firmware's own.
+    assert.match(gunzipSync((await call('GET', '/x/news/app.js')).raw).toString(), /The News window/)
   })
 
   test('a path outside one file of one window is not found, and reads nothing else', async () => {

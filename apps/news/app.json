@@ -6,5 +6,15 @@
   },
   "version": "1.0.0",
   "summary": "Read RSS and Atom feeds offline",
-  "icon": "icon.svg"
+  "icon": "icon.svg",
+  "portal": {
+    "service": ["list"],
+    "account": "url",
+    "help": {
+      "en": "Add one profile per RSS or Atom feed using HTTPS.",
+      "pl": "Dodaj po jednym profilu na kanał RSS lub Atom z adresem HTTPS."
+    },
+    "examples": {"url": "https://example.com/feed.xml"},
+    "window": [896, 556]
+  }
 }

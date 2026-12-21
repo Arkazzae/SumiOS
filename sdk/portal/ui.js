@@ -70,6 +70,17 @@
   const el = (cls, ...kids) => h('div', { class: cls }, ...kids)
   const label = (text, cls = '') => h('span', { class: cls, text })
   const button = (text, act, cls = '') => h('button', { type: 'button', class: cls, onClick: act }, text)
+  // The sandbox lets no form be submitted, not even to its own script. So the button and Enter in
+  // a one-line field check the fields and call `act`.
+  function form(cls, act, submit, kids) {
+    const go = () => { if (node.reportValidity()) act() }
+    const node = h('form', { class: cls, onKeydown(e) {
+      if (e.key !== 'Enter' || e.isComposing || e.target.tagName !== 'INPUT') return
+      e.preventDefault()
+      go()
+    } }, ...kids(button(submit, go, 'primary')))
+    return node
+  }
   const PATHS = {
     reload: 'M13.5 6A5.7 5.7 0 1 0 13 11M13.5 2v4h-4',
     account: 'M3 14v-1a5 4 0 0 1 10 0v1M11 5a3 3 0 1 1-6 0 3 3 0 0 1 6 0',
@@ -201,6 +212,6 @@
     await open()
   }
 
-  window.ui = Object.freeze({ t, h, icon, el, label, button, tool, rows, fold, panel, head, root, say, run, clear,
+  window.ui = Object.freeze({ t, h, icon, el, label, button, form, tool, rows, fold, panel, head, root, say, run, clear,
     open, profile, reader, start, get index() { return index }, get view() { return view } })
 })()

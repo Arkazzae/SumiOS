@@ -44,14 +44,12 @@ export function call(id, action, arg, alive) {
 const specs = {
   mail: 'user password host smtp? send! from?',
   nami: 'url user password',
-  news: 'url',
   docker: 'host port? control!',
   ftp: 'host port? user password root? implicit! upload!',
   ssh: 'host port? user password pin',
 }
 const placeholders = {
   mail: { host: 'imap.gmail.com', smtp: 'smtp.gmail.com', user: 'user@example.com' },
-  news: { url: 'https://example.com/feed.xml' },
   nami: { url: 'https://music.example.com' }, ssh: { pin: 'SHA256:…', port: '22' },
   docker: { port: '2376' }, ftp: { root: '/', port: '21' },
 }

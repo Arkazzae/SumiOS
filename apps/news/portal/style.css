@@ -1,0 +1,7 @@
+/* The News window: paper and ink. The rest is in ui.css. */
+:root {
+  --bg: #fff; --pane: #f7f6f3; --rule: #dce1e6; --faint: #515967; --accent: #a43800;
+  --selected: #fae8de; --fg: #1f1f1f; --on-action: white; color-scheme: light;
+}
+.svc-main strong { white-space: normal; font-size: 17px; font-weight: 650; }
+.svc-main span { color: var(--accent); }

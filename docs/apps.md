@@ -206,13 +206,15 @@ sumi.account()                               // the Portal's own form for the ac
 
 A refused or failed call rejects with an error whose `word` says why: `denied`, `too-large`, `busy`, `https`, `closed` or `failed`. A device error also has its `code`. One call runs at a time, and an argument has at most 6000 bytes. The page has no network and no storage. Its scripts and styles are files in `portal/`, never inline, and it builds its elements without `innerHTML`.
 
+A window can also load [`ui.js`](../sdk/portal/ui.js) and [`ui.css`](../sdk/portal/ui.css), the parts the official windows share: the bar with the profile menu, one task at a time, errors in English and Polish, and a list with search and a reader. The build adds each of them only when `index.html` names it. The page's own `style.css` comes after `ui.css` and sets the colours. The sandbox lets no form be submitted, so `ui.form` checks the fields and calls the window's own function instead. [`apps/news/portal`](../apps/news/portal) is the shortest example.
+
 The build makes `<id>.portal` next to the package: `python3 tools/apps/portal.py apps/<id> build/apps/<id>.portal`, or `tools/apps/build.py` with the package. Names in `portal/` have `a-z`, `0-9`, `_` and `-`, at most 18 before one of `.html`, `.js`, `.css`, `.svg`, `.json` or `.png`. The whole file has at most 16 files and 64 KiB. The files in `portal/` are part of the app's sources, so a change to them needs a higher version. [`apps/github/portal`](../apps/github/portal) is a complete window. Copy the file to `/apps` on the card next to the app. The Portal shows it only while the app is installed, and never under the id of one of its own windows.
 
 ## Cardputer development bundle
 
 The [Polish setup and controls guide](aplikacje.md) covers the thirteen new packages, the
 two ESP-IDF builds, card layout, keyboard shortcuts and [example profiles](../examples/accounts/).
-The Cardputer connects to each configured service directly. Its seven [Portal windows](portal.md#application-windows) share the profiles on the memory card. GitHub's comes with its app.
+The Cardputer connects to each configured service directly. Its seven [Portal windows](portal.md#application-windows) share the profiles on the memory card. Those of GitHub and News come with their apps.
 
 The [connection API](../sdk/include/sumios/connect.h) gives the foreground package one
 outstanding request. The [device API](../sdk/include/sumios/devices.h) leases audio, infrared,

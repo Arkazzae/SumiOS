@@ -31,7 +31,7 @@ CARRIED = os.path.join(ROOT, "components", "portal", "extensions.json")
 # Ids the Portal's own windows and service clients use, and the words /api/service takes in the
 # place of an id. A carried window never takes one. As RESERVED in web/ext-bridge.js.
 CORE = {"screen", "files", "notes", "paint", "store", "settings", "terminal", "launcher",
-        "mail", "nami", "news", "docker", "ftp", "ssh", "poll", "cancel"}
+        "mail", "nami", "docker", "ftp", "ssh", "poll", "cancel"}
 EXTENSIONS_BUDGET = 64 * 1024  # The windows the firmware carries, all together.
 
 TYPES = {
