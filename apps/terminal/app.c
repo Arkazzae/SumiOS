@@ -86,7 +86,7 @@ static void prompt(const terminal_t *t, char out[48])
     if (strlen(path) > 35 ||
         gfx_text_width(os_font(OS_FONT_MONO_13), path, strlen(path), 0) > 11 * 8)
         path = "";
-    snprintf(out, 48, "%s%s $ ", prefix, path);
+    snprintf(out, 48, "%s%.35s $ ", prefix, path);
 }
 
 static void record(terminal_t *t)
