@@ -2,15 +2,8 @@
  * addition is Algorithm 4 of Renes, Costello and Batina, "Complete
  * addition formulas for prime order elliptic curves" (2016), which has no
  * exceptional cases. Doubling is addition of a point to itself. */
-#include "ec.h"
+#include "ec_curve.h"
 #include "bn.h"
-
-struct ec_curve {
-    unsigned words;
-    uint32_t factor_p, factor_n;
-    uint32_t p[EC_WORDS], n[EC_WORDS], rr_p[EC_WORDS], rr_n[EC_WORDS], one[EC_WORDS];
-    uint32_t b[EC_WORDS], gx[EC_WORDS], gy[EC_WORDS];
-};
 
 /* Montgomery-domain constants: rr = R^2, one = R, b, gx, gy times R. */
 const ec_curve_t ec_p256 = {

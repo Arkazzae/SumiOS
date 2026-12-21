@@ -188,7 +188,7 @@ $(BUILD)/test_s3_ncm: targets/s3/tests/test_ncm.c $(S3_NCM) tests/test.h
 
 # Shared SHA-384/512, AES-GCM, P-256 and P-384, checked against OpenSSL
 # and the vendored NIST CAVP and Wycheproof files.
-S3_CRYPTO := $(addprefix targets/s3/crypto/,aes_soft.c bn.c bn_soft.c ec.c gcm.c ghash.c sha512.c sha512_soft.c)
+S3_CRYPTO := $(addprefix targets/s3/crypto/,aes_soft.c bn.c bn_soft.c ec.c ec_map.c gcm.c ghash.c sha512.c sha512_soft.c)
 S3_CRYPTO_HEADERS := $(wildcard targets/s3/crypto/*.h)
 $(BUILD)/test_s3_tls_ec: targets/s3/tests/test_tls_ec.c $(S3_CRYPTO) $(S3_CRYPTO_HEADERS) tests/test.h
 	@mkdir -p $(@D)
