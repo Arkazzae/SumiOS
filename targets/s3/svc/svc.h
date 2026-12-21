@@ -81,6 +81,11 @@ int svc_conn_secure(svc_conn_t *c);
  * A TLS stream ends cleanly only with close_notify. */
 int svc_conn_read(svc_conn_t *c, void *data, size_t size);
 int svc_conn_write(svc_conn_t *c, const void *data, size_t size);
+/* Whether svc_conn_read would start without waiting for the network:
+ * plaintext or received bytes are buffered, TCP has data or its end, or
+ * the connection failed. A TLS record may still need more bytes. For a
+ * reader that also waits for other things, such as the stream player. */
+bool svc_conn_ready(const svc_conn_t *c);
 /* Sends close_notify under TLS, closes TCP and clears secrets. */
 void svc_conn_close(svc_conn_t *c);
 

@@ -237,6 +237,14 @@ int svc_conn_read(svc_conn_t *c, void *data, size_t size)
     }
 }
 
+bool svc_conn_ready(const svc_conn_t *c)
+{
+    if (c->tcp < 0 || c->plain_size || c->rx_at < c->rx_size || c->ended)
+        return true;
+    int status = svc_tcp_status(c->tcp);
+    return status < 0 || (status & SVC_TCP_READABLE);
+}
+
 int svc_conn_write(svc_conn_t *c, const void *data, size_t size)
 {
     if (c->tcp < 0)
