@@ -829,6 +829,7 @@ static void weather(void)
     os_forecast_t f;
     weather_start();
     CHECK_EQ(os_weather_read(&f), OS_WEATHER_IDLE);
+    CHECK_EQ(os_weather_read(NULL), OS_WEATHER_IDLE);
     CHECK_EQ(f.first, 0);
     CHECK_EQ(weather_case(OK, 1, &f), OS_WEATHER_IDLE);
     CHECK(strstr(shared->request, "GET /v1/forecast?latitude=52.229&longitude=21.012"
