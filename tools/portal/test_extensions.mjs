@@ -9,7 +9,7 @@ import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { after, before, describe, test } from 'node:test'
 import { gunzipSync } from 'node:zlib'
-import { ARG_MAX, MESSAGE_MAX, check, makeBridge, readDeclaration } from '../../components/portal/web/ext-bridge.js'
+import { ARG_MAX, MESSAGE_MAX, check, extensionIdOk, makeBridge, readDeclaration } from '../../components/portal/web/ext-bridge.js'
 import { createPortal } from './mock.mjs'
 import { EXTENSION_HEADERS, parseExtension } from './extension.mjs'
 
@@ -79,6 +79,27 @@ describe('the checks of a message from an app window', () => {
     assert.equal(readDeclaration('github', { ...declared, service: ['list', 'save'] }), null)
     assert.equal(readDeclaration('github', { ...declared, window: [1] }), null)
     assert.equal(readDeclaration('github', null), null)
+  })
+
+  test('a portal.json made by hand is checked as the build checks it', () => {
+    const cases = {
+      'call pattern': { service: ['List'] }, 'call twice': { service: ['list', 'list'] },
+      'account newline': { account: 'repo\ntoken' }, 'account keep': { account: 'repo keep' },
+      'account suffixes': { account: 'token?!' }, 'account nine': { account: 'a b c d e f g h i' },
+      'window small': { window: [100, 100] }, 'window big': { window: [896, 5000] },
+      'name not text': { name: 7 }, 'names not text': { names: { pl: 7 } }, 'names key': { names: { polski: 'G' } },
+      'help long': { help: { en: 'x'.repeat(241) } }, 'example field': { examples: { host: 'x' } },
+      'version': { version: '' }, 'help with no account': { account: undefined, help: { en: 'x' } },
+    }
+    for (const [name, change] of Object.entries(cases))
+      assert.equal(readDeclaration('github', { ...declared, ...change }), null, name)
+    assert.ok(readDeclaration('github', { ...declared, names: { pl: 'GitHub' }, help: { en: 'Token.' }, examples: { repo: 'a/b' } }))
+  })
+
+  test('a window never takes the id of a Portal window or a service word', () => {
+    for (const id of ['poll', 'cancel', 'mail', 'files', 'settings', 'Git', 'a'.repeat(16), '', 7]) assert.equal(extensionIdOk(id), false, String(id))
+    for (const id of ['github', 'my-app', 'x1']) assert.equal(extensionIdOk(id), true, id)
+    assert.equal(readDeclaration('poll', { ...declared, id: 'poll' }), null)
   })
 })
 

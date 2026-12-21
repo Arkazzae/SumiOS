@@ -69,6 +69,10 @@ class Pack(unittest.TestCase):
                 self.refused(pattern)
         (self.app / "app.json").write_text(json.dumps(dict(self.info, portal=None)))
         self.refused('no "portal" object')
+        for ident in ("poll", "files", "mail"):
+            with self.subTest(ident):
+                (self.app / "app.json").write_text(json.dumps(dict(self.info, id=ident)))
+                self.refused(f"a window of its own called {ident}")
 
     def test_the_files_are_checked(self):
         (self.app / "portal" / "Big.js").write_text("")

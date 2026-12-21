@@ -3,10 +3,17 @@
 // message and is checked against what its app declared in portal.json: its own service's calls
 // and its own account form, nothing else. No DOM here, so the checks run in Node too.
 
-export const ARG_MAX = 8192 // Bytes of the argument of a call, as UTF-8.
-export const MESSAGE_MAX = ARG_MAX + 256 // Characters of the whole message, as JSON.
+// Bytes of the argument of a call, as UTF-8. The device takes a service request of up to 6143
+// bytes: the id, the call and this, with a newline after each of the first two.
+export const ARG_MAX = 6000
+export const MESSAGE_MAX = 2 * ARG_MAX + 256 // Characters of the whole message, as JSON.
 // Calls only the Portal makes: the account form's and the ticket's.
 export const CORE_ONLY = new Set(['settings', 'save', 'poll', 'cancel'])
+// Ids of the Portal's own windows and service clients, and the words /api/service takes in the
+// place of an id. An app's window never has one of them.
+const RESERVED = new Set(['screen', 'files', 'notes', 'paint', 'store', 'settings', 'terminal', 'launcher',
+  'mail', 'nami', 'news', 'docker', 'ftp', 'ssh', 'poll', 'cancel'])
+export const extensionIdOk = id => typeof id === 'string' && /^[a-z0-9-]{1,15}$/.test(id) && !RESERVED.has(id)
 const OPS = { ready: ['sumi', 'call', 'op'], account: ['sumi', 'call', 'op'],
   service: ['sumi', 'call', 'op', 'action', 'arg'] }
 const bytes = s => new TextEncoder().encode(s).length
@@ -88,11 +95,38 @@ export function makeBridge({ id, declared, frame, send, account, hello }) {
   return { handle, dispose() { live = false } }
 }
 
-// A portal.json as the device served it, or null. The id has to be the one asked for.
+const plain = v => !!v && typeof v === 'object' && !Array.isArray(v)
+const texts = (v, test) => plain(v) && Object.entries(v).every(([k, s]) => typeof s === 'string' && test(k, s))
+
+// The account fields of a declaration, as tools/apps/portal.py allows them, or null.
+export function accountFields(spec) {
+  if (typeof spec !== 'string') return null
+  const fields = []
+  for (const part of spec.split(' ')) {
+    const m = /^([a-z]{1,15})([?!*]{0,2})$/.exec(part)
+    if (!m || new Set(m[2]).size !== m[2].length || (m[2].includes('!') && m[2].length > 1)) return null
+    fields.push(m[1])
+  }
+  if (fields.length > 8 || new Set(fields).size !== fields.length ||
+      fields.some(f => ['name', 'keep', 'stored'].includes(f))) return null
+  return fields
+}
+
+// A portal.json as the device served it, checked as tools/apps/portal.py checks the key it is
+// made from, or null. A file on the card may have been made by hand. The id has to be the one asked for.
 export function readDeclaration(id, value) {
-  if (!value || typeof value !== 'object' || value.id !== id || typeof value.name !== 'string' ||
-      !Array.isArray(value.service) || !value.service.every(a => typeof a === 'string' && !CORE_ONLY.has(a)) ||
-      !Array.isArray(value.window) || value.window.length !== 2 || !value.window.every(Number.isInteger) ||
-      (value.account !== undefined && typeof value.account !== 'string')) return null
-  return value
+  if (!plain(value) || value.id !== id || !extensionIdOk(id)) return null
+  const { version, name, names = {}, service, window: size, account, help = {}, examples = {} } = value
+  const fields = account === undefined ? [] : accountFields(account)
+  const ok = typeof version === 'string' && version.length >= 1 && version.length <= 15 &&
+    typeof name === 'string' && name.length >= 1 && name.length <= 31 &&
+    texts(names, (k, s) => /^[a-z]{2}$/.test(k) && s.length <= 31) &&
+    Array.isArray(service) && service.length <= 16 && new Set(service).size === service.length &&
+    service.every(a => typeof a === 'string' && /^[a-z]{1,15}$/.test(a) && !CORE_ONLY.has(a)) &&
+    Array.isArray(size) && size.length === 2 && size.every(Number.isInteger) &&
+    size[0] >= 320 && size[0] <= 1600 && size[1] >= 240 && size[1] <= 1200 &&
+    fields !== null && texts(help, (k, s) => /^[a-z]{2}$/.test(k) && new TextEncoder().encode(s).length <= 240) &&
+    texts(examples, (k, s) => fields.includes(k) && new TextEncoder().encode(s).length <= 64) &&
+    (account !== undefined || (!Object.keys(help).length && !Object.keys(examples).length))
+  return ok ? value : null
 }

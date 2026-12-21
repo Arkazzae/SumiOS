@@ -1,13 +1,10 @@
 // The app windows that come with their apps, as the device lists them after pairing. Each one
 // is a page of its own in a sandboxed frame; see ext-bridge.js for what it may ask.
 import { get } from './api.js'
-import { readDeclaration } from './ext-bridge.js'
+import { extensionIdOk, readDeclaration } from './ext-bridge.js'
 import { nameApp } from './i18n.js'
 
 export const extensions = new Map()
-// Windows the Portal itself has. An extension never takes one of their ids.
-const CORE = ['screen', 'files', 'notes', 'paint', 'store', 'settings', 'terminal', 'launcher',
-  'mail', 'nami', 'news', 'docker', 'ftp', 'ssh']
 
 export async function loadExtensions() {
   extensions.clear()
@@ -15,7 +12,7 @@ export async function loadExtensions() {
   try { ids = (await get('/api/extensions'))?.extensions ?? [] } catch {}
   if (!Array.isArray(ids)) return
   await Promise.all(ids.slice(0, 16).map(async id => {
-    if (typeof id !== 'string' || !/^[a-z0-9-]{1,15}$/.test(id) || CORE.includes(id)) return
+    if (!extensionIdOk(id)) return
     try {
       const res = await fetch('/x/' + id + '/portal.json', { cache: 'no-store', credentials: 'omit' })
       const declared = res.ok ? readDeclaration(id, await res.json()) : null

@@ -250,6 +250,8 @@ class Publish(unittest.TestCase):
         self.assertIn(("portal", "snake", "1.1.0", len(data),
                        publish.hashlib.sha256(data).hexdigest()), entries)
         self.assertEqual([e[0] for e in entries].count("portal"), 1)
+        # The USB Store offers the package as before.
+        self.assertIn('"store/snake/1.1.0.app"', usb_store.generate(self.index(), snake["api"]))
 
     def test_a_published_portal_window_never_changes(self):
         self.window("snake")

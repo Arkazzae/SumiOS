@@ -28,9 +28,11 @@ OUT = os.path.join(ROOT, "build", "portal", "portal_web.c")
 BUDGET = 184 * 1024  # Desktop and the service clients the Portal still has.
 LEVEL = 9
 CARRIED = os.path.join(ROOT, "components", "portal", "extensions.json")
-# Ids the Portal's own windows and service clients use. A carried window never takes one.
+# Ids the Portal's own windows and service clients use, and the words /api/service takes in the
+# place of an id. A carried window never takes one. As RESERVED in web/ext-bridge.js.
 CORE = {"screen", "files", "notes", "paint", "store", "settings", "terminal", "launcher",
-        "mail", "nami", "news", "docker", "ftp", "ssh"}
+        "mail", "nami", "news", "docker", "ftp", "ssh", "poll", "cancel"}
+EXTENSIONS_BUDGET = 64 * 1024  # The windows the firmware carries, all together.
 
 TYPES = {
     ".wasm": "application/wasm",
@@ -190,8 +192,11 @@ def main():
     print(f"{total:8d}  total, gzipped (budget {BUDGET})")
     if total > BUDGET:
         sys.exit(f"pack.py: the bundle is {total} bytes gzipped, over the budget of {BUDGET}")
-    carried = []
-    for i, (ident, packed) in enumerate(extensions()):
+    carried, windows = [], extensions()
+    weight = sum(len(packed) for _, packed in windows)
+    if weight > EXTENSIONS_BUDGET:
+        sys.exit(f"pack.py: the carried windows have {weight} bytes, over the budget of {EXTENSIONS_BUDGET}")
+    for i, (ident, packed) in enumerate(windows):
         print(f"{len(packed):8d}  window of {ident}")
         rows = [", ".join(f"0x{b:02x}" for b in packed[at:at + 16]) for at in range(0, len(packed), 16)]
         data.append(f"static const uint8_t extension_{i}[{len(packed)}] = {{\n    " + ",\n    ".join(rows) + ",\n};\n")

@@ -133,6 +133,24 @@ async function test(browser, language, mobile) {
     await get('.svc-ext .svc-settings [type=submit]').click()
     await gh.locator('.svc:not([aria-busy]) .svc-entry').first().waitFor()
     assert(sent.includes('github\nsave\n[profile]\nname=Projekt\nrepo=Arkazzae/SumiOS\ntoken=\nactions=0\n'))
+    // A window that leaves its page loses it: the Portal says so, and the device sees no cookie.
+    const asked = [], away = []
+    const watch = async request => {
+      if (!request.url().startsWith(base)) away.push(request.url())
+      else if (request.url().includes('/api/files')) asked.push(await request.allHeaders())
+    }
+    page.on('request', watch)
+    for (const address of ['https://example.com/', '/api/files?path=%2F']) {
+      await gh.locator('.svc:not([aria-busy]) .svc-entry').first().waitFor()
+      const own = page.frames().find(f => f.url().endsWith('/x/github/index.html'))
+      await own.evaluate(to => { location.href = to }, address).catch(() => {})
+      await get('.win:has(.ext) .svc-guide').waitFor()
+      await get('.win:has(.ext) .svc-guide button').click()
+    }
+    page.off('request', watch)
+    assert.deepEqual(away, [])
+    assert.equal(asked.length, 1)
+    assert(!/sumi=/.test(asked[0].cookie || ''), JSON.stringify(asked))
     await get('.win:has(.ext) .wx').click()
   }
 

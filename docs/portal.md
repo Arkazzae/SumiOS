@@ -20,7 +20,7 @@ The portal stays on until it is turned off in Settings, Wi-Fi goes, or the devic
 
 Open **Applications → Web desktop** for Mail, GitHub, Nami, News, Docker, FTP and SSH. Select **Settings → App accounts** or the account icon in an application to manage profiles. The Cardputer connects to the configured servers. Each application has a separate browser window and a native view that works with Portal off. Nami plays on the device. The native and browser interfaces share the profiles and one network worker. If it is busy, wait for the active operation to finish.
 
-GitHub's window comes with its app, as the next section describes. It looks and works as before.
+GitHub's window comes with its app, as the next section describes. It lists, reads and compares as before. Its account form is the Portal's own form. GitHub now comes last on the Web desktop and in App accounts. While the window has the focus, the desktop's keyboard shortcuts do not work: click outside it first.
 
 The [Polish guide](aplikacje.md) covers setup, supported protocols and controls. You can also edit the [sample profiles](../examples/accounts/) and copy the ones you need to `/accounts` on the card. Ordinary file access hides that directory. The account editor never returns stored secrets. Passwords, tokens and keys on the microSD are readable to anyone with the card or native code execution. Paired browsers can act as the configured users. Grant limited access and pair only trusted clients.
 
@@ -37,7 +37,8 @@ The Portal itself has the desktop, Files, Notes, Paint, Terminal, Live screen, S
 - It may call its own app's service, and only the calls the app declared. The Portal adds the app's id itself.
 - It may ask the Portal to open the app's account form. The form is the Portal's own, so the window never sees a stored password or token.
 - It never reaches Files, Notes, settings, pairing, the Store, another app or another app's account.
-- A message from anywhere else, a message larger than 8 KiB, a second call while one is still running, and a call outside the declaration are refused.
+- If it goes to another page, the Portal stops answering it and shows an error. A page outside the Portal does not load at all, and a Portal address opens without the session cookie.
+- A message from anywhere else, an argument longer than 6000 bytes, a second call while one is still running, and a call outside the declaration are refused.
 
 Official windows and windows from other sources follow the same rules. The device sends each file with a policy that keeps the sandbox even when the file is opened on its own.
 

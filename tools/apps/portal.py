@@ -40,6 +40,9 @@ TYPES = {"html": "text/html; charset=utf-8", "js": "text/javascript; charset=utf
 # The calls only the Portal itself makes. An extension never gets them.
 CORE_ONLY = {"settings", "save", "poll", "cancel"}
 KEYS = {"service", "account", "help", "examples", "window"}
+# Ids the Portal's own windows use, and the words its service API takes in the place of an id.
+RESERVED = {"screen", "files", "notes", "paint", "store", "settings", "terminal", "launcher",
+            "mail", "nami", "news", "docker", "ftp", "ssh", "poll", "cancel"}
 FIELD = re.compile(r"([a-z]{1,15})([?!*]{0,2})")
 
 
@@ -50,6 +53,8 @@ class Refused(Exception):
 def declaration(info):
     """The `portal` key of app.json, checked, as the Portal will read it from portal.json."""
     portal = info.get("portal")
+    if info.get("id") in RESERVED:
+        raise Refused(f"the Portal has a window of its own called {info['id']}")
     if not isinstance(portal, dict):
         raise Refused("app.json has no \"portal\" object")
     if set(portal) - KEYS:

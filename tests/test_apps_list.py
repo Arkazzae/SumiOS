@@ -32,9 +32,10 @@ class Format(unittest.TestCase):
     def test_every_published_version(self):
         index = json.loads((ROOT / "sumios.json").read_text())
         versions = sum(len(app["versions"]) for app in index["apps"])
-        self.assertEqual(len(self.entries), versions)
+        windows = sum("portal" in version for app in index["apps"] for version in app["versions"])
+        self.assertEqual(len(self.entries), versions + windows)
         self.assertTrue(self.data.startswith(b"sumios-apps 1 5\napp calculator "))
-        self.assertEqual(self.data.count(b"\n"), versions + 1)
+        self.assertEqual(self.data.count(b"\n"), versions + windows + 1)
 
     def test_same_bytes_every_time(self):
         shuffled = list(reversed(self.entries))

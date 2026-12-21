@@ -204,7 +204,7 @@ const rows = await sumi.service('list', '0') // the service's answer, as text
 sumi.account()                               // the Portal's own form for the account
 ```
 
-A refused or failed call rejects with an error whose `word` says why: `denied`, `too-large`, `busy`, `https`, `closed` or `failed`. A device error also has its `code`. One call runs at a time, and an argument has at most 8 KiB. The page has no network and no storage. Its scripts and styles are files in `portal/`, never inline, and it builds its elements without `innerHTML`.
+A refused or failed call rejects with an error whose `word` says why: `denied`, `too-large`, `busy`, `https`, `closed` or `failed`. A device error also has its `code`. One call runs at a time, and an argument has at most 6000 bytes. The page has no network and no storage. Its scripts and styles are files in `portal/`, never inline, and it builds its elements without `innerHTML`.
 
 The build makes `<id>.portal` next to the package: `python3 tools/apps/portal.py apps/<id> build/apps/<id>.portal`, or `tools/apps/build.py` with the package. Names in `portal/` have `a-z`, `0-9`, `_` and `-`, at most 18 before one of `.html`, `.js`, `.css`, `.svg`, `.json` or `.png`. The whole file has at most 16 files and 64 KiB. The files in `portal/` are part of the app's sources, so a change to them needs a higher version. [`apps/github/portal`](../apps/github/portal) is a complete window.
 
