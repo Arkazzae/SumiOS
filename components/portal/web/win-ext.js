@@ -10,18 +10,20 @@ export function makeExtension(id, declared) {
   return (body, ctx, first) => {
     const root = el('ext')
     body.append(root)
-    let live = true, edited = false, frame = null, bridge = null
+    let live = true, edited = false, unsaved = false, frame = null, bridge = null
     const alive = () => live
     const send = (action, arg) => call(id, action, arg, alive)
 
+    const discard = () => !(edited || unsaved) || window.confirm(t('keyDiscard'))
+
     function showFrame() {
       bridge?.dispose()
-      edited = false
+      edited = unsaved = false
       frame = h('iframe', { class: 'ext-frame', title: t(id), src: `/x/${id}/index.html`,
         sandbox: 'allow-scripts', referrerpolicy: 'no-referrer', allow: '' })
       const own = frame
-      bridge = makeBridge({ id, declared, frame: () => own.contentWindow, send, account: showAccount,
-        hello: () => ({ language: language() }) })
+      bridge = makeBridge({ id, declared, frame: () => own.contentWindow, send,
+        account: () => { if (discard()) showAccount() }, unsaved: on => { unsaved = on }, hello: () => ({ language: language() }) })
       // A page that goes somewhere else loses the bridge: only the app's own page gets answers.
       let loads = 0
       frame.addEventListener('load', () => {
@@ -31,6 +33,7 @@ export function makeExtension(id, declared) {
     }
     function failed(text) {
       bridge?.dispose()
+      unsaved = false
       bridge = frame = null
       root.replaceChildren(el('svc', el('svc-guide', h('h2', { text: t('netConnectError') }), h('p', { text }),
         el('svc-actions', h('button', { type: 'button', class: 'primary', text: t('netRetry'), onClick: showFrame })))))
@@ -38,10 +41,11 @@ export function makeExtension(id, declared) {
 
     async function showAccount() {
       bridge?.dispose()
+      edited = unsaved = false
       bridge = frame = null
       const panel = el('svc-panel'), status = h('div', { class: 'svc-status', role: 'status' })
       const view = el('svc svc-ext', el('svc-top', el('svc-context', el('svc-name', t('netAccount'))),
-        tool('back', t('netBack'), () => { if (!edited || window.confirm(t('keyDiscard'))) showFrame() })), panel, status)
+        tool('back', t('netBack'), () => { if (discard()) showFrame() })), panel, status)
       root.replaceChildren(view)
       const say = s => { status.textContent = s }
       say(t('loading') + '…')
@@ -89,13 +93,13 @@ export function makeExtension(id, declared) {
     window.addEventListener('message', listener)
     window.addEventListener('blur', focused)
     const open = arg => {
-      if (edited && !window.confirm(t('keyDiscard'))) return
+      if (!discard()) return
       if (arg === 'settings' && declared.account !== undefined) showAccount()
       else showFrame()
     }
     open(first)
     return {
-      open, dirty: () => edited, commands: { prefsReload: () => open() },
+      open, dirty: () => edited || unsaved, commands: { prefsReload: () => open() },
       dispose() {
         live = false
         bridge?.dispose()

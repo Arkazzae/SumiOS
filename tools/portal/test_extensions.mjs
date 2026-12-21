@@ -26,6 +26,9 @@ describe('the checks of a message from an app window', () => {
       { call: 1, op: 'service', action: 'list', arg: '0' })
     assert.deepEqual(check(declared, frame, ask(2, 'ready')), { call: 2, op: 'ready' })
     assert.deepEqual(check(declared, frame, ask(3, 'account')), { call: 3, op: 'account' })
+    assert.deepEqual(check(declared, frame, ask(4, 'unsaved', { value: true })), { call: 4, op: 'unsaved', value: true })
+    for (const fields of [{}, { value: 1 }, { value: 'x' }, { value: true, text: 'x' }])
+      assert.deepEqual(check(declared, frame, ask(5, 'unsaved', fields)), { refuse: 'denied', call: 5 })
   })
 
   test('a call outside the declaration is refused', () => {
@@ -105,11 +108,12 @@ describe('the checks of a message from an app window', () => {
 
 describe('the bridge of one window', () => {
   function bridge(send) {
-    const sent = [], opened = []
+    const sent = [], opened = [], unsaved = []
     frame.posted = []
     const b = makeBridge({ id: 'github', declared, frame: () => frame, hello: () => ({ language: 'pl' }),
-      send: (action, arg) => { sent.push([action, arg]); return send(action, arg) }, account: () => opened.push(1) })
-    return { b, sent, opened }
+      send: (action, arg) => { sent.push([action, arg]); return send(action, arg) }, account: () => opened.push(1),
+      unsaved: on => unsaved.push(on) })
+    return { b, sent, opened, unsaved }
   }
 
   test('a call goes to the app\'s own service and its answer back to the frame only', async () => {
@@ -139,6 +143,20 @@ describe('the bridge of one window', () => {
     finish(Object.assign(new Error('service'), { body: { code: -3 } }))
     await first
     assert.deepEqual(frame.posted.map(([m]) => m), [{ sumi: 1, reply: 2, error: 'busy' }, { sumi: 1, reply: 1, error: 'failed', code: -3 }])
+  })
+
+  test('unsaved text is noted even while a call runs, and nothing of it goes to the device', async () => {
+    let finish
+    const { b, sent, unsaved } = bridge(() => new Promise(done => { finish = done }))
+    const first = b.handle(ask(1, 'service', { action: 'list', arg: '0' }))
+    await b.handle(ask(2, 'unsaved', { value: true }))
+    finish('')
+    await first
+    assert.deepEqual(unsaved, [true])
+    assert.equal(sent.length, 1)
+    b.dispose()
+    await b.handle(ask(3, 'unsaved', { value: false }))
+    assert.deepEqual(unsaved, [true])
   })
 
   test('the account form is the Portal\'s, and a closed window answers nothing', async () => {

@@ -5,13 +5,15 @@
 //   const hello = await sumi.ready()        // { id, version, language }
 //   const text = await sumi.service('list', '0')
 //   sumi.account()                          // the Portal's own form for the app's account
+//   if (await sumi.confirm('Stop “web”?')) …  // a question drawn in this window
+//   sumi.unsaved(true)                      // the Portal asks before it closes the window
 //
 // A refused or failed call rejects with an Error whose `word` says why: denied, too-large,
 // busy, https, closed or failed. A device error also has the device's `code`.
 (() => {
   'use strict'
   const waiting = new Map()
-  let next = 1
+  let next = 1, words = { ok: 'OK', cancel: 'Cancel' }
 
   addEventListener('message', e => {
     const m = e.data
@@ -34,9 +36,50 @@
     })
   }
 
+  async function ready() {
+    const hello = await ask('ready', {})
+    if (hello.language === 'pl') words = { ok: 'OK', cancel: 'Anuluj' }
+    return hello
+  }
+
+  // The sandbox blocks window.confirm, so the question is an element of this page: true for the
+  // button that says yes, false for the other one and Esc. It takes the place of a hasty click,
+  // not of a permission: what an account may do is set in its form and checked by the device.
+  function confirm(question, { ok = words.ok, cancel = words.cancel } = {}) {
+    return new Promise(resolve => {
+      const box = document.createElement('dialog'), text = document.createElement('p')
+      const row = document.createElement('div')
+      let yes = false
+      box.className = 'sumi-confirm'
+      text.id = 'sumi-question'
+      text.textContent = question
+      box.setAttribute('aria-labelledby', text.id)
+      for (const [label, value] of [[cancel, false], [ok, true]]) {
+        const b = document.createElement('button')
+        b.type = 'button'
+        b.textContent = label
+        if (value) b.className = 'primary'
+        b.addEventListener('click', () => {
+          yes = value
+          box.close()
+        })
+        row.append(b)
+      }
+      box.append(text, row)
+      box.addEventListener('close', () => {
+        box.remove()
+        resolve(yes)
+      })
+      document.body.append(box)
+      box.showModal()
+    })
+  }
+
   Object.defineProperty(window, 'sumi', { value: Object.freeze({
-    ready: () => ask('ready', {}),
+    ready,
     service: (action, arg = '') => ask('service', { action: String(action), arg: String(arg) }),
     account: () => ask('account', {}),
+    unsaved: on => ask('unsaved', { value: !!on }),
+    confirm: (question, answers) => confirm(String(question), answers),
   }) })
 })()

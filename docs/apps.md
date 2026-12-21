@@ -202,9 +202,11 @@ The page loads [`sumi.js`](../sdk/portal/sumi.js), which the build adds, and tal
 const hello = await sumi.ready()            // { id, version, language }
 const rows = await sumi.service('list', '0') // the service's answer, as text
 sumi.account()                               // the Portal's own form for the account
+if (await sumi.confirm('Stop “web”?', { ok: 'Stop' })) { /* … */ } // a question in the window
+sumi.unsaved(true)                           // the Portal asks before it closes the window
 ```
 
-A refused or failed call rejects with an error whose `word` says why: `denied`, `too-large`, `busy`, `https`, `closed` or `failed`. A device error also has its `code`. One call runs at a time, and an argument has at most 6000 bytes. The page has no network and no storage. Its scripts and styles are files in `portal/`, never inline, and it builds its elements without `innerHTML`.
+A refused or failed call rejects with an error whose `word` says why: `denied`, `too-large`, `busy`, `https`, `closed` or `failed`. A device error also has its `code`. `sumi.confirm` answers true or false, and Esc means false: `window.confirm` does nothing in the sandbox. One call runs at a time, and an argument has at most 6000 bytes. The page has no network and no storage. Its scripts and styles are files in `portal/`, never inline, and it builds its elements without `innerHTML`.
 
 A window can also load [`ui.js`](../sdk/portal/ui.js) and [`ui.css`](../sdk/portal/ui.css), the parts the official windows share: the bar with the profile menu, one task at a time, errors in English and Polish, and a list with search and a reader. The build adds each of them only when `index.html` names it. The page's own `style.css` comes after `ui.css` and sets the colours. The sandbox lets no form be submitted, so `ui.form` checks the fields and calls the window's own function instead. [`apps/news/portal`](../apps/news/portal) is the shortest example.
 

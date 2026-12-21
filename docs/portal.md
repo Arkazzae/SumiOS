@@ -36,6 +36,8 @@ The Portal itself has the desktop, Files, Notes, Paint, Terminal, Live screen, S
 
 - It may call its own app's service, and only the calls the app declared. The Portal adds the app's id itself.
 - It may ask the Portal to open the app's account form. The form is the Portal's own, so the window never sees a stored password or token.
+- It may tell the Portal that it holds unsaved text. The Portal then asks before it closes the window.
+- Its questions are drawn inside the window. The sandbox blocks the browser's own dialogs. A question only stops a hasty click. What an account allows, such as sending mail or stopping containers, is set in the account form and checked by the device.
 - It never reaches Files, Notes, settings, pairing, the Store, another app or another app's account.
 - If it goes to another page, the Portal stops answering it and shows an error. A page outside the Portal does not load at all, and a Portal address opens without the session cookie.
 - A message from anywhere else, an argument longer than 6000 bytes, a second call while one is still running, and a call outside the declaration are refused.

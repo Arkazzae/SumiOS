@@ -1,7 +1,7 @@
 // The Portal's side of an app window. The window runs in a sandboxed frame with no origin of its
 // own, so it has no cookie and no fetch to the device. Every call it makes arrives here as a
 // message and is checked against what its app declared in portal.json: its own service's calls
-// and its own account form, nothing else. No DOM here, so the checks run in Node too.
+// its own account form and whether it holds unsaved text, nothing else. No DOM here, so the checks run in Node too.
 
 // Bytes of the argument of a call, as UTF-8. The device takes a service request of up to 6143
 // bytes: the id, the call and this, with a newline after each of the first two.
@@ -14,7 +14,7 @@ export const CORE_ONLY = new Set(['settings', 'save', 'poll', 'cancel'])
 const RESERVED = new Set(['screen', 'files', 'notes', 'paint', 'store', 'settings', 'terminal', 'launcher',
   'mail', 'nami', 'docker', 'ftp', 'poll', 'cancel'])
 export const extensionIdOk = id => typeof id === 'string' && /^[a-z0-9-]{1,15}$/.test(id) && !RESERVED.has(id)
-const OPS = { ready: ['sumi', 'call', 'op'], account: ['sumi', 'call', 'op'],
+const OPS = { ready: ['sumi', 'call', 'op'], account: ['sumi', 'call', 'op'], unsaved: ['sumi', 'call', 'op', 'value'],
   service: ['sumi', 'call', 'op', 'action', 'arg'] }
 const bytes = s => new TextEncoder().encode(s).length
 
@@ -36,6 +36,7 @@ export function check(declared, frame, event) {
   if (!keys || Object.keys(m).some(k => !keys.includes(k))) return { refuse: 'denied', call }
   if (m.op === 'account') return declared.account === undefined ? { refuse: 'denied', call } : { call, op: 'account' }
   if (m.op === 'ready') return { call, op: 'ready' }
+  if (m.op === 'unsaved') return typeof m.value === 'boolean' ? { call, op: 'unsaved', value: m.value } : { refuse: 'denied', call }
   const { action, arg } = m
   if (typeof action !== 'string' || typeof arg !== 'string' || CORE_ONLY.has(action) ||
       !Array.isArray(declared.service) || !declared.service.includes(action)) return { refuse: 'denied', call }
@@ -52,8 +53,9 @@ function failure(e) {
 }
 
 // Answers one frame. `send(action, arg)` makes the call to the app's own service, with the app's
-// id put in by the caller; `account()` shows the Portal's account form. One call at a time.
-export function makeBridge({ id, declared, frame, send, account, hello }) {
+// id put in by the caller; `account()` shows the Portal's account form; `unsaved(on)` notes that
+// closing the window would lose something. One service call at a time.
+export function makeBridge({ id, declared, frame, send, account, unsaved, hello }) {
   let pending = 0, live = true
   const answer = (call, fields) => {
     // The frame's origin is opaque, so no other target can be named. Only its window gets it.
@@ -75,6 +77,11 @@ export function makeBridge({ id, declared, frame, send, account, hello }) {
     if (asked.op === 'account') {
       answer(call, { value: true })
       account()
+      return asked
+    }
+    if (asked.op === 'unsaved') {
+      unsaved(asked.value)
+      answer(call, { value: true })
       return asked
     }
     if (pending) {

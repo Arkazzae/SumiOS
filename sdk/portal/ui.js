@@ -22,6 +22,7 @@
       limit: 'Too much data. Shorten the text or reduce the number of profiles.',
       busy: 'Cardputer is finishing another task. Try again shortly.',
       changed: 'The data changed. Refresh the list and check your selection.',
+      discard: 'Discard unsaved changes?',
     },
     pl: {
       reload: 'Odśwież', account: 'Ustawienia konta', loading: 'Wczytywanie', back: 'Wróć', retry: 'Spróbuj ponownie',
@@ -35,6 +36,7 @@
       limit: 'Dane są za duże. Skróć tekst lub zmniejsz liczbę profili.',
       busy: 'Cardputer kończy inne zadanie. Spróbuj ponownie za chwilę.',
       changed: 'Dane uległy zmianie. Odśwież listę i sprawdź wybór.',
+      discard: 'Odrzucić niezapisane zmiany?',
     },
   }
   let texts = COMMON.en
@@ -92,12 +94,24 @@
   const panel = el('svc-panel'), head = el('svc-context'), bar = el('svc-top', head)
   const status = h('div', { class: 'svc-status', role: 'status' })
   const root = el('svc', bar, panel, status)
-  let busy = false, index = 0, view = 0, home = async () => {}
+  let busy = false, unsaved = false, index = 0, view = 0, home = async () => {}
   const say = s => { status.textContent = s }
+
+  // Says whether leaving the view would lose something typed. The Portal asks before it closes the
+  // window, and `leave` before anything here goes on: true when it may.
+  function edited(on) {
+    if (on !== unsaved) sumi.unsaved(unsaved = on)
+  }
+  async function leave() {
+    if (unsaved && !await sumi.confirm(t('discard'))) return false
+    edited(false)
+    return true
+  }
 
   // Empties the window for a new view. A task that finds the view changed drops its answer.
   function clear() {
     view++
+    edited(false)
     head.replaceChildren(el('svc-name', t('title')))
     panel.replaceChildren()
     panel.scrollTop = 0
@@ -141,6 +155,8 @@
     return home()
   })
 
+  const reload = async () => { if (await leave()) open() }
+
   // The profiles of the account, as the service lists them, with a menu in the bar. Gives the row
   // of the active one, whose number is ui.index, or null after opening the account form.
   async function profile(action = 'hosts', column = 0) {
@@ -150,7 +166,13 @@
       return null
     }
     if (index >= all.length) index = 0
-    head.append(h('select', { 'aria-label': t('profile'), onChange: e => { index = +e.target.value; open() } },
+    head.append(h('select', { 'aria-label': t('profile'), async onChange(e) {
+      const picked = +e.target.value
+      e.target.value = index
+      if (!await leave()) return
+      index = picked
+      open()
+    } },
       all.map((r, i) => h('option', { value: i, selected: i === index, text: r[column] }))))
     return all[index]
   }
@@ -169,7 +191,8 @@
       b.dataset.filter = value
       filters.append(b)
     }
-    function back() {
+    async function back() {
+      if (!await leave()) return
       root.classList.remove('detail')
       selected = null
       article.replaceChildren()
@@ -188,7 +211,7 @@
       const query = fold(search.value)
       const matching = items.filter(r => (!filter || has(r, filter)) && fold(r.join(' ')).includes(query))
       list.replaceChildren(...matching.map(r => {
-        const row = el('svc-row', button(entry(r), () => run(() => read(r)), 'svc-entry'))
+        const row = el('svc-row', button(entry(r), async () => { if (await leave()) run(() => read(r)) }, 'svc-entry'))
         row.classList.toggle('selected', selected === r)
         dress(row, r)
         return row
@@ -207,11 +230,11 @@
     const lang = own[language] ? language : 'en'
     texts = { ...COMMON[lang], ...own[lang] }
     document.documentElement.lang = lang
-    bar.append(tool('reload', t('reload'), open), tool('account', t('account'), () => sumi.account()))
+    bar.append(tool('reload', t('reload'), reload), tool('account', t('account'), () => sumi.account()))
     document.body.append(root)
     await open()
   }
 
   window.ui = Object.freeze({ t, h, icon, el, label, button, form, tool, rows, fold, panel, head, root, say, run, clear,
-    open, profile, reader, start, get index() { return index }, get view() { return view } })
+    open, profile, reader, start, edited, leave, get index() { return index }, get view() { return view } })
 })()
