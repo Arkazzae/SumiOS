@@ -397,6 +397,117 @@ static void damage(void)
     CHECK_EQ(value, 250);
 }
 
+static bool empty(void)
+{
+    for (unsigned key = 0; key < S3_KEYS; ++key)
+        if (s3_load(key, NULL, 0))
+            return false;
+    return !s3_app_load("mail", "token", NULL, 0) && !s3_app_load(S3_SYSTEM_ID, "erase", NULL, 0) &&
+           !s3_app_load(S3_SYSTEM_ID, S3_HOME_KEY, NULL, 0);
+}
+
+/* Not one byte of the old store is left outside the signature. */
+static bool clean(void)
+{
+    for (unsigned i = S3_SECTOR; i < S3_VOLUME; ++i)
+        if (disk[i] != 0xff)
+            return false;
+    return !memcmp(disk, "SumiOS S3 KV 01", 16);
+}
+
+static bool before(void)
+{
+    char token[7];
+    return s3_load(S3_NOTE, NULL, 0) == S3_NOTE_MAX && s3_load(S3_QR_PLACE, NULL, 0) == S3_QR_MAX &&
+           s3_app_load("mail", "token", token, sizeof token) == 6 && !memcmp(token, "secret", 6) &&
+           s3_app_load(S3_SYSTEM_ID, S3_HOME_KEY, NULL, 0) == S3_HOME_BYTES;
+}
+
+static bool usable(void)
+{
+    return s3_save(S3_NOTE, "new", 3) && s3_store_flush() && mount() &&
+           s3_load(S3_NOTE, NULL, 0) == 3 && !s3_load(S3_QR_PLACE, NULL, 0);
+}
+
+static void erase(void)
+{
+    /* Nothing to erase, then a volume that belongs to somebody else. */
+    fresh();
+    CHECK(s3_store_erase());
+    CHECK(empty() && clean());
+    CHECK(usable());
+    fresh();
+    disk[S3_SECTOR] = 0;
+    CHECK(!mount());
+    reset_io();
+    CHECK(!s3_store_erase());
+    CHECK_EQ(nor.programs + nor.erases, 0);
+
+    /* Every bank holds a snapshot, older ones under the newest. */
+    static uint8_t original[S3_VOLUME], halfway[S3_VOLUME];
+    fresh();
+    const uint8_t home[S3_HOME_BYTES] = {1, 1, 1, 0, 0, 2};
+    CHECK(s3_app_save("mail", "token", "secret", 6));
+    CHECK(s3_app_save(S3_SYSTEM_ID, S3_HOME_KEY, home, sizeof home));
+    for (unsigned generation = 1; generation <= 7; ++generation) {
+        full(generation, true);
+        CHECK(s3_store_flush());
+    }
+    memcpy(original, disk, sizeof disk);
+    CHECK(mount() && before());
+    reset_io();
+    CHECK(s3_save(S3_DURATION, "abcd", 4)); /* An edit still waiting goes too. */
+    CHECK(s3_store_erase());
+    CHECK_EQ(s3_storage(), S3_FLASH);
+    CHECK(empty() && clean());
+    unsigned changes = nor.programs + nor.erases;
+    CHECK_EQ(nor.erases, 3 + 4 * 3 + 1);
+    CHECK(usable());
+
+    unsigned kept = 0, finished = 0;
+    for (unsigned cut = 1; cut <= changes; ++cut) {
+        for (unsigned phase = 0; phase < 3; ++phase) {
+            memcpy(disk, original, sizeof disk);
+            reset_io();
+            CHECK(mount());
+            nor.fail_change = cut;
+            nor.partial = phase;
+            CHECK(!s3_store_erase());
+            CHECK_EQ(s3_storage(), S3_FAILED);
+            CHECK_EQ(nor.programs + nor.erases, cut);
+            memcpy(halfway, disk, sizeof disk);
+            reset_io();
+            CHECK(mount());
+            if (before()) {
+                full(7, false);
+                ++kept;
+                CHECK(!finished);
+                continue;
+            }
+            ++finished;
+            CHECK(empty());
+            /* The last sector may be torn. It holds the request alone. */
+            CHECK(clean() || cut == changes);
+            unsigned again = nor.programs + nor.erases;
+            CHECK(usable());
+            /* The power goes a second time while the next start finishes. */
+            for (unsigned second = 1; second <= again; ++second) {
+                memcpy(disk, halfway, sizeof disk);
+                reset_io();
+                nor.fail_change = second;
+                nor.partial = phase;
+                CHECK(!mount());
+                CHECK(empty());
+                reset_io();
+                CHECK(mount());
+                CHECK(empty());
+                CHECK(usable());
+            }
+        }
+    }
+    CHECK(kept && finished > 3 * 12);
+}
+
 int main(void)
 {
     records();
@@ -407,5 +518,6 @@ int main(void)
     first_commit();
     rollover();
     damage();
+    erase();
     TEST_END();
 }

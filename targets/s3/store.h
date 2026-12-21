@@ -35,4 +35,9 @@ enum s3_storage s3_storage(void);
 enum { S3_STORE_SCRATCH = 12 * 1024 };
 bool s3_store_mount(void *scratch, size_t capacity);
 bool s3_store_flush(void);
+/* Factory reset: takes every value away, in RAM and in all banks, so that
+ * nothing is left to read from flash either. A cut at any point leaves the
+ * old store whole or lets the next mount finish. False when the volume is
+ * not ours or flash failed: then values are gone from RAM only. */
+bool s3_store_erase(void);
 #endif

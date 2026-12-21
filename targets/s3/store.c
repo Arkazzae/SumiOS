@@ -243,6 +243,9 @@ static bool blank(const uint8_t *p, unsigned n)
     return true;
 }
 
+/* The record that asks for a reset. Package ids cannot contain '!'. */
+#define ERASE_KEY "erase"
+
 static bool valid(const uint8_t *p, const header_t *h, unsigned room)
 {
     if ((h->magic != MAGIC && h->magic != APPS) || h->size < PREFIX || h->size > PREFIX + CAPACITY ||
@@ -273,6 +276,8 @@ static bool valid(const uint8_t *p, const header_t *h, unsigned room)
     }
     return size == h->size;
 }
+
+static bool finish(void);
 
 bool s3_store_mount(void *scratch, size_t capacity)
 {
@@ -330,6 +335,9 @@ bool s3_store_mount(void *scratch, size_t capacity)
         if (next && bank == base && !blank(p + next, BANK - next))
             next = BANK;
     }
+    /* A reset was cut short. Nothing from before it is valid any more. */
+    if (s3_app_load(S3_SYSTEM_ID, ERASE_KEY, NULL, 0))
+        return finish();
     mode = S3_FLASH;
     return true;
 }
@@ -394,5 +402,46 @@ bool s3_store_flush(void)
     if (mode == S3_PENDING)
         mode = commit() ? S3_FLASH : S3_FAILED;
     return mode == S3_FLASH;
+}
+
+/* Erase every bank that holds something, the one with the request last.
+ * That bank has nothing else in it, so once its first sector goes the
+ * volume is empty. Until then the request is the newest commit and the
+ * next mount comes back here. */
+static bool finish(void)
+{
+    unsigned last = bank;
+    memset(&image, 0, sizeof image);
+    used = next = 0;
+    mode = S3_FAILED;
+    for (unsigned i = 1; i <= SPACE / BANK; ++i) {
+        unsigned base = (last + i * BANK) % SPACE;
+        for (unsigned at = base; at < base + BANK; at += S3_SECTOR) {
+            unsigned bit = 1u << (at / S3_SECTOR);
+            if ((occupied & bit) && !s3_flash_erase(S3_SECTOR + at))
+                return false;
+            occupied &= ~bit;
+        }
+    }
+    bank = 0;
+    mode = S3_FLASH;
+    return true;
+}
+
+bool s3_store_erase(void)
+{
+    if (mode != S3_FLASH && mode != S3_PENDING)
+        return false;
+    /* The generation stays, so the request is newer than all the rest. */
+    memset(image.lengths, 0, sizeof image.lengths);
+    memset(image.bytes, 0, sizeof image.bytes);
+    used = 0;
+    mode = S3_FLASH;
+    s3_app_save(S3_SYSTEM_ID, ERASE_KEY, "1", 1);
+    if (!virgin)
+        next = BANK; /* In a bank of its own. */
+    if (!s3_store_flush())
+        return false;
+    return finish();
 }
 #endif
