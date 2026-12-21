@@ -43,6 +43,7 @@ TESTS   += $(BUILD)/test_s3_keys $(BUILD)/test_s3_launcher $(BUILD)/test_s3_load
 TESTS   += $(BUILD)/test_s3_scheduler $(BUILD)/test_s3_store $(BUILD)/test_s3_motion $(BUILD)/test_s3_battery
 TESTS   += $(BUILD)/test_s3_ir $(BUILD)/test_s3_fiber $(BUILD)/test_s3_svc $(BUILD)/test_s3_svc_stack
 TESTS   += $(BUILD)/test_s3_svc_store
+TESTS   += $(BUILD)/test_s3_svc_apps
 TESTS   += $(BUILD)/test_s3_speaker $(BUILD)/test_s3_voice $(BUILD)/test_s3_calculator $(BUILD)/test_s3_civil
 TESTS   += $(BUILD)/test_s3_format $(BUILD)/test_s3_sd $(BUILD)/test_s3_fat $(BUILD)/test_s3_files
 TESTS   += $(BUILD)/test_s3_cache $(BUILD)/test_s3_card $(BUILD)/test_s3_update
@@ -277,6 +278,25 @@ $(BUILD)/test_s3_svc_store: targets/s3/tests/test_svc_store.c $(S3_SVC_STORE) $(
 	$(CC) $(CFLAGS) $(SAN) $(OPENSSL_FLAGS) -DSVC_TEST_TRUST -Itargets/s3/tls -Itargets/s3/svc/compat \
 	    -Itargets/s3/tests -include $(BUILD)/svc_store/key.h -DSVC_TEST_KEY_FILE='"$(BUILD)/svc_store/key.pem"' \
 	    -o $@ $< $(S3_SVC_STORE) targets/s3/tests/tls_chain.c $(S3_TLS) $(LDLIBS) -lssl -lcrypto -lpthread
+
+# News, Nami and the chat service on the same seam. The release direct
+# files compile unchanged with their calloc, malloc and free on the fixed
+# pool in svc/glue.c.
+S3_DIRECT := $(addprefix components/system/src/direct/,direct.c feeds.c api.c)
+S3_SVC_APPS := $(addprefix targets/s3/svc/,conn.c http.c network.c md5.c trust.c tasks.c glue.c chat.c) \
+               targets/s3/fiber.c targets/s3/tests/fiber_host.c targets/s3/tests/svc_posix.c targets/s3/tls/client.c
+$(BUILD)/test_s3_svc_apps: targets/s3/tests/test_svc_apps.c $(S3_SVC_APPS) $(S3_DIRECT) $(S3_TLS_CHAIN) $(S3_TLS) \
+                           $(S3_TLS_HEADERS) components/system/src/direct/direct.h components/system/src/chat_wire.h \
+                           $(wildcard targets/s3/svc/*.h targets/s3/svc/compat/*.h targets/s3/svc/compat/*/*.h) \
+                           targets/s3/fiber.h targets/s3/tests/svc_posix.h $(OBJECTS) $(HEADERS)
+	@mkdir -p $(@D)/svc_apps
+	for f in $(S3_DIRECT); do \
+	    $(CC) $(CFLAGS) $(SAN) -Dcalloc=svc_direct_calloc -Dmalloc=svc_direct_malloc -Dfree=svc_direct_free \
+	        -c $$f -o $(@D)/svc_apps/$$(basename $$f .c).o || exit 1; \
+	done
+	$(CC) $(CFLAGS) $(SAN) $(OPENSSL_FLAGS) -DSVC_TEST_TRUST -Itargets/s3/tls -Itargets/s3/svc/compat -Icomponents/system/src/direct \
+	    -Itargets/s3/tests -o $@ $< $(S3_SVC_APPS) $(addprefix $(@D)/svc_apps/,direct.o feeds.o api.o) \
+	    targets/s3/tests/tls_chain.c $(S3_TLS) $(OBJECTS) $(LDLIBS) -lssl -lcrypto -lpthread
 
 $(BUILD)/test_s3_scheduler: targets/s3/tests/test_scheduler.c targets/s3/scheduler.c \
                             targets/s3/scheduler.h tests/test.h
