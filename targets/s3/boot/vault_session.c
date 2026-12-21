@@ -71,7 +71,12 @@ int s3_key_typing(bool typing)
         return S3_KEY_ENTER;
     case 4:
         if (!typing || strcmp(s3_app_id(), "passwords")) {
-            emit("!vault-launch\n");
+            /* No app: the launch was refused. Another app: a key was lost.
+             * Passwords without typing: it could not use the card. */
+            emit("!vault-launch ");
+            emit(*s3_app_id() ? s3_app_id() : "none");
+            emit(typing ? " typing" : " silent");
+            emit(model.fault ? " fault\n" : "\n");
             return 0;
         }
         return type("sample passphrase\nsample passphrase\n");
