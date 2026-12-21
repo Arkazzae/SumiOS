@@ -37,7 +37,7 @@ $(BUILD)/test_stage $(BUILD)/app_passwords: tools/vault/openssl.c
 TESTS   := $(patsubst tests/test_%.c,$(BUILD)/test_%,$(wildcard tests/test_*.c)) \
            $(patsubst apps/%/test.c,$(BUILD)/app_%,$(wildcard apps/*/test.c))
 PYTESTS := $(addprefix $(BUILD)/test_,app_rom publish xtensa_elf flash_layout usb_prepare s3_flash apps_list portal_pack)
-TESTS   += $(BUILD)/test_make $(BUILD)/test_site $(PYTESTS)
+TESTS   += $(BUILD)/test_make $(BUILD)/test_site $(BUILD)/test_docs $(PYTESTS)
 TESTS   += $(BUILD)/test_portal_store_usb
 TESTS   += $(BUILD)/test_s3_keys $(BUILD)/test_s3_launcher $(BUILD)/test_s3_loader
 TESTS   += $(BUILD)/test_s3_scheduler $(BUILD)/test_s3_store $(BUILD)/test_s3_motion $(BUILD)/test_s3_battery
@@ -830,6 +830,13 @@ $(PYTESTS): $(BUILD)/%: tests/%.py
 	@mkdir -p $(@D)
 	printf '#!/bin/sh\nout=$$(%s -B $< 2>&1) || { echo "$$out"; exit 1; }\n' \
 	  "$(PYTHON)" > $@
+	@chmod +x $@
+
+# The documentation against the headers, the tools and the stage, which runs the first app.
+$(BUILD)/test_docs: tests/test_docs.py $(STAGE) $(OBJECTS) $(HEADERS)
+	@mkdir -p $(@D)
+	printf '#!/bin/sh\nCC="%s" exec %s -B %s %s "$$@" 2>&1\n' "$(CC)" "$(PYTHON)" "$<" \
+	  "$(filter %.c $(BUILD)/stage/cities.o,$(STAGE)) $(APP_OBJECTS)" > $@
 	@chmod +x $@
 
 # The tests of the tool that makes the installer page, on an invented release.

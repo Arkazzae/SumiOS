@@ -117,8 +117,8 @@ def explain(log):
     """The linker's complaints in the words of the interface."""
     missing = sorted(set(re.findall(r"undefined reference to `([^']+)'", log)))
     if missing:
-        return (f"it uses {', '.join(missing)}, which apps do not have. docs/apps.md lists what "
-                "they can use")
+        return (f"it uses {', '.join(missing)}, which apps do not have. "
+                "docs/reference/c-library.md lists what they can use")
     for sentence in ("an app has no global variables, only constants",
                      "the app is larger than its pages"):
         if sentence in log:
