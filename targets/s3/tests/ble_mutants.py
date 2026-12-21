@@ -1,8 +1,8 @@
-"""Breaks security checks of the BLE host on purpose and expects a test to
-fail for each. The sources are copied to a temporary folder, so the
+"""Breaks checks of the BLE host and rules of the link layer on purpose and
+expects a test to fail for each. The sources are copied to a temporary folder, so the
 working tree is never changed.
 
-    python3 targets/s3/tests/ble_mutants.py
+    python3 targets/s3/tests/ble_mutants.py [text in the mutant's name or file]
 """
 import os
 from pathlib import Path
@@ -56,34 +56,148 @@ MUTANTS = [
      "if (!l->authenticated || size < 16) {"),
 ]
 
+LINK_MUTANTS = [
+    ("algorithm 1 does not remap", "channel.c",
+     "return used(map, unmapped) || !n ? unmapped :", "return used(map, unmapped) || n ? unmapped :"),
+    ("nonce without the direction", "ccm.c",
+     "from_central ? 0x80 : 0", "0"),
+    ("a wrong MIC accepted", "ccm.c",
+     "return ble_equal(", "return true || ble_equal("),
+    ("no window widening", "ll.c",
+     "return ((elapsed + 999) / 1000 * ll->ppm + 999) / 1000 + 16;", "return 16;"),
+    ("widening from the last event only", "ll.c",
+     "wide = widening(ll, ll->anchor + ll->transmit_window - ll->synced_at);",
+     "wide = widening(ll, ll->interval_us);"),
+    ("no supervision timeout", "ll.c",
+     "(int32_t)(e->start - ll->heard_at) >= ll->timeout * 10000", "0"),
+    ("a link that never starts is kept", "ll.c",
+     "if (!ll->established && ll->counter >= ATTEMPTS) {", "if (0) {"),
+    ("a late event skips an instant", "ll.c",
+     "if (events > left)", "if (0)"),
+    ("latency before the first acknowledgement", "ll.c",
+     "return ll->confirmed && ll->heard &&", "return ll->heard &&"),
+    ("latency after a silent event", "ll.c",
+     "return ll->confirmed && ll->heard &&", "return ll->confirmed &&"),
+    ("new data waits for latency", "ll.c",
+     "        if (!ll->hold)\n            hurry(ll);", ""),
+    ("instants do not wrap", "ll.c",
+     "uint16_t left = (uint16_t)(at - ll->counter);\n    if (left >= 32767) {",
+     "int left = at - ll->counter;\n    if (left < 0) {"),
+    ("a past instant applied", "ll.c",
+     "if (left >= 32767) {", "if (0) {"),
+    ("a second change replaces the first", "ll.c",
+     "if (ll->pending) {\n            lose(ll, COLLISION);\n            return;\n        }\n        ll->next.update.window",
+     "if (0) {\n            return;\n        }\n        ll->next.update.window"),
+    ("an update moves no anchor", "ll.c",
+     "ll->anchor += ll->next.update.offset * (uint32_t)UNIT_US;", ""),
+    ("a timeout shorter than the latency accepted", "ll.c",
+     "4u * timeout > (1u + latency) * interval &&", ""),
+    ("CONNECT_IND for another device accepted", "ll.c",
+     "memcmp(p + 8, ll->address, 6))\n        return false;", "0)\n        return false;"),
+    ("any hop accepted", "ll.c",
+     "hop < 5 || hop > 16 ||", ""),
+    ("no advDelay", "ll.c",
+     "ll->jitter % (DELAY_US + 1)", "0"),
+    ("unexpected PDUs during encryption", "ll.c",
+     "lose(ll, MIC_FAILURE); /* 5.1.3: anything", "if (0) lose(ll, MIC_FAILURE); /* 5.1.3: anything"),
+    ("data during encryption accepted", "ll.c",
+     "} else if (kind != LLID_CONTROL && size && ll->encryption > ON) {", "} else if (0) {"),
+    ("our data goes on during encryption", "ll.c",
+     "if (ll->hold && id < BLE_LL_DATA", "if (0 && id < BLE_LL_DATA"),
+    ("packet counters not reset", "ll.c",
+     "ll->link.sent = ll->link.received = 0;", ""),
+    ("a MIC failure ignored", "ll.c",
+     "if (r->mic_failed)", "if (0)"),
+    ("encrypting starts too early", "ll.c",
+     "ll->link.decrypt = true;", "ll->link.decrypt = ll->link.encrypt = true;"),
+    ("no procedure timeout", "ll.c",
+     "t - ll->procedure_at >= PROCEDURE_US", "0"),
+    ("a second version answer", "ll.c",
+     "if (!ll->version_sent) {", "if (1) {"),
+    ("PHY 2M offered", "ll.c",
+     "pdu[1] = pdu[2] = 1;", "pdu[1] = pdu[2] = 3;"),
+    ("unknown PDUs not answered", "ll.c",
+     "    send_code(ll, LL_UNKNOWN_RSP, opcode);\n}", "}"),
+    ("oversized lengths trusted", "ll.c",
+     "if (size > BLE_RADIO_OCTETS) {", "if (0) {"),
+    ("short control PDUs read", "ll.c",
+     "if (size < 12 || !parameters_fit(", "if (!parameters_fit("),
+    ("no buffer kept for LL_TERMINATE_IND", "ll.c",
+     "if (control_room(ll) < 2)\n                return;", "if (control_room(ll) < 1)\n                return;"),
+    ("terminate never gives up", "ll.c",
+     "if (ll->closing && t - ll->closing_at >= ll->timeout * 10000u)", "if (0)"),
+    ("control PDUs before a PDU already sent", "ll.c",
+     "ll->fixed = ll->sent;\n        ll->heard", "ll->fixed = 0;\n        ll->heard"),
+    ("acknowledgements from the radio trusted", "ll.c",
+     "unsigned acked = r->acked < offered ? r->acked : offered;", "unsigned acked = r->acked;"),
+    ("transmitting not gated", "ll.c",
+     "if (!BLE_TRANSMIT || ", "if ("),
+]
 
-def build(src, out):
-    ble = sorted(str(p) for p in (src / "ble").glob("*.c") if p.name != "native.c")
-    curve = [str(src / "crypto" / f) for f in ("ec.c", "bn.c", "bn_soft.c")]
-    common = ble + curve + [str(ROOT / "targets/s3/wifi/crypto.c")]
-    for name in ("ble_bridge", "test_ble_host"):
-        cmd = [CC] + FLAGS + ["-o", str(out / name), str(src / f"tests/{name}.c")] + common
-        subprocess.run(cmd, check=True, capture_output=True)
+
+def build(src, link, objects):
+    """Compiles what is not in `objects` yet: the mutated file alone after the first run."""
+    ble = [p for p in sorted((src / "ble").glob("*.c")) if p.name != "native.c"]
+    curve = [src / "crypto" / f for f in ("ec.c", "bn.c", "bn_soft.c")]
+    common = ble + curve + [src / "wifi/crypto.c"]
+    core = src / "tests/ble_core.c"
+    programs = [("ble_bridge", [src / "tests/ble_bridge.c", core], True)]
+    if link:
+        programs += [("test_ble_ll", [src / "tests/test_ble_ll.c", core], True),
+                     ("silent", [src / "tests/test_ble_ll.c", core], False)]
+    else:
+        programs += [("test_ble_host", [src / "tests/test_ble_host.c"], False)]
+    for name, own, transmit in programs:
+        linked = []
+        for path in own + common:
+            key = (path.relative_to(src), path.read_bytes(), transmit)
+            if key not in objects:
+                objects[key] = str(src.parent / f"{len(objects)}.o")
+                subprocess.run([CC] + FLAGS + [f"-DBLE_TRANSMIT={int(transmit)}", "-c", str(path),
+                                               "-o", objects[key]], check=True, capture_output=True)
+            linked.append(objects[key])
+        subprocess.run([CC] + FLAGS + ["-o", str(src / name)] + linked, check=True,
+                       capture_output=True)
 
 
-def killed(out):
-    quiet = dict(stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    if subprocess.run([str(out / "test_ble_host")], **quiet, timeout=600).returncode:
-        return "C robustness"
-    r = subprocess.run([sys.executable, "-BS", str(ROOT / "targets/s3/tests/test_ble.py"),
-                        str(out / "ble_bridge")], **quiet, timeout=600)
-    return "central" if r.returncode else None
+def fails(cmd):
+    """Also for a test that never ends: a stall is a failure."""
+    try:
+        return subprocess.run(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                              timeout=300).returncode != 0
+    except subprocess.TimeoutExpired:
+        return True
+
+
+def killed(src, link):
+    central = [sys.executable, "-BS", str(ROOT / "targets/s3/tests")]
+    if link:
+        steps = [("vectors and robustness", [str(src / "test_ble_ll")]),
+                 ("silence", [str(src / "silent")]),
+                 ("central on the air", central[:2] + [central[2] + "/test_ble_air.py",
+                                                       str(src / "ble_bridge"), "Link", "-f"])]
+    else:
+        steps = [("C robustness", [str(src / "test_ble_host")]),
+                 ("central", central[:2] + [central[2] + "/test_ble.py", str(src / "ble_bridge"),
+                                         "-f"])]
+    return next((name for name, cmd in steps if fails(cmd)), None)
 
 
 def main():
     survivors = 0
+    word = sys.argv[1] if len(sys.argv) > 1 else ""
+    none = ("none", None, None, None)
+    jobs = [(False, m) for m in [none] + MUTANTS] + [(True, m) for m in [none] + LINK_MUTANTS]
     with tempfile.TemporaryDirectory() as tmp:
         tmp = Path(tmp)
-        for i, (what, name, old, new) in enumerate([("none", None, None, None)] + MUTANTS):
+        objects = {}
+        for i, (link, (what, name, old, new)) in enumerate(jobs):
+            if name and word not in what and word not in name:
+                continue
             src = tmp / f"m{i}"
             shutil.copytree(ROOT / "targets/s3/ble", src / "ble")
             (src / "tests").mkdir()
-            for f in ("ble_bridge.c", "test_ble_host.c"):
+            for f in ("ble_bridge.c", "test_ble_host.c", "test_ble_ll.c", "ble_core.c", "ble_core.h"):
                 shutil.copy(ROOT / "targets/s3/tests" / f, src / "tests" / f)
             (src / "wifi").symlink_to(ROOT / "targets/s3/wifi")
             (src / "crypto").symlink_to(ROOT / "targets/s3/crypto")
@@ -92,13 +206,15 @@ def main():
                 text = path.read_text()
                 assert text.count(old) == 1, (what, text.count(old))
                 path.write_text(text.replace(old, new))
-            build(src, src)
-            by = killed(src)
+            build(src, link, objects)
+            by = killed(src, link)
+            shutil.rmtree(src)
+            part = "link layer" if link else "host"
             if not name:
-                assert by is None, "the unmutated host must pass"
-                print("unmutated: passes")
+                assert by is None, f"the unmutated {part} must pass"
+                print(f"unmutated {part}: passes", flush=True)
                 continue
-            print(f"{what}: {'caught by ' + by if by else 'NOT CAUGHT'}")
+            print(f"{what}: {'caught by ' + by if by else 'NOT CAUGHT'}", flush=True)
             survivors += by is None
     sys.exit(1 if survivors else 0)
 
