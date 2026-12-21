@@ -61,6 +61,7 @@ TESTS   += $(BUILD)/test_s3_ble_host
 TESTS   += $(BUILD)/test_s3_ble_p256
 TESTS   += $(BUILD)/test_s3_tls_ec
 TESTS   += $(BUILD)/test_s3_ssh_crypto $(BUILD)/test_s3_ssh
+TESTS   += $(BUILD)/test_s3_wg
 HEADERS := $(wildcard components/*/include/*/*.h components/*/src/*.h tests/*.h tools/*/*.h \
            sdk/*.h sdk/include/*.h sdk/include/*/*.h)
 
@@ -195,6 +196,15 @@ $(BUILD)/test_s3_ssh: targets/s3/tests/test_ssh.c targets/s3/tests/ssh_server.c 
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) $(SAN) $(OPENSSL_FLAGS) -DED25519_SIGN -DSSH_TEST_KEY -o $@ $< \
 	    targets/s3/tests/ssh_server.c $(S3_SSH) -lcrypto -lpthread
+
+# WireGuard (wg/): BLAKE2s and HChaCha20 vectors, then the handshake,
+# data and timers against a scripted peer written on OpenSSL alone.
+S3_WG := targets/s3/wg/wg.c targets/s3/wg/blake2s.c targets/s3/tls/aead.c targets/s3/tls/curve.c targets/s3/tls/hash.c \
+         targets/s3/boot/loader/sha256.c $(S3_CRYPTO)
+$(BUILD)/test_s3_wg: targets/s3/tests/test_wg.c targets/s3/tests/wg_peer.c $(S3_WG) \
+                     $(wildcard targets/s3/wg/*.h) targets/s3/tests/wg_peer.h targets/s3/tls/crypto.h tests/test.h
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) $(SAN) $(OPENSSL_FLAGS) -o $@ $< targets/s3/tests/wg_peer.c $(S3_WG) -lcrypto
 
 # The same client against OpenSSH's sshd, run unprivileged on 127.0.0.1
 # with its own config and keys in $(BUILD)/ssh_interop. Skips without sshd.
