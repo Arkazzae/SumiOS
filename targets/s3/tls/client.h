@@ -12,11 +12,6 @@ enum {
 enum { TLS_HANDSHAKE, TLS_ACTIVE, TLS_DONE, TLS_CLOSED, TLS_FAILED };
 
 typedef struct {
-    uint8_t key[32], iv[12];
-    uint64_t sequence;
-} tls_traffic_t;
-
-typedef struct {
     tls_peer_t peer;
     uint8_t phase;              /* one of the values above */
     uint8_t version;            /* 12 or 13 once the server chose */

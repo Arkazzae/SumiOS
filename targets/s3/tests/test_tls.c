@@ -571,17 +571,9 @@ static size_t seal_records(const tls_client_t *keys, const uint8_t *plain, size_
 static size_t seal12(const tls_client_t *keys, const uint8_t *p, size_t n, unsigned type, uint8_t *out)
 {
     write_as_server(keys);
-    uint8_t iv[12], aad[13];
-    nonce(&writer, &writer.write, iv);
-    size_t explicit = writer.cipher == TLS_CHACHA ? 0 : 8;
-    out[0] = (uint8_t)type;
-    put(out + 1, 0x303);
-    put(out + 3, (unsigned)(explicit + n + 16));
-    memcpy(out + 5, iv + 4, explicit);
-    memcpy(out + 5 + explicit, p, n);
-    additional(&writer.write, type, (unsigned)n, aad);
-    tls_seal(writer.cipher, writer.write.key, iv, aad, 13, out + 5 + explicit, n, out + 5 + explicit + n);
-    return 5 + explicit + n + 16;
+    size_t size = tls_record_seal(12, writer.cipher, &writer.write, type, p, n, out);
+    REQUIRE(size);
+    return size;
 }
 
 static size_t plain_records(const uint8_t *plain, size_t n, size_t piece, uint8_t *wire)
@@ -606,7 +598,9 @@ static size_t seal_padded(const tls_client_t *keys, const uint8_t *p, size_t n, 
 {
     write_as_server(keys);
     uint8_t iv[12];
-    nonce(&writer, &writer.write, iv);
+    memcpy(iv, writer.write.iv, 12);
+    for (unsigned i = 0; i < 8; ++i)
+        iv[11 - i] ^= (uint8_t)(writer.write.sequence >> (8 * i));
     size_t inner = n + 1 + padding;
     out[0] = APP;
     put(out + 1, 0x303);

@@ -62,6 +62,32 @@ void tls_chacha_seal(const uint8_t key[32], const uint8_t nonce[12], const uint8
 bool tls_chacha_open(const uint8_t key[32], const uint8_t nonce[12], const uint8_t *aad, size_t aad_size,
                      uint8_t *text, size_t size, const uint8_t tag[16]);
 
+/* Records, shared by the client and the server. version is 13 or 12. */
+typedef struct {
+    uint8_t key[32], iv[12];
+    uint64_t sequence;
+} tls_traffic_t;
+/* Seals n bytes of the given content type into out: a 5-byte header, the
+ * TLS 1.2 explicit nonce for AES-GCM, the text, the TLS 1.3 inner type
+ * and the tag. Returns the record size, 0 once the sequence is used up. */
+size_t tls_record_seal(unsigned version, unsigned cipher, tls_traffic_t *k, unsigned type, const uint8_t *data,
+                       size_t n, uint8_t *out);
+/* Opens the record body after header in place and leaves the plaintext at
+ * body. type and size come in as the header says and leave as the inner
+ * content type and the plaintext size. */
+bool tls_record_open(unsigned version, unsigned cipher, tls_traffic_t *k, const uint8_t header[5], uint8_t *body,
+                     unsigned *type, unsigned *size);
+/* TLS 1.3 key and IV of a traffic secret, section 7.3. */
+void tls_traffic13(unsigned hash, unsigned cipher, tls_traffic_t *k, const uint8_t *secret);
+
+/* ECDSA P-256 for CertificateVerify. The nonce is hedged: HMAC-SHA256 of
+ * a per-connection secret seed, the private key and the hash, so neither
+ * a repeated seed nor a weak one alone exposes the key. */
+bool tls_ecdsa_nonce(const uint8_t seed[32], const uint8_t d[32], const uint8_t *hash, size_t hash_size,
+                     uint8_t k[32]);
+/* Ecdsa-Sig-Value: a SEQUENCE of two positive INTEGERs, at most 72 bytes. */
+unsigned tls_ecdsa_der(const uint8_t r[32], const uint8_t s[32], uint8_t *out);
+
 /* X25519, RFC 7748. */
 typedef uint16_t fe_t[17];
 typedef struct {

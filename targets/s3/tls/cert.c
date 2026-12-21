@@ -909,3 +909,44 @@ bool tls_private_matches(const tls_private_t *key, const uint8_t *cert, size_t c
         return pub.size == key->rsa.n_size && !memcmp(pub.data, key->rsa.n, pub.size) && pub.e == key->rsa.e;
     return !key->point || !memcmp(pub.data, key->point, 65);
 }
+
+/* ECDSA P-256 signing helpers for CertificateVerify. */
+bool tls_ecdsa_nonce(const uint8_t seed[32], const uint8_t d[32], const uint8_t *hash, size_t hash_size,
+                     uint8_t k[32])
+{
+    for (uint8_t counter = 0; counter <= 8; ++counter) {
+        tls_hmac_t h;
+        tls_hmac_begin(&h, 32, seed, 32);
+        tls_hmac_add(&h, "ecdsa", 5);
+        tls_hmac_add(&h, d, 32);
+        tls_hmac_add(&h, hash, hash_size);
+        tls_hmac_add(&h, &counter, 1);
+        tls_hmac_end(&h, k);
+        vault_wipe(&h, sizeof h);
+        if (ec_scalar_ok(&ec_p256, k))
+            return true;
+    }
+    vault_wipe(k, 32);
+    return false;
+}
+
+unsigned tls_ecdsa_der(const uint8_t r[32], const uint8_t s[32], uint8_t *out)
+{
+    unsigned n = 2;
+    const uint8_t *parts[2] = {r, s};
+    for (unsigned i = 0; i < 2; ++i) {
+        const uint8_t *v = parts[i];
+        unsigned skip = 0;
+        while (skip < 31 && !v[skip])
+            ++skip;
+        unsigned size = 32 - skip, pad = v[skip] >> 7;
+        out[n] = 2;
+        out[n + 1] = (uint8_t)(size + pad);
+        out[n + 2] = 0;
+        memcpy(out + n + 2 + pad, v + skip, size);
+        n += 2 + pad + size;
+    }
+    out[0] = 0x30;
+    out[1] = (uint8_t)(n - 2);
+    return n;
+}

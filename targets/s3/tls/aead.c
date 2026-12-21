@@ -186,3 +186,112 @@ bool tls_open(unsigned cipher, const uint8_t *key, const uint8_t nonce[12], cons
         return tls_chacha_open(key, nonce, aad, aad_size, text, size, auth);
     return s3_gcm_open(key, cipher == TLS_AES128 ? 16 : 32, nonce, aad, aad_size, text, size, auth);
 }
+
+/* Records. TLS 1.3 XORs the sequence into the IV and hides the content
+ * type inside; TLS 1.2 AES-GCM sends 8 explicit nonce bytes after a 4-byte
+ * implicit part and authenticates a 13-byte pseudo-header. */
+static void record_nonce(unsigned version, unsigned cipher, const tls_traffic_t *k, uint8_t out[12])
+{
+    memcpy(out, k->iv, 12);
+    for (unsigned i = 0; i < 8; ++i) {
+        uint8_t b = (uint8_t)(k->sequence >> (8 * i));
+        if (version == 12 && cipher != TLS_CHACHA)
+            out[11 - i] = b;
+        else
+            out[11 - i] ^= b;
+    }
+}
+
+static void pseudo_header(const tls_traffic_t *k, unsigned type, unsigned size, uint8_t aad[13])
+{
+    for (unsigned i = 0; i < 8; ++i)
+        aad[i] = (uint8_t)(k->sequence >> (56 - 8 * i));
+    aad[8] = (uint8_t)type;
+    aad[9] = 3;
+    aad[10] = 3;
+    aad[11] = (uint8_t)(size >> 8);
+    aad[12] = (uint8_t)size;
+}
+
+size_t tls_record_seal(unsigned version, unsigned cipher, tls_traffic_t *k, unsigned type, const uint8_t *data,
+                       size_t n, uint8_t *out)
+{
+    uint8_t iv[12], aad[13];
+    if (k->sequence == UINT64_MAX)
+        return 0;
+    record_nonce(version, cipher, k, iv);
+    out[1] = 3;
+    out[2] = 3;
+    uint8_t *text;
+    size_t size, explicit = 0;
+    if (version == 13) {
+        out[0] = 23;
+        text = out + 5;
+        if (n)
+            memmove(text, data, n);
+        text[n] = (uint8_t)type;
+        size = n + 1;
+        out[3] = (uint8_t)((size + 16) >> 8);
+        out[4] = (uint8_t)(size + 16);
+        memcpy(aad, out, 5);
+        tls_seal(cipher, k->key, iv, aad, 5, text, size, text + size);
+    } else {
+        explicit = cipher == TLS_CHACHA ? 0 : 8;
+        out[0] = (uint8_t)type;
+        memcpy(out + 5, iv + 4, explicit);
+        text = out + 5 + explicit;
+        if (n)
+            memmove(text, data, n);
+        size = n;
+        out[3] = (uint8_t)((explicit + size + 16) >> 8);
+        out[4] = (uint8_t)(explicit + size + 16);
+        pseudo_header(k, type, (unsigned)size, aad);
+        tls_seal(cipher, k->key, iv, aad, 13, text, size, text + size);
+    }
+    ++k->sequence;
+    return 5 + explicit + size + 16;
+}
+
+bool tls_record_open(unsigned version, unsigned cipher, tls_traffic_t *k, const uint8_t header[5], uint8_t *body,
+                     unsigned *type, unsigned *size)
+{
+    uint8_t iv[12], aad[13];
+    unsigned n = *size;
+    if (k->sequence == UINT64_MAX)
+        return false;
+    record_nonce(version, cipher, k, iv);
+    if (version == 13) {
+        if (*type != 23 || n < 17)
+            return false;
+        memcpy(aad, header, 5);
+        n -= 16; /* TLSInnerPlaintext, padding included, at most 2^14 + 1 bytes */
+        if (n > 16385 || !tls_open(cipher, k->key, iv, aad, 5, body, n, body + n))
+            return false;
+        while (n && !body[n - 1])
+            --n;
+        if (!n)
+            return false;
+        *type = body[--n];
+    } else {
+        unsigned explicit = cipher == TLS_CHACHA ? 0 : 8;
+        if (n < explicit + 16)
+            return false;
+        memcpy(iv + 4, body, explicit);
+        n -= explicit + 16;
+        pseudo_header(k, *type, n, aad);
+        if (!tls_open(cipher, k->key, iv, aad, 13, body + explicit, n, body + explicit + n))
+            return false;
+        if (n)
+            memmove(body, body + explicit, n);
+    }
+    ++k->sequence;
+    *size = n;
+    return true;
+}
+
+void tls_traffic13(unsigned hash, unsigned cipher, tls_traffic_t *k, const uint8_t *secret)
+{
+    tls_expand_label(hash, secret, "key", NULL, 0, k->key, cipher == TLS_AES128 ? 16 : 32);
+    tls_expand_label(hash, secret, "iv", NULL, 0, k->iv, 12);
+    k->sequence = 0;
+}

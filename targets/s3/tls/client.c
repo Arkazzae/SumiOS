@@ -86,103 +86,25 @@ static unsigned key_size(const tls_client_t *t)
 }
 
 /* Records. */
-static void nonce(const tls_client_t *t, const tls_traffic_t *k, uint8_t out[12])
-{
-    memcpy(out, k->iv, 12);
-    for (unsigned i = 0; i < 8; ++i) {
-        uint8_t b = (uint8_t)(k->sequence >> (8 * i));
-        if (t->version == 12 && t->cipher != TLS_CHACHA)
-            out[11 - i] = b; /* 4 implicit bytes, then the explicit part */
-        else
-            out[11 - i] ^= b;
-    }
-}
-
-static void additional(const tls_traffic_t *k, unsigned type, unsigned size, uint8_t aad[13])
-{
-    for (unsigned i = 0; i < 8; ++i)
-        aad[i] = (uint8_t)(k->sequence >> (56 - 8 * i));
-    aad[8] = (uint8_t)type;
-    put(aad + 9, 0x303);
-    put(aad + 11, size);
-}
-
 static int seal(tls_client_t *t, unsigned type, const uint8_t *data, size_t n, uint8_t *out)
 {
-    uint8_t iv[12], aad[13];
-    if (n > TLS_DATA || t->write.sequence == UINT64_MAX)
+    if (n > TLS_DATA)
         return fail(t);
-    nonce(t, &t->write, iv);
-    put(out + 1, 0x303);
-    uint8_t *text;
-    size_t size;
-    if (t->version == 13) {
-        out[0] = APP;
-        text = out + 5;
-        memcpy(text, data, n);
-        text[n] = (uint8_t)type;
-        size = n + 1;
-        put(out + 3, (unsigned)size + 16);
-        memcpy(aad, out, 5);
-        tls_seal(t->cipher, t->write.key, iv, aad, 5, text, size, text + size);
-    } else {
-        size_t explicit = t->cipher == TLS_CHACHA ? 0 : 8;
-        out[0] = (uint8_t)type;
-        memcpy(out + 5, iv + 4, explicit);
-        text = out + 5 + explicit;
-        memcpy(text, data, n);
-        size = n;
-        put(out + 3, explicit + size + 16);
-        additional(&t->write, type, (unsigned)size, aad);
-        tls_seal(t->cipher, t->write.key, iv, aad, 13, text, size, text + size);
-        size += explicit;
-    }
-    ++t->write.sequence;
-    return (int)(5 + size + 16);
+    size_t size = tls_record_seal(t->version, t->cipher, &t->write, type, data, n, out);
+    return size ? (int)size : fail(t);
 }
 
 /* Opens the record at wire + total in place. Leaves the plaintext there. */
 static bool unseal(tls_client_t *t, unsigned *type, unsigned *size)
 {
-    uint8_t iv[12], aad[13], *body = t->wire + t->total;
-    unsigned n = *size;
-    if (t->read.sequence == UINT64_MAX)
-        return false;
-    nonce(t, &t->read, iv);
-    if (t->version == 13) {
-        if (*type != APP || n < 17)
-            return false;
-        memcpy(aad, t->header, 5);
-        n -= 16; /* TLSInnerPlaintext, padding included, at most 2^14 + 1 bytes */
-        if (n > 16385 || !tls_open(t->cipher, t->read.key, iv, aad, 5, body, n, body + n))
-            return false;
-        while (n && !body[n - 1])
-            --n;
-        if (!n)
-            return false;
-        *type = body[--n];
-    } else {
-        unsigned explicit = t->cipher == TLS_CHACHA ? 0 : 8;
-        if (n < explicit + 16)
-            return false;
-        memcpy(iv + 4, body, explicit);
-        n -= explicit + 16;
-        additional(&t->read, *type, n, aad);
-        if (!tls_open(t->cipher, t->read.key, iv, aad, 13, body + explicit, n, body + explicit + n))
-            return false;
-        memmove(body, body + explicit, n);
-    }
-    ++t->read.sequence;
-    *size = n;
-    return n <= 16384;
+    return tls_record_open(t->version, t->cipher, &t->read, t->header, t->wire + t->total, type, size) &&
+           *size <= 16384;
 }
 
 /* TLS 1.3 key schedule, section 7.1. */
 static void keys13(tls_client_t *t, tls_traffic_t *k, const uint8_t *secret)
 {
-    tls_expand_label(t->hash, secret, "key", NULL, 0, k->key, key_size(t));
-    tls_expand_label(t->hash, secret, "iv", NULL, 0, k->iv, 12);
-    k->sequence = 0;
+    tls_traffic13(t->hash, t->cipher, k, secret);
 }
 
 static void from_transcript(tls_client_t *t, const uint8_t *secret, const char *label, uint8_t *out)
@@ -376,19 +298,8 @@ static bool start_signature(tls_client_t *t)
     } else {
         /* k from the seed, the key and the hash, so a repeated seed alone gives nothing away. */
         uint8_t k[32];
-        for (uint8_t counter = 0;; ++counter) {
-            tls_hmac_t h;
-            tls_hmac_begin(&h, 32, t->seed, 32);
-            tls_hmac_add(&h, "ecdsa", 5);
-            tls_hmac_add(&h, key.d, 32);
-            tls_hmac_add(&h, hash, s.hash);
-            tls_hmac_add(&h, &counter, 1);
-            tls_hmac_end(&h, k);
-            if (ec_scalar_ok(&ec_p256, k))
-                break;
-            if (counter == 8)
-                return false;
-        }
+        if (!tls_ecdsa_nonce(t->seed, key.d, hash, s.hash, k))
+            return false;
         bool ok = ec_sign_start(&t->u.ec, &ec_p256, key.d, k, hash, s.hash);
         vault_wipe(k, sizeof k);
         if (!ok)
@@ -1129,23 +1040,7 @@ static bool work(tls_client_t *t, bool *ok)
             t->job = 0;
             if (!(*ok = ec_sign_result(&t->u.ec, r, s_value)))
                 return true;
-            /* Ecdsa-Sig-Value, two positive INTEGERs. */
-            unsigned n = 2;
-            const uint8_t *parts[2] = {r, s_value};
-            for (unsigned i = 0; i < 2; ++i) {
-                const uint8_t *v = parts[i];
-                unsigned skip = 0;
-                while (skip < 31 && !v[skip])
-                    ++skip;
-                unsigned size = 32 - skip, pad = v[skip] >> 7;
-                io[n] = 2;
-                io[n + 1] = (uint8_t)(size + pad);
-                io[n + 2] = 0;
-                memcpy(io + n + 2 + pad, v + skip, size);
-                n += 2 + pad + size;
-            }
-            io[0] = 0x30;
-            io[1] = (uint8_t)(n - 2);
+            unsigned n = tls_ecdsa_der(r, s_value, io);
             vault_wipe(r, sizeof r);
             stage_verify(t, n);
         } else if (t->job == J_SIGN) {
