@@ -66,6 +66,14 @@ typedef struct {
     bool private;
     uint32_t address, mask, gateway; /* Set with ip_configure. */
     uint32_t group; /* One IPv4 multicast group to receive, or 0. */
+    /* A layer-3 tunnel, such as WireGuard: no ARP, no broadcast and never
+     * a default route. It routes the network gateway/mask, which need not
+     * hold its own address, so ip_configure takes the network as the
+     * gateway. buffer returns room for an IPv4 packet after a 14-byte
+     * header the stack fills and the driver ignores. Received packets
+     * come in through ip_deliver, so receive is never called. */
+    bool tunnel;
+    uint16_t mtu; /* The largest IPv4 packet, IP_MTU when 0. TCP's MSS follows it. */
 } ip_link_t;
 
 typedef struct {
@@ -106,6 +114,11 @@ void ip_init(ip_stack_t *s, const uint8_t seed[32], uint32_t now);
 /* Abort every connection without sending anything, then clear. */
 void ip_clear(ip_stack_t *s);
 bool ip_attach(ip_stack_t *s, ip_link_t *link);
+/* Take a link away again. Connections on its address end with IP_EABORTED. */
+void ip_detach(ip_stack_t *s, ip_link_t *link);
+/* An IPv4 packet that arrived on link outside its receive call, as a
+ * tunnel's decrypted packets do. It may be answered at once. */
+void ip_deliver(ip_stack_t *s, ip_link_t *link, const uint8_t *packet, size_t size);
 /* Set or clear (address 0) the link's IPv4 configuration. Connections
  * that used an address the link no longer has end with IP_EABORTED. */
 void ip_configure(ip_stack_t *s, ip_link_t *link, uint32_t address, uint32_t mask, uint32_t gateway);
@@ -147,6 +160,11 @@ void ip_udp_close(ip_stack_t *s, ip_udp_t *u);
  * the link was busy or ARP is still resolving the next hop. */
 int ip_udp_send(ip_stack_t *s, ip_udp_t *u, uint32_t address, uint16_t port, const void *data,
                 size_t size);
+/* Without the copy: room for up to IP_MTU - 28 bytes of payload in the
+ * outgoing link's buffer, or NULL with the error. Fill it, then commit
+ * to the same address before any other send on that link. */
+uint8_t *ip_udp_space(ip_stack_t *s, ip_udp_t *u, uint32_t address, int *error);
+int ip_udp_commit(ip_stack_t *s, ip_udp_t *u, uint32_t address, uint16_t port, size_t size);
 
 /* TCP. The caller owns each ip_tcp_t and its two buffers. The receive
  * window is the free space of rx, so a buffer of one MSS still works.

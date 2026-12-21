@@ -178,7 +178,7 @@ static bool segment(ip_stack_t *s, ip_tcp_t *c, uint32_t seq, unsigned flags, un
     if (flags & SYN) {
         t[20] = 2;
         t[21] = 4;
-        put16(t + 22, IP_MSS);
+        put16(t + 22, ip_link_mss(c->link));
     }
     if (size)
         copy_out(c, t + header, offset, size);
@@ -258,7 +258,7 @@ static void restart(ip_tcp_t *c, uint32_t now, unsigned mss)
     ++c->generation;
 }
 
-static unsigned option_mss(const uint8_t *p, unsigned header)
+static unsigned option_mss(const ip_link_t *link, const uint8_t *p, unsigned header)
 {
     unsigned mss = DEFAULT_MSS;
     for (unsigned i = 20; i < header;) {
@@ -274,7 +274,8 @@ static unsigned option_mss(const uint8_t *p, unsigned header)
             mss = be16(p + i + 2);
         i += p[i + 1];
     }
-    return mss < 64 ? 64 : mss > IP_MSS ? IP_MSS : mss;
+    unsigned most = ip_link_mss(link);
+    return mss < 64 ? 64 : mss > most ? most : mss;
 }
 
 static bool tuple_busy(const ip_stack_t *s, uint32_t remote, unsigned rport, unsigned lport)
@@ -335,8 +336,8 @@ int ip_tcp_connect(ip_stack_t *s, ip_tcp_t *c, uint32_t address, uint16_t port)
     c->local_port = local;
     c->remote_port = port;
     c->iss = isn(s, c->local, address, local, port);
-    c->mss = IP_MSS;
-    restart(c, s->now, IP_MSS);
+    c->mss = (uint16_t)ip_link_mss(link);
+    restart(c, s->now, c->mss);
     c->state = IP_TCP_SYN_SENT;
     c->next = s->tcp;
     s->tcp = c;
@@ -709,7 +710,7 @@ static void accept(ip_stack_t *s, ip_listen_t *l, ip_link_t *link, uint32_t loca
     c->local_port = l->port;
     c->remote_port = be16(p);
     c->iss = isn(s, local, remote, l->port, c->remote_port);
-    c->mss = option_mss(p, header);
+    c->mss = option_mss(link, p, header);
     c->flags = (c->flags & NODELAY) | PASSIVE;
     restart(c, s->now, c->mss);
     c->rx_used = c->tx_used = c->rx_at = c->tx_at = 0;
@@ -806,7 +807,7 @@ static void syn_sent(ip_stack_t *s, ip_tcp_t *c, const uint8_t *p, unsigned head
         return;
     c->rcv = seq + 1;
     c->adv = c->rcv;
-    c->mss = option_mss(p, header);
+    c->mss = option_mss(c->link, p, header);
     c->cwnd = c->mss > 2190 ? 2 * c->mss : c->mss > 1095 ? 3 * c->mss : 4 * c->mss;
     c->window = be16(p + 14);
     c->wl1 = seq;

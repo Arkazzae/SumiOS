@@ -602,6 +602,105 @@ static void fuzz(void)
     CHECK(take() && wire_be16(frame + 20) == 2);
 }
 
+/* A layer-3 tunnel next to the wire: its network only, no ARP, no
+ * broadcast, no default route, its MTU and TCP's MSS, packets handed in
+ * with ip_deliver and answered at once, then taken away again. */
+static void tunnel(void)
+{
+    static wire_t t;
+    static const uint8_t TUN[6] = {2, 0, 0, 0, 0, 0x77};
+    const uint32_t me = 0x0a640002, net = 0x0a640000, host = 0x0a640007; /* 10.100.0.x */
+    setup(false, GATEWAY);
+    wire_init(&t, TUN);
+    t.link.tunnel = true;
+    t.link.mtu = 1420;
+    CHECK(ip_attach(&st, &t.link));
+    ip_configure(&st, &t.link, me, 0xffffff00, net);
+    ip_tcp_t c;
+    uint8_t rx[512], tx[512], f[1600];
+    ip_tcp_init(&c, rx, sizeof rx, tx, sizeof tx);
+    CHECK_EQ(ip_tcp_connect(&st, &c, host, 80), IP_OK);
+    CHECK(c.link == &t.link);
+    poll();
+    unsigned n = wire_take(&t, f);
+    CHECK(n >= 58 && f[23] == 6);
+    CHECK_EQ(wire_be32(f + 26), me);
+    CHECK_EQ(wire_be32(f + 30), host);
+    CHECK(f[54] == 2 && f[55] == 4 && wire_be16(f + 56) == 1380);
+    CHECK_EQ(w.out_count, 0); /* nothing on the wire, no ARP */
+    /* The peer's MSS is held to the tunnel's. */
+    uint8_t synack[24] = {0};
+    wire_put16(synack, 80);
+    wire_put16(synack + 2, c.local_port);
+    wire_put32(synack + 4, 5000);
+    wire_put32(synack + 8, c.iss + 1);
+    synack[12] = 6 << 4;
+    synack[13] = 0x12;
+    wire_put16(synack + 14, 8192);
+    synack[20] = 2;
+    synack[21] = 4;
+    wire_put16(synack + 22, 1460);
+    n = wire_ipv4(f, TUN, TUN, host, me, 6, synack, sizeof synack);
+    ip_deliver(&st, &t.link, f + 14, n - 14);
+    CHECK_EQ(ip_tcp_state(&c), IP_TCP_ESTABLISHED);
+    CHECK_EQ(c.mss, 1380);
+    /* An echo request is answered on the tunnel at once. */
+    uint8_t icmp[16] = {8, 0, 0, 0, 0x12, 0x34, 0, 1};
+    n = wire_ipv4(f, TUN, TUN, host, me, 1, icmp, sizeof icmp);
+    unsigned before = t.out_count;
+    ip_deliver(&st, &t.link, f + 14, n - 14);
+    CHECK_EQ(t.out_count, before + 1);
+    /* Nothing for another address, broadcast or too large. */
+    n = wire_ipv4(f, TUN, TUN, host, me + 1, 1, icmp, sizeof icmp);
+    ip_deliver(&st, &t.link, f + 14, n - 14);
+    n = wire_ipv4(f, TUN, TUN, host, 0xffffffff, 1, icmp, sizeof icmp);
+    ip_deliver(&st, &t.link, f + 14, n - 14);
+    ip_deliver(&st, &t.link, f + 14, 1421);
+    CHECK_EQ(t.out_count, before + 1);
+    /* UDP to the tunnel stops at its MTU. Broadcast and far hosts never use it. */
+    ip_udp_t u;
+    unsigned count = 0;
+    CHECK_EQ(ip_udp_open(&st, &u, NULL, 0, got, &count), IP_OK);
+    CHECK_EQ(ip_udp_send(&st, &u, host, 9, frame, 1393), IP_EINVAL);
+    CHECK_EQ(ip_udp_send(&st, &u, host, 9, frame, 1392), IP_OK);
+    CHECK_EQ(ip_udp_send(&st, &u, IP_BROADCAST, 9, "b", 1), IP_EUNREACH);
+    ip_udp_t bound;
+    CHECK_EQ(ip_udp_open(&st, &bound, &t.link, 0, got, &count), IP_OK);
+    CHECK_EQ(ip_udp_send(&st, &bound, IP_BROADCAST, 9, "b", 1), IP_EUNREACH);
+    CHECK_EQ(ip_udp_send(&st, &bound, FAR, 9, "b", 1), IP_EUNREACH);
+    before = t.out_count;
+    CHECK_EQ(ip_udp_send(&st, &u, FAR, 9, "f", 1), IP_AGAIN); /* ARP for the wire's gateway */
+    CHECK_EQ(t.out_count, before);
+    /* Zero-copy sends are the same datagram. */
+    int error;
+    uint8_t *space = ip_udp_space(&st, &u, host, &error);
+    CHECK(space != NULL);
+    if (space) {
+        memcpy(space, "same", 4);
+        CHECK_EQ(ip_udp_commit(&st, &u, host, 9, 4), IP_OK);
+    }
+    CHECK_EQ(ip_udp_send(&st, &u, host, 9, "same", 4), IP_OK);
+    uint8_t a[1600], b[1600];
+    while (t.out_count > 2)
+        wire_take(&t, a);
+    unsigned an = wire_take(&t, a), bn = wire_take(&t, b);
+    CHECK(an == bn && !memcmp(a + 34, b + 34, an - 34));
+    /* A /32 peer: only that host goes into the tunnel. */
+    ip_configure(&st, &t.link, me, 0xffffffff, 0x0a640001);
+    CHECK_EQ(ip_udp_send(&st, &u, 0x0a640001, 9, "p", 1), IP_OK);
+    CHECK_EQ(t.out_count, 1);
+    CHECK_EQ(ip_udp_send(&st, &u, host, 9, "p", 1), IP_AGAIN);
+    CHECK_EQ(t.out_count, 1);
+    /* Taken away: its connections end, its network goes back to the wire. */
+    ip_configure(&st, &t.link, me, 0xffffff00, net);
+    ip_detach(&st, &t.link);
+    CHECK_EQ(ip_tcp_state(&c), IP_TCP_CLOSED);
+    CHECK_EQ(ip_tcp_error(&c), IP_EABORTED);
+    CHECK_EQ(ip_index(&st, &t.link), IP_LINKS);
+    ip_udp_close(&st, &u);
+    ip_udp_close(&st, &bound);
+}
+
 int main(void)
 {
     checksum();
@@ -612,6 +711,7 @@ int main(void)
     ipv4_checks();
     udp();
     multicast();
+    tunnel();
     unconfigured();
     fuzz();
     if (!test_failures)

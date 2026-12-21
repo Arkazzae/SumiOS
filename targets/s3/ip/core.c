@@ -70,6 +70,18 @@ bool ip_attach(ip_stack_t *s, ip_link_t *link)
     return false;
 }
 
+void ip_detach(ip_stack_t *s, ip_link_t *link)
+{
+    unsigned index = ip_index(s, link);
+    if (index == IP_LINKS)
+        return;
+    ip_configure(s, link, 0, 0, 0);
+    for (unsigned i = 0; i < IP_ARP; ++i)
+        if (s->arp[i].link == index && s->arp[i].state != ARP_FREE)
+            memset(&s->arp[i], 0, sizeof s->arp[i]);
+    s->links[index] = NULL;
+}
+
 unsigned ip_index(const ip_stack_t *s, const ip_link_t *link)
 {
     for (unsigned i = 0; i < IP_LINKS; ++i)
@@ -99,12 +111,19 @@ void ip_configure(ip_stack_t *s, ip_link_t *link, uint32_t address, uint32_t mas
 
 static bool on_link(const ip_link_t *l, uint32_t address)
 {
+    if (l->tunnel)
+        return l->address && ((address ^ l->gateway) & l->mask) == 0;
     return l->address && ((address ^ l->address) & l->mask) == 0;
 }
 
 static bool directed(const ip_link_t *l, uint32_t address)
 {
-    return l->address && l->mask != IP_BROADCAST && address == (l->address | ~l->mask);
+    return !l->tunnel && l->address && l->mask != IP_BROADCAST && address == (l->address | ~l->mask);
+}
+
+static unsigned mtu(const ip_link_t *l)
+{
+    return l->mtu ? l->mtu : IP_MTU;
 }
 
 static bool multicast(uint32_t address)
@@ -278,7 +297,7 @@ static bool route(ip_stack_t *s, ip_link_t **link, uint32_t destination, uint32_
 {
     *hop = destination;
     if (destination == IP_BROADCAST || multicast(destination))
-        return *link && (*link)->up;
+        return *link && (*link)->up && !(*link)->tunnel;
     for (unsigned i = 0; i < IP_LINKS; ++i) {
         ip_link_t *l = s->links[i];
         if (l && l->up && (!*link || *link == l) &&
@@ -291,7 +310,7 @@ static bool route(ip_stack_t *s, ip_link_t **link, uint32_t destination, uint32_
         return false;
     for (unsigned i = 0; i < IP_LINKS; ++i) {
         ip_link_t *l = s->links[i];
-        if (l && l->up && (!*link || *link == l) && !l->private && l->gateway &&
+        if (l && l->up && (!*link || *link == l) && !l->private && !l->tunnel && l->gateway &&
             on_link(l, l->gateway)) {
             *link = l;
             *hop = l->gateway;
@@ -310,7 +329,9 @@ uint8_t *ip_frame(ip_stack_t *s, ip_link_t **link, uint32_t destination, int *er
     }
     ip_link_t *l = *link;
     uint8_t mac[6];
-    if (hop == IP_BROADCAST || directed(l, hop)) {
+    if (l->tunnel) {
+        memcpy(mac, l->mac, 6);
+    } else if (hop == IP_BROADCAST || directed(l, hop)) {
         memcpy(mac, broadcast, 6);
     } else if (multicast(hop)) {
         memcpy(mac, "\1\0\x5e", 3);
@@ -423,11 +444,11 @@ static void ipv4_input(ip_stack_t *s, ip_link_t *link, const uint8_t *p, unsigne
         return;
     }
     bool mine = link->address && destination == link->address;
-    bool group = link->group && destination == link->group;
-    bool wide = destination == IP_BROADCAST || directed(link, destination);
+    bool group = !link->tunnel && link->group && destination == link->group;
+    bool wide = !link->tunnel && (destination == IP_BROADCAST || directed(link, destination));
     /* A link without an address still takes unicast UDP, as a DHCP
      * server may send the offer straight to the offered address. */
-    bool waiting = !link->address && protocol == PROTO_UDP && !multicast(destination);
+    bool waiting = !link->tunnel && !link->address && protocol == PROTO_UDP && !multicast(destination);
     if (!mine && !group && !wide && !waiting) {
         ++s->stats.dropped;
         return;
@@ -461,12 +482,19 @@ static void ethernet(ip_stack_t *s, ip_link_t *link, const uint8_t *f, unsigned 
         ipv4_input(s, link, f + 14, size - 14);
 }
 
+void ip_deliver(ip_stack_t *s, ip_link_t *link, const uint8_t *packet, size_t size)
+{
+    ++s->stats.received;
+    if (link->up && size <= mtu(link))
+        ipv4_input(s, link, packet, (unsigned)size);
+}
+
 void ip_input(ip_stack_t *s, uint32_t now)
 {
     s->now = now;
     for (unsigned i = 0; i < IP_LINKS; ++i) {
         ip_link_t *l = s->links[i];
-        for (unsigned n = 0; l && l->up && n < IP_BUDGET; ++n) {
+        for (unsigned n = 0; l && l->up && !l->tunnel && n < IP_BUDGET; ++n) {
             /* Take a frame only when an answer can leave at once. */
             if (!l->ops->buffer(l->context))
                 break;
@@ -556,10 +584,37 @@ int ip_udp_send(ip_stack_t *s, ip_udp_t *u, uint32_t address, uint16_t port, con
     uint8_t *f = ip_frame(s, &link, address, &error);
     if (!f)
         return error;
+    if (size + 28 > mtu(link))
+        return IP_EINVAL;
     uint8_t *p = f + HEADERS;
     put16(p, u->port);
     put16(p + 2, port);
     put16(p + 4, size + 8);
     memcpy(p + 8, data, size);
+    return ip_send(s, link, f, link->address, address, PROTO_UDP, size + 8) ? IP_OK : IP_AGAIN;
+}
+
+uint8_t *ip_udp_space(ip_stack_t *s, ip_udp_t *u, uint32_t address, int *error)
+{
+    ip_link_t *link = u->link;
+    uint8_t *f = ip_frame(s, &link, address, error);
+    return f ? f + HEADERS + 8 : NULL;
+}
+
+int ip_udp_commit(ip_stack_t *s, ip_udp_t *u, uint32_t address, uint16_t port, size_t size)
+{
+    if (!port || size + 28 > IP_MTU)
+        return IP_EINVAL;
+    ip_link_t *link = u->link;
+    int error;
+    uint8_t *f = ip_frame(s, &link, address, &error);
+    if (!f)
+        return error;
+    if (size + 28 > mtu(link))
+        return IP_EINVAL;
+    uint8_t *p = f + HEADERS;
+    put16(p, u->port);
+    put16(p + 2, port);
+    put16(p + 4, size + 8);
     return ip_send(s, link, f, link->address, address, PROTO_UDP, size + 8) ? IP_OK : IP_AGAIN;
 }

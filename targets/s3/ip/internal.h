@@ -25,6 +25,12 @@ static inline bool due(uint32_t now, uint32_t at) { return (int32_t)(now - at) >
 uint32_t ip_sum(const uint8_t *p, size_t size, uint32_t sum);
 uint32_t ip_pseudo(uint32_t source, uint32_t destination, unsigned protocol, unsigned size);
 unsigned ip_index(const ip_stack_t *s, const ip_link_t *link);
+/* The largest TCP segment the link carries. */
+static inline unsigned ip_link_mss(const ip_link_t *link)
+{
+    unsigned mss = (link && link->mtu ? link->mtu : IP_MTU) - 40;
+    return mss < IP_MSS ? mss : IP_MSS;
+}
 /* Pick the link and the next hop and fill in the Ethernet header. On
  * success the frame's IPv4 payload starts at HEADERS. */
 uint8_t *ip_frame(ip_stack_t *s, ip_link_t **link, uint32_t destination, int *error);
