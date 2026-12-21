@@ -51,6 +51,9 @@ bool tls_begin(tls_client_t *t, const tls_peer_t *peer, const uint8_t randomness
 /* Does one budget of work. Returns bytes to send, zero, or a negative
  * result on failure. Call it until it returns zero before tls_read. */
 int tls_poll(tls_client_t *t, uint8_t out[TLS_SEND]);
+/* True while tls_poll has work or output left. tls_read takes nothing
+ * then, so a caller with input waiting polls first. */
+bool tls_busy(const tls_client_t *t);
 /* Consumes up to one record. Returns bytes used, negative on failure,
  * zero while tls_poll has work. */
 int tls_read(tls_client_t *t, const uint8_t *src, size_t n, tls_data_fn *data, void *context);

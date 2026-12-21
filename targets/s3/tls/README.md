@@ -4,9 +4,10 @@ This folder holds a small TLS 1.3 and TLS 1.2 client for outbound
 connections from the freestanding build. It needs no ESP-IDF, FreeRTOS,
 mbed TLS or heap. It is meant to replace mbed TLS and the ESP-IDF
 certificate bundle for the services the release firmware talks to.
-**It is not linked into the firmware yet.** No app and no part of the
-[network stack](../net/README.md) uses it. The USB link has no gateway
-or DNS server, so the device cannot reach a server through it today.
+**It is not linked into the firmware yet.** The [service
+layer](../svc/README.md) uses it on host fibers, and a QEMU test runs a
+request over the [IPv4 stack](../ip/README.md) through slirp. No device
+image reaches a server with it today.
 
 ## What it supports
 

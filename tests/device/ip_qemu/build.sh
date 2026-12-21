@@ -20,8 +20,10 @@ fi
 # A fresh test CA for each build. Its pin and the build time go into the image.
 cc -std=c17 -O2 -Wall -Wextra -Werror $ssl -Itests "$src/chain.c" tests/tls_chain.c -lcrypto -o "$dest/chain"
 "$dest/chain" "$dest"
-sources="-I. -I$dest $src/probe.c ip/core.c ip/tcp.c ip/dhcp.c ip/opencores.c
-         tls/client.c tls/aead.c tls/cert.c tls/curve.c tls/rsa.c boot/loader/sha256.c
+"$python" -B tls/roots.py tls/roots/names.txt tls/roots/mozilla.crt "$dest/roots.c"
+sources="-I. -Itls -I$dest $src/probe.c ip/core.c ip/tcp.c ip/dhcp.c ip/opencores.c
+         tls/client.c tls/aead.c tls/cert.c tls/curve.c tls/hash.c tls/rsa.c crypto/*.c $dest/roots.c
+         boot/loader/sha256.c
          scheduler.c memory.c app_string.c"
 program "$dest/primary" --cold $sources
 cp "$out/rescue/rescue.bin" "$dest/rescue.bin"

@@ -995,6 +995,11 @@ static bool busy(const tls_client_t *t)
     return t->job || t->pending || t->out_at != t->out_end;
 }
 
+bool tls_busy(const tls_client_t *t)
+{
+    return t->phase < TLS_DONE && busy(t);
+}
+
 int tls_read(tls_client_t *t, const uint8_t *src, size_t n, tls_data_fn *data, void *context)
 {
     if (t->phase >= TLS_DONE)

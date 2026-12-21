@@ -262,7 +262,8 @@ static bool secure(void)
     uint32_t started = now();
     uint8_t random[64], out[TLS_SEND];
     ip_random(&g.ip, random, sizeof random);
-    tls_peer_t peer = {"tls.example.test", (const uint8_t (*)[32])pin, 1, CHAIN_NOW};
+    tls_peer_t peer = {.name = "tls.example.test", .now = CHAIN_NOW, .pins = (const uint8_t (*)[32])pin,
+                       .pin_count = 1};
     if (!tls_begin(&g.tls, &peer, random))
         return fail("!tls-begin\n");
     reply_t reply = {0};

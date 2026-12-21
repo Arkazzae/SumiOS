@@ -98,7 +98,8 @@ static void session(unsigned loss, const uint8_t pin[32], const chain_cert_t *le
     REQUIRE(ip_tcp_connect(&stacks[0], &client, ADDRESS[1], 443) == IP_OK);
     uint8_t random[64], record[TLS_SEND];
     ip_random(&stacks[0], random, sizeof random);
-    tls_peer_t peer = {HOST, (const uint8_t (*)[32])pin, 1, (int64_t)time(NULL)};
+    tls_peer_t peer = {.name = HOST, .now = (int64_t)time(NULL), .pins = (const uint8_t (*)[32])pin,
+                       .pin_count = 1};
     REQUIRE(tls_begin(&tls, &peer, random));
 
     static const char request[] = "GET /big HTTP/1.0\r\nHost: tls.example.test\r\n\r\n";
@@ -220,7 +221,7 @@ int main(void)
     chain_cert_t ca, leaf;
     REQUIRE(chain_make(&ca, &authority, NULL) && chain_make(&leaf, &service, &ca));
     uint8_t pin[32];
-    tls_hash(ca.der, ca.size, pin);
+    tls_hash(32, ca.der, ca.size, pin);
     session(0, pin, &leaf, &ca);
     session(5, pin, &leaf, &ca);
     session(15, pin, &leaf, &ca);
