@@ -51,15 +51,18 @@ to use [serial transfer](../transfer.md).
   Interrupt endpoint 0x81 announces link speed and status. Bulk endpoints
   0x02 and 0x82 carry Ethernet. The experimental descriptor retains
   `303a:4000` from the USB Portal prototype. Verify IDs before distribution.
-* [The link](ether.c) offers one DHCP lease at `192.168.77.2/30` without
-  a gateway or DNS server. It handles ARP, IPv4 echo and local mDNS for
-  `sumi.local`. There is no IP forwarding, Internet service or Wi-Fi.
-* [The TCP listener](tcp.c) implements a limited passive subset of
-  [TCP](https://www.rfc-editor.org/rfc/rfc9293.html) for port 80. Three
-  connection slots each hold one outstanding segment for retries. Each
-  connection carries one HTTP request. The [scheduler](../runtime.c)
-  polls USB during the foreground session. The network state shares
-  the 64 KiB page with apps, shell graphics and package staging.
+* [The link](link.c) puts the cable on the shared [IPv4 stack](../ip/README.md)
+  as a private link. It offers one DHCP lease at `192.168.77.2/30`
+  without a gateway or DNS server, and answers local mDNS for
+  `sumi.local`. A private link accepts only its own /30 and never routes
+  past it. There is no IP forwarding, Internet service or Wi-Fi.
+* [TCP](../ip/tcp.c) listens on port 80 with three connections. Each has
+  1460-byte receive and transmit buffers, so at most one segment is in
+  flight. Each connection carries one HTTP request. The answer leaves
+  with the ACK of the request. The [scheduler](../runtime.c) polls USB
+  during the foreground session. The network state takes 59,116 of the
+  65,536 bytes in the page it shares with apps, shell graphics and
+  package staging.
 * [HTTP](http.c) supports the embedded English and Polish page, hello,
   pairing, status, logout, directory listings and file GET and PUT.
   Uploads need a length. Renaming, overwriting, deleting, app windows,
@@ -74,6 +77,7 @@ to use [serial transfer](../transfer.md).
 ## Tests
 
 `make test-s3-host` exercises [USB negotiation and framing](../tests/test_ncm.c).
+The [stack's own tests](../ip/README.md#tests) run there too.
 A [local peer](../tests/test_net.py) sends Ethernet through the simulated
 controller and verifies checksums, pairing, refusal of invalid requests,
 retransmission, interrupted uploads and CLI transfers on a FAT32 fixture.
