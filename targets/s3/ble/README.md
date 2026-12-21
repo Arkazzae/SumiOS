@@ -4,7 +4,7 @@ This folder holds the hardware-independent part of Bluetooth LE for the
 native ESP32-S3 build, the host and the link layer: a peripheral that is a keyboard, a mouse and media
 keys over HID over GATT, like the release's NimBLE peripheral in
 [bluetooth.c](../../../components/radio/src/bluetooth.c). It has no
-register driver yet, and the link layer refuses to advertise unless it is
+register driver for the link yet, only a [passive receiver](#passive-receiver), and the link layer refuses to advertise unless it is
 built with `BLE_TRANSMIT=1`, which only the host tests do. The code is not
 linked into any firmware image.
 
@@ -30,6 +30,7 @@ Bluetooth stack.
 | [channel.c](channel.c) | Channel selection algorithms 1 and 2 |
 | [ccm.c](ccm.c) | AES-CCM for data PDUs |
 | [radio.h](radio.h) | The interface a register driver implements |
+| [core.h](core.h), [core.c](core.c) | The [passive receiver](#passive-receiver) on the real core's registers |
 | [native.c](native.c) | The bond record in the native store and the board's random source |
 
 AES-128 is the software cipher in [../wifi/crypto.c](../wifi/crypto.c).
@@ -321,7 +322,10 @@ The host does not use or need these:
   direction finding, power control, sleep clock accuracy updates and
   channel classification.
 
-### What a driver still needs measured
+### What a driver has to know
+
+The [notes](../radio/notes/ble.md#answers-for-the-link-layer) answer these
+questions from the library, and name the measurement for what is left.
 
 1. FORMAT codes of the advertising and the peripheral connection event.
 2. Whether the core answers a SCAN_REQ by itself, and only one to our
@@ -357,6 +361,20 @@ The host does not use or need these:
 17. Radio delays that give a T_IFS of 150 ± 2 µs, and the TX power index.
 18. Alignment the core wants for buffers in mapped memory, and whether
     the CPU may write a control structure between events.
+
+## Passive receiver
+
+[core.c](core.c) is the first step of the register driver. It listens on
+channel 37, 38 or 39 and hands on advertising PDUs with a good CRC. It
+cannot advertise, scan actively or answer. The
+[notes](../radio/notes/ble.md#passive-receiver) give the sequence, the
+reason why no step transmits, and the plan for the first device run. It
+has not run on a device.
+
+The caller gives it a piece of internal RAM, the set-up of the
+Bluetooth baseband, a tuner for 2402, 2426 and 2480 MHz, and the radio
+timing words. The last three do not exist in this repository yet, because
+their values are not measured.
 
 ## API
 
@@ -402,6 +420,8 @@ Sizes come from `xtensa-esp32s3-elf-gcc` 15.2 with `-Os`
 | Code and constants of the link layer: ll.c, channel.c, ccm.c | 7,091 |
 | Curve code shared with TLS: ec.c, bn.c, bn_soft.c | 6,760 |
 | Native store glue | 111 |
+| Code and constants of the passive receiver | 2,856 |
+| Its memory shared with the core, from the caller | 2,756 |
 | Deepest stack: a P-256 step from `ble_poll` | about 1,450 |
 
 The link layer's 864 bytes are:
@@ -421,7 +441,7 @@ The AES key schedule and encryption it shares with Wi-Fi in
 
 ## Not done yet
 
-* The register driver for [radio.h](radio.h). Until then the host and
+* The register driver for [radio.h](radio.h) with transmission. Until then the host and
   the link layer only run in tests.
 * P-256 on the chip. The emulator runs it, but its time on the S3 is
   not measured yet. The RSA accelerator could take over `bn_mont`.
@@ -432,7 +452,7 @@ The AES key schedule and encryption it shares with Wi-Fi in
 
 ## Tests
 
-`make test` runs six suites under ASan and UBSan:
+`make test` runs eight suites under ASan and UBSan:
 
 * [test_ble_crypto.c](../tests/test_ble_crypto.c): RFC 4493 for AES-CMAC,
   the c1 and s1 examples of Core Vol 3 Part H 2.2.3 and 2.2.4, Appendix
@@ -488,6 +508,15 @@ The AES key schedule and encryption it shares with Wi-Fi in
   and report tests of test_ble.py run again on top, on a clean and a bad
   channel. The [model of the core](../tests/ble_core.c) between them does
   what radio.h expects of the hardware. It is an assumption, not evidence.
+* [test_ble_core.c](../tests/test_ble_core.c): the passive receiver
+  against a model of the core's registers, mapping unit, event table and
+  receive ring, written from the notes. It covers all three channels, the
+  clock's wrap, damaged PDUs, a full ring, a missed, a hanging and a
+  stopped event, and every failure of the start. The model counts
+  anything that could transmit. It shares the notes' mistakes, if any.
+* [ble_quiet.py](../tests/ble_quiet.py): core.c needs no function from
+  outside, and 26 copies of it, broken on purpose, fail the test above.
+  Twelve of them would transmit or could.
 
 Some checks run separately:
 
@@ -505,5 +534,6 @@ Some checks run separately:
 make build/host/test_s3_ble_crypto build/host/test_s3_ble_host build/host/test_s3_ble_p256
 build/host/test_s3_ble_crypto && build/host/test_s3_ble_host && build/host/test_s3_ble_p256
 make build/host/test_s3_ble_ll && build/host/test_s3_ble_ll
+make build/host/test_s3_ble_core && build/host/test_s3_ble_core
 make test-s3-ble
 ```

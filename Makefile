@@ -61,6 +61,7 @@ TESTS   += $(BUILD)/test_s3_ble_crypto
 TESTS   += $(BUILD)/test_s3_ble_host
 TESTS   += $(BUILD)/test_s3_ble_p256
 TESTS   += $(BUILD)/test_s3_ble_ll $(BUILD)/test_s3_ble_ll_251 $(BUILD)/test_s3_ble_ll_silent
+TESTS   += $(BUILD)/test_s3_ble_core
 TESTS   += $(BUILD)/test_s3_tls_ec
 TESTS   += $(BUILD)/test_s3_ssh_crypto $(BUILD)/test_s3_ssh
 TESTS   += $(BUILD)/test_s3_wg
@@ -662,12 +663,18 @@ $(BUILD)/ble_bridge_251: targets/s3/tests/ble_bridge.c $(S3_BLE_AIR)
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) $(SAN) -DBLE_TRANSMIT=1 -DBLE_RADIO_OCTETS=251 -o $@ $(filter %.c,$^)
 
+# The passive receiver against a model of the real core's registers.
+$(BUILD)/test_s3_ble_core: targets/s3/tests/test_ble_core.c targets/s3/ble/core.c targets/s3/ble/core.h tests/test.h
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) $(SAN) -o $@ $(filter %.c,$^)
+
 # The host against a central written in Python from the specifications,
 # first over HCI, then packet by packet through the link layer.
 test-s3-ble: $(BUILD)/ble_bridge $(BUILD)/ble_bridge_251
 	$(PYTHON) -BS targets/s3/tests/test_ble.py $(BUILD)/ble_bridge
 	$(PYTHON) -BS targets/s3/tests/test_ble_air.py $(BUILD)/ble_bridge
 	$(PYTHON) -BS targets/s3/tests/test_ble_air.py $(BUILD)/ble_bridge_251 Link
+	CC="$(CC)" $(PYTHON) -BS targets/s3/tests/ble_quiet.py
 
 # The host's files compiled for the board with the native flags, and
 # their sizes. Nothing links them into an image yet.
