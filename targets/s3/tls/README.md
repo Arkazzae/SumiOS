@@ -76,6 +76,35 @@ A wildcard covers exactly one left-most label. Unknown critical
 extensions and name constraints are refused. Built-in roots are trusted
 as they are, without their own dates.
 
+## The release Portal's certificate
+
+The release Portal serves HTTPS over Wi-Fi with `esp_https_server` on
+mbed TLS ([server.c](../../../components/portal/device/server.c),
+`http_start`). Its identity is never made on the device:
+
+* [portal-tls.sh](../../../tools/portal/portal-tls.sh) makes it on the
+  user's computer with OpenSSL: a P-256 key (`openssl genpkey`, written
+  as unencrypted PKCS#8 PEM) and a self-signed certificate signed with
+  ECDSA-SHA256, valid 365 days, `CN=sumi.local`, `CA:FALSE`,
+  `digitalSignature`, `serverAuth` and the names `sumi.local`,
+  `sumi-2.local`, `sumi-3.local` plus an optional fixed IPv4 address.
+  The script prints the SHA-256 fingerprint and never replaces an
+  existing pair.
+* The user copies both files to `/accounts/portal.crt` and
+  `/accounts/portal.key` on the microSD. The device reads them with
+  `profile_load` into a 6 KB work area, at most 3,071 bytes each, hands
+  the PEM to mbed TLS and wipes the area. The key stays on the card.
+* HTTPS is on when `portal.crt` exists, else the Portal serves plain
+  HTTP and refuses the service API. Over USB it is always HTTP.
+* Browsers do not trust the certificate. The user accepts the warning
+  after comparing the fingerprint with the one the script printed
+  ([docs/portal.md](../../../docs/portal.md)), and replaces the pair
+  before it expires.
+* mbed TLS runs with the ESP-IDF defaults, which leave TLS 1.3 off. The
+  release Portal therefore speaks TLS 1.2 only, ECDHE-ECDSA with
+  AES-GCM for current browsers. ChaCha20 is only built into the VPN
+  variant.
+
 ## Limits
 
 * No session resumption, early data, post-handshake client
