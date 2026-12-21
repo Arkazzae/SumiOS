@@ -1,0 +1,819 @@
+"""The Wi-Fi manager against simulated access points, on virtual time.
+
+The 802.11 side is test_wifi.py's: its own AES, CCM, key wrap and PRF. This
+file adds access points that come and go, and DHCP, DNS and SNTP servers
+written from RFCs 2131, 1035 and 4330. TCP behind them is a second native
+stack inside the bridge. Nothing here opens a network or device.
+"""
+import functools
+import struct
+import unittest
+
+import test_wifi as t
+
+OFF, SEARCHING, CONNECTING, ONLINE, FAILED = range(5)
+OUT_OF_REACH, WRONG_PASSWORD, NO_ADDRESS, NO_MEMORY, NOT_ALLOWED = range(5)
+SCAN, JOIN, STOP, FORGET, WIFI, SYNC = range(6)
+ROUTER, CLIENT = bytes([10, 0, 0, 1]), bytes([10, 0, 0, 50])
+MASK = bytes([255, 255, 255, 0])
+ROUTER_MAC = bytes([2, 1, 2, 3, 4, 5])
+NOW = 1_798_000_000  # December 2026, what the time server says
+HOUR, DAY = 3_600_000, 86_400_000
+PASS = "correct horse"
+
+pmk = functools.lru_cache(None)(t.pmk)
+t.AES128 = functools.lru_cache(64)(t.AES128)  # one key schedule for each key
+WPA3 = bytes([48, 20, 1, 0, 0, 0x0F, 0xAC, 4, 1, 0, 0, 0x0F, 0xAC, 4,
+              1, 0, 0, 0x0F, 0xAC, 8, 0xC0, 0])
+MIXED_OFF = b""
+
+
+def checksum(data):
+    data += bytes(len(data) % 2)
+    total = sum(struct.unpack(f">{len(data) // 2}H", data))
+    while total >> 16:
+        total = (total & 0xFFFF) + (total >> 16)
+    return ~total & 0xFFFF
+
+
+def udp(source, port, destination, to, data, mac=t.STA):
+    body = struct.pack(">HHHH", port, to, 8 + len(data), 0) + data
+    head = struct.pack(">BBHHHBBH4s4s", 0x45, 0, 20 + len(body), 1, 0, 64, 17, 0, source, destination)
+    head = head[:10] + struct.pack(">H", checksum(head)) + head[12:]
+    return mac + ROUTER_MAC + b"\x08\x00" + head + body
+
+
+class AP:
+    """One access point. `silent` never answers, `rsn` is its RSN element."""
+
+    def __init__(self, name, password=PASS, channel=6, number=1, rssi=-50, rsn=None, hidden=False,
+                 silent=False, country=None):
+        self.name, self.channel, self.rssi = name.encode(), channel, rssi
+        self.bssid = bytes([2, 0x11, 0x22, 0x33, 0x44, number])
+        self.hidden, self.silent, self.country = hidden, silent, country
+        self.password = password
+        self.rsn = (t.RSN_WPA2 if password else b"") if rsn is None else rsn
+        self.associations = 0
+        self.reset()
+
+    def reset(self):
+        self.tk = self.waiting = None
+        self.up = False
+        self.replay = self.pn = 0
+
+    def beacon(self, hidden):
+        name = b"" if hidden else self.name
+        extra = b"" if not self.country else b"\x07\x06" + self.country.encode() + b" \x01\x0d\x14"
+        return t.beacon(self.rsn + extra, name, self.channel, self.bssid, bool(self.password))
+
+    def mgmt(self, kind, body):
+        return t.mgmt(kind, body, sa=self.bssid, bssid=self.bssid)
+
+    def data(self, payload, sa, encrypt):
+        header = bytes([8, 2]) + b"\0\0" + t.STA + self.bssid + sa + b"\0\0"
+        if not encrypt:
+            return header + payload
+        self.pn += 1
+        return t.ccmp_encrypt(self.tk, header, payload, self.pn)
+
+    def eapol(self, frame):
+        return self.data(t.SNAP + b"\x88\x8e" + frame, self.bssid, False)
+
+    def message1(self):
+        self.replay += 1
+        return self.eapol(t.eapol_key(t.INFO_V2 | t.PAIRWISE | t.ACK, self.replay, bytes(range(32))))
+
+    def heard(self, frame):
+        """Answers to a frame of the station."""
+        kind = frame[0]
+        if self.silent or kind == 0x40:
+            if kind == 0x40 and not self.silent:
+                name = t.elements(frame[24:])[0]
+                if name == self.name or not name:
+                    return [bytes([0x50]) + self.beacon(self.hidden and not name)[1:]]
+            return []
+        if frame[4:10] != self.bssid:
+            return []
+        if kind == 0xB0:
+            self.reset()
+            return [self.mgmt(0xB0, b"\0\0\2\0\0\0")]
+        if kind == 0x00:
+            assert t.elements(frame[28:])[0] == self.name
+            self.associations += 1
+            out = [self.mgmt(0x10, struct.pack("<HHH", 0x11, 0, 0xC001))]
+            if self.password:
+                return out + [self.message1()]
+            self.up = True
+            return out
+        if kind == 0xC0:
+            self.reset()
+            return []
+        if not self.password:
+            body = frame[24:]
+        elif frame[1] & 0x40:
+            if not self.tk:
+                return []
+            body = t.ccmp_decrypt(self.tk, frame)[2]
+            assert body is not None, "a frame under another key"
+        else:
+            body = frame[24:]
+        if body[6:8] == b"\x88\x8e":
+            return self.key(t.parse_key(body[8:]))
+        if self.up:
+            assert not self.password or frame[1] & 0x40, "data in the clear"
+            self.air.ethernet(self, frame[16:22] + frame[10:16] + body[6:])
+        return []
+
+    def key(self, m):
+        if m["info"] & t.SECURE:
+            if self.waiting and t.mic_ok(self.waiting[:16], m["raw"]):
+                self.tk, self.up, self.waiting = self.waiting[32:48], True, None
+            return []
+        k = t.ptk(pmk(self.password, self.name), self.bssid, t.STA, bytes(range(32)), m["nonce"])
+        if not t.mic_ok(k[:16], m["raw"]):
+            return []  # a wrong password: say nothing, as real ones do
+        self.waiting = k
+        self.replay += 1
+        data = t.key_wrap(k[16:32], t.pad_key_data(self.rsn + t.gtk_kde(1, bytes(range(0x30, 0x40)))))
+        return [self.eapol(t.eapol_key(t.INFO_V2 | t.PAIRWISE | t.INSTALL | t.ACK | t.MIC | t.SECURE
+                                       | t.ENCRYPTED, self.replay, bytes(range(32)), data, kck=k[:16]))]
+
+
+class Air(t.Bridge):
+    def __init__(self, *aps, lend=True, stored=None, before=()):
+        self.aps = list(aps)
+        self.radio, self.ms, self.powered = False, 0, 0
+        self.log, self.sent, self.requests, self.service = [], [], [], []
+        self.dhcp = self.dns = self.ntp = True
+        self.leases = self.lookups = self.times = 0
+        self.goodbyes = self.probes = self.refused = self.unsaved = 0
+        self.proc = t.subprocess.Popen([str(t.BRIDGE)], stdin=t.subprocess.PIPE,
+                                       stdout=t.subprocess.PIPE)
+        self.channel = 0
+        if stored is not None:
+            self.call("K", stored)
+        for name, value in before:
+            self.value(name, value)
+        self.call("I", t.STA)
+        if lend:
+            self.lend()
+
+    # Commands.
+    def ask(self, what, name="", password="", on=False):
+        name = name if isinstance(name, bytes) else name.encode()
+        out = self.call("A", bytes([what, on, len(name)]) + name + password.encode())
+        self.take(out)
+        return dict(out)["B"] == b"\1"
+
+    def lend(self, enough=True):
+        self.call("l", bytes([enough]))
+
+    def recall(self):
+        self.take(self.call("r"))
+
+    def hold(self, on=True):
+        self.call("+" if on else "-")
+
+    def value(self, name, value=b"", space="!radio"):
+        return dict(self.call("k", bytes([len(space)]) + space.encode() + bytes([len(name)])
+                              + name.encode() + value))["K"]
+
+    def known(self):
+        out = dict(self.call("K"))
+        count, canonical, whole = out["k"]
+        assert canonical and whole, "not what the release would have stored"
+        blob = out["K"]
+        assert blob[0] == 1 and blob[1] == count
+        found = []
+        for i in range(count):
+            n = blob[2 + 104 * i:106 + 104 * i]
+            found.append((n[1:1 + n[0]], n[33:97].rstrip(b"\0").decode(), n[97], n[98:104]))
+        return found
+
+    def facts(self):
+        f = type("Facts", (), {})()
+        f.near, f.known = [], []
+        for kind, d in self.call("Q"):
+            if kind == "Q":
+                (f.state, f.reason, f.connected, f.on, f.known_count, f.near_count) = d[:6]
+                f.country = d[6:8].rstrip(b"\0").decode()
+                (f.changed, f.refused, f.unsaved, f.bars, f.holds, f.online, f.radio, f.allowed,
+                 f.link, f.used, f.cable, f.automatic) = d[8:20]
+                self.refused += f.refused
+                self.unsaved += f.unsaved
+            elif kind == "Y":
+                f.synced = struct.unpack("<q", d)[0]
+            elif kind == "N":
+                f.near.append((d[1:1 + d[0]], d[33], bool(d[34])))
+            elif kind == "n":
+                f.known.append(d)
+        return f
+
+    # The world.
+    def take(self, out):
+        for kind, d in out:
+            if kind == "F":
+                self.sent.append((self.ms, self.channel, d))
+                self.goodbyes += d[0] == 0xC0
+                self.probes += d[0] == 0x40
+                for ap in list(self.aps):
+                    if ap.channel == self.channel:
+                        ap.air = self
+                        for answer in ap.heard(d):
+                            self.give(ap, answer)
+            elif kind == "O":
+                self.radio = bool(d[0])
+                self.powered += self.radio
+                self.log.append((self.ms, "radio", self.radio))
+            elif kind == "P":
+                self.to_station(d)
+            elif kind == "G":
+                self.requests.append(d)
+            elif kind == "S":
+                self.service.append(struct.unpack("<3i", d))
+
+    def give(self, ap, frame):
+        self.take(self.call("R", struct.pack("<bB", ap.rssi, ap.channel) + frame))
+
+    def to_station(self, ether):
+        for ap in self.aps:
+            if ap.up and ap.channel == self.channel:
+                self.give(ap, ap.data(t.SNAP + ether[12:], ether[6:12], bool(ap.password)))
+
+    def run(self, ms, until=None):
+        """Time in steps of 5 ms. Every access point beacons each 100 ms."""
+        for _ in range(0, ms, 5):
+            self.ms += 5
+            self.take(self.call("T", struct.pack("<H", 5)))
+            if self.radio:
+                for i, ap in enumerate(self.aps):
+                    if ap.channel == self.channel and (self.ms + 15 * i) % 100 == 0:
+                        self.give(ap, ap.beacon(ap.hidden))
+            if until and self.ms % 20 == 0 and until(self.facts()):
+                return True
+        assert not until, "it never happened"
+        return False
+
+    def reach(self, state, ms=20000):
+        self.run(ms, lambda f: f.state == state)
+        return self.facts()
+
+    def jump(self, ms):
+        """Nothing but the clock, for the hours with the radio off."""
+        self.ms += ms - ms % 5
+        self.take(self.call("j", struct.pack("<I", ms)))
+
+    def turns(self):
+        return struct.unpack("<I", dict(self.call("t"))["t"])[0]
+
+    def ethernet(self, ap, frame):
+        if frame[12:14] == b"\x08\x00" and frame[23] == 17:
+            source, to = struct.unpack(">HH", frame[34:38])
+            size = struct.unpack(">H", frame[38:40])[0]
+            answer = {67: self.dhcp_server, 53: self.dns_server, 123: self.ntp_server}[to](
+                frame[42:34 + size])
+            if answer:
+                self.to_station(udp(ROUTER, to, CLIENT, source, answer))
+            return
+        self.take(self.call("E", frame + bytes(max(0, 60 - len(frame)))))
+
+    def dhcp_server(self, m):
+        self.leases += 1
+        if not self.dhcp:
+            return None
+        assert m[236:240] == b"\x63\x82\x53\x63" and m[28:34] == t.STA
+        options, at = {}, 240
+        while m[at] != 255:
+            if m[at]:
+                options[m[at]] = m[at + 2:at + 2 + m[at + 1]]
+                at += 1 + m[at + 1]
+            at += 1
+        kind = {1: 2, 3: 5}[options[53][0]]
+        out = bytes([53, 1, kind, 54, 4]) + ROUTER + bytes([51, 4]) + struct.pack(">I", 86400)
+        out += bytes([1, 4]) + MASK + bytes([3, 4]) + ROUTER + bytes([6, 4]) + ROUTER + b"\xff"
+        head = bytes([2, 1, 6, 0]) + m[4:8] + bytes(8) + CLIENT + ROUTER + bytes(4) + m[28:44]
+        return head + bytes(192) + b"\x63\x82\x53\x63" + out
+
+    def dns_server(self, m):
+        self.lookups += 1
+        if not self.dns:
+            return None
+        end = m.index(b"\0", 12) + 5
+        return (m[:2] + b"\x81\x80\0\1\0\1\0\0\0\0" + m[12:end] + b"\xc0\x0c\0\1\0\1\0\0\0\x3c\0\4"
+                + ROUTER)
+
+    def ntp_server(self, m):
+        self.times += 1
+        if not self.ntp:
+            return None
+        seconds = NOW + self.ms // 1000 + 2208988800
+        stamp = struct.pack(">II", seconds & 0xFFFFFFFF, 0)
+        return bytes([0x24, 1, 0, 0]) + bytes(8) + b"TEST" + stamp + m[40:48] + stamp + stamp
+
+
+def stored(*networks):
+    """The release's blob: format, count and eight records of 104 bytes."""
+    out = b""
+    for name, password, channel, bssid in networks:
+        name = name.encode()
+        out += bytes([len(name)]) + name.ljust(32, b"\0") + password.encode().ljust(64, b"\0")
+        out += bytes([channel]) + bssid
+    return bytes([1, len(networks)]) + out.ljust(832, b"\0")
+
+
+NOWHERE = (0, bytes(6))
+HOME = ("Home", PASS) + NOWHERE
+QUIET = (("synced", struct.pack("<q", NOW - 10)),)  # with the time known, no daily connection
+
+
+class ManagerTest(unittest.TestCase):
+    def air(self, *aps, utc=NOW, **k):
+        k.setdefault("before", QUIET)
+        air = Air(*aps, **{**k, "lend": False})
+        self.addCleanup(air.close)
+        if utc:
+            air.call("u", struct.pack("<q", utc))
+        air.call("I", t.STA)  # started again, with the clock and the store in place
+        if k.get("lend", True):
+            air.lend()
+        return air
+
+    def online(self, air):
+        air.hold()
+        return air.reach(ONLINE)
+
+    # The whole way.
+    def test_service_from_saved_network(self):
+        air = self.air(AP("Home"), stored=stored(HOME))
+        air.run(500)
+        self.assertEqual((air.powered, air.facts().state), (0, OFF))
+        air.call("G")
+        air.run(20000, lambda f: air.service)
+        self.assertEqual(air.service, [(200, 6000, 1)])
+        self.assertIn(b"Host: weather.test\r\n", air.requests[0])
+        f = air.facts()
+        self.assertEqual((f.state, f.connected, f.known, f.bars, f.holds), (ONLINE, 0, [b"Home"], 3, 0))
+        # The radio stays on for 30 s, says goodbye and goes off.
+        done = air.ms
+        air.reach(OFF, 40000)
+        self.assertAlmostEqual(air.ms - done, 30000, delta=300)
+        self.assertFalse(air.radio)
+        self.assertEqual(air.goodbyes, 1)
+        f = air.facts()
+        self.assertEqual((f.link, f.online, f.connected), (0, 0, 255))
+        # Where it was is in the store, so the next time needs no search.
+        self.assertEqual(air.known(), [(b"Home", PASS, 6, air.aps[0].bssid)])
+        air.sent.clear()
+        air.call("G")
+        start = air.ms
+        air.run(20000, lambda f: len(air.service) == 2)
+        self.assertEqual(air.service[1], (200, 6000, 1))
+        self.assertLess(air.ms - start, 2000)
+        self.assertEqual({c for _, c, _ in air.sent}, {6})
+
+    def test_idle_costs_no_turns(self):
+        air = self.air(AP("Home"), stored=stored(HOME))
+        air.run(1000)
+        air.turns()
+        air.run(5000)
+        self.assertEqual(air.turns(), 0)
+        self.online(air)
+        air.turns()
+        air.run(5000)
+        self.assertLessEqual(air.turns(), 51)
+
+    def test_password_leaves_memory(self):
+        air = self.air(AP("Home"), stored=stored(HOME))
+        self.online(air)
+        for secret in (PASS.encode(), pmk(PASS, b"Home")):
+            seen = dict(air.call("f", secret))["B"][0]
+            # The PMK stays with the station, for a new handshake.
+            self.assertEqual(seen, 0 if secret == PASS.encode() else 1)
+        air.recall()  # the bridge checks that every byte is zero
+
+    # The clock.
+    def test_clock_follows_link(self):
+        air = self.air(AP("Home"), stored=stored(HOME), utc=0, before=())
+        # Unknown time: the daily connection is due at once.
+        air.run(20000, lambda f: f.synced)
+        utc = struct.unpack("<q", dict(air.call("U"))["U"])[0]
+        self.assertAlmostEqual(utc, NOW + air.ms // 1000, delta=2)
+        self.assertEqual(air.value("synced"), struct.pack("<q", air.facts().synced))
+        air.reach(OFF, 40000)
+        powered = air.powered
+        air.jump(DAY - 2 * HOUR)
+        air.run(1000)
+        self.assertEqual(air.powered, powered)
+        # Asleep, a day later: it waits until somebody uses the device.
+        air.call("a", b"\0")
+        air.jump(2 * HOUR)
+        air.run(1000)
+        self.assertEqual(air.powered, powered)
+        air.call("a", b"\1")
+        air.run(20000, lambda f: air.times == 2)
+        self.assertEqual(air.powered, powered + 1)
+
+    def test_daily_attempt_waits_an_hour(self):
+        air = self.air(stored=stored(HOME), utc=0, before=())
+        air.reach(FAILED)
+        air.run(1000)
+        powered = air.powered
+        self.assertFalse(air.radio)
+        air.jump(HOUR - 60000)
+        air.run(1000)
+        self.assertEqual(air.powered, powered)
+        air.jump(60000)
+        air.run(1000)
+        self.assertEqual(air.powered, powered + 1)
+
+    def test_manual_clock_is_left_alone(self):
+        air = self.air(AP("Home"), stored=stored(HOME), before=())
+        air.call("m", b"\0")
+        self.assertEqual(air.value("automatic", space="!system"), b"\0")
+        self.online(air)
+        air.run(5000)
+        self.assertEqual(air.times, 0)
+        air.ask(SYNC)
+        air.run(5000, lambda f: f.synced)
+        self.assertEqual(air.times, 1)
+
+    def test_deaf_time_server(self):
+        air = self.air(AP("Home"), stored=stored(HOME))
+        air.ntp = False
+        air.ask(SYNC)
+        air.reach(ONLINE)
+        air.reach(OFF, 45000)  # 10 s for the time and 30 s after it
+
+    # Networks.
+    def test_search(self):
+        aps = [AP(f"Net {i:02}", number=i, channel=1 + i % 13, rssi=-90 + i) for i in range(40)]
+        aps += [AP("Twice", channel=3, number=60, rssi=-80), AP("Twice", channel=9, number=61, rssi=-45),
+                AP("", channel=2, number=62), AP("\0\0\0", channel=4, number=63),
+                AP("Cafe", password="", channel=13, number=64, rssi=-70, country="PL")]
+        air = self.air(*aps)
+        self.assertTrue(air.ask(SCAN))
+        self.assertEqual(air.facts().state, OFF)
+        air.reach(SEARCHING)
+        air.run(5000, lambda f: f.state == OFF)
+        f = air.facts()
+        self.assertEqual(f.near_count, 32)
+        names = [n for n, _, _ in f.near]
+        self.assertEqual(len(set(names)), 32)
+        self.assertEqual(f.near[0], (b"Twice", 3, True))
+        self.assertIn((b"Cafe", 2, False), f.near)
+        self.assertEqual(names[1:4], [b"Net 39", b"Net 38", b"Net 37"])
+        self.assertNotIn(b"Net 09", names)
+        self.assertNotIn(b"", names)
+        self.assertEqual(f.country, "PL")
+        self.assertEqual(air.probes, 0)
+        # Networks that went away leave the list with the next search.
+        air.aps = air.aps[38:41]
+        air.ask(SCAN)
+        air.run(3000)
+        self.assertEqual([n for n, _, _ in air.facts().near], [b"Net 39", b"Net 38", b"Twice"])
+
+    def test_search_while_online(self):
+        air = self.air(AP("Home"), AP("Other", channel=11, number=2), stored=stored(HOME))
+        self.online(air)
+        air.ask(SCAN)
+        air.run(5000, lambda f: f.near_count == 2)
+        air.call("G")
+        air.run(20000, lambda f: air.service)
+        self.assertEqual(air.service, [(200, 6000, 1)])
+        self.assertEqual(air.aps[0].associations, 1)
+
+    def test_strongest_known(self):
+        crowd = [AP(f"X{i}", number=100 + i, channel=1 + i % 13, rssi=-30) for i in range(36)]
+        air = self.air(*crowd, AP("Near", channel=11, number=2, rssi=-60),
+                       AP("Far", channel=1, number=3, rssi=-80),
+                       AP("Near", channel=3, number=4, rssi=-75),
+                       stored=stored(("Far", PASS) + NOWHERE, ("Near", PASS) + NOWHERE))
+        f = self.online(air)
+        self.assertEqual(f.known, [b"Near", b"Far"])
+        self.assertEqual(air.known()[0][2:], (11, bytes([2, 0x11, 0x22, 0x33, 0x44, 2])))
+
+    def test_open_twin_is_not_ours(self):
+        air = self.air(AP("Home", password="", rssi=-20), stored=stored(HOME))
+        air.hold()
+        self.assertEqual(air.reach(FAILED).reason, OUT_OF_REACH)
+        self.assertEqual(air.aps[0].associations, 0)
+
+    def test_hidden_known_network(self):
+        air = self.air(AP("Shy", hidden=True, channel=9), stored=stored(HOME, ("Shy", PASS) + NOWHERE))
+        self.online(air)
+        self.assertEqual(air.known()[0], (b"Shy", PASS, 9, air.aps[0].bssid))
+        # Our names were asked for only where something hidden is.
+        self.assertEqual({c for _, c, d in air.sent if d[0] == 0x40}, {9})
+
+    def test_join(self):
+        air = self.air(AP("New"), AP("Cafe", password="", number=2, channel=1))
+        self.assertTrue(air.ask(JOIN, "New", PASS))
+        self.assertEqual(air.facts().state, CONNECTING)
+        f = air.reach(ONLINE)
+        self.assertEqual(f.known, [b"New"])
+        air.ask(JOIN, "Cafe")
+        self.assertEqual(air.facts().state, CONNECTING)
+        self.assertEqual(air.goodbyes, 1)
+        self.assertEqual(air.reach(ONLINE).known, [b"Cafe", b"New"])
+        # Known: no password needed.
+        air.ask(JOIN, "New")
+        self.assertEqual(air.reach(ONLINE).known, [b"New", b"Cafe"])
+        self.assertEqual([(n, p) for n, p, _, _ in air.known()], [(b"New", PASS), (b"Cafe", "")])
+
+    def test_join_hidden(self):
+        air = self.air(AP("Shy", hidden=True))
+        air.ask(JOIN, "Shy", PASS)
+        self.assertEqual(air.reach(ONLINE).known, [b"Shy"])
+
+    def test_ninth_network_replaces_oldest(self):
+        air = self.air(AP("New"), stored=stored(*[(f"N{i}", PASS) + NOWHERE for i in range(8)]))
+        air.ask(JOIN, "New", PASS)
+        air.reach(ONLINE)
+        self.assertEqual([k[0] for k in air.known()], [b"New"] + [b"N%d" % i for i in range(7)])
+
+    # What goes wrong.
+    def test_wrong_password_or_absent(self):
+        air = self.air(AP("Home"))
+        air.ask(JOIN, "Home", "wrong password")
+        f = air.reach(FAILED)
+        self.assertEqual((f.reason, f.known, air.refused), (WRONG_PASSWORD, [], 0))
+        self.assertLess(air.ms, 10000)
+        for secret in ("wrong password", "short"):
+            self.assertEqual(dict(air.call("f", secret.encode()))["B"], b"\0")
+        start = air.ms
+        air.ask(JOIN, "Gone", PASS)
+        self.assertEqual(air.reach(FAILED).reason, OUT_OF_REACH)
+        self.assertLess(air.ms - start, 10000)
+        air.ask(JOIN, "Home", "short")
+        self.assertEqual(air.reach(FAILED).reason, WRONG_PASSWORD)
+        air.ask(JOIN, "Home", PASS)
+        air.reach(ONLINE)
+
+    def test_unsupported_security(self):
+        air = self.air(AP("Home", rsn=WPA3))
+        air.ask(JOIN, "Home", PASS)
+        f = air.reach(FAILED)
+        self.assertEqual((f.reason, air.refused), (OUT_OF_REACH, 1))
+        self.assertEqual(air.aps[0].associations, 0)
+
+    def test_changed_password_falls_back(self):
+        air = self.air(AP("Home", password="something new", rssi=-30),
+                       AP("Phone", channel=1, number=2, rssi=-80),
+                       stored=stored(HOME, ("Phone", PASS) + NOWHERE))
+        self.assertEqual(self.online(air).known, [b"Phone", b"Home"])
+        air.aps.pop()
+        air.reach(FAILED, 40000)
+
+    def test_changed_password_alone(self):
+        air = self.air(AP("Home", password="something new"), stored=stored(HOME))
+        air.hold()
+        self.assertEqual(air.reach(FAILED).reason, WRONG_PASSWORD)
+        tries = air.aps[0].associations
+        self.assertEqual(tries, 2)
+        air.run(100000)  # nobody hammers an access point with a bad password
+        self.assertEqual((air.aps[0].associations, air.radio), (tries, False))
+        # A new request may try again.
+        air.aps[0].password = PASS
+        air.hold(False)
+        self.online(air)
+
+    def test_no_address(self):
+        air = self.air(AP("Home"), stored=stored(HOME))
+        air.dhcp = False
+        air.ask(JOIN, "Home")
+        self.assertEqual(air.reach(FAILED).reason, NO_ADDRESS)
+        self.assertEqual(air.facts().link, 0)
+
+    def test_silent_access_point(self):
+        air = self.air(AP("Home", silent=True, rssi=-30), AP("Phone", number=2, channel=1),
+                       stored=stored(HOME, ("Phone", PASS) + NOWHERE))
+        self.assertEqual(self.online(air).known[0], b"Phone")
+
+    # Links that break.
+    def test_access_point_returns(self):
+        air = self.air(AP("Home"), stored=stored(HOME))
+        self.online(air)
+        air.run(12000)
+        home, air.aps = air.aps, []
+        lost = air.ms
+        f = air.reach(FAILED)
+        self.assertGreater(air.ms - lost, 9000)  # ten seconds without a beacon
+        self.assertEqual((f.reason, f.link), (OUT_OF_REACH, 0))
+        air.log.clear()
+        air.run(150000)
+        starts = [ms for ms, what, on in air.log if on]
+        gaps = [b - a for a, b in zip(starts, starts[1:])]
+        self.assertGreaterEqual(len(gaps), 4)
+        self.assertEqual(gaps, sorted(gaps))
+        self.assertGreater(gaps[-1], 30000)
+        home[0].channel = 11
+        air.aps = home
+        air.reach(ONLINE, 70000)
+        self.assertEqual(air.known()[0][2], 11)
+
+    def test_moves_to_the_strongest_after_loss(self):
+        air = self.air(AP("Home"), AP("Home", number=2, channel=1, rssi=-85), stored=stored(HOME))
+        self.online(air)
+        air.run(12000)
+        self.assertEqual(air.aps[1].associations, 0)  # not while the link works
+        air.aps.pop(0)
+        air.run(20000, lambda f: air.aps[0].up and f.state == ONLINE)
+        self.assertEqual(air.known()[0][2], 1)
+
+    def test_thrown_out_at_once(self):
+        """An access point that ends every connection meets a growing pause."""
+        air = self.air(AP("Home"), stored=stored(HOME))
+        air.hold()
+        start = air.ms
+        while air.ms - start < 120000:
+            air.run(20)
+            if air.facts().state == ONLINE:
+                air.give(air.aps[0], air.aps[0].mgmt(0xC0, b"\x02\0"))
+                air.aps[0].reset()
+        self.assertGreater(air.aps[0].associations, 2)
+        self.assertLess(air.aps[0].associations, 9)
+
+    def test_lost_lease_ends_connection(self):
+        air = self.air(AP("Home"), stored=stored(HOME))
+        self.online(air)
+        air.dhcp = False
+        air.jump(DAY + HOUR)
+        air.reach(FAILED, 60000)
+
+    def test_garbage(self):
+        air = self.air(AP("Home"), stored=stored(HOME))
+        seed = 7
+
+        def noise():
+            nonlocal seed
+            for _ in range(3):
+                out = bytearray()
+                for _ in range(20 + seed % 400):
+                    seed = (seed * 1103515245 + 12345) & 0x7FFFFFFF
+                    out.append(seed >> 16 & 255)
+                kinds = (0x80, 0x50, 0xB0, 0x10, 0x08, 0x88)
+                out[0] = kinds[seed % 6]
+                if seed & 64:
+                    out[4:10], out[10:16], out[16:22] = t.STA, air.aps[0].bssid, air.aps[0].bssid
+                    out[1] = 2
+                if air.radio:
+                    air.give(air.aps[0], bytes(out))
+
+        air.hold()
+        for _ in range(2000):
+            noise()
+            air.run(10)
+        air.reach(ONLINE)
+        air.call("G")
+        for _ in range(300):
+            noise()
+            air.run(10)
+        air.run(20000, lambda f: air.service)
+        self.assertEqual(air.service, [(200, 6000, 1)])
+
+    # Requests.
+    def test_stop_joining(self):
+        air = self.air(AP("Home", silent=True))
+        air.ask(JOIN, "Home", PASS)
+        air.run(1500)
+        self.assertTrue(air.radio)
+        air.ask(STOP)
+        f = air.facts()
+        self.assertEqual((f.state, f.known), (OFF, []))
+        self.assertEqual(dict(air.call("f", PASS.encode()))["B"], b"\0")
+        air.run(40000)
+        self.assertFalse(air.radio)
+
+    def test_forget(self):
+        air = self.air(AP("Home"), stored=stored(HOME, ("Work", PASS) + NOWHERE))
+        self.online(air)
+        air.ask(FORGET, "Work")
+        self.assertEqual((air.facts().state, air.facts().known), (ONLINE, [b"Home"]))
+        air.ask(FORGET, "Home")
+        self.assertEqual((air.goodbyes, air.known()), (1, []))
+        self.assertEqual(air.reach(FAILED).reason, OUT_OF_REACH)
+
+    def test_switch(self):
+        air = self.air(AP("Home"), stored=stored(HOME))
+        self.online(air)
+        air.ask(WIFI, on=False)
+        f = air.facts()
+        self.assertEqual((air.radio, air.goodbyes, f.on, f.allowed), (False, 1, 0, 0))
+        self.assertEqual(air.value("wifi", space="!system"), b"\0")
+        self.assertEqual(air.reach(FAILED).reason, NOT_ALLOWED)
+        air.call("G")
+        air.run(3000, lambda f: air.service)
+        self.assertEqual(air.service, [(-100, 0, 1)])
+        air.ask(WIFI, on=True)
+        air.reach(ONLINE)
+        air.call("I", t.STA)
+        self.assertEqual(air.facts().on, 1)
+
+    def test_not_for_us(self):
+        air = self.air(AP("Home"))
+        self.assertFalse(air.ask(6, "Home", PASS))
+        self.assertEqual(air.facts().known, [])
+
+    # The memory.
+    def test_busy_page(self):
+        air = self.air(AP("Home"), stored=stored(HOME), lend=False)
+        air.call("G")
+        air.run(3000, lambda f: air.service)
+        self.assertEqual(air.service, [(-100, 0, 1)])
+        self.assertEqual(air.powered, 0)
+        air.hold()
+        self.assertEqual(air.reach(FAILED).reason, NO_MEMORY)
+        air.lend(enough=False)
+        air.run(1000)
+        self.assertEqual(air.powered, 0)
+        air.lend()
+        air.reach(ONLINE)
+        # Somebody needs the page. The link ends within the call.
+        air.recall()
+        f = air.facts()
+        self.assertEqual((f.state, f.reason, f.link, air.radio, air.goodbyes), (FAILED, NO_MEMORY, 0, False, 1))
+        air.run(5000)
+        air.call("c")
+        air.lend()
+        air.reach(ONLINE)
+
+    def test_recall_in_every_phase(self):
+        for ms in list(range(0, 4000, 95)):
+            air = Air(AP("Home"), stored=stored(HOME), before=QUIET)
+            air.ask(SCAN)
+            air.ask(JOIN, "Home", PASS) if ms % 2 else air.hold()
+            air.call("G")
+            air.run(ms)
+            air.recall()
+            self.assertFalse(air.radio)
+            self.assertEqual(air.facts().link, 0)
+            air.run(3000, lambda f: air.service)
+            # Finished before the recall, or failed by it. Never stuck.
+            self.assertIn(air.service[0][0] == 200, (air.requests != [],))
+            air.call("c")
+            air.lend()
+            air.hold()
+            air.reach(ONLINE)
+            air.close()
+
+    def test_radio_that_does_not_start(self):
+        air = self.air(AP("Home"), stored=stored(HOME))
+        air.call("x", b"\1")
+        air.hold()
+        self.assertEqual(air.reach(FAILED).reason, NO_MEMORY)
+        air.call("x", b"\0")
+        air.reach(ONLINE)
+
+    def test_busy_radio(self):
+        """The bridge dies when it is polled or asked to send while busy."""
+        air = self.air(AP("Home"), stored=stored(HOME))
+        air.call("G")
+        for i in range(400):
+            air.call("x", bytes([2 * (i % 3 == 0)]))
+            air.run(10)
+        air.call("x", b"\0")
+        air.run(20000, lambda f: air.service)
+        self.assertEqual(air.service, [(200, 6000, 1)])
+
+    # The cable has no internet by design.
+    def test_cable_is_never_used(self):
+        air = self.air(stored=stored(HOME))
+        self.assertEqual(dict(air.call("X"))["B"], b"\1")
+        air.call("G")
+        air.run(5000, lambda f: air.service)
+        self.assertEqual(air.service, [(-100, 0, 1)])
+        self.assertEqual(air.facts().cable, 0)
+        air.aps.append(AP("Home"))
+        air.call("G")
+        air.run(20000, lambda f: len(air.service) == 2)
+        self.assertEqual(air.service[1], (200, 6000, 1))
+        self.assertEqual(air.facts().cable, 0)
+
+    # The release's bytes.
+    def test_release_store(self):
+        good = stored(("Home", PASS, 6, b"\2\3\4\5\6\7"), ("Cafe", "") + NOWHERE)
+        air = self.air(stored=good)
+        self.assertEqual(air.facts().known, [b"Home", b"Cafe"])
+        self.assertEqual(dict(air.call("K"))["K"], good)
+        for blob in (b"\2" + good[1:], good[:1] + b"\x09" + good[2:], good[:-1], good + b"\0"):
+            air.call("K", blob)
+            air.call("I", t.STA)
+            self.assertEqual(air.facts().known, [])
+        # One bad record does not take the others with it.
+        bad = stored(("Home", "short") + NOWHERE, ("Cafe", "") + NOWHERE, ("Cafe", PASS) + NOWHERE,
+                     ("Work", PASS) + NOWHERE)
+        air.call("K", bad)
+        air.call("I", t.STA)
+        self.assertEqual(air.facts().known, [b"Cafe", b"Work"])
+
+    def test_full_store(self):
+        air = self.air(AP("New"))
+        for i in range(20):
+            air.call("k", b"\4fill\3" + b"a%02d" % i + bytes([i + 1]) * 1000)
+        air.ask(JOIN, "New", PASS)
+        f = air.reach(ONLINE)
+        self.assertEqual((f.known, air.unsaved), ([b"New"], 1))
+
+
+if __name__ == "__main__":
+    unittest.main()

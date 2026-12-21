@@ -130,5 +130,6 @@
   "card_app_card": "Potrzebna karta microSD",
   "card_app_newer": "Wymaga nowszego systemu",
   "card_app_older": "Zrobiona dla starszego systemu",
-  "card_app_foreign": "Nie z oficjalnego źródła"
+  "card_app_foreign": "Nie z oficjalnego źródła",
+  "network_refused": "SumiOS nie obsługuje jeszcze zabezpieczeń tej sieci"
 }

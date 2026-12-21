@@ -66,7 +66,7 @@ TESTS   += $(BUILD)/test_s3_wg
 HEADERS := $(wildcard components/*/include/*/*.h components/*/src/*.h tests/*.h tools/*/*.h \
            sdk/*.h sdk/include/*.h sdk/include/*/*.h)
 
-.PHONY: test clean test-s3-host test-s3-ota test-s3-interop test-s3-ssh-interop test-s3-wifi test-s3-ble test-s3-ble-mutants s3-ble test-s3-isolated test-s3-vectors
+.PHONY: test clean test-s3-host test-s3-ota test-s3-interop test-s3-ssh-interop test-s3-wifi test-s3-wifi-mutants test-s3-ble test-s3-ble-mutants s3-ble test-s3-isolated test-s3-vectors
 test: $(TESTS) test-s3-host test-s3-interop test-s3-wifi test-s3-ble test-s3-vectors
 	@fail=0; for t in $(TESTS); do \
 	  if $$t; then echo "ok    $$(basename $$t)"; else echo "FAIL  $$(basename $$t)"; fail=1; fi; \
@@ -517,8 +517,9 @@ $(BUILD)/test_s3_vault: targets/s3/tests/test_vault.c targets/s3/tests/vault_eng
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) $(SAN) -DS3_BOOT_APPS -DS3_VAULT_TEST -o $@ $(filter %.c,$^)
 
-# Native Wi-Fi station: host-only, no radio or driver code.
-S3_WIFI := $(wildcard targets/s3/wifi/*.c)
+# Native Wi-Fi station: host-only, no radio or driver code. The manager
+# above it needs the network stack and the store.
+S3_WIFI := $(filter-out targets/s3/wifi/manager.c,$(wildcard targets/s3/wifi/*.c))
 S3_WIFI_HEADERS := $(wildcard targets/s3/wifi/*.h)
 $(BUILD)/test_s3_wifi_crypto: targets/s3/tests/test_wifi_crypto.c targets/s3/wifi/crypto.c \
                               targets/s3/wifi/ccmp.c targets/s3/wifi/frame.c $(S3_WIFI_HEADERS) tests/test.h
@@ -562,13 +563,35 @@ $(BUILD)/wifi_bridge: targets/s3/tests/wifi_bridge.c $(S3_WIFI) $(S3_WIFI_HEADER
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) $(SAN) -o $@ $(filter %.c,$^)
 
+# The Wi-Fi manager over the real station, network, service room, HTTP
+# client and store, with the scan table size of a board build.
+S3_WIFI_MANAGER := targets/s3/wifi/manager.c $(filter-out targets/s3/wifi/mac%,$(S3_WIFI)) \
+                   $(addprefix targets/s3/svc/,room.c conn.c http.c trust.c tasks.c net.c stack.c) \
+                   $(S3_IP) targets/s3/tls/client.c targets/s3/fiber.c targets/s3/tests/fiber_host.c \
+                   targets/s3/scheduler.c targets/s3/store.c components/radio/src/machine.c
+$(BUILD)/wifi_manager_bridge: targets/s3/tests/wifi_manager_bridge.c $(S3_WIFI_MANAGER) targets/s3/svc/system.c \
+                              $(S3_TLS) $(S3_TLS_HEADERS) $(S3_WIFI_HEADERS) $(S3_IP_HEADERS) targets/s3/store.h \
+                              $(wildcard targets/s3/svc/*.h targets/s3/svc/compat/*.h targets/s3/svc/compat/*/*.h) \
+                              targets/s3/fiber.h targets/s3/scheduler.h $(HEADERS)
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) $(SAN) -DS3_WIFI -DS3_BOOT_APPS -DWIFI_SCAN_MAX=4 -Itargets/s3/tls -Itargets/s3/svc/compat \
+	    -Dmalloc=svc_test_malloc -Dfree=svc_test_free -Wno-missing-prototypes -c -o $(@D)/wifi_manager_system.o targets/s3/svc/system.c
+	$(CC) $(CFLAGS) $(SAN) -DS3_WIFI -DS3_BOOT_APPS -DWIFI_SCAN_MAX=4 -Itargets/s3/tls -Itargets/s3/svc/compat \
+	    -o $@ $< $(sort $(S3_WIFI_MANAGER) $(S3_TLS)) $(@D)/wifi_manager_system.o -lpthread
+
 # The station against an access point and authenticator written in Python.
-# Then the same through the transmit driver, and a check that a build
-# without the switch holds no transmit code.
-test-s3-wifi: $(BUILD)/wifi_bridge $(BUILD)/wifi_tx_bridge
+# Then the same through the transmit driver, a check that a build without
+# the switch holds no transmit code, and the manager against several access
+# points and the servers behind them.
+test-s3-wifi: $(BUILD)/wifi_bridge $(BUILD)/wifi_tx_bridge $(BUILD)/wifi_manager_bridge
 	$(PYTHON) -BS targets/s3/tests/test_wifi.py $(BUILD)/wifi_bridge
 	$(PYTHON) -BS targets/s3/tests/test_wifi_tx.py $(BUILD)/wifi_tx_bridge
 	$(PYTHON) -BS targets/s3/tests/wifi_quiet.py
+	$(PYTHON) -BS targets/s3/tests/test_wifi_manager.py $(BUILD)/wifi_manager_bridge
+
+# Breaks the manager in a copy and expects its tests to fail.
+test-s3-wifi-mutants:
+	$(PYTHON) -B targets/s3/tests/wifi_manager_mutants.py
 
 # Native Bluetooth LE host: host-only. Its P-256 runs on the shared
 # curve code, as in firmware. OpenSSL is only the oracle that

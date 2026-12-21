@@ -19,6 +19,7 @@ It is written from IEEE 802.11-2020, FIPS 180-4, FIPS 197 and RFCs
 | [ccmp.c](ccmp.c) | CCMP encryption, nonce and AAD, packet numbers and replay counters |
 | [eapol.c](eapol.c) | The 4-way and group key handshakes as a supplicant |
 | [station.c](station.c) | The state machine |
+| [manager.c](manager.c), [manager.h](manager.h) | Known networks, search, reconnection, address, time, and when the radio is on |
 | [driver.h](driver.h) | The interface a MAC/PHY driver implements |
 | [mac.c](mac.c), [mac.h](mac.h) | Receive side of the ESP32-S3 MAC: RX ring, sniffer mode, polling |
 | [mac_tx.c](mac_tx.c), [mac_tx.h](mac_tx.h) | Transmit side: one queue, retries, automatic ACK. Empty without `WIFI_MAC_TRANSMIT` |
@@ -35,7 +36,7 @@ millisecond counter may wrap. It never allocates memory.
    characters) and starts PBKDF2. Each tick runs 64 iterations.
 2. The scan listens on each enabled channel for 120 ms. With
    `active` set, it also sends a probe request for the SSID. It keeps
-   up to 16 networks and replaces the weakest when full. While
+   up to `WIFI_SCAN_MAX` networks (16 by default) and replaces the weakest when full. While
    connecting it keeps only networks with the wanted SSID.
 3. It picks the strongest network with the SSID and the expected
    security. It authenticates with open system and associates. The
@@ -229,6 +230,51 @@ no data. `wifi_tx_t` takes 364 bytes, of which 200 are the times of the
 last 50 attempts. Each buffer takes 1,560 bytes and a 12-byte descriptor,
 all from the caller. A build without the switch grows by 0 bytes.
 
+## Manager
+
+[manager.c](manager.c) goes from a saved network to a link that the
+services can use. It follows the release's radio component: the same
+store keys and bytes, limits, states and texts. It needs `S3_WIFI`, the
+service room in [../svc](../svc/README.md) and a radio described by
+`s3_wifi_radio_t`. No such radio exists yet, so only host tests run it.
+
+**When the radio is on.** A service holds the radio while it uses the
+network. A search, a join from settings and the daily clock connection
+hold it too. It goes off 30 seconds after the last user. Turning Wi-Fi
+off ends everything at once. The USB link is a separate, private link
+and never carries services.
+
+**Which network.** The last network is tried first, on its last channel.
+If it does not answer, the manager listens on all channels, 120 ms each,
+and joins the strongest known network. A known name with other security
+than the saved one is not joined. Known networks that were not heard are
+then asked for by name on the channels where a hidden network sends.
+
+**What can go wrong.** A wrong password is told apart from an absent
+network. Other known networks are still tried, and a wrong password is not
+tried again until a service asks anew. After other failures the manager
+tries again while a service waits, after 2 seconds, then 4 and up to 64.
+Lost beacons and a deauthentication end the address and every connection,
+then the same steps run again. The manager moves to another access point
+only after the link is lost.
+
+**The link.** After the handshake the manager attaches the link to the
+service stack, waits up to 10 seconds for DHCP and then reports it
+online. The clock is asked for when it is unset or a day old, or on
+"sync now". A search while online leaves the channel for about 1.6 seconds.
+
+**Passwords.** They stay in the store. One is copied into the borrowed
+memory for a join and wiped once the network is joined or given up. The
+station keeps the derived key until it disconnects. The PMK is not
+stored: it opens the same network as the password, and deriving it takes
+about half a second at one tick every 2 ms.
+
+**Borrowed memory.** `s3_wifi_need()` bytes hold the station and the
+driver's ring. `s3_wifi_recall()` takes them back at once: a connection
+says goodbye and ends, and every key is wiped. Without the memory a
+request ends with "Not enough memory for Wi-Fi". When memory is lent again,
+a service that still waits gets its connection.
+
 ## Memory
 
 Sizes come from `xtensa-esp32s3-elf-gcc` 15.2 with `-Os`.
@@ -247,7 +293,16 @@ Sizes come from `xtensa-esp32s3-elf-gcc` 15.2 with `-Os`.
 | Code, all five files | 15,357 |
 | Deepest stack: receive, EAPOL, key unwrap | about 1,700 |
 
-Each entry removed from `WIFI_SCAN_MAX` saves 188 bytes.
+Each entry removed from `WIFI_SCAN_MAX` saves 188 bytes. The macro must
+have the same value in every file. The manager only scans for one named
+network with the station, so four entries are enough. Then:
+
+| Item | Bytes |
+| --- | --- |
+| `manager.c`, code | 7,346 |
+| `manager.c`, static | 140 |
+| Borrowed: station, target and signal table | 5,480 |
+| Borrowed: the driver's ring and state | `radio->memory` |
 
 ## PBKDF2 cost
 
@@ -255,6 +310,8 @@ The PMK takes 4096 iterations for each of two 20-byte blocks. That is
 16,384 SHA-1 compressions plus eight for the setup.
 
 * Host, Apple M5, `-O2`: 2.24 ms (best of 20 runs).
+* Xtensa object at `-Os`, counted by an instruction simulator: 8,845
+  instructions per iteration for both blocks, 72.5 million in all.
 * ESP32-S3 at 240 MHz, estimated: about 0.3 s. The `-O2` compression
   loop executes about 50 instructions per round. Assuming about 55 cycles
   per round from internal RAM, one compression takes about 4,400
@@ -274,8 +331,8 @@ without changing PBKDF2.
   hardware CCMP in the transmit driver.
 * The PHY on its own. A lab image still brings it up with Espressif's
   library.
-* DHCP, DNS and outbound TCP. The [native IPv4 stack](../net/README.md)
-  serves only USB Ethernet.
+* A radio for the manager: `start()`, `stop()` and `ready()` over the MAC
+  driver and the PHY.
 * WPA3 (SAE), management frame protection (BIP), enterprise, TKIP and WEP.
 * Fragmentation, A-MSDU, power save, roaming, PMKSA caching, HT and WMM
   association, 5 GHz and regional channel rules.
@@ -334,9 +391,17 @@ without changing PBKDF2.
   holds no transmit code. With the Xtensa toolchain installed it also
   compares the linked images octet for octet. It fails if anything but
   the host tests turns the switch on.
+* [test_wifi_manager.py](../tests/test_wifi_manager.py) runs the manager,
+  station, IP stack, service room, HTTP client and store in
+  [one process](../tests/wifi_manager_bridge.c) with virtual time. Python
+  plays the access points with DHCP, DNS, NTP and HTTP servers behind
+  them. Access points go away, move to another channel, change their
+  password, send garbage or stay silent. The test also reads the stored
+  bytes with the release's own check. `make test-s3-wifi-mutants` breaks
+  the manager in a copy, one fault at a time, and expects a failure for each.
 
-The model is written from the notes. It shows that the driver follows
-them, not that they are right.
+The transmit model is written from the notes. It shows that the driver
+follows them, not that they are right.
 
 [wifi_tx_mutants.py](../tests/wifi_tx_mutants.py) breaks the driver in
 56 ways and expects a test to fail for each. It takes five minutes or

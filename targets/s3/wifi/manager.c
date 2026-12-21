@@ -1,0 +1,1203 @@
+/* Wi-Fi on demand: known networks, search, join, address, time. The rules
+ * follow components/radio/src/machine.c. That machine keeps 2.3 KB of its
+ * own; this one reads the known networks from the store when it needs them,
+ * collects a search straight into the shell's link_t and leaves the
+ * retries of single frames to the station. */
+#include "manager.h"
+#include "station.h"
+#include "../ip/ip.h"
+#include "../store.h"
+#include "../svc/net.h"
+#include "../svc/svc.h"
+#include <string.h>
+
+/* ---- What the release stores ---------------------------------------------- */
+
+/* The release's NVS namespaces "radio" and "system" as ids of the native
+ * store, with the same names and bytes. The list only grows at its end. */
+#define RADIO_ID "!radio"
+#define KNOWN_KEY "known"
+#define SYNCED_KEY "synced"
+#define WIFI_KEY "wifi"
+#define AUTOMATIC_KEY "automatic"
+
+typedef struct {
+    link_name_t name;
+    char password[LINK_PASSWORD_MAX + 1];
+    uint8_t channel; /* Where it was last connected, 0 when not known. */
+    uint8_t bssid[6];
+} network_t;
+
+enum { FORMAT = 1 };
+
+typedef struct {
+    uint8_t format, count;
+    network_t list[LINK_KNOWN_MAX];
+} known_t;
+_Static_assert(sizeof(network_t) == 104 && sizeof(known_t) == 834, "the release's stored networks");
+_Static_assert(LINK_KNOWN_MAX == 8, "a bit for each known network in one byte");
+
+/* ---- State ---------------------------------------------------------------- */
+
+typedef enum {
+    PHASE_OFF,
+    PHASE_STARTING,
+    PHASE_IDLE,    /* On, not connected. A search may be under way. */
+    PHASE_JOINING, /* The station works on `target`. */
+    PHASE_ADDRESS, /* Associated, waiting for DHCP. */
+    PHASE_ONLINE,
+} phase_t;
+
+/* Work that keeps the radio on until it is done. */
+enum { JOB_SEARCH = 1, JOB_JOIN = 2, JOB_SYNC = 4 };
+
+enum {
+    POLL = SVC_NET_POLL, /* ms between turns while something is under way */
+    WATCH = 100,         /* ms between turns while connected */
+    BURST = 8,           /* received frames handled on one turn */
+    SETTLED = 10000,     /* ms online before a lost link is not a failed one */
+    TRIES = 3,           /* the station's attempts at a network that was heard */
+    STALE = -128,        /* the strength of a network not heard yet in this search */
+    ALIGN = 16,
+};
+
+/* All in lent memory. The driver's part follows. */
+typedef struct {
+    wifi_station_t station;
+    network_t target; /* What the station joins, or what somebody asked for. */
+    int8_t rssi[LINK_NEAR_MAX];
+} block_t;
+enum { BLOCK = (sizeof(block_t) + ALIGN - 1) & ~(ALIGN - 1) };
+
+static struct {
+    const s3_wifi_radio_t *radio;
+    link_t *links;
+    block_t *block;
+    const uint8_t *rx; /* An Ethernet frame the stack has not taken yet. */
+    uint32_t lent, now, version;
+    uint32_t deadline, dwell, linger, again, since, sync_deadline, synced_at, tried;
+    uint16_t rx_size, holders, hidden; /* Channels with an unnamed network. */
+    uint8_t phase, jobs, reason, why, joins, shown;
+    uint8_t channel;     /* Of the first known network. */
+    uint8_t secured;     /* Known networks with a password, */
+    uint8_t skip, wrong; /* passed over in this round, and refused by their password. */
+    uint8_t searching;   /* The channel a search listens on, 0 for none. */
+    uint8_t event, failures;
+    int8_t best, best_rssi;
+    uint8_t best_channel;
+    char country[2];
+    bool allowed, automatic, awake, failed, linger_on, again_on, fast_tried, probing;
+    bool joining, attached, asked, syncing, synced, was_tried, mixed, poke;
+    bool dirty, changed, refused, unsaved;
+} w;
+
+static bool past(uint32_t at)
+{
+    return (int32_t)(w.now - at) >= 0;
+}
+
+static uint32_t left(uint32_t at, uint32_t now)
+{
+    return (int32_t)(at - now) > 0 ? at - now : 0;
+}
+
+static bool same(const link_name_t *a, const link_name_t *b)
+{
+    return a->len == b->len && !memcmp(a->bytes, b->bytes, a->len);
+}
+
+static wifi_station_t *station(void)
+{
+    return &w.block->station;
+}
+
+/* ---- Known networks -------------------------------------------------------- */
+
+/* What the release's wifi_known_check accepts: drop the rest. */
+static bool valid(const network_t *n, const known_t *k, unsigned before)
+{
+    const char *end = memchr(n->password, 0, sizeof n->password);
+    size_t length = end ? (size_t)(end - n->password) : 0;
+    if (!end || (length && length < 8) || !n->name.len || n->name.len > LINK_NAME_MAX ||
+        n->channel > 14)
+        return false;
+    for (unsigned i = 0; i < before; ++i)
+        if (same(&k->list[i].name, &n->name))
+            return false;
+    return true;
+}
+
+static void load(known_t *k)
+{
+    size_t size = s3_app_load(RADIO_ID, KNOWN_KEY, k, sizeof *k);
+    unsigned count = size == sizeof *k && k->format == FORMAT && k->count <= LINK_KNOWN_MAX
+                         ? k->count : 0;
+    unsigned kept = 0;
+    for (unsigned i = 0; i < count; ++i) {
+        if (!valid(&k->list[i], k, kept))
+            continue;
+        if (kept != i)
+            k->list[kept] = k->list[i];
+        ++kept;
+    }
+    wifi_wipe(&k->list[kept], (LINK_KNOWN_MAX - kept) * sizeof k->list[0]);
+    k->format = FORMAT;
+    k->count = kept;
+}
+
+/* Keep only the names, and what a search has to compare. */
+static void adopt(const known_t *k)
+{
+    w.links->wifi.known_count = k->count;
+    w.secured = 0;
+    w.channel = k->list[0].channel;
+    for (unsigned i = 0; i < k->count; ++i) {
+        w.links->wifi.known[i] = k->list[i].name;
+        if (k->list[i].password[0])
+            w.secured |= 1u << i;
+    }
+    /* The places have moved. */
+    w.skip = w.wrong = 0;
+    w.best = -1;
+    w.dirty = true;
+}
+
+static int place(const link_name_t *name)
+{
+    for (int i = 0; i < w.links->wifi.known_count; ++i)
+        if (same(&w.links->wifi.known[i], name))
+            return i;
+    return -1;
+}
+
+/* The list is 834 bytes with every password, so it is on the stack only
+ * inside these three functions, and wiped before they return. */
+static __attribute__((noinline)) void known_start(void)
+{
+    known_t k;
+    load(&k);
+    adopt(&k);
+    wifi_wipe(&k, sizeof k);
+}
+
+static __attribute__((noinline)) bool known_get(const link_name_t *name, network_t *out)
+{
+    known_t k;
+    bool found = false;
+    load(&k);
+    for (unsigned i = 0; i < k.count && !found; ++i) {
+        found = same(&k.list[i].name, name);
+        if (found)
+            *out = k.list[i];
+    }
+    wifi_wipe(&k, sizeof k);
+    return found;
+}
+
+/* Put `n` first, or with NULL take out `name`. A full list loses the
+ * network that was connected longest ago. */
+static __attribute__((noinline)) void known_put(const network_t *n, const link_name_t *name)
+{
+    known_t k;
+    load(&k);
+    unsigned i = 0;
+    while (i < k.count && !same(&k.list[i].name, name))
+        ++i;
+    if (n) {
+        if (i == k.count && k.count < LINK_KNOWN_MAX)
+            ++k.count;
+        if (i == LINK_KNOWN_MAX)
+            --i;
+        memmove(&k.list[1], &k.list[0], i * sizeof k.list[0]);
+        k.list[0] = *n;
+    } else if (i < k.count) {
+        --k.count;
+        memmove(&k.list[i], &k.list[i + 1], (k.count - i) * sizeof k.list[0]);
+        memset(&k.list[k.count], 0, sizeof k.list[0]);
+    }
+    if (!s3_app_save(RADIO_ID, KNOWN_KEY, &k, sizeof k))
+        w.unsaved = true;
+    adopt(&k);
+    wifi_wipe(&k, sizeof k);
+}
+
+static bool load_switch(const char *key)
+{
+    uint8_t v;
+    return s3_app_load(S3_SYSTEM_ID, key, &v, 1) != 1 || v;
+}
+
+static void save_switch(const char *key, bool on)
+{
+    uint8_t v = on;
+    if (!s3_app_save(S3_SYSTEM_ID, key, &v, 1))
+        w.unsaved = true;
+}
+
+/* ---- The link under the IP stack ------------------------------------------- */
+
+static bool ready(void)
+{
+    return w.radio->ready(w.radio->driver.context);
+}
+
+/* The frame is built inside the station, around its payload. The stack
+ * fills and submits it without polling in between. */
+static uint8_t *link_buffer(void *context)
+{
+    (void)context;
+    return w.attached && !w.searching && !w.event && station()->state == WIFI_CONNECTED && ready()
+               ? wifi_buffer(station()) : NULL;
+}
+
+static bool link_submit(void *context, unsigned size)
+{
+    return link_buffer(context) && wifi_send(station(), wifi_buffer(station()), size);
+}
+
+/* Beacons and handshakes pass through here on the way to a data frame. */
+static unsigned link_receive(void *context, const uint8_t **frame)
+{
+    for (unsigned i = 0; i < BURST && link_buffer(context); ++i) {
+        w.rx_size = 0;
+        if (!w.radio->poll(w.radio->driver.context, 1))
+            return 0;
+        if (w.rx_size) {
+            *frame = w.rx;
+            return w.rx_size;
+        }
+    }
+    return 0;
+}
+
+static const ip_link_ops_t link_ops = {link_buffer, link_submit, link_receive};
+static ip_link_t ip;
+
+static void deliver(void *context, const uint8_t *ether, unsigned size)
+{
+    (void)context;
+    w.rx = ether;
+    w.rx_size = size;
+}
+
+/* The first event of a turn counts. Zero means none. */
+static void notify(void *context, wifi_event_t event, unsigned detail)
+{
+    (void)context;
+    (void)detail;
+    if (!w.event)
+        w.event = event + 1;
+}
+
+static bool attach(void)
+{
+    ip = (ip_link_t){.ops = &link_ops, .up = true};
+    memcpy(ip.mac, w.radio->mac, 6);
+    w.attached = svc_net_attach(&ip, w.now);
+    return w.attached;
+}
+
+static void detach(void)
+{
+    if (svc_net_link() == &ip)
+        svc_net_detach();
+    w.attached = w.asked = w.syncing = false;
+}
+
+/* ---- Decisions -------------------------------------------------------------- */
+
+static bool wants_network(void)
+{
+    return (w.holders && !w.failed) || w.jobs & JOB_SYNC;
+}
+
+static bool wants_radio(void)
+{
+    return wants_network() || w.jobs || w.linger_on;
+}
+
+static void stay(void)
+{
+    w.linger = w.now + S3_WIFI_LINGER;
+    w.linger_on = true;
+}
+
+static uint8_t state(void)
+{
+    if (w.failed)
+        return LINK_FAILED;
+    if (w.jobs & JOB_JOIN)
+        return LINK_CONNECTING;
+    switch (w.phase) {
+    case PHASE_STARTING: return LINK_SEARCHING;
+    case PHASE_IDLE: return w.searching ? LINK_SEARCHING : LINK_OFF;
+    case PHASE_JOINING:
+    case PHASE_ADDRESS: return LINK_CONNECTING;
+    case PHASE_ONLINE: return LINK_ONLINE;
+    default: return LINK_OFF;
+    }
+}
+
+static void publish(void)
+{
+    uint8_t s = state(), shown = s << 4 | (w.failed ? w.reason : 0);
+    if (shown == w.shown && !w.dirty)
+        return;
+    w.shown = shown;
+    w.dirty = false;
+    w.changed = true;
+    ++w.version;
+    w.links->wifi.on = w.allowed;
+    w.links->wifi.state = s;
+    w.links->wifi.reason = w.failed ? w.reason : 0;
+    w.links->wifi.connected = s == LINK_ONLINE ? 0 : -1;
+}
+
+/* Give up. A service that still holds the radio gets another round later.
+ * After a join that somebody watches, or without a network that could
+ * work, only a new request tries again. */
+static void fail(link_reason_t reason, bool retry)
+{
+    w.failed = true;
+    w.reason = reason;
+    w.jobs &= JOB_SEARCH;
+    w.joining = w.probing = w.fast_tried = w.linger_on = false;
+    w.tried = w.now;
+    w.was_tried = true;
+    w.again_on = retry && w.holders;
+    if (w.again_on) {
+        uint32_t wait = S3_WIFI_BACKOFF;
+        for (unsigned i = 0; i < w.failures && wait < S3_WIFI_BACKOFF_MAX; ++i)
+            wait *= 2;
+        if (w.failures < UINT8_MAX)
+            ++w.failures;
+        w.again = w.now + wait;
+    }
+}
+
+/* A new round: every network may be tried again. */
+static void refresh(void)
+{
+    w.failed = w.again_on = w.probing = w.fast_tried = false;
+    w.skip = w.wrong;
+    w.why = LINK_OUT_OF_REACH;
+}
+
+/* Every network that could be tried has been. */
+static void give_up(void)
+{
+    unsigned all = (1u << w.links->wifi.known_count) - 1;
+    bool none = (w.wrong & all) == all;
+    fail(none ? LINK_WRONG_PASSWORD : w.why, !none);
+}
+
+static void drop_target(void)
+{
+    if (w.block)
+        wifi_wipe(&w.block->target, sizeof w.block->target);
+}
+
+static void power_off(void)
+{
+    if (w.phase == PHASE_OFF)
+        return;
+    detach();
+    if (w.phase > PHASE_STARTING)
+        wifi_disconnect(station()); /* Says goodbye if there is an AP to hear it. */
+    w.radio->stop(w.radio->driver.context);
+    wifi_wipe(station(), sizeof *station());
+    w.phase = PHASE_OFF;
+    w.searching = 0;
+    w.linger_on = w.fast_tried = w.probing = false;
+}
+
+/* Leave the network, or stop trying to reach it. The radio stays on. */
+static void leave(void)
+{
+    if (w.phase < PHASE_JOINING)
+        return;
+    detach();
+    wifi_disconnect(station());
+    w.event = 0;
+    w.searching = 0;
+    w.phase = PHASE_IDLE;
+}
+
+static void try(uint16_t channels, unsigned attempts)
+{
+    wifi_station_t *s = station();
+    const network_t *n = &w.block->target;
+    s->config.channels = channels;
+    s->config.attempts = attempts;
+    /* Ask for it by name: a hidden network answers only to that. */
+    s->config.active = true;
+    s->config.backoff = 500;
+    w.event = 0;
+    w.phase = PHASE_JOINING;
+    /* Only a password that cannot be one is refused here. */
+    if (!wifi_connect(s, (const uint8_t *)n->name.bytes, n->name.len, n->password))
+        w.event = WIFI_EVENT_WRONG_PASSWORD + 1;
+}
+
+static bool try_known(unsigned i, uint16_t channels, unsigned attempts)
+{
+    if (!known_get(&w.links->wifi.known[i], &w.block->target)) {
+        w.skip |= 1u << i;
+        return false;
+    }
+    try(channels, attempts);
+    return true;
+}
+
+/* The attempt at `target` is over without a connection. */
+static void missed(link_reason_t reason)
+{
+    int i = place(&w.block->target.name);
+    leave();
+    drop_target();
+    if (w.joining) {
+        fail(reason, false);
+        return;
+    }
+    w.why = reason;
+    if (i < 0)
+        return;
+    if (reason == LINK_WRONG_PASSWORD)
+        w.wrong |= 1u << i;
+    /* Where it was last time says nothing about where it is now. */
+    if (w.probing || w.best >= 0 || reason == LINK_WRONG_PASSWORD)
+        w.skip |= 1u << i;
+}
+
+/* ---- Search ------------------------------------------------------------------ */
+
+static void listen(unsigned channel)
+{
+    w.searching = channel;
+    w.radio->driver.set_channel(w.radio->driver.context, channel);
+    w.dwell = w.now + S3_WIFI_DWELL;
+}
+
+/* The list on the screen stays while it is refreshed. */
+static void search(void)
+{
+    memset(w.block->rssi, STALE, sizeof w.block->rssi);
+    w.best = -1;
+    w.hidden = 0;
+    w.country[0] = 0;
+    w.mixed = false;
+    w.radio->driver.set_filter(w.radio->driver.context, w.radio->mac, NULL);
+    listen(1);
+}
+
+static uint8_t bars(int rssi)
+{
+    return rssi >= -60 ? 3 : rssi >= -75 ? 2 : 1;
+}
+
+static void where(const uint8_t *frame, unsigned size)
+{
+    wifi_header_t h;
+    if (!wifi_parse_header(frame, size, &h) || h.size < 12)
+        return;
+    for (const uint8_t *p = h.body + 12, *end = h.body + h.size;
+         end - p >= 2 && end - p - 2 >= p[1]; p += 2 + p[1]) {
+        if (p[0] != 7 || p[1] < 2)
+            continue;
+        if (p[2] < 'A' || p[2] > 'Z' || p[3] < 'A' || p[3] > 'Z')
+            return;
+        if (!w.country[0])
+            memcpy(w.country, p + 2, 2);
+        else if (memcmp(w.country, p + 2, 2))
+            w.mixed = true;
+        return;
+    }
+}
+
+/* One beacon or probe response of a search. */
+static void hear(const uint8_t *frame, unsigned size, int rssi, unsigned channel)
+{
+    wifi_bss_t b;
+    if (!wifi_parse_bss(frame, size, &b))
+        return;
+    if (b.channel)
+        channel = b.channel;
+    if (!channel || channel > WIFI_CHANNELS)
+        return;
+    where(frame, size);
+    rssi = rssi <= STALE ? STALE + 1 : rssi > 0 ? 0 : rssi;
+    link_network_t n = {.bars = bars(rssi), .locked = b.security != WIFI_OPEN};
+    /* A hidden network sends no name, or zeros in its place. */
+    uint8_t any = 0;
+    for (unsigned i = 0; i < b.ssid_size; ++i)
+        any |= b.ssid[i];
+    if (!any) {
+        w.hidden |= 1u << (channel - 1);
+        return;
+    }
+    n.name.len = b.ssid_size;
+    memcpy(n.name.bytes, b.ssid, b.ssid_size);
+
+    int known = place(&n.name);
+    if (known >= 0 && !(w.skip >> known & 1) && b.security != WIFI_UNSUPPORTED &&
+        n.locked == (w.secured >> known & 1) && (w.best < 0 || rssi > w.best_rssi)) {
+        w.best = known;
+        w.best_rssi = rssi;
+        w.best_channel = channel;
+    }
+
+    /* One line for each name, with its strongest access point. */
+    link_network_t *near = w.links->wifi.near;
+    int8_t *heard = w.block->rssi;
+    unsigned count = w.links->wifi.near_count, i = 0;
+    while (i < count && !same(&near[i].name, &n.name))
+        ++i;
+    if (i == count) {
+        if (count < LINK_NEAR_MAX) {
+            ++w.links->wifi.near_count;
+        } else {
+            i = 0;
+            for (unsigned j = 1; j < count; ++j)
+                if (heard[j] < heard[i])
+                    i = j;
+        }
+    }
+    if (rssi > heard[i]) {
+        near[i] = n;
+        heard[i] = rssi;
+    }
+}
+
+/* Strongest first, without those that were not heard this time. */
+static void searched(void)
+{
+    link_network_t *near = w.links->wifi.near;
+    int8_t *heard = w.block->rssi;
+    unsigned count = 0;
+    for (unsigned i = 0; i < w.links->wifi.near_count; ++i) {
+        link_network_t n = near[i];
+        int8_t rssi = heard[i];
+        if (rssi == STALE)
+            continue;
+        unsigned at = count++;
+        for (; at && heard[at - 1] < rssi; --at) {
+            near[at] = near[at - 1];
+            heard[at] = heard[at - 1];
+        }
+        near[at] = n;
+        heard[at] = rssi;
+    }
+    w.links->wifi.near_count = count;
+    memset(w.links->wifi.country, 0, sizeof w.links->wifi.country);
+    if (!w.mixed && w.country[0])
+        memcpy(w.links->wifi.country, w.country, 2);
+    w.dirty = true;
+    w.searching = 0;
+    w.jobs &= ~JOB_SEARCH;
+    stay();
+    if (w.phase >= PHASE_ADDRESS) {
+        /* Back to the access point. */
+        const wifi_driver_t *d = &w.radio->driver;
+        d->set_channel(d->context, station()->channel);
+        d->set_filter(d->context, w.radio->mac, station()->target.bss.bssid);
+        return;
+    }
+    if (!wants_network() || w.jobs & JOB_JOIN)
+        return;
+    if (w.best >= 0)
+        try_known(w.best, 1u << (w.best_channel - 1), TRIES);
+    else if (w.hidden)
+        w.probing = true;
+    else
+        give_up();
+}
+
+static void search_step(void)
+{
+    for (unsigned i = 0; i < BURST; ++i)
+        if (!w.radio->poll(w.radio->driver.context, 1))
+            break;
+    if (!past(w.dwell))
+        return;
+    if (w.searching < WIFI_CHANNELS)
+        listen(w.searching + 1);
+    else
+        searched();
+}
+
+void s3_wifi_receive(const uint8_t *frame, unsigned size, int rssi, unsigned channel,
+                     bool decrypted)
+{
+    if (!w.block || w.phase < PHASE_IDLE)
+        return;
+    if (w.searching)
+        hear(frame, size, rssi, channel);
+    else
+        wifi_receive(station(), frame, size, rssi, channel, decrypted);
+}
+
+/* ---- The clock ------------------------------------------------------------- */
+
+static bool day_over(void)
+{
+    if (w.synced && w.now - w.synced_at >= S3_WIFI_DAY)
+        w.synced = false;
+    return !w.synced;
+}
+
+static void ask_time(bool ask)
+{
+    svc_net_sync(ask);
+    w.asked = w.syncing = ask;
+    w.sync_deadline = w.now + S3_WIFI_STEP;
+}
+
+static void clock_step(void)
+{
+    if (!w.asked && (w.jobs & JOB_SYNC || (w.automatic && day_over())))
+        ask_time(true);
+    if (w.asked && !svc_net_syncing()) {
+        int64_t utc = svc_utc();
+        w.links->synced = utc;
+        w.dirty = true;
+        if (!s3_app_save(RADIO_ID, SYNCED_KEY, &utc, sizeof utc))
+            w.unsaved = true;
+        w.synced = true;
+        w.synced_at = w.now;
+        w.asked = w.syncing = false;
+        w.jobs &= ~JOB_SYNC;
+        stay();
+    } else if (w.syncing && past(w.sync_deadline)) {
+        /* The network layer goes on asking while the link is up. */
+        w.syncing = false;
+        w.jobs &= ~JOB_SYNC;
+        w.tried = w.now;
+        w.was_tried = true;
+        stay();
+    } else if (w.asked && !w.syncing && w.jobs & JOB_SYNC) {
+        ask_time(true);
+    }
+}
+
+/* ---- One turn --------------------------------------------------------------- */
+
+static void joined(void)
+{
+    network_t *n = &w.block->target;
+    const wifi_bss_t *b = &station()->target.bss;
+    n->channel = b->channel;
+    memcpy(n->bssid, b->bssid, 6);
+    known_put(n, &n->name);
+    drop_target();
+    w.phase = PHASE_ONLINE;
+    w.since = w.now;
+    w.jobs &= ~JOB_JOIN;
+    w.joining = w.probing = w.fast_tried = w.failed = w.again_on = false;
+    w.sync_deadline = w.now + S3_WIFI_STEP;
+    stay();
+}
+
+static void outcome(void)
+{
+    uint8_t e = w.event;
+    w.event = 0;
+    switch (e - 1) {
+    case WIFI_EVENT_CONNECTED:
+        w.phase = PHASE_ADDRESS;
+        w.deadline = w.now + S3_WIFI_STEP;
+        if (!attach())
+            missed(LINK_NO_ADDRESS);
+        else /* Without the automatic clock a time that was typed in stays. */
+            ask_time(w.jobs & JOB_SYNC || !svc_utc() || (w.automatic && day_over()));
+        break;
+    case WIFI_EVENT_WRONG_PASSWORD:
+        missed(LINK_WRONG_PASSWORD);
+        break;
+    case WIFI_EVENT_UNSUPPORTED:
+        w.refused |= w.joining;
+        missed(LINK_OUT_OF_REACH);
+        break;
+    default:
+        missed(LINK_OUT_OF_REACH);
+        break;
+    }
+}
+
+static void connected_step(void)
+{
+    if (!w.searching && !w.event && ready())
+        wifi_tick(station());
+    if (w.event || station()->state != WIFI_CONNECTED) {
+        bool online = w.phase == PHASE_ONLINE;
+        if (!online) {
+            missed(LINK_NO_ADDRESS);
+            return;
+        }
+        /* Lost. Join again, wherever a known network is strongest now. */
+        leave();
+        refresh();
+        stay();
+        if (w.now - w.since < SETTLED)
+            fail(LINK_OUT_OF_REACH, true);
+        else
+            w.failures = 0;
+        return;
+    }
+    if (svc_net_online()) {
+        if (w.phase == PHASE_ADDRESS)
+            joined();
+        w.deadline = w.now + S3_WIFI_STEP;
+        clock_step();
+    } else if (past(w.deadline)) {
+        if (w.phase == PHASE_ADDRESS) {
+            missed(LINK_NO_ADDRESS);
+        } else {
+            leave();
+            fail(LINK_NO_ADDRESS, true);
+        }
+    }
+}
+
+/* What to do next when nothing is under way. */
+static void idle(void)
+{
+    if (w.jobs & JOB_JOIN) {
+        w.joining = true;
+        if (w.block->target.name.len)
+            try((1u << WIFI_CHANNELS) - 1, TRIES);
+        else
+            fail(LINK_NO_MEMORY, false);
+        return;
+    }
+    if (wants_network()) {
+        unsigned count = w.links->wifi.known_count;
+        if (!count) {
+            fail(LINK_OUT_OF_REACH, false);
+        } else if (w.probing) {
+            /* A hidden network of ours, maybe. Ask for each by name. */
+            unsigned i = 0;
+            while (i < count && w.skip >> i & 1)
+                ++i;
+            if (i < count)
+                try_known(i, w.hidden, 1);
+            else
+                give_up();
+        } else if (!w.fast_tried && w.channel && w.channel <= WIFI_CHANNELS && !(w.skip & 1)) {
+            w.fast_tried = true;
+            w.best = -1;
+            try_known(0, 1u << (w.channel - 1), 1);
+        } else {
+            search();
+        }
+        return;
+    }
+    if (w.jobs & JOB_SEARCH)
+        search();
+}
+
+static void start(void)
+{
+    if (!w.block) {
+        fail(LINK_NO_MEMORY, false);
+        w.jobs = 0;
+        return;
+    }
+    static const wifi_upper_t upper = {.deliver = deliver, .notify = notify};
+    wifi_config_t c = wifi_default_config;
+    wifi_init(station(), &w.radio->driver, &upper, &c, w.radio->mac);
+    w.event = 0;
+    w.phase = PHASE_STARTING;
+    w.poke = true;
+}
+
+static bool daily(void)
+{
+    return w.automatic && w.allowed && w.awake && w.block && w.links->wifi.known_count;
+}
+
+static void advance(void)
+{
+    if (!w.allowed) {
+        power_off();
+        if ((w.holders || w.jobs) && !w.failed)
+            fail(LINK_NOT_ALLOWED, false);
+        w.jobs = 0;
+        return;
+    }
+    if (w.phase == PHASE_OFF && !w.jobs && daily() && day_over() &&
+        !(w.was_tried && w.now - w.tried < S3_WIFI_HOUR)) {
+        refresh();
+        w.jobs |= JOB_SYNC;
+        w.tried = w.now;
+        w.was_tried = true;
+    }
+    if (w.phase == PHASE_OFF) {
+        /* Without a known network a connection needs no radio to fail. */
+        if (!w.jobs && wants_network() && !w.links->wifi.known_count)
+            fail(LINK_OUT_OF_REACH, false);
+        else if (wants_network() || w.jobs)
+            start();
+        else
+            w.linger_on = false;
+        return;
+    }
+    if (w.phase == PHASE_IDLE && !w.searching)
+        idle();
+    if (w.phase == PHASE_ONLINE && w.jobs & JOB_SEARCH && !w.searching && ready())
+        search();
+    if ((w.phase == PHASE_IDLE || w.phase == PHASE_ONLINE) && !w.searching && !wants_radio())
+        power_off();
+}
+
+void s3_wifi_run(uint32_t now)
+{
+    if (!w.radio)
+        return;
+    w.now = now;
+    w.poke = false;
+    if (w.linger_on && past(w.linger))
+        w.linger_on = false;
+    if (w.again_on && past(w.again)) {
+        w.again_on = false;
+        if (w.holders)
+            refresh();
+    }
+    uint8_t was = w.phase;
+    void *context = w.radio->driver.context;
+    switch (w.phase) {
+    case PHASE_STARTING: {
+        int up = w.radio->start(context, (uint8_t *)w.block + BLOCK, w.radio->memory);
+        if (up > 0) {
+            w.phase = PHASE_IDLE;
+        } else if (up < 0) {
+            w.phase = PHASE_OFF;
+            drop_target();
+            fail(LINK_NO_MEMORY, true);
+            w.jobs = 0;
+        }
+        break;
+    }
+    case PHASE_IDLE:
+        if (w.searching && ready())
+            search_step();
+        break;
+    case PHASE_JOINING:
+        for (unsigned i = 0; i < BURST && !w.event && ready(); ++i)
+            if (!w.radio->poll(context, 1))
+                break;
+        if (!w.event && ready())
+            wifi_tick(station());
+        if (w.event)
+            outcome();
+        break;
+    case PHASE_ADDRESS:
+    case PHASE_ONLINE:
+        if (w.searching && ready())
+            search_step();
+        connected_step();
+        break;
+    default:
+        break;
+    }
+    advance();
+    if (w.phase != was)
+        w.poke = true;
+    publish();
+}
+
+uint32_t s3_wifi_due(uint32_t now)
+{
+    uint32_t due = UINT32_MAX, wait;
+    if (!w.radio)
+        return due;
+    if (w.poke)
+        return 0;
+    if (w.again_on)
+        due = left(w.again, now);
+    if (w.phase != PHASE_OFF) {
+        if (w.linger_on && (wait = left(w.linger, now)) < due)
+            due = wait;
+        bool still = w.phase == PHASE_ONLINE || w.phase == PHASE_ADDRESS;
+        if (still && (w.event || station()->state != WIFI_CONNECTED))
+            return 0;
+        wait = w.searching || w.phase == PHASE_STARTING || w.phase == PHASE_JOINING ? POLL : WATCH;
+        return wait < due ? wait : due;
+    }
+    if (daily()) {
+        uint32_t day = w.synced ? left(w.synced_at + S3_WIFI_DAY, now) : 0;
+        uint32_t hour = w.was_tried ? left(w.tried + S3_WIFI_HOUR, now) : 0;
+        wait = day > hour ? day : hour;
+        if (wait < due)
+            due = wait;
+    }
+    return due;
+}
+
+void s3_wifi_arm(s3_task_t *task, uint32_t now)
+{
+    uint32_t due = s3_wifi_due(now);
+    if (due == UINT32_MAX)
+        s3_cancel(task);
+    /* Called on every pass of the loop: never push an earlier turn back. */
+    else if (!task->armed || (int32_t)(task->due - (now + due)) > 0)
+        s3_arm(task, now, due, 0);
+}
+
+/* ---- Requests ---------------------------------------------------------------- */
+
+void s3_wifi_start(const s3_wifi_radio_t *radio, link_t *links, uint32_t now)
+{
+    memset(&w, 0, sizeof w);
+    w.radio = radio;
+    w.links = links;
+    w.now = now;
+    w.awake = true;
+    w.allowed = load_switch(WIFI_KEY);
+    w.automatic = load_switch(AUTOMATIC_KEY);
+    int64_t synced = 0, utc = svc_utc();
+    if (s3_app_load(RADIO_ID, SYNCED_KEY, &synced, sizeof synced) != sizeof synced)
+        synced = 0;
+    links->synced = synced;
+    if (synced && utc >= synced && utc - synced < S3_WIFI_DAY / 1000) {
+        w.synced = true;
+        w.synced_at = now - (uint32_t)(utc - synced) * 1000;
+    }
+    known_start();
+    w.poke = true;
+    publish();
+}
+
+size_t s3_wifi_need(void)
+{
+    return BLOCK + (w.radio ? w.radio->memory : 0);
+}
+
+void s3_wifi_lend(void *base, size_t size)
+{
+    uintptr_t from = ((uintptr_t)base + ALIGN - 1) & ~(uintptr_t)(ALIGN - 1);
+    size_t lost = from - (uintptr_t)base;
+    if (!w.radio || w.block || !base || size < lost || size - lost < s3_wifi_need())
+        return;
+    w.block = (block_t *)from;
+    w.lent = s3_wifi_need();
+    drop_target();
+    if (w.failed && w.reason == LINK_NO_MEMORY && w.holders)
+        refresh();
+    w.poke = true;
+}
+
+void s3_wifi_recall(void)
+{
+    if (!w.block)
+        return;
+    bool used = w.phase != PHASE_OFF && (wants_network() || w.jobs & JOB_JOIN);
+    power_off();
+    if (used || w.jobs & JOB_JOIN)
+        fail(LINK_NO_MEMORY, false);
+    w.jobs = 0;
+    wifi_wipe(w.block, w.lent);
+    w.block = NULL;
+    w.lent = 0;
+    w.poke = true;
+    publish();
+}
+
+void s3_wifi_hold(void)
+{
+    ++w.holders;
+    w.failures = 0;
+    if (w.failed || w.phase == PHASE_OFF) {
+        w.wrong = 0;
+        refresh();
+    }
+    w.poke = true;
+}
+
+void s3_wifi_release(void)
+{
+    if (w.holders && !--w.holders) {
+        w.again_on = false;
+        if (w.phase != PHASE_OFF && !w.failed)
+            stay();
+    }
+    w.poke = true;
+}
+
+unsigned s3_wifi_holds(void)
+{
+    return w.holders;
+}
+
+static void ask_join(link_request_t *r)
+{
+    ++w.joins;
+    leave();
+    w.wrong = 0;
+    refresh();
+    w.jobs |= JOB_JOIN;
+    w.joining = false;
+    if (!w.block)
+        return; /* start() says so. */
+    /* A search under way goes on afterwards. */
+    w.searching = 0;
+    network_t *n = &w.block->target;
+    drop_target();
+    if (!r->password[0] && place(&r->name) >= 0 && known_get(&r->name, n))
+        return;
+    n->name.len = r->name.len <= LINK_NAME_MAX ? r->name.len : LINK_NAME_MAX;
+    memcpy(n->name.bytes, r->name.bytes, n->name.len);
+    memcpy(n->password, r->password, LINK_PASSWORD_MAX);
+}
+
+/* The owner changed their mind: keep nothing of it, and fail nothing. */
+static void stop_joining(void)
+{
+    if (!(w.jobs & JOB_JOIN))
+        return;
+    w.jobs &= ~JOB_JOIN;
+    w.joining = false;
+    leave();
+    drop_target();
+    refresh();
+    if (w.phase != PHASE_OFF)
+        stay();
+}
+
+static void forget(const link_name_t *name)
+{
+    int i = place(name);
+    if (i < 0)
+        return;
+    bool current = w.phase == PHASE_ONLINE ? i == 0
+                   : w.phase >= PHASE_JOINING && same(&w.block->target.name, name);
+    if (w.jobs & JOB_JOIN && w.block && same(&w.block->target.name, name))
+        stop_joining();
+    if (current) {
+        leave();
+        drop_target();
+        stay();
+    }
+    known_put(NULL, name);
+    w.fast_tried = w.probing = false;
+}
+
+bool s3_wifi_ask(link_request_t *r)
+{
+    bool ours = true;
+    switch (w.radio ? r->ask : LINK_ERASE) {
+    case LINK_SCAN:
+        w.jobs |= JOB_SEARCH;
+        break;
+    case LINK_JOIN:
+        ask_join(r);
+        break;
+    case LINK_STOP:
+        stop_joining();
+        break;
+    case LINK_FORGET:
+        forget(&r->name);
+        break;
+    case LINK_WIFI:
+        w.allowed = r->on;
+        w.dirty = true;
+        w.wrong = 0;
+        refresh();
+        save_switch(WIFI_KEY, r->on);
+        if (!r->on) {
+            w.jobs = 0;
+            power_off();
+            drop_target();
+        }
+        break;
+    case LINK_SYNC:
+        w.jobs |= JOB_SYNC;
+        if (w.failed)
+            refresh();
+        break;
+    default:
+        ours = false;
+        break;
+    }
+    wifi_wipe(r->password, sizeof r->password);
+    if (ours) {
+        w.poke = true;
+        publish();
+    }
+    return ours;
+}
+
+bool s3_wifi_allowed(void)
+{
+    return w.allowed;
+}
+
+bool s3_wifi_automatic(void)
+{
+    return w.automatic;
+}
+
+void s3_wifi_clock(bool automatic)
+{
+    if (automatic == w.automatic)
+        return;
+    w.automatic = automatic;
+    save_switch(AUTOMATIC_KEY, automatic);
+    /* Allowed again: at once. */
+    w.synced = w.was_tried = false;
+    w.poke = true;
+}
+
+void s3_wifi_awake(bool awake)
+{
+    w.poke |= awake && !w.awake;
+    w.awake = awake;
+}
+
+/* ---- Facts --------------------------------------------------------------------- */
+
+static bool once(bool *flag)
+{
+    bool v = *flag;
+    *flag = false;
+    return v;
+}
+
+bool s3_wifi_changed(void)
+{
+    return once(&w.changed);
+}
+
+bool s3_wifi_refused(void)
+{
+    return once(&w.refused);
+}
+
+bool s3_wifi_unsaved(void)
+{
+    return once(&w.unsaved);
+}
+
+uint8_t s3_wifi_bars(void)
+{
+    return w.phase == PHASE_ONLINE ? bars(station()->target.rssi) : 0;
+}
+
+uint32_t s3_wifi_version(void)
+{
+    return w.version;
+}
+
+uint8_t s3_wifi_state(void)
+{
+    return state();
+}
+
+uint8_t s3_wifi_reason(void)
+{
+    return w.failed ? w.reason : 0;
+}
+
+uint8_t s3_wifi_joins(void)
+{
+    return w.joins;
+}

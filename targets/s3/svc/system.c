@@ -5,9 +5,9 @@
  * redraw. strtod and snprintf come from decimal.c and format.c through
  * -D at compile time, lround from the toolchain's libm.
  *
- * Stand-ins until the real piece exists: wifi_* report the service link
- * (svc/net.c) instead of a radio, settings_current says Wi-Fi is allowed
- * because the native settings have no Wi-Fi switch yet, and app_hold and
+ * wifi_* and settings_current ask the Wi-Fi manager (wifi/manager.c) in a
+ * build with S3_WIFI. Without a radio they are stand-ins: the service link
+ * (svc/net.c) counts as Wi-Fi, and Wi-Fi is allowed. app_hold and
  * app_release do nothing because a native app is not unloaded while a
  * service runs. */
 #include <string.h>
@@ -15,6 +15,9 @@
 #include "net.h"
 #include "nvs.h"
 #include "../store.h"
+#ifdef S3_WIFI
+#include "../wifi/manager.h"
+#endif
 #include "board/keyboard.h"
 #include "radio/radio.h"
 #include "system/services.h"
@@ -141,6 +144,44 @@ bool svc_woken(void)
 
 /* ---- Stand-ins ------------------------------------------------------------- */
 
+#ifdef S3_WIFI
+/* The manager's holds and facts, in the release's words. */
+void wifi_hold(void)
+{
+    s3_wifi_hold();
+}
+
+void wifi_release(void)
+{
+    s3_wifi_release();
+}
+
+unsigned svc_wifi_holds(void)
+{
+    return s3_wifi_holds();
+}
+
+/* The state only: no service reads the lists, and the shell has them. */
+bool wifi_facts(wifi_facts_t *out)
+{
+    if (out->version == s3_wifi_version())
+        return false;
+    memset(out, 0, sizeof *out);
+    out->version = s3_wifi_version();
+    out->state = s3_wifi_state();
+    if (out->state == RADIO_FAILED)
+        out->reason = s3_wifi_reason() + 1;
+    out->joins = s3_wifi_joins();
+    return true;
+}
+
+const settings_t *settings_current(void)
+{
+    static settings_t s;
+    s.wifi = s3_wifi_allowed();
+    return &s;
+}
+#else
 static unsigned holds;
 static uint32_t facts_version;
 static bool facts_online;
@@ -183,6 +224,7 @@ const settings_t *settings_current(void)
     static const settings_t allowed = {.wifi = true};
     return &allowed;
 }
+#endif
 
 void app_hold(void) {}
 void app_release(void) {}

@@ -116,10 +116,11 @@ pushes an earlier turn back.
   switch only there and PS.INTLEVEL stays at 5 outside `idle.S`.
 * `svc_net_attach` refuses a private link. A lease sets the default
   route and the resolver's servers. A lost lease clears them.
+  `svc_net_detach` takes the link away with every connection on it.
 * Once the link is online, the clock is asked for once: `pool.ntp.org`,
   as in the release, through the resolver, then SNTP. A failure is
   retried every 30 s. The trust check refuses every host until the clock
-  is set.
+  is set. `svc_net_sync` asks again, or stops asking.
 * In the runtime (`S3_SERVICES` in [`runtime.c`](../runtime.c)) the
   callback is the `SERVICES` task, re-armed after every pass, and a
   service's `keyboard_wake` becomes a redraw. [`board.c`](board.c) starts
@@ -196,7 +197,7 @@ Built with the native flags (`-Os`, Xtensa GCC 15.2). Sizes are from
 | `svc/trust.c` | 81 | 0 |
 | `svc/tasks.c` | 412 | 112 |
 | `svc/stack.c` | 1,416 | 9,296 |
-| `svc/net.c` | 977 | 2,344 |
+| `svc/net.c` | 1,313 | 2,352 |
 | `svc/system.c` | 774 | 2,352 |
 | `svc/board.c` | 180 | 0 |
 | `svc/app_store.c` | 4,233 | 768 |
@@ -336,9 +337,9 @@ What the Weather files need beyond the seam, and where it comes from:
 | `lround` | the toolchain's `libm` | |
 | NVS | [`system.c`](system.c) on the [native store](../store.h): namespace `weather` is id `!weather` | |
 | `keyboard_wake` | [`system.c`](system.c): a flag the runtime turns into a redraw | |
-| `wifi_facts` | | Online while the service link has a default route, failed otherwise. A request without a link ends offline in about a second. The Wi-Fi station replaces it. |
-| `wifi_hold`, `wifi_release` | | Counted only. There is no radio to keep on. |
-| `settings_current` | | Wi-Fi allowed: the native settings have no Wi-Fi switch yet. |
+| `wifi_facts` | | Online while the service link has a default route, failed otherwise. A request without a link ends offline in about a second. With `S3_WIFI` the [Wi-Fi manager](../wifi/README.md#manager) answers. |
+| `wifi_hold`, `wifi_release` | | Counted only. With `S3_WIFI` they hold the radio. |
+| `settings_current` | | Wi-Fi allowed. With `S3_WIFI`, the manager's stored switch. |
 | `app_hold`, `app_release` | | Nothing: a native app is not unloaded while a service runs. |
 | `svc_random`, `svc_utc` | [`board.c`](board.c): the chip's generator and [`civil.c`](../civil.c) | The QEMU image uses the stack's generator with a fixed seed and its own clock. |
 
@@ -385,7 +386,7 @@ The largest BSS users of the board with Weather linked, from
 | `slots` | `card/files.c` | 3,664 | open files | |
 | `update` | `runtime.c` | 3,104 | the SD card update | |
 | `shell` | `home.c` | 2,456 | the shell's state | |
-| `net` | `svc/net.c` | 2,344 | stack, resolver, DHCP, SNTP | |
+| `net` | `svc/net.c` | 2,352 | stack, resolver, DHCP, SNTP | |
 | `small`, `large` | `svc/system.c` | 2,304 | the Weather heap | Weather and Chat |
 | `pcm` | `pcm.c` | 2,060 | an app's own audio | |
 
