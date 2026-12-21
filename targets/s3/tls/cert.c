@@ -910,6 +910,12 @@ bool tls_private_matches(const tls_private_t *key, const uint8_t *cert, size_t c
     return !key->point || !memcmp(pub.data, key->point, 65);
 }
 
+bool tls_cert_key(const uint8_t *cert, size_t size, tls_public_t *key)
+{
+    cert_t c;
+    return parse(cert, size, &c) && usable_key(&c, key);
+}
+
 /* ECDSA P-256 signing helpers for CertificateVerify. */
 bool tls_ecdsa_nonce(const uint8_t seed[32], const uint8_t d[32], const uint8_t *hash, size_t hash_size,
                      uint8_t k[32])

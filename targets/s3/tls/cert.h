@@ -115,5 +115,7 @@ typedef struct {
  * PrivateKeyInfo. Returns 0, TLS_PEM_ENCRYPTED for an
  * EncryptedPrivateKeyInfo or TLS_PEM_BAD. */
 int tls_private_read(const uint8_t *der, size_t size, tls_private_t *key);
+/* The public key of a certificate that parses, without other checks. */
+bool tls_cert_key(const uint8_t *cert, size_t size, tls_public_t *key);
 /* True when the certificate's public key belongs to this private key. */
 bool tls_private_matches(const tls_private_t *key, const uint8_t *cert, size_t cert_size);
