@@ -26,7 +26,6 @@ enum { DEADLINE = 90000, TASK_STACK = 9216 };
 
 typedef struct {
     chat_profile_t profile;
-    char field[sizeof "Authorization: " + sizeof ((chat_profile_t *)0)->authorization];
     union {
         char config[CHAT_CONFIG];
         char body[CHAT_BODY];
@@ -154,20 +153,23 @@ static bool online(void)
     return ok;
 }
 
-/* The body and the fields go out inside svc_http_open. Only then is the
- * request wiped, and the same memory becomes the reader. */
+/* The body and the fields go out inside svc_http_open. Only then are the
+ * request and the key's field wiped, and the request's memory becomes the
+ * reader. The field lives on the worker's stack, not in static memory. */
 static os_chat_state_t post(request_t *r)
 {
     const char *fields[3] = {"Content-Type: application/json", NULL, NULL};
+    char field[sizeof "Authorization: " + sizeof r->profile.authorization];
     if (r->profile.settings.key) {
-        snprintf(r->field, sizeof r->field, "Authorization: %s", r->profile.authorization);
-        fields[1] = r->field;
+        snprintf(field, sizeof field, "Authorization: %s", r->profile.authorization);
+        fields[1] = field;
     }
     svc_request_t rq = {.post = true, .url = r->profile.settings.url, .fields = fields,
                         .body = r->body, .body_size = strlen(r->body), .timeout = DEADLINE,
                         .deadline = s3_fiber_now() + DEADLINE, .limited = true, .stop = stopped};
     svc_http_t h;
     int e = svc_http_open(&h, &rq);
+    wipe(field, sizeof field);
     wipe(r, sizeof *r);
     os_chat_state_t result = OS_CHAT_FAILED;
     if (e || cancelled)
