@@ -203,3 +203,40 @@ board_boot() (
         cold_boot "$folder" "$kind" -DDEMO=1 -DS3_FLASH_STORE $drivers flash.c battery.c i2s.c speaker.c "$@"
     fi
 )
+
+# The interactive board with the service layer (S3_SERVICES): the same
+# objects with runtime.c rebuilt and the service network added. The
+# Cardputer has no link with a default route yet, so this checks that
+# the layer links and fits. It is not packaged.
+services_boot() (
+    dir=$1
+    mkdir -p "$dir/obj"
+    rm -f "$dir"/obj/*
+    flags="$common $freestanding -I. $interactive -DS3_MAPPED -DS3_COLD_BOOT -I$shared -I$board
+           -I../../components/system/src -I../../sdk -I../../components/update/include
+           -I../../components/portal/include -I../../components/portal/src -I../../components/audio/include
+           -I../../components/player/include -I../../components/radio/include -Isvc/compat -Itls
+           -DS3_SERVICES -Dsnprintf=s3_snprintf -Dstrtod=s3_strtod"
+    "$python" -B tls/roots.py tls/roots/names.txt tls/roots/mozilla.crt "$dir/roots.c"
+    "$cc" $flags -c runtime.c -o "$dir/obj/runtime.o"
+    n=0
+    # ip/core.c, ip/tcp.c, json.c, the store, civil time and the number
+    # formats are already in the interactive objects.
+    for file in svc/board.c svc/net.c svc/stack.c svc/system.c svc/conn.c svc/http.c svc/download.c \
+                svc/trust.c svc/tasks.c fiber.c fiber_s3.S ip/dhcp.c ip/dns.c ip/sntp.c \
+                tls/client.c tls/aead.c tls/cert.c tls/curve.c tls/hash.c tls/rsa.c \
+                crypto/aes_soft.c crypto/bn.c crypto/bn_soft.c crypto/ec.c crypto/gcm.c \
+                crypto/sha512.c crypto/sha512_soft.c "$dir/roots.c" \
+                ../../components/system/src/weather.c ../../components/system/src/forecast.c; do
+        n=$((n + 1))
+        "$cc" $flags -c "$file" -o "$dir/obj/s3shell-svc-$n-${file##*/}.o"
+    done
+    grep -v -- '-runtime\.c\.o$' "$shared/objects" > "$dir/objects"
+    ls "$dir"/obj/*.o >> "$dir/objects"
+    program "$dir/primary" --cold --mapped -T boot/rom.ld -I../../components/system/src \
+        effects.c memory.c "$gfx/src/fill_s3.S" $interactive -I$board -I../../sdk \
+        -I../../components/update/include -I../../components/portal/include \
+        -I../../components/audio/include -I../../components/player/include \
+        battery.c i2s.c update/verify.c update/auth.c keys.c $keymap card/spi.c usb/mmio.c \
+        "@$dir/objects" "$out"/shell/board/s3shell-*.o -lm
+)

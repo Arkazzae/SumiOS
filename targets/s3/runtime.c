@@ -27,6 +27,11 @@
 #include "ir.h"
 #include "home.h"
 #endif
+#ifdef S3_SERVICES
+#include "svc/board.h"
+#include "svc/net.h"
+#include "svc/system.h"
+#endif
 #ifdef S3_COLD_BOOT
 #include "boot/uart.h"
 #include "boot/loader/trial.h"
@@ -103,6 +108,9 @@ enum { TIMERS, INPUT, SENSOR, SAVE,
 #endif
 #ifdef S3_CARD
     CARD, TRANSFER, HEALTH, DERIVE,
+#endif
+#ifdef S3_SERVICES
+    SERVICES,
 #endif
     TASKS
 };
@@ -572,6 +580,18 @@ static void derive(void *context, uint32_t now)
 }
 #endif
 
+#ifdef S3_SERVICES
+/* The network under the services and their fibers, from the scheduler's
+ * stack at the runtime's interrupt level. Never from an interrupt. */
+static void services(void *context, uint32_t now)
+{
+    session_t *s = context;
+    svc_net_run(NULL, now);
+    if (svc_woken())
+        redraw(s, now);
+}
+#endif
+
 static void interact(desktop_t *d)
 {
     session_t s = {.desktop = d};
@@ -588,6 +608,9 @@ static void interact(desktop_t *d)
 #endif
     s.tasks[LIGHT].run = light;
     s3_arm(&s.tasks[LIGHT], 0, 0, 0);
+#ifdef S3_SERVICES
+    s.tasks[SERVICES].run = services;
+#endif
 #ifdef S3_FLASH_STORE
     s.tasks[SAVE].run = save;
     s.tasks[SOUND].run = sound;
@@ -613,6 +636,10 @@ static void interact(desktop_t *d)
         uint32_t wait = s3_wait(s.tasks, TASKS, now);
         if (!wait) {
             s3_run(s.tasks, TASKS, &s, now);
+#ifdef S3_SERVICES
+            /* A request from this pass, or the next poll of the link. */
+            svc_net_arm(&s.tasks[SERVICES], now);
+#endif
 #ifdef S3_FLASH_STORE
 #ifdef S3_CARD
             bool audio = s3_voice_pending() || s3_play_pending();
@@ -733,6 +760,9 @@ void probe(unsigned entry)
         while (!DEMO && cycles() - end < 300 * PER_MS) {}
     }
     send("@interactive\n");
+#ifdef S3_SERVICES
+    svc_board_start(0);
+#endif
     interact(&d);
     send("!frame\n");
 }
