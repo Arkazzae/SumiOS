@@ -85,6 +85,8 @@ def verify_primary(elf, primary, apps):
         raise ValueError("Test USB host in board firmware")
     if "__wrap_vault_random" in symbols:
         raise ValueError("Test entropy source in board firmware")
+    if {"oeth_open", "oeth_close"} & symbols:
+        raise ValueError("QEMU test Ethernet in board firmware")
     if not {"probe", "s3_home_render", "s3_key_event"} <= symbols or "s3_key_typing" in symbols:
         raise ValueError("Expected the interactive board firmware")
     if not {"vault_random", "s3_battery_yield", "vault_aes", "vault_sha"} <= symbols:

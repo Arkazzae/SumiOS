@@ -76,3 +76,6 @@ else
     board_boot "$dir/session" "" $session
 fi
 "$python" -B boot/disk.py "$@"
+# The IPv4 stack in QEMU against slirp, an independent TCP/IP peer.
+sh ../../tests/device/ip_qemu/build.sh
+"$python" -B ../../tests/device/ip_qemu/run.py
