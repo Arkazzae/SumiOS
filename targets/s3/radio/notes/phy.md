@@ -5,7 +5,8 @@ It is the starting point for our own initialisation and calibration.
 Nothing here has been measured on a board yet.
 
 Evidence tags: `[header]` open ESP-IDF C or header at v6.1.1, `[static]`
-disassembly, `[external]` public documents, `[hypothesis]` our inference.
+disassembly, `[external]` public documents, `[hypothesis]` our inference, `[device]`
+measured on a Cardputer ADV with a RAM-loaded image.
 
 Short names used below:
 
@@ -242,6 +243,22 @@ libphy also calls back into open IDF code [header, `phy_override.c`]:
   eFuses;
 - `phy_enter_critical` and `phy_exit_critical` take a spinlock
   (`phy_init.c`).
+
+### Clock requirement
+
+PHY init needs the CPU on the PLL, so that APB runs at 80 MHz. IDF
+guarantees this: the Wi-Fi driver holds an `ESP_PM_APB_FREQ_MAX` lock
+(`esp_wifi/src/wifi_init.c`) [header]. With the CPU and APB on the 40 MHz
+crystal, full calibration hangs in the first RX DC/IQ estimate:
+`set_rx_gain_cal_dc` reaches `dc_iq_est`, and `ram_iq_est_enable` polls
+FE `0x60006174` bit 16 with no timeout [static]. On the device the image
+went silent at that point and no watchdog fired, because ROM download
+mode leaves them off [device]. Switching to PLL 80 MHz first
+(`CPUPERIOD_SEL=0`, `PRE_DIV_CNT=0`, `SOC_CLK_SEL=PLL`, then the ROM tick
+rate) let `register_chipv7_phy(..., PHY_RF_CAL_FULL)` and three channel
+switches finish: 4589 PHY table calls in init, 72 per channel switch,
+and a 1904-byte calibration result [device]. Our own PHY code must make
+the same switch and must bound every poll of this bit.
 
 ## What each stage touches
 
