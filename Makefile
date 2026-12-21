@@ -52,6 +52,7 @@ TESTS   += $(BUILD)/test_s3_wifi_station $(BUILD)/test_s3_wifi_mac
 TESTS   += $(patsubst targets/s3/tests/test_ip_%.c,$(BUILD)/test_s3_ip_%,$(wildcard targets/s3/tests/test_ip_*.c))
 TESTS   += $(BUILD)/test_s3_ble_crypto
 TESTS   += $(BUILD)/test_s3_ble_host
+TESTS   += $(BUILD)/test_s3_ble_p256
 TESTS   += $(BUILD)/test_s3_tls_ec
 HEADERS := $(wildcard components/*/include/*/*.h components/*/src/*.h tests/*.h tools/*/*.h \
            sdk/*.h sdk/include/*.h sdk/include/*/*.h)
@@ -341,22 +342,30 @@ $(BUILD)/wifi_bridge: targets/s3/tests/wifi_bridge.c $(S3_WIFI) $(S3_WIFI_HEADER
 test-s3-wifi: $(BUILD)/wifi_bridge
 	$(PYTHON) -BS targets/s3/tests/test_wifi.py $(BUILD)/wifi_bridge
 
-# Native Bluetooth LE host: host-only. OpenSSL stands in for the P-256
-# module in tests; firmware never links ble_p256_openssl.c.
-S3_BLE_HEADERS := $(wildcard targets/s3/ble/*.h) targets/s3/wifi/crypto.h
-S3_BLE_CRYPTO := targets/s3/ble/crypto.c targets/s3/wifi/crypto.c targets/s3/tests/ble_p256_openssl.c
+# Native Bluetooth LE host: host-only. Its P-256 runs on the shared
+# curve code, as in firmware. OpenSSL is only the oracle that
+# test_s3_ble_p256 compares the adapter with; firmware never links
+# ble_p256_openssl.c.
+S3_BLE_HEADERS := $(wildcard targets/s3/ble/*.h) targets/s3/wifi/crypto.h $(S3_CRYPTO_HEADERS)
+S3_BLE_P256 := targets/s3/ble/p256.c $(addprefix targets/s3/crypto/,ec.c bn.c bn_soft.c)
+S3_BLE_CRYPTO := targets/s3/ble/crypto.c targets/s3/wifi/crypto.c $(S3_BLE_P256)
 $(BUILD)/test_s3_ble_crypto: targets/s3/tests/test_ble_crypto.c $(S3_BLE_CRYPTO) $(S3_BLE_HEADERS) tests/test.h
 	@mkdir -p $(@D)
-	$(CC) $(CFLAGS) $(SAN) $(OPENSSL_FLAGS) -o $@ $(filter %.c,$^) -lcrypto
+	$(CC) $(CFLAGS) $(SAN) -o $@ $(filter %.c,$^)
 
-S3_BLE := $(filter-out targets/s3/ble/native.c,$(wildcard targets/s3/ble/*.c)) targets/s3/wifi/crypto.c targets/s3/tests/ble_p256_openssl.c
+$(BUILD)/test_s3_ble_p256: targets/s3/tests/test_ble_p256.c targets/s3/tests/ble_p256_openssl.c $(S3_BLE_P256) $(S3_BLE_HEADERS) tests/test.h
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) $(SAN) $(OPENSSL_FLAGS) -o $@ $(filter-out %/ble_p256_openssl.c,$(filter %.c,$^)) -lcrypto
+
+S3_BLE := $(filter-out targets/s3/ble/native.c,$(wildcard targets/s3/ble/*.c)) targets/s3/wifi/crypto.c \
+          $(addprefix targets/s3/crypto/,ec.c bn.c bn_soft.c)
 $(BUILD)/test_s3_ble_host: targets/s3/tests/test_ble_host.c $(S3_BLE) $(S3_BLE_HEADERS) tests/test.h
 	@mkdir -p $(@D)
-	$(CC) $(CFLAGS) $(SAN) $(OPENSSL_FLAGS) -o $@ $(filter %.c,$^) -lcrypto
+	$(CC) $(CFLAGS) $(SAN) -o $@ $(filter %.c,$^)
 
 $(BUILD)/ble_bridge: targets/s3/tests/ble_bridge.c $(S3_BLE) $(S3_BLE_HEADERS)
 	@mkdir -p $(@D)
-	$(CC) $(CFLAGS) $(SAN) $(OPENSSL_FLAGS) -o $@ $(filter %.c,$^) -lcrypto
+	$(CC) $(CFLAGS) $(SAN) -o $@ $(filter %.c,$^)
 
 # The host against a central written in Python from the specifications.
 test-s3-ble: $(BUILD)/ble_bridge

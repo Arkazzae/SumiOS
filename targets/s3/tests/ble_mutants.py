@@ -13,11 +13,10 @@ import tempfile
 
 ROOT = Path(__file__).resolve().parents[3]
 CC = os.environ.get("CC", "cc")
-OPENSSL = os.environ.get("OPENSSL_ROOT", "/opt/homebrew/opt/openssl@3")
 FLAGS = ["-std=c17", "-D_DEFAULT_SOURCE", "-O1", "-g", "-Wall", "-Wextra", "-Werror",
          "-Wno-unused-function", "-Wno-unused-parameter", "-Wno-unused-variable",
          "-fsanitize=address,undefined", "-fno-sanitize-recover=undefined",
-         f"-I{ROOT}/tests", f"-I{OPENSSL}/include", f"-L{OPENSSL}/lib"]
+         f"-I{ROOT}/tests"]
 
 MUTANTS = [
     ("DHKey check ignored", "smp.c",
@@ -49,6 +48,9 @@ MUTANTS = [
      "l->rx_want = 4u + get16(l->rx);", "l->rx_want = (uint16_t)(4u + get16(l->rx));"),
     ("buffers not counted", "l2cap.c",
      "host->in_flight < c->acl_count", "1"),
+    ("peer key not checked on the curve", "p256.c",
+     "return ec_point_read(&ec_p256, p, point, sizeof point);",
+     "ec_point_read(&ec_p256, p, point, sizeof point);\n    return true;"),
     ("old bond accepted in the window", "host.c",
      "if (host->pairing || !l->authenticated || size < 16) {",
      "if (!l->authenticated || size < 16) {"),
@@ -57,9 +59,10 @@ MUTANTS = [
 
 def build(src, out):
     ble = sorted(str(p) for p in (src / "ble").glob("*.c") if p.name != "native.c")
-    common = ble + [str(ROOT / "targets/s3/wifi/crypto.c"), str(src / "tests/ble_p256_openssl.c")]
+    curve = [str(src / "crypto" / f) for f in ("ec.c", "bn.c", "bn_soft.c")]
+    common = ble + curve + [str(ROOT / "targets/s3/wifi/crypto.c")]
     for name in ("ble_bridge", "test_ble_host"):
-        cmd = [CC] + FLAGS + ["-o", str(out / name), str(src / f"tests/{name}.c")] + common + ["-lcrypto"]
+        cmd = [CC] + FLAGS + ["-o", str(out / name), str(src / f"tests/{name}.c")] + common
         subprocess.run(cmd, check=True, capture_output=True)
 
 
@@ -80,9 +83,10 @@ def main():
             src = tmp / f"m{i}"
             shutil.copytree(ROOT / "targets/s3/ble", src / "ble")
             (src / "tests").mkdir()
-            for f in ("ble_bridge.c", "test_ble_host.c", "ble_p256_openssl.c"):
+            for f in ("ble_bridge.c", "test_ble_host.c"):
                 shutil.copy(ROOT / "targets/s3/tests" / f, src / "tests" / f)
             (src / "wifi").symlink_to(ROOT / "targets/s3/wifi")
+            (src / "crypto").symlink_to(ROOT / "targets/s3/crypto")
             if name:
                 path = src / "ble" / name
                 text = path.read_text()
