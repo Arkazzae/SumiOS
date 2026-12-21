@@ -425,8 +425,19 @@ static bool radio_stream(void)
     number(&l, g.per_ms);
     os_playing_t view;
     bool mine = os_playing(&view) && view.live;
-    if (!stop_stream())
-        return fail("!svc-radio-stop\n");
+    /* Radio closes as app_host.c closes it: the player ends the app's
+     * stream, then the room takes the page back. Nothing is left on the
+     * page and the speaker falls silent. */
+    play_end_app();
+    if (!svc_room_recall())
+        return fail("!svc-radio-close\n");
+    for (start = now(); !stream_done();) {
+        listen();
+        if (now() - start > WAIT)
+            return fail("!svc-radio-stop\n");
+    }
+    if (svc_room_stats().leases || s3_play->state != OS_SILENT)
+        return fail("!svc-radio-left\n");
     st = svc_play_stats();
     number(&l, st.peak);
     put(&l, " ");

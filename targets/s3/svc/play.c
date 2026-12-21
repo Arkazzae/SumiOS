@@ -627,6 +627,12 @@ void svc_play_drop(void)
     s.kept = NULL;
 }
 
+void play_end_app(void)
+{
+    if (alive())
+        s3_play_stop();
+}
+
 svc_play_stats_t svc_play_stats(void)
 {
     svc_play_stats_t out = s.stats;

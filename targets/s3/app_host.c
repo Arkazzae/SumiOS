@@ -22,6 +22,7 @@
 #endif
 #endif
 #ifdef S3_SERVICES
+#include "svc/play.h"
 #include "svc/room.h"
 #include "system/services.h"
 #endif
@@ -204,6 +205,7 @@ void s3_app_close(void)
          * part of the page before the recall below. */
         connect_end_app();
         chat_end_app();
+        play_end_app();
 #endif
 #ifdef S3_BOOT_APPS
         s3_ir_close();

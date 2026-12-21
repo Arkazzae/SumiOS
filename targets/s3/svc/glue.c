@@ -2,7 +2,7 @@
  * free as leases on the page the open app lends to the room, and
  * decode_cover as the release has it. The job layer (jobs.c) supplies
  * interrupted() and network_ready(), accounts.c supplies profile_load()
- * and profile_store(), and the player supplies music_command(). */
+ * and profile_store(), and music.c supplies music_command(). */
 #include "glue.h"
 #include "room.h"
 #include "../../../components/system/src/album_jpeg.h"
@@ -128,15 +128,3 @@ __attribute__((weak)) int ssh_request(direct_t *d)
     return OS_FAILED_REQUEST;
 }
 
-/* Nami's play, pause and state go to the stream player (play.c), which
- * is not native yet. Until it links, the request fails and nothing plays. */
-__attribute__((weak)) int music_command(const char *action, const os_track_t *tracks, int count,
-                                        int first, direct_t *d)
-{
-    (void)action;
-    (void)tracks;
-    (void)count;
-    (void)first;
-    (void)d;
-    return OS_FAILED_REQUEST;
-}

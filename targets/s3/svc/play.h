@@ -9,6 +9,10 @@
 /* Hands the source to the player. Until then the player refuses
  * addresses, and an image that never calls this links no stream. */
 void svc_play_start(void);
+/* The open app is closing and its page goes back: a stream that plays
+ * from it stops now, as the room is about to recall its lease. A list of
+ * files on the card plays on. app_host.c calls this. */
+void play_end_app(void);
 
 /* Free bytes a station's ring leaves on the lent page when a smaller
  * ring would, for its album picture (album_fetch.c): the album task's

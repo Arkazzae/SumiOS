@@ -695,7 +695,7 @@ def main():
     mhz = int(per_ms) / 1000
     print(f"svc_qemu radio over ICY: {samples} samples in {span} guest ms match the reference decode "
           f"({digest}), title \"{says}\", {underruns} underruns, ring {ring} in a {block}-byte lease, "
-          f"stream fiber peak {stream_peak} of 10240 bytes")
+          f"stream fiber peak {stream_peak} of 10240 bytes; closing Radio ended the stream and freed its page")
     if shift:
         # Instructions per second of audio, and their share of a 240 MHz core at one a cycle.
         def per_second(k):

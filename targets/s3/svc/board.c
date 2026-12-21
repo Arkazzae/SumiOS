@@ -3,6 +3,7 @@
 #include "board.h"
 #include "net.h"
 #include "svc.h"
+#include "play.h"
 #include "system/services.h"
 #include "../civil.h"
 #include "../vault.h"
@@ -34,6 +35,8 @@ void svc_board_start(uint32_t now)
 {
     /* The last forecast from the store, readable before any request. */
     weather_start();
+    /* Addresses in a play list stream from the room (play.c). */
+    svc_play_start();
     uint8_t seed[32];
     if (!vault_random(seed, sizeof seed))
         return;

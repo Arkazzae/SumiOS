@@ -938,8 +938,14 @@ tags and garbage by the release's rules.
   wait at once.
 * The ring and the parser state are one lease on the page the open app
   lends. A recall when the app closes cancels the fiber, which gives
-  everything back within a step and reports no memory. Unlike the
-  release, a stream does not outlive its app.
+  everything back within a step and reports no memory. Before that,
+  `s3_app_close` calls `play_end_app()` beside `connect_end_app()` and
+  `chat_end_app()`, so the player stops the stream and Radio's
+  speaker falls silent instead of breaking. A list of files on the card
+  plays on. Unlike the release, a stream does not outlive its app.
+* The services board registers the stream source in
+  `svc_board_start` (`svc_play_start()`), so `os_play`, `os_play_album`
+  and Nami's `play_*` calls reach it as in the release.
 * `music_command` ([`music.c`](music.c)) is the release's, on the
   `play_*` calls of [`player.c`](player.c): Nami's paired browser plays
   a Subsonic album as the list of `"nami"`, with the compact ring. As in
@@ -964,7 +970,12 @@ What fits on the lent page, with the stream on the static task stack
 |---|---:|---:|---:|---|
 | Radio | 60,288 | 16 KiB | 18,768 | 41,520: the album task's stack (10,240), its request (2,032), the pixels (11,552) and a picture of up to 17,696 bytes |
 | Nami | 25,184 | 16 KiB | 18,768 | 6,416 |
-| Nami with a job on the static stack | 14,944 | 8 KiB | 10,576 | 4,368 |
+
+While Nami's track streams, no Nami job fits beside it: a job needs the
+borrowed stack (10,240) and the accounts block (4,896) on top of the
+6,416 left, so the Portal's play controls and Nami's own requests fail
+with `OS_FAILED_REQUEST` until the track stops. Nami's keys still pause
+and step its list, as those calls need no job.
 
 The release's 32 KiB ring (a 35,152-byte lease) fits above Radio, but
 then no picture does: a station takes the largest ring that leaves
@@ -998,7 +1009,10 @@ HTTPS server, with the signed Subsonic request checked, and a station
 over plain HTTP from the runner's ICY server on port 80: six seconds of
 the speaker's samples match the reference decode of the same stream on
 the host, and the title is parsed. The QEMU image lends a 48 KiB page,
-less than Radio's, so its station takes the 8 KiB ring. The stream fiber's
+less than Radio's, so its station takes the 8 KiB ring. Radio, open as
+the app that called `os_play`, then closes the way `s3_app_close` closes
+it (`play_end_app()` and the recall): the stream fiber leaves, no lease
+stays on the page and the player is silent. The stream fiber's
 peak is 2,432 bytes of its 10,240. With `S3_QEMU_ICOUNT=4`, guest time
 counts instructions: per second of 128 kbit/s audio the player
 (decoding and resampling) runs 8.4 M instructions, about 3.5 % of a
@@ -1015,7 +1029,7 @@ chip before fixing a size.
 | Service | Release task | Needs beyond the seam | Stack | What to change |
 |---|---|---|---:|---|
 | `direct.c` and `connect.c` | services, 14,336 | `xTaskCreatePinnedToCore`, `vTaskDelete`, `vTaskDelay`, critical sections, `esp_timer` deadline, `esp_random`, atomics, `wifi_*`, `radio_room`, calloc of 4,896 and 4,096 | 112 before a service, 3,360 for a Portal save | Shim `esp_timer_get_time` with fiber time. A static allocator for the job and profile buffers. |
-| `api.c` | services | calloc 1,404 plus up to 8 KiB, malloc 16,384 for covers, `play_*` through `music_command`, `album_jpeg` | 1,984 + 4,880 = 6,900; 6,272 in QEMU | Ported for Nami (see above). `music_command` waits for the player. Moving `url[1100]` out of `nami` saves 1 KiB. |
+| `api.c` | services | calloc 1,404 plus up to 8 KiB, malloc 16,384 for covers, `play_*` through `music_command`, `album_jpeg` | 1,984 + 4,880 = 6,900; 6,272 in QEMU | Ported for Nami (see above). `music_command` is [`music.c`](music.c) on the native player. Moving `url[1100]` out of `nami` saves 1 KiB. |
 | `feeds.c` | services | none | 1,568 + 4,880 = 6,450; 5,856 in QEMU | Ported (see above). `feed_t` (1,412) can leave the stack. |
 | `ftp.c` | services | `transfer_nonce`, card `file_*` on FAT, a second connection | 5,008 under `command`, 3,104 + 3,070 at the upgrade; 5,552 in QEMU | Ported (see [Mail and FTP](#mail-and-ftp)). The data connection is a lease. `buf[2048]` stays on the stack. |
 | `mail.c` | services | malloc 3,073 or 12,289, `strtol` | 4,864 + 2,910 = 7,780, recursion in `mime` to depth 5; 5,264 in QEMU | Ported (see [Mail and FTP](#mail-and-ftp)). The block is a lease and holds `meta` too. `inbox_t` stays on the stack. |
