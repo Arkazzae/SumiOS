@@ -161,8 +161,7 @@ static void motion(void *context, uint32_t now)
         d->motion = MOTION_READING;
         d->tilt = tilt_from_chip(chip);
 #ifdef S3_CARD
-        if (d->view == KEYBOARD)
-            s3_hid_motion(now, &bus);
+        s3_hid_motion(now, &bus); /* Nothing until an app asks for turns. */
 #endif
         if (first || d->view == SYSTEM)
             redraw(s, now);
@@ -172,6 +171,33 @@ static void motion(void *context, uint32_t now)
      * chunk yields to other tasks before continuing. */
     unsigned delay = result ? (cycles() - s->clock.boundary) / PER_MS + 1 + result : 0;
     s3_arm(&s->tasks[SENSOR], now, delay, 0);
+}
+#endif
+
+#if defined(S3_COLD_BOOT) && defined(S3_BOOT_APPS)
+static session_t *session;
+
+/* The whole start of the sensor at once, about a quarter of a second. */
+static const os_tilt_t *tilt_now(void)
+{
+    session_t *s = session;
+    desktop_t *d = s->desktop;
+    int16_t chip[3];
+    int wait = 5; /* The longest the step before may still need. */
+    while (d->motion <= MOTION_LOADING) {
+        for (unsigned from = cycles(); cycles() - from < wait * PER_MS;) {}
+        wait = bmi270_step(&s->sensor, &bus, chip);
+        if (wait == BMI270_ERROR) {
+            bmi270_stop(&s->sensor, &bus);
+            d->motion = MOTION_FAILED;
+            send("@motion-offline\n");
+        } else if (wait == BMI270_READY) {
+            d->motion = MOTION_READING;
+            d->tilt = tilt_from_chip(chip);
+            s3_arm(&s->tasks[SENSOR], s->clock.ms, 25, 0);
+        }
+    }
+    return d->motion == MOTION_READING ? &d->tilt : NULL;
 }
 #endif
 
@@ -238,7 +264,7 @@ static void light(void *context, uint32_t now)
         facts.held = s->desktop->now + 1000000;
 #endif
 #ifdef S3_BOOT_APPS
-    facts.game = s->desktop->view == SNAKE || s->desktop->view == FISHING;
+    facts.game = s3_app_game();
 #endif
     int64_t next;
     awake_state_t state = awake_at(&s->awake, s->desktop->now, &facts, &next);
@@ -402,8 +428,6 @@ static void card(void *context, uint32_t now)
         d->view = HOME;
         d->selection = s3_app_view(d->package);
         if (s3_launch(d)) {
-            if (d->motion == MOTION_LOADING)
-                s3_arm(&s->tasks[SENSOR], now, 0, 0);
             send("@card-open\n");
         } else {
             d->card = CARD_STORAGE;
@@ -509,7 +533,7 @@ static void input(void *context, uint32_t now)
     if (before != d->motion) {
         if (d->motion == MOTION_LOADING)
             s3_arm(&s->tasks[SENSOR], now, 0, 0);
-        else {
+        else if (d->motion <= MOTION_IDLE) {
             s3_cancel(&s->tasks[SENSOR]);
             bmi270_stop(&s->sensor, &bus);
         }
@@ -547,7 +571,14 @@ static void paint(void *context, uint32_t now)
         return;
     }
 #endif
+#ifdef S3_COLD_BOOT
+    enum motion_view before = s->desktop->motion;
+#endif
     render(s->desktop, s->offset);
+#ifdef S3_COLD_BOOT
+    if (before != s->desktop->motion)
+        s3_arm(&s->tasks[SENSOR], now, 0, 0);
+#endif
     if (!guarded() || !s3_panel_draw(pixels)) {
         s->failed = true;
         return;
@@ -575,7 +606,7 @@ static void derive(void *context, uint32_t now)
 {
     session_t *s = context;
     s3_vault_step();
-    if (!s3_vault_pending() && s->desktop->view == PASSWORDS)
+    if (!s3_vault_pending() && *s3_app_id())
         redraw(s, now);
 }
 #endif
@@ -625,6 +656,10 @@ static void interact(desktop_t *d)
 #ifdef S3_COLD_BOOT
     s.tasks[SENSOR].run = motion;
     d->motion = MOTION_IDLE;
+#ifdef S3_BOOT_APPS
+    session = &s;
+    s3_tilt_now = tilt_now;
+#endif
 #endif
     while (!s.failed && guarded()) {
         uint32_t previous = s.clock.ms;
@@ -688,6 +723,10 @@ static void interact(desktop_t *d)
 #endif
         }
     }
+#if defined(S3_COLD_BOOT) && defined(S3_BOOT_APPS)
+    s3_tilt_now = NULL;
+    session = NULL;
+#endif
 }
 
 void probe(unsigned entry)

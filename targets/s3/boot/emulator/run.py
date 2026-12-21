@@ -428,7 +428,7 @@ def main():
         boot(qemu, directory, "disk.raw", sequence)
     if apps is not None:
         boot(qemu, directory, "hid.raw",
-             [*startup, "@motion-offline", "@hid-local", "@hid-online", "@hid-key",
+             [*startup, "@hid-local", "@hid-online", "@hid-key", "@motion-offline",
               "@hid-mouse", "@hid-ok", "@hid-news"])
         boot(qemu, directory, "portal.raw",
              [*startup, "@portal-link", "@portal-paired", "@portal-ok"])

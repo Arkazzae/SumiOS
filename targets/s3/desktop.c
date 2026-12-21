@@ -482,6 +482,13 @@ static bool running(unsigned view)
     return application(view) != S3_APP_COUNT;
 }
 
+/* The sensor wakes when the open app first asks for it. */
+static void sense(desktop_t *d)
+{
+    if (s3_app_tilted() && d->motion <= MOTION_IDLE)
+        d->motion = MOTION_LOADING;
+}
+
 void render(desktop_t *d, int offset)
 {
     bool app = running(d->view);
@@ -506,6 +513,7 @@ void render(desktop_t *d, int offset)
     if (app) {
         d->next_draw = s3_app_draw(&screen, d->now,
                                    d->motion == MOTION_READING ? &d->tilt : NULL);
+        sense(d);
         return;
     }
     if (d->view == HOME) {
@@ -631,9 +639,6 @@ bool s3_launch(desktop_t *d)
             return false;
         gfx_surface_init(&screen, pixels, GFX_W, BUFFER_ROWS, GFX_RGB565);
         gfx_clear(&screen, 0);
-        if (index == S3_APP_LEVEL || index == S3_APP_FISHING || index == S3_APP_PAINT ||
-            index == S3_APP_KEYBOARD)
-            d->motion = MOTION_LOADING;
     }
     d->view = d->selection;
     return true;
@@ -674,8 +679,12 @@ bool dispatch_event(desktop_t *d, const os_key_t *event)
 #endif
     bool app = running(d->view);
     const os_tilt_t *sample = d->motion == MOTION_READING ? &d->tilt : NULL;
-    if (app && key != GO_HOME && s3_app_event(event, d->now, sample))
-        return true;
+    if (app && key != GO_HOME) {
+        bool handled = s3_app_event(event, d->now, sample);
+        sense(d);
+        if (handled)
+            return true;
+    }
     if (event->kind == OS_RELEASE ||
         (event->kind == OS_REPEAT && (key == S3_KEY_ENTER || key == S3_KEY_ESC)))
         return false;

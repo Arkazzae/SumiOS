@@ -61,7 +61,8 @@ static const char *namespace;
 #endif
 static const os_app_t *active;
 static const os_tilt_t *reading;
-static bool typing;
+static bool typing, tilted, keyed;
+const os_tilt_t *(*s3_tilt_now)(void);
 
 /* With the service layer, the page above the open app's memory is lent
  * to the service room (svc/room.h). Anything that takes more of the
@@ -92,6 +93,13 @@ const char *s3_app_id(void)
 {
     return active ? (namespace ? namespace : "qr") : "";
 }
+
+#ifndef HOST
+bool s3_app_game(void)
+{
+    return active && os_package_group((const os_package_t *)OS_APP_DATA) == OS_GROUP_GAMES;
+}
+#endif
 #endif
 
 #ifdef S3_SERVICES
@@ -138,10 +146,19 @@ void os_forget(const char *name)
 
 bool os_tilt(os_tilt_t *out)
 {
-    if (!reading || !out)
+    if (!active || !out)
         return false;
-    *out = *reading;
-    return true;
+    tilted = true;
+    if (!reading && keyed && s3_tilt_now)
+        reading = s3_tilt_now();
+    if (reading)
+        *out = *reading;
+    return reading;
+}
+
+bool s3_app_tilted(void)
+{
+    return tilted;
 }
 
 #ifndef S3_BOOT_APPS
@@ -301,13 +318,15 @@ void s3_app_close(void)
     namespace = NULL;
 #endif
     active = NULL;
-    typing = false;
+    typing = tilted = false;
 }
 
 bool s3_app_event(const os_key_t *key, int64_t now, const os_tilt_t *sample)
 {
     reading = sample;
+    keyed = true;
     bool handled = active && active->key(page.bytes, key, now);
+    keyed = false;
     reading = NULL;
     return handled;
 }

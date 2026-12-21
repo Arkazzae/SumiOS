@@ -162,9 +162,10 @@ bool exercise(desktop_t *d, unsigned step)
         return dispatch(d, S3_KEY_RIGHT) && dispatch(d, S3_KEY_RIGHT) &&
                dispatch(d, S3_KEY_RIGHT) && d->selection == LEVEL;
     case 13:
-        return dispatch(d, S3_KEY_ENTER) && d->view == LEVEL && d->motion == MOTION_LOADING;
+        return dispatch(d, S3_KEY_ENTER) && d->view == LEVEL;
     case 14:
-        if (d->next_draw != d->now + 1000000)
+        /* Its first frame asked for the sensor. */
+        if (d->next_draw != d->now + 1000000 || d->motion != MOTION_LOADING)
             return false;
         d->now = d->next_draw;
         d->motion = MOTION_READING;
@@ -295,7 +296,7 @@ bool exercise(desktop_t *d, unsigned step)
         return s3_notice_tick(d->now) && !s3_notice_tick(d->now);
     case 42:
         if (!dispatch(d, ' ') || s3_notice()->expired || !dispatch(d, S3_KEY_RIGHT) ||
-            !dispatch(d, S3_KEY_ENTER) || d->view != FISHING || d->motion != MOTION_LOADING)
+            !dispatch(d, S3_KEY_ENTER) || d->view != FISHING)
             return false;
         d->motion = MOTION_FAILED; /* A keyboard-only cast. */
         return true;
