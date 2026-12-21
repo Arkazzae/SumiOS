@@ -2,6 +2,7 @@
  * empty additional data and 128-bit tags. Authenticate before opening. */
 #include "vault.h"
 #include "app.h"
+#include "crypto/ghash.h"
 #include "sumios/vault.h"
 #include <string.h>
 
@@ -23,48 +24,21 @@ typedef struct {
     uint8_t counter[16], mask[16], stream[16];
 } gcm_t;
 
-static void absorb(gcm_t *g, const uint8_t block[16])
-{
-    /* Algorithm 1. Scan all 128 bits in fixed order with no secret-indexed tables. */
-    uint32_t a = g->h[0], b = g->h[1], c = g->h[2], d = g->h[3];
-    for (unsigned i = 0; i < 4; ++i)
-        g->y[i] ^= word(block + 4 * i);
-    uint32_t x[4] = {0};
-    for (unsigned i = 0; i < 4; ++i) {
-        uint32_t bits = g->y[i];
-        for (unsigned j = 0; j < 32; ++j) {
-            uint32_t mask = 0u - (bits >> 31);
-            x[0] ^= mask & a;
-            x[1] ^= mask & b;
-            x[2] ^= mask & c;
-            x[3] ^= mask & d;
-            uint32_t reduce = (0u - (d & 1u)) & 0xe1000000u;
-            d = d >> 1 | c << 31;
-            c = c >> 1 | b << 31;
-            b = b >> 1 | a << 31;
-            a = (a >> 1) ^ reduce;
-            bits <<= 1;
-        }
-    }
-    memcpy(g->y, x, sizeof x);
-    vault_wipe(x, sizeof x);
-}
-
 static void authenticate(gcm_t *g, const uint8_t *cipher, size_t size)
 {
     uint8_t end[16] = {0};
     big(end + 12, size * 8);
     while (size >= 16) {
-        absorb(g, cipher);
+        s3_ghash(g->y, g->h, cipher);
         cipher += 16;
         size -= 16;
     }
     if (size) {
         uint8_t tail[16] = {0};
         memcpy(tail, cipher, size);
-        absorb(g, tail);
+        s3_ghash(g->y, g->h, tail);
     }
-    absorb(g, end);
+    s3_ghash(g->y, g->h, end);
     for (unsigned i = 0; i < 4; ++i)
         big(g->mask + 4 * i, word(g->mask + 4 * i) ^ g->y[i]);
 }

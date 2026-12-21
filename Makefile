@@ -52,11 +52,12 @@ TESTS   += $(BUILD)/test_s3_wifi_station $(BUILD)/test_s3_wifi_mac
 TESTS   += $(patsubst targets/s3/tests/test_ip_%.c,$(BUILD)/test_s3_ip_%,$(wildcard targets/s3/tests/test_ip_*.c))
 TESTS   += $(BUILD)/test_s3_ble_crypto
 TESTS   += $(BUILD)/test_s3_ble_host
+TESTS   += $(BUILD)/test_s3_tls_ec
 HEADERS := $(wildcard components/*/include/*/*.h components/*/src/*.h tests/*.h tools/*/*.h \
            sdk/*.h sdk/include/*.h sdk/include/*/*.h)
 
-.PHONY: test clean test-s3-host test-s3-ota test-s3-interop test-s3-wifi test-s3-ble test-s3-ble-mutants s3-ble test-s3-isolated
-test: $(TESTS) test-s3-host test-s3-interop test-s3-wifi test-s3-ble
+.PHONY: test clean test-s3-host test-s3-ota test-s3-interop test-s3-wifi test-s3-ble test-s3-ble-mutants s3-ble test-s3-isolated test-s3-vectors
+test: $(TESTS) test-s3-host test-s3-interop test-s3-wifi test-s3-ble test-s3-vectors
 	@fail=0; for t in $(TESTS); do \
 	  if $$t; then echo "ok    $$(basename $$t)"; else echo "FAIL  $$(basename $$t)"; fail=1; fi; \
 	done; exit $$fail
@@ -141,6 +142,21 @@ S3_NCM := targets/s3/usb/ncm.c targets/s3/usb/otg.c targets/s3/tests/usb_model.c
 $(BUILD)/test_s3_ncm: targets/s3/tests/test_ncm.c $(S3_NCM) tests/test.h
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) $(SAN) -o $@ $(filter %.c,$^)
+
+# Shared SHA-384/512, AES-GCM, P-256 and P-384, checked against OpenSSL
+# and the vendored NIST CAVP and Wycheproof files.
+S3_CRYPTO := $(addprefix targets/s3/crypto/,aes_soft.c bn.c bn_soft.c ec.c gcm.c ghash.c sha512.c sha512_soft.c)
+S3_CRYPTO_HEADERS := $(wildcard targets/s3/crypto/*.h)
+$(BUILD)/test_s3_tls_ec: targets/s3/tests/test_tls_ec.c $(S3_CRYPTO) $(S3_CRYPTO_HEADERS) tests/test.h
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) $(SAN) $(OPENSSL_FLAGS) -o $@ $(filter %.c,$^) -lcrypto
+
+$(BUILD)/test_s3_tls_vectors: targets/s3/tests/test_tls_vectors.c $(S3_CRYPTO) $(S3_CRYPTO_HEADERS) tests/test.h
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) $(SAN) -o $@ $(filter %.c,$^)
+
+test-s3-vectors: $(BUILD)/test_s3_tls_vectors targets/s3/tests/tls_vectors.py
+	$(PYTHON) -BS targets/s3/tests/tls_vectors.py | $(BUILD)/test_s3_tls_vectors
 
 # The TLS client, checked against OpenSSL keys, certificates and a local
 # openssl s_server. Nothing leaves 127.0.0.1.
@@ -282,6 +298,7 @@ $(BUILD)/test_s3_hid: targets/s3/tests/test_hid.c targets/s3/tests/usb_model.c t
 
 $(BUILD)/test_s3_vault: targets/s3/tests/test_vault.c targets/s3/tests/vault_engine.c \
                         targets/s3/tests/vault_random.c targets/s3/vault.c targets/s3/vault_gcm.c \
+                        targets/s3/crypto/ghash.c targets/s3/crypto/ghash.h \
                         targets/s3/boot/loader/sha256.c targets/s3/boot/loader/sha256.h \
                         targets/s3/vault.h targets/s3/app.h sdk/include/sumios/vault.h tests/test.h
 	@mkdir -p $(@D)

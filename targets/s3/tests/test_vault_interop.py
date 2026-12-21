@@ -22,7 +22,7 @@ def build(directory, compiler, openssl, native):
         caller = directory / "caller.c"
         caller.write_text('const char *s3_app_id(void) { return "passwords"; }\n')
         args = ["-DS3_BOOT_APPS", "-Icomponents/gfx/include", caller,
-                TARGET / "vault.c", TARGET / "vault_gcm.c", TARGET / "tests/vault_random.c",
+                TARGET / "vault.c", TARGET / "vault_gcm.c", TARGET / "crypto/ghash.c", TARGET / "tests/vault_random.c",
                 TARGET / "tests/vault_engine.c", TARGET / "boot/loader/sha256.c"]
     else:
         paths = [f"-I{openssl}/include", f"-L{openssl}/lib"] if openssl else []

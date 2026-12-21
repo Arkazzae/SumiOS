@@ -8,7 +8,7 @@ SECTIONS {
         *-otg.c.o(.literal .literal.* .text .text.*)
         *-turn.c.o(.literal .literal.* .text .text.*)
         *(.text.hid_* .text.s3_hid_* .text.otg_* .text.usb_model_*)
-        *(.text.vault_* .text.s3_vault_*)
+        *(.text.vault_* .text.s3_vault_* .text.s3_ghash)
         *(.text.s3_home_* .text.shell_* .text.s3_voice_* .text.s3_temp_* .text.s3_play_* .text.s3_stream_*)
         *(.text.s3_transfer_* .text.transfer_*)
         *(.text.ota_* .text.card_*)
