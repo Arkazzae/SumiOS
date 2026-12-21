@@ -116,6 +116,7 @@ if [ "$#" -eq 1 ]; then
     board_objects=
     board_boot "$dir/portal" --apps --virtual-files --virtual-usb boot/input.c boot/portal_session.c \
         -DS3_I2S_TEST -DS3_ADC_TEST -Wl,--wrap=vault_random
+    board_boot "$dir/recovery" --apps boot/input.c boot/recovery_session.c -DS3_I2S_TEST -DS3_ADC_TEST
     board_objects="$out/services/objects"
     board_boot "$dir/session" --apps $session -Wl,--wrap=s3_bus_read
     board_objects=

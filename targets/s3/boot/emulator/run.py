@@ -133,6 +133,9 @@ def check_uart(process, expected):
                 elif line.startswith("F") and "@first" in markers:
                     # Cardputer runtime includes variable cycle counts after the CRC.
                     markers.append(line.split()[0])
+            # A bare F stands for a frame that no host picture covers.
+            markers = [e if e == "F" and m[0] == "F" else m
+                       for m, e in zip(markers, [*expected, *markers[len(expected):]])]
             if markers != expected[:len(markers)]:
                 raise RuntimeError(f"Expected {expected}, received {markers}")
             if len(markers) > progress:
@@ -381,6 +384,31 @@ def card_apps(qemu, directory):
         raise RuntimeError("Card apps wrote nothing to the library")
 
 
+def recovery(qemu, directory, startup):
+    """A fault, a hang and the factory reset, each followed by a real restart."""
+    source = directory / "recovery.raw"
+    with tempfile.TemporaryDirectory(prefix="sumi-recovery-") as work:
+        disk = Path(work) / source.name
+        shutil.copyfile(source, disk)
+        before = disk.read_bytes()
+        begin = ["F" if line[0] == "F" else line for line in startup]
+        crashed = list(begin)
+        crashed.insert(begin.index("@store-ready") + 1, "@crash")
+        trace = boot(qemu, disk.parent, disk.name,
+                     [*startup, "@recovery-fault", "S3:loader", *crashed, "@recovery-record",
+                      "@recovery-hang", "S3:loader", *crashed, "@recovery-erase",
+                      "S3:loader", *begin, "@recovery-ok"], persist=True)
+        reports = re.findall(rb"^qr [0-9.]+\r?\n(fault|hang) 0  task 2  \d+ s\r?\n"
+                             rb"pc 4[0-3][0-9a-f]{6} from [0-9a-f]{8}\r?$", trace, re.M)
+        if reports != [b"fault", b"hang"]:
+            raise RuntimeError(f"Unexpected crash reports: {reports}")
+        after = disk.read_bytes()
+        if before[:0x10000] != after[:0x10000] or before[0x20000:] != after[0x20000:]:
+            raise RuntimeError("The factory reset wrote outside the settings volume")
+        if b"secret" in after[0x10000:0x20000] or b"token" in after[0x10000:0x20000]:
+            raise RuntimeError("The factory reset left values in flash")
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("directory", type=Path)
@@ -466,6 +494,7 @@ def main():
         boot(qemu, directory, "vault.raw",
              [*startup, "@vault-working", "@vault-empty", "@vault-saved", "@vault-working",
               "@vault-open", "@vault-ok"])
+        recovery(qemu, directory, startup)
         boot(qemu, directory, "voice.raw",
              [*startup, "@voice-saved", "@voice-paused", "@voice-end", "@voice-offline", "@voice-ok",
               "@player-app", "@player-background", "@player-end"])

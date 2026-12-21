@@ -127,7 +127,7 @@ def fixtures(directory, apps=False):
         if data != release or len(data) != LAYOUT["apps"].size:
             raise ValueError("The board's app partition is not the release's")
         card_apps_fixture(directory)
-        for source in ("voice", "vault", "hid", "portal"):
+        for source in ("voice", "vault", "hid", "portal", "recovery"):
             loader, images = programs(OUT / "with-apps" / source)
             images["apps"] = data
             (directory / f"{source}.raw").write_bytes(compose(LAYOUT, loader, images))
