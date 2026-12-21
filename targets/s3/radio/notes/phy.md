@@ -403,9 +403,10 @@ Notes:
 
 - The TX-side steps run `start_tx_tone_step` / `stop_tx_tone` (FE
   `0x60006000`, `0x60006040`–`0x60006050`, `0x600061E4`) with the pbus in
-  debug mode [static]. Whether the PA is on and whether any energy leaves
-  the antenna during these steps is not known. Treat full calibration
-  as possibly emitting.
+  debug mode [static]. The RF stage and PA lines are on in the steps that
+  use a tone, at one and the same PA code [measured: pbus log of
+  `20261221-154324-snap`]. How much leaves the antenna was not measured.
+  Treat full calibration as emitting.
 - `bt_tx_gain_init` runs BT TX DC, TX IQ and power control in the same
   pass, even for a Wi-Fi-only build [static].
 
@@ -575,7 +576,7 @@ firmware.
 
 Size on the S3 (`-Os`): `phy.o` 3153 bytes, `rxcal.o` 2400, `ladder.o` 194,
 `analog.o` 519, `measured.o` 1512, mostly tables. `txpower.o` is empty, or
-2448 with its switch on. No BSS: all state is in the
+2618 with its switch on. No BSS: all state is in the
 caller's `phy_t`.
 
 ### Order of steps
@@ -1290,7 +1291,9 @@ Three things are missing. None can be had from paper.
 
 1. **An upper bound of the output power.** The gain steps are known only as
    nominal, relative values. The datasheet's 21 dBm at 1 Mbit/s is a typical
-   figure for the calibrated output without an antenna, not a limit. So no
+   figure for the calibrated output without an antenna, not a limit
+   [external: [ESP32-S3 datasheet](https://www.espressif.com/sites/default/files/documentation/esp32-s3_datasheet_en.pdf),
+   "Wi-Fi RF transmitter characteristics"]. So no
    source bounds the radiated power below 8 dBm, or even below 20 dBm.
 2. **The sequencer programs.** The words that switch the transmitter and PA
    are constants in libphy. This repository does not hold them, and our PHY
@@ -1306,30 +1309,35 @@ lines: TX on, PA on, PA off, TX off. The CPU sets no line.
 | Part | Where | Evidence |
 | --- | --- | --- |
 | Program memory | FE `0x0CC` data; `0x0C8` address in 15:8, bit 17 writes, low nibble `0xF` | [static: `set_pbus_mem`] |
-| Program ranges | FE `0x0E0`–`0x0F4`, first and last word, one byte each. TX on and off in `0x0E4`, PA on and off in `0x0E8` | [static, measured: equal in all runs] |
-| Program word | bits 8:0 mask, 17:9 value, 19:18 register, 22:20 block | [static] |
-| Load word | bits 23:20 all ones: bits 19:16 pick a field of the gain entry, 3 is the PA code | [static] |
-| Transmit lines | block 4 reg 1 RF stage, reg 2 zero for Wi-Fi, block 5 reg 1 PA code | [static: `rom_pbus_xpd_tx_on`], [measured: pbus log] |
+| Program ranges | FE `0x0E0`–`0x0F4`, first and last word, one byte each. TX on and off in `0x0E4`, PA on and off in `0x0E8` | [static: `set_pbus_mem`], [measured: `20261221-154324-snap`] |
+| Program word | bits 8:0 mask, 17:9 value, 19:18 register, 22:20 block | [static: words of `set_pbus_mem` against the commands of `rom_pbus_xpd_tx_on`] |
+| Load word | bits 23:20 all ones: bits 19:16 pick a field of the gain entry, 3 is the PA code | [hypothesis] from the place of these words in the programs of `set_pbus_mem` |
+| Transmit lines | block 4 reg 1 RF stage, reg 2 zero for Wi-Fi, block 5 reg 1 PA code | [static: `rom_pbus_xpd_tx_on`], [measured: pbus log of `20261221-154324-snap`] |
 | Line readback | FE `0x120` 8:0; FE `0x124` 8:0 block 5, 17:9 block 4 reg 2 | [static: `rom_pbus_rd_addr`] |
 
 libphy writes the program memory with plain stores, so the call log does
 not show it, and no way to read it back was found. The ranges after reset
 differ from the ones libphy sets. The program for receiving does run on our
 PHY: FE `0x118` reads the same as with libphy, also after a power cycle
-[measured].
+[measured: `20261221-222252-c-powercycle`].
 
 ### Gain
 
 - **Gain memory.** Transmit entries follow the receive ladder. FE `0x000`
   bits 25:18 hold the first index, `0xA0` after reset. Wi-Fi has 14, one
-  per class of rates; Bluetooth has 16 from `0xB0` [static, measured].
+  per class of rates; Bluetooth has 16 from `0xB0` [static:
+  `phy_tx_gain.o`], [measured: base in `20261221-154324-snap`].
 - **Entry.** Low word: 31:21 IQ correction, 20:12 and 11:3 DC 1 for I and
   Q, 2:0 upper bits of DC 2 I. High word: 31:26 the rest of it, 25:17 DC 2
-  Q, 16:10 PA code, 8:0 baseband gain [static]; one logged entry
-  decodes to plausible values [measured].
+  Q, 16:10 PA code, 8:0 baseband gain [static: the packing in
+  `phy_tx_gain.o` before [write_gain_mem]]; a logged entry decodes to
+  plausible values [measured: `20261221-014525-full`].
 - **Digital gain.** FE `0x014`–`0x020` for Bluetooth, `0x024`–`0x030` for
-  Wi-Fi: one signed byte per entry, quarter dB, 0 after reset [static].
-- **Rate to entry.** Tables in FE `0x180`–`0x1BC`, fixed [static].
+  Wi-Fi: one signed byte per entry, quarter dB [static: `rom_bt_tx_dig_gain`,
+  `ram_wifi_tx_dig_gain_reg`], 0 after reset [measured:
+  `20261221-154324-snap`].
+- **Rate to entry.** Tables in FE `0x180`–`0x1BC` [hypothesis], equal in all
+  runs named in this section [measured].
 
 An acknowledgement goes out at a rate the hardware picks. So `txpower.c`
 gives all 32 entries the same gain, and evidence must hold for all rates.
@@ -1346,7 +1354,7 @@ without hooks [measured: `20261221-014046-nohooks` against
 | --- | --- | --- |
 | Sequencer programs, gain entries | unknown lines and unknown power | required |
 | TX DC | carrier leak. Despreading 11 chips suppresses it by 20.8 dB; OFDM has no data on that carrier | not needed; leak must be measured |
-| TX IQ | image near −30 dBc for a correction of the size libphy finds [hypothesis: scale of the code] | not needed: 6 Mbit/s allows an error of −5 dB |
+| TX IQ | image near −30 dBc for a correction of the size libphy finds [hypothesis: scale of the code] | not needed: 6 Mbit/s allows an error of −5 dB [external: [IEEE 802.11](https://standards.ieee.org/ieee/802.11/7028/), OFDM PHY, relative constellation error] |
 | PA capacitors | less power, a few dB [hypothesis] | not needed, but evidence is valid only for the setting it was measured with |
 | Filter trims | wider or narrower spectrum | done by the receive calibration, which sets the same RC trims |
 | Detector, power control | power not known absolutely | needed as evidence, or a second receiver instead |
@@ -1386,12 +1394,16 @@ unless all of this holds:
 - The evidence comes from the on-chip detector (margin 6 dB or more) or
   from a second receiver in a known geometry (15 dB or more). The margins
   are our choice.
-- PA code and digital gain are those of the measurement. The channel is one
-  it covers, and the last temperature reading is within 15 °C.
+- PA code, digital gain, sequencer words and PA capacitors are those of the
+  measurement. `phy_tx_setting()` gives a sum over the last two. The channel
+  is one it covers, and the last temperature reading is within 15 °C.
+- The PA code is the one the build names with `PHY_TX_PA`, 0 by default. A
+  higher code thus takes a new build and new evidence.
 - The bound is at most 8 dBm.
 
 The rate matters only in that an unknown code is refused. A restart, a stop,
-a retune with `phy_tune()` or a second set-up ends the vouching. The MAC
+a retune with `phy_tune()` or a second set-up ends the vouching. It does
+not hold the transmitter off by itself: use `phy_tx_tune()`. The MAC
 calls its hook with its own context, so a firmware needs a small function
 that passes the `phy_tx_t`. Its value for "unknown" must equal
 `PHY_TX_NO_POWER`; add a static assertion where the two meet.
@@ -1400,7 +1412,8 @@ that passes the `phy_tx_t`. Its value for "unknown" must equal
 
 `phy_tx_cal_t` takes the sequencer words and the two PA capacitor
 registers (`blk 0x6B` regs 1 and 2). A product build passes NULL and the
-set-up refuses. The capacitor values were equal in all 13 full runs, but a
+set-up refuses. The capacitor values were equal in all 13 full reference
+runs from `20261221-013512-full` to `20261221-154328-snap` [measured], but a
 search found them, so they are unsettled. `phy_tx_open()` checks what the
 words do: only the PA-on program may raise a transmit line, the PA code
 comes from the gain entry alone, and the off programs end at zero.
@@ -1412,7 +1425,7 @@ outside the listed registers, on a pbus command other than "transmit line
 to zero", and on any change of the path while the transmitter is not held.
 It hangs every handshake from each poll on. `phy_quiet.py` checks that a
 build without the switch holds none of it. `phy_tx_mutants.py` breaks the
-code in 41 ways and expects a failure each time.
+code in 45 ways and expects a failure each time.
 
 ## Open questions
 
@@ -1430,8 +1443,8 @@ Ranked by how much they block RX bring-up.
 5. Whether FE2 (`0x60005000`) has any role in RX, and what the blocks at
    `0x6001C400` and `0x6001C800` are.
 6. What PARTIAL calibration skips compared with FULL.
-7. Whether calibration tones reach the antenna (regulatory exposure of
-   our own calibration later).
+7. How strongly calibration tones reach the antenna. The PA lines are on
+   during them.
 8. The purpose of command bit 26 in the regi2c command word.
 9. The cal blob layout beyond the restored 236-byte region.
 10. What `0x60035000` is, and why the noise floor and spur code read it.
