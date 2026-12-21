@@ -1,5 +1,5 @@
 /* The transmit set-up of the PHY against a register model. It is built
- * with PHY_TRANSMIT=1; phy_quiet.py checks the build without it.
+ * with PHY_TRANSMIT=1 and PHY_TX_PA=9; phy_quiet.py checks the build without it.
  *
  * The model fails on a write outside the listed registers, on any command
  * to a pbus line other than "transmit block to zero", and on any access to
@@ -28,7 +28,7 @@ static struct {
     bool stuck;              /* the lines ignore commands */
     bool tuning;             /* phy_tune runs: its own registers are allowed */
     bool cap_lost;           /* writes to the tuning registers do not land */
-    unsigned forbidden, loose, commands, polls, hang_from;
+    unsigned reads, forbidden, loose, commands, polls, hang_from;
 } m;
 
 static uint32_t *slot(uint32_t a)
@@ -87,6 +87,7 @@ static uint32_t reg_read(void *context, uint32_t a)
 {
     (void)context;
     uint32_t v = *slot(a);
+    m.reads++;
     if (cut() && a >= FE && a < FE + 0x1000)
         m.forbidden++;
     if (a == ANALOG_HOST0 || a == ANALOG_HOST1)
@@ -187,7 +188,7 @@ static const phy_tx_cal_t CAL = {
     .cap = {0x2a, 0x35},
 };
 static const phy_tx_gain_t GAIN = {.pa = 0x09, .digital = -6};
-static const phy_tx_evidence_t EVIDENCE = {
+static phy_tx_evidence_t EVIDENCE = { /* main() adds the setting */
     .basis = PHY_TX_BY_RECEIVER, .gain = {.pa = 0x09, .digital = -6},
     .channels = 1u << 6 | 1u << 11, .measured = -50, .margin = 60, .temperature_x10 = 300,
 };
@@ -271,6 +272,8 @@ static void test_inputs(void)
 {
     refuse_cal(NULL, GAIN, __LINE__);
     refuse_cal(&CAL, (phy_tx_gain_t){.pa = 0x80}, __LINE__);
+    refuse_cal(&CAL, (phy_tx_gain_t){.pa = 0}, __LINE__);
+    refuse_cal(&CAL, (phy_tx_gain_t){.pa = 10}, __LINE__);
     refuse_cal(&CAL, (phy_tx_gain_t){.pa = 9, .digital = 1}, __LINE__);
     phy_tx_cal_t c;
 #define BAD(change) do { c = CAL; change; refuse_cal(&c, GAIN, __LINE__); } while (0)
@@ -347,6 +350,18 @@ static void test_evidence(void)
     WEAK(e.measured = PHY_TX_CEILING - 60 + 1);
     WEAK(e.measured = PHY_TX_FLOOR - 1);
 
+    /* Measured with another tuning or another program. */
+    phy_tx_cal_t c;
+#define OTHER(change) do { c = CAL; change; e = EVIDENCE; e.setting = phy_tx_setting(&c); \
+                           refuse_evidence(&e, __LINE__); } while (0)
+    OTHER(c.cap[0]++);
+    OTHER(c.cap[1]++);
+    OTHER(c.on[1] = SET(1, 1, 0x34));
+    OTHER(c.on_count--);
+    OTHER(c.off[0] ^= 1u << 9);
+    OTHER(c.pa_on[0] = SET(4, 1, 0x14));
+    OTHER(c.pa_off[0] ^= 1u << 9);
+
     e = EVIDENCE;
     e.measured = PHY_TX_CEILING - 60;
     CHECK_EQ(open_with(&e), PHY_OK);
@@ -369,7 +384,7 @@ static void test_hook(void)
     released();
     CHECK_EQ(m.forbidden, 0);
     CHECK_EQ(m.loose, 0);
-    unsigned used = m.used;
+    unsigned reads = m.reads;
     CHECK_EQ(phy_tx_power(&tx, 6, 0x0), 10); /* -50 + 60 */
     CHECK_EQ(phy_tx_power(&tx, 6, 0xb), 10);
     for (unsigned rate = 0; rate < 20; rate++)
@@ -377,7 +392,7 @@ static void test_hook(void)
     for (unsigned channel = 0; channel < 40; channel++)
         CHECK_EQ(phy_tx_power(&tx, channel, 0) == 10, channel == 6);
     CHECK_EQ(phy_tx_power(NULL, 6, 0), PHY_TX_NO_POWER);
-    CHECK_EQ(m.used, used);
+    CHECK_EQ(m.reads, reads);
 
     /* It goes stale by itself. */
     phy.temperature_x10 = 300 + PHY_TX_DRIFT + 1;
@@ -386,6 +401,10 @@ static void test_hook(void)
     phy.channel = 11; /* retuned behind its back */
     CHECK_EQ(phy_tx_power(&tx, 11, 0), PHY_TX_NO_POWER);
     CHECK_EQ(phy_tx_power(&tx, 6, 0), PHY_TX_NO_POWER);
+    released();
+    m.tuning = true;
+    CHECK_EQ(phy_tune(&phy, 6), PHY_OK); /* the same channel, but not held */
+    CHECK(!vouches());
     released();
     phy.started = false; /* phy_stop */
     CHECK(!vouches());
@@ -517,6 +536,13 @@ static void test_tune(void)
     CHECK_EQ(phy_tx_tune(&tx, 6), PHY_OK); /* it was not released: stays off */
     CHECK(!vouches());
     CLEAN();
+    /* A tune for Bluetooth ends the vouching for good. */
+    released();
+    m.tuning = true;
+    phy_tune_mhz(&phy, 2440);
+    CHECK(!phy.tx);
+    phy.channel = 6;
+    CHECK(!vouches());
     released();
     m.tuning = true;
     CHECK_EQ(phy_tx_tune(&tx, 14), PHY_BAD_CHANNEL);
@@ -532,6 +558,7 @@ static void test_tune(void)
 
 int main(void)
 {
+    EVIDENCE.setting = phy_tx_setting(&CAL);
     test_open();
     test_inputs();
     test_evidence();

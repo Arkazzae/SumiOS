@@ -640,7 +640,7 @@ $(BUILD)/test_s3_phy: targets/s3/tests/test_phy.c $(S3_PHY) $(wildcard targets/s
 # Its transmit set-up, which only this test and lab images switch on.
 $(BUILD)/test_s3_phy_tx: targets/s3/tests/test_phy_tx.c $(S3_PHY) $(wildcard targets/s3/radio/phy/*.h) tests/test.h
 	@mkdir -p $(@D)
-	$(CC) $(CFLAGS) -DPHY_TRANSMIT=1 $(SAN) -o $@ $(filter %.c,$^)
+	$(CC) $(CFLAGS) -DPHY_TRANSMIT=1 -DPHY_TX_PA=9 $(SAN) -o $@ $(filter %.c,$^)
 
 .PHONY: test-s3-phy-quiet
 test-s3-phy-quiet:

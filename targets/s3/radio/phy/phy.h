@@ -68,7 +68,7 @@ typedef struct {
     uint8_t fe_count, bb_count;
     phy_dc_t dc_fe[PHY_FE_GAINS], dc_bb[PHY_BB_GAINS];
     bool started;
-    void *tx;                      /* owner of the transmit side; phy_start clears it */
+    void *tx;                      /* transmit side; cleared by a start or a tune */
 } phy_t;
 
 /* Power the Wi-Fi domain, write the static state and the receive

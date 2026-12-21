@@ -421,6 +421,7 @@ phy_status_t phy_tune(phy_t *phy, unsigned channel)
         return PHY_BAD_CHANNEL;
     field(phy, HOP_CHANNEL, HOP_SOFTWARE, 0);
     phy->channel = 0;
+    phy->tx = NULL; /* any vouched power was for the channel before */
     unsigned mhz = 2407 + 5 * channel;
     phy_status_t s = step_pll(phy, channel, mhz);
     if (s != PHY_OK)
@@ -441,6 +442,7 @@ phy_status_t phy_tune_mhz(phy_t *phy, unsigned mhz)
     if (mhz < PHY_MHZ_LOW || mhz > PHY_MHZ_HIGH)
         return PHY_BAD_CHANNEL;
     phy->channel = 0;
+    phy->tx = NULL;
     /* Before the PLL moves, so that the Bluetooth core cannot move it too. */
     field(phy, HOP_CHANNEL, HOP_SOFTWARE, HOP_SOFTWARE);
     wait_us(phy, HOP_SOFTWARE_US);

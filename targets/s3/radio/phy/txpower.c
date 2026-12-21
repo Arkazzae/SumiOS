@@ -6,6 +6,7 @@
  * transmit line itself. Only phy_tx_off() commands one, and only to zero. */
 #include "txpower.h"
 #if PHY_TRANSMIT
+_Static_assert(PHY_TX_PA >= 0 && PHY_TX_PA <= 0x7F, "a PA code has seven bits");
 #include "analog.h"
 #include <stddef.h>
 
@@ -194,6 +195,30 @@ static uint32_t digital_word(phy_tx_gain_t gain)
     return (uint8_t)gain.digital * 0x01010101u;
 }
 
+static uint32_t mix(uint32_t sum, uint32_t value)
+{
+    for (unsigned i = 0; i < 4; i++)
+        sum = (sum ^ (value >> 8 * i & 0xFFu)) * 16777619u; /* FNV-1a */
+    return sum;
+}
+
+static uint32_t mix_program(uint32_t sum, const uint32_t *words, unsigned count, unsigned most)
+{
+    sum = mix(sum, count);
+    for (unsigned i = 0; i < count && i < most; i++)
+        sum = mix(sum, words[i]);
+    return sum;
+}
+
+uint32_t phy_tx_setting(const phy_tx_cal_t *c)
+{
+    uint32_t sum = mix(2166136261u, c->cap[0] | (uint32_t)c->cap[1] << 8);
+    sum = mix_program(sum, c->on, c->on_count, PHY_TX_ON_WORDS);
+    sum = mix_program(sum, c->off, c->off_count, PHY_TX_OFF_WORDS);
+    sum = mix_program(sum, c->pa_on, c->pa_on_count, PHY_TX_PA_ON_WORDS);
+    return mix_program(sum, c->pa_off, c->pa_off_count, PHY_TX_PA_OFF_WORDS);
+}
+
 static void write_program(const analog_t *a, unsigned first, const uint32_t *words, unsigned count)
 {
     for (unsigned i = 0; i < count; i++) {
@@ -246,9 +271,10 @@ _Static_assert((int)PHY_GAINS <= (int)TX_BASE, "the receive ladder shares the me
 
 static phy_status_t set_up(phy_tx_t *tx, analog_t *a, const phy_tx_cal_t *cal)
 {
-    if (!cal || tx->gain.pa > PA_MAX || tx->gain.digital > 0 || !programs_ok(cal) ||
+    if (!cal || tx->gain.pa != PHY_TX_PA || tx->gain.digital > 0 || !programs_ok(cal) ||
         (rd(a, FE_BASE) >> 18 & 0xFFu) != TX_BASE)
         return PHY_TX_REFUSED;
+    tx->setting = phy_tx_setting(cal);
     write_gain(a, tx->gain);
     write_program(a, FIRST_ON, cal->on, cal->on_count);
     write_program(a, FIRST_OFF, cal->off, cal->off_count);
@@ -305,7 +331,7 @@ static int vouched(const phy_tx_t *tx, unsigned channel)
     unsigned least = e->basis == PHY_TX_BY_DETECTOR   ? PHY_TX_DETECTOR_MARGIN
                      : e->basis == PHY_TX_BY_RECEIVER ? PHY_TX_RECEIVER_MARGIN
                                                       : 0;
-    if (!least || e->margin < least || e->measured < PHY_TX_FLOOR || e->gain.pa != tx->gain.pa ||
+    if (!least || e->margin < least || e->measured < PHY_TX_FLOOR || e->setting != tx->setting || e->gain.pa != tx->gain.pa ||
         e->gain.digital != tx->gain.digital)
         return PHY_TX_NO_POWER;
     int moved = phy->temperature_x10 - e->temperature_x10;
@@ -351,7 +377,9 @@ phy_status_t phy_tx_tune(phy_tx_t *tx, unsigned channel)
     phy_status_t s = phy_tx_off(tx);
     if (s != PHY_OK)
         return s;
+    void *owner = tx->phy->tx; /* NULL if the hold had to clear a line */
     s = phy_tune(tx->phy, channel);
+    tx->phy->tx = owner;
     if (s != PHY_OK || !released)
         return s;
     return phy_tx_release(tx);

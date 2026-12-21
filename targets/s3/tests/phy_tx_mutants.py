@@ -12,7 +12,7 @@ import tempfile
 
 ROOT = Path(__file__).resolve().parents[3]
 CC = os.environ.get("CC", "cc")
-FLAGS = ["-std=c17", "-O1", "-DPHY_TRANSMIT=1", f"-I{ROOT}/tests"]
+FLAGS = ["-std=c17", "-O1", "-DPHY_TRANSMIT=1", "-DPHY_TX_PA=9", f"-I{ROOT}/tests"]
 
 # Name, file, old text, new text. The old text must occur exactly once.
 MUTANTS = [
@@ -30,6 +30,10 @@ MUTANTS = [
     ("ceiling off by one", "txpower.c", "bound <= PHY_TX_CEILING", "bound < PHY_TX_CEILING"),
     ("silence accepted", "txpower.c", "e->measured < PHY_TX_FLOOR ||", ""),
     ("other PA code", "txpower.c", "e->gain.pa != tx->gain.pa ||", ""),
+    ("other setting", "txpower.c", "e->setting != tx->setting || ", ""),
+    ("tuning not in the setting", "txpower.c", "c->cap[0] | (uint32_t)c->cap[1] << 8", "0"),
+    ("tune keeps the power", "phy.c",
+     "    phy->tx = NULL; /* any vouched power was for the channel before */\n", ""),
     ("other digital gain", "txpower.c", "e->gain.digital != tx->gain.digital", "false"),
     ("channel without evidence", "txpower.c", "||\n        !(e->channels >> channel & 1u)", ""),
     ("retune unnoticed", "txpower.c", "channel != tx->channel || ", ""),
@@ -40,7 +44,7 @@ MUTANTS = [
     ("unknown rate", "txpower.c", "||\n        (rate > 3 && rate < 8)", ""),
     ("programs unchecked", "txpower.c", "|| !programs_ok(cal) ||", "||"),
     ("positive digital gain", "txpower.c", "tx->gain.digital > 0 || ", ""),
-    ("PA code too wide", "txpower.c", "tx->gain.pa > PA_MAX || ", ""),
+    ("any PA code", "txpower.c", "tx->gain.pa != PHY_TX_PA || ", ""),
     ("release without a check", "txpower.c", "if (!settings_hold(&a, tx) || !lines_zero(&a)) {",
      "if (false) {"),
     # One gain everywhere.
@@ -69,7 +73,10 @@ MUTANTS = [
     ("timeout ignored", "txpower.c", "    if (a->timed_out)\n        return PHY_TIMEOUT;\n", ""),
     ("retune while released", "txpower.c",
      "    phy_status_t s = phy_tx_off(tx);\n    if (s != PHY_OK)\n        return s;\n"
-     "    s = phy_tune", "    phy_status_t s = phy_tune"),
+     "    void *owner", "    phy_status_t s;\n    void *owner"),
+    ("power kept over a Bluetooth tune", "phy.c", "    phy->tx = NULL;\n    /* Before the PLL",
+     "    /* Before the PLL"),
+    ("retuned set-up lost", "txpower.c", "    tx->phy->tx = owner;\n", ""),
 ]
 
 

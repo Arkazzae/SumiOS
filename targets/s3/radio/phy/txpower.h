@@ -15,6 +15,11 @@
 #define PHY_TRANSMIT 0
 #endif
 #if PHY_TRANSMIT
+/* The one PA gain code this build may use. Codes are two fields and not in
+ * order of power, so a build names one instead of a maximum. */
+#ifndef PHY_TX_PA
+#define PHY_TX_PA 0
+#endif
 #include "phy.h"
 
 enum {
@@ -44,7 +49,7 @@ typedef struct {
 
 /* The gain used for every rate, for acknowledgements too. */
 typedef struct {
-    uint8_t pa;                /* PA gain code, 0 (lowest) to 0x7F */
+    uint8_t pa;                /* PA gain code, must be PHY_TX_PA */
     int8_t digital;            /* quarter dB, 0 or less */
 } phy_tx_gain_t;
 
@@ -59,6 +64,7 @@ typedef enum {
 typedef struct {
     phy_tx_basis_t basis;
     phy_tx_gain_t gain;
+    uint32_t setting;          /* phy_tx_setting() of the phy_tx_cal_t in use */
     uint16_t channels;         /* bit n: channel n */
     int16_t measured;          /* quarter dBm, highest seen, antenna included */
     uint16_t margin;           /* quarter dB */
@@ -69,11 +75,16 @@ typedef struct {
     phy_t *phy;
     phy_tx_gain_t gain;
     phy_tx_evidence_t evidence;
+    uint32_t setting;          /* of the phy_tx_cal_t as written */
     uint32_t range[2];         /* sequencer ranges as written */
     unsigned channel;          /* the one it was released on */
     bool released;
     bool cut;                  /* the Wi-Fi domain had to be powered off */
 } phy_tx_t;
+
+/* A sum over the sequencer programs and the output tuning. Both change the
+ * power, so evidence counts only for the setting it was measured with. */
+uint32_t phy_tx_setting(const phy_tx_cal_t *cal);
 
 /* Prepare a started PHY: one gain for every rate, the sequencer programs,
  * neutral IQ and DC. The transmitter is held off on return, whatever the
@@ -86,7 +97,9 @@ phy_status_t phy_tx_release(phy_tx_t *tx);
 /* Hold the transmitter off and check that the power lines are zero. If they
  * are not, clear them by hand; if that fails, cut the power of the Wi-Fi
  * domain. Then `cut` is set, and nothing may touch the PHY or the MAC
- * before the next phy_start. Call it before phy_stop. */
+ * before the next phy_start. Call it before phy_stop, with the MAC's queue
+ * idle: a frame in flight can leave a line up, and after clearing by hand
+ * the path must be opened again. */
 phy_status_t phy_tx_off(phy_tx_t *tx);
 /* Retune with the transmitter held off, then release it again if it was
  * released before and the evidence covers the new channel. Use it instead
