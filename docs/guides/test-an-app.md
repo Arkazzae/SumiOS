@@ -70,7 +70,7 @@ Build and run it from the SumiOS folder:
 make build/host/app_tally && build/host/app_tally
 ```
 
-The first run fails, because there is no picture to compare with. The new one is `build/pictures/tally-ring-seven.png`. Look at it. If it is right, copy it to `apps/tally/pictures/ring-seven.png` and run the test again. When a change to the app alters the picture, the test fails and leaves the new one in the same place.
+The first run fails, because there is no picture to compare with. It prints where the new one is: `build/pictures/apps/tally/pictures/ring-seven.png`. Look at it. If it is right, copy it to `apps/tally/pictures/ring-seven.png` and run the test again. When a change to the app alters the picture, the test fails and leaves the new one in the same place.
 
 Time stands still between the calls, so a test gives the same pictures on every run. It is always 14:05 on Thursday, 17 December 2026, unless you change it.
 
