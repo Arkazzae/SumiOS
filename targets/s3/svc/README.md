@@ -8,8 +8,8 @@ a deadline passes or the fiber is cancelled. The service files compile
 unchanged or nearly so.
 
 The [QEMU service test](../../../tests/device/svc_qemu/run.py) links the
-whole layer into a native image and runs the release Weather, News and
-Nami services and the chat service over the
+whole layer into a native image and runs the release Weather, News,
+Nami, Mail and FTP services and the chat service over the
 [native IPv4 stack](../ip/README.md), end to end. The Cardputer
 runtime has the hook behind `S3_SERVICES`, and `make test-s3-apps` links
 a board image with it and Weather (`build/s3/services`) to check that it
@@ -190,7 +190,7 @@ Built with the native flags (`-Os`, Xtensa GCC 15.2). Sizes are from
 | `svc/room.c` | 1,582 | 34,680 |
 | `svc/conn.c` | 1,479 | 0 |
 | `svc/http.c` | 4,261 | 0 |
-| `svc/network.c` | 1,400 | 9,217 |
+| `svc/network.c` | 1,670 | 9,265 |
 | `svc/download.c` | 371 | 0 |
 | `svc/md5.c` | 799 | 0 |
 | `svc/trust.c` | 81 | 0 |
@@ -201,8 +201,9 @@ Built with the native flags (`-Os`, Xtensa GCC 15.2). Sizes are from
 | `svc/board.c` | 180 | 0 |
 | `svc/app_store.c` | 4,233 | 768 |
 | `svc/system_update.c` | 3,396 | 718 |
-| `svc/glue.c` | 487 | 23,747 |
+| `svc/glue.c` | 511 | 23,747 |
 | `svc/chat.c` | 1,801 | 8,023 |
+| `svc/card.c` | 534 | 140 |
 
 `room.c` holds the one connection, 24,272 bytes and mostly the TLS
 record buffer, the static task stack and the lease table. `stack.c` holds two TCP
@@ -433,8 +434,8 @@ The rules of the static part:
   Weather publishes `OS_WEATHER_FAILED`, `stream_open` returns NULL.
   Cancelling the fiber ends the wait at once. A fiber that holds the
   connection is refused a second one at once instead of waiting on
-  itself, so FTP, which holds control and data connections, needs a
-  second connection before it can run here. The line has
+  itself, so FTP's data connection, beside its control connection, is
+  a lease on the borrowed part ([Mail and FTP](#mail-and-ftp)). The line has
   `SVC_TASKS + 2` places, and a fiber that breaks or ends leaves it.
   A long stream that holds the connection makes every other request
   fail after 10 s.
@@ -636,7 +637,7 @@ profile, the body and the reader.
   request at a time, as the release's job layer allows. A miss is
   counted, and the tests fail on any.
 * `glue.c` also has the release's `decode_cover` on `album_jpeg.c`.
-  Mail, FTP and SSH answer `OS_FAILED_REQUEST` until their ports link.
+  SSH answers `OS_FAILED_REQUEST` until its port links.
 * `vsnprintf`, `%X`, `strsep`, `strpbrk` and the `<ctype.h>` table
   joined the native C subset for these files.
 * Chat sends the body with `Content-Type` and, with a key, the
@@ -721,6 +722,130 @@ direct services and 9,216 for chat. The chat service's plain `http://`
 path is reachable only through the local-server profile and is covered
 at the seam, not through the service.
 
+## Mail and FTP
+
+The release [`mail.c`](../../../components/system/src/direct/mail.c)
+and [`ftp.c`](../../../components/system/src/direct/ftp.c) compile with
+the direct files, with `-Dstrtol=s3_strtol` added. `mail.c` keeps a
+message's FETCH line (1,024 bytes) and its skip buffer (256) in its
+message block instead of on the stack, for the release too. Mail
+reads IMAP over TLS on 993 (list, read with MIME, star) and sends
+through SMTP on 465. FTP lists, gets and puts over explicit `AUTH TLS`
+or implicit TLS on 990, with passive data and a `transfer_nonce` temp
+name for uploads that is renamed once the size matches.
+
+* Mail's one block of 4,353 or 13,569 bytes is a lease on the page the
+  open app lends to the [room](#where-the-room-is-and-why): `mail.c`
+  compiles with `-Dmalloc=svc_lent_malloc` and `-Dfree=svc_lent_free`
+  from [`glue.c`](glue.c). With nothing lent the request fails with
+  `OS_FAILED_REQUEST`. Under AddressSanitizer the lease's rounding is
+  poisoned, as in the fixed pool.
+* A fiber's first stream takes the room's static connection, waiting in
+  its line. A second stream at once, FTP's data connection beside the
+  control connection, is a 24,272-byte connection in a lease
+  ([`network.c`](network.c)). The room refuses a holder a second static
+  connection, so with nothing lent the transfer fails at once with
+  `OS_FAILED_REQUEST`, after `EPSV` and before `RETR`, `STOR` or `MLSD`,
+  and never waits on its own connection. `stream_close` gives the lease back. The release services
+  close every stream they open, so `network.c` keeps only the open
+  streams and their fibers (48 bytes).
+* A recall (the user leaves the app, the Portal starts) cancels the
+  fiber. Its waits fail at once, `ftp.c` and `mail.c` close their
+  streams, the lease goes back and the card's unnamed chain is freed,
+  within the recall's steps.
+* [`card.c`](card.c) gives FTP the release's `file_start`,
+  `file_piece` and `file_end` on the native FAT in [`card/`](../card).
+  A download goes into an unnamed chain (`s3_temp_open`) that is named
+  `/ftp/<name>` only when the transfer ends whole, so a cut transfer
+  leaves nothing behind and frees its clusters. An existing name is not
+  overwritten. An upload reads a file whose name and size match exactly.
+  `/ftp` is made on the first download. Dates come from `os_time`
+  through `directory.c`, which replaces `get_fattime`.
+* The transfer takes one of the four app file handles. `s3_files_release`
+  (an app leaving, a USB transfer) ends it, and the job then reports the
+  failure.
+* `strcasecmp`, `strstr` and `strncat` joined the native C subset in
+  [`app_string.c`](../app_string.c).
+* `inbox_t` with the user and password (2,352 in `mail_request`) and
+  FTP's `buf[2048]` (2,960 in `exchange`) stay on the stack. With the
+  FETCH line in the block, `literals` takes 64 bytes and Mail's read
+  peaks at 5,264, so 1.5 times every peak fits the 10,240-byte slot, as
+  the room asks. The QEMU test checks that margin after every job.
+* Jobs follow each other without a pause: the data connection's handle
+  is still closing when the next job connects, and a new connection
+  takes it over.
+
+What fits in the page an app lends, with the app's own memory from
+`sizeof` on Xtensa:
+
+| App | Own memory | Lent | Service leases | Left |
+|---|---:|---:|---:|---:|
+| Mail (`mail_t`) | 13,928 | 51,600 | one block, 13,584 | 38,016, room for a borrowed task stack |
+| FTP (`ftp_t`) | 10,140 | 55,392 | the data connection, 24,272 | 31,120, room for a borrowed task stack |
+
+Static memory, from `xtensa-esp32s3-elf-nm -S`:
+
+| Buffer | Bytes | Holds |
+|---|---:|---|
+| `card.c` transfer | 140 | the open file, `/ftp/<name>` and the direction |
+| `network.c` streams | 48 | the open streams, their fibers and whether each is a lease |
+| `ram_card.c`, test only | 43,521 | the QEMU and host tests' FAT16 card, 80 usable clusters |
+
+Mail's block and FTP's data connection are leases, and the control
+connection is the room's. `direct_run`'s accounts block (4,896) stays
+in `glue.c`'s fixed pool with News and Nami. It would fit in either
+page too.
+
+Peaks with `s3_fiber_peak` in QEMU, next to the static sums:
+
+| Fiber | Static | QEMU peak |
+|---|---:|---:|
+| Mail list | about 6,500 | 4,912 |
+| Mail read, MIME to depth 5 | about 6,500 + 4 × 496 | 5,264 |
+| Mail star | about 6,500 | 4,912 |
+| Mail send | about 6,500 | 4,912 |
+| FTP list, get, put, cut | about 8,100 | 5,552 |
+
+[`test_svc_mail.c`](../tests/test_svc_mail.c) runs both on host fibers
+under AddressSanitizer and UBSan against local IMAP, SMTP and FTP
+servers with a per-run CA, and the FTP files on a RAM FAT16 card. Mail:
+the list with flags and a size limit, encoded-word headers, reading
+plain, quoted-printable, base64 with stray bytes and multipart bodies
+read to depth 4 and not past it, IMAP literals, a star, a reply with
+`In-Reply-To` and a base64 body, tagged `NO` and `BAD`, a cut greeting,
+cut literals, a cut send, stalls on virtual time, cancellation, a wrong
+password, offline and incomplete or missing account files. FTP: the
+list, explicit and implicit TLS, get and put with sizes and dates
+checked, `EPSV` replies with ports out of range or malformed, an
+address field, a `227` reply, a refusal, a multi-line reply and a dead
+data port, a data connection that is cut, sends too much, too little or
+stays plain, stalls, `550` and `451` replies, a full card, a name that
+already exists, a missing upload, bad paths, a removed card and
+cancellation. The room: the Mail app's 51,600 bytes lent; with nothing
+lent, Mail and FTP fail at once and FTP never waits on its own
+connection; a recall in the middle of a download, during an upload
+and while a message is read ends each with no file left, no lease out
+and every connection closed; both work again once lent. All use made-up
+`example.test` accounts.
+
+The QEMU test runs both after chat on the same image and hub, against
+[scripted](../../../tests/device/svc_qemu/scripted.py) local IMAP, SMTP
+and FTP servers: Mail lists, reads a message nested to depth 5, stars
+and replies; FTP lists, gets a 6,000-byte file onto the RAM card, puts
+a 3,000-byte one and has a download cut, each with a page lent that
+comes back empty, and with no pause between jobs. The runner checks the logins,
+each command, the files' hashes and dates, the rename after upload,
+that the cut file is gone with its clusters, and close_notify on every
+connection.
+
+| Piece | Native version | Stand-in until later work |
+|---|---|---|
+| `file_start`, `file_piece`, `file_end` | [`card.c`](card.c) | |
+| `transfer_nonce` | [`network.c`](network.c) | |
+| `strtol` | `s3_strtol` | |
+| `profile_load`, `profile_store` | | Account files in the test image. The native file calls hide `/accounts`, so the card's account folder needs a private path first. |
+| SD card | | The RAM card in the tests. The board passes its card through `blocks_*`. |
+
 ## Porting the other services
 
 Stack is the service's own deepest path from `-fstack-usage` of the
@@ -733,9 +858,9 @@ chip before fixing a size.
 | `direct.c` and `connect.c` | services, 14,336 | `xTaskCreatePinnedToCore`, `vTaskDelete`, `vTaskDelay`, critical sections, `esp_timer` deadline, `esp_random`, atomics, `wifi_*`, `radio_room`, calloc of 4,896 and 4,096 | 112 before a service, 3,360 for a Portal save | Shim `esp_timer_get_time` with fiber time. A static allocator for the job and profile buffers. |
 | `api.c` | services | calloc 1,404 plus up to 8 KiB, malloc 16,384 for covers, `play_*` through `music_command`, `album_jpeg` | 1,984 + 4,880 = 6,900; 6,272 in QEMU | Ported for Nami (see above). `music_command` waits for the player. Moving `url[1100]` out of `nami` saves 1 KiB. |
 | `feeds.c` | services | none | 1,568 + 4,880 = 6,450; 5,856 in QEMU | Ported (see above). `feed_t` (1,412) can leave the stack. |
-| `ftp.c` | services | `transfer_nonce`, card `file_*` on FAT | 5,008 under `command`, 3,104 + 3,070 at the upgrade | Native FAT from `card/` behind `file_*`. `buf[2048]` can leave the stack. |
-| `mail.c` | services | malloc 3,073 or 12,289, `strtol` | 4,864 + 2,910 = 7,780, recursion in `mime` to depth 5 | The deepest. Move `inbox_t` and `meta` to static memory or give it 10 KiB. |
-| `card.c` | services or callers | FatFs, `files_*`, calloc 760, `localtime_r` in `get_fattime` | 3,250 plus the SD driver | No network. Map onto the native FAT and civil time. |
+| `ftp.c` | services | `transfer_nonce`, card `file_*` on FAT, a second connection | 5,008 under `command`, 3,104 + 3,070 at the upgrade; 5,552 in QEMU | Ported (see [Mail and FTP](#mail-and-ftp)). The data connection is a lease. `buf[2048]` stays on the stack. |
+| `mail.c` | services | malloc 3,073 or 12,289, `strtol` | 4,864 + 2,910 = 7,780, recursion in `mime` to depth 5; 5,264 in QEMU | Ported (see [Mail and FTP](#mail-and-ftp)). The block is a lease and holds `meta` too. `inbox_t` stays on the stack. |
+| `card.c` | services or callers | FatFs, `files_*`, calloc 760, `localtime_r` in `get_fattime` | 3,250 plus the SD driver | FTP's part is [`card.c`](card.c) on the native FAT. The rest stays with the release. |
 | `ssh.c` | services, 20,480 | libssh: sockets, `poll`, `getaddrinfo`, pthread mutexes, `fopen`/`stat`, time, about 100 mbedTLS symbols, heap | about 12,200 (ed25519 8,864 alone) | The largest job. A socket and poll shim over the transport, or a new client. 16 KiB at least. Key exchange runs long without yielding. |
 | `chat.c` | chat, 9,216 | `esp_http_client` POST with a body, Content-Type and Authorization, plain `http://` for local servers, short read timeouts, `esp_timer`, atomics, calloc 5,608 | 784 + 3,400 = 4,200; 3,648 in QEMU | Ported as [`chat.c`](chat.c) on `svc_http_open` (see above). |
 | `play.c` | stream, 7,168 | non-blocking lwIP sockets, `select`, async DNS through `tcpip_api_call`, `esp_tls` on an fd, static queues, `heap_caps` for 22,448 plus a 16 or 32 KiB ring | 1,776 own, about 4,700 with a stream | Keep the state machine. Use `stream_*` with a readiness check (`svc_tcp_status` and buffered plaintext). The queue becomes a fiber mailbox. |
