@@ -497,6 +497,12 @@ class ManagerTest(unittest.TestCase):
         air.hold()
         self.assertEqual(air.reach(FAILED).reason, OUT_OF_REACH)
         self.assertEqual(air.aps[0].associations, 0)
+        # Nor does it stand in the way of a weaker network that is ours.
+        air = self.air(AP("Home", password="", rssi=-20), AP("Work", number=2, channel=1, rssi=-80),
+                       stored=stored(("Home", PASS) + NOWHERE, ("Work", PASS) + NOWHERE))
+        self.online(air)
+        self.assertEqual(air.known()[0][0], b"Work")
+        self.assertEqual([d for _, _, d in air.sent if d[0] == 0x40 and b"Home" in d], [])
 
     def test_hidden_known_network(self):
         air = self.air(AP("Shy", hidden=True, channel=9), stored=stored(HOME, ("Shy", PASS) + NOWHERE))
