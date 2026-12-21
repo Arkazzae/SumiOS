@@ -24,6 +24,15 @@ for mode in ram demo; do
     program "$out/$mode" -DDEMO="$demo" runtime.c scheduler.c idle.S keys.c $keymap bus.c panel.c memory.c $awake $render "$gfx/src/fill_s3.S"
     xtensa-esp32s3-elf-nm -n "$out/$mode.elf" | grep -E ' (_start|bss_start|bss_end|stack_top)$'
 done
+# Fibers, the service seam and the release Weather files. Compiled only:
+# no image links them yet. The .su files give the stack figures in svc/README.md.
+mkdir -p "$out/svc"
+for src in fiber.c fiber_s3.S svc/*.c ../../components/system/src/weather.c \
+           ../../components/system/src/forecast.c ../../components/system/src/city_api.c; do
+    "$cc" $common $freestanding -I. -Isvc/compat -I../../components/system/src/direct \
+        -I../../components/radio/include -I../../components/update/include -fstack-usage \
+        -c "$src" -o "$out/svc/${src##*/}.o"
+done
 "$python" -B tests/test_image.py
 "$python" -B tests/test_rom.py
 "$python" -B tests/test_run.py
