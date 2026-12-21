@@ -575,7 +575,7 @@ sequence, from reset to the first PDU. Steps 1 and 2 are the caller's,
 | 3. Interrupts off, core disabled, reset | `+0x00C`, `+0x000` bit 8, then bit 31 | Stops whatever ran | core.c |
 | 4. Version is `0x09001B00` | `+0x004` | Read | core.c |
 | 5. Clear and fill the exchange memory | RAM | The core is disabled and unmapped | core.c |
-| 6. Map five kinds of memory: events and frequencies `0x0000`, control `0x0400`, ring `0x1000`, eight buffers from `0x7800` | `+0x204..+0x2A0`, `+0x2C4`, `+0x2C8` | `0x1400`, the place of transmit descriptors, stays unmapped | core.c |
+| 6. Map four kinds of memory: events with frequencies `0x0000`, control `0x0400`, ring `0x1000`, eight buffers from `0x7800` | `+0x204..+0x2A0`, `+0x2C4`, `+0x2C8` | `0x1400`, the place of transmit descriptors, stays unmapped | core.c |
 | 7. Test modes off | `+0x0D0 = 0`, `+0x050 = 0` | Clears the endless carrier and the test packets | core.c |
 | 8. Core control `0xF`, empty lists, longest PDU 255, ring pointer | `+0x000`, `+0x130..+0x174`, `+0x2D4`, `+0x024` | No event is programmed | core.c |
 | 9. Radio timing and the frequency table's offset | `+0x070..+0x09C`, `+0x0E0` | Delays used by an event; there is none | core.c, values from the caller |
