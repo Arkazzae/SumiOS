@@ -169,18 +169,21 @@ The steps are:
 3. Refuse a peer key equal to ours, then compute the DHKey.
 4. Send our Public Key.
 
-Any SMP command during the work fails the pairing. Other traffic goes
-on. A disconnection, `ble_off`, a failure and the SMP timeout all wipe
-the job and its scalar. While the link is closing the work waits.
+A Pairing Request or any command the pairing does not expect during the
+work fails it, and Pairing Failed ends it. Keypress and Security Request
+are ignored, as in every state, and other traffic goes on. A failure, a
+disconnection and the SMP timeout wipe the job and its scalar.
+`ble_off` and any other disconnect only close the link: the work stops,
+and the scalar goes with the Disconnection Complete or the timeout.
 
 The emulator test in [tests/device/ble_p256](../../../tests/device/ble_p256/native.c)
 runs the debug key pair through the Xtensa build and reports CCOUNT.
 QEMU's CCOUNT follows host time, not the chip's clock: five runs gave
 600,000 to 1,130,000 cycles for our public key, 560,000 to 1,020,000
 for the DHKey, 9,000 to 16,000 to check a key, 1.1 to 2.4 million for
-the whole job and 27,000 to 94,000 for the longest poll. These numbers
-compare code paths. They are not timings for the Cardputer, where the
-code has not run yet.
+the whole job and 27,000 to 94,000 for the longest poll. They are not
+timings for the Cardputer, where the code has not run yet. Only the
+poll count, 44, is exact.
 
 ## Controller interface
 
