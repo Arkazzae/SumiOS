@@ -20,6 +20,8 @@ static struct {
     unsigned pll_reads, forbidden, delays;
     int window_low, window_high, search_cap;
     unsigned gain_writes;
+    bool hop_low, bus_before_hop_reset;
+    unsigned hop_resets;      /* low-high pulses of I2C_ANA+0x130 bit 17 */
 } m;
 
 static uint32_t *slot(uint32_t a)
@@ -86,6 +88,16 @@ static void reg_write(void *context, uint32_t a, uint32_t v)
     (void)context;
     /* The pbus command port forces RF power lines (TX among them); a
      * receive bring-up never writes it. */
+    if (a == 0x6000E130u) {
+        if (!(v & 1u << 17))
+            m.hop_low = true;
+        else if (m.hop_low) {
+            m.hop_low = false;
+            m.hop_resets++;
+        }
+    }
+    if ((a == ANALOG_HOST0 || a == ANALOG_HOST1) && !m.hop_resets)
+        m.bus_before_hop_reset = true;
     if (a == 0x60006104u)
         m.forbidden++;
     if (a == ANALOG_HOST0 || a == ANALOG_HOST1) {
@@ -210,6 +222,9 @@ static void test_start(void)
     CHECK_EQ(peek(0x6002600Cu), 0x10000002u);
     CHECK_EQ(peek(0x60006114u), 0x0001d000u); /* bit 23 is a reset */
     CHECK_EQ(peek(0x6003509Cu), 0); /* hardware frequency setting stays off */
+    CHECK_EQ(m.hop_resets, 1);      /* hop module reset once, before the bus */
+    CHECK(!m.bus_before_hop_reset);
+    CHECK_EQ(peek(0x6000E130u) >> 17 & 1, 1);
     CHECK_EQ(peek(0x60006024u), 0);
     CHECK_EQ(peek(0x60026014u) & 0x00FB9FCFu, 0x00FB9FCFu);
     CHECK_EQ(phy.tsens_raw, 0x57);

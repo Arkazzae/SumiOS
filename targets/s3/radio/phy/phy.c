@@ -25,6 +25,8 @@ enum {
     FE_GAIN_DATA = FE + 0x0CC,
     NRX_SPUR = 0x6001CC48u,
     BB_TUNED = 0x6001D004u,         /* bit 31 set after the first tune */
+    HOP_RESETN = 0x6000E130u,
+    HOP_RESETN_BIT = 1u << 17,
     HOP_CHANNEL = 0x6000E0C4u,      /* bits 7:0  2 * (f - 2400) */
     HOP_BYTE_A = 0x6000E14Cu,       /* bits 31:24 per channel */
     HOP_OFFSET = 0x6000E150u,       /* bits 28:20  f - 2144 */
@@ -103,6 +105,19 @@ static void step_power_on(const phy_t *phy)
     field(phy, SYSCON_WIFI_RST_EN, MODEM_RESETS, 0);
     field(phy, RTC_DIG_ISO, 1u << 28, 0);
     field(phy, SYSCON_WIFI_RST_EN, CORE_RESETS, 0);
+}
+
+/* Step 1b. Reset the analog master's frequency-hop module. At modem
+ * power-on it may come up with bits 27 and 29 of I2C_ANA+0x154 set and
+ * bit 31 of +0x0c4 clear. The modem reset pulse does not clear that
+ * state, CPU writes to those bits do not land, and the AGC and baseband
+ * stay deaf (notes, "Device results"). Its reset is active low:
+ * I2C_ANA+0x130 bit 17. */
+static void step_hop_reset(const phy_t *phy)
+{
+    field(phy, HOP_RESETN, HOP_RESETN_BIT, 0);
+    wait_us(phy, 1);
+    field(phy, HOP_RESETN, HOP_RESETN_BIT, HOP_RESETN_BIT);
 }
 
 /* Step 2. Power, temperature-sensor and analog-master fields, then wait
@@ -308,6 +323,7 @@ phy_status_t phy_start(phy_t *phy, const phy_config_t *config, unsigned channel)
 {
     *phy = (phy_t){.config = *config};
     step_power_on(phy);
+    step_hop_reset(phy);
     phy_status_t s = step_bbpll_lock(phy);
     if (s == PHY_OK)
         s = step_analog_static(phy);

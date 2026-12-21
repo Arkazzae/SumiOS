@@ -570,13 +570,15 @@ firmware.
 | `measured.c` | measured fixed values, one table per step |
 | `phy.c` | the steps, each its own function |
 
-Size on the S3 (`-Os`): `phy.o` 2710 bytes of code, `analog.o` 584,
+Size on the S3 (`-Os`): `phy.o` 2774 bytes of code, `analog.o` 584,
 `measured.o` 1506 bytes of tables. No BSS: all state is in the caller's
 `phy_t`.
 
 ### Order of steps
 
 1. Power on: Wi-Fi power domain, modem clocks, modem reset pulse.
+   Then reset the analog master's frequency-hop module: `0x6000E130`
+   bit 17 low, then high.
 2. BBPLL: power, temperature-sensor and analog-master fields, then wait
    for `BBPLL_CAL_DONE` (`0x6000E040` bit 24).
 3. Static analog state: bias, BBPLL, RF top, RF PLL, RX front end
@@ -686,6 +688,22 @@ Corrections to the five-run picture:
 - FE `0x60006114` bit 23 resets the AGC, BB and FE `0x118`–`0x120`
   words and reads back as 0. Set at the end of `phy_start`, it undid
   everything written before (`20261221-160224-b3-m2b`).
+- `0x6000E154` bits 27 and 29 come up set or clear at modem power-on
+  (boot `0080261a`, `ac80261a` after modem power-on in
+  `20261221-154324-snap`). A modem reset pulse (`SYSCON_WIFI_RST_EN`
+  `0x2A1F`, and FE alone) does not clear them. While they are set,
+  `0x6000E0c4` bit 31 is clear and CPU writes to these bits do not
+  land. Writing the analog-master
+  setup words (`0x040`–`0x060`) and the FE i2c renew bits did not clear
+  it either (`20261221-182015-l1-ladder`, `20261221-182229-l2-ladder`).
+- Its active-low reset, `0x6000E130` bit 17, clears it: `0x6000E154`
+  read `ac80261a`, `3880261a` and `ac80261a` before and `0080261a` right
+  after the pulse (`20261221-182404-x1-hopreset` to
+  `20261221-182534-x3-hopreset`).
+- [static] libphy pulses the same bit, low then high, when a frequency
+  set stays busy for 1 ms.
+- `0x6000E0c4` bit 31 reads back 0 after a write of 1 in these runs, so
+  it is status, not a setting.
 - Reading AGC or FE `0x114` words between PHY writes can stall the bus.
   A traced image hung inside `phy_start` twice
   (`20261221-161526-trace1`, `20261221-161820-trace2`).
@@ -725,22 +743,43 @@ before the PHY ran, `0x6000E154` bits 27 and 29 were set (`a8` or `ac`
 in bits 31:24) in all 11 silent runs and clear (`10`, `80`, `90`) in all
 5 receiving runs. No other word read before the PHY separates them.
 
-The causal test did not settle it. The lab image wrote the wanted value
-into bits 31:26, once before `phy_start` and once at its first analog
-master write, after power-on. Neither write changed the register
-(`20261221-174115-c2-m23-10`, `20261221-174445-c6-m23-10`). In all six
-causal runs the outcome followed the value the board started with:
-`80` and `10` received, `a8` and `ac` did not
-(`20261221-174030-c1-bis4-ac` to `20261221-174445-c6-m23-10`). So the
-start value predicts the outcome, but it may only report some other
-start state. M2 is not passed.
+The causal test did not settle it: writes to those bits did not land,
+and the outcome followed the start value (`20261221-174030-c1-bis4-ac`
+to `20261221-174445-c6-m23-10`).
+
+The cause is the frequency-hop module (see "Measured facts"). With its
+reset pulse at the start of `phy_start`, all three runs that started
+in the silent state received (`20261221-182404-x1-hopreset`,
+`20261221-182452-x2-hopreset`, `20261221-182534-x3-hopreset`). The
+deaf AGC and baseband are gone.
+
+These runs show the next fault: none of them heard the three channel 6
+networks. They heard the channel 1 networks during the channel 1 dwell
+(delivery 0.98–1.00, noise floor −99). This is older than the hop
+reset. The runs that received up to 16:09 heard channel 6 and not
+channel 1 (`20261221-160635-bis1-62-030408`,
+`20261221-160926-bis4-all-pllfirst`). The runs that received from
+17:40 on heard channel 1 and not channel 6, the same statics included
+(`20261221-174030-c1-bis4-ac`, `20261221-174306-c4-m23-10`,
+`20261221-181135-f1-swtune`). The reference heard nothing during the
+channel 1 dwell either, so channel 1 has no reference yet.
+
+So the receiver does not follow `phy_tune`. Changes between the two
+groups: the 13-channel words with the channel 1 hop byte, the RF PLL
+locked before the digital state, and FE `0x014`–`0x030`. One
+hypothesis, not tested: the hop module sets the frequency and our code
+never starts it. [static] libphy tunes by writing the channel words,
+pulsing `0x6000E0c4` bit 8, waiting while `0x6000E168` bit 31 is set
+and checking `0x6000E170` bits 23:17. It does not explain why the
+early runs heard channel 6.
+
+`0x6000E0c4` ends at `4142287c` in the three runs with the reset. The
+reference ends at `c142287c` in all runs. M2 is not passed.
 
 ### Steps still open
 
-- Find out whether `0x6000E154` bits 27 and 29 can be written at all,
-  and what sets them at start. Then write the hop memory
-  `0x6000E0C0`–`0x6000E170` as whole words before the RF PLL runs and
-  repeat the comparison.
+- Find why the receiver does not follow `phy_tune` (see "Device
+  results"). Then repeat the channel 6 comparison.
 - RC filter, digital LDO and bias trim searches. Their results are in
   the tables as measured values (`blk 0x6A` reg 4 and the
   `blk 0x64` values are unsettled).
