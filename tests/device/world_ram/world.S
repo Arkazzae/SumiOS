@@ -309,7 +309,8 @@ w1_debug_mark:
  * routine covers loads, stores, ERI and calls. Each entry is {op, address,
  * value}; loads and RER put what they read into value. T_ITER says which
  * entry ran last, for an entry that ends the run. Ops: 1 l32i, 2 s32i,
- * 3 rer, 4 wer, 5 jx, 6 callx8 as memcpy(box + T_READ, value, 4). */
+ * 3 rer, 4 wer, 5 jx, 6 callx8 as memcpy(box + T_READ, value, 4), 7 syscall
+ * number value, whose a2 comes back in value. */
     .align 4
     .global w1_script
 w1_script:
@@ -328,6 +329,7 @@ w1_script:
     beqi a3, 4, 14f
     beqi a3, 5, 15f
     beqi a3, 6, 16f
+    beqi a3, 7, 17f
     j 2f
 11: l32i a5, a4, 0
     s32i a5, a6, 8
@@ -348,6 +350,10 @@ w1_script:
     movi a12, 4
     callx8 a4
     s32i a10, a6, 8
+    j 2f
+17: mov a2, a5
+    syscall
+    s32i a2, a6, 8
 2:  addi a6, a6, 12
     addi a8, a8, 1
     j 1b
@@ -587,6 +593,20 @@ gate_common:
     sll a3, a3
     wsr.windowstart a3
     rsync
+#ifndef NO_ERI_RESET
+    /* World1 can reach the debug registers over ERI, which no permission
+     * covers: stop the performance counters and the trace, and clear the
+     * debug control, before any World0 code runs on. */
+    movi a2, 0
+    movi a3, 0x101000           /* PGM */
+    wer a2, a3
+    movi a3, 0x100004           /* TRAXCTRL */
+    wer a2, a3
+    movi a2, -1
+    movi a3, 0x102008           /* DCRCLR */
+    wer a2, a3
+    isync
+#endif
     movi a1, w0_gate_stack + W0_GATE_STACK
     movi a2, PS_WOE | PS_UM | PS_INTLEVEL5
     wsr.ps a2

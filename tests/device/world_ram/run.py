@@ -18,7 +18,7 @@ from run import download, temporary
 LINES = (b"@world-ram", b"#pms-before", b"#pms-echo", b"#self-deny", b"#w1-reads",
          b"#w1-monitors", b"#w1-gate", b"#w1-timer", b"#w1-entries", b"#a-forge", b"#a-jack",
          b"#a-mid", b"#a-irq", b"#a-break", b"#a-break-control", b"#a-count", b"#a-jack-control",
-         b"#b-eri", b"#r-call", b"#r-open-secret", b"#f-sys-cold", b"@world-done")
+         b"#b-eri", b"#r-call", b"#r-open-secret", b"#b-assist-control", b"#f-launch-own", b"#f-gate-dirty", b"@world-done")
 
 
 def once(esp, image, seconds):
@@ -54,7 +54,7 @@ def test(esp, image, seconds):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("port", nargs="?")
-    parser.add_argument("--variant", choices=["gate", "vector", "nopms", "sram", "noread"], default="gate",
+    parser.add_argument("--variant", choices=["gate", "vector", "nopms", "sram", "noread", "noeri"], default="gate",
                         help="gate: monitored entries are the gates; vector: the second world's vectors")
     parser.add_argument("--seconds", type=float, default=3)
     parser.add_argument("--expect-version")

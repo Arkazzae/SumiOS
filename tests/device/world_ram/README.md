@@ -11,6 +11,7 @@ register is set, so a reset puts the chip back as it was.
     python3 tests/device/world_ram/qemu.py        # gate code only, see below
     python3 tests/device/world_ram/run.py PORT --variant gate --expect-version V --expect-apps N
     python3 tests/device/world_ram/run.py PORT --variant vector --expect-version V --expect-apps N
+    python3 tests/device/world_ram/run.py PORT --variant noeri --expect-version V --expect-apps N
 
 `qemu.py` needs `QEMU_XTENSA` (Espressif's build with the esp32s3 machine)
 and, on macOS, `QEMU_LIBRARY_PATH` when its libraries are not installed.
@@ -46,6 +47,10 @@ and, on macOS, `QEMU_LIBRARY_PATH` when its libraries are not installed.
 | `#a-jack-control` | the same forged entry into a monitored address that does not start with `_loop` (8.7 control) | kind 12: the loop-back fires |
 | `#b-*` | World1 loads, stores and ERI accesses to ASSIST_DEBUG, the MMU table, cache registers, SENSITIVE, the WCL and the debug, trace and performance registers, then World0's view (8.8); run with only the peripheral fields closed and again with every Peri Region closed | denied, except ERI, which no permission covers |
 | `#r-*` | World1 jumps to and calls ROM memcpy; then the same with ROM opened, copying World1's own word and the secret (8.11) | killed at the ROM address; opened: own word copied, secret copied as 0 |
+| `#b-assist-control` | World0 writes ASSIST_DEBUG SP_MIN with the block clocked, World1 reads and writes it (both passes) | World1 reads 0, World0 keeps its value |
+| `#f-tag-*` | a line filled while the ACE allowed World1, then the ACE closed; then the same after one invalidation | first readable, then `feebdaed`: the permission is taken at fill time |
+| `#f-launch-*` | after unmapping all but the own and library pages and one invalidation | 0 for unmapped pages; cycles in `#f-launch-cycles` |
+| `#f-gate-clean`, `#f-gate-dirty` | a gate maps another app's page and reads it, with and without dropping the line and the mapping | clean: 0; dirty: still denied by the fill-time ACE |
 | `#f-*` | flash through the cache: World0 maps the system slot, another app's page and the app's own page, then World1 reads them with ACE open and with only the own page allowed, both lines World0 has cached and cold ones (8.9) | cold reads denied (`feebdaed`); cached lines **are** readable |
 
 Script lines (`#b-`, `#r-`, `#f-`): kind, cause, EPC1, last entry run, then

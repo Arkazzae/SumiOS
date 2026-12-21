@@ -9,7 +9,7 @@ dest=../../build/world_ram
 # Bisection images: nopms leaves the permissions open; sram puts the WCL
 # message word in World1's SRAM and noread drops the load after the
 # message. Both of those hang on the chip: the data bus stays in World1.
-variants="gate: vector:-DENTRY_AT_VECTOR nopms:-DNO_PMS sram:-DMSG_SRAM noread:-DMSG_NO_READBACK"
+variants="gate: vector:-DENTRY_AT_VECTOR nopms:-DNO_PMS sram:-DMSG_SRAM noread:-DMSG_NO_READBACK noeri:-DNO_ERI_RESET"
 for v in $variants; do
     name=${v%%:*} flag=$(echo "${v#*:}" | tr , " ")
     mkdir -p "$dest/$name"

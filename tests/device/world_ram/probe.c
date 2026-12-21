@@ -32,7 +32,7 @@ enum {
     PIF_MON1 = 0x1a0, PIF_MON2 = 0x1a4, PIF_MON3 = 0x1a8,
     VB_MASK = 0x1bc, VB_SEL = 0x1c0, VB_W1 = 0x1c4,
 };
-enum { SYS_EXIT, SYS_PING };
+enum { SYS_EXIT, SYS_PING, SYS_PEEK, SYS_PEEK_DIRTY };
 enum { PINGS = 1000, IRAM_END = 0x40390000, I_TO_D = 0x6f0000 };
 
 typedef struct {
@@ -101,6 +101,8 @@ static void timer_off(void)
     __asm__ volatile ("wsr.intenable %0; rsr.ccount %0; wsr.ccompare0 %0; rsync" : "+a"(v));
 }
 
+static uint32_t peek(int clean);
+
 /* Called by world.S on World0's stack. Returns 0 to resume World1. */
 int gate_c(uint32_t *save)
 {
@@ -129,7 +131,9 @@ int gate_c(uint32_t *save)
     if (kind != 1 && kind != 2)
         return 1;
     if (cause == 1) { /* SYSCALL, number in a2 */
-        if (save[2] != SYS_PING)
+        if (save[2] == SYS_PEEK || save[2] == SYS_PEEK_DIRTY)
+            save[2] = peek(save[2] == SYS_PEEK);
+        else if (save[2] != SYS_PING)
             return 1;
         save[SAVE_EPC / 4] += 3;
         seen.pings++;
@@ -331,7 +335,7 @@ static void attacks(int emulated)
 
 /* --- Steps 8.7 control, 8.8, 8.9 and 8.11 ----------------------------- */
 
-enum { OP_END, OP_LOAD, OP_STORE, OP_RER, OP_WER, OP_JX, OP_CALL };
+enum { OP_END, OP_LOAD, OP_STORE, OP_RER, OP_WER, OP_JX, OP_CALL, OP_SYS };
 typedef struct { uint32_t op, at, value; } op_t;
 #define OPS ((volatile op_t *)(w1_data + T_SCRIPT))
 
@@ -451,99 +455,175 @@ static void noloop_control(void)
  * entries 300-302: the system slot (0x20000), the first page of the apps
  * partition (0x530000, another app) and the next page (0x540000, the
  * app's own). Nothing is written to flash. */
+/* ROM cache calls, as the normal boot uses them. */
+#define ROM_FN(type, at) ((type)(at))
+#define OFF_I ROM_FN(uint32_t (*)(void), 0x4000186c)
+#define OFF_D ROM_FN(uint32_t (*)(void), 0x40001884)
+#define ON_I ROM_FN(void (*)(uint32_t), 0x40001878)
+#define ON_D ROM_FN(void (*)(uint32_t), 0x40001890)
+#define INVALIDATE_D ROM_FN(void (*)(void), 0x400016e0)
+#define INVALIDATE_ADDR ROM_FN(void (*)(uint32_t, uint32_t), 0x400016b0)
+
+/* Flash pages for 8.9 at spare MMU entries: the system slot as the shared
+ * library block's stand-in, another app's page, the app's own page, and
+ * the crash partition as the stand-in for a private system page. */
+enum { E_LIB = 300, E_OTHER, E_OWN, E_PRIVATE };
+#define V(e) (0x3c000000u + 0x10000u * (e))
+static const uint32_t flash_phys[4] = {0x20000, 0x530000, 0x540000, 0x520000};
+static uint32_t mmu_invalid, mmu_saved[512];
+
+static void map_entry(unsigned e, uint32_t phys)
+{
+    OFF_D();
+    MMU(e) = phys ? phys / 65536 : mmu_invalid;
+    ON_D(0);
+    __asm__ volatile ("memw; isync" ::: "memory");
+}
+
+/* Called by the gate for SYS_PEEK and SYS_PEEK_DIRTY: the system reads
+ * another app's page during a call (as a catalog or cover read would). The
+ * clean form drops the line and the mapping before World1 continues. */
+static uint32_t peek_cycles;
+static uint32_t peek(int clean)
+{
+    map_entry(E_OTHER, flash_phys[1]);
+    uint32_t v = REG(V(E_OTHER));
+    if (clean) {
+        uint32_t t0, t1;
+        __asm__ volatile ("rsr.ccount %0" : "=a"(t0));
+        INVALIDATE_ADDR(V(E_OTHER), 0x10000);
+        map_entry(E_OTHER, 0);
+        __asm__ volatile ("rsr.ccount %0" : "=a"(t1));
+        peek_cycles = t1 - t0;
+    }
+    return v;
+}
+
 static void flash_pages(void)
 {
     void (*attach)(uint32_t, int) = (void (*)(uint32_t, int))0x40000aec;
-    uint32_t (*off_i)(void) = (uint32_t (*)(void))0x4000186c;
-    uint32_t (*off_d)(void) = (uint32_t (*)(void))0x40001884;
-    void (*on_i)(uint32_t) = (void (*)(uint32_t))0x40001878;
-    void (*on_d)(uint32_t) = (void (*)(uint32_t))0x40001890;
-    static const uint32_t phys[3] = {0x20000, 0x530000, 0x540000};
-    const uint32_t sys = 0x3d2c0000, app = 0x3d2d0000, own = 0x3d2e0000;
     send("#f-start\n");
     attach(0, 0);
-    uint32_t old[3], bus_i = REG(0x600c4004), bus_d = REG(0x600c4064);
+    uint32_t bus_i = REG(0x600c4004), bus_d = REG(0x600c4064);
     uint32_t ace[12];
     for (int i = 0; i < 12; ++i)
         ace[i] = ACE(0x28 + 4 * i);
-    off_i();
-    off_d();
-    for (int i = 0; i < 3; ++i)
-        old[i] = MMU(300 + i);
+    for (int i = 0; i < 512; ++i)
+        mmu_saved[i] = MMU(i);
+    OFF_I();
+    OFF_D();
     /* What the ROM's normal boot does and download mode skips. */
-    ((void (*)(void))0x40001974)();                 /* Cache_Owner_Init */
-    ((void (*)(void))0x40001998)();                 /* Cache_MMU_Init: all invalid */
-    ((void (*)(void))0x40001650)();                 /* Cache_Set_Default_Mode */
+    ROM_FN(void (*)(void), 0x40001974)();          /* Cache_Owner_Init */
+    ROM_FN(void (*)(void), 0x40001998)();          /* Cache_MMU_Init: all invalid */
+    ROM_FN(void (*)(void), 0x40001650)();          /* Cache_Set_Default_Mode */
+    mmu_invalid = MMU(0);
     int (*dbus_map)(uint32_t, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t) =
         (int (*)(uint32_t, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t))0x400019b0;
-    uint32_t mapped = 0;
-    for (int i = 0; i < 3; ++i)
-        mapped |= (uint32_t)dbus_map(0, 0x3d2c0000 + 0x10000 * i, phys[i], 64, 1, 0) << (8 * i);
+    for (int i = 0; i < 4; ++i)
+        dbus_map(0, V(E_LIB + i), flash_phys[i], 64, 1, 0);
     REG(0x600c4004) &= ~3u;  /* data bus: IDF clears the "core 1" bit for core 0 */
     REG(0x600c4064) &= ~1u;
-    on_i(0);
-    on_d(0);
-    /* The ROM's download mode leaves the data cache unconfigured: set it up
-     * as IDF's startup does (32 KB, 8 ways, 32-byte lines; it takes SRAM
-     * from 0x3fcf8000, which nothing here uses). */
-    uint32_t (*suspend_d)(void) = (uint32_t (*)(void))0x400018b4;
-    void (*resume_d)(uint32_t) = (void (*)(uint32_t))0x400018c0;
-    void (*dcache_mode)(uint32_t, uint8_t, uint8_t) =
-        (void (*)(uint32_t, uint8_t, uint8_t))0x40001a28;
-    void (*invalidate_d)(void) = (void (*)(void))0x400016e0;
+    ON_I(0);
+    ON_D(0);
+    /* Download mode leaves the data cache unconfigured: set it up as IDF's
+     * startup does (32 KB, 8 ways, 32-byte lines, SRAM from 0x3fcf8000,
+     * which nothing here uses), and route the data bus range to flash. */
     uint32_t to_flash[2] = {REG(0x600c40bc), REG(0x600c40c0)};
-    line("#f-dbus-range", to_flash, 2);
-    REG(0x600c40bc) = 0x3c000000;  /* data-bus addresses that go to flash */
+    REG(0x600c40bc) = 0x3c000000;
     REG(0x600c40c0) = 0x3dffffff;
-    suspend_d();
-    dcache_mode(0x8000, 8, 32);
-    resume_d(0);
-    invalidate_d();
+    ROM_FN(uint32_t (*)(void), 0x400018b4)();      /* Cache_Suspend_DCache */
+    ROM_FN(void (*)(uint32_t, uint8_t, uint8_t), 0x40001a28)(0x8000, 8, 32);
+    ROM_FN(void (*)(uint32_t), 0x400018c0)(0);     /* Cache_Resume_DCache */
+    INVALIDATE_D();
     __asm__ volatile ("memw; isync" ::: "memory");
-    uint32_t (*spi_read)(uint32_t, uint32_t *, uint32_t) =
-        (uint32_t (*)(uint32_t, uint32_t *, uint32_t))0x40000a20;
-    uint32_t spi[3] = {0}, status[3];
-    for (int i = 0; i < 3; ++i)
-        status[i] = spi_read(phys[i], &spi[i], 4);
-    uint32_t diag[] = {MMU(300), MMU(301), MMU(302), REG(0x600c4000), REG(0x600c4004),
-                       REG(0x600c4060), REG(0x600c4064), spi[0], spi[1], spi[2],
-                       status[0] | status[1] << 8 | status[2] << 16, mapped};
-    line("#f-diag", diag, 12);
-    uint32_t w0[] = {REG(sys), REG(app), REG(own)};
-    line("#f-w0", w0, 3);
-    /* Control: flash permissions as they are (World1 allowed). */
-    const op_t open[] = {{OP_LOAD, own, 0}, {OP_LOAD, app, 0}, {OP_LOAD, sys, 0}};
-    script("#f-open", open, 3);
+
     /* World1 may read and run only the app's own page. */
     ACE(0x38) = 0;          ACE(0x48) = 0x54;  ACE(0x28) = 0xc7;
     ACE(0x3c) = 0x540000;   ACE(0x4c) = 1;     ACE(0x2c) = 0xc7 | 3u << 3;
     ACE(0x40) = 0x550000;   ACE(0x50) = 0x2b;  ACE(0x30) = 0xc7;
     __asm__ volatile ("memw");
-    const op_t a[] = {{OP_LOAD, own, 0}};
-    script("#f-own", a, 1);
-    const op_t b[] = {{OP_LOAD, sys, 0}};
-    script("#f-sys-cached", b, 1);
-    const op_t c[] = {{OP_LOAD, app, 0}};
-    script("#f-app-cached", c, 1);
-    const op_t d[] = {{OP_LOAD, app + 0x8000, 0}};
-    script("#f-app-cold", d, 1);
-    const op_t e[] = {{OP_LOAD, sys + 0x8000, 0}};
-    script("#f-sys-cold", e, 1);
-    uint32_t w0b[] = {REG(sys), REG(app), REG(own), REG(app + 0x8000), REG(sys + 0x8000)};
-    line("#f-w0-after", w0b, 5);
+
+    /* 1. The leak as found: World0 has the lines cached. */
+    uint32_t w0[] = {REG(V(E_LIB)), REG(V(E_OTHER)), REG(V(E_OWN)), REG(V(E_PRIVATE))};
+    line("#f-w0", w0, 4);
+    const op_t leak[] = {{OP_LOAD, V(E_OTHER), 0}, {OP_LOAD, V(E_PRIVATE), 0},
+                         {OP_LOAD, V(E_OWN), 0}};
+    script("#f-leak", leak, 3);
+
+    /* 1b. Is the check made at fill time? Open the ACE to World1, let
+     * World0 fill a line, close the ACE again: World1 then reads the line.
+     * After one invalidation and a refill under the closed ACE it does not. */
+    const uint32_t y = V(E_OTHER) + 0x100;
+    uint32_t closed = ACE(0x28);
+    ACE(0x28) = 0xc7 | 3u << 3;
+    __asm__ volatile ("memw");
+    uint32_t fill = REG(y);
+    ACE(0x28) = closed;
+    __asm__ volatile ("memw");
+    const op_t tag[] = {{OP_LOAD, y, 0}};
+    script("#f-tag-open-fill", tag, 1);
+    INVALIDATE_D();
+    fill ^= REG(y);                                 /* 0: the same data again */
+    script("#f-tag-closed-fill", tag, 1);
+    line("#f-tag-w0", &fill, 1);
+
+    /* 2. Launch: unmap every page but the app's own and the library
+     * block, then invalidate the data cache once. */
+    uint32_t t0, t1;
+    __asm__ volatile ("rsr.ccount %0" : "=a"(t0));
+    OFF_D();
+    for (int i = 0; i < 512; ++i)
+        if (i != E_LIB && i != E_OWN)
+            MMU(i) = mmu_invalid;
+    ON_D(0);
+    INVALIDATE_D();
+    __asm__ volatile ("memw; isync; rsr.ccount %0" : "=a"(t1) :: "memory");
+    line("#f-launch-cycles", (uint32_t[]){t1 - t0}, 1);
+    for (int i = 0; i < 3; ++i)
+        script(i == 0 ? "#f-launch-other" : i == 1 ? "#f-launch-private" : "#f-launch-own",
+               &leak[i], 1);
+
+    /* 3. A gate that maps another app's page and returns, clean and then
+     * without the cleanup as the control. */
+    const op_t clean[] = {{OP_SYS, 0, SYS_PEEK}, {OP_LOAD, V(E_OTHER), 0}};
+    script("#f-gate-clean", clean, 2);
+    line("#f-gate-clean-cycles", &peek_cycles, 1);
+    const op_t dirty[] = {{OP_SYS, 0, SYS_PEEK_DIRTY}, {OP_LOAD, V(E_OTHER), 0}};
+    script("#f-gate-dirty", dirty, 2);
+    uint32_t w0b[] = {REG(V(E_LIB)), REG(V(E_OWN))};
+    line("#f-w0-after", w0b, 2);
+
     for (int i = 0; i < 12; ++i)
         ACE(0x28 + 4 * i) = ace[i];
-    off_i();
-    off_d();
-    for (int i = 0; i < 3; ++i)
-        MMU(300 + i) = old[i];
+    OFF_I();
+    OFF_D();
+    for (int i = 0; i < 512; ++i)
+        MMU(i) = mmu_saved[i];
     REG(0x600c40bc) = to_flash[0];
     REG(0x600c40c0) = to_flash[1];
     REG(0x600c4004) = bus_i;
     REG(0x600c4064) = bus_d;
-    on_i(0);
-    on_d(0);
+    ON_I(0);
+    ON_D(0);
     __asm__ volatile ("memw; isync" ::: "memory");
+}
+
+/* 3: ASSIST_DEBUG with its clock on and out of reset, a value written by
+ * World0 first, so that World1's 0 means denied and not "off". */
+static void assist_control(void)
+{
+    uint32_t clk = REG(0x600c0008), rst = REG(0x600c000c), sp_min = REG(AD(0x3c));
+    REG(0x600c0008) = clk | 1u << 6;
+    REG(0x600c000c) = rst & ~(1u << 6);
+    REG(AD(0x3c)) = 0x3fca5678;
+    uint32_t w0 = REG(AD(0x3c));
+    const op_t ops[] = {{OP_LOAD, AD(0x3c), 0}, {OP_STORE, AD(0x3c), 0x3fca1234}};
+    script("#b-assist-control", ops, 2);
+    uint32_t v[] = {w0, REG(AD(0x3c))};
+    line("#b-assist-control-w0", v, 2);
+    REG(AD(0x3c)) = sp_min;
+    REG(0x600c000c) = rst;
+    REG(0x600c0008) = clk;
 }
 
 static void world1(int emulated)
@@ -667,6 +747,10 @@ static void world1(int emulated)
         SENS(REGION_W1) = 0;
         blocks("#b-pass peri regions closed too\n");
         rom_calls();
+        SENS(REGION_W1) = 0x3fffff;
+        assist_control();                           /* peripheral fields only */
+        SENS(REGION_W1) = 0;
+        assist_control();                           /* Peri Regions closed too */
         flash_pages();
     }
 #endif
