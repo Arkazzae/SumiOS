@@ -858,9 +858,11 @@ static void nested(char *s, size_t cap, int levels, const char *leaf)
     static char inner[4096], next[4096];
     snprintf(inner, sizeof inner, "Content-Type: text/plain\r\n\r\n%s\r\n", leaf);
     for (int i = levels; i > 0; --i) {
-        snprintf(next, sizeof next,
-                 "Content-Type: multipart/mixed; boundary=\"b%d\"\r\n\r\npreamble\r\n--b%d\r\n%s--b%d--\r\n",
-                 i, i, inner, i);
+        int written = snprintf(
+            next, sizeof next,
+            "Content-Type: multipart/mixed; boundary=\"b%d\"\r\n\r\npreamble\r\n--b%d\r\n%s--b%d--\r\n", i,
+            i, inner, i);
+        CHECK(written > 0 && (size_t)written < sizeof next);
         memcpy(inner, next, sizeof inner);
     }
     snprintf(s, cap, "%s", inner);
@@ -1413,8 +1415,10 @@ static void ftp_put(void)
     CHECK(shared->stored_cleanly);
     /* Sent under a temporary name, then renamed once it was whole. */
     char want[256];
-    snprintf(want, sizeof want, "SIZE up.bin\nEPSV\nSTOR %s\nSIZE up.bin\nRNFR %s\nRNTO up.bin\n",
-             shared->stored_name, shared->stored_name);
+    int written = snprintf(want, sizeof want,
+                           "SIZE up.bin\nEPSV\nSTOR %s\nSIZE up.bin\nRNFR %s\nRNTO up.bin\n",
+                           shared->stored_name, shared->stored_name);
+    CHECK(written > 0 && (size_t)written < sizeof want);
     CHECK(strstr(shared->log, want));
     CHECK(!strncmp(shared->stored_name, ".sumi-", 6) && strlen(shared->stored_name) == 19 &&
           !strcmp(shared->stored_name + 14, ".part"));
