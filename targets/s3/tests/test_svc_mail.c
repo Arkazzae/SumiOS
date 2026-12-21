@@ -31,6 +31,7 @@
 #include "../card/files.h"
 #include "direct.h"
 #include "sumios/system.h"
+#include "system/play.h"
 
 enum {
     DAY = 86400,
@@ -703,14 +704,34 @@ bool profile_store(const char *id, const char *contents)
     return false;
 }
 
-int music_command(const char *action, const os_track_t *tracks, int count, int first, direct_t *d)
+/* Mail and FTP play nothing: the real music_command (svc/music.c) finds
+ * the player stopped. */
+bool play_nami(const os_track_t *tracks, int count, int first)
 {
-    (void)action;
     (void)tracks;
     (void)count;
     (void)first;
-    (void)d;
-    return OS_CHANGED;
+    return false;
+}
+
+bool play_facts(play_facts_t *out)
+{
+    *out = (play_facts_t){.version = 1};
+    return true;
+}
+
+void play_pause(bool pause)
+{
+    (void)pause;
+}
+
+void play_step(int by)
+{
+    (void)by;
+}
+
+void play_stop(void)
+{
 }
 
 /* ---- Running fibers ------------------------------------------------------ */

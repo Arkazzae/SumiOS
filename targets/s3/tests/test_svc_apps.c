@@ -28,6 +28,7 @@
 #include "board/keyboard.h"
 #include "radio/radio.h"
 #include "sumios/chat.h"
+#include "system/play.h"
 #include "system/services.h"
 #include "system/settings.h"
 
@@ -374,24 +375,48 @@ bool file_end(transfer_t *f, bool commit)
     return false;
 }
 
-/* The player is a stand-in: it keeps what it was asked to play. */
+/* The player is a stand-in under the real music_command (svc/music.c): it
+ * keeps what it was asked to play and owns the list afterwards. */
 static struct {
     int count, first;
     char title[2][100], source[2][OS_SOURCE_MAX + 1];
+    bool nami;
 } played;
 
-int music_command(const char *action, const os_track_t *tracks, int count, int first, direct_t *d)
+bool play_nami(const os_track_t *tracks, int count, int first)
 {
-    (void)d;
-    if (!tracks)
-        return eq(action, "state") ? 0 : OS_CHANGED;
     played.count = count;
     played.first = first;
     for (int i = 0; i < count && i < 2; ++i) {
         snprintf(played.title[i], sizeof played.title[i], "%s", tracks[i].title);
         snprintf(played.source[i], sizeof played.source[i], "%s", tracks[i].source);
     }
-    return 0;
+    played.nami = true;
+    return true;
+}
+
+bool play_facts(play_facts_t *out)
+{
+    *out = (play_facts_t){.version = 1, .state = OS_PLAYING, .count = played.count, .track = played.first};
+    snprintf(out->owner, sizeof out->owner, "%s", played.nami ? "nami" : "");
+    int n = snprintf(out->title, sizeof out->title, "%s", played.title[0]);
+    CHECK(n >= 0 && (size_t)n < sizeof out->title);
+    return true;
+}
+
+void play_pause(bool pause)
+{
+    (void)pause;
+}
+
+void play_step(int by)
+{
+    (void)by;
+}
+
+void play_stop(void)
+{
+    played.nami = false;
 }
 
 static const char *chat_config = "url=https://chat.example.test/v1/chat\nmodel=demo-1\nkey=test-key";

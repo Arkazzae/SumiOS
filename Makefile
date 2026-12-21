@@ -299,7 +299,7 @@ $(BUILD)/test_s3_svc_store: targets/s3/tests/test_svc_store.c $(S3_SVC_STORE) $(
 # pool in svc/glue.c, except mail.c, whose block is a lease in the room.
 S3_DIRECT := $(addprefix components/system/src/direct/,direct.c feeds.c api.c ftp.c mail.c)
 S3_DIRECT_OBJECTS = $(addprefix $(@D)/svc_apps/,direct.o feeds.o api.o ftp.o mail.o)
-S3_SVC_APPS := $(addprefix targets/s3/svc/,room.c conn.c http.c network.c md5.c trust.c tasks.c glue.c chat.c) \
+S3_SVC_APPS := $(addprefix targets/s3/svc/,room.c conn.c http.c network.c md5.c trust.c tasks.c glue.c chat.c music.c) \
                targets/s3/fiber.c targets/s3/tests/fiber_host.c targets/s3/tests/svc_posix.c targets/s3/tls/client.c
 $(BUILD)/test_s3_svc_apps: targets/s3/tests/test_svc_apps.c $(S3_SVC_APPS) $(S3_DIRECT) $(S3_TLS_CHAIN) $(S3_TLS) \
                            $(S3_TLS_HEADERS) components/system/src/direct/direct.h components/system/src/chat_wire.h \
@@ -317,7 +317,7 @@ $(BUILD)/test_s3_svc_apps: targets/s3/tests/test_svc_apps.c $(S3_SVC_APPS) $(S3_
 
 # Mail and FTP on the same seam, against scripted local servers, with FTP's
 # files on the native FAT (svc/card.c) of a card in RAM.
-S3_SVC_MAIL := $(addprefix targets/s3/svc/,room.c conn.c http.c network.c md5.c trust.c tasks.c glue.c card.c) \
+S3_SVC_MAIL := $(addprefix targets/s3/svc/,room.c conn.c http.c network.c md5.c trust.c tasks.c glue.c card.c music.c) \
                targets/s3/fiber.c targets/s3/tests/fiber_host.c targets/s3/tests/svc_posix.c targets/s3/tls/client.c \
                $(addprefix targets/s3/card/,fat.c names.c volume.c directory.c files.c) targets/s3/tests/ram_card.c
 $(BUILD)/test_s3_svc_mail: targets/s3/tests/test_svc_mail.c $(S3_SVC_MAIL) $(S3_DIRECT) $(S3_TLS_CHAIN) $(S3_TLS) \
@@ -335,10 +335,11 @@ $(BUILD)/test_s3_svc_mail: targets/s3/tests/test_svc_mail.c $(S3_SVC_MAIL) $(S3_
 	    $(addprefix $(@D)/svc_apps/mail-,direct.o feeds.o api.o ftp.o mail.o) \
 	    targets/s3/tests/tls_chain.c $(S3_TLS) $(OBJECTS) $(LDLIBS) -lssl -lcrypto -lpthread
 
-# The stream player (svc/play.c) and music_command (svc/music.c) feeding
+# The stream player (svc/play.c), the play_* calls (svc/player.c) and
+# music_command (svc/music.c) feeding
 # the native player against a local server that paces the repository's
 # test MP3s by the client's virtual clock.
-S3_SVC_PLAY := $(addprefix targets/s3/svc/,room.c conn.c tasks.c trust.c play.c music.c) targets/s3/playback.c \
+S3_SVC_PLAY := $(addprefix targets/s3/svc/,room.c conn.c tasks.c trust.c play.c player.c music.c) targets/s3/playback.c \
                targets/s3/fiber.c targets/s3/tests/fiber_host.c targets/s3/tests/svc_posix.c targets/s3/tls/client.c
 $(BUILD)/test_s3_svc_play: targets/s3/tests/test_svc_play.c $(S3_SVC_PLAY) $(S3_TLS_CHAIN) $(S3_TLS) \
                            $(S3_TLS_HEADERS) targets/s3/playback.h components/system/src/direct/direct.h \
