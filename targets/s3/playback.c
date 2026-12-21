@@ -1,6 +1,13 @@
 /* Local MP3 playback. A pass opens one file, reads at most two sectors
  * worth of data, decodes one frame or resamples part of it. The shell
- * and foreground app share the same state machine and output queue. */
+ * and foreground app share the same state machine and output queue.
+ *
+ * A track that is an address plays from a network source (s3_live_t,
+ * svc/play.c) when one is set: the source fills its ring on a service
+ * fiber, and a pass here moves what the ring has into the same input,
+ * decodes and resamples as for a file. As in the release's sound task,
+ * a stream first gathers PLAYER_RING_START bytes, and again after the
+ * output ran dry. */
 #include "playback.h"
 #include "app.h"
 #include "audio/mp3.h"
@@ -8,17 +15,22 @@
 #include "i2s.h"
 #include "player/machine.h"
 #include "player/resample.h"
+#include "player/ring.h"
 #include "player/tracks.h"
 #include <limits.h>
 #include <string.h>
 
-enum { COMPACT = 16384, NORMAL = 24576, SAMPLES = S3_FRAMES * 12 };
+enum { COMPACT = 16384, NORMAL = 24576, SAMPLES = S3_FRAMES * 12, JUNK = 32768 };
 static struct {
     player_t state;
     player_tracks_t tracks;
     live_play_t live;
     int64_t now;
     bool changed, open, eof, jump, played;
+    /* The open track is a stream: filling until enough has come, a
+     * redirect or list named the next address, nothing decoded yet. */
+    bool streaming, filling, moved, redirect, decoded;
+    uint32_t skip, junk;
     os_folder_t *scan;
     size_t names;
     mp3_t decoder;
@@ -30,6 +42,14 @@ static struct {
 } p;
 
 const live_play_t *const s3_play = &p.live;
+static const s3_live_t *network;
+
+void s3_play_live(const s3_live_t *source) { network = source; }
+
+static bool live(void)
+{
+    return p.state.live >> p.state.track & 1;
+}
 
 void s3_play_time(int64_t now) { p.now = now; }
 bool s3_play_scanning(void) { return p.scan != NULL; }
@@ -41,9 +61,11 @@ bool s3_play_changed(void)
     return changed;
 }
 
+/* Also while a paused stream waits to let go, or a lost one to try again. */
 bool s3_play_pending(void)
 {
-    return p.scan || p.state.state == OS_STARTING || p.state.state == OS_PLAYING;
+    return p.scan || p.state.state == OS_STARTING || p.state.state == OS_PLAYING ||
+           p.state.state == OS_WAITING || (p.state.state == OS_PAUSED && p.state.due != INT64_MAX);
 }
 
 static void text(char *to, const char *from)
@@ -65,6 +87,8 @@ static void describe(void)
     p.live.track = p.state.track;
     p.live.count = p.state.count;
     p.live.colour = track->colour;
+    p.live.live = live();
+    p.live.says[0] = 0;
     p.live.picture = track->picture;
     text(p.live.title, track->title);
     text(p.live.line, track->line);
@@ -77,15 +101,22 @@ static void flush(void)
     p.queued = p.first = p.fraction = p.done = p.count = 0;
     p.rate.rate = 0;
     p.eof = false;
+    p.skip = p.junk = 0;
+    p.decoded = false;
 }
 
 static void action(unsigned todo)
 {
     if (todo & PLAYER_DO_CLOSE) {
-        s3_stream_close();
-        p.open = p.jump = false;
+        if (p.streaming)
+            network->close();
+        else
+            s3_stream_close();
+        p.open = p.jump = p.streaming = false;
         flush();
     }
+    if (todo & PLAYER_DO_OPEN)
+        p.redirect = p.moved;
     if ((todo & PLAYER_DO_OPEN) || p.state.track != p.live.track) {
         describe();
         p.open = (todo & PLAYER_DO_OPEN) != 0;
@@ -101,6 +132,10 @@ static void action(unsigned todo)
         p.live.why = p.state.why;
         p.changed = true;
     }
+    /* As the release: the stream's memory stays across quick changes of
+     * station, and goes back on a long pause, a failure or the end. */
+    if (network && !p.state.open && p.state.state != OS_STARTING)
+        network->quit();
 }
 
 static void event(player_event_t kind, int value)
@@ -108,24 +143,25 @@ static void event(player_event_t kind, int value)
     action(player_event(&p.state, kind, value, p.now));
 }
 
+/* A source open from the last list is closed through the same path. */
 static void start(int first, const char *owner, bool compact)
 {
+    unsigned todo = player_start(&p.state, p.tracks.count, p.tracks.live, first, p.now);
     p.live = (live_play_t){0};
     memcpy(p.live.owner, owner, strlen(owner) + 1);
     p.room = compact ? COMPACT : NORMAL;
-    action(player_start(&p.state, p.tracks.count, 0, first, p.now));
+    action(todo);
 }
 
-/* Validate before replacing the current list. Online URLs need a
- * transport that is not yet available in the native build. */
-static bool request(const os_track_t *tracks, int count, int first, bool compact)
+/* Validate before replacing the current list. Addresses need the
+ * network source. */
+static bool request(const os_track_t *tracks, int count, int first, bool compact, const char *owner)
 {
-    const char *owner = s3_app_id();
-    if (p.scan || !tracks || first < 0 || first >= count || count > OS_TRACKS_MAX ||
+    if (p.scan || !tracks || !owner || first < 0 || first >= count || count > OS_TRACKS_MAX ||
         strlen(owner) >= sizeof p.live.owner)
         return false;
     for (int i = 0; i < count; ++i)
-        if (!tracks[i].source || tracks[i].source[0] != '/')
+        if (!tracks[i].source || (tracks[i].source[0] != '/' && !network))
             return false;
     if (!player_tracks_copy(&p.tracks, tracks, count))
         return false;
@@ -135,12 +171,17 @@ static bool request(const os_track_t *tracks, int count, int first, bool compact
 
 bool os_play(const os_track_t *tracks, int count, int first)
 {
-    return request(tracks, count, first, false);
+    return request(tracks, count, first, false, s3_app_id());
 }
 
 bool os_play_compact(const os_track_t *tracks, int count, int first)
 {
-    return request(tracks, count, first, true);
+    return request(tracks, count, first, true, s3_app_id());
+}
+
+bool s3_play_list(const os_track_t *tracks, int count, int first, bool compact, const char *owner)
+{
+    return request(tracks, count, first, compact, owner);
 }
 
 static bool mine(void)
@@ -153,7 +194,8 @@ bool os_playing(os_playing_t *out)
     if (!mine() || !out)
         return false;
     *out = (os_playing_t){.state = p.live.state, .why = p.live.why, .track = p.live.track,
-                          .seconds = p.live.seconds, .length = p.live.length};
+                          .live = p.live.live, .seconds = p.live.seconds, .length = p.live.length};
+    memcpy(out->says, p.live.says, sizeof out->says);
     return true;
 }
 
@@ -332,6 +374,112 @@ static void produce(void)
     p.queued += made;
 }
 
+/* ---- Streams ------------------------------------------------------------ */
+
+/* What the source said. A redirect or list keeps its address there. */
+static void heard(int e)
+{
+    p.moved = e == PLAYER_MOVED;
+    event((player_event_t)e, 0);
+    p.moved = false;
+}
+
+/* Moves what the ring has into the input, skipping the rest of a long tag. */
+static void take(void)
+{
+    while (p.skip) {
+        uint32_t n = p.room - p.have;
+        n = (uint32_t)network->read(p.input + p.have, p.skip < n ? p.skip : n);
+        if (!n)
+            return;
+        p.skip -= n;
+    }
+    uint32_t left = p.have - p.at;
+    if (p.at && p.room - p.have < 1024) {
+        memmove(p.input, p.input + p.at, left);
+        p.at = 0;
+        p.have = left;
+    }
+    p.have += (uint32_t)network->read(p.input + p.have, p.room - p.have);
+}
+
+/* The release's sound task: junk after a good frame is skipped, a
+ * stream that began with a file's Info frame goes on past its end, and
+ * too much junk before any frame is not MP3. */
+static void decode_live(bool end)
+{
+    size_t used, left = p.have - p.at;
+    int n = mp3_decode(&p.decoder, p.input + p.at, left, end && !p.skip, p.pcm, &used);
+    if (used > left) {
+        /* A tag longer than the input: the rest comes out of the ring. */
+        p.skip = (uint32_t)(used - left);
+        p.at = p.have = 0;
+        return;
+    }
+    p.junk += (uint32_t)used;
+    p.at += (uint32_t)used;
+    if (n > 0) {
+        if (p.rate.rate != p.decoder.rate)
+            player_rate_start(&p.rate, p.decoder.rate);
+        p.decoded = true;
+        p.junk = 0;
+        p.count = (unsigned)n;
+        p.done = 0;
+        return;
+    }
+    if (used && p.decoded && p.decoder.info.frames)
+        mp3_init(&p.decoder);
+    if ((!used && end) || (!p.decoded && p.junk > JUNK))
+        p.eof = true;
+}
+
+static int stream_step(void)
+{
+    if (p.eof && !p.queued) {
+        event(p.decoded ? PLAYER_ENDED : PLAYER_NOT_MP3, 0);
+        return 0;
+    }
+    size_t waiting = network->waiting();
+    bool end = network->ended() && !waiting;
+    uint32_t left = p.have - p.at;
+    if (p.filling) {
+        uint32_t enough = PLAYER_RING_START < p.room * 3 / 4 ? PLAYER_RING_START : p.room * 3 / 4;
+        if (!end && left + waiting < enough) {
+            if (waiting)
+                take();
+            return waiting ? 0 : 4;
+        }
+        p.filling = false;
+    }
+    if (p.state.state == OS_STARTING && (p.queued >= 4 * S3_FRAMES || p.eof))
+        event(PLAYER_BUFFERED, 0);
+    if (p.queued == SAMPLES || p.eof) {
+        if (waiting && p.room - (p.have - p.at) >= 1024) {
+            take();
+            return 0;
+        }
+        return 2;
+    }
+    if (p.done < p.count)
+        produce();
+    else if (p.skip || (left < MP3_MIN_INPUT && !end)) {
+        if (waiting)
+            take();
+        else if (end)
+            p.eof = true; /* a tag cut short by the end */
+        else
+            return 2;
+    } else
+        decode_live(end);
+    return 0;
+}
+
+static int until_due(void)
+{
+    int64_t ms = (p.state.due - p.now) / 1000;
+    return ms < 4 ? 4 : ms > 1000 ? 1000 : (int)ms;
+}
+
 /* Return a delay in ms. Once buffered, let the speaker set the cadence. */
 int s3_play_step(void)
 {
@@ -343,8 +491,34 @@ int s3_play_step(void)
         return -1;
     if (p.state.due <= p.now)
         event(PLAYER_TICK, 0);
-    if (!p.state.open)
-        return 4;
+    for (int e; p.streaming && (e = network->event()) != PLAYER_TICK;)
+        heard(e);
+    if (!p.state.open || p.state.state == OS_PAUSED || p.state.state == OS_WAITING)
+        return p.state.due != INT64_MAX ? until_due() : 4;
+    if (p.open && live()) {
+        p.open = false;
+        p.streaming = true;
+        if (!network->open(p.redirect ? NULL : p.tracks.list[p.state.track].source,
+                           p.room == COMPACT)) {
+            event(PLAYER_NO_MEMORY, 0);
+            return 0;
+        }
+        mp3_init(&p.decoder);
+        p.offset = p.have = p.at = 0;
+        p.size = 0;
+        flush();
+        p.filling = true;
+        if (p.live.says[0]) {
+            p.live.says[0] = 0;
+            p.changed = true;
+        }
+        return 0;
+    }
+    if (p.streaming) {
+        if (network->says(p.live.says, sizeof p.live.says))
+            p.changed = true;
+        return stream_step();
+    }
     if (p.open) {
         p.open = false;
         if (!s3_stream_open(p.tracks.list[p.state.track].source, &p.size)) {
@@ -406,7 +580,9 @@ bool s3_play_output(int16_t *samples)
         ++p.live.seconds;
         p.changed = true;
     }
-    if (!p.eof && p.queued < S3_FRAMES)
+    if (!p.eof && p.queued < S3_FRAMES) {
         event(PLAYER_EMPTY, 0);
+        p.filling = p.streaming;
+    }
     return true;
 }

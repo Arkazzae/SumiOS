@@ -1,5 +1,6 @@
 #pragma once
 
+#include <stddef.h>
 #include "shell/live.h"
 
 /* One producer on the scheduler thread. DMA consumes only complete
@@ -16,6 +17,32 @@ void s3_play_move(int by);
 void s3_play_seek(uint32_t seconds);
 void s3_play_stop(void);
 void s3_play_forget(void);
+
+/* Bytes of MP3 from the network for the tracks of a list that are
+ * addresses (svc/play.c). Without one, os_play refuses addresses. All
+ * calls come from the scheduler's turn or a fiber it steps, one at a
+ * time, never from an interrupt. */
+typedef struct {
+    /* Connect to source, or to the address the last PLAYER_MOVED named
+     * when source is NULL. The ring is empty from now on. False when there
+     * is no task to run it. The source stays readable until close. */
+    bool (*open)(const char *source, bool compact);
+    void (*close)(void);
+    /* Nothing is open or starting: give the memory back. */
+    void (*quit)(void);
+    /* The next player_event_t about the source, PLAYER_TICK for none. */
+    int (*event)(void);
+    size_t (*read)(void *to, size_t size);
+    size_t (*waiting)(void);
+    /* The server is done: nothing comes after the bytes waiting now. */
+    bool (*ended)(void);
+    /* Copies what the stream says it plays when that changed. */
+    bool (*says)(char *out, size_t size);
+} s3_live_t;
+void s3_play_live(const s3_live_t *source);
+/* os_play for an owner that is not the open app, such as Nami's paired
+ * browser ("nami"). */
+bool s3_play_list(const os_track_t *tracks, int count, int first, bool compact, const char *owner);
 
 /* The system's /music browser. Its list stays alive after leaving System. */
 void s3_play_scan(void);
