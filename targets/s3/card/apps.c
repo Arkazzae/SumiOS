@@ -310,8 +310,17 @@ static s3_apps_open_t launch(int f, const os_app_t **app)
     }
     uint8_t sha[32];
     s3_sha256_end(&hash, sha);
-    if (!s3_gate_open(s3_gate(sha, size, p->id, board->pins, board->count, board->listed)))
+    if (!s3_gate_open(s3_gate(sha, size, p->id, board->pins, board->count, board->listed))) {
+        /* The list names this app at this size, so these are not its bytes.
+         * The copy goes, and the next open copies the card's file again. */
+        if (board->named && board->named(p->id, size)) {
+            writable = true;
+            catalog_forget(&s->library.catalog, f);
+            writable = false;
+            restart(s);
+        }
         return S3_APPS_FOREIGN;
+    }
     image_t pin = {.size = size};
     for (unsigned i = 0; i < 8; ++i)
         pin.digest[i] = (uint32_t)sha[4 * i] << 24 | (uint32_t)sha[4 * i + 1] << 16 |

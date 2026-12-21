@@ -81,8 +81,9 @@ lists only the built-in apps.
   [list of official packages](../update/README.md#the-list-of-official-packages).
 - An app runs if it is pinned, or if its SHA-256 and size are on the
   stored list under the id in its header. Any other app is listed but
-  says "Not from an official source". A file whose id the list does not
-  name is never copied.
+  says "Not from an official source". A file whose id and size the list
+  does not name is never copied. A copy that has them but other bytes is
+  taken away again, so the right file can still be copied later.
 - Opening copies the file to flash, verifies every write and commits the
   header last, then maps up to four pages like a pinned package. The
   window is hashed again as it is mapped. Without the card, copied apps

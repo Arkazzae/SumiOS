@@ -60,6 +60,10 @@ static os_error_t error;
 static const card_file_t *reading;
 static uint32_t offset;
 static int releases;
+/* From this offset on, reads give these bytes: the file is replaced while
+ * it is copied. */
+static const uint8_t *swapped;
+static uint32_t swapped_from;
 
 struct os_folder {
     int unused;
@@ -124,7 +128,7 @@ size_t os_read(os_file_t *f, void *data, size_t size)
     if (!card_in)
         return 0;
     size_t n = reading->size - offset < size ? reading->size - offset : size;
-    memcpy(data, reading->data + offset, n);
+    memcpy(data, (swapped && offset >= swapped_from ? swapped : reading->data) + offset, n);
     offset += (uint32_t)n;
     return n;
 }
@@ -479,14 +483,14 @@ static void opening(void)
     CHECK(!app);
     CHECK_EQ(programs + erases, before);
     /* Its id is named, but the list names its bytes under another id: it is
-     * copied, then refused. */
+     * copied, refused and taken away again. */
     CHECK_EQ(open_app("gamma", &app), S3_APPS_FOREIGN);
     CHECK(!app && programs + erases > before);
+    CHECK(!s3_apps_app(find("gamma"), "en").installed);
     CHECK_EQ(maps, 0);
 
     /* Official: copied, verified, mapped with the SHA-256 of what is in
-     * flash. gamma's copy makes room for large, then large's pages are
-     * newer than gamma's for alpha. */
+     * flash. */
     CHECK_EQ(open_app("large", &app), S3_APPS_READY);
     CHECK(app == &mapped_app && maps == 1 && pin_of(large, LARGE));
     CHECK(mapped_at >= S3_APPS && mapped_at < S3_APPS + (PAGES - 1) * OS_APP_PAGE);
@@ -542,12 +546,86 @@ static void opening(void)
     misprogram = false;
 }
 
+/* The library, its flash and the card with alpha alone, listed. */
+static void only_alpha(const uint8_t *data)
+{
+    memset(part, 0xff, sizeof part);
+    memset(used_kept, 0, sizeof used_kept);
+    file_count = 0;
+    card_in = true;
+    swapped = NULL;
+    maps = 0;
+    put("alpha.app", data, SMALL);
+    ++lent;
+    s3_apps_start(&board, 50);
+    CHECK(s3_apps_look(work, false));
+    CHECK_EQ(s3_apps_count(), 1);
+}
+
+/* The file is replaced between the look that listed it and the end of the
+ * copy. */
+static void replaced(void)
+{
+    static uint8_t other[SMALL], twin[SMALL];
+    make(alpha, "alpha", SMALL, 0x11);
+    list[0] = (listed_t){alpha, SMALL, "alpha"};
+    list_count = 1;
+    const os_app_t *app;
+
+    /* Other bytes from the second block on: the CRC refuses the copy, and
+     * the package's first word is never written. */
+    make(other, "alpha", SMALL, 0x12);
+    only_alpha(alpha);
+    swapped = other;
+    swapped_from = CATALOG_SECTOR;
+    CHECK_EQ(open_app("alpha", &app), S3_APPS_GONE);
+    CHECK(!app && !maps);
+    for (unsigned i = 0; i < PAGES - 1; ++i)
+        CHECK(memcmp(part + i * OS_APP_PAGE, alpha, 4));
+    /* With the file whole again it opens. */
+    swapped = NULL;
+    CHECK_EQ(open_app("alpha", &app), S3_APPS_READY);
+    CHECK(pin_of(alpha, SMALL));
+
+    /* Other bytes with the same CRC-32: a difference that is the CRC's own
+     * polynomial leaves it as it was. Only the SHA-256 of the copy in flash
+     * tells the two apart. */
+    static const uint8_t polynomial[] = {0x41, 0x06, 0x71, 0xdb, 0x01};
+    memcpy(twin, alpha, SMALL);
+    for (unsigned i = 0; i < sizeof polynomial; ++i)
+        twin[CATALOG_SECTOR + 100 + i] ^= polynomial[i];
+    CHECK(memcmp(twin, alpha, SMALL));
+    CHECK_EQ(catalog_crc(0, twin + 16, SMALL - 16), catalog_crc(0, alpha + 16, SMALL - 16));
+    only_alpha(alpha);
+    swapped = twin;
+    swapped_from = CATALOG_SECTOR;
+    CHECK_EQ(open_app("alpha", &app), S3_APPS_FOREIGN);
+    CHECK(!app && !maps);
+    /* The same when the whole file was replaced before it was opened. The
+     * refused copy does not stay in the way of the right file, though
+     * nothing the shelf keeps tells the two files apart. */
+    only_alpha(alpha);
+    files[0].data = twin;
+    CHECK_EQ(open_app("alpha", &app), S3_APPS_FOREIGN);
+    CHECK(!app && !maps && !s3_apps_app(find("alpha"), "en").installed);
+    files[0].data = alpha;
+    CHECK_EQ(open_app("alpha", &app), S3_APPS_READY);
+    CHECK(maps == 1 && pin_of(alpha, SMALL));
+
+    /* A copy that went bad in flash is replaced from the card. */
+    memcpy(part + (mapped_at - S3_APPS), twin, SMALL);
+    CHECK_EQ(open_app("alpha", &app), S3_APPS_FOREIGN);
+    CHECK_EQ(open_app("alpha", &app), S3_APPS_READY);
+    CHECK(maps == 2 && pin_of(alpha, SMALL));
+}
+
 int main(void)
 {
     callbacks();
     gate();
     opening();
+    replaced();
     if (!test_failures)
-        printf("ok    the apps on the card: flash callbacks, gate and opening\n");
+        printf("ok    the apps on the card: flash callbacks, gate, opening and replaced files\n");
     TEST_END();
 }

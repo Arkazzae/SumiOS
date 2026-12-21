@@ -6,14 +6,15 @@ From the multi-page test's packages, a four-page `wide` and a one-page
 `narrow`, and `probe`, which imports services no pinned app uses, makes
 in <folder>:
 
-- foreign.app and mismatch.app, copies of narrow under other ids;
+- foreign.app, mismatch.app and spare.app, copies of narrow under other ids;
 - a list of official apps signed by a key made here, which names wide,
-  narrow and probe, names mismatch's id for other bytes and mismatch's bytes under
-  another id, and leaves foreign out; key.h for the build to trust the key;
+  narrow, probe and spare, names mismatch's id for other bytes and
+  mismatch's bytes under another id, and leaves foreign out; key.h for the
+  build to trust the key;
 - card.img, the start of a FAT16 card with these files in /apps, for the
   card model (card.c), which reads the rest of the card as zeros;
 - apps.bin, the board's apps partition with the library's pages filled up
-  to five free pages by packages that are nowhere else;
+  to six free pages by packages that are nowhere else;
 - fixture.h with the sizes the test checks.
 
 Nothing here is committed or used for a release.
@@ -130,21 +131,23 @@ def main():
         raise ValueError("Expected the four-page wide and the one-page narrow package")
     foreign = renamed(narrow, "foreign")
     mismatch = renamed(narrow, "mismatch")
+    spare = renamed(narrow, "spare")
     decoy = renamed(narrow, "decoy")
 
     key = out / "key.pem"
     point = make_key(key)
     slot = len(source_keys())
     listed = render([entry("wide", wide), entry("narrow", narrow), entry("probe", probe),
-                     entry("mismatch", decoy), entry("renamed", mismatch)], 9)
+                     entry("spare", spare), entry("mismatch", decoy),
+                     entry("renamed", mismatch)], 9)
     signature = sign(key, listed, slot)
     key.unlink()
     (out / "key.h").write_text("#define SUMIOS_TEST_KEY " + ",".join(map(str, point)) + "\n")
 
     image = card([
         ("narrow.app", narrow), ("wide.app", wide), ("foreign.app", foreign),
-        ("mismatch.app", mismatch), ("probe.app", probe), ("sumios-apps.list", listed),
-        ("sumios-apps.list.sig", signature),
+        ("mismatch.app", mismatch), ("probe.app", probe), ("spare.app", spare),
+        ("sumios-apps.list", listed), ("sumios-apps.list.sig", signature),
     ])
     (out / "card.img").write_bytes(image)
 

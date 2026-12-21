@@ -111,8 +111,9 @@ typedef enum {
 /* Copies app `k` to flash if it is only on the card, or if the card has
  * a newer version, checks it against the gate (boot/catalog/gate.h) and
  * maps it. A newer version on the card that is not on the official list
- * is not copied: the version in flash opens. `work` has S3_APPS_WORK
- * bytes. */
+ * is not copied: the version in flash opens. A copy with the id and size
+ * of an app on the list but other bytes is taken away again. `work` has
+ * S3_APPS_WORK bytes. */
 s3_apps_open_t s3_apps_open(int k, uint8_t *work, const os_app_t **app);
 
 /* The catalog's erase and write, on the board's flash. Exposed for tests. */

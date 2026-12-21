@@ -1,7 +1,7 @@
 /* Apps on the card through the board's library, flash and gate, on an
  * emulated card (card.c) and flash prepared by fixture.py: four apps that
  * are only in flash, six pages free, and on the card wide (four pages),
- * narrow (one page) and probe on a signed list, foreign off it, and
+ * narrow, spare (one page) and probe on a signed list, foreign off it, and
  * mismatch, whose bytes the list names under another id. Probe imports
  * services no pinned app uses; the board refuses them in absent.c. Only
  * for emulator disks. */
@@ -196,7 +196,7 @@ void probe(void)
         return;
     }
     /* The card's list is stored, then /apps is read onto the shelf. */
-    if (!s3_apps_look(work, true) || s3_apps_count() != FILLERS + 5 ||
+    if (!s3_apps_look(work, true) || s3_apps_count() != FILLERS + 6 ||
         !s3_official_named("wide", WIDE_SIZE) || installed("wide") || installed("foreign")) {
         emit("!apps-look\n");
         return;
@@ -210,13 +210,19 @@ void probe(void)
     }
     emit("@apps-foreign\n");
     /* Its id is on the list, so it is copied. Its bytes are listed under
-     * another id, so it does not run. */
+     * another id, so it does not run and the copy goes. */
     if (opened("mismatch", NARROW_WORDS) != S3_APPS_FOREIGN || writes == before ||
-        !installed("mismatch")) {
+        installed("mismatch")) {
         emit("!apps-mismatch\n");
         return;
     }
     emit("@apps-mismatch\n");
+    /* The page it had is free again, and spare is the first app copied. */
+    if (opened("spare", NARROW_WORDS) != S3_APPS_READY || !installed("spare")) {
+        emit("!apps-spare\n");
+        return;
+    }
+    emit("@apps-spare\n");
     /* Its imports are on no pinned app's list. */
     if (!probed() || !installed("probe")) {
         emit("!apps-probe\n");
@@ -230,10 +236,10 @@ void probe(void)
         return;
     }
     emit("@apps-wide\n");
-    /* The partition is full: narrow takes the place of mismatch, whose
-     * file is on the card. Apps only in flash stay. */
+    /* The partition is full: narrow takes the place of spare, opened
+     * longest ago, whose file is on the card. Apps only in flash stay. */
     if (opened("narrow", NARROW_WORDS) != S3_APPS_READY || !installed("narrow") ||
-        !installed("wide") || fillers() != FILLERS || installed("mismatch")) {
+        !installed("wide") || fillers() != FILLERS || installed("spare")) {
         emit("!apps-evict\n");
         return;
     }

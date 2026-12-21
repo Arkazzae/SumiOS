@@ -328,8 +328,8 @@ def card_apps(qemu, directory):
         shutil.copyfile(directory / "card-apps.raw", disk)
         before = disk.read_bytes()
         boot(qemu, disk.parent, disk.name, ["S3:primary", "@apps-start", "@apps-look",
-                                            "@apps-foreign", "@apps-mismatch", "@apps-probe",
-                                            "@apps-wide", "@apps-evict", "@apps-without-card",
+                                            "@apps-foreign", "@apps-mismatch", "@apps-spare",
+                                            "@apps-probe", "@apps-wide", "@apps-evict", "@apps-without-card",
                                             "@apps-done"],
              persist=True)
         after = disk.read_bytes()
