@@ -18,6 +18,11 @@ point at the guestfwd address. The HTTPS server presents a certificate
 for all four from a CA made for each build, which only the test image
 trusts. It answers each request by its path and keeps every request for
 the checks: the Subsonic token must be md5(password + salt).
+
+Mail and FTP talk to scripted IMAP, SMTP and FTP servers (scripted.py)
+through guestfwd ports of their own on the same forward address: 993,
+465, 21 and the passive data port that EPSV names. FTP's files go to a
+FAT card in RAM inside the image.
 """
 import hashlib
 import os
@@ -39,13 +44,17 @@ BUILD = ROOT / "build/svc_qemu"
 sys.path.insert(0, str(ROOT / "targets/s3/boot"))
 sys.path.insert(0, str(ROOT / "targets/s3"))
 sys.path.insert(0, str(ROOT / "tools"))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+import scripted  # noqa: E402
 
 GUEST = "10.0.2.15"
 RESOLVER = "10.0.2.53"  # answered by this script through the hub
 FORWARD = "10.0.2.100"  # guestfwd to the HTTPS server
 ROUTER = "10.0.2.2"     # slirp, which forwards nothing under restrict=on
 MAC = bytes.fromhex("020000000053")
-HOSTS = ["api.open-meteo.com", "news.example.test", "music.example.test", "chat.example.test"]
+HOSTS = ["api.open-meteo.com", "news.example.test", "music.example.test", "chat.example.test",
+         "mail.example.test", "smtp.example.test", "ftp.example.test"]
 NAMES = {"pool.ntp.org": RESOLVER, **{host: FORWARD for host in HOSTS}}
 NTP_EPOCH = 2208988800
 
@@ -381,6 +390,64 @@ def expect(process, markers, timeout):
     return found, times
 
 
+def fields(line, count):
+    """The marker, guest ms, result and peak, then the rest."""
+    parts = line.split(" ", count)
+    return parts + [""] * (count + 1 - len(parts))
+
+
+def check_mail(lines, imap, smtp):
+    listed, read, star, send = (fields(line, 4) for line in lines)
+    if listed[2] != str(len(scripted.MAIL_LIST)) or listed[4] != scripted.MAIL_LIST:
+        raise RuntimeError(f"Unexpected mail list {lines[0]}")
+    if read[4] != scripted.MAIL_TEXT:
+        raise RuntimeError(f"Unexpected message {lines[1]}")
+    if star[2] != "0" or send[2] != "0":
+        raise RuntimeError(f"Unexpected star or send {lines[2]} {lines[3]}")
+    login = f'A LOGIN "{scripted.MAIL_USER}" "{scripted.MAIL_PASSWORD}"'
+    want = [login, "A SELECT INBOX",
+            "A FETCH 1:* (UID FLAGS BODY.PEEK[HEADER.FIELDS (FROM REPLY-TO SUBJECT DATE)])",
+            login, "A SELECT INBOX", "A UID FETCH 42 (UID BODY[]<0.12288>)",
+            login, "A SELECT INBOX", "A UID STORE 42 +FLAGS.SILENT (\\Flagged)",
+            login, "A SELECT INBOX", "A UID FETCH 43 (UID BODY.PEEK[HEADER.FIELDS (MESSAGE-ID)])"]
+    if imap.log != want or imap.notified != [True] * 4:
+        raise RuntimeError(f"Unexpected IMAP exchange {imap.log} {imap.notified}")
+    if (f"auth {scripted.MAIL_USER} {scripted.MAIL_PASSWORD}" not in smtp.log or
+            "MAIL FROM:<reader@example.test>" not in smtp.log or "RCPT TO:<friend@example.test>" not in smtp.log or
+            smtp.data[:3] != ["From: reader@example.test", "To: friend@example.test",
+                              f"In-Reply-To: {scripted.MESSAGE_ID}"] or
+            "Subject: =?UTF-8?B?UmU6IFBsYW4=?=" not in smtp.data or smtp.body() != scripted.REPLY or
+            smtp.notified != [True]):
+        raise RuntimeError(f"Unexpected SMTP exchange {smtp.log} {smtp.data}")
+    return ", ".join(f"{name} {line[3]}" for name, line in zip(("list", "read", "star", "send"),
+                                                              (listed, read, star, send)))
+
+
+def check_ftp(lines, ftp):
+    listed, got, put, cut = fields(lines[0], 4), *(line.split() for line in lines[1:])
+    if listed[4] != scripted.FTP_LIST:
+        raise RuntimeError(f"Unexpected FTP list {lines[0]}")
+    # The size, the date from the guest's clock (UTC, two-second steps) and the bytes.
+    if (got[2] != "0" or got[4] != "6000" or abs(int(got[5]) - time.time()) > 120 or int(got[5]) % 2 or
+            int(got[6], 16) != scripted.fnv(scripted.REPORT)):
+        raise RuntimeError(f"Unexpected FTP get {lines[1]}")
+    up = bytes((i * 13 + 5) & 255 for i in range(3000))
+    if put[2] != "0" or int(put[4], 16) != scripted.fnv(up) or ftp.files.get("up.bin") != up or ftp.stored:
+        raise RuntimeError(f"Unexpected FTP put {lines[2]} {sorted(ftp.files)}")
+    if cut[2] != "-5" or cut[4:] != ["1", "0"]:
+        raise RuntimeError(f"Unexpected cut transfer {lines[3]}")
+    stor = [line for line in ftp.log if line.startswith("STOR ")]
+    if (len(stor) != 1 or not re.fullmatch(r"STOR \.sumi-[0-9a-f]{8}\.part", stor[0]) or
+            f"RNFR {stor[0][5:]}" not in ftp.log or "RNTO up.bin" not in ftp.log):
+        raise RuntimeError(f"Unexpected FTP upload {ftp.log}")
+    if ftp.log.count("AUTH TLS") != 4 or ftp.log.count(f"PASS {scripted.FTP_PASSWORD}") != 4:
+        raise RuntimeError(f"Unexpected FTP logins {ftp.log}")
+    if ftp.notified != [True] * 4 or ftp.data_notified != [True] * 3:
+        raise RuntimeError(f"The guest did not end FTP with close_notify {ftp.notified} {ftp.data_notified}")
+    return ", ".join(f"{name} {line[3]}" for name, line in zip(("list", "get", "put", "cut"),
+                                                              (listed, got, put, cut)))
+
+
 def main():
     qemu = shutil.which(os.environ.get("QEMU_XTENSA", "qemu-system-xtensa"))
     if not qemu:
@@ -399,12 +466,18 @@ def main():
     with tempfile.TemporaryDirectory(prefix="sumi-svc-") as work:
         https = Https(work)
         https.start()
+        imap, smtp, ftp = (kind(https.context) for kind in (scripted.Imap, scripted.Smtp, scripted.Ftp))
+        for server in (imap, smtp, ftp):
+            server.start()
         relay = Path(work) / "relay.py"
         relay.write_text(RELAY)
         disk = Path(work) / "svc.raw"
         disk.write_bytes(compose(LAYOUT, *programs(BUILD)))
+        ports = {443: https.port, 993: imap.port, 465: smtp.port, 21: ftp.port, scripted.DATA_PORT: ftp.data_port}
+        forwards = ",".join(f"guestfwd=tcp:{FORWARD}:{guest}-cmd:{sys.executable} -I {relay} {host}"
+                            for guest, host in ports.items())
         net = ["-net", "nic,model=open_eth",
-               "-net", f"user,restrict=on,guestfwd=tcp:{FORWARD}:443-cmd:{sys.executable} -I {relay} {https.port}",
+               "-net", f"user,restrict=on,{forwards}",
                "-net", f"socket,udp=127.0.0.1:{hub.port},localaddr=127.0.0.1:{hub.qemu}"]
         args = [os.path.abspath(qemu), "-machine", "esp32s3", "-nographic", "-monitor", "none",
                 "-serial", "stdio", "-no-reboot", *net,
@@ -415,6 +488,9 @@ def main():
                 found, times = expect(p, ["@svc-start", "@svc-offline", "@svc-lease", "@svc-time",
                                           "@svc-weather", "@svc-peak", "@svc-queue", "@svc-news",
                                           "@svc-albums", "@svc-cover", "@svc-play", "@svc-chat",
+                                          "@svc-mail-list", "@svc-mail-read", "@svc-mail-star",
+                                          "@svc-mail-send", "@svc-ftp-list", "@svc-ftp-get",
+                                          "@svc-ftp-put", "@svc-ftp-cut",
                                           "@svc-apps", "@svc-done"], timeout)
             finally:
                 p.terminate()
@@ -423,7 +499,9 @@ def main():
                 except subprocess.TimeoutExpired:
                     p.kill()
         https.server.close()
-    for part in (https, hub, dns, sntp):
+        for server in (imap, smtp, ftp):
+            server.server.close()
+    for part in (https, imap, smtp, ftp, hub, dns, sntp):
         if part.error:
             raise part.error
     lease = found[2].split()
@@ -483,10 +561,11 @@ def main():
     chat_line = found[11].split(" ", 4)
     if chat_line[2] != "2" or chat_line[4] != "Hello there":
         raise RuntimeError(f"Unexpected chat answer {found[11]}")
+    mail_peaks, ftp_peaks = check_mail(found[12:16], imap, smtp), check_ftp(found[16:20], ftp)
     # The spare slot ran the mirror in the queue step: idle or done, never parked.
-    apps = found[12].split()[1:]
+    apps = found[20].split()[1:]
     if apps[:5] != ["0", "0", "0", "0", "0"] or apps[5] not in ("0", "3"):
-        raise RuntimeError(f"Memory left in use {found[12]}")
+        raise RuntimeError(f"Memory left in use {found[20]}")
     # Weather and the mirror at once on one connection: the mirror waits.
     queue = [int(v) for v in found[6].split()[1:]]
     if queue[1:7] != [0, 0, len(FORECAST), 1, 0, 1]:
@@ -511,10 +590,12 @@ def main():
           f"chat {chat_line[1]}; Subsonic tokens, feeds, cover pixels and the chat answer checked")
     print(f"svc_qemu fiber peaks of {peak[2]} bytes: Weather {peak[1]}, News {news[3]}, "
           f"albums {albums[3]}, cover {cover[3]}, play {play[3]}, chat {chat_line[3]}; "
-          f"whole run {(times[13] - started):.1f} s")
+          f"whole run {(times[21] - started):.1f} s")
     print(f"svc_qemu one connection, Weather and a second download (on a borrowed stack) at once: one waited, "
           f"both done in {queue[0]} guest ms, a third task refused; peaks {queue[7]} and "
           f"{queue[9]} of {queue[8]} bytes")
+    print(f"svc_qemu Mail list, read, star and a reply, fiber peaks {mail_peaks}; FTP list, get, put "
+          f"and a cut get, fiber peaks {ftp_peaks}; logins, transcripts, files and close_notify checked")
 
 
 if __name__ == "__main__":

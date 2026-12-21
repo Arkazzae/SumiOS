@@ -18,7 +18,8 @@ int main(int argc, char **argv)
     };
     chain_spec_t service = {
         .name = "api.open-meteo.com",
-        .san = "DNS:api.open-meteo.com,DNS:news.example.test,DNS:music.example.test,DNS:chat.example.test",
+        .san = "DNS:api.open-meteo.com,DNS:news.example.test,DNS:music.example.test,DNS:chat.example.test,"
+               "DNS:mail.example.test,DNS:smtp.example.test,DNS:ftp.example.test",
         .basic = "critical,CA:FALSE", .usage = "critical,digitalSignature,keyEncipherment", .purpose = "serverAuth",
         .from = now - DAY, .until = now + 30 * DAY, .bits = 2048,
     };

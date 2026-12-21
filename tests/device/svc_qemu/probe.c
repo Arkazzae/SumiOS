@@ -33,6 +33,8 @@
 #include "sumios/chat.h"
 #include "sumios/weather.h"
 #include "svc/glue.h"
+#include "card/files.h"
+#include "../tests/ram_card.h"
 #include "apps.h"
 #include "radio/radio.h"
 #include "freertos/task.h"
@@ -274,7 +276,8 @@ static bool job_busy(void)
 }
 
 /* One request as the job layer runs it. The marker, the guest ms, the
- * result and the fiber's peak start the line. */
+ * result and the fiber's peak start the line. The peak keeps the room's
+ * margin: 1.5 times it fits the task's stack. */
 static bool job(line_t *l, const char *marker, const char *app, const char *action, const char *input,
                 unsigned limit, bool portal, int *result)
 {
@@ -287,6 +290,8 @@ static bool job(line_t *l, const char *marker, const char *app, const char *acti
     number(l, now() - start);
     number(l, *result);
     number(l, s3_fiber_peak(fiber));
+    if (s3_fiber_peak(fiber) * 3 / 2 > fiber->size || !s3_fiber_intact(fiber))
+        return fail("!svc-margin\n");
     return fiber->state == S3_FIBER_DONE && !svc_direct_used();
 }
 
@@ -365,6 +370,116 @@ static bool chat(void)
     return fiber->state == S3_FIBER_DONE;
 }
 
+/* ---- Mail and FTP --------------------------------------------------------- */
+
+static bool mail(void)
+{
+    line_t l = {0};
+    int n;
+    if (!job(&l, "@svc-mail-list", "mail", "list", "", 8191, false, &n) || n <= 0)
+        return fail("!svc-mail-list\n");
+    put(&l, " ");
+    text(&l, app_job_out(), (size_t)n);
+    say(&l);
+    /* A message nested four multiparts deep, quoted-printable at the bottom. */
+    l = (line_t){0};
+    if (!job(&l, "@svc-mail-read", "mail", "read", "777:42", 8191, false, &n) || n <= 0)
+        return fail("!svc-mail-read\n");
+    put(&l, " ");
+    text(&l, app_job_out(), (size_t)n);
+    say(&l);
+    l = (line_t){0};
+    if (!job(&l, "@svc-mail-star", "mail", "star", "777:42\t1", 8191, false, &n) || n)
+        return fail("!svc-mail-star\n");
+    say(&l);
+    /* A reply: the Message-ID over IMAP, then the mail over SMTP. */
+    l = (line_t){0};
+    if (!job(&l, "@svc-mail-send", "mail", "send",
+                           "friend@example.test\tRe: Plan\t777:43\nSee you at ten.", 8191, false, &n) || n)
+        return fail("!svc-mail-send\n");
+    say(&l);
+    return true;
+}
+
+static uint32_t fnv(const uint8_t *p, size_t n, uint32_t h)
+{
+    while (n--)
+        h = (h ^ *p++) * 16777619u;
+    return h;
+}
+
+/* Size, date and FNV-1a of a file on the card, or false. */
+static bool card_file(const char *path, uint32_t *size, uint32_t *changed, uint32_t *hash)
+{
+    os_entry_t e = {0};
+    os_file_t *f = os_look(path, &e) ? os_open(path, OS_READ) : NULL;
+    bool ok = f != NULL;
+    *hash = 2166136261u;
+    for (size_t got = 512; ok && got == 512;) {
+        static uint8_t b[512];
+        got = os_read(f, b, sizeof b);
+        *hash = fnv(b, got, *hash);
+    }
+    *size = e.size;
+    *changed = e.changed;
+    s3_files_release();
+    return ok;
+}
+
+static bool ftp(void)
+{
+    ram_card_format();
+    line_t l = {0};
+    int n;
+    if (!job(&l, "@svc-ftp-list", "ftp", "list", "0\n", 8191, false, &n) || n <= 0)
+        return fail("!svc-ftp-list\n");
+    put(&l, " ");
+    text(&l, app_job_out(), (size_t)n);
+    say(&l);
+
+    uint32_t size, changed, hash, before = 0, total;
+    l = (line_t){0};
+    if (!job(&l, "@svc-ftp-get", "ftp", "get", "0\nreport.txt\n6000", 8191, false, &n) || n ||
+        !card_file("/ftp/report.txt", &size, &changed, &hash))
+        return fail("!svc-ftp-get\n");
+    number(&l, size);
+    number(&l, changed);
+    hex(&l, hash);
+    say(&l);
+
+    /* A file made on the card goes up under a temporary name. */
+    static uint8_t up[3000];
+    for (size_t i = 0; i < sizeof up; ++i)
+        up[i] = (uint8_t)(i * 13 + 5);
+    os_file_t *f = os_open("/ftp/up.bin", OS_WRITE);
+    bool made = f && os_write(f, up, sizeof up);
+    made = f && os_close(f) && made;
+    s3_files_release();
+    l = (line_t){0};
+    if (!made || !job(&l, "@svc-ftp-put", "ftp", "put", "0\nup.bin\n3000", 8191, false, &n) || n)
+        return fail("!svc-ftp-put\n");
+    hex(&l, fnv(up, sizeof up, 2166136261u));
+    say(&l);
+
+    /* The server cuts the data connection: nothing is published and the
+     * card has its space back. */
+    if (!os_space(&before, &total))
+        return fail("!svc-ftp-space\n");
+    s3_files_release();
+    l = (line_t){0};
+    if (!job(&l, "@svc-ftp-cut", "ftp", "get", "0\ncut.bin\n6000", 8191, false, &n))
+        return fail("!svc-ftp-cut\n");
+    os_entry_t e;
+    bool absent = !os_look("/ftp/cut.bin", &e) && os_error() == OS_NOT_FOUND;
+    uint32_t after = 0;
+    bool ok = os_space(&after, &total);
+    s3_files_release();
+    number(&l, absent);
+    number(&l, ok ? (int64_t)before - after : -1);
+    say(&l);
+    return absent && ok && after == before;
+}
+
 /* Every fixed block came back and none was missing. */
 static bool settled(void)
 {
@@ -417,8 +532,10 @@ static bool both_busy(void)
     return loading() || !mirror.done;
 }
 
-/* Stands for the app page above an open app, lent to the room. */
-static _Alignas(16) uint8_t tail[SVC_TASK_STACK + 4096];
+/* Stands for the app page above an open app, lent to the room: a second
+ * task's stack, or FTP's data connection. */
+#define TAIL (sizeof(svc_conn_t) > SVC_TASK_STACK + 4096 ? sizeof(svc_conn_t) : SVC_TASK_STACK + 4096)
+static _Alignas(16) uint8_t tail[TAIL];
 
 /* Weather and a second download at once with one connection: the second
  * task borrows its stack from the lent memory, waits in line and then
@@ -464,6 +581,19 @@ static bool queue(void)
            !after.used && !after.waiting && !svc_heap_used() && !svc_wifi_holds();
 }
 
+/* Mail and FTP run while their app is open: Mail's block for a message
+ * and FTP's data connection are leases on the page the app lends. The
+ * page comes back afterwards with nothing left in it. */
+static bool lent(bool (*run)(void))
+{
+    svc_room_lend(tail, sizeof tail);
+    bool ok = run();
+    svc_room_stats_t s = svc_room_stats();
+    if (s.leases || !svc_room_recall() || svc_room_stats().lent)
+        return fail("!svc-lent\n");
+    return ok;
+}
+
 void probe(void)
 {
     s3_confirm_boot();
@@ -480,6 +610,6 @@ void probe(void)
     weather_start();
     emit("@svc-start\n");
     if (offline() && lease() && synced() && weather() && queue() && news() && nami() && chat() &&
-        settled())
+        lent(mail) && lent(ftp) && settled())
         emit("@svc-done\n");
 }
