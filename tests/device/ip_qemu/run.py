@@ -128,6 +128,12 @@ def main():
     if not shutil.which("openssl"):
         print("skip  QEMU network test: no openssl command on PATH")
         return
+    version = subprocess.run(["openssl", "version"], capture_output=True, text=True).stdout
+    found = re.match(r"OpenSSL (\d+)\.", version)
+    if not found or int(found.group(1)) < 3:
+        # LibreSSL's s_server lacks -cert_chain and port 0.
+        print(f"skip  QEMU network test: needs OpenSSL 3 or later, found {version.strip()!r}")
+        return
     if not (BUILD / "primary.bin").exists():
         print("skip  QEMU network test: build.sh made no image")
         return
