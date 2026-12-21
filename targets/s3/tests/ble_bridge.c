@@ -31,7 +31,8 @@ static void put(int type, const void *data, unsigned size)
 static void command(uint16_t opcode, const uint8_t *params, unsigned size)
 {
     uint8_t p[260] = {0x01, (uint8_t)opcode, (uint8_t)(opcode >> 8), (uint8_t)size};
-    memcpy(p + 4, params, size);
+    if (size)
+        memcpy(p + 4, params, size);
     put('H', p, 4 + size);
 }
 

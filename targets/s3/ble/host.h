@@ -105,7 +105,7 @@ typedef struct {
     uint16_t cccd;
     uint8_t signal_id;
     uint32_t since, indicated, online_at;
-    uint16_t rx_have, rx_want;
+    uint32_t rx_have, rx_want; /* rx_want can exceed BLE_PDU; then rx_drop. */
     bool rx_drop;
     uint8_t rx[BLE_PDU];
 } ble_link_t;

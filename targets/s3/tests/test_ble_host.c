@@ -179,6 +179,8 @@ static void invariants(void)
     CHECK(host.link.bond < (int)host.count);
     CHECK(host.code >= -1 && host.code <= 999999);
     CHECK(host.link.rx_have <= BLE_PDU || host.link.rx_drop);
+    CHECK(host.link.rx_have < 4 || host.link.rx_have <= host.link.rx_want);
+    CHECK(host.link.rx_have < 4 || host.link.rx_drop || host.link.rx_want <= BLE_PDU);
 }
 
 static void event(const ble_event_t *e)
@@ -445,6 +447,36 @@ static void fuzz_layers(void)
         }
 }
 
+/* ACL fragments straight from a controller: any header, any boundary
+ * flags, fragments longer than any PDU, lengths near the 16-bit limit. */
+static void raw_acl(void)
+{
+    static const uint16_t lengths[] = {0, 1, 3, 247, 248, 0xFFFB, 0xFFFC, 0xFFFD, 0xFFFE, 0xFFFF};
+    uint8_t p[600];
+    for (unsigned state = 0; state < STATES; ++state)
+        for (unsigned round = 0; round < 3000; ++round) {
+            restore(state);
+            unsigned pieces = 1 + next() % 8;
+            for (unsigned k = 0; k < pieces; ++k) {
+                unsigned n = next() % 3 == 0 ? 200 + next() % 400 : next() % 40;
+                fill(p, n);
+                if (n >= 4 && (k == 0 || next() % 4 == 0)) {
+                    uint16_t size = next() % 2 ? lengths[next() % 10] : (uint16_t)next();
+                    p[0] = (uint8_t)size;
+                    p[1] = (uint8_t)(size >> 8);
+                    p[2] = (uint8_t)(next() % 2 ? 4 + next() % 3 : next());
+                    p[3] = 0;
+                }
+                uint8_t boundary = (uint8_t)(k == 0 ? (next() % 2 ? BLE_ACL_FIRST_FLUSHABLE : BLE_ACL_FIRST)
+                                                    : next() % 5 ? BLE_ACL_CONTINUE : next() % 4);
+                ble_controller_acl(&host, HANDLE, boundary, p, (uint16_t)n);
+                invariants();
+            }
+            ble_poll(&host);
+            completed();
+        }
+}
+
 /* Every prefix of the real commands in the state that expects them. */
 static void truncations(void)
 {
@@ -605,6 +637,7 @@ int main(void)
 {
     build_states();
     fuzz_layers();
+    raw_acl();
     truncations();
     out_of_order();
     records();

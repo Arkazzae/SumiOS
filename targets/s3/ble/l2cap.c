@@ -91,7 +91,8 @@ static void signal(ble_host_t *host, uint8_t code, uint8_t id, const uint8_t *da
     pdu[0] = code;
     pdu[1] = id;
     put16(pdu + 2, size);
-    memcpy(pdu + 4, data, size);
+    if (size)
+        memcpy(pdu + 4, data, size);
     ble_l2cap_send(host, CID_SIGNAL, pdu, (uint16_t)(4 + size));
 }
 
@@ -99,7 +100,8 @@ static void reject(ble_host_t *host, uint8_t id, uint16_t reason, const uint8_t 
 {
     uint8_t body[6];
     put16(body, reason);
-    memcpy(body + 2, data, size);
+    if (size)
+        memcpy(body + 2, data, size);
     signal(host, COMMAND_REJECT, id, body, (uint16_t)(2 + size));
 }
 
@@ -202,12 +204,13 @@ void ble_l2cap_receive(ble_host_t *host, uint8_t boundary, const uint8_t *data, 
             if (n > size)
                 n = size;
             memcpy(l->rx + l->rx_have, data, n);
-            l->rx_have = (uint16_t)(l->rx_have + n);
+            l->rx_have += n;
             data += n;
             size = (uint16_t)(size - n);
             if (l->rx_have < 4)
                 return;
-            l->rx_want = (uint16_t)(4 + get16(l->rx));
+            /* 32 bits: a length near 0xFFFF must not wrap. */
+            l->rx_want = 4u + get16(l->rx);
             if (l->rx_want > BLE_PDU)
                 l->rx_drop = true;
             if (l->rx_want == 4 && size) {
@@ -217,7 +220,7 @@ void ble_l2cap_receive(ble_host_t *host, uint8_t boundary, const uint8_t *data, 
             }
             continue;
         }
-        unsigned n = (unsigned)(l->rx_want - l->rx_have);
+        uint32_t n = l->rx_want - l->rx_have;
         if (size > n) {
             /* More than the header announced: a broken PDU. */
             l->rx_have = 0;
@@ -227,12 +230,12 @@ void ble_l2cap_receive(ble_host_t *host, uint8_t boundary, const uint8_t *data, 
         n = size;
         if (!l->rx_drop)
             memcpy(l->rx + l->rx_have, data, n);
-        l->rx_have = (uint16_t)(l->rx_have + n);
+        l->rx_have += n;
         size = 0;
     }
     if (l->rx_have >= 4 && l->rx_have == l->rx_want) {
         bool drop = l->rx_drop;
-        uint16_t have = l->rx_have;
+        uint16_t have = (uint16_t)l->rx_have;
         l->rx_have = 0;
         l->rx_drop = false;
         if (!drop)
