@@ -376,6 +376,10 @@ Bluetooth baseband, a tuner for 2402, 2426 and 2480 MHz, and the radio
 timing words. The last three do not exist in this repository yet, because
 their values are not measured.
 
+A buffer holds 255 octets although most advertising PDUs have at most 37:
+extended ones may be longer, and a damaged PDU can claim any length
+before its CRC is known. Eight of them bridge a poll that comes late.
+
 ## API
 
 ```c
@@ -420,8 +424,10 @@ Sizes come from `xtensa-esp32s3-elf-gcc` 15.2 with `-Os`
 | Code and constants of the link layer: ll.c, channel.c, ccm.c | 7,091 |
 | Curve code shared with TLS: ec.c, bn.c, bn_soft.c | 6,760 |
 | Native store glue | 111 |
-| Code and constants of the passive receiver | 2,856 |
+| Code and constants of the passive receiver | 2,859 |
+| `ble_core_t`, its state | 84 |
 | Its memory shared with the core, from the caller | 2,756 |
+| of which eight receive buffers of 272 octets | 2,176 |
 | Deepest stack: a P-256 step from `ble_poll` | about 1,450 |
 
 The link layer's 864 bytes are:
@@ -515,7 +521,7 @@ The AES key schedule and encryption it shares with Wi-Fi in
   stopped event, and every failure of the start. The model counts
   anything that could transmit. It shares the notes' mistakes, if any.
 * [ble_quiet.py](../tests/ble_quiet.py): core.c needs no function from
-  outside, and 26 copies of it, broken on purpose, fail the test above.
+  outside, and 29 copies of it, broken on purpose, fail the test above.
   Twelve of them would transmit or could.
 
 Some checks run separately:

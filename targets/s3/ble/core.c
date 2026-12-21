@@ -44,8 +44,7 @@ enum {
     INT_ALL = INT_TX | INT_RX | INT_END | INT_SKIP | INT_ERROR,
 };
 
-/* Exchange memory. The offsets are those of the segments the library
- * uses. SEGMENT_TX is where it keeps transmit descriptors: here nothing
+/* Exchange memory. What is mapped lies where the library has it. SEGMENT_TX is where it keeps transmit descriptors: here nothing
  * is ever mapped there. */
 enum {
     SEGMENT_TABLE = 0, SEGMENT_CONTROL = 1, SEGMENT_RING = 3, SEGMENT_TX = 4,
@@ -189,18 +188,20 @@ static ble_core_status_t off(ble_core_t *c, ble_core_status_t why)
     return why;
 }
 
-/* First offset of a segment. The library's layout, all of it ascending,
- * because the core may find a segment by comparing neighbours. */
+/* First offset of a segment. An unused one starts 1 KiB after the last
+ * used one before it. So no used segment reaches further than 1 KiB, also
+ * if the core takes the next register for its end. */
 static uint32_t segment_start(unsigned m)
 {
-    static const uint8_t FIRST[] = {0, 1, 3, 4, 5, 7, 8}; /* in 1 KiB */
-    if (m < sizeof FIRST)
-        return FIRST[m] * 0x400u;
-    if (m < 17)
-        return 0x2400u + 0x800u * (m - 7);
-    if (m == 17)
-        return 0x7400u;
-    return 0x3000u + 0x400u * m;
+    if (m >= SEGMENT_BUFFER + BLE_CORE_BUFFERS)
+        return AT_BUFFER + BUFFER_STEP * BLE_CORE_BUFFERS;
+    if (m >= SEGMENT_BUFFER)
+        return AT_BUFFER + BUFFER_STEP * (m - SEGMENT_BUFFER);
+    if (m > SEGMENT_RING)
+        return AT_RING + 0x400;
+    if (m == SEGMENT_RING)
+        return AT_RING;
+    return AT_CONTROL * m;
 }
 
 static const volatile void *segment_memory(const ble_core_memory_t *memory, unsigned m)

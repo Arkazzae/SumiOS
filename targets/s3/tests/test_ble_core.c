@@ -19,6 +19,7 @@ static struct {
     uint32_t time;             /* half slots */
     unsigned tuned;            /* MHz */
     unsigned kicks, dropped;
+    uint32_t moved;            /* added to every device address */
     bool stuck_reset, stopped_clock, deaf_mapping, refuse_tune, refuse_baseband, hang;
     unsigned late;             /* half slots lost between clock and kick */
     void (*tamper)(void);      /* runs when the driver samples the clock */
@@ -41,7 +42,7 @@ static struct {
 static uint32_t to_device(void *context, const volatile void *p)
 {
     (void)context;
-    return DEVICE + (uint32_t)((const volatile uint8_t *)p - (const volatile uint8_t *)&memory);
+    return DEVICE + hw.moved + (uint32_t)((const volatile uint8_t *)p - (const volatile uint8_t *)&memory);
 }
 
 /* Exchange memory as the core sees it. */
@@ -268,6 +269,9 @@ static void test_start(void)
     CHECK_EQ(hw.regs[0x080 / 4], 0xabcdef11u);
     CHECK_EQ(hw.regs[0x2c4 / 4], 0x03fc000bu);
     CHECK_EQ(hw.regs[0x2c8 / 4], 0);
+    for (unsigned m = 1; m < 40; m++) /* ascending, in steps of 1 KiB */
+        CHECK(hw.regs[(0x204 + 4 * m) / 4] >> 18 >= hw.regs[(0x200 + 4 * m) / 4] >> 18);
+    CHECK_EQ(hw.regs[(0x204 + 4 * 4) / 4] >> 18 << 2, 0x1400); /* the ring's segment ends here */
     CHECK_EQ(hw.regs[0] & 0x600, 0); /* damaged PDUs are reported */
     /* The lists are empty and lie in zeroed memory. */
     CHECK_EQ(hw.regs[0x130 / 4] >> 16, 0);
@@ -297,6 +301,14 @@ static void test_start(void)
 
 static void test_bad_config(void)
 {
+    /* Memory outside the mapping unit's 1 MiB, or not aligned. */
+    static const uint32_t MOVED[] = {0x00080000u, (uint32_t)-0x000a0000, 0x00070000u - 0x200, 2};
+    for (unsigned i = 0; i < sizeof MOVED / sizeof MOVED[0]; i++) {
+        power_up();
+        hw.moved = MOVED[i];
+        CHECK_EQ(start(), BLE_CORE_BAD_ARGS);
+        check_off();
+    }
     power_up();
     ble_core_config_t c = config();
     c.radio_count = 0;

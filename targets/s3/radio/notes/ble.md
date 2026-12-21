@@ -565,20 +565,21 @@ Event entry, 16 octets, from EM `0x0000`. Sixteen entries, used in turn.
 ## Passive receiver
 
 [core.c](../../ble/core.c) listens and does nothing else. This is its
-sequence, from reset to the first PDU. Steps 1 to 3 are the caller's.
+sequence, from reset to the first PDU. Steps 1 and 2 are the caller's,
+10 and 12 are its hooks.
 
 | Step | Registers | Why it cannot transmit | Who does it |
 | --- | --- | --- | --- |
 | 1. Modem power, clocks and resets, [Power-on](#power-on) steps 0, 2 and 4 | `0x60026014` bits 11, 16, 17, `0x60026018`, `0x60008090/94` | Power and clocks only. After reset the core is disabled | Ours, not written for the BT bits yet |
 | 2. Radio front end and receive calibration | [../phy](../phy) | The receive PHY starts no tone and no PA | Ours |
-| 3. Bluetooth baseband: receive path, correlator, gain, detection. Hook `baseband` | `0x60011000`, `0x60011800`, `0x6001C000` | Settings only; a packet is started by the core. The transmit half of the library's set-up is left out | **Not covered**, see below |
-| 4. Interrupts off, core disabled, reset | `+0x00C`, `+0x000` bit 8, then bit 31 | Stops whatever ran | core.c |
-| 5. Version is `0x09001B00` | `+0x004` | Read | core.c |
-| 6. Clear and fill the exchange memory | RAM | The core is disabled and unmapped | core.c |
-| 7. Map five kinds of memory: events and frequencies `0x0000`, control `0x0400`, ring `0x1000`, eight buffers from `0x7800` | `+0x204..+0x2A0`, `+0x2C4`, `+0x2C8` | `0x1400`, the place of transmit descriptors, stays unmapped | core.c |
-| 8. Test modes off | `+0x0D0 = 0`, `+0x050 = 0` | Clears the endless carrier and the test packets | core.c |
-| 9. Core control `0xF`, empty lists, longest PDU 255, ring pointer | `+0x000`, `+0x130..+0x174`, `+0x2D4`, `+0x024` | No event is programmed | core.c |
-| 10. Radio timing and the frequency table's offset | `+0x070..+0x09C`, `+0x0E0` | Delays used by an event; there is none | core.c, values from the caller |
+| 3. Interrupts off, core disabled, reset | `+0x00C`, `+0x000` bit 8, then bit 31 | Stops whatever ran | core.c |
+| 4. Version is `0x09001B00` | `+0x004` | Read | core.c |
+| 5. Clear and fill the exchange memory | RAM | The core is disabled and unmapped | core.c |
+| 6. Map five kinds of memory: events and frequencies `0x0000`, control `0x0400`, ring `0x1000`, eight buffers from `0x7800` | `+0x204..+0x2A0`, `+0x2C4`, `+0x2C8` | `0x1400`, the place of transmit descriptors, stays unmapped | core.c |
+| 7. Test modes off | `+0x0D0 = 0`, `+0x050 = 0` | Clears the endless carrier and the test packets | core.c |
+| 8. Core control `0xF`, empty lists, longest PDU 255, ring pointer | `+0x000`, `+0x130..+0x174`, `+0x2D4`, `+0x024` | No event is programmed | core.c |
+| 9. Radio timing and the frequency table's offset | `+0x070..+0x09C`, `+0x0E0` | Delays used by an event; there is none | core.c, values from the caller |
+| 10. Bluetooth baseband: receive path, correlator, gain, detection. Hook `baseband` | `0x60011000`, `0x60011800`, `0x6001C000` | Settings only; a packet is started by the core. The transmit half of the library's set-up is left out | **Not covered**, see below |
 | 11. Enable, wait for the clock to move, enable status bits | `+0x000` bit 8, `+0x01C`, `+0x00C` | An enabled core without a kick is idle | core.c |
 | 12. Tune. Hook `tune` | RF PLL | The receive path only | Ours for 2412 to 2472 MHz, **not** for 2402, 2426, 2480 |
 | 13. Control structure of a passive scan | RAM: FORMAT 8, 1 Mbit/s, access address `0x8E89BED6`, CRC init `0x555555`, no filter, channel, window; the rest 0 | FORMAT 8 has no transmit phase. Active scan is 9 | core.c |
@@ -613,6 +614,38 @@ Bits 9 and 10 of `+0x000`, which the library sets, stay clear. Bit 9 is
 ADVERTFILT_EN `[external]` and probably hides damaged advertising PDUs
 `[hypothesis]`. The receiver counts those.
 
+Values taken over from the library's writes without a known meaning: bit
+5 of CS `+0`, bit 11 of CS `+2`, bit 12 of CS `+4` (a receive threshold
+by its public name), the entry's words `+12` and `+14`, and bits 3:0 of
+`+0x000` (default window, by its public name). They choose how the core
+works and are the same on every board. The radio words are different:
+they are times of this board's radio, so core.c has none of them and
+refuses to start without them.
+
+### What core.c leaves out
+
+The library writes more on its way to a passive scan. The model in the
+tests is written from the same notes, so it cannot notice what is
+missing. `[static]` `r_lld_core_init`, `r_rf_rw_v9_le_init`,
+`r_lld_scan_start`, `r_lld_rxdesc_check`, `r_lld_update_rxbuf`.
+
+| Left out | Why |
+| --- | --- |
+| `+0x2D0` and status bit 18 | The library moves the core to another receive descriptor there, only when it resizes the buffers. In normal running it gives a descriptor back in memory alone, and so does core.c |
+| `+0x000` bits 9, 10, 20 | 9 and 10: see above. 20 concerns connections by both public names |
+| `+0x120`, `+0x124` | Steps between advertising channels, limits for auxiliary packets, backoff of active scans |
+| `+0x148` | Search timeout, reset value 16 in 5.x `[external]`, and the library writes 16 |
+| `+0x178`, `+0x17C` | Random numbers for private addresses |
+| `+0x2D8`, status bits 21 and 22 | Only behind a configuration flag |
+| `+0x32C..`, `+0x360`, `+0x364` | Priority against Wi-Fi, limits of the scan. **Doubtful**: a scan might need them |
+| `0x60011050`, `0x60011868` | Baseband, belong into the `baseband` hook |
+| CS `+24`, `+40`, `+42` | Zero in core.c, and zero in the library's scan |
+| Lists with 12 and 10 empty entries | core.c names lists with no entries. No filter is on |
+| Mapping registers of unused segments | core.c gives them starts of its own. **Doubtful** if the core looks at disabled registers |
+
+The caller's radio words have to cover `+0x070..+0x09C` and `+0x0E0`.
+core.c sets only the frequency table's offset there.
+
 ### What the PHY lacks
 
 | Need | State |
@@ -645,20 +678,18 @@ ring, and one stopped halfway. Reset once and check that the installed
 firmware starts.
 
 **Record.** Counts only, per channel: events, skipped events, good PDUs,
-CRC errors, other errors, overruns, PDU types 0 to 15, TxAdd and RxAdd, a
-histogram of lengths, RSSI in steps of 5 dB. Also the version register,
+CRC errors, other errors, overruns, PDU types 0 to 15, PDUs of a length
+their type cannot have, RSSI in steps of 5 dB. Also the version register,
 the status bits ever seen, the error register, the half-slot clock at the
 start and the end, and the words of `+0x000..+0x0E0` once. No payload, no
-address and no name leaves the chip. To count senders, the image hashes
-each address with a random key that it draws at start and never prints.
-It prints the number of different hashes.
+address, no name and no number of devices leaves the chip.
 
 | Check | Success |
 | --- | --- |
 | Core | Version `0x09001B00`; the clock gains 3,200 ± 1 half slots per second |
 | Silence | Status bit 1 never set, `BLE_CORE_SENT` never returned |
 | Reception | At least 100 good PDUs on each channel, with a phone advertising nearby |
-| Plausible | Types 0 to 7 only, lengths 6 to 255, types 0, 2, 4 and 6 at most 37 |
+| Plausible | Types 0 to 7 only, no impossible length |
 | Channel | The descriptor's channel is always the one asked for |
 | Quality | More good PDUs than CRC errors with the phone within a metre |
 | Ring | After the held-back poll reception goes on and the order is kept |
@@ -666,8 +697,11 @@ It prints the number of different hashes.
 
 **If nothing arrives.** Look in this order: version and clock (steps 4 to
 11), end or skip bits (13, 14), CRC errors (baseband works, whitening or
-frequency does not), sync errors, then the tuner with bit 25 the other
-way round.
+frequency does not), sync errors, the tuner with bit 25 the other way
+round, then the doubtful rows of
+[What core.c leaves out](#what-corec-leaves-out). If exactly eight PDUs
+arrive and then none, the core did want to be told about free
+descriptors.
 
 A second radio that watches 2402, 2426 and 2480 MHz would prove silence
 from outside. Without one, silence rests on the status bit and on the

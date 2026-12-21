@@ -49,6 +49,9 @@ OTHER = [
     ("clock not wrapped", [("start = (start + LEAD) & CLOCK_MASK;", "start = start + LEAD;")]),
     ("endless wait", [("if (((t - c->deadline) & CLOCK_MASK) < CLOCK_MASK / 2)", "if (0)")]),
     ("overrun not seen", [("if (b[BUFFER_SIZE - k] != CANARY)", "if (0)")]),
+    ("any memory accepted", [("at > 0x3fd00000u - BUFFER_SIZE - 0x38 || at & 3", "0")]),
+    ("unaligned memory accepted", [(" || at & 3", "")]),
+    ("a gap in the ring's segment", [("return AT_RING + 0x400;", "return AT_BUFFER;")]),
     ("version ignored", [("if (rd(c, VERSION) != BLE_CORE_VERSION)", "if (0)")]),
 ]
 
