@@ -481,6 +481,15 @@ class ManagerTest(unittest.TestCase):
         air.run(20000, lambda f: air.service)
         self.assertEqual(air.service, [(200, 6000, 1)])
         self.assertEqual(air.aps[0].associations, 1)
+        # A service that starts during a search waits for its end.
+        air.sent.clear()
+        air.ask(SCAN)
+        air.run(300)
+        self.assertNotEqual(air.channel, 6)
+        air.call("G")
+        air.run(20000, lambda f: len(air.service) == 2)
+        self.assertEqual(air.service[1], (200, 6000, 1))
+        self.assertEqual({c for _, c, _ in air.sent}, {6})
 
     def test_strongest_known(self):
         crowd = [AP(f"X{i}", number=100 + i, channel=1 + i % 13, rssi=-30) for i in range(36)]
@@ -576,7 +585,10 @@ class ManagerTest(unittest.TestCase):
         self.assertEqual(air.reach(FAILED).reason, WRONG_PASSWORD)
         tries = air.aps[0].associations
         self.assertEqual(tries, 2)
-        air.run(100000)  # nobody hammers an access point with a bad password
+        # Nobody hammers an access point with a bad password, or searches.
+        air.turns()
+        air.run(100000)
+        self.assertEqual(air.turns(), 0)
         self.assertEqual((air.aps[0].associations, air.radio), (tries, False))
         # A new request may try again.
         air.aps[0].password = PASS
@@ -774,12 +786,27 @@ class ManagerTest(unittest.TestCase):
         """The bridge dies when it is polled or asked to send while busy."""
         air = self.air(AP("Home"), stored=stored(HOME))
         air.call("G")
-        for i in range(400):
+        for i in range(2000):
             air.call("x", bytes([2 * (i % 3 == 0)]))
             air.run(10)
-        air.call("x", b"\0")
-        air.run(20000, lambda f: air.service)
+            if air.service:
+                break
         self.assertEqual(air.service, [(200, 6000, 1)])
+
+    def test_answer_within_a_burst(self):
+        """An answer sent from inside a poll ends the turn's polling."""
+        air = self.air(AP("Home"), stored=stored(HOME))
+        self.online(air)
+        ap = air.aps[0]
+        for _ in range(3):  # new keys, with beacons right behind
+            air.sent.clear()
+            for frame in (ap.message1(), ap.beacon(False), ap.beacon(False)):
+                air.call("R", struct.pack("<bB", ap.rssi, ap.channel) + frame)
+            air.run(200)
+            self.assertGreaterEqual(len(air.sent), 2)
+        air.call("G")
+        air.run(20000, lambda f: air.service)
+        self.assertEqual((air.service, ap.associations), ([(200, 6000, 1)], 1))
 
     # The cable has no internet by design.
     def test_cable_is_never_used(self):

@@ -42,7 +42,7 @@ static void put(int type, const void *data, unsigned size)
 /* ---- The radio ------------------------------------------------------------- */
 
 static struct {
-    bool on, broken, busy;
+    bool on, broken, busy, sending; /* A frame takes until the next step. */
     unsigned starting, head, count, dropped;
     uint8_t *memory;
     struct {
@@ -55,8 +55,10 @@ static struct {
 static bool rf_send(void *c, const uint8_t *frame, unsigned size, bool encrypt)
 {
     (void)c;
-    if (!radio.on || radio.busy || encrypt)
+    /* Only a goodbye may come while a frame is on its way. */
+    if (!radio.on || encrypt || (frame[0] != 0xc0 && (radio.busy || radio.sending)))
         die("a frame for a radio that cannot send it");
+    radio.sending = true;
     put('F', frame, size);
     return true;
 }
@@ -123,7 +125,7 @@ static void rf_stop(void *c)
 static unsigned rf_poll(void *c, unsigned budget)
 {
     (void)c;
-    if (!radio.on || radio.busy)
+    if (!radio.on || radio.busy || radio.sending)
         die("polled while off or sending");
     unsigned n = 0;
     for (; n < budget && radio.count; ++n) {
@@ -139,7 +141,7 @@ static unsigned rf_poll(void *c, unsigned budget)
 static bool rf_ready(void *c)
 {
     (void)c;
-    return !radio.busy;
+    return !radio.busy && !radio.sending;
 }
 
 static s3_wifi_radio_t rf = {
@@ -275,6 +277,7 @@ static void services_task(void *c, uint32_t now)
 static void step(void)
 {
     ++clock_ms;
+    radio.sending = false;
     s3_wifi_arm(&tasks[WIFI], clock_ms);
     svc_net_arm(&tasks[SERVICES], clock_ms);
     if (!s3_wait(tasks, TASKS, clock_ms))
