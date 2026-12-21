@@ -1,9 +1,9 @@
 #include "test.h"
 #include "../civil.h"
-#include "../app.h"
 #include "../preferences.h"
 #include "shell/cities.h"
 #include "shell/date.h"
+#include <stdio.h>
 #include <string.h>
 
 const char *os_language(void)
@@ -75,7 +75,7 @@ static void civil(void)
 
 static void notice(void)
 {
-    s3_notice_focus(S3_APP_CLOCK);
+    s3_notice_focus("clock");
     char title[68];
     memset(title, 'x', 62);
     memcpy(title + 62, "ąabc", 6);
@@ -90,9 +90,9 @@ static void notice(void)
     CHECK(!strcmp(n->line, "00:30"));
     CHECK_EQ(n->colour, 0xf81f);
     CHECK(!s3_notice_tick(30000020));
-    s3_notice_focus(S3_APP_CALENDAR);
+    s3_notice_focus("calendar");
     os_card(&(os_card_t){.title = "Ferry", .end = 70000000, .alert = "Ferry soon"});
-    s3_notice_focus(S3_APP_COUNT);
+    s3_notice_focus(NULL);
     CHECK(s3_notice() == n);
     CHECK(!s3_notice_tick(30000019));
     CHECK(s3_notice_tick(30000020));
@@ -103,17 +103,58 @@ static void notice(void)
     CHECK(!strcmp(s3_notice()->title, "Ferry"));
     CHECK(s3_notice_tick(70000000));
     s3_notice_ack();
-    s3_notice_focus(S3_APP_CLOCK);
+    s3_notice_focus("clock");
     os_card(&(os_card_t){.title = "Untimed"});
     CHECK(s3_notice()->active && !s3_notice_tick(INT64_MAX - 1));
     os_card(&(os_card_t){.end = 2000});
     os_card(NULL);
     CHECK(!n->active);
+    s3_notice_focus(NULL);
+    os_card(&(os_card_t){.title = "No app is open"});
+    CHECK(!s3_notice()->active);
+}
+
+/* A few cards serve any app by its id. */
+static void pool(void)
+{
+    char ids[S3_NOTICES + 1][16];
+    for (int i = 0; i <= S3_NOTICES; ++i) {
+        memcpy(ids[i], "fifteen-chars-", 14);
+        ids[i][14] = (char)('a' + i);
+        ids[i][15] = 0;
+        s3_notice_focus(ids[i]);
+        os_card(&(os_card_t){.title = ids[i], .end = 100 + i, .alert = "Now"});
+    }
+    /* Each app keeps its own, whatever became of the string it was named
+     * by. One app too many has none. */
+    memset(ids, 'x', sizeof ids);
+    for (unsigned i = 0; i < S3_NOTICES; ++i) {
+        CHECK(s3_notice_at(i)->active && !strcmp(s3_notice_owner(i), s3_notice_at(i)->title));
+        CHECK_EQ(s3_notice_owner(i)[14], 'a' + (int)i);
+    }
+    CHECK(!s3_notice_at(S3_NOTICES) && !*s3_notice_owner(S3_NOTICES));
+    /* Posting again takes the same card. */
+    s3_notice_focus("fifteen-chars-b");
+    os_card(&(os_card_t){.title = "Again", .end = 101, .alert = "Now"});
+    CHECK(!strcmp(s3_notice_at(1)->title, "Again"));
+    /* Only the open app's own end waits until it closes. */
+    CHECK(s3_notice_tick(200));
+    CHECK(s3_notice_at(0)->expired && s3_notice_at(1)->active && s3_notice_at(3)->expired);
+    s3_notice_focus(NULL);
+    CHECK(s3_notice_tick(200) && s3_notice_at(1)->expired);
+    /* An alert keeps its card until it is dismissed, then it is free. */
+    s3_notice_focus("late");
+    os_card(&(os_card_t){.title = "Late"});
+    CHECK(!s3_notice()->active);
+    s3_notice_dismiss(2);
+    os_card(&(os_card_t){.title = "Late"});
+    CHECK(s3_notice_at(2)->active && !memcmp(s3_notice_owner(2), (char[16]){"late"}, 16));
 }
 
 int main(void)
 {
     civil();
     notice();
+    pool();
     TEST_END();
 }

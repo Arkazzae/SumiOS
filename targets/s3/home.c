@@ -160,17 +160,6 @@ void s3_home_refuse(const desktop_t *d)
     });
 }
 
-/* The id of card `i`: a pinned package's, or that of an app on the card. */
-static const char *identity(unsigned i)
-{
-    const char *owner = s3_notice_owner(i);
-    if (owner)
-        return owner;
-    shell_app_t a;
-    s3_home_app(s3_app_view(i) - COUNTDOWN, "en", &a);
-    return a.id;
-}
-
 static void restore(desktop_t *d)
 {
     if (!resume)
@@ -189,7 +178,7 @@ static void restore(desktop_t *d)
     shell_time(&shell, s3_wall_utc(), d->now);
     for (unsigned i = 0; i < S3_NOTICES; ++i) {
         const s3_notice_t *n = s3_notice_at(i);
-        const char *id = identity(i);
+        const char *id = s3_notice_owner(i);
         if (!id[0])
             continue;
         os_card_t card = {
@@ -217,7 +206,7 @@ static void dismissed(void)
     for (unsigned i = 0; i < S3_NOTICES; ++i) {
         if (!s3_notice_at(i)->expired)
             continue;
-        const char *id = identity(i);
+        const char *id = s3_notice_owner(i);
         unsigned j = 0;
         while (j < SHELL_CARDS && memcmp(shell.cards[j].id, id, LIVE_ID))
             ++j;

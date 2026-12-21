@@ -1,5 +1,4 @@
 #include "civil.h"
-#include "app.h"
 #include "preferences.h"
 #include "shell/cities.h"
 #include "shell/date.h"
@@ -9,12 +8,11 @@
  * authoritative wall time until the user supplies one. */
 static bool known;
 static int64_t base, tick;
-/* One card per pinned package, then a few for the apps on the card,
- * each kept under the id of the app that set it. */
+/* Each card is kept under the id of the app that set it. Strings are
+ * copied, as the app's page goes when it closes. */
 static s3_notice_t notices[S3_NOTICES];
-static char owners[S3_NOTICES - S3_APP_COUNT][16]; /* An id and its zero, as in a package. */
-static unsigned focus = S3_NOTICES;
-static const char *card_owner; /* The open app on the card, until close. */
+static char owners[S3_NOTICES][16]; /* An id and its zero, as in a package. */
+static const char *focus; /* The open app, until it closes. */
 
 void s3_wall_forget(void)
 {
@@ -111,47 +109,36 @@ static void copy(char *out, const char *text)
     out[n] = 0;
 }
 
-void s3_notice_focus(unsigned app)
+void s3_notice_focus(const char *id)
 {
-    focus = app < S3_APP_COUNT ? app : S3_NOTICES;
-    card_owner = NULL;
+    focus = id;
 }
 
-void s3_notice_focus_card(const char *id)
-{
-    focus = S3_NOTICES;
-    card_owner = id;
-}
-
-/* The card of the open app on the card: its own, or a free one. None
- * when all of them are taken by other apps. */
+/* The card of the open app: its own, or a free one with `take`. None when
+ * all of them are taken by other apps. */
 static inline __attribute__((always_inline)) unsigned owned(const char *id, bool take)
 {
     unsigned free = S3_NOTICES;
-    for (unsigned i = S3_APP_COUNT; i < S3_NOTICES; ++i) {
-        char *owner = owners[i - S3_APP_COUNT];
-        if (!strncmp(owner, id, sizeof owners[0]))
+    for (unsigned i = 0; i < S3_NOTICES; ++i) {
+        if (!strncmp(owners[i], id, sizeof owners[0]))
             return i;
         if (free == S3_NOTICES && !notices[i].active && !notices[i].expired)
             free = i;
     }
     if (take && free < S3_NOTICES) {
-        char *owner = owners[free - S3_APP_COUNT];
-        size_t n = 0;
-        while (n < sizeof owners[0] - 1 && id[n]) {
-            owner[n] = id[n];
-            ++n;
+        char *owner = owners[free];
+        /* Zeros to the end: the shell compares the whole field. */
+        for (size_t n = 0; n < sizeof owners[0]; ++n) {
+            owner[n] = n < sizeof owners[0] - 1 ? *id : 0;
+            id += *id != 0;
         }
-        owner[n] = 0;
     }
     return take ? free : S3_NOTICES;
 }
 
 void os_card(const os_card_t *card)
 {
-    unsigned at = focus;
-    if (card_owner)
-        at = owned(card_owner, card != NULL);
+    unsigned at = focus ? owned(focus, card != NULL) : S3_NOTICES;
     if (at >= S3_NOTICES)
         return;
     s3_notice_t *n = &notices[at];
@@ -185,20 +172,20 @@ const s3_notice_t *s3_notice(void)
     return front();
 }
 
-const s3_notice_t *s3_notice_at(unsigned app)
+const s3_notice_t *s3_notice_at(unsigned i)
 {
-    return app < S3_NOTICES ? &notices[app] : NULL;
+    return i < S3_NOTICES ? &notices[i] : NULL;
 }
 
-const char *s3_notice_owner(unsigned app)
+const char *s3_notice_owner(unsigned i)
 {
-    return app >= S3_APP_COUNT && app < S3_NOTICES ? owners[app - S3_APP_COUNT] : NULL;
+    return i < S3_NOTICES ? owners[i] : "";
 }
 
-void s3_notice_dismiss(unsigned app)
+void s3_notice_dismiss(unsigned i)
 {
-    if (app < S3_NOTICES)
-        notices[app].expired = false;
+    if (i < S3_NOTICES)
+        notices[i].expired = false;
 }
 
 bool s3_notice_tick(int64_t now)
@@ -206,9 +193,10 @@ bool s3_notice_tick(int64_t now)
     bool alert = false;
     for (unsigned i = 0; i < S3_NOTICES; ++i) {
         s3_notice_t *n = &notices[i];
-        /* While open, Clock handles its own alarm. Calendar reminders
-         * still need to wake the display in every app. */
-        if (!n->active || now < n->end || (i == S3_APP_CLOCK && focus == i))
+        /* The open app sees the end of its own card, as in the release.
+         * If it leaves the card, the alert comes once the app closes.
+         * Those of other apps wake the display at any time. */
+        if (!n->active || now < n->end || (focus && !strncmp(owners[i], focus, sizeof owners[0])))
             continue;
         n->active = false;
         n->expired = n->alert[0] != 0;

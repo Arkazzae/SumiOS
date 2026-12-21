@@ -249,7 +249,7 @@ int s3_app_open_card(int k, int64_t now)
     if (!usable(app))
         return S3_APPS_GONE;
     namespace = ((const os_package_t *)OS_APP_DATA)->id;
-    s3_notice_focus_card(namespace);
+    s3_notice_focus(namespace);
     start(app, now);
     return S3_APPS_READY;
 }
@@ -279,13 +279,13 @@ bool s3_app_open(unsigned index, int64_t now)
     if (!usable(app))
         return false;
 #ifdef S3_BOOT_APPS
-    s3_notice_focus(index);
     /* QR retains the original numbered keys on existing volumes. */
 #ifdef HOST
     namespace = apps[index].id;
 #else
     namespace = index == S3_APP_QR ? NULL : ((const os_package_t *)OS_APP_DATA)->id;
 #endif
+    s3_notice_focus(namespace ? namespace : "qr");
 #endif
     start(app, now);
     return true;
@@ -309,7 +309,7 @@ void s3_app_close(void)
         s3_pcm_close();
         s3_play_forget();
         s3_files_release();
-        s3_notice_focus(S3_APP_COUNT);
+        s3_notice_focus(NULL);
 #endif
         memset(page.bytes, 0, active->memory);
         page_back();

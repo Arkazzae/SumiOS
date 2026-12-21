@@ -11,15 +11,13 @@ void s3_wall_set_us(int64_t utc_us); /* Keeps the fraction of a second. */
 bool s3_wall_set(unsigned city, const char *digits, unsigned count);
 bool s3_wall_local(unsigned city, os_time_t *out);
 
-/* One card per pinned package, then S3_CARD_NOTICES for apps on the
- * card, kept under their ids. Copy strings before releasing the MMU page. */
-enum { S3_CARD_NOTICES = 4, S3_NOTICES = S3_APP_COUNT + S3_CARD_NOTICES };
-void s3_notice_focus(unsigned app);
-/* The open app is on the card, under this id, until the next focus. */
-void s3_notice_focus_card(const char *id);
-/* The id of the app on the card that owns card `app`, NULL for a pinned
- * package's. An empty id for a card never used. */
-const char *s3_notice_owner(unsigned app);
+/* Cards of the apps, each kept under the id of the app that posted it,
+ * for as many apps at a time as the shell shows. */
+enum { S3_NOTICES = 4 };
+/* The open app, until the next focus. NULL with none open. */
+void s3_notice_focus(const char *id);
+/* The id of the app that owns card `i`, empty for one never used. */
+const char *s3_notice_owner(unsigned i);
 /* Packed to whole words, without padding: the times come first and are
  * read as two words, which the S3 does at any word address. */
 typedef struct __attribute__((packed, aligned(4))) {
@@ -30,7 +28,7 @@ typedef struct __attribute__((packed, aligned(4))) {
 } s3_notice_t;
 _Static_assert(sizeof(s3_notice_t) == 212, "notice without padding");
 const s3_notice_t *s3_notice(void);
-const s3_notice_t *s3_notice_at(unsigned app);
-void s3_notice_dismiss(unsigned app);
+const s3_notice_t *s3_notice_at(unsigned i);
+void s3_notice_dismiss(unsigned i);
 bool s3_notice_tick(int64_t now);
 void s3_notice_ack(void);
