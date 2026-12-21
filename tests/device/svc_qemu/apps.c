@@ -54,6 +54,13 @@ static const char mail_ini[] = "[profile]\nname=Home\nhost=mail.example.test\nsm
                                "user=reader@example.test\npassword=letter-box\nsend=1\n";
 static const char ftp_ini[] = "[profile]\nname=Files\nhost=ftp.example.test\nuser=files\n"
                               "password=file-box\nroot=/pub\nupload=1\n";
+/* The runner's sshd: the user who runs it, its host key's pin from the
+ * build (ssh_test.h), then the same host with another pin. */
+#include "ssh_test.h"
+static const char ssh_ini[] = "[profile]\nname=Lab\nhost=ssh.example.test\nuser=" SSH_TEST_USER
+                              "\npassword=not-the-password\npin=" SSH_TEST_PIN "\n"
+                              "[profile]\nname=Other\nhost=ssh.example.test\nuser=" SSH_TEST_USER
+                              "\npassword=not-the-password\npin=" SSH_TEST_OTHER_PIN "\n";
 static const char chat_txt[] = "url=https://chat.example.test/v1/chat\nmodel=demo-1\nkey=test-key";
 
 /* The accounts go through profile_store, as the paired browser saves
@@ -62,7 +69,8 @@ static const char chat_txt[] = "url=https://chat.example.test/v1/chat\nmodel=dem
 bool app_accounts(void)
 {
     bool ok = profile_store("news", news_ini) && profile_store("nami", nami_ini) &&
-              profile_store("mail", mail_ini) && profile_store("ftp", ftp_ini);
+              profile_store("mail", mail_ini) && profile_store("ftp", ftp_ini) &&
+              profile_store("ssh", ssh_ini);
     volume_private = true;
     os_file_t *f = os_open("/chat.txt", OS_WRITE);
     ok = f && os_write(f, chat_txt, sizeof chat_txt - 1) && ok;

@@ -14,7 +14,13 @@
 #include "../fiber.h"
 #include "../ssh/ssh.h"
 
-enum { SSH_POLL = 1000 }; /* ms between checks of the job's time while output is awaited */
+enum { SSH_POLL = 1000 };
+
+#ifdef SSH_TEST_KEY
+/* QEMU test images only: an Ed25519 seed for the client's test-only
+ * public key login, as an unprivileged sshd cannot check passwords. */
+const uint8_t *svc_ssh_test_key;
+#endif /* ms between checks of the job's time while output is awaited */
 
 typedef struct {
     stream_t *stream;
@@ -62,6 +68,9 @@ int ssh_request(direct_t *d)
                          .command = d->input,
                          .out = d->out + d->used,
                          .limit = d->limit - d->used};
+#ifdef SSH_TEST_KEY
+        job.test_key = svc_ssh_test_key;
+#endif
         link_t l = {c, &job};
         ssh_io_t io = {link_read, link_write, link_yield, svc_random, &l};
         int result = ssh_run(s, &io, &job);

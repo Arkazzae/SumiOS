@@ -22,6 +22,8 @@ fi
 # Docker's CA, client certificate and key as PEM (docker.h).
 cc -std=c17 -O2 -Wall -Wextra -Werror $ssl -Itests "$src/chain.c" tests/tls_chain.c -lcrypto -o "$dest/chain"
 "$dest/chain" "$dest"
+# SSH host keys, a login key and the image's view of them, for this build.
+"$python" -B "$src/ssh_keys.py" "$dest"
 "$python" -B tls/roots.py tls/roots/names.txt tls/roots/mozilla.crt "$dest/roots.c"
 system=../../components/system/src
 # The release Weather files compile unchanged. snprintf and strtod are the
@@ -29,7 +31,8 @@ system=../../components/system/src
 # links the rest of the string functions.
 flags="$common $freestanding -I. -Itls -Isvc/compat -I$dest -I../../components/radio/include
        -I../../components/update/include -DS3_COLD_BOOT -DS3_MAPPED -DS3_BOOT_APPS -DSVC_TEST_TRUST
-       -DSVC_TEST_NET -Dsnprintf=s3_snprintf -Dstrtod=s3_strtod -fstack-usage"
+       -DSVC_TEST_NET -Dsnprintf=s3_snprintf -Dstrtod=s3_strtod -fstack-usage
+       -DED25519_SIGN -DSSH_TEST_KEY"
 # Objects named s3shell-* run from flash (boot/mapped.ld). The probe, the
 # scheduler and idle stay in IRAM.
 mkdir -p "$dest/obj"
@@ -39,15 +42,15 @@ for file in svc/net.c svc/stack.c svc/system.c svc/room.c svc/conn.c svc/http.c 
            svc/tasks.c fiber.c fiber_s3.S ip/core.c ip/tcp.c ip/dhcp.c ip/dns.c ip/sntp.c ip/opencores.c \
            tls/client.c tls/aead.c tls/cert.c tls/curve.c tls/hash.c tls/rsa.c crypto/*.c "$dest/roots.c" \
            boot/loader/sha256.c "$system/weather.c" "$system/forecast.c" ../../components/update/src/json.c \
-           store.c format.c decimal.c; do
+           store.c format.c decimal.c ssh/ssh.c ssh/packet.c ssh/ed25519.c; do
     n=$((n + 1))
     "$cc" $flags -c "$file" -o "$dest/obj/s3shell-svc-$n-${file##*/}.o"
 done
-# News, Nami, Mail and FTP: the release direct files unchanged, their heap
+# News, Nami, Mail, FTP and SSH: the release direct files unchanged, their heap
 # on leases in the room (svc/glue.c), with the native job layer and the
 # private account files.
 for file in "$system/direct/direct.c" "$system/direct/feeds.c" "$system/direct/api.c" \
-           "$system/direct/mail.c" "$system/direct/ftp.c" svc/network.c svc/jobs.c svc/accounts.c; do
+           "$system/direct/mail.c" "$system/direct/ftp.c" svc/network.c svc/jobs.c svc/accounts.c svc/ssh.c; do
     n=$((n + 1))
     heap="-Dcalloc=svc_direct_calloc -Dmalloc=svc_direct_malloc -Dfree=svc_direct_free"
     case $file in *mail.c) heap="-Dmalloc=svc_lent_malloc -Dfree=svc_lent_free" ;; svc/*) heap= ;; esac

@@ -35,6 +35,13 @@ GitHub reaches the same HTTPS server as api.github.com and must send its
 token. Docker reaches a daemon on port 2376 of the forward address, by
 address, with a certificate from a CA of its own that also signed the
 client certificate on the card. The daemon refuses a client without one.
+
+SSH runs against OpenSSH's sshd, started here unprivileged on 127.0.0.1
+with the host keys build.sh made (ssh_keys.py), through guestfwd port 22.
+An unprivileged sshd logs in only the user who runs it and checks no
+password, so the image logs in with its test-only Ed25519 key, listed in
+an authorized_keys file in the build directory; the password path is
+checked as a refusal. Without sshd the SSH checks are skipped.
 """
 import hashlib
 import os
@@ -67,7 +74,7 @@ ROUTER = "10.0.2.2"     # slirp, which forwards nothing under restrict=on
 MAC = bytes.fromhex("020000000053")
 HOSTS = ["api.open-meteo.com", "news.example.test", "music.example.test", "chat.example.test",
          "mail.example.test", "smtp.example.test", "ftp.example.test", "radio.example.test",
-         "api.github.com"]
+         "api.github.com", "ssh.example.test"]
 NAMES = {"pool.ntp.org": RESOLVER, **{host: FORWARD for host in HOSTS}}
 NTP_EPOCH = 2208988800
 
@@ -620,6 +627,71 @@ def check_ftp(lines, ftp):
                                                               (listed, got, put, cut)))
 
 
+SSH_MARKERS = ["@svc-ssh-exec", "@svc-ssh-limit", "@svc-ssh-status", "@svc-ssh-pin", "@svc-ssh-password"]
+
+
+class Sshd:
+    """sshd on a free port of 127.0.0.1, from its own config in the build."""
+
+    def __init__(self, work):
+        self.binary = os.environ.get("SSHD", "/usr/sbin/sshd")
+        keys = BUILD / "ssh"
+        self.ready = os.access(self.binary, os.X_OK) and (keys / "authorized_keys").exists()
+        self.process = None
+        self.log = Path(work) / "sshd.log"
+        if not self.ready:
+            return
+        with socket.socket() as s:
+            s.bind(("127.0.0.1", 0))
+            self.port = s.getsockname()[1]
+        config = Path(work) / "sshd_config"
+        config.write_text("".join(f"HostKey {keys / kind}\n" for kind in ("ed25519", "ecdsa", "rsa")) +
+                          f"Port {self.port}\nListenAddress 127.0.0.1\nPidFile {work}/sshd.pid\n"
+                          f"AuthorizedKeysFile {keys}/authorized_keys\nStrictModes no\nUsePAM no\n"
+                          "PasswordAuthentication yes\nKbdInteractiveAuthentication no\n"
+                          "PermitUserRC no\nPermitUserEnvironment no\nPermitTTY no\n"
+                          "AllowAgentForwarding no\nAllowTcpForwarding no\nX11Forwarding no\n")
+        self.process = subprocess.Popen([self.binary, "-f", str(config), "-D", "-e"],
+                                        stdout=open(self.log, "w"), stderr=subprocess.STDOUT)
+        for _ in range(100):
+            try:
+                socket.create_connection(("127.0.0.1", self.port), timeout=0.2).close()
+                return
+            except OSError:
+                time.sleep(0.05)
+        raise RuntimeError("sshd did not start")
+
+    def stop(self):
+        if self.process:
+            self.process.terminate()
+            self.process.wait(timeout=10)
+
+
+def check_ssh(lines, sshd):
+    """The output's FNV-1a hash, the release's results, and in sshd's log
+    one key login per successful job, one failed password and no login
+    attempt for the wrong pin."""
+    if not sshd.ready:
+        return "skipped: no sshd"
+    fields = [line.split(" ", 5) for line in lines]
+    want = [("0", len(b"hello\nthere\n"), b"hello\nthere\n"), ("0", 4096, b"x" * 4096),
+            ("0", None, None), ("-4", None, None), ("-4", None, None)]
+    for f, (status, size, body) in zip(fields, want):
+        result = f[2]
+        if status == "0" and (int(result) <= 0 or (size and int(result) != size) or
+                              (body and int(f[4], 16) != scripted.fnv(body))):
+            raise RuntimeError(f"Unexpected SSH answer {' '.join(f)}")
+        if status != "0" and result != status:
+            raise RuntimeError(f"Unexpected SSH refusal {' '.join(f)}")
+    status = fields[2][5] if len(fields[2]) > 5 else ""
+    if sorted(status.strip("/").split("/")) != ["err", "out"]:
+        raise RuntimeError(f"Unexpected output of a failing command {lines[2]}")
+    log = sshd.log.read_text()
+    if log.count("Accepted publickey") != 3 or log.count("Failed password") != 1:
+        raise RuntimeError(f"Unexpected sshd log {log}")
+    return ", ".join(f"{name} {f[3]}" for name, f in zip(("exec", "limit", "status", "pin", "password"), fields))
+
+
 def main():
     qemu = shutil.which(os.environ.get("QEMU_XTENSA", "qemu-system-xtensa"))
     if not qemu:
@@ -648,8 +720,15 @@ def main():
         relay.write_text(RELAY)
         disk = Path(work) / "svc.raw"
         disk.write_bytes(compose(LAYOUT, *programs(BUILD)))
+        sshd = Sshd(work)
         ports = {443: https.port, 993: imap.port, 465: smtp.port, 21: ftp.port, scripted.DATA_PORT: ftp.data_port,
                  80: radio.port, 2376: daemon.port}
+        if sshd.ready:
+            ports[22] = sshd.port
+        else:
+            with socket.socket() as closed:
+                closed.bind(("127.0.0.1", 0))
+                ports[22] = closed.getsockname()[1]
         forwards = ",".join(f"guestfwd=tcp:{FORWARD}:{guest}-cmd:{sys.executable} -I {relay} {host}"
                             for guest, host in ports.items())
         net = ["-net", "nic,model=open_eth",
@@ -672,7 +751,7 @@ def main():
                                           "@svc-mail-send", "@svc-ftp-list", "@svc-ftp-get",
                                           "@svc-ftp-put", "@svc-ftp-cut", "@svc-radio", "@svc-github-list",
                                           "@svc-github-issue", "@svc-github-diff", "@svc-github-jobs",
-                                          "@svc-docker-list", "@svc-docker-logs", "@svc-docker-restart",
+                                          "@svc-docker-list", "@svc-docker-logs", "@svc-docker-restart", *SSH_MARKERS,
                                           "@svc-apps", "@svc-done"], timeout)
             finally:
                 p.terminate()
@@ -684,6 +763,8 @@ def main():
         daemon.server.close()
         for server in (imap, smtp, ftp, radio):
             server.server.close()
+        sshd.stop()
+        ssh_peaks = check_ssh(found[29:34], sshd)
     for part in (https, daemon, imap, smtp, ftp, radio, hub, dns, sntp):
         if part.error:
             raise part.error
@@ -691,9 +772,11 @@ def main():
     if lease[1:] != ["0a00020f", "ffffff00", "00000000", "00000000", "0a000202"]:
         raise RuntimeError(f"Unexpected lease {found[2]}: slirp must offer no router or DNS")
     utc = int(found[3].split()[1])
-    # Counted guest time falls behind the host's.
-    if abs(utc - time.time()) > 30 and not os.environ.get("S3_QEMU_ICOUNT"):
-        raise RuntimeError(f"The guest's clock is {utc}, the host's {time.time():.0f}")
+    # Counted guest time falls behind the host's. Compare with the host's
+    # clock when the line came, not at the end of a long run.
+    then = time.time() - (time.monotonic() - times[3])
+    if abs(utc - then) > 30 and not os.environ.get("S3_QEMU_ICOUNT"):
+        raise RuntimeError(f"The guest's clock is {utc}, the host's {then:.0f}")
     weather = found[4].split()
     values = [int(v) for v in weather[2:-1]]
     if values != EXPECTED or weather[-1] != "Warsaw":
@@ -772,9 +855,9 @@ def main():
             "\r\nIcy-MetaData: 1\r\n" not in radio.requests[0]:
         raise RuntimeError(f"Unexpected radio requests {radio.requests}")
     # The spare slot ran the mirror in the queue step: idle or done, never parked.
-    apps = found[29].split()[1:]
+    apps = found[34].split()[1:]
     if apps[:5] != ["0", "0", "0", "0", "0"] or apps[5] not in ("0", "3"):
-        raise RuntimeError(f"Memory left in use {found[29]}")
+        raise RuntimeError(f"Memory left in use {found[34]}")
     # Weather and the mirror at once on one connection: the mirror waits.
     queue = [int(v) for v in found[6].split()[1:]]
     if queue[1:7] != [0, 0, len(FORECAST), 1, 0, 1]:
@@ -799,7 +882,7 @@ def main():
           f"chat {chat_line[1]}; Subsonic tokens, feeds, cover pixels and the chat answer checked")
     print(f"svc_qemu fiber peaks of {peak[2]} bytes: Weather {peak[1]}, News {news[3]}, "
           f"albums {albums[3]}, cover {cover[3]}, play {play[3]}, chat {chat_line[3]}; "
-          f"whole run {(times[30] - started):.1f} s")
+          f"whole run {(times[35] - started):.1f} s")
     print(f"svc_qemu one connection, Weather and a second download (on a borrowed stack) at once: one waited, "
           f"both done in {queue[0]} guest ms, a third task refused; peaks {queue[7]} and "
           f"{queue[9]} of {queue[8]} bytes")
@@ -825,6 +908,8 @@ def main():
           f"and a cut get, fiber peaks {ftp_peaks}; logins, transcripts, files and close_notify checked")
     print(f"svc_qemu GitHub inbox, issue, diff and jobs with the token, fiber peaks {github_peaks}; "
           f"Docker list, logs and restart over mutual TLS (RSA-3072 client), fiber peaks {docker_peaks}")
+    print(f"svc_qemu SSH against sshd: exec, an answer cut at 4096, a failing command, a wrong pin "
+          f"and a wrong password, fiber peaks {ssh_peaks}")
 
 
 if __name__ == "__main__":
