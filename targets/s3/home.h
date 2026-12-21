@@ -21,6 +21,7 @@ void s3_home_refuse(const desktop_t *d);
  * dialog or as a line over the small launcher. Nothing is opened again. */
 void s3_home_stopped(desktop_t *d, const char *app);
 const char *s3_home_name(const char *id); /* As the launcher has it, or `id`. */
+void s3_home_erase_failed(void);
 void s3_home_played(void);
 bool s3_home_typing(void);
 bool s3_home_editing(void);

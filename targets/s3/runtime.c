@@ -611,6 +611,22 @@ static void services(void *context, uint32_t now)
 }
 #endif
 
+#ifdef S3_GUARD
+/* Settings asked to erase everything. A system still on trial is kept
+ * first, as the restart would count as its failure. */
+static void s3_home_erase(session_t *s)
+{
+    if (!s3_guard_on())
+        return;
+    s->desktop->erase = false;
+    s3_play_stop();
+    if (s3_store_erase())
+        s3_restart();
+    s3_home_erase_failed();
+    redraw(s, s->clock.ms);
+}
+#endif
+
 static void interact(desktop_t *d)
 {
     session_t s = {.desktop = d};
@@ -666,6 +682,8 @@ static void interact(desktop_t *d)
 #ifdef S3_GUARD
             s3_played_step(&s.played, s3_app_game() ? s3_app_id() : "", d->now,
                            awake_dark_us(&s.awake, d->now));
+            if (d->erase)
+                s3_home_erase(&s);
             s3_guard_pass(now);
 #endif
 #ifdef S3_FLASH_STORE

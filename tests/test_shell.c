@@ -1268,6 +1268,25 @@ static void erases(void)
     CHECK_EQ(asked(&sh, NULL), LINK_ERASE);
 }
 
+/* The native build cannot choose between versions, but it can erase. */
+static void fixed_firmware(void)
+{
+    shell_t sh;
+    start(&sh);
+    link.fixed_firmware = true;
+    type(&sh, "this", 0);
+    press(&sh, OS_KEY_ENTER, 0);
+    for (int i = 0; i < 4; i++) /* Right after the version. */
+        press(&sh, OS_KEY_DOWN, 0);
+    press(&sh, OS_KEY_ENTER, 0);
+    CHECK(sh.dialog_open && sh.dialog.twice);
+    press(&sh, OS_KEY_RIGHT, 0);
+    press(&sh, OS_KEY_ENTER, 0);
+    press(&sh, OS_KEY_ENTER, 1000000);
+    CHECK_EQ(asked(&sh, NULL), LINK_ERASE);
+    link.fixed_firmware = false;
+}
+
 /* Wi-Fi and Bluetooth in settings: known networks, forgetting, pairing. */
 static void radio_pages(void)
 {
@@ -2100,6 +2119,7 @@ int main(void)
     walk_wrong_password();
     walk_back();
     walk_changing_list();
+    fixed_firmware();
     radio_pages();
     erases();
     depth();

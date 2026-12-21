@@ -210,7 +210,7 @@ typedef struct {
     bool portal_usb_available; /* Offered only by builds with USB Ethernet. */
     link_portal_t portal;
     link_store_t store;
-    bool fixed_firmware; /* No update channel or factory reset. */
+    bool fixed_firmware; /* No update channel. */
     bool no_weather; /* No provider for the Weather face. */
 } link_t;
 

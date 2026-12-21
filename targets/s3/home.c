@@ -96,7 +96,9 @@ void s3_home_start(desktop_t *d, bool requested)
         s.always_on = v[ALWAYS_ON];
         s.icon_style = v[ICON_STYLE];
     }
-    d->shell = requested || (valid && v[ENABLED] && s.done);
+    /* A factory reset asks for the first start until somebody ends it. */
+    d->shell = requested || (valid && v[ENABLED] && s.done) ||
+               s3_app_load(S3_SYSTEM_ID, S3_FRESH_KEY, NULL, 0);
     if (!d->shell)
         return;
     links.wifi.connected = -1;
@@ -128,6 +130,8 @@ static void save(desktop_t *d)
     };
     d->unsaved = !s3_preferences_apply(p) ||
                  !s3_app_save(S3_SYSTEM_ID, S3_HOME_KEY, v, sizeof v);
+    if (s->done)
+        s3_app_save(S3_SYSTEM_ID, S3_FRESH_KEY, NULL, 0);
 }
 
 static void s3_home_tell(const char *title, text_t body)
@@ -151,6 +155,11 @@ void s3_home_stopped(desktop_t *d, const char *app)
         s3_home_tell(s3_home_name(d->stopped_app), app[0] ? TEXT_CARD_STOPPED : TEXT_CARD_RESTARTED);
     else
         d->stopped = true;
+}
+
+void s3_home_erase_failed(void)
+{
+    s3_home_tell(s3_text(TEXT_SYSTEM), TEXT_CARD_STORAGE);
 }
 
 void s3_home_refuse(const desktop_t *d)
@@ -271,6 +280,8 @@ bool s3_home_key(desktop_t *d, os_key_t key)
     while (shell_request(&shell, &request))
         if (request.ask == LINK_CLOCK)
             s3_wall_set_utc(request.utc);
+        else if (request.ask == LINK_ERASE)
+            d->erase = true;
     if (shell_changed(&shell))
         save(d);
     if (!device && shell_device_shown(&shell)) {

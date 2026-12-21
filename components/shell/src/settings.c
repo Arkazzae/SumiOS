@@ -288,7 +288,9 @@ static bool device_item(const shell_t *sh, int i, item_t *it)
     static const uint8_t names[] = {TEXT_BATTERY, TEXT_FREE_MEMORY,   TEXT_MEMORY_CARD,
                                     TEXT_VERSION, TEXT_TEST_VERSIONS, TEXT_ERASE};
     const link_t *link = sh->config->link;
-    if (i > 5 || (link->fixed_firmware && i >= 4))
+    if (link->fixed_firmware && i >= 4)
+        i++; /* Without the switch. */
+    if (i > 5)
         return false;
     if (i == 4)
         return switch_row(it, ROW_TEST_VERSIONS, say(sh, names[i]), link->update.test);
