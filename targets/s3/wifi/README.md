@@ -182,7 +182,8 @@ Three things must happen before a frame leaves:
    are dropped and automatic ACK goes off.
 3. The PHY's `power()` hook names its output power for the channel and
    rate, and the power is within the caller's cap. There is no default
-   hook, so by default every frame is refused.
+   hook, so by default every frame is refused. A cap left at zero means
+   0 dBm.
 
 | Limit | Ceiling |
 | --- | --- |
@@ -223,7 +224,7 @@ Call `wifi_tx_poll` in place of `wifi_mac_poll`. A late poll loses no
 completion, only time. The receive ring sets the real deadline: a frame
 that was acknowledged and then found no buffer is not sent again.
 
-Size with the Xtensa toolchain at `-Os`: 3,298 bytes of code and constants,
+Size with the Xtensa toolchain at `-Os`: 3,314 bytes of code and constants,
 no data. `wifi_tx_t` takes 364 bytes, of which 200 are the times of the
 last 50 attempts. Each buffer takes 1,560 bytes and a 12-byte descriptor,
 all from the caller. A build without the switch grows by 0 bytes.
@@ -326,7 +327,9 @@ without changing PBKDF2.
 * [test_wifi_tx.py](../tests/test_wifi_tx.py): the station on the transmit
   driver on that model, against the access point of `test_wifi.py`. The
   handshake tests, except key offload, run on a clean medium and four bad
-  ones.
+  ones. There a key recorder stands in for `install_key` and the station
+  runs on the access point's clock. One more association with data both
+  ways uses the driver exactly as `wifi_tx_driver` fills it in.
 * [wifi_quiet.py](../tests/wifi_quiet.py): a build without the switch
   holds no transmit code. With the Xtensa toolchain installed it also
   compares the linked images octet for octet. It fails if anything but
@@ -336,8 +339,8 @@ The model is written from the notes. It shows that the driver follows
 them, not that they are right.
 
 [wifi_tx_mutants.py](../tests/wifi_tx_mutants.py) breaks the driver in
-55 ways and expects a test to fail for each. It takes about five minutes
-and is not part of `make test`.
+56 ways and expects a test to fail for each. It takes five minutes or
+more and is not part of `make test`.
 
 ```sh
 make build/host/test_s3_wifi_crypto build/host/test_s3_wifi_frames build/host/test_s3_wifi_station build/host/test_s3_wifi_mac build/host/test_s3_wifi_tx
