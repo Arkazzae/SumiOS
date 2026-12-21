@@ -1,8 +1,8 @@
 /* QEMU only: the app the job layer and chat serve, the accounts written
- * through the private account files, the paired browser's play and
- * stand-ins for the player and the clock. See apps.h. The accounts and
- * the chat settings name only test hosts that the runner's resolver
- * points at its own servers, with made-up users and passwords. */
+ * through the private account files, the paired browser's play and a
+ * stand-in for the clock. See apps.h. The accounts and the chat settings
+ * name only test hosts that the runner's resolver points at its own
+ * servers, with made-up users and passwords. */
 #include "apps.h"
 #include <string.h>
 #include "fiber.h"
@@ -16,6 +16,7 @@
 #include "system/services.h"
 #include "svc/svc.h"
 #include "sumios/system.h"
+#include "app.h"
 
 /* ---- The open app ---------------------------------------------------------- */
 
@@ -29,6 +30,12 @@ void app_use(const char *id)
 const char *app_caller(void)
 {
     return open_app;
+}
+
+/* The player's owner check: "" with no app open. */
+const char *s3_app_id(void)
+{
+    return open_app ? open_app : "";
 }
 
 bool app_is_chat(void)
@@ -115,33 +122,6 @@ bool app_play_running(void)
 int app_play_result(void)
 {
     return play.result;
-}
-
-/* ---- The player ------------------------------------------------------------ */
-
-static app_played_t played;
-
-int music_command(const char *action, const os_track_t *tracks, int count, int first, direct_t *d)
-{
-    (void)d;
-    if (!tracks)
-        return eq(action, "state") ? 0 : OS_CHANGED;
-    played.count = count;
-    played.first = first;
-    if (first >= 0 && first < count) {
-        size_t n = strnlen(tracks[first].title, sizeof played.title - 1);
-        memcpy(played.title, tracks[first].title, n);
-        played.title[n] = 0;
-        n = strnlen(tracks[first].source, sizeof played.source - 1);
-        memcpy(played.source, tracks[first].source, n);
-        played.source[n] = 0;
-    }
-    return 0;
-}
-
-const app_played_t *app_played(void)
-{
-    return &played;
 }
 
 /* ---- The clock the card's directory stamps ------------------------------- */

@@ -1,6 +1,6 @@
 #!/bin/sh
-# Build the QEMU service test: the release Weather, News and Nami files
-# and the chat service on the native service layer, the IPv4 stack, DHCP, DNS, SNTP and the TLS client, on
+# Build the QEMU service test: the release Weather, News and Nami files,
+# the chat service and the stream player on the native service layer, the IPv4 stack, DHCP, DNS, SNTP and the TLS client, on
 # the OpenCores test MAC. No physical target.
 set -eu
 cd "$(dirname "$0")/../../../targets/s3"
@@ -65,7 +65,25 @@ for file in svc/glue.c svc/chat.c svc/md5.c "$system/chat_wire.c" "$system/album
     n=$((n + 1))
     "$cc" $flags -c "$file" -o "$dest/obj/s3shell-svc-$n-${file##*/}.o"
 done
-program "$dest/primary" --cold --mapped $flags "$src/probe.c" scheduler.c idle.S memory.c app_string.c \
+# The stream player: svc/play.c feeding the native player (playback.c),
+# with music_command and the album pictures, the release's player/
+# parsers and the MP3 decoder.
+audio="-I../../components/audio/include -I../../components/player/include"
+for file in svc/play.c svc/player.c svc/music.c svc/album_fetch.c playback.c "$system/album.c" \
+           ../../components/player/src/http.c ../../components/player/src/icy.c \
+           ../../components/player/src/machine.c ../../components/player/src/playlist.c \
+           ../../components/player/src/resample.c ../../components/player/src/ring.c \
+           ../../components/player/src/tracks.c ../../components/player/src/url.c \
+           ../../components/audio/src/mp3*.c; do
+    n=$((n + 1))
+    case $file in */mp3*) speed="-O2 -fno-schedule-insns" ;; *) speed= ;; esac
+    "$cc" $flags $audio -I$system/direct -I../../sdk $speed -c "$file" -o "$dest/obj/s3shell-svc-$n-${file##*/}.o"
+done
+# The radio stage's reference: the runner's stream decoded on this
+# machine by the same decoder, to compare the guest's samples with.
+cc -std=c17 -O2 -Wall -Wextra -Werror $audio "$src/reference.c" ../../components/audio/src/mp3*.c \
+    -o "$dest/reference"
+program "$dest/primary" --cold --mapped $flags $audio "$src/probe.c" scheduler.c idle.S memory.c app_string.c \
     "$dest"/obj/*.o -lm
 cp "$out/rescue/rescue.bin" "$dest/rescue.bin"
 sh boot/loader/build.sh "$dest/primary.bin" "$dest/rescue.bin" "$dest"

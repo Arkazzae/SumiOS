@@ -233,7 +233,10 @@ services_objects() (
                 crypto/aes_soft.c crypto/bn.c crypto/bn_soft.c crypto/ec.c crypto/gcm.c \
                 crypto/sha512.c crypto/sha512_soft.c "$dir/roots.c" \
                 "$system/weather.c" "$system/forecast.c" svc/glue.c svc/chat.c svc/md5.c \
-                "$system/chat_wire.c" "$system/album_jpeg.c"; do
+                "$system/chat_wire.c" "$system/album_jpeg.c" svc/play.c svc/player.c svc/album_fetch.c \
+                "$system/album.c" ../../components/player/src/http.c ../../components/player/src/icy.c \
+                ../../components/player/src/playlist.c ../../components/player/src/ring.c \
+                ../../components/player/src/url.c; do
         n=$((n + 1))
         "$cc" $flags -c "$file" -o "$dir/obj/s3shell-svc-$n-${file##*/}.o"
     done
@@ -253,9 +256,10 @@ services_objects() (
 )
 
 # The same board with every network call the pinned apps import linked
-# in (Weather, the job layer behind News, Nami, Mail and FTP, and Chat),
-# so the room, the TLS client and the roots are really referenced even
-# without the app table. A link and size check, not packaged.
+# in (Weather, the job layer behind News, Nami, Mail and FTP, Chat, and
+# the stream player with album pictures for Radio), so the room, the TLS
+# client and the roots are really referenced even without the app table.
+# A link and size check, not packaged.
 services_boot() (
     dir=$1
     services_objects "$dir"
@@ -266,5 +270,6 @@ services_boot() (
         battery.c i2s.c update/verify.c update/auth.c keys.c $keymap card/spi.c usb/mmio.c \
         "@$dir/objects" "$out"/shell/board/s3shell-*.o -lm \
         -Wl,-u,os_weather_request,-u,os_weather_read,-u,os_request,-u,os_response,-u,os_cancel \
-        -Wl,-u,os_chat_send,-u,os_chat_read,-u,os_chat_settings,-u,os_chat_select,-u,os_chat_cancel
+        -Wl,-u,os_chat_send,-u,os_chat_read,-u,os_chat_settings,-u,os_chat_select,-u,os_chat_cancel \
+        -Wl,-u,svc_play_start,-u,os_play_album
 )

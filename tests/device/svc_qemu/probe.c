@@ -7,8 +7,10 @@
  * the service link: a lease from slirp, the time from an SNTP server the
  * runner answers, the Weather host from the runner's resolver and the
  * forecast over TLS from the runner's HTTPS server through guestfwd, then
- * two feeds, a Subsonic album list, cover and play list and a streamed
- * chat answer from the same server under their own test names. The
+ * two feeds, a Subsonic album list, cover and play list, the first track
+ * of that list streamed into the native player, a streamed chat answer
+ * from the same server under their own test names, and an ICY radio
+ * stream over plain HTTP decoded to the speaker's samples. The
  * runner passes restrict=on, so slirp forwards nothing else, and its
  * lease then names no router and no DNS server. SVC_TEST_NET fills in
  * both. The CA is made for each build and trusted only through
@@ -40,6 +42,11 @@
 #include "radio/radio.h"
 #include "freertos/task.h"
 #include "ca.h"
+#include "i2s.h"
+#include "playback.h"
+#include "svc/play.h"
+#include "sumios/play.h"
+#include "player/resample.h"
 
 #define REG(a) (*(volatile uint32_t *)(uintptr_t)(a))
 #define ROUTER (10u << 24 | 2u << 8 | 2u)    /* slirp's host alias, which forwards nothing here */
@@ -267,6 +274,169 @@ static bool weather(void)
  * reader 2,460 and the picture 16,384), more than Nami leaves. */
 static _Alignas(16) uint8_t tail[48 * 1024];
 
+/* ---- The player ---------------------------------------------------------- */
+
+/* Six seconds of a station. */
+enum { RADIO_SAMPLES = 6 * PLAYER_RATE };
+
+static inline uint32_t cycles(void)
+{
+    uint32_t v;
+    __asm__ volatile ("rsr.ccount %0" : "=a"(v) :: "memory");
+    return v;
+}
+
+/* What reached the speaker, and where the guest's cycles went. */
+static struct {
+    uint32_t samples, hash, underruns, blocks_due, start;
+    uint32_t decode, service, idle;
+    uint8_t last;
+} heard;
+
+/* The runtime's loop with the speaker in it: the service task when it is
+ * due, the player until it has nothing to do, then one block of 256
+ * samples for every 256/44,100 s of guest time, as I2S would take them. */
+static void listen(void)
+{
+    uint32_t t = now(), c = cycles();
+    svc_net_arm(&g.task, t);
+    if (!s3_wait(&g.task, 1, t))
+        s3_run(&g.task, 1, NULL, t);
+    uint32_t d = cycles();
+    heard.service += d - c;
+    s3_play_time((int64_t)now() * 1000);
+    /* The player's own wait, in ms: 0 while it has more to do. */
+    int rest = 0;
+    for (int i = 0; i < 64 && s3_play_pending() && !(rest = s3_play_step()); ++i) {}
+    c = cycles();
+    heard.decode += c - d;
+    uint32_t due = (uint32_t)((uint64_t)(now() - heard.start) * PLAYER_RATE / 1000 / S3_FRAMES);
+    for (; heard.blocks_due < due; ++heard.blocks_due) {
+        int16_t block[S3_FRAMES];
+        if (!s3_play_output(block))
+            continue;
+        for (unsigned i = 0; i < S3_FRAMES; ++i)
+            heard.hash = (heard.hash ^ (uint16_t)block[i]) * 16777619u;
+        heard.samples += S3_FRAMES;
+    }
+    if (s3_play->state != heard.last) {
+        if (heard.last == OS_PLAYING && s3_play->state == OS_STARTING)
+            ++heard.underruns;
+        heard.last = s3_play->state;
+    }
+    /* Sleep until the player, the service task or the next block is due,
+     * at most 2 ms, as the runtime sleeps between its tasks. */
+    t = now();
+    uint32_t wait = s3_wait(&g.task, 1, t);
+    if (s3_play_pending() && (uint32_t)rest < wait)
+        wait = (uint32_t)rest;
+    if (wait > 2)
+        wait = 2;
+    if (wait) {
+        uint32_t i = cycles();
+        s3_idle_until(g.clock.boundary + wait * g.per_ms);
+        heard.idle += cycles() - i;
+    }
+}
+
+static void listen_start(void)
+{
+    heard = (typeof(heard)){.hash = 2166136261u, .start = now(), .last = s3_play->state};
+}
+
+static bool stream_done(void)
+{
+    return !svc_play_stats().running;
+}
+
+/* Stop and let the stream fiber leave, keeping the speaker going. */
+static bool stop_stream(void)
+{
+    s3_play_stop();
+    for (uint32_t start = now(); !stream_done();) {
+        listen();
+        if (now() - start > WAIT)
+            return false;
+    }
+    return true;
+}
+
+/* Nami's first chosen track: its head and first frames over TLS, until
+ * the player plays it. */
+static bool nami_stream(void)
+{
+    listen_start();
+    uint32_t start = now();
+    while (s3_play->state != OS_PLAYING && s3_play->state != OS_BROKEN) {
+        listen();
+        if (now() - start > WAIT)
+            return fail("!svc-nami-stream-stuck\n");
+    }
+    svc_play_stats_t st = svc_play_stats();
+    line_t l = {0};
+    put(&l, "@svc-nami-stream");
+    number(&l, now() - start);
+    number(&l, s3_play->state);
+    number(&l, s3_play->track);
+    number(&l, st.ring);
+    number(&l, st.block);
+    if (!stop_stream())
+        return fail("!svc-nami-stop\n");
+    number(&l, svc_play_stats().peak);
+    say(&l);
+    return s3_play->state == OS_SILENT;
+}
+
+/* A station over plain HTTP with ICY names every 8,000 bytes: six
+ * seconds of the speaker's samples, hashed for the runner to compare
+ * with its own decode, the title, the ring Radio's page holds, the
+ * stream fiber's deepest stack and the guest cycles per audio second
+ * spent decoding, in the service task (network, TCP and the stream
+ * fiber) and idle. */
+static bool radio_stream(void)
+{
+    os_track_t t = {.source = "http://radio.example.test/icy", .title = "Test Radio"};
+    uint32_t connections = svc_play_stats().connections;
+    if (!os_play(&t, 1, 0))
+        return fail("!svc-radio-play\n");
+    listen_start();
+    uint32_t start = now();
+    while (heard.samples < RADIO_SAMPLES) {
+        listen();
+        if (now() - start > WAIT || s3_play->state == OS_BROKEN)
+            return fail("!svc-radio-stuck\n");
+    }
+    svc_play_stats_t st = svc_play_stats();
+    uint32_t span = now() - heard.start;
+    line_t l = {0};
+    put(&l, "@svc-radio");
+    number(&l, span);
+    number(&l, heard.samples);
+    hex(&l, heard.hash);
+    number(&l, heard.underruns);
+    number(&l, st.ring);
+    number(&l, st.block);
+    number(&l, st.connections - connections);
+    /* Cycles per second of audio, in thousands. */
+    unsigned seconds = heard.samples / PLAYER_RATE;
+    number(&l, heard.decode / seconds / 1000);
+    number(&l, heard.service / seconds / 1000);
+    number(&l, heard.idle / seconds / 1000);
+    number(&l, g.per_ms);
+    os_playing_t view;
+    bool mine = os_playing(&view) && view.live;
+    if (!stop_stream())
+        return fail("!svc-radio-stop\n");
+    st = svc_play_stats();
+    number(&l, st.peak);
+    put(&l, " ");
+    put(&l, mine ? view.says : "?");
+    say(&l);
+    if (st.peak * 3 / 2 > SVC_TASK_STACK)
+        return fail("!svc-margin\n");
+    return mine && !st.running;
+}
+
 /* ---- News, Nami and chat ---------------------------------------------- */
 
 /* Tabs and line ends become | and /, so a result fits one line. */
@@ -377,7 +547,8 @@ static bool nami(void)
     if (!clean || failed != OS_FAILED_REQUEST || refused_blocks != 1)
         return fail("!svc-cover-room\n");
 
-    /* Play hands the signed list to the player stand-in. */
+    /* Play hands the signed list to the native player, which streams the
+     * chosen track over TLS into the compact ring on Nami's page. */
     l = (line_t){0};
     uint32_t start = now();
     if (!app_play_start("0\tal-1\t0\t1") || !until(playing, true, WAIT) || app_play_result())
@@ -386,15 +557,21 @@ static bool nami(void)
     number(&l, now() - start);
     number(&l, app_play_result());
     number(&l, s3_fiber_peak(svc_task(0)));
-    const app_played_t *p = app_played();
-    number(&l, p->count);
-    number(&l, p->first);
+    number(&l, s3_play->count);
+    number(&l, s3_play->track);
     put(&l, " ");
-    put(&l, p->title);
+    put(&l, s3_play->title);
     put(&l, " ");
-    put(&l, p->source);
+    put(&l, s3_play->owner);
     say(&l);
-    return !svc_direct_used();
+    if (svc_direct_used() || !svc_room_recall())
+        return fail("!svc-lent\n");
+    svc_room_lend(tail, NAMI_PAGE);
+    bool streamed = nami_stream();
+    if (!svc_room_recall())
+        return fail("!svc-lent\n");
+    svc_room_lend(tail, sizeof tail);
+    return streamed;
 }
 
 static bool chat_loading(void)
@@ -650,6 +827,15 @@ static bool lent(bool (*run)(void))
     return ok;
 }
 
+/* Radio, open: its station plays from the page it lends. */
+static bool radio(void)
+{
+    app_use("radio");
+    bool ok = radio_stream();
+    app_use(NULL);
+    return ok;
+}
+
 void probe(void)
 {
     s3_confirm_boot();
@@ -664,11 +850,12 @@ void probe(void)
     static const uint8_t seed[32] = "SumiOS QEMU service test seed";
     svc_net_start(seed, set_time, now());
     weather_start();
+    svc_play_start();
     emit("@svc-start\n");
     ram_card_format();
     if (!app_accounts())
         return (void)fail("!svc-accounts\n");
     if (offline() && lease() && synced() && weather() && queue() && lent(news) && lent(nami) &&
-        lent(chat) && lent(mail) && lent(ftp) && settled())
+        lent(chat) && lent(mail) && lent(ftp) && lent(radio) && settled())
         emit("@svc-done\n");
 }

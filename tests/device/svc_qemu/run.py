@@ -23,6 +23,13 @@ Mail and FTP talk to scripted IMAP, SMTP and FTP servers (scripted.py)
 through guestfwd ports of their own on the same forward address: 993,
 465, 21 and the passive data port that EPSV names. FTP's files go to a
 FAT card in RAM inside the image.
+
+The stream player plays Nami's chosen track from the HTTPS server, and a
+station from a plain ICY server on port 80 of the same address: the
+repository's test MP3 (tests/data/mp3/cbr128.mp3) end to end with a title
+every 8,000 bytes. The guest hashes the samples that reach its speaker;
+build.sh's reference decodes the same stream here to compare. Nothing is
+played aloud.
 """
 import hashlib
 import os
@@ -54,7 +61,7 @@ FORWARD = "10.0.2.100"  # guestfwd to the HTTPS server
 ROUTER = "10.0.2.2"     # slirp, which forwards nothing under restrict=on
 MAC = bytes.fromhex("020000000053")
 HOSTS = ["api.open-meteo.com", "news.example.test", "music.example.test", "chat.example.test",
-         "mail.example.test", "smtp.example.test", "ftp.example.test"]
+         "mail.example.test", "smtp.example.test", "ftp.example.test", "radio.example.test"]
 NAMES = {"pool.ntp.org": RESOLVER, **{host: FORWARD for host in HOSTS}}
 NTP_EPOCH = 2208988800
 
@@ -102,6 +109,10 @@ COVER = bytes([
     0, 0, 0, 0, 0, 0, 0, 255, 221, 0, 4, 0, 2, 255, 218, 0, 12, 3, 1, 0, 2, 17, 3, 17,
     0, 63, 0, 157, 0, 35, 21, 77, 99, 0, 73, 51, 30, 255, 208, 207, 112, 21, 76, 14, 233, 108, 4, 172,
     28, 63, 255, 217])
+MP3 = (ROOT / "tests/data/mp3/cbr128.mp3").read_bytes()
+METAINT = 8000
+TITLE = "Quiet Band - Night Train"
+STREAM = "&id=tr-2&format=mp3&maxBitRate=192 HTTP/1.1"
 CHAT = (b': keep-alive\n\n'
         b'data: {"choices":[{"index":0,"delta":{"role":"assistant","content":"Hello"}}]}\n\n'
         b'data: {"choices":[{"index":0,"delta":{"content":" there"}}]}\n\n'
@@ -150,6 +161,8 @@ def answer(method, path):
         return "music.example.test", ok(b"application/json", ALBUM)
     if method == "GET" and path.startswith("/rest/getCoverArt.view?"):
         return "music.example.test", ok(b"image/jpeg", COVER)
+    if method == "GET" and path.startswith("/rest/stream.view?"):
+        return "music.example.test", ok(b"audio/mpeg", MP3)
     if method == "POST" and path == "/v1/chat":
         return "chat.example.test", (b"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\n"
                                      b"Transfer-Encoding: chunked\r\n\r\n" + chunked(CHAT))
@@ -366,6 +379,58 @@ class Https(threading.Thread):
             self.error = error
 
 
+class Radio(threading.Thread):
+    """A plain ICY station: the test MP3 end to end, a title block after
+    every METAINT bytes, as fast as the guest reads."""
+
+    def __init__(self):
+        super().__init__(daemon=True)
+        self.server = socket.socket()
+        self.server.bind(("127.0.0.1", 0))
+        self.server.listen(4)
+        self.port = self.server.getsockname()[1]
+        self.requests = []
+        self.error = None
+
+    def run(self):
+        try:
+            self.server.settimeout(120)
+            while True:
+                conn, _ = self.server.accept()
+                threading.Thread(target=self.serve, args=(conn,), daemon=True).start()
+        except (socket.timeout, OSError):
+            pass
+
+    def serve(self, conn):
+        try:
+            conn.settimeout(60)
+            data = b""
+            while b"\r\n\r\n" not in data:
+                chunk = conn.recv(4096)
+                if not chunk:
+                    return
+                data += chunk
+            self.requests.append(data.split(b"\r\n\r\n", 1)[0].decode("ascii", "replace"))
+            conn.sendall(b"ICY 200 OK\r\nicy-name: Test Radio\r\nicy-metaint: %d\r\n"
+                         b"Content-Type: audio/mpeg\r\n\r\n" % METAINT)
+            text = f"StreamTitle='{TITLE}';".encode()
+            block = bytes([(len(text) + 15) // 16]) + text.ljust((len(text) + 15) // 16 * 16, b"\0")
+            at = 0
+            while True:
+                piece = b""
+                while len(piece) < METAINT:
+                    take = min(METAINT - len(piece), len(MP3) - at)
+                    piece += MP3[at:at + take]
+                    at = (at + take) % len(MP3)
+                conn.sendall(piece + block)
+        except (BrokenPipeError, ConnectionResetError, socket.timeout):
+            pass
+        except Exception as error:  # Reported by the main thread.
+            self.error = error
+        finally:
+            conn.close()
+
+
 def expect(process, markers, timeout):
     trace = bytearray()
     found, times = [], []
@@ -469,28 +534,35 @@ def main():
         imap, smtp, ftp = (kind(https.context) for kind in (scripted.Imap, scripted.Smtp, scripted.Ftp))
         for server in (imap, smtp, ftp):
             server.start()
+        radio = Radio()
+        radio.start()
         relay = Path(work) / "relay.py"
         relay.write_text(RELAY)
         disk = Path(work) / "svc.raw"
         disk.write_bytes(compose(LAYOUT, *programs(BUILD)))
-        ports = {443: https.port, 993: imap.port, 465: smtp.port, 21: ftp.port, scripted.DATA_PORT: ftp.data_port}
+        ports = {443: https.port, 993: imap.port, 465: smtp.port, 21: ftp.port, scripted.DATA_PORT: ftp.data_port,
+                 80: radio.port}
         forwards = ",".join(f"guestfwd=tcp:{FORWARD}:{guest}-cmd:{sys.executable} -I {relay} {host}"
                             for guest, host in ports.items())
         net = ["-net", "nic,model=open_eth",
                "-net", f"user,restrict=on,{forwards}",
                "-net", f"socket,udp=127.0.0.1:{hub.port},localaddr=127.0.0.1:{hub.qemu}"]
+        # S3_QEMU_ICOUNT=n counts guest time by instructions, 2^n ns each,
+        # so the radio stage's cycle shares follow the code, not the host.
+        shift = os.environ.get("S3_QEMU_ICOUNT")
+        icount = ["-icount", f"shift={int(shift)},sleep=on"] if shift else []
         args = [os.path.abspath(qemu), "-machine", "esp32s3", "-nographic", "-monitor", "none",
-                "-serial", "stdio", "-no-reboot", *net,
+                "-serial", "stdio", "-no-reboot", *icount, *net,
                 "-drive", f"file={disk.name},if=mtd,format=raw,snapshot=on"]
         started = time.monotonic()
         with subprocess.Popen(args, cwd=work, stdin=subprocess.PIPE, stdout=subprocess.PIPE) as p:
             try:
                 found, times = expect(p, ["@svc-start", "@svc-offline", "@svc-lease", "@svc-time",
                                           "@svc-weather", "@svc-peak", "@svc-queue", "@svc-news",
-                                          "@svc-albums", "@svc-cover", "@svc-play", "@svc-chat",
-                                          "@svc-mail-list", "@svc-mail-read", "@svc-mail-star",
+                                          "@svc-albums", "@svc-cover", "@svc-play", "@svc-nami-stream",
+                                          "@svc-chat", "@svc-mail-list", "@svc-mail-read", "@svc-mail-star",
                                           "@svc-mail-send", "@svc-ftp-list", "@svc-ftp-get",
-                                          "@svc-ftp-put", "@svc-ftp-cut",
+                                          "@svc-ftp-put", "@svc-ftp-cut", "@svc-radio",
                                           "@svc-apps", "@svc-done"], timeout)
             finally:
                 p.terminate()
@@ -499,25 +571,35 @@ def main():
                 except subprocess.TimeoutExpired:
                     p.kill()
         https.server.close()
-        for server in (imap, smtp, ftp):
+        for server in (imap, smtp, ftp, radio):
             server.server.close()
-    for part in (https, imap, smtp, ftp, hub, dns, sntp):
+    for part in (https, imap, smtp, ftp, radio, hub, dns, sntp):
         if part.error:
             raise part.error
     lease = found[2].split()
     if lease[1:] != ["0a00020f", "ffffff00", "00000000", "00000000", "0a000202"]:
         raise RuntimeError(f"Unexpected lease {found[2]}: slirp must offer no router or DNS")
     utc = int(found[3].split()[1])
-    if abs(utc - time.time()) > 30:
+    # Counted guest time falls behind the host's.
+    if abs(utc - time.time()) > 30 and not os.environ.get("S3_QEMU_ICOUNT"):
         raise RuntimeError(f"The guest's clock is {utc}, the host's {time.time():.0f}")
     weather = found[4].split()
     values = [int(v) for v in weather[2:-1]]
     if values != EXPECTED or weather[-1] != "Warsaw":
         raise RuntimeError(f"Unexpected forecast {found[4]}")
-    exchanges = https.exchanges
-    lines = [e["request"].split(b"\r\n", 1)[0].decode("ascii", "replace") for e in exchanges]
-    if len(exchanges) != 10:
-        raise RuntimeError(f"Unexpected requests {lines}")
+    def first(e):
+        return e["request"].split(b"\r\n", 1)[0].decode("ascii", "replace")
+    # Nami's track: once, or again if it played out before the stop.
+    streams = [e for e in https.exchanges if " /rest/stream.view?" in first(e)]
+    exchanges = [e for e in https.exchanges if e not in streams]
+    lines = [first(e) for e in exchanges]
+    if len(exchanges) != 10 or not 1 <= len(streams) <= 2:
+        raise RuntimeError(f"Unexpected requests {lines} {[first(e) for e in streams]}")
+    for e in streams:
+        line = first(e)
+        if (not line.endswith(STREAM) or not signed(line.split(" ")[1]) or not e["notified"] or
+                "\r\nHost: music.example.test\r\n" not in e["request"].decode("ascii", "replace")):
+            raise RuntimeError(f"Unexpected track request {e['request']!r} {e['notified']}")
     for e, line in zip(exchanges, lines):
         head = e["request"].decode("ascii", "replace")
         if not e["host"] or f"\r\nHost: {e['host']}\r\n" not in head:
@@ -554,19 +636,32 @@ def main():
     if cover[2] != "18432" or cover[4:] != ["0000f800", "000007e0", "0000001f", "0000ffff", "-5"]:
         raise RuntimeError(f"Unexpected cover {found[9]}")
     play = found[10].split()
-    source = play[7] if len(play) == 8 else ""
-    if (play[2] != "0" or play[4:7] != ["2", "1", "Noon"] or
-            not source.startswith("https://music.example.test/rest/stream.view?") or
-            not source.endswith("&id=tr-2&format=mp3&maxBitRate=192") or not signed(source)):
+    if play[2] != "0" or play[4:] != ["2", "1", "Noon", "nami"]:
         raise RuntimeError(f"Unexpected play list {found[10]}")
-    chat_line = found[11].split(" ", 4)
+    # Playing (2) track 1 from the compact ring of 16 KiB on Nami's page.
+    nami = found[11].split()
+    if nami[2:5] != ["2", "1", "16384"] or int(nami[6]) * 3 // 2 > 10240:
+        raise RuntimeError(f"Unexpected Nami stream {found[11]}")
+    chat_line = found[12].split(" ", 4)
     if chat_line[2] != "2" or chat_line[4] != "Hello there":
-        raise RuntimeError(f"Unexpected chat answer {found[11]}")
-    mail_peaks, ftp_peaks = check_mail(found[12:16], imap, smtp), check_ftp(found[16:20], ftp)
+        raise RuntimeError(f"Unexpected chat answer {found[12]}")
+    mail_peaks, ftp_peaks = check_mail(found[13:17], imap, smtp), check_ftp(found[17:21], ftp)
+    radio_line = found[21].split(" ", 13)
+    (span, samples, digest, underruns, ring, block, connections, decode, service, idle,
+     per_ms, stream_peak) = radio_line[1:13]
+    says = radio_line[13] if len(radio_line) > 13 else ""
+    want = subprocess.run([BUILD / "reference", ROOT / "tests/data/mp3/cbr128.mp3", samples],
+                          capture_output=True, text=True, check=True).stdout.strip()
+    # Nami's page: the station takes the smallest ring.
+    if digest != want or says != TITLE or ring != "8192" or connections != "1":
+        raise RuntimeError(f"Unexpected radio stream {found[21]}, reference {want}")
+    if len(radio.requests) != 1 or not radio.requests[0].startswith("GET /icy HTTP/1.1\r\n") or \
+            "\r\nIcy-MetaData: 1\r\n" not in radio.requests[0]:
+        raise RuntimeError(f"Unexpected radio requests {radio.requests}")
     # The spare slot ran the mirror in the queue step: idle or done, never parked.
-    apps = found[20].split()[1:]
+    apps = found[22].split()[1:]
     if apps[:5] != ["0", "0", "0", "0", "0"] or apps[5] not in ("0", "3"):
-        raise RuntimeError(f"Memory left in use {found[20]}")
+        raise RuntimeError(f"Memory left in use {found[22]}")
     # Weather and the mirror at once on one connection: the mirror waits.
     queue = [int(v) for v in found[6].split()[1:]]
     if queue[1:7] != [0, 0, len(FORECAST), 1, 0, 1]:
@@ -591,10 +686,28 @@ def main():
           f"chat {chat_line[1]}; Subsonic tokens, feeds, cover pixels and the chat answer checked")
     print(f"svc_qemu fiber peaks of {peak[2]} bytes: Weather {peak[1]}, News {news[3]}, "
           f"albums {albums[3]}, cover {cover[3]}, play {play[3]}, chat {chat_line[3]}; "
-          f"whole run {(times[21] - started):.1f} s")
+          f"whole run {(times[23] - started):.1f} s")
     print(f"svc_qemu one connection, Weather and a second download (on a borrowed stack) at once: one waited, "
           f"both done in {queue[0]} guest ms, a third task refused; peaks {queue[7]} and "
           f"{queue[9]} of {queue[8]} bytes")
+    print(f"svc_qemu Nami's track over TLS playing after {nami[1]} guest ms in a {nami[4]}-byte ring "
+          f"({nami[5]}-byte lease), stream fiber peak {nami[6]} bytes; signed track request checked")
+    mhz = int(per_ms) / 1000
+    print(f"svc_qemu radio over ICY: {samples} samples in {span} guest ms match the reference decode "
+          f"({digest}), title \"{says}\", {underruns} underruns, ring {ring} in a {block}-byte lease, "
+          f"stream fiber peak {stream_peak} of 10240 bytes")
+    if shift:
+        # Instructions per second of audio, and their share of a 240 MHz core at one a cycle.
+        def per_second(k):
+            return int(k) * 1000 / (int(per_ms) * 1000) * 1e9 / (1 << int(shift)) / 1e6
+        player, service_m = per_second(decode), per_second(service)
+        print(f"svc_qemu per second of audio, counted instructions: player {player:.2f} M "
+              f"({player / 2.4:.1f} % of a 240 MHz core), service task with TCP and the stream fiber "
+              f"{service_m:.2f} M ({service_m / 2.4:.2f} %)")
+    else:
+        print(f"svc_qemu per second of audio, {mhz:.0f} MHz guest clock on host time (S3_QEMU_ICOUNT=4 "
+              f"counts instructions): player {int(decode) / 1000:.1f} M, service task "
+              f"{int(service) / 1000:.1f} M, idle {int(idle) / 1000:.1f} M")
     print(f"svc_qemu Mail list, read, star and a reply, fiber peaks {mail_peaks}; FTP list, get, put "
           f"and a cut get, fiber peaks {ftp_peaks}; logins, transcripts, files and close_notify checked")
 

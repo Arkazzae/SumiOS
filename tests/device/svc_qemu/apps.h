@@ -1,6 +1,6 @@
 /* QEMU only. The app the job layer and chat serve, the accounts written
  * to the card's private files, the paired browser's play request, which
- * the native Portal does not make yet, and the player stand-in. */
+ * the native Portal does not make yet. */
 #pragma once
 #include <stdbool.h>
 
@@ -13,11 +13,3 @@ bool app_accounts(void);
 bool app_play_start(const char *input);
 bool app_play_running(void);
 int app_play_result(void);
-
-/* What the player stand-in was asked to play. */
-typedef struct {
-    int count, first;
-    char title[32];
-    char source[512];
-} app_played_t;
-const app_played_t *app_played(void);
