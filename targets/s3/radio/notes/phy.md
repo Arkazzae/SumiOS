@@ -246,14 +246,17 @@ libphy also calls back into open IDF code [header, `phy_override.c`]:
 
 ### Clock requirement
 
-PHY init needs the CPU on the PLL, so that APB runs at 80 MHz. IDF
-guarantees this: the Wi-Fi driver holds an `ESP_PM_APB_FREQ_MAX` lock
-(`esp_wifi/src/wifi_init.c`) [header]. With the CPU and APB on the 40 MHz
-crystal, full calibration hangs in the first RX DC/IQ estimate:
-`set_rx_gain_cal_dc` reaches `dc_iq_est`, and `ram_iq_est_enable` polls
-FE `0x60006174` bit 16 with no timeout [static]. On the device the image
-went silent at that point and no watchdog fired, because ROM download
-mode leaves them off [device]. Switching to PLL 80 MHz first
+PHY init needs the CPU on the PLL, so that APB runs at 80 MHz. In IDF
+the default CPU clock already comes from the PLL; the SumiOS release sets
+240 MHz. Only with `CONFIG_PM_ENABLE` does the Wi-Fi driver also hold an
+`ESP_PM_APB_FREQ_MAX` lock (`esp_wifi/src/wifi_init.c`) [header]. With
+the CPU and APB on the 40 MHz crystal, full calibration hangs in the
+first RX DC/IQ estimate. `ram_iq_est_enable` starts the estimator, then
+loops until FE `0x60006174` bit 16 is set; the loop has no other exit
+[static]. On the device, an entry trace showed table slot 62
+(`dc_iq_est`) calling slot 60 (`ram_iq_est_enable`), which never
+returned. No watchdog fired, because ROM download mode leaves them off
+[device]. Switching to PLL 80 MHz first
 (`CPUPERIOD_SEL=0`, `PRE_DIV_CNT=0`, `SOC_CLK_SEL=PLL`, then the ROM tick
 rate) let `register_chipv7_phy(..., PHY_RF_CAL_FULL)` and three channel
 switches finish: 4589 PHY table calls in init, 72 per channel switch,
