@@ -52,7 +52,7 @@ MUTANTS = [
 
 
 def build(src, out):
-    ble = sorted(str(p) for p in (src / "ble").glob("*.c"))
+    ble = sorted(str(p) for p in (src / "ble").glob("*.c") if p.name != "native.c")
     common = ble + [str(ROOT / "targets/s3/wifi/crypto.c"), str(src / "tests/ble_p256_openssl.c")]
     for name in ("ble_bridge", "test_ble_host"):
         cmd = [CC] + FLAGS + ["-o", str(out / name), str(src / f"tests/{name}.c")] + common + ["-lcrypto"]
