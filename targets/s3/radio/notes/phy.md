@@ -720,21 +720,34 @@ did not settle it. The image that received in
 `20261221-161323-b3-m2-2` with one change only (FE `0x014`–`0x020`
 written).
 
-One pattern holds in all ten: before the PHY ran, `0x6000E154`
-bits 31:26 were `ac` in all seven silent runs and `10` or `90` in the
-three receiving runs [hypothesis: the random start of the hop memory
-decides it]. M2 is not passed.
+One pattern holds in all 16 runs with data, the causal runs included:
+before the PHY ran, `0x6000E154` bits 27 and 29 were set (`a8` or `ac`
+in bits 31:24) in all 11 silent runs and clear (`10`, `80`, `90`) in all
+5 receiving runs. No other word read before the PHY separates them.
+
+The causal test did not settle it. The lab image wrote the wanted value
+into bits 31:26, once before `phy_start` and once at its first analog
+master write, after power-on. Neither write changed the register
+(`20261221-174115-c2-m23-10`, `20261221-174445-c6-m23-10`). In all six
+causal runs the outcome followed the value the board started with:
+`80` and `10` received, `a8` and `ac` did not
+(`20261221-174030-c1-bis4-ac` to `20261221-174445-c6-m23-10`). So the
+start value predicts the outcome, but it may only report some other
+start state. M2 is not passed.
 
 ### Steps still open
 
-- Write the hop memory `0x6000E0C0`–`0x6000E170` as whole words before
-  the RF PLL runs, then repeat the comparison.
+- Find out whether `0x6000E154` bits 27 and 29 can be written at all,
+  and what sets them at start. Then write the hop memory
+  `0x6000E0C0`–`0x6000E170` as whole words before the RF PLL runs and
+  repeat the comparison.
 - RC filter, digital LDO and bias trim searches. Their results are in
   the tables as measured values (`blk 0x6A` reg 4 and the
   `blk 0x64` values are unsettled).
 - RX DC, RX IQ, RX gain table, RF-top trims and FE `0x014`–`0x030`:
-  taken from `phy_rx_cal_t`, captured in the lab. A product build passes
-  NULL until our own closed loops exist.
+  taken from `phy_rx_cal_t`, captured in the lab. The gain-memory
+  capture stays in the lab and never enters the repository. A product
+  build passes NULL until our own RX DC and gain-table code exists.
 - Noise floor and CCA loop.
 - Temperature: read once at start. The conversion uses the header
   formula and has not been checked against a thermometer.
