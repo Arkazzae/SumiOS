@@ -51,8 +51,8 @@ void os_vpn_status(os_vpn_status_t *out)
 
 static bool available(void)
 {
-    return stage_is("vpn") && current.state != OS_VPN_UNAVAILABLE && current.state != OS_VPN_PORTAL &&
-           current.state != OS_VPN_STOPPING;
+    return stage_is("vpn") && current.state != OS_VPN_UNAVAILABLE &&
+           current.state != OS_VPN_PORTAL && current.state != OS_VPN_STOPPING;
 }
 
 bool os_vpn_connect(void)

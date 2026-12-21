@@ -1,4 +1,4 @@
-/* What every app but Passwords gets. tools/vault/openssl.c, linked only with that one, replaces it. */
+/* What every app but Passwords gets. That one links tools/vault/openssl.c, which replaces it. */
 #include "sumios/vault.h"
 
 #define OTHERS __attribute__((weak))
