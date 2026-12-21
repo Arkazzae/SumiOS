@@ -58,6 +58,7 @@ FORECAST = (b'{"latitude":52.23,"longitude":21.01,"generationtime_ms":0.05,"utc_
             b'"precipitation_probability":[10,20,35,0,5,100],'
             b'"weather_code":[3,61,71,0,2,95]}}')
 EXPECTED = [1766300400, 1, 10, 3, 1, 20, 61, -1, 35, 71, 3, 0, 0, -2, 5, 2, -3, 100, 95]
+MIRROR = "GET /v1/mirror HTTP/1.1"
 PATH = ("/v1/forecast?latitude=52.229&longitude=21.012"
         "&hourly=temperature_2m,precipitation_probability,weather_code"
         "&timeformat=unixtime&forecast_hours=6")
@@ -127,6 +128,8 @@ def answer(method, path):
     def ok(kind, body):
         return b"HTTP/1.1 200 OK\r\nContent-Type: %s\r\nContent-Length: %d\r\n\r\n" % (kind, len(body)) + body
     if method == "GET" and path == PATH:
+        return "api.open-meteo.com", ok(b"application/json", FORECAST)
+    if method == "GET" and path == "/v1/mirror":
         return "api.open-meteo.com", ok(b"application/json", FORECAST)
     if method == "GET" and path == "/rss":
         return "news.example.test", ok(b"application/rss+xml", RSS)
@@ -410,9 +413,9 @@ def main():
         with subprocess.Popen(args, cwd=work, stdin=subprocess.PIPE, stdout=subprocess.PIPE) as p:
             try:
                 found, times = expect(p, ["@svc-start", "@svc-offline", "@svc-lease", "@svc-time",
-                                          "@svc-weather", "@svc-peak", "@svc-news", "@svc-albums",
-                                          "@svc-cover", "@svc-play", "@svc-chat", "@svc-apps",
-                                          "@svc-done"], timeout)
+                                          "@svc-weather", "@svc-peak", "@svc-queue", "@svc-news",
+                                          "@svc-albums", "@svc-cover", "@svc-play", "@svc-chat",
+                                          "@svc-apps", "@svc-done"], timeout)
             finally:
                 p.terminate()
                 try:
@@ -435,7 +438,7 @@ def main():
         raise RuntimeError(f"Unexpected forecast {found[4]}")
     exchanges = https.exchanges
     lines = [e["request"].split(b"\r\n", 1)[0].decode("ascii", "replace") for e in exchanges]
-    if len(exchanges) != 8:
+    if len(exchanges) != 10:
         raise RuntimeError(f"Unexpected requests {lines}")
     for e, line in zip(exchanges, lines):
         head = e["request"].decode("ascii", "replace")
@@ -445,6 +448,10 @@ def main():
             raise RuntimeError(f"The guest did not end TLS with close_notify after {line}")
         if "/rest/" in line and not signed(line.split(" ")[1]):
             raise RuntimeError(f"Bad Subsonic signature in {line}")
+    # Weather and the mirror ran at once, so their order is the server's.
+    if lines[0] != f"GET {PATH} HTTP/1.1" or sorted(lines[1:3]) != sorted([lines[0], MIRROR]):
+        raise RuntimeError(f"Unexpected requests {lines}")
+    lines = [lines[0], *lines[3:]]
     want = [f"GET {PATH}", "GET /rss", "GET /atom.xml", "GET /rest/getAlbumList2.view?",
             "GET /rest/getAlbum.view?", "GET /rest/getCoverArt.view?", "GET /rest/getAlbum.view?",
             "POST /v1/chat"]
@@ -453,31 +460,37 @@ def main():
     if (not lines[3].endswith("&type=newest&size=20&offset=0 HTTP/1.1") or
             not lines[4].endswith("&id=al-1 HTTP/1.1") or not lines[5].endswith("&id=cv-1&size=96 HTTP/1.1")):
         raise RuntimeError(f"Unexpected Subsonic requests {lines[3:7]}")
-    chat = exchanges[7]
+    chat = exchanges[9]
     head = chat["request"].decode("ascii", "replace")
     if ("\r\nContent-Type: application/json\r\n" not in head or
             "\r\nAuthorization: Bearer test-key\r\n" not in head or chat["body"] != CHAT_BODY):
         raise RuntimeError(f"Unexpected chat request {head!r} {chat['body']!r}")
-    news = found[6].split(" ", 4)
+    news = found[7].split(" ", 4)
     if news[2] != str(len(NEWS)) or news[4] != NEWS:
-        raise RuntimeError(f"Unexpected feeds {found[6]}")
-    albums = found[7].split(" ", 4)
+        raise RuntimeError(f"Unexpected feeds {found[7]}")
+    albums = found[8].split(" ", 4)
     if albums[4] != "al-1|First Light|Quiet Band|2024/al-2|Second|Other|/":
-        raise RuntimeError(f"Unexpected albums {found[7]}")
-    cover = found[8].split()
+        raise RuntimeError(f"Unexpected albums {found[8]}")
+    cover = found[9].split()
     if cover[2] != "18432" or cover[4:] != ["0000f800", "000007e0", "0000001f", "0000ffff"]:
-        raise RuntimeError(f"Unexpected cover {found[8]}")
-    play = found[9].split()
+        raise RuntimeError(f"Unexpected cover {found[9]}")
+    play = found[10].split()
     source = play[7] if len(play) == 8 else ""
     if (play[2] != "0" or play[4:7] != ["2", "1", "Noon"] or
             not source.startswith("https://music.example.test/rest/stream.view?") or
             not source.endswith("&id=tr-2&format=mp3&maxBitRate=192") or not signed(source)):
-        raise RuntimeError(f"Unexpected play list {found[9]}")
-    chat_line = found[10].split(" ", 4)
+        raise RuntimeError(f"Unexpected play list {found[10]}")
+    chat_line = found[11].split(" ", 4)
     if chat_line[2] != "2" or chat_line[4] != "Hello there":
-        raise RuntimeError(f"Unexpected chat answer {found[10]}")
-    if found[11].split()[1:] != ["0", "0", "0", "0", "0", "0"]:
-        raise RuntimeError(f"Memory left in use {found[11]}")
+        raise RuntimeError(f"Unexpected chat answer {found[11]}")
+    # The spare slot ran the mirror in the queue step: idle or done, never parked.
+    apps = found[12].split()[1:]
+    if apps[:5] != ["0", "0", "0", "0", "0"] or apps[5] not in ("0", "3"):
+        raise RuntimeError(f"Memory left in use {found[12]}")
+    # Weather and the mirror at once on one connection: the mirror waits.
+    queue = [int(v) for v in found[6].split()[1:]]
+    if queue[1:7] != [0, 0, len(FORECAST), 1, 0, 1]:
+        raise RuntimeError(f"Unexpected line through the room {found[6]}")
     # A retry on a busy host repeats a question, so compare first sightings.
     names = list(dict.fromkeys(dns.asked))
     if names != ["pool.ntp.org", *HOSTS]:
@@ -498,7 +511,10 @@ def main():
           f"chat {chat_line[1]}; Subsonic tokens, feeds, cover pixels and the chat answer checked")
     print(f"svc_qemu fiber peaks of {peak[2]} bytes: Weather {peak[1]}, News {news[3]}, "
           f"albums {albums[3]}, cover {cover[3]}, play {play[3]}, chat {chat_line[3]}; "
-          f"whole run {(times[12] - started):.1f} s")
+          f"whole run {(times[13] - started):.1f} s")
+    print(f"svc_qemu one connection, Weather and a second download at once: one waited, "
+          f"both done in {queue[0]} guest ms, a third task refused; peaks {queue[7]} and "
+          f"{queue[9]} of {queue[8]} bytes")
 
 
 if __name__ == "__main__":

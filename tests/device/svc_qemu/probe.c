@@ -25,6 +25,7 @@
 #include "store.h"
 #include "ip/opencores.h"
 #include "svc/net.h"
+#include "svc/room.h"
 #include "svc/svc.h"
 #include "svc/system.h"
 #include "svc/tasks.h"
@@ -33,6 +34,8 @@
 #include "sumios/weather.h"
 #include "svc/glue.h"
 #include "apps.h"
+#include "radio/radio.h"
+#include "freertos/task.h"
 #include "ca.h"
 
 #define REG(a) (*(volatile uint32_t *)(uintptr_t)(a))
@@ -247,6 +250,9 @@ static bool weather(void)
     number(&l, svc_heap_used());
     number(&l, svc_heap_failures());
     say(&l);
+    /* The room's stated margin: the stack is at least 1.5 times the peak. */
+    if (s3_fiber_peak(fiber) * 3 / 2 > fiber->size)
+        return fail("!svc-margin\n");
     return fiber->state == S3_FIBER_DONE && !svc_heap_used() && !svc_heap_failures() &&
            !svc_wifi_holds();
 }
@@ -376,6 +382,79 @@ static bool settled(void)
            !svc_wifi_holds();
 }
 
+/* ---- The room's line ----------------------------------------------------- */
+
+static struct {
+    download_result_t result;
+    uint32_t bytes;
+    bool done;
+} mirror;
+
+static bool count(void *context, const uint8_t *bytes, size_t size)
+{
+    (void)context;
+    (void)bytes;
+    mirror.bytes += (uint32_t)size;
+    return true;
+}
+
+static void fetch_mirror(void *arg)
+{
+    (void)arg;
+    mirror.result = download("https://api.open-meteo.com/v1/mirror", 8192, 30, count, NULL);
+    mirror.done = true;
+    vTaskDelete(NULL);
+}
+
+static void nap(void *arg)
+{
+    (void)arg;
+    vTaskDelete(NULL);
+}
+
+static bool both_busy(void)
+{
+    return loading() || !mirror.done;
+}
+
+/* Weather and a second download at once with one connection: the second
+ * waits in line and then runs. A third task finds both slots taken and
+ * is refused at once. */
+static bool queue(void)
+{
+    svc_room_stats_t before = svc_room_stats();
+    uint32_t start = now();
+    if (!os_weather_request(&warsaw))
+        return fail("!svc-queue-weather\n");
+    if (xTaskCreatePinnedToCore(fetch_mirror, "mirror", 8192, NULL, 3, NULL, 0) != pdPASS)
+        return fail("!svc-queue-mirror\n");
+    bool refused = xTaskCreatePinnedToCore(nap, "third", 4096, NULL, 3, NULL, 0) != pdPASS;
+    if (!until(both_busy, true, WAIT))
+        return fail("!svc-queue-stuck\n");
+    os_forecast_t f;
+    svc_room_stats_t after = svc_room_stats();
+    line_t l = {0};
+    put(&l, "@svc-queue");
+    number(&l, now() - start);
+    number(&l, os_weather_read(&f));
+    number(&l, mirror.result);
+    number(&l, mirror.bytes);
+    number(&l, after.waited - before.waited);
+    number(&l, after.refused - before.refused);
+    number(&l, refused);
+    for (unsigned i = 0; i < SVC_TASKS; ++i) {
+        number(&l, s3_fiber_peak(svc_task(i)));
+        number(&l, svc_task(i)->size);
+    }
+    say(&l);
+    for (unsigned i = 0; i < SVC_TASKS; ++i)
+        if (s3_fiber_peak(svc_task(i)) * 3 / 2 > svc_task(i)->size || !s3_fiber_intact(svc_task(i)))
+            return fail("!svc-margin\n");
+    return os_weather_read(&f) == OS_WEATHER_IDLE && mirror.result == DOWNLOAD_DONE &&
+           after.waited == before.waited + 1 && after.refused == before.refused && refused &&
+           !after.used && !after.waiting && !svc_heap_used() && !svc_wifi_holds();
+}
+
 void probe(void)
 {
     s3_confirm_boot();
@@ -391,6 +470,7 @@ void probe(void)
     svc_net_start(seed, set_time, now());
     weather_start();
     emit("@svc-start\n");
-    if (offline() && lease() && synced() && weather() && news() && nami() && chat() && settled())
+    if (offline() && lease() && synced() && weather() && queue() && news() && nami() && chat() &&
+        settled())
         emit("@svc-done\n");
 }
