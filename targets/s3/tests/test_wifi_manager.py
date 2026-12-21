@@ -576,6 +576,13 @@ class ManagerTest(unittest.TestCase):
                        AP("Phone", channel=1, number=2, rssi=-80),
                        stored=stored(HOME, ("Phone", PASS) + NOWHERE))
         self.assertEqual(self.online(air).known, [b"Phone", b"Home"])
+        # The list has a new order now. The same service gets back to Phone,
+        # also past the stronger network with the wrong password.
+        air.run(12000)
+        phone = air.aps[1]
+        phone.channel = 3
+        air.run(40000, lambda f: phone.associations == 2 and f.state == ONLINE)
+        self.assertEqual(air.facts().known, [b"Phone", b"Home"])
         air.aps.pop()
         air.reach(FAILED, 40000)
 
@@ -628,6 +635,20 @@ class ManagerTest(unittest.TestCase):
         air.aps = home
         air.reach(ONLINE, 70000)
         self.assertEqual(air.known()[0][2], 11)
+
+    def test_changes_channel(self):
+        """While connected, and while the radio is off."""
+        air = self.air(AP("Home"), stored=stored(HOME))
+        self.online(air)
+        air.run(12000)
+        air.aps[0].channel = 11
+        air.run(20000, lambda f: air.aps[0].associations == 2 and f.state == ONLINE)
+        self.assertEqual(air.known()[0][2], 11)
+        air.hold(False)
+        air.reach(OFF, 45000)
+        air.aps[0].channel = 1
+        self.online(air)
+        self.assertEqual(air.known()[0][2], 1)
 
     def test_moves_to_the_strongest_after_loss(self):
         air = self.air(AP("Home"), AP("Home", number=2, channel=1, rssi=-85), stored=stored(HOME))
