@@ -704,8 +704,9 @@ and refused settings, and a plain `http://` POST with a body and fields
 at the seam.
 
 The QEMU test runs them after Weather on the same image and hub: News
-with two feeds, Nami's album list, a cover and a play list, and one
-streamed chat answer, under test names that the runner's resolver
+with two feeds, Nami's album list, a cover, a play list whose chosen
+track then streams into the native player (see [Radio and Nami
+streams](#radio-and-nami-streams)), and one streamed chat answer, under test names that the runner's resolver
 points at its HTTPS server. It checks every request, the Subsonic
 tokens, the results, close_notify on every connection and that every
 fixed block came back.
@@ -719,7 +720,7 @@ fixed block came back.
 | `os_request`, `os_response`, `os_cancel`, `interrupted`, `network_ready` | [`jobs.c`](jobs.c) ([The job layer](#the-job-layer-and-accounts)) | Online while the service link is: the Wi-Fi station replaces it. |
 | `profile_load`, `profile_store`, `files_chat` | [`accounts.c`](accounts.c) on the card | |
 | `app_is_chat`, `app_caller` | [`app_host.c`](../app_host.c): the open app | |
-| `music_command` | | `OS_FAILED_REQUEST` until the stream player (`play.c`) is native. The QEMU test keeps the play list it was given. |
+| `music_command`, `play_*` | [`music.c`](music.c), [`player.c`](player.c) on the native player | |
 | `radio_room` | | Not called: there is no radio to make room for. |
 
 Peaks with `s3_fiber_peak` in QEMU, next to the static sums from
@@ -910,6 +911,100 @@ connection.
 | `profile_load`, `profile_store` | [`accounts.c`](accounts.c) on the card | The host test keeps its own stand-in. |
 | SD card | | The RAM card in the tests. The board passes its card through `blocks_*`. |
 
+## Radio and Nami streams
+
+The release's stream task ([`play.c`](../../../components/system/src/play.c))
+is [`play.c`](play.c) here, on a service fiber. It keeps the release's
+steps (Wi-Fi, connect, send, head, list, body), its redirects and
+`.m3u`/`.pls` lists, ICY names, the 8 s stall limit, reconnect after a
+drop and the release `player/` parsers. The native player
+([`../playback.c`](../playback.c)) keeps the release's state machine,
+the decoder and the output, and drives the source through `s3_live_t`:
+open, close and quit go into a mailbox that the fiber reads between
+waits, and the source's verdicts come back as `player_event_t`s, as the
+release's queue carried them. The player gathers 12 KiB before it
+starts and again after an underrun, as the sound task did, and skips
+tags and garbage by the release's rules.
+
+* A plain `http://` station is a TCP handle polled as the release
+  polled its socket: it holds none of the room's TLS connections. An
+  `https://` stream takes the room's connection, waiting in its line,
+  and keeps it while it plays. The fiber reads only when
+  `svc_conn_ready` says data or buffered plaintext is there, so it never
+  sits in a read while the mailbox has news. That check is the one hook
+  this added to the seam.
+* The stream does not use the job layer's `interrupted()`: its 60 s
+  belong to one request, not to a radio. The player's own stop ends a
+  wait at once.
+* The ring and the parser state are one lease on the page the open app
+  lends. A recall when the app closes cancels the fiber, which gives
+  everything back within a step and reports no memory. Unlike the
+  release, a stream does not outlive its app.
+* `music_command` ([`music.c`](music.c)) is the release's, on the
+  `play_*` calls of [`player.c`](player.c): Nami's paired browser plays
+  a Subsonic album as the list of `"nami"`, with the compact ring. As in
+  the release, a stream that ends is retried, so a track does not move
+  on by itself.
+* Album pictures ([`album_fetch.c`](album_fetch.c)) follow the
+  release: one MusicBrainz search for the station's "Artist - Title"
+  (built by the release's `album.c` from words only), the Cover Art
+  Archive thumbnail through one redirect to archive.org, 4.5 s per wait
+  and 20 s in all, a retry after a minute and then nothing until the
+  title changes. The request names the release's User-Agent, which
+  `svc_request_t.agent` now allows. The request and the picture are
+  leases of the album fiber; the decoded 76 by 76 pixels (11,552 bytes)
+  are held for the stream fiber (`svc_play_hold`) and go with the
+  stream. A secure station keeps the one connection, so its titles get
+  no picture.
+
+What fits on the lent page, with the stream on the static task stack
+(Xtensa sizes; the host build's leases are 16 bytes larger):
+
+| App | Page lent | Ring | Stream lease | Left |
+|---|---:|---:|---:|---|
+| Radio | 60,288 | 16 KiB | 18,768 | 41,520: the album task's stack (10,240), its request (2,032), the pixels (11,552) and a picture of up to 17,696 bytes |
+| Nami | 25,184 | 16 KiB | 18,768 | 6,416 |
+| Nami with a job on the static stack | 14,944 | 8 KiB | 10,576 | 4,368 |
+
+The release's 32 KiB ring (a 35,152-byte lease) fits above Radio, but
+then no picture does: a station takes the largest ring that leaves
+`SVC_PLAY_SPARE` (40,960) free, and the smallest, 8 KiB, where none
+does. The host test plays an 8 KiB ring at 128 and 320 kbit/s with the
+server's start-up burst and then exactly the stream's rate: no underrun
+in 12 s at either.
+
+Static memory: `play.c` 108 bytes (the mailbox, the ring's place and
+the counters), `album_fetch.c` 156; the player's own buffers are
+`playback.c`'s as before.
+
+[`test_svc_play.c`](../tests/test_svc_play.c) runs the stream player
+and the native player on host fibers under AddressSanitizer and UBSan
+against a local server that paces the repository's test MP3s
+(`tests/data/mp3`) by the client's virtual clock, plain and over TLS
+1.3 with a per-run CA. The speaker's samples are hashed and compared
+with a reference decode. Cases: ICY names every 1,000 bytes written in
+777-byte pieces, so names split across reads; no names, close-delimited;
+chunked with names inside odd chunks; a relative redirect to an `.m3u`
+list and on to the station; 404; a drop that plays out and reconnects;
+a slow server (underruns, one connection); garbage (the player gives
+up after 32 KiB); HTTPS; stop and a recall in the middle of a stream;
+the 8 KiB ring at 128 and 320 kbit/s; nothing lent; Nami's album
+through `music_command` (state, pause, resume, next, previous, stop,
+and Radio's list not Nami's to control); and an album picture beside
+the stream, with one too large for the page.
+
+The QEMU test plays Nami's chosen track over TLS from the runner's
+HTTPS server, with the signed Subsonic request checked, and a station
+over plain HTTP from the runner's ICY server on port 80: six seconds of
+the speaker's samples match the reference decode of the same stream on
+the host, and the title is parsed. The QEMU image lends a 48 KiB page,
+less than Radio's, so its station takes the 8 KiB ring. The stream fiber's
+peak is 2,432 bytes of its 10,240. With `S3_QEMU_ICOUNT=4`, guest time
+counts instructions: per second of 128 kbit/s audio the player
+(decoding and resampling) runs 8.4 M instructions, about 3.5 % of a
+240 MHz core at one instruction a cycle, and the service task with TCP
+and the stream fiber 0.39 M, 0.16 %.
+
 ## Porting the other services
 
 Stack is the service's own deepest path from `-fstack-usage` of the
@@ -927,8 +1022,8 @@ chip before fixing a size.
 | `card.c` | services or callers | FatFs, `files_*`, calloc 760, `localtime_r` in `get_fattime` | 3,250 plus the SD driver | FTP's part is [`card.c`](card.c) on the native FAT. The rest stays with the release. |
 | `ssh.c` | services, 20,480 | libssh: sockets, `poll`, `getaddrinfo`, pthread mutexes, `fopen`/`stat`, time, about 100 mbedTLS symbols, heap | about 12,200 (ed25519 8,864 alone) | The largest job. A socket and poll shim over the transport, or a new client. 16 KiB at least. Key exchange runs long without yielding. |
 | `chat.c` | chat, 9,216 | `esp_http_client` POST with a body, Content-Type and Authorization, plain `http://` for local servers, short read timeouts, `esp_timer`, atomics, calloc 5,608 | 784 + 3,400 = 4,200; 3,648 in QEMU | Ported as [`chat.c`](chat.c) on `svc_http_open` (see above). |
-| `play.c` | stream, 7,168 | non-blocking lwIP sockets, `select`, async DNS through `tcpip_api_call`, `esp_tls` on an fd, static queues, `heap_caps` for 22,448 plus a 16 or 32 KiB ring | 1,776 own, about 4,700 with a stream | Keep the state machine. Use `stream_*` with a readiness check (`svc_tcp_status` and buffered plaintext). The queue becomes a fiber mailbox. |
-| `album_fetch.c` | album, 9,216 | `esp_http_client` with a header callback for Location, manual redirects, `radio_room`, image buffer of 32 KiB | 976 + 4,080 = 5,060 | Use `svc_http_open` and `svc_http_redirect`, which expose the status and Location. |
+| `play.c` | stream, 7,168 | non-blocking lwIP sockets, `select`, async DNS through `tcpip_api_call`, `esp_tls` on an fd, static queues, `heap_caps` for 22,448 plus a 16 or 32 KiB ring | 1,776 own, about 4,700 with a stream; 2,432 in QEMU | Done: [`play.c`](#radio-and-nami-streams) with the sound task's part in `../playback.c`. |
+| `album_fetch.c` | album, 9,216 | `esp_http_client` with a header callback for Location, manual redirects, `radio_room`, image buffer of 32 KiB | 976 + 4,080 = 5,060; about 3,700 native | Done: [`album_fetch.c`](#radio-and-nami-streams) on `svc_http_open` and `svc_http_redirect`. |
 | `web_store.c` and `store.c` | portal 3,072, store 8,192 | `download`, FatFs in `store.c` | 2,144 own, 224 + 4,080 at `download` | Done: [`app_store.c`](#store-and-system-updates), 5,680 measured. `web_store.c` has no network. Card installs and removal are not ported. |
 | `update.c` | update, 8,192 | `download` three times, NVS, `esp_ota_*`, `esp_partition_*`, `esp_app_get_description`, PSA SHA-256 and P-256, `heap_caps` 9,504, `vTaskDelay`, battery, `play_stop` | 944 + 4,080 + 160, about 5,200; verification about 3,600 | Done online: [`system_update.c`](#store-and-system-updates), 6,672 measured. Card updates stay in the [native update](../update/README.md) reader. |
 | `download.c` (radio) | caller's task | `esp_http_client`, certificate bundle, `radio_room` | 4,080 | Replaced by [`download.c`](download.c). |
