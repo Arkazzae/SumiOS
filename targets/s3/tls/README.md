@@ -87,6 +87,10 @@ They need the OpenSSL library and never leave 127.0.0.1.
   forges whole flights with valid keys. Then it talks to a local
   `openssl s_server` on a free port, sends a request and closes both
   ways. Without the `openssl` command, that last part is skipped.
+* [TLS over the native TCP](../tests/test_ip_tls.c) runs the client on
+  [ip_tcp](../ip/README.md) against OpenSSL on a second stack, over a
+  wire that loses segments. The [QEMU test](../../../tests/device/ip_qemu/run.py)
+  does the same against `openssl s_server` through slirp.
 
 The client has not been tried on a Cardputer or against a public server
 from the device.

@@ -166,6 +166,11 @@ $(BUILD)/test_s3_ip_%: targets/s3/tests/test_ip_%.c $(S3_IP) $(S3_IP_HEADERS)
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) $(SAN) -o $@ $< $(S3_IP)
 
+# TLS on top of the native TCP, with OpenSSL as the server.
+$(BUILD)/test_s3_ip_tls: targets/s3/tests/test_ip_tls.c targets/s3/tls/client.c $(S3_IP) $(S3_IP_HEADERS) $(S3_TLS_CHAIN) $(S3_TLS_HEADERS)
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) $(SAN) $(OPENSSL_FLAGS) -o $@ $< targets/s3/tls/client.c targets/s3/tests/tls_chain.c $(filter-out targets/s3/boot/loader/sha256.c,$(S3_TLS)) $(S3_IP) -lssl -lcrypto
+
 $(BUILD)/s3_page.h: targets/s3/net/page.py targets/s3/net/index.html version.txt
 	@mkdir -p $(@D)
 	$(PYTHON) -BS $< $@
