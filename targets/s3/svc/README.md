@@ -13,10 +13,11 @@ Nami services and the chat service over the
 [native IPv4 stack](../ip/README.md), end to end. The Cardputer
 runtime has the hook behind `S3_SERVICES`, and `make test-s3-apps` links
 a board image with it and Weather (`build/s3/services`) to check that it
-fits in the [room](#room-on-the-cardputer). The packaged firmware leaves
-it out for now: the Cardputer has no link with a
-default route until the Wi-Fi station exists, so every service would
-report offline. The host tests run the seam against a local server.
+fits in the [room](#room-on-the-cardputer). The packaged firmware
+(`build/s3/cardputer/with-apps`) runs the service network too. No
+native app calls a service yet, and the Cardputer has no link with a
+default route until the Wi-Fi station exists, so a service would report
+offline. The host tests run the seam against a local server.
 
 ## Fibers
 
@@ -456,12 +457,19 @@ once, both carrying data, with a third service handle refused.
 | services, before the room, Weather not linked | 249,680 | 40,864 |
 | services, before the room, Weather linked | 308,784 | 30,592 over |
 | services, with the room, Weather linked | 284,080 | 6,464 |
+| packaged, before | 233,280 | 57,264 |
+| packaged, with the service network, no caller | 245,040 | 45,504 |
 
 The room is 36,604 bytes. Weather's other state (the heap, its forecast
 and reader) brings the total to 39,040. 6,464 bytes are left, and the
 Wi-Fi station's buffers will need a home of their own. One stack fewer
 (`SVC_TASKS` 1) gives back 6,144 bytes; a second service then gets
 "failed" at once instead of waiting in line.
+
+The packaged board links the service network but no service, so the
+linker leaves out the room and the TLS client: the 11,760 bytes are the
+stack's two handles, the network and the hook. A native app that calls
+Weather brings in the room as in the services image.
 
 Weather is not a native package yet (`boot/catalog/apps.inc`), so the
 interactive QEMU board cannot open it, and that board has no network

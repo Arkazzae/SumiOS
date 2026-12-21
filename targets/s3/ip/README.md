@@ -5,7 +5,7 @@ heap, no threads and no blocking calls. The caller owns every buffer
 and connection, and a cooperative scheduler polls the stack. The
 [USB Portal](../net/README.md) uses it today. The
 [service layer](../svc/README.md) runs on it in the QEMU service test and,
-behind `S3_SERVICES`, in the Cardputer runtime. A future Wi-Fi station
+behind `S3_SERVICES`, in the packaged Cardputer firmware. A future Wi-Fi station
 would be a second link, the first one that may carry services: the
 cable is private and carries no Internet by design. No firmware service
 uses the stack yet. Tests cover the client features.

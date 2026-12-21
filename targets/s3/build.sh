@@ -75,10 +75,15 @@ if [ "$#" -eq 1 ]; then
         "$out/installing-pl.rgb565" > "$out/frames-apps.rgb565"
     "$python" -B check.py --card
     interactive_objects
+    # The packaged board runs the service network (S3_SERVICES). With no
+    # service link every request reports offline.
+    services_objects "$out/services"
+    board_objects="$out/services/objects"
     dir="$dir/with-apps"
 fi
 rescue_boot
 board_boot "$dir" "${1:-}" keys.c $keymap
+board_objects=
 if [ "$#" -eq 1 ]; then
     "$python" -B boot/catalog/bind.py --reserve "$out/boot/apps" "$dir/apps.bin"
 fi
