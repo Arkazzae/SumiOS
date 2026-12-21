@@ -567,6 +567,23 @@ static size_t seal_records(const tls_client_t *keys, const uint8_t *plain, size_
     return seal_more(plain, n, piece, type, wire);
 }
 
+/* One TLS 1.2 record of any size, sealed as the server would. */
+static size_t seal12(const tls_client_t *keys, const uint8_t *p, size_t n, unsigned type, uint8_t *out)
+{
+    write_as_server(keys);
+    uint8_t iv[12], aad[13];
+    nonce(&writer, &writer.write, iv);
+    size_t explicit = writer.cipher == TLS_CHACHA ? 0 : 8;
+    out[0] = (uint8_t)type;
+    put(out + 1, 0x303);
+    put(out + 3, (unsigned)(explicit + n + 16));
+    memcpy(out + 5, iv + 4, explicit);
+    memcpy(out + 5 + explicit, p, n);
+    additional(&writer.write, type, (unsigned)n, aad);
+    tls_seal(writer.cipher, writer.write.key, iv, aad, 13, out + 5 + explicit, n, out + 5 + explicit + n);
+    return 5 + explicit + n + 16;
+}
+
 static size_t plain_records(const uint8_t *plain, size_t n, size_t piece, uint8_t *wire)
 {
     size_t out = 0, at = 0;
@@ -1180,6 +1197,13 @@ static void robust12(void)
     outbound = NULL;
     static tls_client_t active;
     active = client;
+    /* Application data: 2^14 bytes in one record, never more. */
+    memset(plain, 'x', 16385);
+    sink.size = 0;
+    CHECK(feed(&client, wire, seal12(&active, plain, 16384, APP, wire), WHOLE) && sink.size == 16384);
+    client = active;
+    CHECK(!feed(&client, wire, seal12(&active, plain, 16385, APP, wire), WHOLE));
+    client = active;
     size = seal_records(&active, (const uint8_t *)"\0\0\0\0", 4, 16384, HANDSHAKE, wire);
     CHECK(!feed(&client, wire, size, WHOLE));
     client = active;

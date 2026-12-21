@@ -567,7 +567,7 @@ static void keys(void)
             const char *label = form == PKCS8 ? "PRIVATE KEY" : k ? "EC PRIVATE KEY" : "RSA PRIVATE KEY";
             CHECK(strstr((char *)text, label));
             int der = tls_pem(text, (size_t)n, NULL);
-            tls_private_t key;
+            tls_private_t key = {0};
             CHECK(der > 0 && tls_private_read(text, (size_t)der, &key) == 0);
             CHECK(key.type == (k ? TLS_KEY_P256 : TLS_KEY_RSA));
             CHECK(tls_private_matches(&key, c->der, c->size));
@@ -587,7 +587,7 @@ static void keys(void)
         REQUIRE(b && i2d_PKCS8PrivateKey_bio(b, c->key, EVP_aes_128_cbc(), NULL, 0, NULL, (void *)"secret"));
         int n = BIO_read(b, text, sizeof text);
         BIO_free(b);
-        tls_private_t key;
+        tls_private_t key = {0};
         CHECK(n > 0 && tls_private_read(text, (size_t)n, &key) == TLS_PEM_ENCRYPTED);
     }
 
