@@ -984,6 +984,23 @@ and the whole IQ word, so the run does not tell which of them matters. An
 image at −35 dB is far too weak to disturb a 1 Mb/s beacon, so the reason
 is open.
 
+`20261222-001413-iq-1` split the correction into its RX and TX parts and
+added an own value of −1 and −1 steps in the entries. The run is invalid by
+the rule set before it: network A, meant as a control, arrived at 0.963 in
+one state, below the limit of 0.97. It was at −75 to −80 dBm in this run and
+lost beacons in the same states as network B. Its figures for B, as a
+record only [measured]:
+
+| Part | Loss it takes away |
+| --- | --- |
+| RX part | 0.050 ± 0.008 |
+| TX part | 0.002 ± 0.005 |
+| own value, entries only | 0.048 ± 0.009 |
+
+Open question: the benefit does not follow the image. Measured on receiver
+noise at three stages, the image was already at −41 to −49 dB with zero in
+the fields and at −38 to −41 dB with the captured ones.
+
 ### Steps still open
 
 - RC filter, digital LDO and bias trim searches. Their results are in
@@ -993,8 +1010,8 @@ is open.
   of `phy_rx_cal_t`. The repository holds neither. A product build
   passes NULL until that is decided.
 - RX IQ correction: zero for now, which costs beacons near −80 dBm, see
-  above. Open: which part of the correction matters, and an own value from
-  receiver noise, without a tone.
+  above. Open: why small values in the fields help although the image is
+  small without them.
 - Noise floor and CCA loop.
 - Temperature: read once at start. The conversion uses the header
   formula and has not been checked against a thermometer.
