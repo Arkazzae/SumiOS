@@ -8,6 +8,6 @@ Especially interesting:
 - reading saved Wi-Fi passwords over the network,
 - taking over the device through a file, a package or a source in the store.
 
-**Not a vulnerability: an installed app can do anything.** Apps run as native code with full access to the device. The store says so before you add a source, and [apps.md](docs/apps.md#trust) explains why.
+**Not a vulnerability: an installed app can do anything.** Apps run as native code with full access to the device. The store offers only apps of the official source, but the release system also starts any package you put on the card. [Trust](docs/apps.md#trust) has the details.
 
 Only the latest release gets fixes.
