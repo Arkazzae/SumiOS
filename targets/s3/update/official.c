@@ -346,6 +346,30 @@ bool s3_official(const uint8_t sha256[32], uint32_t size, char id[OFFICIAL_ID])
     return true;
 }
 
+typedef struct {
+    const char *id;
+    uint32_t size;
+    bool found;
+} named_t;
+
+static void official_named_entry(void *context, const official_entry_t *e)
+{
+    named_t *n = context;
+    n->found |= e->kind == OFFICIAL_APP && !strcmp(e->id, n->id) && (!n->size || e->size == n->size);
+}
+
+bool s3_official_named(const char *id, uint32_t size)
+{
+    if (!id || !load() || !trusted.address)
+        return false;
+    named_t n = {id, size, false};
+    official_parse_t p;
+    official_begin(&p, official_named_entry, &n);
+    uint8_t digest[32] = {0};
+    return read_list(trusted.address, trusted.size, &p, digest) == VALID &&
+           !memcmp(digest, trusted.digest, sizeof digest) && n.found;
+}
+
 static bool program_checked(uint32_t at, const void *bytes, unsigned n)
 {
     _Alignas(4) uint8_t back[PAGE];

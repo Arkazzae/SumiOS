@@ -8,3 +8,4 @@ PROVIDE(disable_d = 0x40001884);
 PROVIDE(enable_d = 0x40001890);
 PROVIDE(rom_analog_write = 0x40005d6c);
 PROVIDE(rom_analog_read = 0x40005d54);
+PROVIDE(cache_forget = 0x400016b0);

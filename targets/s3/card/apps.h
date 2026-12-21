@@ -1,0 +1,129 @@
+/* Apps in /apps on the card, through the release's library (system/library.h).
+ *
+ * The library owns the pages of the apps partition below the pinned
+ * packages' pages (card/cache.h), and keeps its shelf in the last of them.
+ * The pinned pages stay as they are. Code runs only from flash, so an app
+ * that is only on the card is copied there when it opens, in place of
+ * apps whose exact file is still on the card if flash is full.
+ *
+ * Writes happen only inside s3_apps_look and s3_apps_open, which take the
+ * memory of the app page and so run while no app is open. Every write is
+ * read back. Nothing here knows the chip: the flash, the official list and
+ * the app window are the board's, so a computer can test all of it. */
+#pragma once
+
+#include "system/library.h"
+#include "sumios/app.h"
+#include "../boot/loader/image.h"
+#include "../boot/catalog/scan.h"
+#include "../boot/catalog/map.h"
+#include "../app.h"
+#include "cache.h"
+
+enum {
+    S3_LIBRARY_PAGES = (CACHE_BASE - S3_APPS) / OS_APP_PAGE,
+    S3_LIBRARY_BYTES = S3_LIBRARY_PAGES * OS_APP_PAGE,
+    S3_LIBRARY_ENTRY = 64, /* MMU entries 64 on. The system uses 16 to 53, apps 256 to 259. */
+    S3_LIBRARY_VIEW = 0x3c000000 + S3_LIBRARY_ENTRY * OS_APP_PAGE,
+    /* The library's work, then the entry of the folder being read. A look
+     * also offers the card's list of official apps in the same memory. */
+    S3_APPS_WORK = LIBRARY_WORK + 272,
+};
+_Static_assert(S3_LIBRARY_PAGES >= 2 && (int)S3_LIBRARY_PAGES <= (int)LIBRARY_PAGES_MAX, "library pages");
+_Static_assert(S3_LIBRARY_ENTRY + S3_LIBRARY_PAGES <= 256, "library view below the app window");
+_Static_assert(S3_LIBRARY_ENTRY >= 54, "library view above the system's payload");
+
+/* What the library keeps between calls, in memory the board lends while
+ * no app is open: the end of the app page. Made again from flash when it
+ * was used for something else meanwhile, which takes a few milliseconds
+ * and writes nothing. */
+typedef struct {
+    library_t library;
+    uint16_t hidden[S3_APP_COUNT]; /* Where the pinned ids are in its list, in order. */
+    uint8_t hiding;
+} s3_apps_state_t;
+enum { S3_APPS_STATE = (sizeof(s3_apps_state_t) + 15) & ~15u };
+
+/* The board's flash for the library's pages, at offsets from S3_APPS.
+ * Transfers are word aligned and at most S3_PAGE bytes inside one flash
+ * page. An erase is one sector. The view reads them at all times. */
+typedef struct {
+    const uint8_t *view;
+    uint16_t pages;
+    bool (*read)(uint32_t at, void *out, unsigned n);
+    bool (*program)(uint32_t at, const void *bytes, unsigned n);
+    bool (*erase)(uint32_t at);
+} s3_apps_flash_t;
+
+typedef struct {
+    s3_apps_flash_t flash;
+    const image_t *pins;       /* The firmware's packages, */
+    const s3_entry_t *pinned;  /* their ids, */
+    unsigned count;            /* and how many there are. */
+    /* Maps the package with this pin at this flash address into the app
+     * window, see map.h, and gives its descriptor or NULL. */
+    const os_app_t *(*map)(const image_t *pin, uint32_t address);
+    /* The stored list of official packages: s3_official and
+     * s3_official_named in update/official.h. */
+    bool (*listed)(const uint8_t *sha256, uint32_t size, char *id);
+    bool (*named)(const char *id, uint32_t size);
+    /* Offers the card's list in `work`, see s3_official_card. Or NULL. */
+    void (*offer)(void *work, size_t size);
+    /* When each page was last opened, LIBRARY_PAGES_MAX bytes. */
+    bool (*load)(uint8_t *used);
+    void (*save)(const uint8_t *used);
+    void (*working)(void); /* Called often during long work. Or NULL. */
+    /* S3_APPS_STATE bytes aligned to 16, or NULL while they are lent. */
+    void *(*memory)(void);
+    /* A count that changes each time that memory goes to something else. */
+    uint32_t (*lent)(void);
+} s3_apps_board_t;
+
+/* Finds the apps in the library's pages and on the shelf. Reads flash
+ * only. `board` stays the library's. `table` is the number of functions
+ * in the system's table. Without the board's memory, as while an app is
+ * open, the library lists nothing and opens nothing. */
+void s3_apps_start(const s3_apps_board_t *board, uint16_t table);
+
+/* Reads /apps and makes the shelf again if the folder changed. With
+ * `offer`, first offers the card's list of official apps. `work` has
+ * S3_APPS_WORK bytes. False when there is no card. */
+bool s3_apps_look(uint8_t *work, bool offer);
+
+/* The apps of the library that are not pinned, by id. Their strings and
+ * icons point into flash and stay valid until the generation changes. */
+int s3_apps_count(void);
+uint32_t s3_apps_generation(void);
+library_app_t s3_apps_app(int k, const char *language);
+const uint8_t *s3_apps_cover(int k);
+
+typedef enum {
+    S3_APPS_READY,
+    S3_APPS_NO_CARD,  /* Only on the card, and the card is out. */
+    S3_APPS_GONE,     /* Its file is gone or damaged. */
+    S3_APPS_FULL,     /* Flash holds only apps that are nowhere else. */
+    S3_APPS_TOO_NEW,  /* It needs a newer system. */
+    S3_APPS_TOO_OLD,  /* It was built for an older interface. */
+    S3_APPS_FOREIGN,  /* Not from an official source. */
+} s3_apps_open_t;
+
+/* Copies app `k` to flash if it is only on the card, or if the card has
+ * a newer version, checks it against the gate (boot/catalog/gate.h) and
+ * maps it. A newer version on the card that is not on the official list
+ * is not copied: the version in flash opens. `work` has S3_APPS_WORK
+ * bytes. */
+s3_apps_open_t s3_apps_open(int k, uint8_t *work, const os_app_t **app);
+
+/* The catalog's erase and write, on the board's flash. Exposed for tests. */
+bool s3_apps_erase(uint32_t at, uint32_t size);
+bool s3_apps_write(uint32_t at, const void *data, uint32_t size);
+/* Allows those two to write, as an open or a look does. For tests. */
+void s3_apps_writable(bool on);
+
+/* The board's flash for the library, in flash.c. */
+bool s3_library_read(uint32_t at, void *out, unsigned n);
+bool s3_library_program(uint32_t at, const void *bytes, unsigned n);
+bool s3_library_erase(uint32_t at);
+/* Maps the app window like map_app_window, and the view again when the
+ * window showed or shows the library's pages. */
+void s3_library_window(unsigned page, uint32_t offset, unsigned pages);

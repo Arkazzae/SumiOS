@@ -1,0 +1,347 @@
+#include "apps.h"
+#include "files.h"
+#include "../flash.h"
+#include "../boot/catalog/gate.h"
+#include "../boot/loader/sha256.h"
+#include "sumios/files.h"
+#include <string.h>
+
+static const s3_apps_board_t *board;
+static uint16_t table;
+static s3_apps_state_t *s; /* In the board's memory, see `memory`. */
+static uint32_t lent;      /* The board's count when `s` was made. */
+static uint32_t changes;   /* For s3_apps_generation. */
+static bool writable;
+
+static void working(void)
+{
+    if (board && board->working)
+        board->working();
+}
+
+/* --- The catalog's flash --- */
+
+void s3_apps_writable(bool on)
+{
+    writable = on;
+}
+
+static bool inside(uint32_t at, uint32_t size)
+{
+    uint32_t end = (uint32_t)board->flash.pages * OS_APP_PAGE;
+    return at <= end && size <= end - at;
+}
+
+bool s3_apps_erase(uint32_t at, uint32_t size)
+{
+    if (!writable || !board || at % CATALOG_SECTOR || size % CATALOG_SECTOR || !inside(at, size))
+        return false;
+    _Alignas(4) uint8_t back[S3_PAGE];
+    for (uint32_t sector = at; sector < at + size; sector += CATALOG_SECTOR) {
+        if (!board->flash.erase(sector))
+            return false;
+        for (uint32_t k = 0; k < CATALOG_SECTOR; k += sizeof back) {
+            if (!board->flash.read(sector + k, back, sizeof back))
+                return false;
+            for (unsigned b = 0; b < sizeof back; ++b)
+                if (back[b] != 0xff)
+                    return false;
+        }
+        working();
+    }
+    return true;
+}
+
+/* Through a buffer in RAM, as the data may lie in flash and the board
+ * writes whole words inside one flash page. Bytes around the data are
+ * written as 0xff, which leaves flash as it is, and only the data is
+ * compared when read back. */
+bool s3_apps_write(uint32_t at, const void *data, uint32_t size)
+{
+    if (!writable || !board || !inside(at, size) || (!data && size))
+        return false;
+    if (!size)
+        return true;
+    const uint8_t *from = data;
+    uint32_t end = at + size, last = (end + 3) & ~3u;
+    _Alignas(4) uint8_t chunk[S3_PAGE], back[S3_PAGE];
+    for (uint32_t start = at & ~3u; start < last;) {
+        uint32_t stop = (start / S3_PAGE + 1) * S3_PAGE;
+        stop = stop < last ? stop : last;
+        uint32_t lo = start < at ? at : start, hi = stop < end ? stop : end;
+        unsigned n = stop - start;
+        memset(chunk, 0xff, n);
+        memcpy(chunk + (lo - start), from + (lo - at), hi - lo);
+        if (!board->flash.program(start, chunk, n) || !board->flash.read(start, back, n) ||
+            memcmp(back + (lo - start), chunk + (lo - start), hi - lo))
+            return false;
+        start = stop;
+    }
+    return true;
+}
+
+/* --- /apps through the card's file layer --- */
+
+static const char folder_path[] = "/apps";
+static os_folder_t *listing;
+static os_file_t *file;
+static os_entry_t *entry; /* In the work memory, after the library's part. */
+_Static_assert(LIBRARY_WORK % 4 == 0 && sizeof(os_entry_t) <= S3_APPS_WORK - LIBRARY_WORK,
+               "the folder's entry in the work memory");
+
+static void stop_listing(void)
+{
+    if (listing)
+        os_folder_close(listing);
+    listing = NULL;
+}
+
+/* A card without the folder has an empty one. */
+static bool folder(void)
+{
+    stop_listing();
+    listing = os_folder_open(folder_path);
+    return listing || os_error() == OS_NOT_FOUND;
+}
+
+static int next(library_file_t *f)
+{
+    working();
+    if (!listing)
+        return 0;
+    if (!entry || !os_folder_next(listing, entry)) {
+        bool end = os_error() == OS_OK;
+        stop_listing();
+        return end ? 0 : -1;
+    }
+    *f = (library_file_t){entry->name, entry->size, entry->changed, entry->folder};
+    return 1;
+}
+
+static bool open_file(const char *name)
+{
+    char path[sizeof folder_path + LIBRARY_NAME_MAX + 1];
+    size_t n = strlen(name);
+    if (n > LIBRARY_NAME_MAX)
+        return false;
+    memcpy(path, folder_path, sizeof folder_path - 1);
+    path[sizeof folder_path - 1] = '/';
+    memcpy(path + sizeof folder_path, name, n + 1);
+    file = os_open(path, OS_READ);
+    return file;
+}
+
+static uint32_t read_file(void *to, uint32_t size)
+{
+    working();
+    return file ? (uint32_t)os_read(file, to, size) : 0;
+}
+
+static void close_file(void)
+{
+    if (file)
+        os_close(file);
+    file = NULL;
+}
+
+/* The library closes only what it opened. The volume goes back too,
+ * unless a player streams from it. */
+static void card_done(void)
+{
+    stop_listing();
+    close_file();
+    s3_files_release();
+    entry = NULL;
+}
+
+static void card_start(uint8_t *work)
+{
+    entry = (os_entry_t *)(void *)(work + LIBRARY_WORK);
+}
+
+/* --- The list --- */
+
+static void listed_again(void)
+{
+    s->hiding = 0;
+    for (unsigned j = 0; j < board->count && s->hiding < S3_APP_COUNT; ++j) {
+        int i = library_find(&s->library, board->pinned[j].id);
+        if (i < 0)
+            continue;
+        unsigned at = s->hiding++;
+        while (at && s->hidden[at - 1] > i) {
+            s->hidden[at] = s->hidden[at - 1];
+            --at;
+        }
+        s->hidden[at] = (uint16_t)i;
+    }
+}
+
+static void keep_used(void)
+{
+    if (s->library.used_changed && board->save) {
+        board->save(s->library.used);
+        s->library.used_changed = false;
+    }
+}
+
+/* Finds the apps again, into the memory the board has now. */
+static void restart(void *memory)
+{
+    s = memory;
+    memset(s, 0, sizeof *s);
+    s->library = (library_t){
+        .catalog = {.flash = board->flash.view, .pages = board->flash.pages,
+                    .erase = s3_apps_erase, .write = s3_apps_write},
+        .folder = folder, .next = next, .open = open_file, .read = read_file, .close = close_file,
+        .api_min = SUMIOS_API, .api_max = SUMIOS_API, .table = table,
+    };
+    if (!board->load || !board->load(s->library.used))
+        memset(s->library.used, 0, sizeof s->library.used);
+    library_start(&s->library);
+    listed_again();
+    ++changes;
+}
+
+/* The state, made again if its memory went to something else since. */
+static bool ready(void)
+{
+    void *memory = board && board->memory ? board->memory() : NULL;
+    if (!memory)
+        return false;
+    uint32_t now = board->lent ? board->lent() : 0;
+    if (memory != s || now != lent) {
+        lent = now;
+        restart(memory);
+    }
+    return true;
+}
+
+void s3_apps_start(const s3_apps_board_t *b, uint16_t functions)
+{
+    board = b;
+    table = functions;
+    s = NULL;
+    ++changes;
+    ready();
+}
+
+bool s3_apps_look(uint8_t *work, bool offer)
+{
+    if (!work || !ready())
+        return false;
+    if (offer && board->offer)
+        board->offer(work, S3_APPS_WORK);
+    card_start(work);
+    writable = true;
+    bool card = false;
+    /* Each pass reads at most LIBRARY_NEW_MAX new files. */
+    for (int pass = 0; pass < LIBRARY_SHELF_MAX / LIBRARY_NEW_MAX + 1; ++pass) {
+        card = library_refresh(&s->library, work);
+        if (!card || !s->library.more)
+            break;
+    }
+    writable = false;
+    card_done();
+    keep_used();
+    listed_again();
+    ++changes;
+    return card;
+}
+
+int s3_apps_count(void)
+{
+    return ready() ? library_count(&s->library) - s->hiding : 0;
+}
+
+uint32_t s3_apps_generation(void)
+{
+    return changes;
+}
+
+/* The library's entry of visible app `k`, or -1. */
+static int entry_of(int k)
+{
+    if (k < 0 || k >= s3_apps_count())
+        return -1;
+    int i = k;
+    for (unsigned j = 0; j < s->hiding && s->hidden[j] <= i; ++j)
+        ++i;
+    return i;
+}
+
+library_app_t s3_apps_app(int k, const char *language)
+{
+    int i = entry_of(k);
+    return i < 0 ? (library_app_t){0} : library_app(&s->library, i, language);
+}
+
+const uint8_t *s3_apps_cover(int k)
+{
+    int i = entry_of(k);
+    return i < 0 ? NULL : library_cover(&s->library, i);
+}
+
+/* App `f` of the catalog through the gate and into the app window. */
+static s3_apps_open_t launch(int f, const os_app_t **app)
+{
+    if (f < 0 || f >= s->library.catalog.count)
+        return S3_APPS_GONE;
+    const os_package_t *p = catalog_app(&s->library.catalog, f);
+    uint32_t at = s->library.catalog.first[f] * OS_APP_PAGE, size = p->size;
+    s3_sha256_t hash;
+    s3_sha256_begin(&hash);
+    for (uint32_t done = 0; done < size; done += CATALOG_SECTOR) {
+        uint32_t n = size - done < CATALOG_SECTOR ? size - done : CATALOG_SECTOR;
+        s3_sha256_add(&hash, (const uint8_t *)p + done, n);
+        working();
+    }
+    uint8_t sha[32];
+    s3_sha256_end(&hash, sha);
+    if (!s3_gate_open(s3_gate(sha, size, p->id, board->pins, board->count, board->listed)))
+        return S3_APPS_FOREIGN;
+    image_t pin = {.size = size};
+    for (unsigned i = 0; i < 8; ++i)
+        pin.digest[i] = (uint32_t)sha[4 * i] << 24 | (uint32_t)sha[4 * i + 1] << 16 |
+                        (uint32_t)sha[4 * i + 2] << 8 | sha[4 * i + 3];
+    /* The window is hashed again as it is mapped. */
+    *app = board->map(&pin, S3_APPS + at);
+    return *app ? S3_APPS_READY : S3_APPS_GONE;
+}
+
+s3_apps_open_t s3_apps_open(int k, uint8_t *work, const os_app_t **app)
+{
+    *app = NULL;
+    int i = work ? entry_of(k) : -1;
+    if (i < 0)
+        return S3_APPS_GONE;
+    library_app_t a = library_app(&s->library, i, "en");
+    char id[sizeof ((os_package_t *)0)->id];
+    memcpy(id, a.id, sizeof id);
+    if (!a.flash) {
+        /* The card's version is copied only if the list names it. */
+        library_cover_file_t f;
+        uint32_t size = library_cover_file(&s->library, i, &f) ? f.size : 0;
+        if (!board->named || !board->named(id, size)) {
+            int installed = a.installed ? catalog_find(&s->library.catalog, id) : -1;
+            return installed < 0 ? S3_APPS_FOREIGN : launch(installed, app);
+        }
+    }
+    int f = -1;
+    card_start(work);
+    writable = true;
+    library_open_t why = library_open(&s->library, i, work, &f);
+    writable = false;
+    card_done();
+    keep_used();
+    listed_again();
+    ++changes;
+    static const s3_apps_open_t reasons[] = {
+        [LIBRARY_READY] = S3_APPS_READY, [LIBRARY_NO_CARD] = S3_APPS_NO_CARD,
+        [LIBRARY_GONE] = S3_APPS_GONE, [LIBRARY_FULL] = S3_APPS_FULL,
+        [LIBRARY_TOO_NEW] = S3_APPS_TOO_NEW, [LIBRARY_TOO_OLD] = S3_APPS_TOO_OLD,
+    };
+    if (why != LIBRARY_READY)
+        return (unsigned)why < sizeof reasons / sizeof *reasons ? reasons[why] : S3_APPS_GONE;
+    return launch(f, app);
+}

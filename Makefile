@@ -49,7 +49,7 @@ TESTS   += $(BUILD)/test_s3_svc_ssh
 TESTS   += $(BUILD)/test_s3_speaker $(BUILD)/test_s3_voice $(BUILD)/test_s3_calculator $(BUILD)/test_s3_civil
 TESTS   += $(BUILD)/test_s3_format $(BUILD)/test_s3_string $(BUILD)/test_s3_sd $(BUILD)/test_s3_fat $(BUILD)/test_s3_files
 TESTS   += $(BUILD)/test_s3_cache $(BUILD)/test_s3_card $(BUILD)/test_s3_update $(BUILD)/test_s3_official
-TESTS   += $(BUILD)/test_s3_map
+TESTS   += $(BUILD)/test_s3_map $(BUILD)/test_s3_apps
 TESTS   += $(BUILD)/test_s3_tls_interop $(BUILD)/test_s3_tls_cert $(BUILD)/test_s3_tls
 TESTS   += $(BUILD)/test_s3_tls_server
 TESTS   += $(BUILD)/test_s3_wifi_crypto
@@ -142,6 +142,17 @@ $(BUILD)/test_s3_official: tests/device/official/native.c targets/s3/update/offi
                            $(S3_UPDATE) $(S3_UPDATE_HEADERS) tests/test.h $(BUILD)/official/vectors.h
 	$(CC) $(CFLAGS) $(SAN) -DS3_BOOT_APPS -Itargets/s3 -I$(BUILD)/official \
 	    -include $(BUILD)/official/key.h -o $@ $(filter %.c,$^)
+
+# The apps on the card through the library, and the launch gate on the
+# list of official packages signed by the key of this build.
+$(BUILD)/test_s3_apps: targets/s3/tests/test_apps.c targets/s3/card/apps.c targets/s3/card/apps.h \
+                       targets/s3/boot/catalog/gate.c targets/s3/boot/catalog/gate.h \
+                       targets/s3/update/official.c targets/s3/update/official.h \
+                       targets/s3/tests/nor.c targets/s3/tests/nor.h components/system/src/library.c \
+                       components/system/src/catalog.c components/system/include/system/library.h \
+                       $(S3_UPDATE) $(S3_UPDATE_HEADERS) tests/test.h $(BUILD)/official/vectors.h
+	$(CC) $(CFLAGS) $(SAN) -Itargets/s3 -I$(BUILD)/official -include $(BUILD)/official/key.h \
+	    -o $@ $(filter %.c,$^)
 
 $(BUILD)/test_s3_card: targets/s3/tests/test_card.c targets/s3/tests/card_disk.c targets/s3/tests/card_model.c \
                       targets/s3/tests/card_disk.h targets/s3/tests/card_model.h tests/test.h \

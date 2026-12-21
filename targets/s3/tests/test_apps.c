@@ -1,0 +1,553 @@
+/* The native library of apps on the card (card/apps.c) and the launch gate
+ * (boot/catalog/gate.c), on the host. The catalog's flash callbacks run on
+ * the NOR model, the gate on the stored list of official packages signed
+ * by a key made for this build, and opening on a partition in memory with
+ * a card of files in memory. */
+#include <string.h>
+#include "test.h"
+#include "tests/nor.h"
+#include "card/apps.h"
+#include "card/files.h"
+#include "boot/catalog/gate.h"
+#include "boot/loader/sha256.h"
+#include "update/official.h"
+#include "gfx/path.h"
+#include "vectors.h"
+
+/* --- The stored list of official packages on the NOR model, as in
+ * tests/device/official/native.c. --- */
+
+static uint32_t model(uint32_t at)
+{
+    return at - OFFICIAL_AREA + S3_SECTOR;
+}
+
+static bool in_area(uint32_t at, unsigned n)
+{
+    return at >= OFFICIAL_AREA && n <= OFFICIAL_AREA + 2 * OFFICIAL_COPY - at;
+}
+
+static bool model_read(uint32_t at, void *out, unsigned n)
+{
+    return in_area(at, n) && n <= 256 && s3_flash_read(model(at), out, n);
+}
+
+static bool model_program(uint32_t at, const void *bytes, unsigned n)
+{
+    return in_area(at, n) && s3_flash_program(model(at), bytes, n);
+}
+
+static bool model_erase(uint32_t at)
+{
+    return in_area(at, 4096) && s3_flash_erase(model(at));
+}
+
+const official_io_t s3_official_io = {model_read, model_program, model_erase};
+
+/* --- The card: /apps in memory. --- */
+
+enum { FILES = 8 };
+typedef struct {
+    char name[32];
+    const uint8_t *data;
+    uint32_t size, changed;
+} card_file_t;
+
+static card_file_t files[FILES];
+static int file_count, listed_at;
+static bool card_in = true, folder_open, file_open;
+static os_error_t error;
+static const card_file_t *reading;
+static uint32_t offset;
+static int releases;
+
+struct os_folder {
+    int unused;
+};
+struct os_file {
+    int unused;
+};
+static os_folder_t the_folder;
+static os_file_t the_file;
+
+os_error_t os_error(void)
+{
+    return error;
+}
+
+os_folder_t *os_folder_open(const char *path)
+{
+    CHECK(!folder_open && !strcmp(path, "/apps"));
+    error = card_in ? OS_OK : OS_NO_CARD;
+    if (!card_in)
+        return NULL;
+    folder_open = true;
+    listed_at = 0;
+    return &the_folder;
+}
+
+bool os_folder_next(os_folder_t *folder, os_entry_t *entry)
+{
+    CHECK(folder == &the_folder && folder_open);
+    error = OS_OK;
+    if (listed_at == file_count)
+        return false;
+    const card_file_t *f = &files[listed_at++];
+    *entry = (os_entry_t){.size = f->size, .changed = f->changed};
+    memcpy(entry->name, f->name, sizeof f->name);
+    return true;
+}
+
+void os_folder_close(os_folder_t *folder)
+{
+    CHECK(folder == &the_folder && folder_open);
+    folder_open = false;
+}
+
+os_file_t *os_open(const char *path, os_mode_t mode)
+{
+    CHECK(mode == OS_READ && !file_open && !strncmp(path, "/apps/", 6));
+    reading = NULL;
+    for (int i = 0; card_in && i < file_count; ++i)
+        if (!strcmp(files[i].name, path + 6))
+            reading = &files[i];
+    if (!reading)
+        return NULL;
+    file_open = true;
+    offset = 0;
+    return &the_file;
+}
+
+size_t os_read(os_file_t *f, void *data, size_t size)
+{
+    CHECK(f == &the_file && file_open);
+    if (!card_in)
+        return 0;
+    size_t n = reading->size - offset < size ? reading->size - offset : size;
+    memcpy(data, reading->data + offset, n);
+    offset += (uint32_t)n;
+    return n;
+}
+
+bool os_close(os_file_t *f)
+{
+    CHECK(f == &the_file && file_open);
+    file_open = false;
+    return true;
+}
+
+void s3_files_release(void)
+{
+    CHECK(!folder_open && !file_open);
+    ++releases;
+}
+
+static void put(const char *name, const uint8_t *data, uint32_t size)
+{
+    card_file_t *f = &files[file_count++];
+    memset(f, 0, sizeof *f);
+    strcpy(f->name, name);
+    f->data = data;
+    f->size = size;
+    f->changed = 1000 + (uint32_t)file_count;
+}
+
+/* --- Packages --- */
+
+enum { SMALL = 20000, LARGE = 3 * OS_APP_PAGE + 100 };
+static uint8_t alpha[SMALL], beta[SMALL], gamma_[SMALL], hidden_pkg[SMALL], large[LARGE];
+
+static void make(uint8_t *out, const char *id, uint32_t size, uint8_t fill)
+{
+    static const char names[] = "pl\0Nazwa\0";
+    static const uint8_t icon[] = {
+        GFX_PATH_MOVE << 6 | 1, 10, 10, GFX_PATH_LINE << 6 | 2, 200, 10, 100, 200, GFX_PATH_END};
+    os_package_t p = {
+        .magic = OS_PACKAGE_MAGIC, .format = OS_PACKAGE_FORMAT, .header = sizeof p, .size = size,
+        .api = SUMIOS_API, .needs = 3, .app = OS_APP_DATA + 160, .icon = sizeof p,
+        .code = 192, .code_end = size, .names = sizeof p + 9,
+    };
+    strcpy(p.id, id);
+    strcpy(p.name, "Name");
+    strcpy(p.version, "1.0.0");
+    memset(out, fill, size);
+    memcpy(out, &p, sizeof p);
+    memcpy(out + sizeof p, icon, sizeof icon);
+    memcpy(out + p.names, names, sizeof names);
+    ((os_package_t *)(void *)out)->crc = catalog_crc(0, out + 16, size - 16);
+}
+
+static void sha(const uint8_t *data, uint32_t size, uint8_t out[32])
+{
+    s3_sha256_t h;
+    s3_sha256_begin(&h);
+    s3_sha256_add(&h, data, size);
+    s3_sha256_end(&h, out);
+}
+
+/* --- The board: a partition in memory --- */
+
+enum { PAGES = 6 };
+static _Alignas(16) uint8_t part[PAGES * OS_APP_PAGE];
+static long programs, erases;
+static bool misprogram;
+
+static bool part_read(uint32_t at, void *out, unsigned n)
+{
+    CHECK(at % 4 == 0 && n % 4 == 0 && n <= S3_PAGE && at + n <= sizeof part);
+    memcpy(out, part + at, n);
+    return true;
+}
+
+static bool part_program(uint32_t at, const void *bytes, unsigned n)
+{
+    CHECK(at % 4 == 0 && n % 4 == 0 && n && n <= S3_PAGE - at % S3_PAGE && at + n <= sizeof part);
+    const uint8_t *b = bytes;
+    for (unsigned i = 0; i < n; ++i)
+        part[at + i] &= b[i];
+    if (misprogram)
+        part[at] ^= 0x80;
+    ++programs;
+    return true;
+}
+
+static bool part_erase(uint32_t at)
+{
+    CHECK(at % S3_SECTOR == 0 && at < sizeof part);
+    memset(part + at, 0xff, S3_SECTOR);
+    ++erases;
+    return true;
+}
+
+/* The list as the stubs know it: what s3_official would say. */
+typedef struct {
+    const uint8_t *data;
+    uint32_t size;
+    const char *id;
+} listed_t;
+static listed_t list[4];
+static int list_count;
+
+static bool listed(const uint8_t *digest, uint32_t size, char *id)
+{
+    for (int i = 0; i < list_count; ++i) {
+        uint8_t d[32];
+        sha(list[i].data, list[i].size, d);
+        if (size == list[i].size && !memcmp(d, digest, 32)) {
+            strcpy(id, list[i].id);
+            return true;
+        }
+    }
+    return false;
+}
+
+static bool named(const char *id, uint32_t size)
+{
+    for (int i = 0; i < list_count; ++i)
+        if (!strcmp(list[i].id, id) && (!size || size == list[i].size))
+            return true;
+    return false;
+}
+
+static const os_app_t mapped_app = {.api = SUMIOS_API};
+static image_t mapped_pin;
+static uint32_t mapped_at;
+static int maps;
+
+static const os_app_t *map(const image_t *pin, uint32_t address)
+{
+    mapped_pin = *pin;
+    mapped_at = address;
+    ++maps;
+    return &mapped_app;
+}
+
+static const s3_entry_t pinned_ids[] = {{.id = "pinned"}};
+static image_t pins[1];
+static uint8_t used_kept[LIBRARY_PAGES_MAX];
+static int saves;
+
+static bool load(uint8_t *used)
+{
+    memcpy(used, used_kept, LIBRARY_PAGES_MAX);
+    return true;
+}
+
+static void save(const uint8_t *used)
+{
+    memcpy(used_kept, used, LIBRARY_PAGES_MAX);
+    ++saves;
+}
+
+static _Alignas(16) uint8_t state[S3_APPS_STATE];
+static uint32_t lent;
+static bool page_busy;
+
+static void *memory(void)
+{
+    return page_busy ? NULL : state;
+}
+
+static uint32_t lent_count(void)
+{
+    return lent;
+}
+
+static const s3_apps_board_t board = {
+    .flash = {part, PAGES, part_read, part_program, part_erase},
+    .pins = pins, .pinned = pinned_ids, .count = 1, .map = map, .listed = listed, .named = named,
+    .load = load, .save = save, .memory = memory, .lent = lent_count,
+};
+
+static _Alignas(16) uint8_t work[S3_APPS_WORK];
+
+static int find(const char *id)
+{
+    for (int k = 0; k < s3_apps_count(); ++k)
+        if (!strcmp(s3_apps_app(k, "en").id, id))
+            return k;
+    return -1;
+}
+
+static s3_apps_open_t open_app(const char *id, const os_app_t **app)
+{
+    int k = find(id);
+    CHECK(k >= 0);
+    return s3_apps_open(k, work, app);
+}
+
+/* The pin the board maps holds the SHA-256 of the bytes in flash. */
+static bool pin_of(const uint8_t *data, uint32_t size)
+{
+    uint8_t d[32];
+    sha(data, size, d);
+    image_t want = {.size = size};
+    for (unsigned i = 0; i < 8; ++i)
+        want.digest[i] = (uint32_t)d[4 * i] << 24 | (uint32_t)d[4 * i + 1] << 16 |
+                         (uint32_t)d[4 * i + 2] << 8 | d[4 * i + 3];
+    return !memcmp(&want, &mapped_pin, sizeof want) &&
+           !memcmp(part + (mapped_at - S3_APPS), data, size);
+}
+
+/* --- The tests --- */
+
+/* The catalog's callbacks on the NOR model, as one page from its start.
+ * Only its last 32 KB are used: the first sector is the model's own. */
+enum { B = S3_VOLUME / 2 };
+
+static bool nor_read(uint32_t at, void *out, unsigned n)
+{
+    return s3_flash_read(at, out, n);
+}
+
+static bool nor_program(uint32_t at, const void *bytes, unsigned n)
+{
+    return s3_flash_program(at, bytes, n);
+}
+
+static bool nor_erase(uint32_t at)
+{
+    return s3_flash_erase(at);
+}
+
+static void callbacks(void)
+{
+    static const s3_apps_board_t on_nor = {
+        .flash = {disk, 1, nor_read, nor_program, nor_erase}, .memory = memory, .lent = lent_count};
+    reset_io();
+    memset(disk, 0, sizeof disk);
+    s3_apps_start(&on_nor, 0);
+    static const uint8_t data[700] = {1, 2, 3, [699] = 9};
+
+    /* Only while an open or a look runs. */
+    s3_apps_writable(false);
+    CHECK(!s3_apps_erase(B, CATALOG_SECTOR));
+    CHECK(!s3_apps_write(B, data, 4));
+    CHECK_EQ(nor.programs + nor.erases, 0);
+
+    s3_apps_writable(true);
+    CHECK(!s3_apps_erase(B + 100, CATALOG_SECTOR));
+    CHECK(!s3_apps_erase(B, 100));
+    CHECK(!s3_apps_erase(S3_VOLUME - CATALOG_SECTOR, 2 * CATALOG_SECTOR));
+    CHECK(s3_apps_erase(B, 2 * CATALOG_SECTOR));
+    for (unsigned i = 0; i < 2 * CATALOG_SECTOR; ++i)
+        CHECK(disk[B + i] == 0xff);
+    CHECK_EQ(nor.erases, 2);
+
+    /* Odd places and sizes, across flash pages, from any memory. */
+    CHECK(s3_apps_write(B + 251, data, sizeof data));
+    CHECK(!memcmp(disk + B + 251, data, sizeof data));
+    CHECK(disk[B + 250] == 0xff && disk[B + 251 + sizeof data] == 0xff);
+    CHECK(s3_apps_write(B + 2, data + 10, 1));
+    CHECK(disk[B + 2] == data[10] && disk[B + 3] == 0xff && disk[B + 1] == 0xff);
+    CHECK(!s3_apps_write(S3_VOLUME - 2, data, 4));
+    CHECK(s3_apps_write(B + 8, NULL, 0));
+    CHECK(!nor.invalid);
+
+    /* A write that does not read back fails, and so does an erase. */
+    nor.misprogram = true;
+    CHECK(!s3_apps_write(B + 1024, data, 8));
+    nor.misprogram = false;
+    reset_io();
+    nor.fail_change = 1;
+    nor.partial = 1;
+    CHECK(!s3_apps_erase(B + CATALOG_SECTOR, CATALOG_SECTOR));
+    reset_io();
+    nor.fail_read = 2;
+    CHECK(!s3_apps_erase(B + CATALOG_SECTOR, CATALOG_SECTOR));
+    CHECK(!nor.invalid);
+    reset_io();
+    s3_apps_writable(false);
+}
+
+static void gate(void)
+{
+    reset_io();
+    memset(disk, 0xff, sizeof disk);
+    s3_official_forget();
+    uint8_t other[32];
+    memcpy(other, app_sha, 32);
+    other[31] ^= 1;
+    image_t pin = {.size = APP_SIZE};
+    for (unsigned i = 0; i < 8; ++i)
+        pin.digest[i] = (uint32_t)app_sha[4 * i] << 24 | (uint32_t)app_sha[4 * i + 1] << 16 |
+                        (uint32_t)app_sha[4 * i + 2] << 8 | app_sha[4 * i + 3];
+
+    /* Without a list only pinned packages run. */
+    CHECK_EQ(s3_gate(app_sha, APP_SIZE, APP_ID, NULL, 0, s3_official), GATE_FOREIGN);
+    CHECK_EQ(s3_gate(app_sha, APP_SIZE, APP_ID, &pin, 1, s3_official), GATE_PINNED);
+    CHECK(!s3_official_named(APP_ID, 0));
+
+    CHECK_EQ(s3_official_offer(first_list, sizeof first_list, first_sig, sizeof first_sig),
+             OFFICIAL_OK);
+    CHECK_EQ(s3_gate(app_sha, APP_SIZE, APP_ID, NULL, 0, s3_official), GATE_OFFICIAL);
+    CHECK(s3_gate_open(GATE_OFFICIAL) && s3_gate_open(GATE_PINNED));
+    /* Another id in the header than the list names. */
+    CHECK_EQ(s3_gate(app_sha, APP_SIZE, "other", NULL, 0, s3_official), GATE_OTHER_ID);
+    CHECK(!s3_gate_open(GATE_OTHER_ID) && !s3_gate_open(GATE_FOREIGN));
+    /* Other bytes or another size. */
+    CHECK_EQ(s3_gate(other, APP_SIZE, APP_ID, NULL, 0, s3_official), GATE_FOREIGN);
+    CHECK_EQ(s3_gate(app_sha, APP_SIZE + 4, APP_ID, NULL, 0, s3_official), GATE_FOREIGN);
+    /* A pin of other bytes does not help. */
+    pin.digest[0] ^= 1;
+    CHECK_EQ(s3_gate(other, APP_SIZE, APP_ID, &pin, 1, s3_official), GATE_FOREIGN);
+
+    CHECK(s3_official_named(APP_ID, 0) && s3_official_named(APP_ID, APP_SIZE));
+    CHECK(!s3_official_named(APP_ID, APP_SIZE + 4) && !s3_official_named("no-such-app", 0));
+    CHECK(!nor.invalid);
+}
+
+static void opening(void)
+{
+    make(alpha, "alpha", SMALL, 0x11);
+    make(beta, "beta", SMALL, 0x22);
+    make(gamma_, "gamma", SMALL, 0x33);
+    make(hidden_pkg, "pinned", SMALL, 0x44);
+    make(large, "large", LARGE, 0x55);
+    /* alpha is official. beta is on no list. The list names gamma's id
+     * for another package, and gamma's bytes under another id. */
+    list[0] = (listed_t){alpha, SMALL, "alpha"};
+    list[1] = (listed_t){large, LARGE, "large"};
+    list[2] = (listed_t){beta, SMALL, "gamma"};
+    list[3] = (listed_t){gamma_, SMALL, "delta"};
+    list_count = 4;
+    memset(part, 0xff, sizeof part);
+    file_count = 0;
+    card_in = true;
+    put("alpha.app", alpha, SMALL);
+    put("beta.app", beta, SMALL);
+    put("gamma.app", gamma_, SMALL);
+    put("pinned.app", hidden_pkg, SMALL);
+    put("large.app", large, LARGE);
+    put("notes.txt", alpha, 10);
+
+    s3_apps_start(&board, 50);
+    CHECK_EQ(s3_apps_count(), 0);
+    CHECK(s3_apps_look(work, false));
+    /* The pinned id is not listed twice. */
+    CHECK_EQ(s3_apps_count(), 4);
+    CHECK_EQ(find("pinned"), -1);
+    library_app_t a = s3_apps_app(find("alpha"), "pl");
+    CHECK(!strcmp(a.name, "Nazwa") && !strcmp(a.english, "Name") && a.icon && !a.flash);
+    CHECK(!s3_apps_app(-1, "en").id && !s3_apps_app(4, "en").id);
+    CHECK(!folder_open && !file_open && releases > 0);
+
+    /* Not from an official source: listed, never copied. */
+    const os_app_t *app;
+    long before = programs + erases;
+    CHECK_EQ(open_app("beta", &app), S3_APPS_FOREIGN);
+    CHECK(!app);
+    CHECK_EQ(programs + erases, before);
+    /* Its id is named, but the list names its bytes under another id: it is
+     * copied, then refused. */
+    CHECK_EQ(open_app("gamma", &app), S3_APPS_FOREIGN);
+    CHECK(!app && programs + erases > before);
+    CHECK_EQ(maps, 0);
+
+    /* Official: copied, verified, mapped with the SHA-256 of what is in
+     * flash. gamma's copy makes room for large, then large's pages are
+     * newer than gamma's for alpha. */
+    CHECK_EQ(open_app("large", &app), S3_APPS_READY);
+    CHECK(app == &mapped_app && maps == 1 && pin_of(large, LARGE));
+    CHECK(mapped_at >= S3_APPS && mapped_at < S3_APPS + (PAGES - 1) * OS_APP_PAGE);
+    CHECK_EQ(open_app("alpha", &app), S3_APPS_READY);
+    CHECK(pin_of(alpha, SMALL) && saves > 0);
+    CHECK(s3_apps_app(find("alpha"), "en").flash && !s3_apps_app(find("gamma"), "en").installed);
+
+    /* Without the card it opens from flash and writes nothing. */
+    card_in = false;
+    s3_apps_start(&board, 50);
+    CHECK_EQ(s3_apps_count(), 4);
+    before = programs + erases;
+    CHECK_EQ(open_app("alpha", &app), S3_APPS_READY);
+    CHECK(pin_of(alpha, SMALL) && programs + erases == before);
+    CHECK_EQ(open_app("beta", &app), S3_APPS_FOREIGN);
+
+    /* While its memory is lent, the library lists and opens nothing. Then it
+     * is made again from flash with the shelf it keeps there. */
+    card_in = true;
+    CHECK(s3_apps_look(work, false));
+    uint32_t generation = s3_apps_generation();
+    page_busy = true;
+    memset(state, 0xa5, sizeof state);
+    CHECK_EQ(s3_apps_count(), 0);
+    CHECK(!s3_apps_look(work, false));
+    CHECK_EQ(s3_apps_open(0, work, &app), S3_APPS_GONE);
+    page_busy = false;
+    ++lent;
+    CHECK_EQ(s3_apps_count(), 4);
+    CHECK(s3_apps_generation() != generation);
+    CHECK(s3_apps_look(work, false) && s3_apps_count() == 4);
+
+    /* The partition is full: alpha and large use its 5 pages. A new app
+     * with its file on the card needs the card. */
+    static uint8_t extra[SMALL];
+    make(extra, "extra", SMALL, 0x66);
+    list[2] = (listed_t){extra, SMALL, "extra"};
+    card_in = true;
+    put("extra.app", extra, SMALL);
+    CHECK(s3_apps_look(work, false));
+    card_in = false;
+    CHECK_EQ(open_app("extra", &app), S3_APPS_NO_CARD);
+    /* With the card, the app opened longest ago makes room. */
+    card_in = true;
+    CHECK_EQ(open_app("alpha", &app), S3_APPS_READY);
+    CHECK_EQ(open_app("extra", &app), S3_APPS_READY);
+    CHECK(pin_of(extra, SMALL));
+    CHECK(s3_apps_app(find("alpha"), "en").flash && !s3_apps_app(find("large"), "en").flash);
+
+    /* A changed board refuses: a write that does not read back. */
+    misprogram = true;
+    CHECK(open_app("large", &app) != S3_APPS_READY);
+    misprogram = false;
+}
+
+int main(void)
+{
+    callbacks();
+    gate();
+    opening();
+    if (!test_failures)
+        printf("ok    the apps on the card: flash callbacks, gate and opening\n");
+    TEST_END();
+}

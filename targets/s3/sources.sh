@@ -93,7 +93,8 @@ interactive_objects() (
     sources=
     for arg in $drivers flash.c speaker.c $offline transfer_usb.c vault_random.c -I../../components/update/include \
                card/read.c card/cache.c update/p256.c update/ota.c ../../components/update/src/update.c \
-               ../../components/update/src/json.c update/official.c $mapped_sources $network; do
+               ../../components/update/src/json.c update/official.c $mapped_sources $network \
+               card/apps.c boot/catalog/gate.c ../../components/system/src/library.c; do
         case "$arg" in
             -I*) flags="$flags $arg" ;;
             *.c|*.S) sources="$sources $arg" ;;
@@ -109,6 +110,11 @@ interactive_objects() (
             net/*|ip/*|usb/ncm.c|"$portal"/*)
                 obj="$shared/s3shell-net-$n-${src##*/}.o"
                 extra=-Dsnprintf=s3_snprintf ;;
+            # The library of apps on the card and the list of official
+            # apps run from flash. Their writes go through flash.c, which
+            # stays in RAM.
+            card/apps.c|boot/catalog/gate.c|*/library.c|*/catalog.c|update/official.c)
+                obj="$shared/s3shell-lib-$n-${src##*/}.o" ;;
         esac
         "$cc" $flags $extra -c "$src" -o "$obj"
         printf '%s\n' "$obj"

@@ -71,6 +71,10 @@ extern const official_io_t s3_official_io;
 /* Whether the stored list names a package of this SHA-256 and size. The
  * id from the list goes to `id`. False without a valid stored list. */
 bool s3_official(const uint8_t sha256[32], uint32_t size, char id[OFFICIAL_ID]);
+/* Whether the stored list names an app with this id, and with this size
+ * unless it is 0. Only a quick refusal before a copy: launching still
+ * needs s3_official. */
+bool s3_official_named(const char *id, uint32_t size);
 /* The number of the stored list, 0 without one. */
 uint32_t s3_official_sequence(void);
 /* Checks a list and its signature and keeps it if it is newer. */
