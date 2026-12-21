@@ -25,6 +25,8 @@ bool s3_fiber_intact(const s3_fiber_t *f)
 size_t s3_fiber_peak(const s3_fiber_t *f)
 {
     size_t i = S3_FIBER_GUARD;
+    if (!f->stack)
+        return 0;
     while (i < f->size && f->stack[i] == FILL)
         ++i;
     return f->size - i;
