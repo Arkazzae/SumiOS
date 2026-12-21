@@ -457,7 +457,7 @@ class Central:
         k, a = self.air
         return k << 48 | num(a[::-1])
 
-    def pair(self, host_address, passkey=None, wrong=False, stop_after=None):
+    def pair(self, host_address, passkey=None, wrong=False, stop_after=None, bad_check=False):
         """Initiator side of Part H 2.3 to 3.6. Returns the failure reason or 0."""
         b = self.b
         auth = 0x01 | 0x04 | (0x08 if self.secure else 0)
@@ -507,7 +507,7 @@ class Central:
             mackey, ltk = f5(dhkey, na, nb, a_value, b_value)
             io_a = num(preq[1:4])
             io_b = num(pres[1:4])
-            ea = f6(mackey, na, nb, passkey, io_a, a_value, b_value)
+            ea = f6(mackey, na, nb, passkey, io_a, a_value, b_value) ^ bad_check
             r = self.smp(b"\x0d" + le(ea, 16))
             if r and r[0][0] == 0x05:
                 return r[0][1]
@@ -794,6 +794,17 @@ class Refusals(Base):
         b.advance(1000)
         self.assertEqual(c.pair(self.address), 0)
         self.online(c)
+
+    def test_wrong_dhkey_check(self):
+        b = self.b
+        b.call(b"p")
+        c = Central(b, bytes.fromhex("c1c2c3c4c5d2"))
+        c.connect()
+        c.take_pdus(6)
+        self.assertEqual(c.pair(self.address, bad_check=True), 0x0B)
+        b.le_event(0x05, struct.pack("<H", HANDLE) + bytes(10))
+        self.assertEqual(b.take(0x201B), [struct.pack("<H", HANDLE)], "no key after a failed check")
+        self.assertEqual(b.facts()["count"], 0)
 
     def test_wrong_passkey_legacy(self):
         b = self.b

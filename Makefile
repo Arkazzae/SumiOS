@@ -55,7 +55,7 @@ TESTS   += $(BUILD)/test_s3_ble_host
 HEADERS := $(wildcard components/*/include/*/*.h components/*/src/*.h tests/*.h tools/*/*.h \
            sdk/*.h sdk/include/*.h sdk/include/*/*.h)
 
-.PHONY: test clean test-s3-host test-s3-ota test-s3-interop test-s3-wifi test-s3-ble
+.PHONY: test clean test-s3-host test-s3-ota test-s3-interop test-s3-wifi test-s3-ble test-s3-ble-mutants
 test: $(TESTS) test-s3-host test-s3-interop test-s3-wifi test-s3-ble
 	@fail=0; for t in $(TESTS); do \
 	  if $$t; then echo "ok    $$(basename $$t)"; else echo "FAIL  $$(basename $$t)"; fail=1; fi; \
@@ -312,6 +312,10 @@ $(BUILD)/ble_bridge: targets/s3/tests/ble_bridge.c $(S3_BLE) $(S3_BLE_HEADERS)
 # The host against a central written in Python from the specifications.
 test-s3-ble: $(BUILD)/ble_bridge
 	$(PYTHON) -BS targets/s3/tests/test_ble.py $(BUILD)/ble_bridge
+
+# Breaks the host's security checks in a copy and expects the tests to fail.
+test-s3-ble-mutants:
+	CC="$(CC)" OPENSSL_ROOT="$(OPENSSL_ROOT)" $(PYTHON) -B targets/s3/tests/ble_mutants.py
 
 $(BUILD)/test_s3_vault_random: targets/s3/tests/test_vault_random.c targets/s3/tests/adc_model.h \
                                targets/s3/battery.c targets/s3/battery.h targets/s3/vault_random.c \
