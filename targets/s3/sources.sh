@@ -208,7 +208,7 @@ board_boot() (
 # interactive objects with runtime.c and app_host.c rebuilt (the hook, the
 # page lent to the service room and the app's jobs ended at exit) and
 # offline.c replaced by the services, listed in $dir/objects: the job
-# layer, Weather, News, Nami, Mail, FTP and Chat with the network under
+# layer, Weather, News, Nami, Mail, FTP, SSH and Chat with the network under
 # them. The packaged board links them. The Cardputer has no link with a
 # default route yet, so every service reports offline.
 services_objects() (
@@ -236,7 +236,7 @@ services_objects() (
                 "$system/chat_wire.c" "$system/album_jpeg.c" svc/play.c svc/player.c svc/album_fetch.c \
                 "$system/album.c" ../../components/player/src/http.c ../../components/player/src/icy.c \
                 ../../components/player/src/playlist.c ../../components/player/src/ring.c \
-                ../../components/player/src/url.c; do
+                ../../components/player/src/url.c ssh/ssh.c ssh/packet.c ssh/ed25519.c; do
         n=$((n + 1))
         "$cc" $flags -c "$file" -o "$dir/obj/s3shell-svc-$n-${file##*/}.o"
     done
@@ -244,7 +244,7 @@ services_objects() (
     # with the job layer, the private account files and FTP's card files.
     for file in "$system/direct/direct.c" "$system/direct/feeds.c" "$system/direct/api.c" \
                 "$system/direct/mail.c" "$system/direct/ftp.c" svc/network.c svc/jobs.c \
-                svc/accounts.c svc/card.c svc/music.c; do
+                svc/accounts.c svc/card.c svc/music.c svc/ssh.c; do
         n=$((n + 1))
         heap="-Dcalloc=svc_direct_calloc -Dmalloc=svc_direct_malloc -Dfree=svc_direct_free"
         case $file in *mail.c) heap="-Dmalloc=svc_lent_malloc -Dfree=svc_lent_free" ;; svc/*) heap= ;; esac

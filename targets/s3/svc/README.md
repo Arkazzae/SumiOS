@@ -505,6 +505,7 @@ back-to-back connections.
 | packaged, with the service network, no caller | 245,168 | 45,376 |
 | packaged, with the six network apps | 284,128 | 6,368 |
 | packaged, with GitHub and Docker as well | 284,576 | 5,920 |
+| packaged, with SSH as well | 284,800 | 5,696 |
 
 The static part is 34,680 bytes: the connection, one stack and the
 bookkeeping. Weather's other state (the heap, its forecast and reader)
@@ -652,7 +653,7 @@ profile, the body and the reader.
   fails as the release does when its heap is empty. A refusal is
   counted, and the tests fail on any they did not expect.
 * `glue.c` also has the release's `decode_cover` on `album_jpeg.c`.
-  SSH answers `OS_FAILED_REQUEST` until its port links.
+  SSH is [`ssh.c`](#ssh); a build without it gets `OS_FAILED_REQUEST`.
 * `vsnprintf`, `%X`, `strsep`, `strpbrk` and the `<ctype.h>` table
   joined the native C subset for these files.
 * Chat sends the body with `Content-Type` and, with a key, the
@@ -1110,6 +1111,87 @@ each Docker connection, the empty POST, the answers and close_notify.
 All are below two thirds of the 10,240-byte slot. The release asks
 14,336 for the direct services.
 
+## SSH
+
+[`ssh.c`](ssh.c) is the release `ssh_request` on SumiOS's own client in
+[`../ssh`](../ssh), with no libssh. Same checks, results and answer as the
+release: one exec channel, the command at most 512 bytes on one line,
+password login only, no agent, forwarding or shell. The host key must
+match the profile's OpenSSH `SHA256:` pin before any password is sent.
+
+* **Transport.** Written from RFC 4253, 4252, 4254, 8731, 8709, 8332
+  and 5656 and OpenSSH's notes on chacha20-poly1305 and AES-GCM.
+  Offered: `curve25519-sha256`, `curve25519-sha256@libssh.org` and
+  `ecdh-sha2-nistp256`; `ssh-ed25519`, `ecdsa-sha2-nistp256`,
+  `rsa-sha2-512` and `rsa-sha2-256` host keys (RSA 2048 to 4096 bits);
+  `chacha20-poly1305@openssh.com`, `aes128-gcm@openssh.com` and
+  `aes256-gcm@openssh.com`; no compression. Anything else is refused,
+  and so is a server without strict kex (`kex-strict-s-v00@openssh.com`,
+  against Terrapin): before NEWKEYS only kex messages pass, and both
+  sequence numbers restart at zero after it.
+* **Host key.** The server's signature on the exchange hash is always
+  verified, then the fingerprint is compared with the pin, as libssh
+  does in connect. A bad signature fails the request, a wrong pin
+  denies it. Ed25519 verification ([`ed25519.c`](../ssh/ed25519.c)) runs
+  on the X25519 field arithmetic of the TLS client, cofactorless as in
+  OpenSSH, and refuses S at or above L and non-canonical keys.
+* **Sizes.** A packet up to 4,096 bytes, length and tag included, is
+  accepted. OpenSSH's largest before the channel is its KEXINIT, about
+  1,700 bytes; a KEX reply with a 4096-bit RSA key is about 1,150. RFC
+  4253 asks for 35,000: a server that sends more, such as a login banner
+  over about 4 KiB, is refused. Sent packets are at most 1,536 bytes, so
+  a user and password over about 1.4 KiB are denied. The channel's
+  window is the room left in the answer and its maximum packet 2,048,
+  so the server never sends more than fits.
+* **Messages.** IGNORE, DEBUG, ext-info and banners are skipped; global
+  and channel requests that want a reply are refused; window adjusts,
+  exit-status, exit-signal, EOF and close are read. A rekey, an unknown
+  message or data past the window ends the request.
+* **Time.** Up to the command, each wait has the release's 9 s. Then the
+  output is awaited until the job's 60 s are up, checked every second,
+  as the release polls. Key exchange and signatures yield between
+  budgets, so other tasks run.
+* **Memory.** The client's state, 7,360 bytes with both packet buffers,
+  is one lease on the page the app lends; with none lent the request
+  fails before any connection. The connection is the room's. No new
+  static buffer: the pin adds 224 bytes of `civil.c` notices to the
+  packaged board's BSS and nothing else. Text: `ssh/ssh.c` 8,035,
+  `ssh/ed25519.c` 3,030, `ssh/packet.c` 939, `svc/ssh.c` 665. The
+  whole SSH fiber peaks at 2,336 bytes in QEMU.
+
+Tests:
+
+* [`test_ssh_crypto.c`](../tests/test_ssh_crypto.c): RFC 8032 and RFC
+  8439 vectors, fresh keys and messages both ways against OpenSSL, and
+  flipped bits refused.
+* [`test_ssh.c`](../tests/test_ssh.c) runs the client against a
+  scripted server on OpenSSL: 36 kex, host key and cipher sets, packets
+  byte for byte against OpenSSL, the fingerprint against `ssh-keygen`,
+  logins, answer limits, a failing command, the extra messages OpenSSH
+  sends, and one break at a time: a flipped signature byte, a changed
+  exchange hash, `ssh-rsa` named for `rsa-sha2-512`, a 1024-bit RSA key,
+  a flipped ciphertext byte, sequence numbers kept across NEWKEYS, a
+  skipped GCM nonce, no strict kex, IGNORE before or inside the key
+  exchange, no common algorithm, a guessed kex packet, a packet over the
+  limit, a rekey, an unknown message and data past the window. Each is
+  refused before any password unless it comes after the login.
+* [`test_svc_ssh.c`](../tests/test_svc_ssh.c) runs the release
+  `direct.c` and `ssh.c` on host fibers: results, a wrong pin with no
+  password sent, a wrong password, refusals, 20 s of silence, a cancel
+  in the middle of the output and no page lent.
+* `make test-s3-ssh-interop` runs the client against OpenSSH's `sshd`
+  started unprivileged on 127.0.0.1 with its own keys: every host key
+  with every cipher, all three kex, a wrong pin, a wrong password, an
+  unknown user, output over the limit on stdout and stderr, and a
+  command that exits 3 or is killed. An unprivileged `sshd` logs in only
+  the user who runs it and checks no password, so logins that must
+  succeed use a test-only Ed25519 public key login (`SSH_TEST_KEY`,
+  never in a release build); passwords are checked as refusals.
+* The [QEMU test](../../../tests/device/svc_qemu/run.py) runs SSH jobs
+  through `os_request` and `os_response` against the same kind of
+  `sshd` through the hub: a command, an answer cut at 4,096, a failing
+  command, a wrong pin and a wrong password, with `sshd`'s log checked.
+
 ## Porting the other services
 
 Stack is the service's own deepest path from `-fstack-usage` of the
@@ -1125,7 +1207,7 @@ chip before fixing a size.
 | `ftp.c` | services | `transfer_nonce`, card `file_*` on FAT, a second connection | 5,008 under `command`, 3,104 + 3,070 at the upgrade; 5,552 in QEMU | Ported (see [Mail and FTP](#mail-and-ftp)). The data connection is a lease. `buf[2048]` stays on the stack. |
 | `mail.c` | services | malloc 3,073 or 12,289, `strtol` | 4,864 + 2,910 = 7,780, recursion in `mime` to depth 5; 5,264 in QEMU | Ported (see [Mail and FTP](#mail-and-ftp)). The block is a lease and holds `meta` too. `inbox_t` stays on the stack. |
 | `card.c` | services or callers | FatFs, `files_*`, calloc 760, `localtime_r` in `get_fattime` | 3,250 plus the SD driver | FTP's part is [`card.c`](card.c) on the native FAT. The rest stays with the release. |
-| `ssh.c` | services, 20,480 | libssh: sockets, `poll`, `getaddrinfo`, pthread mutexes, `fopen`/`stat`, time, about 100 mbedTLS symbols, heap | about 12,200 (ed25519 8,864 alone) | The largest job. A socket and poll shim over the transport, or a new client. 16 KiB at least. Key exchange runs long without yielding. |
+| `ssh.c` | services, 20,480 | libssh: sockets, `poll`, `getaddrinfo`, pthread mutexes, `fopen`/`stat`, time, about 100 mbedTLS symbols, heap | 2,336 in QEMU | Done: [our own client](#ssh), its state a lease, key exchange yielding. |
 | `chat.c` | chat, 9,216 | `esp_http_client` POST with a body, Content-Type and Authorization, plain `http://` for local servers, short read timeouts, `esp_timer`, atomics, calloc 5,608 | 784 + 3,400 = 4,200; 3,648 in QEMU | Ported as [`chat.c`](chat.c) on `svc_http_open` (see above). |
 | `play.c` | stream, 7,168 | non-blocking lwIP sockets, `select`, async DNS through `tcpip_api_call`, `esp_tls` on an fd, static queues, `heap_caps` for 22,448 plus a 16 or 32 KiB ring | 1,776 own, about 4,700 with a stream; 2,432 in QEMU | Done: [`play.c`](#radio-and-nami-streams) with the sound task's part in `../playback.c`. |
 | `album_fetch.c` | album, 9,216 | `esp_http_client` with a header callback for Location, manual redirects, `radio_room`, image buffer of 32 KiB | 976 + 4,080 = 5,060; about 3,700 native | Done: [`album_fetch.c`](#radio-and-nami-streams) on `svc_http_open` and `svc_http_redirect`. |
@@ -1133,6 +1215,5 @@ chip before fixing a size.
 | `update.c` | update, 8,192 | `download` three times, NVS, `esp_ota_*`, `esp_partition_*`, `esp_app_get_description`, PSA SHA-256 and P-256, `heap_caps` 9,504, `vTaskDelay`, battery, `play_stop` | 944 + 4,080 + 160, about 5,200; verification about 3,600 | Done online: [`system_update.c`](#store-and-system-updates), 6,672 measured. Card updates stay in the [native update](../update/README.md) reader. |
 | `download.c` (radio) | caller's task | `esp_http_client`, certificate bundle, `radio_room` | 4,080 | Replaced by [`download.c`](download.c). |
 
-Long computations that never park starve the other tasks: SSH key
-exchange, P-256 verification, update hashing, JPEG decoding and long
-FAT loops. Add yields there before relying on audio.
+Long computations that never park starve the other tasks: P-256
+verification, update hashing, JPEG decoding and long FAT loops. Add yields there before relying on audio.

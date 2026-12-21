@@ -120,8 +120,9 @@ bool decode_cover(const uint8_t *bytes, size_t n, void *pixels)
 }
 
 /* direct.c dispatches to every direct service. Mail and FTP are the
- * release mail.c and ftp.c, with svc/card.c for FTP's files. SSH is not
- * on the native layer yet: until its port links, it fails. */
+ * release mail.c and ftp.c, with svc/card.c for FTP's files. SSH is
+ * svc/ssh.c; a build without it, such as the Mail and News host tests,
+ * gets this refusal. */
 __attribute__((weak)) int ssh_request(direct_t *d)
 {
     (void)d;
