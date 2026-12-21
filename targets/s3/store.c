@@ -404,18 +404,17 @@ bool s3_store_flush(void)
     return mode == S3_FLASH;
 }
 
-/* Erase every bank that holds something, the one with the request last.
- * That bank has nothing else in it, so once its first sector goes the
- * volume is empty. Until then the request is the newest commit and the
- * next mount comes back here. */
+/* Erase every bank that holds something but the one with the request,
+ * which has nothing else in it. A newer commit then takes the request
+ * back and asks for the first start. Until it is whole the request is the
+ * newest and the next mount comes back here. */
 static bool finish(void)
 {
-    unsigned last = bank;
-    memset(&image, 0, sizeof image);
-    used = next = 0;
+    s3_app_save(S3_SYSTEM_ID, ERASE_KEY, NULL, 0);
+    s3_app_save(S3_SYSTEM_ID, S3_FRESH_KEY, "1", 1);
     mode = S3_FAILED;
-    for (unsigned i = 1; i <= SPACE / BANK; ++i) {
-        unsigned base = (last + i * BANK) % SPACE;
+    for (unsigned i = 1; i < SPACE / BANK; ++i) {
+        unsigned base = (bank + i * BANK) % SPACE;
         for (unsigned at = base; at < base + BANK; at += S3_SECTOR) {
             unsigned bit = 1u << (at / S3_SECTOR);
             if ((occupied & bit) && !s3_flash_erase(S3_SECTOR + at))
@@ -423,7 +422,8 @@ static bool finish(void)
             occupied &= ~bit;
         }
     }
-    bank = 0;
+    if (!commit())
+        return false;
     mode = S3_FLASH;
     return true;
 }

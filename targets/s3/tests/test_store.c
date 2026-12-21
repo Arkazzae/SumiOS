@@ -403,16 +403,22 @@ static bool empty(void)
         if (s3_load(key, NULL, 0))
             return false;
     return !s3_app_load("mail", "token", NULL, 0) && !s3_app_load(S3_SYSTEM_ID, "erase", NULL, 0) &&
-           !s3_app_load(S3_SYSTEM_ID, S3_HOME_KEY, NULL, 0);
+           !s3_app_load(S3_SYSTEM_ID, S3_HOME_KEY, NULL, 0) &&
+           s3_app_load(S3_SYSTEM_ID, S3_FRESH_KEY, NULL, 0) == 1;
 }
 
-/* Not one byte of the old store is left outside the signature. */
+/* The request and the snapshot after it, one page each, are all that is
+ * left in flash. */
 static bool clean(void)
 {
-    for (unsigned i = S3_SECTOR; i < S3_VOLUME; ++i)
-        if (disk[i] != 0xff)
-            return false;
-    return !memcmp(disk, "SumiOS S3 KV 01", 16);
+    unsigned pages = 0;
+    for (unsigned at = S3_SECTOR; at < S3_VOLUME; at += S3_PAGE) {
+        unsigned i = 0;
+        while (i < S3_PAGE && disk[at + i] == 0xff)
+            ++i;
+        pages += i != S3_PAGE;
+    }
+    return pages == 2 && !memcmp(disk, "SumiOS S3 KV 01", 16);
 }
 
 static bool before(void)
@@ -461,7 +467,7 @@ static void erase(void)
     CHECK_EQ(s3_storage(), S3_FLASH);
     CHECK(empty() && clean());
     unsigned changes = nor.programs + nor.erases;
-    CHECK_EQ(nor.erases, 3 + 4 * 3 + 1);
+    CHECK_EQ(nor.erases, 3 + 4 * 3);
     CHECK(usable());
 
     unsigned kept = 0, finished = 0;
@@ -486,8 +492,9 @@ static void erase(void)
             }
             ++finished;
             CHECK(empty());
-            /* The last sector may be torn. It holds the request alone. */
-            CHECK(clean() || cut == changes);
+            /* The last two writes are the new snapshot's. A torn one stays
+             * as a third page, with nothing but the wish for a first start. */
+            CHECK(clean() || cut + 2 > changes);
             unsigned again = nor.programs + nor.erases;
             CHECK(usable());
             /* The power goes a second time while the next start finishes. */
