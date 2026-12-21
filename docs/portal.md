@@ -20,32 +20,148 @@ The portal stays on until it is turned off in Settings, Wi-Fi goes, or the devic
 
 Open **Applications → Web desktop** for Mail, GitHub, Nami, News, Docker, FTP and SSH. Select **Settings → App accounts** or the account icon in an application to manage profiles. The Cardputer connects to the configured servers. Each application has a separate browser window and a native view that works with Portal off. Nami plays on the device. The native and browser interfaces share the profiles and one network worker. If it is busy, wait for the active operation to finish.
 
-The windows of Docker, GitHub, Mail, Nami, News and SSH come with their apps, as the next section describes. The account form is always the Portal's own. These windows come after the others on the Web desktop and in App accounts. While one of them has the focus, the desktop's keyboard shortcuts do not work: click outside it first.
+These windows come with their apps, as the next section describes. The account form is always the Portal's own. While one of them has the focus, the desktop's keyboard shortcuts do not work: click outside it first.
 
 The [Polish guide](aplikacje.md) covers setup, supported protocols and controls. You can also edit the [sample profiles](../examples/accounts/) and copy the ones you need to `/accounts` on the card. Ordinary file access hides that directory. The account editor never returns stored secrets. Passwords, tokens and keys on the microSD are readable to anyone with the card or native code execution. Paired browsers can act as the configured users. Grant limited access and pair only trusted clients.
 
 ## Windows that apps bring
 
-The Portal itself has the desktop, Files, Notes, Paint, Terminal, Live screen, Store, Settings, the Applications list, the App accounts editor, pairing and HTTPS. An app can bring a window of its own for the Portal. Docker, GitHub, Mail, Nami, News and SSH do. FTP still has its window in the Portal itself, because it works with files on the card.
+The Portal itself has the desktop, Files, Notes, Paint, Terminal, Live screen, Store, Settings, the Applications list, the App accounts editor, pairing and HTTPS. An app can bring a window of its own for the Portal. Docker, FTP, GitHub, Mail, Nami, News and SSH do.
 
 **The file.** An app's window is one file next to its package, `<id>.portal`. It holds the window's page, scripts, styles, icon and `portal.json`, each one gzipped, in at most 64 KiB. The package stays byte for byte the same. [docs/apps.md](apps.md#a-window-in-the-portal) says how an app makes one.
 
-**Where the device finds it.** The firmware carries the windows of its own services, listed in [`extensions.json`](../components/portal/extensions.json). Any other comes from `/apps/<id>.portal` on the card, and the Portal lists it after pairing. The device serves a window from the card only when an app with that id is installed, in flash or on the card. It never serves one under the id of a window the firmware carries, of one of the Portal's own windows, or of Mail, Nami, News, Docker, FTP or SSH. So a stray file cannot borrow a system service's calls. `/x/` never decodes a path. It opens only `/apps/<id>.portal`, and a path of any other shape is not found. With the card out, a window from the card is not listed, and one already open says it could not connect. Insert the card and reload the page. Copying a window to flash with its app comes later.
+**Where the device finds it.** The firmware carries the windows of its own services, listed in [`extensions.json`](../components/portal/extensions.json). Any other comes from `/apps/<id>.portal` on the card, and the Portal lists it after pairing. The device serves a window from the card only when an app with that id is installed, in flash or on the card. It never serves one under the id of a window the firmware carries, of one of the Portal's own windows, or of a system service. So a stray file cannot borrow a system service's calls. `/x/` never decodes a path. It opens only `/apps/<id>.portal`, and a path of any other shape is not found. With the card out, a window from the card is not listed, and one already open says it could not connect. Insert the card and reload the page. Copying a window to flash with its app comes later.
 
-**What a window may do.** It runs in a frame with its own sandbox. It has no address of its own, no cookie, no storage and no network. It cannot read the Portal's page. It can only send messages to the Portal, and the Portal checks each one against the app's `portal.json`:
+**What a window may do.** It runs in a frame with its own sandbox. It can only send messages to the Portal, and the Portal checks each one against the app's `portal.json`. A window may call its own app's service, ask for the app's account form and say that it holds unsaved text. It never reaches Files, Notes, settings, pairing, the Store, another app or another app's account, and it never sees a stored password or token. Official windows and windows from other sources follow the same rules. [Write a window](#write-a-window) has the details.
 
-- It may call its own app's service, and only the calls the app declared. The Portal adds the app's id itself.
-- A call declared as binary answers in bytes, at most 32 KiB. A larger answer is refused, and every other call answers in text.
-- It may ask the Portal to open the app's account form. The form is the Portal's own, so the window never sees a stored password or token.
-- It may tell the Portal that it holds unsaved text. The Portal then asks before it closes the window.
-- Its questions are drawn inside the window. The sandbox blocks the browser's own dialogs. A question only stops a hasty click. What an account allows, such as sending mail or stopping containers, is set in the account form and checked by the device.
-- It never reaches Files, Notes, settings, pairing, the Store, another app or another app's account.
-- If it goes to another page, the Portal stops answering it and shows an error. A page outside the Portal does not load at all, and a Portal address opens without the session cookie.
-- A message from anywhere else, an argument longer than 6000 bytes, a second call while one is still running, and a call outside the declaration are refused.
+**Moving files.** One window may also ask about files: FTP's, and only about `/ftp` on the card. The Portal grants it only to the window the firmware carries, or to one the signed list of official apps names, and never to another window from the card. The window cannot choose a file on the card or learn a name there:
 
-Official windows and windows from other sources follow the same rules. The device sends each file with a policy that keeps the sandbox even when the file is opened on its own.
+- For a download the Portal shows the file's name and size, the server and the folder, and asks each time.
+- For an upload the Portal lists the files in `/ftp`. You pick up to 16, then confirm them all by name and size. They go one after another and stop at the first error. The result of each file stands below the window.
+- The question takes the place of the window's page until you answer. After two refusals in a row the window cannot ask again until you close and reopen it.
+- The device refuses a name that is already in `/ftp`, a file over 16 MB, and any upload when the account does not allow uploads.
+
+A window that asks can still show you a harmful file under a harmless name. Download only what you expect.
 
 The native build's [USB Portal](../targets/s3/net/README.md) has no app windows yet. When it gets them, it will serve only a window whose size and SHA-256 a `portal` line of the [signed list of official apps](versioning.md#the-list-of-official-apps) names.
+
+### Write a window
+
+You need a page, an icon and a `portal` key in the app's `app.json`. The build turns them into `<id>.portal`.
+
+> The device's services belong to the seven system apps: Mail, GitHub, Nami, News, Docker, FTP and SSH. An app from elsewhere can show a window, but its service calls fail with code `-4` for now.
+
+**1. Declare it.** Add the key to `apps/<id>/app.json`:
+
+```json
+"portal": {
+  "service": ["hosts", "list", "cover", "remove"],
+  "binary": ["cover"],
+  "account": "host port? token? remove!",
+  "help": {"en": "Enter the server's address.", "pl": "Podaj adres serwera."},
+  "examples": {"port": "8080"},
+  "window": [896, 556]
+}
+```
+
+| Key | What it says |
+|---|---|
+| `service` | The calls the window may make to its app's service, up to 16 names of 1 to 15 letters `a-z`. `settings`, `save`, `poll`, `cancel`, `get` and `put` belong to the Portal and are refused |
+| `binary` | Which of those answer in bytes instead of text, such as a picture |
+| `account` | The fields of the account form, up to 8. `?` marks an optional field, `!` a yes/no field, `*` a secret. `password` and `token` are always secret. None is named `name`, `keep` or `stored`. Without this key there is no account |
+| `help` | The hint above the form by language, at most 240 bytes each |
+| `examples` | A sample for an empty field, at most 64 bytes each |
+| `window` | First width and height, from 320 × 240 to 1600 × 1200. The default is 896 × 556 |
+| `folder` | Only `/ftp`, and only for the app `ftp` |
+
+An unknown key or a wrong value stops the build. The Portal checks the same rules again and does not list a window that breaks them.
+
+**2. Write the page.** Put `index.html` and `icon.svg` in `apps/<id>/portal/`, next to your scripts and styles:
+
+```html
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Hello</title>
+<link rel="stylesheet" href="style.css">
+<body>
+<ul id="list"></ul>
+<script src="sumi.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
+```
+
+```js
+// app.js
+(async () => {
+  const { language } = await sumi.ready()
+  document.documentElement.lang = language
+  const text = await sumi.service('list', '0')
+  for (const row of text.split('\n').filter(Boolean)) {
+    const item = document.createElement('li')
+    item.textContent = row.split('\t')[0]
+    document.getElementById('list').append(item)
+  }
+})()
+```
+
+The build adds [`sumi.js`](../sdk/portal/sumi.js). Leave it out of your folder. Build elements with `textContent`, never with `innerHTML`: names from a server are not yours to trust.
+
+**3. Talk to the Portal.** Everything goes through `window.sumi`:
+
+| Call | What it does |
+|---|---|
+| `await sumi.ready()` | Gives `{ id, version, language }`. The language is `en` or `pl` |
+| `await sumi.service(call, argument)` | Makes a declared call. The argument is text, at most 6000 bytes. The answer is text, or a `Uint8Array` for a call in `binary` |
+| `await sumi.confirm(question, { ok, cancel })` | Asks inside your window. True for yes, false for the other button and Esc. Both labels are optional |
+| `sumi.unsaved(true)` | The Portal asks before it closes the window or opens the account form. Send `false` once the text is saved |
+| `sumi.account()` | Opens the Portal's form for the app's account in place of your page. Your page loads again when the person is done |
+
+`sumi.confirm` stops a hasty click and is not a permission. What an account allows, such as sending mail or stopping containers, is a yes/no field of the form and is checked by the device. The page never gets the values of the form.
+
+Service calls run one at a time and wait for each other in `sumi.js`. A failed call rejects with an `Error` that has a `word`:
+
+| `word` | Meaning |
+|---|---|
+| `denied` | The call is not declared, or the message is malformed |
+| `too-large` | The argument or a binary answer is over the limit |
+| `busy` | Another call or a question is still open |
+| `https` | The Portal runs without HTTPS, so services are off |
+| `closed` | The window closed while the call ran |
+| `failed` | The device could not do it. `code` says why: `-2` no complete account, `-3` no network, `-4` not allowed, `-5` the request failed, `-6` too much data, `-7` busy, `-8` the data changed |
+| `blocked` | FTP's window only: two questions about files were declined in a row |
+
+**4. Use the shared parts, if you like.** [`ui.js`](../sdk/portal/ui.js) and [`ui.css`](../sdk/portal/ui.css) give the bar with the profile menu, one task at a time, errors in both languages, and a list with search and a reader. The build adds them when `index.html` names them. [`apps/news/portal`](../apps/news/portal) is the shortest example and [`apps/docker/portal`](../apps/docker/portal) has questions before its controls.
+
+**What the sandbox forbids.** The device sends each file with a policy that holds even when the file is opened on its own:
+
+- no network: no `fetch`, WebSocket, outside image, font or script. Pictures come from your folder, from `data:` addresses or from drawing on a canvas
+- no cookies, `localStorage` or other storage, and no view of the Portal's page
+- no inline scripts, `onclick` attributes, `<style>` elements or `style` attributes in the HTML. Setting `element.style.width` from a script works
+- no form submission. Use a button and check the fields with `form.reportValidity()`, or `ui.form`
+- no `alert`, `confirm` or `prompt`, no new windows and no downloads
+- no other page: if the window goes elsewhere, the Portal stops answering it and shows an error
+
+**Limits.** The whole file has at most 64 KiB and 16 files, each one gzipped. That includes `portal.json`, `sumi.js` and the shared parts. Names have `a-z`, `0-9`, `_` and `-`, up to 18 characters before `.html`, `.js`, `.css`, `.svg`, `.json` or `.png`. A binary answer has at most 32 KiB. A window cannot take the id of a Portal window or a system service.
+
+**5. Try it on your computer.** The mock stands in for the device. It needs Node.js and Python 3, and a C compiler to run the app on the simulated screen. Save the answers your service would give as `build/answers.json`:
+
+```json
+{"hello": {"list": "First\nSecond\n"}}
+```
+
+Then make the window and start the mock:
+
+```sh
+mkdir -p build/portal/card/apps
+python3 tools/apps/portal.py apps/hello build/portal/card/apps/hello.portal
+node tools/portal/mock.mjs --app apps/hello --lang en --answers build/answers.json
+```
+
+Open the printed address, type the printed code and choose **Applications → Web desktop**. `--app` makes the app count as installed. A window on the card shows only then. `--answers` gives the text your service would return, by app and call. A call that is not in the file fails with code `-4`, except `settings` and `save`, so the account form opens empty. Without `--answers` every call fails with `https`, as on a Portal without a certificate. After a change, make the `.portal` file again and reload the page. `python3 tools/apps/portal.py --show <file>` lists what is inside.
+
+**6. Put it on the device.** Copy `hello.portal` and the app's package to `/apps` on the card, then reload the Portal's page.
 
 ## In the browser
 
@@ -177,7 +293,7 @@ A paired `GET /api/settings` returns the settings, a `version` and localized `ci
 
 The paired launcher's `GET /api/apps?offset=0` returns up to five entries in `apps`, including each ID, localized name and optional base64 icon. Follow `next` until it is zero. `POST /api/apps` takes the installed ID alone as its text body. A successful response means the screen task accepted the request. The device handles opening the package and displays any errors. A missing ID returns HTTP 409, a busy device HTTP 503. The loopback simulator can launch only installed apps whose sources are included in the checkout.
 
-A paired `GET /api/extensions` lists the app windows there are, as `{"extensions":["github"]}`: those the firmware carries, then those on the card, at most 16. `GET /x/<id>/<name>` gives one file of a window, gzipped. `/x/<id>/portal.json` is what the app declared. The bridge's checks are in [`ext-bridge.js`](../components/portal/web/ext-bridge.js), and the device's reader of the file in [`extension.c`](../components/portal/src/extension.c).
+A paired `GET /api/extensions` lists the app windows there are, as `{"extensions":["ftp","github"],"folders":{"ftp":"/ftp"}}`: those the firmware carries, then those on the card, at most 16. `folders` names the windows that may ask about files, by the rule in `portal_extension_folder`. `GET /x/<id>/<name>` gives one file of a window, gzipped. `/x/<id>/portal.json` is what the app declared. The bridge's checks are in [`ext-bridge.js`](../components/portal/web/ext-bridge.js), and the device's reader of the file in [`extension.c`](../components/portal/src/extension.c).
 
 To work on the web pages without a device:
 
