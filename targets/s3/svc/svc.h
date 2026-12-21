@@ -102,6 +102,7 @@ typedef struct {
     bool limited;
     bool (*stop)(void);
     const svc_identity_t *identity; /* mutual TLS, NULL for the built-in roots */
+    const char *agent;             /* User-Agent, "SumiOS" when NULL */
 } svc_request_t;
 
 typedef struct {

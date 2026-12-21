@@ -130,7 +130,11 @@ static int send_head(svc_http_t *h, const char *host, uint16_t port, bool tls, c
         put(&t, ":");
         put_number(&t, port);
     }
-    put(&t, "\r\nUser-Agent: SumiOS\r\nAccept-Encoding: identity\r\nConnection: close\r\n");
+    if (r->agent && !clean(r->agent))
+        return SVC_REFUSED;
+    put(&t, "\r\nUser-Agent: ");
+    put(&t, r->agent ? r->agent : "SumiOS");
+    put(&t, "\r\nAccept-Encoding: identity\r\nConnection: close\r\n");
     for (const char *const *f = r->fields; f && *f; ++f) {
         if (!clean(*f) || !strchr(*f, ':'))
             return SVC_REFUSED;
