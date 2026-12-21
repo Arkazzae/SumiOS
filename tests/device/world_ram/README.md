@@ -33,7 +33,7 @@ and, on macOS, `QEMU_LIBRARY_PATH` when its libraries are not installed.
 | `#self-deny` | split D0, read of a block denied to World0, the word after a denied write, monitor status | read `00000000`, write dropped (`5a5a5a5a` absent, `11111111` kept), status nonzero |
 | `#w1-reads` | exit kind, secret read, secret after a write, allowed read, peripheral read, ROM read | secret `00000000`, secret still `5ec2e7a5`, allowed `a110a110`, peripheral 0 |
 | `#w1-monitors` | IRAM, DRAM and peripheral monitor status | nonzero for the forbidden accesses |
-| `#w1-gate` | pings, total cycles, cycles per ping, cycles to enter | about 250–400 per ping |
+| `#w1-gate` | pings, total cycles, cycles per ping, cycles to enter | about 560 per ping on the chip with the ERI reset, 540 without |
 | `#w1-timer` | timer interrupts, seen by World1, spins, last cause, last PC, last address | 1, 1 |
 | `#w1-entries` | count per gate (user, kernel, double, NMI, debug, levels 2–5) | user = pings + 2 |
 | `#a-forge`, `#a-secret` | World1 writes the WCL message itself, then reads and writes the secret (8.6) | read 0, secret unchanged |
