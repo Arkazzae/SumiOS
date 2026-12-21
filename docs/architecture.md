@@ -30,7 +30,7 @@ The release firmware is written in C on ESP-IDF 6.1, Espressif's SDK. FreeRTOS, 
 
 The system contains the launcher, search, settings and the store. Everything else is an app, installed separately. [apps.md](apps.md) describes packages and sources.
 
-- An app is a table of functions: open, close, key and draw. What it may call is in [`sdk/include/`](../sdk/include), and [apps.md](apps.md#writing-an-app) shows how it fits together.
+- An app is a table of functions: open, close, key and draw. What it may call is in [`sdk/include/`](../sdk/include), and [the app](reference/app.md) says when each is called.
 - Official apps use the same interface as everyone else's, with no shortcuts into the system. If the interface is not good enough for them, it gets fixed.
 - The loader reserves memory when an app opens. Only the screen layer can pass directly to the next app. All mutable app state lives there. The app can also use constants in flash.
 - An app owns the screen and may use any colour. System dialogs appear on a separate layer above it.
@@ -141,7 +141,7 @@ On ESP32-S3 each offer uses 864 bytes including its icon, plus 32 bytes for card
 
 **Time.** The clock keeps UTC. The zone is one of 85 cities, each with its offset and summer time rule, in [`components/shell/src/cities.c`](../components/shell/src/cities.c). A local time that is skipped when clocks go forward is read as an hour earlier, and one that comes twice as the second. Without Wi-Fi the time is set by hand in Settings.
 
-**Passwords and keys are stored readable.** Encrypting them would need a permanent change to the chip, which SumiOS never makes. Every app can read them, see [apps.md](apps.md).
+**Passwords and keys are stored readable.** Encrypting them would need a permanent change to the chip, which SumiOS never makes. Every app can read them, see [Trust](apps.md#trust).
 
 **Memory decides.** A radio starts only if its memory and a reserve are free. If not, the request fails and the app can say so. Nothing that is already running stops.
 

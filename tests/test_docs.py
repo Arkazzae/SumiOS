@@ -15,7 +15,9 @@ How a page is read:
 - Any other C block is an example and has to compile without a warning. One with an os_app_t is a
   whole file. One with a function is put at the top of a file. The rest goes into a function that has
   the arguments of all an app's functions: app, s, key and now. A comment `<!-- frame ... -->` on
-  the page declares what its examples use.
+  the page declares what its examples use. A whole file also runs on the stage. `json text/en.json`
+  is a text file next to it.
+- `c test tally` is a test of docs/first-app.
 - `sh check` marks commands that run here. The `text` block after it is what they print, where
   `…` stands for anything.
 - `NAME` (123) and the rows `| `NAME` | 123 |` are compared with the constant.
@@ -206,6 +208,55 @@ def declares(page, block):
 class Examples(unittest.TestCase):
     """What the pages show compiles, and the steps of the first app run."""
 
+    def stage(self, folder, files, extra=()):
+        """Builds C files with the stage and runs them. The output if they fail."""
+        run = Path(folder) / "run"
+        wrong = compile_c("", [*SAN, *extra], run, [*map(str, files), *map(str, OBJECTS), "-lm"])
+        if wrong:
+            return wrong
+        done = subprocess.run([str(run)], stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                              universal_newlines=True, cwd=str(ROOT))
+        return done.stdout or "failed" if done.returncode else None
+
+    def test_whole_examples_run(self):
+        """The apps in the guides are opened, get keys and are closed, and the example test passes."""
+        if not OBJECTS:
+            SKIPPED.append("the apps of the guides did not run, make test passes the objects")
+            return
+        ran = 0
+        for page in pages(APP_PAGES):
+            for block in page.blocks:
+                table = re.search(r"const os_app_t (app_\w+) = \{", block.text)
+                test = block.info == ["c", "test", "tally"]
+                if page.path.name == "first-app.md" or not (test or block.info == ["c"] and table):
+                    continue
+                with self.subTest(block.at), tempfile.TemporaryDirectory() as folder:
+                    app = Path(folder) / "app.c"
+                    app.write_text(block.text)
+                    if test:
+                        files, extra = [app, FIRST / "app.c"], ['-DAPP_FOLDER="docs/first-app"']
+                    else:
+                        files = [app, ROOT / "tests/data/docs_guide_app.c", *self.texts(page, folder)]
+                        extra = [f"-DAPP={table.group(1)}", '-DAPP_FOLDER="docs"', f"-I{folder}"]
+                    self.assertIsNone(self.stage(folder, files, extra))
+                    ran += 1
+        self.assertGreater(ran, 5)
+
+    @staticmethod
+    def texts(page, folder):
+        """The C made from the text files on the page."""
+        found = [b for b in page.blocks if b.info[:1] == ["json"] and b.info[1:]]
+        if not found:
+            return []
+        (Path(folder) / "text").mkdir()
+        for block in found:
+            (Path(folder) / block.info[1]).write_text(block.text)
+        done = subprocess.run([sys.executable, str(ROOT / "tools/text/make.py"), f"{folder}/text",
+                               str(folder)], stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                              universal_newlines=True)
+        assert not done.returncode, done.stdout
+        return [Path(folder) / "text.c"]
+
     def test_examples_compile(self):
         for page in pages(APP_PAGES):
             if page.path.name == "first-app.md":
@@ -218,16 +269,19 @@ class Examples(unittest.TestCase):
                 line = f'#line {block.line} "{page.path.relative_to(ROOT)}"\n'
                 if re.search(r"const os_app_t app_\w+ =", block.text):
                     whole.append(line + block.text)
-                elif re.search(r"^[a-z].*\)\n\{", block.text, re.M):
+                elif re.search(r"\)\n\{$", block.text, re.M):
                     source.append(line + block.text)
                 else:
                     source.append(f"static int64_t example{i}(state_t *a, void *app, "
                                   "gfx_surface_t *s, const os_key_t *key, int64_t now)\n"
                                   f"{{\n{line}{block.text}\n}}\n")
-            for text in ["\n".join(source), *whole]:
-                with self.subTest(str(page.path.relative_to(ROOT))):
-                    self.assertIsNone(compile_c(text, ["-Wno-unused", "-Wno-unused-parameter",
-                                                       "-Wno-return-type"]))
+            with tempfile.TemporaryDirectory() as folder:
+                self.texts(page, folder)
+                for text in ["\n".join(source), *whole]:
+                    with self.subTest(str(page.path.relative_to(ROOT))):
+                        self.assertIsNone(compile_c(text, [f"-I{folder}", "-Wno-unused",
+                                                           "-Wno-unused-parameter",
+                                                           "-Wno-return-type"]))
 
     def steps(self):
         """The file app.c after each C block of docs/first-app.md. A block after the first replaces
@@ -449,8 +503,7 @@ class Links(unittest.TestCase):
                 line = re.sub(r"`[^`]*`", "", line)
                 targets = re.findall(r"\]\(([^)\s]+)\)", line) + re.findall(r'(?:src|srcset|href)="([^"]+)"', line)
                 for target in targets:
-                    if re.match(r"[a-z]+:", target) or target.startswith("../../releases") or \
-                            target.startswith("../../issues"):
+                    if re.match(r"[a-z]+:|(\.\./)+(releases|issues)$", target):
                         continue
                     path, _, anchor = target.partition("#")
                     file = (page.path.parent / path).resolve() if path else page.path

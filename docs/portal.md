@@ -28,7 +28,7 @@ The [Polish guide](aplikacje.md) covers setup, supported protocols and controls.
 
 The Portal itself has the desktop, Files, Notes, Paint, Terminal, Live screen, Store, Settings, the Applications list, the App accounts editor, pairing and HTTPS. An app can bring a window of its own for the Portal. Docker, FTP, GitHub, Mail, Nami, News and SSH do.
 
-**The file.** An app's window is one file next to its package, `<id>.portal`. It holds the window's page, scripts, styles, icon and `portal.json`, each one gzipped, in at most 64 KiB. The package stays byte for byte the same. [docs/apps.md](apps.md#a-window-in-the-portal) says how an app makes one.
+**The file.** An app's window is one file next to its package, `<id>.portal`. It holds the window's page, scripts, styles, icon and `portal.json`, each one gzipped, in at most 64 KiB. The package stays byte for byte the same. [Write a window](#write-a-window) says how an app makes one.
 
 **Where the device finds it.** The firmware carries the windows of its own services, listed in [`extensions.json`](../components/portal/extensions.json). Any other comes from `/apps/<id>.portal` on the card, and the Portal lists it after pairing. The device serves a window from the card only when an app with that id is installed, in flash or on the card. It never serves one under the id of a window the firmware carries, of one of the Portal's own windows, or of a system service. So a stray file cannot borrow a system service's calls. `/x/` never decodes a path. It opens only `/apps/<id>.portal`, and a path of any other shape is not found. With the card out, a window from the card is not listed, and one already open says it could not connect. Insert the card and reload the page. Copying a window to flash with its app comes later.
 
@@ -161,7 +161,7 @@ node tools/portal/mock.mjs --app apps/hello --lang en --answers build/answers.js
 
 Open the printed address, type the printed code and choose **Applications → Web desktop**. `--app` makes the app count as installed. A window on the card shows only then. `--answers` gives the text your service would return, by app and call. A call that is not in the file fails with code `-4`, except `settings` and `save`, so the account form opens empty. Without `--answers` every call fails with `https`, as on a Portal without a certificate. After a change, make the `.portal` file again and reload the page. `python3 tools/apps/portal.py --show <file>` lists what is inside.
 
-**6. Put it on the device.** Copy `hello.portal` and the app's package to `/apps` on the card, then reload the Portal's page.
+**6. Put it on the device.** `python3 tools/apps/build.py apps/hello` makes the package and `hello.portal` in `build/apps/`. Copy both to `/apps` on the card, then reload the Portal's page. The files in `portal/` are part of the app's sources, so a change to them needs a higher `version`.
 
 ## In the browser
 

@@ -215,7 +215,7 @@ Save this as `tally/icon.svg`, four strokes:
 </svg>
 ```
 
-An icon is one path in a square of 256 units, with only `M`, `L`, `Q` and `Z` and whole numbers. [Icon and cover](guides/icon-and-cover.md) shows how to get one from a drawing program. The simulator does not show the icon.
+An icon is one path in a square of 256 units, with only `M`, `L`, `Q` and `Z` and whole numbers. [Icon and cover](guides/icon-and-cover.md) shows how to draw one and turn it into this form. The simulator does not show the icon.
 
 ## 6. Make the package
 

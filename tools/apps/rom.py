@@ -1,7 +1,8 @@
 """ESP32-S3 rev0 ROM call gates used by SumiOS packages.
 
 Addresses come from __call_<name> in esp-rom-elfs 20260528, esp32s3_rev0_rom.elf.
-Run this module with the ELF path to verify the pinned entries. See docs/apps.md.
+The file's SHA-256 is c0ce0f338d1de1bdc6efbef1591779a2a42c1ab7d759d3c6ae8ae63a7dd34cfd.
+Run this module with the ELF path to verify the pinned entries. The functions apps may call are in docs/reference/c-library.md.
 """
 
 # Only functions that operate on caller-provided data. For example, strdup allocates

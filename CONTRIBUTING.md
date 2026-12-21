@@ -11,11 +11,11 @@ SumiOS is young, so a good question or a measurement is worth as much as code.
 
 For anything larger than a fix, open an issue first. It is no fun to finish something and then hear that it does not fit.
 
-**Your own app does not have to be here.** It belongs in your repository, and the store will be able to add it: [apps.md](docs/apps.md). Official apps are a short list on purpose.
+**Your own app does not have to be here.** It belongs in your repository, and people copy the package to their card: [Your first app](docs/first-app.md). Official apps are a short list on purpose.
 
 ## Building
 
-Drawing code, apps and their tests run on a computer. You need `make`, a C compiler and `python3`, nothing else.
+Drawing code, apps and their tests run on a computer. You need `make`, a C compiler, `python3` and OpenSSL 3. If it is installed in an unusual place, set `OPENSSL_ROOT`.
 
 ```sh
 make test
@@ -32,7 +32,7 @@ idf.py build
 idf.py -p <port> flash monitor
 ```
 
-Apps are not part of the firmware. `python tools/apps/build.py --flash <port>` installs the official ones.
+Apps are not part of the firmware. `python tools/apps/build.py --flash <port>` installs the official ones and **replaces every app on the device**. It needs Xtensa GCC, pyserial and a board with the 8 MB release layout. Its transfer was tested only with a simulated serial port.
 
 This replaces whatever is on the device. To be able to go back, save it first with `esptool -p <port> read-flash 0 0x800000 backup.bin`. If the device does not answer, hold G0 while you plug it in.
 

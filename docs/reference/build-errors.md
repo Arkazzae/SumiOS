@@ -123,8 +123,8 @@ Some mistakes end in a Python traceback. The last line tells which:
 | `KeyError: 'version'` | `app.json` lacks this key |
 | `json.decoder.JSONDecodeError: … line 4 column 3` | `app.json` is not valid JSON there. Look for a comma too many or too few |
 | `FileNotFoundError: … brand/icons/icon.svg` | The icon is neither in the app's folder nor in `brand/icons` |
-| `ValueError: invalid literal for int() …` | The icon's path has fractions or curves of the kind `C`, `S`, `A` |
+| `ValueError: invalid literal for int() …` | The icon's path has fractions, or commands other than `M`, `L`, `Q` and `Z` |
 | `AssertionError: coordinates are 0 to 255` | The icon is larger than its square of 256 units |
 | `IndexError: list index out of range` | The icon has no `<path d="…">` |
 
-An icon whose path is written in small letters (`m`, `l`, `q`) builds without a message and comes out empty: the table then says 1 under `icon`.
+An icon whose path is written only in small letters (`m`, `l`, `q`) builds without a message and comes out empty: the table then says 1 under `icon`.

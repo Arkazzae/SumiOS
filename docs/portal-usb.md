@@ -38,9 +38,9 @@ DHCP offers the computer `192.168.77.2` on `192.168.77.0/30`, with no gateway or
 
 ## Install apps without Cardputer Wi-Fi
 
-1. Open **Store** in the paired browser. The browser retrieves the public catalogue. When you select **Install…** or **Manage…**, the device looks up the app in its own list of trusted releases, built from `sumios.json` with the firmware.
+1. Open **Store** in the paired browser. The browser retrieves the public catalogue. When you select **Install…** or **Manage…**, the device looks up the app in its own list of trusted releases, built from `sumios.json` with the firmware by [`usb_store.py`](../tools/apps/usb_store.py).
 2. Check the exact USB version and destination. The public catalogue can list a newer version. Only a release known to this firmware can be installed. An unknown app or conflicting metadata for the same version stops the operation. If the trusted version has disappeared from the public repository, refresh the catalogue and check for a system update.
-3. Confirm to download the package on the computer and send it to the Cardputer. Keep Store open during the transfer. **Stop** cancels the download or an incomplete transfer. The browser checks the expected size and requests SHA-256 integrity verification. The device independently verifies the package against its own trusted digest before publishing it.
+3. Confirm to download the package on the computer and send it to the Cardputer. Keep Store open during the transfer. **Stop** cancels the download or an incomplete transfer, and so does a pause of 30 seconds. A transfer that was cut off starts again from the first byte, and the installed version stays until the new one is complete. The browser checks the expected size and requests SHA-256 integrity verification. The device independently verifies the package against its own trusted digest before publishing it.
 4. New installs go to `/apps` on microSD, or internal flash without a card. Updates stay on the original medium. Remove requires confirmation and leaves personal data alone. If a card or cable is removed, check **Mine** after reconnecting before trying again.
 
 This flow uses the browser's internet connection only for the public catalogue and the confirmed package. It does not enable Wi-Fi on the Cardputer. The local Store tile and the Wi-Fi Portal keep their existing download path.

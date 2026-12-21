@@ -86,11 +86,11 @@ The **release firmware** needs [ESP-IDF 6.1.1](https://docs.espressif.com/projec
 idf.py build flash monitor
 ```
 
-Want to help? [Start here](CONTRIBUTING.md).
+**Write an app** in C: [from the clone to an app that runs](docs/first-app.md). Want to help? [Start here](CONTRIBUTING.md).
 
 ## Documents
 
-[Design](docs/design.md), [Rendering](docs/rendering.md), [Architecture](docs/architecture.md), [Apps and sources](docs/apps.md), [Versions and updates](docs/versioning.md), [Releases](docs/releasing.md), [Hardware](docs/hardware.md), [Brand](brand/README.md), [Changelog](CHANGELOG.md)
+[Your first app](docs/first-app.md), [App reference](docs/reference/README.md), [all pages by reader](docs/README.md). [Design](docs/design.md), [Rendering](docs/rendering.md), [Architecture](docs/architecture.md), [Apps and sources](docs/apps.md), [Versions and updates](docs/versioning.md), [Releases](docs/releasing.md), [Hardware](docs/hardware.md), [Brand](brand/README.md), [Changelog](CHANGELOG.md)
 
 ## Licence
 
