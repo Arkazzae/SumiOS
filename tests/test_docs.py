@@ -163,6 +163,14 @@ class Reference(unittest.TestCase):
                           sum(n.startswith("gfx_") for n in EXPORTS)), (67, 23))
         self.assertEqual([name for name in EXPORTS if name not in FUNCTIONS], [])
 
+    def test_apps_see_only_what_the_device_has(self):
+        """An app that calls anything else would run in the simulator and be no package."""
+        seen = subprocess.run([*CC, *FLAGS, "-E", "-P", "-x", "c", "-"], input=FRAME, cwd=str(ROOT),
+                              stdout=subprocess.PIPE, universal_newlines=True, check=True).stdout
+        names = re.findall(r"\n(?!static|typedef|\s)[^\n;{}]*?\b((?:os|gfx)_\w+)\([^;{}]*\);", seen)
+        self.assertGreater(len(names), 80)
+        self.assertEqual([name for name in names if name not in EXPORTS], [])
+
     def test_every_function_has_one_entry(self):
         entries = [h for page in pages(sorted(REFERENCE.glob("*.md"))) for h in page.headings]
         inline = [n for n, code in FUNCTIONS.items() if code.startswith("static inline")]
