@@ -43,6 +43,12 @@ class Bundle(unittest.TestCase):
                  ["S3:primary", "@ready", *catalog(packages()), "@store-ready", "@first",
                   f"F{zlib.crc32(frame):08x}", "@interactive", "@timer-ok"])
 
+    def test_notices_cover_the_compiled_roots(self):
+        # The Mozilla roots are compiled into the services image.
+        text = bundle.notices().decode()
+        notice = (bundle.ROOT / "LICENSES/Mozilla-CA-MPL-2.0.txt").read_text().rstrip()
+        self.assertIn(f"===== LICENSES/Mozilla-CA-MPL-2.0.txt =====\n\n{notice}\n", text)
+
     def test_test_firmware_is_rejected(self):
         for name, reason in (("session", "interactive"), ("vault", "entropy"), ("card", "key"),
                              ("hid", "USB host"), ("portal", "USB host")):

@@ -63,7 +63,8 @@ def notices():
         raise ValueError("Put the standalone Xtensa compiler on PATH")
     licenses = Path(compiler).resolve().parents[1] / "share/licenses"
     files = [ROOT / "LICENSE", *(ROOT / "LICENSES" / name for name in (
-        "AtkinsonHyperlegibleMono-OFL.txt", "BMI270-BSD-3-Clause.txt", "Inter-OFL.txt"))]
+        "AtkinsonHyperlegibleMono-OFL.txt", "BMI270-BSD-3-Clause.txt", "Inter-OFL.txt",
+        "Mozilla-CA-MPL-2.0.txt"))]
     files += [licenses / name for name in ("gcc/COPYING3", "gcc/COPYING.RUNTIME",
                                            "newlib/COPYING.NEWLIB", "picolibc/COPYING.picolibc")]
     text = []
