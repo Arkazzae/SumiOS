@@ -47,7 +47,7 @@ TESTS   += $(BUILD)/test_s3_svc_apps $(BUILD)/test_s3_svc_mail $(BUILD)/test_s3_
 TESTS   += $(BUILD)/test_s3_svc_github
 TESTS   += $(BUILD)/test_s3_speaker $(BUILD)/test_s3_voice $(BUILD)/test_s3_calculator $(BUILD)/test_s3_civil
 TESTS   += $(BUILD)/test_s3_format $(BUILD)/test_s3_string $(BUILD)/test_s3_sd $(BUILD)/test_s3_fat $(BUILD)/test_s3_files
-TESTS   += $(BUILD)/test_s3_cache $(BUILD)/test_s3_card $(BUILD)/test_s3_update
+TESTS   += $(BUILD)/test_s3_cache $(BUILD)/test_s3_card $(BUILD)/test_s3_update $(BUILD)/test_s3_official
 TESTS   += $(BUILD)/test_s3_tls_interop $(BUILD)/test_s3_tls_cert $(BUILD)/test_s3_tls
 TESTS   += $(BUILD)/test_s3_tls_server
 TESTS   += $(BUILD)/test_s3_wifi_crypto
@@ -125,6 +125,18 @@ $(BUILD)/test_s3_update: tests/device/update/native.c $(S3_UPDATE) $(S3_UPDATE_H
                          $(BUILD)/update_vectors.h $(BUILD)/update_test_key.h
 	$(CC) $(CFLAGS) $(SAN) -Itargets/s3 -I$(BUILD) -include $(BUILD)/update_test_key.h \
 	    -o $@ $(filter %.c,$^)
+
+# The signed list of official packages on the NOR model. Lists are signed
+# with a key made for each build into $(BUILD)/official, trusted only here.
+$(BUILD)/official/vectors.h: tests/device/official/vectors.py tools/release/apps_list.py \
+                             tools/release/public_keys.py sumios.json updates/test.json
+	$(PYTHON) -B $< $(@D)
+
+$(BUILD)/test_s3_official: tests/device/official/native.c targets/s3/update/official.c \
+                           targets/s3/update/official.h targets/s3/tests/nor.c targets/s3/tests/nor.h \
+                           $(S3_UPDATE) $(S3_UPDATE_HEADERS) tests/test.h $(BUILD)/official/vectors.h
+	$(CC) $(CFLAGS) $(SAN) -DS3_BOOT_APPS -Itargets/s3 -I$(BUILD)/official \
+	    -include $(BUILD)/official/key.h -o $@ $(filter %.c,$^)
 
 $(BUILD)/test_s3_card: targets/s3/tests/test_card.c targets/s3/tests/card_disk.c targets/s3/tests/card_model.c \
                       targets/s3/tests/card_disk.h targets/s3/tests/card_model.h tests/test.h \

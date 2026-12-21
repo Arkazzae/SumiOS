@@ -75,6 +75,8 @@ def fixtures(directory, apps=False):
     (directory / "p256.raw").write_bytes(compose(LAYOUT, *p256))
     update = programs(OUT.parent / "update")
     (directory / "update.raw").write_bytes(compose(LAYOUT, *update))
+    official = programs(OUT.parent / "official")
+    (directory / "official.raw").write_bytes(compose(LAYOUT, *official))
     for variant in ("direct", "scheduled"):
         pair = programs(OUT.parents[1] / "bare_ram" / variant)
         (directory / f"{variant}.raw").write_bytes(compose(LAYOUT, *pair))

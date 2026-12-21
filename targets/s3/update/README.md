@@ -102,3 +102,18 @@ never be used with secrets. It has not had an independent security audit.
 References include [FIPS 186-5, §6.4.2](https://nvlpubs.nist.gov/nistpubs/FIPS/NIST.FIPS.186-5.pdf#page=34),
 [NIST SP 800-186, P-256](https://nvlpubs.nist.gov/nistpubs/SpecialPublications/NIST.SP.800-186.pdf#page=22)
 and the [RFC 6979 A.2.5 test vector](https://www.rfc-editor.org/rfc/rfc6979#appendix-A.2.5).
+
+## The list of official packages
+
+[`official.c`](official.c) checks and keeps the signed list of official
+packages in [docs/versioning.md](../../../docs/versioning.md#the-list-of-official-apps).
+It uses the same keys and P-256 code as the updates. `s3_official` says
+whether a package's SHA-256 and size are on the stored list, and gives
+its id. `s3_official_offer` takes a newer list, and `s3_official_card`
+reads it from the card. Nothing launches by this list yet: the pins in
+the [catalog](../boot/catalog/xip.c) still decide.
+
+`make test` checks the grammar, wrong signatures and numbers, and a cut
+at every flash change on the NOR model. `make test-s3` writes lists to
+the emulated flash and reads them again after a restart. Both sign with
+a key made for each build.

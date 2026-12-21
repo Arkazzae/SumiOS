@@ -30,6 +30,17 @@ program "$dest/primary" --cold -I"$dest" -include "$dest/update_test_key.h" \
     memory.c app_string.c
 cp "$out/rescue/rescue.bin" "$dest/rescue.bin"
 sh boot/loader/build.sh "$dest/primary.bin" "$dest/rescue.bin" "$dest"
+# The list of official packages on the emulated flash, with lists signed
+# by a key made for this build.
+official="$out/official"
+mkdir -p "$official"
+"$python" -B ../../tests/device/official/vectors.py "$official"
+program "$official/primary" --cold -I"$official" -include "$official/key.h" -T boot/rom.ld \
+    -I../../components/update/include ../../tests/device/official/native.c update/official.c \
+    update/verify.c update/auth.c update/p256.c boot/loader/sha256.c flash.c \
+    ../../components/update/src/update.c ../../components/update/src/json.c memory.c app_string.c
+cp "$out/rescue/rescue.bin" "$official/rescue.bin"
+sh boot/loader/build.sh "$official/primary.bin" "$official/rescue.bin" "$official"
 for variant in A B; do
     "$python" -B ../../tests/device/window/app/build.py "$variant" "$out/window/app_$variant"
 done

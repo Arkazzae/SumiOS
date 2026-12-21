@@ -56,6 +56,48 @@ bool s3_flash_erase(unsigned offset)
     return result == 0;
 }
 
+#include "update/official.h"
+
+/* The signed list of official packages, between the start choice and the
+ * settings. No partition of the release covers these sectors. */
+static bool official_range(uint32_t at, const void *bytes, unsigned n)
+{
+    return at >= OFFICIAL_AREA && at < OFFICIAL_AREA + 2 * OFFICIAL_COPY && n <= S3_PAGE &&
+           n <= OFFICIAL_AREA + 2 * OFFICIAL_COPY - at && transfer_allowed(0, bytes, n);
+}
+
+static bool official_read(uint32_t at, void *out, unsigned n)
+{
+    if (!official_range(at, out, n))
+        return false;
+    uint32_t i = disable_i(), d = disable_d();
+    int result = rom_read(at, out, n);
+    restore(i, d);
+    return result == 0;
+}
+
+static bool official_program(uint32_t at, const void *bytes, unsigned n)
+{
+    if (!official_range(at, bytes, n) || n > S3_PAGE - at % S3_PAGE)
+        return false;
+    uint32_t i = disable_i(), d = disable_d();
+    int result = rom_write(at, bytes, n);
+    restore(i, d);
+    return result == 0;
+}
+
+static bool official_erase(uint32_t at)
+{
+    if (at % S3_SECTOR || at < OFFICIAL_AREA || at >= OFFICIAL_AREA + 2 * OFFICIAL_COPY)
+        return false;
+    uint32_t i = disable_i(), d = disable_d();
+    int result = rom_erase_sector(at / S3_SECTOR);
+    restore(i, d);
+    return result == 0;
+}
+
+const official_io_t s3_official_io = {official_read, official_program, official_erase};
+
 #ifdef S3_BOOT_APPS
 #include "card/cache.h"
 #include "update/ota.h"

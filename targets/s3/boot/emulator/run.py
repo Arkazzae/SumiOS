@@ -301,6 +301,23 @@ def card_launch(qemu, directory, apps, flash, source):
         raise RuntimeError("Cached app launch changed flash")
 
 
+def official(qemu, directory):
+    """The list of official packages written to flash, then kept across a restart."""
+    with tempfile.TemporaryDirectory(prefix="sumi-flash-") as work:
+        disk = Path(work) / "official.raw"
+        shutil.copyfile(directory / "official.raw", disk)
+        before = disk.read_bytes()
+        boot(qemu, disk.parent, disk.name, ["S3:primary", "@official-grammar", "@official-signature",
+                                            "@official-sequence", "@official-done"], persist=True)
+        after = disk.read_bytes()
+        if before[:0xb000] != after[:0xb000] or before[0xf000:] != after[0xf000:] or before == after:
+            raise RuntimeError("Official list written outside its two copies")
+        boot(qemu, disk.parent, disk.name, ["S3:primary", "@official-kept", "@official-done"],
+             persist=True)
+        if disk.read_bytes() != after:
+            raise RuntimeError("Reading the official list changed flash")
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("directory", type=Path)
@@ -313,6 +330,7 @@ def main():
     qemu = os.path.abspath(qemu)
     boot(qemu, directory, "update.raw", ["S3:primary", "@update-vector", "@update-public",
                                           "@update-file", "@update-done"])
+    official(qemu, directory)
     boot(qemu, directory, "window.raw",
          ["S3:primary", "@window-mapped-100", "@window-crc", "@window-done"])
     trace = boot(qemu, directory, "fiber.raw", ["S3:primary", "@fiber-start", "@fiber-deep",
