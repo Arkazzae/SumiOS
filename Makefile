@@ -43,7 +43,7 @@ TESTS   += $(BUILD)/test_s3_keys $(BUILD)/test_s3_launcher $(BUILD)/test_s3_load
 TESTS   += $(BUILD)/test_s3_scheduler $(BUILD)/test_s3_store $(BUILD)/test_s3_motion $(BUILD)/test_s3_battery
 TESTS   += $(BUILD)/test_s3_ir $(BUILD)/test_s3_fiber $(BUILD)/test_s3_svc $(BUILD)/test_s3_svc_stack $(BUILD)/test_s3_svc_room
 TESTS   += $(BUILD)/test_s3_svc_store
-TESTS   += $(BUILD)/test_s3_svc_apps
+TESTS   += $(BUILD)/test_s3_svc_apps $(BUILD)/test_s3_svc_mail
 TESTS   += $(BUILD)/test_s3_speaker $(BUILD)/test_s3_voice $(BUILD)/test_s3_calculator $(BUILD)/test_s3_civil
 TESTS   += $(BUILD)/test_s3_format $(BUILD)/test_s3_sd $(BUILD)/test_s3_fat $(BUILD)/test_s3_files
 TESTS   += $(BUILD)/test_s3_cache $(BUILD)/test_s3_card $(BUILD)/test_s3_update
@@ -307,6 +307,26 @@ $(BUILD)/test_s3_svc_apps: targets/s3/tests/test_svc_apps.c $(S3_SVC_APPS) $(S3_
 	done
 	$(CC) $(CFLAGS) $(SAN) $(OPENSSL_FLAGS) -DSVC_TEST_TRUST -Itargets/s3/tls -Itargets/s3/svc/compat -Icomponents/system/src/direct \
 	    -Itargets/s3/tests -o $@ $< $(S3_SVC_APPS) $(S3_DIRECT_OBJECTS) \
+	    targets/s3/tests/tls_chain.c $(S3_TLS) $(OBJECTS) $(LDLIBS) -lssl -lcrypto -lpthread
+
+# Mail and FTP on the same seam, against scripted local servers, with FTP's
+# files on the native FAT (svc/card.c) of a card in RAM.
+S3_SVC_MAIL := $(addprefix targets/s3/svc/,room.c conn.c http.c network.c md5.c trust.c tasks.c glue.c card.c) \
+               targets/s3/fiber.c targets/s3/tests/fiber_host.c targets/s3/tests/svc_posix.c targets/s3/tls/client.c \
+               $(addprefix targets/s3/card/,fat.c names.c volume.c directory.c files.c) targets/s3/tests/ram_card.c
+$(BUILD)/test_s3_svc_mail: targets/s3/tests/test_svc_mail.c $(S3_SVC_MAIL) $(S3_DIRECT) $(S3_TLS_CHAIN) $(S3_TLS) \
+                           $(S3_TLS_HEADERS) components/system/src/direct/direct.h $(wildcard targets/s3/card/*.h) \
+                           $(wildcard targets/s3/svc/*.h targets/s3/svc/compat/*.h targets/s3/svc/compat/*/*.h) \
+                           targets/s3/fiber.h targets/s3/tests/svc_posix.h targets/s3/tests/ram_card.h $(OBJECTS) $(HEADERS)
+	@mkdir -p $(@D)/svc_apps
+	for f in $(S3_DIRECT); do \
+	    heap="-Dcalloc=svc_direct_calloc -Dmalloc=svc_direct_malloc -Dfree=svc_direct_free"; \
+	    case $$f in *mail.c) heap="-Dmalloc=svc_lent_malloc -Dfree=svc_lent_free";; esac; \
+	    $(CC) $(CFLAGS) $(SAN) $$heap -c $$f -o $(@D)/svc_apps/mail-$$(basename $$f .c).o || exit 1; \
+	done
+	$(CC) $(CFLAGS) $(SAN) $(OPENSSL_FLAGS) -DSVC_TEST_TRUST -Itargets/s3/tls -Itargets/s3/svc/compat \
+	    -Icomponents/system/src/direct -Icomponents/portal/src -Itargets/s3/tests -o $@ $< $(S3_SVC_MAIL) \
+	    $(addprefix $(@D)/svc_apps/mail-,direct.o feeds.o api.o ftp.o mail.o) \
 	    targets/s3/tests/tls_chain.c $(S3_TLS) $(OBJECTS) $(LDLIBS) -lssl -lcrypto -lpthread
 
 $(BUILD)/test_s3_scheduler: targets/s3/tests/test_scheduler.c targets/s3/scheduler.c \
