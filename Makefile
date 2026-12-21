@@ -41,7 +41,7 @@ TESTS   += $(BUILD)/test_make $(BUILD)/test_site $(PYTESTS)
 TESTS   += $(BUILD)/test_portal_store_usb
 TESTS   += $(BUILD)/test_s3_keys $(BUILD)/test_s3_launcher $(BUILD)/test_s3_loader
 TESTS   += $(BUILD)/test_s3_scheduler $(BUILD)/test_s3_store $(BUILD)/test_s3_motion $(BUILD)/test_s3_battery
-TESTS   += $(BUILD)/test_s3_ir
+TESTS   += $(BUILD)/test_s3_ir $(BUILD)/test_s3_fiber
 TESTS   += $(BUILD)/test_s3_speaker $(BUILD)/test_s3_voice $(BUILD)/test_s3_calculator $(BUILD)/test_s3_civil
 TESTS   += $(BUILD)/test_s3_format $(BUILD)/test_s3_sd $(BUILD)/test_s3_fat $(BUILD)/test_s3_files
 TESTS   += $(BUILD)/test_s3_cache $(BUILD)/test_s3_card $(BUILD)/test_s3_update
@@ -214,6 +214,12 @@ $(BUILD)/test_s3_format: targets/s3/tests/test_format.c targets/s3/format.c targ
                          targets/s3/decimal.c targets/s3/decimal.h tests/test.h
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) $(SAN) -o $@ $(filter %.c,$^)
+
+# Fibers on the host: one thread per fiber, one turn token.
+$(BUILD)/test_s3_fiber: targets/s3/tests/test_fiber.c targets/s3/fiber.c targets/s3/tests/fiber_host.c \
+                        targets/s3/fiber.h tests/test.h
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) $(SAN) -o $@ $(filter %.c,$^) -lpthread
 
 $(BUILD)/test_s3_scheduler: targets/s3/tests/test_scheduler.c targets/s3/scheduler.c \
                             targets/s3/scheduler.h tests/test.h
