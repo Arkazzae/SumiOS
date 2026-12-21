@@ -20,6 +20,9 @@
 #include <sys/wait.h>
 #include <time.h>
 #include <unistd.h>
+/* glibc's <netinet/in.h> defines the IP_MTU socket option, which this test
+ * does not use and which would replace the stack's IP_MTU in ip.h. */
+#undef IP_MTU
 #include "test.h"
 #include "tls_chain.h"
 #include "svc_posix.h"
