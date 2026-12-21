@@ -2,11 +2,15 @@
 
 This note maps how Espressif's PHY code brings up the ESP32-S3 radio.
 It is the starting point for our own initialisation and calibration.
-Nothing here has been measured on a board yet.
+Sections up to [Feasibility](#feasibility) describe Espressif's code.
+[Our receive PHY](#our-receive-phy) describes `targets/s3/radio/phy/`
+and what was measured for it. `[measured]` facts name the run folder of
+the lab run they come from.
 
 Evidence tags: `[header]` open ESP-IDF C or header at v6.1.1, `[static]`
 disassembly, `[external]` public documents, `[hypothesis]` our inference, `[device]`
-measured on a Cardputer ADV with a RAM-loaded image.
+measured on a Cardputer ADV with a RAM-loaded image, `[measured]` the
+same with the run folder named.
 
 Short names used below:
 
@@ -552,6 +556,188 @@ A staged plan follows from this [hypothesis]:
 3. Replace the PLL band search first. It is hardware-assisted (start,
    poll, read), so it is small.
 4. Then RX DC/IQ, then the TX steps, before any transmission.
+
+## Our receive PHY
+
+`targets/s3/radio/phy/` brings the radio up for receiving without
+libphy and without any ROM PHY function. It is in `make test` as
+`test_s3_phy`, against a register model. It is not yet called by the
+firmware.
+
+| File | Content |
+| --- | --- |
+| `analog.c` | regi2c driver: block gates, host choice, bounded busy poll |
+| `measured.c` | measured fixed values, one table per step |
+| `phy.c` | the steps, each its own function |
+
+Size on the S3 (`-Os`): `phy.o` 2710 bytes of code, `analog.o` 584,
+`measured.o` 1506 bytes of tables. No BSS: all state is in the caller's
+`phy_t`.
+
+### Order of steps
+
+1. Power on: Wi-Fi power domain, modem clocks, modem reset pulse.
+2. BBPLL: power, temperature-sensor and analog-master fields, then wait
+   for `BBPLL_CAL_DONE` (`0x6000E040` bit 24).
+3. Static analog state: bias, BBPLL, RF top, RF PLL, RX front end
+   (`blk 0x64`, read back after writing).
+4. RF PLL on the start channel: divider, the PLL's own band search,
+   then a walk over the lock-detector flags to the middle of the lock
+   window.
+5. Static digital state: FE, AGC, 11b and NRX receivers, BT words the
+   receive path shares, hop memory.
+6. Receive calibration from `phy_rx_cal_t`: gain memory, IQ word,
+   RF-top trims, FE `0x014`–`0x030`. Without it `phy_start` returns
+   `PHY_NOT_CALIBRATED`.
+7. Temperature reading.
+8. Tune: RF PLL again, then the per-channel words.
+9. `WIFI_BB_CFG` bits 1 and 28.
+
+Every poll has a bound. A timeout returns `PHY_TIMEOUT`.
+
+Which steps may emit RF: none.
+
+- No step writes the pbus command port (FE `0x60006104`), which forces
+  RF power lines including the TX ones. The host test fails on any
+  write to it.
+- No step enables loopback or a test tone.
+- The regi2c writes are static values for bias, BBPLL, RF PLL, RF top,
+  RX front end and `blk 0x6B`, plus the RF PLL search. The PA cap
+  registers (`blk 0x6B` regs 1 and 2), which libphy finds with a TX
+  tone, are not written.
+
+libphy, by contrast, runs TX DC, TX IQ, PA cap, power detector and
+power control with `pbus_xpd_tx_on` in its init. Its RX IQ step also
+enables loopback.
+
+### regi2c details [static]
+
+- Gate bit cleared in `ANA_CONFIG_REG` (`0x6000E044`) to open a block:
+  `0x61` 22, `0x62` 11, `0x63` 9, `0x64` 8, `0x65` 16, `0x66` 17,
+  `0x67` 10, `0x68` 15, `0x69` 18, `0x6A` 13, `0x6B` 12, `0x6D` 14.
+- Before each command `ANA_CONFIG2_REG` (`0x6000E048`) gets
+  `(x & 0xfffe000f) | 0x1fe00`.
+- Bit 26 of the command word is set on every command.
+
+### Classification [measured]
+
+Runs: start value of `I2C_ANA+0x0c0` 0:
+`20261221-014525-full`, `20261221-020506-nohooks`; start value
+`00315ddd`: `20261221-014538-nohooks`, `20261221-020508-nohooks`,
+`20261221-020510-full`. Checked against the six 13-channel runs
+`20261221-154117-sweep13` to `20261221-154209-sweep13` and the two
+step-snapshot runs `20261221-154324-snap`, `20261221-154328-snap`.
+
+| Class | Count | Meaning |
+| --- | --- | --- |
+| fixed | 147 | same at the end of init in all runs; written by an open-loop step |
+| status | 43 | readouts, counters, PLL search flags; never written by us |
+| unsettled | 24 | same in all runs, but written by a search, or not known to be written |
+| varying | 24 | differs between runs |
+
+The RX gain memory (190 indices) is unsettled: only two runs log it.
+
+Corrections to the five-run picture:
+
+- The start value of `I2C_ANA+0x0c0` is not a two-way switch. It is
+  whatever the previous run left. The B runs started at 0, `00fb87e7`,
+  `00fd87e7` and `00fe87e7`, and all fixed values but one held.
+- The one that broke: `BB+0x004` bit 31 is set at the end of init in
+  some runs. It is left over from the previous run. Now varying.
+- The RF-top trims (`blk 0x67` 0x14–0x17, 0x1c–0x1f) do not follow the
+  hooks. Five of six hooked B1 runs ended on 17/12/21, one on 16/11/20.
+- FE `0x014`–`0x020` and `0x07c` do not follow the start value either.
+- Eight analog registers in blocks `0x62` and `0x63` are written inside
+  `phy_i2c_init1`, not through the table, so the call logs miss them.
+  The step snapshots show the reset value before and the end value
+  after. Two of them (`0x62` 7 and 0x0c) are PLL search flags.
+
+### Measured facts [measured]
+
+- `0x62` regs 3, 4, 8 end at `7f 3f 00` (reset `71 2c 80`); regs 9 and
+  0x0a end at `02 f0`; `0x63` reg 1 at `f3` (reset `a3`). All are
+  written by `phy_i2c_init1` (`20261221-154324-snap`).
+- FE `0x014`–`0x020` are written between `phy_i2c_init1` and the end of
+  `agc_reg_init`; the TX rate power offsets are written in that window
+  (`write_txrate_power_offset`). FE `0x024`–`0x030` are written after
+  `phy_reg_init` (`20261221-154324-snap`). Hooked runs leave other
+  values there than unhooked runs.
+- `0x6003509C` is `0c800000` after init in all eight B runs. libphy
+  sets it in `set_chan_freq_hw_init`, the hardware frequency-setting
+  setup [static]. With it set, our code received nothing
+  (`20261221-160038-b3-m2a`). Our tuning is in software, so it stays 0.
+- NRX spur word `0x6001CC48` per channel, 1 to 13: `17043ed5 17043c95
+  17043a58 1704381d 170435e5 170433ae 1704317b 17042f49 17042d1a
+  17042aed 170428c2 1704269a 17042473`. The hop byte (`0x6000E14C`
+  byte 3, `0x6000E168` byte 1) is `17` on channel 1 and `ff` on the
+  others. Same in all six sweep13 runs.
+- Hop memory per channel, f in MHz: `0x6000E0C4` bits 7:0 =
+  2(f − 2400); `0x6000E150` bits 28:20 = f − 2144; `0x6000E168`
+  bits 31:24 = f − 2400; `0x6000E170` bits 23:16 = 2(f − 2400). All 13
+  channels (`20261221-154117-sweep13`).
+- RF PLL divider into `blk 0x63` regs 3–5: n = f·2^16/30 − 32·2^16;
+  matches all 13 channels.
+- `blk 0x64` reads all zero before the PHY runs, so the PHY writes it.
+  `blk 0x69` and `blk 0x6A` reg 4 read the same before and after, so
+  they are not written by init (`20261221-153522-a1-pre1`).
+- The hop memory at `0x6000E150`–`0x6000E170` holds a different value
+  at every start (`pre` stage of every m2-rx run). libphy ends init
+  with the whole words set; our tables set only some fields.
+- FE `0x60006114` bit 23 resets the AGC, BB and FE `0x118`–`0x120`
+  words and reads back as 0. Set at the end of `phy_start`, it undid
+  everything written before (`20261221-160224-b3-m2b`).
+- Reading AGC or FE `0x114` words between PHY writes can stall the bus.
+  A traced image hung inside `phy_start` twice
+  (`20261221-161526-trace1`, `20261221-161820-trace2`).
+
+### Device results
+
+The comparison image runs our PHY and our MAC from RAM with a receive
+calibration captured from Espressif's code on the same board (lab
+only, not in the repository). It does not link libphy. Its check
+refuses the libphy image.
+
+Receiving runs, channel 6, 5 s dwell, three networks:
+
+| Run | Delivery | RSSI median | Noise floor |
+| --- | --- | --- | --- |
+| reference `20261221-155753-b3-ref1` | 1.00 | −72 | −99 |
+| reference `20261221-161044-b3-ref2` | 1.00 | −65 | −99 |
+| reference `20261221-162124-b3-ref3` | 1.00 | −70 | −99 |
+| ours `20261221-153605-a2-smoke` | 0.98–1.00 | −66 | −99 |
+| ours `20261221-160635-bis1-62-030408` | 1.00 | −65 | −99 |
+| ours `20261221-160926-bis4-all-pllfirst` | 1.00 | −65 to −64 | −99 |
+
+When it receives, it hears the same networks with the same delivery
+and noise floor. Its RSSI is within the spread of the reference runs
+of the same hour.
+
+It does not receive reliably: 7 of 10 runs with data heard nothing on
+any channel. In those runs the AGC and BB words read back at reset
+values right after `phy_start`. The bisect of the new analog values
+did not settle it. The image that received in
+`20261221-160926-bis4-all-pllfirst` received nothing in
+`20261221-161323-b3-m2-2` with one change only (FE `0x014`–`0x020`
+written).
+
+One pattern holds in all ten: before the PHY ran, `0x6000E154`
+bits 31:26 were `ac` in all seven silent runs and `10` or `90` in the
+three receiving runs [hypothesis: the random start of the hop memory
+decides it]. M2 is not passed.
+
+### Steps still open
+
+- Write the hop memory `0x6000E0C0`–`0x6000E170` as whole words before
+  the RF PLL runs, then repeat the comparison.
+- RC filter, digital LDO and bias trim searches. Their results are in
+  the tables as measured values (`blk 0x6A` reg 4 and the
+  `blk 0x64` values are unsettled).
+- RX DC, RX IQ, RX gain table, RF-top trims and FE `0x014`–`0x030`:
+  taken from `phy_rx_cal_t`, captured in the lab. A product build passes
+  NULL until our own closed loops exist.
+- Noise floor and CCA loop.
+- Temperature: read once at start. The conversion uses the header
+  formula and has not been checked against a thermometer.
 
 ## Open questions
 

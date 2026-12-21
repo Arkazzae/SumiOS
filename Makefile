@@ -55,6 +55,7 @@ TESTS   += $(BUILD)/test_s3_tls_server
 TESTS   += $(BUILD)/test_s3_wifi_crypto
 TESTS   += $(BUILD)/test_s3_wifi_frames
 TESTS   += $(BUILD)/test_s3_wifi_station $(BUILD)/test_s3_wifi_mac
+TESTS   += $(BUILD)/test_s3_phy
 TESTS   += $(patsubst targets/s3/tests/test_ip_%.c,$(BUILD)/test_s3_ip_%,$(wildcard targets/s3/tests/test_ip_*.c))
 TESTS   += $(BUILD)/test_s3_ble_crypto
 TESTS   += $(BUILD)/test_s3_ble_host
@@ -518,6 +519,12 @@ $(BUILD)/test_s3_wifi_frames: targets/s3/tests/test_wifi_frames.c targets/s3/wif
 
 $(BUILD)/test_s3_wifi_mac: targets/s3/tests/test_wifi_mac.c targets/s3/wifi/mac.c \
                            targets/s3/wifi/mac.h targets/s3/wifi/driver.h tests/test.h
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) $(SAN) -o $@ $(filter %.c,$^)
+
+# Native receive PHY: host tests against a register model.
+S3_PHY := $(wildcard targets/s3/radio/phy/*.c)
+$(BUILD)/test_s3_phy: targets/s3/tests/test_phy.c $(S3_PHY) $(wildcard targets/s3/radio/phy/*.h) tests/test.h
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) $(SAN) -o $@ $(filter %.c,$^)
 
