@@ -737,7 +737,7 @@ When it receives, it hears the same networks with the same delivery
 and noise floor. Its RSSI is within the spread of the reference runs
 of the same hour.
 
-It does not receive reliably: 7 of 10 runs with data heard nothing on
+Before the hop reset it did not receive reliably: 7 of 10 runs heard nothing on
 any channel. In those runs the AGC and BB words read back at reset
 values right after `phy_start`. The bisect of the new analog values
 did not settle it. The image that received in
@@ -788,6 +788,31 @@ One image tuned 1 → 6 → 11 → 6 → 1 in a single run
 held then: four BSSIDs on channel 1 at delivery 0.98–1.00 and −73 to
 −75 dBm in both channel 1 dwells, one network on channel 11 at −97,
 and nothing on channel 6.
+
+### B3: product image against the reference, same hour
+
+Product `phy/` with the hop reset and the hop start, no lab wrapper,
+interleaved with three reference runs (`20261221-191152-b3n-ref1` to
+`20261221-191959-b3n-ref3`, ours `20261221-191430-b3n-m2a`,
+`-191514-b3n-m2b`, `-191834-b3n-m2c`, `-191916-b3n-m2d`). Comparison
+channel 1: the Mac scan before the runs had the strong networks there
+(about −47 dBm) and only one network near −89 on channel 6.
+
+| Channel 1, 4 BSSIDs | Delivery | RSSI medians | Noise floor |
+| --- | --- | --- | --- |
+| reference, 3 runs | 0.98–1.00 | −73 to −82 | −99 |
+| ours, 4 runs | 0.96–1.00 | −75 to −80 | −99 |
+
+- All four runs heard the same four BSSIDs as the reference.
+- Per network, our medians sit inside the reference spread, except
+  two BSSIDs of one AP in two runs: −78 and −77 against a reference
+  span of −73 to −76. The other AP moved 7 dB between reference runs
+  in the same 8 minutes.
+- All four runs started with `0x6000E154` bits 27/29 set (`ac`, `3c`)
+  and received, so the hop reset held in four more silent starts.
+- At the edge of sensitivity we hear less: one channel 11 network at
+  −96 to −99 gave 0.80, 0.04 and 0 in the reference runs, and 0.10,
+  0.08, 0 and 0 in ours.
 
 ### Steps still open
 
