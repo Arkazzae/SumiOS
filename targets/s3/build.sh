@@ -31,7 +31,8 @@ mkdir -p "$out/svc"
 for src in fiber.c fiber_s3.S svc/*.c ../../components/system/src/weather.c \
            ../../components/system/src/forecast.c ../../components/system/src/city_api.c; do
     "$cc" $common $freestanding -I. -Isvc/compat -I../../components/system/src/direct \
-        -I../../components/radio/include -I../../components/update/include -fstack-usage \
+        -I../../components/radio/include -I../../components/update/include -I../../components/player/include \
+        -I../../components/audio/include -I../../sdk -DS3_BOOT_APPS -fstack-usage \
         -c "$src" -o "$out/svc/${src##*/}.o"
 done
 "$python" -B tests/test_image.py

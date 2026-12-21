@@ -1,0 +1,917 @@
+/* The stream player on host fibers: svc/play.c with the release's
+ * player/ parsers feeding the native player (playback.c), its decoder
+ * and its output, against a local server that streams the repository's
+ * own test MP3s (tests/data/mp3, made from the test sound described in
+ * tests/test_mp3.c), plain and over TLS with a CA made for each run.
+ *
+ * The server paces audio by the client's virtual clock, which it reads
+ * from shared memory, and the output takes one block of 256 samples per
+ * 256/44,100 s of that clock, as the speaker would. So underruns,
+ * stalls and retries run on virtual time, faster than real time, and
+ * still mean what they would on the device. Nothing leaves 127.0.0.1. */
+#include <netinet/in.h>
+#include <openssl/rand.h>
+#include <openssl/ssl.h>
+#include <poll.h>
+#include <signal.h>
+#include <stdarg.h>
+#include <string.h>
+#include <sys/mman.h>
+#include <sys/socket.h>
+#include <sys/wait.h>
+#include <time.h>
+#include <unistd.h>
+#include "test.h"
+#include "tls_chain.h"
+#include "svc_posix.h"
+#include "../app.h"
+#include "../card/files.h"
+#include "../fiber.h"
+#include "../i2s.h"
+#include "../playback.h"
+#include "../svc/play.h"
+#include "../svc/room.h"
+#include "../svc/svc.h"
+#include "../svc/tasks.h"
+#include "audio/mp3.h"
+#include "player/resample.h"
+#include "player/ring.h"
+#include "direct.h"
+#include "radio/radio.h"
+#include "system/play.h"
+
+enum {
+    DAY = 86400,
+    SCALE = 4,             /* virtual ms per real ms */
+    RADIO_PAGE = 60288,    /* lent above Radio's own 5,248 bytes */
+    NAMI_PAGE = 25184,     /* lent above Nami, as svc/README.md measures it */
+    BLOCK_US = S3_FRAMES * 1000000 / PLAYER_RATE,
+    MP3_MAX = 32768,
+    LOG = 4096,
+};
+
+#define REQUIRE(cond)                                                \
+    do {                                                             \
+        if (!(cond)) {                                               \
+            printf("%s:%d: required %s\n", __FILE__, __LINE__, #cond); \
+            exit(EXIT_FAILURE);                                      \
+        }                                                            \
+    } while (0)
+
+/* ---- Server ------------------------------------------------------------ */
+
+typedef struct {
+    volatile uint32_t virtual_ms;
+    volatile int connections, rate, burst, metaint, drop_after, piece, garbage;
+    volatile size_t log_size;
+    char log[LOG];
+    char request[1024];
+    size_t mp3_size;
+    uint8_t mp3[MP3_MAX];
+} shared_t;
+
+static shared_t *shared;
+static pid_t server_pid;
+static uint16_t tls_port, plain_port;
+
+typedef struct {
+    SSL *ssl;
+    int fd;
+} peer_t;
+
+static bool peer_write(peer_t *p, const void *b, size_t n)
+{
+    const char *s = b;
+    while (n) {
+        int w = p->ssl ? SSL_write(p->ssl, s, (int)n) : (int)send(p->fd, s, n, 0);
+        if (w <= 0)
+            return false;
+        s += w;
+        n -= (size_t)w;
+    }
+    return true;
+}
+
+static bool read_head(peer_t *p, char *r, size_t size)
+{
+    size_t n = 0;
+    while (n + 1 < size) {
+        int got = p->ssl ? SSL_read(p->ssl, r + n, 1) : (int)recv(p->fd, r + n, 1, 0);
+        if (got <= 0)
+            return false;
+        n += (size_t)got;
+        r[n] = 0;
+        if (n >= 4 && !memcmp(r + n - 4, "\r\n\r\n", 4))
+            return true;
+    }
+    return false;
+}
+
+static void note(const char *line)
+{
+    size_t n = strlen(line);
+    if (shared->log_size + n + 2 < LOG) {
+        memcpy(shared->log + shared->log_size, line, n);
+        shared->log[shared->log_size + n] = '\n';
+        shared->log_size += n + 1;
+        shared->log[shared->log_size] = 0;
+    }
+}
+
+/* Audio, paced by the client's clock: `burst` bytes at once, then
+ * `rate` bytes per virtual second. With a metaint, a block of names
+ * follows every metaint bytes: an empty block every other time, else a
+ * title that counts the blocks. Chunked framing wraps all of it. */
+typedef struct {
+    peer_t *peer;
+    bool chunked;
+    size_t at, sent, since, limit;
+    unsigned blocks;
+    uint32_t start;
+} pace_t;
+
+static bool emit(pace_t *s, const void *b, size_t n)
+{
+    if (!s->chunked)
+        return peer_write(s->peer, b, n);
+    char size[16];
+    snprintf(size, sizeof size, "%zx\r\n", n);
+    return peer_write(s->peer, size, strlen(size)) && peer_write(s->peer, b, n) &&
+           peer_write(s->peer, "\r\n", 2);
+}
+
+static bool names(pace_t *s)
+{
+    char block[1 + 16 * 8] = {0};
+    size_t n = 1;
+    if (s->blocks++ % 2) {
+        int len = snprintf(block + 1, sizeof block - 1, "StreamTitle='Quiet Band - Song %u';StreamUrl='';",
+                           s->blocks / 2);
+        block[0] = (char)((len + 15) / 16);
+        n = 1 + 16 * (size_t)block[0];
+    }
+    return emit(s, block, n);
+}
+
+static void stream_audio(peer_t *p, bool chunked, size_t limit)
+{
+    pace_t s = {.peer = p, .chunked = chunked, .limit = limit, .start = shared->virtual_ms};
+    uint8_t garbage[777];
+    for (size_t i = 0; i < sizeof garbage; ++i)
+        garbage[i] = (uint8_t)("<html>not a stream</html>"[i % 25]);
+    for (;;) {
+        size_t allowed = (size_t)shared->burst +
+                         (size_t)((uint64_t)shared->rate * (shared->virtual_ms - s.start) / 1000);
+        if (shared->rate && s.sent >= allowed) {
+            usleep(200);
+            continue;
+        }
+        size_t n = (size_t)shared->piece;
+        if (shared->rate && allowed - s.sent < n)
+            n = allowed - s.sent;
+        if (limit && limit - s.sent < n)
+            n = limit - s.sent;
+        if (shared->metaint && shared->metaint - s.since < n)
+            n = shared->metaint - s.since;
+        const uint8_t *from = shared->garbage ? garbage : shared->mp3 + s.at;
+        if (!shared->garbage && shared->mp3_size - s.at < n)
+            n = shared->mp3_size - s.at;
+        if (n && !emit(&s, from, n))
+            return;
+        s.sent += n;
+        s.since += n;
+        s.at = shared->garbage ? 0 : (s.at + n) % shared->mp3_size;
+        if (limit && s.sent >= limit)
+            break;
+        if (shared->metaint && s.since == (size_t)shared->metaint) {
+            s.since = 0;
+            if (!names(&s))
+                return;
+        }
+    }
+    if (chunked)
+        peer_write(p, "0\r\n\r\n", 5);
+}
+
+static void respond(peer_t *p, int connection)
+{
+    char *r = shared->request;
+    if (!read_head(p, r, sizeof shared->request))
+        return;
+    char line[256];
+    size_t n = strcspn(r, "\r");
+    snprintf(line, sizeof line, "%.*s%s", (int)n, r, strstr(r, "\r\nIcy-MetaData: 1\r\n") ? " +icy" : "");
+    note(line);
+    char head[256];
+    if (strstr(line, " /icy ") || strstr(line, " /drop ")) {
+        snprintf(head, sizeof head, "ICY 200 OK\r\nicy-name: Test Radio\r\nicy-metaint: %d\r\n"
+                 "Content-Type: audio/mpeg\r\n\r\n", shared->metaint);
+        if (peer_write(p, head, strlen(head)))
+            stream_audio(p, false, strstr(line, " /drop ") && connection == 1 ? (size_t)shared->drop_after : 0);
+    } else if (strstr(line, " /plain ") || strstr(line, " /garbage ")) {
+        const char *h = "HTTP/1.0 200 OK\r\nContent-Type: audio/mpeg\r\n\r\n";
+        if (peer_write(p, h, strlen(h)))
+            stream_audio(p, false, shared->garbage ? 60000 : 0);
+    } else if (strstr(line, " /chunked ")) {
+        snprintf(head, sizeof head, "HTTP/1.1 200 OK\r\nContent-Type: audio/mpeg\r\n"
+                 "Transfer-Encoding: chunked\r\nicy-metaint: %d\r\n\r\n", shared->metaint);
+        if (peer_write(p, head, strlen(head)))
+            stream_audio(p, true, 0);
+    } else if (strstr(line, " /old ")) {
+        const char *h = "HTTP/1.1 302 Found\r\nLocation: /list.m3u\r\nContent-Length: 0\r\n\r\n";
+        peer_write(p, h, strlen(h));
+    } else if (strstr(line, " /list.m3u ")) {
+        const char *body = "#EXTM3U\r\n#EXTINF:-1,Test Radio\r\nhttp://radio.example.test/icy\r\n";
+        snprintf(head, sizeof head, "HTTP/1.1 200 OK\r\nContent-Type: audio/x-mpegurl\r\n"
+                 "Content-Length: %zu\r\n\r\n%s", strlen(body), body);
+        peer_write(p, head, strlen(head));
+    } else if (strstr(line, " /rest/stream.view?")) {
+        /* A Subsonic track: one copy of the file, with its length. */
+        snprintf(head, sizeof head, "HTTP/1.1 200 OK\r\nContent-Type: audio/mpeg\r\n"
+                 "Content-Length: %zu\r\n\r\n", shared->mp3_size);
+        if (peer_write(p, head, strlen(head)))
+            peer_write(p, shared->mp3, shared->mp3_size);
+    } else {
+        const char *h = "HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\n\r\n";
+        peer_write(p, h, strlen(h));
+    }
+}
+
+static void handle(SSL_CTX *ctx, int fd, bool tls, int connection)
+{
+    peer_t p = {NULL, fd};
+    if (tls) {
+        p.ssl = SSL_new(ctx);
+        SSL_set_fd(p.ssl, fd);
+        if (SSL_accept(p.ssl) != 1) {
+            SSL_free(p.ssl);
+            return;
+        }
+    }
+    respond(&p, connection);
+    if (p.ssl) {
+        SSL_shutdown(p.ssl);
+        SSL_free(p.ssl);
+    } else {
+        shutdown(fd, SHUT_WR);
+    }
+}
+
+/* One child per connection, so a stream never holds up the next. */
+static void serve(int tls, int plain, SSL_CTX *ctx)
+{
+    signal(SIGPIPE, SIG_IGN);
+    signal(SIGCHLD, SIG_IGN);
+    for (;;) {
+        struct pollfd ready[2] = {{tls, POLLIN, 0}, {plain, POLLIN, 0}};
+        if (poll(ready, 2, -1) <= 0)
+            continue;
+        for (int i = 0; i < 2; ++i) {
+            if (!(ready[i].revents & POLLIN))
+                continue;
+            int fd = accept(ready[i].fd, NULL, NULL);
+            if (fd < 0)
+                continue;
+            int connection = __atomic_add_fetch(&shared->connections, 1, __ATOMIC_SEQ_CST);
+            if (!fork()) {
+                handle(ctx, fd, i == 0, connection);
+                close(fd);
+                _exit(0);
+            }
+            close(fd);
+        }
+    }
+}
+
+static int listener(uint16_t *port)
+{
+    int fd = socket(AF_INET, SOCK_STREAM, 0);
+    struct sockaddr_in a = {.sin_family = AF_INET};
+    a.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    socklen_t size = sizeof a;
+    REQUIRE(fd >= 0 && !bind(fd, (struct sockaddr *)&a, sizeof a) && !listen(fd, 8));
+    REQUIRE(!getsockname(fd, (struct sockaddr *)&a, &size));
+    *port = ntohs(a.sin_port);
+    return fd;
+}
+
+static void start_server(const char *cert, const char *key)
+{
+    SSL_CTX *ctx = SSL_CTX_new(TLS_server_method());
+    REQUIRE(ctx);
+    SSL_CTX_set_min_proto_version(ctx, TLS1_3_VERSION);
+    REQUIRE(SSL_CTX_set_ciphersuites(ctx, "TLS_CHACHA20_POLY1305_SHA256"));
+    REQUIRE(SSL_CTX_set1_groups_list(ctx, "X25519"));
+    REQUIRE(SSL_CTX_use_certificate_chain_file(ctx, cert) == 1);
+    REQUIRE(SSL_CTX_use_PrivateKey_file(ctx, key, SSL_FILETYPE_PEM) == 1);
+    int tls = listener(&tls_port), plain = listener(&plain_port);
+    fflush(stdout);
+    server_pid = fork();
+    REQUIRE(server_pid >= 0);
+    if (!server_pid) {
+        serve(tls, plain, ctx);
+        _exit(0);
+    }
+    close(tls);
+    close(plain);
+    SSL_CTX_free(ctx);
+}
+
+static void load(const char *name)
+{
+    char path[128];
+    snprintf(path, sizeof path, "tests/data/mp3/%s.mp3", name);
+    FILE *f = fopen(path, "rb");
+    REQUIRE(f);
+    shared->mp3_size = fread(shared->mp3, 1, sizeof shared->mp3, f);
+    REQUIRE(shared->mp3_size > 0 && feof(f));
+    fclose(f);
+}
+
+/* A server for the next case. */
+static void fresh(const char *mp3, int rate, int burst, int metaint, int piece)
+{
+    load(mp3);
+    shared->connections = 0;
+    shared->log_size = 0;
+    shared->log[0] = 0;
+    shared->rate = rate;
+    shared->burst = burst;
+    shared->metaint = metaint;
+    shared->piece = piece;
+    shared->drop_after = 0;
+    shared->garbage = 0;
+}
+
+/* ---- Platform hooks ------------------------------------------------------ */
+
+void svc_random(void *out, size_t size)
+{
+    REQUIRE(RAND_bytes(out, (int)size) == 1);
+}
+
+int64_t svc_utc(void)
+{
+    return time(NULL);
+}
+
+static unsigned held;
+static uint8_t radio_state = RADIO_ONLINE;
+static uint32_t radio_version = 1;
+
+void wifi_hold(void)
+{
+    ++held;
+}
+
+void wifi_release(void)
+{
+    --held;
+}
+
+bool wifi_facts(wifi_facts_t *f)
+{
+    if (f->version == radio_version)
+        return false;
+    f->version = radio_version;
+    f->state = radio_state;
+    return true;
+}
+
+/* The player's card and app: no files here, and the open app's id. */
+static const char *app = "radio";
+const char *s3_app_id(void)
+{
+    return app;
+}
+bool s3_stream_open(const char *path, uint32_t *size)
+{
+    (void)path;
+    (void)size;
+    return false;
+}
+void s3_stream_close(void) {}
+bool s3_stream_read(uint32_t position, void *data, size_t count)
+{
+    (void)position;
+    (void)data;
+    (void)count;
+    return false;
+}
+
+/* The /music scan is never asked for here. */
+os_folder_t *os_folder_open(const char *path)
+{
+    (void)path;
+    return NULL;
+}
+bool os_folder_next(os_folder_t *folder, os_entry_t *entry)
+{
+    (void)folder;
+    (void)entry;
+    return false;
+}
+void os_folder_close(os_folder_t *folder)
+{
+    (void)folder;
+}
+os_error_t os_error(void)
+{
+    return OS_OK;
+}
+void s3_files_release(void) {}
+
+/* music_command's output, as direct.c writes it. */
+bool put(direct_t *d, const char *fmt, ...)
+{
+    va_list ap;
+    va_start(ap, fmt);
+    int n = vsnprintf(d->out + d->used, d->limit - d->used + 1, fmt, ap);
+    va_end(ap);
+    if (n < 0 || (size_t)n > d->limit - d->used)
+        return false;
+    d->used += (size_t)n;
+    return true;
+}
+
+void clip(char *to, size_t cap, const char *src, bool multiline)
+{
+    (void)multiline;
+    snprintf(to, cap, "%s", src);
+}
+
+/* ---- The speaker and the clock ------------------------------------------- */
+
+static uint32_t real_ms(void)
+{
+    struct timespec t;
+    clock_gettime(CLOCK_MONOTONIC, &t);
+    return (uint32_t)(t.tv_sec * 1000 + t.tv_nsec / 1000000);
+}
+
+static struct {
+    uint32_t base_real, base_virtual, now;
+    int64_t played_us; /* virtual time the speaker has asked blocks for */
+    uint32_t blocks, samples, hash, underruns, states;
+    uint8_t last;
+} run;
+
+static void clock_start(void)
+{
+    run.base_real = real_ms();
+    run.base_virtual = run.now;
+    run.played_us = (int64_t)run.now * 1000;
+}
+
+static void listen_reset(void)
+{
+    run.blocks = run.samples = run.underruns = run.states = 0;
+    run.hash = 2166136261u;
+    run.last = s3_play->state;
+}
+
+/* One pass of the board's loop: services, the player, then the speaker
+ * for the virtual time that passed. */
+static void pass(void)
+{
+    run.now = run.base_virtual + (real_ms() - run.base_real) * SCALE;
+    shared->virtual_ms = run.now;
+    svc_tasks_step(run.now);
+    s3_play_time((int64_t)run.now * 1000);
+    int16_t block[S3_FRAMES];
+    for (;;) {
+        /* The sound task runs until it has nothing to do before the
+         * speaker takes a block, so a pause of the host's own does not
+         * look like a slow decoder. */
+        for (int i = 0; i < 512 && s3_play_pending() && !s3_play_step(); ++i) {}
+        if (run.played_us + BLOCK_US > (int64_t)run.now * 1000)
+            break;
+        run.played_us += BLOCK_US;
+        if (!s3_play_output(block))
+            continue;
+        ++run.blocks;
+        for (unsigned i = 0; i < S3_FRAMES; ++i)
+            run.hash = (run.hash ^ (uint16_t)block[i]) * 16777619u;
+        run.samples += S3_FRAMES;
+    }
+    if (s3_play->state != run.last) {
+        if (run.last == OS_PLAYING && s3_play->state == OS_STARTING)
+            ++run.underruns;
+        run.last = s3_play->state;
+        ++run.states;
+    }
+    usleep(100);
+}
+
+/* Virtual ms, or until the condition holds. */
+static bool play_for(uint32_t ms, bool (*until)(void))
+{
+    uint32_t end = run.now + ms, real = real_ms();
+    while ((int32_t)(end - run.now) > 0) {
+        pass();
+        if (until && until())
+            return true;
+        REQUIRE(real_ms() - real < 60000);
+    }
+    return !until;
+}
+
+static bool playing(void)
+{
+    return s3_play->state == OS_PLAYING;
+}
+
+static bool broken(void)
+{
+    return s3_play->state == OS_BROKEN;
+}
+
+static bool settled(void)
+{
+    return !svc_play_stats().running && !svc_room_stats().leases;
+}
+
+/* The decoded samples of the stream as the server sends it, decoded in
+ * one piece with the release's rule for streams that start with an Info
+ * frame. The player must give exactly these, whatever its pieces were. */
+static uint32_t reference(uint32_t samples)
+{
+    static uint8_t all[MP3_MAX * 40];
+    static int16_t pcm[MP3_MAX_SAMPLES];
+    static mp3_t m;
+    size_t size = 0;
+    while (size + shared->mp3_size <= sizeof all) {
+        memcpy(all + size, shared->mp3, shared->mp3_size);
+        size += shared->mp3_size;
+    }
+    mp3_init(&m);
+    bool decoded = false;
+    uint32_t done = 0, h = 2166136261u;
+    for (size_t at = 0; done < samples && at < size;) {
+        size_t used;
+        int n = mp3_decode(&m, all + at, size - at, false, pcm, &used);
+        REQUIRE(used);
+        at += used;
+        for (int i = 0; i < n && done < samples; ++i, ++done)
+            h = (h ^ (uint16_t)pcm[i]) * 16777619u;
+        if (n > 0)
+            decoded = true;
+        else if (decoded && m.info.frames)
+            mp3_init(&m);
+    }
+    REQUIRE(done == samples);
+    return h;
+}
+
+static void lend(size_t size)
+{
+    static uint8_t page[65536] __attribute__((aligned(16)));
+    svc_room_lend(page, size);
+}
+
+/* Stop, wait for the fiber to leave, then take the page back. */
+static void finish(void)
+{
+    os_stop();
+    CHECK(play_for(3000, settled));
+    CHECK(svc_room_recall());
+    CHECK_EQ(svc_posix_open_count(), 0);
+    CHECK_EQ(held, 0);
+    CHECK_EQ(svc_room_stats().used, 0);
+}
+
+static bool play_one(const char *address, const char *line)
+{
+    os_track_t t = {.source = address, .title = "Test Radio", .line = line, .colour = 0x2513};
+    listen_reset();
+    return os_play(&t, 1, 0);
+}
+
+/* ---- Cases ------------------------------------------------------------------ */
+
+/* ICY at 128 kbit/s with names every 1,000 bytes, written in pieces of
+ * 777 so that blocks of names split across reads. The output is the
+ * stream's own samples, the title is parsed, and the 32 KiB ring of the
+ * release fits above Radio. */
+static void icy(void)
+{
+    fresh("cbr128", 16000, 48000, 1000, 777);
+    lend(RADIO_PAGE);
+    CHECK(play_one("http://radio.example.test/icy", "Live"));
+    CHECK(play_for(4000, playing));
+    CHECK(play_for(6000, NULL));
+    CHECK_EQ(s3_play->state, OS_PLAYING);
+    CHECK(s3_play->live);
+    CHECK(!strncmp(s3_play->says, "Quiet Band - Song ", 18));
+    os_playing_t view;
+    CHECK(os_playing(&view) && view.live && !strcmp(view.says, s3_play->says) && !view.length);
+    CHECK_EQ(run.underruns, 0);
+    CHECK(run.samples > 5 * PLAYER_RATE);
+    CHECK_EQ(run.hash, reference(run.samples));
+    svc_play_stats_t s = svc_play_stats();
+    CHECK_EQ(s.ring, PLAYER_RING);
+    CHECK(s.block > PLAYER_RING && s.block < PLAYER_RING + 4096);
+    CHECK_EQ(held, 1);
+    CHECK_EQ(svc_room_stats().used, 0); /* a plain stream holds no TLS connection */
+    CHECK(strstr(shared->log, "GET /icy HTTP/1.1 +icy\n"));
+    printf("icy: %u samples checked, ring %u in a lease of %u, title \"%s\"\n", run.samples, s.ring,
+           s.block, s3_play->says);
+    finish();
+}
+
+/* A plain stream without names, close-delimited, and a chunked one with
+ * names inside odd chunks. */
+static void plain_and_chunked(void)
+{
+    fresh("cbr128", 16000, 48000, 0, 1000);
+    lend(RADIO_PAGE);
+    CHECK(play_one("http://radio.example.test/plain", NULL));
+    CHECK(play_for(4000, playing));
+    CHECK(play_for(3000, NULL));
+    CHECK(playing() && !s3_play->says[0] && !run.underruns);
+    CHECK_EQ(run.hash, reference(run.samples));
+    finish();
+
+    fresh("cbr128", 16000, 48000, 333, 500);
+    lend(RADIO_PAGE);
+    CHECK(play_one("http://radio.example.test/chunked", NULL));
+    CHECK(play_for(4000, playing));
+    CHECK(play_for(3000, NULL));
+    CHECK(playing());
+    CHECK(!strncmp(s3_play->says, "Quiet Band - Song ", 18));
+    CHECK_EQ(run.underruns, 0);
+    CHECK_EQ(run.hash, reference(run.samples));
+    finish();
+}
+
+/* A redirect to a relative path that names a list, whose first entry is
+ * the stream. */
+static void moved(void)
+{
+    fresh("cbr128", 16000, 48000, 1000, 777);
+    lend(RADIO_PAGE);
+    CHECK(play_one("http://radio.example.test/old", NULL));
+    CHECK(play_for(5000, playing));
+    CHECK(!strcmp(shared->log, "GET /old HTTP/1.1 +icy\nGET /list.m3u HTTP/1.1 +icy\nGET /icy HTTP/1.1 +icy\n"));
+    CHECK(play_for(2000, NULL) && playing());
+    finish();
+
+    /* 404 is refused at once. */
+    fresh("cbr128", 0, 0, 0, 1000);
+    lend(RADIO_PAGE);
+    CHECK(play_one("http://radio.example.test/missing", NULL));
+    CHECK(play_for(3000, broken));
+    CHECK_EQ(s3_play->why, OS_PLAY_REFUSED);
+    finish();
+}
+
+static bool again(void)
+{
+    return shared->connections == 2 && playing();
+}
+
+/* The server drops the stream after 40,000 bytes. The player plays out
+ * what it has, waits as the release does, connects again and plays. */
+static void drop(void)
+{
+    fresh("cbr128", 16000, 48000, 1000, 777);
+    shared->drop_after = 40000;
+    lend(RADIO_PAGE);
+    CHECK(play_one("http://radio.example.test/drop", NULL));
+    CHECK(play_for(4000, playing));
+    uint32_t start = run.now;
+    CHECK(play_for(12000, again));
+    CHECK_EQ(shared->connections, 2);
+    uint32_t back = run.now - start;
+    CHECK(play_for(2000, NULL) && playing());
+    printf("drop: played out, connected again and playing %u virtual ms after the first start\n", back);
+    finish();
+}
+
+/* A server slower than the stream: the output runs dry, the player
+ * gathers again, says so and goes on. */
+static void slow(void)
+{
+    fresh("cbr128", 13000, 16000, 0, 512);
+    lend(RADIO_PAGE);
+    CHECK(play_one("http://radio.example.test/plain", NULL));
+    CHECK(play_for(6000, playing));
+    CHECK(play_for(15000, NULL));
+    CHECK(run.underruns >= 1);
+    CHECK(s3_play->state == OS_PLAYING || s3_play->state == OS_STARTING);
+    CHECK_EQ(shared->connections, 1);
+    printf("slow: %u underruns at 104 kbit/s for a 128 kbit/s stream, still on one connection\n",
+           run.underruns);
+    finish();
+}
+
+/* Text instead of MP3: not MP3, once 32 KiB of it came without a frame. */
+static void garbage(void)
+{
+    fresh("cbr128", 0, 0, 0, 777);
+    shared->garbage = 1;
+    lend(RADIO_PAGE);
+    CHECK(play_one("http://radio.example.test/garbage", NULL));
+    CHECK(play_for(5000, broken));
+    CHECK_EQ(s3_play->why, OS_PLAY_NOT_MP3);
+    finish();
+}
+
+/* HTTPS through the room's TLS connection, which the stream holds while
+ * it plays. */
+static void secure(void)
+{
+    fresh("cbr128", 16000, 48000, 1000, 777);
+    lend(RADIO_PAGE);
+    CHECK(play_one("https://radio.example.test/icy", NULL));
+    CHECK(play_for(6000, playing));
+    CHECK(play_for(3000, NULL));
+    CHECK(playing() && !run.underruns);
+    CHECK(!strncmp(s3_play->says, "Quiet Band - Song ", 18));
+    CHECK_EQ(run.hash, reference(run.samples));
+    CHECK_EQ(svc_room_stats().used, 1);
+    finish();
+}
+
+/* A stop in the middle, and the page recalled in the middle (the app
+ * closes): the fiber leaves within the recall's steps, the player says
+ * there is no memory, and nothing is left open or lent. */
+static void stop_and_recall(void)
+{
+    fresh("cbr128", 16000, 48000, 1000, 777);
+    lend(RADIO_PAGE);
+    CHECK(play_one("http://radio.example.test/icy", NULL));
+    CHECK(play_for(4000, playing));
+    os_stop();
+    CHECK_EQ(s3_play->state, OS_SILENT);
+    CHECK(play_for(2000, settled));
+    CHECK(svc_room_recall());
+    CHECK_EQ(svc_posix_open_count(), 0);
+
+    fresh("cbr128", 16000, 48000, 1000, 777);
+    lend(RADIO_PAGE);
+    CHECK(play_one("https://radio.example.test/icy", NULL));
+    CHECK(play_for(6000, playing));
+    CHECK(svc_room_recall());
+    CHECK(!svc_room_stats().leases && !svc_room_stats().lent);
+    CHECK(play_for(200, broken));
+    CHECK_EQ(s3_play->why, OS_PLAY_NO_MEMORY);
+    CHECK(!svc_play_stats().running);
+    CHECK_EQ(svc_room_stats().used, 0);
+    CHECK(play_for(200, NULL));
+    CHECK_EQ(svc_posix_open_count(), 0);
+    CHECK_EQ(held, 0);
+    os_stop();
+
+    /* With nothing lent, there is no memory to play from. */
+    CHECK(play_one("http://radio.example.test/icy", NULL));
+    CHECK(play_for(1000, broken));
+    CHECK_EQ(s3_play->why, OS_PLAY_NO_MEMORY);
+    os_stop();
+    CHECK(play_for(500, settled));
+}
+
+/* The smallest ring, 8 KiB, where Nami's page leaves no more: at 128 and
+ * at 320 kbit/s, with the server's start-up burst and then exactly the
+ * stream's rate in pieces, the output never runs dry. The player's own
+ * input (16 KiB for a compact list) holds the rest. */
+static void small_ring(const char *mp3, int rate)
+{
+    fresh(mp3, rate, rate * 2, 0, 1460);
+    lend(NAMI_PAGE - SVC_TASK_STACK); /* Nami's job holds the static stack */
+    listen_reset();
+    os_track_t t = {.source = "http://radio.example.test/plain", .title = "Small"};
+    CHECK(os_play_compact(&t, 1, 0));
+    CHECK(play_for(4000, playing));
+    CHECK(play_for(12000, NULL));
+    svc_play_stats_t s = svc_play_stats();
+    CHECK_EQ(s.ring, 8192);
+    CHECK(playing());
+    CHECK_EQ(run.underruns, 0);
+    CHECK_EQ(run.hash, reference(run.samples));
+    printf("8 KiB ring at %d kbit/s: %u s played, %u underruns, lease %u\n", rate * 8 / 1000,
+           run.samples / PLAYER_RATE, run.underruns, s.block);
+    finish();
+}
+
+/* Nami's paired browser plays a Subsonic album through music_command:
+ * the list belongs to "nami", tracks stream over HTTPS with the compact
+ * ring, one ends and the next starts, and state, pause, resume, next and
+ * stop act on it. Another app's list is not Nami's. */
+static void nami(void)
+{
+    fresh("cbr128", 0, 0, 0, 4096);
+    lend(NAMI_PAGE - SVC_TASK_STACK);
+    app = "home";
+    os_track_t list[2] = {
+        {.source = "https://music.example.test/rest/stream.view?u=a&id=tr-1", .title = "Dawn",
+         .line = "Quiet Band", .colour = 0x2513},
+        {.source = "https://music.example.test/rest/stream.view?u=a&id=tr-2", .title = "Noon",
+         .line = "Quiet Band", .colour = 0x2513},
+    };
+    char out[256];
+    direct_t d = {.app = "nami", .out = out, .limit = sizeof out - 1};
+    listen_reset();
+    CHECK_EQ(music_command("play", list, 2, 0, &d), 0);
+    CHECK(!strcmp(s3_play->owner, "nami") && !strcmp(s3_play->title, "Dawn"));
+    CHECK(play_for(6000, playing));
+    CHECK(svc_play_stats().ring <= PLAYER_RING_SMALL);
+    d.used = 0;
+    CHECK_EQ(music_command("state", NULL, 0, 0, &d), 0);
+    CHECK(!strncmp(out, "2\t0\t", 4) && strstr(out, "\tDawn"));
+    /* A track is half a second. As in the release, an address that ends
+     * counts as a lost stream: the same track is asked for again. */
+    CHECK(play_for(6000, NULL));
+    CHECK_EQ(s3_play->track, 0);
+    CHECK(shared->connections >= 2 && !strstr(shared->log, "id=tr-2 HTTP/1.1"));
+    CHECK_EQ(music_command("next", NULL, 0, 0, &d), 0);
+    CHECK_EQ(s3_play->track, 1);
+    CHECK(play_for(6000, playing));
+    CHECK(strstr(shared->log, "id=tr-2 HTTP/1.1"));
+    CHECK_EQ(music_command("pause", NULL, 0, 0, &d), 0);
+    CHECK_EQ(s3_play->state, OS_PAUSED);
+    CHECK_EQ(music_command("resume", NULL, 0, 0, &d), 0);
+    CHECK(s3_play->state != OS_PAUSED);
+    CHECK_EQ(music_command("prev", NULL, 0, 0, &d), 0);
+    CHECK_EQ(s3_play->track, 0);
+    play_facts_t facts = {0};
+    CHECK(play_facts(&facts) && !play_facts(&facts) && !strcmp(facts.owner, "nami"));
+    CHECK_EQ(music_command("stop", NULL, 0, 0, &d), 0);
+    CHECK_EQ(s3_play->state, OS_SILENT);
+    CHECK(play_for(3000, settled));
+    CHECK(svc_room_recall());
+    /* Radio's list is not Nami's to control. */
+    app = "radio";
+    fresh("cbr128", 16000, 48000, 0, 1000);
+    lend(RADIO_PAGE);
+    CHECK(play_one("http://radio.example.test/plain", NULL));
+    CHECK_EQ(music_command("stop", NULL, 0, 0, &d), OS_CHANGED);
+    d.used = 0;
+    out[0] = 0;
+    CHECK_EQ(music_command("state", NULL, 0, 0, &d), 0);
+    CHECK(!out[0]);
+    finish();
+}
+
+int main(void)
+{
+    signal(SIGPIPE, SIG_IGN);
+    shared = mmap(NULL, sizeof *shared, PROT_READ | PROT_WRITE, MAP_SHARED | MAP_ANON, -1, 0);
+    REQUIRE(shared != MAP_FAILED);
+    int64_t now = time(NULL);
+    chain_spec_t authority = {
+        .name = "SumiOS stream test CA", .basic = "critical,CA:TRUE,pathlen:0",
+        .usage = "critical,digitalSignature,keyCertSign,cRLSign", .purpose = "serverAuth",
+        .from = now - 30 * DAY, .until = now + 365 * DAY, .bits = 2048,
+    };
+    chain_spec_t service = {
+        .name = "radio.example.test", .san = "DNS:radio.example.test,DNS:music.example.test",
+        .basic = "critical,CA:FALSE", .usage = "critical,digitalSignature,keyEncipherment",
+        .purpose = "serverAuth", .from = now - DAY, .until = now + 90 * DAY, .bits = 2048,
+    };
+    chain_cert_t ca, leaf;
+    REQUIRE(chain_make(&ca, &authority, NULL) && chain_make(&leaf, &service, &ca));
+    svc_trust_test_ca(ca.der, ca.size);
+    char dir[] = "/tmp/sumios-play-XXXXXX", cert[64], key[64], issuer[64];
+    REQUIRE(mkdtemp(dir));
+    snprintf(cert, sizeof cert, "%s/leaf.pem", dir);
+    snprintf(key, sizeof key, "%s/leaf.key", dir);
+    snprintf(issuer, sizeof issuer, "%s/ca.pem", dir);
+    REQUIRE(chain_write(&leaf, cert, key) && chain_write(&ca, issuer, NULL));
+    FILE *chain = fopen(cert, "a"), *from = fopen(issuer, "r");
+    REQUIRE(chain && from);
+    for (int c; (c = fgetc(from)) != EOF;)
+        fputc(c, chain);
+    fclose(from);
+    fclose(chain);
+    start_server(cert, key);
+    unlink(cert);
+    unlink(key);
+    unlink(issuer);
+    rmdir(dir);
+    svc_posix_route("radio.example.test", 80, plain_port);
+    svc_posix_route("radio.example.test", 443, tls_port);
+    svc_posix_route("music.example.test", 443, tls_port);
+
+    svc_play_start();
+    clock_start();
+    icy();
+    plain_and_chunked();
+    moved();
+    drop();
+    slow();
+    garbage();
+    secure();
+    stop_and_recall();
+    small_ring("cbr128", 16000);
+    small_ring("s320", 40000);
+    nami();
+
+    kill(server_pid, SIGTERM);
+    waitpid(server_pid, NULL, 0);
+    chain_free(&ca);
+    chain_free(&leaf);
+    if (!test_failures)
+        puts("Stream player on fibers passes");
+    TEST_END();
+}

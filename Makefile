@@ -43,7 +43,7 @@ TESTS   += $(BUILD)/test_s3_keys $(BUILD)/test_s3_launcher $(BUILD)/test_s3_load
 TESTS   += $(BUILD)/test_s3_scheduler $(BUILD)/test_s3_store $(BUILD)/test_s3_motion $(BUILD)/test_s3_battery
 TESTS   += $(BUILD)/test_s3_ir $(BUILD)/test_s3_fiber $(BUILD)/test_s3_svc $(BUILD)/test_s3_svc_stack $(BUILD)/test_s3_svc_room
 TESTS   += $(BUILD)/test_s3_svc_store
-TESTS   += $(BUILD)/test_s3_svc_apps $(BUILD)/test_s3_svc_mail $(BUILD)/test_s3_svc_jobs
+TESTS   += $(BUILD)/test_s3_svc_apps $(BUILD)/test_s3_svc_mail $(BUILD)/test_s3_svc_jobs $(BUILD)/test_s3_svc_play
 TESTS   += $(BUILD)/test_s3_speaker $(BUILD)/test_s3_voice $(BUILD)/test_s3_calculator $(BUILD)/test_s3_civil
 TESTS   += $(BUILD)/test_s3_format $(BUILD)/test_s3_string $(BUILD)/test_s3_sd $(BUILD)/test_s3_fat $(BUILD)/test_s3_files
 TESTS   += $(BUILD)/test_s3_cache $(BUILD)/test_s3_card $(BUILD)/test_s3_update
@@ -333,6 +333,20 @@ $(BUILD)/test_s3_svc_mail: targets/s3/tests/test_svc_mail.c $(S3_SVC_MAIL) $(S3_
 	$(CC) $(CFLAGS) $(SAN) $(OPENSSL_FLAGS) -DSVC_TEST_TRUST -Itargets/s3/tls -Itargets/s3/svc/compat \
 	    -Icomponents/system/src/direct -Icomponents/portal/src -Itargets/s3/tests -o $@ $< $(S3_SVC_MAIL) \
 	    $(addprefix $(@D)/svc_apps/mail-,direct.o feeds.o api.o ftp.o mail.o) \
+	    targets/s3/tests/tls_chain.c $(S3_TLS) $(OBJECTS) $(LDLIBS) -lssl -lcrypto -lpthread
+
+# The stream player (svc/play.c) and music_command (svc/music.c) feeding
+# the native player against a local server that paces the repository's
+# test MP3s by the client's virtual clock.
+S3_SVC_PLAY := $(addprefix targets/s3/svc/,room.c conn.c tasks.c trust.c play.c music.c) targets/s3/playback.c \
+               targets/s3/fiber.c targets/s3/tests/fiber_host.c targets/s3/tests/svc_posix.c targets/s3/tls/client.c
+$(BUILD)/test_s3_svc_play: targets/s3/tests/test_svc_play.c $(S3_SVC_PLAY) $(S3_TLS_CHAIN) $(S3_TLS) \
+                           $(S3_TLS_HEADERS) targets/s3/playback.h components/system/src/direct/direct.h \
+                           $(wildcard targets/s3/svc/*.h targets/s3/svc/compat/*.h targets/s3/svc/compat/*/*.h) \
+                           targets/s3/fiber.h targets/s3/tests/svc_posix.h $(OBJECTS) $(HEADERS)
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) $(SAN) $(OPENSSL_FLAGS) -DSVC_TEST_TRUST -DS3_BOOT_APPS -Itargets/s3 -Itargets/s3/tls \
+	    -Itargets/s3/svc/compat -Icomponents/system/src/direct -Itargets/s3/tests -o $@ $< $(S3_SVC_PLAY) \
 	    targets/s3/tests/tls_chain.c $(S3_TLS) $(OBJECTS) $(LDLIBS) -lssl -lcrypto -lpthread
 
 $(BUILD)/test_s3_scheduler: targets/s3/tests/test_scheduler.c targets/s3/scheduler.c \
