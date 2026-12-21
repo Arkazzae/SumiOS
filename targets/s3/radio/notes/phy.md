@@ -1001,6 +1001,28 @@ Open question: the benefit does not follow the image. Measured on receiver
 noise at three stages, the image was already at −41 to −49 dB with zero in
 the fields and at −38 to −41 dB with the captured ones.
 
+`20261222-002326-sign-1` tried fixed values in the entries, gain and phase
+in field steps, in the same balanced form [measured]. Network B was at
+−79 dBm on average and moved by almost 10 dB during the run:
+
+| Gain, phase | Delivery of B | Loss it takes away |
+| --- | --- | --- |
+| 0, 0 | 0.958 | |
+| −1, −1 | 0.983 | 0.025 ± 0.011 |
+| +1, +1 | 0.960 | 0.002 ± 0.012 |
+| −1, 0 | 0.952 | −0.007 ± 0.011 |
+| 0, −1 | 0.958 | 0.000 ± 0.016 |
+
+- A field that is merely not zero is not enough.
+- Neither field alone is shown to help. −1 for the gain alone is worse than
+  −1 for both, by 0.032 ± 0.008. For the phase alone and for +1, +1 the run
+  does not separate them from −1, −1.
+- Why −1, −1 helps stays open.
+
+The entries stay zero. The loss is 2 to 5 % of the beacons near −79 dBm,
+and retries cover that for data. A pass that estimates the values took
+2.8 s.
+
 ### Steps still open
 
 - RC filter, digital LDO and bias trim searches. Their results are in
@@ -1009,9 +1031,8 @@ the fields and at −38 to −41 dB with the captured ones.
 - The gain ladder and the rule from RC code to filter trims are inputs
   of `phy_rx_cal_t`. The repository holds neither. A product build
   passes NULL until that is decided.
-- RX IQ correction: zero for now, which costs beacons near −80 dBm, see
-  above. Open: why small values in the fields help although the image is
-  small without them.
+- RX IQ correction: stays zero, see above. Open: why −1, −1 in the fields
+  helps although the image is small without it.
 - Noise floor and CCA loop.
 - Temperature: read once at start. The conversion uses the header
   formula and has not been checked against a thermometer.
