@@ -319,6 +319,7 @@ static int attempt(svc_http_t *h)
     c->limited = r->limited;
     c->deadline = r->deadline;
     c->stop = r->stop;
+    c->identity = r->identity;
     h->complete = h->until_close = false;
     h->chunk_state = 0;
     h->left = 0;
@@ -364,7 +365,9 @@ int svc_http_redirect(svc_http_t *h)
 {
     svc_conn_t *c = h->conn;
     int s = h->status;
-    if (!c || (s != 301 && s != 302 && s != 303 && s != 307 && s != 308) || !c->location[0])
+    /* A client certificate is never presented to another host. */
+    if (!c || (s != 301 && s != 302 && s != 303 && s != 307 && s != 308) || !c->location[0] ||
+        h->request.identity)
         return SVC_REFUSED;
     bool tls = prefix(c->url, "https://");
     const char *scheme = tls ? "https:" : "http:";

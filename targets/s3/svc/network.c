@@ -41,16 +41,54 @@ bool subsonic_token(const char *password, char salt[25], char token[33])
     return true;
 }
 
+/* Docker's CA, client certificate and key, as the app stores them in
+ * PEM, decoded in place to DER. One Docker request at a time. */
+static struct {
+    bool used;
+    uint8_t pem[3][3072];
+} docker;
+
+static int docker_identity(const direct_t *d, svc_identity_t *id)
+{
+    static const char *const kinds[3] = {"ca", "crt", "key"};
+    int der[3];
+    for (unsigned i = 0; i < 3; ++i) {
+        char file[24];
+        snprintf(file, sizeof file, "dock%d.%s", d->index + 1, kinds[i]);
+        int n = profile_load(file, (char *)docker.pem[i], sizeof docker.pem[i]);
+        if (n < 0)
+            return OS_UNCONFIGURED;
+        /* An encrypted key, or PEM that does not decode, fails like a refused handshake. */
+        size_t size = (size_t)n < sizeof docker.pem[i] ? (size_t)n : sizeof docker.pem[i];
+        der[i] = tls_pem(docker.pem[i], size, i < 2 ? "CERTIFICATE" : NULL);
+        if (der[i] <= 0)
+            return OS_FAILED_REQUEST;
+    }
+    *id = (svc_identity_t){.ca = docker.pem[0], .ca_size = (size_t)der[0],
+                           .cert = docker.pem[1], .cert_size = (size_t)der[1],
+                           .key = docker.pem[2], .key_size = (size_t)der[2]};
+    return 0;
+}
+
 /* No redirects, so a request carrying a token never leaves its host.
  * Parse while reading instead of storing a whole reply. */
 int fetch_url(direct_t *d, const char *url, bool post, sink_t *sink, void *ctx)
 {
     if (interrupted() || strncmp(url, "https://", 8))
         return OS_DENIED;
-    /* Docker needs a client certificate, which the native TLS client
-     * does not offer yet. */
-    if (eq(d->app, "docker"))
-        return OS_FAILED_REQUEST;
+    svc_identity_t identity, *mutual = NULL;
+    if (eq(d->app, "docker")) {
+        /* Only the server's own CA is trusted, and this side shows its certificate. */
+        if (docker.used)
+            return OS_FAILED_REQUEST;
+        docker.used = true;
+        int e = docker_identity(d, &identity);
+        if (e) {
+            vault_wipe(&docker, sizeof docker);
+            return e;
+        }
+        mutual = &identity;
+    }
     char auth[280];
     const char *fields[2] = {NULL, NULL};
     if (eq(d->app, "github") && *field(d, "token")) {
@@ -58,7 +96,7 @@ int fetch_url(direct_t *d, const char *url, bool post, sink_t *sink, void *ctx)
         fields[0] = auth;
     }
     svc_request_t rq = {.post = post, .url = url, .fields = fields, .timeout = 8500,
-                        .stop = interrupted};
+                        .stop = interrupted, .identity = mutual};
     svc_http_t h;
     int r = OS_FAILED_REQUEST;
     int e = svc_http_open(&h, &rq);
@@ -103,6 +141,8 @@ int fetch_url(direct_t *d, const char *url, bool post, sink_t *sink, void *ctx)
     }
 end:
     svc_http_close(&h);
+    if (mutual)
+        vault_wipe(&docker, sizeof docker);
     return r;
 }
 

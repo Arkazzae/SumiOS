@@ -1,4 +1,4 @@
-/* TCP connections and TLS 1.3 driven from a fiber. Every wait parks the
+/* TCP connections and TLS driven from a fiber. Every wait parks the
  * fiber, even when data is already there, so a long transfer still lets
  * the other tasks run once per piece. */
 #include <string.h>
@@ -18,6 +18,7 @@ svc_conn_t *svc_conn_take(void)
         c->used = true;
         c->tcp = -1;
         c->timeout = 9000;
+        c->identity = NULL;
         return c;
     }
     return NULL;
@@ -106,18 +107,10 @@ static int fill(svc_conn_t *c)
     }
 }
 
-static int handshake(svc_conn_t *c)
+/* Sends what tls_poll has and runs its work, one budget at a time, with
+ * the other tasks let in between. 0 once it waits for input. */
+static int pump(svc_conn_t *c)
 {
-    tls_peer_t peer = {.name = c->host};
-    if (!svc_trust(&peer))
-        return SVC_REFUSED;
-    uint8_t randomness[64];
-    svc_random(randomness, sizeof randomness);
-    bool begun = tls_begin(&c->tls, &peer, randomness);
-    vault_wipe(randomness, sizeof randomness);
-    if (!begun)
-        return SVC_REFUSED;
-    c->secure = true;
     for (;;) {
         int n = tls_poll(&c->tls, c->out);
         if (n < 0)
@@ -128,22 +121,34 @@ static int handshake(svc_conn_t *c)
                 return e;
             continue;
         }
-        switch (c->tls.phase) {
-        case TLS_ACTIVE:
+        if (!tls_busy(&c->tls))
             return 0;
-        case TLS_PUBLIC:
-        case TLS_SHARED:
-            /* X25519 runs in slices. Let the other tasks in between. */
-            if (!s3_fiber_yield())
-                return SVC_STOPPED;
-            continue;
-        case TLS_FAILED:
-        case TLS_DONE:
-        case TLS_CLOSED:
+        if (!s3_fiber_yield())
+            return SVC_STOPPED;
+    }
+}
+
+static int handshake(svc_conn_t *c)
+{
+    tls_peer_t peer = {.name = c->host};
+    if (!svc_trust(&peer, c->identity))
+        return SVC_REFUSED;
+    uint8_t randomness[64];
+    svc_random(randomness, sizeof randomness);
+    bool begun = tls_begin(&c->tls, &peer, randomness);
+    vault_wipe(randomness, sizeof randomness);
+    vault_wipe(&peer, sizeof peer);
+    if (!begun)
+        return SVC_REFUSED;
+    c->secure = true;
+    for (;;) {
+        int e = pump(c);
+        if (e)
+            return e;
+        if (c->tls.phase == TLS_ACTIVE)
+            return 0;
+        if (c->tls.phase != TLS_HANDSHAKE)
             return SVC_FAILED;
-        default:
-            break;
-        }
         if (c->rx_at == c->rx_size) {
             int got = fill(c);
             if (got <= 0)
@@ -234,6 +239,10 @@ int svc_conn_read(svc_conn_t *c, void *data, size_t size)
     for (;;) {
         if (c->plain_size)
             return (int)give(data, &c->plain, &c->plain_size, size);
+        /* A KeyUpdate may want an answer before the next record. */
+        int e = pump(c);
+        if (e)
+            return e;
         if (c->tls.phase == TLS_DONE)
             return 0;
         if (c->tls.phase != TLS_ACTIVE)
@@ -259,7 +268,7 @@ int svc_conn_write(svc_conn_t *c, const void *data, size_t size)
     if (!c->secure)
         return send_all(c, p, size);
     while (size) {
-        size_t n = size < TLS_SEND - 22 ? size : TLS_SEND - 22;
+        size_t n = size < TLS_DATA ? size : TLS_DATA;
         int sealed = tls_write(&c->tls, p, n, c->out);
         if (sealed <= 0)
             return SVC_FAILED;

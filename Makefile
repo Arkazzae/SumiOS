@@ -254,7 +254,7 @@ $(BUILD)/test_s3_svc: targets/s3/tests/test_svc.c $(S3_SVC) $(S3_TLS_CHAIN) $(S3
                       $(wildcard targets/s3/svc/*.h targets/s3/svc/compat/*.h targets/s3/svc/compat/*/*.h) \
                       targets/s3/fiber.h targets/s3/tests/svc_posix.h $(OBJECTS) $(HEADERS)
 	@mkdir -p $(@D)
-	$(CC) $(CFLAGS) $(SAN) $(OPENSSL_FLAGS) -Itargets/s3/svc/compat -Icomponents/system/src/direct \
+	$(CC) $(CFLAGS) $(SAN) $(OPENSSL_FLAGS) -DSVC_TEST_TRUST -Itargets/s3/tls -Itargets/s3/svc/compat -Icomponents/system/src/direct \
 	    -Itargets/s3/tests -o $@ $< $(S3_SVC) targets/s3/tests/tls_chain.c $(S3_TLS) $(OBJECTS) \
 	    $(LDLIBS) -lssl -lcrypto -lpthread
 

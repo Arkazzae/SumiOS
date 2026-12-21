@@ -64,8 +64,9 @@ table to 127.0.0.1. The native stack provides a small adapter.
 `stream_write`, `stream_close`, `subsonic_token`, `transfer_nonce` and
 `download` with the release signatures and results.
 
-* [`conn.c`](conn.c) runs TCP and the [TLS 1.3 client](../tls/README.md)
-  from the fiber. X25519 yields between slices. The TLS data callback only
+* [`conn.c`](conn.c) runs TCP and the [TLS client](../tls/README.md)
+  from the fiber. Key exchange, signatures and path checks yield between
+  budgets. The TLS data callback only
   records where the plaintext is. The HTTP parser and the service's sink
   run after `tls_read` returns. A TLS stream ends cleanly only with
   close_notify. A bare TCP close is an error.
@@ -83,14 +84,20 @@ table to 127.0.0.1. The native stack provides a small adapter.
   and relative Location values are resolved. A 303, and a 301 or 302
   after POST, becomes a GET. `download` follows up to five, all HTTPS,
   inside one deadline. `fetch_url` follows none, as in the release.
-* Trust is one function, `svc_trust` in [`trust.c`](trust.c). With the
-  current client it hands every host the same list of pinned issuers.
-  It refuses all hosts until the clock is set. The general TLS client
-  replaces only this file.
+* Trust is one function, `svc_trust` in [`trust.c`](trust.c). Every
+  host is checked against the built-in Mozilla roots with path building.
+  A request that brings its own CA and client certificate trusts that CA
+  alone. It refuses all hosts until the clock is set. The host tests add
+  their per-run CA only in a build with `SVC_TEST_TRUST`.
 * [`md5.c`](md5.c) is MD5 from [RFC 1321](https://www.rfc-editor.org/rfc/rfc1321.html)
   for the Subsonic token. The ROM's MD5 is not in the allowed ROM list.
-* Docker needs a client certificate, which the TLS client cannot send.
-  `fetch_url` returns `OS_FAILED_REQUEST` for it.
+* Docker uses mutual TLS. `fetch_url` loads `dockN.ca`, `dockN.crt`
+  and `dockN.key` as the release does, decodes the PEM in place and
+  trusts only that CA. A missing file gives `OS_UNCONFIGURED`. An
+  encrypted key or broken PEM gives `OS_FAILED_REQUEST` before any
+  connection. The three 3 KiB buffers are static, so one Docker request
+  runs at a time. A request with a client certificate follows no
+  redirect.
 * [`tasks.c`](tasks.c) and [`compat/`](compat) map `xTaskCreatePinnedToCore`,
   `vTaskDelete`, `vTaskDelay`, critical sections and NVS onto fibers.
   Critical sections are empty, because nothing runs between two parks.
@@ -108,15 +115,16 @@ Built with the native flags (`-Os`, Xtensa GCC 15.2). Sizes are from
 |---|---:|---:|
 | `fiber.c` | 927 | 12 |
 | `fiber_s3.S` | 110 | 0 |
-| `svc/conn.c` | 1,528 | 44,432 |
-| `svc/http.c` | 4,196 | 0 |
-| `svc/network.c` | 1,112 | 0 |
+| `svc/conn.c` | 1,588 | 48,544 |
+| `svc/http.c` | 4,261 | 0 |
+| `svc/network.c` | 1,400 | 9,217 |
 | `svc/download.c` | 371 | 0 |
 | `svc/md5.c` | 799 | 0 |
-| `svc/trust.c` | 95 | 8 |
+| `svc/trust.c` | 81 | 0 |
 | `svc/tasks.c` | 412 | 20,608 |
 
-Each connection takes 22,216 bytes, mostly the TLS record buffer. There
+Each connection takes 24,272 bytes, mostly the TLS record buffer.
+`network.c` keeps 9 KiB for the Docker PEM files. There
 are two, for FTP's control and data connections. Set `SVC_CONNECTIONS`,
 `SVC_TASKS` and `SVC_TASK_STACK` to change the pools.
 
@@ -131,7 +139,9 @@ Stack from `-fstack-usage` (see `build/s3/svc/*.su`), above the caller:
 | `stream_read` | `tls_read` | 2,910 |
 | any wait | `s3_fiber_park` and the spill chain | 370 |
 
-`tls_read` alone is 2,848. Sinks run on top of the `download` frame
+These were measured with the TLS 1.3-only client, whose `tls_read`
+took 2,848. The current client peaks lower, at 2,544 in `tls_poll` and
+2,416 in `tls_read`, so the figures still bound it. Sinks run on top of the `download` frame
 (688) or the `fetch_url` frame (1,488).
 
 ## Weather
@@ -153,7 +163,9 @@ offline Wi-Fi and the saved forecast after a restart. Timeouts run on
 virtual time, a hundred times faster than real time.
 
 The same test covers `fetch_url` statuses, the GitHub token field, POST
-without a body, `stream_*` with TLS and with an FTP-style `AUTH TLS`
+without a body, Docker against a server that demands a client
+certificate (with a missing key file, an encrypted key and the wrong
+CA), `stream_*` with TLS and with an FTP-style `AUTH TLS`
 upgrade, close_notify on both sides, the RFC 1321 vectors, URL parsing,
 cancellation during a stall and a full connection pool.
 
@@ -172,7 +184,7 @@ chip before fixing a size.
 | Service | Release task | Needs beyond the seam | Stack | What to change |
 |---|---|---|---:|---|
 | `direct.c` and `connect.c` | services, 14,336 | `xTaskCreatePinnedToCore`, `vTaskDelete`, `vTaskDelay`, critical sections, `esp_timer` deadline, `esp_random`, atomics, `wifi_*`, `radio_room`, calloc of 4,896 and 4,096 | 112 before a service, 3,360 for a Portal save | Shim `esp_timer_get_time` with fiber time. A static allocator for the job and profile buffers. |
-| `api.c` | services | calloc 1,404 plus up to 8 KiB, malloc 16,384 for covers, `play_*` through `music_command`, `album_jpeg` | 1,984 + 4,880 = 6,900 | Nothing structural. Docker waits for client certificates. Moving `url[1100]` out of `nami` saves 1 KiB. |
+| `api.c` | services | calloc 1,404 plus up to 8 KiB, malloc 16,384 for covers, `play_*` through `music_command`, `album_jpeg` | 1,984 + 4,880 = 6,900 | Nothing structural. Moving `url[1100]` out of `nami` saves 1 KiB. |
 | `feeds.c` | services | none | 1,568 + 4,880 = 6,450 | Nothing. `feed_t` (1,412) can leave the stack. |
 | `ftp.c` | services | `transfer_nonce`, card `file_*` on FAT | 5,008 under `command`, 3,104 + 3,070 at the upgrade | Native FAT from `card/` behind `file_*`. `buf[2048]` can leave the stack. |
 | `mail.c` | services | malloc 3,073 or 12,289, `strtol` | 4,864 + 2,910 = 7,780, recursion in `mime` to depth 5 | The deepest. Move `inbox_t` and `meta` to static memory or give it 10 KiB. |

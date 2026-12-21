@@ -28,11 +28,22 @@ enum {
  * seconds since 1970 for certificate dates, 0 while the clock is unset. */
 void svc_random(void *out, size_t size);
 int64_t svc_utc(void);
+/* A server's own CA with this side's certificate and private key, all
+ * DER, for mutual TLS. The buffers stay valid until the connection closes. */
+typedef struct {
+    const uint8_t *ca, *cert, *key;
+    size_t ca_size, cert_size, key_size;
+} svc_identity_t;
+
 /* The single place that decides which certificates a host may present.
- * Fills issuers, count and now. The name is already set. */
-bool svc_trust(tls_peer_t *peer);
-/* Pin the issuing certificates trusted for every host. NULL clears. */
-void svc_trust_pins(const uint8_t (*pins)[32], size_t count);
+ * The name is already set. Fills now and the trust: the built-in Mozilla
+ * roots, or only the identity's CA when one is given, along with its
+ * client certificate. False while the clock is unset. */
+bool svc_trust(tls_peer_t *peer, const svc_identity_t *identity);
+#ifdef SVC_TEST_TRUST
+/* Host tests only: one more CA trusted next to the roots. NULL clears. */
+void svc_trust_test_ca(const uint8_t *der, size_t size);
+#endif
 
 /* One TCP connection, optionally under TLS. */
 typedef struct channel {
@@ -45,6 +56,7 @@ typedef struct channel {
     const uint8_t *plain;       /* decrypted bytes not yet returned */
     size_t plain_size;
     size_t rx_at, rx_size;
+    const svc_identity_t *identity; /* for mutual TLS, NULL otherwise */
     char host[SVC_HOST_MAX + 1];
     uint8_t rx[1024];
     uint8_t out[TLS_SEND];
@@ -81,6 +93,7 @@ typedef struct {
     uint32_t deadline;             /* absolute ms when limited */
     bool limited;
     bool (*stop)(void);
+    const svc_identity_t *identity; /* mutual TLS, NULL for the built-in roots */
 } svc_request_t;
 
 typedef struct {

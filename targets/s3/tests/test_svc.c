@@ -46,7 +46,7 @@ enum { DAY = 86400 };
 typedef enum {
     OK, CHUNKED, MALFORMED, SLOW, STALL, REDIRECT, REDIRECT_HTTP, REDIRECT_LOOP, BIG_HEAD,
     EARLY, EARLY_RAW, EARLY_CHUNK, UNTIL_CLOSE, UNTIL_RAW, BAD_CHUNK, CHUNK_OVERRUN, NOT_FOUND,
-    STATUS, CONTINUE, ECHO, STARTTLS, RELATIVE, HUGE, CHUNK_EXTRA, BROKEN_JSON,
+    STATUS, CONTINUE, ECHO, STARTTLS, RELATIVE, HUGE, CHUNK_EXTRA, BROKEN_JSON, DOCKER,
 } scenario_t;
 
 typedef struct {
@@ -163,6 +163,9 @@ static void handle(SSL_CTX *ctx, int fd)
     }
     SSL *ssl = SSL_new(ctx);
     SSL_set_fd(ssl, fd);
+    /* Docker's daemon only talks to clients its CA has signed. */
+    if (s == DOCKER)
+        SSL_set_verify(ssl, SSL_VERIFY_PEER | SSL_VERIFY_FAIL_IF_NO_PEER_CERT, NULL);
     if (SSL_accept(ssl) != 1) {
         SSL_free(ssl);
         return;
@@ -274,6 +277,12 @@ static void handle(SSL_CTX *ctx, int fd)
     case HUGE:
         say(ssl, "HTTP/1.1 200 OK\r\nContent-Length: 2097153\r\n\r\n");
         break;
+    case DOCKER: {
+        X509 *peer = SSL_get1_peer_certificate(ssl);
+        respond(ssl, peer ? "200 OK" : "403 Forbidden", "[\"docker\"]");
+        X509_free(peer);
+        break;
+    }
     }
 done:
     if (notify && SSL_shutdown(ssl) == 0) {
@@ -313,6 +322,7 @@ static void start_server(const char *cert, const char *key, const char *ca)
     fclose(f);
     REQUIRE(SSL_CTX_add1_chain_cert(ctx, issuer) == 1);
     X509_free(issuer);
+    REQUIRE(SSL_CTX_load_verify_locations(ctx, ca, NULL) == 1);
     int listener = socket(AF_INET, SOCK_STREAM, 0);
     struct sockaddr_in a = {.sin_family = AF_INET};
     a.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
@@ -637,6 +647,42 @@ static void downloads(void)
 /* ---- fetch_url and stream_* --------------------------------------------- */
 
 static char *keys[2] = {"token", "url"}, *values[2] = {"secret-token", ""};
+/* The Docker app's files: the daemon's CA, the client certificate and its key. */
+static char docker_files[3][4096];
+static bool docker_missing;
+static chain_cert_t ca, docker_client, other_ca;
+
+int profile_load(const char *file, char *data, size_t cap)
+{
+    static const char *const names[3] = {"dock1.ca", "dock1.crt", "dock1.key"};
+    for (unsigned i = 0; i < 3; ++i) {
+        size_t n = strlen(docker_files[i]);
+        if (strcmp(file, names[i]))
+            continue;
+        if ((docker_missing && i == 2) || n >= cap)
+            return -1;
+        memcpy(data, docker_files[i], n + 1);
+        return (int)n;
+    }
+    return -1;
+}
+
+static void pem_text(char *out, size_t room, X509 *cert, EVP_PKEY *key, bool locked)
+{
+    BIO *b = BIO_new(BIO_s_mem());
+    REQUIRE(b);
+    if (cert)
+        REQUIRE(PEM_write_bio_X509(b, cert));
+    else if (locked)
+        REQUIRE(PEM_write_bio_PKCS8PrivateKey(b, key, EVP_aes_128_cbc(), "secret", 6, NULL, NULL));
+    else
+        REQUIRE(PEM_write_bio_PrivateKey(b, key, NULL, NULL, 0, NULL, NULL));
+    int n = BIO_read(b, out, (int)room - 1);
+    REQUIRE(n > 0);
+    out[n] = 0;
+    BIO_free(b);
+}
+
 static profile_t profile = {.count = 1};
 static direct_t request = {.app = "github", .profile = &profile};
 static size_t fetched;
@@ -686,7 +732,25 @@ static void fetches(void)
     shared->scenario = HUGE;
     CHECK_EQ(on_fiber(run_fetch, NULL, 1), OS_TOO_LARGE);
     request.app = "docker";
+    fetched = 0;
+    shared->scenario = DOCKER;
+    CHECK_EQ(on_fiber(run_fetch, NULL, 1), 0);
+    CHECK_EQ(fetched, 10);
+    CHECK(!strstr(shared->request, "Authorization"));
+    docker_missing = true;
+    CHECK_EQ(on_fiber(run_fetch, NULL, 1), OS_UNCONFIGURED);
+    docker_missing = false;
+    /* An encrypted key cannot be used. */
+    pem_text(docker_files[2], sizeof docker_files[2], NULL, docker_client.key, true);
+    shared->connections = 0;
     CHECK_EQ(on_fiber(run_fetch, NULL, 1), OS_FAILED_REQUEST);
+    CHECK_EQ(shared->connections, 0);
+    pem_text(docker_files[2], sizeof docker_files[2], NULL, docker_client.key, false);
+    /* Only the daemon's CA is trusted, not the built-in roots or the test CA. */
+    pem_text(docker_files[0], sizeof docker_files[0], other_ca.cert, NULL, false);
+    CHECK_EQ(on_fiber(run_fetch, NULL, 1), OS_FAILED_REQUEST);
+    pem_text(docker_files[0], sizeof docker_files[0], ca.cert, NULL, false);
+    CHECK_EQ(on_fiber(run_fetch, NULL, 1), 0);
     request.app = "github";
     stop_requested = true;
     CHECK_EQ(on_fiber(run_fetch, NULL, 1), OS_DENIED);
@@ -898,8 +962,8 @@ static void limits(void)
     CHECK_EQ(fiber.state, S3_FIBER_DONE);
     CHECK_EQ(fiber.result, DOWNLOAD_FAILED);
     CHECK_EQ(svc_posix_open_count(), 0);
-    /* Without pins nothing is trusted. */
-    svc_trust_pins(NULL, 0);
+    /* The built-in roots alone do not know the test CA. */
+    svc_trust_test_ca(NULL, 0);
     CHECK_EQ(fetch_case(OK, 1), DOWNLOAD_FAILED);
 }
 
@@ -911,7 +975,7 @@ int main(void)
     int64_t now = time(NULL);
     chain_spec_t authority = {
         .name = "SumiOS service test CA", .basic = "critical,CA:TRUE,pathlen:0",
-        .usage = "critical,digitalSignature,keyCertSign,cRLSign", .purpose = "serverAuth",
+        .usage = "critical,digitalSignature,keyCertSign,cRLSign", .purpose = "serverAuth,clientAuth",
         .from = now - 30 * DAY, .until = now + 365 * DAY, .bits = 2048,
     };
     chain_spec_t service = {
@@ -920,11 +984,19 @@ int main(void)
         .basic = "critical,CA:FALSE", .usage = "critical,digitalSignature,keyEncipherment",
         .purpose = "serverAuth", .from = now - DAY, .until = now + 90 * DAY, .bits = 2048,
     };
-    chain_cert_t ca, leaf;
+    chain_cert_t leaf;
     REQUIRE(chain_make(&ca, &authority, NULL) && chain_make(&leaf, &service, &ca));
-    static uint8_t pin[1][32];
-    tls_hash(ca.der, ca.size, pin[0]);
-    svc_trust_pins((const uint8_t (*)[32])pin, 1);
+    svc_trust_test_ca(ca.der, ca.size);
+    /* Docker: a client certificate from the same CA, and a CA that signed nothing here. */
+    chain_spec_t client = {
+        .name = "docker client", .basic = "critical,CA:FALSE", .usage = "critical,digitalSignature",
+        .purpose = "clientAuth", .from = now - DAY, .until = now + 90 * DAY,
+    };
+    authority.name = "Another daemon CA";
+    REQUIRE(chain_make(&docker_client, &client, &ca) && chain_make(&other_ca, &authority, NULL));
+    pem_text(docker_files[0], sizeof docker_files[0], ca.cert, NULL, false);
+    pem_text(docker_files[1], sizeof docker_files[1], docker_client.cert, NULL, false);
+    pem_text(docker_files[2], sizeof docker_files[2], NULL, docker_client.key, false);
 
     char dir[] = "/tmp/sumios-svc-XXXXXX", cert[64], key[64], issuer[64];
     REQUIRE(mkdtemp(dir));
@@ -955,6 +1027,8 @@ int main(void)
     waitpid(server_pid, NULL, 0);
     chain_free(&ca);
     chain_free(&leaf);
+    chain_free(&docker_client);
+    chain_free(&other_ca);
     if (!test_failures)
         puts("services on fibers pass");
     TEST_END();
