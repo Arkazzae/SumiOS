@@ -1,11 +1,12 @@
-# Native Bluetooth LE host
+# Native Bluetooth LE
 
-This folder holds the hardware-independent half of Bluetooth LE for the
-native ESP32-S3 build: a peripheral that is a keyboard, a mouse and media
+This folder holds the hardware-independent part of Bluetooth LE for the
+native ESP32-S3 build, the host and the link layer: a peripheral that is a keyboard, a mouse and media
 keys over HID over GATT, like the release's NimBLE peripheral in
-[bluetooth.c](../../../components/radio/src/bluetooth.c). It has no link
-layer yet, so nothing here can transmit. The code is not linked into any
-firmware image. Only host tests run it.
+[bluetooth.c](../../../components/radio/src/bluetooth.c). It has no
+register driver yet, and the link layer refuses to advertise unless it is
+built with `BLE_TRANSMIT=1`, which only the host tests do. The code is not
+linked into any firmware image.
 
 It is written from the Bluetooth Core Specification 5.4 (Vol 3 Parts A,
 C, F, G and H, Vol 4 Part E, Vol 6 Part B), HOGP 1.0, HIDS 1.0, DIS 1.1,
@@ -25,6 +26,10 @@ Bluetooth stack.
 | [host.c](host.c) | GAP, bonds, the stored record and the API |
 | [crypto.c](crypto.c) | AES-CMAC and the functions e, ah, c1, s1, f4, f5, f6 and g2 |
 | [p256.h](p256.h), [p256.c](p256.c) | P-256 for Secure Connections on the shared curve code |
+| [ll.h](ll.h), [ll.c](ll.c) | The [link layer](#link-layer) |
+| [channel.c](channel.c) | Channel selection algorithms 1 and 2 |
+| [ccm.c](ccm.c) | AES-CCM for data PDUs |
+| [radio.h](radio.h) | The interface a register driver implements |
 | [native.c](native.c) | The bond record in the native store and the board's random source |
 
 AES-128 is the software cipher in [../wifi/crypto.c](../wifi/crypto.c).
@@ -212,13 +217,146 @@ Connection Update Complete event, LE Add Device To Resolving List, Clear
 Resolving List and Set Address Resolution Enable, and LE Set Data
 Length. Advertising reports and Data Length Change are accepted and
 ignored. The ESP32-S3 controller does CRC, whitening, CCM and address
-resolution in hardware, according to the controller notes in
-`targets/s3/radio/notes/ble.md` on the `native-radio` branch.
+resolution in hardware, according to the
+[controller notes](../radio/notes/ble.md). [ll.c](ll.c) leaves all the
+optional calls NULL.
 
 `ble_system_t` gives milliseconds, random octets, the stored record and
 a change callback. [native.c](native.c) keeps the record as the system
 value `bluetooth` in the [native store](../store.c) and takes random
 octets from [vault_random](../vault_random.c).
+
+## Link layer
+
+[ll.c](ll.c) is a peripheral with one connection, from Core Vol 6 Parts
+B and E. It implements [controller.h](controller.h) for the host above
+and drives [radio.h](radio.h) below. It has run only on a computer,
+against a model of the radio core.
+
+It runs in two places:
+
+* `ble_ll_done()` runs in the radio interrupt. It keeps the link up:
+  timing, channels, acknowledgements, control PDUs and instants.
+* `ble_ll_poll()` runs on the host's task, before `ble_poll()`. It
+  reports events, delivers data, draws random numbers and computes the
+  session key. A task that stalls for seconds slows the link down but
+  does not lose it.
+
+### Radio interface
+
+The driver runs one event at a time: one advertising PDU with its
+response window, or one connection event with all its packets. 150 µs
+separate two packets, so software cannot act inside an event. An event
+names its start, window, channel, access address, CRC init, the PDUs to
+send in order, free receive buffers and the link's sequence numbers and
+encryption state.
+
+The interface leaves these jobs to the core. The tags are those of the
+[controller notes](../radio/notes/ble.md).
+
+| Job | Evidence |
+| --- | --- |
+| CRC, whitening, access address match | `[static]`: the CRC init and the address go into the control structure, and the library has no routine for the rest |
+| Buffers read and written in place | `[static]`: exchange memory is mapped onto SRAM in 1 KiB steps of its own addresses |
+| Holding T_IFS, exchanging packets inside an event | `[static]` for the missing software path, `[hypothesis]` for the rest |
+| SN, NESN, resending, MD, refusing a PDU when no buffer is free | `[external]`: names of bits in public headers of other chips |
+| CCM with its packet counters | `[static]`: a key, an IV and two enable bits are written and a range is zeroed. `[hypothesis]`: that the core counts and checks |
+| Answering a scan request | `[hypothesis]` |
+
+Two jobs the core may also do stay in software. Hopping: only the names
+of hop fields are known, and nothing shows algorithm 2 or how a channel
+map changes at an instant. The driver gets a channel index for each
+event. Window widening: the driver gets a start and a length, and may put
+them into the core's own window fields.
+
+If the core cannot encrypt, a driver cannot fall back to
+[ccm.c](ccm.c) inside an event: a 27-octet PDU takes seven AES blocks and
+must be ready in 150 µs. The tests use it as the model's cipher.
+
+### What it does
+
+* Connectable, scannable advertising (ADV_IND) on channels 37 to 39 with
+  a scan response. The channels are 1.5 ms apart and each event moves by
+  a random 0 to 10 ms.
+* A CONNECT_IND must name our address and carry a legal hop, interval,
+  latency, timeout, window and channel map. Others are ignored.
+* Channel selection algorithm 2 if the central offers it, else 1.
+* The receive window grows with the time since the last anchor and the
+  clock error of both sides, plus 16 µs on each side.
+* The link ends when no good packet comes for the supervision timeout,
+  when none comes in the first six events, or when the window would fill
+  the interval.
+* Peripheral latency. It is used only when nothing waits to be sent or
+  delivered and no procedure or instant is near. A new PDU enters the
+  programmed event, or wakes the link at the next one.
+* Connection updates and channel maps at their instant, across the wrap
+  of the counter. A past instant ends the link with 0x28, a second
+  change before the first one's instant with 0x2A.
+* Answers to feature, version, ping, length and PHY requests. The PHY
+  answer allows 1M only. Everything else gets LL_UNKNOWN_RSP.
+* Encryption start, pause and refresh. Data waits while the key changes.
+  An unexpected PDU in between or a wrong MIC ends the link with 0x3D. A
+  missing key is refused with LL_REJECT_IND, in a refresh the link ends.
+* A procedure that stalls for 40 s ends the link with 0x22. Our own
+  LL_TERMINATE_IND has a buffer of its own and gives up after the
+  supervision timeout.
+* A flood of requests stops at the receive buffers: they are not freed
+  while no answer can be queued, so the core refuses new PDUs.
+
+### Left out
+
+The host does not use or need these:
+
+* Directed and filtered advertising, the filter accept list, the
+  resolving list and private addresses of our own. A bonded host
+  reconnects to ordinary advertising, and the [host](#privacy) resolves
+  its address and disconnects strangers.
+* Procedures that we start: parameter request (L2CAP asks instead),
+  feature, version, length, ping and PHY.
+* Sending PDUs above 27 octets. Receiving goes up to
+  `BLE_RADIO_OCTETS`, 27 by default and 251 at most.
+* The authenticated payload timeout, which needs LE Ping from our side.
+* 2M and Coded PHY, extended and periodic advertising, scanning, the
+  central role, a second connection, subrating, isochronous channels,
+  direction finding, power control, sleep clock accuracy updates and
+  channel classification.
+
+### What a driver still needs measured
+
+1. FORMAT codes of the advertising and the peripheral connection event.
+2. Whether the core answers a SCAN_REQ by itself, and only one to our
+   address, and whether it reports a CONNECT_IND in the same event.
+3. The layout of TX and RX descriptors: data pointer, length, done bits,
+   and which acknowledgement bit frees a TX descriptor.
+4. Whether NESN, SN and LASTEMPTY live in the control structure across
+   events, and whether a PDU that was sent but not acknowledged is sent
+   again first.
+5. What the core does with no receive buffer free: keep NESN, or end the
+   event.
+6. Whether MD comes from the descriptor list or must be set.
+7. Byte order of key and IV, layout of both packet counters, who counts
+   and sets the direction bit, and that empty PDUs stay plain.
+8. Whether a received MIC is removed or stored, so whether a buffer needs
+   4 more octets (it has them), and how a wrong MIC is reported.
+9. Which point of a packet the timestamp marks and its delay. The anchor
+   is the start of the first preamble; after a CONNECT_IND the time is
+   the end of its CRC.
+10. Units, limits and centre of the receive window (RXWINSZ, RXWIDE).
+11. Whether the event duration (MAXEVTIME) stops packets in time for the
+    next event.
+12. Channel index or RF channel in CH_IDX (question Q5 of the notes).
+13. The lead: prefetch time plus the longest interrupt delay, also while
+    flash is written. `ble_ll_done()` and what it calls must then be in
+    IRAM.
+14. How to cancel a programmed event, how to tell that it had begun, and
+    how to stop a running one.
+15. The worst error of the board's clock in ppm, with light sleep if it
+    is ever used.
+16. Conversion of the half-slot and half-microsecond counters to one
+    microsecond clock that wraps at 2^32.
+17. Radio delays that give a T_IFS of 150 ± 2 µs, and the TX power index.
+18. Alignment the core wants for buffers in mapped memory, and whether
+    the CPU may write a control structure between events.
 
 ## API
 
@@ -252,24 +390,39 @@ Sizes come from `xtensa-esp32s3-elf-gcc` 15.2 with `-Os`
 
 | Item | Bytes |
 | --- | --- |
-| `ble_host_t`, all state | 2,880 |
+| `ble_ll_t`, the link layer's whole state | 864 |
+| `ble_host_t`, all state of the host | 2,880 |
 | of which the outgoing queue | 1,024 |
 | of which the link, with a 251-octet reassembly buffer | 312 |
 | of which the pairing in progress, with the P-256 job | 1,088 |
 | of which four bonds, 4 × 86 | 344 |
 | Stored record, four bonds | 374 |
 | AES S-box, shared with Wi-Fi | 512 |
-| Code and constants, seven files | 15,016 |
+| Code and constants of the host, seven files | 15,016 |
+| Code and constants of the link layer: ll.c, channel.c, ccm.c | 7,091 |
 | Curve code shared with TLS: ec.c, bn.c, bn_soft.c | 6,760 |
 | Native store glue | 111 |
 | Deepest stack: a P-256 step from `ble_poll` | about 1,450 |
+
+The link layer's 864 bytes are:
+
+| Part of `ble_ll_t` | Bytes | For |
+| --- | --- | --- |
+| Receive buffers, 4 × 40 | 160 | PDUs until the task takes them. A longest PDU of 251 octets makes them 4 × 260 |
+| Data to send, 8 × 32 | 256 | One ACL fragment each, until it is acknowledged |
+| Control PDUs to send, 3 × 16 | 48 | Two answers and one LL_TERMINATE_IND |
+| ADV_IND and SCAN_RSP, 2 × 40 | 80 | Kept while connected, as the host sets them once |
+| The programmed event | 96 | The driver reads it during the event |
+| Sequence numbers, session key, IV and packet counters | 48 | The driver advances them |
+| Everything else | 176 | Timing, channels, procedures and the key exchange |
 
 The AES key schedule and encryption it shares with Wi-Fi in
 [../wifi/crypto.c](../wifi/crypto.c) are about 0.7 KB of code.
 
 ## Not done yet
 
-* The link layer. The host only runs in tests.
+* The register driver for [radio.h](radio.h). Until then the host and
+  the link layer only run in tests.
 * P-256 on the chip. The emulator runs it, but its time on the S3 is
   not measured yet. The RSA accelerator could take over `bn_mont`.
 * Wiring into the shell's `bt_*` calls and the app's `os_hid` and
@@ -279,7 +432,7 @@ The AES key schedule and encryption it shares with Wi-Fi in
 
 ## Tests
 
-`make test` runs four suites under ASan and UBSan:
+`make test` runs six suites under ASan and UBSan:
 
 * [test_ble_crypto.c](../tests/test_ble_crypto.c): RFC 4493 for AES-CMAC,
   the c1 and s1 examples of Core Vol 3 Part H 2.2.3 and 2.2.4, Appendix
@@ -318,11 +471,29 @@ The AES key schedule and encryption it shares with Wi-Fi in
   short keys, a fifth bond, an old bond during the window, an invalid
   public key, timeouts, a failing store, parameter updates, flow control
   with two buffers, malformed ATT, L2CAP and SMP PDUs and random traffic.
+* [test_ble_ll.c](../tests/test_ble_ll.c): the sample data of Core Vol 6
+  Part C for channel selection, whitening, CRC and encryption, the last
+  also through the link layer itself. Then 600,000 rounds with a radio
+  that reports anything: random PDUs and lengths, missed events, wrong
+  counts, a random source that fails, and calls in any order. It checks
+  the programmed event and the queues after every round. It is built with
+  27 and 251 receive octets, and once without `BLE_TRANSMIT` to check that
+  no event ever starts.
+* [test_ble_air.py](../tests/test_ble_air.py): a second central in
+  Python with a link layer of its own, packet by packet. The air loses
+  and damages packets, both clocks drift and time is virtual. It covers
+  advertising, connection checks, both algorithms, timing, latency,
+  updates, instants, every answer, termination, encryption with replayed,
+  plain and damaged PDUs, refresh, and random control PDUs. The pairing
+  and report tests of test_ble.py run again on top, on a clean and a bad
+  channel. The [model of the core](../tests/ble_core.c) between them does
+  what radio.h expects of the hardware. It is an assumption, not evidence.
 
-Three more checks run separately:
+Some checks run separately:
 
-* `make test-s3-ble-mutants` breaks fifteen security and bounds checks in a copy of
-  the sources and expects a test to fail for each.
+* `make test-s3-ble-mutants` breaks 51 checks and rules of the host and
+  the link layer in a copy of the sources and expects a test to fail for
+  each.
 * `make s3-ble` compiles every file for Xtensa with the native flags and
   `-Werror`, together with the curve code.
 * `make test-s3` boots the P-256 test image in QEMU.
@@ -333,5 +504,6 @@ Three more checks run separately:
 ```sh
 make build/host/test_s3_ble_crypto build/host/test_s3_ble_host build/host/test_s3_ble_p256
 build/host/test_s3_ble_crypto && build/host/test_s3_ble_host && build/host/test_s3_ble_p256
+make build/host/test_s3_ble_ll && build/host/test_s3_ble_ll
 make test-s3-ble
 ```
