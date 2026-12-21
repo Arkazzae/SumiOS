@@ -1,0 +1,279 @@
+# Native Bluetooth LE host
+
+This folder holds the hardware-independent half of Bluetooth LE for the
+native ESP32-S3 build: a peripheral that is a keyboard, a mouse and media
+keys over HID over GATT, like the release's NimBLE peripheral in
+[bluetooth.c](../../../components/radio/src/bluetooth.c). It has no link
+layer yet, so nothing here can transmit. The code is not linked into any
+firmware image. Only host tests run it.
+
+It is written from the Bluetooth Core Specification 5.4 (Vol 3 Parts A,
+C, F, G and H, Vol 4 Part E, Vol 6 Part B), HOGP 1.0, HIDS 1.0, DIS 1.1,
+BAS 1.0 and RFC 4493. It uses no Espressif library, ROM routine or other
+Bluetooth stack.
+
+## Files
+
+| File | Contents |
+| --- | --- |
+| [controller.h](controller.h) | The interface a link layer implements |
+| [host.h](host.h) | The API, the facts for the shell and all state |
+| [l2cap.c](l2cap.c) | Reassembly, fragmentation, flow control and the signaling channel |
+| [att.c](att.c) | The ATT server |
+| [gatt.c](gatt.c) | The attribute table, the report map and the database hash |
+| [smp.c](smp.c) | The Security Manager as responder |
+| [host.c](host.c) | GAP, bonds, the stored record and the API |
+| [crypto.c](crypto.c) | AES-CMAC and the functions e, ah, c1, s1, f4, f5, f6 and g2 |
+| [p256.h](p256.h) | The P-256 interface, implemented elsewhere |
+| [native.c](native.c) | The bond record in the native store and the board's random source |
+
+AES-128 is the software cipher in [../wifi/crypto.c](../wifi/crypto.c).
+
+## Behaviour
+
+The host follows the release:
+
+1. One connection. Advertising stops while connected and starts again
+   when the link ends.
+2. Outside the pairing window advertising is connectable but not
+   discoverable. A host without a bond is disconnected when it connects.
+3. `ble_pair` opens the window. Advertising becomes general
+   discoverable and the current link ends. The window stays open until
+   a pairing succeeds or `ble_stop_pairing` closes it.
+4. A bonded host that comes back with its old key while the window is
+   open is disconnected, so the window stays free for the new host.
+5. The host sends a Security Request (bonding, MITM, Secure
+   Connections) on every connection.
+6. Reports flow only over encryption with an authenticated bond and a
+   16-octet key.
+7. Four bonds at most. When four hosts are paired, `ble_pair` is refused
+   and `facts.full` is set. Nothing is evicted. A host pairing again
+   replaces its own bond.
+8. `ble_forget` removes a bond and ends its link.
+
+Advertising carries the flags, the keyboard appearance, the HID service
+UUID and the name `Cardputer`. It runs at 30 to 50 ms for 30 s after it
+starts, and during the whole window, then at 1 to 1.25 s. The
+advertising address is a static random identity address. It is drawn
+once from the random source and kept with the bonds, together with our
+IRK.
+
+A link that is not online within 60 s is ended unless a pairing is
+running. Two seconds after a link comes online, the host asks for 11.25
+to 30 ms, latency 4 and a 4 s timeout if the interval lies outside that
+range. It asks the controller first, if it has `connection_update`, then
+over L2CAP if the controller has no such call or reports a failure.
+
+### Pairing
+
+The Cardputer states IO capability DisplayOnly, like the release.
+Against a host with a keyboard (KeyboardOnly or KeyboardDisplay) that
+gives Passkey Entry: the Cardputer shows six digits in `facts.code` and
+the host's user types them. Any other host would get Just Works, which
+cannot authenticate, so the pairing is refused with Authentication
+Requirements. Bonding and a 16-octet key are required.
+
+| Method | Use |
+| --- | --- |
+| LE Secure Connections Passkey Entry | Preferred |
+| LE legacy Passkey Entry | Hosts without Secure Connections |
+| Just Works, Numeric Comparison, OOB | Refused |
+
+Legacy Passkey Entry is weak. Its TK is the 20-bit passkey, so anyone who
+records the pairing can try a million values offline against the confirm
+values and then decrypt the distributed LTK. It is kept for older hosts
+only. Secure Connections does not have this weakness.
+
+The passkey is drawn without modulo bias for each attempt. Each Secure
+Connections attempt also gets a new P-256 key pair. A peer key that is
+invalid or equal to ours ends the pairing with DHKey Check Failed.
+
+After a failed pairing the next one is refused with Repeated Attempts
+for 1 s. The wait doubles with each further failure up to 64 s and
+resets after a success. The count is not tied to an address, because
+private addresses change. A link that drops during a pairing counts as
+a failure. Requests refused outright (window closed, Just Works, short
+key) do not count. An SMP exchange that stalls for 30 s ends the link.
+
+Key distribution: the Cardputer sends its IRK and identity address, and
+under legacy pairing an LTK with EDIV and Rand. It accepts the host's
+IRK, identity address and CSRK. The bond keeps the LTK, EDIV, Rand, the
+IRK, the CSRK, the peer identity address, the subscriptions and the
+database hash the host saw.
+
+### Privacy
+
+Resolvable private addresses of bonded hosts are resolved in software
+with `ah` for every connection. When the controller has a resolving list,
+the host also loads every bond's IRK into it and enables resolution. A
+connection the controller has already resolved carries the identity.
+
+### GATT
+
+| Handles | Service | Characteristics |
+| --- | --- | --- |
+| 1–7 | GAP | Device Name, Appearance (keyboard), Peripheral Preferred Connection Parameters |
+| 8–13 | GATT | Service Changed (indicate), Database Hash |
+| 14–16 | Device Information | PnP ID |
+| 17–20 | Battery | Battery Level (read, notify) |
+| 21–44 | HID | HID Information, Report Map, HID Control Point, Protocol Mode, input reports 1, 2 and 3, output report 1 |
+
+Every HID characteristic and descriptor needs authenticated encryption.
+Without encryption a read gets Insufficient Encryption when the peer has
+a bond, otherwise Insufficient Authentication (Vol 3 Part C 10.3.1). The
+report map is the release's, byte for byte. Each input report has a
+Report Reference and a CCCD that takes notifications only.
+
+The output report (ID 1, LEDs) is there, but the release's report map
+declares no output item, so report-protocol hosts will not write it
+until the map gains the five LED bits that the [USB descriptor](../usb/hid.c)
+already has. The Protocol Mode characteristic reads report protocol.
+Boot protocol writes are stored but change nothing: there are no boot
+reports. Computers, phones and tablets use report protocol; boot
+protocol is for BIOS-level hosts, which rarely have Bluetooth LE.
+
+The database hash follows Vol 3 Part G 7.3. Service Changed is indicated
+for the whole range only to a bonded host that subscribed and saw a
+different hash. The hash in the bond is updated when the host confirms.
+
+The ATT MTU goes up to 247, so a 251-octet LL payload carries any reply.
+Prepared writes, Read Multiple and signed writes are not supported.
+
+## Controller interface
+
+[controller.h](controller.h) defines `ble_controller_t`. Commands are
+calls that complete before they return. The controller reports with
+`ble_controller_event()` and `ble_controller_acl()`. Everything runs on
+one task.
+
+A controller must provide:
+
+* `acl_size` and `acl_count` from LE Read Buffer Size;
+* `acl_send` of ACL fragments of at most `acl_size` octets;
+* LE Set Random Address, Advertising Parameters, Advertising Data, Scan
+  Response Data and Advertising Enable. Advertising ends when a
+  connection is made, as HCI specifies;
+* LE Long Term Key Request Reply and Negative Reply, and Disconnect;
+* the events Connection Complete (or Enhanced), Disconnection Complete,
+  LE Long Term Key Request, Encryption Change, Encryption Key Refresh
+  Complete and Number Of Completed Packets;
+* in the link layer: CRC, whitening, AES-CCM link encryption with the
+  key from the LTK reply, the encryption start procedure and its
+  pause, and the connection itself.
+
+These are optional and may be NULL: LE Connection Update with its
+Connection Update Complete event, LE Add Device To Resolving List, Clear
+Resolving List and Set Address Resolution Enable, and LE Set Data
+Length. Advertising reports and Data Length Change are accepted and
+ignored. The ESP32-S3 controller does CRC, whitening, CCM and address
+resolution in hardware, according to the controller notes in
+`targets/s3/radio/notes/ble.md` on the `native-radio` branch.
+
+`ble_system_t` gives milliseconds, random octets, the stored record and
+a change callback. [native.c](native.c) keeps the record as the system
+value `bluetooth` in the [native store](../store.c) and takes random
+octets from [vault_random](../vault_random.c).
+
+## API
+
+```c
+bool ble_init(ble_host_t *, const ble_controller_t *, const ble_system_t *);
+bool ble_on(ble_host_t *);
+void ble_off(ble_host_t *);
+bool ble_pair(ble_host_t *);
+void ble_stop_pairing(ble_host_t *);
+bool ble_forget(ble_host_t *, unsigned index);
+bool ble_send(ble_host_t *, unsigned report, const uint8_t *bytes, size_t size);
+void ble_battery(ble_host_t *, unsigned percent);
+void ble_facts(const ble_host_t *, ble_facts_t *);
+uint32_t ble_poll(ble_host_t *);
+```
+
+`ble_send` takes the [Keyboard and Mouse app](../../../apps/keyboard/app.c)'s
+USB reports: 1 keyboard (8 octets), 2 mouse (4) and 3 media keys (2, one
+16-bit usage, which USB does not have yet). A release report may use
+room kept back in the queue, so a full queue never swallows it.
+`ble_facts` gives the state, the window, the code, the bonds, the LEDs
+and the last failure, in the shape of the release's `bt_facts`.
+`ble_poll` runs the timers and the P-256 work and returns how long it
+may sleep.
+
+## Memory
+
+Sizes come from `xtensa-esp32s3-elf-gcc` 15.2 with `-Os`
+(`make s3-ble`).
+
+| Item | Bytes |
+| --- | --- |
+| `ble_host_t`, all state | 2,192 |
+| of which the outgoing queue | 1,024 |
+| of which the link, with a 251-octet reassembly buffer | 308 |
+| of which the pairing in progress | 404 |
+| of which four bonds, 4 × 86 | 344 |
+| Stored record, four bonds | 374 |
+| AES S-box, shared with Wi-Fi | 512 |
+| Code and constants, six files | 14,296 |
+| Native store glue | 111 |
+| Deepest stack: a read by type, or a bond being saved | about 1,100 |
+
+The AES key schedule and encryption it shares with Wi-Fi in
+[../wifi/crypto.c](../wifi/crypto.c) are about 0.7 KB of code.
+
+## Not done yet
+
+* The link layer. The host only runs in tests.
+* **P-256.** TODO: the constant-time native P-256 module provides
+  `ble_p256_public`, `ble_p256_valid` and `ble_p256_shared` from
+  [p256.h](p256.h), with big-endian scalars and coordinates. Add its
+  source next to these files in the firmware build. The host calls it
+  only from `ble_poll`, never while receiving, so a module that works in
+  steps can be driven from there. Host tests use
+  [ble_p256_openssl.c](../tests/ble_p256_openssl.c), which firmware
+  never links.
+* Wiring into the shell's `bt_*` calls and the app's `os_hid` and
+  `os_hid_send`, and the LED bits in the report map.
+* Numeric Comparison, OOB, signed writes, prepared writes, the central
+  role, LE Audio, extended advertising and more than one connection.
+
+## Tests
+
+`make test` runs three suites under ASan and UBSan:
+
+* [test_ble_crypto.c](../tests/test_ble_crypto.c): RFC 4493 for AES-CMAC,
+  Core Vol 3 Part H Appendix D for c1, s1, f4, f5, f6, g2 and ah, and
+  the debug key pair of 2.3.5.6.1 through the P-256 adapter.
+* [test_ble_host.c](../tests/test_ble_host.c): snapshots of the host in
+  ten states of Secure Connections and legacy pairing. Each state gets
+  6,000 random or exact-size PDUs on every channel, cut into random
+  fragments, and every prefix of the commands it expects. Then 60,000
+  events, API calls, clock jumps and failing random and store calls in
+  random order, and 20,000 damaged stored records.
+* [test_ble.py](../tests/test_ble.py) drives the host through
+  [an HCI pipe](../tests/ble_bridge.c). A central written in Python from
+  the specifications, with its own AES, CMAC and P-256, checks every
+  command and fragment. It covers advertising, discovery, the report
+  map against the release source, protected reads before and after
+  bonding, Secure Connections and legacy pairing with the LTK checked at
+  the LTK request, key distribution, notifications, LEDs, reconnection
+  with a private address resolved in software or by the controller,
+  Service Changed after a database change, forgetting, a wrong passkey, a
+  wrong DHKey check, repeated attempts, the closed window, Just Works and
+  short keys, a fifth bond, an old bond during the window, an invalid
+  public key, timeouts, a failing store, parameter updates, flow control
+  with two buffers, malformed ATT, L2CAP and SMP PDUs and random traffic.
+
+Three more checks run separately:
+
+* `make test-s3-ble-mutants` breaks twelve security checks in a copy of
+  the sources and expects a test to fail for each.
+* `make s3-ble` compiles every file for Xtensa with the native flags and
+  `-Werror`.
+* `make test-s3-isolated` builds the native images and these objects
+  again in `sandbox-exec` with the network denied and `~/esp/esp-idf`
+  unreadable, and compares the outputs with a normal build (macOS only).
+
+```sh
+make build/host/test_s3_ble_crypto build/host/test_s3_ble_host
+build/host/test_s3_ble_crypto && build/host/test_s3_ble_host
+make test-s3-ble
+```

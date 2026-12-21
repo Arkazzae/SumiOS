@@ -55,7 +55,8 @@ network services. Use only disposable test credentials in the native vault.
 Keyboard and Mouse starts disconnected. Ctrl+U switches the USB port
 between serial and wired HID. Tab cycles through typing, mouse, slides
 and shortcuts. Tests use a simulated USB host. Physical USB HID still
-needs a board check. This build has no Bluetooth support.
+needs a board check. This build has no Bluetooth support yet: the
+[Bluetooth LE host](ble/README.md) runs only in tests until a link layer exists.
 
 In this build, System → C opens the [microSD reader](card/README.md).
 Press U there to [transfer a file or install a pinned app over USB](transfer.md).
