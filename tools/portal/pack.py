@@ -25,13 +25,13 @@ import sys
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 WEB = os.path.join(ROOT, "components", "portal", "web")
 OUT = os.path.join(ROOT, "build", "portal", "portal_web.c")
-BUDGET = 184 * 1024  # Desktop and the service clients the Portal still has.
+BUDGET = 184 * 1024  # The desktop. The windows of the services are counted apart, below.
 LEVEL = 9
 CARRIED = os.path.join(ROOT, "components", "portal", "extensions.json")
-# Ids the Portal's own windows and service clients use, and the words /api/service takes in the
+# Ids the Portal's own windows use, and the words /api/service takes in the
 # place of an id. A carried window never takes one. As RESERVED in web/ext-bridge.js.
 CORE = {"screen", "files", "notes", "paint", "store", "settings", "terminal", "launcher",
-        "ftp", "poll", "cancel"}
+        "poll", "cancel"}
 EXTENSIONS_BUDGET = 64 * 1024  # The windows the firmware carries, all together.
 
 TYPES = {

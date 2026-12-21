@@ -1,0 +1,61 @@
+// The FTP window in the Portal: the folders of a server from the app's account. It reads nothing
+// on the memory card. To move a file it asks the Portal, which puts the question to the person.
+'use strict'
+
+const { t, h, el, icon, label, button, rows, run, panel } = ui
+const TEXTS = {
+  en: { title: 'File server', get: 'Download to card', put: 'Upload from card', done: 'Transfer complete.',
+    help: 'Downloaded files go to /ftp on the card, and uploads come from there. The Portal asks before each transfer.',
+    stopped: 'The upload did not finish. The Portal shows below how each file went.',
+    exists: 'The file was not downloaded. The name is already taken in /ftp, or the file changed. Refresh the list.',
+    blocked: 'You declined twice in a row. Close this window and open it again to move files.' },
+  pl: { title: 'Serwer plików', get: 'Pobierz na kartę', put: 'Wyślij z karty', done: 'Przesyłanie zakończone.',
+    help: 'Pobrane pliki trafiają do /ftp na karcie, stamtąd też są wysyłane. Portal pyta przed każdym przesłaniem.',
+    stopped: 'Nie wysłano wszystkiego. Portal pokazuje niżej wynik dla każdego pliku.',
+    exists: 'Pliku nie pobrano. Taka nazwa już jest w /ftp lub plik się zmienił. Odśwież listę.',
+    blocked: 'Dwie odmowy z rzędu. Aby przesyłać pliki, zamknij to okno i otwórz je ponownie.' },
+}
+const FOLDER = 'M1.5 4.5v8a1 1 0 0 0 1 1h11a1 1 0 0 0 1-1v-7a1 1 0 0 0-1-1H8L6.5 3h-4a1 1 0 0 0-1 1z'
+const FILE = 'M4 1.5h5.5L12.5 5v9.5h-9V2zM9 2v3.5h3.5'
+const size = n => n < 1024 ? n + ' B' : Math.ceil(n / 1024) + ' KB'
+
+// A row is: name, dir or file, bytes.
+ui.start(TEXTS, async () => {
+  if (!await ui.profile()) return t('setup')
+  const profile = ui.index
+  let path = []
+
+  // Moves files after the Portal's own question, then lists the folder again.
+  const move = (call, file) => run(async () => {
+    try {
+      if (await sumi[call]({ profile, folder: path.join('/'), ...file }) !== 'done') return
+    } catch (e) {
+      if (e.word === 'blocked') return t('blocked')
+      if (call === 'receive' && e.code === -8) return t('exists')
+      // Some of the files may be there, so the folder is listed again.
+      if (call === 'receive' || e.word !== 'failed' || e.code === -2) throw e
+      await show(path)
+      return t('stopped')
+    }
+    await show(path)
+    return t('done')
+  })
+
+  async function show(parts) {
+    const data = rows(await sumi.service('list', profile + '\n' + parts.join('/')))
+    path = parts
+    const back = ui.tool('back', t('back'), () => run(() => show(path.slice(0, -1))))
+    back.disabled = !path.length
+    panel.replaceChildren(
+      el('ftp-bar', back, label('/' + path.join('/')), button(t('put'), () => move('send'), 'primary')),
+      el('ftp-list', ...data.map(([name, type, bytes]) => {
+        const dir = type === 'dir'
+        const row = button([icon(dir ? FOLDER : FILE, { size: 20 }), label(name), label(dir ? '' : size(+bytes)), label(dir ? '›' : '↓')],
+          dir ? () => run(() => show([...path, name])) : () => move('receive', { name, size: +bytes }), 'ftp-item')
+        row.title = dir ? name : t('get') + ' · ' + name
+        return row
+      }), data.length ? null : el('svc-empty', t('empty'))),
+      h('p', { class: 'ftp-help', text: t('help') }))
+  }
+  await show(path)
+})

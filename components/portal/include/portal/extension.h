@@ -70,6 +70,18 @@ bool portal_extension_card_path(const char *id, char path[PORTAL_EXTENSION_CARD_
  * firmware carries. So a stray file never reaches a system service's calls under a borrowed id. */
 bool portal_extension_card_id(const char *id, const portal_extension_t *carried, size_t count);
 
+/* Where a window came from, as the device found out itself. */
+typedef enum {
+    PORTAL_EXTENSION_BUILTIN,  /* Carried by the firmware. */
+    PORTAL_EXTENSION_OFFICIAL, /* On the card, its size and SHA-256 on the signed official list. */
+    PORTAL_EXTENSION_FOREIGN,  /* On the card and nothing more is known. */
+} portal_extension_origin_t;
+
+/* The folder on the card whose files the window may ask the Portal to move, or NULL. This is the
+ * whole rule: only the id ftp, only /ftp, and never a foreign window, on any build. The Portal's
+ * page asks the person and makes the calls; the window learns no path and no name on the card. */
+const char *portal_extension_folder(const char *id, portal_extension_origin_t origin);
+
 /* Whether an app with `id` is installed, in flash or as a package on the card: it pages through the
  * ids the system lists, with `shop` as portal_port_t gives it. `r` comes filled in as the caller
  * sends store requests. PS_OK when it is, PS_CONFLICT when it is not, else what `shop` said. */

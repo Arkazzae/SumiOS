@@ -815,6 +815,18 @@ esp_err_t web_extensions(httpd_req_t *req)
     for (size_t i = 0; i < count; i++)
         portal_json_string(&w, ids[i]);
     portal_json_close(&w);
+    /* Nothing here checks a card file against the official list, so each of those is foreign. */
+    portal_json_key(&w, "folders");
+    portal_json_object(&w);
+    for (size_t i = 0; i < count; i++) {
+        const char *folder = portal_extension_folder(
+            ids[i], i < carried ? PORTAL_EXTENSION_BUILTIN : PORTAL_EXTENSION_FOREIGN);
+        if (folder) {
+            portal_json_key(&w, ids[i]);
+            portal_json_string(&w, folder);
+        }
+    }
+    portal_json_close(&w);
     portal_json_close(&w);
     size_t n = portal_json_end(&w);
     return n ? http_json(req, "200 OK", (const char *)b->work, n)

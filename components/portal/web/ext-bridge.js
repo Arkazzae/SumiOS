@@ -1,7 +1,8 @@
 // The Portal's side of an app window. The window runs in a sandboxed frame with no origin of its
 // own, so it has no cookie and no fetch to the device. Every call it makes arrives here as a
-// message and is checked against what its app declared in portal.json: its own service's calls
-// its own account form and whether it holds unsaved text, nothing else. No DOM here, so the checks run in Node too.
+// message and is checked against what its app declared in portal.json: its own service's calls,
+// its own account form, whether it holds unsaved text and, for a window the device grants a
+// folder, a question about files. Nothing else. No DOM here, so the checks run in Node too.
 
 // Bytes of the argument of a call, as UTF-8. The device takes a service request of up to 6143
 // bytes: the id, the call and this, with a newline after each of the first two.
@@ -9,16 +10,35 @@ export const ARG_MAX = 6000
 export const MESSAGE_MAX = 2 * ARG_MAX + 256 // Characters of the whole message, as JSON.
 // Bytes of an answer to a call the app declared as binary. A Nami cover has 18432.
 export const BINARY_MAX = 32 * 1024
-// Calls only the Portal makes: the account form's and the ticket's.
-export const CORE_ONLY = new Set(['settings', 'save', 'poll', 'cancel'])
+// Calls only the Portal makes: the account form's, the ticket's and those that move files.
+export const CORE_ONLY = new Set(['settings', 'save', 'poll', 'cancel', 'get', 'put'])
+// The one folder on the card an app's window may ask about, by app id. The device says whether
+// this window gets it, see grant() below.
+const FOLDERS = { ftp: '/ftp' }
+export const FILE_MAX = 16 * 1024 * 1024 // Bytes of a file the device moves.
+export const PICK_MAX = 16 // Files of one upload.
 // Ids of the Portal's own windows and service clients, and the words /api/service takes in the
 // place of an id. An app's window never has one of them.
 const RESERVED = new Set(['screen', 'files', 'notes', 'paint', 'store', 'settings', 'terminal', 'launcher',
-  'ftp', 'poll', 'cancel'])
+  'poll', 'cancel'])
 export const extensionIdOk = id => typeof id === 'string' && /^[a-z0-9-]{1,15}$/.test(id) && !RESERVED.has(id)
 const OPS = { ready: ['sumi', 'call', 'op'], account: ['sumi', 'call', 'op'], unsaved: ['sumi', 'call', 'op', 'value'],
-  service: ['sumi', 'call', 'op', 'action', 'arg'] }
+  service: ['sumi', 'call', 'op', 'action', 'arg'], send: ['sumi', 'call', 'op', 'profile', 'folder'],
+  receive: ['sumi', 'call', 'op', 'profile', 'folder', 'name', 'size'] }
 const bytes = s => new TextEncoder().encode(s).length
+
+// A file name as the device takes it, with nothing in it that shows as something else, such as a
+// mark that turns the direction of the text.
+export const fileNameOk = s => typeof s === 'string' && bytes(s) >= 1 && bytes(s) <= 128 &&
+  !/^\.|[. ]$|[\\/:*?"<>|]|[\p{Cc}\p{Cf}\p{Cs}\p{Zl}\p{Zp}]/u.test(s)
+const between = (n, max) => Number.isInteger(n) && n >= 0 && n <= max
+
+// The declaration with its folder only when the device granted it to this window.
+export function grant(declared, folders) {
+  const { folder, ...rest } = declared
+  return folder !== undefined && folders && Object.hasOwn(folders, declared.id) && folders[declared.id] === folder
+    ? declared : rest
+}
 
 // What a message asks, or why it is refused. A message that is not from the frame is not
 // answered at all: { ignore }. One that is gets { refuse, call } and an answer that says so.
@@ -39,6 +59,14 @@ export function check(declared, frame, event) {
   if (m.op === 'account') return declared.account === undefined ? { refuse: 'denied', call } : { call, op: 'account' }
   if (m.op === 'ready') return { call, op: 'ready' }
   if (m.op === 'unsaved') return typeof m.value === 'boolean' ? { call, op: 'unsaved', value: m.value } : { refuse: 'denied', call }
+  if (m.op === 'send' || m.op === 'receive') {
+    const { profile, folder, name, size } = m, one = m.op === 'receive'
+    if (!declared.folder || !between(profile, 7) || typeof folder !== 'string' ||
+        (folder && !folder.split('/').every(fileNameOk)) || (one && (!fileNameOk(name) || !between(size, FILE_MAX))))
+      return { refuse: 'denied', call }
+    if (bytes(folder) + (one ? bytes(name) : 128) > 389) return { refuse: 'too-large', call }
+    return { call, op: m.op, profile, folder, ...one && { name, size } }
+  }
   const { action, arg } = m
   if (typeof action !== 'string' || typeof arg !== 'string' || CORE_ONLY.has(action) ||
       !Array.isArray(declared.service) || !declared.service.includes(action)) return { refuse: 'denied', call }
@@ -48,7 +76,7 @@ export function check(declared, frame, event) {
 
 // The words a failed service call is answered with. The device's code goes along.
 function failure(e) {
-  if (e?.word === 'https') return { error: 'https' }
+  if (['https', 'blocked', 'denied'].includes(e?.word)) return { error: e.word }
   if (e?.message === 'closed' || e?.message === 'cancel') return { error: 'closed' }
   const code = e?.body?.code
   return Number.isInteger(code) ? { error: 'failed', code } : { error: 'failed' }
@@ -56,9 +84,10 @@ function failure(e) {
 
 // Answers one frame. `send(action, arg, binary)` makes the call to the app's own service, with the app's
 // id put in by the caller; `account()` shows the Portal's account form; `unsaved(on)` notes that
-// closing the window would lose something. One service call at a time.
-export function makeBridge({ id, declared, frame, send, account, unsaved, hello }) {
-  let pending = 0, live = true
+// closing the window would lose something; `transfer(asked)` puts a question about files to the
+// person and gives done or cancelled. One service call or question at a time.
+export function makeBridge({ id, declared, frame, send, account, unsaved, transfer, hello }) {
+  let pending = 0, asking = false, live = true
   const answer = (call, fields, transfer) => {
     // The frame's origin is opaque, so no other target can be named. Only its window gets it.
     if (live) frame()?.postMessage({ sumi: 1, reply: call, ...fields }, '*', transfer)
@@ -76,7 +105,7 @@ export function makeBridge({ id, declared, frame, send, account, unsaved, hello 
       answer(call, { value: { id, version: declared.version, ...hello() } })
       return asked
     }
-    if (asked.op === 'account') {
+    if (asked.op === 'account' && !asking) {
       answer(call, { value: true })
       account()
       return asked
@@ -86,12 +115,17 @@ export function makeBridge({ id, declared, frame, send, account, unsaved, hello 
       answer(call, { value: true })
       return asked
     }
-    if (pending) {
+    if (pending || asked.op === 'account') {
       answer(call, { error: 'busy' })
       return { refuse: 'busy', call }
     }
     pending = call
+    asking = asked.op !== 'service'
     try {
+      if (asking) {
+        answer(call, { value: await transfer(asked) })
+        return asked
+      }
       // Which calls answer in bytes is the app's declaration to make, never the message's.
       const binary = !!declared.binary?.includes(asked.action)
       const value = await send(asked.action, asked.arg, binary)
@@ -107,6 +141,7 @@ export function makeBridge({ id, declared, frame, send, account, unsaved, hello 
       answer(call, failure(e))
     } finally {
       pending = 0
+      asking = false
     }
     return asked
   }
@@ -134,9 +169,10 @@ export function accountFields(spec) {
 // made from, or null. A file on the card may have been made by hand. The id has to be the one asked for.
 export function readDeclaration(id, value) {
   if (!plain(value) || value.id !== id || !extensionIdOk(id)) return null
-  const { version, name, names = {}, service, binary = [], window: size, account, help = {}, examples = {} } = value
+  const { version, name, names = {}, service, binary = [], window: size, account, help = {}, examples = {}, folder } = value
   const fields = account === undefined ? [] : accountFields(account)
-  const ok = typeof version === 'string' && version.length >= 1 && version.length <= 15 &&
+  const ok = (folder === undefined || (Object.hasOwn(FOLDERS, id) && folder === FOLDERS[id])) &&
+    typeof version === 'string' && version.length >= 1 && version.length <= 15 &&
     typeof name === 'string' && name.length >= 1 && name.length <= 31 &&
     texts(names, (k, s) => /^[a-z]{2}$/.test(k) && s.length <= 31) &&
     Array.isArray(service) && service.length <= 16 && new Set(service).size === service.length &&

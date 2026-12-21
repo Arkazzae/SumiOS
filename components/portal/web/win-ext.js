@@ -1,10 +1,11 @@
 // A window an app brought: its page in a sandboxed frame, served by the device from the app's
 // extension file, and the Portal's own account form for the app. The page reaches the device
 // only through the checks in ext-bridge.js.
-import { h } from './dom.js'
+import { h, icon } from './dom.js'
 import { makeBridge } from './ext-bridge.js'
+import { makeFolder } from './ext-folder.js'
 import { language, t } from './i18n.js'
-import { el, call, accountForm, tool } from './service.js'
+import { el, call, accountForm } from './service.js'
 
 export function makeExtension(id, declared) {
   return (body, ctx, first) => {
@@ -14,16 +15,20 @@ export function makeExtension(id, declared) {
     const alive = () => live
     const send = (action, arg, binary) => call(id, action, arg, alive, binary)
 
+    // For the life of the window, so that a refusal still counts after its page is loaded again.
+    const files = declared.folder && makeFolder(declared.folder, root, send)
     const discard = () => !(edited || unsaved) || window.confirm(t('keyDiscard'))
 
     function showFrame() {
+      files?.stop()
       bridge?.dispose()
       edited = unsaved = false
       frame = h('iframe', { class: 'ext-frame', title: t(id), src: `/x/${id}/index.html`,
         sandbox: 'allow-scripts', referrerpolicy: 'no-referrer', allow: '' })
       const own = frame
       bridge = makeBridge({ id, declared, frame: () => own.contentWindow, send,
-        account: () => { if (discard()) showAccount() }, unsaved: on => { unsaved = on }, hello: () => ({ language: language() }) })
+        account: () => { if (discard()) showAccount() }, unsaved: on => { unsaved = on },
+        transfer: asked => files.transfer(asked, () => live && frame === own), hello: () => ({ language: language() }) })
       // A page that goes somewhere else loses the bridge: only the app's own page gets answers.
       let loads = 0
       frame.addEventListener('load', () => {
@@ -32,6 +37,7 @@ export function makeExtension(id, declared) {
       root.replaceChildren(frame)
     }
     function failed(text) {
+      files?.stop()
       bridge?.dispose()
       unsaved = false
       bridge = frame = null
@@ -40,12 +46,14 @@ export function makeExtension(id, declared) {
     }
 
     async function showAccount() {
+      files?.stop()
       bridge?.dispose()
       edited = unsaved = false
       bridge = frame = null
       const panel = el('svc-panel'), status = h('div', { class: 'svc-status', role: 'status' })
       const view = el('svc svc-ext', el('svc-top', el('svc-context', el('svc-name', t('netAccount'))),
-        tool('back', t('netBack'), () => { if (discard()) showFrame() })), panel, status)
+        h('button', { type: 'button', class: 'svc-tool', title: t('netBack'), 'aria-label': t('netBack'),
+          onClick: () => { if (discard()) showFrame() } }, icon('M10 3L5 8l5 5', { size: 18 }))), panel, status)
       root.replaceChildren(view)
       const say = s => { status.textContent = s }
       say(t('loading') + '…')
@@ -102,6 +110,7 @@ export function makeExtension(id, declared) {
       open, dirty: () => edited || unsaved, commands: { prefsReload: () => open() },
       dispose() {
         live = false
+        files?.stop()
         bridge?.dispose()
         window.removeEventListener('message', listener)
         window.removeEventListener('blur', focused)

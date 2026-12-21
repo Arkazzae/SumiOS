@@ -6,5 +6,16 @@
   },
   "version": "1.0.0",
   "summary": "Browse a remote folder and transfer files to and from the card",
-  "icon": "icon.svg"
+  "icon": "icon.svg",
+  "portal": {
+    "service": ["hosts", "list"],
+    "folder": "/ftp",
+    "account": "host port? user password root? implicit! upload!",
+    "help": {
+      "en": "FTPS in EPSV passive mode. Files are stored in /ftp on the microSD card.",
+      "pl": "FTPS z trybem pasywnym EPSV. Pliki trafiają do /ftp na karcie microSD."
+    },
+    "examples": {"root": "/", "port": "21"},
+    "window": [896, 556]
+  }
 }

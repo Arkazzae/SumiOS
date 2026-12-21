@@ -808,3 +808,26 @@ test('USB Store accepts only the selected real package, in order, and checks its
     }
   } finally { await usb.close() }
 })
+
+test('canned answers stand in for the services of apps, for a paired browser only', async () => {
+  const folder = mkdtempSync(join(tmpdir(), 'portal-answers-'))
+  const portal = createPortal({ card: join(folder, 'card'), answers: { hello: { list: 'One\n' } } })
+  await new Promise(done => portal.server.listen(0, '127.0.0.1', done))
+  const base = `http://127.0.0.1:${portal.server.address().port}`
+  const post = (path, body, cookie = '') => fetch(base + path, { method: 'POST', body, headers: { origin: base, cookie } })
+  try {
+    assert.equal((await post('/api/service', 'hello\nlist\n0')).status, 401)
+    const { token } = await (await post('/api/pair', JSON.stringify({ code: portal.code }))).json()
+    const ask = async body => {
+      const res = await post('/api/service', body, 'sumi=' + token)
+      return [res.status, await res.text()]
+    }
+    assert.deepEqual(await ask('hello\nlist\n0'), [200, 'One\n'])
+    assert.deepEqual(await ask('hello\nsettings\n'), [200, ''])
+    for (const body of ['hello\nother\n', 'mail\nlist\n', 'constructor\nname\n', 'hello'])
+      assert.deepEqual(await ask(body), [409, '{"error":"service","code":-4}'], body)
+  } finally {
+    await portal.close()
+    rmSync(folder, { recursive: true, force: true })
+  }
+})

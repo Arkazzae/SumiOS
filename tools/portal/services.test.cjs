@@ -33,7 +33,8 @@ const fixture = {
   docker: { hosts: [['Dom', 'docker.example.test']], list: [['a'.repeat(64), 'navidrome', 'running', 'deluan/navidrome:latest'],
     ['b'.repeat(64), 'assistant', 'running', 'home-assistant:stable'], ['c'.repeat(64), 'backup', 'exited', 'alpine:latest']],
     logs: '10:32:18  INFO  Starting scanner\n10:32:18  INFO  Library scan complete\n10:32:19  INFO  Listening on port 4533' },
-  ftp: { hosts: [['Pracownia', 'FTPS']], list: [['Praca', 'dir', '0'], ['notatki.txt', 'file', '28'], ['zdjecie.bmp', 'file', '42770']] },
+  ftp: { settings: '[profile]\nname=Pracownia\nstored=1\nhost=ftp.example.test\nport=\nuser=ola\nroot=/\nimplicit=0\nupload=1\n',
+    hosts: [['Pracownia', 'FTPS']], list: [['Praca', 'dir', '0'], ['notatki.txt', 'file', '28'], ['zdjecie.bmp', 'file', '42770']] },
   ssh: { hosts: [['Pracownia', 'mini.example.test']], exec: 'mini.example.test' },
 }
 
@@ -42,12 +43,16 @@ async function test(browser, language, mobile) {
   const card = mkdtempSync(join(tmpdir(), 'sumi-services-'))
   mkdirSync(join(card, 'ftp'))
   writeFileSync(join(card, 'ftp', 'projekt.md'), 'test')
+  writeFileSync(join(card, 'ftp', 'raport  2026.txt'), 'x'.repeat(2048))
+  writeFileSync(join(card, 'ftp', 'wykres.bmp'), 'bmp')
+  writeFileSync(join(card, 'ftp', '.ukryty'), 'x')
+  mkdirSync(join(card, 'ftp', 'Folder'))
   const portal = createPortal({ card, language })
   await new Promise(resolve => portal.server.listen(0, '127.0.0.1', resolve))
   const base = 'http://127.0.0.1:' + portal.server.address().port
   const page = await browser.newPage({ viewport: mobile ? { width: 390, height: 844 } : { width: 1360, height: 840 }, reducedMotion: 'reduce' })
   const errors = [], sent = [], ticket = '00aabbcc11223344'
-  let reply = '', locked = false, missing = false
+  let reply = '', locked = false, missing = false, taken = ''
   page.on('pageerror', e => { errors.push(String(e)); console.error(e.message) })
   // The Portal's own questions. A window from an app asks inside its frame.
   let asked = 0, agree = true
@@ -65,19 +70,14 @@ async function test(browser, language, mobile) {
     if (id === 'cancel') return route.fulfill({ status: 200, body: '' })
     sent.push(body)
     if (missing && action === 'list') return route.fulfill({ status: 409, json: { error: 'service', code: -2 } })
+    if (taken && action === 'put' && body.split('\n')[3] === taken)
+      return route.fulfill({ status: 409, json: { error: 'service', code: -8 } })
     const value = fixture[id][action] || ''
     reply = Array.isArray(value) ? value.map(r => r.join('\t')).join('\n') + '\n' : value
     if (id === 'nami' && action === 'cover') reply = Buffer.from(new Uint16Array(9216).fill(0x07e0).buffer)
     return route.fulfill({ status: 202, body: ticket })
   })
   const get = css => page.locator(css)
-  const wait = () => get('.svc:not([aria-busy])').waitFor()
-  const launch = async id => {
-    await get('.dock [data-shortcut="launcher"]').click()
-    await get('.app-tile:not([data-device]):has(img[src="/icons/' + id + '.svg"])').click()
-    await wait()
-  }
-  const close = () => get('.win:has(.svc) .wx').click()
   const shot = async name => {
     const layout = await get('.svc').evaluate(el => [el.scrollWidth, el.clientWidth])
     assert.equal(layout[0], layout[1], name)
@@ -89,7 +89,7 @@ async function test(browser, language, mobile) {
   // A window an app brings, in a sandboxed frame that reaches the device only through the
   // Portal's checks. Everything in it is looked for inside the frame.
   const frame = page.frameLocator('.ext-frame')
-  const inside = css => frame.locator(css)
+  const inside = (css, options) => frame.locator(css, options)
   const idle = () => inside('.svc:not([aria-busy])').waitFor()
   const enter = async id => {
     await get('.dock [data-shortcut="launcher"]').click()
@@ -222,6 +222,147 @@ async function test(browser, language, mobile) {
     assert.equal(asked, 2)
   }
 
+  // Files move only after the Portal's own question, which no script in the window can answer.
+  async function transfers() {
+    const view = get('.file-ask'), yes = view.locator('button.primary'), no = view.locator('.svc-actions button').first()
+    const moves = () => sent.filter(x => /^ftp\n(get|put)\n/.test(x))
+    const status = text => inside('.svc-status', { hasText: text }).waitFor()
+    const pl = language === 'pl'
+    const own = () => page.frames().find(f => f.url().endsWith('/x/ftp/index.html'))
+    // What the window hears for a raw message, which skips sumi.js.
+    const raw = message => own().evaluate(m => new Promise(done => {
+      setTimeout(() => done({ error: 'no answer' }), 15000)
+      addEventListener('message', function hear(e) {
+        if (e.data?.reply !== m.call) return
+        removeEventListener('message', hear)
+        done(e.data)
+      })
+      parent.postMessage({ sumi: 1, ...m }, '*')
+    }), message)
+    await enter('ftp')
+    await inside('.svc:not([aria-busy]) .ftp-item').first().waitFor()
+    await picture('ftp')
+
+    // Download: the real name and size, the server and the folder. Cancel sends nothing.
+    await inside('.ftp-item').nth(1).click()
+    await view.waitFor()
+    assert.equal(await get('.ext-frame').isVisible(), false)
+    assert(await yes.isDisabled())
+    const text = await view.innerText()
+    for (const part of ['notatki.txt', '28 B', 'Pracownia, folder: /', '/ftp']) assert(text.includes(part), part)
+    await shot('ftp-get')
+    assert.deepEqual(moves(), [])
+    await no.click()
+    await idle()
+    assert.deepEqual(moves(), [])
+    await inside('.ftp-item').first().click()
+    await inside('.ftp-bar', { hasText: '/Praca' }).waitFor()
+    await idle()
+    await inside('.ftp-item').nth(1).click()
+    await yes.click()
+    await status(pl ? 'zakończone' : 'complete')
+    assert.deepEqual(moves(), ['ftp\nget\n0\nPraca/notatki.txt\n28'])
+
+    // Upload: the Portal's list of the folder, then every picked file named with its size.
+    const before = sent.length
+    await inside('.ftp-bar .primary').click()
+    await view.waitFor()
+    assert.deepEqual(await view.locator('label span').allTextContents(), ['projekt.md', 'raport  2026.txt', 'wykres.bmp'])
+    assert(await yes.isDisabled())
+    for (const i of [0, 1, 2]) await view.locator('input').nth(i).check()
+    await shot('ftp-pick')
+    await yes.click()
+    await view.locator('input').first().waitFor({ state: 'detached' })
+    assert.deepEqual(await view.locator('label').allTextContents(), ['projekt.md4 B', 'raport  2026.txt2 KB', 'wykres.bmp3 B'])
+    assert.equal(await view.locator('label span').nth(1).evaluate(e => getComputedStyle(e).whiteSpace), 'pre-wrap')
+    await shot('ftp-put')
+    assert.deepEqual(sent.slice(before).filter(x => /\nput\n/.test(x)), [])
+    // The first that fails is the last one sent, and each line says how it went.
+    taken = 'Praca/raport  2026.txt'
+    await yes.click()
+    await get('.file-results').waitFor()
+    await status(pl ? 'Nie wysłano wszystkiego' : 'did not finish')
+    assert.deepEqual(moves().slice(1), ['ftp\nput\n0\nPraca/projekt.md\n4', 'ftp\nput\n0\nPraca/raport  2026.txt\n2048'])
+    assert.deepEqual(await get('.file-results small').allTextContents(), pl
+      ? ['Wysłano', 'Nie wysłano: nazwa jest zajęta lub plik się zmienił', 'Nie wysłano']
+      : ['Uploaded', 'Not sent: the name is taken or the file changed', 'Not sent'])
+    await picture('ftp-results')
+    taken = ''
+
+    // A script in the window sees no name on the card, whatever way it ends, and no other message helps.
+    const total = moves().length
+    const answer = raw({ call: 900, op: 'send', profile: 0, folder: '' })
+    await view.locator('input').first().check()
+    await yes.click()
+    await view.locator('input').first().waitFor({ state: 'detached' })
+    await yes.click()
+    assert.deepEqual(await answer, { sumi: 1, reply: 900, value: 'done' })
+    assert.equal(moves().length, total + 1)
+    for (const m of [{ call: 901, op: 'service', action: 'put', arg: '0\nprojekt.md\n4' }, { call: 902, op: 'service', action: 'get', arg: '0\na\n1' },
+      { call: 903, op: 'files', path: '/ftp' }, { call: 904, op: 'send', profile: 0, folder: '', files: ['projekt.md'] },
+      { call: 905, op: 'receive', profile: 0, folder: '', name: '../notes/a.txt', size: 1 }, { call: 906, op: 'send', profile: 5, folder: '' }])
+      assert.deepEqual(await raw(m), { sumi: 1, reply: m.call, error: 'denied' })
+    assert.equal(await view.count(), 0)
+
+    // More than sixteen cannot be sent at once.
+    for (let i = 0; i < 14; i++) writeFileSync(join(card, 'ftp', 'z' + i), '')
+    const many = raw({ call: 907, op: 'send', profile: 0, folder: '' })
+    await view.waitFor()
+    for (const box of await view.locator('input').all()) await box.check()
+    assert(await yes.isDisabled())
+    await view.locator('input').last().uncheck()
+    assert(await yes.isEnabled())
+    // Esc is a no, and so is a refusal in the second step. After two in a row the window gets no question.
+    await no.focus()
+    await page.keyboard.press('Escape')
+    assert.deepEqual(await many, { sumi: 1, reply: 907, value: 'cancelled' })
+    const again = raw({ call: 908, op: 'receive', profile: 0, folder: '', name: 'a.txt', size: 1 })
+    await no.click()
+    assert.equal((await again).value, 'cancelled')
+    for (const m of [{ call: 909, op: 'receive', profile: 0, folder: '', name: 'a.txt', size: 1 }, { call: 910, op: 'send', profile: 0, folder: '' }])
+      assert.equal((await raw(m)).error, 'blocked')
+    assert.equal(await view.count(), 0)
+    assert.equal(moves().length, total + 1)
+    // Loading the page again in the same window does not help. Opening the window again does.
+    await inside('.svc-top > .svc-tool').last().click()
+    await get('.svc-ext .svc-profile [name=host]').waitFor()
+    assert.equal(await get('.svc-ext .svc-profile [name=port]').getAttribute('placeholder'), '21')
+    // The stored password goes with the server it was given for, as the device checks.
+    const field = name => get('.svc-ext .svc-profile [name=' + name + ']')
+    const retyped = () => field('password').evaluate(e => e.required)
+    assert.equal(await retyped(), false)
+    await field('root').fill('/inny')
+    await field('upload').uncheck()
+    assert.equal(await retyped(), false)
+    await field('implicit').check()
+    assert.equal(await retyped(), true)
+    await get('.svc-ext .svc-top button').click()
+    await inside('.svc:not([aria-busy]) .ftp-item').first().waitFor()
+    await inside('.ftp-item').nth(1).click()
+    await status(pl ? 'Dwie odmowy' : 'twice in a row')
+    await leave()
+    await enter('ftp')
+    await inside('.svc:not([aria-busy]) .ftp-item').first().waitFor()
+    await inside('.ftp-item').nth(1).click()
+    await view.waitFor()
+    // A question that goes away with its page means no, whether the account opens or the window closes.
+    if (!mobile) {
+      await get('.dock [data-shortcut=settings]').click()
+      await get('.pref-tabs button').nth(4).click()
+      await get('.account-list button:has(img[src="/x/ftp/icon.svg"])').click()
+      await get('.svc-ext .svc-profile').waitFor()
+      assert.equal(await view.count(), 0)
+      await get('.svc-ext .svc-top button').click()
+      await inside('.svc:not([aria-busy]) .ftp-item').first().waitFor()
+      await inside('.ftp-item').nth(1).click()
+      await view.waitFor()
+    }
+    await leave()
+    await page.waitForTimeout(200)
+    assert.equal(moves().length, total + 1)
+    if (!mobile) await get('.win .wx').click()
+  }
+
   try {
     await page.goto(base)
     await get('.digit').first().fill(portal.code)
@@ -292,12 +433,7 @@ async function test(browser, language, mobile) {
     assert.deepEqual(controls(), ['docker\nstop\n0\n' + web, 'docker\nstart\n0\n' + stopped])
     assert.equal(await inside('button.container[aria-pressed=true] strong').innerText(), 'backup')
     await leave()
-    await launch('ftp')
-    await get('.ftp-item').nth(1).click()
-    await wait()
-    assert(sent.includes('ftp\nget\n0\nnotatki.txt\n28'))
-    await shot('ftp')
-    await close()
+    await transfers()
     await enter('ssh')
     await inside('.ssh-cmd input').fill('hostname')
     await inside('.ssh-cmd input').press('Enter')
@@ -324,9 +460,6 @@ async function test(browser, language, mobile) {
     assert(sent.some(x => x.startsWith('news\nsave\n[profile]\nname=Serwis\nurl=https://example.test/feed\n')))
     await leave()
     locked = true
-    await launch('ftp')
-    await get('.svc-guide').waitFor()
-    await close()
     await enter('ssh')
     assert.equal(await inside('.svc-guide code').innerText(), 'https://127.0.0.1')
     await leave()

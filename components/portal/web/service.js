@@ -1,16 +1,14 @@
-// The clients use the paired device. No upstream URL is fetched by the browser.
+// Calls to the services on the paired device, and the form for their accounts. No upstream URL is
+// fetched by the browser.
 import { request } from './api.js'
-import { h, icon } from './dom.js'
+import { h } from './dom.js'
 import { t } from './i18n.js'
-import { accountOf } from './extensions.js'
+import { extensions } from './extensions.js'
 
 export const el = (cls, ...kids) => h('div', { class: cls }, ...kids)
 export const button = (text, run, cls = '') => h('button', { type: 'button', class: cls, onClick: run }, text)
 export const label = (text, cls = '') => h('span', { class: cls, text })
 export const rows = s => s ? s.replace(/\n$/, '').split('\n').map(line => line.split('\t')) : []
-export const options = (values, selected, pick, title) => h('select', {
-  'aria-label': title, onChange: e => pick(+e.target.value),
-}, values.map((name, i) => h('option', { value: i, selected: selected === i, text: name })))
 
 const api = body => request('POST', '/api/service', { body })
 const sleep = n => new Promise(resolve => setTimeout(resolve, n))
@@ -42,23 +40,15 @@ export function call(id, action, arg, alive, binary = false) {
   return task
 }
 
-const specs = {
-  ftp: 'host port? user password root? implicit! upload!',
-}
-const placeholders = {
-
-  ftp: { root: '/', port: '21' },
-}
-
 // A field label from the dictionaries, or the field's own name for a field only an app knows.
 const fieldName = name => t('netField_' + name) === 'netField_' + name ? name : t('netField_' + name)
 
 export function accountForm(id, source, save, cancel) {
-  const form = accountOf(id, { spec: specs[id], examples: placeholders[id] ?? {} })
-  // Fields that keep a stored secret when they stay the same.
-  const kept = form.extension ? form.spec.split(' ').filter(f => !/[!*]/.test(f) && !['password', 'token'].includes(f.replace('?', '')))
-    .map(f => f.replace('?', ''))
-    : ['host', 'smtp', 'from', 'url', 'user', 'port', 'pin', 'repo', 'implicit']
+  const { account: fieldList, examples = {} } = extensions.get(id)
+  // Fields that keep a stored secret when they stay the same, as same_account() in the device has
+  // them: all but the secrets, the switches that say what an account may do, and FTP's folder.
+  const kept = fieldList.split(' ').filter(f => f === 'implicit!' || !/[!*]|^(password|token|root)\b/.test(f))
+    .map(f => f.replace(/[?!]/, ''))
   const groups = source.split('[profile]\n').filter(Boolean).map(block =>
     Object.fromEntries(block.trimEnd().split('\n').map(line => {
       const i = line.indexOf('=')
@@ -79,7 +69,7 @@ export function accountForm(id, source, save, cancel) {
       update()
     }, 'remove')
     group.append(h('legend', {}, data.name || t('netNew'), remove))
-    for (const spec of ('name ' + form.spec).split(' ')) {
+    for (const spec of ('name ' + fieldList).split(' ')) {
       const name = spec.replace(/[?!*]/g, ''), check = spec.endsWith('!')
       const secret = ['password', 'token'].includes(name) || spec.includes('*')
       const type = check ? 'checkbox' : secret ? 'password' : name === 'url' ? 'url' : name === 'port' ? 'number' : 'text'
@@ -87,7 +77,7 @@ export function accountForm(id, source, save, cancel) {
         required: !/[?!]/.test(spec), spellcheck: false, autocomplete: secret ? 'new-password' : 'off',
         min: type === 'number' ? 1 : null, max: type === 'number' ? 65535 : null, pattern: name === 'url' ? 'https://.+' : null,
         maxlength: name === 'name' ? 48 : name === 'url' ? 320 : secret ? 256 : 128,
-        placeholder: form.examples[name] ?? (spec.includes('?') ? t('netOptional') : '') })
+        placeholder: examples[name] ?? (spec.includes('?') ? t('netOptional') : '') })
       group.append(h('label', { class: check ? 'check' : '' }, label(id === 'mail' && name === 'host' ? t('netImap') : fieldName(name)), input))
     }
     group.original = groups.indexOf(data)
@@ -133,13 +123,4 @@ export function accountForm(id, source, save, cancel) {
   } }, info,
   groups.some(group => group.stored === '1') ? el('svc-help', t('netSecret')) : null,
   fields, el('svc-actions', add, button(t('cancel'), cancel), submit))
-}
-
-export const tools = {
-  reload: 'M13.5 6A5.7 5.7 0 1 0 13 11M13.5 2v4h-4',
-  account: 'M3 14v-1a5 4 0 0 1 10 0v1M11 5a3 3 0 1 1-6 0 3 3 0 0 1 6 0',
-  back: 'M10 3L5 8l5 5',
-}
-export function tool(key, title, action) {
-  return h('button', { type: 'button', class: 'svc-tool', title, 'aria-label': title, onClick: action }, icon(tools[key], { size: 18 }))
 }

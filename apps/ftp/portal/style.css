@@ -1,0 +1,10 @@
+/* The FTP window: the folder of a server. The rest is in ui.css. */
+:root { --accent: #ffd185; --on-action: #282218; }
+.ftp-bar { display: flex; align-items: center; gap: 9px; min-height: 52px; padding: 7px 14px 7px 8px; border-bottom: 1px solid var(--rule); background: var(--pane); }
+.ftp-bar span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.ftp-list { flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; }
+button.ftp-item { width: 100%; justify-content: start; padding: 12px 18px; border-bottom: 1px solid var(--rule); border-radius: 0; }
+.ftp-item span:first-of-type { flex: 1; min-width: 0; text-align: left; white-space: pre; overflow: hidden; text-overflow: ellipsis; }
+.ftp-item span:nth-of-type(2) { color: var(--faint); font-size: 12px; }
+.ftp-item svg, .ftp-item span:last-child { color: var(--accent); }
+.ftp-help { margin: 0; padding: 12px 18px; color: var(--faint); font-size: 13px; line-height: 1.5; }

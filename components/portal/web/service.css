@@ -1,6 +1,6 @@
 /* App windows share the desktop chrome. Resize the app against its own pane. */
-.ext { flex: 1; min-height: 0; display: flex; background: var(--deep); }
-.ext-frame { flex: 1; width: 100%; border: 0; display: block; }
+.ext { flex: 1; min-height: 0; display: flex; flex-direction: column; background: var(--deep); }
+.ext-frame { flex: 1; min-height: 0; width: 100%; border: 0; display: block; }
 .account-list { overflow: auto; padding: 0 24px 24px; }
 .account-list button {
   width: 100%; padding: 13px 0; color: inherit; background: none; display: flex;
@@ -16,7 +16,6 @@
   flex: 1; min-height: 0; display: flex; flex-direction: column; font-size: 14px;
   color: var(--fg); background: var(--bg); container: app / inline-size;
 }
-.svc-ftp { --accent: #ffd185; --action: #ffd185; --on-action: #282218; }
 .svc :focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .svc button {
   display: inline-flex; gap: 8px; align-items: center; justify-content: center;
@@ -28,32 +27,20 @@
 }
 .svc button.primary:hover { filter: brightness(.94); }
 .svc h2 { font-weight: 650; font-size: 23px; margin: 0; letter-spacing: -.025em; line-height: 1.22; overflow-wrap: anywhere; }
-.svc input, .svc select, .svc textarea {
+.svc input {
   color: var(--fg); background: var(--pane); border: 1px solid var(--rule); border-radius: 8px;
   min-width: 0; padding: 8px 11px; accent-color: var(--accent); line-height: 1.4;
 }
-.svc input::placeholder, .svc textarea::placeholder { color: var(--faint); }
-.svc-top, .svc-context, .svc-name, .svc-actions, .svc-labelbar, .svc-byline {
+.svc input::placeholder { color: var(--faint); }
+.svc-top, .svc-context, .svc-name, .svc-actions {
   display: flex; min-width: 0; align-items: center; gap: 9px;
 }
 .svc-top { border-bottom: 1px solid var(--rule); padding: 11px 15px; min-height: 58px; gap: 4px; }
 .svc-name { font-size: 17px; flex: none; letter-spacing: -.02em; font-weight: 700; }
 .svc-context { flex: 1; margin-right: 8px; gap: 22px; }
-.svc-context select { max-width: 50%; text-overflow: ellipsis; font-weight: 550; }
 .svc button.svc-tool { width: 34px; height: 34px; padding: 0; flex: none; color: var(--faint); }
 .svc-panel { display: flex; flex-direction: column; flex: 1; min-height: 0; overflow: auto; }
 .svc-status:not(:empty) { background: var(--pane); color: var(--fg); font-size: 13px; padding: 9px 16px; border-top: 1px solid var(--rule); }
-.svc[aria-busy] .svc-status { color: var(--accent); }
-.ftp-pair { display: flex; flex: 1; min-height: 0; }
-.ftp-side { flex: 1; min-width: 0; overflow: auto; overscroll-behavior: contain; }
-.svc-main { flex: 1; min-width: 0; }
-.svc-main > * { display: block; }
-.svc-main > :is(strong,span), .ftp-item span:first-of-type {
-  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-weight: inherit;
-}
-.svc-main span { margin-top: 4px; font-size: 13px; color: var(--faint); font-weight: 450; }
-.svc-date { color: var(--faint); font-variant-numeric: tabular-nums; font-size: 13px; }
-.svc-byline { color: var(--faint); font-size: 13px; margin: 16px 0; overflow-wrap: anywhere; }
 .svc-actions { flex-wrap: wrap; justify-content: end; }
 .svc-actions button { border: 1px solid var(--rule); }
 .svc-empty, .svc-help { font-size: 13px; line-height: 1.5; color: var(--faint); }
@@ -76,24 +63,21 @@
 }
 .svc-settings .svc-actions button:first-child { margin-right: auto; }
 
-/* FTP */
-.svc-labelbar { justify-content: space-between; border-bottom: 1px solid var(--rule); min-height: 50px; padding: 6px 14px; overflow-wrap: anywhere; }
-.ftp-side:first-child { border-right: 1px solid var(--rule); }
-.ftp-side .svc-labelbar { position: sticky; top: 0; background: var(--pane); }
-.ftp-side:first-child .svc-labelbar { justify-content: start; padding-left: 6px; }
-.svc button.ftp-item { width: 100%; justify-content: start; border-bottom: 1px solid var(--rule); border-radius: 0; }
-.ftp-item span:first-of-type { text-align: left; flex: 1; }
-.ftp-item svg, .ftp-item span:last-child { color: var(--accent); }
-.ftp-item span:nth-of-type(2) { color: var(--faint); font-size: 12px; }
+/* A question about files, in the place of the window's frame, and how each upload went, under it.
+   Names keep their spaces, so that none can push the end of a name out of sight. */
+.file-ask .svc-profile input { flex: none; }
+.file-ask small, .file-results small { margin-left: auto; color: var(--faint); font-size: 13px; }
+.svc:is(.file-ask, .file-results) span { width: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
+.svc.file-results { flex: none; max-height: 40%; overflow: auto; padding: 0 16px 10px; border-top: 1px solid var(--rule); }
+.file-results .svc-profile { margin: 8px 0; }
+.file-results .svc-profile div { display: flex; gap: 16px; padding: 5px 0; }
+.file-results button { align-self: end; }
 
 @container app (max-width: 660px) {
   .svc-top { padding: 8px 10px; gap: 2px; }
   .svc-context { gap: 8px; margin-right: 2px; }
-  .svc-context select { flex: 1; max-width: none; }
   .svc-settings, .svc-guide { padding: 16px; }
   .svc-name { font-size: 15px; gap: 6px; }
-  .svc-ftp .ftp-pair { flex-direction: column; }
-  .ftp-side:first-child { border-right: 0; border-bottom: 1px solid var(--rule); }
 }
 @container app (max-width: 490px) {
   .svc-profile label { gap: 8px; }

@@ -9,7 +9,7 @@ import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { after, before, describe, test } from 'node:test'
 import { gunzipSync } from 'node:zlib'
-import { ARG_MAX, BINARY_MAX, MESSAGE_MAX, check, extensionIdOk, makeBridge, readDeclaration } from '../../components/portal/web/ext-bridge.js'
+import { ARG_MAX, BINARY_MAX, FILE_MAX, MESSAGE_MAX, check, extensionIdOk, grant, makeBridge, readDeclaration } from '../../components/portal/web/ext-bridge.js'
 import { createPortal } from './mock.mjs'
 import { EXTENSION_HEADERS, parseExtension } from './extension.mjs'
 
@@ -38,8 +38,9 @@ describe('the checks of a message from an app window', () => {
   })
 
   test('the calls only the Portal makes are refused even when declared', () => {
-    const greedy = { ...declared, service: [...declared.service, 'settings', 'save', 'poll', 'cancel'] }
-    for (const action of ['settings', 'save', 'poll', 'cancel'])
+    const own = ['settings', 'save', 'poll', 'cancel', 'get', 'put']
+    const greedy = { ...declared, service: [...declared.service, ...own] }
+    for (const action of own)
       assert.equal(check(greedy, frame, ask(6, 'service', { action, arg: '' })).refuse, 'denied', action)
   })
 
@@ -100,20 +101,61 @@ describe('the checks of a message from an app window', () => {
     assert.ok(readDeclaration('github', { ...declared, names: { pl: 'GitHub' }, help: { en: 'Token.' }, examples: { repo: 'a/b' } }))
   })
 
+  const ftp = { id: 'ftp', version: '1.0.0', name: 'FTP', service: ['hosts', 'list'], folder: '/ftp', window: [896, 556] }
+  const one = { profile: 0, folder: 'Praca/2026', name: 'plan.txt', size: 28 }
+
+  test('a question about files passes only for a window that was granted a folder', () => {
+    assert.deepEqual(check(ftp, frame, ask(1, 'receive', one)), { call: 1, op: 'receive', ...one })
+    assert.deepEqual(check(ftp, frame, ask(2, 'send', { profile: 7, folder: '' })), { call: 2, op: 'send', profile: 7, folder: '' })
+    for (const app of [declared, grant(ftp, {}), grant(ftp, undefined)]) {
+      assert.equal(check(app, frame, ask(3, 'receive', one)).refuse, 'denied')
+      assert.equal(check(app, frame, ask(4, 'send', { profile: 0, folder: '' })).refuse, 'denied')
+    }
+  })
+
+  test('the device grants the folder, and the declaration only asks for it', () => {
+    assert.equal(grant(ftp, { ftp: '/ftp' }).folder, '/ftp')
+    for (const folders of [undefined, null, {}, { ftp: '/' }, { github: '/ftp' }, Object.create({ ftp: '/ftp' }), 'ftp'])
+      assert.equal(grant(ftp, folders).folder, undefined, JSON.stringify(folders))
+    assert.equal(grant(declared, { github: '/ftp' }).folder, undefined)
+    assert.equal(readDeclaration('ftp', ftp), ftp)
+    for (const folder of ['/', '/notes', '/ftp/', '/ftp/../notes', null, 7])
+      assert.equal(readDeclaration('ftp', { ...ftp, folder }), null, String(folder))
+    assert.equal(readDeclaration('github', { ...declared, folder: '/ftp' }), null)
+  })
+
+  test('a question about files names no card path, no other server and no file that shows as another', () => {
+    const refused = fields => assert.equal(check(ftp, frame, ask(5, 'receive', { ...one, ...fields })).refuse, 'denied', JSON.stringify(fields))
+    // No field for a path on the card or a server, for either question.
+    for (const extra of [{ path: '/notes/a.txt' }, { to: '/notes' }, { host: 'evil.example' }, { arg: 'x' }]) refused(extra)
+    for (const extra of [{ name: 'a.txt' }, { files: ['a.txt'] }, { size: 1 }])
+      assert.equal(check(ftp, frame, ask(6, 'send', { profile: 0, folder: '', ...extra })).refuse, 'denied')
+    // A newline would end the argument early and start another one.
+    for (const name of ['', '.', '..', '.hidden', 'a/b', '../a', 'a\\b', 'a\nb', 'a\tb', 'a\0', 'a:b', 'end.', 'end ', 'a'.repeat(129),
+      'ł'.repeat(65), 'gpj.\u202Eexe', 'a\u200Bb', 'a\uFEFF', 'a\u2028b', 'a\uD800', 7, null, undefined]) refused({ name })
+    for (const folder of ['/', '/etc', 'a/', 'a//b', '..', 'a/../b', 'a\nb', '1\n', 7, undefined]) refused({ folder })
+    for (const profile of [-1, 8, 0.5, '0', NaN, undefined]) refused({ profile })
+    for (const size of [-1, FILE_MAX + 1, 1.5, '28', undefined]) refused({ size })
+    const deep = Array(4).fill('d'.repeat(95)).join('/')
+    assert.equal(check(ftp, frame, ask(7, 'receive', { ...one, folder: deep, name: 'abcdef' })).op, 'receive')
+    assert.equal(check(ftp, frame, ask(7, 'receive', { ...one, folder: deep, name: 'abcdefg' })).refuse, 'too-large')
+    assert.ok(check(ftp, frame, ask(8, 'receive', { ...one, name: 'Zażółć gęślą.txt', size: 0 })).op)
+  })
+
   test('a window never takes the id of a Portal window or a service word', () => {
-    for (const id of ['poll', 'cancel', 'ftp', 'files', 'settings', 'Git', 'a'.repeat(16), '', 7]) assert.equal(extensionIdOk(id), false, String(id))
-    for (const id of ['docker', 'github', 'mail', 'nami', 'news', 'ssh', 'my-app', 'x1']) assert.equal(extensionIdOk(id), true, id)
+    for (const id of ['poll', 'cancel', 'files', 'settings', 'Git', 'a'.repeat(16), '', 7]) assert.equal(extensionIdOk(id), false, String(id))
+    for (const id of ['docker', 'ftp', 'github', 'mail', 'nami', 'news', 'ssh', 'my-app', 'x1']) assert.equal(extensionIdOk(id), true, id)
     assert.equal(readDeclaration('poll', { ...declared, id: 'poll' }), null)
   })
 })
 
 describe('the bridge of one window', () => {
-  function bridge(send, app = declared) {
+  function bridge(send, app = declared, transfer = async () => assert.fail('no question was expected')) {
     const sent = [], opened = [], unsaved = []
     frame.posted = []
     const b = makeBridge({ id: 'github', declared: app, frame: () => frame, hello: () => ({ language: 'pl' }),
       send: (action, arg, binary) => { sent.push([action, arg]); return send(action, arg, binary) }, account: () => opened.push(1),
-      unsaved: on => unsaved.push(on) })
+      unsaved: on => unsaved.push(on), transfer })
     return { b, sent, opened, unsaved }
   }
 
@@ -168,6 +210,30 @@ describe('the bridge of one window', () => {
     assert.deepEqual(transfer, [first.value.buffer])
     assert.deepEqual(rest.map(([m]) => m), [{ sumi: 1, reply: 2, error: 'too-large' }, { sumi: 1, reply: 3, value: 'text' },
       { sumi: 1, reply: 4, error: 'denied' }])
+  })
+
+  test('while a question about files is open nothing else runs, and the window hears only how it ended', async () => {
+    let finish
+    const app = { ...declared, folder: '/ftp' }, question = { profile: 0, folder: '' }
+    const { b, sent, opened } = bridge(async () => '', app, () => new Promise((done, fail) => { finish = [done, fail] }))
+    const first = b.handle(ask(1, 'send', question))
+    await b.handle(ask(2, 'send', question))
+    await b.handle(ask(3, 'service', { action: 'list', arg: '0' }))
+    await b.handle(ask(4, 'account'))
+    assert.deepEqual([sent, opened], [[], []])
+    finish[0]('done')
+    await first
+    const second = b.handle(ask(5, 'send', question))
+    finish[1](Object.assign(new Error('blocked'), { word: 'blocked' }))
+    await second
+    const third = b.handle(ask(6, 'send', question))
+    finish[1](Object.assign(new Error('secret.txt'), { body: { code: -8, file: 'secret.txt' } }))
+    await third
+    await b.handle(ask(7, 'account'))
+    assert.equal(opened.length, 1)
+    assert.deepEqual(frame.posted.map(([m]) => m), [{ sumi: 1, reply: 2, error: 'busy' }, { sumi: 1, reply: 3, error: 'busy' },
+      { sumi: 1, reply: 4, error: 'busy' }, { sumi: 1, reply: 1, value: 'done' }, { sumi: 1, reply: 5, error: 'blocked' },
+      { sumi: 1, reply: 6, error: 'failed', code: -8 }, { sumi: 1, reply: 7, value: true }])
   })
 
   test('unsaved text is noted even while a call runs, and nothing of it goes to the device', async () => {
@@ -225,7 +291,7 @@ describe('extension files in the mock', () => {
   test('the list needs a session and names the carried windows first', async () => {
     assert.equal((await call('GET', '/api/extensions')).status, 401)
     const r = await call('GET', '/api/extensions', token)
-    assert.deepEqual(JSON.parse(r.raw), { extensions: carried })
+    assert.deepEqual(JSON.parse(r.raw), { extensions: carried, folders: { ftp: '/ftp' } })
   })
 
   test('each file goes gzipped, sandboxed and framed only by the Portal', async () => {
@@ -239,7 +305,7 @@ describe('extension files in the mock', () => {
     assert.match(gunzipSync(r.raw).toString(), /<script src="sumi.js">/)
     const declared = JSON.parse(gunzipSync((await call('GET', '/x/github/portal.json')).raw))
     assert.deepEqual(declared.service, ['hosts', 'list', 'read', 'diff'])
-    for (const path of ['/x/github/', '/x/github/../index.html', '/x/github/missing.js', '/x/ftp/index.html',
+    for (const path of ['/x/github/', '/x/github/../index.html', '/x/github/missing.js', '/x/notes/index.html',
       '/x/GitHub/index.html', '/x/github/index.html/x'])
       assert.equal((await call('GET', path)).status, 404, path)
   })
@@ -262,12 +328,13 @@ describe('extension files in the mock', () => {
     // The mock has calculator and notes installed. Notes is one of the Portal's own windows.
     for (const id of ['calculator', 'demo', 'notes', 'ftp', 'news'])
       writeFileSync(join(card, 'apps', id + '.portal'), card_file(data, id))
-    assert.deepEqual(JSON.parse((await call('GET', '/api/extensions', token)).raw), { extensions: [...carried, 'calculator'] })
+    assert.deepEqual(JSON.parse((await call('GET', '/api/extensions', token)).raw), { extensions: [...carried, 'calculator'], folders: { ftp: '/ftp' } })
     assert.equal((await call('GET', '/x/calculator/app.js')).status, 200)
-    for (const id of ['demo', 'notes', 'ftp', 'other', 'broken'])
+    for (const id of ['demo', 'notes', 'other', 'broken'])
       assert.equal((await call('GET', `/x/${id}/app.js`)).status, 404, id)
     // A carried window stays the firmware's own.
     assert.match(gunzipSync((await call('GET', '/x/news/app.js')).raw).toString(), /The News window/)
+    assert.match(gunzipSync((await call('GET', '/x/ftp/app.js')).raw).toString(), /The FTP window/)
   })
 
   test('a path outside one file of one window is not found, and reads nothing else', async () => {

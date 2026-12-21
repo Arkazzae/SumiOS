@@ -32,11 +32,9 @@ export function deviceIcon(app, cls) {
     path ? icon(path, { size: 50, box: 256, fill: true }) : [...app.name][0])
 }
 
-// The service clients the Portal has. Others come with their apps, see extensions.js.
-export const services = ['ftp']
-export const hasWebApp = id => services.includes(id) || extensions.has(id) || ['notes', 'paint', 'files', 'terminal'].includes(id)
-// The apps whose accounts Settings lists: the service clients, then the apps that declared one.
-export const accountApps = () => [...services, ...[...extensions].filter(([, d]) => d.account !== undefined).map(([id]) => id)]
+export const hasWebApp = id => extensions.has(id) || ['notes', 'paint', 'files', 'terminal'].includes(id)
+// The apps whose accounts Settings lists: the ones whose window declared one.
+export const accountApps = () => [...extensions].filter(([, d]) => d.account !== undefined).map(([id]) => id)
 
 export async function launchDeviceApp(id) {
   await request('POST', '/api/apps', { body: id })

@@ -111,6 +111,17 @@ static void card_windows(void)
     CHECK(portal_extension_card_id("demo", carried, 1));
     CHECK(portal_extension_card_id("github", NULL, 0));
 
+    /* The folder of files goes to FTP's window alone, and never to one nobody vouches for. */
+    CHECK(!strcmp(portal_extension_folder("ftp", PORTAL_EXTENSION_BUILTIN), "/ftp"));
+    CHECK(!strcmp(portal_extension_folder("ftp", PORTAL_EXTENSION_OFFICIAL), "/ftp"));
+    CHECK(!portal_extension_folder("ftp", PORTAL_EXTENSION_FOREIGN));
+    CHECK(!portal_extension_folder("ftp", (portal_extension_origin_t)3));
+    static const char *const others[] = {"mail", "github", "demo", "ftp2", "ft", "FTP", ""};
+    for (size_t i = 0; i < sizeof others / sizeof *others; i++)
+        for (int from = PORTAL_EXTENSION_BUILTIN; from <= PORTAL_EXTENSION_FOREIGN; from++)
+            CHECK(!portal_extension_folder(others[i], (portal_extension_origin_t)from));
+    CHECK(!portal_extension_folder(NULL, PORTAL_EXTENSION_BUILTIN));
+
     /* And only an installed app's: the ids are paged until one matches or the list ends. */
     portal_store_request_t r = {.command = WEB_STORE_STATUS};
     pages_asked = 0;

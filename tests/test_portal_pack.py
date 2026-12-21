@@ -56,6 +56,8 @@ class Pack(unittest.TestCase):
         cases = {
             "unknown keys: files": {"files": "x"},
             "only the Portal makes the calls cancel, poll": {"service": ["poll", "cancel"]},
+            "only the Portal makes the calls get, put": {"service": ["get", "put"]},
+            "only /ftp, and only for the app ftp": {"folder": "/ftp"},
             "up to 16 different calls": {"service": ["list", "list"]},
             "calls of \"service\" that answer in bytes": {"binary": ["cover"]},
             "calls of \"service\" that answer in bytes$": {"binary": ["list", "list"]},
@@ -72,10 +74,23 @@ class Pack(unittest.TestCase):
                 self.refused(pattern)
         (self.app / "app.json").write_text(json.dumps(dict(self.info, portal=None)))
         self.refused('no "portal" object')
-        for ident in ("poll", "files", "ftp"):
+        for ident in ("poll", "files", "terminal"):
             with self.subTest(ident):
                 (self.app / "app.json").write_text(json.dumps(dict(self.info, id=ident)))
                 self.refused(f"a window of its own called {ident}")
+
+    def test_only_ftp_declares_its_folder(self):
+        ftp = ROOT / "apps" / "ftp"
+        self.assertEqual(portal.declaration(json.loads((ftp / "app.json").read_text()))["folder"], "/ftp")
+        for folder in ("/", "/ftp/", "/notes", "/ftp/../notes", "ftp", "", 7, ["/ftp"], {}):
+            with self.subTest(folder), self.assertRaisesRegex(portal.Refused, "only /ftp"):
+                portal.declaration(dict(self.info, id="ftp", portal={"folder": folder}))
+        # The browser has the same table and the device names the same folder.
+        bridge = (ROOT / "components/portal/web/ext-bridge.js").read_text()
+        self.assertIn("const FOLDERS = { ftp: '/ftp' }", bridge)
+        self.assertEqual(portal.FOLDERS, {"ftp": "/ftp"})
+        calls = re.search(r"CORE_ONLY = new Set\(\[(.*?)\]", bridge)[1]
+        self.assertEqual(set(re.findall(r"'([a-z]+)'", calls)), portal.CORE_ONLY)
 
     def test_every_list_of_taken_ids_agrees(self):
         def ids(path, start):

@@ -5,6 +5,9 @@
 //
 //   node tools/portal/mock.mjs [--port 8080] [--card build/portal/card] [--app apps/snake | --app none]
 //                              [--lang pl|en] [--dev] [--auto-accept] [--lan] [--store-flash] [--store-usb]
+//                              [--answers answers.json]
+//
+// --answers gives what the apps' services say, as {"app": {"call": "text"}}. Without it they need HTTPS.
 //
 // Open the address it prints (an IPv4 address, as on the device) and type the code it prints.
 import { randomBytes, randomInt, createHash } from 'node:crypto'
@@ -289,6 +292,8 @@ export function createPortal(options = {}) {
       return null
     }
   }
+  // As portal_extension_folder: only a carried window gets a folder, for the mock has no official list.
+  const foldersOf = ids => Object.fromEntries(ids.filter(id => id === 'ftp' && carried.has(id)).map(id => [id, '/ftp']))
   function extensionIds() {
     packBuiltin()
     const ids = [...carried.keys()]
@@ -308,6 +313,18 @@ export function createPortal(options = {}) {
     res.writeHead(200, { ...EXTENSION_HEADERS, 'Cache-Control': 'no-cache', 'Content-Encoding': 'gzip',
       'Content-Type': EXTENSION_TYPES[extension(name)], 'Content-Length': file.length })
     res.end(req.method === 'HEAD' ? undefined : file)
+  }
+
+  // The canned answers of --answers. An account is empty and saving it does nothing.
+  async function service(req, res) {
+    const parts = []
+    for await (const part of req) parts.push(part)
+    if (!o.answers) return api(res, 403, { error: 'https' })
+    const [id, action] = Buffer.concat(parts).toString().split('\n')
+    const own = Object.hasOwn(o.answers, id) ? o.answers[id] : {}
+    const text = Object.hasOwn(own, action) ? own[action] : ['settings', 'save'].includes(action) ? '' : null
+    if (typeof text !== 'string') return api(res, 409, { error: 'service', code: -4 })
+    return send(res, 200, text, { 'Content-Type': 'application/octet-stream' })
   }
 
   function serveStatic(req, res, path) {
@@ -868,12 +885,15 @@ export function createPortal(options = {}) {
       case 'PUT /api/store/package':
       case 'GET /api/store': case 'POST /api/store': case 'GET /api/store/catalog': case 'GET /api/store/installed':
         return shop(req, res, s, path, q)
-      case 'POST /api/service': return api(res, 403, { error: 'https' })
+      case 'POST /api/service': return service(req, res)
       case 'GET /api/settings': return api(res, 200, snapshot())
       case 'POST /api/settings': return changeSettings(req, res)
       case 'GET /api/status': return api(res, 200, status())
       case 'GET /api/apps': case 'POST /api/apps': return apps(req, res, q)
-      case 'GET /api/extensions': return api(res, 200, { extensions: extensionIds() })
+      case 'GET /api/extensions': {
+        const ids = extensionIds()
+        return api(res, 200, { extensions: ids, folders: foldersOf(ids) })
+      }
       case 'GET /api/files': return files(req, res, q)
       case 'GET /api/file': return getFile(req, res, q)
       case 'PUT /api/file': return putFile(req, res, q)
@@ -978,12 +998,12 @@ export function seed(card, language) {
 
 function main(argv) {
   const args = { port: 8080, card: 'build/portal/card', app: 'apps/snake', lang: 'pl', dev: false,
-    'auto-accept': false, lan: false, 'store-flash': false, 'store-usb': false }
+    'auto-accept': false, lan: false, 'store-flash': false, 'store-usb': false, answers: '' }
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i].replace(/^--/, '')
     if (!(a in args) || !argv[i].startsWith('--')) {
       console.error('usage: node tools/portal/mock.mjs [--port 8080] [--card build/portal/card] ' +
-        '[--app apps/snake | --app none] [--lang pl|en] [--dev] [--auto-accept] [--lan] [--store-flash] [--store-usb]')
+        '[--app apps/snake | --app none] [--lang pl|en] [--dev] [--auto-accept] [--lan] [--store-flash] [--store-usb] [--answers answers.json]')
       process.exit(2)
     }
     args[a] = typeof args[a] === 'boolean' ? true : argv[++i]
@@ -1003,6 +1023,7 @@ function main(argv) {
   }
   const portal = createPortal({
     card: resolve(args.card), language: args.lang, dev: args.dev, storeFlash: args['store-flash'], storeUSB: args['store-usb'],
+    answers: args.answers ? JSON.parse(readFileSync(args.answers, 'utf8')) : null,
     simPort: +args.port > 0 && +args.port <= 65435 ? +args.port + 100 : 4710,
     screen: args.app === 'none' ? 'test' : args.app,
     print: line => console.log(line),

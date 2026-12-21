@@ -119,6 +119,12 @@ bool portal_extension_card_id(const char *id, const portal_extension_t *carried,
     return true;
 }
 
+const char *portal_extension_folder(const char *id, portal_extension_origin_t origin)
+{
+    bool trusted = origin == PORTAL_EXTENSION_BUILTIN || origin == PORTAL_EXTENSION_OFFICIAL;
+    return trusted && id && !strcmp(id, "ftp") ? "/ftp" : NULL;
+}
+
 portal_result_t portal_extension_installed(portal_result_t (*shop)(portal_store_request_t *),
                                            portal_store_request_t *r, const char *id)
 {

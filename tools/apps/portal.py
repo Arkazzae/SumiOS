@@ -40,11 +40,14 @@ TYPES = {"html": "text/html; charset=utf-8", "js": "text/javascript; charset=utf
          "css": "text/css; charset=utf-8", "svg": "image/svg+xml",
          "json": "application/json; charset=utf-8", "png": "image/png"}
 # The calls only the Portal itself makes. An extension never gets them.
-CORE_ONLY = {"settings", "save", "poll", "cancel"}
-KEYS = {"service", "binary", "account", "help", "examples", "window"}
+CORE_ONLY = {"settings", "save", "poll", "cancel", "get", "put"}
+# The one folder on the card a window may ask the Portal about, by app id. The device grants it only
+# to a window it trusts, see portal_extension_folder in components/portal/src/extension.c.
+FOLDERS = {"ftp": "/ftp"}
+KEYS = {"service", "binary", "folder", "account", "help", "examples", "window"}
 # Ids the Portal's own windows use, and the words its service API takes in the place of an id.
 RESERVED = {"screen", "files", "notes", "paint", "store", "settings", "terminal", "launcher",
-            "ftp", "poll", "cancel"}
+            "poll", "cancel"}
 FIELD = re.compile(r"([a-z]{1,15})([?!*]{0,2})")
 
 
@@ -71,6 +74,9 @@ def declaration(info):
     if (not isinstance(binary, list) or any(not isinstance(c, str) or c not in calls for c in binary)
             or len(set(binary)) != len(binary)):
         raise Refused("\"binary\" lists different calls of \"service\" that answer in bytes")
+    folder = portal.get("folder")
+    if folder is not None and folder != FOLDERS.get(info["id"]):
+        raise Refused("\"folder\" is only /ftp, and only for the app ftp")
     fields = []
     account = portal.get("account")
     if account is not None:
@@ -102,6 +108,8 @@ def declaration(info):
            "names": info.get("names", {}), "service": calls, "window": window}
     if binary:
         out["binary"] = binary
+    if folder is not None:
+        out["folder"] = folder
     if account is not None:
         out.update(account=account, help=help_text, examples=examples)
     return out

@@ -8,9 +8,13 @@
 //   sumi.account()                          // the Portal's own form for the app's account
 //   if (await sumi.confirm('Stop “web”?')) …  // a question drawn in this window
 //   sumi.unsaved(true)                      // the Portal asks before it closes the window
+//   await sumi.receive({ profile: 0, folder: 'docs', name: 'a.txt', size: 28 })
+//   await sumi.send({ profile: 0, folder: 'docs' })
+//                                           // 'done' or 'cancelled', only for FTP's window: the
+//                                           // Portal asks, then moves files from or to /ftp
 //
 // A refused or failed call rejects with an Error whose `word` says why: denied, too-large,
-// busy, https, closed or failed. A device error also has the device's `code`.
+// busy, https, closed, blocked or failed. A device error also has the device's `code`.
 (() => {
   'use strict'
   const waiting = new Map()
@@ -39,8 +43,8 @@
 
   // The Portal runs one service call at a time, so the next one waits here for the last.
   let last = Promise.resolve()
-  function service(action, arg = '') {
-    const answer = last.then(() => ask('service', { action: String(action), arg: String(arg) }))
+  function queued(op, fields) {
+    const answer = last.then(() => ask(op, fields))
     last = answer.catch(() => {})
     return answer
   }
@@ -86,7 +90,9 @@
 
   Object.defineProperty(window, 'sumi', { value: Object.freeze({
     ready,
-    service,
+    service: (action, arg = '') => queued('service', { action: String(action), arg: String(arg) }),
+    receive: ({ profile, folder = '', name, size }) => queued('receive', { profile, folder, name, size }),
+    send: ({ profile, folder = '' }) => queued('send', { profile, folder }),
     account: () => ask('account', {}),
     unsaved: on => ask('unsaved', { value: !!on }),
     confirm: (question, answers) => confirm(String(question), answers),

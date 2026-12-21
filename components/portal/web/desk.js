@@ -1,7 +1,6 @@
 // The desktop: the top bar, the clock and widgets, the dock and the windows.
 import { post } from './api.js'
 import { desktopMotion } from './desktop-motion.js'
-import { services } from './device-app.js'
 import { extensions, iconOf } from './extensions.js'
 import { device, localNow, refresh, startStatus, stopStatus } from './device.js'
 import { dockGestures } from './dock.js'
@@ -16,7 +15,6 @@ import { makeFiles } from './win-files.js'
 import { makeNotes } from './win-notes.js'
 import { makePaint } from './win-paint.js'
 import { makeStore } from './win-store.js'
-import { makeService } from './win-service.js'
 import { makeExtension } from './win-ext.js'
 import { makeSettings } from './win-settings.js'
 import { makeScreen } from './win-screen.js'
@@ -31,10 +29,8 @@ const CORE = [
   { id: 'settings', make: makeSettings, w: 810, h: 516, minW: 348, minH: 348 },
   { id: 'terminal', make: makeTerminal, w: 704, h: 418, minW: 340, minH: 212, apart: true },
 ]
-// The core windows, the service clients the Portal has, and the windows the apps brought.
+// The core windows and the windows the apps brought.
 const windows = () => [...CORE,
-  ...services.map(id => ({ id, service: true, w: 896, h: 556, minW: 326, minH: 322,
-    make: (body, ctx, arg) => makeService(id, body, ctx, arg) })),
   ...[...extensions].map(([id, declared]) => ({ id, service: true, w: declared.window[0], h: declared.window[1],
     minW: 326, minH: 322, make: makeExtension(id, declared) }))]
 let APPS = windows()
