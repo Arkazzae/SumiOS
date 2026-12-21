@@ -374,12 +374,13 @@ static void full(void)
     CHECK_EQ(svc_tcp_open("10.0.0.1", ECHO), SVC_TCP_NO_ROOM);
     for (unsigned i = 0; i < SVC_STACK_HANDLES; ++i)
         CHECK(wait_status(h[i], SVC_TCP_CONNECTED, 200) > 0);
-    /* A closing handle still holds its slot. */
+    /* A new connection takes over a handle that is still closing. */
     svc_tcp_close(h[0]);
-    CHECK_EQ(svc_tcp_open("10.0.0.1", ECHO), SVC_TCP_NO_ROOM);
-    settle(200);
+    CHECK_EQ(svc_stack_busy(), SVC_STACK_HANDLES);
     int again = svc_tcp_open("10.0.0.1", ECHO);
-    CHECK(again >= 0);
+    CHECK_EQ(again, h[0]);
+    CHECK(wait_status(again, SVC_TCP_CONNECTED, 200) > 0);
+    CHECK(wait_status(h[1], SVC_TCP_CONNECTED, 1) > 0);
     /* Unbinding aborts everything at once. */
     svc_stack_bind(NULL, NULL, NULL);
     CHECK_EQ(svc_stack_busy(), 0);
@@ -452,6 +453,25 @@ static void portal(void)
     CHECK_EQ(svc_stack_busy(), 0);
 }
 
+/* Connect, close, connect, close, connect with no turn in between for
+ * the FIN exchanges: a redirect chain or consecutive downloads. Each new
+ * connection takes over the oldest closing handle. */
+static void hops(void)
+{
+    for (unsigned i = 0; i < 5; ++i) {
+        int h = svc_tcp_open("10.0.0.1", ECHO);
+        CHECK(h >= 0);
+        CHECK(wait_status(h, SVC_TCP_CONNECTED, 200) > 0);
+        CHECK_EQ(svc_tcp_send(h, "h", 1), 1);
+        CHECK(wait_status(h, SVC_TCP_READABLE, 200) & SVC_TCP_READABLE);
+        char b = 0;
+        CHECK_EQ(svc_tcp_recv(h, &b, 1), 1);
+        svc_tcp_close(h);
+    }
+    settle(200);
+    CHECK_EQ(svc_stack_busy(), 0);
+}
+
 int main(void)
 {
     start();
@@ -465,6 +485,7 @@ int main(void)
     linger();
     unanswered();
     portal();
+    hops();
     full();
     printf("svc stack: %u DNS queries, %u handles of %u bytes\n", queries, SVC_STACK_HANDLES,
            (unsigned)(SVC_STACK_RX + SVC_STACK_TX));

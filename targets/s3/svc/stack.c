@@ -21,6 +21,7 @@ typedef struct {
     uint8_t phase;
     bool connected; /* ESTABLISHED was seen, so a reset is SVC_TCP_RESET */
     int8_t error;
+    uint32_t closed; /* when the caller let go, for CLOSING */
     uint8_t rx[SVC_STACK_RX], tx[SVC_STACK_TX];
 } handle_t;
 
@@ -126,8 +127,20 @@ int svc_tcp_open(const char *host, uint16_t port)
     for (unsigned i = 0; i < SVC_STACK_HANDLES && !h; ++i)
         if (st.handles[i].phase == FREE)
             h = &st.handles[i];
+    /* A new connection wins over the oldest one still finishing its FIN
+     * exchange: the caller already let that one go. */
+    handle_t *oldest = NULL;
+    for (unsigned i = 0; i < SVC_STACK_HANDLES; ++i) {
+        handle_t *c = &st.handles[i];
+        if (c->phase == CLOSING && (!oldest || (int32_t)(c->closed - oldest->closed) < 0))
+            oldest = c;
+    }
+    if (!h)
+        h = oldest;
     if (!h)
         return SVC_TCP_NO_ROOM;
+    if (h->phase == CLOSING)
+        release(h);
     h->port = port;
     h->connected = false;
     h->error = 0;
@@ -207,6 +220,7 @@ void svc_tcp_close(int handle)
     /* FIN after the queued bytes. A peer that never answers is cut off. */
     ip_tcp_close(&h->tcp);
     ip_tcp_deadline(&h->tcp, later(SVC_STACK_LINGER));
+    h->closed = st.now;
     h->phase = CLOSING;
 }
 
