@@ -3,7 +3,7 @@
 This note maps the BLE controller hardware for a native link layer.
 It uses ESP-IDF v6.1.1 C sources and headers, and disassembly of
 `libbtdm_app.a` (`bt/controller/lib_esp32c3_family/esp32s3/`) and
-`libbtbb.a` (`esp_phy/lib/esp32s3/`). Nothing here is measured.
+`libbtbb.a` (`esp_phy/lib/esp32s3/`). Nothing here is measured. Its first use is the [passive receiver](#passive-receiver) in [core.c](../../ble/core.c).
 Register offsets were compared with public RivieraWaves headers from
 other chips (see [RivieraWaves](#rivierawaves-hypothesis)). Only facts
 were taken from them: offsets, field positions, sizes. No header text.
@@ -78,7 +78,7 @@ there. Field meanings from the headers still need confirmation on the S3.
 | Offset | Role | How it is used | Evidence | Public header register `[external]` |
 | --- | --- | --- | --- | --- |
 | `+0x000` | Core control | Init writes `((x+1)>>1) \| 0x100600`; radio init ORs `0xF` | `[static]` `lld.o:r_lld_core_init`, `bt_rw_v9.o:r_rf_rw_v9_le_init` | RWBLECNTL. Init bits 3:0, 9, 10 fit 5.x (RXWINSZDEF, ADVERTFILT_EN, ANONYMOUS_ADV_FILT_EN); bit 20 is MD_DSB in 5.x, NESN_DSB in 4.2 |
-| `+0x004` | Touched at core init | — | `[static]` `lld.o:r_lld_core_init` | VERSION |
+| `+0x004` | Version | Core init asserts `0x09001B00` | `[static]` `lld.o:r_lld_core_init` | VERSION |
 | `+0x00C` | Interrupt enable mask | Init writes `0x00040166` or `0x00640166`; timer code sets/clears bit 11; AES clears bit 7 | `[static]` `r_lld_core_init`, `rwip_driver.o:r_rwip_timer_hus_set`, `rwip_aes_encrypt_sync` | INTCNTL (4.2); INTCNTL0 (5.x) |
 | `+0x010` | Interrupt status | Read at ISR entry | `[static]` `rwble.o:r_rwble_isr_hack` | INTSTAT (4.2); INTSTAT0 (5.x) |
 | `+0x018` | Interrupt acknowledge, write 1 to clear | Every handled bit is written here | `[static]` `rwip_driver.o:r_rwip_isr` | INTACK (4.2). In 5.x INTACK0 is at `+0x014` and `+0x018` is INTCNTL1 |
@@ -96,7 +96,7 @@ there. Field meanings from the headers still need confirmation on the S3.
 | `+0x0B0` | AES control, bit 0 = start, self-clearing | Polled until clear | `[static]` `rwip_driver.o:rwip_aes_encrypt_sync` | AESCNTL (5.x; 4.2 has it at `+0xE0`) |
 | `+0x0B4..+0x0C0` | AES key, 4 little-endian words | Key byte 0 in bits 7:0 of `+0xB4` | `[static]` same | AESKEY31_0..AESKEY127_96 (5.x) |
 | `+0x0C4` | AES data pointer (EM offset) | Written `0x128`; ciphertext read at EM `0x138` | `[static]` same | AESPTR (5.x) |
-| `+0x0D0` | RF test control | Bit 12 cleared at init | `[static]` `r_lld_core_init`, `lld_test.o:r_lld_test_start` | RFTESTCNTL (5.x; 4.2 at `+0x100`) |
+| `+0x0D0` | RF test control | Bit 12 cleared at init | `[static]` `r_lld_core_init`, `lld_test.o:r_lld_test_start` | RFTESTCNTL (5.x: INFINITETX 15, INFINITERX 31; 4.2 at `+0x100`) |
 | `+0x0E0` | Prefetch timing | Bits 8:0 and 25:16, in half-µs; radio init writes 250 and 446 | `[static]` `r_lld_core_init`, `r_rf_rw_v9_le_init` | TIMGENCNTL (5.x: PREFETCH_TIME 8:0, PREFETCHABORT_TIME 25:16; 4.2 at `+0x110`) |
 | `+0x0E4` | 10 ms timer target | — | `[static]` `rwip_driver.o:r_rwip_timer_10ms_set` | FINETIMTGT (5.x) |
 | `+0x0E8` | Half-slot timer target | — | `[static]` `r_rwip_timer_hs_set` | CLKNTGT1 (5.x) |
@@ -138,11 +138,13 @@ other functions.
 | `+0x208` | `0x0400` | `0x438` | 12 control structures × 90 B | `[static]` `lld_scan.o:lld_scan_sched_optimize`, `r_lld_scan_start`, `lld_con.o:r_lld_con_enc_key_load` (base `0x400`, stride 90) |
 | `+0x20C` | `0x0C00` | `0x268` | White list, 12 × 8 B at `0xC00`; resolving list, 10 × 52 B at `0xC60` (fills the rest exactly) | `[static]` `r_lld_core_init` (clears the 12 × 8 B, programs `+0x130` and `+0x170`); entry sizes `[external]`: 4.2 RAL entry 52 B, 5.x WPAL entry 10 B with a 2 B SID that the S3 seems to lack |
 | `+0x210` | `0x1000` | `0xC8` | RX descriptor ring, 10 × 20 B, word 0 = next descriptor offset | `[static]` `r_lld_core_init` loop |
-| `+0x214` | `0x1400` | `0x4EC` | Unknown; scan start computes `0x1400 + 14*n` | `[static]` `r_lld_scan_start` |
-| `+0x218` | `0x1C00` | `0x21C` | Unknown | `[static]` |
-| `+0x21C` | `0x2000` | `0x2EE` | Unknown | `[static]` |
+| `+0x214` | `0x1400` | `0x4EC` | Transmit descriptors, 14 B each | `[static]` `r_lld_scan_start`, `r_lld_con_tx_prog` |
+| `+0x218` | `0x1C00` | `0x21C` | Small transmit buffers for control PDUs, also at odd offsets | `[static]` `ble_util_buf.o` |
+| `+0x21C` | `0x2000` | `0x2EE` | Advertising buffers | `[static]` `lld_adv.o` |
 | `+0x220` | computed | computed | Buffers sized from configuration | `[static]` |
-| `+0x248`, `+0x24C`, `+0x2A0` | `0x7400` (29 KiB) and others | `0x66`, `0x110`, … | Further buffers (index up to 39 seen) | `[static]` |
+| `+0x248` | `0x7400` | `0x66` | Further buffer | `[static]` |
+| `+0x24C..+0x26C` | `0x7800 + 0x400*i` | `0x110` each | Nine receive buffers, data from octet 5 | `[static]` `ble_util_buf.o:r_ble_util_buf_init` |
+| `+0x2A0` | `0xCC00` | — | End marker, never enabled | `[static]` |
 
 Fixed segments total about 4.7 KiB before the configurable buffers
 `[static]`. A native controller can place EM in one static array
@@ -167,31 +169,31 @@ layout: sync word `+8` → `+12`, CRC init `+12` → `+16`, MAXEVTIME `+28`
 The 5.x layout does not fit (sync word `+14`, key `+56`, IV `+72`, size
 108 B) `[external]` [BK3633]. The 4.2 CS is 92 B; the S3 CS is 90 B.
 
-Predicted S3 layout for a scan event. Fields and bits come from the
-4.2 and 5.x headers, which agree on them. Offsets are the 4.2 offset
-plus 4. All of it is `[hypothesis]` and must be confirmed against an
-oracle dump (stage C) before use.
+S3 layout. The names come from the 4.2 and 5.x headers `[external]`, the
+offsets are the 4.2 offset plus 4. The library's own accesses confirm the
+rows marked with a star `[static]` `r_lld_scan_start`, `r_lld_con_start`,
+`r_lld_con_enc_key_load`. The rest is `[hypothesis]`.
 
-| Predicted S3 offset | Field | Bits in the public headers |
+| S3 offset | Field | Bits in the public headers |
 | --- | --- | --- |
-| `+0` | CNTL | FORMAT 4:0 (event type), DNABORT 8, RXBSY_EN 9, TXBSY_EN 10 |
-| `+2` | LINK-like | LINKLBL, RXCRYPT_EN 8, TXCRYPT_EN 9 (4.2 bit positions) |
-| `+4` | THRCNTL_RATECNTL? | TXRATE 1:0, RXRATE 3:2, RXTHR 15:12 |
-| `+6..+11` | Local BD address? | 5.x holds a 6-byte LEBDADDR before the sync word. Dropping the 4.2 FCNTOFFSET (2 B) and adding these 6 B gives the +4 shift exactly |
-| `+12`, `+14` | SYNCWL, SYNCWH | Access address |
-| `+16`, `+18` | CRCINIT0, CRCINIT1 | 24-bit CRC init |
+| `+0` * | CNTL | FORMAT 4:0 (event type), DNABORT 8, RXBSY_EN 9, TXBSY_EN 10 |
+| `+2` * | LINK-like | LINKLBL, RXCRYPT_EN 8, TXCRYPT_EN 9 (4.2 bit positions) |
+| `+4` * | THRCNTL_RATECNTL | TXRATE 1:0, RXRATE 3:2, RXTHR 15:12 |
+| `+6..+11` * | Local address | 5.x holds a 6-byte LEBDADDR before the sync word. Dropping the 4.2 FCNTOFFSET (2 B) and adding these 6 B gives the +4 shift exactly |
+| `+12`, `+14` * | SYNCWL, SYNCWH | Access address |
+| `+16`, `+18` * | CRCINIT0, CRCINIT1 | 24-bit CRC init |
 | `+20` | FILTPOL_RALCNTL | RAL_EN 0, RAL_MODE 1, filter policy 15:8 |
-| `+22` | HOPCNTL | CH_IDX 5:0 (channel for scan and advertising), HOP_INT 12:8, FH_EN 15; 5.x adds HOP_MODE 14:13 for CSA#2 |
+| `+22` * | HOPCNTL | CH_IDX 5:0 (channel for scan and advertising), HOP_INT 12:8, FH_EN 15; 5.x adds HOP_MODE 14:13 for CSA#2 |
 | `+24` | TXRXCNTL | TXPWR 7:0, NESN 12, SN 13, LASTEMPTY 14, RXBUFF_FULL 15 |
-| `+26` | RXWINCNTL | RXWINSZ 13:0 (14:0 in 5.x), RXWIDE 15 |
-| `+28` | TXDESCPTR | TX descriptor EM pointer |
+| `+26` * | RXWINCNTL | 13:0 in µs, or in slots of 625 µs if bit 15 is set |
+| `+28` * | TXDESCPTR | TX descriptor EM pointer |
 | `+30` | WINOFFSET / MINEVTIME | — |
-| `+32` | MAXEVTIME | Matches the scan duration write above |
-| `+34..+38` | CONNINTERVAL / CHMAP0..2 | Channel map for connections |
+| `+32` * | MAXEVTIME | Slots of 625 µs |
+| `+34..+38` * | CHMAP0..2 | Channel map for connections |
 | `+40`, `+42` | RXMAXBUF, RXMAXTIME | — |
-| `+44` | SK / ADV_BD_ADDR / PEER_RALPTR | Matches key write |
-| `+60` | IV | Matches IV write |
-| `+68..+78` | TXCCMPKTCNT0..2, RXCCMPKTCNT0..2 | Matches the zeroed range |
+| `+44` * | SK | Session key. In a scan `+52` is a second transmit descriptor |
+| `+60` * | IV | — |
+| `+68..+78` | TXCCMPKTCNT0..2, RXCCMPKTCNT0..2 | Two counters of 39 bits |
 | `+80` | EVTCNT | — |
 
 ### Exchange table and RX descriptors
@@ -211,8 +213,8 @@ RX descriptors are 20 B on the S3, 12 B in 4.2 and 28 B in 5.x
 `+0` RXCNTL (next pointer 14:0 or 13:0, RXDONE 15), `+2` RXSTAT (sync error bit 0,
 length error bit 2, CRC error bit 3; other bits differ), `+4` RXPHADV (PDU type 3:0,
 TxAdd 6, RxAdd 7, length 15:8), `+6` RXCHASS (RSSI 7:0, channel index
-13:8). The S3 data-pointer position is not known; 4.2 has it at `+8`,
-5.x at `+20`. The S3 RX ring uses word 0 as the next link, which fits
+13:8). The data pointer is at `+18` on the S3, at `+8` in 4.2 and at
+`+20` in 5.x. All S3 fields are in [Descriptors](#descriptors). The S3 RX ring uses word 0 as the next link, which fits
 RXCNTL `[static]`.
 
 ## Power-on
@@ -249,7 +251,7 @@ keep the modem powered and never sleep `[hypothesis]`.
 | libbtbb (33 functions) | RX/TX path setup (`bt_bb_v2_rx_set`, `bt_bb_v2_tx_set`), gain and AGC targets, detection and restart thresholds, correlator (`bt_bb_corr_set`), DPO, filter select, channel power measurement, TX CCA, coexistence PTI | `[static]` `nm`, `mmio_scan.py` |
 | Channel tuning | `bt_set_chn(ch)` sets bit 25 of `0x6000E0C4` then calls `set_chan_freq_sw_start` (libphy) | `[static]` `libbtbb:bt_set_chn` |
 | Frequency table | 40 bytes at EM offset `0x100`: 0, 2, … 78 (MHz above 2402, by RF channel). Arithmetic, not calibration data. `r_rw_v9_init_em_radio_table` would write an 80-byte variant at EM offset 0, but it sits in modules-table slot `0x1BC`, no library code loads that slot, and the ROM has no direct caller, so it appears unused. | `[static]` `bt_rw_v9.o:r_rf_em_init` (called from `r_rw_rf_init` via modules slot `0x1E4`) |
-| Channel index to RF channel | The table is linear in RF channel, so BLE channel index (37 → 2402, 38 → 2426, 39 → 2480) must be mapped to RF index somewhere. Both public headers have a HOP_REMAP_DSB bit in RWBLECNTL (bit 12 in 5.x, 16 in 4.2); the S3 init value leaves both clear. The name may refer to channel-map remapping in the hop algorithm rather than index-to-RF mapping, so this is not settled. | `[external]` [BK3633], [BK7231N]; reading `[hypothesis]`, Q5 |
+| Channel index to RF channel | The table is linear in RF channel, so BLE channel index (37 → 2402, 38 → 2426, 39 → 2480) must be mapped to RF index somewhere. Software writes the index, so the core does it (answer 12). Both public headers have a HOP_REMAP_DSB bit in RWBLECNTL (bit 12 in 5.x, 16 in 4.2); the S3 init value leaves both clear. The name may refer to channel-map remapping in the hop algorithm rather than index-to-RF mapping, so this is not settled. | `[external]` [BK3633], [BK7231N]; reading `[hypothesis]` |
 | 40 channels, 2 MHz spacing | Matches table above | `[static]` |
 | Whitening | No software whitening or CRC routine exists in the library or ROM symbol lists. The public headers have WHIT_DSB and CRC_DSB in RWBLECNTL (bits 14 and 13 in 5.x, 18 and 17 in 4.2), clear by default. | `[static]` symbol search; `[external]` [BK3633], [BK7231N] |
 | TX power | 16 levels, −24 to +20 dBm in 3 dB steps (`ESP_PWR_LVL_N24..P20`). Per-activity level is converted to a CS power index (`r_rf_txpwr_cs_get_hack`) via tables `cs_rf_pwr_tbl_chip` (12 B) and `cs_bt_pwr_tbl_idx2dbm_chip` (16 B) in `rf_txpwr.o`. Tables flagged, not copied. | `[header]` `esp_bt.h`; `[static]` `nm -S rf_txpwr.o` |
@@ -484,14 +486,201 @@ reading them while the core is idle is expected to be safe
 `[static]` `btdm_ble_power_down_dma_copy`. Reads while an event runs are
 untested.
 
+## Answers for the link layer
+
+The [link layer](../../ble/README.md) asks its driver 18 questions. Here
+is what the library shows. "Measure" is the smallest run that settles
+what is left, and "TX" says whether that run transmits.
+
+| # | Answer | Evidence | Measure | TX |
+| --- | --- | --- | --- | --- |
+| 1 | FORMAT is bits 4:0 of CS `+0`. 2 central and 3 peripheral connection, 4 legacy advertising, 5 high-duty directed, 6 extended advertising, 8 passive and 9 active scan, 10 and 11 their auxiliary variants. | `[static]` `lld_con.o:r_lld_con_start`, `lld_adv.o:r_lld_adv_start_set_cs`, `lld_scan.o:r_lld_scan_start` | 8 is confirmed by the first reception | no |
+| 2 | The advertising receive handler acts on CONNECT_IND and can report a SCAN_REQ. No software path sends a SCAN_RSP, so the core must. Both PDUs come as receive descriptors of the same event. That it answers only a request to our address is `[hypothesis]`. | `[static]` `lld_adv.o` receive path, by absence | Advertise next to a scanner that also asks for another address | yes |
+| 3 | See [Descriptors](#descriptors). The core sets bit 15 of a transmit descriptor's first half-word when the PDU is acknowledged, and the handler then frees it. | `[static]` `lld_con.o:r_lld_con_tx_prog`, `r_lld_con_tx_isr`; `ble_util_buf.o:r_ble_util_buf_init` | Receive half: first reception. Transmit half: one connection | no / yes |
+| 4 | CS `+24` is written once at connection start. No event handler touches its NESN, SN and LASTEMPTY bits, so they live there across events. That an unacknowledged PDU goes first again is `[hypothesis]`. | `[static]` `r_lld_con_start`; bit names `[external]` [BK3633] | Connection to a peer that withholds one acknowledgement | yes |
+| 5 | Unknown. Only the name RXBUFF_FULL (CS `+24` bit 15) is known. | `[external]` [BK3633] | Full ring in a passive scan shows whether the event ends. NESN needs a connection | no / yes |
+| 6 | Software sets MD, bit 4 of the transmit descriptor's header, when another PDU follows. | `[static]` `r_lld_con_tx_prog` | — | — |
+| 7 | The key lies in CS `+44..+59` with octet 0 of the FIPS-197 order first, the IV in `+60..+67` in air order. Counters of 39 bits: transmit `+68..+72`, receive `+74..+78`, zeroed with the key. Software writes no direction bit, so the core derives it from FORMAT. Plain empty PDUs are `[hypothesis]`. | `[static]` `r_lld_con_enc_key_load` | One encrypted connection | yes |
+| 8 | The length in a descriptor includes the 4 octets of the MIC, in both directions. Software subtracts them on receive. A wrong MIC is bit 4 of the receive status. Whether the octets reach the buffer is open: keep room. | `[static]` `lld_con.o` receive path | One encrypted connection | yes |
+| 9 | The timestamp marks the end of the access address, late by the receive path delay. At 1 Mbit/s the library subtracts 40 µs and the delay in `+0x90` bits 14:8 to get the start of the preamble. The end of a packet is timestamp − delay + (2 + length + 3) × 8 µs. | `[static]` `r_lld_core_init`, `r_lld_con_rx_sync_time_update` | The true delay: a sender with a known start | by the sender |
+| 10 | CS `+26`: up to 16,383 in µs, or slots of 625 µs with bit 15 set. The event's start is the start of the window, not its centre. | `[static]` `r_lld_con_start`, `r_lld_scan_start` | — | — |
+| 11 | CS `+32` counts slots of 625 µs. Whether the core stops a packet that would cross the end is unknown. | `[static]` `lld_scan.o:lld_scan_sched_optimize` | A short event on a connection with long PDUs | yes |
+| 12 | CS `+22` takes the channel index. With FH_EN (bit 15) set the core steps first, so the library writes the channel before the wanted one: 39 for 37, 37 for 38, 38 for 39. In a connection software writes the last unmapped channel and the core adds the hop and applies the map in CS `+34..+38`. | `[static]` `lld_scan.o:r_lld_scan_start_hook`, `r_lld_con_start` | The receive descriptor names the channel used | no |
+| 13 | The library starts no event less than 350 half-µs (175 µs) ahead. The core fetches 125 µs before the start. The driver's lead is 175 µs plus the longest interrupt delay. | `[static]` `sch_prog.o:r_sch_prog_ble_push_hack`, `r_rf_rw_v9_le_init` | Interrupt delay with a core timer, also during a flash write | no |
+| 14 | Bit 24 of `+0x000` ends a scan, bit 25 advertising. Bits 5:3 of the event entry tell what became of it: 0 waiting, 3 ended, 4 aborted, 6 skipped. No abort of a running connection event was found. | `[static]` `coex_lld_scan_stop`, `lld_adv.o:r_lld_adv_stop`, `sch_prog.o`; names `[external]` [BK3633] | Scan abort: passive scan. Connection: let it run out | no / yes |
+| 15 | Not in the library. | — | Half-slot clock against the computer's clock for 10 minutes. The computer's own error counts too | no |
+| 16 | µs = (half slots × 625 + 624 − `+0x020`) / 2. The fine counter runs down from 624 in half-µs. The half-slot count has 28 bits and wraps after 23.3 h, so the driver must extend it. | `[static]` `rwip_driver.o:r_rwip_time_get` | — | — |
+| 17 | The registers are known (`+0x080..+0x09C`), the values that give 150 µs are not. The power index comes from tables in `rf_txpwr.o`, which are flagged and not copied. | `[static]` `r_rf_rw_v9_le_init` | T_IFS and power with a second receiver | yes |
+| 18 | The library uses data pointers at odd offsets, so buffers need no alignment. It writes a control structure between events, and transmit descriptors also during one. | `[static]` `ble_util_buf.o`, `r_lld_con_tx_prog` | — | — |
+
+None of this contradicts [radio.h](../../ble/radio.h). The full driver has
+to respect these limits:
+
+* `limit` exists only in slots of 625 µs, so the driver rounds it down.
+* A window above 16,383 µs has the same step.
+* One advertising event covers up to three channels unless the channel
+  map names one.
+* Descriptor lengths include the MIC.
+* Lead is 175 µs plus the interrupt delay, never less.
+
+### Descriptors
+
+Offsets are in octets. All rows are `[static]` unless tagged. Sources:
+`ble_util_buf.o:r_ble_util_buf_init` and `r_ble_util_buf_rx_free`,
+`lld_con.o`, `lld_scan.o`, `lld_adv.o`, `sch_prog.o`.
+
+Transmit descriptor, 14 octets, from EM `0x1400`. A connection uses two
+in turn.
+
+| Offset | Contents |
+| --- | --- |
+| `+0` | Next descriptor 14:0. Bit 15: the core is done with it |
+| `+2` | LLID 1:0, MD 4, length 15:8. In advertising the PDU header |
+| `+4` | EM offset of the data |
+| `+10` | Coexistence bits |
+
+Receive descriptor, 20 octets, from EM `0x1000`.
+
+| Offset | Contents |
+| --- | --- |
+| `+0` | Next descriptor 14:0. Bit 15: finished |
+| `+2` | Bit 15: set by software when it gives the descriptor back, cleared by the core. Errors: bit 0 sync, 2 length, 3 CRC, 4 MIC. The library drops an advertising PDU with any bit of `0x602D` |
+| `+4` | PDU header: type 3:0, TxAdd 6, RxAdd 7, length 15:8 |
+| `+6` | RSSI 7:0 in dBm, signed. Channel index 13:8, rate 15:14 |
+| `+8`, `+10` | Half slots at the timestamp, 27:0 |
+| `+12` | Fine count 9:0, label 15:11 |
+| `+18` | EM offset of the data |
+
+Event entry, 16 octets, from EM `0x0000`. Sixteen entries, used in turn.
+
+| Offset | Contents |
+| --- | --- |
+| `+0` | Mode 2:0 (2 is Bluetooth LE), state 5:3, priority 15:11 |
+| `+2`, `+4` | Start in half slots, low and high part |
+| `+6` | `0x270` − half-µs within the half slot |
+| `+8` | EM offset of the control structure / 2 |
+| `+10` | Time held against other events; with bit 15 in slots |
+| `+12`, `+14` | Priorities, also against Wi-Fi |
+
+## Passive receiver
+
+[core.c](../../ble/core.c) listens and does nothing else. This is its
+sequence, from reset to the first PDU. Steps 1 to 3 are the caller's.
+
+| Step | Registers | Why it cannot transmit | Who does it |
+| --- | --- | --- | --- |
+| 1. Modem power, clocks and resets, [Power-on](#power-on) steps 0, 2 and 4 | `0x60026014` bits 11, 16, 17, `0x60026018`, `0x60008090/94` | Power and clocks only. After reset the core is disabled | Ours, not written for the BT bits yet |
+| 2. Radio front end and receive calibration | [../phy](../phy) | The receive PHY starts no tone and no PA | Ours |
+| 3. Bluetooth baseband: receive path, correlator, gain, detection. Hook `baseband` | `0x60011000`, `0x60011800`, `0x6001C000` | Settings only; a packet is started by the core. The transmit half of the library's set-up is left out | **Not covered**, see below |
+| 4. Interrupts off, core disabled, reset | `+0x00C`, `+0x000` bit 8, then bit 31 | Stops whatever ran | core.c |
+| 5. Version is `0x09001B00` | `+0x004` | Read | core.c |
+| 6. Clear and fill the exchange memory | RAM | The core is disabled and unmapped | core.c |
+| 7. Map five kinds of memory: events and frequencies `0x0000`, control `0x0400`, ring `0x1000`, eight buffers from `0x7800` | `+0x204..+0x2A0`, `+0x2C4`, `+0x2C8` | `0x1400`, the place of transmit descriptors, stays unmapped | core.c |
+| 8. Test modes off | `+0x0D0 = 0`, `+0x050 = 0` | Clears the endless carrier and the test packets | core.c |
+| 9. Core control `0xF`, empty lists, longest PDU 255, ring pointer | `+0x000`, `+0x130..+0x174`, `+0x2D4`, `+0x024` | No event is programmed | core.c |
+| 10. Radio timing and the frequency table's offset | `+0x070..+0x09C`, `+0x0E0` | Delays used by an event; there is none | core.c, values from the caller |
+| 11. Enable, wait for the clock to move, enable status bits | `+0x000` bit 8, `+0x01C`, `+0x00C` | An enabled core without a kick is idle | core.c |
+| 12. Tune. Hook `tune` | RF PLL | The receive path only | Ours for 2412 to 2472 MHz, **not** for 2402, 2426, 2480 |
+| 13. Control structure of a passive scan | RAM: FORMAT 8, 1 Mbit/s, access address `0x8E89BED6`, CRC init `0x555555`, no filter, channel, window; the rest 0 | FORMAT 8 has no transmit phase. Active scan is 9 | core.c |
+| 14. Event entry, read everything back, kick | RAM, `+0x100` | `ble_core_quiet()` refuses the kick unless all conditions below hold | core.c |
+| 15. Poll `+0x010`, take PDUs from the ring | `+0x010`, `+0x018` | Read and acknowledge | core.c |
+
+What keeps the core from answering:
+
+1. FORMAT is 8. The library uses it for a passive scan and 9 for an
+   active one `[static]`. That the core sends nothing in FORMAT 8 is what
+   the format is for, and still `[hypothesis]` until a device has run it.
+2. Both transmit pointers, CS `+28` and `+52`, are 0, as the library
+   leaves them in a passive scan `[static]`. An active scan has its
+   request at `+52`.
+3. No transmit descriptor exists, and its segment is not mapped.
+4. The register with the test modes is 0.
+5. All sixteen event entries are idle or name this control structure.
+6. If the core still reports a transmitted packet (status bit 1), the
+   driver resets it and returns `BLE_CORE_SENT`. This is an alarm after
+   the fact, not a guard.
+
+Points 1 to 5 are read back before every kick. Pointer 0 is not an
+invalid address: EM offset 0 holds the event entries. Points 1 and 3
+therefore carry the weight, not point 2 alone.
+
+The driver polls. A short PDU takes 80 to 376 µs on the air, so eight
+buffers last at least 0.6 ms on a channel without gaps and several
+milliseconds in practice. An interrupt handler on source 8 can come with
+the full driver.
+
+Bits 9 and 10 of `+0x000`, which the library sets, stay clear. Bit 9 is
+ADVERTFILT_EN `[external]` and probably hides damaged advertising PDUs
+`[hypothesis]`. The receiver counts those.
+
+### What the PHY lacks
+
+| Need | State |
+| --- | --- |
+| Front end, receive gain, DC and IQ calibration | Covered by [../phy](../phy) for Wi-Fi. Unproven for Bluetooth |
+| Tuning to 2402, 2426 and 2480 MHz | The divider works for any MHz, but `phy_tune` takes Wi-Fi channels only. It needs a call by frequency, and the channel's own words outside 2412 to 2472 |
+| Who chooses the frequency | `0x6000E0C4` bit 25 set: software. Clear: the core picks one of 85 entries in the hop memory, which our PHY never fills `[static]` `phy_hw_freq.o`. For one channel per event software is enough: set bit 25 and tune once |
+| 1 Mbit/s receive baseband | About 40 words set by `bt_bb_v2_init_cmplx` and its helpers. None is measured, so none is in this repository. An oracle dump must supply them. Until then only a lab image with `libbtbb` can receive |
+| Radio timing of the core | Eight words of `+0x070..+0x09C` and `+0x0E0`, same state |
+| Coexistence | `coex_pti_v2` runs after the controller is enabled. Whether a Bluetooth-only receiver needs it is unknown. Try without |
+
+## Device plan: passive reception
+
+Not run yet. It needs device time from the maintainer, and nothing in it
+transmits.
+
+**Image.** A lab image in RAM, loaded through the ROM's download mode,
+like the first Wi-Fi reception. No flash write. It holds our receive PHY,
+core.c and a tuning call by frequency. The baseband words come from
+`libbtbb`, or from an oracle dump if there is one. Before loading, a
+script checks that the image holds no scan request, advertising or
+connection code and no calibration that sends tones, and that the same
+check refuses an image which has them. If the receiver only works after
+Espressif's full PHY calibration, stop: that calibration drives the
+transmit chain and needs the maintainer's approval first.
+
+**Run.** 90 s. Channels 37, 38, 39 in turn, 100 ms each, about 300 events
+per channel. Then one event with polling held back for 50 ms, to fill the
+ring, and one stopped halfway. Reset once and check that the installed
+firmware starts.
+
+**Record.** Counts only, per channel: events, skipped events, good PDUs,
+CRC errors, other errors, overruns, PDU types 0 to 15, TxAdd and RxAdd, a
+histogram of lengths, RSSI in steps of 5 dB. Also the version register,
+the status bits ever seen, the error register, the half-slot clock at the
+start and the end, and the words of `+0x000..+0x0E0` once. No payload, no
+address and no name leaves the chip. To count senders, the image hashes
+each address with a random key that it draws at start and never prints.
+It prints the number of different hashes.
+
+| Check | Success |
+| --- | --- |
+| Core | Version `0x09001B00`; the clock gains 3,200 ± 1 half slots per second |
+| Silence | Status bit 1 never set, `BLE_CORE_SENT` never returned |
+| Reception | At least 100 good PDUs on each channel, with a phone advertising nearby |
+| Plausible | Types 0 to 7 only, lengths 6 to 255, types 0, 2, 4 and 6 at most 37 |
+| Channel | The descriptor's channel is always the one asked for |
+| Quality | More good PDUs than CRC errors with the phone within a metre |
+| Ring | After the held-back poll reception goes on and the order is kept |
+| Stop | The core is idle within 1 ms, and a new start receives again |
+
+**If nothing arrives.** Look in this order: version and clock (steps 4 to
+11), end or skip bits (13, 14), CRC errors (baseband works, whitening or
+frequency does not), sync errors, then the tuner with bit 25 the other
+way round.
+
+A second radio that watches 2402, 2426 and 2480 MHz would prove silence
+from outside. Without one, silence rests on the status bit and on the
+argument above.
+
 ## Open questions
 
 | Rank | Question | Why it matters |
 | --- | --- | --- |
 | Q1 | Answered in part: the core is RivieraWaves between 4.2 and 5.x and the public headers match by block (see [Verdict](#verdict)). Open: which bits of RWBLECNTL and RADIOTXRXTIM follow which generation on the S3. | Decides how far the headers can be trusted |
-| Q2 | Confirm the predicted CS layout (4.2 + 4 bytes), the unknown bytes `+4..+11`, the FORMAT code for passive scan and the RX descriptor data-pointer offset | Needed for milestone 1 |
+| Q2 | Answered from the library, see [Answers](#answers-for-the-link-layer). To be confirmed by the first reception | Needed for milestone 1 |
 | Q3 | Minimal baseband/AGC/PHY writes for BLE RX after shared PHY init | RX sensitivity; overlaps Wi-Fi PHY work |
-| Q5 | Where BLE channel index becomes RF index: in hardware (HOP_REMAP_DSB meaning and position) or in software before CH_IDX is written | Channel selection |
+| Q5 | Answered: CH_IDX takes the channel index, the core maps it to an RF channel (answer 12) | Channel selection |
 | Q6 | Confirm that the core resolves addresses from the list at `+0x170` and filters with the list at `+0x130`; what the second list at `+0x138/+0x13C` is | Privacy and filtering, stage 3 |
 | Q7 | Meaning of status bits 21 and 22 and of ERRORTYPESTAT bits 17, 21, 22 on the S3; what `+0x2CC`, `+0x2DC`, `+0x2D8` and `+0x38C` hold | ISR correctness |
 | Q8 | What `0x60042000` does and whether the core runs without it configured | Power-on order |
