@@ -18,6 +18,9 @@
 #include "svc_posix.h"
 
 enum { WORKERS = 64, CONNS = 128, LISTENS = 8, FDS = 1024 };
+/* More than the client reads in one step, less than any host's socket
+ * holds. */
+enum { PLENTY = 65536 };
 enum { FREE, BUSY, WAITING, PACED };
 enum { NONE, OPEN, CLOSED };
 
@@ -331,8 +334,13 @@ static const char *owed(const svc_posix_socket_t *s)
     /* What the client sent after the server closed is never read. */
     if (!closed && __atomic_load_n(&c->rx, __ATOMIC_SEQ_CST) != s->sent)
         return "a read";
+    /* Bytes still on their way are waited for, unless the client has
+     * plenty to read already: then they wait for room it makes, and it
+     * reads the same bytes either way. */
     int queued = 0;
-    if (ioctl(s->fd, FIONREAD, &queued) || s->received + (uint64_t)queued != __atomic_load_n(&c->tx, __ATOMIC_SEQ_CST))
+    if (ioctl(s->fd, FIONREAD, &queued))
+        return "bytes on their way";
+    if (s->received + (uint64_t)queued != __atomic_load_n(&c->tx, __ATOMIC_SEQ_CST) && queued < PLENTY)
         return "bytes on their way";
     return closed && tcp_state(s->fd) < ENDED ? "its close" : NULL;
 }

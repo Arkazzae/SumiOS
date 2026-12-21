@@ -12,6 +12,7 @@
 #include <openssl/rand.h>
 #include <openssl/ssl.h>
 #include <openssl/x509v3.h>
+#include <fcntl.h>
 #include <poll.h>
 #include <signal.h>
 #include <string.h>
@@ -21,6 +22,7 @@
 #include <time.h>
 #include <unistd.h>
 #include "test.h"
+#include "lockstep.h"
 #include "tls_chain.h"
 #include "svc_posix.h"
 #include "../fiber.h"
@@ -73,7 +75,6 @@ typedef struct {
 typedef struct {
     reply_t replies[REPLIES];
     volatile int connections, refused, closed_cleanly, tls12;
-    volatile int busy; /* The server is still in a connection. */
     volatile size_t log_size;
     char token[64]; /* the token GitHub accepts, empty for none needed */
     char request[4096], peer[64], log[4096];
@@ -83,16 +84,30 @@ static shared_t *shared;
 static pid_t server_pid;
 static uint16_t github_port, docker_port;
 
+/* Only a guard against a hang: in lockstep (lockstep.h) the client's
+ * clock moves while the server waits, so no wait the tests rely on is
+ * this long. */
+enum { HANG_MS = 60000 };
+
+/* Without blocking: when the socket is full, the server waits for the
+ * client to read (lockstep.h), as with 2 MiB of padding. */
 static void ssl_write(SSL *ssl, const void *b, size_t n)
 {
+    int fd = SSL_get_fd(ssl), flags = fcntl(fd, F_GETFL);
+    fcntl(fd, F_SETFL, flags | O_NONBLOCK);
     const char *s = b;
     while (n) {
         int w = SSL_write(ssl, s, (int)n);
-        if (w <= 0)
-            return;
+        if (w <= 0) {
+            struct pollfd p = {fd, POLLOUT, 0};
+            if (SSL_get_error(ssl, w) == SSL_ERROR_WANT_WRITE && lockstep_poll(&p, 1, HANG_MS) == 1)
+                continue;
+            break;
+        }
         s += w;
         n -= (size_t)w;
     }
+    fcntl(fd, F_SETFL, flags);
 }
 
 /* The head, then a body of Content-Length bytes. */
@@ -123,11 +138,17 @@ static bool read_request(SSL *ssl)
     return true;
 }
 
-static void linger(int fd, int ms)
+/* Silence: read and drop what comes until the client leaves. */
+static void linger(int fd)
 {
     struct pollfd p = {fd, POLLIN, 0};
     char b[256];
-    while (poll(&p, 1, ms) == 1 && recv(fd, b, sizeof b, 0) > 0) {}
+    while (lockstep_poll(&p, 1, HANG_MS) == 1) {
+        ssize_t got = recv(fd, b, sizeof b, 0);
+        if (got <= 0)
+            return;
+        lockstep_received(fd, (size_t)got);
+    }
 }
 
 static const char unauthorized[] =
@@ -138,6 +159,8 @@ static void handle(SSL_CTX *ctx, int fd, bool docker)
 {
     SSL *ssl = SSL_new(ctx);
     SSL_set_fd(ssl, fd);
+    /* Every read of the socket waits on the client. */
+    lockstep_tls(ssl, fd, true);
     if (shared->tls12)
         SSL_set_max_proto_version(ssl, TLS1_2_VERSION);
     shared->peer[0] = 0;
@@ -181,17 +204,14 @@ static void handle(SSL_CTX *ctx, int fd, bool docker)
             ssl_write(ssl, spaces, reply->pad - at < sizeof spaces ? reply->pad - at : sizeof spaces);
     }
     if (reply->mode == STALL) {
-        linger(fd, 10000);
+        linger(fd);
         goto done;
     }
     if (reply->mode == CUT)
         goto done;
-    if (SSL_shutdown(ssl) == 0) {
-        struct timeval limit = {2, 0};
-        setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &limit, sizeof limit);
-        if (SSL_shutdown(ssl) == 1)
-            shared->closed_cleanly++;
-    }
+    /* close_notify, then the client's own or its close. */
+    if (SSL_shutdown(ssl) == 0 && SSL_shutdown(ssl) == 1)
+        shared->closed_cleanly++;
 done:
     SSL_free(ssl);
 }
@@ -204,21 +224,22 @@ static void serve(int github, int docker, SSL_CTX *hub, SSL_CTX *daemon, pid_t p
         struct pollfd ready[2] = {{github, POLLIN, 0}, {docker, POLLIN, 0}};
         if (getppid() != parent)
             return;
-        if (poll(ready, 2, 1000) <= 0)
+        if (lockstep_poll(ready, 2, 1000) <= 0)
             continue;
-        /* Before accept() takes the connection out of the queue. */
-        shared->busy = 1;
         for (int i = 0; i < 2; ++i) {
             if (!(ready[i].revents & POLLIN))
                 continue;
             int fd = accept(ready[i].fd, NULL, NULL);
             if (fd < 0)
                 continue;
+            lockstep_accepted(fd);
+            struct timeval limit = {HANG_MS / 1000, 0};
+            setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &limit, sizeof limit);
             shared->connections++;
             handle(i ? daemon : hub, fd, i == 1);
+            lockstep_closing(fd);
             close(fd);
         }
-        shared->busy = 0;
     }
 }
 
@@ -244,7 +265,14 @@ static SSL_CTX *context(const chain_cert_t *leaf)
     return ctx;
 }
 
-static int listening[2] = {-1, -1};
+static void stop_server(void)
+{
+    if (server_pid > 0) {
+        kill(server_pid, SIGKILL);
+        waitpid(server_pid, NULL, 0);
+        server_pid = 0;
+    }
+}
 
 /* GitHub's server presents a leaf from the run's CA, trusted next to the
  * roots as the public CA would be. Docker's daemon presents one from its
@@ -262,15 +290,18 @@ static void start_servers(const chain_cert_t *hub_leaf, const chain_cert_t *daem
     int github = listener(&github_port), docker = listener(&docker_port);
     fflush(stdout);
     pid_t parent = getpid();
+    /* Busy from the fork on, so the clock waits for the server to start. */
+    int worker = lockstep_spawn();
     server_pid = fork();
     REQUIRE(server_pid >= 0);
     if (!server_pid) {
+        lockstep_become(worker);
         serve(github, docker, hub, daemon, parent);
         _exit(0);
     }
-    /* Kept open here only to see connections the server has not taken yet. */
-    listening[0] = github;
-    listening[1] = docker;
+    atexit(stop_server);
+    close(github);
+    close(docker);
     SSL_CTX_free(hub);
     SSL_CTX_free(daemon);
 }
@@ -329,16 +360,10 @@ static void respond_chunked(int i, const char *match, const void *body, size_t s
           "Transfer-Encoding: chunked\r\n\r\n", coded, n + 5);
 }
 
+/* The last case's connections are all over (see request), so the counts
+ * start clean. */
 static void fresh(void)
 {
-    /* The server may still be taking or ending the last case's connection,
-     * as after a handshake the client gave up. Its counts belong to that case. */
-    for (int i = 0; i < 10000; ++i) {
-        struct pollfd waiting[2] = {{listening[0], POLLIN, 0}, {listening[1], POLLIN, 0}};
-        if (!shared->busy && poll(waiting, 2, 0) == 0)
-            break;
-        usleep(1000);
-    }
     shared->connections = 0;
     shared->refused = 0;
     shared->log_size = 0;
@@ -477,29 +502,49 @@ static int run_direct(void *arg)
 }
 
 /* As the job layer starts one: the input copied, a fresh output of
- * `limit` bytes. Virtual time runs `scale` times faster than real time. */
-static int request(const char *app, const char *action, const char *text, size_t limit, unsigned scale)
+ * `limit` bytes. The fiber runs on a virtual clock in lockstep with the
+ * servers (lockstep.h): it runs only while they owe it nothing, and the
+ * clock moves 1 ms when it waits for time, so a slow or busy host runs
+ * the same request, only slower. */
+static int request(const char *app, const char *action, const char *text, size_t limit)
 {
     FORMAT(input, "%s", text);
     memset(out, 0, sizeof out);
     REQUIRE(limit <= OUT);
     job = (direct_t){.app = app, .action = action, .input = input, .out = out, .limit = limit};
     REQUIRE(s3_fiber_start(&fiber, stack, sizeof stack, run_direct, NULL));
-    uint32_t start = real_ms(), base = virtual_ms;
+    uint32_t real = real_ms(), from = virtual_ms;
+    unsigned steps = 0; /* at this virtual ms */
     for (;;) {
-        virtual_ms = base + (real_ms() - start) * scale;
+        if (real_ms() - real >= 60000) /* a hang, not a slow host */
+            lockstep_report();
+        REQUIRE(real_ms() - real < 60000);
+        if (!lockstep_quiet()) {
+            usleep(20);
+            continue;
+        }
+        lockstep_set_now(virtual_ms);
         s3_fiber_state_t s = s3_fiber_step(&fiber, virtual_ms);
         if (s != S3_FIBER_PARKED && s != S3_FIBER_READY)
             break;
-        REQUIRE(real_ms() - start < 30000);
-        if (cancel_soon && real_ms() - start >= 300) {
+        if (cancel_soon && virtual_ms - from >= 300) {
             /* As the job layer does: the flag, and the fiber's wait ends. */
             cancel_soon = false;
             stop_requested = true;
             s3_fiber_cancel(&fiber);
         }
-        if (s3_fiber_due(&fiber, virtual_ms))
-            usleep(500);
+        if (s3_fiber_due(&fiber, virtual_ms) || ++steps >= 64) {
+            ++virtual_ms;
+            steps = 0;
+        }
+    }
+    /* The server has read and answered all the client left behind, and
+     * counted it, before the test looks. */
+    for (real = real_ms(); !lockstep_settled();) {
+        if (real_ms() - real >= 60000)
+            lockstep_report();
+        REQUIRE(real_ms() - real < 60000);
+        usleep(20);
     }
     stop_requested = false;
     CHECK_EQ(fiber.state, S3_FIBER_DONE);
@@ -574,7 +619,7 @@ static void github(void)
     fresh();
     respond(0, "/issues?", "200 OK", issues);
     respond(1, "/actions/runs?", "200 OK", runs);
-    int n = request("github", "list", "0", 6143, 1);
+    int n = request("github", "list", "0", 6143);
     CHECK_EQ(n, (int)(strlen(list_out) + strlen(runs_out)));
     CHECK(!strncmp(out, list_out, strlen(list_out)));
     CHECK(!strcmp(out + strlen(list_out), runs_out));
@@ -591,7 +636,7 @@ static void github(void)
     fresh();
     shared->token[0] = 0;
     respond(0, "/repos/sumi-test/open.c/issues?", "200 OK", "[]");
-    CHECK_EQ(request("github", "list", "3", 6143, 1), 0);
+    CHECK_EQ(request("github", "list", "3", 6143), 0);
     CHECK(!strcmp(shared->log, "GET /repos/sumi-test/open.c/issues?state=open&sort=updated&per_page=20 HTTP/1.1\n"));
     CHECK(!strstr(shared->request, "Authorization"));
     strcpy(shared->token, "test-token-1");
@@ -600,7 +645,7 @@ static void github(void)
     fresh();
     respond(0, "/issues?", "200 OK", issues);
     respond(1, "/actions/runs?", "500 Internal Server Error", "{}");
-    CHECK_EQ(request("github", "list", "0", 6143, 1), (int)strlen(list_out));
+    CHECK_EQ(request("github", "list", "0", 6143), (int)strlen(list_out));
     CHECK(!strcmp(out, list_out));
 
     /* A page of 30 shows 25; a small answer keeps the rows that fit. */
@@ -609,7 +654,7 @@ static void github(void)
     fresh();
     respond(0, "/issues?", "200 OK", page);
     respond(1, "/actions/runs?", "200 OK", "{\"total_count\":0,\"workflow_runs\":[]}");
-    n = request("github", "list", "0", 6143, 1);
+    n = request("github", "list", "0", 6143);
     CHECK(n > 0);
     int rows = 0;
     for (const char *p = out; (p = strchr(p, '\n')); ++p)
@@ -621,14 +666,14 @@ static void github(void)
     respond(0, "/issues?", "200 OK", issues);
     respond(1, "/actions/runs?", "200 OK", runs);
     size_t first = strcspn(list_out, "\n") + 1;
-    CHECK_EQ(request("github", "list", "0", first + 10, 1), (int)first);
+    CHECK_EQ(request("github", "list", "0", first + 10), (int)first);
     CHECK(!strncmp(out, list_out, first) && !out[first]);
 
     /* An issue with its comments. */
     fresh();
     respond(0, "/issues/42 ", "200 OK", issue);
     respond(1, "/issues/42/comments?", "200 OK", comments);
-    n = request("github", "read", "0\ti\t42", 8191, 1);
+    n = request("github", "read", "0\ti\t42", 8191);
     static const char thread[] = "Steps:\n1. Boot\n2. Wait \n\n@bo\nSeen it too\n\n@anna\nFixed in #7";
     CHECK_EQ(n, (int)strlen(thread));
     CHECK(!strcmp(out, thread));
@@ -638,7 +683,7 @@ static void github(void)
     fresh();
     respond(0, "/issues/7 ", "200 OK",
             "{\"number\":7,\"title\":\"Faster screen\",\"comments\":0,\"body\":null}");
-    CHECK_EQ(request("github", "read", "0\tp\t7", 8191, 1), 13);
+    CHECK_EQ(request("github", "read", "0\tp\t7", 8191), 13);
     CHECK(!strcmp(out, "Faster screen"));
     CHECK_EQ(shared->connections, 1);
     /* A body longer than the reader's 4 KiB string, then the answer's limit. */
@@ -648,44 +693,44 @@ static void github(void)
     strcpy(long_body + 6022, "\"}");
     fresh();
     respond(0, "/issues/9 ", "200 OK", long_body);
-    CHECK_EQ(request("github", "read", "0\ti\t9", 8191, 1), 4095);
+    CHECK_EQ(request("github", "read", "0\ti\t9", 8191), 4095);
     fresh();
     respond(0, "/issues/9 ", "200 OK", long_body);
-    CHECK_EQ(request("github", "read", "0\ti\t9", 1000, 1), 1000);
+    CHECK_EQ(request("github", "read", "0\ti\t9", 1000), 1000);
 
     /* A pull request's files. */
     fresh();
     respond(0, "/pulls/7/files?", "200 OK", files_json);
-    n = request("github", "diff", "0\tp\t7", 8191, 1);
+    n = request("github", "diff", "0\tp\t7", 8191);
     static const char patch[] = "src/boot.c\t+3\t\xe2\x88\x92" "1\n@@ -1,2 +1,4 @@\n-old\n+new\n\nlogo.png\nadded";
     CHECK_EQ(n, (int)strlen(patch));
     CHECK(!strcmp(out, patch));
     CHECK(!strcmp(shared->log, "GET /repos/sumi-test/board/pulls/7/files?per_page=10 HTTP/1.1\n"));
     fresh();
     respond(0, "/pulls/7/files?", "200 OK", "[]");
-    CHECK_EQ(request("github", "diff", "0\tp\t7", 8191, 1), OS_CHANGED);
+    CHECK_EQ(request("github", "diff", "0\tp\t7", 8191), OS_CHANGED);
 
     /* A failed run's jobs. */
     fresh();
     respond(0, "/actions/runs/9001/jobs?", "200 OK", jobs_json);
-    CHECK_EQ(request("github", "read", "0\tx\t9001", 8191, 1), 29);
+    CHECK_EQ(request("github", "read", "0\tx\t9001", 8191), 29);
     CHECK(!strcmp(out, "build  success\ntest  failure\n"));
     CHECK(!strcmp(shared->log, "GET /repos/sumi-test/board/actions/runs/9001/jobs?per_page=20 HTTP/1.1\n"));
 
     /* Refused before any connection. */
     fresh();
-    CHECK_EQ(request("github", "read", "1\tx\t9001", 8191, 1), OS_DENIED); /* no actions */
-    CHECK_EQ(request("github", "diff", "0\ti\t42", 8191, 1), OS_DENIED);
-    CHECK_EQ(request("github", "read", "0\tq\t42", 8191, 1), OS_DENIED);
-    CHECK_EQ(request("github", "read", "0\ti\t4a", 8191, 1), OS_DENIED);
-    CHECK_EQ(request("github", "read", "0\ti\t123456789012345678901", 8191, 1), OS_DENIED);
-    CHECK_EQ(request("github", "read", "0\ti", 8191, 1), OS_DENIED);
-    CHECK_EQ(request("github", "close", "0\ti\t42", 8191, 1), OS_DENIED);
-    CHECK_EQ(request("github", "list", "x", 6143, 1), OS_DENIED);
+    CHECK_EQ(request("github", "read", "1\tx\t9001", 8191), OS_DENIED); /* no actions */
+    CHECK_EQ(request("github", "diff", "0\ti\t42", 8191), OS_DENIED);
+    CHECK_EQ(request("github", "read", "0\tq\t42", 8191), OS_DENIED);
+    CHECK_EQ(request("github", "read", "0\ti\t4a", 8191), OS_DENIED);
+    CHECK_EQ(request("github", "read", "0\ti\t123456789012345678901", 8191), OS_DENIED);
+    CHECK_EQ(request("github", "read", "0\ti", 8191), OS_DENIED);
+    CHECK_EQ(request("github", "close", "0\ti\t42", 8191), OS_DENIED);
+    CHECK_EQ(request("github", "list", "x", 6143), OS_DENIED);
     CHECK_EQ(shared->connections, 0);
 
     /* The profiles, with no network. */
-    CHECK_EQ(request("github", "hosts", "", 1023, 1), 44);
+    CHECK_EQ(request("github", "hosts", "", 1023), 44);
     CHECK(!strcmp(out, "Board\tsumi-test/board\nOpen\tsumi-test/open.c\n"));
 
     /* Statuses, as the release maps them. A redirect is not followed. */
@@ -700,38 +745,38 @@ static void github(void)
     for (size_t i = 0; i < sizeof statuses / sizeof *statuses; ++i) {
         fresh();
         respond(0, "/issues/42 ", statuses[i].status, "{\"message\":\"no\"}");
-        CHECK_EQ(request("github", "read", "0\ti\t42", 8191, 1), statuses[i].want);
+        CHECK_EQ(request("github", "read", "0\ti\t42", 8191), statuses[i].want);
     }
     fresh();
     reply(0, "/issues/42 ", SEND,
           "HTTP/1.1 301 Moved Permanently\r\nLocation: https://api.github.com/repositories/1/issues/42\r\n"
           "Content-Length: 0\r\n\r\n", NULL, 0);
-    CHECK_EQ(request("github", "read", "0\ti\t42", 8191, 1), OS_FAILED_REQUEST);
+    CHECK_EQ(request("github", "read", "0\ti\t42", 8191), OS_FAILED_REQUEST);
     CHECK_EQ(shared->connections, 1);
 
     /* A wrong token is refused by the server; so is a missing one. */
     fresh();
     strcpy(shared->token, "another-token");
     respond(0, "/issues?", "200 OK", issues);
-    CHECK_EQ(request("github", "list", "0", 6143, 1), OS_DENIED);
-    CHECK_EQ(request("github", "list", "1", 6143, 1), OS_DENIED);
+    CHECK_EQ(request("github", "list", "0", 6143), OS_DENIED);
+    CHECK_EQ(request("github", "list", "1", 6143), OS_DENIED);
     strcpy(shared->token, "test-token-1");
 
     /* Broken, cut, HTML and too large answers. */
     fresh();
     respond(0, "/issues/42 ", "200 OK", "{\"number\":42,\"title\":\"Cut");
-    CHECK_EQ(request("github", "read", "0\ti\t42", 8191, 1), OS_FAILED_REQUEST);
+    CHECK_EQ(request("github", "read", "0\ti\t42", 8191), OS_FAILED_REQUEST);
     respond(0, "/issues/42 ", "200 OK", "<html><body>Unicorn</body></html>");
-    CHECK_EQ(request("github", "read", "0\ti\t42", 8191, 1), OS_FAILED_REQUEST);
+    CHECK_EQ(request("github", "read", "0\ti\t42", 8191), OS_FAILED_REQUEST);
     reply(0, "/issues/42 ", CUT, "HTTP/1.1 200 OK\r\nContent-Length: 200\r\n\r\n", issue, strlen(issue));
-    CHECK_EQ(request("github", "read", "0\ti\t42", 8191, 1), OS_FAILED_REQUEST);
+    CHECK_EQ(request("github", "read", "0\ti\t42", 8191), OS_FAILED_REQUEST);
     reply(0, "/issues?", SEND, "HTTP/1.1 200 OK\r\nContent-Length: 3000000\r\n\r\n", "[", 1);
-    CHECK_EQ(request("github", "list", "0", 6143, 1), OS_TOO_LARGE);
+    CHECK_EQ(request("github", "list", "0", 6143), OS_TOO_LARGE);
     /* No length: the client counts until 2 MiB and stops there. */
     fresh();
     reply(0, "/issues?", PAD, "HTTP/1.1 200 OK\r\nConnection: close\r\n\r\n", "[", 1);
     shared->replies[0].pad = 2100000;
-    CHECK_EQ(request("github", "list", "0", 6143, 1), OS_TOO_LARGE);
+    CHECK_EQ(request("github", "list", "0", 6143), OS_TOO_LARGE);
 
     /* A head like the API's with a token, an ETag, a Link and the rate
      * fields (api.github.com sends about 1,500 bytes without a token)
@@ -763,7 +808,7 @@ static void github(void)
     fresh();
     reply(0, "/issues?", SEND, head, issues, strlen(issues));
     respond(1, "/actions/runs?", "200 OK", runs);
-    CHECK_EQ(request("github", "list", "0", 6143, 1), (int)(strlen(list_out) + strlen(runs_out)));
+    CHECK_EQ(request("github", "list", "0", 6143), (int)(strlen(list_out) + strlen(runs_out)));
     /* The same head with one more field of 600 bytes. */
     static const char line[] = "HTTP/1.1 200 OK\r\n";
     memmove(head + sizeof line - 1 + 609, head + sizeof line - 1, (size_t)h - (sizeof line - 1) + 1);
@@ -773,36 +818,35 @@ static void github(void)
     REQUIRE(strlen(head) == (size_t)h + 609);
     fresh();
     reply(0, "/issues?", SEND, head, issues, strlen(issues));
-    CHECK_EQ(request("github", "list", "0", 6143, 1), OS_FAILED_REQUEST);
+    CHECK_EQ(request("github", "list", "0", 6143), OS_FAILED_REQUEST);
 
     /* A server that stops answering: 8.5 s per wait on virtual time.
      * Cancelled in the stall, it ends at once. */
     fresh();
     reply(0, "/issues?", STALL, "HTTP/1.1 200 OK\r\nContent-Length: 900\r\n\r\n[", NULL, 0);
-    uint32_t from = virtual_ms, before = real_ms();
-    CHECK_EQ(request("github", "list", "0", 6143, 100), OS_FAILED_REQUEST);
+    uint32_t from = virtual_ms;
+    CHECK_EQ(request("github", "list", "0", 6143), OS_FAILED_REQUEST);
     CHECK(virtual_ms - from >= 8500 && virtual_ms - from < 20000);
-    CHECK(real_ms() - before < 5000);
     cancel_soon = true;
-    before = real_ms();
-    CHECK(request("github", "list", "0", 6143, 1) < 0);
-    CHECK(real_ms() - before < 2000);
+    from = virtual_ms;
+    CHECK(request("github", "list", "0", 6143) < 0);
+    CHECK(virtual_ms - from < 2000);
 
     /* Offline, no file, a bad repository name and a token too long. */
     fresh();
     ready_result = OS_OFFLINE;
-    CHECK_EQ(request("github", "list", "0", 6143, 1), OS_OFFLINE);
+    CHECK_EQ(request("github", "list", "0", 6143), OS_OFFLINE);
     ready_result = 0;
     files[GITHUB_INI] = NULL;
-    CHECK_EQ(request("github", "list", "0", 6143, 1), OS_UNCONFIGURED);
+    CHECK_EQ(request("github", "list", "0", 6143), OS_UNCONFIGURED);
     files[GITHUB_INI] = "[profile]\nname=Bad\nrepo=sumi-test/../x\n";
-    CHECK_EQ(request("github", "list", "0", 6143, 1), OS_UNCONFIGURED);
+    CHECK_EQ(request("github", "list", "0", 6143), OS_UNCONFIGURED);
     files[GITHUB_INI] = "[profile]\nname=Bad\nrepo=no-slash\n";
-    CHECK_EQ(request("github", "list", "0", 6143, 1), OS_UNCONFIGURED);
+    CHECK_EQ(request("github", "list", "0", 6143), OS_UNCONFIGURED);
     static char long_token[400];
     FORMAT(long_token, "[profile]\nname=Long\nrepo=a/b\ntoken=%0300d\n", 0);
     files[GITHUB_INI] = long_token;
-    CHECK_EQ(request("github", "list", "0", 6143, 1), OS_UNCONFIGURED);
+    CHECK_EQ(request("github", "list", "0", 6143), OS_UNCONFIGURED);
     CHECK_EQ(shared->connections, 0);
     files[GITHUB_INI] = github_ini;
 }
@@ -902,7 +946,7 @@ static void docker(void)
     /* The containers, over mutual TLS with an RSA-3072 client key. */
     fresh();
     respond_sized(0, "/containers/json?", "200 OK", list, containers(list, sizeof list, 2));
-    int n = request("docker", "list", "0\n", 6143, 1);
+    int n = request("docker", "list", "0\n", 6143);
     char want[512];
     int w = snprintf(want, sizeof want, "%s\tweb0\trunning\tnginx:1.27\n%s\tdb1\texited\tpostgres:17\n",
                      web_id, db_id);
@@ -919,7 +963,7 @@ static void docker(void)
     fresh();
     shared->tls12 = 1;
     loads = 0;
-    CHECK_EQ(request("docker", "list", "1\n", 6143, 1), w);
+    CHECK_EQ(request("docker", "list", "1\n", 6143), w);
     CHECK(strstr(shared->request, "\r\nHost: 10.0.0.9:2377\r\n"));
     CHECK(!strcmp(shared->peer, "sumi docker ec"));
     CHECK_EQ(loads, 4);
@@ -928,7 +972,7 @@ static void docker(void)
     /* 30 containers show 28. A small answer keeps the rows that fit. */
     fresh();
     respond_sized(0, "/containers/json?", "200 OK", list, containers(list, sizeof list, 30));
-    n = request("docker", "list", "0\n", 6143, 1);
+    n = request("docker", "list", "0\n", 6143);
     int rows = 0;
     for (const char *p = out; (p = strchr(p, '\n')); ++p)
         ++rows;
@@ -937,10 +981,10 @@ static void docker(void)
     fresh();
     respond_sized(0, "/containers/json?", "200 OK", list, containers(list, sizeof list, 2));
     size_t row = strcspn(want, "\n") + 1;
-    CHECK_EQ(request("docker", "list", "0\n", row + 50, 1), (int)row);
+    CHECK_EQ(request("docker", "list", "0\n", row + 50), (int)row);
     CHECK(!strncmp(out, want, row) && !out[row]);
     /* A row that does not fit is left out, and a shorter one after it kept. */
-    CHECK_EQ(request("docker", "list", "0\n", row - 1, 1), (int)(strlen(want) - row));
+    CHECK_EQ(request("docker", "list", "0\n", row - 1), (int)(strlen(want) - row));
     CHECK(!strcmp(out, want + row));
 
     /* Logs: multiplexed frames, chunked, stripped to text. */
@@ -951,7 +995,7 @@ static void docker(void)
     respond_chunked(0, "/logs?", log, size);
     char path[160], target[80];
     FORMAT(target, "0\n%s", web_id);
-    n = request("docker", "logs", target, 6143, 1);
+    n = request("docker", "logs", target, 6143);
     CHECK(!strcmp(out, "server up\nwarn:  [33mslow [0m\ndone\n"));
     CHECK_EQ(n, (int)strlen(out));
     FORMAT(path, "GET /containers/%s/logs?stdout=1&stderr=1&tail=60 HTTP/1.1\n", web_id);
@@ -959,7 +1003,7 @@ static void docker(void)
     /* A terminal's raw stream, then more than the answer holds. */
     fresh();
     respond(0, "/logs?", "200 OK", "plain tty line\nsecond\n");
-    CHECK_EQ(request("docker", "logs", target, 6143, 1), 22);
+    CHECK_EQ(request("docker", "logs", target, 6143), 22);
     CHECK(!strcmp(out, "plain tty line\nsecond\n"));
     static char big[12000];
     memset(big, 'x', sizeof big);
@@ -967,7 +1011,7 @@ static void docker(void)
         big[i] = '\n';
     fresh();
     reply(0, "/logs?", SEND, "HTTP/1.1 200 OK\r\nContent-Length: 12000\r\n\r\n", big, sizeof big);
-    CHECK_EQ(request("docker", "logs", target, 6143, 1), 6143);
+    CHECK_EQ(request("docker", "logs", target, 6143), 6143);
 
     /* Start, stop and restart: an empty POST, 204 or 304 as the daemon
      * answers, 404 for a container gone, 409 for one in the way. */
@@ -990,7 +1034,7 @@ static void docker(void)
         FORMAT(head, "HTTP/1.1 %s\r\n%s\r\n", controls[i].status,
                  empty ? "" : "Content-Length: 0\r\n");
         reply(0, match, SEND, head, NULL, 0);
-        CHECK_EQ(request("docker", controls[i].action, target, 6143, 1), controls[i].want);
+        CHECK_EQ(request("docker", controls[i].action, target, 6143), controls[i].want);
         FORMAT(path, "POST /containers/%s/%s HTTP/1.1\n", web_id, controls[i].action);
         CHECK(!strcmp(shared->log, path));
         CHECK(strstr(shared->request, "\r\nContent-Length: 0\r\n\r\n"));
@@ -1000,26 +1044,26 @@ static void docker(void)
     fresh();
     char other[80];
     FORMAT(other, "1\n%s", web_id);
-    CHECK_EQ(request("docker", "stop", other, 6143, 1), OS_DENIED);
-    CHECK_EQ(request("docker", "logs", "0\nabc", 6143, 1), OS_DENIED);
+    CHECK_EQ(request("docker", "stop", other, 6143), OS_DENIED);
+    CHECK_EQ(request("docker", "logs", "0\nabc", 6143), OS_DENIED);
     FORMAT(other, "0\n%.63sG", web_id);
-    CHECK_EQ(request("docker", "logs", other, 6143, 1), OS_DENIED);
-    CHECK_EQ(request("docker", "kill", target, 6143, 1), OS_DENIED);
-    CHECK_EQ(request("docker", "list", "2\n", 6143, 1), OS_DENIED);
+    CHECK_EQ(request("docker", "logs", other, 6143), OS_DENIED);
+    CHECK_EQ(request("docker", "kill", target, 6143), OS_DENIED);
+    CHECK_EQ(request("docker", "list", "2\n", 6143), OS_DENIED);
     CHECK_EQ(shared->connections, 0);
-    CHECK_EQ(request("docker", "hosts", "", 1023, 1), 38);
+    CHECK_EQ(request("docker", "hosts", "", 1023), 38);
     CHECK(!strcmp(out, "Lab\tdocker.example.test\nEdge\t10.0.0.9\n"));
 
     /* Statuses on the list, and broken answers. */
     fresh();
     respond(0, "/containers/json?", "500 Internal Server Error", "{\"message\":\"no\"}");
-    CHECK_EQ(request("docker", "list", "0\n", 6143, 1), OS_FAILED_REQUEST);
+    CHECK_EQ(request("docker", "list", "0\n", 6143), OS_FAILED_REQUEST);
     respond(0, "/containers/json?", "404 Not Found", "{\"message\":\"page not found\"}");
-    CHECK_EQ(request("docker", "list", "0\n", 6143, 1), OS_CHANGED);
+    CHECK_EQ(request("docker", "list", "0\n", 6143), OS_CHANGED);
     respond(0, "/containers/json?", "200 OK", "[{\"Id\":");
-    CHECK_EQ(request("docker", "list", "0\n", 6143, 1), OS_FAILED_REQUEST);
+    CHECK_EQ(request("docker", "list", "0\n", 6143), OS_FAILED_REQUEST);
     reply(0, "/containers/json?", SEND, "HTTP/1.1 200 OK\r\nContent-Length: 2200000\r\n\r\n", "[", 1);
-    CHECK_EQ(request("docker", "list", "0\n", 6143, 1), OS_TOO_LARGE);
+    CHECK_EQ(request("docker", "list", "0\n", 6143), OS_TOO_LARGE);
 
     /* Certificates. Each file is needed: one missing is unconfigured and
      * nothing connects. A locked key or text that is not PEM fails before
@@ -1028,51 +1072,51 @@ static void docker(void)
         fresh();
         const char *keep = files[i];
         files[i] = NULL;
-        CHECK_EQ(request("docker", "list", "0\n", 6143, 1), OS_UNCONFIGURED);
+        CHECK_EQ(request("docker", "list", "0\n", 6143), OS_UNCONFIGURED);
         files[i] = "not a certificate";
-        CHECK_EQ(request("docker", "list", "0\n", 6143, 1), OS_FAILED_REQUEST);
+        CHECK_EQ(request("docker", "list", "0\n", 6143), OS_FAILED_REQUEST);
         files[i] = keep;
         CHECK_EQ(shared->connections, 0);
     }
     fresh();
     files[DOCK1_KEY] = pem_text(pem[6], sizeof pem[6], NULL, keys.rsa.key, true);
-    CHECK_EQ(request("docker", "list", "0\n", 6143, 1), OS_FAILED_REQUEST);
+    CHECK_EQ(request("docker", "list", "0\n", 6143), OS_FAILED_REQUEST);
     CHECK_EQ(shared->connections, 0);
     /* The key of another certificate: the daemon refuses the proof. */
     files[DOCK1_KEY] = pem_text(pem[6], sizeof pem[6], NULL, keys.ec.key, false);
-    CHECK_EQ(request("docker", "list", "0\n", 6143, 1), OS_FAILED_REQUEST);
+    CHECK_EQ(request("docker", "list", "0\n", 6143), OS_FAILED_REQUEST);
     files[DOCK1_KEY] = pem_text(pem[2], sizeof pem[2], NULL, keys.rsa.key, false);
     /* An RSA-4096 key's PEM (about 3,270 bytes) does not fit the
      * release's 3,072-byte file buffer: unconfigured, as in the release. */
     fresh();
     identity(0, &keys.ca, &keys.big);
     CHECK(strlen(files[DOCK1_KEY]) >= 3072);
-    CHECK_EQ(request("docker", "list", "0\n", 6143, 1), OS_UNCONFIGURED);
+    CHECK_EQ(request("docker", "list", "0\n", 6143), OS_UNCONFIGURED);
     CHECK_EQ(shared->connections, 0);
     identity(0, &keys.ca, &keys.rsa);
     /* A daemon whose CA is not the one on the card. */
     fresh();
     files[DOCK1_CA] = pem_text(pem[6], sizeof pem[6], keys.other_ca.cert, NULL, false);
-    CHECK_EQ(request("docker", "list", "0\n", 6143, 1), OS_FAILED_REQUEST);
+    CHECK_EQ(request("docker", "list", "0\n", 6143), OS_FAILED_REQUEST);
     CHECK_EQ(shared->connections, 1);
     files[DOCK1_CA] = pem_text(pem[0], sizeof pem[0], keys.ca.cert, NULL, false);
     /* A client certificate the daemon's CA did not sign. */
     fresh();
     identity(0, &keys.ca, &keys.stranger);
-    CHECK_EQ(request("docker", "list", "0\n", 6143, 1), OS_FAILED_REQUEST);
+    CHECK_EQ(request("docker", "list", "0\n", 6143), OS_FAILED_REQUEST);
     CHECK_EQ(shared->refused, 1);
     CHECK(!shared->log[0]);
     identity(0, &keys.ca, &keys.rsa);
     /* A name the daemon's certificate does not carry. */
     fresh();
     files[DOCKER_INI] = "[profile]\nname=Lab\nhost=other.example.test\n";
-    CHECK_EQ(request("docker", "list", "0\n", 6143, 1), OS_FAILED_REQUEST);
+    CHECK_EQ(request("docker", "list", "0\n", 6143), OS_FAILED_REQUEST);
     CHECK_EQ(shared->connections, 1);
     CHECK(!shared->log[0]);
     /* The public roots and the run's CA do not vouch for a daemon. */
     files[DOCKER_INI] = "[profile]\nname=Lab\nhost=api.github.com\nport=443\n";
     respond(0, "/containers/json?", "200 OK", "[]");
-    CHECK_EQ(request("docker", "list", "0\n", 6143, 1), OS_FAILED_REQUEST);
+    CHECK_EQ(request("docker", "list", "0\n", 6143), OS_FAILED_REQUEST);
     CHECK(!shared->log[0]);
     files[DOCKER_INI] = docker_ini;
 
@@ -1080,16 +1124,16 @@ static void docker(void)
     fresh();
     reply(0, "/containers/json?", STALL, "HTTP/1.1 200 OK\r\nContent-Length: 900\r\n\r\n[", NULL, 0);
     cancel_soon = true;
-    uint32_t before = real_ms();
-    CHECK(request("docker", "list", "0\n", 6143, 1) < 0);
-    CHECK(real_ms() - before < 2000);
+    uint32_t from = virtual_ms;
+    CHECK(request("docker", "list", "0\n", 6143) < 0);
+    CHECK(virtual_ms - from < 2000);
     ready_result = OS_OFFLINE;
-    CHECK_EQ(request("docker", "list", "0\n", 6143, 1), OS_OFFLINE);
+    CHECK_EQ(request("docker", "list", "0\n", 6143), OS_OFFLINE);
     ready_result = 0;
     files[DOCKER_INI] = NULL;
-    CHECK_EQ(request("docker", "list", "0\n", 6143, 1), OS_UNCONFIGURED);
+    CHECK_EQ(request("docker", "list", "0\n", 6143), OS_UNCONFIGURED);
     files[DOCKER_INI] = "[profile]\nname=Lab\nhost=bad host\n";
-    CHECK_EQ(request("docker", "list", "0\n", 6143, 1), OS_UNCONFIGURED);
+    CHECK_EQ(request("docker", "list", "0\n", 6143), OS_UNCONFIGURED);
     files[DOCKER_INI] = docker_ini;
 }
 
@@ -1100,8 +1144,8 @@ static void unlent(void)
     fresh();
     respond(0, "/issues?", "200 OK", issues);
     unsigned misses = svc_direct_failures();
-    CHECK_EQ(request("github", "list", "0", 6143, 1), OS_FAILED_REQUEST);
-    CHECK_EQ(request("docker", "list", "0\n", 6143, 1), OS_FAILED_REQUEST);
+    CHECK_EQ(request("github", "list", "0", 6143), OS_FAILED_REQUEST);
+    CHECK_EQ(request("docker", "list", "0\n", 6143), OS_FAILED_REQUEST);
     CHECK_EQ(svc_direct_failures() - misses, 2);
     CHECK_EQ(shared->connections, 0);
 }
@@ -1117,6 +1161,7 @@ int main(void)
     signal(SIGPIPE, SIG_IGN);
     shared = mmap(NULL, sizeof *shared, PROT_READ | PROT_WRITE, MAP_SHARED | MAP_ANON, -1, 0);
     REQUIRE(shared != MAP_FAILED);
+    lockstep_init();
     int64_t now = time(NULL);
     /* GitHub: a leaf for api.github.com from a CA trusted next to the roots. */
     chain_spec_t public_ca = {
@@ -1168,8 +1213,7 @@ int main(void)
     CHECK_EQ(svc_direct_failures(), 2);
     printf("connections made %u\n", svc_posix_connections());
 
-    kill(server_pid, SIGTERM);
-    waitpid(server_pid, NULL, 0);
+    stop_server();
     chain_free(&hub_ca);
     chain_free(&hub_leaf);
     chain_cert_t *all[] = {&keys.ca, &keys.other_ca, &keys.leaf, &keys.rsa, &keys.big, &keys.ec, &keys.stranger};

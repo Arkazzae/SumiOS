@@ -3,9 +3,11 @@
  * The client steps its clock, and runs, only when the servers owe it
  * nothing at this moment: every server process waits on the client or is
  * paced past now, the server has read all the client sent on each of the
- * client's connections, all it wrote has reached the client's socket, a
- * close it made has arrived and a close the client made has been seen. A
- * connection a waiting server would accept counts as owed. So a busy or slow host runs the same test, only slower.
+ * client's connections, all it wrote has reached the client's socket
+ * (or the client has plenty to read meanwhile), a close it made has
+ * arrived and a close the client made has been seen. A connection a
+ * waiting server would accept counts as owed. So a busy or slow host
+ * runs the same test, only slower.
  *
  * The servers report what they do through the calls below, into memory
  * shared with the client and made before the fork. The client's side

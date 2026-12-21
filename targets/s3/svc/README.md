@@ -1096,7 +1096,12 @@ controls and ids, each file missing or not PEM, an encrypted key, the
 key of another certificate, an RSA-4096 key, a daemon from another CA,
 a client from another CA, a name the daemon's certificate lacks, a
 public host, broken and oversized lists, cancellation, offline and bad
-account files. With nothing lent both fail before any connection.
+account files. With nothing lent both fail before any connection. The
+client's clock runs in lockstep with the servers, as in the mail test,
+and each case ends once the server has finished with every connection,
+so the counts of one case never carry into the next. A client with
+64 KiB or more still to read does not wait for the rest, as with the
+2 MiB of padding.
 
 The QEMU test runs both after the radio stream through `os_request` and
 `os_response`, each with 48 KiB lent, less than either app leaves.

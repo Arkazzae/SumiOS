@@ -416,11 +416,13 @@ $(BUILD)/test_s3_svc_play: targets/s3/tests/test_svc_play.c $(S3_SVC_PLAY) $(S3_
 # GitHub and Docker on the same seam, against a local GitHub REST server and
 # a Docker Engine server that asks for a client certificate.
 S3_SVC_GITHUB := $(addprefix targets/s3/svc/,room.c conn.c http.c network.c md5.c trust.c tasks.c glue.c music.c) \
-                 targets/s3/fiber.c targets/s3/tests/fiber_host.c targets/s3/tests/svc_posix.c targets/s3/tls/client.c
+                 targets/s3/fiber.c targets/s3/tests/fiber_host.c targets/s3/tests/svc_posix.c \
+                 targets/s3/tests/lockstep.c targets/s3/tls/client.c
 $(BUILD)/test_s3_svc_github: targets/s3/tests/test_svc_github.c $(S3_SVC_GITHUB) $(S3_DIRECT) $(S3_TLS_CHAIN) \
                              $(S3_TLS) $(S3_TLS_HEADERS) components/system/src/direct/direct.h \
                              $(wildcard targets/s3/svc/*.h targets/s3/svc/compat/*.h targets/s3/svc/compat/*/*.h) \
-                             targets/s3/fiber.h targets/s3/tests/svc_posix.h $(OBJECTS) $(HEADERS)
+                             targets/s3/fiber.h targets/s3/tests/svc_posix.h targets/s3/tests/lockstep.h \
+                             $(OBJECTS) $(HEADERS)
 	@mkdir -p $(@D)/svc_apps
 	for f in $(S3_DIRECT); do \
 	    heap="-Dcalloc=svc_direct_calloc -Dmalloc=svc_direct_malloc -Dfree=svc_direct_free"; \
