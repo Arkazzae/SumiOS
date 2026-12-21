@@ -169,8 +169,21 @@ static bool save(void *c, const uint8_t *p, size_t n)
     return true;
 }
 
+static bool all_zero(const void *p, size_t n)
+{
+    const uint8_t *b = p;
+    while (n--)
+        if (*b++)
+            return false;
+    return true;
+}
+
 static void invariants(void)
 {
+    /* P-256 work belongs to a running pairing, and only running work
+     * holds a scalar. */
+    CHECK(!host.smp.work || ble_smp_busy(&host));
+    CHECK(host.smp.work || all_zero(&host.smp.job, sizeof host.smp.job));
     CHECK(host.queued <= BLE_QUEUE);
     CHECK(host.sent <= host.queued);
     CHECK(host.in_flight <= controller.acl_count);
@@ -221,6 +234,20 @@ static void smp(const uint8_t *p, unsigned n)
 {
     smp_size = 0;
     l2cap(6, p, n, 27);
+}
+
+/* Polls until the host has no more work for now, as a run loop does
+ * while ble_poll returns 0. False if it never settles. */
+static bool settle(void)
+{
+    for (unsigned polls = 0; polls < 1000; ++polls) {
+        uint32_t wait = ble_poll(&host);
+        completed();
+        invariants();
+        if (wait)
+            return true;
+    }
+    return false;
 }
 
 static void connect(uint8_t type, const uint8_t peer[6])
@@ -277,10 +304,11 @@ static void reverse(uint8_t *o, const uint8_t *i, unsigned n)
 
 /* The states a Secure Connections pairing passes through. */
 enum { ST_IDLE, ST_LINK, ST_PUBLIC, ST_CONFIRM, ST_RANDOM, ST_CHECK, ST_KEYS, ST_ONLINE,
-       ST_LEGACY_CONFIRM, ST_LEGACY_KEYS, STATES };
+       ST_LEGACY_CONFIRM, ST_LEGACY_KEYS, ST_WORK_PUBLIC, ST_WORK_SHARED, STATES };
 static ble_host_t snapshots[STATES];
 static uint8_t snapshot_store[STATES][BLE_RECORD];
 static size_t snapshot_stored[STATES];
+static uint32_t snapshot_now[STATES];
 static const uint8_t PEER[6] = {1, 2, 3, 4, 5, 0xC6};
 
 static void keep(unsigned state)
@@ -288,6 +316,7 @@ static void keep(unsigned state)
     snapshots[state] = host;
     memcpy(snapshot_store[state], store, sizeof store);
     snapshot_stored[state] = stored;
+    snapshot_now[state] = now;
 }
 
 static void restore(unsigned state)
@@ -295,6 +324,8 @@ static void restore(unsigned state)
     host = snapshots[state];
     memcpy(store, snapshot_store[state], sizeof store);
     stored = snapshot_stored[state];
+    /* Each state meets its inputs at its own time, before its timers. */
+    now = snapshot_now[state];
     outstanding = 0;
 }
 
@@ -320,7 +351,21 @@ static void build_states(void)
     reverse(key + 1, pk, 32);
     reverse(key + 33, pk + 32, 32);
     smp(key, 65);
-    CHECK(smp_size == 65 && smp_out[0] == 0x0C);
+    /* Our key pair, then the DHKey, a budget per poll: keep a state
+     * inside each multiplication. */
+    CHECK(smp_size == 0 && host.smp.work);
+    for (unsigned i = 0; i < 4; ++i)
+        ble_poll(&host);
+    CHECK(smp_size == 0 && host.smp.work && !host.smp.job.shared);
+    keep(ST_WORK_PUBLIC);
+    for (unsigned polls = 0; polls < 1000 && !host.smp.job.shared; ++polls)
+        ble_poll(&host);
+    for (unsigned i = 0; i < 4; ++i)
+        ble_poll(&host);
+    CHECK(smp_size == 0 && host.smp.work && host.smp.job.shared);
+    keep(ST_WORK_SHARED);
+    CHECK(settle());
+    CHECK(smp_size == 65 && smp_out[0] == 0x0C && !host.smp.work);
     uint8_t theirs[64], dh[32];
     reverse(theirs, smp_out + 1, 32);
     reverse(theirs + 32, smp_out + 33, 32);
@@ -509,6 +554,67 @@ static void truncations(void)
             }
 }
 
+/* Inputs that meet the P-256 work halfway, in our multiplication and in
+ * the DHKey's. */
+static void mid_work(void)
+{
+    static const uint8_t request[7] = {1, 4, 0, 0x0D, 16, 7, 7};
+    static const uint8_t read_name[3] = {0x0A, H_NAME, 0};
+    for (unsigned state = ST_WORK_PUBLIC; state <= ST_WORK_SHARED; ++state) {
+        /* Other traffic leaves the work running to the end. */
+        restore(state);
+        l2cap(4, read_name, 3, 27);
+        smp_size = 0;
+        CHECK(host.smp.work && settle());
+        CHECK(smp_size == 65 && smp_out[0] == 0x0C && !host.smp.work);
+        /* A new Pairing Request or any other command fails the pairing. */
+        restore(state);
+        smp(request, 7);
+        CHECK(smp_size == 2 && smp_out[0] == 0x05 && smp_out[1] == 0x08);
+        CHECK(!ble_smp_busy(&host) && all_zero(&host.smp.job, sizeof host.smp.job));
+        restore(state);
+        static const uint8_t confirm[17] = {3};
+        smp(confirm, 17);
+        CHECK(smp_size == 2 && smp_out[0] == 0x05 && !host.smp.work);
+        /* A link that drops takes the scalar with it. */
+        restore(state);
+        disconnect();
+        CHECK(!host.smp.work && all_zero(&host.smp.job, sizeof host.smp.job));
+        /* On a closing link the work waits for the disconnection. */
+        restore(state);
+        ble_off(&host);
+        smp_size = 0;
+        CHECK(settle());
+        CHECK(smp_size == 0 && host.smp.work);
+        disconnect();
+        CHECK(!host.smp.work && all_zero(&host.smp.job, sizeof host.smp.job));
+        /* So does the SMP timeout. */
+        restore(state);
+        now += 30000;
+        ble_poll(&host);
+        CHECK(!ble_smp_busy(&host) && all_zero(&host.smp.job, sizeof host.smp.job));
+    }
+    /* A key off the curve fails before any multiplication. */
+    restore(ST_PUBLIC);
+    uint8_t key[65] = {0x0C}, secret[32], pk[64];
+    fill(key + 1, 64);
+    smp(key, 65);
+    CHECK(smp_size == 2 && smp_out[0] == 0x05 && smp_out[1] == 0x0B);
+    CHECK(!ble_smp_busy(&host) && all_zero(&host.smp.job, sizeof host.smp.job));
+    /* A random source that fails ends it with Unspecified Reason. */
+    restore(ST_PUBLIC);
+    fill(secret, 32);
+    secret[0] &= 0x7F;
+    CHECK(ble_p256_public(secret, pk));
+    reverse(key + 1, pk, 32);
+    reverse(key + 33, pk + 32, 32);
+    fail_random = true;
+    smp(key, 65);
+    fail_random = false;
+    CHECK(smp_size == 2 && smp_out[0] == 0x05 && smp_out[1] == 0x08);
+    CHECK(!ble_smp_busy(&host) && all_zero(&host.smp.job, sizeof host.smp.job));
+}
+
 /* Events, API calls and time in random order, from every state. */
 static void out_of_order(void)
 {
@@ -639,6 +745,7 @@ int main(void)
     fuzz_layers();
     raw_acl();
     truncations();
+    mid_work();
     out_of_order();
     records();
     fragments_limit();

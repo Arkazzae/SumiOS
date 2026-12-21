@@ -451,7 +451,11 @@ int main(void)
             put('S', record, (unsigned)record_size);
             break;
         }
-        uint32_t wait = ble_poll(&host);
+        /* A run loop calls ble_poll again at once while it returns 0, so
+         * P-256 work finishes before the central hears back. */
+        uint32_t wait = 0;
+        for (unsigned polls = 0; polls < 1000 && !wait; ++polls)
+            wait = ble_poll(&host);
         put('Z', &wait, 4);
         fflush(stdout);
     }

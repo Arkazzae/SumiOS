@@ -37,6 +37,9 @@ enum {
 
 enum { TIMEOUT = 30000 };
 
+/* The P-256 work of Secure Connections, one stage per s->work value. */
+enum { W_NONE, W_START, W_PUBLIC, W_SHARED };
+
 static void reverse(uint8_t *out, const uint8_t *in, size_t size)
 {
     for (size_t i = 0; i < size; ++i)
@@ -178,32 +181,66 @@ static void public_key(ble_host_t *host, const uint8_t *p)
     reverse(s->theirs, p + 1, 32);
     reverse(s->theirs + 32, p + 33, 32);
     s->state = S_KEY_WORK;
-    s->work = true;
+    s->work = W_START;
 }
 
-/* The P-256 part of Secure Connections, run from ble_poll. */
+/* The P-256 part of Secure Connections, run from ble_poll a budget at a
+ * time: a scalar multiplication is far longer than any other step of
+ * the host, and the system is cooperative. */
 static void key_work(ble_host_t *host)
 {
     ble_smp_t *s = &host->smp;
-    s->work = false;
-    bool made = false;
-    for (unsigned tries = 0; tries < 8 && !made; ++tries) {
-        if (!ble_random(host, s->secret, 32)) {
+    switch (s->work) {
+    case W_START: {
+        /* An invalid key fails at once, before any long work. */
+        if (!ble_p256_valid(s->theirs)) {
+            fail(host, DHKEY_FAILED);
+            return;
+        }
+        bool started = false;
+        for (unsigned tries = 0; tries < 8 && !started; ++tries) {
+            if (!ble_random(host, s->secret, 32)) {
+                fail(host, UNSPECIFIED);
+                return;
+            }
+            started = ble_p256_public_start(&s->job, s->secret);
+        }
+        if (!started) {
             fail(host, UNSPECIFIED);
             return;
         }
-        made = ble_p256_public(s->secret, s->ours);
+        s->work = W_PUBLIC;
+        return;
     }
-    if (!made) {
+    case W_PUBLIC:
+        if (!ble_p256_step(&s->job, BLE_P256_BUDGET))
+            return;
+        if (!ble_p256_result(&s->job, s->ours)) {
+            fail(host, UNSPECIFIED);
+            return;
+        }
+        /* A peer that reflects our own key back learns the passkey bit by
+         * bit (the passkey impersonation attack): refuse it. */
+        if (ble_equal(s->theirs, s->ours, 32) ||
+            !ble_p256_shared_start(&s->job, s->secret, s->theirs)) {
+            fail(host, DHKEY_FAILED);
+            return;
+        }
+        s->work = W_SHARED;
+        return;
+    case W_SHARED:
+        if (!ble_p256_step(&s->job, BLE_P256_BUDGET))
+            return;
+        if (!ble_p256_result(&s->job, s->dhkey)) {
+            fail(host, DHKEY_FAILED);
+            return;
+        }
+        break;
+    default:
         fail(host, UNSPECIFIED);
         return;
     }
-    /* A peer that reflects our own key back learns the passkey bit by bit
-     * (the passkey impersonation attack): refuse it. */
-    if (ble_equal(s->theirs, s->ours, 32) || !ble_p256_shared(s->secret, s->theirs, s->dhkey)) {
-        fail(host, DHKEY_FAILED);
-        return;
-    }
+    s->work = W_NONE;
     uint8_t pdu[64];
     reverse(pdu, s->ours, 32);
     reverse(pdu + 32, s->ours + 32, 32);
@@ -492,18 +529,22 @@ void ble_smp_receive(ble_host_t *host, const uint8_t *p, uint16_t size)
 uint32_t ble_smp_poll(ble_host_t *host)
 {
     ble_smp_t *s = &host->smp;
-    if (s->work) {
-        key_work(host);
-        return 0;
-    }
     if (!ble_smp_busy(host))
         return UINT32_MAX;
     int32_t left = (int32_t)(s->deadline - ble_now(host));
-    if (left > 0)
-        return (uint32_t)left;
-    /* Part H 3.4: after a timeout no SMP command is sent on this link. */
-    ble_smp_reset(host);
-    ble_pairing_failed(host);
-    ble_disconnect(host, 0x13);
-    return UINT32_MAX;
+    if (left <= 0) {
+        /* Part H 3.4: after a timeout no SMP command is sent on this
+         * link. The reset also clears any P-256 work. */
+        ble_smp_reset(host);
+        ble_pairing_failed(host);
+        ble_disconnect(host, 0x13);
+        return UINT32_MAX;
+    }
+    /* A link that is closing needs no key: the work waits for the
+     * disconnection, which clears it. */
+    if (s->work && !host->link.closing) {
+        key_work(host);
+        return 0;
+    }
+    return (uint32_t)left;
 }

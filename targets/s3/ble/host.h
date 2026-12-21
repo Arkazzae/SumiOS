@@ -6,6 +6,7 @@
  * time, random numbers and one stored record through ble_system_t. */
 #pragma once
 #include "controller.h"
+#include "p256.h"
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
@@ -81,7 +82,7 @@ typedef struct {
 typedef struct {
     uint8_t state, method;
     bool secure;   /* LE Secure Connections, else legacy. */
-    bool work;     /* P-256 work waits for ble_poll. */
+    uint8_t work;  /* P-256 work for ble_poll: 0 none, else its step. */
     uint8_t round; /* Passkey bit, 0 to 19. */
     uint8_t preq[7], pres[7];
     uint8_t initiator_keys, responder_keys, expected;
@@ -91,6 +92,7 @@ typedef struct {
     uint8_t confirm[16], ours_random[16], theirs_random[16];
     uint8_t a[7], b[7]; /* Initiator and responder addresses with types. */
     ble_bond_t bond;    /* Collected keys. */
+    ble_p256_job_t job; /* Our key pair or the DHKey, a step per poll. */
 } ble_smp_t;
 
 typedef struct {

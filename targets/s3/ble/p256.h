@@ -25,7 +25,8 @@ bool ble_p256_valid(const uint8_t public_key[64]);
 bool ble_p256_shared(const uint8_t secret[32], const uint8_t public_key[64], uint8_t x[32]);
 
 /* What the Security Manager spends on each ble_poll, in 32-bit
- * multiply-adds: twelve ladder bits. */
+ * multiply-adds, as the TLS client's TLS_BUDGET: 13 ladder bits, since
+ * a step finishes the bit it starts. */
 enum { BLE_P256_BUDGET = 40000 };
 
 /* The same work in steps. A job holds the secret scalar until its result
