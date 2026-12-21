@@ -475,7 +475,7 @@ typedef struct {
 static void open(void *app, int64_t now)
 {
     app_t *a = app;
-    place_t p;
+    place_t p = {0};
     (void)now;
     load_list(a);
     uint8_t *in = a->record;
