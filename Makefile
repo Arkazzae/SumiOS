@@ -171,13 +171,13 @@ $(BUILD)/s3_page.h: targets/s3/net/page.py targets/s3/net/index.html version.txt
 	$(PYTHON) -BS $< $@
 
 $(BUILD)/net_bridge: targets/s3/tests/net_bridge.c $(S3_NCM) $(S3_FILES) $(BUILD)/s3_page.h \
-                     $(wildcard targets/s3/net/*.[ch] targets/s3/card/*.h) $(HEADERS) \
+                     $(wildcard targets/s3/net/*.[ch] targets/s3/ip/*.[ch] targets/s3/card/*.h) $(HEADERS) \
                      targets/s3/boot/loader/sha256.c targets/s3/boot/loader/sha256.h \
                      targets/s3/vault.h targets/s3/civil.h targets/s3/tests/files_disk.h \
                      components/portal_usb/dhcp.h components/portal/src/utf8.h \
                      $(addprefix components/portal/src/,auth.c request.c name.c json.c mdns.c) \
                      components/update/src/json.c
-	$(CC) $(CFLAGS) $(SAN) -DS3_FILE_TEST -Icomponents/portal/src -I$(BUILD) -o $@ $(filter %.c,$^)
+	$(CC) $(CFLAGS) $(SAN) -DS3_FILE_TEST -Icomponents/portal/src -I$(BUILD) -o $@ $(filter-out targets/s3/ip/opencores.c,$(filter %.c,$^))
 
 $(BUILD)/transfer_bridge: targets/s3/tests/transfer_bridge.c $(S3_FILES) targets/s3/transfer.c targets/s3/transfer.h \
                          targets/s3/card/cache.c targets/s3/boot/loader/sha256.c targets/s3/boot/catalog/apps.inc \

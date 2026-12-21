@@ -47,8 +47,7 @@ void s3_portal_close(void)
         ncm_close();
         phase = STOP;
     }
-    for (unsigned i = 0; i < CLIENTS; ++i)
-        http_cancel(&net->clients[i].http);
+    net_stop(net);
     s3_files_release();
     vault_wipe(net, sizeof *net);
     net = NULL;
@@ -77,7 +76,10 @@ void s3_portal_open(void)
     net->mac[0] = (net->mac[0] & 0xfc) | 2;
     memcpy(net->peer, net->mac, 6);
     net->peer[5] ^= 1;
-    random_bytes(NULL, net->secret, sizeof net->secret);
+    uint8_t seed[32];
+    random_bytes(NULL, seed, sizeof seed);
+    net_start(net, seed);
+    vault_wipe(seed, sizeof seed);
     portal_auth_start(&net->auth, &io);
     if (net->failed || !ncm_open(&net->usb, net->peer)) {
         fail();
@@ -136,21 +138,14 @@ bool s3_portal_step(uint32_t now, int battery)
     s3_portal_view_t before;
     memcpy(&before, &view, sizeof view);
     if (view.state == USB_START) {
-        portal_mdns_begin(&net->dns, "sumi", USB_ADDRESS);
-        net->last_dns = now;
+        net_begin(net, now);
         view.state = USB_LISTEN;
     }
-    net->now = now;
     net->battery = battery;
-    uint8_t *out = ncm_transmit();
-    if (out) {
-        const uint8_t *data = NULL;
-        unsigned len = ncm_receive(&data);
-        unsigned size = net_step(net, data, len, out);
-        if (net->failed || (size && !ncm_submit(size))) {
-            fail();
-            return true;
-        }
+    net_step(net, now);
+    if (net->failed || net->broken) {
+        fail();
+        return true;
     }
     refresh();
     return memcmp(&before, &view, sizeof view) != 0;
