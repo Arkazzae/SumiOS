@@ -45,7 +45,7 @@ TESTS   += $(BUILD)/test_s3_ir $(BUILD)/test_s3_fiber $(BUILD)/test_s3_svc $(BUI
 TESTS   += $(BUILD)/test_s3_svc_store
 TESTS   += $(BUILD)/test_s3_svc_apps $(BUILD)/test_s3_svc_mail
 TESTS   += $(BUILD)/test_s3_speaker $(BUILD)/test_s3_voice $(BUILD)/test_s3_calculator $(BUILD)/test_s3_civil
-TESTS   += $(BUILD)/test_s3_format $(BUILD)/test_s3_sd $(BUILD)/test_s3_fat $(BUILD)/test_s3_files
+TESTS   += $(BUILD)/test_s3_format $(BUILD)/test_s3_string $(BUILD)/test_s3_sd $(BUILD)/test_s3_fat $(BUILD)/test_s3_files
 TESTS   += $(BUILD)/test_s3_cache $(BUILD)/test_s3_card $(BUILD)/test_s3_update
 TESTS   += $(BUILD)/test_s3_tls_interop $(BUILD)/test_s3_tls_cert $(BUILD)/test_s3_tls
 TESTS   += $(BUILD)/test_s3_tls_server
@@ -249,6 +249,12 @@ $(BUILD)/test_s3_format: targets/s3/tests/test_format.c targets/s3/format.c targ
                          targets/s3/decimal.c targets/s3/decimal.h tests/test.h
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) $(SAN) -o $@ $(filter %.c,$^)
+
+# The freestanding string functions, renamed beside the C library's.
+$(BUILD)/test_s3_string: targets/s3/tests/test_string.c targets/s3/app_string.c targets/s3/decimal.c \
+                        targets/s3/decimal.h tests/test.h
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) $(SAN) -o $@ $< targets/s3/decimal.c
 
 # Fibers on the host: one thread per fiber, one turn token.
 $(BUILD)/test_s3_fiber: targets/s3/tests/test_fiber.c targets/s3/fiber.c targets/s3/tests/fiber_host.c \

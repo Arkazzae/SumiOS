@@ -143,6 +143,32 @@ int strncasecmp(const char *a, const char *b, size_t n)
     return 0;
 }
 
+int strcasecmp(const char *a, const char *b)
+{
+    return strncasecmp(a, b, (size_t)-1);
+}
+
+char *strstr(const char *s, const char *pattern)
+{
+    size_t n = strnlen(pattern, (size_t)-1);
+    for (; *s; ++s)
+        if (!strncmp(s, pattern, n))
+            return (char *)s;
+    return n ? NULL : (char *)s;
+}
+
+/* At most n bytes of src, then the terminator. */
+char *strncat(char *dst, const char *src, size_t n)
+{
+    char *end = dst;
+    while (*end)
+        ++end;
+    while (n-- && *src)
+        *end++ = *src++;
+    *end = 0;
+    return dst;
+}
+
 char *strpbrk(const char *s, const char *set)
 {
     s += strcspn(s, set);
