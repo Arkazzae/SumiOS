@@ -2,6 +2,7 @@
  * Same signatures and results, so the direct services compile unchanged. */
 #include "direct.h"
 #include "md5.h"
+#include "room.h"
 #include "svc.h"
 #include "../vault.h"
 
@@ -146,18 +147,76 @@ end:
     return r;
 }
 
+/* The streams open now and the fiber that opened each. A fiber's first
+ * stream takes the room's static connection, waiting in its line. A
+ * second one at once (FTP's data beside its control connection) is a
+ * lease on the lent app page instead: the room refuses a holder a second
+ * static connection, and with no page lent the stream fails at once. The
+ * release services close every stream they open, on every path. */
+enum { STREAMS = SVC_TASKS * 2 };
+static struct {
+    const s3_fiber_t *fiber;
+    stream_t *stream;
+    bool lent;
+} streams[STREAMS];
+
+static bool ended(const s3_fiber_t *f)
+{
+    return f->state == S3_FIBER_DONE || f->state == S3_FIBER_BROKEN || f->state == S3_FIBER_IDLE;
+}
+
+/* A connection in a lease, set up as the room sets up its own. */
+static stream_t *lent_connection(void)
+{
+    svc_conn_t *c = svc_room_borrow(sizeof *c);
+    if (!c)
+        return NULL;
+    memset(c, 0, sizeof *c);
+    c->used = true;
+    c->tcp = -1;
+    c->timeout = 9000;
+    return c;
+}
+
+static void release(stream_t *c, bool lent)
+{
+    svc_conn_give(c);
+    if (lent)
+        svc_room_return(c);
+}
+
 stream_t *stream_open(const char *host, int port, bool tls)
 {
     if (interrupted() || port <= 0 || port > 65535)
         return NULL;
-    stream_t *c = svc_conn_take();
+    const s3_fiber_t *self = s3_fiber_self();
+    unsigned slot = STREAMS;
+    bool second = false;
+    for (unsigned i = 0; i < STREAMS; ++i) {
+        /* What an ended fiber left open went back to the room with it. */
+        if (streams[i].fiber && ended(streams[i].fiber))
+            streams[i].fiber = NULL;
+        if (!streams[i].fiber && slot == STREAMS)
+            slot = i;
+        else if (streams[i].fiber && streams[i].fiber == self)
+            second = true;
+    }
+    if (self && slot == STREAMS)
+        return NULL;
+    stream_t *c = second ? lent_connection() : svc_conn_take();
     if (!c)
         return NULL;
     c->stop = interrupted;
     if (svc_conn_open(c, host, (uint16_t)port, tls)) {
-        svc_conn_give(c);
+        release(c, second);
         return NULL;
     }
+    /* Outside a fiber nothing can open a second one. */
+    if (!self)
+        return c;
+    streams[slot].fiber = self;
+    streams[slot].stream = c;
+    streams[slot].lent = second;
     return c;
 }
 
@@ -183,5 +242,13 @@ bool stream_write(stream_t *c, const void *data, size_t n)
 /* FTPS servers distinguish close_notify from a truncated upload. */
 void stream_close(stream_t *c)
 {
+    if (!c)
+        return;
+    for (unsigned i = 0; i < STREAMS; ++i)
+        if (streams[i].fiber && streams[i].stream == c) {
+            streams[i].fiber = NULL;
+            release(c, streams[i].lent);
+            return;
+        }
     svc_conn_give(c);
 }

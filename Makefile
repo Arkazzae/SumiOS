@@ -290,8 +290,9 @@ $(BUILD)/test_s3_svc_store: targets/s3/tests/test_svc_store.c $(S3_SVC_STORE) $(
 
 # News, Nami and the chat service on the same seam. The release direct
 # files compile unchanged with their calloc, malloc and free on the fixed
-# pool in svc/glue.c.
-S3_DIRECT := $(addprefix components/system/src/direct/,direct.c feeds.c api.c)
+# pool in svc/glue.c, except mail.c, whose block is a lease in the room.
+S3_DIRECT := $(addprefix components/system/src/direct/,direct.c feeds.c api.c ftp.c mail.c)
+S3_DIRECT_OBJECTS = $(addprefix $(@D)/svc_apps/,direct.o feeds.o api.o ftp.o mail.o)
 S3_SVC_APPS := $(addprefix targets/s3/svc/,room.c conn.c http.c network.c md5.c trust.c tasks.c glue.c chat.c) \
                targets/s3/fiber.c targets/s3/tests/fiber_host.c targets/s3/tests/svc_posix.c targets/s3/tls/client.c
 $(BUILD)/test_s3_svc_apps: targets/s3/tests/test_svc_apps.c $(S3_SVC_APPS) $(S3_DIRECT) $(S3_TLS_CHAIN) $(S3_TLS) \
@@ -300,11 +301,12 @@ $(BUILD)/test_s3_svc_apps: targets/s3/tests/test_svc_apps.c $(S3_SVC_APPS) $(S3_
                            targets/s3/fiber.h targets/s3/tests/svc_posix.h $(OBJECTS) $(HEADERS)
 	@mkdir -p $(@D)/svc_apps
 	for f in $(S3_DIRECT); do \
-	    $(CC) $(CFLAGS) $(SAN) -Dcalloc=svc_direct_calloc -Dmalloc=svc_direct_malloc -Dfree=svc_direct_free \
-	        -c $$f -o $(@D)/svc_apps/$$(basename $$f .c).o || exit 1; \
+	    heap="-Dcalloc=svc_direct_calloc -Dmalloc=svc_direct_malloc -Dfree=svc_direct_free"; \
+	    case $$f in *mail.c) heap="-Dmalloc=svc_lent_malloc -Dfree=svc_lent_free";; esac; \
+	    $(CC) $(CFLAGS) $(SAN) $$heap -c $$f -o $(@D)/svc_apps/$$(basename $$f .c).o || exit 1; \
 	done
 	$(CC) $(CFLAGS) $(SAN) $(OPENSSL_FLAGS) -DSVC_TEST_TRUST -Itargets/s3/tls -Itargets/s3/svc/compat -Icomponents/system/src/direct \
-	    -Itargets/s3/tests -o $@ $< $(S3_SVC_APPS) $(addprefix $(@D)/svc_apps/,direct.o feeds.o api.o) \
+	    -Itargets/s3/tests -o $@ $< $(S3_SVC_APPS) $(S3_DIRECT_OBJECTS) \
 	    targets/s3/tests/tls_chain.c $(S3_TLS) $(OBJECTS) $(LDLIBS) -lssl -lcrypto -lpthread
 
 $(BUILD)/test_s3_scheduler: targets/s3/tests/test_scheduler.c targets/s3/scheduler.c \

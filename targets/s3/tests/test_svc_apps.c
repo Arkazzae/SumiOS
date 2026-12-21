@@ -350,6 +350,29 @@ bool profile_store(const char *id, const char *contents)
     return false;
 }
 
+/* FTP links against the card's transfers. test_svc_mail.c runs them on
+ * the native FAT. Here no FTP request is made. */
+transfer_t *file_start(const char *name, bool upload, uint32_t size)
+{
+    (void)name;
+    (void)upload;
+    (void)size;
+    return NULL;
+}
+bool file_piece(transfer_t *f, void *bytes, size_t n)
+{
+    (void)f;
+    (void)bytes;
+    (void)n;
+    return false;
+}
+bool file_end(transfer_t *f, bool commit)
+{
+    (void)f;
+    (void)commit;
+    return false;
+}
+
 /* The player is a stand-in: it keeps what it was asked to play. */
 static struct {
     int count, first;

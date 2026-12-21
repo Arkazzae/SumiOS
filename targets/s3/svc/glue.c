@@ -1,9 +1,11 @@
 /* Native glue for the release direct services: the fixed pool behind
  * their calloc, malloc and free, and decode_cover as the release has it.
+ * Mail's block for a message is a lease on the lent app page instead.
  * The job layer (connect.c) supplies interrupted() and network_ready(),
  * the card supplies profile_load() and profile_store(), and the player
  * supplies music_command(). None of those is native yet. */
 #include "glue.h"
+#include "room.h"
 #include "../../../components/system/src/album_jpeg.h"
 #include "../../../components/system/src/direct/direct.h"
 #include "update/json.h"
@@ -37,6 +39,25 @@ static const size_t sizes[BLOCKS] = {API_BLOCK, ACCOUNTS_BLOCK, COVER_BLOCK};
 static bool taken[BLOCKS];
 static unsigned failures;
 
+/* Under AddressSanitizer on the host, the part of a block past the request
+ * is poisoned, so an overrun is caught although the block is larger. */
+#if defined(__has_feature)
+#if __has_feature(address_sanitizer)
+#define POOL_CHECKED 1
+#endif
+#endif
+#ifdef __SANITIZE_ADDRESS__
+#define POOL_CHECKED 1
+#endif
+#ifdef POOL_CHECKED
+#include <sanitizer/asan_interface.h>
+#define FIT(p, whole, used) (ASAN_POISON_MEMORY_REGION(p, whole), ASAN_UNPOISON_MEMORY_REGION(p, used))
+#define OPEN(p, whole) ASAN_UNPOISON_MEMORY_REGION(p, whole)
+#else
+#define FIT(p, whole, used) ((void)0)
+#define OPEN(p, whole) ((void)0)
+#endif
+
 _Static_assert(API_BLOCK <= ACCOUNTS_BLOCK && ACCOUNTS_BLOCK <= COVER_BLOCK, "blocks in order");
 
 void *svc_direct_malloc(size_t size)
@@ -44,6 +65,7 @@ void *svc_direct_malloc(size_t size)
     for (unsigned i = 0; i < BLOCKS; ++i) {
         if (!taken[i] && size <= sizes[i]) {
             taken[i] = true;
+            FIT(blocks[i], sizes[i], size);
             return blocks[i];
         }
     }
@@ -66,8 +88,36 @@ void *svc_direct_calloc(size_t count, size_t size)
 void svc_direct_free(void *p)
 {
     for (unsigned i = 0; i < BLOCKS; ++i)
-        if (p == blocks[i])
+        if (p == blocks[i]) {
             taken[i] = false;
+            OPEN(blocks[i], sizes[i]);
+        }
+}
+
+/* The room rounds a lease up to 16 bytes. Under AddressSanitizer the
+ * rounding is poisoned too, so an overrun past Mail's block is caught. */
+#define LEASE(size) (((size) + 15) & ~(size_t)15)
+static void *lent_block;
+static size_t lent_whole;
+
+void *svc_lent_malloc(size_t size)
+{
+    void *p = svc_room_borrow(size);
+    if (p) {
+        FIT(p, LEASE(size), size);
+        lent_block = p;
+        lent_whole = LEASE(size);
+    }
+    return p;
+}
+
+void svc_lent_free(void *p)
+{
+    if (p && p == lent_block) {
+        OPEN(p, lent_whole);
+        lent_block = NULL;
+    }
+    svc_room_return(p);
 }
 
 unsigned svc_direct_used(void)
@@ -96,8 +146,10 @@ bool decode_cover(const uint8_t *bytes, size_t n, void *pixels)
     return true;
 }
 
-/* direct.c dispatches to every direct service. Mail, FTP and SSH are not
- * on the native layer yet: until their port links, they fail. */
+/* direct.c dispatches to every direct service. Mail and FTP are the
+ * release mail.c and ftp.c, with svc/card.c for FTP's files, in the
+ * images that link them. SSH is not on the native layer yet: until its
+ * port links, it fails. */
 __attribute__((weak)) int mail_request(direct_t *d)
 {
     (void)d;

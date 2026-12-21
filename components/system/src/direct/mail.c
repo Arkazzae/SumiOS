@@ -3,6 +3,10 @@
 #include "direct.h"
 #include <ctype.h>
 enum { PREFIX = 12288, HEADER = 3072 };
+/* A FETCH line and its closing line, and a buffer for bytes past the cap.
+ * They live in the message block, not on the stack, which the MIME
+ * recursion already deepens. */
+enum { META = 1024, SKIP = 256 };
 static const char alphabet[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
 
 static const char *find_ci(const char *s, const char *pattern)
@@ -262,9 +266,10 @@ static void envelope(direct_t *d, const char *data, const char *line, const char
 static int literals(stream_t *c, inbox_t *box, direct_t *d, bool list, bool reply)
 {
     size_t cap = list || reply ? HEADER : PREFIX;
-    char *data = malloc(cap + 1);
+    char *data = malloc(cap + 1 + META + SKIP);
     if (!data)
         return OS_FAILED_REQUEST;
+    char *meta = data + cap + 1, *skip = meta + META;
     int r = OS_FAILED_REQUEST;
     bool found = false;
     char *s = box->line;
@@ -284,13 +289,11 @@ static int literals(stream_t *c, inbox_t *box, direct_t *d, bool list, bool repl
         int n = number(start, 131072);
         if (n < 0)
             break;
-        char meta[1024];
-        clip(meta, sizeof meta, s, false);
+        clip(meta, META, s, false);
         int kept = 0;
         while (n) {
-            char skip[256];
             size_t left = cap - kept;
-            size_t want = left ? left : sizeof skip;
+            size_t want = left ? left : SKIP;
             int k = stream_read(c, left ? data + kept : skip, want > (size_t)n ? (size_t)n : want);
             if (k <= 0)
                 goto done;
@@ -301,7 +304,7 @@ static int literals(stream_t *c, inbox_t *box, direct_t *d, bool list, bool repl
         data[kept] = 0;
         if (read_line(c, s, sizeof box->line) < 0)
             break;
-        strncat(meta, s, sizeof meta - strlen(meta) - 1);
+        strncat(meta, s, META - strlen(meta) - 1);
         found = true;
         if (list)
             envelope(d, data, meta, box->valid);
@@ -311,7 +314,7 @@ static int literals(stream_t *c, inbox_t *box, direct_t *d, bool list, bool repl
             mime(data, d, 0);
     }
 done:
-    erase_bytes(data, cap + 1);
+    erase_bytes(data, cap + 1 + META + SKIP);
     free(data);
     return r;
 }
