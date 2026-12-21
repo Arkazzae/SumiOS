@@ -319,6 +319,17 @@ def main():
         raise RuntimeError("Missing fiber switch cost or stack peaks")
     print("Fiber switch in emulator", int(cost[0]), "cycles, peaks",
           " ".join(p.decode() for p in peaks), flush=True)
+    trace = boot(qemu, directory, "p256.raw", ["S3:primary", "@p256-vector", "@p256-cost",
+                                                "@p256-done"])
+    costs = dict(re.findall(rb"^ble-p256: ([a-z ]+?) (\d+)", trace, re.M))
+    names = (b"public", b"valid", b"shared", b"budget", b"key work", b"polls", b"longest poll")
+    if sorted(costs) != sorted(names):
+        raise RuntimeError("Missing BLE P-256 costs")
+    # CCOUNT in QEMU counts instructions: these compare code, not chip time.
+    print("BLE P-256 in emulator, cycles: public", int(costs[b"public"]), "valid",
+          int(costs[b"valid"]), "shared", int(costs[b"shared"]), "key work",
+          int(costs[b"key work"]), "in", int(costs[b"polls"]), "polls, longest",
+          int(costs[b"longest poll"]), flush=True)
     trace = boot(qemu, directory, "bench.raw", [
         "S3:primary", "@same dim, assembly against C", "@same transpose, assembly against C",
         "@same white over colour, assembly against C", "@bench-done"])

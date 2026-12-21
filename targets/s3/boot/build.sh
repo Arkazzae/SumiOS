@@ -38,6 +38,12 @@ mkdir -p "$out/fiber"
 program "$out/fiber/primary" --cold "$fib/native.c" fiber.c fiber_s3.S memory.c -T boot/rom.ld
 cp "$out/rescue/rescue.bin" "$out/fiber/rescue.bin"
 sh boot/loader/build.sh "$out/fiber/primary.bin" "$out/fiber/rescue.bin" "$out/fiber"
+# The BLE P-256 adapter on the curve code, with its cost in the emulator.
+mkdir -p "$out/p256"
+program "$out/p256/primary" --cold ../../tests/device/ble_p256/native.c ble/p256.c crypto/ec.c \
+    crypto/bn.c crypto/bn_soft.c memory.c -T boot/rom.ld
+cp "$out/rescue/rescue.bin" "$out/p256/rescue.bin"
+sh boot/loader/build.sh "$out/p256/primary.bin" "$out/p256/rescue.bin" "$out/p256"
 dir="$out/boot"
 if [ "$#" -eq 1 ]; then
     "$python" -B boot/catalog/test_scan.py "$dir/apps/apps.bin"
