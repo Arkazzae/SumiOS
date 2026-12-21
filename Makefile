@@ -60,6 +60,7 @@ TESTS   += $(patsubst targets/s3/tests/test_ip_%.c,$(BUILD)/test_s3_ip_%,$(wildc
 TESTS   += $(BUILD)/test_s3_ble_crypto
 TESTS   += $(BUILD)/test_s3_ble_host
 TESTS   += $(BUILD)/test_s3_ble_p256
+TESTS   += $(BUILD)/test_s3_ble_ll $(BUILD)/test_s3_ble_ll_251 $(BUILD)/test_s3_ble_ll_silent
 TESTS   += $(BUILD)/test_s3_tls_ec
 TESTS   += $(BUILD)/test_s3_ssh_crypto $(BUILD)/test_s3_ssh
 TESTS   += $(BUILD)/test_s3_wg
@@ -626,13 +627,37 @@ $(BUILD)/test_s3_ble_host: targets/s3/tests/test_ble_host.c $(S3_BLE) $(S3_BLE_H
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) $(SAN) -o $@ $(filter %.c,$^)
 
-$(BUILD)/ble_bridge: targets/s3/tests/ble_bridge.c $(S3_BLE) $(S3_BLE_HEADERS)
+# Only these host tests turn transmitting on: they send to a model of the
+# radio core, ble_core.c. Every other build refuses to advertise.
+S3_BLE_AIR := targets/s3/tests/ble_core.c targets/s3/tests/ble_core.h $(S3_BLE) $(S3_BLE_HEADERS)
+$(BUILD)/test_s3_ble_ll: targets/s3/tests/test_ble_ll.c $(S3_BLE_AIR) tests/test.h
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) $(SAN) -DBLE_TRANSMIT=1 -o $@ $(filter %.c,$^)
+
+# The same with the longest receive buffers.
+$(BUILD)/test_s3_ble_ll_251: targets/s3/tests/test_ble_ll.c $(S3_BLE_AIR) tests/test.h
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) $(SAN) -DBLE_TRANSMIT=1 -DBLE_RADIO_OCTETS=251 -o $@ $(filter %.c,$^)
+
+# And as in every other build: nothing may be sent.
+$(BUILD)/test_s3_ble_ll_silent: targets/s3/tests/test_ble_ll.c $(S3_BLE_AIR) tests/test.h
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) $(SAN) -o $@ $(filter %.c,$^)
 
-# The host against a central written in Python from the specifications.
-test-s3-ble: $(BUILD)/ble_bridge
+$(BUILD)/ble_bridge: targets/s3/tests/ble_bridge.c $(S3_BLE_AIR)
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) $(SAN) -DBLE_TRANSMIT=1 -o $@ $(filter %.c,$^)
+
+$(BUILD)/ble_bridge_251: targets/s3/tests/ble_bridge.c $(S3_BLE_AIR)
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) $(SAN) -DBLE_TRANSMIT=1 -DBLE_RADIO_OCTETS=251 -o $@ $(filter %.c,$^)
+
+# The host against a central written in Python from the specifications,
+# first over HCI, then packet by packet through the link layer.
+test-s3-ble: $(BUILD)/ble_bridge $(BUILD)/ble_bridge_251
 	$(PYTHON) -BS targets/s3/tests/test_ble.py $(BUILD)/ble_bridge
+	$(PYTHON) -BS targets/s3/tests/test_ble_air.py $(BUILD)/ble_bridge
+	$(PYTHON) -BS targets/s3/tests/test_ble_air.py $(BUILD)/ble_bridge_251 Link
 
 # The host's files compiled for the board with the native flags, and
 # their sizes. Nothing links them into an image yet.

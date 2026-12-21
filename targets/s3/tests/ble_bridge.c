@@ -4,8 +4,16 @@
  * ble_controller_acl(), and every controller call into the HCI command or
  * ACL packet it stands for. Records are one type octet, a little-endian
  * 16-bit length and the payload. Each record is answered by everything
- * the host did, then 'Z' with ble_poll's wait. */
+ * the host did, then 'Z' with ble_poll's wait.
+ *
+ * Started with "air", the host runs on the link layer in ble/ll.c and the
+ * model of the core in ble_core.c instead. The commands are still written
+ * out, but events and data come from the link layer. The test then plays
+ * the air: 'G' moves the clock, 'L' begins the programmed radio event, 'A'
+ * delivers a packet, 'D' ends the event, 'M' misses it, 'Y' stops or
+ * resumes the host's task. 'X' is a packet sent, 'N' the programmed event. */
 #include "../ble/host.h"
+#include "ble_core.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -18,6 +26,14 @@ static uint64_t seed = 0x9E3779B97F4A7C15u;
 static bool random_fails, save_fails;
 static uint8_t record[BLE_RECORD];
 static size_t record_size;
+
+static bool air, stalled;
+static ble_ll_t ll;
+static core_t core;
+static ble_radio_t radio;
+static ble_controller_t inner; /* The link layer's own commands. */
+static uint32_t air_last;
+static uint64_t air_us;
 
 static void put(int type, const void *data, unsigned size)
 {
@@ -57,14 +73,14 @@ static bool acl_send(void *c, uint16_t handle, uint8_t boundary, const uint8_t *
     put16(p + 3, size);
     memcpy(p + 5, data, size);
     put('H', p, 5u + size);
-    return true;
+    return !air || inner.acl_send(inner.context, handle, boundary, data, size);
 }
 
 static bool set_random_address(void *c, const uint8_t a[6])
 {
     (void)c;
     command(0x2005, a, 6);
-    return true;
+    return !air || inner.set_random_address(inner.context, a);
 }
 
 static bool set_advertising_parameters(void *c, const ble_advertising_t *a)
@@ -78,7 +94,7 @@ static bool set_advertising_parameters(void *c, const ble_advertising_t *a)
     p[13] = a->channel_map;
     p[14] = a->filter;
     command(0x2006, p, sizeof p);
-    return true;
+    return !air || inner.set_advertising_parameters(inner.context, a);
 }
 
 static bool data_command(uint16_t opcode, const uint8_t *data, uint8_t size)
@@ -95,13 +111,15 @@ static bool data_command(uint16_t opcode, const uint8_t *data, uint8_t size)
 static bool set_advertising_data(void *c, const uint8_t *data, uint8_t size)
 {
     (void)c;
-    return data_command(0x2008, data, size);
+    return data_command(0x2008, data, size) &&
+           (!air || inner.set_advertising_data(inner.context, data, size));
 }
 
 static bool set_scan_response(void *c, const uint8_t *data, uint8_t size)
 {
     (void)c;
-    return data_command(0x2009, data, size);
+    return data_command(0x2009, data, size) &&
+           (!air || inner.set_scan_response(inner.context, data, size));
 }
 
 static bool set_advertising_enable(void *c, bool enable)
@@ -109,7 +127,7 @@ static bool set_advertising_enable(void *c, bool enable)
     (void)c;
     uint8_t p = enable;
     command(0x200A, &p, 1);
-    return true;
+    return !air || inner.set_advertising_enable(inner.context, enable);
 }
 
 static bool ltk_reply(void *c, uint16_t handle, const uint8_t *ltk)
@@ -123,7 +141,7 @@ static bool ltk_reply(void *c, uint16_t handle, const uint8_t *ltk)
     } else {
         command(0x201B, p, 2);
     }
-    return true;
+    return !air || inner.ltk_reply(inner.context, handle, ltk);
 }
 
 static bool disconnect(void *c, uint16_t handle, uint8_t reason)
@@ -133,7 +151,7 @@ static bool disconnect(void *c, uint16_t handle, uint8_t reason)
     put16(p, handle);
     p[2] = reason;
     command(0x0406, p, 3);
-    return true;
+    return !air || inner.disconnect(inner.context, handle, reason);
 }
 
 static bool connection_update(void *c, uint16_t handle, const ble_parameters_t *q)
@@ -350,6 +368,19 @@ static void call(const uint8_t *p, unsigned size)
     uint8_t r = 0;
     switch (p[0]) {
     case 'i':
+        if (air) {
+            core_init(&core, &ll, &radio, 100, 300);
+            core.clock = air_last;
+            ble_ll_init(&ll, &radio, &system_, &host, &inner);
+            controller.acl_size = inner.acl_size;
+            controller.acl_count = inner.acl_count;
+            /* What the link layer lacks, the host must not see. */
+            controller.connection_update = inner.connection_update;
+            controller.resolving_list_add = inner.resolving_list_add;
+            controller.resolving_list_clear = inner.resolving_list_clear;
+            controller.address_resolution = inner.address_resolution;
+            controller.set_data_length = inner.set_data_length;
+        }
         r = ble_init(&host, &controller, &system_);
         break;
     case 'n':
@@ -381,7 +412,7 @@ static void call(const uint8_t *p, unsigned size)
         save_fails = size > 1 && p[1];
         break;
     case 'B': /* Controller buffers: size, count. */
-        if (size >= 4) {
+        if (size >= 4 && !air) {
             controller.acl_size = get16(p + 1);
             controller.acl_count = p[3];
         }
@@ -399,8 +430,95 @@ static void call(const uint8_t *p, unsigned size)
     put('R', &r, 1);
 }
 
-int main(void)
+static void put32(uint8_t *p, uint32_t v)
 {
+    put16(p, (uint16_t)v);
+    put16(p + 2, (uint16_t)(v >> 16));
+}
+
+static uint32_t get32(const uint8_t *p)
+{
+    return get16(p) | (uint32_t)get16(p + 2) << 16;
+}
+
+static void packet_out(const core_packet_t *p)
+{
+    uint8_t out[5 + CORE_PACKET];
+    put32(out, p->time);
+    out[4] = p->channel;
+    memcpy(out + 5, p->bytes, p->size);
+    put('X', out, 5u + p->size);
+}
+
+/* The core's time, and through it the host's milliseconds. */
+static void air_clock(void)
+{
+    air_us += core.clock - air_last;
+    air_last = core.clock;
+    clock_ms = (uint32_t)(air_us / 1000);
+}
+
+static bool air_record(int type, const uint8_t *p, unsigned size)
+{
+    core_packet_t in, out;
+    switch (type) {
+    case 'G':
+        /* Never back: the two ends round differently. */
+        if (size == 4 && (int32_t)(get32(p) - core.clock) > 0)
+            core.clock = get32(p);
+        break;
+    case 'L':
+        if (core_begin(&core, &out))
+            packet_out(&out);
+        break;
+    case 'A':
+        if (size < 5 || size - 5 > sizeof in.bytes)
+            break;
+        in.time = get32(p);
+        in.channel = p[4];
+        in.size = (uint16_t)(size - 5);
+        memcpy(in.bytes, p + 5, in.size);
+        if (core_receive(&core, &in, &out))
+            packet_out(&out);
+        break;
+    case 'D':
+        core_end(&core);
+        break;
+    case 'M':
+        core_miss(&core);
+        break;
+    case 'Y':
+        stalled = size && p[0];
+        break;
+    case 'V': {
+        uint8_t v[4] = {ll.state, ll.reason, ll.encryption, ll.queued};
+        put('V', v, sizeof v);
+        break;
+    }
+    default:
+        return false;
+    }
+    return true;
+}
+
+static void air_event(void)
+{
+    uint8_t p[15] = {0};
+    if (core.event) {
+        p[0] = core.event->kind;
+        p[1] = core.event->channel;
+        p[2] = core.running;
+        put32(p + 3, core.event->start);
+        put32(p + 7, core.event->window);
+        put32(p + 11, core.event->limit);
+    }
+    put('N', p, sizeof p);
+}
+
+int main(int argc, char **argv)
+{
+    air = argc > 1 && !strcmp(argv[1], "air");
+    air_last = core.clock = air && argc > 2 ? (uint32_t)strtoul(argv[2], NULL, 10) : 0;
     controller = (ble_controller_t){
         .acl_size = 27, .acl_count = 4, .acl_send = acl_send,
         .set_random_address = set_random_address,
@@ -422,8 +540,12 @@ int main(void)
         unsigned size = (unsigned)(lo | hi << 8);
         if (fread(buffer, 1, size, stdin) != size)
             break;
+        if (air && air_record(type, buffer, size))
+            type = 0;
         switch (type) {
         case 'H':
+            if (air)
+                break;
             if (size >= 1 && buffer[0] == 0x04) {
                 event(buffer + 1, size - 1);
             } else if (size >= 5 && buffer[0] == 0x02) {
@@ -454,8 +576,18 @@ int main(void)
         /* A run loop calls ble_poll again at once while it returns 0, so
          * P-256 work finishes before the central hears back. */
         uint32_t wait = 0;
-        for (unsigned polls = 0; polls < 1000 && !wait; ++polls)
+        if (air)
+            air_clock();
+        for (unsigned polls = 0; polls < 1000 && !wait && !stalled; ++polls) {
+            if (air && ll.radio)
+                ble_ll_poll(&ll);
             wait = ble_poll(&host);
+        }
+        if (air) {
+            if (ll.radio && !stalled)
+                ble_ll_poll(&ll);
+            air_event();
+        }
         put('Z', &wait, 4);
         fflush(stdout);
     }
