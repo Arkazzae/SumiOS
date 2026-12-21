@@ -1,8 +1,9 @@
 /* CPU0 idle, and with S3_GUARD the vectors of the running system.
- * Enter and leave s3_idle_until at interrupt level 5. Switch VECBASE
- * after entry and restore it before retw, so register windows always
- * spill/fill through the ROM (or the same code below). No calls, loads or stores in between.
- * CCOMPARE1 is CPU interrupt 15 (level 3). Only it can wake WAITI here. */
+ * Enter and leave s3_idle_until at interrupt level 5. Switch VECBASE after
+ * entry and restore it before retw, so register windows always spill and
+ * fill through the ROM's code or the same code below. No calls, loads or
+ * stores in between. CCOMPARE1 is CPU interrupt 15 (level 3). Only it can
+ * wake WAITI here. */
     .section .text.s3_idle,"ax"
     .align 4
     .global s3_idle_until
