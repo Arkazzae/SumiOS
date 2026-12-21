@@ -92,7 +92,7 @@ export async function showPlayer({ panel, run, index, current, onLeave, send }) 
       if (!songs.length) table.append(el('svc-empty', t('netEmpty')))
       tracks.replaceChildren(top, table, pager(slice, !!songs.length, n => show(i, n)))
       if (changed) {
-        const bytes = await ask('cover', id).catch(() => null)
+        const bytes = await send('cover', index + '\t' + id, true).catch(() => null)
         if (bytes?.length === 18432 && current()) {
           art.replaceChildren(cover(i, bytes))
           albums.querySelectorAll('.nami-album')[i].firstChild.replaceWith(cover(i, bytes))

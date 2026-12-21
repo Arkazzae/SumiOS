@@ -9,14 +9,14 @@ import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { after, before, describe, test } from 'node:test'
 import { gunzipSync } from 'node:zlib'
-import { ARG_MAX, MESSAGE_MAX, check, extensionIdOk, makeBridge, readDeclaration } from '../../components/portal/web/ext-bridge.js'
+import { ARG_MAX, BINARY_MAX, MESSAGE_MAX, check, extensionIdOk, makeBridge, readDeclaration } from '../../components/portal/web/ext-bridge.js'
 import { createPortal } from './mock.mjs'
 import { EXTENSION_HEADERS, parseExtension } from './extension.mjs'
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '../..')
 const declared = { id: 'github', version: '1.0.0', name: 'GitHub', service: ['hosts', 'list', 'read', 'diff'],
   account: 'repo token? actions!', window: [896, 556] }
-const frame = { posted: [], postMessage(m, target) { this.posted.push([m, target]) } }
+const frame = { posted: [], postMessage(m, target, transfer) { this.posted.push(transfer ? [m, target, transfer] : [m, target]) } }
 const message = (data, more = {}) => ({ source: frame, origin: 'null', data, ...more })
 const ask = (call, op, fields = {}) => message({ sumi: 1, call, op, ...fields })
 
@@ -87,6 +87,7 @@ describe('the checks of a message from an app window', () => {
   test('a portal.json made by hand is checked as the build checks it', () => {
     const cases = {
       'call pattern': { service: ['List'] }, 'call twice': { service: ['list', 'list'] },
+      'binary not a call': { binary: ['cover'] }, 'binary twice': { binary: ['list', 'list'] }, 'binary text': { binary: 'list' },
       'account newline': { account: 'repo\ntoken' }, 'account keep': { account: 'repo keep' },
       'account suffixes': { account: 'token?!' }, 'account nine': { account: 'a b c d e f g h i' },
       'window small': { window: [100, 100] }, 'window big': { window: [896, 5000] },
@@ -107,11 +108,11 @@ describe('the checks of a message from an app window', () => {
 })
 
 describe('the bridge of one window', () => {
-  function bridge(send) {
+  function bridge(send, app = declared) {
     const sent = [], opened = [], unsaved = []
     frame.posted = []
-    const b = makeBridge({ id: 'github', declared, frame: () => frame, hello: () => ({ language: 'pl' }),
-      send: (action, arg) => { sent.push([action, arg]); return send(action, arg) }, account: () => opened.push(1),
+    const b = makeBridge({ id: 'github', declared: app, frame: () => frame, hello: () => ({ language: 'pl' }),
+      send: (action, arg, binary) => { sent.push([action, arg]); return send(action, arg, binary) }, account: () => opened.push(1),
       unsaved: on => unsaved.push(on) })
     return { b, sent, opened, unsaved }
   }
@@ -143,6 +144,30 @@ describe('the bridge of one window', () => {
     finish(Object.assign(new Error('service'), { body: { code: -3 } }))
     await first
     assert.deepEqual(frame.posted.map(([m]) => m), [{ sumi: 1, reply: 2, error: 'busy' }, { sumi: 1, reply: 1, error: 'failed', code: -3 }])
+  })
+
+  test('only a call declared binary answers in bytes, and only up to the cap', async () => {
+    const app = { ...declared, binary: ['read'] }
+    let size = BINARY_MAX
+    const asked = []
+    const { b } = bridge(async (action, arg, binary) => {
+      asked.push([action, binary])
+      // The bytes of an answer can lie inside a larger buffer. The rest of it stays here.
+      return binary ? new Uint8Array(new ArrayBuffer(size + 8), 4, size).fill(7) : 'text'
+    }, app)
+    await b.handle(ask(1, 'service', { action: 'read', arg: '' }))
+    size++
+    await b.handle(ask(2, 'service', { action: 'read', arg: '' }))
+    await b.handle(ask(3, 'service', { action: 'list', arg: '' }))
+    await b.handle(ask(4, 'service', { action: 'list', arg: '', binary: true }))
+    assert.deepEqual(asked, [['read', true], ['read', true], ['list', false]])
+    const [[first, target, transfer], ...rest] = frame.posted
+    assert.equal(target, '*')
+    assert(first.value instanceof Uint8Array && first.value.every(v => v === 7))
+    assert.equal(first.value.buffer.byteLength, BINARY_MAX)
+    assert.deepEqual(transfer, [first.value.buffer])
+    assert.deepEqual(rest.map(([m]) => m), [{ sumi: 1, reply: 2, error: 'too-large' }, { sumi: 1, reply: 3, value: 'text' },
+      { sumi: 1, reply: 4, error: 'denied' }])
   })
 
   test('unsaved text is noted even while a call runs, and nothing of it goes to the device', async () => {

@@ -35,6 +35,7 @@ The Portal itself has the desktop, Files, Notes, Paint, Terminal, Live screen, S
 **What a window may do.** It runs in a frame with its own sandbox. It has no address of its own, no cookie, no storage and no network. It cannot read the Portal's page. It can only send messages to the Portal, and the Portal checks each one against the app's `portal.json`:
 
 - It may call its own app's service, and only the calls the app declared. The Portal adds the app's id itself.
+- A call declared as binary answers in bytes, at most 32 KiB. A larger answer is refused, and every other call answers in text.
 - It may ask the Portal to open the app's account form. The form is the Portal's own, so the window never sees a stored password or token.
 - It may tell the Portal that it holds unsaved text. The Portal then asks before it closes the window.
 - Its questions are drawn inside the window. The sandbox blocks the browser's own dialogs. A question only stops a hasty click. What an account allows, such as sending mail or stopping containers, is set in the account form and checked by the device.

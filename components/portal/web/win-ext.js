@@ -12,7 +12,7 @@ export function makeExtension(id, declared) {
     body.append(root)
     let live = true, edited = false, unsaved = false, frame = null, bridge = null
     const alive = () => live
-    const send = (action, arg) => call(id, action, arg, alive)
+    const send = (action, arg, binary) => call(id, action, arg, alive, binary)
 
     const discard = () => !(edited || unsaved) || window.confirm(t('keyDiscard'))
 

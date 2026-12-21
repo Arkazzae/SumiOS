@@ -17,7 +17,8 @@ const sleep = n => new Promise(resolve => setTimeout(resolve, n))
 let queue = Promise.resolve()
 
 // A second window queues locally. A rejected or ambiguous write is never replayed.
-export function call(id, action, arg, alive) {
+// The answer is text, or a Uint8Array when the caller asks for `binary`.
+export function call(id, action, arg, alive, binary = false) {
   async function operation() {
     if (!alive()) throw Error('closed')
     let res = await api([id, action, arg ?? ''].join('\n'))
@@ -34,7 +35,7 @@ export function call(id, action, arg, alive) {
         res = await api('poll\n' + ticket)
       }
     }
-    return action === 'cover' ? new Uint8Array(await res.arrayBuffer()) : res.text()
+    return binary ? new Uint8Array(await res.arrayBuffer()) : res.text()
   }
   const task = queue.then(operation)
   queue = task.catch(() => {})

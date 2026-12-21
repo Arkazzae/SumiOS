@@ -41,7 +41,7 @@ TYPES = {"html": "text/html; charset=utf-8", "js": "text/javascript; charset=utf
          "json": "application/json; charset=utf-8", "png": "image/png"}
 # The calls only the Portal itself makes. An extension never gets them.
 CORE_ONLY = {"settings", "save", "poll", "cancel"}
-KEYS = {"service", "account", "help", "examples", "window"}
+KEYS = {"service", "binary", "account", "help", "examples", "window"}
 # Ids the Portal's own windows use, and the words its service API takes in the place of an id.
 RESERVED = {"screen", "files", "notes", "paint", "store", "settings", "terminal", "launcher",
             "nami", "ftp", "poll", "cancel"}
@@ -67,6 +67,10 @@ def declaration(info):
         raise Refused("\"service\" is a list of up to 16 different calls of a-z")
     if CORE_ONLY & set(calls):
         raise Refused(f"only the Portal makes the calls {', '.join(sorted(CORE_ONLY & set(calls)))}")
+    binary = portal.get("binary", [])
+    if (not isinstance(binary, list) or any(not isinstance(c, str) or c not in calls for c in binary)
+            or len(set(binary)) != len(binary)):
+        raise Refused("\"binary\" lists different calls of \"service\" that answer in bytes")
     fields = []
     account = portal.get("account")
     if account is not None:
@@ -96,6 +100,8 @@ def declaration(info):
         raise Refused("\"window\" is [width, height], from 320 x 240 to 1600 x 1200")
     out = {"id": info["id"], "version": info["version"], "name": info["name"],
            "names": info.get("names", {}), "service": calls, "window": window}
+    if binary:
+        out["binary"] = binary
     if account is not None:
         out.update(account=account, help=help_text, examples=examples)
     return out

@@ -19,7 +19,7 @@ export function makeService(id, body, ctx, first) {
   let index = 0, hosts = []
   const initial = () => el('svc-name', t('netTitle_' + id))
   const alive = () => live
-  const send = (action, arg) => call(id, action, arg, alive)
+  const send = (action, arg, binary) => call(id, action, arg, alive, binary)
   const say = s => { status.textContent = s }
   const dirty = () => edited
   const check = () => !edited || window.confirm(t('keyDiscard'))

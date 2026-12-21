@@ -7,6 +7,8 @@
 // bytes: the id, the call and this, with a newline after each of the first two.
 export const ARG_MAX = 6000
 export const MESSAGE_MAX = 2 * ARG_MAX + 256 // Characters of the whole message, as JSON.
+// Bytes of an answer to a call the app declared as binary. A Nami cover has 18432.
+export const BINARY_MAX = 32 * 1024
 // Calls only the Portal makes: the account form's and the ticket's.
 export const CORE_ONLY = new Set(['settings', 'save', 'poll', 'cancel'])
 // Ids of the Portal's own windows and service clients, and the words /api/service takes in the
@@ -52,14 +54,14 @@ function failure(e) {
   return Number.isInteger(code) ? { error: 'failed', code } : { error: 'failed' }
 }
 
-// Answers one frame. `send(action, arg)` makes the call to the app's own service, with the app's
+// Answers one frame. `send(action, arg, binary)` makes the call to the app's own service, with the app's
 // id put in by the caller; `account()` shows the Portal's account form; `unsaved(on)` notes that
 // closing the window would lose something. One service call at a time.
 export function makeBridge({ id, declared, frame, send, account, unsaved, hello }) {
   let pending = 0, live = true
-  const answer = (call, fields) => {
+  const answer = (call, fields, transfer) => {
     // The frame's origin is opaque, so no other target can be named. Only its window gets it.
-    if (live) frame()?.postMessage({ sumi: 1, reply: call, ...fields }, '*')
+    if (live) frame()?.postMessage({ sumi: 1, reply: call, ...fields }, '*', transfer)
   }
   async function handle(event) {
     if (!live) return null
@@ -90,8 +92,17 @@ export function makeBridge({ id, declared, frame, send, account, unsaved, hello 
     }
     pending = call
     try {
-      const value = await send(asked.action, asked.arg)
-      answer(call, { value: String(value) })
+      // Which calls answer in bytes is the app's declaration to make, never the message's.
+      const binary = !!declared.binary?.includes(asked.action)
+      const value = await send(asked.action, asked.arg, binary)
+      if (!binary) answer(call, { value: String(value) })
+      else if (!(value instanceof Uint8Array)) answer(call, { error: 'failed' })
+      else if (value.byteLength > BINARY_MAX) answer(call, { error: 'too-large' })
+      else {
+        // A copy of the bytes alone, whatever buffer they lie in, given away to the frame.
+        const bytes = value.slice()
+        answer(call, { value: bytes }, [bytes.buffer])
+      }
     } catch (e) {
       answer(call, failure(e))
     } finally {
@@ -123,13 +134,14 @@ export function accountFields(spec) {
 // made from, or null. A file on the card may have been made by hand. The id has to be the one asked for.
 export function readDeclaration(id, value) {
   if (!plain(value) || value.id !== id || !extensionIdOk(id)) return null
-  const { version, name, names = {}, service, window: size, account, help = {}, examples = {} } = value
+  const { version, name, names = {}, service, binary = [], window: size, account, help = {}, examples = {} } = value
   const fields = account === undefined ? [] : accountFields(account)
   const ok = typeof version === 'string' && version.length >= 1 && version.length <= 15 &&
     typeof name === 'string' && name.length >= 1 && name.length <= 31 &&
     texts(names, (k, s) => /^[a-z]{2}$/.test(k) && s.length <= 31) &&
     Array.isArray(service) && service.length <= 16 && new Set(service).size === service.length &&
     service.every(a => typeof a === 'string' && /^[a-z]{1,15}$/.test(a) && !CORE_ONLY.has(a)) &&
+    Array.isArray(binary) && new Set(binary).size === binary.length && binary.every(a => service.includes(a)) &&
     Array.isArray(size) && size.length === 2 && size.every(Number.isInteger) &&
     size[0] >= 320 && size[0] <= 1600 && size[1] >= 240 && size[1] <= 1200 &&
     fields !== null && texts(help, (k, s) => /^[a-z]{2}$/.test(k) && new TextEncoder().encode(s).length <= 240) &&

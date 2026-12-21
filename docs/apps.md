@@ -192,6 +192,7 @@ An app can bring its own window to the [Portal](portal.md#windows-that-apps-brin
 ```
 
 - `service` lists the calls the window may make to the app's own service on the device, up to 16 names of `a-z`. `settings`, `save`, `poll` and `cancel` belong to the Portal and are refused.
+- `binary` lists the calls of `service` that answer in bytes instead of text, such as a picture. Each answer has at most 32 KiB.
 - `account` lists the fields of the app's account in the syntax of the network manifest: `?` marks an optional field, `!` a yes/no field and `*` a secret. `password` and `token` are always secret. At most 8 fields, none named `name`, `keep` or `stored`. Without it the window has no account.
 - `help` is the hint above the account form by language, at most 240 bytes. `examples` fills empty fields with a sample.
 - `window` is the first width and height, from 320 × 240 to 1600 × 1200. The default is 896 × 556.
@@ -206,7 +207,7 @@ if (await sumi.confirm('Stop “web”?', { ok: 'Stop' })) { /* … */ } // a qu
 sumi.unsaved(true)                           // the Portal asks before it closes the window
 ```
 
-A refused or failed call rejects with an error whose `word` says why: `denied`, `too-large`, `busy`, `https`, `closed` or `failed`. A device error also has its `code`. `sumi.confirm` answers true or false, and Esc means false: `window.confirm` does nothing in the sandbox. One call runs at a time, and an argument has at most 6000 bytes. The page has no network and no storage. Its scripts and styles are files in `portal/`, never inline, and it builds its elements without `innerHTML`.
+A refused or failed call rejects with an error whose `word` says why: `denied`, `too-large`, `busy`, `https`, `closed` or `failed`. A device error also has its `code`. `sumi.confirm` answers true or false, and Esc means false: `window.confirm` does nothing in the sandbox. A call listed in `binary` gives a `Uint8Array`. One call runs at a time, the next ones wait, and an argument has at most 6000 bytes. The page has no network and no storage. Its scripts and styles are files in `portal/`, never inline, and it builds its elements without `innerHTML`.
 
 A window can also load [`ui.js`](../sdk/portal/ui.js) and [`ui.css`](../sdk/portal/ui.css), the parts the official windows share: the bar with the profile menu, one task at a time, errors in English and Polish, and a list with search and a reader. The build adds each of them only when `index.html` names it. The page's own `style.css` comes after `ui.css` and sets the colours. The sandbox lets no form be submitted, so `ui.form` checks the fields and calls the window's own function instead. [`apps/news/portal`](../apps/news/portal) is the shortest example.
 

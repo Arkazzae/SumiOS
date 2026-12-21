@@ -4,6 +4,7 @@
 //
 //   const hello = await sumi.ready()        // { id, version, language }
 //   const text = await sumi.service('list', '0')
+//                                           // a call declared "binary" gives a Uint8Array
 //   sumi.account()                          // the Portal's own form for the app's account
 //   if (await sumi.confirm('Stop “web”?')) …  // a question drawn in this window
 //   sumi.unsaved(true)                      // the Portal asks before it closes the window
@@ -34,6 +35,14 @@
       // The Portal's address is not known here, and the answer comes only from the parent.
       parent.postMessage({ sumi: 1, call, op, ...fields }, '*')
     })
+  }
+
+  // The Portal runs one service call at a time, so the next one waits here for the last.
+  let last = Promise.resolve()
+  function service(action, arg = '') {
+    const answer = last.then(() => ask('service', { action: String(action), arg: String(arg) }))
+    last = answer.catch(() => {})
+    return answer
   }
 
   async function ready() {
@@ -77,7 +86,7 @@
 
   Object.defineProperty(window, 'sumi', { value: Object.freeze({
     ready,
-    service: (action, arg = '') => ask('service', { action: String(action), arg: String(arg) }),
+    service,
     account: () => ask('account', {}),
     unsaved: on => ask('unsaved', { value: !!on }),
     confirm: (question, answers) => confirm(String(question), answers),

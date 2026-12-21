@@ -57,6 +57,8 @@ class Pack(unittest.TestCase):
             "unknown keys: files": {"files": "x"},
             "only the Portal makes the calls cancel, poll": {"service": ["poll", "cancel"]},
             "up to 16 different calls": {"service": ["list", "list"]},
+            "calls of \"service\" that answer in bytes": {"binary": ["cover"]},
+            "calls of \"service\" that answer in bytes$": {"binary": ["list", "list"]},
             "not a field such as": {"account": "repo token?!"},
             "none named name": {"account": "name repo"},
             "up to 8 different fields": {"account": "a b c d e f g h i"},
