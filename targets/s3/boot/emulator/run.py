@@ -333,6 +333,14 @@ def main():
     official(qemu, directory)
     boot(qemu, directory, "window.raw",
          ["S3:primary", "@window-mapped-100", "@window-crc", "@window-done"])
+    trace = boot(qemu, directory, "multipage.raw",
+                 ["S3:primary", "@multipage-start", "@wide-mapped", "@narrow-mapped", "@relaunch-20",
+                  "@changed-pages-refused", "@end-refused", "@multipage-done"])
+    launch = dict(re.findall(rb"^multipage: map cycles ([a-z]+) (\d+)\r?$", trace, re.M))
+    if sorted(launch) != [b"narrow", b"wide"]:
+        raise RuntimeError("Missing multi-page map cycles")
+    print("Launch checks in emulator: four pages", int(launch[b"wide"]), "cycles, one page",
+          int(launch[b"narrow"]), flush=True)
     trace = boot(qemu, directory, "fiber.raw", ["S3:primary", "@fiber-start", "@fiber-deep",
                                                 "@fiber-cost", "@fiber-canary", "@fiber-done"])
     cost = re.findall(rb"^fiber: cycles per switch (\d+)\r?$", trace, re.M)

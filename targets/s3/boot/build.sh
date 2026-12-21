@@ -48,6 +48,15 @@ win=../../tests/device/window
 program "$out/window/primary" --cold "$win/main/native.c" "$win/app/work.c" memory.c -T boot/rom.ld
 cp "$out/rescue/rescue.bin" "$out/window/rescue.bin"
 sh boot/loader/build.sh "$out/window/primary.bin" "$out/window/rescue.bin" "$out/window"
+# Packages of up to four pages through the board's launch checks and app window.
+multi=../../tests/device/multipage
+mkdir -p "$out/multipage"
+"$python" -B ../../tools/apps/build.py "$multi/wide" "$multi/narrow" --out "$out/multipage/apps"
+"$python" -B "$multi/fixture.py" "$out/multipage/apps" "$out/multipage/fixture_pins.h"
+program "$out/multipage/primary" --cold -I"$out/multipage" -I"$multi" -I../../sdk "$multi/native.c" \
+    boot/catalog/map.c boot/loader/sha256.c ../../components/system/src/catalog.c memory.c app_string.c -T boot/rom.ld
+cp "$out/rescue/rescue.bin" "$out/multipage/rescue.bin"
+sh boot/loader/build.sh "$out/multipage/primary.bin" "$out/multipage/rescue.bin" "$out/multipage"
 fib=../../tests/device/fiber
 mkdir -p "$out/fiber"
 program "$out/fiber/primary" --cold "$fib/native.c" fiber.c fiber_s3.S memory.c -T boot/rom.ld

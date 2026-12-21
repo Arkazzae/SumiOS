@@ -232,6 +232,7 @@ the ROM banner and ordered UART0 output.
 | file.raw | Fixed two-way USB transcript and RAM FAT32 disk | Refuse the first offer, upload, download and verify all bytes |
 | bench.raw | Full mapped renderer | Three assembly comparisons and all 36 graphics cases |
 | window.raw | Two different programs at one virtual address | 100 remaps, bad CRC and wrapping segment sizes rejected, first program runs again |
+| multipage.raw | [Test packages](../../../tests/device/multipage/) of four pages and one page, four copies with one byte changed on page 0 to 3 and a valid CRC, a copy in the last four pages | The four-page app's code on its last page reads all its constants, 20 relaunches leave entries 257 to 259 invalid after the one-page app, each changed copy and a copy one page past the partition end are refused with the window unmapped |
 | update.raw | Signed public list and separate test key | [Signature and image checks](../update/README.md), damaged and truncated input rejected |
 | core.raw | Separate graphics and resampling comparison | Identical results and all 22 rows present |
 | cardputer.raw | Interactive firmware and its own loader | Flash launcher CRC matches and two timer interrupts wake the scheduler |

@@ -67,8 +67,18 @@ def window_fixture(directory):
     (directory / "window.raw").write_bytes(compose(LAYOUT, loader, images))
 
 
+def multipage_fixture(directory):
+    sys.path.insert(0, str(HERE.parents[2] / "tests/device/multipage"))
+    from fixture import partition
+    root = OUT.parent / "multipage"
+    loader, images = programs(root)
+    images["apps"] = partition(root / "apps", LAYOUT["apps"].size)
+    (directory / "multipage.raw").write_bytes(compose(LAYOUT, loader, images))
+
+
 def fixtures(directory, apps=False):
     window_fixture(directory)
+    multipage_fixture(directory)
     fiber = programs(OUT.parent / "fiber")
     (directory / "fiber.raw").write_bytes(compose(LAYOUT, *fiber))
     p256 = programs(OUT.parent / "p256")
