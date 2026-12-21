@@ -33,6 +33,12 @@ void s3_wall_set_utc(int64_t seconds)
     known = true;
 }
 
+void s3_wall_set_us(int64_t utc_us)
+{
+    base = utc_us - tick;
+    known = true;
+}
+
 int os_zone_offset(int64_t utc)
 {
     return os_city_offset(s3_preferences()->city, utc);

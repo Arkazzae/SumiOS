@@ -6,6 +6,7 @@ void s3_wall_forget(void);
 void s3_wall_update(int64_t now);
 int64_t s3_wall_utc(void); /* Microseconds, INT64_MIN if unknown. */
 void s3_wall_set_utc(int64_t seconds);
+void s3_wall_set_us(int64_t utc_us); /* Keeps the fraction of a second. */
 bool s3_wall_set(unsigned city, const char *digits, unsigned count);
 bool s3_wall_local(unsigned city, os_time_t *out);
 
