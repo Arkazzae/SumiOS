@@ -9,8 +9,9 @@
 #include <stdint.h>
 #include "../tls/client.h"
 
+/* One TLS connection at once. Others wait for it (room.h). */
 #ifndef SVC_CONNECTIONS
-#define SVC_CONNECTIONS 2
+#define SVC_CONNECTIONS 1
 #endif
 
 enum {
@@ -67,7 +68,9 @@ typedef struct channel {
     tls_client_t tls;
 } svc_conn_t;
 
-/* NULL when every connection is in use. */
+/* From the room (room.c). On a fiber that holds no connection yet, waits
+ * in line while every connection is in use. NULL when none came in time,
+ * the fiber was cancelled, or outside a fiber with none free. */
 svc_conn_t *svc_conn_take(void);
 void svc_conn_give(svc_conn_t *c);
 /* Connect, then run the TLS handshake if tls. 0 or an SVC_ error. */

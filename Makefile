@@ -41,7 +41,7 @@ TESTS   += $(BUILD)/test_make $(BUILD)/test_site $(PYTESTS)
 TESTS   += $(BUILD)/test_portal_store_usb
 TESTS   += $(BUILD)/test_s3_keys $(BUILD)/test_s3_launcher $(BUILD)/test_s3_loader
 TESTS   += $(BUILD)/test_s3_scheduler $(BUILD)/test_s3_store $(BUILD)/test_s3_motion $(BUILD)/test_s3_battery
-TESTS   += $(BUILD)/test_s3_ir $(BUILD)/test_s3_fiber $(BUILD)/test_s3_svc $(BUILD)/test_s3_svc_stack
+TESTS   += $(BUILD)/test_s3_ir $(BUILD)/test_s3_fiber $(BUILD)/test_s3_svc $(BUILD)/test_s3_svc_stack $(BUILD)/test_s3_svc_room
 TESTS   += $(BUILD)/test_s3_svc_store
 TESTS   += $(BUILD)/test_s3_svc_apps
 TESTS   += $(BUILD)/test_s3_speaker $(BUILD)/test_s3_voice $(BUILD)/test_s3_calculator $(BUILD)/test_s3_civil
@@ -249,7 +249,7 @@ $(BUILD)/test_s3_fiber: targets/s3/tests/test_fiber.c targets/s3/fiber.c targets
 
 # The service seam on host fibers against a local OpenSSL server, with the
 # release weather.c, forecast.c and city_api.c unchanged on top.
-S3_SVC := $(addprefix targets/s3/svc/,conn.c http.c network.c download.c md5.c trust.c tasks.c) \
+S3_SVC := $(addprefix targets/s3/svc/,room.c conn.c http.c network.c download.c md5.c trust.c tasks.c) \
           targets/s3/fiber.c targets/s3/tests/fiber_host.c targets/s3/tests/svc_posix.c \
           components/system/src/weather.c components/system/src/city_api.c \
           components/system/src/direct/ftp.c targets/s3/tls/client.c
@@ -267,7 +267,7 @@ $(BUILD)/svc_store/key.h: tests/device/svc_store/keys.py tools/release/public_ke
 	@mkdir -p $(@D)
 	$(PYTHON) -BS $< $(@D)
 
-S3_SVC_STORE := $(addprefix targets/s3/svc/,conn.c http.c download.c trust.c tasks.c app_store.c system_update.c) \
+S3_SVC_STORE := $(addprefix targets/s3/svc/,room.c conn.c http.c download.c trust.c tasks.c app_store.c system_update.c) \
                 targets/s3/fiber.c targets/s3/tests/fiber_host.c targets/s3/tests/svc_posix.c targets/s3/tls/client.c \
                 targets/s3/update/ota.c targets/s3/update/auth.c targets/s3/update/p256.c \
                 components/update/src/json.c components/update/src/update.c
@@ -283,7 +283,7 @@ $(BUILD)/test_s3_svc_store: targets/s3/tests/test_svc_store.c $(S3_SVC_STORE) $(
 # files compile unchanged with their calloc, malloc and free on the fixed
 # pool in svc/glue.c.
 S3_DIRECT := $(addprefix components/system/src/direct/,direct.c feeds.c api.c)
-S3_SVC_APPS := $(addprefix targets/s3/svc/,conn.c http.c network.c md5.c trust.c tasks.c glue.c chat.c) \
+S3_SVC_APPS := $(addprefix targets/s3/svc/,room.c conn.c http.c network.c md5.c trust.c tasks.c glue.c chat.c) \
                targets/s3/fiber.c targets/s3/tests/fiber_host.c targets/s3/tests/svc_posix.c targets/s3/tls/client.c
 $(BUILD)/test_s3_svc_apps: targets/s3/tests/test_svc_apps.c $(S3_SVC_APPS) $(S3_DIRECT) $(S3_TLS_CHAIN) $(S3_TLS) \
                            $(S3_TLS_HEADERS) components/system/src/direct/direct.h components/system/src/chat_wire.h \
@@ -627,6 +627,14 @@ test-portal: $(BUILD)/test_portal_cross
 # The portal's command line, tried against the mock. Needs Node 20 and python3.
 # The service transport on the native stack, against a second stack
 # that plays router, DNS server and peer.
+# The service room's connection line and task slots, with stand-ins for
+# TLS and the transport.
+$(BUILD)/test_s3_svc_room: targets/s3/tests/test_svc_room.c targets/s3/svc/room.c targets/s3/svc/tasks.c \
+                           targets/s3/fiber.c targets/s3/tests/fiber_host.c targets/s3/svc/room.h \
+                           targets/s3/svc/tasks.h targets/s3/svc/svc.h targets/s3/fiber.h tests/test.h
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) $(SAN) -Itargets/s3/tls -Itargets/s3/svc/compat -o $@ $(filter %.c,$^) -lpthread
+
 $(BUILD)/test_s3_svc_stack: targets/s3/tests/test_svc_stack.c targets/s3/svc/stack.c targets/s3/svc/stack.h \
                             targets/s3/svc/svc.h targets/s3/svc/transport.h $(S3_IP) $(S3_IP_HEADERS)
 	@mkdir -p $(@D)

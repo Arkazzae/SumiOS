@@ -7,30 +7,7 @@
 #include "../fiber.h"
 #include "../vault.h"
 
-static svc_conn_t pool[SVC_CONNECTIONS];
-
-svc_conn_t *svc_conn_take(void)
-{
-    for (size_t i = 0; i < SVC_CONNECTIONS; ++i) {
-        svc_conn_t *c = &pool[i];
-        if (c->used)
-            continue;
-        c->used = true;
-        c->tcp = -1;
-        c->timeout = 9000;
-        c->identity = NULL;
-        return c;
-    }
-    return NULL;
-}
-
-void svc_conn_give(svc_conn_t *c)
-{
-    if (!c)
-        return;
-    svc_conn_close(c);
-    vault_wipe(c, sizeof *c);
-}
+/* svc_conn_take and svc_conn_give are in room.c, with the pool. */
 
 typedef struct {
     int tcp, want;
