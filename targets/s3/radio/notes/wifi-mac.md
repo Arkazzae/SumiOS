@@ -500,9 +500,6 @@ from the PHY's own calibration. Findings:
   register at 0 and clears bits 14 and 24 (RX success, §3.5) through
   `0x60033C40` after each poll. `[static]` for the bits; polling works
   `[device]`
-- **Ring.** 16 buffers of 1600 bytes wrapped 3 times in one run with
-  no canary hit, no split frame, no reload timeout and no refill.
-  `[device]`
 - **Counters.** From the names `libpp` prints in its statistics dump,
   read as deltas per channel: `0x600332C0` CCK errors, `0x600332C4`
   OFDM errors, `0x600332C8` AGC, `0x600332CC` frame starts,
@@ -517,15 +514,30 @@ from the PHY's own calibration. Findings:
   (`0x600060C0`); the others that moved are status words that also move
   at idle. `[device]`
 
+- **Ring under load.** 16 buffers wrapped 9 times in one run of six
+  sweeps (149 frames) with no canary hit, split frame, reload timeout,
+  refill or bad header. At most 2 descriptors were ready per poll.
+  `[device]`
+- **Wi-Fi baseband enable.** ESP-IDF on the S3 calls
+  `phy_init_param_set(1)` before calibration and `phy_wifi_enable_set(1)`
+  after it (`esp_phy_enable_wrapper`). With the first and not the
+  second, the receiver counts nothing at all. After calibration with
+  the first, `SYSCON_WIFI_BB_CFG` (`0x6002600C`) reads `0x10000000`;
+  `phy_wifi_enable_set(1)` sets bit 1. With both calls, or with
+  neither, the receiver behaves as below. `[device]` `[header]`
+  `esp_wifi/esp32s3/esp_adapter.c`; `[static]` `ram_phy_wakeup_init`
+
 Open after these runs:
 
-- Delivered frames were 1 Mbps DSSS beacons and probe requests at
-  -73 to -87 dBm. On every channel almost every frame start ended as
-  an OFDM error, and a strong nearby access point was not heard. OFDM
-  reception does not work yet with this PHY bring-up. `[device]`
-  Candidates are the run-time PHY steps that ESP-IDF performs after
-  calibration and the lab does not: `phy_init_param_set(1)` before
-  calibration, `set_rx_sense`, `noise_check_loop` and PLL tracking.
+- Delivered frames are mostly 1 Mbps DSSS. OFDM frames do arrive
+  (6, 12 and 24 Mbps, the strongest at -51 dBm), but on every channel
+  65 to 97 % of the frame starts counted at `0x600332CC` end as OFDM
+  errors at `0x600332C4`. Strong nearby networks on channels 6 and 11
+  were not heard. Adding `set_rx_sense(-99)`, `phy_enable_low_rate()`,
+  `phy_param_track_tot(0, 0)` and a second retune did not change the
+  error share. `[device]` Remaining candidates: MAC receive settings
+  that `hal_init` or `mac_txrx_init` write and the driver does not,
+  and the coexistence block that ESP-IDF starts with Wi-Fi.
   `[hypothesis]`
 
 ## 12. Open questions
