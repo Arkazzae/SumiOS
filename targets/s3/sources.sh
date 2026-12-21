@@ -156,7 +156,7 @@ cold_boot() {
     mapped=
     if [ "$mode" = --interactive ]; then
         mapped=--mapped
-        set -- "$@" "@$shared/objects" "$out"/shell/board/s3shell-*.o -lm
+        set -- "$@" "@${board_objects:-$shared/objects}" "$out"/shell/board/s3shell-*.o -lm
     elif [ "$mode" = --apps ]; then
         mapped=--mapped
         "$python" -B boot/catalog/bind.py "$out/boot/apps" > "$dir/app_bind.h"
@@ -204,11 +204,13 @@ board_boot() (
     fi
 )
 
-# The interactive board with the service layer (S3_SERVICES): the same
-# objects with runtime.c rebuilt and the service network added. The
-# Cardputer has no link with a default route yet, so this checks that
-# the layer links and fits. It is not packaged.
-services_boot() (
+# The service layer (S3_SERVICES) for the interactive board: the shared
+# interactive objects with runtime.c rebuilt and the service network
+# added, listed in $dir/objects. The packaged board links them. Nothing
+# in it calls a service yet, so the linker drops the room and the TLS
+# client there. The Cardputer has no link with a default route yet, so
+# every service would report offline.
+services_objects() (
     dir=$1
     mkdir -p "$dir/obj"
     rm -f "$dir"/obj/*
@@ -222,8 +224,8 @@ services_boot() (
     n=0
     # ip/core.c, ip/tcp.c, json.c, the store, civil time and the number
     # formats are already in the interactive objects.
-    for file in svc/board.c svc/net.c svc/stack.c svc/system.c svc/room.c svc/conn.c svc/http.c svc/download.c \
-                svc/trust.c svc/tasks.c fiber.c fiber_s3.S ip/dhcp.c ip/dns.c ip/sntp.c \
+    for file in svc/board.c svc/net.c svc/stack.c svc/system.c svc/room.c svc/conn.c svc/http.c \
+                svc/download.c svc/trust.c svc/tasks.c fiber.c fiber_s3.S ip/dhcp.c ip/dns.c ip/sntp.c \
                 tls/client.c tls/aead.c tls/cert.c tls/curve.c tls/hash.c tls/rsa.c \
                 crypto/aes_soft.c crypto/bn.c crypto/bn_soft.c crypto/ec.c crypto/gcm.c \
                 crypto/sha512.c crypto/sha512_soft.c "$dir/roots.c" \
@@ -233,10 +235,18 @@ services_boot() (
     done
     grep -v -- '-runtime\.c\.o$' "$shared/objects" > "$dir/objects"
     ls "$dir"/obj/*.o >> "$dir/objects"
+)
+
+# The same board with the release Weather service linked in, as a native
+# Weather app would: the room, the TLS client and the roots are then
+# really referenced. A link and size check, not packaged.
+services_boot() (
+    dir=$1
+    services_objects "$dir"
     program "$dir/primary" --cold --mapped -T boot/rom.ld -I../../components/system/src \
         effects.c memory.c "$gfx/src/fill_s3.S" $interactive -I$board -I../../sdk \
         -I../../components/update/include -I../../components/portal/include \
         -I../../components/audio/include -I../../components/player/include \
         battery.c i2s.c update/verify.c update/auth.c keys.c $keymap card/spi.c usb/mmio.c \
-        "@$dir/objects" "$out"/shell/board/s3shell-*.o -lm
+        "@$dir/objects" "$out"/shell/board/s3shell-*.o -lm -Wl,-u,os_weather_request
 )
