@@ -715,3 +715,197 @@ bool tls_chain_leaf(const tls_chain_t *c, const uint8_t *base, tls_key_t *key)
     memcpy(key->data, view.data, view.size);
     return true;
 }
+
+/* PEM. Base64 from RFC 4648 section 4, whitespace allowed anywhere. */
+static int sextet(unsigned c)
+{
+    if (c >= 'A' && c <= 'Z')
+        return (int)(c - 'A');
+    if (c >= 'a' && c <= 'z')
+        return (int)(c - 'a' + 26);
+    if (c >= '0' && c <= '9')
+        return (int)(c - '0' + 52);
+    return c == '+' ? 62 : c == '/' ? 63 : -1;
+}
+
+static const uint8_t *find(const uint8_t *p, const uint8_t *end, const char *s)
+{
+    size_t n = strlen(s);
+    for (; (size_t)(end - p) >= n; ++p)
+        if (!memcmp(p, s, n))
+            return p;
+    return NULL;
+}
+
+static bool key_label(const uint8_t *p, size_t n, bool *encrypted)
+{
+    static const char *const labels[] = {"PRIVATE KEY", "RSA PRIVATE KEY", "EC PRIVATE KEY"};
+    *encrypted = n == 21 && !memcmp(p, "ENCRYPTED PRIVATE KEY", 21);
+    for (unsigned i = 0; i < 3; ++i)
+        if (n == strlen(labels[i]) && !memcmp(p, labels[i], n))
+            return true;
+    return *encrypted;
+}
+
+int tls_pem(uint8_t *text, size_t size, const char *label)
+{
+    const uint8_t *end = text + size, *p = text;
+    while ((p = find(p, end, "-----BEGIN "))) {
+        p += 11;
+        const uint8_t *close = find(p, end, "-----");
+        if (!close)
+            return TLS_PEM_BAD;
+        size_t n = (size_t)(close - p);
+        bool encrypted = false;
+        bool wanted = label ? n == strlen(label) && !memcmp(p, label, n) : key_label(p, n, &encrypted);
+        p = close + 5;
+        if (!wanted)
+            continue;
+        if (encrypted)
+            return TLS_PEM_ENCRYPTED;
+        /* RFC 1421 headers, as written for encrypted traditional keys. */
+        const uint8_t *body = p, *stop = find(p, end, "-----END ");
+        if (!stop)
+            return TLS_PEM_BAD;
+        for (const uint8_t *line = body; line < stop;) {
+            const uint8_t *next = line;
+            while (next < stop && *next != '\n')
+                ++next;
+            if (memchr(line, ':', (size_t)(next - line))) {
+                if (find(line, next, "ENCRYPTED"))
+                    return TLS_PEM_ENCRYPTED;
+                body = next;
+            }
+            line = next + 1;
+        }
+        uint32_t bits = 0;
+        unsigned count = 0, pad = 0;
+        size_t out = 0;
+        for (const uint8_t *q = body; q < stop; ++q) {
+            unsigned c = *q;
+            if (c == ' ' || c == '\t' || c == '\r' || c == '\n')
+                continue;
+            int v = sextet(c);
+            if (c == '=' && count % 4 >= 2) {
+                ++pad;
+                v = 0;
+            } else if (v < 0 || pad) {
+                return TLS_PEM_BAD;
+            }
+            bits = bits << 6 | (uint32_t)v;
+            if (++count % 4 == 0) {
+                uint8_t bytes[3] = {(uint8_t)(bits >> 16), (uint8_t)(bits >> 8), (uint8_t)bits};
+                memcpy(text + out, bytes, 3 - pad);
+                out += 3 - pad;
+                bits = 0;
+            }
+        }
+        if (count % 4 || !out || out > INT32_MAX)
+            return TLS_PEM_BAD;
+        return (int)out;
+    }
+    return TLS_PEM_NONE;
+}
+
+/* A positive INTEGER without its sign byte. */
+static bool positive(span_t *s, span_t *v)
+{
+    if (!take(s, 2, v) || !v->n || (v->p[0] & 128) || (v->n > 1 && !v->p[0] && !(v->p[1] & 128)))
+        return false;
+    if (!v->p[0] && v->n > 1) {
+        v->p++;
+        v->n--;
+    }
+    return !(v->n == 1 && !v->p[0]);
+}
+
+static bool small(span_t s, unsigned value)
+{
+    return s.n == 1 && s.p[0] == value;
+}
+
+static int rsa_private(span_t s, tls_private_t *key)
+{
+    span_t seq, version, f[8];
+    if (!inside(s, 0x30, &seq) || !take(&seq, 2, &version) || !small(version, 0))
+        return TLS_PEM_BAD;
+    for (unsigned i = 0; i < 8; ++i)
+        if (!positive(&seq, &f[i]))
+            return TLS_PEM_BAD;
+    if (seq.n)
+        return TLS_PEM_BAD;
+    size_t n = f[0].n, half = n / 2;
+    uint32_t e = 0;
+    if (n < TLS_RSA_MIN || n > TLS_RSA_BYTES || n % 8 || !(f[0].p[0] & 128) || f[1].n > 4)
+        return TLS_PEM_BAD;
+    for (size_t i = 0; i < f[1].n; ++i)
+        e = e << 8 | f[1].p[i];
+    if (e < 3 || !(e & 1) || f[3].n != half || f[4].n != half || !(f[3].p[0] & 128) ||
+        !(f[4].p[0] & 128) || f[5].n > half || f[6].n > half || f[7].n > half)
+        return TLS_PEM_BAD;
+    key->type = TLS_KEY_RSA;
+    key->rsa = (tls_rsa_private_t){f[0].p, f[3].p, f[4].p, f[5].p, f[6].p, f[7].p, (uint16_t)n,
+                                   (uint16_t)half, (uint16_t)f[5].n, (uint16_t)f[6].n, (uint16_t)f[7].n, e};
+    return 0;
+}
+
+static int ec_private(span_t s, bool named, tls_private_t *key)
+{
+    span_t seq, version, d, field, value;
+    if (!inside(s, 0x30, &seq) || !take(&seq, 2, &version) || !small(version, 1) || !take(&seq, 4, &d) ||
+        d.n != 32 || !ec_scalar_ok(&ec_p256, d.p))
+        return TLS_PEM_BAD;
+    key->type = TLS_KEY_P256;
+    key->d = d.p;
+    key->point = NULL;
+    if (take(&seq, 0xa0, &field)) {
+        if (!inside(field, 6, &value) || !same(value, P256, sizeof P256))
+            return TLS_PEM_BAD;
+        named = true;
+    }
+    if (take(&seq, 0xa1, &field)) {
+        if (!inside(field, 3, &value) || value.n != 66 || value.p[0] || value.p[1] != 4)
+            return TLS_PEM_BAD;
+        key->point = value.p + 1;
+    }
+    return named && !seq.n ? 0 : TLS_PEM_BAD;
+}
+
+int tls_private_read(const uint8_t *der, size_t size, tls_private_t *key)
+{
+    span_t s = {der, size}, seq, first, alg, oid, inner;
+    memset(key, 0, sizeof *key);
+    if (!inside(s, 0x30, &seq))
+        return TLS_PEM_BAD;
+    span_t peek = seq;
+    unsigned tag;
+    if (!any(&peek, &tag, &first, NULL))
+        return TLS_PEM_BAD;
+    if (tag == 0x30)
+        return TLS_PEM_ENCRYPTED; /* EncryptedPrivateKeyInfo starts with its algorithm */
+    if (small(first, 0) && peek.n && peek.p[0] == 0x30) {
+        /* PKCS#8: version, algorithm, the key in an OCTET STRING. */
+        span_t null;
+        if (!take(&seq, 2, &first) || !take(&seq, 0x30, &alg) || !take(&alg, 6, &oid) ||
+            !take(&seq, 4, &inner))
+            return TLS_PEM_BAD;
+        if (same(oid, "\x2a\x86\x48\x86\xf7\x0d\x01\x01\x01", 9))
+            return (!alg.n || (take(&alg, 5, &null) && !null.n && !alg.n)) ? rsa_private(inner, key) : TLS_PEM_BAD;
+        span_t curve;
+        if (!same(oid, EC_KEY, sizeof EC_KEY) || !inside(alg, 6, &curve) || !same(curve, P256, sizeof P256))
+            return TLS_PEM_BAD;
+        return ec_private(inner, true, key);
+    }
+    return small(first, 1) ? ec_private(s, false, key) : rsa_private(s, key);
+}
+
+bool tls_private_matches(const tls_private_t *key, const uint8_t *cert, size_t cert_size)
+{
+    cert_t c;
+    tls_public_t pub;
+    if (!parse(cert, cert_size, &c) || !usable_key(&c, &pub) || pub.type != key->type)
+        return false;
+    if (key->type == TLS_KEY_RSA)
+        return pub.size == key->rsa.n_size && !memcmp(pub.data, key->rsa.n, pub.size) && pub.e == key->rsa.e;
+    return !key->point || !memcmp(pub.data, key->point, 65);
+}

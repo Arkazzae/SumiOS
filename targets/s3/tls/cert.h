@@ -96,3 +96,24 @@ int tls_host(const char *name, uint8_t ip[16]);
 void tls_key_view(const tls_key_t *key, tls_public_t *view);
 /* A SubjectPublicKeyInfo: RSA 2048 to 4096 bits, P-256 or P-384. */
 bool tls_read_key(const uint8_t *spki, size_t size, tls_public_t *key);
+
+/* PEM, RFC 7468. Finds the first block with this label and decodes it in
+ * place to the start of text. A NULL label takes any private key block.
+ * Returns the DER size or one of these. */
+enum { TLS_PEM_NONE = -1, TLS_PEM_BAD = -2, TLS_PEM_ENCRYPTED = -3 };
+int tls_pem(uint8_t *text, size_t size, const char *label);
+
+/* A private key for mutual TLS: RSA of 2048 to 4096 bits with both
+ * primes half the modulus, or P-256. Points into the DER. */
+typedef struct {
+    uint8_t type;
+    tls_rsa_private_t rsa;
+    const uint8_t *d;       /* P-256 scalar, 32 bytes */
+    const uint8_t *point;   /* P-256 public key when the DER holds it, else NULL */
+} tls_private_t;
+/* PKCS#1 RSAPrivateKey, SEC1 ECPrivateKey or an unencrypted PKCS#8
+ * PrivateKeyInfo. Returns 0, TLS_PEM_ENCRYPTED for an
+ * EncryptedPrivateKeyInfo or TLS_PEM_BAD. */
+int tls_private_read(const uint8_t *der, size_t size, tls_private_t *key);
+/* True when the certificate's public key belongs to this private key. */
+bool tls_private_matches(const tls_private_t *key, const uint8_t *cert, size_t cert_size);

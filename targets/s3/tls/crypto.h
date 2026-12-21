@@ -92,7 +92,8 @@ bool tls_rsa_result(tls_rsa_job_t *j, const uint8_t *n, size_t n_size, int salt,
 
 typedef struct {
     const uint8_t *n, *p, *q, *dp, *dq, *qinv;
-    uint16_t n_size, half; /* bytes of n and of each prime */
+    uint16_t n_size, half;              /* bytes of n and of each prime, half = n_size / 2 */
+    uint16_t dp_size, dq_size, qinv_size; /* at most half */
     uint32_t e;
 } tls_rsa_private_t;
 typedef struct {

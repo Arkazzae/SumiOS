@@ -521,6 +521,110 @@ static void names(void)
     CHECK(!tls_scheme(0x0809, true, &s));
 }
 
+/* PEM text of a key from OpenSSL, written by one of the calls below. */
+enum { PKCS8, TRADITIONAL, PKCS8_LOCKED, TRADITIONAL_LOCKED };
+static int pem_key(EVP_PKEY *key, int form, uint8_t *out, size_t room)
+{
+    BIO *b = BIO_new(BIO_s_mem());
+    REQUIRE(b);
+    const EVP_CIPHER *aes = EVP_aes_128_cbc();
+    unsigned char pass[] = "secret";
+    int ok = form == PKCS8                ? PEM_write_bio_PrivateKey(b, key, NULL, NULL, 0, NULL, NULL)
+             : form == TRADITIONAL        ? PEM_write_bio_PrivateKey_traditional(b, key, NULL, NULL, 0, NULL, NULL)
+             : form == PKCS8_LOCKED       ? PEM_write_bio_PKCS8PrivateKey(b, key, aes, (char *)pass, 6, NULL, NULL)
+                                          : PEM_write_bio_PrivateKey_traditional(b, key, aes, pass, 6, NULL, NULL);
+    REQUIRE(ok);
+    int n = BIO_read(b, out, (int)room);
+    BIO_free(b);
+    REQUIRE(n > 0);
+    return n;
+}
+
+static int der_of(const char *text, const char *label, uint8_t *buffer)
+{
+    size_t n = strlen(text);
+    memcpy(buffer, text, n);
+    return tls_pem(buffer, n, label);
+}
+
+/* Client keys for mutual TLS: the PEM forms OpenSSL writes, encrypted
+ * ones refused by name, and the pairing with a certificate. */
+static void keys(void)
+{
+    chain_spec_t spec = server(NULL);
+    spec.bits = 2048;
+    chain_cert_t rsa, ec, other;
+    REQUIRE(chain_make(&rsa, &spec, &root));
+    spec.bits = 0;
+    REQUIRE(chain_make(&ec, &spec, &ca));
+    REQUIRE(chain_make(&other, &spec, &ca));
+    static uint8_t text[8192];
+    const chain_cert_t *certs[] = {&rsa, &ec};
+    for (unsigned k = 0; k < 2; ++k) {
+        const chain_cert_t *c = certs[k];
+        for (int form = PKCS8; form <= TRADITIONAL; ++form) {
+            int n = pem_key(c->key, form, text, sizeof text);
+            const char *label = form == PKCS8 ? "PRIVATE KEY" : k ? "EC PRIVATE KEY" : "RSA PRIVATE KEY";
+            CHECK(strstr((char *)text, label));
+            int der = tls_pem(text, (size_t)n, NULL);
+            tls_private_t key;
+            CHECK(der > 0 && tls_private_read(text, (size_t)der, &key) == 0);
+            CHECK(key.type == (k ? TLS_KEY_P256 : TLS_KEY_RSA));
+            CHECK(tls_private_matches(&key, c->der, c->size));
+            CHECK(!tls_private_matches(&key, certs[!k]->der, certs[!k]->size));
+            if (k)
+                CHECK(!tls_private_matches(&key, other.der, other.size));
+            /* Truncated DER. */
+            CHECK(tls_private_read(text, (size_t)der - 1, &key) == TLS_PEM_BAD);
+            CHECK(tls_private_read(text, 16, &key) == TLS_PEM_BAD);
+        }
+        for (int form = PKCS8_LOCKED; form <= TRADITIONAL_LOCKED; ++form) {
+            int n = pem_key(c->key, form, text, sizeof text);
+            CHECK(tls_pem(text, (size_t)n, NULL) == TLS_PEM_ENCRYPTED);
+        }
+        /* An EncryptedPrivateKeyInfo given as DER. */
+        BIO *b = BIO_new(BIO_s_mem());
+        REQUIRE(b && i2d_PKCS8PrivateKey_bio(b, c->key, EVP_aes_128_cbc(), NULL, 0, NULL, (void *)"secret"));
+        int n = BIO_read(b, text, sizeof text);
+        BIO_free(b);
+        tls_private_t key;
+        CHECK(n > 0 && tls_private_read(text, (size_t)n, &key) == TLS_PEM_ENCRYPTED);
+    }
+
+    /* A certificate in PEM, after other text and another block. */
+    BIO *b = BIO_new(BIO_s_mem());
+    REQUIRE(b && BIO_puts(b, "Issuer of the test hosts\n") > 0 && PEM_write_bio_PrivateKey(b, ec.key, NULL, NULL, 0, NULL, NULL) &&
+            PEM_write_bio_X509(b, root.cert));
+    int n = BIO_read(b, text, sizeof text);
+    BIO_free(b);
+    static uint8_t copy[8192];
+    memcpy(copy, text, (size_t)n);
+    CHECK(tls_pem(copy, (size_t)n, "CERTIFICATE") == (int)root.size && !memcmp(copy, root.der, root.size));
+    memcpy(copy, text, (size_t)n);
+    CHECK(tls_pem(copy, (size_t)n, NULL) > 0);
+    memcpy(copy, text, (size_t)n);
+    CHECK(tls_pem(copy, (size_t)n, "X509 CRL") == TLS_PEM_NONE);
+
+    /* Base64 that does not decode. */
+    static const char *const bad[] = {
+        "-----BEGIN CERTIFICATE-----\nMIIB*AAA\n-----END CERTIFICATE-----\n",
+        "-----BEGIN CERTIFICATE-----\nMII\n-----END CERTIFICATE-----\n",
+        "-----BEGIN CERTIFICATE-----\nMA==MA==\n-----END CERTIFICATE-----\n",
+        "-----BEGIN CERTIFICATE-----\nM===\n-----END CERTIFICATE-----\n",
+        "-----BEGIN CERTIFICATE-----\n\n-----END CERTIFICATE-----\n",
+        "-----BEGIN CERTIFICATE-----\nMAA=\n",
+        "-----BEGIN CERTIFICATE",
+    };
+    for (size_t i = 0; i < sizeof bad / sizeof *bad; ++i)
+        CHECK(der_of(bad[i], "CERTIFICATE", copy) == TLS_PEM_BAD);
+    CHECK(der_of("-----BEGIN CERTIFICATE-----\n M A\tA=\r\n-----END CERTIFICATE-----\n", "CERTIFICATE", copy) == 2 &&
+          copy[0] == 0x30 && copy[1] == 0);
+    CHECK(der_of("no PEM here", NULL, copy) == TLS_PEM_NONE);
+    chain_free(&rsa);
+    chain_free(&ec);
+    chain_free(&other);
+}
+
 int main(void)
 {
     now = time(NULL);
@@ -536,6 +640,7 @@ int main(void)
     path_lengths();
     leaves();
     issuers();
+    keys();
     chain_free(&root);
     chain_free(&ca);
     if (!test_failures)

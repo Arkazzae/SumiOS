@@ -272,7 +272,10 @@ bool tls_rsa_sign_step(tls_rsa_sign_t *j, const tls_rsa_private_t *key, uint8_t 
         } else if (j->stage == 1 || j->stage == 3) {
             if (j->bit) {
                 --j->bit;
-                read_words(x, w, j->stage == 1 ? key->dp : key->dq, key->half);
+                if (j->stage == 1)
+                    read_words(x, w, key->dp, key->dp_size);
+                else
+                    read_words(x, w, key->dq, key->dq_size);
                 uint32_t bit = (x[j->bit / 32] >> (j->bit % 32)) & 1;
                 swap_registers(j, bit, w);
                 bn_mont(j->r + HALF, j->r, j->r + HALF, m, factor, w);
@@ -298,7 +301,7 @@ bool tls_rsa_sign_step(tls_rsa_sign_t *j, const tls_rsa_private_t *key, uint8_t 
             bn_sub_mod(h, j->r + 2 * HALF, h, m, w);
             square_r(rr, m, w, factor);
             bn_mont(h, h, rr, m, factor, w);
-            read_words(x, w, key->qinv, key->half);
+            read_words(x, w, key->qinv, key->qinv_size);
             bn_mont(h, h, x, m, factor, w);
             uint32_t *s = j->r;
             bn_mul(s, h, w, q, w);

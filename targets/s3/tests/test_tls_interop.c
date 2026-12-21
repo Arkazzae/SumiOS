@@ -365,7 +365,8 @@ static void signing(int bits)
     part(key, OSSL_PKEY_PARAM_RSA_EXPONENT1, dp, half);
     part(key, OSSL_PKEY_PARAM_RSA_EXPONENT2, dq, half);
     part(key, OSSL_PKEY_PARAM_RSA_COEFFICIENT1, qinv, half);
-    tls_rsa_private_t priv = {n, p, q, dp, dq, qinv, (uint16_t)size, (uint16_t)half, 65537};
+    tls_rsa_private_t priv = {n, p, q, dp, dq, qinv, (uint16_t)size, (uint16_t)half,
+                                  (uint16_t)half, (uint16_t)half, (uint16_t)half, 65537};
     static const unsigned hashes[] = {32, 48, 64};
     for (unsigned h = 0; h < 3; ++h) {
         for (int pss = 0; pss < 2; ++pss) {
