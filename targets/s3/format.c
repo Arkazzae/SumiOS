@@ -17,11 +17,11 @@ static void put(output_t *out, char c)
     ++out->used;
 }
 
-int s3_snprintf(char *out, size_t capacity, const char *format, ...)
+int s3_vsnprintf(char *out, size_t capacity, const char *format, va_list list)
 {
     output_t o = {out, capacity, 0};
     va_list args;
-    va_start(args, format);
+    va_copy(args, list);
     int result = -1;
     while (*format) {
         char ch = *format++;
@@ -82,15 +82,16 @@ int s3_snprintf(char *out, size_t capacity, const char *format, ...)
                 int n = wide ? (int32_t)va_arg(args, long) : va_arg(args, int);
                 negative = n < 0;
                 value = negative ? 0u - (unsigned)n : (unsigned)n;
-            } else if (ch == 'u' || ch == 'x') {
+            } else if (ch == 'u' || ch == 'x' || ch == 'X') {
                 value = wide ? (uint32_t)va_arg(args, unsigned long) : va_arg(args, unsigned);
             } else {
                 goto done;
             }
-            unsigned base = ch == 'x' ? 16 : 10;
+            unsigned base = ch == 'x' || ch == 'X' ? 16 : 10;
+            const char *digits = ch == 'X' ? "0123456789ABCDEF" : "0123456789abcdef";
             char *p = number + sizeof number;
             do {
-                *--p = "0123456789abcdef"[value % base];
+                *--p = digits[value % base];
                 value /= base;
             } while (value);
             if (negative)
@@ -116,5 +117,14 @@ done:
     va_end(args);
     if (capacity)
         out[o.used < capacity ? o.used : capacity - 1] = 0;
+    return result;
+}
+
+int s3_snprintf(char *out, size_t capacity, const char *format, ...)
+{
+    va_list args;
+    va_start(args, format);
+    int result = s3_vsnprintf(out, capacity, format, args);
+    va_end(args);
     return result;
 }

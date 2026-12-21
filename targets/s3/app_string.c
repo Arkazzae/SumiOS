@@ -12,6 +12,7 @@ int *__errno(void)
 }
 
 #ifdef S3_BOOT_APPS
+#include <ctype.h>
 #include "decimal.h"
 char *strcpy(char *dst, const char *src)
 {
@@ -141,4 +142,33 @@ int strncasecmp(const char *a, const char *b, size_t n)
     }
     return 0;
 }
+
+char *strpbrk(const char *s, const char *set)
+{
+    s += strcspn(s, set);
+    return *s ? (char *)s : NULL;
+}
+
+char *strsep(char **cursor, const char *set)
+{
+    char *start = *cursor;
+    if (!start)
+        return NULL;
+    char *end = strpbrk(start, set);
+    if (end)
+        *end++ = 0;
+    *cursor = end;
+    return start;
+}
+
+/* The C locale's classes as newlib's <ctype.h> macros read them: entry 0
+ * is EOF, entry c + 1 is the byte c. Bytes above 127 are in no class. */
+#define CLASS(from, to, bits) [(from) + 1 ... (to) + 1] = (bits)
+const char _ctype_[1 + 256] = {
+    CLASS(0, '\t' - 1, _C), CLASS('\t', '\r', _C | _S), CLASS('\r' + 1, 31, _C),
+    CLASS(' ', ' ', _S | _B), CLASS('!', '/', _P), CLASS('0', '9', _N), CLASS(':', '@', _P),
+    CLASS('A', 'F', _U | _X), CLASS('G', 'Z', _U), CLASS('[', '`', _P),
+    CLASS('a', 'f', _L | _X), CLASS('g', 'z', _L), CLASS('{', '~', _P), CLASS(127, 127, _C),
+};
+#undef CLASS
 #endif

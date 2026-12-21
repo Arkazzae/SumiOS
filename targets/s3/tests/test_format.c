@@ -1,3 +1,4 @@
+#include <stdarg.h>
 #include "test.h"
 #include "../format.h"
 #include "../decimal.h"
@@ -79,6 +80,15 @@ static void numbers(void)
     }
 }
 
+static int through(char *out, size_t capacity, const char *format, ...)
+{
+    va_list args;
+    va_start(args, format);
+    int n = s3_vsnprintf(out, capacity, format, args);
+    va_end(args);
+    return n;
+}
+
 int main(void)
 {
     char expected[64], actual[64];
@@ -96,6 +106,11 @@ int main(void)
     CHECK(!strcmp(actual, "bad"));
     CHECK_EQ(s3_snprintf(actual, 32, "%08lx %2d %.*s %c", 123456ul, 5, 2, "Sumi", '!'), 16);
     CHECK(!strcmp(actual, "0001e240  5 Su !"));
+    /* Percent-encoding as the Subsonic client writes it. */
+    CHECK_EQ(s3_snprintf(actual, 8, "%%%02X%x", 0xe9, 0xab), 5);
+    CHECK(!strcmp(actual, "%E9ab"));
+    CHECK_EQ(through(actual, 6, "%s=%d", "level", 42), 8);
+    CHECK(!strcmp(actual, "level"));
     CHECK_EQ(s3_snprintf(actual, 4, "%.*g", 12, 0.3), 3);
     CHECK(!strcmp(actual, "0.3"));
     CHECK_EQ(s3_snprintf(actual, 4, "%.11e", -0.3), 18);
