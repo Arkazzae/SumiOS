@@ -19,12 +19,16 @@ link yet they show their offline or setup screens, and the tour opens
 each of them.
 The build reads [the additional packages](boot/catalog/apps.inc) in
 stable order for the launcher, service table and native cache.
+Apps in `/apps` on the card follow them in the launcher and search. They
+open from a copy in flash if they are official, see
+[Apps in /apps](card/README.md#apps-in-apps).
 
 The built-in QR app has 8 KiB. Package mode enforces the SDK limit of
 48 KiB per app. Closing an app clears its declared state. The [shell](home.c)
 borrows the same 64 KiB page for its white layer, columns and pictures.
 The [card reader](card/README.md) and [USB transfer](transfer.md) use the
-page for package staging outside the shell. The [USB Portal](net/README.md)
+page for package staging outside the shell. While no app is open, the
+library of card apps keeps its state at the end of the page. The [USB Portal](net/README.md)
 uses that page for network buffers and session state while it is open.
 Closing the Portal clears this state. The [native store](store.c)
 holds 17 records of up to 571 bytes each for the sixteen slots and cursor

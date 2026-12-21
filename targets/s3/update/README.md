@@ -109,9 +109,11 @@ and the [RFC 6979 A.2.5 test vector](https://www.rfc-editor.org/rfc/rfc6979#appe
 packages in [docs/versioning.md](../../../docs/versioning.md#the-list-of-official-apps).
 It uses the same keys and P-256 code as the updates. `s3_official` says
 whether a package's SHA-256 and size are on the stored list, and gives
-its id. `s3_official_offer` takes a newer list, and `s3_official_card`
-reads it from the card. Nothing launches by this list yet: the pins in
-the [catalog](../boot/catalog/xip.c) still decide.
+its id. `s3_official_named` says whether it names an id.
+`s3_official_offer` takes a newer list, and `s3_official_card` reads it
+from the card. [Apps on the card](../card/README.md#apps-in-apps) open by
+this list. Built-in packages still open by the pins in the
+[catalog](../boot/catalog/xip.c).
 
 `make test` checks the grammar, wrong signatures and numbers, and a cut
 at every flash change on the NOR model. `make test-s3` writes lists to

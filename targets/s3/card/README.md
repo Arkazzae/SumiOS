@@ -63,6 +63,48 @@ The original `build/s3/boot/apps/apps.bin` remains byte-identical
 to the release app partition built from the same sources. Neither disk
 writes to a physical device during the build.
 
+## Apps in /apps
+
+In the interactive flash build, the launcher and search list the `.app`
+files in `/apps` after the built-in apps, with their names in English and
+Polish, group and icon. An app that is also built in shows once. This is
+the release's [library](../../../components/system/src/library.c),
+linked unchanged, on [native callbacks](apps.c). The small launcher still
+lists only the built-in apps.
+
+- The library owns the 17 pages of the apps partition below the pinned
+  slots. The last of them holds the shelf, the index of `/apps`. The
+  pinned slots are never written.
+- The card is read when the launcher or search slides in: at most once a
+  minute with a card and every 10 s without one. The read first offers
+  `/apps/sumios-apps.list` and its `.sig` to the stored
+  [list of official packages](../update/README.md#the-list-of-official-packages).
+- An app runs if it is pinned, or if its SHA-256 and size are on the
+  stored list under the id in its header. Any other app is listed but
+  says "Not from an official source". A file whose id the list does not
+  name is never copied.
+- Opening copies the file to flash, verifies every write and commits the
+  header last, then maps up to four pages like a pinned package. The
+  window is hashed again as it is mapped. Without the card, copied apps
+  still open. When flash is full, an app whose exact file is still on the
+  card makes room, the one opened longest ago first.
+- Writes happen only while no app is open. The library borrows the start
+  of the app page for its work and keeps its state, 1,440 bytes, at the
+  end. When something else used the page, the state is made again from
+  flash and the shelf, which writes nothing.
+- After each write the view's entry for the page is mapped again and an
+  app window entry for it is left invalid until the next launch. A launch
+  that shows the library's pages, or follows one, maps the whole view
+  again. The cache's lines go with the ROM's `Cache_Invalidate_Addr`.
+  Only the emulator has run this.
+- Apps from the card share four notice slots, by package id.
+
+The [host test](../tests/test_apps.c) runs the flash callbacks on the NOR
+model, the gate and opening, eviction and a restart without the card.
+[The QEMU test](../../../tests/device/card_apps/native.c) does the same on
+an emulated FAT16 card and checks that only the library's pages and the
+official list change in flash.
+
 ## Files in apps
 
 The [SDK adapter](files.c) implements the [file and directory calls](../../../sdk/include/sumios/files.h)
