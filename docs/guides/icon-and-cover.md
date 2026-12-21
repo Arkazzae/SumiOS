@@ -2,7 +2,7 @@
 
 ## An app's icon
 
-The launcher shows the icon in white on a tile. Set it in [`app.json`](../reference/app-json.md) with `"icon": "icon.svg"`. Without one the tile has no picture.
+The launcher draws the icon on a tile in one colour: black on white when the app is chosen, grey otherwise. Set it in [`app.json`](../reference/app-json.md) with `"icon": "icon.svg"`. Without one the tile is empty.
 
 The builder reads the first `<path d="…">` of the SVG and nothing else: no `fill`, no `transform`, no second path. The path has to follow four rules:
 

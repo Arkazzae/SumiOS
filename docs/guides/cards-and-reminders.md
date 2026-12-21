@@ -9,7 +9,7 @@ enum { MINUTE = 60000000 };
 
 ## A timer that rings
 
-Once the card is there and your app has closed, the system does the rest. It empties the ring, and at `end` it shows `alert` with a sound, also over another app. While your own app is open, ringing is up to the app.
+Once the card is there and your app has closed, the system does the rest. It empties the ring, and at `end` it shows `alert` with a sound, also over another app. While your own app is open, it rings itself, as below: [`alert`](../reference/system.md#os_card_t) says where the builds differ.
 
 ```c
 #include <stdio.h>

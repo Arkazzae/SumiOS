@@ -175,7 +175,7 @@ What the app shows on the home screen after it has closed.
 - `picture`: 96 × 96 pixels in RGB565, or `NULL`. It has to be a `const` in the app, because the memory of the app is gone when the card shows. Without a picture the card has a ring with the time left, or the first letter of the title when it has no `end`. The native build ignores `picture`.
 - `colour`: RGB565, the main colour of the card.
 - `start`, `end`: on the clock of `now`. The ring empties between them. 0 for both keeps the card until the app or a restart removes it.
-- `alert`: `NULL`, or what the card says at its end, with a sound. A card without one disappears at its end. While your app is open the release system leaves the alert to the app.
+- `alert`: `NULL`, or what the card says at its end, with a sound. A card without one disappears at its end. While your app is open the release system leaves the alert to the app, and the native build shows it also then.
 
 ## os_card
 

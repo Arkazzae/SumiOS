@@ -240,7 +240,22 @@ class Examples(unittest.TestCase):
                         extra = [f"-DAPP={table.group(1)}", '-DAPP_FOLDER="docs"', f"-I{folder}"]
                     self.assertIsNone(self.stage(folder, files, extra))
                     ran += 1
+                    if not test and shutil.which("xtensa-esp32s3-elf-gcc"):
+                        self.package(folder, table.group(1)[4:])
+                    elif not test:
+                        SKIPPED.append("packages of the guides' apps need xtensa-esp32s3-elf-gcc")
         self.assertGreater(ran, 5)
+
+    @staticmethod
+    def package(folder, name):
+        """The package builder takes the app too. It refuses what a computer lets pass."""
+        app = Path(folder) / name
+        app.mkdir()
+        shutil.copy(Path(folder) / "app.c", app)
+        if (Path(folder) / "text").exists():
+            shutil.copytree(Path(folder) / "text", app / "text")
+        (app / "app.json").write_text(json.dumps({"id": name, "name": name, "version": "1.0.0"}))
+        load(ROOT / "tools/apps/build.py").build(app, Path(folder) / "out")
 
     @staticmethod
     def texts(page, folder):

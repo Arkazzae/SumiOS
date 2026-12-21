@@ -49,7 +49,7 @@ if (a->over && a->score > a->best) {
 }
 ```
 
-Do not save in every frame: each new value is written to flash, which wears out.
+Do not save in every frame. The value ends up in flash, which wears out, see [`os_save`](../reference/system.md#os_save) for when.
 
 ## When it cannot be saved
 
