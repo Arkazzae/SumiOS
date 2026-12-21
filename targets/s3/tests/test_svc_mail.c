@@ -818,7 +818,9 @@ static void drive(s3_fiber_t *f)
     uint32_t real = real_ms(), from = virtual_ms;
     unsigned steps = 0; /* at this virtual ms */
     for (;;) {
-        REQUIRE(real_ms() - real < 300000); /* a hang, not a slow host */
+        if (real_ms() - real >= 60000) /* a hang, not a slow host */
+            lockstep_report();
+        REQUIRE(real_ms() - real < 60000);
         if (!lockstep_quiet()) {
             usleep(20);
             continue;
@@ -872,6 +874,8 @@ static int request(const char *app, const char *action, const char *text, size_t
     /* What the client sent last, a DELE it does not wait on, is read
      * before the test looks at the server. */
     for (uint32_t real = real_ms(); !lockstep_settled();) {
+        if (real_ms() - real >= 60000)
+            lockstep_report();
         REQUIRE(real_ms() - real < 60000);
         usleep(20);
     }

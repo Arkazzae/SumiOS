@@ -900,7 +900,10 @@ and every connection closed; both work again once lent. All use made-up
 servers (`tests/lockstep.c`, shared with the stream player's test), so
 stalls, cancels and recalls land at the same virtual moment on a busy
 host, and each request ends only once the server has read and answered
-all the client left behind, such as the `DELE` it does not wait on.
+all the client left behind, such as the `DELE` it does not wait on. A
+reset connection owes nothing, as Linux drops what it held;
+`LOCKSTEP_RESET=1` makes the servers close with resets to try that on
+any host. A request that hangs prints what each socket still waits for.
 
 The QEMU test runs both after chat on the same image and hub, against
 [scripted](../../../tests/device/svc_qemu/scripted.py) local IMAP, SMTP

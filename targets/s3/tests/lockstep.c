@@ -204,11 +204,26 @@ void lockstep_wrote(int fd, size_t n)
     }
 }
 
+/* LOCKSTEP_RESET=1: servers close with a reset, as Linux does when a
+ * socket closes with bytes unread, so any host tries the client's side
+ * of it. */
+static bool resets(void)
+{
+    static int on = -1;
+    if (on < 0)
+        on = getenv("LOCKSTEP_RESET") && *getenv("LOCKSTEP_RESET") == '1';
+    return on;
+}
+
 void lockstep_closing(int fd)
 {
     conn_t *c = conn(fd);
     if (c)
         store(&c->state, CLOSED);
+    if (resets()) {
+        struct linger now = {1, 0};
+        setsockopt(fd, SOL_SOCKET, SO_LINGER, &now, sizeof now);
+    }
     if (fd >= 0 && fd < FDS)
         conn_of[fd] = 0;
 }
@@ -247,24 +262,24 @@ void lockstep_tls(SSL *ssl, int fd, bool blocking)
 
 /* ---- Client ------------------------------------------------------------- */
 
-enum { CONNECTING, CONNECTED, ENDED };
+enum { CONNECTING, CONNECTED, ENDED, GONE };
 
 /* Where the client's side of a connection is: still connecting (a
- * loopback connect can finish after connect() returns), connected, or
- * past the peer's FIN or reset. */
+ * loopback connect can finish after connect() returns), connected, past
+ * the peer's FIN, or gone: reset or never connected. */
 static int tcp_state(int fd)
 {
 #ifdef __APPLE__
     struct tcp_connection_info info;
     socklen_t size = sizeof info;
-    if (getsockopt(fd, IPPROTO_TCP, TCP_CONNECTION_INFO, &info, &size))
-        return ENDED;
+    if (getsockopt(fd, IPPROTO_TCP, TCP_CONNECTION_INFO, &info, &size) || info.tcpi_state == TCPS_CLOSED)
+        return GONE;
     return info.tcpi_state == TCPS_SYN_SENT ? CONNECTING : info.tcpi_state == TCPS_ESTABLISHED ? CONNECTED : ENDED;
 #else
     struct tcp_info info;
     socklen_t size = sizeof info;
-    if (getsockopt(fd, IPPROTO_TCP, TCP_INFO, &info, &size))
-        return ENDED;
+    if (getsockopt(fd, IPPROTO_TCP, TCP_INFO, &info, &size) || info.tcpi_state == TCP_CLOSE)
+        return GONE;
     return info.tcpi_state == TCP_SYN_SENT ? CONNECTING : info.tcpi_state == TCP_ESTABLISHED ? CONNECTED : ENDED;
 #endif
 }
@@ -277,7 +292,7 @@ static bool awaited(int fd)
         return true;
     struct sockaddr_in a;
     socklen_t size = sizeof a;
-    if (state == ENDED || getpeername(fd, (struct sockaddr *)&a, &size))
+    if (state >= ENDED || getpeername(fd, (struct sockaddr *)&a, &size))
         return false; /* refused or reset: nobody owes it anything */
     uint16_t port = ntohs(a.sin_port);
     for (int w = 0; w < WORKERS; ++w) {
@@ -292,7 +307,10 @@ static bool awaited(int fd)
     return false;
 }
 
-static bool owes(const svc_posix_socket_t *s)
+static const char *const state_names[] = {"connecting", "connected", "ended", "gone"};
+
+/* Why the server owes this socket something, or NULL. */
+static const char *owed(const svc_posix_socket_t *s)
 {
     const conn_t *c = NULL;
     for (int k = 0; k < CONNS; ++k) {
@@ -302,17 +320,26 @@ static bool owes(const svc_posix_socket_t *s)
             c = x;
     }
     if (!c)
-        return awaited(s->fd);
+        return awaited(s->fd) ? "an accept" : NULL;
     if (__atomic_load_n(&c->out, __ATOMIC_SEQ_CST))
-        return false; /* the server waits for the client to read */
+        return NULL; /* the server waits for the client to read */
+    /* Reset: nothing more comes or goes, and Linux has dropped what the
+     * socket held, so the counts never meet. */
+    if (tcp_state(s->fd) == GONE)
+        return NULL;
     bool closed = __atomic_load_n(&c->state, __ATOMIC_SEQ_CST) == CLOSED;
     /* What the client sent after the server closed is never read. */
     if (!closed && __atomic_load_n(&c->rx, __ATOMIC_SEQ_CST) != s->sent)
-        return true;
+        return "a read";
     int queued = 0;
     if (ioctl(s->fd, FIONREAD, &queued) || s->received + (uint64_t)queued != __atomic_load_n(&c->tx, __ATOMIC_SEQ_CST))
-        return true;
-    return closed && tcp_state(s->fd) != ENDED;
+        return "bytes on their way";
+    return closed && tcp_state(s->fd) < ENDED ? "its close" : NULL;
+}
+
+static bool owes(const svc_posix_socket_t *s)
+{
+    return owed(s) != NULL;
 }
 
 /* The client closed this connection and the server has not seen it yet:
@@ -358,4 +385,42 @@ bool lockstep_settled(void)
         if (__atomic_load_n(&t->conns[k].state, __ATOMIC_SEQ_CST) == OPEN)
             return false;
     return lockstep_quiet() && __atomic_load_n(&t->gen, __ATOMIC_SEQ_CST) == gen;
+}
+
+void lockstep_report(void)
+{
+    uint32_t now = lockstep_now();
+    printf("lockstep at %u ms:\n", now);
+    static const char *const worker_states[] = {"free", "busy", "waiting", "paced"};
+    for (int w = 0; w < WORKERS; ++w) {
+        const worker_t *k = &t->workers[w];
+        if (k->state != FREE && k->state >= 0 && k->state <= PACED)
+            printf("  server %d %s until %u, %d listeners\n", w, worker_states[k->state], k->until, k->listens);
+    }
+    svc_posix_socket_t s;
+    int open;
+    for (unsigned i = 0; (open = svc_posix_socket(i, &s)) >= 0; ++i) {
+        if (!open)
+            continue;
+        const conn_t *c = NULL;
+        for (int k = 0; k < CONNS; ++k)
+            if (t->conns[k].state != NONE && t->conns[k].port == s.port && (!c || (int32_t)(t->conns[k].seq - c->seq) > 0))
+                c = &t->conns[k];
+        int queued = -1;
+        ioctl(s.fd, FIONREAD, &queued);
+        int error = 0;
+        socklen_t size = sizeof error;
+        getsockopt(s.fd, SOL_SOCKET, SO_ERROR, &error, &size);
+        const char *why = owed(&s);
+        printf("  socket %u port %u %s, error %d: sent %llu, received %llu + %d queued", i, s.port,
+               state_names[tcp_state(s.fd)], error, (unsigned long long)s.sent, (unsigned long long)s.received,
+               queued);
+        if (c)
+            printf("; server %s, read %llu, wrote %llu%s", c->state == OPEN ? "open" : "closed",
+                   (unsigned long long)c->rx, (unsigned long long)c->tx, c->out ? ", waits to write" : "");
+        printf("; owes %s\n", why ? why : "nothing");
+    }
+    for (int k = 0; k < CONNS; ++k)
+        if (left(&t->conns[k]))
+            printf("  server still open on port %u, which the client closed\n", t->conns[k].port);
 }

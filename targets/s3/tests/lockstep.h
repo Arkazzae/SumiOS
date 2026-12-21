@@ -24,6 +24,8 @@ bool lockstep_quiet(void);
 /* Quiet, and every connection a server accepted is closed: what the
  * client left behind has been read and answered. */
 bool lockstep_settled(void);
+/* What every server and socket owes, for a test that gives up. */
+void lockstep_report(void);
 void lockstep_set_now(uint32_t ms); /* the virtual clock, for paced servers */
 
 /* ---- Servers ---- */

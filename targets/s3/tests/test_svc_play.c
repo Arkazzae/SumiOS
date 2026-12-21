@@ -692,7 +692,9 @@ static bool play_for(uint32_t ms, bool (*until)(void))
         pass();
         if (until && until())
             return true;
-        REQUIRE(real_ms() - real < 300000); /* a hang, not a slow host */
+        if (real_ms() - real >= 300000) /* a hang, not a slow host */
+            lockstep_report();
+        REQUIRE(real_ms() - real < 300000);
     }
     return !until;
 }
