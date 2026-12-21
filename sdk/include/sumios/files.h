@@ -32,7 +32,7 @@ typedef enum {
     OS_APPEND, /* Creates the file or goes on at its end. */
 } os_mode_t;
 
-/* NULL on failure. */
+/* NULL on failure. A folder gives OS_NOT_FOUND for OS_READ and OS_FAILED for the others. */
 os_file_t *os_open(const char *path, os_mode_t mode);
 
 /* How many bytes were read. Less than `size` at the end of the file and on failure. */
@@ -60,6 +60,8 @@ os_folder_t *os_folder_open(const char *path);
 bool os_folder_next(os_folder_t *folder, os_entry_t *entry);
 void os_folder_close(os_folder_t *folder);
 
+/* One file or folder. The builds differ about "/", so do not ask for it: os_space tells whether
+ * there is a card. */
 bool os_look(const char *path, os_entry_t *entry);
 bool os_make_folder(const char *path);
 bool os_rename(const char *from, const char *to);

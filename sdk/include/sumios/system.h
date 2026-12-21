@@ -55,7 +55,8 @@ int os_city_find(const char *typed, int from);
  * app has its own. Names have 1 to 15 characters, values up to 1024 bytes. Use the card for more.
  *
  * False when the value is not kept: a wrong name or size, or the store is full. Values reach flash
- * a moment later, and if one does not fit then, the next os_save says false and keeps nothing. */
+ * a moment later, and if one does not fit then, the next os_save says false and keeps nothing.
+ * Size 0 takes the value away, like os_forget. */
 bool os_save(const char *name, const void *data, size_t size);
 
 /* Takes a saved value away, so that os_load finds none. */
@@ -65,15 +66,19 @@ void os_forget(const char *name);
 size_t os_load(const char *name, void *data, size_t size);
 
 /* What the app leaves on the home screen. It is only data: the system draws it and counts the time
- * while the app is closed. The system keeps a copy. */
+ * while the app is closed. The system copies the texts and shows at most 47 bytes of each. */
 typedef struct {
-    const char *title, *line;
+    const char *title, *line; /* Both required. */
     /* 96 x 96 pixels, a constant of the app, or NULL for a ring with the time that is left. A
-     * picture elsewhere is gone when the app closes, so the ring shows instead. */
+     * picture elsewhere is gone when the app closes, so the ring shows instead. The native build
+     * always shows none. */
     const uint16_t *picture;
     uint16_t colour;    /* RGB565, the main colour of the card. */
-    int64_t start, end; /* As `now`. The card disappears at the end. 0 for both: it stays. */
-    const char *alert;  /* Shown with a sound at the end, or NULL. */
+    int64_t start, end; /* As `now`. The card disappears at the end. 0 for both: it stays.
+                         * Otherwise the end comes after the start. */
+    /* Shown with a sound at the end, or NULL. While the app itself is open, only the native build
+     * does that, so an open app says it on its own. */
+    const char *alert;
 } os_card_t;
 
 /* One card per app. NULL takes it away. */
@@ -83,7 +88,8 @@ void os_card(const os_card_t *card);
 void os_tone(unsigned hz, unsigned ms);
 
 /* Which way is down, in 1/1000 of gravity: x to the right, y down the screen, z into the screen.
- * Lying flat on a table it is 0, 0, 1000. False when the sensor does not answer. */
+ * Lying flat on a table it is 0, 0, 1000. False when the sensor does not answer, and on the native
+ * build also in open() and close(). */
 typedef struct {
     int16_t x, y, z;
 } os_tilt_t;

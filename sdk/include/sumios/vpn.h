@@ -1,3 +1,5 @@
+/* Only for the app vpn, on a system built with VPN. For any other id the state is
+ * OS_VPN_UNAVAILABLE and every request returns false. */
 #pragma once
 #include <stdbool.h>
 

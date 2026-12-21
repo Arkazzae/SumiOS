@@ -20,7 +20,10 @@ enum { OS_MEMORY_MAX = 48 * 1024 };
  * saves what it wants to remember and starts where it stopped.
  *
  * `now` counts microseconds and never jumps. In draw() it is the moment the picture will be seen,
- * so movement is a function of `now`, not of the number of frames. */
+ * so movement is a function of `now`, not of the number of frames.
+ *
+ * The table is a constant called app_ and the app's id, with _ for -. All four functions are
+ * required: one that has nothing to do is empty, not NULL. */
 typedef struct {
     uint32_t api;    /* SUMIOS_API. */
     uint32_t memory; /* Bytes, usually the size of one structure. */
