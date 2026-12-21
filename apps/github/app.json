@@ -6,5 +6,15 @@
   },
   "version": "1.0.0",
   "summary": "Follow repository activity, read issues and review changes",
-  "icon": "icon.svg"
+  "icon": "icon.svg",
+  "portal": {
+    "service": ["hosts", "list", "read", "diff"],
+    "account": "repo token? actions!",
+    "help": {
+      "en": "Enter owner/repo. Use a read-only token for a private repository.",
+      "pl": "Podaj repozytorium w formacie właściciel/repo. Do prywatnego repozytorium użyj tokenu z prawem odczytu."
+    },
+    "examples": {"repo": "owner/repo"},
+    "window": [896, 556]
+  }
 }

@@ -36,7 +36,7 @@ TAG = "sumios-apps"
 FORMAT = 1
 SIGNATURE = 1  # The format byte of the signature, as in the update lists.
 MAX = 7680  # Bytes of a list. A device keeps it in a copy of two flash sectors.
-KINDS = ("app", "portal")  # portal: an app's Portal extension, named in lists to come.
+KINDS = ("app", "portal")  # portal: an app's Portal extension, its "portal" in sumios.json.
 FIELDS = {"id": r"[a-z0-9-]{1,15}", "version": r"[0-9A-Za-z.-]{1,15}",
           "size": r"[1-9][0-9]{0,9}", "sha256": r"[0-9a-f]{64}"}
 HEADER = re.compile(rf"{TAG} {FORMAT} ({FIELDS['size']})\n")
@@ -83,6 +83,17 @@ def from_index(path=INDEX, root=ROOT):
                 if len(data) != v["size"] or hashlib.sha256(data).hexdigest() != v["sha256"]:
                     raise ValueError(f"{v['file']} is not the package sumios.json describes")
             entries.append(entry)
+            window = v.get("portal")
+            if window:
+                extension = root / window["file"]
+                if extension.is_file():
+                    data = extension.read_bytes()
+                    if (len(data) != window["size"] or
+                            hashlib.sha256(data).hexdigest() != window["sha256"]):
+                        raise ValueError(f"{window['file']} is not the extension sumios.json "
+                                         "describes")
+                entries.append(("portal", app["id"], v["version"], window["size"],
+                                window["sha256"]))
     return checked(entries)
 
 

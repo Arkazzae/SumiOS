@@ -11,7 +11,8 @@ Publishing checks the actual Xtensa compiler and binutils release.
 The list, image and catalog checks run with Python alone.
 
 Only `version` in apps/<id>/app.json is written by hand. A package is built once and never again:
-store/<id>/<version>.app. The index keeps, for each interface, the newest version built for it,
+store/<id>/<version>.app. An app with a Portal window also gets store/<id>/<version>.portal, made
+once with the package by tools/apps/portal.py, and its size and SHA-256 under "portal". The index keeps, for each interface, the newest version built for it,
 because a device takes the newest one it can run. Of each version it also records a hash of the
 sources, so that a change to an app without a higher version is found.
 """
@@ -58,6 +59,7 @@ def module(path):
 
 
 build = module(HERE / "build.py")
+extension = module(HERE / "portal.py")
 COVER_BYTES = module(HERE / "cover.py").BYTES
 
 
@@ -96,7 +98,7 @@ def apps(root):
 
 def sources(folder, root):
     """Hash of what goes into the package: the C files and headers, the texts, app.json without
-    its version, the icon and the cover. Not test.c or the pictures. Not the SDK, its libc.c and app.ld, or
+    its version, the icon, the cover and the files of the Portal window. Not test.c or the pictures. Not the SDK, its libc.c and app.ld, or
     the compiler: they are shared by every app, an old package keeps working without them, and an
     app that wants a change in them gets it with a higher version."""
     info = read_json(folder / "app.json")
@@ -107,6 +109,9 @@ def sources(folder, root):
         files["icon"] = own if own.exists() else root / "brand" / "icons" / info["icon"]
     if info.get("cover"):
         files["cover"] = folder / info["cover"]
+    if (folder / "portal").is_dir():
+        files.update((f"portal/{p.name}", p) for p in (folder / "portal").iterdir()
+                     if p.is_file() and not p.name.startswith("."))
     del info["version"]
     h = hashlib.sha256(json.dumps(info, sort_keys=True, ensure_ascii=False).encode())
     for name in sorted(files):
@@ -198,6 +203,8 @@ def made(root, recorded):
                               "and a published version never changes")
             versions.append(dict(head, sha256=digest, file=file, icon=icon_text(head["icon"]),
                                  sources=v["sources"]))
+            if "portal" in v:
+                versions[-1]["portal"] = window(root, app["id"], v)
         versions.sort(key=functools.cmp_to_key(lambda a, b: compare(a["version"], b["version"])),
                       reverse=True)
         kept = []
@@ -210,8 +217,31 @@ def made(root, recorded):
         out.append({"id": app["id"], "name": newest["name"], "names": newest["names"],
                     "summary": app["summary"], "group": newest["group"],
                     "versions": [{k: v[k] for k in ("version", "api", "size", "sha256", "file",
-                                                     "icon", "sources")} for v in kept]})
+                                                     "icon", "sources", "portal") if k in v}
+                                 for v in kept]})
     return {"format": FORMAT, "name": NAME, "apps": out}
+
+
+def window(root, ident, v):
+    """The "portal" entry of a version: its extension's file, size and SHA-256, after checking
+    the file as the device would."""
+    file = f"store/{ident}/{v['version']}.portal"
+    if v["portal"].get("file") != file:
+        raise Refused(f"the Portal window of {ident} {v['version']} has to be in {file}")
+    if not (root / file).is_file():
+        raise Refused(f"{file} is missing")
+    data = (root / file).read_bytes()
+    try:
+        found = extension.parse(data)
+    except extension.Refused as why:
+        raise Refused(f"{file}: {why}")
+    if (found["id"], found["version"]) != (ident, v["version"]):
+        raise Refused(f"{file} holds {found['id']} {found['version']}")
+    digest = hashlib.sha256(data).hexdigest()
+    if v["portal"].get("sha256", digest) != digest:
+        raise Refused(f"{file} is not the one that was published, and a published version "
+                      "never changes")
+    return {"file": file, "size": len(data), "sha256": digest}
 
 
 def text(index):
@@ -269,11 +299,17 @@ def current(root):
     index = made(root, load(root))
     if path.exists() and path.read_bytes() != text(index).encode():
         raise Refused(f"{INDEX} is not what tools/apps/publish.py writes")
-    named = {v["file"] for a in index["apps"] for v in a["versions"]}
+    named = named_files(index)
     if files(root) != named:
         stray = sorted(files(root) - named)
         raise Refused(f"store/ has files the index does not name: {', '.join(stray)}")
     return index
+
+
+def named_files(index):
+    """The files in store/ the index names: packages and Portal windows."""
+    return ({v["file"] for a in index["apps"] for v in a["versions"]} |
+            {v["portal"]["file"] for a in index["apps"] for v in a["versions"] if "portal" in v})
 
 
 def check(root, tag):
@@ -335,14 +371,23 @@ def publish(root, make):
             head = package(data, f"the package of {info['id']}")
             if head["api"] not in SINCE:
                 raise Refused(f"interface {head['api']} is not in SINCE in tools/apps/publish.py")
-            built.append((folder, info, data, head))
+            window = None
+            if (folder / "portal").is_dir():
+                try:
+                    window = extension.pack(folder)
+                except extension.Refused as why:
+                    raise Refused(f"{info['id']}: its Portal window: {why}")
+            built.append((folder, info, data, head, window))
 
     lines = []
-    for folder, info, data, head in built:
+    for folder, info, data, head, window in built:
         file = f"store/{info['id']}/{info['version']}.app"
         (root / file).parent.mkdir(parents=True, exist_ok=True)
         with open(root / file, "xb") as f:  # A package is never made again.
             f.write(data)
+        if window:
+            with open(root / f"store/{info['id']}/{info['version']}.portal", "xb") as f:
+                f.write(window)
         entry = next((a for a in recorded["apps"] if a["id"] == info["id"]), None)
         if not entry:
             entry = {"id": info["id"], "versions": []}
@@ -351,12 +396,13 @@ def publish(root, make):
         entry["summary"] = info["summary"]
         entry["versions"].insert(0, {"version": info["version"], "file": file,
                                      "sources": sources(folder, root)})
+        if window:
+            entry["versions"][0]["portal"] = {"file": f"store/{info['id']}/{info['version']}.portal"}
         lines.append(f"{info['id']}: {before} -> {info['version']}, interface {head['api']}, "
                      f"{head['size']} bytes")
 
     index = made(root, recorded)
-    named = {v["file"] for a in index["apps"] for v in a["versions"]}
-    for gone in sorted(files(root) - named):
+    for gone in sorted(files(root) - named_files(index)):
         (root / gone).unlink()
         lines.append(f"{gone} is left out: a newer version has its interface")
     write(root / INDEX, text(index))

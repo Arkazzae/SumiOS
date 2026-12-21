@@ -50,7 +50,7 @@ static int read_index(const char *language, unsigned api)
 /* The index with the first `from` after `after` replaced by `to`. */
 static int read_changed(const char *after, const char *from, const char *to)
 {
-    static char text[sizeof index_text + 64];
+    static char text[sizeof index_text + 256];
     const char *start = strstr(index_text, after), *at = start ? strstr(start, from) : NULL;
     CHECK(at != NULL);
     if (!at)
@@ -100,6 +100,15 @@ static void reading(void)
         CHECK_EQ(read_in(index_text, index_size, piece, "en", 3, LINK_APPS_MAX), 3);
         CHECK(!memcmp(whole, apps, sizeof whole));
     }
+
+    /* A version with a Portal window reads as one without: the system leaves "portal" alone. */
+    CHECK_EQ(read_changed("\"snake\"", "\"file\": \"store/snake/1.1.0.app\"",
+                          "\"file\": \"store/snake/1.1.0.app\", \"portal\": {\"file\": "
+                          "\"store/snake/1.1.0.portal\", \"size\": 7866, \"sha256\": "
+                          "\"ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12\"}"),
+             3);
+    CHECK(!strcmp(apps[2].version, "1.1.0") && apps[2].size == 132 && apps[2].api == 3);
+    CHECK(!strcmp(apps[2].file, "store/snake/1.1.0.app") && apps[2].icon_size == 9);
 
     /* Fewer places than apps. */
     CHECK_EQ(read_in(index_text, index_size, 100, "en", 3, 2), 2);

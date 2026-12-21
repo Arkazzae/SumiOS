@@ -15,6 +15,9 @@ which is not part of the app:
 The icon is a file in the folder or in brand/icons. It and the names in other languages may be left
 out, and so may "group", which is "games" for a game, and "cover", a PNG file in the folder of
 240 x 135 pixels in at most 16 colours. sdk/package.h describes the package.
+
+An app with a portal/ folder and a "portal" key also gets build/apps/<id>.portal, its window in
+the Portal. tools/apps/portal.py makes it, and the package stays the same without it.
 """
 
 import argparse
@@ -286,6 +289,12 @@ def build(folder, out):
     image[:HEADER.size] = head
     struct.pack_into("<I", image, 12, zlib.crc32(image[CRC_END:]))
     (out / f"{ident}.app").write_bytes(image)
+    if (folder / "portal").is_dir():
+        extension = tool(Path(__file__).with_name("portal.py"))
+        try:
+            (out / f"{ident}.portal").write_bytes(extension.pack(folder))
+        except extension.Refused as why:
+            raise Refused(f"its Portal window: {why}")
     return {"id": ident, "version": version, "size": len(image), "icon": len(icon),
             "cover": len(picture),
             "constants": code - start, "code": code_end - code, "needs": needs, "memory": memory}

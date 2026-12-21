@@ -1,0 +1,103 @@
+/* The GitHub window. It runs on its own page, so it brings the Portal's look for its parts. */
+:root {
+  --bg: #0d1117; --pane: #151a22; --rule: #30363d; --faint: #abb5c0; --accent: #58a6ff;
+  --selected: #1a3049; --fg: #f3f5f8;
+  font-family: Inter, system-ui, -apple-system, "Segoe UI", sans-serif;
+  -webkit-font-smoothing: antialiased; color-scheme: dark;
+}
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; }
+body { display: flex; color: var(--fg); background: var(--bg); }
+button, input, select { font: inherit; color: inherit; }
+button { cursor: pointer; }
+button:disabled { cursor: default; opacity: .45; }
+.svc {
+  flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; font-size: 14px;
+  container: app / inline-size;
+}
+:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+button {
+  display: inline-flex; gap: 8px; align-items: center; justify-content: center;
+  font-weight: 550; background: none; border: 0; border-radius: 8px; padding: 8px 11px; line-height: 1.25;
+}
+button:not(:disabled):hover { background-color: var(--pane); color: var(--accent); }
+button.primary, button.primary:hover { background: var(--accent); color: #0d1117; padding: 10px 17px; font-weight: 650; }
+h2 { font-weight: 650; font-size: 23px; margin: 0; letter-spacing: -.025em; line-height: 1.22; overflow-wrap: anywhere; }
+input, select {
+  color: var(--fg); background: var(--pane); border: 1px solid var(--rule); border-radius: 8px;
+  min-width: 0; padding: 8px 11px; accent-color: var(--accent); line-height: 1.4;
+}
+input::placeholder { color: var(--faint); }
+.svc-top, .svc-context, .svc-name, .svc-actions, .svc-articlebar, .svc-byline, .svc-search, .svc-tabs {
+  display: flex; min-width: 0; align-items: center; gap: 9px;
+}
+.svc-top { border-bottom: 1px solid var(--rule); padding: 11px 15px; min-height: 58px; gap: 4px; }
+.svc-name { font-size: 17px; flex: none; letter-spacing: -.02em; font-weight: 700; }
+.svc-context { flex: 1; margin-right: 8px; gap: 22px; }
+.svc-context select { max-width: 50%; text-overflow: ellipsis; font-weight: 550; }
+button.svc-tool { width: 34px; height: 34px; padding: 0; flex: none; color: var(--faint); }
+.svc-search { background: var(--pane); border-radius: 20px; padding-left: 13px; flex: 1; max-width: 385px; margin-left: auto; color: var(--faint); }
+.svc-search input { padding: 8px 12px 8px 0; background: transparent; border: 0; width: 100%; outline: 0; }
+.svc-search:focus-within { box-shadow: inset 0 0 0 2px var(--accent); }
+.svc-panel { display: flex; flex-direction: column; flex: 1; min-height: 0; overflow: auto; }
+.svc-status:not(:empty) { background: var(--pane); font-size: 13px; padding: 9px 16px; border-top: 1px solid var(--rule); }
+.svc[aria-busy] .svc-status { color: var(--accent); }
+.svc-tabs { border-bottom: 1px solid var(--rule); padding: 0 16px; overflow-x: auto; flex: none; }
+.svc-tabs button { font-size: 13px; white-space: nowrap; color: var(--faint); padding: 15px 11px; border-radius: 0; }
+.svc-tabs [aria-pressed=true] { box-shadow: inset 0 -2px #f78166; color: var(--fg); background: none; }
+.svc-columns { display: flex; flex: 1; min-height: 0; }
+.svc-list, .svc-article { flex: 1; min-width: 0; overflow: auto; overscroll-behavior: contain; }
+.svc:not(.detail) .svc-article { display: none; }
+.svc.detail .svc-list { flex: 0 0 36%; border-right: 1px solid var(--rule); }
+.svc-row { display: flex; align-items: center; min-width: 0; border-bottom: 1px solid var(--rule); }
+.svc-row:hover { background: var(--pane); }
+.svc-row.selected { background: var(--selected); box-shadow: inset 3px 0 var(--accent); }
+button.svc-entry { flex: 1; text-align: left; min-width: 0; padding: 15px 18px; justify-content: start; gap: 14px; border-radius: 0; width: 100%; }
+.svc-row button.svc-entry:hover { color: inherit; background: none; }
+.svc-main { flex: 1; min-width: 0; }
+.svc-main > * { display: block; }
+.svc-main > :is(strong,span), .svc-ref { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-weight: inherit; }
+.svc-main span { margin-top: 4px; font-size: 13px; color: var(--faint); font-weight: 450; }
+.svc-ref { color: var(--accent); font-variant-numeric: tabular-nums; font-size: 13px; max-width: 32%; }
+.gh-p { color: #bc8cff; }
+.gh-i { color: #68dda0; }
+.gh-x { color: #fc8382; }
+.svc-article { padding: 17px 24px 26px; }
+.svc-articlebar { margin: -4px 0 12px -8px; }
+.svc-articlebar .svc-tool { margin-right: auto; }
+.svc-articlebar button:last-child:not(:first-child) { background: var(--pane); color: var(--accent); }
+.svc-byline { color: var(--faint); font-size: 13px; margin: 16px 0; overflow-wrap: anywhere; }
+.svc-copy { font-size: 15px; white-space: pre-wrap; line-height: 1.6; overflow-wrap: anywhere; }
+.svc-diff { border: 1px solid var(--rule); border-radius: 8px; overflow: auto; font: 13px/1.65 ui-monospace, monospace; }
+.svc-diff > div { padding: 0 10px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.svc-diff .diff-path { display: flex; gap: 12px; padding: 8px 10px; background: var(--pane); }
+.diff-path span:first-child { flex: 1; }
+.ins, .added { color: #98f2b1; }
+.del, .deleted { color: #ffb1b8; }
+.ins { background: #103420; }
+.del { background: #481e27; }
+.hunk { background: var(--selected); color: var(--accent); }
+.svc-empty { font-size: 13px; line-height: 1.5; color: var(--faint); padding: 30px 18px; text-align: center; }
+.svc-guide { max-width: 690px; padding: 24px; width: 100%; margin: 0 auto; }
+.svc-guide h2 { margin-top: 26px; }
+.svc-guide p { line-height: 1.6; }
+.svc-guide code { color: var(--accent); }
+@container app (min-width: 680px) {
+  .svc:not(.detail) .svc-main { display: flex; align-items: center; gap: 20px; }
+  .svc:not(.detail) .svc-main strong { flex: 1; }
+  .svc:not(.detail) .svc-main span { margin: 0; }
+}
+@container app (max-width: 660px) {
+  .svc.detail .svc-list, .svc.detail .svc-tabs { display: none; }
+  .svc-top { padding: 8px 10px; gap: 2px; }
+  .svc-context { gap: 8px; margin-right: 2px; }
+  .svc-context select { flex: 1; max-width: none; }
+  .svc-article, .svc-guide { padding: 16px; }
+  .svc-tabs { padding-left: 10px; gap: 4px; }
+  .svc-name { font-size: 15px; gap: 6px; }
+}
+@container app (max-width: 490px) {
+  .svc-search, .svc-name { display: none; }
+  .svc-tabs button { font-size: 12px; padding: 12px 7px; }
+  .svc-entry { gap: 9px; padding: 12px; }
+}

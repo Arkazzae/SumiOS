@@ -1,0 +1,114 @@
+#!/usr/bin/env python3
+"""Tests of tools/apps/portal.py, which makes the Portal window an app brings. Python alone."""
+
+import gzip
+import hashlib
+import json
+import shutil
+import struct
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "tools" / "apps"))
+import portal  # noqa: E402
+
+
+class Pack(unittest.TestCase):
+    def setUp(self):
+        self.dir = tempfile.TemporaryDirectory()
+        self.app = Path(self.dir.name) / "demo"
+        shutil.copytree(ROOT / "apps" / "github", self.app)
+        self.info = json.loads((self.app / "app.json").read_text(encoding="utf-8"))
+
+    def tearDown(self):
+        self.dir.cleanup()
+
+    def declare(self, **portal_key):
+        info = dict(self.info, portal=dict(self.info["portal"], **portal_key))
+        (self.app / "app.json").write_text(json.dumps(info), encoding="utf-8")
+
+    def refused(self, pattern):
+        with self.assertRaisesRegex(portal.Refused, pattern):
+            portal.pack(self.app)
+
+    def test_github_round_trip(self):
+        data = portal.pack(ROOT / "apps" / "github")
+        self.assertEqual(data, portal.pack(ROOT / "apps" / "github"))
+        self.assertLessEqual(len(data), portal.MAX)
+        found = portal.parse(data)
+        self.assertEqual((found["id"], found["version"]), ("github", self.info["version"]))
+        self.assertEqual(list(found["files"]), sorted(found["files"]))
+        self.assertEqual(set(found["files"]), {"app.js", "icon.svg", "index.html", "portal.json",
+                                               "style.css", "sumi.js"})
+        self.assertEqual(gzip.decompress(found["files"]["sumi.js"]), portal.CLIENT.read_bytes())
+        declared = json.loads(gzip.decompress(found["files"]["portal.json"]))
+        self.assertEqual(declared["service"], ["hosts", "list", "read", "diff"])
+        self.assertEqual(declared["account"], "repo token? actions!")
+        self.assertEqual(declared["id"], "github")
+        magic, form, count, size, *_ = portal.HEADER.unpack_from(data)
+        self.assertEqual((magic, form, count, size), (b"SUPX", 1, 6, len(data)))
+
+    def test_the_declaration_is_checked(self):
+        cases = {
+            "unknown keys: files": {"files": "x"},
+            "only the Portal makes the calls cancel, poll": {"service": ["poll", "cancel"]},
+            "up to 16 different calls": {"service": ["list", "list"]},
+            "not a field such as": {"account": "repo token?!"},
+            "none named name": {"account": "name repo"},
+            "up to 8 different fields": {"account": "a b c d e f g h i"},
+            "short example for fields": {"examples": {"host": "x"}},
+            "at most 240 bytes": {"help": {"en": "x" * 241}},
+            r"\[width, height\]": {"window": [100, 100]},
+        }
+        for pattern, key in cases.items():
+            with self.subTest(pattern):
+                self.declare(**key)
+                self.refused(pattern)
+        (self.app / "app.json").write_text(json.dumps(dict(self.info, portal=None)))
+        self.refused('no "portal" object')
+
+    def test_the_files_are_checked(self):
+        (self.app / "portal" / "Big.js").write_text("")
+        self.refused("not a file named like app.js")
+        (self.app / "portal" / "Big.js").unlink()
+        (self.app / "portal" / "sumi.js").write_text("")
+        self.refused("made by the build")
+        (self.app / "portal" / "sumi.js").unlink()
+        (self.app / "portal" / "noise.png").write_bytes(
+            b"".join(hashlib.sha256(bytes([i % 256, i // 256])).digest() for i in range(2100)))
+        self.refused("the most is 65536")
+        (self.app / "portal" / "noise.png").unlink()
+        (self.app / "portal" / "index.html").unlink()
+        self.refused("no index.html")
+
+    def test_what_a_device_refuses(self):
+        data = portal.pack(self.app)
+        head = portal.HEADER.size
+
+        def changed(at, value):
+            return data[:at] + value + data[at + len(value):]
+
+        first = portal.ENTRY.unpack_from(data, head)
+        cases = {
+            "magic": changed(0, b"SUPY"),
+            "format": changed(4, struct.pack("<H", 2)),
+            "count": changed(6, struct.pack("<H", 0)),
+            "size": changed(8, struct.pack("<I", len(data) + 1)),
+            "reserved": changed(44, b"\1"),
+            "short": data[:-1],
+            "long": data + b"\0",
+            "unsorted": changed(head, portal.ENTRY.pack(b"zz.js", first[1], first[2])),
+            "gap": changed(head, portal.ENTRY.pack(first[0], first[1] + 1, first[2] - 1)),
+            "slash": changed(head, portal.ENTRY.pack(b"../a.js", first[1], first[2])),
+            "id": changed(12, b"GitHub"),
+        }
+        for why, bad in cases.items():
+            with self.subTest(why), self.assertRaises(portal.Refused):
+                portal.parse(bad)
+
+
+if __name__ == "__main__":
+    unittest.main()

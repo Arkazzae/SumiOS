@@ -210,6 +210,73 @@ class Publish(unittest.TestCase):
             json.dumps(dict(info, cover="cover.png")), encoding="utf-8")))
         self.assertTrue(changed(lambda: (folder / "cover.png").write_bytes(
             (ROOT / "apps" / "snake" / "cover.png").read_bytes())))
+        (folder / "portal").mkdir()
+        self.assertFalse(changed(lambda: (folder / "portal" / ".DS_Store").write_text("x")))
+        self.assertTrue(changed(lambda: (folder / "portal" / "app.js").write_text("1\n")))
+        self.assertTrue(changed(lambda: (folder / "portal" / "app.js").write_text("2\n")))
+
+    def window(self, ident, **more):
+        """A Portal window for the app: its portal/ folder and its "portal" key."""
+        folder = self.root / "apps" / ident
+        (folder / "portal").mkdir(exist_ok=True)
+        (folder / "portal" / "index.html").write_text("<!doctype html><script src=app.js></script>")
+        (folder / "portal" / "app.js").write_text("sumi.ready()\n")
+        path = folder / "app.json"
+        info = json.loads(path.read_text(encoding="utf-8"))
+        info["portal"] = dict({"service": ["list"]}, **more)
+        path.write_text(json.dumps(info, ensure_ascii=False), encoding="utf-8")
+
+    def test_a_portal_window_is_published_next_to_its_package(self):
+        self.publish()
+        before = (self.root / publish.INDEX).read_bytes()
+        self.window("snake")
+        self.assertEqual(self.check(), ["snake: its sources changed since 1.0.0 was published, "
+                                        "so the version goes up"])
+        self.version("snake", "1.1.0")
+        self.publish()
+        data = (self.root / "store" / "snake" / "1.1.0.portal").read_bytes()
+        self.assertEqual(data, publish.extension.pack(self.root / "apps" / "snake"))
+        snake = self.index()["apps"][1]["versions"][0]
+        self.assertEqual(snake["portal"], {"file": "store/snake/1.1.0.portal", "size": len(data),
+                                           "sha256": publish.hashlib.sha256(data).hexdigest()})
+        self.assertEqual(list(snake)[-1], "portal")
+        fish = self.index()["apps"][0]["versions"][0]
+        self.assertNotIn("portal", fish)
+        self.assertIn(b'"fish"', before)
+        self.assertEqual(self.check(tag=True), [])
+        sys.path.insert(0, str(ROOT / "tools" / "release"))
+        import apps_list
+        entries = apps_list.from_index(self.root / publish.INDEX, self.root)
+        self.assertIn(("portal", "snake", "1.1.0", len(data),
+                       publish.hashlib.sha256(data).hexdigest()), entries)
+        self.assertEqual([e[0] for e in entries].count("portal"), 1)
+
+    def test_a_published_portal_window_never_changes(self):
+        self.window("snake")
+        self.publish()
+        window = self.root / "store" / "snake" / "1.0.0.portal"
+        (self.root / "apps" / "snake" / "portal" / "app.js").write_text("sumi.account()\n")
+        window.write_bytes(publish.extension.pack(self.root / "apps" / "snake"))
+        failed = self.check()
+        self.assertEqual(len(failed), 1, failed)
+        self.assertIn("is not the one that was published", failed[0])
+        window.write_bytes(b"SUPX" + bytes(60))
+        self.assertIn("no header of extension format 1", self.check()[0])
+        window.unlink()
+        self.assertEqual(self.check(), ["store/snake/1.0.0.portal is missing"])
+
+    def test_a_stray_portal_window_is_refused(self):
+        self.publish()
+        (self.root / "store" / "fish" / "2.1.0.portal").write_bytes(b"x")
+        self.assertEqual(self.check(), ["store/ has files the index does not name: "
+                                        "store/fish/2.1.0.portal"])
+
+    def test_a_broken_portal_window_publishes_nothing(self):
+        self.window("snake", service=["save"])
+        with self.assertRaisesRegex(publish.Refused, "snake: its Portal window: only the Portal "
+                                                     "makes the calls save"):
+            self.publish()
+        self.assertFalse((self.root / "store").exists())
 
     def test_packages_with_and_without_a_cover_are_read(self):
         folder = self.root / "apps" / "fish"
