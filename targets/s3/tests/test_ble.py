@@ -16,7 +16,6 @@ matter for a test.
 """
 from pathlib import Path
 import random
-import re
 import struct
 import subprocess
 import sys
@@ -576,9 +575,9 @@ class Central:
 
 
 def release_map():
-    text = (ROOT / "components/radio/src/bluetooth.c").read_text()
-    body = re.search(r"REPORT_MAP\[\] = \{(.*?)\};", text, re.S).group(1)
-    return bytes(int(v, 16) for v in re.findall(r"0x([0-9A-Fa-f]{2})", body))
+    """The bytes the release firmware serves, kept as a fixture of this test."""
+    text = (ROOT / "targets/s3/tests/ble_report_map.hex").read_text()
+    return bytes.fromhex("".join(l for l in text.splitlines() if not l.startswith("#")))
 
 
 def adv_fields(data):
