@@ -70,7 +70,9 @@ if __name__ == "__main__":
                             (98, "tuner-mode"), (99, "tuner-reference"), (100, "passwords"),
                             (101, "passwords-repeat"), (102, "passwords-unlock"),
                             (103, "keyboard"), (104, "usb-connect"), (105, "usb-key"),
-                            (106, "usb-mouse"), (107, "usb-slides"), (108, "usb-shortcuts")):
+                            (106, "usb-mouse"), (107, "usb-slides"), (108, "usb-shortcuts"),
+                            (110, "weather-offline"), (111, "news-offline"), (112, "nami-offline"),
+                            (113, "chat-setup"), (114, "mail-offline"), (115, "ftp-offline")):
             preview(name, raw[index * W * H * 2:(index + 1) * W * H * 2])
         sys.exit(0)
     print("Reference CRC32", *(f"{crc:08x}" for crc in frames()))

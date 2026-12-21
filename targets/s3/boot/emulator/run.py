@@ -39,7 +39,7 @@ def packages():
 
 def frame_crcs(packaged):
     raw = (FRAMES.with_name("frames-apps.rgb565") if packaged else FRAMES).read_bytes()
-    if len(raw) != (110 if packaged else 12) * FRAME_SIZE:
+    if len(raw) != (117 if packaged else 12) * FRAME_SIZE:
         raise ValueError("Unexpected number of native RGB565 frames")
     crcs = [zlib.crc32(raw[i:i + FRAME_SIZE]) for i in range(0, len(raw), FRAME_SIZE)]
     if len(set(crcs[:12])) != 11 or crcs[0] != crcs[11] or crcs[0] != crcs[-1]:
@@ -67,8 +67,10 @@ def frame_crcs(packaged):
         raise ValueError("Invalid Recorder or Tuner package frames")
     if packaged and len(set(crcs[100:103])) != 3:
         raise ValueError("Invalid Passwords frames")
-    if packaged and (len(set(crcs[103:109])) != 6 or crcs[109] != crcs[0]):
-        raise ValueError("Invalid keyboard, mouse or close frames")
+    if packaged and len(set(crcs[103:110])) != 7:
+        raise ValueError("Invalid keyboard or mouse frames")
+    if packaged and (len(set(crcs[110:116])) != 6 or crcs[116] != crcs[0]):
+        raise ValueError("Invalid network app or close frames")
     return crcs
 
 
@@ -367,7 +369,7 @@ def main():
     if apps is not None:
         boot(qemu, directory, "hid.raw",
              [*startup, "@motion-offline", "@hid-local", "@hid-online", "@hid-key",
-              "@hid-mouse", "@hid-ok"])
+              "@hid-mouse", "@hid-ok", "@hid-news"])
         boot(qemu, directory, "portal.raw",
              [*startup, "@portal-link", "@portal-paired", "@portal-ok"])
         boot(qemu, directory, "vault.raw",

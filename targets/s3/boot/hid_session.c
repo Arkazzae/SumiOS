@@ -8,9 +8,30 @@
 #include "tests/usb_model.h"
 #include "sumios/devices.h"
 #include "uart.h"
+#include "svc/room.h"
+#include "sumios/connect.h"
 #include <string.h>
 
-static unsigned step, polls;
+static unsigned step, polls, lefts;
+
+/* The open app's jobs run the release direct services: count them. */
+struct direct;
+int __real_direct_run(struct direct *d);
+int __wrap_direct_run(struct direct *d);
+static unsigned runs;
+static int last_run = 1;
+
+static bool task_alive(unsigned i)
+{
+    const s3_fiber_t *f = svc_task(i);
+    return f && (f->state == S3_FIBER_READY || f->state == S3_FIBER_PARKED);
+}
+
+int __wrap_direct_run(struct direct *d)
+{
+    ++runs;
+    return last_run = __real_direct_run(d);
+}
 
 bool s3_keys_init(void)
 {
@@ -59,7 +80,11 @@ bool s3_key_event(keymap_t *map, int64_t now, os_key_t *out)
     *out = (os_key_t){.kind = OS_PRESS};
     switch (step) {
     case 0: case 1: case 2:
+        /* Begin on QR. Pass Stopwatch and Timer and the apps after the
+         * keyboard before wrapping. */
         out->code = S3_KEY_LEFT;
+        if (step == 2 && ++lefts < S3_APP_COUNT - S3_APP_KEYBOARD)
+            return true;
         break;
     case 3:
         out->code = S3_KEY_ENTER;
@@ -153,6 +178,30 @@ bool s3_key_event(keymap_t *map, int64_t now, os_key_t *out)
         if (*s3_app_id() || !usb_model_restored())
             return fail("!hid-restore\n");
         emit("@hid-ok\n");
+        break;
+    /* News on the board's real job layer: with no card it asks for its
+     * feeds, the job ends unconfigured, News reads it, and closing the
+     * app leaves no lease, task or page behind. */
+    case 20: case 21:
+        out->code = S3_KEY_RIGHT;
+        break;
+    case 22:
+        out->code = S3_KEY_ENTER;
+        break;
+    case 23:
+        if (strcmp(s3_app_id(), "news"))
+            return fail("!hid-news\n");
+        if (!runs || svc_room_stats().leases)
+            return false;
+        if (last_run != OS_UNCONFIGURED)
+            return fail("!hid-news-result\n");
+        out->code = GO_HOME;
+        break;
+    case 24:
+        if (*s3_app_id() || svc_room_stats().leases || svc_room_stats().lent ||
+            task_alive(0) || task_alive(1) || runs != 1)
+            return fail("!hid-news-end\n");
+        emit("@hid-news\n");
         break;
     default:
         return false;

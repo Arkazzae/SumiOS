@@ -20,6 +20,7 @@
 #include "usb/hid.h"
 #include "tests/usb_model.h"
 #include "sumios/devices.h"
+#include "sumios/weather.h"
 #include "playback.h"
 #include "card/files.h"
 #include "home.h"
@@ -589,13 +590,31 @@ bool exercise(desktop_t *d, unsigned step)
         }
         s3_hid_step(32);
         s3_hid_step(57);
-        if (s3_hid_pending() || !usb_model_restored())
+        return !s3_hid_pending() && usb_model_restored() && d->view == HOME &&
+               d->selection == KEYBOARD;
+    }
+    /* The network apps in a build without the service layer: each opens
+     * and says it is offline, or that it needs its settings first. */
+    case 110:
+        return launch_next(d, WEATHER) && dispatch(d, S3_KEY_ENTER) &&
+               os_weather_read(&(os_forecast_t){0}) == OS_WEATHER_OFFLINE;
+    case 111:
+        return launch_next(d, NEWS);
+    case 112:
+        return launch_next(d, NAMI);
+    case 113:
+        return launch_next(d, CHAT);
+    case 114:
+        return launch_next(d, MAIL);
+    case 115:
+        return launch_next(d, FTP);
+    case 116:
+        if (!dispatch(d, GO_HOME) || *s3_app_id() || model.started || model.fault)
             return false;
-        for (int i = QR; i < KEYBOARD; ++i)
+        for (int i = QR; i < FTP; ++i)
             if (!dispatch(d, S3_KEY_LEFT))
                 return false;
         return d->view == HOME && d->selection == QR;
-    }
 #else
         for (int i = FISHING; i <= LAST_VIEW; ++i)
             if (!dispatch(d, S3_KEY_RIGHT))

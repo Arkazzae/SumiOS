@@ -190,7 +190,7 @@ Built with the native flags (`-Os`, Xtensa GCC 15.2). Sizes are from
 | `svc/room.c` | 1,582 | 34,680 |
 | `svc/conn.c` | 1,479 | 0 |
 | `svc/http.c` | 4,261 | 0 |
-| `svc/network.c` | 1,670 | 9,265 |
+| `svc/network.c` | 1,689 | 48 |
 | `svc/download.c` | 371 | 0 |
 | `svc/md5.c` | 799 | 0 |
 | `svc/trust.c` | 81 | 0 |
@@ -201,15 +201,17 @@ Built with the native flags (`-Os`, Xtensa GCC 15.2). Sizes are from
 | `svc/board.c` | 180 | 0 |
 | `svc/app_store.c` | 4,233 | 768 |
 | `svc/system_update.c` | 3,396 | 718 |
-| `svc/glue.c` | 511 | 23,747 |
-| `svc/chat.c` | 1,801 | 8,023 |
+| `svc/glue.c` | 409 | 36 |
+| `svc/chat.c` | 2,136 | 371 |
+| `svc/jobs.c` | 1,358 | 24 |
+| `svc/accounts.c` | 1,225 | 4 |
 | `svc/card.c` | 534 | 140 |
 
 `room.c` holds the one connection, 24,272 bytes and mostly the TLS
 record buffer, the static task stack and the lease table. `stack.c` holds two TCP
 handles with their 3,944 bytes of buffers and a 560-byte DNS query
 each. `net.c` holds the stack, the resolver with its cache, DHCP and
-SNTP. `network.c` keeps 9 KiB for the Docker PEM files. Set
+SNTP. `network.c` borrows Docker's PEM files from the lent page. Set
 `SVC_CONNECTIONS`, `SVC_TASKS`, `SVC_ROOM_STACKS`, `SVC_TASK_STACK` and
 `SVC_ROOM_WAIT` to change the room.
 
@@ -354,9 +356,9 @@ A cold-boot image has 284 KiB of data RAM from 0x3fca0000: resident
 data, then BSS, then the 12 KiB main stack and its 64-byte guard. What
 is left above the stack is spare. `make test-s3-apps` links
 `build/s3/services/primary.elf`: the interactive board with
-`S3_SERVICES` and the release Weather service linked in
-(`-Wl,-u,os_weather_request`), as a native Weather app would. Its link
-and `image.py` fail when it does not fit.
+`S3_SERVICES` and every network call the pinned apps import linked in
+(`-Wl,-u,...`: Weather, the job layer and Chat). Its link and
+`image.py` fail when it does not fit.
 
 Before the room, that board fitted only because nothing called a
 service, so the linker dropped the pools: BSS 249,680, 40,864 bytes
@@ -498,28 +500,35 @@ back-to-back connections.
 | services, before the room, Weather not linked | 249,680 | 40,864 |
 | services, before the room, Weather linked | 308,784 | 30,592 over |
 | services, with the room, Weather linked | 282,160 | 8,384 |
+| services, with the room, every app's service linked | 284,128 | 6,368 |
 | packaged, before | 233,280 | 57,264 |
 | packaged, with the service network, no caller | 245,168 | 45,376 |
+| packaged, with the six network apps | 284,128 | 6,368 |
 
 The static part is 34,680 bytes: the connection, one stack and the
 bookkeeping. Weather's other state (the heap, its forecast and reader)
 brings the total to 37,120. 8,384 bytes are left, and the Wi-Fi
 station's buffers will need a home of their own.
 
-The packaged board links the service network and the app host's loan
-but no service, so the linker leaves out the connection, the stack and
-the TLS client: the 11,888 bytes are the stack's two handles, the
-network, the lease table and the hook. A native app that calls a
-service brings in the static part as in the services image. The QEMU
-sessions for the card, the update, transfer, voice, USB keyboard and
-audio link the same objects. The Portal session does not: its test
-files leave 6,464 bytes, too few. Nor does the vault session, which
-scripts `vault_random`, and the network's seed would draw from it at
-boot.
+The six apps and their services take 1,968 bytes of BSS over Weather
+alone, 1,344 of them `civil.c`'s notices for six more apps. Their
+buffers (about 41 KiB with the
+old fixed pools, Docker's PEM files and Chat's request) are all leases
+on the page the open app lends ([The job layer](#the-job-layer-and-accounts)).
 
-Weather is not a native package yet (`boot/catalog/apps.inc`), so the
-interactive QEMU board cannot open it, and that board has no network
-device: it would show the forecast offline.
+Since Weather, News, Nami, Chat, Mail and FTP are native packages
+(`boot/catalog/apps.inc`), the packaged board is the services image.
+The QEMU sessions for the update, transfer, USB keyboard and audio link
+the same objects. The card, voice and Portal sessions do not: their
+test files leave too little room, and their network calls report
+offline ([`offline.c`](offline.c)). Nor does the vault session, which
+scripts `vault_random`, and the network's seed would draw from it at
+boot. The interactive QEMU board has no network device either: its tour
+opens all six apps on the offline calls and checks each screen. The USB
+keyboard session runs on the services objects, and after its own checks
+opens News there: the real job layer runs `direct_run` once on the app's
+lent page, which ends unconfigured with no card, News reads the result,
+and going Home leaves no lease, task or lent page.
 
 ## Store and system updates
 
@@ -633,9 +642,11 @@ profile, the body and the reader.
 
 * The direct files compile with `-Dcalloc=svc_direct_calloc`,
   `-Dmalloc=svc_direct_malloc` and `-Dfree=svc_direct_free`. Each block
-  they ask for comes from the fixed pool in [`glue.c`](glue.c), one
-  request at a time, as the release's job layer allows. A miss is
-  counted, and the tests fail on any.
+  they ask for is a lease on the page the open app lends
+  ([`glue.c`](glue.c)), held by the fiber that runs the service. With
+  nothing lent, or no room left, the block is refused and the request
+  fails as the release does when its heap is empty. A refusal is
+  counted, and the tests fail on any they did not expect.
 * `glue.c` also has the release's `decode_cover` on `album_jpeg.c`.
   SSH answers `OS_FAILED_REQUEST` until its port links.
 * `vsnprintf`, `%X`, `strsep`, `strpbrk` and the `<ctype.h>` table
@@ -647,28 +658,32 @@ profile, the body and the reader.
   timeouts only polled for a cancel. A cancel cancels the worker's
   fiber, so its wait ends at once. No redirect is followed. A streamed
   answer comes chunked, without a length.
-* While a chat request runs, `os_chat_settings` returns the settings the
-  app read before, if any, instead of reading the card into the busy
-  request.
+* Chat's request and answer are one lease (7,656 bytes) held by its
+  worker. The worker parks once the answer is in and keeps it readable
+  until the app sends again, cancels or closes. `os_chat_settings`
+  parses the card's settings in a short lease of its own
+  (`svc_room_scratch`), returned before it returns.
 
-Static memory, from `xtensa-esp32s3-elf-nm -S`:
+What each takes of the lent page, from `sizeof` and the services'
+own requests:
 
-| Buffer | Bytes | Holds |
+| Lease | Bytes | Holds |
 |---|---:|---|
-| `glue.c` accounts | 4,896 | `direct_run`'s accounts file and eight parsed profiles |
-| `glue.c` api | 2,460 | `api.c`'s reader (1,404, bounded as `sizeof(json_t) + 800 + 8 pointers`) and two 512-byte strings |
-| `glue.c` cover | 16,384 | one cover JPEG for Nami |
-| `chat.c` request | 5,608 | profile, then the body, then the reader |
-| `chat.c` reply | 2,048 | the answer the app reads |
-| `chat.c` shown | 353 | the settings the app read |
+| `direct_run`'s accounts | 4,896 | the accounts file and eight parsed profiles |
+| `api.c` reader | 2,460 | the reader (1,404, bounded as `sizeof(json_t) + 800 + 8 pointers`) and two 512-byte strings |
+| Nami's cover | 16,384 | one cover JPEG |
+| the job | input + answer + about 100 | [`jobs.c`](jobs.c): the copied input and the answer up to 20,480 |
+| chat | 7,656 | profile, body and reader, then the answer the app reads |
+| chat settings | 5,608 | while `os_chat_settings` parses them |
 
-A GitHub issue asks `api.c` for two 4 KiB strings and does not fit the
-api block. The Portal's account save asks for one more 4 KiB block,
-which takes the cover block when it is free. Chat's `online()` takes its
-1.4 KiB `wifi_facts_t` from [`system.c`](system.c)'s 1,536-byte block,
-which Weather's `online()` also uses: if both wait for the link at the
-same moment, the second reports offline. The job's output (up to 8 KiB
-for a list and 18,432 bytes for a cover) belongs to the job layer.
+Only `chat.c`'s `shown` (353, the settings the app read) and the job
+layer's few words stay static. Chat's `online()` takes its 1.4 KiB
+`wifi_facts_t` from [`system.c`](system.c)'s 1,536-byte block, which
+Weather's `online()` also uses: if both wait for the link at the same
+moment, the second reports offline. Above Nami (25,188 bytes) a list
+fits, but a cover (the 18,432-byte answer, the 16,384-byte JPEG and
+the accounts block) does not: the request fails and the app keeps its
+drawn cover.
 
 [`test_svc_apps.c`](../tests/test_svc_apps.c) runs all three on host
 fibers under AddressSanitizer and UBSan against a local OpenSSL server
@@ -698,13 +713,13 @@ fixed block came back.
 | Piece | Native version | Stand-in until later work |
 |---|---|---|
 | `fetch_url`, `subsonic_token` | [`network.c`](network.c) | |
-| `calloc`, `malloc`, `free` in the direct files | [`glue.c`](glue.c)'s pool | |
+| `calloc`, `malloc`, `free` in the direct files | [`glue.c`](glue.c): leases on the lent page | |
 | `decode_cover` | [`glue.c`](glue.c) on `album_jpeg.c` | |
 | `vsnprintf`, `strsep`, `strpbrk`, `<ctype.h>` | `format.c` and `app_string.c` | |
-| `interrupted`, `network_ready` | | The test's job layer: the release's 60 s on fiber time, online while the service link is. `connect.c` is not native yet. |
-| `profile_load`, `profile_store` | | Account files in the test image. The card's `/accounts` folder replaces them. |
-| `music_command` | | Keeps the play list it was given. Nothing plays: the stream player (`play.c`) is not native yet. |
-| `files_chat`, `app_is_chat` | | A `chat.txt` in the test image, and the chat app always in front. |
+| `os_request`, `os_response`, `os_cancel`, `interrupted`, `network_ready` | [`jobs.c`](jobs.c) ([The job layer](#the-job-layer-and-accounts)) | Online while the service link is: the Wi-Fi station replaces it. |
+| `profile_load`, `profile_store`, `files_chat` | [`accounts.c`](accounts.c) on the card | |
+| `app_is_chat`, `app_caller` | [`app_host.c`](../app_host.c): the open app | |
+| `music_command` | | `OS_FAILED_REQUEST` until the stream player (`play.c`) is native. The QEMU test keeps the play list it was given. |
 | `radio_room` | | Not called: there is no radio to make room for. |
 
 Peaks with `s3_fiber_peak` in QEMU, next to the static sums from
@@ -721,6 +736,58 @@ All fit the 10,240-byte task slot. The release asks 14,336 for the
 direct services and 9,216 for chat. The chat service's plain `http://`
 path is reachable only through the local-server profile and is covered
 at the seam, not through the service.
+
+## The job layer and accounts
+
+[`jobs.c`](jobs.c) is the release's job layer
+([`connect.c`](../../../components/system/src/connect.c)) for the open
+app: `os_request`, `os_response`, `os_cancel`, `interrupted` and
+`network_ready`, with the release's checks and results.
+
+* **One job** for the app in front. A second request while one runs or
+  waits to be read is `OS_IN_USE`.
+* **A worker task and one lease.** The request takes a task slot, then
+  one lease on the lent page, held by the worker's fiber: the job, the
+  copied input and room for the answer. No
+  page or no room is `OS_FAILED_REQUEST` at once, with the slot given
+  back. Nothing of a job is in BSS.
+* **The worker** runs `direct_run`, wipes the input and parks with the
+  result. `os_response` copies it once (`OS_TOO_LARGE` if it does not
+  fit, and the result is gone either way), then ends the worker, which
+  wipes and returns its lease. A cancel, the app closing
+  (`connect_end_app` from [`app_host.c`](../app_host.c)) or a recall
+  cancels the worker: its waits fail at once and it ends within the
+  same call.
+* **Time** is fiber time: 60 s for a job, 300 s for FTP, as in the
+  release. `interrupted` is also true once the job was dropped. Any other
+  fiber that runs a direct service stops only on its cancel.
+* **`network_ready`** is offline when the settings forbid Wi-Fi, and
+  otherwise waits about a second for the service link.
+
+Not ported: the paired browser's jobs (`connect_service`), as the native
+Portal does not ask for them. `play` stays refused to apps, as in the
+release.
+
+[`accounts.c`](accounts.c) keeps the release's private files on the
+card: `/accounts/<app>.ini` (and Docker's `dockN.*`) through
+`profile_load` and `profile_store`, with the release's `.tmp` and `.bak`
+order, and Chat's `/chat.txt` through `files_chat`. A file counts only
+under its own name, ignoring case. The app file calls never see either:
+[`card/volume.c`](../card/volume.c) hides both, and only these calls
+switch the card to its private mode, for their own synchronous work,
+leaving `os_error()` as the app last saw it.
+
+[`test_svc_jobs.c`](../tests/test_svc_jobs.c) runs the layer on host
+fibers under AddressSanitizer and UBSan with a stand-in service: the
+copied input, one job at a time, the result read once, an answer too
+large for the caller or the service, the release's refusals, cancel
+while running, before running and with the answer waiting, an app
+exit, a recall mid-job, no page and too small a page, 60 s and 300 s
+on virtual time, offline by setting and by link, and three back-to-back
+20,480-byte answers in the page above Nami. Every case ends with no
+lease, no task and the radio let go. [`test_files.c`](../tests/test_files.c)
+stores, replaces, restores and removes profiles on the FAT fixture and
+checks that no app call reaches them.
 
 ## Mail and FTP
 
@@ -791,10 +858,8 @@ Static memory, from `xtensa-esp32s3-elf-nm -S`:
 | `network.c` streams | 48 | the open streams, their fibers and whether each is a lease |
 | `ram_card.c`, test only | 43,521 | the QEMU and host tests' FAT16 card, 80 usable clusters |
 
-Mail's block and FTP's data connection are leases, and the control
-connection is the room's. `direct_run`'s accounts block (4,896) stays
-in `glue.c`'s fixed pool with News and Nami. It would fit in either
-page too.
+Mail's block, FTP's data connection and `direct_run`'s accounts block
+(4,896) are leases, and the control connection is the room's.
 
 Peaks with `s3_fiber_peak` in QEMU, next to the static sums:
 
@@ -822,8 +887,7 @@ data port, a data connection that is cut, sends too much, too little or
 stays plain, stalls, `550` and `451` replies, a full card, a name that
 already exists, a missing upload, bad paths, a removed card and
 cancellation. The room: the Mail app's 51,600 bytes lent; with nothing
-lent, Mail and FTP fail at once and FTP never waits on its own
-connection; a recall in the middle of a download, during an upload
+lent, Mail and FTP fail at once, before any connection; a recall in the middle of a download, during an upload
 and while a message is read ends each with no file left, no lease out
 and every connection closed; both work again once lent. All use made-up
 `example.test` accounts.
@@ -843,7 +907,7 @@ connection.
 | `file_start`, `file_piece`, `file_end` | [`card.c`](card.c) | |
 | `transfer_nonce` | [`network.c`](network.c) | |
 | `strtol` | `s3_strtol` | |
-| `profile_load`, `profile_store` | | Account files in the test image. The native file calls hide `/accounts`, so the card's account folder needs a private path first. |
+| `profile_load`, `profile_store` | [`accounts.c`](accounts.c) on the card | The host test keeps its own stand-in. |
 | SD card | | The RAM card in the tests. The board passes its card through `blocks_*`. |
 
 ## Porting the other services

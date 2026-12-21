@@ -88,7 +88,7 @@ if [ "$#" -eq 1 ]; then
         -DS3_VAULT_SESSION -DS3_I2S_TEST -DS3_ADC_TEST -Wl,--wrap=vault_random
     board_objects="$out/services/objects"
     board_boot "$dir/hid" --apps --virtual-usb boot/hid_session.c \
-        -DS3_I2S_TEST -DS3_ADC_TEST -Wl,--wrap=s3_bus_read
+        -DS3_I2S_TEST -DS3_ADC_TEST -Wl,--wrap=s3_bus_read,--wrap=direct_run
     board_objects=
     board_boot "$dir/portal" --apps --virtual-files --virtual-usb boot/input.c boot/portal_session.c \
         -DS3_I2S_TEST -DS3_ADC_TEST -Wl,--wrap=vault_random
