@@ -896,7 +896,11 @@ cancellation. The room: the Mail app's 51,600 bytes lent; with nothing
 lent, Mail and FTP fail at once, before any connection; a recall in the middle of a download, during an upload
 and while a message is read ends each with no file left, no lease out
 and every connection closed; both work again once lent. All use made-up
-`example.test` accounts.
+`example.test` accounts. The client's clock runs in lockstep with the
+servers (`tests/lockstep.c`, shared with the stream player's test), so
+stalls, cancels and recalls land at the same virtual moment on a busy
+host, and each request ends only once the server has read and answered
+all the client left behind, such as the `DELE` it does not wait on.
 
 The QEMU test runs both after chat on the same image and hub, against
 [scripted](../../../tests/device/svc_qemu/scripted.py) local IMAP, SMTP
@@ -999,8 +1003,8 @@ against a local server that paces the repository's test MP3s
 (`tests/data/mp3`) by the client's virtual clock, plain and over TLS
 1.3 with a per-run CA. The clock steps only when the server has read
 all the client sent, has nothing due at that moment and all it wrote
-has reached the client's socket, so a slow or busy host gets the same
-run. The speaker's samples are hashed and compared
+has reached the client's socket, and a close by either side has been
+seen, so a slow or busy host gets the same run. The speaker's samples are hashed and compared
 with a reference decode. Cases: ICY names every 1,000 bytes written in
 777-byte pieces, so names split across reads; no names, close-delimited;
 chunked with names inside odd chunks; a relative redirect to an `.m3u`

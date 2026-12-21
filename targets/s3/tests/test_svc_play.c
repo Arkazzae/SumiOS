@@ -8,25 +8,18 @@
  * from shared memory, and the output takes one block of 256 samples per
  * 256/44,100 s of that clock, as the speaker would. So underruns,
  * stalls and retries run on virtual time and still mean what they would
- * on the device. The clock moves in lockstep with the server, never with
- * the host's own clock: it steps only when the server has read all the
- * client sent and has nothing left to do at this moment, so a slow or
- * busy host takes longer but sees the same run. Nothing leaves
- * 127.0.0.1. */
+ * on the device. The clock moves in lockstep with the server
+ * (lockstep.h), never with the host's own clock, so a slow or busy host
+ * takes longer but sees the same run. Nothing leaves 127.0.0.1. */
 #include <errno.h>
 #include <fcntl.h>
 #include <netinet/in.h>
-#include <netinet/tcp.h>
-#ifdef __APPLE__
-#include <netinet/tcp_fsm.h>
-#endif
 #include <openssl/rand.h>
 #include <openssl/ssl.h>
 #include <poll.h>
 #include <signal.h>
 #include <stdarg.h>
 #include <string.h>
-#include <sys/ioctl.h>
 #include <sys/mman.h>
 #include <sys/socket.h>
 #include <sys/wait.h>
@@ -34,6 +27,7 @@
 #include <unistd.h>
 #include "test.h"
 #include "tls_chain.h"
+#include "lockstep.h"
 #include "svc_posix.h"
 #include "../app.h"
 #include "../card/files.h"
@@ -54,7 +48,6 @@
 enum {
     DAY = 86400,
     STEP = 1,              /* virtual ms per step of the clock */
-    SLOTS = 64,            /* connections the server keeps track of */
     RADIO_PAGE = 60288,    /* lent above Radio's own 5,248 bytes */
     NAMI_PAGE = 25184,     /* lent above Nami, as svc/README.md measures it */
     BLOCK_US = S3_FRAMES * 1000000 / PLAYER_RATE,
@@ -72,21 +65,7 @@ enum {
 
 /* ---- Server ------------------------------------------------------------ */
 
-/* What the server owes on one connection. The client's clock steps only
- * when every connection it holds is quiet: its worker has read all the
- * client sent, and waits on the client, is paced up to this moment or is
- * gone. */
-enum { FREE, BUSY, WAITING, PACED, DONE };
 typedef struct {
-    volatile uint32_t seq, until; /* until: the moment a PACED worker is up to */
-    volatile uint16_t port;       /* the client's */
-    volatile int state, out; /* out: WAITING for room to write */
-    volatile uint64_t rx, tx; /* bytes read from and written to the socket */
-} slot_t;
-
-typedef struct {
-    volatile uint32_t virtual_ms, workers;
-    slot_t slots[SLOTS];
     volatile int connections, rate, burst, metaint, drop_after, piece, garbage, same_title;
     volatile size_t pad; /* bytes of comment in the album picture */
     volatile size_t log_size;
@@ -105,37 +84,6 @@ typedef struct {
     int fd;
 } peer_t;
 
-static slot_t *me; /* a worker's own slot */
-
-static void mark(int state)
-{
-    __atomic_store_n(&me->state, state, __ATOMIC_SEQ_CST);
-}
-
-static void received(size_t n)
-{
-    __atomic_add_fetch(&me->rx, (uint64_t)n, __ATOMIC_SEQ_CST);
-}
-
-static void written(size_t n)
-{
-    __atomic_add_fetch(&me->tx, (uint64_t)n, __ATOMIC_SEQ_CST);
-}
-
-static long count_io(BIO *b, int oper, const char *argp, size_t len, int argi, long argl, int ret,
-                     size_t *processed)
-{
-    (void)b;
-    (void)argp;
-    (void)len;
-    (void)argi;
-    (void)argl;
-    if (oper == (BIO_CB_READ | BIO_CB_RETURN) && ret > 0 && processed)
-        received(*processed);
-    if (oper == (BIO_CB_WRITE | BIO_CB_RETURN) && ret > 0 && processed)
-        written(*processed);
-    return ret;
-}
 
 /* The socket is not ready: wait on the client, which may move the clock
  * meanwhile. Plaintext TLS already holds is read at once. */
@@ -143,12 +91,8 @@ static bool wait_io(peer_t *p, short events)
 {
     if ((events & POLLIN) && p->ssl && SSL_pending(p->ssl) > 0)
         return true;
-    __atomic_store_n(&me->out, (events & POLLOUT) != 0, __ATOMIC_SEQ_CST);
-    mark(WAITING);
     struct pollfd f = {p->fd, events, 0};
-    int ready = poll(&f, 1, -1);
-    mark(BUSY);
-    return ready > 0;
+    return lockstep_poll(&f, 1, -1) > 0;
 }
 
 /* SSL_accept, SSL_read or SSL_write went as far as the socket let it. */
@@ -168,7 +112,7 @@ static bool peer_write(peer_t *p, const void *b, size_t n)
     while (n) {
         int w = p->ssl ? SSL_write(p->ssl, s, (int)n) : (int)send(p->fd, s, n, 0);
         if (w > 0 && !p->ssl)
-            written((size_t)w);
+            lockstep_wrote(p->fd, (size_t)w);
         if (w <= 0) {
             if (p->ssl ? tls_wait(p, w) : (errno == EAGAIN || errno == EWOULDBLOCK) && wait_io(p, POLLOUT))
                 continue;
@@ -200,7 +144,7 @@ static int peer_read(peer_t *p, void *b, size_t n, bool wait)
         }
         ssize_t got = recv(p->fd, b, n, 0);
         if (got > 0) {
-            received((size_t)got);
+            lockstep_received(p->fd, (size_t)got);
             return (int)got;
         }
         if (!got)
@@ -279,7 +223,7 @@ static bool names(pace_t *s)
 
 static void stream_audio(peer_t *p, bool chunked, size_t limit)
 {
-    pace_t s = {.peer = p, .chunked = chunked, .limit = limit, .start = shared->virtual_ms};
+    pace_t s = {.peer = p, .chunked = chunked, .limit = limit, .start = lockstep_now()};
     uint8_t garbage[777];
     for (size_t i = 0; i < sizeof garbage; ++i)
         garbage[i] = (uint8_t)("<html>not a stream</html>"[i % 25]);
@@ -293,26 +237,25 @@ static void stream_audio(peer_t *p, bool chunked, size_t limit)
         if (!shared->garbage && shared->mp3_size - s.at < n)
             n = shared->mp3_size - s.at;
         uint64_t owed = s.sent + n, burst = (uint64_t)shared->burst, rate = (uint64_t)shared->rate;
-        if (rate && owed > burst + rate * (shared->virtual_ms - s.start) / 1000) {
+        if (rate && owed > burst + rate * (lockstep_now() - s.start) / 1000) {
             /* The next piece is due at `due`: until then the clock may
              * run. Whatever the client sends meanwhile is read, and its
              * close ends the stream. */
             uint32_t due = s.start + (uint32_t)(((owed - burst) * 1000 + rate - 1) / rate);
-            __atomic_store_n(&me->until, due - 1, __ATOMIC_SEQ_CST);
-            mark(PACED);
-            while ((int32_t)(shared->virtual_ms - due) < 0) {
+            lockstep_paced(due - 1);
+            while ((int32_t)(lockstep_now() - due) < 0) {
                 char drain[256];
                 struct pollfd f = {p->fd, POLLIN, 0};
                 if (poll(&f, 1, 0) > 0) {
-                    mark(BUSY);
+                    lockstep_busy();
                     int got = peer_read(p, drain, sizeof drain, false);
-                    if (got < 0 || (!got && !p->ssl))
+                    if (got < 0 || (!got && (!p->ssl || SSL_get_shutdown(p->ssl) & SSL_RECEIVED_SHUTDOWN)))
                         return;
-                    mark(PACED);
+                    lockstep_paced(due - 1);
                 }
                 usleep(50);
             }
-            mark(BUSY);
+            lockstep_busy();
             continue;
         }
         if (n && !emit(&s, from, n))
@@ -445,14 +388,10 @@ static void handle(SSL_CTX *ctx, int fd, bool tls, int connection)
 {
     peer_t p = {NULL, fd};
     fcntl(fd, F_SETFL, fcntl(fd, F_GETFL) | O_NONBLOCK);
-    /* Room for a paced stream's lead, so a write never waits on the
-     * client while the client runs. */
-    int room = 1 << 20;
-    setsockopt(fd, SOL_SOCKET, SO_SNDBUF, &room, sizeof room);
     if (tls) {
         p.ssl = SSL_new(ctx);
         SSL_set_fd(p.ssl, fd);
-        BIO_set_callback_ex(SSL_get_rbio(p.ssl), count_io);
+        lockstep_tls(p.ssl, fd, false);
         for (int r; (r = SSL_accept(p.ssl)) != 1;) {
             if (!tls_wait(&p, r)) {
                 SSL_free(p.ssl);
@@ -476,30 +415,24 @@ static void serve(int tls, int plain, SSL_CTX *ctx)
     signal(SIGCHLD, SIG_IGN);
     for (;;) {
         struct pollfd ready[2] = {{tls, POLLIN, 0}, {plain, POLLIN, 0}};
-        if (poll(ready, 2, -1) <= 0)
+        if (lockstep_poll(ready, 2, -1) <= 0)
             continue;
         for (int i = 0; i < 2; ++i) {
             if (!(ready[i].revents & POLLIN))
                 continue;
-            struct sockaddr_in from;
-            socklen_t size = sizeof from;
-            int fd = accept(ready[i].fd, (struct sockaddr *)&from, &size);
+            int fd = accept(ready[i].fd, NULL, NULL);
             if (fd < 0)
                 continue;
             int connection = __atomic_add_fetch(&shared->connections, 1, __ATOMIC_SEQ_CST);
+            lockstep_accepted(fd);
             /* Busy before the worker starts, so the clock waits for it. */
-            uint32_t seq = __atomic_add_fetch(&shared->workers, 1, __ATOMIC_SEQ_CST);
-            me = &shared->slots[seq % SLOTS];
-            mark(BUSY);
-            __atomic_store_n(&me->rx, 0, __ATOMIC_SEQ_CST);
-            __atomic_store_n(&me->tx, 0, __ATOMIC_SEQ_CST);
-            __atomic_store_n(&me->until, 0, __ATOMIC_SEQ_CST);
-            __atomic_store_n(&me->port, ntohs(from.sin_port), __ATOMIC_SEQ_CST);
-            __atomic_store_n(&me->seq, seq, __ATOMIC_SEQ_CST);
+            int worker = lockstep_spawn();
             if (!fork()) {
+                lockstep_become(worker);
                 handle(ctx, fd, i == 0, connection);
+                lockstep_closing(fd);
                 close(fd);
-                mark(DONE);
+                lockstep_exit();
                 _exit(0);
             }
             close(fd);
@@ -539,10 +472,12 @@ static void start_server(const char *cert, const char *key)
     REQUIRE(SSL_CTX_use_PrivateKey_file(ctx, key, SSL_FILETYPE_PEM) == 1);
     int tls = listener(&tls_port), plain = listener(&plain_port);
     fflush(stdout);
+    int worker = lockstep_spawn();
     server_pid = fork();
     REQUIRE(server_pid >= 0);
     if (!server_pid) {
         setpgid(0, 0);
+        lockstep_become(worker);
         serve(tls, plain, ctx);
         _exit(0);
     }
@@ -704,65 +639,6 @@ static void clock_start(void)
     run.played_us = (int64_t)run.now * 1000;
 }
 
-/* The peer's FIN or reset reached the socket. */
-static bool peer_closed(int fd)
-{
-#ifdef __APPLE__
-    struct tcp_connection_info info;
-    socklen_t size = sizeof info;
-    if (getsockopt(fd, IPPROTO_TCP, TCP_CONNECTION_INFO, &info, &size))
-        return true;
-    return info.tcpi_state != TCPS_ESTABLISHED && info.tcpi_state != TCPS_SYN_SENT;
-#else
-    struct tcp_info info;
-    socklen_t size = sizeof info;
-    if (getsockopt(fd, IPPROTO_TCP, TCP_INFO, &info, &size))
-        return true;
-    return info.tcpi_state != TCP_ESTABLISHED && info.tcpi_state != TCP_SYN_SENT;
-#endif
-}
-
-/* Every connection the client holds is quiet: the server owes it nothing
- * at this moment, and all it wrote has reached the client's socket. A
- * connection not yet accepted is not quiet. */
-static bool server_quiet(void)
-{
-    svc_posix_socket_t c;
-    int open;
-    for (unsigned i = 0; (open = svc_posix_socket(i, &c)) >= 0; ++i) {
-        if (!open)
-            continue;
-        const slot_t *w = NULL;
-        for (unsigned k = 0; k < SLOTS; ++k) {
-            const slot_t *t = &shared->slots[k];
-            if (__atomic_load_n(&t->state, __ATOMIC_SEQ_CST) != FREE && t->port == c.port &&
-                (!w || (int32_t)(t->seq - w->seq) > 0))
-                w = t;
-        }
-        if (!w)
-            return false;
-        int state = __atomic_load_n(&w->state, __ATOMIC_SEQ_CST);
-        if (state == BUSY)
-            return false;
-        /* A worker with no room to write waits for the client to read. */
-        if (state == WAITING && __atomic_load_n(&w->out, __ATOMIC_SEQ_CST))
-            continue;
-        int queued = 0;
-        if (ioctl(c.fd, FIONREAD, &queued) || c.received + (uint64_t)queued != __atomic_load_n(&w->tx, __ATOMIC_SEQ_CST))
-            return false;
-        if (state == DONE) {
-            if (!peer_closed(c.fd))
-                return false;
-            continue;
-        }
-        if (__atomic_load_n(&w->rx, __ATOMIC_SEQ_CST) != c.sent)
-            return false;
-        if (state == PACED && (int32_t)(__atomic_load_n(&w->until, __ATOMIC_SEQ_CST) - run.now) < 0)
-            return false;
-    }
-    return true;
-}
-
 static void listen_reset(void)
 {
     run.blocks = run.samples = run.underruns = run.states = 0;
@@ -776,12 +652,12 @@ static void pass(void)
 {
     /* The client runs only while the server is quiet, so it never sees
      * half of what the server does: each run is the same. */
-    if (!server_quiet()) {
+    if (!lockstep_quiet()) {
         usleep(20);
         return;
     }
     run.now += STEP;
-    __atomic_store_n(&shared->virtual_ms, run.now, __ATOMIC_SEQ_CST);
+    lockstep_set_now(run.now);
     svc_tasks_step(run.now);
     s3_play_time((int64_t)run.now * 1000);
     int16_t block[S3_FRAMES];
@@ -1247,6 +1123,7 @@ int main(void)
 {
     signal(SIGPIPE, SIG_IGN);
     shared = mmap(NULL, sizeof *shared, PROT_READ | PROT_WRITE, MAP_SHARED | MAP_ANON, -1, 0);
+    lockstep_init();
     REQUIRE(shared != MAP_FAILED);
     int64_t now = time(NULL);
     chain_spec_t authority = {

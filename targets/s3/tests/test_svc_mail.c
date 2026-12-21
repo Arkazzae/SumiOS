@@ -21,6 +21,7 @@
  * does not use and which would replace the stack's IP_MTU in ip.h. */
 #undef IP_MTU
 #include "test.h"
+#include "lockstep.h"
 #include "tls_chain.h"
 #include "svc_posix.h"
 #include "ram_card.h"
@@ -115,9 +116,18 @@ typedef struct {
     int fd;
 } peer_t;
 
+/* Every read waits on the client (lockstep.h): over TLS through the
+ * socket's BIO, see tls_accept. */
 static int peer_read(peer_t *p, void *b, int n)
 {
-    return p->ssl ? SSL_read(p->ssl, b, n) : (int)recv(p->fd, b, (size_t)n, 0);
+    if (p->ssl)
+        return SSL_read(p->ssl, b, n);
+    lockstep_reading();
+    int got = (int)recv(p->fd, b, (size_t)n, 0);
+    lockstep_busy();
+    if (got > 0)
+        lockstep_received(p->fd, (size_t)got);
+    return got;
 }
 
 static void peer_write(peer_t *p, const void *b, size_t n)
@@ -127,6 +137,8 @@ static void peer_write(peer_t *p, const void *b, size_t n)
         int w = p->ssl ? SSL_write(p->ssl, s, (int)n) : (int)send(p->fd, s, n, 0);
         if (w <= 0)
             return;
+        if (!p->ssl)
+            lockstep_wrote(p->fd, (size_t)w);
         s += w;
         n -= (size_t)w;
     }
@@ -172,11 +184,27 @@ static void note(const char *line)
     }
 }
 
-static void linger(int fd, int ms)
+/* Only a guard against a hang: in lockstep the client's clock moves
+ * while the server waits, so no wait the tests rely on is this long. */
+enum { HANG_MS = 60000 };
+
+static void hang_guard(int fd)
+{
+    struct timeval limit = {HANG_MS / 1000, 0};
+    setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &limit, sizeof limit);
+}
+
+/* Silence: read and drop what comes until the client leaves. */
+static void linger(int fd)
 {
     struct pollfd p = {fd, POLLIN, 0};
     char b[256];
-    while (poll(&p, 1, ms) == 1 && recv(fd, b, sizeof b, 0) > 0) {}
+    while (lockstep_poll(&p, 1, HANG_MS) == 1) {
+        ssize_t got = recv(fd, b, sizeof b, 0);
+        if (got <= 0)
+            return;
+        lockstep_received(fd, (size_t)got);
+    }
 }
 
 /* 0: answer normally. 1: the fault answered. 2: end the connection now. */
@@ -188,7 +216,7 @@ static int fault(peer_t *p, const char *line)
     shared->fault.armed = false;
     peer_write(p, shared->fault.reply, shared->fault.size);
     if (shared->fault.after == STALL)
-        linger(p->fd, 10000);
+        linger(p->fd);
     return shared->fault.after == GO_ON ? 1 : 2;
 }
 
@@ -196,16 +224,16 @@ static bool tls_accept(SSL_CTX *ctx, peer_t *p)
 {
     p->ssl = SSL_new(ctx);
     SSL_set_fd(p->ssl, p->fd);
+    lockstep_tls(p->ssl, p->fd, true);
     return SSL_accept(p->ssl) == 1;
 }
 
-/* close_notify, then the client's own within 2 s. True if it came. */
+/* close_notify, then the client's own, or its close. True if
+ * close_notify came. */
 static bool peer_close(peer_t *p)
 {
     if (!p->ssl)
         return false;
-    struct timeval limit = {2, 0};
-    setsockopt(p->fd, SOL_SOCKET, SO_RCVTIMEO, &limit, sizeof limit);
     int r = SSL_shutdown(p->ssl);
     if (r == 0)
         r = SSL_shutdown(p->ssl);
@@ -221,16 +249,29 @@ static void tls_free(peer_t *p)
 
 /* ---- FTP server ------------------------------------------------------------ */
 
-static bool data_accept(peer_t *d)
+/* The client's data connection, or none if the client speaks or
+ * leaves on the control connection first. */
+static bool data_accept(peer_t *d, peer_t *control)
 {
-    struct pollfd p = {data_listener, POLLIN, 0};
+    struct pollfd p[2] = {{data_listener, POLLIN, 0}, {control->fd, POLLIN, 0}};
     *d = (peer_t){NULL, -1};
-    if (poll(&p, 1, 5000) != 1)
+    if (control->ssl && SSL_pending(control->ssl) > 0)
+        return false;
+    if (lockstep_poll(p, 2, HANG_MS) <= 0 || !(p[0].revents & POLLIN))
         return false;
     d->fd = accept(data_listener, NULL, NULL);
-    struct timeval limit = {20, 0};
-    setsockopt(d->fd, SOL_SOCKET, SO_RCVTIMEO, &limit, sizeof limit);
-    return d->fd >= 0;
+    if (d->fd < 0)
+        return false;
+    lockstep_accepted(d->fd);
+    hang_guard(d->fd);
+    return true;
+}
+
+static void data_close(peer_t *d)
+{
+    tls_free(d);
+    lockstep_closing(d->fd);
+    close(d->fd);
 }
 
 /* A data connection that was opened and never used. */
@@ -241,6 +282,8 @@ static void data_drain(void)
         int fd = accept(data_listener, NULL, NULL);
         if (fd < 0)
             return;
+        lockstep_accepted(fd);
+        lockstep_closing(fd);
         close(fd);
     }
 }
@@ -250,7 +293,7 @@ static void data_send(SSL_CTX *ctx, peer_t *control, const void *bytes, size_t n
 {
     say(control, "150 Opening data connection\r\n");
     peer_t d;
-    if (!data_accept(&d)) {
+    if (!data_accept(&d, control)) {
         say(control, "425 No data connection\r\n");
         return;
     }
@@ -258,7 +301,7 @@ static void data_send(SSL_CTX *ctx, peer_t *control, const void *bytes, size_t n
     if (shared->data_mode == DATA_PLAIN) {
         peer_write(&d, bytes, n);
     } else if (shared->data_mode == DATA_STALL) {
-        linger(d.fd, 10000);
+        linger(d.fd);
         done = "426 Gave up\r\n";
     } else if (!tls_accept(ctx, &d)) {
         done = "425 No TLS\r\n";
@@ -267,7 +310,7 @@ static void data_send(SSL_CTX *ctx, peer_t *control, const void *bytes, size_t n
         done = "426 Connection closed\r\n";
     } else if (shared->data_mode == DATA_HALT) {
         peer_write(&d, bytes, n / 2);
-        linger(d.fd, 10000);
+        linger(d.fd);
         done = "426 Gave up\r\n";
     } else {
         size_t sent = shared->data_mode == DATA_SHORT && n > 10 ? n - 10 : n;
@@ -277,8 +320,7 @@ static void data_send(SSL_CTX *ctx, peer_t *control, const void *bytes, size_t n
         if (peer_close(&d))
             shared->clean_data++;
     }
-    tls_free(&d);
-    close(d.fd);
+    data_close(&d);
     say(control, "%s", done);
 }
 
@@ -286,7 +328,7 @@ static void data_receive(SSL_CTX *ctx, peer_t *control, const char *name)
 {
     say(control, "150 Ready for data\r\n");
     peer_t d;
-    if (!data_accept(&d)) {
+    if (!data_accept(&d, control)) {
         say(control, "425 No data connection\r\n");
         return;
     }
@@ -295,7 +337,7 @@ static void data_receive(SSL_CTX *ctx, peer_t *control, const char *name)
     shared->stored_cleanly = false;
     /* A data connection that never handshakes, until the client leaves. */
     if (shared->data_mode == DATA_STALL)
-        linger(d.fd, 10000);
+        linger(d.fd);
     bool good = shared->data_mode != DATA_STALL && tls_accept(ctx, &d);
     while (good) {
         if (shared->data_mode == DATA_CUT && shared->stored_size >= 1000)
@@ -316,8 +358,7 @@ static void data_receive(SSL_CTX *ctx, peer_t *control, const char *name)
         SSL_shutdown(d.ssl);
         shared->clean_data++;
     }
-    tls_free(&d);
-    close(d.fd);
+    data_close(&d);
     say(control, "%s", cut ? "426 Connection closed\r\n" : "226 Stored\r\n");
 }
 
@@ -554,7 +595,7 @@ static void serve(int *listeners, SSL_CTX *ctx)
         struct pollfd ready[4];
         for (int i = 0; i < 4; ++i)
             ready[i] = (struct pollfd){listeners[i], POLLIN, 0};
-        if (poll(ready, 4, -1) <= 0)
+        if (lockstep_poll(ready, 4, -1) <= 0)
             continue;
         for (int i = 0; i < 4; ++i) {
             if (!(ready[i].revents & POLLIN))
@@ -562,8 +603,8 @@ static void serve(int *listeners, SSL_CTX *ctx)
             int fd = accept(ready[i].fd, NULL, NULL);
             if (fd < 0)
                 continue;
-            struct timeval limit = {20, 0};
-            setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &limit, sizeof limit);
+            lockstep_accepted(fd);
+            hang_guard(fd);
             shared->connections++;
             peer_t p = {NULL, fd};
             if (i < 2)
@@ -573,6 +614,7 @@ static void serve(int *listeners, SSL_CTX *ctx)
             else if (p.ssl && SSL_is_init_finished(p.ssl))
                 smtp_session(&p);
             tls_free(&p);
+            lockstep_closing(fd);
             close(fd);
             data_drain();
         }
@@ -589,6 +631,15 @@ static int listener(uint16_t *port)
     REQUIRE(!getsockname(fd, (struct sockaddr *)&a, &size));
     *port = ntohs(a.sin_port);
     return fd;
+}
+
+static void stop_server(void)
+{
+    if (server_pid > 0) {
+        kill(server_pid, SIGKILL);
+        waitpid(server_pid, NULL, 0);
+        server_pid = 0;
+    }
 }
 
 static void start_server(const char *cert, const char *key)
@@ -610,12 +661,15 @@ static void start_server(const char *cert, const char *key)
     /* A port that refuses: bound, then closed. */
     close(listener(&dead_port));
     fflush(stdout);
+    int worker = lockstep_spawn();
     server_pid = fork();
     REQUIRE(server_pid >= 0);
     if (!server_pid) {
+        lockstep_become(worker);
         serve(listeners, ctx);
         _exit(0);
     }
+    atexit(stop_server);
     for (int i = 0; i < 4; ++i)
         close(listeners[i]);
     close(data_listener);
@@ -744,40 +798,52 @@ static uint32_t real_ms(void)
 }
 
 static uint32_t virtual_ms;
+/* Cancel the request after this many virtual ms. */
 static uint32_t cancel_after;
-/* Ask the room for the lent page back after this many real ms, as the app
- * host does when the user leaves the app. Asked again until it is back. */
+/* Ask the room for the lent page back after this many virtual ms, as the
+ * app host does when the user leaves the app. Asked again until it is
+ * back. */
 static uint32_t recall_after;
 static bool recalled;
 /* Leases out when the recall was first asked, so a test knows it caught
  * the service holding its lease. */
 static unsigned held_at_recall;
 
-/* Step until done. Virtual time runs `scale` times faster than real time,
- * so long timeouts finish quickly. */
-static void drive(s3_fiber_t *f, unsigned scale)
+/* Step until done, on a virtual clock in lockstep with the server
+ * (lockstep.h): the fiber runs only while the server owes it nothing, and
+ * the clock moves 1 ms when the fiber waits for time, so a slow or busy
+ * host runs the same request, only slower. */
+static void drive(s3_fiber_t *f)
 {
-    uint32_t start = real_ms(), base = virtual_ms;
+    uint32_t real = real_ms(), from = virtual_ms;
+    unsigned steps = 0; /* at this virtual ms */
     for (;;) {
-        virtual_ms = base + (real_ms() - start) * scale;
+        REQUIRE(real_ms() - real < 300000); /* a hang, not a slow host */
+        if (!lockstep_quiet()) {
+            usleep(20);
+            continue;
+        }
+        lockstep_set_now(virtual_ms);
         s3_fiber_state_t s = s3_fiber_step(f, virtual_ms);
         if (s != S3_FIBER_PARKED && s != S3_FIBER_READY)
             return;
-        REQUIRE(real_ms() - start < 30000);
-        if (recall_after && real_ms() - start >= recall_after && !recalled && !held_at_recall)
+        uint32_t ran = virtual_ms - from;
+        if (recall_after && ran >= recall_after && !recalled && !held_at_recall)
             held_at_recall = svc_room_stats().leases;
-        if (recall_after && real_ms() - start >= recall_after && svc_room_recall()) {
+        if (recall_after && ran >= recall_after && svc_room_recall()) {
             recall_after = 0;
             recalled = true;
         }
-        if (cancel_after && real_ms() - start >= cancel_after) {
+        if (cancel_after && ran >= cancel_after) {
             cancel_after = 0;
             /* As the job layer would: the flag, and the fiber's wait ends. */
             stop_requested = true;
             s3_fiber_cancel(f);
         }
-        if (s3_fiber_due(f, virtual_ms))
-            usleep(500);
+        if (s3_fiber_due(f, virtual_ms) || ++steps >= 64) {
+            ++virtual_ms;
+            steps = 0;
+        }
     }
 }
 
@@ -794,15 +860,21 @@ static int run_direct(void *arg)
 }
 
 /* As connect.c starts a job: input copied, a fresh output of `limit`. */
-static int request(const char *app, const char *action, const char *text, size_t limit, unsigned scale)
+static int request(const char *app, const char *action, const char *text, size_t limit)
 {
     REQUIRE(strlen(text) < sizeof input && limit <= OUT);
     strcpy(input, text);
     memset(out, 0, sizeof out);
     job = (direct_t){.app = app, .action = action, .input = input, .out = out, .limit = limit};
     REQUIRE(s3_fiber_start(&fiber, stack, sizeof stack, run_direct, NULL));
-    drive(&fiber, scale);
+    drive(&fiber);
     stop_requested = false;
+    /* What the client sent last, a DELE it does not wait on, is read
+     * before the test looks at the server. */
+    for (uint32_t real = real_ms(); !lockstep_settled();) {
+        REQUIRE(real_ms() - real < 60000);
+        usleep(20);
+    }
     CHECK_EQ(fiber.state, S3_FIBER_DONE);
     CHECK_EQ(svc_posix_open_count(), 0);
     CHECK_EQ(svc_direct_used(), 0);
@@ -847,7 +919,7 @@ static void body(const char *text)
 static void mail_list(void)
 {
     fresh();
-    int n = request("mail", "list", "", 8191, 1);
+    int n = request("mail", "list", "", 8191);
     CHECK_EQ(n, (int)strlen(out));
     /* Newest first, words decoded, Reply-To as the address, u for unseen and * for flagged. */
     CHECK(!strcmp(out, "plain@example.test\ta b? tail\t\t*\tplain@example.test\t777:43\n"
@@ -863,12 +935,12 @@ static void mail_list(void)
     /* An empty mailbox. */
     fresh();
     shared->messages = 0;
-    CHECK_EQ(request("mail", "list", "", 8191, 1), 0);
+    CHECK_EQ(request("mail", "list", "", 8191), 0);
     CHECK(!out[0] && !strstr(shared->log, "FETCH"));
     shared->messages = 3;
     /* Only whole rows that fit: the oldest comes first from the server. */
     fresh();
-    CHECK_EQ(request("mail", "list", "", 70, 1), 50);
+    CHECK_EQ(request("mail", "list", "", 70), 50);
     CHECK(!strcmp(out, "Ola Mazur\tCze\xc5\x9b\xc4\x87!\t11:21\t\tola@example.test\t777:41\n"));
 }
 
@@ -922,7 +994,7 @@ static void mail_read(void)
     for (size_t i = 0; i < sizeof cases / sizeof *cases; ++i) {
         fresh();
         body(cases[i].body);
-        int n = request("mail", "read", "777:42", 8191, 1);
+        int n = request("mail", "read", "777:42", 8191);
         CHECK_EQ(n, (int)strlen(cases[i].want));
         if (strcmp(out, cases[i].want))
             printf("read case %zu: [%s]\n", i, out);
@@ -935,12 +1007,12 @@ static void mail_read(void)
     nested(deep, sizeof deep, 4, "four levels");
     fresh();
     body(deep);
-    CHECK(request("mail", "read", "777:42", 8191, 1) > 0);
+    CHECK(request("mail", "read", "777:42", 8191) > 0);
     CHECK(!strcmp(out, "four levels\n"));
     nested(deep, sizeof deep, 5, "five levels");
     fresh();
     body(deep);
-    CHECK_EQ(request("mail", "read", "777:42", 8191, 1), 0);
+    CHECK_EQ(request("mail", "read", "777:42", 8191), 0);
 
     /* A literal longer than 12,288 bytes: the prefix is kept, the rest skipped. */
     static char big[FAULT_MAX];
@@ -953,13 +1025,13 @@ static void mail_read(void)
     at += (size_t)snprintf(big + at, sizeof big - at, ")\r\nA OK done\r\n");
     fresh();
     fault_raw("A UID FETCH", big, at, GO_ON);
-    CHECK_EQ(request("mail", "read", "777:42", OUT, 1), 12288 - 28);
+    CHECK_EQ(request("mail", "read", "777:42", OUT), 12288 - 28);
 
     /* Another UIDVALIDITY, a message that is gone, bad input. */
-    CHECK_EQ(request("mail", "read", "776:42", 8191, 1), OS_CHANGED);
-    CHECK_EQ(request("mail", "read", "777:99", 8191, 1), OS_CHANGED);
-    CHECK_EQ(request("mail", "read", "777:x", 8191, 1), OS_CHANGED);
-    CHECK_EQ(request("mail", "read", "777:12345678901", 8191, 1), OS_CHANGED);
+    CHECK_EQ(request("mail", "read", "776:42", 8191), OS_CHANGED);
+    CHECK_EQ(request("mail", "read", "777:99", 8191), OS_CHANGED);
+    CHECK_EQ(request("mail", "read", "777:x", 8191), OS_CHANGED);
+    CHECK_EQ(request("mail", "read", "777:12345678901", 8191), OS_CHANGED);
 }
 
 /* Malformed literals and replies: each ends the request with an error. */
@@ -1000,7 +1072,7 @@ static void mail_malformed(void)
         fresh();
         body("Content-Type: text/plain\r\n\r\nfine\r\n");
         fault_set(cases[i].on, cases[i].reply, cases[i].after);
-        int r = request("mail", "read", "777:42", 8191, 1);
+        int r = request("mail", "read", "777:42", 8191);
         if (r != cases[i].want)
             printf("malformed case %zu\n", i);
         CHECK_EQ(r, cases[i].want);
@@ -1009,22 +1081,22 @@ static void mail_malformed(void)
     fresh();
     fault_set("A FETCH", "* 1 FETCH (UID 41 FLAGS () BODY[HEADER.FIELDS (FROM)] {24}\r\n"
                          "From: a@example.test\r\n\r\n)\r\n* 2 FETCH (UID 42 {x}\r\nA OK\r\n", GO_ON);
-    CHECK_EQ(request("mail", "list", "", 8191, 1), OS_FAILED_REQUEST);
+    CHECK_EQ(request("mail", "list", "", 8191), OS_FAILED_REQUEST);
 }
 
 static void mail_star(void)
 {
     fresh();
-    CHECK_EQ(request("mail", "star", "777:42\t1", 8191, 1), 0);
+    CHECK_EQ(request("mail", "star", "777:42\t1", 8191), 0);
     CHECK(strstr(shared->log, "A UID STORE 42 +FLAGS.SILENT (\\Flagged)\n"));
     fresh();
-    CHECK_EQ(request("mail", "star", "777:42\t0", 8191, 1), 0);
+    CHECK_EQ(request("mail", "star", "777:42\t0", 8191), 0);
     CHECK(strstr(shared->log, "A UID STORE 42 -FLAGS.SILENT (\\Flagged)\n"));
-    CHECK_EQ(request("mail", "star", "777:42\t2", 8191, 1), OS_DENIED);
-    CHECK_EQ(request("mail", "star", "770:42\t1", 8191, 1), OS_CHANGED);
+    CHECK_EQ(request("mail", "star", "777:42\t2", 8191), OS_DENIED);
+    CHECK_EQ(request("mail", "star", "770:42\t1", 8191), OS_CHANGED);
     fresh();
     fault_set("A UID STORE", "A NO read-only\r\n", GO_ON);
-    CHECK_EQ(request("mail", "star", "777:42\t1", 8191, 1), OS_FAILED_REQUEST);
+    CHECK_EQ(request("mail", "star", "777:42\t1", 8191), OS_FAILED_REQUEST);
 }
 
 /* The DATA lines after the header, base64 decoded. */
@@ -1087,7 +1159,7 @@ static void mail_send(void)
                                 "fifty-seven bytes so it takes two base64 lines.",
              subject);
     fresh();
-    CHECK_EQ(request("mail", "send", text, 8191, 1), 0);
+    CHECK_EQ(request("mail", "send", text, 8191), 0);
     CHECK_EQ(shared->connections, 1);
     CHECK(!strncmp(shared->log, "EHLO sumios.local\nAUTH LOGIN\ncmVhZGVyQGV4YW1wbGUudGVzdA==\n", 57));
     CHECK(strstr(shared->log, "\nMAIL FROM:<reader@example.test>\nRCPT TO:<friend@example.test>\nDATA\n.\n"));
@@ -1104,19 +1176,19 @@ static void mail_send(void)
 
     /* A reply: the Message-ID from IMAP, then SMTP. */
     fresh();
-    CHECK_EQ(request("mail", "send", "friend@example.test\tRe: Plan\t777:43\nYes.", 8191, 1), 0);
+    CHECK_EQ(request("mail", "send", "friend@example.test\tRe: Plan\t777:43\nYes.", 8191), 0);
     CHECK_EQ(shared->connections, 2);
     CHECK(strstr(shared->log, "A UID FETCH 43 (UID BODY.PEEK[HEADER.FIELDS (MESSAGE-ID)])\n"));
     CHECK(strstr(shared->data, "\nIn-Reply-To: <m43@example.test>\n"));
     /* A Message-ID that would break the header is left out. */
     snprintf(shared->message_id, sizeof shared->message_id, "<a b@example.test>");
     fresh();
-    CHECK_EQ(request("mail", "send", "friend@example.test\tRe: Plan\t777:43\nYes.", 8191, 1), 0);
+    CHECK_EQ(request("mail", "send", "friend@example.test\tRe: Plan\t777:43\nYes.", 8191), 0);
     CHECK(!strstr(shared->data, "In-Reply-To"));
     snprintf(shared->message_id, sizeof shared->message_id, "<m43@example.test>");
     /* Replying to a message that is gone sends nothing. */
     fresh();
-    CHECK_EQ(request("mail", "send", "friend@example.test\tRe\t777:99\nYes.", 8191, 1), OS_CHANGED);
+    CHECK_EQ(request("mail", "send", "friend@example.test\tRe\t777:99\nYes.", 8191), OS_CHANGED);
     CHECK_EQ(shared->connections, 1);
 
     /* Refused input, before any connection. */
@@ -1130,11 +1202,11 @@ static void mail_send(void)
         "friend@example.test\tHi\rBcc: x@example.test\t\nBody",
     };
     for (size_t i = 0; i < sizeof refused / sizeof *refused; ++i)
-        CHECK_EQ(request("mail", "send", refused[i], 8191, 1), OS_DENIED);
+        CHECK_EQ(request("mail", "send", refused[i], 8191), OS_DENIED);
     CHECK_EQ(shared->connections, 0);
     /* Sending is off in the profile. */
     mail_ini = "[profile]\nname=Home\nhost=mail.example.test\nuser=reader@example.test\npassword=p\n";
-    CHECK_EQ(request("mail", "send", "friend@example.test\tHi\t\nBody", 8191, 1), OS_DENIED);
+    CHECK_EQ(request("mail", "send", "friend@example.test\tHi\t\nBody", 8191), OS_DENIED);
     mail_ini = mail_good;
 
     /* Server errors at each step. */
@@ -1156,7 +1228,7 @@ static void mail_send(void)
     for (size_t i = 0; i < sizeof cases / sizeof *cases; ++i) {
         fresh();
         fault_set(cases[i].on, cases[i].reply, cases[i].after);
-        int r = request("mail", "send", "friend@example.test\tHi\t\nBody", 8191, 1);
+        int r = request("mail", "send", "friend@example.test\tHi\t\nBody", 8191);
         if (r != cases[i].want)
             printf("smtp case %zu\n", i);
         CHECK_EQ(r, cases[i].want);
@@ -1164,8 +1236,8 @@ static void mail_send(void)
     /* A wrong password, for SMTP and IMAP. */
     fresh();
     snprintf(shared->password, sizeof shared->password, "other");
-    CHECK_EQ(request("mail", "send", "friend@example.test\tHi\t\nBody", 8191, 1), OS_DENIED);
-    CHECK_EQ(request("mail", "list", "", 8191, 1), OS_DENIED);
+    CHECK_EQ(request("mail", "send", "friend@example.test\tHi\t\nBody", 8191), OS_DENIED);
+    CHECK_EQ(request("mail", "list", "", 8191), OS_DENIED);
     snprintf(shared->password, sizeof shared->password, "pa \"ss\\word");
 }
 
@@ -1174,48 +1246,47 @@ static void mail_waits(void)
     /* A server that stops answering: 9 s per wait, on virtual time. */
     fresh();
     fault_set("A SELECT", "* 3 EXISTS\r\n", STALL);
-    uint32_t from = virtual_ms, before = real_ms();
-    CHECK_EQ(request("mail", "list", "", 8191, 100), OS_FAILED_REQUEST);
+    uint32_t from = virtual_ms;
+    CHECK_EQ(request("mail", "list", "", 8191), OS_FAILED_REQUEST);
     CHECK(virtual_ms - from >= 9000 && virtual_ms - from < 20000);
-    CHECK(real_ms() - before < 5000);
     /* In the middle of a literal. */
     fresh();
     fault_set("A UID FETCH", "* 2 FETCH (UID 42 BODY[]<0> {900}\r\nContent-Type: text/plain\r\n\r\npart", STALL);
     from = virtual_ms;
-    CHECK_EQ(request("mail", "read", "777:42", 8191, 100), OS_FAILED_REQUEST);
+    CHECK_EQ(request("mail", "read", "777:42", 8191), OS_FAILED_REQUEST);
     CHECK(virtual_ms - from >= 9000 && virtual_ms - from < 20000);
     /* SMTP after DATA. */
     fresh();
     fault_set(".", "", STALL);
     from = virtual_ms;
-    CHECK_EQ(request("mail", "send", "friend@example.test\tHi\t\nBody", 8191, 100), OS_FAILED_REQUEST);
+    CHECK_EQ(request("mail", "send", "friend@example.test\tHi\t\nBody", 8191), OS_FAILED_REQUEST);
     CHECK(virtual_ms - from >= 9000 && virtual_ms - from < 20000);
     /* Cancelled while it waits: it ends at once. */
     fresh();
     fault_set("A FETCH", "* 1 FETCH (UID 41 FLAGS () BODY[HEADER.FIELDS (FROM)] {300}\r\nFrom: a", STALL);
     cancel_after = 300;
-    before = real_ms();
-    CHECK(request("mail", "list", "", 8191, 1) < 0);
-    CHECK(real_ms() - before < 2000);
+    from = virtual_ms;
+    CHECK(request("mail", "list", "", 8191) < 0);
+    CHECK(virtual_ms - from < 2000);
     fresh();
     fault_set("RCPT TO", "", STALL);
     cancel_after = 300;
-    before = real_ms();
-    CHECK(request("mail", "send", "friend@example.test\tHi\t\nBody", 8191, 1) < 0);
-    CHECK(real_ms() - before < 2000);
+    from = virtual_ms;
+    CHECK(request("mail", "send", "friend@example.test\tHi\t\nBody", 8191) < 0);
+    CHECK(virtual_ms - from < 2000);
     CHECK(!strstr(shared->log, "DATA"));
     /* The next request works. */
     fresh();
-    CHECK(request("mail", "list", "", 8191, 1) > 0);
+    CHECK(request("mail", "list", "", 8191) > 0);
     /* Offline, unconfigured and unknown actions. */
     ready_result = OS_OFFLINE;
-    CHECK_EQ(request("mail", "list", "", 8191, 1), OS_OFFLINE);
+    CHECK_EQ(request("mail", "list", "", 8191), OS_OFFLINE);
     ready_result = 0;
-    CHECK_EQ(request("mail", "delete", "777:42", 8191, 1), OS_DENIED);
+    CHECK_EQ(request("mail", "delete", "777:42", 8191), OS_DENIED);
     mail_ini = NULL;
-    CHECK_EQ(request("mail", "list", "", 8191, 1), OS_UNCONFIGURED);
+    CHECK_EQ(request("mail", "list", "", 8191), OS_UNCONFIGURED);
     mail_ini = "[profile]\nname=Home\nhost=mail.example.test\nuser=u\npassword=p\nsend=1\n";
-    CHECK_EQ(request("mail", "list", "", 8191, 1), OS_UNCONFIGURED);
+    CHECK_EQ(request("mail", "list", "", 8191), OS_UNCONFIGURED);
     mail_ini = mail_good;
 }
 
@@ -1296,7 +1367,7 @@ static void ftp_list(void)
         n += (size_t)snprintf(listing + n, sizeof listing - n, "type=file;size=%d; f%02d\r\n", i, i);
     memcpy(shared->listing, listing, n + 1);
     fresh();
-    int got = request("ftp", "list", "0\n", 8191, 1);
+    int got = request("ftp", "list", "0\n", 8191);
     CHECK_EQ(got, (int)strlen(out));
     CHECK(!strncmp(out, "docs\tdir\t0\na.txt\tfile\t5000\nB.TXT\tfile\t3\nnosize\tfile\t0\nf00\tfile\t0\n", 64));
     /* At most 40 rows. */
@@ -1309,19 +1380,19 @@ static void ftp_list(void)
     CHECK_EQ(shared->clean_data, 1);
     /* A folder inside the root. */
     fresh();
-    CHECK(request("ftp", "list", "0\ndocs/deep", 8191, 1) > 0);
+    CHECK(request("ftp", "list", "0\ndocs/deep", 8191) > 0);
     CHECK(strstr(shared->log, "CWD /pub\nCWD docs/deep\nEPSV\n"));
     fresh();
-    CHECK_EQ(request("ftp", "list", "0\nmissing", 8191, 1), OS_CHANGED);
+    CHECK_EQ(request("ftp", "list", "0\nmissing", 8191), OS_CHANGED);
     /* Implicit TLS on 990. */
     ftp_ini = "[profile]\nname=Files\nhost=ftp.example.test\nuser=files\npassword=secret 1\nimplicit=1\n";
     fresh();
-    CHECK(request("ftp", "list", "0\n", 8191, 1) > 0);
+    CHECK(request("ftp", "list", "0\n", 8191) > 0);
     CHECK(!strncmp(shared->log, "USER files\n", 11) && strstr(shared->log, "CWD /\n"));
     ftp_ini = ftp_good;
     /* Too small an output keeps the rows that fit. */
     fresh();
-    CHECK_EQ(request("ftp", "list", "0\n", 30, 1), 27);
+    CHECK_EQ(request("ftp", "list", "0\n", 30), 27);
 }
 
 static void ftp_get(void)
@@ -1330,7 +1401,7 @@ static void ftp_get(void)
     uint32_t empty = free_kb();
     remote("a.txt", 5000);
     fresh();
-    CHECK_EQ(request("ftp", "get", "0\na.txt\n5000", 8191, 1), 0);
+    CHECK_EQ(request("ftp", "get", "0\na.txt\n5000", 8191), 0);
     CHECK(same("/ftp/a.txt", 5000));
     CHECK(!strcmp(shared->log, "AUTH TLS\nUSER files\nPASS secret 1\nPBSZ 0\nPROT P\nTYPE I\nCWD /pub\n"
                                "SIZE a.txt\nEPSV\nRETR a.txt\n"));
@@ -1339,21 +1410,21 @@ static void ftp_get(void)
     CHECK_EQ(free_kb(), empty - 5 - 1);
     /* A file that is already there is never replaced, and nothing is fetched. */
     fresh();
-    CHECK_EQ(request("ftp", "get", "0\na.txt\n5000", 8191, 1), OS_CHANGED);
+    CHECK_EQ(request("ftp", "get", "0\na.txt\n5000", 8191), OS_CHANGED);
     CHECK(!strstr(shared->log, "RETR"));
     /* From a folder, and an empty file. */
     remote("e.bin", 0);
     fresh();
-    CHECK_EQ(request("ftp", "get", "0\ndocs/e.bin\n0", 8191, 1), 0);
+    CHECK_EQ(request("ftp", "get", "0\ndocs/e.bin\n0", 8191), 0);
     CHECK(strstr(shared->log, "CWD /pub\nCWD docs\nSIZE e.bin\n"));
     CHECK(same("/ftp/e.bin", 0));
 
     /* The size the app expected is not the server's. */
     remote("a2.txt", 5000);
     fresh();
-    CHECK_EQ(request("ftp", "get", "0\nb.txt\n5000", 8191, 1), OS_CHANGED);
+    CHECK_EQ(request("ftp", "get", "0\nb.txt\n5000", 8191), OS_CHANGED);
     fresh();
-    CHECK_EQ(request("ftp", "get", "0\na2.txt\n4999", 8191, 1), OS_CHANGED);
+    CHECK_EQ(request("ftp", "get", "0\na2.txt\n4999", 8191), OS_CHANGED);
 
     /* Data that is cut, too long, too short or not TLS: nothing is
      * published and the card has its space back. */
@@ -1363,7 +1434,7 @@ static void ftp_get(void)
     for (size_t i = 0; i < sizeof modes / sizeof *modes; ++i) {
         fresh();
         shared->data_mode = modes[i];
-        int r = request("ftp", "get", "0\nc.txt\n5000", 8191, 1);
+        int r = request("ftp", "get", "0\nc.txt\n5000", 8191);
         if (r != OS_FAILED_REQUEST)
             printf("data mode %d\n", modes[i]);
         CHECK_EQ(r, OS_FAILED_REQUEST);
@@ -1376,7 +1447,7 @@ static void ftp_get(void)
     for (size_t i = 0; i < sizeof refusals / sizeof *refusals; ++i) {
         fresh();
         fault_set("RETR", refusals[i], GO_ON);
-        CHECK_EQ(request("ftp", "get", "0\nc.txt\n5000", 8191, 1), OS_FAILED_REQUEST);
+        CHECK_EQ(request("ftp", "get", "0\nc.txt\n5000", 8191), OS_FAILED_REQUEST);
         CHECK(gone("/ftp/c.txt"));
     }
     CHECK_EQ(free_kb(), before);
@@ -1406,7 +1477,7 @@ static void ftp_passive(void)
     for (size_t i = 0; i < sizeof cases / sizeof *cases; ++i) {
         fresh();
         fault_set("EPSV", cases[i].reply, GO_ON);
-        int r = request("ftp", "get", "0\nc.txt\n100", 8191, 1);
+        int r = request("ftp", "get", "0\nc.txt\n100", 8191);
         if (r != cases[i].want)
             printf("passive case %zu\n", i);
         CHECK_EQ(r, cases[i].want);
@@ -1430,7 +1501,7 @@ static void ftp_put(void)
     REQUIRE(local("/ftp/up.bin", content, 7000));
     shared->remote_name[0] = 0;
     fresh();
-    CHECK_EQ(request("ftp", "put", "0\nup.bin\n7000", 8191, 1), 0);
+    CHECK_EQ(request("ftp", "put", "0\nup.bin\n7000", 8191), 0);
     CHECK_EQ(shared->stored_size, 7000);
     CHECK(!memcmp(shared->stored, content, 7000));
     CHECK(shared->stored_cleanly);
@@ -1445,25 +1516,25 @@ static void ftp_put(void)
           !strcmp(shared->stored_name + 14, ".part"));
     /* Now it is there: a second put is refused before any data. */
     fresh();
-    CHECK_EQ(request("ftp", "put", "0\nup.bin\n7000", 8191, 1), OS_CHANGED);
+    CHECK_EQ(request("ftp", "put", "0\nup.bin\n7000", 8191), OS_CHANGED);
     CHECK(!strstr(shared->log, "STOR"));
     shared->remote_name[0] = 0;
 
     /* Only the exact name and size on the card. */
     fresh();
-    CHECK_EQ(request("ftp", "put", "0\nUP.BIN\n7000", 8191, 1), OS_CHANGED);
-    CHECK_EQ(request("ftp", "put", "0\nup.bin\n6999", 8191, 1), OS_CHANGED);
-    CHECK_EQ(request("ftp", "put", "0\nnone.bin\n10", 8191, 1), OS_CHANGED);
+    CHECK_EQ(request("ftp", "put", "0\nUP.BIN\n7000", 8191), OS_CHANGED);
+    CHECK_EQ(request("ftp", "put", "0\nup.bin\n6999", 8191), OS_CHANGED);
+    CHECK_EQ(request("ftp", "put", "0\nnone.bin\n10", 8191), OS_CHANGED);
     CHECK(!strstr(shared->log, "STOR"));
     /* Uploads are off in the profile. */
     ftp_ini = "[profile]\nname=Files\nhost=ftp.example.test\nuser=files\npassword=secret 1\n";
-    CHECK_EQ(request("ftp", "put", "0\nup.bin\n7000", 8191, 1), OS_DENIED);
+    CHECK_EQ(request("ftp", "put", "0\nup.bin\n7000", 8191), OS_DENIED);
     ftp_ini = ftp_good;
 
     /* The data connection cut by the server: the partial file is deleted. */
     fresh();
     shared->data_mode = DATA_CUT;
-    CHECK_EQ(request("ftp", "put", "0\nup.bin\n7000", 8191, 1), OS_FAILED_REQUEST);
+    CHECK_EQ(request("ftp", "put", "0\nup.bin\n7000", 8191), OS_FAILED_REQUEST);
     snprintf(want, sizeof want, "DELE %s\n", shared->stored_name);
     CHECK(strstr(shared->log, want) && !strstr(shared->log, "RNFR"));
     /* A name that appeared on the server meanwhile is not replaced. */
@@ -1471,13 +1542,13 @@ static void ftp_put(void)
     fault_set("SIZE up.bin", "550 No such file\r\n", GO_ON);
     snprintf(shared->remote_name, sizeof shared->remote_name, "up.bin");
     shared->remote_size = 1;
-    CHECK_EQ(request("ftp", "put", "0\nup.bin\n7000", 8191, 1), OS_FAILED_REQUEST);
+    CHECK_EQ(request("ftp", "put", "0\nup.bin\n7000", 8191), OS_FAILED_REQUEST);
     CHECK(strstr(shared->log, "\nDELE .sumi-") && !strstr(shared->log, "RNTO"));
     shared->remote_name[0] = 0;
     /* A rename the server refuses. */
     fresh();
     fault_set("RNTO", "553 Not allowed\r\n", GO_ON);
-    CHECK_EQ(request("ftp", "put", "0\nup.bin\n7000", 8191, 1), OS_FAILED_REQUEST);
+    CHECK_EQ(request("ftp", "put", "0\nup.bin\n7000", 8191), OS_FAILED_REQUEST);
     CHECK(strstr(shared->log, "\nDELE .sumi-"));
     shared->remote_name[0] = 0;
     /* The local file is untouched. */
@@ -1516,7 +1587,7 @@ static void ftp_failures(void)
         ram_card_format();
         fresh();
         fault_set(cases[i].on, cases[i].reply, cases[i].after);
-        int r = request("ftp", "get", "0\na.txt\n100", 8191, 1);
+        int r = request("ftp", "get", "0\na.txt\n100", 8191);
         if (r != cases[i].want)
             printf("ftp case %zu\n", i);
         CHECK_EQ(r, cases[i].want);
@@ -1528,21 +1599,21 @@ static void ftp_failures(void)
                                         "0\na.txt\n16777217", "0\ndocs/\n3", "0\na:b\n3", "0\n.part\n3",
                                         "0\na.txt.\n3", "1\na.txt\n3", "0\na\tb\n3"};
     for (size_t i = 0; i < sizeof paths / sizeof *paths; ++i) {
-        int r = request("ftp", "get", paths[i], 8191, 1);
+        int r = request("ftp", "get", paths[i], 8191);
         if (r != OS_DENIED)
             printf("path case %zu\n", i);
         CHECK_EQ(r, OS_DENIED);
     }
-    CHECK_EQ(request("ftp", "list", "0\ndocs\nmore", 8191, 1), OS_DENIED);
-    CHECK_EQ(request("ftp", "delete", "0\na.txt", 8191, 1), OS_DENIED);
+    CHECK_EQ(request("ftp", "list", "0\ndocs\nmore", 8191), OS_DENIED);
+    CHECK_EQ(request("ftp", "delete", "0\na.txt", 8191), OS_DENIED);
     CHECK_EQ(shared->connections, 0);
     /* A wrong password, and offline. */
     fresh();
     snprintf(shared->password, sizeof shared->password, "other");
-    CHECK_EQ(request("ftp", "list", "0\n", 8191, 1), OS_DENIED);
+    CHECK_EQ(request("ftp", "list", "0\n", 8191), OS_DENIED);
     snprintf(shared->password, sizeof shared->password, "secret 1");
     ready_result = OS_OFFLINE;
-    CHECK_EQ(request("ftp", "list", "0\n", 8191, 1), OS_OFFLINE);
+    CHECK_EQ(request("ftp", "list", "0\n", 8191), OS_OFFLINE);
     ready_result = 0;
 }
 
@@ -1556,27 +1627,26 @@ static void ftp_waits(void)
     /* A data connection that never handshakes: 9 s, on virtual time. */
     fresh();
     shared->data_mode = DATA_STALL;
-    uint32_t from = virtual_ms, started = real_ms();
-    CHECK_EQ(request("ftp", "get", "0\na.txt\n5000", 8191, 100), OS_FAILED_REQUEST);
+    uint32_t from = virtual_ms;
+    CHECK_EQ(request("ftp", "get", "0\na.txt\n5000", 8191), OS_FAILED_REQUEST);
     CHECK(virtual_ms - from >= 9000 && virtual_ms - from < 30000);
-    CHECK(real_ms() - started < 5000);
     CHECK(gone("/ftp/a.txt") && free_kb() == before);
     /* A control connection that stops answering. */
     fresh();
     fault_set("PROT", "", STALL);
     from = virtual_ms;
-    CHECK_EQ(request("ftp", "get", "0\na.txt\n5000", 8191, 100), OS_FAILED_REQUEST);
+    CHECK_EQ(request("ftp", "get", "0\na.txt\n5000", 8191), OS_FAILED_REQUEST);
     CHECK(virtual_ms - from >= 9000 && virtual_ms - from < 20000);
     /* Cancelled during the stalled transfer, and the next one works. */
     fresh();
     shared->data_mode = DATA_STALL;
     cancel_after = 300;
-    started = real_ms();
-    CHECK(request("ftp", "get", "0\na.txt\n5000", 8191, 1) < 0);
-    CHECK(real_ms() - started < 2000);
+    from = virtual_ms;
+    CHECK(request("ftp", "get", "0\na.txt\n5000", 8191) < 0);
+    CHECK(virtual_ms - from < 2000);
     CHECK(gone("/ftp/a.txt") && free_kb() == before);
     fresh();
-    CHECK_EQ(request("ftp", "get", "0\na.txt\n5000", 8191, 1), 0);
+    CHECK_EQ(request("ftp", "get", "0\na.txt\n5000", 8191), 0);
     CHECK(same("/ftp/a.txt", 5000));
 }
 
@@ -1612,19 +1682,19 @@ static void room_rules(void)
     REQUIRE(svc_room_recall());
     mailbox();
     fresh();
-    uint32_t started = real_ms();
+    uint32_t started = virtual_ms;
     unsigned failures = svc_direct_failures();
-    CHECK_EQ(request("mail", "read", "777:42", 8191, 1), OS_FAILED_REQUEST);
-    CHECK_EQ(request("mail", "list", "", 8191, 1), OS_FAILED_REQUEST);
+    CHECK_EQ(request("mail", "read", "777:42", 8191), OS_FAILED_REQUEST);
+    CHECK_EQ(request("mail", "list", "", 8191), OS_FAILED_REQUEST);
     as_ftp();
     fresh();
-    CHECK_EQ(request("ftp", "list", "0\n", 8191, 1), OS_FAILED_REQUEST);
+    CHECK_EQ(request("ftp", "list", "0\n", 8191), OS_FAILED_REQUEST);
     CHECK(!strstr(shared->log, "USER"));
     fresh();
-    CHECK_EQ(request("ftp", "get", "0\na.txt\n5000", 8191, 1), OS_FAILED_REQUEST);
+    CHECK_EQ(request("ftp", "get", "0\na.txt\n5000", 8191), OS_FAILED_REQUEST);
     CHECK(!strstr(shared->log, "RETR"));
     CHECK(gone("/ftp/a.txt") && free_kb() == before);
-    CHECK(real_ms() - started < 3000);
+    CHECK(virtual_ms - started < 3000);
     CHECK_EQ(svc_room_stats().waited, 0);
     /* Each of the four was refused its first block. */
     refused = svc_direct_failures() - failures;
@@ -1637,11 +1707,11 @@ static void room_rules(void)
     recall_after = 300;
     recalled = false;
     held_at_recall = 0;
-    started = real_ms();
-    CHECK(request("ftp", "get", "0\na.txt\n5000", 8191, 1) != 0);
+    started = virtual_ms;
+    CHECK(request("ftp", "get", "0\na.txt\n5000", 8191) != 0);
     CHECK(recalled && !svc_room_stats().lent);
     CHECK_EQ(held_at_recall, 2);
-    CHECK(real_ms() - started < 2000);
+    CHECK(virtual_ms - started < 2000);
     CHECK(strstr(shared->log, "RETR"));
     CHECK(gone("/ftp/a.txt") && free_kb() == before);
     /* During an upload, while its data connection waits for the server. */
@@ -1654,11 +1724,11 @@ static void room_rules(void)
     recall_after = 300;
     recalled = false;
     held_at_recall = 0;
-    started = real_ms();
-    CHECK(request("ftp", "put", "0\nb.bin\n4000", 8191, 1) != 0);
+    started = virtual_ms;
+    CHECK(request("ftp", "put", "0\nb.bin\n4000", 8191) != 0);
     CHECK(recalled);
     CHECK_EQ(held_at_recall, 2);
-    CHECK(real_ms() - started < 2000);
+    CHECK(virtual_ms - started < 2000);
     CHECK(!strstr(shared->log, "RNTO"));
     /* While a message is read, with the block in use. */
     mailbox();
@@ -1668,20 +1738,20 @@ static void room_rules(void)
     recall_after = 300;
     recalled = false;
     held_at_recall = 0;
-    started = real_ms();
-    CHECK_EQ(request("mail", "read", "777:42", 8191, 1), OS_FAILED_REQUEST);
+    started = virtual_ms;
+    CHECK_EQ(request("mail", "read", "777:42", 8191), OS_FAILED_REQUEST);
     CHECK(recalled);
     CHECK_EQ(held_at_recall, 2);
-    CHECK(real_ms() - started < 2000);
+    CHECK(virtual_ms - started < 2000);
     /* The page comes back with the next app, and both work again. */
     as_ftp();
     lend();
     fresh();
-    CHECK_EQ(request("ftp", "get", "0\na.txt\n5000", 8191, 1), 0);
+    CHECK_EQ(request("ftp", "get", "0\na.txt\n5000", 8191), 0);
     CHECK(same("/ftp/a.txt", 5000));
     mailbox();
     fresh();
-    CHECK(request("mail", "read", "777:42", 8191, 1) > 0);
+    CHECK(request("mail", "read", "777:42", 8191) > 0);
     CHECK_EQ(svc_room_stats().waited, 0);
 }
 
@@ -1696,19 +1766,19 @@ static void ftp_card(void)
     remote("big.bin", 50000);
     uint32_t before = free_kb();
     fresh();
-    CHECK_EQ(request("ftp", "get", "0\nbig.bin\n50000", 8191, 1), OS_FAILED_REQUEST);
+    CHECK_EQ(request("ftp", "get", "0\nbig.bin\n50000", 8191), OS_FAILED_REQUEST);
     CHECK(gone("/ftp/big.bin"));
     CHECK_EQ(free_kb(), before);
     /* A smaller file still fits afterwards. */
     remote("a.txt", 30000);
     fresh();
-    CHECK_EQ(request("ftp", "get", "0\na.txt\n30000", 8191, 1), 0);
+    CHECK_EQ(request("ftp", "get", "0\na.txt\n30000", 8191), 0);
     CHECK(same("/ftp/a.txt", 30000));
     /* No card. */
     ram_card.removed = true;
     remote("c.txt", 10);
     fresh();
-    CHECK_EQ(request("ftp", "get", "0\nc.txt\n10", 8191, 1), OS_CHANGED);
+    CHECK_EQ(request("ftp", "get", "0\nc.txt\n10", 8191), OS_CHANGED);
     CHECK(!strstr(shared->log, "RETR"));
     ram_card.removed = false;
     s3_files_release();
@@ -1716,7 +1786,7 @@ static void ftp_card(void)
     ram_card_format();
     REQUIRE(local("/ftp", "x", 1));
     fresh();
-    CHECK_EQ(request("ftp", "get", "0\nc.txt\n10", 8191, 1), OS_CHANGED);
+    CHECK_EQ(request("ftp", "get", "0\nc.txt\n10", 8191), OS_CHANGED);
     /* An app holds all four handles. */
     ram_card_format();
     os_file_t *held[4];
@@ -1727,12 +1797,12 @@ static void ftp_card(void)
         REQUIRE(held[i]);
     }
     fresh();
-    CHECK_EQ(request("ftp", "get", "0\nc.txt\n10", 8191, 1), OS_CHANGED);
+    CHECK_EQ(request("ftp", "get", "0\nc.txt\n10", 8191), OS_CHANGED);
     for (int i = 0; i < 4; ++i)
         CHECK(os_close(held[i]));
     s3_files_release();
     fresh();
-    CHECK_EQ(request("ftp", "get", "0\nc.txt\n10", 8191, 1), 0);
+    CHECK_EQ(request("ftp", "get", "0\nc.txt\n10", 8191), 0);
     CHECK(same("/ftp/c.txt", 10));
 }
 
@@ -1741,6 +1811,7 @@ int main(void)
     signal(SIGPIPE, SIG_IGN);
     shared = mmap(NULL, sizeof *shared, PROT_READ | PROT_WRITE, MAP_SHARED | MAP_ANON, -1, 0);
     REQUIRE(shared != MAP_FAILED);
+    lockstep_init();
     int64_t now = time(NULL);
     chain_spec_t authority = {
         .name = "SumiOS mail and FTP test CA", .basic = "critical,CA:TRUE,pathlen:0",
@@ -1802,8 +1873,7 @@ int main(void)
     CHECK_EQ(svc_direct_failures(), refused);
     printf("connections made %u\n", svc_posix_connections());
 
-    kill(server_pid, SIGTERM);
-    waitpid(server_pid, NULL, 0);
+    stop_server();
     chain_free(&ca);
     chain_free(&leaf);
     if (!test_failures)

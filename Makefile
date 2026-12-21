@@ -368,12 +368,14 @@ $(BUILD)/test_s3_svc_apps: targets/s3/tests/test_svc_apps.c $(S3_SVC_APPS) $(S3_
 # Mail and FTP on the same seam, against scripted local servers, with FTP's
 # files on the native FAT (svc/card.c) of a card in RAM.
 S3_SVC_MAIL := $(addprefix targets/s3/svc/,room.c conn.c http.c network.c md5.c trust.c tasks.c glue.c card.c music.c) \
-               targets/s3/fiber.c targets/s3/tests/fiber_host.c targets/s3/tests/svc_posix.c targets/s3/tls/client.c \
-               $(addprefix targets/s3/card/,fat.c names.c volume.c directory.c files.c) targets/s3/tests/ram_card.c
+               targets/s3/fiber.c targets/s3/tests/fiber_host.c targets/s3/tests/svc_posix.c targets/s3/tests/lockstep.c \
+               targets/s3/tls/client.c $(addprefix targets/s3/card/,fat.c names.c volume.c directory.c files.c) \
+               targets/s3/tests/ram_card.c
 $(BUILD)/test_s3_svc_mail: targets/s3/tests/test_svc_mail.c $(S3_SVC_MAIL) $(S3_DIRECT) $(S3_TLS_CHAIN) $(S3_TLS) \
                            $(S3_TLS_HEADERS) components/system/src/direct/direct.h $(wildcard targets/s3/card/*.h) \
                            $(wildcard targets/s3/svc/*.h targets/s3/svc/compat/*.h targets/s3/svc/compat/*/*.h) \
-                           targets/s3/fiber.h targets/s3/tests/svc_posix.h targets/s3/tests/ram_card.h $(OBJECTS) $(HEADERS)
+                           targets/s3/fiber.h targets/s3/tests/svc_posix.h targets/s3/tests/lockstep.h \
+                           targets/s3/tests/ram_card.h $(OBJECTS) $(HEADERS)
 	@mkdir -p $(@D)/svc_apps
 	for f in $(S3_DIRECT); do \
 	    heap="-Dcalloc=svc_direct_calloc -Dmalloc=svc_direct_malloc -Dfree=svc_direct_free"; \
@@ -390,11 +392,11 @@ $(BUILD)/test_s3_svc_mail: targets/s3/tests/test_svc_mail.c $(S3_SVC_MAIL) $(S3_
 # the native player against a local server that paces the repository's
 # test MP3s by the client's virtual clock.
 S3_SVC_PLAY := $(addprefix targets/s3/svc/,room.c conn.c http.c tasks.c trust.c play.c player.c music.c album_fetch.c) targets/s3/playback.c \
-               targets/s3/fiber.c targets/s3/tests/fiber_host.c targets/s3/tests/svc_posix.c targets/s3/tls/client.c
+               targets/s3/fiber.c targets/s3/tests/fiber_host.c targets/s3/tests/svc_posix.c targets/s3/tests/lockstep.c targets/s3/tls/client.c
 $(BUILD)/test_s3_svc_play: targets/s3/tests/test_svc_play.c $(S3_SVC_PLAY) $(S3_TLS_CHAIN) $(S3_TLS) \
                            $(S3_TLS_HEADERS) targets/s3/playback.h components/system/src/direct/direct.h \
                            $(wildcard targets/s3/svc/*.h targets/s3/svc/compat/*.h targets/s3/svc/compat/*/*.h) \
-                           targets/s3/fiber.h targets/s3/tests/svc_posix.h $(OBJECTS) $(HEADERS)
+                           targets/s3/fiber.h targets/s3/tests/svc_posix.h targets/s3/tests/lockstep.h $(OBJECTS) $(HEADERS)
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) $(SAN) $(OPENSSL_FLAGS) -DSVC_TEST_TRUST -DS3_BOOT_APPS -Itargets/s3 -Itargets/s3/tls \
 	    -Itargets/s3/svc/compat -Icomponents/system/src/direct -Itargets/s3/tests -o $@ $< $(S3_SVC_PLAY) \
