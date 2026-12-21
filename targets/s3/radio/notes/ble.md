@@ -14,12 +14,11 @@ External sources, read-only:
 | --- | --- | --- |
 | [BK3633] | Beken BK3633 SDK, `platform/mcu/bk3633/beken/ip/ble/ll/import/reg/` (`reg_blecore.h`, `reg_em_ble_cs.h`, `reg_em_ble_rx_desc.h`), `ip/sch/import/reg_em_et.h` | RW BLE 5.x |
 | [BK7231N] | OpenBK7231N, `platforms/bk7231n/bk7231n_os/beken378/driver/ble/ble_pub/plf/refip/src/build/ble_full/reg/fw/` (`reg_blecore.h`, `reg_ble_em_cs.h`, `reg_ble_em_rx_desc.h`, `reg_common_em_et.h`) | RW BLE 4.2 |
-| [DA14580] | Dialog DA14580 SDK copy, `old/src/dialog/include/reg_blecore.h` | RW BLE 4.x |
+| [DA14580] | Dialog DA14580 SDK, `reg_blecore.h`. No official public copy; only register offsets are used here | RW BLE 4.x |
 | [OER-315] | Public research on undocumented ESP32 radio internals, issue 315 | — |
 
 [BK3633]: https://github.com/bekencorp/bk3633_mesh_sdk
 [BK7231N]: https://github.com/openshwprojects/OpenBK7231N
-[DA14580]: https://github.com/yangchengxcy/da14580/blob/master/old/src/dialog/include/reg_blecore.h
 [OER-315]: https://github.com/ermacv/open-esp-radio/issues/315
 
 In BK3633 the core registers start at block offset `0x800`. Offsets
