@@ -1,0 +1,44 @@
+/* The Nami window: a record shelf at night. The rest is in ui.css. */
+:root {
+  --bg: #0b1919; --pane: #102525; --rule: #264141; --accent: #7de6c6; --faint: #a1bdb7;
+  --on-action: #052820; --selected: #1c3e39;
+}
+.nami-library { display: flex; flex: 1; min-height: 0; }
+.nami-albums, .nami-tracks { flex: 1; min-width: 0; overflow: auto; overscroll-behavior: contain; }
+button.nami-album { flex: 1; text-align: left; min-width: 0; justify-content: start; border-radius: 0; width: 100%; }
+.nami-song strong { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-weight: inherit; }
+.nami-albums { flex: 0 0 31%; border-right: 1px solid var(--rule); }
+.nami-heading, .nami-pages, .nami-player, .nami-info { display: flex; align-items: center; gap: 10px; }
+.nami-heading { padding: 10px 12px 6px 18px; justify-content: space-between; }
+.nami-pages { justify-content: center; gap: 3px; font-size: 12px; color: var(--faint); }
+button.nami-album { gap: 11px; padding: 10px 16px; }
+.nami-album canvas { width: 45px; height: 45px; border-radius: 7px; }
+.nami-album[aria-pressed=true] { background: var(--selected); }
+.nami-tracks { padding: 22px 26px 8px; background: linear-gradient(165deg, #22463e 0%, var(--bg) 72%); }
+.nami-info { gap: 22px; margin-bottom: 22px; }
+.nami-cover { display: flex; }
+.nami-cover canvas { height: 112px; width: 112px; border-radius: 14px; box-shadow: 0 8px 22px #0004; }
+.nami-info h2 { font-size: clamp(20px, 3.6cqw, 34px); }
+.nami-info .svc-main span { color: #d3ebe4; font-size: 15px; }
+button.nami-song { width: 100%; gap: 16px; padding: 11px 14px; text-align: left; font-weight: 500; background: #ffffff0d; margin-bottom: 4px; }
+button.nami-song:hover { background: #f1fff8; color: #14332d; }
+.nami-song strong { flex: 1; }
+.nami-song span { font-variant-numeric: tabular-nums; opacity: .8; }
+.nami-song span:first-child { width: 18px; text-align: right; }
+.nami-player { padding: 9px 18px; min-height: 66px; background: var(--pane); gap: 5px; border-top: 1px solid var(--rule); }
+.nami-player button.play { border-radius: 50%; width: 40px; height: 40px; flex: none; background: var(--accent); color: var(--bg); }
+.nami-player .svc-date { padding-right: 12px; }
+@container app (max-width: 660px) {
+  .nami-library { flex-direction: column; }
+  .nami-albums { display: flex; border: 0; flex: 0 0 86px; overflow-y: hidden; }
+  .nami-albums button.nami-album { padding: 7px 10px; flex: 0 0 102px; flex-direction: column; gap: 5px; }
+  .nami-album .svc-main { width: 100%; text-align: center; }
+  .nami-album .svc-main span, .nami-heading strong, .nami-player .svc-date { display: none; }
+  .nami-heading { padding: 4px; }
+  .nami-tracks { padding: 14px; }
+  .nami-cover canvas { width: 70px; height: 70px; }
+  .nami-info { gap: 14px; margin-bottom: 14px; }
+  .nami-player { padding: 8px; }
+  .nami-player button { padding: 6px; }
+  .nami-player .svc-main { font-size: 12px; }
+}

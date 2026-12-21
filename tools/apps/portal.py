@@ -44,7 +44,7 @@ CORE_ONLY = {"settings", "save", "poll", "cancel"}
 KEYS = {"service", "binary", "account", "help", "examples", "window"}
 # Ids the Portal's own windows use, and the words its service API takes in the place of an id.
 RESERVED = {"screen", "files", "notes", "paint", "store", "settings", "terminal", "launcher",
-            "nami", "ftp", "poll", "cancel"}
+            "ftp", "poll", "cancel"}
 FIELD = re.compile(r"([a-z]{1,15})([?!*]{0,2})")
 
 

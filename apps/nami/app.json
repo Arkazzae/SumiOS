@@ -6,5 +6,16 @@
   },
   "version": "1.0.0",
   "summary": "Browse and stream your music from Subsonic servers",
-  "icon": "icon.svg"
+  "icon": "icon.svg",
+  "portal": {
+    "service": ["servers", "albums", "tracks", "cover", "play", "state", "pause", "resume", "stop", "prev", "next"],
+    "binary": ["cover"],
+    "account": "url user password",
+    "help": {
+      "en": "Enter the HTTPS address of a Subsonic server such as Navidrome. Audio plays on the Cardputer.",
+      "pl": "Podaj adres HTTPS serwera Subsonic, np. Navidrome. Dźwięk odtwarza Cardputer."
+    },
+    "examples": {"url": "https://music.example.com"},
+    "window": [896, 556]
+  }
 }

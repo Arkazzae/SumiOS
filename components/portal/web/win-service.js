@@ -3,7 +3,6 @@
 import { h } from './dom.js'
 import { t } from './i18n.js'
 import { el, button, options, call, rows, accountForm, tool } from './service.js'
-import { showPlayer } from './win-nami.js'
 import { showHost } from './win-host.js'
 
 export function makeService(id, body, ctx, first) {
@@ -15,19 +14,16 @@ export function makeService(id, body, ctx, first) {
     tool('account', t('netAccount'), () => open('settings')))
   const root = el('svc svc-' + id, toolbar, panel, status)
   body.append(root)
-  let live = true, busy = false, edited = false, view = 0, leave = () => {}
+  let live = true, busy = false, edited = false
   let index = 0, hosts = []
   const initial = () => el('svc-name', t('netTitle_' + id))
   const alive = () => live
-  const send = (action, arg, binary) => call(id, action, arg, alive, binary)
+  const send = (action, arg) => call(id, action, arg, alive)
   const say = s => { status.textContent = s }
   const dirty = () => edited
   const check = () => !edited || window.confirm(t('keyDiscard'))
   function clear() {
-    leave()
-    view++
     edited = false
-    leave = () => {}
     head.replaceChildren(initial())
     panel.replaceChildren()
     panel.onscroll = null
@@ -102,15 +98,11 @@ export function makeService(id, body, ctx, first) {
   }
   async function home() {
     clear()
-    hosts = rows(await send(id === 'nami' ? 'servers' : 'hosts'))
+    hosts = rows(await send('hosts'))
     if (!hosts.length) return settings()
     if (index >= hosts.length) index = 0
     head.append(options(hosts.map(r => r[0]), index, choose, t('netProfile')))
-    const version = view
-    const ui = { id, panel, index, hosts, send, run, ctx,
-      current: () => live && version === view, onLeave: fn => { leave = fn } }
-    if (id === 'nami') await showPlayer(ui)
-    else await showHost(ui)
+    await showHost({ panel, index, hosts, send, run, ctx })
   }
   function open(arg) {
     if (check()) run(arg === 'settings' ? settings : home)
@@ -118,6 +110,6 @@ export function makeService(id, body, ctx, first) {
   open(first)
   return {
     open, dirty, commands: { prefsReload: () => open() },
-    dispose() { live = false; leave(); panel.replaceChildren() },
+    dispose() { live = false; panel.replaceChildren() },
   }
 }
