@@ -59,11 +59,11 @@ TESTS   += $(BUILD)/test_s3_ble_crypto
 TESTS   += $(BUILD)/test_s3_ble_host
 TESTS   += $(BUILD)/test_s3_ble_p256
 TESTS   += $(BUILD)/test_s3_tls_ec
-TESTS   += $(BUILD)/test_s3_ssh_crypto
+TESTS   += $(BUILD)/test_s3_ssh_crypto $(BUILD)/test_s3_ssh
 HEADERS := $(wildcard components/*/include/*/*.h components/*/src/*.h tests/*.h tools/*/*.h \
            sdk/*.h sdk/include/*.h sdk/include/*/*.h)
 
-.PHONY: test clean test-s3-host test-s3-ota test-s3-interop test-s3-wifi test-s3-ble test-s3-ble-mutants s3-ble test-s3-isolated test-s3-vectors
+.PHONY: test clean test-s3-host test-s3-ota test-s3-interop test-s3-ssh-interop test-s3-wifi test-s3-ble test-s3-ble-mutants s3-ble test-s3-isolated test-s3-vectors
 test: $(TESTS) test-s3-host test-s3-interop test-s3-wifi test-s3-ble test-s3-vectors
 	@fail=0; for t in $(TESTS); do \
 	  if $$t; then echo "ok    $$(basename $$t)"; else echo "FAIL  $$(basename $$t)"; fail=1; fi; \
@@ -185,6 +185,24 @@ $(BUILD)/test_s3_ssh_crypto: targets/s3/tests/test_ssh_crypto.c $(S3_SSH_CRYPTO)
                              $(S3_CRYPTO_HEADERS) targets/s3/tls/crypto.h tests/test.h
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) $(SAN) $(OPENSSL_FLAGS) -DED25519_SIGN -o $@ $< $(S3_SSH_CRYPTO) -lcrypto
+
+# The SSH client against a scripted server on OpenSSL, one break at a time.
+S3_SSH := targets/s3/ssh/ssh.c targets/s3/ssh/packet.c targets/s3/tls/rsa.c $(S3_SSH_CRYPTO)
+$(BUILD)/test_s3_ssh: targets/s3/tests/test_ssh.c targets/s3/tests/ssh_server.c $(S3_SSH) \
+                      $(wildcard targets/s3/ssh/*.h) targets/s3/tests/ssh_server.h $(S3_CRYPTO_HEADERS) \
+                      targets/s3/tls/crypto.h tests/test.h
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) $(SAN) $(OPENSSL_FLAGS) -DED25519_SIGN -DSSH_TEST_KEY -o $@ $< \
+	    targets/s3/tests/ssh_server.c $(S3_SSH) -lcrypto -lpthread
+
+# The same client against OpenSSH's sshd, run unprivileged on 127.0.0.1
+# with its own config and keys in $(BUILD)/ssh_interop. Skips without sshd.
+$(BUILD)/ssh_try: targets/s3/tests/ssh_try.c $(S3_SSH) $(wildcard targets/s3/ssh/*.h)
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) $(SAN) $(OPENSSL_FLAGS) -DED25519_SIGN -DSSH_TEST_KEY -o $@ $< $(S3_SSH) -lcrypto
+
+test-s3-ssh-interop: $(BUILD)/ssh_try targets/s3/tests/ssh_interop.py
+	$(PYTHON) -BS targets/s3/tests/ssh_interop.py $(BUILD)/ssh_try $(BUILD)/ssh_interop
 
 $(BUILD)/test_s3_tls_vectors: targets/s3/tests/test_tls_vectors.c $(S3_CRYPTO) $(S3_CRYPTO_HEADERS) tests/test.h
 	@mkdir -p $(@D)
