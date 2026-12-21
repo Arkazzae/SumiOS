@@ -22,11 +22,16 @@ def main(path):
         problems.append("the World1 code region is not on split line boundaries in IRAM")
     if not start <= sym["w1_probe"] < end:
         problems.append("w1_probe is outside the World1 code region")
+    if not start <= sym["w1_message_at"] < end:
+        problems.append("the gates' message address word is outside World1's readable code")
     if data % 256 or not 0x3fca0000 <= data < data + W1_SIZE <= 0x3fcc0000:
         problems.append("w1_data is not a 256-byte aligned block in the RAM image's data")
     for name, value in sym.items():
-        if name.startswith("w0_gate_") and name != "w0_gate_stack" and start <= value < end:
-            problems.append(f"{name} is inside the World1 code region")
+        if name.startswith("w0_gate_") and name != "w0_gate_stack":
+            if start <= value < end:
+                problems.append(f"{name} is inside the World1 code region")
+            if value <= sym["w1_message_at"] or value - sym["w1_message_at"] >= 1 << 18:
+                problems.append(f"{name} cannot reach w1_message_at with l32r")
     for name in ("w0_save", "w0_launch_context", "w0_gate_stack", "w0_wcl"):
         if data <= sym[name] < data + W1_SIZE:
             problems.append(f"{name} is inside World1's data")

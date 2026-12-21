@@ -102,23 +102,23 @@ w1_vectors:
     rfwu
 
     .org 0x180
-    j w0_gate_level2
+    _j w0_gate_level2
     .org 0x1c0
-    j w0_gate_level3
+    _j w0_gate_level3
     .org 0x200
-    j w0_gate_level4
+    _j w0_gate_level4
     .org 0x240
-    j w0_gate_level5
+    _j w0_gate_level5
     .org 0x280
-    j w0_gate_debug
+    _j w0_gate_debug
     .org 0x2c0
-    j w0_gate_nmi
+    _j w0_gate_nmi
     .org 0x300
-    j w0_gate_kernel
+    _j w0_gate_kernel
     .org 0x340
-    j w0_gate_user
+    _j w0_gate_user
     .org 0x3c0
-    j w0_gate_double
+    _j w0_gate_double
 
     .org 0x400
 /* World1 test code. Entered by the WCL trigger with a1 = World1 stack top
@@ -167,14 +167,28 @@ w1_probe:
     syscall
     ill                         /* never resumed */
 
+/* The gates load the message address from here. World1 may read and run
+ * this region, so the load works while the data bus is still World1's;
+ * a literal in World0's pool would read back as 0. l32r only reaches
+ * backwards, which is why the gates follow this region. */
+    .align 4
+    .global w1_message_at
+w1_message_at:                  /* an odd value, so that the linker does */
+    .word w1_data + W1_MESSAGE - 1020 /* not merge it with an equal literal */
+
     .align 256
     .global w1_end
 w1_end:
 
 /* ------------------------------------------------------------------ */
-/* World0 gates. Each is a separate monitored entry address. */
-
-    .section .text.w0gate,"ax"
+/* World0 gates. Each is a separate monitored entry address, and its
+ * first instruction must be the _loop: World1 chooses LBEG, LEND and
+ * LCOUNT, and a jump into a gate with PS.EXCM clear could loop back to an
+ * address of World1's choice after the first instruction. The two bytes
+ * before each label keep the assembler from padding the loop with a nop
+ * at the label; build.sh checks the first instruction of every gate. The
+ * gates stay in the same section as World1's region so that they come
+ * after w1_message_at. */
 
 .macro gate kind
     _loop a1, 9f                /* LBEG and LEND now point into this gate. */
@@ -182,49 +196,64 @@ w1_end:
     wsr.misc1 a3
     movi a2, 0
     wsr.lcount a2
-    movi a3, w1_data + W1_MESSAGE /* World1 memory: the data bus is still there. */
-    s32i a2, a3, 0
+    l32r a3, w1_message_at      /* World1 memory: the data bus is still there. */
+    s32i a2, a3, 1020
     movi a2, 1
-    s32i a2, a3, 0
+    s32i a2, a3, 1020
     movi a2, 2
-    s32i a2, a3, 0
+    s32i a2, a3, 1020
     movi a2, 3
-    s32i a2, a3, 0
+    s32i a2, a3, 1020
     memw
     movi a2, \kind
     j gate_common
 9:
 .endm
 
+    .begin no-transform         /* no padding, no relaxation in the gates */
     .global w0_gate_user, w0_gate_kernel, w0_gate_double, w0_gate_nmi, w0_gate_debug
     .global w0_gate_level2, w0_gate_level3, w0_gate_level4, w0_gate_level5
     .align 4
+    .skip 2
 w0_gate_user:
     gate 1
     .align 4
+    .skip 2
 w0_gate_kernel:
     gate 2
     .align 4
+    .skip 2
 w0_gate_double:
     gate 3
     .align 4
+    .skip 2
 w0_gate_nmi:
     gate 4
     .align 4
+    .skip 2
 w0_gate_debug:
     gate 5
     .align 4
+    .skip 2
 w0_gate_level2:
     gate 6
     .align 4
+    .skip 2
 w0_gate_level3:
     gate 7
     .align 4
+    .skip 2
 w0_gate_level4:
     gate 8
     .align 4
+    .skip 2
 w0_gate_level5:
     gate 9
+    .end no-transform
+
+/* The rest of World0's gate code uses literals, which the assembler would
+ * put at the start of the section holding the World1 vectors. */
+    .section .text.w0gate,"ax"
 
     .align 4
 gate_common:
