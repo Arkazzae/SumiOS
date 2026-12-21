@@ -41,6 +41,13 @@ static bool tx_register(unsigned offset)
         return true;  /* ACK and response rates */
     if (offset >= 0x1000)
         return true;  /* PLCP and key table */
+    if (offset >= 0x800 && offset < 0x844)
+        return true;  /* cipher engine */
+    if (offset >= 0x040 && offset < 0x084 && offset != 0x080 &&
+        !(offset >= 0x064 && (offset - 0x064) % 8 == 0))
+        return true;  /* own addresses and their masks */
+    if (offset == 0xc50 || offset == 0xca4 || offset == 0xcac)
+        return true;  /* medium hold, queue state */
     for (unsigned q = 0; q < 10; q++)
         if (offset == 0xd04 - 8 * q || offset == 0xd08 - 8 * q)
             return true;
@@ -63,6 +70,8 @@ static void reg_write(void *context, unsigned offset, uint32_t value)
         hw.forbidden++;
     if (offset >= 0x064 && offset < 0x084 && (offset - 0x064) % 8 == 0 && (value & 1u << 16))
         hw.forbidden++;
+    if (offset == 0xc34 && value)
+        hw.forbidden++;  /* an interrupt nobody serves */
     if (offset == 0x088)
         hw.cur = value;
     if (offset == 0xd14 && (value & 2) && !hw.ready_never)

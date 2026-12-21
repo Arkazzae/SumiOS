@@ -1,7 +1,7 @@
 /* ESP32-S3 Wi-Fi MAC, receive only. Register offsets are from
  * WIFI_MAC_BASE (0x60033000). Facts, sources and evidence levels are
  * in ../radio/notes/wifi-mac.md, sections 3 and 11. */
-#include "mac.h"
+#include "mac_io.h"
 #include <stddef.h>
 
 enum {
@@ -71,31 +71,9 @@ static const field_t RX_SETUP[] = {
 static const field_t SNIFFER_ON = {POLICY + 12, 0x0000000fu, 0x000080e0u};
 static const field_t SNIFFER_OFF = {POLICY + 12, 0x000080e0u, 0x0000000fu};
 
-static uint32_t rd(wifi_mac_t *m, unsigned offset)
-{
-    if (m->config.io)
-        return m->config.io->read(m->config.context, offset);
-    return *(volatile uint32_t *)(uintptr_t)(WIFI_MAC_BASE + offset);
-}
-
-static void wr(wifi_mac_t *m, unsigned offset, uint32_t value)
-{
-    if (m->config.io)
-        m->config.io->write(m->config.context, offset, value);
-    else
-        *(volatile uint32_t *)(uintptr_t)(WIFI_MAC_BASE + offset) = value;
-}
-
 static void field(wifi_mac_t *m, const field_t *f)
 {
     wr(m, f->offset, (rd(m, f->offset) & ~f->clear) | f->set);
-}
-
-static uint32_t address(wifi_mac_t *m, const void *p)
-{
-    if (m->config.address)
-        return m->config.address(m->config.context, p);
-    return (uint32_t)(uintptr_t)p;
 }
 
 /* Wait for (register & mask) == want. False after WIFI_MAC_SPIN polls. */
