@@ -291,8 +291,8 @@ class Bridge:
     def tick(self, ms):
         return self.call("T", struct.pack("<I", ms))
 
-    def receive(self, frame, rssi=-40, channel=CHANNEL):
-        return self.call("R", bytes([rssi & 0xFF, channel]) + frame)
+    def receive(self, frame, rssi=-40, channel=CHANNEL, decrypted=False):
+        return self.call("R", bytes([rssi & 0xFF, channel, decrypted]) + frame)
 
     def connect(self, ssid, passphrase):
         return self.call("C", bytes([len(ssid)]) + ssid + passphrase.encode())
@@ -302,7 +302,13 @@ class Bridge:
 
 
 def frames(out):
+    """Frames sent as given."""
     return [d for k, d in out if k == "F"]
+
+
+def hardware_frames(out):
+    """Frames the station asked the hardware to encrypt."""
+    return [d for k, d in out if k == "X"]
 
 
 def events(out):
@@ -471,8 +477,11 @@ class Handshake(unittest.TestCase):
         bad = bytearray(self.ap.data_frame(b"\x08\x00" + ip, self.ap.tk))
         bad[40] ^= 1
         self.assertEqual(self.bridge.receive(bytes(bad)), [])
-        # Plaintext data after the keys are in place is dropped.
+        # Plaintext data after the keys are in place is dropped, even when
+        # marked as decrypted: no key is in the hardware.
         self.assertEqual(self.bridge.receive(self.ap.data_frame(b"\x08\x00" + ip)), [])
+        self.assertEqual(self.bridge.receive(self.ap.data_frame(b"\x08\x00" + ip),
+                                             decrypted=True), [])
         # Broadcast with the GTK. Its PN must exceed the RSC of 5 from message 3.
         arp = bytes(28)
         self.ap.group_pn = 5
@@ -605,18 +614,35 @@ class Handshake(unittest.TestCase):
         self.ap.associate()
         out = self.ap.handshake()
         self.assertEqual(events(out), [(CONNECTED, 0)])
-        # The driver now decrypts: frames reach the station in the clear.
+        # The driver now decrypts: frames reach the station in the clear,
+        # marked as decrypted.
         payload = bytes(range(40))
-        out = self.bridge.receive(self.ap.data_frame(b"\x08\x00" + payload))
+        out = self.bridge.receive(self.ap.data_frame(b"\x08\x00" + payload), decrypted=True)
         self.assertEqual(out, [("P", ether(STA, PEER, 0x0800, payload))])
-        out = self.bridge.receive(self.ap.data_frame(b"\x08\x06" + payload, da=b"\xff" * 6))
+        out = self.bridge.receive(self.ap.data_frame(b"\x08\x06" + payload, da=b"\xff" * 6),
+                                  decrypted=True)
         self.assertEqual(len(out), 1)
+        # Plaintext injected with the AP's address is not marked: dropped,
+        # unicast and group alike.
+        self.assertEqual(self.bridge.receive(self.ap.data_frame(b"\x08\x00" + payload)), [])
+        self.assertEqual(self.bridge.receive(self.ap.data_frame(b"\x08\x06" + payload,
+                                                                da=b"\xff" * 6)), [])
         # Encrypted frames are the driver's job; the station drops them.
         self.assertEqual(self.bridge.receive(self.ap.data_frame(b"\x08\x00" + payload,
                                                                 self.ap.tk)), [])
+        # Data goes to the hardware in the clear, with encrypt on.
         out = self.bridge.call("E", ether(PEER, STA, 0x0800, payload))
-        self.assertEqual(frames(out)[0][:2], b"\x08\x01")
-        self.assertEqual(frames(out)[0][24:], SNAP + b"\x08\x00" + payload)
+        self.assertEqual(frames(out), [])
+        self.assertEqual(hardware_frames(out)[0][:2], b"\x08\x01")
+        self.assertEqual(hardware_frames(out)[0][24:], SNAP + b"\x08\x00" + payload)
+        # The AP lost message 4 and repeats message 3 in the clear: message 4
+        # goes out with encrypt off, so the AP can read it.
+        out = self.ap.message3()
+        self.assertEqual(hardware_frames(out), [])
+        m4 = self.ap.sent_eapol(out)
+        self.assertEqual(len(m4), 1)
+        self.assertEqual(m4[0]["replay"], self.ap.replay)
+        self.assertEqual([k for k, _ in out], ["F"])
         # Group rekey removes the old key by its own ID, then installs the new one.
         self.ap.replay += 1
         gtk = bytes(range(0x60, 0x70))
@@ -626,7 +652,8 @@ class Handshake(unittest.TestCase):
         out = self.bridge.receive(self.ap.eapol(group1))
         keys = [d for k, d in out if k == "K"]
         self.assertEqual(keys, [bytes([0, 1]), bytes([0, 3]) + gtk])
-        self.assertEqual(frames(out)[0][1], 0x01)
+        self.assertEqual(frames(out), [])
+        self.assertEqual(hardware_frames(out)[0][1], 0x01)
         out = self.bridge.call("D")
         keys = [d for k, d in out if k == "K"]
         self.assertEqual(keys, [bytes([1, 0]), bytes([0, 3])])
@@ -743,6 +770,9 @@ class Networks(unittest.TestCase):
         out = self.bridge.receive(bytes([0x08, 0x02, 0, 0]) + STA + AP + PEER + b"\0\0" + SNAP +
                                   b"\x08\x00" + bytes(20))
         self.assertEqual(out, [("P", ether(STA, PEER, 0x0800, bytes(20)))])
+        out = self.bridge.receive(bytes([0x08, 0x02, 0, 0]) + b"\xff" * 6 + AP + PEER + b"\0\0" +
+                                  SNAP + b"\x08\x06" + bytes(28))
+        self.assertEqual(out, [("P", ether(b"\xff" * 6, PEER, 0x0806, bytes(28)))])
         # A network with privacy but no RSN element is WEP or WPA1.
         self.bridge.call("D")
         self.bridge.connect(SSID, "")

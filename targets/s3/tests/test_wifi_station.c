@@ -12,9 +12,11 @@ static bool offload, random_fails;
 static uint8_t last[WIFI_FRAME_MAX];
 static unsigned last_size;
 
-static bool send_frame(void *c, const uint8_t *f, unsigned n)
+static bool send_frame(void *c, const uint8_t *f, unsigned n, bool encrypt)
 {
     (void)c;
+    /* Only a station with a hardware key asks for encryption. */
+    CHECK(!encrypt || offload);
     CHECK(n <= WIFI_FRAME_MAX);
     memcpy(last, f, n);
     last_size = n;
@@ -114,14 +116,14 @@ static void join(wifi_station_t *s, bool rsn)
     uint8_t f[256];
     for (unsigned i = 0; i < 40 && s->state == WIFI_SCANNING; ++i) {
         if (channel == 6)
-            wifi_receive(s, f, beacon(f, rsn), -50, 6);
+            wifi_receive(s, f, beacon(f, rsn), -50, 6, false);
         clock_ms += 121;
         wifi_tick(s);
     }
     CHECK_EQ(s->state, WIFI_AUTHENTICATING);
-    wifi_receive(s, f, mgmt(f, WIFI_AUTH, "\0\0\2\0\0\0", 6), -50, 6);
+    wifi_receive(s, f, mgmt(f, WIFI_AUTH, "\0\0\2\0\0\0", 6), -50, 6, false);
     CHECK_EQ(s->state, WIFI_ASSOCIATING);
-    wifi_receive(s, f, mgmt(f, WIFI_ASSOC_RESPONSE, "\x11\0\0\0\1\xc0", 6), -50, 6);
+    wifi_receive(s, f, mgmt(f, WIFI_ASSOC_RESPONSE, "\x11\0\0\0\1\xc0", 6), -50, 6, false);
 }
 
 static uint32_t seed = 99;
@@ -160,7 +162,7 @@ static void noise(wifi_station_t *s, unsigned rounds)
         }
         uint8_t *copy = malloc(n ? n : 1);
         memcpy(copy, f, n);
-        wifi_receive(s, copy, n, -60, 6);
+        wifi_receive(s, copy, n, -60, 6, next() & 1);
         free(copy);
         if (r % 16 == 0) {
             clock_ms += next() % 50;
@@ -324,9 +326,9 @@ static void crowded(wifi_station_t *s)
                 unsigned n = beacon(f, false);
                 f[15] = f[21] = j;
                 f[38] = 'a' + j;
-                wifi_receive(s, f, n, -20, 6);
+                wifi_receive(s, f, n, -20, 6, false);
             }
-            wifi_receive(s, f, beacon(f, false), -90, 6);
+            wifi_receive(s, f, beacon(f, false), -90, 6, false);
         }
         clock_ms += 121;
         wifi_tick(s);
@@ -388,7 +390,7 @@ int main(void)
     join(&s, false);
     CHECK_EQ(s.state, WIFI_CONNECTED);
     clock_ms += 9000;
-    wifi_receive(&s, f, beacon(f, false), -50, 6);
+    wifi_receive(&s, f, beacon(f, false), -50, 6, false);
     clock_ms += 9000;
     wifi_tick(&s);
     CHECK_EQ(s.state, WIFI_CONNECTED);
@@ -405,7 +407,7 @@ int main(void)
     wifi_connect(&s, (const uint8_t *)"Sumi", 4, NULL);
     for (unsigned i = 0; i < 40 && s.state == WIFI_SCANNING; ++i) {
         if (channel == 6)
-            wifi_receive(&s, f, beacon(f, false), -50, 6);
+            wifi_receive(&s, f, beacon(f, false), -50, 6, false);
         clock_ms += 121;
         wifi_tick(&s);
     }

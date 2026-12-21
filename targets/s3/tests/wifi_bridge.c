@@ -20,10 +20,11 @@ static void put(int type, const void *data, unsigned size)
         fwrite(data, 1, size, stdout);
 }
 
-static bool send(void *context, const uint8_t *frame, unsigned size)
+/* 'F' for frames sent as given, 'X' for frames the hardware encrypts. */
+static bool send(void *context, const uint8_t *frame, unsigned size, bool encrypt)
 {
     (void)context;
-    put('F', frame, size);
+    put(encrypt ? 'X' : 'F', frame, size);
     return true;
 }
 
@@ -134,7 +135,10 @@ int main(void)
             wifi_disconnect(&station);
             break;
         case 'R':
-            wifi_receive(&station, in + 2, size - 2, (int8_t)in[0], in[1]);
+            /* RSSI, channel, 1 if the simulated hardware decrypted it. */
+            if (size < 3)
+                return 1;
+            wifi_receive(&station, in + 3, size - 3, (int8_t)in[0], in[1], in[2] & 1);
             break;
         case 'T':
             clock_ms += in[0] | in[1] << 8 | in[2] << 16 | (uint32_t)in[3] << 24;

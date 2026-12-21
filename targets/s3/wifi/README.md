@@ -82,18 +82,35 @@ from its beacon. Otherwise the station leaves with reason 17.
 [driver.h](driver.h) defines `wifi_driver_t`. A driver provides:
 
 * `send`: queue one MPDU without FCS. The driver adds the FCS and handles
-  acknowledgements and retries;
+  acknowledgements and retries. The `encrypt` flag asks the hardware to
+  encrypt the frame with the pairwise key installed at that moment.
+  Without it the frame goes out as given, even while a hardware key is
+  installed. A repeated message 4 uses this;
 * `set_channel`: tune to channels 1 to 13;
 * `set_filter`: our MAC address, and a BSSID or none during scans;
 * `install_key`: pairwise and group CCMP keys with the receive counter.
   Return true to take over encryption. The station then exchanges
-  plaintext frames with the driver;
+  plaintext frames with the driver and keeps no receive counters for
+  that key;
 * `milliseconds`: a monotonic time source;
 * `random`: random octets for the SNonce.
 
 The driver hands every received frame to `wifi_receive()` with the
-RSSI and channel. Everything runs on one task. Group frames that the
-AP relays back from our own address are dropped.
+RSSI, the channel and a `decrypted` flag. Everything runs on one task.
+Group frames that the AP relays back from our own address are dropped.
+
+The driver sets `decrypted` only for a frame that arrived protected and
+that it decrypted with an installed key. Before that it checks the MIC,
+that the key matches the address (pairwise for unicast, group with the
+frame's key ID for group addresses) and that the packet number is
+greater than the last one accepted for that key and TID. The hardware
+or the driver must do the replay check; the station cannot. Frames
+that fail a check are dropped.
+
+On a protected network the station drops data frames that arrive
+without the Protected bit and without `decrypted`. Anyone can send
+such a frame with the AP's address. EAPOL frames are the exception:
+their MIC protects them.
 
 ## Memory
 

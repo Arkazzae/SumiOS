@@ -48,9 +48,15 @@ static uint16_t next_sequence(wifi_station_t *s)
     return s->sequence++ & 0xfff;
 }
 
+/* Management frames and plaintext EAPOL go out as given. */
+static bool transmit_frame(wifi_station_t *s, unsigned size, bool encrypt)
+{
+    return size && s->driver->send(s->driver->context, s->frame, size, encrypt);
+}
+
 static bool transmit(wifi_station_t *s, unsigned size)
 {
-    return size && s->driver->send(s->driver->context, s->frame, size);
+    return transmit_frame(s, size, false);
 }
 
 static void tune(wifi_station_t *s, unsigned channel)
@@ -406,7 +412,7 @@ static bool send_data(wifi_station_t *s, const uint8_t *ether, unsigned size, bo
                                  s->target.bss.bssid, ether, size, next_sequence(s));
     if (n && !clear && s->pairwise.valid && !s->hw_pairwise)
         n = wifi_ccmp_seal(&s->pairwise, s->frame, n, sizeof s->frame);
-    return transmit(s, n);
+    return transmit_frame(s, n, !clear && s->hw_pairwise);
 }
 
 static void eapol(wifi_station_t *s, const uint8_t *in, unsigned size)
@@ -458,7 +464,7 @@ static void eapol(wifi_station_t *s, const uint8_t *in, unsigned size)
     }
 }
 
-static void data(wifi_station_t *s, const uint8_t *frame, unsigned size)
+static void data(wifi_station_t *s, const uint8_t *frame, unsigned size, bool decrypted)
 {
     if (size > sizeof s->frame)
         return;
@@ -483,7 +489,10 @@ static void data(wifi_station_t *s, const uint8_t *frame, unsigned size)
         /* EAPOL travels in the clear until the PTK is installed and
          * when the AP repeats message 3; its MIC protects it. */
     } else if (!(s->state == WIFI_CONNECTED &&
-                 (!secure(s) || (group ? s->hw_group : s->hw_pairwise)))) {
+                 (!secure(s) || (decrypted && (group ? s->hw_group : s->hw_pairwise))))) {
+        /* Plaintext data is accepted only on an open network, or when the
+         * driver says the hardware decrypted it with the key in use.
+         * Anyone can inject a frame with the AP's address. */
         return;
     }
     if (h.size < 8 || memcmp(h.body, "\xaa\xaa\x03\x00\x00\x00", 6))
@@ -504,7 +513,8 @@ static void data(wifi_station_t *s, const uint8_t *frame, unsigned size)
         s->upper.deliver(s->upper.context, s->ether, n);
 }
 
-void wifi_receive(wifi_station_t *s, const uint8_t *frame, unsigned size, int rssi, unsigned channel)
+void wifi_receive(wifi_station_t *s, const uint8_t *frame, unsigned size, int rssi, unsigned channel,
+                  bool decrypted)
 {
     wifi_header_t h;
     if (s->state == WIFI_IDLE || s->state == WIFI_DERIVING || s->state == WIFI_WAITING ||
@@ -579,7 +589,7 @@ void wifi_receive(wifi_station_t *s, const uint8_t *frame, unsigned size, int rs
     case WIFI_QOS_DATA:
         if ((s->state == WIFI_HANDSHAKE || s->state == WIFI_CONNECTED) && ours &&
             (h.flags & (WIFI_TO_DS | WIFI_FROM_DS)) == WIFI_FROM_DS)
-            data(s, frame, size);
+            data(s, frame, size, decrypted);
         break;
     default:
         break;
