@@ -54,7 +54,7 @@ TESTS   += $(BUILD)/test_s3_card $(BUILD)/test_s3_update $(BUILD)/test_s3_offici
 TESTS   += $(BUILD)/test_s3_map $(BUILD)/test_s3_apps
 TESTS   += $(BUILD)/test_s3_tls_interop $(BUILD)/test_s3_tls_cert $(BUILD)/test_s3_tls
 TESTS   += $(BUILD)/test_s3_tls_server
-TESTS   += $(BUILD)/test_s3_wifi_crypto
+TESTS   += $(BUILD)/test_s3_wifi_crypto $(BUILD)/test_s3_wifi_sae
 TESTS   += $(BUILD)/test_s3_wifi_frames
 TESTS   += $(BUILD)/test_s3_wifi_station $(BUILD)/test_s3_wifi_mac $(BUILD)/test_s3_wifi_tx
 TESTS   += $(BUILD)/test_s3_phy
@@ -551,9 +551,16 @@ $(BUILD)/test_s3_vault: targets/s3/tests/test_vault.c targets/s3/tests/vault_eng
 # Native Wi-Fi station: host-only, no radio or driver code. The manager
 # above it needs the network stack and the store.
 S3_WIFI := $(filter-out targets/s3/wifi/manager.c,$(wildcard targets/s3/wifi/*.c))
-S3_WIFI_HEADERS := $(wildcard targets/s3/wifi/*.h)
+S3_WIFI_HEADERS := $(wildcard targets/s3/wifi/*.h) $(S3_CRYPTO_HEADERS) targets/s3/boot/loader/sha256.h
+# What SAE needs besides.
+S3_WIFI_SAE := $(addprefix targets/s3/crypto/,bn.c bn_soft.c ec.c ec_map.c) targets/s3/boot/loader/sha256.c
 $(BUILD)/test_s3_wifi_crypto: targets/s3/tests/test_wifi_crypto.c targets/s3/wifi/crypto.c \
                               targets/s3/wifi/ccmp.c targets/s3/wifi/frame.c $(S3_WIFI_HEADERS) tests/test.h
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) $(SAN) -o $@ $(filter %.c,$^)
+
+$(BUILD)/test_s3_wifi_sae: targets/s3/tests/test_wifi_sae.c $(S3_WIFI_SAE) \
+                           $(addprefix targets/s3/wifi/,sae.c wpa3.c crypto.c frame.c) $(S3_WIFI_HEADERS) tests/test.h
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) $(SAN) -o $@ $(filter %.c,$^)
 
@@ -575,7 +582,7 @@ $(BUILD)/test_s3_wifi_tx: targets/s3/tests/test_wifi_tx.c targets/s3/wifi/mac.c 
 	@mkdir -p $(@D)
 	$(CC) $(S3_WIFI_TX) -o $@ $(filter %.c,$^)
 
-$(BUILD)/wifi_tx_bridge: targets/s3/tests/wifi_tx_bridge.c $(S3_WIFI) targets/s3/tests/wifi_tx_model.h \
+$(BUILD)/wifi_tx_bridge: targets/s3/tests/wifi_tx_bridge.c $(S3_WIFI) $(S3_WIFI_SAE) targets/s3/tests/wifi_tx_model.h \
                          $(S3_WIFI_HEADERS)
 	@mkdir -p $(@D)
 	$(CC) $(S3_WIFI_TX) -o $@ $(filter %.c,$^)
@@ -586,11 +593,11 @@ $(BUILD)/test_s3_phy: targets/s3/tests/test_phy.c $(S3_PHY) $(wildcard targets/s
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) $(SAN) -o $@ $(filter %.c,$^)
 
-$(BUILD)/test_s3_wifi_station: targets/s3/tests/test_wifi_station.c $(S3_WIFI) $(S3_WIFI_HEADERS) tests/test.h
+$(BUILD)/test_s3_wifi_station: targets/s3/tests/test_wifi_station.c $(S3_WIFI) $(S3_WIFI_SAE) $(S3_WIFI_HEADERS) tests/test.h
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) $(SAN) -o $@ $(filter %.c,$^)
 
-$(BUILD)/wifi_bridge: targets/s3/tests/wifi_bridge.c $(S3_WIFI) $(S3_WIFI_HEADERS)
+$(BUILD)/wifi_bridge: targets/s3/tests/wifi_bridge.c $(S3_WIFI) $(S3_WIFI_SAE) $(S3_WIFI_HEADERS)
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) $(SAN) -o $@ $(filter %.c,$^)
 
