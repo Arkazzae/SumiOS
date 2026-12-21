@@ -333,11 +333,15 @@ unsigned wifi_from_ether(uint8_t *out, unsigned room, const uint8_t bssid[6], co
     if (size < 14 || size > WIFI_ETHER_MAX || (ether[12] << 8 | ether[13]) < 0x600 ||
         room < WIFI_HEADER + 8 + size - 14)
         return 0;
-    unsigned at = header(out, WIFI_DATA, bssid, ether + 6, ether, sequence);
+    /* `ether` may lie inside `out`: move the payload first, then write
+     * the headers from a copy. */
+    uint8_t head[14];
+    memcpy(head, ether, sizeof head);
+    memmove(out + WIFI_HEADER + 8, ether + 14, size - 14);
+    unsigned at = header(out, WIFI_DATA, bssid, head + 6, head, sequence);
     out[1] = WIFI_TO_DS;
     memcpy(out + at, rfc1042, 6);
-    memcpy(out + at + 6, ether + 12, 2);
-    memcpy(out + at + 8, ether + 14, size - 14);
+    memcpy(out + at + 6, head + 12, 2);
     return at + 8 + size - 14;
 }
 

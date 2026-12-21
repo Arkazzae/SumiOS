@@ -124,8 +124,9 @@ unsigned wifi_build_deauth(uint8_t *out, unsigned room, const uint8_t mac[6], co
                            unsigned reason, uint16_t sequence);
 
 /* Data frames between station and access point. wifi_from_ether makes a
- * to-DS frame with LLC/SNAP. wifi_to_ether takes a parsed from-DS data
- * frame whose body is plaintext and writes Ethernet II. */
+ * to-DS frame with LLC/SNAP; `ether` may lie inside `out`. wifi_to_ether
+ * takes a parsed from-DS data frame whose body is plaintext and writes
+ * Ethernet II. */
 unsigned wifi_from_ether(uint8_t *out, unsigned room, const uint8_t bssid[6],
                          const uint8_t *ether, unsigned size, uint16_t sequence);
 unsigned wifi_to_ether(const wifi_header_t *h, const uint8_t *body, unsigned size, uint8_t *out,

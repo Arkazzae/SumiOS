@@ -7,7 +7,13 @@
 #include "eapol.h"
 #include "frame.h"
 
-enum { WIFI_SCAN_MAX = 16, WIFI_CHANNELS = 13 };
+/* Access points a scan keeps. 188 bytes each. A build whose only scans are
+ * for one named network, as from manager.c, needs a few. The same value
+ * in every file. */
+#ifndef WIFI_SCAN_MAX
+#define WIFI_SCAN_MAX 16
+#endif
+enum { WIFI_CHANNELS = 13 };
 
 typedef enum {
     WIFI_IDLE,
@@ -93,3 +99,11 @@ void wifi_disconnect(wifi_station_t *s);
 void wifi_tick(wifi_station_t *s);
 /* Sends an Ethernet II frame from the IP stack. False if not connected. */
 bool wifi_send(wifi_station_t *s, const uint8_t *ether, unsigned size);
+/* Room for an Ethernet II frame inside the station, so that a caller needs
+ * no buffer of its own: fill it and pass it to wifi_send, which builds the
+ * 802.11 frame around the payload in place. wifi_receive, wifi_tick and
+ * every other call into the station overwrite it. */
+static inline uint8_t *wifi_buffer(wifi_station_t *s)
+{
+    return s->frame + WIFI_HEADER + 8 - 14;
+}
