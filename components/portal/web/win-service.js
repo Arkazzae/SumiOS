@@ -1,8 +1,8 @@
 // The front ends run inside the paired Portal. One dispatch per user action,
-// with local filtering and selection even when another service is busy.
-import { h, icon } from './dom.js'
-import { t, fold } from './i18n.js'
-import { el, label, button, options, call, rows, accountForm, tool, tools } from './service.js'
+// even when another service is busy.
+import { h } from './dom.js'
+import { t } from './i18n.js'
+import { el, button, options, call, rows, accountForm, tool } from './service.js'
 import { showPlayer } from './win-nami.js'
 import { showHost } from './win-host.js'
 
@@ -102,18 +102,14 @@ export function makeService(id, body, ctx, first) {
   }
   async function home() {
     clear()
-    if (id !== 'mail') {
-      hosts = rows(await send(id === 'nami' ? 'servers' : 'hosts'))
-      if (!hosts.length) return settings()
-      if (index >= hosts.length) index = 0
-      head.append(options(hosts.map(r => r[0]), index, choose, t('netProfile')))
-    }
+    hosts = rows(await send(id === 'nami' ? 'servers' : 'hosts'))
+    if (!hosts.length) return settings()
+    if (index >= hosts.length) index = 0
+    head.append(options(hosts.map(r => r[0]), index, choose, t('netProfile')))
     const version = view
-    const ui = { id, panel, head, root, index, hosts, send, say, run, home, ctx,
-      current: () => live && version === view, onLeave: fn => { leave = fn },
-      changed: value => { edited = value }, check }
+    const ui = { id, panel, index, hosts, send, run, ctx,
+      current: () => live && version === view, onLeave: fn => { leave = fn } }
     if (id === 'nami') await showPlayer(ui)
-    else if (id === 'mail') await inbox(ui)
     else await showHost(ui)
   }
   function open(arg) {
@@ -124,112 +120,4 @@ export function makeService(id, body, ctx, first) {
     open, dirty, commands: { prefsReload: () => open() },
     dispose() { live = false; leave(); panel.replaceChildren() },
   }
-}
-
-const initials = name => label([...name][0]?.toUpperCase() || '·', 'svc-avatar hue-' + (name.charCodeAt(0) % 5))
-
-async function inbox(ui) {
-  const { panel, head, root, send, run, check, changed } = ui
-  const items = rows(await send('list', ''))
-  const list = el('svc-list')
-  const article = h('article', { class: 'svc-article' })
-  const search = h('input', { type: 'search', placeholder: t('netSearch'), 'aria-label': t('netSearch'), onInput: draw })
-  const actions = el('svc-tabs')
-  head.append(h('label', { class: 'svc-search' }, icon(tools.search), search))
-  panel.append(actions, el('svc-columns', list, article))
-  let filter = '', selected = null
-  const tab = (name, value) => {
-    const b = button(name, () => {
-      filter = value
-      draw()
-    })
-    b.dataset.filter = value
-    actions.append(b)
-  }
-  actions.append(button(t('netCompose'), () => compose(), 'primary'))
-  tab(t('netInbox'), '')
-  tab(t('netStars'), '*')
-  tab(t('netUnread'), 'u')
-  const back = () => {
-    if (!check()) return
-    changed(false)
-    root.classList.remove('detail')
-    selected = null
-    article.replaceChildren()
-    draw()
-  }
-  const detail = (row, ...kids) => {
-    selected = row
-    root.classList.add('detail')
-    article.replaceChildren(...kids)
-    article.scrollTop = 0
-    draw()
-  }
-  function compose(row) {
-    if (!check()) return
-    const to = h('input', { type: 'email', name: 'to', required: true, maxlength: 150, value: row?.[4] || '' })
-    const subject = h('input', { name: 'subject', maxlength: 140, required: true,
-      value: row ? 'Re: ' + row[1].replace(/^re:\s*/i, '') : '' })
-    const text = h('textarea', { name: 'text', required: true, maxlength: 3500, 'aria-label': t('netMessage') })
-    const form = h('form', { class: 'svc-compose', onInput: () => changed(true), onSubmit(e) {
-      e.preventDefault()
-      if (!window.confirm(t('netSendAsk', { to: to.value }))) return
-      const data = [to.value, subject.value, row?.[5] || ''].join('\t') + '\n' + text.value
-      run(async () => {
-        if (new TextEncoder().encode(data).length > 5900 || subject.value.includes('\t')) return t('netLimit')
-        try { await send('send', data) } catch (e) {
-          if (e.body?.code === -4) throw e
-          return t('netUncertain')
-        }
-        changed(false)
-        back()
-        return t('netSent')
-      })
-    } }, h('h2', { text: t(row ? 'netReply' : 'netCompose') }),
-    h('label', {}, t('netTo'), to), h('label', {}, t('netSubject'), subject), text,
-    el('svc-actions', button(t('cancel'), back), h('button', { type: 'submit', class: 'primary', text: t('netSend') })))
-    changed(false)
-    detail(null, form)
-    ;(row ? text : to).focus()
-  }
-  const star = r => {
-    const on = r[3].includes('*')
-    const b = button(on ? '★' : '☆', () => run(async () => {
-      await send('star', r[5] + '\t' + Number(!on))
-      r[3] = on ? r[3].replace('*', '') : r[3] + '*'
-      draw()
-      if (b.isConnected) b.replaceWith(star(r))
-    }), 'svc-star' + (on ? ' on' : ''))
-    b.setAttribute('aria-label', t(on ? 'netUnstar' : 'netStar'))
-    return b
-  }
-  async function read(r) {
-    if (!check()) return
-    const reply = await send('read', r[5])
-    const tools = el('svc-articlebar', tool('back', t('netBack'), back))
-    const title = h('h2', { text: r[1] })
-    const text = h('div', { class: 'svc-copy', text: reply || t('netNoText') })
-    r[3] = r[3].replace('u', '')
-    tools.append(star(r), button(t('netReply'), () => compose(r)))
-    const meta = [r[0], r[4], r[2]]
-    changed(false)
-    detail(r, tools, title, el('svc-byline', initials(r[0]), label(meta.filter(Boolean).join(' · '))), text)
-  }
-
-  function draw() {
-    for (const b of actions.querySelectorAll('[data-filter]')) b.setAttribute('aria-pressed', String(b.dataset.filter === filter))
-    const query = fold(search.value)
-    const matching = items.filter(r => (!filter || r[3].includes(filter)) &&
-      fold(r.join(' ')).includes(query))
-    list.replaceChildren()
-    for (const r of matching) {
-      const content = [initials(r[0]), el('svc-main', h('strong', { text: r[0] }), label(r[1])), label(r[2], 'svc-date')]
-      const item = el('svc-row', button(content, () => run(() => read(r)), 'svc-entry'), star(r))
-      item.classList.toggle('selected', selected === r)
-      item.classList.toggle('unread', r[3].includes('u'))
-      list.append(item)
-    }
-    if (!matching.length) list.append(el('svc-empty', t('netEmpty')))
-  }
-  draw()
 }

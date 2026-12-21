@@ -12,7 +12,7 @@ export const CORE_ONLY = new Set(['settings', 'save', 'poll', 'cancel'])
 // Ids of the Portal's own windows and service clients, and the words /api/service takes in the
 // place of an id. An app's window never has one of them.
 const RESERVED = new Set(['screen', 'files', 'notes', 'paint', 'store', 'settings', 'terminal', 'launcher',
-  'mail', 'nami', 'docker', 'ftp', 'poll', 'cancel'])
+  'nami', 'docker', 'ftp', 'poll', 'cancel'])
 export const extensionIdOk = id => typeof id === 'string' && /^[a-z0-9-]{1,15}$/.test(id) && !RESERVED.has(id)
 const OPS = { ready: ['sumi', 'call', 'op'], account: ['sumi', 'call', 'op'], unsaved: ['sumi', 'call', 'op', 'value'],
   service: ['sumi', 'call', 'op', 'action', 'arg'] }

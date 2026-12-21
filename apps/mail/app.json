@@ -6,5 +6,15 @@
   },
   "version": "1.0.0",
   "summary": "Read mail, write replies and send messages",
-  "icon": "icon.svg"
+  "icon": "icon.svg",
+  "portal": {
+    "service": ["list", "read", "star", "send"],
+    "account": "user password host smtp? send! from?",
+    "help": {
+      "en": "IMAP over TLS on port 993. Sending requires SMTP over TLS on port 465. For Gmail, use an app password.",
+      "pl": "IMAP przez TLS na porcie 993. Wysyłanie wymaga SMTP przez TLS na porcie 465. W Gmailu użyj hasła do aplikacji."
+    },
+    "examples": {"host": "imap.gmail.com", "smtp": "smtp.gmail.com", "user": "user@example.com"},
+    "window": [896, 556]
+  }
 }

@@ -49,7 +49,9 @@ async function test(browser, language, mobile) {
   const errors = [], sent = [], ticket = '00aabbcc11223344'
   let reply = '', locked = false, missing = false
   page.on('pageerror', e => { errors.push(String(e)); console.error(e.message) })
-  page.on('dialog', d => d.accept())
+  // The Portal's own questions. A window from an app asks inside its frame.
+  let asked = 0, agree = true
+  page.on('dialog', d => { asked++; return agree ? d.accept() : d.dismiss() })
   page.setDefaultTimeout(7500)
   await page.route('**/api/service', async route => {
     const body = route.request().postData()
@@ -146,10 +148,10 @@ async function test(browser, language, mobile) {
     await gh.locator('.svc:not([aria-busy]) .svc-entry').first().waitFor()
     assert(sent.includes('github\nsave\n[profile]\nname=Projekt\nrepo=Arkazzae/SumiOS\ntoken=\nactions=0\n'))
     // A window that leaves its page loses it: the Portal says so, and the device sees no cookie.
-    const asked = [], away = []
+    const seen = [], away = []
     const watch = async request => {
       if (!request.url().startsWith(base)) away.push(request.url())
-      else if (request.url().includes('/api/files')) asked.push(await request.allHeaders())
+      else if (request.url().includes('/api/files')) seen.push(await request.allHeaders())
     }
     page.on('request', watch)
     for (const address of ['https://example.com/', '/api/files?path=%2F']) {
@@ -161,27 +163,69 @@ async function test(browser, language, mobile) {
     }
     page.off('request', watch)
     assert.deepEqual(away, [])
-    assert.equal(asked.length, 1)
-    assert(!/sumi=/.test(asked[0].cookie || ''), JSON.stringify(asked))
+    assert.equal(seen.length, 1)
+    assert(!/sumi=/.test(seen[0].cookie || ''), JSON.stringify(seen))
     await leave()
+  }
+
+  // Reading, a star, a reply with the window's own question, and a draft nobody loses by accident.
+  async function mailbox() {
+    const question = inside('.sumi-confirm'), draft = inside('.compose textarea')
+    const mails = () => sent.filter(x => x.startsWith('mail\nsend')).length
+    await enter('mail')
+    await inside('.svc:not([aria-busy]) .svc-entry').first().waitFor()
+    assert.equal(await inside('.svc-entry').count(), 5)
+    await picture('mail')
+    await inside('.svc-tabs button').nth(3).click()
+    assert.equal(await inside('.svc-entry').count(), 2)
+    await inside('.svc-tabs button').nth(1).click()
+    await inside('.svc-row button.star').first().click()
+    await inside('.svc-row button.star.on').nth(1).waitFor()
+    assert(sent.includes('mail\nstar\n1:5\t1'))
+    await idle()
+    await inside('.svc-entry').first().click()
+    await inside('.svc-copy').waitFor()
+    await inside('.svc-articlebar button').last().click()
+    assert.equal(await inside('.compose [name=to]').inputValue(), 'ola@example.test')
+    // An empty message goes nowhere.
+    await inside('.compose button.primary').click()
+    assert.equal(await question.count(), 0)
+    await draft.fill('Test')
+    // Back asks, and Esc keeps the draft.
+    await inside('.svc-articlebar .svc-tool').click()
+    await question.waitFor()
+    await draft.page().keyboard.press('Escape')
+    await question.waitFor({ state: 'detached' })
+    assert.equal(await draft.inputValue(), 'Test')
+    // So does the Portal, before it closes the window or opens the account.
+    assert.equal(asked, 0)
+    agree = false
+    await leave()
+    await inside('.svc-top > .svc-tool').last().click()
+    await page.waitForTimeout(100)
+    assert.equal(asked, 2)
+    agree = true
+    assert.equal(await draft.inputValue(), 'Test')
+    await inside('.compose button.primary').click()
+    await question.waitFor()
+    assert.match(await question.innerText(), language === 'pl' ? /Wysłać wiadomość do ola@example.test\?/ : /Send this message to ola@example.test\?/)
+    await picture('mail-ask')
+    await question.locator('button').first().click()
+    assert.equal(mails(), 0)
+    await inside('.compose button.primary').click()
+    await question.locator('button.primary').click()
+    await inside('.svc:not([aria-busy]):not(.detail)').waitFor()
+    assert.equal(mails(), 1)
+    assert(sent.includes('mail\nsend\nola@example.test\tRe: Okładki w Nami\t1:5\nTest'))
+    await leave()
+    assert.equal(asked, 2)
   }
 
   try {
     await page.goto(base)
     await get('.digit').first().fill(portal.code)
     await get('.pill .pill-part').first().waitFor()
-    await launch('mail')
-    assert.equal(await get('.svc-entry').count(), 5)
-    await shot('mail')
-    await get('.svc-entry').first().click()
-    await get('.svc-copy').waitFor()
-    await get('.svc-articlebar button').last().click()
-    assert.equal(await get('.svc-compose [name=to]').inputValue(), 'ola@example.test')
-    await get('.svc-compose textarea').fill('Test')
-    await get('.svc-compose [type=submit]').click()
-    await wait()
-    assert(sent.includes('mail\nsend\nola@example.test\tRe: Okładki w Nami\t1:5\nTest'))
-    await close()
+    await mailbox()
     await github()
     await launch('nami')
     assert.equal(await get('.nami-song').count(), 4)
@@ -241,7 +285,7 @@ async function test(browser, language, mobile) {
     assert(sent.some(x => x.startsWith('news\nsave\n[profile]\nname=Serwis\nurl=https://example.test/feed\n')))
     await leave()
     locked = true
-    await launch('mail')
+    await launch('docker')
     await get('.svc-guide').waitFor()
     await close()
     await enter('ssh')
@@ -250,13 +294,19 @@ async function test(browser, language, mobile) {
     locked = false
     await get('.dock [data-shortcut=settings]').click()
     await get('.pref-tabs button').nth(4).click()
-    await get('.account-list button').first().click()
+    await get('.account-list button:has(img[src="/x/mail/icon.svg"])').click()
     await get('.svc-profile [name=password]').waitFor()
     assert.equal(await get('.svc-profile [name=password]').inputValue(), '')
+    assert.equal(await get('.svc-add').isVisible(), false)
+    assert.match(await get('.svc-profile').innerText(), /IMAP/)
+    assert.equal(await get('.svc-profile [name=smtp]').evaluate(e => e.required), false)
+    await get('.svc-profile [name=send]').check()
+    assert.equal(await get('.svc-profile [name=smtp]').evaluate(e => e.required), true)
+    await get('.svc-profile [name=send]').uncheck()
     await shot('accounts')
     await get('.svc-profile [name=name]').fill('Renamed')
     await get('.svc-settings [type=submit]').click()
-    await wait()
+    await inside('.svc:not([aria-busy]) .svc-entry').first().waitFor()
     assert(sent.some(x => x.startsWith('mail\nsave\n[profile]\nname=Renamed') && x.includes('\nkeep=0\n')))
     assert.deepEqual(errors, [])
     console.log('ok', language, mobile ? 'mobile' : 'desktop', sent.length, 'actions')

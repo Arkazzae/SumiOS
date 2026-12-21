@@ -1,0 +1,32 @@
+/* The Mail window: a light mailbox. The rest is in ui.css. */
+:root {
+  --bg: #fff; --pane: #f3f7fc; --rule: #dce1e6; --faint: #515967; --accent: #0b57d0; --selected: #c5e7ff;
+  --fg: #1f1f1f; --action: #c5e7ff; --on-action: #052d56; color-scheme: light;
+}
+.svc-tabs button { border-radius: 18px; }
+button.svc-entry { font-weight: 450; padding-right: 5px; }
+.unread .svc-main > *, .unread .svc-date { font-weight: 680; color: var(--fg); }
+.unread .svc-date { color: var(--accent); }
+.avatar {
+  height: 36px; width: 36px; border-radius: 50%; flex: none; display: grid; place-items: center;
+  font-size: 17px; font-weight: 550; color: #fff; background: #834abe;
+}
+.hue-1 { background: #057c71; }
+.hue-2 { background: #ba4a22; }
+.hue-3 { background: #345cb7; }
+.hue-4 { background: #af4264; }
+button.star { font-size: 22px; color: var(--faint); padding: 8px 10px; margin-right: 6px; }
+button.star.on { color: #e89a00; }
+.compose { display: flex; flex-direction: column; gap: 12px; min-height: calc(100% - 42px); }
+.compose label { display: flex; align-items: center; gap: 12px; }
+.compose input, .compose textarea { flex: 1; }
+.compose textarea { min-height: 125px; resize: vertical; }
+@container app (min-width: 680px) {
+  .svc:not(.detail) .svc-main { display: flex; align-items: center; gap: 20px; }
+  .svc:not(.detail) .svc-main strong { width: 30%; }
+  .svc:not(.detail) .svc-main span { flex: 1; font-size: 14px; margin: 0; }
+}
+@container app (max-width: 490px) {
+  .compose label { align-items: start; flex-direction: column; gap: 6px; }
+  .compose input { width: 100%; }
+}

@@ -33,7 +33,7 @@ export function deviceIcon(app, cls) {
 }
 
 // The service clients the Portal has. Others come with their apps, see extensions.js.
-export const services = ['mail', 'nami', 'docker', 'ftp']
+export const services = ['nami', 'docker', 'ftp']
 export const hasWebApp = id => services.includes(id) || extensions.has(id) || ['notes', 'paint', 'files', 'terminal'].includes(id)
 // The apps whose accounts Settings lists: the service clients, then the apps that declared one.
 export const accountApps = () => [...services, ...[...extensions].filter(([, d]) => d.account !== undefined).map(([id]) => id)]

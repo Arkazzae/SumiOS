@@ -78,7 +78,7 @@ describe('the checks of a message from an app window', () => {
 
   test('only a portal.json of the app asked for is believed', () => {
     assert.equal(readDeclaration('github', declared), declared)
-    assert.equal(readDeclaration('mail', declared), null)
+    assert.equal(readDeclaration('news', declared), null)
     assert.equal(readDeclaration('github', { ...declared, service: ['list', 'save'] }), null)
     assert.equal(readDeclaration('github', { ...declared, window: [1] }), null)
     assert.equal(readDeclaration('github', null), null)
@@ -100,8 +100,8 @@ describe('the checks of a message from an app window', () => {
   })
 
   test('a window never takes the id of a Portal window or a service word', () => {
-    for (const id of ['poll', 'cancel', 'mail', 'files', 'settings', 'Git', 'a'.repeat(16), '', 7]) assert.equal(extensionIdOk(id), false, String(id))
-    for (const id of ['github', 'news', 'ssh', 'my-app', 'x1']) assert.equal(extensionIdOk(id), true, id)
+    for (const id of ['poll', 'cancel', 'ftp', 'files', 'settings', 'Git', 'a'.repeat(16), '', 7]) assert.equal(extensionIdOk(id), false, String(id))
+    for (const id of ['github', 'mail', 'news', 'ssh', 'my-app', 'x1']) assert.equal(extensionIdOk(id), true, id)
     assert.equal(readDeclaration('poll', { ...declared, id: 'poll' }), null)
   })
 })
@@ -214,7 +214,7 @@ describe('extension files in the mock', () => {
     assert.match(gunzipSync(r.raw).toString(), /<script src="sumi.js">/)
     const declared = JSON.parse(gunzipSync((await call('GET', '/x/github/portal.json')).raw))
     assert.deepEqual(declared.service, ['hosts', 'list', 'read', 'diff'])
-    for (const path of ['/x/github/', '/x/github/../index.html', '/x/github/missing.js', '/x/mail/index.html',
+    for (const path of ['/x/github/', '/x/github/../index.html', '/x/github/missing.js', '/x/ftp/index.html',
       '/x/GitHub/index.html', '/x/github/index.html/x'])
       assert.equal((await call('GET', path)).status, 404, path)
   })
@@ -235,11 +235,11 @@ describe('extension files in the mock', () => {
     writeFileSync(join(card, 'apps', 'other.portal'), data)
     writeFileSync(join(card, 'apps', 'broken.portal'), data.subarray(0, 100))
     // The mock has calculator and notes installed. Notes is one of the Portal's own windows.
-    for (const id of ['calculator', 'demo', 'notes', 'mail', 'news'])
+    for (const id of ['calculator', 'demo', 'notes', 'ftp', 'news'])
       writeFileSync(join(card, 'apps', id + '.portal'), card_file(data, id))
     assert.deepEqual(JSON.parse((await call('GET', '/api/extensions', token)).raw), { extensions: [...carried, 'calculator'] })
     assert.equal((await call('GET', '/x/calculator/app.js')).status, 200)
-    for (const id of ['demo', 'notes', 'mail', 'other', 'broken'])
+    for (const id of ['demo', 'notes', 'ftp', 'other', 'broken'])
       assert.equal((await call('GET', `/x/${id}/app.js`)).status, 404, id)
     // A carried window stays the firmware's own.
     assert.match(gunzipSync((await call('GET', '/x/news/app.js')).raw).toString(), /The News window/)

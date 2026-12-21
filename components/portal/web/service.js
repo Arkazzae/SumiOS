@@ -42,13 +42,11 @@ export function call(id, action, arg, alive) {
 }
 
 const specs = {
-  mail: 'user password host smtp? send! from?',
   nami: 'url user password',
   docker: 'host port? control!',
   ftp: 'host port? user password root? implicit! upload!',
 }
 const placeholders = {
-  mail: { host: 'imap.gmail.com', smtp: 'smtp.gmail.com', user: 'user@example.com' },
   nami: { url: 'https://music.example.com' },
   docker: { port: '2376' }, ftp: { root: '/', port: '21' },
 }
@@ -141,7 +139,7 @@ export function accountForm(id, source, save, cancel) {
 export const tools = {
   reload: 'M13.5 6A5.7 5.7 0 1 0 13 11M13.5 2v4h-4',
   account: 'M3 14v-1a5 4 0 0 1 10 0v1M11 5a3 3 0 1 1-6 0 3 3 0 0 1 6 0',
-  back: 'M10 3L5 8l5 5', next: 'M6 3l5 5-5 5', search: 'M11 11l3 3M12 7a5 5 0 1 1-10 0 5 5 0 0 1 10 0',
+  back: 'M10 3L5 8l5 5', next: 'M6 3l5 5-5 5',
 }
 export function tool(key, title, action) {
   return h('button', { type: 'button', class: 'svc-tool', title, 'aria-label': title, onClick: action }, icon(tools[key], { size: 18 }))
