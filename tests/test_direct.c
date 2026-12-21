@@ -347,7 +347,7 @@ static void mail(void)
     profile("host=mail.test\nuser=user@example.test\npassword=p");
     const char *headers = "From: =?UTF-8?Q?Ola_Mazur?= <ola@example.test>\r\nSubject: "
                           "=?UTF-8?B?VGVzdA==?=\r\nDate: Fri, 10 Mar 2026 11:21:49 +0100\r\n\r\n";
-    char s[1200];
+    char s[1500];
     snprintf(s, sizeof s,
              IMAP "* 1 FETCH (UID 8 FLAGS (\\Flagged) BODY[HEADER] {%zu}\r\n%s)\r\nA OK end\r\n",
              strlen(headers), headers);
@@ -355,6 +355,14 @@ static void mail(void)
     CHECK(run("mail", "list", "", false) > 0);
     CHECK(eq(out, "Ola Mazur\tTest\t11:21\tu*\tola@example.test\t72:8\n"));
     CHECK(strstr(wire, "BODY.PEEK[HEADER.FIELDS"));
+    /* Both lines fit individually. Concatenating them into one line loses the UID. */
+    snprintf(s, sizeof s,
+             IMAP "* 1 FETCH (FLAGS (\\Flagged %0968d) BODY[HEADER] {%zu}\r\n%s"
+                  " UID 1234567890)\r\nA OK end\r\n",
+             0, strlen(headers), headers);
+    transcript(0, s);
+    CHECK(run("mail", "list", "", true) > 0);
+    CHECK(eq(out, "Ola Mazur\tTest\t11:21\tu*\tola@example.test\t72:1234567890\n"));
     const char *body =
         "Content-Type: multipart/alternative; boundary=\"abc\"\r\n\r\n--abc\r\nContent-Type: "
         "text/plain\r\nContent-Transfer-Encoding: "
