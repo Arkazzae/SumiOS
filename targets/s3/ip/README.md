@@ -42,6 +42,14 @@ uses the stack yet. Tests cover the client features.
   must have a valid stratum and leap indicator, a nonzero transmit time
   and a date after 2024. A kiss-o'-death ends the request.
   `s3_wall_set_us` in [civil.c](../civil.c) takes the result.
+* A link marked `tunnel` carries bare IPv4 packets with its own MTU,
+  as [WireGuard](../svc/README.md#vpn) needs. It routes only its own
+  network and is never the default route. It has no ARP, broadcast,
+  group or directed traffic and is never polled: its owner hands
+  packets in with `ip_deliver`. TCP announces and accepts an MSS that
+  fits the link's MTU. `ip_udp_space` and `ip_udp_commit` let a caller
+  build a datagram in place in the driver's frame. `ip_detach` removes
+  a link and aborts what used it.
 * [OpenCores Ethernet](opencores.c) is the MAC that Espressif QEMU
   emulates with `-nic model=open_eth`. Only the QEMU test uses it. The
   packager rejects it in board firmware.
@@ -92,15 +100,15 @@ Sizes for the Xtensa build at `-Os`:
 | `ip_stack_t`, with 8 ARP and 8 TIME-WAIT entries | 504 |
 | `ip_tcp_t`, without its buffers | 124 |
 | `ip_udp_t`, `ip_listen_t` | 20 each |
-| `ip_link_t` | 32 |
+| `ip_link_t` | 36 |
 | `dhcp_t` | 104 |
 | `dns_t`, with the cache / `dns_query_t` | 1,084 / 560 |
 | `sntp_t` | 72 |
 
 | Code and constants | Bytes |
 | --- | ---: |
-| core.c | 4,066 |
-| tcp.c | 6,494 |
+| core.c | 4,476 |
+| tcp.c | 6,551 |
 | dhcp.c | 2,559 |
 | dns.c | 2,844 |
 | sntp.c | 956 |

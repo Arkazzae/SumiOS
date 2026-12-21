@@ -1199,6 +1199,96 @@ Tests:
   `sshd` through the hub: a command, an answer cut at 4,096, a failing
   command, a wrong pin and a wrong password, with `sshd`'s log checked.
 
+## VPN
+
+[`vpn.c`](vpn.c) is the release `vpn.h` on SumiOS's own WireGuard in
+[`../wg`](../wg). The release's `components/system/src/vpn.c` (the
+`os_vpn_*` calls), `wg_profile.c`, `wg_transport.c` and `openvpn.c`
+compile unchanged; only the session underneath is new.
+
+* **Profile.** The system reads `/vpn/wg0.conf` itself: the card's
+  private mode now sees the folder `vpn` under its own three letters,
+  never under a short alias or with trailing dots, and apps still see
+  none of it. At most 4,096 bytes, parsed by the release's `wg_parse`
+  on the task's stack, then wiped. Keys are decoded only for
+  `wg_start`, which copies them; every other copy is wiped before the
+  task ends. The app never sees the file or a key.
+* **Start.** A service task waits for the link and the SNTP clock
+  (TAI64N needs the date), resolves the endpoint through the port's
+  resolver, refuses AllowedIPs that overlap the service link's network,
+  an interface address on it and an endpoint inside AllowedIPs
+  (`wg_route_ok`, as the release),
+  then attaches a tunnel link with the interface address. The task then
+  ends: the session runs in the network step, so it lives on after the
+  app closes, until `os_vpn_disconnect`.
+* **Packets.** The tunnel is a layer-3 link of the [IP stack](../ip/README.md)
+  with an MTU of 1,420 (TCP MSS 1,380). Packets to AllowedIPs are sealed
+  in place in the driver's frame and sent with `ip_udp_commit`;
+  received data is opened in place, then its source must be inside
+  AllowedIPs and its destination our address before `ip_deliver`.
+  Packets sent before there is a session are dropped and start a
+  handshake; TCP resends them.
+* **Engine.** Noise_IKpsk2 in both roles, mac1, mac2 with a cookie from
+  a cookie reply (XChaCha20-Poly1305), TAI64N that only grows, a 128-
+  counter replay window, and the timers of the whitepaper's section 6:
+  Rekey-Timeout retries with jitter for Rekey-Attempt-Time, passive and
+  persistent keepalives, a new handshake after unanswered data,
+  rekeying, Reject-After-Time and the key wipe. X25519 is the TLS client's
+  stepped ladder, 32 of 510 steps a scheduler turn, so a handshake
+  (four multiplications as initiator) never holds the network.
+* **Status.** The release's states: starting, connected with the
+  interface address and one peer, a timeout 30 s without a session (the
+  release's `wg_progress`), no network when the link drops, an invalid
+  profile, unsupported routes.
+* **OpenVPN** gets the release's profile check (`vpn_openvpn_profile`)
+  on a 16 KiB lease of the page the app lends, then reports that the
+  protocol is not supported, as the release does. With no page lent it
+  reports no memory.
+* **Memory.** One static block of 1,240 bytes (`v`: the 1,112-byte
+  engine with three keypairs, the handshake and the cookie, the tunnel
+  link and the outer socket) in the services image. It cannot be a
+  lease: the tunnel must outlive the app that started it, and the room
+  belongs to the open app. The packaged board does not link the VPN yet
+  (no pinned app imports it), so its BSS grows by 16 bytes (the network
+  hook and the tunnel pointer, aligned) and its text by 192. Text:
+  `wg/wg.c` 6,652, `wg/blake2s.c` 2,065, `svc/vpn.c` 2,854, the
+  release's `wg_profile.c` 1,707, `openvpn.c` 2,586, `vpn.c` 330 and
+  `wg_transport.c` 122. Stack: `setup`'s frame is 5,200 bytes (the
+  profile text) on a 10,240-byte service task, `wg_tick`'s 384 in the
+  network step.
+
+Differences from the release, which runs microlink's WireGuard on lwIP:
+Tailscale reports unsupported; nothing is queued before the first
+session; the replay window is 128 counters; as a
+client it never sends cookie replies itself; the start waits for SNTP;
+the disconnect is immediate.
+
+Tailscale would need its control client (Noise over HTTPS, the
+`ts2021` protocol, node and machine keys kept in the system), the
+network map parser, many peers with per-peer AllowedIPs, DERP relays
+over TLS, disco and STUN for direct paths, and tens of KiB of RAM for
+peers and buffers: a separate project.
+
+Tests:
+
+* [`test_wg.c`](../tests/test_wg.c): BLAKE2s against RFC 7693
+  appendices B and E and OpenSSL, HMAC and the KDF against OpenSSL,
+  HChaCha20 against draft-irtf-cfrg-xchacha-03, then both roles against
+  [`wg_peer.c`](../tests/wg_peer.c), a peer written on OpenSSL 3 alone:
+  every byte of each handshake message flipped (also with mac1 made
+  valid again), wrong static and pre-shared keys, a replayed
+  initiation, an old timestamp, a flood, a low-order point, data
+  replayed, behind the window or truncated, the cookie reply and mac2,
+  and the timers. No public Noise_IKpsk2 vector for this suite was
+  found, so the handshake is checked against that independent peer.
+* [`test_ip_core.c`](../tests/test_ip_core.c) checks the tunnel link,
+  [`test_files.c`](../tests/test_files.c) the profile reader.
+* The [QEMU test](../../../tests/device/svc_qemu/run.py) brings the
+  tunnel up through the hub against a server built from the same kind of
+  OpenSSL code: no profile, the handshake, the first keepalive, the
+  server's ping answered, a UDP echo through the tunnel and a disconnect
+  that removes the link, with the server's log checked.
+
 ## Porting the other services
 
 Stack is the service's own deepest path from `-fstack-usage` of the
