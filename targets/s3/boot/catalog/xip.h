@@ -11,4 +11,6 @@ const os_app_t *s3_map_app(unsigned index);
 #include "../loader/image.h"
 const image_t *s3_package_pin(unsigned index);
 bool s3_package_stage(unsigned index, const uint8_t *bytes);
+/* Maps the library's pages and finds its apps, after the store has started. */
+void s3_library_start(void);
 #endif

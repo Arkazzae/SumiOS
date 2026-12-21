@@ -9,8 +9,12 @@
  * authoritative wall time until the user supplies one. */
 static bool known;
 static int64_t base, tick;
-static s3_notice_t notices[S3_APP_COUNT];
-static unsigned focus = S3_APP_COUNT;
+/* One card per pinned package, then a few for the apps on the card,
+ * each kept under the id of the app that set it. */
+static s3_notice_t notices[S3_NOTICES];
+static char owners[S3_NOTICES - S3_APP_COUNT][16]; /* An id and its zero, as in a package. */
+static unsigned focus = S3_NOTICES;
+static const char *card_owner; /* The open app on the card, until close. */
 
 void s3_wall_forget(void)
 {
@@ -109,14 +113,48 @@ static void copy(char *out, const char *text)
 
 void s3_notice_focus(unsigned app)
 {
-    focus = app;
+    focus = app < S3_APP_COUNT ? app : S3_NOTICES;
+    card_owner = NULL;
+}
+
+void s3_notice_focus_card(const char *id)
+{
+    focus = S3_NOTICES;
+    card_owner = id;
+}
+
+/* The card of the open app on the card: its own, or a free one. None
+ * when all of them are taken by other apps. */
+static inline __attribute__((always_inline)) unsigned owned(const char *id, bool take)
+{
+    unsigned free = S3_NOTICES;
+    for (unsigned i = S3_APP_COUNT; i < S3_NOTICES; ++i) {
+        char *owner = owners[i - S3_APP_COUNT];
+        if (!strncmp(owner, id, sizeof owners[0]))
+            return i;
+        if (free == S3_NOTICES && !notices[i].active && !notices[i].expired)
+            free = i;
+    }
+    if (take && free < S3_NOTICES) {
+        char *owner = owners[free - S3_APP_COUNT];
+        size_t n = 0;
+        while (n < sizeof owners[0] - 1 && id[n]) {
+            owner[n] = id[n];
+            ++n;
+        }
+        owner[n] = 0;
+    }
+    return take ? free : S3_NOTICES;
 }
 
 void os_card(const os_card_t *card)
 {
-    if (focus >= S3_APP_COUNT)
+    unsigned at = focus;
+    if (card_owner)
+        at = owned(card_owner, card != NULL);
+    if (at >= S3_NOTICES)
         return;
-    s3_notice_t *n = &notices[focus];
+    s3_notice_t *n = &notices[at];
     *n = (s3_notice_t){0};
     if (!card || ((card->start || card->end) && card->end <= card->start))
         return;
@@ -132,7 +170,7 @@ void os_card(const os_card_t *card)
 static s3_notice_t *front(void)
 {
     s3_notice_t *best = &notices[0];
-    for (unsigned i = 0; i < S3_APP_COUNT; ++i) {
+    for (unsigned i = 0; i < S3_NOTICES; ++i) {
         s3_notice_t *n = &notices[i];
         if (n->expired)
             return n;
@@ -149,19 +187,24 @@ const s3_notice_t *s3_notice(void)
 
 const s3_notice_t *s3_notice_at(unsigned app)
 {
-    return app < S3_APP_COUNT ? &notices[app] : NULL;
+    return app < S3_NOTICES ? &notices[app] : NULL;
+}
+
+const char *s3_notice_owner(unsigned app)
+{
+    return app >= S3_APP_COUNT && app < S3_NOTICES ? owners[app - S3_APP_COUNT] : NULL;
 }
 
 void s3_notice_dismiss(unsigned app)
 {
-    if (app < S3_APP_COUNT)
+    if (app < S3_NOTICES)
         notices[app].expired = false;
 }
 
 bool s3_notice_tick(int64_t now)
 {
     bool alert = false;
-    for (unsigned i = 0; i < S3_APP_COUNT; ++i) {
+    for (unsigned i = 0; i < S3_NOTICES; ++i) {
         s3_notice_t *n = &notices[i];
         /* While open, Clock handles its own alarm. Calendar reminders
          * still need to wake the display in every app. */

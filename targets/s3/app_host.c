@@ -29,6 +29,11 @@
 
 #if defined(S3_BOOT_APPS) && !defined(HOST)
 #include "boot/catalog/xip.h"
+#endif
+#ifdef S3_LIBRARY
+#include "card/apps.h"
+#endif
+#if defined(S3_BOOT_APPS) && !defined(HOST)
 #else
 extern const os_app_t app_qr;
 #ifdef S3_BOOT_APPS
@@ -163,6 +168,76 @@ bool s3_app_typing(void)
     return typing;
 }
 
+#ifdef S3_LIBRARY
+/* The library keeps its state at the end of the page, past the shell's
+ * frame and the library's work at the start. */
+enum { LIBRARY_AT = OS_APP_PAGE - S3_APPS_STATE };
+_Static_assert(sizeof(s3_home_frame_t) <= LIBRARY_AT && (int)S3_APPS_WORK <= (int)LIBRARY_AT &&
+               LIBRARY_AT % 16 == 0, "the library's state after the shell's frame");
+static uint32_t lent;
+
+static void lend_all(void)
+{
+    ++lent;
+}
+
+void *s3_app_library_memory(void)
+{
+#ifdef S3_CARD
+    if (s3_portal()->state != USB_OFF)
+        return NULL;
+#endif
+    return active || !page_back() ? NULL : page.bytes + LIBRARY_AT;
+}
+
+uint32_t s3_app_page_lent(void)
+{
+    return lent;
+}
+#else
+static void lend_all(void)
+{
+}
+#endif
+
+static bool usable(const os_app_t *app)
+{
+    return app && app->api == SUMIOS_API && app->memory <= OS_MEMORY_MAX &&
+           app->memory <= sizeof page.bytes;
+}
+
+static void start(const os_app_t *app, int64_t now)
+{
+    lend_all();
+    memset(page.bytes, 0, app->memory);
+    active = app;
+    page_lend(app->memory);
+    app->open(page.bytes, now);
+}
+
+#ifdef S3_LIBRARY
+int s3_app_open_card(int k, int64_t now)
+{
+#ifdef S3_CARD
+    if (s3_portal()->state != USB_OFF)
+        return S3_APPS_GONE;
+#endif
+    if (active || !page_back())
+        return S3_APPS_GONE;
+    /* The library works in the page before the app gets it. */
+    const os_app_t *app;
+    s3_apps_open_t why = s3_apps_open(k, page.bytes, &app);
+    if (why != S3_APPS_READY)
+        return why;
+    if (!usable(app))
+        return S3_APPS_GONE;
+    namespace = ((const os_package_t *)OS_APP_DATA)->id;
+    s3_notice_focus_card(namespace);
+    start(app, now);
+    return S3_APPS_READY;
+}
+#endif
+
 bool s3_app_open(unsigned index, int64_t now)
 {
 #ifdef S3_CARD
@@ -184,7 +259,7 @@ bool s3_app_open(unsigned index, int64_t now)
 #else
     const os_app_t *app = index == S3_APP_QR ? &app_qr : NULL;
 #endif
-    if (!app || app->api != SUMIOS_API || app->memory > OS_MEMORY_MAX || app->memory > sizeof page.bytes)
+    if (!usable(app))
         return false;
 #ifdef S3_BOOT_APPS
     s3_notice_focus(index);
@@ -195,10 +270,7 @@ bool s3_app_open(unsigned index, int64_t now)
     namespace = index == S3_APP_QR ? NULL : ((const os_package_t *)OS_APP_DATA)->id;
 #endif
 #endif
-    memset(page.bytes, 0, app->memory);
-    active = app;
-    page_lend(app->memory);
-    app->open(page.bytes, now);
+    start(app, now);
     return true;
 }
 
@@ -263,6 +335,7 @@ void s3_qr_reset(void)
     s3_app_close();
     if (!page_back())
         return;
+    lend_all();
     memset(page.bytes, 0, sizeof page.bytes);
     for (unsigned key = S3_QR_FIRST; key <= S3_QR_PLACE; ++key)
         s3_save(key, NULL, 0);
@@ -275,13 +348,22 @@ uint8_t *s3_app_buffer(unsigned size)
     if (s3_portal()->state != USB_OFF)
         return NULL;
 #endif
-    return !active && size <= sizeof page.bytes && page_back() ? page.bytes : NULL;
+    if (active || size > sizeof page.bytes || !page_back())
+        return NULL;
+#ifdef S3_LIBRARY
+    if (size > LIBRARY_AT)
+        lend_all();
+#endif
+    return page.bytes;
 }
 
 #ifdef S3_CARD
 s3_net_t *s3_net_memory(void)
 {
-    return active || !page_back() ? NULL : &page.portal;
+    if (active || !page_back())
+        return NULL;
+    lend_all();
+    return &page.portal;
 }
 #endif
 

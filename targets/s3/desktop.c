@@ -8,6 +8,9 @@
 #include "card/files.h"
 #endif
 #include "app.h"
+#ifdef S3_LIBRARY
+#include "card/apps.h"
+#endif
 #ifdef S3_BOOT_APPS
 #include "civil.h"
 #include "home.h"
@@ -469,9 +472,19 @@ static unsigned application(unsigned view)
     return view == QR ? S3_APP_QR : S3_APP_COUNT;
 }
 
+/* Whether the view is an open app, pinned or from the card. */
+static bool running(unsigned view)
+{
+#ifdef S3_LIBRARY
+    if (view == CARD_VIEW)
+        return true;
+#endif
+    return application(view) != S3_APP_COUNT;
+}
+
 void render(desktop_t *d, int offset)
 {
-    bool app = application(d->view) != S3_APP_COUNT;
+    bool app = running(d->view);
     gfx_surface_init(&screen, pixels, GFX_W, app ? BUFFER_ROWS : GFX_H, GFX_RGB565);
     d->next_draw = INT64_MAX;
 #ifdef S3_CARD
@@ -601,6 +614,17 @@ bool dispatch(desktop_t *d, int key)
 
 bool s3_launch(desktop_t *d)
 {
+#ifdef S3_LIBRARY
+    if (d->selection == CARD_VIEW) {
+        d->refused = s3_app_open_card(d->entry, d->now);
+        if (d->refused != S3_APPS_READY)
+            return false;
+        gfx_surface_init(&screen, pixels, GFX_W, BUFFER_ROWS, GFX_RGB565);
+        gfx_clear(&screen, 0);
+        d->view = CARD_VIEW;
+        return true;
+    }
+#endif
     unsigned index = application(d->selection);
     if (index != S3_APP_COUNT) {
         if (!s3_app_open(index, d->now))
@@ -636,7 +660,7 @@ bool dispatch_event(desktop_t *d, const os_key_t *event)
         return false;
     if (d->view == HOME && d->shell) {
         if (s3_home_key(d, *event) && !s3_launch(d))
-            s3_home_refuse(d->selection);
+            s3_home_refuse(d);
         return true;
     }
     if (d->view == HOME && event->kind == OS_PRESS && s3_notice()->expired) {
@@ -648,7 +672,7 @@ bool dispatch_event(desktop_t *d, const os_key_t *event)
         return true;
     }
 #endif
-    bool app = application(d->view) != S3_APP_COUNT;
+    bool app = running(d->view);
     const os_tilt_t *sample = d->motion == MOTION_READING ? &d->tilt : NULL;
     if (app && key != GO_HOME && s3_app_event(event, d->now, sample))
         return true;
@@ -746,6 +770,11 @@ bool dispatch_event(desktop_t *d, const os_key_t *event)
             if (d->motion != MOTION_OFF)
                 d->motion = MOTION_IDLE;
         }
+#ifdef S3_LIBRARY
+        /* The small launcher shows pinned apps only. */
+        if (d->selection == CARD_VIEW)
+            d->selection = QR;
+#endif
         d->view = HOME;
     } else if (key == S3_KEY_ENTER && d->view == HOME) {
         return s3_launch(d);

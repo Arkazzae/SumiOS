@@ -126,5 +126,9 @@
   "ram_only": "RAM only",
   "type_note": "Type a note",
   "move": "Fn + arrows  Move",
-  "new_line": "Enter  New line"
+  "new_line": "Enter  New line",
+  "card_app_card": "Needs the microSD card",
+  "card_app_newer": "Needs a newer system",
+  "card_app_older": "Made for an older system",
+  "card_app_foreign": "Not from an official source"
 }

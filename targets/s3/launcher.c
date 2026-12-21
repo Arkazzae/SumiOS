@@ -27,7 +27,11 @@ static const uint8_t qr_data[] = {
 static const gfx_icon_t qr_icon = {qr_data};
 #ifdef S3_BOOT_APPS
 #include "home.h"
+#include "app.h"
 #include "app_icons.h"
+#ifdef S3_LIBRARY
+#include "card/apps.h"
+#endif
 #endif
 static const struct {
     text_t name;
@@ -48,6 +52,16 @@ static const struct {
 #ifdef S3_BOOT_APPS
 void s3_home_app(int index, const char *language, shell_app_t *out)
 {
+#ifdef S3_LIBRARY
+    if (COUNTDOWN + index >= VIEW_END) {
+        library_app_t a = s3_apps_app(COUNTDOWN + index - VIEW_END, language);
+        /* Until the shell lists again, an app gone from the library shows
+         * without a name and opens nothing. */
+        *out = (shell_app_t){a.id ? a.name : "", a.id ? a.english : "", a.icon,
+                             a.group == OS_GROUP_GAMES ? SHELL_GAMES : 0, a.id ? a.id : ""};
+        return;
+    }
+#endif
     static const char ids[VIEW_END][LIVE_ID] = {
         [COUNTDOWN] = "timer", [STOPWATCH] = "stopwatch", [QR] = "qr",
         [SYSTEM] = "system", [PAD] = "pad",
@@ -71,6 +85,10 @@ const uint8_t *s3_home_cover(int index, uint8_t *room)
     _Static_assert(sizeof snake_cover == SHELL_COVER_BYTES &&
                    sizeof fishing_cover == SHELL_COVER_BYTES, "packed game covers");
     int i = COUNTDOWN + index;
+#ifdef S3_LIBRARY
+    if (i >= VIEW_END)
+        return s3_apps_cover(i - VIEW_END);
+#endif
     return i == SNAKE ? snake_cover : i == FISHING ? fishing_cover : NULL;
 }
 #endif

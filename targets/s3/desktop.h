@@ -13,7 +13,8 @@ enum {
 #include "boot/catalog/apps.inc"
 #undef S3_PACKAGE
 #endif
-    VIEW_END, LAST_VIEW = VIEW_END - 1
+    VIEW_END, LAST_VIEW = VIEW_END - 1,
+    CARD_VIEW = VIEW_END, /* An app of the library on the card, see desktop_t.entry. */
 };
 enum motion_view { MOTION_OFF, MOTION_IDLE, MOTION_LOADING, MOTION_READING, MOTION_FAILED };
 typedef struct {
@@ -25,6 +26,8 @@ typedef struct {
     bool setting_time, time_error, shell;
     uint8_t city, digit_count;
     char digits[12];
+    int entry;   /* The app of the library in CARD_VIEW. */
+    int refused; /* Why it did not open, an s3_apps_open_t. */
 #endif
     int battery; /* -1 until the first calibrated sample. */
 #ifdef S3_CARD

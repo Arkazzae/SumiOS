@@ -21,6 +21,18 @@ bool s3_app_typing(void);
 int64_t s3_app_draw(gfx_surface_t *surface, int64_t now, const os_tilt_t *sample);
 void s3_qr_reset(void); /* Discard the diagnostic session and all RAM records. */
 
+/* The packaged board lists and opens the apps of the library on the card
+ * (card/apps.h). Other builds keep to the pinned packages. */
+#if defined(S3_BOOT_APPS) && defined(S3_FLASH_STORE) && !defined(HOST)
+#define S3_LIBRARY 1
+/* Opens app `k` of the library, see s3_apps_open. Gives an s3_apps_open_t. */
+int s3_app_open_card(int k, int64_t now);
+/* The end of the page for the library's state while no app or Portal has
+ * the page, otherwise NULL, and a count of the times it went elsewhere. */
+void *s3_app_library_memory(void);
+uint32_t s3_app_page_lent(void);
+#endif
+
 #ifdef S3_BOOT_APPS
 /* SD and USB staging may borrow the page outside the shell and running apps. */
 uint8_t *s3_app_buffer(unsigned size);

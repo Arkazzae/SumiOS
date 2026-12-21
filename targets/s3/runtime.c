@@ -716,6 +716,9 @@ void probe(unsigned entry)
     s3_tools_restore();
     s3_preferences_restore();
 #endif
+#ifdef S3_LIBRARY
+    s3_library_start();
+#endif
     if (!s3_panel_init()) {
         send("!panel\n");
         return;
