@@ -29,6 +29,7 @@
 #endif
 #ifdef S3_GUARD
 #include "guard.h"
+#include "played.h"
 #endif
 #ifdef S3_SERVICES
 #include "svc/board.h"
@@ -135,6 +136,9 @@ typedef struct {
     uint32_t previous, button_since, dirty_since;
     bool raw, pressed, failed;
     int offset;
+#ifdef S3_GUARD
+    s3_played_t played;
+#endif
 } session_t;
 
 static void redraw(session_t *s, uint32_t now)
@@ -660,6 +664,8 @@ static void interact(desktop_t *d)
             svc_net_arm(&s.tasks[SERVICES], now);
 #endif
 #ifdef S3_GUARD
+            s3_played_step(&s.played, s3_app_game() ? s3_app_id() : "", d->now,
+                           awake_dark_us(&s.awake, d->now));
             s3_guard_pass(now);
 #endif
 #ifdef S3_FLASH_STORE

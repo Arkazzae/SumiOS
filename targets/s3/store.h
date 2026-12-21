@@ -14,6 +14,7 @@ bool s3_save(unsigned key, const void *data, size_t size);
 unsigned s3_qr_key(const char *name); /* S3_KEYS for an unknown name. */
 
 #define S3_SYSTEM_ID "!system"
+#define S3_PLAYED_ID "!played" /* Seconds of each game, by its id. */
 #define S3_FRESH_KEY "fresh" /* After a reset, until the first start is done. */
 #define S3_DISPLAY_KEY "display"
 enum { S3_DISPLAY_BYTES = 7 };

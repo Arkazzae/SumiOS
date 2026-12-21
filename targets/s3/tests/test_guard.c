@@ -1,10 +1,12 @@
 /* The hang guard with a watchdog and a CCOUNT of this test's, on the real
- * scheduler, then the record that a hang or a fault leaves. The chip's part, vectors and registers, needs a device. */
+ * scheduler, then the record that a hang or a fault leaves, and the time
+ * played. The chip's part, vectors and registers, needs a device. */
 #include "test.h"
 #include "nor.h"
 #include "../guard.h"
 #include "../boot/loader/trial.h"
 #include "../card/sd.h"
+#include "../played.h"
 #include "../scheduler.h"
 #include "../store.h"
 #include <setjmp.h>
@@ -330,11 +332,43 @@ static void kept(void)
     CHECK(!s3_crash_last(&last));
 }
 
+static void played(void)
+{
+    enum { S = 1000000 };
+    s3_played_t p = {0};
+    CHECK_EQ(s3_played_seconds("snake"), 0);
+    s3_played_step(&p, "", 5 * S, 0);
+    s3_played_step(&p, "snake", 10 * S, 2 * S);
+    CHECK_EQ(s3_storage(), S3_FLASH);
+    s3_played_step(&p, "snake", 60 * S, 2 * S); /* Nothing is written while it runs. */
+    CHECK_EQ(s3_storage(), S3_FLASH);
+    s3_played_step(&p, "", 100 * S, 32 * S); /* 90 s, 30 of them dark. */
+    CHECK_EQ(s3_played_seconds("snake"), 60);
+    CHECK_EQ(s3_storage(), S3_PENDING);
+    CHECK_EQ(s3_played_seconds("fishing"), 0);
+    s3_played_step(&p, "snake", 200 * S, 32 * S);
+    s3_played_step(&p, "fishing", 201 * S + S / 2, 32 * S); /* Rounded. */
+    CHECK_EQ(s3_played_seconds("snake"), 62);
+    s3_played_step(&p, "", 201 * S + S / 2 + 499999, 32 * S); /* Too short to count. */
+    CHECK_EQ(s3_played_seconds("fishing"), 0);
+    CHECK(!s3_app_load(S3_PLAYED_ID, "fishing", NULL, 0));
+    uint32_t most = UINT32_MAX - 3;
+    CHECK(s3_app_save(S3_PLAYED_ID, "snake", &most, sizeof most));
+    s3_played_step(&p, "snake", 300 * S, 32 * S);
+    s3_played_step(&p, "", 310 * S, 32 * S);
+    CHECK_EQ(s3_played_seconds("snake"), UINT32_MAX);
+    CHECK(s3_store_flush() && s3_store_mount(scratch, sizeof scratch));
+    CHECK_EQ(s3_played_seconds("snake"), UINT32_MAX);
+    CHECK(s3_store_erase());
+    CHECK_EQ(s3_played_seconds("snake"), 0);
+}
+
 int main(void)
 {
     guard();
     record();
     secrets();
     kept();
+    played();
     TEST_END();
 }

@@ -495,7 +495,7 @@ $(BUILD)/test_s3_store: targets/s3/tests/test_store.c $(S3_PREFS) targets/s3/fla
 	    targets/s3/store.c targets/s3/preferences.c targets/s3/tests/nor.c
 
 $(BUILD)/test_s3_guard: targets/s3/tests/test_guard.c targets/s3/guard.c targets/s3/guard.h \
-                        targets/s3/crash.c targets/s3/crash.h \
+                        targets/s3/crash.c targets/s3/crash.h targets/s3/played.c targets/s3/played.h \
                         targets/s3/scheduler.c targets/s3/scheduler.h targets/s3/boot/loader/trial.h \
                         targets/s3/store.c targets/s3/store.h targets/s3/tests/nor.c \
                         targets/s3/tests/nor.h tests/test.h

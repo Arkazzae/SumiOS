@@ -5,6 +5,7 @@
 #include "app.h"
 #include "card/files.h"
 #include "civil.h"
+#include "played.h"
 #include "preferences.h"
 #ifdef S3_CARD
 #include "playback.h"
@@ -13,12 +14,13 @@
 #include "card/apps.h"
 #include <string.h>
 
+static uint32_t s3_home_time(int index);
 static shell_t shell;
 static link_t links;
 static bool resume;
 static shell_config_t config = {
     .app = s3_home_app, .count = APPS - COUNTDOWN,
-    .version = "SumiOS S3", .link = &links, .cover = s3_home_cover,
+    .version = "SumiOS S3", .link = &links, .cover = s3_home_cover, .played = s3_home_time,
 };
 _Static_assert(SHELL_COVER_BYTES <= sizeof ((s3_home_frame_t *)0)->pictures,
                "game cover exceeds shell picture memory");
@@ -171,11 +173,19 @@ void s3_home_refuse(const desktop_t *d)
     });
 }
 
+static uint32_t s3_home_time(int index)
+{
+    shell_app_t a;
+    s3_home_app(index, "en", &a);
+    return a.id ? s3_played_seconds(a.id) : 0;
+}
+
 static void restore(desktop_t *d)
 {
     if (!resume)
         return;
     resume = false;
+    shell_over(&shell, -1); /* A game that closed was played longer. */
     bool reorder = memcmp(shell.settings.language, s3_preferences()->language, 3) != 0;
     display(&shell.settings);
     if (s3_apps_generation() != listed) {

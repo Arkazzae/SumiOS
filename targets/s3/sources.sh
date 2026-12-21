@@ -50,7 +50,7 @@ shell_objects() (
             -O2 $options -c "$src" -o "$dir/s3shell-audio-${src##*/}.o"
     done
 )
-calendar="civil.c home.c crash.c ../../components/system/src/city_api.c"
+calendar="civil.c home.c crash.c played.c ../../components/system/src/city_api.c"
 files="-I../../components/portal/include -I../../components/portal/src ../../components/portal/src/path.c
        card/sd.c card/fat.c card/blocks.c card/names.c card/volume.c card/directory.c card/files.c"
 player="playback.c pcm.c -I../../components/audio/include -I../../components/player/include"
