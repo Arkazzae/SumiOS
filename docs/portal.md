@@ -259,8 +259,6 @@ from Files and Terminal under remote control. The system VPN reader retains dire
 This does not sandbox arbitrary native code. Install only trusted apps and keep the card and
 backups private.
 
-The [standalone desktop](../tools/desktop/README.md) runs separately. Its [VPN panel](../tools/desktop/vpn.md) uses a local bridge to inspect the Mac's connections. It cannot change the Cardputer's route.
-
 ## From a terminal
 
 The current `sumi` CLI uses plain HTTP. Use the browser for the HTTPS Portal and application windows.
