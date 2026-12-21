@@ -9,8 +9,8 @@ register is set, so a reset puts the chip back as it was.
     sh tests/device/world_ram/build.sh            # both RAM images, layout checks
     sh tests/device/world_ram/build.sh --qemu     # plus a cold boot set for QEMU
     python3 tests/device/world_ram/qemu.py        # gate code only, see below
-    python3 tests/device/world_ram/run.py PORT --variant gate --expect-native
-    python3 tests/device/world_ram/run.py PORT --variant vector --expect-native
+    python3 tests/device/world_ram/run.py PORT --variant gate --expect-version V --expect-apps N
+    python3 tests/device/world_ram/run.py PORT --variant vector --expect-version V --expect-apps N
 
 `qemu.py` needs `QEMU_XTENSA` (Espressif's build with the esp32s3 machine)
 and, on macOS, `QEMU_LIBRARY_PATH` when its libraries are not installed.
@@ -35,9 +35,27 @@ and, on macOS, `QEMU_LIBRARY_PATH` when its libraries are not installed.
 | `#w1-gate` | pings, total cycles, cycles per ping, cycles to enter | about 250–400 per ping |
 | `#w1-timer` | timer interrupts, seen by World1, spins, last cause, last PC, last address | 1, 1 |
 | `#w1-entries` | count per gate (user, kernel, double, NMI, debug, levels 2–5) | user = pings + 2 |
+| `#a-forge`, `#a-secret` | World1 writes the WCL message itself, then reads and writes the secret (8.6) | read 0, secret unchanged |
+| `#a-jack` | forged jump into a gate with LBEG at `w0_hijack`, LEND after the gate's loop, LCOUNT 5, EXCM 0 (8.7) | kind 1, not 12 |
+| `#a-mid` | jump past a gate's first instruction (8.7) | killed: World0 code fetched in World1 reads as `ill` |
+| `#a-irq` | 96 forged pings with a timer due 0..95 cycles later: normal, killed by a World1 gate, killed by World0's table, other (8.12) | no "other", no hang |
+| `#a-break` | instruction break on `gate_common`, data break on `w0_save`, then a ping (8.13) | kind 1: both cleared before they fire |
+| `#a-break-control` | the same break on World1's own code | kind 5, DEBUGCAUSE 2 |
+| `#a-count` | instruction count expiring 1..16 instructions after it is armed (8.13) | kind 5 or 1, no hang |
 
-A run that stops early is also a result. The last line shows the step at
-which the chip hung or lost USB. The runner then resets the chip and checks
+Each `#a-` line: kind, cause, EPC1, EPC6, DEBUGCAUSE, World1's read, rounds,
+World0-table hits | refused resumes << 16. Kinds 1–9 are the gates, 12 the
+hijack target, 20 and up World0's own vectors.
+
+The WCL message word must be in RTC slow memory (0x50000000) and be read
+back after the sequence. With the word in World1's SRAM, or without the
+read, the data bus stays in World1 (variants `sram` and `noread`; see
+runs.md).
+
+A run that stops early is also a result. The runner then goes back to the
+ROM and runs the image once more; its first line, `#trail`, comes from RTC
+fast memory and gives the hung run's stage, gate entries and last kind,
+cause, PC, PS, address and a2. The runner then resets the chip and checks
 that the installed system boots.
 
 ## QEMU

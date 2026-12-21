@@ -23,6 +23,8 @@
 #define SAVE_CCOUNT     92
 #define SAVE_HIGH       96 /* The other 48 registers, raw. */
 #define SAVE_KIND       288
+#define SAVE_EPC6       292 /* debug exceptions return through EPC6 */
+#define SAVE_DCAUSE     296
 #define SAVE_WORDS      76
 
 /* w1_data: the box, then the message word, then the stack. */
@@ -31,3 +33,22 @@
 #define W1_SIZE         (256 + W1_STACK)
 
 #define W0_GATE_STACK   4096
+
+/* Attack tests (steps 8.6, 8.7, 8.12, 8.13): fields after the box. */
+#define T_MSG           128 /* the WCL message address */
+#define T_GATE          132 /* w0_gate_user */
+#define T_HIJACK        136 /* World0 code a loop-back would reach */
+#define T_RESUME        140 /* the jx of w1_irq, as a forged EPC1 */
+#define T_K             144
+#define T_READ          148
+#define T_ITER          152
+#define T_IBREAK        156
+#define T_DBREAK        160
+#define T_DBREAKC       164
+#define T_ICOUNTLEVEL   168
+#define T_START         172
+#define T_TIMER         48  /* the box's timer flag, set by the gate */
+
+/* Kinds below 10 are the gates; World0's own vectors use 20 + n. */
+#define KIND_HIJACK     12
+#define KIND_W0         20

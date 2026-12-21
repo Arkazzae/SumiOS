@@ -6,10 +6,17 @@ cd "$(dirname "$0")/../../../targets/s3"
 . ./sources.sh
 src=../../tests/device/world_ram
 dest=../../build/world_ram
-mkdir -p "$dest/gate" "$dest/vector"
-program "$dest/gate/world" -I"$src" "$src/probe.c" "$src/world.S" memory.c
-program "$dest/vector/world" -I"$src" -DENTRY_AT_VECTOR "$src/probe.c" "$src/world.S" memory.c
-for variant in gate vector; do
+# Bisection images: nopms leaves the permissions open; sram puts the WCL
+# message word in World1's SRAM and noread drops the load after the
+# message. Both of those hang on the chip: the data bus stays in World1.
+variants="gate: vector:-DENTRY_AT_VECTOR nopms:-DNO_PMS sram:-DMSG_SRAM noread:-DMSG_NO_READBACK"
+for v in $variants; do
+    name=${v%%:*} flag=$(echo "${v#*:}" | tr , " ")
+    mkdir -p "$dest/$name"
+    program "$dest/$name/world" -I"$src" $flag "$src/probe.c" "$src/world.S" memory.c
+done
+for v in $variants; do
+    variant=${v%%:*}
     xtensa-esp32s3-elf-nm -n "$dest/$variant/world.elf" > "$dest/$variant/symbols"
     "$python" -B "$src/layout.py" "$dest/$variant/symbols"
     # The monitored entry must be the gate's _loop itself, not a padding

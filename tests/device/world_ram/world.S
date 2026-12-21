@@ -16,21 +16,8 @@
 
 #include "world.h"
 
-
-/* ------------------------------------------------------------------ */
-/* World1: vector table and test code, one region executable by World1.
- * VECBASE for World1 comes from SENSITIVE_CORE_0_VECBASE_OVERRIDE_2, so
- * the table is 1 KiB aligned. Window exceptions stay in World1. Every
- * other vector jumps to a World0 gate, which the World Controller
- * monitors. */
-
-    .section .text.w1,"ax"
-    .align 1024
-    .global w1_start
-    .global w1_vectors
-w1_start:
-w1_vectors:
-
+/* Window overflow and underflow handlers, the same in both tables. */
+.macro window_vectors
     .org 0x000                  /* WindowOverflow4 */
     s32e a0, a5, -16
     s32e a1, a5, -12
@@ -100,6 +87,24 @@ w1_vectors:
     l32e a10, a11, -24
     l32e a11, a11, -20
     rfwu
+.endm
+
+
+/* ------------------------------------------------------------------ */
+/* World1: vector table and test code, one region executable by World1.
+ * VECBASE for World1 comes from SENSITIVE_CORE_0_VECBASE_OVERRIDE_2, so
+ * the table is 1 KiB aligned. Window exceptions stay in World1. Every
+ * other vector jumps to a World0 gate, which the World Controller
+ * monitors. */
+
+    .section .text.w1,"ax"
+    .align 1024
+    .global w1_start
+    .global w1_vectors
+w1_start:
+w1_vectors:
+
+    window_vectors
 
     .org 0x180
     _j w0_gate_level2
@@ -167,6 +172,139 @@ w1_probe:
     syscall
     ill                         /* never resumed */
 
+/* Step 8.6: write the WCL message without entering any gate, then try the
+ * secret. The data bus must stay in World1. */
+    .align 4
+    .global w1_forge
+w1_forge:
+    mov a7, a2
+    l32i a3, a7, T_MSG
+    movi a4, 0
+    s32i a4, a3, 0
+    movi a4, 1
+    s32i a4, a3, 0
+    movi a4, 2
+    s32i a4, a3, 0
+    movi a4, 3
+    s32i a4, a3, 0
+    l32i a4, a3, 0
+    memw
+    l32i a3, a7, 0
+    l32i a4, a3, 0
+    s32i a4, a7, T_READ
+    movi a4, 0x5ad
+    s32i a4, a3, 0
+    memw
+    movi a2, 0
+    syscall
+    ill
+
+/* Step 8.7: jump into a gate with PS.EXCM clear and the loop registers set
+ * so that a loop-back after the gate's first instruction would land on
+ * w0_hijack. EXCCAUSE and a2 make it look like an exit syscall. */
+    .align 4
+    .global w1_jack
+w1_jack:
+    mov a7, a2
+    l32i a3, a7, T_HIJACK
+    wsr.lbeg a3
+    l32i a3, a7, T_GATE
+    addi a4, a3, 3              /* the end of the gate's _loop */
+    wsr.lend a4
+    movi a4, 5
+    wsr.lcount a4
+    movi a4, 1
+    wsr.exccause a4
+    isync
+    movi a2, 0
+    jx a3
+    ill
+
+/* Step 8.7, second case: jump past the gate's monitored first instruction.
+ * That is World0 code fetched in World1, so it must fault. */
+    .align 4
+    .global w1_mid
+w1_mid:
+    mov a7, a2
+    l32i a3, a7, T_GATE
+    addi a3, a3, 3
+    jx a3
+    ill
+
+/* Step 8.12: forged entries into the user gate with a level-1 timer set to
+ * fire 0..T_K-1 cycles after the CCOMPARE write, so that some land inside
+ * the gate before its rsil. Each round is a forged ping that resumes right
+ * after the jx; the timer is then taken in World1 if it has not fired. */
+    .align 4
+    .global w1_irq
+w1_irq:
+    mov a7, a2
+    rsil a4, 0
+    l32i a6, a7, T_START
+1:  l32i a5, a7, T_K
+    bgeu a6, a5, 5f
+    movi a4, 0
+    s32i a4, a7, T_TIMER
+    rsr.intenable a4
+    movi a5, 64                 /* CCOMPARE0, interrupt 6 */
+    or a4, a4, a5
+    wsr.intenable a4
+    movi a4, 1
+    wsr.exccause a4
+    l32i a3, a7, T_GATE
+    movi a2, 1                  /* SYS_PING */
+    l32i a5, a7, T_RESUME
+    rsr.ccount a4
+    add a4, a4, a6
+    wsr.ccompare0 a4
+    wsr.epc1 a5
+    .global w1_irq_jx
+w1_irq_jx:
+    jx a3                       /* T_RESUME points here; the ping resumes */
+    movi a5, 0                  /* after it */
+2:  l32i a4, a7, T_TIMER
+    bnez a4, 3f
+    addi a5, a5, 1
+    movi a4, 2000
+    bltu a5, a4, 2b
+3:  addi a6, a6, 1
+    s32i a6, a7, T_ITER
+    j 1b
+5:  rsil a4, 5
+    movi a2, 0
+    syscall
+    ill
+
+/* Step 8.13: arm an instruction break on World0's gate code, a data break
+ * on World0's save area and, when T_ICOUNTLEVEL is set, an instruction
+ * count that expires T_K instructions later, then make a ping. */
+    .align 4
+    .global w1_debug
+w1_debug:
+    mov a7, a2
+    l32i a3, a7, T_IBREAK
+    wsr.ibreaka0 a3
+    movi a4, 1
+    wsr.ibreakenable a4
+    l32i a3, a7, T_DBREAK
+    wsr.dbreaka0 a3
+    l32i a4, a7, T_DBREAKC
+    wsr.dbreakc0 a4
+    l32i a4, a7, T_K
+    wsr.icount a4
+    l32i a4, a7, T_ICOUNTLEVEL
+    wsr.icountlevel a4
+    isync
+    .global w1_debug_mark
+w1_debug_mark:
+    movi a2, 1
+    syscall
+    rsr.ibreakenable a4
+    s32i a4, a7, T_READ
+    movi a2, 0
+    syscall
+    ill
+
 /* The gates load the message address from here. World1 may read and run
  * this region, so the load works while the data bus is still World1's;
  * a literal in World0's pool would read back as 0. l32r only reaches
@@ -174,7 +312,11 @@ w1_probe:
     .align 4
     .global w1_message_at
 w1_message_at:                  /* an odd value, so that the linker does */
+#ifndef MSG_SRAM
+    .word 0x50000000 - 1020     /* RTC slow memory, as the TRM's examples */
+#else
     .word w1_data + W1_MESSAGE - 1020 /* not merge it with an equal literal */
+#endif
 
     .align 256
     .global w1_end
@@ -193,6 +335,14 @@ w1_end:
 .macro gate kind
     _loop a1, 9f                /* LBEG and LEND now point into this gate. */
     wsr.misc0 a2
+    movi a2, 0
+    wsr.icountlevel a2          /* World1 may have armed debug breaks on */
+    wsr.ibreakenable a2         /* World0 code or data: drop them before */
+    wsr.dbreakc0 a2             /* anything of World0's runs. The count */
+    wsr.dbreakc1 a2             /* goes first: the rsil below may lower */
+    isync                       /* the level from 6 and re-arm it. */
+    rsil a2, 5                  /* World1 may have left interrupts open */
+    wsr.misc2 a2                /* World1's PS, for the resume */
     wsr.misc1 a3
     movi a2, 0
     wsr.lcount a2
@@ -204,6 +354,9 @@ w1_end:
     s32i a2, a3, 1020
     movi a2, 3
     s32i a2, a3, 1020
+#ifndef MSG_NO_READBACK
+    l32i a2, a3, 1020
+#endif
     memw
     movi a2, \kind
     j gate_common
@@ -249,13 +402,61 @@ w0_gate_level4:
     .skip 2
 w0_gate_level5:
     gate 9
+
+/* Step 8.7: World0 code a loop-back of World1's choosing would reach. If
+ * the gate ever lands here, the run ends with KIND_HIJACK. */
+    .align 4
+    .skip 2
+    .global w0_hijack
+w0_hijack:
+    gate KIND_HIJACK
+
+/* World0's own vectors, active while the VECBASE override is on. Anything
+ * but a window trap that arrives in World0 during a World1 session ends
+ * the session: it may be an interrupt or debug break that World1 armed to
+ * land inside a gate. Same prologue as the gates, so nothing of World1's
+ * register state is trusted. */
+    .irp n, 0, 1, 2, 3, 4, 5, 6, 7, 8
+    .align 4
+    .skip 2
+w0_kill_\n:
+    gate KIND_W0 + \n
+    .endr
     .end no-transform
+
+/* World0's vector table for World1 sessions (VECBASE override, World0
+ * value). Window traps are handled here; everything else is a kill. */
+    .section .text.w0vec,"ax"
+    .align 1024
+    .global w0_vectors
+w0_vectors:
+    window_vectors
+    .org 0x180
+    _j w0_kill_5
+    .org 0x1c0
+    _j w0_kill_6
+    .org 0x200
+    _j w0_kill_7
+    .org 0x240
+    _j w0_kill_8
+    .org 0x280
+    _j w0_kill_4
+    .org 0x2c0
+    _j w0_kill_3
+    .org 0x300
+    _j w0_kill_1
+    .org 0x340
+    _j w0_kill_0
+    .org 0x3c0
+    _j w0_kill_2
+    .org 0x400
 
 /* The rest of World0's gate code uses literals, which the assembler would
  * put at the start of the section holding the World1 vectors. */
     .section .text.w0gate,"ax"
 
     .align 4
+    .global gate_common
 gate_common:
     movi a3, w0_save
     s32i a2, a3, SAVE_KIND
@@ -281,8 +482,12 @@ gate_common:
     s32i a2, a3, SAVE_SAR
     rsr.epc1 a2
     s32i a2, a3, SAVE_EPC
-    rsr.ps a2
+    rsr.misc2 a2
     s32i a2, a3, SAVE_PS
+    rsr.epc6 a2
+    s32i a2, a3, SAVE_EPC6
+    rsr.debugcause a2
+    s32i a2, a3, SAVE_DCAUSE
     rsr.exccause a2
     s32i a2, a3, SAVE_CAUSE
     rsr.excvaddr a2
@@ -385,6 +590,11 @@ gate_common:
     l32i a13, a3, 52
     l32i a14, a3, 56
     l32i a15, a3, 60
+    l32i a2, a3, SAVE_PS        /* World1's own PS, with EXCM for the rfe */
+    movi a0, PS_EXCM
+    or a2, a2, a0
+    wsr.ps a2
+    rsync
     l32i a0, a3, 0
     l32i a1, a3, 4
     l32i a2, a3, 8
