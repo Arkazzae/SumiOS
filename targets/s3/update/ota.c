@@ -65,7 +65,7 @@ bool ota_authorize(const ota_header_t *h, const ota_running_t *r)
         h->layout != 1 || h->size <= IMAGE_LIMIT || h->size > OTA_LIMIT || h->size % 16 ||
         h->resident.size < 96 || h->resident.size > IMAGE_LIMIT || h->resident.size % 16 ||
         memcmp(h->reserved, (const uint8_t[16]){0}, 16) ||
-        memcmp(h->catalog, r->catalog, 32) || !ota_newer(h->version, r->version))
+        memcmp(h->apps, r->apps, 32) || !ota_newer(h->version, r->version))
         return false;
     uint8_t digest[32];
     s3_sha256_t hash;
@@ -103,7 +103,7 @@ bool ota_confirm(const ota_io_t *io, ota_running_t *r)
     ota_header_t h;
     uint32_t at = ota_meta(r->slot);
     if (!io->read(at, &h, sizeof h) || memcmp(&h.resident, &r->resident, sizeof r->resident) ||
-        memcmp(h.version, r->version, 32) || memcmp(h.catalog, r->catalog, 32) ||
+        memcmp(h.version, r->version, 32) || memcmp(h.apps, r->apps, 32) ||
         !read_word(io, at + OTA_TRIED, OTA_MARK) || !ota_mark(io, at + OTA_ACCEPTED))
         return false;
     r->state = OTA_STABLE;

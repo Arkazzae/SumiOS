@@ -20,7 +20,6 @@ sys.path.insert(0, str(ROOT / "tools/release"))
 sys.path.insert(0, str(ROOT / "tools"))
 from native import describe
 from public_keys import source_keys
-from xtensa_elf import Elf
 
 PACKAGE_SIZE = 8192
 PACKAGE_VERSION = "1.0.0"
@@ -75,12 +74,11 @@ def newer(version):
 
 def update(out):
     raw = (out / "primary.bin").read_bytes()
-    catalog = hashlib.sha256(Elf((out / "primary.elf").read_bytes()).constant("images")).digest()
     running = (ROOT / "version.txt").read_text().strip()
     version = newer(running)
     slot = len(source_keys())
     key = out / "key.pem"
-    desc = describe(raw, catalog, version, slot)
+    desc = describe(raw, version, slot)
     good = desc + sign(key, desc) + raw
     # The same signed header over an image with one changed byte: only the
     # native verifier's image digest can tell.

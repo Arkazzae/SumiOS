@@ -6,8 +6,9 @@ import struct
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+sys.path.insert(0, str(Path(__file__).resolve().parents[4] / "tools"))
+from flash_layout import apps_identity
 from image import decode
-from xtensa_elf import Elf
 
 
 def pin(raw, path):
@@ -29,8 +30,7 @@ if __name__ == "__main__":
         path = Path(sys.argv[1])
         if path.stat().st_size > 0x260000:
             raise ValueError("Primary too large for A/B updates")
-        catalog = Elf(path.with_suffix(".elf").read_bytes()).constant("images")
-        identity = version.encode().ljust(32, b"\0") + hashlib.sha256(catalog).digest()
+        identity = version.encode().ljust(32, b"\0") + apps_identity()
         print("static const uint8_t ota_identity[] = {" + ",".join(map(str, identity)) + "};")
     if primary == rescue:
         raise ValueError("Expected distinct primary and rescue images")

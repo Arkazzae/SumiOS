@@ -395,7 +395,7 @@ static void make_file(const char *v, bool sign_header)
     s3_sha256_end(&r, ignored);
     memcpy(h.resident.digest, r.state, 32);
     sha256(image, IMAGE, h.digest);
-    memcpy(h.catalog, running.catalog, 32);
+    memcpy(h.apps, running.apps, 32);
     uint8_t digest[32];
     sha256(&h, offsetof(ota_header_t, signature), digest);
     sign(digest, h.signature);
@@ -989,7 +989,7 @@ int main(void)
         svc_posix_route(hosts[i], 443, server_port);
 
     running = (ota_running_t){.state = OTA_FACTORY, .slot = OTA_A, .version = "0.1.0-alpha.6"};
-    memset(running.catalog, 0x5a, sizeof running.catalog);
+    memset(running.apps, 0x5a, sizeof running.apps);
     svc_update_bind(&update_board);
     svc_store_bind(&store_board);
     updates();

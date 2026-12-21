@@ -60,6 +60,14 @@ def partitions(root=ROOT):
     return result
 
 
+def apps_identity(layout=None):
+    """What a native update and its loader must agree on about apps: the
+    format and place of the apps partition, never which apps it holds.
+    Raise the number when new firmware could not read the old partition."""
+    apps = (layout or partitions())["apps"]
+    return hashlib.sha256(b"SumiOS S3 apps 1" + struct.pack("<III", apps.offset, apps.size, PAGE)).digest()
+
+
 def partition_table(layout):
     """Compatibility with the table on devices using the two OTA slots."""
     entries = b"".join(struct.pack("<HBBII16sI", 0x50aa, p.kind, p.subtype, p.offset,

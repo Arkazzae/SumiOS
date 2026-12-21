@@ -22,7 +22,9 @@ update apps or repair the rescue image.
 
 The signed [header](ota.h) occupies 256 bytes. Its first 192 bytes bind
 the format, board, version, signing key index, layout, image length,
-resident hash and length, full image hash and app catalog hash. A raw
+resident hash and length, full image hash and a hash of the apps partition's format and
+place. The apps have their own updates, so a system update does not
+depend on which ones are installed. A raw
 64-byte P-256 signature follows, then the native primary image. Slot A
 starts at 0x20000 and B at 0x2c0000. Each allows 0x260000 bytes. Rescue
 occupies 128 KiB at 0x2a0000. Each slot has a 4 KiB metadata sector
@@ -30,7 +32,7 @@ occupies 128 KiB at 0x2a0000. Each slot has a 4 KiB metadata sector
 markers at offsets 256 and 512. These records are specific to this loader.
 
 The [signing tool](../../../tools/release/native.py) reads the output of
-`make s3-apps`, checks its loader, catalog and public keys, and uses
+`make s3-apps`, checks its loader, packages and public keys, and uses
 `version.txt`. It requires the release signing environment and a registered
 key. It creates a new file and refuses to overwrite an existing one.
 The normal release workflow does not distribute this experimental format.

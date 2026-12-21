@@ -12,13 +12,14 @@ enum {
 };
 _Static_assert(OTA_A + OTA_LIMIT <= RESCUE && OTA_B + OTA_LIMIT == 0x520000, "native flash map");
 
-/* The first 192 bytes are signed, including the board, layout and exact
- * app ABI/pins. The resident digest uses the loader's 8 little-endian words. */
+/* The first 192 bytes are signed, including the board, the layout and
+ * the format of the apps partition, but not the apps in it: they have
+ * their own updates. The resident digest uses the loader's 8 little-endian words. */
 typedef struct {
     char magic[16], board[16], version[32];
     uint32_t key, layout, size;
     image_t resident;
-    uint8_t digest[32], catalog[32], reserved[16], signature[64];
+    uint8_t digest[32], apps[32], reserved[16], signature[64];
 } ota_header_t;
 _Static_assert(offsetof(ota_header_t, signature) == 192 && sizeof(ota_header_t) == OTA_PAGE,
                "native update header");
@@ -26,7 +27,7 @@ _Static_assert(offsetof(ota_header_t, signature) == 192 && sizeof(ota_header_t) 
 typedef struct {
     uint32_t state, slot;
     char version[32];
-    uint8_t catalog[32];
+    uint8_t apps[32];
     image_t resident;
 } ota_running_t;
 

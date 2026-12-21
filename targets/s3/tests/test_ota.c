@@ -138,7 +138,7 @@ static void syntax(void)
     CHECK(!stream(&factory, first, size + 1, NULL, 512));
     CHECK(!stream(&factory, second, size, &header[0], 512));
     ota_running_t bad = factory;
-    bad.catalog[0] ^= 1;
+    bad.apps[0] ^= 1;
     CHECK(!stream(&bad, first, size, &header[0], 512));
     CHECK_EQ(changes, 0);
 }
@@ -251,7 +251,7 @@ int main(int argc, char **argv)
         memcpy(header + i, buf, OTA_PAGE);
         size = n;
     }
-    memcpy(factory.catalog, header->catalog, 32);
+    memcpy(factory.apps, header->apps, 32);
     reset();
     syntax();
     interrupted();

@@ -33,7 +33,7 @@ def main():
     if first[256:] != (BOARD / "primary.bin").read_bytes() or first[256:] != second[256:]:
         raise RuntimeError("The test updates must carry the interactive board image")
     try:
-        verify_loader((OTA / "loader.elf").read_bytes(), loader, first[144:176], "unused")
+        verify_loader((OTA / "loader.elf").read_bytes(), loader, "unused")
     except ValueError as error:
         if "key" not in str(error):
             raise

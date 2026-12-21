@@ -31,7 +31,7 @@ In [QEMU](../targets/s3/boot/README.md), the cooperative scheduler runs timers, 
 
 Press H on the carousel to open the [shared shell](../targets/s3/home.c). QEMU verifies first setup, search, game covers, offline Settings, launch and recovery of the chosen home on reboot. The [offline converter](../targets/s3/README.md#convert-a-settings-backup) imports a release settings backup into a separate native volume. The [standalone installer](../targets/s3/install.md) saves and restores a full backup tied to one chip. Tests run a ROM model, boot the factory image and imported settings in QEMU and compare all flash bytes after recovery. Physical installation, drivers, power loss, recovery and online services still need work.
 
-The package build can also install a [signed native system update](../targets/s3/update/README.md) from a virtual card into the inactive slot. QEMU checks startup, confirmation and fallback after a failed trial. The native format requires an existing native loader and the same app catalog. Physical A/B updates and migration from the current release remain untested.
+The package build can also install a [signed native system update](../targets/s3/update/README.md) from a virtual card into the inactive slot. QEMU checks startup, confirmation and fallback after a failed trial. The native format requires an existing native loader with the same apps partition. Physical A/B updates and migration from the current release remain untested.
 
 ### M1 Native Core
 

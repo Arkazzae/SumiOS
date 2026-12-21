@@ -12,7 +12,7 @@ import sys
 import zipfile
 import zlib
 
-from flash_layout import FLASH, PAGE, TABLE, compose, partition_table
+from flash_layout import FLASH, PAGE, TABLE, apps_identity, compose, partition_table
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "targets/s3/boot"))
@@ -51,7 +51,6 @@ def packages(raw, primary, manifest):
                     for name in NAMES)
     if pins not in primary or digest(pins) != manifest["catalog_sha256"]:
         raise ValueError("App pins do not match firmware")
-    return hashlib.sha256(pins).digest()
 
 
 def validate(raw, manifest):
@@ -81,10 +80,10 @@ def validate(raw, manifest):
         raise ValueError("Expected the factory layout with erased settings and OTA records")
     decode(loader, loader=True)
     check_pins(loader, primary, rescue)
-    catalog = packages(parts["apps"], primary, manifest)
+    packages(parts["apps"], primary, manifest)
     version = manifest["source_version"].encode("ascii")
     keys = b"".join(key or bytes(65) for key in source_keys())
-    if (not 0 < len(version) < 32 or version.ljust(32, b"\0") + catalog not in loader
+    if (not 0 < len(version) < 32 or version.ljust(32, b"\0") + apps_identity(LAYOUT) not in loader
             or not keys or keys not in loader or keys not in primary):
         raise ValueError("Factory loader, signing keys or version do not match")
     return raw

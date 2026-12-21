@@ -11,7 +11,7 @@ import tempfile
 import zipfile
 
 from disk import LAYOUT, OUT, programs
-from flash_layout import TABLE, compose, partition_table
+from flash_layout import TABLE, apps_identity, compose, partition_table
 from emulator.run import packages
 from catalog.bind import NAMES, native_image
 from build import image as app_partition
@@ -105,15 +105,15 @@ def verify_primary(elf, primary, apps):
         raise ValueError("Native package pins and packages disagree")
 
 
-def verify_loader(elf, loader, pins, version):
+def verify_loader(elf, loader, version):
     if encode(elf) != loader:
         raise ValueError("Loader ELF and image disagree")
     program = Elf(elf)
     keys = source_keys()
     if not keys or program.constant("KEYS") != b"".join(k or bytes(65) for k in keys):
         raise ValueError("Loader contains a test or unknown update key")
-    if program.constant("ota_identity") != version.encode().ljust(32, b"\0") + pins:
-        raise ValueError("Loader version or package pins disagree")
+    if program.constant("ota_identity") != version.encode().ljust(32, b"\0") + apps_identity():
+        raise ValueError("Loader version or apps layout disagree")
 
 
 def catalog():
@@ -139,7 +139,7 @@ def entries(*, factory=False):
     verify_primary(elf, slots["system_a"], apps)
     pins = hashlib.sha256(Elf(elf).constant("images")).digest()
     version = (ROOT / "version.txt").read_text().strip()
-    verify_loader((BOARD / "loader.elf").read_bytes(), loader, pins, version)
+    verify_loader((BOARD / "loader.elf").read_bytes(), loader, version)
     slots["apps"] = app_image(apps)
     if len(slots["system_a"]) > LAYOUT["system_a"].size - 0x20000:
         raise ValueError("Primary image exceeds the native A/B slot")

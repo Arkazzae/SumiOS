@@ -12,7 +12,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools/release"))
 import pack
 import prepare
-from flash_layout import compose, partition_table, partitions
+from flash_layout import PAGE, apps_identity, compose, partition_table, partitions
 
 
 class Layout(unittest.TestCase):
@@ -88,6 +88,15 @@ class Layout(unittest.TestCase):
                     pack.full_image(dest)
                 path.write_bytes(inputs[name][1])
             self.assertEqual(dest.read_bytes(), expected)
+
+    def test_apps_identity(self):
+        # An update is bound to the place of the apps, not to a build's
+        # list: the loader in a device knows no newer one.
+        apps = self.layout["apps"]
+        expected = hashlib.sha256(b"SumiOS S3 apps 1" + struct.pack("<III", 0x530000, 45 * PAGE, PAGE))
+        self.assertEqual(apps_identity(), expected.digest())
+        for moved in (apps._replace(offset=apps.offset + PAGE), apps._replace(size=apps.size - PAGE)):
+            self.assertNotEqual(apps_identity({**self.layout, "apps": moved}), expected.digest())
 
     def test_prepared_build(self):
         for file in prepare.FILES:

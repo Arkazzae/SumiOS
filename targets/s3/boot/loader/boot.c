@@ -71,7 +71,7 @@ uint32_t boot(void)
     OTA_RUNNING->slot = OTA_A;
     OTA_RUNNING->resident = primary_image;
     memcpy(OTA_RUNNING->version, ota_identity, 32);
-    memcpy(OTA_RUNNING->catalog, ota_identity + 32, 32);
+    memcpy(OTA_RUNNING->apps, ota_identity + 32, 32);
     if (s3_load_slot(OTA_RUNNING, &io, rom_read, map, (uint32_t *)RAM_DATA,
                      (uint32_t *)RAM_CODE, S3_TRIAL, cause)) {
         marker(OTA_RUNNING->slot == OTA_A ? "S3:slot-a\n" : "S3:slot-b\n");

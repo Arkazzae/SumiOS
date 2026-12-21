@@ -9,7 +9,7 @@ import tempfile
 
 ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT / "tools/release"))
-from native import describe, Elf
+from native import describe
 from image import DRAM, IRAM, MAPPED_OFFSET, Segment, header, mapped_pin, trailer
 from public_keys import source_keys
 
@@ -56,11 +56,10 @@ def main():
     out.mkdir(parents=True, exist_ok=True)
     if args.board:
         raw = (args.board / "primary.bin").read_bytes()
-        pins = Elf((args.board / "primary.elf").read_bytes()).constant("images")
+        apps = None
     else:
         raw = synthetic(1)
-        pins = b"fixture"
-    catalog = hashlib.sha256(pins).digest()
+        apps = hashlib.sha256(b"fixture").digest()
     with tempfile.TemporaryDirectory() as work:
         key = Path(work) / "key.pem"
         key.write_bytes(run("ecparam", "-name", "prime256v1", "-genkey", "-noout"))
@@ -69,7 +68,7 @@ def main():
             raise ValueError("Unexpected test key")
 
         def emit(name, image, version):
-            desc = describe(image, catalog, version, len(source_keys()))
+            desc = describe(image, version, len(source_keys()), apps)
             (out / name).write_bytes(desc + sign(key, desc) + image)
 
         emit("first.s3u", raw, "1.2.3-beta.9")

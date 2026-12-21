@@ -4,9 +4,9 @@
  *    then what it says: board, size, SHA-256, address and expiry, against
  *    a clock set by the network (components/update).
  * 2. The first 256 bytes of the image are a native update header. It must
- *    carry the native signature, this board and catalog, a newer version
- *    than the running one and the version and size the description names
- *    (../update/ota.c). Only then is the inactive slot erased.
+ *    carry the native signature, this board and apps partition, a newer
+ *    version than the running one and the version and size the description
+ *    names (../update/ota.c). Only then is the inactive slot erased.
  * 3. The rest goes into the inactive slot as it arrives. Every page is read
  *    back and hashed between network waits, so the scheduler runs between
  *    pieces.
