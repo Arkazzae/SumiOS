@@ -34,7 +34,7 @@ The Portal itself has the desktop, Files, Notes, Paint, Terminal, Live screen, S
 
 **What a window may do.** It runs in a frame with its own sandbox. It can only send messages to the Portal, and the Portal checks each one against the app's `portal.json`. A window may call its own app's service, ask for the app's account form and say that it holds unsaved text. It never reaches Files, Notes, settings, pairing, the Store, another app or another app's account, and it never sees a stored password or token. Official windows and windows from other sources follow the same rules. [Write a window](#write-a-window) has the details.
 
-**Moving files.** One window may also ask about files: FTP's, and only about `/ftp` on the card. The Portal grants it only to the window the firmware carries, or to one the signed list of official apps names, and never to another window from the card. The window cannot choose a file on the card or learn a name there:
+**Moving files.** One window may also ask about files: FTP's, and only about `/ftp` on the card. The Portal grants it to the window the firmware carries, which is the only one the release serves. By the same rule an FTP window on the card gets it once a build serves windows that the signed list of official apps names. No other window from the card ever does. The window cannot choose a file on the card or learn a name there:
 
 - For a download the Portal shows the file's name and size, the server and the folder, and asks each time.
 - For an upload the Portal lists the files in `/ftp`. You pick up to 16, then confirm them all by name and size. They go one after another and stop at the first error. The result of each file stands below the window.
