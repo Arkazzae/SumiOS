@@ -9,7 +9,7 @@ cd "$(dirname "$0")/.."
 sh build.sh "$@"
 . ./sources.sh
 if [ "$#" -eq 1 ]; then
-    # The board with the service layer: a link and size check, not packaged.
+    # The board with the service layer and Weather: a link and size check.
     services_boot "$out/services"
 fi
 "$python" -B ../../tests/device/services/ram.py
@@ -65,6 +65,9 @@ sh boot/loader/build.sh "$dir/trial/primary.bin" "$dir/trial/rescue.bin" "$dir/t
 session="boot/input.c boot/session.c -DS3_ADC_TEST -DS3_I2S_TEST -DS3_AUDIO_SESSION
          -Wl,--wrap=s3_battery_step,--wrap=s3_bus_write"
 if [ "$#" -eq 1 ]; then
+    # The sessions run the packaged board's service network too. The
+    # Portal session's test files leave no room for it.
+    board_objects="$out/services/objects"
     "$python" -B "$unit/native_vectors.py" --file > "$out/update/fixture.update"
     board_boot "$dir/card" --apps --virtual-card boot/input.c boot/card.c boot/card.S \
         -include "$out/update/update_test_key.h"
@@ -77,13 +80,20 @@ if [ "$#" -eq 1 ]; then
         -Wl,--wrap=s3_transfer_usb
     board_boot "$dir/voice" --apps --virtual-files boot/input.c boot/voice.c \
         -DS3_VOICE_SESSION -DS3_I2S_TEST -DS3_AUDIO_SESSION -DS3_ADC_TEST -Wl,--wrap=s3_bus_write
+    # The vault session scripts vault_random, which the service network's
+    # seed would also draw from at boot.
+    board_objects=
     board_boot "$dir/vault" --apps --virtual-files boot/input.c boot/vault_session.c \
         -DS3_VAULT_SESSION -DS3_I2S_TEST -DS3_ADC_TEST -Wl,--wrap=vault_random
+    board_objects="$out/services/objects"
     board_boot "$dir/hid" --apps --virtual-usb boot/hid_session.c \
         -DS3_I2S_TEST -DS3_ADC_TEST -Wl,--wrap=s3_bus_read
+    board_objects=
     board_boot "$dir/portal" --apps --virtual-files --virtual-usb boot/input.c boot/portal_session.c \
         -DS3_I2S_TEST -DS3_ADC_TEST -Wl,--wrap=vault_random
+    board_objects="$out/services/objects"
     board_boot "$dir/session" --apps $session -Wl,--wrap=s3_bus_read
+    board_objects=
     "$python" -BS boot/bundle.py
     "$python" -BS tests/test_bundle.py
     "$python" -BS tests/test_ota.py
