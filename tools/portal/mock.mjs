@@ -18,6 +18,8 @@ import { gzipSync } from 'node:zlib'
 import { encode as encodeBmp, W as BW, H as BH } from '../../components/portal/web/bmp.js'
 import { encodeGroup, SimScreen, TestPicture, W, H, GROUP } from './screen.mjs'
 import { acceptSocket } from './ws.mjs'
+import { EXTENSION_HEADERS, TYPES as EXTENSION_TYPES, parseExtension } from './extension.mjs'
+import { execFileSync } from 'node:child_process'
 
 const here = dirname(fileURLToPath(import.meta.url)), root = resolve(here, '../..')
 
@@ -263,7 +265,48 @@ export function createPortal(options = {}) {
       return null
     }
   }
+  // --- The windows apps bring ---
+
+  // The ones the firmware carries, made from apps/<id>/portal by tools/apps/portal.py each time the
+  // desktop asks for the list, then those in /apps on the card, as the device looks for them.
+  const builtin = JSON.parse(readFileSync(join(root, 'components/portal/extensions.json'), 'utf8'))
+  let carried = new Map()
+  function packBuiltin() {
+    carried = new Map(builtin.map(id => [id, parseExtension(execFileSync('python3',
+      ['-B', join(root, 'tools/apps/portal.py'), join(root, 'apps', id), '-'], { maxBuffer: 1 << 20 }))]))
+  }
+  function extensionOf(id) {
+    if (carried.has(id)) return carried.get(id)
+    try {
+      const found = parseExtension(readFileSync(join(o.card, 'apps', id + '.portal')))
+      return found?.id === id ? found : null
+    } catch {
+      return null
+    }
+  }
+  function extensionIds() {
+    packBuiltin()
+    const ids = [...carried.keys()]
+    let names = []
+    try { names = readdirSync(join(o.card, 'apps')) } catch {}
+    for (const name of names.sort()) {
+      const id = /^([a-z0-9-]{1,15})\.portal$/.exec(name)?.[1]
+      if (id && !ids.includes(id) && ids.length < 16 && extensionOf(id)) ids.push(id)
+    }
+    return ids
+  }
+  function serveExtension(req, res, path) {
+    const [, id, name] = /^\/x\/([a-z0-9-]{1,15})\/([^/]{1,23})$/.exec(path) ?? []
+    if (!carried.size) packBuiltin()
+    const file = id && (req.method === 'GET' || req.method === 'HEAD') ? extensionOf(id)?.files.get(name) : null
+    if (!file) return send(res, 404, 'Not found.\n', { 'Content-Type': 'text/plain; charset=utf-8' })
+    res.writeHead(200, { ...EXTENSION_HEADERS, 'Cache-Control': 'no-cache', 'Content-Encoding': 'gzip',
+      'Content-Type': EXTENSION_TYPES[extension(name)], 'Content-Length': file.length })
+    res.end(req.method === 'HEAD' ? undefined : file)
+  }
+
   function serveStatic(req, res, path) {
+    if (path.startsWith('/x/')) return serveExtension(req, res, path)
     const files = bundle()
     const file = files.get(path === '/' ? '/index.html' : path)
     if (!file || (req.method !== 'GET' && req.method !== 'HEAD'))
@@ -780,7 +823,7 @@ export function createPortal(options = {}) {
   // Each path and its methods. The sockets answer plain requests as a wrong method.
   const ROUTES = {
     '/api/hello': ['GET'], '/api/pair': ['POST'], '/api/logout': ['POST'], '/api/logout-all': ['POST'],
-    '/api/apps': ['GET', 'POST'],
+    '/api/apps': ['GET', 'POST'], '/api/extensions': ['GET'],
     '/api/service': ['POST'], '/api/settings': ['GET', 'POST'],
     '/api/store/package': ['PUT'], '/api/store': ['GET', 'POST'], '/api/store/catalog': ['GET'], '/api/store/installed': ['GET'],
     '/api/status': ['GET'], '/api/files': ['GET'], '/api/file': ['GET', 'PUT', 'DELETE'], '/api/folder': ['POST'],
@@ -826,6 +869,7 @@ export function createPortal(options = {}) {
       case 'POST /api/settings': return changeSettings(req, res)
       case 'GET /api/status': return api(res, 200, status())
       case 'GET /api/apps': case 'POST /api/apps': return apps(req, res, q)
+      case 'GET /api/extensions': return api(res, 200, { extensions: extensionIds() })
       case 'GET /api/files': return files(req, res, q)
       case 'GET /api/file': return getFile(req, res, q)
       case 'PUT /api/file': return putFile(req, res, q)

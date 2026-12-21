@@ -1,7 +1,8 @@
-// All seven clients use the paired device. No upstream URL is fetched by the browser.
+// The clients use the paired device. No upstream URL is fetched by the browser.
 import { request } from './api.js'
 import { h, icon } from './dom.js'
 import { t } from './i18n.js'
+import { accountOf } from './extensions.js'
 
 export const el = (cls, ...kids) => h('div', { class: cls }, ...kids)
 export const button = (text, run, cls = '') => h('button', { type: 'button', class: cls, onClick: run }, text)
@@ -42,7 +43,6 @@ export function call(id, action, arg, alive) {
 
 const specs = {
   mail: 'user password host smtp? send! from?',
-  github: 'repo token? actions!',
   nami: 'url user password',
   news: 'url',
   docker: 'host port? control!',
@@ -51,12 +51,20 @@ const specs = {
 }
 const placeholders = {
   mail: { host: 'imap.gmail.com', smtp: 'smtp.gmail.com', user: 'user@example.com' },
-  github: { repo: 'owner/repo' }, news: { url: 'https://example.com/feed.xml' },
+  news: { url: 'https://example.com/feed.xml' },
   nami: { url: 'https://music.example.com' }, ssh: { pin: 'SHA256:…', port: '22' },
   docker: { port: '2376' }, ftp: { root: '/', port: '21' },
 }
 
+// A field label from the dictionaries, or the field's own name for a field only an app knows.
+const fieldName = name => t('netField_' + name) === 'netField_' + name ? name : t('netField_' + name)
+
 export function accountForm(id, source, save, cancel) {
+  const form = accountOf(id, { spec: specs[id], examples: placeholders[id] ?? {} })
+  // Fields that keep a stored secret when they stay the same.
+  const kept = form.extension ? form.spec.split(' ').filter(f => !/[!*]/.test(f) && !['password', 'token'].includes(f.replace('?', '')))
+    .map(f => f.replace('?', ''))
+    : ['host', 'smtp', 'from', 'url', 'user', 'port', 'pin', 'repo', 'implicit']
   const groups = source.split('[profile]\n').filter(Boolean).map(block =>
     Object.fromEntries(block.trimEnd().split('\n').map(line => {
       const i = line.indexOf('=')
@@ -77,25 +85,25 @@ export function accountForm(id, source, save, cancel) {
       update()
     }, 'remove')
     group.append(h('legend', {}, data.name || t('netNew'), remove))
-    for (const spec of ('name ' + specs[id]).split(' ')) {
-      const name = spec.replace(/[?!]/, ''), check = spec.endsWith('!')
-      const secret = ['password', 'token'].includes(name)
+    for (const spec of ('name ' + form.spec).split(' ')) {
+      const name = spec.replace(/[?!*]/g, ''), check = spec.endsWith('!')
+      const secret = ['password', 'token'].includes(name) || spec.includes('*')
       const type = check ? 'checkbox' : secret ? 'password' : name === 'url' ? 'url' : name === 'port' ? 'number' : 'text'
       const input = h('input', { name, type, value: secret ? '' : data[name] || '', checked: check && data[name] === '1',
         required: !/[?!]/.test(spec), spellcheck: false, autocomplete: secret ? 'new-password' : 'off',
         min: type === 'number' ? 1 : null, max: type === 'number' ? 65535 : null, pattern: name === 'url' ? 'https://.+' : null,
         maxlength: name === 'name' ? 48 : name === 'url' ? 320 : secret ? 256 : 128,
-        placeholder: placeholders[id]?.[name] ?? (spec.endsWith('?') ? t('netOptional') : '') })
-      group.append(h('label', { class: check ? 'check' : '' }, label(t(id === 'mail' && name === 'host' ? 'netImap' : 'netField_' + name)), input))
+        placeholder: form.examples[name] ?? (spec.includes('?') ? t('netOptional') : '') })
+      group.append(h('label', { class: check ? 'check' : '' }, label(id === 'mail' && name === 'host' ? t('netImap') : fieldName(name)), input))
     }
     group.original = groups.indexOf(data)
     if (data.stored === '1') {
       const field = name => group.querySelector('input[name="' + name + '"]')
-      const secret = field('password') || field('token')
+      const secret = field('password') || field('token') || group.querySelector('input[type=password]')
       const clearToken = h('input', { type: 'checkbox' })
       if (field('token')) group.append(h('label', { class: 'check' }, label(t('netClearToken')), clearToken))
       const sync = () => {
-        const same = ['host', 'smtp', 'from', 'url', 'user', 'port', 'pin', 'repo', 'implicit'].every(key => {
+        const same = kept.every(key => {
           const input = field(key)
           if (!input) return true
           return input.type === 'checkbox' ? input.checked === (data[key] === '1') : input.value.trim() === (data[key] || '')

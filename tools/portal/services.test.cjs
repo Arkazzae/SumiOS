@@ -83,6 +83,59 @@ async function test(browser, language, mobile) {
       await get('.win:has(.svc)').screenshot({ path: join(process.env.SUMI_SHOTS, file), animations: 'disabled' })
     }
   }
+  // GitHub's window comes from its app, in a sandboxed frame that reaches the device only
+  // through the Portal's checks.
+  async function github() {
+    await get('.dock [data-shortcut="launcher"]').click()
+    await get('.app-tile:not([data-device]):has(img[src="/x/github/icon.svg"])').click()
+    const gh = page.frameLocator('.ext-frame')
+    await gh.locator('.svc:not([aria-busy]) .svc-entry').first().waitFor()
+    assert.equal(await gh.locator('.svc-entry').count(), 3)
+    assert.equal(await gh.locator('select option').first().textContent(), 'Arkazzae/SumiOS')
+    await gh.locator('.svc-tabs button').nth(2).click()
+    assert.equal(await gh.locator('.svc-entry').count(), 1)
+    await gh.locator('.svc-entry').first().click()
+    await gh.locator('.svc-articlebar button').last().click()
+    await gh.locator('.svc:not([aria-busy]) .svc-diff .ins').waitFor()
+    for (const line of ['github\nhosts\n', 'github\nlist\n0', 'github\nread\n0\tp\t43', 'github\ndiff\n0\tp\t43'])
+      assert(sent.includes(line), line)
+    if (process.env.SUMI_SHOTS) {
+      const file = (mobile ? 'mobile-' : '') + 'github.png'
+      await get('.win:has(.ext)').screenshot({ path: join(process.env.SUMI_SHOTS, file), animations: 'disabled' })
+    }
+    const before = sent.length
+    const inside = page.frames().find(f => f.url().endsWith('/x/github/index.html'))
+    const probe = await inside.evaluate(async () => {
+      const out = { origin: self.origin }
+      try { out.cookie = document.cookie } catch (e) { out.cookie = e.name }
+      try { out.storage = !!localStorage } catch (e) { out.storage = e.name }
+      try { await fetch('/api/files?path=%2F'); out.fetch = 'ok' } catch (e) { out.fetch = e.name }
+      try { out.parent = parent.document.title } catch (e) { out.parent = e.name }
+      const answers = []
+      addEventListener('message', e => { if (e.data?.reply >= 900) answers.push(e.data) })
+      parent.postMessage({ sumi: 1, call: 900, op: 'service', action: 'save', arg: '[profile]\n' }, '*')
+      parent.postMessage({ sumi: 1, call: 901, op: 'files', path: '/' }, '*')
+      parent.postMessage({ sumi: 1, call: 902, op: 'service', action: 'list', arg: '0', id: 'mail' }, '*')
+      parent.postMessage({ sumi: 1, call: 903, op: 'service', action: 'list', arg: 'x'.repeat(9000) }, '*')
+      await new Promise(done => setTimeout(done, 300))
+      out.answers = answers.sort((a, b) => a.reply - b.reply).map(a => a.error)
+      return out
+    })
+    assert.deepEqual(probe, { origin: 'null', cookie: 'SecurityError', storage: 'SecurityError', fetch: 'TypeError',
+      parent: 'SecurityError', answers: ['denied', 'denied', 'denied', 'too-large'] })
+    assert.deepEqual(sent.slice(before), [])
+    await gh.locator('.svc-top > .svc-tool').last().click()
+    await get('.svc-ext .svc-profile [name=repo]').waitFor()
+    assert.equal(await get('.svc-ext .svc-profile [name=repo]').getAttribute('placeholder'), 'owner/repo')
+    assert.equal(await get('.svc-ext .svc-profile [name=token]').getAttribute('type'), 'password')
+    await get('.svc-ext .svc-profile [name=name]').fill('Projekt')
+    await get('.svc-ext .svc-profile [name=repo]').fill('Arkazzae/SumiOS')
+    await get('.svc-ext .svc-settings [type=submit]').click()
+    await gh.locator('.svc:not([aria-busy]) .svc-entry').first().waitFor()
+    assert(sent.includes('github\nsave\n[profile]\nname=Projekt\nrepo=Arkazzae/SumiOS\ntoken=\nactions=0\n'))
+    await get('.win:has(.ext) .wx').click()
+  }
+
   try {
     await page.goto(base)
     await get('.digit').first().fill(portal.code)
@@ -99,12 +152,7 @@ async function test(browser, language, mobile) {
     await wait()
     assert(sent.includes('mail\nsend\nola@example.test\tRe: Okładki w Nami\t1:5\nTest'))
     await close()
-    await launch('github')
-    await get('.svc-entry').nth(1).click()
-    await get('.svc-articlebar button').last().click()
-    await get('.svc-diff .ins').waitFor()
-    await shot('github')
-    await close()
+    await github()
     await launch('nami')
     assert.equal(await get('.nami-song').count(), 4)
     await shot('nami')

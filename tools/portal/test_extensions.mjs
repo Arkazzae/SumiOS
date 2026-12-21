@@ -1,0 +1,198 @@
+// The windows apps bring: the Portal's checks of every message from such a window, and how the
+// mock serves the extension files as the device does. Run: node --test tools/portal/test_extensions.mjs
+import assert from 'node:assert/strict'
+import { execFileSync } from 'node:child_process'
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { request } from 'node:http'
+import { tmpdir } from 'node:os'
+import { dirname, join, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { after, before, describe, test } from 'node:test'
+import { gunzipSync } from 'node:zlib'
+import { ARG_MAX, MESSAGE_MAX, check, makeBridge, readDeclaration } from '../../components/portal/web/ext-bridge.js'
+import { createPortal } from './mock.mjs'
+import { EXTENSION_HEADERS, parseExtension } from './extension.mjs'
+
+const root = resolve(dirname(fileURLToPath(import.meta.url)), '../..')
+const declared = { id: 'github', version: '1.0.0', name: 'GitHub', service: ['hosts', 'list', 'read', 'diff'],
+  account: 'repo token? actions!', window: [896, 556] }
+const frame = { posted: [], postMessage(m, target) { this.posted.push([m, target]) } }
+const message = (data, more = {}) => ({ source: frame, origin: 'null', data, ...more })
+const ask = (call, op, fields = {}) => message({ sumi: 1, call, op, ...fields })
+
+describe('the checks of a message from an app window', () => {
+  test('its own declared calls pass, with the arguments as they are', () => {
+    assert.deepEqual(check(declared, frame, ask(1, 'service', { action: 'list', arg: '0' })),
+      { call: 1, op: 'service', action: 'list', arg: '0' })
+    assert.deepEqual(check(declared, frame, ask(2, 'ready')), { call: 2, op: 'ready' })
+    assert.deepEqual(check(declared, frame, ask(3, 'account')), { call: 3, op: 'account' })
+  })
+
+  test('a call outside the declaration is refused', () => {
+    for (const action of ['send', 'star', 'logs', 'hostsx', 'LIST', ''])
+      assert.deepEqual(check(declared, frame, ask(4, 'service', { action, arg: '' })), { refuse: 'denied', call: 4 }, action)
+    assert.deepEqual(check({ ...declared, account: undefined }, frame, ask(5, 'account')), { refuse: 'denied', call: 5 })
+  })
+
+  test('the calls only the Portal makes are refused even when declared', () => {
+    const greedy = { ...declared, service: [...declared.service, 'settings', 'save', 'poll', 'cancel'] }
+    for (const action of ['settings', 'save', 'poll', 'cancel'])
+      assert.equal(check(greedy, frame, ask(6, 'service', { action, arg: '' })).refuse, 'denied', action)
+  })
+
+  test('Files, settings, pairing and other apps have no call at all', () => {
+    for (const op of ['files', 'file', 'settings', 'pair', 'logout', 'apps', 'store', 'fetch', 'screen'])
+      assert.deepEqual(check(declared, frame, ask(7, op, { path: '/' })), { refuse: 'denied', call: 7 }, op)
+    // The app's id comes from the Portal. A message that names another one is refused.
+    assert.deepEqual(check(declared, frame, ask(8, 'service', { action: 'list', arg: '', id: 'mail' })),
+      { refuse: 'denied', call: 8 })
+    assert.deepEqual(check(declared, frame, ask(9, 'service', { action: 'list', arg: 0 })), { refuse: 'denied', call: 9 })
+  })
+
+  test('a message from another window or origin is not even answered', () => {
+    const other = { postMessage() {} }
+    assert.deepEqual(check(declared, frame, message(ask(1, 'ready').data, { source: other })), { ignore: 'source' })
+    assert.deepEqual(check(declared, frame, message(ask(1, 'ready').data, { source: null })), { ignore: 'source' })
+    for (const origin of ['http://sumi.local', 'https://sumi.local', 'https://evil.example', '', undefined])
+      assert.deepEqual(check(declared, frame, message(ask(1, 'ready').data, { origin })), { ignore: 'origin' }, String(origin))
+    assert.deepEqual(check(declared, null, ask(1, 'ready')), { ignore: 'source' })
+  })
+
+  test('a message of another shape is not answered', () => {
+    for (const data of [null, 'list', [1], { sumi: 2, call: 1, op: 'ready' }, { sumi: 1, call: 0, op: 'ready' },
+      { sumi: 1, call: 1.5, op: 'ready' }, { sumi: 1, call: '1', op: 'ready' }, Object.create({ sumi: 1, call: 1, op: 'ready' })])
+      assert.equal(check(declared, frame, message(data)).ignore, 'shape', JSON.stringify(data))
+  })
+
+  test('an oversized message is refused before anything else', () => {
+    const big = 'x'.repeat(ARG_MAX + 1)
+    assert.deepEqual(check(declared, frame, ask(10, 'service', { action: 'list', arg: big })), { refuse: 'too-large', call: 10 })
+    assert.deepEqual(check(declared, frame, ask(11, 'files', { path: 'x'.repeat(MESSAGE_MAX) })), { refuse: 'too-large', call: 11 })
+    // Bytes count, not characters: 3000 ł are 6000 bytes, 5000 are 10000.
+    assert.equal(check(declared, frame, ask(12, 'service', { action: 'list', arg: 'ł'.repeat(3000) })).op, 'service')
+    assert.equal(check(declared, frame, ask(13, 'service', { action: 'list', arg: 'ł'.repeat(5000) })).refuse, 'too-large')
+  })
+
+  test('only a portal.json of the app asked for is believed', () => {
+    assert.equal(readDeclaration('github', declared), declared)
+    assert.equal(readDeclaration('mail', declared), null)
+    assert.equal(readDeclaration('github', { ...declared, service: ['list', 'save'] }), null)
+    assert.equal(readDeclaration('github', { ...declared, window: [1] }), null)
+    assert.equal(readDeclaration('github', null), null)
+  })
+})
+
+describe('the bridge of one window', () => {
+  function bridge(send) {
+    const sent = [], opened = []
+    frame.posted = []
+    const b = makeBridge({ id: 'github', declared, frame: () => frame, hello: () => ({ language: 'pl' }),
+      send: (action, arg) => { sent.push([action, arg]); return send(action, arg) }, account: () => opened.push(1) })
+    return { b, sent, opened }
+  }
+
+  test('a call goes to the app\'s own service and its answer back to the frame only', async () => {
+    const { b, sent } = bridge(async () => 'row\n')
+    await b.handle(ask(1, 'ready'))
+    await b.handle(ask(2, 'service', { action: 'read', arg: '0\tp\t43' }))
+    assert.deepEqual(sent, [['read', '0\tp\t43']])
+    assert.deepEqual(frame.posted, [
+      [{ sumi: 1, reply: 1, value: { id: 'github', version: '1.0.0', language: 'pl' } }, '*'],
+      [{ sumi: 1, reply: 2, value: 'row\n' }, '*']])
+  })
+
+  test('refused calls never reach the device', async () => {
+    const { b, sent } = bridge(async () => '')
+    await b.handle(ask(1, 'service', { action: 'save', arg: '[profile]\n' }))
+    await b.handle(ask(2, 'files', {}))
+    await b.handle(message(ask(3, 'service', { action: 'list', arg: '' }).data, { origin: 'http://127.0.0.1' }))
+    assert.deepEqual(sent, [])
+    assert.deepEqual(frame.posted.map(([m]) => m), [{ sumi: 1, reply: 1, error: 'denied' }, { sumi: 1, reply: 2, error: 'denied' }])
+  })
+
+  test('one call at a time, and errors carry the device\'s code', async () => {
+    let finish
+    const { b } = bridge(() => new Promise((_, fail) => { finish = fail }))
+    const first = b.handle(ask(1, 'service', { action: 'list', arg: '0' }))
+    await b.handle(ask(2, 'service', { action: 'list', arg: '0' }))
+    finish(Object.assign(new Error('service'), { body: { code: -3 } }))
+    await first
+    assert.deepEqual(frame.posted.map(([m]) => m), [{ sumi: 1, reply: 2, error: 'busy' }, { sumi: 1, reply: 1, error: 'failed', code: -3 }])
+  })
+
+  test('the account form is the Portal\'s, and a closed window answers nothing', async () => {
+    const { b, opened, sent } = bridge(async () => 'x')
+    await b.handle(ask(1, 'account'))
+    assert.equal(opened.length, 1)
+    b.dispose()
+    await b.handle(ask(2, 'service', { action: 'list', arg: '0' }))
+    assert.deepEqual(sent, [])
+    assert.equal(frame.posted.length, 1)
+  })
+})
+
+describe('extension files in the mock', () => {
+  const card = join(mkdtempSync(join(tmpdir(), 'portal-ext-')), 'card')
+  const portal = createPortal({ card })
+  let port, token
+  const call = (method, path, cookie) => new Promise((done, fail) => {
+    const headers = { host: `127.0.0.1:${port}` }
+    if (method === 'POST') headers.origin = `http://${headers.host}`
+    if (cookie) headers.cookie = `sumi=${cookie}`
+    const q = request({ host: '127.0.0.1', port, method, path, headers }, res => {
+      const parts = []
+      res.on('data', d => parts.push(d))
+      res.on('end', () => done({ status: res.statusCode, headers: res.headers, raw: Buffer.concat(parts) }))
+    })
+    q.on('error', fail)
+    q.end(method === 'POST' ? JSON.stringify({ code: portal.code }) : undefined)
+  })
+  before(() => new Promise(done => portal.server.listen(0, '127.0.0.1', async () => {
+    port = portal.server.address().port
+    token = JSON.parse((await call('POST', '/api/pair')).raw).token
+    done()
+  })))
+  after(async () => {
+    await portal.close()
+    rmSync(dirname(card), { recursive: true, force: true })
+  })
+
+  test('the list needs a session and names the carried windows first', async () => {
+    assert.equal((await call('GET', '/api/extensions')).status, 401)
+    const r = await call('GET', '/api/extensions', token)
+    assert.deepEqual(JSON.parse(r.raw), { extensions: ['github'] })
+  })
+
+  test('each file goes gzipped, sandboxed and framed only by the Portal', async () => {
+    const r = await call('GET', '/x/github/index.html')
+    assert.equal(r.status, 200)
+    for (const [k, v] of Object.entries(EXTENSION_HEADERS)) assert.equal(r.headers[k.toLowerCase()], v, k)
+    assert.match(r.headers['content-security-policy'], /^sandbox allow-scripts;/)
+    assert.doesNotMatch(r.headers['content-security-policy'], /allow-same-origin|connect-src 'self'/)
+    assert.equal(r.headers['content-encoding'], 'gzip')
+    assert.equal(r.headers['content-type'], 'text/html; charset=utf-8')
+    assert.match(gunzipSync(r.raw).toString(), /<script src="sumi.js">/)
+    const declared = JSON.parse(gunzipSync((await call('GET', '/x/github/portal.json')).raw))
+    assert.deepEqual(declared.service, ['hosts', 'list', 'read', 'diff'])
+    for (const path of ['/x/github/', '/x/github/../index.html', '/x/github/missing.js', '/x/mail/index.html',
+      '/x/GitHub/index.html', '/x/github/index.html/x'])
+      assert.equal((await call('GET', path)).status, 404, path)
+  })
+
+  test('a window on the card is served by its id, and a file made for another id is not', async () => {
+    const data = execFileSync('python3', ['-B', join(root, 'tools/apps/portal.py'), join(root, 'apps/github'), '-'])
+    const found = parseExtension(data)
+    assert.equal(found.id, 'github')
+    mkdirSync(join(card, 'apps'), { recursive: true })
+    writeFileSync(join(card, 'apps', 'github.portal'), data)
+    writeFileSync(join(card, 'apps', 'other.portal'), data)
+    writeFileSync(join(card, 'apps', 'broken.portal'), data.subarray(0, 100))
+    const fake = Buffer.from(data)
+    fake.write('demo\0\0', 12, 'latin1')
+    writeFileSync(join(card, 'apps', 'demo.portal'), fake)
+    assert.deepEqual(JSON.parse((await call('GET', '/api/extensions', token)).raw), { extensions: ['github', 'demo'] })
+    assert.equal((await call('GET', '/x/demo/app.js')).status, 200)
+    assert.equal((await call('GET', '/x/other/app.js')).status, 404)
+    assert.equal((await call('GET', '/x/broken/app.js')).status, 404)
+  })
+})

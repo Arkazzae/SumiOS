@@ -2,6 +2,7 @@
 import { post } from './api.js'
 import { desktopMotion } from './desktop-motion.js'
 import { services } from './device-app.js'
+import { extensions, iconOf } from './extensions.js'
 import { device, localNow, refresh, startStatus, stopStatus } from './device.js'
 import { dockGestures } from './dock.js'
 import { batteryIcon, h, icon, PATHS, wifiIcon } from './dom.js'
@@ -16,11 +17,12 @@ import { makeNotes } from './win-notes.js'
 import { makePaint } from './win-paint.js'
 import { makeStore } from './win-store.js'
 import { makeService } from './win-service.js'
+import { makeExtension } from './win-ext.js'
 import { makeSettings } from './win-settings.js'
 import { makeScreen } from './win-screen.js'
 
 // Sizes from the design: width, height of the content, and the least of each.
-const APPS = [
+const CORE = [
   { id: 'screen', make: makeScreen, w: 732, h: 504, minW: 340, minH: 306 },
   { id: 'files', make: makeFiles, w: 960, h: 524, minW: 340, minH: 310 },
   { id: 'notes', make: makeNotes, w: 900, h: 530, minW: 360, minH: 320 },
@@ -29,8 +31,13 @@ const APPS = [
   { id: 'settings', make: makeSettings, w: 810, h: 516, minW: 348, minH: 348 },
   { id: 'terminal', make: makeTerminal, w: 704, h: 418, minW: 340, minH: 212, apart: true },
 ]
-APPS.push(...services.map(id => ({ id, service: true, w: 896, h: 556, minW: 326, minH: 322,
-  make: (body, ctx, arg) => makeService(id, body, ctx, arg) })))
+// The core windows, the service clients the Portal has, and the windows the apps brought.
+const windows = () => [...CORE,
+  ...services.map(id => ({ id, service: true, w: 896, h: 556, minW: 326, minH: 322,
+    make: (body, ctx, arg) => makeService(id, body, ctx, arg) })),
+  ...[...extensions].map(([id, declared]) => ({ id, service: true, w: declared.window[0], h: declared.window[1],
+    minW: 326, minH: 322, make: makeExtension(id, declared) }))]
+let APPS = windows()
 const START = { store: [0, 0], settings: [0, 0], screen: [800, 120], files: [400, 60], notes: [760, 36], paint: [300, 30], terminal: [740, 96] }
 const BAR = 46
 
@@ -43,6 +50,7 @@ export function hideDesk() {
 
 export function showDesk(root, loggedOut) {
   hideDesk()
+  APPS = windows()
   const stops = []
   const wins = {}
   let top = 10
@@ -411,7 +419,7 @@ export function showDesk(root, loggedOut) {
     w.maxButton = button('', '', '', null, () => maximize(w))
     const title = h('span', { class: 'win-title', text: name })
     const barEl = h('div', { class: 'bar', onContextmenu: e => appMenu(e, w.app.id) },
-      h('img', { src: `/icons/${w.app.id}.svg`, alt: '', draggable: 'false', width: 22, height: 22 }), title,
+      h('img', { src: iconOf(w.app.id), alt: '', draggable: 'false', width: 22, height: 22 }), title,
       hint(button('', t('minimizeA', { name }), t('minimize'), PATHS.minimize, () => minimize(w)), 'minimize'),
       w.maxButton,
       hint(button('wx', t('closeA', { name }), t('close'), PATHS.close, () => closeApp(w.app.id)), 'close'))
@@ -516,7 +524,7 @@ export function showDesk(root, loggedOut) {
   }
 
   const launch = id => ({ text: t(id), key: id, run: () => id === 'launcher' ? showLauncher() : openFromKeys(id),
-    icon: h('img', { src: '/icons/' + id + '.svg', width: 18, height: 18, alt: '' }) })
+    icon: h('img', { src: iconOf(id), width: 18, height: 18, alt: '' }) })
   const symbol = path => icon(path, { size: 18, stroke: 1.35 })
   const desktopAction = () => ({ text: t(active() ? 'showDesktop' : 'keyRestore'), key: 'keyDesktop',
     icon: symbol('M2 3h12v8H2zM8 11v2M5.5 13h5'), run: toggleDesktop })

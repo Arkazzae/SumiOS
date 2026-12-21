@@ -4,9 +4,10 @@ import { onCardChange } from './device.js'
 import { h, icon, PATHS } from './dom.js'
 import { fold, locale, t } from './i18n.js'
 import { deviceIcon, hasWebApp, launchDeviceApp } from './device-app.js'
+import { iconOf } from './extensions.js'
 
 const appIcon = app => app.web
-  ? h('img', { src: `/icons/${app.id}.svg`, width: 76, height: 76, alt: '' })
+  ? h('img', { src: iconOf(app.id), width: 76, height: 76, alt: '' })
   : deviceIcon(app, 'app-icon')
 
 export function makeLauncher({ apps, openApp, close, menu }) {

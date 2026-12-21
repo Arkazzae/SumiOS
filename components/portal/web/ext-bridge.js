@@ -1,0 +1,98 @@
+// The Portal's side of an app window. The window runs in a sandboxed frame with no origin of its
+// own, so it has no cookie and no fetch to the device. Every call it makes arrives here as a
+// message and is checked against what its app declared in portal.json: its own service's calls
+// and its own account form, nothing else. No DOM here, so the checks run in Node too.
+
+export const ARG_MAX = 8192 // Bytes of the argument of a call, as UTF-8.
+export const MESSAGE_MAX = ARG_MAX + 256 // Characters of the whole message, as JSON.
+// Calls only the Portal makes: the account form's and the ticket's.
+export const CORE_ONLY = new Set(['settings', 'save', 'poll', 'cancel'])
+const OPS = { ready: ['sumi', 'call', 'op'], account: ['sumi', 'call', 'op'],
+  service: ['sumi', 'call', 'op', 'action', 'arg'] }
+const bytes = s => new TextEncoder().encode(s).length
+
+// What a message asks, or why it is refused. A message that is not from the frame is not
+// answered at all: { ignore }. One that is gets { refuse, call } and an answer that says so.
+export function check(declared, frame, event) {
+  if (!frame || event.source !== frame) return { ignore: 'source' }
+  // A sandboxed frame without allow-same-origin always says "null".
+  if (event.origin !== 'null') return { ignore: 'origin' }
+  const m = event.data
+  if (!m || typeof m !== 'object' || Array.isArray(m) || Object.getPrototypeOf(m) !== Object.prototype ||
+      m.sumi !== 1) return { ignore: 'shape' }
+  const call = Number.isInteger(m.call) && m.call > 0 && m.call < 2 ** 31 ? m.call : 0
+  if (!call) return { ignore: 'shape' }
+  let size
+  try { size = JSON.stringify(m).length } catch { return { refuse: 'denied', call } }
+  if (size > MESSAGE_MAX) return { refuse: 'too-large', call }
+  const keys = OPS[m.op]
+  if (!keys || Object.keys(m).some(k => !keys.includes(k))) return { refuse: 'denied', call }
+  if (m.op === 'account') return declared.account === undefined ? { refuse: 'denied', call } : { call, op: 'account' }
+  if (m.op === 'ready') return { call, op: 'ready' }
+  const { action, arg } = m
+  if (typeof action !== 'string' || typeof arg !== 'string' || CORE_ONLY.has(action) ||
+      !Array.isArray(declared.service) || !declared.service.includes(action)) return { refuse: 'denied', call }
+  if (bytes(arg) > ARG_MAX) return { refuse: 'too-large', call }
+  return { call, op: 'service', action, arg }
+}
+
+// The words a failed service call is answered with. The device's code goes along.
+function failure(e) {
+  if (e?.word === 'https') return { error: 'https' }
+  if (e?.message === 'closed' || e?.message === 'cancel') return { error: 'closed' }
+  const code = e?.body?.code
+  return Number.isInteger(code) ? { error: 'failed', code } : { error: 'failed' }
+}
+
+// Answers one frame. `send(action, arg)` makes the call to the app's own service, with the app's
+// id put in by the caller; `account()` shows the Portal's account form. One call at a time.
+export function makeBridge({ id, declared, frame, send, account, hello }) {
+  let pending = 0, live = true
+  const answer = (call, fields) => {
+    // The frame's origin is opaque, so no other target can be named. Only its window gets it.
+    if (live) frame()?.postMessage({ sumi: 1, reply: call, ...fields }, '*')
+  }
+  async function handle(event) {
+    if (!live) return null
+    const asked = check(declared, frame(), event)
+    if (asked.ignore) return asked
+    const { call } = asked
+    if (asked.refuse) {
+      answer(call, { error: asked.refuse })
+      return asked
+    }
+    if (asked.op === 'ready') {
+      answer(call, { value: { id, version: declared.version, ...hello() } })
+      return asked
+    }
+    if (asked.op === 'account') {
+      answer(call, { value: true })
+      account()
+      return asked
+    }
+    if (pending) {
+      answer(call, { error: 'busy' })
+      return { refuse: 'busy', call }
+    }
+    pending = call
+    try {
+      const value = await send(asked.action, asked.arg)
+      answer(call, { value: String(value) })
+    } catch (e) {
+      answer(call, failure(e))
+    } finally {
+      pending = 0
+    }
+    return asked
+  }
+  return { handle, dispose() { live = false } }
+}
+
+// A portal.json as the device served it, or null. The id has to be the one asked for.
+export function readDeclaration(id, value) {
+  if (!value || typeof value !== 'object' || value.id !== id || typeof value.name !== 'string' ||
+      !Array.isArray(value.service) || !value.service.every(a => typeof a === 'string' && !CORE_ONLY.has(a)) ||
+      !Array.isArray(value.window) || value.window.length !== 2 || !value.window.every(Number.isInteger) ||
+      (value.account !== undefined && typeof value.account !== 'string')) return null
+  return value
+}

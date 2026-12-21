@@ -20,7 +20,28 @@ The portal stays on until it is turned off in Settings, Wi-Fi goes, or the devic
 
 Open **Applications → Web desktop** for Mail, GitHub, Nami, News, Docker, FTP and SSH. Select **Settings → App accounts** or the account icon in an application to manage profiles. The Cardputer connects to the configured servers. Each application has a separate browser window and a native view that works with Portal off. Nami plays on the device. The native and browser interfaces share the profiles and one network worker. If it is busy, wait for the active operation to finish.
 
+GitHub's window comes with its app, as the next section describes. It looks and works as before.
+
 The [Polish guide](aplikacje.md) covers setup, supported protocols and controls. You can also edit the [sample profiles](../examples/accounts/) and copy the ones you need to `/accounts` on the card. Ordinary file access hides that directory. The account editor never returns stored secrets. Passwords, tokens and keys on the microSD are readable to anyone with the card or native code execution. Paired browsers can act as the configured users. Grant limited access and pair only trusted clients.
+
+## Windows that apps bring
+
+The Portal itself has the desktop, Files, Notes, Paint, Terminal, Live screen, Store, Settings, the Applications list, the App accounts editor, pairing and HTTPS. An app can bring a window of its own for the Portal. GitHub is the first. Mail, Nami, News, Docker, FTP and SSH still have windows in the Portal itself.
+
+**The file.** An app's window is one file next to its package, `<id>.portal`. It holds the window's page, scripts, styles, icon and `portal.json`, each one gzipped, in at most 64 KiB. The package stays byte for byte the same. [docs/apps.md](apps.md#a-window-in-the-portal) says how an app makes one.
+
+**Where the device finds it.** The firmware carries the windows of its own services, such as GitHub's. Any other comes from `/apps/<id>.portal` on the card, and the Portal lists it after pairing. A window on the card never replaces one the firmware carries. With the card out, a window from the card is not listed, and one already open says it could not connect. Insert the card and reload the page. Copying a window to flash with its app comes later.
+
+**What a window may do.** It runs in a frame with its own sandbox. It has no address of its own, no cookie, no storage and no network. It cannot read the Portal's page. It can only send messages to the Portal, and the Portal checks each one against the app's `portal.json`:
+
+- It may call its own app's service, and only the calls the app declared. The Portal adds the app's id itself.
+- It may ask the Portal to open the app's account form. The form is the Portal's own, so the window never sees a stored password or token.
+- It never reaches Files, Notes, settings, pairing, the Store, another app or another app's account.
+- A message from anywhere else, a message larger than 8 KiB, a second call while one is still running, and a call outside the declaration are refused.
+
+Official windows and windows from other sources follow the same rules. The device sends each file with a policy that keeps the sandbox even when the file is opened on its own.
+
+The native build's [USB Portal](../targets/s3/net/README.md) has no app windows yet. When it gets them, it will serve only a window whose size and SHA-256 a `portal` line of the [signed list of official apps](versioning.md#the-list-of-official-apps) names.
 
 ## In the browser
 
@@ -135,6 +156,7 @@ It needs only Python 3.9. Everything it can do is in [tools/sumi/README.md](../t
 
 ## Safety
 
+- The files of app windows, under `/x/`, are public code and need no pairing. They hold no data from the device. A window gets data only through the Portal's checks.
 - Only devices on the same network can reach the Portal. Opening Store fetches the [public index](https://raw.githubusercontent.com/Arkazzae/SumiOS/HEAD/sumios.json) directly from GitHub without credentials or a referrer. Search terms, the installed list and Portal session credentials stay local. Over USB the browser also requests the confirmed package from the official repository. GitHub sees that package path. The browser omits credentials and the referrer and rejects redirects.
 - A browser or computer needs the code from the screen once, then stays paired for 90 days from its last visit. At most 8 are remembered.
 - After three wrong codes the device waits before it checks another, longer each time.
@@ -150,6 +172,8 @@ A paired `POST /api/service` accepts a plain text body with the application ID, 
 A paired `GET /api/settings` returns the settings, a `version` and localized `cities`. Send only changed writable fields and that version in a JSON `POST /api/settings`, for example `{"version":3,"volume":6}`. The response contains the updated snapshot. A stale version returns HTTP 409 (`conflict`). The browser keeps the draft until you choose **Refresh** to discard it and load the current values. Reapply the changes you still want. A busy device returns HTTP 503. Retry once it is ready.
 
 The paired launcher's `GET /api/apps?offset=0` returns up to five entries in `apps`, including each ID, localized name and optional base64 icon. Follow `next` until it is zero. `POST /api/apps` takes the installed ID alone as its text body. A successful response means the screen task accepted the request. The device handles opening the package and displays any errors. A missing ID returns HTTP 409, a busy device HTTP 503. The loopback simulator can launch only installed apps whose sources are included in the checkout.
+
+A paired `GET /api/extensions` lists the app windows there are, as `{"extensions":["github"]}`: those the firmware carries, then those on the card, at most 16. `GET /x/<id>/<name>` gives one file of a window, gzipped. `/x/<id>/portal.json` is what the app declared. The bridge's checks are in [`ext-bridge.js`](../components/portal/web/ext-bridge.js), and the device's reader of the file in [`extension.c`](../components/portal/src/extension.c).
 
 To work on the web pages without a device:
 
@@ -179,6 +203,8 @@ The authenticated device API returns status at `GET /api/store` and launcher IDs
 
 With `usb: true`, the device looks up a trusted offer locally. Its `file`, `size`, `version` and `sha256` determine the download. After the user confirms and the browser has checked the file, `install` starts the receiver. Send raw chunks of up to 2048 bytes with `PUT /api/store/package?id=<id>&token=<token>&offset=<offset>`. Begin at zero and require `next` to equal the offset plus the chunk length. Retry a chunk only on explicit HTTP 503. Poll the Store for the final outcome. The last acknowledgement alone does not establish a successful installation.
 
-Run `node tools/portal/services.test.cjs` with Playwright and Chromium for the seven application windows on a simulated device. Set `SUMI_SHOTS` for screenshots and optionally `CHROME_BIN` for a local Chromium executable. Run `node --test tools/portal/test_mock.mjs` for the HTTP tests. With Playwright and Chromium available, run `node tools/portal/browser.test.cjs` for paired desktop and mobile checks in Polish and English. `NODE_PATH` may point to a separate Playwright installation. Set `PORTAL_SHOTS` to an output folder to save screenshots and optionally set `PORTAL_TEST_APP=apps/calculator` to start the live app simulator.
+The mock makes the windows the firmware carries from `apps/<id>/portal` on each visit, and serves the others from `apps/<id>.portal` in its card folder. Run `node --test tools/portal/test_extensions.mjs` for the checks of the bridge and the serving of the files.
+
+Run `node tools/portal/services.test.cjs` with Playwright and Chromium for the seven application windows on a simulated device. It also checks that GitHub's window cannot read cookies or storage, fetch from the device or make a call it did not declare. Set `SUMI_SHOTS` for screenshots and optionally `CHROME_BIN` for a local Chromium executable. Run `node --test tools/portal/test_mock.mjs` for the HTTP tests. With Playwright and Chromium available, run `node tools/portal/browser.test.cjs` for paired desktop and mobile checks in Polish and English. `NODE_PATH` may point to a separate Playwright installation. Set `PORTAL_SHOTS` to an output folder to save screenshots and optionally set `PORTAL_TEST_APP=apps/calculator` to start the live app simulator.
 
 By default the Chromium tests intercept GitHub requests and serve the index and packages from the checkout. Set `PORTAL_PUBLIC=1` for a live public index and QR package download in the Polish USB test. Uploads still go only to the loopback mock. Set `PORTAL_USB_SHOTS` to a folder for USB confirmation and transfer screenshots.

@@ -2,6 +2,7 @@
 import { request } from './api.js'
 import { refresh } from './device.js'
 import { h, icon } from './dom.js'
+import { extensions } from './extensions.js'
 
 // Packed GFX paths contain only absolute moves, lines and quadratic curves.
 export function unpack(parts) {
@@ -31,8 +32,11 @@ export function deviceIcon(app, cls) {
     path ? icon(path, { size: 50, box: 256, fill: true }) : [...app.name][0])
 }
 
-export const services = ['mail', 'github', 'nami', 'news', 'docker', 'ftp', 'ssh']
-export const hasWebApp = id => services.includes(id) || ['notes', 'paint', 'files', 'terminal'].includes(id)
+// The service clients the Portal has. Others come with their apps, see extensions.js.
+export const services = ['mail', 'nami', 'news', 'docker', 'ftp', 'ssh']
+export const hasWebApp = id => services.includes(id) || extensions.has(id) || ['notes', 'paint', 'files', 'terminal'].includes(id)
+// The apps whose accounts Settings lists: the service clients, then the apps that declared one.
+export const accountApps = () => [...services, ...[...extensions].filter(([, d]) => d.account !== undefined).map(([id]) => id)]
 
 export async function launchDeviceApp(id) {
   await request('POST', '/api/apps', { body: id })

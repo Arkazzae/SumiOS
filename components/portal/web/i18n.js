@@ -12,7 +12,19 @@ export const locale = () => (lang === 'en' ? 'en-GB' : 'pl-PL')
 // Searches in all the desktop apps accept input without Polish accents.
 export const fold = s => s.toLowerCase().replaceAll('ł', 'l').normalize('NFD').replace(/\p{M}/gu, '')
 
+// Names and account hints of the apps that bring their own Portal window, by language. An app
+// never takes a key the dictionaries already have.
+const apps = new Map()
+export function nameApp(id, { name, names = {}, help = {} }) {
+  const keys = [id, 'net_' + id]
+  if (keys.some(key => Object.hasOwn(PL, key) || Object.hasOwn(EN, key))) return false
+  apps.set(id, { en: names.en || name, pl: names.pl || name })
+  apps.set('net_' + id, { en: help.en || help.pl || '', pl: help.pl || help.en || '' })
+  return true
+}
+
 export function t(key, vars = {}) {
+  if (apps.has(key)) return apps.get(key)[lang]
   let s = (lang === 'en' ? EN : PL)[key] ?? PL[key] ?? key
   if (typeof s === 'object' && !Array.isArray(s) && 'n' in vars)
     s = s[new Intl.PluralRules(locale()).select(vars.n)] ?? s.other

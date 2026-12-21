@@ -111,7 +111,7 @@ portal radio 1.1.0 4096 ab12…
 
 The first line is the format tag `sumios-apps`, the format `1` and the number of the list. Every other line is one package version: its kind, id, version, size in bytes and SHA-256.
 
-- The kind is `app`, a package, or `portal`, the Portal extension of an app. Nothing launches from a `portal` line yet.
+- The kind is `app`, a package, or `portal`, the [window an app brings to the Portal](portal.md#windows-that-apps-bring). A `portal` line comes from the version's `portal` in `sumios.json`. The native system does not serve windows yet. When it does, it serves only one whose size and SHA-256 a `portal` line names.
 - The id is 1 to 15 of `a-z`, `0-9` and `-`. The version is 1 to 15 of `0-9`, `A-Z`, `a-z`, `.` and `-`.
 - The number of the list and the size are decimal, from 1 to 4294967295, without a leading zero. The SHA-256 is 64 lower-case hex digits.
 - Fields are separated by one space. Every line ends with LF, the last one too. There is no CR, no empty line and no space at the end of a line.

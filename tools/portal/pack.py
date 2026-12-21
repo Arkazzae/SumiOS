@@ -9,9 +9,14 @@ fixed level), so the source changes only when a file does. The table holds the p
 asks for, the content type, the gzipped bytes, their size and their ETag: the first 16 hex digits of
 the SHA-256 of the gzipped bytes, quoted, as section 7 of the contract says. Fails when the bundle
 passes the budget of the contract.
+
+It also carries the windows of the services the firmware has, which their apps bring: each one an
+extension file made by tools/apps/portal.py from apps/<id>/portal, for the ids in
+components/portal/extensions.json, as the card would hold it.
 """
 import gzip
 import hashlib
+import importlib.util
 import json
 import os
 import re
@@ -20,8 +25,12 @@ import sys
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 WEB = os.path.join(ROOT, "components", "portal", "web")
 OUT = os.path.join(ROOT, "build", "portal", "portal_web.c")
-BUDGET = 184 * 1024  # Desktop and the seven on-device service clients.
+BUDGET = 184 * 1024  # Desktop and the service clients the Portal still has.
 LEVEL = 9
+CARRIED = os.path.join(ROOT, "components", "portal", "extensions.json")
+# Ids the Portal's own windows and service clients use. A carried window never takes one.
+CORE = {"screen", "files", "notes", "paint", "store", "settings", "terminal", "launcher",
+        "mail", "nami", "news", "docker", "ftp", "ssh"}
 
 TYPES = {
     ".wasm": "application/wasm",
@@ -135,6 +144,29 @@ def content(rel):
     return i18n(data.decode()) if rel == "i18n.js" else data
 
 
+def extensions():
+    """Id and bytes of each window the firmware carries, checked as the device reads them."""
+    spec = importlib.util.spec_from_file_location("portal", os.path.join(ROOT, "tools", "apps", "portal.py"))
+    tool = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(tool)
+    with open(CARRIED, encoding="utf-8") as f:
+        ids = json.load(f)
+    if not isinstance(ids, list) or len(set(ids)) != len(ids) or len(ids) > 16:
+        raise ValueError("extensions.json is a list of up to 16 different app ids")
+    out = []
+    for ident in ids:
+        if not isinstance(ident, str) or not re.fullmatch("[a-z0-9-]{1,15}", ident) or ident in CORE:
+            raise ValueError(f"{ident!r} cannot be the id of a carried window")
+        try:
+            data = tool.pack(os.path.join(ROOT, "apps", ident))
+            if tool.parse(data)["id"] != ident:
+                raise ValueError(f"the window of {ident} is made for another id")
+        except (OSError, tool.Refused) as why:
+            raise ValueError(f"the window of {ident}: {why}")
+        out.append((ident, data))
+    return out
+
+
 def main():
     if len(sys.argv) == 3 and sys.argv[1] == "--summaries":
         summaries(sys.argv[2])
@@ -158,6 +190,12 @@ def main():
     print(f"{total:8d}  total, gzipped (budget {BUDGET})")
     if total > BUDGET:
         sys.exit(f"pack.py: the bundle is {total} bytes gzipped, over the budget of {BUDGET}")
+    carried = []
+    for i, (ident, packed) in enumerate(extensions()):
+        print(f"{len(packed):8d}  window of {ident}")
+        rows = [", ".join(f"0x{b:02x}" for b in packed[at:at + 16]) for at in range(0, len(packed), 16)]
+        data.append(f"static const uint8_t extension_{i}[{len(packed)}] = {{\n    " + ",\n    ".join(rows) + ",\n};\n")
+        carried.append(f"    {{{c_string(ident)}, extension_{i}, {len(packed)}}},")
     source = (
         "/* Made by tools/portal/pack.py from components/portal/web. Do not edit. */\n"
         "#include \"portal/web.h\"\n\n"
@@ -166,6 +204,10 @@ def main():
         + "\n".join(table)
         + "\n};\n"
         + f"const size_t portal_web_count = {len(table)};\n"
+        # An empty list still needs a size of at least one for C.
+        + f"\nconst portal_extension_t portal_extensions[{max(len(carried), 1)}] = {{\n"
+        + ("\n".join(carried) or "    {0},") + "\n};\n"
+        + f"const size_t portal_extension_count = {len(carried)};\n"
     )
     os.makedirs(os.path.dirname(out), exist_ok=True)
     with open(out, "w", encoding="utf-8") as f:

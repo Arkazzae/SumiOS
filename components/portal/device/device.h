@@ -82,6 +82,9 @@ esp_err_t http_json(httpd_req_t *req, const char *status, const char *json, size
 esp_err_t http_error(httpd_req_t *req, const char *status, const char *word);
 /* The common headers of section 7, on any answer. */
 void http_headers(httpd_req_t *req);
+/* The headers of a file of an app's window instead: a sandbox with no origin of its own and no
+ * network, framed only by the Portal's own page. */
+void http_sandboxed(httpd_req_t *req);
 /* A piece of the body, as httpd_req_recv, counted so that an answer knows whether all was read.
  * A wait longer than the server's timeout is a failure: no client holds the server's task. */
 int http_recv(httpd_req_t *req, void *out, size_t size);
@@ -94,6 +97,10 @@ esp_err_t web_put(httpd_req_t *req, const char *query, size_t size);
 esp_err_t web_delete(httpd_req_t *req, const char *query, size_t size);
 esp_err_t web_folder(httpd_req_t *req, const char *query, size_t size);
 esp_err_t web_move(httpd_req_t *req, const char *query, size_t size);
+/* A file of an app's window, /x/<id>/<name>, from the firmware or from /apps/<id>.portal. */
+esp_err_t web_extension(httpd_req_t *req, const char *path, size_t size);
+/* The ids of the windows there are, as {"extensions":[...]}. */
+esp_err_t web_extensions(httpd_req_t *req);
 
 /* --- live.c: section 5. --- */
 

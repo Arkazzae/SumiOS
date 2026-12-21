@@ -177,11 +177,42 @@ CHECK(stage_picture("one"));
 
 [`apps/level`](../apps/level) is a complete small app to start from.
 
+## A window in the Portal
+
+An app can bring its own window to the [Portal](portal.md#windows-that-apps-bring). Put its page in a `portal/` folder next to `app.c`, with `index.html` and `icon.svg`, and add a `portal` key to `app.json`:
+
+```json
+"portal": {
+  "service": ["hosts", "list", "read", "diff"],
+  "account": "repo token? actions!",
+  "help": {"en": "Enter owner/repo.", "pl": "Podaj repozytorium."},
+  "examples": {"repo": "owner/repo"},
+  "window": [896, 556]
+}
+```
+
+- `service` lists the calls the window may make to the app's own service on the device, up to 16 names of `a-z`. `settings`, `save`, `poll` and `cancel` belong to the Portal and are refused.
+- `account` lists the fields of the app's account in the syntax of the network manifest: `?` marks an optional field, `!` a yes/no field and `*` a secret. `password` and `token` are always secret. At most 8 fields, none named `name`, `keep` or `stored`. Without it the window has no account.
+- `help` is the hint above the account form by language, at most 240 bytes. `examples` fills empty fields with a sample.
+- `window` is the first width and height, from 320 × 240 to 1600 × 1200. The default is 896 × 556.
+
+The page loads [`sumi.js`](../sdk/portal/sumi.js), which the build adds, and talks to the Portal through it:
+
+```js
+const hello = await sumi.ready()            // { id, version, language }
+const rows = await sumi.service('list', '0') // the service's answer, as text
+sumi.account()                               // the Portal's own form for the account
+```
+
+A refused or failed call rejects with an error whose `word` says why: `denied`, `too-large`, `busy`, `https`, `closed` or `failed`. A device error also has its `code`. One call runs at a time, and an argument has at most 8 KiB. The page has no network and no storage. Its scripts and styles are files in `portal/`, never inline, and it builds its elements without `innerHTML`.
+
+The build makes `<id>.portal` next to the package: `python3 tools/apps/portal.py apps/<id> build/apps/<id>.portal`, or `tools/apps/build.py` with the package. Names in `portal/` have `a-z`, `0-9`, `_` and `-`, at most 18 before one of `.html`, `.js`, `.css`, `.svg`, `.json` or `.png`. The whole file has at most 16 files and 64 KiB. The files in `portal/` are part of the app's sources, so a change to them needs a higher version. [`apps/github/portal`](../apps/github/portal) is a complete window.
+
 ## Cardputer development bundle
 
 The [Polish setup and controls guide](aplikacje.md) covers the thirteen new packages, the
 two ESP-IDF builds, card layout, keyboard shortcuts and [example profiles](../examples/accounts/).
-The Cardputer connects to each configured service directly. Its seven [Portal windows](portal.md#application-windows) share the profiles on the memory card.
+The Cardputer connects to each configured service directly. Its seven [Portal windows](portal.md#application-windows) share the profiles on the memory card. GitHub's comes with its app.
 
 The [connection API](../sdk/include/sumios/connect.h) gives the foreground package one
 outstanding request. The [device API](../sdk/include/sumios/devices.h) leases audio, infrared,
@@ -237,6 +268,7 @@ On Wi-Fi the device reads `https://raw.githubusercontent.com/owner/repository/HE
 - `group` is `none` or `games`. `names` may be empty, and `summary` has at most 127 bytes.
 - `icon` is the package's packed icon, in the format of [`gfx/path.h`](../components/gfx/include/gfx/path.h), so that one download shows the whole list. It is base64 in strings of at most 252 characters, each of which a device decodes on its own, and at most 512 bytes in all. It is an empty list for an app without an icon.
 - `sources` is a hash of what the package was made from. Devices ignore it.
+- `portal`, for an app with a [window in the Portal](#a-window-in-the-portal), gives the `file`, `size` and `sha256` of its extension, such as `store/github/1.0.0.portal`. A system that has no use for it leaves it alone.
 - An app is identified by source and `id` together. Two sources can both have a `snake`, and an app is only ever updated from the source it came from.
 - A repository template with a ready build makes the packages and this file, so an author only writes the app.
 
@@ -244,7 +276,7 @@ On Wi-Fi the device reads `https://raw.githubusercontent.com/owner/repository/HE
 
 The packages of the official apps are in `store/`, one file for each version, and [`sumios.json`](../sumios.json) lists them. Only the `version` in an app's `app.json` is written by hand. To publish new versions, a maintainer runs `python tools/apps/publish.py`. It checks GCC and objdump against the [pinned toolchain](https://github.com/espressif/crosstool-NG/releases/tag/esp-15.2.0_20251204). Run `python tools/apps/publish.py --check-toolchain` to check the tools without writing files.
 
-- A version is built once. Its package is never made again or replaced, even when the SDK or the compiler changes. An app that wants such a change gets it with a higher version. Publishing and `--check` refuse a file in `store/` whose checksum is not the one in the index.
+- A version is built once. Its package is never made again or replaced, even when the SDK or the compiler changes. A window in the Portal is made with it, as `store/<id>/<version>.portal`, and never made again either. An app that wants such a change gets it with a higher version. Publishing and `--check` refuse a file in `store/` whose checksum is not the one in the index.
 - The C files and headers, the texts, `app.json` without its version and the icon are the app's sources. If they differ from what the newest published version was made from, the version has to be higher. Tests and pictures do not count.
 - When a new version is built for the same interface, the older one leaves `store/` and the index. One built for an older interface stays, for devices that do not have the new one.
 - `--list` shows what is published and what waits, and the table at the end of [`apps/README.md`](../apps/README.md) says the same.

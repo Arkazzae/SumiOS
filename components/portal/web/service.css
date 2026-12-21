@@ -1,4 +1,6 @@
 /* App windows share the desktop chrome. Resize the app against its own pane. */
+.ext { flex: 1; min-height: 0; display: flex; background: var(--deep); }
+.ext-frame { flex: 1; width: 100%; border: 0; display: block; }
 .account-list { overflow: auto; padding: 0 24px 24px; }
 .account-list button {
   width: 100%; padding: 13px 0; color: inherit; background: none; display: flex;
@@ -19,7 +21,6 @@
   --accent: #0b57d0; --selected: #c5e7ff; --fg: #1f1f1f; --action: #c5e7ff; --on-action: #052d56;
 }
 .svc-news { --accent: #a43800; --pane: #f7f6f3; --selected: #fae8de; --action: #a43800; --on-action: white; }
-.svc-github { --bg: #0d1117; --pane: #151a22; --rule: #30363d; --accent: #58a6ff; --selected: #1a3049; }
 .svc-nami {
   --bg: #0b1919; --pane: #102525; --rule: #264141; --accent: #7de6c6; --faint: #a1bdb7;
   --action: #7de6c6; --on-action: #052820; --selected: #1c3e39;
@@ -60,9 +61,6 @@
 .svc-tabs button { font-size: 13px; white-space: nowrap; color: var(--faint); }
 .svc-tabs [aria-pressed=true] { color: var(--accent); background: var(--pane); }
 .svc-mail .svc-tabs button { border-radius: 18px; }
-.svc-github .svc-tabs { padding-top: 0; padding-bottom: 0; }
-.svc-github .svc-tabs button { padding: 15px 11px; border-radius: 0; }
-.svc-github .svc-tabs [aria-pressed=true] { box-shadow: inset 0 -2px #f78166; color: var(--fg); background: none; }
 .svc-columns, .ftp-pair, .nami-library { display: flex; flex: 1; min-height: 0; }
 .svc-list, .svc-article, .ftp-side, .nami-albums, .nami-tracks, .container-detail { flex: 1; min-width: 0; overflow: auto; overscroll-behavior: contain; }
 .svc:not(.detail) .svc-article { display: none; }
@@ -70,22 +68,18 @@
 .svc-row { display: flex; align-items: center; min-width: 0; border-bottom: 1px solid var(--rule); }
 .svc .svc-row:hover { background: var(--pane); }
 .svc .svc-row.selected { background: var(--selected); }
-.svc-github .selected { box-shadow: inset 3px 0 var(--accent); }
 .svc button.svc-entry, .svc button.svc-container, .svc button.nami-album {
   flex: 1; text-align: left; min-width: 0; padding: 15px 18px; justify-content: start; gap: 14px; border-radius: 0; width: 100%;
 }
 .svc .svc-row button.svc-entry:hover { color: inherit; background: none; }
 .svc-main { flex: 1; min-width: 0; }
 .svc-main > * { display: block; }
-.svc-main > :is(strong,span), .svc-ref, .ftp-item span:first-of-type, .nami-song strong {
+.svc-main > :is(strong,span), .ftp-item span:first-of-type, .nami-song strong {
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-weight: inherit;
 }
 .svc-main span { margin-top: 4px; font-size: 13px; color: var(--faint); font-weight: 450; }
-.svc-date, .svc-ref, .running { color: var(--faint); font-variant-numeric: tabular-nums; font-size: 13px; }
-.svc-ref { color: var(--accent); max-width: 32%; }
-.gh-p { color: #bc8cff; }
-.gh-i, .running { color: #68dda0; }
-.gh-x { color: #fc8382; }
+.svc-date, .running { color: var(--faint); font-variant-numeric: tabular-nums; font-size: 13px; }
+.running { color: #68dda0; }
 .svc-news .svc-main strong { white-space: normal; font-size: 17px; font-weight: 650; }
 .svc-news .svc-main span { color: var(--accent); }
 .svc-mail button.svc-entry { font-weight: 450; padding-right: 5px; }
@@ -107,15 +101,6 @@
 .svc-articlebar button:last-child:not(:first-child) { background: var(--pane); color: var(--accent); }
 .svc-byline { color: var(--faint); font-size: 13px; margin: 16px 0; overflow-wrap: anywhere; }
 .svc-copy { font-size: 15px; white-space: pre-wrap; line-height: 1.6; overflow-wrap: anywhere; }
-.svc-diff { border: 1px solid var(--rule); border-radius: 8px; overflow: auto; font: 13px/1.65 ui-monospace, monospace; }
-.svc-diff > div { padding: 0 10px; white-space: pre-wrap; overflow-wrap: anywhere; }
-.svc-diff .diff-path { display: flex; gap: 12px; padding: 8px 10px; background: var(--pane); }
-.diff-path span:first-child { flex: 1; }
-.ins, .added { color: #98f2b1; }
-.del, .deleted { color: #ffb1b8; }
-.ins { background: #103420; }
-.del { background: #481e27; }
-.hunk { background: var(--selected); color: var(--accent); }
 .svc-compose { display: flex; flex-direction: column; gap: 12px; min-height: 100%; }
 .svc-compose label { display: flex; align-items: center; gap: 12px; }
 .svc-compose input, .svc-compose textarea { flex: 1; }
@@ -188,11 +173,9 @@
 .ftp-item span:nth-of-type(2) { color: var(--faint); font-size: 12px; }
 
 @container app (min-width: 680px) {
-  .svc-mail:not(.detail) .svc-main, .svc-github:not(.detail) .svc-main { display: flex; align-items: center; gap: 20px; }
+  .svc-mail:not(.detail) .svc-main { display: flex; align-items: center; gap: 20px; }
   .svc-mail:not(.detail) .svc-main strong { width: 30%; }
   .svc-mail:not(.detail) .svc-main span { flex: 1; font-size: 14px; margin: 0; }
-  .svc-github:not(.detail) .svc-main strong { flex: 1; }
-  .svc-github:not(.detail) .svc-main span { margin: 0; }
 }
 @container app (max-width: 660px) {
   .svc.detail .svc-list, .svc.detail .svc-tabs { display: none; }
@@ -218,9 +201,6 @@
   .nami-player .svc-main { font-size: 12px; }
 }
 @container app (max-width: 490px) {
-  .svc-github .svc-search { display: none; }
-  .svc-github .svc-name { display: none; }
-  .svc-github .svc-tabs button { font-size: 12px; padding: 12px 7px; }
   .svc .svc-entry { gap: 9px; padding: 12px; }
   .svc-profile label { gap: 8px; }
   .svc-compose label { align-items: start; flex-direction: column; gap: 6px; }

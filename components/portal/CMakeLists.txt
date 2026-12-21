@@ -10,8 +10,8 @@ if(usb_portal)
 endif()
 
 idf_component_register(
-    SRCS "src/auth.c" "src/json.c" "src/name.c" "src/path.c" "src/request.c" "src/store.c" "src/screen.c"
-         "src/mdns.c" "src/mdns_device.c"
+    SRCS "src/auth.c" "src/extension.c" "src/json.c" "src/name.c" "src/path.c" "src/request.c" "src/store.c"
+         "src/screen.c" "src/mdns.c" "src/mdns_device.c"
          "device/card.c" "device/live.c" "device/portal.c" "device/server.c" ${web_table}
     INCLUDE_DIRS "include"
     PRIV_INCLUDE_DIRS "../../sdk/include"
@@ -24,11 +24,16 @@ endif()
 
 # A file added to web/ shows on the next configure, a change to one at once.
 file(GLOB_RECURSE web_files CONFIGURE_DEPENDS ${CMAKE_CURRENT_LIST_DIR}/web/*)
+# The windows the firmware carries come from the apps, made by tools/apps/portal.py.
+file(GLOB window_files CONFIGURE_DEPENDS ${CMAKE_CURRENT_LIST_DIR}/../../apps/*/app.json
+     ${CMAKE_CURRENT_LIST_DIR}/../../apps/*/portal/*)
 idf_build_get_property(python PYTHON)
 add_custom_command(
     OUTPUT ${web_table}
     COMMAND ${python} ${CMAKE_CURRENT_LIST_DIR}/../../tools/portal/pack.py ${web_table}
-    DEPENDS ${web_files} ${CMAKE_CURRENT_LIST_DIR}/../../tools/portal/pack.py
+    DEPENDS ${web_files} ${window_files} ${CMAKE_CURRENT_LIST_DIR}/../../tools/portal/pack.py
+            ${CMAKE_CURRENT_LIST_DIR}/extensions.json ${CMAKE_CURRENT_LIST_DIR}/../../tools/apps/portal.py
+            ${CMAKE_CURRENT_LIST_DIR}/../../sdk/portal/sumi.js
             ${CMAKE_CURRENT_LIST_DIR}/text/pl.json ${CMAKE_CURRENT_LIST_DIR}/text/en.json
     COMMENT "Packing the portal's web front"
     VERBATIM)

@@ -61,6 +61,11 @@ static const char CSP[] = POLICY("");
 static const char CSP_USB[] = POLICY(" " REPOSITORY "store/");
 #endif
 static const char JSON_TYPE[] = "application/json; charset=utf-8";
+/* As EXTENSION_HEADERS in tools/portal/extension.mjs. */
+static const char SANDBOX[] =
+    "sandbox allow-scripts; default-src 'none'; script-src 'self'; style-src 'self'; "
+    "img-src 'self' data:; font-src 'self'; connect-src 'none'; frame-ancestors 'self'; "
+    "base-uri 'none'; form-action 'none'";
 
 static void response_headers(httpd_req_t *req, const char *policy)
 {
@@ -73,6 +78,14 @@ static void response_headers(httpd_req_t *req, const char *policy)
             strcat(cookie, "; Secure");
         httpd_resp_set_hdr(req, "Set-Cookie", cookie);
     }
+}
+
+void http_sandboxed(httpd_req_t *req)
+{
+    httpd_resp_set_hdr(req, "Content-Security-Policy", SANDBOX);
+    httpd_resp_set_hdr(req, "X-Content-Type-Options", "nosniff");
+    httpd_resp_set_hdr(req, "X-Frame-Options", "SAMEORIGIN");
+    httpd_resp_set_hdr(req, "Referrer-Policy", "no-referrer");
 }
 
 void http_headers(httpd_req_t *req)
@@ -248,6 +261,10 @@ static esp_err_t web_file(httpd_req_t *req, const ask_t *a)
     char path[64];
     size_t n = a->route.path_size;
     const portal_web_file_t *f = NULL;
+    if (n > 3 && !memcmp(a->route.path, "/x/", 3))
+        return req->method == HTTP_GET || req->method == HTTP_HEAD
+                   ? web_extension(req, a->route.path, n)
+                   : not_found(req);
     if (n == 1)
         snprintf(path, sizeof path, "/index.html");
     else if (n < sizeof path)
@@ -577,6 +594,8 @@ static esp_err_t route(httpd_req_t *req)
         return web_folder(req, q, qs);
     case PORTAL_MOVE:
         return web_move(req, q, qs);
+    case PORTAL_EXTENSIONS:
+        return web_extensions(req);
     case PORTAL_DEV:
         return http_json(req, "200 OK", "{\"on\":false}", 12);
     case PORTAL_DEV_SYSTEM:

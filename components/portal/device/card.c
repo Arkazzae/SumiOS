@@ -15,6 +15,7 @@
 #include "portal/json.h"
 #include "portal/path.h"
 #include "portal/fat_private.h"
+#include "portal/web.h"
 
 enum {
     PATH_SIZE = PORTAL_PATH_MAX + 1,
@@ -652,4 +653,140 @@ esp_err_t web_move(httpd_req_t *req, const char *q, size_t qs)
     portal_port.card_changed(from);
     portal_port.card_changed(to);
     return answer_entry(req, to, &info);
+}
+
+/* --- The windows apps bring --- */
+
+/* Sends `length` bytes of the open extension file from `offset`, in pieces, with the card let go
+ * of while each goes out. */
+static esp_err_t send_piece_by_piece(httpd_req_t *req, uint32_t offset, uint32_t length)
+{
+    block_t *b = portal_block;
+    esp_err_t sent = ESP_OK;
+    FRESULT r = FR_OK;
+    if (!portal_port.card_enter())
+        r = FR_NOT_READY;
+    else {
+        r = f_lseek(&b->file, offset);
+        leave();
+    }
+    while (r == FR_OK && length && sent == ESP_OK) {
+        UINT got = 0, want = length < PIECE ? length : PIECE;
+        if (!portal_port.card_enter()) {
+            r = FR_NOT_READY;
+            break;
+        }
+        r = f_read(&b->file, b->work, want, &got);
+        leave();
+        if (r == FR_OK && got != want)
+            r = FR_INT_ERR; /* The file got shorter since its table was read. */
+        if (r == FR_OK) {
+            sent = httpd_resp_send_chunk(req, (const char *)b->work, (ssize_t)got);
+            length -= got;
+        }
+    }
+    if (r != FR_OK)
+        return ESP_FAIL; /* Cut off: the browser sees a broken transfer, not a short file. */
+    return sent == ESP_OK ? httpd_resp_send_chunk(req, NULL, 0) : sent;
+}
+
+static void extension_headers(httpd_req_t *req, const char *name)
+{
+    httpd_resp_set_type(req, portal_extension_type(name));
+    httpd_resp_set_hdr(req, "Cache-Control", "no-cache");
+    httpd_resp_set_hdr(req, "Content-Encoding", "gzip");
+    http_sandboxed(req);
+}
+
+esp_err_t web_extension(httpd_req_t *req, const char *path, size_t size)
+{
+    char id[PORTAL_EXTENSION_ID], name[PORTAL_EXTENSION_NAME];
+    uint32_t offset = 0, length = 0;
+    if (!portal_extension_path(path, size, id, name))
+        return http_error(req, "404 Not Found", "missing");
+    /* The firmware's own windows come first, so a file on the card never replaces one. */
+    for (size_t i = 0; i < portal_extension_count; i++) {
+        const portal_extension_t *e = &portal_extensions[i];
+        if (strcmp(e->id, id))
+            continue;
+        if (!portal_extension_find(e->data, e->size, e->size, id, name, &offset, &length))
+            return http_error(req, "404 Not Found", "missing");
+        extension_headers(req, name);
+        return httpd_resp_send(req, req->method == HTTP_HEAD ? NULL : (const char *)e->data + offset,
+                               req->method == HTTP_HEAD ? 0 : (ssize_t)length);
+    }
+    char file[8 + PORTAL_EXTENSION_ID + 7];
+    snprintf(file, sizeof file, "/apps/%s.portal", id);
+    block_t *b = portal_block;
+    if (!portal_port.card_enter())
+        return http_error(req, "503 Service Unavailable", "card");
+    FRESULT r = public_root(file);
+    if (r == FR_OK)
+        r = f_open(&b->file, file, FA_READ);
+    if (r != FR_OK) {
+        leave();
+        return r == FR_NO_FILE || r == FR_NO_PATH ? http_error(req, "404 Not Found", "missing")
+                                                  : failed(req, r);
+    }
+    FSIZE_t whole = f_size(&b->file);
+    UINT got = 0;
+    if (whole <= PORTAL_EXTENSION_MAX)
+        r = f_read(&b->file, b->work, whole < PORTAL_EXTENSION_TABLE ? (UINT)whole : PORTAL_EXTENSION_TABLE,
+                   &got);
+    bool found = r == FR_OK && whole <= PORTAL_EXTENSION_MAX &&
+                 portal_extension_find(b->work, got, (uint32_t)whole, id, name, &offset, &length);
+    if (!found)
+        f_close(&b->file);
+    leave();
+    if (!found)
+        return http_error(req, "404 Not Found", "missing");
+    extension_headers(req, name);
+    esp_err_t sent = req->method == HTTP_HEAD ? httpd_resp_send(req, NULL, 0)
+                                              : send_piece_by_piece(req, offset, length);
+    if (portal_port.card_enter()) {
+        f_close(&b->file);
+        leave();
+    }
+    return sent;
+}
+
+esp_err_t web_extensions(httpd_req_t *req)
+{
+    block_t *b = portal_block;
+    char ids[PORTAL_EXTENSION_FILES][PORTAL_EXTENSION_ID];
+    size_t count = 0;
+    for (size_t i = 0; i < portal_extension_count && count < PORTAL_EXTENSION_FILES; i++)
+        snprintf(ids[count++], PORTAL_EXTENSION_ID, "%s", portal_extensions[i].id);
+    /* Then those on the card by their names alone. The browser reads each one's portal.json, and
+     * a file that is not an extension for its id answers nothing. No card, no more. */
+    if (portal_port.card_enter()) {
+        FILINFO info;
+        if (public_root("/apps") == FR_OK && f_opendir(&b->dir, "/apps") == FR_OK) {
+            while (count < PORTAL_EXTENSION_FILES && f_readdir(&b->dir, &info) == FR_OK &&
+                   info.fname[0]) {
+                char id[PORTAL_EXTENSION_ID];
+                bool known = false;
+                if ((info.fattrib & AM_DIR) || !portal_extension_card_name(info.fname, id))
+                    continue;
+                for (size_t i = 0; i < count; i++)
+                    known |= !strcmp(ids[i], id);
+                if (!known)
+                    memcpy(ids[count++], id, sizeof id);
+            }
+            f_closedir(&b->dir);
+        }
+        leave();
+    }
+    portal_json_t w;
+    portal_json_start(&w, b->work, WORK_SIZE);
+    portal_json_object(&w);
+    portal_json_key(&w, "extensions");
+    portal_json_array(&w);
+    for (size_t i = 0; i < count; i++)
+        portal_json_string(&w, ids[i]);
+    portal_json_close(&w);
+    portal_json_close(&w);
+    size_t n = portal_json_end(&w);
+    return n ? http_json(req, "200 OK", (const char *)b->work, n)
+             : http_error(req, "500 Internal Server Error", "internal");
 }

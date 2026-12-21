@@ -45,6 +45,7 @@ typedef enum {
     PORTAL_DEV,
     PORTAL_DEV_SYSTEM,
     PORTAL_LOG, /* WebSocket. */
+    PORTAL_EXTENSIONS, /* The ids of the windows apps bring, see portal/extension.h. */
     PORTAL_NOT_FOUND,  /* Under /api, or not a path at all. Never a static file. */
     PORTAL_NO_METHOD,  /* A path that is there, with another method. */
 } portal_handler_t;

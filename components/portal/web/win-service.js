@@ -106,14 +106,14 @@ export function makeService(id, body, ctx, first) {
       hosts = rows(await send(id === 'nami' ? 'servers' : 'hosts'))
       if (!hosts.length) return settings()
       if (index >= hosts.length) index = 0
-      head.append(options(hosts.map(r => id === 'github' ? r[1] : r[0]), index, choose, t('netProfile')))
+      head.append(options(hosts.map(r => r[0]), index, choose, t('netProfile')))
     }
     const version = view
     const ui = { id, panel, head, root, index, hosts, send, say, run, home, ctx,
       current: () => live && version === view, onLeave: fn => { leave = fn },
       changed: value => { edited = value }, check }
     if (id === 'nami') await showPlayer(ui)
-    else if (['mail', 'github', 'news'].includes(id)) await inbox(ui)
+    else if (['mail', 'news'].includes(id)) await inbox(ui)
     else await showHost(ui)
   }
   function open(arg) {
@@ -127,16 +127,11 @@ export function makeService(id, body, ctx, first) {
 }
 
 const initials = name => label([...name][0]?.toUpperCase() || '·', 'svc-avatar hue-' + (name.charCodeAt(0) % 5))
-const ghIcon = kind => icon(({
-  p: 'M5 5a2 2 0 1 1-4 0 2 2 0 0 1 4 0M3 7v5M5 13a2 2 0 1 1-4 0 2 2 0 0 1 4 0M8 4h3q2 0 2 2v5M10 2L8 4l2 2M15 13a2 2 0 1 1-4 0 2 2 0 0 1 4 0',
-  x: 'M14 8a6 6 0 1 1-12 0 6 6 0 0 1 12 0M6 6l4 4m0-4-4 4',
-  i: 'M14 8a6 6 0 1 1-12 0 6 6 0 0 1 12 0M8 7.5v1',
-})[kind], { size: 18 })
 
 async function inbox(ui) {
-  const { id, panel, head, root, send, index, run, check, changed } = ui
-  const mail = id === 'mail', github = id === 'github'
-  const items = rows(await send('list', github ? index : ''))
+  const { id, panel, head, root, send, run, check, changed } = ui
+  const mail = id === 'mail'
+  const items = rows(await send('list', ''))
   const list = el('svc-list')
   const article = h('article', { class: 'svc-article' })
   const search = h('input', { type: 'search', placeholder: t('netSearch'), 'aria-label': t('netSearch'), onInput: draw })
@@ -157,11 +152,6 @@ async function inbox(ui) {
     tab(t('netInbox'), '')
     tab(t('netStars'), '*')
     tab(t('netUnread'), 'u')
-  } else if (github) {
-    tab('Inbox', '')
-    tab('Issues', 'i')
-    tab('Pull requests', 'p')
-    tab('Actions', 'x')
   } else {
     tab(t('netAll'), '')
     for (const name of new Set(items.map(item => item[0]))) tab(name, name)
@@ -219,25 +209,17 @@ async function inbox(ui) {
     b.setAttribute('aria-label', t(on ? 'netUnstar' : 'netStar'))
     return b
   }
-  async function read(r, diff = false) {
+  async function read(r) {
     if (!check()) return
-    const arg = github ? [index, r[1], r[4]].join('\t') : r[5]
-    const reply = github || mail ? await send(diff ? 'diff' : 'read', arg) : r[3]
+    const reply = mail ? await send('read', r[5]) : r[3]
     const tools = el('svc-articlebar', tool('back', t('netBack'), back))
-    const title = h('h2', { text: r[github ? 2 : 1] })
+    const title = h('h2', { text: r[1] })
     const text = h('div', { class: 'svc-copy', text: reply || t('netNoText') })
     if (mail) {
       r[3] = r[3].replace('u', '')
       tools.append(star(r), button(t('netReply'), () => compose(r)))
     }
-    if (github && r[1] === 'p') tools.append(button(diff ? t('netDetails') : t('netDiff'), () => run(() => read(r, !diff))))
-    if (diff) {
-      const [meta, ...lines] = reply.split('\n'), [file, plus, minus] = meta.split('\t')
-      text.className = 'svc-diff'
-      text.replaceChildren(el('diff-path', label(file), label(plus, 'added'), label(minus, 'deleted')),
-        ...lines.map(line => h('div', { class: line.startsWith('+') ? 'ins' : line.startsWith('-') ? 'del' : line.startsWith('@@') ? 'hunk' : '', text: line || ' ' })))
-    }
-    const meta = github ? [r[3], r[5], r[6]] : [r[0], mail ? r[4] : '', r[2]]
+    const meta = [r[0], mail ? r[4] : '', r[2]]
     changed(false)
     detail(r, tools, title, el('svc-byline', mail ? initials(r[0]) : null, label(meta.filter(Boolean).join(' · '))), text)
   }
@@ -245,13 +227,12 @@ async function inbox(ui) {
   function draw() {
     for (const b of actions.querySelectorAll('[data-filter]')) b.setAttribute('aria-pressed', String(b.dataset.filter === filter))
     const query = fold(search.value)
-    const matching = items.filter(r => (!filter || (mail ? r[3].includes(filter) : r[github ? 1 : 0] === filter)) &&
+    const matching = items.filter(r => (!filter || (mail ? r[3].includes(filter) : r[0] === filter)) &&
       fold(r.join(' ')).includes(query))
     list.replaceChildren()
     for (const r of matching) {
       let content
       if (mail) content = [initials(r[0]), el('svc-main', h('strong', { text: r[0] }), label(r[1])), label(r[2], 'svc-date')]
-      else if (github) content = [el('gh-' + r[1], ghIcon(r[1])), el('svc-main', h('strong', { text: r[2] }), label(r[5] + ' · ' + r[6])), label(r[3], 'svc-ref')]
       else content = [el('svc-main', h('strong', { text: r[1] }), label(r[0])), label(r[2], 'svc-date')]
       const item = el('svc-row', button(content, () => run(() => read(r)), 'svc-entry'), mail ? star(r) : null)
       item.classList.toggle('selected', selected === r)

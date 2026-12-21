@@ -1,5 +1,6 @@
 import { get, post } from './api.js'
-import { services } from './device-app.js'
+import { accountApps } from './device-app.js'
+import { iconOf } from './extensions.js'
 import { device, onStatus, refresh } from './device.js'
 import { h, icon } from './dom.js'
 import { errorText, fold, t } from './i18n.js'
@@ -58,8 +59,8 @@ export function makeSettings(body, ctx, first) {
   const keys = h('div', { class: 'key-prefs', hidden: true })
   const dev = h('div', { hidden: true, 'aria-label': t('dev') })
   const accounts = h('div', { class: 'account-list', hidden: true },
-    ...services.map(id => h('button', { type: 'button', onClick: () => ctx.openApp(id, 'settings') },
-      h('img', { src: '/icons/' + id + '.svg', alt: '', width: 36, height: 36 }),
+    ...accountApps().map(id => h('button', { type: 'button', onClick: () => ctx.openApp(id, 'settings') },
+      h('img', { src: iconOf(id), alt: '', width: 36, height: 36 }),
       h('span', {}, h('strong', { text: t(id) }), h('small', { text: t('net_' + id) })),
       icon('M6 3l5 5-5 5'))))
   const titles = [...t('prefsTabs'), t('keyTab'), t('netAccounts'), t('dev')]

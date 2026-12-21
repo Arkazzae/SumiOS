@@ -672,6 +672,13 @@ $(BUILD)/test_direct: tests/test_direct.c $(DIRECT) components/update/src/json.c
 $(BUILD)/test_%: tests/test_%.c $(OBJECTS) $(HEADERS)
 	$(CC) $(CFLAGS) $(SAN) -o $@ $< $(OBJECTS) $(LDLIBS)
 
+# The device's reader of the window an app brings, against the GitHub one as the build makes it.
+$(BUILD)/github.portal: tools/apps/portal.py apps/github/app.json $(wildcard apps/github/portal/*) sdk/portal/sumi.js
+	@mkdir -p $(@D)
+	$(PYTHON) -B tools/apps/portal.py apps/github $@ >/dev/null
+$(BUILD)/test_portal_extension: tests/test_portal_extension.c $(OBJECTS) $(HEADERS) $(BUILD)/github.portal
+	$(CC) $(CFLAGS) $(SAN) -DFIXTURE='"$(BUILD)/github.portal"' -o $@ $< $(OBJECTS) $(LDLIBS)
+
 $(BUILD)/components/shell/%.o $(BUILD)/test_texts $(BUILD)/test_shell_screens: CFLAGS += -I$(SHELL_TEXT)
 
 # The Store reuses the Portal's translations for unchanged English summaries.
@@ -782,7 +789,8 @@ test-sim:
 .PHONY: test-portal
 test-portal: $(BUILD)/test_portal_cross
 	$(BUILD)/test_portal_cross
-	node --test tools/portal/test_mock.mjs tools/portal/test_codec.mjs tools/portal/test_cross.mjs
+	node --test tools/portal/test_mock.mjs tools/portal/test_codec.mjs tools/portal/test_cross.mjs \
+	    tools/portal/test_extensions.mjs
 	$(PYTHON) tools/portal/pack.py
 
 # The portal's command line, tried against the mock. Needs Node 20 and python3.

@@ -18,6 +18,7 @@ static const route_t routes[] = {
     {"/api/status", PORTAL_GET, PORTAL_STATUS, true, false},
     {"/api/apps", PORTAL_GET, PORTAL_APPS, true, false},
     {"/api/apps", PORTAL_POST, PORTAL_APPS, true, false},
+    {"/api/extensions", PORTAL_GET, PORTAL_EXTENSIONS, true, false},
     {"/api/settings", PORTAL_GET, PORTAL_SETTINGS, true, false},
     {"/api/settings", PORTAL_POST, PORTAL_SETTINGS, true, false},
     {"/api/service", PORTAL_POST, PORTAL_SERVICE, true, false},
