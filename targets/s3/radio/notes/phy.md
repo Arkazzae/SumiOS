@@ -570,7 +570,7 @@ firmware.
 | `measured.c` | measured fixed values, one table per step |
 | `phy.c` | the steps, each its own function |
 
-Size on the S3 (`-Os`): `phy.o` 2774 bytes of code, `analog.o` 584,
+Size on the S3 (`-Os`): `phy.o` 2931 bytes of code, `analog.o` 584,
 `measured.o` 1506 bytes of tables. No BSS: all state is in the caller's
 `phy_t`.
 
@@ -592,7 +592,8 @@ Size on the S3 (`-Os`): `phy.o` 2774 bytes of code, `analog.o` 584,
    RF-top trims, FE `0x014`–`0x030`. Without it `phy_start` returns
    `PHY_NOT_CALIBRATED`.
 7. Temperature reading.
-8. Tune: RF PLL again, then the per-channel words.
+8. Tune: RF PLL again, the per-channel words, then start the hop
+   module and check the channel it reached.
 9. `WIFI_BB_CFG` bits 1 and 28.
 
 Every poll has a bound. A timeout returns `PHY_TIMEOUT`.
@@ -649,6 +650,12 @@ Corrections to the five-run picture:
 - The RF-top trims (`blk 0x67` 0x14–0x17, 0x1c–0x1f) do not follow the
   hooks. Five of six hooked B1 runs ended on 17/12/21, one on 16/11/20.
 - FE `0x014`–`0x020` and `0x07c` do not follow the start value either.
+- Classes are now given per field. A word with status bits can still
+  hold fixed fields: `I2C_ANA+0x05c` bits 31:30 vary, but bits 15:0
+  are `0x016a` in every run. Bits equal in all five runs at the end of
+  init and different from the modem power-on value count as a fixed
+  field. 33 of the status and varying words hold one. They are
+  candidates; none is in the tables yet.
 - Eight analog registers in blocks `0x62` and `0x63` are written inside
   `phy_i2c_init1`, not through the table, so the call logs miss them.
   The step snapshots show the reset value before and the end value
@@ -753,33 +760,37 @@ in the silent state received (`20261221-182404-x1-hopreset`,
 `20261221-182452-x2-hopreset`, `20261221-182534-x3-hopreset`). The
 deaf AGC and baseband are gone.
 
-These runs show the next fault: none of them heard the three channel 6
-networks. They heard the channel 1 networks during the channel 1 dwell
-(delivery 0.98–1.00, noise floor −99). This is older than the hop
-reset. The runs that received up to 16:09 heard channel 6 and not
-channel 1 (`20261221-160635-bis1-62-030408`,
-`20261221-160926-bis4-all-pllfirst`). The runs that received from
-17:40 on heard channel 1 and not channel 6, the same statics included
-(`20261221-174030-c1-bis4-ac`, `20261221-174306-c4-m23-10`,
-`20261221-181135-f1-swtune`). The reference heard nothing during the
-channel 1 dwell either, so channel 1 has no reference yet.
+In those runs the receiver heard channel 1 and not channel 6, and in
+the runs up to 16:09 it heard channel 6 and not channel 1. This was
+the room, not the PHY. The Mac scan logged with every run shows that
+the strong nearby AP changed channel: channel 6 from 15:35 to 16:24
+(−31 to −44 dBm on the Mac), channel 1 from 17:40 on (−46 to −49).
+After 17:40 channel 6 holds only networks at −88 to −93 on the Mac.
+Our receiver and the reference read about 25–30 dB below the Mac, so
+they hear nothing there.
 
-So the receiver does not follow `phy_tune`. Changes between the two
-groups: the 13-channel words with the channel 1 hop byte, the RF PLL
-locked before the digital state, and FE `0x014`–`0x030`. One
-hypothesis, not tested: the hop module sets the frequency and our code
-never starts it. [static] libphy tunes by writing the channel words,
-pulsing `0x6000E0c4` bit 8, waiting while `0x6000E168` bit 31 is set
-and checking `0x6000E170` bits 23:17. It does not explain why the
-early runs heard channel 6.
+### Tuning through the hop module
 
-`0x6000E0c4` ends at `4142287c` in the three runs with the reset. The
-reference ends at `c142287c` in all runs. M2 is not passed.
+`phy_tune` now starts the hop module after the channel words: it pulses
+`0x6000E0c4` bit 8, waits while `0x6000E168` bit 31 is set (bounded),
+and reads the channel the module reached from `0x6000E170` bits
+23:17, up to three tries. If the module does not reach the channel,
+`phy_start` and `phy_tune` return `PHY_NO_HOP`. [static] This is the
+order libphy uses for a software channel set (`set_chan_freq_sw_start`
+in `phy_hw_freq.o`). Our code no longer writes `0x6000E170`; the
+module sets it.
+
+One image tuned 1 → 6 → 11 → 6 → 1 in a single run
+(`20261221-190633-t1-tuneseq`, start `0x154` `10`;
+`20261221-190802-t2-tuneseq`, start `ac`). Every tune returned
+`PHY_OK` and `0x6000E170` held the channel. `0x6000E0c4` ended at
+`c14228xx`, as in the reference. Each dwell heard what the channel
+held then: four BSSIDs on channel 1 at delivery 0.98–1.00 and −73 to
+−75 dBm in both channel 1 dwells, one network on channel 11 at −97,
+and nothing on channel 6.
 
 ### Steps still open
 
-- Find why the receiver does not follow `phy_tune` (see "Device
-  results"). Then repeat the channel 6 comparison.
 - RC filter, digital LDO and bias trim searches. Their results are in
   the tables as measured values (`blk 0x6A` reg 4 and the
   `blk 0x64` values are unsettled).

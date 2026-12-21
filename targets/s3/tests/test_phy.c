@@ -22,6 +22,8 @@ static struct {
     unsigned gain_writes;
     bool hop_low, bus_before_hop_reset;
     unsigned hop_resets;      /* low-high pulses of I2C_ANA+0x130 bit 17 */
+    unsigned hop_starts, hop_busy; /* bit 8 pulses; busy reads left */
+    bool hop_dead, hop_stuck;  /* module never moves; busy never clears */
 } m;
 
 static uint32_t *slot(uint32_t a)
@@ -64,6 +66,11 @@ static uint32_t reg_read(void *context, uint32_t a)
 {
     (void)context;
     uint32_t *p = slot(a);
+    if (a == 0x6000E168u && (m.hop_stuck || m.hop_busy)) {
+        if (m.hop_busy)
+            m.hop_busy--;
+        return *p | 1u << 31;
+    }
     if (a == ANALOG_HOST0 || a == ANALOG_HOST1) {
         if (m.busy_never)
             return *p | ANALOG_BUSY;
@@ -88,6 +95,12 @@ static void reg_write(void *context, uint32_t a, uint32_t v)
     (void)context;
     /* The pbus command port forces RF power lines (TX among them); a
      * receive bring-up never writes it. */
+    if (a == 0x6000E0C4u && v & 1u << 8 && !(*slot(a) & 1u << 8)) {
+        m.hop_starts++;
+        m.hop_busy = 2;
+        if (!m.hop_dead)
+            *slot(0x6000E170u) = (*slot(0x6000E170u) & ~0x00fe0000u) | (v & 0xfeu) << 16;
+    }
     if (a == 0x6000E130u) {
         if (!(v & 1u << 17))
             m.hop_low = true;
@@ -216,7 +229,9 @@ static void test_start(void)
     CHECK_EQ(peek(0x6000E0C4u), 0xc142284au);
     CHECK_EQ(peek(0x6000E150u) & 0x1ff40000u, 0x12500000u);
     CHECK_EQ(peek(0x6000E168u) & 0xff00ff00u, 0x2500ff00u);
-    CHECK_EQ(peek(0x6000E170u) & 0x00ff0000u, 0x004a0000u);
+    CHECK_EQ(peek(0x6000E170u) & 0x00ff0000u, 0x004a0000u); /* module reached it */
+    CHECK_EQ(m.hop_starts, 1);
+    CHECK_EQ(peek(0x6000E0C4u) >> 8 & 1, 0);
     CHECK_EQ(peek(0x6000E14Cu) >> 24, 0xff);
     CHECK_EQ(peek(0x6001D004u) >> 31, 1);
     CHECK_EQ(peek(0x6002600Cu), 0x10000002u);
@@ -244,6 +259,7 @@ static void test_start(void)
     CHECK_EQ(peek(0x6000E150u) & 0x1ff40000u, 0x13e00000u);
     CHECK_EQ(peek(0x6000E168u) & 0xff00ff00u, 0x3e00ff00u);
     CHECK_EQ(peek(0x6000E170u) & 0x00ff0000u, 0x007c0000u);
+    CHECK_EQ(m.hop_starts, 3);
     CHECK_EQ(phy_tune(&phy, 3), PHY_OK);
     CHECK_EQ(phy.channel, 3);
     CHECK_EQ(peek(0x6001CC48u), 0x17043a58u);
@@ -292,6 +308,16 @@ static void test_never_ready(void)
 {
     phy_t phy;
     phy_config_t config = {&IO, NULL, NULL};
+
+    /* A hop module that never moves, or stays busy. */
+    reset_model();
+    m.hop_dead = true;
+    CHECK_EQ(phy_start(&phy, &config, 6), PHY_NO_HOP);
+    CHECK_EQ(m.hop_starts, 3);
+    CHECK_EQ(peek(0x6002600Cu), 0);
+    reset_model();
+    m.hop_stuck = true;
+    CHECK_EQ(phy_start(&phy, &config, 6), PHY_TIMEOUT);
 
     reset_model();
     m.bbpll_never = true;

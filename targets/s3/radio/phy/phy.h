@@ -25,6 +25,7 @@ typedef enum {
     PHY_BAD_CHANNEL,  /* channel outside 1..13 */
     PHY_UNMEASURED,   /* tuned, but a per-channel value is not yet measured */
     PHY_NOT_CALIBRATED, /* static state written, receive calibration missing */
+    PHY_NO_HOP,       /* the hop module did not reach the channel */
 } phy_status_t;
 
 /* Register access. NULL in phy_config_t means direct 32-bit loads and

@@ -31,7 +31,11 @@ enum {
     HOP_BYTE_A = 0x6000E14Cu,       /* bits 31:24 per channel */
     HOP_OFFSET = 0x6000E150u,       /* bits 28:20  f - 2144 */
     HOP_WORD = 0x6000E168u,         /* bits 31:24  f - 2400, bits 15:8 per channel */
-    HOP_DOUBLE = 0x6000E170u,       /* bits 23:16  2 * (f - 2400) */
+    HOP_DONE = 0x6000E170u,         /* bits 23:17  f - 2400, set by the module */
+    HOP_START = 1u << 8,            /* in HOP_CHANNEL */
+    HOP_POLL_US = 1,
+    HOP_POLLS = 1000,
+    HOP_TRIES = 3,
     SENS_TSENS = 0x60008850u,       /* SENS_SAR_TCTRL */
     TSENS_READY = 1u << 8,
     TSENS_DUMP = 1u << 24,
@@ -39,6 +43,8 @@ enum {
     PLL_POLLS = 100,
     CAP_STEPS = 64,
 };
+
+static const uint32_t HOP_BUSY = 1u << 31; /* in HOP_WORD */
 
 static analog_t bus(const phy_t *phy)
 {
@@ -269,7 +275,6 @@ static phy_status_t step_channel_words(const phy_t *phy, unsigned channel, unsig
     uint32_t d = mhz - 2400;
     field(phy, HOP_CHANNEL, 0xffu, 2 * d);
     field(phy, HOP_OFFSET, 0x1ff40000u, (mhz - 2144) << 20);
-    field(phy, HOP_DOUBLE, 0x00ff0000u, 2 * d << 16);
     field(phy, HOP_WORD, 0xff000000u, d << 24);
     field(phy, BB_TUNED, 1u << 31, 1u << 31);
     const phy_rx_cal_t *c = phy->config.rx_cal;
@@ -307,6 +312,36 @@ phy_status_t phy_temperature(phy_t *phy)
     return PHY_OK;
 }
 
+static bool hop_idle(const phy_t *phy)
+{
+    for (unsigned i = 0; i < HOP_POLLS; i++) {
+        if (!(rd(phy, HOP_WORD) & HOP_BUSY))
+            return true;
+        wait_us(phy, HOP_POLL_US);
+    }
+    return false;
+}
+
+/* Step 8b. Start the frequency-hop module on the channel words: pulse
+ * 0x0c4 bit 8, wait while 0x168 bit 31 is set, then read the channel
+ * it reached from 0x170 bits 23:17. Up to three tries. [static] */
+static phy_status_t step_hop_start(const phy_t *phy, unsigned mhz)
+{
+    uint32_t d = mhz - 2400;
+    for (unsigned t = 0; t < HOP_TRIES; t++) {
+        if (!hop_idle(phy))
+            return PHY_TIMEOUT;
+        field(phy, HOP_CHANNEL, HOP_START, HOP_START);
+        field(phy, HOP_CHANNEL, HOP_START, 0);
+        wait_us(phy, 1);
+        if (!hop_idle(phy))
+            return PHY_TIMEOUT;
+        if ((rd(phy, HOP_DONE) >> 17 & 0x7fu) == d)
+            return PHY_OK;
+    }
+    return PHY_NO_HOP;
+}
+
 phy_status_t phy_tune(phy_t *phy, unsigned channel)
 {
     if (channel < 1 || channel > PHY_CHANNELS)
@@ -316,7 +351,9 @@ phy_status_t phy_tune(phy_t *phy, unsigned channel)
     if (s != PHY_OK)
         return s;
     phy->channel = channel;
-    return step_channel_words(phy, channel, mhz);
+    phy_status_t w = step_channel_words(phy, channel, mhz);
+    s = step_hop_start(phy, mhz);
+    return s != PHY_OK ? s : w;
 }
 
 phy_status_t phy_start(phy_t *phy, const phy_config_t *config, unsigned channel)
@@ -371,6 +408,7 @@ const char *phy_status_name(phy_status_t status)
     case PHY_BAD_CHANNEL: return "bad channel";
     case PHY_UNMEASURED: return "unmeasured channel";
     case PHY_NOT_CALIBRATED: return "not calibrated";
+    case PHY_NO_HOP: return "hop failed";
     }
     return "?";
 }
