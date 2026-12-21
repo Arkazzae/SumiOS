@@ -1,0 +1,195 @@
+/* Apps on the card through the board's library, flash and gate, on an
+ * emulated card (card.c) and flash prepared by fixture.py: five apps that
+ * are only in flash, five pages free, and on the card wide (four pages)
+ * and narrow (one page) on a signed list, foreign off it, and mismatch,
+ * whose bytes the list names under another id. Only for emulator disks. */
+#include "card/apps.h"
+#include "card/files.h"
+#include "update/official.h"
+#include "boot/mapper.h"
+#include "boot/uart.h"
+#include "boot/loader/trial.h"
+#include "tests/card_model.h"
+#include "clock.h"
+#include "card.h"
+#include "fixture.h"
+#include "table.h"
+#include <string.h>
+
+enum { PAGE = (OS_APP_DATA & 0x1ffffff) / OS_APP_PAGE, TABLE = 200 };
+
+static unsigned writes; /* Also gives the image a BSS for start.S. */
+static _Alignas(16) uint8_t state[S3_APPS_STATE], work[S3_APPS_WORK];
+static uint8_t used[LIBRARY_PAGES_MAX];
+static uint32_t lent;
+
+static bool program(uint32_t at, const void *bytes, unsigned n)
+{
+    ++writes;
+    return s3_library_program(at, bytes, n);
+}
+
+static bool erase(uint32_t at)
+{
+    ++writes;
+    return s3_library_erase(at);
+}
+
+static const uint8_t *window(uint32_t offset, unsigned pages)
+{
+    s3_library_window(PAGE, offset, pages);
+    return (const uint8_t *)OS_APP_DATA;
+}
+
+/* The card's timeouts follow the ROM's clock. Files keep no times here. */
+unsigned s3_ticks_us;
+
+bool os_time(os_time_t *out)
+{
+    (void)out;
+    return false;
+}
+
+static const os_app_t *map(const image_t *pin, uint32_t address)
+{
+    return s3_map_package(pin, address, TABLE, window);
+}
+
+static void offer(void *bytes, size_t size)
+{
+    s3_official_card(bytes, size);
+}
+
+static bool load(uint8_t *out)
+{
+    memcpy(out, used, sizeof used);
+    return true;
+}
+
+static void save(const uint8_t *in)
+{
+    memcpy(used, in, sizeof used);
+}
+
+static void *memory(void)
+{
+    return state;
+}
+
+static uint32_t lent_count(void)
+{
+    return lent;
+}
+
+static const s3_apps_board_t board = {
+    .flash = {(const uint8_t *)S3_LIBRARY_VIEW, S3_LIBRARY_PAGES, s3_library_read, program, erase},
+    .map = map, .listed = s3_official, .named = s3_official_named, .offer = offer,
+    .load = load, .save = save, .working = s3_watchdog_progress, .memory = memory,
+    .lent = lent_count,
+};
+
+static int find(const char *id)
+{
+    for (int k = 0; k < s3_apps_count(); ++k)
+        if (!strcmp(s3_apps_app(k, "en").id, id))
+            return k;
+    return -1;
+}
+
+static bool installed(const char *id)
+{
+    int k = find(id);
+    return k >= 0 && s3_apps_app(k, "en").flash;
+}
+
+/* Opens the app and checks the sum it read over all its constants. */
+static s3_apps_open_t opened(const char *id, uint32_t words)
+{
+    const os_app_t *app = NULL;
+    int k = find(id);
+    if (k < 0)
+        return S3_APPS_GONE;
+    s3_apps_open_t why = s3_apps_open(k, work, &app);
+    if (why != S3_APPS_READY)
+        return app ? S3_APPS_GONE : why;
+    fixture_t f = {0};
+    app->open(&f, 0);
+    bool ok = f.sum == fixture_sum(words) && f.last == WORD(words - 1) &&
+              app->draw(&f, NULL, 0) == f.sum;
+    app->close(&f);
+    return ok ? S3_APPS_READY : S3_APPS_GONE;
+}
+
+static unsigned fillers(void)
+{
+    unsigned n = 0;
+    for (char c = 'a'; c <= 'e'; ++c)
+        n += installed((char[]){'f', 'i', 'l', 'l', 'e', 'r', '-', c, 0});
+    return n;
+}
+
+void probe(void)
+{
+    emit("@apps-start\n");
+    s3_ticks_us = s3_clock_mhz(*(volatile uint32_t *)0x600c0060, *(volatile uint32_t *)0x600c0010);
+    card_map();
+    map_flash_pages(S3_LIBRARY_ENTRY, S3_APPS, S3_LIBRARY_PAGES);
+    s3_apps_start(&board, TABLE);
+    if (s3_apps_count() != FILLERS || fillers() != FILLERS || s3_official_named("wide", 0)) {
+        emit("!apps-flash\n");
+        return;
+    }
+    /* The card's list is stored, then /apps is read onto the shelf. */
+    if (!s3_apps_look(work, true) || s3_apps_count() != FILLERS + 4 ||
+        !s3_official_named("wide", WIDE_SIZE) || installed("wide") || installed("foreign")) {
+        emit("!apps-look\n");
+        return;
+    }
+    emit("@apps-look\n");
+    unsigned before = writes;
+    if (opened("foreign", NARROW_WORDS) != S3_APPS_FOREIGN || writes != before ||
+        installed("foreign")) {
+        emit("!apps-foreign\n");
+        return;
+    }
+    emit("@apps-foreign\n");
+    /* Its id is on the list, so it is copied. Its bytes are listed under
+     * another id, so it does not run. */
+    if (opened("mismatch", NARROW_WORDS) != S3_APPS_FOREIGN || writes == before ||
+        !installed("mismatch")) {
+        emit("!apps-mismatch\n");
+        return;
+    }
+    emit("@apps-mismatch\n");
+    /* Four pages fit in the four still free. */
+    if (opened("wide", WIDE_WORDS) != S3_APPS_READY || !installed("wide") ||
+        fillers() != FILLERS) {
+        emit("!apps-wide\n");
+        return;
+    }
+    emit("@apps-wide\n");
+    /* The partition is full: narrow takes the place of mismatch, whose
+     * file is on the card. Apps only in flash stay. */
+    if (opened("narrow", NARROW_WORDS) != S3_APPS_READY || !installed("narrow") ||
+        !installed("wide") || fillers() != FILLERS || installed("mismatch")) {
+        emit("!apps-evict\n");
+        return;
+    }
+    emit("@apps-evict\n");
+    /* Without the card, from the memory made again: both run from flash
+     * with no writes, and foreign still refuses. */
+    model.disconnected = true;
+    ++lent;
+    memset(state, 0xa5, sizeof state);
+    before = writes;
+    if (opened("wide", WIDE_WORDS) != S3_APPS_READY ||
+        opened("narrow", NARROW_WORDS) != S3_APPS_READY ||
+        opened("foreign", NARROW_WORDS) != S3_APPS_FOREIGN || writes != before) {
+        emit("!apps-without-card\n");
+        return;
+    }
+    s3_files_release();
+    emit("@apps-without-card\n");
+    s3_confirm_boot();
+    emit("@apps-done\n");
+}

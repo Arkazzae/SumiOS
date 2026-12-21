@@ -115,6 +115,20 @@ if [ "$#" -eq 1 ]; then
     board_objects="$out/services/objects"
     board_boot "$dir/session" --apps $session -Wl,--wrap=s3_bus_read
     board_objects=
+    # Apps on an emulated card through the board's library, gate and flash.
+    cards=../../tests/device/card_apps
+    mkdir -p "$out/card_apps"
+    "$python" -B "$cards/fixture.py" "$out/multipage/apps" "$out/cardputer/with-apps/apps.bin" \
+        "$out/card_apps"
+    program "$out/card_apps/primary" --cold -I"$out/card_apps" -I"$cards" -I../../tests/device/multipage \
+        -include "$out/card_apps/key.h" -DS3_BOOT_APPS -T boot/rom.ld -I../../sdk \
+        -I../../components/system/src -I../../components/update/include $files \
+        "$cards/native.c" "$cards/card.c" tests/card_model.c card/apps.c boot/catalog/gate.c \
+        ../../components/system/src/library.c ../../components/system/src/catalog.c boot/catalog/map.c \
+        boot/loader/sha256.c update/official.c update/verify.c update/auth.c update/p256.c flash.c \
+        ../../components/update/src/update.c ../../components/update/src/json.c memory.c app_string.c
+    cp "$out/rescue/rescue.bin" "$out/card_apps/rescue.bin"
+    sh boot/loader/build.sh "$out/card_apps/primary.bin" "$out/card_apps/rescue.bin" "$out/card_apps"
     "$python" -BS boot/bundle.py
     "$python" -BS tests/test_bundle.py
     "$python" -BS tests/test_ota.py

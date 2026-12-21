@@ -319,6 +319,31 @@ def official(qemu, directory):
             raise RuntimeError("Reading the official list changed flash")
 
 
+def card_apps(qemu, directory):
+    """Apps on the card: copied, refused, run, evicted and run again without
+    the card. Only the library's pages and the official list change."""
+    with tempfile.TemporaryDirectory(prefix="sumi-flash-") as work:
+        disk = Path(work) / "card-apps.raw"
+        shutil.copyfile(directory / "card-apps.raw", disk)
+        before = disk.read_bytes()
+        boot(qemu, disk.parent, disk.name, ["S3:primary", "@apps-start", "@apps-look",
+                                            "@apps-foreign", "@apps-mismatch", "@apps-wide",
+                                            "@apps-evict", "@apps-without-card", "@apps-done"],
+             persist=True)
+        after = disk.read_bytes()
+    sys.path.insert(0, str(ROOT / "tools"))
+    from flash_layout import partitions
+    apps = partitions()["apps"]
+    library = apps.offset + 17 * 65536
+    official = (0xb000, 0xf000)
+    changed = [i for i in range(0, len(before), 4096) if before[i:i + 4096] != after[i:i + 4096]]
+    outside = [i for i in changed if not (apps.offset <= i < library or official[0] <= i < official[1])]
+    if outside or before[library:] != after[library:]:
+        raise RuntimeError(f"Card apps changed flash outside the library: {[hex(i) for i in outside]}")
+    if not any(apps.offset <= i < library for i in changed):
+        raise RuntimeError("Card apps wrote nothing to the library")
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("directory", type=Path)
@@ -409,6 +434,7 @@ def main():
               "@player-app", "@player-background", "@player-end"])
         for source in ("card", "transfer"):
             card_launch(qemu, directory, apps, flash, source)
+        card_apps(qemu, directory)
         level = bytearray((ROOT / "build/s3/boot/apps/level.app").read_bytes())
         level[-1] ^= 1
         changed = {**apps, "level": zlib.crc32(level[16:])}

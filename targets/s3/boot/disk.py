@@ -76,6 +76,20 @@ def multipage_fixture(directory):
     (directory / "multipage.raw").write_bytes(compose(LAYOUT, loader, images))
 
 
+def card_apps_fixture(directory):
+    """The card apps test: the card's first sectors after the rescue image,
+    and its apps partition."""
+    root = OUT.parent / "card_apps"
+    loader, images = programs(root)
+    card = (root / "card.img").read_bytes()
+    at = 0x3a0000 - RESCUE
+    if len(images["system_b"]) > at or at + len(card) > LAYOUT["system_b"].size:
+        raise ValueError("The card does not fit after the rescue image")
+    images["system_b"] = images["system_b"].ljust(at, b"\xff") + card
+    images["apps"] = (root / "apps.bin").read_bytes()
+    (directory / "card-apps.raw").write_bytes(compose(LAYOUT, loader, images))
+
+
 def fixtures(directory, apps=False):
     window_fixture(directory)
     multipage_fixture(directory)
@@ -135,6 +149,7 @@ def fixtures(directory, apps=False):
         limit = len(data) - len(order) * 65536
         if data[:limit] != unpinned.ljust(limit, b"\xff"):
             raise ValueError("Unexpected change outside native app slots")
+        card_apps_fixture(directory)
         for source in ("voice", "vault", "hid", "portal"):
             loader, images = programs(OUT / "with-apps" / source)
             images["apps"] = data
