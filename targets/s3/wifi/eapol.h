@@ -31,7 +31,7 @@ enum {
 typedef enum {
     WIFI_EAPOL_IGNORED,   /* malformed, replayed, wrong MIC or out of order */
     WIFI_EAPOL_REPLY,     /* send `out`, nothing to install (message 2) */
-    WIFI_EAPOL_PAIRWISE,  /* send message 4, then install the PTK and GTK */
+    WIFI_EAPOL_PAIRWISE,  /* send message 4, install the PTK, and the GTK unless in use */
     WIFI_EAPOL_AGAIN,     /* send message 4 again; keys are already installed */
     WIFI_EAPOL_GROUP,     /* send group message 2, then install the GTK */
     WIFI_EAPOL_MISMATCH,  /* message 3 RSN element differs from the beacon: leave */

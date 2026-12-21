@@ -73,8 +73,11 @@ networks are reported with `WIFI_EVENT_UNSUPPORTED` and the reasons.
 The station ignores a message 1 or 3 whose replay counter is not
 greater than the last one with a valid MIC. A repeated message 3 with a
 new counter gets message 4 again in the clear, without reinstalling the
-PTK or resetting packet numbers. A repeated group key is not
-reinstalled either. Message 3 must carry exactly the AP's RSN element
+PTK or resetting packet numbers. A GTK that is already installed with
+the same key ID and octets is not reinstalled, after a group rekey or a
+PTK rekey. Its receive counter keeps running, so old broadcasts stay
+replays. The station keeps a copy of the installed GTK for this check,
+also when the hardware holds the key. Message 3 must carry exactly the AP's RSN element
 from its beacon. Otherwise the station leaves with reason 17.
 
 ## Driver interface
@@ -118,15 +121,16 @@ Sizes come from `xtensa-esp32s3-elf-gcc` 15.2 with `-Os`.
 
 | Item | Bytes |
 | --- | --- |
-| `wifi_station_t`, all state | 7,584 |
+| `wifi_station_t`, all state | 7,600 |
 | of which the scan table, 16 × 188 | 3,008 |
 | of which the frame buffer | 1,554 |
 | of which the Ethernet buffer | 1,514 |
 | of which two CCMP keys, 2 × 344 | 688 |
 | of which the supplicant | 344 |
+| of which the installed GTK copy | 16 |
 | of which PBKDF2 | 168 |
 | AES S-box and inverse, built on first use | 512 |
-| Code, all five files | 15,114 |
+| Code, all five files | 15,357 |
 | Deepest stack: receive, EAPOL, key unwrap | about 1,700 |
 
 Each entry removed from `WIFI_SCAN_MAX` saves 188 bytes.
@@ -180,9 +184,12 @@ without changing PBKDF2.
   in Python run the scan, authentication, association and 4-way
   handshake. They then exchange CCMP data both ways, including QoS and
   group frames. The test covers replays, bad MICs, a lost message 4,
-  group rekeying, deauthentication, a wrong passphrase, an RSN mismatch,
-  repeated message 1, key offload to the driver, WPA3-only and legacy
-  networks and active probing. The Python side
+  group rekeying, PTK rekeying with the same and a new GTK,
+  deauthentication, a wrong passphrase, an RSN mismatch, repeated
+  message 1, key offload to the driver, WPA3-only and legacy networks
+  and active probing. With offload it checks that injected plaintext
+  without the `decrypted` flag is dropped, and that a repeated
+  message 4 is sent with encryption off. The Python side
   computes keys with `hashlib` and its own AES, CCM and key wrap.
 
 ```sh

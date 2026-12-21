@@ -81,11 +81,28 @@ static void install(wifi_station_t *s, bool pairwise, unsigned id, const uint8_t
     } else {
         s->hw_group = hardware;
         s->group_id = id;
+        if (key)
+            memcpy(s->group_tk, key, 16);
+        else
+            wifi_wipe(s->group_tk, sizeof s->group_tk);
     }
     if (key && !hardware)
         wifi_key_set(k, key, id, rsc);
     else
         wifi_key_clear(k);
+}
+
+/* Installs a GTK and removes the old one by its own ID. A GTK already
+ * installed with the same ID and octets stays as it is: reinstalling it
+ * would reset its receive counter and let old broadcasts be replayed. */
+static void install_group(wifi_station_t *s, unsigned id, const uint8_t key[16], const uint8_t *rsc)
+{
+    bool installed = s->group.valid || s->hw_group;
+    if (installed && s->group_id == id && wifi_equal(s->group_tk, key, 16))
+        return;
+    if (installed)
+        install(s, false, s->group_id, NULL, NULL);
+    install(s, false, id, key, rsc);
 }
 
 static void forget_keys(wifi_station_t *s)
@@ -96,6 +113,7 @@ static void forget_keys(wifi_station_t *s)
         install(s, false, s->group_id, NULL, NULL);
     wifi_key_clear(&s->pairwise);
     wifi_key_clear(&s->group);
+    wifi_wipe(s->group_tk, sizeof s->group_tk);
     s->hw_pairwise = s->hw_group = false;
     uint8_t keep[32];
     memcpy(keep, s->supplicant.pmk, 32);
@@ -450,14 +468,13 @@ static void eapol(wifi_station_t *s, const uint8_t *in, unsigned size)
         break;
     case WIFI_EAPOL_PAIRWISE:
         install(s, true, 0, p->ptk + 32, NULL);
-        install(s, false, p->gtk_id, p->gtk, p->gtk_rsc);
+        /* A PTK rekey usually carries the GTK in use again. */
+        install_group(s, p->gtk_id, p->gtk, p->gtk_rsc);
         if (s->state == WIFI_HANDSHAKE)
             connected(s);
         break;
     case WIFI_EAPOL_GROUP:
-        if (s->group.valid || s->hw_group)
-            install(s, false, s->group_id, NULL, NULL);
-        install(s, false, p->gtk_id, p->gtk, p->gtk_rsc);
+        install_group(s, p->gtk_id, p->gtk, p->gtk_rsc);
         break;
     default:
         break;

@@ -430,6 +430,50 @@ class AccessPoint:
         return out
 
 
+    def rekey(self, anonce, hardware=False):
+        """PTK rekey while connected. All four messages travel under the
+        current TK: CCMP in software, or marked decrypted and sent with
+        encrypt on when the hardware holds the key. Message 3 carries
+        the current GTK with an RSC of 5."""
+
+        def send(frame):
+            if hardware:
+                return self.bridge.receive(self.eapol(frame), decrypted=True)
+            return self.bridge.receive(self.eapol(frame, encrypted=True))
+
+        def replies(out):
+            if hardware:
+                assert frames(out) == []
+                bodies = [f[24:] for f in hardware_frames(out)]
+            else:
+                bodies = []
+                for f in frames(out):
+                    assert f[1] & 0x40
+                    bodies.append(ccmp_decrypt(self.tk, f)[2])
+            for body in bodies:
+                assert body[:8] == SNAP + b"\x88\x8e"
+            return [parse_key(body[8:]) for body in bodies]
+
+        self.anonce = anonce
+        self.replay += 1
+        m2 = replies(send(eapol_key(INFO_V2 | PAIRWISE | ACK, self.replay, anonce)))
+        assert len(m2) == 1
+        new = ptk(self.pmk, AP, STA, anonce, m2[0]["nonce"])
+        assert mic_ok(new[:16], m2[0]["raw"])
+        self.ptk = new
+        self.replay += 1
+        data = key_wrap(new[16:32], pad_key_data(RSN_WPA2 + gtk_kde(self.gtk_id, self.gtk)))
+        out = send(eapol_key(INFO_V2 | PAIRWISE | INSTALL | ACK | MIC | SECURE | ENCRYPTED,
+                             self.replay, anonce, data, rsc=(5).to_bytes(8, "little"),
+                             kck=new[:16]))
+        m4 = replies(out)
+        assert len(m4) == 1 and mic_ok(new[:16], m4[0]["raw"])
+        assert m4[0]["info"] == INFO_V2 | PAIRWISE | MIC | SECURE
+        self.tk = new[32:48]
+        self.pn = 0
+        return out
+
+
 def ether(dst, src, kind, payload):
     return dst + src + struct.pack(">H", kind) + payload
 
@@ -654,9 +698,56 @@ class Handshake(unittest.TestCase):
         self.assertEqual(keys, [bytes([0, 1]), bytes([0, 3]) + gtk])
         self.assertEqual(frames(out), [])
         self.assertEqual(hardware_frames(out)[0][1], 0x01)
+        self.ap.gtk, self.ap.gtk_id = gtk, 3
+        # A PTK rekey carrying the same GTK installs the new pairwise key
+        # only. The group key stays in the hardware with its counter.
+        out = self.ap.rekey(bytes(range(0x10, 0x30)), hardware=True)
+        keys = [d for k, d in out if k == "K"]
+        self.assertEqual(keys, [bytes([1, 0]) + self.ap.tk])
+        # A rekey with a new GTK installs it.
+        new_gtk = bytes(range(0x90, 0xA0))
+        self.ap.gtk, self.ap.gtk_id = new_gtk, 1
+        out = self.ap.rekey(bytes(range(0x20, 0x40)), hardware=True)
+        keys = [d for k, d in out if k == "K"]
+        self.assertEqual(keys, [bytes([1, 0]) + self.ap.tk, bytes([0, 3]),
+                                bytes([0, 1]) + new_gtk])
         out = self.bridge.call("D")
         keys = [d for k, d in out if k == "K"]
-        self.assertEqual(keys, [bytes([1, 0]), bytes([0, 3])])
+        self.assertEqual(keys, [bytes([1, 0]), bytes([0, 1])])
+
+    def test_ptk_rekey_keeps_group_counter(self):
+        self.bridge.connect(SSID, PASS)
+        self.ap.associate()
+        self.assertIsNotNone(self.ap.handshake())
+        arp = bytes(28)
+
+        def broadcast(pn):
+            self.ap.group_pn = pn - 1
+            return self.ap.data_frame(b"\x08\x06" + arp, self.ap.gtk, da=b"\xff" * 6,
+                                      group_key=True)
+
+        seen = broadcast(50)
+        self.assertEqual(len(self.bridge.receive(seen)), 1)
+        # Message 3 of the rekey carries the same GTK with an RSC of 5.
+        # Only the new pairwise key is installed; the group counter stays.
+        out = self.ap.rekey(bytes(range(0x10, 0x30)))
+        keys = [d for k, d in out if k == "K"]
+        self.assertEqual(keys, [bytes([1, 0]) + self.ap.tk])
+        self.assertEqual(self.bridge.receive(seen), [])
+        self.assertEqual(len(self.bridge.receive(broadcast(51))), 1)
+        ip = bytes(20)
+        out = self.bridge.receive(self.ap.data_frame(b"\x08\x00" + ip, self.ap.tk))
+        self.assertEqual(out, [("P", ether(STA, PEER, 0x0800, ip))])
+
+        # A rekey with a new GTK removes the old one by its ID and installs
+        # the new one with the RSC from message 3.
+        self.ap.gtk, self.ap.gtk_id = bytes(range(0x70, 0x80)), 2
+        out = self.ap.rekey(bytes(range(0x20, 0x40)))
+        keys = [d for k, d in out if k == "K"]
+        self.assertEqual(keys, [bytes([1, 0]) + self.ap.tk, bytes([0, 1]),
+                                bytes([0, 2]) + self.ap.gtk])
+        self.assertEqual(self.bridge.receive(broadcast(5)), [])
+        self.assertEqual(len(self.bridge.receive(broadcast(6))), 1)
 
     def test_deauth_during_handshake(self):
         self.bridge.connect(SSID, "not the passphrase")

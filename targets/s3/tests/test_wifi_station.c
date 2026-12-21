@@ -185,9 +185,12 @@ static wifi_eapol_result_t eapol_copy(wifi_supplicant_t *p, const uint8_t *in, u
 
 /* An EAPOL-Key frame with a valid MIC around the given key data. */
 static unsigned key_frame(uint8_t *f, unsigned info, uint64_t replay, const uint8_t *anonce,
-                          const uint8_t *ptk, const uint8_t *data, unsigned size, bool wrap)
+                          const uint8_t *ptk, const uint8_t *data, unsigned size, bool wrap,
+                          uint64_t rsc)
 {
     memset(f, 0, 99);
+    for (unsigned i = 0; i < 6; ++i)
+        f[65 + i] = rsc >> 8 * i;
     f[0] = 2;
     f[1] = 3;
     f[4] = 2;
@@ -227,7 +230,7 @@ static void supplicant_fuzz(void)
            M3 = M1 | WIFI_KEY_INSTALL | WIFI_KEY_MIC | WIFI_KEY_SECURE | WIFI_KEY_ENCRYPTED,
            G1 = 2 | WIFI_KEY_ACK | WIFI_KEY_MIC | WIFI_KEY_SECURE | WIFI_KEY_ENCRYPTED };
     uint64_t replay = 1;
-    CHECK_EQ(eapol_copy(&p, f, key_frame(f, M1, replay, anonce, NULL, NULL, 0, false)),
+    CHECK_EQ(eapol_copy(&p, f, key_frame(f, M1, replay, anonce, NULL, NULL, 0, false, 0)),
              WIFI_EAPOL_REPLY);
 
     /* Message 3 with random but well-wrapped key data and a valid MIC:
@@ -248,7 +251,7 @@ static void supplicant_fuzz(void)
                 at += 2 + len;
             }
         }
-        CHECK(eapol_copy(&p, f, key_frame(f, M3, ++replay, anonce, ptk, data, size, true)) !=
+        CHECK(eapol_copy(&p, f, key_frame(f, M3, ++replay, anonce, ptk, data, size, true, 0)) !=
               WIFI_EAPOL_PAIRWISE);
     }
     CHECK(!p.installed);
@@ -263,9 +266,23 @@ static void supplicant_fuzz(void)
     data[n++] = 0xdd;
     while (n % 8)
         data[n++] = 0;
-    CHECK_EQ(eapol_copy(&p, f, key_frame(f, M3, ++replay, anonce, ptk, data, n, true)),
+    CHECK_EQ(eapol_copy(&p, f, key_frame(f, M3, ++replay, anonce, ptk, data, n, true, 0)),
              WIFI_EAPOL_PAIRWISE);
     CHECK(p.installed && p.gtk_id == 1);
+
+    /* Group rekey with the GTK in use: nothing to install, and the RSC
+     * stays the one the key was installed with. */
+    static const uint8_t zero_rsc[6];
+    memcpy(data, "\xdd\x16\x00\x0f\xac\x01\x01\x00", 8);
+    memset(data + 8, 0x33, 16);
+    CHECK_EQ(eapol_copy(&p, f, key_frame(f, G1, ++replay, NULL, ptk, data, 24, true, 9)),
+             WIFI_EAPOL_AGAIN);
+    CHECK(!memcmp(p.gtk_rsc, zero_rsc, 6));
+    /* A new GTK takes the RSC of its message. */
+    memset(data + 8, 0x44, 16);
+    CHECK_EQ(eapol_copy(&p, f, key_frame(f, G1, ++replay, NULL, ptk, data, 24, true, 9)),
+             WIFI_EAPOL_GROUP);
+    CHECK(p.gtk_rsc[0] == 9 && p.gtk[0] == 0x44);
     for (unsigned round = 0; round < 20000; ++round) {
         unsigned size = 16 + 8 * (next() % 20);
         for (unsigned i = 0; i < size; ++i)
@@ -275,12 +292,12 @@ static void supplicant_fuzz(void)
             data[1] = next() % 48;
         }
         wifi_eapol_result_t r = eapol_copy(&p, f, key_frame(f, G1, ++replay, NULL, ptk, data, size,
-                                                            true));
+                                                            true, 0));
         CHECK(r == WIFI_EAPOL_IGNORED || r == WIFI_EAPOL_GROUP || r == WIFI_EAPOL_AGAIN);
     }
 
     /* Raw noise and truncations of a valid frame. */
-    n = key_frame(f, G1, ++replay, NULL, ptk, data, 24, true);
+    n = key_frame(f, G1, ++replay, NULL, ptk, data, 24, true, 0);
     for (unsigned len = 0; len <= n; ++len)
         eapol_copy(&p, f, len);
     for (unsigned round = 0; round < 50000; ++round) {

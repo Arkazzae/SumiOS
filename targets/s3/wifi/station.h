@@ -78,6 +78,7 @@ struct wifi_station {
     wifi_pbkdf2_t kdf;
     wifi_supplicant_t supplicant;
     wifi_key_t pairwise, group;
+    uint8_t group_tk[16];     /* the GTK installed, in software or hardware */
     uint8_t frame[WIFI_FRAME_MAX];
     uint8_t ether[WIFI_ETHER_MAX];
 };

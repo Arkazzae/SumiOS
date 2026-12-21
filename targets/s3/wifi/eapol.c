@@ -253,11 +253,14 @@ wifi_eapol_result_t wifi_eapol_input(wifi_supplicant_t *s, const uint8_t *in, un
         s->replay_valid = true;
         bool same = s->gtk_valid && s->gtk_id == next.gtk_id &&
                     wifi_equal(s->gtk, next.gtk, sizeof s->gtk);
-        memcpy(s->gtk, next.gtk, sizeof s->gtk);
-        memcpy(s->gtk_rsc, next.gtk_rsc, 6);
-        s->gtk_id = next.gtk_id;
-        s->gtk_size = next.gtk_size;
-        s->gtk_valid = true;
+        /* The same GTK again keeps the RSC it was installed with. */
+        if (!same) {
+            memcpy(s->gtk, next.gtk, sizeof s->gtk);
+            memcpy(s->gtk_rsc, next.gtk_rsc, 6);
+            s->gtk_id = next.gtk_id;
+            s->gtk_size = next.gtk_size;
+            s->gtk_valid = true;
+        }
         wifi_wipe(&next, sizeof next);
         *out_size = reply(s, s->ptk, in, 2 | WIFI_KEY_MIC | WIFI_KEY_SECURE, NULL, NULL, 0, out, room);
         if (!*out_size)
