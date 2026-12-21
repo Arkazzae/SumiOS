@@ -76,7 +76,11 @@ typedef struct {
     uint8_t rc_code;               /* filter RC code, last measurement */
     uint8_t fe_count, bb_count;
     phy_dc_t dc_fe[PHY_FE_GAINS], dc_bb[PHY_BB_GAINS];
-    bool started;
+    /* Highest front-end gain, per channel: what DAC 2 needs on top of
+     * dc_bb for each stage set. Valid when the channel's bit is set. */
+    uint16_t top_done;
+    int8_t top[PHY_CHANNELS + 1][PHY_BB_GAINS][2];
+    bool started, calibrated;
 } phy_t;
 
 /* Power the Wi-Fi domain, write the static state and the receive
@@ -85,7 +89,8 @@ typedef struct {
  * everything else is done, but reception is not expected to work. */
 phy_status_t phy_start(phy_t *phy, const phy_config_t *config, unsigned channel);
 
-/* Retune to channel 1..13. Call with the MAC asleep. */
+/* Retune to channel 1..13. Call with the MAC asleep. The first tune to a
+ * channel also measures its DC codes for the highest gain. */
 phy_status_t phy_tune(phy_t *phy, unsigned channel);
 
 /* Read the on-chip temperature sensor. */

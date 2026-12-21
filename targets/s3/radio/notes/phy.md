@@ -571,7 +571,7 @@ firmware.
 | `phy.c` | the steps, each its own function |
 | `rxcal.c` | receive calibration: filter RC code, RX DC loop, gain memory |
 
-Size on the S3 (`-Os`): `phy.o` 2744 bytes of code, `rxcal.o` 3018,
+Size on the S3 (`-Os`): `phy.o` 2818 bytes of code, `rxcal.o` 3894,
 `analog.o` 584, `measured.o` 1506 bytes of tables. No BSS: all state is
 in the caller's `phy_t`.
 
@@ -654,6 +654,23 @@ more than three codes of offset stay. The Wi-Fi baseband is enabled
 during the loop, as in the reference (`20261221-154324-snap`). The pbus,
 the receive clock, the AGC word and the baseband enable go back to their
 former state on every path.
+
+**Highest gain, per channel.** The offset moves with the channel. In the
+reference runs the highest front-end gain needs 1.1 DAC 1 codes less for I
+on channel 1 than on 2484 MHz (nine of ten runs) [measured]. One code is
+about 9 estimator units at three stages, so the codes from 2484 MHz leave
+about 12 units there. DAC 2 moves one unit per code at any number of
+stages. `rxcal_channel` therefore solves DAC 2 again at the highest
+front-end gain, on the tuned channel, for each set of stages in use with it.
+It keeps the differences per channel (168 bytes in `phy_t`).
+
+- The first tune to a channel measures. It should take about 6 ms with
+  the ladder in use [hypothesis: from the number of estimates].
+- Later tunes only write the entries of that gain again.
+- On a busy channel the codes from 2484 MHz stay in use and the next tune
+  tries again.
+- The TX lines are checked before and after, as in `rxcal_dc`. The AGC
+  is started again if the baseband was running.
 
 **Gain memory entry** [static], checked bit for bit against 830 logged
 entries apart from the IQ field, which we write as zero:
@@ -927,6 +944,24 @@ BSSIDs each:
   estimator units at the highest gain, where the noise is about 25. This can
   cost sensitivity at the highest gain. It does not explain a lower RSSI.
 
+### Own and captured calibration in one run
+
+`20261221-230456-ab-1` switched between both every 3 s on channel 1
+[measured]:
+
+- RSSI is the same in neighbouring dwells. Network B drifted from −77 to
+  −82 dBm by itself. The 8 dB above were the room.
+- Network A arrives at 0.99 or more in every state. Network B, near
+  −80 dBm, arrives at 0.87 with the own calibration (9 dwells) and at 0.97
+  with the captured one (4 dwells).
+- Losses come in groups: they vary 2.9 times more between dwells than
+  independent losses would. The dwell is the unit to count. The difference
+  is 3.2 standard errors.
+- The cause is open. The DC offset at the highest gain is one candidate and
+  is corrected now, see `rxcal_channel`. But the captured codes should leave
+  an offset of the same size on channel 1. The IQ correction, which we write
+  as zero, is the other candidate.
+
 ### Steps still open
 
 - RC filter, digital LDO and bias trim searches. Their results are in
@@ -937,8 +972,8 @@ BSSIDs each:
   passes NULL until that is decided.
 - RX IQ correction: zero for now. Finding it needs a tone and the RF
   loopback, or an estimate from received frames.
-- Reception with the own calibration, see above, and DC codes per channel
-  for the highest gain.
+- Lost beacons near −80 dBm with the own calibration, see above. The DC
+  pass per channel has not run on the chip yet.
 - Noise floor and CCA loop.
 - Temperature: read once at start. The conversion uses the header
   formula and has not been checked against a thermometer.

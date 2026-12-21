@@ -36,6 +36,7 @@ enum {
     AGC_FORCE = 0x6001C02Cu,      /* 31:24 forced gain state, 23 trigger */
     AGC_TRIGGER = 1u << 23,
     AGC_MANUAL = 0x46u << 24,
+    AGC_AUTO = 0x32u << 24,
     BB_CFG = 0x6002600Cu,         /* 1 Wi-Fi baseband enable */
     BB_WIFI = 1u << 1,
 };
@@ -331,55 +332,123 @@ static bool null_all(phy_t *phy, analog_t *a)
     return !a->timed_out;
 }
 
+/* What the loops borrow from the running receiver. */
+typedef struct {
+    uint32_t agc, bb;
+} borrowed_t;
+
+/* Take the pbus by hand, unless a TX line is not zero. The reference
+ * measures with the Wi-Fi baseband enabled, so it is on here too. */
+static bool take(analog_t *a, borrowed_t *b)
+{
+    *b = (borrowed_t){rd(a, AGC_FORCE), rd(a, BB_CFG)};
+    if (!tx_lines_off(a))
+        return false;
+    field(a, BB_CFG, BB_WIFI, BB_WIFI);
+    field(a, AGC_FORCE, 0xFFu << 24, AGC_MANUAL);
+    field(a, PBUS_STATUS, RX_CLOCK, RX_CLOCK);
+    field(a, PBUS_MODE, PBUS_WORK, 0);
+    field(a, PBUS_CMD, PBUS_MANUAL, PBUS_MANUAL);
+    return tx_lines_off(a);
+}
+
+/* Give the pbus back. When the baseband was running, the AGC must pick a
+ * gain again. */
+static void give_back(analog_t *a, const borrowed_t *b)
+{
+    field(a, PBUS_CMD, PBUS_MANUAL, 0);
+    field(a, PBUS_MODE, PBUS_WORK, PBUS_WORK);
+    field(a, PBUS_STATUS, RX_CLOCK, 0);
+    if (b->bb & BB_WIFI) {
+        analog_delay(a, 1);
+        field(a, AGC_FORCE, 0xFFu << 24, AGC_AUTO);
+        field(a, AGC_FORCE, AGC_TRIGGER, AGC_TRIGGER);
+        analog_delay(a, 2);
+    }
+    analog_mmio_write(a, AGC_FORCE, b->agc);
+    analog_mmio_write(a, BB_CFG, b->bb);
+}
+
+static void lines_low(analog_t *a)
+{
+    line_set(a, LINE_BB_GAIN, 0);
+    line_set(a, LINE_FE_GAIN, FE_ON);
+}
+
 phy_status_t rxcal_dc(phy_t *phy, analog_t *a)
 {
     const phy_rx_cal_t *c = phy->config.rx_cal;
     phy->fe_count = phy->bb_count = 0;
+    phy->top_done = 0;
     for (unsigned i = 0; i < c->gain_count; i++)
         if (!collect(phy->dc_fe, &phy->fe_count, PHY_FE_GAINS, fe_byte(c->gain[i])) ||
             !collect(phy->dc_bb, &phy->bb_count, PHY_BB_GAINS, stage_bits(c->gain[i])))
             return PHY_CAL_FAILED;
     if (!phy->fe_count)
         return PHY_NOT_CALIBRATED;
+    borrowed_t b;
     if (!tx_lines_off(a))
         return PHY_TX_NOT_OFF;
-    /* The reference measures with the Wi-Fi baseband enabled. */
-    uint32_t agc = rd(a, AGC_FORCE), bb = rd(a, BB_CFG);
-    field(a, BB_CFG, BB_WIFI, BB_WIFI);
-    field(a, AGC_FORCE, 0xFFu << 24, AGC_MANUAL);
-    field(a, PBUS_STATUS, RX_CLOCK, RX_CLOCK);
-    field(a, PBUS_MODE, PBUS_WORK, 0);
-    field(a, PBUS_CMD, PBUS_MANUAL, PBUS_MANUAL);
     phy_status_t s = PHY_TX_NOT_OFF;
-    if (tx_lines_off(a)) {
+    if (take(a, &b)) {
         s = null_all(phy, a) ? PHY_OK : PHY_CAL_FAILED;
-        line_set(a, LINE_BB_GAIN, 0);
-        line_set(a, LINE_FE_GAIN, FE_ON);
+        lines_low(a);
         if (a->timed_out)
             s = PHY_TIMEOUT;
     }
-    field(a, PBUS_CMD, PBUS_MANUAL, 0);
-    field(a, PBUS_MODE, PBUS_WORK, PBUS_WORK);
-    field(a, PBUS_STATUS, RX_CLOCK, 0);
-    analog_mmio_write(a, AGC_FORCE, agc);
-    analog_mmio_write(a, BB_CFG, bb);
+    give_back(a, &b);
     return tx_lines_off(a) ? s : PHY_TX_NOT_OFF;
 }
 
-void rxcal_pack(const phy_t *phy, uint16_t gain, uint32_t *low, uint32_t *high)
+/* Front-end byte of the highest gain: the ladder's last step. */
+static unsigned top_byte(const phy_rx_cal_t *c)
 {
-    const uint16_t *d1 = phy->dc_fe[slot(phy->dc_fe, phy->fe_count, fe_byte(gain))].code;
-    const uint16_t *d2 = phy->dc_bb[slot(phy->dc_bb, phy->bb_count, stage_bits(gain))].code;
-    *low = (uint32_t)gain << 17 | (uint32_t)d1[0] << 8 | d2[0] >> 1;
-    *high = (uint32_t)(d2[0] & 1u) << 31 | (uint32_t)d1[1] << 22 | (uint32_t)d2[1] << 13;
+    return fe_byte(c->gain[c->gain_count - 1]);
 }
 
-void rxcal_gain_memory(const phy_t *phy, const analog_t *a)
+/* At the highest front-end gain one code of DAC 1 is many units behind
+ * the baseband stages, and the offset moves with the channel. DAC 2 acts
+ * behind the stages, one unit per code, and every entry has its own:
+ * null each stage set with it on the channel itself. */
+static bool null_top(phy_t *phy, analog_t *a, int8_t (*top)[2])
+{
+    const phy_rx_cal_t *c = phy->config.rx_cal;
+    unsigned fe = top_byte(c), used = 0;
+    const phy_dc_t *t = &phy->dc_fe[slot(phy->dc_fe, phy->fe_count, fe)];
+    for (unsigned i = 0; i < c->gain_count; i++)
+        if (fe_byte(c->gain[i]) == fe)
+            used |= 1u << slot(phy->dc_bb, phy->bb_count, stage_bits(c->gain[i]));
+    line_set(a, LINE_BB_POWER, BB_ON);
+    line_set(a, LINE_FE_GAIN, FE_ON | fe);
+    line_set(a, LINE_DC1_I, t->code[0]);
+    line_set(a, LINE_DC1_Q, t->code[1]);
+    for (unsigned i = 0; i < phy->bb_count; i++) {
+        if (!(used >> i & 1u))
+            continue;
+        const uint16_t *start = phy->dc_bb[i].code;
+        uint16_t code[2] = {start[0], start[1]};
+        line_set(a, LINE_BB_GAIN, bb_line(phy->dc_bb[i].key));
+        if (!solve(a, DAC2_DIRECT, code))
+            return false;
+        for (unsigned k = 0; k < 2; k++) {
+            int32_t d = (int32_t)code[k] - start[k];
+            if (size(d) > INT8_MAX)
+                return false;
+            top[i][k] = (int8_t)d;
+        }
+    }
+    return true;
+}
+
+/* Write the entries of the highest front-end gain, or all of them. */
+static void write_entries(const phy_t *phy, const analog_t *a, unsigned channel, bool all)
 {
     const phy_rx_cal_t *c = phy->config.rx_cal;
     for (uint32_t i = 0; i < c->gain_count; i++) {
+        if (!all && fe_byte(c->gain[i]) != top_byte(c))
+            continue;
         uint32_t low, high;
-        rxcal_pack(phy, c->gain[i], &low, &high);
+        rxcal_pack(phy, channel, c->gain[i], &low, &high);
         /* Word 1 then word 0 per index. */
         analog_mmio_write(a, FE_GAIN_DATA, high);
         analog_mmio_write(a, FE_GAIN_ADDR, (i << 8) + 0x100F0u);
@@ -387,6 +456,53 @@ void rxcal_gain_memory(const phy_t *phy, const analog_t *a)
         analog_mmio_write(a, FE_GAIN_ADDR, (i << 8) + 0x1000Fu);
     }
     field(a, FE_GAIN_ADDR, GAIN_WRITE, 0);
+}
+
+phy_status_t rxcal_channel(phy_t *phy, analog_t *a, unsigned channel)
+{
+    if (!(phy->top_done >> channel & 1u)) {
+        borrowed_t b;
+        int8_t top[PHY_BB_GAINS][2] = {{0, 0}};
+        if (!tx_lines_off(a))
+            return PHY_TX_NOT_OFF;
+        bool taken = take(a, &b), good = false;
+        if (taken) {
+            good = null_top(phy, a, top);
+            lines_low(a);
+        }
+        give_back(a, &b);
+        if (!taken || !tx_lines_off(a))
+            return PHY_TX_NOT_OFF;
+        if (a->timed_out)
+            return PHY_TIMEOUT;
+        /* A busy channel is no error: use the general codes and try again
+         * at the next tune. */
+        if (good) {
+            for (unsigned i = 0; i < PHY_BB_GAINS; i++)
+                for (unsigned k = 0; k < 2; k++)
+                    phy->top[channel][i][k] = top[i][k];
+            phy->top_done |= (uint16_t)(1u << channel);
+        }
+    }
+    write_entries(phy, a, channel, false);
+    return PHY_OK;
+}
+
+void rxcal_pack(const phy_t *phy, unsigned channel, uint16_t gain, uint32_t *low, uint32_t *high)
+{
+    unsigned set = slot(phy->dc_bb, phy->bb_count, stage_bits(gain));
+    const uint16_t *d1 = phy->dc_fe[slot(phy->dc_fe, phy->fe_count, fe_byte(gain))].code;
+    uint32_t d2[2] = {phy->dc_bb[set].code[0], phy->dc_bb[set].code[1]};
+    if (phy->top_done >> channel & 1u && fe_byte(gain) == top_byte(phy->config.rx_cal))
+        for (unsigned k = 0; k < 2; k++)
+            d2[k] = (uint32_t)((int32_t)d2[k] + phy->top[channel][set][k]);
+    *low = (uint32_t)gain << 17 | (uint32_t)d1[0] << 8 | d2[0] >> 1;
+    *high = (d2[0] & 1u) << 31 | (uint32_t)d1[1] << 22 | d2[1] << 13;
+}
+
+void rxcal_gain_memory(const phy_t *phy, const analog_t *a)
+{
+    write_entries(phy, a, 0, true);
     field(a, FE_IQ, IQ_RX_MASK, IQ_RX_NEUTRAL);
 }
 

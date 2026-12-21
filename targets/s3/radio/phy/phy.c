@@ -247,8 +247,10 @@ static phy_status_t step_rx_calibration(phy_t *phy)
         s = step_pll(phy, 0, QUIET_MHZ);
     if (s == PHY_OK)
         s = rxcal_dc(phy, &a);
-    if (s == PHY_OK)
+    if (s == PHY_OK) {
         rxcal_gain_memory(phy, &a);
+        phy->calibrated = true;
+    }
     return s;
 }
 
@@ -334,6 +336,10 @@ phy_status_t phy_tune(phy_t *phy, unsigned channel)
     phy->channel = channel;
     phy_status_t w = step_channel_words(phy, channel, mhz);
     s = step_hop_start(phy, mhz);
+    if (s == PHY_OK && phy->calibrated) {
+        analog_t a = bus(phy);
+        s = rxcal_channel(phy, &a, channel);
+    }
     return s != PHY_OK ? s : w;
 }
 
