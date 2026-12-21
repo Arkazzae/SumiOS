@@ -15,6 +15,8 @@ enum { SOCKETS = 8, ROUTES = 8 };
 static struct {
     int fd;
     bool connected, failed;
+    uint16_t port; /* local */
+    uint64_t sent, received;
 } sockets[SOCKETS];
 static struct {
     char host[64];
@@ -47,6 +49,16 @@ unsigned svc_posix_connections(void)
     return opened;
 }
 
+int svc_posix_socket(unsigned i, svc_posix_socket_t *out)
+{
+    if (i >= SOCKETS)
+        return -1;
+    if (sockets[i].fd <= 0)
+        return 0;
+    *out = (svc_posix_socket_t){sockets[i].fd, sockets[i].port, sockets[i].sent, sockets[i].received};
+    return 1;
+}
+
 int svc_tcp_open(const char *host, uint16_t port)
 {
     uint16_t to = 0;
@@ -66,6 +78,10 @@ int svc_tcp_open(const char *host, uint16_t port)
         setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &one, sizeof one);
 #endif
         (void)one;
+        /* Room for a stream's lead while the player's ring is full, so a
+         * test server is not held up by a closed window. */
+        int room = 1 << 20;
+        setsockopt(fd, SOL_SOCKET, SO_RCVBUF, &room, sizeof room);
         fcntl(fd, F_SETFL, fcntl(fd, F_GETFL) | O_NONBLOCK);
         struct sockaddr_in a = {.sin_family = AF_INET, .sin_port = htons(to)};
         a.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
@@ -73,8 +89,15 @@ int svc_tcp_open(const char *host, uint16_t port)
             close(fd);
             return SVC_TCP_REFUSED;
         }
+        socklen_t size = sizeof a;
+        if (getsockname(fd, (struct sockaddr *)&a, &size)) {
+            close(fd);
+            return SVC_TCP_FAILED;
+        }
         sockets[i].fd = fd;
         sockets[i].connected = sockets[i].failed = false;
+        sockets[i].port = ntohs(a.sin_port);
+        sockets[i].sent = sockets[i].received = 0;
         ++opened;
         return i;
     }
@@ -119,8 +142,10 @@ int svc_tcp_send(int h, const void *data, size_t size)
     if (!valid(h) || sockets[h].failed)
         return SVC_TCP_FAILED;
     ssize_t n = send(sockets[h].fd, data, size, 0);
-    if (n >= 0)
+    if (n >= 0) {
+        sockets[h].sent += (uint64_t)n;
         return (int)n;
+    }
     if (errno == EAGAIN || errno == EWOULDBLOCK)
         return 0;
     sockets[h].failed = true;
@@ -132,8 +157,10 @@ int svc_tcp_recv(int h, void *data, size_t size)
     if (!valid(h) || sockets[h].failed)
         return SVC_TCP_FAILED;
     ssize_t n = recv(sockets[h].fd, data, size, 0);
-    if (n > 0)
+    if (n > 0) {
+        sockets[h].received += (uint64_t)n;
         return (int)n;
+    }
     if (!n)
         return SVC_TCP_END;
     if (errno == EAGAIN || errno == EWOULDBLOCK)

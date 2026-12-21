@@ -996,7 +996,10 @@ the counters), `album_fetch.c` 156; the player's own buffers are
 and the native player on host fibers under AddressSanitizer and UBSan
 against a local server that paces the repository's test MP3s
 (`tests/data/mp3`) by the client's virtual clock, plain and over TLS
-1.3 with a per-run CA. The speaker's samples are hashed and compared
+1.3 with a per-run CA. The clock steps only when the server has read
+all the client sent, has nothing due at that moment and all it wrote
+has reached the client's socket, so a slow or busy host gets the same
+run. The speaker's samples are hashed and compared
 with a reference decode. Cases: ICY names every 1,000 bytes written in
 777-byte pieces, so names split across reads; no names, close-delimited;
 chunked with names inside odd chunks; a relative redirect to an `.m3u`
