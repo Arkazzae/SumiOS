@@ -77,6 +77,19 @@ void stage_require(bool ok, const char *why)
 
 /* --- The app and its time --- */
 
+static const char *app_id;
+
+void stage_id(const char *id)
+{
+    app_id = id;
+}
+
+bool stage_is(const char *id)
+{
+    const char *folder = strrchr(APP_FOLDER, '/');
+    return !strcmp(app_id ? app_id : folder ? folder + 1 : APP_FOLDER, id);
+}
+
 static const os_app_t *app;
 static void *memory;
 static uint16_t *pixels;
@@ -511,6 +524,8 @@ void stage_chat_profile(unsigned profile, const char *url, const char *model, bo
 
 bool os_chat_select(unsigned profile)
 {
+    if (!stage_is("chat"))
+        return false;
     os_chat_cancel();
     selected = profile;
     return profile < OS_CHAT_PROFILES;
@@ -550,6 +565,8 @@ unsigned stage_chat_sent(os_chat_message_t *out)
 
 bool os_chat_settings(os_chat_settings_t *out)
 {
+    if (!stage_is("chat"))
+        return false;
     *out = (os_chat_settings_t){0};
     if (selected >= OS_CHAT_PROFILES || response == OS_CHAT_CONFIG)
         return false;
@@ -563,6 +580,8 @@ bool os_chat_settings(os_chat_settings_t *out)
 
 os_chat_state_t os_chat_send(const os_chat_message_t *messages, unsigned count)
 {
+    if (!stage_is("chat"))
+        return OS_CHAT_FAILED;
     if (chat_state == OS_CHAT_LOADING)
         return OS_CHAT_BUSY;
     os_chat_settings_t settings;
@@ -588,6 +607,8 @@ os_chat_state_t os_chat_send(const os_chat_message_t *messages, unsigned count)
 
 os_chat_state_t os_chat_read(char *out, unsigned capacity)
 {
+    if (!stage_is("chat"))
+        return OS_CHAT_IDLE;
     if (chat_state == OS_CHAT_LOADING)
         chat_state = response;
     if (out && capacity)

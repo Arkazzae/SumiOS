@@ -2,7 +2,7 @@
 //
 //   node tools/sim/sim.mjs <folder of the app> [port]
 //
-// The build goes to build/sim/<app> in the current folder. Needs Node 20, a C compiler and python3.
+// The build goes to build/sim/<id of the app> in the current folder. Needs Node 20, a C compiler and python3.
 import { spawn } from 'node:child_process'
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync, watch, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
@@ -10,7 +10,8 @@ import { basename, dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const here = dirname(fileURLToPath(import.meta.url)), root = resolve(here, '../..')
-const folder = resolve(process.argv[2] ?? '.'), name = basename(folder)
+const refuse = why => { console.error(why); process.exit(2) }
+const folder = resolve(process.argv[2] ?? '.'), name = id()
 const out = resolve('build/sim', name), lib = resolve('build/sim/lib')
 const cc = process.env.CC || 'cc', python = process.env.PYTHON || 'python3'
 const FILE_MAX = 64 << 20
@@ -23,10 +24,21 @@ const flags = ['-std=c17', '-D_DEFAULT_SOURCE', '-g', ...san, ...warn, ...includ
 const env = { ...process.env, ASAN_OPTIONS: 'abort_on_error=0:detect_leaks=0', UBSAN_OPTIONS: 'print_stacktrace=1' }
 const openssl = process.env.OPENSSL_ROOT || ['/opt/homebrew/opt/openssl@3', '/usr/local/opt/openssl@3'].find(p => existsSync(p))
 
-if (!/^[a-z][a-z0-9_]*$/.test(name) || !existsSync(folder)) {
-  console.error(`usage: node tools/sim/sim.mjs <folder of the app> [port]
-The folder's name is the app's id: small letters, digits and _.`)
-  process.exit(2)
+// The app's id: from app.json, or the name of the folder while there is none.
+function id() {
+  if (!existsSync(folder) || !statSync(folder).isDirectory())
+    refuse(`There is no folder ${folder}.\nusage: node tools/sim/sim.mjs <folder of the app> [port]`)
+  const file = join(folder, 'app.json')
+  let id = basename(folder), from = 'The name of the folder', change = 'Rename it, or add an app.json with an "id"'
+  if (existsSync(file)) {
+    let info
+    try { info = JSON.parse(readFileSync(file, 'utf8')) } catch (e) { refuse(`app.json is not valid JSON: ${e.message}`) }
+    if (info?.id === undefined) refuse('app.json has no "id". Add it, docs/reference/app-json.md says how.')
+    id = info.id, from = 'The "id" in app.json', change = 'Change it'
+  }
+  if (typeof id !== 'string' || !/^[a-z0-9-]{1,15}$/.test(id))
+    refuse(`${from} is ${JSON.stringify(id)}. An id has 1 to 15 lower case letters, digits and -. ${change}.`)
+  return id
 }
 
 // --- Building ---
@@ -111,7 +123,7 @@ async function build() {
   const [system, ...compiled] = await Promise.all([
     library(),
     ...files.map((c, i) => run(cc, [...flags, ...app, '-c', c, '-o', join(objects, `${i}.o`)])),
-    run(cc, [...flags, '-O1', `-DAPP=${symbol}`, '-c', join(here, 'sim.c'), '-o', join(objects, 'sim.o')]),
+    run(cc, [...flags, '-O1', `-DAPP=${symbol}`, `-DAPP_ID="${name}"`, '-c', join(here, 'sim.c'), '-o', join(objects, 'sim.o')]),
   ])
   const steps = [...system, ...compiled], text = steps.map(s => s.text).join('')
   if (!steps.every(s => s.ok)) return { ok: false, text }

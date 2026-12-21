@@ -2,7 +2,7 @@
 
 [`sumios/vault.h`](../../sdk/include/sumios/vault.h).
 
-**Only for the official app `passwords`.** Any other app gets `false`, or -1 from `os_derived`. In the simulator the functions exist only for an app in a folder of that name. Others do not link: `undefined symbol` or `Undefined symbols`.
+**Only for the official app `passwords`.** Any other app gets `false`, or -1 from `os_derived`. The simulator does the same.
 
 <!-- frame
 typedef struct { int count; uint8_t key[32], nonce[12], plain[64], sealed[64 + 16]; } state_t;

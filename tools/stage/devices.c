@@ -1,4 +1,5 @@
 /* No physical input or output. All events must be supplied by the test. */
+#include "stage/internal.h"
 #include "stage/stage.h"
 #include <stdio.h>
 #include <string.h>
@@ -24,6 +25,8 @@ int stage_voice(void)
 }
 bool os_voice(int mode)
 {
+    if (!stage_is("recorder") && !(stage_is("tuner") && mode != OS_SPEAKER))
+        return false;
     voice = mode;
     if (mode == OS_SPEAKER)
         replayed = 0;
@@ -51,6 +54,8 @@ bool os_replay(const int16_t *samples, size_t count)
 }
 bool os_ir(uint8_t address, uint8_t command, bool samsung)
 {
+    if (!stage_is("remote"))
+        return false;
     ir = command + ((unsigned)address << 8) + ((unsigned)samsung << 16);
     return true;
 }
@@ -62,6 +67,8 @@ unsigned stage_ir(void)
 }
 bool os_hid(int mode)
 {
+    if (!stage_is("keyboard"))
+        return false;
     transport = mode;
     return true;
 }
@@ -71,7 +78,7 @@ void stage_peer(const char *name)
 }
 void os_hid_state(os_hid_t *out)
 {
-    *out = (os_hid_t){.code = -1, .online = transport && peer[0]};
+    *out = (os_hid_t){.code = -1, .failed = !stage_is("keyboard"), .online = transport && peer[0]};
     if (out->online)
         strcpy(out->peer, peer);
 }
@@ -97,6 +104,8 @@ void stage_turn(int16_t x, int16_t y, int16_t z)
 }
 bool os_turn(int16_t xyz[3])
 {
+    if (!stage_is("keyboard"))
+        return false;
     memcpy(xyz, turn, sizeof turn);
     return true;
 }

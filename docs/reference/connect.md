@@ -2,7 +2,7 @@
 
 [`sumios/connect.h`](../../sdk/include/sumios/connect.h). One request at a time to a service whose address and password the user has set up. The system holds the connection and the password.
 
-**Only for the official apps `docker`, `ftp`, `github`, `mail`, `nami`, `news` and `ssh`.** Any other app gets `OS_DENIED` on the device. The simulator does not check, so an app that works there can still be refused.
+**Only for the official apps `docker`, `ftp`, `github`, `mail`, `nami`, `news` and `ssh`.** Any other app gets `OS_DENIED`, in the simulator too.
 
 <!-- frame
 typedef struct { int count; int status; char answer[4096]; } state_t;

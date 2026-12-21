@@ -7,6 +7,10 @@
 
 #include "sumios.h"
 
+/* The app's id, which decides about the services reserved for official apps, as on a device. At
+ * first it is the name of the app's folder. */
+void stage_id(const char *id);
+
 void stage_open(const os_app_t *app);
 void stage_close(void);
 /* Pin an offline VPN snapshot, or reset the simulated node with NULL. */

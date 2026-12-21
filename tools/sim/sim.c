@@ -1,4 +1,5 @@
-/* Runs one app in real time for sim.mjs. Built with -DAPP=<the app's os_app_t>.
+/* Runs one app in real time for sim.mjs. Built with -DAPP=<the app's os_app_t>
+ * and -DAPP_ID=<its id as a text>.
  *
  * Commands come as lines on stdin. Records go out on stdout: a letter, the length in 4 bytes with
  * the lowest first, then the content. P is a picture of 240 x 135 in RGB565, J is JSON with what
@@ -322,6 +323,7 @@ static void open_app(void)
 {
     memset(down, 0, sizeof down);
     repeating = 0;
+    stage_id(APP_ID);
     stage_open(&APP);
     sent = 0;
 }

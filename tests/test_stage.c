@@ -188,6 +188,7 @@ static void test_chat(void)
     char prompt[] = "Hi";
     os_chat_message_t question = {false, prompt}, sent[OS_CHAT_MESSAGES];
     os_chat_settings_t settings;
+    stage_id("chat");
     stage_open(&probe);
     CHECK(!os_chat_settings(&settings));
     stage_chat("ok", OS_CHAT_LOADING);
@@ -211,12 +212,56 @@ static void test_chat(void)
     stage_close();
     CHECK_EQ(os_chat_read(answer, sizeof answer), OS_CHAT_IDLE);
     stage_forget();
+    stage_id(NULL);
+}
+
+/* The services reserved for some apps say no to the others, as a device does. */
+static void test_reserved(void)
+{
+    os_chat_message_t question = {false, "Hi"};
+    os_chat_settings_t settings;
+    os_vpn_status_t vpn;
+    int16_t samples[4], turn[3];
+    uint8_t bytes[32] = {0};
+    char answer[4];
+    stage_id("level");
+    stage_open(&probe);
+    stage_chat("ok", OS_CHAT_DONE);
+    stage_services(true);
+    CHECK(!os_voice(OS_MICROPHONE) && !os_record(samples, 4) && !os_replay(samples, 4));
+    CHECK(!os_ir(1, 2, false));
+    CHECK(!os_hid(OS_HID_BLE) && !os_hid_send(1, bytes, 8) && !os_turn(turn));
+    CHECK_EQ(os_request("list", NULL, 0, 100), OS_DENIED);
+    CHECK(!os_chat_select(OS_CHAT_GOOGLE) && !os_chat_settings(&settings));
+    CHECK_EQ(os_chat_send(&question, 1), OS_CHAT_FAILED);
+    CHECK_EQ(os_chat_read(answer, sizeof answer), OS_CHAT_IDLE);
+    CHECK(!os_vpn_start(OS_VPN_WIREGUARD) && !os_vpn_disconnect() && !os_vpn_forget());
+    os_vpn_status(&vpn);
+    CHECK_EQ(vpn.state, OS_VPN_UNAVAILABLE);
+
+    stage_id("tuner");
+    CHECK(os_voice(OS_MICROPHONE) && !os_voice(OS_SPEAKER) && os_voice(OS_VOICE_OFF));
+    stage_id("recorder");
+    CHECK(os_voice(OS_SPEAKER) && os_voice(OS_VOICE_OFF));
+    stage_id("remote");
+    CHECK(os_ir(1, 2, false));
+    stage_id("keyboard");
+    CHECK(os_hid(OS_HID_USB) && os_turn(turn));
+    stage_id("news");
+    CHECK_EQ(os_request("list", NULL, 0, 100), OS_PENDING);
+    stage_id("vpn");
+    CHECK(os_vpn_start(OS_VPN_WIREGUARD));
+    stage_close();
+    stage_services(false);
+    stage_forget();
+    stage_id(NULL);
 }
 
 int main(void)
 {
     test_exports();
     test_chat();
+    test_reserved();
     test_card();
     test_folder_as_file();
     test_weather();

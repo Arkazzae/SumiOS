@@ -17,5 +17,8 @@ void stage_changed(void);
 /* The app that is open, NULL when none is. */
 const os_app_t *stage_app(void);
 
+/* True when the app is called `id`. The services reserved for some apps ask. */
+bool stage_is(const char *id);
+
 /* Stops the player and forgets its list. */
 void stage_play_forget(void);

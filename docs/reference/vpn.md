@@ -2,7 +2,7 @@
 
 [`sumios/vpn.h`](../../sdk/include/sumios/vpn.h).
 
-**Only for the official app `vpn`, on a system built with VPN.** For any other app the state is `OS_VPN_UNAVAILABLE` and every request returns `false`. The simulator plays an invented connection.
+**Only for the official app `vpn`, on a system built with VPN.** For any other app the state is `OS_VPN_UNAVAILABLE` and every request returns `false`. The simulator does the same, and plays an invented connection for `vpn`.
 
 ## os_vpn_status_t
 

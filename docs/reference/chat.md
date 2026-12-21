@@ -2,7 +2,7 @@
 
 [`sumios/chat.h`](../../sdk/include/sumios/chat.h).
 
-**Only for the official app `chat`.** For any other app sending fails with `OS_CHAT_FAILED` and the rest does nothing. The simulator does not check the app and never sends anything. How a user sets up a profile is in [Chat](../apps.md#chat).
+**Only for the official app `chat`.** For any other app sending fails with `OS_CHAT_FAILED` and the rest does nothing. The simulator does the same, and never sends anything for `chat` either. How a user sets up a profile is in [Chat](../apps.md#chat).
 
 <!-- frame
 typedef struct { int count; char text[256], answer[OS_CHAT_REPLY]; } state_t;

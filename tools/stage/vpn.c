@@ -1,4 +1,5 @@
 /* Offline simulation only. The login path is deliberately fictitious. */
+#include "stage/internal.h"
 #include "stage/stage.h"
 
 static os_vpn_status_t current = {.state = OS_VPN_OFF};
@@ -21,6 +22,11 @@ void stage_vpn_mode(os_vpn_mode_t selected, const os_vpn_status_t *status)
 
 void os_vpn_status(os_vpn_status_t *out)
 {
+    if (!stage_is("vpn")) {
+        if (out)
+            *out = (os_vpn_status_t){.state = OS_VPN_UNAVAILABLE};
+        return;
+    }
     if (due && stage_now() >= due) {
         due = 0;
         if (current.state == OS_VPN_STOPPING)
@@ -45,7 +51,7 @@ void os_vpn_status(os_vpn_status_t *out)
 
 static bool available(void)
 {
-    return current.state != OS_VPN_UNAVAILABLE && current.state != OS_VPN_PORTAL &&
+    return stage_is("vpn") && current.state != OS_VPN_UNAVAILABLE && current.state != OS_VPN_PORTAL &&
            current.state != OS_VPN_STOPPING;
 }
 
@@ -56,7 +62,7 @@ bool os_vpn_connect(void)
 
 os_vpn_mode_t os_vpn_mode(void)
 {
-    return mode;
+    return stage_is("vpn") ? mode : OS_VPN_TAILSCALE;
 }
 
 bool os_vpn_start(os_vpn_mode_t selected)

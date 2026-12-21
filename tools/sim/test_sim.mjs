@@ -1,6 +1,6 @@
 // The simulator with a small app made here, and every official app. Run: node --test tools/sim
 import assert from 'node:assert/strict'
-import { spawn } from 'node:child_process'
+import { spawn, spawnSync } from 'node:child_process'
 import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { request } from 'node:http'
 import { tmpdir } from 'node:os'
@@ -254,6 +254,59 @@ test('an app made here, from its first picture to the end', async t => {
     const pid = await s.end()
     rmSync(temporary, { recursive: true })
     await t.test('no program is left after the end', () => assert.ok(gone(pid)))
+  }
+})
+
+// Shows which reserved services say yes: 1 os_ir, 2 os_entropy.
+const reserved = `#include "sumios.h"
+static void open(void *app, int64_t now) { (void)app, (void)now; }
+static void close(void *app) { (void)app; }
+static bool key(void *app, const os_key_t *k, int64_t now) { (void)app, (void)now; return k->code != OS_KEY_ESC; }
+static int64_t draw(void *app, gfx_surface_t *s, int64_t now)
+{
+    uint8_t bytes[4];
+    (void)app, (void)now;
+    gfx_clear(s, (uint16_t)(0x10 + os_ir(1, 2, false) + 2 * os_entropy(bytes, 4)));
+    return OS_NEVER;
+}
+const os_app_t app_any = {SUMIOS_API, 16, open, close, key, draw};
+`
+
+test('the id comes from app.json or the folder, and a wrong one is explained', async t => {
+  const temporary = mkdtempSync(join(tmpdir(), 'sim-'))
+  const app = (folder, json) => {
+    const path = join(temporary, folder)
+    mkdirSync(path, { recursive: true })
+    writeFileSync(join(path, 'app.c'), reserved)
+    if (json !== undefined) writeFileSync(join(path, 'app.json'), json)
+    return path
+  }
+  const refused = (path, why) => {
+    const sim = spawnSync(process.execPath, [join(here, 'sim.mjs'), path], { cwd: root, encoding: 'utf8', timeout: 20000 })
+    assert.equal(sim.status, 2, sim.stderr)
+    assert.match(sim.stderr, why)
+    assert.doesNotMatch(sim.stderr, /at .*sim\.mjs/)
+  }
+  try {
+    refused(join(temporary, 'none'), /There is no folder .*none/)
+    refused(app('my_app'), /The name of the folder is "my_app"\. An id has 1 to 15 .*Rename it, or add an app\.json/)
+    refused(app('a-name-that-is-too-long'), /The name of the folder is/)
+    refused(app('big', '{"id": "Big"}'), /The "id" in app\.json is "Big"\..*Change it/)
+    refused(app('number', '{"id": 3}'), /The "id" in app\.json is 3\./)
+    refused(app('empty', '{}'), /app\.json has no "id"/)
+    refused(app('broken', '{"id" "a"}'), /app\.json is not valid JSON: /)
+    for (const [folder, json, id, pixel] of [['2-dice', undefined, '2-dice', 0x10],
+      ['with_underscores', '{"id": "my-app"}', 'my-app', 0x10], ['any', '{"id": "remote"}', 'remote', 0x11]]) {
+      await t.test(id, async () => {
+        const s = await start(app(folder, json))
+        assert.match(s.log, new RegExp(`^${id}: http`, 'm'))
+        assert.ok(existsSync(join(root, 'build/sim', id, 'app')))
+        assert.equal(s.pixel(), pixel)
+        await s.end()
+      })
+    }
+  } finally {
+    rmSync(temporary, { recursive: true })
   }
 })
 

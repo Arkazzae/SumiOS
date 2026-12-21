@@ -1,6 +1,6 @@
 # Microphone, infrared, keyboard and gyroscope
 
-[`sumios/devices.h`](../../sdk/include/sumios/devices.h). Each of these is **reserved for certain official apps**. Any other app gets `false` on the device. The simulator does not check the app.
+[`sumios/devices.h`](../../sdk/include/sumios/devices.h). Each of these is **reserved for certain official apps**. Any other app gets `false`, in the simulator too.
 
 | Calls | Apps |
 | --- | --- |

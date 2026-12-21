@@ -38,8 +38,20 @@ const char *stage_request(const char **action, size_t *length)
     return link.body;
 }
 
+/* The apps the system has a service for, as in components/system/src/direct.c. */
+static bool has_service(void)
+{
+    static const char *const apps[] = {"docker", "ftp", "github", "mail", "nami", "news", "ssh"};
+    for (size_t i = 0; i < sizeof apps / sizeof *apps; i++)
+        if (stage_is(apps[i]))
+            return true;
+    return false;
+}
+
 int os_request(const char *action, const void *input, size_t length, size_t limit)
 {
+    if (!has_service())
+        return OS_DENIED;
     if (link.pending)
         return OS_IN_USE;
     if (!action || !action[0] || strlen(action) >= sizeof link.action || length > OS_REQUEST_MAX ||
