@@ -8,33 +8,6 @@ const confirm = (action, name) => window.confirm(t('netConfirm', { action, name 
 export async function showHost(ui) {
   const { id, panel, send, hosts, index, run, ctx } = ui
   const ask = (action, arg = '') => send(action, index + '\n' + arg)
-  if (id === 'ssh') {
-    const output = h('div', { class: 'ssh-output', role: 'log' })
-    const cmd = h('input', { name: 'command', maxlength: 512, required: true, spellcheck: false, autocomplete: 'off',
-      placeholder: t('netCommand'), 'aria-label': t('netCommand') })
-    const name = hosts[index][0]
-    const form = h('form', { class: 'ssh-cmd', onSubmit(e) {
-      e.preventDefault()
-      const line = cmd.value.trim()
-      if (!line) return
-      run(async () => {
-        output.append(el('ssh-line', label(name + ' $ '), label(line)))
-        cmd.value = ''
-        try {
-          const result = await ask('exec', line)
-          output.append(h('pre', { text: result }))
-          while (output.childElementCount > 80) output.firstElementChild.remove()
-        } finally {
-          output.scrollTop = output.scrollHeight
-          setTimeout(() => cmd.focus())
-        }
-      })
-    } }, label('$'), cmd, h('button', { type: 'submit', class: 'primary', text: t('netRun') }))
-    const clear = button(t('netClear'), () => output.replaceChildren())
-    panel.append(el('svc-labelbar', label(hosts[index][1] || name), clear),
-      output, form, el('svc-help', t('netExecOnce')))
-    return
-  }
   if (id === 'docker') {
     const items = el('svc-list'), detail = el('container-detail')
     panel.append(el('svc-columns', items, detail))

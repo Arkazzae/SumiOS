@@ -98,7 +98,7 @@ describe('the checks of a message from an app window', () => {
 
   test('a window never takes the id of a Portal window or a service word', () => {
     for (const id of ['poll', 'cancel', 'mail', 'files', 'settings', 'Git', 'a'.repeat(16), '', 7]) assert.equal(extensionIdOk(id), false, String(id))
-    for (const id of ['github', 'news', 'my-app', 'x1']) assert.equal(extensionIdOk(id), true, id)
+    for (const id of ['github', 'news', 'ssh', 'my-app', 'x1']) assert.equal(extensionIdOk(id), true, id)
     assert.equal(readDeclaration('poll', { ...declared, id: 'poll' }), null)
   })
 })

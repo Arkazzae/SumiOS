@@ -214,7 +214,7 @@ The build makes `<id>.portal` next to the package: `python3 tools/apps/portal.py
 
 The [Polish setup and controls guide](aplikacje.md) covers the thirteen new packages, the
 two ESP-IDF builds, card layout, keyboard shortcuts and [example profiles](../examples/accounts/).
-The Cardputer connects to each configured service directly. Its seven [Portal windows](portal.md#application-windows) share the profiles on the memory card. Those of GitHub and News come with their apps.
+The Cardputer connects to each configured service directly. Its seven [Portal windows](portal.md#application-windows) share the profiles on the memory card. Those of GitHub, News and SSH come with their apps.
 
 The [connection API](../sdk/include/sumios/connect.h) gives the foreground package one
 outstanding request. The [device API](../sdk/include/sumios/devices.h) leases audio, infrared,

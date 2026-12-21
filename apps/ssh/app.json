@@ -6,5 +6,15 @@
   },
   "version": "1.0.0",
   "summary": "Run commands on a configured SSH host",
-  "icon": "icon.svg"
+  "icon": "icon.svg",
+  "portal": {
+    "service": ["hosts", "exec"],
+    "account": "host port? user password pin",
+    "help": {
+      "en": "Enter the SHA256 fingerprint obtained from the server administrator. Cardputer verifies it before sending the password.",
+      "pl": "Wpisz odcisk SHA256 uzyskany od administratora serwera. Cardputer zweryfikuje go przed wysłaniem hasła."
+    },
+    "examples": {"port": "22", "pin": "SHA256:…"},
+    "window": [896, 556]
+  }
 }

@@ -46,11 +46,10 @@ const specs = {
   nami: 'url user password',
   docker: 'host port? control!',
   ftp: 'host port? user password root? implicit! upload!',
-  ssh: 'host port? user password pin',
 }
 const placeholders = {
   mail: { host: 'imap.gmail.com', smtp: 'smtp.gmail.com', user: 'user@example.com' },
-  nami: { url: 'https://music.example.com' }, ssh: { pin: 'SHA256:…', port: '22' },
+  nami: { url: 'https://music.example.com' },
   docker: { port: '2376' }, ftp: { root: '/', port: '21' },
 }
 
