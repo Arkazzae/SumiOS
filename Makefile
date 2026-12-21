@@ -41,7 +41,7 @@ TESTS   += $(BUILD)/test_make $(BUILD)/test_site $(PYTESTS)
 TESTS   += $(BUILD)/test_portal_store_usb
 TESTS   += $(BUILD)/test_s3_keys $(BUILD)/test_s3_launcher $(BUILD)/test_s3_loader
 TESTS   += $(BUILD)/test_s3_scheduler $(BUILD)/test_s3_store $(BUILD)/test_s3_motion $(BUILD)/test_s3_battery
-TESTS   += $(BUILD)/test_s3_ir $(BUILD)/test_s3_fiber
+TESTS   += $(BUILD)/test_s3_ir $(BUILD)/test_s3_fiber $(BUILD)/test_s3_svc
 TESTS   += $(BUILD)/test_s3_speaker $(BUILD)/test_s3_voice $(BUILD)/test_s3_calculator $(BUILD)/test_s3_civil
 TESTS   += $(BUILD)/test_s3_format $(BUILD)/test_s3_sd $(BUILD)/test_s3_fat $(BUILD)/test_s3_files
 TESTS   += $(BUILD)/test_s3_cache $(BUILD)/test_s3_card $(BUILD)/test_s3_update
@@ -220,6 +220,20 @@ $(BUILD)/test_s3_fiber: targets/s3/tests/test_fiber.c targets/s3/fiber.c targets
                         targets/s3/fiber.h tests/test.h
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) $(SAN) -o $@ $(filter %.c,$^) -lpthread
+
+# The service seam on host fibers against a local OpenSSL server, with the
+# release weather.c, forecast.c and city_api.c unchanged on top.
+S3_SVC := $(addprefix targets/s3/svc/,conn.c http.c network.c download.c md5.c trust.c tasks.c) \
+          targets/s3/fiber.c targets/s3/tests/fiber_host.c targets/s3/tests/svc_posix.c \
+          components/system/src/weather.c components/system/src/city_api.c \
+          components/system/src/direct/ftp.c targets/s3/tls/client.c
+$(BUILD)/test_s3_svc: targets/s3/tests/test_svc.c $(S3_SVC) $(S3_TLS_CHAIN) $(S3_TLS) $(S3_TLS_HEADERS) \
+                      $(wildcard targets/s3/svc/*.h targets/s3/svc/compat/*.h targets/s3/svc/compat/*/*.h) \
+                      targets/s3/fiber.h targets/s3/tests/svc_posix.h $(OBJECTS) $(HEADERS)
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) $(SAN) $(OPENSSL_FLAGS) -Itargets/s3/svc/compat -Icomponents/system/src/direct \
+	    -Itargets/s3/tests -o $@ $< $(S3_SVC) targets/s3/tests/tls_chain.c $(S3_TLS) $(OBJECTS) \
+	    $(LDLIBS) -lssl -lcrypto -lpthread
 
 $(BUILD)/test_s3_scheduler: targets/s3/tests/test_scheduler.c targets/s3/scheduler.c \
                             targets/s3/scheduler.h tests/test.h
