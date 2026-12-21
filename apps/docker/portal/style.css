@@ -1,0 +1,21 @@
+/* The Docker window: containers beside the logs of one. The rest is in ui.css. */
+.svc-list { flex: 0 0 36%; border-right: 1px solid var(--rule); }
+button.container {
+  width: 100%; text-align: left; padding: 15px 18px; justify-content: start; gap: 14px;
+  border-bottom: 1px solid var(--rule); border-radius: 0;
+}
+button.container[aria-pressed=true] { background: var(--selected); }
+.running { color: #68dda0; font-size: 13px; }
+.container-detail { flex: 1; min-width: 0; overflow: auto; padding: 17px 24px 26px; display: flex; flex-direction: column; }
+.container-detail .svc-actions { justify-content: start; }
+.container-detail .svc-byline { margin: 8px 0 18px; }
+.container-log {
+  flex: 1; min-height: 96px; overflow: auto; margin-bottom: 0; padding: 18px; border-radius: 8px;
+  background: #090b0e; color: #c8d6e5; font: 13px/1.6 ui-monospace, SFMono-Regular, Menlo, monospace;
+  white-space: pre-wrap; overflow-wrap: anywhere;
+}
+@container app (max-width: 660px) {
+  .svc-columns { flex-direction: column; }
+  .svc-list { border: 0; border-bottom: 1px solid var(--rule); flex-basis: 31%; }
+  .container-detail { padding: 16px; }
+}

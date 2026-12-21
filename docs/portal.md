@@ -20,13 +20,13 @@ The portal stays on until it is turned off in Settings, Wi-Fi goes, or the devic
 
 Open **Applications → Web desktop** for Mail, GitHub, Nami, News, Docker, FTP and SSH. Select **Settings → App accounts** or the account icon in an application to manage profiles. The Cardputer connects to the configured servers. Each application has a separate browser window and a native view that works with Portal off. Nami plays on the device. The native and browser interfaces share the profiles and one network worker. If it is busy, wait for the active operation to finish.
 
-The windows of GitHub, Mail, News and SSH come with their apps, as the next section describes. The account form is always the Portal's own. These windows come after the others on the Web desktop and in App accounts. While one of them has the focus, the desktop's keyboard shortcuts do not work: click outside it first.
+The windows of Docker, GitHub, Mail, News and SSH come with their apps, as the next section describes. The account form is always the Portal's own. These windows come after the others on the Web desktop and in App accounts. While one of them has the focus, the desktop's keyboard shortcuts do not work: click outside it first.
 
 The [Polish guide](aplikacje.md) covers setup, supported protocols and controls. You can also edit the [sample profiles](../examples/accounts/) and copy the ones you need to `/accounts` on the card. Ordinary file access hides that directory. The account editor never returns stored secrets. Passwords, tokens and keys on the microSD are readable to anyone with the card or native code execution. Paired browsers can act as the configured users. Grant limited access and pair only trusted clients.
 
 ## Windows that apps bring
 
-The Portal itself has the desktop, Files, Notes, Paint, Terminal, Live screen, Store, Settings, the Applications list, the App accounts editor, pairing and HTTPS. An app can bring a window of its own for the Portal. GitHub, Mail, News and SSH do. Nami, Docker and FTP still have windows in the Portal itself.
+The Portal itself has the desktop, Files, Notes, Paint, Terminal, Live screen, Store, Settings, the Applications list, the App accounts editor, pairing and HTTPS. An app can bring a window of its own for the Portal. Docker, GitHub, Mail, News and SSH do. Nami and FTP still have windows in the Portal itself.
 
 **The file.** An app's window is one file next to its package, `<id>.portal`. It holds the window's page, scripts, styles, icon and `portal.json`, each one gzipped, in at most 64 KiB. The package stays byte for byte the same. [docs/apps.md](apps.md#a-window-in-the-portal) says how an app makes one.
 

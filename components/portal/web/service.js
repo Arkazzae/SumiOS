@@ -43,12 +43,11 @@ export function call(id, action, arg, alive) {
 
 const specs = {
   nami: 'url user password',
-  docker: 'host port? control!',
   ftp: 'host port? user password root? implicit! upload!',
 }
 const placeholders = {
   nami: { url: 'https://music.example.com' },
-  docker: { port: '2376' }, ftp: { root: '/', port: '21' },
+  ftp: { root: '/', port: '21' },
 }
 
 // A field label from the dictionaries, or the field's own name for a field only an app knows.

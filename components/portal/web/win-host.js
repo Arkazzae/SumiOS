@@ -6,43 +6,8 @@ import { el, label, button, rows, tool } from './service.js'
 const confirm = (action, name) => window.confirm(t('netConfirm', { action, name }))
 
 export async function showHost(ui) {
-  const { id, panel, send, hosts, index, run, ctx } = ui
+  const { panel, send, hosts, index, run, ctx } = ui
   const ask = (action, arg = '') => send(action, index + '\n' + arg)
-  if (id === 'docker') {
-    const items = el('svc-list'), detail = el('container-detail')
-    panel.append(el('svc-columns', items, detail))
-    async function refresh(selected) {
-      const data = rows(await ask('list'))
-      items.replaceChildren()
-      const show = row => {
-        const [key, name, state, image] = row
-        for (const [i, b] of [...items.children].entries()) b.setAttribute('aria-pressed', String(row === data[i]))
-        const log = h('pre', { class: 'container-log', text: t('netLogHint') })
-        const action = kind => button(t('net_' + kind), () => run(async () => {
-          if (kind === 'logs') {
-            log.textContent = await ask('logs', key) || t('netEmpty')
-            log.scrollTop = log.scrollHeight
-          } else if (confirm(t('net_' + kind), name)) {
-            await ask(kind, key)
-            await refresh(key)
-          }
-        }), kind === 'logs' ? 'primary' : '')
-        detail.replaceChildren(h('h2', { text: name }), label(image, 'svc-byline'),
-          el('svc-actions', action('logs'), action(state === 'running' ? 'stop' : 'start'), action('restart')), log)
-      }
-      for (const row of data) {
-        const [, name, state, image] = row
-        const title = ['running', 'exited', 'paused', 'created', 'restarting'].includes(state) ? t('net_' + state) : state
-        items.append(button([el('svc-main', h('strong', { text: name }), label(image)),
-          label(title, state === 'running' ? 'running' : 'svc-date')], () => show(row), 'svc-container'))
-      }
-      if (data.length) show(data.find(row => row[0] === selected) || data[0])
-      else detail.replaceChildren(el('svc-empty', t('netEmpty')))
-    }
-    await refresh()
-    return
-  }
-
   let path = []
   const remote = el('ftp-side'), card = el('ftp-side')
   panel.append(el('ftp-pair', remote, card))

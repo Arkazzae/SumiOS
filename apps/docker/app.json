@@ -6,5 +6,15 @@
   },
   "version": "1.0.0",
   "summary": "Inspect containers and logs and control their state",
-  "icon": "icon.svg"
+  "icon": "icon.svg",
+  "portal": {
+    "service": ["hosts", "list", "logs", "start", "stop", "restart"],
+    "account": "host port? control!",
+    "help": {
+      "en": "Docker Engine over mTLS. For profile 1 put dock1.ca, dock1.crt and dock1.key in /accounts on the card. Use consecutive numbers for further profiles.",
+      "pl": "Docker Engine przez mTLS. Dla profilu 1 umieść dock1.ca, dock1.crt i dock1.key w /accounts na karcie. Kolejne profile mają kolejne numery."
+    },
+    "examples": {"port": "2376"},
+    "window": [896, 556]
+  }
 }
