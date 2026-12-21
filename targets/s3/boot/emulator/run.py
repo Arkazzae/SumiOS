@@ -163,10 +163,14 @@ def boot(qemu, directory, name, sequence, *, persist=False):
     if disk.is_symlink() or not disk.is_file() or disk.stat().st_size != 8 * 1024 * 1024:
         raise ValueError(f"{name}: expected an 8 MiB regular file")
     before = digest(disk)
+    # The emulator writes flash to the disk in the background and reads a
+    # page it maps from the disk at once, so an app mapped right after it
+    # was written could show old bytes. With copy-on-read a read waits for
+    # the writes under it.
     # Only disposable copies run without an overlay.
     overlay = "" if persist else ",snapshot=on"
     args = [qemu, "-machine", "esp32s3", "-nographic", "-monitor", "none", "-serial", "stdio",
-            "-nic", "none", "-drive", f"file={name},if=mtd,format=raw{overlay}"]
+            "-nic", "none", "-drive", f"file={name},if=mtd,format=raw,copy-on-read=on{overlay}"]
     if "S3:loader" not in sequence:
         args.append("-no-reboot")
     with subprocess.Popen(args, cwd=directory, stdin=subprocess.PIPE, stdout=subprocess.PIPE) as p:
