@@ -8,8 +8,9 @@ a deadline passes or the fiber is cancelled. The service files compile
 unchanged or nearly so.
 
 The [QEMU service test](../../../tests/device/svc_qemu/run.py) links the
-whole layer into a native image and runs the release Weather service over
-the [native IPv4 stack](../ip/README.md), end to end. The Cardputer
+whole layer into a native image and runs the release Weather, News and
+Nami services and the chat service over the
+[native IPv4 stack](../ip/README.md), end to end. The Cardputer
 runtime has the hook behind `S3_SERVICES`, and `make test-s3-apps` links
 a board image with it (`build/s3/services`) to check that it fits. The
 packaged firmware leaves it out for now: the Cardputer has no link with a
@@ -194,6 +195,8 @@ Built with the native flags (`-Os`, Xtensa GCC 15.2). Sizes are from
 | `svc/board.c` | 180 | 0 |
 | `svc/app_store.c` | 4,233 | 768 |
 | `svc/system_update.c` | 3,396 | 718 |
+| `svc/glue.c` | 487 | 23,747 |
+| `svc/chat.c` | 1,801 | 8,023 |
 
 Each connection takes 24,272 bytes, mostly the TLS record buffer.
 `stack.c` holds three TCP handles with their 3,944 bytes of buffers and
@@ -283,7 +286,9 @@ IPv4 test. It takes about 2.5 s.
 3. SNTP sets the clock: `pool.ntp.org` through the test resolver, then
    the runner's SNTP server.
 4. Weather resolves `api.open-meteo.com` to the `guestfwd` address and
-   fetches the forecast over TLS 1.2 from the runner's HTTPS server. Its
+   fetches the forecast over TLS 1.2 from the runner's HTTPS server.
+   `guestfwd` starts a small relay for each connection, so the same
+   server takes every request of the run. Its
    certificate comes from a CA made for each build, trusted only in this
    image through `SVC_TEST_TRUST`.
 
@@ -317,8 +322,8 @@ What the Weather files need beyond the seam, and where it comes from:
 | `app_hold`, `app_release` | | Nothing: a native app is not unloaded while a service runs. |
 | `svc_random`, `svc_utc` | [`board.c`](board.c): the chip's generator and [`civil.c`](../civil.c) | The QEMU image uses the stack's generator with a fixed seed and its own clock. |
 
-`fetch_url` in [`network.c`](network.c) is not in the QEMU image: Weather
-uses `download`. The host test covers `fetch_url`.
+Weather uses `download`. News and Nami, later in the same run, use
+`fetch_url`.
 
 The Weather fiber's measured peak in QEMU is 3,808 bytes of its
 10,240-byte slot (the release asks for 9,216), with TLS 1.2,
@@ -436,6 +441,108 @@ persist between boots:
 The runner also checks every request's Host field, close_notify and that
 the guest addressed nothing but the test addresses.
 
+## News, Nami and chat
+
+News reads RSS and Atom feeds and Nami a Subsonic server through the
+release [`direct.c`](../../../components/system/src/direct/direct.c),
+[`feeds.c`](../../../components/system/src/direct/feeds.c) and
+[`api.c`](../../../components/system/src/direct/api.c), compiled
+unchanged. The chat service is [`chat.c`](chat.c): the release's calls,
+states and rules over `svc_http_open`, with the release
+[`chat_wire.c`](../../../components/system/src/chat_wire.c) for the
+profile, the body and the reader.
+
+* The direct files compile with `-Dcalloc=svc_direct_calloc`,
+  `-Dmalloc=svc_direct_malloc` and `-Dfree=svc_direct_free`. Each block
+  they ask for comes from the fixed pool in [`glue.c`](glue.c), one
+  request at a time, as the release's job layer allows. A miss is
+  counted, and the tests fail on any.
+* `glue.c` also has the release's `decode_cover` on `album_jpeg.c`.
+  Mail, FTP and SSH answer `OS_FAILED_REQUEST` until their ports link.
+* `vsnprintf`, `%X`, `strsep`, `strpbrk` and the `<ctype.h>` table
+  joined the native C subset for these files.
+* Chat sends the body with `Content-Type` and, with a key, the
+  `Authorization` field, which is built on the worker's stack and wiped
+  once `svc_http_open` has sent it. The whole exchange has 90 s, as in
+  the release, so a slow first token is fine. The release's short read
+  timeouts only polled for a cancel. A cancel cancels the worker's
+  fiber, so its wait ends at once. No redirect is followed. A streamed
+  answer comes chunked, without a length.
+* While a chat request runs, `os_chat_settings` returns the settings the
+  app read before, if any, instead of reading the card into the busy
+  request.
+
+Static memory, from `xtensa-esp32s3-elf-nm -S`:
+
+| Buffer | Bytes | Holds |
+|---|---:|---|
+| `glue.c` accounts | 4,896 | `direct_run`'s accounts file and eight parsed profiles |
+| `glue.c` api | 2,460 | `api.c`'s reader (1,404, bounded as `sizeof(json_t) + 800 + 8 pointers`) and two 512-byte strings |
+| `glue.c` cover | 16,384 | one cover JPEG for Nami |
+| `chat.c` request | 5,608 | profile, then the body, then the reader |
+| `chat.c` reply | 2,048 | the answer the app reads |
+| `chat.c` shown | 353 | the settings the app read |
+
+A GitHub issue asks `api.c` for two 4 KiB strings and does not fit the
+api block. The Portal's account save asks for one more 4 KiB block,
+which takes the cover block when it is free. Chat's `online()` takes its
+1.4 KiB `wifi_facts_t` from [`system.c`](system.c)'s 1,536-byte block,
+which Weather's `online()` also uses: if both wait for the link at the
+same moment, the second reports offline. The job's output (up to 8 KiB
+for a list and 18,432 bytes for a cover) belongs to the job layer.
+
+[`test_svc_apps.c`](../tests/test_svc_apps.c) runs all three on host
+fibers under AddressSanitizer and UBSan against a local OpenSSL server
+with a per-run CA. News: RSS and Atom together, one feed failing, 401,
+404 and 500, HTML, an unfinished item, unfinished CDATA, an empty body,
+a body cut short, a full output, a stall (8.5 s of virtual time),
+cancellation, offline and broken account files. Nami: the album list
+with paging, tracks for the app and for the paired browser, play, the
+cover decoded and stretched to 96 by 96, a cover over 16 KiB, too small
+an output, a `failed` Subsonic status, 401, 404 and 503, truncated JSON,
+HTML, a cut body, a stall, cancellation and bad input, each token
+checked against md5(password + salt). Chat: a streamed answer and a
+plain one, the request's fields and body, a first byte after 15 s, 401,
+403, 429, 500, a redirect, an error object, broken stream lines, a cut
+stream, a length too large, a server that never answers (the 90 s
+deadline), cancellation and the next request after it, offline, changed
+and refused settings, and a plain `http://` POST with a body and fields
+at the seam.
+
+The QEMU test runs them after Weather on the same image and hub: News
+with two feeds, Nami's album list, a cover and a play list, and one
+streamed chat answer, under test names that the runner's resolver
+points at its HTTPS server. It checks every request, the Subsonic
+tokens, the results, close_notify on every connection and that every
+fixed block came back.
+
+| Piece | Native version | Stand-in until later work |
+|---|---|---|
+| `fetch_url`, `subsonic_token` | [`network.c`](network.c) | |
+| `calloc`, `malloc`, `free` in the direct files | [`glue.c`](glue.c)'s pool | |
+| `decode_cover` | [`glue.c`](glue.c) on `album_jpeg.c` | |
+| `vsnprintf`, `strsep`, `strpbrk`, `<ctype.h>` | `format.c` and `app_string.c` | |
+| `interrupted`, `network_ready` | | The test's job layer: the release's 60 s on fiber time, online while the service link is. `connect.c` is not native yet. |
+| `profile_load`, `profile_store` | | Account files in the test image. The card's `/accounts` folder replaces them. |
+| `music_command` | | Keeps the play list it was given. Nothing plays: the stream player (`play.c`) is not native yet. |
+| `files_chat`, `app_is_chat` | | A `chat.txt` in the test image, and the chat app always in front. |
+| `radio_room` | | Not called: there is no radio to make room for. |
+
+Peaks with `s3_fiber_peak` in QEMU, next to the static sums from
+`-fstack-usage` of this build (task entry, the service, the seam's
+handshake path above it):
+
+| Fiber | Static | QEMU peak |
+|---|---:|---:|
+| News, two feeds | about 6,500 | 5,856 |
+| Nami: albums, cover and play | about 6,900 | 6,272 |
+| Chat | about 4,350 | 3,648 |
+
+All fit the 10,240-byte task slot. The release asks 14,336 for the
+direct services and 9,216 for chat. The chat service's plain `http://`
+path is reachable only through the local-server profile and is covered
+at the seam, not through the service.
+
 ## Porting the other services
 
 Stack is the service's own deepest path from `-fstack-usage` of the
@@ -446,13 +553,13 @@ chip before fixing a size.
 | Service | Release task | Needs beyond the seam | Stack | What to change |
 |---|---|---|---:|---|
 | `direct.c` and `connect.c` | services, 14,336 | `xTaskCreatePinnedToCore`, `vTaskDelete`, `vTaskDelay`, critical sections, `esp_timer` deadline, `esp_random`, atomics, `wifi_*`, `radio_room`, calloc of 4,896 and 4,096 | 112 before a service, 3,360 for a Portal save | Shim `esp_timer_get_time` with fiber time. A static allocator for the job and profile buffers. |
-| `api.c` | services | calloc 1,404 plus up to 8 KiB, malloc 16,384 for covers, `play_*` through `music_command`, `album_jpeg` | 1,984 + 4,880 = 6,900 | Nothing structural. Moving `url[1100]` out of `nami` saves 1 KiB. |
-| `feeds.c` | services | none | 1,568 + 4,880 = 6,450 | Nothing. `feed_t` (1,412) can leave the stack. |
+| `api.c` | services | calloc 1,404 plus up to 8 KiB, malloc 16,384 for covers, `play_*` through `music_command`, `album_jpeg` | 1,984 + 4,880 = 6,900; 6,272 in QEMU | Ported for Nami (see above). `music_command` waits for the player. Moving `url[1100]` out of `nami` saves 1 KiB. |
+| `feeds.c` | services | none | 1,568 + 4,880 = 6,450; 5,856 in QEMU | Ported (see above). `feed_t` (1,412) can leave the stack. |
 | `ftp.c` | services | `transfer_nonce`, card `file_*` on FAT | 5,008 under `command`, 3,104 + 3,070 at the upgrade | Native FAT from `card/` behind `file_*`. `buf[2048]` can leave the stack. |
 | `mail.c` | services | malloc 3,073 or 12,289, `strtol` | 4,864 + 2,910 = 7,780, recursion in `mime` to depth 5 | The deepest. Move `inbox_t` and `meta` to static memory or give it 10 KiB. |
 | `card.c` | services or callers | FatFs, `files_*`, calloc 760, `localtime_r` in `get_fattime` | 3,250 plus the SD driver | No network. Map onto the native FAT and civil time. |
 | `ssh.c` | services, 20,480 | libssh: sockets, `poll`, `getaddrinfo`, pthread mutexes, `fopen`/`stat`, time, about 100 mbedTLS symbols, heap | about 12,200 (ed25519 8,864 alone) | The largest job. A socket and poll shim over the transport, or a new client. 16 KiB at least. Key exchange runs long without yielding. |
-| `chat.c` | chat, 9,216 | `esp_http_client` POST with a body, Content-Type and Authorization, plain `http://` for local servers, short read timeouts, `esp_timer`, atomics, calloc 5,608 | 784 + 3,400 = 4,200 | Call `svc_http_open` directly: it takes a body, fields and `http://`. Short waits become the request timeout. |
+| `chat.c` | chat, 9,216 | `esp_http_client` POST with a body, Content-Type and Authorization, plain `http://` for local servers, short read timeouts, `esp_timer`, atomics, calloc 5,608 | 784 + 3,400 = 4,200; 3,648 in QEMU | Ported as [`chat.c`](chat.c) on `svc_http_open` (see above). |
 | `play.c` | stream, 7,168 | non-blocking lwIP sockets, `select`, async DNS through `tcpip_api_call`, `esp_tls` on an fd, static queues, `heap_caps` for 22,448 plus a 16 or 32 KiB ring | 1,776 own, about 4,700 with a stream | Keep the state machine. Use `stream_*` with a readiness check (`svc_tcp_status` and buffered plaintext). The queue becomes a fiber mailbox. |
 | `album_fetch.c` | album, 9,216 | `esp_http_client` with a header callback for Location, manual redirects, `radio_room`, image buffer of 32 KiB | 976 + 4,080 = 5,060 | Use `svc_http_open` and `svc_http_redirect`, which expose the status and Location. |
 | `web_store.c` and `store.c` | portal 3,072, store 8,192 | `download`, FatFs in `store.c` | 2,144 own, 224 + 4,080 at `download` | Done: [`app_store.c`](#store-and-system-updates), 5,680 measured. `web_store.c` has no network. Card installs and removal are not ported. |
