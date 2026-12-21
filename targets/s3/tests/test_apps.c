@@ -267,7 +267,6 @@ static const os_app_t *map(const image_t *pin, uint32_t address)
 }
 
 static const s3_entry_t pinned_ids[] = {{.id = "pinned"}};
-static image_t pins[1];
 static uint8_t used_kept[LIBRARY_PAGES_MAX];
 static int saves;
 
@@ -299,7 +298,7 @@ static uint32_t lent_count(void)
 
 static const s3_apps_board_t board = {
     .flash = {part, PAGES, part_read, part_program, part_erase},
-    .pins = pins, .pinned = pinned_ids, .count = 1, .map = map, .listed = listed, .named = named,
+    .pinned = pinned_ids, .count = 1, .map = map, .listed = listed, .named = named,
     .load = load, .save = save, .memory = memory, .lent = lent_count,
 };
 
@@ -412,29 +411,42 @@ static void gate(void)
     uint8_t other[32];
     memcpy(other, app_sha, 32);
     other[31] ^= 1;
-    image_t pin = {.size = APP_SIZE};
+    s3_known_t row = {.id = APP_ID, .pin = {.size = APP_SIZE}};
     for (unsigned i = 0; i < 8; ++i)
-        pin.digest[i] = (uint32_t)app_sha[4 * i] << 24 | (uint32_t)app_sha[4 * i + 1] << 16 |
-                        (uint32_t)app_sha[4 * i + 2] << 8 | app_sha[4 * i + 3];
+        row.pin.digest[i] = (uint32_t)app_sha[4 * i] << 24 | (uint32_t)app_sha[4 * i + 1] << 16 |
+                            (uint32_t)app_sha[4 * i + 2] << 8 | app_sha[4 * i + 3];
 
-    /* Without a list only pinned packages run. */
+    /* Without a list, only what the build's table names runs, and only
+     * under that id. */
     CHECK_EQ(s3_gate(app_sha, APP_SIZE, APP_ID, NULL, 0, s3_official), GATE_FOREIGN);
-    CHECK_EQ(s3_gate(app_sha, APP_SIZE, APP_ID, &pin, 1, s3_official), GATE_PINNED);
+    CHECK_EQ(s3_gate(app_sha, APP_SIZE, APP_ID, &row, 1, s3_official), GATE_OFFICIAL);
+    CHECK_EQ(s3_gate(app_sha, APP_SIZE, APP_ID, &row, 1, NULL), GATE_OFFICIAL);
+    CHECK_EQ(s3_gate(app_sha, APP_SIZE, "other", &row, 1, s3_official), GATE_OTHER_ID);
+    CHECK_EQ(s3_gate(app_sha, APP_SIZE + 4, APP_ID, &row, 1, s3_official), GATE_FOREIGN);
+    CHECK_EQ(s3_gate(other, APP_SIZE, APP_ID, &row, 1, s3_official), GATE_FOREIGN);
+    CHECK(s3_known_named(&row, 1, APP_ID, APP_SIZE) && !s3_known_named(&row, 0, APP_ID, APP_SIZE));
+    CHECK(!s3_known_named(&row, 1, APP_ID, APP_SIZE + 4) && !s3_known_named(&row, 1, APP_ID, 0) &&
+          !s3_known_named(&row, 1, "other", APP_SIZE));
     CHECK(!s3_official_named(APP_ID, 0));
 
     CHECK_EQ(s3_official_offer(first_list, sizeof first_list, first_sig, sizeof first_sig),
              OFFICIAL_OK);
     CHECK_EQ(s3_gate(app_sha, APP_SIZE, APP_ID, NULL, 0, s3_official), GATE_OFFICIAL);
-    CHECK(s3_gate_open(GATE_OFFICIAL) && s3_gate_open(GATE_PINNED));
+    CHECK(s3_gate_open(GATE_OFFICIAL));
     /* Another id in the header than the list names. */
     CHECK_EQ(s3_gate(app_sha, APP_SIZE, "other", NULL, 0, s3_official), GATE_OTHER_ID);
     CHECK(!s3_gate_open(GATE_OTHER_ID) && !s3_gate_open(GATE_FOREIGN));
     /* Other bytes or another size. */
     CHECK_EQ(s3_gate(other, APP_SIZE, APP_ID, NULL, 0, s3_official), GATE_FOREIGN);
     CHECK_EQ(s3_gate(app_sha, APP_SIZE + 4, APP_ID, NULL, 0, s3_official), GATE_FOREIGN);
-    /* A pin of other bytes does not help. */
-    pin.digest[0] ^= 1;
-    CHECK_EQ(s3_gate(other, APP_SIZE, APP_ID, &pin, 1, s3_official), GATE_FOREIGN);
+    /* A row for other bytes does not stand in the list's way, nor does one
+     * that gives these bytes another id. */
+    row.pin.digest[0] ^= 1;
+    CHECK_EQ(s3_gate(other, APP_SIZE, APP_ID, &row, 1, s3_official), GATE_FOREIGN);
+    CHECK_EQ(s3_gate(app_sha, APP_SIZE, APP_ID, &row, 1, s3_official), GATE_OFFICIAL);
+    row.pin.digest[0] ^= 1;
+    row.id[0] ^= 1;
+    CHECK_EQ(s3_gate(app_sha, APP_SIZE, APP_ID, &row, 1, s3_official), GATE_OFFICIAL);
 
     CHECK(s3_official_named(APP_ID, 0) && s3_official_named(APP_ID, APP_SIZE));
     CHECK(!s3_official_named(APP_ID, APP_SIZE + 4) && !s3_official_named("no-such-app", 0));

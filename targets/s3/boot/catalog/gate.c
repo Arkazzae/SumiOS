@@ -2,7 +2,9 @@
 #include "../../update/official.h"
 #include <string.h>
 
-static bool pinned(const uint8_t sha256[32], uint32_t size, const image_t *pin)
+_Static_assert(sizeof ((s3_known_t *)0)->id == OFFICIAL_ID, "one length of ids");
+
+static bool same(const uint8_t sha256[32], uint32_t size, const image_t *pin)
 {
     if (pin->size != size)
         return false;
@@ -15,16 +17,28 @@ static bool pinned(const uint8_t sha256[32], uint32_t size, const image_t *pin)
     return true;
 }
 
-gate_t s3_gate(const uint8_t sha256[32], uint32_t size, const char *id, const image_t *pins,
+gate_t s3_gate(const uint8_t sha256[32], uint32_t size, const char *id, const s3_known_t *known,
                unsigned count, bool (*listed)(const uint8_t *, uint32_t, char *))
 {
+    /* All ids end within OFFICIAL_ID bytes: the table's and the list's by
+     * their grammar, the header's by catalog_check. */
+    gate_t found = GATE_FOREIGN;
     for (unsigned i = 0; i < count; ++i)
-        if (pinned(sha256, size, &pins[i]))
-            return GATE_PINNED;
+        if (same(sha256, size, &known[i].pin)) {
+            if (!strncmp(known[i].id, id, OFFICIAL_ID))
+                return GATE_OFFICIAL;
+            found = GATE_OTHER_ID;
+        }
     char named[OFFICIAL_ID] = {0};
     if (!listed || !listed(sha256, size, named))
-        return GATE_FOREIGN;
-    /* Both end within OFFICIAL_ID bytes: the list's by its grammar, the
-     * header's by catalog_check. */
+        return found;
     return !strncmp(named, id, OFFICIAL_ID) ? GATE_OFFICIAL : GATE_OTHER_ID;
+}
+
+bool s3_known_named(const s3_known_t *known, unsigned count, const char *id, uint32_t size)
+{
+    for (unsigned i = 0; i < count; ++i)
+        if (known[i].pin.size == size && !strncmp(known[i].id, id, OFFICIAL_ID))
+            return true;
+    return false;
 }

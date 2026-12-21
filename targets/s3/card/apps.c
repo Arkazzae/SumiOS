@@ -1,7 +1,6 @@
 #include "apps.h"
 #include "files.h"
 #include "../flash.h"
-#include "../boot/catalog/gate.h"
 #include "../boot/loader/sha256.h"
 #include "sumios/files.h"
 #include <string.h>
@@ -294,6 +293,14 @@ const uint8_t *s3_apps_cover(int k)
     return i < 0 ? NULL : library_cover(&s->library, i);
 }
 
+/* Whether an official package has this id and size. Only a filter before
+ * a copy: the gate checks the bytes. */
+static bool named(const char *id, uint32_t size)
+{
+    return s3_known_named(board->known, board->known_count, id, size) ||
+           (board->named && board->named(id, size));
+}
+
 /* App `f` of the catalog through the gate and into the app window. */
 static s3_apps_open_t launch(int f, const os_app_t **app)
 {
@@ -310,10 +317,10 @@ static s3_apps_open_t launch(int f, const os_app_t **app)
     }
     uint8_t sha[32];
     s3_sha256_end(&hash, sha);
-    if (!s3_gate_open(s3_gate(sha, size, p->id, board->pins, board->count, board->listed))) {
-        /* The list names this app at this size, so these are not its bytes.
+    if (!s3_gate_open(s3_gate(sha, size, p->id, board->known, board->known_count, board->listed))) {
+        /* An official app has this id and size, so these are not its bytes.
          * The copy goes, and the next open copies the card's file again. */
-        if (board->named && board->named(p->id, size)) {
+        if (named(p->id, size)) {
             writable = true;
             catalog_forget(&s->library.catalog, f);
             writable = false;
@@ -340,10 +347,11 @@ s3_apps_open_t s3_apps_open(int k, uint8_t *work, const os_app_t **app)
     char id[sizeof ((os_package_t *)0)->id];
     memcpy(id, a.id, sizeof id);
     if (!a.flash) {
-        /* The card's version is copied only if the list names it. */
+        /* The card's version is copied only if an official app
+         * has its id and size. */
         library_cover_file_t f;
         uint32_t size = library_cover_file(&s->library, i, &f) ? f.size : 0;
-        if (!board->named || !board->named(id, size)) {
+        if (!named(id, size)) {
             int installed = a.installed ? catalog_find(&s->library.catalog, id) : -1;
             return installed < 0 ? S3_APPS_FOREIGN : launch(installed, app);
         }

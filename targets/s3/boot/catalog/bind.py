@@ -1,6 +1,7 @@
 """Pin launchable packages and give every export of the SDK its slot."""
 import hashlib
 import json
+import os
 import re
 from pathlib import Path
 import struct
@@ -37,8 +38,36 @@ def package(folder, name):
     return f"{{{size}, {{{digest}}}}}", stubs
 
 
+def released(folder):
+    """Every package of this build, by id, whatever the board does with it."""
+    apps = {}
+    for manifest in sorted((ROOT / "apps").glob("*/app.json")):
+        name = json.loads(manifest.read_text())["id"]
+        apps[name] = (folder / f"{name}.app").read_bytes()
+    return apps
+
+
+def known(apps):
+    """The rows of the gate's second source (gate.h). They name official
+    packages for as long as no signed list of them is published. Build with
+    S3_KNOWN=0 to leave them out: then only the signed list counts."""
+    if os.environ.get("S3_KNOWN", "1") == "0":
+        return b""
+    return b"".join(struct.pack("<16s9I", name.encode(), len(raw),
+                                *struct.unpack(">8I", hashlib.sha256(raw).digest()))
+                    for name, raw in sorted(apps.items()))
+
+
 def bind(folder):
     imports = {}
+
+    table = list(struct.iter_unpack("<16s9I", known(released(folder))))
+    print(f"enum {{ S3_KNOWN = {len(table)} }};")
+    print("static const s3_known_t known[S3_KNOWN + 1] = {")
+    for name, size, *words in table:
+        digest = ", ".join(f"0x{v:08x}" for v in words)
+        print(f'    {{"{name.rstrip(bytes(1)).decode()}", {{{size}, {{{digest}}}}}}},')
+    print("};")
 
     print("static s3_entry_t targets[] = {")
     for name in NAMES:
@@ -85,10 +114,7 @@ def native_image(apps, size):
 
 def reserve(folder, output):
     """Verify all inputs against the ordinary release partition before repacking."""
-    apps = {}
-    for manifest in sorted((ROOT / "apps").glob("*/app.json")):
-        name = json.loads(manifest.read_text())["id"]
-        apps[name] = (folder / f"{name}.app").read_bytes()
+    apps = released(folder)
     release = (folder / "apps.bin").read_bytes()
     if image(apps.values(), len(release)) != release:
         raise ValueError("Mixed app partition and packages")

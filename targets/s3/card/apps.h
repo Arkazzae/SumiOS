@@ -17,6 +17,7 @@
 #include "../boot/loader/image.h"
 #include "../boot/catalog/scan.h"
 #include "../boot/catalog/map.h"
+#include "../boot/catalog/gate.h"
 #include "../app.h"
 #include "cache.h"
 
@@ -58,9 +59,11 @@ typedef struct {
 
 typedef struct {
     s3_apps_flash_t flash;
-    const image_t *pins;       /* The firmware's packages, */
-    const s3_entry_t *pinned;  /* their ids, */
+    const s3_entry_t *pinned;  /* The firmware's packages by id, */
     unsigned count;            /* and how many there are. */
+    /* The build's table of official packages, see gate.h. May be empty. */
+    const s3_known_t *known;
+    unsigned known_count;
     /* Maps the package with this pin at this flash address into the app
      * window, see map.h, and gives its descriptor or NULL. */
     const os_app_t *(*map)(const image_t *pin, uint32_t address);

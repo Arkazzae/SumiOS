@@ -136,7 +136,8 @@ static void s3_apps_board_progress(void)
 static const s3_apps_board_t board = {
     .flash = {(const uint8_t *)S3_LIBRARY_VIEW, S3_LIBRARY_PAGES, s3_library_read,
               s3_library_program, s3_library_erase},
-    .pins = images, .pinned = targets, .count = S3_APP_COUNT,
+    .pinned = targets, .count = S3_APP_COUNT,
+    .known = known, .known_count = S3_KNOWN,
     .map = s3_apps_board_map, .listed = s3_official, .named = s3_official_named,
     .offer = s3_apps_board_offer, .load = s3_apps_board_load, .save = s3_apps_board_save,
     .working = s3_apps_board_progress, .memory = s3_app_library_memory, .lent = s3_app_page_lent,
