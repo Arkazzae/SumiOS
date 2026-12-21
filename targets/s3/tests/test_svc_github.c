@@ -73,6 +73,7 @@ typedef struct {
 typedef struct {
     reply_t replies[REPLIES];
     volatile int connections, refused, closed_cleanly, tls12;
+    volatile int busy; /* The server is still in a connection. */
     volatile size_t log_size;
     char token[64]; /* the token GitHub accepts, empty for none needed */
     char request[4096], peer[64], log[4096];
@@ -205,6 +206,8 @@ static void serve(int github, int docker, SSL_CTX *hub, SSL_CTX *daemon, pid_t p
             return;
         if (poll(ready, 2, 1000) <= 0)
             continue;
+        /* Before accept() takes the connection out of the queue. */
+        shared->busy = 1;
         for (int i = 0; i < 2; ++i) {
             if (!(ready[i].revents & POLLIN))
                 continue;
@@ -215,6 +218,7 @@ static void serve(int github, int docker, SSL_CTX *hub, SSL_CTX *daemon, pid_t p
             handle(i ? daemon : hub, fd, i == 1);
             close(fd);
         }
+        shared->busy = 0;
     }
 }
 
@@ -240,6 +244,8 @@ static SSL_CTX *context(const chain_cert_t *leaf)
     return ctx;
 }
 
+static int listening[2] = {-1, -1};
+
 /* GitHub's server presents a leaf from the run's CA, trusted next to the
  * roots as the public CA would be. Docker's daemon presents one from its
  * own CA and asks for a client certificate signed by the same CA. */
@@ -262,8 +268,9 @@ static void start_servers(const chain_cert_t *hub_leaf, const chain_cert_t *daem
         serve(github, docker, hub, daemon, parent);
         _exit(0);
     }
-    close(github);
-    close(docker);
+    /* Kept open here only to see connections the server has not taken yet. */
+    listening[0] = github;
+    listening[1] = docker;
     SSL_CTX_free(hub);
     SSL_CTX_free(daemon);
 }
@@ -324,6 +331,14 @@ static void respond_chunked(int i, const char *match, const void *body, size_t s
 
 static void fresh(void)
 {
+    /* The server may still be taking or ending the last case's connection,
+     * as after a handshake the client gave up. Its counts belong to that case. */
+    for (int i = 0; i < 10000; ++i) {
+        struct pollfd waiting[2] = {{listening[0], POLLIN, 0}, {listening[1], POLLIN, 0}};
+        if (!shared->busy && poll(waiting, 2, 0) == 0)
+            break;
+        usleep(1000);
+    }
     shared->connections = 0;
     shared->refused = 0;
     shared->log_size = 0;
