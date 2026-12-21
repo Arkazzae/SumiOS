@@ -104,6 +104,10 @@ fi
 # The IPv4 stack in QEMU against slirp, an independent TCP/IP peer.
 sh ../../tests/device/ip_qemu/build.sh
 "$python" -B ../../tests/device/ip_qemu/run.py
+# The TLS server on the same stack, serving HTTPS through slirp's hostfwd
+# to openssl s_client in the runner, with an identity from portal-tls.sh.
+sh ../../tests/device/https_qemu/build.sh
+"$python" -B ../../tests/device/https_qemu/run.py
 # The release Weather service on the native service layer and IPv4 stack
 # in QEMU, against local DNS, SNTP and HTTPS servers.
 sh ../../tests/device/svc_qemu/build.sh
