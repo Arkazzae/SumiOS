@@ -128,6 +128,29 @@ static void save(desktop_t *d)
                  !s3_app_save(S3_SYSTEM_ID, S3_HOME_KEY, v, sizeof v);
 }
 
+static void s3_home_tell(const char *title, text_t body)
+{
+    shell_refuse(&shell, &(ui_dialog_t){.title = title, .body = s3_text(body), .choices = {"OK"}});
+}
+
+const char *s3_home_name(const char *id)
+{
+    if (!id[0])
+        return "SumiOS";
+    int k = s3_apps_find(id);
+    return k < 0 ? id : s3_apps_app(k, s3_preferences()->language).name;
+}
+
+void s3_home_stopped(desktop_t *d, const char *app)
+{
+    memset(d->stopped_app, 0, sizeof d->stopped_app);
+    memcpy(d->stopped_app, app, strnlen(app, sizeof d->stopped_app - 1));
+    if (d->shell)
+        s3_home_tell(s3_home_name(d->stopped_app), app[0] ? TEXT_CARD_STOPPED : TEXT_CARD_RESTARTED);
+    else
+        d->stopped = true;
+}
+
 void s3_home_refuse(const desktop_t *d)
 {
     static const text_t reasons[] = {

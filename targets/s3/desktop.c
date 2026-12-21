@@ -13,6 +13,7 @@
 #endif
 #ifdef S3_BOOT_APPS
 #include "civil.h"
+#include "crash.h"
 #include "home.h"
 #include "shell/cities.h"
 #endif
@@ -141,6 +142,29 @@ static bool time_key(desktop_t *d, int key)
         return false;
     }
     return true;
+}
+
+/* The words of s3_crash_text on five lines, the same in every language, as
+ * they go into a bug report as they are. */
+static void crash_view(void)
+{
+    label(10, 19, s3_text(TEXT_CARD_LAST_ERROR) + 3, BODY, GFX_LEFT, WHITE);
+    label(230, 18, s3_text(TEXT_BACK), SMALL, GFX_RIGHT, DIM);
+    s3_crash_t crash;
+    if (!s3_crash_last(&crash))
+        return;
+    char text[S3_CRASH_TEXT];
+    s3_crash_text(&crash, text);
+    char *line = text;
+    for (int y = 41; *line; y += 17) {
+        char *end = line;
+        while (*end != '\n')
+            ++end;
+        *end = 0;
+        label(10, y, line, &gfx_font_mono_13, GFX_LEFT, WHITE);
+        line = end + 1;
+    }
+    label(120, 128, s3_text(TEXT_CARD_ERROR_NOTE), SMALL, GFX_CENTER, DIM);
 }
 
 /* Show an unacknowledged alarm first, then the earliest deadline. */
@@ -512,6 +536,14 @@ void render(desktop_t *d, int offset)
     }
 #endif
 #ifdef S3_BOOT_APPS
+    if (d->stopped) {
+        gfx_clear(&screen, 0);
+        label(120, 56, s3_home_name(d->stopped_app), BODY, GFX_CENTER, WHITE);
+        label(120, 78, s3_text(d->stopped_app[0] ? TEXT_CARD_STOPPED : TEXT_CARD_RESTARTED), SMALL,
+              GFX_CENTER, WHITE);
+        label(120, 111, s3_text(TEXT_BACK), SMALL, GFX_CENTER, DIM);
+        return;
+    }
     s3_wall_update(d->now);
     if (d->view == HOME && d->shell) {
         s3_home_render(d);
@@ -570,6 +602,10 @@ void render(desktop_t *d, int offset)
         time_view(d);
         return;
     }
+    if (d->crash) {
+        crash_view();
+        return;
+    }
 #endif
     if (d->view == SYSTEM && d->settings) {
         settings(d);
@@ -601,6 +637,12 @@ void render(desktop_t *d, int offset)
 #endif
         row(44, "ESP32-S3", d->mhz == 240 ? "240 MHz" : d->mhz == 160 ? "160 MHz" :
                            d->mhz == 80 ? "80 MHz" : "40 MHz");
+#ifdef S3_BOOT_APPS
+        s3_crash_t crash;
+        if (s3_crash_last(&crash))
+            row(66, s3_text(TEXT_CARD_LAST_ERROR), s3_home_name(crash.app));
+        else
+#endif
         row(66, s3_text(TEXT_DISPLAY), "240 x 135");
         row(88, s3_text(TEXT_PANEL), d->panel ? "OK" : s3_text(TEXT_UNAVAILABLE));
         row(110, s3_text(TEXT_KEYBOARD_DEVICE), s3_text(d->keyboard ? TEXT_READY : TEXT_OFFLINE));
@@ -666,7 +708,21 @@ bool dispatch_event(desktop_t *d, const os_key_t *event)
     }
 #endif
 #ifdef S3_BOOT_APPS
+    if (d->stopped) {
+        if (event->kind != OS_PRESS)
+            return false;
+        d->stopped = false;
+        return true;
+    }
     s3_wall_update(d->now);
+    if (d->crash) {
+        if (event->kind != OS_PRESS || (key != S3_KEY_ESC && key != GO_HOME))
+            return false;
+        d->crash = false;
+        if (key == GO_HOME)
+            d->view = HOME;
+        return true;
+    }
     if (d->setting_time && event->kind == OS_PRESS)
         return time_key(d, key);
     if (d->setting_time)
@@ -758,6 +814,12 @@ bool dispatch_event(desktop_t *d, const os_key_t *event)
     }
 #endif
 #ifdef S3_BOOT_APPS
+    s3_crash_t crash;
+    if (d->view == SYSTEM && d->motion <= MOTION_IDLE && (key == 'e' || key == 'E') &&
+        s3_crash_last(&crash)) {
+        d->crash = true;
+        return true;
+    }
     if (d->view == SYSTEM && d->motion <= MOTION_IDLE && (key == 't' || key == 'T')) {
         d->setting_time = true;
         d->city = s3_preferences()->city;
@@ -837,6 +899,7 @@ static void note(const char *line)
 #ifdef S3_CARD
 #include "tests/audio_preview.h"
 #include "tests/transfer_preview.h"
+#include "tests/recovery_preview.h"
 #endif
 
 int main(int argc, char **argv)
@@ -915,7 +978,8 @@ int main(int argc, char **argv)
         !dispatch(&d, GO_HOME))
         return 1;
     d.battery = -1;
-    if (!preview(argv[14], &d, "Flash") || !s3_adjust(PREF_LANGUAGE, -1))
+    if (!preview(argv[14], &d, "Flash") || !recovery_preview(&d) ||
+        !s3_adjust(PREF_LANGUAGE, -1) || !recovery_preview(&d))
         return 1;
 #else
     if (argc > 3) {

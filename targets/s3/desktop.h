@@ -30,6 +30,9 @@ typedef struct {
     char digits[12];
     char app[16]; /* The id of the selected app of the library. */
     int refused;  /* Why it did not open, an s3_apps_open_t. */
+    bool stopped; /* Says what stopped before this start, until a key. */
+    bool crash;   /* The page with the last error, under System. */
+    char stopped_app[16]; /* Its id, empty for the system. */
 #endif
     int battery; /* -1 until the first calibrated sample. */
 #ifdef S3_CARD

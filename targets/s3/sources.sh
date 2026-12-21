@@ -50,7 +50,7 @@ shell_objects() (
             -O2 $options -c "$src" -o "$dir/s3shell-audio-${src##*/}.o"
     done
 )
-calendar="civil.c home.c ../../components/system/src/city_api.c"
+calendar="civil.c home.c crash.c ../../components/system/src/city_api.c"
 files="-I../../components/portal/include -I../../components/portal/src ../../components/portal/src/path.c
        card/sd.c card/fat.c card/blocks.c card/names.c card/volume.c card/directory.c card/files.c"
 player="playback.c pcm.c -I../../components/audio/include -I../../components/player/include"
@@ -81,7 +81,8 @@ mapped_sources="$calendar $files $player $desktop ir.c $numbers $package_fonts $
                 boot/catalog/map.c boot/catalog/xip.c boot/catalog/absent.c boot/loader/sha256.c
                 card/apps.c boot/catalog/gate.c ../../components/system/src/library.c
                 ../../components/system/src/catalog.c flash.c format.c decimal.c"
-interactive="-DDEMO=1 -DS3_FLASH_STORE -DS3_BOOT_APPS -DS3_CARD"
+interactive="-DDEMO=1 -DS3_FLASH_STORE -DS3_BOOT_APPS -DS3_CARD -DS3_GUARD
+             -Wl,--wrap=blocks_read,--wrap=blocks_write"
 shared="$out/interactive"
 
 # Compile the exact same interactive code once for the board and all
@@ -92,7 +93,7 @@ interactive_objects() (
     "$python" -B boot/catalog/bind.py "$out/boot/apps" > "$shared/app_bind.h"
     flags="$common $freestanding -I. $interactive -DS3_MAPPED -DS3_COLD_BOOT -I$shared"
     sources=
-    for arg in $drivers speaker.c $offline transfer_usb.c vault_random.c -I../../components/update/include \
+    for arg in $drivers guard.c speaker.c $offline transfer_usb.c vault_random.c -I../../components/update/include \
                card/read.c update/p256.c update/ota.c ../../components/update/src/update.c \
                ../../components/update/src/json.c update/official.c $mapped_sources $network; do
         case "$arg" in

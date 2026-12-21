@@ -103,5 +103,9 @@
   "card_app_newer": "Needs a newer system",
   "card_app_older": "Made for an older system",
   "card_app_foreign": "Not from an official source",
-  "network_refused": "SumiOS cannot use this network's security yet"
+  "network_refused": "SumiOS cannot use this network's security yet",
+  "card_stopped": "Stopped. Unsaved work is lost.",
+  "card_restarted": "Restarted after an error.",
+  "card_last_error": "E  Last error",
+  "card_error_note": "Copy into a bug report"
 }

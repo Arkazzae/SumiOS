@@ -1,0 +1,119 @@
+/* The hang guard on the board. Its first stage is an interrupt on the
+ * CPU's NMI, which PS.INTLEVEL and INTENABLE do not hold back: idle.S
+ * notes the address and restarts. If the CPU cannot even do that, the
+ * second stage resets the digital core half a second later and the next
+ * start knows the cause, the app and the uptime from RTC memory.
+ *
+ * The loader's marks stay as they are. By now the start is confirmed and
+ * the pending flag cleared, so it picks this system again. */
+#include "guard.h"
+#include "boot/loader/trial.h"
+#include "card/sd.h"
+
+#ifdef __XTENSA__
+#include "clock.h"
+#include "update/ota.h"
+
+#define REG(a) (*(volatile uint32_t *)(a))
+#define RTC_OPTIONS REG(0x60008000)
+#define RESET_CAUSE (REG(0x60008038) & 63)
+#define TG0_WDT_ROUTE REG(0x600c20d0) /* Interrupt matrix, CPU 0. */
+enum { NMI = 14, WDT_INT = 1 << 2, INTERRUPT = 1, RESET_CORE = 3 };
+
+extern const char idle_vectors[];
+
+static inline uint32_t s3_guard_cycles(void)
+{
+    uint32_t v;
+    __asm__ volatile ("rsr.ccount %0" : "=a"(v) :: "memory");
+    return v;
+}
+
+static inline uint32_t s3_guard_per_ms(void)
+{
+    return s3_ticks_us * 1000u;
+}
+
+void s3_guard_boot(void)
+{
+    s3_crash_boot(RESET_CAUSE, OTA_RUNNING->resident.digest[0], OTA_RUNNING->version);
+    __asm__ volatile ("wsr.vecbase %0; rsync" :: "a"(idle_vectors) : "memory");
+}
+
+void s3_guard_start(void)
+{
+    /* The timer counts the APB clock: 40 MHz from the crystal, 80 MHz
+     * from the PLL, divided down to 1 or 2 ticks a millisecond. */
+    uint32_t ticks = s3_ticks_us == 40 ? 1 : 2;
+    TG0_WDT_ROUTE = NMI;
+    S3_TG0(0x64) = S3_WDT_KEY;
+    S3_TG0(0x48) = 0;
+    S3_TG0(0x4c) = (uint32_t)S3_WDT_DIV << 16;
+    S3_TG0(0x50) = S3_GUARD_LIMIT * ticks;
+    S3_TG0(0x54) = S3_GUARD_GRACE * ticks;
+    S3_TG0(0x7c) = WDT_INT;
+    S3_TG0(0x70) |= WDT_INT;
+    S3_TG0(0x48) = (1u << 31) | ((uint32_t)INTERRUPT << 29) | (RESET_CORE << 27) | (7u << 15) | (7u << 18);
+    S3_TG0(0x60) = 1;
+    S3_TG0(0x64) = 0;
+    s3_guard_passed(&S3_KEPT->run, s3_guard_cycles(), S3_KEPT->run.ms);
+    S3_KEPT->run.guarded = true;
+}
+
+void s3_restart(void)
+{
+    /* The whole digital core, as from a watchdog. RTC memory stays. */
+    RTC_OPTIONS |= 1u << 31;
+    for (;;) {}
+}
+
+/* From idle.S on a fresh stack, with everything masked. Never returns. */
+__attribute__((noreturn)) void s3_fault(unsigned kind, uint32_t pc, uint32_t caller, uint32_t cause,
+                                        uint32_t address);
+void s3_fault(unsigned kind, uint32_t pc, uint32_t caller, uint32_t cause, uint32_t address)
+{
+    s3_fault_record(kind, pc, caller, cause, address);
+    s3_restart();
+}
+
+void s3_fault_stop(unsigned why)
+{
+    s3_fault(S3_CRASH_STOP, 0, 0, why, 0);
+}
+#endif
+
+bool s3_guard_on(void)
+{
+    return S3_KEPT->run.guarded;
+}
+
+void s3_guard_pass(uint32_t now)
+{
+    s3_guard_passed(&S3_KEPT->run, s3_guard_cycles(), now);
+    if (s3_guard_on())
+        s3_watchdog_progress();
+}
+
+void s3_guard_working(void)
+{
+    if (s3_guard_on() && s3_guard_earned(&S3_KEPT->run, s3_guard_cycles(), s3_guard_per_ms()))
+        s3_watchdog_progress();
+}
+
+/* Every sector of the card (card/blocks.h), linked with --wrap. Counting
+ * the free clusters of a large card alone reads for over a minute. */
+bool __real_blocks_read(uint32_t lba, uint8_t bytes[SD_BYTES]);
+bool __wrap_blocks_read(uint32_t lba, uint8_t bytes[SD_BYTES]);
+bool __wrap_blocks_read(uint32_t lba, uint8_t bytes[SD_BYTES])
+{
+    s3_guard_working();
+    return __real_blocks_read(lba, bytes);
+}
+
+bool __real_blocks_write(uint32_t lba, const uint8_t bytes[SD_BYTES]);
+bool __wrap_blocks_write(uint32_t lba, const uint8_t bytes[SD_BYTES]);
+bool __wrap_blocks_write(uint32_t lba, const uint8_t bytes[SD_BYTES])
+{
+    s3_guard_working();
+    return __real_blocks_write(lba, bytes);
+}

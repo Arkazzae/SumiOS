@@ -41,6 +41,7 @@ TESTS   += $(BUILD)/test_make $(BUILD)/test_site $(BUILD)/test_docs $(PYTESTS)
 TESTS   += $(BUILD)/test_portal_store_usb
 TESTS   += $(BUILD)/test_s3_keys $(BUILD)/test_s3_launcher $(BUILD)/test_s3_loader
 TESTS   += $(BUILD)/test_s3_scheduler $(BUILD)/test_s3_store $(BUILD)/test_s3_motion $(BUILD)/test_s3_battery
+TESTS   += $(BUILD)/test_s3_guard
 TESTS   += $(BUILD)/test_s3_ir $(BUILD)/test_s3_fiber $(BUILD)/test_s3_svc $(BUILD)/test_s3_svc_stack $(BUILD)/test_s3_svc_room
 TESTS   += $(BUILD)/test_s3_svc_store
 TESTS   += $(BUILD)/test_s3_svc_apps $(BUILD)/test_s3_svc_mail $(BUILD)/test_s3_svc_jobs $(BUILD)/test_s3_svc_play
@@ -492,6 +493,14 @@ $(BUILD)/test_s3_store: targets/s3/tests/test_store.c $(S3_PREFS) targets/s3/fla
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) $(SAN) -DS3_FLASH_STORE -I$(TEXT)/targets/s3 -o $@ $< \
 	    targets/s3/store.c targets/s3/preferences.c targets/s3/tests/nor.c
+
+$(BUILD)/test_s3_guard: targets/s3/tests/test_guard.c targets/s3/guard.c targets/s3/guard.h \
+                        targets/s3/crash.c targets/s3/crash.h \
+                        targets/s3/scheduler.c targets/s3/scheduler.h targets/s3/boot/loader/trial.h \
+                        targets/s3/store.c targets/s3/store.h targets/s3/tests/nor.c \
+                        targets/s3/tests/nor.h tests/test.h
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) $(SAN) -DS3_FLASH_STORE -DS3_GUARD -o $@ $(filter %.c,$^)
 
 $(BUILD)/test_s3_speaker: targets/s3/tests/test_speaker.c targets/s3/tests/i2s_model.h \
                           targets/s3/i2s.c targets/s3/i2s.h targets/s3/speaker.c targets/s3/speaker.h \

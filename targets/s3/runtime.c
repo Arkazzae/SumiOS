@@ -27,6 +27,9 @@
 #include "ir.h"
 #include "home.h"
 #endif
+#ifdef S3_GUARD
+#include "guard.h"
+#endif
 #ifdef S3_SERVICES
 #include "svc/board.h"
 #include "svc/net.h"
@@ -358,6 +361,7 @@ static void health(void *context, uint32_t now)
         return;
     }
     s3_confirm_boot();
+    s3_guard_start();
     send("@native-confirmed\n");
 }
 
@@ -486,8 +490,21 @@ static void input(void *context, uint32_t now)
 #ifdef S3_CARD
     enum card_status old_card = d->card;
 #endif
+#ifdef S3_GUARD
+    bool page = d->crash;
+#endif
     if (!dispatch_event(d, &event))
         return;
+#ifdef S3_GUARD
+    if (d->crash && !page) {
+        s3_crash_t crash;
+        char text[S3_CRASH_TEXT];
+        if (s3_crash_last(&crash)) {
+            s3_crash_text(&crash, text);
+            usb_send(text);
+        }
+    }
+#endif
 #ifdef S3_CARD
     if ((old_card == CARD_BUSY) != (d->card == CARD_BUSY))
         card_request(s, now);
@@ -642,6 +659,9 @@ static void interact(desktop_t *d)
             /* A request from this pass, or the next poll of the link. */
             svc_net_arm(&s.tasks[SERVICES], now);
 #endif
+#ifdef S3_GUARD
+            s3_guard_pass(now);
+#endif
 #ifdef S3_FLASH_STORE
 #ifdef S3_CARD
             bool audio = s3_voice_pending() || s3_play_pending();
@@ -676,8 +696,10 @@ static void interact(desktop_t *d)
 #ifdef S3_CARD
             if (OTA_RUNNING->state == OTA_TRIAL)
                 s3_arm(&s.tasks[HEALTH], 0, 500, 500);
-            else
+            else {
                 s3_confirm_boot();
+                s3_guard_start();
+            }
 #else
             s3_confirm_boot();
 #endif
@@ -711,12 +733,26 @@ void probe(unsigned entry)
         return;
     }
     send("@ready\n");
+#ifdef S3_GUARD
+    s3_guard_boot();
+#endif
     for (unsigned i = 0; i < 16; ++i)
         stack_guard[i] = 0xace0face;
 #ifdef S3_FLASH_STORE
     send(s3_store_mount(pixels, sizeof pixels) ? "@store-ready\n" : "@store-disabled\n");
     s3_tools_restore();
     s3_preferences_restore();
+#endif
+#ifdef S3_GUARD
+    s3_crash_t crash;
+    bool crashed = s3_crash_take(&crash);
+    if (crashed) {
+        char text[S3_CRASH_TEXT];
+        s3_crash_keep(&crash);
+        s3_crash_text(&crash, text);
+        send("@crash\n");
+        send(text);
+    }
 #endif
 #ifdef S3_LIBRARY
     s3_library_start(send);
@@ -733,6 +769,10 @@ void probe(unsigned entry)
 #ifdef S3_BOOT_APPS
     if (DEMO)
         s3_home_start(&d, false);
+#endif
+#ifdef S3_GUARD
+    if (crashed)
+        s3_home_stopped(&d, crash.app);
 #endif
     for (unsigned i = 0; i < (DEMO ? 1 : FRAME_COUNT); ++i) {
         /* An interactive build carries no tour. */
@@ -771,4 +811,7 @@ void probe(unsigned entry)
 #endif
     interact(&d);
     send("!frame\n");
+#ifdef S3_GUARD
+    s3_fault_stop(guarded()); /* 0 for a stack overrun, 1 for the panel. */
+#endif
 }

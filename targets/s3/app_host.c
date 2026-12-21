@@ -27,6 +27,9 @@
 #include "system/services.h"
 #endif
 
+#ifdef S3_GUARD
+#include "guard.h"
+#endif
 #ifdef S3_LIBRARY
 #include "card/apps.h"
 #else
@@ -217,6 +220,9 @@ static void start(const os_app_t *app, int64_t now)
     memset(page.bytes, 0, app->memory);
     active = app;
     page_lend(app->memory);
+#ifdef S3_GUARD
+    s3_crash_app(package->id, package->version);
+#endif
     app->open(page.bytes, now);
 }
 
@@ -274,6 +280,9 @@ void s3_app_close(void)
 #endif
         memset(page.bytes, 0, active->memory);
         page_back();
+#ifdef S3_GUARD
+        s3_crash_app(NULL, NULL);
+#endif
     }
 #ifdef S3_BOOT_APPS
     package = NULL;

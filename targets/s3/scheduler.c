@@ -1,4 +1,7 @@
 #include "scheduler.h"
+#ifdef S3_GUARD
+#include "crash.h"
+#endif
 
 uint32_t s3_clock_update(s3_clock_t *clock, uint32_t cycles, uint32_t per_ms)
 {
@@ -46,8 +49,14 @@ void s3_run(s3_task_t *tasks, size_t count, void *context, uint32_t now)
             t->due = now + t->period - late % t->period;
         else
             s3_cancel(t);
+#ifdef S3_GUARD
+        S3_KEPT->run.task = i + 1;
+#endif
         t->run(context, now);
     }
+#ifdef S3_GUARD
+    S3_KEPT->run.task = 0;
+#endif
 }
 
 uint32_t s3_wait(const s3_task_t *tasks, size_t count, uint32_t now)
