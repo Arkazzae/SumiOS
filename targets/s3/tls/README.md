@@ -1,15 +1,18 @@
-# TLS client for the native ESP32-S3 build
+# TLS for the native ESP32-S3 build
 
 This folder holds a small TLS 1.3 and TLS 1.2 client for outbound
-connections from the freestanding build. It needs no ESP-IDF, FreeRTOS,
-mbed TLS or heap. It is meant to replace mbed TLS and the ESP-IDF
-certificate bundle for the services the release firmware talks to.
-**It is not linked into the firmware yet.** The [service
-layer](../svc/README.md) uses it on host fibers, and a QEMU test runs a
-request over the [IPv4 stack](../ip/README.md) through slirp. No device
-image reaches a server with it today.
+connections from the freestanding build, and a TLS 1.3 [server](#server)
+for the Portal over Wi-Fi. Neither needs ESP-IDF, FreeRTOS, mbed TLS or
+a heap. The client is meant to replace mbed TLS and the ESP-IDF
+certificate bundle for the services the release firmware talks to, the
+server to replace `esp_https_server`.
+**Neither is linked into the firmware yet.** The [service
+layer](../svc/README.md) uses the client on host fibers. QEMU tests run
+a request over the [IPv4 stack](../ip/README.md) through slirp and serve
+a page from the native image to `openssl s_client`. No device image
+reaches a server or a browser with them today.
 
-## What it supports
+## What the client supports
 
 * [TLS 1.3](https://www.rfc-editor.org/rfc/rfc8446.html) with
   `TLS_AES_128_GCM_SHA256`, `TLS_AES_256_GCM_SHA384` and
@@ -105,6 +108,103 @@ mbed TLS ([server.c](../../../components/portal/device/server.c),
   AES-GCM for current browsers. ChaCha20 is only built into the VPN
   variant.
 
+## Server
+
+[server.c](server.c) answers one TLS 1.3 connection per `tls_server_t`
+with the identity the release Portal already has, so a device keeps the
+certificate its user checked:
+
+* `tls_identity_pem` decodes `portal.crt` and `portal.key` in place, as
+  the card holds them. The key may be PKCS#8 or SEC1, as OpenSSL writes
+  either. An encrypted key, a key that is not P-256, a certificate
+  without a P-256 key and a pair that does not belong together each
+  return their own code. The check computes d · G every time, so a key
+  file carrying someone else's public half fails too. The certificate
+  and key DER must stay in memory while the server runs, about 800
+  bytes for a portal-tls.sh pair. Nothing is generated on the device,
+  as in the release.
+* [TLS 1.3](https://www.rfc-editor.org/rfc/rfc8446.html) with
+  `TLS_AES_128_GCM_SHA256` and `TLS_CHACHA20_POLY1305_SHA256`, in the
+  client's order of preference. X25519 or P-256: the server takes an
+  X25519 share, else a P-256 share, else sends a HelloRetryRequest for
+  the better group the client lists, once.
+* The certificate's signature is `ecdsa_secp256r1_sha256`, made with
+  the constant-time P-256 sign job of [ec.c](../crypto/ec.c). Its nonce
+  is hedged: HMAC-SHA256 over a secret seed drawn for the connection,
+  the private key and the hash to sign, as the client does for its own
+  P-256 key. A weak seed alone still gives a nonce no one without the
+  key can predict, and a repeated seed still gives a new nonce for each
+  new hash.
+* ALPN `http/1.1` when the client offers it, as browsers do next to
+  `h2`. A client that offers only other protocols gets
+  no_application_protocol. SNI is read past: the device has one name.
+* The middlebox compatibility mode of appendix D.4: the session ID is
+  echoed and one ChangeCipherSpec follows the ServerHello or the
+  HelloRetryRequest. The client's ChangeCipherSpec records are dropped
+  until its Finished.
+* After the handshake: application data in both directions, the
+  client's KeyUpdate (answered when asked), close_notify. A ClientHello,
+  a NewSessionTicket or any other handshake message there ends the
+  connection with unexpected_message, so there is no renegotiation.
+* Records up to 2^14 bytes of plaintext. Over that, or a sealed record
+  over 2^14 + 256 bytes, ends with record_overflow.
+* Each failure leaves one alert record: in the clear before the client
+  can read sealed records, sealed after. `tls_server_poll` returns it
+  once, then -1.
+* Work runs in budgeted steps as in the client: the key share, the
+  shared secret and the signature. `tls_server_read` takes nothing while
+  work or output waits.
+
+What it leaves out, and why:
+
+* **TLS 1.2.** The release accepts only TLS 1.2 (ECDHE-ECDSA with
+  AES-GCM, ESP-IDF's defaults), but Chrome, Safari and Firefox all offer
+  TLS 1.3 and take it whenever a server does. A 1.2 server would add a
+  second key schedule, the PRF, the extended master secret and the
+  renegotiation rules for no browser. The `sumi` command line talks
+  plain HTTP over USB only. A TLS 1.2-only client gets protocol_version.
+* **`TLS_AES_256_GCM_SHA384`.** Every browser offers AES-128-GCM, which
+  RFC 8446 makes mandatory. Leaving it out keeps one SHA-256 transcript
+  per connection.
+* **P-384, X448, ML-KEM hybrids.** Every browser offers X25519 and
+  P-256. The hybrid shares Chrome and Firefox send are over 1 KB; they
+  are skipped and X25519 is taken from the same ClientHello.
+* **RSA or P-384 certificates.** portal-tls.sh makes P-256 only.
+* **Resumption, tickets, PSK and 0-RTT.** No ticket is ever issued, so
+  a ClientHello with early_data or a cookie we never sent is refused.
+  Each connection pays a full handshake: two X25519 or P-256
+  multiplications for the key exchange and one P-256 signature.
+* **Client certificates**, **record_size_limit** and
+  **max_fragment_length.** Chrome sends neither size limit and may send
+  full records, so the input buffer stays one full record, 16,640 bytes.
+
+```c
+static uint8_t crt[3072], key[3072]; /* read from /accounts, kept */
+static tls_identity_t id;
+tls_identity_pem(&id, crt, crt_size, key, key_size);
+
+tls_server_begin(&s, &id, random64);
+/* per step, as for the client: */
+n = tls_server_poll(&s, out);         /* bytes to send, 0, or -1 */
+used = tls_server_read(&s, in, size, on_data, context);
+n = tls_server_write(&s, data, size, out); /* at most TLS_DATA bytes */
+n = tls_server_close(&s, out);        /* close_notify */
+```
+
+### The Portal on HTTPS
+
+The USB Portal stays on plain HTTP over the cable. [https.c](https.c)
+is how its HTTP layer would sit on the server once Wi-Fi exists:
+`https_step` runs one connection between an `ip_tcp_t` and a handler
+with the shape of [net/http.c](../net/http.c), request bytes in like
+`http_input`, answer bytes out like `http_output`, and a call that says
+the answer is complete. [link.c](../net/link.c) would call it in place
+of its plain `serve` for each client, with one `https_t` beside each
+`http_t` and `vault_random` as the source of randomness. A record is
+only made when TCP has room for a whole one, because a sealed record
+cannot be made again. Deadlines stay with the caller. The [QEMU
+probe](../../../tests/device/https_qemu/probe.c) serves its page this way.
+
 ## Limits
 
 * No session resumption, early data, post-handshake client
@@ -121,6 +221,9 @@ mbed TLS ([server.c](../../../components/portal/device/server.c),
   buffer together with the next record.
 * On failure the client clears its state and sends no alert. The caller
   closes the TCP connection.
+* The server needs no clock and does not check its own certificate's
+  dates. The user renews the pair before it expires, as
+  with the release.
 
 ## Size
 
@@ -128,9 +231,11 @@ Built with the native flags (`-Os`, Xtensa GCC 15.2):
 
 | File | .text | .rodata | .data | .bss |
 |---|---:|---:|---:|---:|
-| `aead.c` | 1,773 | 0 | 0 | 0 |
-| `cert.c` | 8,513 | 277 | 0 | 0 |
-| `client.c` | 10,740 | 634 | 0 | 0 |
+| `aead.c` | 2,696 | 7 | 0 | 0 |
+| `cert.c` | 8,883 | 283 | 0 | 0 |
+| `client.c` | 9,761 | 621 | 0 | 0 |
+| `server.c` | 6,352 | 280 | 0 | 0 |
+| `https.c` | 704 | 0 | 0 | 0 |
 | `curve.c` | 1,487 | 34 | 0 | 0 |
 | `hash.c` | 1,294 | 71 | 0 | 0 |
 | `rsa.c` | 3,004 | 577 | 0 | 0 |
@@ -145,6 +250,17 @@ running transcript of 208 bytes in each connection.
 from `-fstack-usage` and the call graph: `tls_poll` 2,544 bytes,
 `tls_read` 2,416 plus the data callback, `tls_write` and `tls_close`
 1,616, `tls_begin` 1,488.
+
+`tls_server_t` takes 18,088 bytes: the same 16,640-byte record buffer
+and 1,448 bytes of state, one SHA-256 transcript and no certificate
+path. `https_t` is 18,096. Two connections at once take 36.2 KB, plus the
+TCP buffers the caller gives each one and the identity, 12 bytes and its
+DER. The server has no static data. Peak stack from `-fstack-usage` and
+`-fcallgraph-info`: `tls_server_poll` 2,016 bytes (HKDF in the key
+schedule), `tls_server_read` 1,808 plus the data callback,
+`tls_server_write` 1,520, `tls_server_close` 1,424, `tls_identity_pem`
+2,208 once at start (the d · G check), `https_step` 2,624 plus the
+handler.
 
 ## Tests
 
@@ -175,6 +291,29 @@ They need the OpenSSL library and never leave 127.0.0.1.
   [ip_tcp](../ip/README.md) against OpenSSL on a second stack, over a
   wire that loses segments. The [QEMU test](../../../tests/device/ip_qemu/run.py)
   does the same against `openssl s_server` through slirp.
+* [The server](../tests/test_tls_server.c) uses an identity that
+  portal-tls.sh makes in the build directory for each run, and every
+  key form OpenSSL writes. libssl clients in memory run each suite and
+  group, the HelloRetryRequest to X25519 and to P-256, with and without
+  the compatibility mode and ALPN, data both ways, a KeyUpdate and
+  close_notify from each side: 62 connections, two of them at once
+  with interleaved steps. It refuses hellos with only AES-256, only
+  TLS 1.2, only P-384, only other signature schemes or only `h2`, and
+  plain HTTP, each with its alert. Every bit flip and cut of the
+  client's Finished flight, a wrong verify_data, data before Finished,
+  renegotiation, tickets, bad KeyUpdates, late and wrong
+  ChangeCipherSpecs and oversized records are sealed again with the
+  client's keys from its key log; the alerts are read with the server's.
+  A fuzz run cuts the ClientHello at every byte, flips every byte both
+  ways and makes 20,000 random variants with a fixed seed. Then
+  `openssl s_client` fetches a page over 127.0.0.1 for each suite and
+  group and both retries, checking the certificate and `sumi.local`.
+* The [HTTPS QEMU test](../../../tests/device/https_qemu/run.py) loads a
+  fresh portal-tls.sh identity in the native image, listens on port 443
+  and serves a 3,000-byte page through [https.c](https.c). slirp's
+  hostfwd on 127.0.0.1 brings `openssl s_client` from the runner, with
+  restrict=on: each suite and group, both retries and two connections
+  at once. Python's `ssl` joins when its library has TLS 1.3.
 
-The client has not been tried on a Cardputer or against a public server
-from the device.
+Neither the client nor the server has been tried on a Cardputer, against
+a public server or with a browser.
