@@ -198,17 +198,29 @@ q = hardware queue index. `lmacInit` sets up five ACs. `[static]`
 | Address | Bits | Meaning | Evidence |
 | --- | --- | --- | --- |
 | `0x60033D08 − 8q` (PLCP0) | [19:0] | TX descriptor address, low 20 bits | `[static]` `mac_tx_set_plcp0` (base `0x0C0067A1 << 3`) |
-| | 21, 22, [28:24] | frame-type flags, always bit 21 | same |
+| | 21 | always set | same |
+| | 22 | set only for A-MPDU | `mac_tx_set_txop_q` |
+| | [26:24] | expected response: 0 none, 1 ACK, 2 and 3 block-ack cases (§4.5) | `mac_tx_set_plcp0` `[static]`; names `[hypothesis]` |
+| | 27, 28 | send RTS first; bit 28 probably CTS-to-self. Both stay 0 | `mac_tx_set_plcp0`, `lmacTxFrame` `[static]` / `[hypothesis]` |
 | | 30 | queue valid | `hal_mac_is_txq_valid`, `hal_mac_set_txq_invalid` |
 | | 31 | queue enable = start TX | `hal_mac_txq_enable` sets bits 30 and 31; `hal_mac_txq_disable` clears both; `hal_mac_is_txq_enabled` reads 31 |
-| `0x60033D04 − 8q` (TX config) | [11:0] | ACK/response timeout | `[static]` `hal_mac_tx_config_timeout` |
+| `0x60033D04 − 8q` (TX config) | [11:0] | remaining lifetime in units of 1024 µs, not the ACK timeout (§4.5) | `[static]` `hal_mac_tx_config_timeout`, `lmacSetTxFrame` |
 | | [21:12] | backoff slot count | `hal_mac_tx_config_edca` |
-| | [27:24] | AIFSN | same `[hypothesis]` for naming |
-| `0x600342F8 − 76q` | — | PLCP1: length, rate, flags | `[static]` `mac_tx_set_plcp1`, `mac_tx_set_htsig` |
-| `0x600342FC − 76q` | — | PLCP word | `mac_tx_set_plcp1` |
+| | [27:24] | AIFSN. `lmacInit` loads the 802.11 defaults 2, 2, 3, 7 | same |
+| | [31:28] | coexistence priority | `hal_set_tx_pti` |
+| `0x600342F8 − 76q` | [11:0] | PLCP1: frame length with the 4-byte FCS | `[static]` `mac_tx_set_plcp1`, `ppProcTxSecFrame` |
+| | [16:12] | rate code, as in `wifi_phy_rate_t` | `mac_tx_set_plcp1`; codes `[header]` |
+| | [24:17] | key selection: slot in the low bits, `0xC0` for a frame encrypted in software (§8) | `mac_tx_set_plcp1`, `ieee80211_ccmp_encrypt` |
+| | 25 | HT frame | `mac_tx_set_plcp1` |
+| `0x600342FC − 76q` | 0 | interface | `mac_tx_set_plcp1` |
+| | [31:4] | coexistence priorities | `hal_set_tx_pti` |
 | `0x60034300 − 76q`, `0x60034310 − 76q` | — | HT-SIG words | `mac_tx_set_htsig` |
-| `0x60034314 − 76q` | [13:6] and others | PLCP2 / TXOP / antenna | `mac_tx_set_plcp1`, `mac_tx_set_plcp2`, `mac_tx_set_txop_q`, `hal_attenna_init` |
+| `0x60034310 − 76q` | [18:0], [23:22], [30:28] | non-HT frames too: length, 1, low three bits of the rate code | `mac_tx_set_htsig` |
+| `0x60034314 − 76q` | 5 | set once at init. ESP-IDF leaves 1 and the reset value is 0 | `[static]` `hal_attenna_init`; `[device]` |
+| | [23:22] | 1 for a single frame | `mac_tx_set_htsig` |
+| | [13:6] and others | PLCP2 / TXOP / antenna | `mac_tx_set_plcp1`, `mac_tx_set_plcp2`, `mac_tx_set_txop_q`, `hal_attenna_init` |
 | `0x60034318 − 76q` | [15:0], [31:16] | duration, written by software from the frame's own Duration field | `[static]` `mac_tx_set_duration` |
+| `0x60034320 − 76q` | [15:12], [7:0], [23:16] | result of the last frame, error code, signal of the ACK (§4.5) | `[static]` `hal_mac_get_txq_pmd`, `lmacProcessTxComplete` |
 | `0x60034320 − 76q` and following | — | PMD / CBW40 status, block-ack result | `[static]` `hal_mac_get_txq_pmd`, `hal_mac_tx_is_cbw40`, `hal_mac_tx_get_blockack` |
 
 - The PLCP1 group has a stride of −76 bytes (19 words) on the S3. The ESP32 stride is −60 bytes (−0xF words). `[static]` `mull` by −76; `[external]` open-mac `OS -0xf`
@@ -223,7 +235,12 @@ q = hardware queue index. `lmacInit` sets up five ACs. `[static]`
 | `0x60033CA4` | [10:0], [23:16] | clear for types 0/1 (write the bits) | `hal_mac_clr_txq_state` |
 | `0x60033CAC` | — | clear for type 2 (OR-write) | same; `[external]` C3 paper "Clear Tx slot" |
 
-Types 0/1 are probably per-queue error flags (collision, ACK timeout, CTS timeout), as read by `lmacProcessTxComplete` → `lmacProcessTxError` / `lmacProcessAckTimeout`. `[hypothesis]`
+Type 0 is the collision bitmap and type 1 the timeout bitmap. Interrupt
+bit 8 leads to the first and bit 19 to the second. `[static]`
+`lmacProcessCollisions_task`, `lmacProcessTxTimeout`. The bit number is
+the queue number q. `[static]` The esp-wifi-hal project reads the same
+three outcomes on the ESP32 and ESP32-S2. `[external]`
+github.com/esp32-open-mac/esp-wifi-hal
 
 ### 4.3 Start and completion
 
@@ -242,7 +259,7 @@ IDF on the S3 (`lmacTxFrame`):
 | Function | Side | Evidence |
 | --- | --- | --- |
 | ACK reply to a matching unicast RA | hardware: filter enable bit 16; ACK rates set by `hal_mac_rate_autoack_init` | `[static]`; `[external]` blog 0008 |
-| ACK wait and timeout | hardware, using the 12-bit timeout in TX config; reported as an error state or interrupt | `[static]` |
+| ACK wait and timeout | hardware; reported as result 5 with the done bit (§4.5). The register that holds the ACK timeout is not known | `[static]` / open |
 | CCA / carrier sense | hardware; threshold in `0x60033C50` (`hal_mac_tx_set_cca`) | `[static]` |
 | Random backoff value | software (`hal_random` in `lmacTxFrame`); hardware counts it down | `[static]` / `[hypothesis]` |
 | Retries | software: `lmacProcessAckTimeout`/`lmacProcessCollision` → `lmacProcessShortRetryFail`/`LongRetryFail` → `lmacRetryTxFrame` → `lmacTxFrame`; limits from `lmacReachShortLimit`/`LongLimit`, `rcReachRetryLimit` | `[static]` |
@@ -250,6 +267,98 @@ IDF on the S3 (`lmacTxFrame`):
 | RTS/CTS | protocol in software (`lmacProcessTxRtsError`, `lmacProcessCtsTimeout`); CTS frame timing in hardware | `[static]` / `[hypothesis]` |
 | TSF count, TBTT and timer events | hardware (§6) | `[static]` |
 | Beacon TSF update | software calls `hal_set_sta_tsf` and related setters | `[static]` |
+
+### 4.5 Facts for a transmit driver
+
+**Order.** For each attempt ESP-IDF writes, in this order: the lifetime
+in TX config; PLCP0 without bits 30 and 31; PLCP1 and the interface word;
+the antenna bit; the duration; the HT-SIG group; the TXOP fields; the
+coexistence priorities; AIFSN and backoff. Bits 30 and 31 of PLCP0 come
+last. Writing PLCP0 without them also takes the previous frame out of
+the queue. `[static]` `lmacSetTxFrame`, `hal_mac_tx_set_ppdu`, `lmacTxFrame`
+
+**Descriptor.** The layout is the one in §3.1. Owner and `eof` are set
+and `sosf` is clear. The length field counts 4 more bytes than the
+frame, for the FCS that the hardware appends. `[static]`
+`ieee80211_output_raw_process`, `ppProcTxSecFrame`. The driver keeps four
+zero bytes after the frame, because it is not proven that the hardware
+does not read them.
+
+**Response.** Software marks a frame whose address 1 is a group address
+and then leaves PLCP0 [26:24] at 0. An ordinary unicast frame gets 1.
+`[static]` `ppTxProtoProc`, `mac_tx_set_plcp0`
+
+**Lifetime.** TX config [11:0] takes what is left of the frame's
+lifetime, shifted right by 10 from microseconds, about one second for a
+new data frame. If this were the ACK wait, each lost ACK would cost a
+second. When it runs out, the timeout state is set. `[static]`
+`lmacSetTxFrame`. A test program of esp-wifi-hal says in a comment that
+this field configures the ACK timeout on the ESP32. `[external]`
+`examples/src/bin/ack_timeout_test_tx.rs`. The two do not agree. The
+driver does not depend on either: it keeps a deadline of its own.
+
+**ACK timeout.** Three neighbouring words, `0x60033C10`, `C14` and `C18`,
+get `0xF0` in bits [11:0] at init, which the receive driver already
+writes. They may be the waits for CTS, ACK and block ack. `[hypothesis]`
+
+**Completion.** Read the done bitmap `0x60033CB0`, then the result word of
+that queue, then write the bit to `0x60033CAC`. `[static]`
+`lmacProcessTxComplete`. Result field [15:12]:
+
+| Value | Meaning |
+| --- | --- |
+| 0 | sent, and acknowledged if an ACK was expected |
+| 1 | RTS failed; the error code tells how |
+| 2 | no CTS |
+| 3, 6 and up | not used by ESP-IDF, which stops on them |
+| 4 | transmit error; the error code tells how |
+| 5 | no ACK |
+
+Error code for result 4: 0 is handled like a missing CTS, 1 and 3 to 5
+like a collision, `0xC0` is a bad key selection and ends the frame, and
+the rest are handled like a missing ACK. `[static]` `lmacProcessTxError`
+
+**Collision.** Clear bits 30 and 31 of PLCP0, write the bit to
+`0x60033CA4` [10:0], then try again with a larger window. `[static]`
+What raises it with only one queue in use is not known.
+
+**Taking a frame back.** Used for a timeout and for a forced stop.
+`[static]` `lmacDisableTransmit`, `lmacStopTransmit`
+
+1. Set `0x60033C50` [31:30] to 3, probably "medium always busy"
+   `[hypothesis]`. Wait 16 µs.
+2. Read PLCP0 bit 30, then clear it. Set `0x60033C50` [31:30] back to 0.
+3. If bit 30 was set, the frame never left. Clear bit 31 as well.
+4. If it was clear, the hardware has already taken the frame. The done
+   bit still comes.
+5. For a timeout, clear the bit through `0x60033CA4` [23:16].
+
+**Retries.** Software sets the Retry bit in the frame, draws a new
+backoff from the doubled window and repeats the whole start. `[static]`
+`lmacProcessShortRetryFail`. ESP-IDF does not touch the descriptor again,
+so the hardware does not clear its owner bit. `[static]` for the code,
+`[hypothesis]` for the hardware
+
+**Automatic ACK.**
+
+- Bit 16 of `0x60033064 + 8i` turns it on for address i. `[external]`
+  esp32-open-mac.be/posts/0008-rx-filter. `hal_mac_set_addr` sets this
+  bit each time it loads an address. `[static]`
+- With ESP-IDF in null mode the addresses are loaded and bit 16 is clear
+  in slots 0 and 1. `[device]` ref-sniffer run 20261221-141903-ref1. An
+  address without the bit is thus a normal state.
+- Bit 16 is set in slot 0 after a MAC reset (§11.1), with address 0.
+  A driver that only receives must clear it before RX starts.
+- No other switch was found in the routines read for this note.
+  `[static]` That is not a proof that none exists: step T2 in §13 also
+  watches for ACKs that should not be there.
+- The ACK rates in `0x60033404`, `408`, `410` and `414` have ESP-IDF's
+  values out of reset. `[device]` same run and 20261221-142119-m1-a. The
+  driver writes none of them.
+- Whether the MAC recognises an ACK for our own frame while bit 16 is
+  clear is not known. ESP-IDF never sends unicast in that state. The
+  first unicast frame is therefore also the first step with automatic
+  ACK on. `[hypothesis]`
 
 ## 5. Interrupts
 
@@ -324,13 +433,34 @@ The native port takes no device interrupts:
 | Event | Deadline | Fits a cooperative poll? |
 | --- | --- | --- |
 | ACK reply to RX | SIFS 10 µs | yes: hardware (§4.4) |
-| ACK wait after own TX | µs | yes: hardware timeout |
+| ACK wait after own TX | µs | yes: hardware (§4.5) |
 | RX descriptor hand-back | before the ring empties: N buffers ÷ frame rate | yes if the ring covers the latency. Beacons alone are about 10/s per AP. A busy channel in promiscuous mode can reach 1–3 k frames/s, so 4 ms + task time needs 16–64 buffers of 1.6 kB. `[hypothesis]` |
 | Reload handshake (`0x60033084` bit 0) | busy-wait about 1 µs | yes: inline poll |
-| TX completion → next frame | throughput only | yes |
+| TX completion → next frame | throughput only: the result stays in `0x60033CB0` until it is cleared | yes |
+| TX timeout or collision | none: the queue stays stopped until software acts | yes |
 | Software retry | throughput and lifetime only | yes |
 | TBTT / TSF timer | power save only; not needed for passive RX | yes / not used |
 | Watchdog bit 11 | unknown | open question |
+
+**Worst latency with transmission on.** The driver has one frame in the
+hardware and does not use the interrupt enables. A late poll cannot lose
+a completion; it delays the next frame by the same time. Three limits
+remain:
+
+- **Receive ring.** This is the tight one. With automatic ACK on, the
+  hardware may acknowledge a frame that the ring then has no room for,
+  or that software drops. The sender does not repeat an acknowledged
+  frame, so it is lost for good. `[hypothesis]` for the ring-full case.
+  An access point sending 1500-byte frames back to back needs at least
+  0.3 ms for each at 54 Mbps and 0.6 ms at 24 Mbps. 16 buffers then
+  cover about 5 ms and 10 ms, and 32 cover twice that. The poll period
+  plus the longest task must stay below this. TCP repeats what is lost;
+  a lost handshake message costs one repeat from the access point.
+- **Frame lifetime.** A poll more than 200 ms late finds a frame without
+  a result expired and drops it. A finished frame counts as sent,
+  however late the poll is.
+- **Station waits.** 300 ms for each authentication or association try
+  and 2 s for each handshake message.
 
 Nothing sub-millisecond is left to software on the RX path. The IDF ISR posts all work to a task. `[static]`
 
@@ -352,6 +482,39 @@ Option: route the MAC source to a level-3 CPU interrupt and add it to the `idle.
 - Crypto offsets match the ESP32 exactly. `[static]`
 - CCMP offload exists. ESP-IDF names: `ieee80211_crypto_ccmp.o`, `SOC_WIFI_GCMP_SUPPORT`. The per-frame enable is set through PLCP1 key index bits. On the ESP32 that is `key_slot << 17`. `[external]` open-mac. The S3 bit position is unconfirmed.
 - Not needed for passive RX.
+
+**Key selection on transmit.** ESP-IDF has a software CCMP path. It
+encrypts the frame, adds only the FCS to the length and stores `0xC0` as
+the key selection. `[static]` `ieee80211_ccmp_encrypt`. A frame for
+hardware encryption carries its slot number there, plus `0x40` for the
+access point interface, and a frame in the clear gets no value. `[static]`
+`ieee80211_encap_esfbuf`. The driver writes 0 for it, which should not
+matter without the Protected bit. `[hypothesis]`
+
+**Hardware CCMP on transmit** leaves the CCMP header and packet number
+to software and fills in the MIC. `[static]` `ccmp_encap`; `[external]`
+esp32-open-mac.be/posts/0010-wpa
+
+**On receive** the hardware does not check the packet number. ESP-IDF
+compares it in software after decryption. `[static]` `ccmp_decap`
+
+**Decision: software CCMP stays, `install_key` is NULL.**
+
+- The replay counters, the packet numbers and the CCMP header would be
+  software work in either case. The hardware saves only AES.
+- `driver.h` requires that a frame uses the key installed when `send()`
+  was called and that a frame with a bad MIC never comes up as
+  `decrypted`. How the hardware reports a bad MIC is not known.
+- The software path is tested against published vectors and an
+  independent access point. At the low rates used first, the AES time is
+  short compared with the airtime.
+- The key-valid bitmap `0x60033814` stays 0 and the driver writes nothing
+  in `0x60033800`..`0x60033843` or the key table.
+
+To revisit it, a receive-only experiment is enough: load a test key for
+an access point of our own, receive its protected frames, and compare
+the buffer, `rx_state` and header with a software decryption, once with
+the right key and once with a wrong one.
 
 ## 9. ESP32 and C3 alignment
 
@@ -597,7 +760,42 @@ Ranked by how much each blocks the first milestone.
 | 4 | Does hardware write the full 48-byte header (channel, noise floor, timestamp)? | M1 quality | Noise floor: yes (§11.1). Channel and timestamp: stage D buffer dumps compared with the promiscuous callback output |
 | 5 | Meaning of interrupt bits 21, 23, 27, 28, 5, 6, 12, 13 and of watchdog bit 11 | M1 robustness | Stage D status sampling |
 | 6 | Which copy of the 102 shared `rom_pp`/`libpp` functions runs (ROM assignment vs. library) | Analysis accuracy | Link map of the lab build. Disassembling `esp32s3_rev0_rom.elf` would need a decision under the rules. |
-| 7 | TXQ state types 0/1 bit meanings; PLCP word fields on the S3 | M2+ (TX) | Further static work on `lmacProcessTxComplete`, `mac_tx_set_plcp1`. No hardware TX until approved. |
-| 8 | Key entry word 1 layout and per-frame key index bit on the S3 | M3+ (WPA2) | Static work on `hal_crypto_set_key_entry`, `mac_tx_set_plcp1` |
+| 7 | TXQ state types 0/1 bit meanings; PLCP word fields on the S3 | — | Answered by static work in §4.1, §4.2 and §4.5. Not seen on hardware. |
+| 8 | Key entry word 1 layout | hardware CCMP | The per-frame key field is in §8. The entry layout is needed only if hardware CCMP is taken up. |
 | 9 | Purpose of `0x60035128` read in the ISR | low | Stage D |
 | 10 | Need for the `mac_last_rxbuf_init` classifier block | decision | Owner decision; describe only, do not copy |
+| 11 | Register that holds the ACK timeout; slot time and SIFS | TX quality | Register read: X1 in §13 |
+| 12 | Does the MAC recognise an ACK for our frame with bit 16 clear? | order of the first steps | Step T3 in §13, if a run without automatic ACK is wanted |
+| 13 | Does a full RX ring still acknowledge? | loss under load | Needs automatic ACK; watch the access point's repeats in a second receiver |
+| 14 | When the hardware clears PLCP0 bits 30 and 31 | recovery | Read PLCP0 after step T2 |
+
+## 13. Transmit driver
+
+[../../wifi/mac_tx.c](../../wifi/mac_tx.c) is written from §4.5 and has run
+only against a model. Nothing in this section has run on a board.
+
+### Experiments without transmission
+
+| # | Experiment | Settles |
+| --- | --- | --- |
+| X1 | With the receive driver running, read `0x60033C10`..`C18`, `C50`, `C88`, `C94` and `0x60033D04`..`D14` at idle and after a channel change | whether any of these is a timing value that the channel or PHY code changes |
+| X2 | Load an address nobody uses into slot 0 with bit 16 clear, receive for 5 s, read the slot back | that an address alone changes nothing in reception |
+| X3 | Read `0x600342F8`..`0x60034340` and `0x60033CA4`..`CB0` after a MAC reset | that the queue starts empty, and the reset values under the read-modify-write fields |
+
+### First transmission, step by step
+
+Each step needs approval of its own. All use queue 0, 1 Mbps, one
+channel from 1 to 13, and the lowest power the PHY can vouch for. The
+antenna is replaced by a load or the board is in a shielded box until T2
+has passed. A second receiver on the same channel records everything.
+
+| Step | What it does | What it radiates |
+| --- | --- | --- |
+| T0 | X1 to X3 with the transmit build, not armed | nothing |
+| T1 | Armed with a power hook that refuses. `send()` must fail and PLCP0 must stay 0 | nothing |
+| T2 | One broadcast probe request, 1 attempt, limit of 1 frame | one frame of about 0.6 ms |
+| T3 | One authentication request to our own access point, 1 attempt, automatic ACK on for 1 s | one frame of about 0.5 ms, plus one 0.3 ms ACK for each frame the access point sends us |
+| T4 | The same with up to 4 attempts to an address nobody uses | up to 4 frames of about 0.5 ms |
+| T5 | Association with our own access point, limit of 40 frames and 10 s | up to 40 frames, plus ACKs |
+| T6 | WPA2 handshake and DHCP, limit of 200 frames and 60 s | up to 200 frames, plus ACKs |
+| T7 | T6 at 6 Mbps for data | shorter frames, plus ACKs |
