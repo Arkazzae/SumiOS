@@ -12,7 +12,7 @@ passes the budget of the contract.
 
 It also carries the windows of the services the firmware has, which their apps bring: each one an
 extension file made by tools/apps/portal.py from apps/<id>/portal, for the ids in
-components/portal/extensions.json, as the card would hold it.
+components/portal/extensions.json, with the files windows share written once.
 """
 import gzip
 import hashlib
@@ -147,7 +147,7 @@ def content(rel):
 
 
 def extensions():
-    """Id and bytes of each window the firmware carries, checked as the device reads them."""
+    """Id and gzipped files of each window the firmware carries, checked as the device reads them."""
     spec = importlib.util.spec_from_file_location("portal", os.path.join(ROOT, "tools", "apps", "portal.py"))
     tool = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(tool)
@@ -161,12 +161,18 @@ def extensions():
             raise ValueError(f"{ident!r} cannot be the id of a carried window")
         try:
             data = tool.pack(os.path.join(ROOT, "apps", ident))
-            if tool.parse(data)["id"] != ident:
+            found = tool.parse(data)
+            if found["id"] != ident:
                 raise ValueError(f"the window of {ident} is made for another id")
         except (OSError, tool.Refused) as why:
             raise ValueError(f"the window of {ident}: {why}")
-        out.append((ident, data))
+        out.append((ident, found["files"]))
     return out
+
+
+def array(name, data):
+    rows = [", ".join(f"0x{b:02x}" for b in data[at:at + 16]) for at in range(0, len(data), 16)]
+    return f"static const uint8_t {name}[{len(data)}] = {{\n    " + ",\n    ".join(rows) + ",\n};\n"
 
 
 def main():
@@ -186,21 +192,29 @@ def main():
         etag = '"' + hashlib.sha256(packed).hexdigest()[:16] + '"'
         total += len(packed)
         print(f"{len(packed):8d}  {rel}")
-        rows = [", ".join(f"0x{b:02x}" for b in packed[at:at + 16]) for at in range(0, len(packed), 16)]
-        data.append(f"static const uint8_t file_{i}[{len(packed)}] = {{\n    " + ",\n    ".join(rows) + ",\n};\n")
+        data.append(array(f"file_{i}", packed))
         table.append(f"    {{{c_string('/' + rel)}, {c_string(kind)}, file_{i}, {len(packed)}, {c_string(etag)}}},")
     print(f"{total:8d}  total, gzipped (budget {BUDGET})")
     if total > BUDGET:
         sys.exit(f"pack.py: the bundle is {total} bytes gzipped, over the budget of {BUDGET}")
-    carried, windows = [], extensions()
-    weight = sum(len(packed) for _, packed in windows)
+    # The files windows share are the same bytes in each, and are written once.
+    carried, lists, known, weight = [], [], {}, 0
+    for i, (ident, held) in enumerate(extensions()):
+        own = 0
+        rows = []
+        for name, packed in held.items():
+            if packed not in known:
+                known[packed] = f"extension_{len(known)}"
+                data.append(array(known[packed], packed))
+                own += len(packed)
+            rows.append(f"    {{{c_string(name)}, {known[packed]}, {len(packed)}}},")
+        weight += own
+        print(f"{own:8d}  window of {ident}")
+        lists.append(f"static const portal_extension_file_t files_of_{i}[{len(rows)}] = {{\n" + "\n".join(rows) + "\n};\n")
+        carried.append(f"    {{{c_string(ident)}, files_of_{i}, {len(rows)}}},")
+    print(f"{weight:8d}  carried windows, shared files once (budget {EXTENSIONS_BUDGET})")
     if weight > EXTENSIONS_BUDGET:
         sys.exit(f"pack.py: the carried windows have {weight} bytes, over the budget of {EXTENSIONS_BUDGET}")
-    for i, (ident, packed) in enumerate(windows):
-        print(f"{len(packed):8d}  window of {ident}")
-        rows = [", ".join(f"0x{b:02x}" for b in packed[at:at + 16]) for at in range(0, len(packed), 16)]
-        data.append(f"static const uint8_t extension_{i}[{len(packed)}] = {{\n    " + ",\n    ".join(rows) + ",\n};\n")
-        carried.append(f"    {{{c_string(ident)}, extension_{i}, {len(packed)}}},")
     source = (
         "/* Made by tools/portal/pack.py from components/portal/web. Do not edit. */\n"
         "#include \"portal/web.h\"\n\n"
@@ -209,6 +223,7 @@ def main():
         + "\n".join(table)
         + "\n};\n"
         + f"const size_t portal_web_count = {len(table)};\n"
+        + "\n" + "\n".join(lists)
         # An empty list still needs a size of at least one for C.
         + f"\nconst portal_extension_t portal_extensions[{max(len(carried), 1)}] = {{\n"
         + ("\n".join(carried) or "    {0},") + "\n};\n"

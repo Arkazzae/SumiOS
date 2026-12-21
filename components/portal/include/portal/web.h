@@ -17,7 +17,7 @@ typedef struct {
 extern const portal_web_file_t portal_web_files[];
 extern const size_t portal_web_count;
 
-/* The windows of the services the firmware has, each an extension file as the card would hold it. */
+/* The windows of the services the firmware has, with the files their extensions hold. */
 #include "portal/extension.h"
 extern const portal_extension_t portal_extensions[];
 extern const size_t portal_extension_count;

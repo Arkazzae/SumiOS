@@ -26,11 +26,18 @@ enum {
     PORTAL_EXTENSION_CARD_PATH = 6 + PORTAL_EXTENSION_ID + 7, /* "/apps/<id>.portal" and its zero. */
 };
 
-/* A window the firmware carries, as tools/portal/pack.py writes it into the web table. */
+/* A window the firmware carries, as tools/portal/pack.py writes it into the web table: its files
+ * apart, so that the parts windows share, such as sumi.js, are in the firmware once. */
 typedef struct {
-    const char *id;
+    const char *name;
     const uint8_t *data;
     uint32_t size;
+} portal_extension_file_t;
+
+typedef struct {
+    const char *id;
+    const portal_extension_file_t *files;
+    uint32_t count;
 } portal_extension_t;
 
 /* "/x/<id>/<name>" of `size` bytes: true with the id and the file name, both as the format allows
@@ -43,6 +50,10 @@ bool portal_extension_path(const char *path, size_t size, char id[PORTAL_EXTENSI
  * header or the table is not exactly as tools/apps/portal.py writes them, or no such file is in it. */
 bool portal_extension_find(const uint8_t *head, size_t n, uint32_t size, const char *id,
                            const char *name, uint32_t *offset, uint32_t *length);
+
+/* The file `name` of a carried window, or NULL when the window has none. */
+const portal_extension_file_t *portal_extension_carried(const portal_extension_t *window,
+                                                        const char *name);
 
 /* The Content-Type of a file name the format allows. */
 const char *portal_extension_type(const char *name);

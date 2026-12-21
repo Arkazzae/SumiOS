@@ -97,6 +97,15 @@ static const char *const reserved[] = {
     "mail", "nami", "news", "docker", "ftp", "ssh", "poll", "cancel",
 };
 
+const portal_extension_file_t *portal_extension_carried(const portal_extension_t *window,
+                                                        const char *name)
+{
+    for (uint32_t i = 0; i < window->count; i++)
+        if (!strcmp(window->files[i].name, name))
+            return &window->files[i];
+    return NULL;
+}
+
 bool portal_extension_card_id(const char *id, const portal_extension_t *carried, size_t count)
 {
     if (!id || !id_ok(id, strnlen(id, PORTAL_EXTENSION_ID)))

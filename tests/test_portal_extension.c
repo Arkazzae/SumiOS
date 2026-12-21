@@ -93,7 +93,13 @@ static portal_result_t shop(portal_store_request_t *r)
 
 static void card_windows(void)
 {
-    static const portal_extension_t carried[] = {{"github", NULL, 0}};
+    static const uint8_t page[] = {1, 2}, client[] = {3};
+    static const portal_extension_file_t files[] = {{"index.html", page, 2}, {"sumi.js", client, 1}};
+    static const portal_extension_t carried[] = {{"github", files, 2}};
+    const portal_extension_file_t *found = portal_extension_carried(carried, "sumi.js");
+    CHECK(found && found->data == client && found->size == 1);
+    CHECK(!portal_extension_carried(carried, "sumi") && !portal_extension_carried(carried, "app.js"));
+    CHECK(!portal_extension_carried(&(portal_extension_t){"empty", NULL, 0}, "index.html"));
     /* No window on the card takes the id of the Portal's own windows, a service client still in
      * the Portal, a word of its service API, or a window the firmware carries. */
     static const char *const taken[] = {"mail", "nami", "news", "docker", "ftp", "ssh", "files", "notes",

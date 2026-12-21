@@ -722,11 +722,12 @@ esp_err_t web_extension(httpd_req_t *req, const char *path, size_t size)
         const portal_extension_t *e = &portal_extensions[i];
         if (strcmp(e->id, id))
             continue;
-        if (!portal_extension_find(e->data, e->size, e->size, id, name, &offset, &length))
+        const portal_extension_file_t *f = portal_extension_carried(e, name);
+        if (!f)
             return http_error(req, "404 Not Found", "missing");
         extension_headers(req, name);
-        return httpd_resp_send(req, req->method == HTTP_HEAD ? NULL : (const char *)e->data + offset,
-                               req->method == HTTP_HEAD ? 0 : (ssize_t)length);
+        return httpd_resp_send(req, req->method == HTTP_HEAD ? NULL : (const char *)f->data,
+                               req->method == HTTP_HEAD ? 0 : (ssize_t)f->size);
     }
     /* A window on the card only for an installed app, and never under an id of the Portal's own. */
     char file[PORTAL_EXTENSION_CARD_PATH];
