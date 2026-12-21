@@ -339,7 +339,7 @@ $(BUILD)/test_s3_svc_mail: targets/s3/tests/test_svc_mail.c $(S3_SVC_MAIL) $(S3_
 # music_command (svc/music.c) feeding
 # the native player against a local server that paces the repository's
 # test MP3s by the client's virtual clock.
-S3_SVC_PLAY := $(addprefix targets/s3/svc/,room.c conn.c tasks.c trust.c play.c player.c music.c) targets/s3/playback.c \
+S3_SVC_PLAY := $(addprefix targets/s3/svc/,room.c conn.c http.c tasks.c trust.c play.c player.c music.c album_fetch.c) targets/s3/playback.c \
                targets/s3/fiber.c targets/s3/tests/fiber_host.c targets/s3/tests/svc_posix.c targets/s3/tls/client.c
 $(BUILD)/test_s3_svc_play: targets/s3/tests/test_svc_play.c $(S3_SVC_PLAY) $(S3_TLS_CHAIN) $(S3_TLS) \
                            $(S3_TLS_HEADERS) targets/s3/playback.h components/system/src/direct/direct.h \

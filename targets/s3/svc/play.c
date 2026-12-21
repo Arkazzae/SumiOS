@@ -77,6 +77,7 @@ static struct {
     /* The fiber's own. */
     const s3_fiber_t *fiber;
     block_t *block;
+    void *kept;         /* svc_play_hold's lease, held for this fiber */
     uint32_t taken, heard_at, wifi_version;
     uint8_t step, wifi;
     bool held;
@@ -111,13 +112,20 @@ static size_t list_max(void)
 
 /* ---- Memory ---------------------------------------------------------------- */
 
-/* The release's ring sizes, then smaller ones while they do not fit. */
+/* The release's ring sizes, then smaller ones while they do not fit. A
+ * station's ring also leaves SVC_PLAY_SPARE for its album picture where a
+ * smaller one does; the smallest takes what there is. */
 static bool take_block(bool compact)
 {
     for (uint32_t size = compact ? PLAYER_RING_SMALL : PLAYER_RING; size >= RING_MIN; size /= 2) {
         block_t *b = svc_room_borrow(sizeof *b + size);
         if (!b)
             continue;
+        svc_room_stats_t room = svc_room_stats();
+        if (!compact && size > RING_MIN && room.lent - room.borrowed < SVC_PLAY_SPARE) {
+            svc_room_return(b);
+            continue;
+        }
         memset(b, 0, sizeof *b);
         b->compact = compact;
         s.block = b;
@@ -431,6 +439,7 @@ static bool wake(void *arg)
 static void leave(void)
 {
     shut();
+    svc_play_drop();
     bool asked = s.quit;
     s.quit = false;
     drop_block();
@@ -492,6 +501,7 @@ static bool alive(void)
         s.held = false;
         s.step = NONE;
         s.block = NULL;
+        s.kept = NULL;
         s.ring = (player_ring_t){0};
         s.stats.ring = s.stats.block = 0;
         s.end = s.fresh = s.quit = false;
@@ -591,6 +601,30 @@ static const s3_live_t source = {
 void svc_play_start(void)
 {
     s3_play_live(&source);
+}
+
+void *svc_play_hold(size_t size)
+{
+    svc_play_drop();
+    if (alive() && s.fiber)
+        s.kept = svc_room_lease(s.fiber, size);
+    return s.kept;
+}
+
+uint32_t svc_play_now(void)
+{
+    return alive() && s.fiber ? s.fiber->now : 0;
+}
+
+void *svc_play_held(void)
+{
+    return alive() ? s.kept : NULL;
+}
+
+void svc_play_drop(void)
+{
+    svc_room_return(s.kept);
+    s.kept = NULL;
 }
 
 svc_play_stats_t svc_play_stats(void)

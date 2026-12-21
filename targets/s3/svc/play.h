@@ -10,6 +10,22 @@
  * addresses, and an image that never calls this links no stream. */
 void svc_play_start(void);
 
+/* Free bytes a station's ring leaves on the lent page when a smaller
+ * ring would, for its album picture (album_fetch.c): the album task's
+ * stack, its request, a picture of up to 16 KiB and the pixels. */
+#define SVC_PLAY_SPARE 40960
+
+/* The album picture's pixels, a lease held for the stream fiber: it
+ * stays while the stream runs and goes with it. One at a time, a new one
+ * replaces the last. NULL without a stream or room. */
+void *svc_play_hold(size_t size);
+/* The held lease, NULL once the stream has stopped. */
+void *svc_play_held(void);
+void svc_play_drop(void);
+/* The stream fiber's clock, the time of its last step, for callers
+ * outside a fiber. 0 without a stream. */
+uint32_t svc_play_now(void);
+
 typedef struct {
     uint32_t ring;        /* capacity of the ring now, 0 while none */
     uint32_t block;       /* bytes of the lease: the ring and the state */

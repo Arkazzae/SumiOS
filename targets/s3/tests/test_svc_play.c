@@ -62,7 +62,8 @@ enum {
 
 typedef struct {
     volatile uint32_t virtual_ms;
-    volatile int connections, rate, burst, metaint, drop_after, piece, garbage;
+    volatile int connections, rate, burst, metaint, drop_after, piece, garbage, same_title;
+    volatile size_t pad; /* bytes of comment in the album picture */
     volatile size_t log_size;
     char log[LOG];
     char request[1024];
@@ -146,7 +147,7 @@ static bool names(pace_t *s)
     size_t n = 1;
     if (s->blocks++ % 2) {
         int len = snprintf(block + 1, sizeof block - 1, "StreamTitle='Quiet Band - Song %u';StreamUrl='';",
-                           s->blocks / 2);
+                           shared->same_title ? 1 : s->blocks / 2);
         block[0] = (char)((len + 15) / 16);
         n = 1 + 16 * (size_t)block[0];
     }
@@ -193,6 +194,63 @@ static void stream_audio(peer_t *p, bool chunked, size_t limit)
         peer_write(p, "0\r\n\r\n", 5);
 }
 
+/* The album picture: the 31 x 29 JPEG of tests/test_album_jpeg.c, red,
+ * green, blue and white quarters. */
+static const uint8_t picture[] = {
+    255, 216, 255, 224, 0, 16, 74, 70, 73, 70, 0, 1, 1, 0, 0, 1,
+    0, 1, 0, 0, 255, 219, 0, 67, 0, 3, 2, 2, 3, 2, 2, 3,
+    3, 3, 3, 4, 3, 3, 4, 5, 8, 5, 5, 4, 4, 5, 10, 7,
+    7, 6, 8, 12, 10, 12, 12, 11, 10, 11, 11, 13, 14, 18, 16, 13,
+    14, 17, 14, 11, 11, 16, 22, 16, 17, 19, 20, 21, 21, 21, 12, 15,
+    23, 24, 22, 20, 24, 18, 20, 21, 20, 255, 219, 0, 67, 1, 3, 4,
+    4, 5, 4, 5, 9, 5, 5, 9, 20, 13, 11, 13, 20, 20, 20, 20,
+    20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20,
+    20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20,
+    20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 255, 192,
+    0, 17, 8, 0, 29, 0, 31, 3, 1, 34, 0, 2, 17, 1, 3, 17,
+    1, 255, 196, 0, 23, 0, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 8, 9, 10, 255, 196, 0, 20, 16, 1,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    255, 196, 0, 23, 1, 0, 3, 1, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 6, 7, 9, 10, 255, 196, 0, 20, 17, 1, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 255,
+    221, 0, 4, 0, 2, 255, 218, 0, 12, 3, 1, 0, 2, 17, 3, 17,
+    0, 63, 0, 157, 0, 35, 21, 77, 99, 0, 73, 51, 30, 255, 208, 207,
+    112, 21, 76, 14, 233, 108, 4, 172, 28, 63, 255, 217,
+};
+
+#define GROUP "0a1b2c3d-1111-2222-3333-444455556666"
+
+static void album_answer(peer_t *p, const char *line)
+{
+    char head[512];
+    if (strstr(line, " /ws/2/recording?")) {
+        const char *body = "{\"created\":\"x\",\"recordings\":[{\"id\":\"r\",\"releases\":[{\"id\":\"e\","
+                           "\"release-group\":{\"id\":\"" GROUP "\",\"type\":\"Album\"}}]}]}";
+        snprintf(head, sizeof head, "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n"
+                 "Content-Length: %zu\r\n\r\n", strlen(body));
+        if (peer_write(p, head, strlen(head)))
+            peer_write(p, body, strlen(body));
+    } else if (strstr(line, " /release-group/" GROUP "/front-250 ")) {
+        snprintf(head, sizeof head, "HTTP/1.1 307 Temporary Redirect\r\nLocation: https://ia800.us.archive.org"
+                 "/0/items/mbid-" GROUP "/mbid-" GROUP "-1_thumb250.jpg\r\nContent-Length: 0\r\n\r\n");
+        peer_write(p, head, strlen(head));
+    } else {
+        /* A comment after the start marker sets the size. */
+        size_t pad = shared->pad;
+        snprintf(head, sizeof head, "HTTP/1.1 200 OK\r\nContent-Type: image/jpeg\r\n"
+                 "Content-Length: %zu\r\n\r\n", sizeof picture + (pad ? pad + 4 : 0));
+        bool ok = peer_write(p, head, strlen(head)) && peer_write(p, picture, 2);
+        if (ok && pad) {
+            uint8_t com[4] = {0xff, 0xfe, (uint8_t)((pad + 2) >> 8), (uint8_t)(pad + 2)};
+            static uint8_t zero[65536];
+            ok = peer_write(p, com, 4) && peer_write(p, zero, pad);
+        }
+        if (ok)
+            peer_write(p, picture + 2, sizeof picture - 2);
+    }
+}
+
 static void respond(peer_t *p, int connection)
 {
     char *r = shared->request;
@@ -200,10 +258,18 @@ static void respond(peer_t *p, int connection)
         return;
     char line[256];
     size_t n = strcspn(r, "\r");
-    snprintf(line, sizeof line, "%.*s%s", (int)n, r, strstr(r, "\r\nIcy-MetaData: 1\r\n") ? " +icy" : "");
+    int wrote = snprintf(line, sizeof line, "%.*s%s%s", (int)n, r,
+                         strstr(r, "\r\nIcy-MetaData: 1\r\n") ? " +icy" : "",
+                         strstr(r, "\r\nUser-Agent: SumiOS/1.1.0 ( https://github.com/Arkazzae/SumiOS )\r\n")
+                             ? " +agent"
+                             : "");
+    REQUIRE(wrote > 0 && (size_t)wrote < sizeof line);
     note(line);
     char head[256];
-    if (strstr(line, " /icy ") || strstr(line, " /drop ")) {
+    if (strstr(r, "\r\nHost: musicbrainz.org\r\n") || strstr(r, "\r\nHost: coverartarchive.org\r\n") ||
+        strstr(r, "\r\nHost: ia800.us.archive.org\r\n")) {
+        album_answer(p, line);
+    } else if (strstr(line, " /icy ") || strstr(line, " /drop ")) {
         snprintf(head, sizeof head, "ICY 200 OK\r\nicy-name: Test Radio\r\nicy-metaint: %d\r\n"
                  "Content-Type: audio/mpeg\r\n\r\n", shared->metaint);
         if (peer_write(p, head, strlen(head)))
@@ -341,6 +407,8 @@ static void fresh(const char *mp3, int rate, int burst, int metaint, int piece)
     shared->piece = piece;
     shared->drop_after = 0;
     shared->garbage = 0;
+    shared->same_title = 0;
+    shared->pad = 0;
 }
 
 /* ---- Platform hooks ------------------------------------------------------ */
@@ -609,14 +677,99 @@ static void icy(void)
     CHECK(run.samples > 5 * PLAYER_RATE);
     CHECK_EQ(run.hash, reference(run.samples));
     svc_play_stats_t s = svc_play_stats();
-    CHECK_EQ(s.ring, PLAYER_RING);
-    CHECK(s.block > PLAYER_RING && s.block < PLAYER_RING + 4096);
+    /* 32 KiB would fit, but 16 KiB leaves room for the album picture. */
+    CHECK_EQ(s.ring, PLAYER_RING / 2);
+    CHECK(s.block > PLAYER_RING / 2 && s.block < PLAYER_RING / 2 + 4096);
     CHECK_EQ(held, 1);
     CHECK_EQ(svc_room_stats().used, 0); /* a plain stream holds no TLS connection */
     CHECK(strstr(shared->log, "GET /icy HTTP/1.1 +icy\n"));
     printf("icy: %u samples checked, ring %u in a lease of %u, title \"%s\"\n", run.samples, s.ring,
            s.block, s3_play->says);
     finish();
+}
+
+static bool title_heard(void)
+{
+    return playing() && s3_play->says[0];
+}
+
+static struct {
+    os_playing_t view;
+    uint16_t pixels[OS_ALBUM_SIZE * OS_ALBUM_SIZE];
+    bool ready;
+} album;
+
+static bool album_ready(void)
+{
+    album.ready = os_play_album(&album.view, album.pixels);
+    return album.ready;
+}
+
+static bool album_idle(void)
+{
+    os_play_album(&album.view, NULL);
+    return svc_task(1)->state == S3_FIBER_DONE || svc_task(1)->state == S3_FIBER_IDLE;
+}
+
+/* The album picture for a station's title, as the release fetches it:
+ * one search, one redirect to archive.org and the picture, beside the
+ * stream, which does not run dry meanwhile. The pixels stay with the
+ * stream and go when the app lets them go. A picture too large for what
+ * is left of the page is a miss, and the stream plays on. */
+static void album_art(void)
+{
+    fresh("cbr128", 16000, 48000, 1000, 1000);
+    shared->same_title = 1;
+    lend(RADIO_PAGE);
+    CHECK(play_one("http://radio.example.test/icy", NULL));
+    CHECK(play_for(4000, title_heard));
+    CHECK(os_playing(&album.view) && !strcmp(album.view.says, "Quiet Band - Song 1"));
+    svc_room_stats_t before = svc_room_stats();
+    CHECK(play_for(8000, album_ready));
+    CHECK(play_for(500, album_idle));
+    static const uint16_t corners[4] = {0xf800, 0x07e0, 0x001f, 0xffff};
+    enum { side = OS_ALBUM_SIZE };
+    CHECK_EQ(album.pixels[0], corners[0]);
+    CHECK_EQ(album.pixels[side - 1], corners[1]);
+    CHECK_EQ(album.pixels[side * (side - 1)], corners[2]);
+    CHECK_EQ(album.pixels[side * side - 1], corners[3]);
+    CHECK(strstr(shared->log, "GET /ws/2/recording?query=artist%3A%22Quiet%20Band%22%20AND%20recording%3A%22Song%201%22"));
+    CHECK(strstr(shared->log, "GET /release-group/" GROUP "/front-250 HTTP/1.1 +agent\n"));
+    CHECK(strstr(shared->log, "-1_thumb250.jpg HTTP/1.1 +agent\n"));
+    svc_room_stats_t after = svc_room_stats();
+    CHECK_EQ(after.leases, before.leases + 1); /* the pixels, held for the stream */
+    CHECK_EQ(after.used, 0);
+    CHECK(playing() && !run.underruns);
+    size_t left = before.lent - before.borrowed;
+    /* Asked again: no new request. */
+    size_t log = shared->log_size;
+    CHECK(os_play_album(&album.view, NULL));
+    CHECK(play_for(300, NULL) && shared->log_size == log);
+    /* The app lets go. */
+    os_play_album(NULL, NULL);
+    CHECK_EQ(svc_room_stats().leases, before.leases);
+    CHECK_EQ(svc_play_held(), NULL);
+    finish();
+
+    /* A picture of 30 KB, more than is left beside the stream: a miss,
+     * and the stream plays on. */
+    fresh("cbr128", 16000, 48000, 1000, 1000);
+    shared->same_title = 1;
+    shared->pad = 30000;
+    lend(RADIO_PAGE);
+    CHECK(play_one("http://radio.example.test/icy", NULL));
+    CHECK(play_for(4000, title_heard));
+    CHECK(os_playing(&album.view));
+    album.ready = false;
+    /* As in the release, the next search starts 15 s after the last. */
+    CHECK(!play_for(20000, album_ready));
+    CHECK(play_for(500, album_idle));
+    CHECK(strstr(shared->log, "_thumb250.jpg HTTP/1.1 +agent\n"));
+    CHECK_EQ(svc_room_stats().leases, 1);
+    CHECK(playing() && !run.underruns);
+    finish();
+    printf("album: picture beside a %u-byte stream lease, %zu bytes free before it started\n",
+           (unsigned)(before.borrowed), left);
 }
 
 /* A plain stream without names, close-delimited, and a chunked one with
@@ -865,7 +1018,8 @@ int main(void)
         .from = now - 30 * DAY, .until = now + 365 * DAY, .bits = 2048,
     };
     chain_spec_t service = {
-        .name = "radio.example.test", .san = "DNS:radio.example.test,DNS:music.example.test",
+        .name = "radio.example.test", .san = "DNS:radio.example.test,DNS:music.example.test,DNS:musicbrainz.org,"
+               "DNS:coverartarchive.org,DNS:ia800.us.archive.org",
         .basic = "critical,CA:FALSE", .usage = "critical,digitalSignature,keyEncipherment",
         .purpose = "serverAuth", .from = now - DAY, .until = now + 90 * DAY, .bits = 2048,
     };
@@ -892,10 +1046,14 @@ int main(void)
     svc_posix_route("radio.example.test", 80, plain_port);
     svc_posix_route("radio.example.test", 443, tls_port);
     svc_posix_route("music.example.test", 443, tls_port);
+    svc_posix_route("musicbrainz.org", 443, tls_port);
+    svc_posix_route("coverartarchive.org", 443, tls_port);
+    svc_posix_route("ia800.us.archive.org", 443, tls_port);
 
     svc_play_start();
     clock_start();
     icy();
+    album_art();
     plain_and_chunked();
     moved();
     drop();
