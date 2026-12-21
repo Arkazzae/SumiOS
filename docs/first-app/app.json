@@ -1,0 +1,7 @@
+{
+  "id": "tally",
+  "name": "Tally",
+  "version": "1.0.0",
+  "summary": "Counts to ten, and on",
+  "icon": "icon.svg"
+}
