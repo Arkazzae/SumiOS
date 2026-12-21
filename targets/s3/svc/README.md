@@ -75,7 +75,9 @@ table to 127.0.0.1.
   each with a static 2,920-byte receive buffer (the window it offers) and
   a 1,024-byte send buffer, room for two TLS records. A static assert
   keeps three of the stack's six TCP slots (`IP_TCP_MAX`) for the
-  Portal's three clients.
+  Portal's three clients. Today the Portal runs its own stack in the
+  page it borrows, so the limit only matters once a Wi-Fi link and the
+  cable share one stack.
 * A dotted IPv4 address or a cached name connects at once. Any other
   name starts a lookup that `svc_stack_step` advances on each scheduler
   turn. The status stays 0 until the handshake ends.
@@ -269,7 +271,7 @@ IPv4 test. It takes about 2.5 s.
 The runner checks the lease, the clock against the host's, the request
 line and Host field, close_notify, the parsed forecast (including
 `lround` of 2.5 and -0.5), the copy saved in the native store, the two
-DNS questions and the single SNTP request. Nothing leaves the machine.
+DNS questions in order and the SNTP request. Nothing leaves the machine.
 slirp forwards only the one `guestfwd` port. `guestfwd` carries only TCP
 and slirp drops guest UDP under `restrict=on`, so QEMU's network is a hub
 with a third port: a UDP socket on 127.0.0.1 that the runner reads. The
@@ -308,7 +310,7 @@ estimate is 4,416: `fetch` (336) above the `download` path (4,080).
 
 `make test-s3-apps` links the interactive board with `S3_SERVICES` as
 `build/s3/services/primary.elf`. With the network, the adapter and the
-hook, BSS grows by 16,384 bytes to 249,664, which fits the 284 KiB
+hook, BSS grows by 16,400 bytes to 249,680, which fits the 284 KiB
 budget. Nothing calls a service there, so the linker drops the
 connections and task stacks. Linking Weather in as well
 (`-u os_weather_request`) overflows the budget by about 42 KiB: two

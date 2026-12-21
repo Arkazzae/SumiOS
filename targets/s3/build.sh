@@ -26,7 +26,7 @@ for mode in ram demo; do
 done
 # Fibers, the service seam and the release Weather files as objects. The
 # .su files give the stack figures in svc/README.md. The QEMU service test
-# and services_boot (sources.sh) link them.
+# and services_boot (sources.sh, from boot/build.sh) link them.
 mkdir -p "$out/svc"
 for src in fiber.c fiber_s3.S svc/*.c ../../components/system/src/weather.c \
            ../../components/system/src/forecast.c ../../components/system/src/city_api.c; do
@@ -81,5 +81,4 @@ rescue_boot
 board_boot "$dir" "${1:-}" keys.c $keymap
 if [ "$#" -eq 1 ]; then
     "$python" -B boot/catalog/bind.py --reserve "$out/boot/apps" "$dir/apps.bin"
-    services_boot "$out/services"
 fi

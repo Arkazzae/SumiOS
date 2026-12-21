@@ -6,11 +6,14 @@
 #include "../civil.h"
 #include "../vault.h"
 
+static bool seeded;
+
 void svc_random(void *out, size_t size)
 {
-    /* The stack's generator is keyed from the chip at start, so it is
-     * still strong if a later read of the chip fails. */
-    if (!vault_random(out, size))
+    /* The stack's generator was keyed from the chip at start, so it is
+     * still strong if a later read of the chip fails. Without a seed the
+     * network never started and no connection can open. */
+    if (!vault_random(out, size) && seeded)
         ip_random(svc_net_stack(), out, size);
 }
 
@@ -33,4 +36,5 @@ void svc_board_start(uint32_t now)
         return;
     svc_net_start(seed, set_time, now);
     vault_wipe(seed, sizeof seed);
+    seeded = true;
 }

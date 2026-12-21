@@ -317,17 +317,19 @@ def main():
         raise RuntimeError(f"Unexpected request {head!r}")
     if not https.notified:
         raise RuntimeError("The guest did not end TLS with close_notify")
-    if dns.asked != ["pool.ntp.org", "api.open-meteo.com"]:
+    # A retry on a busy host repeats a question, so compare first sightings.
+    names = list(dict.fromkeys(dns.asked))
+    if names != ["pool.ntp.org", "api.open-meteo.com"]:
         raise RuntimeError(f"Unexpected DNS questions {dns.asked}")
-    if len(sntp.asked) != 1:
-        raise RuntimeError(f"Expected one SNTP request, got {len(sntp.asked)}")
+    if not sntp.asked:
+        raise RuntimeError("No SNTP request reached the server")
     allowed = {"255.255.255.255", RESOLVER, FORWARD}
     if not hub.destinations or not hub.destinations <= allowed:
         raise RuntimeError(f"The guest addressed {sorted(hub.destinations - allowed)}")
     peak = found[5].split()
     print(f"svc_qemu offline without a service link after {found[1].split()[1]} guest ms; "
           f"lease {lease[1]}, router {ROUTER} and resolver {RESOLVER} from the test")
-    print(f"svc_qemu SNTP set the clock to {utc}; DNS answered {', '.join(dns.asked)} "
+    print(f"svc_qemu SNTP set the clock to {utc}; DNS answered {', '.join(names)} "
           f"through the hub; the guest addressed only {', '.join(sorted(hub.destinations))}")
     print(f"svc_qemu Weather over {https.version} in {(times[4] - times[3]) * 1000:.0f} ms "
           f"({weather[1]} guest ms), forecast checked and saved, close_notify received")

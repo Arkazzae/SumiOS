@@ -8,6 +8,10 @@ fi
 cd "$(dirname "$0")/.."
 sh build.sh "$@"
 . ./sources.sh
+if [ "$#" -eq 1 ]; then
+    # The board with the service layer: a link and size check, not packaged.
+    services_boot "$out/services"
+fi
 "$python" -B ../../tests/device/services/ram.py
 "$python" -B ../../tests/device/ir_ram/run.py
 sh ../../tests/device/core_ram/build.sh --qemu
