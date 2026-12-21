@@ -571,9 +571,11 @@ firmware.
 | `phy.c` | the steps, each its own function |
 | `ladder.c` | our own receive gain ladder |
 | `rxcal.c` | receive calibration: filter trims, RX DC loop, gain memory |
+| `txpower.c` | transmit set-up and off path, empty unless switched on: [Transmit path](#transmit-path) |
 
 Size on the S3 (`-Os`): `phy.o` 3153 bytes, `rxcal.o` 2400, `ladder.o` 194,
-`analog.o` 519, `measured.o` 1512, mostly tables. No BSS: all state is in the
+`analog.o` 519, `measured.o` 1512, mostly tables. `txpower.o` is empty, or
+2448 with its switch on. No BSS: all state is in the
 caller's `phy_t`.
 
 ### Order of steps
@@ -1273,6 +1275,144 @@ without a lock is open [hypothesis].
 - Noise floor and CCA loop.
 - Temperature: read once at start. The conversion uses the header
   formula and has not been checked against a thermometer.
+
+## Transmit path
+
+`txpower.c` prepares the path for one low gain, holds the transmitter off
+and tells the MAC driver how much power it may assume. It is compiled only
+with `-DPHY_TRANSMIT=1`, which nothing but the host test sets. It has never
+run on a board. Facts below are read from code or from captures of
+Espressif's PHY; none was checked by transmitting.
+
+### Why nothing may be sent yet
+
+Three things are missing. None can be had from paper.
+
+1. **An upper bound of the output power.** The gain steps are known only as
+   nominal, relative values. The datasheet's 21 dBm at 1 Mbit/s is a typical
+   figure for the calibrated output without an antenna, not a limit. So no
+   source bounds the radiated power below 8 dBm, or even below 20 dBm.
+2. **The sequencer programs.** The words that switch the transmitter and PA
+   are constants in libphy. This repository does not hold them, and our PHY
+   leaves that memory as it finds it. Its content is unknown.
+3. **Proof that the hold works.** The bits that force the transmitter off
+   are known from function names and use only.
+
+### How a frame is sent
+
+The MAC starts it. The front end then plays short programs onto the pbus
+lines: TX on, PA on, PA off, TX off. The CPU sets no line.
+
+| Part | Where | Evidence |
+| --- | --- | --- |
+| Program memory | FE `0x0CC` data; `0x0C8` address in 15:8, bit 17 writes, low nibble `0xF` | [static: `set_pbus_mem`] |
+| Program ranges | FE `0x0E0`–`0x0F4`, first and last word, one byte each. TX on and off in `0x0E4`, PA on and off in `0x0E8` | [static, measured: equal in all runs] |
+| Program word | bits 8:0 mask, 17:9 value, 19:18 register, 22:20 block | [static] |
+| Load word | bits 23:20 all ones: bits 19:16 pick a field of the gain entry, 3 is the PA code | [static] |
+| Transmit lines | block 4 reg 1 RF stage, reg 2 zero for Wi-Fi, block 5 reg 1 PA code | [static: `rom_pbus_xpd_tx_on`], [measured: pbus log] |
+| Line readback | FE `0x120` 8:0; FE `0x124` 8:0 block 5, 17:9 block 4 reg 2 | [static: `rom_pbus_rd_addr`] |
+
+libphy writes the program memory with plain stores, so the call log does
+not show it, and no way to read it back was found. The ranges after reset
+differ from the ones libphy sets. The program for receiving does run on our
+PHY: FE `0x118` reads the same as with libphy, also after a power cycle
+[measured].
+
+### Gain
+
+- **Gain memory.** Transmit entries follow the receive ladder. FE `0x000`
+  bits 25:18 hold the first index, `0xA0` after reset. Wi-Fi has 14, one
+  per class of rates; Bluetooth has 16 from `0xB0` [static, measured].
+- **Entry.** Low word: 31:21 IQ correction, 20:12 and 11:3 DC 1 for I and
+  Q, 2:0 upper bits of DC 2 I. High word: 31:26 the rest of it, 25:17 DC 2
+  Q, 16:10 PA code, 8:0 baseband gain [static]; one logged entry
+  decodes to plausible values [measured].
+- **Digital gain.** FE `0x014`–`0x020` for Bluetooth, `0x024`–`0x030` for
+  Wi-Fi: one signed byte per entry, quarter dB, 0 after reset [static].
+- **Rate to entry.** Tables in FE `0x180`–`0x1BC`, fixed [static].
+
+An acknowledgement goes out at a rate the hardware picks. So `txpower.c`
+gives all 32 entries the same gain, and evidence must hold for all rates.
+
+The call logs of the full runs are no source for transmit gains. The hook
+drops arguments that are passed on the stack, and the gain functions
+have such arguments: all PA codes are zero there but not in the runs
+without hooks [measured: `20261221-014046-nohooks` against
+`20261221-014525-full`].
+
+### What a slow, weak frame needs
+
+| Step | Without it | 1 and 6 Mbit/s |
+| --- | --- | --- |
+| Sequencer programs, gain entries | unknown lines and unknown power | required |
+| TX DC | carrier leak. Despreading 11 chips suppresses it by 20.8 dB; OFDM has no data on that carrier | not needed; leak must be measured |
+| TX IQ | image near −30 dBc for a correction of the size libphy finds [hypothesis: scale of the code] | not needed: 6 Mbit/s allows an error of −5 dB |
+| PA capacitors | less power, a few dB [hypothesis] | not needed, but evidence is valid only for the setting it was measured with |
+| Filter trims | wider or narrower spectrum | done by the receive calibration, which sets the same RC trims |
+| Detector, power control | power not known absolutely | needed as evidence, or a second receiver instead |
+| Temperature tracking | power drifts | not needed; the hook refuses 15 °C away from the evidence |
+
+Weak analog gain is better than strong digital attenuation: attenuating
+the signal by x dB in front of a fixed carrier leak raises the relative
+leak by x dB.
+
+### Hold and off
+
+FE `0x110` bits 11:10 set the transmitter: 0 automatic, 2 forced off, 3
+forced on [static: `force_txrx_off`, `rom_force_txon`]. libphy closes the PA
+with value 2 there and by clearing FE `0x10C` bits 2 and 4 [static:
+`phy_close_pa`]. That these bits stop emission, acknowledgements included,
+is a [hypothesis] until measured.
+
+`phy_tx_off()` therefore has three layers:
+
+1. Two register updates that wait for nothing: force off, PA steps closed.
+2. Read the three transmit lines. If one is not zero, set all to zero by
+   hand over the pbus, with bounded polls.
+3. If that hangs or a line stays up, isolate the Wi-Fi power domain and
+   switch it off.
+
+It runs first and last in the set-up, and around a retune. It does not
+help if the CPU hangs: a lab image needs a watchdog that resets the chip.
+
+### The power hook
+
+`phy_tx_power()` returns an upper bound in quarter dBm EIRP, or −1000. It
+adds the margin to the measured value. It reads no register. It refuses
+unless all of this holds:
+
+- The transmitter was released on this channel, and the channel is still
+  tuned.
+- The evidence comes from the on-chip detector (margin 6 dB or more) or
+  from a second receiver in a known geometry (15 dB or more). The margins
+  are our choice.
+- PA code and digital gain are those of the measurement. The channel is one
+  it covers, and the last temperature reading is within 15 °C.
+- The bound is at most 8 dBm.
+
+The rate matters only in that an unknown code is refused. A restart, a stop,
+a retune with `phy_tune()` or a second set-up ends the vouching. The MAC
+calls its hook with its own context, so a firmware needs a small function
+that passes the `phy_tx_t`. Its value for "unknown" must equal
+`PHY_TX_NO_POWER`; add a static assertion where the two meet.
+
+### Inputs that are not in the repository
+
+`phy_tx_cal_t` takes the sequencer words and the two PA capacitor
+registers (`blk 0x6B` regs 1 and 2). A product build passes NULL and the
+set-up refuses. The capacitor values were equal in all 13 full runs, but a
+search found them, so they are unsettled. `phy_tx_open()` checks what the
+words do: only the PA-on program may raise a transmit line, the PA code
+comes from the gain entry alone, and the off programs end at zero.
+
+### Tests
+
+`test_phy_tx.c` runs the code against a register model. It fails on a write
+outside the listed registers, on a pbus command other than "transmit line
+to zero", and on any change of the path while the transmitter is not held.
+It hangs every handshake from each poll on. `phy_quiet.py` checks that a
+build without the switch holds none of it. `phy_tx_mutants.py` breaks the
+code in 41 ways and expects a failure each time.
 
 ## Open questions
 
