@@ -69,6 +69,8 @@ def window_fixture(directory):
 
 def fixtures(directory, apps=False):
     window_fixture(directory)
+    fiber = programs(OUT.parent / "fiber")
+    (directory / "fiber.raw").write_bytes(compose(LAYOUT, *fiber))
     update = programs(OUT.parent / "update")
     (directory / "update.raw").write_bytes(compose(LAYOUT, *update))
     for variant in ("direct", "scheduled"):

@@ -33,6 +33,11 @@ win=../../tests/device/window
 program "$out/window/primary" --cold "$win/main/native.c" "$win/app/work.c" memory.c -T boot/rom.ld
 cp "$out/rescue/rescue.bin" "$out/window/rescue.bin"
 sh boot/loader/build.sh "$out/window/primary.bin" "$out/window/rescue.bin" "$out/window"
+fib=../../tests/device/fiber
+mkdir -p "$out/fiber"
+program "$out/fiber/primary" --cold "$fib/native.c" fiber.c fiber_s3.S memory.c -T boot/rom.ld
+cp "$out/rescue/rescue.bin" "$out/fiber/rescue.bin"
+sh boot/loader/build.sh "$out/fiber/primary.bin" "$out/fiber/rescue.bin" "$out/fiber"
 dir="$out/boot"
 if [ "$#" -eq 1 ]; then
     "$python" -B boot/catalog/test_scan.py "$dir/apps/apps.bin"

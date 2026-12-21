@@ -311,6 +311,14 @@ def main():
                                           "@update-file", "@update-done"])
     boot(qemu, directory, "window.raw",
          ["S3:primary", "@window-mapped-100", "@window-crc", "@window-done"])
+    trace = boot(qemu, directory, "fiber.raw", ["S3:primary", "@fiber-start", "@fiber-deep",
+                                                "@fiber-cost", "@fiber-canary", "@fiber-done"])
+    cost = re.findall(rb"^fiber: cycles per switch (\d+)\r?$", trace, re.M)
+    peaks = re.findall(rb"^fiber: peak bytes (\d+)\r?$", trace, re.M)
+    if len(cost) != 1 or len(peaks) != 3:
+        raise RuntimeError("Missing fiber switch cost or stack peaks")
+    print("Fiber switch in emulator", int(cost[0]), "cycles, peaks",
+          " ".join(p.decode() for p in peaks), flush=True)
     trace = boot(qemu, directory, "bench.raw", [
         "S3:primary", "@same dim, assembly against C", "@same transpose, assembly against C",
         "@same white over colour, assembly against C", "@bench-done"])
