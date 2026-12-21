@@ -1,0 +1,109 @@
+"""Breaks the transmit set-up of the PHY on purpose and expects a test to
+fail for each change. It works on a copy in a temporary folder.
+
+    python3 targets/s3/tests/phy_tx_mutants.py
+"""
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import tempfile
+
+ROOT = Path(__file__).resolve().parents[3]
+CC = os.environ.get("CC", "cc")
+FLAGS = ["-std=c17", "-O1", "-DPHY_TRANSMIT=1", f"-I{ROOT}/tests"]
+
+# Name, file, old text, new text. The old text must occur exactly once.
+MUTANTS = [
+    ("switch on by default", "txpower.h", "#define PHY_TRANSMIT 0", "#define PHY_TRANSMIT 1"),
+    ("code outside the switch", "txpower.c", '#include "txpower.h"\n',
+     '#include "txpower.h"\nint phy_tx_left(void);\nint phy_tx_left(void) { return 1; }\n'),
+    # Refusals.
+    ("power before release", "txpower.c", "!tx->released || channel", "channel"),
+    ("release without evidence", "txpower.c",
+     "if (vouched(tx, channel) == PHY_TX_NO_POWER) {", "if (false) {"),
+    ("estimate accepted", "txpower.c", "if (!least || e->margin", "if (e->margin"),
+    ("margin ignored", "txpower.c", "e->margin < least || ", ""),
+    ("margin left out", "txpower.c", "e->measured + e->margin", "e->measured"),
+    ("ceiling ignored", "txpower.c", "bound <= PHY_TX_CEILING ? bound : PHY_TX_NO_POWER", "bound"),
+    ("ceiling off by one", "txpower.c", "bound <= PHY_TX_CEILING", "bound < PHY_TX_CEILING"),
+    ("silence accepted", "txpower.c", "e->measured < PHY_TX_FLOOR ||", ""),
+    ("other PA code", "txpower.c", "e->gain.pa != tx->gain.pa ||", ""),
+    ("other digital gain", "txpower.c", "e->gain.digital != tx->gain.digital", "false"),
+    ("channel without evidence", "txpower.c", "||\n        !(e->channels >> channel & 1u)", ""),
+    ("retune unnoticed", "txpower.c", "channel != tx->channel || ", ""),
+    ("warmer", "txpower.c", "moved > PHY_TX_DRIFT || ", ""),
+    ("colder", "txpower.c", " || moved < -PHY_TX_DRIFT", ""),
+    ("restart unnoticed", "txpower.c", "phy->tx != tx || !phy->started)", "!phy->started)"),
+    ("stop unnoticed", "txpower.c", "phy->tx != tx || !phy->started)", "phy->tx != tx)"),
+    ("unknown rate", "txpower.c", "||\n        (rate > 3 && rate < 8)", ""),
+    ("programs unchecked", "txpower.c", "|| !programs_ok(cal) ||", "||"),
+    ("positive digital gain", "txpower.c", "tx->gain.digital > 0 || ", ""),
+    ("PA code too wide", "txpower.c", "tx->gain.pa > PA_MAX || ", ""),
+    ("release without a check", "txpower.c", "if (!settings_hold(&a, tx) || !lines_zero(&a)) {",
+     "if (false) {"),
+    # One gain everywhere.
+    ("Bluetooth entries left", "txpower.c", "TX_ENTRIES = 32", "TX_ENTRIES = 16"),
+    ("one digital word left", "txpower.c", "DIGITAL_WORDS = 8", "DIGITAL_WORDS = 7"),
+    ("receive IQ touched", "txpower.c", "IQ_TX = 0x7FFu", "IQ_TX = 0xFFFu"),
+    # The way off.
+    ("no hold", "txpower.c", "    field(a, FORCE, FORCE_TX, FORCE_TX_OFF);\n", ""),
+    ("forced on", "txpower.c", "FORCE_TX_OFF = 2u << 10", "FORCE_TX_OFF = 3u << 10"),
+    ("PA steps left", "txpower.c", "    field(a, PBUS_MODE, TX_STEPS, 0);\n", ""),
+    ("still released", "txpower.c", "    tx->released = false;\n", ""),
+    ("lines not read", "txpower.c", "    if (lines_zero(&a))\n        return PHY_OK;\n",
+     "    return PHY_OK;\n"),
+    ("PA line not read", "txpower.c", "(rd(a, LINES_5) & 0x3FFFFu)", "(rd(a, LINES_5) & 0x3FE00u)"),
+    ("PA line not cleared", "txpower.c", "line_zero(&a, 5, 1) && ", ""),
+    ("hang taken for done", "txpower.c", "    return done;\n}", "    return true;\n}"),
+    ("no power cut", "txpower.c",
+     "    field(&a, RTC_DIG_PWC, WIFI_POWER_OFF, WIFI_POWER_OFF);\n", ""),
+    ("cut before isolation", "txpower.c",
+     "    field(&a, RTC_DIG_ISO, WIFI_ISOLATE, WIFI_ISOLATE);\n", ""),
+    ("manual mode left on", "txpower.c", "    field(&a, PBUS_MODE, PBUS_WORK, PBUS_WORK);\n", ""),
+    ("access after the cut", "txpower.c", "if (tx->cut || !tx->phy)\n", "if (!tx->phy)\n"),
+    ("set-up not held", "txpower.c",
+     "    phy_status_t s = phy_tx_off(tx);\n    if (s != PHY_OK)\n        return s;\n"
+     "    analog_t a = bus(phy);", "    phy_status_t s;\n    analog_t a = bus(phy);"),
+    ("timeout ignored", "txpower.c", "    if (a->timed_out)\n        return PHY_TIMEOUT;\n", ""),
+    ("retune while released", "txpower.c",
+     "    phy_status_t s = phy_tx_off(tx);\n    if (s != PHY_OK)\n        return s;\n"
+     "    s = phy_tune", "    phy_status_t s = phy_tune"),
+]
+
+
+def fails(tree):
+    """Whether one of the two checks fails; a broken build is an error."""
+    phy = tree / "targets/s3/radio/phy"
+    test = tree / "targets/s3/tests/test_phy_tx.c"
+    exe = tree / "test"
+    subprocess.run([CC, *FLAGS, "-o", exe, test, *sorted(phy.glob("*.c"))], check=True)
+    if subprocess.run([exe], capture_output=True, timeout=60).returncode:
+        return "test_phy_tx"
+    quiet = [sys.executable, ROOT / "targets/s3/tests/phy_quiet.py", tree]
+    return "phy_quiet" if subprocess.run(quiet, capture_output=True).returncode else ""
+
+
+def main():
+    missed = 0
+    with tempfile.TemporaryDirectory() as folder:
+        tree = Path(folder)
+        phy = tree / "targets/s3/radio/phy"
+        shutil.copytree(ROOT / "targets/s3/radio/phy", phy)
+        (tree / "targets/s3/tests").mkdir()
+        shutil.copy(ROOT / "targets/s3/tests/test_phy_tx.c", tree / "targets/s3/tests")
+        assert not fails(tree), "the unchanged code fails"
+        for name, file, old, new in MUTANTS:
+            text = (phy / file).read_text()
+            assert text.count(old) == 1, f"{name}: text found {text.count(old)} times"
+            (phy / file).write_text(text.replace(old, new))
+            caught = fails(tree)
+            (phy / file).write_text(text)
+            print(f"{'ok  ' if caught else 'MISS'}  {name}: {caught or 'nothing failed'}")
+            missed += not caught
+    print(f"{len(MUTANTS) - missed} of {len(MUTANTS)} changes caught")
+    return 1 if missed else 0
+
+
+sys.exit(main())

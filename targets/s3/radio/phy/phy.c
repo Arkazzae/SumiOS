@@ -507,6 +507,7 @@ const char *phy_status_name(phy_status_t status)
     case PHY_NO_HOP: return "hop failed";
     case PHY_CAL_FAILED: return "calibration failed";
     case PHY_TX_NOT_OFF: return "TX lines not off";
+    case PHY_TX_REFUSED: return "transmit refused";
     }
     return "?";
 }

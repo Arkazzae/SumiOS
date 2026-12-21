@@ -1,0 +1,99 @@
+/* Transmit side of the PHY: one low gain, a hard off, and the statement
+ * of output power that the MAC driver asks for.
+ *
+ * It exists only in a build with -DPHY_TRANSMIT=1. Without it this header
+ * declares nothing and txpower.c is empty.
+ *
+ * With it, phy_tx_open() prepares the path and leaves the transmitter held
+ * off. phy_tx_release() lifts the hold, and only when measured evidence
+ * vouches for the power. There is no test tone and no TX calibration here.
+ *
+ * The code has run against a model only. Facts, sources and evidence
+ * levels are in ../notes/phy.md, "Transmit path". */
+#pragma once
+#ifndef PHY_TRANSMIT
+#define PHY_TRANSMIT 0
+#endif
+#if PHY_TRANSMIT
+#include "phy.h"
+
+enum {
+    PHY_TX_NO_POWER = -1000,   /* the MAC driver's value for "not vouched for" */
+    PHY_TX_CEILING = 32,       /* quarter dBm EIRP: 8 dBm */
+    PHY_TX_FLOOR = -200,       /* quarter dBm: a lower reading saw no transmission */
+    PHY_TX_DRIFT = 150,        /* 0.1 degrees C the chip may move from the evidence */
+    PHY_TX_ON_WORDS = 8,
+    PHY_TX_OFF_WORDS = 3,
+    PHY_TX_PA_ON_WORDS = 3,
+    PHY_TX_PA_OFF_WORDS = 2,
+    /* Least margin in quarter dB for each kind of evidence. */
+    PHY_TX_DETECTOR_MARGIN = 24,
+    PHY_TX_RECEIVER_MARGIN = 60,
+};
+
+/* What the path needs and cannot find out itself. The repository holds no
+ * such data: a lab build passes its own, product builds pass NULL. */
+typedef struct {
+    /* Programs of the power-line sequencer: TX on, TX off, PA on, PA off.
+     * phy_tx_open() checks what they do before it writes them. */
+    uint32_t on[PHY_TX_ON_WORDS], off[PHY_TX_OFF_WORDS];
+    uint32_t pa_on[PHY_TX_PA_ON_WORDS], pa_off[PHY_TX_PA_OFF_WORDS];
+    uint8_t on_count, off_count, pa_on_count, pa_off_count;
+    uint8_t cap[2];            /* output tuning, blk 0x6B regs 1 and 2 */
+} phy_tx_cal_t;
+
+/* The gain used for every rate, for acknowledgements too. */
+typedef struct {
+    uint8_t pa;                /* PA gain code, 0 (lowest) to 0x7F */
+    int8_t digital;            /* quarter dB, 0 or less */
+} phy_tx_gain_t;
+
+typedef enum {
+    PHY_TX_UNPROVEN,           /* estimates and datasheets: never enough */
+    PHY_TX_BY_DETECTOR,        /* on-chip detector, tone at digital full scale */
+    PHY_TX_BY_RECEIVER,        /* a second receiver in a known geometry */
+} phy_tx_basis_t;
+
+/* A measurement of this board at exactly this gain. It must hold for every
+ * rate, because the hardware picks the rate of an acknowledgement. */
+typedef struct {
+    phy_tx_basis_t basis;
+    phy_tx_gain_t gain;
+    uint16_t channels;         /* bit n: channel n */
+    int16_t measured;          /* quarter dBm, highest seen, antenna included */
+    uint16_t margin;           /* quarter dB */
+    int16_t temperature_x10;   /* phy_t.temperature_x10 at the measurement */
+} phy_tx_evidence_t;
+
+typedef struct {
+    phy_t *phy;
+    phy_tx_gain_t gain;
+    phy_tx_evidence_t evidence;
+    uint32_t range[2];         /* sequencer ranges as written */
+    unsigned channel;          /* the one it was released on */
+    bool released;
+    bool cut;                  /* the Wi-Fi domain had to be powered off */
+} phy_tx_t;
+
+/* Prepare a started PHY: one gain for every rate, the sequencer programs,
+ * neutral IQ and DC. The transmitter is held off on return, whatever the
+ * result. `evidence` may be NULL; the path then cannot be released. */
+phy_status_t phy_tx_open(phy_tx_t *tx, phy_t *phy, const phy_tx_cal_t *cal, phy_tx_gain_t gain,
+                         const phy_tx_evidence_t *evidence);
+/* Let the MAC transmit on the channel now tuned. PHY_TX_REFUSED without
+ * a vouched power, PHY_CAL_FAILED if a register changed since the set-up. */
+phy_status_t phy_tx_release(phy_tx_t *tx);
+/* Hold the transmitter off and check that the power lines are zero. If they
+ * are not, clear them by hand; if that fails, cut the power of the Wi-Fi
+ * domain. Then `cut` is set, and nothing may touch the PHY or the MAC
+ * before the next phy_start. Call it before phy_stop. */
+phy_status_t phy_tx_off(phy_tx_t *tx);
+/* Retune with the transmitter held off, then release it again if it was
+ * released before and the evidence covers the new channel. Use it instead
+ * of phy_tune(), after which phy_tx_power() refuses. */
+phy_status_t phy_tx_tune(phy_tx_t *tx, unsigned channel);
+/* Upper bound of the radiated power in quarter dBm, or PHY_TX_NO_POWER.
+ * It reads no register, so the MAC may ask on every poll. The temperature
+ * is the last one phy_temperature() read: call that now and then. */
+int phy_tx_power(const phy_tx_t *tx, unsigned channel, unsigned rate);
+#endif

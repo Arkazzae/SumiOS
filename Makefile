@@ -60,7 +60,7 @@ TESTS   += $(BUILD)/test_s3_tls_server
 TESTS   += $(BUILD)/test_s3_wifi_crypto $(BUILD)/test_s3_wifi_sae
 TESTS   += $(BUILD)/test_s3_wifi_frames
 TESTS   += $(BUILD)/test_s3_wifi_station $(BUILD)/test_s3_wifi_mac $(BUILD)/test_s3_wifi_tx
-TESTS   += $(BUILD)/test_s3_phy
+TESTS   += $(BUILD)/test_s3_phy $(BUILD)/test_s3_phy_tx
 TESTS   += $(patsubst targets/s3/tests/test_ip_%.c,$(BUILD)/test_s3_ip_%,$(wildcard targets/s3/tests/test_ip_*.c))
 TESTS   += $(BUILD)/test_s3_ble_crypto
 TESTS   += $(BUILD)/test_s3_ble_host
@@ -76,7 +76,7 @@ HEADERS := $(wildcard components/*/include/*/*.h components/*/src/*.h tests/*.h 
            sdk/*.h sdk/include/*.h sdk/include/*/*.h)
 
 .PHONY: test clean test-s3-host test-s3-ota test-s3-interop test-s3-ssh-interop test-s3-wg-interop test-s3-wifi test-s3-wifi-mutants test-s3-ble test-s3-ble-mutants s3-ble test-s3-isolated test-s3-vectors
-test: $(TESTS) test-s3-host test-s3-interop test-s3-wifi test-s3-ble test-s3-vectors
+test: $(TESTS) test-s3-phy-quiet test-s3-host test-s3-interop test-s3-wifi test-s3-ble test-s3-vectors
 	@fail=0; for t in $(TESTS); do \
 	  if $$t; then echo "ok    $$(basename $$t)"; else echo "FAIL  $$(basename $$t)"; fail=1; fi; \
 	done; exit $$fail
@@ -636,6 +636,15 @@ S3_PHY := $(wildcard targets/s3/radio/phy/*.c)
 $(BUILD)/test_s3_phy: targets/s3/tests/test_phy.c $(S3_PHY) $(wildcard targets/s3/radio/phy/*.h) tests/test.h
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) $(SAN) -o $@ $(filter %.c,$^)
+
+# Its transmit set-up, which only this test and lab images switch on.
+$(BUILD)/test_s3_phy_tx: targets/s3/tests/test_phy_tx.c $(S3_PHY) $(wildcard targets/s3/radio/phy/*.h) tests/test.h
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) -DPHY_TRANSMIT=1 $(SAN) -o $@ $(filter %.c,$^)
+
+.PHONY: test-s3-phy-quiet
+test-s3-phy-quiet:
+	CC="$(CC)" python3 targets/s3/tests/phy_quiet.py
 
 $(BUILD)/test_s3_wifi_station: targets/s3/tests/test_wifi_station.c $(S3_WIFI) $(S3_WIFI_SAE) $(S3_WIFI_HEADERS) tests/test.h
 	@mkdir -p $(@D)

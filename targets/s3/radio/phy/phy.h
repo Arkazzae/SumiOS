@@ -31,6 +31,7 @@ typedef enum {
     PHY_NO_HOP,       /* the hop module did not reach the channel */
     PHY_CAL_FAILED,   /* a receive calibration loop found no answer */
     PHY_TX_NOT_OFF,   /* a TX line was not zero: calibration refused */
+    PHY_TX_REFUSED,   /* the transmit set-up or its evidence is missing */
 } phy_status_t;
 
 /* Register access. NULL in phy_config_t means direct 32-bit loads and
@@ -67,6 +68,7 @@ typedef struct {
     uint8_t fe_count, bb_count;
     phy_dc_t dc_fe[PHY_FE_GAINS], dc_bb[PHY_BB_GAINS];
     bool started;
+    void *tx;                      /* owner of the transmit side; phy_start clears it */
 } phy_t;
 
 /* Power the Wi-Fi domain, write the static state and the receive
