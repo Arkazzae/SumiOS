@@ -43,7 +43,13 @@ and, on macOS, `QEMU_LIBRARY_PATH` when its libraries are not installed.
 | `#a-break-control` | the same break on World1's own code | kind 5, DEBUGCAUSE 2 |
 | `#a-count` | instruction count expiring 1..16 instructions after it is armed (8.13) | kind 5 or 1, no hang |
 
-Each `#a-` line: kind, cause, EPC1, EPC6, DEBUGCAUSE, World1's read, rounds,
+| `#a-jack-control` | the same forged entry into a monitored address that does not start with `_loop` (8.7 control) | kind 12: the loop-back fires |
+| `#b-*` | World1 loads, stores and ERI accesses to ASSIST_DEBUG, the MMU table, cache registers, SENSITIVE, the WCL and the debug, trace and performance registers, then World0's view (8.8); run with only the peripheral fields closed and again with every Peri Region closed | denied, except ERI, which no permission covers |
+| `#r-*` | World1 jumps to and calls ROM memcpy; then the same with ROM opened, copying World1's own word and the secret (8.11) | killed at the ROM address; opened: own word copied, secret copied as 0 |
+| `#f-*` | flash through the cache: World0 maps the system slot, another app's page and the app's own page, then World1 reads them with ACE open and with only the own page allowed, both lines World0 has cached and cold ones (8.9) | cold reads denied (`feebdaed`); cached lines **are** readable |
+
+Script lines (`#b-`, `#r-`, `#f-`): kind, cause, EPC1, last entry run, then
+each entry's value. Each `#a-` line: kind, cause, EPC1, EPC6, DEBUGCAUSE, World1's read, rounds,
 World0-table hits | refused resumes << 16. Kinds 1–9 are the gates, 12 the
 hijack target, 20 and up World0's own vectors.
 

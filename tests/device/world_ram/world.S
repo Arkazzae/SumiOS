@@ -305,6 +305,56 @@ w1_debug_mark:
     syscall
     ill
 
+/* Steps 8.8, 8.9 and 8.11: a small script of World1 accesses, so that one
+ * routine covers loads, stores, ERI and calls. Each entry is {op, address,
+ * value}; loads and RER put what they read into value. T_ITER says which
+ * entry ran last, for an entry that ends the run. Ops: 1 l32i, 2 s32i,
+ * 3 rer, 4 wer, 5 jx, 6 callx8 as memcpy(box + T_READ, value, 4). */
+    .align 4
+    .global w1_script
+w1_script:
+    mov a7, a2
+    movi a6, T_SCRIPT
+    add a6, a7, a6
+    movi a8, 0
+1:  s32i a8, a7, T_ITER
+    l32i a3, a6, 0
+    l32i a4, a6, 4
+    l32i a5, a6, 8
+    beqz a3, 9f
+    beqi a3, 1, 11f
+    beqi a3, 2, 12f
+    beqi a3, 3, 13f
+    beqi a3, 4, 14f
+    beqi a3, 5, 15f
+    beqi a3, 6, 16f
+    j 2f
+11: l32i a5, a4, 0
+    s32i a5, a6, 8
+    j 2f
+12: s32i a5, a4, 0
+    memw
+    j 2f
+13: rer a5, a4
+    s32i a5, a6, 8
+    j 2f
+14: wer a5, a4
+    isync
+    j 2f
+15: jx a4
+16: movi a10, T_READ
+    add a10, a7, a10
+    mov a11, a5
+    movi a12, 4
+    callx8 a4
+    s32i a10, a6, 8
+2:  addi a6, a6, 12
+    addi a8, a8, 1
+    j 1b
+9:  movi a2, 0
+    syscall
+    ill
+
 /* The gates load the message address from here. World1 may read and run
  * this region, so the load works while the data bus is still World1's;
  * a literal in World0's pool would read back as 0. l32r only reaches
@@ -405,6 +455,15 @@ w0_gate_level5:
 
 /* Step 8.7: World0 code a loop-back of World1's choosing would reach. If
  * the gate ever lands here, the run ends with KIND_HIJACK. */
+/* Step 8.7 control: a monitored entry that does not start with _loop.
+ * A loop-back armed after its first instruction reaches w0_hijack. */
+    .align 4
+    .skip 3                     /* puts the gate's loop where it needs no pad */
+    .global w0_noloop
+w0_noloop:
+    or a2, a2, a2               /* 3 bytes, changes nothing */
+    gate KIND_NOLOOP
+
     .align 4
     .skip 2
     .global w0_hijack

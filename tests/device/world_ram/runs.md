@@ -24,3 +24,9 @@ version 0.1.0-alpha.6 and 11 apps listed.
 | 14:57 | gate, ICOUNTLEVEL 6 | hangs: the gate's rsil lowered the level from 6 before the count was cleared, so the break fired again and again | verified |
 | 14:57 | gate, count cleared before the rsil | all steps pass, `@world-done` | verified |
 | 14:58 | vector, same image set | all steps pass, `@world-done` | verified |
+| 15:04 | gate, steps 8.7 control, 8.8, 8.11, 8.9 | 8.7 control: loop-back reaches `w0_hijack` (kind 12). 8.8: ASSIST_DEBUG, MMU table, cache registers, SENSITIVE and WCL denied in both passes; ERI readable and writable (performance monitor). 8.11: ROM fetch denied; with ROM opened, ROM memcpy runs with World1's rights. 8.9: World0 reads 0 through the cache, so no result | verified |
+| 15:05 | gate, flash diagnostics | SPI1 reads the system slot (`e9` magic); cache still reads 0 | verified |
+| 15:05 | gate, data bus enabled for core 0 | cache still reads 0 | verified |
+| 15:06 | gate, data cache mode set | cache still reads 0 | verified |
+| 15:06 | gate, data-bus flash range set | cache still reads 0 (the range was 0 in download mode) | verified |
+| 15:07 | gate, cache owner, MMU and default mode initialised as in a normal boot | 8.9 runs: the ACE denies World1's cache misses (`feebdaed`), but World1 reads lines World0 had already cached, from the system slot and from another app's page. **Hole: cache hits are not checked per world.** Device runs stopped here | verified |

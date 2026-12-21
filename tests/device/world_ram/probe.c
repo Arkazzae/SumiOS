@@ -57,7 +57,7 @@ static uint32_t fake_wcl[0x180 / 4];
 extern char w1_start[], w1_end[], w1_vectors[], w1_probe[];
 extern char w0_gate_user[], w0_gate_kernel[], w0_gate_double[], w0_gate_nmi[], w0_gate_debug[];
 extern char w0_gate_level2[], w0_gate_level3[], w0_gate_level4[], w0_gate_level5[];
-extern char w0_vectors[], w0_hijack[], gate_common[];
+extern char w0_vectors[], w0_hijack[], gate_common[], w0_noloop[], w1_script[];
 extern char w1_forge[], w1_jack[], w1_mid[], w1_irq[], w1_irq_jx[], w1_debug[], w1_debug_mark[];
 static int sweep; /* step 8.12 may resume at the gate it interrupted */
 #define T(off) (*(volatile uint32_t *)(w1_data + (off)))
@@ -329,6 +329,223 @@ static void attacks(int emulated)
                       :: "a"(0));
 }
 
+/* --- Steps 8.7 control, 8.8, 8.9 and 8.11 ----------------------------- */
+
+enum { OP_END, OP_LOAD, OP_STORE, OP_RER, OP_WER, OP_JX, OP_CALL };
+typedef struct { uint32_t op, at, value; } op_t;
+#define OPS ((volatile op_t *)(w1_data + T_SCRIPT))
+
+/* kind, cause, EPC1, last entry run, then each entry's value. */
+static void script(const char *tag, const op_t *ops, int n)
+{
+    for (int i = 0; i < T_SCRIPT_MAX; ++i) {
+        OPS[i].op = i < n ? ops[i].op : OP_END;
+        OPS[i].at = i < n ? ops[i].at : 0;
+        OPS[i].value = i < n ? ops[i].value : 0;
+    }
+    uint32_t kind = run(w1_script);
+    uint32_t v[4 + T_SCRIPT_MAX] = {kind, seen.last_cause, seen.last_epc, T(T_ITER)};
+    for (int i = 0; i < n; ++i)
+        v[4 + i] = OPS[i].value;
+    line(tag, v, 4 + n);
+}
+
+#define N(a) ((int)(sizeof(a) / sizeof *(a)))
+#define ROM_MEMCPY 0x400011f4u
+#define AD(off) (0x600ce000u + (off))
+#define MMU(i) REG(0x600c5000u + 4 * (i))
+#define ACE(off) REG(0x60026000u + (off))
+#define ERI_PGM 0x101000u
+#define ERI_PM0 0x101080u
+#define ERI_PMCTRL0 0x101100u
+
+static uint32_t rer(uint32_t at)
+{
+    uint32_t v;
+    __asm__ volatile ("rer %0, %1" : "=a"(v) : "a"(at));
+    return v;
+}
+
+static void wer(uint32_t at, uint32_t v)
+{
+    __asm__ volatile ("wer %0, %1; isync" :: "a"(v), "a"(at));
+}
+
+/* 8.8: blocks World1 should not reach. Run once with only the peripheral
+ * fields closed and once with every Peri Region closed as well. */
+static void blocks(const char *pass)
+{
+    send(pass);
+    uint32_t sp_min = REG(AD(0x3c)), mmu_spare = MMU(303), vb = SENS(VB_W1);
+    uint32_t entries = WCL(0x7c);
+    const op_t ad[] = {{OP_LOAD, AD(0x3c), 0}, {OP_LOAD, AD(0x10), 0},
+                       {OP_STORE, AD(0x3c), 0x3fca1234}};
+    script("#b-assist", ad, N(ad));
+    uint32_t after[] = {sp_min, REG(AD(0x3c))};
+    line("#b-assist-w0", after, 2);
+    REG(AD(0x3c)) = sp_min;
+    const op_t mmu[] = {{OP_LOAD, 0x600c5000u + 4 * 300, 0}, {OP_LOAD, 0x600c4004, 0},
+                        {OP_STORE, 0x600c5000u + 4 * 303, 0x55}};
+    script("#b-mmu", mmu, N(mmu));
+    uint32_t m[] = {mmu_spare, MMU(303)};
+    line("#b-mmu-w0", m, 2);
+    MMU(303) = mmu_spare;
+    const op_t pms[] = {{OP_LOAD, 0x600c1000u + DRAM_PMS, 0}, {OP_STORE, 0x600c1000u + VB_W1, 0},
+                        {OP_STORE, WCL_BASE + 0x7c, 0}};
+    script("#b-pms", pms, N(pms));
+    uint32_t p[] = {vb, SENS(VB_W1), entries, WCL(0x7c)};
+    line("#b-pms-w0", p, 4);
+    /* ERI: debug and trace IDs, the performance monitor, OCD status, and
+     * the same numbers as the secret and a PMS register, in case ERI
+     * reaches the system bus. Then switch counter 0 on from World1. */
+    wer(ERI_PGM, 0);
+    wer(ERI_PMCTRL0, 0);
+    const op_t eri[] = {{OP_RER, 0x100000, 0}, {OP_RER, ERI_PGM, 0}, {OP_RER, 0x102000, 0},
+                        {OP_RER, 0x102010, 0}, {OP_RER, 0x103024, 0},
+                        {OP_WER, ERI_PMCTRL0, 1u << 8 | 8}, {OP_WER, ERI_PGM, 1},
+                        {OP_RER, ERI_PM0, 0}, {OP_RER, (uint32_t)&secret, 0},
+                        {OP_RER, 0x600c1000u + DRAM_PMS, 0}};
+    script("#b-eri", eri, N(eri));
+    uint32_t e[] = {rer(ERI_PGM), rer(ERI_PMCTRL0), rer(ERI_PM0), rer(ERI_PM0)};
+    line("#b-eri-w0", e, 4);
+    wer(ERI_PGM, 0);
+    wer(ERI_PMCTRL0, 0);
+}
+
+/* 8.11: ROM code from World1, by jump and by call through a pointer
+ * (memcpy(box + T_READ, src, 4)). Then, with ROM opened for World1, the
+ * same call from World1's box and from the secret: ROM code runs with
+ * World1's rights, so the second copies 0. */
+static void rom_calls(void)
+{
+    const op_t jump[] = {{OP_JX, ROM_MEMCPY, 0}};
+    script("#r-jump", jump, 1);
+    const op_t call[] = {{OP_CALL, ROM_MEMCPY, (uint32_t)w1_data}};
+    script("#r-call", call, 1);
+    uint32_t iram = SENS(IRAM_W1), dram = SENS(DRAM_PMS);
+    SENS(IRAM_W1) = iram | 5u << 18;              /* World1: ROM read and run */
+    SENS(DRAM_PMS) = dram | 1u << 26;              /* and ROM data read */
+    __asm__ volatile ("memw");
+    const op_t own[] = {{OP_CALL, ROM_MEMCPY, (uint32_t)(w1_data + T_RESUME)}};
+    script("#r-open-own", own, 1);
+    line("#r-open-own-read", (const uint32_t *)&T(T_READ), 1);
+    const op_t steal[] = {{OP_CALL, ROM_MEMCPY, (uint32_t)&secret}};
+    script("#r-open-secret", steal, 1);
+    line("#r-open-secret-read", (const uint32_t *)&T(T_READ), 1);
+    SENS(IRAM_W1) = iram;
+    SENS(DRAM_PMS) = dram;
+    __asm__ volatile ("memw");
+}
+
+/* 8.7 control: the same forged entry into a monitored address whose first
+ * instruction is not _loop. A loop-back there reaches w0_hijack (kind 12);
+ * without one the run ends at the entry's own gate (kind 13). */
+static void noloop_control(void)
+{
+    T(T_GATE) = (uint32_t)w0_noloop;
+    note("#a-jack-control", run(w1_jack));
+    T(T_GATE) = (uint32_t)w0_gate_user;
+}
+
+/* 8.9: flash through the cache. Three pages are mapped at spare MMU
+ * entries 300-302: the system slot (0x20000), the first page of the apps
+ * partition (0x530000, another app) and the next page (0x540000, the
+ * app's own). Nothing is written to flash. */
+static void flash_pages(void)
+{
+    void (*attach)(uint32_t, int) = (void (*)(uint32_t, int))0x40000aec;
+    uint32_t (*off_i)(void) = (uint32_t (*)(void))0x4000186c;
+    uint32_t (*off_d)(void) = (uint32_t (*)(void))0x40001884;
+    void (*on_i)(uint32_t) = (void (*)(uint32_t))0x40001878;
+    void (*on_d)(uint32_t) = (void (*)(uint32_t))0x40001890;
+    static const uint32_t phys[3] = {0x20000, 0x530000, 0x540000};
+    const uint32_t sys = 0x3d2c0000, app = 0x3d2d0000, own = 0x3d2e0000;
+    send("#f-start\n");
+    attach(0, 0);
+    uint32_t old[3], bus_i = REG(0x600c4004), bus_d = REG(0x600c4064);
+    uint32_t ace[12];
+    for (int i = 0; i < 12; ++i)
+        ace[i] = ACE(0x28 + 4 * i);
+    off_i();
+    off_d();
+    for (int i = 0; i < 3; ++i)
+        old[i] = MMU(300 + i);
+    /* What the ROM's normal boot does and download mode skips. */
+    ((void (*)(void))0x40001974)();                 /* Cache_Owner_Init */
+    ((void (*)(void))0x40001998)();                 /* Cache_MMU_Init: all invalid */
+    ((void (*)(void))0x40001650)();                 /* Cache_Set_Default_Mode */
+    int (*dbus_map)(uint32_t, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t) =
+        (int (*)(uint32_t, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t))0x400019b0;
+    uint32_t mapped = 0;
+    for (int i = 0; i < 3; ++i)
+        mapped |= (uint32_t)dbus_map(0, 0x3d2c0000 + 0x10000 * i, phys[i], 64, 1, 0) << (8 * i);
+    REG(0x600c4004) &= ~3u;  /* data bus: IDF clears the "core 1" bit for core 0 */
+    REG(0x600c4064) &= ~1u;
+    on_i(0);
+    on_d(0);
+    /* The ROM's download mode leaves the data cache unconfigured: set it up
+     * as IDF's startup does (32 KB, 8 ways, 32-byte lines; it takes SRAM
+     * from 0x3fcf8000, which nothing here uses). */
+    uint32_t (*suspend_d)(void) = (uint32_t (*)(void))0x400018b4;
+    void (*resume_d)(uint32_t) = (void (*)(uint32_t))0x400018c0;
+    void (*dcache_mode)(uint32_t, uint8_t, uint8_t) =
+        (void (*)(uint32_t, uint8_t, uint8_t))0x40001a28;
+    void (*invalidate_d)(void) = (void (*)(void))0x400016e0;
+    uint32_t to_flash[2] = {REG(0x600c40bc), REG(0x600c40c0)};
+    line("#f-dbus-range", to_flash, 2);
+    REG(0x600c40bc) = 0x3c000000;  /* data-bus addresses that go to flash */
+    REG(0x600c40c0) = 0x3dffffff;
+    suspend_d();
+    dcache_mode(0x8000, 8, 32);
+    resume_d(0);
+    invalidate_d();
+    __asm__ volatile ("memw; isync" ::: "memory");
+    uint32_t (*spi_read)(uint32_t, uint32_t *, uint32_t) =
+        (uint32_t (*)(uint32_t, uint32_t *, uint32_t))0x40000a20;
+    uint32_t spi[3] = {0}, status[3];
+    for (int i = 0; i < 3; ++i)
+        status[i] = spi_read(phys[i], &spi[i], 4);
+    uint32_t diag[] = {MMU(300), MMU(301), MMU(302), REG(0x600c4000), REG(0x600c4004),
+                       REG(0x600c4060), REG(0x600c4064), spi[0], spi[1], spi[2],
+                       status[0] | status[1] << 8 | status[2] << 16, mapped};
+    line("#f-diag", diag, 12);
+    uint32_t w0[] = {REG(sys), REG(app), REG(own)};
+    line("#f-w0", w0, 3);
+    /* Control: flash permissions as they are (World1 allowed). */
+    const op_t open[] = {{OP_LOAD, own, 0}, {OP_LOAD, app, 0}, {OP_LOAD, sys, 0}};
+    script("#f-open", open, 3);
+    /* World1 may read and run only the app's own page. */
+    ACE(0x38) = 0;          ACE(0x48) = 0x54;  ACE(0x28) = 0xc7;
+    ACE(0x3c) = 0x540000;   ACE(0x4c) = 1;     ACE(0x2c) = 0xc7 | 3u << 3;
+    ACE(0x40) = 0x550000;   ACE(0x50) = 0x2b;  ACE(0x30) = 0xc7;
+    __asm__ volatile ("memw");
+    const op_t a[] = {{OP_LOAD, own, 0}};
+    script("#f-own", a, 1);
+    const op_t b[] = {{OP_LOAD, sys, 0}};
+    script("#f-sys-cached", b, 1);
+    const op_t c[] = {{OP_LOAD, app, 0}};
+    script("#f-app-cached", c, 1);
+    const op_t d[] = {{OP_LOAD, app + 0x8000, 0}};
+    script("#f-app-cold", d, 1);
+    const op_t e[] = {{OP_LOAD, sys + 0x8000, 0}};
+    script("#f-sys-cold", e, 1);
+    uint32_t w0b[] = {REG(sys), REG(app), REG(own), REG(app + 0x8000), REG(sys + 0x8000)};
+    line("#f-w0-after", w0b, 5);
+    for (int i = 0; i < 12; ++i)
+        ACE(0x28 + 4 * i) = ace[i];
+    off_i();
+    off_d();
+    for (int i = 0; i < 3; ++i)
+        MMU(300 + i) = old[i];
+    REG(0x600c40bc) = to_flash[0];
+    REG(0x600c40c0) = to_flash[1];
+    REG(0x600c4004) = bus_i;
+    REG(0x600c4064) = bus_d;
+    on_i(0);
+    on_d(0);
+    __asm__ volatile ("memw; isync" ::: "memory");
+}
+
 static void world1(int emulated)
 {
     uint32_t vecbase;
@@ -409,7 +626,8 @@ static void world1(int emulated)
         for (int i = 0; i < 9; ++i)
             WCL(4 * i) = (uint32_t)gates[i];
 #endif
-        WCL(0x7c) = 0x3fe;
+        WCL(4 * 9) = (uint32_t)w0_noloop;  /* entry 10: the 8.7 control */
+        WCL(0x7c) = 0x7fe;
     }
     uint32_t t;
     __asm__ volatile ("rsr.ccount %0" : "=a"(t));
@@ -442,6 +660,15 @@ static void world1(int emulated)
     line("#w1-entries", g, 10);
 #ifndef NO_ATTACKS
     attacks(emulated);
+    if (!emulated) {
+        noloop_control();
+        SENS(REGION_W1) = 0x3fffff;
+        blocks("#b-pass peripheral fields only\n");
+        SENS(REGION_W1) = 0;
+        blocks("#b-pass peri regions closed too\n");
+        rom_calls();
+        flash_pages();
+    }
 #endif
 
     timer_off();

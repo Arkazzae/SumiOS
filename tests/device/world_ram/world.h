@@ -47,6 +47,9 @@
 #define T_DBREAKC       164
 #define T_ICOUNTLEVEL   168
 #define T_START         172
+#define T_SCRIPT        192 /* {op, address, value} x 12, op 0 ends */
+#define T_SCRIPT_MAX    12
+#define KIND_NOLOOP     13
 #define T_TIMER         48  /* the box's timer flag, set by the gate */
 
 /* Kinds below 10 are the gates; World0's own vectors use 20 + n. */

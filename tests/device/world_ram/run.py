@@ -17,7 +17,8 @@ from run import download, temporary
 
 LINES = (b"@world-ram", b"#pms-before", b"#pms-echo", b"#self-deny", b"#w1-reads",
          b"#w1-monitors", b"#w1-gate", b"#w1-timer", b"#w1-entries", b"#a-forge", b"#a-jack",
-         b"#a-mid", b"#a-irq", b"#a-break", b"#a-break-control", b"#a-count", b"@world-done")
+         b"#a-mid", b"#a-irq", b"#a-break", b"#a-break-control", b"#a-count", b"#a-jack-control",
+         b"#b-eri", b"#r-call", b"#r-open-secret", b"#f-sys-cold", b"@world-done")
 
 
 def once(esp, image, seconds):
