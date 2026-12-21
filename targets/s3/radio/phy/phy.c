@@ -4,6 +4,7 @@
 #include "phy.h"
 #include "analog.h"
 #include "measured.h"
+#include "rxcal.h"
 #include <stddef.h>
 
 enum {
@@ -18,11 +19,6 @@ enum {
     CORE_RESETS = 0x00003E0Cu,      /* MAC and BT resets released after */
     BB_WIFI_ON = 1u << 1 | 1u << 28,
     BBPLL_DONE = 1u << 24,
-    FE = 0x60006000u,
-    FE_IQ = FE + 0x07C,
-    FE_RX_COMP = FE + 0x014,
-    FE_GAIN_ADDR = FE + 0x0C8,
-    FE_GAIN_DATA = FE + 0x0CC,
     NRX_SPUR = 0x6001CC48u,
     BB_TUNED = 0x6001D004u,         /* bit 31 set after the first tune */
     HOP_RESETN = 0x6000E130u,
@@ -42,6 +38,7 @@ enum {
     PLL_POLL_US = 20,
     PLL_POLLS = 100,
     CAP_STEPS = 64,
+    QUIET_MHZ = 2484,               /* above channels 1..13, for the DC loop */
 };
 
 static const uint32_t HOP_BUSY = 1u << 31; /* in HOP_WORD */
@@ -162,37 +159,6 @@ static void step_digital_static(const phy_t *phy)
     apply_fields(phy, PHY_DIGITAL_INIT, PHY_DIGITAL_INIT_COUNT, false);
 }
 
-static void gain_write(const phy_t *phy, const phy_gain_t *g, unsigned n)
-{
-    /* Gain memory port: word 1 then word 0 per index. */
-    for (unsigned i = 0; i < n; i++) {
-        uint32_t index = (uint32_t)g[i].index << 8;
-        wr(phy, FE_GAIN_DATA, g[i].high);
-        wr(phy, FE_GAIN_ADDR, index + 0x100F0u);
-        wr(phy, FE_GAIN_DATA, g[i].low);
-        wr(phy, FE_GAIN_ADDR, index + 0x1000Fu);
-    }
-    field(phy, FE_GAIN_ADDR, 1u << 16, 0);
-}
-
-/* Step 5. RX gain table with the RX DC codes per gain step, RX IQ and
- * the RF-top trims. Only from captured values for now. */
-static phy_status_t step_rx_calibration(const phy_t *phy)
-{
-    const phy_rx_cal_t *c = phy->config.rx_cal;
-    if (!c)
-        return PHY_NOT_CALIBRATED;
-    gain_write(phy, c->gain, c->gain_count);
-    wr(phy, FE_IQ, c->iq);
-    for (unsigned i = 0; i < 8; i++)
-        wr(phy, FE_RX_COMP + 4 * i, c->rx_comp[i]);
-    static const uint8_t TOP[8] = {0x14, 0x15, 0x16, 0x17, 0x1c, 0x1d, 0x1e, 0x1f};
-    analog_t a = bus(phy);
-    for (unsigned i = 0; i < 8; i++)
-        analog_write(&a, BLOCK_TOP, TOP[i], c->top_trim[i]);
-    return a.timed_out ? PHY_TIMEOUT : PHY_OK;
-}
-
 /* RF PLL: divider into the sigma-delta modulator, then the PLL's own
  * band search. Returns the cap code it chose, or -1. */
 static int pll_band_search(analog_t *a, const phy_t *phy, unsigned mhz)
@@ -268,8 +234,26 @@ static phy_status_t step_pll(phy_t *phy, unsigned channel, unsigned mhz)
     return a.timed_out ? PHY_TIMEOUT : PHY_OK;
 }
 
-/* Step 7. Per-channel digital words: frequency-hop memory, the spur
- * filter and the per-channel part of the receive calibration. */
+/* Step 5. Receive calibration: filter trims, then the DC codes on a quiet
+ * frequency, then the gain memory. No transmit path, no tone. */
+static phy_status_t step_rx_calibration(phy_t *phy)
+{
+    const phy_rx_cal_t *c = phy->config.rx_cal;
+    if (!c || !c->gain_count || c->gain_count > PHY_GAIN_ENTRIES)
+        return PHY_NOT_CALIBRATED;
+    analog_t a = bus(phy);
+    phy_status_t s = rxcal_filters(phy, &a);
+    if (s == PHY_OK)
+        s = step_pll(phy, 0, QUIET_MHZ);
+    if (s == PHY_OK)
+        s = rxcal_dc(phy, &a);
+    if (s == PHY_OK)
+        rxcal_gain_memory(phy, &a);
+    return s;
+}
+
+/* Step 7. Per-channel digital words: frequency-hop memory and the spur
+ * filter. */
 static phy_status_t step_channel_words(const phy_t *phy, unsigned channel, unsigned mhz)
 {
     uint32_t d = mhz - 2400;
@@ -277,9 +261,6 @@ static phy_status_t step_channel_words(const phy_t *phy, unsigned channel, unsig
     field(phy, HOP_OFFSET, 0x1ff40000u, (mhz - 2144) << 20);
     field(phy, HOP_WORD, 0xff000000u, d << 24);
     field(phy, BB_TUNED, 1u << 31, 1u << 31);
-    const phy_rx_cal_t *c = phy->config.rx_cal;
-    if (c && c->channel_gain[channel])
-        gain_write(phy, c->channel_gain[channel], c->channel_gain_count[channel]);
     for (unsigned i = 0; i < PHY_CHANNEL_WORD_COUNT; i++) {
         const phy_channel_word_t *w = &PHY_CHANNEL_WORDS[i];
         if (w->channel != channel)
@@ -376,7 +357,7 @@ phy_status_t phy_start(phy_t *phy, const phy_config_t *config, unsigned channel)
         return s;
     step_digital_static(phy);
     phy_status_t cal = step_rx_calibration(phy);
-    if (cal == PHY_TIMEOUT)
+    if (cal != PHY_OK && cal != PHY_NOT_CALIBRATED)
         return cal;
     phy_temperature(phy);
     s = phy_tune(phy, channel);
@@ -409,6 +390,8 @@ const char *phy_status_name(phy_status_t status)
     case PHY_UNMEASURED: return "unmeasured channel";
     case PHY_NOT_CALIBRATED: return "not calibrated";
     case PHY_NO_HOP: return "hop failed";
+    case PHY_CAL_FAILED: return "calibration failed";
+    case PHY_TX_NOT_OFF: return "TX lines not off";
     }
     return "?";
 }

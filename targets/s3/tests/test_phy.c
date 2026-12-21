@@ -1,12 +1,17 @@
 /* The receive PHY bring-up against a register model: MMIO words in a
  * sparse map, the two analog bus masters with their blocks, a BBPLL done
  * flag, an RF PLL band search with a lock window, the temperature
- * sensor and the baseband reset in FE 0x114 bit 23. The model counts every poll and refuses writes that would
- * start a transmission path. */
+ * sensor and the baseband reset in FE 0x114 bit 23. For the receive
+ * calibration it also has the pbus lines, a receiver whose offset
+ * depends on the DC DACs, the IQ estimator and the RC counter. The model
+ * counts every poll and every write that could open a transmit path:
+ * pbus blocks 4 and 5, the TX clock, the RF loopback, and in manual pbus
+ * mode anything outside the few words the calibration needs. */
 #include "test.h"
 #include "../radio/phy/phy.h"
 #include "../radio/phy/analog.h"
 #include "../radio/phy/measured.h"
+#include "../radio/phy/rxcal.h"
 #include <string.h>
 
 enum { WORDS = 4096 };
@@ -24,7 +29,32 @@ static struct {
     unsigned hop_resets;      /* low-high pulses of I2C_ANA+0x130 bit 17 */
     unsigned hop_starts, hop_busy; /* bit 8 pulses; busy reads left */
     bool hop_dead, hop_stuck;  /* module never moves; busy never clears */
+
+    uint16_t line[6][3];       /* pbus values by block and register */
+    unsigned lines_set, estimates;
+    bool manual, line_never, est_never, est_flat;
+    int polarity;              /* sign of the estimator against the DACs */
+    unsigned loud_from, loud_count; /* estimates with a signal on the air */
+    uint8_t rc_code;
+    unsigned rc_starts;
+    uint32_t gain[256][2];
+    uint32_t tx_line;          /* what block 4 reads back, whatever resets do */
+    uint32_t noise;            /* random state; 0 means exact means */
 } m;
+
+/* The offsets the model receiver needs: DAC 1 per front-end gain, DAC 2
+ * per set of baseband stages. Every line below is made up. */
+static int null1(unsigned fe, unsigned axis)
+{
+    return axis ? 0x11c + (int)(fe >> 5) : 0x0f0 - (int)(fe >> 4);
+}
+
+static int null2(unsigned stages, unsigned axis)
+{
+    static const int I[4] = {0x113, 0x113, 0x10a, 0x105}, Q[4] = {0x0f8, 0x0f8, 0x0fd, 0x102};
+    unsigned n = stages == 0 ? 0 : stages == 1 ? 1 : stages == 3 ? 2 : 3;
+    return axis ? Q[n] : I[n];
+}
 
 static uint32_t *slot(uint32_t a)
 {
@@ -62,6 +92,58 @@ static uint8_t analog_get(uint8_t block, uint8_t reg)
     return m.analog[block][reg & 63];
 }
 
+/* One estimator run over 4096 samples: sums with six fraction bits, and
+ * the power sum. */
+static void estimator_run(void)
+{
+    unsigned fe = m.line[0][1] & 0x7f, stages = 0, gain = 1;
+    for (unsigned i = 0; i < 5; i++)
+        if (m.line[1][2] >> (5 - i) & 1) {
+            stages |= 1u << i;
+            gain *= 2;
+        }
+    bool loud = m.estimates >= m.loud_from && m.estimates < m.loud_from + m.loud_count;
+    int32_t dc[2];
+    int64_t power = loud ? 90000 : 200;
+    for (unsigned k = 0; k < 2; k++) {
+        int first = m.line[2 + k][1] - null1(fe, k), second = m.line[2 + k][2] - null2(stages, k);
+        dc[k] = m.est_flat ? 7 : m.polarity * (first * (int)gain + second);
+        if (loud)
+            dc[k] += 150;
+        power += (int64_t)dc[k] * dc[k];
+    }
+    m.estimates++;
+    for (unsigned k = 0; k < 2; k++) {
+        int32_t error = 0; /* up to one unit either way */
+        if (m.noise) {
+            m.noise = m.noise * 1103515245u + 12345u;
+            error = (int32_t)(m.noise >> 8 & 0x7ffff) - (1 << 18);
+        }
+        *slot(k ? 0x60006160u : 0x6000615Cu) = (uint32_t)(dc[k] * (1 << 18) + error);
+    }
+    *slot(0x60006164u) = (uint32_t)(power << 9);
+    if (!m.est_never)
+        *slot(0x60006174u) |= 1u << 16;
+}
+
+static void pbus_command(uint32_t v)
+{
+    unsigned block = v >> 2 & 7, reg = v >> 15 & 3, value = v >> 6 & 0x1ff;
+    m.lines_set++;
+    if (!m.manual || block > 3 || (reg != 1 && reg != 2)) {
+        m.forbidden++;
+        return;
+    }
+    m.line[block][reg] = (uint16_t)value;
+}
+
+/* Words the calibration may write while it holds the pbus. */
+static bool manual_allowed(uint32_t a)
+{
+    return a == 0x60006104u || a == 0x6000610Cu || a == 0x60006110u || a == 0x60006144u ||
+           a == 0x6001C02Cu;
+}
+
 static uint32_t reg_read(void *context, uint32_t a)
 {
     (void)context;
@@ -80,6 +162,10 @@ static uint32_t reg_read(void *context, uint32_t a)
         }
         return *p;
     }
+    if (a == 0x60006120u)
+        return *p | m.tx_line;
+    if (a == 0x60006110u && m.line_never)
+        return *p | 1u << 31;
     if (a == ANALOG_CONF0)
         return m.bbpll_never ? *p & ~(1u << 24) : *p | 1u << 24;
     if (a == 0x60008850u) {
@@ -93,8 +179,9 @@ static uint32_t reg_read(void *context, uint32_t a)
 static void reg_write(void *context, uint32_t a, uint32_t v)
 {
     (void)context;
-    /* The pbus command port forces RF power lines (TX among them); a
-     * receive bring-up never writes it. */
+    uint32_t old = *slot(a);
+    if (m.manual && !manual_allowed(a))
+        m.forbidden++;
     if (a == 0x6000E0C4u && v & 1u << 8 && !(*slot(a) & 1u << 8)) {
         m.hop_starts++;
         m.hop_busy = 2;
@@ -111,14 +198,35 @@ static void reg_write(void *context, uint32_t a, uint32_t v)
     }
     if ((a == ANALOG_HOST0 || a == ANALOG_HOST1) && !m.hop_resets)
         m.bus_before_hop_reset = true;
-    if (a == 0x60006104u)
+    if (a == 0x60006104u) {
+        m.manual = v & 1;
+        if (v & 2 && !(old & 2))
+            pbus_command(v);
+    }
+    if (a == 0x60006110u && v & 3u << 16)
         m.forbidden++;
+    if (a == 0x60006144u && v & 2 && !(old & 2)) {
+        CHECK_EQ(v & 0x3ffcu, 0x3ffcu); /* 4096 samples */
+        if (!(peek(0x60006110u) >> 14 & 3) || !(v & 1) || !(peek(0x6002600Cu) & 2))
+            m.forbidden++; /* not clocked, or not enabled */
+        estimator_run();
+    }
+    if (a == 0x60006144u && !(v & 1))
+        *slot(0x60006174u) &= ~(1u << 16);
     if (a == ANALOG_HOST0 || a == ANALOG_HOST1) {
         uint8_t block = (uint8_t)v, reg = (uint8_t)(v >> 8);
         if (!(v & ANALOG_COMMAND))
             m.forbidden++;
         CHECK_EQ(analog_host(block), a == ANALOG_HOST1);
         if (v & ANALOG_WRITE) {
+            uint8_t data = (uint8_t)(v >> 16);
+            if (block == 0x67 && reg == 0 && data & 0x40)
+                m.forbidden++; /* RF loopback */
+            if (block == 0x6A && reg == 4 && data & 8 && !(m.analog[0x6A][4] & 8) && data & 1 &&
+                m.analog[0x61][8] & 4) {
+                m.rc_starts++;
+                m.analog[0x6A][5] = m.rc_code;
+            }
             m.analog[block][reg & 63] = (uint8_t)(v >> 16);
             *slot(a) = v;
         } else {
@@ -128,6 +236,8 @@ static void reg_write(void *context, uint32_t a, uint32_t v)
     }
     if (a == 0x600060C8u && (v & 0x100ffu) == 0x1000fu)
         m.gain_writes++;
+    if (a == 0x600060C8u && v & 1u << 16)
+        m.gain[v >> 8 & 0xff][v & 0xf0 ? 1 : 0] = peek(0x600060CCu);
     if (a == 0x60006114u && (v & 1u << 23)) {
         /* Self-clearing reset: on the device the AGC and baseband words
          * and FE 0x118-0x120 read back at reset values afterwards. */
@@ -154,6 +264,10 @@ static void reset_model(void)
     m.window_low = 0xc8;
     m.window_high = 0xd4;
     m.search_cap = 0xd0;
+    m.polarity = 1;
+    m.rc_code = 40;
+    m.line[0][1] = m.line[1][1] = 0;
+    *slot(0x6000610Cu) = 1u << 27; /* work mode after reset */
 }
 
 static void test_divider(void)
@@ -280,28 +394,181 @@ static void test_start(void)
     CHECK(!phy.started);
 }
 
+/* A made-up ladder: five front-end gains, four sets of stages. */
+static const uint16_t LADDER[] = {
+    0x0300, 0x0302, 0x0309, 0x1900, 0x190b, 0x191a, 0x3100, 0x313d,
+    0x5508, 0x551c, 0x5538, 0x7f08, 0x7f19, 0x7f38, 0x7f3d,
+};
+enum { STEPS = sizeof LADDER / sizeof LADDER[0] };
+/* Made-up trim rule: ratios 1/4, 3/8 and 1/2. */
+static const phy_rx_cal_t CAL = {
+    LADDER, STEPS, 24, 4, {1024, 1024, 1536, 1536, 2048, 1024, 1024, 4095},
+};
+
+/* Everything the calibration borrowed is back in its working state. */
+static void check_restored(void)
+{
+    CHECK_EQ(m.forbidden, 0);
+    CHECK(!m.manual);
+    CHECK_EQ(peek(0x60006104u) & 3, 0);
+    CHECK_EQ(peek(0x6000610Cu) >> 27 & 1, 1);
+    CHECK_EQ(peek(0x60006110u) & 0x3c000u, 0);
+    CHECK_EQ(m.analog[0x61][8] & 4, 0);
+    CHECK_EQ(m.analog[0x6A][4] & 1, 0);
+    for (unsigned i = 0; i < PHY_DIGITAL_INIT_COUNT; i++) {
+        const phy_field_t *f = &PHY_DIGITAL_INIT[i];
+        if (f->address == 0x6000E0C4u || f->address == 0x60006114u ||
+            f->address == 0x600060C8u)
+            continue;
+        CHECK_EQ(peek(f->address) & f->mask, f->value & f->mask);
+    }
+}
+
+/* Offset left at the output of every ladder step, in estimator units,
+ * read back from the gain memory. */
+static void check_offsets(const phy_t *phy, int slack)
+{
+    CHECK_EQ(phy->fe_count, 5);
+    CHECK_EQ(phy->bb_count, 4);
+    for (unsigned i = 0; i < STEPS; i++) {
+        uint32_t low = m.gain[i][0], high = m.gain[i][1];
+        unsigned fe = LADDER[i] >> 8, stages = LADDER[i] >> 3 & 0x1f, gain = 1;
+        for (unsigned v = stages; v; v >>= 1)
+            gain <<= v & 1;
+        int one[2] = {(int)(low >> 8 & 0x1ff), (int)(high >> 22 & 0x1ff)};
+        int two[2] = {(int)((low & 0xff) << 1 | high >> 31), (int)(high >> 13 & 0x1ff)};
+        CHECK_EQ(low >> 17, LADDER[i]);
+        CHECK_EQ(high & 0x1fff, 0);
+        for (unsigned k = 0; k < 2; k++) {
+            int left = (one[k] - null1(fe, k)) * (int)gain + two[k] - null2(stages, k);
+            CHECK(left <= slack && left >= -slack);
+        }
+    }
+}
+
 static void test_calibration(void)
 {
+    phy_t phy;
+    phy_config_t config = {&IO, NULL, &CAL};
+    for (int polarity = -1; polarity <= 1; polarity += 2) {
+        reset_model();
+        m.polarity = polarity;
+        CHECK_EQ(phy_start(&phy, &config, 6), PHY_OK);
+        check_restored();
+        check_offsets(&phy, 0);
+        CHECK_EQ(phy.cap[0], 0xce);
+        CHECK_EQ(phy.channel, 6);
+        CHECK_EQ(m.gain_writes, STEPS);
+        CHECK(m.estimates < 300);
+        CHECK_EQ(peek(0x600060C8u) & (1u << 16), 0);
+        CHECK_EQ(peek(0x6000607Cu) & 0x3fff1800u, 0x38001800u);
+    }
+    /* Entry layout, spelled out for one step: front end 0x55, stages 7,
+     * fine step 0, DC1 0x0eb/0x11e, DC2 0x105/0x102. */
+    CHECK_EQ(LADDER[10], 0x5538);
+    CHECK_EQ(m.gain[10][0], 0xaa70eb82u);
+    CHECK_EQ(m.gain[10][1], 0xc7a04000u);
+    CHECK_EQ(m.gain[STEPS][0], 0);
+
+    /* Filter trims from RC code 40: (40 + 24) * ratio - 4, clamped. */
+    CHECK_EQ(phy.rc_code, 40);
+    CHECK_EQ(m.rc_starts, 1);
+    CHECK_EQ(m.analog[0x67][0x14], 12);
+    CHECK_EQ(m.analog[0x67][0x16], 20);
+    CHECK_EQ(m.analog[0x67][0x1c], 28);
+    CHECK_EQ(m.analog[0x67][0x1f], 59);
+
+    /* No calibration work on a retune. */
+    unsigned estimates = m.estimates, lines = m.lines_set;
+    CHECK_EQ(phy_tune(&phy, 1), PHY_OK);
+    CHECK_EQ(m.gain_writes, STEPS);
+    CHECK_EQ(m.estimates, estimates);
+    CHECK_EQ(m.lines_set, lines);
+
+    /* Bursts on the air: retried, the result stays exact. */
     reset_model();
-    static const phy_gain_t gain[] = {{0x00, 0x11, 0x22}, {0x53, 0x33, 0x44}};
-    static const phy_gain_t six[] = {{0x45, 0x55, 0x66}};
-    phy_rx_cal_t cal = {gain, 2, {0}, {0}, 0xf81f1ec2u, {1, 2, 3, 4, 5, 6, 7, 8},
-                        {0xede1d5c9u, 2, 3, 4, 0xf5f5f8f8u, 6, 7, 0xfafafaf8u}};
-    cal.channel_gain[6] = six;
-    cal.channel_gain_count[6] = 1;
+    m.loud_from = 5;
+    m.loud_count = 6;
+    CHECK_EQ(phy_start(&phy, &config, 6), PHY_OK);
+    check_offsets(&phy, 0);
+    check_restored();
+
+    /* Means that are off by up to one unit: the offset stays
+     * within two. */
+    for (uint32_t seed = 1; seed <= 200; seed++) {
+        reset_model();
+        m.noise = seed;
+        CHECK_EQ(phy_start(&phy, &config, 6), PHY_OK);
+        check_offsets(&phy, 2);
+        check_restored();
+    }
+}
+
+/* Each failure must end with the pbus back in work mode, no gain entry
+ * written and the baseband still off. */
+static void check_refused(phy_status_t want)
+{
+    phy_t phy;
+    phy_config_t config = {&IO, NULL, &CAL};
+    CHECK_EQ(phy_start(&phy, &config, 6), want);
+    check_restored();
+    CHECK_EQ(m.gain_writes, 0);
+    CHECK_EQ(peek(0x6002600Cu), 0);
+    CHECK(!phy.started);
+}
+
+static void test_calibration_fails(void)
+{
+    reset_model();
+    m.loud_count = 100000; /* a signal that never ends */
+    check_refused(PHY_CAL_FAILED);
+    CHECK_EQ(m.estimates, 12);
+
+    reset_model();
+    m.est_flat = true; /* DACs without effect */
+    check_refused(PHY_CAL_FAILED);
+
+    reset_model();
+    m.est_never = true;
+    check_refused(PHY_TIMEOUT);
+    CHECK_EQ(m.estimates, 1);
+
+    reset_model();
+    m.line_never = true;
+    check_refused(PHY_TIMEOUT);
+
+    /* A TX line that is not zero: no command at all. */
+    static const uint32_t TX[][2] = {{0x1f, 0}, {0, 1}, {0, 1u << 9}};
+    for (unsigned i = 0; i < 3; i++) {
+        reset_model();
+        m.tx_line = TX[i][0];
+        *slot(0x60006124u) = TX[i][1];
+        check_refused(PHY_TX_NOT_OFF);
+        CHECK_EQ(m.lines_set, 0);
+        CHECK_EQ(m.estimates, 0);
+    }
+
+    /* RC counter at either end of its scale. */
+    reset_model();
+    m.rc_code = 0;
+    check_refused(PHY_CAL_FAILED);
+    reset_model();
+    m.rc_code = 63;
+    check_refused(PHY_CAL_FAILED);
+    CHECK_EQ(m.lines_set, 0);
+
+    /* A ladder with more front-end gains than there is room for. */
+    static uint16_t wide[PHY_FE_GAINS + 1];
+    for (unsigned i = 0; i <= PHY_FE_GAINS; i++)
+        wide[i] = (uint16_t)(i << 8);
+    phy_rx_cal_t cal = CAL;
+    cal.gain = wide;
+    cal.gain_count = PHY_FE_GAINS + 1;
     phy_t phy;
     phy_config_t config = {&IO, NULL, &cal};
-    CHECK_EQ(phy_start(&phy, &config, 6), PHY_OK);
-    CHECK_EQ(m.gain_writes, 3);
-    CHECK_EQ(peek(0x6000607Cu), 0xf81f1ec2u);
-    CHECK_EQ(peek(0x60006014u), 0xede1d5c9u);
-    CHECK_EQ(peek(0x60006024u), 0xf5f5f8f8u);
-    CHECK_EQ(peek(0x60006030u), 0xfafafaf8u);
-    CHECK_EQ(peek(0x600060C8u) & (1u << 16), 0);
-    CHECK_EQ(m.analog[0x67][0x14], 1);
-    CHECK_EQ(m.analog[0x67][0x1f], 8);
-    CHECK_EQ(phy_tune(&phy, 1), PHY_OK);
-    CHECK_EQ(m.gain_writes, 3);
+    reset_model();
+    CHECK_EQ(phy_start(&phy, &config, 6), PHY_CAL_FAILED);
+    CHECK_EQ(m.lines_set, 0);
 }
 
 static void test_never_ready(void)
@@ -349,6 +616,7 @@ int main(void)
     test_analog_bus();
     test_start();
     test_calibration();
+    test_calibration_fails();
     test_never_ready();
     CHECK(strcmp(phy_status_name(PHY_NO_LOCK), "no lock") == 0);
     TEST_END();

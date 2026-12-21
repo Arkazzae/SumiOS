@@ -569,10 +569,11 @@ firmware.
 | `analog.c` | regi2c driver: block gates, host choice, bounded busy poll |
 | `measured.c` | measured fixed values, one table per step |
 | `phy.c` | the steps, each its own function |
+| `rxcal.c` | receive calibration: filter RC code, RX DC loop, gain memory |
 
-Size on the S3 (`-Os`): `phy.o` 2931 bytes of code, `analog.o` 584,
-`measured.o` 1506 bytes of tables. No BSS: all state is in the caller's
-`phy_t`.
+Size on the S3 (`-Os`): `phy.o` 2744 bytes of code, `rxcal.o` 3018,
+`analog.o` 584, `measured.o` 1506 bytes of tables. No BSS: all state is
+in the caller's `phy_t`.
 
 ### Order of steps
 
@@ -588,9 +589,8 @@ Size on the S3 (`-Os`): `phy.o` 2931 bytes of code, `analog.o` 584,
    window.
 5. Static digital state: FE, AGC, 11b and NRX receivers, BT words the
    receive path shares, hop memory.
-6. Receive calibration from `phy_rx_cal_t`: gain memory, IQ word,
-   RF-top trims, FE `0x014`–`0x030`. Without it `phy_start` returns
-   `PHY_NOT_CALIBRATED`.
+6. Receive calibration, see below. Without its inputs
+   (`phy_rx_cal_t`) `phy_start` returns `PHY_NOT_CALIBRATED`.
 7. Temperature reading.
 8. Tune: RF PLL again, the per-channel words, then start the hop
    module and check the channel it reached.
@@ -600,10 +600,15 @@ Every poll has a bound. A timeout returns `PHY_TIMEOUT`.
 
 Which steps may emit RF: none.
 
-- No step writes the pbus command port (FE `0x60006104`), which forces
-  RF power lines including the TX ones. The host test fails on any
-  write to it.
-- No step enables loopback or a test tone.
+- The receive calibration uses the pbus command port (FE `0x60006104`),
+  which can force RF power lines including the TX ones. It only
+  commands blocks 0 to 3, the receive lines. It never writes blocks 4
+  and 5, the TX gains: it reads them back and refuses to run unless they
+  are zero. The host test fails on any command to a TX block, on the TX
+  clock and, while the pbus is in manual mode, on any write outside the
+  five words the loop needs.
+- No step enables loopback or a test tone. The host test fails on the
+  loopback bit (`blk 0x67` reg 0 bit 6).
 - The regi2c writes are static values for bias, BBPLL, RF PLL, RF top,
   RX front end and `blk 0x6B`, plus the RF PLL search. The PA cap
   registers (`blk 0x6B` regs 1 and 2), which libphy finds with a TX
@@ -612,6 +617,73 @@ Which steps may emit RF: none.
 libphy, by contrast, runs TX DC, TX IQ, PA cap, power detector and
 power control with `pbus_xpd_tx_on` in its init. Its RX IQ step also
 enables loopback.
+
+### Receive calibration
+
+None of this uses a transmit path, the PA or a tone.
+
+**Filter trims.** `rxcal_filters` starts the RC counter (`blk 0x61` reg 8
+bit 2, `blk 0x6A` reg 4 bits 0 and 3), waits 100 µs and reads a 6-bit
+code from `blk 0x6A` reg 5 [static: `get_rc_dout`]. All eight RF-top
+trims (`blk 0x67` 0x14–0x17, 0x1c–0x1f) follow from that one code
+[static: `rc_cal`]. Twelve logged runs gave two adjacent codes, and every
+trim moved by one with the code [measured].
+
+**RX DC.** Each gain memory entry holds a gain code and the codes of two
+DC DACs for I and for Q. DAC 1 sits before the baseband gain stages, DAC 2
+behind them. Over ten logged runs the gain codes never changed, DAC 1
+moved by up to 4 codes and DAC 2 by up to 7 [measured]. DAC 1 depends only
+on the front-end gain, DAC 2 only on the set of baseband stages: the 830
+entries of those runs show no exception [measured].
+
+`rxcal_dc` finds the codes with the RF PLL on 2484 MHz, above the channels
+in use:
+
+1. DAC 1 at the lowest gain. Switching the first baseband stage changes
+   only what comes from before it, so the difference is DAC 1's part.
+2. DAC 2 for every set of stages, from the mean itself.
+3. DAC 1 for the other front-end gains, from the mean at two stages. An
+   error of step 1 is in every later code and cancels.
+
+Each search measures the estimator at two codes first. The size and sign
+of the DAC's effect are therefore results, not assumptions. A
+measurement averages four estimates with a variance of at most 1024. When
+a signal is on the air it repeats, up to twelve times. It fails with
+`PHY_CAL_FAILED` when a DAC has no effect, the air is never quiet enough or
+more than three codes of offset stay. The Wi-Fi baseband is enabled
+during the loop, as in the reference (`20261221-154324-snap`). The pbus,
+the receive clock, the AGC word and the baseband enable go back to their
+former state on every path.
+
+**Gain memory entry** [static], checked bit for bit against 830 logged
+entries apart from the IQ field, which we write as zero:
+
+| Word | Bits | Content |
+| --- | --- | --- |
+| low | 31:17 | gain code: front end 14:8, stages 7:3, fine step 2:0 |
+| low | 16:8 | DAC 1 I |
+| low | 7:0 | DAC 2 I, bits 8:1 |
+| high | 31 | DAC 2 I, bit 0 |
+| high | 30:22 | DAC 1 Q |
+| high | 21:13 | DAC 2 Q |
+| high | 12:2 | IQ correction |
+
+**pbus** [static: `rom_pbus_force_test`, `rom_pbus_rd_addr`,
+`rom_pbus_rd_shift`]. Command word FE `0x104`: bit 0 manual mode, bit 1
+start, bits 4:2 block, bits 14:6 value, bits 16:15 register. Busy is FE
+`0x110` bit 31. Block 0 is the front end, block 1 the baseband power and
+gain, blocks 2 and 3 the DC DACs for I and Q, blocks 4 and 5 the TX gains.
+The lines read back at FE `0x118`–`0x124`. All four words are zero after
+modem power-on [measured].
+
+**Not needed for receiving.** FE `0x014`–`0x030` are TX digital gains
+[static: `rom_bt_tx_dig_gain`, `ram_wifi_tx_dig_gain_reg`]. The PHY no
+longer writes them.
+
+Two assumptions wait for a device run [hypothesis]: the estimator works
+without the TX digital clock, which libphy also turns on here, and the
+gain memory entries above the Wi-Fi ladder (index `0x53` on) are not used
+for Wi-Fi.
 
 ### regi2c details [static]
 
@@ -819,10 +891,13 @@ channel 1: the Mac scan before the runs had the strong networks there
 - RC filter, digital LDO and bias trim searches. Their results are in
   the tables as measured values (`blk 0x6A` reg 4 and the
   `blk 0x64` values are unsettled).
-- RX DC, RX IQ, RX gain table, RF-top trims and FE `0x014`–`0x030`:
-  taken from `phy_rx_cal_t`, captured in the lab. The gain-memory
-  capture stays in the lab and never enters the repository. A product
-  build passes NULL until our own RX DC and gain-table code exists.
+- The gain ladder and the rule from RC code to filter trims are inputs
+  of `phy_rx_cal_t`. The repository holds neither. A product build
+  passes NULL until that is decided.
+- RX IQ correction: zero for now. Finding it needs a tone and the RF
+  loopback, or an estimate from received frames.
+- The receive calibration has run on the host model only, not on a
+  device.
 - Noise floor and CCA loop.
 - Temperature: read once at start. The conversion uses the header
   formula and has not been checked against a thermometer.

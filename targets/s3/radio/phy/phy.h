@@ -1,7 +1,7 @@
 /* ESP32-S3 PHY bring-up for receiving, written for SumiOS.
  *
  * It powers the Wi-Fi domain, writes the static PHY state, tunes the
- * RF PLL with its own band search and loads the receive calibration.
+ * RF PLL with its own band search and calibrates the receive path.
  * It never transmits: no step powers the TX chain, starts a test tone,
  * enables the RF loopback or touches the TX power path.
  *
@@ -16,6 +16,8 @@ enum {
     PHY_SPIN = 100000,    /* polls before a hardware handshake times out */
     PHY_CHANNELS = 13,
     PHY_GAIN_ENTRIES = 256, /* indices of the gain memory */
+    PHY_FE_GAINS = 12,      /* distinct front-end gains in a ladder */
+    PHY_BB_GAINS = 6,       /* distinct baseband stage sets in a ladder */
 };
 
 typedef enum {
@@ -26,6 +28,8 @@ typedef enum {
     PHY_UNMEASURED,   /* tuned, but a per-channel value is not yet measured */
     PHY_NOT_CALIBRATED, /* static state written, receive calibration missing */
     PHY_NO_HOP,       /* the hop module did not reach the channel */
+    PHY_CAL_FAILED,   /* a receive calibration loop found no answer */
+    PHY_TX_NOT_OFF,   /* a TX line was not zero: calibration refused */
 } phy_status_t;
 
 /* Register access. NULL in phy_config_t means direct 32-bit loads and
@@ -36,27 +40,25 @@ typedef struct {
     void (*delay_us)(void *context, unsigned us);
 } phy_io_t;
 
-/* One entry of the receive gain memory (FE gain port). */
+/* What the receive calibration needs to know and cannot measure. The
+ * repository holds no such data yet: a lab build passes its own, product
+ * builds pass NULL (notes, "Receive calibration"). */
 typedef struct {
-    uint8_t index;
-    uint32_t low, high;
-} phy_gain_t;
-
-/* Receive calibration results that this code does not compute yet: the
- * RX DC codes in the gain memory, the RX IQ correction, eight RF-top
- * trims and the 32 front-end bytes at FE 0x014-0x030, all of which move
- * between runs. A lab build passes values captured on
- * one board. Product builds pass NULL until the closed-loop steps for
- * them exist (notes, "Steps still open"). */
-typedef struct {
-    const phy_gain_t *gain;        /* applied once at start */
-    unsigned gain_count;
-    const phy_gain_t *channel_gain[PHY_CHANNELS + 1]; /* per channel, may be NULL */
-    unsigned channel_gain_count[PHY_CHANNELS + 1];
-    uint32_t iq;                   /* FE IQ correction word */
-    uint8_t top_trim[8];           /* RF top 0x14-0x17, 0x1c-0x1f */
-    uint32_t rx_comp[8];           /* FE 0x014-0x030 */
+    /* Gain code per gain memory index from 0: bits 14:8 front-end gain,
+     * bits 7:3 baseband stages, bits 2:0 fine step. */
+    const uint16_t *gain;
+    unsigned gain_count;           /* up to PHY_GAIN_ENTRIES */
+    /* RF-top trims 0x14-0x17, 0x1c-0x1f from the measured RC code:
+     * trim = ((code + rc_offset) * ratio >> 12) - trim_offset. */
+    uint8_t rc_offset, trim_offset;
+    uint16_t trim_ratio[8];
 } phy_rx_cal_t;
+
+/* DC codes (I, Q) for one front-end gain or one set of baseband stages. */
+typedef struct {
+    uint8_t key;
+    uint16_t code[2];
+} phy_dc_t;
 
 typedef struct {
     const phy_io_t *io;
@@ -67,10 +69,13 @@ typedef struct {
 typedef struct {
     phy_config_t config;
     unsigned channel;              /* 0 until the first tune */
-    uint8_t cap[PHY_CHANNELS + 1]; /* VCO cap code chosen per channel */
+    uint8_t cap[PHY_CHANNELS + 1]; /* VCO cap code per channel; 0 is calibration */
     uint8_t cap_low[PHY_CHANNELS + 1], cap_high[PHY_CHANNELS + 1];
     int16_t temperature_x10;       /* degrees C times 10, last reading */
     uint8_t tsens_raw;
+    uint8_t rc_code;               /* filter RC code, last measurement */
+    uint8_t fe_count, bb_count;
+    phy_dc_t dc_fe[PHY_FE_GAINS], dc_bb[PHY_BB_GAINS];
     bool started;
 } phy_t;
 
