@@ -847,10 +847,10 @@ static void md5_vectors(void)
 
 static void urls(void)
 {
-    bool tls;
-    char host[SVC_HOST_MAX + 1];
-    uint16_t port;
-    const char *path;
+    bool tls = false;
+    char host[SVC_HOST_MAX + 1] = "";
+    uint16_t port = 0;
+    const char *path = NULL;
     CHECK(svc_url_split("HTTPS://Api.Example.TEST:8443/a?b#c", &tls, host, &port, &path));
     CHECK(tls && port == 8443 && !strcmp(host, "api.example.test") && !strcmp(path, "/a?b#c"));
     CHECK(svc_url_split("http://x.test", &tls, host, &port, &path));

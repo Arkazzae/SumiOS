@@ -308,10 +308,10 @@ static int attempt(svc_http_t *h)
 {
     svc_conn_t *c = h->conn;
     const svc_request_t *r = &h->request;
-    bool tls;
-    uint16_t port;
-    const char *path;
-    char host[SVC_HOST_MAX + 1];
+    bool tls = false;
+    uint16_t port = 0;
+    const char *path = "";
+    char host[SVC_HOST_MAX + 1] = "";
     svc_conn_close(c);
     if (!svc_url_split(c->url, &tls, host, &port, &path))
         return SVC_REFUSED;
@@ -463,7 +463,7 @@ static int hex(char c)
 static int chunk_size(svc_http_t *h)
 {
     char text[LINE_MAX];
-    size_t n;
+    size_t n = 0;
     int e = line(h, text, &n);
     if (e)
         return e;
@@ -490,7 +490,7 @@ static int chunked(svc_http_t *h, void *data, size_t size)
     for (;;) {
         int e = 0;
         char text[LINE_MAX];
-        size_t n;
+        size_t n = 0;
         switch (h->chunk_state) {
         case CHUNK_SIZE:
             e = chunk_size(h);
