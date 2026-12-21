@@ -514,31 +514,41 @@ from the PHY's own calibration. Findings:
   (`0x600060C0`); the others that moved are status words that also move
   at idle. `[device]`
 
-- **Ring under load.** 16 buffers wrapped 9 times in one run of six
-  sweeps (149 frames) with no canary hit, split frame, reload timeout,
-  refill or bad header. At most 2 descriptors were ready per poll.
-  `[device]`
+- **Ring under load.** 16 buffers wrapped 27 times in one run (444
+  frames) with no canary hit, split frame, reload timeout, refill or bad
+  header. At most 2 descriptors were ready per poll. `[device]`
 - **Wi-Fi baseband enable.** ESP-IDF on the S3 calls
   `phy_init_param_set(1)` before calibration and `phy_wifi_enable_set(1)`
   after it (`esp_phy_enable_wrapper`). With the first and not the
   second, the receiver counts nothing at all. After calibration with
   the first, `SYSCON_WIFI_BB_CFG` (`0x6002600C`) reads `0x10000000`;
   `phy_wifi_enable_set(1)` sets bit 1. With both calls, or with
-  neither, the receiver behaves as below. `[device]` `[header]`
+  neither, the receiver behaves the same. `[device]` `[header]`
   `esp_wifi/esp32s3/esp_adapter.c`; `[static]` `ram_phy_wakeup_init`
+- **Formats.** Delivered frames carried rate codes 0, 1, 9, 10 and 11
+  (1 and 2 Mbps DSSS, 24, 12 and 6 Mbps OFDM) and sig_mode 1 (HT), at
+  RSSI from -29 to -94 dBm. `[device]`; codes from `[header]`
+  `wifi_phy_rate_t`
+- **Error counters.** On every channel, including channels with no
+  network in range, most frame starts (`0x600332CC`) end as OFDM errors
+  (`0x600332C4`). They are mostly noise or distant traffic and do not
+  measure lost frames. `[device]`
+- **Filters that stop delivery.** Setting `0x110` in the policy slots,
+  BSSID masks of 0 and bit 2 in `0x60033100`/`104`/`10C`, applied
+  together, stopped all delivery and made frames span descriptors. The
+  sniffer settings in §3.4 alone are enough. `[device]`
+- **Reset defaults.** `0x60033400` reads `0xC1800005` after
+  `SYSTEM_WIFIMAC_RST` and `0xC1800004` before it. The driver writes no
+  register in `0x60033400`–`0x6003344F`. `[device]`
 
 Open after these runs:
 
-- Delivered frames are mostly 1 Mbps DSSS. OFDM frames do arrive
-  (6, 12 and 24 Mbps, the strongest at -51 dBm), but on every channel
-  65 to 97 % of the frame starts counted at `0x600332CC` end as OFDM
-  errors at `0x600332C4`. Strong nearby networks on channels 6 and 11
-  were not heard. Adding `set_rx_sense(-99)`, `phy_enable_low_rate()`,
-  `phy_param_track_tot(0, 0)` and a second retune did not change the
-  error share. `[device]` Remaining candidates: MAC receive settings
-  that `hal_init` or `mac_txrx_init` write and the driver does not,
-  and the coexistence block that ESP-IDF starts with Wi-Fi.
-  `[hypothesis]`
+- The RSSI the MAC reports for one access point was about 29 dB below
+  what a laptop next to the board reported. Whether that is the board's
+  antenna or a missing RSSI offset is not known. `[device]`
+- The meaning of the RX end state at `0x600330A8`. Sampled while
+  receiving, it takes values such as `0x00`, `0x41`, `0x51`, `0x53` and
+  `0x63`. `[device]`
 
 ## 12. Open questions
 
