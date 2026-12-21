@@ -205,14 +205,14 @@ Sizes come from `xtensa-esp32s3-elf-gcc` 15.2 with `-Os`
 
 | Item | Bytes |
 | --- | --- |
-| `ble_host_t`, all state | 2,192 |
+| `ble_host_t`, all state | 2,196 |
 | of which the outgoing queue | 1,024 |
-| of which the link, with a 251-octet reassembly buffer | 308 |
+| of which the link, with a 251-octet reassembly buffer | 312 |
 | of which the pairing in progress | 404 |
 | of which four bonds, 4 × 86 | 344 |
 | Stored record, four bonds | 374 |
 | AES S-box, shared with Wi-Fi | 512 |
-| Code and constants, six files | 14,296 |
+| Code and constants, six files | 14,339 |
 | Native store glue | 111 |
 | Deepest stack: a read by type, or a bond being saved | about 1,100 |
 
