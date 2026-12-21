@@ -246,11 +246,12 @@ static void launch(wifi_tx_t *t, unsigned rate)
     change(m, ACCESS, 0xfff, HARDWARE_LIFETIME);
     wr(m, START, start);
     wr(m, FORMAT, length | rate << 12 | key << 17);
+    change(m, PRIORITY, 1, 0);      /* interface 0 */
     change(m, PROTECT, 0xff << 6 | 0x1f, (ofdm(rate) ? WIFI_RATE_6M : rate) << 6 | 1 << 5);
     wr(m, DURATION, duration | duration << 16);
     change(m, LENGTH, 7u << 28 | 3 << 22 | 0x7ffff, (rate & 7) << 28 | 1 << 22 | length);
     change(m, PROTECT, 0xf << 24 | 3 << 22, 1 << 22);
-    wr(m, PRIORITY, 0);
+    change(m, PRIORITY, 0xfffffff0u, 0);
     change(m, ACCESS, 0xfu << 28 | 0xf << 24 | 0x3ff << 12, AIFSN << 24 | backoff << 12);
     wr(m, START, start | QUEUE_VALID | QUEUE_ENABLE);
 

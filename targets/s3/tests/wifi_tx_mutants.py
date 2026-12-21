@@ -67,6 +67,7 @@ MUTANTS = [
     # Registers and descriptor.
     ("start before the length", "mac_tx.c", "    wr(m, START, start);\n",
      "    wr(m, START, start | QUEUE_VALID | QUEUE_ENABLE);\n"),
+    ("interface word left alone", "mac_tx.c", "    change(m, PRIORITY, 1, 0);      /* interface 0 */\n", ""),
     ("duration written late", "mac_tx.c",
      "    wr(m, DURATION, duration | duration << 16);\n"
      "    change(m, LENGTH, 7u << 28 | 3 << 22 | 0x7ffff, (rate & 7) << 28 | 1 << 22 | length);\n",

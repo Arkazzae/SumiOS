@@ -54,7 +54,7 @@ static struct {
     unsigned code;
     uint64_t begin, finish, held;
     bool result_read, let_go;
-    uint16_t order[16];
+    uint16_t order[12];
     unsigned steps;
     on_air_t air[64];
     unsigned sent;              /* attempts on the air */
@@ -169,8 +169,10 @@ static void progress(void)
 /* Both start bits were written: everything must be in place. */
 static void commit(uint32_t value)
 {
-    static const uint16_t order[] = {0xd04, 0xd08, 0x12f8, 0x1314, 0x1318, 0x1310, 0x1314,
-                                     0x12fc, 0xd04, 0xd08};
+    /* Section 4.5: lifetime, PLCP0, PLCP1, interface, antenna word,
+     * duration, HT-SIG, TXOP, coexistence priorities, backoff, start. */
+    static const uint16_t order[] = {0xd04, 0xd08, 0x12f8, 0x12fc, 0x1314, 0x1318, 0x1310,
+                                     0x1314, 0x12fc, 0xd04, 0xd08};
     const unsigned count = sizeof order / sizeof order[0];
     RULE(hw.steps >= count, "start with registers missing");
     for (unsigned i = 0; hw.steps >= count && i < count; i++)
@@ -195,6 +197,7 @@ static void commit(uint32_t value)
     RULE((REG(0x1314) >> 6 & 255) == (rate < 8 ? rate : 11), "protection rate");
     unsigned duration = f[2] | f[3] << 8;
     RULE(REG(0x1318) == duration * 0x10001u, "duration register");
+    RULE(!(REG(0x12fc) & 0xfffffff1u), "interface and priorities");
     RULE((REG(0xd04) >> 24 & 15) == 3, "AIFSN");
     RULE((REG(0xd04) & 0xfff) > 0, "lifetime");
     hw.commits++;
@@ -278,7 +281,7 @@ static void reg_write(void *context, unsigned offset, uint32_t value)
     if ((offset == 0x040 || offset == 0x044) && REG(0x064) & 1u << 16)
         RULE(false, "address changed while the filter is on");
     if (queue_register(offset)) {
-        if (hw.steps == 16) {
+        if (hw.steps == 12) {
             memmove(hw.order, hw.order + 1, sizeof hw.order - sizeof hw.order[0]);
             hw.steps--;
         }
@@ -415,6 +418,7 @@ static bool model_start(void (*receive)(void *, const wifi_mac_rx_t *), void *si
     hw.power = 8;
     REG(0x064) = 1u << 16;                          /* as a reset leaves it */
     REG(0x1314) = 0x004002c0;
+    REG(0x12fc) = 0x11111111;                       /* not zero, to see it cleared */
     wifi_mac_config_t c = {.io = &io, .address = to_device, .tune = model_tune,
                            .receive = receive, .sink = sink, .milliseconds = model_ms,
                            .random = model_random};

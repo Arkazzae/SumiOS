@@ -97,8 +97,12 @@ static bool begin(const uint8_t *in, unsigned size)
     due = hw.us;
     if (!model_arm(WIFI_TX_PER_RUN, WIFI_TX_PER_SECOND, WIFI_TX_RUN_MS))
         return false;
-    driver.install_key = install_key;
-    driver.milliseconds = station_ms;
+    /* The ninth octet asks for the driver exactly as wifi_tx_driver()
+     * fills it in: no key records, and the model's clock. */
+    if (size < 9 || !in[8]) {
+        driver.install_key = install_key;
+        driver.milliseconds = station_ms;
+    }
     wifi_config_t config = wifi_default_config;
     config.kdf_budget = 8192;
     config.active = size > 6 && in[6];

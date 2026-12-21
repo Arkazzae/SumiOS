@@ -66,6 +66,35 @@ class Late(Air):
     pattern = bytes([LATE, INSTANT, SILENT, ACKED])
 
 
+class Untouched(unittest.TestCase):
+    """The driver as wifi_tx_driver() fills it in. The other tests put a
+    key recorder and the access point's clock in its place."""
+
+    def test_association_and_data(self):
+        for pattern in (b"", bytes([LOST, ACKED]), bytes([COLLISION, ACK_LOST, LATE, ACKED])):
+            with self.subTest(pattern=pattern):
+                bridge = base.Bridge()
+                bridge.call("I", base.STA + bytes([0, 0, 1]))
+                ap = base.AccessPoint(bridge)
+                bridge.call("W", pattern)
+                bridge.connect(base.SSID, base.PASS)
+                ap.associate()
+                out = ap.handshake()
+                self.assertIsNotNone(out)
+                self.assertEqual(base.events(out), [(base.CONNECTED, 0)])
+                self.assertEqual([d for k, d in out if k == "K"], [])
+                body = bytes(range(40))
+                frame = ap.data_frame(b"\x08\x00" + body, ap.tk)
+                self.assertEqual(bridge.receive(frame),
+                                 [("P", base.ether(base.STA, base.PEER, 0x0800, body))])
+                self.assertEqual(bridge.receive(frame), [])     # a replay
+                out = bridge.call("E", base.ether(base.PEER, base.STA, 0x0800, body))
+                self.assertEqual(out[-1], ("B", b"\1"))
+                pn, _, plain = base.ccmp_decrypt(ap.tk, base.frames(out)[0])
+                self.assertEqual((pn, plain), (1, base.SNAP + b"\x08\x00" + body))
+                bridge.close()
+
+
 class Dead(unittest.TestCase):
     """Nobody answers: the station gives up, the driver stays usable."""
 
