@@ -18,7 +18,7 @@ static struct {
     sntp_set_fn *set;
     uint32_t retry;
     clock_phase_t clock;
-    bool started;
+    bool started, timed;
     svc_net_step_fn *step;
     svc_net_due_fn *due;
 #ifdef SVC_TEST_NET
@@ -45,6 +45,34 @@ bool svc_net_attach(ip_link_t *link, uint32_t now)
     return dhcp_start(&net.dhcp, &net.ip, link, now) == IP_OK;
 }
 
+static void hush(void)
+{
+    dns_cancel(&net.ntp);
+    sntp_stop(&net.sntp);
+}
+
+void svc_net_detach(void)
+{
+    if (!net.link)
+        return;
+    svc_stack_bind(&net.ip, &net.dns, NULL);
+    hush();
+    if (net.clock != CLOCK_SET)
+        net.clock = CLOCK_WAIT;
+    dhcp_stop(&net.dhcp);
+    dns_servers(&net.dns, 0, 0);
+    dns_flush(&net.dns);
+    ip_detach(&net.ip, net.link);
+    net.link = NULL;
+}
+
+void svc_net_sync(bool ask)
+{
+    hush();
+    net.clock = ask ? CLOCK_WAIT : CLOCK_SET;
+    net.retry = net.ip.now;
+}
+
 bool svc_net_online(void)
 {
     return svc_stack_online();
@@ -52,7 +80,12 @@ bool svc_net_online(void)
 
 bool svc_net_clock_set(void)
 {
-    return net.clock == CLOCK_SET;
+    return net.timed;
+}
+
+bool svc_net_syncing(void)
+{
+    return net.clock != CLOCK_SET;
 }
 
 const dhcp_t *svc_net_lease(void)
@@ -125,13 +158,19 @@ static void again(uint32_t now)
     net.retry = now + SVC_NET_RETRY;
 }
 
+static void done(void)
+{
+    net.clock = CLOCK_SET;
+    net.timed = true;
+}
+
 static void ask(uint32_t now)
 {
     int e = sntp_start(&net.sntp, &net.ip, net.ntp.address, net.set, NULL, now);
     if (e == IP_AGAIN)
         net.clock = CLOCK_ASK;
     else if (e == IP_OK)
-        net.clock = CLOCK_SET;
+        done();
     else
         again(now);
 }
@@ -163,7 +202,7 @@ static void clock_step(uint32_t now)
     case CLOCK_ASK:
         e = sntp_step(&net.sntp, now);
         if (e == IP_OK)
-            net.clock = CLOCK_SET;
+            done();
         else if (e != IP_AGAIN)
             again(now);
         return;

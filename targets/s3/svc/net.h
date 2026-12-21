@@ -28,6 +28,14 @@ void svc_net_start(const uint8_t seed[32], sntp_set_fn *set, uint32_t now);
 /* Attach the link that may carry services and ask DHCP for a lease.
  * False for a private link or a second link. */
 bool svc_net_attach(ip_link_t *link, uint32_t now);
+/* Take the service link away: the lease and every connection end. Nothing
+ * is sent. Never from inside svc_net_run. */
+void svc_net_detach(void);
+/* Ask for the time again as soon as the link is online, or, with false,
+ * do not ask although no server has answered yet. */
+void svc_net_sync(bool ask);
+/* True until the last request has been answered, also without a link. */
+bool svc_net_syncing(void);
 /* The scheduler callback: ip_input, DHCP, the clock, the adapter, the
  * service fibers, ip_output. Runs on the scheduler's stack, never from
  * an interrupt, so fibers switch only here. */
