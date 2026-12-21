@@ -34,7 +34,8 @@ bool os_weather_request(const os_place_t *place)
 
 os_weather_state_t os_weather_read(os_forecast_t *out)
 {
-    *out = forecast;
+    if (out)
+        *out = forecast;
     return weather_state;
 }
 

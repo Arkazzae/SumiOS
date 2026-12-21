@@ -62,7 +62,7 @@ if (key->code == OS_KEY_ENTER && key->kind == OS_PRESS)
 os_weather_state_t os_weather_read(os_forecast_t *out);
 ```
 
-Copies the last forecast that arrived and says how the request is doing. It never starts Wi-Fi. `out` may not be `NULL`.
+Copies the last forecast that arrived and says how the request is doing. It never starts Wi-Fi. With `NULL` you get only the state.
 
 | Returns | Meaning |
 | --- | --- |

@@ -41,7 +41,8 @@ bool weather_changed(void)
 os_weather_state_t os_weather_read(os_forecast_t *out)
 {
     taskENTER_CRITICAL(&lock);
-    *out = last;
+    if (out)
+        *out = last;
     os_weather_state_t s = state;
     taskEXIT_CRITICAL(&lock);
     return s;

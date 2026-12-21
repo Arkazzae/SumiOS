@@ -203,7 +203,7 @@ os_file_t *os_open(const char *path, os_mode_t mode)
         return NULL;
     }
     if (n && n->folder) {
-        result(OS_FAILED);
+        result(mode == OS_READ ? OS_NOT_FOUND : OS_FAILED);
         return NULL;
     }
     if (!take_place())

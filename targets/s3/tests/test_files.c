@@ -150,6 +150,9 @@ static void write_volume(bool wide)
     CHECK(!os_make_folder("/public") && os_error() == OS_FAILED);
     CHECK(!os_open("/chat.txt", OS_WRITE) && os_error() == OS_FAILED);
     CHECK(!os_open("/bad/path", OS_WRITE) && os_error() == OS_NOT_FOUND);
+    CHECK(!os_open("/docs", OS_READ) && os_error() == OS_NOT_FOUND);
+    CHECK(!os_open("/docs", OS_WRITE) && os_error() == OS_FAILED);
+    CHECK(!os_open("/docs", OS_APPEND) && os_error() == OS_FAILED);
     CHECK(!model.writes);
     CHECK(os_make_folder("/notes"));
     const char *test = "/notes/Zażółć gęślą 🌲.txt";

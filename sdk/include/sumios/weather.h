@@ -30,4 +30,5 @@ typedef enum {
 /* Starts a request in the background. False for an invalid place or a request already running.
  * The last successful forecast stays readable while a new one loads and if the request fails. */
 bool os_weather_request(const os_place_t *place);
+/* `out` may be NULL, for the state alone. */
 os_weather_state_t os_weather_read(os_forecast_t *out);

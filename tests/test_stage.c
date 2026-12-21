@@ -102,6 +102,16 @@ static void test_card(void)
     CHECK(stage_file_bytes("/z/bytes", &size) && size == 0);
 }
 
+/* As on a device, a folder is no file to read, and its name is taken for one to write. */
+static void test_folder_as_file(void)
+{
+    CHECK(os_make_folder("/box"));
+    CHECK(!os_open("/box", OS_READ) && os_error() == OS_NOT_FOUND);
+    CHECK(!os_open("/box", OS_WRITE) && os_error() == OS_FAILED);
+    CHECK(!os_open("/box", OS_APPEND) && os_error() == OS_FAILED);
+    CHECK(os_remove("/box"));
+}
+
 static void test_values(void)
 {
     char text[8] = "";
@@ -163,6 +173,15 @@ static void test_language(void)
     stage_language("en");
 }
 
+static void test_weather(void)
+{
+    os_forecast_t forecast;
+    stage_weather(&(os_forecast_t){.first = 7}, OS_WEATHER_FAILED);
+    CHECK_EQ(os_weather_read(NULL), OS_WEATHER_FAILED);
+    CHECK_EQ(os_weather_read(&forecast), OS_WEATHER_FAILED);
+    CHECK_EQ(forecast.first, 7);
+}
+
 static void test_chat(void)
 {
     char answer[20];
@@ -199,6 +218,8 @@ int main(void)
     test_exports();
     test_chat();
     test_card();
+    test_folder_as_file();
+    test_weather();
     test_life();
     test_language();
     test_values();

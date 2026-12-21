@@ -47,7 +47,7 @@ Opens a file.
 | `OS_WRITE` (1) | Empties it | Creates it |
 | `OS_APPEND` (2) | Goes on at its end | Creates it |
 
-**Returns** the file, or `NULL` with the reason in [`os_error`](#os_error). The folder has to exist: [`os_make_folder`](#os_make_folder) creates it. A folder cannot be opened as a file. Which error says so differs between the builds.
+**Returns** the file, or `NULL` with the reason in [`os_error`](#os_error). The folder has to exist: [`os_make_folder`](#os_make_folder) creates it. A folder cannot be opened as a file: reading one gives `OS_NOT_FOUND`, writing one `OS_FAILED`.
 
 A file is open for reading or for writing, not both. Close it with [`os_close`](#os_close) also after an error.
 
@@ -166,7 +166,7 @@ bool os_look(const char *path, os_entry_t *entry);
 
 Finds one file or folder and describes it.
 
-**Returns** `false` with `OS_NOT_FOUND` when there is none. The root `/` has no entry of its own and always gives `false`.
+**Returns** `false` with `OS_NOT_FOUND` when there is none. The root `/` gives `false` on the release system and in the simulator, and an entry without a name on the native build. Use [`os_space`](#os_space) to see whether there is a card.
 
 ## os_make_folder
 

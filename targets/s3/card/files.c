@@ -284,7 +284,7 @@ os_file_t *os_open(const char *path, os_mode_t mode)
             return NULL;
     } else {
         if (item.entry.folder) {
-            file_fail(OS_NOT_FOUND);
+            file_fail(writer ? OS_FAILED : OS_NOT_FOUND);
             return NULL;
         }
         if (file_busy(&item, writer) || (writer && (item.attributes & 1))) {
