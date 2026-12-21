@@ -9,6 +9,7 @@
 #include <openssl/param_build.h>
 #include <openssl/rand.h>
 #include <pthread.h>
+#include <sys/socket.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -567,7 +568,7 @@ static int output(conn_t *c, uint32_t peer, size_t *left, const char *text, size
             else
                 piece = *left + 1, over = true;
         }
-        if (s->cut && piece > half)
+        if ((s->cut || s->stall) && piece > half)
             piece = half;
         if (!piece)
             return FULL;
@@ -580,6 +581,8 @@ static int output(conn_t *c, uint32_t peer, size_t *left, const char *text, size
         send_packet(c, b);
         if (s->cut)
             return CUT;
+        if (s->stall)
+            return FULL;
         if (over)
             return FULL;
         text += piece;
@@ -729,6 +732,8 @@ static void run(conn_t *c)
                 break;
             }
             send_simple(c, 99, peer);
+            if (s->pause_ms)
+                usleep(s->pause_ms * 1000);
             if (s->chatty) {
                 b.n = 0;
                 put8(&b, 98);
@@ -790,10 +795,17 @@ static void run(conn_t *c)
 
 static pthread_t thread;
 static conn_t conn;
+static int listening = -1;
 
 static void *serve(void *arg)
 {
     (void)arg;
+    if (listening >= 0) {
+        conn.fd = accept(listening, NULL, NULL);
+        listening = -1;
+        if (conn.fd < 0)
+            return NULL;
+    }
     run(&conn);
     close(conn.fd);
     return NULL;
@@ -804,6 +816,14 @@ void server_start(server_t *s, int fd)
     memset(&conn, 0, sizeof conn);
     conn.s = s;
     conn.fd = fd;
+    REQUIRE(!pthread_create(&thread, NULL, serve, NULL));
+}
+
+void server_accept(server_t *s, int listener)
+{
+    memset(&conn, 0, sizeof conn);
+    conn.s = s;
+    listening = listener;
     REQUIRE(!pthread_create(&thread, NULL, serve, NULL));
 }
 

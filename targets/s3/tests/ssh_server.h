@@ -33,6 +33,8 @@ typedef struct {
     bool over_window;        /* one byte more than the window */
     bool cut;                /* close after half the output */
     bool refuse_exec, refuse_open, change_password;
+    unsigned pause_ms;       /* silence before the output */
+    bool stall;              /* half the output, then nothing until the client leaves */
     /* What it saw. */
     bool authenticated, password_seen, eof_seen, close_seen, disconnect_seen;
     bool request_refused, channel_request_refused;
@@ -49,4 +51,6 @@ void server_keys(void);
 void server_fingerprint(int host, char *out);
 /* Serves one connection on fd in a new thread, which closes fd. */
 void server_start(server_t *s, int fd);
+/* The same for the next connection on a listening socket. */
+void server_accept(server_t *s, int listener);
 void server_wait(void);

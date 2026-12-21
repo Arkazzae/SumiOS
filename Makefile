@@ -45,6 +45,7 @@ TESTS   += $(BUILD)/test_s3_ir $(BUILD)/test_s3_fiber $(BUILD)/test_s3_svc $(BUI
 TESTS   += $(BUILD)/test_s3_svc_store
 TESTS   += $(BUILD)/test_s3_svc_apps $(BUILD)/test_s3_svc_mail $(BUILD)/test_s3_svc_jobs $(BUILD)/test_s3_svc_play
 TESTS   += $(BUILD)/test_s3_svc_github
+TESTS   += $(BUILD)/test_s3_svc_ssh
 TESTS   += $(BUILD)/test_s3_speaker $(BUILD)/test_s3_voice $(BUILD)/test_s3_calculator $(BUILD)/test_s3_civil
 TESTS   += $(BUILD)/test_s3_format $(BUILD)/test_s3_string $(BUILD)/test_s3_sd $(BUILD)/test_s3_fat $(BUILD)/test_s3_files
 TESTS   += $(BUILD)/test_s3_cache $(BUILD)/test_s3_card $(BUILD)/test_s3_update $(BUILD)/test_s3_official
@@ -417,6 +418,25 @@ $(BUILD)/test_s3_svc_github: targets/s3/tests/test_svc_github.c $(S3_SVC_GITHUB)
 	    -Icomponents/system/src/direct -Itargets/s3/tests -o $@ $< $(S3_SVC_GITHUB) \
 	    $(addprefix $(@D)/svc_apps/github-,direct.o feeds.o api.o ftp.o mail.o) \
 	    targets/s3/tests/tls_chain.c $(S3_TLS) $(OBJECTS) $(LDLIBS) -lssl -lcrypto -lpthread
+
+# SSH through the release direct.c and svc/ssh.c on the same seam, against
+# the scripted SSH server.
+$(BUILD)/test_s3_svc_ssh: targets/s3/tests/test_svc_ssh.c targets/s3/svc/ssh.c targets/s3/tests/ssh_server.c \
+                          $(S3_SVC_MAIL) $(S3_DIRECT) $(S3_TLS) $(S3_TLS_HEADERS) $(wildcard targets/s3/ssh/*) \
+                          components/system/src/direct/direct.h targets/s3/tests/ssh_server.h \
+                          $(wildcard targets/s3/svc/*.h targets/s3/svc/compat/*.h targets/s3/svc/compat/*/*.h) \
+                          targets/s3/fiber.h targets/s3/tests/svc_posix.h $(OBJECTS) $(HEADERS)
+	@mkdir -p $(@D)/svc_apps
+	for f in $(S3_DIRECT); do \
+	    heap="-Dcalloc=svc_direct_calloc -Dmalloc=svc_direct_malloc -Dfree=svc_direct_free"; \
+	    case $$f in *mail.c) heap="-Dmalloc=svc_lent_malloc -Dfree=svc_lent_free";; esac; \
+	    $(CC) $(CFLAGS) $(SAN) $$heap -c $$f -o $(@D)/svc_apps/ssh-$$(basename $$f .c).o || exit 1; \
+	done
+	$(CC) $(CFLAGS) $(SAN) $(OPENSSL_FLAGS) -DSVC_TEST_TRUST -Itargets/s3/tls -Itargets/s3/svc/compat \
+	    -Icomponents/system/src/direct -Icomponents/portal/src -Itargets/s3/tests -o $@ $< targets/s3/svc/ssh.c \
+	    targets/s3/tests/ssh_server.c targets/s3/ssh/ssh.c targets/s3/ssh/packet.c targets/s3/ssh/ed25519.c \
+	    $(filter-out %/music.c,$(S3_SVC_MAIL)) $(addprefix $(@D)/svc_apps/ssh-,direct.o feeds.o api.o ftp.o mail.o) \
+	    $(S3_TLS) $(OBJECTS) $(LDLIBS) -lssl -lcrypto -lpthread
 
 $(BUILD)/test_s3_scheduler: targets/s3/tests/test_scheduler.c targets/s3/scheduler.c \
                             targets/s3/scheduler.h tests/test.h
