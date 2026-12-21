@@ -210,11 +210,16 @@ static void sequence_numbers(void)
         ;
     CHECK_EQ(c.dport, 2000);
     CHECK_EQ(c.seq - a.seq, 250000u);
-    /* Another seed gives an unrelated number for the same tuple. */
-    uint8_t seed[32] = {9};
-    ip_stack_t other;
-    ip_init(&other, seed, now);
-    CHECK(tcp_wait(&other, now) == UINT32_MAX);
+    /* Another secret gives an unrelated number for the same tuple. */
+    uint32_t first = c.seq;
+    setup();
+    st.secret[0] ^= 1;
+    listen80(2000, 2000);
+    now = 6000; /* The same clock as the last SYN. */
+    put(2000, 80, 1, 0, S, 8192, NULL, 0, NULL, 0);
+    poll();
+    CHECK(take(&c));
+    CHECK(c.seq != first);
 }
 
 static ip_tcp_t active;

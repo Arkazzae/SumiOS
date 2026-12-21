@@ -94,7 +94,7 @@ Sizes for the Xtensa build at `-Os`:
 | `dns_t`, with the cache / `dns_query_t` | 1,084 / 560 |
 | `sntp_t` | 72 |
 
-| Code (`.text`) | Bytes |
+| Code and constants | Bytes |
 | --- | ---: |
 | core.c | 4,066 |
 | tcp.c | 6,494 |
