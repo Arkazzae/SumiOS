@@ -1,6 +1,6 @@
 #!/bin/sh
-# Build the QEMU service test: the release Weather files on the native
-# service layer, the IPv4 stack, DHCP, DNS, SNTP and the TLS client, on
+# Build the QEMU service test: the release Weather, News and Nami files
+# and the chat service on the native service layer, the IPv4 stack, DHCP, DNS, SNTP and the TLS client, on
 # the OpenCores test MAC. No physical target.
 set -eu
 cd "$(dirname "$0")/../../../targets/s3"
@@ -39,6 +39,18 @@ for file in svc/net.c svc/stack.c svc/system.c svc/conn.c svc/http.c svc/downloa
            tls/client.c tls/aead.c tls/cert.c tls/curve.c tls/hash.c tls/rsa.c crypto/*.c "$dest/roots.c" \
            boot/loader/sha256.c "$system/weather.c" "$system/forecast.c" ../../components/update/src/json.c \
            store.c format.c decimal.c; do
+    n=$((n + 1))
+    "$cc" $flags -c "$file" -o "$dest/obj/s3shell-svc-$n-${file##*/}.o"
+done
+# News and Nami: the release direct files unchanged, their heap on the
+# fixed pool of svc/glue.c. The chat service and its release wire format.
+for file in "$system/direct/direct.c" "$system/direct/feeds.c" "$system/direct/api.c" svc/network.c; do
+    n=$((n + 1))
+    "$cc" $flags -I$system/direct -Dvsnprintf=s3_vsnprintf -Dcalloc=svc_direct_calloc -Dmalloc=svc_direct_malloc \
+        -Dfree=svc_direct_free -c "$file" -o "$dest/obj/s3shell-svc-$n-${file##*/}.o"
+done
+for file in svc/glue.c svc/chat.c svc/md5.c "$system/chat_wire.c" "$system/album_jpeg.c" \
+           "$gfx/src/text.c" "$src/apps.c"; do
     n=$((n + 1))
     "$cc" $flags -c "$file" -o "$dest/obj/s3shell-svc-$n-${file##*/}.o"
 done

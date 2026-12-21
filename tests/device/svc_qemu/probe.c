@@ -1,11 +1,14 @@
-/* QEMU only. The release Weather service on the native service layer and
- * IPv4 stack, end to end, with nothing leaving the machine.
+/* QEMU only. The release Weather, News and Nami services and the chat
+ * service on the native service layer and IPv4 stack, end to end, with
+ * nothing leaving the machine.
  *
  * First there is no service link, as on the Cardputer today, and Weather
  * must report offline. Then the OpenCores MAC that QEMU emulates becomes
  * the service link: a lease from slirp, the time from an SNTP server the
  * runner answers, the Weather host from the runner's resolver and the
- * forecast over TLS from the runner's HTTPS server through guestfwd. The
+ * forecast over TLS from the runner's HTTPS server through guestfwd, then
+ * two feeds, a Subsonic album list, cover and play list and a streamed
+ * chat answer from the same server under their own test names. The
  * runner passes restrict=on, so slirp forwards nothing else, and its
  * lease then names no router and no DNS server. SVC_TEST_NET fills in
  * both. The CA is made for each build and trusted only through
@@ -26,7 +29,10 @@
 #include "svc/system.h"
 #include "svc/tasks.h"
 #include "system/services.h"
+#include "sumios/chat.h"
 #include "sumios/weather.h"
+#include "svc/glue.h"
+#include "apps.h"
 #include "ca.h"
 
 #define REG(a) (*(volatile uint32_t *)(uintptr_t)(a))
@@ -245,6 +251,131 @@ static bool weather(void)
            !svc_wifi_holds();
 }
 
+/* ---- News, Nami and chat ---------------------------------------------- */
+
+/* Tabs and line ends become | and /, so a result fits one line. */
+static void text(line_t *l, const char *s, size_t n)
+{
+    for (size_t i = 0; i < n && s[i] && l->size < sizeof l->text - 2; ++i) {
+        char c = s[i] == '\t' ? '|' : s[i] == '\n' ? '/' : s[i];
+        l->text[l->size++] = c >= 32 && c < 127 ? c : '?';
+    }
+}
+
+static bool job_busy(void)
+{
+    return app_job_running();
+}
+
+/* One request as the job layer runs it. The marker, the guest ms, the
+ * result and the fiber's peak start the line. */
+static bool job(line_t *l, const char *marker, const char *app, const char *action, const char *input,
+                unsigned limit, bool portal, int *result)
+{
+    uint32_t start = now();
+    if (!app_job_start(app, action, input, limit, portal) || !until(job_busy, true, WAIT))
+        return fail("!svc-job-stuck\n");
+    const s3_fiber_t *fiber = svc_task(0);
+    *result = app_job_result();
+    put(l, marker);
+    number(l, now() - start);
+    number(l, *result);
+    number(l, s3_fiber_peak(fiber));
+    return fiber->state == S3_FIBER_DONE && !svc_direct_used();
+}
+
+static bool news(void)
+{
+    line_t l = {0};
+    int n;
+    if (!job(&l, "@svc-news", "news", "list", "", 8191, false, &n) || n <= 0)
+        return fail("!svc-news\n");
+    put(&l, " ");
+    text(&l, app_job_out(), (size_t)n);
+    say(&l);
+    return true;
+}
+
+static bool nami(void)
+{
+    line_t l = {0};
+    int n;
+    if (!job(&l, "@svc-albums", "nami", "albums", "0\t0", 8191, false, &n) || n <= 0)
+        return fail("!svc-albums\n");
+    put(&l, " ");
+    text(&l, app_job_out(), (size_t)n);
+    say(&l);
+
+    /* The album, then its cover, decoded and stretched to 96 by 96. */
+    l = (line_t){0};
+    if (!job(&l, "@svc-cover", "nami", "cover", "0\tal-1", 18432, false, &n) || n != 18432)
+        return fail("!svc-cover\n");
+    const uint16_t *pixels = (const uint16_t *)(const void *)app_job_out();
+    static const unsigned corners[4] = {0, 95, 95 * 96, 95 * 96 + 95};
+    for (unsigned i = 0; i < 4; ++i)
+        hex(&l, pixels[corners[i]]);
+    say(&l);
+
+    /* Play hands the signed list to the player stand-in. */
+    l = (line_t){0};
+    if (!job(&l, "@svc-play", "nami", "play", "0\tal-1\t0\t1", 8191, true, &n) || n != 0)
+        return fail("!svc-play\n");
+    const app_played_t *p = app_played();
+    number(&l, p->count);
+    number(&l, p->first);
+    put(&l, " ");
+    put(&l, p->title);
+    put(&l, " ");
+    put(&l, p->source);
+    say(&l);
+    return true;
+}
+
+static bool chat_loading(void)
+{
+    return os_chat_read(NULL, 0) == OS_CHAT_LOADING;
+}
+
+static bool chat(void)
+{
+    os_chat_settings_t shown;
+    if (!os_chat_select(OS_CHAT_CUSTOM) || !os_chat_settings(&shown))
+        return fail("!svc-chat-settings\n");
+    const os_chat_message_t messages[1] = {{.text = "Say hello"}};
+    uint32_t start = now();
+    if (os_chat_send(messages, 1) != OS_CHAT_LOADING || !until(chat_loading, true, WAIT))
+        return fail("!svc-chat-stuck\n");
+    static char answer[OS_CHAT_REPLY];
+    os_chat_state_t state = os_chat_read(answer, sizeof answer);
+    const s3_fiber_t *fiber = svc_task(0);
+    line_t l = {0};
+    put(&l, "@svc-chat");
+    number(&l, now() - start);
+    number(&l, state);
+    number(&l, s3_fiber_peak(fiber));
+    put(&l, " ");
+    text(&l, answer, sizeof answer);
+    say(&l);
+    return fiber->state == S3_FIBER_DONE;
+}
+
+/* Every fixed block came back and none was missing. */
+static bool settled(void)
+{
+    const s3_fiber_t *spare = svc_task(1);
+    line_t l = {0};
+    put(&l, "@svc-apps");
+    number(&l, svc_direct_used());
+    number(&l, svc_direct_failures());
+    number(&l, svc_heap_used());
+    number(&l, svc_heap_failures());
+    number(&l, svc_wifi_holds());
+    number(&l, spare->state);
+    say(&l);
+    return !svc_direct_used() && !svc_direct_failures() && !svc_heap_used() && !svc_heap_failures() &&
+           !svc_wifi_holds();
+}
+
 void probe(void)
 {
     s3_confirm_boot();
@@ -260,6 +391,6 @@ void probe(void)
     svc_net_start(seed, set_time, now());
     weather_start();
     emit("@svc-start\n");
-    if (offline() && lease() && synced() && weather())
+    if (offline() && lease() && synced() && weather() && news() && nami() && chat() && settled())
         emit("@svc-done\n");
 }

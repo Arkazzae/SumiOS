@@ -1,20 +1,25 @@
-"""Run the release Weather service on the native image in QEMU, end to end.
+"""Run the release Weather, News and Nami services and the chat service on
+the native image in QEMU, end to end.
 
 Nothing leaves the machine. QEMU's network is a hub with three ports:
 the guest's OpenCores MAC, slirp with restrict=on, and a UDP socket on
 127.0.0.1 that this script reads. slirp gives the lease and forwards one
-TCP port through guestfwd to an HTTPS server here. Under restrict=on it
+TCP port through guestfwd to an HTTPS server here, through a small relay
+that guestfwd starts for each connection. Under restrict=on it
 drops every other packet, and guestfwd carries only TCP, so DNS and SNTP
 reach this script through the hub instead: it answers ARP for a test
 address on the guest's subnet and relays the UDP payloads to a resolver
 and an SNTP server that it runs on 127.0.0.1. Every frame the guest sends
 is checked: none may be addressed to anything but these test addresses.
 
-The resolver knows two names: the NTP pool, which points at the test
-address, and the Weather host, which points at the guestfwd address. The
-HTTPS server presents a certificate for the Weather host from a CA made
-for each build, which only the test image trusts.
+The resolver knows the NTP pool, which points at the test address, and
+the Weather host and three test hosts for News, Nami and chat, which
+point at the guestfwd address. The HTTPS server presents a certificate
+for all four from a CA made for each build, which only the test image
+trusts. It answers each request by its path and keeps every request for
+the checks: the Subsonic token must be md5(password + salt).
 """
+import hashlib
 import os
 import re
 import selectors
@@ -40,7 +45,8 @@ RESOLVER = "10.0.2.53"  # answered by this script through the hub
 FORWARD = "10.0.2.100"  # guestfwd to the HTTPS server
 ROUTER = "10.0.2.2"     # slirp, which forwards nothing under restrict=on
 MAC = bytes.fromhex("020000000053")
-NAMES = {"pool.ntp.org": RESOLVER, "api.open-meteo.com": FORWARD}
+HOSTS = ["api.open-meteo.com", "news.example.test", "music.example.test", "chat.example.test"]
+NAMES = {"pool.ntp.org": RESOLVER, **{host: FORWARD for host in HOSTS}}
 NTP_EPOCH = 2208988800
 
 # Open-Meteo's shape. 2.5 checks that lround rounds halves away from zero.
@@ -55,6 +61,97 @@ EXPECTED = [1766300400, 1, 10, 3, 1, 20, 61, -1, 35, 71, 3, 0, 0, -2, 5, 2, -3, 
 PATH = ("/v1/forecast?latitude=52.229&longitude=21.012"
         "&hourly=temperature_2m,precipitation_probability,weather_code"
         "&timeformat=unixtime&forecast_hours=6")
+
+RSS = (b'<?xml version="1.0"?><rss version="2.0"><channel><title>Tech</title>'
+       b'<item><title>Chips &amp; boards</title><description><![CDATA[<p>New <b>board</b> out]]>'
+       b'</description><pubDate>Mon, 21 Dec 2026 09:41:00 GMT</pubDate></item></channel></rss>')
+ATOM = (b'<feed xmlns="http://www.w3.org/2005/Atom"><entry><title>Atom &lt;one&gt;</title>'
+        b'<summary>Short</summary><content>Longer text</content>'
+        b'<updated>2026-12-21T07:24:00Z</updated></entry></feed>')
+NEWS = "Tech|Chips & boards|09:41|New board out/Atom|Atom <one>|07:24|Longer text/"
+ALBUMS = (b'{"subsonic-response":{"status":"ok","version":"1.16.1","albumList2":{"album":['
+          b'{"id":"al-1","name":"First Light","artist":"Quiet Band","year":2024},'
+          b'{"id":"al-2","name":"Second","artist":"Other","songCount":3}]}}}')
+ALBUM = (b'{"subsonic-response":{"status":"ok","album":{"id":"al-1","name":"First Light",'
+         b'"artist":"Quiet Band","coverArt":"cv-1","song":['
+         b'{"id":"tr-1","title":"Dawn","duration":201},{"id":"tr-2","title":"Noon","duration":185}]}}}')
+SUBSONIC = ("anna", "sesame")
+# The 31x29 JPEG of tests/test_album_jpeg.c: red, green, blue and white quarters.
+COVER = bytes([
+    255, 216, 255, 224, 0, 16, 74, 70, 73, 70, 0, 1, 1, 0, 0, 1, 0, 1, 0, 0, 255, 219, 0, 67,
+    0, 3, 2, 2, 3, 2, 2, 3, 3, 3, 3, 4, 3, 3, 4, 5, 8, 5, 5, 4, 4, 5, 10, 7,
+    7, 6, 8, 12, 10, 12, 12, 11, 10, 11, 11, 13, 14, 18, 16, 13, 14, 17, 14, 11, 11, 16, 22, 16,
+    17, 19, 20, 21, 21, 21, 12, 15, 23, 24, 22, 20, 24, 18, 20, 21, 20, 255, 219, 0, 67, 1, 3, 4,
+    4, 5, 4, 5, 9, 5, 5, 9, 20, 13, 11, 13, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20,
+    20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20,
+    20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 255, 192, 0, 17, 8, 0, 29, 0, 31, 3,
+    1, 34, 0, 2, 17, 1, 3, 17, 1, 255, 196, 0, 23, 0, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 8, 9, 10, 255, 196, 0, 20, 16, 1, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 255, 196, 0, 23, 1, 0, 3, 1, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 6, 7, 9, 10, 255, 196, 0, 20, 17, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 255, 221, 0, 4, 0, 2, 255, 218, 0, 12, 3, 1, 0, 2, 17, 3, 17,
+    0, 63, 0, 157, 0, 35, 21, 77, 99, 0, 73, 51, 30, 255, 208, 207, 112, 21, 76, 14, 233, 108, 4, 172,
+    28, 63, 255, 217])
+CHAT = (b': keep-alive\n\n'
+        b'data: {"choices":[{"index":0,"delta":{"role":"assistant","content":"Hello"}}]}\n\n'
+        b'data: {"choices":[{"index":0,"delta":{"content":" there"}}]}\n\n'
+        b'data: {"choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}\n\n'
+        b'data: [DONE]\n\n')
+CHAT_BODY = b'{"model":"demo-1","stream":true,"messages":[{"role":"user","content":"Say hello"}]}'
+RELAY = """import os, socket, sys, threading
+s = socket.create_connection(("127.0.0.1", int(sys.argv[1])))
+def up():
+    while True:
+        data = os.read(0, 4096)
+        if not data:
+            s.shutdown(socket.SHUT_WR)
+            return
+        s.sendall(data)
+threading.Thread(target=up, daemon=True).start()
+while True:
+    data = s.recv(4096)
+    if not data:
+        break
+    os.write(1, data)
+"""
+
+
+def chunked(body, step=61):
+    out = b"".join(b"%x\r\n" % len(body[i:i + step]) + body[i:i + step] + b"\r\n"
+                   for i in range(0, len(body), step))
+    return out + b"0\r\n\r\n"
+
+
+def answer(method, path):
+    """The reply for one request line, with its expected Host."""
+    def ok(kind, body):
+        return b"HTTP/1.1 200 OK\r\nContent-Type: %s\r\nContent-Length: %d\r\n\r\n" % (kind, len(body)) + body
+    if method == "GET" and path == PATH:
+        return "api.open-meteo.com", ok(b"application/json", FORECAST)
+    if method == "GET" and path == "/rss":
+        return "news.example.test", ok(b"application/rss+xml", RSS)
+    if method == "GET" and path == "/atom.xml":
+        return "news.example.test", ok(b"application/atom+xml", ATOM)
+    if method == "GET" and path.startswith("/rest/getAlbumList2.view?"):
+        return "music.example.test", ok(b"application/json", ALBUMS)
+    if method == "GET" and path.startswith("/rest/getAlbum.view?"):
+        return "music.example.test", ok(b"application/json", ALBUM)
+    if method == "GET" and path.startswith("/rest/getCoverArt.view?"):
+        return "music.example.test", ok(b"image/jpeg", COVER)
+    if method == "POST" and path == "/v1/chat":
+        return "chat.example.test", (b"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\n"
+                                     b"Transfer-Encoding: chunked\r\n\r\n" + chunked(CHAT))
+    return None, b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\n\r\n"
+
+
+def signed(path):
+    """The Subsonic token is md5(password + salt), the salt 24 hex digits."""
+    query = dict(part.split("=", 1) for part in path.split("?", 1)[1].split("&"))
+    user, password = SUBSONIC
+    salt = query.get("s", "")
+    return (query.get("u") == user and len(salt) == 24 and
+            query.get("t") == hashlib.md5((password + salt).encode()).hexdigest() and
+            query.get("v") == "1.16.1" and query.get("c") == "SumiOS" and query.get("f") == "json")
 
 
 def checksum(data):
@@ -192,7 +289,7 @@ class Hub(threading.Thread):
 
 
 class Https(threading.Thread):
-    """One HTTPS exchange on the single connection guestfwd opens."""
+    """HTTPS for every connection the guest opens through guestfwd."""
 
     def __init__(self, work):
         super().__init__(daemon=True)
@@ -205,33 +302,53 @@ class Https(threading.Thread):
         self.context.maximum_version = ssl.TLSVersion.TLSv1_2
         self.server = socket.socket()
         self.server.bind(("127.0.0.1", 0))
-        self.server.listen(1)
+        self.server.listen(4)
         self.port = self.server.getsockname()[1]
-        self.request = b""
+        self.exchanges = []
         self.version = None
-        self.notified = False
         self.error = None
 
     def run(self):
         try:
-            self.server.settimeout(30)
-            conn, _ = self.server.accept()
+            self.server.settimeout(120)
+            while True:
+                conn, _ = self.server.accept()
+                exchange = {"request": b"", "body": b"", "notified": False, "host": None}
+                self.exchanges.append(exchange)
+                threading.Thread(target=self.serve, args=(conn, exchange), daemon=True).start()
+        except socket.timeout:
+            pass
+        except Exception as error:  # Reported by the main thread.
+            self.error = error
+
+    def serve(self, conn, exchange):
+        try:
             conn.settimeout(120)
             tls = self.context.wrap_socket(conn, server_side=True)
             self.version = f"{tls.version()} {tls.cipher()[0]}"
-            while b"\r\n\r\n" not in self.request:
+            data = b""
+            while b"\r\n\r\n" not in data:
                 chunk = tls.recv(4096)
                 if not chunk:
                     raise EOFError("request ended early")
-                self.request += chunk
-            tls.sendall(b"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n"
-                        b"Content-Length: %d\r\n\r\n" % len(FORECAST) + FORECAST)
+                data += chunk
+            head, body = data.split(b"\r\n\r\n", 1)
+            length = re.search(rb"\r\nContent-Length: (\d+)\r\n", head + b"\r\n")
+            while length and len(body) < int(length[1]):
+                chunk = tls.recv(4096)
+                if not chunk:
+                    raise EOFError("body ended early")
+                body += chunk
+            exchange["request"], exchange["body"] = head + b"\r\n\r\n", body
+            method, path = head.decode("ascii", "replace").split(" ")[:2]
+            exchange["host"], reply = answer(method, path)
+            tls.sendall(reply)
             # The client ends with close_notify before its FIN.
             tls.settimeout(30)
             try:
-                self.notified = tls.recv(1) == b""
+                exchange["notified"] = tls.recv(1) == b""
             except ssl.SSLError:
-                self.notified = False
+                exchange["notified"] = False
             conn.close()
         except Exception as error:  # Reported by the main thread.
             self.error = error
@@ -279,10 +396,12 @@ def main():
     with tempfile.TemporaryDirectory(prefix="sumi-svc-") as work:
         https = Https(work)
         https.start()
+        relay = Path(work) / "relay.py"
+        relay.write_text(RELAY)
         disk = Path(work) / "svc.raw"
         disk.write_bytes(compose(LAYOUT, *programs(BUILD)))
         net = ["-net", "nic,model=open_eth",
-               "-net", f"user,restrict=on,guestfwd=tcp:{FORWARD}:443-tcp:127.0.0.1:{https.port}",
+               "-net", f"user,restrict=on,guestfwd=tcp:{FORWARD}:443-cmd:{sys.executable} -I {relay} {https.port}",
                "-net", f"socket,udp=127.0.0.1:{hub.port},localaddr=127.0.0.1:{hub.qemu}"]
         args = [os.path.abspath(qemu), "-machine", "esp32s3", "-nographic", "-monitor", "none",
                 "-serial", "stdio", "-no-reboot", *net,
@@ -291,14 +410,16 @@ def main():
         with subprocess.Popen(args, cwd=work, stdin=subprocess.PIPE, stdout=subprocess.PIPE) as p:
             try:
                 found, times = expect(p, ["@svc-start", "@svc-offline", "@svc-lease", "@svc-time",
-                                          "@svc-weather", "@svc-peak", "@svc-done"], timeout)
+                                          "@svc-weather", "@svc-peak", "@svc-news", "@svc-albums",
+                                          "@svc-cover", "@svc-play", "@svc-chat", "@svc-apps",
+                                          "@svc-done"], timeout)
             finally:
                 p.terminate()
                 try:
                     p.wait(timeout=2)
                 except subprocess.TimeoutExpired:
                     p.kill()
-        https.join(5)
+        https.server.close()
     for part in (https, hub, dns, sntp):
         if part.error:
             raise part.error
@@ -312,14 +433,54 @@ def main():
     values = [int(v) for v in weather[2:-1]]
     if values != EXPECTED or weather[-1] != "Warsaw":
         raise RuntimeError(f"Unexpected forecast {found[4]}")
-    head = https.request.decode("ascii", "replace")
-    if not head.startswith(f"GET {PATH} HTTP/1.1\r\n") or "\r\nHost: api.open-meteo.com\r\n" not in head:
-        raise RuntimeError(f"Unexpected request {head!r}")
-    if not https.notified:
-        raise RuntimeError("The guest did not end TLS with close_notify")
+    exchanges = https.exchanges
+    lines = [e["request"].split(b"\r\n", 1)[0].decode("ascii", "replace") for e in exchanges]
+    if len(exchanges) != 8:
+        raise RuntimeError(f"Unexpected requests {lines}")
+    for e, line in zip(exchanges, lines):
+        head = e["request"].decode("ascii", "replace")
+        if not e["host"] or f"\r\nHost: {e['host']}\r\n" not in head:
+            raise RuntimeError(f"Unexpected request {head!r}")
+        if not e["notified"]:
+            raise RuntimeError(f"The guest did not end TLS with close_notify after {line}")
+        if "/rest/" in line and not signed(line.split(" ")[1]):
+            raise RuntimeError(f"Bad Subsonic signature in {line}")
+    want = [f"GET {PATH}", "GET /rss", "GET /atom.xml", "GET /rest/getAlbumList2.view?",
+            "GET /rest/getAlbum.view?", "GET /rest/getCoverArt.view?", "GET /rest/getAlbum.view?",
+            "POST /v1/chat"]
+    if not all(line.startswith(w) for line, w in zip(lines, want)):
+        raise RuntimeError(f"Unexpected requests {lines}")
+    if (not lines[3].endswith("&type=newest&size=20&offset=0 HTTP/1.1") or
+            not lines[4].endswith("&id=al-1 HTTP/1.1") or not lines[5].endswith("&id=cv-1&size=96 HTTP/1.1")):
+        raise RuntimeError(f"Unexpected Subsonic requests {lines[3:7]}")
+    chat = exchanges[7]
+    head = chat["request"].decode("ascii", "replace")
+    if ("\r\nContent-Type: application/json\r\n" not in head or
+            "\r\nAuthorization: Bearer test-key\r\n" not in head or chat["body"] != CHAT_BODY):
+        raise RuntimeError(f"Unexpected chat request {head!r} {chat['body']!r}")
+    news = found[6].split(" ", 4)
+    if news[2] != str(len(NEWS)) or news[4] != NEWS:
+        raise RuntimeError(f"Unexpected feeds {found[6]}")
+    albums = found[7].split(" ", 4)
+    if albums[4] != "al-1|First Light|Quiet Band|2024/al-2|Second|Other|/":
+        raise RuntimeError(f"Unexpected albums {found[7]}")
+    cover = found[8].split()
+    if cover[2] != "18432" or cover[4:] != ["0000f800", "000007e0", "0000001f", "0000ffff"]:
+        raise RuntimeError(f"Unexpected cover {found[8]}")
+    play = found[9].split()
+    source = play[7] if len(play) == 8 else ""
+    if (play[2] != "0" or play[4:7] != ["2", "1", "Noon"] or
+            not source.startswith("https://music.example.test/rest/stream.view?") or
+            not source.endswith("&id=tr-2&format=mp3&maxBitRate=192") or not signed(source)):
+        raise RuntimeError(f"Unexpected play list {found[9]}")
+    chat_line = found[10].split(" ", 4)
+    if chat_line[2] != "2" or chat_line[4] != "Hello there":
+        raise RuntimeError(f"Unexpected chat answer {found[10]}")
+    if found[11].split()[1:] != ["0", "0", "0", "0", "0", "0"]:
+        raise RuntimeError(f"Memory left in use {found[11]}")
     # A retry on a busy host repeats a question, so compare first sightings.
     names = list(dict.fromkeys(dns.asked))
-    if names != ["pool.ntp.org", "api.open-meteo.com"]:
+    if names != ["pool.ntp.org", *HOSTS]:
         raise RuntimeError(f"Unexpected DNS questions {dns.asked}")
     if not sntp.asked:
         raise RuntimeError("No SNTP request reached the server")
@@ -333,8 +494,11 @@ def main():
           f"through the hub; the guest addressed only {', '.join(sorted(hub.destinations))}")
     print(f"svc_qemu Weather over {https.version} in {(times[4] - times[3]) * 1000:.0f} ms "
           f"({weather[1]} guest ms), forecast checked and saved, close_notify received")
-    print(f"svc_qemu Weather fiber peak {peak[1]} of {peak[2]} bytes; "
-          f"whole run {(times[6] - started):.1f} s")
+    print(f"svc_qemu News {news[1]} guest ms, albums {albums[1]}, cover {cover[1]}, play {play[1]}, "
+          f"chat {chat_line[1]}; Subsonic tokens, feeds, cover pixels and the chat answer checked")
+    print(f"svc_qemu fiber peaks of {peak[2]} bytes: Weather {peak[1]}, News {news[3]}, "
+          f"albums {albums[3]}, cover {cover[3]}, play {play[3]}, chat {chat_line[3]}; "
+          f"whole run {(times[12] - started):.1f} s")
 
 
 if __name__ == "__main__":

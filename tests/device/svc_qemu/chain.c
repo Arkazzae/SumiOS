@@ -1,5 +1,5 @@
 /* Host tool: a disposable CA and a server certificate for the Weather
- * host, made fresh for each build. The image trusts the CA only through
+ * host and the News, Nami and chat test hosts, made fresh for each build. The image trusts the CA only through
  * SVC_TEST_TRUST, so ca.h carries its DER. Usage: chain DIR */
 #include "tls_chain.h"
 #include <stdio.h>
@@ -17,8 +17,9 @@ int main(int argc, char **argv)
         .from = now - 30 * DAY, .until = now + 30 * DAY, .bits = 2048,
     };
     chain_spec_t service = {
-        .name = "api.open-meteo.com", .san = "DNS:api.open-meteo.com", .basic = "critical,CA:FALSE",
-        .usage = "critical,digitalSignature,keyEncipherment", .purpose = "serverAuth",
+        .name = "api.open-meteo.com",
+        .san = "DNS:api.open-meteo.com,DNS:news.example.test,DNS:music.example.test,DNS:chat.example.test",
+        .basic = "critical,CA:FALSE", .usage = "critical,digitalSignature,keyEncipherment", .purpose = "serverAuth",
         .from = now - DAY, .until = now + 30 * DAY, .bits = 2048,
     };
     chain_cert_t ca, leaf;
