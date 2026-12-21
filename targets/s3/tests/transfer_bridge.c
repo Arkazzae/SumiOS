@@ -1,8 +1,7 @@
 /* Binary stdin/stdout test fixture. Exercise the firmware parser against
- * the actual Python client with partial I/O, virtual FAT32 and one pin. */
+ * the actual Python client with partial I/O, virtual FAT32 and one
+ * official package. */
 #include "../transfer.h"
-#include "../card/cache.h"
-#include "../boot/loader/sha256.h"
 #include "files_disk.h"
 #include "sumios/system.h"
 #include <assert.h>
@@ -10,9 +9,13 @@
 #include <string.h>
 
 static uint8_t input[2048], output[2048];
-static _Alignas(4) uint8_t buffer[4096], page[OS_APP_PAGE];
+static _Alignas(4) uint8_t buffer[4096];
 static unsigned used, size, written, staged;
-static image_t package;
+static struct {
+    char id[16];
+    uint32_t size;
+    uint8_t sha256[32];
+} package;
 static bool stall;
 
 bool os_time(os_time_t *time)
@@ -42,9 +45,10 @@ static unsigned transmit(const uint8_t *bytes, unsigned count)
     return n;
 }
 
-static const image_t *pin(unsigned index)
+static bool official(const char *id, uint32_t bytes, const uint8_t sha256[32])
 {
-    return index == S3_APP_QR ? &package : NULL;
+    return !strcmp(id, package.id) && bytes == package.size &&
+           !memcmp(sha256, package.sha256, sizeof package.sha256);
 }
 
 static uint8_t *reserve(unsigned count)
@@ -52,42 +56,20 @@ static uint8_t *reserve(unsigned count)
     return count <= sizeof buffer ? buffer : NULL;
 }
 
-bool cache_read(uint32_t address, void *out, unsigned count)
+static bool install(const uint8_t *data, uint32_t bytes)
 {
-    unsigned at = address - cache_address(0);
-    assert(at < sizeof page && count <= sizeof page - at);
-    memcpy(out, page + at, count);
-    return true;
-}
-
-bool cache_program(uint32_t address, const void *bytes, unsigned count)
-{
-    unsigned at = address - cache_address(0);
-    assert(at < sizeof page && count <= sizeof page - at);
-    memcpy(page + at, bytes, count);
-    return true;
-}
-
-static bool stage(unsigned index, const uint8_t *data)
-{
-    assert(index == S3_APP_QR && data == buffer);
-    if (!cache_store(index, &package, data))
-        return false;
+    assert(data == buffer && bytes == package.size);
     ++staged;
     return true;
 }
 
-static const s3_transfer_link_t link = {receive, transmit, pin, reserve, stage};
+static const s3_transfer_link_t link = {receive, transmit, official, reserve, install};
 
 int main(void)
 {
-    /* The test passes the pin before the first transfer. */
+    /* The test names the package before the first transfer. */
     if (fread(&package, 1, sizeof package, stdin) != sizeof package)
         return 1;
-    memset(page, 0xff, sizeof page);
-    uint8_t *tag = page + sizeof page - CACHE_TAG;
-    memcpy(tag, "S3CACHE1", 8);
-    memcpy(tag + 8, &package, sizeof package);
     files_fixture(true);
     uint32_t now = UINT32_MAX - 100;
     for (;;) {

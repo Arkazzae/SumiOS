@@ -1,9 +1,9 @@
 """Apps on the card for the native library test in the emulator.
 
-    python fixture.py <multipage apps> <probe apps> <board apps.bin> <folder>
+    python fixture.py <multipage apps> <probe apps> <folder>
 
 From the multi-page test's packages, a four-page `wide` and a one-page
-`narrow`, and `probe`, which imports services no pinned app uses, makes
+`narrow`, and `probe`, which imports services no other app uses, makes
 in <folder>:
 
 - foreign.app, mismatch.app and spare.app, copies of narrow under other ids;
@@ -13,8 +13,8 @@ in <folder>:
   build to trust the key;
 - card.img, the start of a FAT16 card with these files in /apps, for the
   card model (card.c), which reads the rest of the card as zeros;
-- apps.bin, the board's apps partition with the library's pages filled up
-  to six free pages by packages that are nowhere else;
+- apps.bin, an apps partition filled up to six free pages by packages that
+  are nowhere else;
 - fixture.h with the sizes the test checks.
 
 Nothing here is committed or used for a release.
@@ -33,7 +33,7 @@ from public_keys import source_keys  # noqa: E402
 from vectors import make_key, sign  # noqa: E402
 
 PAGE = 65536
-LIBRARY_PAGES = 17  # Below the 28 pinned pages of the 45-page partition.
+LIBRARY_PAGES = 45  # The whole apps partition.
 FREE = 6            # Pages the fillers leave free below the shelf.
 
 
@@ -121,8 +121,7 @@ def card(files):
 
 
 def main():
-    apps, probes = Path(sys.argv[1]), Path(sys.argv[2])
-    board, out = Path(sys.argv[3]), Path(sys.argv[4])
+    apps, probes, out = map(Path, sys.argv[1:4])
     out.mkdir(parents=True, exist_ok=True)
     wide = (apps / "wide.app").read_bytes()
     narrow = (apps / "narrow.app").read_bytes()
@@ -151,11 +150,10 @@ def main():
     ])
     (out / "card.img").write_bytes(image)
 
-    # Fillers: wide twice and narrow twice under their own ids, in flash
-    # only, so that six pages stay free below the shelf.
-    part = bytearray(board.read_bytes())
-    fillers = [renamed(wide, "filler-a"), renamed(wide, "filler-b")] + [
-        renamed(narrow, f"filler-{c}") for c in "cd"]
+    # Fillers: wide nine times and narrow twice under their own ids, in
+    # flash only, so that six pages stay free below the shelf.
+    fillers = [renamed(wide, f"filler-{c}") for c in "abcdefghi"] + [
+        renamed(narrow, f"filler-{c}") for c in "jk"]
     library = bytearray(b"\xff" * (LIBRARY_PAGES * PAGE))
     at = 0
     for blob in fillers:
@@ -163,8 +161,7 @@ def main():
         at += -(-len(blob) // PAGE) * PAGE
     if at != (LIBRARY_PAGES - 1 - FREE) * PAGE:
         raise ValueError("Unexpected filler pages")
-    part[:len(library)] = library
-    (out / "apps.bin").write_bytes(bytes(part))
+    (out / "apps.bin").write_bytes(library)
 
     (out / "fixture.h").write_text(
         "/* Made by tests/device/card_apps/fixture.py. */\n"

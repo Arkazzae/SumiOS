@@ -1,6 +1,8 @@
 /* Fixed, byte-checked transcript. Storage and confirmations are synthetic.
  * No flash driver, card pins, package code or user files are accessible. */
 #include "transfer.h"
+#include "app.h"
+#include "card/apps.h"
 #include "scheduler.h"
 #include "tests/files_disk.h"
 #include "sumios/system.h"
@@ -25,23 +27,31 @@ bool os_time(os_time_t *time)
     return false;
 }
 
-const image_t *s3_package_pin(unsigned index)
+/* No app packages here, only files. */
+bool s3_apps_official(const char *id, uint32_t size, const uint8_t sha256[32])
 {
-    (void)index;
-    return NULL;
+    (void)id;
+    (void)size;
+    (void)sha256;
+    return false;
 }
 
-uint8_t *s3_app_buffer(unsigned size)
+uint8_t *s3_app_staging(unsigned size)
 {
     (void)size;
     return NULL;
 }
 
-bool s3_package_stage(unsigned index, const uint8_t *bytes)
+s3_apps_open_t s3_apps_install(const uint8_t *package, uint32_t size)
 {
-    (void)index;
-    (void)bytes;
-    return false;
+    (void)package;
+    (void)size;
+    return S3_APPS_FOREIGN;
+}
+
+static bool install(const uint8_t *package, uint32_t size)
+{
+    return s3_apps_install(package, size) == S3_APPS_READY;
 }
 
 static unsigned incoming(uint8_t *bytes, unsigned room)
@@ -87,7 +97,7 @@ static uint32_t cycles(void)
 static bool session(unsigned attempt)
 {
     static const s3_transfer_link_t link = {
-        incoming, outgoing, s3_package_pin, s3_app_buffer, s3_package_stage
+        incoming, outgoing, s3_apps_official, s3_app_staging, install
     };
     const s3_transfer_view_t *view = s3_transfer();
     s3_clock_t clock = {.boundary = cycles()};

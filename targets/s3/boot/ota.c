@@ -24,8 +24,7 @@ int s3_key_typing(bool typing)
 {
     (void)typing;
     static unsigned step;
-    static const int keys[] = {0, 0, 0, S3_KEY_RIGHT, S3_KEY_ENTER, 'C',
-                               S3_KEY_LEFT, S3_KEY_LEFT, S3_KEY_ENTER};
+    static const int keys[] = {0, 0, 0, S3_KEY_ENTER, 'C', S3_KEY_ENTER};
     if (step < sizeof keys / sizeof *keys)
         return keys[step++];
     if (model.started)

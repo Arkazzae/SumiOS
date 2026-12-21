@@ -1,7 +1,6 @@
 /* The checks of one app launch, apart from the MMU so that a host test can
  * run them over a flash image in memory. */
 #include "map.h"
-#include "scan.h"
 #include "system/catalog.h"
 
 static bool in_code(const os_package_t *p, uint32_t address)

@@ -1,7 +1,6 @@
 /* See transfer.md. The USB host cannot enable this listener. Every
  * transfer needs an independent physical confirmation on the device. */
 #include "transfer.h"
-#include "app.h"
 #include "boot/loader/sha256.h"
 #include "card/files.h"
 #include "card/fat.h"
@@ -14,17 +13,10 @@ enum {
     BAD_FRAME = 1, CANCELLED, TIMED_OUT, INVALID_PATH, CARD_IO, EXISTS, WRONG_HASH, PACKAGE,
 };
 static const uint8_t magic[] = {'S','F','T','1'};
-static const char *const packages[] = {
-    "qr",
-#define S3_PACKAGE(name, key) #name,
-#include "boot/catalog/apps.inc"
-#undef S3_PACKAGE
-};
-
 static struct {
     s3_transfer_view_t view;
     uint8_t bytes[HEAD + PAYLOAD + CRC], expected[32];
-    unsigned used, need, sent, sending, index;
+    unsigned used, need, sent, sending;
     uint32_t since, offset, queued;
     bool approved, started;
     os_file_t *file;
@@ -128,21 +120,10 @@ static void offer(unsigned op, uint32_t size, unsigned n, uint32_t now,
     t.view.name[n - OFFER] = 0;
     memcpy(t.expected, payload + 16, 32);
     if (op == LINK_APP) {
-        unsigned i = 0;
-        while (i < S3_APP_COUNT && strcmp(t.view.name, packages[i]))
-            ++i;
-        const image_t *pin = i < S3_APP_COUNT ? link->pin(i) : NULL;
-        if (!pin || !size || size != pin->size || size > 65536) {
+        if (!size || !link->official(t.view.name, size, t.expected)) {
             fail(PACKAGE);
             return;
         }
-        for (unsigned j = 0; j < 32; ++j) {
-            if (t.expected[j] != (uint8_t)(pin->digest[j / 4] >> (24 - 8 * (j % 4)))) {
-                fail(PACKAGE);
-                return;
-            }
-        }
-        t.index = i;
     } else {
         static const uint8_t zero[32] = {0};
         if (!portal_path_ok(t.view.name, n - OFFER) || portal_path_owned(t.view.name, n - OFFER) ||
@@ -209,7 +190,7 @@ static void finish(const s3_transfer_link_t *link)
         return;
     }
     if (t.app) {
-        if (!link->stage(t.index, t.app)) {
+        if (!link->install(t.app, t.view.size)) {
             fail(PACKAGE);
             return;
         }

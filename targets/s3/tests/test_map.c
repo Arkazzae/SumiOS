@@ -4,7 +4,6 @@
  * where the board writes MMU entries, and poisons the entries it unmaps. */
 #include "test.h"
 #include "../boot/catalog/map.h"
-#include "../boot/catalog/scan.h"
 #include "../boot/loader/sha256.h"
 #include "system/catalog.h"
 #include <string.h>

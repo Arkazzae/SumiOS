@@ -19,12 +19,14 @@ python3 -IBS build/s3/sumios-s3-install.pyz check
 ```
 
 The build produces two unsigned development files under `build/s3`.
-The current image pins 19 packages, including Passwords and Keyboard
-and Mouse. A [native A/B update](update/README.md) from an earlier
-17- or 18-package build cannot add the missing package slots.
+The image has every app of the repository in the release's apps partition.
+A [native A/B update](update/README.md) replaces the system and leaves
+that partition as it is. Builds from before the [app library](card/README.md#apps)
+kept apps in fixed slots, and their loader refuses the new updates:
+install this image over them.
 Keep a backup of the flash and use a spare microSD card.
 The [factory archive](boot/bundle.py) contains the interactive image,
-partition table, rescue, app cache, manifest, notices and checksums.
+partition table, rescue, apps, manifest, notices and checksums.
 The [installer](../../tools/release/installer.py) embeds the same verified
 8 MiB image, layout and Python tools in `sumios-s3-install.pyz`. Copy just
 that file to the installation computer. macOS and Linux need Python 3.9+

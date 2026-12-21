@@ -3,7 +3,6 @@
 The independent SHA-256 supplied by the operator identifies a trusted build.
 The internal checks detect mixed images and keep QEMU fixtures out of flash.
 """
-import hashlib
 import io
 import json
 from pathlib import Path
@@ -18,12 +17,12 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "targets/s3/boot"))
 from disk import LAYOUT, check_pins
 from image import MAPPED_OFFSET, decode
-from bundle import FACTORY_IMAGE, NAMES, digest, native_image, source_keys
-from build import HEADER, MAGIC, FORMAT
+from bundle import FACTORY_IMAGE, digest, known, source_keys
+from build import HEADER, MAGIC, FORMAT, image
 
 
 def packages(raw, primary, manifest):
-    """Derive the pins from the actual flash pages, including their order."""
+    """Read the apps from the actual flash pages, as the library does."""
     found = {}
     at = 0
     while at < len(raw):
@@ -40,17 +39,13 @@ def packages(raw, primary, manifest):
             raise ValueError("Invalid app CRC")
         found[name] = blob
         at += (size + PAGE - 1) // PAGE * PAGE
-    expected = {name: {"launchable": name in NAMES, "sha256": digest(blob)}
-                for name, blob in found.items()}
-    if not set(NAMES) <= found.keys() or expected != manifest["packages"]:
-        raise ValueError("Incorrect package catalog")
-    if native_image(found, len(raw)) != raw:
-        raise ValueError("Invalid cache layout or package tag")
-    pins = b"".join(struct.pack("<9I", len(found[name]),
-                                *struct.unpack(">8I", hashlib.sha256(found[name]).digest()))
-                    for name in NAMES)
-    if pins not in primary or digest(pins) != manifest["catalog_sha256"]:
-        raise ValueError("App pins do not match firmware")
+    if not found or manifest["packages"] != {name: digest(blob) for name, blob in found.items()}:
+        raise ValueError("Unexpected apps")
+    if image(found.values(), len(raw)) != raw:
+        raise ValueError("Unexpected bytes between the apps")
+    rows = known(found)
+    if rows not in primary or digest(rows) != manifest["known_sha256"]:
+        raise ValueError("The firmware's table names other packages")
 
 
 def validate(raw, manifest):

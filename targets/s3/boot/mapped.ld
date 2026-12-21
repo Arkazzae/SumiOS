@@ -13,7 +13,7 @@ SECTIONS {
         *(.text.vault_* .text.s3_vault_* .text.s3_ghash)
         *(.text.s3_home_* .text.shell_* .text.s3_voice_* .text.s3_temp_* .text.s3_play_* .text.s3_stream_*)
         *(.text.s3_transfer_* .text.transfer_*)
-        *(.text.s3_apps_* .text.s3_app_open_card .text.s3_official_named .text.official_named_*)
+        *(.text.s3_apps_* .text.s3_app_open .text.s3_official_named .text.official_named_*)
         *(.text.ota_* .text.card_*)
         *(.text.render .text.render.* .text.dispatch_event .text.dispatch_event.*)
         *(.text.gfx_* .text.ui_* .text.player_*)

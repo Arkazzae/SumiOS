@@ -1,16 +1,17 @@
-/* Script the endpoint and keys. All other code, including cache writes,
+/* Script the endpoint and keys. All other code, including flash writes,
  * app mapping and scheduler dispatch, runs on the emulated S3. */
 #include "keys.h"
 #include "app.h"
 #include "bus.h"
-#include "catalog/xip.h"
+#include "card/apps.h"
+#include "desktop.h"
 #include "tests/card_model.h"
 #include "transfer.h"
 #include "transfer_vectors.h"
 #include "uart.h"
 #include <string.h>
 
-static bool installed, retry;
+static bool retry;
 static unsigned received, sent;
 
 static unsigned receive(uint8_t *bytes, unsigned room)
@@ -38,14 +39,23 @@ static unsigned transmit(const uint8_t *bytes, unsigned count)
     return n;
 }
 
+static bool install(const uint8_t *package, uint32_t size)
+{
+    return s3_apps_install(package, size) == S3_APPS_READY;
+}
+
 const s3_transfer_link_t __wrap_s3_transfer_usb = {
-    receive, transmit, s3_package_pin, s3_app_buffer, s3_package_stage,
+    receive, transmit, s3_apps_official, s3_app_staging, install,
 };
+
+static bool there(void)
+{
+    return s3_apps_find("level") >= 0;
+}
 
 bool s3_keys_init(void)
 {
     s3_bus_init();
-    installed = s3_map_app(S3_APP_LEVEL) != NULL;
     return true;
 }
 
@@ -54,18 +64,15 @@ bool s3_button(void) { return false; }
 int s3_key_typing(bool typing)
 {
     (void)typing;
-    static unsigned calls, state, hold, index;
+    static unsigned calls, state, hold, moves;
     if (model.started || model.writes || model.reads)
         emit("!unexpected-sd\n");
     if (++calls < 6)
         return 0;
-    if (installed) {
-        static const int launch[] = {S3_KEY_RIGHT, S3_KEY_RIGHT, S3_KEY_RIGHT, S3_KEY_ENTER};
-        return index < sizeof launch / sizeof *launch ? launch[index++] : 0;
-    }
+    if (!state)
+        state = there() ? 11 : 1;
     const s3_transfer_view_t *v = s3_transfer();
     switch (state) {
-    case 0: ++state; return S3_KEY_RIGHT;
     case 1: ++state; return S3_KEY_ENTER;
     case 2: ++state; return 'C';
     case 3: ++state; return 'U';
@@ -80,7 +87,7 @@ int s3_key_typing(bool typing)
     case 5:
         if (v->state != LINK_ERROR || sent != sizeof declined)
             return 0;
-        if (s3_map_app(S3_APP_LEVEL) || !s3_map_app(S3_APP_QR))
+        if (there())
             emit("!declined\n");
         received = sent = 0;
         retry = true;
@@ -100,7 +107,7 @@ int s3_key_typing(bool typing)
             emit("!transfer\n");
         if (v->state != LINK_DONE || sent != sizeof replies)
             return 0;
-        if (received != sizeof requests || !s3_map_app(S3_APP_LEVEL))
+        if (received != sizeof requests || !there())
             emit("!package\n");
         emit("@usb-installed\n");
         ++state;
@@ -108,8 +115,10 @@ int s3_key_typing(bool typing)
     case 9:
     case 10: ++state; return S3_KEY_ESC;
     case 11:
-    case 12: ++state; return S3_KEY_RIGHT;
-    case 13: ++state; return S3_KEY_ENTER;
+        if ((int)moves++ < APPS - START + s3_apps_find("level"))
+            return S3_KEY_RIGHT;
+        ++state;
+        return S3_KEY_ENTER;
     default: return 0;
     }
 }

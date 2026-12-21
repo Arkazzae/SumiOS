@@ -44,14 +44,14 @@ dir="$out/cardputer"
 if [ "$#" -eq 1 ]; then
     "$python" -B ../../tools/apps/build.py --out "$out/boot/apps"
     "$python" -BS tests/transfer_vectors.py "$out/boot/apps/level.app" > "$out/transfer_vectors.h"
-    "$python" -B boot/catalog/bind.py --icons "$out/boot/apps" > "$out/app_icons.h"
+    "$python" -B boot/catalog/bind.py --host-table "$out/boot/apps" > "$out/host_apps.h"
     "$python" -B ../../tools/text/make.py ../../components/shell/text "$out/shell"
     sanitize="-fsanitize=address,undefined -fno-sanitize-recover=undefined"
     shell_objects host cc $sanitize
     "$python" -BS net/page.py "$out/s3_page.h"
     shell_objects board "$cc" $freestanding -Dsnprintf=s3_snprintf
     # Compile each app with its own dictionary. Do not pick up tests or stale objects.
-    native=$("$python" -B boot/catalog/bind.py --host)
+    native=$("$python" -B boot/catalog/bind.py --host "$out/boot/apps")
     objects=
     for id in $native; do
         pkg="$out/boot/apps/$id"
@@ -65,15 +65,17 @@ if [ "$#" -eq 1 ]; then
     done
     cc $sanitize $common -I../../sdk -I../../components/update/include -I../../components/system/src \
         -DHOST -DS3_BOOT_APPS -DS3_CARD -DS3_I2S_TEST -I$board $offline $player boot/loader/sha256.c \
-        i2s.c speaker.c -DS3_IR_MODEL ir.c $desktop $qr_sources $numbers $package_fonts \
+        i2s.c speaker.c -DS3_IR_MODEL ir.c $desktop $numbers $package_fonts \
         effects.c $calendar $files $test_files $vault tests/vault_engine.c $hid svc/offline.c \
+        tests/host_apps.c -DS3_HOST_APPS="\"$out/boot/apps/apps.bin\"" card/apps.c boot/catalog/gate.c \
+        boot/catalog/absent.c ../../components/system/src/library.c ../../components/system/src/catalog.c \
         $network ../../components/update/src/json.c \
         "$out"/shell/host/s3shell-*.o $objects -lm -o "$out/preview-apps"
     "$out/preview-apps" "$out/flash-apps.rgb565" "$out/system-apps.rgb565" \
         "$out/card.rgb565" "$out/card-pl.rgb565" "$out/check-pl.rgb565" "$out/battery.rgb565" \
         "$out/record-pl.rgb565" "$out/voice-pl.rgb565" "$out/player-pl.rgb565" \
         "$out/transfer-pl.rgb565" "$out/ram-only.rgb565" "$out/install-pl.rgb565" \
-        "$out/installing-pl.rgb565" > "$out/frames-apps.rgb565"
+        "$out/installing-pl.rgb565" "$out/flash-apps-pl.rgb565" > "$out/frames-apps.rgb565"
     "$python" -B check.py --card
     interactive_objects
     # The packaged board runs the service network (S3_SERVICES). With no
@@ -86,5 +88,6 @@ rescue_boot
 board_boot "$dir" "${1:-}" keys.c $keymap
 board_objects=
 if [ "$#" -eq 1 ]; then
-    "$python" -B boot/catalog/bind.py --reserve "$out/boot/apps" "$dir/apps.bin"
+    # The same partition as the release firmware's.
+    cp "$out/boot/apps/apps.bin" "$dir/apps.bin"
 fi

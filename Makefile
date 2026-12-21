@@ -48,7 +48,7 @@ TESTS   += $(BUILD)/test_s3_svc_github
 TESTS   += $(BUILD)/test_s3_svc_ssh
 TESTS   += $(BUILD)/test_s3_speaker $(BUILD)/test_s3_voice $(BUILD)/test_s3_calculator $(BUILD)/test_s3_civil
 TESTS   += $(BUILD)/test_s3_format $(BUILD)/test_s3_string $(BUILD)/test_s3_sd $(BUILD)/test_s3_fat $(BUILD)/test_s3_files
-TESTS   += $(BUILD)/test_s3_cache $(BUILD)/test_s3_card $(BUILD)/test_s3_update $(BUILD)/test_s3_official
+TESTS   += $(BUILD)/test_s3_card $(BUILD)/test_s3_update $(BUILD)/test_s3_official
 TESTS   += $(BUILD)/test_s3_map $(BUILD)/test_s3_apps
 TESTS   += $(BUILD)/test_s3_tls_interop $(BUILD)/test_s3_tls_cert $(BUILD)/test_s3_tls
 TESTS   += $(BUILD)/test_s3_tls_server
@@ -161,19 +161,12 @@ $(BUILD)/test_s3_apps: targets/s3/tests/test_apps.c targets/s3/card/apps.c targe
 $(BUILD)/test_s3_card: targets/s3/tests/test_card.c targets/s3/tests/card_disk.c targets/s3/tests/card_model.c \
                       targets/s3/tests/card_disk.h targets/s3/tests/card_model.h tests/test.h \
                       targets/s3/card/read.c targets/s3/card/sd.c targets/s3/card/fat.c targets/s3/update/ota.c \
-                      $(wildcard targets/s3/card/*.h) $(S3_UPDATE) $(S3_UPDATE_HEADERS)
-	@mkdir -p $(@D)
-	$(CC) $(CFLAGS) $(SAN) -o $@ $(filter %.c,$^)
-
-$(BUILD)/test_s3_cache: targets/s3/tests/test_cache.c targets/s3/card/cache.c targets/s3/card/cache.h targets/s3/boot/catalog/apps.inc \
-                       targets/s3/boot/loader/sha256.c targets/s3/boot/loader/image.h targets/s3/app.h \
-                       targets/s3/flash.h targets/s3/boot/catalog/scan.h sdk/package.h tests/test.h \
-                       targets/s3/boot/loader/sha256.h
-	@mkdir -p $(@D)
-	$(CC) $(CFLAGS) $(SAN) -o $@ $(filter %.c,$^)
+                      $(wildcard targets/s3/card/*.h) $(S3_UPDATE) $(S3_UPDATE_HEADERS) \
+                      $(BUILD)/update_vectors.h $(BUILD)/update_test_key.h
+	$(CC) $(CFLAGS) $(SAN) -I$(BUILD) -include $(BUILD)/update_test_key.h -o $@ $(filter %.c,$^)
 
 $(BUILD)/test_s3_map: targets/s3/tests/test_map.c targets/s3/boot/catalog/map.c targets/s3/boot/catalog/map.h \
-                     targets/s3/boot/catalog/scan.h targets/s3/boot/loader/sha256.c targets/s3/boot/loader/sha256.h \
+                     targets/s3/boot/loader/sha256.c targets/s3/boot/loader/sha256.h \
                      targets/s3/boot/loader/image.h components/system/src/catalog.c \
                      components/system/include/system/catalog.h sdk/package.h tests/test.h
 	@mkdir -p $(@D)
@@ -319,8 +312,7 @@ $(BUILD)/net_bridge: targets/s3/tests/net_bridge.c $(S3_NCM) $(S3_FILES) $(BUILD
 	$(CC) $(CFLAGS) $(SAN) -DS3_FILE_TEST -Icomponents/portal/src -I$(BUILD) -o $@ $(filter-out targets/s3/ip/opencores.c,$(filter %.c,$^))
 
 $(BUILD)/transfer_bridge: targets/s3/tests/transfer_bridge.c $(S3_FILES) targets/s3/transfer.c targets/s3/transfer.h \
-                         targets/s3/card/cache.c targets/s3/boot/loader/sha256.c targets/s3/boot/catalog/apps.inc \
-                         targets/s3/app.h targets/s3/flash.h targets/s3/tests/card_model.h targets/s3/tests/files_disk.h \
+                         targets/s3/boot/loader/sha256.c targets/s3/tests/card_model.h targets/s3/tests/files_disk.h \
                          $(wildcard targets/s3/card/*.h targets/s3/boot/loader/*.h) $(HEADERS)
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) $(SAN) -DS3_FILE_TEST -Icomponents/portal/src -o $@ $(filter %.c,$^)

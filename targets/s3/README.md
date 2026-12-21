@@ -37,7 +37,7 @@ python3 targets/s3/run.py
 | Target | Output under `build/s3` | Additional requirements |
 | --- | --- | --- |
 | `make s3` | RAM diagnostic `ram.bin`, interactive `demo.bin`, cold boot `cardputer/{loader,primary,rescue}.bin` and PNG previews | None |
-| `make s3-apps` | RAM images, `cardputer/with-apps/` and `boot/apps/apps.bin` with pinned applications executed from flash | Xtensa objdump from the same toolchain, host ASan and UBSan |
+| `make s3-apps` | RAM images, `cardputer/with-apps/` and `boot/apps/apps.bin` with apps executed from flash | Xtensa objdump from the same toolchain, host ASan and UBSan |
 | `make s3-bundle` | Package build and [native development archive](boot/README.md#development-archive) in `sumios-s3-qemu.zip` | The standalone compiler distribution with its licence notices |
 | `make s3-factory` | Package build, `sumios-s3-factory.zip` and [portable installer](install.md) `sumios-s3-install.pyz` | Same as `make s3-bundle` |
 | `make test-s3` | Board startup, scheduled input and drawing, persistent edits across reboots, 12 diagnostic frames and fallback tests | Espressif QEMU with its ESP32-S3 ROM |
@@ -48,10 +48,10 @@ System and Notes are built in. The optional build runs QR, Level, Metronome,
 Snake, Calculator, Clock, Fishing, Terminal, SD Notes, Files, Calendar,
 Paint, Reader, Music, IR Remote, Recorder, Tuner, [Passwords](app.md#passwords-and-2fa),
 [Keyboard and Mouse](usb/README.md), Weather, News, Nami, Chat, Mail, FTP,
-GitHub and Docker from packages. The image includes all 30 packages. The
-launcher can open the 27 listed above. The last eight use the
-[network services](svc/README.md) and stay offline until the Wi-Fi link
-exists. Radio, SSH and VPN still need network services. Use only
+GitHub, Docker, Radio, SSH and VPN from packages. The system has no list
+of them: it shows the apps it [finds in flash and on the card](card/README.md#apps).
+The last eleven use the [network services](svc/README.md) and stay offline
+until the Wi-Fi link exists. The tour does not open Radio and VPN yet. Use only
 disposable test credentials in the native vault.
 
 Keyboard and Mouse starts disconnected. Ctrl+U switches the USB port
@@ -62,13 +62,12 @@ needs a board check. This build has no Bluetooth support yet: the
 radio driver exists.
 
 In this build, System → C opens the [microSD reader](card/README.md).
-Press U there to [transfer a file or install a pinned app over USB](transfer.md).
+Press U there to [transfer a file or install an official app over USB](transfer.md).
 Press P for the [USB Portal](net/README.md). A trusted computer with an NCM
 driver can pair at `http://192.168.77.1` and transfer files. Esc closes
 all Portal sessions and restores the serial port. Tests use a simulated
 cable. Wi-Fi and Internet access remain unavailable.
-The native app partition with
-reserved card slots is `cardputer/with-apps/apps.bin`. Use a spare card with
+The app partition, `cardputer/with-apps/apps.bin`, is the release's. Use a spare card with
 backed-up data. File operations are experimental and can modify the card.
 
 Without a port the check stays offline. The first twelve diagnostic frames
@@ -200,7 +199,8 @@ When idle, both desktop builds [arm CCOMPARE1](idle.S) for the nearest deadline
 and waits for CPU interrupt 15. Only this wait uses the local level 3
 vector. Returning restores the ROM vectors before any window spill or fill.
 
-QR Codes starts in the centre of the carousel. The [keyboard](keys.md)
+QR Codes starts in the centre of the carousel, and System in the package
+build. The [keyboard](keys.md)
 arrows move one place with wraparound. Enter opens the selection. G0 returns
 home. Esc backs out one level. The [QR app](app.md) uses the SumiOS app
 headers and runs the original editor and encoder.

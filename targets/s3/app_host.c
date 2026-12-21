@@ -27,20 +27,10 @@
 #include "system/services.h"
 #endif
 
-#if defined(S3_BOOT_APPS) && !defined(HOST)
-#include "boot/catalog/xip.h"
-#endif
 #ifdef S3_LIBRARY
 #include "card/apps.h"
-#endif
-#if defined(S3_BOOT_APPS) && !defined(HOST)
 #else
 extern const os_app_t app_qr;
-#ifdef S3_BOOT_APPS
-#define S3_PACKAGE(name, key) extern const os_app_t app_##name;
-#include "boot/catalog/apps.inc"
-#undef S3_PACKAGE
-#endif
 #endif
 /* The app still has a 48 KiB limit. The shell, cable Portal and SD or
  * USB staging can each use the whole page after the app has closed. */
@@ -57,7 +47,7 @@ static union {
 } page;
 #ifdef S3_BOOT_APPS
 _Static_assert(sizeof page == OS_APP_PAGE, "desktop buffers exceed the shared page");
-static const char *namespace;
+static const os_package_t *package; /* The open app, in the library's view. */
 #endif
 static const os_app_t *active;
 static const os_tilt_t *reading;
@@ -91,15 +81,13 @@ static void page_lend(uint32_t memory)
 #ifdef S3_BOOT_APPS
 const char *s3_app_id(void)
 {
-    return active ? (namespace ? namespace : "qr") : "";
+    return active ? package->id : "";
 }
 
-#ifndef HOST
 bool s3_app_game(void)
 {
-    return active && os_package_group((const os_package_t *)OS_APP_DATA) == OS_GROUP_GAMES;
+    return active && os_package_group(package) == OS_GROUP_GAMES;
 }
-#endif
 #endif
 
 #ifdef S3_SERVICES
@@ -111,32 +99,32 @@ const char *app_caller(void)
 
 bool app_is_chat(void)
 {
-    return active && namespace && !strcmp(namespace, "chat");
+    return active && !strcmp(package->id, "chat");
 }
 
 /* The release VPN calls answer only the app named vpn. */
 bool app_is_vpn(void)
 {
-    return active && namespace && !strcmp(namespace, "vpn");
+    return active && !strcmp(package->id, "vpn");
 }
 #endif
 
 size_t os_load(const char *name, void *data, size_t size)
 {
 #ifdef S3_BOOT_APPS
-    if (namespace)
-        return s3_app_load(namespace, name, data, size);
-#endif
+    return package ? s3_app_load(package->id, name, data, size) : 0;
+#else
     return s3_load(s3_qr_key(name), data, size);
+#endif
 }
 
 bool os_save(const char *name, const void *data, size_t size)
 {
 #ifdef S3_BOOT_APPS
-    if (namespace)
-        return s3_app_save(namespace, name, data, size);
-#endif
+    return package && s3_app_save(package->id, name, data, size);
+#else
     return s3_save(s3_qr_key(name), data, size);
+#endif
 }
 
 void os_forget(const char *name)
@@ -233,7 +221,7 @@ static void start(const os_app_t *app, int64_t now)
 }
 
 #ifdef S3_LIBRARY
-int s3_app_open_card(int k, int64_t now)
+int s3_app_open(int k, int64_t now)
 {
 #ifdef S3_CARD
     if (s3_portal()->state != USB_OFF)
@@ -243,53 +231,26 @@ int s3_app_open_card(int k, int64_t now)
         return S3_APPS_GONE;
     /* The library works in the page before the app gets it. */
     const os_app_t *app;
-    s3_apps_open_t why = s3_apps_open(k, page.bytes, &app);
+    const os_package_t *p;
+    s3_apps_open_t why = s3_apps_open(k, page.bytes, &app, &p);
     if (why != S3_APPS_READY)
         return why;
     if (!usable(app))
         return S3_APPS_GONE;
-    namespace = ((const os_package_t *)OS_APP_DATA)->id;
-    s3_notice_focus(namespace);
+    package = p;
+    s3_notice_focus(p->id);
     start(app, now);
     return S3_APPS_READY;
 }
-#endif
-
-bool s3_app_open(unsigned index, int64_t now)
+#else
+int s3_app_open(int k, int64_t now)
 {
-#ifdef S3_CARD
-    if (s3_portal()->state != USB_OFF)
-        return false;
-#endif
-    if (active || index >= S3_APP_COUNT || !page_back())
-        return false;
-#if defined(S3_BOOT_APPS) && !defined(HOST)
-    const os_app_t *app = s3_map_app(index);
-#elif defined(S3_BOOT_APPS)
-    static const struct { const os_app_t *app; const char *id; } apps[] = {
-        {&app_qr, NULL},
-#define S3_PACKAGE(name, key) {&app_##name, #name},
-#include "boot/catalog/apps.inc"
-#undef S3_PACKAGE
-    };
-    const os_app_t *app = apps[index].app;
-#else
-    const os_app_t *app = index == S3_APP_QR ? &app_qr : NULL;
-#endif
-    if (!usable(app))
-        return false;
-#ifdef S3_BOOT_APPS
-    /* QR retains the original numbered keys on existing volumes. */
-#ifdef HOST
-    namespace = apps[index].id;
-#else
-    namespace = index == S3_APP_QR ? NULL : ((const os_package_t *)OS_APP_DATA)->id;
-#endif
-    s3_notice_focus(namespace ? namespace : "qr");
-#endif
-    start(app, now);
-    return true;
+    if (k || active || !usable(&app_qr))
+        return 1;
+    start(&app_qr, now);
+    return 0;
 }
+#endif
 
 void s3_app_close(void)
 {
@@ -315,7 +276,7 @@ void s3_app_close(void)
         page_back();
     }
 #ifdef S3_BOOT_APPS
-    namespace = NULL;
+    package = NULL;
 #endif
     active = NULL;
     typing = tilted = false;
@@ -369,11 +330,14 @@ uint8_t *s3_app_buffer(unsigned size)
 #endif
     if (active || size > sizeof page.bytes || !page_back())
         return NULL;
-#ifdef S3_LIBRARY
     if (size > LIBRARY_AT)
         lend_all();
-#endif
     return page.bytes;
+}
+
+uint8_t *s3_app_staging(unsigned size)
+{
+    return size <= LIBRARY_AT ? s3_app_buffer(size) : NULL;
 }
 
 #ifdef S3_CARD

@@ -2,11 +2,11 @@
  * both caches before returning and leaves this mapping in place. */
 #include "xip.h"
 #include "app.h"
-#ifdef S3_FLASH_STORE
 #include "card/apps.h"
+#include "store.h"
+#ifdef S3_FLASH_STORE
+#include "update/official.h"
 #endif
-#include "scan.h"
-#include "system/catalog.h"
 #include "sumios/system.h"
 #include "sumios/files.h"
 #include "sumios/devices.h"
@@ -24,11 +24,11 @@
 #include <math.h>
 #include "format.h"
 #include "decimal.h"
-#include "../loader/image.h"
 #include "app_bind.h"
-#include "map.h"
-
+#include "../loader/trial.h"
 #include "../mapper.h"
+#include <string.h>
+
 enum { PAGE = (OS_APP_DATA & 0x1ffffff) / OS_APP_PAGE };
 _Static_assert(OS_APP_PAGE == 65536 && OS_APP_DATA == 0x3c000000 + PAGE * OS_APP_PAGE &&
                OS_APP_CODE == 0x42000000 + PAGE * OS_APP_PAGE, "S3 shared MMU window");
@@ -41,68 +41,16 @@ _Static_assert(S3_SERVICE_SLOTS == 0
                , "a service for every export of the SDK");
 #undef EXPORT
 
-_Static_assert(sizeof targets / sizeof *targets == S3_APP_COUNT &&
-               sizeof images / sizeof *images == S3_APP_COUNT, "native package list");
-
-static bool complete;
-
-void s3_catalog_init(void *scratch, void (*send)(const char *))
-{
-    complete = s3_scan(scratch, send, targets, S3_APP_COUNT);
-}
-
 /* The app window is MMU entries PAGE to PAGE + CATALOG_PAGES_MAX - 1 (256 to
  * 259), shared by the code and data aliases. The system's mapped payload
- * uses entries 16 to 53. Every other entry stays free. */
+ * uses entries 16 to 53 and the library's view 64 to 108. */
 static const uint8_t *window(uint32_t offset, unsigned pages)
 {
-#ifdef S3_FLASH_STORE
     s3_library_window(PAGE, offset, pages);
-#else
-    map_app_window(PAGE, offset, pages, CATALOG_PAGES_MAX);
-#endif
     return (const uint8_t *)OS_APP_DATA;
 }
 
-const os_app_t *s3_map_app(unsigned index)
-{
-    if (index >= S3_APP_COUNT)
-        return NULL;
-    const os_app_t *app = s3_map_package(&images[index], targets[index].offset, services.count,
-                                         window);
-    if (app)
-        *(const os_table_t *volatile *)OS_TABLE_AT = &services;
-    return app;
-}
-
-#ifdef S3_FLASH_STORE
-#include "card/cache.h"
-
-const image_t *s3_package_pin(unsigned index)
-{
-    return index < S3_APP_COUNT ? &images[index] : NULL;
-}
-
-bool s3_package_stage(unsigned index, const uint8_t *bytes)
-{
-    if (index >= S3_APP_COUNT || !complete)
-        return false;
-    /* A verified identical package already in flash needs no writes. */
-    if (targets[index].offset)
-        return s3_map_app(index) != NULL;
-    if (!cache_store(index, &images[index], bytes))
-        return false;
-    targets[index].offset = cache_address(index);
-    return s3_map_app(index) != NULL;
-}
-
-#include "card/apps.h"
-#include "store.h"
-#include <string.h>
-#include "update/official.h"
-#include "../loader/trial.h"
-
-static const os_app_t *s3_apps_board_map(const image_t *pin, uint32_t address)
+static const os_app_t *map(const image_t *pin, uint32_t address)
 {
     const os_app_t *app = s3_map_package(pin, address, services.count, window);
     if (app)
@@ -111,42 +59,56 @@ static const os_app_t *s3_apps_board_map(const image_t *pin, uint32_t address)
 }
 
 #define USED_KEY "apps"
-static bool s3_apps_board_load(uint8_t *used)
+static bool load(uint8_t *used)
 {
     memset(used, 0, LIBRARY_PAGES_MAX);
     s3_app_load(S3_SYSTEM_ID, USED_KEY, used, S3_LIBRARY_PAGES);
     return true;
 }
 
-static void s3_apps_board_save(const uint8_t *used)
+static void save(const uint8_t *used)
 {
     s3_app_save(S3_SYSTEM_ID, USED_KEY, used, S3_LIBRARY_PAGES);
 }
 
-static void s3_apps_board_offer(void *work, size_t size)
-{
-    s3_official_card(work, size);
-}
-
-static void s3_apps_board_progress(void)
+static void progress(void)
 {
     s3_watchdog_progress();
 }
 
+#ifdef S3_FLASH_STORE
+static void offer(void *work, size_t size)
+{
+    s3_official_card(work, size);
+}
+#endif
+
 static const s3_apps_board_t board = {
     .flash = {(const uint8_t *)S3_LIBRARY_VIEW, S3_LIBRARY_PAGES, s3_library_read,
               s3_library_program, s3_library_erase},
-    .pinned = targets, .count = S3_APP_COUNT,
-    .known = known, .known_count = S3_KNOWN,
-    .map = s3_apps_board_map, .listed = s3_official, .named = s3_official_named,
-    .offer = s3_apps_board_offer, .load = s3_apps_board_load, .save = s3_apps_board_save,
-    .working = s3_apps_board_progress, .memory = s3_app_library_memory, .lent = s3_app_page_lent,
+    .known = known_apps, .known_count = S3_KNOWN, .map = map,
+#ifdef S3_FLASH_STORE /* Otherwise a test image with the table alone. */
+    .listed = s3_official, .named = s3_official_named, .offer = offer,
+#endif
+    .load = load, .save = save, .working = progress,
+    .memory = s3_app_library_memory, .lent = s3_app_page_lent,
 };
 
-void s3_library_start(void)
+void s3_library_start(void (*send)(const char *))
 {
-    /* Mapped for reading for good, like the release's view of the partition. */
+    /* For good, like the release's view of the partition. */
     map_flash_pages(S3_LIBRARY_ENTRY, S3_APPS, S3_LIBRARY_PAGES);
     s3_apps_start(&board, (uint16_t)services.count);
+    unsigned n = (unsigned)s3_apps_count();
+    char line[] = "@apps 000\n";
+    char *p = line + sizeof line - 2;
+    do {
+        *--p = '0' + n % 10;
+        n /= 10;
+    } while (n);
+    /* The digits moved up against the space. */
+    char *to = line + 6;
+    while ((*to++ = *p++)) {
+    }
+    send(line);
 }
-#endif

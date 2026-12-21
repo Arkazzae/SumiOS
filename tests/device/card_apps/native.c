@@ -3,7 +3,7 @@
  * are only in flash, six pages free, and on the card wide (four pages),
  * narrow, spare (one page) and probe on a signed list, foreign off it, and
  * mismatch, whose bytes the list names under another id. Probe imports
- * services no pinned app uses; the board refuses them in absent.c. Only
+ * services no other app uses; the board refuses them in absent.c. Only
  * for emulator disks. */
 #include "card/apps.h"
 #include "card/files.h"
@@ -129,17 +129,9 @@ static const s3_apps_board_t board = {
     .lent = lent_count,
 };
 
-static int find(const char *id)
-{
-    for (int k = 0; k < s3_apps_count(); ++k)
-        if (!strcmp(s3_apps_app(k, "en").id, id))
-            return k;
-    return -1;
-}
-
 static bool installed(const char *id)
 {
-    int k = find(id);
+    int k = s3_apps_find(id);
     return k >= 0 && s3_apps_app(k, "en").flash;
 }
 
@@ -147,12 +139,15 @@ static bool installed(const char *id)
 static s3_apps_open_t opened(const char *id, uint32_t words)
 {
     const os_app_t *app = NULL;
-    int k = find(id);
+    const os_package_t *package = NULL;
+    int k = s3_apps_find(id);
     if (k < 0)
         return S3_APPS_GONE;
-    s3_apps_open_t why = s3_apps_open(k, work, &app);
+    s3_apps_open_t why = s3_apps_open(k, work, &app, &package);
     if (why != S3_APPS_READY)
-        return app ? S3_APPS_GONE : why;
+        return app || package ? S3_APPS_GONE : why;
+    if (strcmp(package->id, id))
+        return S3_APPS_GONE;
     fixture_t f = {0};
     app->open(&f, 0);
     bool ok = f.sum == fixture_sum(words) && f.last == WORD(words - 1) &&
@@ -165,8 +160,9 @@ static s3_apps_open_t opened(const char *id, uint32_t words)
 static bool probed(void)
 {
     const os_app_t *app = NULL;
-    int k = find("probe");
-    if (k < 0 || s3_apps_open(k, work, &app) != S3_APPS_READY)
+    const os_package_t *package;
+    int k = s3_apps_find("probe");
+    if (k < 0 || s3_apps_open(k, work, &app, &package) != S3_APPS_READY)
         return false;
     probe_t p = {0};
     app->open(&p, 0);
@@ -223,7 +219,7 @@ void probe(void)
         return;
     }
     emit("@apps-spare\n");
-    /* Its imports are on no pinned app's list. */
+    /* No other app here has its imports. */
     if (!probed() || !installed("probe")) {
         emit("!apps-probe\n");
         return;

@@ -5,7 +5,6 @@ import io
 import json
 from pathlib import Path
 import shutil
-import struct
 import sys
 import tempfile
 import zipfile
@@ -13,7 +12,7 @@ import zipfile
 from disk import LAYOUT, OUT, programs
 from flash_layout import TABLE, apps_identity, compose, partition_table
 from emulator.run import packages
-from catalog.bind import NAMES, native_image
+from catalog.bind import known
 from build import image as app_partition
 from image import encode
 from xtensa_elf import Elf
@@ -96,13 +95,9 @@ def verify_primary(elf, primary, apps):
         raise ValueError("Expected the board USB and motion drivers")
     if not {"ncm_open", "s3_portal_step", "net_step", "portal_auth_pair", "tcp_input", "ip_input"} <= symbols:
         raise ValueError("Expected the native USB Portal")
-    pins = bytearray()
-    for name in NAMES:
-        blob = apps[name]
-        words = struct.unpack(">8I", hashlib.sha256(blob).digest())
-        pins.extend(struct.pack("<9I", len(blob), *words))
-    if program.constant("images") != pins:
-        raise ValueError("Native package pins and packages disagree")
+    # The table ends with an empty row (bind.py), so it is never empty.
+    if program.constant("known_apps") != known(apps) + bytes(52):
+        raise ValueError("The table of official packages names other packages")
 
 
 def verify_loader(elf, loader, version):
@@ -117,7 +112,7 @@ def verify_loader(elf, loader, version):
 
 
 def catalog():
-    # The complete catalog and its order come from the source manifests.
+    # The apps and their order come from the source manifests.
     # packages() checks the CRC, size and ID of every current package.
     return {name: (OUT / "apps" / f"{name}.app").read_bytes() for name in packages()}
 
@@ -125,11 +120,10 @@ def catalog():
 def app_image(apps):
     raw = app_partition(apps.values(), LAYOUT["apps"].size)
     if raw != (OUT / "apps/apps.bin").read_bytes():
-        raise ValueError("Release app partition does not match the catalog")
-    raw = native_image(apps, len(raw))
+        raise ValueError("Release app partition does not match the packages")
     if raw != (BOARD / "apps.bin").read_bytes():
-        raise ValueError("Incorrect native cache slots")
-    return bytes(raw)
+        raise ValueError("The board's app partition is not the release's")
+    return raw
 
 
 def entries(*, factory=False):
@@ -137,7 +131,6 @@ def entries(*, factory=False):
     apps = catalog()
     elf = (BOARD / "primary.elf").read_bytes()
     verify_primary(elf, slots["system_a"], apps)
-    pins = hashlib.sha256(Elf(elf).constant("images")).digest()
     version = (ROOT / "version.txt").read_text().strip()
     verify_loader((BOARD / "loader.elf").read_bytes(), loader, version)
     slots["apps"] = app_image(apps)
@@ -149,12 +142,11 @@ def entries(*, factory=False):
     manifest = {
         "format": 1, "target": "cardputer-adv", "machine": "esp32s3",
         "channel": "native-factory" if factory else "native-qemu",
-        "source_version": version, "catalog_sha256": pins.hex(),
+        "source_version": version, "known_sha256": digest(known(apps)),
         "bytes": len(raw), "sha256": digest(raw),
         "regions": {name: {"offset": 0 if name == "loader" else LAYOUT[name].offset,
                             "bytes": len(data), "sha256": digest(data)} for name, data in parts.items()},
-        "packages": {name: {"launchable": name in NAMES, "sha256": digest(blob)}
-                     for name, blob in apps.items()},
+        "packages": {name: digest(blob) for name, blob in apps.items()},
     }
     if factory:
         table = partition_table(LAYOUT)

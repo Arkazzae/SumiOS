@@ -7,7 +7,7 @@
 #include "uart.h"
 #include "vault.h"
 
-static unsigned step, polls, used, offset, length;
+static unsigned step = 1, polls, used, offset, length;
 static uint8_t received[640], request[256], local[6];
 static char code[7];
 
@@ -125,7 +125,6 @@ int s3_key_typing(bool typing)
     if (step >= 7 && step <= 10)
         usb_model_take(1, packet);
     switch (step) {
-    case 0: ++step; return S3_KEY_RIGHT;
     case 1: ++step; return S3_KEY_ENTER;
     case 2: ++step; return 'c';
     case 3: ++step; return 'p';

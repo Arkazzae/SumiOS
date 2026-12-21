@@ -21,7 +21,7 @@ FRAME_SIZE = 240 * 135 * 2
 
 
 def packages():
-    """Follow the app builder's folder order, independently of the guest scanner."""
+    """The built packages in the app builder's folder order, each one checked."""
     folder = ROOT / "build/s3/boot/apps"
     result = {}
     for manifest in sorted((ROOT / "apps").glob("*/app.json")):
@@ -42,7 +42,10 @@ def frame_crcs(packaged):
     if len(raw) != (120 if packaged else 12) * FRAME_SIZE:
         raise ValueError("Unexpected number of native RGB565 frames")
     crcs = [zlib.crc32(raw[i:i + FRAME_SIZE]) for i in range(0, len(raw), FRAME_SIZE)]
-    if len(set(crcs[:12])) != 11 or crcs[0] != crcs[11] or crcs[0] != crcs[-1]:
+    # The packaged launcher starts on System, which the tour also returns to.
+    distinct = 10 if packaged else 11
+    if (len(set(crcs[:12])) != distinct or crcs[0] != crcs[11] or crcs[0] != crcs[-1] or
+            (packaged and crcs[5] != crcs[0])):
         raise ValueError("Invalid host navigation sequence")
     if packaged and (len(set(crcs[12:16])) != 4 or crcs[15] != crcs[16]):
         raise ValueError("Invalid Level calibration frames")
@@ -77,19 +80,16 @@ def frame_crcs(packaged):
     return crcs
 
 
-def catalog(apps, refused=False):
-    if apps is None:
-        return []
-    from catalog.bind import NAMES
-    order = [name for name in apps if name not in NAMES]
-    order.extend(name for name in (*reversed(NAMES[2:]), "qr", "level") if name in apps)
-    markers = [f"@app {name} {apps[name]:08x}" for name in order]
-    return [*markers, f"@apps {len(apps)}", "@qr-refused" if refused else "@qr-mapped"]
+def catalog(apps):
+    """What the board says once its library has read the apps partition."""
+    return [] if apps is None else [f"@apps {len(apps)}"]
 
 
 def desktop(apps=None, refused=False, level_refused=False):
     crcs = frame_crcs(apps is not None)
-    markers = ["S3:primary", "@desktop", *catalog(apps, refused)]
+    markers = ["S3:primary", "@desktop", *catalog(apps)]
+    if apps is not None:
+        markers.append("@qr-refused" if refused else "@qr-mapped")
     if refused:
         crcs = [crcs[0], *crcs[12:15]]
     if level_refused:
@@ -188,6 +188,17 @@ def boot(qemu, directory, name, sequence, *, persist=False):
     return trace
 
 
+def snapshots(raw):
+    """Offset, magic, generation, bytes and CRC of each commit in the first bank."""
+    at = 0x11000
+    while at < 0x14000 and raw[at:at + 4] in (b"SKV1", b"SKV2"):
+        magic, generation, size, crc = struct.unpack_from("<4sIII", raw, at)
+        if not 54 <= size <= 0x14000 - at:
+            raise RuntimeError(f"Bad size of the native snapshot at {at:#x}")
+        yield at, magic, generation, size, crc
+        at += (size + 255) & ~255
+
+
 def persistence(qemu, directory, startup, translated):
     source = directory / "session.raw"
     if source.is_symlink() or not source.is_file() or source.stat().st_size != 8 * 1024 * 1024:
@@ -215,32 +226,39 @@ def persistence(qemu, directory, startup, translated):
         original = run("@created")
         updated = run("@updated")
         run("@restored")
-        # Optional Level calibration, QR, timer, settings, idle save and one appended edit.
-        level = "@qr-mapped" in startup
-        commits = 6 if level else 5
-        last = 0x11000 + (commits - 1) * 256
-        if (original[0x11000:last] != updated[0x11000:last] or
-                updated[last:last + 4] != b"SKV2"):
+        # Optional Level calibration, QR, timer, settings and idle save. With
+        # apps, also when each was last opened, in a commit of its own or
+        # together with other values. Then one appended edit.
+        level = any(line.startswith("@apps") for line in startup)
+        before, commits = list(snapshots(original)), list(snapshots(updated))
+        if (len(commits) != len(before) + 1 or len(commits) < (6 if level else 5) or
+                original[0x11000:commits[-1][0]] != updated[0x11000:commits[-1][0]]):
             raise RuntimeError("Missing or overwritten commit")
 
         # Independently check the on-disk CRC and exercise generation wrap.
         wrapped = bytearray(updated)
-        for i in range(commits):
-            at = 0x11000 + i * 256
-            magic, generation, size, crc = struct.unpack_from("<4I", wrapped, at)
+        zero = struct.pack("<16s16sHii", b"level", b"zero", 8, 0, 3000)
+        setting = struct.pack("<16s16sH3sBBBB", b"!system", b"display", 7, b"pl", 8, 2, 6, int(level))
+        opened = struct.pack("<16s16sH", b"!system", b"apps", 45)
+        have = {zero: 0, setting: 0, opened: 0}
+        for i, (at, magic, generation, size, crc) in enumerate(commits):
             body = wrapped[at + 16:at + size]
-            preferences = i >= commits - 3
-            signature = b"SKV2" if level or preferences else b"SKV1"
-            if (magic != int.from_bytes(signature, "little") or generation != i + 1 or not 54 <= size <= 256 or
-                    zlib.crc32(wrapped[at:at + 12] + body) != crc):
+            if generation != i + 1 or zlib.crc32(wrapped[at:at + 12] + body) != crc:
                 raise RuntimeError(f"Bad native snapshot {i}")
-            if level and not body.endswith(struct.pack("<16s16sHii", b"level", b"zero", 8, 0, 3000)):
-                raise RuntimeError("Missing or incorrect Level calibration")
-            setting = struct.pack("<16s16sH3sBBBB", b"!system", b"display", 7, b"pl", 8, 2, 6, int(level))
-            if (setting in body) != preferences:
-                raise RuntimeError("Incorrect display settings")
-            struct.pack_into("<I", wrapped, at + 4, (i + 1 - commits) & 0xffffffff)
+            for value in have:
+                if have[value] and value not in body:
+                    raise RuntimeError(f"Native snapshot {i} lost {value[:32]!r}")
+                have[value] += value in body
+            tail = any(value in body for value in have)
+            if (magic == b"SKV2") != tail or (zero in body and not body.endswith(zero)):
+                raise RuntimeError(f"Bad order or format of the native snapshot {i}")
+            struct.pack_into("<I", wrapped, at + 4, (i + 1 - len(commits)) & 0xffffffff)
             struct.pack_into("<I", wrapped, at + 12, zlib.crc32(wrapped[at:at + 12] + body))
+        # Settings, idle save and the edit come last. Level comes first.
+        if have[setting] != 3 or (level and (have[zero] < 5 or have[opened] < 5)):
+            raise RuntimeError("Missing settings, Level calibration or times of opening")
+        last, _, _, size, _ = commits[-1]
+        after_last = last + ((size + 255) & ~255)
         disk.write_bytes(wrapped)
         run("@restored")
 
@@ -275,35 +293,48 @@ def persistence(qemu, directory, startup, translated):
             disk.write_bytes(trial)
             saved = run("@setup-committed")
             home = struct.pack("<16s16sH6B", b"!system", b"home", 6, 1, 1, 1, 0, 0, 0)
-            if home not in saved[last + 256:0x20000]:
+            if home not in saved[after_last:0x20000]:
                 raise RuntimeError("Missing or incorrect home record")
             run("@home-restored")
 
 
-def card_launch(qemu, directory, apps, flash, source):
-    def begin(entries):
-        return ["S3:primary", "@ready", *catalog(entries), "@store-ready", "@first",
-                f"F{zlib.crc32(flash):08x}", "@interactive", "@timer-ok"]
+def signed_card(qemu, directory, startup):
+    """A signed update on the card, a changed one and a card pulled out.
+    Looking at them writes nothing to flash."""
+    disk = directory / "card.raw"
+    before = digest(disk)
+    boot(qemu, directory, disk.name, [*startup, "@card-signed", "@card-rejected",
+                                      "@card-rejected", "@card-ok"], persist=True)
+    if digest(disk) != before:
+        raise RuntimeError("Reading an update from the card changed flash")
 
-    missing = {name: crc for name, crc in apps.items() if name != "level"}
-    disk = directory / f"{source}.raw"
+
+def usb_install(qemu, directory, apps, startup):
+    """Level over USB, declined first, then in the pages it had, and opened
+    again after a restart."""
+    def begin(count):
+        return [f"@apps {count}" if line.startswith("@apps") else line for line in startup]
+
+    disk = directory / "transfer.raw"
     expected = bytearray(disk.read_bytes())
-    # No store, original app, cache tag or other flash byte may change.
     level = (ROOT / "build/s3/boot/apps/level.app").read_bytes()
-    start = len(expected) - 65536
+    release = (ROOT / "build/s3/boot/apps/apps.bin").read_bytes()
+    start = len(expected) - len(release) + release.index(level)
+    if set(expected[start:start + len(level)]) != {255}:
+        raise ValueError("Expected a disk without Level")
     expected[start:start + len(level)] = level
-    if source == "card":
-        steps = ["@card-signed", "@card-rejected", "@card-failed", "@previous-ok",
-                 "@card-failed", "@previous-ok", "@card-open"]
-    else:
-        steps = ["@usb-confirm", "@usb-declined", "@usb-installed"]
-    boot(qemu, directory, disk.name, [*begin(missing), *steps, "@motion-offline"], persist=True)
-    if disk.read_bytes() != expected:
-        raise RuntimeError("Card launch changed unexpected bytes on flash")
-    cached = {**missing, "level": apps["level"]}
-    boot(qemu, directory, disk.name, [*begin(cached), "@motion-offline"], persist=True)
-    if disk.read_bytes() != expected:
-        raise RuntimeError("Cached app launch changed flash")
+
+    def check(what):
+        # The store may keep when Level was opened. Nothing else changes.
+        after = disk.read_bytes()
+        if after[:0x10000] != expected[:0x10000] or after[0x20000:] != expected[0x20000:]:
+            raise RuntimeError(f"{what} changed unexpected bytes on flash")
+
+    boot(qemu, directory, disk.name, [*begin(len(apps) - 1), "@usb-confirm", "@usb-declined",
+                                      "@usb-installed", "@motion-offline"], persist=True)
+    check("USB install")
+    boot(qemu, directory, disk.name, [*begin(len(apps)), "@motion-offline"], persist=True)
+    check("Opening the installed app")
 
 
 def official(qemu, directory):
@@ -325,8 +356,8 @@ def official(qemu, directory):
 
 def card_apps(qemu, directory):
     """Apps on the card: copied, refused, run, evicted and run again without
-    the card, one with services no pinned app imports. Only the library's
-    pages and the official list change."""
+    the card, one with services no other app imports. Only the apps
+    partition and the official list change."""
     with tempfile.TemporaryDirectory(prefix="sumi-flash-") as work:
         disk = Path(work) / "card-apps.raw"
         shutil.copyfile(directory / "card-apps.raw", disk)
@@ -340,13 +371,13 @@ def card_apps(qemu, directory):
     sys.path.insert(0, str(ROOT / "tools"))
     from flash_layout import partitions
     apps = partitions()["apps"]
-    library = apps.offset + 17 * 65536
+    end = apps.offset + apps.size
     official = (0xb000, 0xf000)
     changed = [i for i in range(0, len(before), 4096) if before[i:i + 4096] != after[i:i + 4096]]
-    outside = [i for i in changed if not (apps.offset <= i < library or official[0] <= i < official[1])]
-    if outside or before[library:] != after[library:]:
+    outside = [i for i in changed if not (apps.offset <= i < end or official[0] <= i < official[1])]
+    if outside:
         raise RuntimeError(f"Card apps changed flash outside the library: {[hex(i) for i in outside]}")
-    if not any(apps.offset <= i < library for i in changed):
+    if not any(apps.offset <= i < end for i in changed):
         raise RuntimeError("Card apps wrote nothing to the library")
 
 
@@ -415,10 +446,10 @@ def main():
     flash = FRAMES.with_name("flash-apps.rgb565" if args.apps else "flash.rgb565").read_bytes()
     if len(flash) != FRAME_SIZE:
         raise ValueError("Invalid flash launcher reference")
-    startup = ["S3:primary", "@ready", *catalog(apps), "@store-ready", "@first",
+    startup = ["S3:primary", "@ready", "@store-ready", *catalog(apps), "@first",
                f"F{zlib.crc32(flash):08x}", "@interactive", "@timer-ok"]
     boot(qemu, directory, "cardputer.raw", startup)
-    polish = FRAMES.with_name("flash-pl.rgb565").read_bytes()
+    polish = FRAMES.with_name("flash-apps-pl.rgb565" if args.apps else "flash-pl.rgb565").read_bytes()
     if len(polish) != FRAME_SIZE or polish == flash:
         raise ValueError("Invalid Polish launcher reference")
     translated = [f"F{zlib.crc32(polish):08x}" if line.startswith("F") else line for line in startup]
@@ -438,19 +469,14 @@ def main():
         boot(qemu, directory, "voice.raw",
              [*startup, "@voice-saved", "@voice-paused", "@voice-end", "@voice-offline", "@voice-ok",
               "@player-app", "@player-background", "@player-end"])
-        for source in ("card", "transfer"):
-            card_launch(qemu, directory, apps, flash, source)
+        signed_card(qemu, directory, startup)
+        usb_install(qemu, directory, apps, startup)
         card_apps(qemu, directory)
-        level = bytearray((ROOT / "build/s3/boot/apps/level.app").read_bytes())
-        level[-1] ^= 1
-        changed = {**apps, "level": zlib.crc32(level[16:])}
-        boot(qemu, directory, "changed-level.raw", desktop(changed, level_refused=True))
-        qr = bytearray((ROOT / "build/s3/boot/apps/qr.app").read_bytes())
-        qr[-1] ^= 1
-        apps["qr"] = zlib.crc32(qr[16:])
-        boot(qemu, directory, "changed-app.raw", desktop(apps, refused=True))
-        del apps["qr"]
-        boot(qemu, directory, "bad-app.raw", desktop(apps, refused=True))
+        # A changed package still counts as an app. The gate refuses it when
+        # it opens, whether its CRC was repaired or not.
+        boot(qemu, directory, "changed-level.raw", desktop(apps, level_refused=True))
+        for name in ("changed-app", "bad-app"):
+            boot(qemu, directory, f"{name}.raw", desktop(apps, refused=True))
     rescue = FRAMES.with_name("rescue.rgb565").read_bytes()
     if len(rescue) != FRAME_SIZE or rescue == flash:
         raise ValueError("Invalid rescue launcher reference")

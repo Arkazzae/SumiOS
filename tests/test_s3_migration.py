@@ -20,7 +20,6 @@ def main():
     folder = OUT.parent / "cardputer/with-apps"
     loader, images = programs(folder)
     images["apps"] = (folder / "apps.bin").read_bytes()
-    prefix = ["S3:primary", "@ready", *catalog(packages())]
     with tempfile.TemporaryDirectory(prefix="sumi-migrate-") as work:
         root = Path(work)
         source, target = root / "legacy.bin", root / "native.bin"
@@ -29,14 +28,14 @@ def main():
         if source.read_bytes() != SAMPLE:
             raise RuntimeError("Backup changed")
         for volume, status, frame in ((source, "@store-disabled", "ram-only"),
-                                      (target, "@store-ready", "flash-pl")):
+                                      (target, "@store-ready", "flash-apps-pl")):
             images["settings"] = volume.read_bytes()
             raw = compose(LAYOUT, loader, images)
             crc = zlib.crc32((OUT.parent / f"{frame}.rgb565").read_bytes())
             disk = root / f"{volume.stem}.raw"
             disk.write_bytes(raw)
             boot(os.path.abspath(qemu), root, disk.name,
-                 [*prefix, status, "@first", f"F{crc:08x}", "@interactive", "@timer-ok"],
+                 ["S3:primary", "@ready", status, *catalog(packages()), "@first", f"F{crc:08x}", "@interactive", "@timer-ok"],
                  persist=True)
             if disk.read_bytes() != raw:
                 raise RuntimeError("Startup changed the settings or another flash region")

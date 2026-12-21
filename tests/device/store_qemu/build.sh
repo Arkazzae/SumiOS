@@ -37,7 +37,7 @@ for file in svc/net.c svc/stack.c svc/system.c svc/room.c svc/conn.c svc/http.c 
            svc/tasks.c svc/app_store.c svc/system_update.c fiber.c fiber_s3.S ip/core.c ip/tcp.c \
            ip/dhcp.c ip/dns.c ip/sntp.c ip/opencores.c tls/client.c tls/aead.c tls/cert.c tls/curve.c \
            tls/hash.c tls/rsa.c crypto/*.c "$dest/roots.c" boot/loader/sha256.c update/ota.c \
-           update/auth.c update/p256.c card/cache.c ../../components/update/src/json.c \
+           update/auth.c update/p256.c ../../components/update/src/json.c \
            ../../components/update/src/update.c store.c format.c decimal.c; do
     n=$((n + 1))
     "$cc" $flags -c "$file" -o "$dest/obj/s3shell-svc-$n-${file##*/}.o"

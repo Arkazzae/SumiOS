@@ -7,6 +7,11 @@
 #include "../../components/ui/src/battery.h"
 #include <string.h>
 
+#ifdef S3_BOOT_APPS
+#include "home.h"
+#include "app.h"
+#include "card/apps.h"
+#else
 /* apps/qr/icon.svg in the same format as the system icons. */
 static const uint8_t qr_data[] = {
     65, 27, 52, 194, 27, 38, 33, 33, 38, 27, 52, 27, 129, 95, 27, 194,
@@ -25,71 +30,50 @@ static const uint8_t qr_data[] = {
     229, 192, 229, 229, 192, 229, 0,
 };
 static const gfx_icon_t qr_icon = {qr_data};
-#ifdef S3_BOOT_APPS
-#include "home.h"
-#include "app.h"
-#include "app_icons.h"
-#ifdef S3_LIBRARY
-#include "card/apps.h"
-#endif
 #endif
 static const struct {
     text_t name;
     const gfx_icon_t *icon;
-} apps[] = {
+} views[] = {
     [COUNTDOWN] = {TEXT_TIMER, &gfx_icon_clock},
     [STOPWATCH] = {TEXT_STOPWATCH, &gfx_icon_timer},
+#ifndef S3_BOOT_APPS
     [QR] = {TEXT_QR_CODES, &qr_icon},
+#endif
     [SYSTEM] = {TEXT_SYSTEM, &gfx_icon_settings},
     [PAD] = {TEXT_PAD, &gfx_icon_notes},
-#ifdef S3_BOOT_APPS
-#define S3_PACKAGE(id, key) [key] = {TEXT_##key, &id##_icon},
-#include "boot/catalog/apps.inc"
-#undef S3_PACKAGE
-#endif
 };
+_Static_assert(sizeof views / sizeof *views == VIEW_END, "every built-in view");
 
 #ifdef S3_BOOT_APPS
 void s3_home_app(int index, const char *language, shell_app_t *out)
 {
-#ifdef S3_LIBRARY
-    if (COUNTDOWN + index >= VIEW_END) {
-        library_app_t a = s3_apps_app(COUNTDOWN + index - VIEW_END, language);
+    int i = COUNTDOWN + index;
+    if (i >= APPS) {
+        library_app_t a = s3_apps_app(i - APPS, language);
         /* Until the shell lists again, an app gone from the library shows
          * without a name and opens nothing. */
         *out = (shell_app_t){a.id ? a.name : "", a.id ? a.english : "", a.icon,
                              a.group == OS_GROUP_GAMES ? SHELL_GAMES : 0, a.id ? a.id : ""};
         return;
     }
-#endif
+    /* Ids no package can have. The home screen keeps cards by them. */
     static const char ids[VIEW_END][LIVE_ID] = {
-        [COUNTDOWN] = "timer", [STOPWATCH] = "stopwatch", [QR] = "qr",
-        [SYSTEM] = "system", [PAD] = "pad",
-#define S3_PACKAGE(name, key) [key] = #name,
-#include "boot/catalog/apps.inc"
-#undef S3_PACKAGE
+        [COUNTDOWN] = "!timer", [STOPWATCH] = "!stopwatch", [SYSTEM] = "!view", [PAD] = "!pad",
     };
-    int i = COUNTDOWN + index;
     *out = (shell_app_t){
         .id = ids[i],
-        .name = s3_text_in(language, apps[i].name),
-        .english = s3_text_in("en", apps[i].name),
-        .icon = apps[i].icon->data,
-        .group = i == SNAKE || i == FISHING ? SHELL_GAMES : 0,
+        .name = s3_text_in(language, views[i].name),
+        .english = s3_text_in("en", views[i].name),
+        .icon = views[i].icon->data,
     };
 }
 
 const uint8_t *s3_home_cover(int index, uint8_t *room)
 {
     (void)room;
-    _Static_assert(sizeof snake_cover == SHELL_COVER_BYTES &&
-                   sizeof fishing_cover == SHELL_COVER_BYTES, "packed game covers");
     int i = COUNTDOWN + index;
-#ifdef S3_LIBRARY
-    if (i >= VIEW_END)
-        return s3_apps_cover(i - VIEW_END);
-#endif
-    return i == SNAKE ? snake_cover : i == FISHING ? fishing_cover : NULL;
+    return i >= APPS ? s3_apps_cover(i - APPS) : NULL;
 }
 #endif
 
@@ -114,13 +98,25 @@ void s3_launcher(gfx_surface_t *surface, unsigned selection, int offset, const c
     (void)battery;
 #endif
     gfx_text(&layer, right, 17, storage, strlen(storage), &status);
-    enum { COUNT = VIEW_END - COUNTDOWN };
-    int position = ((int)selection - COUNTDOWN + COUNT) * UI_ONE -
+    int count = VIEW_END - COUNTDOWN;
+#ifdef S3_BOOT_APPS
+    count += s3_apps_count();
+    gfx_icon_t icons[UI_LAUNCHER_TILES];
+#endif
+    int position = ((int)selection - COUNTDOWN + count) * UI_ONE -
                    offset * UI_ONE / S3_TILE_STEP;
     ui_launcher_t row = {.frac = position % UI_ONE};
     for (int i = 0; i < UI_LAUNCHER_TILES; ++i) {
-        int app = COUNTDOWN + (position / UI_ONE + i - 3) % COUNT;
-        row.tiles[i] = (ui_app_t){s3_text(apps[app].name), apps[app].icon};
+        int app = COUNTDOWN + (position / UI_ONE + i - 3 + count) % count;
+#ifdef S3_BOOT_APPS
+        if (app >= APPS) {
+            library_app_t a = s3_apps_app(app - APPS, s3_preferences()->language);
+            icons[i] = (gfx_icon_t){a.icon};
+            row.tiles[i] = (ui_app_t){a.id ? a.name : "", a.icon ? &icons[i] : NULL};
+            continue;
+        }
+#endif
+        row.tiles[i] = (ui_app_t){s3_text(views[app].name), views[app].icon};
     }
     ui_launcher_tiles(&layer, &row, NULL, NULL);
     uint16_t grey[16];

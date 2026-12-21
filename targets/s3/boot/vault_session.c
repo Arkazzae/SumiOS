@@ -1,6 +1,8 @@
 /* Script the actual package and scheduler against a disposable FAT32 card.
  * The two complete SV01 hashes come from the OpenSSL simulator backend. */
 #include "app.h"
+#include "card/apps.h"
+#include "desktop.h"
 #include "keys.h"
 #include "vault.h"
 #include "tests/files_disk.h"
@@ -63,9 +65,8 @@ int s3_key_typing(bool typing)
         return 0;
     switch (step) {
     case 0:
-        /* Begin on QR. Pass Stopwatch and Timer before wrapping. */
-        if (cursor++ < S3_APP_COUNT - S3_APP_PASSWORDS + 2)
-            return S3_KEY_LEFT;
+        if ((int)cursor++ < APPS - START + s3_apps_find("passwords"))
+            return S3_KEY_RIGHT;
         cursor = 0;
         step = 4;
         return S3_KEY_ENTER;

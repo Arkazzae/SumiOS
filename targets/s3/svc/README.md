@@ -250,8 +250,8 @@ Their peaks in the [QEMU store test](../../../tests/device/store_qemu/run.py):
 | Update look | description and signature on the stack (`look` 3,168), then `update_trust` | 6,672 |
 | Update install | the slot writer on the stack (`install` 1,216), `download` and `ota_feed` | 4,720 |
 
-`app_store.c` keeps one offer of 17 bytes for each of up to 32 pinned
-packages (544), the source address (161) and the facts. `system_update.c`
+`app_store.c` keeps one offer of 17 bytes for each of up to 32
+packages of the board (544), the source address (161) and the facts. `system_update.c`
 keeps what was found (324: version, size, SHA-256, address) and the
 `link_update_t` facts (359). Everything else lives on the task's stack
 while a job runs. The package itself goes into the page the board lends
@@ -361,7 +361,7 @@ A cold-boot image has 284 KiB of data RAM from 0x3fca0000: resident
 data, then BSS, then the 12 KiB main stack and its 64-byte guard. What
 is left above the stack is spare. `make test-s3-apps` links
 `build/s3/services/primary.elf`: the interactive board with
-`S3_SERVICES` and every network call the pinned apps import linked in
+`S3_SERVICES` and every network call the apps import linked in
 (`-Wl,-u,...`: Weather, the job layer and Chat). Its link and
 `image.py` fail when it does not fit.
 
@@ -525,8 +525,8 @@ buffers (about 41 KiB with the
 old fixed pools, Docker's PEM files and Chat's request) are all leases
 on the page the open app lends ([The job layer](#the-job-layer-and-accounts)).
 
-Since Weather, News, Nami, Chat, Mail, FTP, GitHub and Docker are native packages
-(`boot/catalog/apps.inc`), the packaged board is the services image.
+Since Weather, News, Nami, Chat, Mail, FTP, GitHub and Docker are native packages,
+the packaged board is the services image.
 The QEMU sessions for the update, transfer, USB keyboard and audio link
 the same objects. The card, voice and Portal sessions do not: their
 test files leave too little room, and their network calls report
@@ -556,16 +556,18 @@ busy, as in the release.
   JSON reader with `listing.c`'s rules. Each of the board's pinned
   packages gets an offer: the version this system runs, and `NEW`,
   `INSTALLED` or `TOO_NEW`.
-* A native image can map only the packages it pins by size and SHA-256
-  (`boot/catalog/bind.py`). An offer whose kept version is not exactly the
-  pinned package is `TOO_NEW` and is never installed. An id offered twice
-  is never installed.
+* The board pins its packages by size and SHA-256. An offer whose kept
+  version is not exactly the pinned package is `TOO_NEW` and is never
+  installed. An id offered twice is never installed.
+* The interactive board does not link this Store yet. Its [library](../card/README.md#apps)
+  knows apps by id, while this Store still numbers them, so only the
+  tests have a board for it.
 * An install reads the index again for that one id, as `store.c` does for
   the Portal, borrows the board's app page and downloads the package from
   the relative or https address. Then the same checks as the release: the
   length, the SHA-256 against the offer and the pin, and the header's
   magic, size, id and version against the offer. Only then the board
-  stages it into its provisioned cache page (`card/cache.c`).
+  writes it to flash.
 * The index has no signature in the release either. TLS to the source,
   the offer's hash and the firmware's pin are what make a package
   trusted.
@@ -581,7 +583,7 @@ busy, as in the release.
   version whose trial was never confirmed marked as failed.
 * The image is a [native A/B update](../update/README.md): a 256-byte
   signed header, then the primary. The first 256 bytes must pass
-  `ota_authorize` (signature, board, catalog, newer version) and name the
+  `ota_authorize` (signature, board, apps partition, newer version) and name the
   offered version and size before the inactive slot's metadata is erased.
   The rest goes into the slot as it arrives. `ota.c` reads every page
   back and hashes it. Each 512-byte piece comes after a park, so hashing
@@ -624,7 +626,7 @@ CA, the update key, the test package and the signed files are made for
 each build, and only this image and its loader trust the key. Disks
 persist between boots:
 
-1. Level installs into its provisioned page and the runner compares the
+1. Level installs into the apps partition and the runner compares the
    flash bytes. The update is found, written into B and checked: B's
    metadata holds the header, B the image, and nothing is marked tried.
    The next boot starts B on trial (`S3:slot-b`), the image reports the new

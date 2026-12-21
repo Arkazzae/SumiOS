@@ -6,15 +6,17 @@
 #include "card/read.h"
 #endif
 
+/* The built-in views. The launcher shows them first, then the apps of the
+ * library: `selection` is APPS + k for app `k`, and `view` is APPS for any
+ * open app. Only the RAM and rescue builds have QR as a view. */
 enum {
-    HOME, COUNTDOWN, STOPWATCH, QR, SYSTEM, PAD,
-#ifdef S3_BOOT_APPS
-#define S3_PACKAGE(name, key) key,
-#include "boot/catalog/apps.inc"
-#undef S3_PACKAGE
+    HOME, COUNTDOWN, STOPWATCH,
+#ifndef S3_BOOT_APPS
+    QR, SYSTEM, PAD, VIEW_END, START = QR,
+#else
+    SYSTEM, PAD, VIEW_END, START = SYSTEM,
 #endif
-    VIEW_END, LAST_VIEW = VIEW_END - 1,
-    CARD_VIEW = VIEW_END, /* An app of the library on the card, see desktop_t.entry. */
+    APPS = VIEW_END,
 };
 enum motion_view { MOTION_OFF, MOTION_IDLE, MOTION_LOADING, MOTION_READING, MOTION_FAILED };
 typedef struct {
@@ -26,8 +28,8 @@ typedef struct {
     bool setting_time, time_error, shell;
     uint8_t city, digit_count;
     char digits[12];
-    int entry;   /* The app of the library in CARD_VIEW. */
-    int refused; /* Why it did not open, an s3_apps_open_t. */
+    char app[16]; /* The id of the selected app of the library. */
+    int refused;  /* Why it did not open, an s3_apps_open_t. */
 #endif
     int battery; /* -1 until the first calibrated sample. */
 #ifdef S3_CARD
@@ -55,10 +57,15 @@ enum { GO_HOME = 0xffff };
 bool dispatch_event(desktop_t *d, const os_key_t *event);
 bool dispatch(desktop_t *d, int key);
 bool s3_launch(desktop_t *d);
+#ifdef S3_BOOT_APPS
+/* Selects a view or an app. Then, whenever the library may have changed,
+ * finds the selected app again by its id, or System if it is gone. */
+void s3_select(desktop_t *d, unsigned selection);
+void s3_reselect(desktop_t *d);
+#endif
 void render(desktop_t *d, int offset);
 bool exercise(desktop_t *d, unsigned step);
 #ifdef S3_BOOT_APPS
-unsigned s3_app_view(unsigned index);
 enum { FRAME_COUNT = 120 };
 #else
 enum { FRAME_COUNT = 12 };

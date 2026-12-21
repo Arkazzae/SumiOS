@@ -28,6 +28,7 @@ int __wrap_s3_battery_step(s3_battery_t *b, int shown)
 
 #ifdef S3_BOOT_APPS
 #include "bmi270.h"
+#include "card/apps.h"
 #include "civil.h"
 
 /* System sees the absent chip. Attach a simulated chip for Level. Only
@@ -149,17 +150,47 @@ bool s3_keys_init(void)
     return true;
 }
 
+/* Places in the launcher, reached with the right arrow from the last one. */
+enum { SELECT_QR = 700, SELECT_LEVEL, SELECT_VIEW };
+
+static unsigned place(int code)
+{
+#ifdef S3_BOOT_APPS
+    if (code < SELECT_VIEW)
+        return APPS + (unsigned)s3_apps_find(code == SELECT_QR ? "qr" : "level");
+#else
+    if (code == SELECT_QR)
+        return QR;
+#endif
+    return (unsigned)(code - SELECT_VIEW);
+}
+
+/* One key towards it, or 0 there. The launcher wraps after the last app. */
+static int towards(int code)
+{
+    static unsigned at = START;
+#ifdef S3_BOOT_APPS
+    unsigned end = APPS + (unsigned)s3_apps_count();
+#else
+    unsigned end = VIEW_END;
+#endif
+    if (at == place(code))
+        return 0;
+    at = at + 1 < end ? at + 1 : COUNTDOWN;
+    return S3_KEY_RIGHT;
+}
+
 int s3_key_typing(bool typing)
 {
     static const int create[] = {
-        S3_KEY_RIGHT, S3_KEY_ENTER, S3_KEY_ENTER, S3_KEY_ESC, S3_KEY_ESC, S3_KEY_LEFT,
+        SELECT_VIEW + SYSTEM, S3_KEY_ENTER, S3_KEY_ENTER, S3_KEY_ESC, S3_KEY_ESC,
 #ifdef S3_BOOT_APPS
-        S3_KEY_RIGHT, S3_KEY_RIGHT, S3_KEY_RIGHT, START_LEVEL, CALIBRATE, GO_HOME,
-        S3_KEY_LEFT, S3_KEY_LEFT, S3_KEY_LEFT,
+        SELECT_LEVEL, START_LEVEL, CALIBRATE, GO_HOME,
 #endif
+        SELECT_QR,
         S3_KEY_ENTER, 'S', 'U', 'M', 'I', 'O', 'S', S3_KEY_ENTER, GO_HOME,
-        S3_KEY_LEFT, S3_KEY_LEFT, S3_KEY_ENTER, '1', '3', '0', S3_KEY_ENTER, GO_HOME,
-        S3_KEY_RIGHT, S3_KEY_RIGHT, S3_KEY_RIGHT, S3_KEY_ENTER, 'S', S3_KEY_RIGHT,
+        SELECT_VIEW + COUNTDOWN, S3_KEY_ENTER, '1', '3', '0', S3_KEY_ENTER, GO_HOME,
+        SELECT_VIEW + SYSTEM, S3_KEY_ENTER, 'S', S3_KEY_RIGHT,
         S3_KEY_DOWN, S3_KEY_RIGHT, S3_KEY_DOWN, S3_KEY_RIGHT, S3_KEY_DOWN, S3_KEY_RIGHT,
         S3_KEY_ESC,
 #ifdef S3_BOOT_APPS
@@ -167,10 +198,10 @@ int s3_key_typing(bool typing)
         S3_KEY_ENTER,
 #endif
         S3_KEY_ESC,
-        S3_KEY_RIGHT, S3_KEY_ENTER, 'A',
+        SELECT_VIEW + PAD, S3_KEY_ENTER, 'A',
     };
     static const int reopen[] = {
-        S3_KEY_ENTER, ' ', GO_HOME, S3_KEY_RIGHT, S3_KEY_RIGHT, S3_KEY_ENTER, 'B', GO_HOME,
+        SELECT_QR, S3_KEY_ENTER, ' ', GO_HOME, SELECT_VIEW + PAD, S3_KEY_ENTER, 'B', GO_HOME,
     };
     if (!sampled)
         return 0;
@@ -217,11 +248,21 @@ int s3_key_typing(bool typing)
             return S3_KEY_ENTER;
         }
 #endif
+        if (create[n] >= SELECT_QR && create[n] <= SELECT_VIEW + VIEW_END) {
+            int key = towards(create[n]);
+            step -= key != 0;
+            return key;
+        }
         return create[n];
     }
-    if (initial && n < (initial == 1 ? sizeof reopen / sizeof *reopen : 2)) {
-        if ((n == 1 && typing) || (n == 6 && !typing))
+    if (initial && n < (initial == 1 ? sizeof reopen / sizeof *reopen : 3)) {
+        if ((n == 2 && typing) || (n == 6 && !typing))
             emit("!typing\n");
+        if (reopen[n] >= SELECT_QR && reopen[n] <= SELECT_VIEW + VIEW_END) {
+            int key = towards(reopen[n]);
+            step -= key != 0;
+            return key;
+        }
         return reopen[n];
     }
     if (s3_storage() == S3_PENDING || s3_speaker_pending())
@@ -229,9 +270,12 @@ int s3_key_typing(bool typing)
     /* Exercise the mapping again after both program and erase, without
      * a reset in between. Both writing paths finish with Notes selected. */
     if (initial < 2) {
-        static const int again[] = {GO_HOME, S3_KEY_LEFT, S3_KEY_LEFT, S3_KEY_ENTER};
-        if (after_save < sizeof again / sizeof *again)
-            return again[after_save++];
+        static const int again[] = {GO_HOME, SELECT_QR, S3_KEY_ENTER};
+        if (after_save < sizeof again / sizeof *again) {
+            int code = again[after_save++], key = code == SELECT_QR ? towards(code) : code;
+            after_save -= code == SELECT_QR && key;
+            return key;
+        }
         if (typing || !s3_app_key(' ', 0))
             emit("!mapping-after-save\n");
     }

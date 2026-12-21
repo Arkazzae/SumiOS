@@ -1,6 +1,7 @@
 /* QEMU only. Run the package, scheduler and controller against a host
  * on a memory-backed USB bus. There is no physical USB output here. */
 #include "app.h"
+#include "card/apps.h"
 #include "bus.h"
 #include "desktop.h"
 #include "keys.h"
@@ -12,7 +13,7 @@
 #include "sumios/connect.h"
 #include <string.h>
 
-static unsigned step, polls, lefts;
+static unsigned step = 3, polls, moves;
 
 /* The open app's jobs run the release direct services: count them. */
 struct direct;
@@ -69,6 +70,12 @@ static bool report(unsigned id, uint8_t button, uint8_t x, uint8_t key)
     return true;
 }
 
+/* Moves right `count` times in all. */
+static int right(int count)
+{
+    return (int)moves < count ? (++moves, S3_KEY_RIGHT) : 0;
+}
+
 bool s3_key_event(keymap_t *map, int64_t now, os_key_t *out)
 {
     (void)now;
@@ -79,14 +86,12 @@ bool s3_key_event(keymap_t *map, int64_t now, os_key_t *out)
     os_hid_t state;
     *out = (os_key_t){.kind = OS_PRESS};
     switch (step) {
-    case 0: case 1: case 2:
-        /* Begin on QR. Pass Stopwatch and Timer and the apps after the
-         * keyboard before wrapping. */
-        out->code = S3_KEY_LEFT;
-        if (step == 2 && ++lefts < S3_APP_COUNT - S3_APP_KEYBOARD)
-            return true;
-        break;
     case 3:
+        /* From System, the first view. */
+        out->code = right(APPS - START + s3_apps_find("keyboard"));
+        if (out->code)
+            return true;
+        moves = 0;
         out->code = S3_KEY_ENTER;
         break;
     case 4:
@@ -182,10 +187,11 @@ bool s3_key_event(keymap_t *map, int64_t now, os_key_t *out)
     /* News on the board's real job layer: with no card it asks for its
      * feeds, the job ends unconfigured, News reads it, and closing the
      * app leaves no lease, task or page behind. */
-    case 20: case 21:
-        out->code = S3_KEY_RIGHT;
-        break;
-    case 22:
+    case 20:
+        out->code = right(s3_apps_find("news") - s3_apps_find("keyboard"));
+        if (out->code)
+            return true;
+        step = 22;
         out->code = S3_KEY_ENTER;
         break;
     case 23:

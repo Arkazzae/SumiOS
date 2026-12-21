@@ -1,11 +1,11 @@
 /* The Store over the network on the native build: store.c's worker on a
  * fiber. It reads a source's sumios.json (docs/apps.md) and installs a
- * package into its provisioned cache page (../card/cache.c).
+ * package where the board keeps it.
  *
- * A native image pins every package it can map by size and SHA-256. An
- * offer is installable only when the version this system runs is exactly
- * the pinned package, so the index can only offer what the firmware was
- * built with. The same checks as the release follow on the downloaded
+ * The board pins each package it takes by size and SHA-256. An offer is
+ * installable only when the version this system runs is exactly the pinned
+ * package. The interactive board does not link this Store yet: its library
+ * (../card/apps.h) knows apps by id, and this one by a number. The same checks as the release follow on the downloaded
  * bytes: length, SHA-256 against the offer, and the package header's
  * magic, size, id and version against the offer.
  *
@@ -36,7 +36,7 @@ typedef struct {
     bool (*present)(unsigned i);
     /* Room for one whole package in RAM, NULL while it is lent elsewhere. */
     uint8_t *(*buffer)(unsigned size);
-    /* Writes a checked package into its page. */
+    /* Writes a checked package to flash. */
     bool (*stage)(unsigned i, const uint8_t *bytes);
 } svc_store_board_t;
 

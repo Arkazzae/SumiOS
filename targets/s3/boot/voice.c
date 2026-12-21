@@ -3,6 +3,7 @@
 #include "keys.h"
 #include "voice.h"
 #include "app.h"
+#include "card/apps.h"
 #include "desktop.h"
 #include "playback.h"
 #include "tests/silence.h"
@@ -13,7 +14,7 @@
 #include "uart.h"
 #include <string.h>
 
-static unsigned adc, dac, calls, state, before;
+static unsigned adc, dac, calls, state = 1, before, moves;
 static uint8_t power, reset;
 
 bool __wrap_s3_bus_write(uint8_t address, uint8_t reg, const uint8_t *data, size_t count)
@@ -68,7 +69,6 @@ int s3_key_typing(bool typing)
         return 0;
     }
     switch (state) {
-    case 0: ++state; return S3_KEY_RIGHT;
     case 1: ++state; return S3_KEY_ENTER;
     case 2: ++state; return 'M';
     case 3:
@@ -170,7 +170,11 @@ int s3_key_typing(bool typing)
             emit("!player-start\n");
         ++state;
         return GO_HOME;
-    case 20: ++state; return S3_KEY_LEFT;
+    case 20:
+        if ((int)moves++ < APPS - START + s3_apps_find("qr"))
+            return S3_KEY_RIGHT;
+        ++state;
+        return 0;
     case 21: ++state; return S3_KEY_ENTER;
     case 22:
         emit(!strcmp(s3_app_id(), "qr") && s3_play->state == OS_PLAYING ?

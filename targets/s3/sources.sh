@@ -78,8 +78,9 @@ board=../../components/board/src
 drivers="runtime.c scheduler.c idle.S bus.c panel.c $awake -I$board -I../../components/system/src
          $board/bmi270.c $board/bmi270_config.c"
 mapped_sources="$calendar $files $player $desktop ir.c $numbers $package_fonts $vault vault_engine.c $hid svc/offline.c -I../../sdk
-                boot/catalog/scan.c boot/catalog/map.c boot/catalog/xip.c boot/catalog/absent.c boot/loader/sha256.c
-                ../../components/system/src/catalog.c format.c decimal.c"
+                boot/catalog/map.c boot/catalog/xip.c boot/catalog/absent.c boot/loader/sha256.c
+                card/apps.c boot/catalog/gate.c ../../components/system/src/library.c
+                ../../components/system/src/catalog.c flash.c format.c decimal.c"
 interactive="-DDEMO=1 -DS3_FLASH_STORE -DS3_BOOT_APPS -DS3_CARD"
 shared="$out/interactive"
 
@@ -91,10 +92,9 @@ interactive_objects() (
     "$python" -B boot/catalog/bind.py "$out/boot/apps" > "$shared/app_bind.h"
     flags="$common $freestanding -I. $interactive -DS3_MAPPED -DS3_COLD_BOOT -I$shared"
     sources=
-    for arg in $drivers flash.c speaker.c $offline transfer_usb.c vault_random.c -I../../components/update/include \
-               card/read.c card/cache.c update/p256.c update/ota.c ../../components/update/src/update.c \
-               ../../components/update/src/json.c update/official.c $mapped_sources $network \
-               card/apps.c boot/catalog/gate.c ../../components/system/src/library.c; do
+    for arg in $drivers speaker.c $offline transfer_usb.c vault_random.c -I../../components/update/include \
+               card/read.c update/p256.c update/ota.c ../../components/update/src/update.c \
+               ../../components/update/src/json.c update/official.c $mapped_sources $network; do
         case "$arg" in
             -I*) flags="$flags $arg" ;;
             *.c|*.S) sources="$sources $arg" ;;
@@ -166,7 +166,8 @@ cold_boot() {
     elif [ "$mode" = --apps ]; then
         mapped=--mapped
         "$python" -B boot/catalog/bind.py "$out/boot/apps" > "$dir/app_bind.h"
-        set -- "$@" "$out"/shell/board/s3shell-*.o $mapped_sources -DS3_BOOT_APPS -DS3_IR_MODEL -I"$dir" -lm
+        set -- "$@" "$out"/shell/board/s3shell-*.o $mapped_sources -DS3_BOOT_APPS -DS3_IR_MODEL -I"$dir" \
+            -I../../components/update/include -lm
     else
         set -- "$@" $render
     fi

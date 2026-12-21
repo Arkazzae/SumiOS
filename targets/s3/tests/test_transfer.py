@@ -1,4 +1,4 @@
-"""The unmodified serial client against the C parser, FAT, SHA and app cache."""
+"""The unmodified serial client against the C parser, FAT, SHA and app install."""
 from contextlib import redirect_stdout
 from hashlib import sha256
 from io import StringIO
@@ -13,16 +13,16 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "tools/portal_usb")
 import transfer as usb
 from apps.build import HEADER, MAGIC, FORMAT
 
-APP = HEADER.pack(MAGIC, FORMAT, HEADER.size, 2048, 0, 4, 0, 0, 0, 0, 0, b"qr", b"QR",
+APP = HEADER.pack(MAGIC, FORMAT, HEADER.size, 2048, 0, 4, 0, 0, 0, 0, 0, b"sample", b"Sample",
                   b"", 0, 0, 0).ljust(2048, b"+")
 DIGEST = sha256(APP).digest()
-PIN = struct.pack("<9I", len(APP), *struct.unpack(">8I", DIGEST))
+OFFICIAL = struct.pack("<16sI32s", b"sample", len(APP), DIGEST)
 
 
 class Port:
     def __init__(self, path):
         self.p = subprocess.Popen([path], stdin=subprocess.PIPE, stdout=subprocess.PIPE)
-        self.p.stdin.write(PIN)
+        self.p.stdin.write(OFFICIAL)
         self.command = b"N"
         self.damage = None
 
@@ -151,7 +151,11 @@ class Transfers(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Package"):
             usb.upload(self.port, self.path)
         self.assertEqual(self.port.staged, 0)
-        usb.offer(self.port, usb.APP, len(APP), DIGEST, "qr")
+        # The right bytes under another id, or with another size.
+        for size, name in ((len(APP), "other"), (len(APP) - 4, "sample"), (0, "sample")):
+            with self.subTest(name=name, size=size), self.assertRaisesRegex(ValueError, "Package"):
+                usb.offer(self.port, usb.APP, size, DIGEST, name)
+        usb.offer(self.port, usb.APP, len(APP), DIGEST, "sample")
         usb.exchange(self.port, usb.DATA, 0, APP[:1024])
         usb.exchange(self.port, usb.DATA, 1024, bytes(1024))
         with self.assertRaisesRegex(ValueError, "digest mismatch"):

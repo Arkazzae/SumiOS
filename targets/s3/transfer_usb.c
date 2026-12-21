@@ -2,7 +2,7 @@
  * Only the open transfer screen calls these routines. */
 #include "transfer.h"
 #include "app.h"
-#include "boot/catalog/xip.h"
+#include "card/apps.h"
 #ifdef S3_CARD
 #include "usb/hid.h"
 #include "net/portal.h"
@@ -38,7 +38,12 @@ static unsigned send(const uint8_t *bytes, unsigned count)
     return n;
 }
 
+static bool install(const uint8_t *package, uint32_t size)
+{
+    return s3_apps_install(package, size) == S3_APPS_READY;
+}
+
 const s3_transfer_link_t s3_transfer_usb = {
-    .receive = receive, .send = send, .pin = s3_package_pin,
-    .buffer = s3_app_buffer, .stage = s3_package_stage,
+    .receive = receive, .send = send, .official = s3_apps_official,
+    .buffer = s3_app_staging, .install = install,
 };

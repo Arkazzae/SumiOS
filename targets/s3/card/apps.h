@@ -1,13 +1,14 @@
-/* Apps in /apps on the card, through the release's library (system/library.h).
+/* Every app the system knows, through the release's library
+ * (system/library.h): those in the apps partition and those in /apps on
+ * the card. The core has no list of its own and names none of them.
  *
- * The library owns the pages of the apps partition below the pinned
- * packages' pages (card/cache.h), and keeps its shelf in the last of them.
- * The pinned pages stay as they are. Code runs only from flash, so an app
- * that is only on the card is copied there when it opens, in place of
- * apps whose exact file is still on the card if flash is full.
+ * The library owns the whole partition and keeps its shelf in the last
+ * page. Code runs only from flash, so an app that is only on the card is
+ * copied there when it opens, in place of apps whose exact file is still
+ * on the card if flash is full.
  *
- * Writes happen only inside s3_apps_look and s3_apps_open, which take the
- * memory of the app page and so run while no app is open. Every write is
+ * Writes happen only inside s3_apps_look, s3_apps_open and
+ * s3_apps_install, which run while no app is open. Every write is
  * read back. Nothing here knows the chip: the flash, the official list and
  * the app window are the board's, so a computer can test all of it. */
 #pragma once
@@ -15,14 +16,12 @@
 #include "system/library.h"
 #include "sumios/app.h"
 #include "../boot/loader/image.h"
-#include "../boot/catalog/scan.h"
 #include "../boot/catalog/map.h"
 #include "../boot/catalog/gate.h"
 #include "../app.h"
-#include "cache.h"
 
 enum {
-    S3_LIBRARY_PAGES = (CACHE_BASE - S3_APPS) / OS_APP_PAGE,
+    S3_LIBRARY_PAGES = (S3_END - S3_APPS) / OS_APP_PAGE,
     S3_LIBRARY_BYTES = S3_LIBRARY_PAGES * OS_APP_PAGE,
     S3_LIBRARY_ENTRY = 64, /* MMU entries 64 on. The system uses 16 to 53, apps 256 to 259. */
     S3_LIBRARY_VIEW = 0x3c000000 + S3_LIBRARY_ENTRY * OS_APP_PAGE,
@@ -41,8 +40,6 @@ _Static_assert(S3_LIBRARY_ENTRY >= 54, "library view above the system's payload"
  * and writes nothing. */
 typedef struct {
     library_t library;
-    uint16_t hidden[S3_APP_COUNT]; /* Where the pinned ids are in its list, in order. */
-    uint8_t hiding;
 } s3_apps_state_t;
 enum { S3_APPS_STATE = (sizeof(s3_apps_state_t) + 15) & ~15u };
 
@@ -59,8 +56,6 @@ typedef struct {
 
 typedef struct {
     s3_apps_flash_t flash;
-    const s3_entry_t *pinned;  /* The firmware's packages by id, */
-    unsigned count;            /* and how many there are. */
     /* The build's table of official packages, see gate.h. May be empty. */
     const s3_known_t *known;
     unsigned known_count;
@@ -94,12 +89,13 @@ void s3_apps_start(const s3_apps_board_t *board, uint16_t table);
  * S3_APPS_WORK bytes. False when there is no card. */
 bool s3_apps_look(uint8_t *work, bool offer);
 
-/* The apps of the library that are not pinned, by id. Their strings and
+/* The apps, ordered by id. Their strings and
  * icons point into flash and stay valid until the generation changes. */
 int s3_apps_count(void);
 uint32_t s3_apps_generation(void);
 library_app_t s3_apps_app(int k, const char *language);
 const uint8_t *s3_apps_cover(int k);
+int s3_apps_find(const char *id); /* Or -1. */
 
 typedef enum {
     S3_APPS_READY,
@@ -116,8 +112,16 @@ typedef enum {
  * maps it. A newer version on the card that is not on the official list
  * is not copied: the version in flash opens. A copy with the id and size
  * of an app on the list but other bytes is taken away again. `work` has
- * S3_APPS_WORK bytes. */
-s3_apps_open_t s3_apps_open(int k, uint8_t *work, const os_app_t **app);
+ * S3_APPS_WORK bytes. `package` is its header in the view, which stays
+ * readable while the app is open. */
+s3_apps_open_t s3_apps_open(int k, uint8_t *work, const os_app_t **app,
+                            const os_package_t **package);
+
+/* Whether these are the id, size and SHA-256 of an official package. */
+bool s3_apps_official(const char *id, uint32_t size, const uint8_t sha256[32]);
+/* Writes a whole official package from memory to free pages, in place of
+ * another version of the app. `package` is not the board's memory. */
+s3_apps_open_t s3_apps_install(const uint8_t *package, uint32_t size);
 
 /* The catalog's erase and write, on the board's flash. Exposed for tests. */
 bool s3_apps_erase(uint32_t at, uint32_t size);

@@ -8,14 +8,14 @@
  * other build does.
  *
  * On A, the factory slot, it installs Level from the runner's index into
- * its provisioned cache page, then looks for an update and installs it
+ * the apps partition, then looks for an update and installs it
  * into B. The runner resets the emulated flash and checks what the loader
  * starts next. On B, on trial, it reports and confirms itself. */
 #include <string.h>
 #include "boot/uart.h"
 #include "boot/loader/trial.h"
-#include "app.h"
-#include "card/cache.h"
+#include "card/apps.h"
+#include "flash.h"
 #include "clock.h"
 #include "fiber.h"
 #include "scheduler.h"
@@ -119,25 +119,26 @@ static bool fail(const char *why)
 
 /* ---- The board's part of the Store ---------------------------------------- */
 
-static const char *const names[S3_APP_COUNT] = {
-    [S3_APP_QR] = "qr",
-#define S3_PACKAGE(name, key) [S3_APP_##key] = #name,
-#include "boot/catalog/apps.inc"
-#undef S3_PACKAGE
-};
-/* The pins of this image: the loader and the update header bind their hash. */
-const image_t images[S3_APP_COUNT] = {[S3_APP_LEVEL] = TEST_PIN};
-static uint8_t page[8192] __attribute__((aligned(4)));
+enum { LEVEL, SNAKE, APPS };
+static const char *const names[APPS] = {[LEVEL] = "level", [SNAKE] = "snake"};
+static const image_t images[APPS] = {[LEVEL] = TEST_PIN};
+static _Alignas(4) uint8_t page[8192];
+
+/* Each app has a page of the apps partition here. */
+static uint32_t place(unsigned i)
+{
+    return i * OS_APP_PAGE;
+}
 
 static const image_t *pin(unsigned i)
 {
-    return i < S3_APP_COUNT && images[i].size ? &images[i] : NULL;
+    return i < APPS && images[i].size ? &images[i] : NULL;
 }
 
 static bool present(unsigned i)
 {
     uint32_t word;
-    return i < S3_APP_COUNT && cache_read(cache_address(i), &word, 4) && word != UINT32_MAX;
+    return i < APPS && s3_library_read(place(i), &word, 4) && word != UINT32_MAX;
 }
 
 static uint8_t *buffer(unsigned size)
@@ -147,11 +148,21 @@ static uint8_t *buffer(unsigned size)
 
 static bool stage(unsigned i, const uint8_t *bytes)
 {
-    return i < S3_APP_COUNT && cache_store(i, &images[i], bytes);
+    if (!pin(i))
+        return false;
+    for (uint32_t at = 0; at < images[i].size; at += S3_PAGE) {
+        uint32_t back[S3_PAGE / 4], n = images[i].size - at;
+        n = n < S3_PAGE ? n : S3_PAGE;
+        if ((!(at % S3_SECTOR) && !s3_library_erase(place(i) + at)) ||
+            !s3_library_program(place(i) + at, bytes + at, n) ||
+            !s3_library_read(place(i) + at, back, n) || memcmp(back, bytes + at, n))
+            return false;
+    }
+    return true;
 }
 
 static const svc_store_board_t store_board = {
-    .names = names, .count = S3_APP_COUNT, .pin = pin, .present = present,
+    .names = names, .count = APPS, .pin = pin, .present = present,
     .buffer = buffer, .stage = stage,
 };
 
@@ -218,15 +229,15 @@ static bool store(void)
     number(&l, f.state);
     number(&l, f.total);
     number(&l, f.count);
-    const svc_store_offer_t *o = svc_store_offer(S3_APP_LEVEL);
+    const svc_store_offer_t *o = svc_store_offer(LEVEL);
     number(&l, o ? o->state : -1);
-    o = svc_store_offer(S3_APP_SNAKE);
+    o = svc_store_offer(SNAKE);
     number(&l, o ? o->state : -1);
     number(&l, now() - start);
     peak(&l);
     say(&l);
     start = now();
-    if (!svc_store_install(S3_APP_LEVEL, f.token) || !until(svc_store_busy, true, WAIT))
+    if (!svc_store_install(LEVEL, f.token) || !until(svc_store_busy, true, WAIT))
         return fail("!store-install\n");
     svc_store_facts(&f);
     l = (line_t){0};
@@ -234,7 +245,7 @@ static bool store(void)
     number(&l, f.state);
     number(&l, f.why);
     number(&l, f.done);
-    number(&l, present(S3_APP_LEVEL));
+    number(&l, present(LEVEL));
     number(&l, now() - start);
     peak(&l);
     say(&l);

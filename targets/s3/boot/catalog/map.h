@@ -2,11 +2,14 @@
 #include "sumios/app.h"
 #include "../loader/image.h"
 
+/* The apps partition, in whole pages. */
+enum { S3_APPS = 0x530000, S3_END = 0x800000 };
+
 /* Maps `pages` flash pages from `offset` into the app window and returns
  * where its data alias starts. Zero pages unmap the whole window. */
 typedef const uint8_t *(*s3_window_t)(uint32_t offset, unsigned pages);
 
-/* Maps a pinned package of up to CATALOG_PAGES_MAX pages from `offset` and
+/* Maps an official package of up to CATALOG_PAGES_MAX pages from `offset` and
  * returns its descriptor, or NULL with the window unmapped. The page count
  * comes from the pin, and the SHA-256 covers the pin's size from the first
  * mapped byte. Callbacks must lie in the package's code. */

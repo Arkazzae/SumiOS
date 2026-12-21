@@ -408,36 +408,14 @@ static void card(void *context, uint32_t now)
         redraw(s, now);
         return;
     }
-    if (s->reader.update) {
-        if (d->card == CARD_SIGNED) {
-            for (unsigned i = 0; i < sizeof d->checked; ++i)
-                d->checked[i] = update.file.d.version[i];
-            send("@card-signed\n");
-        } else {
-            send("@card-rejected\n");
-        }
-        card_stop(&s->reader);
-        redraw(s, now);
-        return;
+    if (d->card == CARD_SIGNED) {
+        for (unsigned i = 0; i < sizeof d->checked; ++i)
+            d->checked[i] = update.file.d.version[i];
+        send("@card-signed\n");
+    } else {
+        send("@card-rejected\n");
     }
-    bool ready = d->card == CARD_VERIFIED &&
-                 s3_package_stage(d->package, s->reader.fat.out);
     card_stop(&s->reader);
-    if (ready) {
-        d->card = CARD_CLOSED;
-        d->view = HOME;
-        d->selection = s3_app_view(d->package);
-        if (s3_launch(d)) {
-            send("@card-open\n");
-        } else {
-            d->card = CARD_STORAGE;
-            d->view = d->selection = SYSTEM;
-        }
-    } else if (d->card == CARD_VERIFIED) {
-        d->card = CARD_STORAGE;
-    }
-    if (d->card != CARD_CLOSED)
-        send("@card-failed\n");
     redraw(s, now);
 }
 
@@ -462,18 +440,7 @@ static void card_request(session_t *s, uint32_t now)
         s3_arm(&s->tasks[CARD], now, 2, 0);
         return;
     }
-    if (d->package == S3_CARD_RELEASE) {
-        card_update_begin(&s->reader, now, &update);
-        s3_arm(&s->tasks[CARD], now, 2, 0);
-        return;
-    }
-    const image_t *image = s3_package_pin(d->package);
-    uint8_t *buffer = image ? s3_app_buffer(image->size) : NULL;
-    if (!buffer) {
-        d->card = CARD_STORAGE;
-        return;
-    }
-    card_begin(&s->reader, now, image, buffer);
+    card_update_begin(&s->reader, now, &update);
     s3_arm(&s->tasks[CARD], now, 2, 0);
 }
 #endif
@@ -746,17 +713,13 @@ void probe(unsigned entry)
     send("@ready\n");
     for (unsigned i = 0; i < 16; ++i)
         stack_guard[i] = 0xace0face;
-#ifdef S3_BOOT_APPS
-    s3_catalog_init(pixels, emit);
-    send(s3_map_app(S3_APP_QR) ? "@qr-mapped\n" : "@qr-refused\n");
-#endif
 #ifdef S3_FLASH_STORE
     send(s3_store_mount(pixels, sizeof pixels) ? "@store-ready\n" : "@store-disabled\n");
     s3_tools_restore();
     s3_preferences_restore();
 #endif
 #ifdef S3_LIBRARY
-    s3_library_start();
+    s3_library_start(send);
 #endif
     if (!s3_panel_init()) {
         send("!panel\n");
@@ -764,7 +727,7 @@ void probe(unsigned entry)
     }
     unsigned id = s3_panel_probe();
     unsigned madctl = s3_panel_madctl();
-    desktop_t d = {.battery = -1, .selection = QR, .keyboard = s3_keys_init(), .panel = madctl == 0x6c,
+    desktop_t d = {.battery = -1, .selection = START, .keyboard = s3_keys_init(), .panel = madctl == 0x6c,
                    .mhz = s3_ticks_us};
     report('P', id, madctl, d.keyboard);
 #ifdef S3_BOOT_APPS
@@ -772,7 +735,8 @@ void probe(unsigned entry)
         s3_home_start(&d, false);
 #endif
     for (unsigned i = 0; i < (DEMO ? 1 : FRAME_COUNT); ++i) {
-        if (!exercise(&d, i)) {
+        /* An interactive build carries no tour. */
+        if (!DEMO && !exercise(&d, i)) {
             send("!navigation\n");
             return;
         }

@@ -63,11 +63,11 @@ run the command in `README.txt` there. The UART should reach `@first`,
 discards changes to the virtual flash on exit.
 
 The [packager](bundle.py) checks the board executable against the linked
-images, both boot pins, the public key table and the SHA-256 of every
-launchable package. The archive has a fixed order and timestamps. It
+images, both boot pins, the public key table and the table of official
+packages against the apps partition. The archive has a fixed order and timestamps. It
 includes the 8 MiB disk, per-region and per-app metadata, notices and
 SHA-256 checksums. The native loader has a dedicated rescue slot and
-the app partition includes cache tags. Keep this unsigned test disk out
+the app partition is the release's. Keep this unsigned test disk out
 of the web installer, release assets and OTA channels.
 
 The [factory build](../install.md) uses the same board binaries and
@@ -138,32 +138,27 @@ The runner allows 15 seconds of host time between expected UART
 markers, or 40 seconds for audio. Use `S3_QEMU_TIMEOUT=120` on a slow
 machine. This setting leaves the firmware deadlines unchanged.
 
-Before emulation, the [host scanner test](catalog/test_scan.py) checks
-the intact partition and injects corruption and read faults into each
-package in turn. It also checks an oversized length and a duplicate QR ID. QEMU then
-boots with `apps.bin` at 0x530000. The primary reads the catalog through
-the ROM in 4 KiB chunks, borrowing framebuffer memory before drawing.
-The host checks the ordered UART identifiers and CRC32 values against
-the individual `.app` files in [native slot order](../card/README.md).
-The expected count comes from the source manifests. CRC32 covers bytes
-from offset 16 to the package end.
+QEMU boots with `apps.bin` at 0x530000. The [library](../card/README.md#apps)
+reads the package headers through its view of the partition and the board
+reports how many apps it found. The expected count comes from the source
+manifests.
 
 The package primaries omit all app sources. The [binding tool](catalog/bind.py)
-checks each package against its ELF and generates the union of the function
-table entries used by the pinned packages. The [mapping code](catalog/xip.c)
-requires a unique CRC-checked entry for the selected app. The [launch
-checks](catalog/map.c) take the page count from the pin, not from flash:
+checks each package against its ELF and generates the table of services and
+the [gate](catalog/gate.h)'s table of official packages. The library finds
+an app by its id and the gate checks the SHA-256 of its bytes in flash. The
+[launch checks](catalog/map.c) take the page count from the size that passed:
 up to four contiguous 64 KiB pages that end inside the app partition. They
 are mapped to 0x43000000 for instructions and 0x3d000000 for data through
 the same S3 MMU entries. The app window is entries 256 to 259. Entries the
 app does not use are marked invalid, so nothing of a longer app stays
-mapped. The system's mapped payload uses entries 16 to 53, and every other
-entry stays free. The checks compare the SHA-256 of the pin's size from the
-first mapped byte with the build's digest, validate the API and callback
+mapped. The system's mapped payload uses entries 16 to 53 and the library's
+view 64 to 108. Every other entry stays free. The checks compare the SHA-256 of that size from the
+first mapped byte with the same digest, validate the API and callback
 addresses, then publish the service table at the SDK's reserved word. Any
 refusal unmaps the whole window. A missing or changed package leaves the
-launcher usable. The pinned packages are still one page each: SD and USB
-staging hold a package in the 64 KiB app page.
+launcher usable. USB staging holds a package in the 64 KiB app
+page, so a longer one comes from the card.
 
 A [host test](../tests/test_map.c) runs these checks over a flash image in
 memory. It maps packages of one to four pages, refuses a changed byte on
@@ -202,19 +197,20 @@ guard after each pair. The system clears each app's declared state on
 entry and exit, with a limit of 48 KiB per app. Each runs
 at system privilege. There is no general package isolation or preemption.
 
-## Card launch
+## Card and USB
 
 A [separate keyboard fixture](card.c) uses a [simulated SPI device](../tests/card_model.c)
-and a fragmented FAT32 file. On first boot Level is absent from flash.
-The first read loses the card mid-file. The next reads a changed package.
-In both cases the fixture must still map QR and must refuse Level. A third
-attempt opens the original package. The runner compares every byte of the
-disk and requires exactly the Level file in its [native cache slot](../card/README.md).
-The next boot launches it from the carousel with no SPI3 access or writes.
-The [USB fixture](transfer.c) starts from the same missing package.
-It substitutes the endpoint and keys, checks an explicit refusal, then
+and a fragmented FAT32 file. It checks a signed update, then the same file
+with one bit changed, then loses the card mid-file. The runner compares
+every byte of the disk: looking at an update writes nothing. [Another
+test](../../../tests/device/card_apps/native.c) opens apps from a card.
+
+The [USB fixture](transfer.c) starts with Level missing from flash. It
+substitutes the endpoint and keys, checks an explicit refusal, then
 confirms a fresh request and compares each response with the Python
-client's expected bytes. The same full-disk and reboot checks apply.
+client's expected bytes. Level must be back in the pages it had, with no
+other change outside the settings, which keep when each app was last
+opened. The next boot launches it from the carousel with no SPI3 access.
 
 ## What the tests cover
 
@@ -243,12 +239,12 @@ the ROM banner and ordered UART0 output.
 | ip_qemu, after the disks | [OpenCores Ethernet and slirp](../../../tests/device/ip_qemu/run.py) with `restrict=on` | DHCP lease from slirp, 256 KiB each way with matching SHA-256, TLS request to a local `openssl s_server` |
 | vault.raw, only with `--apps` | FAT32 and fixed test salt and nonces | Verify the empty and populated SV01 files against OpenSSL, close and reopen the saved account, and check the TOTP MAC |
 | voice.raw, only with `--apps` | Synthetic microphone, FAT32 and FAT16 cards | Save a silent WAV, reopen, pause, resume, stop and remove the card. Play a silent 48 kHz MP3 across a QR launch and close |
-| card.raw, only with `--apps` | Signed test file and Level missing from flash | Verify a file, reject a changed byte, recover from removal and bad data, load Level and relaunch without the card |
-| transfer.raw, only with `--apps` | USB requests and Level missing from flash | Decline, accept, install, check all flash bytes and launch after reboot |
-| bad-app.raw, only with `--apps` | One bit changed in the final QR package byte | QR is absent from the catalog, launch fails and the home frame matches |
-| changed-app.raw, only with `--apps` | Same change with recomputed CRC | QR is listed, launch fails and the home frame matches |
+| card.raw, only with `--apps` | Signed test file | Verify the file, reject a changed byte, recover from removal, keep every app and every byte of flash |
+| transfer.raw, only with `--apps` | USB requests and Level missing from flash | Decline, accept, install, check all flash bytes outside the settings and launch after reboot |
+| bad-app.raw, only with `--apps` | One bit changed in the final QR package byte | The launch is refused, QR leaves the list and the home frame matches |
+| changed-app.raw, only with `--apps` | Same change with recomputed CRC | The same: the CRC decides nothing |
 | mapped-error.raw and mapped-tail.raw, only with `--apps` | First or last byte of mapped firmware changed | Rescue starts |
-| changed-level.raw, only with `--apps` | Last Level byte changed with recomputed CRC | QR runs, Level launch fails |
+| changed-level.raw, only with `--apps` | Last Level byte changed with recomputed CRC | QR runs, Level is refused and leaves the list |
 | fallback.raw | One bit changed in primary data | Rescue reaches the RAM desktop and leaves a writable disk byte-for-byte unchanged |
 | trial.raw | Two software resets, the second after a watchdog interrupt | Confirmed primary restarts, then the unconfirmed primary is skipped and rescue starts |
 | rejected.raw | One bit changed in each program | Loader emits `S3:halt` and remains silent for at least one second |

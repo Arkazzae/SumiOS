@@ -17,7 +17,5 @@ def select(folder, out, include):
 
 if __name__ == "__main__":
     out = Path(sys.argv[1])
-    # These labels are reachable only in the mapped package desktop.
-    source = root / "targets/s3/boot/catalog/apps.inc"
-    packages = {line.split("(")[1].split(",")[0] for line in source.read_text().splitlines()}
-    select("targets/s3/text", out, lambda key: key not in packages and not key.startswith("card_"))
+    # The rest is reachable only in the packaged desktop.
+    select("targets/s3/text", out, lambda key: not key.startswith("card_"))

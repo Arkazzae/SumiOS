@@ -1,19 +1,16 @@
 # Native microSD storage
 
 In the flash build made by `make s3-apps`, open System, press C and choose
-one of the [supported packages](../app.md) with Left or Right. Enter tries
-to launch that package
-from `/apps`. Esc cancels a read and returns to System. G0 returns home.
-Use the exact `.app` from the same build. Files with the same size and a
-different digest are skipped. Package loading only reads the card.
-Apps can change files. Use a disposable test card until physical testing
-and power-loss testing are complete.
-
-The last two options handle [signed updates](../update/README.md).
+one of the two [signed updates](../update/README.md) with Left or Right.
 `/SUMIOS.S3U` is a native system image for the inactive slot. Enter
 checks it and I authorizes installation. This path is experimental and
-has only been tested on virtual disks. The last option checks a release
-file at `/SUMIOS.UPD` and cannot install it.
+has only been tested on virtual disks. The other option checks a release
+file at `/SUMIOS.UPD` and cannot install it. Esc cancels a read and
+returns to System. G0 returns home. Both only read the card.
+
+Apps on the card open from the launcher and search, see [Apps](#apps).
+Apps can change files. Use a disposable test card until physical testing
+and power-loss testing are complete.
 
 [Voice notes](../README.md#voice-notes) use a private writer. The recording
 starts in an unnamed cluster chain and is published only after the WAV
@@ -36,62 +33,45 @@ removed during a write or an interrupted power supply can leak clusters.
    answered meanwhile. A failed transfer releases CS and the shared pins.
 3. [FAT](fat.c) accepts a FAT16 or FAT32 volume at sector zero or in the
    first supported primary MBR partition. Sectors are 512 bytes. It follows
-   the active FAT, handles fragmented chains, and looks for the short
-   directory entries for `APPS` and the `APP` extension. Only the first
-   256 sectors of each directory are searched. There is no exFAT or GPT support.
-4. The [reader](read.c) checks the entire file against a SHA-256 digest
-   built into the firmware. It borrows the inactive app state area, up to
-   64 KiB. No flash write can happen during a read. Removal, cancellation,
-   invalid geometry and wrong contents all leave the previous app intact.
-5. The firmware reuses a matching installed package. If absent, the
-   [cache](cache.c) can use only its own marked page at the end of the app
-   partition. Each native slot ends with `S3CACHE1`, the size and eight
-   SHA-256 words in little-endian order. The writer never erases a sector.
-   It verifies every programmed page and commits the first word last.
-   A retry can reuse bytes that already match. An incompatible partial
-   write blocks that slot. Programming is synchronous after verification.
-   Every launch, including a cache hit, checks the mapped flash again.
+   the active FAT and handles fragmented chains. For an update it looks for
+   the short name in the root directory, in the first 256 sectors only.
+   There is no exFAT or GPT support.
+4. The [reader](read.c) passes the file to the update check in pieces.
+   Removal, cancellation, invalid geometry and wrong contents all leave
+   flash as it was.
 
-[The builder](../boot/catalog/bind.py) provisions those slots in
-`build/s3/cardputer/with-apps/apps.bin`. Each pinned package occupies
-its own tagged page from the start. Level keeps its page at `0x7f0000`
-and QR at `0x7e0000`. Subsequent packages take descending pages in
-declaration order. Other packages occupy the first pages in their
-original order. The builder checks for overlap and never reserves a
-second copy of an installed app. A provisioned page with only its tag
-can receive the missing package from SD or [USB](../transfer.md).
-The original `build/s3/boot/apps/apps.bin` remains byte-identical
-to the release app partition built from the same sources. Neither disk
-writes to a physical device during the build.
+## Apps
 
-## Apps in /apps
+The launcher and search list every app in the apps partition and every
+`.app` file in `/apps`, with their names in English and Polish, group and
+icon. The system has no list of its own: this is the release's
+[library](../../../components/system/src/library.c), linked unchanged, on
+[native callbacks](apps.c). Only views such as Timer, Stopwatch and System
+are built in. A partition with no apps leaves those, and an app can come
+back from the card, over [USB](../transfer.md) or with an update.
 
-In the interactive flash build, the launcher and search list the `.app`
-files in `/apps` after the built-in apps, with their names in English and
-Polish, group and icon. An app that is also built in shows once. This is
-the release's [library](../../../components/system/src/library.c),
-linked unchanged, on [native callbacks](apps.c). The small launcher still
-lists only the built-in apps.
-
-- The library owns the 17 pages of the apps partition below the pinned
-  slots. The last of them holds the shelf, the index of `/apps`. The
-  pinned slots are never written.
+- The library owns all 45 pages of the apps partition, in the format of
+  the release: `build/s3/boot/apps/apps.bin` is the same file for both.
+  The last page holds the shelf, the index of `/apps`.
 - The card is read when the launcher or search slides in: at most once a
   minute with a card and every 10 s without one. The read first offers
   `/apps/sumios-apps.list` and its `.sig` to the stored
   [list of official packages](../update/README.md#the-list-of-official-packages).
-- An app runs if it is pinned, or if its SHA-256 and size are on the
-  stored list under the id in its header. Any other app is listed but
+- An app runs if its SHA-256 and size are on the stored list under the id
+  in its header. Until that list is published, the build adds a table with
+  the id, size and SHA-256 of each of its own packages, 52 bytes a row in
+  mapped flash. Only the [gate](../boot/catalog/gate.h) reads it. Build
+  with `S3_KNOWN=0` to leave it out. Any other app is listed but
   says "Not from an official source". A file whose id and size the list
   does not name is never copied. A copy that has them but other bytes is
   taken away again, so the right file can still be copied later.
 - Opening copies the file to flash, verifies every write and commits the
-  header last, then maps up to four pages like a pinned package. The
+  header last, then maps up to four pages. The
   window is hashed again as it is mapped. Without the card, copied apps
   still open. When flash is full, an app whose exact file is still on the
   card makes room, the one opened longest ago first.
 - Writes happen only while no app is open. The library borrows the start
-  of the app page for its work and keeps its state, 1,440 bytes, at the
+  of the app page for its work and keeps its state, 1,392 bytes, at the
   end. When something else used the page, the state is made again from
   flash and the shelf, which writes nothing.
 - After each write the view's entry for the page is mapped again and an
@@ -99,8 +79,8 @@ lists only the built-in apps.
   that shows the library's pages, or follows one, maps the whole view
   again. The cache's lines go with the ROM's `Cache_Invalidate_Addr`.
   Only the emulator has run this.
-- Apps from the card share four notice slots, by package id.
-- An app from the card may import any function of
+- Apps share four notices on the launcher, by package id.
+- An app may import any function of
   [exports.h](../../../sdk/exports.h), so the board's table has a slot
   for each. The VPN and the album picture come from the service layer.
   An image built without them, like the hid test session, gets calls that
@@ -108,11 +88,12 @@ lists only the built-in apps.
   ([absent.c](../boot/catalog/absent.c)).
 
 The [host test](../tests/test_apps.c) runs the flash callbacks on the NOR
-model, the gate and opening, eviction and a restart without the card.
+model, the gate and opening, eviction, installs from memory and a restart
+without the card.
 [The QEMU test](../../../tests/device/card_apps/native.c) does the same on
-an emulated FAT16 card and checks that only the library's pages and the
+an emulated FAT16 card and checks that only the apps partition and the
 official list change in flash. It also opens an app that imports the VPN
-calls and the album picture, which no pinned app uses.
+calls and the album picture.
 
 ## Files in apps
 

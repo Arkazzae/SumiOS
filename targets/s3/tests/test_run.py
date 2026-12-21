@@ -85,7 +85,7 @@ class Loader(unittest.TestCase):
         expected = run.frames()
         self.assertEqual(expected, [
             0xd8e919c9, 0x043f9cbc, 0x2eadabb3, 0xefd2ad3c, 0x17e590aa, 0xa4c90574,
-            0x86379754, 0xe387e071, 0x817a96d1, 0x508a2bfd, 0x27b7f876, 0xd8e919c9,
+            0x86379754, 0xa7de75a9, 0x73ccef8b, 0x508a2bfd, 0x27b7f876, 0xd8e919c9,
         ])
         for demo in (False, True):
             series = expected[:1] if demo else expected

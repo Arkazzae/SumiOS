@@ -3,6 +3,7 @@
 #include "loader/trial.h"
 #ifdef S3_BOOT_APPS
 #include "app.h"
+#include "card/apps.h"
 #include "keys.h"
 #include "catalog/xip.h"
 #endif
@@ -35,6 +36,17 @@ static void frame_crc(void)
     emit(line);
 }
 
+#ifdef S3_BOOT_APPS
+static bool launch(desktop_t *d, const char *id)
+{
+    int k = s3_apps_find(id);
+    if (k < 0)
+        return false;
+    s3_select(d, APPS + (unsigned)k);
+    return dispatch(d, S3_KEY_ENTER) && d->view == APPS;
+}
+#endif
+
 void probe(void)
 {
     s3_confirm_boot();
@@ -42,12 +54,12 @@ void probe(void)
     for (unsigned i = 0; i < 16; ++i)
         stack_guard[i] = 0xace0face;
     /* Use the same System screen fixture as the native reference renderer. */
-    desktop_t d = {.battery = -1, .selection = QR, .keyboard = true, .panel = true};
+    desktop_t d = {.battery = -1, .selection = START, .keyboard = true, .panel = true};
 #ifdef S3_BOOT_APPS
-    /* Reuse the framebuffer as temporary storage before drawing the first frame. */
-    s3_catalog_init(pixels, emit);
-    if (!s3_map_app(S3_APP_QR)) {
-        if (dispatch(&d, S3_KEY_ENTER) || d.view != HOME) {
+    s3_library_start(emit);
+    if (!launch(&d, "qr")) {
+        /* Refused, and as an official app with other bytes taken away. */
+        if (d.view != HOME || d.refused != S3_APPS_FOREIGN || s3_apps_find("qr") >= 0) {
             emit("!unexpected-launch\n");
             return;
         }
@@ -68,20 +80,25 @@ void probe(void)
         emit("@desktop-ok\n");
         return;
     }
+    if (!dispatch(&d, GO_HOME)) {
+        emit("!close\n");
+        return;
+    }
+    s3_select(&d, START);
     emit("@qr-mapped\n");
 #endif
     for (unsigned step = 0; step < FRAME_COUNT; ++step) {
 #ifdef S3_BOOT_APPS
-        if (step == 13 && !s3_map_app(S3_APP_LEVEL)) {
-            if (dispatch(&d, S3_KEY_ENTER) || d.view != HOME) {
-                emit("!unexpected-launch\n");
-                return;
-            }
+        bool open = exercise(&d, step);
+        if (step == 13 && !open && d.view == HOME && d.refused == S3_APPS_FOREIGN &&
+            s3_apps_find("level") < 0) {
             emit("@level-refused\n@desktop-ok\n");
             return;
         }
-#endif
+        if (!open) {
+#else
         if (!exercise(&d, step)) {
+#endif
             emit("!navigation\n");
             return;
         }
@@ -92,7 +109,7 @@ void probe(void)
     }
 #ifdef S3_BOOT_APPS
     for (unsigned i = 0; i < 100; ++i) {
-        if (!dispatch(&d, S3_KEY_ENTER) || d.view != QR || !s3_app_typing() || !dispatch(&d, 'A')) {
+        if (!launch(&d, "qr") || !s3_app_typing() || !dispatch(&d, 'A')) {
             emit("!reopen\n");
             return;
         }
@@ -102,7 +119,7 @@ void probe(void)
             return;
         }
         s3_qr_reset();
-        if (!exercise(&d, 12) || !exercise(&d, 13) || s3_app_open(S3_APP_QR, d.now)) {
+        if (!exercise(&d, 12) || !exercise(&d, 13) || !s3_app_open(0, d.now)) {
             emit("!switch\n");
             return;
         }

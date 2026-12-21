@@ -6,15 +6,14 @@ https://docs.espressif.com/projects/esp-idf/en/stable/esp32s3/api-reference/stor
 import argparse
 import os
 from pathlib import Path
+import re
 import stat
 import struct
 import subprocess
 import zlib
 
-from flash_layout import native_apps
-
 ROOT = Path(__file__).resolve().parents[1]
-NAMES = tuple(native_apps())
+ID = re.compile(r"[a-z0-9-]{1,15}")  # Of any app, as in system/catalog.h.
 
 VOLUME, PAGE, ENTRY = 65536, 4096, 32
 U8, STRING, BLOB, CHUNK, INDEX = 1, 0x21, 0x41, 0x42, 0x48
@@ -140,8 +139,8 @@ def selected(raw, apps):
     yield from preferences(spaces.get(b"system", {}))
     chosen = set()
     for app in apps:
-        if app not in NAMES:
-            raise ValueError("Expected a native package ID")
+        if not ID.fullmatch(app):
+            raise ValueError("Expected an app ID")
         ident = app.encode()
         name = b"app-%08x" % zlib.crc32(ident)
         if name in chosen or name not in spaces:
@@ -225,7 +224,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("backup", type=Path)
     parser.add_argument("output", type=Path)
-    parser.add_argument("--app", action="append", default=[], choices=NAMES,
+    parser.add_argument("--app", action="append", default=[], metavar="ID",
                         help="also copy this app's values, possibly including secrets (repeatable)")
     args = parser.parse_args()
     try:

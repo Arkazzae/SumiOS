@@ -4,16 +4,16 @@
 #include "sumios/system.h"
 #include "sumios/key.h"
 
-/* Append packages to the list. Existing indices own permanent cache pages. */
-enum {
-    S3_APP_QR,
-#define S3_PACKAGE(name, key) S3_APP_##key,
-#include "boot/catalog/apps.inc"
-#undef S3_PACKAGE
-    S3_APP_COUNT
-};
-enum { S3_CARD_NATIVE = S3_APP_COUNT, S3_CARD_RELEASE, S3_CARD_ITEMS };
-bool s3_app_open(unsigned index, int64_t now);
+/* Packaged builds take every app from the library (card/apps.h) and know
+ * none of them by name. The RAM and rescue builds have QR alone, linked in. */
+#ifdef S3_BOOT_APPS
+#define S3_LIBRARY 1
+#endif
+/* What System's microSD screen looks for. Apps open from the launcher. */
+enum { S3_CARD_NATIVE, S3_CARD_RELEASE, S3_CARD_ITEMS };
+/* Opens app `k` of the library, see s3_apps_open, or the linked one.
+ * Gives an s3_apps_open_t, 0 when it is open. */
+int s3_app_open(int k, int64_t now);
 void s3_app_close(void);
 /* Whether the open app has asked for the motion sensor. */
 bool s3_app_tilted(void);
@@ -27,21 +27,16 @@ bool s3_app_typing(void);
 int64_t s3_app_draw(gfx_surface_t *surface, int64_t now, const os_tilt_t *sample);
 void s3_qr_reset(void); /* Discard the diagnostic session and all RAM records. */
 
-/* The packaged board lists and opens the apps of the library on the card
- * (card/apps.h). Other builds keep to the pinned packages. */
-#if defined(S3_BOOT_APPS) && defined(S3_FLASH_STORE) && !defined(HOST)
-#define S3_LIBRARY 1
-/* Opens app `k` of the library, see s3_apps_open. Gives an s3_apps_open_t. */
-int s3_app_open_card(int k, int64_t now);
+#ifdef S3_LIBRARY
 /* The end of the page for the library's state while no app or Portal has
  * the page, otherwise NULL, and a count of the times it went elsewhere. */
 void *s3_app_library_memory(void);
 uint32_t s3_app_page_lent(void);
-#endif
-
-#ifdef S3_BOOT_APPS
-/* SD and USB staging may borrow the page outside the shell and running apps. */
+/* The page outside the shell and running apps, up to all of it. More than
+ * s3_app_staging gives takes the library's state too. */
 uint8_t *s3_app_buffer(unsigned size);
+/* Room for a package to install, clear of the library's state, or NULL. */
+uint8_t *s3_app_staging(unsigned size);
 const char *s3_app_id(void);
 bool s3_app_game(void); /* The open app is a game, by its package. */
 #endif

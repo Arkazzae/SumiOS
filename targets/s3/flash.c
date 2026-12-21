@@ -99,7 +99,6 @@ static bool official_erase(uint32_t at)
 const official_io_t s3_official_io = {official_read, official_program, official_erase};
 
 #ifdef S3_BOOT_APPS
-#include "card/cache.h"
 #include "update/ota.h"
 
 /* Restrict reads to metadata or the inactive system image. Only the
@@ -155,41 +154,12 @@ static bool slot_erase(uint32_t at)
 
 const ota_io_t s3_slot_io = {slot_read, slot_program, slot_erase};
 
-/* Access is deliberately separate from the settings volume. There is no
- * erase path here. The last CACHE_TAG bytes are always read-only. */
-static bool cache_range(uint32_t at, const void *bytes, unsigned n)
-{
-    return at >= CACHE_BASE && at < S3_END && n <= S3_PAGE && n <= S3_END - at &&
-           transfer_allowed(0, bytes, n);
-}
-
-bool cache_read(uint32_t at, void *out, unsigned n)
-{
-    if (!cache_range(at, out, n))
-        return false;
-    uint32_t i = disable_i(), d = disable_d();
-    int result = rom_read(at, out, n);
-    restore(i, d);
-    return result == 0;
-}
-
-bool cache_program(uint32_t at, const void *bytes, unsigned n)
-{
-    if (!cache_range(at, bytes, n) || n > S3_PAGE - at % S3_PAGE ||
-        at % OS_APP_PAGE + n > OS_APP_PAGE - CACHE_TAG)
-        return false;
-    uint32_t i = disable_i(), d = disable_d();
-    int result = rom_write(at, bytes, n);
-    restore(i, d);
-    return result == 0;
-}
-
 #include "card/apps.h"
 #include "boot/mapper.h"
 extern int cache_forget(uint32_t address, uint32_t size);
 
-/* The library's pages: the partition below the pinned packages' pages,
- * at offsets from its start. The pinned pages above stay out of reach. */
+/* The library's pages: the whole apps partition, at offsets from its
+ * start. */
 static bool library_range(uint32_t at, const void *bytes, unsigned n)
 {
     return at < S3_LIBRARY_BYTES && n <= S3_PAGE && n <= S3_LIBRARY_BYTES - at &&

@@ -10,36 +10,32 @@
 #include "playback.h"
 #endif
 #include "store.h"
-#ifdef S3_LIBRARY
 #include "card/apps.h"
-#endif
 #include <string.h>
 
 static shell_t shell;
 static link_t links;
 static bool resume;
 static shell_config_t config = {
-    .app = s3_home_app, .count = VIEW_END - COUNTDOWN,
+    .app = s3_home_app, .count = APPS - COUNTDOWN,
     .version = "SumiOS S3", .link = &links, .cover = s3_home_cover,
 };
 _Static_assert(SHELL_COVER_BYTES <= sizeof ((s3_home_frame_t *)0)->pictures,
                "game cover exceeds shell picture memory");
 
-#ifdef S3_LIBRARY
-enum { PINNED_APPS = VIEW_END - COUNTDOWN };
-_Static_assert((int)PINNED_APPS < (int)SHELL_APPS_MAX, "room for the apps on the card");
+enum { BUILT_IN = APPS - COUNTDOWN };
 static uint32_t listed; /* The library's generation the shell lists. */
 static int64_t looked;  /* When the card was last read, 0 for never. */
 static bool card_seen;
 
-/* The pinned apps, then those of the library, as many as the shell takes. */
+/* The built-in views, then the library's apps, as many as the shell takes. */
 static void s3_home_list(bool tell)
 {
     int n = s3_apps_count();
-    if (n > SHELL_APPS_MAX - PINNED_APPS)
-        n = SHELL_APPS_MAX - PINNED_APPS;
+    if (n > SHELL_APPS_MAX - BUILT_IN)
+        n = SHELL_APPS_MAX - BUILT_IN;
     listed = s3_apps_generation();
-    config.count = PINNED_APPS + n;
+    config.count = BUILT_IN + n;
     if (tell)
         shell_apps(&shell, config.count);
 }
@@ -68,7 +64,6 @@ static void s3_home_look(desktop_t *d)
         s3_home_list(true);
     shell_redraw(&shell);
 }
-#endif
 
 static void display(shell_settings_t *s)
 {
@@ -107,9 +102,7 @@ void s3_home_start(desktop_t *d, bool requested)
     links.card_free = LINK_NO_CARD;
     links.fixed_firmware = true;
     links.no_weather = true;
-#ifdef S3_LIBRARY
     s3_home_list(false);
-#endif
 #ifdef S3_CARD
     config.play = s3_play;
 #endif
@@ -137,26 +130,21 @@ static void save(desktop_t *d)
 
 void s3_home_refuse(const desktop_t *d)
 {
-    shell_app_t a;
+    static const text_t reasons[] = {
+        [S3_APPS_NO_CARD] = TEXT_CARD_APP_CARD, [S3_APPS_GONE] = TEXT_CARD_MISSING,
+        [S3_APPS_FULL] = TEXT_FULL, [S3_APPS_TOO_NEW] = TEXT_CARD_APP_NEWER,
+        [S3_APPS_TOO_OLD] = TEXT_CARD_APP_OLDER, [S3_APPS_FOREIGN] = TEXT_CARD_APP_FOREIGN,
+    };
     text_t why = TEXT_UNAVAILABLE;
-#ifdef S3_LIBRARY
-    if (d->selection == CARD_VIEW) {
-        static const text_t reasons[] = {
-            [S3_APPS_NO_CARD] = TEXT_CARD_APP_CARD, [S3_APPS_GONE] = TEXT_CARD_MISSING,
-            [S3_APPS_FULL] = TEXT_FULL, [S3_APPS_TOO_NEW] = TEXT_CARD_APP_NEWER,
-            [S3_APPS_TOO_OLD] = TEXT_CARD_APP_OLDER, [S3_APPS_FOREIGN] = TEXT_CARD_APP_FOREIGN,
-        };
-        if (d->refused > S3_APPS_READY && d->refused < (int)(sizeof reasons / sizeof *reasons))
-            why = reasons[d->refused];
-        /* The library may have changed while it tried. */
-        if (s3_apps_generation() != listed)
-            s3_home_list(true);
-        s3_home_app(PINNED_APPS + d->entry, shell.settings.language, &a);
-    } else
-#endif
-        s3_home_app(d->selection - COUNTDOWN, shell.settings.language, &a);
+    if (d->refused > S3_APPS_READY && d->refused < (int)(sizeof reasons / sizeof *reasons))
+        why = reasons[d->refused];
+    /* The library may have changed while it tried, and the app gone. */
+    if (s3_apps_generation() != listed)
+        s3_home_list(true);
+    int k = s3_apps_find(d->app);
+    const char *name = k < 0 ? d->app : s3_apps_app(k, shell.settings.language).name;
     shell_refuse(&shell, &(ui_dialog_t){
-        .title = a.name ? a.name : "", .body = s3_text(why), .choices = {"OK"},
+        .title = name, .body = s3_text(why), .choices = {"OK"},
     });
 }
 
@@ -167,12 +155,10 @@ static void restore(desktop_t *d)
     resume = false;
     bool reorder = memcmp(shell.settings.language, s3_preferences()->language, 3) != 0;
     display(&shell.settings);
-#ifdef S3_LIBRARY
     if (s3_apps_generation() != listed) {
         s3_home_list(false);
         reorder = true;
     }
-#endif
     if (reorder)
         shell_apps(&shell, config.count);
     shell_time(&shell, s3_wall_utc(), d->now);
@@ -242,14 +228,10 @@ bool s3_home_key(desktop_t *d, os_key_t key)
         }
         shell_go_home(&shell);
     } else {
-#ifdef S3_LIBRARY
         uint8_t before = shell.screen;
         shell_key(&shell, key, d->now);
         if (shell.screen != before && (shell.screen == SHELL_LAUNCHER || shell.screen == SHELL_SEARCH))
             s3_home_look(d);
-#else
-        shell_key(&shell, key, d->now);
-#endif
     }
     dismissed();
     link_request_t request;
@@ -268,13 +250,7 @@ bool s3_home_key(desktop_t *d, os_key_t key)
     int open = shell_open(&shell);
     if (open < 0 || open >= config.count)
         return false;
-    d->selection = COUNTDOWN + open;
-#ifdef S3_LIBRARY
-    if (d->selection >= CARD_VIEW) {
-        d->entry = d->selection - CARD_VIEW;
-        d->selection = CARD_VIEW;
-    }
-#endif
+    s3_select(d, COUNTDOWN + open);
     shell_go_home(&shell);
     shell_lend(&shell, NULL, 0);
     resume = true;

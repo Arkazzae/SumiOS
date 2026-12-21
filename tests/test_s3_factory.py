@@ -50,7 +50,7 @@ class Factory(Device):
         disk.write_bytes(image)
         crc = zlib.crc32(FRAMES.with_name(frame + ".rgb565").read_bytes())
         boot(os.environ.get("QEMU_XTENSA", "qemu-system-xtensa"), self.root, disk.name,
-             ["S3:primary", "@ready", *catalog(packages()), "@store-ready", "@first",
+             ["S3:primary", "@ready", "@store-ready", *catalog(packages()), "@first",
               f"F{crc:08x}", "@interactive", "@timer-ok"], persist=True)
         self.assertEqual(disk.read_bytes(), image)
 
@@ -113,7 +113,7 @@ sys.stdout.buffer.write(s3_settings.convert(sys.stdin.buffer.read(), ['level']))
         self.assertEqual(image[0x20000:], self.clean[0x20000:])
         self.assertIn(b"firstsecond", image[0x10000:0x20000])
         self.assertNotIn(SECRET, image)
-        self.startup(image, "flash-pl")
+        self.startup(image, "flash-apps-pl")
         self.board.erases.clear()
         installer.transfer("restore", self.port, self.path)
         self.assertEqual(self.board.erases[-1], (0, SECTOR))
@@ -159,7 +159,7 @@ sys.stdout.buffer.write(s3_settings.convert(sys.stdin.buffer.read(), ['level']))
         self.archive = self.root / "bad.zip"
         for offset in (TABLE, 0x9000, 0x10000, 0x20110, 0x40020, 0x2a0044, 0x530004, FLASH - 1):
             # Even a repacked archive with matching file and region hashes
-            # still needs a good envelope, correct package pins and blank gaps.
+            # still needs a good envelope, the packages of its table and blank gaps.
             raw = bytearray(self.clean)
             raw[offset] ^= 1
             files = dict(self.files)

@@ -1,13 +1,6 @@
 #include "read.h"
 #include <string.h>
 
-void card_begin(card_reader_t *r, uint32_t now, const image_t *image, uint8_t *buffer)
-{
-    *r = (card_reader_t){.image = image};
-    fat_begin(&r->fat, 0, buffer, image->size);
-    sd_start(&r->sd, now);
-}
-
 static bool consume(void *context, const uint8_t *bytes, unsigned size)
 {
     return s3_update_feed(context, bytes, size) == UPDATE_OK;
@@ -55,24 +48,14 @@ enum card_status card_step(card_reader_t *r, uint32_t now)
     case FAT_INVALID: return CARD_FORMAT;
     case FAT_REJECTED: return CARD_REJECTED;
     case FAT_EMPTY:
-        if (r->ota)
-            return CARD_NO_NATIVE;
-        if (r->update)
-            return CARD_NO_UPDATE;
-        return r->mismatch ? CARD_CHANGED : CARD_MISSING;
+        return r->ota ? CARD_NO_NATIVE : CARD_NO_UPDATE;
     case FAT_MATCH:
         if (r->ota) {
             if (!ota_finish(r->ota))
                 return CARD_REJECTED;
             return r->ota->io ? CARD_STAGED : CARD_APPROVE;
         }
-        if (r->update)
-            return s3_update_end(r->update) == UPDATE_OK ? CARD_SIGNED : CARD_REJECTED;
-        if (sha256_matches(f->out, f->size, r->image->digest))
-            return CARD_VERIFIED;
-        r->mismatch = true;
-        fat_more(f);
-        break;
+        return s3_update_end(r->update) == UPDATE_OK ? CARD_SIGNED : CARD_REJECTED;
     case FAT_READ: break;
     }
     return CARD_BUSY;
@@ -81,8 +64,6 @@ enum card_status card_step(card_reader_t *r, uint32_t now)
 void card_stop(card_reader_t *r)
 {
     sd_stop(&r->sd);
-    if (r->fat.out)
-        memset(r->fat.out, 0, r->fat.size);
     if (r->update)
         memset(r->update, 0, sizeof *r->update);
     if (r->ota)

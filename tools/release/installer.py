@@ -8,7 +8,6 @@ TOOLS = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(TOOLS))
 import s3_factory
 import bundle
-from flash_layout import CATALOG
 
 OUTPUT = bundle.FACTORY.with_name("sumios-s3-install.pyz")
 MODULES = ("s3_install", "s3_serial", "s3_tty", "s3_flash", "s3_settings", "flash_layout")
@@ -23,8 +22,7 @@ def package():
     files.pop("SHA256SUMS")
     for module in MODULES:
         files[module + ".py"] = (TOOLS / f"{module}.py").read_bytes()
-    for path in ("partitions.csv", CATALOG):
-        files[path] = (TOOLS.parent / path).read_bytes()
+    files["partitions.csv"] = (TOOLS.parent / "partitions.csv").read_bytes()
     files["__main__.py"] = (
         "from s3_install import main\n"
         f"main(embedded={bundle.digest(payload)!r})\n"

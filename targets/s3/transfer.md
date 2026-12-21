@@ -46,10 +46,14 @@ retrying. A completed write may already be visible.
   must support hard links. An upload uses the [card writer](card/README.md)
   and publishes the name after the digest matches. A reset or physical
   removal can still leak clusters. FAT has no journal.
-- An app must match the firmware's ID, length and SHA-256 pin. A matching
-  installation is reused. Only an empty or resumable provisioned slot
-  can receive a package. The app command never erases flash. No memory
-  card is required. Use the launcher after a successful transfer.
+- An app's ID, length and SHA-256 must be those of an [official
+  package](card/README.md#apps). The [library](card/apps.h) writes it to
+  free pages of the apps partition and then drops another version of the
+  same app. An app that is there already is not written again. Nothing
+  else makes room: with too few free pages the transfer is refused. The
+  package waits in the app page, so one of more than 64,144 bytes has to come from
+  the card. No memory card is required. Use the launcher after a
+  successful transfer.
 
 ## Protocol
 
@@ -78,7 +82,8 @@ operations can still hold up other tasks.
 
 `make test-s3-host` runs the real Python client against a sanitized
 [C fixture](tests/transfer_bridge.c) with partial reads and writes, FAT32
-and a simulated flash page. `make test-s3-apps` checks the [Xtensa
+and one official package. The [library test](tests/test_apps.c) covers the
+install itself. `make test-s3-apps` checks the [Xtensa
 session](boot/transfer.c), including confirmation, refusal, installation,
 launch and the exact flash contents across two boots. These tests do
 not open a serial port.

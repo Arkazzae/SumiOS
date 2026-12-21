@@ -19,7 +19,7 @@ static void compare(int selected, int offset)
     ui_launcher_t row = {.frac = position % UI_ONE};
     for (int i = 0; i < UI_LAUNCHER_TILES; ++i) {
         int index = COUNTDOWN + (position / UI_ONE + i - 3) % COUNT;
-        row.tiles[i] = (ui_app_t){s3_text(apps[index].name), apps[index].icon};
+        row.tiles[i] = (ui_app_t){s3_text(views[index].name), views[index].icon};
     }
     ui_launcher(&reference, &row);
     s3_launcher(&actual, selected, offset, "RAM", -1);
@@ -29,7 +29,7 @@ static void compare(int selected, int offset)
         uint8_t level = (layer[i / 2] >> (4 * (i % 2))) & 15;
         uint16_t expected = gfx_grey(level);
         if (frame[i] != expected) {
-            printf("%s at offset %d, pixel (%d, %d)\n", s3_text(apps[selected].name), offset,
+            printf("%s at offset %d, pixel (%d, %d)\n", s3_text(views[selected].name), offset,
                    i % GFX_W, i / GFX_W);
             CHECK_EQ(frame[i], expected);
             return;

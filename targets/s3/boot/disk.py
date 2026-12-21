@@ -124,49 +124,25 @@ def fixtures(directory, apps=False):
     if apps:
         data = (OUT.parent / "cardputer/with-apps/apps.bin").read_bytes()
         release = (OUT / "apps/apps.bin").read_bytes()
-        # Check each native slot against the ordinary release. Only
-        # launchable packages move from their original order.
-        from catalog.bind import NAMES
-        order = ("level", "qr", *NAMES[2:])
-        unpinned = bytearray()
-        at = 0
-        while at < len(release) and release[at:at + 4] == b"CAPP":
-            size, = struct.unpack_from("<I", release, at + 8)
-            name = release[at + 36:at + 52].split(b"\0")[0].decode("ascii")
-            span = (size + 65535) & ~65535
-            if not span or at + span > len(release):
-                raise ValueError("Invalid reference package")
-            if name in order:
-                blob = release[at:at + size]
-                end = len(data) - order.index(name) * 65536
-                pin = struct.pack("<8sI8I", b"S3CACHE1", size,
-                                  *struct.unpack(">8I", hashlib.sha256(blob).digest()))
-                if data[end - 65536:end] != blob.ljust(65536 - len(pin), b"\xff") + pin:
-                    raise ValueError(f"Incorrect native slot for {name}")
-            else:
-                unpinned += release[at:at + span]
-            at += span
-        limit = len(data) - len(order) * 65536
-        if data[:limit] != unpinned.ljust(limit, b"\xff"):
-            raise ValueError("Unexpected change outside native app slots")
+        if data != release or len(data) != LAYOUT["apps"].size:
+            raise ValueError("The board's app partition is not the release's")
         card_apps_fixture(directory)
         for source in ("voice", "vault", "hid", "portal"):
             loader, images = programs(OUT / "with-apps" / source)
             images["apps"] = data
             (directory / f"{source}.raw").write_bytes(compose(LAYOUT, loader, images))
-        # Level has to be installed from the virtual SD card or USB endpoint.
-        card_data = bytearray(data)
+        # The card test looks for an update only. In the USB test Level has to
+        # be installed first.
         level = (OUT / "apps/level.app").read_bytes()
-        start = card_data.index(level)
-        card_data[start:start + len(level)] = bytes([255]) * len(level)
-        for source in ("card", "transfer"):
+        start = data.index(level)
+        without = data[:start] + bytes([255]) * len(level) + data[start + len(level):]
+        for source, apps_data in (("card", data), ("transfer", without)):
             card_loader, card_images = programs(OUT / "with-apps" / source)
-            card_images["apps"] = card_data
+            card_images["apps"] = apps_data
             (directory / f"{source}.raw").write_bytes(compose(LAYOUT, card_loader, card_images))
         qr = (OUT / "apps/qr.app").read_bytes()
-        start = data.index(qr)
-        if len(data) != LAYOUT["apps"].size or start % 65536 or len(qr) <= 16:
-            raise ValueError("Unexpected apps partition or QR package layout")
+        if start % 65536 or data.index(qr) % 65536 or len(qr) <= 16:
+            raise ValueError("Unexpected package layout")
         cases.extend([("mapped-error", (PRIMARY + 0x20000,)),
                       ("mapped-tail", (PRIMARY + len(desktop[1]["system_a"]) - 1,)),
                       ("bad-app", ()), ("changed-app", ()), ("changed-level", ())])
@@ -182,7 +158,7 @@ def fixtures(directory, apps=False):
             start = data.index(altered)
             altered[-1] ^= 1
             if name != "bad-app":
-                # Pass the catalog CRC. Execution still requires a pinned digest.
+                # Pass the catalog CRC. The gate still refuses the digest.
                 struct.pack_into("<I", altered, 12, zlib.crc32(altered[16:]))
             raw[APPS + start:APPS + start + len(altered)] = altered
         with (directory / f"{name}.raw").open("xb") as disk:

@@ -1,6 +1,7 @@
 /* One locally confirmed request on the USB Serial/JTAG channel. */
 #pragma once
-#include "boot/loader/image.h"
+#include <stdbool.h>
+#include <stdint.h>
 #include "portal/path.h"
 
 typedef enum {
@@ -18,9 +19,10 @@ typedef struct {
 typedef struct {
     unsigned (*receive)(uint8_t *bytes, unsigned room);
     unsigned (*send)(const uint8_t *bytes, unsigned count);
-    const image_t *(*pin)(unsigned index);
-    uint8_t *(*buffer)(unsigned size);
-    bool (*stage)(unsigned index, const uint8_t *bytes);
+    /* Whether an official package has this id, size and SHA-256. */
+    bool (*official)(const char *id, uint32_t size, const uint8_t sha256[32]);
+    uint8_t *(*buffer)(unsigned size); /* Or NULL when it does not fit. */
+    bool (*install)(const uint8_t *package, uint32_t size);
 } s3_transfer_link_t;
 
 extern const s3_transfer_link_t s3_transfer_usb;

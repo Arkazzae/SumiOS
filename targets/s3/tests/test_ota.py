@@ -49,7 +49,7 @@ def main():
     insert(disk, 0x10000, b"SumiOS S3 KV 01\0")
     insert(disk, 0x11000, record)
     crc = zlib.crc32((OUT.parent / "flash-apps.rgb565").read_bytes())
-    startup = ["S3:primary", "@ready", *catalog(packages()), "@store-ready", "@first",
+    startup = ["S3:primary", "@ready", "@store-ready", *catalog(packages()), "@first",
                f"F{crc:08x}", "@interactive"]
     with tempfile.TemporaryDirectory(prefix="sumi-ota-") as work:
         root = Path(work)

@@ -19,7 +19,9 @@ enum { S3_DISPLAY_BYTES = 7 };
 #define S3_HOME_KEY "home"
 enum { S3_HOME_BYTES = 6 };
 
-/* SDK values live in a separate namespace for each package. */
+/* SDK values live in a separate namespace for each package. The numbered
+ * keys above are values of the id "qr", as volumes have them since before
+ * there were namespaces. */
 size_t s3_app_load(const char *id, const char *name, void *data, size_t capacity);
 bool s3_app_save(const char *id, const char *name, const void *data, size_t size);
 size_t s3_store_free(void); /* Remaining bytes for application records. */

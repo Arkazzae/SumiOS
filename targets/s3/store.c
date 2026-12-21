@@ -33,6 +33,12 @@ enum s3_storage s3_storage(void)
     return mode;
 }
 
+/* Where a value of an app has a key of its own from the first volumes. */
+static unsigned numbered(const char *id, const char *name)
+{
+    return id && name && !strcmp(id, "qr") ? s3_qr_key(name) : S3_KEYS;
+}
+
 unsigned s3_qr_key(const char *name)
 {
     if (!strncmp(name, "place", 6))
@@ -137,6 +143,8 @@ static unsigned locate(const uint8_t key[KEY], unsigned *size)
 size_t s3_app_load(const char *id, const char *name, void *data, size_t capacity)
 {
     uint8_t key[KEY];
+    if (numbered(id, name) < S3_KEYS)
+        return s3_load(numbered(id, name), data, capacity);
     if (!key_of(key, id, name))
         return 0;
     unsigned n, at = locate(key, &n);
@@ -169,6 +177,8 @@ size_t s3_store_free(void)
 bool s3_app_save(const char *id, const char *name, const void *data, size_t size)
 {
     uint8_t key[KEY];
+    if (numbered(id, name) < S3_KEYS)
+        return s3_save(numbered(id, name), data, size);
     if (!key_of(key, id, name) || size > MAX_VALUE || (size && !data))
         return false;
     unsigned old, at = locate(key, &old);

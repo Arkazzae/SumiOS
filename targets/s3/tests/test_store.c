@@ -61,6 +61,37 @@ static void records(void)
     CHECK_EQ(nor.erases, 0);
 }
 
+/* An old volume's numbered keys are the values of the app "qr", in the
+ * same place on flash and under no second name. */
+static void numbered_keys(void)
+{
+    fresh();
+    CHECK(s3_save(S3_QR_PLACE, "2 7", 4));
+    CHECK(s3_save(S3_QR_FIRST + 2, "third", 5));
+    CHECK(s3_store_flush());
+    CHECK(mount());
+    char out[8] = {0};
+    CHECK_EQ(s3_app_load("qr", "place", out, sizeof out), 4);
+    CHECK(!strcmp(out, "2 7"));
+    CHECK_EQ(s3_app_load("qr", "cc", out, sizeof out), 5);
+    CHECK(!memcmp(out, "third", 5));
+    CHECK_EQ(s3_app_load("level", "place", NULL, 0), 0);
+
+    CHECK(s3_app_save("qr", "ca", "first", 5));
+    CHECK(s3_app_save("level", "ca", "other", 5));
+    CHECK(s3_store_flush() && mount());
+    CHECK_EQ(s3_load(S3_QR_FIRST, out, sizeof out), 5);
+    CHECK(!memcmp(out, "first", 5));
+    CHECK_EQ(s3_app_load("level", "ca", out, sizeof out), 5);
+    CHECK(!memcmp(out, "other", 5));
+    CHECK(s3_app_save("qr", "place", NULL, 0));
+    CHECK_EQ(s3_load(S3_QR_PLACE, NULL, 0), 0);
+    /* A name with no number is kept like any app's. */
+    CHECK(s3_app_save("qr", "cq", "new", 3));
+    CHECK(s3_store_flush() && mount());
+    CHECK_EQ(s3_app_load("qr", "cq", out, sizeof out), 3);
+}
+
 static void packages(void)
 {
     fresh();
@@ -370,6 +401,7 @@ int main(void)
 {
     records();
     packages();
+    numbered_keys();
     display();
     refuse_unknown();
     first_commit();

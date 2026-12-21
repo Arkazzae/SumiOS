@@ -1,4 +1,4 @@
-/* The native library of apps on the card (card/apps.c) and the launch gate
+/* The native library of apps (card/apps.c) and the launch gate
  * (boot/catalog/gate.c), on the host. The catalog's flash callbacks run on
  * the NOR model, the gate on the stored list of official packages signed
  * by a key made for this build, and opening on a partition in memory with
@@ -159,7 +159,7 @@ static void put(const char *name, const uint8_t *data, uint32_t size)
 /* --- Packages --- */
 
 enum { SMALL = 20000, LARGE = 3 * OS_APP_PAGE + 100 };
-static uint8_t alpha[SMALL], beta[SMALL], gamma_[SMALL], hidden_pkg[SMALL], large[LARGE];
+static uint8_t alpha[SMALL], beta[SMALL], gamma_[SMALL], large[LARGE];
 
 static void make(uint8_t *out, const char *id, uint32_t size, uint8_t fill)
 {
@@ -266,7 +266,6 @@ static const os_app_t *map(const image_t *pin, uint32_t address)
     return &mapped_app;
 }
 
-static const s3_entry_t pinned_ids[] = {{.id = "pinned"}};
 static uint8_t used_kept[LIBRARY_PAGES_MAX];
 static int saves;
 
@@ -298,7 +297,7 @@ static uint32_t lent_count(void)
 
 static const s3_apps_board_t board = {
     .flash = {part, PAGES, part_read, part_program, part_erase},
-    .pinned = pinned_ids, .count = 1, .map = map, .listed = listed, .named = named,
+    .map = map, .listed = listed, .named = named,
     .load = load, .save = save, .memory = memory, .lent = lent_count,
 };
 
@@ -306,17 +305,23 @@ static _Alignas(16) uint8_t work[S3_APPS_WORK];
 
 static int find(const char *id)
 {
+    int found = -1;
     for (int k = 0; k < s3_apps_count(); ++k)
         if (!strcmp(s3_apps_app(k, "en").id, id))
-            return k;
-    return -1;
+            found = k;
+    CHECK_EQ(s3_apps_find(id), found);
+    return found;
 }
 
 static s3_apps_open_t open_app(const char *id, const os_app_t **app)
 {
     int k = find(id);
     CHECK(k >= 0);
-    return s3_apps_open(k, work, app);
+    const os_package_t *package;
+    s3_apps_open_t why = s3_apps_open(k, work, app, &package);
+    /* Its header stays readable, and only with an app that opens. */
+    CHECK(why == S3_APPS_READY ? package && !strcmp(package->id, id) : !package && !*app);
+    return why;
 }
 
 /* The pin the board maps holds the SHA-256 of the bytes in flash. */
@@ -458,7 +463,6 @@ static void opening(void)
     make(alpha, "alpha", SMALL, 0x11);
     make(beta, "beta", SMALL, 0x22);
     make(gamma_, "gamma", SMALL, 0x33);
-    make(hidden_pkg, "pinned", SMALL, 0x44);
     make(large, "large", LARGE, 0x55);
     /* alpha is official. beta is on no list. The list names gamma's id
      * for another package, and gamma's bytes under another id. */
@@ -473,16 +477,14 @@ static void opening(void)
     put("alpha.app", alpha, SMALL);
     put("beta.app", beta, SMALL);
     put("gamma.app", gamma_, SMALL);
-    put("pinned.app", hidden_pkg, SMALL);
     put("large.app", large, LARGE);
     put("notes.txt", alpha, 10);
 
     s3_apps_start(&board, 50);
     CHECK_EQ(s3_apps_count(), 0);
     CHECK(s3_apps_look(work, false));
-    /* The pinned id is not listed twice. */
     CHECK_EQ(s3_apps_count(), 4);
-    CHECK_EQ(find("pinned"), -1);
+    CHECK_EQ(find("none"), -1);
     library_app_t a = s3_apps_app(find("alpha"), "pl");
     CHECK(!strcmp(a.name, "Nazwa") && !strcmp(a.english, "Name") && a.icon && !a.flash);
     CHECK(!s3_apps_app(-1, "en").id && !s3_apps_app(4, "en").id);
@@ -528,7 +530,11 @@ static void opening(void)
     memset(state, 0xa5, sizeof state);
     CHECK_EQ(s3_apps_count(), 0);
     CHECK(!s3_apps_look(work, false));
-    CHECK_EQ(s3_apps_open(0, work, &app), S3_APPS_GONE);
+    CHECK_EQ(s3_apps_find("alpha"), -1);
+    const os_package_t *package = (const os_package_t *)(const void *)alpha;
+    CHECK_EQ(s3_apps_open(0, work, &app, &package), S3_APPS_GONE);
+    CHECK(!app && !package);
+    CHECK_EQ(s3_apps_install(alpha, SMALL), S3_APPS_GONE);
     page_busy = false;
     ++lent;
     CHECK_EQ(s3_apps_count(), 4);
@@ -631,13 +637,85 @@ static void replaced(void)
     CHECK(maps == 2 && pin_of(alpha, SMALL));
 }
 
+/* Bytes that came over USB, with no card. */
+static void installing(void)
+{
+    static _Alignas(4) uint8_t newer[SMALL], small[5][SMALL];
+    uint8_t digest[32];
+    const os_app_t *app;
+    make(alpha, "alpha", SMALL, 0x11);
+    make(large, "large", LARGE, 0x55);
+    make(newer, "alpha", SMALL, 0x13);
+    list[0] = (listed_t){alpha, SMALL, "alpha"};
+    list[1] = (listed_t){large, LARGE, "large"};
+    list_count = 2;
+    memset(part, 0xff, sizeof part);
+    card_in = false;
+    file_count = 0;
+    swapped = NULL;
+    ++lent;
+    s3_apps_start(&board, 50);
+    CHECK_EQ(s3_apps_count(), 0);
+
+    sha(alpha, SMALL, digest);
+    CHECK(s3_apps_official("alpha", SMALL, digest));
+    CHECK(!s3_apps_official("beta", SMALL, digest) && !s3_apps_official("alpha", SMALL - 4, digest));
+    digest[31] ^= 1;
+    CHECK(!s3_apps_official("alpha", SMALL, digest));
+
+    CHECK_EQ(s3_apps_install(alpha, SMALL), S3_APPS_READY);
+    CHECK_EQ(s3_apps_count(), 1);
+    CHECK_EQ(open_app("alpha", &app), S3_APPS_READY);
+    CHECK(pin_of(alpha, SMALL));
+    /* The same again writes nothing. */
+    long before = programs + erases;
+    CHECK_EQ(s3_apps_install(alpha, SMALL), S3_APPS_READY);
+    CHECK_EQ(programs + erases, before);
+    /* Not on the list, or cut short: nothing is written either. */
+    CHECK_EQ(s3_apps_install(newer, SMALL), S3_APPS_FOREIGN);
+    CHECK_EQ(s3_apps_install(alpha, SMALL - 4), S3_APPS_FOREIGN);
+    CHECK_EQ(s3_apps_install(alpha, 40), S3_APPS_GONE);
+    CHECK_EQ(programs + erases, before);
+    /* Another official build of the app takes its place. */
+    list[2] = (listed_t){newer, SMALL, "alpha"};
+    list_count = 3;
+    CHECK_EQ(s3_apps_install(newer, SMALL), S3_APPS_READY);
+    CHECK_EQ(s3_apps_count(), 1);
+    CHECK_EQ(open_app("alpha", &app), S3_APPS_READY);
+    CHECK(pin_of(newer, SMALL));
+
+    /* A flash that does not take the bytes. */
+    misprogram = true;
+    make(small[0], "a", SMALL, 0x70);
+    list[3] = (listed_t){small[0], SMALL, "a"};
+    list_count = 4;
+    CHECK_EQ(s3_apps_install(small[0], SMALL), S3_APPS_GONE);
+    misprogram = false;
+    CHECK_EQ(find("a"), -1);
+    /* Large needs four pages in a row, and alpha is in the way. */
+    CHECK_EQ(s3_apps_install(large, LARGE), S3_APPS_FULL);
+    /* Every page of the partition but the shelf's is for apps, and with
+     * all of them taken by apps that are nowhere else nothing goes. */
+    static const char *const ids[] = {"a", "b", "c", "d", "e"};
+    for (int i = 0; i < 5; ++i) {
+        make(small[i], ids[i], SMALL, (uint8_t)(0x70 + i));
+        list[3] = (listed_t){small[i], SMALL, ids[i]};
+        list_count = 4;
+        CHECK_EQ(s3_apps_install(small[i], SMALL), i < PAGES - 2 ? S3_APPS_READY : S3_APPS_FULL);
+    }
+    CHECK_EQ(s3_apps_count(), PAGES - 1);
+    CHECK_EQ(find("e"), -1);
+    CHECK_EQ(open_app("alpha", &app), S3_APPS_READY);
+}
+
 int main(void)
 {
     callbacks();
     gate();
     opening();
     replaced();
+    installing();
     if (!test_failures)
-        printf("ok    the apps on the card: flash callbacks, gate, opening and replaced files\n");
+        printf("ok    the apps on the card: flash callbacks, gate, opening, replaced files and installs\n");
     TEST_END();
 }

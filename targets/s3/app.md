@@ -17,18 +17,17 @@ Weather's forecast, Chat's calls and the job layer behind News, Nami,
 Mail, FTP, GitHub, Docker and [SSH](svc/README.md#ssh). With no Wi-Fi
 link yet they show their offline or setup screens, and the tour opens
 each of them.
-The build reads [the additional packages](boot/catalog/apps.inc) in
-stable order for the launcher, service table and native cache.
-Apps in `/apps` on the card follow them in the launcher and search. They
-open from a copy in flash if they are official, see
-[Apps in /apps](card/README.md#apps-in-apps).
+Nothing in the system names them. The launcher, search, transfers and
+launches take every app by its id from the library, which reads the apps
+partition and `/apps` on the card. An app opens if it is official, see
+[Apps](card/README.md#apps).
 
 The built-in QR app has 8 KiB. Package mode enforces the SDK limit of
 48 KiB per app. Closing an app clears its declared state. The [shell](home.c)
 borrows the same 64 KiB page for its white layer, columns and pictures.
 The [card reader](card/README.md) and [USB transfer](transfer.md) use the
 page for package staging outside the shell. While no app is open, the
-library of card apps keeps its state at the end of the page. The [USB Portal](net/README.md)
+library of apps keeps its state at the end of the page. The [USB Portal](net/README.md)
 uses that page for network buffers and session state while it is open.
 Closing the Portal clears this state. The [native store](store.c)
 holds 17 records of up to 571 bytes each for the sixteen slots and cursor
@@ -50,7 +49,7 @@ The [game PRNG](effects.c) mixes in the cycle count on the board and
 uses a fixed seed in the frame comparison. Do not use it for secrets.
 Calculator uses [binary64 conversion](decimal.c) with integer ratios for
 decimal input, e and g output, round-to-nearest and ties to even. The
-[formatter](format.c) handles the formats used by the pinned packages.
+[formatter](format.c) handles the formats used by the packages.
 The [keyboard](keys.md) sends press, repeat and release events with modifiers.
 The app's typing flag selects punctuation or arrows.
 

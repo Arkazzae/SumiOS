@@ -180,11 +180,37 @@ static void status_time(desktop_t *d)
     }
 }
 
-unsigned s3_app_view(unsigned index)
+void s3_select(desktop_t *d, unsigned selection)
 {
-    return index == S3_APP_QR ? QR : LEVEL + index - S3_APP_LEVEL;
+    d->selection = selection;
+    memset(d->app, 0, sizeof d->app);
+    const char *id = selection < APPS ? NULL : s3_apps_app((int)(selection - APPS), "en").id;
+    if (id)
+        memcpy(d->app, id, strnlen(id, sizeof d->app - 1));
 }
-_Static_assert(LAST_VIEW - LEVEL == S3_APP_COUNT - S3_APP_LEVEL - 1, "package views");
+
+void s3_reselect(desktop_t *d)
+{
+    if (d->selection < APPS)
+        return;
+    int k = s3_apps_find(d->app);
+    d->selection = k < 0 ? SYSTEM : APPS + (unsigned)k;
+}
+
+static unsigned last(void)
+{
+    return APPS - 1 + (unsigned)s3_apps_count();
+}
+#else
+static void s3_select(desktop_t *d, unsigned selection)
+{
+    d->selection = selection;
+}
+
+static unsigned last(void)
+{
+    return APPS - 1;
+}
 #endif
 
 #ifdef S3_CARD
@@ -397,7 +423,6 @@ static void card_view(const desktop_t *d)
     static const text_t status[] = {
         [CARD_CHOOSE] = TEXT_CHANGE, [CARD_BUSY] = TEXT_CARD_READ,
         [CARD_UNAVAILABLE] = TEXT_CARD_ERROR, [CARD_FORMAT] = TEXT_CARD_FORMAT,
-        [CARD_MISSING] = TEXT_CARD_MISSING, [CARD_CHANGED] = TEXT_CARD_CHANGED,
         [CARD_STORAGE] = TEXT_CARD_STORAGE, [CARD_NO_UPDATE] = TEXT_CARD_ABSENT,
         [CARD_REJECTED] = TEXT_CARD_INVALID, [CARD_SIGNED] = TEXT_CARD_SIGNED,
         [CARD_NO_NATIVE] = TEXT_CARD_NO_NATIVE, [CARD_APPROVE] = TEXT_CARD_SIGNED,
@@ -406,15 +431,7 @@ static void card_view(const desktop_t *d)
     label(10, 19, "microSD", BODY, GFX_LEFT, WHITE);
     label(230, 18, s3_text(TEXT_BACK), SMALL, GFX_RIGHT, DIM);
     gfx_rect(&screen, 4, 38, 232, 32, (gfx_ink_t){0x198b, 255});
-    static const text_t names[] = {
-        TEXT_QR_CODES,
-#define S3_PACKAGE(name, key) TEXT_##key,
-#include "boot/catalog/apps.inc"
-#undef S3_PACKAGE
-    };
-    bool update = d->package >= S3_APP_COUNT;
-    const char *name = d->package == S3_CARD_NATIVE ? "SUMIOS.S3U" :
-                       update ? "SUMIOS.UPD" : s3_text(names[d->package]);
+    const char *name = d->package == S3_CARD_NATIVE ? "SUMIOS.S3U" : "SUMIOS.UPD";
     bool version = d->card == CARD_SIGNED || d->card == CARD_APPROVE || d->card == CARD_STAGED;
     label(120, 59, version ? d->checked : name,
           version && strlen(d->checked) > 18 ? SMALL : BODY, GFX_CENTER, WHITE);
@@ -423,8 +440,8 @@ static void card_view(const desktop_t *d)
         label(14, 59, "<", BODY, GFX_LEFT, WHITE);
         label(226, 59, ">", BODY, GFX_RIGHT, WHITE);
         if (d->card != CARD_STAGED)
-            label(120, 124, s3_text(d->card == CARD_APPROVE ? TEXT_CARD_INSTALL :
-                  update ? TEXT_CARD_CHECK : TEXT_CARD_OPEN), SMALL, GFX_CENTER, WHITE);
+            label(120, 124, s3_text(d->card == CARD_APPROVE ? TEXT_CARD_INSTALL : TEXT_CARD_CHECK),
+                  SMALL, GFX_CENTER, WHITE);
     } else if (d->package == S3_CARD_NATIVE) {
         gfx_rect(&screen, 20, 111, 200, 4, (gfx_ink_t){0x3186, 255});
         gfx_rect(&screen, 20, 111, 10 * d->progress, 4, (gfx_ink_t){0x2f94, 255});
@@ -463,23 +480,14 @@ static bool card_key(desktop_t *d, int key)
 }
 #endif
 
-static unsigned application(unsigned view)
-{
-#ifdef S3_BOOT_APPS
-    if (view >= LEVEL && view <= LAST_VIEW)
-        return S3_APP_LEVEL + view - LEVEL;
-#endif
-    return view == QR ? S3_APP_QR : S3_APP_COUNT;
-}
-
-/* Whether the view is an open app, pinned or from the card. */
+/* Whether the view is an open app. */
 static bool running(unsigned view)
 {
 #ifdef S3_LIBRARY
-    if (view == CARD_VIEW)
-        return true;
+    return view == APPS;
+#else
+    return view == QR;
 #endif
-    return application(view) != S3_APP_COUNT;
 }
 
 /* The sensor wakes when the open app first asks for it. */
@@ -622,25 +630,25 @@ bool dispatch(desktop_t *d, int key)
 
 bool s3_launch(desktop_t *d)
 {
+    unsigned view = d->selection;
 #ifdef S3_LIBRARY
-    if (d->selection == CARD_VIEW) {
-        d->refused = s3_app_open_card(d->entry, d->now);
-        if (d->refused != S3_APPS_READY)
+    if (view >= APPS) {
+        d->refused = s3_app_open((int)(view - APPS), d->now);
+        if (d->refused) {
+            s3_reselect(d); /* Trying may have changed the list. */
             return false;
-        gfx_surface_init(&screen, pixels, GFX_W, BUFFER_ROWS, GFX_RGB565);
-        gfx_clear(&screen, 0);
-        d->view = CARD_VIEW;
-        return true;
+        }
+        view = APPS;
     }
+#else
+    if (view == QR && s3_app_open(0, d->now))
+        return false;
 #endif
-    unsigned index = application(d->selection);
-    if (index != S3_APP_COUNT) {
-        if (!s3_app_open(index, d->now))
-            return false;
+    if (running(view)) {
         gfx_surface_init(&screen, pixels, GFX_W, BUFFER_ROWS, GFX_RGB565);
         gfx_clear(&screen, 0);
     }
-    d->view = d->selection;
+    d->view = view;
     return true;
 }
 
@@ -666,6 +674,8 @@ bool dispatch_event(desktop_t *d, const os_key_t *event)
     if (d->view == HOME && d->shell) {
         if (s3_home_key(d, *event) && !s3_launch(d))
             s3_home_refuse(d);
+        if (!d->shell)
+            s3_reselect(d); /* The shell looks at the card. */
         return true;
     }
     if (d->view == HOME && event->kind == OS_PRESS && s3_notice()->expired) {
@@ -778,12 +788,10 @@ bool dispatch_event(desktop_t *d, const os_key_t *event)
             s3_app_close();
             if (d->motion != MOTION_OFF)
                 d->motion = MOTION_IDLE;
-        }
 #ifdef S3_LIBRARY
-        /* The small launcher shows pinned apps only. */
-        if (d->selection == CARD_VIEW)
-            d->selection = QR;
+            s3_reselect(d); /* Opening may have copied it, and moved others. */
 #endif
+        }
         d->view = HOME;
     } else if (key == S3_KEY_ENTER && d->view == HOME) {
         return s3_launch(d);
@@ -795,9 +803,9 @@ bool dispatch_event(desktop_t *d, const os_key_t *event)
         d->running = false;
         d->elapsed = 0;
     } else if (d->view == HOME && (key == S3_KEY_LEFT || key == S3_KEY_UP))
-        d->selection = d->selection == COUNTDOWN ? LAST_VIEW : d->selection - 1;
+        s3_select(d, d->selection == COUNTDOWN ? last() : d->selection - 1);
     else if (d->view == HOME && (key == S3_KEY_RIGHT || key == S3_KEY_DOWN))
-        d->selection = d->selection == LAST_VIEW ? COUNTDOWN : d->selection + 1;
+        s3_select(d, d->selection >= last() ? COUNTDOWN : d->selection + 1);
     else
         return false;
     return true;
@@ -805,15 +813,26 @@ bool dispatch_event(desktop_t *d, const os_key_t *event)
 
 #ifdef HOST
 #include <stdio.h>
-static bool preview(const char *path, const desktop_t *d, const char *status)
+static bool preview(const char *path, desktop_t *d, const char *status)
 {
     FILE *out = fopen(path, "wb");
     if (status) {
         gfx_surface_init(&screen, pixels, GFX_W, GFX_H, GFX_RGB565);
         s3_launcher(&screen, d->selection, 0, status, d->battery);
+#ifdef S3_BOOT_APPS
+        status_time(d);
+#endif
     }
     return out && fwrite(pixels, VISIBLE_BYTES, 1, out) == 1 && !fclose(out);
 }
+
+#ifdef S3_LIBRARY
+#include "boot/catalog/xip.h"
+static void note(const char *line)
+{
+    fputs(line, stderr);
+}
+#endif
 
 #ifdef S3_CARD
 #include "tests/audio_preview.h"
@@ -822,14 +841,17 @@ static bool preview(const char *path, const desktop_t *d, const char *status)
 
 int main(int argc, char **argv)
 {
-    desktop_t d = {.battery = -1, .selection = QR, .keyboard = true, .panel = true};
+    desktop_t d = {.battery = -1, .selection = START, .keyboard = true, .panel = true};
+#ifdef S3_LIBRARY
+    s3_library_start(note);
+#endif
     if (argc > 1 && !preview(argv[1], &d, "Flash"))
         return 1;
 #ifndef S3_CARD
     if (argc > 2 && !preview(argv[2], &d, "Rescue RAM"))
         return 1;
 #else
-    if (argc != 14 || !preview(argv[11], &d, s3_text(TEXT_RAM_ONLY)))
+    if (argc != 15 || !preview(argv[11], &d, s3_text(TEXT_RAM_ONLY)))
         return 1;
 #endif
     for (unsigned i = 0; i < FRAME_COUNT; ++i) {
@@ -841,7 +863,7 @@ int main(int argc, char **argv)
         if (fwrite(pixels, VISIBLE_BYTES, 1, stdout) != 1)
             return 1;
     }
-    for (unsigned i = COUNTDOWN; i <= LAST_VIEW; ++i) {
+    for (unsigned i = COUNTDOWN; i <= last(); ++i) {
         if (!dispatch(&d, S3_KEY_UP))
             return 1;
         render(&d, -38);
@@ -852,9 +874,7 @@ int main(int argc, char **argv)
 #ifdef S3_CARD
     d.motion = MOTION_IDLE;
     d.battery = 65;
-    if (!preview(argv[6], &d, "Flash"))
-        return 1;
-    if (!dispatch(&d, S3_KEY_RIGHT) || !dispatch(&d, S3_KEY_ENTER))
+    if (!preview(argv[6], &d, "Flash") || !dispatch(&d, S3_KEY_ENTER))
         return 1;
     render(&d, 0);
     if (!preview(argv[2], &d, NULL) || !dispatch(&d, 'C'))
@@ -864,14 +884,11 @@ int main(int argc, char **argv)
         !dispatch(&d, S3_KEY_ENTER) || d.card != CARD_BUSY || dispatch(&d, S3_KEY_LEFT) ||
         !s3_adjust(PREF_LANGUAGE, 1))
         return 1;
-    d.card = CARD_MISSING;
+    d.card = CARD_NO_UPDATE;
     render(&d, 0);
     if (!preview(argv[4], &d, NULL) || !transfer_preview(&d, argv[10]))
         return 1;
-    for (unsigned i = S3_APP_LEVEL; i < S3_APP_COUNT; ++i)
-        if (!dispatch(&d, S3_KEY_RIGHT))
-            return 1;
-    if (d.package != S3_CARD_NATIVE || dispatch(&d, 'I') || !dispatch(&d, S3_KEY_ENTER))
+    if (!dispatch(&d, S3_KEY_RIGHT) || d.package != S3_CARD_NATIVE || dispatch(&d, 'I') || !dispatch(&d, S3_KEY_ENTER))
         return 1;
     memcpy(d.checked, "1.2.3-rc.7", sizeof "1.2.3-rc.7");
     d.card = CARD_APPROVE;
@@ -895,8 +912,10 @@ int main(int argc, char **argv)
     render(&d, 0);
     if (!preview(argv[5], &d, NULL) || !dispatch(&d, S3_KEY_ESC) ||
         d.card != CARD_CLOSED || !audio_preview(&d, argv + 7) ||
-        !dispatch(&d, GO_HOME) || !dispatch(&d, S3_KEY_LEFT) ||
-        !s3_adjust(PREF_LANGUAGE, -1))
+        !dispatch(&d, GO_HOME))
+        return 1;
+    d.battery = -1;
+    if (!preview(argv[14], &d, "Flash") || !s3_adjust(PREF_LANGUAGE, -1))
         return 1;
 #else
     if (argc > 3) {
@@ -914,7 +933,7 @@ int main(int argc, char **argv)
             return 1;
     }
 #endif
-    return !(d.selection == QR && dispatch(&d, S3_KEY_LEFT) &&
+    return !(d.selection == START && dispatch(&d, S3_KEY_LEFT) &&
              dispatch(&d, S3_KEY_ENTER) && dispatch(&d, S3_KEY_ENTER) && d.running &&
              dispatch(&d, 'r') && !d.running);
 }

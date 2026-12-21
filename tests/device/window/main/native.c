@@ -3,7 +3,7 @@
 #include <stdarg.h>
 #include "window.h"
 #include "../app/work.h"
-#include "boot/catalog/scan.h"
+#include "boot/catalog/map.h"
 #include "boot/mapper.h"
 #include "boot/uart.h"
 #include "boot/loader/trial.h"

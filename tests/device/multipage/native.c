@@ -3,7 +3,6 @@
  * one changed byte on each page, and a copy in the last pages. Only for
  * disposable emulator disks. */
 #include "boot/catalog/map.h"
-#include "boot/catalog/scan.h"
 #include "boot/mapper.h"
 #include "boot/uart.h"
 #include "boot/loader/trial.h"

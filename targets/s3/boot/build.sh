@@ -70,7 +70,6 @@ cp "$out/rescue/rescue.bin" "$out/p256/rescue.bin"
 sh boot/loader/build.sh "$out/p256/primary.bin" "$out/p256/rescue.bin" "$out/p256"
 dir="$out/boot"
 if [ "$#" -eq 1 ]; then
-    "$python" -B boot/catalog/test_scan.py "$dir/apps/apps.bin"
     dir="$dir/with-apps"
 fi
 if [ "$#" -eq 1 ]; then
@@ -124,8 +123,7 @@ if [ "$#" -eq 1 ]; then
     cards=../../tests/device/card_apps
     mkdir -p "$out/card_apps"
     "$python" -B ../../tools/apps/build.py "$cards/probe" --out "$out/card_apps/apps"
-    "$python" -B "$cards/fixture.py" "$out/multipage/apps" "$out/card_apps/apps" \
-        "$out/cardputer/with-apps/apps.bin" "$out/card_apps"
+    "$python" -B "$cards/fixture.py" "$out/multipage/apps" "$out/card_apps/apps" "$out/card_apps"
     program "$out/card_apps/primary" --cold -I"$out/card_apps" -I"$cards" -I../../tests/device/multipage \
         -include "$out/card_apps/key.h" -DS3_BOOT_APPS -T boot/rom.ld -I../../sdk \
         -I../../components/system/src -I../../components/update/include $files \

@@ -9,7 +9,7 @@ is made for each build too. Nothing leaves the machine.
 
 Disks persist between boots, so the loader sees what the services wrote:
 
-1. A fresh disk: Level installs into its provisioned cache page, the update
+1. A fresh disk: Level installs into the apps partition, the update
    is found, written into B and chosen. Boot it again: the loader starts B
    on trial and the image confirms itself. Once more: B is stable.
 2. The same written disk, but the trial is cut off before the image
@@ -50,9 +50,8 @@ OTA_A, OTA_B = 0x20000, 0x2c0000
 META_B = 0xa000
 TRIED, ACCEPTED = 256, 512
 MARK = b"MOCS"
-CACHE_LEVEL = 0x7f0000  # card/cache.h: Level's permanent page
+LEVEL = 0x530000  # The first page of the apps partition, see probe.c.
 PAGE = 0x10000
-LEVEL = 1               # app.h: S3_APP_LEVEL
 
 
 class Https(threading.Thread):
@@ -184,7 +183,7 @@ class Network:
 def boot(qemu, disk, markers, network=None, timeout=60):
     args = [qemu, "-machine", "esp32s3", "-nographic", "-monitor", "none", "-serial", "stdio",
             "-no-reboot", *(network.args() if network else ["-nic", "none"]),
-            "-drive", f"file={disk.name},if=mtd,format=raw"]
+            "-drive", f"file={disk.name},if=mtd,format=raw,copy-on-read=on"]
     with subprocess.Popen(args, cwd=disk.parent, stdin=subprocess.PIPE,
                           stdout=subprocess.PIPE) as p:
         try:
@@ -216,13 +215,9 @@ def main():
     next_version = (BUILD / "next.txt").read_text().strip()
     package = (BUILD / "level.app").read_bytes()
     good = (BUILD / "good.s3u").read_bytes()
-    # The provisioned page: the tag a factory install writes (catalog/bind.py).
-    digest = struct.unpack(">8I", hashlib.sha256(package).digest())
-    tag = struct.pack("<8sI8I", b"S3CACHE1", len(package), *digest)
-    fresh = bytearray(compose(LAYOUT, *programs(BUILD)))
-    if fresh[CACHE_LEVEL:CACHE_LEVEL + PAGE] != b"\xff" * PAGE or fresh[META_B:META_B + 4096] != b"\xff" * 4096:
-        raise RuntimeError("Expected a blank cache page and B metadata")
-    fresh[CACHE_LEVEL + PAGE - len(tag):CACHE_LEVEL + PAGE] = tag
+    fresh = compose(LAYOUT, *programs(BUILD))
+    if fresh[LEVEL:LEVEL + PAGE] != b"\xff" * PAGE or fresh[META_B:META_B + 4096] != b"\xff" * 4096:
+        raise RuntimeError("Expected a blank page for Level and B metadata")
 
     with tempfile.TemporaryDirectory(prefix="sumi-store-") as work:
         root = Path(work)
@@ -254,8 +249,8 @@ def main():
         if fields(found[8])[0] != "1":
             raise RuntimeError("The written header does not authorize")
         flash = disk.read_bytes()
-        if flash[CACHE_LEVEL:CACHE_LEVEL + len(package)] != package:
-            raise RuntimeError("Level is not in its cache page")
+        if flash[LEVEL:LEVEL + PAGE] != package.ljust(PAGE, b"\xff"):
+            raise RuntimeError("Level is not alone in its page")
         if flash[META_B:META_B + 256] != good[:256] or flash[OTA_B:OTA_B + len(good) - 256] != good[256:]:
             raise RuntimeError("Slot B does not hold the update")
         if flash[META_B + TRIED:META_B + TRIED + 4] != b"\xff" * 4:
@@ -263,7 +258,7 @@ def main():
         if net.https.notified < len(net.https.asked):
             raise RuntimeError("A request ended without close_notify")
         written_disk = flash
-        print(f"store_qemu Level {len(package)} bytes into its cache page in {ready[5]} + {done[4]} guest ms; "
+        print(f"store_qemu Level {len(package)} bytes into flash in {ready[5]} + {done[4]} guest ms; "
               f"requests {', '.join(net.https.asked)}")
         print(f"store_qemu update {running} -> {next_version}: {len(good)} bytes into B in {written[3]} guest ms, "
               f"header P-256 check {fields(found[8])[1]} guest ms without a park")

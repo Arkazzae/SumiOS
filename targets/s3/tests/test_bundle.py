@@ -27,8 +27,8 @@ class Bundle(unittest.TestCase):
             manifest = json.loads(archive.read("manifest.json"))
             disk = archive.read(bundle.DISK)
         self.assertEqual(manifest["sha256"], sums[bundle.DISK])
-        active = {name for name, info in manifest["packages"].items() if info["launchable"]}
-        self.assertEqual(active, set(bundle.NAMES))
+        self.assertEqual(manifest["packages"], {
+            name: hashlib.sha256(blob).hexdigest() for name, blob in bundle.catalog().items()})
         expected = bytearray(b"\xff") * (8 << 20)
         for file, address in (("loader", 0), ("primary", 0x20000), ("rescue", 0x2a0000),
                               ("apps", 0x530000)):
@@ -40,7 +40,7 @@ class Bundle(unittest.TestCase):
             (folder / bundle.DISK).write_bytes(disk)
             frame = FRAMES.with_name("flash-apps.rgb565").read_bytes()
             boot(os.environ.get("QEMU_XTENSA", "qemu-system-xtensa"), folder, bundle.DISK,
-                 ["S3:primary", "@ready", *catalog(packages()), "@store-ready", "@first",
+                 ["S3:primary", "@ready", "@store-ready", *catalog(packages()), "@first",
                   f"F{zlib.crc32(frame):08x}", "@interactive", "@timer-ok"])
 
     def test_notices_cover_the_compiled_roots(self):
@@ -64,7 +64,7 @@ class Bundle(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "ELF"):
             bundle.verify_primary(elf, data[:-16], apps)
         apps["qr"] = apps["level"]
-        with self.assertRaisesRegex(ValueError, "pins"):
+        with self.assertRaisesRegex(ValueError, "table"):
             bundle.verify_primary(elf, data, apps)
         with self.assertRaisesRegex(ValueError, "partition"):
             bundle.app_image(apps)
