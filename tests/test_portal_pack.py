@@ -42,14 +42,14 @@ class Pack(unittest.TestCase):
         self.assertEqual((found["id"], found["version"]), ("github", self.info["version"]))
         self.assertEqual(list(found["files"]), sorted(found["files"]))
         self.assertEqual(set(found["files"]), {"app.js", "icon.svg", "index.html", "portal.json",
-                                               "style.css", "sumi.js"})
+                                               "style.css", "sumi.js", "ui.css", "ui.js"})
         self.assertEqual(gzip.decompress(found["files"]["sumi.js"]), portal.CLIENT.read_bytes())
         declared = json.loads(gzip.decompress(found["files"]["portal.json"]))
         self.assertEqual(declared["service"], ["hosts", "list", "read", "diff"])
         self.assertEqual(declared["account"], "repo token? actions!")
         self.assertEqual(declared["id"], "github")
         magic, form, count, size, *_ = portal.HEADER.unpack_from(data)
-        self.assertEqual((magic, form, count, size), (b"SUPX", 1, 6, len(data)))
+        self.assertEqual((magic, form, count, size), (b"SUPX", 1, 8, len(data)))
 
     def test_the_declaration_is_checked(self):
         cases = {
@@ -78,15 +78,24 @@ class Pack(unittest.TestCase):
         (self.app / "portal" / "Big.js").write_text("")
         self.refused("not a file named like app.js")
         (self.app / "portal" / "Big.js").unlink()
-        (self.app / "portal" / "sumi.js").write_text("")
-        self.refused("made by the build")
-        (self.app / "portal" / "sumi.js").unlink()
+        for name in ("sumi.js", "ui.js", "ui.css"):
+            (self.app / "portal" / name).write_text("")
+            self.refused("made by the build")
+            (self.app / "portal" / name).unlink()
         (self.app / "portal" / "noise.png").write_bytes(
             b"".join(hashlib.sha256(bytes([i % 256, i // 256])).digest() for i in range(2100)))
         self.refused("the most is 65536")
         (self.app / "portal" / "noise.png").unlink()
         (self.app / "portal" / "index.html").unlink()
         self.refused("no index.html")
+
+    def test_shared_parts_come_only_when_asked_for(self):
+        page = self.app / "portal" / "index.html"
+        page.write_text(page.read_text().replace('<script src="ui.js"></script>\n', ""))
+        files = portal.parse(portal.pack(self.app))["files"]
+        self.assertIn("ui.css", files)
+        self.assertNotIn("ui.js", files)
+        self.assertEqual(gzip.decompress(files["ui.css"]), (portal.SDK / "ui.css").read_bytes())
 
     def test_what_a_device_refuses(self):
         data = portal.pack(self.app)

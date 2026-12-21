@@ -1,0 +1,206 @@
+// The parts app windows in the Portal share, as window.ui: elements, the bar at the top, one task
+// at a time, errors in words, the profile menu and a list with a reader. A window that wants them
+// loads sumi.js, ui.js and ui.css, in that order; the build adds the files its index.html names.
+//
+//   const { t, el, label, button, panel } = ui
+//   ui.start({ en: { title: 'Host' }, pl: { title: 'Host' } }, async () => {
+//     if (!await ui.profile()) return
+//     panel.append(label(await sumi.service('list', String(ui.index))))
+//   })
+(() => {
+  'use strict'
+  const COMMON = {
+    en: {
+      reload: 'Refresh', account: 'Account settings', loading: 'Loading', back: 'Back', retry: 'Try again',
+      profile: 'Active profile', setup: 'Complete a profile to connect.', connect: 'Could not connect',
+      search: 'Search this list', empty: 'No results', noText: 'No text preview available.',
+      https: 'Enable HTTPS for Portal',
+      tls: 'Create a certificate with portal-tls.sh from the SumiOS package. Put portal.crt and portal.key in /accounts on the microSD. Restart Portal and pair the browser at the address below.',
+      failure: 'The operation failed. Check your account, card and connection.',
+      offline: 'Check the Cardputer’s Wi-Fi connection.',
+      denied: 'Access denied. Check the profile and permissions.',
+      limit: 'Too much data. Shorten the text or reduce the number of profiles.',
+      busy: 'Cardputer is finishing another task. Try again shortly.',
+      changed: 'The data changed. Refresh the list and check your selection.',
+    },
+    pl: {
+      reload: 'Odśwież', account: 'Ustawienia konta', loading: 'Wczytywanie', back: 'Wróć', retry: 'Spróbuj ponownie',
+      profile: 'Aktywny profil', setup: 'Uzupełnij profil, aby nawiązać połączenie.', connect: 'Nie udało się połączyć',
+      search: 'Szukaj na liście', empty: 'Brak wyników', noText: 'Brak podglądu tekstu.',
+      https: 'Włącz HTTPS w Portalu',
+      tls: 'Utwórz certyfikat narzędziem portal-tls.sh z paczki SumiOS. Umieść portal.crt i portal.key w /accounts na microSD. Uruchom Portal ponownie i sparuj przeglądarkę pod poniższym adresem.',
+      failure: 'Nie udało się wykonać operacji. Sprawdź konto, kartę i połączenie.',
+      offline: 'Sprawdź połączenie Wi-Fi Cardputera.',
+      denied: 'Odmowa dostępu. Sprawdź dane i uprawnienia profilu.',
+      limit: 'Dane są za duże. Skróć tekst lub zmniejsz liczbę profili.',
+      busy: 'Cardputer kończy inne zadanie. Spróbuj ponownie za chwilę.',
+      changed: 'Dane uległy zmianie. Odśwież listę i sprawdź wybór.',
+    },
+  }
+  let texts = COMMON.en
+  const t = (key, vars = {}) => (texts[key] ?? key).replace(/\{(\w+)\}/g, (_, k) => vars[k] ?? '')
+  const fold = s => s.toLowerCase().replaceAll('ł', 'l').normalize('NFD').replace(/\p{M}/gu, '')
+  const rows = s => s ? s.replace(/\n$/, '').split('\n').map(line => line.split('\t')) : []
+
+  // Elements are built here, so no text from the device goes through innerHTML.
+  function h(tag, props = {}, ...children) {
+    const node = document.createElement(tag)
+    for (const [k, v] of Object.entries(props)) {
+      if (v === undefined || v === null || v === false) continue
+      if (k.startsWith('on')) node.addEventListener(k.slice(2).toLowerCase(), v)
+      else if (k === 'class') node.className = v
+      else if (k === 'text') node.textContent = v
+      else if (k in node && typeof v !== 'string') node[k] = v
+      else node.setAttribute(k, v === true ? '' : v)
+    }
+    for (const c of children.flat()) if (c !== null && c !== undefined && c !== false) node.append(c)
+    return node
+  }
+  // A path on a 16 x 16 grid, drawn as a line or, with `fill`, as a shape.
+  function icon(d, { size = 16, fill = false } = {}) {
+    const ns = 'http://www.w3.org/2000/svg'
+    const svg = document.createElementNS(ns, 'svg'), path = document.createElementNS(ns, 'path')
+    const set = (node, all) => { for (const [k, v] of Object.entries(all)) node.setAttribute(k, v) }
+    set(svg, { width: size, height: size, viewBox: '0 0 16 16', 'aria-hidden': 'true' })
+    set(path, fill ? { d, fill: 'currentColor' } : { d, fill: 'none', stroke: 'currentColor', 'stroke-width': 1.6,
+      'stroke-linecap': 'round', 'stroke-linejoin': 'round' })
+    svg.append(path)
+    return svg
+  }
+  const el = (cls, ...kids) => h('div', { class: cls }, ...kids)
+  const label = (text, cls = '') => h('span', { class: cls, text })
+  const button = (text, act, cls = '') => h('button', { type: 'button', class: cls, onClick: act }, text)
+  const PATHS = {
+    reload: 'M13.5 6A5.7 5.7 0 1 0 13 11M13.5 2v4h-4',
+    account: 'M3 14v-1a5 4 0 0 1 10 0v1M11 5a3 3 0 1 1-6 0 3 3 0 0 1 6 0',
+    back: 'M10 3L5 8l5 5', next: 'M6 3l5 5-5 5', search: 'M11 11l3 3M12 7a5 5 0 1 1-10 0 5 5 0 0 1 10 0',
+  }
+  const tool = (key, title, act) => h('button', { type: 'button', class: 'svc-tool', title, 'aria-label': title, onClick: act },
+    icon(PATHS[key], { size: 18 }))
+
+  const panel = el('svc-panel'), head = el('svc-context'), bar = el('svc-top', head)
+  const status = h('div', { class: 'svc-status', role: 'status' })
+  const root = el('svc', bar, panel, status)
+  let busy = false, index = 0, view = 0, home = async () => {}
+  const say = s => { status.textContent = s }
+
+  // Empties the window for a new view. A task that finds the view changed drops its answer.
+  function clear() {
+    view++
+    head.replaceChildren(el('svc-name', t('title')))
+    panel.replaceChildren()
+    panel.scrollTop = 0
+    root.classList.remove('detail')
+  }
+
+  // One task at a time. What it returns, or what went wrong, stands in the line at the bottom.
+  async function run(task) {
+    if (busy) return
+    busy = true
+    root.setAttribute('aria-busy', 'true')
+    panel.inert = bar.inert = true
+    say(t('loading') + '…')
+    try {
+      say((await task()) ?? '')
+    } catch (e) {
+      if (e.word === 'https') {
+        clear()
+        panel.append(el('svc-guide', h('h2', { text: t('https') }), h('p', { text: t('tls') }),
+          h('code', { text: 'https://' + location.hostname })))
+        say('')
+      } else if (e.code === -2) {
+        say(t('setup'))
+        sumi.account()
+      } else {
+        const word = ({ '-3': 'offline', '-4': 'denied', '-6': 'limit', '-7': 'busy', '-8': 'changed' })[e.code]
+        const message = t(e.word === 'too-large' ? 'limit' : word || 'failure')
+        if (!panel.childElementCount) {
+          panel.append(el('svc-guide', h('h2', { text: t('connect') }), h('p', { text: message }),
+            el('svc-actions', button(t('account'), () => sumi.account()), button(t('retry'), open, 'primary'))))
+          say('')
+        } else say(message)
+      }
+    } finally {
+      panel.inert = bar.inert = busy = false
+      root.removeAttribute('aria-busy')
+    }
+  }
+  const open = () => run(async () => {
+    clear()
+    return home()
+  })
+
+  // The profiles of the account, as the service lists them, with a menu in the bar. Gives the row
+  // of the active one, whose number is ui.index, or null after opening the account form.
+  async function profile(action = 'hosts', column = 0) {
+    const all = rows(await sumi.service(action))
+    if (!all.length) {
+      sumi.account()
+      return null
+    }
+    if (index >= all.length) index = 0
+    head.append(h('select', { 'aria-label': t('profile'), onChange: e => { index = +e.target.value; open() } },
+      all.map((r, i) => h('option', { value: i, selected: i === index, text: r[column] }))))
+    return all[index]
+  }
+
+  // A list with filters, a search and a reader beside it. `tabs` are [name, value]; `has(item,
+  // value)` says whether an item is under a filter; `entry(item)` gives what its row shows;
+  // `open(item)` reads it and calls `detail`.
+  function reader({ items, tabs, has, entry, open: read, dress = () => {} }) {
+    const list = el('svc-list'), article = h('article', { class: 'svc-article' }), filters = el('svc-tabs')
+    const search = h('input', { type: 'search', placeholder: t('search'), 'aria-label': t('search'), onInput: draw })
+    head.append(h('label', { class: 'svc-search' }, icon(PATHS.search), search))
+    panel.append(filters, el('svc-columns', list, article))
+    let filter = '', selected = null
+    for (const [name, value] of tabs) {
+      const b = button(name, () => { filter = value; draw() })
+      b.dataset.filter = value
+      filters.append(b)
+    }
+    function back() {
+      root.classList.remove('detail')
+      selected = null
+      article.replaceChildren()
+      draw()
+    }
+    // Shows `kids` beside the list, under a bar with the way back and `actions`.
+    function detail(item, actions, ...kids) {
+      selected = item
+      root.classList.add('detail')
+      article.replaceChildren(el('svc-articlebar', tool('back', t('back'), back), ...actions), ...kids)
+      article.scrollTop = 0
+      draw()
+    }
+    function draw() {
+      for (const b of filters.querySelectorAll('[data-filter]')) b.setAttribute('aria-pressed', String(b.dataset.filter === filter))
+      const query = fold(search.value)
+      const matching = items.filter(r => (!filter || has(r, filter)) && fold(r.join(' ')).includes(query))
+      list.replaceChildren(...matching.map(r => {
+        const row = el('svc-row', button(entry(r), () => run(() => read(r)), 'svc-entry'))
+        row.classList.toggle('selected', selected === r)
+        dress(row, r)
+        return row
+      }))
+      if (!matching.length) list.append(el('svc-empty', t('empty')))
+    }
+    draw()
+    return { detail, back, draw, filters }
+  }
+
+  // Shows the window once the Portal has said its language, then runs `first` for its view.
+  // Refresh and another profile run it again.
+  async function start(own, first) {
+    home = first
+    const { language } = await sumi.ready()
+    const lang = own[language] ? language : 'en'
+    texts = { ...COMMON[lang], ...own[lang] }
+    document.documentElement.lang = lang
+    bar.append(tool('reload', t('reload'), open), tool('account', t('account'), () => sumi.account()))
+    document.body.append(root)
+    await open()
+  }
+
+  window.ui = Object.freeze({ t, h, icon, el, label, button, tool, rows, fold, panel, head, root, say, run, clear,
+    open, profile, reader, start, get index() { return index }, get view() { return view } })
+})()

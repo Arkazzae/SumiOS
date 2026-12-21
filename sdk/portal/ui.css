@@ -1,0 +1,86 @@
+/* The look of the parts in ui.js. A window's own style.css comes after it and sets the colours. */
+:root {
+  --bg: #101317; --pane: #171b20; --rule: #30373f; --faint: #abb5c0; --accent: #9ecbff;
+  --selected: #203851; --fg: #f3f5f8; --action: var(--accent); --on-action: #10233a;
+  font-family: Inter, system-ui, -apple-system, "Segoe UI", sans-serif;
+  -webkit-font-smoothing: antialiased; color-scheme: dark;
+}
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; }
+body { display: flex; color: var(--fg); background: var(--bg); }
+button, input, select, textarea { font: inherit; color: inherit; }
+button { cursor: pointer; }
+button:disabled { cursor: default; opacity: .45; }
+.svc {
+  flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; font-size: 14px;
+  container: app / inline-size;
+}
+:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+button {
+  display: inline-flex; gap: 8px; align-items: center; justify-content: center;
+  font-weight: 550; background: none; border: 0; border-radius: 8px; padding: 8px 11px; line-height: 1.25;
+}
+button:not(:disabled):hover { background-color: var(--pane); color: var(--accent); }
+button.primary, button.primary:not(:disabled):hover { background: var(--action); color: var(--on-action); padding: 10px 17px; font-weight: 650; }
+h2 { font-weight: 650; font-size: 23px; margin: 0; letter-spacing: -.025em; line-height: 1.22; overflow-wrap: anywhere; }
+input, select, textarea {
+  color: var(--fg); background: var(--pane); border: 1px solid var(--rule); border-radius: 8px;
+  min-width: 0; padding: 8px 11px; accent-color: var(--accent); line-height: 1.4;
+}
+input::placeholder, textarea::placeholder { color: var(--faint); }
+.svc-top, .svc-context, .svc-name, .svc-actions, .svc-articlebar, .svc-byline, .svc-search, .svc-tabs {
+  display: flex; min-width: 0; align-items: center; gap: 9px;
+}
+.svc-top { border-bottom: 1px solid var(--rule); padding: 11px 15px; min-height: 58px; gap: 4px; }
+.svc-name { font-size: 17px; flex: none; letter-spacing: -.02em; font-weight: 700; }
+.svc-context { flex: 1; margin-right: 8px; gap: 22px; }
+.svc-context select { max-width: 50%; text-overflow: ellipsis; font-weight: 550; }
+button.svc-tool { width: 34px; height: 34px; padding: 0; flex: none; color: var(--faint); }
+.svc-search { background: var(--pane); border-radius: 20px; padding-left: 13px; flex: 1; max-width: 385px; margin-left: auto; color: var(--faint); }
+.svc-search input { padding: 8px 12px 8px 0; background: transparent; border: 0; width: 100%; outline: 0; }
+.svc-search:focus-within { box-shadow: inset 0 0 0 2px var(--accent); }
+.svc-panel { display: flex; flex-direction: column; flex: 1; min-height: 0; overflow: auto; }
+.svc-status:not(:empty) { background: var(--pane); font-size: 13px; padding: 9px 16px; border-top: 1px solid var(--rule); }
+.svc[aria-busy] .svc-status { color: var(--accent); }
+.svc-tabs { border-bottom: 1px solid var(--rule); padding: 7px 16px; overflow-x: auto; flex: none; }
+.svc-tabs button { font-size: 13px; white-space: nowrap; color: var(--faint); }
+.svc-tabs [aria-pressed=true] { color: var(--accent); background: var(--pane); }
+.svc-columns { display: flex; flex: 1; min-height: 0; }
+.svc-list, .svc-article { flex: 1; min-width: 0; overflow: auto; overscroll-behavior: contain; }
+.svc:not(.detail) .svc-article { display: none; }
+.svc.detail .svc-list { flex: 0 0 36%; border-right: 1px solid var(--rule); }
+.svc-row { display: flex; align-items: center; min-width: 0; border-bottom: 1px solid var(--rule); }
+.svc-row:hover { background: var(--pane); }
+.svc-row.selected { background: var(--selected); }
+button.svc-entry { flex: 1; text-align: left; min-width: 0; padding: 15px 18px; justify-content: start; gap: 14px; border-radius: 0; width: 100%; }
+.svc-row button.svc-entry:hover { color: inherit; background: none; }
+.svc-main { flex: 1; min-width: 0; }
+.svc-main > * { display: block; }
+.svc-main > :is(strong,span) { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-weight: inherit; }
+.svc-main span { margin-top: 4px; font-size: 13px; color: var(--faint); font-weight: 450; }
+.svc-article { padding: 17px 24px 26px; }
+.svc-articlebar { margin: -4px 0 12px -8px; }
+.svc-articlebar .svc-tool { margin-right: auto; }
+.svc-articlebar button:last-child:not(:first-child) { background: var(--pane); color: var(--accent); }
+.svc-byline { color: var(--faint); font-size: 13px; margin: 16px 0; overflow-wrap: anywhere; }
+.svc-copy { font-size: 15px; white-space: pre-wrap; line-height: 1.6; overflow-wrap: anywhere; }
+.svc-date { color: var(--faint); font-variant-numeric: tabular-nums; font-size: 13px; }
+.svc-actions { flex-wrap: wrap; justify-content: end; }
+.svc-actions button { border: 1px solid var(--rule); }
+.svc-empty { font-size: 13px; line-height: 1.5; color: var(--faint); padding: 30px 18px; text-align: center; }
+.svc-guide { max-width: 690px; padding: 24px; width: 100%; margin: 0 auto; }
+.svc-guide h2 { margin-top: 26px; }
+.svc-guide p { line-height: 1.6; }
+.svc-guide code { color: var(--accent); }
+@container app (max-width: 660px) {
+  .svc.detail .svc-list, .svc.detail .svc-tabs { display: none; }
+  .svc-top { padding: 8px 10px; gap: 2px; }
+  .svc-context { gap: 8px; margin-right: 2px; }
+  .svc-context select { flex: 1; max-width: none; }
+  .svc-article, .svc-guide { padding: 16px; }
+  .svc-tabs { padding-left: 10px; gap: 4px; }
+  .svc-name { font-size: 15px; gap: 6px; }
+}
+@container app (max-width: 490px) {
+  button.svc-entry { gap: 9px; padding: 12px; }
+}

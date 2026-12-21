@@ -26,14 +26,13 @@ endif()
 file(GLOB_RECURSE web_files CONFIGURE_DEPENDS ${CMAKE_CURRENT_LIST_DIR}/web/*)
 # The windows the firmware carries come from the apps, made by tools/apps/portal.py.
 file(GLOB window_files CONFIGURE_DEPENDS ${CMAKE_CURRENT_LIST_DIR}/../../apps/*/app.json
-     ${CMAKE_CURRENT_LIST_DIR}/../../apps/*/portal/*)
+     ${CMAKE_CURRENT_LIST_DIR}/../../apps/*/portal/* ${CMAKE_CURRENT_LIST_DIR}/../../sdk/portal/*)
 idf_build_get_property(python PYTHON)
 add_custom_command(
     OUTPUT ${web_table}
     COMMAND ${python} ${CMAKE_CURRENT_LIST_DIR}/../../tools/portal/pack.py ${web_table}
     DEPENDS ${web_files} ${window_files} ${CMAKE_CURRENT_LIST_DIR}/../../tools/portal/pack.py
             ${CMAKE_CURRENT_LIST_DIR}/extensions.json ${CMAKE_CURRENT_LIST_DIR}/../../tools/apps/portal.py
-            ${CMAKE_CURRENT_LIST_DIR}/../../sdk/portal/sumi.js
             ${CMAKE_CURRENT_LIST_DIR}/text/pl.json ${CMAKE_CURRENT_LIST_DIR}/text/en.json
     COMMENT "Packing the portal's web front"
     VERBATIM)

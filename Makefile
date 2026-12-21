@@ -684,7 +684,7 @@ $(BUILD)/test_%: tests/test_%.c $(OBJECTS) $(HEADERS)
 	$(CC) $(CFLAGS) $(SAN) -o $@ $< $(OBJECTS) $(LDLIBS)
 
 # The device's reader of the window an app brings, against the GitHub one as the build makes it.
-$(BUILD)/github.portal: tools/apps/portal.py apps/github/app.json $(wildcard apps/github/portal/*) sdk/portal/sumi.js
+$(BUILD)/github.portal: tools/apps/portal.py apps/github/app.json $(wildcard apps/github/portal/* sdk/portal/*)
 	@mkdir -p $(@D)
 	$(PYTHON) -B tools/apps/portal.py apps/github $@ >/dev/null
 $(BUILD)/test_portal_extension: tests/test_portal_extension.c $(OBJECTS) $(HEADERS) $(BUILD)/github.portal

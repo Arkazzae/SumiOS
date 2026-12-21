@@ -25,7 +25,9 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-CLIENT = ROOT / "sdk" / "portal" / "sumi.js"  # The bridge an extension talks through.
+SDK = ROOT / "sdk" / "portal"
+CLIENT = SDK / "sumi.js"  # The bridge an extension talks through.
+SHARED = ("ui.js", "ui.css")  # Parts and look windows share, added when index.html names them.
 MAGIC, FORMAT = b"SUPX", 1
 HEADER = struct.Struct("<4sHHI16s16sI")
 ENTRY = struct.Struct("<24sII")
@@ -114,12 +116,15 @@ def files_of(folder, info):
         found[path.name] = path.read_bytes()
     if "index.html" not in found:
         raise Refused("portal/ has no index.html")
-    for name in ("portal.json", "sumi.js"):
+    for name in ("portal.json", "sumi.js", *SHARED):
         if name in found:
             raise Refused(f"portal/{name} is made by the build, leave it out")
     found["portal.json"] = (json.dumps(declaration(info), ensure_ascii=False, sort_keys=True,
                                        separators=(",", ":")) + "\n").encode()
     found["sumi.js"] = CLIENT.read_bytes()
+    for name in SHARED:
+        if f'"{name}"'.encode() in found["index.html"]:
+            found[name] = (SDK / name).read_bytes()
     if len(found) > FILES:
         raise Refused(f"an extension has at most {FILES} files")
     return dict(sorted(found.items()))
