@@ -388,6 +388,70 @@ static void full(void)
     svc_stack_bind(&device, &dns, &wire[0].link);
 }
 
+/* Once the cable and a service link share this stack, the Portal's
+ * three clients and every service handle are open at once within
+ * IP_TCP_MAX. A service beyond its handles is told no room. Here the
+ * server stands in for the Portal's browser on a device listener. */
+static void portal(void)
+{
+    enum { CLIENTS = SVC_STACK_PORTAL, WEB = 80 };
+    static ip_tcp_t accepted[CLIENTS], browser[CLIENTS];
+    static uint8_t buffers[4][CLIENTS][1024];
+    static ip_tcp_t *slots[CLIENTS];
+    static ip_listen_t web;
+    for (unsigned i = 0; i < CLIENTS; ++i) {
+        ip_tcp_init(&accepted[i], buffers[0][i], 1024, buffers[1][i], 1024);
+        ip_tcp_init(&browser[i], buffers[2][i], 1024, buffers[3][i], 1024);
+        slots[i] = &accepted[i];
+    }
+    REQUIRE(ip_tcp_listen(&device, &web, NULL, WEB, slots, CLIENTS) == IP_OK);
+    for (unsigned i = 0; i < CLIENTS; ++i)
+        REQUIRE(ip_tcp_connect(&server, &browser[i], DEVICE, WEB) == IP_OK);
+    settle(20);
+    for (unsigned i = 0; i < CLIENTS; ++i)
+        CHECK_EQ(ip_tcp_state(&accepted[i]), IP_TCP_ESTABLISHED);
+    int h[SVC_STACK_HANDLES];
+    for (unsigned i = 0; i < SVC_STACK_HANDLES; ++i) {
+        h[i] = svc_tcp_open("10.0.0.1", ECHO);
+        CHECK(h[i] >= 0);
+    }
+    CHECK_EQ(svc_tcp_open("10.0.0.1", ECHO), SVC_TCP_NO_ROOM);
+    for (unsigned i = 0; i < SVC_STACK_HANDLES; ++i) {
+        CHECK(wait_status(h[i], SVC_TCP_CONNECTED, 200) > 0);
+        CHECK_EQ(svc_tcp_send(h[i], "p", 1), 1);
+        CHECK(wait_status(h[i], SVC_TCP_READABLE, 200) & SVC_TCP_READABLE);
+        char b = 0;
+        CHECK_EQ(svc_tcp_recv(h[i], &b, 1), 1);
+        CHECK_EQ(b, 'p');
+    }
+    /* The Portal's side still carries data both ways. */
+    for (unsigned i = 0; i < CLIENTS; ++i) {
+        CHECK_EQ(ip_tcp_state(&accepted[i]), IP_TCP_ESTABLISHED);
+        CHECK_EQ(ip_tcp_write(&browser[i], "GET", 3), 3);
+    }
+    settle(20);
+    for (unsigned i = 0; i < CLIENTS; ++i) {
+        char b[4] = {0};
+        CHECK_EQ(ip_tcp_read(&accepted[i], b, sizeof b), 3);
+        CHECK_EQ(ip_tcp_write(&accepted[i], "OK", 2), 2);
+    }
+    settle(20);
+    for (unsigned i = 0; i < CLIENTS; ++i) {
+        char b[4] = {0};
+        CHECK_EQ(ip_tcp_read(&browser[i], b, sizeof b), 2);
+    }
+    for (unsigned i = 0; i < SVC_STACK_HANDLES; ++i)
+        svc_tcp_close(h[i]);
+    for (unsigned i = 0; i < CLIENTS; ++i) {
+        ip_tcp_abort(&device, &accepted[i]);
+        ip_tcp_release(&accepted[i]);
+        ip_tcp_abort(&server, &browser[i]);
+        ip_tcp_release(&browser[i]);
+    }
+    settle(200);
+    CHECK_EQ(svc_stack_busy(), 0);
+}
+
 int main(void)
 {
     start();
@@ -400,6 +464,7 @@ int main(void)
     failures();
     linger();
     unanswered();
+    portal();
     full();
     printf("svc stack: %u DNS queries, %u handles of %u bytes\n", queries, SVC_STACK_HANDLES,
            (unsigned)(SVC_STACK_RX + SVC_STACK_TX));
