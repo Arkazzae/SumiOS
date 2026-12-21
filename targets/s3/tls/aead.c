@@ -1,6 +1,8 @@
-/* TLS uses a five-byte record header as AAD. RFC 8439, section 2.8.
- * Authenticate the ciphertext before exposing any plaintext. */
+/* ChaCha20-Poly1305, RFC 8439 section 2.8, and the AEAD dispatch.
+ * TLS 1.3 authenticates the 5-byte record header, TLS 1.2 a 13-byte
+ * pseudo-header. Authenticate the ciphertext before exposing plaintext. */
 #include "crypto.h"
+#include "../crypto/gcm.h"
 
 static uint32_t load(const uint8_t *b)
 {
@@ -98,10 +100,24 @@ static void absorb(poly_t *p, const uint8_t bytes[16])
         p->h[i] = t[i];
 }
 
-static void tag(const uint8_t *key, const uint8_t *nonce, const uint8_t *aad,
+static void absorb_padded(poly_t *p, const uint8_t *data, size_t size)
+{
+    while (size >= 16) {
+        absorb(p, data);
+        data += 16;
+        size -= 16;
+    }
+    if (size) {
+        uint8_t tail[16] = {0};
+        memcpy(tail, data, size);
+        absorb(p, tail);
+    }
+}
+
+static void tag(const uint8_t *key, const uint8_t *nonce, const uint8_t *aad, size_t aad_size,
                 const uint8_t *data, size_t size, uint8_t out[16])
 {
-    uint8_t secret[64], first[16] = {0}, lengths[16] = {5};
+    uint8_t secret[64], lengths[16] = {0};
     poly_t p = {0};
     block(key, nonce, 0, secret);
     for (unsigned i = 3; i < 16; i += 4)
@@ -109,19 +125,10 @@ static void tag(const uint8_t *key, const uint8_t *nonce, const uint8_t *aad,
     for (unsigned i = 4; i < 16; i += 4)
         secret[i] &= 252;
     decode(p.r, secret);
-    memcpy(first, aad, 5);
-    absorb(&p, first);
+    absorb_padded(&p, aad, aad_size);
+    absorb_padded(&p, data, size);
+    store(lengths, aad_size);
     store(lengths + 8, size);
-    while (size >= 16) {
-        absorb(&p, data);
-        data += 16;
-        size -= 16;
-    }
-    if (size) {
-        uint8_t tail[16] = {0};
-        memcpy(tail, data, size);
-        absorb(&p, tail);
-    }
     absorb(&p, lengths);
     /* Conditional subtraction of 2^130 - 5, followed by s mod 2^128. */
     uint32_t c = 5, q[5];
@@ -144,18 +151,18 @@ static void tag(const uint8_t *key, const uint8_t *nonce, const uint8_t *aad,
     vault_wipe(secret, sizeof secret);
 }
 
-void tls_chacha_seal(const uint8_t key[32], const uint8_t nonce[12], const uint8_t header[5],
+void tls_chacha_seal(const uint8_t key[32], const uint8_t nonce[12], const uint8_t *aad, size_t aad_size,
                      uint8_t *text, size_t size, uint8_t auth[16])
 {
     stream(key, nonce, text, size);
-    tag(key, nonce, header, text, size, auth);
+    tag(key, nonce, aad, aad_size, text, size, auth);
 }
 
-bool tls_chacha_open(const uint8_t key[32], const uint8_t nonce[12], const uint8_t header[5],
+bool tls_chacha_open(const uint8_t key[32], const uint8_t nonce[12], const uint8_t *aad, size_t aad_size,
                      uint8_t *text, size_t size, const uint8_t auth[16])
 {
     uint8_t expected[16];
-    tag(key, nonce, header, text, size, expected);
+    tag(key, nonce, aad, aad_size, text, size, expected);
     bool ok = tls_equal(auth, expected, sizeof expected);
     vault_wipe(expected, sizeof expected);
     if (ok)
@@ -163,23 +170,19 @@ bool tls_chacha_open(const uint8_t key[32], const uint8_t nonce[12], const uint8
     return ok;
 }
 
-void tls_hmac(const uint8_t key[32], const uint8_t *text, size_t size, uint8_t out[32])
+void tls_seal(unsigned cipher, const uint8_t *key, const uint8_t nonce[12], const uint8_t *aad,
+              size_t aad_size, uint8_t *text, size_t size, uint8_t auth[16])
 {
-    uint8_t pad[64], inner[32];
-    s3_sha256_t h;
-    for (unsigned i = 0; i < sizeof pad; ++i)
-        pad[i] = (i < 32 ? key[i] : 0) ^ 0x36;
-    s3_sha256_begin(&h);
-    s3_sha256_add(&h, pad, sizeof pad);
-    s3_sha256_add(&h, text, size);
-    s3_sha256_end(&h, inner);
-    for (unsigned i = 0; i < sizeof pad; ++i)
-        pad[i] ^= 0x36 ^ 0x5c;
-    s3_sha256_begin(&h);
-    s3_sha256_add(&h, pad, sizeof pad);
-    s3_sha256_add(&h, inner, sizeof inner);
-    s3_sha256_end(&h, out);
-    vault_wipe(&h, sizeof h);
-    vault_wipe(inner, sizeof inner);
-    vault_wipe(pad, sizeof pad);
+    if (cipher == TLS_CHACHA)
+        tls_chacha_seal(key, nonce, aad, aad_size, text, size, auth);
+    else
+        s3_gcm_seal(key, cipher == TLS_AES128 ? 16 : 32, nonce, aad, aad_size, text, size, auth);
+}
+
+bool tls_open(unsigned cipher, const uint8_t *key, const uint8_t nonce[12], const uint8_t *aad,
+              size_t aad_size, uint8_t *text, size_t size, const uint8_t auth[16])
+{
+    if (cipher == TLS_CHACHA)
+        return tls_chacha_open(key, nonce, aad, aad_size, text, size, auth);
+    return s3_gcm_open(key, cipher == TLS_AES128 ? 16 : 32, nonce, aad, aad_size, text, size, auth);
 }

@@ -19,8 +19,13 @@ typedef struct {
     const char *usage;
     const char *purpose;
     const char *basic;
+    const char *names;   /* nameConstraints */
     int64_t from, until;
-    int bits;            /* RSA modulus size, 0 for a P-256 key */
+    int bits;            /* RSA modulus size, 0 for an EC key */
+    int curve;           /* 384 for P-384, else P-256 */
+    int digest;          /* signature hash: 384 or 512, else SHA-256 */
+    bool pss;            /* RSA-PSS signature by an RSA issuer */
+    bool unknown;        /* add an unknown critical extension */
     EVP_PKEY *key;       /* reuse this key instead of making one */
 } chain_spec_t;
 

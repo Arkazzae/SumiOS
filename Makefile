@@ -159,22 +159,29 @@ test-s3-vectors: $(BUILD)/test_s3_tls_vectors targets/s3/tests/tls_vectors.py
 	$(PYTHON) -BS targets/s3/tests/tls_vectors.py | $(BUILD)/test_s3_tls_vectors
 
 # The TLS client, checked against OpenSSL keys, certificates and a local
-# openssl s_server. Nothing leaves 127.0.0.1.
-S3_TLS := $(addprefix targets/s3/tls/,aead.c cert.c curve.c rsa.c) targets/s3/boot/loader/sha256.c
-S3_TLS_HEADERS := $(wildcard targets/s3/tls/*.h) targets/s3/boot/loader/sha256.h targets/s3/vault.h tests/test.h
+# openssl s_server. Nothing leaves 127.0.0.1. The trust store is made
+# from the checked-in Mozilla roots; the build never fetches them.
+$(BUILD)/s3_roots.c: targets/s3/tls/roots.py targets/s3/tls/roots/names.txt targets/s3/tls/roots/mozilla.crt
+	@mkdir -p $(@D)
+	$(PYTHON) -BS $< targets/s3/tls/roots/names.txt targets/s3/tls/roots/mozilla.crt $@
+
+S3_TLS := $(addprefix targets/s3/tls/,aead.c cert.c curve.c hash.c rsa.c) targets/s3/boot/loader/sha256.c \
+          $(S3_CRYPTO) $(BUILD)/s3_roots.c
+S3_TLS_HEADERS := $(wildcard targets/s3/tls/*.h) targets/s3/boot/loader/sha256.h targets/s3/vault.h tests/test.h \
+                  $(S3_CRYPTO_HEADERS)
 S3_TLS_CHAIN := targets/s3/tests/tls_chain.c targets/s3/tests/tls_chain.h
 OPENSSL_FLAGS := $(if $(OPENSSL_ROOT),-I$(OPENSSL_ROOT)/include -L$(OPENSSL_ROOT)/lib)
-$(BUILD)/test_s3_tls_interop: targets/s3/tests/test_tls_interop.c targets/s3/tls/client.c $(S3_TLS) $(S3_TLS_HEADERS)
+$(BUILD)/test_s3_tls_interop: targets/s3/tests/test_tls_interop.c $(S3_TLS) $(S3_TLS_HEADERS)
 	@mkdir -p $(@D)
-	$(CC) $(CFLAGS) $(SAN) $(OPENSSL_FLAGS) -o $@ $< $(S3_TLS) -lcrypto
+	$(CC) $(CFLAGS) $(SAN) $(OPENSSL_FLAGS) -Itargets/s3/tls -o $@ $(filter %.c,$^) -lcrypto
 
 $(BUILD)/test_s3_tls_cert: targets/s3/tests/test_tls_cert.c $(S3_TLS_CHAIN) $(S3_TLS) $(S3_TLS_HEADERS)
 	@mkdir -p $(@D)
-	$(CC) $(CFLAGS) $(SAN) $(OPENSSL_FLAGS) -o $@ $(filter %.c,$^) -lcrypto
+	$(CC) $(CFLAGS) $(SAN) $(OPENSSL_FLAGS) -Itargets/s3/tls -o $@ $(filter %.c,$^) -lcrypto
 
 $(BUILD)/test_s3_tls: targets/s3/tests/test_tls.c targets/s3/tls/client.c $(S3_TLS_CHAIN) $(S3_TLS) $(S3_TLS_HEADERS)
 	@mkdir -p $(@D)
-	$(CC) $(CFLAGS) $(SAN) $(OPENSSL_FLAGS) -o $@ $< targets/s3/tests/tls_chain.c $(S3_TLS) -lssl -lcrypto
+	$(CC) $(CFLAGS) $(SAN) $(OPENSSL_FLAGS) -Itargets/s3/tls -o $@ $< targets/s3/tests/tls_chain.c $(S3_TLS) -lssl -lcrypto
 
 # The IPv4 stack and its services against simulated peers. The QEMU
 # test link is Xtensa only. Nothing leaves the process.

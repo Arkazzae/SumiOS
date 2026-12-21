@@ -1,6 +1,8 @@
-/* Restricted X.509 profile. The exact issuer DER is pinned, so a
- * different issuer with the same name or key cannot extend trust.
- * Only the signed DNS names in subjectAltName identify a service. */
+/* X.509 path validation, RFC 5280 section 6, reduced to what TLS server
+ * authentication needs. The path runs from the leaf through the
+ * certificates the server sent to the first trust anchor whose name and
+ * key verify. Names compare as exact DER. Only the signed subjectAltName
+ * entries identify a service; the common name is never used. */
 #include "cert.h"
 
 typedef struct {
@@ -8,32 +10,51 @@ typedef struct {
     size_t n;
 } span_t;
 
-typedef struct {
-    span_t tbs, issuer, subject, signature;
-    tls_rsa_t key;
-} cert_t;
-
-static bool take(span_t *s, unsigned type, span_t *v)
+/* One DER element with a single-byte tag and a minimal length. */
+static bool any(span_t *s, unsigned *tag, span_t *v, span_t *whole)
 {
-    if (s->n < 2 || s->p[0] != type)
+    if (s->n < 2 || (s->p[0] & 0x1f) == 0x1f)
         return false;
     size_t header = 2, n = s->p[1];
     if (n >= 128) {
         size_t bytes = n & 127;
-        if (!bytes || bytes > 2 || s->n < 2 + bytes || !s->p[2])
+        if (!bytes || bytes > 3 || s->n < 2 + bytes || !s->p[2])
             return false;
-        n = s->p[2];
-        if (bytes == 2)
-            n = n * 256 + s->p[3];
-        if (n < 128)
+        n = 0;
+        for (size_t i = 0; i < bytes; ++i)
+            n = n << 8 | s->p[2 + i];
+        if (n < 128 || (bytes > 1 && n < (1u << (8 * (bytes - 1)))))
             return false;
         header += bytes;
     }
     if (n > s->n - header)
         return false;
+    *tag = s->p[0];
     *v = (span_t){s->p + header, n};
+    if (whole)
+        *whole = (span_t){s->p, header + n};
     s->p += header + n;
     s->n -= header + n;
+    return true;
+}
+
+static bool take(span_t *s, unsigned type, span_t *v)
+{
+    span_t copy = *s;
+    unsigned tag;
+    if (!any(&copy, &tag, v, NULL) || tag != type)
+        return false;
+    *s = copy;
+    return true;
+}
+
+static bool take_whole(span_t *s, unsigned type, span_t *whole)
+{
+    span_t copy = *s, v;
+    unsigned tag;
+    if (!any(&copy, &tag, &v, whole) || tag != type)
+        return false;
+    *s = copy;
     return true;
 }
 
@@ -47,56 +68,368 @@ static bool same(span_t s, const void *raw, size_t n)
     return s.n == n && !memcmp(s.p, raw, n);
 }
 
-static bool algorithm(span_t *s, unsigned last)
+static bool equal_spans(span_t a, span_t b)
 {
-    /* sha256WithRSAEncryption or rsaEncryption with NULL parameters */
-    static const uint8_t oid[] = {6,9,42,134,72,134,247,13,1,1};
-    span_t v;
-    return take(s, 48, &v) && v.n == sizeof oid + 3 && !memcmp(v.p, oid, sizeof oid) &&
-           v.p[10] == last && v.p[11] == 5 && !v.p[12];
+    return a.n == b.n && !memcmp(a.p, b.p, a.n);
 }
 
-static bool read_key(span_t s, tls_rsa_t *key)
+/* Object identifiers, content bytes only. */
+static const uint8_t RSA_OID[] = {0x2a,0x86,0x48,0x86,0xf7,0x0d,0x01,0x01};      /* pkcs-1 arc */
+static const uint8_t EC_KEY[] = {0x2a,0x86,0x48,0xce,0x3d,0x02,0x01};
+static const uint8_t P256[] = {0x2a,0x86,0x48,0xce,0x3d,0x03,0x01,0x07};
+static const uint8_t P384[] = {0x2b,0x81,0x04,0x00,0x22};
+static const uint8_t ECDSA_OID[] = {0x2a,0x86,0x48,0xce,0x3d,0x04,0x03};       /* + 2, 3, 4 */
+static const uint8_t SHA2_OID[] = {0x60,0x86,0x48,0x01,0x65,0x03,0x04,0x02};   /* + 1, 2, 3 */
+
+static unsigned sha2(span_t oid)
 {
-    span_t bits, seq, n, e;
-    if (!algorithm(&s, 1) || !inside(s, 3, &bits) || !bits.n || bits.p[0] ||
-        !inside((span_t){bits.p + 1, bits.n - 1}, 48, &seq) ||
-        !take(&seq, 2, &n) || n.n != TLS_MODULUS + 1 || n.p[0] || !(n.p[1] & 128) ||
-        !(n.p[TLS_MODULUS] & 1) || !inside(seq, 2, &e) || !same(e, "\1\0\1", 3))
+    if (oid.n != sizeof SHA2_OID + 1 || memcmp(oid.p, SHA2_OID, sizeof SHA2_OID))
+        return 0;
+    unsigned last = oid.p[sizeof SHA2_OID];
+    return last == 1 ? 32 : last == 2 ? 48 : last == 3 ? 64 : 0;
+}
+
+/* AlgorithmIdentifier of a hash: OID with absent or NULL parameters. */
+static unsigned hash_algorithm(span_t s)
+{
+    span_t oid, null;
+    if (!take(&s, 6, &oid))
+        return 0;
+    if (s.n && (!take(&s, 5, &null) || null.n || s.n))
+        return 0;
+    return sha2(oid);
+}
+
+/* RSASSA-PSS-params, RFC 4055 section 3.1. SHA-1 defaults are refused. */
+static bool pss_params(span_t s, tls_scheme_t *out)
+{
+    span_t field, inner, oid;
+    if (!take(&s, 0xa0, &field) || !inside(field, 0x30, &inner) || !(out->hash = hash_algorithm(inner)))
         return false;
-    memcpy(key->n, n.p + 1, TLS_MODULUS);
+    if (!take(&s, 0xa1, &field) || !inside(field, 0x30, &inner) || !take(&inner, 6, &oid) ||
+        !same(oid, "\x2a\x86\x48\x86\xf7\x0d\x01\x01\x08", 9) || !take(&inner, 0x30, &field) ||
+        inner.n || hash_algorithm(field) != out->hash)
+        return false;
+    out->salt = 20;
+    if (take(&s, 0xa2, &field)) {
+        span_t value;
+        if (!inside(field, 2, &value) || !value.n || value.n > 2 || (value.p[0] & 128))
+            return false;
+        out->salt = value.n == 1 ? value.p[0] : value.p[0] << 8 | value.p[1];
+    }
+    if (take(&s, 0xa3, &field) && !same(field, "\x02\x01\x01", 3))
+        return false;
+    return !s.n && out->salt <= 512;
+}
+
+/* A certificate's signatureAlgorithm, as a scheme. */
+static bool cert_scheme(span_t alg, tls_scheme_t *out)
+{
+    span_t oid, rest = alg, null;
+    memset(out, 0, sizeof *out);
+    if (!take(&rest, 6, &oid))
+        return false;
+    if (oid.n == sizeof RSA_OID + 1 && !memcmp(oid.p, RSA_OID, sizeof RSA_OID)) {
+        unsigned last = oid.p[sizeof RSA_OID];
+        if (last == 10) {
+            span_t params;
+            out->kind = TLS_PSS;
+            return inside(rest, 0x30, &params) && pss_params(params, out);
+        }
+        out->kind = TLS_PKCS1;
+        out->salt = -1;
+        out->hash = last == 11 ? 32 : last == 12 ? 48 : last == 13 ? 64 : 0;
+        return out->hash && (!rest.n || (take(&rest, 5, &null) && !null.n && !rest.n));
+    }
+    if (oid.n == sizeof ECDSA_OID + 1 && !memcmp(oid.p, ECDSA_OID, sizeof ECDSA_OID) && !rest.n) {
+        unsigned last = oid.p[sizeof ECDSA_OID];
+        out->kind = TLS_ECDSA;
+        out->hash = last == 2 ? 32 : last == 3 ? 48 : last == 4 ? 64 : 0;
+        return out->hash != 0;
+    }
+    return false;
+}
+
+bool tls_scheme(unsigned code, bool tls13, tls_scheme_t *out)
+{
+    memset(out, 0, sizeof *out);
+    unsigned high = code >> 8, low = code & 255;
+    out->hash = high == 4 || low == 4 ? 32 : high == 5 || low == 5 ? 48 : high == 6 || low == 6 ? 64 : 0;
+    if (low == 1 && high >= 4 && high <= 6 && !tls13) {
+        out->kind = TLS_PKCS1;
+        out->salt = -1;
+    } else if (low == 3 && (high == 4 || high == 5)) {
+        out->kind = TLS_ECDSA;
+        out->curve = tls13 ? (high == 4 ? TLS_KEY_P256 : TLS_KEY_P384) : 0;
+    } else if (high == 8 && low >= 4 && low <= 6) {
+        out->kind = TLS_PSS;
+        out->salt = out->hash;
+    } else {
+        return false;
+    }
     return true;
+}
+
+bool tls_read_key(const uint8_t *der, size_t size, tls_public_t *key)
+{
+    span_t s = {der, size}, alg, oid, bits, seq, n, e;
+    memset(key, 0, sizeof *key);
+    if (!inside(s, 0x30, &s) || !take(&s, 0x30, &alg) || !inside(s, 3, &bits) || !bits.n || bits.p[0] ||
+        !take(&alg, 6, &oid))
+        return false;
+    bits.p++;
+    bits.n--;
+    if (same(oid, "\x2a\x86\x48\x86\xf7\x0d\x01\x01\x01", 9)) {
+        span_t null;
+        if ((alg.n && (!take(&alg, 5, &null) || null.n || alg.n)) || !inside(bits, 0x30, &seq) ||
+            !take(&seq, 2, &n) || !inside(seq, 2, &e) || !n.n || (n.p[0] & 128) || !e.n || e.n > 4 ||
+            (e.p[0] & 128) || (e.n > 1 && !e.p[0]))
+            return false;
+        if (n.p[0] == 0 && n.n > 1) {
+            if (!(n.p[1] & 128))
+                return false;
+            n.p++;
+            n.n--;
+        }
+        uint32_t exponent = 0;
+        for (size_t i = 0; i < e.n; ++i)
+            exponent = exponent << 8 | e.p[i];
+        if (n.n < TLS_RSA_MIN || n.n > TLS_RSA_BYTES || (n.n == TLS_RSA_MIN && !(n.p[0] & 128)) ||
+            !(n.p[n.n - 1] & 1) || exponent < 3 || !(exponent & 1))
+            return false;
+        *key = (tls_public_t){n.p, (uint16_t)n.n, TLS_KEY_RSA, exponent};
+        return true;
+    }
+    span_t curve;
+    if (!same(oid, EC_KEY, sizeof EC_KEY) || !inside(alg, 6, &curve))
+        return false;
+    uint8_t type = same(curve, P256, sizeof P256) ? TLS_KEY_P256 : same(curve, P384, sizeof P384) ? TLS_KEY_P384 : 0;
+    if (!type || bits.n != (type == TLS_KEY_P256 ? 65u : 97u) || bits.p[0] != 4)
+        return false;
+    *key = (tls_public_t){bits.p, (uint16_t)bits.n, type, 0};
+    return true;
+}
+
+void tls_key_view(const tls_key_t *key, tls_public_t *view)
+{
+    *view = (tls_public_t){key->data, key->size, key->type, key->e};
+}
+
+/* Signatures. ECDSA values arrive as DER Ecdsa-Sig-Value. */
+static bool integer(span_t *s, uint8_t *out, size_t size)
+{
+    span_t v;
+    if (!take(s, 2, &v) || !v.n || (v.p[0] & 128) || (v.n > 1 && !v.p[0] && !(v.p[1] & 128)))
+        return false;
+    if (!v.p[0] && v.n > 1) {
+        v.p++;
+        v.n--;
+    }
+    if (v.n > size)
+        return false;
+    memset(out, 0, size - v.n);
+    memcpy(out + size - v.n, v.p, v.n);
+    return true;
+}
+
+bool tls_verify_start(tls_verify_t *v, const tls_public_t *key, const tls_scheme_t *scheme,
+                      const uint8_t *hash, const uint8_t *sig, size_t sig_size)
+{
+    memset(v, 0, sizeof *v);
+    v->kind = scheme->kind;
+    v->size = scheme->hash;
+    v->salt = scheme->salt;
+    memcpy(v->hash, hash, scheme->hash);
+    if (key->type == TLS_KEY_RSA) {
+        return (scheme->kind == TLS_PKCS1 || scheme->kind == TLS_PSS) &&
+               tls_rsa_start(&v->u.rsa, key->data, key->size, key->e, sig, sig_size);
+    }
+    const ec_curve_t *c = key->type == TLS_KEY_P256 ? &ec_p256 : &ec_p384;
+    uint8_t r[EC_BYTES], s[EC_BYTES];
+    ec_point_t q;
+    span_t der = {sig, sig_size}, pair;
+    size_t n = ec_size(c);
+    return scheme->kind == TLS_ECDSA && (!scheme->curve || scheme->curve == key->type) &&
+           inside(der, 0x30, &pair) && integer(&pair, r, n) && integer(&pair, s, n) && !pair.n &&
+           ec_point_read(c, &q, key->data, key->size) &&
+           ec_verify_start(&v->u.ec, c, &q, hash, scheme->hash, r, s);
+}
+
+bool tls_verify_step(tls_verify_t *v, const tls_public_t *key, unsigned budget)
+{
+    if (v->kind == TLS_ECDSA)
+        return ec_step(&v->u.ec, budget);
+    return tls_rsa_step(&v->u.rsa, key->data, key->size, budget);
+}
+
+bool tls_verify_result(tls_verify_t *v, const tls_public_t *key)
+{
+    bool ok = v->kind == TLS_ECDSA ? ec_verify_result(&v->u.ec) :
+              tls_rsa_result(&v->u.rsa, key->data, key->size, v->salt, v->size, v->hash);
+    vault_wipe(v, sizeof *v);
+    return ok;
+}
+
+/* Certificates. */
+typedef struct {
+    span_t whole, tbs, algorithm, signature, issuer, subject, key, names;
+    int64_t from, until;
+    int path;               /* pathLenConstraint, -1 when absent */
+    int usage;              /* first byte of keyUsage, -1 when absent */
+    unsigned purposes;      /* extendedKeyUsage, 0 when absent */
+    bool ca, basic, refused;
+    tls_scheme_t scheme;
+} cert_t;
+enum { SERVER = 1, CLIENT = 2, ANY = 4, LISTED = 8 };
+
+static int64_t days(int year, int month, int day)
+{
+    /* Days from 1970-01-01 to the given proleptic Gregorian date. */
+    int y = year - (month <= 2);
+    int era = y / 400, yoe = y - era * 400;
+    int doy = (153 * (month + (month > 2 ? -3 : 9)) + 2) / 5 + day - 1;
+    int doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    return (int64_t)era * 146097 + doe - 719468;
 }
 
 static bool date(span_t *s, int64_t *seconds)
 {
-    /* Only UTCTime. The pinned issuers expire before 2050. */
     span_t v;
-    if (!take(s, 23, &v) || v.n != 13 || v.p[12] != 'Z')
+    unsigned tag;
+    if (!any(s, &tag, &v, NULL))
         return false;
-    int a[6] = {0};
-    for (unsigned i = 0; i < 12; ++i) {
+    unsigned digits = tag == 23 ? 12 : tag == 24 ? 14 : 0;
+    if (!digits || v.n != digits + 1 || v.p[digits] != 'Z')
+        return false;
+    int a[7] = {0};
+    for (unsigned i = 0; i < digits; ++i) {
         unsigned d = v.p[i] - '0';
         if (d > 9)
             return false;
         a[i / 2] = a[i / 2] * 10 + d;
     }
-    int year = a[0] + (a[0] < 50 ? 2000 : 1900), month = a[1];
-    if (year < 1970 || !month || month > 12 || !a[2] ||
-        a[3] > 23 || a[4] > 59 || a[5] > 59)
+    /* UTCTime YYMMDDhhmmss, years 1950 to 2049; GeneralizedTime YYYYMMDDhhmmss. */
+    int year = tag == 23 ? a[0] + (a[0] < 50 ? 2000 : 1900) : a[0] * 100 + a[1];
+    const int *f = a + (tag == 23 ? 1 : 2);
+    int month = f[0], day = f[1];
+    static const int lengths[] = {31,28,31,30,31,30,31,31,30,31,30,31};
+    bool leap = (year % 4 == 0 && year % 100) || year % 400 == 0;
+    if (!month || month > 12 || !day || day > lengths[month - 1] + (month == 2 && leap) ||
+        f[2] > 23 || f[3] > 59 || f[4] > 59)
         return false;
-    static const int days[] = {31,28,31,30,31,30,31,31,30,31,30,31};
-    int before = 0;
-    for (int y = 1970; y < year; ++y)
-        before += 365 + (y % 4 == 0);
-    for (int m = 1; m < month; ++m)
-        before += days[m - 1] + (m == 2 && year % 4 == 0);
-    if (a[2] > days[month - 1] + (month == 2 && year % 4 == 0))
-        return false;
-    *seconds = ((int64_t)(before + a[2] - 1) * 86400) + a[3] * 3600 + a[4] * 60 + a[5];
+    *seconds = days(year, month, day) * 86400 + f[2] * 3600 + f[3] * 60 + f[4];
     return true;
 }
 
+static bool extensions(span_t s, cert_t *c)
+{
+    enum { USAGE = 1, BASIC = 2, PURPOSE = 4, NAMES = 8 };
+    unsigned seen = 0;
+    span_t list;
+    if (!inside(s, 0x30, &list) || !list.n)
+        return false;
+    while (list.n) {
+        span_t ext, oid, value, flag;
+        if (!take(&list, 0x30, &ext) || !take(&ext, 6, &oid) || !oid.n)
+            return false;
+        bool critical = false;
+        if (take(&ext, 1, &flag)) {
+            if (flag.n != 1 || (flag.p[0] && flag.p[0] != 255))
+                return false;
+            critical = flag.p[0] != 0;
+        }
+        if (!inside(ext, 4, &value))
+            return false;
+        unsigned field = 0;
+        if (same(oid, "\x55\x1d\x0f", 3)) {
+            field = USAGE;
+            span_t bits;
+            if (!inside(value, 3, &bits) || !bits.n || bits.p[0] > 7 || (bits.n == 1 && bits.p[0]))
+                return false;
+            c->usage = bits.n > 1 ? bits.p[1] : 0;
+        } else if (same(oid, "\x55\x1d\x13", 3)) {
+            field = BASIC;
+            span_t seq, item;
+            if (!inside(value, 0x30, &seq))
+                return false;
+            c->basic = true;
+            if (take(&seq, 1, &item)) {
+                if (item.n != 1 || item.p[0] != 255) /* DER omits FALSE */
+                    return false;
+                c->ca = true;
+            }
+            if (take(&seq, 2, &item)) {
+                if (!item.n || item.n > 2 || (item.p[0] & 128) || !c->ca)
+                    return false;
+                c->path = item.n == 1 ? item.p[0] : 255;
+            }
+            if (seq.n)
+                return false;
+        } else if (same(oid, "\x55\x1d\x25", 3)) {
+            field = PURPOSE;
+            span_t seq, purpose;
+            if (!inside(value, 0x30, &seq) || !seq.n)
+                return false;
+            c->purposes = LISTED;
+            while (seq.n) {
+                if (!take(&seq, 6, &purpose))
+                    return false;
+                if (same(purpose, "\x2b\x06\x01\x05\x05\x07\x03\x01", 8))
+                    c->purposes |= SERVER;
+                else if (same(purpose, "\x2b\x06\x01\x05\x05\x07\x03\x02", 8))
+                    c->purposes |= CLIENT;
+                else if (same(purpose, "\x55\x1d\x25\x00", 4))
+                    c->purposes |= ANY;
+            }
+        } else if (same(oid, "\x55\x1d\x11", 3)) {
+            field = NAMES;
+            if (!inside(value, 0x30, &c->names) || !c->names.n)
+                return false;
+        } else if (same(oid, "\x55\x1d\x1e", 3)) {
+            /* Name constraints are not enforced, so never trust past them. */
+            c->refused = true;
+        } else if (critical) {
+            c->refused = true;
+        }
+        if (seen & field)
+            return false;
+        seen |= field;
+    }
+    return true;
+}
+
+static bool parse(const uint8_t *der, size_t size, cert_t *c)
+{
+    span_t s = {der, size}, list, tbs, version, serial, alg, period, inner_alg, ext;
+    memset(c, 0, sizeof *c);
+    c->path = c->usage = -1;
+    if (!take_whole(&s, 0x30, &c->whole) || s.n)
+        return false;
+    s = c->whole;
+    if (!take(&s, 0x30, &list))
+        return false;
+    span_t rest = list;
+    if (!take_whole(&rest, 0x30, &c->tbs) || !take(&rest, 0x30, &alg) || !inside(rest, 3, &c->signature) ||
+        !c->signature.n || c->signature.p[0])
+        return false;
+    c->signature.p++;
+    c->signature.n--;
+    c->algorithm = alg;
+    if (!inside(c->tbs, 0x30, &tbs) || !take(&tbs, 0xa0, &version) || !same(version, "\2\1\2", 3) ||
+        !take(&tbs, 2, &serial) || !serial.n || serial.n > 32 || !take(&tbs, 0x30, &inner_alg) ||
+        !equal_spans(inner_alg, alg) || !take_whole(&tbs, 0x30, &c->issuer) ||
+        !take(&tbs, 0x30, &period) || !date(&period, &c->from) || !date(&period, &c->until) || period.n ||
+        !take_whole(&tbs, 0x30, &c->subject) || !take_whole(&tbs, 0x30, &c->key))
+        return false;
+    span_t unique;
+    take(&tbs, 0x81, &unique);
+    take(&tbs, 0x82, &unique);
+    if (!inside(tbs, 0xa3, &ext) || !extensions(ext, c))
+        return false;
+    return cert_scheme(alg, &c->scheme);
+}
+
+/* Names. */
 static bool dns_name(span_t name, const char *host)
 {
     if (name.n > 2 && name.p[0] == '*' && name.p[1] == '.') {
@@ -110,123 +443,275 @@ static bool dns_name(span_t name, const char *host)
     if (!name.n || strlen(host) != name.n)
         return false;
     for (size_t i = 0; i < name.n; ++i) {
-        unsigned c = name.p[i];
-        if (c >= 'A' && c <= 'Z')
-            c += 32;
-        if (c != (unsigned char)host[i])
+        unsigned ch = name.p[i];
+        if (ch >= 'A' && ch <= 'Z')
+            ch += 32;
+        if (ch != (unsigned char)host[i])
             return false;
     }
     return true;
 }
 
-static bool names(span_t value, const char *host)
+static bool names_match(span_t names, const char *host)
 {
-    span_t list, name;
-    if (!inside(value, 48, &list))
-        return false;
+    uint8_t ip[16];
+    int ip_size = tls_host(host, ip);
     bool matched = false;
-    while (list.n) {
-        if (!take(&list, 130, &name))
+    while (names.n) {
+        span_t v;
+        unsigned tag;
+        if (!any(&names, &tag, &v, NULL))
             return false;
-        matched |= dns_name(name, host);
+        if (tag == 0x82 && !ip_size)
+            matched |= dns_name(v, host);
+        else if (tag == 0x87 && ip_size > 0)
+            matched |= v.n == (size_t)ip_size && !memcmp(v.p, ip, v.n);
     }
     return matched;
 }
 
-static bool extensions(span_t s, const char *host)
+static int digits(const char **s, unsigned base, unsigned limit, unsigned max_digits)
 {
-    enum { USAGE = 1, BASIC = 2, PURPOSE = 4, HOST = 8 };
-    unsigned seen = 0;
-    span_t list;
-    if (!inside(s, 48, &list))
-        return false;
-    while (list.n) {
-        span_t ext, oid, value;
-        if (!take(&list, 48, &ext) || !take(&ext, 6, &oid) || !oid.n)
-            return false;
-        bool critical = ext.n && ext.p[0] == 1;
-        if (critical && (!take(&ext, 1, &value) || !same(value, "\377", 1)))
-            return false;
-        if (!inside(ext, 4, &value))
-            return false;
-        unsigned field = 0;
-        if (same(oid, "\125\35\17", 3)) {
-            field = USAGE;
-            span_t usage;
-            if (!inside(value, 3, &usage) || usage.n != 2 || usage.p[0] > 7 ||
-                (usage.p[1] & ((1u << usage.p[0]) - 1)) ||
-                (host ? (!(usage.p[1] & 128) || (usage.p[1] & 4)) : !(usage.p[1] & 4)))
-                return false;
-        } else if (same(oid, "\125\35\23", 3)) {
-            field = BASIC;
-            if (host ? !same(value, "\60\0", 2) :
-                (!same(value, "\60\6\1\1\377\2\1\0", 8) && !same(value, "\60\3\1\1\377", 5)))
-                return false;
-        } else if (same(oid, "\125\35\45", 3)) {
-            field = PURPOSE;
-            span_t u, purpose;
-            if (!inside(value, 48, &u))
-                return false;
-            bool server = false;
-            while (u.n) {
-                if (!take(&u, 6, &purpose))
-                    return false;
-                server |= same(purpose, "\53\6\1\5\5\7\3\1", 8);
-            }
-            if (!server)
-                return false;
-        } else if (same(oid, "\125\35\21", 3)) {
-            field = HOST;
-            if (!host || !names(value, host))
-                return false;
-        } else if (critical) {
-            return false;
-        }
-        if (seen & field)
-            return false;
-        seen |= field;
+    unsigned v = 0, n = 0;
+    for (;; ++n, ++*s) {
+        unsigned ch = (unsigned char)**s, d;
+        if (ch >= '0' && ch <= '9')
+            d = ch - '0';
+        else if (base == 16 && ch >= 'a' && ch <= 'f')
+            d = ch - 'a' + 10;
+        else
+            break;
+        if (n == max_digits || (base == 10 && n == 1 && v == 0))
+            return -1;
+        v = v * base + d;
     }
-    return seen == (unsigned)(USAGE | BASIC | PURPOSE | (host ? HOST : 0));
+    return n && v <= limit ? (int)v : -1;
 }
 
-static bool read_cert(span_t s, const char *host, int64_t now, cert_t *cert)
+int tls_host(const char *s, uint8_t ip[16])
 {
-    span_t list, tbs, version, serial, period, key, ext;
-    int64_t from, until;
-    if (!inside(s, 48, &list))
-        return false;
-    const uint8_t *start = list.p;
-    if (!take(&list, 48, &tbs))
-        return false;
-    cert->tbs = (span_t){start, (size_t)(list.p - start)};
-    return algorithm(&list, 11) && inside(list, 3, &cert->signature) &&
-           cert->signature.n && !cert->signature.p[0] &&
-           take(&tbs, 160, &version) && same(version, "\2\1\2", 3) &&
-           take(&tbs, 2, &serial) && serial.n && serial.n <= 20 && !(serial.p[0] & 128) &&
-           algorithm(&tbs, 11) &&
-           take(&tbs, 48, &cert->issuer) && cert->issuer.n &&
-           take(&tbs, 48, &period) && date(&period, &from) && date(&period, &until) &&
-           !period.n && from <= now && now <= until && take(&tbs, 48, &cert->subject) &&
-           take(&tbs, 48, &key) && read_key(key, &cert->key) &&
-           inside(tbs, 163, &ext) && extensions(ext, host);
+    size_t n = strlen(s);
+    if (!n || n > 253)
+        return -1;
+    if (strchr(s, ':')) {
+        /* IPv6: up to eight groups, one "::" for the zeros. */
+        uint8_t head[16], tail[16];
+        unsigned h = 0, t = 0;
+        bool gap = false;
+        const char *p = s;
+        if (p[0] == ':' && p[1] == ':') {
+            gap = true;
+            p += 2;
+        }
+        while (*p) {
+            int group = digits(&p, 16, 0xffff, 4);
+            if (group < 0 || h + t >= 16)
+                return -1;
+            uint8_t *out = gap ? tail + t : head + h;
+            out[0] = group >> 8;
+            out[1] = group;
+            if (gap)
+                t += 2;
+            else
+                h += 2;
+            if (!*p)
+                break;
+            if (*p++ != ':' || !*p)
+                return -1;
+            if (*p == ':') {
+                if (gap)
+                    return -1;
+                gap = true;
+                if (!*++p)
+                    break;
+            }
+        }
+        if ((gap ? h + t > 14 : h != 16))
+            return -1;
+        memset(ip, 0, 16);
+        memcpy(ip, head, h);
+        memcpy(ip + 16 - t, tail, t);
+        return 16;
+    }
+    const char *p = s;
+    bool numeric = true;
+    for (unsigned i = 0; i < 4 && numeric; ++i) {
+        int octet = digits(&p, 10, 255, 3);
+        if (octet < 0 || (i < 3 && *p++ != '.'))
+            numeric = false;
+        else
+            ip[i] = (uint8_t)octet;
+    }
+    if (numeric && !*p)
+        return 4;
+    /* Lower-case letters, digits and hyphens in dot-separated labels,
+     * not all-numeric at the end. */
+    size_t label = 0;
+    bool letters = false;
+    for (size_t i = 0; i < n; ++i) {
+        unsigned ch = (unsigned char)s[i];
+        if (ch == '.' && label) {
+            label = 0;
+            letters = false;
+        } else if (((ch >= 'a' && ch <= 'z') || (ch >= '0' && ch <= '9') || ch == '-') && label < 63) {
+            ++label;
+            letters |= !(ch >= '0' && ch <= '9');
+        } else {
+            return -1;
+        }
+    }
+    return label && letters ? 0 : -1;
 }
 
-bool tls_certificate(const tls_peer_t *peer, const uint8_t *leaf, size_t size,
-                     const uint8_t *issuer, size_t issuer_size, tls_rsa_t *key)
+/* Purposes: absent, serverAuth or anyExtendedKeyUsage. */
+static bool server_purpose(const cert_t *c)
+{
+    return !c->purposes || (c->purposes & (SERVER | ANY));
+}
+
+static bool usable_key(const cert_t *c, tls_public_t *key)
+{
+    return tls_read_key(c->key.p, c->key.n, key);
+}
+
+static bool check_leaf(const cert_t *c, const tls_peer_t *peer, bool trusted)
+{
+    tls_public_t key;
+    return !c->refused && peer->now >= c->from && peer->now <= c->until && (!c->ca || trusted) &&
+           (c->usage < 0 || (c->usage & 0x80)) && server_purpose(c) && c->names.n &&
+           names_match(c->names, peer->name) && usable_key(c, &key);
+}
+
+/* An intermediate that would have below it this many intermediates. */
+static bool check_ca(const cert_t *c, const tls_peer_t *peer, unsigned below)
+{
+    tls_public_t key;
+    return !c->refused && c->basic && c->ca && (c->path < 0 || (unsigned)c->path >= below) &&
+           (c->usage < 0 || (c->usage & 0x04)) && server_purpose(c) &&
+           peer->now >= c->from && peer->now <= c->until && usable_key(c, &key);
+}
+
+static bool pinned(const tls_peer_t *peer, span_t der)
 {
     uint8_t hash[32];
-    tls_hash(issuer, issuer_size, hash);
-    bool trusted = false;
-    for (size_t i = 0; i < peer->count; ++i)
-        trusted |= tls_equal(hash, peer->issuers[i], 32);
-    cert_t ca, end;
-    if (!trusted || !read_cert((span_t){issuer, issuer_size}, NULL, peer->now, &ca) ||
-        !read_cert((span_t){leaf, size}, peer->name, peer->now, &end) ||
-        !same(ca.subject, end.issuer.p, end.issuer.n) || end.signature.n != TLS_MODULUS + 1)
+    bool found = false;
+    if (!peer->pin_count)
         return false;
-    tls_hash(end.tbs.p, end.tbs.n, hash);
-    if (!tls_rsa_check(&ca.key, false, hash, end.signature.p + 1))
+    tls_hash(32, der.p, der.n, hash);
+    for (size_t i = 0; i < peer->pin_count; ++i)
+        found |= tls_equal(hash, peer->pins[i], 32);
+    return found;
+}
+
+static bool server_cert(const tls_chain_t *c, const uint8_t *base, unsigned i, cert_t *out)
+{
+    return i < c->count && parse(base + c->at[i], c->size[i], out);
+}
+
+/* Candidates: 0 is the extra CA, 1 to tls_root_count the roots, then
+ * the server's certificates. */
+static unsigned candidates(const tls_chain_t *c)
+{
+    return 1 + tls_root_count + c->count;
+}
+
+void tls_chain_key(const tls_chain_t *c, const tls_peer_t *peer, const uint8_t *base, tls_public_t *key)
+{
+    unsigned i = c->next - 1;
+    cert_t cert;
+    memset(key, 0, sizeof *key);
+    if (i == 0) {
+        if (parse(peer->ca, peer->ca_size, &cert))
+            usable_key(&cert, key);
+    } else if (i <= tls_root_count) {
+        const tls_root_t *r = &tls_roots[i - 1];
+        *key = (tls_public_t){r->key, r->key_size, r->type, 65537};
+    } else if (server_cert(c, base, i - 1 - tls_root_count, &cert)) {
+        usable_key(&cert, key);
+    }
+}
+
+int tls_chain_next(tls_chain_t *c, const tls_peer_t *peer, const uint8_t *base, tls_verify_t *v, bool ok)
+{
+    cert_t current, issuer;
+    if (c->next && ok) {
+        unsigned i = c->next - 1;
+        if (i <= tls_root_count)
+            return TLS_CHAIN_DONE;
+        i -= 1 + tls_root_count;
+        if (!server_cert(c, base, i, &issuer))
+            return TLS_CHAIN_FAIL;
+        if (pinned(peer, issuer.whole))
+            return TLS_CHAIN_DONE;
+        if (c->depth == TLS_DEPTH)
+            return TLS_CHAIN_FAIL;
+        c->path[c->depth++] = i;
+        c->next = 0;
+    }
+    if (!server_cert(c, base, c->path[c->depth - 1], &current))
+        return TLS_CHAIN_FAIL;
+    unsigned below = c->depth - 1;
+    for (; c->next < candidates(c); ++c->next) {
+        unsigned i = c->next;
+        tls_public_t key;
+        if (i == 0) {
+            if (!peer->ca || !parse(peer->ca, peer->ca_size, &issuer) || !equal_spans(issuer.subject, current.issuer) ||
+                issuer.refused || (issuer.basic && !issuer.ca) || (issuer.path >= 0 && (unsigned)issuer.path < below) ||
+                peer->now < issuer.from || peer->now > issuer.until || !usable_key(&issuer, &key))
+                continue;
+        } else if (i <= tls_root_count) {
+            const tls_root_t *r = &tls_roots[i - 1];
+            if (!peer->roots || r->subject_size != current.issuer.n ||
+                memcmp(r->subject, current.issuer.p, current.issuer.n) || (r->path != 255 && r->path < below))
+                continue;
+            key = (tls_public_t){r->key, r->key_size, r->type, 65537};
+        } else {
+            unsigned k = i - 1 - tls_root_count;
+            bool used = false;
+            for (unsigned d = 0; d < c->depth; ++d)
+                used |= c->path[d] == k;
+            if (used || !server_cert(c, base, k, &issuer) || !equal_spans(issuer.subject, current.issuer) ||
+                !check_ca(&issuer, peer, below) || !usable_key(&issuer, &key))
+                continue;
+            /* Without roots or a matching CA, only pinned certificates end a path. */
+        }
+        uint8_t hash[TLS_HASH_MAX];
+        tls_hash(current.scheme.hash, current.tbs.p, current.tbs.n, hash);
+        if (!tls_verify_start(v, &key, &current.scheme, hash, current.signature.p, current.signature.n))
+            continue;
+        ++c->next;
+        return TLS_CHAIN_CHECK;
+    }
+    return TLS_CHAIN_FAIL;
+}
+
+int tls_chain_begin(tls_chain_t *c, const tls_peer_t *peer, const uint8_t *base, tls_verify_t *v)
+{
+    cert_t leaf;
+    c->depth = 1;
+    c->path[0] = 0;
+    c->next = 0;
+    if (!c->count || !server_cert(c, base, 0, &leaf))
+        return TLS_CHAIN_FAIL;
+    /* The extra CA may be the server's own certificate, or a pin may name it. */
+    bool own = peer->ca && peer->ca_size == leaf.whole.n && !memcmp(peer->ca, leaf.whole.p, leaf.whole.n);
+    bool trusted = own || pinned(peer, leaf.whole);
+    if (!check_leaf(&leaf, peer, trusted))
+        return TLS_CHAIN_FAIL;
+    if (trusted)
+        return TLS_CHAIN_DONE;
+    return tls_chain_next(c, peer, base, v, false);
+}
+
+bool tls_chain_leaf(const tls_chain_t *c, const uint8_t *base, tls_key_t *key)
+{
+    cert_t leaf;
+    tls_public_t view;
+    if (!server_cert(c, base, 0, &leaf) || !usable_key(&leaf, &view))
         return false;
-    *key = end.key;
+    key->type = view.type;
+    key->size = view.size;
+    key->e = view.e;
+    memcpy(key->data, view.data, view.size);
     return true;
 }
