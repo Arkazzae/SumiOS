@@ -218,7 +218,8 @@ q = hardware queue index. `lmacInit` sets up five ACs. `[static]`
 | `0x60034310 − 76q` | [18:0], [23:22], [30:28] | non-HT frames too: length, 1, low three bits of the rate code | `mac_tx_set_htsig` |
 | `0x60034314 − 76q` | 5 | set once at init. ESP-IDF leaves 1 and the reset value is 0 | `[static]` `hal_attenna_init`; `[device]` |
 | | [23:22] | 1 for a single frame | `mac_tx_set_htsig` |
-| | [13:6] and others | PLCP2 / TXOP / antenna | `mac_tx_set_plcp1`, `mac_tx_set_plcp2`, `mac_tx_set_txop_q`, `hal_attenna_init` |
+| | [13:6] | a rate code: the frame's own for DSSS and CCK, 11 (6 Mbps) for OFDM. Probably the rate of a protection frame | `[static]` `mac_tx_set_plcp1`; purpose `[hypothesis]` |
+| | 4, [27:24] and others | antenna, TXOP, PLCP2 | `mac_tx_set_plcp2`, `mac_tx_set_txop_q`, `hal_attenna_init` |
 | `0x60034318 − 76q` | [15:0], [31:16] | duration, written by software from the frame's own Duration field | `[static]` `mac_tx_set_duration` |
 | `0x60034320 − 76q` | [15:12], [7:0], [23:16] | result of the last frame, error code, signal of the ACK (§4.5) | `[static]` `hal_mac_get_txq_pmd`, `lmacProcessTxComplete` |
 | `0x60034320 − 76q` and following | — | PMD / CBW40 status, block-ack result | `[static]` `hal_mac_get_txq_pmd`, `hal_mac_tx_is_cbw40`, `hal_mac_tx_get_blockack` |
@@ -359,6 +360,12 @@ so the hardware does not clear its owner bit. `[static]` for the code,
   clear is not known. ESP-IDF never sends unicast in that state. The
   first unicast frame is therefore also the first step with automatic
   ACK on. `[hypothesis]`
+- The number of ACKs follows from what others send, so a limit on our own
+  frames does not bound it. The driver bounds it in time: bit 16 is set
+  only in a run, with a BSSID and while the PHY vouches for its power, and
+  software clears it. If polling stops, the hardware goes on answering
+  until a MAC reset. A device test therefore needs a watchdog that resets
+  the board.
 
 ## 5. Interrupts
 

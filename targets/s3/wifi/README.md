@@ -2,10 +2,10 @@
 
 This folder holds the hardware-independent half of a Wi-Fi client for
 the native ESP32-S3 build. It joins open and WPA2-PSK networks on
-2.4 GHz. The radio driver so far is receive-only ([mac.c](mac.c)), so
-nothing here can transmit. The code is not linked into any firmware
-image. Host tests run it, and a lab image has run the receive driver on
-a device.
+2.4 GHz. The code is not linked into any firmware image. A lab image has
+run the receive driver ([mac.c](mac.c)) on a device. The transmit driver
+([mac_tx.c](mac_tx.c)) has run only against a model on the host. It is
+off at compile time, so a normal build cannot transmit.
 
 It is written from IEEE 802.11-2020, FIPS 180-4, FIPS 197 and RFCs
 2104, 3394, 3610 and 8018. It uses no Espressif library or ROM routine.
@@ -21,6 +21,8 @@ It is written from IEEE 802.11-2020, FIPS 180-4, FIPS 197 and RFCs
 | [station.c](station.c) | The state machine |
 | [driver.h](driver.h) | The interface a MAC/PHY driver implements |
 | [mac.c](mac.c), [mac.h](mac.h) | Receive side of the ESP32-S3 MAC: RX ring, sniffer mode, polling |
+| [mac_tx.c](mac_tx.c), [mac_tx.h](mac_tx.h) | Transmit side: one queue, retries, automatic ACK. Empty without `WIFI_MAC_TRANSMIT` |
+| [mac_io.h](mac_io.h) | Register access for both halves |
 
 ## Station
 
@@ -155,12 +157,76 @@ What it never does:
   `wifi_mac_quiet()` reads all four slots and the start fails with
   `WIFI_MAC_ACK_ON` if one is still enabled.
 
-Size with the Xtensa toolchain at `-Os`: 2046 bytes of code and 300
-bytes of read-only tables, no data. `wifi_mac_t` holds the state. The
+Size with the Xtensa toolchain at `-Os`: 2,048 bytes, of which 300
+are read-only tables, no data. `wifi_mac_t` holds the state. The
 caller provides the descriptors (12 bytes each) and the buffers
 (`WIFI_MAC_BUFFERS(count, size)`, 1604 bytes per 1600-byte buffer).
 
-The driver does not yet handle interrupts, the PHY or transmission.
+The driver is polled and uses no interrupt.
+
+## Transmit driver
+
+[mac_tx.c](mac_tx.c) adds sending to a started receive driver. **It has
+never run on a device.** The facts behind it come from reading code, not
+from measurements; the
+[notes](../radio/notes/wifi-mac.md) mark each one and list the steps for
+a first transmission in section 13.
+
+Three things must happen before a frame leaves:
+
+1. The build sets `-DWIFI_MAC_TRANSMIT=1`. Without it `mac_tx.c` compiles
+   to nothing.
+2. `wifi_tx_arm` opens a run with a limit on frames, on frames per second
+   and on time. Before that no transmit register is written and automatic
+   ACK stays off. When a limit is reached, the run closes, waiting frames
+   are dropped and automatic ACK goes off.
+3. The PHY's `power()` hook names its output power for the channel and
+   rate, and the power is within the caller's cap. There is no default
+   hook, so by default every frame is refused.
+
+| Limit | Ceiling |
+| --- | --- |
+| Attempts per run, repeats included | 2,000 |
+| Attempts in any 1,000 ms, across runs too | 50 |
+| Length of a run | 10 minutes |
+| Power cap | 8 dBm |
+| Channels | 1 to 13 |
+
+These limits do not count acknowledgements, because the hardware sends
+those by itself. They are bounded in time only: automatic ACK is on
+while a run is open, the station has a BSSID and the PHY vouches for its
+power. Software turns it off, so it needs `wifi_tx_poll` to keep running.
+
+How it works:
+
+* `send()` copies the frame into one of up to four buffers, so the caller
+  may reuse its own at once. It takes only management and data frames
+  from our own address, and refuses `encrypt`.
+* One frame at a time goes to hardware queue 0. The driver fills in the
+  duration, draws the backoff and writes the start bits last. The
+  hardware adds the FCS and waits for the ACK.
+* Without an ACK the frame is repeated with the Retry bit and a doubled
+  window, up to `tries` attempts. The second half of the attempts uses the
+  basic rate. Group frames are sent once.
+* A frame older than 200 ms is dropped. If the hardware reports nothing
+  for 60 ms, the driver takes the frame back. If the frame had already
+  left and the report still does not come, the driver closes the run and
+  refuses another until the MAC is reset.
+* The station changes channel and filter right after a frame. Each frame
+  keeps the channel and the ACK setting it was queued with.
+* `set_filter` with a BSSID loads our address into address filter 0, which
+  turns automatic ACK on. During a scan it is off.
+* `install_key` is NULL. CCMP and its replay checks stay in software; the
+  notes give the reasons in section 8.
+
+Call `wifi_tx_poll` in place of `wifi_mac_poll`. A late poll loses no
+completion, only time. The receive ring sets the real deadline: a frame
+that was acknowledged and then found no buffer is not sent again.
+
+Size with the Xtensa toolchain at `-Os`: 3,298 bytes of code and constants,
+no data. `wifi_tx_t` takes 364 bytes, of which 200 are the times of the
+last 50 attempts. Each buffer takes 1,560 bytes and a 12-byte descriptor,
+all from the caller. A build without the switch grows by 0 bytes.
 
 ## Memory
 
@@ -201,8 +267,12 @@ without changing PBKDF2.
 
 ## Not done yet
 
-* Transmission and the PHY. The MAC driver only receives, and a lab
-  image still brings up the PHY with Espressif's library.
+* Transmission on a device. The transmit driver has run only against a
+  model, and its PHY power hook does not exist yet.
+* HT rates, A-MPDU, RTS/CTS, more than one queue, rate control and
+  hardware CCMP in the transmit driver.
+* The PHY on its own. A lab image still brings it up with Espressif's
+  library.
 * DHCP, DNS and outbound TCP. The [native IPv4 stack](../net/README.md)
   serves only USB Ethernet.
 * WPA3 (SAE), management frame protection (BIP), enterprise, TKIP and WEP.
@@ -211,7 +281,7 @@ without changing PBKDF2.
 
 ## Tests
 
-`make test` runs five suites under ASan and UBSan:
+`make test` runs these suites. The C code runs under ASan and UBSan:
 
 * [test_wifi_crypto.c](../tests/test_wifi_crypto.c): published vectors.
   These are FIPS 180-4 and RFC 2202 for SHA-1 and HMAC, and RFC 6070
@@ -245,9 +315,33 @@ without changing PBKDF2.
   without the `decrypted` flag is dropped, and that a repeated
   message 4 is sent with encryption off. The Python side
   computes keys with `hashlib` and its own AES, CCM and key wrap.
+* [test_wifi_tx.c](../tests/test_wifi_tx.c): the transmit driver against
+  [a model](../tests/wifi_tx_model.h) of the registers, descriptors, queue
+  and clock. The model checks the order of register writes, every field
+  of a started frame and that nothing is written outside a run. Attempts
+  can end with an ACK, no ACK, a collision, a busy medium, a stuck queue,
+  a late or missing report, an error or a report in the same poll. The
+  tests cover all limits, repeats, channel and filter changes, closing a
+  run at any moment, and 300 random runs.
+* [test_wifi_tx.py](../tests/test_wifi_tx.py): the station on the transmit
+  driver on that model, against the access point of `test_wifi.py`. The
+  handshake tests, except key offload, run on a clean medium and four bad
+  ones.
+* [wifi_quiet.py](../tests/wifi_quiet.py): a build without the switch
+  holds no transmit code. With the Xtensa toolchain installed it also
+  compares the linked images octet for octet. It fails if anything but
+  the host tests turns the switch on.
+
+The model is written from the notes. It shows that the driver follows
+them, not that they are right.
+
+[wifi_tx_mutants.py](../tests/wifi_tx_mutants.py) breaks the driver in
+55 ways and expects a test to fail for each. It takes about five minutes
+and is not part of `make test`.
 
 ```sh
-make build/host/test_s3_wifi_crypto build/host/test_s3_wifi_frames build/host/test_s3_wifi_station build/host/test_s3_wifi_mac
-build/host/test_s3_wifi_crypto && build/host/test_s3_wifi_frames && build/host/test_s3_wifi_station && build/host/test_s3_wifi_mac
+make build/host/test_s3_wifi_crypto build/host/test_s3_wifi_frames build/host/test_s3_wifi_station build/host/test_s3_wifi_mac build/host/test_s3_wifi_tx
+build/host/test_s3_wifi_crypto && build/host/test_s3_wifi_frames && build/host/test_s3_wifi_station && build/host/test_s3_wifi_mac && build/host/test_s3_wifi_tx
 make test-s3-wifi
+python3 targets/s3/tests/wifi_tx_mutants.py
 ```
