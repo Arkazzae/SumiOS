@@ -1,0 +1,569 @@
+# ESP32-S3 PHY and RF bring-up
+
+This note maps how Espressif's PHY code brings up the ESP32-S3 radio.
+It is the starting point for our own initialisation and calibration.
+Nothing here has been measured on a board yet.
+
+Evidence tags: `[header]` open ESP-IDF C or header at v6.1.1, `[static]`
+disassembly, `[external]` public documents, `[hypothesis]` our inference.
+
+Short names used below:
+
+| Name | Meaning |
+| --- | --- |
+| IDF | ESP-IDF v6.1.1 at `~/esp/esp-idf` |
+| libphy | `components/esp_phy/lib/esp32s3/libphy.a` |
+| ROM ld | `components/esp_rom/esp32s3/ld/esp32s3.rom.ld` |
+| ROM ELF | `esp-rom-elfs/20260528/esp32s3_rev0_rom.elf` from the IDF tools |
+| table | the ROM PHY function table described in [The ROM function table](#the-rom-function-table) |
+| `blk 0xNN` | an analog register block reached over the internal I2C master (regi2c) |
+
+## Summary
+
+- All PHY work funnels through one table of 165 function pointers in
+  ROM-reserved DRAM. libphy replaces 30 entries with its own code. The
+  table is writable, so every entry can be wrapped for logging.
+- Channel tuning is closed-loop: it writes a fractional divider to the
+  RF PLL, then runs a VCO band search and reads the result back.
+  The divider itself is a simple formula.
+- Full calibration drives the TX chain with internal test tones and
+  measures them through a power detector and the SAR ADC. Most
+  calibration steps are closed-loop and depend on the individual chip.
+- Calibration results (1904-byte blob) can be stored and restored. A
+  restore path skips most measurement loops, which makes a replay of
+  Espressif's results possible as a first step.
+- FE2 (`0x60005000`) is not referenced by libphy or the ROM PHY code.
+
+## Hardware blocks
+
+| Base | Size seen | Name | Role |
+| --- | --- | --- | --- |
+| `0x60006000` | `0x1E8` | FE | RF front end: TX tone generator, IQ and DC correction, pbus, power-detector readout, antenna switches |
+| `0x6001C000` | `0x1CC` | AGC (name inferred) | AGC, CCA, noise floor, RX saturation flags |
+| `0x6001C400` | `0x64` | unnamed | TX scrambler seed, channel-14 setup |
+| `0x6001C800` | `0x9C` | unnamed | 11b low-rate and long-range RX options |
+| `0x6001CC00` | `0x168` | NRX | RX channel filter, FFT scale, spur filter |
+| `0x6001D000` | `0xA8` | BB | baseband watchdog, 20/40 MHz mode, CCA counters, noise-floor loop |
+| `0x60011000`, `0x60011800` | `0xE4`, `0xB4` | BT | Bluetooth baseband; touched by RX gain table code |
+| `0x6000E000` | `0x178` | I2C_ANA_MST | analog I2C master, BBPLL calibration flags, hardware frequency-hop memory |
+| `0x60008000` | `0x158` | RTC_CNTL | Wi-Fi power domain and isolation |
+| `0x60008800` | `0x118` | SENS | SAR2 and temperature sensor |
+| `0x60040000` | `0x7C` | APB_SARADC | the ROM temperature-sensor code uses `0x60040058` (named `APB_SARADC_THRES_CTRL_REG` in the header) |
+| `0x60026000` | `0xD0` | SYSCON | `WIFI_BB_CFG`, Wi-Fi clock and reset gates |
+| `0x600C0000` | `0xA0` | SYSTEM | system clocks |
+
+Sources:
+
+- Bases come from `soc/esp32s3/register/soc/reg_base.h` [header].
+- The sizes are the lengths that libphy's own debug dump reads:
+  `libphy.a(phy_debug.o) phy_reg_check` walks each base word by word
+  up to a fixed limit [static]. Treat these as the readable windows.
+  The block may be larger.
+- The AGC name comes from the ROM functions that use `0x6001C000`:
+  `rom_agc_reg_init`, `rom_enable_agc`, `rom_disable_wifi_agc` in the
+  ROM ELF [static].
+- `0x60035000` (likely the WDEV and RNG block, [hypothesis]) is read by
+  `rom_check_noise_floor` and `phy_2448m_spur_pwr`. `0x60033400`
+  (Wi-Fi MAC) is written by `rom_mac_tx_chan_offset` [static].
+- FE2 `0x60005000`: no literal for it in libphy or in the ROM PHY
+  functions [static]. It may belong to the MAC side. Open question.
+
+### Analog blocks (regi2c)
+
+The regi2c master has two command registers:
+
+- host 0 at `0x6000E000`, host 1 at `0x6000E004`;
+- `ANA_CONFIG_REG` `0x6000E044` holds per-block enable bits;
+- `ANA_CONFIG2_REG` `0x6000E048` is also used.
+
+Sources: `soc/esp32s3/include/soc/regi2c_defs.h` [header];
+`rom_chip_i2c_readReg_org` and `libphy.a(phy_i2c.o) ram_chip_i2c_writeReg` [static].
+
+Command word, from the same two functions [static]:
+
+| Bits | Field |
+| --- | --- |
+| 7:0 | block id |
+| 15:8 | register |
+| 23:16 | write data, or read data on completion |
+| 24 | write |
+| 25 | busy; software polls until clear |
+| 26 | set on reads and writes; purpose unknown |
+
+Before each access the code writes `~mask` into `ANA_CONFIG_REG`, which
+opens the path to the target block. The mask comes from table slot 85
+(`rom_get_i2c_read_mask`). Neither function times out while polling busy.
+
+The master is chosen from the block id, not from the caller's argument:
+
+- `libphy.a(phy_i2c.o) ram_get_i2c_hostid` puts blocks `0x62`, `0x63`,
+  `0x64`, `0x67`, `0x6B` on host 1 and all others on host 0. It also
+  updates `ANA_CONFIG2_REG` [static].
+- The ROM version it replaces puts only `0x62`–`0x64` on host 1 [static].
+- IDF headers name a host id 1 for `I2C_BBPLL` (`regi2c_bbpll.h`)
+  [header], but the PHY code ignores the argument. The id passed at call
+  sites is therefore not meaningful.
+
+Blocks and register counts, from libphy's own analog dump
+`libphy.a(phy_i2c.o) phy_i2c_check` [static]. Names come from IDF headers
+where one exists; the rest are inferred from the functions that use them.
+
+| Block | Registers | Host | Name | Used by |
+| --- | --- | --- | --- | --- |
+| `0x61` | 9 | 0 | ULP / BOD (`regi2c_ulp.h`, `regi2c_brownout.h`) | `ulp_ext_code_set`, `get_rc_dout` |
+| `0x62` | 13 | 1 | RF PLL [hypothesis] | `set_rfpll_freq`, `restart_cal`, `rfpll_cap_init_cal`, `read_pll_cap`, `ram_write_pll_cap` |
+| `0x63` | 6 | 1 | RF PLL sigma-delta [hypothesis] | `write_rfpll_sdm` |
+| `0x64` | 11 | 1 | RX front end [hypothesis] | `rfrx_sat_check`, `get_rc_dout` |
+| `0x65` | 9 | 0 | unknown | only the dump |
+| `0x66` | 11 | 0 | BBPLL (`regi2c_bbpll.h`) | `i2c_bbpll_set`, `ram_phy_wakeup_init` |
+| `0x67` | 57 | 1 | RF top: RX/TX analog chain [hypothesis] | `phy_i2c_init2`, `phy_i2c_bbtop_wakeup`, `set_rx_gain_cal_*`, `ram_phy_close_rf`, `phy_11p_set` |
+| `0x69` | 8 | 0 | SAR / temperature [hypothesis] | `ram_phy_i2c_init1`, `ram_tsens_temp_read_new`, `tsens_dac_cal_new`, `phy_dig_ldo_cal` |
+| `0x6A` | 8 | 0 | bias [hypothesis] | `bias_reg_set`, `get_bias_ref_code`, `get_rc_dout` |
+| `0x6B` | 12 | 1 | TX / PA tuning [hypothesis] | `ram_set_txcap_reg`, `tx_cap_init`, `rfcal_txcap`, `phy_get_vdd33` |
+| `0x6D` | 15 | 0 | DIG_REG (`regi2c_dig_reg.h`) | `phy_dig_ldo_cal` |
+
+## The ROM function table
+
+Facts:
+
+- The ROM ld exports the `rom_phy` group as 12-byte trampolines at
+  `0x40005c58`–`0x4000642c`. Each one loads a ROM address from a literal
+  and jumps [static, ROM ELF `__call_rom_*`]. They do not go through
+  the table.
+- Inside the ROM, the PHY functions call each other through a pointer.
+  The pointer `rom_phyFuns` is at `0x3fcef3d4` and points to
+  `g_phyFuns_instance` at `0x3fcef3d8`. The instance holds 165 function
+  pointers (`0x294` bytes) [static, ROM ELF symbols and `.data_phyrom`].
+- `phy_get_romfuncs` (ROM ld) returns the value of `rom_phyFuns`.
+- Both addresses lie in DRAM between `_dram0_rtos_reserved_start`
+  (`0x3fceee34`) and `0x3fcf0000`. IDF keeps that range out of the heap
+  (`heap/port/memory_layout_utils.c`, `ets_rom_layout_p`) [header].
+  The table is RAM and patchable.
+- `libphy.a(phy_init.o) phy_get_romfunc_addr` copies `rom_phyFuns` into
+  libphy's `g_phyFuns`, then overwrites 30 slots with libphy functions
+  [static]. Its last action is a call to `rom_phy_param_addr`, which
+  points the ROM at libphy's `phy_param` block (`0x2E4` bytes, `.data`
+  of `phy_init.o`) [static].
+- libphy also calls ROM PHY code only through `g_phyFuns`; every libphy
+  object imports `g_phyFuns` and `phy_param` [static, `nm`].
+- IDF's own analog register access ends up in the same table. On the S3,
+  `esp_hal_regi2c/esp32s3/rom.regi2c.ld` binds `regi2c_impl_*` to
+  `rom_i2c_readReg`, `rom_i2c_writeReg` and the mask variants [header].
+  These call slot 91 and slot 99 [static].
+
+Slots that libphy replaces [static, `phy_get_romfunc_addr`]:
+
+- 2, 3: `disable_wifi_agc`, `enable_wifi_agc`;
+- 21: `spur_coef_cfg`;
+- 32: `set_noise_floor`;
+- 50: `set_pbus_reg`;
+- 60: `iq_est_enable`;
+- 63, 64: `set_chan_cal_interp`, `set_txcap_reg`;
+- 74: `read_sar2_code`;
+- 81: `temp_to_power`;
+- 87: `get_i2c_hostid`;
+- 91: `chip_i2c_readReg`;
+- 99: `chip_i2c_writeReg`;
+- 121: `tsens_code_read`;
+- 128–131: hardware frequency set on and off, `pll_vol_cal`, `write_pll_cap`;
+- 134, 137, 138: BT and Wi-Fi TX gain getters and Wi-Fi digital gain;
+- 139: `fe_i2c_reg_renew`;
+- 141: `i2c_master_reset`;
+- 149, 150: `phy_i2c_init1`, `tsens_temp_read`;
+- 153, 154, 156: Wi-Fi and BT `set_tx_gain`, `txpwr_cal_track`;
+- 162, 163: BT and Wi-Fi `track_tx_power`.
+
+The full slot list (index, ROM function, replacement) can be regenerated
+from the ROM ELF section `.data_phyrom` and the relocations of
+`phy_get_romfunc_addr`. The oracle carries a copy for logging.
+
+Hooking: yes, with one timing rule. Entries replaced by libphy are
+rewritten each time `register_chipv7_phy` runs. Hooks must therefore be
+(re)installed after `phy_get_romfunc_addr` returns. Linking with
+`--wrap=rom_phy_param_addr` gives a callback at exactly that point,
+because the call comes from `phy_init.o` to a ROM-ld symbol [static].
+
+What table hooks cannot see:
+
+- calls inside one libphy object;
+- direct MMIO stores;
+- the hardware frequency-hop sequencer.
+
+## Entry points and order
+
+The open IDF code makes these calls, in this order (`esp_phy/src/phy_init.c`,
+`phy_common.c`, `esp_wifi/esp32s3/esp_adapter.c`) [header]:
+
+1. `esp_wifi_init` powers the Wi-Fi domain: it clears
+   `RTC_CNTL_WIFI_FORCE_PD`, pulses the modem resets in
+   `SYSCON_WIFI_RST_EN_REG` and clears `RTC_CNTL_WIFI_FORCE_ISO`
+   (`esp_wifi_bt_power_domain_on`). No PHY call is made yet.
+2. Wi-Fi start calls `esp_phy_enable(PHY_MODEM_WIFI)` through
+   `_phy_enable` in the OS adapter. Its steps:
+   1. It enables the common modem clocks: `SYSTEM_WIFI_CLK_EN_REG`
+      `|= 0x78078F` (`periph_ll_wifi_bt_module_enable_clk`).
+   2. `phy_module_enable` adds the PHY clock bit `0x400000`, the RNG
+      clock and the Wi-Fi clock. It then asserts that all bits in
+      `PHY_INIT_MODEM_CLOCK_REQUIRED_BITS` (`0x788F8F`,
+      `esp32s3/include/phy_init_deps.h`) are set.
+   3. On the first enable it calls `esp_phy_load_cal_and_init`:
+      - It loads the init data (`esp_phy_get_init_data`).
+      - It loads calibration data from NVS. With no valid data the mode
+        becomes full calibration.
+      - It calls `register_chipv7_phy(init_data, cal_data, mode)`.
+      - It stores new calibration data if needed.
+   4. On later enables it calls `phy_wakeup_init`.
+   5. It calls `phy_track_pll_init`. This starts a periodic
+      `esp_timer`; the period is `CONFIG_ESP_PHY_PLL_TRACK_PERIOD_MS`,
+      default 1000.
+   6. It runs `phy_ant_update` if the antenna configuration changed.
+   7. It sets the modem flag and calls `phy_track_pll` once.
+3. Channel changes come from libnet80211 through `phy_change_channel`.
+   Libnet80211 also imports `chip_v7_set_chan_misc`. These are libphy
+   symbols that libnet80211 leaves undefined [static, `nm -u`].
+4. TX power changes come from libnet80211 through `phy_set_most_tpw` and
+   `phy_get_most_tpw` [static].
+5. `esp_phy_disable`:
+   1. stops PLL tracking;
+   2. calls `phy_close_rf`, then `phy_xpd_tsens`;
+   3. waits for `phy_wait_freq_hw_hop_done`;
+   4. drops the common clocks.
+6. Deep sleep registers `phy_close_rf` and `phy_xpd_tsens` as a hook.
+
+libphy also calls back into open IDF code [header, `phy_override.c`]:
+
+- `phy_i2c_enter_critical` and `phy_i2c_exit_critical` take the same lock
+  as `regi2c_ctrl_*` (`esp_hw_support/regi2c_ctrl.c`);
+- `set_xpd_sar` and `phy_set_pwdet_power` request SAR power for the
+  power detector;
+- `phy_set_tsens_power` and `phy_get_tsens_value` control the
+  temperature sensor;
+- `esp_phy_efuse_get_mac` and `esp_phy_efuse_get_chip_ver_pkg` read the
+  eFuses;
+- `phy_enter_critical` and `phy_exit_critical` take a spinlock
+  (`phy_init.c`).
+
+## What each stage touches
+
+Call trees below come from relocations and table-slot offsets in libphy
+[static]. A name in brackets is a table call. For example, [i2c_writeReg_Mask]
+is slot 102.
+
+### `register_chipv7_phy(init_data, cal_data, mode)`
+
+1. `get_chip_version` reads eFuse through `esp_phy_efuse_get_chip_ver_pkg`
+   (`0x60007050`). `pwr_limit_force` builds the per-rate power caps (see
+   [TX power](#tx-power-limits-and-regulatory-control)).
+2. `phy_get_romfunc_addr` sets up the table.
+3. `register_chipv7_phy_init_param` parses the 128-byte init data into
+   `phy_param`.
+4. Calibration data check:
+   - `phy_rfcal_data_check` checks the stored blob.
+   - In mode NONE, a failed check switches the mode to FULL.
+   - In mode NONE, `rf_cal_data_recovery` copies stored results back.
+     It copies 236 bytes from offset `0x12C` of the buffer it is
+     given, plus two 16-bit values, into libphy state. Which buffer
+     that is (blob or libphy copy) is not settled.
+5. `rf_init` brings up the analog side.
+   - Clocks and PLLs: [phy_bbpll_cal] polls `I2C_MST_ANA_CONF0`
+     (`0x6000E040`) bit 24, `BBPLL_CAL_DONE`. `i2c_bbpll_set` writes
+     `blk 0x66`.
+   - regi2c: `bias_reg_set` writes `blk 0x6A`; [open_i2c_xpd],
+     [i2cmst_reg_init] and [phy_i2c_init1] configure the master and
+     `blk 0x69`; `phy_i2c_init2` writes `blk 0x67` and `blk 0x62`.
+   - FE: [fe_reg_init], [fe_i2c_reg_renew]. The pbus is set to debug
+     mode, TX and RX are powered off and the DCO is preset.
+   - Temperature: `tsens_read_init_new` uses `SENS` `0x60008850` and
+     `0x60008904`, plus `RTC_CNTL` `0x60008034`.
+   - Filter RC calibration: `rc_cal` through `get_rc_dout`
+     (`blk 0x6A`, `blk 0x64`, `blk 0x61`).
+   - RF PLL: `set_chan_freq_hw_init` measures a bias reference with the
+     SAR (`get_bias_ref_code`), tunes the PLL to an initial channel
+     (`get_rf_freq_init`) and fills the frequency-hop memory
+     (`freq_i2c_data_write`, `I2C_ANA_MST` `0x6000E0C4`–`0x6000E12C`).
+     It also touches `0x6003509C`.
+6. `bb_init` brings up the baseband and runs the calibrations (next
+   section).
+   - BB/AGC: [phy_reg_init], [enable_agc], `phy_rx_table_init`
+     ([write_gain_mem]), `rfrx_sat_rst` (`0x6001C05C`, `0x6001C068`),
+     `rx_11b_opt`, `phy_set_tx_seed` (`0x6001C400`).
+   - The final step is `chip_v7_set_chan` to the default channel.
+7. `get_temp_init` records the reference temperature.
+8. Unless the mode is NONE, `rf_cal_data_backup` writes the results into
+   `cal_data` and stamps `phy_get_rf_cal_version`.
+9. `chip_v7_set_chan_offset` applies the frequency offset
+   (`phy_freq_correct`: FE `0x60006064`–`0x60006090`, `0x6001C850`,
+   `0x6001CC98`, `0x6001D030`) and retunes.
+
+The mode handling is read from branches on the third argument [static]:
+
+- mode NONE (1): no measurement loops whose results are stored;
+  everything is restored.
+- mode PARTIAL (0): the stored data is checked against fresh
+  measurements (`phy_rfcal_data_check_value`, which compares IQ values
+  and temperature).
+- mode FULL (2): everything is measured.
+
+Which steps PARTIAL skips is not yet resolved.
+
+### `phy_wakeup_init`
+
+`ram_phy_wakeup_init` replays the state without measuring.
+
+- BBPLL: [phy_bbpll_cal].
+- regi2c: `bias_reg_set`; `phy_i2c_bbtop_wakeup` reads `blk 0x67` and
+  calls `phy_i2c_init2`; [open_i2c_xpd], [phy_i2c_init1],
+  [fe_i2c_reg_renew].
+- FE: [set_pbus_reg], [fe_reg_init], [fe_txrx_reset],
+  [tx_pwctrl_bg_init].
+- TX power: [write_txrate_power_offset] and the Wi-Fi and BT
+  digital gains.
+- BB/AGC: [phy_reg_init], [set_chan_reg], [enable_agc].
+- Frequency: it turns hardware frequency set off and on, waits for it,
+  and calls [write_chan_freq].
+- ROM-side MMIO: `rom_phy_wakeup_init` uses `0x6000E130` and APB_SARADC
+  `0x60040058`.
+
+The IDF wrapper `phy_wakeup_init` adds `get_rf_freq_init`, which retunes
+the PLL with the cap search, and [pkdet_vol_start], [write_chan_freq].
+
+### `phy_close_rf` and `phy_xpd_tsens`
+
+- `ram_phy_close_rf` reads the temperature, then [phy_xpd_rf], which
+  writes `SYSCON_WIFI_BB_CFG_REG` `0x6002600C`.
+- It writes `blk 0x67` (RF top power-down), runs [phy_bbpll_cal] and
+  turns hardware frequency set off.
+- `phy_xpd_tsens` releases the temperature sensor.
+
+### Periodic tracking
+
+`phy_param_track_tot` runs from the 1 s timer:
+
+- [tsens_temp_read] reads the temperature.
+- `rfpll_cap_track`: if the temperature moved, `rfpll_cap_correct`
+  re-reads the VCO cap from `blk 0x62` and rewrites the cap memory
+  (`0x6000E0C0`, `0x6000E0C4`, `0x6000E148`).
+- `ulp_code_track` adjusts `blk 0x61`.
+- [wifi_track_tx_power] calls `ram_txpwr_cal_track`, which recomputes TX
+  gain from the temperature delta (`ram_temp_to_power`).
+
+## Calibration steps
+
+Open-loop means fixed writes. Closed-loop means the written values
+depend on what was read back. All calls below are from the `bb_init` and
+`rf_init` trees in libphy [static].
+
+| Step | Functions | Measures | Writes | Loop |
+| --- | --- | --- | --- | --- |
+| BBPLL lock | [phy_bbpll_cal] | `BBPLL_CAL_DONE` in `0x6000E040` | nothing; waits | closed (wait only) |
+| RC filter | `rc_cal`, `get_rc_dout` | RC code from `blk 0x6A`, `blk 0x64` | filter trim in regi2c | closed |
+| Digital LDO | `phy_dig_ldo_cal` | `blk 0x69` | `blk 0x6D` | closed |
+| Supply voltage | `phy_get_vdd33` | VDD3P3 via SAR2 ([get_sar2_vol]) | TX power offset (`txpwr_offset`) | closed |
+| RF PLL band | `rfpll_cap_init_cal`, `restart_cal`, `wait_rfpll_cal_end`, `read_pll_cap` | VCO cap code chosen by the PLL's own search (`blk 0x62`) | cap memory in `I2C_ANA_MST` | closed (hardware search) |
+| RX DC offset | `set_rx_gain_cal_dc`, `pbus_rx_dco_cal_1step`, `rxdc_est_min` | DC estimate per RX gain step ([dc_iq_est]) | RX gain memory ([write_gain_mem]) with DC codes | closed |
+| RX IQ | `set_rx_gain_cal_iq`, `rfcal_rxiq` | IQ mismatch of an internal tone in loopback (FE `0x60006140`–`0x60006174`) | IQ correction (FE `0x6000607C`) | closed |
+| TX DC (LO leakage) | `txdc_cal_init`, `txdc_cal_v70`, `bt_txdc_cal` | residual carrier via pbus readback | TX DC registers through pbus | closed |
+| TX IQ | `txiq_cal_init`, `rfcal_txiq`, `txiq_cover`, `txiq_get_mis_pwr` | image power of a TX tone in loopback | `txiq_set_reg` (FE `0x6000607C`) | closed |
+| PA cap tuning | `tx_cap_init`, `rfcal_txcap`, `get_power_atten` | tone power per cap setting | `blk 0x6B` | closed |
+| Power detector | `pwdet_code_cal`, `pwdet_ref_code`, `get_tone_sar_dout` | SAR reading of the on-chip power detector with a tone | reference codes in `phy_param` | closed |
+| TX power control | `tx_pwctrl_init`, `tx_pwctrl_init_cal`, `rfcal_pwrctrl` | detector output against target per gain index | gain tables (`tx_gain_set`, [set_tx_gain_mem]) | closed |
+| RX gain table | `phy_rx_table_init`, `set_rx_gain_table`, `gen_rx_gain_table` | uses temperature ([code_to_temp]) and the DC/IQ results | RX gain memory | mixed |
+| RX saturation | `rfrx_sat_rst`, `phy_check_rx_sat` | AGC flags `0x6001C08C` | AGC thresholds | closed |
+| 2448 MHz spur | `phy_2448m_spur_pwr`, `spur_coef_cfg_new` | IQ-estimator power near the spur | NRX spur filter (`0x6001CC48`, `0x6001D014`, `0x6001D018`) | closed |
+| Noise floor | `noise_check_loop`, [check_noise_floor], [noise_floor_auto_set] | AGC noise measurement (`0x6001C018`, `0x6001C050`, BB `0x6001D044`, `0x6001D050`) | CCA / noise-floor setting | closed, runs at run time from libpp |
+| Temperature | `tsens_read_init_new`, `tsens_dac_cal_new`, [tsens_temp_read] | sensor code (`SENS` `0x60008850`) | reference temperature; tracking | closed |
+| PLL tracking | `rfpll_cap_track`, `rfpll_cap_correct` | temperature, VCO cap | cap memory | closed |
+| TX power tracking | `ram_txpwr_cal_track` | temperature | TX gain | closed (open-loop formula on a measured input) |
+
+Notes:
+
+- The TX-side steps run `start_tx_tone_step` / `stop_tx_tone` (FE
+  `0x60006000`, `0x60006040`–`0x60006050`, `0x600061E4`) with the pbus in
+  debug mode [static]. Whether the PA is on and whether any energy leaves
+  the antenna during these steps is not known. Treat full calibration
+  as possibly emitting.
+- `bt_tx_gain_init` runs BT TX DC, TX IQ and power control in the same
+  pass, even for a Wi-Fi-only build [static].
+
+## Channel switching
+
+`phy_change_channel` → `set_chanfreq` → `chip_v7_set_chan` [static]:
+
+`phy_change_channel` takes the centre frequency in MHz as a 16-bit
+first argument and the secondary-channel offset as a signed byte in the
+fourth. The second and third arguments are not used. `set_chanfreq`
+converts MHz to a channel number with [mhz2ieee] (slot 23: 2484 gives
+14, up to 2483 gives (f − 2407) / 5) and passes the channel to
+`chip_v7_set_chan` [static].
+
+1. Under `phy_enter_critical`: [disable_wifi_agc], `force_txrx_off`
+   (FE `0x60006110`).
+2. `set_channel_rfpll_freq`:
+   1. [chan_to_freq] maps channel to MHz. Channels 1–13 are
+      2412 + 5·(ch−1); channel 14 is 2484. Other numbers print an
+      error. [static, `rom_chan_to_freq`; external, IEEE 802.11]
+   2. `set_rf_freq_offset` and `set_rfpll_freq` compute and write the
+      divider.
+   3. `set_chan_freq_sw_start` arms the hardware sequence (`I2C_ANA_MST`
+      `0x6000E0C4`, `0x6000E150`, `0x6000E170`) and waits for it.
+      It then reads back the cap.
+3. [bb_bss_cbw40] sets the 20/40 MHz mode. `chip_v7_set_chan_misc`
+   loads the RX gain memory, [set_chan_reg] and [wifi_set_tx_gain].
+4. Extra cases: `chan14_mic_cfg` handles channel 14 and `phy_11p_set`
+   writes `blk 0x67`.
+5. [enable_wifi_agc], `phy_exit_critical`.
+
+Divider formula, from `libphy.a(phy_rfpll.o) rfpll_set_freq` [static]:
+
+- Inputs: the channel frequency f in MHz plus an offset in kHz.
+- The crystal selector picks f_xtal = 26, 32 or 40 MHz. The Cardputer
+  ADV uses 40 MHz [hypothesis; check the eFuse or the boot log].
+- ratio = 4·(1000·f + offset_kHz) / (3000·f_xtal) − 32.
+- The result is three bytes in 8.16 fixed point: the integer part, then
+  two fraction bytes of 8 bits each.
+- `write_rfpll_sdm` writes the three bytes to `blk 0x63` registers 3, 4
+  and 5. It brackets them with writes to register 0 of the same block.
+
+Example: f = 2412, f_xtal = 40 gives ratio 48.4, so the integer byte is
+48. The factor 4/3 suggests that the VCO runs at a multiple of the
+channel frequency or that the reference is divided [hypothesis].
+
+After the divider, `restart_cal` toggles bits in `blk 0x62` registers 0
+and 1 to start the PLL's band search. `wait_rfpll_cal_end` polls
+`blk 0x62`, and `read_pll_cap` reads the selected cap. This part is
+closed-loop.
+
+The hardware hop path (`freq_i2c_write_set`, `wr_rf_freq_mem`) fills
+`I2C_ANA_MST` `0x6000E0C4`–`0x6000E12C` with prepared regi2c commands.
+`set_chan_freq_sw_start` then triggers them, so a channel change can
+complete without per-byte software writes [static; the mechanism is
+[hypothesis]].
+
+## TX power limits and regulatory control
+
+PHY init data is `esp_phy_init_data_t`, 128 opaque bytes
+(`esp_phy/include/esp_phy_init.h`) [header]. The S3 default is in
+`esp_phy/esp32s3/phy_init_data.c`. It is not copied here; flagged for a
+decision. Field meaning, from the open C and from
+`register_chipv7_phy_init_param` [static]:
+
+| Bytes | Meaning | Evidence |
+| --- | --- | --- |
+| 0–1 | two signed values copied to `phy_param` and passed to [set_chan_reg] | [static] |
+| 2–15 | 14 per-rate target power caps, unit 0.25 dBm. Each is clamped against a built-in per-rate cap, then stored in `phy_param` | [header] `PHY_TX_POWER_OFFSET` 2, `PHY_TX_POWER_NUM` 14, `LIMIT(CONFIG_ESP_PHY_MAX_TX_POWER * 4, …)` in `phy_init_data.h` and `phy_init_data.c`; [static] |
+| 18 | single byte stored next to the caps | [static] |
+| 19–69 | per-channel tables, 14 entries per group | [static] layout; meaning [hypothesis]: per-channel power reduction or offset for regulatory edges |
+| 70–76 | two 15/16-bit values and three bytes used by [set_chan_reg] | [static] |
+| 125 | "supports multiple bins" flag | [header] `PHY_SUPPORT_MULTIPLE_BIN_OFFSET` |
+| 126 | init data type: DEFAULT, SRRC, FCC, CE and others | [header] `PHY_INIT_DATA_TYPE_OFFSET`, `phy_init_data_type_t` |
+
+The power path:
+
+- `pwr_limit_force` and the clamp in `register_chipv7_phy_init_param`
+  enforce a built-in per-rate maximum. The init data can only lower it.
+  The built-in table is in libphy code; flagged, not copied.
+- `CONFIG_ESP_PHY_MAX_WIFI_TX_POWER` (10–20 dBm) scales all 14 caps
+  [header].
+- `ESP_PHY_REDUCE_TX_POWER` lowers all caps after a brownout reset
+  [header].
+- Country selection maps a code to an init-data type and reloads the
+  whole 128 bytes from a multi-bin partition
+  (`esp_phy_update_country_info`) [header]. The map is in `phy_init.c`.
+- At run time libnet80211 sets a global maximum through
+  `phy_set_most_tpw`, which calls [wifi_set_tx_gain]. Per frame the
+  path is `ram_wifi_set_tx_gain` → `ram_get_chan_target_power` →
+  `ram_get_rate_fcc_index` [static]. The API scale is 0.25 dBm
+  (`esp_wifi_set_max_tx_power`, `esp_wifi.h`) [header].
+
+## Calibration data
+
+- `esp_phy_calibration_data_t` is 4 bytes of version, 6 bytes of MAC and
+  1894 opaque bytes: 1904 bytes in all (`esp_phy_init.h`) [header].
+- IDF stores it in NVS namespace `phy` under three keys [header,
+  `phy_init.c`]:
+  - `cal_data` holds the blob;
+  - `cal_mac` holds the station MAC, checked on load;
+  - `cal_version` holds `phy_get_rf_cal_version() & ~BIT(16)`, checked
+    on load.
+- libphy keeps its own copy. `rf_cal_data_backup` fills the blob through
+  `phy_rfcal_data_sub`. `rf_cal_data_recovery` restores a 236-byte
+  region starting at offset `0x12C` of its argument. `phy_rfcal_data_check` verifies a
+  checksum over the blob [static].
+- The internal layout beyond these offsets is unknown.
+- Mode NONE is used after deep sleep. A failed check promotes it to
+  FULL. A load failure always means FULL [header].
+
+## Feasibility
+
+Looks like a fixed sequence that a replay could reproduce:
+
+- the clock and power-domain gates (SYSCON, RTC_CNTL) — these are
+  documented in headers;
+- `register_chipv7_phy_init_param` and the static register setup in
+  [fe_reg_init], [agc_reg_init], [bb_reg_init] and [phy_reg_init];
+- the regi2c bias and RF-top init (`bias_reg_set`, `phy_i2c_init1`,
+  `phy_i2c_init2`);
+- `ram_phy_wakeup_init`. Its job is to restore state without measuring,
+  which is close to a replay by design;
+- `phy_close_rf`;
+- RX gain memory contents, as long as the DC codes come from a stored
+  calibration.
+
+These need real closed-loop code:
+
+- the RF PLL band search and its temperature tracking. The cap code
+  depends on the chip and the temperature. A replayed cap may lock on
+  the wrong band.
+- RX DC offset and RX IQ. Both depend on the chip and on the gain
+  step, and RX sensitivity depends on them.
+- TX DC, TX IQ, PA cap, power detector and power control. These are
+  needed only for TX, but every one of them is closed-loop.
+- the noise floor and CCA loop. libpp runs it at run time.
+- the BBPLL lock wait and the RC and LDO trims. Each is short, but each
+  depends on the chip.
+
+A staged plan follows from this [hypothesis]:
+
+1. Capture one board's register and regi2c state after Espressif's full
+   calibration (the oracle).
+2. Bring up RX with the static sequence and the captured
+   calibration-dependent values. Accept that this ties the image to one
+   board.
+3. Replace the PLL band search first. It is hardware-assisted (start,
+   poll, read), so it is small.
+4. Then RX DC/IQ, then the TX steps, before any transmission.
+
+## Open questions
+
+Ranked by how much they block RX bring-up.
+
+1. Which writes `register_chipv7_phy` makes as raw MMIO stores, not
+   through the table. The oracle dumps show the end state only. We
+   need diffs between stages and, ideally, a single-step trace.
+2. The meaning of the `blk 0x62` / `blk 0x63` register fields beyond the
+   divider bytes: band-search start, done flag, cap field width.
+3. Whether a captured RX DC/IQ result from one board works on another
+   board, or across temperature.
+4. The hardware hop memory format at `0x6000E0C4`–`0x6000E12C` and the
+   triggers at `0x6000E150` and `0x6000E170`.
+5. Whether FE2 (`0x60005000`) has any role in RX, and what the blocks at
+   `0x6001C400` and `0x6001C800` are.
+6. What PARTIAL calibration skips compared with FULL.
+7. Whether calibration tones reach the antenna (regulatory exposure of
+   our own calibration later).
+8. The purpose of command bit 26 in the regi2c command word.
+9. The cal blob layout beyond the restored 236-byte region.
+10. What `0x60035000` is, and why the noise floor and spur code read it.
+
+## Related libraries
+
+- `libbtbb.a`: BT baseband setup (`bt_bb_v2_init_cmplx`, RX sense, TX
+  power table, channel set) and coexistence timers [static, `nm`]. It is
+  not needed for Wi-Fi RX.
+- `librftest.a`: certification and RF test commands. It covers
+  continuous TX, TX tone and frame TX/RX tests for Wi-Fi and BLE
+  (`esp_phy_wifi_tx`, `esp_phy_wifi_tx_tone`, `esp_phy_ble_tx`,
+  `esp_phy_wifi_rx`, `test_noise_floor`) [static, `nm`]. The RX-side
+  routines (`esp_phy_wifi_rx`, `do_rx_poll`, `get_rx_result`) may later
+  show minimal RX setup. It calls `phy_get_romfunc_addr` itself and
+  `phy_reg_check`.
