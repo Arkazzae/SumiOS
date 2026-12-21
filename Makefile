@@ -41,7 +41,7 @@ TESTS   += $(BUILD)/test_make $(BUILD)/test_site $(PYTESTS)
 TESTS   += $(BUILD)/test_portal_store_usb
 TESTS   += $(BUILD)/test_s3_keys $(BUILD)/test_s3_launcher $(BUILD)/test_s3_loader
 TESTS   += $(BUILD)/test_s3_scheduler $(BUILD)/test_s3_store $(BUILD)/test_s3_motion $(BUILD)/test_s3_battery
-TESTS   += $(BUILD)/test_s3_ir $(BUILD)/test_s3_fiber $(BUILD)/test_s3_svc
+TESTS   += $(BUILD)/test_s3_ir $(BUILD)/test_s3_fiber $(BUILD)/test_s3_svc $(BUILD)/test_s3_svc_stack
 TESTS   += $(BUILD)/test_s3_speaker $(BUILD)/test_s3_voice $(BUILD)/test_s3_calculator $(BUILD)/test_s3_civil
 TESTS   += $(BUILD)/test_s3_format $(BUILD)/test_s3_sd $(BUILD)/test_s3_fat $(BUILD)/test_s3_files
 TESTS   += $(BUILD)/test_s3_cache $(BUILD)/test_s3_card $(BUILD)/test_s3_update
@@ -586,6 +586,13 @@ test-portal: $(BUILD)/test_portal_cross
 	$(PYTHON) tools/portal/pack.py
 
 # The portal's command line, tried against the mock. Needs Node 20 and python3.
+# The service transport on the native stack, against a second stack
+# that plays router, DNS server and peer.
+$(BUILD)/test_s3_svc_stack: targets/s3/tests/test_svc_stack.c targets/s3/svc/stack.c targets/s3/svc/stack.h \
+                            targets/s3/svc/svc.h targets/s3/svc/transport.h $(S3_IP) $(S3_IP_HEADERS)
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) $(SAN) -o $@ $< targets/s3/svc/stack.c $(S3_IP)
+
 .PHONY: test-sumi
 test-sumi:
 	$(PYTHON) tools/sumi/test_sumi.py
