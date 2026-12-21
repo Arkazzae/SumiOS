@@ -152,7 +152,7 @@ The shared [shell](../../components/shell/src) has seven clock faces,
 Agenda, reminder cards, icon styles and a dim idle clock on the system
 screens. This device reports the space available for app records and
 checks the memory card when the page opens. The offline build omits
-network services, Weather, update channels and factory reset. The small
+network services, Weather and update channels. The small
 carousel and built-in tools remain available. Look under `build/s3` for
 `language.png`, `quiet.png`, `search.png`, `games.png`, `settings.png`
 and `icons.png`.
@@ -197,7 +197,9 @@ on top. `make s3` compiles it for Xtensa, but no image links it yet.
 
 When idle, both desktop builds [arm CCOMPARE1](idle.S) for the nearest deadline
 and waits for CPU interrupt 15. Only this wait uses the local level 3
-vector. Returning restores the ROM vectors before any window spill or fill.
+vector. Returning restores the vectors before any window spill or fill.
+The RAM builds keep the ROM's vectors. The package build keeps its own table
+for good, which also catches faults (see [errors and hangs](#errors-and-hangs)).
 
 QR Codes starts in the centre of the carousel, and System in the package
 build. The [keyboard](keys.md)
@@ -348,6 +350,77 @@ the remaining steps. Level in the package build uses the same sensor.
 Enter sets or clears its zero point. Leaving the app saves its calibration. Fishing and Paint also request
 the sensor. Paint reads it on G to set the neutral angle.
 
+## Errors and hangs
+
+The scheduler cannot take the CPU back from an app or a service that never
+returns. The [guard](guard.h) uses the loader's hardware watchdog, timer
+group 0, once the start is confirmed. The scheduler feeds it after each pass,
+when every task that was due has returned. Nothing else does, except work
+that reports a part it finished: each sector of the card and each page of
+the library of apps.
+
+| Step in one pass | Longest | Reports |
+| --- | --- | --- |
+| Erase of a store bank | 1.2 s by the flash's data sheet | no |
+| RSA-3072 signature of a TLS client at 40 MHz | about 4 s, estimated | no |
+| Counting the free space of a large card | over a minute, estimated | each sector |
+| Vault key derivation, USB and card transfers, system installation | split over many passes | not needed |
+
+The limit is 15 s without a pass or a report. Reports count for two minutes
+in one pass, so an app that reads the card for ever is stopped as well.
+At the limit the watchdog raises a non-maskable interrupt. Its handler notes
+the address and resets the digital core. If the CPU cannot run it, the second
+stage of the watchdog resets half a second later.
+
+An exception, a double exception or `BREAK` takes the same path at once.
+[RTC slow memory](crash.h) keeps the record through the reset, because a
+fault may come in the middle of a flash command and flash cannot be written
+then. The next start of the same build takes it once, checks its CRC and
+copies it to `!system/crash` in the store. Another build, a power-up or a
+damaged record leaves nothing. An automatic restart opens home, not the app,
+and says which app stopped. In System press E for the last error:
+
+```text
+snake 1.2.0
+fault 28  task 2  123 s
+pc 43001234 from 4037abcd
+at 00000010 build 1a2b3c4d
+0.1.0-alpha.6
+```
+
+The number after `fault` is the CPU's EXCCAUSE, `task` the place in the task
+list of [runtime.c](runtime.c), `s` the time since the start. `pc` is unknown
+(0) after a second-stage reset. `build` starts the SHA-256 of the resident
+image. Opening the page also sends the text over USB serial. The record has
+no stack or memory contents. An address outside the parts of the memory map
+that the system uses is stored as 0, as it may be a piece of data.
+
+| RTC slow memory | Use |
+| --- | --- |
+| 0x50000000, 40 bytes | The loader's trial record |
+| 0x50000040 | Test images only |
+| 0x50000080, 108 bytes | The loader's handoff |
+| 0x50000100, 188 bytes | The last crash and the current run |
+
+The confirmed system's restarts are not failed trials: the pending flag is
+already clear. An app that crashes is never opened by itself, but a system
+that crashes before its first pass restarts again and again, like the release.
+
+## Factory reset
+
+Settings → This device → Erase everything clears the settings volume:
+preferences, values of apps, QR codes, notes, time played, usage of apps and
+the last error. Everything that later builds keep in the store goes too. The
+memory card, installed apps, both systems, their trial marks and the list of
+official apps stay, as in the release. Accounts of the
+[services](svc/README.md) and passwords are files on the card, so they stay.
+
+The store first commits a request in a bank of its own, then erases the other
+banks and commits an empty snapshot that asks for the first start. A power cut
+before the request leaves the old store whole. After it, the next start
+finishes the reset before anything reads a value. A system on trial is kept
+first, since the restart would count as its failure.
+
 ## Persistent data
 
 The launcher shows `Flash` when the [native store](store.c) is available.
@@ -360,6 +433,8 @@ the `!system` namespace. Five-byte records default to volume 5. Both five-
 and six-byte records default to Warsaw. A separate six-byte `!system/home`
 record holds the launcher choice, setup completion, 24-hour format, face,
 idle clock and icon style. Missing or invalid records select the carousel.
+`!played` holds the seconds each game was open with the screen lit, written
+once when the game closes.
 
 Changes wait for 750 ms of inactivity, with a five-second limit during
 continuous input. Returning home requests a save immediately. Wait for
@@ -369,7 +444,8 @@ writes until reset. The launcher shows `RAM only` and Notes shows `Unsaved`.
 The USB diagnostics and demo show `RAM` and omit the flash driver.
 
 **Data is unencrypted.** QR records and drafts can contain Wi-Fi passwords.
-Earlier versions, including deleted records, can remain until a bank is reused.
+Earlier versions, including deleted records, can remain until a bank is reused
+or everything is erased.
 
 The [flash driver](flash.c) limits ROM operations to 0x10000–0x1ffff on the
 native layout. It pauses and restores both caches around each operation.

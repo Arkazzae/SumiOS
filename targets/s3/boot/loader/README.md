@@ -57,14 +57,15 @@ group 0's watchdog for a digital core reset after 16,000 ticks with
 an APB divider of 40,000. The interactive primary normally confirms after
 a first frame and two scheduler wakeups. A new signed trial also needs
 20 seconds of scheduler progress and a persistent confirmation in flash.
-Confirmation clears the flag and stops the watchdog. A software or
+Confirmation clears the flag and stops the watchdog. The package build then
+uses it for its own [hang guard](../../README.md#errors-and-hangs). A software or
 watchdog reset before confirmation skips the matching slot and digest.
 Power-on ignores the RTC marker. The flash trial markers survive power loss.
 
 The [test fixture](../trial_test.c) checks the configuration, runs an
 abbreviated interrupt stage and triggers software resets in QEMU. Automatic
 watchdog reset and RTC retention still need a physical test. There is no
-deadline for a stuck ROM call before the trial or for a crash after confirmation.
+deadline for a stuck ROM call before the trial.
 Replacing the loader would also replace the hashes.
 This design does not implement secure boot or the installed OTA protocol.
 

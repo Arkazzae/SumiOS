@@ -238,6 +238,7 @@ the ROM banner and ordered UART0 output.
 | portal.raw, only with `--apps` | [Simulated USB Ethernet peer](portal_session.c) | Open System → C → P, configure NCM, pair over TCP with the displayed code, exit during the reply and verify the serial pins and cleared session |
 | ip_qemu, after the disks | [OpenCores Ethernet and slirp](../../../tests/device/ip_qemu/run.py) with `restrict=on` | DHCP lease from slirp, 256 KiB each way with matching SHA-256, TLS request to a local `openssl s_server` |
 | vault.raw, only with `--apps` | FAT32 and fixed test salt and nonces | Verify the empty and populated SV01 files against OpenSSL, close and reopen the saved account, and check the TOTP MAC |
+| recovery.raw, only with `--apps` | [Illegal instruction, endless loop, keys](recovery_session.c) and a writable temporary copy | Three restarts: the fault and the hang leave a record with an address in code and the app does not reopen, Settings erases the store, the first start follows and no byte changes outside the volume |
 | voice.raw, only with `--apps` | Synthetic microphone, FAT32 and FAT16 cards | Save a silent WAV, reopen, pause, resume, stop and remove the card. Play a silent 48 kHz MP3 across a QR launch and close |
 | card.raw, only with `--apps` | Signed test file | Verify the file, reject a changed byte, recover from removal, keep every app and every byte of flash |
 | transfer.raw, only with `--apps` | USB requests and Level missing from flash | Decline, accept, install, check all flash bytes outside the settings and launch after reboot |
