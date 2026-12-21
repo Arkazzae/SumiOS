@@ -571,7 +571,7 @@ firmware.
 | `phy.c` | the steps, each its own function |
 | `rxcal.c` | receive calibration: filter RC code, RX DC loop, gain memory |
 
-Size on the S3 (`-Os`): `phy.o` 2818 bytes of code, `rxcal.o` 3894,
+Size on the S3 (`-Os`): `phy.o` 2744 bytes of code, `rxcal.o` 3018,
 `analog.o` 584, `measured.o` 1506 bytes of tables. No BSS: all state is
 in the caller's `phy_t`.
 
@@ -655,22 +655,12 @@ during the loop, as in the reference (`20261221-154324-snap`). The pbus,
 the receive clock, the AGC word and the baseband enable go back to their
 former state on every path.
 
-**Highest gain, per channel.** The offset moves with the channel. In the
-reference runs the highest front-end gain needs 1.1 DAC 1 codes less for I
-on channel 1 than on 2484 MHz (nine of ten runs) [measured]. One code is
-about 9 estimator units at three stages, so the codes from 2484 MHz leave
-about 12 units there. DAC 2 moves one unit per code at any number of
-stages. `rxcal_channel` therefore solves DAC 2 again at the highest
-front-end gain, on the tuned channel, for each set of stages in use with it.
-It keeps the differences per channel (168 bytes in `phy_t`).
-
-- The first tune to a channel measures. It should take about 6 ms with
-  the ladder in use [hypothesis: from the number of estimates].
-- Later tunes only write the entries of that gain again.
-- On a busy channel the codes from 2484 MHz stay in use and the next tune
-  tries again.
-- The TX lines are checked before and after, as in `rxcal_dc`. The AGC
-  is started again if the baseband was running.
+**No pass per channel.** The offset at the highest gain moves with the
+channel. On channel 1 DAC 2 needs about 8 codes less for I and 7 less for Q
+than on 2484 MHz, 5 for Q with three stages (`20261221-233743-nab-1`)
+[measured]. A second search of DAC 2 on the tuned channel took 4 to 7 ms and
+168 bytes. It did not bring back any lost beacons in that run, so it is not
+in the code.
 
 **Gain memory entry** [static], checked bit for bit against 830 logged
 entries apart from the IQ field, which we write as zero:
@@ -683,7 +673,26 @@ entries apart from the IQ field, which we write as zero:
 | high | 31 | DAC 2 I, bit 0 |
 | high | 30:22 | DAC 1 Q |
 | high | 21:13 | DAC 2 Q |
-| high | 12:2 | IQ correction |
+| high | 12:8 | RX gain correction, signed, 1/64 per step |
+| high | 7:2 | RX phase correction, signed, 1/128 rad per step |
+
+**IQ correction word**, FE `0x07c` [static: `rxiq_set_reg`, `txiq_set_reg`,
+`rom_iq_corr_enable`, `set_rx_gain_cal_iq`]:
+
+| Bits | Content |
+| --- | --- |
+| 28 | RX correction comes from the gain memory entry [hypothesis] |
+| 27 | RX correction on |
+| 26:21, 20:16 | RX phase and gain, same steps as in the entry |
+| 12, 11 | the same two bits for TX |
+| 10:5, 4:0 | TX phase and gain |
+
+libphy clears bit 28 while it searches with the fields of the word and sets
+it afterwards. The RX fields then still hold the last search result. So the
+entries most likely carry the correction in use. Zero is neutral: the
+fields are signed, and libphy writes zero in the entries from `0x53` on. On
+this board libphy finds a gain of −0.27 dB and a phase of 0.5 to 1 degree.
+Without correction that leaves an image at about −35 dB.
 
 **pbus** [static: `rom_pbus_force_test`, `rom_pbus_rd_addr`,
 `rom_pbus_rd_shift`]. Command word FE `0x104`: bit 0 manual mode, bit 1
@@ -957,10 +966,23 @@ BSSIDs each:
 - Losses come in groups: they vary 2.9 times more between dwells than
   independent losses would. The dwell is the unit to count. The difference
   is 3.2 standard errors.
-- The cause is open. The DC offset at the highest gain is one candidate and
-  is corrected now, see `rxcal_channel`. But the captured codes should leave
-  an offset of the same size on channel 1. The IQ correction, which we write
-  as zero, is the other candidate.
+
+`20261221-233743-nab-1` compared five states in ten balanced blocks of 3 s
+dwells [measured]. Delivery of network B, near −81 dBm:
+
+| State | Delivery | Loss against the own calibration |
+| --- | --- | --- |
+| own calibration | 0.917 | |
+| own, highest gain nulled on channel 1 | 0.898 | +0.018 ± 0.026 |
+| own, captured DC codes | 0.913 | +0.003 ± 0.024 |
+| own, captured IQ correction | 0.973 | −0.057 ± 0.016 |
+| all captured | 0.968 | −0.052 ± 0.019 |
+
+The DC codes and the filter trims are therefore good enough. The missing IQ
+correction costs the beacons. The state with captured IQ wrote the entries
+and the whole IQ word, so the run does not tell which of them matters. An
+image at −35 dB is far too weak to disturb a 1 Mb/s beacon, so the reason
+is open.
 
 ### Steps still open
 
@@ -970,10 +992,9 @@ BSSIDs each:
 - The gain ladder and the rule from RC code to filter trims are inputs
   of `phy_rx_cal_t`. The repository holds neither. A product build
   passes NULL until that is decided.
-- RX IQ correction: zero for now. Finding it needs a tone and the RF
-  loopback, or an estimate from received frames.
-- Lost beacons near −80 dBm with the own calibration, see above. The DC
-  pass per channel has not run on the chip yet.
+- RX IQ correction: zero for now, which costs beacons near −80 dBm, see
+  above. Open: which part of the correction matters, and an own value from
+  receiver noise, without a tone.
 - Noise floor and CCA loop.
 - Temperature: read once at start. The conversion uses the header
   formula and has not been checked against a thermometer.

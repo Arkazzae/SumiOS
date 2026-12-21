@@ -40,8 +40,6 @@ static struct {
     uint32_t gain[256][2];
     uint32_t tx_line;          /* what block 4 reads back, whatever resets do */
     uint32_t noise;            /* random state; 0 means exact means */
-    int drift;                 /* codes DAC 1 is off per channel number */
-    unsigned agc_triggers;     /* AGC restarts with the pbus in work mode */
 } m;
 
 /* The offsets the model receiver needs: DAC 1 per front-end gain, DAC 2
@@ -94,24 +92,6 @@ static uint8_t analog_get(uint8_t block, uint8_t reg)
     return m.analog[block][reg & 63];
 }
 
-/* Channel the RF PLL is on, from its divider; 14 is 2484 MHz. */
-static unsigned pll_channel(void)
-{
-    uint32_t n = (uint32_t)m.analog[0x63][3] << 16 | (uint32_t)m.analog[0x63][4] << 8 |
-                 m.analog[0x63][5];
-    for (unsigned c = 1; c < 14; c++)
-        if (phy_divider(2407 + 5 * c) == n)
-            return c;
-    return n == phy_divider(2484) ? 14 : 0;
-}
-
-/* What the channel adds to DAC 1's null: nothing on 2484 MHz. */
-static int channel_shift(unsigned channel, unsigned axis)
-{
-    int d = (14 - (int)channel) * m.drift / 6;
-    return axis ? -d : d;
-}
-
 /* One estimator run over 4096 samples: sums with six fraction bits, and
  * the power sum. */
 static void estimator_run(void)
@@ -122,14 +102,11 @@ static void estimator_run(void)
             stages |= 1u << i;
             gain *= 2;
         }
-    unsigned channel = pll_channel();
-    CHECK(channel);
     bool loud = m.estimates >= m.loud_from && m.estimates < m.loud_from + m.loud_count;
     int32_t dc[2];
     int64_t power = loud ? 90000 : 200;
     for (unsigned k = 0; k < 2; k++) {
-        int first = m.line[2 + k][1] - null1(fe, k) - channel_shift(channel, k);
-        int second = m.line[2 + k][2] - null2(stages, k);
+        int first = m.line[2 + k][1] - null1(fe, k), second = m.line[2 + k][2] - null2(stages, k);
         dc[k] = m.est_flat ? 7 : m.polarity * (first * (int)gain + second);
         if (loud)
             dc[k] += 150;
@@ -203,10 +180,6 @@ static void reg_write(void *context, uint32_t a, uint32_t v)
 {
     (void)context;
     uint32_t old = *slot(a);
-    if (a == 0x6001C02Cu && v & 1u << 23 && !(old & 1u << 23) && !m.manual) {
-        CHECK_EQ(v >> 24, 0x32);
-        m.agc_triggers++;
-    }
     if (m.manual && !manual_allowed(a))
         m.forbidden++;
     if (a == 0x6000E0C4u && v & 1u << 8 && !(*slot(a) & 1u << 8)) {
@@ -426,7 +399,7 @@ static const uint16_t LADDER[] = {
     0x0300, 0x0302, 0x0309, 0x1900, 0x190b, 0x191a, 0x3100, 0x313d,
     0x5508, 0x551c, 0x5538, 0x7f08, 0x7f19, 0x7f38, 0x7f3d,
 };
-enum { STEPS = sizeof LADDER / sizeof LADDER[0], TOPS = 4 /* with front end 0x7f */ };
+enum { STEPS = sizeof LADDER / sizeof LADDER[0] };
 /* Made-up trim rule: ratios 1/4, 3/8 and 1/2. */
 static const phy_rx_cal_t CAL = {
     LADDER, STEPS, 24, 4, {1024, 1024, 1536, 1536, 2048, 1024, 1024, 4095},
@@ -455,7 +428,6 @@ static void check_restored(void)
  * read back from the gain memory. */
 static void check_offsets(const phy_t *phy, int slack)
 {
-    unsigned channel = pll_channel();
     CHECK_EQ(phy->fe_count, 5);
     CHECK_EQ(phy->bb_count, 4);
     for (unsigned i = 0; i < STEPS; i++) {
@@ -468,8 +440,7 @@ static void check_offsets(const phy_t *phy, int slack)
         CHECK_EQ(low >> 17, LADDER[i]);
         CHECK_EQ(high & 0x1fff, 0);
         for (unsigned k = 0; k < 2; k++) {
-            int shift = fe == 0x7f ? channel_shift(channel, k) : 0;
-            int left = (one[k] - null1(fe, k) - shift) * (int)gain + two[k] - null2(stages, k);
+            int left = (one[k] - null1(fe, k)) * (int)gain + two[k] - null2(stages, k);
             CHECK(left <= slack && left >= -slack);
         }
     }
@@ -487,10 +458,8 @@ static void test_calibration(void)
         check_offsets(&phy, 0);
         CHECK_EQ(phy.cap[0], 0xce);
         CHECK_EQ(phy.channel, 6);
-        CHECK_EQ(m.gain_writes, STEPS + TOPS);
+        CHECK_EQ(m.gain_writes, STEPS);
         CHECK(m.estimates < 300);
-        CHECK_EQ(phy.top_done, 1u << 6);
-        CHECK_EQ(m.agc_triggers, 0); /* the baseband was still off */
         CHECK_EQ(peek(0x600060C8u) & (1u << 16), 0);
         CHECK_EQ(peek(0x6000607Cu) & 0x3fff1800u, 0x38001800u);
     }
@@ -509,22 +478,12 @@ static void test_calibration(void)
     CHECK_EQ(m.analog[0x67][0x1c], 28);
     CHECK_EQ(m.analog[0x67][0x1f], 59);
 
-    /* The first tune to a channel measures, later ones only write. */
-    unsigned estimates = m.estimates;
+    /* No calibration work on a retune. */
+    unsigned estimates = m.estimates, lines = m.lines_set;
     CHECK_EQ(phy_tune(&phy, 1), PHY_OK);
-    CHECK_EQ(phy.top_done, 1u << 6 | 1u << 1);
-    CHECK_EQ(m.gain_writes, STEPS + 2 * TOPS);
-    CHECK(m.estimates > estimates && m.estimates < estimates + 60);
-    CHECK_EQ(m.agc_triggers, 1);
-    check_restored();
-    estimates = m.estimates;
-    unsigned lines = m.lines_set;
-    CHECK_EQ(phy_tune(&phy, 6), PHY_OK);
-    CHECK_EQ(phy_tune(&phy, 1), PHY_OK);
-    CHECK_EQ(m.gain_writes, STEPS + 4 * TOPS);
+    CHECK_EQ(m.gain_writes, STEPS);
     CHECK_EQ(m.estimates, estimates);
     CHECK_EQ(m.lines_set, lines);
-    CHECK_EQ(m.agc_triggers, 1);
 
     /* Bursts on the air: retried, the result stays exact. */
     reset_model();
@@ -543,77 +502,6 @@ static void test_calibration(void)
         check_offsets(&phy, 2);
         check_restored();
     }
-}
-
-/* The offset moves with the channel: the highest gain is nulled again on
- * each channel, and every channel gets its own entries back. */
-static void test_calibration_per_channel(void)
-{
-    phy_t phy;
-    phy_config_t config = {&IO, NULL, &CAL};
-    for (int drift = -3; drift <= 3; drift++) {
-        reset_model();
-        m.drift = drift;
-        CHECK_EQ(phy_start(&phy, &config, 6), PHY_OK);
-        check_offsets(&phy, 0);
-        for (unsigned pass = 0; pass < 2; pass++)
-            for (unsigned c = 1; c <= PHY_CHANNELS; c++) {
-                CHECK_EQ(phy_tune(&phy, c), PHY_OK);
-                check_offsets(&phy, 0);
-            }
-        CHECK_EQ(phy.top_done, 0x3ffe);
-        check_restored();
-    }
-
-    /* A busy channel: the tune works with the general codes, not with the
-     * ones of the channel before, and the next tune measures. */
-    reset_model();
-    m.drift = 3;
-    CHECK_EQ(phy_start(&phy, &config, 6), PHY_OK);
-    m.loud_from = m.estimates;
-    m.loud_count = 1000;
-    CHECK_EQ(phy_tune(&phy, 1), PHY_OK);
-    CHECK_EQ(m.estimates, m.loud_from + 12);
-    CHECK_EQ(phy.top_done, 1u << 6);
-    check_restored();
-    for (unsigned i = 0; i < STEPS; i++) {
-        uint32_t low, high;
-        rxcal_pack(&phy, 0, LADDER[i], &low, &high);
-        CHECK_EQ(m.gain[i][0], low);
-        CHECK_EQ(m.gain[i][1], high);
-    }
-    m.loud_count = 0;
-    CHECK_EQ(phy_tune(&phy, 1), PHY_OK);
-    CHECK_EQ(phy.top_done, 1u << 6 | 1u << 1);
-    check_offsets(&phy, 0);
-
-    /* Results that are no longer valid are not used, even when the channel
-     * is busy and cannot be measured again. */
-    phy.top_done = 0;
-    m.loud_from = m.estimates;
-    m.loud_count = 1000;
-    CHECK_EQ(phy_tune(&phy, 1), PHY_OK);
-    CHECK_EQ(phy.top_done, 0);
-    for (unsigned i = 0; i < STEPS; i++) {
-        uint32_t low, high;
-        rxcal_pack(&phy, 0, LADDER[i], &low, &high);
-        CHECK_EQ(m.gain[i][0], low);
-        CHECK_EQ(m.gain[i][1], high);
-    }
-    m.loud_count = 0;
-
-    /* A TX line that comes up later stops the tune before any command. */
-    unsigned lines = m.lines_set;
-    m.tx_line = 1;
-    CHECK_EQ(phy_tune(&phy, 11), PHY_TX_NOT_OFF);
-    CHECK_EQ(m.lines_set, lines);
-    check_restored();
-
-    /* A dead estimator at a later tune. */
-    m.tx_line = 0;
-    m.est_never = true;
-    CHECK_EQ(phy_tune(&phy, 11), PHY_TIMEOUT);
-    check_restored();
 }
 
 /* Each failure must end with the pbus back in work mode, no gain entry
@@ -728,7 +616,6 @@ int main(void)
     test_analog_bus();
     test_start();
     test_calibration();
-    test_calibration_per_channel();
     test_calibration_fails();
     test_never_ready();
     CHECK(strcmp(phy_status_name(PHY_NO_LOCK), "no lock") == 0);
