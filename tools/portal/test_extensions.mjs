@@ -200,20 +200,36 @@ describe('extension files in the mock', () => {
       assert.equal((await call('GET', path)).status, 404, path)
   })
 
-  test('a window on the card is served by its id, and a file made for another id is not', async () => {
+  // A card file with the GitHub window's contents, made for another id.
+  const card_file = (data, id) => {
+    const copy = Buffer.from(data)
+    copy.fill(0, 12, 28)
+    copy.write(id, 12, 'latin1')
+    return copy
+  }
+
+  test('a window on the card is served only for an installed app, under an id of its own', async () => {
     const data = execFileSync('python3', ['-B', join(root, 'tools/apps/portal.py'), join(root, 'apps/github'), '-'])
-    const found = parseExtension(data)
-    assert.equal(found.id, 'github')
+    assert.equal(parseExtension(data).id, 'github')
     mkdirSync(join(card, 'apps'), { recursive: true })
     writeFileSync(join(card, 'apps', 'github.portal'), data)
     writeFileSync(join(card, 'apps', 'other.portal'), data)
     writeFileSync(join(card, 'apps', 'broken.portal'), data.subarray(0, 100))
-    const fake = Buffer.from(data)
-    fake.write('demo\0\0', 12, 'latin1')
-    writeFileSync(join(card, 'apps', 'demo.portal'), fake)
-    assert.deepEqual(JSON.parse((await call('GET', '/api/extensions', token)).raw), { extensions: ['github', 'demo'] })
-    assert.equal((await call('GET', '/x/demo/app.js')).status, 200)
-    assert.equal((await call('GET', '/x/other/app.js')).status, 404)
-    assert.equal((await call('GET', '/x/broken/app.js')).status, 404)
+    // The mock has calculator and notes installed. Notes is one of the Portal's own windows.
+    for (const id of ['calculator', 'demo', 'notes', 'mail'])
+      writeFileSync(join(card, 'apps', id + '.portal'), card_file(data, id))
+    assert.deepEqual(JSON.parse((await call('GET', '/api/extensions', token)).raw), { extensions: ['github', 'calculator'] })
+    assert.equal((await call('GET', '/x/calculator/app.js')).status, 200)
+    for (const id of ['demo', 'notes', 'mail', 'other', 'broken'])
+      assert.equal((await call('GET', `/x/${id}/app.js`)).status, 404, id)
+  })
+
+  test('a path outside one file of one window is not found, and reads nothing else', async () => {
+    writeFileSync(join(card, 'secret.js'), 'secret')
+    for (const path of ['/x/../index.html', '/x/../secret.js', '/x/%2e%2e/secret.js', '/x/calculator/%2e%2e%2fsecret.js',
+      '/x/calculator%2Fapp.js', '/x/calculator/..%2F..%2Fsecret.js', '/x/calculator/app.js%00', '/x/calculator/%00',
+      '/x/' + 'a'.repeat(16) + '/app.js', '/x/calculator/' + 'a'.repeat(19) + '.js', '/x/calculator/missing.js',
+      '/x/calculator/portal.json/x', '/x/calculator/', '/x/', '/x/./calculator/app.js'])
+      assert.equal((await call('GET', path)).status, 404, path)
   })
 })

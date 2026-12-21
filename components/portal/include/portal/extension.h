@@ -11,6 +11,9 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "portal/settings.h"
+#include "portal/store.h"
+
 enum {
     PORTAL_EXTENSION_HEAD = 48,
     PORTAL_EXTENSION_ROW = 32,
@@ -20,6 +23,7 @@ enum {
     PORTAL_EXTENSION_TABLE = PORTAL_EXTENSION_HEAD + PORTAL_EXTENSION_ROW * PORTAL_EXTENSION_FILES,
     PORTAL_EXTENSION_ID = 16,   /* An app id and its zero. */
     PORTAL_EXTENSION_NAME = 24, /* A file name and its zero. */
+    PORTAL_EXTENSION_CARD_PATH = 6 + PORTAL_EXTENSION_ID + 7, /* "/apps/<id>.portal" and its zero. */
 };
 
 /* A window the firmware carries, as tools/portal/pack.py writes it into the web table. */
@@ -45,3 +49,18 @@ const char *portal_extension_type(const char *name);
 
 /* Whether a name in /apps on the card is "<id>.portal": true with the id. */
 bool portal_extension_card_name(const char *name, char id[PORTAL_EXTENSION_ID]);
+
+/* "/apps/<id>.portal" for an id the format allows, and false for any other. It is the only card
+ * path the unpaired /x/ ever opens. */
+bool portal_extension_card_path(const char *id, char path[PORTAL_EXTENSION_CARD_PATH]);
+
+/* Whether a window on the card may take `id`: never the id of one of the Portal's own windows or
+ * service clients, of a word its service API takes in the place of an id, or of a window the
+ * firmware carries. So a stray file never reaches a system service's calls under a borrowed id. */
+bool portal_extension_card_id(const char *id, const portal_extension_t *carried, size_t count);
+
+/* Whether an app with `id` is installed, in flash or as a package on the card: it pages through the
+ * ids the system lists, with `shop` as portal_port_t gives it. `r` comes filled in as the caller
+ * sends store requests. PS_OK when it is, PS_CONFLICT when it is not, else what `shop` said. */
+portal_result_t portal_extension_installed(portal_result_t (*shop)(portal_store_request_t *),
+                                           portal_store_request_t *r, const char *id);

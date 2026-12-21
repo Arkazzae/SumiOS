@@ -1,5 +1,6 @@
 #include "portal/extension.h"
 
+#include <stdio.h>
 #include <string.h>
 
 static const struct {
@@ -77,6 +78,58 @@ bool portal_extension_card_name(const char *name, char id[PORTAL_EXTENSION_ID])
     memcpy(id, name, n - 7);
     id[n - 7] = 0;
     return true;
+}
+
+bool portal_extension_card_path(const char *id, char path[PORTAL_EXTENSION_CARD_PATH])
+{
+    size_t n = id ? strnlen(id, PORTAL_EXTENSION_ID) : 0;
+    if (!id_ok(id, n))
+        return false;
+    snprintf(path, PORTAL_EXTENSION_CARD_PATH, "/apps/%s.portal", id);
+    return true;
+}
+
+/* As RESERVED in components/portal/web/ext-bridge.js and tools/apps/portal.py. */
+static const char *const reserved[] = {
+    "screen", "files", "notes", "paint", "store", "settings", "terminal", "launcher",
+    "mail", "nami", "news", "docker", "ftp", "ssh", "poll", "cancel",
+};
+
+bool portal_extension_card_id(const char *id, const portal_extension_t *carried, size_t count)
+{
+    if (!id || !id_ok(id, strnlen(id, PORTAL_EXTENSION_ID)))
+        return false;
+    for (size_t i = 0; i < sizeof reserved / sizeof *reserved; i++)
+        if (!strcmp(id, reserved[i]))
+            return false;
+    for (size_t i = 0; i < count; i++)
+        if (!strcmp(id, carried[i].id))
+            return false;
+    return true;
+}
+
+portal_result_t portal_extension_installed(portal_result_t (*shop)(portal_store_request_t *),
+                                           portal_store_request_t *r, const char *id)
+{
+    uint32_t offset = 0;
+    /* A page has 32 ids, and the shell lists fewer than 32 pages' worth. The bound only stops a
+     * system that keeps answering. */
+    for (int pages = 0; pages < 64; pages++) {
+        if (!portal_store_offset(r, NULL, 0))
+            return PS_INVALID;
+        r->offset = offset;
+        r->count = r->next = 0;
+        portal_result_t got = shop(r);
+        if (got != PS_OK)
+            return got;
+        for (uint32_t i = 0; i < r->count && i < PORTAL_STORE_IDS_PER_PAGE; i++)
+            if (!strncmp(r->ids[i], id, sizeof r->ids[i]))
+                return PS_OK;
+        if (!r->next || r->next <= offset)
+            return PS_CONFLICT;
+        offset = r->next;
+    }
+    return PS_CONFLICT;
 }
 
 static uint32_t word(const uint8_t *p)

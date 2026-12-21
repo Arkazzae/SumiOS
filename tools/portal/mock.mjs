@@ -268,7 +268,11 @@ export function createPortal(options = {}) {
   // --- The windows apps bring ---
 
   // The ones the firmware carries, made from apps/<id>/portal by tools/apps/portal.py each time the
-  // desktop asks for the list, then those in /apps on the card, as the device looks for them.
+  // desktop asks for the list, then those in /apps on the card, as the device looks for them: only
+  // an installed app's, and never under an id of the Portal's own, as portal_extension_card_id.
+  const RESERVED = new Set(['screen', 'files', 'notes', 'paint', 'store', 'settings', 'terminal', 'launcher',
+    'mail', 'nami', 'news', 'docker', 'ftp', 'ssh', 'poll', 'cancel'])
+  const installedIds = () => new Set([...packages.keys(), ...(initialApp ? [initialApp] : [])])
   const builtin = JSON.parse(readFileSync(join(root, 'components/portal/extensions.json'), 'utf8'))
   let carried = new Map()
   function packBuiltin() {
@@ -277,6 +281,7 @@ export function createPortal(options = {}) {
   }
   function extensionOf(id) {
     if (carried.has(id)) return carried.get(id)
+    if (RESERVED.has(id) || !installedIds().has(id)) return null
     try {
       const found = parseExtension(readFileSync(join(o.card, 'apps', id + '.portal')))
       return found?.id === id ? found : null
@@ -296,7 +301,7 @@ export function createPortal(options = {}) {
     return ids
   }
   function serveExtension(req, res, path) {
-    const [, id, name] = /^\/x\/([a-z0-9-]{1,15})\/([^/]{1,23})$/.exec(path) ?? []
+    const [, id, name] = /^\/x\/([a-z0-9-]{1,15})\/([a-z0-9][a-z0-9_-]{0,17}\.(?:html|js|css|svg|json|png))$/.exec(path) ?? []
     if (!carried.size) packBuiltin()
     const file = id && (req.method === 'GET' || req.method === 'HEAD') ? extensionOf(id)?.files.get(name) : null
     if (!file) return send(res, 404, 'Not found.\n', { 'Content-Type': 'text/plain; charset=utf-8' })
@@ -731,8 +736,7 @@ export function createPortal(options = {}) {
   async function apps(req, res, q) {
     advance()
     if (working() || starting) return refuse(req, res, 503, 'busy')
-    const installed = new Set(packages.keys())
-    if (initialApp) installed.add(initialApp)
+    const installed = installedIds()
     if (req.method === 'GET') {
       const offset = q.get('offset') ?? '0'
       if (q.size > +q.has('offset') || !/^(0|[1-9][0-9]{0,9})$/.test(offset) || +offset > installed.size)

@@ -16,6 +16,9 @@
 #include "portal/path.h"
 #include "portal/fat_private.h"
 #include "portal/web.h"
+#ifdef SUMIOS_USB_PORTAL
+#include "portal/transport.h"
+#endif
 
 enum {
     PATH_SIZE = PORTAL_PATH_MAX + 1,
@@ -690,6 +693,16 @@ static esp_err_t send_piece_by_piece(httpd_req_t *req, uint32_t offset, uint32_t
     return sent == ESP_OK ? httpd_resp_send_chunk(req, NULL, 0) : sent;
 }
 
+/* Whether an app with this id is installed, asked of the system with no card lock held. */
+static portal_result_t installed(const char *id)
+{
+    portal_store_request_t r = {.command = WEB_STORE_IDS};
+#ifdef SUMIOS_USB_PORTAL
+    r.usb = portal_over_usb();
+#endif
+    return portal_extension_installed(portal_port.shop, &r, id);
+}
+
 static void extension_headers(httpd_req_t *req, const char *name)
 {
     httpd_resp_set_type(req, portal_extension_type(name));
@@ -715,8 +728,16 @@ esp_err_t web_extension(httpd_req_t *req, const char *path, size_t size)
         return httpd_resp_send(req, req->method == HTTP_HEAD ? NULL : (const char *)e->data + offset,
                                req->method == HTTP_HEAD ? 0 : (ssize_t)length);
     }
-    char file[8 + PORTAL_EXTENSION_ID + 7];
-    snprintf(file, sizeof file, "/apps/%s.portal", id);
+    /* A window on the card only for an installed app, and never under an id of the Portal's own. */
+    char file[PORTAL_EXTENSION_CARD_PATH];
+    if (!portal_extension_card_id(id, portal_extensions, portal_extension_count) ||
+        !portal_extension_card_path(id, file))
+        return http_error(req, "404 Not Found", "missing");
+    portal_result_t known = installed(id);
+    if (known == PS_CONFLICT)
+        return http_error(req, "404 Not Found", "missing");
+    if (known != PS_OK)
+        return http_error(req, "503 Service Unavailable", "busy");
     block_t *b = portal_block;
     if (!portal_port.card_enter())
         return http_error(req, "503 Service Unavailable", "card");
@@ -754,9 +775,10 @@ esp_err_t web_extensions(httpd_req_t *req)
 {
     block_t *b = portal_block;
     char ids[PORTAL_EXTENSION_FILES][PORTAL_EXTENSION_ID];
-    size_t count = 0;
+    size_t count = 0, carried = 0;
     for (size_t i = 0; i < portal_extension_count && count < PORTAL_EXTENSION_FILES; i++)
         snprintf(ids[count++], PORTAL_EXTENSION_ID, "%s", portal_extensions[i].id);
+    carried = count;
     /* Then those on the card by their names alone. The browser reads each one's portal.json, and
      * a file that is not an extension for its id answers nothing. No card, no more. */
     if (portal_port.card_enter()) {
@@ -766,7 +788,8 @@ esp_err_t web_extensions(httpd_req_t *req)
                    info.fname[0]) {
                 char id[PORTAL_EXTENSION_ID];
                 bool known = false;
-                if ((info.fattrib & AM_DIR) || !portal_extension_card_name(info.fname, id))
+                if ((info.fattrib & AM_DIR) || !portal_extension_card_name(info.fname, id) ||
+                    !portal_extension_card_id(id, portal_extensions, portal_extension_count))
                     continue;
                 for (size_t i = 0; i < count; i++)
                     known |= !strcmp(ids[i], id);
@@ -777,6 +800,12 @@ esp_err_t web_extensions(httpd_req_t *req)
         }
         leave();
     }
+    /* Only those of installed apps, asked once the card is let go. */
+    size_t kept = carried;
+    for (size_t i = carried; i < count; i++)
+        if (installed(ids[i]) == PS_OK)
+            memmove(ids[kept++], ids[i], PORTAL_EXTENSION_ID);
+    count = kept;
     portal_json_t w;
     portal_json_start(&w, b->work, WORK_SIZE);
     portal_json_object(&w);
