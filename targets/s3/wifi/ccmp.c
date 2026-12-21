@@ -6,7 +6,6 @@ void wifi_key_set(wifi_key_t *k, const uint8_t tk[16], unsigned id, const uint8_
 {
     memset(k, 0, sizeof *k);
     wifi_aes_key(&k->aes, tk);
-    memcpy(k->tk, tk, 16);
     uint64_t start = 0;
     for (unsigned i = 0; rsc && i < 6; ++i)
         start |= (uint64_t)rsc[i] << 8 * i;
@@ -22,11 +21,22 @@ void wifi_key_clear(wifi_key_t *k)
     wifi_wipe(k, sizeof *k);
 }
 
+static bool data(const wifi_header_t *h)
+{
+    return h->kind == WIFI_DATA || h->kind == WIFI_QOS_DATA;
+}
+
+/* Data, or a management frame that protection covers. */
+static bool covered(const wifi_header_t *h)
+{
+    return data(h) || h->kind == WIFI_DEAUTH || h->kind == WIFI_DISASSOC || h->kind == WIFI_ACTION;
+}
+
 /* AAD: masked frame control, A1 to A3, masked sequence control and,
  * for QoS data, the TID alone. No A4: four-address frames are refused. */
 static unsigned aad(const wifi_header_t *h, const uint8_t *frame, uint8_t out[24])
 {
-    out[0] = frame[0] & (h->kind == WIFI_QOS_DATA || h->kind == WIFI_DATA ? 0x8f : 0xff);
+    out[0] = frame[0] & (data(h) ? 0x8f : 0xff);
     out[1] = (frame[1] & ~(WIFI_RETRY | WIFI_POWER | WIFI_MORE_DATA)) | WIFI_PROTECTED;
     if (h->kind == WIFI_QOS_DATA)
         out[1] &= ~WIFI_ORDER;
@@ -42,7 +52,7 @@ static unsigned aad(const wifi_header_t *h, const uint8_t *frame, uint8_t out[24
 
 static void nonce(const wifi_header_t *h, uint64_t pn, uint8_t out[13])
 {
-    out[0] = h->kind == WIFI_QOS_DATA ? h->tid : 0;
+    out[0] = h->kind == WIFI_QOS_DATA ? h->tid : data(h) ? 0 : 0x10;
     memcpy(out + 1, h->a2, 6);
     for (unsigned i = 0; i < 6; ++i)
         out[7 + i] = (uint8_t)(pn >> 8 * (5 - i));
@@ -61,7 +71,7 @@ unsigned wifi_ccmp_seal(wifi_key_t *k, uint8_t *frame, unsigned size, unsigned r
 {
     wifi_header_t h;
     if (!k->valid || k->next >> 48 || !wifi_parse_header(frame, size, &h) ||
-        (h.kind != WIFI_DATA && h.kind != WIFI_QOS_DATA) || (h.flags & WIFI_PROTECTED) ||
+        !covered(&h) || (h.flags & WIFI_PROTECTED) ||
         room < size + WIFI_CCMP_OVERHEAD)
         return 0;
     uint64_t pn = k->next++;
@@ -85,7 +95,7 @@ unsigned wifi_ccmp_open(wifi_key_t *k, uint8_t *frame, unsigned size)
 {
     wifi_header_t h;
     if (!k->valid || !wifi_parse_header(frame, size, &h) ||
-        (h.kind != WIFI_DATA && h.kind != WIFI_QOS_DATA) || !(h.flags & WIFI_PROTECTED) ||
+        !covered(&h) || !(h.flags & WIFI_PROTECTED) ||
         h.size < WIFI_CCMP_OVERHEAD)
         return 0;
     uint8_t *body = frame + h.header, a[24], n[13];
@@ -94,7 +104,7 @@ unsigned wifi_ccmp_open(wifi_key_t *k, uint8_t *frame, unsigned size)
     uint64_t pn = body[0] | (uint64_t)body[1] << 8;
     for (unsigned i = 2; i < 6; ++i)
         pn |= (uint64_t)body[2 + i] << 8 * i;
-    unsigned slot = h.kind == WIFI_QOS_DATA ? h.tid : 16;
+    unsigned slot = h.kind == WIFI_QOS_DATA ? h.tid : data(&h) ? 16 : 17;
     if (pn <= k->seen[slot])
         return 0;
     unsigned length = h.size - WIFI_CCMP_OVERHEAD;

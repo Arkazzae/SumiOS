@@ -207,17 +207,17 @@ static void management(void)
     uint8_t bf[256];
     wifi_bss_t bss;
     CHECK(wifi_parse_bss(bf, beacon(bf, 0x0011, wpa2, sizeof wpa2), &bss));
-    n = wifi_build_assoc(f, sizeof f, me, &bss, 9);
+    n = wifi_build_assoc(f, sizeof f, me, &bss, NULL, 9);
     CHECK(n > 0 && wifi_parse_header(f, n, &h) && h.kind == WIFI_ASSOC_REQUEST);
     CHECK(!memcmp(h.body, "\x11\x00\x0a\x00\x00\x04Sumi\x01\x08", 12));
     CHECK(!memcmp(f + n - 22, wifi_rsn_element, 22));
     CHECK(!memcmp(f + n - 22 - 6, "\x32\x04\x30\x48\x60\x6c", 6));
-    CHECK(!wifi_build_assoc(f, 40, me, &bss, 9));
+    CHECK(!wifi_build_assoc(f, 40, me, &bss, NULL, 9));
     bss.security = WIFI_UNSUPPORTED;
-    CHECK(!wifi_build_assoc(f, sizeof f, me, &bss, 9));
+    CHECK(!wifi_build_assoc(f, sizeof f, me, &bss, NULL, 9));
     bss.security = WIFI_OPEN;
     bss.capability = 1;
-    n = wifi_build_assoc(f, sizeof f, me, &bss, 9);
+    n = wifi_build_assoc(f, sizeof f, me, &bss, NULL, 9);
     CHECK(n > 0 && f[n - 1] == 0x6c);
 
     static const uint8_t response[] = {0x10, 0, 0, 0, 2, 0xaa, 0xbb, 0xcc, 0xdd, 0xee,

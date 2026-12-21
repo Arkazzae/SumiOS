@@ -212,7 +212,7 @@ static void send_assoc(wifi_station_t *s)
 {
     ++s->tries;
     transmit(s, wifi_build_assoc(s->frame, sizeof s->frame, s->mac, &s->target.bss,
-                                 next_sequence(s)));
+                                 NULL, next_sequence(s)));
     arm(s, s->config.reply);
 }
 

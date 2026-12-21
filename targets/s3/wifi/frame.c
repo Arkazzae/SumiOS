@@ -122,6 +122,8 @@ bool wifi_parse_rsn(const uint8_t *e, unsigned size, wifi_rsn_t *rsn)
     }
     if (p != end && end - p != 4)
         return false;
+    /* BIP-CMAC-128 is the default when management frames are protected. */
+    rsn->bip = p == end || suite(p) == WIFI_SUITE_BIP;
     rsn->group_ccmp = rsn->group == WIFI_SUITE_CCMP;
     return rsn->version == 1;
 }
@@ -171,14 +173,21 @@ bool wifi_parse_bss(const uint8_t *frame, unsigned size, wifi_bss_t *bss)
             bss->ssid_size = len;
             ssid = true;
         } else if (id == 1 || id == 50) {
-            for (unsigned i = 0; i < len && bss->rate_count < WIFI_RATES_MAX; ++i)
-                bss->rates[bss->rate_count++] = v[i];
+            for (unsigned i = 0; i < len; ++i) {
+                /* Not a rate but a demand: SAE with hash-to-element only. */
+                if (v[i] == 0xfb)
+                    bss->h2e_only = true;
+                else if (bss->rate_count < WIFI_RATES_MAX)
+                    bss->rates[bss->rate_count++] = v[i];
+            }
         } else if (id == 3 && len >= 1) {
             bss->channel = v[0];
         } else if (id == 48 && !rsn) {
             rsn = true;
             bss->has_rsn = true;
             bad = !wifi_parse_rsn(v, len, &bss->rsn);
+        } else if (id == 244 && len >= 1) {
+            bss->h2e = v[0] & 0x20;
         } else if (id == 221 && len >= 4 && !memcmp(v, "\x00\x50\xf2\x01", 4)) {
             bss->wpa1 = true;
         }
@@ -289,14 +298,50 @@ unsigned wifi_build_auth(uint8_t *out, unsigned room, const uint8_t mac[6], cons
     return at + 6;
 }
 
+unsigned wifi_build_sae(uint8_t *out, unsigned room, const uint8_t mac[6], const uint8_t bssid[6],
+                        unsigned transaction, unsigned status, const uint8_t *body, unsigned size,
+                        uint16_t sequence)
+{
+    if (room < WIFI_HEADER + 6 + size)
+        return 0;
+    memmove(out + WIFI_HEADER + 6, body, size);
+    unsigned at = header(out, WIFI_AUTH, bssid, mac, bssid, sequence);
+    put_le16(out + at, 3);
+    put_le16(out + at + 2, transaction);
+    put_le16(out + at + 4, status);
+    return at + 6 + size;
+}
+
+unsigned wifi_sae_elements(uint8_t out[WIFI_SAE_ELEMENTS], const uint8_t pmkid[16], bool h2e)
+{
+    memcpy(out, wifi_rsn_element, sizeof wifi_rsn_element);
+    out[1] = 42;
+    out[19] = WIFI_SUITE_SAE & 255;
+    put_le16(out + 20, WIFI_RSN_MFPC | WIFI_RSN_MFPR);
+    put_le16(out + 22, 1);
+    memcpy(out + 24, pmkid, 16);
+    out[40] = 0x00;
+    out[41] = 0x0f;
+    out[42] = 0xac;
+    out[43] = WIFI_SUITE_BIP & 255;
+    if (!h2e)
+        return 44;
+    out[44] = 244;
+    out[45] = 1;
+    out[46] = 0x20;
+    return 47;
+}
+
 unsigned wifi_build_assoc(uint8_t *out, unsigned room, const uint8_t mac[6], const wifi_bss_t *bss,
-                          uint16_t sequence)
+                          const uint8_t *pmkid, uint16_t sequence)
 {
     const uint8_t *list = bss->rate_count ? bss->rates : rates;
     unsigned count = bss->rate_count ? bss->rate_count : sizeof rates;
     bool secure = bss->security == WIFI_WPA2_PSK;
-    if (bss->ssid_size > WIFI_SSID_MAX || bss->security == WIFI_UNSUPPORTED ||
-        room < WIFI_HEADER + 4 + 2 + bss->ssid_size + 4 + count + sizeof wifi_rsn_element)
+    bool sae = bss->security == WIFI_WPA3_SAE;
+    if (bss->ssid_size > WIFI_SSID_MAX || bss->security == WIFI_UNSUPPORTED || (sae && !pmkid) ||
+        room < WIFI_HEADER + 4 + 2 + bss->ssid_size + 4 + count +
+                   (sae ? WIFI_SAE_ELEMENTS : sizeof wifi_rsn_element))
         return 0;
     unsigned at = header(out, WIFI_ASSOC_REQUEST, bss->bssid, mac, bss->bssid, sequence);
     put_le16(out + at, WIFI_CAP_ESS | (bss->capability & WIFI_CAP_PRIVACY));
@@ -311,6 +356,8 @@ unsigned wifi_build_assoc(uint8_t *out, unsigned room, const uint8_t mac[6], con
         memcpy(out + at, wifi_rsn_element, sizeof wifi_rsn_element);
         at += sizeof wifi_rsn_element;
     }
+    if (sae)
+        at += wifi_sae_elements(out + at, pmkid, bss->h2e || bss->h2e_only);
     return at;
 }
 
@@ -322,6 +369,19 @@ unsigned wifi_build_deauth(uint8_t *out, unsigned room, const uint8_t mac[6], co
     unsigned at = header(out, WIFI_DEAUTH, bssid, mac, bssid, sequence);
     put_le16(out + at, reason);
     return at + 2;
+}
+
+unsigned wifi_build_sa_query(uint8_t *out, unsigned room, const uint8_t mac[6],
+                             const uint8_t bssid[6], unsigned action, unsigned id,
+                             uint16_t sequence)
+{
+    if (room < WIFI_HEADER + 4)
+        return 0;
+    unsigned at = header(out, WIFI_ACTION, bssid, mac, bssid, sequence);
+    out[at] = WIFI_CATEGORY_SA_QUERY;
+    out[at + 1] = action;
+    put_le16(out + at + 2, id);
+    return at + 4;
 }
 
 static const uint8_t rfc1042[6] = {0xaa, 0xaa, 0x03, 0x00, 0x00, 0x00};
