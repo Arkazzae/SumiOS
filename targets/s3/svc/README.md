@@ -192,6 +192,8 @@ Built with the native flags (`-Os`, Xtensa GCC 15.2). Sizes are from
 | `svc/net.c` | 977 | 2,344 |
 | `svc/system.c` | 774 | 2,352 |
 | `svc/board.c` | 180 | 0 |
+| `svc/app_store.c` | 4,233 | 768 |
+| `svc/system_update.c` | 3,396 | 718 |
 
 Each connection takes 24,272 bytes, mostly the TLS record buffer.
 `stack.c` holds three TCP handles with their 3,944 bytes of buffers and
@@ -220,6 +222,23 @@ took 2,848. The current client peaks lower, at 2,544 in `tls_poll` and
 
 Measured with `s3_fiber_peak` in the QEMU service test, the whole
 Weather fiber peaks at 3,808 bytes, below its static 4,416.
+
+The Store and the system update run on the same 10,240-byte task slots.
+Their peaks in the [QEMU store test](../../../tests/device/store_qemu/run.py):
+
+| Job | Deepest part | Peak |
+|---|---|---:|
+| Store look | `download` of the index into the JSON reader (`look` 1,136) | 4,880 |
+| Store install | the index again, then the package (`fetch` 1,936) | 5,680 |
+| Update look | description and signature on the stack (`look` 3,168), then `update_trust` | 6,672 |
+| Update install | the slot writer on the stack (`install` 1,216), `download` and `ota_feed` | 4,720 |
+
+`app_store.c` keeps one offer of 17 bytes for each of up to 32 pinned
+packages (544), the source address (161) and the facts. `system_update.c`
+keeps what was found (324: version, size, SHA-256, address) and the
+`link_update_t` facts (359). Everything else lives on the task's stack
+while a job runs. The package itself goes into the page the board lends
+(`s3_app_buffer`), never into a buffer of its own.
 
 ## Weather
 
@@ -318,6 +337,105 @@ connections and task stacks. Linking Weather in as well
 desktop. The TLS record buffers need another home, such as the 64 KiB
 page the Portal borrows, before a service can ship in the firmware.
 
+## Store and system updates
+
+[`app_store.c`](app_store.c) and [`system_update.c`](system_update.c) are
+the network parts of the release's `store.c` and `update.c`, each with one
+job at a time on a task from [`tasks.c`](tasks.c). A stop cancels the task,
+so a stalled download ends at its next wait. The store waits while an
+update job runs, and the daily update look skips a turn while the store is
+busy, as in the release.
+
+### Store
+
+* A look downloads the source's `sumios.json` (the official one by
+  default, any `https://` folder otherwise) through components/update's
+  JSON reader with `listing.c`'s rules. Each of the board's pinned
+  packages gets an offer: the version this system runs, and `NEW`,
+  `INSTALLED` or `TOO_NEW`.
+* A native image can map only the packages it pins by size and SHA-256
+  (`boot/catalog/bind.py`). An offer whose kept version is not exactly the
+  pinned package is `TOO_NEW` and is never installed. An id offered twice
+  is never installed.
+* An install reads the index again for that one id, as `store.c` does for
+  the Portal, borrows the board's app page and downloads the package from
+  the relative or https address. Then the same checks as the release: the
+  length, the SHA-256 against the offer and the pin, and the header's
+  magic, size, id and version against the offer. Only then the board
+  stages it into its provisioned cache page (`card/cache.c`).
+* The index has no signature in the release either. TLS to the source,
+  the offer's hash and the firmware's pin are what make a package
+  trusted.
+
+### System updates
+
+* The native channel is `updates/s3-stable.json` or `s3-test.json` with a
+  `.sig` next to it, the release's signed description format for the board
+  `cardputer-adv-s3`. `update_trust` checks the signature with the
+  [native P-256](../update/p256.c) and the release keys, then the board,
+  the size against a slot and the address, and `update_fresh` the expiry
+  against the clock SNTP set. `update_offer` decides what to offer, with a
+  version whose trial was never confirmed marked as failed.
+* The image is a [native A/B update](../update/README.md): a 256-byte
+  signed header, then the primary. The first 256 bytes must pass
+  `ota_authorize` (signature, board, catalog, newer version) and name the
+  offered version and size before the inactive slot's metadata is erased.
+  The rest goes into the slot as it arrives. `ota.c` reads every page
+  back and hashes it. Each 512-byte piece comes after a park, so hashing
+  never holds the scheduler for longer than a piece.
+* The whole file must match the description's SHA-256. Only then
+  `ota_finish` checks the resident and image digests and writes the
+  header into the slot's metadata. That write is the switch. Any earlier
+  failure leaves the metadata erased, and the loader keeps the running
+  slot.
+* An install is refused while the system runs on trial or a written slot
+  waits for its first start, below 20% battery and for a version that is
+  not newer. `LINK_UPDATE_RESTARTING` asks the runtime to reset.
+* `svc_update_daily` looks once a day and only offers. Nothing installs
+  by itself, and nothing here updates apps.
+
+The two P-256 checks (description and header) do not park. In QEMU each
+takes about 6 ms of guest time. These are not chip timings.
+
+[`test_svc_store.c`](../tests/test_svc_store.c) runs both under
+AddressSanitizer and UBSan against a local OpenSSL server: the good paths,
+a bad signature on the description and on the header, truncated and
+altered downloads, an image that matches its description but not its
+signed header, 404, 500 and 503, cancellation while bytes arrive and
+during a stall, no room (an image larger than a slot, no app page, a slot
+that refuses), another board, an expired list, low battery, offline, a
+pending and a failed trial, flash that cannot be written, a changed index
+between look and install, an id offered twice and the daily look. The
+update key is made for each build into `build/*/svc_store` by
+[`keys.py`](../../../tests/device/svc_store/keys.py) and trusted only by
+this test as `SUMIOS_TEST_KEY`.
+
+### In QEMU
+
+The [store test](../../../tests/device/store_qemu/run.py) builds a native
+image with both services, the network of the Weather test and an A/B
+loader. `make test-s3` and `make test-s3-apps` run it after the Weather
+test. It takes about 7 s. guestfwd starts a [relay](../../../tests/device/store_qemu/relay.py)
+for each connection, so one forward address serves all six requests. The
+CA, the update key, the test package and the signed files are made for
+each build, and only this image and its loader trust the key. Disks
+persist between boots:
+
+1. Level installs into its provisioned page and the runner compares the
+   flash bytes. The update is found, written into B and checked: B's
+   metadata holds the header, B the image, and nothing is marked tried.
+   The next boot starts B on trial (`S3:slot-b`), the image reports the new
+   version from its signed header and confirms it. The boot after that
+   finds B stable.
+2. A copy of the written disk is stopped on trial before it confirms. The
+   loader has marked it tried, and the next boot starts A.
+3. An image with one changed byte under a valid header and a description
+   that matches it is refused by the native verifier. B's metadata stays
+   erased and A keeps booting.
+
+The runner also checks every request's Host field, close_notify and that
+the guest addressed nothing but the test addresses.
+
 ## Porting the other services
 
 Stack is the service's own deepest path from `-fstack-usage` of the
@@ -337,8 +455,8 @@ chip before fixing a size.
 | `chat.c` | chat, 9,216 | `esp_http_client` POST with a body, Content-Type and Authorization, plain `http://` for local servers, short read timeouts, `esp_timer`, atomics, calloc 5,608 | 784 + 3,400 = 4,200 | Call `svc_http_open` directly: it takes a body, fields and `http://`. Short waits become the request timeout. |
 | `play.c` | stream, 7,168 | non-blocking lwIP sockets, `select`, async DNS through `tcpip_api_call`, `esp_tls` on an fd, static queues, `heap_caps` for 22,448 plus a 16 or 32 KiB ring | 1,776 own, about 4,700 with a stream | Keep the state machine. Use `stream_*` with a readiness check (`svc_tcp_status` and buffered plaintext). The queue becomes a fiber mailbox. |
 | `album_fetch.c` | album, 9,216 | `esp_http_client` with a header callback for Location, manual redirects, `radio_room`, image buffer of 32 KiB | 976 + 4,080 = 5,060 | Use `svc_http_open` and `svc_http_redirect`, which expose the status and Location. |
-| `web_store.c` and `store.c` | portal 3,072, store 8,192 | `download`, FatFs in `store.c` | 2,144 own, 224 + 4,080 at `download` | `store.c`'s worker becomes a fiber. `web_store.c` has no network. |
-| `update.c` | update, 8,192 | `download` three times, NVS, `esp_ota_*`, `esp_partition_*`, `esp_app_get_description`, PSA SHA-256 and P-256, `heap_caps` 9,504, `vTaskDelay`, battery, `play_stop` | 944 + 4,080 + 160, about 5,200; verification about 3,600 | Native A/B slots and the [native update](../update/README.md) verifier. Yield during hashing. |
+| `web_store.c` and `store.c` | portal 3,072, store 8,192 | `download`, FatFs in `store.c` | 2,144 own, 224 + 4,080 at `download` | Done: [`app_store.c`](#store-and-system-updates), 5,680 measured. `web_store.c` has no network. Card installs and removal are not ported. |
+| `update.c` | update, 8,192 | `download` three times, NVS, `esp_ota_*`, `esp_partition_*`, `esp_app_get_description`, PSA SHA-256 and P-256, `heap_caps` 9,504, `vTaskDelay`, battery, `play_stop` | 944 + 4,080 + 160, about 5,200; verification about 3,600 | Done online: [`system_update.c`](#store-and-system-updates), 6,672 measured. Card updates stay in the [native update](../update/README.md) reader. |
 | `download.c` (radio) | caller's task | `esp_http_client`, certificate bundle, `radio_room` | 4,080 | Replaced by [`download.c`](download.c). |
 
 Long computations that never park starve the other tasks: SSH key

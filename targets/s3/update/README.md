@@ -43,6 +43,16 @@ Physical flash recovery and watchdog reset still need testing. Version
 ordering relies on the loader and flash contents. There is no hardware
 anti-rollback counter or verified root of trust.
 
+### Over the network
+
+[`svc/system_update.c`](../svc/system_update.c) writes the same file into
+the inactive slot as it downloads, after a signed description in the
+release format names its size and SHA-256 and has not expired. The header
+is checked before the slot is erased, and the slot is chosen only after the
+whole file matched the description and `ota_finish` accepted it. See
+[Store and system updates](../svc/README.md#store-and-system-updates). The
+QEMU test signs with a key made for each build.
+
 ## Checking existing release files
 
 In the package desktop, open System, press C and select `SUMIOS.UPD`.
