@@ -1,8 +1,8 @@
 /* The BLE P-256 adapter on the emulated ESP32-S3: the debug key pair of
  * Core Vol 3 Part H 2.3.5.6.1, then the cost of each operation and of
  * the steps the Security Manager takes from ble_poll. Emulator only.
- * QEMU's CCOUNT counts instructions, not chip cycles: the numbers
- * compare code paths, they are not timings for the Cardputer. */
+ * QEMU's CCOUNT follows host time, not the chip's clock: the numbers
+ * vary between runs and are not timings for the Cardputer. */
 #include "boot/uart.h"
 #include "boot/loader/trial.h"
 #include "ble/p256.h"

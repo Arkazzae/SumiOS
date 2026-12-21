@@ -7,7 +7,8 @@ cd "$(dirname "$0")/.."
 dir="$out/ble"
 mkdir -p "$dir"
 objects=
-for src in ble/*.c wifi/crypto.c; do
+# The adapter in ble/p256.c needs the shared curve code.
+for src in ble/*.c wifi/crypto.c crypto/ec.c crypto/bn.c crypto/bn_soft.c; do
     obj="$dir/$(basename "$src" .c).o"
     case "$src" in wifi/*) obj="$dir/wifi-crypto.o" ;; esac
     $cc $freestanding $common -fstack-usage -c "$src" -o "$obj"

@@ -325,7 +325,7 @@ def main():
     names = (b"public", b"valid", b"shared", b"budget", b"key work", b"polls", b"longest poll")
     if sorted(costs) != sorted(names):
         raise RuntimeError("Missing BLE P-256 costs")
-    # CCOUNT in QEMU counts instructions: these compare code, not chip time.
+    # QEMU's CCOUNT follows host time: these vary and are not chip time.
     print("BLE P-256 in emulator, cycles: public", int(costs[b"public"]), "valid",
           int(costs[b"valid"]), "shared", int(costs[b"shared"]), "key work",
           int(costs[b"key work"]), "in", int(costs[b"polls"]), "polls, longest",

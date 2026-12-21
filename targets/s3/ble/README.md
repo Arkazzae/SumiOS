@@ -24,10 +24,12 @@ Bluetooth stack.
 | [smp.c](smp.c) | The Security Manager as responder |
 | [host.c](host.c) | GAP, bonds, the stored record and the API |
 | [crypto.c](crypto.c) | AES-CMAC and the functions e, ah, c1, s1, f4, f5, f6 and g2 |
-| [p256.h](p256.h) | The P-256 interface, implemented elsewhere |
+| [p256.h](p256.h), [p256.c](p256.c) | P-256 for Secure Connections on the shared curve code |
 | [native.c](native.c) | The bond record in the native store and the board's random source |
 
 AES-128 is the software cipher in [../wifi/crypto.c](../wifi/crypto.c).
+P-256 is the constant-time curve code in [../crypto/ec.c](../crypto/ec.c)
+that the TLS client also uses.
 
 ## Behaviour
 
@@ -139,6 +141,47 @@ different hash. The hash in the bond is updated when the host confirms.
 The ATT MTU goes up to 247, so a 251-octet LL payload carries any reply.
 Prepared writes, Read Multiple and signed writes are not supported.
 
+### P-256
+
+[p256.c](p256.c) puts the three operations of [p256.h](p256.h) on
+[../crypto/ec.c](../crypto/ec.c). Secret scalars go through its
+constant-time ladder. A peer key must have both coordinates below p and
+lie on the curve; the 64-octet form cannot encode the point at
+infinity. A scalar must satisfy 1 ≤ k < n.
+
+A scalar multiplication is about 918,000 32-bit multiply-adds: 256
+ladder bits of 3,328 and an inversion of 65,536. One pairing needs two,
+our key pair and the DHKey. The host runs on one cooperative task with
+everything else, and it asks hosts for connection intervals of 11.25
+to 30 ms, so the work cannot run in one call. The Security Manager
+drives it as a job instead: after the peer's Public Key, each
+`ble_poll` spends `BLE_P256_BUDGET` (40,000 multiply-adds, the TLS
+client's `TLS_BUDGET`) and returns 0 until the job is done. Both
+multiplications take 44 polls. Then the host sends its Public Key. The
+peer waits for that reply under the 30 s SMP timeout, so 44 polls do not
+matter to it.
+
+The steps are:
+
+1. Check the peer's key. An invalid key fails with DHKey Check Failed
+   before any long work.
+2. Draw a scalar and compute our public key.
+3. Refuse a peer key equal to ours, then compute the DHKey.
+4. Send our Public Key.
+
+Any SMP command during the work fails the pairing. Other traffic goes
+on. A disconnection, `ble_off`, a failure and the SMP timeout all wipe
+the job and its scalar. While the link is closing the work waits.
+
+The emulator test in [tests/device/ble_p256](../../../tests/device/ble_p256/native.c)
+runs the debug key pair through the Xtensa build and reports CCOUNT.
+QEMU's CCOUNT follows host time, not the chip's clock: five runs gave
+600,000 to 1,130,000 cycles for our public key, 560,000 to 1,020,000
+for the DHKey, 9,000 to 16,000 to check a key, 1.1 to 2.4 million for
+the whole job and 27,000 to 94,000 for the longest poll. These numbers
+compare code paths. They are not timings for the Cardputer, where the
+code has not run yet.
+
 ## Controller interface
 
 [controller.h](controller.h) defines `ble_controller_t`. Commands are
@@ -196,7 +239,8 @@ room kept back in the queue, so a full queue never swallows it.
 `ble_facts` gives the state, the window, the code, the bonds, the LEDs
 and the last failure, in the shape of the release's `bt_facts`.
 `ble_poll` runs the timers and the P-256 work and returns how long it
-may sleep.
+may sleep: 0 while P-256 work is left, so the run loop calls it again
+at once.
 
 ## Memory
 
@@ -205,16 +249,17 @@ Sizes come from `xtensa-esp32s3-elf-gcc` 15.2 with `-Os`
 
 | Item | Bytes |
 | --- | --- |
-| `ble_host_t`, all state | 2,196 |
+| `ble_host_t`, all state | 2,880 |
 | of which the outgoing queue | 1,024 |
 | of which the link, with a 251-octet reassembly buffer | 312 |
-| of which the pairing in progress | 404 |
+| of which the pairing in progress, with the P-256 job | 1,088 |
 | of which four bonds, 4 × 86 | 344 |
 | Stored record, four bonds | 374 |
 | AES S-box, shared with Wi-Fi | 512 |
-| Code and constants, six files | 14,339 |
+| Code and constants, seven files | 15,016 |
+| Curve code shared with TLS: ec.c, bn.c, bn_soft.c | 6,760 |
 | Native store glue | 111 |
-| Deepest stack: a read by type, or a bond being saved | about 1,100 |
+| Deepest stack: a P-256 step from `ble_poll` | about 1,450 |
 
 The AES key schedule and encryption it shares with Wi-Fi in
 [../wifi/crypto.c](../wifi/crypto.c) are about 0.7 KB of code.
@@ -222,14 +267,8 @@ The AES key schedule and encryption it shares with Wi-Fi in
 ## Not done yet
 
 * The link layer. The host only runs in tests.
-* **P-256.** TODO: the constant-time native P-256 module provides
-  `ble_p256_public`, `ble_p256_valid` and `ble_p256_shared` from
-  [p256.h](p256.h), with big-endian scalars and coordinates. Add its
-  source next to these files in the firmware build. The host calls it
-  only from `ble_poll`, never while receiving, so a module that works in
-  steps can be driven from there. Host tests use
-  [ble_p256_openssl.c](../tests/ble_p256_openssl.c), which firmware
-  never links.
+* P-256 on the chip. The emulator runs it, but its time on the S3 is
+  not measured yet. The RSA accelerator could take over `bn_mont`.
 * Wiring into the shell's `bt_*` calls and the app's `os_hid` and
   `os_hid_send`, and the LED bits in the report map.
 * Numeric Comparison, OOB, signed writes, prepared writes, the central
@@ -237,20 +276,32 @@ The AES key schedule and encryption it shares with Wi-Fi in
 
 ## Tests
 
-`make test` runs three suites under ASan and UBSan:
+`make test` runs four suites under ASan and UBSan:
 
 * [test_ble_crypto.c](../tests/test_ble_crypto.c): RFC 4493 for AES-CMAC,
   the c1 and s1 examples of Core Vol 3 Part H 2.2.3 and 2.2.4, Appendix
   D for f4, f5, f6, g2 and ah, and the debug key pair of 2.3.5.6.1
   through the P-256 adapter.
+* [test_ble_p256.c](../tests/test_ble_p256.c): the adapter against
+  OpenSSL. It covers 500 random scalars for public keys and shared X,
+  scalars 0 to 3, n − 1, n, n + 1 and all ones, short scalars, and
+  coordinates equal to p. It tries valid points with p added to X or
+  Y, the negated points, 600 random or damaged keys for validity, and
+  the job form at budgets from 0 to 2^30. OpenSSL is only the oracle
+  here: [ble_p256_openssl.c](../tests/ble_p256_openssl.c) is included
+  under other names, and no other test or firmware links it.
 * [test_ble_host.c](../tests/test_ble_host.c): snapshots of the host in
-  ten states of Secure Connections and legacy pairing. Each state gets
+  twelve states of Secure Connections and legacy pairing, two of them
+  inside the P-256 work. Each state gets
   6,000 random or exact-size PDUs on every channel, cut into random
   fragments, and every prefix of the commands it expects. Then 60,000
   events, API calls, clock jumps and failing random and store calls in
-  random order, 20,000 damaged stored records, and 30,000 runs of raw ACL
+  random order, 20,000 damaged stored records, and 36,000 runs of raw ACL
   fragments with any header, any boundary flags, oversized fragments
-  and lengths near 0xFFFF.
+  and lengths near 0xFFFF. In the work states it also sends other
+  traffic, a new Pairing Request, another command, a disconnection,
+  `ble_off` and the timeout. It sends an invalid key and fails the
+  random source, and it checks that only running work holds a scalar.
 * [test_ble.py](../tests/test_ble.py) drives the host through
   [an HCI pipe](../tests/ble_bridge.c). A central written in Python from
   the specifications, with its own AES, CMAC and P-256, checks every
@@ -267,16 +318,17 @@ The AES key schedule and encryption it shares with Wi-Fi in
 
 Three more checks run separately:
 
-* `make test-s3-ble-mutants` breaks fourteen security and bounds checks in a copy of
+* `make test-s3-ble-mutants` breaks fifteen security and bounds checks in a copy of
   the sources and expects a test to fail for each.
 * `make s3-ble` compiles every file for Xtensa with the native flags and
-  `-Werror`.
+  `-Werror`, together with the curve code.
+* `make test-s3` boots the P-256 test image in QEMU.
 * `make test-s3-isolated` builds the native images and these objects
   again in `sandbox-exec` with the network denied and `~/esp/esp-idf`
   unreadable, and compares the outputs with a normal build (macOS only).
 
 ```sh
-make build/host/test_s3_ble_crypto build/host/test_s3_ble_host
-build/host/test_s3_ble_crypto && build/host/test_s3_ble_host
+make build/host/test_s3_ble_crypto build/host/test_s3_ble_host build/host/test_s3_ble_p256
+build/host/test_s3_ble_crypto && build/host/test_s3_ble_host && build/host/test_s3_ble_p256
 make test-s3-ble
 ```
