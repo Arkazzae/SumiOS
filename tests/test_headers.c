@@ -8,6 +8,7 @@
 #include "gfx/number.h"
 #include "gfx/path.h"
 #include "gfx/shape.h"
+#include "gfx/sine.h"
 #include "gfx/span.h"
 #include "gfx/stream.h"
 #include "gfx/surface.h"

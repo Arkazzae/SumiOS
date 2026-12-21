@@ -25,9 +25,6 @@ typedef struct {
 
 enum { GFX_PATH_END, GFX_PATH_MOVE, GFX_PATH_LINE, GFX_PATH_QUAD };
 
-/* The sine of an angle in 1/65536 of a turn, in 1/32768, from the table that draws arcs. */
-int32_t gfx_sine(uint32_t angle);
-
 /* Centre and size of the whole 256-unit square. */
 void gfx_icon(gfx_surface_t *s, const gfx_icon_t *icon, gfx_fx_t cx, gfx_fx_t cy, gfx_fx_t size, gfx_ink_t ink);
 

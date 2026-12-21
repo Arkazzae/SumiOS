@@ -1,4 +1,5 @@
 #include "gfx/path.h"
+#include "gfx/sine.h"
 
 #include <string.h>
 
