@@ -97,3 +97,33 @@ The update file on the card is `SUMIOSUP`, the format byte, three zero bytes, th
 The device trusts two keys, one for daily use and a spare that is kept somewhere else. A new key arrives in a release signed with an old one. Private keys are never in the repository or on GitHub, so someone who takes over the account still cannot update your device. A build without keys refuses every update.
 
 How a release is made is in [releasing.md](releasing.md).
+
+## The list of official apps
+
+The native system launches only official packages until apps run in their own memory. It knows them from one signed list, not from a hash of each app in the firmware. A new app or app version then needs a new list, not a new system.
+
+```text
+sumios-apps 1 7
+app calculator 1.1.0 22564 9b67125e168105ac3974926316f484e0f46d643020b56efd94533411a3b39536
+app clock 1.0.2 12068 4bd8a719…
+portal radio 1.1.0 4096 ab12…
+```
+
+The first line is the format tag `sumios-apps`, the format `1` and the number of the list. Every other line is one package version: its kind, id, version, size in bytes and SHA-256.
+
+- The kind is `app`, a package, or `portal`, the Portal extension of an app. Nothing launches from a `portal` line yet.
+- The id is 1 to 15 of `a-z`, `0-9` and `-`. The version is 1 to 15 of `0-9`, `A-Z`, `a-z`, `.` and `-`.
+- The number of the list and the size are decimal, from 1 to 4294967295, without a leading zero. The SHA-256 is 64 lower-case hex digits.
+- Fields are separated by one space. Every line ends with LF, the last one too. There is no CR, no empty line and no space at the end of a line.
+- The lines rise strictly by kind, then id, then version, compared byte by byte. So no package version is named twice.
+- The whole list has at most 7680 bytes.
+
+A device refuses a list that breaks any of these rules. A list never parses as an update list, nor an update list as a list of apps, because each starts in its own way.
+
+`<list>.sig` signs the exact bytes the same way as the update lists: the format byte `1`, the number of the key, and 64 bytes of ECDSA P-256 over SHA-256. The same two keys sign both.
+
+The list has no expiry. An installed official app keeps launching offline for ever. A version is withdrawn by a list with a higher number that leaves it out. A device never takes a list with a lower number, and takes one with the same number only if its bytes are the same.
+
+`tools/release/apps_list.py` makes the list from `sumios.json`, so the same index and number always give the same bytes. With `--key` it signs it. `--check` says whether a list names exactly the packages of `sumios.json`. On the card, the list is `/apps/sumios-apps.list` with `/apps/sumios-apps.list.sig`.
+
+The native system keeps the newest valid list in two copies of 8 KB at 0xb000 and 0xd000, between the start choice and the settings. No partition of the release covers them, so a release never reads them. Each copy has a header with the signature, a commit word and the list. A new list goes into the older copy and is read back before its commit word is written, so a lost battery leaves either list valid.
