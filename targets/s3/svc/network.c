@@ -43,31 +43,31 @@ bool subsonic_token(const char *password, char salt[25], char token[33])
 }
 
 /* Docker's CA, client certificate and key, as the app stores them in
- * PEM, decoded in place to DER. One Docker request at a time. */
-static struct {
-    bool used;
+ * PEM, decoded in place to DER, in a lease on the page the open app lends
+ * (room.h) for the length of the request. */
+typedef struct {
     uint8_t pem[3][3072];
-} docker;
+} docker_t;
 
-static int docker_identity(const direct_t *d, svc_identity_t *id)
+static int docker_identity(const direct_t *d, docker_t *docker, svc_identity_t *id)
 {
     static const char *const kinds[3] = {"ca", "crt", "key"};
     int der[3];
     for (unsigned i = 0; i < 3; ++i) {
         char file[24];
         snprintf(file, sizeof file, "dock%d.%s", d->index + 1, kinds[i]);
-        int n = profile_load(file, (char *)docker.pem[i], sizeof docker.pem[i]);
+        int n = profile_load(file, (char *)docker->pem[i], sizeof docker->pem[i]);
         if (n < 0)
             return OS_UNCONFIGURED;
         /* An encrypted key, or PEM that does not decode, fails like a refused handshake. */
-        size_t size = (size_t)n < sizeof docker.pem[i] ? (size_t)n : sizeof docker.pem[i];
-        der[i] = tls_pem(docker.pem[i], size, i < 2 ? "CERTIFICATE" : NULL);
+        size_t size = (size_t)n < sizeof docker->pem[i] ? (size_t)n : sizeof docker->pem[i];
+        der[i] = tls_pem(docker->pem[i], size, i < 2 ? "CERTIFICATE" : NULL);
         if (der[i] <= 0)
             return OS_FAILED_REQUEST;
     }
-    *id = (svc_identity_t){.ca = docker.pem[0], .ca_size = (size_t)der[0],
-                           .cert = docker.pem[1], .cert_size = (size_t)der[1],
-                           .key = docker.pem[2], .key_size = (size_t)der[2]};
+    *id = (svc_identity_t){.ca = docker->pem[0], .ca_size = (size_t)der[0],
+                           .cert = docker->pem[1], .cert_size = (size_t)der[1],
+                           .key = docker->pem[2], .key_size = (size_t)der[2]};
     return 0;
 }
 
@@ -78,14 +78,16 @@ int fetch_url(direct_t *d, const char *url, bool post, sink_t *sink, void *ctx)
     if (interrupted() || strncmp(url, "https://", 8))
         return OS_DENIED;
     svc_identity_t identity, *mutual = NULL;
+    docker_t *docker = NULL;
     if (eq(d->app, "docker")) {
         /* Only the server's own CA is trusted, and this side shows its certificate. */
-        if (docker.used)
+        docker = svc_room_borrow(sizeof *docker);
+        if (!docker)
             return OS_FAILED_REQUEST;
-        docker.used = true;
-        int e = docker_identity(d, &identity);
+        int e = docker_identity(d, docker, &identity);
         if (e) {
-            vault_wipe(&docker, sizeof docker);
+            vault_wipe(docker, sizeof *docker);
+            svc_room_return(docker);
             return e;
         }
         mutual = &identity;
@@ -142,8 +144,10 @@ int fetch_url(direct_t *d, const char *url, bool post, sink_t *sink, void *ctx)
     }
 end:
     svc_http_close(&h);
-    if (mutual)
-        vault_wipe(&docker, sizeof docker);
+    if (docker) {
+        vault_wipe(docker, sizeof *docker);
+        svc_room_return(docker);
+    }
     return r;
 }
 

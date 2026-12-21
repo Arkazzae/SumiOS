@@ -2,6 +2,8 @@
 #include "../card/files.h"
 #include "../card/names.h"
 #include "test.h"
+#include "../card/volume.h"
+#include "../../../components/system/src/files.h"
 #include "sumios/system.h"
 #include <string.h>
 
@@ -9,6 +11,16 @@ bool os_time(os_time_t *time)
 {
     *time = (os_time_t){.year = 2026, .month = 12, .day = 19, .hour = 12, .minute = 34, .second = 57};
     return true;
+}
+
+/* svc/accounts.c, without the rest of direct.h. */
+bool direct_app(const char *id);
+int profile_load(const char *file, char *out, size_t cap);
+bool profile_store(const char *id, const char *contents);
+
+bool direct_app(const char *id)
+{
+    return !strcmp(id, "news") || !strcmp(id, "mail");
 }
 
 static const char name[] = "Dziennik łodzi 🌲.txt";
@@ -295,8 +307,61 @@ static void temporary(bool wide)
     s3_files_release();
 }
 
+/* The system's private files (svc/accounts.c): profiles kept whole under
+ * /accounts and Chat's /chat.txt, which no app call reaches. */
+static void accounts(bool wide)
+{
+    files_fixture(wide);
+    char out[128];
+    os_entry_t e;
+    CHECK_EQ(profile_load("news.ini", out, sizeof out), -1);
+    /* The fixture's own /chat.txt, which read_volume finds hidden. */
+    CHECK(files_chat(out, sizeof out));
+    CHECK(!os_open("/notes.txt", OS_READ) && os_error() == OS_NOT_FOUND);
+    CHECK(profile_store("news", "[profile]\nname=Tech\n"));
+    CHECK_EQ(os_error(), OS_NOT_FOUND); /* the app's last error kept */
+    CHECK_EQ(profile_load("news.ini", out, sizeof out), 20);
+    CHECK(!strcmp(out, "[profile]\nname=Tech\n"));
+    /* Replaced whole, nothing left beside it. */
+    CHECK(profile_store("news", "[profile]\nname=Two\n"));
+    CHECK_EQ(profile_load("news.ini", out, sizeof out), 19);
+    CHECK_EQ(profile_load("news.ini", out, 10), -2);
+    CHECK_EQ(profile_load("NEWS.INI", out, sizeof out), 19);
+    CHECK_EQ(profile_load("news.in", out, sizeof out), -1);
+    CHECK_EQ(profile_load("../info.txt", out, sizeof out), -1);
+    CHECK(!profile_store("paint", "x"));
+    /* A save cut after the old file stepped aside comes back first. */
+    volume_private = true;
+    CHECK(os_rename("/accounts/news.ini", "/accounts/news.bak"));
+    os_file_t *f = os_open("/chat.txt", OS_WRITE);
+    CHECK(f && os_write(f, "url=https://chat.example.test\n", 30) && os_close(f));
+    volume_private = false;
+    s3_files_release();
+    CHECK_EQ(profile_load("news.ini", out, sizeof out), -1);
+    CHECK(profile_store("mail", "[profile]\nname=Home\n"));
+    CHECK(profile_store("news", "[profile]\nname=Three\n"));
+    CHECK_EQ(profile_load("news.ini", out, sizeof out), 21);
+    CHECK(files_chat(out, sizeof out) && !strcmp(out, "url=https://chat.example.test\n"));
+    /* An empty text removes the profile. */
+    CHECK(profile_store("mail", ""));
+    CHECK_EQ(profile_load("mail.ini", out, sizeof out), -1);
+    /* Apps see none of it. */
+    CHECK(!os_look("/accounts", &e) && !os_look("/chat.txt", &e));
+    CHECK(!os_open("/accounts/news.ini", OS_READ));
+    CHECK(!os_make_folder("/accounts"));
+    os_folder_t *d = os_folder_open("/");
+    CHECK(d);
+    while (d && os_folder_next(d, &e))
+        CHECK(strcasecmp(e.name, "accounts") && strcasecmp(e.name, "chat.txt"));
+    if (d)
+        os_folder_close(d);
+    s3_files_release();
+}
+
 int main(void)
 {
+    accounts(false);
+    accounts(true);
     read_volume(false);
     read_volume(true);
     failure();

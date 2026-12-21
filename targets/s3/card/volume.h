@@ -24,6 +24,10 @@ typedef struct {
 extern fat_volume_t volume;
 extern uint32_t volume_generation;
 extern os_error_t file_error;
+/* Set only around the system's own synchronous calls (svc/accounts.c):
+ * paths then reach /chat.txt and /accounts instead of every other path,
+ * which app file calls never see. */
+extern bool volume_private;
 bool file_fail(os_error_t error);
 bool volume_ready(void);
 void volume_release(void);

@@ -1,0 +1,82 @@
+/* The network calls of the SDK in a build without the service layer
+ * (no S3_SERVICES): the host preview, the scripted QEMU tour and the
+ * sessions whose RAM leaves no room for the network. Every app that links
+ * a network call still opens and draws, and each call reports what such a
+ * build is: offline. Nothing is kept but a state word each. */
+#include "sumios/chat.h"
+#include "sumios/connect.h"
+#include "sumios/weather.h"
+#include <string.h>
+
+int os_request(const char *action, const void *input, size_t length, size_t limit)
+{
+    (void)action;
+    (void)input;
+    (void)length;
+    (void)limit;
+    return OS_OFFLINE;
+}
+
+int os_response(void *out, size_t capacity)
+{
+    (void)out;
+    (void)capacity;
+    return OS_FAILED_REQUEST;
+}
+
+void os_cancel(void) {}
+
+static os_weather_state_t weather = OS_WEATHER_IDLE;
+
+/* As the release checks a place before it asks for anything. */
+bool os_weather_request(const os_place_t *place)
+{
+    if (!place || !memchr(place->name, 0, sizeof place->name) || !place->name[0] ||
+        place->latitude < -90000 || place->latitude > 90000 || place->longitude < -180000 ||
+        place->longitude > 180000)
+        return false;
+    weather = OS_WEATHER_OFFLINE;
+    return true;
+}
+
+os_weather_state_t os_weather_read(os_forecast_t *out)
+{
+    if (out)
+        memset(out, 0, sizeof *out);
+    return weather;
+}
+
+static os_chat_state_t chat = OS_CHAT_IDLE;
+
+bool os_chat_settings(os_chat_settings_t *out)
+{
+    if (out)
+        memset(out, 0, sizeof *out);
+    return false;
+}
+
+bool os_chat_select(unsigned profile)
+{
+    chat = OS_CHAT_IDLE;
+    return profile < OS_CHAT_PROFILES;
+}
+
+os_chat_state_t os_chat_send(const os_chat_message_t *messages, unsigned count)
+{
+    (void)messages;
+    (void)count;
+    chat = OS_CHAT_OFFLINE;
+    return chat;
+}
+
+os_chat_state_t os_chat_read(char *out, unsigned capacity)
+{
+    if (out && capacity)
+        out[0] = 0;
+    return chat;
+}
+
+void os_chat_cancel(void)
+{
+    chat = OS_CHAT_IDLE;
+}

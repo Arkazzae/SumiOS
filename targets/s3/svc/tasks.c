@@ -91,6 +91,11 @@ uint32_t svc_tasks_due(uint32_t now)
     return due;
 }
 
+s3_fiber_t *svc_task_fiber(TaskHandle_t task)
+{
+    return task ? &task->fiber : NULL;
+}
+
 const s3_fiber_t *svc_task(unsigned index)
 {
     return index < SVC_TASKS ? &tasks[index].fiber : NULL;

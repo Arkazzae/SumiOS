@@ -136,9 +136,22 @@ bool volume_sector(chain_t *chain, uint32_t index, uint32_t *lba)
     return true;
 }
 
+bool volume_private;
+
 static bool hidden(const char *name)
 {
+    if (volume_private)
+        return portal_vpn_root(name, strlen(name));
     return chat_filename(name) || portal_vpn_root(name, strlen(name));
+}
+
+/* The system's own files: /chat.txt, and /accounts with what is inside
+ * it under the public rules. Only while volume_private is set. */
+static bool private_path(const char *path)
+{
+    if (!strcmp(path, "/chat.txt") || !strcmp(path, "/accounts"))
+        return true;
+    return !strncmp(path, "/accounts/", 10) && path_usable(path + 9);
 }
 
 static bool next(directory_t *dir, item_t *out, bool all)
@@ -220,7 +233,7 @@ bool volume_child(uint32_t parent, const char *part, size_t length, item_t *out)
 
 static bool lookup(const char *path, item_t *out, uint32_t avoid, const char **leaf)
 {
-    if (!path || !path_usable(path))
+    if (!path || !(volume_private ? private_path(path) : path_usable(path)))
         return file_fail(OS_FAILED);
     if (!volume_ready())
         return false;

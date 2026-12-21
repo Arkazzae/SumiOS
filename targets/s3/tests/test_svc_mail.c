@@ -1567,9 +1567,12 @@ static void lend(void)
     REQUIRE(svc_room_stats().lent == sizeof page);
 }
 
-/* Mail's block and FTP's data connection are leases on the lent page.
- * With nothing lent they fail at once, and a recall in the middle of a
- * transfer ends it cleanly. */
+/* The direct service's blocks, Mail's block and FTP's data connection
+ * are leases on the lent page. With nothing lent a request fails at once,
+ * before any connection, and a recall in the middle of a transfer ends it
+ * cleanly. */
+static unsigned refused;
+
 static void room_rules(void)
 {
     ram_card_format();
@@ -1585,20 +1588,22 @@ static void room_rules(void)
     mailbox();
     fresh();
     uint32_t started = real_ms();
+    unsigned failures = svc_direct_failures();
     CHECK_EQ(request("mail", "read", "777:42", 8191, 1), OS_FAILED_REQUEST);
     CHECK_EQ(request("mail", "list", "", 8191, 1), OS_FAILED_REQUEST);
-    /* FTP logs in on the static connection, and its data connection is
-     * refused at once, never waiting on the connection it holds. */
     as_ftp();
     fresh();
     CHECK_EQ(request("ftp", "list", "0\n", 8191, 1), OS_FAILED_REQUEST);
-    CHECK(strstr(shared->log, "EPSV") && !strstr(shared->log, "MLSD"));
+    CHECK(!strstr(shared->log, "USER"));
     fresh();
     CHECK_EQ(request("ftp", "get", "0\na.txt\n5000", 8191, 1), OS_FAILED_REQUEST);
     CHECK(!strstr(shared->log, "RETR"));
     CHECK(gone("/ftp/a.txt") && free_kb() == before);
     CHECK(real_ms() - started < 3000);
     CHECK_EQ(svc_room_stats().waited, 0);
+    /* Each of the four was refused its first block. */
+    refused = svc_direct_failures() - failures;
+    CHECK_EQ(refused, 4);
 
     /* Recalled in the middle of a download: half the file has come. */
     lend();
@@ -1610,7 +1615,7 @@ static void room_rules(void)
     started = real_ms();
     CHECK(request("ftp", "get", "0\na.txt\n5000", 8191, 1) != 0);
     CHECK(recalled && !svc_room_stats().lent);
-    CHECK_EQ(held_at_recall, 1);
+    CHECK_EQ(held_at_recall, 2);
     CHECK(real_ms() - started < 2000);
     CHECK(strstr(shared->log, "RETR"));
     CHECK(gone("/ftp/a.txt") && free_kb() == before);
@@ -1627,7 +1632,7 @@ static void room_rules(void)
     started = real_ms();
     CHECK(request("ftp", "put", "0\nb.bin\n4000", 8191, 1) != 0);
     CHECK(recalled);
-    CHECK_EQ(held_at_recall, 1);
+    CHECK_EQ(held_at_recall, 2);
     CHECK(real_ms() - started < 2000);
     CHECK(!strstr(shared->log, "RNTO"));
     /* While a message is read, with the block in use. */
@@ -1641,7 +1646,7 @@ static void room_rules(void)
     started = real_ms();
     CHECK_EQ(request("mail", "read", "777:42", 8191, 1), OS_FAILED_REQUEST);
     CHECK(recalled);
-    CHECK_EQ(held_at_recall, 1);
+    CHECK_EQ(held_at_recall, 2);
     CHECK(real_ms() - started < 2000);
     /* The page comes back with the next app, and both work again. */
     as_ftp();
@@ -1769,7 +1774,7 @@ int main(void)
     ftp_waits();
     ftp_card();
     room_rules();
-    CHECK_EQ(svc_direct_failures(), 0);
+    CHECK_EQ(svc_direct_failures(), refused);
     printf("connections made %u\n", svc_posix_connections());
 
     kill(server_pid, SIGTERM);

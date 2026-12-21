@@ -65,12 +65,13 @@ sh boot/loader/build.sh "$dir/trial/primary.bin" "$dir/trial/rescue.bin" "$dir/t
 session="boot/input.c boot/session.c -DS3_ADC_TEST -DS3_I2S_TEST -DS3_AUDIO_SESSION
          -Wl,--wrap=s3_battery_step,--wrap=s3_bus_write"
 if [ "$#" -eq 1 ]; then
-    # The sessions run the packaged board's service network too. The
-    # Portal session's test files leave no room for it.
-    board_objects="$out/services/objects"
+    # The sessions run the packaged board's services too. The card,
+    # voice and Portal sessions' test files leave no room for them, so
+    # their network calls report offline (svc/offline.c).
     "$python" -B "$unit/native_vectors.py" --file > "$out/update/fixture.update"
     board_boot "$dir/card" --apps --virtual-card boot/input.c boot/card.c boot/card.S \
         -include "$out/update/update_test_key.h"
+    board_objects="$out/services/objects"
     ota="$dir/ota"
     "$python" -BS "$unit/ota_vectors.py" "$ota" --board "$out/cardputer/with-apps"
     board_boot "$ota" --apps --virtual-card boot/input.c boot/ota.c boot/ota.S \
@@ -78,11 +79,11 @@ if [ "$#" -eq 1 ]; then
     sh boot/loader/build.sh "$ota/primary.bin" "$ota/rescue.bin" "$ota" --ota "$ota/key.h"
     board_boot "$dir/transfer" --apps --virtual-card boot/input.c boot/transfer.c \
         -Wl,--wrap=s3_transfer_usb
+    board_objects=
     board_boot "$dir/voice" --apps --virtual-files boot/input.c boot/voice.c \
         -DS3_VOICE_SESSION -DS3_I2S_TEST -DS3_AUDIO_SESSION -DS3_ADC_TEST -Wl,--wrap=s3_bus_write
     # The vault session scripts vault_random, which the service network's
     # seed would also draw from at boot.
-    board_objects=
     board_boot "$dir/vault" --apps --virtual-files boot/input.c boot/vault_session.c \
         -DS3_VAULT_SESSION -DS3_I2S_TEST -DS3_ADC_TEST -Wl,--wrap=vault_random
     board_objects="$out/services/objects"

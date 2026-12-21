@@ -43,7 +43,7 @@ TESTS   += $(BUILD)/test_s3_keys $(BUILD)/test_s3_launcher $(BUILD)/test_s3_load
 TESTS   += $(BUILD)/test_s3_scheduler $(BUILD)/test_s3_store $(BUILD)/test_s3_motion $(BUILD)/test_s3_battery
 TESTS   += $(BUILD)/test_s3_ir $(BUILD)/test_s3_fiber $(BUILD)/test_s3_svc $(BUILD)/test_s3_svc_stack $(BUILD)/test_s3_svc_room
 TESTS   += $(BUILD)/test_s3_svc_store
-TESTS   += $(BUILD)/test_s3_svc_apps $(BUILD)/test_s3_svc_mail
+TESTS   += $(BUILD)/test_s3_svc_apps $(BUILD)/test_s3_svc_mail $(BUILD)/test_s3_svc_jobs
 TESTS   += $(BUILD)/test_s3_speaker $(BUILD)/test_s3_voice $(BUILD)/test_s3_calculator $(BUILD)/test_s3_civil
 TESTS   += $(BUILD)/test_s3_format $(BUILD)/test_s3_string $(BUILD)/test_s3_sd $(BUILD)/test_s3_fat $(BUILD)/test_s3_files
 TESTS   += $(BUILD)/test_s3_cache $(BUILD)/test_s3_card $(BUILD)/test_s3_update
@@ -228,12 +228,12 @@ $(BUILD)/transfer_bridge: targets/s3/tests/transfer_bridge.c $(S3_FILES) targets
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) $(SAN) -DS3_FILE_TEST -Icomponents/portal/src -o $@ $(filter %.c,$^)
 
-$(BUILD)/test_s3_files: targets/s3/tests/test_files.c $(S3_FILES) $(wildcard targets/s3/card/*.h) \
+$(BUILD)/test_s3_files: targets/s3/tests/test_files.c $(S3_FILES) targets/s3/svc/accounts.c $(wildcard targets/s3/card/*.h) \
                        targets/s3/tests/card_model.h targets/s3/tests/files_disk.h components/system/src/fat.h \
                        components/portal/include/portal/private.h components/portal/src/utf8.h \
                        components/portal/include/portal/path.h sdk/include/sumios/files.h tests/test.h
 	@mkdir -p $(@D)
-	$(CC) $(CFLAGS) $(SAN) -DS3_FILE_TEST -Icomponents/portal/src -o $@ $(filter %.c,$^)
+	$(CC) $(CFLAGS) $(SAN) -DS3_FILE_TEST -Icomponents/portal/src -Icomponents/system/src/direct -o $@ $(filter %.c,$^)
 
 $(BUILD)/test_s3_fat: targets/s3/tests/test_fat.c targets/s3/tests/card_disk.c targets/s3/tests/card_disk.h \
                      targets/s3/card/fat.c targets/s3/card/fat.h targets/s3/tests/card_model.h tests/test.h
@@ -671,6 +671,16 @@ $(BUILD)/test_s3_svc_room: targets/s3/tests/test_svc_room.c targets/s3/svc/room.
                            targets/s3/svc/tasks.h targets/s3/svc/svc.h targets/s3/fiber.h tests/test.h
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) $(SAN) -Itargets/s3/tls -Itargets/s3/svc/compat -o $@ $(filter %.c,$^) -lpthread
+
+# The job layer for the open app on host fibers and the room, with a
+# stand-in for the direct services.
+$(BUILD)/test_s3_svc_jobs: targets/s3/tests/test_svc_jobs.c targets/s3/svc/jobs.c targets/s3/svc/room.c \
+                           targets/s3/svc/tasks.c targets/s3/fiber.c targets/s3/tests/fiber_host.c \
+                           $(wildcard targets/s3/svc/*.h) targets/s3/fiber.h components/system/src/direct/direct.h \
+                           tests/test.h
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) $(SAN) -Itargets/s3/tls -Itargets/s3/svc/compat -Icomponents/system/src/direct \
+	    -o $@ $(filter %.c,$^) -lpthread
 
 $(BUILD)/test_s3_svc_stack: targets/s3/tests/test_svc_stack.c targets/s3/svc/stack.c targets/s3/svc/stack.h \
                             targets/s3/svc/svc.h targets/s3/svc/transport.h $(S3_IP) $(S3_IP_HEADERS)

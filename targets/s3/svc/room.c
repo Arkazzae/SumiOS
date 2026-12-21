@@ -218,9 +218,9 @@ void svc_room_lend(void *base, size_t size)
     lent.size = to - from;
 }
 
-void *svc_room_lease(const s3_fiber_t *holder, size_t size)
+static void *take(const s3_fiber_t *holder, size_t size)
 {
-    if (!holder || !lent.base || lent.recalling || !size || size > lent.size)
+    if (!lent.base || lent.recalling || !size || size > lent.size)
         return NULL;
     tidy();
     size = (size + ALIGN - 1) & ~(size_t)(ALIGN - 1);
@@ -246,9 +246,21 @@ void *svc_room_lease(const s3_fiber_t *holder, size_t size)
     return best;
 }
 
+void *svc_room_lease(const s3_fiber_t *holder, size_t size)
+{
+    return holder ? take(holder, size) : NULL;
+}
+
 void *svc_room_borrow(size_t size)
 {
     return svc_room_lease(s3_fiber_self(), size);
+}
+
+/* No holder: nothing can cancel it, so a recall that found one would
+ * keep the page withheld. Its caller gives it back before returning. */
+void *svc_room_scratch(size_t size)
+{
+    return s3_fiber_self() ? NULL : take(NULL, size);
 }
 
 void svc_room_return(void *p)

@@ -20,6 +20,7 @@
 #include "svc_posix.h"
 #include "../fiber.h"
 #include "../svc/glue.h"
+#include "../svc/room.h"
 #include "../svc/svc.h"
 #include "../svc/tasks.h"
 #include "direct.h"
@@ -415,8 +416,14 @@ static uint32_t real_ms(void)
 static uint32_t virtual_ms;
 static uint32_t (*cancel_at)(void);
 
-/* Step until nothing is alive. Virtual time runs `scale` times faster than
- * real time, so long timeouts finish quickly. */
+static bool chat_settled(void)
+{
+    return os_chat_read(NULL, 0) != OS_CHAT_LOADING;
+}
+
+/* Step until nothing is alive, or for the service tasks until chat has
+ * its answer: the chat worker then keeps it, parked. Virtual time runs
+ * `scale` times faster than real time, so long timeouts finish quickly. */
 static void drive(s3_fiber_t *f, unsigned scale)
 {
     uint32_t start = real_ms(), base = virtual_ms;
@@ -427,7 +434,7 @@ static void drive(s3_fiber_t *f, unsigned scale)
             s3_fiber_state_t s = s3_fiber_step(f, virtual_ms);
             alive = s == S3_FIBER_PARKED || s == S3_FIBER_READY;
         } else {
-            alive = svc_tasks_step(virtual_ms) > 0;
+            alive = svc_tasks_step(virtual_ms) > 0 && !chat_settled();
         }
         if (!alive)
             return;
@@ -982,9 +989,17 @@ int main(void)
         svc_posix_route(names[i], 443, tls_port);
     svc_posix_route("10.0.0.7", 8080, plain_port);
 
+    /* The page above the open app, lent to the room: the direct
+     * services' blocks and chat's request and answer are leases on it. */
+    static _Alignas(16) uint8_t page[48 * 1024];
+    svc_room_lend(page, sizeof page);
     news();
+    CHECK_EQ(svc_room_stats().leases, 0);
     nami();
+    CHECK_EQ(svc_room_stats().leases, 0);
     chats();
+    CHECK_EQ(svc_room_stats().leases, 0);
+    CHECK(svc_room_recall());
     plain();
     printf("connections made %u\n", svc_posix_connections());
 

@@ -1,46 +1,27 @@
-/* Native glue for the release direct services: the fixed pool behind
- * their calloc, malloc and free, and decode_cover as the release has it.
- * Mail's block for a message is a lease on the lent app page instead.
- * The job layer (connect.c) supplies interrupted() and network_ready(),
- * the card supplies profile_load() and profile_store(), and the player
- * supplies music_command(). None of those is native yet. */
+/* Native glue for the release direct services: their calloc, malloc and
+ * free as leases on the page the open app lends to the room, and
+ * decode_cover as the release has it. The job layer (jobs.c) supplies
+ * interrupted() and network_ready(), accounts.c supplies profile_load()
+ * and profile_store(), and the player supplies music_command(). */
 #include "glue.h"
 #include "room.h"
 #include "../../../components/system/src/album_jpeg.h"
 #include "../../../components/system/src/direct/direct.h"
-#include "update/json.h"
 
-/* direct_run holds its accounts file and parsed profiles for the whole
- * request. */
-struct accounts {
-    char ini[CONFIG_BYTES];
-    profile_t p[PROFILES];
-};
+/* Blocks out at once. direct_run's accounts (4,896), api.c's reader
+ * (1,404) with two 512-byte strings, Nami's cover (up to 16 KiB) and
+ * Mail's message block (4,353 or 13,569) are the most a job holds. */
+enum { BLOCKS = 4 };
 
-/* api.c's state with the two 512-byte strings a Subsonic, Docker or
- * GitHub list asks for: a JSON reader, one row of 535 characters, the
- * cover id and artist (211), a few counters and pointers. The bound is
- * checked by the tests, which fail on any pool miss. A GitHub issue asks
- * for two 4 KiB strings and does not fit. */
-enum {
-    API_STATE = sizeof(json_t) + 800 + 8 * sizeof(void *),
-    API_BLOCK = API_STATE + 2 * 512,
-    ACCOUNTS_BLOCK = sizeof(struct accounts),
-    COVER_BLOCK = 16384, /* nami() takes one JPEG of at most 16 KiB */
-    BLOCKS = 3,
-};
-
-static uint8_t api[API_BLOCK] __attribute__((aligned(8)));
-static uint8_t accounts[ACCOUNTS_BLOCK] __attribute__((aligned(8)));
-static uint8_t cover[COVER_BLOCK] __attribute__((aligned(8)));
-/* Smallest first, so a request takes the tightest block that is free. */
-static uint8_t *const blocks[BLOCKS] = {api, accounts, cover};
-static const size_t sizes[BLOCKS] = {API_BLOCK, ACCOUNTS_BLOCK, COVER_BLOCK};
-static bool taken[BLOCKS];
+static struct {
+    void *at;
+    size_t whole;
+} out[BLOCKS];
 static unsigned failures;
 
-/* Under AddressSanitizer on the host, the part of a block past the request
- * is poisoned, so an overrun is caught although the block is larger. */
+/* The room rounds a lease up to 16 bytes. Under AddressSanitizer on the
+ * host the rounding is poisoned, so an overrun is caught. */
+#define LEASE(size) (((size) + 15) & ~(size_t)15)
 #if defined(__has_feature)
 #if __has_feature(address_sanitizer)
 #define POOL_CHECKED 1
@@ -58,16 +39,20 @@ static unsigned failures;
 #define OPEN(p, whole) ((void)0)
 #endif
 
-_Static_assert(API_BLOCK <= ACCOUNTS_BLOCK && ACCOUNTS_BLOCK <= COVER_BLOCK, "blocks in order");
-
+/* On the job's fiber. NULL with nothing lent, during a recall or when no
+ * piece is large enough: the service then fails the request. */
 void *svc_direct_malloc(size_t size)
 {
     for (unsigned i = 0; i < BLOCKS; ++i) {
-        if (!taken[i] && size <= sizes[i]) {
-            taken[i] = true;
-            FIT(blocks[i], sizes[i], size);
-            return blocks[i];
-        }
+        if (out[i].at)
+            continue;
+        void *p = svc_room_borrow(size);
+        if (!p)
+            break;
+        FIT(p, LEASE(size), size);
+        out[i].at = p;
+        out[i].whole = LEASE(size);
+        return p;
     }
     ++failures;
     return NULL;
@@ -87,44 +72,32 @@ void *svc_direct_calloc(size_t count, size_t size)
 
 void svc_direct_free(void *p)
 {
+    if (!p)
+        return;
     for (unsigned i = 0; i < BLOCKS; ++i)
-        if (p == blocks[i]) {
-            taken[i] = false;
-            OPEN(blocks[i], sizes[i]);
+        if (out[i].at == p) {
+            OPEN(p, out[i].whole);
+            out[i].at = NULL;
         }
+    svc_room_return(p);
 }
 
-/* The room rounds a lease up to 16 bytes. Under AddressSanitizer the
- * rounding is poisoned too, so an overrun past Mail's block is caught. */
-#define LEASE(size) (((size) + 15) & ~(size_t)15)
-static void *lent_block;
-static size_t lent_whole;
-
+/* mail.c compiles with these names; its block is a lease like the rest. */
 void *svc_lent_malloc(size_t size)
 {
-    void *p = svc_room_borrow(size);
-    if (p) {
-        FIT(p, LEASE(size), size);
-        lent_block = p;
-        lent_whole = LEASE(size);
-    }
-    return p;
+    return svc_direct_malloc(size);
 }
 
 void svc_lent_free(void *p)
 {
-    if (p && p == lent_block) {
-        OPEN(p, lent_whole);
-        lent_block = NULL;
-    }
-    svc_room_return(p);
+    svc_direct_free(p);
 }
 
 unsigned svc_direct_used(void)
 {
     unsigned n = 0;
     for (unsigned i = 0; i < BLOCKS; ++i)
-        n += taken[i];
+        n += out[i].at != NULL;
     return n;
 }
 
@@ -151,6 +124,19 @@ bool decode_cover(const uint8_t *bytes, size_t n, void *pixels)
  * on the native layer yet: until its port links, it fails. */
 __attribute__((weak)) int ssh_request(direct_t *d)
 {
+    (void)d;
+    return OS_FAILED_REQUEST;
+}
+
+/* Nami's play, pause and state go to the stream player (play.c), which
+ * is not native yet. Until it links, the request fails and nothing plays. */
+__attribute__((weak)) int music_command(const char *action, const os_track_t *tracks, int count,
+                                        int first, direct_t *d)
+{
+    (void)action;
+    (void)tracks;
+    (void)count;
+    (void)first;
     (void)d;
     return OS_FAILED_REQUEST;
 }

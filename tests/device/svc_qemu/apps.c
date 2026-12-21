@@ -1,87 +1,42 @@
-/* QEMU only: the job layer and stand-ins for News, Nami, Mail, FTP and
- * chat. See apps.h. The accounts and the chat settings name only test
- * hosts that the runner's resolver points at its own servers, with
- * made-up users and passwords. */
+/* QEMU only: the app the job layer and chat serve, the accounts written
+ * through the private account files, the paired browser's play and
+ * stand-ins for the player and the clock. See apps.h. The accounts and
+ * the chat settings name only test hosts that the runner's resolver
+ * points at its own servers, with made-up users and passwords. */
 #include "apps.h"
 #include <string.h>
 #include "fiber.h"
 #include "freertos/task.h"
 #include "svc/net.h"
 #include "svc/tasks.h"
+#include "card/files.h"
+#include "card/volume.h"
 #include "../../components/system/src/direct/direct.h"
 #include "../../components/system/src/files.h"
 #include "system/services.h"
 #include "svc/svc.h"
 #include "sumios/system.h"
 
-enum { OUT = 18432, DEADLINE = 60000 };
+/* ---- The open app ---------------------------------------------------------- */
 
-static struct {
-    direct_t d;
-    char input[256];
-    char out[OUT + 1] __attribute__((aligned(4)));
-    char app[16], action[24];
-    uint32_t start;
-    int result;
-    bool running;
-} job;
+static const char *open_app;
 
-/* As connect.c: the job's 60 s, counted on fiber time. */
-bool interrupted(void)
+void app_use(const char *id)
 {
-    return s3_fiber_now() - job.start >= DEADLINE;
+    open_app = id;
 }
 
-/* Wi-Fi is the service link here. svc/system.c's stand-in reports it. */
-int network_ready(void)
+const char *app_caller(void)
 {
-    return svc_net_online() ? 0 : OS_OFFLINE;
+    return open_app;
 }
 
-static void run(void *arg)
+bool app_is_chat(void)
 {
-    (void)arg;
-    job.start = s3_fiber_now();
-    job.result = direct_run(&job.d);
-    job.running = false;
-    vTaskDelete(NULL);
+    return open_app && !strcmp(open_app, "chat");
 }
 
-bool app_job_start(const char *app, const char *action, const char *input, unsigned limit, bool portal)
-{
-    if (job.running || limit > OUT || strlen(input) >= sizeof job.input || strlen(app) >= sizeof job.app ||
-        strlen(action) >= sizeof job.action)
-        return false;
-    strcpy(job.app, app);
-    strcpy(job.action, action);
-    strcpy(job.input, input);
-    memset(job.out, 0, sizeof job.out);
-    job.d = (direct_t){.app = job.app, .action = job.action, .input = job.input, .out = job.out,
-                       .limit = limit, .portal = portal};
-    job.running = true;
-    /* The release asks for 14,336 bytes. The pool's slot is the limit here. */
-    if (xTaskCreatePinnedToCore(run, "services", SVC_TASK_STACK, NULL, 3, NULL, 0) == pdPASS)
-        return true;
-    job.running = false;
-    return false;
-}
-
-bool app_job_running(void)
-{
-    return job.running;
-}
-
-int app_job_result(void)
-{
-    return job.result;
-}
-
-const char *app_job_out(void)
-{
-    return job.out;
-}
-
-/* ---- The card's accounts folder ------------------------------------------ */
+/* ---- The card's private files -------------------------------------------- */
 
 static const char news_ini[] = "[profile]\nname=Tech\nurl=https://news.example.test/rss\n"
                                "[profile]\nname=Atom\nurl=https://news.example.test/atom.xml\n";
@@ -91,26 +46,75 @@ static const char mail_ini[] = "[profile]\nname=Home\nhost=mail.example.test\nsm
                                "user=reader@example.test\npassword=letter-box\nsend=1\n";
 static const char ftp_ini[] = "[profile]\nname=Files\nhost=ftp.example.test\nuser=files\n"
                               "password=file-box\nroot=/pub\nupload=1\n";
+static const char chat_txt[] = "url=https://chat.example.test/v1/chat\nmodel=demo-1\nkey=test-key";
 
-int profile_load(const char *file, char *out, size_t cap)
+/* The accounts go through profile_store, as the paired browser saves
+ * them. /chat.txt is written the way a computer would put it on the card,
+ * through the private mode the app file calls never get. */
+bool app_accounts(void)
 {
-    const char *text = !strcmp(file, "news.ini")   ? news_ini
-                       : !strcmp(file, "nami.ini") ? nami_ini
-                       : !strcmp(file, "mail.ini") ? mail_ini
-                       : !strcmp(file, "ftp.ini")  ? ftp_ini
-                                                   : NULL;
-    size_t n = text ? strlen(text) : 0;
-    if (!text || n >= cap)
-        return -1;
-    memcpy(out, text, n + 1);
-    return (int)n;
+    bool ok = profile_store("news", news_ini) && profile_store("nami", nami_ini) &&
+              profile_store("mail", mail_ini) && profile_store("ftp", ftp_ini);
+    volume_private = true;
+    os_file_t *f = os_open("/chat.txt", OS_WRITE);
+    ok = f && os_write(f, chat_txt, sizeof chat_txt - 1) && ok;
+    ok = f && os_close(f) && ok;
+    volume_private = false;
+    s3_files_release();
+    /* An app sees neither. */
+    os_entry_t e;
+    ok = ok && !os_look("/accounts", &e) && !os_look("/chat.txt", &e) &&
+         !os_open("/accounts/news.ini", OS_READ);
+    s3_files_release();
+    return ok;
 }
 
-bool profile_store(const char *id, const char *contents)
+/* ---- Play, from the paired browser ---------------------------------------- */
+
+/* Only the paired browser may play, and the native Portal does not ask
+ * yet, so this runs direct_run itself on a service task with the Portal
+ * flag. Its waits stop only on cancel, as for any fiber but the job's. */
+static struct {
+    direct_t d;
+    char input[64];
+    char out[8192]; /* the track list is read into it */
+    char app[8], action[8];
+    int result;
+    bool running;
+} play;
+
+static void run_play(void *arg)
 {
-    (void)id;
-    (void)contents;
+    (void)arg;
+    play.result = direct_run(&play.d);
+    play.running = false;
+    vTaskDelete(NULL);
+}
+
+bool app_play_start(const char *input)
+{
+    if (play.running || strlen(input) >= sizeof play.input)
+        return false;
+    strcpy(play.app, "nami");
+    strcpy(play.action, "play");
+    strcpy(play.input, input);
+    play.d = (direct_t){.app = play.app, .action = play.action, .input = play.input, .out = play.out,
+                        .limit = sizeof play.out - 1, .portal = true};
+    play.running = true;
+    if (xTaskCreatePinnedToCore(run_play, "services", SVC_TASK_STACK, NULL, 3, NULL, 0) == pdPASS)
+        return true;
+    play.running = false;
     return false;
+}
+
+bool app_play_running(void)
+{
+    return play.running;
+}
+
+int app_play_result(void)
+{
+    return play.result;
 }
 
 /* ---- The player ------------------------------------------------------------ */
@@ -138,22 +142,6 @@ int music_command(const char *action, const os_track_t *tracks, int count, int f
 const app_played_t *app_played(void)
 {
     return &played;
-}
-
-/* ---- The chat settings file and the foreground app ------------------------- */
-
-bool files_chat(char *out, size_t capacity)
-{
-    static const char config[] = "url=https://chat.example.test/v1/chat\nmodel=demo-1\nkey=test-key";
-    if (sizeof config > capacity)
-        return false;
-    memcpy(out, config, sizeof config);
-    return true;
-}
-
-bool app_is_chat(void)
-{
-    return true;
 }
 
 /* ---- The clock the card's directory stamps ------------------------------- */

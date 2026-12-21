@@ -70,6 +70,11 @@ bool svc_room_recall(void);
 void *svc_room_borrow(size_t size);
 /* The same for a given fiber, which need not run yet: task stacks. */
 void *svc_room_lease(const s3_fiber_t *holder, size_t size);
+/* Off a fiber only: size bytes for the scheduler side's own synchronous
+ * use, such as reading the chat settings for the open app. It has no
+ * holder, so it must go back with svc_room_return before the caller
+ * returns. NULL on a fiber and in the cases above. */
+void *svc_room_scratch(size_t size);
 void svc_room_return(void *lease);
 /* The fiber ended or broke: its connections and leases go back now, so
  * a task slot can start again at once. tasks.c calls this. */

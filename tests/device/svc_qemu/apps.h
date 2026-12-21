@@ -1,17 +1,18 @@
-/* QEMU only. Runs the release direct services (News, Nami) as the job
- * layer would, on a task of the service pool, and stands in for the parts
- * that are not native yet: the accounts files on the card, the player and
- * the chat settings file. */
+/* QEMU only. The app the job layer and chat serve, the accounts written
+ * to the card's private files, the paired browser's play request, which
+ * the native Portal does not make yet, and the player stand-in. */
 #pragma once
 #include <stdbool.h>
 
-/* Starts direct_run for one request. Output is up to `limit` bytes. With
- * portal, the request comes as from the paired browser, which alone may play. */
-bool app_job_start(const char *app, const char *action, const char *input, unsigned limit, bool portal);
-bool app_job_running(void);
-/* direct_run's result once the job has ended: bytes or an OS_ error. */
-int app_job_result(void);
-const char *app_job_out(void);
+/* The app the calls come from, NULL for none. */
+void app_use(const char *id);
+/* Writes the test accounts and /chat.txt, and checks an app sees neither. */
+bool app_accounts(void);
+
+/* direct_run for Nami's play as from the paired browser, on a service task. */
+bool app_play_start(const char *input);
+bool app_play_running(void);
+int app_play_result(void);
 
 /* What the player stand-in was asked to play. */
 typedef struct {

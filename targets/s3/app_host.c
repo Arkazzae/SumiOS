@@ -23,6 +23,7 @@
 #endif
 #ifdef S3_SERVICES
 #include "svc/room.h"
+#include "system/services.h"
 #endif
 
 #if defined(S3_BOOT_APPS) && !defined(HOST)
@@ -84,6 +85,19 @@ static void page_lend(uint32_t memory)
 const char *s3_app_id(void)
 {
     return active ? (namespace ? namespace : "qr") : "";
+}
+#endif
+
+#ifdef S3_SERVICES
+/* For the job layer and chat: the open app, NULL with none. */
+const char *app_caller(void)
+{
+    return active ? s3_app_id() : NULL;
+}
+
+bool app_is_chat(void)
+{
+    return active && namespace && !strcmp(namespace, "chat");
 }
 #endif
 
@@ -185,6 +199,12 @@ void s3_app_close(void)
 {
     if (active) {
         active->close(page.bytes);
+#ifdef S3_SERVICES
+        /* The open app's job and chat end with it, and give back their
+         * part of the page before the recall below. */
+        connect_end_app();
+        chat_end_app();
+#endif
 #ifdef S3_BOOT_APPS
         s3_ir_close();
         s3_hid_close();

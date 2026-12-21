@@ -550,7 +550,8 @@ def main():
     if albums[4] != "al-1|First Light|Quiet Band|2024/al-2|Second|Other|/":
         raise RuntimeError(f"Unexpected albums {found[8]}")
     cover = found[9].split()
-    if cover[2] != "18432" or cover[4:] != ["0000f800", "000007e0", "0000001f", "0000ffff"]:
+    # Then the same cover in the page Nami leaves: no room, a clean failure.
+    if cover[2] != "18432" or cover[4:] != ["0000f800", "000007e0", "0000001f", "0000ffff", "-5"]:
         raise RuntimeError(f"Unexpected cover {found[9]}")
     play = found[10].split()
     source = play[7] if len(play) == 8 else ""

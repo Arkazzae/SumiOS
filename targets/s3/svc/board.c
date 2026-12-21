@@ -3,6 +3,7 @@
 #include "board.h"
 #include "net.h"
 #include "svc.h"
+#include "system/services.h"
 #include "../civil.h"
 #include "../vault.h"
 
@@ -31,6 +32,8 @@ static void set_time(void *context, int64_t utc_us)
 
 void svc_board_start(uint32_t now)
 {
+    /* The last forecast from the store, readable before any request. */
+    weather_start();
     uint8_t seed[32];
     if (!vault_random(seed, sizeof seed))
         return;

@@ -5,14 +5,21 @@
  * chat_wire.c is linked unchanged for the profile, the body and the
  * reader. The POST goes through svc_http_open with its body and fields.
  *
- * Memory is fixed: the request (profile, body, then reader) and the
- * answer are static. While a request runs, os_chat_settings returns the
- * settings that request was checked against instead of reading the card
- * again into the busy buffer, or nothing if the app has not read them. */
+ * Memory: the request (profile, body, then reader) and the answer are one
+ * lease on the page the open Chat app lends to the room (room.h), held by
+ * the worker's fiber. After the exchange the worker parks and keeps the
+ * answer readable until it is cancelled: the next send, a new profile or
+ * the app's end. Cancelling ends the worker at once, here. Reading the
+ * settings outside a request takes the request's size from the room for
+ * the call only. While a request runs, os_chat_settings returns the
+ * settings that request was checked against instead, or nothing if the
+ * app has not read them. */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include "room.h"
 #include "svc.h"
+#include "tasks.h"
 #include "../fiber.h"
 #include "../../../components/system/src/chat_wire.h"
 #include "../../../components/system/src/files.h"
@@ -33,11 +40,15 @@ typedef struct {
     };
 } request_t;
 
-static request_t request;
-static char reply[OS_CHAT_REPLY];
+typedef struct {
+    request_t request;
+    char reply[OS_CHAT_REPLY];
+} lease_t;
+
 /* Nothing runs between two parks, so these need no lock. */
 static bool cancelled, busy;
 static TaskHandle_t worker_task;
+static lease_t *lease;
 static os_chat_state_t state;
 static char *answer;
 static unsigned selected = OS_CHAT_CUSTOM;
@@ -66,25 +77,42 @@ bool os_chat_settings(os_chat_settings_t *out)
         return shown.url[0] != 0;
     }
     app_hold();
-    bool ok = load(&request);
-    shown = ok ? request.profile.settings : (os_chat_settings_t){0};
+    request_t *r = svc_room_scratch(sizeof *r);
+    bool ok = r && load(r);
+    shown = ok ? r->profile.settings : (os_chat_settings_t){0};
     *out = shown;
-    wipe(&request, sizeof request);
+    if (r) {
+        wipe(r, sizeof *r);
+        svc_room_return(r);
+    }
     app_release();
     return ok;
 }
 
-/* The worker's next wait fails at once, so it ends without waiting for
- * the server. */
+static bool alive(const s3_fiber_t *f)
+{
+    return f->state == S3_FIBER_READY || f->state == S3_FIBER_PARKED;
+}
+
+/* The worker's waits fail at once once it is cancelled, so it ends within
+ * the room's recall steps, wiping its lease, without waiting for the
+ * server. A worker that broke never runs again and its lease is gone. */
 static void clear(void)
 {
     cancelled = true;
-    if (busy && worker_task)
-        vTaskDelete(worker_task);
-    if (answer)
-        wipe(answer, OS_CHAT_REPLY);
     answer = NULL;
     state = OS_CHAT_IDLE;
+    s3_fiber_t *f = svc_task_fiber(worker_task);
+    if (f) {
+        s3_fiber_cancel(f);
+        for (unsigned i = 0; i < SVC_ROOM_RECALL_STEPS && alive(f) && !s3_fiber_self(); ++i)
+            s3_fiber_step(f, f->now);
+        if (!alive(f)) {
+            worker_task = NULL;
+            lease = NULL;
+            busy = false;
+        }
+    }
 }
 
 void chat_end_app(void)
@@ -197,7 +225,7 @@ static os_chat_state_t post(request_t *r)
         unsigned before = r->reader.used;
         os_chat_state_t next = chat_feed(&r->reader, bytes, (size_t)n);
         if (r->reader.used != before) {
-            if (answer)
+            if (answer && !cancelled)
                 memcpy(answer + before, r->reader.reply + before, r->reader.used - before + 1);
             keyboard_wake();
         }
@@ -211,18 +239,40 @@ end:
     return result;
 }
 
+static bool dropped(void *arg)
+{
+    (void)arg;
+    return cancelled;
+}
+
 static void worker(void *arg)
 {
-    request_t *r = arg;
-    wifi_hold();
-    os_chat_state_t result = online() ? post(r) : OS_CHAT_OFFLINE;
-    wifi_release();
-    wipe(r, sizeof *r);
-    if (!cancelled)
-        state = result;
-    busy = false;
-    worker_task = NULL;
-    keyboard_wake();
+    (void)arg;
+    lease_t *l = lease;
+    if (l && !cancelled && !s3_fiber_cancelled()) {
+        wifi_hold();
+        os_chat_state_t result = online() ? post(&l->request) : OS_CHAT_OFFLINE;
+        wifi_release();
+        wipe(&l->request, sizeof l->request);
+        if (!cancelled && !s3_fiber_cancelled()) {
+            state = result;
+            busy = false;
+            keyboard_wake();
+            /* Keep the answer readable until it is dropped. */
+            s3_fiber_park(dropped, NULL, S3_FIBER_FOREVER);
+        }
+    }
+    if (l) {
+        wipe(l, sizeof *l);
+        svc_room_return(l);
+    }
+    if (lease == l) {
+        lease = NULL;
+        answer = NULL;
+        busy = false;
+    }
+    if (svc_task_fiber(worker_task) == s3_fiber_self())
+        worker_task = NULL;
     vTaskDelete(NULL);
 }
 
@@ -231,8 +281,22 @@ static os_chat_state_t send_copy(const os_chat_message_t *messages, unsigned cou
     if (busy)
         return OS_CHAT_BUSY;
     clear();
-    request_t *r = &request;
+    if (worker_task)
+        return OS_CHAT_BUSY;
+    /* The worker first, so the lease has a holder. It runs at the next
+     * scheduler turn at the earliest, and without a lease it ends at once. */
+    TaskHandle_t task;
+    if (xTaskCreatePinnedToCore(worker, "chat", TASK_STACK, NULL, 3, &task, 0) != pdPASS)
+        return OS_CHAT_FAILED;
+    worker_task = task;
+    lease_t *l = svc_room_lease(svc_task_fiber(task), sizeof *l);
     os_chat_state_t error = OS_CHAT_FAILED;
+    if (!l) {
+        clear();
+        return error;
+    }
+    request_t *r = &l->request;
+    memset(l, 0, sizeof *l);
     if (!load(r) || (shown.url[0] && (strcmp(shown.url, r->profile.settings.url) ||
                                       strcmp(shown.model, r->profile.settings.model)))) {
         error = OS_CHAT_CONFIG;
@@ -241,17 +305,16 @@ static os_chat_state_t send_copy(const os_chat_message_t *messages, unsigned cou
     } else if (!settings_current()->wifi) {
         error = OS_CHAT_OFFLINE;
     } else {
-        wipe(reply, sizeof reply);
-        answer = reply;
+        lease = l;
+        answer = l->reply;
         cancelled = false;
         busy = true;
         state = OS_CHAT_LOADING;
-        if (xTaskCreatePinnedToCore(worker, "chat", TASK_STACK, r, 3, &worker_task, 0) == pdPASS)
-            return OS_CHAT_LOADING;
-        busy = false;
-        clear();
+        return OS_CHAT_LOADING;
     }
-    wipe(r, sizeof *r);
+    wipe(l, sizeof *l);
+    svc_room_return(l);
+    clear();
     return error;
 }
 

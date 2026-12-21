@@ -43,13 +43,13 @@ for file in svc/net.c svc/stack.c svc/system.c svc/room.c svc/conn.c svc/http.c 
     "$cc" $flags -c "$file" -o "$dest/obj/s3shell-svc-$n-${file##*/}.o"
 done
 # News, Nami, Mail and FTP: the release direct files unchanged, their heap
-# on the fixed pool of svc/glue.c, Mail's on a lease in the room. The chat service and its release wire
-# format.
+# on leases in the room (svc/glue.c), with the native job layer and the
+# private account files.
 for file in "$system/direct/direct.c" "$system/direct/feeds.c" "$system/direct/api.c" \
-           "$system/direct/mail.c" "$system/direct/ftp.c" svc/network.c; do
+           "$system/direct/mail.c" "$system/direct/ftp.c" svc/network.c svc/jobs.c svc/accounts.c; do
     n=$((n + 1))
     heap="-Dcalloc=svc_direct_calloc -Dmalloc=svc_direct_malloc -Dfree=svc_direct_free"
-    case $file in *mail.c) heap="-Dmalloc=svc_lent_malloc -Dfree=svc_lent_free" ;; esac
+    case $file in *mail.c) heap="-Dmalloc=svc_lent_malloc -Dfree=svc_lent_free" ;; svc/*) heap= ;; esac
     "$cc" $flags -I$system/direct -Dvsnprintf=s3_vsnprintf -Dstrtol=s3_strtol $heap \
         -c "$file" -o "$dest/obj/s3shell-svc-$n-${file##*/}.o"
 done

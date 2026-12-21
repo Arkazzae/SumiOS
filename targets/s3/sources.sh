@@ -77,7 +77,7 @@ numbers="$gfx/src/number.c $gfx/assets/digits.c"
 board=../../components/board/src
 drivers="runtime.c scheduler.c idle.S bus.c panel.c $awake -I$board -I../../components/system/src
          $board/bmi270.c $board/bmi270_config.c"
-mapped_sources="$calendar $files $player $desktop ir.c $numbers $package_fonts $vault vault_engine.c $hid -I../../sdk
+mapped_sources="$calendar $files $player $desktop ir.c $numbers $package_fonts $vault vault_engine.c $hid svc/offline.c -I../../sdk
                 boot/catalog/scan.c boot/catalog/xip.c boot/loader/sha256.c
                 ../../components/system/src/catalog.c format.c decimal.c"
 interactive="-DDEMO=1 -DS3_FLASH_STORE -DS3_BOOT_APPS -DS3_CARD"
@@ -205,12 +205,12 @@ board_boot() (
 )
 
 # The service layer (S3_SERVICES) for the interactive board: the shared
-# interactive objects with runtime.c and app_host.c rebuilt (the hook and
-# the page lent to the service room) and the service network added,
-# listed in $dir/objects. The packaged board links them. Nothing
-# in it calls a service yet, so the linker drops the room and the TLS
-# client there. The Cardputer has no link with a default route yet, so
-# every service would report offline.
+# interactive objects with runtime.c and app_host.c rebuilt (the hook, the
+# page lent to the service room and the app's jobs ended at exit) and
+# offline.c replaced by the services, listed in $dir/objects: the job
+# layer, Weather, News, Nami, Mail, FTP and Chat with the network under
+# them. The packaged board links them. The Cardputer has no link with a
+# default route yet, so every service reports offline.
 services_objects() (
     dir=$1
     mkdir -p "$dir/obj"
@@ -226,22 +226,36 @@ services_objects() (
     n=0
     # ip/core.c, ip/tcp.c, json.c, the store, civil time and the number
     # formats are already in the interactive objects.
+    system=../../components/system/src
     for file in svc/board.c svc/net.c svc/stack.c svc/system.c svc/room.c svc/conn.c svc/http.c \
                 svc/download.c svc/trust.c svc/tasks.c fiber.c fiber_s3.S ip/dhcp.c ip/dns.c ip/sntp.c \
                 tls/client.c tls/aead.c tls/cert.c tls/curve.c tls/hash.c tls/rsa.c \
                 crypto/aes_soft.c crypto/bn.c crypto/bn_soft.c crypto/ec.c crypto/gcm.c \
                 crypto/sha512.c crypto/sha512_soft.c "$dir/roots.c" \
-                ../../components/system/src/weather.c ../../components/system/src/forecast.c; do
+                "$system/weather.c" "$system/forecast.c" svc/glue.c svc/chat.c svc/md5.c \
+                "$system/chat_wire.c" "$system/album_jpeg.c"; do
         n=$((n + 1))
         "$cc" $flags -c "$file" -o "$dir/obj/s3shell-svc-$n-${file##*/}.o"
     done
-    grep -v -e '-runtime\.c\.o$' -e '-app_host\.c\.o$' "$shared/objects" > "$dir/objects"
+    # The release direct files unchanged, their heap on leases (svc/glue.c),
+    # with the job layer, the private account files and FTP's card files.
+    for file in "$system/direct/direct.c" "$system/direct/feeds.c" "$system/direct/api.c" \
+                "$system/direct/mail.c" "$system/direct/ftp.c" svc/network.c svc/jobs.c \
+                svc/accounts.c svc/card.c; do
+        n=$((n + 1))
+        heap="-Dcalloc=svc_direct_calloc -Dmalloc=svc_direct_malloc -Dfree=svc_direct_free"
+        case $file in *mail.c) heap="-Dmalloc=svc_lent_malloc -Dfree=svc_lent_free" ;; svc/*) heap= ;; esac
+        "$cc" $flags -I$system/direct -Dvsnprintf=s3_vsnprintf -Dstrtol=s3_strtol $heap \
+            -c "$file" -o "$dir/obj/s3shell-svc-$n-${file##*/}.o"
+    done
+    grep -v -e '-runtime\.c\.o$' -e '-app_host\.c\.o$' -e '-offline\.c\.o$' "$shared/objects" > "$dir/objects"
     ls "$dir"/obj/*.o >> "$dir/objects"
 )
 
-# The same board with the release Weather service linked in, as a native
-# Weather app would: the room, the TLS client and the roots are then
-# really referenced. A link and size check, not packaged.
+# The same board with every network call the pinned apps import linked
+# in (Weather, the job layer behind News, Nami, Mail and FTP, and Chat),
+# so the room, the TLS client and the roots are really referenced even
+# without the app table. A link and size check, not packaged.
 services_boot() (
     dir=$1
     services_objects "$dir"
@@ -250,5 +264,7 @@ services_boot() (
         -I../../components/update/include -I../../components/portal/include \
         -I../../components/audio/include -I../../components/player/include \
         battery.c i2s.c update/verify.c update/auth.c keys.c $keymap card/spi.c usb/mmio.c \
-        "@$dir/objects" "$out"/shell/board/s3shell-*.o -lm -Wl,-u,os_weather_request
+        "@$dir/objects" "$out"/shell/board/s3shell-*.o -lm \
+        -Wl,-u,os_weather_request,-u,os_weather_read,-u,os_request,-u,os_response,-u,os_cancel \
+        -Wl,-u,os_chat_send,-u,os_chat_read,-u,os_chat_settings,-u,os_chat_select,-u,os_chat_cancel
 )

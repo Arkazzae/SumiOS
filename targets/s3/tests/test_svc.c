@@ -20,6 +20,7 @@
 #include "svc_posix.h"
 #include "../fiber.h"
 #include "../svc/md5.h"
+#include "../svc/room.h"
 #include "../svc/svc.h"
 #include "../svc/tasks.h"
 #include "direct.h"
@@ -734,6 +735,12 @@ static void fetches(void)
     request.app = "docker";
     fetched = 0;
     shared->scenario = DOCKER;
+    /* Docker's PEM files are a lease on the page the open app lends. */
+    shared->connections = 0;
+    CHECK_EQ(on_fiber(run_fetch, NULL, 1), OS_FAILED_REQUEST);
+    CHECK_EQ(shared->connections, 0);
+    static _Alignas(16) uint8_t page[3 * 3072 + 16];
+    svc_room_lend(page, sizeof page);
     CHECK_EQ(on_fiber(run_fetch, NULL, 1), 0);
     CHECK_EQ(fetched, 10);
     CHECK(!strstr(shared->request, "Authorization"));
@@ -751,6 +758,8 @@ static void fetches(void)
     CHECK_EQ(on_fiber(run_fetch, NULL, 1), OS_FAILED_REQUEST);
     pem_text(docker_files[0], sizeof docker_files[0], ca.cert, NULL, false);
     CHECK_EQ(on_fiber(run_fetch, NULL, 1), 0);
+    CHECK_EQ(svc_room_stats().leases, 0);
+    CHECK(svc_room_recall());
     request.app = "github";
     stop_requested = true;
     CHECK_EQ(on_fiber(run_fetch, NULL, 1), OS_DENIED);

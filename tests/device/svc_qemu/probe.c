@@ -31,6 +31,7 @@
 #include "svc/tasks.h"
 #include "system/services.h"
 #include "sumios/chat.h"
+#include "sumios/connect.h"
 #include "sumios/weather.h"
 #include "svc/glue.h"
 #include "card/files.h"
@@ -259,6 +260,13 @@ static bool weather(void)
            !svc_wifi_holds();
 }
 
+/* Stands for the app page above an open app, lent to the room: a second
+ * task's stack, a job with its answer, the direct services' blocks, chat's
+ * request and answer, Mail's message block or FTP's data connection. 48
+ * KiB holds Nami's cover job (its answer 18,432, the accounts 4,896, the
+ * reader 2,460 and the picture 16,384), more than Nami leaves. */
+static _Alignas(16) uint8_t tail[48 * 1024];
+
 /* ---- News, Nami and chat ---------------------------------------------- */
 
 /* Tabs and line ends become | and /, so a result fits one line. */
@@ -270,67 +278,114 @@ static void text(line_t *l, const char *s, size_t n)
     }
 }
 
-static bool job_busy(void)
+/* The answer the app reads, once. */
+static struct {
+    int result;
+    char out[OS_RESPONSE_MAX + 1] __attribute__((aligned(4)));
+} answer;
+
+static bool job_pending(void)
 {
-    return app_job_running();
+    answer.result = os_response(answer.out, sizeof answer.out - 1);
+    return answer.result == OS_PENDING;
 }
 
-/* One request as the job layer runs it. The marker, the guest ms, the
- * result and the fiber's peak start the line. The peak keeps the room's
- * margin: 1.5 times it fits the task's stack. */
+/* One request through the native job layer, as the open app makes it:
+ * os_request, then os_response on every turn until the answer is there.
+ * The marker, the guest ms, the result and the worker's peak start the
+ * line. The peak keeps the room's margin: 1.5 times it fits the task's
+ * stack. Reading the answer ends the worker and gives its lease back. */
 static bool job(line_t *l, const char *marker, const char *app, const char *action, const char *input,
-                unsigned limit, bool portal, int *result)
+                unsigned limit, int *result)
 {
     uint32_t start = now();
-    if (!app_job_start(app, action, input, limit, portal) || !until(job_busy, true, WAIT))
+    memset(answer.out, 0, sizeof answer.out);
+    app_use(app);
+    int asked = os_request(action, input, strlen(input), limit);
+    if (asked != OS_PENDING || !until(job_pending, true, WAIT))
         return fail("!svc-job-stuck\n");
     const s3_fiber_t *fiber = svc_task(0);
-    *result = app_job_result();
+    *result = answer.result;
     put(l, marker);
     number(l, now() - start);
     number(l, *result);
     number(l, s3_fiber_peak(fiber));
     if (s3_fiber_peak(fiber) * 3 / 2 > fiber->size || !s3_fiber_intact(fiber))
         return fail("!svc-margin\n");
-    return fiber->state == S3_FIBER_DONE && !svc_direct_used();
+    /* Read once: the next read finds no job. */
+    if (os_response(answer.out, 0) != OS_FAILED_REQUEST)
+        return fail("!svc-job-twice\n");
+    app_use(NULL);
+    return fiber->state == S3_FIBER_DONE && !svc_direct_used() && !svc_room_stats().leases;
 }
 
 static bool news(void)
 {
     line_t l = {0};
     int n;
-    if (!job(&l, "@svc-news", "news", "list", "", 8191, false, &n) || n <= 0)
+    if (!job(&l, "@svc-news", "news", "list", "", 8191, &n) || n <= 0)
         return fail("!svc-news\n");
     put(&l, " ");
-    text(&l, app_job_out(), (size_t)n);
+    text(&l, answer.out, (size_t)n);
     say(&l);
     return true;
 }
+
+static bool playing(void)
+{
+    return app_play_running();
+}
+
+/* As much of the page as Nami leaves the room: 65,536 less its 40,348. */
+enum { NAMI_PAGE = 25188 };
+/* The direct services' blocks that found no room on purpose. */
+static unsigned refused_blocks;
 
 static bool nami(void)
 {
     line_t l = {0};
     int n;
-    if (!job(&l, "@svc-albums", "nami", "albums", "0\t0", 8191, false, &n) || n <= 0)
+    if (!job(&l, "@svc-albums", "nami", "albums", "0\t0", 8191, &n) || n <= 0)
         return fail("!svc-albums\n");
     put(&l, " ");
-    text(&l, app_job_out(), (size_t)n);
+    text(&l, answer.out, (size_t)n);
     say(&l);
 
     /* The album, then its cover, decoded and stretched to 96 by 96. */
     l = (line_t){0};
-    if (!job(&l, "@svc-cover", "nami", "cover", "0\tal-1", 18432, false, &n) || n != 18432)
+    if (!job(&l, "@svc-cover", "nami", "cover", "0\tal-1", 18432, &n) || n != 18432)
         return fail("!svc-cover\n");
-    const uint16_t *pixels = (const uint16_t *)(const void *)app_job_out();
+    const uint16_t *pixels = (const uint16_t *)(const void *)answer.out;
     static const unsigned corners[4] = {0, 95, 95 * 96, 95 * 96 + 95};
     for (unsigned i = 0; i < 4; ++i)
         hex(&l, pixels[corners[i]]);
+    /* The cover does not fit beside its own answer in the page above
+     * Nami: the request fails and nothing is left behind. */
+    line_t small = {0};
+    int failed = 0;
+    if (!svc_room_recall())
+        return fail("!svc-lent\n");
+    svc_room_lend(tail, NAMI_PAGE);
+    unsigned misses = svc_direct_failures();
+    bool clean = job(&small, "", "nami", "cover", "0\tal-1", 18432, &failed);
+    refused_blocks = svc_direct_failures() - misses;
+    if (!svc_room_recall())
+        return fail("!svc-lent\n");
+    svc_room_lend(tail, sizeof tail);
+    number(&l, failed);
     say(&l);
+    if (!clean || failed != OS_FAILED_REQUEST || refused_blocks != 1)
+        return fail("!svc-cover-room\n");
 
     /* Play hands the signed list to the player stand-in. */
     l = (line_t){0};
-    if (!job(&l, "@svc-play", "nami", "play", "0\tal-1\t0\t1", 8191, true, &n) || n != 0)
+    uint32_t start = now();
+    if (!app_play_start("0\tal-1\t0\t1") || !until(playing, true, WAIT) || app_play_result())
         return fail("!svc-play\n");
+    put(&l, "@svc-play");
+    number(&l, now() - start);
+    number(&l, app_play_result());
+    number(&l, s3_fiber_peak(svc_task(0)));
     const app_played_t *p = app_played();
     number(&l, p->count);
     number(&l, p->first);
@@ -339,7 +394,7 @@ static bool nami(void)
     put(&l, " ");
     put(&l, p->source);
     say(&l);
-    return true;
+    return !svc_direct_used();
 }
 
 static bool chat_loading(void)
@@ -349,6 +404,7 @@ static bool chat_loading(void)
 
 static bool chat(void)
 {
+    app_use("chat");
     os_chat_settings_t shown;
     if (!os_chat_select(OS_CHAT_CUSTOM) || !os_chat_settings(&shown))
         return fail("!svc-chat-settings\n");
@@ -356,8 +412,8 @@ static bool chat(void)
     uint32_t start = now();
     if (os_chat_send(messages, 1) != OS_CHAT_LOADING || !until(chat_loading, true, WAIT))
         return fail("!svc-chat-stuck\n");
-    static char answer[OS_CHAT_REPLY];
-    os_chat_state_t state = os_chat_read(answer, sizeof answer);
+    static char reply[OS_CHAT_REPLY];
+    os_chat_state_t state = os_chat_read(reply, sizeof reply);
     const s3_fiber_t *fiber = svc_task(0);
     line_t l = {0};
     put(&l, "@svc-chat");
@@ -365,9 +421,13 @@ static bool chat(void)
     number(&l, state);
     number(&l, s3_fiber_peak(fiber));
     put(&l, " ");
-    text(&l, answer, sizeof answer);
+    text(&l, reply, sizeof reply);
     say(&l);
-    return fiber->state == S3_FIBER_DONE;
+    /* The worker keeps the answer until the app ends, then it goes. */
+    bool parked = fiber->state == S3_FIBER_PARKED && svc_room_stats().leases == 1;
+    chat_end_app();
+    app_use(NULL);
+    return parked && fiber->state == S3_FIBER_DONE && !svc_room_stats().leases;
 }
 
 /* ---- Mail and FTP --------------------------------------------------------- */
@@ -376,26 +436,26 @@ static bool mail(void)
 {
     line_t l = {0};
     int n;
-    if (!job(&l, "@svc-mail-list", "mail", "list", "", 8191, false, &n) || n <= 0)
+    if (!job(&l, "@svc-mail-list", "mail", "list", "", 8191, &n) || n <= 0)
         return fail("!svc-mail-list\n");
     put(&l, " ");
-    text(&l, app_job_out(), (size_t)n);
+    text(&l, answer.out, (size_t)n);
     say(&l);
     /* A message nested four multiparts deep, quoted-printable at the bottom. */
     l = (line_t){0};
-    if (!job(&l, "@svc-mail-read", "mail", "read", "777:42", 8191, false, &n) || n <= 0)
+    if (!job(&l, "@svc-mail-read", "mail", "read", "777:42", 8191, &n) || n <= 0)
         return fail("!svc-mail-read\n");
     put(&l, " ");
-    text(&l, app_job_out(), (size_t)n);
+    text(&l, answer.out, (size_t)n);
     say(&l);
     l = (line_t){0};
-    if (!job(&l, "@svc-mail-star", "mail", "star", "777:42\t1", 8191, false, &n) || n)
+    if (!job(&l, "@svc-mail-star", "mail", "star", "777:42\t1", 8191, &n) || n)
         return fail("!svc-mail-star\n");
     say(&l);
     /* A reply: the Message-ID over IMAP, then the mail over SMTP. */
     l = (line_t){0};
     if (!job(&l, "@svc-mail-send", "mail", "send",
-                           "friend@example.test\tRe: Plan\t777:43\nSee you at ten.", 8191, false, &n) || n)
+                           "friend@example.test\tRe: Plan\t777:43\nSee you at ten.", 8191, &n) || n)
         return fail("!svc-mail-send\n");
     say(&l);
     return true;
@@ -428,18 +488,17 @@ static bool card_file(const char *path, uint32_t *size, uint32_t *changed, uint3
 
 static bool ftp(void)
 {
-    ram_card_format();
     line_t l = {0};
     int n;
-    if (!job(&l, "@svc-ftp-list", "ftp", "list", "0\n", 8191, false, &n) || n <= 0)
+    if (!job(&l, "@svc-ftp-list", "ftp", "list", "0\n", 8191, &n) || n <= 0)
         return fail("!svc-ftp-list\n");
     put(&l, " ");
-    text(&l, app_job_out(), (size_t)n);
+    text(&l, answer.out, (size_t)n);
     say(&l);
 
     uint32_t size, changed, hash, before = 0, total;
     l = (line_t){0};
-    if (!job(&l, "@svc-ftp-get", "ftp", "get", "0\nreport.txt\n6000", 8191, false, &n) || n ||
+    if (!job(&l, "@svc-ftp-get", "ftp", "get", "0\nreport.txt\n6000", 8191, &n) || n ||
         !card_file("/ftp/report.txt", &size, &changed, &hash))
         return fail("!svc-ftp-get\n");
     number(&l, size);
@@ -456,7 +515,7 @@ static bool ftp(void)
     made = f && os_close(f) && made;
     s3_files_release();
     l = (line_t){0};
-    if (!made || !job(&l, "@svc-ftp-put", "ftp", "put", "0\nup.bin\n3000", 8191, false, &n) || n)
+    if (!made || !job(&l, "@svc-ftp-put", "ftp", "put", "0\nup.bin\n3000", 8191, &n) || n)
         return fail("!svc-ftp-put\n");
     hex(&l, fnv(up, sizeof up, 2166136261u));
     say(&l);
@@ -467,7 +526,7 @@ static bool ftp(void)
         return fail("!svc-ftp-space\n");
     s3_files_release();
     l = (line_t){0};
-    if (!job(&l, "@svc-ftp-cut", "ftp", "get", "0\ncut.bin\n6000", 8191, false, &n))
+    if (!job(&l, "@svc-ftp-cut", "ftp", "get", "0\ncut.bin\n6000", 8191, &n))
         return fail("!svc-ftp-cut\n");
     os_entry_t e;
     bool absent = !os_look("/ftp/cut.bin", &e) && os_error() == OS_NOT_FOUND;
@@ -480,21 +539,22 @@ static bool ftp(void)
     return absent && ok && after == before;
 }
 
-/* Every fixed block came back and none was missing. */
+/* Every block came back and none was missing but Nami's in the small page. */
 static bool settled(void)
 {
     const s3_fiber_t *spare = svc_task(1);
+    unsigned failures = svc_direct_failures() - refused_blocks;
     line_t l = {0};
     put(&l, "@svc-apps");
     number(&l, svc_direct_used());
-    number(&l, svc_direct_failures());
+    number(&l, failures);
     number(&l, svc_heap_used());
     number(&l, svc_heap_failures());
     number(&l, svc_wifi_holds());
     number(&l, spare->state);
     say(&l);
-    return !svc_direct_used() && !svc_direct_failures() && !svc_heap_used() && !svc_heap_failures() &&
-           !svc_wifi_holds();
+    return !svc_direct_used() && !failures && !svc_heap_used() && !svc_heap_failures() &&
+           !svc_wifi_holds() && !svc_room_stats().leases;
 }
 
 /* ---- The room's line ----------------------------------------------------- */
@@ -532,10 +592,6 @@ static bool both_busy(void)
     return loading() || !mirror.done;
 }
 
-/* Stands for the app page above an open app, lent to the room: a second
- * task's stack, or FTP's data connection. */
-#define TAIL (sizeof(svc_conn_t) > SVC_TASK_STACK + 4096 ? sizeof(svc_conn_t) : SVC_TASK_STACK + 4096)
-static _Alignas(16) uint8_t tail[TAIL];
 
 /* Weather and a second download at once with one connection: the second
  * task borrows its stack from the lent memory, waits in line and then
@@ -609,7 +665,10 @@ void probe(void)
     svc_net_start(seed, set_time, now());
     weather_start();
     emit("@svc-start\n");
-    if (offline() && lease() && synced() && weather() && queue() && news() && nami() && chat() &&
-        lent(mail) && lent(ftp) && settled())
+    ram_card_format();
+    if (!app_accounts())
+        return (void)fail("!svc-accounts\n");
+    if (offline() && lease() && synced() && weather() && queue() && lent(news) && lent(nami) &&
+        lent(chat) && lent(mail) && lent(ftp) && settled())
         emit("@svc-done\n");
 }

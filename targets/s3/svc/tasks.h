@@ -25,3 +25,7 @@ unsigned svc_tasks_step(uint32_t now);
 /* As s3_fiber_due over all live tasks. */
 uint32_t svc_tasks_due(uint32_t now);
 const s3_fiber_t *svc_task(unsigned index);
+/* The fiber behind a handle from xTaskCreatePinnedToCore, so a caller can
+ * lease memory for a task that has not run yet. */
+struct svc_task;
+s3_fiber_t *svc_task_fiber(struct svc_task *task);
