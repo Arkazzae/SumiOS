@@ -51,11 +51,12 @@ TESTS   += $(BUILD)/test_s3_wifi_frames
 TESTS   += $(BUILD)/test_s3_wifi_station
 TESTS   += $(patsubst targets/s3/tests/test_ip_%.c,$(BUILD)/test_s3_ip_%,$(wildcard targets/s3/tests/test_ip_*.c))
 TESTS   += $(BUILD)/test_s3_ble_crypto
+TESTS   += $(BUILD)/test_s3_ble_host
 HEADERS := $(wildcard components/*/include/*/*.h components/*/src/*.h tests/*.h tools/*/*.h \
            sdk/*.h sdk/include/*.h sdk/include/*/*.h)
 
-.PHONY: test clean test-s3-host test-s3-ota test-s3-interop test-s3-wifi
-test: $(TESTS) test-s3-host test-s3-interop test-s3-wifi
+.PHONY: test clean test-s3-host test-s3-ota test-s3-interop test-s3-wifi test-s3-ble
+test: $(TESTS) test-s3-host test-s3-interop test-s3-wifi test-s3-ble
 	@fail=0; for t in $(TESTS); do \
 	  if $$t; then echo "ok    $$(basename $$t)"; else echo "FAIL  $$(basename $$t)"; fail=1; fi; \
 	done; exit $$fail
@@ -298,6 +299,19 @@ S3_BLE_CRYPTO := targets/s3/ble/crypto.c targets/s3/wifi/crypto.c targets/s3/tes
 $(BUILD)/test_s3_ble_crypto: targets/s3/tests/test_ble_crypto.c $(S3_BLE_CRYPTO) $(S3_BLE_HEADERS) tests/test.h
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) $(SAN) $(OPENSSL_FLAGS) -o $@ $(filter %.c,$^) -lcrypto
+
+S3_BLE := $(wildcard targets/s3/ble/*.c) targets/s3/wifi/crypto.c targets/s3/tests/ble_p256_openssl.c
+$(BUILD)/test_s3_ble_host: targets/s3/tests/test_ble_host.c $(S3_BLE) $(S3_BLE_HEADERS) tests/test.h
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) $(SAN) $(OPENSSL_FLAGS) -o $@ $(filter %.c,$^) -lcrypto
+
+$(BUILD)/ble_bridge: targets/s3/tests/ble_bridge.c $(S3_BLE) $(S3_BLE_HEADERS)
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) $(SAN) $(OPENSSL_FLAGS) -o $@ $(filter %.c,$^) -lcrypto
+
+# The host against a central written in Python from the specifications.
+test-s3-ble: $(BUILD)/ble_bridge
+	$(PYTHON) -BS targets/s3/tests/test_ble.py $(BUILD)/ble_bridge
 
 $(BUILD)/test_s3_vault_random: targets/s3/tests/test_vault_random.c targets/s3/tests/adc_model.h \
                                targets/s3/battery.c targets/s3/battery.h targets/s3/vault_random.c \
