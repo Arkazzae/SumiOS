@@ -61,6 +61,11 @@ void tls_chacha_seal(const uint8_t key[32], const uint8_t nonce[12], const uint8
                      uint8_t *text, size_t size, uint8_t tag[16]);
 bool tls_chacha_open(const uint8_t key[32], const uint8_t nonce[12], const uint8_t *aad, size_t aad_size,
                      uint8_t *text, size_t size, const uint8_t tag[16]);
+/* Raw ChaCha20 and Poly1305 for SSH's chacha20-poly1305@openssh.com. The
+ * stream starts at block 1. Poly1305 takes any length, with no padding. */
+void tls_chacha_block(const uint8_t key[32], const uint8_t nonce[12], uint32_t counter, uint8_t out[64]);
+void tls_chacha_xor(const uint8_t key[32], const uint8_t nonce[12], uint8_t *data, size_t size);
+void tls_poly1305(const uint8_t key[32], const uint8_t *data, size_t size, uint8_t tag[16]);
 
 /* Records, shared by the client and the server. version is 13 or 12. */
 typedef struct {
@@ -99,6 +104,11 @@ typedef struct {
 void tls_x_start(tls_ladder_t *job, const uint8_t key[32], const uint8_t point[32]);
 bool tls_x_step(tls_ladder_t *job, unsigned budget);
 bool tls_x_finish(tls_ladder_t *job, uint8_t result[32]);
+/* The field arithmetic under it, mod 2^255 - 19, for Ed25519. Inputs are
+ * any carried elements, outputs are carried: every limb at most 15 bits. */
+void tls_fe_add(fe_t r, const fe_t a, const fe_t b);
+void tls_fe_sub(fe_t r, const fe_t a, const fe_t b);
+void tls_fe_mul(fe_t r, const fe_t a, const fe_t b);
 
 /* RSA, RFC 8017. Moduli of 2048 to 4096 bits. The public operation is
  * variable time. Signing uses the CRT in constant time. */

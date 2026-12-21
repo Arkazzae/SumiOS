@@ -59,6 +59,21 @@ static void swap(fe_t a, fe_t b, unsigned flag)
     }
 }
 
+void tls_fe_add(fe_t r, const fe_t a, const fe_t b)
+{
+    sum(r, a, b);
+}
+
+void tls_fe_sub(fe_t r, const fe_t a, const fe_t b)
+{
+    difference(r, a, b);
+}
+
+void tls_fe_mul(fe_t r, const fe_t a, const fe_t b)
+{
+    multiply(r, a, b);
+}
+
 void tls_x_start(tls_ladder_t *j, const uint8_t key[32], const uint8_t point[32])
 {
     memset(j, 0, sizeof *j);

@@ -76,11 +76,13 @@ static void decode(uint32_t x[5], const uint8_t bytes[16])
 
 typedef struct { uint32_t r[5], h[5]; } poly_t;
 
-static void absorb(poly_t *p, const uint8_t bytes[16])
+/* top is 2^128 within the block, as limb 4 holds it: set for every whole
+ * block, clear for a raw Poly1305 tail that carries its own 1 byte. */
+static void absorb_block(poly_t *p, const uint8_t bytes[16], uint32_t top)
 {
     uint32_t x[5];
     decode(x, bytes);
-    x[4] |= 1u << 24;
+    x[4] |= top;
     for (unsigned i = 0; i < 5; ++i)
         x[i] += p->h[i];
     uint64_t t[5] = {0};
@@ -100,6 +102,11 @@ static void absorb(poly_t *p, const uint8_t bytes[16])
         p->h[i] = t[i];
 }
 
+static void absorb(poly_t *p, const uint8_t bytes[16])
+{
+    absorb_block(p, bytes, 1u << 24);
+}
+
 static void absorb_padded(poly_t *p, const uint8_t *data, size_t size)
 {
     while (size >= 16) {
@@ -114,41 +121,82 @@ static void absorb_padded(poly_t *p, const uint8_t *data, size_t size)
     }
 }
 
+/* Conditional subtraction of 2^130 - 5, followed by s mod 2^128. */
+static void finish(poly_t *p, const uint8_t s[16], uint8_t out[16])
+{
+    uint32_t c = 5, q[5];
+    for (unsigned i = 0; i < 5; ++i) {
+        c += p->h[i];
+        q[i] = c & MASK;
+        c >>= 26;
+    }
+    for (unsigned i = 0; i < 5; ++i)
+        p->h[i] ^= (0u - c) & (q[i] ^ p->h[i]);
+    uint64_t acc = 0;
+    for (unsigned i = 0; i < 4; ++i) {
+        uint32_t w = (p->h[i] >> (6 * i)) | (p->h[i + 1] << (26 - 6 * i));
+        acc += (uint64_t)w + load(s + 4 * i);
+        store(out + 4 * i, acc);
+        acc >>= 32;
+    }
+    vault_wipe(q, sizeof q);
+    vault_wipe(p, sizeof *p);
+}
+
+static void clamp(uint8_t r[16])
+{
+    for (unsigned i = 3; i < 16; i += 4)
+        r[i] &= 15;
+    for (unsigned i = 4; i < 16; i += 4)
+        r[i] &= 252;
+}
+
 static void tag(const uint8_t *key, const uint8_t *nonce, const uint8_t *aad, size_t aad_size,
                 const uint8_t *data, size_t size, uint8_t out[16])
 {
     uint8_t secret[64], lengths[16] = {0};
     poly_t p = {0};
     block(key, nonce, 0, secret);
-    for (unsigned i = 3; i < 16; i += 4)
-        secret[i] &= 15;
-    for (unsigned i = 4; i < 16; i += 4)
-        secret[i] &= 252;
+    clamp(secret);
     decode(p.r, secret);
     absorb_padded(&p, aad, aad_size);
     absorb_padded(&p, data, size);
     store(lengths, aad_size);
     store(lengths + 8, size);
     absorb(&p, lengths);
-    /* Conditional subtraction of 2^130 - 5, followed by s mod 2^128. */
-    uint32_t c = 5, q[5];
-    for (unsigned i = 0; i < 5; ++i) {
-        c += p.h[i];
-        q[i] = c & MASK;
-        c >>= 26;
-    }
-    for (unsigned i = 0; i < 5; ++i)
-        p.h[i] ^= (0u - c) & (q[i] ^ p.h[i]);
-    uint64_t acc = 0;
-    for (unsigned i = 0; i < 4; ++i) {
-        uint32_t w = (p.h[i] >> (6 * i)) | (p.h[i + 1] << (26 - 6 * i));
-        acc += (uint64_t)w + load(secret + 16 + 4 * i);
-        store(out + 4 * i, acc);
-        acc >>= 32;
-    }
-    vault_wipe(q, sizeof q);
-    vault_wipe(&p, sizeof p);
+    finish(&p, secret + 16, out);
     vault_wipe(secret, sizeof secret);
+}
+
+/* The pieces OpenSSH's chacha20-poly1305 builds on: one block, the stream
+ * from block 1, and Poly1305 of RFC 8439 section 2.5 over any length. */
+void tls_chacha_block(const uint8_t key[32], const uint8_t nonce[12], uint32_t counter, uint8_t out[64])
+{
+    block(key, nonce, counter, out);
+}
+
+void tls_chacha_xor(const uint8_t key[32], const uint8_t nonce[12], uint8_t *data, size_t size)
+{
+    stream(key, nonce, data, size);
+}
+
+void tls_poly1305(const uint8_t key[32], const uint8_t *data, size_t size, uint8_t out[16])
+{
+    uint8_t r[16], tail[16] = {0};
+    poly_t p = {0};
+    memcpy(r, key, 16);
+    clamp(r);
+    decode(p.r, r);
+    for (; size >= 16; data += 16, size -= 16)
+        absorb(&p, data);
+    if (size) {
+        memcpy(tail, data, size);
+        tail[size] = 1;
+        absorb_block(&p, tail, 0);
+    }
+    finish(&p, key + 16, out);
+    vault_wipe(r, sizeof r);
+    vault_wipe(tail, sizeof tail);
 }
 
 void tls_chacha_seal(const uint8_t key[32], const uint8_t nonce[12], const uint8_t *aad, size_t aad_size,

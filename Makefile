@@ -59,6 +59,7 @@ TESTS   += $(BUILD)/test_s3_ble_crypto
 TESTS   += $(BUILD)/test_s3_ble_host
 TESTS   += $(BUILD)/test_s3_ble_p256
 TESTS   += $(BUILD)/test_s3_tls_ec
+TESTS   += $(BUILD)/test_s3_ssh_crypto
 HEADERS := $(wildcard components/*/include/*/*.h components/*/src/*.h tests/*.h tools/*/*.h \
            sdk/*.h sdk/include/*.h sdk/include/*/*.h)
 
@@ -175,6 +176,15 @@ S3_CRYPTO_HEADERS := $(wildcard targets/s3/crypto/*.h)
 $(BUILD)/test_s3_tls_ec: targets/s3/tests/test_tls_ec.c $(S3_CRYPTO) $(S3_CRYPTO_HEADERS) tests/test.h
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) $(SAN) $(OPENSSL_FLAGS) -o $@ $(filter %.c,$^) -lcrypto
+
+# The SSH client's own primitives: Ed25519 and OpenSSH's chacha20-poly1305
+# pieces, against RFC 8032, RFC 8439 and OpenSSL.
+S3_SSH_CRYPTO := targets/s3/ssh/ed25519.c targets/s3/tls/aead.c targets/s3/tls/curve.c targets/s3/tls/hash.c \
+                 targets/s3/boot/loader/sha256.c $(S3_CRYPTO)
+$(BUILD)/test_s3_ssh_crypto: targets/s3/tests/test_ssh_crypto.c $(S3_SSH_CRYPTO) targets/s3/ssh/ed25519.h \
+                             $(S3_CRYPTO_HEADERS) targets/s3/tls/crypto.h tests/test.h
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) $(SAN) $(OPENSSL_FLAGS) -DED25519_SIGN -o $@ $< $(S3_SSH_CRYPTO) -lcrypto
 
 $(BUILD)/test_s3_tls_vectors: targets/s3/tests/test_tls_vectors.c $(S3_CRYPTO) $(S3_CRYPTO_HEADERS) tests/test.h
 	@mkdir -p $(@D)
