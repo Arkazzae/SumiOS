@@ -1296,8 +1296,7 @@ Tests:
   [`wg_try.c`](../tests/wg_try.c), against a WireGuard we did not write.
   The peer is the Linux kernel's, in a network namespace of its own. That
   needs root, `wg` and Python 3.12, and the test skips without them; on
-  GitHub it runs in the `wireguard` job of `tests.yml`, where a missing
-  part is a failure. `--peer COMMAND` takes a peer in user space instead.
+  GitHub it runs in `wireguard.yml`, where a missing part is a failure. `--peer COMMAND` takes a peer in user space instead.
   Fresh keys every run, and these cases:
   * either side starts, with and without a pre-shared key; ping and UDP
     echo both ways with 0, 1, 15, 16, 17 and 1,392 bytes;
