@@ -45,7 +45,7 @@ live values per frame and parks at the bottom. The scheduler side steps
 from up to 22 frames deep. After each spill a probe reads WINDOWSTART
 and requires exactly the current frame's bit. A fourth fiber overflows a
 1 KiB stack into a padded buffer. The canary catches it and the others
-keep running. A switch costs about 550 to 730 emulated cycles, including
+keep running. A switch costs about 540 to 780 emulated cycles, including
 the step bookkeeping and both canary checks. QEMU cycles are not chip
 timings.
 
@@ -140,14 +140,15 @@ The [host test](../tests/test_svc.c) runs the release `weather.c`,
 `forecast.c` and `city_api.c` unchanged. `os_weather_request` creates a
 task through the FreeRTOS shim. The task calls the native `download`.
 An OpenSSL server on 127.0.0.1 presents a leaf for `api.open-meteo.com`
-from a test CA made for each run, and serves Open-Meteo-shaped JSON.
+from a test CA made for each run, sends two session tickets after the
+handshake and serves Open-Meteo-shaped JSON.
 
 Covered: success with a length, chunked and close-delimited bodies, a
-100 Continue, a malformed reply, a slow server, a stalled server and its
+100 Continue, a reply with a value out of range or broken JSON, a slow server, a stalled server and its
 15-second timeout, redirects to another host and to a relative path,
 refused redirects to HTTP, a redirect loop, a 2,100-byte header field, a
 server that closes early with and without close_notify, bad and
-overflowing chunk sizes, chunk data longer than its size, 404, limits,
+chunk sizes that overflow 64 bits, chunk data longer than its size, 404, limits,
 offline Wi-Fi and the saved forecast after a restart. Timeouts run on
 virtual time, a hundred times faster than real time.
 

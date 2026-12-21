@@ -5,10 +5,12 @@ struct svc_task {
     s3_fiber_t fiber;
     TaskFunction_t fn;
     void *arg;
-    uint8_t stack[SVC_TASK_STACK] __attribute__((aligned(16)));
 };
 
 static struct svc_task tasks[SVC_TASKS];
+/* Apart from the control blocks, so an overflow past a canary cannot
+ * reach the fiber the check reads. */
+static uint8_t stacks[SVC_TASKS][SVC_TASK_STACK] __attribute__((aligned(16)));
 
 static int run(void *arg)
 {
@@ -37,7 +39,7 @@ BaseType_t xTaskCreatePinnedToCore(TaskFunction_t fn, const char *name, uint32_t
             continue;
         t->fn = fn;
         t->arg = arg;
-        if (!s3_fiber_start(&t->fiber, t->stack, sizeof t->stack, run, t))
+        if (!s3_fiber_start(&t->fiber, stacks[i], sizeof stacks[i], run, t))
             return pdFAIL;
         if (handle)
             *handle = t;

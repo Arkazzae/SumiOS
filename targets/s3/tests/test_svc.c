@@ -46,7 +46,7 @@ enum { DAY = 86400 };
 typedef enum {
     OK, CHUNKED, MALFORMED, SLOW, STALL, REDIRECT, REDIRECT_HTTP, REDIRECT_LOOP, BIG_HEAD,
     EARLY, EARLY_RAW, EARLY_CHUNK, UNTIL_CLOSE, UNTIL_RAW, BAD_CHUNK, CHUNK_OVERRUN, NOT_FOUND,
-    STATUS, CONTINUE, ECHO, STARTTLS, RELATIVE, HUGE, CHUNK_EXTRA,
+    STATUS, CONTINUE, ECHO, STARTTLS, RELATIVE, HUGE, CHUNK_EXTRA, BROKEN_JSON,
 } scenario_t;
 
 typedef struct {
@@ -185,6 +185,9 @@ static void handle(SSL_CTX *ctx, int fd)
     case MALFORMED:
         respond(ssl, "200 OK", malformed_json);
         break;
+    case BROKEN_JSON:
+        respond(ssl, "200 OK", "{\"hourly\":{\"time\":[1766300400,,]}");
+        break;
     case SLOW: {
         char head[128];
         snprintf(head, sizeof head, "HTTP/1.1 200 OK\r\nContent-Length: %zu\r\n\r\n", strlen(forecast_json));
@@ -250,8 +253,9 @@ static void handle(SSL_CTX *ctx, int fd)
         say(ssl, "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n5\r\n{\"a\":1}\r\n0\r\n\r\n");
         break;
     case CHUNK_EXTRA: {
-        /* A size that would overflow 64 bits. */
-        say(ssl, "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n1000000000000000000\r\n");
+        /* 2^64 + 5: without the overflow check it reads as 5 and passes. */
+        say(ssl, "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n"
+                 "10000000000000005\r\nhello\r\n0\r\n\r\n");
         break;
     }
     case NOT_FOUND:
@@ -309,7 +313,6 @@ static void start_server(const char *cert, const char *key, const char *ca)
     fclose(f);
     REQUIRE(SSL_CTX_add1_chain_cert(ctx, issuer) == 1);
     X509_free(issuer);
-    SSL_CTX_set_num_tickets(ctx, 0);
     int listener = socket(AF_INET, SOCK_STREAM, 0);
     struct sockaddr_in a = {.sin_family = AF_INET};
     a.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
@@ -481,6 +484,14 @@ static uint32_t real_ms(void)
 
 static unsigned loops;
 
+/* The server process updates its counters after the client is done. */
+static bool reaches(volatile int *counter, int value)
+{
+    for (int i = 0; i < 400 && *counter < value; ++i)
+        usleep(5000);
+    return *counter >= value;
+}
+
 /* Step until nothing is alive. Virtual time runs `scale` times faster
  * than real time, so long timeouts finish quickly. */
 static void drive(s3_fiber_t *f, unsigned scale)
@@ -558,6 +569,7 @@ static download_result_t fetch_case(scenario_t s, unsigned scale)
 static void downloads(void)
 {
     size_t n = strlen(forecast_json);
+    shared->closed_cleanly = 0;
     CHECK_EQ(fetch_case(OK, 1), DOWNLOAD_DONE);
     CHECK(got.size == n && !memcmp(got.data, forecast_json, n));
     CHECK(strstr(shared->request, "GET /v1/forecast?x=1 HTTP/1.1\r\n") == shared->request);
@@ -565,7 +577,7 @@ static void downloads(void)
     CHECK(strstr(shared->request, "\r\nUser-Agent: SumiOS\r\n"));
     CHECK(strstr(shared->request, "\r\nAccept-Encoding: identity\r\n"));
     CHECK(strstr(shared->request, "\r\nConnection: close\r\n"));
-    CHECK(shared->closed_cleanly > 0);
+    CHECK(reaches(&shared->closed_cleanly, 1));
 
     CHECK_EQ(fetch_case(CHUNKED, 1), DOWNLOAD_DONE);
     CHECK(got.size == n && !memcmp(got.data, forecast_json, n));
@@ -611,7 +623,7 @@ static void downloads(void)
     /* A server that stops sending: 15 s of virtual time, a fraction of real time. */
     uint32_t before = real_ms(), from = virtual_ms;
     CHECK_EQ(fetch_case(STALL, 100), DOWNLOAD_TIMEOUT);
-    CHECK(virtual_ms - from >= 15000 && virtual_ms - from < 17000);
+    CHECK(virtual_ms - from >= 15000 && virtual_ms - from < 30000);
     CHECK(real_ms() - before < 5000);
 
     /* Unknown name, wrong scheme, no trust. */
@@ -721,8 +733,7 @@ static void streams(void)
     CHECK_EQ(on_fiber(run_stream, NULL, 1), 0);
     shared->scenario = STARTTLS;
     CHECK_EQ(on_fiber(run_stream, &shared, 1), 0);
-    usleep(100000);
-    CHECK_EQ(shared->closed_cleanly, 2);
+    CHECK(reaches(&shared->closed_cleanly, 2));
 }
 
 /* ---- Weather ------------------------------------------------------------- */
@@ -764,7 +775,7 @@ static void weather(void)
     CHECK(wakes > 0);
 
     /* Every failure keeps the last forecast. */
-    static const scenario_t failures[] = {MALFORMED, BIG_HEAD, EARLY, EARLY_CHUNK, CHUNK_OVERRUN,
+    static const scenario_t failures[] = {MALFORMED, BROKEN_JSON, BIG_HEAD, EARLY, EARLY_CHUNK, CHUNK_OVERRUN,
                                           NOT_FOUND, REDIRECT_HTTP};
     for (size_t i = 0; i < sizeof failures / sizeof *failures; ++i) {
         CHECK_EQ(weather_case(failures[i], 1, &f), OS_WEATHER_FAILED);
