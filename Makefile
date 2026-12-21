@@ -47,8 +47,9 @@ TESTS   += $(BUILD)/test_s3_format $(BUILD)/test_s3_sd $(BUILD)/test_s3_fat $(BU
 TESTS   += $(BUILD)/test_s3_cache $(BUILD)/test_s3_card $(BUILD)/test_s3_update
 TESTS   += $(BUILD)/test_s3_tls_interop $(BUILD)/test_s3_tls_cert $(BUILD)/test_s3_tls
 TESTS   += $(BUILD)/test_s3_wifi_crypto
-TESTS   += $(BUILD)/test_s3_wifi_crypto $(BUILD)/test_s3_wifi_frames
-TESTS   += $(BUILD)/test_s3_wifi_crypto $(BUILD)/test_s3_wifi_frames $(BUILD)/test_s3_wifi_station
+TESTS   += $(BUILD)/test_s3_wifi_frames
+TESTS   += $(BUILD)/test_s3_wifi_station
+TESTS   += $(patsubst targets/s3/tests/test_ip_%.c,$(BUILD)/test_s3_ip_%,$(wildcard targets/s3/tests/test_ip_*.c))
 HEADERS := $(wildcard components/*/include/*/*.h components/*/src/*.h tests/*.h tools/*/*.h \
            sdk/*.h sdk/include/*.h sdk/include/*/*.h)
 
@@ -156,6 +157,14 @@ $(BUILD)/test_s3_tls_cert: targets/s3/tests/test_tls_cert.c $(S3_TLS_CHAIN) $(S3
 $(BUILD)/test_s3_tls: targets/s3/tests/test_tls.c targets/s3/tls/client.c $(S3_TLS_CHAIN) $(S3_TLS) $(S3_TLS_HEADERS)
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) $(SAN) $(OPENSSL_FLAGS) -o $@ $< targets/s3/tests/tls_chain.c $(S3_TLS) -lssl -lcrypto
+
+# The IPv4 stack and its services against simulated peers. The QEMU
+# test link is Xtensa only. Nothing leaves the process.
+S3_IP := $(filter-out targets/s3/ip/opencores.c,$(wildcard targets/s3/ip/*.c)) targets/s3/boot/loader/sha256.c
+S3_IP_HEADERS := $(wildcard targets/s3/ip/*.h) targets/s3/tests/ip_wire.h targets/s3/boot/loader/sha256.h tests/test.h
+$(BUILD)/test_s3_ip_%: targets/s3/tests/test_ip_%.c $(S3_IP) $(S3_IP_HEADERS)
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) $(SAN) -o $@ $< $(S3_IP)
 
 $(BUILD)/s3_page.h: targets/s3/net/page.py targets/s3/net/index.html version.txt
 	@mkdir -p $(@D)
