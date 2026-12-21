@@ -94,7 +94,7 @@ If you write into `s->pixels` yourself, tell the system which columns changed wi
 
 ## See what it costs
 
-In the [simulator](test-an-app.md#look-closely-in-the-simulator), tick **Tint what changed**. The columns that `draw` touched are coloured. If the whole screen is tinted while only a clock changes, something still draws everything.
+In the [simulator](test-an-app.md#look-closely-in-the-simulator), tick **Tint what changed**. Pixels with a new colour turn red: that is the part worth drawing. Pixels you draw again in the same colour stay as they are there, but the device still sends their columns.
 
 A full screen takes 13.4 ms to send, out of 16.8 ms between two pictures of the panel. The numbers for each kind of drawing are in [Rendering](../rendering.md).
 

@@ -7,7 +7,7 @@
 | To see | Use |
 | --- | --- |
 | Each picture of an animation | **Pause**, then **One picture**, or **Quarter speed** |
-| What `draw` touches | **Tint what changed** |
+| Which pixels got a new colour | **Tint what changed** |
 | A missing or full card, an unset clock, a dead sensor | The boxes under **Problems** |
 | The device leaning | Drag the dot under **Tilt** |
 | The app opening again | Esc or F1, then **Open again** |
