@@ -10,8 +10,9 @@ US = 40  # cycles a microsecond in download mode
 POINTS = ("tl", "tr", "bl", "br", "mid")
 LOST = 2  # S3_DISPLAY_LOST, the answer to a DMA clock that went off
 TRIVIAL_US = (13000, 16000)  # 240 x 136 x 16 bits at 40 MHz are 13,056 us
-CPU_US = (24000, 30000)  # 240 x 136 x 16 bits at 20 MHz are 26,112 us
-BY_CPU = 20  # pictures timed by the CPU
+CPU_US = 26000  # at least: 240 x 136 x 16 bits at 20 MHz are 26,112 us
+CPU_PERCENT = 105  # at most, of s3_panel_draw at the same clock: 135 rows and no window
+BY_CPU = 20  # pictures timed by the CPU, and by s3_panel_draw
 WINDOW_US = 250  # two readings of the scan line and three commands
 LINE_US = (46.0, 52.0)  # 16,812 us / 344 lines
 TEXT_KEYS = ("phase", "at", "what", "when", "reason")
@@ -177,14 +178,24 @@ def judge(rows):
                 ("errors", 0, "the first picture by the CPU failed")):
             if row[key] != want:
                 why.append(f"{reason} ({key}={row[key]:x})")
+    draw = None
+    for row in exactly("time", 1, what="draw"):
+        if row["errors"]:
+            why.append(f"s3_panel_draw: {row['errors']} errors")
+        elif row["n"] != BY_CPU:
+            why.append(f"s3_panel_draw: {row['n']} pictures instead of {BY_CPU}")
+        else:
+            draw = row
     for row in exactly("time", 1, what="cpu"):
         average = row["total"] / row["n"] / US if row["n"] else 0
         if row["errors"]:
             why.append(f"by the CPU: error {row['error']:x}")
         elif row["n"] != BY_CPU:
             why.append(f"by the CPU: {row['n']} pictures instead of {BY_CPU}")
-        elif not CPU_US[0] <= average <= CPU_US[1]:
-            why.append(f"by the CPU: {average:.0f} us a picture, outside {CPU_US}")
+        elif average < CPU_US:
+            why.append(f"by the CPU: {average:.0f} us a picture, faster than the wire")
+        elif draw and row["total"] * 100 > draw["total"] * CPU_PERCENT:
+            why.append(f"by the CPU: {row['total'] / draw['total']:.3f} times s3_panel_draw")
     return why
 
 
@@ -195,8 +206,9 @@ def report(data):
         if row["tag"] == "scan":
             print(f"scan line read: {row['read'] / US:.1f} us, longest {row['longest'] / US:.1f} us, "
                   f"lines {row['min']} to {row['max']}, {row['ones']} of {row['n']} in the pause")
-        if row["tag"] == "time" and row["what"] == "cpu" and row["n"]:
-            print(f"by the CPU: {row['total'] / row['n'] / US:.0f} us a picture "
+        if row["tag"] == "time" and row["what"] in ("draw", "cpu") and row["n"]:
+            name = "s3_panel_draw" if row["what"] == "draw" else "by the CPU"
+            print(f"{name}: {row['total'] / row['n'] / US:.0f} us a picture "
                   f"(longest {row['longest'] / US:.0f}), {row['n']} pictures, errors {row['errors']}")
         elif row["tag"] == "time" and row["n"]:
             n = row["n"]
@@ -216,6 +228,9 @@ def report(data):
         if row["tag"] == "loss":
             print(f"DMA clock off, {row['when']}: errors {row['errors']}, code {row['error']:x}, "
                   f"{row['us']} us")
+    timed = {r["what"]: r["total"] / r["n"] for r in rows if r["tag"] == "time" and r["n"]}
+    if "draw" in timed and "cpu" in timed:
+        print(f"by the CPU / s3_panel_draw: {timed['cpu'] / timed['draw']:.3f}")
     why = judge(rows)
     for reason in why:
         print("failed: " + reason)

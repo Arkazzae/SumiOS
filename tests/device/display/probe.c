@@ -499,6 +499,28 @@ static void losses(void)
     read_points("recovered");
 }
 
+/* Today's drawing of a plain picture, at the same clock as the CPU's way. */
+static void time_draw(void)
+{
+    uint32_t total = 0, longest = 0, errors = 0, n = 0;
+    clear();
+    for (; n < BY_CPU && !errors; ++n) {
+        uint32_t before = ccount();
+        errors += !s3_panel_draw(pixels);
+        uint32_t spent = ccount() - before;
+        total += spent;
+        longest = spent > longest ? spent : longest;
+        s3_ram_progress();
+    }
+    begin("time");
+    word("what", "draw");
+    num("n", n);
+    num("total", total);
+    num("longest", longest);
+    num("errors", errors);
+    end();
+}
+
 /* Plain pictures by the CPU, only the sending timed. The arena's two strips
  * are already of one colour. */
 static void time_by_cpu(void)
@@ -508,8 +530,8 @@ static void time_by_cpu(void)
     tally_t fill = {0};
     picture(PLAIN, 0, W, 0, &fill);
     for (; n < BY_CPU && !fill.errors && !errors; ++n) {
-        errors += s3_display_window(0, W) != 0;
         uint32_t before = ccount();
+        errors += s3_display_window(0, W) != 0;
         for (unsigned x = 0; x < W && !errors; x += S3_DISPLAY_COLUMNS)
             errors += !s3_display_strip() || !s3_display_send(S3_DISPLAY_COLUMNS);
         while (s3_display_poll()) {}
@@ -592,6 +614,7 @@ void probe(unsigned entry)
 
     /* What the known path leaves in the panel. */
     stage("reference");
+    time_draw();
     for (unsigned y = 0; y < H; ++y)
         for (unsigned x = 0; x < W; ++x)
             pixels[y * W + x] = corner_pixel(x, y);

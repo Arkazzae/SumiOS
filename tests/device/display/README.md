@@ -21,7 +21,8 @@ coloured background with two pictures and white bars, sent again and again.
 ## Steps
 
 1. The CPU clock of download mode, the panel's ID and MADCTL.
-2. The corner picture with `s3_panel_draw`, five pixels read back with RAMRD.
+2. The sending time of 20 plain pictures by `s3_panel_draw`. Then the corner
+   picture with it, five pixels read back with RAMRD.
 3. The panel cleared, the same picture in strips, the same pixels read after
    `s3_display_stop`. They must be equal.
 4. A block of 48 columns at column 96: read inside and outside both edges.
@@ -35,7 +36,7 @@ coloured background with two pictures and white bars, sent again and again.
    where it must fail and then start again.
 8. The CPU's way, last because it is for good: two such losses in a row, each
    followed by `s3_display_again`, then the corner picture with its pixels read
-   back and the sending time of 20 plain pictures.
+   back and the time of 20 plain pictures, window and strips.
 
 A `way` line says whether the DMA or the CPU sends: after the first strip
 picture, before the last step and whenever the driver changes.
@@ -55,7 +56,8 @@ loss under a strip always has one. They do not change the verdict.
 - Every `way` line up to the last step says DMA.
 - In the last step each loss is `S3_DISPLAY_LOST` and `s3_display_again`
   starts again, by the CPU after the second. The pixels read back as before
-  and a picture takes 24 to 30 ms.
+  and a picture takes at least 26 ms, as the wire alone needs 26.1, and at most
+  1.05 times `s3_panel_draw`'s of step 2, which has one row less and no window.
 - The loss between pictures is survived, the one under a strip reports
   `S3_DISPLAY_LOST`, and the next picture is right.
 

@@ -25,6 +25,7 @@ def run():
     add("chip", reset=21, sysclk=0, cpuper=0, mhz=40)
     add("stage", at="panel")
     add("panel", id=0x8181b3, madctl=0x6c)
+    add("time", what="draw", n=20, total=20 * 26500 * 40, longest=1070000, errors=0)
     pixels("reference")
     add("panel", id=0x8181b3, madctl=0x48)
     add("corners", errors=0, error=0)
@@ -143,8 +144,10 @@ class Rule(unittest.TestCase):
             ("cpu", {}, {"errors": 1}, "the first picture by the CPU failed"),
             ("time", {"what": "cpu"}, {"errors": 1, "error": 16}, "by the CPU: error 10"),
             ("time", {"what": "cpu"}, {"n": 19}, "19 pictures instead of 20"),
-            ("time", {"what": "cpu"}, {"total": 20 * 23999 * 40}, "outside (24000, 30000)"),
-            ("time", {"what": "cpu"}, {"total": 20 * 30001 * 40}, "outside (24000, 30000)"),
+            ("time", {"what": "cpu"}, {"total": 20 * 25999 * 40}, "faster than the wire"),
+            ("time", {"what": "cpu"}, {"total": 20 * 26500 * 40 * 106 // 100}, "1.060 times s3_panel_draw"),
+            ("time", {"what": "draw"}, {"n": 19}, "s3_panel_draw: 19 pictures instead of 20"),
+            ("time", {"what": "draw"}, {"errors": 1}, "s3_panel_draw: 1 errors"),
         ]
         for tag, match, change, reason in cases:
             rows = run()
@@ -156,6 +159,27 @@ class Rule(unittest.TestCase):
                 why = judge(parse(log(rows)))
                 self.assertEqual(len(why), 1, why)
                 self.assertIn(reason, why[0])
+
+    def test_the_cpu_against_draw(self):
+        cpu = {"what": "cpu"}
+        for total in (20 * 26000 * 40, 20 * 26500 * 40 * 105 // 100):
+            self.assertEqual(self.reasons({"total": total}, "time", **cpu), [])
+        # No absolute limit above: only s3_panel_draw's.
+        rows = run()
+        for tag, fields in rows:
+            if tag == "time" and fields["what"] in ("draw", "cpu"):
+                fields["total"] = 20 * 40000 * 40
+        self.assertEqual(judge(parse(log(rows))), [])
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            report(log(run()))
+        self.assertIn("s3_panel_draw: 26500 us a picture", out.getvalue())
+        self.assertIn("by the CPU: 27000 us a picture", out.getvalue())
+        self.assertIn("by the CPU / s3_panel_draw: 1.019", out.getvalue())
+        rows = [r for r in run() if not (r[0] == "time" and r[1]["what"] == "draw")]
+        why = judge(parse(log(rows)))
+        self.assertEqual(len(why), 1, why)
+        self.assertIn("0 time lines", why[0])
+        self.assertIn("draw", why[0])
 
     def test_a_late_change_fails(self):
         """A change that only its own line tells of."""
