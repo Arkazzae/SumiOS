@@ -551,7 +551,7 @@ One Cardputer ADV, December 2026, ESP-IDF 6.1.1, SPI2 through the GPIO matrix, w
 | Both off again | All of it comes back, five times out of five |
 | Country in the beacon of a Wi-Fi router | Sent by 2 of 2 networks in reach |
 | Free heap with the launcher on screen | 340,320 bytes, the largest block 286,720. Running apps costs the system 1,664 bytes when none is open |
-| Opening an installed app (`tests/device/apps`) | 0.5 ms. From Enter to the app's first picture on the panel 13.2 to 13.7 ms, at most 15.2 to 15.8 ms in 100 openings |
+| Opening an installed app (`tests/device/apps` at the tag `last-esp-idf`) | 0.5 ms. From Enter to the app's first picture on the panel 13.2 to 13.7 ms, at most 15.2 to 15.8 ms in 100 openings |
 | 100 openings and closings of each test app | Free heap and the largest block are the same before and after, to the byte |
 | Full frames drawn by an app | 59.6 per second, every refresh |
 | Calling the system from an app | 1000 calls of `gfx_grey` take 36,230 cycles from the system, 35,087 to 36,126 from an app straight through the table and 69,719 to 71,249 through the stub. The stub costs 34 to 36 cycles a call, depending on where the code lies |
@@ -584,7 +584,7 @@ The same device, one 32 GB card (SDHC, FAT32), SPI3 through the GPIO matrix at 2
 
 ### 10.2 Wi-Fi and Bluetooth through `components/radio`
 
-The same device, `tests/device/radio`, with nothing joined. An app's memory is one block of 79,616 bytes taken first, as an open app takes it.
+The same device, `tests/device/radio` at the tag `last-esp-idf`, with nothing joined. An app's memory is one block of 79,616 bytes taken first, as an open app takes it.
 
 | Question | Result |
 |---|---|
