@@ -250,6 +250,8 @@ int main(void)
     CHECK_EQ(app_ram_need(OS_MEMORY_MAX, false), 128768);
     launch(OS_MEMORY_MAX + 1, 0, 0);
     launch(UINT32_MAX, 0, 0);
+    launch(OS_LARGE(0, 1), 0, 0); /* No block for a large app here. */
+    launch(OS_LARGE(100, OS_BLOCK_MAX), 0, 0);
     CHECK_EQ(calls, 0);
     /* Fail the reservation, its shrink and the preferred placement in turn. */
     for (int fail = 0; fail <= 3; fail++)

@@ -57,6 +57,8 @@ int os_request(const char *action, const void *input, size_t length, size_t limi
     if (!action || !action[0] || strlen(action) >= sizeof link.action || length > OS_REQUEST_MAX ||
         limit > OS_RESPONSE_MAX || !limit || (!input && length))
         return OS_TOO_LARGE;
+    if (stage_large())
+        return OS_OFFLINE;
     strcpy(link.action, action);
     link.length = length;
     if (length)

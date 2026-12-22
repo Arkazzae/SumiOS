@@ -20,6 +20,8 @@
 
 #include "stage/stage.h"
 
+#include "../../sdk/large.h"
+
 extern const os_app_t APP;
 
 enum {
@@ -498,8 +500,10 @@ static void report(void)
     sent = stage_drawn();
     if (stage_is_open() != open_sent) {
         open_sent = stage_is_open();
-        snprintf(json, sizeof json, "{\"open\":%s,\"memory\":%u}", open_sent ? "true" : "false",
-                 (unsigned)APP.memory);
+        os_asks_t asks;
+        os_asks(APP.memory, &asks);
+        snprintf(json, sizeof json, "{\"open\":%s,\"memory\":%u,\"block\":%u}",
+                 open_sent ? "true" : "false", (unsigned)asks.state, (unsigned)asks.block);
         event(json);
     }
     if (stage_typing() != typing) {

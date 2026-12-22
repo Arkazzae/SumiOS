@@ -75,8 +75,26 @@ CODE = define(PACKAGE, "OS_APP_CODE")
 DATA = define(PACKAGE, "OS_APP_DATA")
 TABLE_AT = define(PACKAGE, "OS_TABLE_AT")
 API = define(APP_H, "SUMIOS_API")
-MEMORY_MAX = int(re.search(r"OS_MEMORY_MAX = (\d+) \* 1024", APP_H).group(1)) * 1024
+MEMORY_MAX, STATE_MAX, BLOCK_MIN, BLOCK_MAX = (
+    int(re.search(rf"\bOS_{name} = (\d+) \* 1024", APP_H).group(1)) * 1024
+    for name in ("MEMORY_MAX", "STATE_MAX", "BLOCK_MIN", "BLOCK_MAX"))
 EXPORTS = re.findall(r"^EXPORT\((\w+)\)", (SDK / "exports.h").read_text(), re.M)
+
+
+def asks(memory):
+    """The state and the block of the word `memory`, as sdk/large.h reads it on the device."""
+    block = (memory >> 16) * 1024
+    if block < BLOCK_MIN: # Not an OS_LARGE that any system takes, so it is a number of bytes.
+        if memory > MEMORY_MAX:
+            raise Refused(f"it asks for {memory} bytes of memory, the most is {MEMORY_MAX}. A large "
+                          f"app asks with OS_LARGE, for a block of {BLOCK_MIN} bytes or more")
+        return memory, 0
+    state = memory & 0xFFFF
+    if state > STATE_MAX:
+        raise Refused(f"it asks for a state of {state} bytes, the most beside a block is {STATE_MAX}")
+    if block > BLOCK_MAX:
+        raise Refused(f"it asks for a block of {block} bytes, the most is {BLOCK_MAX}")
+    return state, block
 
 
 def tool(path):
@@ -343,8 +361,7 @@ def build(folder, out):
     api, memory, *functions = struct.unpack_from("<6I", image, app - DATA)
     if api != API:
         raise Refused(f"{table} says interface {api}, the SDK is {API}")
-    if memory > MEMORY_MAX:
-        raise Refused(f"it asks for {memory} bytes of memory, the most is {MEMORY_MAX}")
+    state, block = asks(memory)
     if any(not CODE + code <= f < CODE + code_end for f in functions):
         raise Refused(f"{table} has a function outside the code")
     # The system never copies such a package from the card, see components/system/src/library.c.
@@ -369,7 +386,8 @@ def build(folder, out):
             raise Refused(f"its Portal window: {why}")
     return {"id": ident, "version": version, "size": len(image), "icon": len(icon),
             "cover": len(picture),
-            "constants": code - start, "code": code_end - code, "needs": needs, "memory": memory}
+            "constants": code - start, "code": code_end - code, "needs": needs, "memory": state,
+            "block": block}
 
 
 def partition(root=ROOT):
@@ -408,10 +426,12 @@ def main():
             print(f"{folder.name}: {why}", file=sys.stderr)
             failed += 1
     print(f"{'app':<12}{'version':>9}{'bytes':>8}{'pages':>7}{'code':>8}{'constants':>11}"
-          f"{'icon':>6}{'cover':>7}{'memory':>8}{'needs':>7}")
+          f"{'icon':>6}{'cover':>7}{'memory':>8}{'block':>8}"
+          f"{'needs':>7}")
     for r in rows:
         print(f"{r['id']:<12}{r['version']:>9}{r['size']:>8}{-(-r['size'] // PAGE):>7}"
-              f"{r['code']:>8}{r['constants']:>11}{r['icon']:>6}{r['cover']:>7}{r['memory']:>8}{r['needs']:>7}")
+              f"{r['code']:>8}{r['constants']:>11}{r['icon']:>6}{r['cover']:>7}{r['memory']:>8}"
+              f"{r['block']:>8}{r['needs']:>7}")
     if failed:
         sys.exit(1)
 

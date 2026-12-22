@@ -37,7 +37,7 @@ $(BUILD)/test_stage $(BUILD)/app_passwords: LDLIBS += $(if $(OPENSSL_ROOT),-I$(O
 $(BUILD)/test_stage $(BUILD)/app_passwords: tools/vault/openssl.c
 TESTS   := $(patsubst tests/test_%.c,$(BUILD)/test_%,$(wildcard tests/test_*.c)) \
            $(patsubst apps/%/test.c,$(BUILD)/app_%,$(wildcard apps/*/test.c))
-PYTESTS := $(addprefix $(BUILD)/test_,app_rom publish xtensa_elf flash_layout ram_plan usb_prepare s3_flash apps_list portal_pack network)
+PYTESTS := $(addprefix $(BUILD)/test_,app_rom publish xtensa_elf flash_layout ram_plan usb_prepare s3_flash apps_list portal_pack network app_memory)
 TESTS   += $(BUILD)/test_make $(BUILD)/test_site $(BUILD)/test_docs $(PYTESTS)
 TESTS   += $(BUILD)/test_portal_store_usb
 TESTS   += $(BUILD)/test_s3_keys $(BUILD)/test_s3_launcher $(BUILD)/test_s3_loader

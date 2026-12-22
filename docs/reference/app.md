@@ -22,7 +22,7 @@ typedef struct {
 The table is a constant called `app_` and the id of the app, with `_` for each `-`: `my-app` has `app_my_app`. All four functions are required. A `NULL` crashes the app.
 
 - `api`: `SUMIOS_API` (4), the interface you build for. The package builder refuses any other number. The release system runs packages for interfaces 1 to 4, the native build only 4.
-- `memory`: how many bytes the app needs for everything that changes, usually `sizeof` one structure. At most `OS_MEMORY_MAX` (49152). The system clears it before `open`, passes it as `app` to every function, and takes it back after `close`.
+- `memory`: how many bytes the app needs for everything that changes, usually `sizeof` one structure. At most `OS_MEMORY_MAX` (49152). The system clears it before `open`, passes it as `app` to every function, and takes it back after `close`. A large app writes `OS_LARGE` here, see [os_memory](#os_memory).
 
 `now` counts microseconds. It never jumps, and it starts again when the device restarts, so do not save it. For the time of day there is [`os_time`](system.md#os_time).
 
@@ -97,6 +97,31 @@ return a->started + (second + 1) * 1000000;
 Called when the app is left: by Esc, by G0, or by a switch to another app. Save what has to be there next time. Everything the app opened is closed after it: files, the tone, the motion sensor, a request on its way. Music from [`os_play`](play.md) and the card from [`os_card`](system.md#os_card) stay.
 
 An app that stops answering or crashes does not get `close`. Save important changes when they happen.
+
+## os_memory
+
+```c
+void *os_memory(size_t *size);
+```
+
+The block of a large app: an app that needs more than `OS_MEMORY_MAX`, such as a big game. It asks with `OS_LARGE(state, block)` in place of `memory`, for example `OS_LARGE(sizeof(game_t), 160 * 1024)`:
+
+- `state` is what every function gets as `app`. At most `OS_STATE_MAX` (8192) bytes.
+- `block` is what `os_memory` gives. From `OS_BLOCK_MIN` (32768) to `OS_BLOCK_MAX` (204800) bytes, in steps of 1024. Anything smaller fits into the memory of an ordinary app.
+
+Both are full of zeros before `open` and gone after `close`.
+
+**Returns** the block, the same one from `open` to `close`, and writes its size to `size`, at least what the app asked for. In an app that is not large it returns `NULL` and writes 0. `size` can be `NULL`.
+
+The block is the memory that the player, the network and the services use in other apps. So while a large app is open:
+
+| Function | Answer |
+| --- | --- |
+| [`os_play`](play.md#os_play), [`os_play_compact`](play.md#os_play_compact), [`os_playing`](play.md#os_playing), [`os_play_album`](play.md#os_play_album) | `false`. Music stops when the app opens and does not come back by itself |
+| [`os_http`](http.md#os_http), [`os_request`](connect.md#os_request) | `OS_OFFLINE` |
+| [`os_weather_read`](weather.md#os_weather_read) after a request | `OS_WEATHER_OFFLINE` |
+
+[`os_notes`](devices.md#os_notes), [`os_tone`](system.md#os_tone), files and saved values work as always. Only the native build opens a large app. The release system refuses it.
 
 ## Time and stack
 

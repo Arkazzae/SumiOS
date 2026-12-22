@@ -9,6 +9,7 @@
 #include "sumios/system.h"
 #ifdef S3_BOOT_APPS
 #include "card/blocks.h"
+#include "large.h"
 #include "card/files.h"
 #include "civil.h"
 #include "home.h"
@@ -218,11 +219,28 @@ static void lend_all(void)
 }
 #endif
 
+#ifdef S3_BOOT_APPS
+_Static_assert(OS_MEMORY_MAX <= sizeof page.bytes, "the state of an app in the page");
+
+/* No launch gives an app a block yet. */
 static bool usable(const os_app_t *app)
 {
-    return app && app->api == SUMIOS_API && app->memory <= OS_MEMORY_MAX &&
-           app->memory <= sizeof page.bytes;
+    os_asks_t asks;
+    return app && app->api == SUMIOS_API && os_asks(app->memory, &asks) && !asks.block;
 }
+
+void *os_memory(size_t *size)
+{
+    if (size)
+        *size = 0;
+    return NULL;
+}
+#else
+static bool usable(const os_app_t *app)
+{
+    return app && app->api == SUMIOS_API && app->memory <= sizeof page.bytes;
+}
+#endif
 
 static void start(const os_app_t *app, int64_t now)
 {

@@ -99,6 +99,13 @@ bool os_replay(const int16_t *samples, size_t count)
     app_release();
     return true;
 }
+/* Only the native build opens a large app. */
+void *os_memory(size_t *size)
+{
+    if (size)
+        *size = 0;
+    return NULL;
+}
 /* Only the native build plays notes. */
 bool os_notes(const uint8_t *notes, int count, os_wave_t wave)
 {

@@ -162,7 +162,7 @@ class Reference(unittest.TestCase):
 
     def test_the_headers_are_understood(self):
         self.assertEqual((sum(n.startswith("os_") for n in EXPORTS),
-                          sum(n.startswith("gfx_") for n in EXPORTS)), (71, 23))
+                          sum(n.startswith("gfx_") for n in EXPORTS)), (72, 23))
         self.assertEqual([name for name in EXPORTS if name not in FUNCTIONS], [])
 
     def test_apps_see_only_what_the_device_has(self):
@@ -517,6 +517,8 @@ class BuildErrors(unittest.TestCase):
                        swap("app_tally", "app_other"), swap("const os_app_t app_tally", "const os_app_t tally"),
                        swap(table + "SUMIOS_API", table + "3"),
                        swap("sizeof(tally_t), open", "64 * 1024, open"),
+                       swap("sizeof(tally_t), open", "OS_LARGE(9000, 160 * 1024), open"),
+                       swap("sizeof(tally_t), open", "OS_LARGE(16, 300 * 1024), open"),
                        swap("snprintf(text", "int unused; snprintf(text"),
                        swap("    snprintf(text, sizeof text, \"%d\", t->count);",
                             "    static const char big[300000] = {1};\n"

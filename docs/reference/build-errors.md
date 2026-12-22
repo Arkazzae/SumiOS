@@ -82,7 +82,15 @@ Write `SUMIOS_API` in the table, not a number.
 
 ### `it asks for … bytes of memory, the most is …`
 
-The app's structure is too large. Look for the largest arrays, keep pictures and tables as `const`, and read long files in pieces.
+The app's structure is too large. Look for the largest arrays, keep pictures and tables as `const`, and read long files in pieces. If it still does not fit, a [large app](app.md#os_memory) can ask for a block.
+
+### `it asks for a state of … bytes, the most beside a block is …`
+
+The first number of `OS_LARGE` is for what `open`, `key` and `draw` get as `app`. Move the large arrays into the block.
+
+### `it asks for a block of … bytes, the most is …`
+
+No system has more for one app.
 
 ### `the app is larger than its pages`
 

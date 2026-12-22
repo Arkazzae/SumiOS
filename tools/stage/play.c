@@ -98,7 +98,7 @@ bool os_play(const os_track_t *list, int count, int first)
 {
     catch_up(stage_now());
     stage_require(stage_app(), "only an open app can play");
-    if (first < 0 || first >= count || !player_tracks_copy(&tracks, list, count))
+    if (first < 0 || first >= count || stage_large() || !player_tracks_copy(&tracks, list, count))
         return false;
     compact = false;
     owner = stage_app();

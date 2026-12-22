@@ -365,6 +365,50 @@ test('an app that declares hosts gets the refusals of a device', async () => {
   }
 })
 
+// A large app draws the last byte of its block, x writes one behind it.
+const large = `#include "sumios.h"
+static void open(void *app, int64_t now) { (void)app, (void)now; }
+static void close(void *app) { (void)app; }
+static bool key(void *app, const os_key_t *k, int64_t now)
+{
+    size_t size;
+    char *block = os_memory(&size);
+    (void)app, (void)now;
+    if (k->kind == OS_PRESS)
+        block[size - (k->code != 'x')] = 7;
+    return k->code != OS_KEY_ESC;
+}
+static int64_t draw(void *app, gfx_surface_t *s, int64_t now)
+{
+    size_t size;
+    char *block = os_memory(&size);
+    (void)app, (void)now;
+    gfx_clear(s, (uint16_t)(0x100 + block[size - 1]));
+    return OS_NEVER;
+}
+const os_app_t app_large = {SUMIOS_API, OS_LARGE(16, 160 * 1024), open, close, key, draw};
+`
+
+test('a large app gets a state and a block with a guard behind it', async () => {
+  const folder = join(mkdtempSync(join(tmpdir(), 'sim-')), 'large')
+  mkdirSync(folder)
+  writeFileSync(join(folder, 'app.c'), large)
+  const s = await start(folder)
+  try {
+    await s.until(() => s.pixel() === 0x100, 'a block of zeros')
+    assert.equal(s.state.memory, 16)
+    assert.equal(s.state.block, 160 * 1024)
+    await s.press(97)
+    await s.until(() => s.pixel() === 0x107, 'the last byte of the block')
+    await s.press(120)
+    await s.until(() => s.state.error, 'report')
+    assert.match(s.state.error, /app\.c:10/)
+  } finally {
+    await s.end()
+    rmSync(dirname(folder), { recursive: true })
+  }
+})
+
 test('every official app opens', async t => {
   const apps = join(root, 'apps')
   for (const name of readdirSync(apps)) {

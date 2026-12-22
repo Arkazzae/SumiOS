@@ -5,6 +5,8 @@
 | Limit | Value | Set in |
 | --- | --- | --- |
 | Memory for everything that changes | 49,152 bytes | [app.h](../../sdk/include/sumios/app.h) <!-- OS_MEMORY_MAX = 48 * 1024 --> |
+| State of a [large app](app.md#os_memory) | 8,192 bytes | [app.h](../../sdk/include/sumios/app.h) <!-- OS_STATE_MAX = 8 * 1024 --> |
+| Block of a large app | 204,800 bytes | [app.h](../../sdk/include/sumios/app.h) <!-- OS_BLOCK_MAX = 200 * 1024 --> |
 | Stack, of which drawing takes up to 5 KB | 12,288 bytes | [app_ram.h](../../components/system/src/app_ram.h) <!-- APP_STACK = 12 * 1024 --> |
 | Code, constants, icon and cover, in pages of 64 KB | 4 pages | [build.py](../../tools/apps/build.py) <!-- PAGES_MAX = 4 --> |
 | Names and icon | 4,096 bytes, with the header | [build.py](../../tools/apps/build.py) <!-- HEAD = 4096 --> |

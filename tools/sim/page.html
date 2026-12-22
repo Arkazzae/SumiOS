@@ -184,7 +184,8 @@ function render() {
   $('language').value = set.language
 
   $('memory').textContent = !s.memory ? '-'
-    : `${s.memory < 1024 ? s.memory + ' bytes' : (s.memory / 1024).toFixed(1) + ' KB'} of 48 KB`
+    : `${s.memory < 1024 ? s.memory + ' bytes' : (s.memory / 1024).toFixed(1) + ' KB'} of ${
+      s.block ? `8 KB, block ${s.block / 1024} KB of 200 KB` : '48 KB'}`
   $('folder').textContent = s.folder ?? ''
   const c = s.card
   $('home').textContent = !c ? 'None' : [c.title, c.line, c.alert && `Alert: ${c.alert}`,

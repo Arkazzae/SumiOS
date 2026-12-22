@@ -237,6 +237,96 @@ static void test_exports(void)
             CHECK(table[i] != table[k]);
 }
 
+/* A large app: a state and a block, both zeroed, and no music or network while it is open. */
+static void *large_state;
+static unsigned char *large_block;
+
+static bool zeros(const void *p, size_t size)
+{
+    const unsigned char *b = p;
+    for (size_t i = 0; i < size; i++)
+        if (b[i])
+            return false;
+    return true;
+}
+
+static void large_open(void *app, int64_t now)
+{
+    size_t size = 0;
+    (void)now;
+    large_state = app;
+    large_block = os_memory(&size);
+    CHECK_EQ(size, 160 * 1024);
+    CHECK(large_block && zeros(large_block, size) && zeros(app, 100));
+    memset(large_block, 0xA5, size);
+    memset(app, 0x5A, 100);
+}
+
+static void large_close(void *app)
+{
+    CHECK(app == large_state && os_memory(NULL) == large_block && large_block[160 * 1024 - 1] == 0xA5);
+}
+
+static bool large_key(void *app, const os_key_t *k, int64_t now)
+{
+    (void)now;
+    CHECK(app == large_state && os_memory(NULL) == large_block);
+    return k->code != OS_KEY_ESC;
+}
+
+static int64_t large_draw(void *app, gfx_surface_t *s, int64_t now)
+{
+    CHECK(app == large_state && os_memory(NULL) == large_block);
+    (void)s;
+    return now;
+}
+
+static void test_large(void)
+{
+    static const os_app_t large = {SUMIOS_API, OS_LARGE(100, 159 * 1024 + 1), large_open, large_close,
+                                   large_key, large_draw};
+    static const char section[] = "ha.example\0";
+    static const os_track_t song = {.title = "A", .source = "/a.mp3"};
+    const os_http_t get = {.method = "GET", .url = "https://a.example/", .limit = 100};
+    os_playing_t p;
+    size_t size = 1;
+    char out[100];
+    stage_id("news");
+    stage_open(&probe);
+    CHECK(!os_memory(&size) && size == 0 && !os_memory(NULL));
+    CHECK(os_play(&song, 1, 0) && os_playing(&p));
+    stage_close();
+
+    stage_services(true);
+    stage_declares(section, sizeof section);
+    for (int i = 0; i < 2; i++) {
+        stage_open(&large);
+        CHECK(!stage_playing(&p)); /* The music of the other app stopped too. */
+        CHECK(!os_play(&song, 1, 0) && !os_play_compact(&song, 1, 0) && !os_playing(&p));
+        CHECK_EQ(os_request("list", NULL, 0, 100), OS_OFFLINE);
+        CHECK_EQ(os_response(out, sizeof out), OS_FAILED_REQUEST);
+        CHECK_EQ(os_http(&get), OS_OFFLINE);
+        CHECK_EQ(os_http_read(out, sizeof out, NULL), OS_FAILED_REQUEST);
+        static const uint8_t notes[] = {60};
+        os_wave_t wave;
+        uint8_t down[OS_NOTES_MAX];
+        os_notes(notes, 1, OS_SQUARE);
+        CHECK_EQ(stage_notes(down, &wave), 1);
+        CHECK(os_save("large", "1", 1) && os_load("large", out, sizeof out) == 1);
+        stage_wait(100);
+        stage_press('a', 0);
+        stage_press(OS_KEY_ESC, 0);
+        CHECK(!stage_is_open() && !os_memory(&size) && size == 0);
+    }
+    stage_open(&probe);
+    CHECK(os_play(&song, 1, 0));
+    CHECK_EQ(os_request("list", NULL, 0, 100), OS_PENDING);
+    stage_close();
+    stage_declares(NULL, 0);
+    stage_services(false);
+    stage_id(NULL);
+}
+
 static void test_language(void)
 {
     CHECK(!strcmp(os_language(), "en"));
@@ -491,6 +581,7 @@ int main(void)
     test_writers();
     test_folder_as_file();
     test_weather();
+    test_large();
     test_life();
     test_language();
     test_values();

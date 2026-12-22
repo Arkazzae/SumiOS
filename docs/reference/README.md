@@ -4,7 +4,7 @@ Every function, type and constant an app can use. `#include "sumios.h"` brings i
 
 | Page | What is in it |
 | --- | --- |
-| [The app](app.md) | [`os_app_t`](app.md#os_app_t), when each function is called and how long it may take |
+| [The app](app.md) | [`os_app_t`](app.md#os_app_t), when each function is called and how long it may take, [`os_memory`](app.md#os_memory) for a large app |
 | [Keys](key.md) | [`os_key_t`](key.md#os_key_t), [`os_typing`](key.md#os_typing), [`os_key_text`](key.md#os_key_text) |
 | [Surface and colour](gfx-surface.md) | [`gfx_rgb`](gfx-surface.md#gfx_rgb), [`gfx_clear`](gfx-surface.md#gfx_clear), [`gfx_surface_clip`](gfx-surface.md#gfx_surface_clip), writing pixels |
 | [Shapes, pictures and icons](gfx-shapes.md) | [`gfx_rect`](gfx-shapes.md#gfx_rect), [`gfx_round`](gfx-shapes.md#gfx_round), [`gfx_image`](gfx-shapes.md#gfx_image), [`gfx_icon`](gfx-shapes.md#gfx_icon), [`gfx_arc`](gfx-shapes.md#gfx_arc) and other outlines |

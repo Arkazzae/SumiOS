@@ -3,6 +3,7 @@
 #include <string.h>
 
 #include "esp_heap_caps.h"
+#include "large.h"
 #include "sumios/app.h"
 #include "values.h"
 
@@ -33,9 +34,11 @@ static uint32_t layer_bytes(bool compact)
     return compact ? SMALL : LAYER;
 }
 
+/* This system has no block for a large app. */
 uint32_t app_ram_need(uint32_t memory, bool compact)
 {
-    return memory > OS_MEMORY_MAX ? 0 : layer_bytes(compact) + FIXED + ((memory + 15) & ~15u);
+    os_asks_t asks;
+    return !os_asks(memory, &asks) || asks.block ? 0 : layer_bytes(compact) + FIXED + ((memory + 15) & ~15u);
 }
 
 /* The far end of the largest free piece of memory. The system allocates a few bytes that it keeps

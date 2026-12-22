@@ -164,3 +164,6 @@ EXPORT(os_account)
 
 /* Notes that the system plays. */
 EXPORT(os_notes)
+
+/* The block of a large app. */
+EXPORT(os_memory)

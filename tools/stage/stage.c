@@ -8,6 +8,8 @@
 #include "gfx/assets.h"
 #include "stage/internal.h"
 
+#include "../../sdk/large.h"
+
 enum {
     REFRESH = 16812, /* Microseconds between two pictures on the panel. */
     REPEAT_AFTER = 350 * 1000,
@@ -91,7 +93,8 @@ bool stage_is(const char *id)
 }
 
 static const os_app_t *app;
-static void *memory;
+static void *memory, *block; /* The block of a large app, NULL in any other. */
+static uint32_t block_size;
 static uint16_t *pixels;
 static gfx_surface_t screen;
 static int64_t now = 5000000, drawn_at, next_at;
@@ -114,8 +117,14 @@ void stage_open(const os_app_t *which)
     stage_close();
     app = which;
     stage_require(app->api == SUMIOS_API, "built for another interface");
-    stage_require(app->memory <= OS_MEMORY_MAX, "asks for too much memory");
-    memory = calloc(1, app->memory);
+    os_asks_t asks;
+    stage_require(os_asks(app->memory, &asks), "asks for too much memory");
+    memory = calloc(1, asks.state);
+    if (asks.block) {
+        block = calloc(1, block_size = asks.block);
+        stage_require(block, "no memory");
+        stage_play_forget(); /* The device needs the player's memory for the block. */
+    }
     pixels = aligned_alloc(16, GFX_W * GFX_ROWS * sizeof *pixels);
     stage_require(memory && pixels, "no memory");
     memset(pixels, 0, GFX_W * GFX_ROWS * sizeof *pixels);
@@ -138,9 +147,23 @@ void stage_close(void)
     os_hid(OS_HID_OFF);
     os_chat_select(OS_CHAT_CUSTOM);
     free(memory);
+    free(block);
     free(pixels);
-    memory = pixels = NULL;
+    memory = block = pixels = NULL;
+    block_size = 0;
     app = NULL;
+}
+
+void *os_memory(size_t *size)
+{
+    if (size)
+        *size = block_size;
+    return block;
+}
+
+bool stage_large(void)
+{
+    return block;
 }
 
 bool stage_is_open(void)

@@ -9,6 +9,14 @@ enum { SUMIOS_API = 4 };
 /* The most an app can ask for. */
 enum { OS_MEMORY_MAX = 48 * 1024 };
 
+/* A large app, such as a big game, asks for a state and one block instead: `.memory =
+ * OS_LARGE(sizeof(game_t), 160 * 1024)`. While it is open there is no music and no network. A
+ * system that has no such block refuses the app. A block below OS_BLOCK_MIN is refused too: 48 KB
+ * hold as much, and without this limit a structure of 64 KB would read as a large app. */
+enum { OS_STATE_MAX = 8 * 1024, OS_BLOCK_MIN = 32 * 1024, OS_BLOCK_MAX = 200 * 1024 };
+#define OS_LARGE(state, block) ((uint32_t)(((block) + 1023u) / 1024u) << 16 | \
+                                (uint32_t)((state) < 0xFFFF ? (state) : 0xFFFF))
+
 /* For draw(): nothing moves, draw again after the next key. */
 #define OS_NEVER INT64_MAX
 
@@ -26,7 +34,7 @@ enum { OS_MEMORY_MAX = 48 * 1024 };
  * required: one that has nothing to do is empty, not NULL. */
 typedef struct {
     uint32_t api;    /* SUMIOS_API. */
-    uint32_t memory; /* Bytes, usually the size of one structure. */
+    uint32_t memory; /* Bytes, usually the size of one structure, or OS_LARGE. */
     void (*open)(void *app, int64_t now);
     /* Save and return within a second. The system takes back memory, files and the sensor. */
     void (*close)(void *app);
@@ -38,3 +46,7 @@ typedef struct {
      * always leads to a new picture. */
     int64_t (*draw)(void *app, gfx_surface_t *s, int64_t now);
 } os_app_t;
+
+/* The block of a large app, the same from open() to close(), full of zeros when it opens. `size`
+ * gets its bytes, at least as many as the app asked for. NULL and 0 in an app that is not large. */
+void *os_memory(size_t *size);

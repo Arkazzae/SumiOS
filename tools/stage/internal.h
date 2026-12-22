@@ -20,6 +20,9 @@ void stage_changed(void);
 /* The app that is open, NULL when none is. */
 const os_app_t *stage_app(void);
 
+/* True while a large app is open. It has no music and no network, as on a device. */
+bool stage_large(void);
+
 /* True when the app is called `id`. The services reserved for some apps ask. */
 bool stage_is(const char *id);
 

@@ -88,6 +88,8 @@ int os_http(const os_http_t *r)
         return e;
     if (http.pending || stage_link_busy())
         return OS_IN_USE;
+    if (stage_large())
+        return OS_OFFLINE;
     size_t memory = (stage_app()->memory + 15) & ~(size_t)15;
     if (memory + rules_room(r, &s) > RULES_PAGE)
         return OS_TOO_LARGE;

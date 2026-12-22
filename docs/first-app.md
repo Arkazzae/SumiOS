@@ -233,8 +233,8 @@ python3 tools/apps/build.py ../tally
 ```
 
 ```text
-app           version   bytes  pages    code  constants  icon  cover  memory  needs
-tally           1.0.0     …      1     …         …    41      0      16     46
+app           version   bytes  pages    code  constants  icon  cover  memory   block  needs
+tally           1.0.0     …      1     …         …    41      0      16       0     46
 ```
 
 The package is `build/apps/tally.app`, less than 1 KB. If the build stops instead:
