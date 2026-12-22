@@ -2,6 +2,7 @@
  * and random frames in every state, and the PBKDF2 split over ticks. */
 #include "test.h"
 #include "../wifi/station.h"
+#include "../wifi/wpa3.h"
 #include <string.h>
 
 static const uint8_t ap[6] = {0x02, 0x11, 0x22, 0x33, 0x44, 0x55};
@@ -139,7 +140,7 @@ static void noise(wifi_station_t *s, unsigned rounds)
 {
     uint8_t f[WIFI_FRAME_MAX + 32];
     static const uint8_t kinds[] = {WIFI_DATA, WIFI_QOS_DATA, WIFI_BEACON, WIFI_DEAUTH,
-                                    WIFI_DISASSOC, WIFI_AUTH, WIFI_ASSOC_RESPONSE, 0x48};
+                                    WIFI_DISASSOC, WIFI_AUTH, WIFI_ASSOC_RESPONSE, WIFI_ACTION, 0x48};
     for (unsigned r = 0; r < rounds; ++r) {
         unsigned n = next() % sizeof f;
         for (unsigned i = 0; i < n; ++i)
@@ -156,6 +157,15 @@ static void noise(wifi_station_t *s, unsigned rounds)
                 memcpy(f + body, "\xaa\xaa\x03\x00\x00\x00\x88\x8e\x02\x03", 10);
                 if (n >= body + 13)
                     f[body + 12] = 2;
+            }
+            if (f[0] == WIFI_AUTH && n >= 34) {
+                /* SAE with likely numbers, so the random part gets further. */
+                static const uint8_t status[] = {0, 76, 126, 15};
+                memcpy(f + 24, "\3\0\1\0\0\0\x13\0\xff", 9);
+                f[26] += next() & 1;
+                f[28] = status[next() & 3];
+                if (n > 128 && next() & 1)
+                    n = 128;
             }
             if (f[0] == WIFI_DEAUTH && r % 8)
                 continue;
@@ -211,7 +221,12 @@ static unsigned key_frame(uint8_t *f, unsigned info, uint64_t replay, const uint
     f[98] = n;
     f[2] = (95 + n) >> 8;
     f[3] = 95 + n;
-    if (ptk) {
+    if (ptk && !(info & WIFI_KEY_VERSION)) {
+        wifi_cmac_t c;
+        wifi_cmac_begin(&c, ptk);
+        wifi_cmac_add(&c, f, 99 + n);
+        wifi_cmac_end(&c, f + 81);
+    } else if (ptk) {
         uint8_t mic[20];
         wifi_hmac(ptk, 16, f, 99 + n, mic);
         memcpy(f + 81, mic, 16);
@@ -332,6 +347,135 @@ static void supplicant_fuzz(void)
     }
 }
 
+/* The same for SAE: AES-CMAC, the IGTK and the RSN extension element. */
+static void sae_fuzz(void)
+{
+    static const uint8_t pmk[32] = {1, 2, 3}, snonce[32] = {9}, anonce[32] = {7}, id[16] = {5};
+    static const uint8_t rsnx[3] = {244, 1, 0x20};
+    static const uint8_t good[] = "\xdd\x16\x00\x0f\xac\x01\x01\x00"
+                                  "0123456789abcdef"
+                                  "\xdd\x1c\x00\x0f\xac\x09\x04\x00\7\0\0\0\0\0"
+                                  "fedcba9876543210";
+    enum { M1 = WIFI_KEY_PAIRWISE | WIFI_KEY_ACK, GOOD = sizeof good - 1,
+           M3 = M1 | WIFI_KEY_INSTALL | WIFI_KEY_MIC | WIFI_KEY_SECURE | WIFI_KEY_ENCRYPTED };
+    uint8_t f[600], data[264], start[WIFI_RSN_MAX];
+    wifi_supplicant_t p;
+    unsigned at = sizeof wifi_rsn_element + 3, installed = 0;
+    memcpy(start, wifi_rsn_element, sizeof wifi_rsn_element);
+    memcpy(start + sizeof wifi_rsn_element, rsnx, 3);
+    CHECK(!wifi_supplicant_sae(memset(&p, 0, sizeof p), id, true, rsnx, 3));
+    uint64_t replay = 0;
+    for (unsigned round = 0; round < 6000; ++round) {
+        wifi_supplicant_begin(&p, pmk, ap, me, wifi_rsn_element, sizeof wifi_rsn_element, snonce);
+        CHECK(wifi_supplicant_sae(&p, id, true, rsnx, 3));
+        CHECK_EQ(eapol_copy(&p, f, key_frame(f, M1, ++replay, anonce, NULL, NULL, 0, false, 0)),
+                 WIFI_EAPOL_REPLY);
+        /* Valid key data with up to two octets changed, or cut short. */
+        unsigned size = at + GOOD;
+        memcpy(data, start, at);
+        memcpy(data + at, good, GOOD);
+        for (unsigned i = next() % 3; i; --i)
+            data[next() % size] = next();
+        if (next() % 4 == 0)
+            size = at + next() % (GOOD + 1);
+        bool whole = size == at + GOOD && !memcmp(data, start, at) && !memcmp(data + at, good, GOOD);
+        if (size % 8)
+            data[size++] = 0xdd;
+        while (size % 8)
+            data[size++] = 0;
+        wifi_eapol_result_t r = eapol_copy(&p, f, key_frame(f, M3, ++replay, anonce, p.tptk, data,
+                                                            size, true, 0));
+        CHECK(!whole || r == WIFI_EAPOL_PAIRWISE);
+        if (r == WIFI_EAPOL_PAIRWISE) {
+            ++installed;
+            CHECK(p.gtk_valid && p.igtk_valid && (p.igtk_id == 4 || p.igtk_id == 5));
+            CHECK(!whole || (p.ipn == 7 && !memcmp(p.igtk, "fedcba9876543210", 16)));
+        } else {
+            CHECK(!p.installed && !p.igtk_valid);
+        }
+    }
+    CHECK(installed > 1000);
+}
+
+/* A station that joins with SAE, against the same code as a peer. What the
+ * access point computes itself is tested in test_wifi_wpa3.py. */
+static void safe(wifi_station_t *s)
+{
+    static const uint8_t secret[64] = {1, [31] = 9, [32] = 2, [63] = 9};
+    uint8_t f[256], body[200];
+    wifi_sae_t peer;
+    wifi_init(s, &driver, &upper, NULL, me);
+    offload = false;
+    for (unsigned round = 0; round < 4; ++round) {
+        random_fails = !round;
+        wifi_connect(s, (const uint8_t *)"Sumi", 4, "password");
+        while (s->state == WIFI_DERIVING)
+            wifi_tick(s);
+        for (unsigned i = 0; i < 40 && s->state == WIFI_SCANNING; ++i) {
+            unsigned n = beacon(f, true);
+            f[n - 3] = 8;    /* SAE, */
+            f[n - 2] = 0xc0; /* with protection */
+            memcpy(f + n, "\xf4\1\x20", 3);
+            if (channel == 6)
+                wifi_receive(s, f, n + 3, -50, 6, false);
+            clock_ms += 121;
+            wifi_tick(s);
+        }
+        if (!round) {
+            CHECK_EQ(s->state, WIFI_WAITING); /* no secrets without random numbers */
+            continue;
+        }
+        CHECK_EQ(s->state, WIFI_SAE);
+        if (round == 1)
+            noise(s, 5000);
+        if (s->state != WIFI_SAE)
+            continue;
+        while (s->sae.stage < WIFI_SAE_COMMITTED)
+            wifi_tick(s);
+        CHECK_EQ(s->sae.stage, WIFI_SAE_COMMITTED);
+        if (round == 2) {
+            noise(s, 20000);
+            CHECK(s->state != WIFI_CONNECTED && s->sae.stage != WIFI_SAE_ACCEPTED);
+            continue;
+        }
+        CHECK(wifi_sae_begin(&peer, "password", (const uint8_t *)"Sumi", 4, ap, me, true, secret));
+        while (!wifi_sae_step(&peer, 65535))
+            ;
+        CHECK(wifi_sae_peer(&peer, last + 32));
+        while (!wifi_sae_step(&peer, 65535))
+            ;
+        memcpy(body, "\3\0\1\0\x7e\0\x13\0", 8);
+        memcpy(body + 8, peer.own, WIFI_SAE_COMMIT);
+        /* A cut commit, from a copy of its exact size, is not read past its end. */
+        unsigned whole = mgmt(f, WIFI_AUTH, (char *)body, 8 + WIFI_SAE_COMMIT);
+        for (unsigned n = 0; n < whole; ++n) {
+            uint8_t *copy = malloc(n + 1);
+            memcpy(copy + 1, f, n);
+            wifi_receive(s, copy + 1, n, -50, 6, false);
+            free(copy);
+            CHECK_EQ(s->sae.stage, WIFI_SAE_COMMITTED);
+        }
+        wifi_receive(s, f, whole, -50, 6, false);
+        while (s->sae.stage != WIFI_SAE_CONFIRMED)
+            wifi_tick(s);
+        CHECK(wifi_sae_verify(&peer, last + 30));
+        CHECK(!memcmp(peer.pmk, s->sae.pmk, 32));
+        memcpy(body, "\3\0\2\0\0\0", 6);
+        wifi_sae_confirm(&peer, body + 6);
+        whole = mgmt(f, WIFI_AUTH, (char *)body, 6 + WIFI_SAE_CONFIRM);
+        for (unsigned n = 0; n < whole; ++n) {
+            uint8_t *copy = malloc(n + 1);
+            memcpy(copy + 1, f, n);
+            wifi_receive(s, copy + 1, n, -50, 6, false);
+            free(copy);
+            CHECK_EQ(s->state, WIFI_SAE);
+        }
+        noise(s, 20000);
+        CHECK(s->state != WIFI_ASSOCIATING && s->state != WIFI_CONNECTED);
+    }
+    wifi_disconnect(s);
+}
+
 /* Sixteen stronger networks must not push the wanted one out of the table. */
 static void crowded(wifi_station_t *s)
 {
@@ -434,6 +578,8 @@ int main(void)
     crowded(&s);
     wifi_disconnect(&s);
     supplicant_fuzz();
+    sae_fuzz();
+    safe(&s);
     CHECK(sizeof s < 8192);
     TEST_END();
 }

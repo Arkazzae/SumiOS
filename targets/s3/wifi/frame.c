@@ -138,6 +138,13 @@ void wifi_classify(wifi_bss_t *bss)
         return;
     }
     const wifi_rsn_t *r = &bss->rsn;
+    /* SAE comes with management frame protection, or not at all. On a
+     * network with both, SAE is what we join. */
+    if (r->version == 1 && r->sae && r->ccmp && r->group_ccmp && r->bip &&
+        (r->capabilities & WIFI_RSN_MFPC)) {
+        bss->security = WIFI_WPA3_SAE;
+        return;
+    }
     if (r->version != 1)
         bss->problems |= WIFI_BAD_RSN;
     if (!r->psk)

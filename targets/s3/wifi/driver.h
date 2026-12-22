@@ -17,7 +17,10 @@ typedef struct {
      * only while install_key() has returned true for a pairwise key.
      * Without it the frame goes out exactly as given, also while a
      * hardware key is installed: a repeated message 4 must reach an AP
-     * that has not installed the PTK yet. */
+     * that has not installed the PTK yet. After SAE, unicast deauth,
+     * disassoc and action frames come with `encrypt` too: CCMP with the
+     * nonce flag and AAD of management frames (12.5.3.3). A driver whose
+     * hardware cannot do that must return false from install_key(). */
     bool (*send)(void *context, const uint8_t *frame, unsigned size, bool encrypt);
     /* Tune to a 2.4 GHz channel, 1 to 13. */
     void (*set_channel)(void *context, unsigned channel);
@@ -50,6 +53,7 @@ typedef struct {
  *   - the replay counter: the packet number must be greater than the
  *     last one accepted with that key on that TID (IEEE 802.11-2020
  *     12.5.3.4.4), starting from the `rsc` given to install_key().
+ *     Management frames have one more counter of their own.
  * The station keeps no receive counters for hardware keys. If the
  * hardware does not check replays, the driver must, and must drop the
  * frame. A frame that fails any check is dropped, not passed with

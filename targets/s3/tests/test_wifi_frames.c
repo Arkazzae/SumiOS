@@ -76,24 +76,40 @@ static void beacons(void)
     r[17] = 8;
     r[18] = 0xc0;
     b = parse(0x0011, r, sizeof wpa2);
-    CHECK_EQ(b.security, WIFI_UNSUPPORTED);
-    CHECK_EQ(b.problems, WIFI_WPA3);
-    CHECK(b.rsn.sae && !b.rsn.psk);
+    CHECK_EQ(b.security, WIFI_WPA3_SAE);
+    CHECK_EQ(b.problems, 0);
+    CHECK(b.rsn.sae && !b.rsn.psk && b.rsn.bip);
     CHECK_EQ(b.rsn.capabilities, 0xc0);
+    /* SAE without management frame protection is not WPA3. */
+    r[18] = 0;
+    b = parse(0x0011, r, sizeof wpa2);
+    CHECK_EQ(b.security, WIFI_UNSUPPORTED);
+    CHECK(b.problems & WIFI_WPA3);
+    /* The group management cipher, after an empty list of PMKIDs. */
+    r[18] = 0xc0;
+    memcpy(r + sizeof wpa2, "\0\0\x00\x0f\xac\x06", 6);
+    b = parse(0x0011, r, sizeof wpa2 + 6);
+    CHECK_EQ(b.security, WIFI_WPA3_SAE);
+    r[sizeof wpa2 + 5] = 12; /* BIP-GMAC-256 */
+    b = parse(0x0011, r, sizeof wpa2 + 6);
+    CHECK_EQ(b.security, WIFI_UNSUPPORTED);
 
     /* Transition mode: PSK and SAE, MFP capable but not required. */
     static const uint8_t mixed[] = {1, 0, 0, 0x0f, 0xac, 4, 1, 0, 0, 0x0f, 0xac, 4,
                                     2, 0, 0, 0x0f, 0xac, 2, 0, 0x0f, 0xac, 8, 0x80, 0};
     b = parse(0x0011, mixed, sizeof mixed);
-    CHECK_EQ(b.security, WIFI_WPA2_PSK);
+    CHECK_EQ(b.security, WIFI_WPA3_SAE);
     CHECK_EQ(b.rsn.akm_count, 2);
-    /* Transition mode with MFP required still counts as WPA3. */
+    /* The same with MFP required, and without MFP: then only PSK is left. */
     memcpy(r, mixed, sizeof mixed);
     r[22] = 0xc0;
     b = parse(0x0011, r, sizeof mixed);
-    CHECK_EQ(b.problems, WIFI_WPA3);
+    CHECK_EQ(b.security, WIFI_WPA3_SAE);
+    r[22] = 0;
+    b = parse(0x0011, r, sizeof mixed);
+    CHECK_EQ(b.security, WIFI_WPA2_PSK);
 
-    /* PSK with MFP required needs BIP, which is not implemented. */
+    /* PSK with MFP required is not supported: we protect only with SAE. */
     memcpy(r, wpa2, sizeof wpa2);
     r[18] = 0xc0;
     b = parse(0x0011, r, sizeof wpa2);
@@ -120,6 +136,16 @@ static void beacons(void)
     b = parse(0x0011, two, sizeof two);
     CHECK_EQ(b.security, WIFI_WPA2_PSK);
     CHECK_EQ(b.rsn.pairwise_count, 2);
+
+    /* RSNXE and the demand for hash-to-element among the rates. */
+    uint8_t f[256];
+    unsigned n = beacon(f, 0x0011, mixed, sizeof mixed);
+    CHECK(wifi_parse_bss(f, n, &b) && !b.h2e && !b.h2e_only);
+    memcpy(f + n, "\xf4\1\x20", 3);
+    CHECK(wifi_parse_bss(f, n + 3, &b) && b.h2e && !b.h2e_only);
+    memcpy(f + n, "\xf4\1\xdf\x32\1\xfb", 6);
+    CHECK(wifi_parse_bss(f, n + 6, &b) && !b.h2e && b.h2e_only);
+    CHECK_EQ(b.rate_count, 12);
 
     /* A version-only element defaults to CCMP and 802.1X. */
     b = parse(0x0011, wpa2, 2);
@@ -163,8 +189,7 @@ static void beacons(void)
     CHECK(b.problems & WIFI_BAD_RSN);
 
     /* A probe response parses the same way. No SSID element: refused. */
-    uint8_t f[256];
-    unsigned n = beacon(f, 0x0011, wpa2, sizeof wpa2);
+    n = beacon(f, 0x0011, wpa2, sizeof wpa2);
     f[0] = WIFI_PROBE_RESPONSE;
     CHECK(wifi_parse_bss(f, n, &b) && b.security == WIFI_WPA2_PSK);
     f[0] = WIFI_PROBE_REQUEST;
@@ -213,6 +238,30 @@ static void management(void)
     CHECK(!memcmp(f + n - 22, wifi_rsn_element, 22));
     CHECK(!memcmp(f + n - 22 - 6, "\x32\x04\x30\x48\x60\x6c", 6));
     CHECK(!wifi_build_assoc(f, 40, me, &bss, NULL, 9));
+    /* For SAE: our RSN element with the PMKID and BIP, and RSNXE with H2E. */
+    static const uint8_t pmkid[16] = {0xa0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 0xaf};
+    bss.security = WIFI_WPA3_SAE;
+    CHECK(!wifi_build_assoc(f, sizeof f, me, &bss, NULL, 9));
+    n = wifi_build_assoc(f, sizeof f, me, &bss, pmkid, 9);
+    CHECK(n > 44 && !memcmp(f + n - 44, "\x30\x2a\1\0\0\x0f\xac\4\1\0\0\x0f\xac\4\1\0\0\x0f\xac\x08"
+                                        "\xc0\0\1\0\xa0\1\2\3\4\5\6\7\x08\x09\x0a\x0b\x0c\x0d\x0e\xaf"
+                                        "\0\x0f\xac\6", 44));
+    wifi_rsn_t rsn;
+    CHECK(wifi_parse_rsn(f + n - 42, 42, &rsn) && rsn.sae && !rsn.psk && rsn.bip);
+    bss.h2e = true;
+    unsigned more = wifi_build_assoc(f, sizeof f, me, &bss, pmkid, 9);
+    CHECK_EQ(more, n + 3);
+    CHECK(!memcmp(f + n, "\xf4\1\x20", 3));
+    CHECK(!wifi_build_assoc(f, more - 1, me, &bss, pmkid, 9));
+    CHECK_EQ(wifi_build_assoc(f, more, me, &bss, pmkid, 9), more);
+
+    n = wifi_build_sae(f, sizeof f, me, ap, 1, 126, (const uint8_t *)"\x13\0abc", 5, 4);
+    CHECK(n == 24 + 6 + 5 && !memcmp(f + 24, "\3\0\1\0\x7e\0\x13\0abc", 11));
+    CHECK(!wifi_build_sae(f, 34, me, ap, 1, 0, (const uint8_t *)"\x13\0abc", 5, 4));
+    n = wifi_build_sa_query(f, sizeof f, me, ap, WIFI_SA_QUERY_RESPONSE, 0x1234, 4);
+    CHECK(n == 28 && f[0] == WIFI_ACTION && !memcmp(f + 24, "\x08\1\x34\x12", 4));
+    CHECK(!wifi_build_sa_query(f, 27, me, ap, 0, 0, 4));
+
     bss.security = WIFI_UNSUPPORTED;
     CHECK(!wifi_build_assoc(f, sizeof f, me, &bss, NULL, 9));
     bss.security = WIFI_OPEN;

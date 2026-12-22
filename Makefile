@@ -623,6 +623,7 @@ $(BUILD)/wifi_manager_bridge: targets/s3/tests/wifi_manager_bridge.c $(S3_WIFI_M
 # points and the servers behind them.
 test-s3-wifi: $(BUILD)/wifi_bridge $(BUILD)/wifi_tx_bridge $(BUILD)/wifi_manager_bridge
 	$(PYTHON) -BS targets/s3/tests/test_wifi.py $(BUILD)/wifi_bridge
+	$(PYTHON) -BS targets/s3/tests/test_wifi_wpa3.py $(BUILD)/wifi_bridge
 	$(PYTHON) -BS targets/s3/tests/test_wifi_tx.py $(BUILD)/wifi_tx_bridge
 	$(PYTHON) -BS targets/s3/tests/wifi_quiet.py
 	$(PYTHON) -BS targets/s3/tests/test_wifi_manager.py $(BUILD)/wifi_manager_bridge

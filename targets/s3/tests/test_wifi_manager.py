@@ -24,7 +24,7 @@ PASS = "correct horse"
 pmk = functools.lru_cache(None)(t.pmk)
 t.AES128 = functools.lru_cache(64)(t.AES128)  # one key schedule for each key
 WPA3 = bytes([48, 20, 1, 0, 0, 0x0F, 0xAC, 4, 1, 0, 0, 0x0F, 0xAC, 4,
-              1, 0, 0, 0x0F, 0xAC, 8, 0xC0, 0])
+              1, 0, 0, 0x0F, 0xAC, 8, 0, 0])  # SAE, but no protection
 MIXED_OFF = b""
 
 
@@ -387,8 +387,8 @@ class ManagerTest(unittest.TestCase):
         self.online(air)
         for secret in (PASS.encode(), pmk(PASS, b"Home")):
             seen = dict(air.call("f", secret))["B"][0]
-            # The PMK stays with the station, for a new handshake.
-            self.assertEqual(seen, 0 if secret == PASS.encode() else 1)
+            # The PMK stays with the station, for a new join and in the handshake.
+            self.assertEqual(seen, 0 if secret == PASS.encode() else 2)
         air.recall()  # the bridge checks that every byte is zero
 
     # The clock.

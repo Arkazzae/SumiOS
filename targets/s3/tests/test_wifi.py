@@ -799,9 +799,9 @@ class Networks(unittest.TestCase):
     def tearDown(self):
         self.bridge.close()
 
-    def test_wpa3_only_is_unsupported(self):
+    def test_wpa3_without_protection_is_unsupported(self):
         sae = bytes([48, 20, 1, 0, 0, 0x0F, 0xAC, 4, 1, 0, 0, 0x0F, 0xAC, 4,
-                     1, 0, 0, 0x0F, 0xAC, 8, 0xC0, 0])
+                     1, 0, 0, 0x0F, 0xAC, 8, 0, 0])
         self.bridge.connect(SSID, PASS)
         out = []
         for _ in range(20):
