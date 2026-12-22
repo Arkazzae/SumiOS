@@ -89,7 +89,8 @@ void http_begin(s3_net_t *net, http_t *h);
 unsigned http_input(s3_net_t *net, http_t *h, const uint8_t *data, unsigned size, uint8_t *buffer);
 /* The next bytes of an answer in HTTP_REPLY, or -1 to cut it off. */
 int http_output(s3_net_t *net, http_t *h, uint8_t *out, unsigned room);
-bool http_done(const http_t *h);
+bool http_done(const http_t *h); /* The answer is out. */
+bool http_over(const http_t *h); /* And the request had come to its end. */
 void http_end(s3_net_t *net, http_t *h);
 
 static inline unsigned be16(const uint8_t *p) { return p[0] * 256u + p[1]; }

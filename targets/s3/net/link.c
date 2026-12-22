@@ -132,6 +132,10 @@ static void serve(s3_net_t *net, client_t *c)
     http_t *h = &c->http;
     if (t->state == IP_TCP_FREE || t->state == IP_TCP_SYN_RECEIVED)
         return;
+    /* The browser has the whole answer. When nothing more comes from it, its
+     * place is free, however late it closes. */
+    if (c->closing && http_over(h))
+        ip_tcp_leave(&net->ip, t);
     if (t->state == IP_TCP_CLOSED) {
         http_end(net, h);
         c->open = c->closing = c->cut = false;

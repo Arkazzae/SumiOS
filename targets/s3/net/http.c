@@ -100,6 +100,11 @@ bool http_done(const http_t *h)
     return !h->ready && !h->left;
 }
 
+bool http_over(const http_t *h)
+{
+    return h->state == HTTP_REPLY && http_done(h) && h->used == h->expected;
+}
+
 /* --- Answers --- */
 
 typedef struct {
@@ -151,6 +156,7 @@ static void error(s3_net_t *net, http_t *h, uint8_t *buffer, const char *status,
 
 static void invalid(s3_net_t *net, http_t *h, uint8_t *buffer)
 {
+    h->expected = UINT32_MAX; /* No telling where it ends. */
     error(net, h, buffer, "400 Bad Request", "bad_request");
 }
 
@@ -742,7 +748,8 @@ static void request(s3_net_t *net, http_t *h, uint8_t *buffer)
         if (h->expected > 256)
             return invalid(net, h, buffer);
         size_t n = agent ? strnlen(agent, sizeof h->path - 1) : 0;
-        memcpy(h->path, agent, n);
+        if (n)
+            memcpy(h->path, agent, n);
         h->path[n] = 0;
         h->state = HTTP_BODY;
         if (!h->expected)

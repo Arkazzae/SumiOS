@@ -100,7 +100,7 @@ cable:
 |---|---:|
 | Requests from the address to the paired desktop | 58 |
 | With two reloads, which mostly ask whether a file changed | 172 |
-| Most connections at once, one request each | 6 to 7 |
+| Most connections at once, one request each | 6 |
 | The same with keep-alive in Chromium: six for the page and six for requests without a cookie | 12 |
 | Longest request head | 763 bytes |
 
@@ -115,9 +115,12 @@ And this is what a browser does when it is refused one:
 
 So every request gets a connection of its own and an answer, if only a
 late one. Eight connections are the browser's six and two that are still
-closing. A new connection costs one more round trip, which on a cable is a
-few turns of the scheduler, and nobody has to guess which idle connection is
-about to be used.
+closing. A connection gives its place back as soon as the computer has
+acknowledged the end of the answer. The browser may close it later, and
+then [TCP](../ip/README.md) answers from what it remembers of it. A new
+connection costs one more round trip, which on a cable is a few turns of
+the scheduler, and nobody has to guess which idle connection is about to
+be used.
 
 The page of memory is 65,536 bytes, and a request that needs 14 KB
 cannot have eight of those. Each connection has only what a small answer

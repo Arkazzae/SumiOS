@@ -234,6 +234,10 @@ void ip_tcp_commit(ip_tcp_t *c, size_t size);
 void ip_tcp_shutdown(ip_tcp_t *c);
 /* Shut down and drop anything that arrives from now on. */
 void ip_tcp_close(ip_tcp_t *c);
+/* After ip_tcp_close, once the peer has the FIN and will send nothing but
+ * its own: go to CLOSED without waiting for that. TIME-WAIT answers it.
+ * False while the FIN is not acknowledged. */
+bool ip_tcp_leave(ip_stack_t *s, ip_tcp_t *c);
 /* Send RST if synchronized and go to CLOSED with IP_EABORTED. */
 void ip_tcp_abort(ip_stack_t *s, ip_tcp_t *c);
 /* Return a CLOSED connection to FREE. */

@@ -464,6 +464,15 @@ void ip_tcp_close(ip_tcp_t *c)
     }
 }
 
+bool ip_tcp_leave(ip_stack_t *s, ip_tcp_t *c)
+{
+    if (c->state != IP_TCP_FIN_WAIT_2)
+        return false;
+    ++c->rcv; /* The peer's FIN, still to come. */
+    enter_time_wait(s, c, false);
+    return true;
+}
+
 void ip_tcp_abort(ip_stack_t *s, ip_tcp_t *c)
 {
     if (c->state >= IP_TCP_SYN_SENT) {

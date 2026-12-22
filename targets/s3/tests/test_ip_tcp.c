@@ -713,6 +713,21 @@ static void closes(void)
     CHECK_EQ(c->state, IP_TCP_CLOSED);
     CHECK_EQ(c->error, IP_ETIMEDOUT);
 
+    /* Left in FIN-WAIT-2 it is free at once, and the FIN still gets its ACK. */
+    rcv = into(FIN_WAIT_1, &c, &iss);
+    CHECK(!ip_tcp_leave(&st, c) && c->state == IP_TCP_FIN_WAIT_1);
+    rcv = into(FIN_WAIT_2, &c, &iss);
+    CHECK(ip_tcp_leave(&st, c));
+    CHECK_EQ(c->state, IP_TCP_CLOSED);
+    CHECK_EQ(c->error, IP_OK);
+    poll();
+    CHECK(!pending());
+    for (unsigned i = 0; i < 2; ++i) {
+        put(2000, 80, rcv, iss + 2, F | A, 8192, NULL, 0, NULL, 0);
+        poll();
+        CHECK(take(&s) && s.flags == A && s.ack == rcv + 1 && s.seq == iss + 2);
+    }
+
     /* Data after close is acknowledged and dropped. The window stays that of
      * the buffer. */
     rcv = into(FIN_WAIT_2, &c, &iss);

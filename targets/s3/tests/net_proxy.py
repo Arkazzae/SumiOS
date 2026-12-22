@@ -44,6 +44,13 @@ def readable(sock, seconds):
 
 class Relay(socketserver.BaseRequestHandler):
     stream = None
+    counts = False
+
+    def over(self):
+        """It has no place on the device any more."""
+        if self.counts:
+            self.counts = False
+            count(open=-1)
 
     def handle(self):
         try:
@@ -52,12 +59,12 @@ class Relay(socketserver.BaseRequestHandler):
             if self.stream and not self.stream.reset:
                 self.stream.abort()
         finally:
-            if self.stream:
-                count(open=-1)
+            self.over()
 
     def dial(self):
         if not self.stream:
             self.stream = net.Stream(cable, tries=60)
+            self.counts = True
             count(open=1)
 
     def head(self):
@@ -113,6 +120,8 @@ class Relay(socketserver.BaseRequestHandler):
             count(cut=1)
             sock.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, struct.pack("ii", 1, 0))
             return
+        s.step()  # A computer acknowledges the end before the browser closes.
+        self.over()
         sock.shutdown(socket.SHUT_WR)
         # The rest of an upload that is refused.
         while readable(sock, 10) and not s.reset:

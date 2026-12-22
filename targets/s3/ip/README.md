@@ -78,7 +78,8 @@ UDP sockets and TCP connections are caller-owned structures.
 * `ip_tcp_events` reports readable, writable, end of input and done.
 * `ip_tcp_shutdown` sends FIN after the queued data. `ip_tcp_close`
   also discards further input and keeps the window at the buffer's size.
-  `ip_tcp_abort` sends RST.
+  `ip_tcp_abort` sends RST. `ip_tcp_leave` frees a closed connection whose
+  FIN is acknowledged and lets TIME-WAIT answer the peer's.
 * `ip_tcp_deadline` ends a connection at a given time with
   `IP_ETIMEDOUT`.
 * After the connection is done, `ip_tcp_error` tells why and
@@ -110,7 +111,7 @@ Sizes for the Xtensa build at `-Os`:
 | Code and constants | Bytes |
 | --- | ---: |
 | core.c | 4,476 |
-| tcp.c | 6,551 |
+| tcp.c | 6,568 |
 | dhcp.c | 2,559 |
 | dns.c | 2,844 |
 | sntp.c | 956 |

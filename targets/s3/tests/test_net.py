@@ -556,6 +556,19 @@ class Connections(unittest.TestCase):
         self.assertEqual({s.response().status for s in streams}, {200})
         self.assertEqual(self.w.request("/api/hello").status, 200)
 
+    def test_unhurried(self):
+        """Who has the whole answer and does not close yet keeps nobody waiting."""
+        done = [Stream(self.w).ask("/api/hello") for _ in range(8)]
+        together(done)
+        for s in done:
+            s.step()
+        new = [Stream(self.w, tries=1) for _ in range(8)]
+        for s in done:
+            s.close()
+        self.assertFalse(any(s.reset for s in done))
+        for s in new:
+            self.assertEqual(s.ask("/api/hello").response().status, 200)
+
     def test_silent(self):
         """Connections opened in advance go when a place is needed, and after 10 s."""
         few = [Stream(self.w) for _ in range(6)]
