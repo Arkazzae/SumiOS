@@ -781,6 +781,15 @@ static void allowed(bool wide)
     snprintf(text, sizeof text, "agreed %s\nuser=ann\nb=1\n", digest);
     CHECK(access_store("weather-of-15ch", text));
     CHECK(access_field("weather-of-15ch", digest, "b", value, sizeof value) && !strcmp(value, "1"));
+    /* A save cut between its two renames: the app still reads what was there. */
+    volume_private = true;
+    CHECK(os_rename("/accounts/weather-of-15ch.net", "/accounts/weather-of-15ch.old"));
+    volume_private = false;
+    value[0] = 0;
+    CHECK(access_load("weather-of-15ch", out, sizeof out) > 0 && !strcmp(out, text));
+    CHECK(access_field("weather-of-15ch", digest, "user", value, sizeof value) && !strcmp(value, "ann"));
+    CHECK(access_store("weather-of-15ch", text));
+    CHECK(access_field("weather-of-15ch", digest, "b", value, sizeof value) && !strcmp(value, "1"));
     /* Beside an official service's own file of the same id. */
     CHECK(profile_store("news", "[profile]\nname=Tech\n"));
     CHECK(access_store("news", text));

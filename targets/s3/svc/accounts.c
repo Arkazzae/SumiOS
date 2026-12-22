@@ -209,7 +209,11 @@ bool access_field(const char *id, const char *digest, const char *field, char *o
         return false;
     snprintf(path, sizeof path, "/accounts/%s", file);
     enter();
-    os_file_t *f = folder(false) && exists(path) ? os_open(path, OS_READ) : NULL;
+    bool there = folder(false);
+    /* As in access_load, after a save that was cut. */
+    if (there && !exists(path) && named(id, "old", file))
+        snprintf(path, sizeof path, "/accounts/%s", file);
+    os_file_t *f = there && exists(path) ? os_open(path, OS_READ) : NULL;
     bool found = false;
     size_t have = 0, got = 0;
     for (bool agreed = false; f;) {
