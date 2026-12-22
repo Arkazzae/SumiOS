@@ -50,6 +50,7 @@ TESTS   += $(BUILD)/test_s3_lockstep $(BUILD)/test_s3_svc_apps $(BUILD)/test_s3_
 TESTS   += $(BUILD)/test_s3_svc_github
 TESTS   += $(BUILD)/test_s3_svc_ssh
 TESTS   += $(BUILD)/test_s3_display $(BUILD)/test_s3_display_probe
+TESTS   += $(BUILD)/test_s3_clock_probe
 TESTS   += $(BUILD)/test_s3_speaker $(BUILD)/test_s3_notes $(BUILD)/test_s3_voice $(BUILD)/test_s3_calculator $(BUILD)/test_s3_civil
 TESTS   += $(BUILD)/test_s3_rules $(BUILD)/test_s3_svc_http
 TESTS   += $(BUILD)/test_s3_format $(BUILD)/test_s3_string $(BUILD)/test_s3_sd $(BUILD)/test_s3_fat $(BUILD)/test_s3_files
@@ -586,6 +587,14 @@ $(BUILD)/test_s3_guard: targets/s3/tests/test_guard.c targets/s3/guard.c targets
 
 # The pass rule of the display probe, tests/device/display.
 $(BUILD)/test_s3_display_probe: tests/device/display/test_results.py tests/device/display/results.py
+	@mkdir -p $(@D)
+	printf '#!/bin/sh\nout=$$(%s -B $< 2>&1) || { echo "$$out"; exit 1; }\n' \
+	  "$(PYTHON)" > $@
+	@chmod +x $@
+
+# The pass rule of the clock probe, tests/device/clock.
+$(BUILD)/test_s3_clock_probe: tests/device/clock/test_results.py tests/device/clock/results.py \
+                              tests/device/clock/layout.py
 	@mkdir -p $(@D)
 	printf '#!/bin/sh\nout=$$(%s -B $< 2>&1) || { echo "$$out"; exit 1; }\n' \
 	  "$(PYTHON)" > $@

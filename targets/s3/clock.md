@@ -147,6 +147,28 @@ code [header: `bootloader_clock_init.c`, `rtc_clk.c`; `rtc_init.c` runs later,
 in the application]. That is how we know the highest clock for a chip
 without a record.
 
+`clock.c` reaches the analog bus with a few lines of its own. The radio's
+`analog.c` reads a table from flash and calls through pointers, and this code
+runs in the resident part, before the flash is mapped.
+
+## Only a power-on can show
+
+Every run so far began with a USB reset after a running system, which keeps
+the analog blocks. The [clock probe](../../tests/device/clock/README.md) with
+`--fresh` prints these before it changes anything:
+
+- the PLL block and `ANA_CONF0` before any calibration, and whether the first
+  one locks as fast as the later ones,
+- registers 4, 6 and 13 of block `0x6D`: the codes the hardware starts with,
+  and whether bit 7 is set. With the bit clear we refuse the codes and stay at
+  80 MHz,
+- the LDO slaves and `RTC_OPTIONS0`,
+- registers 5 and 6 of block `0x61`: the band gap without its trim.
+
+The start value of `SYSCLK_CONF` needs a boot from flash. The ROM's download
+mode has set the divider before any code of ours can read it. The loader
+could print it on UART0.
+
 ## Flash and cache
 
 - The two flash controllers run at 80 MHz when the CPU runs from the PLL
