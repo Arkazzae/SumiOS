@@ -16,7 +16,8 @@ enum {
     CLOCKS = 0x60026014u, FILL = 0xc3,
 };
 
-static _Alignas(16) uint8_t memory[64 * 1024];
+#define ram s3_wifi_model_memory /* test_wifi_system.c shares it with wifi/system.c */
+_Alignas(16) uint8_t ram[64 * 1024];
 static struct {
     uint32_t regs[0x1000 / 4];
     uint32_t cur, last;
@@ -97,16 +98,16 @@ static void chip_write(void *context, uint32_t a, uint32_t v)
         if (o == 0x084 && v & 1) {
             v &= ~1u;
             if (!hw.cur && hw.last)
-                hw.cur = ((wifi_mac_desc_t *)(void *)(memory + (hw.last - DEVICE)))->next;
+                hw.cur = ((wifi_mac_desc_t *)(void *)(ram + (hw.last - DEVICE)))->next;
         }
         if (o == 0x084 && hw.stuck_rx)
             v |= 1u << 31;
 #if S3_WIFI_TX
         if (o == 0xd08 && v >> 30 == 3) {
-            const wifi_mac_desc_t *d = (void *)(memory + ((v & 0xfffff) - (DEVICE & 0xfffff)));
+            const wifi_mac_desc_t *d = (void *)(ram + ((v & 0xfffff) - (DEVICE & 0xfffff)));
             hw.launched++;
             hw.launched_size = d->word >> 12 & 0xfff;
-            memcpy(hw.launched_from, memory + (d->buffer - DEVICE) + 10, 6);
+            memcpy(hw.launched_from, ram + (d->buffer - DEVICE) + 10, 6);
         }
         if (o == 0xcac)                    /* clears what 0xcb0 reports */
             hw.regs[0xcb0 / 4] &= ~v;
@@ -145,8 +146,8 @@ static uint32_t chip_cycles(void *context)
 static uint32_t chip_address(void *context, const void *p)
 {
     (void)context;
-    CHECK((const uint8_t *)p >= memory && (const uint8_t *)p < memory + sizeof memory);
-    return DEVICE + (uint32_t)((const uint8_t *)p - memory);
+    CHECK((const uint8_t *)p >= ram && (const uint8_t *)p < ram + sizeof ram);
+    return DEVICE + (uint32_t)((const uint8_t *)p - ram);
 }
 
 static uint32_t chip_ms(void *context)
@@ -162,12 +163,12 @@ static bool air(unsigned channel, uint8_t tag, unsigned size)
     if (hw.held || !baseband() || !(hw.regs[0x084 / 4] >> 31) || hw.regs[0xca0 / 4] & 0x1000 ||
         mhz != 2407 + 5 * channel)
         return false;
-    wifi_mac_desc_t *d = hw.cur ? (void *)(memory + (hw.cur - DEVICE)) : NULL;
+    wifi_mac_desc_t *d = hw.cur ? (void *)(ram + (hw.cur - DEVICE)) : NULL;
     if (!d || d->word & 1u << 30) {
         hw.dropped++;
         return false;
     }
-    uint8_t *b = memory + (d->buffer - DEVICE);
+    uint8_t *b = ram + (d->buffer - DEVICE);
     memset(b, 0, 48 + size);
     b[0] = (uint8_t)-40;
     b[44] = (uint8_t)(size + 4);
@@ -207,7 +208,7 @@ static void fresh(void)
     memset(&hw, 0, sizeof hw);
     hw.access = 160;
     memset(&got, 0, sizeof got);
-    memset(memory, FILL, sizeof memory);
+    memset(ram, FILL, sizeof ram);
     theirs = 0;
     *slot(0x600C0060u) = 1u << 10;         /* from the PLL, 80 MHz */
     *slot(BB) = 2;                         /* left on by somebody */
@@ -221,7 +222,7 @@ static void fresh(void)
 #endif
     };
     s3_radio_init(&r, &port, &radio);
-    CHECK(radio.memory <= sizeof memory);
+    CHECK(radio.memory <= sizeof ram);
 }
 
 /* What another task does between two slices: it uses the analog bus, and
@@ -244,7 +245,7 @@ static void others(void)
 static int bring_up(unsigned *turns)
 {
     for (*turns = 1; *turns < 1000; ++*turns) {
-        int up = radio.start(radio.driver.context, memory, radio.memory);
+        int up = radio.start(radio.driver.context, ram, radio.memory);
         if (up)
             return up;
         CHECK(!baseband() || !open());
@@ -257,20 +258,20 @@ static int bring_up(unsigned *turns)
 static void check_off(void)
 {
     /* Whatever flies, nothing reaches the memory. */
-    static uint8_t before[sizeof memory];
+    static uint8_t before[sizeof ram];
     CHECK(hw.held);
     CHECK(!baseband());
     CHECK(!radio.ready(radio.driver.context));
-    memcpy(before, memory, sizeof memory);
+    memcpy(before, ram, sizeof ram);
     for (unsigned c = 1; c <= 13; c++)
         CHECK(!air(c, 1, 100));
     unsigned count = got.count;
     CHECK_EQ(radio.poll(radio.driver.context, 8), 0);
     radio.driver.set_channel(radio.driver.context, 3);
     radio.driver.set_filter(radio.driver.context, radio.mac, NULL);
-    CHECK(!radio.driver.send(radio.driver.context, memory, 24, false));
+    CHECK(!radio.driver.send(radio.driver.context, ram, 24, false));
     CHECK_EQ(got.count, count);
-    CHECK(!memcmp(before, memory, sizeof memory));
+    CHECK(!memcmp(before, ram, sizeof ram));
     CHECK(s3_radio_stats(&r) == NULL);
     CHECK_EQ(hw.loud, 0);
     CHECK_EQ(hw.transmit, 0);
@@ -293,7 +294,7 @@ static void starts(void)
     CHECK_EQ(hw.transmit, 0);
     CHECK_EQ(hw.regs[0xc34 / 4], 0);       /* no interrupt */
     CHECK(radio.ready(radio.driver.context));
-    CHECK_EQ(radio.start(radio.driver.context, memory, radio.memory), 1);
+    CHECK_EQ(radio.start(radio.driver.context, ram, radio.memory), 1);
     CHECK_EQ(radio.driver.milliseconds(radio.driver.context), hw.now / 80000);
     CHECK(radio.driver.install_key == NULL);
     uint8_t dice[4];
@@ -306,11 +307,11 @@ static void starts(void)
     CHECK_EQ(got.channel, 1);
     CHECK_EQ(got.size, 100);
     CHECK_EQ(got.tag, 7);
-    CHECK(!radio.driver.send(radio.driver.context, memory, 24, false));
-    CHECK(!radio.driver.send(radio.driver.context, memory, 24, true));
+    CHECK(!radio.driver.send(radio.driver.context, ram, 24, false));
+    CHECK(!radio.driver.send(radio.driver.context, ram, 24, true));
     CHECK_EQ(hw.transmit, 0);
-    for (unsigned i = radio.memory; i < sizeof memory; i++)
-        CHECK_EQ(memory[i], FILL);
+    for (unsigned i = radio.memory; i < sizeof ram; i++)
+        CHECK_EQ(ram[i], FILL);
 
     /* A frame in the ring and more on the air while it stops. */
     CHECK(air(1, 8, 200));
@@ -374,7 +375,7 @@ static void stop_in_the_middle(void)
     for (unsigned after = 1; after < whole; after++) {
         fresh();
         for (unsigned i = 0; i < after; i++) {
-            CHECK_EQ(radio.start(radio.driver.context, memory, radio.memory), 0);
+            CHECK_EQ(radio.start(radio.driver.context, ram, radio.memory), 0);
             CHECK(!radio.ready(radio.driver.context));
             CHECK_EQ(radio.poll(radio.driver.context, 8), 0);
             others();
@@ -440,7 +441,7 @@ static void start_failures(void)
     fails(S3_RADIO_PHY);
     /* It closes for the calibration and not after the MAC's own reset. */
     fresh();
-    CHECK_EQ(radio.start(radio.driver.context, memory, radio.memory), 0);
+    CHECK_EQ(radio.start(radio.driver.context, ram, radio.memory), 0);
     hw.stuck_later = true;
     fails(S3_RADIO_PHY);
     fresh();
@@ -450,15 +451,15 @@ static void start_failures(void)
     /* These touch nothing. */
     fresh();
     CHECK_EQ(radio.start(radio.driver.context, NULL, radio.memory), -1);
-    CHECK_EQ(radio.start(radio.driver.context, memory + 8, radio.memory), -1);
-    CHECK_EQ(radio.start(radio.driver.context, memory, radio.memory - 1), -1);
+    CHECK_EQ(radio.start(radio.driver.context, ram + 8, radio.memory), -1);
+    CHECK_EQ(radio.start(radio.driver.context, ram, radio.memory - 1), -1);
     CHECK_EQ(r.facts.error, S3_RADIO_BAD_MEMORY);
     *slot(0x600C0060u) = 0;                /* the CPU runs from the crystal */
-    CHECK_EQ(radio.start(radio.driver.context, memory, radio.memory), -1);
+    CHECK_EQ(radio.start(radio.driver.context, ram, radio.memory), -1);
     CHECK_EQ(r.facts.error, S3_RADIO_BAD_CLOCK);
     CHECK_EQ(m.writes, 0);
-    for (unsigned i = 0; i < sizeof memory; i++)
-        CHECK_EQ(memory[i], FILL);
+    for (unsigned i = 0; i < sizeof ram; i++)
+        CHECK_EQ(ram[i], FILL);
 }
 
 static void overflow(void)
@@ -604,12 +605,12 @@ static void second_attempt(void)
         m.store_dead = late;
         unsigned turns;
         int up;
-        for (turns = 0; !(up = radio.start(radio.driver.context, memory, radio.memory)); turns++) {
+        for (turns = 0; !(up = radio.start(radio.driver.context, ram, radio.memory)); turns++) {
             CHECK(turns < 1000);
             m.store_dead &= !(peek(0x60008090u) >> 17 & 1);    /* power off heals it */
         }
         CHECK_EQ(up, 1);
-        CHECK_EQ(((const phy_t *)memory)->restarts, 1);
+        CHECK_EQ(((const phy_t *)ram)->restarts, 1);
         CHECK_EQ(r.facts.restarts, 1);
         CHECK_EQ(r.facts.pll_retries, late ? 0 : 2);
         CHECK(turns > 10);
@@ -641,7 +642,7 @@ static void counters(void)
             radio.driver.set_channel(radio.driver.context, 6);
         }
         radio.stop(radio.driver.context);
-        memset(memory, FILL, sizeof memory);
+        memset(ram, FILL, sizeof ram);
         CHECK_EQ(r.facts.pll_retries, SEARCHES[i].retries);
         CHECK_EQ(r.facts.restarts, SEARCHES[i].restarts);
         m.bad_searches = 0;
@@ -650,7 +651,7 @@ static void counters(void)
     m.bad_searches = 2;
     CHECK_EQ(bring_up(&turns), 1);
     radio.stop(radio.driver.context);
-    CHECK_EQ(radio.start(radio.driver.context, memory, radio.memory), 0);
+    CHECK_EQ(radio.start(radio.driver.context, ram, radio.memory), 0);
     radio.stop(radio.driver.context);
     CHECK_EQ(r.facts.pll_retries, 0);
     m.bad_searches = 2;
@@ -666,16 +667,19 @@ static void counters(void)
 static void broken_stack(void)
 {
     fresh();
-    CHECK_EQ(radio.start(radio.driver.context, memory, radio.memory), 0);
-    uint8_t *stack = r.lent == NULL ? memory : memory + radio.memory - WIFI_MAC_BUFFERS(S3_WIFI_BUFFERS, WIFI_MAC_BUFFER);
+    CHECK_EQ(radio.start(radio.driver.context, ram, radio.memory), 0);
+    uint8_t *stack = r.lent == NULL ? ram : ram + radio.memory - WIFI_MAC_BUFFERS(S3_WIFI_BUFFERS, WIFI_MAC_BUFFER);
     stack = (uint8_t *)((uintptr_t)stack & ~(uintptr_t)15);
     memset(stack, 0, 16);
-    CHECK_EQ(radio.start(radio.driver.context, memory, radio.memory), -1);
+    CHECK_EQ(radio.start(radio.driver.context, ram, radio.memory), -1);
     CHECK_EQ(r.facts.error, S3_RADIO_STACK_LOST);
     check_off();
 }
 
-int main(void)
+#ifndef RADIO_TESTS
+#define RADIO_TESTS main
+#endif
+int RADIO_TESTS(void)
 {
     starts();
     slow_start();

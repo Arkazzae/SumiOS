@@ -144,14 +144,23 @@ The descriptors and buffers must be in internal RAM that DMA reaches,
 
 * **Clock.** The CPU must run from the PLL, or the start fails with
   `S3_RADIO_BAD_CLOCK`: only then is the APB clock 80 MHz. The native system
-  keeps the clock the boot ROM set. Who switches it is not decided. It also
-  changes the timing of SPI, I2S and `s3_ticks_us`.
+  keeps the clock the boot ROM set. A start reads the clock once and counts
+  its delays in cycles, so the clock may change only while the radio is off,
+  that is while `s3_phy_owner()` says free.
 * **Random.** `vault_random` fits the hook. It uses the PHY's own code for the
   analog bus, and no ROM routine
   ([phy.md, "Who uses the analog bus"](phy.md#who-uses-the-analog-bus)). It
   keeps the CPU for about 2.5 ms, so do not call it where a frame waits for its
   acknowledgement. A search needs no random source.
-* **One owner.** The PHY serves Wi-Fi or Bluetooth, not both.
+* **One owner.** The PHY serves Wi-Fi or Bluetooth, not both. Both take it
+  through [../owner.h](../owner.h).
+* **Address.** The station uses the factory's address: words 0x60007044
+  (the last four octets, the first of them on top) and 0x60007048 (15:0, the
+  first two) of the eFuse block's read-only copy [header, the field table of
+  BLOCK1]. No eFuse command is needed to read them.
+* **Memory.** 31,728 bytes with the manager's part, aligned to 16, in
+  [../../wifi/system.c](../../wifi/system.c). It must lie from 0x3FC88000 to
+  0x3FCF0000: the memory above has not been tried with this DMA.
 
 ## Transmitting
 

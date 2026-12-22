@@ -26,6 +26,7 @@ It is written from IEEE 802.11-2020, FIPS 180-4, FIPS 197 and RFCs
 | [mac.c](mac.c), [mac.h](mac.h) | Receive side of the ESP32-S3 MAC: RX ring, sniffer mode, polling |
 | [mac_tx.c](mac_tx.c), [mac_tx.h](mac_tx.h) | Transmit side: one queue, retries, automatic ACK. Empty without `WIFI_MAC_TRANSMIT` |
 | [radio.c](radio.c), [radio.h](radio.h) | The radio for the manager: PHY and receive driver, started in slices |
+| [system.c](system.c), [system.h](system.h) | Wi-Fi in the running system: memory, clock, random source, address, one task |
 | [mac_io.h](mac_io.h) | Register access for both halves |
 
 ## Station
@@ -347,8 +348,7 @@ all from the caller. A build without the switch grows by 0 bytes.
 services can use. It follows the release's radio component: the same
 store keys and bytes, limits, states and texts. It needs `S3_WIFI`, the
 service room in [../svc](../svc/README.md) and a radio described by
-`s3_wifi_radio_t`, which [radio.c](radio.c) provides. Nothing in the shell
-starts it yet.
+`s3_wifi_radio_t`, which [radio.c](radio.c) provides.
 
 **When the radio is on.** A service holds the radio while it uses the
 network. A search, a join from settings and the daily clock connection
@@ -387,7 +387,7 @@ about half a second at one tick every 2 ms.
 **Borrowed memory.** `s3_wifi_need()` bytes hold the station and the
 driver's ring. `s3_wifi_recall()` takes them back at once: a connection
 says goodbye and ends, and every key is wiped. Without the memory a
-request ends with "Not enough memory for Wi-Fi". When memory is lent again,
+request ends with "No memory for Wi-Fi". When memory is lent again,
 a service that still waits gets its connection.
 
 ## Radio
@@ -399,6 +399,36 @@ reset, so that nothing writes to the borrowed memory. It is polled. Without
 device it found the one strong network in 60 of 60 searches. The
 measurements and choices are in
 [../radio/notes/wifi-driver.md](../radio/notes/wifi-driver.md).
+
+## In the system
+
+[system.c](system.c) is what the runtime and the shell call. It owns the
+driver, runs the manager as one task and gives both what they need. The
+runtime does not call it yet, so no image links it.
+
+**Memory.** A buffer of its own, 31,728 bytes, that the radio's DMA reaches.
+The app page is not touched: an app, the card, a file transfer or the Portal
+can start at any time and Wi-Fi goes on. The radio has the buffer while the
+Wi-Fi switch is on. A build of all these files needs `WIFI_SCAN_MAX=4`.
+
+**One owner.** The PHY serves Wi-Fi or Bluetooth.
+[../radio/owner.h](../radio/owner.h) gives it to the first that asks. Wi-Fi
+takes it with the first turn of a start and gives it back when the radio is
+off. The CPU clock may change only while nobody has it.
+
+**Off, from any state.** Each of these works at once, also in the middle of
+a start:
+
+| What happens | What it does |
+| --- | --- |
+| Wi-Fi is switched off | Radio off, memory zeroed and free |
+| `s3_wifi_close`, for an app that gets the memory or for a sleep that stops the clocks | The same, until `s3_wifi_open`. On a service fiber it takes effect on the next turn |
+| The display goes dark | Radio off if no service holds it and nothing is joining. Otherwise as soon as that ends, without the 30 seconds |
+
+**When it does not start**, the user reads why: Bluetooth has the radio, the
+CPU runs from the crystal, there is no memory, or it did not start. Then,
+and after a start that needed a second attempt, `s3_wifi_line` has the
+numbers for the log. They stay in `s3_wifi_radio_facts` for a status page.
 
 ## Memory
 
@@ -429,7 +459,8 @@ network with the station, so four entries are enough. Then:
 | `manager.c`, static | 140 |
 | Borrowed: station, target and signal table | 5,440 |
 | `radio.c`, code | 1,931 |
-| `radio.c`, static | 80 |
+| `system.c` and `owner.c`, code | 1,350 |
+| `system.c` and `owner.c`, static, with the 80 of `s3_radio_t` | 220 |
 | Borrowed: the driver's ring of 16 buffers and state, `radio->memory` | 26,288 |
 
 ## PBKDF2 cost
@@ -474,9 +505,10 @@ of the ladder, 3,328 multiply-adds, is the least a tick can do.
   model, and its PHY power hook does not exist yet.
 * HT rates, A-MPDU, RTS/CTS, more than one queue, rate control and
   hardware CCMP in the transmit driver.
-* The radio in the system: who lends its memory, who switches the CPU to the
-  PLL and which random source it gets
-  ([notes](../radio/notes/wifi-driver.md)).
+* The calls of [system.h](system.h) in the runtime and the shell, and the CPU
+  on the PLL ([notes](../radio/notes/wifi-driver.md)). While the build only
+  listens, the shell must not offer Wi-Fi: every join would end with "The
+  network is out of reach".
 * WPA3 on a device or against a real access point. Only the simulated one
   has seen it.
 * SAE with other groups than 19, password identifiers, SAE-PK, the 192-bit
@@ -509,6 +541,11 @@ of the ladder, 3,328 multiply-adds, is the least a tick can do.
   PHY and the MAC. A failed start, a stop in the middle of one, a ring that
   overflows, a frame while stopping and a retune with frames in the ring.
   Built a second time with the transmit driver.
+* [test_wifi_system.c](../tests/test_wifi_system.c): the manager and the
+  radio under `system.c`, on the same models. Every way to turn Wi-Fi off,
+  after every turn of a start and through a search, with and without a
+  service that waits. Then the PHY is free, nothing reaches the memory, and
+  the next search works. Also the owner, and the reason for each refusal.
 * [test_wifi_mac.c](../tests/test_wifi_mac.c): the receive driver
   against a model register file and a model DMA engine. It checks the
   start sequence, that no TX register and no address filter enable bit

@@ -1,0 +1,246 @@
+/* See system.h. */
+#include "system.h"
+#include "station.h"
+#include "../fiber.h"
+#include "../radio/owner.h"
+#include "../vault.h"
+#include <stdio.h>
+#include <string.h>
+#ifdef __XTENSA__
+#include "ram_plan.h"
+#endif
+
+enum {
+    /* The factory's address, in the read-only copy the chip makes of eFuse
+     * block 1 at reset. No eFuse command is involved. */
+    EFUSE_MAC_LOW = 0x60007044,  /* the last four octets */
+    EFUSE_MAC_HIGH = 0x60007048, /* 15:0 the first two */
+    /* The driver with 16 receive buffers, and the manager with a table of
+     * four access points for one network. */
+#ifdef __XTENSA__
+    MEMORY = 31728,
+#else
+    MEMORY = 65536,
+#endif
+    /* Where the DMA has been seen to work. Above lies memory that the plan
+     * must not use for it until a probe has run. */
+    DMA_FROM = 0x3FC88000, DMA_END = 0x3FCF0000,
+};
+
+#ifdef __XTENSA__
+static uint8_t buffer[MEMORY] __attribute__((aligned(16)));
+_Static_assert(WIFI_SCAN_MAX == 4 && S3_WIFI_BUFFERS == 16, "build every Wi-Fi file for this memory");
+#ifdef RAM_WIFI_SIZE
+_Static_assert(RAM_WIFI_SIZE == MEMORY, "tools/ram/buffers.json");
+#endif
+#else
+extern uint8_t s3_wifi_model_memory[MEMORY]; /* where a test's DMA can write */
+#define buffer s3_wifi_model_memory
+#endif
+
+static struct {
+    s3_radio_t radio;
+    s3_wifi_radio_t inner, outer; /* the driver's calls, and with the owner around them */
+    uint32_t now;
+    uint8_t closed;               /* S3_WIFI_FOR_ bits */
+    bool lent, dark, poke, tell, failed, busy, address;
+} s;
+
+/* ---- What the driver takes from the system -------------------------------- */
+
+static uint32_t milliseconds(void *context)
+{
+    (void)context;
+    return s.now;
+}
+
+static bool random_bytes(void *context, uint8_t *out, unsigned size)
+{
+    (void)context;
+    return vault_random(out, size);
+}
+
+static uint32_t word(const s3_radio_port_t *port, uint32_t address)
+{
+    return port->read ? port->read(port->context, address)
+                      : *(volatile uint32_t *)(uintptr_t)address;
+}
+
+static bool own_address(const s3_radio_port_t *port, uint8_t mac[6])
+{
+    uint32_t low = word(port, EFUSE_MAC_LOW), high = word(port, EFUSE_MAC_HIGH);
+    mac[0] = (uint8_t)(high >> 8);
+    mac[1] = (uint8_t)high;
+    for (unsigned i = 0; i < 4; ++i)
+        mac[2 + i] = (uint8_t)(low >> (24 - 8 * i));
+    /* Empty fuses, or a group address, cannot be a station. */
+    return (low || (uint16_t)high) && !(mac[0] & 1);
+}
+
+/* ---- The radio with one owner --------------------------------------------- */
+
+static int start(void *context, void *memory, size_t size)
+{
+    s.busy = !s3_phy_take(S3_PHY_WIFI);
+    if (s.busy || !s.address) {
+        s3_phy_give(S3_PHY_WIFI);
+        s.radio.facts = (s3_radio_facts_t){0}; /* of an earlier start */
+        s.tell = s.failed = true;
+        return -1;
+    }
+    int up = s.inner.start(context, memory, size);
+    if (up < 0)
+        s3_phy_give(S3_PHY_WIFI);
+    s.failed = up < 0;
+    if (up)
+        s.tell |= up < 0 || s.radio.facts.restarts || s.radio.facts.pll_retries;
+    return up;
+}
+
+static void stop(void *context)
+{
+    /* Before the first turn of a start the PHY may be somebody else's. Then
+     * both do nothing. */
+    s.inner.stop(context);
+    s3_phy_give(S3_PHY_WIFI);
+}
+
+static uint8_t why(void *context)
+{
+    (void)context;
+    if (s.busy)
+        return LINK_RADIO_BUSY;
+    if (!s.address)
+        return LINK_NOT_STARTED;
+    switch (s.radio.facts.error) {
+    case S3_RADIO_BAD_MEMORY: return LINK_NO_MEMORY;
+    case S3_RADIO_BAD_CLOCK: return LINK_SLOW_CLOCK;
+    default: return LINK_NOT_STARTED;
+    }
+}
+
+/* ---- Memory ---------------------------------------------------------------- */
+
+static bool usable(void)
+{
+#ifdef __XTENSA__
+    uintptr_t from = (uintptr_t)buffer;
+    if (from < DMA_FROM || from + MEMORY > DMA_END)
+        return false;
+#endif
+    return s3_wifi_need() <= MEMORY;
+}
+
+/* Bring the memory to where the switch and the closers want it. */
+static void settle(void)
+{
+    bool want = !s.closed && s3_wifi_allowed() && usable();
+    if (want == s.lent)
+        return;
+    s.lent = want;
+    if (want) {
+        /* What was in it is somebody else's. */
+        s3_wifi_lend(buffer, MEMORY);
+        return;
+    }
+    s3_wifi_recall();
+    memset(buffer, 0, MEMORY);
+}
+
+/* ---- The system's side ------------------------------------------------------ */
+
+void s3_wifi_system_start(const s3_radio_port_t *port, link_t *links, uint32_t now)
+{
+    s3_radio_port_t p = port ? *port : (s3_radio_port_t){0};
+    memset(&s, 0, sizeof s);
+    s.now = now;
+    s.address = own_address(&p, p.mac);
+    p.milliseconds = milliseconds;
+    p.random = random_bytes;
+    s3_radio_init(&s.radio, &p, &s.inner);
+    s.outer = s.inner;
+    s.outer.start = start;
+    s.outer.stop = stop;
+    s.outer.why = why;
+    s3_wifi_start(&s.outer, links, now);
+    settle();
+}
+
+void s3_wifi_system_run(void *context, uint32_t now)
+{
+    (void)context;
+    s.now = now;
+    s.poke = false;
+    settle();
+    s3_wifi_run(now);
+    if (s.dark && s.lent && !s3_wifi_holds() && s3_wifi_state() != LINK_CONNECTING &&
+        s3_phy_owner() == S3_PHY_WIFI) {
+        /* Nobody watches and nobody waits: do not linger. */
+        s3_wifi_recall();
+        s3_wifi_lend(buffer, MEMORY);
+    }
+}
+
+void s3_wifi_system_arm(s3_task_t *task, uint32_t now)
+{
+    s.now = now;
+    s3_wifi_arm(task, now);
+    if (s.poke)
+        s3_arm(task, now, 0, 0);
+}
+
+bool s3_wifi_system_ask(link_request_t *request)
+{
+    if (s3_fiber_self()) {
+        vault_wipe(request->password, sizeof request->password);
+        return false;
+    }
+    bool ours = s3_wifi_ask(request);
+    settle();
+    return ours;
+}
+
+void s3_wifi_dark(bool dark)
+{
+    s.poke |= dark && !s.dark;
+    s.dark = dark;
+    s3_wifi_awake(!dark);
+}
+
+bool s3_wifi_close(unsigned who)
+{
+    s.closed |= (uint8_t)who;
+    if (s3_fiber_self()) {
+        s.poke |= s.lent;
+        return !s.lent;
+    }
+    settle();
+    return true;
+}
+
+void s3_wifi_open(unsigned who)
+{
+    s.closed &= (uint8_t)~who;
+    s.poke = true;
+}
+
+const uint8_t *s3_wifi_address(void)
+{
+    return s.outer.mac;
+}
+
+const s3_radio_facts_t *s3_wifi_radio_facts(void)
+{
+    return &s.radio.facts;
+}
+
+bool s3_wifi_line(char line[S3_WIFI_LINE])
+{
+    if (!s.tell)
+        return false;
+    s.tell = false;
+    const s3_radio_facts_t *f = &s.radio.facts;
+    snprintf(line, S3_WIFI_LINE, "@wifi why %u error %u phy %u mac %d restarts %u searches %u\n",
+             s.failed ? why(NULL) + 1u : 0, f->error, f->phy, f->mac, f->restarts, f->pll_retries);
+    return true;
+}
