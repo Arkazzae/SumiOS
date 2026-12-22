@@ -9,8 +9,23 @@ wifi-mac.md: [measured] on a device, with the run's folder in the lab,
 Numbers from the host's register model or a calculation are hypotheses and
 say so.
 
-The driver has run against register models only. The parts under it have run
-on a device.
+## On the device
+
+Two runs of 30 searches, one every 4 s, with the manager, the scheduler and
+this driver as they ship, from RAM, receive only [measured,
+20261222-052419-wifi-scan-1 and 20261222-052917-wifi-scan-2]:
+
+* The one network the computer beside it heard above -75 dBm was found in 60
+  of 60 searches. In every second one the CPU was held for 33 ms out of 66.
+* A search takes 1.6 to 1.7 s, a retune at most 1.3 ms.
+* A start takes 36 to 44 ms in 9 to 11 slices, the longest 3.3 ms, and 752
+  bytes of the stack.
+* After each of the six stops the memory was watched for 500 ms. Nothing
+  wrote to it. That is a sample, not a proof.
+* The ring never ran empty. At most 8 frames waited in one turn.
+
+The first run also found BSSID filter 0 open while the baseband came on. The
+PHY code now closes that bank too, and the second run was clean.
 
 ## Start
 
@@ -22,12 +37,12 @@ on a device.
 
 A turn of 34 ms would be seen on the screen and heard in the player, so the
 start is cut into slices of 2 ms, one on each turn. The manager calls it
-every 2 ms, so a start takes about 17 turns and 70 ms
-[hypothesis, calculated].
+every 2 ms, so a start takes about ten turns [measured, 20261222-052917-wifi-scan-2].
 
 If the first attempt fails, `phy_start` takes the power away for 5 ms and
 begins again. The driver gives turns back during that wait too, so the
-slices stay as short and the start takes about twice as long.
+slices stay as short and the start takes about twice as long. No start on the
+device has needed it yet.
 
 The PHY code is not split into states. It runs on a fiber, and its 4 KiB
 stack lies in the receive buffers, which nobody uses before the MAC starts.
@@ -51,8 +66,8 @@ source use the same bus.
    with an old ring base (wifi-mac.md, section 11), so the next PHY start ends this one.
 4. PHY off.
 
-That a MAC in reset writes nothing more to memory is a [hypothesis] until a
-device has shown it. The Wi-Fi power domain stays on.
+That a MAC in reset writes nothing more to memory held in six stops
+[measured, see above]. The Wi-Fi power domain stays on.
 
 `stop()` in the middle of a start cancels the fiber. It must not be called
 from a fiber. `s3_wifi_ask` with `LINK_WIFI` off leads there, and so does
@@ -68,8 +83,8 @@ The manager's search was already passive: `LINK_SCAN` sends nothing, and the
 station's own scan ignores a refused probe request and goes on listening. A
 join that cannot send ends as out of reach.
 
-* A dwell of 120 ms starts with the retune. A retune takes 1 to 2 ms
-  [hypothesis, calculated], so at least 117 ms are left for a beacon every 102.4 ms.
+* A dwell of 120 ms starts with the retune. A retune takes at most
+  1.3 ms [measured, 20261222-052917-wifi-scan-2], so 118 ms are left for a beacon every 102.4 ms.
 * Of the beacons sent during 21 dwells of 8 s, 99.5 % and 99.8 % arrived for
   two networks at -75 dBm, and 98.6 % and 96.4 % for two at -79 dBm
   [measured, 20261222-041114-left-1]. A search hears one or two beacons of a network, so it should

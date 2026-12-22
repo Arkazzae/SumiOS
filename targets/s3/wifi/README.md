@@ -394,9 +394,9 @@ a service that still waits gets its connection.
 
 [radio.c](radio.c) powers and calibrates the PHY in slices of 2 ms, one on
 each turn, then starts the receive driver. `stop()` leaves the MAC in
-reset, so that nothing writes to the borrowed memory. No device has shown
-that yet. It is polled. Without
-`-DS3_WIFI_TX=1` it only listens: a search works, a join does not. The
+reset, so that nothing writes to the borrowed memory. It is polled. Without
+`-DS3_WIFI_TX=1` it only listens: a search works, a join does not. On a
+device it found the one strong network in 60 of 60 searches. The
 measurements and choices are in
 [../radio/notes/wifi-driver.md](../radio/notes/wifi-driver.md).
 
