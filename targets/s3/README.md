@@ -216,11 +216,11 @@ internal RAM with the caches off, which the build checks on the linked image
 The emulator keeps only bit 0 of the two cache registers, so there the check
 passes and says nothing about the sizes. The product's list of buffers has
 not run on a device until the first start from flash. Of the emulator's
-sessions `session`, `ota`, `transfer` and `hid` use the plan, with 1,536 bytes
-of room for their test data, `hid` 5,120 (`plan.py --room`), which moves the
-stack, the service connection and the arena's start. `voice`, `vault`, `portal`, `card` and `recovery`
-do not link the service objects, keep the old layout and do not cover the
-plan.
+sessions `session`, `ota`, `transfer`, `hid` and `arena` use the plan, with
+1,536 bytes of room for their test data, `hid` 5,120 and `arena` 1,728
+(`plan.py --room`), which moves the stack, the service connection and the
+arena's start. `voice`, `vault`, `portal`, `card` and `recovery` do not link
+the service objects, keep the old layout and do not cover the plan.
 The RAM build requires the 40 MHz crystal of the ROM's download mode. A cold
 boot [sets the CPU clock itself](clock.md) before anything counts cycles.
 The rescue stays on the crystal. Delays and elapsed milliseconds use the

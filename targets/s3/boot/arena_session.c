@@ -1,0 +1,956 @@
+/* QEMU only. s3_arena_take and s3_arena_give (arena.h) in the packaged board,
+ * with the real owners of what the arena lies over. The keyboard hook runs on
+ * the scheduler's stack, so the takes are made here: one call a poll while the
+ * answer is WAIT, so that the product's loop gives the tasks their turns. From
+ * READY to the give the hook does not return, as the home screen draws through
+ * memory under the arena; a small loop here stands for the runtime's. */
+#include <stdlib.h>
+#include <string.h>
+#include "app.h"
+#include "arena.h"
+#include "bus.h"
+#include "card/apps.h"
+#include "desktop.h"
+#include "guard.h"
+#include "i2s.h"
+#include "keys.h"
+#include "playback.h"
+#include "player/machine.h"
+#include "ram_plan.h"
+#include "show.h"
+#include "speaker.h"
+#include "voice.h"
+#include "preferences.h"
+#include "svc/net.h"
+#include "svc/room.h"
+#include "svc/system.h"
+#include "svc/tasks.h"
+#include "wifi/system.h"
+#include "vpn/vpn.h"
+#include "freertos/task.h"
+#include "sumios/app.h"
+#include "sumios/system.h"
+#include "uart.h"
+
+extern unsigned s3_ticks_us;
+unsigned s3_test_blocks(void);
+unsigned s3_test_audible(void);
+extern const uint8_t arena_music[], arena_music_end[];
+
+enum {
+    ROUNDS = 48,       /* a multiple of KINDS */
+    MARK_EVERY = 12,   /* rounds between the marks the runner waits for */
+    KINDS = 6,
+    TURN_MS = 4,       /* the runtime's own period */
+    TAKEN_TURNS = 50,
+    MUSIC_BLOCKS = 3,  /* blocks of the player compared between rounds */
+    PAGE_LENT = 32768, /* of the app page, for a second task and its leases */
+    LEASE_BYTES = 4096,
+    SLOW_STEPS = 3,    /* turns one holder takes to let go */
+    STUBBORN_MS = 1200,
+    PAGE_HELD = 5,     /* calls of a take that find the page not back */
+    GAP_BYTES = 4096,
+    GUARD_WORDS = 16,
+    SETUP_MS = 2000,
+    MUSIC_MS = 3000,
+    NEWS_MS = 8000,
+    STILL_POLLS = 25,  /* without a new frame: the slide has ended */
+    REFUSE_SLACK_MS = 100,
+};
+
+/* ---- A card with three tracks in /music, for the scan -------------------- */
+
+enum { FAT_SECTORS = 64, ROOT_LBA = 1 + 2 * FAT_SECTORS, DATA_LBA = ROOT_LBA + 32 };
+
+static void put(uint8_t *p, uint32_t v, unsigned bytes)
+{
+    while (bytes--) {
+        *p++ = (uint8_t)v;
+        v >>= 8;
+    }
+}
+
+static void entry(uint8_t *p, const char *name, unsigned attribute, unsigned cluster)
+{
+    memcpy(p, name, 11);
+    p[11] = (uint8_t)attribute;
+    put(p + 26, cluster, 2);
+}
+
+/* FAT16 without a partition table: MUSIC in the root, in cluster 2. */
+bool __wrap_model_sector(uint32_t lba, uint8_t out[512]);
+bool __wrap_model_sector(uint32_t lba, uint8_t out[512])
+{
+    memset(out, 0, 512);
+    if (!lba) {
+        out[0] = 0xeb;
+        put(out + 11, 512, 2);
+        out[13] = 1;
+        put(out + 14, 1, 2);
+        out[16] = 2;
+        put(out + 17, 512, 2);
+        put(out + 19, 16384, 2);
+        put(out + 22, FAT_SECTORS, 2);
+        put(out + 510, 0xaa55, 2);
+    } else if (lba == 1 || lba == 1 + FAT_SECTORS) {
+        put(out, 0xfffffff8, 4);
+        put(out + 4, 0xffff, 2);
+    } else if (lba == ROOT_LBA) {
+        entry(out, "MUSIC      ", 16, 2);
+    } else if (lba == DATA_LBA) {
+        entry(out, ".          ", 16, 2);
+        entry(out + 32, "..         ", 16, 0);
+        entry(out + 64, "ONE     MP3", 32, 0);
+        entry(out + 96, "TWO     MP3", 32, 0);
+        entry(out + 128, "SIX     MP3", 32, 0);
+    }
+    return true;
+}
+
+/* ---- The session's music: the same bytes again and again ----------------- */
+
+static unsigned position;
+
+static bool music_open(const char *source, bool compact)
+{
+    (void)source;
+    (void)compact;
+    position = 0;
+    return true;
+}
+
+static void music_nothing(void) {}
+
+static int music_event(void)
+{
+    return PLAYER_TICK; /* nothing to say */
+}
+
+static size_t music_read(void *to, size_t size)
+{
+    size_t whole = (size_t)(arena_music_end - arena_music), left = whole - position;
+    size_t n = size < left ? size : left;
+    memcpy(to, arena_music + position, n);
+    position = (unsigned)((position + n) % whole);
+    return n;
+}
+
+static size_t music_waiting(void)
+{
+    return (size_t)(arena_music_end - arena_music);
+}
+
+static bool music_ended(void)
+{
+    return false;
+}
+
+static bool music_says(char *out, size_t size)
+{
+    (void)out;
+    (void)size;
+    return false;
+}
+
+static const s3_live_t music = {
+    .open = music_open, .close = music_nothing, .quit = music_nothing, .event = music_event,
+    .read = music_read, .waiting = music_waiting, .ended = music_ended, .says = music_says,
+};
+
+static const os_track_t track = {.source = "http://arena/", .title = "arena", .line = ""};
+
+/* What the player hands to the speaker, the first blocks after a start. */
+static uint32_t sum;
+static unsigned summed = MUSIC_BLOCKS;
+
+bool __real_s3_play_output(int16_t *samples);
+bool __wrap_s3_play_output(int16_t *samples);
+bool __wrap_s3_play_output(int16_t *samples)
+{
+    bool out = __real_s3_play_output(samples);
+    if (out && summed < MUSIC_BLOCKS) {
+        ++summed;
+        for (unsigned i = 0; i < S3_FRAMES; ++i)
+            sum = (sum ^ (uint16_t)samples[i]) * 16777619u;
+    }
+    return out;
+}
+
+/* The emulator has no codec on its bus: every write is taken. */
+bool __wrap_s3_bus_write(uint8_t address, uint8_t reg, const uint8_t *data, size_t count);
+bool __wrap_s3_bus_write(uint8_t address, uint8_t reg, const uint8_t *data, size_t count)
+{
+    (void)address;
+    (void)reg;
+    (void)data;
+    (void)count;
+    return true;
+}
+
+/* The emulator's random source does not pass its own check, and without a
+ * seed the network never starts and the TCP stack never takes a turn. */
+bool __wrap_vault_random(uint8_t *out, size_t size);
+bool __wrap_vault_random(uint8_t *out, size_t size)
+{
+    memset(out, 0x5c, size);
+    return true;
+}
+
+/* ---- The home screen and the jobs ---------------------------------------- */
+
+static uint32_t frame;
+static unsigned frames;
+
+bool __real_s3_show(const desktop_t *d);
+bool __wrap_s3_show(const desktop_t *d);
+bool __wrap_s3_show(const desktop_t *d)
+{
+    bool ok = __real_s3_show(d);
+    if (ok && s3_strip_piece()) {
+        frame = s3_show_crc(d);
+        ++frames;
+    }
+    return ok;
+}
+
+struct direct;
+int __real_direct_run(struct direct *d);
+int __wrap_direct_run(struct direct *d);
+static unsigned runs;
+static int result;
+
+int __wrap_direct_run(struct direct *d)
+{
+    ++runs;
+    return result = __real_direct_run(d);
+}
+
+/* The page not back yet, for as many calls of a take as asked. */
+static unsigned page_held;
+
+uint8_t *__real_s3_app_buffer(unsigned size);
+uint8_t *__wrap_s3_app_buffer(unsigned size);
+uint8_t *__wrap_s3_app_buffer(unsigned size)
+{
+    if (page_held) {
+        --page_held;
+        return NULL;
+    }
+    return __real_s3_app_buffer(size);
+}
+
+/* ---- Time and reports ---------------------------------------------------- */
+
+static int64_t entered_us;
+static uint32_t entered_at;
+
+static uint32_t cycles(void)
+{
+    uint32_t now;
+    __asm__ volatile ("rsr.ccount %0" : "=a"(now));
+    return now;
+}
+
+/* The scheduler's time, also while the hook does not return. */
+static int64_t now_us(void)
+{
+    return entered_us + (cycles() - entered_at) / s3_ticks_us;
+}
+
+static uint32_t now_ms(void)
+{
+    return (uint32_t)(now_us() / 1000);
+}
+
+static unsigned step, round_of, polls;
+static bool failed;
+
+static void number(uint32_t value, unsigned base)
+{
+    char text[12];
+    unsigned at = sizeof text - 1;
+    text[at] = 0;
+    do {
+        text[--at] = "0123456789abcdef"[value % base];
+        value /= base;
+    } while (value);
+    emit(text + at);
+}
+
+/* One line: what failed, the round and an address or value. */
+static bool fail(const char *what, uintptr_t value)
+{
+    emit("!arena-");
+    emit(what);
+    emit(" round ");
+    number(round_of, 10);
+    emit(" value ");
+    number((uint32_t)value, 16);
+    emit("\n");
+    failed = true;
+    return false;
+}
+
+/* ---- The small loop ------------------------------------------------------ */
+
+static void turn(void)
+{
+    uint32_t from = now_ms();
+    s3_play_time(now_us());
+    svc_net_run(NULL, from);
+    s3_play_step();
+    s3_voice_step(from, s3_preferences()->volume);
+    s3_guard_pass(from);
+    while (now_ms() - from < TURN_MS) {}
+}
+
+/* ---- Tasks that hold what a take has to wait for ------------------------- */
+
+static unsigned ready;
+
+static void idle_until_cancelled(void)
+{
+    while (!s3_fiber_cancelled())
+        vTaskDelay(50);
+}
+
+/* A lease and a heap block. The second takes some turns to let go. */
+static void holder(void *arg)
+{
+    bool slow = arg != NULL;
+    uint8_t *lease = svc_room_borrow(LEASE_BYTES);
+    uint8_t *block = malloc(slow ? 1536 : 768);
+    if (lease && block) {
+        memset(lease, 0x5a, LEASE_BYTES);
+        block[0] = 1;
+        ready |= slow ? 2 : 1;
+        idle_until_cancelled();
+        for (unsigned i = 0; slow && i < SLOW_STEPS; ++i) {
+            s3_fiber_self()->cancelled = false;
+            vTaskDelay(1);
+        }
+    }
+    free(block);
+}
+
+/* The connection, held by one and waited for by the other. */
+static void caller(void *arg)
+{
+    ready |= arg ? 2 : 1;
+    svc_conn_t *c = svc_conn_take();
+    if (c) {
+        idle_until_cancelled();
+        svc_conn_give(c);
+    }
+}
+
+/* Takes its cancel back for longer than a take waits. */
+static void stubborn(void *arg)
+{
+    (void)arg;
+    uint32_t from = s3_fiber_now();
+    while (s3_fiber_now() - from < STUBBORN_MS) {
+        s3_fiber_self()->cancelled = false;
+        vTaskDelay(10);
+    }
+}
+
+static void nothing(void *arg)
+{
+    (void)arg;
+}
+
+static bool task(TaskFunction_t fn, void *arg)
+{
+    return xTaskCreatePinnedToCore(fn, "arena", 4096, arg, 1, NULL, 0) == pdPASS;
+}
+
+static bool alive(void)
+{
+    for (unsigned i = 0; i < SVC_TASKS; ++i) {
+        s3_fiber_state_t s = svc_task(i)->state;
+        if (s == S3_FIBER_READY || s == S3_FIBER_PARKED)
+            return true;
+    }
+    return false;
+}
+
+/* Two tasks, the second on a leased stack: the page is lent as app_host
+ * lends it to an open app. Run here, as a redraw would recall the page. */
+static bool pair(TaskFunction_t fn)
+{
+    uint8_t *page = s3_app_buffer(OS_APP_PAGE);
+    if (!page)
+        return fail("page", 0);
+    svc_room_lend(page + OS_APP_PAGE - PAGE_LENT, PAGE_LENT);
+    ready = 0;
+    if (!task(fn, NULL) || !task(fn, (void *)1))
+        return fail("tasks", 0);
+    for (uint32_t from = now_ms();; turn()) {
+        svc_room_stats_t room = svc_room_stats();
+        if (ready == 3 && (fn != caller || (room.used == 1 && room.waiting == 1)))
+            return true;
+        if (now_ms() - from > SETUP_MS)
+            return fail("setup", ready);
+    }
+}
+
+/* ---- The arena ----------------------------------------------------------- */
+
+static size_t whole(void)
+{
+    return (size_t)(ram_arena_end - ram_arena);
+}
+
+static uint32_t expected(const uint32_t *at)
+{
+    return (uint32_t)(uintptr_t)at * 2654435761u ^ round_of * 0x9e3779b9u;
+}
+
+static bool zero(const char *what)
+{
+    for (const uint32_t *p = (void *)ram_arena; p < (const uint32_t *)(void *)ram_arena_end; ++p)
+        if (*p)
+            return fail(what, (uintptr_t)p);
+    return true;
+}
+
+/* The open app's frame starts where the arena ends. Nothing draws into it
+ * between a take and its give. */
+static void set_guard(void)
+{
+    memset(pixels, 0xa5, GUARD_WORDS * 4);
+}
+
+static bool guard_intact(void)
+{
+    const uint32_t *p = (const void *)pixels;
+    if ((const uint8_t *)pixels != ram_arena_end)
+        return fail("layout", (uintptr_t)pixels);
+    for (unsigned i = 0; i < GUARD_WORDS; ++i)
+        if (p[i] != 0xa5a5a5a5u)
+            return fail("beyond", (uintptr_t)(p + i));
+    return true;
+}
+
+static bool refused(void)
+{
+    if (os_play(&track, 1, 0) || s3_play_pending() || s3_play_open())
+        return fail("allowed-play", 0);
+    s3_play_pause(false);
+    s3_play_move(1);
+    if (s3_play_pending() || s3_play_open())
+        return fail("allowed-resume", 0);
+    s3_play_scan();
+    if (s3_play_scanning())
+        return fail("allowed-scan", 0);
+    if (task(nothing, NULL))
+        return fail("allowed-task", 0);
+    if (vpn_start(VPN_WIREGUARD))
+        return fail("allowed-vpn", 0);
+    return true;
+}
+
+/* READY to the give, in one call of the hook. */
+static bool taken(size_t state)
+{
+    size_t size;
+    uint8_t *at = s3_arena(&size), *top = s3_arena_state();
+    if (at != ram_arena || top != at + size || (uintptr_t)top % 16 ||
+        top + state > ram_arena_end || (size_t)(ram_arena_end - top) >= state + 16)
+        return fail("bounds", (uintptr_t)top);
+    if (s3_arena_take(now_ms(), 0) != S3_ARENA_REFUSED)
+        return fail("twice", 0);
+    if (!zero("zero") || !guard_intact())
+        return false;
+    uint32_t *end = (void *)ram_arena_end;
+    for (uint32_t *p = (void *)ram_arena; p < end; ++p)
+        *p = expected(p);
+    unsigned audible = 0;
+    for (unsigned i = 0; i < TAKEN_TURNS; ++i) {
+        if (i == 5 && !refused())
+            return false;
+        if (i == 10) {
+            s3_wifi_open(S3_WIFI_FOR_ARENA);
+            s3_wifi_system_run(NULL, now_ms());
+        }
+        if (i == 15) {
+            audible = s3_test_audible();
+            os_tone(880, 40); /* a key */
+        }
+        if (i == 30)
+            os_tone(880, 400); /* an alarm */
+        uint32_t before = now_ms();
+        turn();
+        if ((int32_t)(svc_net_stack()->now - before) < 0)
+            return fail("no-network", i);
+        svc_room_stats_t room = svc_room_stats();
+        if (room.used || room.leases || room.lent)
+            return fail("lent", room.lent);
+    }
+    if (s3_test_audible() == audible)
+        return fail("tones", audible);
+    for (const uint32_t *p = (void *)ram_arena; p < end; ++p)
+        if (*p != expected(p))
+            return fail("written", (uintptr_t)p);
+    if (!guard_intact())
+        return false;
+    s3_arena_give();
+    if (!zero("give") || !guard_intact())
+        return false;
+    if (s3_arena(&size) || size || s3_arena_state())
+        return fail("still-taken", size);
+    return true;
+}
+
+/* The largest stretch of the arena that no buffer of another owner covers. */
+static uint32_t *gap(void)
+{
+#define ROW(at, bytes) {at, bytes},
+    static const struct {
+        uintptr_t at;
+        size_t bytes;
+    } rows[] = {RAM_PLAN_BUFFERS(ROW)};
+    uintptr_t from = (uintptr_t)ram_arena, best = 0;
+    size_t most = 0;
+    for (unsigned i = 0; i <= sizeof rows / sizeof *rows; ++i) {
+        bool last = i == sizeof rows / sizeof *rows;
+        uintptr_t to = last ? (uintptr_t)ram_arena_end : rows[i].at;
+        if (to > (uintptr_t)ram_arena_end)
+            to = (uintptr_t)ram_arena_end;
+        if (to > from && to - from > most) {
+            most = to - from;
+            best = from;
+        }
+        if (!last && rows[i].at + rows[i].bytes > from)
+            from = rows[i].at + rows[i].bytes;
+    }
+    return most >= GAP_BYTES ? (void *)best : NULL;
+}
+
+/* ---- The session --------------------------------------------------------- */
+
+enum {
+    SETTLE, BASE, BASE_NEWS, MUSIC, MUSIC_WAIT, PREPARE, TAKE, REDRAW, HELD_PREPARE, HELD_TAKE,
+    MID_PREPARE, MID_DRAIN, REFUSE_PREPARE, REFUSE_TAKE, REFUSE_DRAIN, AGAIN, AGAIN_NEWS, DONE,
+};
+enum { PLAIN, NEWS, LEASES, CONNECTION, PAUSED, BUSY };
+
+/* Rounds with a live task, a taken connection, a lease, a heap block, an
+ * open source and a running scan at the first call of the take. */
+enum { LIVE, TAKEN, LEASED, HEAP, OPEN, SCAN, OWNERS };
+static unsigned busy[OWNERS];
+static unsigned turns, most_turns;
+static uint32_t since, started, first_sum, home, mark, mark_frames;
+static unsigned seen_frames, still;
+static int news_result;
+static unsigned news_runs, news_ends;
+static bool cancelled_job, news_open;
+static int after_news, after_music;
+
+static void go(unsigned next)
+{
+    step = next;
+    since = now_ms();
+}
+
+static bool news(void)
+{
+    int k = s3_apps_find("news");
+    return k >= 0 && s3_app_open(k, now_us()) == S3_APPS_READY;
+}
+
+/* One poll of News open with its job: true once it has read the result and
+ * let the room's lease go. Then it is closed. */
+static bool news_done(void)
+{
+    if (!news_open) {
+        news_runs = runs;
+        if (!news())
+            return fail("news-open", 0);
+        news_open = true;
+    }
+    gfx_surface_t surface;
+    gfx_surface_init(&surface, pixels, GFX_W, GFX_ROWS, GFX_RGB565);
+    s3_app_draw(&surface, now_us(), NULL);
+    if (runs == news_runs || svc_room_stats().leases) {
+        if (now_ms() - since > NEWS_MS)
+            return fail("news", runs);
+        return false;
+    }
+    s3_app_close();
+    news_open = false;
+    return true;
+}
+
+/* Selects and returns: the launcher draws again and shows the same. */
+static int redraw(void)
+{
+    ++mark;
+    if (mark == 1) {
+        mark_frames = frames;
+        return S3_KEY_RIGHT;
+    }
+    if (mark == 2) {
+        since = now_ms();
+        still = 0;
+        return S3_KEY_LEFT;
+    }
+    return 0;
+}
+
+/* The launcher slides to the key in a few frames, 16 ms apart. Time alone
+ * would not tell the last one: the emulator's clock jumps with a loaded host,
+ * while polls are passes of the loop, each of which draws what is due. */
+static bool drawn(void)
+{
+    if (mark < 2)
+        return false;
+    still = frames == seen_frames ? still + 1 : 0;
+    seen_frames = frames;
+    if (frames == mark_frames || still < STILL_POLLS) {
+        if (now_ms() - since > SETUP_MS)
+            return fail("no-frame", still);
+        return false;
+    }
+    mark = 0;
+    return true;
+}
+
+static void start_music(void)
+{
+    s3_play_stop();
+    summed = 0;
+    sum = 2166136261u;
+    mark = s3_test_blocks();
+    if (!s3_play_list(&track, 1, 0, false, ""))
+        fail("play", 0);
+}
+
+static bool music_out(void)
+{
+    if (summed < MUSIC_BLOCKS || s3_test_blocks() - mark < MUSIC_BLOCKS) {
+        if (now_ms() - since > MUSIC_MS)
+            return fail("music", summed);
+        return false;
+    }
+    if (!first_sum)
+        first_sum = sum;
+    if (sum != first_sum)
+        return fail("music-crc", sum);
+    mark = 0;
+    return true;
+}
+
+static void count_owners(void)
+{
+    svc_room_stats_t room = svc_room_stats();
+    busy[LIVE] += alive();
+    busy[TAKEN] += room.used != 0;
+    busy[LEASED] += room.leases != 0;
+    busy[HEAP] += svc_heap_used() != 0;
+    busy[OPEN] += s3_play_open();
+    busy[SCAN] += s3_play_scanning();
+}
+
+/* What a take meets, by turn of the round. */
+static bool prepare(unsigned kind)
+{
+    switch (kind) {
+    case NEWS:
+        if (!news() || !alive())
+            return fail("news-open", 0);
+        /* Closed at once, or with the job having run and holding its answer. */
+        if (round_of / KINDS & 1)
+            turn();
+        s3_app_close();
+        if (alive())
+            return fail("news-close", 0);
+        cancelled_job = true;
+        return true;
+    case LEASES:
+        return pair(holder);
+    case CONNECTION:
+        return pair(caller);
+    case PAUSED:
+        s3_play_pause(true);
+        if (!s3_play_open())
+            return fail("paused", 0);
+        return true;
+    case BUSY:
+        /* In the same call of the hook as the first take. */
+        if (round_of / KINDS & 1) {
+            if (!s3_play_list(&track, 1, 0, false, ""))
+                return fail("play", 0);
+        } else {
+            s3_play_scan();
+            if (!s3_play_scanning())
+                return fail("scan", 0);
+        }
+        return true;
+    default:
+        return true;
+    }
+}
+
+static size_t state_size(void)
+{
+    static const uint16_t sizes[] = {S3_ARENA_STATE, 0, 1001, 16};
+    return sizes[round_of % 4];
+}
+
+static void report(void)
+{
+    static const char *const names[OWNERS] = {" task ", " connection ", " lease ", " heap ",
+                                              " source ", " scan "};
+    emit("arena: rounds ");
+    number(ROUNDS, 10);
+    emit(" ms ");
+    number(now_ms() - started, 10);
+    emit(" turns ");
+    number(most_turns, 10);
+    emit(" bytes ");
+    number((uint32_t)whole(), 10);
+    emit(" busy at a take:");
+    for (unsigned i = 0; i < OWNERS; ++i) {
+        emit(names[i]);
+        number(busy[i], 10);
+    }
+    emit("\narena: news jobs ended ");
+    number(news_ends, 10);
+    emit("\n");
+}
+
+/* Returns the key to deliver, or 0. */
+static int session(void)
+{
+    static uint32_t *pattern;
+    switch (step) {
+    case SETTLE:
+        if (++polls < 100)
+            return 0;
+        s3_play_live(&music);
+        set_guard();
+        go(BASE);
+        return 0;
+    case BASE: {
+        int key = redraw();
+        if (key || !drawn())
+            return key;
+        home = frame;
+        go(BASE_NEWS);
+        return 0;
+    }
+    case BASE_NEWS:
+        if (!news_done())
+            return 0;
+        news_result = result;
+        set_guard();
+        started = now_ms();
+        round_of = 1;
+        go(MUSIC);
+        return 0;
+    case MUSIC: {
+        unsigned kind = (round_of - 1) % KINDS;
+        /* The job cancelled some rounds ago, run to its end. */
+        if (kind == PLAIN && cancelled_job) {
+            if (!news_done())
+                return 0;
+            if (result != news_result)
+                return fail("news-result", (uintptr_t)result);
+            cancelled_job = false;
+            ++news_ends;
+        }
+        start_music();
+        go(MUSIC_WAIT);
+        return 0;
+    }
+    case MUSIC_WAIT:
+        if (music_out())
+            go(PREPARE);
+        return 0;
+    case PREPARE:
+        set_guard();
+        if (!prepare((round_of - 1) % KINDS))
+            return 0;
+        turns = 0;
+        count_owners();
+        go(TAKE);
+        /* fall through */
+    case TAKE: {
+        uint32_t now = now_ms();
+        ++turns;
+        s3_arena_t r = s3_arena_take(now, state_size());
+        if (r == S3_ARENA_REFUSED)
+            return fail("refused", now - since);
+        if (now - since > S3_ARENA_WAIT_MS)
+            return fail("slow", now - since);
+        if (r == S3_ARENA_WAIT)
+            return 0;
+        if (turns > most_turns)
+            most_turns = turns;
+        if (!taken(state_size()))
+            return 0;
+        go(REDRAW);
+        return 0;
+    }
+    case REDRAW: {
+        int key = redraw();
+        if (key || !drawn())
+            return key;
+        if (frame != home)
+            return fail("home", frame);
+        if (round_of % MARK_EVERY == 0) {
+            emit("@arena ");
+            number(round_of, 10);
+            emit("\n");
+        }
+        go(++round_of <= ROUNDS ? MUSIC : HELD_PREPARE);
+        return 0;
+    }
+    case HELD_PREPARE:
+        page_held = PAGE_HELD;
+        set_guard();
+        go(HELD_TAKE);
+        return 0;
+    case HELD_TAKE: {
+        s3_arena_t r = s3_arena_take(now_ms(), 16);
+        if (r == S3_ARENA_WAIT) {
+            if (now_ms() - since > S3_ARENA_WAIT_MS)
+                return fail("page-held", page_held);
+            return 0;
+        }
+        if (r != S3_ARENA_READY || page_held)
+            return fail("page-early", page_held);
+        if (taken(16))
+            go(MID_PREPARE);
+        return 0;
+    }
+    case MID_PREPARE:
+        pattern = gap();
+        if (!pattern)
+            return fail("gap", 0);
+        if (!pair(holder))
+            return 0;
+        for (unsigned i = 0; i < GAP_BYTES / 4; ++i)
+            pattern[i] = expected(pattern + i);
+        if (s3_arena_take(now_ms(), 16) != S3_ARENA_WAIT)
+            return fail("mid-wait", 0);
+        s3_arena_give();
+        if (s3_arena_state())
+            return fail("still-taken", 0);
+        for (unsigned i = 0; i < GAP_BYTES / 4; ++i)
+            if (pattern[i] != expected(pattern + i))
+                return fail("mid-written", (uintptr_t)(pattern + i));
+        go(MID_DRAIN);
+        return 0;
+    case MID_DRAIN:
+        if (alive()) {
+            if (now_ms() - since > SETUP_MS)
+                return fail("mid-drain", 0);
+            return 0;
+        }
+        if (!task(nothing, NULL))
+            return fail("mid-hold", 0);
+        after_music = REFUSE_PREPARE;
+        go(AGAIN);
+        return 0;
+    case AGAIN:
+        if (alive())
+            return 0;
+        start_music();
+        go(AGAIN_NEWS);
+        return 0;
+    case AGAIN_NEWS:
+        /* Music, then a job. */
+        if (mark) {
+            if (!music_out())
+                return 0;
+            s3_play_stop();
+            since = now_ms();
+        }
+        if (!news_done())
+            return 0;
+        if (result != news_result)
+            return fail("news-result", (uintptr_t)result);
+        go((unsigned)after_music);
+        return 0;
+    case REFUSE_PREPARE:
+        start_music();
+        go(REFUSE_TAKE);
+        after_news = 0;
+        return 0;
+    case REFUSE_TAKE: {
+        if (!after_news) {
+            if (!music_out())
+                return 0;
+            if (!task(stubborn, NULL))
+                return fail("tasks", 0);
+            turn(); /* it has to have started */
+            for (unsigned i = 0; i < GAP_BYTES / 4; ++i)
+                pattern[i] = expected(pattern + i);
+            after_news = 1;
+            since = now_ms();
+        }
+        uint32_t now = now_ms();
+        s3_arena_t r = s3_arena_take(now, 16);
+        if (r == S3_ARENA_WAIT) {
+            if (now - since > S3_ARENA_WAIT_MS + REFUSE_SLACK_MS)
+                return fail("no-refusal", now - since);
+            return 0;
+        }
+        if (r != S3_ARENA_REFUSED || now - since < S3_ARENA_WAIT_MS)
+            return fail("early", now - since);
+        if (s3_arena_state() || s3_play_pending() || !alive())
+            return fail("refusal", 0);
+        for (unsigned i = 0; i < GAP_BYTES / 4; ++i)
+            if (pattern[i] != expected(pattern + i))
+                return fail("refused-written", (uintptr_t)(pattern + i));
+        go(REFUSE_DRAIN);
+        return 0;
+    }
+    case REFUSE_DRAIN:
+        if (alive()) {
+            if (now_ms() - since > SETUP_MS)
+                return fail("refuse-drain", 0);
+            return 0;
+        }
+        after_music = DONE;
+        go(AGAIN);
+        return 0;
+    case DONE:
+        report();
+        emit("@arena-ok\n");
+        go(DONE + 1);
+        return 0;
+    default:
+        return 0;
+    }
+}
+
+bool s3_keys_init(void)
+{
+    return true;
+}
+
+bool s3_button(void)
+{
+    return false;
+}
+
+bool s3_keys_waiting(void)
+{
+    return false;
+}
+
+bool s3_key_event(keymap_t *map, int64_t now, os_key_t *out)
+{
+    (void)map;
+    entered_us = now;
+    entered_at = cycles();
+    if (failed)
+        return false;
+    int key = session();
+    *out = (os_key_t){.code = (uint16_t)key, .kind = OS_PRESS};
+    return key != 0 && !failed;
+}

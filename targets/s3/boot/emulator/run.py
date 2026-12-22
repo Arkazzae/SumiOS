@@ -128,7 +128,7 @@ def check_uart(process, expected):
     # Keep stdin open. Closing the stdio backend also stops UART output on macOS.
     # Bound each wait between expected UART markers. A slow host can
     # still make steady progress through a long series of frames.
-    slow = any(marker in expected for marker in ("@native-staged", "@native-confirmed", "@vault-working"))
+    slow = any(marker in expected for marker in ("@native-staged", "@native-confirmed", "@vault-working", "@arena-ok"))
     default = "120" if slow else "40" if "@player-end" in expected else "15"
     timeout = int(os.environ.get("S3_QEMU_TIMEOUT", default))
     if not 1 <= timeout <= 600:
@@ -538,6 +538,9 @@ def main():
         boot(qemu, directory, "hid.raw",
              [*startup, "@hid-local", "@hid-online", "@hid-key", "@motion-offline",
               "@hid-mouse", "@hid-ok", "@hid-news"])
+        # A mark every 12 rounds, so that each wait covers a quarter.
+        boot(qemu, directory, "arena.raw",
+             [*startup, "@arena 12", "@arena 24", "@arena 36", "@arena 48", "@arena-ok"])
         trace = boot(qemu, directory, "portal.raw",
                      [*startup, "@portal-link", "@portal-paired", "@portal-loaded", "@portal-ok"])
         size, ms = (int(v, 16) for v in re.search(rb"^R([0-9a-f]{8}) ([0-9a-f]{8})\r?$", trace, re.M).groups())

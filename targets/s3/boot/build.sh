@@ -107,6 +107,25 @@ if [ "$#" -eq 1 ]; then
     ram_plan=5120
     board_boot "$dir/hid" --apps --virtual-usb boot/hid_session.c \
         -DS3_I2S_TEST -DS3_ADC_TEST -Wl,--wrap=s3_bus_read,--wrap=direct_run
+    # Its own music stays in flash; the card model and a few words are in RAM.
+    # The session's code does not fit the resident window: it is compiled here,
+    # under a name the linker puts in flash. It reads its own plan's table, so
+    # that plan is written before this compile; board_boot writes the same one
+    # again for the link.
+    ram_plan=1728
+    session_object="$dir/arena/obj/s3shell-test-arena.o"
+    mkdir -p "$dir/arena/obj"
+    # In a subshell: ram_places sets ram_dir, and a later image without a
+    # plan must not find it.
+    (ram_places "$dir/arena"
+    "$cc" -I"$ram_dir" $common $freestanding -I. $interactive -DS3_MAPPED -DS3_COLD_BOOT -I$board \
+        -I../../sdk -I../../components/system/src -I../../components/radio/include -I../../components/update/include \
+        -I../../components/vpn/include -I../../components/audio/include \
+        -I../../components/player/include -Isvc/compat -c boot/arena_session.c -o "$session_object")
+    board_objects="$out/services/objects"
+    board_boot "$dir/arena" --apps --virtual-card "$session_object" boot/arena.S \
+        -DS3_I2S_TEST -DS3_ADC_TEST -DS3_AUDIO_SESSION \
+        -Wl,--wrap=model_sector,--wrap=s3_play_output,--wrap=s3_show,--wrap=direct_run,--wrap=s3_bus_write,--wrap=s3_app_buffer,--wrap=vault_random
     board_objects=
     ram_plan=
     board_boot "$dir/voice" --apps --virtual-files boot/input.c boot/voice.c \
