@@ -44,7 +44,9 @@ static void released(void)
     CHECK_EQ(audio_model.mux[2], 0x3c2);
     CHECK_EQ(audio_model.route[2], 6);
     CHECK_EQ(audio_model.sys[6], 0x80000000);
-    CHECK_EQ(audio_model.sys[9], 64);
+    /* The GDMA stays on for its other users. */
+    CHECK_EQ(audio_model.sys[7], 64);
+    CHECK_EQ(audio_model.sys[9], 0);
 }
 
 static void descriptors(void)

@@ -9,7 +9,8 @@
 #define SHA ((volatile uint32_t *)0x6003b000u)
 #define AES ((volatile uint32_t *)0x6003a000u)
 
-enum { ENGINES = 6, DEPENDENTS = (1 << 4) | (1 << 5) };
+/* Other bits of the two registers belong to other drivers, such as the GDMA's. */
+enum { ENGINES = 6, DEPENDENTS = (1 << 4) | (1 << 5), OURS = ENGINES | DEPENDENTS };
 static uint32_t clocks, resets;
 
 void vault_acquire(void)
@@ -31,8 +32,8 @@ void vault_release(void)
             AES[i] = 0;
     }
     RESET |= ENGINES;
-    RESET = resets;
-    CLOCK = clocks;
+    RESET = (RESET & ~(uint32_t)OURS) | (resets & OURS);
+    CLOCK = (CLOCK & ~(uint32_t)ENGINES) | (clocks & ENGINES);
 }
 
 static bool idle(volatile uint32_t *reg)

@@ -107,8 +107,7 @@ static void stop(bool rx)
     GPIO(0x30) = output;
     SYS(0x20) = (SYS(0x20) & ~BIT(4)) | (resets & BIT(4));
     SYS(0x18) = (SYS(0x18) & ~BIT(4)) | (gates & BIT(4));
-    SYS(0x24) = (SYS(0x24) & ~BIT(6)) | (resets & BIT(6));
-    SYS(0x1c) = (SYS(0x1c) & ~BIT(6)) | (gates & BIT(6));
+    /* The GDMA keeps its clock: another driver may be using a channel. */
     if (rx)
         memset(blocks, 0, sizeof blocks);
     started = claimed = false;
@@ -126,8 +125,8 @@ static bool start(bool rx)
         give(i);
     }
     head = 0;
-    gates = (SYS(0x18) & BIT(4)) | (SYS(0x1c) & BIT(6));
-    resets = (SYS(0x20) & BIT(4)) | (SYS(0x24) & BIT(6));
+    gates = SYS(0x18);
+    resets = SYS(0x20);
     SYS(0x18) |= BIT(4);
     SYS(0x1c) |= BIT(6);
     SYS(0x20) |= BIT(4);
