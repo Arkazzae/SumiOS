@@ -594,7 +594,7 @@ $(BUILD)/test_s3_display_probe: tests/device/display/test_results.py tests/devic
 
 # The pass rule of the clock probe, tests/device/clock.
 $(BUILD)/test_s3_clock_probe: tests/device/clock/test_results.py tests/device/clock/results.py \
-                              tests/device/clock/layout.py
+                              tests/device/clock/layout.py tests/device/clock/parts.py
 	@mkdir -p $(@D)
 	printf '#!/bin/sh\nout=$$(%s -B $< 2>&1) || { echo "$$out"; exit 1; }\n' \
 	  "$(PYTHON)" > $@

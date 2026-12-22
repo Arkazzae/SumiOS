@@ -59,6 +59,27 @@ register 6 must equal the eFuse value from then on, with bit 6 of register 5
 set. Run it after the first image has shown that value and register 6 close
 together.
 
+## The blocks around the CPU
+
+    python3 tests/device/clock/run.py PORT --parts --expect-version V --expect-apps N
+
+The third image reads the same things at 40 MHz and after the clock start and
+compares them: the IDs of the codec and the motion sensor on the keyboard's
+bus, 200 times, with the keyboard's settings written and read back; 512
+sectors of the card; 256 KB of the installed system, by the ROM and through
+the cache, at the flash divider it finds and then at 2, which gives the 40 MHz
+of the product's image header; and two random numbers. Flash and card are
+only read, and only digests are printed. `parts.py` holds the rule:
+
+- the same answers at both speeds, no failed read,
+- a bus bit never shorter than 10 us, a card bit never shorter than 100 ns,
+- the flash faster at divider 2 than at its own,
+- entropy at both speeds.
+
+A run without a card passes and says so. The chip stays at 240 MHz at the
+end, so the reset and the start of the installed system begin from the PLL.
+The display has [its own probe](../display/README.md), with `--fast`.
+
 ## After a power-on
 
     python3 tests/device/clock/run.py PORT --fresh --expect-version V --expect-apps N

@@ -36,11 +36,12 @@ def expected(loops):
              *state("back")])
 
 
-def parse(data):
+def read(data, name):
+    """The numbered lines of one complete run after `name`."""
     text = data.decode("ascii", errors="replace")
-    start = text.rfind("@clock\n")
+    start = text.rfind(name + "\n")
     if start < 0:
-        raise Bad("no @clock line")
+        raise Bad(f"no {name} line")
     rows = []
     for line in text[start:].split("\n")[1:-1]:
         line = line.rstrip("\r")
@@ -56,6 +57,11 @@ def parse(data):
         rows.append(dict(row, tag=match[2], at=match[3]))
     else:
         raise Bad(f"the run stopped after {len(rows)} lines, the last is {rows[-1]['tag'] if rows else 'none'}")
+    return rows
+
+
+def parse(data):
+    rows = read(data, "@clock")
     keys = [(r["tag"], r["at"]) for r in rows]
     if keys != expected(sum(k == ("loop", None) for k in keys)):
         raise Bad("lines out of order, missing or repeated")

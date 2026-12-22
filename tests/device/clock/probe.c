@@ -9,20 +9,11 @@
 #include <string.h>
 #include "clock.c"
 #include "boot/loader/sha256.h"
-#ifdef S3_COLD_BOOT
-/* In the emulator, for the program flow and the lines only. */
-#include "boot/uart.h"
-#include "boot/loader/trial.h"
-#define usb_send emit
-static void s3_ram_progress(void) {}
-#else
-#include "usb.h"
-#endif
+#include "lines.h"
 
 unsigned s3_ticks_us = 40;
 
 enum {
-    SYSTIMER = 0x60023000u,     /* 16 MHz from the crystal, whatever the CPU does */
     TIMER = 0x6001F000u,        /* TIMG0 timer 0, set to count the APB clock */
     FRAME = 0x60038024u,        /* the host's frame number, one a millisecond */
     WORK = 64 * 1024,
@@ -35,54 +26,6 @@ enum {
     GIVE_UP = 300000000,
 };
 
-/* --- Output, as in ../ram_map ------------------------------------------ */
-
-static char text[384];
-static unsigned used, lines;
-
-static void add(const char *s)
-{
-    while (*s && used < sizeof text - 2)
-        text[used++] = *s++;
-}
-
-static void hex(uint32_t v, int digits)
-{
-    char out[9];
-    for (int i = 0; i < digits; ++i)
-        out[i] = "0123456789abcdef"[(v >> (4 * (digits - 1 - i))) & 15];
-    out[digits] = 0;
-    add(out);
-}
-
-static void begin(const char *tag, const char *at)
-{
-    used = 0;
-    add("#");
-    hex(lines++, 2);
-    add(" ");
-    add(tag);
-    if (at) {
-        add(" at=");
-        add(at);
-    }
-}
-
-static void num(const char *key, uint32_t value)
-{
-    add(" ");
-    add(key);
-    add("=");
-    hex(value, 8);
-}
-
-static void end(void)
-{
-    text[used++] = '\n';
-    text[used] = 0;
-    usb_send(text);
-}
-
 /* --- Three clocks ------------------------------------------------------ */
 
 static uint32_t ccount(void)
@@ -90,13 +33,6 @@ static uint32_t ccount(void)
     uint32_t v;
     __asm__ volatile ("rsr.ccount %0" : "=a"(v) :: "memory");
     return v;
-}
-
-static uint32_t crystal_ticks(void)
-{
-    wr(SYSTIMER + 4, 1u << 30);
-    for (unsigned i = 0; i < 1000 && !(rd(SYSTIMER + 4) & 1u << 29); ++i) {}
-    return rd(SYSTIMER + 0x44);
 }
 
 static uint32_t apb_ticks(void)

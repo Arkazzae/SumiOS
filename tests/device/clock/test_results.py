@@ -3,6 +3,7 @@ toolchain and no device."""
 import unittest
 
 import layout
+import parts
 import results
 
 GOOD = {
@@ -109,6 +110,59 @@ class Rule(unittest.TestCase):
                      good.replace(b"rate at=fast", b"rate at=soon"), good.replace(b"mhz=000000f0", b"mhz=f0")):
             with self.assertRaises(results.Bad):
                 results.parse(data)
+
+
+PARTS = {
+    "chip": dict(reset=0x15, mhz=40),
+    "switch": dict(mhz=240, sysclk=0xA8400, period=0xE),
+    "bus": dict(keys=1, bad=0, codec=0x8311, sensor=0x24, us=250000),
+    "card": dict(sectors=62333952, bad=0, us=240000, d0=1, d1=2),
+    "flash": dict(cache=0, clock=0x30103, mode=0x2C2000, bad=0, us=230000, d0=3, d1=4),
+    "random": dict(good=1, differ=1, us=8000),
+}
+
+
+def parts_log(change=None):
+    out, seen = ["@parts", "#00 stage at=flash"], 0
+    for tag, at in parts.expected():
+        row = dict(PARTS[tag], tag=tag, at=at)
+        if tag == "flash":
+            row["cache"] = seen % 2
+            seen += 1
+            if at == "wire":
+                row.update(clock=0x10001, us=130000)
+        if change:
+            change(row)
+        fields = " ".join(f"{k}={v:08x}" for k, v in row.items() if k not in ("tag", "at"))
+        out.append(f"#{len(out) - 1:02x} {tag}" + (f" at={at}" if at else "") + f" {fields}")
+    return ("\n".join(out) + f"\n@done lines={len(out) - 1:08x}\n").encode()
+
+
+class Parts(unittest.TestCase):
+    def wrong(self, change=None):
+        return parts.judge(parts.parse(parts_log(change)))
+
+    def test_good(self):
+        self.assertEqual(self.wrong(), [])
+        self.assertEqual(self.wrong(edit("card", sectors=0, us=0)), [])
+
+    def test_faults(self):
+        for change in (
+                edit("chip", mhz=80), edit("switch", mhz=80), edit("switch", period=0xC),
+                edit("bus", "fast", keys=0), edit("bus", "fast", bad=1), edit("bus", "slow", codec=0),
+                edit("bus", "fast", sensor=0xFF), edit("bus", "fast", us=90000), edit("bus", "fast", us=900000),
+                edit("card", "fast", sectors=0), edit("card", "fast", d1=0), edit("card", "fast", bad=1),
+                edit("card", "fast", us=90000), edit("flash", "fast", d0=0), edit("flash", "wire", d1=0),
+                edit("flash", "slow", bad=1), edit("flash", "wire", clock=0x30103), edit("flash", "wire", us=230000),
+                edit("random", "fast", good=0), edit("random", "slow", differ=0)):
+            self.assertTrue(self.wrong(change), change.__closure__[2].cell_contents)
+
+    def test_a_short_run(self):
+        good = parts_log()
+        with self.assertRaises(results.Bad):
+            parts.parse(good[:good.index(b"switch")])
+        with self.assertRaises(results.Bad):
+            parts.parse(good.replace(b"#04 flash", b"#04 float"))
 
 
 class Layout(unittest.TestCase):
