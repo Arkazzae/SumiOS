@@ -43,9 +43,10 @@ After checking the resident hash, the loader [maps](../mapper.h) the
 payload starting at MMU page 16. The code at 0x42100000 is all of the system's
 but what [resident.list](../resident.list) names. Read-only data follows it in
 the 0x3c100000 alias of the same pages. The loader checks the digest through
-that alias before copying the resident code or starting it. The app window at entries 256 to 259 is independent. Flash writes, page changes,
-startup and interrupt vectors are among what stays. The rescue image
-cannot request a mapping. See the [S3 memory map](https://documentation.espressif.com/esp32-s3_technical_reference_manual_en.pdf#page=405).
+that alias before copying the resident code or starting it. The app window at
+entries 256 to 259 is independent. Flash writes, page changes, startup and
+interrupt vectors are among what stays. The rescue image cannot request a
+mapping. See the [S3 memory map](https://documentation.espressif.com/esp32-s3_technical_reference_manual_en.pdf#page=405).
 
 A missing ROM flash descriptor or a failed geometry setup reports
 `!flash-config` and stops before either slot is considered.

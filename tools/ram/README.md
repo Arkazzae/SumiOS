@@ -111,7 +111,9 @@ takes `RAM_DATA_RANGES` in all of them. The product's image from flash and the e
 their own map with `--strict` and clear `RAM_PLAN_BUFFERS` at their start (`targets/s3/ram_start.c`).
 A session writes its plan with `--room` into a folder of its own. The rescue, the RAM images and the
 test fixtures keep the layout of `ram.ld`, with a code window of 64 KiB, and so does a session without
-a plan that runs from flash.
+a plan that runs from flash. There `RAM_DATA_RANGES`, which is the product's, reaches into the larger
+code window, so the flash driver would accept a buffer at the data address of code; only test images
+are built like that.
 
 Link with `-T ram_plan.ld` before `-T ram.ld`, so that the plan takes its input sections first.
 
