@@ -654,17 +654,19 @@ void ble_ll_done(ble_ll_t *ll, const ble_radio_result_t *r)
         unsigned acked = r->acked < offered ? r->acked : offered;
         unsigned received = r->received < ll->event.rx_count ? r->received : ll->event.rx_count;
         acknowledged(ll, acked);
-        if (r->synced) {
+        if (r->synced || r->valid || acked) {
             /* We answered at least once, so the first PDU left was sent. */
             ll->sent = acked < offered;
+            ll->established = true;
+        }
+        if (r->synced) {
             ll->anchor = ll->synced_at = r->time;
             ll->transmit_window = 0;
-            ll->established = true;
         }
         ll->fixed = ll->sent;
         ll->heard = r->valid;
         if (r->valid)
-            ll->heard_at = r->time;
+            ll->heard_at = r->synced ? r->time : ll->anchor;
         ll->confirmed |= r->confirmed;
         ll->filled = (uint8_t)(ll->filled + received);
         parse(ll);

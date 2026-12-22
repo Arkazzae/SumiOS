@@ -495,9 +495,15 @@ static void fuzz(void)
                     for (unsigned i = 0; i < r->received; ++i)
                         random_pdu(e->rx[i]);
                     r->mic_failed = next() % 500 == 0;
+                    if (next() % 16 == 0) { /* Every buffer was full. */
+                        r->synced = false;
+                        r->received = 0;
+                    }
                     if (next() % 1000 == 0) { /* A broken driver. */
                         r->acked = (uint8_t)next();
                         r->received = (uint8_t)next();
+                        r->synced = next() % 2;
+                        r->valid = next() % 2;
                     }
                 }
                 core_end(&core);

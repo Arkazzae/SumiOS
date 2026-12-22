@@ -1,6 +1,6 @@
 /* The boundary between the link layer (ll.c) and a radio driver for the
- * Bluetooth LE core. It has no register names and no register driver
- * exists yet. The driver runs one event at a time: either one advertising
+ * Bluetooth LE core. It has no register names. The driver, peripheral.c,
+ * exists only in host tests so far. It runs one event at a time: either one advertising
  * PDU with its response window, or one connection event with all of its
  * packets. Software cannot act inside an event, because 150 us (T_IFS)
  * separate two packets.
@@ -90,7 +90,10 @@ typedef struct {
 typedef struct {
     bool missed;    /* The event could not run: too late, or preempted. */
     bool synced;    /* The access address was seen, whatever the CRC. */
-    bool valid;     /* A packet had a good CRC. */
+    /* A packet had a good CRC. Without synced the time of the first one is
+     * not known: every buffer was full, or the core had it before and did
+     * not report it. */
+    bool valid;
     bool confirmed; /* The peer acknowledged a PDU of ours, empty or not. */
     bool mic_failed; /* A PDU did not decrypt. The event ended there. */
     /* Connection: the start of the first packet's preamble (the anchor

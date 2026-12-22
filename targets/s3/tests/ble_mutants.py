@@ -68,6 +68,8 @@ LINK_MUTANTS = [
     ("widening from the last event only", "ll.c",
      "wide = widening(ll, ll->anchor + ll->transmit_window - ll->synced_at);",
      "wide = widening(ll, ll->interval_us);"),
+    ("PDUs acknowledged with every buffer full are sent again", "ll.c",
+     "if (r->synced || r->valid || acked) {", "if (r->synced) {"),
     ("no supervision timeout", "ll.c",
      "(int32_t)(e->start - ll->heard_at) >= ll->timeout * 10000", "0"),
     ("a link that never starts is kept", "ll.c",
