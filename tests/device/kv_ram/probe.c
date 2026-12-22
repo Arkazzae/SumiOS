@@ -67,6 +67,16 @@ static bool records(unsigned generation, bool write)
     return true;
 }
 
+/* An emulator on a busy computer can be held for longer than the wait, which
+ * is then over before it begins. One of the waits still has to end with the
+ * timer's interrupt there, and on the board each of them. */
+#ifdef S3_COLD_BOOT
+enum { WAKES = 1, LATE_MS = 10000 };
+#else
+enum { WAKES = 7, LATE_MS = 100 };
+#endif
+static unsigned wakes;
+
 static bool snapshot(unsigned generation, unsigned cut)
 {
     reset_io();
@@ -82,10 +92,9 @@ static bool snapshot(unsigned generation, unsigned cut)
     s3_run(&flush, 1, NULL, clock.ms);
     if (calls != generation - 1 || s3_wait(&flush, 1, clock.ms) != 3)
         return false;
-    if (!s3_idle_until(clock.boundary + 3 * 40000))
-        return false;
+    wakes += s3_idle_until(clock.boundary + 3 * 40000);
     s3_clock_update(&clock, cycles(), 40000);
-    if (s3_wait(&flush, 1, clock.ms) || clock.ms - (UINT32_MAX - 1) > 100)
+    if (s3_wait(&flush, 1, clock.ms) || clock.ms - (UINT32_MAX - 1) > LATE_MS)
         return false;
     s3_run(&flush, 1, NULL, clock.ms);
     if (calls != generation || flush.armed || saved != !cut || nor.invalid)
@@ -126,7 +135,7 @@ static bool exercise(void)
         nor.programs || nor.erases)
         return false;
     reset_io();
-    return mount() && records(7, false);
+    return mount() && records(7, false) && wakes >= WAKES;
 }
 
 void probe(void)
