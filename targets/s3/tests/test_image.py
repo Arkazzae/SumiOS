@@ -44,7 +44,7 @@ def executable(loader=False):
     return header + bytes(40) + text + data + bss + b"Sumi" + code
 
 
-def planned(places, *, mapped=True, flags=3, name=".ram.x", kind=8, at=0x3FCA0000):
+def planned(places, *, mapped=True, flags=3, name=".ram.x", kind=8, at=0x3FCA0000, symbols=None):
     """A mapped primary with NOBITS sections of a RAM plan at these (address, size)."""
     tag = b"S3MAP001" + bytes(36) if mapped else bytes(44)
     start = at + ((len(tag) + 15) & ~15)
@@ -56,6 +56,12 @@ def planned(places, *, mapped=True, flags=3, name=".ram.x", kind=8, at=0x3FCA000
     if mapped:
         rows += [(".irom", 1, 6, 0x42100000, irom), (".drom", 1, 2, 0x3C100000 + len(irom), drom)]
     rows += [(name, kind, flags, at, size) for at, size in places]
+    if symbols is not None:
+        strings, entries = b"\0", bytes(16)
+        for symbol, value in symbols.items():
+            entries += struct.pack("<IIIBBH", len(strings), value, 0, 0x10, 0, 0xFFF1)
+            strings += symbol.encode() + b"\0"
+        rows += [(".symtab", 2, 0, 0, entries), (".strtab", 3, 0, 0, strings)]
     names, body = b"\0", b""
     table = [bytes(40)]
     for title, tag_, mode, address, content in rows + [(".shstrtab", 3, 0, 0, None)]:
@@ -63,7 +69,10 @@ def planned(places, *, mapped=True, flags=3, name=".ram.x", kind=8, at=0x3FCA000
         names += title.encode() + b"\0"
         content = names if content is None else content
         size = content if isinstance(content, int) else len(content)
-        table.append(struct.pack("<I5I16x", offset_name, tag_, mode, address, 52 + len(body), size))
+        # A symbol table names its strings, the next section, and its entry size.
+        link, stride = (len(table) + 1, 16) if tag_ == 2 else (0, 0)
+        table.append(struct.pack("<10I", offset_name, tag_, mode, address, 52 + len(body), size,
+                                 link, 0, 0, stride))
         if not isinstance(content, int):
             body += content
     offset = 52 + len(body)
@@ -109,6 +118,51 @@ class Planned(unittest.TestCase):
             image.encode(planned(one, name=".noinit"), cold=True)
         with self.assertRaisesRegex(ValueError, "Expected data and code"):
             image.encode(planned([(0x3FCB0000, b"abcd")], kind=1), cold=True)
+
+
+class Sram0(unittest.TestCase):
+    """The code of SRAM0 goes into the payload, behind the constants."""
+    CODE = bytes(range(1, 21))
+    SOURCE = 0x3C100000 + 48
+
+    def elf(self, at=0x40374000, code=CODE, flags=6, kind=1, mapped=True, **said):
+        names = {"sram0_source": self.SOURCE, "sram0_start": at, "sram0_end": at + len(code), **said}
+        return planned([(at, code)], name=".sram0", flags=flags, kind=kind, mapped=mapped,
+                       symbols={n: v for n, v in names.items() if v is not None})
+
+    def test_in_the_payload(self):
+        raw = image.encode(self.elf(), cold=True)
+        payload = raw[image.MAPPED_OFFSET:]
+        self.assertEqual(payload, bytes(48) + self.CODE + bytes(12))
+        # The pin covers it.
+        data = image.decode(raw, cold=True).segments[0].data
+        self.assertTrue(data.startswith(image.mapped_pin(payload)))
+        broken = bytearray(raw)
+        broken[image.MAPPED_OFFSET + 50] ^= 1
+        with self.assertRaisesRegex(ValueError, "digest"):
+            image.decode(bytes(broken), cold=True)
+
+    def test_refused(self):
+        for part, args in (
+                ("Invalid SRAM0 section", dict(at=0x40373FFC)),
+                ("Invalid SRAM0 section", dict(at=0x40377FF0)),
+                ("Invalid SRAM0 section", dict(flags=2)),
+                ("Invalid SRAM0 section", dict(flags=7)),
+                ("whole words", dict(code=bytes(18))),
+                ("whole words", dict(at=0x40374002)),
+                ("differently", dict(sram0_source=self.SOURCE + 16)),
+                ("differently", dict(sram0_start=0x40374004)),
+                ("differently", dict(sram0_end=0x40374010)),
+                ("differently", dict(sram0_source=None)),
+                ("outside a mapped primary", dict(mapped=False))):
+            with self.subTest(args=args), self.assertRaisesRegex(ValueError, part):
+                image.encode(self.elf(**args), cold=True)
+        with self.assertRaises(ValueError):
+            image.encode(self.elf(), cold=False)
+        # Symbols for code that is not there.
+        with self.assertRaisesRegex(ValueError, "the image lacks"):
+            image.encode(planned([], symbols={"sram0_start": 0x40374000, "sram0_end": 0x40374010}), cold=True)
+        image.encode(planned([], symbols={"sram0_start": 0x40374000, "sram0_end": 0x40374000}), cold=True)
 
 
 class Images(unittest.TestCase):

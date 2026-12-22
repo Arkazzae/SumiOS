@@ -17,6 +17,10 @@ USB_LIMIT, COLD_LIMIT = DRAM + 160 * 1024, 0x3FCE7000  # The highest stacks.
 LOADER_DATA, LOADER_CODE = 0x3FCE2700, 0x403CB700
 MAPPED_OFFSET, SLOT_SIZE = 0x20000, 0x280000
 IROM, DROM = 0x42100000, 0x3c100000
+# The resident code of a planned image that has the instruction bus only
+# (boot/resident.list). The ROM and the loader know nothing of it: its bytes
+# lie in the mapped payload, and the start copies them (ram_start.c).
+SRAM0 = (0x40374000, 0x40378000)
 TAG = b"S3MAP001"
 
 
@@ -111,6 +115,22 @@ def decode(raw, *, loader=False, cold=False):
     return Image(entry, tuple(segments), resident)
 
 
+def carried(program, sram0, source):
+    """What the payload carries for SRAM0, from the data-bus address source on.
+    The linker says where the start looks (boot/sram0.ld), and that must be it."""
+    named = ()
+    if any(s.name == ".symtab" for s in program.sections):
+        named = program.symbols()
+    said = {s.name: s.value for s in named if s.name in ("sram0_source", "sram0_start", "sram0_end")}
+    if not sram0:
+        if said and said.get("sram0_start") != said.get("sram0_end"):
+            raise ValueError("The linker has SRAM0 code that the image lacks")
+        return b""
+    if said != {"sram0_source": source, "sram0_start": sram0.addr, "sram0_end": sram0.addr + len(sram0.data)}:
+        raise ValueError("The linker and the packer place the SRAM0 code differently")
+    return sram0.data.ljust(len(sram0.data) + 15 & ~15, b"\0")
+
+
 def data_ranges():
     model = plan.load(TOOLS / "ram")
     return plan.data_ranges(model, plan.place(model))
@@ -137,6 +157,7 @@ def encode(elf, *, cold=False):
     if entry not in (IRAM + 12, LOADER_CODE + 4):
         raise ValueError("Expected a known entry")
     segments, bss, planned, occupied, mapped = [], [], [], [], {}
+    sram0 = None
     for section in program.sections:
         if not (section.flags & 2) or not section.size:  # SHF_ALLOC
             continue
@@ -160,6 +181,14 @@ def encode(elf, *, cold=False):
                 raise ValueError("Invalid mapped ELF section")
             mapped[section.name] = Segment(addr, program.contents(section))
             continue
+        if section.name == ".sram0":
+            if (not cold or entry != IRAM + 12 or sram0 or section.flags & 1 or not section.flags & 4 or
+                    not SRAM0[0] <= addr <= addr + size <= SRAM0[1]):
+                raise ValueError("Invalid SRAM0 section")
+            if addr % 4 or size % 4:
+                raise ValueError("SRAM0 takes whole words only")
+            sram0 = Segment(addr, program.contents(section))
+            continue
         if size > 65536 or bool(section.flags & 4) != (addr in (IRAM, LOADER_CODE)):
             raise ValueError("Invalid executable section")
         segments.append(Segment(addr, program.contents(section)))
@@ -171,13 +200,15 @@ def encode(elf, *, cold=False):
         if set(mapped) != {".irom", ".drom"}:
             raise ValueError("Incomplete mapping")
         text, constants = mapped[".irom"], mapped[".drom"]
-        payload = text.data + constants.data
+        payload = text.data + constants.data + carried(program, sram0, DROM + len(text.data) + len(constants.data))
         pin = mapped_pin(payload)
         if (text.addr != IROM or constants.addr != DROM + len(text.data) or
                 len(payload) > SLOT_SIZE - MAPPED_OFFSET or
                 not segments[0].data.startswith(TAG + bytes(36))):
             raise ValueError("Invalid mapped layout")
         segments[0] = Segment(segments[0].addr, pin + segments[0].data[len(pin):])
+    if sram0 and not mapped:
+        raise ValueError("SRAM0 code outside a mapped primary")
     body = header(loader)
     for addr, data in segments:
         body += struct.pack("<II", addr, len(data)) + data
