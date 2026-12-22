@@ -27,9 +27,11 @@ they raise CS.
 
 There are no interrupts. A queued strip starts at the next call of
 `s3_display_send`, `_strip`, `_window` or `_poll`. No call waits for the wire
-or the refresh. `s3_display_window` takes about 100 us, two bit-banged
-readings of the scan line, as the panel answers with the line of the last
-asking. Start and stop wait for at most one transfer limit a strip.
+or the refresh. `s3_display_window` takes 153 us in the model, nearly all of
+it two bit-banged readings of the scan line, as the panel answers with the
+line of the last asking. [The probe](../../tests/device/display/README.md)
+reports the real time. Start and stop wait for at most one transfer limit a
+strip.
 
 ## Keeping ahead of the refresh
 
@@ -64,8 +66,9 @@ data in its FIFO.
 
 The DMA clock and reset bits are shared with sound and the vault engines. The
 driver only turns the clock on and the reset off, never resets the whole DMA
-and leaves both as they are at stop. `i2s.c` restores what it found when
-sound stops, which can turn them off under a running display:
+and leaves both as they are at stop. It does not depend on what another user
+of the DMA does with them when it stops. If they go off under a running
+display:
 
 - between transfers, the next one sets the channel up again;
 - under a transfer, the driver fails with `S3_DISPLAY_LOST`, as it cannot
