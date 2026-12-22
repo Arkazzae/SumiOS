@@ -356,6 +356,8 @@ void shell_copying(shell_t *sh, const char *name, const uint8_t *icon, int perce
 
 /* Shows why the app cannot be opened. The strings stay the caller's and must stay valid. */
 void shell_refuse(shell_t *sh, const ui_dialog_t *dialog);
+/* The same instead of lending the card, once shell_request asked for that. */
+void shell_refuse_drive(shell_t *sh, const ui_dialog_t *dialog);
 
 /* The choice taken in the last dialog of the caller, 0 or 1, once. -1 when there is none, or it
  * was left with Esc. */

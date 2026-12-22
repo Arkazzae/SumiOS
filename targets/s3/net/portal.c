@@ -7,10 +7,19 @@
 #include "../vault.h"
 #include "../card/blocks.h"
 #include "../boot/loader/sha256.h"
+#ifdef __XTENSA__
+#include "ram_plan.h"
+#endif
 
 /* Memory of the Portal's mode alone (tools/ram). A large app and the player
  * use it at other times, so it is cleared at the start and at the end. */
+#ifdef __XTENSA__
+_Static_assert(sizeof(s3_net_t) <= RAM_PORTAL_NET_SIZE, "the Portal's place in tools/ram");
+_Static_assert(_Alignof(s3_net_t) <= 16, "the alignment of that place");
+#define memory (*(s3_net_t *)(void *)ram_portal_net)
+#else
 static s3_net_t memory;
+#endif
 static s3_net_t *net; /* While it is the Portal's. */
 static s3_portal_view_t view;
 static enum { IDLE, OPENED, DETACHED, LISTEN, STOP, RESTORE } phase;

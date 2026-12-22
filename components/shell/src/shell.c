@@ -396,8 +396,13 @@ void shell_refuse(shell_t *sh, const ui_dialog_t *dialog)
     sh->dialog_open = true;
     sh->again = 0;
     sh->asking = ASK_NONE;
-    sh->drive.asked = 0; /* The answer when the drive was asked for. */
     redraw(sh);
+}
+
+void shell_refuse_drive(shell_t *sh, const ui_dialog_t *dialog)
+{
+    sh->drive.asked = 0;
+    shell_refuse(sh, dialog);
 }
 
 int shell_answer(shell_t *sh)

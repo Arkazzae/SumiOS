@@ -1161,7 +1161,7 @@ class Shipped(unittest.TestCase):
         for name in ("portal-net", "portal-files"):
             self.assertEqual(when[name], {"portal"})
             shares = {other for pair in self.shared(placed) if name in pair for other in pair} - {name}
-            self.assertLessEqual(shares, {"arena"}, name)
+            self.assertLessEqual(shares, {"arena", "player-work"}, name)
         self.assertNotIn("portal", when["page"] | when["arena"])
 
     @staticmethod
@@ -1171,7 +1171,7 @@ class Shipped(unittest.TestCase):
                 if placed[a][0] < sum(placed[b]) and placed[b][0] < sum(placed[a])]
 
     def test_plan(self):
-        """Only the arena lies over others, and the buffers that code still finds by itself stay put."""
+        """Only the arena and the Portal lie over others, and the buffers that code still finds by itself stay put."""
         model = plan.load(TOOL.parent)
         placed = plan.place(model)
         self.assertEqual(plan.check(model, placed), [])
@@ -1179,7 +1179,7 @@ class Shipped(unittest.TestCase):
         flags = json.loads((TOOL.parent / "buffers.json").read_text())["buffers"]
         when = {b["name"]: set(b["when"]) for b in flags}
         under = {a if b == "arena" else b for a, b in self.shared(placed) if "arena" in (a, b)}
-        self.assertEqual([p for p in self.shared(placed) if "arena" not in p], [])
+        self.assertEqual([p for p in self.shared(placed) if "arena" not in p], [("player-work", "portal-net")])
         for name in under:
             self.assertFalse({"game", "always"} & when[name], name)
         self.assertLessEqual({"player-work", "page"}, under)
@@ -1213,8 +1213,9 @@ class Shipped(unittest.TestCase):
         self.assertIn("extern unsigned char ram_arena_end[];\n", header)
         # What ram.ld places has a fixed entry that the linker checks, with no gap between data and stack.
         linked = {b.name: b for b in model.buffers if not b.symbols and not b.grow}
-        self.assertEqual(sorted(linked), ["resident-code", "small-state", "stack"])
-        self.assertTrue(all(b.check and b.at is not None for b in linked.values()))
+        self.assertEqual(sorted(linked), ["portal-net", "resident-code", "small-state", "stack"])
+        self.assertTrue(all(b.at is not None for b in linked.values()))
+        self.assertEqual([n for n, b in linked.items() if not b.check], ["portal-net"])
         # The data begins where the resident code ends and leaves no gap above the window.
         self.assertEqual(placed["small-state"][0], sum(placed["resident-code"]))
         self.assertEqual(placed["small-state"][0], 0x3FC96000)

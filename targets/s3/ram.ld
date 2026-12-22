@@ -6,6 +6,11 @@ SECTIONS {
     .data : { KEEP(*(.mapped)) *(.rodata*) *(.data*) . = ALIGN(4); } >dram
     .bss ALIGN(16) (NOLOAD) : {
         bss_start = .;
+        /* An image without a plan has the Portal's memory over the player's,
+         * as the plan does, and ram_portal.c brings what is missing. */
+        . = ALIGN(16);
+        PROVIDE(ram_portal_net = .);
+        *playback.c*.o(.bss.work) KEEP(*(.bss.ram_portal_rest))
         *(.bss*) *(COMMON)
         /* A watchpoint covers 64 bytes on a 64-byte boundary (guard.c). */
         . = ALIGN(64);

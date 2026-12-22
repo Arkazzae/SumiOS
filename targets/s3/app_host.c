@@ -187,14 +187,16 @@ bool s3_app_lost(void)
     flags.lost = false;
     return was;
 }
+
+void s3_app_deny(void)
+{
+#ifdef S3_CARD
+    flags.denied |= s3_portal_on();
+#endif
+}
 #endif
 
 #ifdef S3_CARD
-void s3_app_deny(void)
-{
-    flags.denied |= s3_portal_on();
-}
-
 bool s3_app_denied(void)
 {
     bool was = flags.denied;

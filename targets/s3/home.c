@@ -424,7 +424,8 @@ bool s3_home_key(desktop_t *d, os_key_t key)
             s3_home_internet(d);
 #ifdef S3_CARD
         else if (request.ask == LINK_DRIVE && request.on && s3_portal_on())
-            s3_home_tell("USB", TEXT_CARD_NET_FIRST);
+            shell_refuse_drive(&shell, &(ui_dialog_t){.title = "USB", .body = s3_text(TEXT_CARD_NET_FIRST),
+                                                     .choices = {"OK"}});
         else if (request.ask == LINK_DRIVE && request.on)
             s3_drive_give();
         else if (request.ask == LINK_DRIVE)

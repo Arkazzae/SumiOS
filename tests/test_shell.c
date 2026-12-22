@@ -2535,7 +2535,8 @@ static void drive_random(void)
     static uint8_t clean[sizeof layer];
     shell_t sh;
     link_drive_t *d = &link.drive;
-    int gives = 0, takes = 0, asked_first = 0, closes = 0, failures = test_failures;
+    int gives = 0, takes = 0, asked_first = 0, closes = 0, refused = 0;
+    int failures = test_failures;
     int64_t now = 0;
     bool away = false, taking = false;
     start_drive(&sh);
@@ -2602,8 +2603,19 @@ static void drive_random(void)
         while (shell_request(&sh, &r)) {
             if (r.ask == LINK_DRIVE && r.on) {
                 CHECK(enter && !question && state == LINK_DRIVE_OFF && !away);
-                away = true;
-                gives++;
+                if (rnd(8)) {
+                    away = true;
+                    gives++;
+                    continue;
+                }
+                /* Something else has the port. The screen waits for nothing. */
+                shell_refuse_drive(&sh, &missing);
+                CHECK(sh.dialog_open && on_drive(&sh));
+                press(&sh, OS_KEY_ENTER, now);
+                CHECK(!sh.dialog_open && on_drive(&sh) && !shell_request(&sh, &r));
+                press(&sh, OS_KEY_ESC, now);
+                CHECK(!on_drive(&sh));
+                refused++;
             } else if (r.ask == LINK_DRIVE) {
                 CHECK(away && !taking);
                 CHECK(state >= LINK_DRIVE_WAITING && state <= LINK_DRIVE_QUIET);
@@ -2636,7 +2648,7 @@ static void drive_random(void)
     }
     printf("the card given %d times, taken back %d times, %d after a question, %d ends read\n",
            gives, takes, asked_first, closes);
-    CHECK(gives > 500 && takes > 200 && asked_first > 20 && closes > 500);
+    CHECK(gives > 500 && refused > 50 && takes > 200 && asked_first > 20 && closes > 500);
 }
 
 /* The time played beside Play on the Games screen. */

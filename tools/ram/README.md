@@ -73,7 +73,9 @@ Two buffers with `symbols` never share an address, whatever their modes: both ar
 and `ld` and `image.py` refuse sections that overlap. For a large block that lies over others, such
 as memory for a game, add a `grow` buffer with empty `symbols`. It gets `ram_<name>` and
 `RAM_<NAME>_SIZE`, and no section, so it can lie over any buffer that is never alive with it. Take
-the flags of its mode out of the `when` of the buffers it may use.
+the flags of its mode out of the `when` of the buffers it may use. `portal-net` does the same with a
+fixed size and place: it lies over the player. An image without a plan gets that symbol from `ram.ld`
+and `ram_portal.c`.
 
 ## Modes that cannot happen
 
@@ -116,7 +118,7 @@ takes `RAM_DATA_RANGES` in all of them. The product's image from flash and the e
 their own map with `--strict` and clear `RAM_PLAN_BUFFERS` at their start (`targets/s3/ram_start.c`).
 A session writes its plan with `--room` into a folder of its own. The rescue, the RAM images and the
 test fixtures keep the layout of `ram.ld`, with a code window of 64 KiB and data at 0x3fca0000, and
-so does a session without a plan that runs from flash. There `RAM_DATA_RANGES`, which is the
+so does a session without a plan that runs from flash, but with 8 KiB less for code. There `RAM_DATA_RANGES`, which is the
 product's, reaches into the larger code window, so the flash driver would accept a buffer at the data
 address of code; only test images are built like that.
 
