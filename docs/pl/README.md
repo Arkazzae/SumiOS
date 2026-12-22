@@ -10,8 +10,9 @@ Opublikowane [wydania](https://github.com/Arkazzae/SumiOS/releases) i strona ins
 
 | Gdzie działało | Co |
 | --- | --- |
+| Na Cardputerze ADV, zainstalowane w pamięci flash | Instalacja, razem z kopią zapisywaną na początku, i start |
 | Na Cardputerze ADV, uruchomione przez USB do pamięci, bez ruszania zainstalowanego systemu | Obraz na ekranie z małym ekranem startowym, odczyt baterii i czujnika ruchu, wykrycie karty pamięci, karta jako [pendrive](usb.md#pendrive) na Macu |
-| Tylko w testach na komputerze lub emulatorze | Start z pamięci flash, instalacja i przywracanie, apki, ekran główny i Ustawienia, klawisze naciskane ręcznie, słyszalny dźwięk, mikrofon, dioda podczerwieni, Portal USB, klawiatura i mysz USB, aktualizacje |
+| Tylko w testach na komputerze lub emulatorze | Przywracanie kopii, apki, ekran główny i Ustawienia, klawisze naciskane ręcznie, słyszalny dźwięk, mikrofon, dioda podczerwieni, Portal USB, klawiatura i mysz USB, aktualizacje |
 | Tego jeszcze nie ma | Wi-Fi, więc żadna apka nie pobierze niczego z internetu, a zegar sam się nie ustawi. Bluetooth. Gotowy system do pobrania |
 
 ## Instalacja
@@ -24,7 +25,7 @@ Potrzebujesz:
 - instalatora, który budujesz samodzielnie: zobacz [Build and check offline](../../targets/s3/install.md#build-and-check-offline) (po angielsku)
 - karty microSD [sformatowanej jako FAT32](apps.md#przygotuj-kartę), na apki i pliki
 
-Instalacja zastępuje wszystko w urządzeniu. Działała tylko na symulowanym układzie. Zrób to jedynie na Cardputerze, bez którego możesz się jakiś czas obejść. Instalator najpierw zapisuje całą pamięć flash do pliku, a [ten plik przywraca stary system](updates.md#kopia-i-przywracanie).
+Instalacja zastępuje wszystko w urządzeniu. Udała się na jednym Cardputerze. Przywracanie działało tylko na symulowanym układzie. Zrób to jedynie na Cardputerze, bez którego możesz się jakiś czas obejść. Instalator najpierw zapisuje całą pamięć flash do pliku, a [ten plik przywraca stary system](updates.md#kopia-i-przywracanie).
 
 Postępuj według [Backup and installation](../../targets/s3/install.md#backup-and-installation) (po angielsku).
 
