@@ -62,6 +62,7 @@ async function test(browser, language, pictures) {
     await shot('desktop')
     const first = await smooth('the first load')
     for (let i = 0; i < 2; i++) {
+      await page.waitForLoadState('networkidle') // A reload cancels what is still on its way.
       await page.reload()
       await desktop()
     }
