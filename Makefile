@@ -646,7 +646,8 @@ $(BUILD)/test_s3_phy_tx: targets/s3/tests/test_phy_tx.c $(S3_PHY) $(wildcard tar
 	$(CC) $(CFLAGS) -DPHY_TRANSMIT=1 -DPHY_TX_PA=9 $(SAN) -o $@ $(filter %.c,$^)
 
 # The joint between the two transmit sides, once the tree holds both.
-$(BUILD)/test_s3_wifi_power: targets/s3/tests/test_wifi_power.c targets/s3/radio/wifi_power.h $(S3_PHY) tests/test.h
+$(BUILD)/test_s3_wifi_power: targets/s3/tests/test_wifi_power.c targets/s3/radio/wifi_power.h $(S3_PHY) \
+                              $(wildcard targets/s3/radio/phy/*.h targets/s3/wifi/mac*.h) tests/test.h
 	@mkdir -p $(@D)
 	$(CC) $(S3_WIFI_TX) -DPHY_TRANSMIT=1 -o $@ $(filter %.c,$^)
 
