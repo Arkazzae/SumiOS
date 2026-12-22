@@ -105,6 +105,8 @@
   "card_app_newer": "Needs a newer system",
   "card_app_older": "Made for an older system",
   "card_app_foreign": "Not from an official source",
+  "card_app_busy": "Memory is still in use. Try again.",
+  "card_opening": "Opening…",
   "network_refused": "SumiOS cannot use this network's security yet",
   "card_stopped": "Stopped. Unsaved work is lost.",
   "card_restarted": "Restarted after an error.",

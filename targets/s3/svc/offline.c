@@ -8,6 +8,7 @@
 #include "sumios/http.h"
 #include "sumios/weather.h"
 #include "settings.h"
+#include "../arena.h"
 #include "../consent.h"
 #include <string.h>
 
@@ -71,6 +72,28 @@ bool s3_consent_key(desktop_t *d, const os_key_t *event)
     (void)d;
     (void)event;
     return false;
+}
+
+/* The arena needs these services to let go of it (arena.c). A large app does
+ * not open without them. */
+s3_arena_t s3_arena_take(uint32_t now, size_t state)
+{
+    (void)now;
+    (void)state;
+    return S3_ARENA_REFUSED;
+}
+
+void s3_arena_give(void) {}
+
+void *s3_arena(size_t *size)
+{
+    *size = 0;
+    return NULL;
+}
+
+void *s3_arena_state(void)
+{
+    return NULL;
 }
 #endif
 

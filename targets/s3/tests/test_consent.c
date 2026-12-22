@@ -15,6 +15,7 @@ static const os_app_t app;
 static _Alignas(16) uint8_t lent[16384];
 static bool lend = true;
 static unsigned runs;
+static int answer = S3_APPS_READY; /* Of the start. */
 static desktop_t d;
 static uint16_t frame[2][GFX_W * GFX_H];
 
@@ -23,11 +24,19 @@ uint8_t *s3_app_staging(unsigned size)
     return lend && size <= sizeof lent ? lent : NULL;
 }
 
-void s3_app_run(const os_app_t *started, const os_package_t *package, int64_t now)
+int s3_app_run(const os_app_t *started, const os_package_t *package, int64_t now)
 {
     CHECK(started == &app && package == &pack.package && now == d.now);
-    memset(lent, 0xa5, sizeof lent); /* The app has the page. */
+    memset(lent, 0xa5, sizeof lent); /* The app has the page, or the arena. */
     ++runs;
+    return answer;
+}
+
+bool s3_launched(desktop_t *desktop, int got)
+{
+    CHECK(desktop == &d && got == answer);
+    d.view = got == S3_APPS_READY ? APPS : got == S3_APPS_WAIT ? OPENING : HOME;
+    return true;
 }
 
 const char *s3_apps_network(const os_package_t *package, size_t *size)
@@ -492,6 +501,28 @@ static void failures(bool wide, int how, unsigned step)
     CHECK(asked > 2 && split < asked / 2);
 }
 
+/* The app is large: the page is the arena's from the start on, whatever the
+ * answer is. The stand-in writes over it, so a later look at it shows. */
+static void large(void)
+{
+    static const int answers[] = {S3_APPS_WAIT, S3_APPS_BUSY, S3_APPS_READY};
+    DECLARE(PLAIN);
+    for (unsigned i = 0; i < 6; ++i) {
+        files_fixture(false);
+        answer = answers[i % 3];
+        CHECK(!opened() && runs == 0);
+        CHECK(press(i < 3 ? S3_KEY_ESC : S3_KEY_ENTER));
+        CHECK_EQ(runs, 1);
+        CHECK_EQ(d.view, answer == S3_APPS_WAIT ? OPENING : answer == S3_APPS_BUSY ? HOME : APPS);
+        for (size_t k = 0; k < sizeof lent; ++k)
+            if (lent[k] != 0xa5) {
+                CHECK(!"the page was written after the start");
+                break;
+            }
+    }
+    answer = S3_APPS_READY;
+}
+
 int main(int argc, char **argv)
 {
     (void)argv;
@@ -508,5 +539,6 @@ int main(int argc, char **argv)
     fields();
     lengths();
     words();
+    large();
     TEST_END();
 }

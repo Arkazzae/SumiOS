@@ -300,6 +300,30 @@ static void network(void)
     settled();
 }
 
+/* While the pool is held for the arena every request is offline at once, with
+ * nothing taken and nothing left for later. */
+static void lent_out(void)
+{
+    char out[64];
+    mode = ECHO;
+    unsigned before = runs;
+    CHECK(svc_room_recall());
+    svc_tasks_hold(true, NULL);
+    for (int i = 0; i < 2; ++i) {
+        CHECK_EQ(os_request("list", "", 0, 64), OS_OFFLINE);
+        CHECK_EQ(os_response(out, sizeof out), OS_FAILED_REQUEST);
+        os_cancel();
+    }
+    CHECK_EQ(os_request("List", "", 0, 64), OS_TOO_LARGE);
+    settled();
+    CHECK_EQ(runs, before);
+    svc_tasks_hold(false, NULL);
+    svc_room_lend(page, sizeof page);
+    CHECK_EQ(os_request("list", "abc", 3, 64), OS_PENDING);
+    CHECK_EQ(wait_response(out, sizeof out), 3);
+    settled();
+}
+
 /* Back to back at the largest answer, in the page above Nami. */
 static void largest(void)
 {
@@ -344,6 +368,7 @@ int main(void)
     cancels();
     deadlines();
     network();
+    lent_out();
     largest();
     CHECK_EQ(svc_room_stats().leases, 0);
     if (!test_failures)

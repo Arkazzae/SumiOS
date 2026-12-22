@@ -17,7 +17,8 @@ enum {
     SYSTEM, PAD, VIEW_END, START = SYSTEM,
 #endif
     APPS = VIEW_END,
-    ASKING, /* The page before an app that declares hosts, see consent.h. */
+    ASKING,  /* The page before an app that declares hosts, see consent.h. */
+    OPENING, /* A large app waits for its memory, see s3_launch_step. */
 };
 enum motion_view { MOTION_OFF, MOTION_IDLE, MOTION_LOADING, MOTION_READING, MOTION_FAILED };
 typedef struct {
@@ -32,6 +33,8 @@ typedef struct {
     char digits[12];
     char app[16]; /* The id of the selected app of the library. */
     int refused;  /* Why it did not open, an s3_apps_open_t. */
+    int64_t since; /* When OPENING began. */
+    bool held;    /* The app gets no key before the next press. */
     bool erase;   /* Everything stored goes at the end of this pass, see runtime.c. */
     bool crash;   /* The page with the last error, under System. */
     char stopped_app[16]; /* Its id, empty for the system. */
@@ -70,6 +73,13 @@ bool dispatch_event(desktop_t *d, const os_key_t *event);
 bool dispatch(desktop_t *d, int key);
 bool s3_launch(desktop_t *d);
 #ifdef S3_BOOT_APPS
+/* What becomes of an answer of s3_app_open, s3_app_run or s3_app_opening:
+ * the app, the page before it, the wait, or home with the reason. False for
+ * a refusal. */
+bool s3_launched(desktop_t *d, int answer);
+/* Once a turn: goes on with an app that waits. True if there is something
+ * new to draw. */
+bool s3_launch_step(desktop_t *d);
 /* Selects a view or an app. Then, whenever the library may have changed,
  * finds the selected app again by its id, or System if it is gone. */
 void s3_select(desktop_t *d, unsigned selection);

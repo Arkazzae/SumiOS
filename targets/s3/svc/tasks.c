@@ -77,6 +77,11 @@ void svc_tasks_hold(bool hold, TaskFunction_t except)
     spared = except;
 }
 
+bool svc_tasks_held(void)
+{
+    return held;
+}
+
 unsigned svc_tasks_end(void)
 {
     unsigned live = 0;

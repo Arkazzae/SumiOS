@@ -1,4 +1,5 @@
-/* One active app owns the shared state and the mapped page until close. */
+/* One active app owns the shared state and the mapped page until close. A
+ * large one (OS_LARGE) has its state and its block in the arena instead. */
 #include <string.h>
 #include "app.h"
 #include "keys.h"
@@ -8,6 +9,7 @@
 #include "sumios/app.h"
 #include "sumios/system.h"
 #ifdef S3_BOOT_APPS
+#include "arena.h"
 #include "card/blocks.h"
 #include "large.h"
 #include "card/files.h"
@@ -36,6 +38,7 @@
 #ifdef S3_LIBRARY
 #include "card/apps.h"
 #include "consent.h"
+#include "system/catalog.h"
 #else
 extern const os_app_t app_qr;
 #endif
@@ -57,6 +60,7 @@ _Static_assert(sizeof page == OS_APP_PAGE, "desktop buffers exceed the shared pa
 static const os_package_t *package; /* The open app, in the library's view. */
 #endif
 static const os_app_t *active;
+static void *state; /* Its state: the page, or in the arena for a large app. */
 static const os_tilt_t *reading;
 static bool typing, tilted, keyed;
 const os_tilt_t *(*s3_tilt_now)(void);
@@ -73,6 +77,22 @@ static bool page_back(void)
     return true;
 #endif
 }
+
+#ifdef S3_LIBRARY
+/* A large app between the library's work and its first call, while the arena
+ * is taken for it. The page is in the arena, and the library keeps its state
+ * in the page. So every function here that lends either of them gives
+ * nothing meanwhile: the shell, the Portal and an install have no memory,
+ * and the library lists nothing and moves no package. That keeps what
+ * `opening` and `package` point to where it is. */
+static const os_app_t *opening;
+
+/* Whether nobody has the page. Asks a service for its part of it. */
+static bool page_free(void)
+{
+    return !opening && !active && page_back();
+}
+#endif
 
 static void page_lend(uint32_t memory)
 {
@@ -206,7 +226,7 @@ void *s3_app_library_memory(void)
     if (s3_portal()->state != USB_OFF)
         return NULL;
 #endif
-    return active || !page_back() ? NULL : page.bytes + LIBRARY_AT;
+    return page_free() ? page.bytes + LIBRARY_AT : NULL;
 }
 
 uint32_t s3_app_page_lent(void)
@@ -222,18 +242,19 @@ static void lend_all(void)
 #ifdef S3_BOOT_APPS
 _Static_assert(OS_MEMORY_MAX <= sizeof page.bytes, "the state of an app in the page");
 
-/* No launch gives an app a block yet. */
 static bool usable(const os_app_t *app)
 {
     os_asks_t asks;
-    return app && app->api == SUMIOS_API && os_asks(app->memory, &asks) && !asks.block;
+    return app && app->api == SUMIOS_API && os_asks(app->memory, &asks);
 }
 
 void *os_memory(size_t *size)
 {
+    size_t room;
+    void *block = s3_arena(&room); /* Only a large app has it taken. */
     if (size)
-        *size = 0;
-    return NULL;
+        *size = room;
+    return block;
 }
 #else
 static bool usable(const os_app_t *app)
@@ -242,16 +263,26 @@ static bool usable(const os_app_t *app)
 }
 #endif
 
-static void start(const os_app_t *app, int64_t now)
+/* The app gets its memory, all of it zero: the page, or the state of a large
+ * app, whose block is zero too. Nothing of the app has run yet. */
+static void hand_over(const os_app_t *app, void *memory)
 {
-    lend_all();
-    memset(page.bytes, 0, app->memory);
+    if (memory == page.bytes) {
+        lend_all();
+        memset(page.bytes, 0, app->memory);
+        page_lend(app->memory);
+    }
+    state = memory;
     active = app;
-    page_lend(app->memory);
 #ifdef S3_GUARD
     s3_crash_app(package->id, package->version);
 #endif
-    app->open(page.bytes, now);
+}
+
+static void start(const os_app_t *app, void *memory, int64_t now)
+{
+    hand_over(app, memory);
+    app->open(state, now);
 }
 
 #ifdef S3_LIBRARY
@@ -263,7 +294,7 @@ int s3_app_open(int k, int64_t now)
 #endif
     if (blocks_lent())
         return S3_APPS_NO_CARD; /* The computer has it, and the drive's screen stays. */
-    if (active || !page_back())
+    if (!page_free())
         return S3_APPS_GONE;
     /* The library works in the page before the app gets it. */
     const os_app_t *app;
@@ -275,30 +306,80 @@ int s3_app_open(int k, int64_t now)
         return S3_APPS_GONE;
     if (s3_consent_due(app, p, now))
         return S3_APP_ASKS;
-    s3_app_run(app, p, now);
+    return s3_app_run(app, p, now);
+}
+
+int s3_app_run(const os_app_t *app, const os_package_t *p, int64_t now)
+{
+    opening = app;
+    package = p;
+    return s3_app_opening(now);
+}
+
+/* The one place where an app of the library starts: a small one at the first
+ * call, a large one in the call that gets the arena, as it has to. */
+int s3_app_opening(int64_t now)
+{
+    const os_app_t *app = opening;
+    void *memory = page.bytes;
+    os_asks_t asks;
+    if (!app)
+        return S3_APPS_GONE;
+    if (blocks_lent()) {
+        /* The USB drive got the card while the owner was asked or the app
+         * waited. It does not look for an app that is not open yet, so it is
+         * the launch that ends. Once the app is open, the drive waits. */
+        s3_app_close();
+        return S3_APPS_NO_CARD;
+    }
+    opening = NULL; /* Also as the take asks for the page itself. */
+    os_asks(app->memory, &asks);
+    if (asks.block) {
+        s3_arena_t arena = s3_arena_take((uint32_t)(now / 1000), asks.state);
+        if (arena == S3_ARENA_WAIT) {
+            opening = app;
+            return S3_APPS_WAIT;
+        }
+        size_t room;
+        if (arena == S3_ARENA_READY && (!s3_arena(&room) || room < asks.block)) {
+            s3_arena_give(); /* A session's plan may have a smaller one. */
+            arena = S3_ARENA_REFUSED;
+        }
+        if (arena == S3_ARENA_REFUSED) {
+            package = NULL;
+            return S3_APPS_BUSY;
+        }
+        memory = s3_arena_state();
+    }
+    s3_notice_focus(package->id);
+    start(app, memory, now);
     return S3_APPS_READY;
 }
 
-void s3_app_run(const os_app_t *app, const os_package_t *p, int64_t now)
+const char *s3_app_waiting(void)
 {
-    package = p;
-    s3_notice_focus(p->id);
-    start(app, now);
+    return opening ? catalog_name(package, s3_preferences()->language) : NULL;
 }
 #else
 int s3_app_open(int k, int64_t now)
 {
     if (k || active || !usable(&app_qr))
         return 1;
-    start(&app_qr, now);
+    start(&app_qr, page.bytes, now);
     return 0;
 }
 #endif
 
 void s3_app_close(void)
 {
+#ifdef S3_LIBRARY
+    if (opening) {
+        opening = NULL;
+        s3_arena_give();
+    }
+#endif
     if (active) {
-        active->close(page.bytes);
+        active->close(state);
 #ifdef S3_SERVICES
         /* The open app's job and chat end with it, and give back their
          * part of the page before the recall below. */
@@ -316,8 +397,14 @@ void s3_app_close(void)
         s3_files_release();
         s3_notice_focus(NULL);
 #endif
-        memset(page.bytes, 0, active->memory);
-        page_back();
+        if (state == page.bytes) {
+            memset(page.bytes, 0, active->memory);
+            page_back();
+        }
+#ifdef S3_LIBRARY
+        else
+            s3_arena_give();
+#endif
 #ifdef S3_GUARD
         s3_crash_app(NULL, NULL);
 #endif
@@ -333,7 +420,7 @@ bool s3_app_event(const os_key_t *key, int64_t now, const os_tilt_t *sample)
 {
     reading = sample;
     keyed = true;
-    bool handled = active && active->key(page.bytes, key, now);
+    bool handled = active && active->key(state, key, now);
     keyed = false;
     reading = NULL;
     return handled;
@@ -350,7 +437,7 @@ int64_t s3_app_draw(gfx_surface_t *surface, int64_t now, const os_tilt_t *sample
     if (!active)
         return OS_NEVER;
     reading = sample;
-    int64_t next = active->draw(page.bytes, surface, now);
+    int64_t next = active->draw(state, surface, now);
     reading = NULL;
     return next;
 }
@@ -375,7 +462,7 @@ uint8_t *s3_app_buffer(unsigned size)
     if (s3_portal()->state != USB_OFF)
         return NULL;
 #endif
-    if (active || size > sizeof page.bytes || !page_back())
+    if (size > sizeof page.bytes || !page_free())
         return NULL;
     if (size > LIBRARY_AT)
         lend_all();
@@ -390,7 +477,7 @@ uint8_t *s3_app_staging(unsigned size)
 #ifdef S3_CARD
 s3_net_t *s3_net_memory(void)
 {
-    if (active || !page_back())
+    if (!page_free())
         return NULL;
     lend_all();
     return &page.portal;
@@ -403,6 +490,6 @@ s3_home_frame_t *s3_home_frame(void)
     if (s3_portal()->state != USB_OFF)
         return NULL;
 #endif
-    return active || !page_back() ? NULL : &page.home;
+    return page_free() ? &page.home : NULL;
 }
 #endif

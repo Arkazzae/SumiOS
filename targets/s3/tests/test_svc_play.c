@@ -1416,6 +1416,9 @@ static void take_and_give(void)
     unsigned connections = svc_posix_connections();
     int served = shared->connections;
     CHECK(!play_one("http://radio.example.test/icy", NULL));
+    CHECK(!os_play_compact(&(os_track_t){.source = "/music/a.mp3", .title = "A"}, 1, 0));
+    os_playing_t playing_now = {0};
+    CHECK(!os_playing(&playing_now) && !os_play_album(&playing_now, album.pixels));
     s3_play_pause(false);
     s3_play_move(1);
     CHECK(xTaskCreatePinnedToCore(nothing, "no", SVC_TASK_ASK, NULL, 1, NULL, 0) == pdFAIL);

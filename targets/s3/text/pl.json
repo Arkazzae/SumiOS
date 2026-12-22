@@ -105,6 +105,8 @@
   "card_app_newer": "Wymaga nowszego systemu",
   "card_app_older": "Zrobiona dla starszego systemu",
   "card_app_foreign": "Nie z oficjalnego źródła",
+  "card_app_busy": "Pamięć jest jeszcze zajęta. Spróbuj ponownie.",
+  "card_opening": "Otwieranie…",
   "network_refused": "SumiOS nie obsługuje jeszcze zabezpieczeń tej sieci",
   "card_stopped": "Przerwano. Utracono niezapisane dane.",
   "card_restarted": "Uruchomiono ponownie po błędzie.",

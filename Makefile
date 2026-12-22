@@ -54,6 +54,7 @@ TESTS   += $(BUILD)/test_s3_display $(BUILD)/test_s3_display_probe
 TESTS   += $(BUILD)/test_s3_clock_probe
 TESTS   += $(BUILD)/test_s3_speaker $(BUILD)/test_s3_notes $(BUILD)/test_s3_voice $(BUILD)/test_s3_calculator $(BUILD)/test_s3_civil
 TESTS   += $(BUILD)/test_s3_rules $(BUILD)/test_s3_svc_http $(BUILD)/test_s3_consent
+TESTS   += $(BUILD)/test_s3_large $(BUILD)/test_s3_svc_held
 TESTS   += $(BUILD)/test_s3_format $(BUILD)/test_s3_string $(BUILD)/test_s3_sd $(BUILD)/test_s3_fat $(BUILD)/test_s3_files
 TESTS   += $(BUILD)/test_s3_files_large
 TESTS   += $(BUILD)/test_s3_card $(BUILD)/test_s3_update $(BUILD)/test_s3_official
@@ -958,6 +959,14 @@ $(BUILD)/test_s3_rules: targets/s3/tests/test_rules.c targets/s3/svc/rules.c tar
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) $(SAN) -o $@ $(filter %.c,$^)
 
+# How a large app starts and ends: app_host.c over a model of the arena.
+$(BUILD)/test_s3_large: targets/s3/tests/test_large.c targets/s3/tests/arena_model.h targets/s3/app_host.c \
+                        targets/s3/arena.h targets/s3/consent.h targets/s3/app.h sdk/large.h sdk/package.h \
+                        $(wildcard targets/s3/card/*.h targets/s3/svc/*.h targets/s3/net/*.h) $(S3_PREFS) $(HEADERS)
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) $(SAN) -DS3_BOOT_APPS -DS3_CARD -DS3_SERVICES -DS3_GUARD -Wno-missing-prototypes \
+	    -Icomponents/portal/src -Itargets/s3/svc/compat -Icomponents/system/src -I$(TEXT)/targets/s3 -o $@ $<
+
 # The page before an app that declares hosts, with the real account files.
 $(BUILD)/test_s3_consent: targets/s3/tests/test_consent.c targets/s3/consent.c targets/s3/consent.h \
                           targets/s3/desktop.h $(S3_FILES) $(addprefix targets/s3/svc/,accounts.c access.c rules.c) \
@@ -1208,6 +1217,18 @@ $(BUILD)/test_s3_svc_vpn: targets/s3/tests/test_svc_vpn.c $(S3_SVC_VPN) $(S3_IP)
 	$(CC) $(CFLAGS) $(SAN) $(OPENSSL_FLAGS) -DS3_BOOT_APPS $(S3_IDLE) -Itargets/s3/tls -Itargets/s3/svc/compat \
 	    -Icomponents/vpn -Icomponents/vpn/include -I$(BUILD)/ram -Isdk -o $@ $< $(S3_SVC_VPN) $(S3_IP) \
 	    $(filter-out targets/s3/boot/loader/sha256.c,$(S3_WG)) -lcrypto -lpthread
+
+# The weather service while the task pool and the heap are lent.
+$(BUILD)/test_s3_svc_held: targets/s3/tests/test_svc_held.c targets/s3/svc/system.c targets/s3/svc/tasks.c \
+                           components/system/src/weather.c components/system/src/forecast.c \
+                           components/update/src/json.c targets/s3/fiber.c targets/s3/fiber.h \
+                           targets/s3/tests/fiber_host.c \
+                           $(wildcard targets/s3/svc/*.h targets/s3/svc/compat/*.h targets/s3/svc/compat/*/*.h) \
+                           $(HEADERS)
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) $(SAN) -DS3_WIFI -Itargets/s3/tls -Itargets/s3/svc/compat -o $@ $< targets/s3/svc/tasks.c \
+	    components/system/src/forecast.c components/update/src/json.c targets/s3/fiber.c \
+	    targets/s3/tests/fiber_host.c -lpthread
 
 # The job layer for the open app on host fibers and the room, with a
 # stand-in for the direct services.

@@ -29,6 +29,9 @@ const s3_fiber_t *svc_task(unsigned index);
 /* While held no new task starts, except those whose function is `except`
  * (NULL for none): xTaskCreatePinnedToCore answers pdFAIL. What runs goes on. */
 void svc_tasks_hold(bool hold, void (*except)(void *));
+/* Whether they are held now. Their memory may be lent then (../arena.h), and
+ * no service has a network. */
+bool svc_tasks_held(void);
 /* Cancels every task that runs. Returns how many still live; they end at
  * their next steps, which svc_tasks_step gives them as usual. */
 unsigned svc_tasks_end(void);

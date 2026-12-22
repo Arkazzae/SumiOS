@@ -70,7 +70,7 @@ static bool live(void)
 
 void s3_play_time(int64_t now) { p.now = now; }
 bool s3_play_scanning(void) { return p.scan != NULL; }
-/* No caller in the product yet, so the linker drops both. */
+/* Both for the arena, see arena.c. */
 bool s3_play_open(void) { return p.state.open; }
 void s3_play_refuse(bool refuse) { p.refused = refuse; }
 

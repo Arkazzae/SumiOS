@@ -241,10 +241,10 @@ static bool scroll(page_t *c, int key)
     return false;
 }
 
+/* `c` is the app's or the arena's after this. */
 static void start(desktop_t *d, const page_t *c)
 {
-    s3_app_run(c->app, c->package, d->now); /* The page is the app's now. */
-    d->view = APPS;
+    s3_launched(d, s3_app_run(c->app, c->package, d->now));
 }
 
 bool s3_consent_key(desktop_t *d, const os_key_t *event)

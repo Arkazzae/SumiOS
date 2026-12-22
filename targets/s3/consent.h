@@ -18,8 +18,9 @@ bool s3_consent_due(const os_app_t *app, const os_package_t *package, int64_t no
 /* Only reads, as it runs once for each window of the picture. */
 void s3_consent_draw(gfx_surface_t *s);
 /* One key in the view ASKING. True if it did something: the view is then
- * ASKING again, HOME, or APPS with the app open. */
+ * ASKING again, HOME, or what s3_launched made of the start. */
 bool s3_consent_key(desktop_t *d, const os_key_t *event);
 
-/* Starts the app that s3_app_open mapped. In app_host.c. */
-void s3_app_run(const os_app_t *app, const os_package_t *package, int64_t now);
+/* Starts the app that s3_app_open mapped, or waits for its memory first.
+ * Answers like s3_app_open. In app_host.c. The page is gone afterwards. */
+int s3_app_run(const os_app_t *app, const os_package_t *package, int64_t now);

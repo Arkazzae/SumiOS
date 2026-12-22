@@ -247,7 +247,9 @@ void s3_home_refuse(const desktop_t *d)
         [S3_APPS_NO_CARD] = TEXT_CARD_APP_CARD, [S3_APPS_GONE] = TEXT_CARD_MISSING,
         [S3_APPS_FULL] = TEXT_FULL, [S3_APPS_TOO_NEW] = TEXT_CARD_APP_NEWER,
         [S3_APPS_TOO_OLD] = TEXT_CARD_APP_OLDER, [S3_APPS_FOREIGN] = TEXT_CARD_APP_FOREIGN,
+        [S3_APPS_BUSY] = TEXT_CARD_APP_BUSY,
     };
+    _Static_assert(sizeof reasons / sizeof *reasons == S3_APPS_WAIT, "waiting is no reason");
     text_t why = TEXT_UNAVAILABLE;
     if (d->refused > S3_APPS_READY && d->refused < (int)(sizeof reasons / sizeof *reasons))
         why = d->refused == S3_APPS_NO_CARD && s3_card_foreign() ? TEXT_CARD_APP_FORMAT :

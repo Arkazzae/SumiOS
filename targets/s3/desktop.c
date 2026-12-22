@@ -48,6 +48,7 @@ static struct {
 #define SMALL (&gfx_font_inter_12_600)
 #define BODY (&gfx_font_inter_15_600)
 enum { WHITE = 0xffff, DIM = 0xbdf7 };
+enum { SILENT = 300000 }; /* The last picture stays this long before "Opening". */
 
 static void label(int x, int y, const char *s, const gfx_font_t *font, int align, int color)
 {
@@ -634,6 +635,13 @@ static void view(const desktop_t *d)
         s3_consent_draw(&screen);
         return;
     }
+    if (d->view == OPENING) {
+        gfx_clear(&screen, 0);
+        label(120, 56, prepared.name, BODY, GFX_CENTER, WHITE);
+        label(120, 78, s3_text(TEXT_CARD_OPENING), SMALL, GFX_CENTER, WHITE);
+        label(120, 111, s3_text(TEXT_CARD_USB_CANCEL), SMALL, GFX_CENTER, DIM);
+        return;
+    }
 #endif
     gfx_clear(&screen, 0);
 #ifdef S3_CARD
@@ -747,6 +755,16 @@ void render(desktop_t *d, int offset)
 #endif
         return;
     }
+#ifdef S3_LIBRARY
+    if (d->view == OPENING) {
+        prepared.name = s3_app_waiting();
+        if (!prepared.name || d->now < d->since + SILENT) {
+            prepared.kind = SHOWS_NOTHING;
+            d->next_draw = d->since + SILENT;
+        }
+        return;
+    }
+#endif
 #ifdef S3_BOOT_APPS
     s3_wall_update(d->now);
     if (d->view == HOME && d->shell) {
@@ -886,21 +904,50 @@ static void s3_launch_frame(void)
     gfx_clear(&screen, 0);
 }
 
+#ifdef S3_LIBRARY
+bool s3_launched(desktop_t *d, int answer)
+{
+    if (answer == S3_APPS_WAIT) {
+        if (d->view != OPENING)
+            d->since = d->now;
+        d->view = OPENING;
+        return true;
+    }
+    if (answer == S3_APPS_READY) {
+        /* A key held on the page before belongs to that page. */
+        d->held = d->view != HOME;
+        s3_launch_frame();
+        d->view = APPS;
+        return true;
+    }
+    s3_reselect(d); /* Trying may have changed the list. */
+    if (answer == S3_APP_ASKS) {
+        d->view = ASKING;
+        return true;
+    }
+    d->view = HOME;
+    d->refused = answer;
+    if (d->shell)
+        s3_home_refuse(d);
+    return false;
+}
+
+bool s3_launch_step(desktop_t *d)
+{
+    if (d->view != OPENING)
+        return false;
+    int answer = s3_app_opening(d->now);
+    s3_launched(d, answer);
+    return answer != S3_APPS_WAIT;
+}
+#endif
+
 bool s3_launch(desktop_t *d)
 {
     unsigned view = d->selection;
 #ifdef S3_LIBRARY
-    if (view >= APPS) {
-        d->refused = s3_app_open((int)(view - APPS), d->now);
-        if (d->refused) {
-            s3_reselect(d); /* Trying may have changed the list. */
-            if (d->refused != S3_APP_ASKS)
-                return false;
-            d->view = ASKING;
-            return true;
-        }
-        view = APPS;
-    }
+    if (view >= APPS)
+        return s3_launched(d, s3_app_open((int)(view - APPS), d->now));
 #else
     if (view == QR && s3_app_open(0, d->now))
         return false;
@@ -930,6 +977,17 @@ bool dispatch_event(desktop_t *d, const os_key_t *event)
         d->stopped = false;
         return true;
     }
+#ifdef S3_LIBRARY
+    /* First, so that no key reaches home or an app meanwhile. */
+    if (d->view == OPENING) {
+        if (event->kind != OS_PRESS || (key != S3_KEY_ESC && key != GO_HOME))
+            return false;
+        s3_app_close();
+        s3_reselect(d);
+        d->view = HOME;
+        return true;
+    }
+#endif
 #ifdef S3_BOOT_APPS
     s3_wall_update(d->now);
     if (d->crash) {
@@ -945,8 +1003,8 @@ bool dispatch_event(desktop_t *d, const os_key_t *event)
     if (d->setting_time)
         return false;
     if (d->view == HOME && d->shell) {
-        if (s3_home_key(d, *event) && !s3_launch(d))
-            s3_home_refuse(d);
+        if (s3_home_key(d, *event))
+            s3_launch(d);
         if (!d->shell)
             s3_reselect(d); /* The shell looks at the card. */
         return true;
@@ -961,12 +1019,12 @@ bool dispatch_event(desktop_t *d, const os_key_t *event)
     }
 #endif
 #ifdef S3_LIBRARY
-    if (d->view == ASKING) {
-        if (!s3_consent_key(d, event))
+    if (d->view == ASKING)
+        return s3_consent_key(d, event);
+    if (running(d->view) && d->held) {
+        if (event->kind != OS_PRESS)
             return false;
-        if (running(d->view))
-            s3_launch_frame();
-        return true;
+        d->held = false;
     }
 #endif
     bool app = running(d->view);
@@ -1198,8 +1256,7 @@ static void note(const char *line)
 #include "tests/audio_preview.h"
 #include "tests/transfer_preview.h"
 #include "tests/recovery_preview.h"
-#include "tests/consent_preview.h"
-#include "tests/drive_preview.h"
+#include "tests/large_preview.h"
 #endif
 
 int main(int argc, char **argv)
@@ -1305,8 +1362,8 @@ int main(int argc, char **argv)
         return 1;
     d.battery = -1;
     if (!preview(argv[14], &d, "Flash") || !recovery_preview(&d) ||
-        !consent_preview(&d) || !s3_adjust(PREF_LANGUAGE, -1) || !recovery_preview(&d) ||
-        !consent_preview(&d) || !drive_preview(&d))
+        !consent_preview(&d) || !large_preview(&d) || !s3_adjust(PREF_LANGUAGE, -1) ||
+        !recovery_preview(&d) || !consent_preview(&d) || !large_preview(&d) || !drive_preview(&d))
         return 1;
 #else
     if (argc > 3) {

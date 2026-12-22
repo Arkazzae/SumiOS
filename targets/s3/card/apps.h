@@ -105,6 +105,9 @@ typedef enum {
     S3_APPS_TOO_NEW,  /* It needs a newer system. */
     S3_APPS_TOO_OLD,  /* It was built for an older interface. */
     S3_APPS_FOREIGN,  /* Not from an official source. */
+    /* Only from the app host (../app.h), for a large app. */
+    S3_APPS_BUSY,     /* Its memory did not get free in time. */
+    S3_APPS_WAIT,     /* Its memory is not free yet. Not a refusal. */
 } s3_apps_open_t;
 
 /* Copies app `k` to flash if it is only on the card, or if the card has

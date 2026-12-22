@@ -19,9 +19,12 @@
 #include "svc/system.h"
 #include "svc/tasks.h"
 #include "svc/vpn.h"
+#include "sumios/app.h"
 #include "wifi/system.h"
 
 _Static_assert(S3_ARENA_STATE <= UINT16_MAX, "the size of the state is kept in 16 bits");
+_Static_assert((int)S3_ARENA_STATE == (int)OS_STATE_MAX, "the state that an app may ask for");
+_Static_assert(RAM_ARENA_SIZE >= OS_STATE_MAX + OS_BLOCK_MAX, "the most that an app may ask for");
 
 /* The step a take has to do next. */
 enum { NOT_TAKEN, TASKS, STACK, WIFI, PAGE, ASK, TAKEN };

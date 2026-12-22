@@ -42,8 +42,14 @@ static bool erase(uint32_t at)
     return true;
 }
 
+/* Opens in the place of any app when set, see large_preview.h. */
+extern const os_app_t *host_instead;
+const os_app_t *host_instead;
+
 static const os_app_t *map(const image_t *pin, uint32_t address)
 {
+    if (host_instead)
+        return host_instead;
     const os_package_t *p = (const os_package_t *)(const void *)(flash + (address - S3_APPS));
     for (unsigned i = 0; i < sizeof linked / sizeof *linked; ++i)
         if (p->size == pin->size && !strcmp(linked[i].id, p->id))

@@ -12,8 +12,10 @@
 /* What System's microSD screen looks for. Apps open from the launcher. */
 enum { S3_CARD_NATIVE, S3_CARD_RELEASE, S3_CARD_ITEMS };
 /* Opens app `k` of the library, see s3_apps_open, or the linked one.
- * Gives an s3_apps_open_t, 0 when it is open. */
+ * Gives an s3_apps_open_t, 0 when it is open, or S3_APP_ASKS (consent.h).
+ * After S3_APPS_WAIT ask s3_app_opening once a turn. */
 int s3_app_open(int k, int64_t now);
+/* Closes the open app, or gives up on the one that waits. */
 void s3_app_close(void);
 /* Whether the open app has asked for the motion sensor. */
 bool s3_app_tilted(void);
@@ -28,6 +30,13 @@ int64_t s3_app_draw(gfx_surface_t *surface, int64_t now, const os_tilt_t *sample
 void s3_qr_reset(void); /* Discard the diagnostic session and all RAM records. */
 
 #ifdef S3_LIBRARY
+/* One more turn for a large app that waits for its memory. Opens it in the
+ * call that says S3_APPS_READY. Gives up with S3_APPS_BUSY, or with
+ * S3_APPS_NO_CARD once the card is lent to the USB drive. Until then the
+ * functions below lend nothing, as with an app open. */
+int s3_app_opening(int64_t now);
+/* The name of the app that waits, in the owner's language, or NULL. */
+const char *s3_app_waiting(void);
 /* The end of the page for the library's state while no app or Portal has
  * the page, otherwise NULL, and a count of the times it went elsewhere. */
 void *s3_app_library_memory(void);

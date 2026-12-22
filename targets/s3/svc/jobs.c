@@ -159,6 +159,8 @@ int svc_job_start(job_run_t *run, size_t size, uint32_t limit, job_t **out)
     tidy();
     if (one.job || one.task)
         return OS_IN_USE;
+    if (svc_tasks_held())
+        return OS_OFFLINE;
     /* The worker first, so the lease has a holder. It does not run before
      * the next scheduler turn, and without a job it ends at once. */
     TaskHandle_t task;

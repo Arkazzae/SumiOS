@@ -14,6 +14,7 @@
 #include "system.h"
 #include "net.h"
 #include "nvs.h"
+#include "tasks.h"
 #include "../store.h"
 #ifdef S3_WIFI
 #include "../wifi/manager.h"
@@ -179,7 +180,10 @@ bool wifi_facts(wifi_facts_t *out)
 const settings_t *settings_current(void)
 {
     static settings_t s;
-    s.wifi = s3_wifi_allowed();
+    /* While the tasks are held there is no network, and the heap above may be
+     * lent with their memory. weather.c takes a block of it before it starts
+     * its task, so it has to hear this first. */
+    s.wifi = s3_wifi_allowed() && !svc_tasks_held();
     return &s;
 }
 #else

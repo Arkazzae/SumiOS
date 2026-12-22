@@ -674,6 +674,17 @@ static void refusals(void)
                           "0123456789012345678901234567890123456789012345678901234567890123456789",
             .limit = OS_RESPONSE_MAX);
     lend(sizeof page);
+
+    /* The pool is held for the arena: offline at once, whatever is asked for. */
+    CHECK(svc_room_recall());
+    svc_tasks_hold(true, NULL);
+    REFUSED(OS_OFFLINE, GET(A));
+    REFUSED(OS_OFFLINE, .method = "POST", .url = A, .body = "x", .length = 1, .limit = OS_RESPONSE_MAX);
+    CHECK_EQ(svc_room_stats().leases, 0);
+    svc_tasks_hold(false, NULL);
+    lend(sizeof page);
+    CHECK_EQ(run(&(os_http_t){GET(A)}), 4);
+    settled();
 }
 
 static void chain(const char *want, int result)

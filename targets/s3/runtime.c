@@ -771,6 +771,11 @@ static void interact(desktop_t *d)
 #endif
         uint32_t wait = s3_wait(s.tasks, TASKS, now);
         if (!wait) {
+#ifdef S3_BOOT_APPS
+            /* Before the tasks, which then draw what came of it. */
+            if (s3_launch_step(d))
+                redraw(&s, now);
+#endif
             s3_run(s.tasks, TASKS, &s, now);
 #ifdef S3_SERVICES
             /* A request from this pass, or the next poll of the link. */
