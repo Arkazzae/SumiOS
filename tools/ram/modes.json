@@ -1,0 +1,18 @@
+{
+  "flags": {
+    "shell": "The home screens and settings are open",
+    "app": "An app is open",
+    "game": "A game is open",
+    "portal": "The Portal is open",
+    "install": "A system update or an app copy to flash runs",
+    "transfer": "USB transfer",
+    "music": "A track or stream is open",
+    "job-1": "A service job runs",
+    "job-2": "A second service job runs",
+    "wifi": "Wi-Fi is on",
+    "ble": "BLE is on"
+  },
+  "one-of": [["shell", "app", "game", "portal", "install", "transfer"]],
+  "never": [["game", "music"], ["game", "job-1"], ["game", "job-2"], ["game", "wifi"], ["game", "ble"]],
+  "needs": {"job-2": ["job-1"]}
+}
