@@ -1,7 +1,7 @@
 #pragma once
 #include "card_model.h"
 
-#ifdef S3_VOICE_SESSION
+#if defined(S3_VOICE_SESSION) || defined(S3_PORTAL_SESSION)
 enum { TEST_CLUSTERS = 40 };
 #elif defined(S3_VAULT_SESSION)
 enum { TEST_CLUSTERS = 56 };

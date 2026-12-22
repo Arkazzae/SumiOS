@@ -103,6 +103,10 @@ if [ "$#" -eq 1 ]; then
     sh boot/loader/build.sh "$ota/primary.bin" "$ota/rescue.bin" "$ota" --ota "$ota/key.h"
     board_boot "$dir/transfer" --apps --virtual-card boot/input.c boot/transfer.c \
         -Wl,--wrap=s3_transfer_usb
+    # The model of the USB controller is large.
+    ram_plan=4608
+    board_boot "$dir/hid" --apps --virtual-usb boot/hid_session.c \
+        -DS3_I2S_TEST -DS3_ADC_TEST -Wl,--wrap=s3_bus_read,--wrap=direct_run
     board_objects=
     ram_plan=
     board_boot "$dir/voice" --apps --virtual-files boot/input.c boot/voice.c \
@@ -111,17 +115,8 @@ if [ "$#" -eq 1 ]; then
     # seed would also draw from at boot.
     board_boot "$dir/vault" --apps --virtual-files boot/input.c boot/vault_session.c \
         -DS3_VAULT_SESSION -DS3_I2S_TEST -DS3_ADC_TEST -Wl,--wrap=vault_random
-    # The hid session's USB model leaves no room for the VPN or the album
-    # picture, which it does not use: there those calls refuse
-    # (boot/catalog/absent.c).
-    grep -v -e '-vpn\.c\.o$' -e '-wg\.c\.o$' -e '-blake2s\.c\.o$' -e '-wg_profile\.c\.o$' \
-        -e '-wg_transport\.c\.o$' -e '-openvpn\.c\.o$' -e '-album_fetch\.c\.o$' "$out/services/objects" > "$out/services/hid-objects"
-    board_objects="$out/services/hid-objects"
-    board_boot "$dir/hid" --apps --virtual-usb boot/hid_session.c \
-        -DS3_I2S_TEST -DS3_ADC_TEST -Wl,--wrap=s3_bus_read,--wrap=direct_run
-    board_objects=
     board_boot "$dir/portal" --apps --virtual-files --virtual-usb boot/input.c boot/portal_session.c \
-        -DS3_I2S_TEST -DS3_ADC_TEST -Wl,--wrap=vault_random
+        -DS3_PORTAL_SESSION -DS3_I2S_TEST -DS3_ADC_TEST -Wl,--wrap=vault_random
     board_boot "$dir/recovery" --apps boot/input.c boot/recovery_session.c -DS3_I2S_TEST -DS3_ADC_TEST
     board_objects="$out/services/objects"
     ram_plan=1536
