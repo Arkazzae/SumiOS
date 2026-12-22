@@ -305,6 +305,8 @@ static void reg_write(void *context, uint32_t a, uint32_t v)
     if (m.manual && !manual_allowed(a))
         m.forbidden++;
     m.writes++;
+    if (a >= 0x60007000u && a < 0x60008000u)
+        m.forbidden++; /* the eFuse controller */
     if (m.watch) {
         if (a == 0x6000E0C4u && v >> 25 & 1 && !(old >> 25 & 1))
             m.owned_at = m.delays;
@@ -1139,6 +1141,19 @@ static void test_sensor(void)
     CHECK_EQ(peek(0x60008904u) >> 29 & 1, 0);
     CHECK_EQ(phy_temperature(&phy), PHY_OK); /* and on again */
     CHECK_EQ(phy.tsens_raw, 0x57);
+
+    /* The chip's own offset. Our board has the word 0x1a9. */
+    static const struct { uint32_t word; int temperature; } OFFSET[] = {
+        {0, 176}, {0x1a9u << 4, 176}, {0x1a9u << 4 | 1, 345}, {0xffffe00du | 0x0a9u << 4, 7},
+        {0x100u << 4 | 1, 176}, {0x1ffu << 4 | 2, 431}, {0x0ffu << 4 | 3, -79},
+    };
+    for (unsigned i = 0; i < sizeof OFFSET / sizeof *OFFSET; i++) {
+        *slot(0x6000706Cu) = OFFSET[i].word;
+        CHECK_EQ(phy_temperature(&phy), PHY_OK);
+        CHECK_EQ(phy.temperature_x10, OFFSET[i].temperature);
+        CHECK_EQ(phy.tsens_raw, 0x57);
+        CHECK_EQ(*slot(0x6000706Cu), OFFSET[i].word);
+    }
 
     /* Left on in another range by whoever ran before: a reading needs ours. */
     phy_t next = {.config = {.io = &IO}};

@@ -108,7 +108,7 @@ phy_status_t phy_mac_reset(phy_t *phy);
 /* Read the on-chip temperature sensor, and set it up first if that was not
  * done with this phy_t. Needs phy->config only, no phy_start(); the rest of a
  * new phy_t must be zero. phy_stop() powers the sensor down. The chip's own
- * offset is not removed: compare readings, do not show them. */
+ * offset, if its eFuse has one, is taken off temperature_x10, not tsens_raw. */
 phy_status_t phy_temperature(phy_t *phy);
 
 /* Power the RF part down again. */

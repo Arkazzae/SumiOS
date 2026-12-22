@@ -355,7 +355,7 @@ static int vouched(const phy_tx_t *tx, unsigned channel)
         return PHY_TX_NO_POWER;
     if (!phy->tsens_raw || !e->tsens_raw)
         return PHY_TX_NO_POWER; /* a sensor that failed says nothing */
-    int moved = phy->temperature_x10 - e->temperature_x10;
+    int moved = (phy->tsens_raw - e->tsens_raw) * 4386 / 1000; /* 0.1 degrees C */
     if (moved > PHY_TX_DRIFT || moved < -PHY_TX_DRIFT)
         return PHY_TX_NO_POWER;
     int bound = e->measured + e->margin;

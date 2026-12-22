@@ -37,6 +37,11 @@ MUTANTS = [
     ("range changed with the power on", "phy.c",
      "    field(phy, SENS_TSENS, TSENS_POWER, 0);\n    field(phy, SENS_CLOCKS", "    field(phy, SENS_CLOCKS"),
     ("range not read back", "phy.c", " || range != TSENS_RANGE", ""),
+    ("offset without its version", "phy.c", "!(v & 3u) ? 0 : ", ""),
+    ("offset with the wrong sign", "phy.c", "? -size : size", "? size : -size"),
+    ("sign of the offset lost", "phy.c", "v >> 12 & 1u ? -size : size", "size"),
+    ("offset left out", "phy.c", " - sensor_offset(phy))", ")"),
+    ("drift from the shown temperature", "txpower.c", "(phy->tsens_raw - e->tsens_raw) * 4386 / 1000", "phy->temperature_x10 - (e->tsens_raw * 4386 - 205200) / 1000"),
     # A start from a known state, and the one repeat.
     ("low-power Bluetooth part not reset", "phy.c", "0x00003E1Fu", "0x00002A1Fu"),
     ("reset without time", "phy.c", "    wait_us(phy, RESET_US);\n", ""),

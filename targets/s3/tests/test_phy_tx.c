@@ -190,7 +190,7 @@ static const phy_tx_cal_t CAL = {
 static const phy_tx_gain_t GAIN = {.pa = 0x09, .digital = -6};
 static phy_tx_evidence_t EVIDENCE = { /* main() adds the setting */
     .basis = PHY_TX_BY_RECEIVER, .gain = {.pa = 0x09, .digital = -6},
-    .channels = 1u << 6 | 1u << 11, .measured = -50, .margin = 60, .temperature_x10 = 300, .tsens_raw = 115,
+    .channels = 1u << 6 | 1u << 11, .measured = -50, .margin = 60, .tsens_raw = 115,
 };
 static phy_t phy;
 static phy_tx_t tx;
@@ -206,7 +206,7 @@ static void fresh(void)
     *slot(FE + 0x0C8) = 0xf;
     *slot(MODE) = 0x7fffdfffu;
     *slot(FORCE) = 0x01000050u;
-    phy = (phy_t){.config = {.io = &IO}, .channel = 6, .temperature_x10 = 310, .tsens_raw = 117,
+    phy = (phy_t){.config = {.io = &IO}, .channel = 6, .tsens_raw = 117,
                   .started = true};
     memset(&tx, 0, sizeof tx);
 }
@@ -346,8 +346,8 @@ static void test_evidence(void)
     WEAK(e.gain.pa = 0x08);
     WEAK(e.gain.digital = -7);
     WEAK(e.channels = 1u << 11);
-    WEAK(e.temperature_x10 = 310 - PHY_TX_DRIFT - 1);
-    WEAK(e.temperature_x10 = 310 + PHY_TX_DRIFT + 1);
+    WEAK(e.tsens_raw = 117 - 35); /* 15.3 degrees C */
+    WEAK(e.tsens_raw = 117 + 35);
     WEAK(e.tsens_raw = 0);
     WEAK(e.measured = PHY_TX_CEILING - 60 + 1);
     WEAK(e.measured = PHY_TX_FLOOR - 1);
@@ -414,8 +414,23 @@ static void test_hook(void)
     CHECK_EQ(phy_tx_power(NULL, 6, 0), PHY_TX_NO_POWER);
     CHECK_EQ(m.reads, reads);
 
+    /* Raw 0 is no reading, also where the drift alone would let it pass. */
+    phy_tx_evidence_t cold = EVIDENCE;
+    for (unsigned i = 0; i < 3; i++) {
+        cold.tsens_raw = i == 1 ? 0 : 20;
+        CHECK_EQ(open_with(&cold), PHY_OK);
+        phy.tsens_raw = i == 2 ? 0 : 20;
+        CHECK_EQ(phy_tx_release(&tx), i ? PHY_TX_REFUSED : PHY_OK);
+        CHECK_EQ(vouches(), i == 0);
+    }
+    released();
+
     /* It goes stale by itself. */
-    phy.temperature_x10 = 300 + PHY_TX_DRIFT + 1;
+    phy.temperature_x10 = 900; /* only the raw value counts: it has no offset of a chip */
+    CHECK_EQ(phy_tx_power(&tx, 6, 0), 10);
+    phy.tsens_raw = 115 + 34;
+    CHECK_EQ(phy_tx_power(&tx, 6, 0), 10);
+    phy.tsens_raw = 115 + 35;
     CHECK(!vouches());
     released();
     phy.tsens_raw = 0; /* the sensor stopped answering */
@@ -435,7 +450,7 @@ static void test_hook(void)
     phy_config_t config = phy.config;
     m.tuning = true;
     CHECK_EQ(phy_start(&phy, &config, 6), PHY_TIMEOUT);
-    phy.started = true, phy.channel = 6, phy.temperature_x10 = 310, phy.tsens_raw = 117;
+    phy.started = true, phy.channel = 6, phy.tsens_raw = 117;
     CHECK(!vouches());
     CHECK_EQ(phy_tx_release(&tx), PHY_TX_REFUSED);
     released();

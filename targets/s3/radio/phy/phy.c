@@ -66,6 +66,7 @@ enum {
     SAR_TSENS_DAC = 6,              /* BLOCK_SAR, bits 3:0 */
     TSENS_RANGE = 15,               /* -10 to 80 C, offset 0 */
     TSENS_SETTLE_US = 300,
+    EFUSE_BLOCK2 = 0x6000706Cu,     /* EFUSE_RD_SYS_PART1_DATA4: 1:0 version, 12:4 sensor */
     PLL_POLL_US = 20,
     PLL_POLLS = 100,
     PLL_TRIES = 3,
@@ -138,8 +139,7 @@ uint32_t phy_divider(unsigned mhz)
 
 /* Step 1. Wi-Fi power domain on, then the state a chip reset leaves, whatever
  * ran before: all of the modem in reset with its clocks running, clocks
- * closed, resets released. With the clocks left open since a chip reset, some
- * starts found no lock (notes, "A start from a known state"). */
+ * closed, resets released (notes, "A start from a known state"). */
 static void step_power_on(const phy_t *phy)
 {
     field(phy, SYSCON_WIFI_BB_CFG, BB_ENABLE, 0);
@@ -471,10 +471,19 @@ static phy_status_t sensor_on(phy_t *phy)
     return PHY_OK;
 }
 
+/* What this chip's sensor reads too much, in 0.1 degrees C: eight bits and a
+ * sign, written at the factory. Block version 0 has none. */
+static int sensor_offset(const phy_t *phy)
+{
+    uint32_t v = rd(phy, EFUSE_BLOCK2);
+    int size = (int)(v >> 4 & 0xffu);
+    return !(v & 3u) ? 0 : v >> 12 & 1u ? -size : size;
+}
+
 phy_status_t phy_temperature(phy_t *phy)
 {
     /* SENS_SAR_TCTRL: request a reading, wait for ready, read bits 7:0.
-     * With offset 0: T = 0.4386 * raw - 20.52 degrees C. */
+     * With offset 0: T = 0.4386 * raw - 20.52 degrees C, less the chip's own. */
     phy->tsens_raw = 0;
     phy_status_t s = sensor_on(phy);
     if (s != PHY_OK)
@@ -490,7 +499,8 @@ phy_status_t phy_temperature(phy_t *phy)
     if (!ready)
         return PHY_TIMEOUT;
     phy->tsens_raw = (uint8_t)v;
-    phy->temperature_x10 = (int16_t)(((int32_t)phy->tsens_raw * 4386 - 205200) / 1000);
+    int t = ((int32_t)phy->tsens_raw * 4386 - 205200) / 1000;
+    phy->temperature_x10 = (int16_t)(t - sensor_offset(phy));
     return PHY_OK;
 }
 

@@ -83,8 +83,7 @@ typedef struct {
     uint16_t channels;         /* bit n: channel n */
     int16_t measured;          /* quarter dBm, highest seen, antenna included */
     uint16_t margin;           /* quarter dB */
-    int16_t temperature_x10;   /* phy_t.temperature_x10 at the measurement */
-    uint8_t tsens_raw;         /* phy_t.tsens_raw with it; 0 is no reading */
+    uint8_t tsens_raw;         /* phy_t.tsens_raw at the measurement; 0 is no reading */
     /* For substitution only: */
     bool same_setup;           /* board, place, receiver and session */
     uint8_t references;        /* reference power settings that agreed */
