@@ -1,18 +1,26 @@
 {
   "flags": {
-    "shell": "The home screens and settings are open",
-    "app": "An app is open",
-    "game": "A game is open",
-    "portal": "The Portal is open",
-    "install": "A system update or an app copy to flash runs",
-    "transfer": "USB transfer",
-    "music": "A track or stream is open",
-    "job-1": "A service job runs",
-    "job-2": "A second service job runs",
-    "wifi": "Wi-Fi is on",
-    "ble": "BLE is on"
+    "shell": "No app, game, Portal, install or transfer: home, launcher, system screens, tools, card view before a check",
+    "app": "An app that is not a game is open",
+    "game": "An app that asks for the large arena is open. No app does yet",
+    "portal": "The USB Portal owns the page (view state not USB_OFF)",
+    "install": "A card check or system update, from the first CARD_BUSY until card_stop has returned; or an app being copied to flash",
+    "transfer": "USB file transfer open (transfer state not LINK_CLOSED), until s3_transfer_close has returned",
+    "music": "A player source is open (local file or network stream), playing or paused",
+    "job-1": "Any service task slot is not idle, a room connection is taken, a heap block is taken or a TCP handle is not FREE (lingers 5 s after close)",
+    "job-2": "The same with both task slots in use",
+    "wifi": "Wi-Fi driver on (not linked in this image)",
+    "ble": "BLE on (not linked in this image)"
   },
   "one-of": [["shell", "app", "game", "portal", "install", "transfer"]],
-  "never": [["game", "music"], ["game", "job-1"], ["game", "job-2"], ["game", "wifi"], ["game", "ble"]],
+  "never": [
+    ["portal", "music"],
+    ["transfer", "music"],
+    ["game", "wifi"],
+    ["game", "ble"],
+    ["game", "music"],
+    ["game", "job-1"],
+    ["game", "job-2"]
+  ],
   "needs": {"job-2": ["job-1"]}
 }
