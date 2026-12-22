@@ -18,6 +18,12 @@ ROOT = Path(__file__).resolve().parents[4]
 sys.path.insert(0, str(ROOT / "targets/s3/boot"))
 FRAMES = ROOT / "build/s3/frames.rgb565"
 FRAME_SIZE = 240 * 135 * 2
+# The main stack and the deepest use of it that passes (guard.h).
+STACK_BYTES = 12 * 1024
+STACK_LIMIT = 10240
+# "K", bytes, then 0 after the first picture or 1 at the end of a session.
+STACK_LINE = re.compile(rb"K([0-9a-f]{8}) 0000000([01]) 00000000")
+STACK_FIRST, STACK_END = 0, 1
 
 
 def packages():
@@ -153,6 +159,28 @@ def check_uart(process, expected):
         raise RuntimeError(f"Boot timeout: {bytes(trace[-1024:])!r}")
 
 
+def stack_depths(trace, required=()):
+    """The deepest use of the main stack in a trace, by the moment of the
+    report. A damaged line, a required one that is missing and a use over
+    the limit fail."""
+    depths = {}
+    for line in trace.split(b"\n")[:-1]:
+        if not line.startswith(b"K"):
+            continue
+        found = STACK_LINE.fullmatch(line.rstrip(b"\r"))
+        if not found or not int(found[1], 16):
+            raise RuntimeError(f"Damaged stack report: {line!r}")
+        used, when = int(found[1], 16), int(found[2])
+        depths[when] = max(used, depths.get(when, 0))
+    missing = sorted(set(required) - set(depths))
+    if missing:
+        raise RuntimeError(f"Missing stack report {missing}")
+    worst = max(depths.values(), default=0)
+    if worst > STACK_LIMIT:
+        raise RuntimeError(f"Main stack used {worst} of {STACK_BYTES} bytes, over {STACK_LIMIT}")
+    return depths
+
+
 def digest(disk):
     with disk.open("rb") as stream:
         result = hashlib.sha256()
@@ -161,7 +189,7 @@ def digest(disk):
         return result.digest()
 
 
-def boot(qemu, directory, name, sequence, *, persist=False):
+def boot(qemu, directory, name, sequence, *, persist=False, stack=()):
     disk = directory / name
     if disk.is_symlink() or not disk.is_file() or disk.stat().st_size != 8 * 1024 * 1024:
         raise ValueError(f"{name}: expected an 8 MiB regular file")
@@ -187,7 +215,11 @@ def boot(qemu, directory, name, sequence, *, persist=False):
                 p.kill()
     if not persist and digest(disk) != before:
         raise RuntimeError(f"{name}: backing file changed")
+    depths = stack_depths(trace, stack)
     print(name, "ROM -> S3:loader ->", " ".join(sequence), flush=True)
+    if depths:
+        print(f"{name}: main stack, deepest use {max(depths.values())} of {STACK_BYTES} bytes",
+              flush=True)
     return trace
 
 
@@ -209,6 +241,8 @@ def persistence(qemu, directory, startup, translated):
     with tempfile.TemporaryDirectory(prefix="sumi-flash-") as work:
         disk = Path(work) / "settings.raw"
         shutil.copyfile(source, disk)
+        # Only the packaged board has the stack guard.
+        level = any(line.startswith("@apps") for line in startup)
 
         def run(marker):
             before = disk.read_bytes()
@@ -218,7 +252,8 @@ def persistence(qemu, directory, startup, translated):
                 home = frame_crcs(True)[83]
                 begin = [f"F{home:08x}" if line.startswith("F") else line for line in translated]
             sound = ["@speaker-ok"] if marker == "@created" else []
-            boot(qemu, disk.parent, disk.name, [*begin, "@battery-65", *motion, *sound, marker], persist=True)
+            boot(qemu, disk.parent, disk.name, [*begin, "@battery-65", *motion, *sound, marker], persist=True,
+                 stack=(STACK_FIRST, STACK_END) if level else ())
             after = disk.read_bytes()
             if before[:0x10000] != after[:0x10000] or before[0x20000:] != after[0x20000:]:
                 raise RuntimeError("Write outside the settings volume")
@@ -232,7 +267,6 @@ def persistence(qemu, directory, startup, translated):
         # Optional Level calibration, QR, timer, settings and idle save. With
         # apps, also when each was last opened, in a commit of its own or
         # together with other values. Then one appended edit.
-        level = any(line.startswith("@apps") for line in startup)
         before, commits = list(snapshots(original)), list(snapshots(updated))
         if (len(commits) != len(before) + 1 or len(commits) < (6 if level else 5) or
                 original[0x11000:commits[-1][0]] != updated[0x11000:commits[-1][0]]):
@@ -477,7 +511,7 @@ def main():
         raise ValueError("Invalid flash launcher reference")
     startup = ["S3:primary", "@ready", "@store-ready", *catalog(apps), "@first",
                f"F{zlib.crc32(flash):08x}", "@interactive", "@timer-ok"]
-    boot(qemu, directory, "cardputer.raw", startup)
+    boot(qemu, directory, "cardputer.raw", startup, stack=(STACK_FIRST,) if args.apps else ())
     polish = FRAMES.with_name("flash-apps-pl.rgb565" if args.apps else "flash-pl.rgb565").read_bytes()
     if len(polish) != FRAME_SIZE or polish == flash:
         raise ValueError("Invalid Polish launcher reference")

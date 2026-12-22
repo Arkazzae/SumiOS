@@ -2,6 +2,7 @@
 import contextlib
 import io
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
@@ -9,6 +10,8 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import run
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "boot"))
+from emulator import run as emulator
 
 OPTS = SimpleNamespace(port="fake", hold=0, expect_version="0.1.0-alpha.6", expect_apps=17,
                        expect_native=False)
@@ -140,6 +143,66 @@ class Loader(unittest.TestCase):
         with patch.object(sys, "argv", ["run.py", "fake", "--expect-native", "--expect-apps", "17"]):
             with self.assertRaises(SystemExit):
                 run.main()
+
+
+class StackDepth(unittest.TestCase):
+    """The "K" lines of the emulator's boots."""
+    FIRST = b"K00001000 00000000 00000000\n"
+    END = b"K00002800 00000001 00000000\r\n"
+
+    def test_deepest_of_each_moment(self):
+        trace = b"@ready\n" + self.FIRST + b"F00112233\n" + self.END + b"K00000800 00000000 00000000\n@done\n"
+        self.assertEqual(emulator.stack_depths(trace, (0, 1)), {0: 0x1000, 1: 10240})
+        self.assertEqual(emulator.stack_depths(b"@ready\n"), {})
+
+    def test_missing_line(self):
+        for trace, required in ((b"@ready\n", (0,)), (self.FIRST, (0, 1)), (self.END, (0, 1)),
+                                (b"@ready\nK00001000 00000000 00000000", (0,))):
+            with self.subTest(trace=trace), self.assertRaisesRegex(RuntimeError, "Missing stack"):
+                emulator.stack_depths(trace, required)
+
+    def test_over_the_limit(self):
+        self.assertEqual(emulator.STACK_LIMIT, 10240)
+        for used in (10241, 12288):
+            line = b"K%08x 00000001 00000000\n" % used
+            for trace in (self.FIRST + line, line + self.FIRST):
+                with self.subTest(trace=trace), self.assertRaisesRegex(RuntimeError, "over 10240"):
+                    emulator.stack_depths(trace)
+
+    def test_damaged_line(self):
+        for line in (b"K0000100 00000000 00000000", b"K00001000 00000002 00000000",
+                     b"K00001000 00000000", b"K00001000 00000000 00000000 ", b"K0000100g 00000000 00000000",
+                     b"K00000000 00000000 00000000", b"K00001000 00000000 00000000K", b"K"):
+            with self.subTest(line=line), self.assertRaisesRegex(RuntimeError, "Damaged"):
+                emulator.stack_depths(line + b"\n" + self.FIRST)
+
+    def boot(self, trace, **options):
+        """emulator.boot with the trace of an emulator that never ran."""
+        with tempfile.TemporaryDirectory() as work:
+            with open(Path(work) / "a.raw", "wb") as disk:
+                disk.truncate(8 * 1024 * 1024)
+            out = io.StringIO()
+            with patch.object(emulator.subprocess, "Popen"), \
+                 patch.object(emulator, "check_uart", return_value=trace), contextlib.redirect_stdout(out):
+                emulator.boot("qemu", Path(work), "a.raw", [], **options)
+            return out.getvalue()
+
+    def test_boot_checks_and_prints(self):
+        self.assertIn("deepest use 10240 of 12288", self.boot(self.FIRST + self.END, stack=(0, 1)))
+        with self.assertRaisesRegex(RuntimeError, "Missing stack"):
+            self.boot(self.FIRST, stack=(0, 1))
+        with self.assertRaisesRegex(RuntimeError, "over"):
+            self.boot(b"K00002801 00000000 00000000\n")
+
+    def test_sessions_ask_for_their_lines(self):
+        for startup, stack in ((["@apps 2"], (0, 1)), ([], ())):
+            with tempfile.TemporaryDirectory() as work:
+                with open(Path(work) / "session.raw", "wb") as disk:
+                    disk.truncate(8 * 1024 * 1024)
+                with patch.object(emulator, "boot", side_effect=KeyboardInterrupt) as boot, \
+                     self.assertRaises(KeyboardInterrupt):
+                    emulator.persistence("qemu", Path(work), startup, startup)
+                self.assertEqual(boot.call_args.kwargs["stack"], stack)
 
 
 if __name__ == "__main__":
