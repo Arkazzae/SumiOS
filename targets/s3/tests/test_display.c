@@ -426,6 +426,23 @@ static void stop_and_start(void)
     down();
 }
 
+/* The pixels the probe reads back on the device. */
+static void reads_in_row_order(void)
+{
+    boot();
+    CHECK(s3_display_start(arena, 2));
+    CHECK(show_marks(1, 0, W, 16));
+    s3_display_stop();
+    static const struct { unsigned x, y; } at[] = {{0, 0}, {239, 0}, {0, 134}, {239, 134}, {97, 61}};
+    for (unsigned i = 0; i < sizeof at / sizeof *at; ++i) {
+        uint16_t p = mark(1, at[i].x, at[i].y);
+        uint32_t raw = 0, r = p >> 11, g = p >> 5 & 63, b = p & 31;
+        CHECK(s3_panel_read(at[i].x, at[i].y, &raw));
+        CHECK_EQ(raw, (r << 1 | r >> 4) << 18 | g << 10 | (b << 1 | b >> 4) << 2);
+    }
+    down();
+}
+
 static void arguments(void)
 {
     boot();
@@ -708,6 +725,7 @@ int main(void)
     without_tearing();
     asks_the_sweep();
     stop_and_start();
+    reads_in_row_order();
     arguments();
     stalls();
     dma_errors();

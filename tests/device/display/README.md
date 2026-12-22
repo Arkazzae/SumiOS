@@ -1,0 +1,54 @@
+# Display probe
+
+Does display.c put on the real panel what s3_panel_draw puts there, how long
+does a picture take, and what happens when the DMA loses its clock? Everything
+runs from RAM through the ROM download path. Nothing is written to flash, no
+sound, no eFuse or lock bit, and a reset puts the chip back as it was.
+
+    sh tests/device/display/build.sh      # the image
+    python3 tests/device/display/run.py   # the same, plus the image check
+    python3 tests/device/display/run.py PORT --expect-version V --expect-apps N
+    python3 tests/device/display/results.py build/display_probe/last.log
+    make build/host/test_s3_display_probe # the pass rule
+
+With a port the runner loads the image, prints the lines, keeps them in
+`build/display_probe/last.log`, judges them, then resets the chip and checks
+the installed system. The run takes a few seconds.
+
+The panel shows four coloured corner blocks, then plain black, then a
+coloured background with two pictures and white bars, sent again and again.
+
+## Steps
+
+1. The CPU clock of download mode, the panel's ID and MADCTL.
+2. The corner picture with `s3_panel_draw`, five pixels read back with RAMRD.
+3. The panel cleared, the same picture in strips, the same pixels read after
+   `s3_display_stop`. They must be equal.
+4. A block of 48 columns at column 96: read inside and outside both edges.
+5. 400 readings of the scan line, and the lines gone by in 5 ms. `sweep.c`
+   takes 48.9 us a line.
+6. 60 pictures each with 2, 3 and 4 strips, plain and composed by
+   `gfx_stream`, at every phase of the refresh. After each set, the interrupt
+   bits SPI2 and the DMA channel were left with.
+7. The DMA clock and reset as sound that stops would leave them: between two
+   pictures, where the driver must carry on, and under a strip on the wire,
+   where it must fail and then start again.
+
+## Passing
+
+- Every pixel read after a strip picture equals the one after
+  `s3_panel_draw`, and the block lands in its own columns.
+- The scan line has no value outside 1 and 14 to 333 and moves at 46 to 52 us
+  a line.
+- No errors, a plain picture in 13 to 16 ms, `s3_display_window` within 250 us.
+- The loss between pictures is survived, the one under a strip reports
+  `S3_DISPLAY_LOST`, and the next picture is right.
+
+The times of the composed scene are reported, not judged.
+
+## What this does not tell
+
+The CPU runs at 40 MHz here, so composing is about six times slower than in
+the system, and a composed picture is slower than the wire. Tearing is not
+measured: only a camera shows it. The CPU at 80, 160 and 240 MHz is not
+tried; SPI2 runs from the crystal at all of them.

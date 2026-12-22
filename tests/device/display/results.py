@@ -1,0 +1,180 @@
+"""Read the probe's lines and decide pass or fail from the raw values.
+
+    python3 results.py LOG
+"""
+import re
+import sys
+from pathlib import Path
+
+US = 40  # cycles a microsecond in download mode
+POINTS = ("tl", "tr", "bl", "br", "mid")
+LOST = 2  # S3_DISPLAY_LOST, the answer to a DMA clock that went off
+TRIVIAL_US = (13000, 16000)  # 240 x 136 x 16 bits at 40 MHz are 13,056 us
+WINDOW_US = 250  # two readings of the scan line and three commands
+LINE_US = (46.0, 52.0)  # 16,812 us / 344 lines
+TEXT_KEYS = ("phase", "at", "what", "when", "reason")
+
+
+class Bad(ValueError):
+    pass
+
+
+def parse(data):
+    """The lines of one complete run, as dicts, without the `stage` lines."""
+    text = data.decode("ascii", errors="replace") if isinstance(data, bytes) else data
+    start = text.rfind("@display\n")
+    if start < 0:
+        raise Bad("no @display line")
+    rows, total = [], 0
+    last_stage = "start"
+    for line in text[start:].split("\n")[1:-1]:  # the last piece is unterminated or empty
+        line = line.rstrip("\r")
+        end = re.fullmatch(r"@done lines=([0-9a-f]{8})", line)
+        if end:
+            if int(end[1], 16) != total:
+                raise Bad(f"{total} lines received, {int(end[1], 16)} sent")
+            break
+        match = re.fullmatch(r"#([0-9a-f]{2}) (\w+)((?: [\w-]+=[\w-]+)*)", line)
+        if not match:
+            raise Bad(f"unreadable line {line!r}")
+        if int(match[1], 16) != total:
+            raise Bad(f"line {total:02x} is missing")
+        total += 1
+        row = {"tag": match[2]}
+        for field in match[3].split():
+            key, value = field.split("=")
+            if key in TEXT_KEYS:
+                row[key] = value
+            elif re.fullmatch("[0-9a-f]{8}", value):
+                row[key] = int(value, 16)
+            else:
+                raise Bad(f"unreadable value in {line!r}")
+        if row["tag"] == "abort":
+            raise Bad(f"the probe stopped: {row.get('reason')} after {last_stage}")
+        if row["tag"] == "stage":
+            last_stage = row.get("at")
+        else:
+            rows.append(row)
+    else:
+        raise Bad(f"truncated run, last step: {last_stage}")
+    return rows
+
+
+def judge(rows):
+    """The reasons to fail. Empty means passed."""
+    why = []
+
+    def all_of(tag, **match):
+        return [r for r in rows if r["tag"] == tag and all(r.get(k) == v for k, v in match.items())]
+
+    def exactly(tag, count, **match):
+        found = all_of(tag, **match)
+        if len(found) != count:
+            why.append(f"{len(found)} {tag} lines {match or ''} instead of {count}".replace("  ", " "))
+        return found
+
+    for row in exactly("chip", 1):
+        if row["mhz"] != US:
+            why.append(f"the CPU runs at {row['mhz']} MHz")
+
+    panel = exactly("panel", 3)
+    for row, madctl in zip(panel, (0x6c, 0x48, 0x6c)):
+        if row["id"] != 0x8181b3 or row["madctl"] != madctl:
+            why.append(f"panel {row['id']:06x} MADCTL {row['madctl']:02x}, want 8181b3 {madctl:02x}")
+
+    def pixels(phase):
+        return {r["at"]: r["raw"] for r in exactly("pixel", len(POINTS), phase=phase)}
+
+    reference = pixels("reference")
+    if reference:
+        if reference.get("tl") != 0xfcfcfc or reference.get("mid") != 0:
+            why.append("the reference picture does not read back as white and black")
+        if len({reference.get(p) for p in POINTS}) != len(POINTS):
+            why.append("the reference corners do not differ: RAMRD proves nothing")
+    for phase in ("strips", "recovered"):
+        got = pixels(phase)
+        for point in POINTS:
+            if point in got and got[point] != reference.get(point):
+                why.append(f"{phase}: {point} reads {got[point]:06x}, "
+                           f"s3_panel_draw left {reference.get(point, 0):06x}")
+    for row in exactly("corners", 1):
+        if row["errors"]:
+            why.append(f"the first picture in strips failed, error {row['error']:x}")
+
+    for row in exactly("part", 1):
+        if (row["errors"] or row["before"] or row["after"] or row["first"] != 0xfcfcfc
+                or row["last"] != 0xfcfcfc):
+            why.append("a part of the picture did not land in its own columns")
+
+    for row in exactly("scan", 1):
+        if row["bad"] or row["min"] > row["max"] or row["max"] - row["min"] < 200:
+            why.append(f"scan line: {row['bad']} impossible values, {row['min']} to {row['max']}")
+    rates = all_of("rate")
+    if not rates:
+        why.append("no scan line rate")
+    for row in rates:
+        us = row["cycles"] / US / row["lines"] if row["lines"] else 0
+        if not LINE_US[0] <= us <= LINE_US[1]:
+            why.append(f"a scan line takes {us:.1f} us, sweep.c expects 48.9")
+
+    for what in ("trivial", "real"):
+        for row in exactly("time", 3, what=what):
+            name = f"{what} with {row['strips']} strips"
+            if row["errors"]:
+                why.append(f"{name}: error {row['error']:x}")
+                continue
+            if row["n"] != 60:
+                why.append(f"{name}: {row['n']} pictures instead of 60")
+                continue
+            average = row["total"] / row["n"] / US
+            if what == "trivial" and not TRIVIAL_US[0] <= average <= TRIVIAL_US[1]:
+                why.append(f"{name}: {average:.0f} us a picture, outside {TRIVIAL_US}")
+            if row["window"] / US > WINDOW_US:
+                why.append(f"{name}: window took {row['window'] / US:.0f} us")
+
+    idle = exactly("loss", 1, when="idle")
+    for row in idle:
+        if row["errors"]:
+            why.append(f"a DMA clock switched off between pictures was not survived, error {row['error']:x}")
+    for row in exactly("loss", 1, when="flight"):
+        if row["errors"] != 1 or row["error"] != LOST or row["us"] > 12000:
+            why.append(f"a DMA clock switched off under a strip: failed={row['errors']} "
+                       f"error {row['error']:x} after {row['us']} us")
+    for row in exactly("loss", 1, when="after"):
+        if row["errors"]:
+            why.append(f"no picture after the loss, error {row['error']:x}")
+    return why
+
+
+def report(data):
+    """Print the numbers and the verdict. Raise if it did not pass."""
+    rows = parse(data)
+    for row in rows:
+        if row["tag"] == "scan":
+            print(f"scan line read: {row['read'] / US:.1f} us, longest {row['longest'] / US:.1f} us, "
+                  f"lines {row['min']} to {row['max']}, {row['ones']} of {row['n']} in the pause")
+        if row["tag"] == "time" and row["n"]:
+            n = row["n"]
+            print(f"{row['what']}, {row['strips']} strips: {row['total'] / n / US:.0f} us a picture "
+                  f"(longest {row['longest'] / US:.0f}), waiting for strips {row['waited'] / n / US:.0f} us, "
+                  f"composing {row['composed'] / n / US:.0f} us, for the refresh "
+                  f"{row['refresh'] / n / US:.0f} us, window at once {row['atonce']}/{n}, "
+                  f"window call {row['window'] / US:.0f} us, errors {row['errors']}")
+        if row["tag"] == "int":
+            print(f"  after {row['what']}: SPI_DMA_INT_RAW {row['spi']:08x}, OUT_INT_RAW {row['dma']:08x}")
+        if row["tag"] == "loss":
+            print(f"DMA clock off, {row['when']}: errors {row['errors']}, code {row['error']:x}, "
+                  f"{row['us']} us")
+    why = judge(rows)
+    for reason in why:
+        print("failed: " + reason)
+    if why:
+        raise RuntimeError("The display probe did not pass")
+    print("passed")
+
+
+if __name__ == "__main__":
+    try:
+        report(Path(sys.argv[1]).read_bytes())
+    except (Bad, RuntimeError) as error:
+        sys.exit(str(error))

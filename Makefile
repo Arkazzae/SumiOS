@@ -49,7 +49,7 @@ TESTS   += $(BUILD)/test_s3_svc_store
 TESTS   += $(BUILD)/test_s3_svc_apps $(BUILD)/test_s3_svc_mail $(BUILD)/test_s3_svc_jobs $(BUILD)/test_s3_svc_play
 TESTS   += $(BUILD)/test_s3_svc_github
 TESTS   += $(BUILD)/test_s3_svc_ssh
-TESTS   += $(BUILD)/test_s3_display
+TESTS   += $(BUILD)/test_s3_display $(BUILD)/test_s3_display_probe
 TESTS   += $(BUILD)/test_s3_speaker $(BUILD)/test_s3_voice $(BUILD)/test_s3_calculator $(BUILD)/test_s3_civil
 TESTS   += $(BUILD)/test_s3_rules $(BUILD)/test_s3_svc_http
 TESTS   += $(BUILD)/test_s3_format $(BUILD)/test_s3_string $(BUILD)/test_s3_sd $(BUILD)/test_s3_fat $(BUILD)/test_s3_files
@@ -509,6 +509,13 @@ $(BUILD)/test_s3_guard: targets/s3/tests/test_guard.c targets/s3/guard.c targets
                         targets/s3/tests/nor.h tests/test.h
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) $(SAN) -DS3_FLASH_STORE -DS3_GUARD -o $@ $(filter %.c,$^)
+
+# The pass rule of the display probe, tests/device/display.
+$(BUILD)/test_s3_display_probe: tests/device/display/test_results.py tests/device/display/results.py
+	@mkdir -p $(@D)
+	printf '#!/bin/sh\nout=$$(%s -B $< 2>&1) || { echo "$$out"; exit 1; }\n' \
+	  "$(PYTHON)" > $@
+	@chmod +x $@
 
 # display.c and panel.c against a model of the pads, SPI2, GDMA and the panel.
 $(BUILD)/test_s3_display: targets/s3/tests/test_display.c targets/s3/tests/display_model.h \

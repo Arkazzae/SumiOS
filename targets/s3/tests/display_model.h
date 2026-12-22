@@ -215,6 +215,18 @@ static void panel_answer(uint8_t code)
         model.out_value = model.latched_line;
         model.out_bits = 17;
         model.latched_line = model_line();
+    } else if (code == 0x2e) { /* eight dummy clocks, 6 bits a channel */
+        bool mv = model.madctl & 0x20, mx = model.madctl & 0x40, my = model.madctl & 0x80;
+        unsigned column = mv ? model.ys : model.xs, line = mv ? model.xs : model.ys;
+        column = mx ? M_COLUMNS - 1 - column : column;
+        line = my ? M_LINES - 1 - line : line;
+        if (column >= M_COLUMNS || line >= M_LINES) {
+            model_error("a read outside the panel memory");
+            return;
+        }
+        uint32_t p = model.memory[line][column], r = p >> 11, g = p >> 5 & 63, b = p & 31;
+        model.out_value = (r << 1 | r >> 4) << 18 | g << 10 | (b << 1 | b >> 4) << 2;
+        model.out_bits = 32;
     } else {
         model_error("a read the model does not know");
     }
