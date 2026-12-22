@@ -12,6 +12,7 @@
 static int64_t clock_us = 5000000;
 static unsigned lookups, released;
 static bool ask, stuck; /* The consent page is due. A service keeps its lease. */
+static bool genuine; /* What the gate says of the next app's package. */
 static bool drive; /* The card is lent to a computer. */
 static uint32_t lent_room;
 static const char *crash_id;
@@ -87,10 +88,11 @@ s3_apps_open_t s3_apps_open(int k, uint8_t *work, const os_app_t **app, const os
     return S3_APPS_READY;
 }
 
-bool s3_consent_due(const os_app_t *app, const os_package_t *p, int64_t now)
+bool s3_consent_due(const os_app_t *app, const os_package_t *p, bool *verdict, int64_t now)
 {
     (void)app, (void)p, (void)now;
     CHECK_EQ(arena.taking, false); /* The owner is asked before the take. */
+    *verdict = genuine;
     return ask;
 }
 
@@ -144,8 +146,8 @@ const s3_portal_view_t *s3_portal(void) { return &portal; }
 enum s3_storage s3_storage(void) { return S3_FLASH; }
 const char *s3_apps_network(const os_package_t *p, size_t *room)
 {
-    (void)p, (void)room;
-    return NULL;
+    *room = sizeof p->name;
+    return p->name;
 }
 size_t s3_app_load(const char *id, const char *name, void *data, size_t size)
 {
@@ -170,6 +172,15 @@ static int64_t turn(void)
     return clock_us += 4000;
 }
 
+/* Whether os_http gets the open app's hosts, with the verdict of this start. */
+static bool network(bool open)
+{
+    size_t room;
+    bool verdict = !genuine;
+    const char *section = app_network(&room, &verdict);
+    return open ? section && verdict == genuine : !section;
+}
+
 /* Whether everything that lends the page or the library's state does. */
 static bool lends(bool yes)
 {
@@ -184,6 +195,7 @@ static bool lends(bool yes)
 static void idle(void)
 {
     CHECK(!*s3_app_id() && !s3_app_waiting() && !crash_id && !s3_app_typing() && lends(true));
+    CHECK(network(false) && !official); /* The next app starts without this one's verdict. */
     CHECK(!arena.taking && !arena.taken && arena.gives == arena.takes);
     CHECK_EQ(s3_app_opening(turn()), S3_APPS_GONE);
     size_t size = 1;
@@ -197,7 +209,7 @@ static void waits(int answer, int k)
     unsigned opens = seen.opens, looks = lookups;
     CHECK_EQ(answer, S3_APPS_WAIT);
     CHECK(s3_app_waiting() && !strcmp(s3_app_waiting(), packages[k].name));
-    CHECK(!*s3_app_id() && !crash_id && lends(false));
+    CHECK(!*s3_app_id() && !crash_id && lends(false) && network(false));
     CHECK(!s3_app_key('a', clock_us) && s3_app_draw(NULL, clock_us, NULL) == OS_NEVER);
     CHECK(s3_app_open(SMALL, clock_us) == S3_APPS_GONE && lookups == looks && seen.opens == opens);
     CHECK(!os_memory(NULL));
@@ -217,6 +229,7 @@ static void runs(int k)
     CHECK(zeros(seen.state, own) && zeros(seen.block, seen.size));
     CHECK_EQ(arena.asked, own);
     CHECK_EQ(lent_room, 0); /* No part of the page for a service. */
+    CHECK(network(true));
     memset(seen.state, 0x5A, own);
     memset(seen.block, 0xA5, seen.size);
     CHECK(s3_app_key('a', clock_us) && s3_app_draw(NULL, clock_us, NULL) == clock_us);
@@ -237,6 +250,7 @@ static void small(void)
     CHECK_EQ(s3_app_open(SMALL, turn()), S3_APPS_READY);
     CHECK(seen.state == page.bytes && !seen.block && !seen.size && zeros(page.bytes, 3000));
     CHECK_EQ(lent_room, OS_APP_PAGE - 3008);
+    CHECK(network(true));
     CHECK(lends(false) && s3_app_key('a', clock_us) && s3_app_draw(NULL, clock_us, NULL) == clock_us);
     s3_app_close();
     CHECK_EQ(released, 10);
@@ -327,14 +341,14 @@ static void consent(void)
         CHECK(arena.takes == takes && !s3_app_waiting() && s3_app_staging(4096));
         idle();
         arena.turns = turns;
-        int answer = s3_app_run(&apps[LARGE], &packages[LARGE], turn());
+        int answer = s3_app_run(&apps[LARGE], &packages[LARGE], genuine, turn());
         for (int i = 0; i < turns; ++i) {
             waits(answer, LARGE);
             answer = s3_app_opening(turn());
         }
         CHECK_EQ(answer, S3_APPS_READY);
         runs(LARGE);
-        CHECK_EQ(s3_app_run(&apps[SMALL], &packages[SMALL], turn()), S3_APPS_READY);
+        CHECK_EQ(s3_app_run(&apps[SMALL], &packages[SMALL], genuine, turn()), S3_APPS_READY);
         CHECK(seen.state == page.bytes && arena.takes == takes + 1);
         s3_app_close();
     }
@@ -353,7 +367,7 @@ static void drive_first(void)
     ask = false;
     CHECK_EQ(s3_app_open(SMALL, turn()), S3_APPS_NO_CARD);
     for (int k = SMALL; k <= LARGE; ++k)
-        CHECK_EQ(s3_app_run(&apps[k], &packages[k], turn()), S3_APPS_NO_CARD);
+        CHECK_EQ(s3_app_run(&apps[k], &packages[k], genuine, turn()), S3_APPS_NO_CARD);
     CHECK(lookups == looks && arena.takes == takes);
     idle();
     for (int at = 0; at < TURNS; ++at) {
@@ -389,7 +403,7 @@ static void nothing_free(void)
     idle();
 }
 
-int main(void)
+static void all(void)
 {
     small();
     for (int turns = 0; turns < 5; ++turns)
@@ -403,5 +417,12 @@ int main(void)
     for (int i = 0; i < 20; ++i)
         large(LARGE, 2);
     CHECK_EQ(arena.gives, arena.takes);
+}
+
+int main(void)
+{
+    all();
+    genuine = true;
+    all();
     TEST_END();
 }

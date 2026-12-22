@@ -54,11 +54,29 @@ bool os_account(const char *field, char *out, size_t capacity)
 
 #ifndef HOST /* The preview draws the page, see tests/consent_preview.h. */
 /* An app that can ask nothing starts without a question. */
-bool s3_consent_due(const os_app_t *app, const os_package_t *package, int64_t now)
+bool s3_consent_due(const os_app_t *app, const os_package_t *package, bool *official, int64_t now)
 {
     (void)app;
     (void)package;
     (void)now;
+    *official = false;
+    return false;
+}
+
+bool s3_consent_listed(void)
+{
+    return false;
+}
+
+bool s3_consent_list(desktop_t *d)
+{
+    (void)d;
+    return false;
+}
+
+bool s3_consent_render(const desktop_t *d)
+{
+    (void)d;
     return false;
 }
 

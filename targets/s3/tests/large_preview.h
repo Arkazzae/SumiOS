@@ -163,16 +163,17 @@ static bool large_search(desktop_t *d)
     return recovery_type(d, large_word) && dispatch(d, S3_KEY_ENTER);
 }
 
-/* Through the question of an app that declares hosts, which stays unanswered. */
+/* Through the question of an app that lost its permission. It stays
+ * unanswered, and then the owner gives the permission back. */
 static bool large_asked(desktop_t *d)
 {
-    return dispatch(d, S3_KEY_ENTER) && d->view == ASKING && !arena.taking && dispatch(d, S3_KEY_ESC);
+    return consent_take() && dispatch(d, S3_KEY_ENTER) && d->view == ASKING && !arena.taking &&
+           dispatch(d, S3_KEY_ESC);
 }
 
 static bool large_agreed(desktop_t *d)
 {
-    files_fixture(true);
-    return dispatch(d, S3_KEY_ENTER) && d->view == ASKING && consent_key(d, S3_KEY_ENTER);
+    return consent_take() && dispatch(d, S3_KEY_ENTER) && d->view == ASKING && consent_key(d, S3_KEY_ENTER);
 }
 
 static bool large_small(desktop_t *d)
@@ -202,7 +203,8 @@ static bool large_small(desktop_t *d)
     if (!ok || d->view != HOME || d->refused != S3_APPS_BUSY || *s3_app_id())
         return false;
     s3_select(d, APPS + (unsigned)asks);
-    return large_waits(d, large_asked, "large-opening-asked") && large_waits(d, large_agreed, "large-opening-agreed");
+    return large_waits(d, large_enter, "large-opening-official") &&
+           large_waits(d, large_asked, "large-opening-asked") && large_waits(d, large_agreed, "large-opening-agreed");
 }
 
 /* The dialog with the reason, known by its button. Enter closes it and does

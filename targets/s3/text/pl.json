@@ -125,5 +125,15 @@
   "card_ask_broken": "Uszkodzony plik konta, patrz Portal",
   "card_ask_unsaved": "Nie zapisano. Sprawdź microSD.",
   "card_ask_yes": "Enter  Zezwól",
-  "card_ask_no": "Esc  Otwórz bez zgody"
+  "card_ask_no": "Esc  Otwórz bez zgody",
+  "card_net": "Internet",
+  "card_net_on": "Zezwolono",
+  "card_net_off": "Bez zgody",
+  "card_net_none": "Brak aplikacji z serwerami.",
+  "card_net_servers": "korzysta z serwerów:",
+  "card_net_official": "Oficjalna aplikacja, może się łączyć.",
+  "card_net_agreed": "Może się łączyć za Twoją zgodą.",
+  "card_net_denied": "Nie może się łączyć.",
+  "card_net_unsaved": "Nie zapisano w pamięci urządzenia.",
+  "card_net_take": "Enter  Cofnij zgodę"
 }

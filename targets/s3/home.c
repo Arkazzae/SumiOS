@@ -3,6 +3,7 @@
  * the shell. Return all drawing buffers to the next app on launch. */
 #include "home.h"
 #include "app.h"
+#include "consent.h"
 #include "card/files.h"
 #include "civil.h"
 #include "played.h"
@@ -128,6 +129,7 @@ void s3_home_start(desktop_t *d, bool requested)
     links.fixed_firmware = true;
     links.no_weather = true;
     s3_home_list(false);
+    links.internet = s3_consent_listed();
 #ifdef S3_CARD
     links.drive.available = true;
     config.play = s3_play;
@@ -346,6 +348,25 @@ static void dismissed(void)
     }
 }
 
+void s3_home_leave(void)
+{
+    if (shell.config)
+        shell_go_home(&shell);
+}
+
+/* What each app may contact. The view borrows the page of the shell's
+ * frame, and the shell stays on its row. */
+static void s3_home_internet(desktop_t *d)
+{
+#ifdef S3_CARD
+    if (s3_drive_pending())
+        return;
+#endif
+    shell_lend(&shell, NULL, 0);
+    s3_consent_list(d);
+    resume = true;
+}
+
 bool s3_home_typing(void)
 {
     return shell_typing(&shell);
@@ -385,6 +406,8 @@ bool s3_home_key(desktop_t *d, os_key_t key)
             s3_wall_set_utc(request.utc);
         else if (request.ask == LINK_ERASE)
             d->erase = true;
+        else if (request.ask == LINK_INTERNET)
+            s3_home_internet(d);
 #ifdef S3_CARD
         else if (request.ask == LINK_DRIVE && request.on)
             s3_drive_give();

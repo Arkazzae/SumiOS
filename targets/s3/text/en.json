@@ -125,5 +125,15 @@
   "card_ask_broken": "Account file damaged, see the Portal",
   "card_ask_unsaved": "Not saved. Check the microSD card.",
   "card_ask_yes": "Enter  Allow",
-  "card_ask_no": "Esc  Open without"
+  "card_ask_no": "Esc  Open without",
+  "card_net": "Internet access",
+  "card_net_on": "Allowed",
+  "card_net_off": "Not allowed",
+  "card_net_none": "No installed app lists servers.",
+  "card_net_servers": "uses these servers:",
+  "card_net_official": "Official app, may connect.",
+  "card_net_agreed": "You allowed it to connect.",
+  "card_net_denied": "It may not connect.",
+  "card_net_unsaved": "Not saved in the device memory.",
+  "card_net_take": "Enter  Take back"
 }

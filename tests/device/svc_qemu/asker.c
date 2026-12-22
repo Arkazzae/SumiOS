@@ -15,8 +15,9 @@ static const _Alignas(16) unsigned char file[] = {
 };
 
 /* As app_host.c gives the section of the open app's package. */
-const char *app_network(size_t *room)
+const char *app_network(size_t *room, bool *official)
 {
+    *official = false; /* Nobody asked a gate here. */
     const os_package_t *p = (const os_package_t *)file;
     uint32_t at = os_package_network(p);
     const char *id = app_caller();
@@ -34,6 +35,7 @@ bool app_asker_account(void)
 bool app_asker_agree(char *work)
 {
     size_t room = 0;
-    const char *section = app_network(&room);
+    bool official;
+    const char *section = app_network(&room, &official);
     return section && access_agree("asker", section, room, work);
 }

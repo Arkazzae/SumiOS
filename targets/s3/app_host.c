@@ -61,6 +61,16 @@ static const os_package_t *package; /* The open app, in the library's view. */
 #endif
 static const os_app_t *active;
 static void *state; /* Its state: the page, or in the arena for a large app. */
+#ifdef S3_LIBRARY
+/* The gate's verdict on the open app's package, for os_http. Set only as an
+ * app is started, also for a large one that waits for its memory first, and
+ * false again after every refusal, cancelled wait and close. It is safe to
+ * keep: Settings, the Portal and the store never run beside an app that is
+ * open or waits, so nothing replaces its package meanwhile. What the owner
+ * took back is not in it: os_http reads that list each time. When apps from
+ * other sources may start, they come here with false. */
+static bool official;
+#endif
 static const os_tilt_t *reading;
 static bool typing, tilted, keyed;
 const os_tilt_t *(*s3_tilt_now)(void);
@@ -130,9 +140,11 @@ bool app_is_chat(void)
 }
 
 /* The network section of the open app's package and the most bytes it can
- * have, or NULL. For svc/app_http.c, which checks what is there. */
-const char *app_network(size_t *room)
+ * have, or NULL, and the gate's verdict on the package. For svc/app_http.c,
+ * which checks what is there. */
+const char *app_network(size_t *room, bool *genuine)
 {
+    *genuine = official;
     return active ? s3_apps_network(package, room) : NULL;
 }
 
@@ -304,15 +316,17 @@ int s3_app_open(int k, int64_t now)
         return why;
     if (!usable(app))
         return S3_APPS_GONE;
-    if (s3_consent_due(app, p, now))
+    bool genuine;
+    if (s3_consent_due(app, p, &genuine, now))
         return S3_APP_ASKS;
-    return s3_app_run(app, p, now);
+    return s3_app_run(app, p, genuine, now);
 }
 
-int s3_app_run(const os_app_t *app, const os_package_t *p, int64_t now)
+int s3_app_run(const os_app_t *app, const os_package_t *p, bool genuine, int64_t now)
 {
     opening = app;
     package = p;
+    official = genuine;
     return s3_app_opening(now);
 }
 
@@ -347,6 +361,7 @@ int s3_app_opening(int64_t now)
         }
         if (arena == S3_ARENA_REFUSED) {
             package = NULL;
+            official = false;
             return S3_APPS_BUSY;
         }
         memory = s3_arena_state();
@@ -411,6 +426,7 @@ void s3_app_close(void)
     }
 #ifdef S3_BOOT_APPS
     package = NULL;
+    official = false;
 #endif
     active = NULL;
     typing = tilted = false;

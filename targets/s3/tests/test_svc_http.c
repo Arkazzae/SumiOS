@@ -237,9 +237,10 @@ static bool missing, unreadable;
 static settings_t settings = {.wifi = true};
 static unsigned held;
 
-const char *app_network(size_t *room);
-const char *app_network(size_t *room)
+const char *app_network(size_t *room, bool *official);
+const char *app_network(size_t *room, bool *official)
 {
+    *official = false; /* test_hosts.c has the official apps. */
     *room = declares_size;
     return declares;
 }

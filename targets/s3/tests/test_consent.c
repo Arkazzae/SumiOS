@@ -12,7 +12,7 @@ static struct {
     char section[RULES_SECTION + 8];
 } pack;
 static const os_app_t app;
-static _Alignas(16) uint8_t lent[16384];
+static _Alignas(16) uint8_t lent[32768];
 static bool lend = true;
 static unsigned runs;
 static int answer = S3_APPS_READY; /* Of the start. */
@@ -24,9 +24,9 @@ uint8_t *s3_app_staging(unsigned size)
     return lend && size <= sizeof lent ? lent : NULL;
 }
 
-int s3_app_run(const os_app_t *started, const os_package_t *package, int64_t now)
+int s3_app_run(const os_app_t *started, const os_package_t *package, bool official, int64_t now)
 {
-    CHECK(started == &app && package == &pack.package && now == d.now);
+    CHECK(started == &app && package == &pack.package && !official && now == d.now);
     memset(lent, 0xa5, sizeof lent); /* The app has the page, or the arena. */
     ++runs;
     return answer;
@@ -44,6 +44,22 @@ const char *s3_apps_network(const os_package_t *package, size_t *size)
     *size = sizeof pack.section;
     return package->network ? pack.section : NULL;
 }
+
+/* Not an official app, so that every one is asked about here. test_hosts.c
+ * has the others and the list. */
+bool s3_apps_genuine(const os_package_t *package)
+{
+    return package != &pack.package;
+}
+
+const os_package_t *s3_apps_next(unsigned *at)
+{
+    (void)at;
+    return NULL;
+}
+
+void s3_home_leave(void) {}
+void s3_prepare_scene(const gfx_scene_t *scene) { (void)scene; }
 
 bool os_time(os_time_t *time)
 {
@@ -81,10 +97,12 @@ static bool opened(void)
     memset(lent, 0x5a, sizeof lent);
     d.view = HOME;
     runs = 0;
-    if (s3_consent_due(&app, &pack.package, d.now))
+    bool official = true;
+    if (s3_consent_due(&app, &pack.package, &official, d.now))
         d.view = ASKING;
     else
         d.view = APPS;
+    CHECK(!official);
     d.now += 1000000;
     return d.view == APPS;
 }
@@ -340,7 +358,7 @@ static void words(void)
         const char *text = name(shown()->host[0]);
         CHECK(!strcmp(text, s3_preferences()->language[0] == 'p' ? "serwer, który ustawisz" : "a server you set"));
         /* No text is wider than the room for it. */
-        for (text_t t = TEXT_CARD_ASK; t <= TEXT_CARD_ASK_NO; ++t)
+        for (text_t t = TEXT_CARD_ASK; t <= TEXT_CARD_NET_TAKE; ++t)
             CHECK(width(s3_text(t), strlen(s3_text(t))) <= RIGHT - LEFT);
         CHECK(width(s3_text(TEXT_CARD_ASK_NO), strlen(s3_text(TEXT_CARD_ASK_NO))) +
               width(s3_text(TEXT_CARD_ASK_YES), strlen(s3_text(TEXT_CARD_ASK_YES))) + 8 <= RIGHT - LEFT);

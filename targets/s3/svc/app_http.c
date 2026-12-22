@@ -2,9 +2,10 @@
  * (jobs.h), the HTTP client and the rules (rules.h).
  *
  * The package says which hosts, the owner agrees and types the account,
- * and both are checked before the first byte leaves. The hosts and the
- * auth header come from one reading of the account file, so a value saved
- * meanwhile never goes to the host of the one before.
+ * and both are checked before the first byte leaves. access_word says which
+ * app needs no agreement. The hosts and the auth header come from one
+ * reading of the account file, so a value saved meanwhile never goes to the
+ * host of the one before.
  *
  * Memory: one lease holds the request and then its answer. Until the last
  * head has come the answer's part holds the account file and the auth
@@ -21,7 +22,7 @@
 enum { REQUEST_TIME = 60000, REDIRECTS = 3 };
 
 /* From app_host.c. */
-const char *app_network(size_t *room);
+const char *app_network(size_t *room, bool *official);
 
 typedef struct {
     job_t job;
@@ -35,10 +36,10 @@ typedef struct {
 } request_t;
 _Static_assert(sizeof(request_t) <= RULES_JOB, "the job outgrew what rules_room counts");
 
-static const char *declared(size_t *size)
+static const char *declared(size_t *size, bool *official)
 {
     size_t room = 0;
-    const char *section = app_network(&room);
+    const char *section = app_network(&room, official);
     *size = section ? rules_section(section, room) : 0;
     return *size ? section : NULL;
 }
@@ -129,8 +130,12 @@ static int fetch(job_t *job)
 int os_http(const os_http_t *r)
 {
     size_t size;
-    const char *id = app_caller(), *section = id ? declared(&size) : NULL;
+    bool official;
+    const char *id = app_caller(), *section = id ? declared(&size, &official) : NULL;
     if (!section)
+        return OS_DENIED;
+    access_word_t word = access_word(id, section, official);
+    if (word == ACCESS_TAKEN)
         return OS_DENIED;
     rules_sizes_t s;
     int e = rules_sizes(r, &s);
@@ -147,12 +152,16 @@ int os_http(const os_http_t *r)
     q->body = q->lines + s.lines + 1;
     q->area = q->body + r->length;
     job->answer = q->area;
-    int n = access_load(id, q->area, RULES_ACCOUNT);
     char digest[RULES_DIGEST + 1];
-    access_digest(section, size, digest);
+    int n = 0;
+    q->area[0] = 0;
+    if (word == ACCESS_ORDINARY) {
+        n = access_load(id, q->area, RULES_ACCOUNT);
+        access_digest(section, size, digest);
+    }
     if (n == -2)
         e = OS_FAILED_REQUEST;
-    else if (n < 0 || !rules_agreed(q->area, digest))
+    else if (word == ACCESS_ORDINARY && (n < 0 || !rules_agreed(q->area, digest)))
         e = OS_DENIED;
     else
         e = rules_request(section, q->area, r, &s);
@@ -191,8 +200,10 @@ bool os_account(const char *field, char *out, size_t capacity)
     if (!out || !capacity)
         return false;
     out[0] = 0;
+    /* An app with a field never connects without the word in the file. */
     size_t size;
-    const char *id = app_caller(), *section = id && field ? declared(&size) : NULL;
+    bool official;
+    const char *id = app_caller(), *section = id && field ? declared(&size, &official) : NULL;
     int marks = section ? rules_field(section, field, strlen(field)) : -1;
     if (marks < 0 || marks & RULES_SECRET)
         return false;

@@ -1,6 +1,7 @@
 /* After the reference tour: the page before an app that declares hosts.
- * Weather comes through the library, from both launchers. The other cases
- * have a package made here. Pictures go to the folder in S3_RECOVERY_FRAMES. */
+ * Weather comes through the library, from both launchers, and is in the list
+ * of Settings. The other cases have a package made here. Pictures go to the
+ * folder in S3_RECOVERY_FRAMES. */
 #pragma once
 #include "recovery_preview.h"
 #include "../card/volume.h"
@@ -14,22 +15,17 @@ bool direct_app(const char *id)
     return false;
 }
 
-/* The emulator's build of the tour never asks. Here the owner has agreed
- * to Weather before the tour opens it. */
-enum { CONSENT_STEP = 110 };
-static bool consent_word(const char *id)
+/* consent.c: the emulator's build has no list, and the tour is compared with it. */
+extern bool s3_consent_shown;
+
+/* Weather has fixed hosts and is official, so it asks only once the owner
+ * took the permission back. */
+static bool consent_take(void)
 {
     static char work[RULES_ACCOUNT];
-    size_t room;
-    const os_package_t *p;
-    for (unsigned page = 0; (p = s3_apps_next(&page));)
-        if (!strcmp(p->id, id)) {
-            const char *section = s3_apps_network(p, &room);
-            bool ok = section && access_agree(id, section, room, work);
-            s3_files_release();
-            return ok;
-        }
-    return false;
+    bool ok = access_withdraw("weather", ACCESS_ALLOWED, work);
+    s3_files_release();
+    return ok;
 }
 
 static bool consent_key(desktop_t *d, int key)
@@ -46,6 +42,16 @@ static bool consent_weather(desktop_t *d)
     if (k < 0 || d->view != HOME || d->shell)
         return false;
     s3_select(d, APPS + (unsigned)k);
+    /* Nobody asks, with a card or without. */
+    for (int i = 0; i < 2; ++i) {
+        model.disconnected = i;
+        if (!consent_key(d, S3_KEY_ENTER) || d->view != APPS || strcmp(s3_app_id(), "weather") ||
+            !consent_key(d, GO_HOME) || d->view != HOME)
+            return false;
+    }
+    files_fixture(true);
+    if (!consent_take())
+        return false;
     /* Home, and nothing opened. */
     if (!consent_key(d, S3_KEY_ENTER) || d->view != ASKING || *s3_app_id() || !recovery_picture(d, "ask-weather") ||
         s3_home_idle(d) || consent_key(d, 'x') || !consent_key(d, GO_HOME) || d->view != HOME || *s3_app_id())
@@ -78,6 +84,8 @@ static bool consent_shell(desktop_t *d)
         return false;
     s3_home_start(d, false);
     bool polish = s3_preferences()->language[0] == 'p';
+    if (!consent_take())
+        return false;
     for (int i = 0; i < 2; ++i) {
         if (!d->shell || !recovery_type(d, polish ? "pogoda" : "weather") || !consent_key(d, S3_KEY_ENTER) ||
             d->view != ASKING || !recovery_picture(d, "ask-shell") ||
@@ -87,6 +95,55 @@ static bool consent_shell(desktop_t *d)
         render(d, 0);
         compose(d, "shell after the question");
     }
+    if (!access_allow("weather"))
+        return false;
+    s3_app_save(S3_SYSTEM_ID, S3_HOME_KEY, had ? home : NULL, had);
+    s3_home_start(d, false);
+    return !d->shell || (consent_key(d, GO_HOME) && !d->shell);
+}
+
+/* The list from Settings, opened with the row's own name. */
+static bool consent_list(desktop_t *d)
+{
+    files_fixture(true);
+    uint8_t home[S3_HOME_BYTES], taken[256];
+    size_t had = s3_app_load(S3_SYSTEM_ID, S3_HOME_KEY, home, sizeof home);
+    if (!s3_app_save(S3_SYSTEM_ID, S3_HOME_KEY, (uint8_t[]){1, 1, 1, 0, 0, 0}, S3_HOME_BYTES))
+        return false;
+    s3_consent_shown = true;
+    s3_home_start(d, false);
+    bool polish = s3_preferences()->language[0] == 'p';
+    if (!d->shell || !recovery_type(d, polish ? "dost" : "internet") || !recovery_picture(d, "net-search") ||
+        !consent_key(d, S3_KEY_ENTER) || d->view != ASKING || !recovery_picture(d, "net-list") ||
+        s3_home_idle(d) || consent_key(d, 'x'))
+        return false;
+    /* Back to the row, and in again from there. */
+    if (!consent_key(d, S3_KEY_ESC) || d->view != HOME || !d->shell || !recovery_picture(d, "net-row") ||
+        !consent_key(d, S3_KEY_ENTER) || d->view != ASKING || !consent_key(d, S3_KEY_ENTER) ||
+        !recovery_picture(d, "net-official"))
+        return false;
+    /* A full list refuses, and the page says it. */
+    memset(taken, 0, sizeof taken);
+    for (int i = 0; i < 16; ++i)
+        snprintf((char *)taken + 16 * i, 16, "gone-%d", i);
+    if (!s3_app_save(S3_SYSTEM_ID, S3_TAKEN_KEY, taken, sizeof taken) || !consent_key(d, S3_KEY_ENTER) ||
+        !recovery_picture(d, "net-unsaved") || !s3_app_save(S3_SYSTEM_ID, S3_TAKEN_KEY, NULL, 0))
+        return false;
+    /* Taken back, and allowed again. */
+    if (!consent_key(d, S3_KEY_ENTER) || d->view != ASKING || !recovery_picture(d, "net-taken") ||
+        !consent_key(d, S3_KEY_ESC) || d->view != ASKING || !recovery_picture(d, "net-list-taken") ||
+        !consent_key(d, S3_KEY_ENTER) || !consent_key(d, S3_KEY_ENTER) || d->view != ASKING || *s3_app_id() ||
+        s3_app_load(S3_SYSTEM_ID, S3_TAKEN_KEY, taken, sizeof taken))
+        return false;
+    /* G0 is home from the page and from the list. */
+    for (int i = 0; i < 2; ++i) {
+        if (!consent_key(d, GO_HOME) || d->view != HOME || !d->shell || !recovery_picture(d, "net-home") ||
+            !recovery_type(d, polish ? "dost" : "internet") || !consent_key(d, S3_KEY_ENTER) || d->view != ASKING)
+            return false;
+    }
+    if (!consent_key(d, GO_HOME) || d->view != HOME)
+        return false;
+    s3_consent_shown = false;
     s3_app_save(S3_SYSTEM_ID, S3_HOME_KEY, had ? home : NULL, had);
     s3_home_start(d, false);
     return !d->shell || (consent_key(d, GO_HOME) && !d->shell);
@@ -108,7 +165,8 @@ static bool consent_ask(desktop_t *d, const char *label, const char *section, si
     p->network = offsetof(__typeof__(consent_pack), section);
     p->code = sizeof consent_pack;
     memcpy(consent_pack.section, section, size);
-    d->view = s3_consent_due(&app, p, d->now) ? ASKING : HOME;
+    bool official;
+    d->view = s3_consent_due(&app, p, &official, d->now) && !official ? ASKING : HOME;
     return d->view == ASKING;
 }
 
@@ -161,7 +219,7 @@ static bool consent_preview(desktop_t *d)
 {
     int64_t now = d->now;
     unsigned selection = d->selection;
-    bool ok = consent_weather(d) && consent_shell(d) && consent_cases(d);
+    bool ok = consent_weather(d) && consent_shell(d) && consent_list(d) && consent_cases(d);
     s3_select(d, selection);
     d->now = now;
     files_fixture(true);

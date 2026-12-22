@@ -34,6 +34,8 @@ bool s3_home_wifi_step(void);
 #endif
 /* Tells the shell what the drive says. True when that changed. */
 bool s3_home_drive(void);
+/* The shell on its first screen, after a view that Settings opened. */
+void s3_home_leave(void);
 bool s3_home_typing(void);
 bool s3_home_editing(void);
 void s3_home_render(desktop_t *d);

@@ -797,6 +797,10 @@ void render(desktop_t *d, int offset)
 #endif
         return;
     }
+#ifdef S3_LIBRARY
+    if (d->view == ASKING && s3_consent_render(d))
+        return;
+#endif
 #ifdef S3_BOOT_APPS
     /* The library may take the page back and read its shelf again. */
     s3_crash_t crash;
@@ -1283,10 +1287,6 @@ int main(int argc, char **argv)
         return 1;
 #endif
     for (unsigned i = 0; i < FRAME_COUNT; ++i) {
-#ifdef S3_CARD
-        if (i == CONSENT_STEP && !consent_word("weather"))
-            return 1;
-#endif
         if (!exercise(&d, i)) {
             fprintf(stderr, "Desktop test failed at frame %u\n", i);
             return 1;

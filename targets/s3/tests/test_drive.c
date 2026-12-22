@@ -39,6 +39,16 @@ const voice_t *s3_voice(void)
     memo.state = other.voice ? VOICE_READY : VOICE_CLOSED;
     return &memo;
 }
+size_t s3_app_load(const char *id, const char *name, void *data, size_t size)
+{
+    (void)id; (void)name; (void)data; (void)size;
+    abort();
+}
+bool s3_app_save(const char *id, const char *name, const void *data, size_t size)
+{
+    (void)id; (void)name; (void)data; (void)size;
+    abort();
+}
 enum s3_storage s3_storage(void) { return other.saving ? S3_PENDING : S3_FLASH; }
 const char *s3_app_id(void) { return other.app; }
 bool os_time(os_time_t *out)
