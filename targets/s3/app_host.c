@@ -72,7 +72,9 @@ static bool official;
 static const os_tilt_t *reading;
 static bool typing, tilted, keyed;
 #ifdef S3_BOOT_APPS
-static bool closing, lost, denied;
+static struct {
+    bool closing : 1, lost : 1, denied : 1;
+} flags;
 #endif
 const os_tilt_t *(*s3_tilt_now)(void);
 
@@ -171,7 +173,7 @@ bool os_save(const char *name, const void *data, size_t size)
     if (!package)
         return false;
     bool fits = s3_app_save(package->id, name, data, size);
-    lost |= closing && !fits;
+    flags.lost |= flags.closing && !fits;
     return fits && s3_storage() != S3_FAILED; /* Then it is gone with the next restart. */
 #else
     return s3_save(s3_qr_key(name), data, size);
@@ -181,8 +183,8 @@ bool os_save(const char *name, const void *data, size_t size)
 #ifdef S3_BOOT_APPS
 bool s3_app_lost(void)
 {
-    bool was = lost;
-    lost = false;
+    bool was = flags.lost;
+    flags.lost = false;
     return was;
 }
 #endif
@@ -190,13 +192,13 @@ bool s3_app_lost(void)
 #ifdef S3_CARD
 void s3_app_deny(void)
 {
-    denied |= s3_portal_on();
+    flags.denied |= s3_portal_on();
 }
 
 bool s3_app_denied(void)
 {
-    bool was = denied;
-    denied = false;
+    bool was = flags.denied;
+    flags.denied = false;
     return was;
 }
 #endif
@@ -437,9 +439,9 @@ void s3_app_close(void)
 #endif
     if (active) {
 #ifdef S3_BOOT_APPS
-        closing = true;
+        flags.closing = true;
         active->close(state);
-        closing = false;
+        flags.closing = false;
 #else
         active->close(state);
 #endif
@@ -479,7 +481,7 @@ void s3_app_close(void)
     active = NULL;
     typing = tilted = false;
 #ifdef S3_BOOT_APPS
-    denied = false;
+    flags.denied = false;
 #endif
 }
 
