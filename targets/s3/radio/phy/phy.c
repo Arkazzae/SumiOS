@@ -15,8 +15,10 @@ enum {
     RTC_DIG_ISO = 0x60008094u,      /* bit 28 Wi-Fi force isolation */
     WIFI_CLOCKS = 0x00FB9FCFu,      /* SYSTEM_WIFI_CLK_EN after ESP-IDF startup */
     MODEM_CLOCKS = 0x0078078Fu,     /* common Wi-Fi and BT clocks */
-    MODEM_RESETS = 0x00002A1Fu,     /* pulsed at power-up */
-    CORE_RESETS = 0x00003E0Cu,      /* MAC and BT resets released after */
+    CHIP_RESET_OFF = 0x00031FCFu,   /* those of WIFI_CLOCKS a chip reset leaves closed */
+    MODEM_RESETS = 0x00003E1Fu,     /* baseband, front end, MAC and all of Bluetooth */
+    RESET_US = 10,
+    POWER_OFF_US = 5000,
     BB_WIFI_ON = 1u << 1 | 1u << 28,
     BB_ENABLE = 1u << 1,
     MAC_RESET = 1u << 2,            /* in SYSCON_WIFI_RST_EN */
@@ -28,6 +30,8 @@ enum {
     ADDRESS_MASK = 0x60033064u,     /* + 8i: bit 16 filter i and its ACK */
     ADDRESS_FILTERS = 4,
     ADDRESS_ON = 1u << 16,
+    WIFI_POWER_OFF = 1u << 17,      /* in RTC_DIG_PWC */
+    WIFI_ISOLATED = 1u << 28,       /* in RTC_DIG_ISO */
     BBPLL_DONE = 1u << 24,
     NRX_SPUR = 0x6001CC48u,
     BB_TUNED = 0x6001D004u,         /* bit 31 set after the first tune */
@@ -131,18 +135,22 @@ uint32_t phy_divider(unsigned mhz)
     return ((uint32_t)mhz << 16) / 30u - (32u << 16);
 }
 
-/* Step 1. Wi-Fi power domain on, clocks on, modem resets pulsed. */
+/* Step 1. Wi-Fi power domain on, then the state a chip reset leaves, whatever
+ * ran before: all of the modem in reset with its clocks running, clocks
+ * closed, resets released. With the clocks left open since a chip reset, some
+ * starts found no lock (notes, "A start from a known state"). */
 static void step_power_on(const phy_t *phy)
 {
     field(phy, SYSCON_WIFI_BB_CFG, BB_ENABLE, 0);
     field(phy, SYSCON_WIFI_CLK_EN, WIFI_CLOCKS, WIFI_CLOCKS);
-    field(phy, RTC_DIG_PWC, 1u << 17, 0);
+    field(phy, RTC_DIG_PWC, WIFI_POWER_OFF, 0);
     wait_us(phy, 10);
     field(phy, SYSCON_WIFI_CLK_EN, MODEM_CLOCKS, MODEM_CLOCKS);
     field(phy, SYSCON_WIFI_RST_EN, MODEM_RESETS, MODEM_RESETS);
+    wait_us(phy, RESET_US);
+    field(phy, SYSCON_WIFI_CLK_EN, CHIP_RESET_OFF, 0);
     field(phy, SYSCON_WIFI_RST_EN, MODEM_RESETS, 0);
-    field(phy, RTC_DIG_ISO, 1u << 28, 0);
-    field(phy, SYSCON_WIFI_RST_EN, CORE_RESETS, 0);
+    field(phy, RTC_DIG_ISO, WIFI_ISOLATED, 0);
 }
 
 /* Hold the transmitter off, then close the MAC's address filters, which
@@ -175,7 +183,9 @@ phy_status_t phy_mac_reset(phy_t *phy)
     return s;
 }
 
-/* Step 1b. Reset the analog master's frequency-hop module. At modem
+/* Step 1b. Give the channel to software before the Bluetooth core gets its
+ * clock, so that nothing else moves the PLL under a search. Then open the
+ * clocks and reset the analog master's frequency-hop module. At modem
  * power-on it may come up with bits 27 and 29 of I2C_ANA+0x154 set and
  * bit 31 of +0x0c4 clear. The modem reset pulse does not clear that
  * state, CPU writes to those bits do not land, and the AGC and baseband
@@ -183,9 +193,12 @@ phy_status_t phy_mac_reset(phy_t *phy)
  * I2C_ANA+0x130 bit 17. */
 static void step_hop_reset(const phy_t *phy)
 {
+    field(phy, HOP_CHANNEL, HOP_SOFTWARE, HOP_SOFTWARE);
+    field(phy, SYSCON_WIFI_CLK_EN, WIFI_CLOCKS, WIFI_CLOCKS);
     field(phy, HOP_RESETN, HOP_RESETN_BIT, 0);
     wait_us(phy, 1);
     field(phy, HOP_RESETN, HOP_RESETN_BIT, HOP_RESETN_BIT);
+    field(phy, HOP_CHANNEL, HOP_SOFTWARE, HOP_SOFTWARE); /* in case the reset cleared it */
 }
 
 /* Step 2. Power, temperature-sensor and analog-master fields, then wait
@@ -513,7 +526,9 @@ phy_status_t phy_tune(phy_t *phy, unsigned channel)
 {
     if (channel < 1 || channel > PHY_CHANNELS)
         return PHY_BAD_CHANNEL;
-    field(phy, HOP_CHANNEL, HOP_SOFTWARE, 0);
+    /* The Bluetooth core gets the channel back only when the PLL stands. */
+    field(phy, HOP_CHANNEL, HOP_SOFTWARE, HOP_SOFTWARE);
+    wait_us(phy, HOP_SOFTWARE_US);
     phy->channel = 0;
     phy->tx = NULL; /* any vouched power was for the channel before */
     unsigned mhz = 2407 + 5 * channel;
@@ -522,6 +537,7 @@ phy_status_t phy_tune(phy_t *phy, unsigned channel)
         return s;
     step_hop_memory(phy, mhz, phy->cap[channel]);
     phy_status_t w = step_channel_words(phy, channel, mhz);
+    field(phy, HOP_CHANNEL, HOP_SOFTWARE, 0);
     s = step_hop_start(phy, mhz);
     if (s == PHY_OK)
         s = step_pll_check(phy, mhz, phy->cap[channel]);
@@ -569,9 +585,8 @@ phy_status_t phy_hop_fill(phy_t *phy, unsigned first, unsigned last, unsigned st
     return PHY_OK;
 }
 
-phy_status_t phy_start(phy_t *phy, const phy_config_t *config, unsigned channel)
+static phy_status_t start_once(phy_t *phy, unsigned channel)
 {
-    *phy = (phy_t){.config = *config};
     step_power_on(phy);
     step_hop_reset(phy);
     phy_status_t s = step_bbpll_lock(phy);
@@ -582,8 +597,6 @@ phy_status_t phy_start(phy_t *phy, const phy_config_t *config, unsigned channel)
     /* Lock the RF PLL on the start channel before the digital state is
      * written, as the library does: its PLL calibration comes before the
      * AGC and baseband init (B2 step snapshots). */
-    if (channel < 1 || channel > PHY_CHANNELS)
-        return PHY_BAD_CHANNEL;
     s = step_pll(phy, channel, 2407 + 5 * channel);
     if (s != PHY_OK)
         return s;
@@ -615,6 +628,28 @@ void phy_stop(phy_t *phy)
               PHY_DIGITAL_CLOSE[i].value);
     phy->started = false;
     phy->channel = 0;
+}
+
+phy_status_t phy_start(phy_t *phy, const phy_config_t *config, unsigned channel)
+{
+    const phy_config_t c = *config;
+    *phy = (phy_t){.config = c};
+    if (channel < 1 || channel > PHY_CHANNELS)
+        return PHY_BAD_CHANNEL;
+    phy_status_t s = start_once(phy, channel);
+    /* The same searches again would meet the same state. Once, take the power
+     * from the modem and its analog part. A transmitter that cannot be held off
+     * is no such case. */
+    if (s == PHY_TIMEOUT || s == PHY_NO_LOCK || s == PHY_NO_HOP || s == PHY_CAL_FAILED) {
+        unsigned retries = phy->pll_retries;
+        phy_stop(phy);
+        field(phy, RTC_DIG_ISO, WIFI_ISOLATED, WIFI_ISOLATED);
+        field(phy, RTC_DIG_PWC, WIFI_POWER_OFF, WIFI_POWER_OFF);
+        wait_us(phy, POWER_OFF_US);
+        *phy = (phy_t){.config = c, .pll_retries = retries, .restarts = 1};
+        s = start_once(phy, channel);
+    }
+    return s;
 }
 
 const char *phy_status_name(phy_status_t status)

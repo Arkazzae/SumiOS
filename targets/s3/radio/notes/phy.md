@@ -581,9 +581,9 @@ caller's `phy_t`.
 
 ### Order of steps
 
-1. Power on: Wi-Fi power domain, modem clocks, modem reset pulse.
-   Then reset the analog master's frequency-hop module: `0x6000E130`
-   bit 17 low, then high.
+1. Power on: Wi-Fi power domain, then a known state, see "A start from a
+   known state". Reset the analog master's frequency-hop module:
+   `0x6000E130` bit 17 low, then high.
 2. BBPLL: power, temperature-sensor and analog-master fields, then wait
    for `BBPLL_CAL_DONE` (`0x6000E040` bit 24).
 3. Static analog state: bias, BBPLL, RF top, RF PLL, RX front end
@@ -604,6 +604,31 @@ caller's `phy_t`.
 9. `WIFI_BB_CFG` bits 1 and 28.
 
 Every poll has a bound. A timeout returns `PHY_TIMEOUT`.
+
+### A start from a known state
+
+`phy_start` found no lock in 4 of 58 starts, and in 1 of 6 of another run,
+under one condition: a chip reset out of a running receiver, then the modem
+clocks opened before the start. With the clocks closed there was none in 170
+[measured: `20261222-045907-dddddddFx10`, `20261222-045619-d2a`,
+`20261222-045745-DDDDDDDFx15`]. The cause is not proven. What the old start
+left open [code]:
+
+- After a chip reset `0x6000E0C4` bit 25 is 0 [measured], so the Bluetooth core
+  owned the channel during the first two searches. The hop module can write the
+  PLL. `phy_stop` sets the bit, and 3364 restarts never failed.
+- The resets lasted a few bus cycles, and bits 10 and 12 of `0x60026018`,
+  Bluetooth's low-power part [header], were never set.
+
+Now all of bits 13:9 and 4:0 are held for 10 us with the clocks running, the
+clocks are closed as a chip reset leaves them, and the resets are released.
+Software takes the channel before the clocks open again, and keeps it through
+every search. The Bluetooth core gets it back right before the hop start.
+
+If a start still ends in `PHY_TIMEOUT`, `PHY_NO_LOCK`, `PHY_NO_HOP` or
+`PHY_CAL_FAILED`, `phy_start` takes the bias and the modem's power domain away
+for 5 ms and begins again, once. `restarts` is 1 then, and `pll_retries` counts
+the searches of both. Never seen on a device yet.
 
 Which steps may emit RF: none.
 

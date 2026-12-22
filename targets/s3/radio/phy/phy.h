@@ -65,6 +65,7 @@ typedef struct {
     uint8_t pll_current;           /* the PLL's own choice, fixed at the first lock */
     bool pll_fixed;
     unsigned pll_retries;          /* searches repeated since phy_start; 0 is normal */
+    unsigned restarts;             /* 1: phy_start had to begin again from no power */
     int16_t temperature_x10;       /* degrees C times 10, last reading */
     uint8_t tsens_raw;             /* 0: the last reading failed, or none yet */
     bool sensor_set;               /* the temperature sensor has our range */
@@ -76,7 +77,8 @@ typedef struct {
 
 /* Power the Wi-Fi domain, write the static state and the receive
  * calibration, then tune to `channel`. The CPU must run from the PLL with
- * an 80 MHz APB clock. */
+ * an 80 MHz APB clock. It does not matter what used the modem before. A start
+ * that fails is repeated once with the modem's power off for 5 ms between. */
 phy_status_t phy_start(phy_t *phy, const phy_config_t *config, unsigned channel);
 
 /* Retune to channel 1..13. Call with the MAC asleep. */

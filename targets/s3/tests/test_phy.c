@@ -30,6 +30,9 @@ static struct {
     unsigned gain_writes;
     bool hop_low, bus_before_hop_reset;
     unsigned hop_resets;      /* low-high pulses of I2C_ANA+0x130 bit 17 */
+    bool leftover;            /* the modem ran on since a chip reset ... */
+    bool blocked;             /* ... and no search ends, or only a power-off helps */
+    unsigned reset_at, resets_held, owned_searches, closed_at_release, power_offs, off_at;
     unsigned hop_starts, hop_busy; /* bit 8 pulses; busy reads left */
     bool hop_dead, hop_stuck;  /* module never moves; busy never clears */
 
@@ -268,6 +271,26 @@ static void reg_write(void *context, uint32_t a, uint32_t v)
         if (v & ~old & 1u << 2)
             mac_reset();
     }
+    /* A reset must cover all of the modem, last, and end with closed clocks. */
+    if (a == 0x60026018u && (v & 0x3E1Fu) == 0x3E1Fu && (old & 0x3E1Fu) != 0x3E1Fu)
+        m.reset_at = m.delays;
+    if (a == 0x60026018u && (old & 0x3E1Fu) == 0x3E1Fu && !(v & 0x3E1Fu)) {
+        bool held = m.delays - m.reset_at >= 10, closed = !(peek(0x60026014u) & 0x31FCFu);
+        m.resets_held += held;
+        m.closed_at_release += closed;
+        if (held && closed)
+            m.leftover = false;
+    }
+    if (a == 0x60026014u && v & ~old & 0x31FCFu && !(peek(0x60026018u) & 0x3E1Fu) &&
+        !(peek(0x6000E0C4u) >> 25 & 1) && m.resets_held)
+        m.forbidden++; /* the Bluetooth core runs and owns the channel */
+    if (a == 0x60008090u && v & ~old & 1u << 17)
+        m.off_at = m.delays;
+    if (a == 0x60008090u && old & ~v & 1u << 17 && m.delays - m.off_at >= 5000 &&
+        m.analog[0x6A][0] == 0x77 && peek(0x60008094u) >> 28 & 1) {
+        m.power_offs++;
+        m.blocked = false;
+    }
     if (a == 0x60008850u && v & ~old & 3u << 22)
         m.sensor_from = m.delays;
     if (a == 0x60006110u && m.hold_never)
@@ -314,6 +337,9 @@ static void reg_write(void *context, uint32_t a, uint32_t v)
         else if (m.hop_low) {
             m.hop_low = false;
             m.hop_resets++;
+            if (!(peek(0x60026014u) & 1))
+                m.forbidden++; /* a reset without a clock */
+            *slot(0x6000E0C4u) &= ~(1u << 25);
         }
     }
     if ((a == ANALOG_HOST0 || a == ANALOG_HOST1) && !m.hop_resets)
@@ -349,8 +375,9 @@ static void reg_write(void *context, uint32_t a, uint32_t v)
                 m.own_searches += !(m.analog[0x62][2] & 0x80);
                 m.pll_reads = 0;
                 m.hopped = false;
-                m.search_bad = m.bad_searches;
-                m.bad_searches -= m.search_bad;
+                m.search_bad = m.bad_searches || m.leftover || m.blocked;
+                m.bad_searches -= m.bad_searches > 0;
+                m.owned_searches += peek(0x6000E0C4u) >> 25 & 1;
             }
             if (block == 0x69 && reg == 6) {
                 m.range_live |= (peek(0x60008850u) >> 22 & 3) == 3;
@@ -685,7 +712,7 @@ static void test_calibration_fails(void)
     reset_model();
     m.loud_count = 100000; /* a signal that never ends */
     check_refused(PHY_CAL_FAILED);
-    CHECK_EQ(m.estimates, 12);
+    CHECK_EQ(m.estimates, 24); /* 12 in each of two starts */
 
     reset_model();
     m.est_flat = true; /* DACs without effect */
@@ -694,7 +721,7 @@ static void test_calibration_fails(void)
     reset_model();
     m.est_never = true;
     check_refused(PHY_TIMEOUT);
-    CHECK_EQ(m.estimates, 1);
+    CHECK_EQ(m.estimates, 2);
 
     reset_model();
     m.line_never = true;
@@ -721,7 +748,8 @@ static void test_never_ready(void)
     reset_model();
     m.hop_dead = true;
     CHECK_EQ(phy_start(&phy, &config, 6), PHY_NO_HOP);
-    CHECK_EQ(m.hop_starts, 3);
+    CHECK_EQ(m.hop_starts, 6); /* three tries, and again after a power-off */
+    CHECK_EQ(phy.restarts, 1);
     CHECK_EQ(peek(0x6002600Cu), 0);
     reset_model();
     m.hop_stuck = true;
@@ -842,7 +870,7 @@ static void test_tune_mhz(void)
     CHECK_EQ(phy_tune_mhz(&phy, 2404), PHY_TIMEOUT);
     m.busy_never = false;
 
-    /* Back on a Wi-Fi channel, also when its tune then fails. */
+    /* Back on a Wi-Fi channel. When that tune fails software keeps the choice. */
     CHECK_EQ(phy_tune(&phy, 1), PHY_OK);
     CHECK_EQ(phy.channel, 1);
     CHECK_EQ(peek(0x6000E0C4u), 0xc1422818u);
@@ -850,10 +878,10 @@ static void test_tune_mhz(void)
     CHECK_EQ(phy_tune_mhz(&phy, 2480), PHY_OK);
     m.no_window = true;
     CHECK_EQ(phy_tune(&phy, 1), PHY_NO_LOCK);
-    CHECK_EQ(peek(0x6000E0C4u) >> 25 & 1, 0);
+    CHECK_EQ(peek(0x6000E0C4u) >> 25 & 1, 1);
     m.no_window = false;
 
-    /* phy_stop leaves the bit set; a new start clears it. */
+    /* phy_stop leaves the bit set; a good start clears it. */
     phy_stop(&phy);
     CHECK_EQ(peek(0x6000E0C4u) >> 25 & 1, 1);
     CHECK_EQ(phy_start(&phy, &config, 6), PHY_OK);
@@ -1015,18 +1043,24 @@ static void test_pll(void)
         m.window_low = NONE[i].low;
         m.window_high = NONE[i].high;
         CHECK_EQ(phy_start(&phy, &config, 1), PHY_NO_LOCK);
-        CHECK_EQ(phy.pll_retries, 2);
-        CHECK_EQ(m.searches, 3);
+        CHECK_EQ(phy.pll_retries, 4);
+        CHECK_EQ(m.searches, 6);
+        CHECK_EQ(phy.restarts, 1);
         CHECK_EQ(peek(0x6002600Cu), 0);
         CHECK(!phy.started);
     }
 
     /* A search that fails is repeated and counted, at most twice. */
-    for (unsigned bad = 1; bad <= 3; bad++) {
+    static const struct { unsigned bad, retries, restarts; } AGAIN[] = {
+        {1, 1, 0}, {2, 2, 0}, {3, 2, 1}, {5, 4, 1}, {6, 4, 1},
+    };
+    for (unsigned i = 0; i < sizeof AGAIN / sizeof *AGAIN; i++) {
         reset_model();
-        m.bad_searches = bad;
-        CHECK_EQ(phy_start(&phy, &config, 1), bad < 3 ? PHY_OK : PHY_NO_LOCK);
-        CHECK_EQ(phy.pll_retries, bad < 3 ? bad : 2);
+        m.bad_searches = AGAIN[i].bad;
+        CHECK_EQ(phy_start(&phy, &config, 1), AGAIN[i].bad < 6 ? PHY_OK : PHY_NO_LOCK);
+        CHECK_EQ(phy.pll_retries, AGAIN[i].retries);
+        CHECK_EQ(phy.restarts, AGAIN[i].restarts);
+        CHECK_EQ(m.power_offs, AGAIN[i].restarts);
     }
     reset_model();
     CHECK_EQ(phy_start(&phy, &config, 1), PHY_OK);
@@ -1136,6 +1170,57 @@ static void test_sensor(void)
     CHECK_EQ(m.forbidden, 0);
 }
 
+/* A start does not depend on what ran before it. */
+static void test_known_state(void)
+{
+    phy_t phy;
+    phy_config_t config = {&IO, NULL};
+    reset_model();
+    m.leftover = true;
+    *slot(0x60026014u) = 0xffffffffu; /* as after a chip reset with the clocks opened again */
+    CHECK_EQ(phy_start(&phy, &config, 1), PHY_OK);
+    CHECK_EQ(phy.pll_retries, 0);
+    CHECK_EQ(phy.restarts, 0);
+    CHECK_EQ(m.resets_held, 1);
+    CHECK_EQ(m.closed_at_release, 1);
+    CHECK_EQ(m.searches, 4);
+    CHECK_EQ(m.owned_searches, 4);  /* software owns the channel in each */
+    CHECK_EQ(peek(0x6000E0C4u) >> 25 & 1, 0);
+    CHECK_EQ(peek(0x60026018u) & 0x3E1Fu, 0);
+    CHECK_EQ(peek(0x60026014u), 0xffffffffu);
+    CHECK_EQ(phy_tune(&phy, 6), PHY_OK);
+    CHECK_EQ(m.owned_searches, 5);
+    m.bad_searches = 3;
+    CHECK_EQ(phy_tune(&phy, 1), PHY_NO_LOCK); /* a tune does not restart */
+    CHECK_EQ(phy.restarts, 0);
+
+    /* A state that only the missing power clears: once, and counted. */
+    reset_model();
+    m.blocked = true;
+    CHECK_EQ(phy_start(&phy, &config, 1), PHY_OK);
+    CHECK_EQ(phy.restarts, 1);
+    CHECK_EQ(phy.pll_retries, 2);
+    CHECK_EQ(m.power_offs, 1);
+    CHECK_EQ(m.loud_starts, 0);
+    CHECK_EQ(phy.channel, 1);
+    CHECK_EQ(peek(0x60008090u) >> 17 & 1, 0);
+    CHECK_EQ(peek(0x60008094u) >> 28 & 1, 0);
+    config = phy.config;            /* a caller may pass its own copy back */
+    CHECK_EQ(phy_start(&phy, &phy.config, 6), PHY_OK);
+    CHECK_EQ(phy.restarts, 0);
+
+    /* No use in repeating these. */
+    reset_model();
+    CHECK_EQ(phy_start(&phy, &config, 14), PHY_BAD_CHANNEL);
+    CHECK_EQ(m.writes, 0);
+    reset_model();
+    m.hold_never = true;
+    CHECK_EQ(phy_start(&phy, &config, 1), PHY_TX_NOT_OFF);
+    CHECK_EQ(phy.restarts, 0);
+    CHECK_EQ(m.power_offs, 0);
+    CHECK_EQ(m.forbidden, 0);
+}
+
 /* Nothing may enable the baseband before the transmitter is held and the
  * address filters are closed, in that order. */
 static void test_quiet(void)
@@ -1183,6 +1268,7 @@ int main(void)
 {
     test_quiet();
     test_sensor();
+    test_known_state();
     test_divider();
     test_analog_bus();
     test_start();
