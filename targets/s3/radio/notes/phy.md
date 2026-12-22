@@ -661,7 +661,7 @@ What the logs say about the other suspect, the PLL's own current:
 
 Their logs hold only the status. It had two sources in the code of that time:
 three searches in a row without a window, or one failed check after the hop
-start. Three rules narrow both [code]; no series has run with them yet:
+start. Three rules narrow both [code]:
 
 1. The PLL chooses its current in the search at 2437 MHz. It is read as soon as
    that search is done and held from then on. Before, a whole window was walked
@@ -672,6 +672,24 @@ start. Three rules narrow both [code]; no series has run with them yet:
    fails, the hop start is repeated once, and `hop_repeats` counts it. A failed
    tune leaves the channel with software. What the core does to the PLL after
    the hand-over is no longer seen by this check.
+
+`20261222-060157-hx150` ran 150 loads with these rules, all but the first after the modem
+clocks had been opened [measured]:
+
+- All 150 starts were good: no repeated search or hop start, and no restart.
+- The PLL's current was 4 in 3 starts, 6 in 79 and 7 in 68, while the chip
+  warmed up from 27.5 to 34.0 °C. So the run passed both changes of current.
+  Each window was one seen before with that current, 8 to 10 codes wide. On
+  channel 1 the cap was `e3` or `e4`, `e0` and `de`.
+- 1 ms after the start, with the channel back at the Bluetooth core, the PLL
+  still held cap, current and divider, without a lock flag. Bluetooth was not
+  in use, so this says nothing about a core that hops.
+
+The run does not explain the locks that were lost earlier. The code before these
+rules had lost none in its last 496 loads either, so 150 good starts are no proof of
+a cure: they put the rate below 2 % (at 95 %). Neither the repeats nor the restart were
+needed, so on a device they are untested. The cause stays unknown, and
+the restart covers it.
 
 Which steps may emit RF: none.
 
@@ -914,7 +932,9 @@ where no command and no change of a register is half done [code]:
 **Shared words.** `0x60008904` holds the ADC's clocks in bits 31:30 and the
 temperature sensor's in bit 29. The battery put the whole word back at the end
 of its burst. A radio start in between lost the sensor's clock, and
-`phy_temperature()` then waited in vain [code]. Now each user changes its own bits only.
+`phy_temperature()` then waited in vain. Now each user changes its own bits
+only. On the device the sensor is lost after a burst of the old code and kept
+after one of the new [measured: `20261222-060121-random`].
 `vault_random` still puts whole words back, which is right as nobody else runs
 in between.
 
@@ -942,12 +962,30 @@ both patterns on the reserved channel 10, and a trigger. We read one word in
 - Radio on: the same, and the fast ADC adds to it. We do not count on that.
 - During a start: the PHY's reset does not cover the generator's clock, bit 15 of
   `0x60026014` [code]. The call sets that bit itself.
-- Not known: whether a temperature reading that is under way while the random source
-  connects the sensor to the ADCs comes out right. The radio's fiber can
-  give its turn back there.
+- A temperature reading that is under way while the source connects the sensor to
+  the ADCs comes out right: 16 of 16 were equal to the readings before and after
+  [measured, run below].
 - ADC2 also belongs to the transmit power detector (PWDET) [external, chapter
   39]. We do not use that. Whoever does has to share it with this source.
-- The statistics before and after the change are not compared on a device yet.
+
+**Before and after on the device** [measured: `20261222-060121-random`]. The
+source with the ROM's routines and the one with `analog.c` took turns, 32832 raw
+words each with the radio off, the sensor on and the receiver on:
+
+- No call failed, no word repeated, and every register was put back.
+- Ones and changes of each bit, all ones and equal neighbours lie within 3.0
+  sigma of a fair coin for both. The chi-square of the bytes is 242 to 280, with 255
+  expected.
+- The new source also ran 194 times in the pauses of a PHY start. The start was good
+  without a repeat, and the words were as good.
+- ADC1 read 0 to 1320 with both, with means 4 to 7 counts apart.
+- **ADC2 read 0 all the time, with both.** Either it does not convert, or
+  `0x60040078` does not show it. So do not count on it as a source of noise.
+  The change did not cause this.
+- The battery read 4260 to 4268 mV with the old code and 4266 to 4270 with the new.
+
+This shows that the change did no harm. It does not measure entropy: the
+generator gives words that look random even from a poor source.
 
 ### Classification [measured]
 
