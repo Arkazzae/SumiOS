@@ -15,3 +15,5 @@ void s3_portal_open(void);
 void s3_portal_close(void);
 bool s3_portal_pending(void);
 bool s3_portal_step(uint32_t now, int battery); /* True when the screen changed. */
+/* Milliseconds from this step to the next, 0 while bytes move. */
+uint32_t s3_portal_wait(void);

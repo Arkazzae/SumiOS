@@ -126,12 +126,14 @@ static bool silent(s3_net_t *net, client_t *c)
     return c->closing = true;
 }
 
-static void serve(s3_net_t *net, client_t *c)
+/* True when there was work: at most the segment that has arrived, and what
+ * then fits in the send buffer. */
+static bool serve(s3_net_t *net, client_t *c)
 {
     ip_tcp_t *t = &c->tcp;
     http_t *h = &c->http;
     if (t->state == IP_TCP_FREE || t->state == IP_TCP_SYN_RECEIVED)
-        return;
+        return false;
     /* The browser has the whole answer. When nothing more comes from it, its
      * place is free, however late it closes. */
     if (c->closing && http_over(h))
@@ -140,7 +142,7 @@ static void serve(s3_net_t *net, client_t *c)
         http_end(net, h);
         c->open = c->closing = c->cut = false;
         ip_tcp_release(t);
-        return;
+        return false;
     }
     if (!c->open) {
         http_begin(net, h);
@@ -150,18 +152,22 @@ static void serve(s3_net_t *net, client_t *c)
     const uint8_t *data;
     size_t size;
     unsigned took;
+    int state = h->state;
+    bool worked = state == HTTP_LIST;
     do {
         size = ip_tcp_peek(t, &data);
         took = http_input(net, h, data, size, c->tx);
         ip_tcp_consume(t, took);
+        worked |= took;
     } while (size && took);
+    worked |= (int)h->state != state;
     if (net->failed || silent(net, c))
-        return;
+        return worked;
     /* A client may half-close after its request, not before. */
     bool early = (ip_tcp_events(t) & IP_TCP_EOF) && (h->state == HTTP_HEAD || h->state == HTTP_BODY);
     if (c->cut || early || (int32_t)(net->now - h->until) >= 0) {
         cut(net, c);
-        return;
+        return worked;
     }
     while (h->state == HTTP_REPLY && !c->closing) {
         uint8_t *space;
@@ -175,13 +181,15 @@ static void serve(s3_net_t *net, client_t *c)
             int count = http_output(net, h, space, room);
             if (count < 0) {
                 cut(net, c);
-                return;
+                return true;
             }
             ip_tcp_commit(t, count);
+            worked = true;
         } else {
             break;
         }
     }
+    return worked;
 }
 
 static bool idle(const s3_net_t *net)
@@ -192,6 +200,20 @@ static bool idle(const s3_net_t *net)
     return true;
 }
 
+/* USB moves one packet of 64 bytes in each step, so one step a millisecond
+ * is 64 KB/s. While something moves the next step is due at once. After
+ * BURST it is due with the next millisecond, for a processor that rests. */
+static void pace(s3_net_t *net, bool worked)
+{
+    uint32_t packets = ncm_packets();
+    if (worked || packets != net->packets)
+        net->active = net->now;
+    net->packets = packets;
+    if (!net->eager)
+        net->burst = net->now;
+    net->eager = net->now - net->active < LINGER && net->now - net->burst < BURST;
+}
+
 void net_step(s3_net_t *net, uint32_t now)
 {
     net->now = now;
@@ -199,8 +221,14 @@ void net_step(s3_net_t *net, uint32_t now)
     net->full = true;
     for (unsigned i = 0; i < CLIENTS; ++i)
         net->full &= net->clients[i].tcp.state != IP_TCP_FREE;
-    for (unsigned i = 0; i < CLIENTS && !net->failed; ++i)
-        serve(net, &net->clients[i]);
+    /* The work of one connection in each step, in turns. The keyboard and
+     * the sound wait for no more than that. */
+    bool worked = false;
+    for (unsigned i = 0; i < CLIENTS && !worked && !net->failed; ++i) {
+        worked = serve(net, &net->clients[net->turn]);
+        net->turn = (net->turn + 1) % CLIENTS;
+    }
+    pace(net, worked);
     if (net->failed)
         return;
     if (net->counting && idle(net)) {

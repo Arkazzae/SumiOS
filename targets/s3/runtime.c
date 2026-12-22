@@ -660,7 +660,7 @@ static void usb_step(void *context, uint32_t now)
     if (s3_portal_step(now, s->desktop->battery))
         redraw(s, now);
     if (s3_hid_pending() || s3_portal_pending())
-        s3_arm(&s->tasks[USB_TASK], now, 1, 0);
+        s3_arm(&s->tasks[USB_TASK], now, s3_portal_wait(), 0);
 }
 
 static void derive(void *context, uint32_t now)

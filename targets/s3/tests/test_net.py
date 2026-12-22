@@ -98,6 +98,7 @@ class Cable:
 
     def __init__(self, language="en", images=()):
         self.frames = []
+        self.now = 0  # The device's clock in ms.
         self.streams = {}
         self.unanswered = 0  # SYNs, which cost a browser a second each.
         self.lock = threading.RLock()
@@ -130,7 +131,8 @@ class Cable:
             self.frames.append(frame)
             out.append(frame)
         self.code = self.p.stdout.read(6)
-        self.state, self.sessions = self.p.stdout.read(2)
+        self.state, self.sessions, clock = struct.unpack("<BBH", self.p.stdout.read(4))
+        self.now += (clock - self.now) & 0xffff
         for frame in out:
             if frame[12:14] == b"\x08\0" and frame[23] == 6:
                 assert frame[:6] == self.peer and frame[30:34] == PEER
@@ -143,6 +145,16 @@ class Cable:
     def exchange(self, frame=b""):
         with self.lock:
             self.p.stdin.write(struct.pack("<H", len(frame)) + (frame if len(frame) >= 14 else b""))
+            self.p.stdin.flush()
+            return self.read()
+
+    def together(self, segments):
+        """TCP segments in one block, as a host sends them that has many."""
+        with self.lock:
+            frames = [self.device + self.peer + b"\x08\0" + data for data in segments]
+            for i, frame in enumerate(frames):
+                last = i == len(frames) - 1
+                self.p.stdin.write(struct.pack("<H", len(frame) | (not last) << 15) + frame)
             self.p.stdin.flush()
             return self.read()
 
@@ -808,6 +820,26 @@ class Files(unittest.TestCase):
         self.put("/large.bin", data[::-1])
         self.assertEqual(self.get("/large.bin"), data[::-1])
 
+    def test_pace(self):
+        """Bytes do not wait for the next millisecond, which is 64 KB/s, and nobody waits for the others."""
+        data = bytes(range(256)) * 600
+        for work in (lambda: self.put("/pace.bin", data), lambda: self.get("/pace.bin")):
+            began = self.w.now
+            work()
+            self.assertLess(self.w.now - began, len(data) / 200)
+        streams = [Stream(self.w).ask("/api/file?path=/pace.bin", headers=self.auth) for _ in range(3)]
+        streams += [Stream(self.w).ask("/wallpaper.jpg") for _ in range(4)]
+        while not all(s.ended for s in streams):
+            self.w.together([s.packet() for s in streams])
+            sizes = [len(s.data) for s in streams[:3]]
+            self.assertLessEqual(max(sizes) - min(sizes), 2920)
+        self.assertTrue(all(s.response().data == data for s in streams[:3]))
+        # Without work the processor rests.
+        began = self.w.now
+        for _ in range(3):
+            self.w.tick()
+        self.assertGreaterEqual(self.w.now - began, 29)
+
     def test_full(self):
         """Known before the body when the card knows how much is free, and after it when it does not."""
         self.put("/a.txt", b"stays")
@@ -845,6 +877,13 @@ class Files(unittest.TestCase):
         for name in names:
             self.put("/many/" + name)
         self.assertEqual(self.names("/many"), names)
+        # A small request does not wait for a long one.
+        long, small = Stream(self.w), Stream(self.w)
+        self.w.frames.clear()
+        self.w.together([s.packet(f"GET {path} HTTP/1.1\r\nHost: 192.168.77.1\r\n{self.auth}\r\n".encode(), 24)
+                         for s, path in ((long, "/api/files?path=/many"), (small, "/api/hello"))])
+        self.assertTrue(long.data and small.data)
+        self.assertEqual(u16(next(f for f in self.w.frames if b"HTTP/1.1 200" in f), 36), small.port)
         first = json.loads(self.call("GET", "files", path="/many").data)
         self.assertGreater(len(first["entries"]), 90)
         for e in first["entries"]:

@@ -116,7 +116,7 @@ if [ "$#" -eq 1 ]; then
     board_boot "$dir/vault" --apps --virtual-files boot/input.c boot/vault_session.c \
         -DS3_VAULT_SESSION -DS3_I2S_TEST -DS3_ADC_TEST -Wl,--wrap=vault_random
     board_boot "$dir/portal" --apps --virtual-files --virtual-usb boot/input.c boot/portal_session.c \
-        -DS3_PORTAL_SESSION -DS3_I2S_TEST -DS3_ADC_TEST -Wl,--wrap=vault_random
+        -DS3_PORTAL_SESSION -DS3_I2S_TEST -DS3_ADC_TEST -Wl,--wrap=vault_random,--wrap=s3_portal_step
     board_boot "$dir/recovery" --apps boot/input.c boot/recovery_session.c -DS3_I2S_TEST -DS3_ADC_TEST
     board_objects="$out/services/objects"
     ram_plan=1536

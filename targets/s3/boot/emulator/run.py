@@ -538,8 +538,10 @@ def main():
         boot(qemu, directory, "hid.raw",
              [*startup, "@hid-local", "@hid-online", "@hid-key", "@motion-offline",
               "@hid-mouse", "@hid-ok", "@hid-news"])
-        boot(qemu, directory, "portal.raw",
-             [*startup, "@portal-link", "@portal-paired", "@portal-ok"])
+        trace = boot(qemu, directory, "portal.raw",
+                     [*startup, "@portal-link", "@portal-paired", "@portal-loaded", "@portal-ok"])
+        size, ms = (int(v, 16) for v in re.search(rb"^R([0-9a-f]{8}) ([0-9a-f]{8})\r?$", trace, re.M).groups())
+        print(f"portal.raw: {size} bytes over USB in {ms} ms, {size // max(ms, 1)} KB/s", flush=True)
         boot(qemu, directory, "vault.raw",
              [*startup, "@vault-working", "@vault-empty", "@vault-saved", "@vault-working",
               "@vault-open", "@vault-ok"])

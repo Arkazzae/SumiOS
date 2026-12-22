@@ -250,6 +250,7 @@ static void receive(const uint8_t *packet, unsigned size)
 {
     if (!n->active || n->count || size > NCM_NTB - n->filled)
         return;
+    ++n->packets;
     memcpy(n->rx + n->filled, packet, size);
     n->filled += size;
     if (size == 64 && n->filled < NCM_NTB)
@@ -307,6 +308,7 @@ bool ncm_step(void)
             if (bytes > 64)
                 bytes = 64;
             otg_bulk_send(n->tx + n->sent, bytes);
+            ++n->packets;
             n->sent += bytes;
             if (!bytes)
                 n->zlp = false;
@@ -315,6 +317,11 @@ bool ncm_step(void)
         }
     }
     return true;
+}
+
+uint32_t ncm_packets(void)
+{
+    return n ? n->packets : 0;
 }
 
 unsigned ncm_receive(const uint8_t **frame)

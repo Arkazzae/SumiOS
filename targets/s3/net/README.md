@@ -137,10 +137,10 @@ needs. The rest is one room that they take turns with:
 | of that: the request and its path | 336 |
 | of that: TCP | 124 |
 | The room, one for all | 14,112 |
-| USB network function | 4,172 |
-| IP, DHCP, mDNS, pairing and the rest | 2,172 |
-| All together | 59,208 |
-| Free in the page | 6,328 |
+| USB network function | 4,176 |
+| IP, DHCP, mDNS, pairing and the rest | 2,188 |
+| All together | 59,228 |
+| Free in the page | 6,308 |
 
 * The head of a request is read in its own send buffer, up to 2,919 bytes,
   as nothing is sent before it is complete. A body up to 1,384 bytes is
@@ -177,9 +177,26 @@ would leave the browser waiting for ever.
 the connections. `http_input` and `http_output` only see bytes, so
 something like TLS can go between them.
 
-One packet of 64 bytes leaves in each millisecond turn of the
-scheduler. That is at most 64 KB/s: about three seconds for the first load
-of the desktop, 176 KB, and nearly none for the next.
+## Pace
+
+The keyboard, the sound and the Wi-Fi share one loop with the Portal, so
+a step is small. It moves the bytes of one connection, at most 1,460 in
+and 2,920 out, and the next step begins with the next connection. While
+packets move, [`s3_portal_wait`](portal.c) asks for the next step at once.
+After 4 ms of that, or 2 ms without a packet, the next one is due in a
+millisecond and the others get their turn.
+
+A step that moves bytes reads at most 9 sectors, and an upload to a card
+with clusters of 512 bytes takes at most 25 sector operations. Two kinds
+of steps take longer. The first write to a card after it was put in looks
+for a free cluster from the start of the table, and reads a sector for
+each 128 clusters in use. And work on names reads whole folders: the end
+of an upload into a folder of 260 long names reads about 590 sectors.
+
+In the emulator, with a wire that takes 52 microseconds for a packet of
+64 bytes, a file of 33,692 bytes takes 107 to 143 ms. That is 235 to 314
+KB/s. With one packet in each millisecond it took 750 ms, 44 KB/s. The
+rate on a real cable has not been measured.
 
 ## Different from the release
 

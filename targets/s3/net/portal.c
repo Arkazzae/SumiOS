@@ -133,6 +133,7 @@ bool s3_portal_step(uint32_t now, int battery)
             fail();
             return true;
         }
+        net->eager = false;
         return false;
     }
     s3_portal_view_t before;
@@ -149,4 +150,9 @@ bool s3_portal_step(uint32_t now, int battery)
     }
     refresh();
     return memcmp(&before, &view, sizeof view) != 0;
+}
+
+uint32_t s3_portal_wait(void)
+{
+    return net && net->eager ? 0 : 1;
 }

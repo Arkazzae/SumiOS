@@ -23,6 +23,8 @@ enum {
     HOLD = 10000,         /* ms with the room, whatever the peer does. */
     PATIENCE = 20000,     /* ms to wait for the room or for a file. */
     QUIET = 30000,        /* ms with no byte moving. */
+    BURST = 4,            /* ms of steps without a pause. */
+    LINGER = 2,           /* ms without a pause after the last packet. */
 };
 
 /* One request and its answer, apart from what carries them. The carrier
@@ -66,11 +68,14 @@ typedef struct {
     http_t *holder; /* Who has the room. */
     portal_json_t list;
     uint32_t now, last_dns;
+    uint32_t packets, active, burst; /* Seen last, and when they came and the steps began. */
+    unsigned turn; /* The connection the next step begins with. */
     int battery;
     uint8_t mac[6], peer[6];
     bool failed, broken, queued;
     bool full;     /* Every connection is in use. */
     bool counting; /* The free space of the card is not known yet. */
+    bool eager;    /* The next step is due at once. */
 } s3_net_t;
 #ifdef __XTENSA__
 /* What stays free is for the picture of the screen. */

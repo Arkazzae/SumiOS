@@ -11,6 +11,7 @@
 #include "../vault.h"
 #include "../boot/loader/sha256.h"
 #include "../card/apps.h"
+#include "../card/volume.h"
 #include "../fiber.h"
 #include "../svc/room.h"
 #include "../svc/transport.h"
@@ -123,9 +124,42 @@ static void write16(unsigned value)
     putchar(value >> 8);
 }
 
+/* How far the requests are. */
+static unsigned states(void)
+{
+    unsigned all = 0;
+    for (unsigned i = 0; i < CLIENTS; ++i)
+        all = all * 5 + page.clients[i].http.state;
+    return all;
+}
+
+/* The scheduler runs every other task between two steps, here for a tenth of
+ * a millisecond. After a pause the next one has begun. A step that only
+ * moves bytes of files has a bound in sectors, however many connections
+ * there are. This card has the smallest clusters, so a new one for each
+ * sector that is written. Only the first write to a card looks for a free
+ * cluster past all the others. */
 static void pump(void)
 {
-    s3_portal_step(++now, 67);
+    enum { PASSES = 10, MOST_MS = 5, MOST_READ = 9, MOST_WRITTEN = 25 };
+    static unsigned passes, hurried;
+    static uint32_t written;
+    if (s3_portal_wait()) {
+        ++now;
+        passes = hurried = 0;
+    } else if (++passes == PASSES) {
+        ++now;
+        passes = 0;
+        assert(++hurried < MOST_MS);
+    }
+    unsigned before = states(), reads = model.reads, writes = model.writes;
+    s3_portal_step(now, 67);
+    reads = model.reads - reads;
+    writes = model.writes - writes;
+    if (before == states() && !(page.holder && page.holder->state == HTTP_LIST))
+        assert(reads + writes <= (writes ? MOST_WRITTEN : MOST_READ) || (writes && written != volume_generation));
+    if (writes)
+        written = volume_generation;
     uint8_t packet[64];
     usb_model_take(1, packet);
     int size = usb_model_take(2, packet);
@@ -151,7 +185,7 @@ static bool busy(void)
     for (unsigned i = 0; i < CLIENTS; ++i)
         if (page.clients[i].http.state == HTTP_LIST)
             return true;
-    return page.usb.queued || page.usb.count;
+    return page.usb.queued || page.usb.count || now - page.active < LINGER;
 }
 
 static void drain(void)
@@ -173,6 +207,7 @@ static void finish(void)
     fwrite(s3_portal()->code, 1, 6, stdout);
     putchar(s3_portal()->state);
     putchar(s3_portal()->paired);
+    write16(now);
     fflush(stdout);
 }
 
@@ -271,21 +306,37 @@ int main(int argc, char **argv)
             }
             assert(made);
         } else {
-            assert(size >= 14 && size <= NCM_FRAME);
-            static const uint8_t header[30] = {
-                'N','C','M','H',12,0,1,0,0,0,12,0,'N','C','M','0',16,0,0,0,30,
-            };
-            memcpy(input, header, 30);
-            input[22] = size;
-            input[23] = size >> 8;
-            assert(fread(input + 30, 1, size, stdin) == size);
-            size += 30;
+            /* With the top bit, one more frame follows in the same block. */
+            enum { FIRST = 12 + 8 + 4 * (NCM_FRAMES + 1) };
+            static const uint8_t header[16] = {'N','C','M','H',12,0,1,0,0,0,12,0,'N','C','M','0'};
+            memset(input, 0, FIRST);
+            memcpy(input, header, sizeof header);
+            unsigned at = FIRST, count = 0;
+            for (bool more = true; more; ++count) {
+                if (count) {
+                    size = getchar();
+                    size |= (unsigned)getchar() << 8;
+                }
+                more = size & 0x8000;
+                size &= 0x7fff;
+                assert(count < NCM_FRAMES && size >= 14 && size <= NCM_FRAME && at + size <= sizeof input);
+                uint8_t *entry = input + 20 + 4 * count;
+                entry[0] = at;
+                entry[1] = at >> 8;
+                entry[2] = size;
+                entry[3] = size >> 8;
+                assert(fread(input + at, 1, size, stdin) == size);
+                at += size;
+            }
+            size = 12 + 4 * (count + 1);
+            input[16] = size;
+            size = at;
             input[8] = size;
             input[9] = size >> 8;
             for (unsigned off = 0; off <= size; off += 64) {
-                unsigned count = size - off < 64 ? size - off : 64;
+                unsigned part = size - off < 64 ? size - off : 64;
                 /* The host asks again while the endpoint is not ready. */
-                for (unsigned wait = 0; !usb_model_bulk(input + off, count); pump())
+                for (unsigned wait = 0; !usb_model_bulk(input + off, part); pump())
                     assert(++wait < 100);
                 pump();
             }
