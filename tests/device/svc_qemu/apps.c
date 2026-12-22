@@ -39,6 +39,10 @@ const char *s3_app_id(void)
     return open_app ? open_app : "";
 }
 
+void s3_app_deny(void)
+{
+}
+
 bool app_is_chat(void)
 {
     return open_app && !strcmp(open_app, "chat");
