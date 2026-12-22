@@ -1222,6 +1222,44 @@ The entries stay zero. The loss is 2 to 5 % of the beacons near −79 dBm,
 and retries cover that for data. A pass that estimates the values took
 2.8 s.
 
+### What a start takes from the state before it
+
+Every run so far followed the installed ESP-IDF firmware, so a good start does
+not show by itself that our code is complete. This list comes from the code
+and from the dumps that 47 runs made before their start.
+
+- **Written by us, whatever stood there.** PLL, sigma-delta, front end, bias
+  and RF top registers in `measured.c`, the filter trims, the PLL current, the
+  hop memory entry of the tuned frequency. Block `0x67` outlives a chip reset,
+  so in 46 runs it held the values of an earlier PHY. One run found it at its
+  reset state, and that start worked too (`20261222-014157-ob-1`) [measured].
+- **Not written, inherited while the bias stays on.** `0x62` regs 9 and 0x0a,
+  `0x63` reg 1, `0x6B` regs 1 and 2. After a libphy run with the bias still
+  on, our start left them at libphy's values (`20261221-191430-b3n-m2a`,
+  `20261221-191834-b3n-m2c`). With the bias off before the start they end at
+  their reset values. Both kinds of start received alike on channel 1
+  [measured, with the PHY of that time].
+- **Not written, but at reset.** The other registers of block `0x67`: the same
+  in all runs, the one with the block at reset included [measured].
+- **Missing: the temperature sensor's power.** `phy.c` does not set bits 23:22
+  of `0x60008850`. In the four runs that found them set, the reading worked.
+  In all others it gave nothing, and `pll-3` reports a timeout [measured].
+  Nothing but the temperature depends on it.
+- **Set by the boot loader, never by us, never tested.** BBPLL registers
+  (`0x66` regs 2, 3, 4 and 6), digital bias `0x61`, `0x69`, `0x6D`, `0x6A`
+  reg 3, the RTC words for power-up times, regulators and the RC clock, and
+  `0x6000E05C` and `0x6000E080`–`0x6000E08C`. ESP-IDF's boot loader had run
+  since power-on before every run, and a chip reset keeps the RTC domain.
+  Our own boot keeps the ROM's clock setup instead. Only a load after a cold
+  power-on, before any firmware has run, can test this.
+- **Not checked.** The gain memory from index `0x53` on, see "Receive
+  calibration".
+
+The first start after a load differs from the later ones in one more way: it
+changes the BBPLL's regs 9 and 0x0a right before the first PLL search, and
+raises the bias after a long pause. Whether this explains the one start
+without a lock is open [hypothesis].
+
 ### Steps still open
 
 - RC filter, digital LDO and bias trim searches. Their results are in
