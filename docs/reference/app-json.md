@@ -32,7 +32,7 @@ The names and the icon together take less than 4 KB. A key the builder does not 
 
 ## network
 
-An app may ask only the hosts it names here, and only after the owner has agreed to them.
+An app may ask only the hosts it names here, and only [while the owner allows it](http.md).
 
 ```json
 {

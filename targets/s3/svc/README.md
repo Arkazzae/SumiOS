@@ -825,10 +825,15 @@ which has no I/O, so the simulator refuses with the same code.
   the fields. Any change of the section asks again. Only official
   packages start, so the id alone names the file. Before packages of
   other sources may start, the source has to go into that name.
-* **The owner's word** ([`access.c`](access.c)) comes from the Cardputer
-  or from the form in the USB Portal. [`consent.c`](../consent.c) asks
-  before the app starts, at the first open and after any change of the
-  section. Without that word every request is `OS_DENIED`, and the app
+* **Who may connect** is one answer, `access_word` in
+  [`access.c`](access.c). An official app with fixed hosts only may,
+  unless its id is in the store under `S3_TAKEN_KEY`, the list of apps
+  the owner took the permission back from. While that list cannot be
+  read, and for every other app, the file above decides.
+* **The owner's word** comes from the Cardputer or from the form in the
+  USB Portal. [`consent.c`](../consent.c) asks before the app starts, at
+  the first open and after any change of the section, and its list in
+  Settings takes the word back. Without it every request is `OS_DENIED`, and the app
   opens all the same. Beside the account lies `/accounts/<app>.had`, the
   section agreed to, so that both can show what an update changed. It
   decides nothing.
@@ -845,7 +850,9 @@ which has no I/O, so the simulator refuses with the same code.
 [`test_svc_http.c`](../tests/test_svc_http.c) runs this on the real job
 layer, room, client and TLS against a local server, stops a request at
 every turn, and looks for the token in the lent page after each case.
-[`test_rules.c`](../tests/test_rules.c) covers the rules. The QEMU test
+[`test_rules.c`](../tests/test_rules.c) covers the rules, and
+[`test_hosts.c`](../tests/test_hosts.c) puts the same cases to the page,
+`os_http`, the forms and the list in Settings. The QEMU test
 makes the requests of a [small app](../../../tests/device/svc_qemu/app)
 with the hosts and the account of its package.
 
@@ -853,7 +860,7 @@ with the hosts and the account of its package.
 
 [`settings.c`](settings.c) answers the forms of the [USB
 Portal](../net/README.md): the list of installed official apps with an
-account, and one request each to read, agree, save and forget.
+account, and one request each to read, agree, take back, save and forget.
 
 * **The seven services** go through `direct_run` with the release's
   `settings` and `save`. Its accounts are leases, so the end of the
@@ -870,8 +877,9 @@ account, and one request each to read, agree, save and forget.
   list is empty while the Portal has the page. An app that is only on the
   card shows up after it was opened once.
 
-Nothing calls `access_remove` when an app goes, because the native
-system cannot remove an app yet. The form can forget the account.
+To forget deletes the files and allows nothing: what was taken back stays
+so. `access_remove`, for an app that goes, also takes it off the list.
+Nothing calls it, because the native system cannot remove an app yet.
 
 [`test_net.py`](../tests/test_net.py) runs all of it over the simulated
 cable with the FAT fixture, and [`test_files.c`](../tests/test_files.c)

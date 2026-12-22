@@ -34,8 +34,9 @@ plaintext HTTP. Keep the computer's connection sharing turned off.
    [accounts of apps](../svc/README.md#accounts-in-the-usb-portal): Mail,
    Nami, News, GitHub, Docker, FTP and SSH, and every app that
    [declares its hosts](../../../docs/reference/app-json.md#network).
-   For such an app it says where the app connects, asks for your consent,
-   and says what changed when an update asks again. A saved password is
+   For such an app it says where the app connects, asks for your consent
+   where that is needed, takes it back, and says what changed when an
+   update asks again. A saved password is
    never sent back. An app that is only on the card is listed after you
    opened it once.
 6. Sign out to end one session. Esc on the Cardputer ends every session,
