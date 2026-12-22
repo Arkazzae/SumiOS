@@ -1,0 +1,10 @@
+{
+  "id": "asker",
+  "name": "Asker",
+  "version": "1.0.0",
+  "network": {
+    "hosts": ["{server}", "cdn.example.test:8443"],
+    "account": "server user token*",
+    "auth": {"header": "Authorization", "value": "Bearer {token}", "hosts": ["{server}"]}
+  }
+}

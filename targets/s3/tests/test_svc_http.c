@@ -33,6 +33,10 @@
 #include "sumios/http.h"
 #include "system/services.h"
 #include "system/settings.h"
+#include "../../../tests/device/svc_qemu/app/asks.h"
+#define app_network asker_section
+#include "asker_network.h"
+#undef app_network
 
 enum { DAY = 86400, REPLIES = 5, REPLY_MAX = 24576, HANG_MS = 60000 };
 
@@ -779,6 +783,12 @@ static void failures(void)
     CHECK_EQ(shared->connections, 2);
     CHECK(ms - begun >= 60000 && ms - begun < 61000);
     settled();
+    /* A length over the limit is refused at once, not after the body. */
+    raw(0, "GET a.example.test/", STALL, "HTTP/1.1 200 OK\r\nContent-Length: 1001\r\n\r\n", "x", 1);
+    uint32_t asked = ms;
+    CHECK_EQ(get(A, 0), OS_TOO_LARGE);
+    CHECK(ms - asked < 1000);
+    settled();
     /* While the body comes, the account is gone from the page. */
     raw(0, "GET a.example.test/", STALL, "HTTP/1.1 200 OK\r\nContent-Length: 9\r\n\r\n", "x", 1);
     fresh();
@@ -952,6 +962,76 @@ static void account(void)
     settled();
 }
 
+/* The calls of the QEMU test's probe, in its order, with the section of
+ * its app's package and the same answers. */
+#define SERVER "app.example.test:8443"
+static int asker(unsigned which)
+{
+    int e = os_http(&asks[which]);
+    return e == OS_PENDING ? finish_read() : e;
+}
+
+static void qemu_app(void)
+{
+    char *work = malloc(RULES_ACCOUNT), user[16];
+    declares = asker_section;
+    declares_size = sizeof asker_section;
+    missing = false;
+    strcpy(file, "server=" SERVER "\nuser=anna\ntoken*=" TOKEN "\n");
+    fresh();
+    /* Refused twice with no turn between, and the job is gone at once. */
+    CHECK_EQ(os_http(&asks[ASK_ME]), OS_DENIED);
+    CHECK(!os_account("user", user, sizeof user));
+    CHECK(access_agree("shop", asker_section, sizeof asker_section, work));
+    CHECK_EQ(os_http(&asks[ASK_OTHER]), OS_DENIED);
+    CHECK(!os_account("token", user, sizeof user));
+    CHECK(os_account("user", user, sizeof user) && !strcmp(user, "anna"));
+    CHECK_EQ(svc_task(0)->state, S3_FIBER_DONE);
+    CHECK_EQ(shared->connections, 0);
+    settled();
+
+    answer(0, "GET " SERVER "/me", "200 OK", "{}");
+    answer(1, "PUT " SERVER "/items/1", "201 Created", "saved");
+    redirect(2, "GET " SERVER "/move", "302 Found", "https://cdn.example.test:8443/file");
+    answer(3, "GET cdn.example.test:8443/file", "200 OK", "the file");
+    answer(4, "GET " SERVER "/missing", "404 Not Found", "none");
+    CHECK_EQ(asker(ASK_ME), 2);
+    CHECK_EQ(svc_task(0)->state, S3_FIBER_DONE);
+    CHECK_EQ(asker(ASK_ADD), 5);
+    CHECK(meta.status == 201 && strstr(shared->request, "\r\n\r\ntwo\nlines"));
+    CHECK_EQ(asker(ASK_MOVE), 8);
+    CHECK_EQ(asker(ASK_MISSING), 4);
+    CHECK_EQ(meta.status, 404);
+#define SENT " [Bearer " TOKEN "]\n"
+    CHECK(!strcmp(shared->log, "GET " SERVER "/me" SENT "PUT " SERVER "/items/1" SENT "GET " SERVER "/move" SENT
+                  "GET cdn.example.test:8443/file []\nGET " SERVER "/missing []\n"));
+    settled();
+
+    /* Dropped before its first turn, then asked again at once and dropped
+     * with half of the answer there. */
+    raw(0, "GET " SERVER "/slow", STALL, "HTTP/1.1 200 OK\r\nContent-Length: 100\r\n\r\n", "half", 4);
+    fresh();
+    CHECK_EQ(os_http(&asks[ASK_SLOW]), OS_PENDING);
+    os_cancel();
+    CHECK_EQ(os_http_read(out, 512, NULL), OS_FAILED_REQUEST);
+    CHECK_EQ(svc_task(0)->state, S3_FIBER_DONE);
+    CHECK_EQ(shared->connections, 0);
+    CHECK_EQ(os_http(&asks[ASK_SLOW]), OS_PENDING);
+    for (uint32_t from = ms; ms - from < 5000;)
+        turn();
+    CHECK_EQ(os_http_read(out, 512, NULL), OS_PENDING);
+    os_cancel();
+    CHECK_EQ(os_http_read(out, 512, NULL), OS_FAILED_REQUEST);
+    CHECK(!strcmp(shared->log, "GET " SERVER "/slow" SENT));
+    settled();
+    missing = true;
+    CHECK_EQ(os_http(&asks[ASK_ME]), OS_DENIED);
+    settled();
+    free(work);
+    declares = section;
+    declares_size = sizeof section;
+}
+
 int main(void)
 {
     signal(SIGPIPE, SIG_IGN);
@@ -979,6 +1059,9 @@ int main(void)
         svc_posix_route(hosts[i], 443, server_port);
     svc_posix_route("a.example.test", 8443, server_port);
     svc_posix_route("a.example.test", 9443, server_port);
+    svc_posix_route("app.example.test", 8443, server_port);
+    svc_posix_route("cdn.example.test", 8443, server_port);
+    svc_posix_route("news.example.test", 443, server_port);
 
     svc_room_lend(page, lent = sizeof page);
     CHECK_EQ(rules_section(section, sizeof section), sizeof section);
@@ -997,6 +1080,7 @@ int main(void)
     failures();
     one_job();
     stops();
+    qemu_app();
     CHECK(svc_room_recall());
 
     stop_server();

@@ -29,6 +29,10 @@ cc -std=c17 -O2 -Wall -Wextra -Werror $ssl -Itests "$src/wg_peer.c" tests/wg_pee
 # SSH host keys, a login key and the image's view of them, for this build.
 "$python" -B "$src/ssh_keys.py" "$dest"
 "$python" -B tls/roots.py tls/roots/names.txt tls/roots/mozilla.crt "$dest/roots.c"
+# The test app's package, as an author builds it. asker.c gives os_http its
+# network section.
+"$python" -B ../../tools/apps/build.py "$src/app" --out "$dest"
+od -An -v -tu1 "$dest/asker.app" | sed 's/ *\([0-9][0-9]*\)/\1,/g' >"$dest/asker.inc"
 system=../../components/system/src
 # The release Weather files compile unchanged. snprintf and strtod are the
 # native subsets. S3_BOOT_APPS gives the store room for app values and
@@ -54,7 +58,8 @@ done
 # on leases in the room (svc/glue.c), with the native job layer and the
 # private account files.
 for file in "$system/direct/direct.c" "$system/direct/feeds.c" "$system/direct/api.c" \
-           "$system/direct/mail.c" "$system/direct/ftp.c" svc/network.c svc/jobs.c svc/accounts.c svc/ssh.c; do
+           "$system/direct/mail.c" "$system/direct/ftp.c" svc/network.c svc/jobs.c svc/app_http.c \
+           svc/accounts.c svc/ssh.c; do
     n=$((n + 1))
     heap="-Dcalloc=svc_direct_calloc -Dmalloc=svc_direct_malloc -Dfree=svc_direct_free"
     case $file in *mail.c) heap="-Dmalloc=svc_lent_malloc -Dfree=svc_lent_free" ;; svc/*) heap= ;; esac
@@ -77,7 +82,7 @@ for file in svc/card.c card/fat.c card/names.c card/volume.c card/directory.c ca
         -c "$file" -o "$dest/obj/s3shell-svc-$n-${file##*/}.o"
 done
 for file in svc/glue.c svc/chat.c svc/md5.c "$system/chat_wire.c" "$system/album_jpeg.c" \
-           "$gfx/src/text.c" "$src/apps.c"; do
+           "$gfx/src/text.c" "$src/apps.c" "$src/asker.c"; do
     n=$((n + 1))
     "$cc" $flags -c "$file" -o "$dest/obj/s3shell-svc-$n-${file##*/}.o"
 done

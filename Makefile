@@ -967,6 +967,11 @@ $(BUILD)/test_s3_svc_jobs: targets/s3/tests/test_svc_jobs.c targets/s3/svc/jobs.
 	$(CC) $(CFLAGS) $(SAN) -Itargets/s3/tls -Itargets/s3/svc/compat -Icomponents/system/src/direct \
 	    -o $@ $(filter %.c,$^) -lpthread
 
+# The declared hosts of the QEMU service test's app.
+$(BUILD)/asker_network.h: tests/device/svc_qemu/app/app.json tools/apps/network.py
+	@mkdir -p $(@D)
+	python3 -B tools/apps/network.py $< >$@.tmp && mv $@.tmp $@
+
 # os_http on the same layer and the real client, against a local server.
 S3_SVC_HTTP := $(addprefix targets/s3/svc/,room.c conn.c http.c rules.c trust.c tasks.c jobs.c app_http.c) \
                targets/s3/fiber.c targets/s3/tests/fiber_host.c targets/s3/tests/svc_posix.c \
@@ -974,10 +979,11 @@ S3_SVC_HTTP := $(addprefix targets/s3/svc/,room.c conn.c http.c rules.c trust.c 
 $(BUILD)/test_s3_svc_http: targets/s3/tests/test_svc_http.c $(S3_SVC_HTTP) $(S3_TLS_CHAIN) $(S3_TLS) \
                            $(S3_TLS_HEADERS) $(wildcard targets/s3/svc/*.h targets/s3/svc/compat/*/*.h) \
                            targets/s3/fiber.h targets/s3/tests/svc_posix.h targets/s3/tests/lockstep.h \
-                           components/system/src/direct/direct.h $(HEADERS)
+                           components/system/src/direct/direct.h tests/device/svc_qemu/app/asks.h \
+                           $(BUILD)/asker_network.h $(HEADERS)
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) $(SAN) $(OPENSSL_FLAGS) -DSVC_TEST_TRUST -Itargets/s3/tls -Itargets/s3/svc/compat \
-	    -Icomponents/system/src/direct -Itargets/s3/tests -o $@ $< $(S3_SVC_HTTP) $(S3_TLS) \
+	    -Icomponents/system/src/direct -Itargets/s3/tests -I$(BUILD) -o $@ $< $(S3_SVC_HTTP) $(S3_TLS) \
 	    $(LDLIBS) -lssl -lcrypto -lpthread
 
 $(BUILD)/test_s3_svc_stack: targets/s3/tests/test_svc_stack.c targets/s3/svc/stack.c targets/s3/svc/stack.h \

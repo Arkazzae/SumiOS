@@ -194,7 +194,8 @@ Built with the native flags (`-Os`, Xtensa GCC 15.2). Sizes are from
 | `fiber_s3.S` | 110 | 0 |
 | `svc/room.c` | 1,582 | 34,680 |
 | `svc/conn.c` | 1,479 | 0 |
-| `svc/http.c` | 4,261 | 0 |
+| `svc/http.c` | 4,449 | 0 |
+| `svc/rules.c` | 4,313 | 0 |
 | `svc/network.c` | 1,689 | 48 |
 | `svc/download.c` | 371 | 0 |
 | `svc/md5.c` | 799 | 0 |
@@ -208,8 +209,9 @@ Built with the native flags (`-Os`, Xtensa GCC 15.2). Sizes are from
 | `svc/system_update.c` | 3,396 | 718 |
 | `svc/glue.c` | 409 | 36 |
 | `svc/chat.c` | 2,136 | 371 |
-| `svc/jobs.c` | 1,358 | 24 |
-| `svc/accounts.c` | 1,225 | 4 |
+| `svc/jobs.c` | 1,524 | 20 |
+| `svc/app_http.c` | 1,582 | 0 |
+| `svc/accounts.c` | 2,185 | 4 |
 | `svc/card.c` | 534 | 140 |
 
 `room.c` holds the one connection, 24,272 bytes and mostly the TLS
@@ -801,6 +803,41 @@ on virtual time, offline by setting and by link, and three back-to-back
 lease, no task and the radio let go. [`test_files.c`](../tests/test_files.c)
 stores, replaces, restores and removes profiles on the FAT fixture and
 checks that no app call reaches them.
+
+## HTTPS for apps
+
+[`app_http.c`](app_http.c) gives an app `os_http`, `os_http_read` and
+`os_account` ([`http.h`](../../../sdk/include/sumios/http.h)) on the same
+job as `os_request`. What an app may ask is in [`rules.c`](rules.c),
+which has no I/O, so the simulator refuses with the same code.
+
+* **What the app declares** is the `network` section of its package, made
+  by [`network.py`](../../../tools/apps/network.py) and read in place from
+  the mapped package. `app_host.c` finds it for the open app.
+* **What the owner allowed and typed** is `/accounts/<app>.net`, one of
+  the private files: the SHA-256 of the section the owner agreed to, then
+  the fields. Any change of the section asks again. Only official
+  packages start, so the id alone names the file. Before packages of
+  other sources may start, the source has to go into that name.
+* **`access_agree` and `access_remove`** ([`access.h`](access.h)) have no
+  caller yet. Until the Portal or a screen asks the owner, every request
+  is `OS_DENIED`.
+* **Before a byte leaves** the hosts, the header lines and the auth header
+  are checked against one reading of that file. A refused request opens no
+  connection and asks no DNS question.
+* **Redirects**, at most three, go only to declared hosts over HTTPS. The
+  auth header is dropped for good when the host or port changes.
+* **Memory** is one lease: the job, the request and room for the answer,
+  at least 3,200 bytes. Until the last head has come that room holds the
+  account file and the auth header, and both are cleared before the body
+  is read. Nothing is in BSS.
+
+[`test_svc_http.c`](../tests/test_svc_http.c) runs this on the real job
+layer, room, client and TLS against a local server, stops a request at
+every turn, and looks for the token in the lent page after each case.
+[`test_rules.c`](../tests/test_rules.c) covers the rules. The QEMU test
+makes the requests of a [small app](../../../tests/device/svc_qemu/app)
+with the hosts and the account of its package.
 
 ## Mail and FTP
 

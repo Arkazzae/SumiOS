@@ -77,8 +77,11 @@ MAC = bytes.fromhex("020000000053")
 HOSTS = ["api.open-meteo.com", "news.example.test", "music.example.test", "chat.example.test",
          "mail.example.test", "smtp.example.test", "ftp.example.test", "radio.example.test",
          "api.github.com", "ssh.example.test"]
+APP_HOSTS = ["app.example.test", "cdn.example.test"]  # the test app's, on APP_PORT
+APP_PORT = 8443
+APP_TOKEN = "asker-token-1"
 VPN_HOST = "vpn.example.test"  # the WireGuard server, on RESOLVER's address through the hub
-NAMES = {"pool.ntp.org": RESOLVER, **{host: FORWARD for host in HOSTS}, VPN_HOST: RESOLVER}
+NAMES = {"pool.ntp.org": RESOLVER, **{host: FORWARD for host in HOSTS + APP_HOSTS}, VPN_HOST: RESOLVER}
 WG_PORT = 51820
 NTP_EPOCH = 2208988800
 
@@ -226,6 +229,24 @@ def docker_answer(method, path):
     if method == "POST" and path == f"/containers/{CONTAINER}/restart":
         return host, b"HTTP/1.1 204 No Content\r\n\r\n"
     return None, b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\n\r\n"
+
+
+APP_ANSWERS = {
+    "GET /me": ("app", b"HTTP/1.1 200 OK\r\nContent-Type: Application/JSON; charset=utf-8\r\n"
+                       b"Transfer-Encoding: chunked\r\n\r\n" + chunked(b'{"name":"Anna"}', 4)),
+    "PUT /items/1": ("app", b"HTTP/1.1 201 Created\r\nContent-Length: 5\r\n\r\nsaved"),
+    "GET /move": ("app", b"HTTP/1.1 302 Found\r\nLocation: https://cdn.example.test:8443/file\r\n"
+                         b"Content-Length: 5\r\n\r\nmoved"),
+    "GET /file": ("cdn", b"HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: 8\r\n\r\nthe file"),
+    "GET /missing": ("app", b"HTTP/1.1 404 Not Found\r\nContent-Type: text/plain\r\nContent-Length: 4\r\n\r\nnone"),
+    "GET /slow": ("app", b"HTTP/1.1 200 OK\r\nContent-Length: 100\r\n\r\nhalf"),
+}
+
+
+def app_answer(method, path):
+    """The test app's server (app/asks.h) for one request line."""
+    name, reply = APP_ANSWERS.get(f"{method} {path}", (None, b"HTTP/1.1 500 Unexpected\r\nContent-Length: 0\r\n\r\n"))
+    return name and f"{name}.example.test:{APP_PORT}", reply
 
 
 def signed(path):
@@ -482,7 +503,7 @@ class Https(threading.Thread):
             tls.settimeout(30)
             try:
                 exchange["notified"] = tls.recv(1) == b""
-            except ssl.SSLError:
+            except (ssl.SSLError, ConnectionResetError):
                 exchange["notified"] = False
             conn.close()
         except Exception as error:  # Reported by the main thread.
@@ -539,6 +560,12 @@ class Radio(threading.Thread):
             self.error = error
         finally:
             conn.close()
+
+
+class AppServer(Https):
+    """What the test app asks through os_http."""
+
+    answer = staticmethod(app_answer)
 
 
 class Docker(Https):
@@ -803,6 +830,46 @@ def check_vpn(lines, server, hub):
     return f"up in {up[1]} guest ms, echo in {udp[1]} ms, {hub.wg_frames} datagrams to the server"
 
 
+HTTP_MARKERS = ["@svc-http-rules", "@svc-http-get", "@svc-http-put", "@svc-http-move", "@svc-http-missing",
+                "@svc-http-cancel"]
+
+
+def check_http(lines, server):
+    """os_http for the test app: what the guest said, and what the server
+    saw, in order. Nothing came for the refused requests, and the account's
+    header went to its own host only."""
+    if lines[0].split() != ["@svc-http-rules", "-4", "0", "-4", "0", "anna"]:
+        raise RuntimeError(f"Unexpected os_http refusals {lines[0]}")
+    want = [("15", "200", "application/json", '{"name":"Anna"}'), ("5", "201", "-", "saved"),
+            ("8", "200", "text/plain", "the file"), ("4", "404", "text/plain", "none")]
+    peaks = []
+    for line, answer in zip(lines[1:5], want):
+        parts = fields(line, 6)
+        if (parts[2], *parts[4:]) != answer:
+            raise RuntimeError(f"Unexpected os_http answer {line}")
+        peaks.append(f"{parts[0][len('@svc-http-'):]} {parts[3]}")
+    cancel = lines[5].split()
+    if cancel[2:] != ["-5", "-1", "-5", "1", "-4"]:
+        raise RuntimeError(f"Unexpected os_http cancel {lines[5]}")
+    asked = [e["request"].split(b" HTTP/1.1\r\n", 1)[0].decode("ascii", "replace") for e in server.exchanges]
+    if asked != ["GET /me", "PUT /items/1", "GET /move", "GET /file", "GET /missing", "GET /slow"]:
+        raise RuntimeError(f"Unexpected os_http requests {asked}")
+    for e, request in zip(server.exchanges, asked):
+        head = e["request"].decode("ascii", "replace")
+        auth = re.findall(r"\r\nAuthorization: ([^\r]*)", head, re.IGNORECASE)
+        expected = [] if request in ("GET /file", "GET /missing") else [f"Bearer {APP_TOKEN}"]
+        if auth != expected or f"\r\nHost: {e['host']}\r\n" not in head or APP_TOKEN in head.split("\r\n")[0]:
+            raise RuntimeError(f"Unexpected os_http request {head!r}")
+        if not e["notified"] and request != "GET /slow":
+            raise RuntimeError(f"The guest did not end TLS with close_notify after {request}")
+    first, second = (server.exchanges[i] for i in (0, 1))
+    if b"\r\nAccept: application/json\r\n" not in first["request"]:
+        raise RuntimeError(f"The app's header is missing in {first['request']!r}")
+    if second["body"] != b"two\nlines" or b"\r\nContent-Type: text/plain\r\n" not in second["request"]:
+        raise RuntimeError(f"Unexpected os_http body {second['request']!r} {second['body']!r}")
+    return f"fiber peaks {', '.join(peaks)}, dropped in {cancel[1]} guest ms"
+
+
 def main():
     qemu = shutil.which(os.environ.get("QEMU_XTENSA", "qemu-system-xtensa"))
     if not qemu:
@@ -820,8 +887,9 @@ def main():
     hub = Hub(dns, sntp, wg.address)
     hub.start()
     with tempfile.TemporaryDirectory(prefix="sumi-svc-") as work:
-        https, daemon = Https(work), Docker(work)
+        https, daemon, apps_server = Https(work), Docker(work), AppServer(work)
         https.start()
+        apps_server.start()
         daemon.start()
         imap, smtp, ftp = (kind(https.context) for kind in (scripted.Imap, scripted.Smtp, scripted.Ftp))
         for server in (imap, smtp, ftp):
@@ -834,7 +902,7 @@ def main():
         disk.write_bytes(compose(LAYOUT, *programs(BUILD)))
         sshd = Sshd(work)
         ports = {443: https.port, 993: imap.port, 465: smtp.port, 21: ftp.port, scripted.DATA_PORT: ftp.data_port,
-                 80: radio.port, 2376: daemon.port}
+                 80: radio.port, 2376: daemon.port, APP_PORT: apps_server.port}
         if sshd.ready:
             ports[22] = sshd.port
         else:
@@ -864,7 +932,7 @@ def main():
                                           "@svc-ftp-put", "@svc-ftp-cut", "@svc-radio", "@svc-github-list",
                                           "@svc-github-issue", "@svc-github-diff", "@svc-github-jobs",
                                           "@svc-docker-list", "@svc-docker-logs", "@svc-docker-restart", *SSH_MARKERS,
-                                          *VPN_MARKERS, "@svc-apps", "@svc-done"], timeout)
+                                          *VPN_MARKERS, *HTTP_MARKERS, "@svc-apps", "@svc-done"], timeout)
             except RuntimeError:
                 print(f"The network at {time.monotonic():.3f}: hub {hub.error!r}, dns {dns.error!r} "
                       f"alive {dns.is_alive()} asked {dns.asked}, https {https.error!r}, "
@@ -878,13 +946,15 @@ def main():
                     p.kill()
         https.server.close()
         daemon.server.close()
+        apps_server.server.close()
         for server in (imap, smtp, ftp, radio):
             server.server.close()
         sshd.stop()
         wg.stop()
         ssh_peaks = check_ssh(found[29:34], sshd)
         vpn_said = check_vpn(found[34:38], wg, hub)
-    for part in (https, daemon, imap, smtp, ftp, radio, hub, dns, sntp):
+        http_said = check_http(found[38:44], apps_server)
+    for part in (https, daemon, apps_server, imap, smtp, ftp, radio, hub, dns, sntp):
         if part.error:
             raise part.error
     lease = found[2].split()
@@ -974,16 +1044,16 @@ def main():
             "\r\nIcy-MetaData: 1\r\n" not in radio.requests[0]:
         raise RuntimeError(f"Unexpected radio requests {radio.requests}")
     # The spare slot ran the mirror in the queue step: idle or done, never parked.
-    apps = found[38].split()[1:]
+    apps = found[-2].split()[1:]
     if apps[:5] != ["0", "0", "0", "0", "0"] or apps[5] not in ("0", "3"):
-        raise RuntimeError(f"Memory left in use {found[38]}")
+        raise RuntimeError(f"Memory left in use {found[-2]}")
     # Weather and the mirror at once on one connection: the mirror waits.
     queue = [int(v) for v in found[6].split()[1:]]
     if queue[1:7] != [0, 0, len(FORECAST), 1, 0, 1]:
         raise RuntimeError(f"Unexpected line through the room {found[6]}")
     # A retry on a busy host repeats a question, so compare first sightings.
     names = list(dict.fromkeys(dns.asked))
-    if names != ["pool.ntp.org", *HOSTS, VPN_HOST]:
+    if names != ["pool.ntp.org", *HOSTS, VPN_HOST, *APP_HOSTS]:
         raise RuntimeError(f"Unexpected DNS questions {dns.asked}")
     if not sntp.asked:
         raise RuntimeError("No SNTP request reached the server")
@@ -1001,7 +1071,7 @@ def main():
           f"chat {chat_line[1]}; Subsonic tokens, feeds, cover pixels and the chat answer checked")
     print(f"svc_qemu fiber peaks of {peak[2]} bytes: Weather {peak[1]}, News {news[3]}, "
           f"albums {albums[3]}, cover {cover[3]}, play {play[3]}, chat {chat_line[3]}; "
-          f"whole run {(times[39] - started):.1f} s")
+          f"whole run {(times[-1] - started):.1f} s")
     print(f"svc_qemu one connection, Weather and a second download (on a borrowed stack) at once: one waited, "
           f"both done in {queue[0]} guest ms, a third task refused; peaks {queue[7]} and "
           f"{queue[9]} of {queue[8]} bytes")
@@ -1030,6 +1100,8 @@ def main():
     print(f"svc_qemu SSH against sshd: exec, an answer cut at 4096, a failing command, a wrong pin "
           f"and a wrong password, fiber peaks {ssh_peaks}")
     print(f"svc_qemu WireGuard against the build's server through the hub: {vpn_said}")
+    print(f"svc_qemu os_http for an app with declared hosts: refusals, the account's header on its own host "
+          f"only, a PUT, a redirect, a 404 and a cancel checked, {http_said}")
 
 
 if __name__ == "__main__":

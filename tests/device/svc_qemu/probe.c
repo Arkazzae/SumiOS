@@ -42,6 +42,9 @@
 #include "card/files.h"
 #include "../tests/ram_card.h"
 #include "apps.h"
+#include "app/asks.h"
+#include "svc/access.h"
+#include "svc/rules.h"
 #include "radio/radio.h"
 #include "freertos/task.h"
 #include "ca.h"
@@ -925,6 +928,122 @@ static bool vpn(void)
     return s == OS_VPN_CONNECTED && closed && links == 1;
 }
 
+/* ---- os_http ------------------------------------------------------------- */
+
+static os_http_meta_t meta;
+
+static bool http_pending(void)
+{
+    answer.result = os_http_read(answer.out, sizeof answer.out - 1, &meta);
+    return answer.result == OS_PENDING;
+}
+
+static bool http_gone(void)
+{
+    return svc_task(0)->state == S3_FIBER_DONE;
+}
+
+/* The token is nowhere on the page the app lends. */
+static bool no_trace(void)
+{
+    static const char token[] = ASKER_TOKEN;
+    for (size_t i = 0; i + sizeof token - 1 <= sizeof tail; ++i)
+        if (!memcmp(tail + i, token, sizeof token - 1))
+            return false;
+    return true;
+}
+
+/* One request of the test app: the marker, the guest ms, the result, the
+ * worker's peak, the status, the type and the answer. */
+static bool http_ask(const char *marker, unsigned which)
+{
+    memset(answer.out, 0, sizeof answer.out);
+    meta = (os_http_meta_t){0};
+    uint32_t start = now();
+    if (os_http(&asks[which]) != OS_PENDING || !until(http_pending, true, WAIT))
+        return fail("!svc-http-stuck\n");
+    const s3_fiber_t *fiber = svc_task(0);
+    uint32_t took = now() - start;
+    line_t l = {0};
+    put(&l, marker);
+    number(&l, took);
+    number(&l, answer.result);
+    number(&l, s3_fiber_peak(fiber));
+    number(&l, meta.status);
+    put(&l, " ");
+    put(&l, meta.type[0] ? meta.type : "-");
+    put(&l, " ");
+    text(&l, answer.out, sizeof answer.out - 1);
+    say(&l);
+    if (s3_fiber_peak(fiber) * 3 / 2 > fiber->size || !s3_fiber_intact(fiber))
+        return fail("!svc-margin\n");
+    if (os_http_read(answer.out, sizeof answer.out - 1, NULL) != OS_FAILED_REQUEST)
+        return fail("!svc-http-twice\n");
+    return http_gone() && !svc_room_stats().leases && no_trace();
+}
+
+/* The test app's requests, with the hosts and the account of its package:
+ * none before the owner agrees, none to a host it does not declare, then
+ * a GET and a PUT with the account's header, a redirect to a host that
+ * does not get it, a 404, and two that the app drops: one before it
+ * connects, one with half of its answer there. */
+static bool http(void)
+{
+    char user[16], token[16];
+    app_use("asker");
+    if (!app_asker_account())
+        return fail("!svc-http-account\n");
+    int early = os_http(&asks[ASK_ME]);
+    bool shown = os_account("user", user, sizeof user);
+    if (!app_asker_agree(answer.out))
+        return fail("!svc-http-agree\n");
+    int other = os_http(&asks[ASK_OTHER]);
+    line_t l = {0};
+    put(&l, "@svc-http-rules");
+    number(&l, early);
+    number(&l, shown);
+    number(&l, other);
+    number(&l, os_account("token", token, sizeof token));
+    put(&l, " ");
+    put(&l, os_account("user", user, sizeof user) ? user : "-");
+    say(&l);
+    if (!http_gone() || svc_room_stats().leases || !no_trace())
+        return fail("!svc-http-refused\n");
+    if (!http_ask("@svc-http-get", ASK_ME) || !http_ask("@svc-http-put", ASK_ADD) ||
+        !http_ask("@svc-http-move", ASK_MOVE) || !http_ask("@svc-http-missing", ASK_MISSING))
+        return fail("!svc-http\n");
+
+    if (os_http(&asks[ASK_SLOW]) != OS_PENDING)
+        return fail("!svc-http-slow\n");
+    os_cancel();
+    int first = os_http_read(answer.out, sizeof answer.out - 1, NULL);
+    if (!until(http_gone, false, WAIT) || svc_room_stats().leases)
+        return fail("!svc-http-cancel\n");
+    if (os_http(&asks[ASK_SLOW]) != OS_PENDING)
+        return fail("!svc-http-slow\n");
+    /* Longer than whole requests take, so half of the answer is there. */
+    for (uint32_t start = now(); now() - start < 5000;)
+        turn();
+    int waiting = os_http_read(answer.out, sizeof answer.out - 1, NULL);
+    uint32_t start = now();
+    os_cancel();
+    int second = os_http_read(answer.out, sizeof answer.out - 1, NULL);
+    if (!until(http_gone, false, WAIT) || svc_room_stats().leases || !no_trace())
+        return fail("!svc-http-cancel\n");
+    l = (line_t){0};
+    put(&l, "@svc-http-cancel");
+    number(&l, now() - start);
+    number(&l, first);
+    number(&l, waiting);
+    number(&l, second);
+    /* With the account the owner's word goes too. */
+    number(&l, access_remove("asker"));
+    number(&l, os_http(&asks[ASK_ME]));
+    say(&l);
+    app_use(NULL);
+    return true;
+}
+
 /* Every block came back and none was missing but Nami's in the small page. */
 static bool settled(void)
 {
@@ -1066,6 +1185,6 @@ void probe(void)
         return (void)fail("!svc-accounts\n");
     if (offline() && lease() && synced() && weather() && queue() && lent(news) && lent(nami) &&
         lent(chat) && lent(mail) && lent(ftp) && lent(radio) && lent(github) && lent(docker) &&
-        lent(ssh) && lent(vpn) && settled())
+        lent(ssh) && lent(vpn) && lent(http) && settled())
         emit("@svc-done\n");
 }

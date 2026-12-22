@@ -4,13 +4,14 @@
 #include <fcntl.h>
 #include <netinet/in.h>
 #include <poll.h>
+#include <stdlib.h>
 #include <string.h>
 #include <sys/socket.h>
 #include <unistd.h>
 #include "svc_posix.h"
 #include "../svc/transport.h"
 
-enum { SOCKETS = 8, ROUTES = 8 };
+enum { SOCKETS = 8, ROUTES = 12 };
 
 static struct {
     int fd;
@@ -34,6 +35,7 @@ void svc_posix_route(const char *host, uint16_t port, uint16_t to)
         routes[i].to = to;
         return;
     }
+    abort(); /* A lost route would pass for a refusal. */
 }
 
 unsigned svc_posix_open_count(void)
