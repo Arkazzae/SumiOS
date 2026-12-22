@@ -23,7 +23,7 @@ enum {
     HEAD = 1536,          /* Room for the head of an answer in the buffer. */
     SMALL = SEND - HEAD,  /* A body that fits behind it. */
     ANSWER = 512,         /* Where settings.h puts its answer in the room. */
-    ENTRY = 6 * OS_NAME_MAX + 96, /* The longest entry of a listing, and its end. */
+    LISTED = 6 * OS_NAME_MAX + 96, /* The longest entry of a listing, and its end. */
     ENTRIES = 16,         /* Read from the card in one step. */
     FILES = FILES_OPEN - 1, /* Connections with a file. One place stays for the rest. */
 };
@@ -500,7 +500,7 @@ static void list(s3_net_t *net, http_t *h, uint8_t *buffer)
     bool more = true, full = false;
     os_entry_t e;
     for (unsigned i = 0; i < ENTRIES && more && !full; ++i) {
-        full = ROOM - w->at < ENTRY;
+        full = ROOM - w->at < LISTED;
         if (full || !(more = os_folder_next(folder, &e)))
             break;
         h->place = file_place(folder);
