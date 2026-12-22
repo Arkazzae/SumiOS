@@ -102,7 +102,7 @@ interactive_objects() (
     "$python" -B boot/catalog/bind.py "$out/boot/apps" > "$shared/app_bind.h"
     flags="$common $freestanding -I. $interactive -DS3_MAPPED -DS3_COLD_BOOT -I$shared"
     sources=
-    for arg in $drivers $strips guard.c speaker.c $offline transfer_usb.c vault_random.c radio/phy/analog.c -I../../components/update/include \
+    for arg in $drivers $strips guard.c rtc.c speaker.c $offline transfer_usb.c vault_random.c radio/phy/analog.c -I../../components/update/include \
                card/read.c update/p256.c update/ota.c ../../components/update/src/update.c \
                ../../components/update/src/json.c update/official.c $mapped_sources $network; do
         case "$arg" in

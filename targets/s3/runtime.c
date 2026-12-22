@@ -34,6 +34,7 @@
 #endif
 #ifdef S3_GUARD
 #include "guard.h"
+#include "rtc.h"
 #include "played.h"
 #endif
 #ifdef S3_SERVICES
@@ -76,15 +77,23 @@ static inline unsigned cycles(void)
 #define send usb_send
 #endif
 
-static void report(char tag, unsigned a, unsigned b, unsigned c)
+enum { REPORT = 29 };
+static void put_report(char line[REPORT], char tag, unsigned a, unsigned b, unsigned c)
 {
     unsigned values[] = {a, b, c};
-    char line[29] = {tag};
+    line[0] = tag;
     for (unsigned i = 0; i < 3; ++i) {
         for (unsigned j = 0; j < 8; ++j)
             line[1 + i*9 + j] = "0123456789abcdef"[(values[i] >> (28 - j*4)) & 15];
         line[9 + i*9] = i == 2 ? '\n' : ' ';
     }
+    line[REPORT - 1] = 0;
+}
+
+static void report(char tag, unsigned a, unsigned b, unsigned c)
+{
+    char line[REPORT];
+    put_report(line, tag, a, b, c);
     send(line);
 }
 
@@ -753,6 +762,9 @@ static void interact(desktop_t *d)
     s3_arm(&s.tasks[TIMERS], 0, 4, 4);
     s3_arm(&s.tasks[INPUT], 0, 4, 4);
     s.clock.boundary = cycles();
+#ifdef S3_GUARD
+    s3_rtc_restore(d->now); /* The start is not in the system's clock. */
+#endif
     unsigned wakes = 0;
 #ifdef S3_COLD_BOOT
     s.tasks[SENSOR].run = motion;
@@ -766,6 +778,9 @@ static void interact(desktop_t *d)
         uint32_t previous = s.clock.ms;
         uint32_t now = s3_clock_update(&s.clock, cycles(), PER_MS);
         d->now += (int64_t)(now - previous) * 1000;
+#ifdef S3_GUARD
+        s3_rtc_keep(d->now);
+#endif
 #ifdef S3_CARD
         s3_play_time(d->now);
 #endif
@@ -838,6 +853,14 @@ static void interact(desktop_t *d)
 #ifdef S3_RECOVERY
             usb_send("@sumios-s3-recovery\n");
 #elif defined(S3_COLD_BOOT)
+#ifdef S3_GUARD
+            /* Why it started, the slow clock's period and the time, 0 for none. */
+            char line[REPORT];
+            int64_t utc = s3_wall_utc();
+            put_report(line, 'C', s3_rtc_cause(), S3_RTC->period, utc < 0 ? 0 : (unsigned)(utc / 1000000));
+            send(line);
+            usb_send(line);
+#endif
             usb_send("@sumios-s3-running\n");
 #endif
         }
@@ -865,6 +888,7 @@ void probe(unsigned entry)
     send("@ready\n");
 #ifdef S3_GUARD
     s3_guard_boot();
+    s3_rtc_restore(0); /* For the first picture. */
 #endif
     for (unsigned i = 0; i < 16; ++i)
         stack_guard[i] = 0xace0face;
