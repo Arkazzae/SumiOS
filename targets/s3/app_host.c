@@ -65,8 +65,9 @@ static void *state; /* Its state: the page, or in the arena for a large app. */
  * false again after every refusal, cancelled wait and close. It is safe to
  * keep: Settings and the store never run beside an app that is open or
  * waits, and the Portal then refuses to change the apps, so nothing replaces
- * its package meanwhile. What the owner took back is not in it: os_http reads that list each time. When apps from
- * other sources may start, they come here with false. */
+ * its package meanwhile. What the owner took back is not in it: os_http
+ * reads that list each time. When apps from other sources may start, they
+ * come here with false. */
 static bool official;
 #endif
 static const os_tilt_t *reading;
