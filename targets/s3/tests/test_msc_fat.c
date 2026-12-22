@@ -36,6 +36,11 @@ bool blocks_write(uint32_t lba, const uint8_t bytes[SD_BYTES])
 
 void blocks_stop(void) {}
 
+bool blocks_lent(void)
+{
+    return false;
+}
+
 bool os_time(os_time_t *out)
 {
     (void)out;

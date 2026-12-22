@@ -1,5 +1,6 @@
 /* SumiOS file handles live here, outside the package's 48 KiB state. */
 #include "files.h"
+#include "blocks.h"
 #include "directory.h"
 #include "../../../components/system/src/fat.h"
 #include <string.h>
@@ -28,6 +29,7 @@ static struct {
 } slots[FILES_OPEN];
 
 static uint8_t used;
+static bool lent; /* The table is somebody else's memory, see s3_files_lend. */
 #ifdef S3_BOOT_APPS
 static os_file_t stream;
 static uint32_t generation;
@@ -85,7 +87,23 @@ void s3_files_release(void)
         volume_release();
     used = 0;
     file_error = OS_OK;
-    memset(slots, 0, sizeof slots);
+    if (!lent)
+        memset(slots, 0, sizeof slots);
+}
+
+void *s3_files_lend(unsigned size)
+{
+    if (lent || used || !blocks_lent() || size > sizeof slots)
+        return NULL;
+    lent = true;
+    return memset(slots, 0, sizeof slots);
+}
+
+void s3_files_return(void)
+{
+    if (lent)
+        memset(slots, 0, sizeof slots);
+    lent = false;
 }
 
 bool file_busy(const item_t *item, bool exclusive)
@@ -113,7 +131,7 @@ bool file_busy(const item_t *item, bool exclusive)
 
 static int take(bool folder)
 {
-    int slot = place_take(&used);
+    int slot = lent ? -1 : place_take(&used);
     if (slot < 0) {
         file_fail(OS_FULL);
         return -1;
@@ -471,12 +489,13 @@ bool s3_temp_replace(os_file_t *file, const char *path)
 
 uint32_t file_place(const os_folder_t *folder)
 {
-    return folder->dir.slot;
+    return handle(folder, true, false) ? folder->dir.slot : 0;
 }
 
 void file_resume(os_folder_t *folder, uint32_t place)
 {
-    folder->dir.slot = place;
+    if (handle(folder, true, false))
+        folder->dir.slot = place;
 }
 
 bool file_held(const char *path)

@@ -66,6 +66,11 @@ static uint8_t *sector(uint32_t lba, bool *bad)
     return NULL;
 }
 
+bool blocks_lent(void)
+{
+    return false;
+}
+
 uint64_t blocks_start(void)
 {
     return ram_card.removed ? 0 : SECTORS;

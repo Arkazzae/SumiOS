@@ -10,7 +10,7 @@ static bool consume(void *context, const uint8_t *bytes, unsigned size)
 /* A lent card is left alone. The first step then ends as without a card. */
 static void start(card_reader_t *r, uint32_t now)
 {
-    if (!blocks_lent())
+    if (blocks_reserve(true))
         sd_start(&r->sd, now);
 }
 
@@ -72,6 +72,7 @@ enum card_status card_step(card_reader_t *r, uint32_t now)
 void card_stop(card_reader_t *r)
 {
     sd_stop(&r->sd);
+    blocks_reserve(false);
     if (r->update)
         memset(r->update, 0, sizeof *r->update);
     if (r->ota)

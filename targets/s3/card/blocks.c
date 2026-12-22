@@ -3,7 +3,7 @@
 #include <string.h>
 
 static sd_t card;
-static bool lent;
+static bool lent, reserved;
 
 #ifdef S3_FILE_TEST
 /* Only for the host and the deterministic application tour. */
@@ -33,7 +33,7 @@ static uint32_t milliseconds(unsigned start)
 
 bool blocks_lend(bool on)
 {
-    if (on && card.phase)
+    if (on && (card.phase || reserved))
         return false;
     lent = on;
     return true;
@@ -42,6 +42,19 @@ bool blocks_lend(bool on)
 bool blocks_lent(void)
 {
     return lent;
+}
+
+bool blocks_reserve(bool on)
+{
+    if (on && lent)
+        return false;
+    reserved = on;
+    return true;
+}
+
+bool blocks_reserved(void)
+{
+    return reserved;
 }
 
 uint64_t blocks_start(void)

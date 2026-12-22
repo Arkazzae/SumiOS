@@ -10,6 +10,10 @@ void blocks_stop(void);
 
 /* The card has one owner at a time. While it is lent to the USB drive,
  * blocks_start() answers as without a card and leaves the bus alone. Lending
- * fails while the card is started here. */
+ * fails while the card is started or reserved. */
 bool blocks_lend(bool on);
 bool blocks_lent(void);
+/* For the update readers, which start the card with an sd_t of their own.
+ * False while it is lent. */
+bool blocks_reserve(bool on);
+bool blocks_reserved(void);

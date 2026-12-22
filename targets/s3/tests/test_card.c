@@ -98,6 +98,11 @@ static void lent(void)
     card_stop(&reader);
     CHECK(!model.transfers && !model.started && !model.fault);
     CHECK(blocks_lend(false));
+    /* And the other way: not lent under a reader, until it has stopped. */
+    card_native_begin(&reader, 0, &stream);
+    CHECK(blocks_reserved() && !blocks_lend(true) && !blocks_lent());
+    card_stop(&reader);
+    CHECK(!blocks_reserved() && blocks_lend(true) && blocks_lend(false));
 }
 
 int main(void)

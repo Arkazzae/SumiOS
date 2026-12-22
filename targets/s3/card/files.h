@@ -5,6 +5,13 @@
  * file still open is dropped, an OS_APPEND one keeps what was written. */
 void s3_files_release(void);
 
+/* The table of open files as memory for the owner of a lent card, zeroed and
+ * aligned to 8 bytes. NULL unless blocks_lend(true) holds and no file is
+ * open. Nothing here touches it until s3_files_return, which clears it and
+ * comes before blocks_lend(false). A handle from before stays invalid. */
+void *s3_files_lend(unsigned size);
+void s3_files_return(void);
+
 /* The last time the card was looked for, it answered but held no FAT16 or
  * FAT32: exFAT, another format or none. */
 bool s3_card_foreign(void);
