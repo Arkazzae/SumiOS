@@ -780,8 +780,8 @@ receive path, the ladder's base and top, the five words of [Radio timing](#radio
 hearing trials used, and the step from channel to channel. It puts the
 arbiter back when it stops, because that word outlives a power-off. The
 ladder's top and the two copies of its base were set in every trial, so
-they are measured as a set. scan.c itself has not run yet: that is
-[run 7](#device-plan-passive-reception).
+they are measured as a set. scan.c itself ran in
+[run 7](#device-plan-passive-reception) and passed.
 
 ### What the PHY lacks
 
@@ -791,7 +791,7 @@ This describes the receive PHY in [../phy](../phy).
 | --- | --- |
 | Power, clocks, resets | Covered. Our PHY's first step sets clock bits 11, 16 and 17 and releases bits 9 to 13 of the reset register |
 | Front end and DC calibration | Covered for Wi-Fi. Unproven for Bluetooth |
-| Gain memory | Probably not missing. With its base in Wi-Fi's entries Bluetooth hears as well (`20261222-035013-middle`) `[measured]`. That it never needs the entries from 83 on follows from the base, but they were filled in every trial `[hypothesis]`. Run 7 leaves them out. In the library Wi-Fi uses the entries from 0, Bluetooth a ladder of its own from 83, at most 77 steps `[static]` `phy_rx_gain.o:wr_rx_gain_mem`, `set_rx_gain_table`. Our PHY fills 0 to 82 only. The base also stands in `0x60011848` bits 23:16 and `0x6001C0D0` bits 24:17, the top step in `0x6001C0A4` bits 21:15 |
+| Gain memory | Probably not missing. With its base in Wi-Fi's entries Bluetooth hears as well (`20261222-035013-middle`) `[measured]`. It never needs the entries from 83 on: run 7 left them out and heard (`20261222-041727-product`) `[measured]`. In the library Wi-Fi uses the entries from 0, Bluetooth a ladder of its own from 83, at most 77 steps `[static]` `phy_rx_gain.o:wr_rx_gain_mem`, `set_rx_gain_table`. Our PHY fills 0 to 82 only. The base also stands in `0x60011848` bits 23:16 and `0x6001C0D0` bits 24:17, the top step in `0x6001C0A4` bits 21:15 |
 | Bluetooth filter word | Not missing. `rom_bt_filter_reg` sets `0x60006100` bits 25, 23 and 22 `[static]`, and with our PHY alone they read set (`20261222-020008-scan`) `[measured]` |
 | Antenna switch | `ant_btrx_cfg` writes `0x6001C11C` bit 3, `0x600060B8` and `0x600060BC`. Only an application's call for several antennas reaches it `[static]`. The Cardputer has one |
 | Tuning to 2404, 2428 and 2482 MHz | Covered. The call ends at 2482 MHz, which channel 39 needs. See [The tuning call](#the-tuning-call) |
@@ -1025,8 +1025,7 @@ that exist only for Wi-Fi, the spur filter and the top octet of
 ## Device plan: passive reception
 
 Every step only receives. The main session starts the runs. Runs 1, 2, 4,
-5 and 6 are done and the receiver hears. Run 6 took the place of run 3.
-Run 7 is next.
+5, 6 and 7 are done and the receiver hears. Run 6 took the place of run 3.
 
 **Images.** Runs 1 to 6 used six lab images in RAM, loaded through the ROM's download
 mode, no flash write. They hold our receive PHY, core.c, a tuning call as
@@ -1189,6 +1188,25 @@ The rule, written before the run. All must hold:
 
 What the slow polls hear, miss or overrun is a record, not a condition. The
 arbiter and the transmit lines count there too.
+
+**It passed** (`20261222-041727-product`, `[measured]`, code of `190769ae`):
+
+| Part | Good PDUs | CRC errors | Events, all complete |
+| --- | --- | --- | --- |
+| Scan, 30 s | 217 on 37, 230 on 38, 287 on 39 | 4, 22, 4 | 294 |
+| Five starts of 3 s | 65, 69, 77, 78, 76 | 6, 12, 4, 3, 2 | 29 each |
+| Poll every 2 ms, 5 s | 129 | 5 | 48 |
+| Poll every 10 ms, 5 s | 114 | 10 | 45 |
+
+- No event was missed, no buffer overran, no PDU named a wrong channel. At most
+  three PDUs waited in a 2 ms poll and four in a 10 ms poll. The room was not
+  busy, so eight buffers are not proven for a busy one.
+- The arbiter's word went from `0x00003202` to `0x0C003202` and back each time.
+- The transmit lines read 0 throughout.
+- The longest poll that ended an event took 961 µs. It has a whole call of
+  `phy_tune_mhz` in it, so a cap search takes less than that.
+- The receiver stops and starts again without a new `phy_start`.
+- Between channels the scan is deaf for about 1 ms in 100.
 
 Silence rests on the status bit, the pbus lines and the argument above.
 A second radio that watches 2402, 2426 and 2480 MHz would prove it from
