@@ -2,6 +2,8 @@
  * that interrupts a GPIO10 conversion. No randomness is measured here. */
 #include "test.h"
 #include <string.h>
+#define S3_CLOCK_SWITCH
+unsigned s3_ticks_us;
 #define S3_ADC_TEST
 #include "../battery.c"
 
@@ -27,6 +29,10 @@ static uint32_t *rng_reg(uint32_t address)
         CHECK_EQ(digital[10], 0xafffff);
         CHECK(digital[1] & (1u << 24));
         CHECK(elapsed >= (reads ? 100u : 500u));
+        /* APB_SARADC_CLK_SEL 2 is the APB clock. Kilohertz at the converters. */
+        CHECK_EQ(digital[28] >> 21 & 3, 2);
+        unsigned apb = s3_ticks_us == 40 ? 40000 : 80000;
+        CHECK_EQ(apb / ((digital[28] & 255) + 1) / (digital[0] >> 7 & 255), 3333);
         elapsed = 0;
         if (++reads == lose_clock)
             digital[28] = 0;
@@ -73,8 +79,12 @@ static bool request(void)
     return ok;
 }
 
-int main(void)
+static void requests(void)
 {
+    memset(&chip, 0, sizeof chip);
+    chip.version = 1;
+    chip.reference = 100u << 1;
+    chip.raw = 2350;
     radio = 0x100;
     oscillator = 7;
     chip.analogue[7] = 0x65;
@@ -120,5 +130,12 @@ int main(void)
     chip.lost = 0;
     CHECK(request());
     CHECK_EQ(chip.lost, 0);
+}
+
+int main(void)
+{
+    for (s3_ticks_us = 40; s3_ticks_us <= 240; s3_ticks_us += 40)
+        if (s3_ticks_us != 120 && s3_ticks_us != 200)
+            requests();
     TEST_END();
 }

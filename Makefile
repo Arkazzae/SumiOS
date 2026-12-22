@@ -893,7 +893,8 @@ test-s3-ble-mutants:
 
 $(BUILD)/test_s3_vault_random: targets/s3/tests/test_vault_random.c targets/s3/tests/adc_model.h \
                                targets/s3/battery.c targets/s3/battery.h targets/s3/vault_random.c \
-                               targets/s3/vault.h targets/s3/boot/loader/sha256.h targets/s3/boot/loader/sha256.c \
+                               targets/s3/vault.h targets/s3/clock.h targets/s3/boot/loader/sha256.h \
+                               targets/s3/boot/loader/sha256.c \
                                targets/s3/radio/phy/analog.c targets/s3/radio/phy/analog.h targets/s3/radio/phy/phy.h \
                                components/board/src/lipo.h components/board/include/board/pins.h tests/test.h
 	@mkdir -p $(@D)

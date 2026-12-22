@@ -6,11 +6,11 @@
 #include "vault.h"
 #include "battery.h"
 #include "boot/loader/sha256.h"
+#include "clock.h"
 #include "radio/phy/analog.h"
 #include <string.h>
 
 #ifndef S3_RANDOM_MODEL
-#include "clock.h"
 #define RNG_REG(a) (*(volatile uint32_t *)(uintptr_t)(a))
 #define RNG_IO NULL
 
@@ -31,7 +31,10 @@ static void settle(unsigned us)
 #define BIT(n) (1u << (n))
 #define TRIGGER (BIT(24) | (70u << 12) | BIT(11))
 #define DIGITAL (BIT(25) | (3u << 7) | BIT(6) | BIT(3))
-#define CLOCKS ((2u << 21) | BIT(20) | 3u)
+/* The APB clock over this divider plus one, then over the 3 in DIGITAL,
+ * clocks the converters. 5 MHz is their limit. It stays at 3.3 MHz whether
+ * the APB clock has 40 MHz from the crystal or 80 MHz from the PLL. */
+#define CLOCKS ((2u << 21) | BIT(20) | (s3_ticks_us == 40 ? 3u : 7u))
 #define INTERNAL 0xafffffu
 #define ADC(off) RNG_REG(0x60040000u + (off))
 #define SENSE(off) RNG_REG(0x60008800u + (off))
