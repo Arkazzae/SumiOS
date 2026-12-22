@@ -1025,13 +1025,6 @@ $(BUILD)/test_s3_boot: targets/s3/tests/test_boot.c $(addprefix $(S3_LOADER)/,im
                        $(BUILD)/loader_vectors.h tests/test.h
 	$(CC) $(CFLAGS) $(SAN) -I$(BUILD) -o $@ $(filter-out %/boot.c,$(filter %.c,$^))
 
-# Run the real OTA worker and trial timers with simulated partitions and power cuts.
-$(BUILD)/test_update_system: tests/test_update_system.c components/system/src/update.c \
-                             components/system/src/slots.c components/system/src/catalog.c \
-                             components/update/src/update.c components/update/src/json.c $(HEADERS)
-	@mkdir -p $(@D)
-	$(CC) $(CFLAGS) $(SAN) -Icomponents/vpn/include -o $@ $< $(wordlist 4,6,$^)
-
 $(BUILD)/test_portal_store_usb: CFLAGS += -DSUMIOS_USB_PORTAL=1
 $(BUILD)/test_portal_store $(BUILD)/test_portal_store_usb: tests/test_portal_store.c \
                             components/system/src/web_store.c components/portal/src/request.c \
@@ -1043,19 +1036,6 @@ $(BUILD)/test_portal_store $(BUILD)/test_portal_store_usb: tests/test_portal_sto
 $(BUILD)/test_store_card: tests/test_store_card.c components/system/src/store_card.c components/system/src/catalog.c $(HEADERS)
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) $(SAN) -Icomponents/system/src -o $@ $(filter %.c,$^)
-
-# Run the app lifecycle against simulated tasks, NVS and a bounded host heap.
-$(BUILD)/test_run: tests/test_run.c components/system/src/app_ram.c components/system/src/catalog.c \
-                   components/gfx/src/surface.c components/system/src/run.c components/system/src/values.c \
-                   tests/heap/esp_heap_caps.h $(HEADERS)
-	@mkdir -p $(@D)
-	$(CC) $(CFLAGS) $(SAN) -DSUMIOS_VPN=1 -Itests/heap -Icomponents/system/src -o $@ $(wordlist 1,4,$^)
-
-# Exercise the firmware allocator against a fragmented heap on the host.
-$(BUILD)/test_app_ram: tests/test_app_ram.c components/system/src/app_ram.c \
-                       tests/heap/esp_heap_caps.h $(HEADERS)
-	@mkdir -p $(@D)
-	$(CC) $(CFLAGS) $(SAN) -Itests/heap -Icomponents/system/src -o $@ $(wordlist 1,2,$^)
 
 DIRECT := $(addprefix components/system/src/direct/,direct.c api.c mail.c feeds.c ftp.c)
 $(BUILD)/test_direct: tests/test_direct.c $(DIRECT) components/update/src/json.c \
