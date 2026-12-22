@@ -15,10 +15,12 @@
 enum {
     SETTINGS_BODY = 4160,  /* the longest request: an id, an action and 4 KB */
     SETTINGS_ROOM = 14112, /* the memory both need */
+    SETTINGS_NO_CARD = -100, /* an error besides those: it needs a card that can be read */
 };
 
 /* {"apps":[{"id","name","account"}]} at memory + at. The account is
- * "service" or "app", and an app has "agreed" too: whether it may connect. */
+ * "service" or "app", and an app has "agreed" too: whether it may connect.
+ * Without a card that is left out where the card has the answer. */
 int settings_apps(uint8_t *memory, size_t room, size_t at);
 
 /* The request "id\naction\nrest" in the first size bytes of memory. The

@@ -174,6 +174,11 @@ static void missing(s3_net_t *net, http_t *h, uint8_t *buffer)
     error(net, h, buffer, NOT_FOUND, "missing");
 }
 
+static void no_card(s3_net_t *net, http_t *h, uint8_t *buffer)
+{
+    error(net, h, buffer, "503 Service Unavailable", "card");
+}
+
 static void storage_error(s3_net_t *net, http_t *h, uint8_t *buffer)
 {
     switch (os_error()) {
@@ -187,7 +192,7 @@ static void storage_error(s3_net_t *net, http_t *h, uint8_t *buffer)
         error(net, h, buffer, "500 Internal Server Error", "internal");
         return;
     }
-    error(net, h, buffer, "503 Service Unavailable", "card");
+    no_card(net, h, buffer);
 }
 
 /* --- The web --- */
@@ -693,20 +698,11 @@ static void settled(s3_net_t *net, http_t *h, uint8_t *buffer, int n, bool is_js
         reply(h, buffer, 0, (answer_t){.status = OK, .type = is_json ? JSON : "application/octet-stream"});
         return;
     }
+    if (n == SETTINGS_NO_CARD)
+        return no_card(net, h, buffer);
     let_go(net, h);
     n = snprintf((char *)buffer + HEAD, SMALL, "{\"error\":\"service\",\"code\":%d}", n);
     json(h, buffer, CONFLICT, n, NULL);
-}
-
-/* The accounts are on the card, and without one a form would look empty.
- * Asked again after the work, since a card is only missed when it is read. */
-static bool card(s3_net_t *net, http_t *h, uint8_t *buffer)
-{
-    os_entry_t e;
-    if (os_look("/", &e) || os_error() != OS_NO_CARD)
-        return true;
-    storage_error(net, h, buffer);
-    return false;
 }
 
 /* --- Apps and the Store --- */
@@ -780,11 +776,7 @@ static void start(s3_net_t *net, http_t *h, uint8_t *buffer)
     case PORTAL_APPS:
         if (!h->posted)
             return shopped(net, h, buffer, shop_apps(net->room, h->place));
-        if (card(net, h, buffer)) {
-            int n = settings_apps(net->room, ROOM, ANSWER);
-            if (card(net, h, buffer))
-                settled(net, h, buffer, n, true);
-        }
+        settled(net, h, buffer, settings_apps(net->room, ROOM, ANSWER), true);
         return;
     case PORTAL_SETTINGS:
         if (h->posted)
@@ -793,8 +785,7 @@ static void start(s3_net_t *net, http_t *h, uint8_t *buffer)
             settings(net, h, buffer);
         return;
     default: /* PORTAL_SERVICE */
-        if (card(net, h, buffer))
-            h->state = HTTP_BODY;
+        h->state = HTTP_BODY;
     }
 }
 
@@ -1055,8 +1046,7 @@ static unsigned body(s3_net_t *net, http_t *h, const uint8_t *data, unsigned siz
     } else {
         bool is_json;
         int n = settings_call(net->room, ROOM, h->used, ANSWER, &is_json);
-        if (card(net, h, buffer))
-            settled(net, h, buffer, n, is_json);
+        settled(net, h, buffer, n, is_json);
     }
     return size;
 }

@@ -36,9 +36,9 @@ plaintext HTTP. Keep the computer's connection sharing turned off.
    [declares its hosts](../../../docs/reference/app-json.md#network).
    For such an app it says where the app connects, asks for your consent
    where that is needed, takes it back, and says what changed when an
-   update asks again. A saved password is
-   never sent back. An app that is only on the card is listed after you
-   opened it once.
+   update asks again. A saved password is never sent back. Without a card
+   you can only change this for official apps with fixed servers. An app
+   that is only on the card is listed after you opened it once.
 6. **Store** lists what is installed. It can remove an app, with its account
    if it has one, and add or update one from a `.app` file on the card:
    choose **Install…** in the menu of the file in Files. The catalogue needs

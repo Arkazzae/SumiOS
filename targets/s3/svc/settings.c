@@ -73,12 +73,10 @@ int settings_apps(uint8_t *memory, size_t room, size_t at)
         portal_json_string(&w, catalog_name(p, os_language()));
         portal_json_key(&w, "account");
         portal_json_string(&w, a.section ? "app" : "service");
-        if (a.section) {
+        int have = a.section && a.word == ACCESS_ORDINARY ? access_load(p->id, file, RULES_ACCOUNT) : 0;
+        if (a.section && have != ACCESS_NO_CARD) { /* Else nobody can tell. */
             portal_json_key(&w, "agreed");
-            portal_json_bool(&w, a.word == ACCESS_ALLOWED ||
-                                     (a.word == ACCESS_ORDINARY &&
-                                      access_load(p->id, file, RULES_ACCOUNT) > 0 &&
-                                      rules_agreed(file, a.digest)));
+            portal_json_bool(&w, a.word == ACCESS_ALLOWED || (have > 0 && rules_agreed(file, a.digest)));
         }
         portal_json_close(&w);
     }
@@ -220,6 +218,27 @@ static char *word(char **rest, char *out, size_t cap)
     return out;
 }
 
+static int act(const account_t *a, const char *action, char *rest, uint8_t *memory, size_t room,
+               size_t at, bool *json)
+{
+    const char *id = a->package->id;
+    if (!a->section)
+        return service(id, action, rest, memory, room, at);
+    if (eq(action, "access")) {
+        *json = true;
+        return show(a, memory, room, at);
+    }
+    if (eq(action, "agree"))
+        return agree(a, rest, memory, room);
+    if (eq(action, "forget"))
+        return access_forget(id) ? 0 : OS_FAILED_REQUEST;
+    if (eq(action, "withdraw")) {
+        char *work = (char *)memory + room - RULES_ACCOUNT;
+        return access_withdraw(id, a->word, work) ? 0 : OS_FAILED_REQUEST;
+    }
+    return OS_DENIED;
+}
+
 static int call(uint8_t *memory, size_t room, size_t size, size_t at, bool *json)
 {
     char id[sizeof ((os_package_t *)0)->id], action[12], *rest = (char *)memory;
@@ -230,21 +249,12 @@ static int call(uint8_t *memory, size_t room, size_t size, size_t at, bool *json
     if (memchr(memory, 0, size) || !word(&rest, id, sizeof id) || !word(&rest, action, sizeof action) ||
         !find(id, &a))
         return OS_DENIED;
-    if (!a.section)
-        return service(id, action, rest, memory, room, at);
-    if (eq(action, "access")) {
-        *json = true;
-        return show(&a, memory, room, at);
-    }
-    if (eq(action, "agree"))
-        return agree(&a, rest, memory, room);
-    if (eq(action, "forget"))
-        return access_forget(id) ? 0 : OS_FAILED_REQUEST;
-    if (eq(action, "withdraw")) {
-        char *work = (char *)memory + room - RULES_ACCOUNT;
-        return access_withdraw(id, a.word, work) ? 0 : OS_FAILED_REQUEST;
-    }
-    return OS_DENIED;
+    /* The word on an official app with fixed servers is in flash. All else is
+     * on the card, and without one a form would look empty. Asked after the
+     * work, as the card may go meanwhile. */
+    bool card = !a.section || a.word == ACCESS_ORDINARY || eq(action, "forget");
+    int n = act(&a, action, rest, memory, room, at, json);
+    return card && !s3_card_here() ? SETTINGS_NO_CARD : n;
 }
 
 int settings_call(uint8_t *memory, size_t room, size_t size, size_t at, bool *json)

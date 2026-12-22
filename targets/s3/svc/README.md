@@ -876,6 +876,10 @@ account, and one request each to read, agree, take back, save and forget.
   `s3_apps_genuine` hashes the few with an account. The library's own
   list is empty while the Portal has the page. An app that is only on the
   card shows up after it was opened once.
+* **Without a card** the owner can still agree for an official app with
+  fixed servers and take it back, as that list is in flash. Any other
+  request is refused, and the list of apps does not say who agreed where
+  only the card knows.
 
 To forget deletes the files and allows nothing: what was taken back stays
 so. `access_remove`, for an app that goes, also takes it off the list. The

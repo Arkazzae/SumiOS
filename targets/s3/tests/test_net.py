@@ -1354,15 +1354,57 @@ class Accounts(unittest.TestCase):
 
     def test_card(self):
         """The files are out of reach of the file requests, and a missing card is no empty form."""
+        def no_card(*request):
+            answer = self.raw(*request)
+            self.assertEqual((answer.status, json.loads(answer.data)), (503, {"error": "card"}), request)
         self.agree(f"token={SECRET}")
         for name in ("shop.net", "shop.had"):
             answer = self.w.request("/api/file?path=/accounts/" + name, headers=self.auth)
             self.assertNotEqual(answer.status, 200)
+        digest = self.access()["digest"]
         self.w.command(4)
-        for answer in (self.raw("shop", "access"), self.w.request("/api/apps?accounts=1", headers=self.auth)):
-            self.assertEqual((answer.status, json.loads(answer.data)), (503, {"error": "card"}))
+        for request in (("shop", "access"), ("shop", "agree", digest), ("shop", "withdraw"), ("shop", "forget"),
+                        ("open", "forget"), ("news", "settings"),
+                        ("news", "save", "[profile]\nname=Tech\nurl=https://example.com/feed.xml\n")):
+            no_card(*request)
         self.w.command(4)
-        self.assertEqual(self.access()["stored"], ["token"])
+        self.assertEqual((self.access()["state"], self.access()["stored"]), ("agreed", ["token"]))
+
+    def test_words_without_card(self):
+        """The word on an app with fixed servers is in flash, and on any other app on the card."""
+        self.agree(f"token={SECRET}")
+        digests = {ident: self.access(ident)["digest"] for ident in ("shop", "open")}
+        for ident, action, works in (("open", "withdraw", True), ("open", "agree", True),
+                                     ("shop", "withdraw", False), ("shop", "agree", False)):
+            with self.subTest(app=ident, action=action):
+                rest = [digests[ident]] if action == "agree" else []
+                if ident == "open":
+                    self.call(ident, *(["withdraw"] if action == "agree" else ["agree", digests[ident]]))
+                before = self.access(ident)
+                self.w.command(4)
+                answer = self.raw(ident, action, *rest)
+                self.w.command(4)
+                now = self.access(ident)
+                self.assertEqual((answer.status, answer.data), (200, b"") if works else (503, b'{"error":"card"}'))
+                if works:
+                    self.assertEqual(now["state"], "official" if action == "agree" else "new")
+                else:
+                    self.assertEqual((now, now["state"]), (before, "agreed"))
+        self.never_sent(SECRET)
+
+    def test_shown_without_card(self):
+        """The list and the form lead to what works, and nobody is said to have agreed or not when only
+        the card knows."""
+        def listed():
+            return {app["id"]: app.get("agreed") for app in self.list()}
+        self.agree(f"token={SECRET}")
+        shown = self.access("open")
+        self.w.command(4)
+        self.assertEqual((listed(), self.access("open")), ({"news": None, "shop": None, "open": True}, shown))
+        self.call("open", "withdraw")
+        self.assertEqual((listed()["open"], self.access("open")["state"]), (False, "new"))
+        self.w.command(4)
+        self.assertEqual(listed(), {"news": None, "shop": True, "open": False})
 
 
 # A move and a line, as gfx/path.h packs them.

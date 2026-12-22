@@ -276,13 +276,31 @@ async function test(browser, language, width, pictures) {
     assert.equal(await control('seen', 'home.example.com'), true)
     assert.equal(await control('seen', SECRET), false)
 
-    // Without a card there is nothing to show, and the list comes back with it.
-    await control('card')
-    await form.getByRole('button', { name: t.cancel, exact: true }).click()
-    await panel.locator('.account-status[data-error=true]', { hasText: t.e_card }).waitFor()
+    // Without a card an account cannot be shown, nor can the list say who agreed. An official app with
+    // fixed servers needs none.
     await control('card')
     await form.getByRole('button', { name: t.cancel, exact: true }).click()
     await list('Nami')
+    assert.equal(await panel.locator('small', { hasText: t.accNew }).count(), 0)
+    for (const name of ['Nami', 'Shop']) {
+      await row(name).click()
+      await panel.locator('.account-status[data-error=true]', { hasText: t.e_card }).waitFor()
+      assert.equal(await form.isVisible(), false)
+    }
+    await fits('no-card')
+    await open('Weather')
+    await press(t.accWithdraw)
+    await row('Weather').locator('small', { hasText: t.accNew }).waitFor()
+    await idle()
+    await open('Weather')
+    await press(t.accAgree)
+    await list('Weather')
+    assert.equal(await row('Weather').locator('small').count(), 0)
+    await control('card')
+    await open('Nami')
+    await form.getByRole('button', { name: t.cancel, exact: true }).click()
+    await list('Nami')
+    await row('Shop').locator('small', { hasText: t.accNew }).waitFor()
     assert.deepEqual(errors, [])
     console.log('ok', engine, language, width)
     await page.close()
