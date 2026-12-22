@@ -1044,6 +1044,7 @@ that exist only for Wi-Fi, the spur filter and the top octet of
 
 Every step only receives. The main session starts the runs. Runs 1, 2, 4,
 5, 6, 7 and 8 are done and the receiver hears. Run 6 took the place of run 3.
+Run 9 is next.
 
 **Images.** Runs 1 to 6 used six lab images in RAM, loaded through the ROM's download
 mode, no flash write. They hold our receive PHY, core.c, a tuning call as
@@ -1064,6 +1065,7 @@ PHY function, a link layer or an active scan.
 | 6. Middle | 2.5 min | Where exactly the receiver hears, and what of the set-up it needs: see below |
 | 7. Product | 65 s | Only code of this repository, without any library: see below |
 | 8. Own tuning | 65 s | The core chooses the frequency, from entries of our own: see below |
+| 9. Timed events | 2.5 min | Interrupt, lead, start, window and clock: see below |
 | 3. Leave out | — | Part of run 6 |
 
 The board is reset once after each run and the installed firmware must
@@ -1324,6 +1326,48 @@ scan needs only 2404, 2428 and 2482 MHz. `ble_scan_start` refuses while bit 25 o
 `0x6000E0C4` is set. That proves that the core owns the channel, not that
 the three entries are there: `phy_tune` clears the bit with only its own channel stored.
 The module is still busy at every step, so the scan is probably as deaf between channels as before.
+
+Run 9 prepares the driver for connections: step 3 in
+[From the receiver to a connection](#from-the-receiver-to-a-connection). It only receives.
+The first part is the product's scan, now without a tuning hook. After it the image programs
+its own events: the passive scan that core.c has set up, with another channel, window,
+duration and start. `ble_core_quiet()` must accept each before it starts.
+A handler on interrupt level 3 notes the cycle count and the status, and nothing else.
+All times below are the core's clock, tied to the CPU's cycle count.
+
+| Trial | How | Asks |
+| --- | --- | --- |
+| `scan`, 9 s | scan.c, 100 ms per channel | Does it hear without the hook? How long is a poll that starts the next event? |
+| `clock` | 2,000 readings in 1 s, each with a cycle count | Do both run from one crystal? |
+| `awake`, `asleep` | 64 targets each on the core's half-µs timer (`+0x0EC`, `+0x0F0`, bit 11), the CPU spinning or in `waiti` | How long after the target does the handler run? |
+| `lead` | 16 events each, kicked 1,000 µs before the start down to 500 µs after it | What lead is enough? What does the core say about a late event? |
+| `same`, `hop` | 100 events at 50 places within a half slot | Does it start at the half µs? When is the hop module busy? |
+| `window` | 32 events for each value of CS `+26`, 500 to 16,383 and in slots, in events of 50 ms | When does the descriptor for "nothing heard" come? |
+| `core_same`, `core_hop`, `half`, 25 s each | Short events back to back. For each PDU the time from the start of the event to its preamble | From when on does it hear? `half` has a window of 2,500 units, to check the unit with real PDUs |
+| `soft_same`, 25 s | The same with the PLL tuned by software once | Is it the hop that makes it deaf? |
+
+A mark every 250 ms carries the board's cycle count to the computer, which notes
+when it came. USB can only delay a mark, so the least delay of each tenth of the run
+counts.
+
+The rule, written before the run. It counts if the transmit lines read 0, the hold stayed,
+no packet was reported as sent, nothing was lost, the product's scan has
+at least 10 good PDUs on each channel with no event missed, and both clocks stay
+within 2 µs over the second. Each answer then stands alone:
+
+| Answer | Condition | Consequence |
+| --- | --- | --- |
+| Interrupt | All 128 targets arrive, the handler within 10 µs | The driver uses this timer. Otherwise it stays open |
+| Lead | The least lead from which on all events ran | `lead` is this plus 50 µs plus the longest time the system holds interrupts off. That time is not measured here |
+| Late events | Each one ended, was skipped or gave an error | The driver relies on that. Otherwise it needs a time limit of its own |
+| Start | The events end at 1,250 µs after their start, all within 2 µs of each other | Starts are good to the half µs |
+| Window | The closing times rise by 1 or 2 µs per unit, within 2 %, from 500 to 5,000 and at each longer one with four quiet events, and the PDUs of `half` end there within 300 µs, with at most 2 before the start | That is the unit, and the start is the window's beginning, not its middle |
+| Hearing | The time at which PDUs reach half their later rate, to 0.1 ms | If the core's own tuning costs more than 200 µs, the driver opens every window earlier by that much |
+| Clock | An error of at most 10 ppm on the slope | The driver's `ppm` is the greater of 50 and twice the value |
+
+Two limits. This is the format of a scan, 8. Whether a connection, 3, reads the
+window in the same way cannot be seen without transmitting. And no flash is written while it
+runs, so the longest interrupt delay of the real system stays open.
 
 Silence rests on the status bit, the pbus lines and the argument above.
 A second radio that watches 2402, 2426 and 2480 MHz would prove it from
