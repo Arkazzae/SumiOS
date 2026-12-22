@@ -66,9 +66,8 @@ data in its FIFO.
 
 The DMA clock and reset bits are shared with sound and the vault engines. The
 driver only turns the clock on and the reset off, never resets the whole DMA
-and leaves both as they are at stop. It does not depend on what another user
-of the DMA does with them when it stops. If they go off under a running
-display:
+and leaves both as they are at stop. The others do the same. If the bits go off
+under a running display all the same:
 
 - between transfers, the next one sets the channel up again;
 - under a transfer, the driver fails with `S3_DISPLAY_LOST`, as it cannot

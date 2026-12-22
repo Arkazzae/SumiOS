@@ -31,9 +31,9 @@ coloured background with two pictures and white bars, sent again and again.
 6. 60 pictures each with 2, 3 and 4 strips, plain and composed by
    `gfx_stream`, at every phase of the refresh. After each set, the interrupt
    bits SPI2 and the DMA channel were left with.
-7. The DMA clock and reset as sound that stops would leave them: between two
-   pictures, where the driver must carry on, and under a strip on the wire,
-   where it must fail and then start again.
+7. The DMA clock off and its reset on, as a careless other user would leave
+   them: between two pictures, where the driver must carry on, and under a
+   strip on the wire, where it must fail and then start again.
 8. The CPU's way, last because it is for good: two such losses in a row, each
    followed by `s3_display_again`, then the corner picture with its pixels read
    back and the time of 20 plain pictures, window and strips.

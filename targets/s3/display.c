@@ -148,8 +148,8 @@ static void channel(void)
     OUT_INT_CLR = 0xff;
 }
 
-/* Sound that stops can put the DMA back to the clock and reset it found
- * (i2s.c). The setup is gone with a reset. */
+/* The other users of the DMA leave its clock on. If one ever turns it off or
+ * resets the DMA, the setup is gone and this sees it. */
 static bool intact(void)
 {
     return (DMA_CLOCK & DMA_GATE) && !(DMA_RESET & DMA_GATE) &&
@@ -416,7 +416,7 @@ void s3_display_stop(void)
         OUT_PERIPHERAL = PERIPHERAL_NONE;
     }
     /* The DMA's clock stays on: a channel that started after this one may
-     * be using it, and i2s.c restores what it found by itself. */
+     * be using it. */
     s3_panel_bus(); /* 20 MHz from the FIFO, as s3_panel_draw expects */
     static const uint8_t columns[] = {0, FIRST_LINE, 1, 23}, rows[] = {0, FIRST_ROW, 0, 187};
     if (!orientation(ROW_ORDER))

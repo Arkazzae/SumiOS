@@ -707,8 +707,8 @@ static void dma_errors(void)
 
 /* --- Shared with sound -------------------------------------------------------- */
 
-/* What i2s.c does to the two shared bits, and nothing else: start saves them
- * and sets them, stop puts them back. */
+/* A sound driver that is worse than i2s.c, which leaves the DMA's clock on:
+ * start saves the two shared bits and sets them, stop puts them back. */
 static struct { uint32_t gate, reset; } sound;
 
 static void sound_start(void)

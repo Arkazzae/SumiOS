@@ -455,7 +455,7 @@ static bool strike(uint32_t *took)
 
 static void losses(void)
 {
-    /* As sound that stops between two pictures. */
+    /* As another user of the DMA that turns it off between two pictures. */
     stage("loss-idle");
     clear();
     tally_t t = {0};
