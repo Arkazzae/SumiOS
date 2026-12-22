@@ -341,6 +341,11 @@ export function makeFiles(body, { menu, openApp }, first) {
           continue
         }
         if (current && !await confirm(t('confirmReplace', { name: f.name }), t('yesReplace'))) continue
+        // Known before the whole file has gone over the cable for nothing.
+        if (total && f.size > free) {
+          error = f.name + ' · ' + t('e_full')
+          continue
+        }
         progress.hidden = false
         const update = p => {
           progress.value = p
@@ -350,6 +355,7 @@ export function makeFiles(body, { menu, openApp }, first) {
           update(0)
           const entry = await put(join(path, current?.name ?? f.name), f, current?.time ?? 0, { progress: update })
           taken.set(f.name.toLowerCase(), entry)
+          free -= entry.size
           sent++
         } catch (e) { error = f.name + ' · ' + (e.word === 'changed' ? t('fileChanged') : errorText(e)) }
         progress.hidden = true

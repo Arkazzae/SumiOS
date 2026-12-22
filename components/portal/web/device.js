@@ -16,7 +16,7 @@ export async function refresh() {
   try {
     const s = await get('/api/status')
     device.status = s
-    device.skew = s.time - Date.now() / 1000
+    device.skew = s.time ? s.time - Date.now() / 1000 : 0 // A device without a clock says 0.
     for (const f of listeners) f(s)
   } catch {}
 }

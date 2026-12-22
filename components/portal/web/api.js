@@ -46,7 +46,18 @@ export const get = async url => (await request('GET', url)).json()
 export const post = async (url, json) => (await request('POST', url, { json: json ?? {} })).json()
 export const bytes = async path => new Uint8Array(await (await request('GET', fileUrl(path))).arrayBuffer())
 export const text = async path => (await request('GET', fileUrl(path))).text()
-export const list = path => get(`/api/files?path=${q(path)}`)
+// A device with little memory gives a long folder in pieces. `next` is where the rest starts.
+export async function list(path) {
+  const url = `/api/files?path=${q(path)}`
+  const { next, ...all } = await get(url)
+  for (let after = next; after;) {
+    const { next, entries, ...rest } = await get(`${url}&after=${after}`)
+    all.entries.push(...entries)
+    Object.assign(all, rest)
+    after = next > after ? next : 0
+  }
+  return all
+}
 
 // A body sent with progress, which fetch cannot report. `sent()` is called once every byte is
 // out and the answer has not come yet.

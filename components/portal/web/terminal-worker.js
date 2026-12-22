@@ -26,7 +26,17 @@ function get(path, blob = false) {
   error = OK
   return blob ? xhr.response : JSON.parse(xhr.responseText)
 }
-const list = path => get('/api/files?path=' + encodeURIComponent(path))
+// In pieces, as list() of api.js.
+function list(path) {
+  const url = '/api/files?path=' + encodeURIComponent(path), all = get(url)
+  for (let after = all?.next; after;) {
+    const page = get(url + '&after=' + after)
+    if (!page) return null
+    all.entries.push(...page.entries)
+    after = page.next > after ? page.next : 0
+  }
+  return all
+}
 function entry(at, item) {
   if (!item) return 0
   write(api.entry(at, item.dir, item.size), item.name, 256)

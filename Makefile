@@ -1089,7 +1089,7 @@ test-sim:
 .PHONY: test-portal
 test-portal: $(BUILD)/test_portal_cross
 	$(BUILD)/test_portal_cross
-	node --test tools/portal/test_mock.mjs tools/portal/test_codec.mjs tools/portal/test_cross.mjs \
+	node --test tools/portal/test_api.mjs tools/portal/test_mock.mjs tools/portal/test_codec.mjs tools/portal/test_cross.mjs \
 	    tools/portal/test_extensions.mjs
 	$(PYTHON) tools/portal/pack.py
 
