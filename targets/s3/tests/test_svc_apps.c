@@ -63,7 +63,7 @@ typedef struct {
 
 typedef struct {
     reply_t replies[REPLIES];
-    volatile int connections, closed_cleanly;
+    volatile int connections, closed_cleanly, stalled;
     volatile size_t request_size, log_size;
     char request[8192], log[4096];
 } shared_t;
@@ -159,6 +159,7 @@ static void handle(SSL_CTX *ctx, int fd, bool tls)
         peer_write(&p, filler, reply->pad - at < 512 ? reply->pad - at : 512);
     }
     if (reply->mode == STALL) {
+        shared->stalled = 1;
         linger(fd, 10000);
         goto done;
     }
@@ -268,7 +269,7 @@ static void short_reply(int i, const char *match, const char *body)
 
 static void fresh(void)
 {
-    shared->connections = 0;
+    shared->connections = shared->stalled = 0;
     shared->log_size = 0;
     shared->log[0] = 0;
     shared->request[0] = 0;
@@ -448,12 +449,20 @@ static bool chat_settled(void)
 
 /* Step until nothing is alive, or for the service tasks until chat has
  * its answer: the chat worker then keeps it, parked. Virtual time runs
- * `scale` times faster than real time, so long timeouts finish quickly. */
+ * `scale` times faster than real time, so long timeouts finish quickly.
+ * Before a stall it runs as real time does until the server is there, and
+ * then skips nothing when this process had to wait for the CPU. */
 static void drive(s3_fiber_t *f, unsigned scale)
 {
-    uint32_t start = real_ms(), base = virtual_ms;
+    enum { STEP = 5 };
+    bool stall = shared->replies[0].mode == STALL;
+    uint32_t start = real_ms(), last = start;
     for (;;) {
-        virtual_ms = base + (real_ms() - start) * scale;
+        uint32_t now = real_ms(), step = now - last;
+        last = now;
+        if (stall && shared->stalled && step > STEP)
+            step = STEP;
+        virtual_ms += !stall || shared->stalled ? step * scale : step;
         bool alive;
         if (f) {
             s3_fiber_state_t s = s3_fiber_step(f, virtual_ms);
