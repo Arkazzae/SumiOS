@@ -502,22 +502,29 @@ static size_t length_to(const char *s, size_t most)
     return n;
 }
 
-int rules_request(const char *section, const char *account, const os_http_t *r, rules_sizes_t *sizes)
+int rules_sizes(const os_http_t *r, rules_sizes_t *sizes)
 {
-    static const char methods[][7] = {"GET", "HEAD", "POST", "PUT", "PATCH", "DELETE"};
-    if (!r || !r->method || !r->url || (r->length && !r->body) || r->flags & ~(uint32_t)OS_HTTP_ACCOUNT)
+    if (!r || !r->method || !r->url || (r->length && !r->body))
         return OS_DENIED;
-    size_t m = 0;
-    while (m < 6 && strcmp(methods[m], r->method))
-        ++m;
-    if (m == 6 || (m < 2 && r->length))
-        return OS_DENIED;
-    const char *lines = r->headers ? r->headers : "";
     sizes->url = length_to(r->url, SVC_URL_MAX);
-    sizes->lines = length_to(lines, OS_REQUEST_MAX);
+    sizes->lines = r->headers ? length_to(r->headers, OS_REQUEST_MAX) : 0;
     if (sizes->url > SVC_URL_MAX || !r->limit || r->limit > OS_RESPONSE_MAX ||
         r->length > OS_REQUEST_MAX || sizes->url + sizes->lines + r->length > OS_REQUEST_MAX)
         return OS_TOO_LARGE;
+    return 0;
+}
+
+int rules_request(const char *section, const char *account, const os_http_t *r, rules_sizes_t *sizes)
+{
+    static const char methods[][7] = {"GET", "HEAD", "POST", "PUT", "PATCH", "DELETE"};
+    int e = rules_sizes(r, sizes);
+    if (e)
+        return e;
+    size_t m = 0;
+    while (m < 6 && strcmp(methods[m], r->method))
+        ++m;
+    if (m == 6 || (m < 2 && r->length) || r->flags & ~(uint32_t)OS_HTTP_ACCOUNT)
+        return OS_DENIED;
     int found = rules_url(section, account, r->url);
     if (found == RULES_NO)
         return OS_DENIED;
@@ -532,7 +539,7 @@ int rules_request(const char *section, const char *account, const os_http_t *r, 
         if (found != RULES_AUTH_HOST)
             return OS_DENIED;
     }
-    if (!good_lines(lines, auth, token_size(auth)))
+    if (!good_lines(r->headers ? r->headers : "", auth, token_size(auth)))
         return OS_DENIED;
     if (!*auth)
         return 0;

@@ -3,6 +3,8 @@
  *
  * - /accounts/<app>.ini and Docker's dockN.* for the direct services,
  *   read by profile_load and replaced whole by profile_store;
+ * - /accounts/<id>.net, what the owner agreed to and typed for an app that
+ *   declares `network` (rules.h), for app_http.c;
  * - /chat.txt for Chat, read by files_chat.
  *
  * App file calls never reach these paths (card/volume.c hides them). The
@@ -12,6 +14,8 @@
  * call uses one of the four file handles the open app shares and leaves
  * os_error() as it was. */
 #include "direct.h"
+#include "access.h"
+#include "rules.h"
 #include "../card/files.h"
 #include "../card/volume.h"
 #include "../../../components/system/src/files.h"
@@ -100,14 +104,12 @@ static bool write_whole(const char *path, const char *contents)
  * a leftover .bak from a cut save comes back first, the new text goes
  * into .tmp, the old file steps aside to .bak, .tmp takes its name and
  * only then .bak goes. An empty text removes the profile. */
-bool profile_store(const char *id, const char *contents)
+static bool replace(const char *name, const char *const ends[3], const char *contents)
 {
-    if (!direct_app(id) || !contents)
-        return false;
     char final[40], tmp[40], old[40];
-    snprintf(final, sizeof final, "/accounts/%.8s.ini", id);
-    snprintf(tmp, sizeof tmp, "/accounts/%.8s.tmp", id);
-    snprintf(old, sizeof old, "/accounts/%.8s.bak", id);
+    snprintf(final, sizeof final, "/accounts/%.15s.%s", name, ends[0]);
+    snprintf(tmp, sizeof tmp, "/accounts/%.15s.%s", name, ends[1]);
+    snprintf(old, sizeof old, "/accounts/%.15s.%s", name, ends[2]);
     enter();
     bool ok = folder(true);
     if (ok && exists(old) && !exists(final))
@@ -132,6 +134,87 @@ bool profile_store(const char *id, const char *contents)
         os_remove(tmp);
     leave();
     return ok;
+}
+
+bool profile_store(const char *id, const char *contents)
+{
+    static const char *const ends[3] = {"ini", "tmp", "bak"};
+    if (!direct_app(id) || !contents)
+        return false;
+    char name[9];
+    snprintf(name, sizeof name, "%.8s", id);
+    return replace(name, ends, contents);
+}
+
+/* ---- What the owner gave an app that declares its hosts (access.h) ---- */
+
+/* The name of an app's file. The id alone is enough while the launch gate
+ * lets only official packages run, whose ids are unique. A package from
+ * another source needs its source in this name before it may run. */
+static bool named(const char *id, char file[20])
+{
+    size_t n = id ? strlen(id) : 0;
+    if (!n || n > 15 || strspn(id, "abcdefghijklmnopqrstuvwxyz0123456789-") != n)
+        return false;
+    snprintf(file, 20, "%s.net", id);
+    return true;
+}
+
+int access_load(const char *id, char *out, size_t cap)
+{
+    char file[20];
+    return named(id, file) ? profile_load(file, out, cap) : -1;
+}
+
+bool access_store(const char *id, const char *contents)
+{
+    static const char *const ends[3] = {"net", "new", "old"};
+    char file[20];
+    return named(id, file) && contents && strlen(contents) < RULES_ACCOUNT &&
+           replace(id, ends, contents);
+}
+
+/* Line by line, so that it needs no part of the page: a job may have it. */
+bool access_field(const char *id, const char *digest, const char *field, char *out, size_t cap)
+{
+    char file[20], path[40], line[RULES_FIELD + 2 + RULES_VALUE + 1];
+    if (!named(id, file))
+        return false;
+    snprintf(path, sizeof path, "/accounts/%s", file);
+    enter();
+    os_file_t *f = folder(false) && exists(path) ? os_open(path, OS_READ) : NULL;
+    bool found = false;
+    size_t have = 0, got = 0;
+    for (bool agreed = false; f;) {
+        char *end = memchr(line, '\n', have);
+        if (!end) {
+            got = have < sizeof line ? os_read(f, line + have, sizeof line - have) : 0;
+            if (!got)
+                break;
+            have += got;
+            continue;
+        }
+        size_t n = (size_t)(end - line), size = 0;
+        bool secret = false;
+        if (!agreed && !(agreed = rules_agreed_line(line, n, digest)))
+            break;
+        const char *value = rules_line(line, n, field, strlen(field), &size, &secret);
+        if (value) {
+            found = !secret && size < cap && !memchr(value, 0, size);
+            if (found) {
+                memcpy(out, value, size);
+                out[size] = 0;
+            }
+            break;
+        }
+        have -= n + 1;
+        memmove(line, end + 1, have);
+    }
+    if (f)
+        os_close(f);
+    leave();
+    wipe(line, sizeof line);
+    return found;
 }
 
 /* The release's fixed VPN profiles (components/vpn/vpn.h): the byte

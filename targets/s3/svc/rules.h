@@ -39,6 +39,7 @@ enum {
     RULES_DIGEST = 64,
     /* What a request needs of the page beside its own bytes: a worker's
      * stack, the job, and room for the account while it is sent. */
+    RULES_PAGE = 65536,     /* the page with the app's own memory */
     RULES_STACK = 10240,
     RULES_JOB = 256,
     RULES_AREA = RULES_ACCOUNT + RULES_AUTH,
@@ -98,11 +99,15 @@ bool rules_has(const char *lines, const char *name);
 typedef struct {
     size_t url, lines; /* without their ends */
 } rules_sizes_t;
-/* Everything os_http refuses before it asks for memory or the network, in
- * an app whose owner has agreed. 0 or the error. */
+/* The first of what os_http refuses, before it asks for memory: missing
+ * parts and too much of any. 0 or the error. */
+int rules_sizes(const os_http_t *r, rules_sizes_t *sizes);
+/* All of it, before it asks for the network, in an app whose owner has
+ * agreed. 0 or the error. */
 int rules_request(const char *section, const char *account, const os_http_t *r, rules_sizes_t *sizes);
 
-/* Bytes of the page one request needs, a worker's stack included. */
+/* Bytes of the page with which one request always fits, also while other
+ * services run and its worker needs a stack from the page. */
 static inline size_t rules_room(const os_http_t *r, const rules_sizes_t *s)
 {
     size_t area = r->limit > RULES_AREA ? r->limit : RULES_AREA;

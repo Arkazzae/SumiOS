@@ -105,6 +105,17 @@ bool app_is_chat(void)
     return active && !strcmp(package->id, "chat");
 }
 
+/* The network section of the open app's package and the most bytes it can
+ * have, or NULL. For svc/app_http.c, which checks what is there. */
+const char *app_network(size_t *room)
+{
+    uint32_t at = active ? os_package_network(package) : 0;
+    if (!at || at < package->header || at >= package->code)
+        return NULL;
+    *room = package->code - at;
+    return (const char *)package + at;
+}
+
 /* The release VPN calls answer only the app named vpn. */
 bool app_is_vpn(void)
 {

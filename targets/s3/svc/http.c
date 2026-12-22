@@ -72,7 +72,8 @@ static int send_head(svc_http_t *h, const char *host, uint16_t port, bool tls, c
     svc_conn_t *c = h->conn;
     const svc_request_t *r = &h->request;
     text_t t = {(char *)c->head, 0, sizeof c->head, false};
-    put(&t, r->post ? "POST " : "GET ");
+    put(&t, r->method ? r->method : r->post ? "POST" : "GET");
+    put(&t, " ");
     size_t n = strcspn(path, "#");
     if (!n || *path == '?')
         put(&t, "/");
@@ -88,8 +89,11 @@ static int send_head(svc_http_t *h, const char *host, uint16_t port, bool tls, c
     }
     if (r->agent && !clean(r->agent))
         return SVC_REFUSED;
-    put(&t, "\r\nUser-Agent: ");
-    put(&t, r->agent ? r->agent : "SumiOS");
+    const char *lines = r->lines ? r->lines : "";
+    if (!rules_has(lines, "user-agent")) {
+        put(&t, "\r\nUser-Agent: ");
+        put(&t, r->agent ? r->agent : "SumiOS");
+    }
     put(&t, "\r\nAccept-Encoding: identity\r\nConnection: close\r\n");
     for (const char *const *f = r->fields; f && *f; ++f) {
         if (!clean(*f) || !strchr(*f, ':'))
@@ -102,10 +106,14 @@ static int send_head(svc_http_t *h, const char *host, uint16_t port, bool tls, c
         put_number(&t, r->body_size);
         put(&t, "\r\n");
     }
-    put(&t, "\r\n");
-    if (t.full)
-        return SVC_REFUSED;
-    int e = svc_conn_write(c, c->head, t.at);
+    if (!*lines)
+        put(&t, "\r\n");
+    int e = t.full ? SVC_REFUSED : svc_conn_write(c, c->head, t.at);
+    /* The caller's lines can be longer than the head has room for. */
+    if (!e && *lines)
+        e = svc_conn_write(c, lines, strlen(lines));
+    if (!e && *lines)
+        e = svc_conn_write(c, "\r\n", 2);
     if (!e && r->post && r->body_size)
         e = svc_conn_write(c, r->body, r->body_size);
     /* The head can carry an Authorization field. */
@@ -165,6 +173,15 @@ static bool field(svc_http_t *h, const char *name, const char *colon, const char
             n = 0;
         memcpy(c->location, v, n);
         c->location[n] = 0;
+    } else if (h->request.type && same(name, colon, "content-type")) {
+        const char *cut = memchr(v, ';', (size_t)(end - v));
+        if (cut)
+            end = cut;
+        trim(&v, &end);
+        size_t n = end - v < SVC_TYPE ? (size_t)(end - v) : 0;
+        for (size_t i = 0; i < n; ++i)
+            h->request.type[i] = svc_lower(v[i]);
+        h->request.type[n] = 0;
     }
     return true;
 }
@@ -191,6 +208,8 @@ static int parse_head(svc_http_t *h, size_t size)
     h->length = -1;
     h->chunked = false;
     c->location[0] = 0;
+    if (h->request.type)
+        h->request.type[0] = 0;
     bool first = true;
     while (p < stop) {
         const char *eol = memchr(p, '\n', (size_t)(stop - p));
@@ -286,7 +305,8 @@ static int attempt(svc_http_t *h)
     if (e)
         return e;
     /* Message body length (RFC 9112 section 6.3). */
-    if (h->status < 200 || h->status == 204 || h->status == 304) {
+    if (h->status < 200 || h->status == 204 || h->status == 304 ||
+        (r->method && !strcmp(r->method, "HEAD"))) {
         h->complete = true;
     } else if (h->chunked) {
         h->chunk_state = CHUNK_SIZE;
@@ -315,7 +335,7 @@ int svc_http_open(svc_http_t *h, const svc_request_t *request)
 
 /* Resolve the Location against the current URL (RFC 3986 section 5.2,
  * without dot segments). The scheme must stay the same. */
-int svc_http_redirect(svc_http_t *h)
+int svc_http_target(svc_http_t *h)
 {
     svc_conn_t *c = h->conn;
     int s = h->status;
@@ -354,15 +374,32 @@ int svc_http_redirect(svc_http_t *h)
     }
     if (t.full)
         return SVC_REFUSED;
-    memcpy(c->url, c->head, t.at);
-    c->url[t.at] = 0;
+    memcpy(c->location, c->head, t.at);
+    c->location[t.at] = 0;
+    return 0;
+}
+
+int svc_http_follow(svc_http_t *h)
+{
+    svc_request_t *r = &h->request;
+    int s = h->status;
+    strcpy(h->conn->url, h->conn->location);
     /* A 303 always and a 301 or 302 after POST become GET (RFC 9110 15.4). */
-    if (s == 303 || (h->request.post && (s == 301 || s == 302))) {
-        h->request.post = false;
-        h->request.body = NULL;
-        h->request.body_size = 0;
+    bool post = r->method ? !strcmp(r->method, "POST") : r->post;
+    if (s == 303 || (post && (s == 301 || s == 302))) {
+        if (r->method && strcmp(r->method, "HEAD"))
+            r->method = NULL;
+        r->post = false;
+        r->body = NULL;
+        r->body_size = 0;
     }
     return attempt(h);
+}
+
+int svc_http_redirect(svc_http_t *h)
+{
+    int e = svc_http_target(h);
+    return e ? e : svc_http_follow(h);
 }
 
 /* Bytes from the read-ahead buffer, refilled from the connection. */

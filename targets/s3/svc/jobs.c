@@ -10,11 +10,13 @@
  * answer is wanted. Reading or cancelling ends the worker at once, here,
  * so the next job finds its task slot and page free. A recall (the app
  * closes, the page goes elsewhere) cancels and steps the worker like any
- * other holder. Nothing here is static but the few words below.
+ * other holder. Nothing here is static but the few words below. A job of
+ * os_http (app_http.c) is the same job with another run (jobs.h).
  *
  * Not ported: the paired browser's jobs (connect_service), which the
  * native Portal does not make. */
 #include "direct.h"
+#include "jobs.h"
 #include "net.h"
 #include "room.h"
 #include "tasks.h"
@@ -27,12 +29,11 @@
 enum { JOB_TIME = 60000, FTP_TIME = 300000, LINK_TRIES = 11, LINK_PAUSE = 100 };
 
 typedef struct {
+    job_t job;
     char app[16], action[24];
-    int result;
-    size_t space;
     direct_t call;
     char data[];
-} job_t;
+} direct_job_t;
 
 /* Nothing runs between two parks, so these need no lock. */
 typedef struct {
@@ -40,7 +41,7 @@ typedef struct {
     job_t *lease;      /* the worker's lease while it lives */
     job_t *job;        /* the same, NULL once read or cancelled */
     bool done;         /* the result waits to be read */
-    uint32_t start, limit;
+    uint32_t start;
 } jobs_t;
 static jobs_t one;
 
@@ -61,7 +62,7 @@ static void tidy(void)
 /* Detach the job and end its worker now. A cancelled fiber's waits fail
  * at once, so it ends within the room's recall steps. From a fiber (never
  * the case for an app call) the worker ends at its next step instead. */
-static void finish(void)
+void svc_job_finish(void)
 {
     tidy();
     one.job = NULL;
@@ -87,11 +88,9 @@ static void worker(void *arg)
     if (j) {
         if (one.job == j && !s3_fiber_cancelled()) {
             one.start = s3_fiber_now();
-            one.limit = eq(j->app, "ftp") ? FTP_TIME : JOB_TIME;
             wifi_hold();
-            int result = direct_run(&j->call);
+            int result = j->run(j);
             wifi_release();
-            erase_bytes(j->data, (size_t)(j->call.out - j->data));
             if (one.job == j && !s3_fiber_cancelled()) {
                 j->result = result;
                 one.done = true;
@@ -100,7 +99,7 @@ static void worker(void *arg)
                 s3_fiber_park(detached, j, S3_FIBER_FOREVER);
             }
         }
-        erase_bytes(j, sizeof *j + j->space);
+        erase_bytes(j, j->size);
         svc_room_return(j);
     }
     if (one.lease == j)
@@ -116,13 +115,13 @@ static void worker(void *arg)
 
 void connect_end_app(void)
 {
-    finish();
+    svc_job_finish();
 }
 
 void os_cancel(void)
 {
     if (app_caller())
-        finish();
+        svc_job_finish();
 }
 
 /* Cancelled, and for the app's job also past its time. Another fiber
@@ -133,7 +132,12 @@ bool interrupted(void)
         return true;
     if (!one.task || svc_task_fiber(one.task) != s3_fiber_self())
         return false;
-    return !one.job || s3_fiber_now() - one.start >= one.limit;
+    return !one.job || s3_fiber_now() - one.start >= one.job->limit;
+}
+
+uint32_t svc_job_deadline(void)
+{
+    return one.start + (one.job ? one.job->limit : 0);
 }
 
 /* The service link stands for Wi-Fi: a link that comes up within about a
@@ -150,14 +154,8 @@ int network_ready(void)
     return OS_OFFLINE;
 }
 
-static int start(const char *id, const char *action, const void *input, size_t length, size_t limit)
+int svc_job_start(job_run_t *run, size_t size, uint32_t limit, job_t **out)
 {
-    if (!direct_app(id) || eq(action, "save") || eq(action, "settings") || eq(action, "play"))
-        return OS_DENIED;
-    if (!action || !action[0] || strlen(action) >= 24 ||
-        action[strspn(action, "abcdefghijklmnopqrstuvwxyz")] || !limit || limit > OS_RESPONSE_MAX ||
-        length > OS_REQUEST_MAX || (length && (!input || memchr(input, 0, length))))
-        return OS_TOO_LARGE;
     tidy();
     if (one.job || one.task)
         return OS_IN_USE;
@@ -167,25 +165,67 @@ static int start(const char *id, const char *action, const void *input, size_t l
     if (xTaskCreatePinnedToCore(worker, "services", SVC_TASK_STACK, NULL, 3, &task, 0) != pdPASS)
         return OS_FAILED_REQUEST;
     one.task = task;
-    size_t space = length + limit + 3;
-    job_t *j = svc_room_lease(svc_task_fiber(task), sizeof *j + space);
+    job_t *j = svc_room_lease(svc_task_fiber(task), size);
     if (!j) {
-        finish();
-        return OS_FAILED_REQUEST;
+        svc_job_finish();
+        return OS_TOO_LARGE;
     }
-    memset(j, 0, sizeof *j + space);
-    j->space = space;
+    memset(j, 0, size);
+    *j = (job_t){.run = run, .limit = limit, .size = size};
+    one.lease = one.job = *out = j;
+    return 0;
+}
+
+int svc_job_read(job_run_t *run, void *out, size_t capacity, job_t **job)
+{
+    tidy();
+    *job = NULL;
+    if (!one.job || one.job->run != run)
+        return OS_FAILED_REQUEST;
+    if (!one.done)
+        return OS_PENDING;
+    job_t *j = *job = one.job;
+    if (j->result <= 0)
+        return j->result;
+    if (!out || (size_t)j->result > capacity)
+        return OS_TOO_LARGE;
+    memcpy(out, j->answer, (size_t)j->result);
+    return j->result;
+}
+
+/* ---- The direct services ---- */
+
+static int direct(job_t *job)
+{
+    direct_job_t *j = (direct_job_t *)job;
+    int result = direct_run(&j->call);
+    erase_bytes(j->data, (size_t)(j->call.out - j->data));
+    return result;
+}
+
+static int start(const char *id, const char *action, const void *input, size_t length, size_t limit)
+{
+    if (!direct_app(id) || eq(action, "save") || eq(action, "settings") || eq(action, "play"))
+        return OS_DENIED;
+    if (!action || !action[0] || strlen(action) >= 24 ||
+        action[strspn(action, "abcdefghijklmnopqrstuvwxyz")] || !limit || limit > OS_RESPONSE_MAX ||
+        length > OS_REQUEST_MAX || (length && (!input || memchr(input, 0, length))))
+        return OS_TOO_LARGE;
+    job_t *job;
+    int e = svc_job_start(direct, sizeof(direct_job_t) + length + limit + 3,
+                          eq(id, "ftp") ? FTP_TIME : JOB_TIME, &job);
+    if (e)
+        return e == OS_TOO_LARGE ? OS_FAILED_REQUEST : e;
+    direct_job_t *j = (direct_job_t *)job;
     strcpy(j->app, id);
     strcpy(j->action, action);
     if (length)
         memcpy(j->data, input, length);
-    one.lease = j;
-    j->call = (direct_t){.app = j->app,
-                         .action = j->action,
-                         .input = j->data,
-                         .out = j->data + length + 1 + (((uintptr_t)(j->data + length + 1)) & 1),
-                         .limit = limit};
-    one.job = j;
+    char *out = j->data + length + 1;
+    out += (uintptr_t)out & 1;
+    j->call = (direct_t){
+        .app = j->app, .action = j->action, .input = j->data, .out = out, .limit = limit};
+    j->job.answer = out;
     return OS_PENDING;
 }
 
@@ -201,19 +241,9 @@ int os_response(void *out, size_t capacity)
 {
     if (!app_caller())
         return OS_DENIED;
-    tidy();
-    if (!one.job)
-        return OS_FAILED_REQUEST;
-    if (!one.done)
-        return OS_PENDING;
-    job_t *j = one.job;
-    int r = j->result;
-    if (r > 0) {
-        if (!out || (size_t)r > capacity)
-            r = OS_TOO_LARGE;
-        else
-            memcpy(out, j->call.out, (size_t)r);
-    }
-    finish();
+    job_t *job;
+    int r = svc_job_read(direct, out, capacity, &job);
+    if (job)
+        svc_job_finish();
     return r;
 }

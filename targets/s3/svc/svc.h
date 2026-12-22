@@ -21,6 +21,7 @@ enum {
     SVC_NO_ROOM = -3,    /* every connection is in use */
     SVC_REFUSED = -4,    /* a URL, scheme or redirect this client will not follow */
     SVC_STOPPED = -5,    /* the fiber was cancelled or the caller gave up */
+    SVC_TYPE = 64,       /* the longest media type with its end */
     SVC_HEAD_MAX = 2048, /* status line and header fields of one response */
 };
 
@@ -91,9 +92,12 @@ void svc_conn_close(svc_conn_t *c);
 /* HTTP/1.1 client from RFC 9110 and RFC 9112. One request per
  * connection with Connection: close. */
 typedef struct {
-    bool post;
+    bool post;                     /* the body goes along, also an empty one */
+    const char *method;            /* when it is not GET, or POST with a body */
     const char *url;               /* https:// or http:// */
     const char *const *fields;     /* extra "Name: value" lines, NULL ended */
+    const char *lines;             /* more, each ended by CR LF and checked (rules.h), or NULL */
+    char *type;                    /* gets the answer's media type, SVC_TYPE bytes, or NULL */
     const void *body;
     size_t body_size;
     uint32_t timeout;              /* longest single wait, ms */
@@ -121,6 +125,11 @@ int svc_http_open(svc_http_t *h, const svc_request_t *request);
 /* Repeat the request at the response's Location. Only https:// targets,
  * or http:// when the first request was plain. A 303 becomes a GET. */
 int svc_http_redirect(svc_http_t *h);
+/* The same in two steps, to look at the target in between: the first puts
+ * the whole URL into location, next to the last one in conn->url. The
+ * request's fields can change before the second. */
+int svc_http_target(svc_http_t *h);
+int svc_http_follow(svc_http_t *h);
 /* Body bytes, 0 after the whole body, or an SVC_ error. */
 int svc_http_read(svc_http_t *h, void *data, size_t size);
 void svc_http_close(svc_http_t *h);

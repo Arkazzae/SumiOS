@@ -252,7 +252,7 @@ services_objects() (
     # with the job layer, the private account files and FTP's card files.
     for file in "$system/direct/direct.c" "$system/direct/feeds.c" "$system/direct/api.c" \
                 "$system/direct/mail.c" "$system/direct/ftp.c" svc/network.c svc/jobs.c \
-                svc/accounts.c svc/card.c svc/music.c svc/ssh.c; do
+                svc/app_http.c svc/accounts.c svc/card.c svc/music.c svc/ssh.c; do
         n=$((n + 1))
         heap="-Dcalloc=svc_direct_calloc -Dmalloc=svc_direct_malloc -Dfree=svc_direct_free"
         case $file in *mail.c) heap="-Dmalloc=svc_lent_malloc -Dfree=svc_lent_free" ;; svc/*) heap= ;; esac

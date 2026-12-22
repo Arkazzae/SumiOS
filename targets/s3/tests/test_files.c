@@ -4,6 +4,8 @@
 #include "test.h"
 #include "../../../components/vpn/include/vpn/vpn.h"
 #include "../card/volume.h"
+#include "../svc/access.h"
+#include "../svc/rules.h"
 #include "../../../components/system/src/files.h"
 #include "sumios/system.h"
 #include <string.h>
@@ -311,6 +313,70 @@ static void temporary(bool wide)
     s3_files_release();
 }
 
+/* What the owner gave an app that declares its hosts: one file for an id,
+ * read line by line for the app, and nothing left when the app goes. */
+static void allowed(bool wide)
+{
+    files_fixture(wide);
+    static char text[RULES_ACCOUNT + 8], out[RULES_ACCOUNT + 8], digest[RULES_DIGEST + 1];
+    char value[RULES_VALUE + 1];
+    memset(digest, 'd', RULES_DIGEST);
+    CHECK_EQ(access_load("weather-of-15ch", out, sizeof out), -1);
+    CHECK(!access_field("weather-of-15ch", digest, "user", value, sizeof value));
+    /* The longest file: eight fields of the longest name and value. */
+    int n = snprintf(text, sizeof text, "agreed %s\n", digest);
+    for (int i = 0; i < 8; ++i)
+        n += snprintf(text + n, sizeof text - (size_t)n, "abcdefghijklmn%c%s=%0256d\n", 'a' + i,
+                      i & 1 ? "*" : "", i);
+    CHECK(access_store("weather-of-15ch", text));
+    CHECK_EQ(access_load("weather-of-15ch", out, RULES_ACCOUNT), n);
+    CHECK(!strcmp(out, text));
+    for (int i = 0; i < 8; ++i) {
+        char typed[] = "abcdefghijklmna";
+        typed[14] = (char)('a' + i);
+        /* Every other one is a secret. */
+        CHECK_EQ(access_field("weather-of-15ch", digest, typed, value, sizeof value), !(i & 1));
+        CHECK((i & 1) || (strlen(value) == 256 && value[255] == '0' + i));
+        CHECK(!access_field("weather-of-15ch", digest, typed, value, 256));
+    }
+    CHECK(!access_field("weather-of-15ch", digest, "agreed", value, sizeof value));
+    /* Not below another word, nor without one. */
+    digest[0] = 'e';
+    CHECK(!access_field("weather-of-15ch", digest, "abcdefghijklmna", value, sizeof value));
+    CHECK(access_store("weather-of-15ch", "user=ann\n"));
+    CHECK(!access_field("weather-of-15ch", digest, "user", value, sizeof value));
+    /* A line that never ends. */
+    snprintf(text, sizeof text, "agreed %s\nuser=%0600d\nb=1\n", digest, 1);
+    CHECK(access_store("weather-of-15ch", text));
+    CHECK(!access_field("weather-of-15ch", digest, "b", value, sizeof value));
+    snprintf(text, sizeof text, "agreed %s\nuser=ann\nb=1\n", digest);
+    CHECK(access_store("weather-of-15ch", text));
+    CHECK(access_field("weather-of-15ch", digest, "b", value, sizeof value) && !strcmp(value, "1"));
+    /* Beside an official service's own file of the same id. */
+    CHECK(profile_store("news", "[profile]\nname=Tech\n"));
+    CHECK(access_store("news", text));
+    CHECK_EQ(profile_load("news.ini", out, sizeof out), 20);
+    /* Ids that are none, and too much text. */
+    CHECK(!access_store("", text) && !access_store("../info", text) && !access_store(NULL, text));
+    CHECK(!access_store("Weather", text) && !access_store("abcdefghijklmnop", text));
+    memset(text, 'x', RULES_ACCOUNT);
+    text[RULES_ACCOUNT] = 0;
+    CHECK(!access_store("news", text));
+    CHECK(access_load("news", out, sizeof out) > 0);
+    CHECK(!os_open("/accounts/news.net", OS_READ));
+    /* The app is removed: its file goes and the others stay. */
+    CHECK(access_store("news", ""));
+    CHECK_EQ(access_load("news", out, sizeof out), -1);
+    CHECK_EQ(profile_load("news.ini", out, sizeof out), 20);
+    CHECK(access_load("weather-of-15ch", out, sizeof out) > 0);
+    volume_private = true;
+    os_entry_t e;
+    CHECK(!os_look("/accounts/news.net", &e) && !os_look("/accounts/news.old", &e) &&
+          !os_look("/accounts/news.new", &e));
+    volume_private = false;
+    s3_files_release();
+}
+
 /* The system's private files (svc/accounts.c): profiles kept whole under
  * /accounts and Chat's /chat.txt, which no app call reaches. */
 static void accounts(bool wide)
@@ -383,6 +449,8 @@ int main(void)
 {
     accounts(false);
     accounts(true);
+    allowed(false);
+    allowed(true);
     read_volume(false);
     read_volume(true);
     failure();
