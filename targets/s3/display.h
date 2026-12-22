@@ -1,0 +1,53 @@
+#pragma once
+
+#include <stdbool.h>
+#include <stdint.h>
+
+#include "gfx/types.h"
+
+/* The panel in column order, fed with strips by DMA. A picture is sent as
+ *
+ *   while ((us = s3_display_window(x, columns)) > 0)   wait us, or do other work
+ *   for each strip: fill s3_display_strip(), s3_display_send(n)
+ *
+ * A strip is columns of GFX_ROWS pixels from top to bottom, as gfx_stream
+ * writes them. There are no interrupts: the next queued strip starts at the
+ * next call of send, strip, window or poll. Single caller. See display.md. */
+enum {
+    S3_DISPLAY_COLUMNS = 16,                       /* the most columns in a strip */
+    S3_DISPLAY_STRIP = S3_DISPLAY_COLUMNS * GFX_ROWS * 2, /* 4,352 bytes */
+    S3_DISPLAY_STRIPS = 4,                         /* the most strips, 2 is the least */
+};
+
+/* Why the driver failed. */
+enum {
+    S3_DISPLAY_TIMEOUT = 1,  /* a transfer did not end */
+    S3_DISPLAY_LOST = 2,     /* the DMA lost its clock or setup during a transfer */
+    S3_DISPLAY_UNDERRUN = 4, /* SPI2 ran out of data */
+    S3_DISPLAY_DMA = 8,      /* the DMA did not read the whole strip */
+    S3_DISPLAY_SPI = 16,     /* a command to the panel did not finish */
+};
+
+/* After s3_panel_init. `memory` holds `strips` strips, is 16-byte aligned and
+ * internal, and belongs to the driver until s3_display_stop returns. Turns
+ * the panel to column order: no s3_panel_draw or s3_panel_read until stop. */
+bool s3_display_start(void *memory, unsigned strips);
+/* Waits for the wire, gives memory back and returns the panel to the row
+ * order of s3_panel_draw. */
+void s3_display_stop(void);
+/* A picture of `columns` columns from `x`, `columns` a multiple of 8.
+ * Positive: it can not start yet, ask again after that many microseconds.
+ * 0: the window is set, send the first strip now. Negative: bad arguments,
+ * not started or failed. Never waits for the refresh or the wire. */
+int s3_display_window(unsigned x, unsigned columns);
+/* The next strip to fill, or NULL while all are queued or on the wire. */
+uint16_t *s3_display_strip(void);
+/* Queues the strip that s3_display_strip returned. `columns` is 8 or 16 and
+ * no more than the window still takes. */
+bool s3_display_send(unsigned columns);
+/* Starts the next queued strip if the wire is free. True while strips are
+ * queued or on the wire. */
+bool s3_display_poll(void);
+/* Stays until s3_display_start. */
+bool s3_display_failed(void);
+unsigned s3_display_error(void); /* S3_DISPLAY_* of the last failure, or 0 */

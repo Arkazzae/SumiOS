@@ -49,6 +49,7 @@ TESTS   += $(BUILD)/test_s3_svc_store
 TESTS   += $(BUILD)/test_s3_svc_apps $(BUILD)/test_s3_svc_mail $(BUILD)/test_s3_svc_jobs $(BUILD)/test_s3_svc_play
 TESTS   += $(BUILD)/test_s3_svc_github
 TESTS   += $(BUILD)/test_s3_svc_ssh
+TESTS   += $(BUILD)/test_s3_display
 TESTS   += $(BUILD)/test_s3_speaker $(BUILD)/test_s3_voice $(BUILD)/test_s3_calculator $(BUILD)/test_s3_civil
 TESTS   += $(BUILD)/test_s3_rules $(BUILD)/test_s3_svc_http
 TESTS   += $(BUILD)/test_s3_format $(BUILD)/test_s3_string $(BUILD)/test_s3_sd $(BUILD)/test_s3_fat $(BUILD)/test_s3_files
@@ -508,6 +509,14 @@ $(BUILD)/test_s3_guard: targets/s3/tests/test_guard.c targets/s3/guard.c targets
                         targets/s3/tests/nor.h tests/test.h
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) $(SAN) -DS3_FLASH_STORE -DS3_GUARD -o $@ $(filter %.c,$^)
+
+# display.c and panel.c against a model of the pads, SPI2, GDMA and the panel.
+$(BUILD)/test_s3_display: targets/s3/tests/test_display.c targets/s3/tests/display_model.h \
+                          targets/s3/display.c targets/s3/display.h targets/s3/panel.c targets/s3/panel.h \
+                          targets/s3/clock.h components/board/src/sweep.h tests/test.h $(HEADERS) $(OBJECTS)
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) $(SAN) -DS3_PANEL_TEST -DS3_DISPLAY_TEST -DS3_COLD_BOOT -Icomponents/board/src -o $@ $< \
+	    targets/s3/display.c targets/s3/panel.c $(OBJECTS) $(LDLIBS)
 
 $(BUILD)/test_s3_speaker: targets/s3/tests/test_speaker.c targets/s3/tests/i2s_model.h \
                           targets/s3/i2s.c targets/s3/i2s.h targets/s3/speaker.c targets/s3/speaker.h \

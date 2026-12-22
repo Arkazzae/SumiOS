@@ -1,0 +1,716 @@
+/* display.c and panel.c against the model board in display_model.h. */
+#include "test.h"
+#include "gfx/stream.h"
+#include "../display.h"
+#include "../panel.h"
+#include "../../../components/board/src/sweep.h"
+
+#define DISPLAY_MODEL
+#include "display_model.h"
+#include <assert.h>
+
+unsigned s3_ticks_us = 40;
+
+enum { W = GFX_W, H = GFX_H, STRIP = S3_DISPLAY_STRIP };
+
+static _Alignas(16) uint8_t arena[S3_DISPLAY_STRIPS * STRIP];
+static _Alignas(16) uint16_t app_pixels[W * GFX_ROWS];
+static _Alignas(16) uint8_t white[W / 2 * GFX_ROWS];
+static uint16_t picture_pixels[96 * 96], pixels[W * H], reference[H][W];
+
+/* --- Scenes, composed as home composes them ------------------------------- */
+
+static const gfx_backdrop_t backdrop = {{
+    {{200, 40, 40}, {40, 200, 40}, {40, 40, 200}, {200, 200, 40}, {40, 200, 200}},
+    {{10, 90, 160}, {160, 10, 90}, {90, 160, 10}, {250, 128, 0}, {0, 128, 250}},
+    {{255, 255, 255}, {0, 0, 0}, {128, 128, 128}, {64, 64, 200}, {200, 64, 64}},
+}};
+static const gfx_app_layer_t app = {.rgb565 = app_pixels};
+static const gfx_round_t sheet = {GFX_FX(20), GFX_FX(30), GFX_FX(200), GFX_FX(90), GFX_FX(18)};
+static const gfx_picture_t covers[] = {
+    {{.w = 96, .h = 96, .stride = 96, .pixels = picture_pixels}, 12, 20, GFX_FX(14), 0},
+    {{.w = 96, .h = 96, .stride = 96, .pixels = picture_pixels}, 190, 30, GFX_FX(10), 24},
+};
+static const gfx_scene_t scenes[] = {
+    {.backdrop = &backdrop, .pictures = covers, .picture_count = 2, .white = white},
+    {.backdrop = &backdrop, .pictures = covers, .picture_count = 1, .dim = 20, .sheet = &sheet,
+     .above = &covers[1], .white = white},
+    {.app = &app, .white = white},
+    {.app = &app},
+    {.white = white},
+};
+enum { SCENES = sizeof scenes / sizeof *scenes };
+
+static void fill_layers(void)
+{
+    srand(11);
+    for (unsigned i = 0; i < W * GFX_ROWS; ++i)
+        app_pixels[i] = (uint16_t)rand();
+    for (unsigned i = 0; i < sizeof white; ++i)
+        white[i] = rand() % 3 ? 0 : (uint8_t)rand();
+    for (unsigned i = 0; i < 96 * 96; ++i)
+        picture_pixels[i] = (uint16_t)rand();
+}
+
+/* --- Helpers --------------------------------------------------------------- */
+
+static void healthy(void)
+{
+    model_commit();
+    if (model.errors)
+        printf("model: %s\n", model.why);
+    CHECK_EQ(model.errors, 0);
+    CHECK_EQ(model.touched0, 0);
+    CHECK_EQ(model.dma_pulses, 0);
+}
+
+static void boot(void)
+{
+    model_reset();
+    model.budget = 40000000ull * s3_ticks_us; /* 40 s */
+    CHECK(s3_panel_init());
+}
+
+/* The end of a test case. The driver keeps its state between them. */
+static void down(void)
+{
+    s3_display_stop();
+    healthy();
+}
+
+static void capture(uint16_t out[H][W])
+{
+    model_commit();
+    for (unsigned y = 0; y < H; ++y)
+        for (unsigned x = 0; x < W; ++x)
+            out[y][x] = model_visible(x, y);
+}
+
+static unsigned differences(uint16_t want[H][W])
+{
+    unsigned n = 0;
+    model_commit();
+    for (unsigned y = 0; y < H; ++y)
+        for (unsigned x = 0; x < W; ++x)
+            n += model_visible(x, y) != want[y][x];
+    return n;
+}
+
+static void scribble_panel(void)
+{
+    for (unsigned y = 0; y < M_LINES; ++y)
+        for (unsigned x = 0; x < M_COLUMNS; ++x)
+            model.memory[y][x] = 0x1234;
+}
+
+/* Today's way: gfx_stream in 8 columns, turned into `pixels`, then
+ * s3_panel_draw. targets/s3/home.c. */
+static void today(const gfx_scene_t *scene)
+{
+    static _Alignas(16) uint16_t columns[8 * GFX_ROWS];
+    for (int x = 0; x < W; x += 8) {
+        gfx_stream(scene, x, 8, columns);
+        for (int y = 0; y < H; ++y)
+            for (int i = 0; i < 8; ++i)
+                pixels[y * W + x + i] = columns[i * GFX_ROWS + y];
+    }
+    CHECK(s3_panel_draw(pixels));
+}
+
+static void refer(const gfx_scene_t *scene)
+{
+    scribble_panel();
+    today(scene);
+    capture(reference);
+    scribble_panel();
+}
+
+static bool wait_window(unsigned x, unsigned columns)
+{
+    for (unsigned i = 0; i < 100; ++i) {
+        uint64_t before = model.now;
+        int us = s3_display_window(x, columns);
+        /* Two readings of the scan line, bit-banged, and three commands. */
+        CHECK(model.now - before < 170u * s3_ticks_us);
+        if (us < 0)
+            return false;
+        if (!us)
+            return true;
+        CHECK(us <= 20000);
+        model_run((uint32_t)us);
+    }
+    CHECK(0);
+    return false;
+}
+
+static uint16_t *wait_strip(void)
+{
+    for (unsigned i = 0; i < 2000; ++i) {
+        uint16_t *p = s3_display_strip();
+        if (p || s3_display_failed())
+            return p;
+        model_run(10);
+    }
+    CHECK(0);
+    return NULL;
+}
+
+static void drain(void)
+{
+    unsigned i = 0;
+    while (s3_display_poll() && ++i < 3000)
+        model_run(10);
+    CHECK(i < 3000);
+    model_commit();
+}
+
+/* Compose strips of a scene while the last one is on the wire. */
+static bool show(const gfx_scene_t *scene, unsigned step, unsigned work_us)
+{
+    if (!wait_window(0, W))
+        return false;
+    for (unsigned x = 0; x < W; x += step) {
+        uint16_t *p = wait_strip();
+        if (!p)
+            return false;
+        model_run(work_us);
+        gfx_stream(scene, (int)x, (int)step, p);
+        if (!s3_display_send(step))
+            return false;
+    }
+    drain();
+    return !s3_display_failed();
+}
+
+static uint16_t mark(unsigned picture, unsigned x, unsigned y)
+{
+    return (uint16_t)(picture * 40961u + x * 149u + y * 7u);
+}
+
+static void paint(uint16_t *strip, unsigned picture, unsigned x, unsigned columns)
+{
+    for (unsigned i = 0; i < columns; ++i)
+        for (unsigned y = 0; y < GFX_ROWS; ++y)
+            strip[i * GFX_ROWS + y] = mark(picture, x + i, y);
+}
+
+static bool show_marks(unsigned picture, unsigned x, unsigned columns, unsigned step)
+{
+    if (!wait_window(x, columns))
+        return false;
+    for (unsigned at = 0; at < columns;) {
+        unsigned n = columns - at < step ? columns - at : step;
+        uint16_t *p = wait_strip();
+        if (!p)
+            return false;
+        paint(p, picture, x + at, n);
+        if (!s3_display_send(n))
+            return false;
+        at += n;
+    }
+    drain();
+    return !s3_display_failed();
+}
+
+static unsigned wrong_marks(unsigned picture, unsigned x, unsigned columns)
+{
+    unsigned n = 0;
+    model_commit();
+    for (unsigned y = 0; y < H; ++y)
+        for (unsigned i = x; i < x + columns; ++i)
+            n += model_visible(i, y) != mark(picture, i, y);
+    return n;
+}
+
+/* --- The picture ------------------------------------------------------------ */
+
+static void same_picture_as_today(void)
+{
+    boot();
+    for (unsigned s = 0; s < SCENES; ++s) {
+        refer(&scenes[s]);
+        /* The reference itself shows the scene. */
+        static _Alignas(16) uint16_t column[8 * GFX_ROWS];
+        gfx_stream(&scenes[s], 0, 8, column);
+        CHECK_EQ(reference[0][0], column[0]);
+        CHECK_EQ(reference[H - 1][7], column[7 * GFX_ROWS + H - 1]);
+        for (unsigned step = 8; step <= 16; step += 8) {
+            CHECK(s3_display_start(arena, 2));
+            CHECK_EQ(s3_panel_madctl(), 0x48);
+            scribble_panel();
+            CHECK(show(&scenes[s], step, 100));
+            CHECK_EQ(differences(reference), 0);
+            s3_display_stop();
+        }
+    }
+    CHECK_EQ(model.torn, 0);
+    down();
+}
+
+static void part_of_a_picture(void)
+{
+    static const struct { unsigned x, columns; } parts[] = {
+        {13, 40}, {0, 8}, {232, 8}, {101, 24}, {1, 232}, {239 - 8, 8},
+    };
+    static uint16_t before[H][W];
+    boot();
+    CHECK(s3_display_start(arena, 3));
+    CHECK(show_marks(1, 0, W, 16));
+    CHECK_EQ(wrong_marks(1, 0, W), 0);
+    for (unsigned k = 0; k < sizeof parts / sizeof *parts; ++k) {
+        unsigned x = parts[k].x, n = parts[k].columns;
+        capture(before);
+        uint16_t outside = model.memory[0][0];
+        CHECK(show_marks(2 + k, x, n, 16));
+        CHECK_EQ(wrong_marks(2 + k, x, n), 0);
+        unsigned moved = 0;
+        for (unsigned y = 0; y < H; ++y)
+            for (unsigned i = 0; i < W; ++i)
+                moved += (i < x || i >= x + n) && model_visible(i, y) != before[y][i];
+        CHECK_EQ(moved, 0);
+        CHECK_EQ(model.memory[0][0], outside);
+    }
+    down();
+}
+
+/* --- Strips ----------------------------------------------------------------- */
+
+static void strips_wait_their_turn(void)
+{
+    for (unsigned strips = 2; strips <= 4; ++strips) {
+        boot();
+        CHECK(s3_display_start(arena, strips));
+        uint16_t *sent[90];
+        unsigned count = 0;
+        for (unsigned picture = 0; picture < 3; ++picture) {
+            CHECK(wait_window(0, W));
+            for (unsigned x = 0; x < W; x += 16) {
+                uint16_t *p = wait_strip();
+                assert(p);
+                CHECK(p == s3_display_strip()); /* the same until it is sent */
+                unsigned done = model.dma_transfers - (model.wire.on && model.wire.dma);
+                CHECK(count - done < strips);
+                for (unsigned i = done; i < count; ++i)
+                    CHECK(p != sent[i]);
+                CHECK((uint8_t *)p >= arena && (uint8_t *)p + STRIP <= arena + strips * STRIP);
+                /* A strip on the wire would take this with it. */
+                memset(p, 0xee, STRIP);
+                model_run(picture * 400); /* quicker and slower than the wire */
+                paint(p, picture, x, 16);
+                uint64_t before = model.now;
+                CHECK(s3_display_send(16));
+                CHECK(model.now - before < 110u * s3_ticks_us);
+                sent[count++] = p;
+            }
+            drain();
+            CHECK_EQ(wrong_marks(picture, 0, W), 0);
+        }
+        CHECK_EQ(model.dma_transfers, count);
+        CHECK_EQ(model.torn, 0);
+        for (unsigned i = 0; i < count; ++i)
+            CHECK(model.order[i] == (const uint8_t *)sent[i]);
+        /* With nothing sent out, all strips but the one on the wire come at once. */
+        CHECK(wait_window(0, W));
+        for (unsigned i = 0; i < strips; ++i) {
+            uint16_t *p = s3_display_strip();
+            CHECK(p != NULL);
+            if (p)
+                paint(p, 9, i * 8, 8);
+            CHECK(s3_display_send(8));
+        }
+        CHECK(s3_display_strip() == NULL);
+        CHECK(!s3_display_send(8));
+        CHECK(s3_display_poll());
+        /* The window can not be moved under a queued strip. */
+        int us = s3_display_window(0, W);
+        CHECK(us > 0 && us <= (int)(strips * 8 * 272 / 5 + 1));
+        drain();
+        CHECK_EQ(wrong_marks(9, 0, strips * 8), 0);
+        down();
+    }
+}
+
+/* --- The refresh ------------------------------------------------------------ */
+
+static void without_tearing(void)
+{
+    boot();
+    /* The counter of tears sees one: rows cross every column. */
+    fill_layers();
+    unsigned torn_rows = 0;
+    for (unsigned i = 0; i < 8; ++i) {
+        model_run(2100);
+        model_commit();
+        memset(model.written, 0, sizeof model.written);
+        CHECK(s3_panel_draw(pixels));
+        torn_rows += model_tears(0, W) != 0;
+    }
+    CHECK(torn_rows >= 4);
+    CHECK(s3_display_start(arena, 2));
+    for (unsigned i = 0; i < 40; ++i) {
+        unsigned x = i % 3 ? 0 : (i * 8) % 160, n = i % 3 ? W : 80;
+        model_run(i * 977 % 17000);
+        model_commit();
+        memset(model.written, 0, sizeof model.written);
+        CHECK(show_marks(i, x, n, 16));
+        CHECK_EQ(model_tears(x, n), 0);
+    }
+    down();
+}
+
+static void asks_the_sweep(void)
+{
+    boot();
+    CHECK(s3_display_start(arena, 2));
+    for (int line = 1; line <= 333; line += line == 1 ? 13 : 7)
+        for (unsigned x = 0; x < W; x += 56) {
+            model.line_stuck = line;
+            int want = sweep_wait(line, (int)x, (int)(W - x));
+            CHECK_EQ(s3_display_window(x, W - x), want);
+        }
+    /* A line that stands still holds a picture back three times. */
+    model.line_stuck = 54;
+    int us = sweep_wait(54, 0, W);
+    CHECK(us > 0);
+    CHECK_EQ(s3_display_window(0, W), us);
+    for (unsigned i = 0; i < 10; ++i) /* asking early does not count */
+        CHECK_EQ(s3_display_window(0, W), us);
+    for (unsigned i = 0; i < 2; ++i) {
+        model_run((uint32_t)us);
+        CHECK_EQ(s3_display_window(0, W), us);
+    }
+    model_run((uint32_t)us);
+    CHECK_EQ(s3_display_window(0, W), 0);
+    CHECK_EQ(s3_display_window(0, W), us); /* and counts anew */
+    /* A panel that answers nonsense is not waited for. */
+    model.line_stuck = 700;
+    CHECK_EQ(s3_display_window(0, W), 0);
+    model.line_stuck = 0;
+    down();
+}
+
+/* --- Start and stop ---------------------------------------------------------- */
+
+static void stop_and_start(void)
+{
+    boot();
+    for (unsigned i = 0; i < 4; ++i) {
+        CHECK(s3_display_start(arena, 2 + i % 3));
+        CHECK(!s3_display_start(arena, 2));
+        CHECK_EQ(s3_panel_madctl(), 0x48);
+        CHECK(show_marks(i, 0, W, 16));
+        CHECK_EQ(wrong_marks(i, 0, W), 0);
+        /* Stop with strips still queued: they are sent first. */
+        CHECK(wait_window(8, 32));
+        uint16_t *p = s3_display_strip();
+        paint(p, 20 + i, 8, 16);
+        CHECK(s3_display_send(16));
+        p = s3_display_strip();
+        paint(p, 20 + i, 24, 16);
+        CHECK(s3_display_send(16));
+        s3_display_stop();
+        CHECK(!s3_display_failed());
+        CHECK_EQ(wrong_marks(20 + i, 8, 32), 0);
+        CHECK_EQ(s3_panel_madctl(), 0x6c);
+        CHECK_EQ(model.dma[0x168 / 4], 0x3f);
+        CHECK(!model.link.on);
+        /* The memory is the caller's again. */
+        memset(arena, 0x33, sizeof arena);
+        refer(&scenes[i % SCENES]);
+        today(&scenes[i % SCENES]);
+        CHECK_EQ(differences(reference), 0);
+        CHECK(!s3_display_strip());
+        CHECK(!s3_display_poll());
+        CHECK(s3_display_window(0, W) < 0);
+    }
+    down();
+}
+
+static void arguments(void)
+{
+    boot();
+    /* Before the first start. */
+    CHECK(s3_display_window(0, W) < 0);
+    CHECK(!s3_display_strip());
+    CHECK(!s3_display_send(16));
+    CHECK(!s3_display_poll());
+    CHECK(!s3_display_failed());
+    unsigned commands = model.commands;
+    s3_display_stop();
+    CHECK_EQ(model.commands, commands);
+    CHECK(!s3_display_start(NULL, 2));
+    CHECK(!s3_display_start(arena + 8, 2));
+    CHECK(!s3_display_start(arena, 1));
+    CHECK(!s3_display_start(arena, 5));
+    model.external = true;
+    CHECK(!s3_display_start(arena, 2));
+    model.external = false;
+    CHECK(s3_display_start(arena, 2));
+    static const struct { unsigned x, columns; } bad[] = {
+        {0, 0}, {0, 12}, {0, 248}, {240, 8}, {233, 8}, {8, 240}, {0xfffffff8u, 16},
+    };
+    for (unsigned i = 0; i < sizeof bad / sizeof *bad; ++i)
+        CHECK(s3_display_window(bad[i].x, bad[i].columns) < 0);
+    CHECK(!s3_display_send(16)); /* no strip taken */
+    CHECK(s3_display_strip());
+    CHECK(!s3_display_send(16)); /* no window */
+    CHECK(wait_window(0, 8));
+    CHECK(!s3_display_send(16)); /* more than the window takes */
+    CHECK(!s3_display_send(0));
+    CHECK(!s3_display_send(4));
+    CHECK(s3_display_send(8));
+    CHECK(s3_display_strip());
+    CHECK(!s3_display_send(8)); /* the window is full */
+    drain();
+    CHECK(wait_window(0, W));
+    CHECK(s3_display_strip());
+    CHECK(!s3_display_send(24));
+    CHECK(!s3_display_failed());
+    down();
+}
+
+/* --- Faults ------------------------------------------------------------------ */
+
+static bool send_one(void)
+{
+    if (!wait_window(0, W))
+        return false;
+    uint16_t *p = s3_display_strip();
+    if (!p)
+        return false;
+    paint(p, 5, 0, 16);
+    return s3_display_send(16);
+}
+
+/* Failed, quiet, and good again after a new start. */
+static void failed_and_recovered(unsigned why)
+{
+    CHECK(s3_display_failed());
+    CHECK_EQ(s3_display_error(), why);
+    CHECK(!s3_display_poll());
+    CHECK(!s3_display_strip());
+    CHECK(!s3_display_send(16));
+    CHECK(s3_display_window(0, W) < 0);
+    model_commit();
+    CHECK(!model.wire.on);
+    CHECK(!model.link.on);
+    CHECK(model.out & MBIT(M_CS - 32));
+    model.stall = model.no_data = model.stuck_update = model.no_eof = false;
+    model.dscr_error = model.starve_garbage = 0;
+    CHECK(s3_display_start(arena, 2));
+    CHECK(!s3_display_failed());
+    CHECK(show_marks(6, 0, W, 16));
+    CHECK_EQ(wrong_marks(6, 0, W), 0);
+}
+
+/* Microseconds of polling until the transfer is given up. */
+static unsigned until_failed(void)
+{
+    uint64_t start = model.now;
+    unsigned i = 0;
+    while (s3_display_poll() && ++i < 5000)
+        model_run(10);
+    CHECK(s3_display_failed());
+    return (unsigned)((model.now - start) / s3_ticks_us);
+}
+
+static void stalls(void)
+{
+    static const unsigned clocks[] = {40, 240};
+    for (unsigned i = 0; i < 2; ++i) {
+        s3_ticks_us = clocks[i];
+        boot();
+        CHECK(s3_display_start(arena, 2));
+        CHECK(wait_window(0, W));
+        model.stall = true;
+        uint16_t *p = s3_display_strip();
+        CHECK(p && s3_display_send(16));
+        unsigned us = until_failed();
+        CHECK(us > 9000 && us < 11500);
+        failed_and_recovered(S3_DISPLAY_TIMEOUT);
+        /* Stop alone gets out of a stall too. */
+        CHECK(wait_window(0, W));
+        model.stall = true;
+        p = s3_display_strip();
+        CHECK(p && s3_display_send(16));
+        uint64_t start = model.now;
+        s3_display_stop();
+        CHECK(model.now - start < 12000u * s3_ticks_us);
+        CHECK(s3_display_failed());
+        model.stall = false;
+        CHECK_EQ(s3_panel_madctl(), 0x6c);
+        refer(&scenes[0]);
+        today(&scenes[0]);
+        CHECK_EQ(differences(reference), 0);
+        /* A healthy strip that nobody polls for long is no stall. */
+        CHECK(s3_display_start(arena, 2));
+        CHECK(send_one());
+        model_run(50000);
+        CHECK(!s3_display_poll());
+        CHECK(!s3_display_failed());
+        down();
+    }
+    s3_ticks_us = 40;
+}
+
+static void dma_errors(void)
+{
+    boot();
+    CHECK(s3_display_start(arena, 2));
+    /* A descriptor the DMA refuses. */
+    model.dscr_error = model.dma_transfers + 1;
+    CHECK(send_one());
+    CHECK(until_failed() < 1000);
+    failed_and_recovered(S3_DISPLAY_DMA);
+    /* The whole strip arrived and the DMA saw no end. */
+    model.no_eof = true;
+    CHECK(send_one());
+    until_failed();
+    failed_and_recovered(S3_DISPLAY_DMA);
+    /* The DMA never fills the FIFO: nothing goes on the wire. */
+    CHECK(wait_window(0, W));
+    model.no_data = true;
+    unsigned transfers = model.dma_transfers;
+    CHECK(s3_display_strip() && !s3_display_send(16));
+    CHECK_EQ(model.dma_transfers, transfers);
+    failed_and_recovered(S3_DISPLAY_DMA);
+    /* The data stops half way: SPI2 stops, or sends garbage. */
+    for (unsigned garbage = 0; garbage < 2; ++garbage) {
+        CHECK(send_one());
+        model_run(400);
+        model.starve_garbage = garbage ? model.dma_transfers : 0;
+        model.no_data = true;
+        if (garbage)
+            model_run(2000); /* over before anyone looks */
+        CHECK(until_failed() < 1000);
+        failed_and_recovered(S3_DISPLAY_UNDERRUN);
+    }
+    /* SPI2 does not take its configuration. */
+    CHECK(wait_window(0, W));
+    model.stuck_update = true;
+    CHECK(s3_display_strip() && !s3_display_send(16));
+    failed_and_recovered(S3_DISPLAY_SPI);
+    s3_display_stop();
+    model.stuck_update = true;
+    CHECK(!s3_display_start(arena, 2));
+    model.stuck_update = false;
+    CHECK(s3_display_start(arena, 2));
+    model.stuck_update = true;
+    CHECK(s3_display_window(0, W) < 0);
+    failed_and_recovered(S3_DISPLAY_SPI);
+    down();
+}
+
+/* --- Shared with sound -------------------------------------------------------- */
+
+/* What i2s.c does to the two shared bits, and nothing else: start saves them
+ * and sets them, stop puts them back. */
+static struct { uint32_t gate, reset; } sound;
+
+static void sound_start(void)
+{
+    model_commit();
+    sound.gate = model.sys[0x1c / 4] & MBIT(6);
+    sound.reset = model.sys[0x24 / 4] & MBIT(6);
+    model.sys[0x1c / 4] |= MBIT(6);
+    model.sys[0x24 / 4] &= ~MBIT(6);
+}
+
+static void sound_stop(void)
+{
+    model_commit();
+    model.sys[0x24 / 4] = (model.sys[0x24 / 4] & ~MBIT(6)) | sound.reset;
+    model.sys[0x1c / 4] = (model.sys[0x1c / 4] & ~MBIT(6)) | sound.gate;
+    if (sound.reset)
+        dma_defaults();
+}
+
+static bool dma_on(void)
+{
+    model_commit();
+    return dma_powered();
+}
+
+static void shared_with_sound(void)
+{
+    boot();
+    /* Sound first, the display after it, sound ends: between pictures and
+     * between two strips of one. */
+    CHECK(!dma_on());
+    sound_start();
+    CHECK(s3_display_start(arena, 2));
+    CHECK(show_marks(1, 0, W, 16));
+    sound_stop();
+    CHECK(!dma_on());
+    CHECK(show_marks(2, 0, W, 16));
+    CHECK(!s3_display_failed());
+    CHECK_EQ(wrong_marks(2, 0, W), 0);
+    for (unsigned i = 0; i < 4; ++i) {
+        CHECK(wait_window(0, 16));
+        sound_start();
+        sound.gate = sound.reset = 0;
+        if (i & 1)
+            sound.reset = MBIT(6);
+        sound_stop();
+        model.sys[0x1c / 4] &= ~MBIT(6); /* the clock too */
+        uint16_t *p = s3_display_strip();
+        paint(p, 3 + i, 0, 16);
+        CHECK(s3_display_send(16));
+        drain();
+        CHECK(!s3_display_failed());
+        CHECK_EQ(wrong_marks(3 + i, 0, 16), 0);
+    }
+    s3_display_stop();
+    CHECK(dma_on());
+    /* Sound starts while the display runs and outlives it. */
+    model.sys[0x1c / 4] &= ~MBIT(6);
+    model.sys[0x24 / 4] |= MBIT(6);
+    CHECK(s3_display_start(arena, 2));
+    sound_start();
+    CHECK(show_marks(8, 0, W, 16));
+    s3_display_stop();
+    CHECK(dma_on());
+    sound_stop(); /* it found them on */
+    CHECK(dma_on());
+
+    /* Sound ends under a strip on the wire. */
+    for (unsigned way = 0; way < 4; ++way) {
+        CHECK(s3_display_start(arena, 2));
+        model.sys[0x1c / 4] &= ~MBIT(6);
+        sound_start();
+        CHECK(send_one());
+        model_run(way < 3 ? 300 : 3000);
+        if (way == 1) {
+            sound.reset = MBIT(6);
+            sound_stop();
+            sound_start(); /* and another starts before anyone looks */
+        } else if (way == 2) {
+            sound.gate = MBIT(6);
+            sound.reset = MBIT(6);
+            sound_stop();
+        } else {
+            sound_stop();
+        }
+        model_commit();
+        CHECK(until_failed() < 200);
+        failed_and_recovered(S3_DISPLAY_LOST);
+        s3_display_stop();
+    }
+    down();
+}
+
+int main(void)
+{
+    fill_layers();
+    same_picture_as_today();
+    part_of_a_picture();
+    strips_wait_their_turn();
+    without_tearing();
+    asks_the_sweep();
+    stop_and_start();
+    arguments();
+    stalls();
+    dma_errors();
+    shared_with_sound();
+    TEST_END();
+}
