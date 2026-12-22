@@ -43,7 +43,7 @@ TESTS   += $(BUILD)/test_portal_store_usb
 TESTS   += $(BUILD)/test_s3_keys $(BUILD)/test_s3_launcher $(BUILD)/test_s3_loader
 TESTS   += $(BUILD)/test_s3_boot
 TESTS   += $(BUILD)/test_s3_scheduler $(BUILD)/test_s3_store $(BUILD)/test_s3_motion $(BUILD)/test_s3_battery
-TESTS   += $(BUILD)/test_s3_guard $(BUILD)/test_s3_ram_start $(BUILD)/test_s3_clock
+TESTS   += $(BUILD)/test_s3_guard $(BUILD)/test_s3_ram_start $(BUILD)/test_s3_clock $(BUILD)/test_s3_arena
 TESTS   += $(BUILD)/test_s3_ir $(BUILD)/test_s3_fiber $(BUILD)/test_s3_svc $(BUILD)/test_s3_svc_stack $(BUILD)/test_s3_svc_room
 TESTS   += $(BUILD)/test_s3_svc_store
 TESTS   += $(BUILD)/test_s3_lockstep $(BUILD)/test_s3_svc_apps $(BUILD)/test_s3_svc_mail $(BUILD)/test_s3_svc_jobs $(BUILD)/test_s3_svc_play
@@ -624,6 +624,15 @@ $(BUILD)/test_s3_ram_start: targets/s3/tests/test_ram_start.c targets/s3/ram_sta
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) $(SAN) -DS3_FLASH_STORE -DS3_GUARD -I$(BUILD)/ram -o $@ $< \
 	    targets/s3/crash.c targets/s3/store.c
+
+# The arena with a stand-in for every owner of the memory it lies over.
+$(BUILD)/test_s3_arena: targets/s3/tests/test_arena.c targets/s3/tests/arena_block.h targets/s3/arena.c \
+                        targets/s3/arena.h targets/s3/app.h \
+                        targets/s3/playback.h $(wildcard targets/s3/svc/*.h targets/s3/wifi/*.h) targets/s3/fiber.h \
+                        sdk/package.h \
+                        $(BUILD)/ram/ram_plan.h $(HEADERS) tests/test.h
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) $(SAN) -DS3_BOOT_APPS -I$(BUILD)/ram -Isdk -o $@ $< targets/s3/arena.c
 
 $(BUILD)/test_s3_speaker: targets/s3/tests/test_speaker.c targets/s3/tests/i2s_model.h \
                           targets/s3/i2s.c targets/s3/i2s.h targets/s3/speaker.c targets/s3/speaker.h \

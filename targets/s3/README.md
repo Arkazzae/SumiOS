@@ -218,7 +218,7 @@ passes and says nothing about the sizes. The product's list of buffers has
 not run on a device until the first start from flash. Of the emulator's
 sessions `session`, `ota`, `transfer` and `hid` use the plan, with 1,536 bytes
 of room for their test data, `hid` 5,120 (`plan.py --room`), which moves the
-stack and the music player. `voice`, `vault`, `portal`, `card` and `recovery`
+stack, the service connection and the arena's start. `voice`, `vault`, `portal`, `card` and `recovery`
 do not link the service objects, keep the old layout and do not cover the
 plan.
 The RAM build requires the 40 MHz crystal of the ROM's download mode. A cold
@@ -307,6 +307,18 @@ shared with the release build. See the [clock divider](https://documentation.esp
 and [DMA channel](https://documentation.espressif.com/esp32-s3_technical_reference_manual_en.pdf#page=379)
 in the reference manual. The tests use register models. Check clock timing,
 sample order, volume and shutdown on hardware before relying on playback.
+
+### The arena
+
+A large game gets one block of about 214 KiB (`arena` in the plan,
+[arena.c](arena.c); `python3 tools/ram/plan.py` prints its size). It lies over
+the memory of the music player, the service tasks, Wi-Fi and the app page. A
+take, called once a scheduler turn, asks each owner to let go and hands the
+block out only when all of them say that they have. After a second it gives up
+and everything is as before, except that music has stopped. Music and the
+network are off while it is taken. The DMA buffers are at fixed places below
+it, in the range GDMA has read on the device. I2S has not been heard from
+there. Nothing in the system takes the arena yet.
 
 ### IR Remote
 

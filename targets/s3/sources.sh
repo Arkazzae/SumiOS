@@ -293,7 +293,8 @@ services_objects() (
     "$cc" $flags -c home.c -o "$dir/obj/home.o"
     n=0
     # ip/core.c, ip/tcp.c, json.c, the store, civil time and the number
-    # formats are already in the interactive objects.
+    # formats are already in the interactive objects. arena.c is here as it
+    # asks these services to let go; its object name puts it in flash.
     system=../../components/system/src
     for file in svc/board.c svc/net.c svc/stack.c svc/system.c svc/room.c svc/conn.c svc/http.c svc/rules.c \
                 svc/download.c svc/trust.c svc/tasks.c fiber.c fiber_s3.S ip/dhcp.c ip/dns.c ip/sntp.c \
@@ -304,7 +305,7 @@ services_objects() (
                 "$system/chat_wire.c" "$system/album_jpeg.c" svc/play.c svc/player.c svc/album_fetch.c \
                 "$system/album.c" ../../components/player/src/http.c ../../components/player/src/icy.c \
                 ../../components/player/src/playlist.c ../../components/player/src/ring.c \
-                ../../components/player/src/url.c ssh/ssh.c ssh/packet.c ssh/ed25519.c; do
+                ../../components/player/src/url.c ssh/ssh.c ssh/packet.c ssh/ed25519.c arena.c; do
         n=$((n + 1))
         "$cc" $flags -c "$file" -o "$dir/obj/s3shell-svc-$n-${file##*/}.o"
     done
