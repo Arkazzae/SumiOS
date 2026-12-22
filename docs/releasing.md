@@ -2,7 +2,7 @@
 
 For maintainers. What the numbers mean is in [versioning.md](versioning.md).
 
-The system is installed on one Cardputer ADV: [what works](owner/README.md#what-works) says what has run there. The workflows on GitHub do not make a release of it yet, so the steps are by hand.
+The system is installed on one Cardputer ADV: [what works](owner/README.md#what-works) says what has run there.
 
 ## One version, one place
 
@@ -21,7 +21,16 @@ The system is installed on one Cardputer ADV: [what works](owner/README.md#what-
 | `SHA256SUMS` | The SHA-256 of all the files above |
 | `notes.md` | The text of the release: its section of the changelog and [how to install](../tools/release/install.md) |
 
-## Make a release
+## Make a release on GitHub
+
+1. Write the number in `version.txt` and its section in the changelog, publish the apps as in step 1 [below](#make-a-release-by-hand), and commit.
+2. Push the tag `vV`. The Release workflow runs the tests, builds, packs, signs with the daily key and makes a draft with all the files. It stops before the draft if anything fails.
+3. Try the files of the draft on a device: install, restore the backup, install again and update from the version before. Nothing here replaces this step.
+4. Publish the draft. The Offer workflow then signs the `s3-` lists and commits them to `main`, and the Pages workflow makes the installer page again.
+
+The system does not look for updates over the network yet, so no device reads the `s3-` lists today.
+
+## Make a release by hand
 
 You need the [tools for the build](../targets/s3/README.md#build-and-preview), the daily key and, in a Python environment, `pip install cryptography`. `V` is the version, such as `0.2.0-alpha.1`.
 

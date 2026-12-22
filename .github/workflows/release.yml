@@ -13,39 +13,17 @@ jobs:
     uses: ./.github/workflows/tests.yml
   firmware:
     uses: ./.github/workflows/firmware.yml
-  draft:
+  sign:
+    # The daily key is a secret of the repository. It is written to a file only for this step, in a
+    # job that cannot change the repository.
     needs: [tests, firmware]
     runs-on: ubuntu-latest
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/download-artifact@v4
-        with:
-          name: release
-      - name: Make the draft
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-          TAG: ${{ github.ref_name }}
-        run: |
-          sha256sum -c SHA256SUMS
-          case "$TAG" in *-*) trial=--prerelease ;; *) trial= ;; esac
-          gh release create "$TAG" --draft $trial --verify-tag --title "SumiOS ${TAG#v}" \
-            --notes-file notes.md sumios-* system.json SHA256SUMS
-  sign:
-    # The daily key is a secret of the repository. It is written to a file only for this step.
-    needs: draft
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
           name: release
           path: build/release
-      - name: Build the native public verifier
-        run: make build/host/check_update
       - name: Sign the update file
         env:
           KEY: ${{ secrets.SUMIOS_SIGNING_KEY }}
@@ -56,11 +34,29 @@ jobs:
           trap 'rm -f "$RUNNER_TEMP/daily.pem"' EXIT
           printf '%s\n' "$KEY" > "$RUNNER_TEMP/daily.pem"
           "$RUNNER_TEMP/py/bin/python" tools/release/sign.py build/release --key "$RUNNER_TEMP/daily.pem"
-      - name: Verify the signed file and add it to the draft
+      - uses: actions/upload-artifact@v4
+        with:
+          name: signed
+          path: build/release
+          if-no-files-found: error
+          retention-days: 1
+  draft:
+    # Made only once every file is there, so that no draft lacks its update file.
+    needs: sign
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: signed
+      - name: Make the draft
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           TAG: ${{ github.ref_name }}
         run: |
-          build/host/check_update "build/release/sumios-${TAG#v}.update"
-          gh release upload "$TAG" "build/release/sumios-${TAG#v}.update"
+          sha256sum -c SHA256SUMS
+          case "$TAG" in *-*) trial=--prerelease ;; *) trial= ;; esac
+          gh release create "$TAG" --draft $trial --verify-tag --title "SumiOS ${TAG#v}" \
+            --notes-file notes.md sumios-* system.json SHA256SUMS

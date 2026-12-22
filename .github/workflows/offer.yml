@@ -13,9 +13,15 @@ jobs:
   offer:
     runs-on: ubuntu-latest
     steps:
+      # The tools of the release itself check it. The lists go to main.
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.release.tag_name }}
+          path: source
       - uses: actions/checkout@v4
         with:
           ref: main
+          path: main
       - name: Sign the lists
         env:
           GH_TOKEN: ${{ github.token }}
@@ -25,12 +31,15 @@ jobs:
           SUMIOS_KEY_PASSPHRASE: ${{ secrets.SUMIOS_SIGNING_PASSPHRASE }}
         run: |
           python3 -m venv "$RUNNER_TEMP/py" && "$RUNNER_TEMP/py/bin/pip" install --quiet cryptography==48.0.1
-          gh release download "$TAG" -p system.json -p "sumios-${TAG#v}.bin" -D "$RUNNER_TEMP/release"
+          gh release download "$TAG" -p SHA256SUMS -p system.json -p "sumios-${TAG#v}.s3u" \
+            -D "$RUNNER_TEMP/release"
           umask 077
           trap 'rm -f "$RUNNER_TEMP/daily.pem"' EXIT
           printf '%s\n' "$KEY" > "$RUNNER_TEMP/daily.pem"
-          "$RUNNER_TEMP/py/bin/python" tools/release/sign.py "$RUNNER_TEMP/release" --key "$RUNNER_TEMP/daily.pem"
+          "$RUNNER_TEMP/py/bin/python" source/tools/release/sign.py --offer "$RUNNER_TEMP/release" \
+            --lists main/updates --key "$RUNNER_TEMP/daily.pem"
       - name: Commit them
+        working-directory: main
         env:
           TAG: ${{ github.event.release.tag_name }}
         run: |

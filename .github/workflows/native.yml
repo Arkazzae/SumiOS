@@ -55,13 +55,17 @@ jobs:
           path: build/s3/sumios-s3-qemu.zip
           if-no-files-found: error
           retention-days: 7
-      - name: Assemble the release partition from published apps
-        run: python3 -BS tools/apps/publish.py --image ${TAG:+--tag}
+      # From a tag this stops unless the tag, the version, the changelog and the published apps agree.
+      # /usr/local/bin has node, for the installer page's own check of the image.
+      - name: Make the files of a release and try the release tools on them
+        run: |
+          env -i HOME="$RUNNER_TEMP" PATH="$RUNNER_TEMP/compiler/bin:/usr/bin:/bin:/usr/local/bin" \
+            PYTHONNOUSERSITE=1 make s3-release test-s3-release ${TAG:+TAG="$TAG"}
         env:
           TAG: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
       - uses: actions/upload-artifact@v4
         with:
-          name: apps
-          path: build/apps/apps.bin
+          name: release
+          path: build/release
           if-no-files-found: error
           retention-days: 1

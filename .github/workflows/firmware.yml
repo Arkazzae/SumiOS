@@ -23,3 +23,4 @@ jobs:
           python3 -m venv "$RUNNER_TEMP/py"
           "$RUNNER_TEMP/py/bin/pip" install --quiet cryptography==48.0.1
           "$RUNNER_TEMP/py/bin/python" -B tools/release/test_sign.py
+          "$RUNNER_TEMP/py/bin/python" -B tests/test_release.py
