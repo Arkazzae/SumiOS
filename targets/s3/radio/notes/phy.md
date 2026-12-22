@@ -634,8 +634,12 @@ more: in the same place the old start was then good in 150 of 150
 (`20261222-051555-egx150`) and 100 of 100 loads (`20261222-051847-dx100`)
 [measured]. Over all chain runs up to `20261222-052118-ex16` it is 4 bad of 568
 with open clocks and 0 of 246 with closed ones, which chance alone gives in one
-case of four. The known state stays because it is right by itself, and the
-restart covers what we do not understand.
+case of four. **The cause is unknown.** In the 496 loads since
+`20261222-051555-egx150`, 346 with the old start and 150 with this one, no lock
+was lost. The known state stays because it is right by itself, and the restart
+covers what we do not understand. `restarts` tells of one start only: whoever
+calls `phy_start` should add it to a total that can be read, so that a lost lock
+is seen in use.
 
 What the logs say about the other suspect, the PLL's own current:
 
@@ -653,7 +657,7 @@ What the logs say about the other suspect, the PLL's own current:
   range, so temperature alone does not explain them either.
 - Six more runs of 16 loads (`20261222-052039-ex16` to `20261222-052356-ex16`)
   were good, but the chip was warm, with current 7 throughout. They say nothing
-  about a change of current. A test of that has to begin with a cold board.
+  about a change of current. That idea is not confirmed, and not refuted.
 
 Their logs hold only the status. It has two sources: three searches in a row
 without a window, or one failed check after the hop start, which is not
