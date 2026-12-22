@@ -34,6 +34,11 @@ void svc_tcp_close(int handle)
     (void)handle;
 }
 
+void svc_sockets_forget(const void *memory, size_t size)
+{
+    (void)memory, (void)size;
+}
+
 static const char *caller = "news";
 static settings_t settings = {.wifi = true};
 static bool online = true;

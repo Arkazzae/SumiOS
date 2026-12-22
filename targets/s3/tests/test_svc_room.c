@@ -58,6 +58,17 @@ void svc_tcp_close(int handle)
     last_closed = handle;
 }
 
+static const void *forgotten;
+static size_t forgotten_size;
+static unsigned forgets;
+
+void svc_sockets_forget(const void *memory, size_t size)
+{
+    forgotten = memory;
+    forgotten_size = size;
+    ++forgets;
+}
+
 /* ---- Fibers ------------------------------------------------------------ */
 
 enum { FIBERS = SVC_ROOM_QUEUE + 2 };
@@ -527,6 +538,47 @@ static void portal(void)
     CHECK(svc_room_recall());
 }
 
+/* A fiber that broke cannot close the sockets in its lease. The stack is
+ * told before the memory goes to anybody else, whoever takes it back. What a
+ * fiber returns itself is its own business. */
+static void lost(void)
+{
+    enum { FORGET, RECALL, TAKE, WAYS };
+    /* Those that never broke: a broken one cannot start again here. */
+    static const uint8_t fresh[WAYS] = {2, 4, 5};
+    app_open(1024);
+    for (int way = 0; way < WAYS; ++way) {
+        s3_fiber_t *f = &fibers[fresh[way]];
+        begin(fresh[way]);
+        void *lease = svc_room_lease(f, 1000);
+        CHECK(in_page(lease, 1000));
+        unsigned before = forgets;
+        f->stack[0] ^= 0xff;
+        s3_fiber_cancel(f);
+        CHECK_EQ(s3_fiber_step(f, now), S3_FIBER_BROKEN);
+        CHECK_EQ(forgets, before);
+        if (way == FORGET)
+            svc_room_forget(f);
+        else if (way == RECALL)
+            CHECK(svc_room_recall());
+        else
+            CHECK(svc_room_lease(f, 16) != NULL);
+        CHECK_EQ(forgets, before + 1);
+        CHECK(forgotten == lease);
+        CHECK_EQ(forgotten_size, 1008); /* All of it, as it was rounded. */
+        svc_room_forget(f); /* Its connection, too. */
+        CHECK(svc_room_recall());
+        app_open(1024);
+    }
+    finish();
+    unsigned before = forgets;
+    void *lease = svc_room_scratch(64);
+    CHECK(lease != NULL);
+    svc_room_return(lease);
+    CHECK_EQ(forgets, before);
+    CHECK(svc_room_recall());
+}
+
 int main(void)
 {
     outside();
@@ -541,6 +593,7 @@ int main(void)
     ended();
     leases();
     portal();
+    lost();
     svc_room_stats_t s = svc_room_stats();
     printf("svc room: %u waited, %u refused, %u reclaimed\n", s.waited, s.refused, s.reclaimed);
     CHECK(svc_room_recall());

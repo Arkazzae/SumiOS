@@ -39,3 +39,6 @@ int svc_tcp_recv(int handle, void *data, size_t size);
 /* Send FIN after any queued data and release the handle. The stack may
  * finish the close in the background. */
 void svc_tcp_close(int handle);
+/* Memory of a fiber that broke goes to somebody else: the stack lets go of
+ * every socket in it and never writes there again. */
+void svc_sockets_forget(const void *memory, size_t size);

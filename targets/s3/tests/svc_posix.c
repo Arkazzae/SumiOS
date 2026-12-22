@@ -191,6 +191,11 @@ int svc_tcp_recv(int h, void *data, size_t size)
     return SVC_TCP_RESET;
 }
 
+void svc_sockets_forget(const void *memory, size_t size)
+{
+    (void)memory, (void)size;
+}
+
 void svc_tcp_close(int h)
 {
     if (!valid(h))

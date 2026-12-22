@@ -108,6 +108,7 @@ int music_command(const char *a, const os_track_t *t, int n, int f, direct_t *d)
 int network_ready(void) { abort(); }
 void svc_conn_close(svc_conn_t *c) { (void)c; }
 void svc_tcp_close(int handle) { (void)handle; }
+void svc_sockets_forget(const void *memory, size_t size) { (void)memory, (void)size; }
 void tls_clear(tls_client_t *t) { (void)t; }
 bool interrupted(void) { return false; }
 bool album_jpeg(const uint8_t *in, size_t size, uint16_t *out) { (void)in; (void)size; (void)out; abort(); }

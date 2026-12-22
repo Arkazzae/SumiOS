@@ -208,12 +208,19 @@ static void drop(lease_t *l)
     *l = (lease_t){0};
 }
 
+/* One that its fiber did not return, so what it registered is still open. */
+static void take_back(lease_t *l)
+{
+    svc_sockets_forget(l->at, l->size);
+    drop(l);
+}
+
 /* Leases of fibers that ended or broke go back. */
 static void tidy(void)
 {
     for (unsigned i = 0; i < SVC_ROOM_LEASES; ++i)
         if (lent.leases[i].at && gone(lent.leases[i].holder))
-            drop(&lent.leases[i]);
+            take_back(&lent.leases[i]);
 }
 
 static bool overlaps(const uint8_t *at, size_t size)
@@ -299,7 +306,7 @@ void svc_room_forget(const s3_fiber_t *f)
         return;
     for (unsigned i = 0; i < SVC_ROOM_LEASES; ++i)
         if (lent.leases[i].at && lent.leases[i].holder == f)
-            drop(&lent.leases[i]);
+            take_back(&lent.leases[i]);
     if (forget_connections)
         forget_connections(f);
     leave(f);

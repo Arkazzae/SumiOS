@@ -251,6 +251,12 @@ void svc_tcp_close(int handle)
     h->phase = CLOSING;
 }
 
+void svc_sockets_forget(const void *memory, size_t size)
+{
+    if (st.ip)
+        ip_udp_forget(st.ip, memory, size);
+}
+
 void svc_stack_step(uint32_t now)
 {
     st.now = now;
