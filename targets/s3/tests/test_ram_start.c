@@ -1,5 +1,6 @@
 /* The start's cache change and clearing (ram_start.c) with a ROM and cache
  * registers of this test's, the record it leaves when the sizes do not take,
+ * the copy into SRAM0 with a memory of this test's,
  * the data ranges (ram_data.h) and the flash transfers that use them. The
  * cache itself needs a device: the emulator keeps only bit 0 of the two
  * registers and so cannot tell the sizes apart. */
@@ -25,6 +26,16 @@ static void did_add(const char *what)
     size_t n = strlen(did);
     snprintf(did + n, sizeof did - n, "%s ", what);
 }
+
+/* SRAM0: one word of it may have a bit that does not hold. */
+static uint32_t *weak;
+static uint32_t weak_bit;
+static void sram0_put(uint32_t *to, uint32_t word)
+{
+    *to = to == weak ? word & ~weak_bit : word;
+}
+#define SRAM0_PUT(to, word) sram0_put(to, word)
+#define SRAM0_GET(from) (*(from))
 
 static uint32_t reg(uint32_t at)
 {
@@ -232,6 +243,39 @@ static void record(void)
     recorded("xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx");
 }
 
+/* The copy into SRAM0: every word, none beyond, and a stop at the first word
+ * that does not hold. */
+static void sram0(void)
+{
+    enum { WORDS = 8 };
+    static uint32_t from[WORDS], to[WORDS + 1];
+    for (unsigned i = 0; i < WORDS; ++i)
+        from[i] = 0x80000001u * (i + 1);
+    for (unsigned words = 0; words <= WORDS; words += WORDS) {
+        memset(to, 0x5a, sizeof to);
+        sram0_copy(to, from, words);
+        for (unsigned i = 0; i < WORDS + 1; ++i)
+            CHECK_EQ(to[i], i < words ? from[i] : 0x5a5a5a5au);
+    }
+    for (volatile unsigned at = 0; at < WORDS; ++at) {
+        weak = &to[at];
+        weak_bit = from[at] & -from[at];
+        memset(to, 0x5a, sizeof to);
+        said[0] = 0;
+        stopped_why = 0;
+        if (!setjmp(reset)) {
+            sram0_copy(to, from, WORDS);
+            CHECK(!"a word that did not hold went unnoticed");
+        }
+        CHECK_EQ(stopped_why, 2);
+        CHECK(!strcmp(said, "!sram0\n"));
+        /* Nothing is written after it. */
+        if (at + 1 < WORDS)
+            CHECK_EQ(to[at + 1], 0x5a5a5a5au);
+    }
+    weak = NULL;
+}
+
 /* The chip's data RAM, spelled out: two holes and the resident code cut it. */
 static const struct { uintptr_t start, end; } data[] = {
     {0x3fc88600, 0x3fc90000}, {0x3fc96000, 0x3fce9700}, {0x3fce9c00, 0x3fceee34}, {0x3fcf0000, 0x3fcf8000},
@@ -307,6 +351,7 @@ int main(void)
 {
     start();
     record();
+    sram0();
     ranges();
     table();
     TEST_END();

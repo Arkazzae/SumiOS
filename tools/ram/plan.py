@@ -553,10 +553,10 @@ def outputs(model, placed):
 
 
 def link_options(model, placed):
-    """What memory.ld needs before it reads any script, as options of the compiler: the window of the
-    resident code, and where the data begins, which is the rest buffer. Both buffers are checked by the
-    linker, so both have an assert."""
-    options = [f"-Wl,--defsym=resident_code={placed[b.name][1]}" for b in model.buffers
+    """What memory.ld needs before it reads any script, as options of the compiler: the size of each
+    place for resident code, under its buffer's name, and where the data begins, which is the rest
+    buffer. The linker checks all of these buffers, so each has an assert."""
+    options = [f"-Wl,--defsym={b.name.replace('-', '_')}={placed[b.name][1]}" for b in model.buffers
                if b.use == "code" and b.check]
     options += [f"-Wl,--defsym=resident_data=0x{placed[b.name][0]:08X}" for b in model.buffers
                 if b.rest and b.check]
@@ -662,6 +662,14 @@ def compare(model, path, room=None):
         gone += [f"  {b.name}: {symbol}" for symbol in missing]
         if b.symbols and not missing and size != b.size:
             differ.append(f"  {b.name}: declared {b.size}, map {size}, {size - b.size:+}")
+    # Resident code against the places that the linker checks.
+    for b in model.buffers:
+        if b.use == "code" and b.check:
+            low = b.at + IBUS if ALIASED[0] <= b.at < ALIASED[1] else b.at
+            used = sum(length for _, at, length in tops if low <= at < low + b.size)
+            lines.append(f"  {b.name}: {used} bytes of code, budget {b.size}")
+            if used > b.size:
+                differ.append(f"  {b.name}: budget {b.size}, map {used}, {used - b.size:+}")
     loose = [p for i, p in enumerate(parts) if i not in claimed and in_data(p[1])]
     for b in model.buffers:
         if b.rest:

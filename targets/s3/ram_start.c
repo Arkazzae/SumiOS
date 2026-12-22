@@ -2,7 +2,9 @@
  * new RAM ranges, then zeroes in the planned buffers (ram_start.h). All of it
  * runs from internal RAM and reads no constant from flash, as the caches are
  * off in the middle of it. The build checks that on the linked image
- * (ramcheck.py).
+ * (ramcheck.py). Then the code of SRAM0, which the smaller instruction cache
+ * leaves free, is copied there. Until that is done everything here runs from
+ * the window, which the build checks too.
  *
  * The loader is not asked to do this: its bytes stay, and an update brings
  * the sizes along with the system that needs them. */
@@ -28,10 +30,9 @@ enum { CACHE_STOP = 2 }; /* After runtime.c's 0 and 1, see s3_fault_stop. */
 /* This runs before s3_guard_boot, so the run in RTC memory is still the one
  * before, or rubbish after power-up. The record must not name its app, build
  * or uptime, only this image. s3_crash_boot, which would begin the run, lies
- * in flash. */
-static __attribute__((noreturn)) void cache_failed(void)
+ * in flash. Not inlined, so that resident.list can name it. */
+static __attribute__((noinline, noreturn)) void start_failed(const char *line)
 {
-    static char line[] = "!cache-mode\n"; /* In .data, not in flash. */
     emit(line);
     /* The restart resets the UART with whatever it still holds. */
     for (unsigned tries = 100000; (REG(0x6000001c) >> 16 & 1023) && --tries;) {}
@@ -68,8 +69,42 @@ void s3_ram_start(void)
     BARRIER();
     /* Enabled, and not in the larger size. Before this nothing of the new
      * ranges may be touched: a larger cache would own part of them. */
-    if ((REG(0x600c4000) & 5) != 1 || (REG(0x600c4060) & 5) != 1)
-        cache_failed();
+    if ((REG(0x600c4000) & 5) != 1 || (REG(0x600c4060) & 5) != 1) {
+        static char line[] = "!cache-mode\n"; /* In .data, not in flash. */
+        start_failed(line);
+    }
     for (const s3_ram_buffer_t *b = s3_ram_buffers; b->bytes; ++b)
         clear((uint32_t *)b->at, b->bytes / 4);
 }
+
+/* SRAM0 has the instruction bus only: it takes and gives whole words. So no
+ * memcpy, which the volatile accesses keep the compiler from calling. */
+#ifndef SRAM0_PUT
+#define SRAM0_PUT(to, word) (*(volatile uint32_t *)(to) = (word))
+#define SRAM0_GET(from) (*(volatile uint32_t *)(from))
+#endif
+
+/* Each word is read back: code that did not hold must not run. */
+static inline __attribute__((always_inline)) void sram0_copy(uint32_t *to, const uint32_t *from,
+                                                             uint32_t words)
+{
+    for (uint32_t i = 0; i < words; ++i) {
+        uint32_t word = from[i];
+        SRAM0_PUT(to + i, word);
+        if (SRAM0_GET(to + i) != word) {
+            static char line[] = "!sram0\n";
+            start_failed(line);
+        }
+    }
+}
+
+#ifdef __XTENSA__
+void s3_sram0_load(void)
+{
+    /* boot/sram0.ld. The source is in the mapped payload: the caches are on. */
+    extern const uint32_t sram0_source[];
+    extern uint32_t sram0_start[], sram0_end[];
+    sram0_copy(sram0_start, sram0_source, ((uintptr_t)sram0_end - (uintptr_t)sram0_start) / 4);
+    BARRIER();
+}
+#endif

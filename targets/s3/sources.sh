@@ -150,8 +150,9 @@ program() {
             shift
             # What stays in internal RAM is claimed first, the rest goes to flash.
             resident="$base.resident.ld"
-            "$python" -B boot/resident.py boot/resident.list >"$resident"
-            layout="$layout -DS3_MAPPED -T $resident -T boot/mapped.ld"
+            # A planned image has SRAM0 too, and says where its bytes are.
+            "$python" -B boot/resident.py boot/resident.list ${ram_dir:+--sram0} >"$resident"
+            layout="$layout -DS3_MAPPED -T $resident -T boot/mapped.ld ${ram_dir:+-T boot/sram0.ld}"
         fi
     else
         compact="-I$out/compact"
@@ -176,7 +177,7 @@ program() {
             { cat "$base.ram.txt" >&2; exit 1; }
         # Every planned image links all that the board has, so all of the
         # list has to be there.
-        "$python" -B boot/resident.py boot/resident.list --map "$base.map"
+        "$python" -B boot/resident.py boot/resident.list --sram0 --map "$base.map"
         "$python" -B ramcheck.py "$base.elf"
     elif [ "$image_mode" = --cold ] && [ -n "${resident:-}" ]; then
         "$python" -B ramcheck.py --no-plan "$base.elf"

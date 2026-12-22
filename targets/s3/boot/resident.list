@@ -19,7 +19,7 @@ flash.c: transfer_allowed official_range slot_range library_range library_change
 clock.c: s3_clock_switch set command now crystal wait_us
 # Flash off: the cache sizes change at the start, and the first instructions.
 start.S: boot
-ram_start.c: s3_ram_start
+ram_start.c: s3_ram_start s3_sram0_load start_failed
 # Flash off: the compiler calls these wherever it likes.
 memory.c: memcpy memset
 

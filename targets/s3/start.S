@@ -32,6 +32,8 @@ _start:
      * start's cycle count in a10, which a call8 does not keep. */
     mov a5, a10
     call8 s3_ram_start
+    /* The code of SRAM0: nothing of it may run before this. */
+    call8 s3_sram0_load
     mov a10, a5
 #endif
 #ifdef S3_MAPPED
@@ -46,6 +48,9 @@ _start:
     call8 probe
 .Lidle:
     j .Lidle
+    /* ramcheck.py reads what runs before the copy. */
+    .type _start, @function
+    .size _start, . - _start
 
 #ifdef S3_MAPPED
     /* The packer fills the size and SHA-256 before sealing the RAM image. */

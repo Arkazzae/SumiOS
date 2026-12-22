@@ -15,3 +15,8 @@ extern s3_ram_buffer_t s3_ram_buffers[];
 /* From start.S, before anything of the plan is used: sets the cache sizes and
  * clears every row of the table. Restarts if the sizes did not take. */
 void s3_ram_start(void);
+
+/* From start.S right after it: copies the code of SRAM0 there, from the
+ * mapped payload, and restarts if a word does not hold. Nothing of SRAM0 may
+ * run before it has returned. */
+void s3_sram0_load(void);

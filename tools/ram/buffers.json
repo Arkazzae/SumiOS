@@ -122,6 +122,10 @@
     {"name": "resident-code", "owner": "memory.ld", "size": 24576, "align": 16, "when": ["always"], "dma": false, "use": "code", "at": "0x3FC90000",
      "assert": "ADDR(.text) - 0x6F0000 >= {at} && ADDR(.text) + SIZEOF(.text) - 0x6F0000 <= {end}",
      "symbols": [],
-     "why": "the code that stays in internal RAM (targets/s3/boot/resident.list), in the window that the system's own link gets from ram_link.opts"}
+     "why": "the code that stays in internal RAM (targets/s3/boot/resident.list), in the window that the system's own link gets from ram_link.opts"},
+    {"name": "resident-sram0", "owner": "memory.ld", "size": 16384, "align": 16, "when": ["always"], "dma": false, "use": "code", "at": "0x40374000",
+     "assert": "ADDR(.sram0) >= {at} && ADDR(.sram0) + SIZEOF(.sram0) <= {end}",
+     "symbols": [],
+     "why": "resident code behind the @sram0 line of resident.list, in the memory that the 16 KB instruction cache leaves free; the start copies it there (ram_start.c)"}
   ]
 }

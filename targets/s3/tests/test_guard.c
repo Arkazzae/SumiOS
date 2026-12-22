@@ -282,6 +282,7 @@ static void secrets(void)
         {0x73736170, false, false}, /* "pass" */
         {0x30313233, false, false}, {0x41414141, false, false}, {0x7f7f7f7f, false, false},
         {0x42123456, true, false}, {0x43000040, true, false}, {0x40381234, true, false},
+        {0x40374000, true, false}, {0x40377ffc, true, false}, /* SRAM0 */
         {0x3fca1234, false, true}, {0x3d000100, false, true}, {0x60038000, false, true},
         {0x50000100, false, true}, {4, false, true},
     };

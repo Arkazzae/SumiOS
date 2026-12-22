@@ -550,6 +550,25 @@ class Map(Base):
         self.assertEqual(gone.splitlines()[1:], ["  gone: 1-gone.c.o:.bss.z"])
         self.assertEqual(unnamed.splitlines()[1:], ["      256  stray.c.o:.bss.stray"])
 
+    def test_code_budget(self):
+        """The sections of resident code, against the places that the linker checks."""
+        text = MAP.replace(".irom ", ".sram0          0x40374000       0x40\n.irom ")
+        path = self.folder({"primary.map": text}) / "primary.map"
+
+        def compared(window, sram0):
+            files = case([buf("resident-code", window, use="code", at="0x3FC90000", **{"assert": "1"}),
+                          buf("resident-sram0", sram0, use="code", at="0x40374000", **{"assert": "1"})],
+                         ranges=[span("far", 0x40374000, 0x4000, ["code"]),
+                                 span("ram", 0x3FC90000, 0x1000, ["data", "code"])])
+            code, out, err = self.run_tool(files, "--map", str(path))
+            self.assertEqual((code, err), (0, ""))
+            self.assertIn(f"resident-sram0: 64 bytes of code, budget {sram0}\n", out)
+            return out.split("\n\n")[1].splitlines()[1:]
+
+        self.assertEqual(compared(0x200, 64), ["  none"])
+        self.assertEqual(compared(0x1FF, 64), ["  resident-code: budget 511, map 512, +1"])
+        self.assertEqual(compared(0x200, 63), ["  resident-sram0: budget 63, map 64, +1"])
+
     def test_any_object(self):
         path = self.folder({"primary.map": MAP}) / "primary.map"
         good = case([buf("x", 256, symbols=["*:.bss.stray"])], ranges=[span("ram", BASE, 9000)])
@@ -670,14 +689,16 @@ class Output(Base):
             subprocess.run(["cc", "-std=c17", "-Werror", "-Wall", "-fsyntax-only", str(unit)], check=True)
 
     def test_link_options(self):
-        files = case([buf("run", 0x200, use="code", at="0x1000", **{"assert": "1"}),
+        files = case([buf("resident-code", 0x200, use="code", at="0x1000", **{"assert": "1"}),
+                      buf("resident-far", 0x100, use="code", at="0x1400", **{"assert": "1"}),
                       buf("small", 0x80, rest=True, at="0x1200", **{"assert": "1"}),
                       buf("other", 0x40, use="code"), buf("x", 16)],
                      ranges=[span("ram", BASE, 0x1000, ["data", "code"])])
         out = self.folder({})
         self.assertEqual(self.run_tool(files, "--write", str(out))[0], 0)
         self.assertEqual((out / "ram_link.opts").read_text(),
-                         "-Wl,--defsym=resident_code=512\n-Wl,--defsym=resident_data=0x00001200\n")
+                         "-Wl,--defsym=resident_code=512\n-Wl,--defsym=resident_far=256\n"
+                         "-Wl,--defsym=resident_data=0x00001200\n")
         # A plan that names neither leaves the link's own window and address.
         self.assertEqual(self.run_tool(case([buf("x", 16)]), "--write", str(out))[0], 0)
         self.assertEqual((out / "ram_link.opts").read_text(), "")
@@ -1204,16 +1225,18 @@ class Shipped(unittest.TestCase):
         # plan's, and the build writes neither down a second time.
         self.assertEqual(plan.outputs(model, placed)["ram_link.opts"],
                          f"-Wl,--defsym=resident_code={placed['resident-code'][1]}\n"
+                         f"-Wl,--defsym=resident_sram0={placed['resident-sram0'][1]}\n"
                          f"-Wl,--defsym=resident_data=0x{placed['small-state'][0]:08X}\n")
         build = (TOOL.parents[2] / "targets/s3/sources.sh").read_text()
-        self.assertNotRegex(build, r"resident_(code|data)=")
+        self.assertNotRegex(build, r"resident_(code|data|sram0)=")
+        self.assertEqual(placed["resident-sram0"], (0x40374000, 0x4000))
         # The arena for code: two symbols, and their declarations.
         ld = plan.outputs(model, placed)["ram_plan.ld"]
         self.assertIn(f"ram_arena = 0x{sum(placed['stack']):08X};\n    ram_arena_end = 0x3FCD9800;\n", ld)
         self.assertIn("extern unsigned char ram_arena_end[];\n", header)
         # What ram.ld places has a fixed entry that the linker checks, with no gap between data and stack.
         linked = {b.name: b for b in model.buffers if not b.symbols and not b.grow}
-        self.assertEqual(sorted(linked), ["portal-net", "resident-code", "small-state", "stack"])
+        self.assertEqual(sorted(linked), ["portal-net", "resident-code", "resident-sram0", "small-state", "stack"])
         self.assertTrue(all(b.at is not None for b in linked.values()))
         self.assertEqual([n for n, b in linked.items() if not b.check], ["portal-net"])
         # The data begins where the resident code ends and leaves no gap above the window.
