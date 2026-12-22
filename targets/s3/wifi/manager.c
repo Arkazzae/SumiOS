@@ -55,6 +55,7 @@ enum {
     POLL = SVC_NET_POLL, /* ms between turns while something is under way */
     WATCH = 100,         /* ms between turns while connected */
     BURST = 8,           /* received frames handled on one turn */
+    DRAIN = 20,          /* ms a search may stay on a channel for what waits in the ring */
     SETTLED = 10000,     /* ms online before a lost link is not a failed one */
     TRIES = 3,           /* the station's attempts at a network that was heard */
     STALE = -128,        /* the strength of a network not heard yet in this search */
@@ -624,10 +625,10 @@ static void searched(void)
 
 static void search_step(void)
 {
-    for (unsigned i = 0; i < BURST; ++i)
-        if (!w.radio->poll(w.radio->driver.context, 1))
-            break;
-    if (!past(w.dwell))
+    unsigned got = 0;
+    while (got < BURST && w.radio->poll(w.radio->driver.context, 1))
+        ++got;
+    if (!past(w.dwell) || (got == BURST && !past(w.dwell + DRAIN)))
         return;
     if (w.searching < WIFI_CHANNELS)
         listen(w.searching + 1);

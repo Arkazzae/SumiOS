@@ -932,6 +932,39 @@ class ManagerTest(unittest.TestCase):
         air.call("x", b"\0")
         air.reach(ONLINE)
 
+    def test_radio_that_only_listens(self):
+        """send() refuses every frame. A search needs none; a join ends."""
+        air = self.air(AP("Home", channel=3), AP("Open", "", channel=13, number=2),
+                       AP("Shy", hidden=True, channel=9, number=3), stored=stored(HOME, ("Shy", PASS) + NOWHERE))
+        air.call("x", b"\4")
+        air.ask(SCAN)
+        f = air.reach(OFF)
+        self.assertEqual({n for n, _, _ in f.near}, {b"Home", b"Open"})
+        air.run(40000)
+        self.assertFalse(air.facts().radio)
+        air.ask(JOIN, "Home", PASS)
+        f = air.reach(FAILED, 60000)
+        self.assertEqual(f.reason, OUT_OF_REACH)
+        # And a service that asks for the network gets its answer.
+        air.hold()
+        f = air.reach(FAILED, 60000)
+        air.hold(False)
+        air.run(40000)
+        self.assertFalse(air.facts().radio)
+        self.assertEqual(air.sent, [])
+
+    def test_crowded_last_channel(self):
+        """What the ring still holds at the end of a search counts."""
+        air = self.air()
+        air.ask(SCAN)
+        air.run(5000, lambda f: air.channel == 13)
+        air.run(100)
+        aps = [AP(f"Net{i}", "", channel=13, number=i) for i in range(30)]
+        for ap in aps:
+            air.give(ap, ap.beacon(False))
+        f = air.reach(OFF)
+        self.assertEqual(len(f.near), 30)
+
     def test_busy_radio(self):
         """The bridge dies when it is polled or asked to send while busy."""
         air = self.air(AP("Home"), stored=stored(HOME))

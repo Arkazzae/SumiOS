@@ -39,6 +39,7 @@ MUTANTS = [
     ("old networks stay listed", MANAGER, "if (rssi == STALE)", "if (0)"),
     ("unnamed networks listed", MANAGER, "    if (!any) {", "    if (!any && 0) {"),
     ("hidden networks not asked for", MANAGER, "s->config.active = true;", "s->config.active = false;"),
+    ("ring thrown away after a search", MANAGER, "(got == BURST && !past(w.dwell + DRAIN))", "0"),
     ("wrong password retried", MANAGER, "fail(none ? LINK_WRONG_PASSWORD : w.why, !none);",
      "fail(none ? LINK_WRONG_PASSWORD : w.why, true);"),
     ("wrong password called absent", MANAGER, "        missed(LINK_WRONG_PASSWORD);",

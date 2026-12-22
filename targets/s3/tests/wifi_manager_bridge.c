@@ -42,7 +42,7 @@ static void put(int type, const void *data, unsigned size)
 /* ---- The radio ------------------------------------------------------------- */
 
 static struct {
-    bool on, broken, busy, sending; /* A frame takes until the next step. */
+    bool on, broken, busy, mute, sending; /* A frame takes until the next step. */
     unsigned starting, head, count, dropped;
     uint8_t *memory;
     struct {
@@ -58,6 +58,8 @@ static bool rf_send(void *c, const uint8_t *frame, unsigned size, bool encrypt)
     /* Only a goodbye may come while a frame is on its way. */
     if (!radio.on || encrypt || (frame[0] != 0xc0 && (radio.busy || radio.sending)))
         die("a frame for a radio that cannot send it");
+    if (radio.mute)
+        return false;
     radio.sending = true;
     put('F', frame, size);
     return true;
@@ -465,6 +467,7 @@ int main(void)
         case 'x':
             radio.broken = in[0] & 1;
             radio.busy = in[0] & 2;
+            radio.mute = in[0] & 4;
             break;
         case 'X':
             plug();
