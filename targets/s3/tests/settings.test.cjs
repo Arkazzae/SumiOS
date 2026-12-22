@@ -153,13 +153,13 @@ async function test(browser, language, width, pictures) {
     }
     await list('Shop')
     assert.equal(await panel.locator('.account-list button').count(), 5)
-    assert.equal(await panel.locator('small', { hasText: t.accNew }).count(), 2)
+    assert.equal(await panel.locator('small', { hasText: t.accNew }).count(), 1) // Not Weather, whose servers are fixed.
     await fits('list')
 
     // The first word, with a secret.
     await open('Shop')
     assert.deepEqual(await paragraphs(), [w.hosts, w.secret])
-    assert.equal(await form.getByRole('button', { name: t.accForget }).count(), 0)
+    for (const name of [t.accForget, t.accWithdraw]) assert.equal(await form.getByRole('button', { name }).count(), 0)
     await fits('new')
     await press(t.accAgreeSave)
     assert.equal(await input('server').evaluate(e => e.validity.valueMissing), true)
@@ -218,22 +218,39 @@ async function test(browser, language, width, pictures) {
     await press(t.accAgreeSave)
     await list('Shop')
     assert.equal(await row('Shop').locator('small').count(), 0)
+    // The word can be taken back, and what was typed stays.
     await open('Shop')
+    await press(t.accWithdraw)
+    await row('Shop').locator('small', { hasText: t.accNew }).waitFor()
+    await idle()
+    await open('Shop')
+    assert.equal(await input('server').inputValue(), 'home.example.com:8443')
+    assert.equal(await input('token').getAttribute('placeholder'), HIDDEN)
     await press(t.accForget)
     await row('Shop').locator('small', { hasText: t.accNew }).waitFor()
     await idle()
 
-    // An app without an account has only the question.
-    await open('Weather')
-    assert.deepEqual(await paragraphs(), [w.there])
-    await fits('plain')
-    await press(t.accAgree)
-    await list('Weather')
-    await open('Weather')
-    assert.equal(await form.getByRole('button', { name: t.save, exact: true }).count(), 0)
-    await press(t.accForget)
-    await row('Weather').locator('small', { hasText: t.accNew }).waitFor()
-    await idle()
+    // An official app without an account may connect until the owner takes it back. It has nothing to forget.
+    const buttons = async names => {
+      for (const name of [t.accAgree, t.accWithdraw, t.accForget, t.save])
+        assert.equal(await form.getByRole('button', { name, exact: true }).count(), names.includes(name) ? 1 : 0, name)
+    }
+    for (let i = 0; i < 2; i++) {
+      await open('Weather')
+      assert.deepEqual(await paragraphs(), [w.there, t.accOfficial])
+      await buttons([t.accWithdraw])
+      await fits('official')
+      await press(t.accWithdraw)
+      await row('Weather').locator('small', { hasText: t.accNew }).waitFor()
+      await idle()
+      await open('Weather')
+      assert.deepEqual(await paragraphs(), [w.there])
+      await buttons([t.accAgree])
+      await fits('plain')
+      await press(t.accAgree)
+      await list('Weather')
+      assert.equal(await row('Weather').locator('small').count(), 0)
+    }
 
     // A service has the form and the help of its own window, with its profiles.
     await open('Mail')

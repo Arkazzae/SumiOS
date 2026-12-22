@@ -53,7 +53,7 @@ TESTS   += $(BUILD)/test_s3_svc_vpn
 TESTS   += $(BUILD)/test_s3_display $(BUILD)/test_s3_display_probe
 TESTS   += $(BUILD)/test_s3_clock_probe
 TESTS   += $(BUILD)/test_s3_speaker $(BUILD)/test_s3_notes $(BUILD)/test_s3_voice $(BUILD)/test_s3_calculator $(BUILD)/test_s3_civil
-TESTS   += $(BUILD)/test_s3_rules $(BUILD)/test_s3_svc_http $(BUILD)/test_s3_consent
+TESTS   += $(BUILD)/test_s3_rules $(BUILD)/test_s3_svc_http $(BUILD)/test_s3_consent $(BUILD)/test_s3_hosts
 TESTS   += $(BUILD)/test_s3_large $(BUILD)/test_s3_svc_held $(BUILD)/test_large_app
 TESTS   += $(BUILD)/test_s3_format $(BUILD)/test_s3_string $(BUILD)/test_s3_sd $(BUILD)/test_s3_fat $(BUILD)/test_s3_files
 TESTS   += $(BUILD)/test_s3_files_large
@@ -976,6 +976,20 @@ $(BUILD)/test_s3_consent: targets/s3/tests/test_consent.c targets/s3/consent.c t
 	$(CC) $(CFLAGS) $(SAN) -DS3_BOOT_APPS -DS3_FILE_TEST -Icomponents/portal/src -Icomponents/system/src/direct \
 	    -I$(TEXT)/targets/s3 -o $@ $< $(filter targets/s3/svc/%.c targets/s3/card/%.c targets/s3/boot/%.c \
 	    targets/s3/tests/files_disk.c targets/s3/tests/card_model.c,$^) \
+	    targets/s3/preferences.c targets/s3/store.c $(OBJECTS) $(LDLIBS)
+
+# Who may connect, with everyone who answers that: the app host, os_http, the
+# page and the Portal's forms, over the real store and account files.
+$(BUILD)/test_s3_hosts: targets/s3/tests/test_hosts.c targets/s3/consent.c targets/s3/consent.h targets/s3/app_host.c \
+                        $(addprefix targets/s3/svc/,accounts.c access.c rules.c app_http.c settings.c) \
+                        $(wildcard targets/s3/*.h targets/s3/svc/*.h targets/s3/card/*.h targets/s3/net/*.h) $(S3_FILES) \
+                        targets/s3/boot/loader/sha256.c targets/s3/tests/nor.c targets/s3/tests/nor.h \
+                        targets/s3/tests/card_model.h targets/s3/tests/files_disk.h targets/s3/tests/arena_model.h \
+                        components/system/src/direct/direct.h sdk/large.h $(S3_PREFS) $(OBJECTS) $(HEADERS)
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) -Wno-missing-prototypes $(SAN) -DS3_BOOT_APPS -DS3_CARD -DS3_SERVICES -DS3_FLASH_STORE -DS3_FILE_TEST \
+	    -Icomponents/portal/src -Icomponents/system/src/direct -Isdk -I$(TEXT)/targets/s3 -o $@ $< \
+	    $(filter-out $< %/consent.c %/preferences.c %/store.c,$(filter targets/s3/%.c,$^)) \
 	    targets/s3/preferences.c targets/s3/store.c $(OBJECTS) $(LDLIBS)
 
 $(BUILD)/test_s3_motion: targets/s3/tests/test_motion.c components/board/src/bmi270.c \

@@ -516,7 +516,7 @@
   "moveSkipped": "Not sent",
   "moveTaken": "Not sent: the name is taken or the file changed",
   "accNone": "No installed app needs an account.",
-  "accNew": "Not agreed yet",
+  "accNew": "Not allowed",
   "accMoved": "The app or its server changed. Open its form again and type the password again.",
   "accAnd": [" and a server you set", "a server you set"],
   "accAndTo": [" and to a server you set", "a server you set"],
@@ -535,5 +535,7 @@
   "accForgetAsk": "Forget this account? The app cannot connect until you agree again.",
   "accBroken": "The saved account cannot be read. Forget it and type it again.",
   "accAgreeSave": "Agree and save",
-  "accAgree": "Agree"
+  "accAgree": "Agree",
+  "accOfficial": "This is an official app, so it may connect without asking you.",
+  "accWithdraw": "Take back"
 }

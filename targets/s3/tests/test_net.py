@@ -1154,7 +1154,7 @@ class Accounts(unittest.TestCase):
         self.assertEqual(self.list(), [
             {"id": "news", "name": "News", "account": "service"},
             {"id": "shop", "name": "Shop", "account": "app", "agreed": False},
-            {"id": "open", "name": "Open", "account": "app", "agreed": False}])
+            {"id": "open", "name": "Open", "account": "app", "agreed": True}])
         self.assertEqual(self.w.request("/api/apps", method="POST", headers=self.auth).status, 404)
 
     def test_session(self):
@@ -1182,7 +1182,7 @@ class Accounts(unittest.TestCase):
         now = self.access()
         self.assertEqual((now["state"], now["values"], now["stored"]),
                          ("agreed", {"server": "home.example.com:8443", "user": 'Łucja "L"', "all": "1"}, ["token"]))
-        self.assertEqual([app.get("agreed") for app in self.list()], [None, True, False])
+        self.assertEqual([app.get("agreed") for app in self.list()], [None, True, True])
         # What is not sent stays, what is empty goes.
         self.agree("user=", "all=0")
         now = self.access()
@@ -1196,6 +1196,50 @@ class Accounts(unittest.TestCase):
         self.assertEqual(self.access(), first)
         self.assertEqual(self.list()[1]["agreed"], False)
         self.never_sent(SECRET, "other-one")
+
+    def test_official(self):
+        """Fixed servers only: allowed without a word, until the owner takes it back."""
+        def agreed():
+            return next(app["agreed"] for app in self.list() if app["id"] == "open")
+        first = self.access("open")
+        self.assertEqual((first["state"], first["section"], first["values"], first["stored"], agreed()),
+                         ("official", ["ha.example.com"], {}, [], True))
+        self.assertEqual(self.agree(ident="open"), "")
+        self.assertEqual(self.access("open"), first)
+        for _ in range(2):
+            self.assertEqual(self.call("open", "withdraw"), "")
+            self.assertEqual((self.access("open")["state"], agreed()), ("new", False))
+        # Forgetting is not allowing.
+        self.assertEqual(self.call("open", "forget"), "")
+        self.assertEqual((self.access("open")["state"], agreed()), ("new", False))
+        self.agree(ident="open", digest="0" * 64, code=-8)
+        self.agree("user=ann", ident="open", code=-4)
+        self.assertEqual((self.access("open")["state"], agreed()), ("new", False))
+        # The store refuses, and nothing changes.
+        self.w.command(9)
+        self.assertEqual(self.raw("open", "agree", first["digest"]).status, 409)
+        self.assertFalse(agreed())
+        self.w.command(9)
+        self.assertEqual(self.agree(ident="open"), "")
+        self.assertEqual(self.access("open"), first)
+        self.w.command(9)
+        self.assertEqual(self.raw("open", "withdraw").status, 409)
+        self.assertTrue(agreed())
+
+    def test_withdraw(self):
+        """The word goes, and what was typed stays for the next one."""
+        self.agree("server=home.example.com", "user=ann", f"token={SECRET}")
+        self.assertEqual(self.call("shop", "withdraw"), "")
+        now = self.access()
+        self.assertEqual((now["state"], now["values"], now["stored"]),
+                         ("new", {"server": "home.example.com", "user": "ann"}, ["token"]))
+        self.assertFalse(self.list()[1]["agreed"])
+        self.assertEqual(self.call("shop", "withdraw"), "")
+        self.agree()
+        self.assertEqual((self.access()["state"], self.access()["stored"]), ("agreed", ["token"]))
+        for request in (("news", "withdraw"), ("other", "withdraw"), ("snake", "withdraw")):
+            self.call(*request, code=-4)
+        self.never_sent(SECRET)
 
     def test_refusals(self):
         digest = self.access()["digest"]

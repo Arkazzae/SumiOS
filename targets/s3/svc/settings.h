@@ -17,16 +17,21 @@ enum {
 };
 
 /* {"apps":[{"id","name","account"}]} at memory + at. The account is
- * "service" or "app", and an app has "agreed" too. */
+ * "service" or "app", and an app has "agreed" too: whether it may connect. */
 int settings_apps(uint8_t *memory, size_t room, size_t at);
 
 /* The request "id\naction\nrest" in the first size bytes of memory. The
  * answer goes to memory + at.
  *
  *   settings, save        a service, in the format of the full Portal
- *   access                an app: its section, what was agreed to before
- *                         and the values, as JSON
+ *   access                an app: its state, its section, what was agreed
+ *                         to before and the values, as JSON. The state is
+ *                         "official" for one that needs no agreement, or
+ *                         "agreed", "changed", "new" or "broken"
  *   agree\ndigest\nlines  the owner's word on the section with this
  *                         digest, and what was typed: "name=value"
- *   forget                removes the app's account and the owner's word */
+ *   withdraw              takes the permission back from an official app or
+ *                         an agreed one. What was typed stays
+ *   forget                removes the app's account and the owner's word.
+ *                         What was taken back stays so */
 int settings_call(uint8_t *memory, size_t room, size_t size, size_t at, bool *json);

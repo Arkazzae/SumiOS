@@ -13,6 +13,7 @@ typedef struct {
     const os_package_t *package;
     const char *section; /* NULL for a service. */
     size_t size;
+    access_word_t word;
     char digest[RULES_DIGEST + 1];
 } account_t;
 
@@ -29,10 +30,13 @@ static bool has_account(const os_package_t *p, account_t *a)
         if (!a->size)
             return false;
     }
-    if (!s3_apps_genuine(p))
+    bool official = s3_apps_genuine(p);
+    if (!official)
         return false;
-    if (a->section)
+    if (a->section) {
         access_digest(a->section, a->size, a->digest);
+        a->word = access_word(p->id, a->section, official);
+    }
     return true;
 }
 
@@ -69,8 +73,10 @@ int settings_apps(uint8_t *memory, size_t room, size_t at)
         portal_json_string(&w, a.section ? "app" : "service");
         if (a.section) {
             portal_json_key(&w, "agreed");
-            portal_json_bool(&w, access_load(p->id, file, RULES_ACCOUNT) > 0 &&
-                                     rules_agreed(file, a.digest));
+            portal_json_bool(&w, a.word == ACCESS_ALLOWED ||
+                                     (a.word == ACCESS_ORDINARY &&
+                                      access_load(p->id, file, RULES_ACCOUNT) > 0 &&
+                                      rules_agreed(file, a.digest)));
         }
         portal_json_close(&w);
     }
@@ -137,10 +143,11 @@ static int show(const account_t *a, uint8_t *memory, size_t room, size_t at)
 {
     char *before = (char *)memory + room - (RULES_SECTION + 1);
     char *file = before - RULES_ACCOUNT;
-    int n = access_load(a->package->id, file, RULES_ACCOUNT);
+    int n = a->word == ACCESS_ORDINARY ? access_load(a->package->id, file, RULES_ACCOUNT) : -1;
     if (n < 0)
         file[0] = 0;
-    const char *state = n == -2 ? "broken" : rules_agreed(file, a->digest) ? "agreed"
+    const char *state = a->word == ACCESS_ALLOWED ? "official" : n == ACCESS_BROKEN ? "broken"
+                      : rules_agreed(file, a->digest) ? "agreed"
                       : !strncmp(file, "agreed ", 7) ? "changed" : "new";
     bool old = eq(state, "changed") && access_before(a->package->id, file, before);
     room = (size_t)((uint8_t *)file - memory) - at;
@@ -160,6 +167,8 @@ static int agree(const account_t *a, const char *rest, uint8_t *memory, size_t r
     if (n != RULES_DIGEST || memcmp(rest, a->digest, n))
         return OS_CHANGED;
     rest += n + (rest[n] == '\n');
+    if (a->word != ACCESS_ORDINARY) /* It has no fields, and needs no card. */
+        return *rest ? OS_DENIED : access_allow(id) ? 0 : OS_FAILED_REQUEST;
     int have = access_load(id, file, RULES_ACCOUNT);
     if (have < -1)
         return OS_FAILED_REQUEST;
@@ -228,7 +237,11 @@ static int call(uint8_t *memory, size_t room, size_t size, size_t at, bool *json
     if (eq(action, "agree"))
         return agree(&a, rest, memory, room);
     if (eq(action, "forget"))
-        return access_remove(id) ? 0 : OS_FAILED_REQUEST;
+        return access_forget(id) ? 0 : OS_FAILED_REQUEST;
+    if (eq(action, "withdraw")) {
+        char *work = (char *)memory + room - RULES_ACCOUNT;
+        return access_withdraw(id, a.word, work) ? 0 : OS_FAILED_REQUEST;
+    }
     return OS_DENIED;
 }
 

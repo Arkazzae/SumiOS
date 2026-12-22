@@ -64,9 +64,20 @@ bool s3_home_change(const shell_settings_t *next)
 }
 
 static uint8_t kept[16];
+static uint8_t taken[256]; /* The apps that may not connect, see svc/access.h. */
+static size_t taken_size;
+enum s3_storage s3_storage(void) { return S3_FLASH; }
 bool s3_app_save(const char *id, const char *name, const void *data, size_t size)
 {
-    (void)id; (void)name;
+    assert(!strcmp(id, S3_SYSTEM_ID));
+    if (!strcmp(name, S3_TAKEN_KEY)) {
+        assert(size <= sizeof taken);
+        if (!store_full) {
+            taken_size = size;
+            memcpy(taken, data, size);
+        }
+        return !store_full;
+    }
     assert(size <= sizeof kept);
     if (!store_full)
         memcpy(kept, data, size);
@@ -74,8 +85,10 @@ bool s3_app_save(const char *id, const char *name, const void *data, size_t size
 }
 size_t s3_app_load(const char *id, const char *name, void *data, size_t size)
 {
-    (void)id; (void)name; (void)data; (void)size;
-    return 0;
+    if (strcmp(id, S3_SYSTEM_ID) || strcmp(name, S3_TAKEN_KEY))
+        return 0;
+    memcpy(data, taken, taken_size < size ? taken_size : size);
+    return taken_size;
 }
 
 /* Nobody searches for a city here. */

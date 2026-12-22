@@ -537,5 +537,7 @@
   "accForgetAsk": "Zapomnieć to konto? Aplikacja nie połączy się bez ponownej zgody.",
   "accBroken": "Nie można odczytać zapisanego konta. Zapomnij je i wpisz ponownie.",
   "accAgreeSave": "Zgadzam się, zapisz",
-  "accAgree": "Zgadzam się"
+  "accAgree": "Zgadzam się",
+  "accOfficial": "To oficjalna aplikacja, więc może się łączyć bez pytania.",
+  "accWithdraw": "Cofnij zgodę"
 }

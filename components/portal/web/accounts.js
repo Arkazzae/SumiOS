@@ -106,11 +106,12 @@ export function makeAccounts(panel) {
 
   async function declared(app, send) {
     const a = JSON.parse(await service(app.id, 'access')), s = readSection(a.section)
-    const hosts = [...s.allowed, ...s.others], agreed = a.state === 'agreed'
+    const hosts = [...s.allowed, ...s.others], official = a.state === 'official', agreed = official || a.state === 'agreed'
     const p = text => h('p', { text }), out = []
     if (a.state === 'changed')
       out.push(p(t('accChanged')), ...(a.before ? changes(s, readSection(a.before)).map(p) : []))
     out.push(p(t('accConnects', { list: hostWords(hosts, t('accAndTo')) })))
+    if (official) out.push(p(t('accOfficial')))
     if (s.auth && s.fields.some(f => f.includes('*')))
       out.push(p(s.others.length ? t('accSecrets', { list: hostWords(s.allowed, t('accAndOnly')) }) : t('accSecretsThere')))
     const forget = button(t('accForget'), () => { if (window.confirm(t('accForgetAsk'))) send('forget') })
@@ -122,7 +123,9 @@ export function makeAccounts(panel) {
       app: { submit, servers, kept: servers.filter(name => s.allowed.includes('{' + name + '}')) } },
     { ...a.values, stored: a.stored.filter(name => !servers.includes(name)) },
     lines => send('agree', a.digest + '\n' + lines), back))
-    if (a.state !== 'new' || a.stored.length || Object.keys(a.values).length) out.push(forget)
+    if (agreed) out.push(button(t('accWithdraw'), () => send('withdraw')))
+    // Without fields there is no account to forget.
+    if (s.fields.length && (a.state !== 'new' || a.stored.length || Object.keys(a.values).length)) out.push(forget)
     return out
   }
 
