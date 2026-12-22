@@ -4,7 +4,7 @@
 
 **Builds.** Only the native build makes requests. The release system gives `OS_DENIED`, and `os_account` gives `false`. The simulator checks a request as the device does and then gives `OS_OFFLINE`, because it sends nothing. A [test](../guides/internet.md#test-it) can queue answers.
 
-**The owner's consent.** The owner has to agree to the declared hosts first. Until then every request gives `OS_DENIED`, and also after an update that changes anything under `network`. The [USB Portal](../../targets/s3/net/README.md) asks, under **App accounts**. The device itself has no screen for it yet.
+**The owner's consent.** The owner has to agree to the declared hosts first. Until then every request gives `OS_DENIED`, and also after an update that changes anything under `network`. The device asks when the owner opens the app: Enter allows the hosts, Esc opens the app without them, and it asks again at the next open. The [USB Portal](../../targets/s3/net/README.md) asks too, under **App accounts**.
 
 An app stays within the hosts that it declared and the owner agreed to as long as it uses these calls. The memory of apps is not isolated from the system, so this does not hold back a hostile app.
 

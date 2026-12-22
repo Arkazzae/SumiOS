@@ -825,10 +825,13 @@ which has no I/O, so the simulator refuses with the same code.
   the fields. Any change of the section asks again. Only official
   packages start, so the id alone names the file. Before packages of
   other sources may start, the source has to go into that name.
-* **The owner's word** ([`access.c`](access.c)) comes from the form in the
-  USB Portal. Until then every request is `OS_DENIED`. Beside the account
-  lies `/accounts/<app>.had`, the section agreed to, so that the form can
-  show what an update changed. It decides nothing.
+* **The owner's word** ([`access.c`](access.c)) comes from the Cardputer
+  or from the form in the USB Portal. [`consent.c`](../consent.c) asks
+  before the app starts, at the first open and after any change of the
+  section. Without that word every request is `OS_DENIED`, and the app
+  opens all the same. Beside the account lies `/accounts/<app>.had`, the
+  section agreed to, so that both can show what an update changed. It
+  decides nothing.
 * **Before a byte leaves** the hosts, the header lines and the auth header
   are checked against one reading of that file. A refused request opens no
   connection and asks no DNS question.
