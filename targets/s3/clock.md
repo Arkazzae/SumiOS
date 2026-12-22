@@ -286,3 +286,8 @@ in place of CCOUNT in every row of the first line. The dip and
 overshoot rules apply twice for each wait. Letting WAITI close the clock
 gate (`CPU_PER_CONF` bit 3) has the same condition and may save more.
 Measure both before choosing.
+
+Whatever is built: the clock may change only while `s3_phy_owner()` is
+`S3_PHY_FREE` ([owner.h](radio/owner.h)). The radio reads the clock once, at
+its start, and counts its delays in cycles. The system's start changes the
+clock before anything can own the PHY.
