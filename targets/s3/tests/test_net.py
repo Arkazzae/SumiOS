@@ -1,5 +1,4 @@
 """Run a private Ethernet peer against the native controller and a FAT32 image."""
-import base64
 from contextlib import redirect_stdout
 import gzip
 import hashlib
@@ -21,11 +20,9 @@ ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT / "tools/sumi"))
 sys.path.insert(0, str(ROOT / "tools/apps"))
 sys.path.insert(0, str(ROOT / "tools/portal"))
-sys.path.insert(0, str(ROOT / "targets/s3/net"))
 import build
 import network
 import pack
-import page as built_page
 import sumi
 
 BRIDGE = Path(sys.argv.pop(1)).resolve()
@@ -99,6 +96,7 @@ class Cable:
     def __init__(self, language="en", images=()):
         self.frames = []
         self.now = 0  # The device's clock in ms.
+        self.redrawn = False
         self.streams = {}
         self.unanswered = 0  # SYNs, which cost a browser a second each.
         self.lock = threading.RLock()
@@ -131,7 +129,8 @@ class Cable:
             self.frames.append(frame)
             out.append(frame)
         self.code = self.p.stdout.read(6)
-        self.state, self.sessions, clock = struct.unpack("<BBH", self.p.stdout.read(4))
+        self.state, self.sessions, clock, redrawn = struct.unpack("<BBH?", self.p.stdout.read(5))
+        self.redrawn |= redrawn
         self.now += (clock - self.now) & 0xffff
         for frame in out:
             if frame[12:14] == b"\x08\0" and frame[23] == 6:
@@ -354,12 +353,8 @@ class Portal(unittest.TestCase):
         self.assertIn(b"\x04sumi\x05local\0", self.w.initial)
         for _ in range(5):
             self.w.second()
-        page = self.w.request("/usb.html", host="sumi.local")
-        self.assertEqual(page.status, 200)
-        self.assertEqual(page.data, built_page.build())
-        js = page.data.split(b"<script>")[1].split(b"</script>")[0]
-        digest = base64.b64encode(hashlib.sha256(js).digest()).decode()
-        self.assertIn("sha256-" + digest, page.getheader("Content-Security-Policy"))
+        page = self.w.request("/", host="sumi.local")
+        self.assertEqual((page.status, gzip.decompress(page.data)), (200, pack.content("index.html")))
         question = bytes(5) + b"\1" + bytes(6) + b"\x04sumi\x05local\0\0\1\0\1"
         udp = struct.pack("!HHHH", 5353, 5353, 8 + len(question), 0) + question
         answers = self.w.send(ip(17, udp, dst=GROUP), bytes.fromhex("01005e0000fb"))
@@ -419,7 +414,7 @@ class Portal(unittest.TestCase):
                 ("GET", "/api/extensions", 200, {"extensions": [], "folders": {}}),
                 ("GET", "/api/dev", 200, {"on": False}),
                 ("POST", "/api/dev/system", 403, {"error": "dev_off"}),
-                ("GET", "/api/settings", 404, {"error": "missing"}),
+                ("GET", "/api/apps", 404, {"error": "missing"}),
                 ("GET", "/api/store", 404, {"error": "missing"}),
                 ("POST", "/api/apps", 404, {"error": "missing"}),
                 ("GET", "/api/screen", 404, {"error": "missing"}),
@@ -428,6 +423,54 @@ class Portal(unittest.TestCase):
                 ("HEAD", "/api/hello", 405, {"error": "bad_request"})):
             reply = self.w.request(path, b"{}" if method == "POST" else b"", method, self.auth)
             self.assertEqual((reply.status, json.loads(reply.data)), (status, answer), path)
+
+    def test_settings(self):
+        """What the device has, changed by its own rules and only on what the browser has seen."""
+        w = self.w
+        self.assertEqual(w.request("/api/settings").status, 401)
+        self.login()
+
+        def ask(patch=None, status=200, word=None):
+            body = b"" if patch is None else patch if isinstance(patch, bytes) else json.dumps(patch).encode()
+            reply = w.request("/api/settings", body, "GET" if patch is None else "POST", self.auth)
+            data = json.loads(reply.data)
+            self.assertEqual((reply.status, data.get("error")), (status, word), patch)
+            return data
+
+        first = ask()
+        cities, version = first.pop("cities"), first.pop("version")
+        self.assertEqual(first, {"language": "en", "brightness": 7, "volume": 5, "screen_off": 1, "city": 0,
+                                 "accounts": True})
+        self.assertEqual((len(cities), cities[0]), (85, "Warsaw"))
+        self.assertEqual(json.loads(w.request("/api/settings", b"{}", headers=self.auth).data)["version"], version)
+        w.redrawn = False
+        for patch in (b"{}", b"x", {"version": version}, {"brightness": 3}, {"version": version, "brightness": 11},
+                      {"version": version, "brightness": 0}, {"version": version, "city": 85},
+                      {"version": version, "screen_off": 5}, {"version": version, "language": "de"},
+                      {"version": version, "always_on": True}, {"version": version, "brightness": 3, "clock_24": False},
+                      {"version": version, "bluetooth": True}, {"version": version, "wifi": True},
+                      b'{"version":%d,"brightness":3}' % version + b" " * 500):
+            ask(patch, 400, "bad_request")
+        self.assertEqual(w.request("/api/settings", method="POST", headers=self.auth).status, 400)
+        self.assertEqual((ask()["version"], w.redrawn), (version, False))
+        # The answer has the new language's names, and the screen shows it.
+        new = ask({"version": version, "language": "pl", "brightness": 10, "volume": 0, "screen_off": 4, "city": 84})
+        self.assertEqual([new[k] for k in ("language", "brightness", "volume", "screen_off", "city")], ["pl", 10, 0, 4, 84])
+        self.assertEqual(new["cities"][0], "Warszawa")
+        self.assertTrue(w.redrawn)
+        self.assertEqual(json.loads(w.request("/api/hello").data)["language"], "pl")
+        ask({"version": version, "brightness": 3}, 409, "conflict")
+        same = ask({"version": new["version"], "volume": 6})
+        self.assertEqual((same["volume"], same["brightness"], same["city"]), (6, 10, 84))
+        # Changed with the keys meanwhile.
+        w.command(8)
+        ask({"version": same["version"], "volume": 9}, 409, "conflict")
+        now = ask()
+        self.assertEqual(now["volume"], 5)
+        # Nothing changes when it cannot be saved.
+        w.command(9)
+        ask({"version": now["version"], "volume": 9}, 400, "bad_request")
+        self.assertEqual(ask(), now)
 
     def test_lock(self):
         for _ in range(3):
@@ -647,7 +690,7 @@ class Connections(unittest.TestCase):
         body = b"news\nsettings\n"
         first = Stream(self.w).ask("/api/service", body[:-3], "POST", self.auth, length=len(body))
         second = Stream(self.w).ask("/api/service", body, "POST", self.auth)
-        others = [Stream(self.w).ask(path, headers=self.auth) for path in ("/api/apps", "/api/files?path=/")]
+        others = [Stream(self.w).ask(path, headers=self.auth) for path in ("/api/apps?accounts=1", "/api/files?path=/")]
         for _ in range(8):
             self.w.second()
         self.assertEqual(self.w.request("/api/status", headers=self.auth).status, 200)
@@ -1073,7 +1116,7 @@ class Accounts(unittest.TestCase):
         return self.call(ident, "agree", digest or self.access(ident)["digest"], *lines, code=code)
 
     def list(self):
-        return json.loads(self.w.request("/api/apps", headers=self.auth).data)["apps"]
+        return json.loads(self.w.request("/api/apps?accounts=1", headers=self.auth).data)["apps"]
 
     def never_sent(self, *secrets):
         self.assertGreater(len(self.w.frames), 5)
@@ -1091,7 +1134,7 @@ class Accounts(unittest.TestCase):
     def test_session(self):
         for headers in ("", "Cookie: sumi=" + "0" * 32 + "\r\nOrigin: http://192.168.77.1\r\n"):
             self.assertEqual(self.raw("shop", "access", headers=headers).status, 401 if headers else 403)
-            self.assertEqual(self.w.request("/api/apps", headers=headers).status, 401)
+            self.assertEqual(self.w.request("/api/apps?accounts=1", headers=headers).status, 401)
         self.assertEqual(self.raw("shop", "access", headers=self.cookie).status, 403)
         self.assertEqual(self.raw("shop", "access", headers=self.cookie + "Origin: http://evil.example\r\n").status, 403)
         self.assertEqual(self.raw("shop", "access", headers=self.cookie + "Origin: http://192.168.77.1\r\n").status, 200)
@@ -1240,7 +1283,7 @@ class Accounts(unittest.TestCase):
             answer = self.w.request("/api/file?path=/accounts/" + name, headers=self.auth)
             self.assertNotEqual(answer.status, 200)
         self.w.command(4)
-        for answer in (self.raw("shop", "access"), self.w.request("/api/apps", headers=self.auth)):
+        for answer in (self.raw("shop", "access"), self.w.request("/api/apps?accounts=1", headers=self.auth)):
             self.assertEqual((answer.status, json.loads(answer.data)), (503, {"error": "card"}))
         self.w.command(4)
         self.assertEqual(self.access()["stored"], ["token"])

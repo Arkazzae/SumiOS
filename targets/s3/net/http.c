@@ -10,7 +10,10 @@
 #include "portal/web.h"
 #include "../vault.h"
 #include "../../../components/system/src/fat.h"
-#include "s3_page.h"
+#include "../preferences.h"
+#include "portal/settings.h"
+#include "shell/cities.h"
+#include "s3_version.h"
 #include "sumios/connect.h"
 #include <stdio.h>
 #include <strings.h>
@@ -33,10 +36,8 @@ static const char DESKTOP[] =
 /* Only the Terminal's worker compiles WebAssembly. */
 static const char WORKER[] = "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; "
                              "connect-src 'self'; " COMMON "'none'";
-static const char SMALL_PAGE[] = "default-src 'none'; script-src 'sha256-" PAGE_DIGEST
-    "'; connect-src 'self'; style-src 'unsafe-inline'; " COMMON "'none'";
 static const char JSON[] = "application/json; charset=utf-8", HTML[] = "text/html; charset=utf-8";
-static const char OK[] = "200 OK", NOT_FOUND[] = "404 Not Found", CONFLICT[] = "409 Conflict";
+static const char OK[] = "200 OK", BAD_REQUEST[] = "400 Bad Request", NOT_FOUND[] = "404 Not Found", CONFLICT[] = "409 Conflict";
 
 static unsigned seconds(void)
 {
@@ -157,12 +158,12 @@ static void error(s3_net_t *net, http_t *h, uint8_t *buffer, const char *status,
 static void invalid(s3_net_t *net, http_t *h, uint8_t *buffer)
 {
     h->expected = UINT32_MAX; /* No telling where it ends. */
-    error(net, h, buffer, "400 Bad Request", "bad_request");
+    error(net, h, buffer, BAD_REQUEST, "bad_request");
 }
 
 static void bad_path(s3_net_t *net, http_t *h, uint8_t *buffer)
 {
-    error(net, h, buffer, "400 Bad Request", "path");
+    error(net, h, buffer, BAD_REQUEST, "path");
 }
 
 static void missing(s3_net_t *net, http_t *h, uint8_t *buffer)
@@ -200,11 +201,6 @@ static void web(s3_net_t *net, http_t *h, uint8_t *buffer, const portal_route_t 
 {
     if (r->path_size > 3 && !memcmp(r->path, "/x/", 3)) /* No app brings a window yet. */
         return missing(net, h, buffer);
-    if (r->path_size == 9 && !memcmp(r->path, "/usb.html", 9)) {
-        h->from = page_html;
-        h->left = sizeof page_html - 1;
-        return reply(h, buffer, 0, (answer_t){.status = OK, .type = HTML, .policy = SMALL_PAGE});
-    }
     const char *path = r->path_size == 1 ? "/index.html" : r->path;
     size_t size = r->path_size == 1 ? 11 : r->path_size;
     for (size_t i = 0; i < portal_web_count; ++i) {
@@ -257,7 +253,7 @@ static void pair(s3_net_t *net, http_t *h, uint8_t *buffer)
 static void hello(http_t *h, uint8_t *buffer)
 {
     int n = snprintf((char *)buffer + HEAD, SMALL,
-        "{\"name\":\"SumiOS\",\"version\":\"" PAGE_VERSION "\",\"language\":\"%.2s\",\"paired\":%s}",
+        "{\"name\":\"SumiOS\",\"version\":\"" S3_VERSION "\",\"language\":\"%.2s\",\"paired\":%s}",
         os_language(), h->session >= 0 ? "true" : "false");
     json(h, buffer, OK, n, NULL);
 }
@@ -266,10 +262,65 @@ static void status(s3_net_t *net, http_t *h, uint8_t *buffer)
 {
     int64_t utc = s3_wall_utc();
     int n = snprintf((char *)buffer + HEAD, SMALL,
-        "{\"version\":\"" PAGE_VERSION "\",\"language\":\"%.2s\",\"time\":%u,\"zone\":%d,"
+        "{\"version\":\"" S3_VERSION "\",\"language\":\"%.2s\",\"time\":%u,\"zone\":%d,"
         "\"battery\":{\"percent\":%d,\"charging\":false},\"usb\":true,\"wifi\":null,\"app\":null,\"dev\":false}",
         os_language(), seconds(), utc > 0 ? os_zone_offset(utc) : 0, net->battery);
     json(h, buffer, OK, n, NULL);
+}
+
+/* --- Settings --- */
+
+/* The rest is the shell's own, or needs a radio. */
+enum {
+    LACKS = 1 << PS_FACE | 1 << PS_ICON_STYLE | 1 << PS_CLOCK_24 | 1 << PS_AUTOMATIC | 1 << PS_ALWAYS_ON |
+            1 << PS_BLUETOOTH | 1 << PS_WIFI,
+    PATCH = 512, /* Bytes of a change, with every field. */
+};
+
+/* All the settings in one number: another one means that something changed
+ * since the browser read them. */
+static uint32_t edition(const s3_preferences_t *p)
+{
+    return (uint32_t)!strcmp(p->language, "pl") | (uint32_t)p->brightness << 1 | (uint32_t)p->off << 5 |
+           (uint32_t)p->volume << 8 | (uint32_t)p->city << 12;
+}
+
+/* A GET, or a POST with its body in the room. preferences.c has the rules. */
+static void settings(s3_net_t *net, http_t *h, uint8_t *buffer)
+{
+    s3_preferences_t next = *s3_preferences();
+    if (h->posted) {
+        portal_settings_t p;
+        if (!portal_read_settings(net->room, h->used, &p) || (p.fields & LACKS))
+            return error(net, h, buffer, BAD_REQUEST, "bad_request");
+        if (p.value[PS_VERSION] != edition(&next))
+            return error(net, h, buffer, CONFLICT, "conflict");
+        if (p.fields & 1 << PS_LANGUAGE)
+            memcpy(next.language, p.value[PS_LANGUAGE] ? "pl" : "en", 3);
+        const struct { unsigned field; uint8_t *to; } numbers[] = {
+            {PS_BRIGHTNESS, &next.brightness}, {PS_VOLUME, &next.volume},
+            {PS_SCREEN_OFF, &next.off}, {PS_CITY, &next.city},
+        };
+        for (unsigned i = 0; i < sizeof numbers / sizeof *numbers; ++i)
+            if (p.fields & 1 << numbers[i].field)
+                *numbers[i].to = p.value[numbers[i].field];
+        if (!s3_preferences_apply(next))
+            return error(net, h, buffer, BAD_REQUEST, "bad_request");
+        net->changed = true;
+    }
+    portal_settings_t p = {
+        .value = {
+            [PS_VERSION] = edition(&next), [PS_LANGUAGE] = !strcmp(next.language, "pl"),
+            [PS_BRIGHTNESS] = next.brightness, [PS_VOLUME] = next.volume,
+            [PS_SCREEN_OFF] = next.off, [PS_CITY] = next.city,
+        },
+        .lacks = LACKS, .accounts = true,
+    };
+    h->from = net->room;
+    h->left = portal_settings_json(net->room, ROOM, &p, city_name);
+    if (!h->left)
+        return error(net, h, buffer, "500 Internal Server Error", "internal");
+    reply(h, buffer, 0, (answer_t){.status = OK, .type = JSON});
 }
 
 /* --- Files --- */
@@ -643,6 +694,12 @@ static void start(s3_net_t *net, http_t *h, uint8_t *buffer)
                 settled(net, h, buffer, n, true);
         }
         return;
+    case PORTAL_SETTINGS:
+        if (h->posted)
+            h->state = HTTP_BODY;
+        else
+            settings(net, h, buffer);
+        return;
     default: /* PORTAL_SERVICE */
         if (card(net, h, buffer))
             h->state = HTTP_BODY;
@@ -768,9 +825,19 @@ static void request(s3_net_t *net, http_t *h, uint8_t *buffer)
         return json(h, buffer, OK, snprintf((char *)buffer + HEAD, SMALL, "{\"on\":false}"), NULL);
     case PORTAL_DEV_SYSTEM:
         return error(net, h, buffer, "403 Forbidden", "dev_off");
-    case PORTAL_APPS:
-        if (verb != PORTAL_GET) /* Opening an app is not here. */
+    case PORTAL_APPS: {
+        uint32_t accounts = 0;
+        bool given;
+        if (!number(&r, "accounts", &accounts, &given))
+            return invalid(net, h, buffer);
+        if (verb != PORTAL_GET || accounts != 1) /* The list for the launcher, and opening an app. */
             return missing(net, h, buffer);
+        return start(net, h, buffer);
+    }
+    case PORTAL_SETTINGS:
+        h->posted = verb == PORTAL_POST;
+        if (h->posted && (!h->expected || h->expected > PATCH))
+            return invalid(net, h, buffer);
         return start(net, h, buffer);
     case PORTAL_SERVICE:
         if (!h->expected)
@@ -819,7 +886,7 @@ static void request(s3_net_t *net, http_t *h, uint8_t *buffer)
             move(net, h, buffer, to);
         return;
     }
-    default: /* Settings, the Store and the live screen. */
+    default: /* The Store and the live screen. */
         return missing(net, h, buffer);
     }
 }
@@ -874,6 +941,8 @@ static unsigned body(s3_net_t *net, http_t *h, const uint8_t *data, unsigned siz
         finish_upload(net, h, buffer);
     } else if (h->handler == PORTAL_PAIR) {
         pair(net, h, buffer);
+    } else if (h->handler == PORTAL_SETTINGS) {
+        settings(net, h, buffer);
     } else {
         bool is_json;
         int n = settings_call(net->room, ROOM, h->used, ANSWER, &is_json);

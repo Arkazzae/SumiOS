@@ -8,6 +8,8 @@
  * of a frame, and a size under 14 is one of the commands in main. */
 #include "../net/internal.h"
 #include "../civil.h"
+#include "../preferences.h"
+#include "../store.h"
 #include "../vault.h"
 #include "../boot/loader/sha256.h"
 #include "../card/apps.h"
@@ -17,6 +19,7 @@
 #include "../svc/transport.h"
 #include "../../../components/system/src/album_jpeg.h"
 #include "../../../components/system/src/direct/direct.h"
+#include "../../../components/shell/src/find.h"
 #include "usb_model.h"
 #include "files_disk.h"
 #include <assert.h>
@@ -27,7 +30,7 @@ static s3_net_t page;
 static uint32_t now = UINT32_MAX - 1100;
 static uint8_t input[NCM_NTB], output[NCM_NTB];
 static unsigned used;
-static bool broken;
+static bool broken, redrawn;
 
 s3_net_t *s3_net_memory(void) { return &page; }
 /* The card's dates follow the simulated time. */
@@ -40,8 +43,27 @@ bool os_time(os_time_t *time)
 }
 int64_t s3_wall_utc(void) { return INT64_C(1700000000000000); }
 int os_zone_offset(int64_t utc) { (void)utc; return 60; }
-static const char *language = "en";
-const char *os_language(void) { return language; }
+const char *os_language(void) { return s3_preferences()->language; }
+
+/* The settings, and a store that is full after command 9. */
+static bool store_full;
+static uint8_t kept[16];
+bool s3_app_save(const char *id, const char *name, const void *data, size_t size)
+{
+    (void)id; (void)name;
+    assert(size <= sizeof kept);
+    if (!store_full)
+        memcpy(kept, data, size);
+    return !store_full;
+}
+size_t s3_app_load(const char *id, const char *name, void *data, size_t size)
+{
+    (void)id; (void)name; (void)data; (void)size;
+    return 0;
+}
+
+/* Nobody searches for a city here. */
+bool find_starts(const char *text, const char *typed) { (void)text; (void)typed; abort(); }
 
 /* The services themselves are not here, only the forms for them. */
 int api_request(direct_t *d) { (void)d; abort(); }
@@ -153,7 +175,7 @@ static void pump(void)
         assert(++hurried < MOST_MS);
     }
     unsigned before = states(), reads = model.reads, writes = model.writes;
-    s3_portal_step(now, 67);
+    redrawn |= s3_portal_step(now, 67);
     reads = model.reads - reads;
     writes = model.writes - writes;
     if (before == states() && !(page.holder && page.holder->state == HTTP_LIST))
@@ -208,6 +230,8 @@ static void finish(void)
     putchar(s3_portal()->state);
     putchar(s3_portal()->paired);
     write16(now);
+    putchar(redrawn);
+    redrawn = false;
     fflush(stdout);
 }
 
@@ -251,7 +275,7 @@ static void stop(void)
 int main(int argc, char **argv)
 {
     if (argc > 1)
-        language = argv[1];
+        assert(!strcmp(argv[1], "en") || s3_adjust(PREF_LANGUAGE, 1));
     for (int i = 2; i < argc; ++i)
         load_image(argv[i]);
     if (image_count)
@@ -305,6 +329,10 @@ int main(int argc, char **argv)
                 made = f && os_write(f, vault[i][1], strlen(vault[i][1])) && os_close(f);
             }
             assert(made);
+        } else if (size == 8) {
+            assert(s3_adjust(PREF_VOLUME, -1)); /* With the keys of the device. */
+        } else if (size == 9) {
+            store_full = !store_full;
         } else {
             /* With the top bit, one more frame follows in the same block. */
             enum { FIRST = 12 + 8 + 4 * (NCM_FRAMES + 1) };

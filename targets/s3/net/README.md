@@ -23,16 +23,20 @@ plaintext HTTP. Keep the computer's connection sharing turned off.
    folders, upload, download, rename, move, replace and delete. An
    unfinished upload stays out of the folder, and a file that is
    replaced stays whole until the new one is complete.
-4. The page `http://192.168.77.1/usb.html` has the
-   [accounts of apps](../svc/README.md#accounts-in-the-usb-portal) until
-   the desktop's own window for them works here: Mail, Nami, News,
-   GitHub, Docker, FTP and SSH, and every app that
+4. **Settings** has the brightness, the volume, when the screen turns
+   off, the time zone and the language. The keys of the Cardputer change
+   the same settings. Whoever saves second is told and loads them again.
+   The clock's look and format, the always-on clock, Bluetooth and Wi-Fi
+   are not shown yet.
+5. **Settings**, **App accounts** has the
+   [accounts of apps](../svc/README.md#accounts-in-the-usb-portal): Mail,
+   Nami, News, GitHub, Docker, FTP and SSH, and every app that
    [declares its hosts](../../../docs/reference/app-json.md#network).
    For such an app it says where the app connects, asks for your consent,
    and says what changed when an update asks again. A saved password is
    never sent back. An app that is only on the card is listed after you
    opened it once.
-5. Sign out to end one session. Esc on the Cardputer ends every session,
+6. Sign out to end one session. Esc on the Cardputer ends every session,
    clears the working buffers and returns to microSD. G0 returns home.
    The host may assign a different name to the restored serial port.
 
@@ -74,10 +78,14 @@ to use [serial transfer](../transfer.md).
   [`pack.py`](../../../tools/portal/pack.py) compresses it for both
   builds, with an ETag for each file. It has hello, pairing, status,
   logout, listings, file GET, PUT and DELETE, new folders, moving and
-  renaming, and `/api/apps` and `/api/service` for the accounts.
-  Everything but the web files, hello and pairing needs a paired session.
-  App windows, the live screen, settings, the Store and system updates
-  answer `missing`.
+  renaming, `/api/settings`, and `/api/apps?accounts=1` and `/api/service`
+  for the accounts. Everything but the web files, hello and pairing needs
+  a paired session. App windows, [the live screen](#the-live-screen), the
+  launcher's list of apps, the Store and system updates answer `missing`.
+* `/api/settings` goes through [`preferences.c`](../preferences.c), like
+  the keys. A POST names the `version` that the browser has seen, which is
+  the settings themselves in one number. The answer leaves out what this
+  build has no call for, and the window hides it.
 * Nothing serves or changes `/accounts`, `/vpn`, `/chat.txt` or
   `/link.txt`, and no listing names them. The
   [card layer](../card/README.md) refuses them to everyone but the
@@ -91,7 +99,7 @@ to use [serial transfer](../transfer.md).
   [request checks](../../../components/portal/src/request.c) and
   [path rules](../../../components/portal/src/path.c). Three wrong codes
   trigger a delay. A failed random source or lost active link ends the
-  session. `/usb.html` carries one script with a build-time CSP digest.
+  session.
 
 ## Connections
 
@@ -211,7 +219,30 @@ rate on a real cable has not been measured.
 * A replaced file changes in one write to its folder. The release removes
   the old one just before it renames the new one.
 * `/passwords` can only be read. In the release it is like any folder.
+* The accounts of all apps are in Settings. In the release a service has
+  them in the window of its app.
 * Sessions end with the Portal, and the cookie with the browser.
+
+## The live screen
+
+`/api/screen` answers `missing`. This is what it will need, so that other
+work leaves room for it:
+
+* The WebSocket keeps one of the eight connections for as long as it is
+  open. The desktop needs six, so there is room for one viewer.
+* A picture is 64,800 bytes and 6 KB of the page are free. The picture
+  goes out in strips of at most 12 rows, 5,760 bytes, and is never whole
+  in memory.
+* The Portal calls the shell for three things. None of them exists yet.
+
+```c
+/* Draws rows of the screen into out, 240 pixels each. Changes nothing. */
+bool s3_screen_strip(unsigned y, unsigned rows, uint16_t *out);
+/* Another number means another picture. */
+uint32_t s3_screen_version(void);
+/* A key from the browser. Called in a step, never while drawing. */
+void s3_screen_key(int key);
+```
 
 ## Tests
 
@@ -220,7 +251,8 @@ The [stack's own tests](../ip/README.md#tests) run there too.
 A [local peer](../tests/test_net.py) sends Ethernet through the simulated
 controller and verifies checksums, pairing, refusal of invalid requests,
 retransmission, many connections at once, every limit above, files and
-folders, a card pulled out and CLI transfers on a FAT32 fixture.
+folders, settings, accounts, a card pulled out and CLI transfers on a FAT32
+fixture. It also counts the sectors and the steps of a download.
 [`test_files.c`](../tests/test_files.c) cuts the power at each write of a
 replacement, a rename, a deletion and a new folder.
 The tests never connect to the host's network or a physical card.
@@ -234,13 +266,14 @@ by hand, like the browser tests of the full Portal:
   the card pulled out during an upload. It fails when one connection was
   not answered at once or one request failed. `BROWSER=webkit` runs it in
   WebKit. Firefox has not been tried.
-* [`portal.test.cjs`](../tests/portal.test.cjs) opens `/usb.html` at 360 and
-  1280 pixels: consent, saved secrets, a changed app, forgetting, a
-  service's profiles, and that nothing is cut off.
+* [`settings.test.cjs`](../tests/settings.test.cjs) opens Settings at 360
+  and 1280 pixels in both languages: what is shown and saved, a change on
+  the device meanwhile, consent, saved secrets, a changed app, forgetting,
+  a service's profiles, and that nothing is cut off.
 
 `make test-s3-apps` boots [a separate QEMU disk](../boot/portal_session.c),
-opens the Portal through the keyboard, pairs over USB, checks code rotation
-and exits before the last reply is acknowledged. The packager rejects the
+opens the Portal through the keyboard, pairs over USB, checks code rotation,
+loads a picture and exits before the last reply is acknowledged. The packager rejects the
 test USB controller and deterministic random source in board images.
 Physical enumeration, host compatibility, transfer rates and reconnecting
 USB Serial/JTAG still require hardware testing.

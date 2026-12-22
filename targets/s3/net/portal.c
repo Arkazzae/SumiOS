@@ -149,7 +149,9 @@ bool s3_portal_step(uint32_t now, int battery)
         return true;
     }
     refresh();
-    return memcmp(&before, &view, sizeof view) != 0;
+    bool changed = net->changed;
+    net->changed = false;
+    return changed || memcmp(&before, &view, sizeof view) != 0;
 }
 
 uint32_t s3_portal_wait(void)

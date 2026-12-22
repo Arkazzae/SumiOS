@@ -42,6 +42,7 @@ typedef struct {
     int8_t session;
     uint8_t handler;
     bool dated; /* An upload may only replace what is not newer than since. */
+    bool posted; /* Settings to change, not only to read. */
     enum { HTTP_HEAD, HTTP_WAIT, HTTP_BODY, HTTP_LIST, HTTP_REPLY } state;
 } http_t;
 
@@ -76,6 +77,7 @@ typedef struct {
     bool full;     /* Every connection is in use. */
     bool counting; /* The free space of the card is not known yet. */
     bool eager;    /* The next step is due at once. */
+    bool changed;  /* Settings that the screen shows. */
 } s3_net_t;
 #ifdef __XTENSA__
 /* What stays free is for the picture of the screen. */

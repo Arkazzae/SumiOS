@@ -5,8 +5,9 @@
 Each connection of the browser is one over the simulated cable, with its bytes as they come, so
 opening, waiting, ending and cutting reach the browser as they would. Only Host and Origin change.
 Under /test/ the test reaches past the cable: `code` is what the device's screen shows, `update`
-puts the other version of the apps in place, `card` pulls the card out or puts it back, `seen` says
-whether a text was in any frame from the device, and `stats` what the connections went through."""
+puts the other version of the apps in place, `card` pulls the card out or puts it back, `volume`
+turns the volume down with the device's keys, `seen` says whether a text was in any frame from the
+device, and `stats` what the connections went through."""
 import json
 import re
 import select
@@ -140,8 +141,8 @@ class Relay(socketserver.BaseRequestHandler):
         what = line.split()[1].split("/")[2]
         if what == "code":
             answer = cable.code.decode()
-        elif what in ("update", "card"):
-            cable.command({"update": 3, "card": 4}[what])
+        elif what in ("update", "card", "volume"):
+            cable.command({"update": 3, "card": 4, "volume": 8}[what])
             answer = True
         elif what == "stats":
             answer = {**stats, "unanswered": cable.unanswered}

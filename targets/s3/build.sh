@@ -52,7 +52,7 @@ if [ "$#" -eq 1 ]; then
     "$python" -B ../../tools/text/make.py ../../components/shell/text "$out/shell"
     sanitize="-fsanitize=address,undefined -fno-sanitize-recover=undefined"
     shell_objects host cc $sanitize
-    "$python" -BS net/page.py "$out/s3_page.h"
+    sed 's/.*/#define S3_VERSION "&"/' ../../version.txt > "$out/s3_version.h"
     "$python" -BS ../../tools/portal/pack.py "$out/portal_web.c"
     shell_objects board "$cc" $freestanding -Dsnprintf=s3_snprintf
     # Compile each app with its own dictionary. Do not pick up tests or stale objects.
