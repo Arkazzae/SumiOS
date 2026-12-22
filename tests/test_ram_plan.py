@@ -758,13 +758,24 @@ class Room(Base):
         self.assertEqual(code, 1)
         self.assertIn(f"small: budget {small + 255}, map {small + 256}, +1", out)
 
+    @staticmethod
+    def behind_stack(product, room):
+        """What lies in the bytes that the stack moves over, whichever buffers the plan has there."""
+        end = sum(product["stack"])
+        return {n for n, (at, size) in product.items() if at < end + room and at + size > end}
+
     def test_nothing_else_may_change(self):
         model = plan.load(TOOL.parent)
         product = plan.place(model)
         _, placed = plan.widen(model, product, 1536)
-        self.assertEqual(plan.check_room(model, product, placed), ({"player"}, []))
-        # image and svc-pool lie in ranges that were not used before.
-        for name in ("pixels", "page", "image", "svc-pool"):
+        behind = self.behind_stack(product, 1536)
+        self.assertTrue(behind)
+        self.assertEqual(plan.check_room(model, product, placed), (behind, []))
+        # And one buffer in each of the two ranges at the ends of the RAM.
+        ends = [next(n for n, (at, _) in sorted(product.items()) if low <= at < high)
+                for low, high in ((0x3FC88000, 0x3FC90000), (0x3FCF0000, 0x3FCF8000))]
+        self.assertFalse({"chat-shown", "pixels", "page", *ends} & behind)
+        for name in ("pixels", "page", *ends):
             moved = {**placed, name: (placed[name][0] + 64, placed[name][1])}
             wrong = plan.check_room(model, product, moved)[1]
             self.assertEqual(wrong, [f"{name}: --room changed it, and nothing covers it"])
@@ -825,7 +836,8 @@ class Room(Base):
         product = plan.place(model)
         wider, placed = plan.widen(model, product, 1536)
         self.assertEqual(plan.check(wider, placed), [])
-        self.assertEqual(sorted(n for n in product if placed[n] != product[n]), ["player", "small-state", "stack"])
+        self.assertEqual({n for n in product if placed[n] != product[n]},
+                         {"small-state", "stack"} | self.behind_stack(product, 1536))
         self.assertEqual(placed["small-state"], (0x3FCA0000, product["small-state"][1] + 1536))
         self.assertEqual(placed["stack"], (product["stack"][0] + 1536, product["stack"][1]))
 
