@@ -578,6 +578,23 @@ in turn.
 | `+4` | EM offset of the data |
 | `+10` | Coexistence bits |
 
+What the library puts around them, for a driver with transmit descriptors:
+
+- **Legacy advertising.** Two descriptors that name each other as the next: first
+  ADV_IND, then SCAN_RSP. CS `+28` names the first. `lld_adv.o:r_lld_adv_scan_rsp_data_set`
+- **Our address** goes into CS `+6..+11`, probably what a request's AdvA is compared
+  with `[hypothesis]`. Bit 7 of CS `+2` says that it is random. `r_lld_adv_start`
+- **Advertising channels** are CS `+38` bits 7:5, one bit for each of 37 to 39. CS
+  `+32` is 8 slots. `r_lld_adv_start`
+- **Connection.** CS `+4` has bits 8 and 12 set, `+40` is 251, `+42` is 0. In CS `+22`
+  the hop increment is bits 12:8 and bit 14 chooses algorithm 2. The event counter
+  is CS `+80`. `lld_con.o:r_lld_con_start`, `r_lld_con_evt_start_cbk`
+- **The receive window of a connection is doubtful.** Up to 16,383 the library
+  writes half of the window's µs into CS `+26`, above that the whole
+  window in slots. `r_lld_con_evt_start_cbk`. So the field may count
+  units of 2 µs, or reach to both sides of a centre, and answer 10 may be
+  wrong for µs. A passive scan with a window in µs can measure it.
+
 Receive descriptor, 20 octets, from EM `0x1000`.
 
 | Offset | Contents |
