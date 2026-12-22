@@ -617,7 +617,9 @@ bool exercise(desktop_t *d, unsigned step)
     case 118:
         return launch(d, "ssh");
     case 119:
-        if (!dispatch(d, GO_HOME) || *s3_app_id() || model.started || model.fault)
+        return dispatch(d, GO_HOME) && launch(d, "spectrum") && s3_pcm_input();
+    case 120:
+        if (!dispatch(d, GO_HOME) || *s3_app_id() || s3_pcm_active() || model.started || model.fault)
             return false;
         return select_view(d, START);
 #endif

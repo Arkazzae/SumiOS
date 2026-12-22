@@ -70,7 +70,7 @@ void s3_reselect(desktop_t *d);
 void render(desktop_t *d, int offset);
 bool exercise(desktop_t *d, unsigned step);
 #ifdef S3_BOOT_APPS
-enum { FRAME_COUNT = 120 };
+enum { FRAME_COUNT = 121 };
 #else
 enum { FRAME_COUNT = 12 };
 #endif

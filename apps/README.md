@@ -19,6 +19,7 @@ They run in tests on a computer. `python tools/apps/build.py --flash <port>` bui
 | [`radio`](radio) | Internet radio and background playback |
 | [`reader`](reader) | A bookshelf and a reader for text and EPUB files |
 | [`snake`](snake) | The classic, with a snake that glides |
+| [`spectrum`](spectrum) | The sound around you as bars, a wave or a waterfall |
 | [`terminal`](terminal) | A read-only shell for the card with pipes and command history (in development) |
 | [`weather`](weather) | Six hours of weather shared with home (in development) |
 
