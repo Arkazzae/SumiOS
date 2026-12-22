@@ -1248,7 +1248,7 @@ $(BUILD)/test_s3_svc_held: targets/s3/tests/test_svc_held.c targets/s3/svc/syste
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) $(SAN) -DS3_WIFI -Itargets/s3/tls -Itargets/s3/svc/compat -o $@ $< targets/s3/svc/tasks.c \
 	    components/system/src/forecast.c components/update/src/json.c targets/s3/fiber.c \
-	    targets/s3/tests/fiber_host.c -lpthread
+	    targets/s3/tests/fiber_host.c -lpthread -lm
 
 # The job layer for the open app on host fibers and the room, with a
 # stand-in for the direct services.
