@@ -10,7 +10,7 @@
 
 #include "sumios.h"
 
-enum { HOURS = 48, DAYS = 7, PARTS = 4, POLLEN = 6, FOUND = 4 };
+enum { HOURS = 48, DAYS = 7, PARTS = 4, POLLEN = 6, FOUND = 4, STEPS = 12 };
 enum { NAME = 32, REGION = 64 };
 enum { NO_BYTE = 255, NO_FEEL = -128, NO_VALUE = 0xffff }; /* What the service does not know. */
 
@@ -47,6 +47,15 @@ typedef struct {
     day_t days[DAYS];
     air_t air;
 } forecast_t;
+
+/* A day of a place that is only a row in the list, in steps of two hours. */
+typedef struct {
+    uint32_t first; /* UTC. */
+    int32_t offset; /* Seconds. */
+    day_t day;      /* The start and the sun. */
+    int8_t temperature[STEPS];
+    uint8_t code[STEPS];
+} row_t;
 
 typedef struct {
     place_t place;
@@ -171,14 +180,20 @@ static const char *json_value(const char *p, const char *end, int depth)
     }
 }
 
-/* Whether the whole text is one valid object. All functions below need a text that passed. */
-static bool json_whole(const char *p, const char *end)
+/* Whether the whole text is one valid value that opens with `bracket`. All functions below need a
+ * text that passed. */
+static bool json_opens(const char *p, const char *end, char bracket)
 {
     p = json_space(p, end);
-    if (p == end || *p != '{')
+    if (p == end || *p != bracket)
         return false;
     p = json_value(p, end, 6);
     return p && json_space(p, end) == end;
+}
+
+static bool json_whole(const char *p, const char *end)
+{
+    return json_opens(p, end, '{');
 }
 
 /* The value of a key in the object at p, or NULL. */
@@ -331,13 +346,45 @@ static bool json_string(const char *p, const char *end, char *out, size_t size)
     return true;
 }
 
-/* --- The three answers --- */
+/* --- The answers --- */
 
 static const int64_t no_byte = NO_BYTE, no_feel = NO_FEEL, no_value = NO_VALUE, no_time = 0;
 
 static uint8_t wind_byte(int64_t v)
 {
     return (uint8_t)(v == NO_BYTE + 1000 ? NO_BYTE : v < NO_BYTE ? v : NO_BYTE - 1);
+}
+
+/* The times of n hours, each one hour after the last. */
+static bool read_hours(const char *hourly, const char *end, int n, int64_t *v)
+{
+    if (!json_row(hourly, end, "time", n, 1, UINT32_MAX - 14 * 86400, NULL, v))
+        return false;
+    for (int i = 1; i < n; i++)
+        if (v[i] != v[0] + i * 3600)
+            return false;
+    return true;
+}
+
+/* Near the poles these two may be missing, null or far from the day. */
+static bool read_sun(const char *daily, const char *end, int n, day_t *days)
+{
+    for (int set = 0; set < 2; set++) {
+        const char *key = set ? "sunset" : "sunrise";
+        int64_t v[DAYS] = {0};
+        if (json_find(daily, end, key) &&
+            !json_row(daily, end, key, n, 0, UINT32_MAX, &no_time, v))
+            return false;
+        for (int i = 0; i < n; i++) {
+            int64_t from_start = v[i] - days[i].start;
+            uint32_t time = from_start >= -86400 && from_start <= 2 * 86400 ? (uint32_t)v[i] : 0;
+            if (set)
+                days[i].set = time;
+            else
+                days[i].rise = time;
+        }
+    }
+    return true;
 }
 
 /* Fills everything but the place, the stamp and the air. */
@@ -354,12 +401,9 @@ static bool read_forecast(const char *p, size_t size, forecast_t *out)
     out->offset = (int32_t)v[0];
 
     const char *o = json_find(p, end, "hourly");
-    if (!json_row(o, end, "time", HOURS, 1, UINT32_MAX - 14 * 86400, NULL, v))
+    if (!read_hours(o, end, HOURS, v))
         return false;
     out->first = (uint32_t)v[0];
-    for (int i = 1; i < HOURS; i++)
-        if (v[i] != v[0] + i * 3600)
-            return false;
     if (!json_row(o, end, "temperature_2m", HOURS, -100, 80, NULL, v))
         return false;
     for (int i = 0; i < HOURS; i++)
@@ -412,20 +456,56 @@ static bool read_forecast(const char *p, size_t size, forecast_t *out)
         return false;
     for (int i = 0; i < DAYS; i++)
         out->days[i].wind = wind_byte(v[i]);
-    /* Near the poles these two may be missing, null or far from the day. */
-    for (int set = 0; set < 2; set++) {
-        const char *key = set ? "sunset" : "sunrise";
-        memset(v, 0, sizeof v);
-        if (json_find(o, end, key) && !json_row(o, end, key, DAYS, 0, UINT32_MAX, &no_time, v))
+    return read_sun(o, end, DAYS, out->days);
+}
+
+/* One place of the answer for several. */
+static bool read_row(const char *p, const char *end, row_t *out)
+{
+    int64_t v[2 * STEPS];
+    memset(out, 0, sizeof *out);
+    if (!json_int(json_find(p, end, "utc_offset_seconds"), end, -54000, 54000, NULL, v))
+        return false;
+    out->offset = (int32_t)v[0];
+    const char *o = json_find(p, end, "hourly");
+    if (!read_hours(o, end, 2 * STEPS, v))
+        return false;
+    out->first = (uint32_t)v[0];
+    if (!json_row(o, end, "temperature_2m", 2 * STEPS, -100, 80, NULL, v))
+        return false;
+    for (int i = 0; i < STEPS; i++)
+        out->temperature[i] = (int8_t)v[2 * i];
+    if (!json_row(o, end, "weather_code", 2 * STEPS, 0, 99, NULL, v))
+        return false;
+    for (int i = 0; i < STEPS; i++)
+        out->code[i] = (uint8_t)v[2 * i];
+    o = json_find(p, end, "daily");
+    if (!json_row(o, end, "time", 1, 1, UINT32_MAX - 7 * 86400, NULL, v))
+        return false;
+    out->day.start = (uint32_t)v[0];
+    /* The first hour is in the day, which has up to 25. */
+    if (out->first + INT64_C(3600) <= v[0] || out->first >= v[0] + 90000)
+        return false;
+    return read_sun(o, end, 1, &out->day);
+}
+
+/* The answer for `count` places: an array in the order they were asked for, or the object alone
+ * when there is one. */
+static bool read_rows(const char *p, size_t size, int count, row_t *out)
+{
+    const char *end = p + size;
+    bool many = count > 1;
+    if (!json_opens(p, end, many ? '[' : '{'))
+        return false;
+    p = json_space(p, end);
+    for (int i = 0; i < count; i++) {
+        if (many)
+            p = json_space(p + 1, end); /* Past the bracket or the comma. */
+        if (!read_row(p, end, &out[i]))
             return false;
-        for (int i = 0; i < DAYS; i++) {
-            int64_t from_start = v[i] - out->days[i].start;
-            uint32_t time = from_start >= -86400 && from_start <= 2 * 86400 ? (uint32_t)v[i] : 0;
-            if (set)
-                out->days[i].set = time;
-            else
-                out->days[i].rise = time;
-        }
+        p = json_space(json_value(p, end, 6), end);
+        if (many && *p != (i == count - 1 ? ']' : ','))
+            return false;
     }
     return true;
 }

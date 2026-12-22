@@ -42,7 +42,10 @@ Nothing is sent without Enter.
 | Enter | Host | What it gets |
 | --- | --- | --- |
 | For a download | `api.open-meteo.com`, then `air-quality-api.open-meteo.com` | The coordinates of the place |
+| After that, when a row of Places has no forecast or one whose first hour is 2 hours old | `api.open-meteo.com` | The coordinates of all other places of the list, in one request |
 | On "Search the internet" | `geocoding-api.open-meteo.com` | The name you typed and the language |
+
+The request for the other places is left out when there is no network, no permission or the service has had too many requests. If it fails, the rows keep what they had, and nothing is said.
 
 After a download the app also asks the [system](../../docs/reference/weather.md) for the six hours that Home shows. That sends the same coordinates once more. The name of a place stays on the device.
 

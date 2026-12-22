@@ -84,7 +84,7 @@
   "offline": "No Wi-Fi",
   "offline_hint": "Check the network in Settings",
   "denied": "Weather may not use the internet",
-  "denied_hint": "Allow it in the Portal: App accounts",
+  "denied_hint": "Allow it in the Portal: App accounts",
   "busy": "Too many requests",
   "busy_hint": "Try again later",
   "failed": "The download failed",

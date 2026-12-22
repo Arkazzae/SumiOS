@@ -9,12 +9,12 @@
 #include "reader.h"
 
 enum { INK = 0x0B1628, SOFT = 0xDCE8F2, FAINT = 0xBFD0E0, BLUE = 0x4AA8F0 };
-enum { SHOWN_HOURS = 24, STEPS = 12, PLACES = 8, HOUR = 3600, DAY = 86400, VERSION = 2 };
+enum { SHOWN_HOURS = 24, PLACES = 8, HOUR = 3600, DAY = 86400, VERSION = 2 };
 enum { HORIZON = 84, SHORE = 121, TICK = 10, POLL = 100000 };
-enum { ANSWER = 4096 }; /* The longest seen is 2.6 KB. */
+enum { ANSWER = 8192, URL = 512 }; /* Seven places at their longest take 7,092 bytes. */
 
 typedef enum { VIEW_HOURS, VIEW_WEEK, VIEW_AIR, VIEW_PLACES, VIEW_SEARCH } view_t;
-typedef enum { NO_JOB, GET_FORECAST, GET_AIR, GET_PLACES } job_t;
+typedef enum { NO_JOB, GET_FORECAST, GET_AIR, GET_OTHERS, GET_PLACES } job_t;
 typedef enum {
     FINE,
     NONE,
@@ -73,7 +73,9 @@ typedef struct {
 
     job_t job;
     place_t asked, home;
-    bool home_due; /* The system's own forecast is still to be asked for. */
+    bool others_due, home_due; /* Still to be asked for: the other places, and what home shows. */
+    int others_count;
+    place_t others[PLACES - 1]; /* In the order of the request. */
     trouble_t trouble, air_trouble, search_trouble;
 
     char query[40];
@@ -225,15 +227,19 @@ static int day_index(const forecast_t *f, int64_t utc)
 }
 
 /* Near the poles the sun stays up or down all day. The half of the year decides. */
-static sun_t sun_of(const forecast_t *f, int day)
+static sun_t sun_in(const day_t *d, int32_t latitude)
 {
-    const day_t *d = &f->days[day];
     if (d->rise && d->set > d->rise + 60)
         return (sun_t){(float)((int64_t)d->rise - d->start) / HOUR,
                        (float)((int64_t)d->set - d->start) / HOUR};
     int month = month_of(d->start + DAY / 2);
     bool summer = month >= 4 && month <= 9;
-    return summer == (f->place.latitude > 0) ? (sun_t){0, 24} : (sun_t){-96, -96};
+    return summer == (latitude > 0) ? (sun_t){0, 24} : (sun_t){-96, -96};
+}
+
+static sun_t sun_of(const forecast_t *f, int day)
+{
+    return sun_in(&f->days[day], f->place.latitude);
 }
 
 static float noon_of(sun_t sun)
@@ -293,6 +299,7 @@ static void drop_job(weather_t *w)
     if (w->job)
         os_cancel();
     w->job = NO_JOB;
+    w->others_due = false;
 }
 
 static void degrees_url(char out[12], int32_t milli)
@@ -301,11 +308,16 @@ static void degrees_url(char out[12], int32_t milli)
     snprintf(out, 12, "%s%u.%03u", milli < 0 ? "-" : "", v / 1000 % 1000, v % 1000);
 }
 
-static trouble_t ask_place(weather_t *w, job_t job, const char *before, const char *after)
+static trouble_t ask_for(weather_t *w, job_t job, const place_t *p, int count, const char *before,
+                         const char *after)
 {
-    char url[513], north[12], east[12];
-    degrees_url(north, w->asked.latitude);
-    degrees_url(east, w->asked.longitude);
+    char url[URL + 1], north[12 * (PLACES - 1)] = "", east[sizeof north] = "", one[12];
+    for (int i = 0; i < count; i++) {
+        degrees_url(one, p[i].latitude);
+        strcat(strcat(north, i ? "," : ""), one);
+        degrees_url(one, p[i].longitude);
+        strcat(strcat(east, i ? "," : ""), one);
+    }
     snprintf(url, sizeof url, "%s?latitude=%s&longitude=%s&%s&timeformat=unixtime&timezone=auto",
              before, north, east, after);
     return ask(w, job, url);
@@ -319,8 +331,8 @@ static void ask_forecast(weather_t *w)
     drop_job(w);
     w->asked = *p;
     w->air_trouble = FINE;
-    w->trouble = ask_place(
-        w, GET_FORECAST, "https://api.open-meteo.com/v1/forecast",
+    w->trouble = ask_for(
+        w, GET_FORECAST, &w->asked, 1, "https://api.open-meteo.com/v1/forecast",
         "hourly=temperature_2m,apparent_temperature,precipitation_probability,weather_code,"
         "wind_speed_10m&daily=weather_code,temperature_2m_max,temperature_2m_min,"
         "precipitation_probability_max,wind_speed_10m_max,sunrise,sunset&forecast_hours=48&"
@@ -330,10 +342,37 @@ static void ask_forecast(weather_t *w)
 
 static void ask_air(weather_t *w)
 {
-    w->air_trouble = ask_place(
-        w, GET_AIR, "https://air-quality-api.open-meteo.com/v1/air-quality",
+    w->air_trouble = ask_for(
+        w, GET_AIR, &w->asked, 1, "https://air-quality-api.open-meteo.com/v1/air-quality",
         "current=european_aqi,pm2_5,pm10,nitrogen_dioxide,ozone,alder_pollen,birch_pollen,"
         "grass_pollen,mugwort_pollen,ragweed_pollen,olive_pollen");
+}
+
+/* A row of the list needs new hours when it has none for now, or when its first is 2 hours old. */
+static bool row_due(const weather_t *w, const entry_t *e)
+{
+    const forecast_t *f = &w->saved.forecast;
+    int64_t now = f->stamp ? f->stamp : f->first; /* The service knows it even without a clock. */
+    return !e->first || now - e->first >= 2 * HOUR || now < (int64_t)e->first - HOUR;
+}
+
+/* All places of the list but the one just downloaded, in one request, when a row needs it. */
+static void ask_others(weather_t *w)
+{
+    bool due = false;
+    w->others_count = 0;
+    for (int i = 0; i < w->list.count; i++) {
+        const entry_t *e = &w->list.entry[i];
+        if (same_place(&e->place, &w->asked) || w->others_count == PLACES - 1)
+            continue;
+        w->others[w->others_count++] = e->place;
+        due |= row_due(w, e);
+    }
+    if (due)
+        ask_for(w, GET_OTHERS, w->others, w->others_count, "https://api.open-meteo.com/v1/forecast",
+                "hourly=temperature_2m,weather_code&daily=sunrise,sunset&forecast_hours=24&"
+                "forecast_days=1");
+    w->dirty |= w->view == VIEW_PLACES;
 }
 
 static void ask_places(weather_t *w)
@@ -362,6 +401,33 @@ static void ask_places(weather_t *w)
     w->dirty = true;
 }
 
+/* Keeps the hours of a place for its row, unless the place has left the list. */
+static void put_row(weather_t *w, const place_t *p, const row_t *r)
+{
+    int at = find_place(w, p);
+    if (at < 0)
+        return;
+    entry_t *e = &w->list.entry[at];
+    sun_t sun = sun_in(&r->day, p->latitude);
+    e->first = r->first;
+    e->offset = (int16_t)(r->offset / 60);
+    e->rise = (int16_t)(sun.rise * 60);
+    e->set = (int16_t)(sun.set * 60);
+    memcpy(e->temperature, r->temperature, sizeof e->temperature);
+    memcpy(e->code, r->code, sizeof e->code);
+}
+
+/* Whether this works is not said anywhere: the rows keep what they have. */
+static void take_others(weather_t *w, size_t size)
+{
+    row_t rows[PLACES - 1];
+    if (!read_rows(w->answer, size, w->others_count, rows))
+        return;
+    for (int i = 0; i < w->others_count; i++)
+        put_row(w, &w->others[i], &rows[i]);
+    save(w, false);
+}
+
 static void take_forecast(weather_t *w, size_t size, int64_t utc)
 {
     forecast_t f, *kept = &w->saved.forecast;
@@ -380,23 +446,16 @@ static void take_forecast(weather_t *w, size_t size, int64_t utc)
         w->trouble = CLOCK_WRONG;
     *kept = f;
 
-    int at = find_place(w, &f.place);
-    if (at >= 0) {
-        entry_t *e = &w->list.entry[at];
-        sun_t sun = sun_of(&f, day_index(&f, f.first));
-        e->first = f.first;
-        e->offset = (int16_t)(f.offset / 60);
-        e->rise = (int16_t)(sun.rise * 60);
-        e->set = (int16_t)(sun.set * 60);
-        for (int i = 0; i < STEPS; i++) {
-            e->temperature[i] = f.hours[2 * i].temperature;
-            e->code[i] = f.hours[2 * i].code;
-        }
+    row_t row = {.first = f.first, .offset = f.offset, .day = f.days[day_index(&f, f.first)]};
+    for (int i = 0; i < STEPS; i++) {
+        row.temperature[i] = f.hours[2 * i].temperature;
+        row.code[i] = f.hours[2 * i].code;
     }
+    put_row(w, &f.place, &row);
     if (!save(w, true) && !w->trouble)
         w->trouble = NOT_SAVED;
     w->home = w->asked;
-    w->home_due = true;
+    w->others_due = w->home_due = true;
     ask_air(w);
 }
 
@@ -410,7 +469,7 @@ static void poll(weather_t *w, int64_t utc)
             return;
         job_t job = w->job;
         w->job = NO_JOB;
-        w->dirty = true;
+        w->dirty |= job != GET_OTHERS || w->view == VIEW_PLACES;
         trouble_t t = n == OS_OFFLINE      ? OFFLINE
                       : n == OS_DENIED     ? DENIED
                       : n < 0              ? FAILED
@@ -433,11 +492,20 @@ static void poll(weather_t *w, int64_t utc)
                     w->trouble = NOT_SAVED;
             }
             w->air_trouble = t;
+        } else if (job == GET_OTHERS) {
+            if (!t)
+                take_others(w, (size_t)n);
         } else {
             int count = t ? 0 : read_places(w->answer, (size_t)n, w->found);
             w->search_trouble = count < 0 ? FAILED : t;
             w->found_count = count < 0 ? 0 : count;
         }
+    }
+    if (!w->job && w->others_due) {
+        trouble_t t = w->air_trouble;
+        w->others_due = false;
+        if (t != OFFLINE && t != DENIED && t != BUSY)
+            ask_others(w);
     }
     if (!w->job && w->home_due) {
         /* Home keeps six hours of its own. Whether that works does not matter here. */
@@ -653,8 +721,18 @@ static void paint_trouble(const weather_t *w, gfx_surface_t *s, trouble_t standi
     gfx_text(s, 11, y, title, first, &style);
     if (title[first])
         fitted(s, 11, y += 20, line_next(title, first), Medium, WHITE, 218);
-    if (t->hint != TEXT_LANGUAGE)
-        fitted(s, 11, y + 20, text_in(language, t->hint), Small, SOFT, 218);
+    if (t->hint != TEXT_LANGUAGE) {
+        enum { ROOM = 179 }; /* The lighthouse stands to the right. */
+        const char *hint = text_in(language, t->hint);
+        size_t n = width(hint, Caption) > ROOM ? line_bytes(hint, Small, ROOM) : strlen(hint);
+        const gfx_style_t small = {os_font(Small), GFX_LEFT, 0, ink(SOFT)};
+        if (hint[n]) {
+            gfx_text(s, 11, y + 20, hint, n, &small);
+            hint = line_next(hint, n);
+            y += 16;
+        }
+        fitted(s, 11, y + 20, hint, Small, SOFT, ROOM);
+    }
     label(s, 11, 126, text_in(language, t->action), CaptionB, WHITE, GFX_LEFT, 218);
 }
 
@@ -1053,16 +1131,25 @@ static void paint_pollen(gfx_surface_t *s, const air_t *a, bool season)
                 worst = order[i];
         use[worst] = false;
     }
+    /* The bars are 42 wide. A longer name makes its column wider and the gaps smaller. */
+    int column[POLLEN], sum = 0;
+    const char *name[POLLEN];
+    for (int i = 0; i < POLLEN; i++) {
+        name[i] = text_in(os_language(), (text_t)(TEXT_BIRCH + i));
+        int long_name = width(name[i], Caption);
+        column[i] = long_name < 42 ? 42 : long_name > 58 ? 58 : long_name;
+        sum += use[i] ? column[i] : 0;
+    }
+    int gap = (219 - sum) / 3 < 14 ? (219 - sum) / 3 : 14;
     for (int i = 0, x = 10; i < POLLEN; i++) {
         if (!use[i])
             continue;
         bool strong = level[i] > 2;
-        label(s, x, 107, text_in(os_language(), (text_t)(TEXT_BIRCH + i)), Caption,
-              strong ? WHITE : FAINT, GFX_LEFT, 58);
+        label(s, x, 107, name[i], Caption, strong ? WHITE : FAINT, GFX_LEFT, column[i]);
         for (int q = 0; q < 4; q++)
             shade(s, x + q * 11, 125 - (q + 1) * 3, 9, (q + 1) * 3,
                   q < level[i] && strong ? 0xFFD23F : WHITE, q < level[i] ? 255 : 51);
-        x += 56;
+        x += column[i] + gap;
     }
 }
 
@@ -1160,7 +1247,11 @@ static void paint_place(const weather_t *w, gfx_surface_t *s, int row, int64_t u
     const char *name = w->list.entry[i].place.name;
     gfx_style_t style = {os_font(on ? Medium : Row), GFX_LEFT, 0, {0xFFFF, 255}};
     gfx_text_ellipsis(s, 12, y + 21, name, strlen(name), right - 12 - 4, &style);
-    const char *word = known ? kind_name(c.kind) : on ? T(GET) : T(NO_FORECAST);
+    bool coming = w->job == GET_OTHERS && !has_forecast(w, &w->list.entry[i].place);
+    const char *word = known    ? kind_name(c.kind)
+                       : coming ? T(LOADING)
+                       : on     ? T(GET)
+                                : T(NO_FORECAST);
     style.font = os_font(Caption);
     style.ink.alpha = on ? 255 : 204;
     gfx_text_ellipsis(s, 12, y + 36, word, strlen(word), right - 12 - 4, &style);

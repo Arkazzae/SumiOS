@@ -84,7 +84,7 @@
   "offline": "Brak Wi-Fi",
   "offline_hint": "Sprawdź sieć w Ustawieniach",
   "denied": "Pogoda nie ma zgody na internet",
-  "denied_hint": "W Portalu: Konta aplikacji",
+  "denied_hint": "W Portalu: Konta aplikacji",
   "busy": "Za dużo zapytań",
   "busy_hint": "Spróbuj później",
   "failed": "Nie udało się pobrać",

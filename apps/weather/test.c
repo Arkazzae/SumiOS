@@ -74,12 +74,47 @@ static void body(const char *text)
     stage_wait(150);
 }
 
-/* Enter, the forecast and the air. */
+/* The answer for the other places, each with weather of its own, told apart by its place. */
+static const char *made_others(const made_t *m)
+{
+    static made_t all[PLACES - 1];
+    for (int i = 0; i < mind->others_count; i++) {
+        const place_t *p = &mind->others[i];
+        made_t *o = &all[i];
+        int zone = (p->longitude + (p->longitude < 0 ? -7500 : 7500)) / 15000;
+        int colder = p->latitude / 1000 - 46 - p->longitude / 20000;
+        *o = *m;
+        o->hours = 24;
+        o->days = 1;
+        o->offset = p->longitude < 0 || p->longitude > 30000 ? zone * 3600 : m->offset;
+        o->day = (m->first + o->offset) / 86400 * 86400 - o->offset;
+        for (int h = 0; h < 24; h++) {
+            o->temperature[h] -= p->land == HILLS ? 8 : colder;
+            o->code[h] = p->land == HILLS ? N : i % 3 ? m->code[(h + 5 * i) % 24] : m->code[h];
+        }
+    }
+    return made_rows(all, mind->others_count);
+}
+
+/* The same without an answer for the other places, so that their rows stay as they are. */
+static void download_one(const made_t *m)
+{
+    stage_press(OS_KEY_ENTER, 0);
+    body(made_forecast(m));
+    body(made_air(m));
+    if (mind->job == GET_OTHERS)
+        stage_http(0, NULL, NULL, OS_OFFLINE);
+    stage_wait(150);
+}
+
+/* Enter, the forecast, the air and, when they are asked for, the other places. */
 static void download(const made_t *m)
 {
     stage_press(OS_KEY_ENTER, 0);
     body(made_forecast(m));
     body(made_air(m));
+    if (mind->job == GET_OTHERS)
+        body(made_others(m));
 }
 
 static bool asked(const char *part)
@@ -119,6 +154,9 @@ static void fresh(void)
 /* --- The reader --- */
 
 /* In memory of exactly that size, so that a byte too far is noticed. */
+static int rows_wanted;
+static row_t rows_read[PLACES];
+
 static bool reads(int which, const char *text, size_t size, forecast_t *f, air_t *a)
 {
     static found_t found[FOUND];
@@ -128,6 +166,7 @@ static bool reads(int which, const char *text, size_t size, forecast_t *f, air_t
     memset(a, 0, sizeof *a);
     bool ok = which == 0   ? read_forecast(copy, size, f)
               : which == 1 ? read_air(copy, size, a)
+              : which == 3 ? read_rows(copy, size, rows_wanted, rows_read)
                            : read_places(copy, size, found) >= 0;
     if (ok && which == 0) {
         for (int i = 0; i < HOURS; i++)
@@ -183,6 +222,103 @@ static void test_answers(void)
     CHECK_EQ(a.part[2], 62);
     for (int i = 0; i < POLLEN; i++)
         CHECK_EQ(a.pollen[i], NO_VALUE);
+}
+
+static void test_other_places(void)
+{
+    static char text[8192];
+    forecast_t f;
+    air_t a;
+    size_t size = strlen(forecast_eight);
+    rows_wanted = 8;
+    CHECK(reads(3, forecast_eight, size, &f, &a));
+    CHECK_EQ(rows_read[0].first, 1797912000);
+    CHECK_EQ(rows_read[0].temperature[0], 5);
+    CHECK_EQ(rows_read[0].temperature[1], 4); /* 3.6 of the third hour. */
+    CHECK_EQ(rows_read[0].temperature[2], 3);
+    CHECK_EQ(rows_read[0].temperature[11], 6);
+    CHECK_EQ(rows_read[0].code[2], 45);
+    CHECK_EQ(rows_read[0].code[9], 3);
+    CHECK_EQ(rows_read[0].code[10], 61);
+    CHECK_EQ(rows_read[1].day.rise, 1797921194);
+    CHECK_EQ(rows_read[3].offset, -18000);
+    CHECK_EQ(rows_read[4].day.start, 1797865200);
+    CHECK_EQ(rows_read[7].day.set, 1797951274);
+    for (size_t n = 0; n < size; n++)
+        CHECK(!reads(3, forecast_eight, n, &f, &a));
+    for (rows_wanted = 1; rows_wanted < 8; rows_wanted++)
+        CHECK(!reads(3, forecast_eight, size, &f, &a));
+
+    /* Two of them, and one alone, which is an object and not an array. */
+    const char *second = strstr(forecast_eight, "},{") + 2;
+    const char *third = strstr(second, "},{") + 1;
+    size_t one = (size_t)(second - 1 - forecast_eight - 1);
+    CHECK(reads(3, forecast_eight + 1, one, &f, &a) == false);
+    rows_wanted = 1;
+    CHECK(reads(3, forecast_eight + 1, one, &f, &a));
+    CHECK_EQ(rows_read[0].code[2], 45);
+    size = (size_t)snprintf(text, sizeof text, "[%.*s]", (int)one, forecast_eight + 1);
+    CHECK(!reads(3, text, size, &f, &a));
+    size = (size_t)snprintf(text, sizeof text, "%.*s]", (int)(third - forecast_eight),
+                            forecast_eight);
+    rows_wanted = 2;
+    CHECK(reads(3, text, size, &f, &a));
+    static const char other[] = "\"0-},]\\n9e. \xff{";
+    for (size_t n = 0; n < size; n++) {
+        char was = text[n];
+        for (size_t i = 0; i < sizeof other; i++) {
+            text[n] = other[i];
+            if (reads(3, text, size, &f, &a))
+                CHECK(rows_read[1].first && rows_read[1].code[STEPS - 1] < 100);
+        }
+        text[n] = was;
+    }
+    CHECK(!reads(3, "[]", 2, &f, &a));
+    CHECK(!reads(3, service_error, strlen(service_error), &f, &a));
+    rows_wanted = 1;
+    CHECK(!reads(3, service_error, strlen(service_error), &f, &a));
+
+    /* As strict as the forecast. The sun may be missing. */
+    made_t m[2] = {winter, winter};
+    m[0].hours = m[1].hours = 24;
+    m[0].days = m[1].days = 1;
+    rows_wanted = 2;
+#define MADE reads(3, made_rows(m, 2), strlen(made_rows(m, 2)), &f, &a)
+    CHECK(MADE);
+    m[1].rise = m[1].set = 0;
+    CHECK(MADE);
+    CHECK_EQ(rows_read[1].day.rise, 0);
+    CHECK(rows_read[0].day.rise);
+    strcpy(text, made_rows(m, 2));
+    char *key = strstr(text, "sunrise");
+    CHECK(key);
+    if (key)
+        *key = 'x';
+    CHECK(reads(3, text, strlen(text), &f, &a) && !rows_read[0].day.rise);
+    for (int i = 0; i < 9; i++) {
+        made_t was = m[1];
+        m[1].hours += i == 0 ? 1 : i == 1 ? -1 : 0;
+        m[1].days += i == 2;
+        m[1].temperature[23] = i == 3 ? 81 : i == 4 ? -101 : i == 5 ? -999 : 0;
+        m[1].code[0] = i == 6 ? 100 : 0;
+        m[1].day += i == 7 ? 86400 : i == 8 ? -86400 : 0;
+        CHECK(!MADE);
+        m[1] = was;
+    }
+    m[1].offset = 54001;
+    CHECK(!MADE);
+    strcpy(text, made_rows(&winter, 1)); /* 48 hours. */
+    rows_wanted = 1;
+    CHECK(!reads(3, text, strlen(text), &f, &a));
+    m[0].offset = 3600;
+    strcpy(text, made_rows(m, 1));
+    CHECK(reads(3, text, strlen(text), &f, &a));
+    char *hour = strstr(text, "1797948000");
+    CHECK(hour);
+    if (hour)
+        hour[9] = '1';
+    CHECK(!reads(3, text, strlen(text), &f, &a));
+#undef MADE
 }
 
 /* null in place of each number in turn: it is unknown, or the answer is refused. */
@@ -398,6 +534,9 @@ static void test_pictures(void)
     press(OS_KEY_DOWN, 2);
     CHECK(look("air-loading"));
     body(made_air(&winter));
+    CHECK_EQ(mind->job, GET_OTHERS);
+    stage_http(0, NULL, NULL, OS_OFFLINE);
+    stage_wait(150);
     CHECK_EQ(os_weather_read(NULL), OS_WEATHER_OFFLINE); /* Home was asked for, last of all. */
     CHECK(look("air-winter"));
     press(OS_KEY_UP, 2);
@@ -421,13 +560,13 @@ static void test_pictures(void)
         m.code[i] = m.code[i] ? N : S;
     }
     m.code[0] = N;
-    download(&m);
+    download_one(&m);
     press(OS_KEY_DOWN, 3);
     press(OS_KEY_RIGHT, 1);
     m = winter;
     for (int i = 0; i < 24; i++)
         m.temperature[i] -= 3;
-    download(&m);
+    download_one(&m);
     press(OS_KEY_DOWN, 3);
     press(OS_KEY_LEFT, 1);
     CHECK(look("places"));
@@ -1247,6 +1386,266 @@ static void test_requests(void)
     CHECK_EQ(hosts, 3);
 }
 
+/* --- The other places --- */
+
+/* A download up to the point where the other places are asked for, or are not. */
+static void to_others(void)
+{
+    stage_press(OS_KEY_ENTER, 0);
+    body(made_forecast(&winter));
+    body(made_air(&winter));
+}
+
+/* The longest answer that the service could give for one place. */
+static int longest_row(char *out, int index)
+{
+    static text_out_t o;
+    o.n = 0;
+    add(&o, "{\"latitude\":-89.999999999,\"longitude\":-179.999999999,\"generationtime_ms\":"
+            "1234.12345678901234567,\"utc_offset_seconds\":-43200,\"timezone\":"
+            "\"America/Argentina/ComodRivadavia\",\"timezone_abbreviation\":\"GMT+12:45\","
+            "\"elevation\":-1234.0,\"location_id\":%d,\"hourly_units\":{\"time\":\"unixtime\","
+            "\"temperature_2m\":\"°C\",\"weather_code\":\"wmo code\"},\"hourly\":{\"time\":[",
+        index);
+    for (int i = 0; i < 24; i++)
+        add(&o, "%s%d", i ? "," : "", 1797944400 + i * 3600);
+    for (int i = 0; i < 24; i++)
+        add(&o, "%s-10.5", i ? "," : "],\"temperature_2m\":[");
+    for (int i = 0; i < 24; i++)
+        add(&o, "%s95", i ? "," : "],\"weather_code\":[");
+    add(&o, "]},\"daily_units\":{\"time\":\"unixtime\",\"sunrise\":\"unixtime\",\"sunset\":"
+            "\"unixtime\"},\"daily\":{\"time\":[1797894000],\"sunrise\":[1797923096],"
+            "\"sunset\":[1797949390]}}");
+    memcpy(out, o.text, (size_t)o.n + 1);
+    return o.n;
+}
+
+static void test_others(void)
+{
+    /* One Enter on a new device fills every row. */
+    fresh();
+    clock_at(2026, 12, 22, 1, 14, 5, 60);
+    begin();
+    to_others();
+    CHECK_EQ(mind->job, GET_OTHERS);
+    CHECK_EQ(os_weather_read(NULL), OS_WEATHER_IDLE); /* Home comes last. */
+    const os_http_t *r = stage_http_sent(NULL);
+    CHECK(r && !strcmp(r->url, "https://api.open-meteo.com/v1/forecast?"
+                               "latitude=49.299,52.230,40.713,35.677&"
+                               "longitude=19.949,21.012,-74.006,139.650&"
+                               "hourly=temperature_2m,weather_code&daily=sunrise,sunset&"
+                               "forecast_hours=24&forecast_days=1&timeformat=unixtime&"
+                               "timezone=auto"));
+    CHECK(look("winter")); /* No other view says that something is loading. */
+    press(OS_KEY_DOWN, 1);
+    CHECK(look("week"));
+    press(OS_KEY_DOWN, 1);
+    CHECK(look("air-winter"));
+    press(OS_KEY_DOWN, 1);
+    CHECK(look("places-coming"));
+    press(OS_KEY_RIGHT, 1);
+    CHECK(as_new());
+    press(OS_KEY_LEFT, 1);
+    body(made_others(&winter));
+    CHECK_EQ(mind->job, NO_JOB);
+    CHECK_EQ(os_weather_read(NULL), OS_WEATHER_OFFLINE);
+    CHECK(look("places-first"));
+    press(OS_KEY_RIGHT, 4);
+    CHECK(look("places-first-end"));
+    press(OS_KEY_LEFT, 4);
+    static list_t full;
+    full = mind->list;
+    for (int i = 0; i < 5; i++)
+        CHECK_EQ(full.entry[i].first, winter.first);
+    CHECK_EQ(full.entry[1].temperature[0], -3);
+    CHECK_EQ(full.entry[3].offset, -300);
+    stage_close(); /* It is saved. */
+    begin();
+    CHECK(!memcmp(&mind->list, &full, sizeof full));
+
+    /* Not again while every row is younger than 2 hours. */
+    for (int i = 0; i < 6; i++) {
+        entry_t *e = &mind->list.entry[3];
+        *e = full.entry[3];
+        static const int moved[] = {0, -3600, -6000, -7200, 0, 86400};
+        e->first = i == 4 ? 0 : (uint32_t)((int)e->first + moved[i]);
+        to_others();
+        CHECK_EQ(mind->job, i < 3 ? NO_JOB : GET_OTHERS);
+        if (mind->job) {
+            CHECK_EQ(mind->others_count, 4); /* All of them, not only the old one. */
+            body(made_others(&winter));
+            CHECK_EQ(e->first, winter.first);
+        }
+        CHECK_EQ(os_weather_read(NULL), OS_WEATHER_OFFLINE);
+    }
+
+    /* When the air fails because there is no way out, this is not tried. */
+    static const struct {
+        int status, length;
+        bool sent;
+    } airs[] = {{0, OS_OFFLINE, false}, {0, OS_DENIED, false}, {429, 1, false},
+                {500, 1, true},         {200, 1, true},        {0, OS_FAILED_REQUEST, true}};
+    for (unsigned i = 0; i < sizeof airs / sizeof *airs; i++) {
+        mind->list.entry[2].first = 0;
+        stage_weather(NULL, OS_WEATHER_IDLE);
+        stage_press(OS_KEY_ENTER, 0);
+        body(made_forecast(&winter));
+        stage_http(airs[i].status, "application/json", "{", airs[i].length);
+        stage_wait(150);
+        CHECK_EQ(mind->job, airs[i].sent ? GET_OTHERS : NO_JOB);
+        if (mind->job)
+            body(made_others(&winter));
+        CHECK_EQ(os_weather_read(NULL), OS_WEATHER_OFFLINE);
+    }
+
+    /* Its own failure is silent and takes nothing away. The last two are one place too few and
+     * one too many. */
+    static made_t many[8];
+    for (int i = 0; i < 8; i++) {
+        many[i] = winter;
+        many[i].hours = 24;
+        many[i].days = 1;
+        many[i].temperature[0] = 30 + i;
+    }
+    for (unsigned i = 0; i < sizeof airs / sizeof *airs + 2; i++) {
+        mind->list = full;
+        mind->list.entry[2].first -= 7200;
+        list_t was = mind->list;
+        stage_weather(NULL, OS_WEATHER_IDLE);
+        to_others();
+        CHECK_EQ(mind->job, GET_OTHERS);
+        if (i < sizeof airs / sizeof *airs)
+            stage_http(airs[i].status, "application/json", "{", airs[i].length);
+        else
+            stage_http_text(200, "application/json", made_rows(many, i % 2 ? 5 : 3));
+        stage_wait(150);
+        CHECK_EQ(mind->job, NO_JOB);
+        CHECK(!memcmp(&mind->list, &was, sizeof was));
+        CHECK(mind->trouble == FINE && mind->air_trouble == FINE);
+        CHECK_EQ(os_weather_read(NULL), OS_WEATHER_OFFLINE);
+        CHECK(look("winter"));
+    }
+
+    /* A place removed while it runs: each answer still goes to its own place. */
+    mind->list = full;
+    mind->list.entry[4].first = 0;
+    to_others();
+    press(OS_KEY_DOWN, 3);
+    press(OS_KEY_RIGHT, 2);
+    press(OS_KEY_BACKSPACE, 1); /* Warsaw, the second of the four. */
+    CHECK_EQ(mind->job, GET_OTHERS);
+    CHECK_EQ(mind->list.count, 4);
+    body(made_rows(many, 4));
+    CHECK_EQ(mind->list.entry[0].temperature[0], 5);
+    CHECK_EQ(mind->list.entry[1].temperature[0], 30);
+    CHECK_EQ(mind->list.entry[2].temperature[0], 32);
+    CHECK_EQ(mind->list.entry[3].temperature[0], 33);
+    CHECK(!strcmp(place_name(3), "Tokyo"));
+    CHECK(as_new());
+    /* The shown place removed as well: the others go on. */
+    mind->list.entry[1].first = 0;
+    press(OS_KEY_UP, 3);
+    to_others();
+    press(OS_KEY_DOWN, 3);
+    press(OS_KEY_BACKSPACE, 1);
+    CHECK_EQ(mind->job, GET_OTHERS);
+    body(made_rows(many + 4, 3));
+    CHECK_EQ(mind->list.entry[0].temperature[0], 34);
+    CHECK_EQ(mind->list.entry[2].temperature[0], 36);
+
+    /* Keys that start another request drop it, others do not. Its answer is never taken. */
+    for (int i = 0; i < 4; i++) {
+        stage_close();
+        fresh();
+        begin();
+        to_others();
+        CHECK_EQ(mind->job, GET_OTHERS);
+        if (i == 0) { /* The same place again. */
+            stage_press(OS_KEY_ENTER, 0);
+            CHECK_EQ(mind->job, GET_FORECAST);
+        } else if (i == 1) { /* Another one. */
+            press(OS_KEY_DOWN, 3);
+            press(OS_KEY_RIGHT, 1);
+            stage_press(OS_KEY_ENTER, 0);
+            CHECK_EQ(mind->job, GET_FORECAST);
+            CHECK(asked("latitude=49.299&"));
+        } else if (i == 2) { /* The search, but not the typing. */
+            stage_type("Xyz");
+            CHECK_EQ(mind->job, GET_OTHERS);
+            stage_press(OS_KEY_ENTER, 0);
+            CHECK_EQ(mind->job, GET_PLACES);
+        } else { /* The shown place is fresh: nothing new is asked for. */
+            press(OS_KEY_DOWN, 3);
+            stage_press(OS_KEY_ENTER, 0);
+            CHECK_EQ(mind->job, GET_OTHERS);
+            body(made_others(&winter));
+            CHECK_EQ(mind->list.entry[4].first, winter.first);
+            continue;
+        }
+        stage_http(0, NULL, NULL, OS_OFFLINE);
+        stage_wait(150);
+        CHECK_EQ(mind->job, NO_JOB); /* It does not come back by itself. */
+        CHECK_EQ(mind->list.entry[4].first, 0);
+        CHECK_EQ(os_weather_read(NULL), OS_WEATHER_OFFLINE);
+    }
+
+    /* Closing the app. */
+    stage_close();
+    fresh();
+    begin();
+    to_others();
+    stage_press(OS_KEY_ESC, 0);
+    CHECK(!stage_is_open());
+    CHECK_EQ(os_weather_read(NULL), OS_WEATHER_OFFLINE);
+
+    /* Without a clock too, and with one other place, which is answered by an object. */
+    fresh();
+    begin();
+    mind->list.count = 2;
+    stage_time(NULL);
+    to_others();
+    CHECK_EQ(mind->job, GET_OTHERS);
+    CHECK(asked("latitude=49.299&longitude=19.949&hourly=temperature_2m,weather_code&daily"));
+    body(made_others(&winter));
+    CHECK_EQ(mind->list.entry[1].first, winter.first);
+    to_others();
+    CHECK_EQ(mind->job, NO_JOB);
+    mind->list.count = 1; /* Nobody else. */
+    to_others();
+    CHECK_EQ(mind->job, NO_JOB);
+    CHECK_EQ(os_weather_read(NULL), OS_WEATHER_OFFLINE);
+    clock_at(2026, 12, 22, 1, 14, 5, 60);
+
+    /* Seven others with the longest address and the longest answer. */
+    mind->list = full;
+    mind->list.count = PLACES;
+    for (int i = 1; i < PLACES; i++) {
+        mind->list.entry[i] = full.entry[1];
+        mind->list.entry[i].place.latitude = -89999;
+        mind->list.entry[i].place.longitude = -179999;
+        mind->list.entry[i].first = 0;
+    }
+    to_others();
+    CHECK_EQ(mind->others_count, 7);
+    r = stage_http_sent(NULL);
+    CHECK(asked("longitude=-179.999,") && strstr(r->url, "&timezone=auto"));
+    size_t url = strlen(r->url), n = 1;
+    CHECK(url <= URL);
+    static char answer[2 * ANSWER] = "[";
+    for (int i = 0; i < 7; i++) {
+        n += (size_t)longest_row(answer + n, i);
+        answer[n++] = i < 6 ? ',' : ']';
+    }
+    printf("seven places: address %zu bytes, longest answer %zu\n", url, n);
+    CHECK(n <= ANSWER);
+    stage_http(200, "application/json", answer, (int)n);
+    stage_wait(150);
+    CHECK_EQ(mind->list.entry[1].first, winter.first);
+    CHECK_EQ(mind->list.entry[1].offset, -720);
+    CHECK_EQ(mind->list.entry[1].temperature[0], -11);
+    stage_close();
+}
+
 /* --- Step by step --- */
 
 static unsigned dice(unsigned below)
@@ -1333,6 +1732,7 @@ int main(void)
     stage_language("pl");
     test_values();
     test_answers();
+    test_other_places();
     test_null();
     test_rows();
     test_places();
@@ -1347,6 +1747,7 @@ int main(void)
     test_choosing();
     test_first_time();
     test_requests();
+    test_others();
     test_steps();
     TEST_END();
 }

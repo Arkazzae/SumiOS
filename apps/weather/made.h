@@ -112,6 +112,30 @@ static const char *made_forecast(const made_t *m)
     return o.text;
 }
 
+/* The next 24 hours of n places. */
+static const char *made_rows(const made_t *m, int n)
+{
+    static text_out_t o;
+    o.n = 0;
+    if (n > 1)
+        add(&o, "[");
+    for (int i = 0; i < n; i++, m++) {
+        add(&o, "%s{\"latitude\":1.5,\"utc_offset_seconds\":%d,\"hourly\":{", i ? "," : "",
+            m->offset);
+        add_row(&o, "time", m->hours, at_hour, m);
+        add_row(&o, "temperature_2m", m->hours, at_temperature, m);
+        add_row(&o, "weather_code", m->hours, at_code, m);
+        add(&o, "},\"daily\":{");
+        add_row(&o, "time", m->days, at_day, m);
+        add_row(&o, "sunrise", m->days, at_rise, m);
+        add_row(&o, "sunset", m->days, at_set, m);
+        add(&o, "}}");
+    }
+    if (n > 1)
+        add(&o, "]");
+    return o.text;
+}
+
 static const char *made_air(const made_t *m)
 {
     static const char *const names[] = {
