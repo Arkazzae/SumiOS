@@ -108,7 +108,7 @@ test-s3-host: $(BUILD)/check_update $(BUILD)/transfer_bridge $(BUILD)/settings_i
 	$(PYTHON) -BS targets/s3/tests/test_net.py $(BUILD)/net_bridge
 	$(BUILD)/test_s3_vault
 	$(BUILD)/test_s3_vault_random
-	$(BUILD)/check_update updates/test.json updates/test.json.sig
+	$(BUILD)/check_update tests/data/signed_list.json tests/data/signed_list.json.sig
 	$(PYTHON) -BS tests/test_s3_install.py
 	$(PYTHON) -BS tests/test_s3_tty.py
 	$(PYTHON) -BS tests/test_s3_settings.py $(BUILD)/settings_image
@@ -168,7 +168,7 @@ $(BUILD)/settings_image: tools/settings_image.c targets/s3/store.c targets/s3/st
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) -Itargets/s3 -DS3_FLASH_STORE -o $@ $(filter %.c,$^)
 
-$(BUILD)/update_vectors.h: tests/device/update/native_vectors.py updates/test.json updates/test.json.sig
+$(BUILD)/update_vectors.h: tests/device/update/native_vectors.py tests/data/signed_list.json tests/data/signed_list.json.sig
 	@mkdir -p $(@D)
 	$(PYTHON) -B $< > $@.tmp && mv $@.tmp $@
 
@@ -184,7 +184,7 @@ $(BUILD)/test_s3_update: tests/device/update/native.c $(S3_UPDATE) $(S3_UPDATE_H
 # The signed list of official packages on the NOR model. Lists are signed
 # with a key made for each build into $(BUILD)/official, trusted only here.
 $(BUILD)/official/vectors.h: tests/device/official/vectors.py tools/release/apps_list.py \
-                             tools/release/public_keys.py sumios.json updates/test.json
+                             tools/release/public_keys.py sumios.json tests/data/signed_list.json
 	$(PYTHON) -B $< $(@D)
 
 $(BUILD)/test_s3_official: tests/device/official/native.c targets/s3/update/official.c \

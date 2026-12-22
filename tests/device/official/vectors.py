@@ -105,7 +105,7 @@ def main():
         "too_large": b"sumios-apps 1 4294967296\n" + body,
         "other_format": b"sumios-apps 2 5\n" + body,
         "other_kind": first + b"apps zz 1.0.0 1 " + b"ef" * 32 + b"\n",
-        "update_list": (ROOT / "updates/test.json").read_bytes(),
+        "update_list": (ROOT / "tests/data/signed_list.json").read_bytes(),
     }
     if len(malformed["long_list"]) <= MAX:
         raise ValueError("The long list fits")

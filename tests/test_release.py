@@ -354,10 +354,8 @@ class Lists(Keyed):
 
     def test_renew(self):
         self.offer("--days", "1")
-        for suffix in ("", ".sig"):
-            (self.lists / f"test.json{suffix}").write_bytes((ROOT / f"updates/test.json{suffix}").read_bytes())
         before = {path.name: json.loads(path.read_text()) for path in self.lists.glob("*.json")}
-        self.assertEqual(set(before), {"test.json", "s3-test.json", "s3-stable.json"})
+        self.assertEqual(set(before), {"s3-test.json", "s3-stable.json"})
         self.tool("--renew", "--lists", self.lists, "--days", "90")
         for name, old in before.items():
             text = (self.lists / name).read_bytes()
@@ -366,11 +364,8 @@ class Lists(Keyed):
             del old["expires"]
             self.assertEqual(new, old)
         self.assertEqual(self.device(self.update, self.lists / "s3-test.json"), "")
-        # A list under the name of the other system is refused, whichever way round.
-        (self.lists / "s3-test.json").write_bytes((ROOT / "updates/test.json").read_bytes())
-        self.refused("the board is not", "--renew", "--lists", self.lists)
-        (self.lists / "s3-test.json").write_bytes((self.lists / "s3-stable.json").read_bytes())
-        (self.lists / "test.json").write_bytes((self.lists / "s3-stable.json").read_bytes())
+        # A list for another board is refused, also with a good signature.
+        (self.lists / "s3-test.json").write_bytes((ROOT / "tests/data/signed_list.json").read_bytes())
         self.refused("the board is not", "--renew", "--lists", self.lists)
 
 
@@ -402,11 +397,9 @@ class Sources(unittest.TestCase):
         low, high = pack.api_range()
         self.assertTrue(0 < low <= high)
 
-    def test_boards_and_limits_are_the_device_s(self):
+    def test_board_and_limits_are_the_device_s(self):
         header = (ROOT / "targets/s3/svc/system_update.h").read_text()
-        self.assertIn(f'#define SVC_UPDATE_BOARD "{sign.BOARDS[True]}"', header)
-        old = (ROOT / "targets/s3/update/verify.h").read_text()
-        self.assertIn(f'#define S3_RELEASE_BOARD "{sign.BOARDS[False]}"', old)
+        self.assertIn(f'#define SVC_UPDATE_BOARD "{sign.BOARD}"', header)
         update = (ROOT / "components/update/include/update/update.h").read_text()
         for name, value in (("TEXT_MAX", pack.TEXT_MAX), ("NOTES", pack.NOTES), ("NOTE_MAX", pack.NOTE_MAX)):
             self.assertRegex(update, rf"UPDATE_{name} = {value}\b")

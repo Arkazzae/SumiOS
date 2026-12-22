@@ -95,7 +95,7 @@ card update. The latter is also run before uploading an update to a draft.
 
 ```sh
 make build/host/check_update
-build/host/check_update updates/test.json updates/test.json.sig
+build/host/check_update tests/data/signed_list.json tests/data/signed_list.json.sig
 build/host/check_update sumios-<version>.update
 ```
 

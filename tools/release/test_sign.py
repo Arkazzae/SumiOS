@@ -1,8 +1,11 @@
-"""Verify the checked-in public update using the device's keys, independent of expiry."""
+"""Verify a list that the daily key signed using the device's keys, independent of expiry."""
 
 import unittest
+from pathlib import Path
 
 import sign
+
+LIST = Path(__file__).resolve().parents[2] / "tests/data/signed_list.json"
 
 
 def accepted(data, signature, keys):
@@ -20,8 +23,8 @@ class PublicUpdate(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.keys = sign.source_keys()
-        cls.data = (sign.CHANNELS / "test.json").read_bytes()
-        cls.signature = (sign.CHANNELS / "test.json.sig").read_bytes()
+        cls.data = LIST.read_bytes()
+        cls.signature = LIST.with_name(LIST.name + ".sig").read_bytes()
 
     def test_exact_bytes(self):
         self.assertTrue(accepted(self.data, self.signature, self.keys))

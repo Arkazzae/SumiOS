@@ -56,7 +56,7 @@ class Format(unittest.TestCase):
             "zero": self.data.replace(b" 5\n", b" 0\n", 1),
             "other format": self.data.replace(b"apps 1", b"apps 2", 1),
             "other kind": self.data + b"apps x 1.0.0 1 " + b"0" * 64 + b"\n",
-            "update list": (ROOT / "updates/test.json").read_bytes(),
+            "update list": (ROOT / "tests/data/signed_list.json").read_bytes(),
             "too long": b"sumios-apps 1 5\n" + b"".join(
                 f"app x{i:03d} 1.0.0 1 {i:064x}\n".encode() for i in range(100)),
         }

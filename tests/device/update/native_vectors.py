@@ -42,8 +42,8 @@ if __name__ == "__main__":
     elif sys.argv[1:] == ["--file"]:
         sys.stdout.buffer.write(fixture())
     elif not sys.argv[1:]:
-        vector("release_text", (ROOT / "updates/test.json").read_bytes())
-        vector("release_signature", (ROOT / "updates/test.json.sig").read_bytes())
+        vector("release_text", (ROOT / "tests/data/signed_list.json").read_bytes())
+        vector("release_signature", (ROOT / "tests/data/signed_list.json.sig").read_bytes())
         vector("sample_update", fixture())
         # RFC 6979 A.2.5, message "sample" under P-256 and SHA-256.
         vector("sample_key", bytes.fromhex(

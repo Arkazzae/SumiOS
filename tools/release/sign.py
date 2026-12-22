@@ -45,13 +45,7 @@ from public_keys import SOURCE, source_keys  # noqa: E402
 
 CHANNELS = ROOT / "updates"
 FORMAT = 1
-# The board a list names. The system reads only the lists that start with s3-. The others name images
-# in another format, which this tool only renews.
-BOARDS = {True: "cardputer-adv-s3", False: "cardputer-adv"}
-
-
-def ours(name):
-    return name.startswith("s3-")
+BOARD = "cardputer-adv-s3"  # What a list names, as targets/s3/svc/system_update.h.
 
 
 def address(version):
@@ -62,7 +56,7 @@ def described(file, version):
     """system.json: what a device needs to decide on this version and to check its file."""
     low, high = pack.api_range()
     return (json.dumps({
-        "format": FORMAT, "version": version, "board": BOARDS[True], "api_min": low,
+        "format": FORMAT, "version": version, "board": BOARD, "api_min": low,
         "api_max": high, "size": len(file), "sha256": hashlib.sha256(file).hexdigest(),
         "url": address(version), "notes": pack.notes(pack.changes(version))},
         indent=2, ensure_ascii=False) + "\n").encode()
@@ -75,7 +69,7 @@ def expiring(text, days):
     return (json.dumps(d, indent=2, ensure_ascii=False) + "\n").encode()
 
 
-def check(text, file=None, *, native=True, expires=True):
+def check(text, file=None, *, expires=True):
     """Reads a description as a device does, and checks it against the update file when there is
     one. Exits on a problem."""
     if len(text) > TEXT_MAX:
@@ -86,8 +80,8 @@ def check(text, file=None, *, native=True, expires=True):
         problems.append(f"the format is not {FORMAT}")
     if not re.fullmatch(VERSION, str(d.get("version"))):
         problems.append("the version is not one a device reads")
-    if d.get("board") != BOARDS[native]:
-        problems.append(f"the board is not {BOARDS[native]}")
+    if d.get("board") != BOARD:
+        problems.append(f"the board is not {BOARD}")
     if not all(isinstance(d.get(k), int) and 0 <= d[k] <= 65535 for k in ("api_min", "api_max")):
         problems.append("api_min and api_max are not whole numbers")
     elif d["api_min"] > d["api_max"]:
@@ -95,7 +89,7 @@ def check(text, file=None, *, native=True, expires=True):
     url = d.get("url", "")
     if not url.startswith("https://") or len(url) > 255 or re.search(r"[\x00-\x20\x7f]", url):
         problems.append("the address is not https:// without spaces, of at most 255 bytes")
-    elif native and url != address(d.get("version")):
+    elif url != address(d.get("version")):
         problems.append("the address is not that of the version's update file")
     notes = d.get("notes", [])
     if len(notes) > NOTES or not all(
@@ -107,7 +101,7 @@ def check(text, file=None, *, native=True, expires=True):
         problems.append("the time it expires is not in the future, in UTC seconds")
     if not isinstance(d.get("size"), int) or not re.fullmatch(r"[0-9a-f]{64}", str(d.get("sha256"))):
         problems.append("the size or the SHA-256 is missing")
-    elif native and not HEADER < d["size"] <= HEADER + LIMIT:
+    elif not HEADER < d["size"] <= HEADER + LIMIT:
         problems.append("the size does not fit a slot")
     if file is not None:
         if d.get("size") != len(file) or d.get("sha256") != hashlib.sha256(file).hexdigest():
@@ -266,8 +260,6 @@ def write_lists(key, texts, program, update=None):
     done = {}
     for path, text in texts.items():
         done[path] = signed(*key, text)
-        if not ours(path.name):
-            continue
         with tempfile.TemporaryDirectory() as work:
             copy = Path(work) / path.name
             copy.write_bytes(text)
@@ -304,10 +296,9 @@ def renew(args):
     texts = {}
     for path in lists:
         texts[path] = expiring(path.read_bytes(), args.days)
-        d = check(texts[path], native=ours(path.name))
+        d = check(texts[path])
         print(f"{path.name}: {d['version']}")
-    program = checker() if any(ours(path.name) for path in lists) else None
-    write_lists(signer(args.key), texts, program)
+    write_lists(signer(args.key), texts, checker())
 
 
 def main(argv=None):
