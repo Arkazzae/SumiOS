@@ -28,8 +28,9 @@ void analog_delay(const analog_t *a, unsigned us)
         a->io->delay_us(a->context, us);
         return;
     }
-    /* Product builds run at 80 MHz APB or faster; a loop iteration takes
-     * at least one CPU cycle, so 80 per microsecond is a lower bound. */
+    /* An iteration loads the counter twice, stores it once, adds and
+     * branches, with a memw before each access: eight instructions, so 80
+     * of them last a microsecond or more up to 640 MHz. */
     for (volatile unsigned i = 0; i < us * 80u; i++)
         ;
 }
