@@ -81,30 +81,33 @@ def main():
     portal = ("portal", app[1], app[2], 4096, "ab" * 32)
     first = render(entries, 5)
     second = render(entries + [portal], 6)
-    lines = first.split(b"\n")
+    # The changed copies are of a short list: the whole one grows with every app, and the board's
+    # test holds all of this in 64 KB.
+    short = render(entries[:4], 5)
+    lines = short.split(b"\n")
     body = b"\n".join(lines[1:])
     long_id = ("app", "a" * 16, "1.0.0", 1, "cd" * 32)
     big = [("app", f"x{i:03d}", "1.0.0", 100 + i, f"{i:064x}") for i in range(100)]
 
     # Signed by the test key, so only the grammar may refuse them.
     malformed = {
-        "crlf": first.replace(b"\n", b"\r\n"),
-        "trailing_space": first.replace(b"\n", b" \n", 2),
-        "header_space": first.replace(b"\n", b" \n", 1),
+        "crlf": short.replace(b"\n", b"\r\n"),
+        "trailing_space": short.replace(b"\n", b" \n", 2),
+        "header_space": short.replace(b"\n", b" \n", 1),
         "duplicate": b"\n".join(lines[:2] + lines[1:]),
         "same_version": b"\n".join(lines[:2] + [lines[1][:-64] + b"0" * 64] + lines[2:]),
         "unsorted": b"\n".join([lines[0], lines[2], lines[1]] + lines[3:]),
-        "long_id": first + " ".join(map(str, long_id)).encode() + b"\n",
+        "long_id": short + " ".join(map(str, long_id)).encode() + b"\n",
         "long_list": b"sumios-apps 1 5\n" + b"".join(
             " ".join(map(str, e)).encode() + b"\n" for e in big),
-        "uppercase_hex": upper_hex(first),
-        "truncated": first[:-1],
-        "empty_line": first + b"\n",
+        "uppercase_hex": upper_hex(short),
+        "truncated": short[:-1],
+        "empty_line": short + b"\n",
         "leading_zero": b"sumios-apps 1 05\n" + body,
         "zero": b"sumios-apps 1 0\n" + body,
         "too_large": b"sumios-apps 1 4294967296\n" + body,
         "other_format": b"sumios-apps 2 5\n" + body,
-        "other_kind": first + b"apps zz 1.0.0 1 " + b"ef" * 32 + b"\n",
+        "other_kind": short + b"apps zz 1.0.0 1 " + b"ef" * 32 + b"\n",
         "update_list": (ROOT / "tests/data/signed_list.json").read_bytes(),
     }
     if len(malformed["long_list"]) <= MAX:
