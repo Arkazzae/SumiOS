@@ -17,6 +17,7 @@ enum {
     SYSTEM, PAD, VIEW_END, START = SYSTEM,
 #endif
     APPS = VIEW_END,
+    ASKING, /* The page before an app that declares hosts, see consent.h. */
 };
 enum motion_view { MOTION_OFF, MOTION_IDLE, MOTION_LOADING, MOTION_READING, MOTION_FAILED };
 typedef struct {

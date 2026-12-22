@@ -33,6 +33,7 @@
 #endif
 #ifdef S3_LIBRARY
 #include "card/apps.h"
+#include "consent.h"
 #else
 extern const os_app_t app_qr;
 #endif
@@ -251,10 +252,17 @@ int s3_app_open(int k, int64_t now)
         return why;
     if (!usable(app))
         return S3_APPS_GONE;
+    if (s3_consent_due(app, p, now))
+        return S3_APP_ASKS;
+    s3_app_run(app, p, now);
+    return S3_APPS_READY;
+}
+
+void s3_app_run(const os_app_t *app, const os_package_t *p, int64_t now)
+{
     package = p;
     s3_notice_focus(p->id);
     start(app, now);
-    return S3_APPS_READY;
 }
 #else
 int s3_app_open(int k, int64_t now)

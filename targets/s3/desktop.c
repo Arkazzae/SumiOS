@@ -10,6 +10,7 @@
 #include "app.h"
 #ifdef S3_LIBRARY
 #include "card/apps.h"
+#include "consent.h"
 #endif
 #ifdef S3_BOOT_APPS
 #include "civil.h"
@@ -628,6 +629,12 @@ static void view(const desktop_t *d)
         s3_tool_draw(&screen, d->view);
         return;
     }
+#ifdef S3_LIBRARY
+    if (d->view == ASKING) {
+        s3_consent_draw(&screen);
+        return;
+    }
+#endif
     gfx_clear(&screen, 0);
 #ifdef S3_CARD
     if (d->music) {
@@ -872,6 +879,13 @@ bool dispatch(desktop_t *d, int key)
            dispatch_event(d, &(os_key_t){.code = (uint16_t)key, .kind = OS_PRESS});
 }
 
+/* The app draws the whole frame or a part of it, on black. */
+static void s3_launch_frame(void)
+{
+    gfx_surface_init(&screen, pixels, GFX_W, BUFFER_ROWS, GFX_RGB565);
+    gfx_clear(&screen, 0);
+}
+
 bool s3_launch(desktop_t *d)
 {
     unsigned view = d->selection;
@@ -880,7 +894,10 @@ bool s3_launch(desktop_t *d)
         d->refused = s3_app_open((int)(view - APPS), d->now);
         if (d->refused) {
             s3_reselect(d); /* Trying may have changed the list. */
-            return false;
+            if (d->refused != S3_APP_ASKS)
+                return false;
+            d->view = ASKING;
+            return true;
         }
         view = APPS;
     }
@@ -888,10 +905,8 @@ bool s3_launch(desktop_t *d)
     if (view == QR && s3_app_open(0, d->now))
         return false;
 #endif
-    if (running(view)) {
-        gfx_surface_init(&screen, pixels, GFX_W, BUFFER_ROWS, GFX_RGB565);
-        gfx_clear(&screen, 0);
-    }
+    if (running(view))
+        s3_launch_frame();
     d->view = view;
     return true;
 }
@@ -942,6 +957,15 @@ bool dispatch_event(desktop_t *d, const os_key_t *event)
     }
     if (d->view == HOME && event->kind == OS_PRESS && (key == 'h' || key == 'H')) {
         s3_home_start(d, true);
+        return true;
+    }
+#endif
+#ifdef S3_LIBRARY
+    if (d->view == ASKING) {
+        if (!s3_consent_key(d, event))
+            return false;
+        if (running(d->view))
+            s3_launch_frame();
         return true;
     }
 #endif
@@ -1174,6 +1198,7 @@ static void note(const char *line)
 #include "tests/audio_preview.h"
 #include "tests/transfer_preview.h"
 #include "tests/recovery_preview.h"
+#include "tests/consent_preview.h"
 #endif
 
 int main(int argc, char **argv)
@@ -1200,6 +1225,10 @@ int main(int argc, char **argv)
         return 1;
 #endif
     for (unsigned i = 0; i < FRAME_COUNT; ++i) {
+#ifdef S3_CARD
+        if (i == CONSENT_STEP && !consent_word("weather"))
+            return 1;
+#endif
         if (!exercise(&d, i)) {
             fprintf(stderr, "Desktop test failed at frame %u\n", i);
             return 1;
@@ -1275,7 +1304,7 @@ int main(int argc, char **argv)
         return 1;
     d.battery = -1;
     if (!preview(argv[14], &d, "Flash") || !recovery_preview(&d) ||
-        !s3_adjust(PREF_LANGUAGE, -1) || !recovery_preview(&d))
+        !consent_preview(&d) || !s3_adjust(PREF_LANGUAGE, -1) || !recovery_preview(&d) || !consent_preview(&d))
         return 1;
 #else
     if (argc > 3) {

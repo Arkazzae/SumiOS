@@ -18,10 +18,10 @@ SECTIONS {
         *-clock.c.o(.text.s3_clock_codes .text.code_for .text.offset)
         *(.text.s3_home_* .text.shell_* .text.s3_voice_* .text.s3_notes_* .text.note_* .text.voices_* .text.s3_temp_* .text.s3_play_* .text.s3_stream_* .text.s3_crash_* .text.s3_played_*)
         *(.text.s3_transfer_* .text.transfer_*)
-        *(.text.s3_apps_* .text.s3_app_open .text.s3_official_named .text.official_named_*)
+        *(.text.s3_apps_* .text.s3_app_open .text.s3_app_run .text.s3_official_named .text.official_named_*)
         *(.text.ota_* .text.card_* .text.s3_guard_boot .text.s3_guard_start .text.s3_store_erase)
         *(.text.s3_guard_watch .text.s3_stack_used .text.s3_stack_report)
-        *(.text.s3_launcher* .text.s3_tool_*)
+        *(.text.s3_launch* .text.s3_tool_*)
         *(.text.render .text.render.* .text.dispatch_event .text.dispatch_event.*)
         /* What composes a picture's views. The display driver stays in RAM. */
         *(.text.view .text.view.* .text.crash_view .text.s3_strip .text.s3_whole)

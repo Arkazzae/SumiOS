@@ -302,7 +302,7 @@ services_objects() (
                 crypto/aes_soft.c crypto/bn.c crypto/bn_soft.c crypto/ec.c crypto/gcm.c \
                 crypto/sha512.c crypto/sha512_soft.c "$dir/roots.c" \
                 "$system/weather.c" "$system/forecast.c" svc/glue.c svc/chat.c svc/md5.c \
-                "$system/chat_wire.c" "$system/album_jpeg.c" svc/play.c svc/player.c svc/album_fetch.c \
+                "$system/chat_wire.c" "$system/album_jpeg.c" svc/play.c svc/player.c svc/album_fetch.c consent.c \
                 "$system/album.c" ../../components/player/src/http.c ../../components/player/src/icy.c \
                 ../../components/player/src/playlist.c ../../components/player/src/ring.c \
                 ../../components/player/src/url.c ssh/ssh.c ssh/packet.c ssh/ed25519.c arena.c; do
