@@ -19,7 +19,7 @@ python3 -IBS build/s3/sumios-s3-install.pyz check
 ```
 
 The build produces two unsigned development files under `build/s3`.
-The image has every app of the repository in the release's apps partition.
+The image has every app of the repository in the apps partition.
 A [native A/B update](update/README.md) replaces the system and leaves
 that partition as it is. Builds from before the [app library](card/README.md#apps)
 kept apps in fixed slots, and their loader refuses the new updates:

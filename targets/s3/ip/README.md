@@ -181,7 +181,7 @@ addresses. Without it, slirp would forward DNS to the host's real
 resolvers.
 
 The [QEMU service test](../../../tests/device/svc_qemu/run.py) runs DHCP,
-DNS, SNTP and TLS together under the release Weather service, still with
+DNS, SNTP and TLS together under the Weather service, still with
 `restrict=on`. QEMU's network there is a hub: the guest's MAC, slirp and
 a UDP socket on 127.0.0.1. The runner answers ARP for a test resolver at
 10.0.2.53 and relays its DNS and SNTP datagrams to servers on 127.0.0.1,

@@ -4,8 +4,8 @@ In the flash build made by `make s3-apps`, open System, press C and choose
 one of the two [signed updates](../update/README.md) with Left or Right.
 `/SUMIOS.S3U` is a native system image for the inactive slot. Enter
 checks it and I authorizes installation. This path is experimental and
-has only been tested on virtual disks. The other option checks a release
-file at `/SUMIOS.UPD` and cannot install it. Esc cancels a read and
+has only been tested on virtual disks. The other option checks a `.update`
+file of 0.1.0-alpha.6 saved as `/SUMIOS.UPD` and cannot install it. Esc cancels a read and
 returns to System. G0 returns home. Both only read the card.
 
 Apps on the card open from the launcher and search, see [Apps](#apps).
@@ -45,14 +45,14 @@ removed during a write or an interrupted power supply can leak clusters.
 
 The launcher and search list every app in the apps partition and every
 `.app` file in `/apps`, with their names in English and Polish, group and
-icon. The system has no list of its own: this is the release's
-[library](../../../components/system/src/library.c), linked unchanged, on
+icon. The system has no list of its own: the
+[library](../../../components/system/src/library.c) does this on
 [native callbacks](apps.c). Only views such as Timer, Stopwatch and System
 are built in. A partition with no apps leaves those, and an app can come
 back from the card, over [USB](../transfer.md) or with an update.
 
 - The library owns all 45 pages of the apps partition, in the format of
-  the release: `build/s3/boot/apps/apps.bin` is the same file for both.
+  `build/s3/boot/apps/apps.bin`.
   The last page holds the shelf, the index of `/apps`.
 - The card is read when the launcher or search slides in: at most once a
   minute with a card and every 10 s without one. The read first offers
@@ -92,7 +92,7 @@ back from the card, over [USB](../transfer.md) or with an update.
   [exports.h](../../../sdk/exports.h), so the board's table has a slot
   for each. The VPN and the album picture come from the service layer.
   An image built without them, like the hid test session, gets calls that
-  refuse as the release does with the service off
+  refuse, as with the service off
   ([absent.c](../boot/catalog/absent.c)).
 
 The [host test](../tests/test_apps.c) runs the flash callbacks on the NOR
@@ -116,8 +116,8 @@ entire active table if the FAT32 FSInfo hint is missing. The Portal asks
 with `volume_space`, which counts a few sectors in each call and follows
 the changes made meanwhile.
 
-The [name decoder](names.c) accepts the same CP437 short names as the
-release, checks long-name order, padding and checksum, and converts UTF-16
+The [name decoder](names.c) accepts the CP437 short names,
+checks long-name order, padding and checksum, and converts UTF-16
 surrogate pairs to UTF-8. Lookup folds ASCII and common Latin letters.
 For other scripts use the stored case. Names longer than the 255-byte SDK
 limit fall back to their short alias. The font has a smaller repertoire

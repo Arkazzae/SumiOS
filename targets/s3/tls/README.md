@@ -2,10 +2,7 @@
 
 This folder holds a small TLS 1.3 and TLS 1.2 client for outbound
 connections from the freestanding build, and a TLS 1.3 [server](#server)
-for the Portal over Wi-Fi. Neither needs ESP-IDF, FreeRTOS, mbed TLS or
-a heap. The client is meant to replace mbed TLS and the ESP-IDF
-certificate bundle for the services the release firmware talks to, the
-server to replace `esp_https_server`.
+for the Portal over Wi-Fi. Neither needs FreeRTOS, mbed TLS or a heap.
 **Neither is linked into the firmware yet.** The [service
 layer](../svc/README.md) uses the client on host fibers. QEMU tests run
 a request over the [IPv4 stack](../ip/README.md) through slirp and serve
@@ -57,9 +54,7 @@ and what to trust: the built-in roots, one extra CA certificate, SHA-256
 pins of CA certificates, or any mix of these. The extra CA may come as
 PEM through `tls_pem`.
 
-The built-in roots are the 38 names of the ESP-IDF common bundle that
-the release uses (`CONFIG_MBEDTLS_CERTIFICATE_BUNDLE_DEFAULT_CMN`),
-minus 5 that Mozilla has since dropped: 33 roots, listed in
+The built-in roots are 33, listed in
 [names.txt](roots/names.txt). [roots.py](roots.py) turns
 [mozilla.crt](roots/mozilla.crt) into a table of subject names and
 public keys, 12,840 bytes of flash. The input is checked in with its
@@ -79,11 +74,11 @@ A wildcard covers exactly one left-most label. Unknown critical
 extensions and name constraints are refused. Built-in roots are trusted
 as they are, without their own dates.
 
-## The release Portal's certificate
+## The Portal's certificate
 
-The release Portal serves HTTPS over Wi-Fi with `esp_https_server` on
-mbed TLS ([server.c](../../../components/portal/device/server.c),
-`http_start`). Its identity is never made on the device:
+The server takes the identity that 0.1.0-alpha.6 used for HTTPS over
+Wi-Fi, so a device keeps the certificate its owner checked. It is never
+made on the device:
 
 * [portal-tls.sh](../../../tools/portal/portal-tls.sh) makes it on the
   user's computer with OpenSSL: a P-256 key (`openssl genpkey`, written
@@ -94,25 +89,12 @@ mbed TLS ([server.c](../../../components/portal/device/server.c),
   The script prints the SHA-256 fingerprint and never replaces an
   existing pair.
 * The user copies both files to `/accounts/portal.crt` and
-  `/accounts/portal.key` on the microSD. The device reads them with
-  `profile_load` into a 6 KB work area, at most 3,071 bytes each, hands
-  the PEM to mbed TLS and wipes the area. The key stays on the card.
-* HTTPS is on when `portal.crt` exists, else the Portal serves plain
-  HTTP and refuses the service API. Over USB it is always HTTP.
-* Browsers do not trust the certificate. The user accepts the warning
-  after comparing the fingerprint with the one the script printed
-  ([docs/portal.md](../../../docs/portal.md)), and replaces the pair
-  before it expires.
-* mbed TLS runs with the ESP-IDF defaults, which leave TLS 1.3 off. The
-  release Portal therefore speaks TLS 1.2 only, ECDHE-ECDSA with
-  AES-GCM for current browsers. ChaCha20 is only built into the VPN
-  variant.
+  `/accounts/portal.key` on the microSD. The key stays on the card.
 
 ## Server
 
 [server.c](server.c) answers one TLS 1.3 connection per `tls_server_t`
-with the identity the release Portal already has, so a device keeps the
-certificate its user checked:
+with the Portal's identity:
 
 * `tls_identity_pem` decodes `portal.crt` and `portal.key` in place, as
   the card holds them. The key may be PKCS#8 or SEC1, as OpenSSL writes
@@ -121,8 +103,7 @@ certificate its user checked:
   return their own code. The check computes d · G every time, so a key
   file carrying someone else's public half fails too. The certificate
   and key DER must stay in memory while the server runs, about 800
-  bytes for a portal-tls.sh pair. Nothing is generated on the device,
-  as in the release.
+  bytes for a portal-tls.sh pair. Nothing is generated on the device.
 * [TLS 1.3](https://www.rfc-editor.org/rfc/rfc8446.html) with
   `TLS_AES_128_GCM_SHA256` and `TLS_CHACHA20_POLY1305_SHA256`, in the
   client's order of preference. X25519 or P-256: the server takes an
@@ -157,8 +138,7 @@ certificate its user checked:
 
 What it leaves out, and why:
 
-* **TLS 1.2.** The release accepts only TLS 1.2 (ECDHE-ECDSA with
-  AES-GCM, ESP-IDF's defaults), but Chrome, Safari and Firefox all offer
+* **TLS 1.2.** Chrome, Safari and Firefox all offer
   TLS 1.3 and take it whenever a server does. A 1.2 server would add a
   second key schedule, the PRF, the extended master secret and the
   renegotiation rules for no browser. The `sumi` command line talks
@@ -209,12 +189,10 @@ probe](../../../tests/device/https_qemu/probe.c) serves its page this way.
 
 * No session resumption, early data, post-handshake client
   authentication or revocation checks. Tickets are read and dropped.
-* The client needs the time. The release's mbed TLS is built without
-  `MBEDTLS_HAVE_TIME_DATE` and ignores certificate dates, so a device
-  without a set clock connects there but fails here.
+* The client needs the time. A device without a set clock cannot check
+  certificate dates, so it does not connect.
 * When a TLS 1.2 server leaves out the extended master secret, the
-  client goes on with the RFC 5246 master secret, as mbed TLS does by
-  default.
+  client goes on with the RFC 5246 master secret.
 * Client keys are RSA with two primes of half the modulus, or P-256.
   P-384 client keys are refused.
 * A handshake message cut across records must fit in one 16,640-byte
@@ -222,8 +200,7 @@ probe](../../../tests/device/https_qemu/probe.c) serves its page this way.
 * On failure the client clears its state and sends no alert. The caller
   closes the TCP connection.
 * The server needs no clock and does not check its own certificate's
-  dates. The user renews the pair before it expires, as
-  with the release.
+  dates. The user renews the pair before it expires.
 
 ## Size
 

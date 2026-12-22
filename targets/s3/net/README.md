@@ -202,7 +202,7 @@ nothing outside the cable then.
 
 | Request | |
 |---|---|
-| `GET /api/apps?offset=0` | The launcher's list, five apps at a time, with `next` as in the release. |
+| `GET /api/apps?offset=0` | The launcher's list, five apps at a time, with `next`. |
 | `POST /api/apps` | `409 portal`: an app would need the memory that the Portal has. |
 | `POST /api/store`, `select <id>` | What is there of the app, whether it has an account, whether files of yours stay, and a token. |
 | `remove <id> <token>` | Takes it away. |
@@ -217,7 +217,7 @@ changed since, the answer is `409 conflict` and nothing happens.
 * **Removing** takes the account first, then the file in `/apps`, then the
   copy in flash. A power cut in between leaves an app that can be removed
   again, never an account without its app. If you took back its permission
-  to connect, that is forgotten last. As in the release, a file goes only if
+  to connect, that is forgotten last. A file goes only if
   it has the name and the content that the Store gave it.
 * **Without the card** an app stays if its file is there, or if it can have
   files in `/accounts`, and the answer is `no_card`. An app with fixed
@@ -256,7 +256,7 @@ In the emulator, with a wire that takes 52 microseconds for a packet of
 KB/s. With one packet in each millisecond it took 750 ms, 44 KB/s. The
 rate on a real cable has not been measured.
 
-## Different from the release
+## Limits
 
 * One request for each connection and no HEAD.
 * A long folder comes in pieces and in the order of the card. The web
@@ -266,14 +266,11 @@ rate on a real cable has not been measured.
 * An upload has no `.portal-*.part` file. Its clusters have no name until
   the whole file is there, so a power cut or a card pulled out leaves
   lost clusters and no file.
-* A replaced file changes in one write to its folder. The release removes
-  the old one just before it renames the new one.
-* `/passwords` can only be read. In the release it is like any folder.
-* The Store has no catalogue. It lists every installed app, also those of no
-  catalogue, answers when its work is over instead of being polled, and says
-  if an app has an account. Adding a file from the card is new.
-* The accounts of all apps are in Settings. In the release a service has
-  them in the window of its app.
+* A replaced file changes in one write to its folder.
+* `/passwords` can only be read.
+* The Store has no catalogue. It lists every installed app, answers when its
+  work is over, says if an app has an account and adds a file from the card.
+* The accounts of all apps are in Settings.
 * Sessions end with the Portal, and the cookie with the browser.
 
 ## The live screen

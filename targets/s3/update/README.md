@@ -5,7 +5,7 @@
 The package build accepts `/SUMIOS.S3U` on a FAT16 or FAT32 card.
 Use disposable QEMU disks for now. This requires an existing native
 loader, a newer native version and the same ordered set of app hashes.
-It cannot migrate an installed ESP-IDF release, replace the loader,
+It cannot migrate a device with 0.1.0-alpha.6, replace the loader,
 update apps or repair the rescue image.
 
 1. Open System, press C, choose `SUMIOS.S3U` and press Enter. The
@@ -33,9 +33,10 @@ markers at offsets 256 and 512. These records are specific to this loader.
 
 The [signing tool](../../../tools/release/native.py) reads the output of
 `make s3-apps`, checks its loader, packages and public keys, and uses
-`version.txt`. It requires the release signing environment and a registered
+`version.txt`. It requires the signing key in the environment, as
+[releasing](../../../docs/releasing.md) describes, and a registered
 key. It creates a new file and refuses to overwrite an existing one.
-The normal release workflow does not distribute this experimental format.
+No workflow publishes this format.
 
 `make test-s3-ota` checks both directions, invalid inputs and interrupted
 writes on simulated flash. `make test-s3-apps` also exercises the
@@ -48,14 +49,14 @@ anti-rollback counter or verified root of trust.
 ### Over the network
 
 [`svc/system_update.c`](../svc/system_update.c) writes the same file into
-the inactive slot as it downloads, after a signed description in the
-release format names its size and SHA-256 and has not expired. The header
+the inactive slot as it downloads, after a signed description, in the
+format of the lists in `updates/`, names its size and SHA-256 and has not expired. The header
 is checked before the slot is erased, and the slot is chosen only after the
 whole file matched the description and `ota_finish` accepted it. See
 [Store and system updates](../svc/README.md#store-and-system-updates). The
 QEMU test signs with a key made for each build.
 
-## Checking existing release files
+## Checking a .update file of 0.1.0-alpha.6
 
 In the package desktop, open System, press C and select `SUMIOS.UPD`.
 Enter checks a copy of an existing signed Cardputer ADV `.update` file
@@ -72,11 +73,10 @@ SHA-256 of every image byte and the end of the FAT cluster chain. A
 signature check runs synchronously during one card step. The working
 state is fixed in size even for a multi-megabyte file.
 
-This operation cannot select or write a boot slot. It verifies the current
-release format, which the native loader cannot run. A valid signature
+This operation cannot select or write a boot slot. It verifies the format
+of 0.1.0-alpha.6, which the native loader cannot run. A valid signature
 alone gives no guarantee of freshness, downgrade protection, installation
 success or bootability. Expiry is a separate check on online lists.
-The release firmware still uses PSA for cryptography.
 
 The [host tool](../../../tools/release/check_update.c) runs the same C
 code. Two arguments check a signed list. One argument checks the whole
@@ -85,7 +85,7 @@ card update. The latter is also run before uploading an update to a draft.
 ```sh
 make build/host/check_update
 build/host/check_update updates/test.json updates/test.json.sig
-build/host/check_update build/release/sumios-0.1.0.update
+build/host/check_update sumios-0.1.0-alpha.6.update
 ```
 
 ## Verification tests

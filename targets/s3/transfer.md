@@ -4,12 +4,12 @@ The interactive **flash** image from `make s3-apps` has a single-request
 file and package transfer screen. It speaks directly to the ESP32-S3
 USB Serial/JTAG endpoint. It works without a network or a USB Ethernet
 driver. Press P instead of U to pair a browser over the separate
-[native USB Portal](net/README.md). The release system and the temporary
+[native USB Portal](net/README.md). 0.1.0-alpha.6 and the temporary
 RAM diagnostic cannot accept these transfers.
 
 This implementation is experimental. Use a test device with a backup
 and a disposable FAT16 or FAT32 card. The separate [installer](install.md)
-can import settings from a release backup. The USB endpoint has been
+can import settings from a backup of 0.1.0-alpha.6. The USB endpoint has been
 exercised on an ADV with a virtual disk.
 Physical key confirmation, SD writes and installation from the interactive
 flash build still need a separate hardware run.
@@ -107,4 +107,4 @@ QEMU suite replays the same exchange with fragmented I/O.
 On an ADV the two directions each passed a 4,145-byte test including
 the final SHA-256. The final DATA frame occupies exactly 64 bytes.
 The round trip including the two confirmation delays took 1.173 seconds.
-The USB runner verified the installed release after reset.
+The USB runner verified the installed system after reset.

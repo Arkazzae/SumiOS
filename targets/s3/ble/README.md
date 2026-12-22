@@ -2,8 +2,7 @@
 
 This folder holds the hardware-independent part of Bluetooth LE for the
 native ESP32-S3 build, the host and the link layer: a peripheral that is
-a keyboard, a mouse and media keys over HID over GATT, like the release's
-NimBLE peripheral in [bluetooth.c](../../../components/radio/src/bluetooth.c).
+a keyboard, a mouse and media keys over HID over GATT.
 On a board only the [passive receiver](#passive-receiver) has run. The
 [driver for the link](#peripheral-driver) has run against a model of the
 registers. It is empty unless it is built with `S3_BLE_TX=1`, and the link
@@ -43,7 +42,7 @@ that the TLS client also uses.
 
 ## Behaviour
 
-The host follows the release:
+The host behaves like this:
 
 1. One connection. Advertising stops while connected and starts again
    when the link ends.
@@ -78,7 +77,7 @@ over L2CAP if the controller has no such call or reports a failure.
 
 ### Pairing
 
-The Cardputer states IO capability DisplayOnly, like the release.
+The Cardputer states IO capability DisplayOnly.
 Against a host with a keyboard (KeyboardOnly or KeyboardDisplay) that
 gives Passkey Entry: the Cardputer shows six digits in `facts.code` and
 the host's user types them. Any other host would get Just Works, which
@@ -133,10 +132,10 @@ connection the controller has already resolved carries the identity.
 Every HID characteristic and descriptor needs authenticated encryption.
 Without encryption a read gets Insufficient Encryption when the peer has
 a bond, otherwise Insufficient Authentication (Vol 3 Part C 10.3.1). The
-report map is the release's, byte for byte. Each input report has a
+report map is that of 0.1.0-alpha.6, byte for byte. Each input report has a
 Report Reference and a CCCD that takes notifications only.
 
-The output report (ID 1, LEDs) is there, but the release's report map
+The output report (ID 1, LEDs) is there, but the report map
 declares no output item, so report-protocol hosts will not write it
 until the map gains the five LED bits that the [USB descriptor](../usb/hid.c)
 already has. The Protocol Mode characteristic reads report protocol.
@@ -448,10 +447,11 @@ uint32_t ble_poll(ble_host_t *);
 
 `ble_send` takes the [Keyboard and Mouse app](../../../apps/keyboard/app.c)'s
 USB reports: 1 keyboard (8 octets), 2 mouse (4) and 3 media keys (2, one
-16-bit usage, which USB does not have yet). A release report may use
+16-bit usage, which USB does not have yet). A report that releases keys may use
 room kept back in the queue, so a full queue never swallows it.
 `ble_facts` gives the state, the window, the code, the bonds, the LEDs
-and the last failure, in the shape of the release's `bt_facts`.
+and the last failure, as a `bt_facts_t` of
+[radio.h](../../../components/radio/include/radio/radio.h).
 `ble_poll` runs the timers and the P-256 work and returns how long it
 may sleep: 0 while P-256 work is left, so the run loop calls it again
 at once.
@@ -541,7 +541,7 @@ The AES key schedule and encryption it shares with Wi-Fi in
   [an HCI pipe](../tests/ble_bridge.c). A central written in Python from
   the specifications, with its own AES, CMAC and P-256, checks every
   command and fragment. It covers advertising, discovery, the report
-  map against the release source, protected reads before and after
+  map against a fixture, protected reads before and after
   bonding, Secure Connections and legacy pairing with the LTK checked at
   the LTK request, key distribution, notifications, LEDs, reconnection
   with a private address resolved in software or by the controller,

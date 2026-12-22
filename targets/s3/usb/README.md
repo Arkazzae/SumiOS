@@ -166,8 +166,7 @@ the card or the cable.
 [drive.c](../drive.c) lends the memory card to a computer and takes it back.
 The person at the device starts it from Settings. The computer cannot. It
 then sees every file on the card, also those the system hides from apps:
-accounts, the chat and the keys of the VPN. None of this has run on a
-device yet, with a real computer or with a real card.
+accounts, the chat and the keys of the VPN. On a real board it has run from memory, not from flash.
 
 The card has one owner at a time. From `blocks_lend(true)` to
 `blocks_lend(false)` every file call of the system ends as without a card

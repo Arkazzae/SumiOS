@@ -160,7 +160,7 @@ changes the flash clock under itself, so it stays in RAM and reads no flash.
 
 ## Seen on a board
 
-2026-12-22, a Cardputer ADV with the release installed, everything from RAM
+2026-12-22, a Cardputer ADV with 0.1.0-alpha.6 installed, everything from RAM
 after a USB reset ([clock probe](../../tests/device/clock/README.md),
 [display probe](../../tests/device/display/README.md)):
 
@@ -168,7 +168,7 @@ after a USB reset ([clock probe](../../tests/device/clock/README.md),
   240.000 MHz by SYSTIMER and 240.003 by the host's frames, the APB at 80.000.
 - 2882 rounds of pattern, memory and SHA-256 in 60 s, none wrong, each of
   exactly 4,995,630 cycles.
-- The release leaves the same PLL settings, regulator codes and band-gap trim
+- 0.1.0-alpha.6 leaves the same PLL settings, regulator codes and band-gap trim
   as our start writes, register 13 of block `0x6D` included.
 - Bus, card, flash and entropy give the same answers at both speeds. 512
   sectors of the card take 425 ms instead of 960, 256 KB of flash through the
@@ -207,7 +207,7 @@ could print it on UART0.
 - Our loader's header asks for DIO and divider 2, and the ROM sets just
   that in the emulator. That gives 40 MHz on the wire from the PLL,
   20 MHz or less before.
-- The release reads the same chip at 80 MHz QIO, so 40 MHz DIO is inside
+- 0.1.0-alpha.6 reads the same chip at 80 MHz QIO, so 40 MHz DIO is inside
   what it does every day.
 - The reference switches with the caches in use, from code in RAM, and
   adjusts the flash timing only for its tuned modes [header]. Ours is not

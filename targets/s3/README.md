@@ -1,19 +1,19 @@
 # Native SumiOS for the Cardputer ADV
 
-This port boots a five-tool desktop from flash or temporarily over USB.
+The system boots a five-tool desktop from flash or temporarily over USB.
 The loader, startup, scheduler, flash store, keyboard and display drivers
 live here. It reuses the SumiOS renderer, fonts, icons and QR app.
 It runs on one core with static memory. The interactive
 flash build keeps notes, a timer preset, QR records, volume and display preferences
 across boots. The package build has a [read/write microSD driver](card/README.md)
 and supports [signed native A/B updates](update/README.md) on a disposable
-QEMU disk. It can also check an existing release update. The temporary
+QEMU disk. It can also check the signature of a `.update` file of 0.1.0-alpha.6. The temporary
 USB builds keep changes in RAM until reset.
 
 The cold boot images have only been exercised in [QEMU](boot/README.md).
 The experimental [USB installer](install.md) replaces the entire flash,
 saves a private backup and can import settings. Tests use a ROM model and
-disposable QEMU disks. Keep these images out of release updates. Builds
+disposable QEMU disks. Keep these images out of published updates. Builds
 and emulator tests never connect to a physical board.
 
 ## Build and preview
@@ -29,7 +29,6 @@ linked ELF files into the ROM's two-segment format and validates the RAM
 layout, entry, stack, padding, checksum and digest.
 
 ```sh
-unset IDF_PATH
 make s3
 python3 targets/s3/run.py
 ```
@@ -67,7 +66,7 @@ Press P for the [USB Portal](net/README.md). A trusted computer with an NCM
 driver can pair at `http://192.168.77.1` and transfer files. Esc closes
 all Portal sessions and restores the serial port. Tests use a simulated
 cable. Wi-Fi and Internet access remain unavailable.
-The app partition, `cardputer/with-apps/apps.bin`, is the release's. Use a spare card with
+The app partition, `cardputer/with-apps/apps.bin`, holds every app of the repository. Use a spare card with
 backed-up data. File operations are experimental and can modify the card.
 
 Without a port the check stays offline. The first twelve diagnostic frames
@@ -132,8 +131,8 @@ python3 targets/s3/run.py PORT --restore-only
 For a test board already running this native flash build, use
 `--expect-native` on either run or restore. It checks the USB startup
 marker sent after two timer interrupts. It cannot verify an app count or
-a release version. The USB transport has been exercised on an ADV with a
-release installation. The native cold boot marker has only been checked
+a system version. The USB transport has been exercised on an ADV with
+0.1.0-alpha.6 installed. The native cold boot marker has only been checked
 in simulation. A rescue boot has its own marker
 and is reported separately from a successful primary boot.
 
@@ -239,8 +238,8 @@ or audio, especially on a large card with no cached free space count.
 
 Blocking service code can run on [fibers](fiber.h) with their own
 stacks. A fiber parks at a wait and a scheduler callback resumes it.
-The [service layer](svc/README.md) implements the release network seam
-on top. `make s3` compiles it for Xtensa, but no image links it yet.
+The [service layer](svc/README.md) implements the network calls of the
+apps on top. `make s3` compiles it for Xtensa, but no image links it yet.
 
 When idle, both desktop builds [arm CCOMPARE1](idle.S) for the nearest deadline
 and waits for CPU interrupt 15. Only this wait uses the local level 3
@@ -286,7 +285,7 @@ valid samples. Leaving the pad selected across turns pulled the measured
 voltage down on an ADV. The trims go over the on-chip
 analogue register bus, which the [PHY's bus code](radio/phy/analog.h) drives.
 The launcher shows the same battery icon and
-[LiPo estimate](../../components/board/src/lipo.h) as the release firmware.
+[LiPo estimate](../../components/board/src/lipo.h).
 Missing calibration, invalid readings and timeouts hide the icon. See
 `battery.png` in `build/s3`. The [register model](tests/adc_model.h) supplies
 a 65% reading during the QEMU keyboard test. Voltage accuracy still needs a comparison with a meter.
@@ -302,8 +301,8 @@ long, so a change renders the blocks again that the DMA has not come near. The
 block in transfer and the one after it stay. Blocks with a tone, music or
 speech in them are never changed.
 The codec uses GPIO43 for WS while running, so the UART0 TX pin is restored
-on stop. The [codec sequence](../../components/board/src/es8311.h) is
-shared with the release build. See the [clock divider](https://documentation.espressif.com/esp32-s3_technical_reference_manual_en.pdf#page=1075)
+on stop. The [codec sequence](../../components/board/src/es8311.h) sets up
+the ES8311. See the [clock divider](https://documentation.espressif.com/esp32-s3_technical_reference_manual_en.pdf#page=1075)
 and [DMA channel](https://documentation.espressif.com/esp32-s3_technical_reference_manual_en.pdf#page=379)
 in the reference manual. The tests use register models. Check clock timing,
 sample order, volume and shutdown on hardware before relying on playback.
@@ -393,9 +392,8 @@ to the active list from System. Space stops and clears it, R rescans
 and Tab stops it to return to voice notes. Opening the package reader
 also stops playback before it takes control of SPI3.
 
-The native port shares the [decoder](../../components/audio/src/mp3.c),
-player state machine, resampler and alert mixer with the release firmware.
-The scheduler splits opening, reading, decoding and resampling into
+The player uses the [decoder](../../components/audio/src/mp3.c), a player
+state machine, a resampler and an alert mixer. The scheduler splits opening, reading, decoding and resampling into
 separate turns. A private read handle protects the playing file and
 leaves four file slots per foreground app. The shell can keep the title
 after an app closes. Pictures belonging to an unmapped app are dropped.
@@ -535,7 +533,7 @@ Settings → This device → Erase everything clears the settings volume:
 preferences, values of apps, QR codes, notes, time played, usage of apps and
 the last error. Everything that later builds keep in the store goes too. The
 memory card, installed apps, both systems, their trial marks and the list of
-official apps stay, as in the release. Accounts of the
+official apps stay. Accounts of the
 [services](svc/README.md) and passwords are files on the card, so they stay.
 
 The store first commits a request in a bank of its own, then erases the other
@@ -572,7 +570,7 @@ or everything is erased.
 
 The [flash driver](flash.c) limits ROM operations to 0x10000–0x1ffff on the
 native layout. It pauses and restores both caches around each operation.
-This range coincides with the release settings partition. A foreign volume
+This range coincides with the `settings` partition of 0.1.0-alpha.6. A foreign volume
 such as existing NVS disables writes. Conversion is [offline](#convert-a-settings-backup).
 The [USB installer](install.md) can convert a verified backup before its first erase.
 
@@ -600,7 +598,7 @@ also reopen the same virtual flash across separate CPU boots.
 ### Convert a settings backup
 
 Use a private working directory and an existing unencrypted 64 KiB copy of
-the release `settings` partition. Run these commands from the repository root,
+the `settings` partition of 0.1.0-alpha.6 or older. Run these commands from the repository root,
 substituting paths in your private directory.
 
 ```sh
@@ -626,8 +624,8 @@ Tests compare its entire output with the [firmware writer](../../tools/settings_
 which commits on a blank NOR model, remounts and checks every value.
 The output is a new, owner-only, **unencrypted** native settings image. Existing
 files are never overwritten. Neither program connects to a device. Keep the
-original backup for the release firmware. Do not write a native volume to a
-device running the release firmware, which can erase unrecognized settings.
+original backup to go back to 0.1.0-alpha.6. Do not write a native volume to a
+device running it, since it can erase settings it does not recognize.
 
 `make test-s3-host` checks conversion and rejection with synthetic backups.
 `make test-s3-apps` also boots two writable QEMU disks. The old volume must
@@ -664,7 +662,7 @@ Physical key presses and the visible image need a separate check.
 
 Host times start at MEM_END. The runner observed the first two timer
 interrupts and all 16 one-second scheduler heartbeats, then verified the
-installed release after a hard reset. The separate snapshot test used
+installed system after a hard reset. The separate snapshot test used
 seven interrupt wakeups and completed in 0.80 seconds. The [USB
 transfer test](transfer.md#tests) also ran with a virtual card on the ADV.
 The [scheduler comparison](../../tests/device/bare_ram/README.md) and

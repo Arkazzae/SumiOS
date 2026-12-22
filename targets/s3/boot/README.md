@@ -13,7 +13,6 @@ Use the [native build prerequisites](../README.md#build-and-preview) plus
 Run from the root of the repository.
 
 ```sh
-unset IDF_PATH
 make test-s3
 ```
 
@@ -40,7 +39,7 @@ rejected before the next valid launch. The [fiber test](../../../tests/device/fi
 switches three fibers 12,000 times across deep call chains, checks
 WINDOWSTART after each spill and catches a deliberate stack overflow
 with the canary. It prints the emulated cycles per switch. The physical core 1 timing,
-cancellation and crash tests still use the release harness.
+cancellation and crash tests are not covered.
 
 The individual test programs, maps and second-stage loader are under
 `build/s3/boot`. The interactive images are under `build/s3/cardputer`.
@@ -67,8 +66,8 @@ images, both boot pins, the public key table and the table of official
 packages against the apps partition. The archive has a fixed order and timestamps. It
 includes the 8 MiB disk, per-region and per-app metadata, notices and
 SHA-256 checksums. The native loader has a dedicated rescue slot and
-the app partition is the release's. Keep this unsigned test disk out
-of the web installer, release assets and OTA channels.
+the apps have a partition of their own. Keep this unsigned test disk out
+of the web installer, published releases and update channels.
 
 The [factory build](../install.md) uses the same board binaries and
 adds the partition table for ROM backup and restore. Its image, installer
@@ -217,8 +216,8 @@ opened. The next boot launches it from the carousel with no SPI3 access.
 Each run starts with the emulated ESP32-S3 ROM. The ROM reads the loader
 at offset zero. The [loader](loader/) in the package build checks native
 A/B records first. The factory path tries the primary at 0x20000 and
-then the fallback at 0x2a0000. The layout is fixed and does not interpret
-the release partition table or ESP-IDF OTA records. The runner checks
+then the fallback at 0x2a0000. The layout is fixed. The loader reads no
+partition table. The runner checks
 the ROM banner and ordered UART0 output.
 
 | Disk | Modification | Required result |

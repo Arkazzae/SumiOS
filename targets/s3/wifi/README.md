@@ -346,8 +346,8 @@ all from the caller. A build without the switch grows by 0 bytes.
 ## Manager
 
 [manager.c](manager.c) goes from a saved network to a link that the
-services can use. It follows the release's radio component: the same
-store keys and bytes, limits, states and texts. It needs `S3_WIFI`, the
+services can use. Its store keys and bytes are those of 0.1.0-alpha.6,
+and so are its limits, states and texts. It needs `S3_WIFI`, the
 service room in [../svc](../svc/README.md) and a radio described by
 `s3_wifi_radio_t`, which [radio.c](radio.c) provides.
 
@@ -409,7 +409,7 @@ runtime arms the task, tells it when the display goes dark and logs its
 lines. The shell's requests go through it. The rows for Wi-Fi stay hidden:
 `-DS3_WIFI_SHOWN` shows them in a lab build, together with those of the
 store, Bluetooth and the Portal, which nothing answers. While they are
-hidden the radio stays off, also if the release's settings have Wi-Fi on, for
+hidden the radio stays off, also if settings converted from 0.1.0-alpha.6 have Wi-Fi on, for
 nobody could switch it off. The stored switches and networks are not changed.
 
 **Memory.** A buffer of its own, 31,728 bytes, that the radio's DMA reaches.
@@ -607,8 +607,8 @@ of the ladder, 3,328 multiply-adds, is the least a tick can do.
   [one process](../tests/wifi_manager_bridge.c) with virtual time. Python
   plays the access points with DHCP, DNS, NTP and HTTP servers behind
   them. Access points go away, move to another channel, change their
-  password, send garbage or stay silent. The test also reads the stored
-  bytes with the release's own check. `make test-s3-wifi-mutants` breaks
+  password, send garbage or stay silent. The test also checks that the
+  stored bytes are in the form that 0.1.0-alpha.6 wrote. `make test-s3-wifi-mutants` breaks
   the manager and the WPA3 code in a copy, one fault at a time, and expects a
   failure for each.
 
