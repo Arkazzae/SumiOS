@@ -255,6 +255,7 @@ static void settings(void)
     press(&sh, OS_KEY_ESC, 0);
     times(&sh, OS_KEY_DOWN, 2);
     press(&sh, OS_KEY_ENTER, 0);
+    moment("settings-device-top", &sh);
     times(&sh, OS_KEY_DOWN, 5);
     moment("settings-device", &sh);
     int32_t card = link.card_free;
