@@ -43,11 +43,11 @@ plaintext HTTP. Keep the computer's connection sharing turned off.
    and what is installed. It installs an app that the device's
    [signed list](#the-store) names and removes one, with its account if it has
    one. It also adds a `.app` file on the card: choose **Install…** in the
-   menu of the file in Files. An app opens on the Cardputer after you close
-   the Portal.
-7. Sign out to end one session. Esc on the Cardputer ends every session,
-   clears the working buffers and returns to microSD. G0 returns home.
-   The host may assign a different name to the restored serial port.
+   menu of the file in Files.
+7. G0 returns home and [the Portal goes on](#beside-the-shell-and-apps).
+   System, C shows its page and the code again.
+8. Sign out to end one session. Esc on the Portal's page ends every
+   session, clears the working buffers and returns to microSD. The host may assign a different name to the restored serial port.
 
 For a terminal, run these commands from the repository root with the
 Portal open and a disposable `example.txt` in the current folder.
@@ -81,8 +81,8 @@ to use [serial transfer](../transfer.md).
   `sumi.local`. A private link accepts only its own /30 and never routes
   past it. There is no IP forwarding, Internet service or Wi-Fi.
 * [TCP](../ip/tcp.c) listens on port 80 with [eight connections](#connections)
-  of one request each. The [scheduler](../runtime.c) polls USB during the
-  foreground session.
+  of one request each. The [scheduler](../runtime.c) polls USB in every
+  turn, whatever is on the screen.
 * [HTTP](http.c) sends the desktop from flash, as
   [`pack.py`](../../../tools/portal/pack.py) compresses it for both
   builds, with an ETag for each file. It has hello, pairing, status,
@@ -110,6 +110,28 @@ to use [serial transfer](../transfer.md).
   [path rules](../../../components/portal/src/path.c). Three wrong codes
   trigger a delay. A failed random source or lost active link ends the
   session.
+
+## Beside the shell and apps
+
+The Portal has [memory of its own](../../../tools/ram/README.md): 59,504 bytes
+for the connections and 3,664 for its open files. Neither exists beside a
+large app, the player, an update, a serial transfer or the USB drive.
+
+| While the Portal runs | |
+|---|---|
+| Home, Settings, tools, recording, small apps | Work. An app has its four open files as always. |
+| Large apps, music, the USB drive, the USB keyboard | Refused on the device: "First end the Portal: System, C, Esc". |
+| Checking the card for an update, serial transfer | Not reachable. System, C shows the Portal's page. |
+
+| While an app is open | |
+|---|---|
+| Files, `/api/settings`, the lists, checking a package | Work. A file that the app has open is `busy`. |
+| Installing, adding and removing apps, all of `/api/service` | `409 app`. An install that was under way has ended with `failed` and `app`, and the version before it stays. |
+| Pairing | Works, for whoever has read the code before. |
+
+The app, its page of permissions and what it may contact all point into
+packages in flash, so nothing may move there. Turning the Portal on beside an
+open app is refused too. A pulled cable ends the Portal, not the app.
 
 ## Connections
 
@@ -143,7 +165,7 @@ connection costs one more round trip, which on a cable is a few turns of
 the scheduler, and nobody has to guess which idle connection is about to
 be used.
 
-The page of memory is 65,536 bytes, and a request that needs 14 KB
+The memory is 59,504 bytes, and a request that needs 14 KB
 cannot have eight of those. Each connection has only what a small answer
 needs. The rest is one room that they take turns with:
 
@@ -159,7 +181,6 @@ needs. The rest is one room that they take turns with:
 | A package on its way | 264 |
 | IP, DHCP, mDNS, pairing and the rest | 2,200 |
 | All together | 59,504 |
-| Free in the page | 6,032 |
 
 * The head of a request is read in its own send buffer, up to 2,919 bytes,
   as nothing is sent before it is complete. A body up to 1,384 bytes is
@@ -169,7 +190,7 @@ needs. The rest is one room that they take turns with:
   the card. Web files are copied from flash. Neither needs the room.
 * Listings and accounts need the room. It is wiped each time it is given
   back. Three connections may have a file open, or two and a package on its
-  way, and the fourth of the card layer's places is for work that ends at once. Who finds the room
+  way, and the fourth of the Portal's places is for work that ends at once. Who finds the room
   or the files taken waits with the body unread, and gets `503 busy`
   after 20 seconds.
 * A listing reads 16 entries in a turn. What does not fit in the room
@@ -208,7 +229,7 @@ the version, the size and the SHA-256 never come from the browser.
 | Request | |
 |---|---|
 | `GET /api/apps?offset=0` | The launcher's list, five apps at a time, with `next`. |
-| `POST /api/apps` | `409 portal`: an app would need the memory that the Portal has. |
+| `POST /api/apps` | `409 portal`: apps open only with the device's keys. |
 | `POST /api/store`, `select <id>` | What is there of the app, whether it has an account, whether files of yours stay, and a token. If the list names a newer version, also that one, with `size`, `sha256` and its `file` in the repository. |
 | `install <id> <token>` | Begins with that offer. |
 | `PUT /api/store/package?id=&token=&offset=` | The next piece of it, up to 2,048 bytes. The answer has the `next` offset. |
@@ -230,8 +251,8 @@ changed since, the answer is `409 conflict` and nothing happens.
   There every page stays without its first word until the end, so not even a
   part that looks like an app is taken for one.
 * **The version before stays** until the new one is whole. A stop, 30 seconds
-  without a piece, a logout, a card pulled out, a full card and the cable end
-  the install. A piece with another offset, token, app or session changes
+  without a piece, a logout, a card pulled out, a full card, the cable and an
+  app that is opened end the install. A piece with another offset, token, app or session changes
   nothing. While a package comes, `503 busy` refuses every other install,
   addition and removal, as they write to the same free pages.
 * **The list** comes from the [card](../card/README.md#apps). None is published
@@ -294,7 +315,7 @@ rate on a real cable has not been measured.
 * The Store offers the newest version that the list names, also one for a
   newer system. The list does not say that, so its first piece is refused.
 * An app that went to the card while flash was full is in `/api/apps` after
-  the Portal has been closed.
+  the launcher has looked at the card again.
 * The accounts of all apps are in Settings.
 * Sessions end with the Portal, and the cookie with the browser.
 
@@ -305,14 +326,18 @@ work leaves room for it:
 
 * The WebSocket keeps one of the eight connections for as long as it is
   open. The desktop needs six, so there is room for one viewer.
-* A picture is 64,800 bytes and 6 KB of the page are free. The picture
-  goes out in strips of at most 12 rows, 5,760 bytes, and is never whole
-  in memory.
+* A picture is 64,800 bytes and the Portal has no room for it. It goes out
+  in columns between two pictures of the device and is never whole in memory.
+* The pairing code is only on the Portal's own page, System, C. No notice, no
+  other page and no answer has it. So the live screen sends an empty picture
+  while that page is in front (`portal` in [`desktop.h`](../desktop.h)):
+  whoever watches must not be able to pair another browser. A key from the
+  browser must not reach that page either.
 * The Portal calls the shell for three things. None of them exists yet.
 
 ```c
-/* Draws rows of the screen into out, 240 pixels each. Changes nothing. */
-bool s3_screen_strip(unsigned y, unsigned rows, uint16_t *out);
+/* Draws columns of the screen into out, 135 pixels each. Changes nothing. */
+bool s3_screen_strip(unsigned x, unsigned columns, uint16_t *out);
 /* Another number means another picture. */
 uint32_t s3_screen_version(void);
 /* A key from the browser. Called in a step, never while drawing. */

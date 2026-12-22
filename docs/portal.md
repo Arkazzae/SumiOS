@@ -8,7 +8,10 @@ It has only been tried against a simulated USB host, not on a real cable. [USB P
 
 1. On the Cardputer open **System**, press **C** for the memory card, then **P**. The serial port gives way to USB Ethernet, so close serial tools first.
 2. On the computer open `http://192.168.77.1`, or the local name on the screen. The computer needs a driver for USB CDC-NCM. Enter the six digits from the Cardputer.
-3. **Esc** on the Cardputer ends every session and gives the serial port back.
+3. **G0** leaves the Portal running while you use the Cardputer. **System**, **C** shows its page and the code again.
+4. **Esc** on that page ends every session and gives the serial port back.
+
+While the Portal runs, small apps open as always. Large apps, music, the USB drive and the USB keyboard have to wait until you end it. While an app is open, the page cannot install or remove apps or change accounts.
 
 The link is plain HTTP on a private network of two addresses, without a gateway or DNS. It does not share the computer's internet connection. Use a trusted computer.
 
@@ -218,7 +221,7 @@ The default shortcuts include the following.
 
 The Cardputer installs only what its [signed list](versioning.md#the-list-of-official-apps) names, whatever the browser sends. No list is published yet. Until then the Store lists, removes and adds apps from the card.
 
-It removes an app together with its account. To add or update one from a `.app` file on the card, choose **Install…** in the menu of the file in Files. Only official packages are added. An app opens on the Cardputer after you close the Portal.
+It removes an app together with its account. To add or update one from a `.app` file on the card, choose **Install…** in the menu of the file in Files. Only official packages are added. Apps open only with the keys of the Cardputer.
 
 ### Settings and accounts
 
