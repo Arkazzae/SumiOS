@@ -12,6 +12,8 @@
      "note": "free only with a 32 KB data cache; no instruction bus"}
   ],
   "holes": [
-    {"name": "abi-word", "start": "0x3FCE9700", "end": "0x3FCE9710", "note": "OS_TABLE_AT"}
+    {"name": "world1-code", "start": "0x3FC88000", "end": "0x3FC88600",
+     "note": "vectors and trampolines of the later app isolation"},
+    {"name": "abi-tables", "start": "0x3FCE9700", "end": "0x3FCE9C00", "note": "OS_TABLE_AT and the later tables"}
   ]
 }
