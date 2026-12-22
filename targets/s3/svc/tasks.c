@@ -9,6 +9,9 @@ struct svc_task {
 };
 
 static struct svc_task tasks[SVC_TASKS];
+/* While held, only the function in spared may start (tasks.h). */
+static TaskFunction_t spared;
+static bool held;
 
 static int run(void *arg)
 {
@@ -28,7 +31,8 @@ BaseType_t xTaskCreatePinnedToCore(TaskFunction_t fn, const char *name, uint32_t
     (void)name;
     (void)priority;
     (void)core;
-    if (!fn || stack > SVC_TASK_ASK)
+    /* A held pool refuses before it touches a slot, a stack or a lease. */
+    if (!fn || stack > SVC_TASK_ASK || (held && fn != spared))
         return pdFAIL;
     for (unsigned i = 0; i < SVC_TASKS; ++i) {
         struct svc_task *t = &tasks[i];
@@ -65,6 +69,23 @@ void vTaskDelete(TaskHandle_t task)
 void vTaskDelay(TickType_t ticks)
 {
     s3_fiber_sleep(ticks);
+}
+
+void svc_tasks_hold(bool hold, TaskFunction_t except)
+{
+    held = hold;
+    spared = except;
+}
+
+unsigned svc_tasks_end(void)
+{
+    unsigned live = 0;
+    for (unsigned i = 0; i < SVC_TASKS; ++i)
+        if (alive(&tasks[i])) {
+            s3_fiber_cancel(&tasks[i].fiber);
+            ++live;
+        }
+    return live;
 }
 
 unsigned svc_tasks_step(uint32_t now)
