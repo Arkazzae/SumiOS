@@ -433,8 +433,13 @@ class Portal(unittest.TestCase):
                              (200, "gzip", "no-cache"), name)
             self.assertEqual(gzip.decompress(answer.data), pack.content(name), name)
             self.assertEqual(answer.getheader("Content-Type"), pack.TYPES[Path(name).suffix])
-            self.assertEqual("wasm-unsafe-eval" in answer.getheader("Content-Security-Policy"),
-                             name == "terminal-worker.js")
+            policy = dict(part.split(" ", 1) for part in answer.getheader("Content-Security-Policy").split("; "))
+            worker = name == "terminal-worker.js"
+            self.assertEqual("wasm-unsafe-eval" in policy["script-src" if worker else "default-src"], worker)
+            # The catalogue and its packages, and nowhere but there.
+            source = "https://raw.githubusercontent.com/Arkazzae/SumiOS/HEAD/"
+            self.assertEqual(policy.pop("connect-src"), "'self'" + ("" if worker else f" {source}sumios.json {source}store/"))
+            self.assertNotIn("//", str(policy))
             tag = answer.getheader("ETag")
             self.assertEqual(tag, '"%s"' % hashlib.sha256(answer.data).hexdigest()[:16])
             for match, status in ((tag, 304), (f'"0", W/{tag}', 304), ("*", 304), ('"0"', 200)):
@@ -2070,6 +2075,22 @@ class Catalogue(unittest.TestCase):
         self.assertEqual(self.files(), [])
         self.untouched()
         self.install(self.newer, "snake")
+
+    def test_wrong_size(self):
+        """A package that is shorter or longer than the list says does not begin, and an honest one is never cut."""
+        for card in (True, False):
+            for image in (package("snake", version="1.10.0", code=8128), package("snake", version="1.10.0", code=8256)):
+                self.assertNotEqual(len(image), len(self.newer))
+                token = self.begin("snake")
+                self.assertEqual(self.send(image, "snake", token), 0)
+                self.failed(self.state(), "damaged", "snake")
+            token = self.begin("snake")
+            self.assertIsNone(self.send(self.newer, "snake", token, 0, len(self.newer) - 1))
+            self.assertEqual((self.state()["state"], self.version("snake")), ("downloading", "1.9.0"))
+            self.piece("snake", token, len(self.newer) - 1, self.newer[-1:] + b"\0", 409)
+            self.store("stop", token)
+            self.w.command(4)
+        self.untouched()
 
     def test_the_other_official_one(self):
         """An official package with the same id, version and size is still not the one that was offered."""
