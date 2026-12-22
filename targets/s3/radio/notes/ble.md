@@ -447,9 +447,10 @@ on the S3 needs an oracle confirmation first.
 
 ### From the receiver to a connection
 
-The product is a peripheral. It advertises and accepts a connection, and it never
-scans. The host ignores advertising reports, and no call of it takes one. So
-scan.c stays a test of the receiver and is linked into no product image. What it
+The product is a peripheral. As a keyboard it advertises and accepts a connection, and needs
+no scan. The host ignores advertising reports, and no call of it takes one.
+Only a tool that shows the Bluetooth traffic around the device would use scan.c.
+Until then it is a test of the receiver, linked into no product image. What it
 proved carries over:
 
 | From | Carries over | Does not |
@@ -458,7 +459,7 @@ proved carries over:
 | scan.c | Coexistence, receive path, gain ladder, the receive half of the timing words | Tuning by software before each event. The step from channel to channel |
 
 **Tuning is the big difference.** In an advertising event the core sends on the channel
-and listens 150 µs later, 2 MHz higher. Software cannot retune the PLL in that
+and listens 150 µs later, with the PLL 2 MHz higher `[hypothesis]`. Software cannot retune the PLL in that
 time. So the core must own the frequency (`0x6000E0C4` bit 25 clear), and the hop
 module's memory needs entries for all 40 channels and for 2 MHz above each.
 
@@ -472,14 +473,15 @@ Steps in order. Steps 1 to 3 transmit nothing.
    reading of bits 23:20 is confirmed.
 3. Device, receive only: interrupt source 8 instead of polls, the lead, the clock's error and
    an event that starts at a given microsecond.
-4. **The first step that drives the transmitter. It needs the maintainer's approval.** The
-   transmit half of the PHY for Bluetooth: calibration, power, the transmit half
-   of the baseband. Then one ADV_NONCONN_IND on one channel at the lowest power, a
-   few packets, watched by a second receiver: frequency, content, power.
-5. Radiating: ADV_IND on three channels. A phone sees the name. The scan response shows
+4. **Needs the maintainer's approval, like every step after it.** The transmit half of the PHY for
+   Bluetooth: calibration, power, the transmit half of the baseband. A calibration
+   drives the transmit chain with tones, so treat it as radiating.
+5. **The first packet on the air.** One ADV_NONCONN_IND on one channel at the
+   lowest power, a few times, watched by a second receiver: frequency, content, power.
+6. Radiating: ADV_IND on three channels. A phone sees the name. The scan response shows
    whether the core answers by itself and keeps 150 µs.
-6. Radiating: accept a CONNECT_IND and hold the connection with empty PDUs.
-7. Radiating: encryption by the core, pairing and the HID reports, with the host
+7. Radiating: accept a CONNECT_IND and hold the connection with empty PDUs.
+8. Radiating: encryption by the core, pairing and the HID reports, with the host
    and link layer that exist.
 
 ## Oracle list
@@ -771,7 +773,7 @@ levels heard here. They set thresholds, limits and restarts of the AGC and the
 correlator, and may matter for weak or colliding packets. That is not measured.
 
 The receiver tolerates less than 0.25 MHz. An advertiser may be off by
-150 kHz by the specification, so there is no room for an error of our own.
+150 kHz by the specification, so there is little room for an error of our own `[hypothesis]`.
 
 **scan.c** holds exactly this: the offset, the two coexistence fields, the
 receive path, the ladder's base and top, the five words of [Radio timing](#radio-timing) that all
@@ -789,7 +791,7 @@ This describes the receive PHY in [../phy](../phy).
 | --- | --- |
 | Power, clocks, resets | Covered. Our PHY's first step sets clock bits 11, 16 and 17 and releases bits 9 to 13 of the reset register |
 | Front end and DC calibration | Covered for Wi-Fi. Unproven for Bluetooth |
-| Gain memory | Not missing: Bluetooth can use Wi-Fi's entries (`20261222-035013-middle`) `[measured]`. In the library Wi-Fi uses the entries from 0, Bluetooth a ladder of its own from 83, at most 77 steps `[static]` `phy_rx_gain.o:wr_rx_gain_mem`, `set_rx_gain_table`. Our PHY fills 0 to 82 only. The base also stands in `0x60011848` bits 23:16 and `0x6001C0D0` bits 24:17, the top step in `0x6001C0A4` bits 21:15 |
+| Gain memory | Probably not missing. With its base in Wi-Fi's entries Bluetooth hears as well (`20261222-035013-middle`) `[measured]`. That it never needs the entries from 83 on follows from the base, but they were filled in every trial `[hypothesis]`. Run 7 leaves them out. In the library Wi-Fi uses the entries from 0, Bluetooth a ladder of its own from 83, at most 77 steps `[static]` `phy_rx_gain.o:wr_rx_gain_mem`, `set_rx_gain_table`. Our PHY fills 0 to 82 only. The base also stands in `0x60011848` bits 23:16 and `0x6001C0D0` bits 24:17, the top step in `0x6001C0A4` bits 21:15 |
 | Bluetooth filter word | Not missing. `rom_bt_filter_reg` sets `0x60006100` bits 25, 23 and 22 `[static]`, and with our PHY alone they read set (`20261222-020008-scan`) `[measured]` |
 | Antenna switch | `ant_btrx_cfg` writes `0x6001C11C` bit 3, `0x600060B8` and `0x600060BC`. Only an application's call for several antennas reaches it `[static]`. The Cardputer has one |
 | Tuning to 2404, 2428 and 2482 MHz | Covered. The call ends at 2482 MHz, which channel 39 needs. See [The tuning call](#the-tuning-call) |
@@ -1022,7 +1024,7 @@ that exist only for Wi-Fi, the spur filter and the top octet of
 
 ## Device plan: passive reception
 
-Every step only receives. The main session starts the runs. Runs 1, 2, 4
+Every step only receives. The main session starts the runs. Runs 1, 2, 4,
 5 and 6 are done and the receiver hears. Run 6 took the place of run 3.
 Run 7 is next.
 
@@ -1181,11 +1183,12 @@ The rule, written before the run. All must hold:
 
 - Each channel has at least 30 good PDUs, and fewer than 15 % CRC errors.
 - After each of the five stops it hears again, at least 10 good PDUs.
-- After each stop the arbiter's word is as it was found.
+- The arbiter's word changes for the scan and is as it was found after each stop.
 - The transmit lines read 0 throughout.
 - No start or poll fails, no buffer overruns, no PDU names a wrong channel.
 
-The slow polls are a record, not a condition.
+What the slow polls hear, miss or overrun is a record, not a condition. The
+arbiter and the transmit lines count there too.
 
 Silence rests on the status bit, the pbus lines and the argument above.
 A second radio that watches 2402, 2426 and 2480 MHz would prove it from

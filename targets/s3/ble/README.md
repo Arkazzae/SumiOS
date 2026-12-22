@@ -386,7 +386,7 @@ With the receive [PHY](../radio/phy) nothing else is needed. The
 measurements. A lab image proved each word. scan.c itself has not run on
 a device.
 
-The product does not scan, so no firmware links these two files. They prove the
+A keyboard does not scan, so no firmware links these two files. They prove the
 receiver and are the base of the register driver for [radio.h](radio.h). The
 notes list [the steps to a connection](../radio/notes/ble.md#from-the-receiver-to-a-connection).
 
