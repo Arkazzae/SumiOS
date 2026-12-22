@@ -1431,7 +1431,7 @@ unless all of this holds:
 - The bound is at most 8 dBm.
 
 The rate matters only in that an unknown code is refused. A restart, a stop,
-a retune with `phy_tune()` or a second set-up ends the vouching. It does
+a retune with `phy_tune()` or `phy_tune_mhz()` or a second set-up ends the vouching. It does
 not hold the transmitter off by itself: use `phy_tx_tune()`. The MAC
 calls its hook with its own context. `../wifi_power.h` holds the function
 for that: the context must begin with a `wifi_radio_t`. The same file asserts
@@ -1467,7 +1467,7 @@ outside the listed registers, on a pbus command other than "transmit line
 to zero", and on any change of the path while the transmitter is not held.
 It hangs every handshake from each poll on. `phy_quiet.py` checks that a
 build without the switch holds none of it. `phy_tx_mutants.py` breaks the
-code in 54 ways and expects a failure each time.
+code in 63 ways and expects a failure each time.
 
 ## Open questions
 
