@@ -4,7 +4,8 @@
 strips of at most 16 columns, by DMA. A screen composed with `gfx_stream`
 then needs two strips of 4,352 bytes in place of a 65,280 byte frame buffer,
 and the CPU composes one while the other is on the wire. The method is the
-one in [rendering](../../docs/rendering.md). Nothing uses the driver yet.
+one in [rendering](../../docs/rendering.md). Every image but the rescue shows
+its pictures this way, through [show.c](show.c) with two strips.
 
 ## Use
 
@@ -106,6 +107,11 @@ QEMU (esp-develop 9.2.2) reads SPI2, the DMA and the DMA's clock bit as zero,
 so there the driver takes this way at once. The emulator therefore does not
 cover the DMA path at all.
 
+The system says which way feeds the panel. After the first picture it writes
+`@display-dma` or `@display-cpu` to the UART, and again when the way changes,
+then with the two words of `s3_display_fault`. The [runner](run.py) for a
+board fails on `@display-cpu`. The [emulator's](boot/emulator/run.py) expects it.
+
 ## Failure
 
 A transfer that does not end in 10 ms, a DMA error, SPI2 running out of data,
@@ -116,7 +122,7 @@ that. The panel stays in column order until stop or start.
 
 ## Tests
 
-    make build/host/test_s3_display        # the driver on a model board
+    make build/host/test_s3_display        # the driver and show.c on a model board
     make build/host/test_s3_display_probe  # the device probe's pass rule
 
 [The model](tests/display_model.h) has the two shared SYSTEM bits, the pads,

@@ -260,8 +260,8 @@ The interactive build uses the board drivers. QEMU cannot verify the
 physical panel, keyboard, USB reset sequence or actual clock speed.
 The diagnostic primary runs the same keyboard dispatch sequence, QR encoder,
 carousel and S3 vector fill as the RAM diagnostic. Each checksum covers
-all 64,800 bytes of a freshly rendered RGB565 frame. The native renderer
-supplies the expected values. The test substitutes fixed keyboard and
+all 64,800 bytes of a freshly composed picture, in column order. The native
+renderer supplies the expected values. The test substitutes fixed keyboard and
 display status for the System screen. It does not initialize a panel,
 scan physical keys or run an interactive session.
 

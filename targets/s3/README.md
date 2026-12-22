@@ -74,7 +74,11 @@ Without a port the check stays offline. The first twelve diagnostic frames
 cover all five carousel selections, all five views, the enlarged QR
 code and the return to the original selection. The native executable runs the same
 navigation sequence and writes little-endian RGB565 frames. See the PNGs in
-`build/s3`. Each device checksum covers all 64,800 bytes of a framebuffer.
+`build/s3`. Each device checksum covers all 64,800 bytes of a picture, column
+by column from the left, each from top to bottom. An `F` line's two numbers
+are the CPU cycles that compose the picture and that show it: the first is
+the work done once a picture, the second includes composing the strips, which
+overlaps the wire, and the wait for the refresh.
 The [package tour](tour.c) compares 110 frames with a simulated card
 and USB host. Matching CRC32 values check the source pixels. The loader also checks three
 pixels in display RAM. Neither test checks the visible image or physical
@@ -139,6 +143,24 @@ trial. It also selects it after [three stops in a row](#errors-and-hangs).
 `Rescue RAM` has the five built-in tools and no flash store.
 Edits there last until reset. Power cycling tries the primary again.
 
+## Drawing
+
+[desktop.c](desktop.c) prepares a picture once: `render` does everything that
+changes state and `s3_strip` then writes any 16 columns of it, as often as
+asked. [show.c](show.c) composes them into two 4,352 byte strips and sends
+each while it composes the next, through the [display driver](display.md). A
+picture that fails is composed and sent again from the same state. The shell's
+pictures and an app's come from a [stream](../../components/gfx/include/gfx/stream.h),
+the small carousel from its 4-bit layer, and the other views are drawn once
+per strip through a window of 16 columns. Only apps and `s3_launch` use a
+whole 65,280 byte frame, so its memory is free for others when no app runs.
+The rescue and the images without the DMA still draw a whole frame and send
+it with `s3_panel_draw`.
+
+The host previews compose every picture twice by strips, in another order and
+piece size, and check it against the whole frame where there is one. They send
+it over a model of the board too, with failed transfers.
+
 ## Memory and controls
 
 In the package build, press **H** on the carousel to open the
@@ -160,10 +182,9 @@ and `icons.png`.
 
 The package build maps the shell, shared graphics code and read-only assets
 from [verified flash pages](boot/loader/README.md). The shell borrows the
-[inactive app's 64 KiB page](app_host.c) for pictures, a 4-bit white layer
-(16,320 bytes) and eight columns of RGB565 scratch space (2,176 bytes).
-This saves 18,496 bytes of static RAM on the interactive build. The white
-layer persists between shell frames. Returning from a tool or app triggers
+[inactive app's 64 KiB page](app_host.c) for pictures and a 4-bit white layer
+(16,320 bytes). The small carousel keeps its layer in the same place. The
+white layer persists between shell frames. Returning from a tool or app triggers
 a full redraw because other views can overwrite the entire page. The RAM
 and rescue paths keep the small font subset and [tile renderer](../../components/ui/src/tiles.c).
 
@@ -171,7 +192,7 @@ Resident code occupies a 64 KiB window at 0x40380000 with data alias 0x3fc90000.
 Data starts at 0x3fca0000. The ROM download build has 160 KiB ending
 at 0x3fcc8000. Cold boot can [reuse the loader's memory](boot/loader/README.md)
 after the jump, for a total of 284 KiB ending at 0x3fce7000.
-It holds constants, zeroed BSS including the framebuffer, a 64-byte guard on a
+It holds constants, zeroed BSS, a 64-byte guard on a
 64-byte boundary and a 12 KiB downward-growing [stack](#stack). See `ram.map`
 for the USB diagnostic.
 
