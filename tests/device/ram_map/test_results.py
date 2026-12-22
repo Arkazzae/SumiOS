@@ -68,6 +68,19 @@ def edit(tag, phase=None, r=None, **fields):
     return change
 
 
+def rearranged(change):
+    """The good run with its numbered lines changed, then numbered and counted
+    again, so that only the list of expected lines can tell."""
+    rows = [line.split(" ", 1)[1] for line in run_log().split("\n")[1:-2]]
+    change(rows)
+    out = ["@ram-map"] + [f"#{i:02x} {row}" for i, row in enumerate(rows)]
+    return "\n".join(out + [f"@done lines={len(rows):08x}"]) + "\n"
+
+
+def position(rows, start):
+    return next(i for i, row in enumerate(rows) if row.startswith(start))
+
+
 class Parser(unittest.TestCase):
     def failed(self, text):
         verdict = results.judge(results.parse(text))
@@ -123,6 +136,37 @@ class Parser(unittest.TestCase):
                        edit("self", after=6), edit("cache", "set", dctrl=GOOD_DCTRL[64]),
                        edit("cache", "instr32", ictrl=GOOD_ICTRL[16])):
             self.assertEqual(self.failed(run_log(change)), set(results.RANGES))
+
+    def test_cache_mode_bits(self):
+        # 32 KB data and 16 KB instruction cache, enabled, 32-byte lines,
+        # with one thing wrong at a time.
+        for field, value in (("dctrl", 0x08), ("ictrl", 0x08), ("dctrl", 0x01),
+                             ("dctrl", 0x11), ("ictrl", 0x01)):
+            with self.subTest(field=field, value=value):
+                text = run_log(edit("cache", "set", **{field: value}))
+                verdict = results.judge(results.parse(text))
+                for name in results.RANGES:
+                    self.assertIn("cache mode wrong in set", verdict[name])
+
+    def test_line_list(self):
+        self.assertEqual(rearranged(lambda rows: None), run_log())
+
+        def drop(rows):
+            del rows[position(rows, "alias ")]
+
+        def swap(rows):
+            i = position(rows, "time what=data")
+            rows[i], rows[i + 1] = rows[i + 1], rows[i]
+
+        def repeat(rows):
+            i = position(rows, "funcs ")
+            rows.insert(i, rows[i])
+
+        for change, message in ((drop, "missing lines"), (swap, "out of order or repeated"),
+                                (repeat, "out of order or repeated")):
+            with self.subTest(change.__name__):
+                with self.assertRaisesRegex(results.Bad, message):
+                    results.parse(rearranged(change))
 
     def test_probe_and_host_must_agree(self):
         said = dict.fromkeys(results.RANGES, "passed") | {"low": "failed"}

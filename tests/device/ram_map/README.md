@@ -30,6 +30,15 @@ The four ABI words at 0x3FCE9700 are left out: the probe never reads or
 writes them, so it says nothing about them. It writes nothing from 0x3FCEEE34
 up, which is the ROM's.
 
+The end 0x3FCEEE34 is the ROM's own boundary (`dram0_rtos_reserved_start` in
+its layout table, the value ESP-IDF's heap uses), and 0x3FCED710–0x3FCEEE34
+holds the ROM's UART receive buffer, SPI download state and its exception and
+interrupt tables with the level 4 and 5 stacks, which ESP-IDF's
+`bootloader.ld` calls not easily reclaimable. So once the probe has filled the
+range, an exception through the ROM's vectors ends in an undefined place
+instead of the ROM's own dump: a hang is a possible symptom of any exception,
+not only of the caches.
+
 The probe's code is at 0x40380000 and its data and stack at 0x3FCA0000, so
 none of it lies in a range. `layout.py` checks that in the ELF file and the
 probe checks it again before it starts. `start.S` leaves the ROM's register
@@ -136,7 +145,7 @@ They write no lock register, and a reset clears the connection.
 ## If it stops
 
 A `#stage` line is printed before each step that could hang. The ROM waits
-for the cache without a limit, and an access fault goes to the ROM's handler,
-so the log then just ends; the runner reports the last stage, resets the chip
-and checks the installed system. `#abort` names a failed precondition:
-`overlap`, `cache-mode` or `no-image`.
+for the cache without a limit, and an exception can hang as described under
+Ranges, so the log then just ends; the runner reports the last stage, resets
+the chip and checks the installed system. `#abort` names a failed
+precondition: `overlap`, `cache-mode` or `no-image`.
