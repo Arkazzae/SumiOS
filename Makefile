@@ -631,6 +631,7 @@ test-s3-wifi: $(BUILD)/wifi_bridge $(BUILD)/wifi_tx_bridge $(BUILD)/wifi_manager
 # Breaks the manager in a copy and expects its tests to fail.
 test-s3-wifi-mutants:
 	$(PYTHON) -B targets/s3/tests/wifi_manager_mutants.py
+	$(PYTHON) -B targets/s3/tests/wifi_wpa3_mutants.py
 
 # Native Bluetooth LE host: host-only. Its P-256 runs on the shared
 # curve code, as in firmware. OpenSSL is only the oracle that
