@@ -1199,6 +1199,7 @@ static void note(const char *line)
 #include "tests/transfer_preview.h"
 #include "tests/recovery_preview.h"
 #include "tests/consent_preview.h"
+#include "tests/drive_preview.h"
 #endif
 
 int main(int argc, char **argv)
@@ -1304,7 +1305,8 @@ int main(int argc, char **argv)
         return 1;
     d.battery = -1;
     if (!preview(argv[14], &d, "Flash") || !recovery_preview(&d) ||
-        !consent_preview(&d) || !s3_adjust(PREF_LANGUAGE, -1) || !recovery_preview(&d) || !consent_preview(&d))
+        !consent_preview(&d) || !s3_adjust(PREF_LANGUAGE, -1) || !recovery_preview(&d) ||
+        !consent_preview(&d) || !drive_preview(&d))
         return 1;
 #else
     if (argc > 3) {
