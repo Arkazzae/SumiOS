@@ -93,8 +93,8 @@ album through `play_nami` while the Portal is open. Remove the pair before that 
 
 `game` means an app that asks for the large arena, `arena` in the plan. The arena lies over the memory
 of the player, the service jobs, Wi-Fi and the app page, so it is taken with `s3_arena_take` before
-the app opens and given back with `s3_arena_give` after it has closed. No app takes it yet, and
-nothing in the system calls either.
+the app opens and given back with `s3_arena_give` after it has closed. Both are called only by
+`targets/s3/app_host.c`, in `s3_app_opening` and `s3_app_close`.
 
 ## Output
 

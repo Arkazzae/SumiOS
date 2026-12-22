@@ -318,7 +318,17 @@ block out only when all of them say that they have. After a second it gives up
 and everything is as before, except that music has stopped. Music and the
 network are off while it is taken. The DMA buffers are at fixed places below
 it, in the range GDMA has read on the device. I2S has not been heard from
-there. Nothing in the system takes the arena yet.
+there.
+
+An app gets it by asking with
+[`OS_LARGE`](../../docs/reference/app.md#os_memory). `s3_app_opening` in
+[app_host.c](app_host.c) is the one place where an app of the library starts,
+and it opens a large one in the call that gets the arena. The order is always
+the same: the library's work, the question about the app's servers, then the
+take. The first two work in the page, which lies in the arena, so nothing
+reads it once the take has begun. Until the app is open the last picture stays,
+after 300 ms with "Opening…" in its place, and no key goes anywhere but Esc and
+`G0`, which cancel. If the USB drive gets the card meanwhile, the launch ends.
 
 ### IR Remote
 

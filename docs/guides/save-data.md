@@ -5,7 +5,8 @@ When the user comes back, the app should be where they left it. Up to 1 KB per v
 <!-- frame
 typedef struct { uint8_t version, bar, accent; uint16_t bpm; } saved_t;
 typedef struct { int count; saved_t is; int score, best; bool over; char draft[200]; const char *notice; } state_t;
-enum { VERSION = 1, BARS = 4 };
+enum { VERSION = 1, BARS = 4, LEVELS = 9 };
+static void build(uint8_t *world, size_t size, int level) { }
 -->
 
 ## Settings
@@ -59,6 +60,44 @@ Do not save in every frame. The value ends up in flash, which wears out, see [`o
 if (!os_save("draft", a->draft, strlen(a->draft)))
     a->notice = "Not saved: no room";
 ```
+
+## A large game
+
+48 KB of memory is enough for most games. A big map, or a picture put together in memory, can need more. A large app asks for a small state and one block of up to 200 KB. In its `os_app_t`, write `OS_LARGE(sizeof(game_t), 160 * 1024)` where `sizeof(game_t)` stood:
+
+```c
+typedef struct { uint8_t version, level; uint16_t x, y; } place_t;
+typedef struct { place_t at; int64_t started; } game_t;
+
+static void open(void *app, int64_t now)
+{
+    game_t *g = app;
+    size_t size;
+    uint8_t *world = os_memory(&size);
+    place_t was;
+    if (os_load("place", &was, sizeof was) == sizeof was && was.version == VERSION &&
+        was.level < LEVELS)
+        g->at = was;
+    g->started = now;
+    build(world, size, g->at.level); /* The same level gives the same world. */
+}
+
+static void close(void *app)
+{
+    game_t *g = app;
+    g->at.version = VERSION;
+    os_save("place", &g->at, sizeof g->at);
+}
+```
+
+`close` has one second, and the block is gone after it. So save where the player is, and build the block again in `open`. If the player changes the block, such as a map they draw, write each change to the [card](files.md) when it happens, a piece in each `draw`. Then only the last piece is left for `close`.
+
+The block is memory that the system uses for other things. While the game is open:
+
+- Music stops, and does not come back by itself. [`os_notes`](../reference/devices.md#os_notes) and [`os_tone`](../reference/system.md#os_tone) still sound
+- There is no network. A request answers `OS_OFFLINE`
+
+Opening it can take a second, until the memory is free. Only the [native build](../../targets/s3/README.md) opens a large app, the release system refuses it. The reference has [every answer](../reference/app.md#os_memory).
 
 ## Times
 

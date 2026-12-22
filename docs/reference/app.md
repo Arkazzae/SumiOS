@@ -123,6 +123,8 @@ The block is the memory that the player, the network and the services use in oth
 
 [`os_notes`](devices.md#os_notes), [`os_tone`](system.md#os_tone), files and saved values work as always. Only the native build opens a large app. The release system refuses it.
 
+[A large game](../guides/save-data.md#a-large-game) shows one, and what to save.
+
 ## Time and stack
 
 | Function | May take | Then |

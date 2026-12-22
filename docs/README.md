@@ -14,7 +14,7 @@ One task at a time:
 | --- | --- |
 | [Draw and animate](guides/draw-and-animate.md) | Move things smoothly and draw only what changed |
 | [Keys and typing](guides/keys-and-typing.md) | Handle held keys and Esc, and edit a line of text |
-| [Save data](guides/save-data.md) | Keep settings and scores, also across updates of your app |
+| [Save data](guides/save-data.md) | Keep settings and scores, also across updates of your app, and use more memory in a [large game](guides/save-data.md#a-large-game) |
 | [Files on the card](guides/files.md) | Read, list and safely save files |
 | [Sound](guides/sound.md) | Beep, and play music that goes on after the app closes |
 | [Get something from the internet](guides/internet.md) | Ask a web service over HTTPS, with an account if it needs one |
