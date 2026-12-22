@@ -44,6 +44,8 @@ enum {
     HOP_STORE = 1u << 9,            /* in HOP_CHANNEL: HOP_DATA into memory */
     HOP_DATA = 0x6000E148u,
     HOP_WORDS = 3,                  /* memory words per MHz, from 2400 */
+    HOP_READ = 0x6000E0C0u,         /* memory word at HOP_CHANNEL bits 7:0 */
+    HOP_READ_US = 1,
     HOP_POLL_US = 1,
     HOP_POLLS = 1000,
     HOP_TRIES = 3,
@@ -124,8 +126,9 @@ static void apply_analog(analog_t *a, const phy_analog_t *t, unsigned n)
 
 uint32_t phy_divider(unsigned mhz)
 {
-    /* f = (n + 32) * 30 MHz with the 40 MHz crystal: n = f / 30 - 32. */
-    return (uint32_t)(((uint64_t)mhz << 16) / 30u) - (32u << 16);
+    /* f = (n + 32) * 30 MHz with the 40 MHz crystal: n = f / 30 - 32. The
+     * shift stays within 32 bits: 2484 << 16 is 0x09b40000. */
+    return ((uint32_t)mhz << 16) / 30u - (32u << 16);
 }
 
 /* Step 1. Wi-Fi power domain on, clocks on, modem resets pulsed. */
@@ -344,19 +347,35 @@ static phy_status_t step_pll(phy_t *phy, unsigned channel, unsigned mhz)
     return PHY_OK;
 }
 
-/* The hop module writes the PLL from its own memory when it starts. Give it
- * this frequency's cap, mode and divider. The first word's third byte is a
+/* The hop module writes the PLL from its own memory when it starts: cap,
+ * mode and divider of the frequency. The first word's third byte is a
  * Bluetooth transmit power correction: none. */
+static uint32_t hop_word(const phy_t *phy, unsigned mhz, unsigned cap, unsigned i)
+{
+    return i == 0 ? (uint32_t)pll_mode(phy, cap) << 8 | (cap & 0xff) : i == 1 ? phy_divider(mhz) : 0;
+}
+
 static void step_hop_memory(const phy_t *phy, unsigned mhz, unsigned cap)
 {
-    const uint32_t word[HOP_WORDS] = {(uint32_t)pll_mode(phy, cap) << 8 | (cap & 0xff),
-                                      phy_divider(mhz), 0};
     for (unsigned i = 0; i < HOP_WORDS; i++) {
         field(phy, HOP_CHANNEL, 0xffu, HOP_WORDS * (mhz - 2400) + i);
-        wr(phy, HOP_DATA, word[i]);
+        wr(phy, HOP_DATA, hop_word(phy, mhz, cap, i));
         field(phy, HOP_CHANNEL, HOP_STORE, HOP_STORE);
         field(phy, HOP_CHANNEL, HOP_STORE, 0);
     }
+}
+
+/* The module loads this entry without the CPU, so nothing else would notice
+ * one that did not land. */
+static bool hop_memory_holds(const phy_t *phy, unsigned mhz, unsigned cap)
+{
+    for (unsigned i = 0; i < HOP_WORDS; i++) {
+        field(phy, HOP_CHANNEL, 0xffu, HOP_WORDS * (mhz - 2400) + i);
+        wait_us(phy, HOP_READ_US);
+        if (rd(phy, HOP_READ) != hop_word(phy, mhz, cap, i))
+            return false;
+    }
+    return true;
 }
 
 /* Step 8c. After the hop start the PLL must hold our values and be locked. */
@@ -523,6 +542,26 @@ phy_status_t phy_tune_mhz(phy_t *phy, unsigned mhz)
     step_hop_words(phy, mhz);
     s = step_hop_start(phy, mhz);
     return s != PHY_OK ? s : step_pll_check(phy, mhz, phy->cap[0]);
+}
+
+phy_status_t phy_hop_fill(phy_t *phy, unsigned first, unsigned last, unsigned step)
+{
+    if (first < PHY_HOP_LOW || last > PHY_HOP_HIGH || first > last || step - 1 >= PHY_HOP_HIGH)
+        return PHY_BAD_CHANNEL;
+    phy->channel = 0;
+    phy->tx = NULL;
+    field(phy, HOP_CHANNEL, HOP_SOFTWARE, HOP_SOFTWARE);
+    wait_us(phy, HOP_SOFTWARE_US);
+    for (unsigned mhz = first; mhz <= last; mhz += step) {
+        phy_status_t s = step_pll(phy, 0, mhz);
+        if (s != PHY_OK)
+            return s;
+        step_hop_memory(phy, mhz, phy->cap[0]);
+        if (!hop_memory_holds(phy, mhz, phy->cap[0]))
+            return PHY_NO_HOP;
+    }
+    field(phy, HOP_CHANNEL, HOP_SOFTWARE, 0);
+    return PHY_OK;
 }
 
 phy_status_t phy_start(phy_t *phy, const phy_config_t *config, unsigned channel)

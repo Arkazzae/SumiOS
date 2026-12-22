@@ -17,6 +17,8 @@ enum {
     PHY_CHANNELS = 13,
     PHY_MHZ_LOW = 2402,     /* Bluetooth's band, and 2 MHz more: */
     PHY_MHZ_HIGH = 2482,    /* it receives channel 39, 2480 MHz, from there */
+    PHY_HOP_LOW = 2400,     /* the frequencies the hop module's memory has */
+    PHY_HOP_HIGH = 2484,
     PHY_GAINS = 83,         /* steps of the receive gain ladder, 1 dB each */
     PHY_FE_GAINS = 12,      /* room for distinct front-end gains */
     PHY_BB_GAINS = 6,       /* room for distinct baseband stage sets */
@@ -57,7 +59,7 @@ typedef struct {
     phy_config_t config;
     unsigned channel;              /* 0 before the first tune, after a failed one and after phy_tune_mhz */
     /* VCO cap code per channel; 0 is the last frequency outside the channels:
-     * the calibration's, then that of phy_tune_mhz. */
+     * the calibration's, then that of phy_tune_mhz or phy_hop_fill. */
     uint16_t cap[PHY_CHANNELS + 1];
     uint16_t cap_low[PHY_CHANNELS + 1], cap_high[PHY_CHANNELS + 1];
     uint8_t pll_current;           /* the PLL's own choice, fixed at the first lock */
@@ -86,6 +88,14 @@ phy_status_t phy_tune(phy_t *phy, unsigned channel);
  * phy_tune. No AGC, baseband or Bluetooth register changes. A failure after
  * the range check leaves the PLL unusable until the next good tune. */
 phy_status_t phy_tune_mhz(phy_t *phy, unsigned mhz);
+
+/* Search the PLL's cap for first, first + step, ... up to last, 2400 to 2484
+ * MHz, and store each in the hop module's memory. Then the Bluetooth core
+ * chooses the frequency of each event, until the next phy_tune_mhz. Under
+ * 1 ms per frequency. Call as phy_tune_mhz, after every phy_start: the caps
+ * are right only for the current that start has found. After a failure
+ * software keeps the choice. phy_tune goes back to Wi-Fi. */
+phy_status_t phy_hop_fill(phy_t *phy, unsigned first, unsigned last, unsigned step);
 
 /* Pulse the MAC's reset with the baseband off, hold the transmitter off and
  * close the address filters, then restore the baseband enable. For the

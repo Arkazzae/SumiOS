@@ -1019,6 +1019,24 @@ Channel 39 then needs 2482 MHz, so that is where `phy_tune_mhz` ends. The PLL
 locks up to 2484 MHz (`pll-3`) [measured], and the memory has entries up to
 there. Reception on channel 39 has not been tried.
 
+### Entries for the Bluetooth core's own tuning
+
+In an advertising event or a connection 150 µs separate two packets, so
+software cannot tune in between. `phy_hop_fill` prepares the hop module for
+the core's own choice: a cap search per frequency, the entry, and a read-back
+of its three words. Then it clears bit 25 of `0x6000E0C4`. It has not run on a
+device: that is run 8 in [ble.md](ble.md#device-plan-passive-reception).
+
+It searches every frequency and does not interpolate. A search with a
+hop start took under 0.96 ms (`20261222-041727-product`) [measured], so the
+41 frequencies from 2402 to 2482 MHz that Bluetooth LE needs take about 40 ms,
+once per `phy_start`. Interpolating between five searched ones would
+save some 35 ms. Whether it is right is open: a window is about 9 codes wide,
+which leaves 4 to each side. Run 8 records all windows.
+
+`phy_divider` computes in 32 bits: 2484 · 2^16 fits. It needs no 64-bit
+division from the compiler's library.
+
 ### PLL current, lock window and hop memory
 
 **The hop module writes the PLL.** At a hop start it loads cap, mode and

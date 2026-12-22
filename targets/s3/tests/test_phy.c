@@ -41,6 +41,9 @@ static struct {
     uint32_t noise;            /* random state; 0 means exact means */
     uint32_t hop_memory[256];  /* power-on contents are junk */
     bool store_dead;           /* writes to it do not land */
+    unsigned store_loses;      /* neither does this one, counted from 1 */
+    unsigned stores;
+    bool window_falls;         /* a code lower for every 2 MHz more */
     int hop_flags;             /* lock flags after a hop start, if not 0 */
     unsigned bad_searches;     /* so many searches never report done */
     unsigned searches, own_searches; /* the second with its own current */
@@ -88,24 +91,32 @@ static uint32_t peek(uint32_t a)
     return *slot(a);
 }
 
+/* The code the window has moved for the divider in use. */
+static int window_falls(void)
+{
+    uint32_t n = (uint32_t)m.analog[0x63][3] << 16 | (uint32_t)m.analog[0x63][4] << 8 | m.analog[0x63][5];
+    int mhz = (int)(((n + (32u << 16)) * 30ull + 0x8000) >> 16);
+    return m.window_falls ? (2484 - mhz) / 2 : 0;
+}
+
 /* The PLL uses reg 2 bits 3:0 when bit 7 is set, else its own choice. The
  * lock window moves with the current, by two codes a step here. */
 static int window_shift(void)
 {
     uint8_t mode = m.analog[0x62][2];
     int used = mode & 0x80 ? mode & 15 : m.current;
-    return 2 * (m.current - used);
+    return 2 * (m.current - used) + window_falls();
 }
 
 static uint8_t analog_get(uint8_t block, uint8_t reg)
 {
     if (block == 0x62 && reg == 7) {
         m.pll_reads++;
-        uint8_t top = (uint8_t)((m.search_cap >> 8 & 1) << 2);
+        uint8_t top = (uint8_t)(((m.search_cap + window_falls()) >> 8 & 1) << 2);
         return top | ((!m.pll_never && !m.search_bad && m.pll_reads >= 3) ? 3 : 1);
     }
     if (block == 0x62 && reg == 5)
-        return (uint8_t)m.search_cap;
+        return (uint8_t)(m.search_cap + window_falls());
     if (block == 0x62 && reg == 6) {
         uint8_t mode = m.analog[0x62][2];
         return mode & 0x80 ? mode & 15 : m.current;
@@ -198,6 +209,8 @@ static uint32_t reg_read(void *context, uint32_t a)
         }
         return *p;
     }
+    if (a == 0x6000E0C0u)
+        return m.hop_memory[peek(0x6000E0C4u) & 0xff];
     if (a == 0x60006120u)
         return *p | m.tx_line;
     if (a == 0x60006110u && m.line_never)
@@ -290,7 +303,8 @@ static void reg_write(void *context, uint32_t a, uint32_t v)
         if (!m.hop_dead)
             *slot(0x6000E170u) = (*slot(0x6000E170u) & ~0x00fe0000u) | (v & 0xfeu) << 16;
     }
-    if (a == 0x6000E0C4u && v & 1u << 9 && !(old & 1u << 9) && !m.store_dead)
+    if (a == 0x6000E0C4u && v & 1u << 9 && !(old & 1u << 9) && ++m.stores != m.store_loses &&
+        !m.store_dead)
         m.hop_memory[v & 0xff] = peek(0x6000E148u);
     if (a == 0x6000E130u) {
         if (!(v & 1u << 17))
@@ -392,6 +406,9 @@ static void test_divider(void)
     CHECK_EQ(phy_divider(2462), 0x321111);
     CHECK_EQ(phy_divider(2400), 0x300000);
     CHECK_EQ(phy_divider(2464), 0x322222);
+    /* The formula in 64 bits, for all the hop memory has. */
+    for (unsigned mhz = PHY_HOP_LOW; mhz <= PHY_HOP_HIGH; mhz++)
+        CHECK_EQ(phy_divider(mhz), (uint32_t)(((uint64_t)mhz << 16) / 30u) - (32u << 16));
 }
 
 static void test_analog_bus(void)
@@ -836,6 +853,88 @@ static void test_tune_mhz(void)
     CHECK_EQ(peek(0x6000E0C4u), 0xc142284au);
 }
 
+static bool holds_junk(unsigned mhz)
+{
+    unsigned i = 3 * (mhz - 2400);
+    return m.hop_memory[i] == (0x5a5a5a5au ^ i) && m.hop_memory[i + 1] == (0x5a5a5a5au ^ (i + 1)) &&
+           m.hop_memory[i + 2] == (0x5a5a5a5au ^ (i + 2));
+}
+
+static void test_hop_fill(void)
+{
+    static const struct { unsigned first, last, step; } PLAN[] = {{2402, 2482, 2}, {2400, 2484, 1}, {2404, 2404, 5}};
+    phy_t phy;
+    phy_config_t config = {&IO, NULL};
+    for (unsigned p = 0; p < sizeof PLAN / sizeof *PLAN; p++) {
+        reset_model();
+        CHECK_EQ(phy_start(&phy, &config, 6), PHY_OK);
+        for (unsigned i = 0; i < 256; i++)
+            m.hop_memory[i] = 0x5a5a5a5au ^ i;
+        uint32_t before = rest();
+        unsigned starts = m.hop_starts, searches = m.searches;
+        m.window_falls = m.watch = true;
+        m.delays = 0;
+        phy.tx = &phy; /* a vouched power ends here */
+        CHECK_EQ(phy_hop_fill(&phy, PLAN[p].first, PLAN[p].last, PLAN[p].step), PHY_OK);
+        m.watch = false;
+        unsigned filled = 0;
+        for (unsigned mhz = 2400; mhz <= 2484; mhz++) {
+            if (mhz < PLAN[p].first || mhz > PLAN[p].last || (mhz - PLAN[p].first) % PLAN[p].step) {
+                CHECK(holds_junk(mhz));
+                continue;
+            }
+            unsigned d = mhz - 2400, cap = 0xce + (2484 - mhz) / 2;
+            filled++;
+            CHECK_EQ(m.hop_memory[3 * d], (0x87u | (cap >> 8) << 4) << 8 | (cap & 0xff));
+            CHECK_EQ(m.hop_memory[3 * d + 1], phy_divider(mhz));
+            CHECK_EQ(m.hop_memory[3 * d + 2], 0);
+        }
+        CHECK_EQ(m.searches, searches + filled);
+        CHECK_EQ(m.hop_starts, starts); /* the core will do that */
+        CHECK(!phy.tx);
+        CHECK(held());
+        CHECK_EQ(phy.channel, 0);
+        CHECK_EQ(peek(0x6000E0C4u) & ~0xffu, 0xc1422800u); /* the core owns it, steps as they were */
+        CHECK_EQ(rest(), before);
+        CHECK_EQ(m.foreign, 0);
+        CHECK_EQ(m.early, 0);
+        CHECK_EQ(m.forbidden, 0);
+    }
+    /* Out of range: nothing is written. */
+    phy.channel = 6;
+    unsigned writes = m.writes;
+    CHECK_EQ(phy_hop_fill(&phy, 2399, 2484, 1), PHY_BAD_CHANNEL);
+    CHECK_EQ(phy_hop_fill(&phy, 2400, 2485, 1), PHY_BAD_CHANNEL);
+    CHECK_EQ(phy_hop_fill(&phy, 2404, 2402, 1), PHY_BAD_CHANNEL);
+    CHECK_EQ(phy_hop_fill(&phy, 2402, 2404, 0), PHY_BAD_CHANNEL);
+    CHECK_EQ(phy_hop_fill(&phy, 2402, 2404, ~0u), PHY_BAD_CHANNEL);
+    CHECK_EQ(m.writes, writes);
+    CHECK_EQ(phy.channel, 6);
+    /* Failures leave the choice with software. Each word of the last entry
+     * is missed if it does not land. */
+    for (unsigned word = 1; word <= 3; word++) {
+        for (unsigned i = 0; i < 256; i++)
+            m.hop_memory[i] = 0x5a5a5a5au ^ i;
+        m.stores = 0;
+        m.store_loses = 6 + word;
+        CHECK_EQ(phy_hop_fill(&phy, 2402, 2406, 2), PHY_NO_HOP);
+        CHECK_EQ(peek(0x6000E0C4u) >> 25 & 1, 1);
+    }
+    m.store_loses = 0;
+    m.no_window = true;
+    CHECK_EQ(phy_hop_fill(&phy, 2402, 2482, 2), PHY_NO_LOCK);
+    CHECK_EQ(peek(0x6000E0C4u) >> 25 & 1, 1);
+    m.no_window = false;
+    m.busy_never = true;
+    CHECK_EQ(phy_hop_fill(&phy, 2402, 2482, 2), PHY_TIMEOUT);
+    m.busy_never = false;
+    /* And back to Wi-Fi. */
+    CHECK_EQ(phy_hop_fill(&phy, 2402, 2482, 2), PHY_OK);
+    m.window_falls = false;
+    CHECK_EQ(phy_tune(&phy, 6), PHY_OK);
+    CHECK_EQ(peek(0x6000E0C4u), 0xc142284au);
+}
+
 static void test_pll(void)
 {
     phy_t phy;
@@ -1062,6 +1161,7 @@ int main(void)
     test_calibration_fails();
     test_never_ready();
     test_tune_mhz();
+    test_hop_fill();
     test_pll();
     CHECK(strcmp(phy_status_name(PHY_NO_LOCK), "no lock") == 0);
     TEST_END();

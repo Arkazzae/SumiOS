@@ -1026,6 +1026,7 @@ that exist only for Wi-Fi, the spur filter and the top octet of
 
 Every step only receives. The main session starts the runs. Runs 1, 2, 4,
 5, 6 and 7 are done and the receiver hears. Run 6 took the place of run 3.
+Run 8 is next.
 
 **Images.** Runs 1 to 6 used six lab images in RAM, loaded through the ROM's download
 mode, no flash write. They hold our receive PHY, core.c, a tuning call as
@@ -1045,6 +1046,7 @@ PHY function, a link layer or an active scan.
 | 5. Gain | 2 min | Bluetooth owns the receiver. Its gain, then the fallbacks again: see below |
 | 6. Middle | 2.5 min | Where exactly the receiver hears, and what of the set-up it needs: see below |
 | 7. Product | 65 s | Only code of this repository, without any library: see below |
+| 8. Own tuning | 65 s | The core chooses the frequency, from entries of our own: see below |
 | 3. Leave out | — | Part of run 6 |
 
 The board is reset once after each run and the installed firmware must
@@ -1207,6 +1209,50 @@ arbiter and the transmit lines count there too.
   `phy_tune_mhz` in it, so a cap search takes less than that.
 - The receiver stops and starts again without a new `phy_start`.
 - Between channels the scan is deaf for about 1 ms in 100.
+
+Run 8 asks whether the core tunes itself. The code is the same, and
+[phy_hop_fill](../phy/phy.h) is new. scan.c is unchanged: its tuning hook does nothing
+when the core owns the frequency. Bit 25 of `0x6000E0C4` is then clear.
+Every trial listens on 37, 38 and 39 in turn, 100 ms each.
+
+| Trial | Hop memory | Who tunes | Asks |
+| --- | --- | --- | --- |
+| `soft_1`, 9 s | its own three entries | software, as in run 7 | Is there something to hear? |
+| `false_entries`, 3 s | all 85 entries lead to 2441 MHz | the core | Does the core load them? |
+| `core_1`, 9 s | filled for 2402 to 2482 MHz in steps of 2 | the core | Does it hear? |
+| `receive_2`, `receive_6`, 3 s each | the same | the core, bits 23:20 at 2 and at 6 instead of 4 | Do these bits hold the step for receiving? |
+| `transmit_4`, 6 s | the same | the core, bits 19:16 at 4 instead of 2 | Are the others idle in reception? |
+| `core_2`, 9 s | the same | the core | Still the same? |
+| `soft_2`, 9 s | its own three entries | software | The same air as at the start? |
+
+Before `core_1` the entries are made false again, so none that `libphy` left can
+help. In every event the image reads where the module says it is (`0x6000E170`
+bits 23:17) and, 30 ms in, the divider, cap and lock flags in the PLL. It
+measures how long the module is busy in the first 2 ms of an event. Before
+the trials it searches all 85 frequencies one by one and records each
+window and its time. At the end the memory gets back what it held.
+
+If `core_1` has fewer than 10 good PDUs, three more trials follow: the upper half of
+`0x6003509C` at `0x0C80`, bit 29 of `0x6000E0C4` clear, and both. The library
+sets them with the hardware's choice of frequency `[static]`
+`set_chan_freq_hw_init`. Our PHY leaves the first at 0, because Wi-Fi
+was deaf with it. Both are put back.
+
+The rule, written before the run:
+
+| Result | Consequence |
+| --- | --- |
+| A transmit line not 0, output lost, a failed start or poll, or fewer than 10 good PDUs on a channel in `soft_1` or `soft_2` | The run decides nothing and is repeated |
+| `core_1` and `core_2` each have 60 % of the mean of the two `soft` trials, at least 10 good PDUs on each channel, and the module and the PLL stood 2 MHz above the channel in every event | The core tunes itself. The driver leaves the frequency to it |
+| `false_entries` has no good PDU, and the PLL stood at 2441 MHz | The core loads this memory, and `core_1` heard through our entries |
+| `receive_2` and `receive_6` have no good PDU, and the module stood on the channel and 4 MHz above it | Bits 23:20 are the step for receiving |
+| `transmit_4` has 60 % of the mean | Bits 19:16 do nothing in reception. That they are the step for transmitting stays `[hypothesis]` |
+| `core_1` is silent and a further trial hears | That word is needed. It goes into the driver only after a second run |
+| Anything else | Nothing goes into the driver |
+
+Interpolation between searched frequencies is allowed later only if, from
+2402, 2422, 2442, 2462 and 2482 MHz, every middle between them is met within
+one code. The windows and times are a record otherwise.
 
 Silence rests on the status bit, the pbus lines and the argument above.
 A second radio that watches 2402, 2426 and 2480 MHz would prove it from
