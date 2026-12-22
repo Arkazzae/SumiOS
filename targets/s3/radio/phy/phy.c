@@ -29,6 +29,8 @@ enum {
     HOP_WORD = 0x6000E168u,         /* bits 31:24  f - 2400, bits 15:8 per channel */
     HOP_DONE = 0x6000E170u,         /* bits 23:17  f - 2400, set by the module */
     HOP_START = 1u << 8,            /* in HOP_CHANNEL */
+    HOP_SOFTWARE = 1u << 25,        /* in HOP_CHANNEL: not the Bluetooth core */
+    HOP_SOFTWARE_US = 2,
     HOP_POLL_US = 1,
     HOP_POLLS = 1000,
     HOP_TRIES = 3,
@@ -249,14 +251,19 @@ static phy_status_t step_rx_calibration(phy_t *phy)
     return s;
 }
 
-/* Step 7. Per-channel digital words: frequency-hop memory and the spur
- * filter. */
-static phy_status_t step_channel_words(const phy_t *phy, unsigned channel, unsigned mhz)
+/* The frequency in the hop module's words. */
+static void step_hop_words(const phy_t *phy, unsigned mhz)
 {
     uint32_t d = mhz - 2400;
     field(phy, HOP_CHANNEL, 0xffu, 2 * d);
     field(phy, HOP_OFFSET, 0x1ff40000u, (mhz - 2144) << 20);
     field(phy, HOP_WORD, 0xff000000u, d << 24);
+}
+
+/* Step 7. Per-channel digital words: hop module and the spur filter. */
+static phy_status_t step_channel_words(const phy_t *phy, unsigned channel, unsigned mhz)
+{
+    step_hop_words(phy, mhz);
     field(phy, BB_TUNED, 1u << 31, 1u << 31);
     for (unsigned i = 0; i < PHY_CHANNEL_WORD_COUNT; i++) {
         const phy_channel_word_t *w = &PHY_CHANNEL_WORDS[i];
@@ -324,6 +331,7 @@ phy_status_t phy_tune(phy_t *phy, unsigned channel)
 {
     if (channel < 1 || channel > PHY_CHANNELS)
         return PHY_BAD_CHANNEL;
+    field(phy, HOP_CHANNEL, HOP_SOFTWARE, 0);
     unsigned mhz = 2407 + 5 * channel;
     phy_status_t s = step_pll(phy, channel, mhz);
     if (s != PHY_OK)
@@ -332,6 +340,21 @@ phy_status_t phy_tune(phy_t *phy, unsigned channel)
     phy_status_t w = step_channel_words(phy, channel, mhz);
     s = step_hop_start(phy, mhz);
     return s != PHY_OK ? s : w;
+}
+
+phy_status_t phy_tune_mhz(phy_t *phy, unsigned mhz)
+{
+    if (mhz < PHY_MHZ_LOW || mhz > PHY_MHZ_HIGH)
+        return PHY_BAD_CHANNEL;
+    phy->channel = 0;
+    /* Before the PLL moves, so that the Bluetooth core cannot move it too. */
+    field(phy, HOP_CHANNEL, HOP_SOFTWARE, HOP_SOFTWARE);
+    wait_us(phy, HOP_SOFTWARE_US);
+    phy_status_t s = step_pll(phy, 0, mhz);
+    if (s != PHY_OK)
+        return s;
+    step_hop_words(phy, mhz);
+    return step_hop_start(phy, mhz);
 }
 
 phy_status_t phy_start(phy_t *phy, const phy_config_t *config, unsigned channel)

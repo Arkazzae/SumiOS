@@ -959,6 +959,27 @@ held then: four BSSIDs on channel 1 at delivery 0.98–1.00 and −73 to
 −75 dBm in both channel 1 dwells, one network on channel 11 at −97,
 and nothing on channel 6.
 
+### Tuning by frequency for the Bluetooth receiver
+
+`phy_tune_mhz` tunes to 2402–2480 MHz. It first sets `0x6000E0C4` bit 25
+and waits 2 µs, so software and not the Bluetooth core chooses the
+channel. libphy does the same before a software tune
+(`ram_phy_dis_hw_set_freq`) [static]. Then it runs the same PLL step and
+the same hop start as `phy_tune`, but writes only the frequency into the
+hop module: no spur filter, hop byte, AGC or baseband word. `phy_tune`
+clears bit 25 again. `phy_stop` sets it, so a start after a stop has it set
+until the last tune of that start.
+
+Open: the hop start replaces the VCO cap that the PLL step chose. In
+`20261222-020008-scan` (`ble-rx`) it read `e6`, `d5` and `ae` at 2402, 2426
+and 2480 MHz after every hop start, where our own step had chosen `e5` or
+`e6`, `d4`, and `ae` or `af` [measured]. The module writes the PLL from its
+own memory: 85 frequencies, three words each, with the nine-bit cap in the
+first and the divider in the second [static, `get_rf_freq_init`,
+`wr_rf_freq_mem`]. Our code does not fill that memory. So the values must
+have been left by an earlier run of libphy, and a board where libphy has
+not run since power-on may be tuned wrongly after `PHY_OK` [hypothesis].
+
 ### B3: product image against the reference, same hour
 
 Product `phy/` with the hop reset and the hop start, no lab wrapper,

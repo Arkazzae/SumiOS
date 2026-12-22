@@ -15,6 +15,8 @@
 enum {
     PHY_SPIN = 100000,    /* polls before a hardware handshake times out */
     PHY_CHANNELS = 13,
+    PHY_MHZ_LOW = 2402,     /* Bluetooth's band */
+    PHY_MHZ_HIGH = 2480,
     PHY_GAINS = 83,         /* steps of the receive gain ladder, 1 dB each */
     PHY_FE_GAINS = 12,      /* room for distinct front-end gains */
     PHY_BB_GAINS = 6,       /* room for distinct baseband stage sets */
@@ -52,8 +54,10 @@ typedef struct {
 
 typedef struct {
     phy_config_t config;
-    unsigned channel;              /* 0 until the first tune */
-    uint8_t cap[PHY_CHANNELS + 1]; /* VCO cap code per channel; 0 is calibration */
+    unsigned channel;              /* 0 before the first tune and after phy_tune_mhz */
+    /* VCO cap code per channel; 0 is the last frequency outside the channels:
+     * the calibration's, then that of phy_tune_mhz. */
+    uint8_t cap[PHY_CHANNELS + 1];
     uint8_t cap_low[PHY_CHANNELS + 1], cap_high[PHY_CHANNELS + 1];
     int16_t temperature_x10;       /* degrees C times 10, last reading */
     uint8_t tsens_raw;
@@ -69,6 +73,13 @@ phy_status_t phy_start(phy_t *phy, const phy_config_t *config, unsigned channel)
 
 /* Retune to channel 1..13. Call with the MAC asleep. */
 phy_status_t phy_tune(phy_t *phy, unsigned channel);
+
+/* Tune to 2402..2480 MHz for the Bluetooth receiver. Call after phy_start
+ * succeeded, with the Wi-Fi MAC asleep and no Bluetooth event running.
+ * Software then chooses the channel, not the Bluetooth core, until the next
+ * phy_tune. No AGC, baseband or Bluetooth register changes. A failure after
+ * the range check leaves the PLL unusable until the next good tune. */
+phy_status_t phy_tune_mhz(phy_t *phy, unsigned mhz);
 
 /* Read the on-chip temperature sensor. */
 phy_status_t phy_temperature(phy_t *phy);

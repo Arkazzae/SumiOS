@@ -38,6 +38,10 @@ static struct {
     uint32_t gain[256][2];
     uint32_t tx_line;          /* what block 4 reads back, whatever resets do */
     uint32_t noise;            /* random state; 0 means exact means */
+    bool watch;                /* a tune by frequency is running */
+    unsigned writes, foreign;  /* writes; those outside the PLL and hop module */
+    unsigned early;            /* PLL writes before software owned the channel */
+    unsigned owned_at;         /* delay count when it did */
 } m;
 
 /* The offsets the model receiver needs: DAC 1 per front-end gain, DAC 2
@@ -180,6 +184,18 @@ static void reg_write(void *context, uint32_t a, uint32_t v)
     uint32_t old = *slot(a);
     if (m.manual && !manual_allowed(a))
         m.forbidden++;
+    m.writes++;
+    if (m.watch) {
+        if (a == 0x6000E0C4u && v >> 25 & 1 && !(old >> 25 & 1))
+            m.owned_at = m.delays;
+        bool pll = a == ANALOG_HOST1 && ((v & 0xff) == 0x62 || (v & 0xff) == 0x63);
+        if (!pll && a != ANALOG_GATE && a != ANALOG_ENABLE && a != 0x6000E0C4u &&
+            a != 0x6000E150u && a != 0x6000E168u)
+            m.foreign++;
+        if (pll && v & ANALOG_WRITE &&
+            (!(peek(0x6000E0C4u) >> 25 & 1) || m.delays < m.owned_at + 2))
+            m.early++;
+    }
     if (a == 0x6000E0C4u && v & 1u << 8 && !(*slot(a) & 1u << 8)) {
         m.hop_starts++;
         m.hop_busy = 2;
@@ -606,6 +622,104 @@ static void test_never_ready(void)
     CHECK_EQ(m.forbidden, 0);
 }
 
+/* Everything the model holds apart from the PLL and the hop module. */
+static uint32_t rest(void)
+{
+    uint32_t sum = 0;
+    for (unsigned i = 0; i < m.used; i++)
+        if (m.addr[i] < 0x6000E000u || m.addr[i] >= 0x6000F000u)
+            sum = (sum ^ m.addr[i] ^ m.value[i]) * 16777619u;
+    for (unsigned b = 0x60; b < 0x70; b++)
+        for (unsigned r = 0; r < 64; r++)
+            if (b != 0x62 && b != 0x63)
+                sum = (sum ^ m.analog[b][r]) * 16777619u;
+    return sum;
+}
+
+static void test_tune_mhz(void)
+{
+    static const struct { unsigned mhz; uint32_t divider; } AT[] = {
+        {2402, 0x301111}, {2426, 0x30dddd}, {2480, 0x32aaaa}, {2441, 0x315dddu},
+    };
+    reset_model();
+    phy_t phy;
+    phy_config_t config = {&IO, NULL};
+    CHECK_EQ(phy_start(&phy, &config, 6), PHY_OK);
+    uint32_t before = rest();
+    for (unsigned i = 0; i < sizeof AT / sizeof *AT; i++) {
+        unsigned d = AT[i].mhz - 2400, starts = m.hop_starts;
+        phy.channel = 6;
+        *slot(0x6000E0C4u) &= ~(1u << 25);
+        m.search_cap = 0xcc + (int)i;
+        m.window_low = 0xc0 + (int)i;
+        m.window_high = 0xd0 + (int)i;
+        m.delays = 0;
+        m.watch = true;
+        CHECK_EQ(phy_tune_mhz(&phy, AT[i].mhz), PHY_OK);
+        m.watch = false;
+        CHECK_EQ(phy.channel, 0);
+        CHECK_EQ((uint32_t)m.analog[0x63][3] << 16 | (uint32_t)m.analog[0x63][4] << 8 |
+                 m.analog[0x63][5], AT[i].divider);
+        CHECK_EQ(m.analog[0x62][1], 0xc8 + i);
+        CHECK_EQ(phy.cap[0], 0xc8 + i);
+        CHECK_EQ(phy.cap[6], 0xce);
+        CHECK_EQ(m.analog[0x62][2] & 0x80, 0x80);
+        CHECK_EQ(peek(0x6000E0C4u), 0xc3422800u | 2 * d);
+        CHECK_EQ(peek(0x6000E150u) >> 20 & 0x1ff, AT[i].mhz - 2144);
+        CHECK_EQ(peek(0x6000E168u) & 0xff00ff00u, d << 24 | 0xff00u);
+        CHECK_EQ(peek(0x6000E14Cu) >> 24, 0xff);
+        CHECK_EQ(peek(0x6000E170u) >> 17 & 0x7f, d);
+        CHECK_EQ(m.hop_starts, starts + 1);
+    }
+    CHECK_EQ(rest(), before);
+    CHECK_EQ(m.foreign, 0);
+    CHECK_EQ(m.early, 0);
+    CHECK_EQ(m.forbidden, 0);
+
+    /* Out of range: nothing is written and the channel stays known. */
+    phy.channel = 6;
+    unsigned writes = m.writes;
+    CHECK_EQ(phy_tune_mhz(&phy, 2401), PHY_BAD_CHANNEL);
+    CHECK_EQ(phy_tune_mhz(&phy, 2481), PHY_BAD_CHANNEL);
+    CHECK_EQ(phy_tune_mhz(&phy, 0), PHY_BAD_CHANNEL);
+    CHECK_EQ(phy_tune(&phy, 14), PHY_BAD_CHANNEL);
+    CHECK_EQ(m.writes, writes);
+    CHECK_EQ(phy.channel, 6);
+
+    /* Failures: the channel is unknown and software keeps the choice. */
+    m.no_window = true;
+    CHECK_EQ(phy_tune_mhz(&phy, 2402), PHY_NO_LOCK);
+    CHECK_EQ(phy.channel, 0);
+    CHECK_EQ(peek(0x6000E0C4u) >> 25 & 1, 1);
+    m.no_window = false;
+    m.hop_dead = true;
+    CHECK_EQ(phy_tune_mhz(&phy, 2404), PHY_NO_HOP);
+    m.hop_dead = false;
+    m.hop_stuck = true;
+    CHECK_EQ(phy_tune_mhz(&phy, 2404), PHY_TIMEOUT);
+    m.hop_stuck = false;
+    m.busy_never = true;
+    CHECK_EQ(phy_tune_mhz(&phy, 2404), PHY_TIMEOUT);
+    m.busy_never = false;
+
+    /* Back on a Wi-Fi channel, also when its tune then fails. */
+    CHECK_EQ(phy_tune(&phy, 1), PHY_OK);
+    CHECK_EQ(phy.channel, 1);
+    CHECK_EQ(peek(0x6000E0C4u), 0xc1422818u);
+    CHECK_EQ(peek(0x6000E168u) & 0xff00ff00u, 0x0c001700u);
+    CHECK_EQ(phy_tune_mhz(&phy, 2480), PHY_OK);
+    m.no_window = true;
+    CHECK_EQ(phy_tune(&phy, 1), PHY_NO_LOCK);
+    CHECK_EQ(peek(0x6000E0C4u) >> 25 & 1, 0);
+    m.no_window = false;
+
+    /* phy_stop leaves the bit set; a new start clears it. */
+    phy_stop(&phy);
+    CHECK_EQ(peek(0x6000E0C4u) >> 25 & 1, 1);
+    CHECK_EQ(phy_start(&phy, &config, 6), PHY_OK);
+    CHECK_EQ(peek(0x6000E0C4u), 0xc142284au);
+}
+
 int main(void)
 {
     test_divider();
@@ -615,6 +729,7 @@ int main(void)
     test_calibration();
     test_calibration_fails();
     test_never_ready();
+    test_tune_mhz();
     CHECK(strcmp(phy_status_name(PHY_NO_LOCK), "no lock") == 0);
     TEST_END();
 }
