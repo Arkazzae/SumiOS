@@ -974,6 +974,26 @@ hop module: no spur filter, hop byte, AGC or baseband word. `phy_tune`
 clears bit 25 again. `phy_stop` sets it, so a start after a stop has it set
 until the last tune of that start.
 
+**The Bluetooth receiver sits 2 MHz above its channel.** The caller of
+`phy_tune_mhz` must add 2 MHz for reception. With both sides of the
+coexistence set up, the core heard 54, 55 and 53 good PDUs in three trials
+tuned 2 MHz above the channel, and none on it or 1 MHz above, or 1 or 2 MHz
+below (`20261222-031356-gain`) [measured].
+
+The hop module carries the same number. `0x6000E0C4` has two four-bit fields,
+19:16 and 23:20. libphy sets them to 2 and 4 (`set_chan_freq_hw_init`)
+[static], and our table holds the same values. The core numbers frequencies
+from 2402 MHz, the memory from 2400 MHz. So 2 leads to the channel itself and
+4 to 2 MHz above it. Reading: 19:16 is the step for transmitting, 23:20 the
+one for receiving, and the receiver works 2 MHz beside the carrier
+[hypothesis]. Two things fit: the library's Bluetooth test tone tunes to the
+channel itself (`bt_tx_tone`) [static], and reception needs the 2 MHz. When
+software owns the channel (bit 25), the module adds neither step: the PLL
+ends on the divider of the frequency asked for (`pll-3`) [measured].
+
+Channel 39 then needs 2482 MHz. `phy_tune_mhz` stops at 2480, so that channel
+has not been tried. The memory has entries up to 2484 MHz.
+
 ### PLL current, lock window and hop memory
 
 **The hop module writes the PLL.** At a hop start it loads cap, mode and
@@ -1023,7 +1043,23 @@ right first.
 `phy.c` now takes all four bits, and sets them before every cap search,
 because a hop start may have left another current in reg 2. It writes its own
 memory entry before each hop start and compares the PLL with it afterwards.
-Not yet run on a device.
+
+`20261222-031623-pll-3` tested this with junk in the memory before every
+start but the first [measured]:
+
+- 1682 starts and 171 single tunes, none failed, no search repeated.
+- The PLL found current 4 in 1272 starts, 5 in 99 and 6 in 311. Every centre
+  was within 1 code of the median of its frequency and current. The third
+  centre of a start was 0 or 1 below the first; before it was 13.
+- The window moves down steadily with the current, about 1.7 codes a step, on
+  2412, 2437 and 2480 MHz.
+- A memory entry that did not land gave `PHY_NO_LOCK` in 8 of 8 cases.
+- On channel 1 our entry heard 1841 beacons of four networks, the entry
+  libphy had left 1821.
+
+**Still open: a board where libphy never ran.** The junk shows that the old
+contents of the hop memory no longer matter. This board has had libphy's full
+calibration many times, and other state that outlives a reset may remain.
 
 **Still open: one start without a lock.** `20261222-020655-d2a` returned
 `PHY_NO_LOCK` on the first start after a load. `pll-1` made 1682 starts in
@@ -1169,8 +1205,8 @@ and retries cover that for data. A pass that estimates the values took
 - RC filter, digital LDO and bias trim searches. Their results are in
   the tables as measured values (`blk 0x6A` reg 4 and the
   `blk 0x64` values are unsettled).
-- The own gain ladder and the fixed filter trims have not received a frame
-  yet.
+- The own gain ladder and the fixed filter trims receive (`pll-3`). How they
+  compare with the captured values has no valid verdict yet.
 - RX IQ correction: stays zero, see above. Open: why −1, −1 in the fields
   helps although the image is small without it.
 - Noise floor and CCA loop.
