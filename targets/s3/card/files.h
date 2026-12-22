@@ -1,7 +1,8 @@
 #pragma once
 #include "sumios/files.h"
 
-/* Called on every app exit, including G0 and app-requested close. */
+/* Called on every app exit, including G0 and app-requested close. An OS_WRITE
+ * file still open is dropped, an OS_APPEND one keeps what was written. */
 void s3_files_release(void);
 
 /* The last time the card was looked for, it answered but held no FAT16 or

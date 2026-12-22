@@ -14,7 +14,7 @@ typedef struct { int count; os_file_t *file; char text[2048]; size_t length; } s
 
 **Speed.** Reading a few kilobytes takes milliseconds. Split larger work between several calls of `draw`.
 
-**Open at a time:** 4 files and folders together. The system closes what is still open when the app closes, but then nobody sees whether the last bytes arrived.
+**Open at a time:** 4 files and folders together. When the app closes, the native build and the simulator drop a file still open with `OS_WRITE`: the old content stays, and a new file stays empty. One open with `OS_APPEND` keeps what was written. The release system closes both as they are, so half a file can take the place of the old one. Close every file yourself: only then you see whether it arrived.
 
 ## os_error
 
@@ -44,14 +44,14 @@ Opens a file.
 | `mode` | File exists | File is missing |
 | --- | --- | --- |
 | `OS_READ` (0) | Reads from the start | `OS_NOT_FOUND` |
-| `OS_WRITE` (1) | Empties it | Creates it |
+| `OS_WRITE` (1) | Replaces all of it on `os_close` | Creates it, empty until `os_close` |
 | `OS_APPEND` (2) | Goes on at its end | Creates it |
 
 **Returns** the file, or `NULL` with the reason in [`os_error`](#os_error). The folder has to exist: [`os_make_folder`](#os_make_folder) creates it. A folder cannot be opened as a file: reading one gives `OS_NOT_FOUND`, writing one `OS_FAILED`.
 
 A file is open for reading or for writing, not both. Close it with [`os_close`](#os_close) also after an error.
 
-On the release system `OS_WRITE` empties the old file at once, so a crash before `os_close` loses it. Write to a second name and [rename](#os_rename) it for anything that matters. The native build keeps the old content until `os_close`.
+On the release system `OS_WRITE` empties the old file at once, so a crash before `os_close` loses it. Write to a second name and [rename](#os_rename) it for anything that matters. On the native build and in the simulator the file is replaced as a whole by an `os_close` that returns `true`, or not at all, so the card needs room for the old and the new content together. `OS_APPEND` works on a copy too.
 
 ```c
 os_file_t *file = os_open("/notes/weekend.txt", OS_READ);
@@ -79,7 +79,7 @@ bool os_write(os_file_t *file, const void *data, size_t size);
 
 Writes bytes at the current place.
 
-**Returns** `true` when all were taken. `false` with `OS_FULL` when the card is full, in which case a part may have been written. The bytes are safe only after [`os_close`](#os_close).
+**Returns** `true` when all were taken. `false` with `OS_FULL` when the card is full, in which case a part may have been written. On the native build and in the simulator every later write to this file fails too, and `os_close` returns `false` and keeps the old content. The bytes are safe only after [`os_close`](#os_close).
 
 ## os_seek
 
@@ -97,7 +97,7 @@ bool os_close(os_file_t *file);
 
 Closes the file. It cannot be used afterwards, whatever the result.
 
-**Returns** `true` when everything written has arrived on the card. Check it: this is where a full card or one pulled out shows. Closing `NULL` returns `false` on the device and crashes the simulator.
+**Returns** `true` when everything written has arrived on the card. Check it: this is where a full card or one pulled out shows. On `false` the native build and the simulator keep the old content. Closing `NULL` returns `false` on the device and crashes the simulator.
 
 ```c
 os_file_t *file = os_open("/notes/new.txt", OS_WRITE);

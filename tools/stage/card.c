@@ -1,4 +1,7 @@
-/* The microSD card of the stage. It lives in memory, so every test starts with an empty one. */
+/* The microSD card of the stage. It lives in memory, so every test starts with an empty one.
+ *
+ * As on a device, a file open for writing has content and space of its own. os_close puts them in
+ * the place of the old ones, or drops them when a write has failed. */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -19,13 +22,21 @@ static struct node {
 struct os_file {
     struct node *node;
     size_t at;
-    bool writes;
+    bool writes, append;
+    os_error_t failed; /* Why the content of a writer can no longer become the file. */
+    uint8_t *data;     /* What a writer has written. */
+    size_t size;
+    os_file_t *next;
 };
 
 struct os_folder {
     char path[OS_PATH_MAX + 1];
     int next;
+    os_folder_t *next_open;
 };
+
+static os_file_t *files;
+static os_folder_t *folders;
 
 static bool card_in = true;
 static uint64_t room = 1u << 30;
@@ -112,28 +123,48 @@ static void empty(struct node *n)
     stage_changed();
 }
 
-static bool put(struct node *n, size_t at, const void *data, size_t size)
+/* Grows the content of a writer as needed. */
+static bool put(os_file_t *f, const void *data, size_t size)
 {
-    size_t end = at + size, more = end > n->size ? end - n->size : 0;
+    size_t end = f->at + size, more = end > f->size ? end - f->size : 0;
     if (more > room)
         return result(OS_FULL);
     if (more) {
-        n->data = realloc(n->data, end);
-        stage_require(n->data, "no memory");
-        memset(n->data + n->size, 0, more);
-        n->size = end;
+        f->data = realloc(f->data, end);
+        stage_require(f->data, "no memory");
+        memset(f->data + f->size, 0, more);
+        f->size = end;
         room -= more;
     }
     if (size)
-        memcpy(n->data + at, data, size);
-    n->changed = stage_seconds();
-    stage_changed();
+        memcpy(f->data + f->at, data, size);
+    f->at = end;
     return result(OS_OK);
 }
 
+/* What a file holds from now on. The space of `size` bytes is already taken. */
+static void swap_content(struct node *n, uint8_t *data, size_t size)
+{
+    empty(n);
+    n->data = data;
+    n->size = size;
+}
+
+static bool written_now(const struct node *n)
+{
+    for (const os_file_t *f = files; f; f = f->next)
+        if (f->node == n && f->writes)
+            return true;
+    return false;
+}
+
+/* What was being written is lost with a card that is taken out, also when it comes back. */
 void stage_card_in(bool in)
 {
     card_in = in;
+    for (os_file_t *f = files; f && !in; f = f->next)
+        if (f->writes)
+            f->failed = OS_NO_CARD;
 }
 
 void stage_card_space(uint32_t free_kb)
@@ -155,7 +186,9 @@ void stage_bytes(const char *path, const void *data, size_t size)
     struct node *n = find(path);
     n = n ? n : add(path, false);
     empty(n);
-    stage_require(put(n, 0, data, size), "the card of the stage is full");
+    os_file_t whole = {0};
+    stage_require(put(&whole, data, size), "the card of the stage is full");
+    swap_content(n, whole.data, whole.size);
 }
 
 void stage_file(const char *path, const char *text)
@@ -206,14 +239,25 @@ os_file_t *os_open(const char *path, os_mode_t mode)
         result(mode == OS_READ ? OS_NOT_FOUND : OS_FAILED);
         return NULL;
     }
+    if (n && written_now(n)) {
+        result(OS_FAILED);
+        return NULL;
+    }
     if (!take_place())
         return NULL;
     n = n ? n : add(path, false);
-    if (mode == OS_WRITE)
-        empty(n);
-    os_file_t *file = malloc(sizeof *file);
+    os_file_t *file = calloc(1, sizeof *file);
     stage_require(file, "no memory");
-    *file = (os_file_t){n, mode == OS_APPEND ? n->size : 0, mode != OS_READ};
+    file->node = n;
+    file->writes = mode != OS_READ;
+    file->append = mode == OS_APPEND;
+    if (file->append && !put(file, n->data, n->size)) { /* A copy, as on a device. */
+        free(file);
+        open_now--;
+        return NULL;
+    }
+    file->next = files;
+    files = file;
     return file;
 }
 
@@ -230,11 +274,11 @@ size_t os_read(os_file_t *file, void *data, size_t size)
 
 bool os_write(os_file_t *file, const void *data, size_t size)
 {
-    if (!result(card_in ? file->writes ? OS_OK : OS_FAILED : OS_NO_CARD) ||
-        !put(file->node, file->at, data, size))
+    if (!result(card_in ? file->writes ? file->failed : OS_FAILED : OS_NO_CARD))
         return false;
-    file->at += size;
-    return true;
+    if (!put(file, data, size))
+        file->failed = error;
+    return !file->failed;
 }
 
 bool os_seek(os_file_t *file, uint32_t position)
@@ -245,10 +289,33 @@ bool os_seek(os_file_t *file, uint32_t position)
 
 bool os_close(os_file_t *file)
 {
-    bool ok = card_in || !file->writes;
+    os_error_t failed = file->failed;
+    os_file_t **link = &files;
+    while (*link && *link != file)
+        link = &(*link)->next;
+    if (*link)
+        *link = file->next;
+    if (file->writes && !failed) {
+        swap_content(file->node, file->data, file->size);
+    } else {
+        room += file->size;
+        free(file->data);
+    }
     free(file);
     open_now--;
-    return result(ok ? OS_OK : OS_NO_CARD);
+    return result(failed);
+}
+
+void stage_card_release(void)
+{
+    while (files) {
+        if (files->writes && !files->append && !files->failed)
+            files->failed = OS_FAILED;
+        os_close(files);
+    }
+    while (folders)
+        os_folder_close(folders);
+    open_now = 0;
 }
 
 static void describe(const struct node *n, os_entry_t *entry)
@@ -274,6 +341,8 @@ os_folder_t *os_folder_open(const char *path)
     stage_require(folder, "no memory");
     strcpy(folder->path, path);
     folder->next = NODES;
+    folder->next_open = folders;
+    folders = folder;
     return folder;
 }
 
@@ -294,6 +363,11 @@ bool os_folder_next(os_folder_t *folder, os_entry_t *entry)
 
 void os_folder_close(os_folder_t *folder)
 {
+    os_folder_t **link = &folders;
+    while (*link && *link != folder)
+        link = &(*link)->next_open;
+    if (*link)
+        *link = folder->next_open;
     free(folder);
     open_now--;
 }
@@ -328,6 +402,8 @@ bool os_rename(const char *from, const char *to)
     size_t old = strlen(from), new = strlen(to);
     if (!find(from) || !folder_exists(to, parent(to)))
         return result(OS_NOT_FOUND);
+    if (written_now(find(from)))
+        return result(OS_FAILED);
     if (find(to))
         return result(OS_EXISTS);
     if (!strncmp(to, from, old) && to[old] == '/')
@@ -352,6 +428,8 @@ bool os_remove(const char *path)
     struct node *n = find(path);
     if (!n)
         return result(OS_NOT_FOUND);
+    if (written_now(n))
+        return result(OS_FAILED);
     for (int i = 0; n->folder && i < NODES; i++)
         if (in_folder(&nodes[i], path))
             return result(OS_FAILED);

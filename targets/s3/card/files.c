@@ -8,7 +8,7 @@ struct os_file {
     chain_t chain;
     uint32_t size, position;
     item_t original;
-    bool writer, dirty, temporary;
+    bool writer, append, dirty, temporary;
     os_error_t failed;
     uint32_t page, lba;
     uint8_t bytes[512];
@@ -66,11 +66,18 @@ bool s3_stream_open(const char *path, uint32_t *size)
 }
 #endif
 
+/* Only its app knows whether an OS_WRITE file is whole, so one left open is
+ * dropped and the old content stays. OS_APPEND keeps what was written. */
 void s3_files_release(void)
 {
-    for (unsigned i = 0; i < FILES_OPEN; ++i)
-        if ((used & (1u << i)) && !slots[i].directory)
-            os_close(&slots[i].file);
+    for (unsigned i = 0; i < FILES_OPEN; ++i) {
+        if (!(used & (1u << i)) || slots[i].directory)
+            continue;
+        os_file_t *f = &slots[i].file;
+        if (f->writer && !f->append && !f->failed)
+            f->failed = OS_FAILED;
+        os_close(f);
+    }
     volume_sync();
 #ifdef S3_BOOT_APPS
     if (!live_stream())
@@ -298,7 +305,7 @@ os_file_t *os_open(const char *path, os_mode_t mode)
     if (i < 0)
         return NULL;
     os_file_t *f = &slots[i].file;
-    *f = (os_file_t){.original = item, .writer = writer};
+    *f = (os_file_t){.original = item, .writer = writer, .append = mode == OS_APPEND};
     if (!writer) {
         f->chain.first = item.first;
         f->size = item.entry.size;
@@ -315,8 +322,10 @@ bool os_write(os_file_t *file, const void *data, size_t size)
 {
     if (!handle(file, false, false))
         return false;
-    if (!file->writer || (!data && size))
+    if (!file->writer)
         return file_fail(OS_FAILED);
+    if (!data && size && !file->failed)
+        file->failed = OS_FAILED;
     return write_bytes(file, data, size);
 }
 

@@ -207,7 +207,7 @@ static void write_volume(bool wide)
     CHECK(!os_open("/notes/extra", OS_WRITE) && os_error() == OS_FULL);
     CHECK(os_write(opened[0], "x", 1));
     s3_files_release();
-    CHECK(os_look("/notes/file0", &e) && e.size == 1);
+    CHECK(os_look("/notes/file0", &e) && e.size == 0);
     CHECK(!os_look("/notes/extra", &e) && os_error() == OS_NOT_FOUND);
     for (unsigned i = 0; i < 4; ++i) {
         snprintf(pathbuf, sizeof pathbuf, "/notes/file%u", i);
@@ -606,8 +606,202 @@ static void formats(void)
     }
 }
 
+static unsigned link_of(unsigned cluster)
+{
+    const uint8_t *fat = files_disk.fat[1];
+    return files_disk.wide ? fat_le32(fat + cluster * 4) & 0x0fffffff : fat_le16(fat + cluster * 2);
+}
+
+/* Follows one chain of the disk itself, without the driver. */
+static unsigned walk_chain(unsigned first, uint8_t *owners)
+{
+    unsigned count = 0, last = files_disk.wide ? 0x0ffffff8 : 0xfff8;
+    for (unsigned c = first; c && c < last; c = link_of(c)) {
+        CHECK(c >= 2 && c < TEST_CLUSTERS);
+        if (c < 2 || c >= TEST_CLUSTERS || ++owners[c] > 1)
+            break;
+        ++count;
+    }
+    return count;
+}
+
+static void walk_folder(const uint8_t *sector, uint8_t *owners)
+{
+    for (const uint8_t *p = sector; p < sector + 512 && *p; p += 32) {
+        if (*p == 0xe5 || *p == '.' || p[11] == 15)
+            continue;
+        unsigned first = fat_le16(p + 26), size = fat_le32(p + 28);
+        unsigned count = walk_chain(first, owners);
+        if (p[11] & 16) {
+            for (unsigned c = first, i = 0; i < count; ++i, c = link_of(c))
+                walk_folder(files_disk.cluster[c], owners);
+        } else {
+            CHECK_EQ(count, (size + 511) / 512);
+        }
+    }
+}
+
+/* Every cluster in use has one owner, and every owner a cluster in use. */
+static unsigned clusters_used(void)
+{
+    uint8_t owners[TEST_CLUSTERS] = {0};
+    unsigned count = 0;
+    if (files_disk.wide) {
+        unsigned n = walk_chain(2, owners);
+        for (unsigned c = 2, i = 0; i < n; ++i, c = link_of(c))
+            walk_folder(files_disk.cluster[c], owners);
+    } else {
+        walk_folder(files_disk.root[0], owners);
+        walk_folder(files_disk.root[1], owners);
+        CHECK(!memcmp(files_disk.fat[0], files_disk.fat[1], 512));
+    }
+    for (unsigned c = 2; c < TEST_CLUSTERS; ++c) {
+        CHECK_EQ(owners[c], link_of(c) != 0);
+        count += link_of(c) != 0;
+    }
+    return count;
+}
+
+/* The common disk has two names for one folder and for one file. */
+static void clean_fixture(bool wide)
+{
+    files_fixture(wide);
+    memset((wide ? files_disk.cluster[2] : files_disk.root[0]) + 96, 0, 96);
+    if (!wide)
+        for (unsigned i = 0; i < 2; ++i)
+            memset(files_disk.fat[i] + 4, 0, 2);
+}
+
+static bool holds(const char *name_, const char *head, size_t head_size, char fill, size_t fills)
+{
+    char bytes[2400];
+    os_file_t *f = os_open(name_, OS_READ);
+    size_t size = f ? os_read(f, bytes, sizeof bytes) : 0;
+    bool same = f && os_error() == OS_OK && size == head_size + fills &&
+                !memcmp(bytes, head, head_size);
+    for (size_t i = head_size; same && i < size; ++i)
+        same = bytes[i] == fill;
+    return f && os_close(f) && same;
+}
+
+enum { OLD = 15 };
+static const char old[] = "Witaj, SumiOS!\n";
+
+/* What an app leaves open: a new content is dropped, an addition stays. */
+static void left_open(bool wide)
+{
+    char bytes[1300];
+    memset(bytes, 'n', sizeof bytes);
+    clean_fixture(wide);
+    unsigned before = clusters_used();
+
+    /* Over an old file, with whole pages written and one waiting. */
+    os_file_t *f = os_open("/info.txt", OS_WRITE);
+    CHECK(f && os_write(f, bytes, sizeof bytes));
+    s3_files_release();
+    CHECK(holds("/info.txt", old, OLD, 0, 0));
+    CHECK_EQ(clusters_used(), before);
+    /* Opened, and nothing written. */
+    CHECK(os_open("/info.txt", OS_WRITE));
+    s3_files_release();
+    CHECK(holds("/info.txt", old, OLD, 0, 0));
+    CHECK_EQ(clusters_used(), before);
+
+    /* A new file stays as the empty one that os_open made. */
+    f = os_open("/new.txt", OS_WRITE);
+    CHECK(f && os_write(f, bytes, sizeof bytes));
+    s3_files_release();
+    CHECK(holds("/new.txt", "", 0, 0, 0));
+    CHECK_EQ(clusters_used(), before);
+
+    /* A write that had failed on a card that still answers. */
+    f = os_open("/info.txt", OS_WRITE);
+    CHECK(f && os_write(f, bytes, sizeof bytes));
+    CHECK(!os_seek(f, UINT32_MAX) && os_error() == OS_FULL);
+    CHECK(!os_write(f, bytes, 1) && os_error() == OS_FULL);
+    s3_files_release();
+    CHECK(holds("/info.txt", old, OLD, 0, 0));
+    CHECK_EQ(clusters_used(), before);
+
+    /* An addition stays, to an old file and to a new one. */
+    f = os_open("/info.txt", OS_APPEND);
+    CHECK(f && os_write(f, bytes, sizeof bytes));
+    s3_files_release();
+    CHECK(holds("/info.txt", old, OLD, 'n', sizeof bytes));
+    CHECK_EQ(clusters_used(), before + 2);
+    f = os_open("/added.txt", OS_APPEND);
+    CHECK(f && os_write(f, bytes, 600));
+    s3_files_release();
+    CHECK(holds("/added.txt", "", 0, 'n', 600));
+    CHECK_EQ(clusters_used(), before + 4);
+    /* One with a failed write is not kept in part. */
+    f = os_open("/added.txt", OS_APPEND);
+    CHECK(f && os_write(f, bytes, sizeof bytes) && !os_seek(f, UINT32_MAX));
+    s3_files_release();
+    CHECK(holds("/added.txt", "", 0, 'n', 600));
+    CHECK_EQ(clusters_used(), before + 4);
+
+    /* Several at once, their clusters taken in turns. */
+    CHECK(os_remove("/added.txt"));
+    os_file_t *writer = os_open("/info.txt", OS_WRITE), *made = os_open("/made.txt", OS_WRITE);
+    os_file_t *adds = os_open("/new.txt", OS_APPEND), *temp = s3_temp_open();
+    CHECK(writer && made && adds && temp);
+    for (unsigned i = 0; i < 3; ++i)
+        CHECK(os_write(writer, bytes, 400) && os_write(adds, bytes, 400) &&
+              os_write(made, bytes, 400) && os_write(temp, bytes, 400));
+    s3_files_release();
+    CHECK(holds("/info.txt", old, OLD, 'n', sizeof bytes));
+    CHECK(holds("/new.txt", "", 0, 'n', 1200));
+    CHECK(holds("/made.txt", "", 0, 0, 0));
+    CHECK_EQ(clusters_used(), before + 5);
+    s3_files_release();
+    CHECK(!model.fault && !model.started);
+}
+
+/* After a failed write os_close says so, and the old file stays. */
+static void failed_write(bool wide)
+{
+    char bytes[1300];
+    memset(bytes, 'n', sizeof bytes);
+    clean_fixture(wide);
+    unsigned before = clusters_used();
+    os_file_t *f = os_open("/info.txt", OS_WRITE);
+    CHECK(f && os_write(f, bytes, sizeof bytes));
+    CHECK(!os_seek(f, UINT32_MAX) && os_error() == OS_FULL);
+    CHECK(!os_close(f) && os_error() == OS_FULL);
+    CHECK(holds("/info.txt", old, OLD, 0, 0));
+    CHECK_EQ(clusters_used(), before);
+    f = os_open("/info.txt", OS_WRITE);
+    CHECK(f && os_write(f, bytes, 600) && !os_write(f, NULL, 1) && os_error() == OS_FAILED);
+    CHECK(!os_close(f) && os_error() == OS_FAILED);
+    CHECK(holds("/info.txt", old, OLD, 0, 0));
+    CHECK_EQ(clusters_used(), before);
+    /* The whole new file, closed, for comparison. */
+    f = os_open("/info.txt", OS_WRITE);
+    CHECK(f && os_write(f, bytes, sizeof bytes) && os_close(f));
+    CHECK(holds("/info.txt", "", 0, 'n', sizeof bytes));
+    CHECK_EQ(clusters_used(), before + 2);
+    s3_files_release();
+
+    /* The card itself refuses a write, and answers again afterwards. What was
+     * taken for the new content may stay taken, but no file loses anything. */
+    clean_fixture(wide);
+    f = os_open("/info.txt", OS_WRITE);
+    CHECK(f && os_write(f, bytes, 600));
+    model.fail_write = model.writes + 1;
+    CHECK(!os_write(f, bytes, sizeof bytes) && os_error() == OS_NO_CARD);
+    CHECK(holds("/info.txt", old, OLD, 0, 0));
+    CHECK(!os_write(f, bytes, 1) && !os_close(f) && os_error() == OS_NO_CARD);
+    CHECK(holds("/info.txt", old, OLD, 0, 0));
+    s3_files_release();
+}
+
 int main(void)
 {
+    left_open(false);
+    left_open(true);
+    failed_write(false);
+    failed_write(true);
     accounts(false);
     accounts(true);
     allowed(false);

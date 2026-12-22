@@ -102,6 +102,78 @@ static void test_card(void)
     CHECK(stage_file_bytes("/z/bytes", &size) && size == 0);
 }
 
+static os_file_t *left[3];
+
+static void leave_open(void *app)
+{
+    (void)app;
+    left[0] = os_open("/w/old", OS_WRITE);
+    left[1] = os_open("/w/new", OS_WRITE);
+    left[2] = os_open("/w/more", OS_APPEND);
+    CHECK(left[0] && left[1] && left[2] && os_folder_open("/w"));
+    for (int i = 0; i < 3; i++)
+        CHECK(os_write(left[i], "half", 4));
+}
+
+/* A file is replaced as a whole by an os_close that returns true, or not at all. */
+static void test_writers(void)
+{
+    static char data[3072];
+    uint32_t before, now, total;
+    stage_card_space(8);
+    stage_bytes("/w/old", data, 2048);
+    stage_file("/w/more", "one ");
+    CHECK(os_space(&before, &total));
+
+    /* The old content and its space stay until os_close. */
+    os_file_t *file = os_open("/w/old", OS_WRITE);
+    size_t size;
+    CHECK(file && stage_file_bytes("/w/old", &size) && size == 2048);
+    CHECK(os_write(file, data, 3072));
+    CHECK(stage_file_bytes("/w/old", &size) && size == 2048);
+    CHECK(os_space(&now, &total) && now == before - 3);
+    CHECK(!os_open("/w/old", OS_READ) && os_error() == OS_FAILED);
+    CHECK(!os_rename("/w/old", "/w/x") && !os_remove("/w/old") && os_error() == OS_FAILED);
+    CHECK(os_close(file));
+    CHECK(stage_file_bytes("/w/old", &size) && size == 3072);
+    CHECK(os_space(&now, &total) && now == before - 1);
+
+    /* A full card: later writes fail too, also small ones, and the file stays. */
+    stage_card_space(4);
+    file = os_open("/w/old", OS_WRITE);
+    CHECK(file && os_write(file, data, 3072));
+    CHECK(!os_write(file, data, 3072) && os_error() == OS_FULL);
+    CHECK(!os_write(file, data, 1) && os_error() == OS_FULL);
+    CHECK(!os_close(file) && os_error() == OS_FULL);
+    CHECK(stage_file_bytes("/w/old", &size) && size == 3072);
+    CHECK(os_space(&now, &total) && now == 4);
+
+    /* A card that was out and is back has lost what was being written. */
+    file = os_open("/w/old", OS_WRITE);
+    CHECK(file && os_write(file, "x", 1));
+    stage_card_in(false);
+    stage_card_in(true);
+    CHECK(!os_write(file, "y", 1) && !os_close(file) && os_error() == OS_NO_CARD);
+    CHECK(stage_file_bytes("/w/old", &size) && size == 3072);
+
+    /* An app that closes nothing. */
+    os_app_t careless = probe;
+    careless.close = leave_open;
+    stage_open(&careless);
+    stage_close();
+    CHECK(stage_file_bytes("/w/old", &size) && size == 3072);
+    CHECK(!strcmp(stage_file_text("/w/new"), ""));
+    CHECK(!strcmp(stage_file_text("/w/more"), "one half"));
+    CHECK(os_space(&now, &total) && now == 3); /* 4 KB without the four new bytes. */
+    for (int i = 0; i < 3; i++)
+        CHECK((left[i] = os_open("/w/new", OS_READ)));
+    file = os_open("/w/more", OS_READ);
+    CHECK(file && os_close(file));
+    for (int i = 0; i < 3; i++)
+        CHECK(os_close(left[i]));
+    stage_card_space(1u << 20);
+}
+
 /* As on a device, a folder is no file to read, and its name is taken for one to write. */
 static void test_folder_as_file(void)
 {
@@ -378,6 +450,7 @@ int main(void)
     test_chat();
     test_reserved();
     test_card();
+    test_writers();
     test_folder_as_file();
     test_weather();
     test_life();

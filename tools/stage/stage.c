@@ -131,6 +131,7 @@ void stage_close(void)
     if (!app)
         return;
     app->close(memory);
+    stage_card_release();
     os_cancel();
     os_voice(OS_VOICE_OFF);
     os_hid(OS_HID_OFF);
