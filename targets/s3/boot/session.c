@@ -14,6 +14,7 @@
 #include <string.h>
 
 static unsigned initial, step, after_save;
+static bool together, many;
 static bool sampled;
 
 int __real_s3_battery_step(s3_battery_t *b, int shown);
@@ -181,8 +182,14 @@ static int towards(int code)
     return S3_KEY_RIGHT;
 }
 
+/* The keys for QR come as many at a time as the keyboard holds, up to the first
+ * one after it: an app opens, takes its keys and closes before a picture is
+ * drawn. The others come alone, for the sensor and for a commit each. */
+bool s3_keys_together(void) { return together; }
+
 int s3_key_typing(bool typing)
 {
+    together = false;
     static const int create[] = {
         SELECT_VIEW + SYSTEM, S3_KEY_ENTER, S3_KEY_ENTER, S3_KEY_ESC, S3_KEY_ESC,
 #ifdef S3_BOOT_APPS
@@ -255,8 +262,10 @@ int s3_key_typing(bool typing)
         if (create[n] >= SELECT_QR && create[n] <= SELECT_VIEW + VIEW_END) {
             int key = towards(create[n]);
             step -= key != 0;
+            together = many = create[n] == SELECT_QR;
             return key;
         }
+        together = many;
         return create[n];
     }
     if (initial && n < (initial == 1 ? sizeof reopen / sizeof *reopen : 3)) {

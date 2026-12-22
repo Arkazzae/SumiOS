@@ -143,14 +143,18 @@ static void check_bus(void)
     transaction(4, 67, true);
     transaction(4, 0, true);
     transaction(2, 31, false);
+    CHECK(s3_keys_waiting());
     CHECK(s3_key_event(&map, 1000, &key));
     CHECK_EQ(key.code, S3_KEY_ENTER);
     CHECK_EQ(key.kind, OS_PRESS);
+    CHECK(s3_keys_waiting());
     CHECK(s3_key_event(&map, 3000, &key));
     CHECK_EQ(key.code, S3_KEY_ENTER);
     CHECK_EQ(key.kind, OS_RELEASE);
     CHECK(!s3_key_event(&map, 4000, &key));
     CHECK(pos == nbits && drive == 0);
+    stuck = 0;
+    CHECK(!s3_keys_waiting()); /* A key held down repeats, but nothing waits. */
 }
 
 static int expected(int code, bool typing, unsigned held)
@@ -202,6 +206,13 @@ static void held_keys(void)
     CHECK_EQ(out.code, ',');
     CHECK(!fifo(&map, -1, &out));
     CHECK(!s3_key_event(&map, 900000, &out));
+    /* The line stays low when the chip is gone. One failed read a turn is enough. */
+    stuck = INT_N;
+    CHECK(!s3_keys_waiting());
+    CHECK(!fifo(&map, 0, &out));
+    stuck = INT_N;
+    CHECK(s3_keys_waiting());
+    stuck = 0;
     CHECK(!fifo(&map, 128 + 14, &out)); /* Alt */
     CHECK(fifo(&map, 128 + 13, &out));
     CHECK_EQ(out.code, 0x105);

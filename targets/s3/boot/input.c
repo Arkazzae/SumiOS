@@ -3,6 +3,10 @@
 #include "keys.h"
 
 extern int s3_key_typing(bool typing);
+/* A script may have the keys that follow come together with this one. */
+__attribute__((weak)) bool s3_keys_together(void) { return false; }
+
+bool s3_keys_waiting(void) { return s3_keys_together(); }
 
 bool s3_key_event(keymap_t *map, int64_t now, os_key_t *out)
 {

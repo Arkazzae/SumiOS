@@ -509,9 +509,8 @@ static void card_request(session_t *s, uint32_t now)
 }
 #endif
 
-static void input(void *context, uint32_t now)
+static void take_input(session_t *s, uint32_t now)
 {
-    session_t *s = context;
     desktop_t *d = s->desktop;
     s->keys.typing = s3_app_typing() || s3_tool_typing(d->view);
 #ifdef S3_BOOT_APPS
@@ -594,6 +593,17 @@ static void input(void *context, uint32_t now)
         schedule_save(s, now);
 #endif
     redraw(s, now);
+}
+
+/* Every key that waits, before the next picture. One picture for each would
+ * put the last note of a chord several pictures behind the first. */
+static void input(void *context, uint32_t now)
+{
+    session_t *s = context;
+    unsigned taken = 0;
+    do {
+        take_input(s, now);
+    } while (++taken < S3_KEYS_MOST && s->desktop->keyboard && s3_keys_waiting());
 }
 
 static void paint(void *context, uint32_t now)

@@ -76,6 +76,8 @@ static int right(int count)
     return (int)moves < count ? (++moves, S3_KEY_RIGHT) : 0;
 }
 
+bool s3_keys_waiting(void) { return false; }
+
 bool s3_key_event(keymap_t *map, int64_t now, os_key_t *out)
 {
     (void)now;

@@ -19,5 +19,9 @@ bool s3_keys_init(void);
 /* Consume one FIFO event, or issue one due repeat when the FIFO is empty. */
 bool s3_key_event(keymap_t *map, int64_t now, os_key_t *out);
 
+/* The FIFO holds more, and the last read of it worked. A repeat does not count. */
+bool s3_keys_waiting(void);
+enum { S3_KEYS_MOST = 10 }; /* The depth of the FIFO. */
+
 /* Raw level, true while G0 is held. Available even if keyboard setup failed. */
 bool s3_button(void);
