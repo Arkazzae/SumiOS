@@ -4,13 +4,12 @@ from pathlib import Path
 import shutil
 import sys
 import tempfile
-import zlib
 
 from test_s3_settings import SAMPLE, settings
 
 sys.path.insert(0, str(settings.ROOT / "targets/s3/boot"))
 from disk import LAYOUT, OUT, compose, programs
-from emulator.run import boot, catalog, packages
+from emulator.run import boot, catalog, first_picture, packages
 
 
 def main():
@@ -31,11 +30,11 @@ def main():
                                       (target, "@store-ready", "flash-apps-pl")):
             images["settings"] = volume.read_bytes()
             raw = compose(LAYOUT, loader, images)
-            crc = zlib.crc32((OUT.parent / f"{frame}.rgb565").read_bytes())
             disk = root / f"{volume.stem}.raw"
             disk.write_bytes(raw)
             boot(os.path.abspath(qemu), root, disk.name,
-                 ["S3:primary", "@ready", status, *catalog(packages()), "@first", f"F{crc:08x}", "@interactive", "@timer-ok"],
+                 ["S3:primary", "@ready", status, *catalog(packages()),
+                  *first_picture(frame), "@interactive", "@timer-ok"],
                  persist=True)
             if disk.read_bytes() != raw:
                 raise RuntimeError("Startup changed the settings or another flash region")

@@ -7,11 +7,10 @@ import sys
 import tempfile
 import unittest
 import zipfile
-import zlib
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "boot"))
 import bundle
-from emulator.run import boot, catalog, packages, FRAMES
+from emulator.run import boot, catalog, first_picture, packages
 
 
 class Bundle(unittest.TestCase):
@@ -38,10 +37,9 @@ class Bundle(unittest.TestCase):
         with tempfile.TemporaryDirectory() as name:
             folder = Path(name)
             (folder / bundle.DISK).write_bytes(disk)
-            frame = FRAMES.with_name("flash-apps.rgb565").read_bytes()
             boot(os.environ.get("QEMU_XTENSA", "qemu-system-xtensa"), folder, bundle.DISK,
-                 ["S3:primary", "@ready", "@store-ready", *catalog(packages()), "@first",
-                  f"F{zlib.crc32(frame):08x}", "@interactive", "@timer-ok"])
+                 ["S3:primary", "@ready", "@store-ready", *catalog(packages()),
+                  *first_picture("flash-apps"), "@interactive", "@timer-ok"])
 
     def test_notices_cover_the_compiled_roots(self):
         # The Mozilla roots are compiled into the services image.

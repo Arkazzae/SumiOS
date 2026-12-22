@@ -9,14 +9,13 @@ import sys
 import unittest
 from unittest.mock import patch
 import zipfile
-import zlib
 
 from test_s3_install import Device, installer
 from test_s3_settings import SAMPLE, SECRET
 import s3_flash as flash
 import s3_factory as factory
 import bundle
-from emulator.run import boot, catalog, packages, FRAMES
+from emulator.run import boot, catalog, first_picture, packages
 from flash_layout import FLASH, SECTOR, TABLE, partition_table
 
 
@@ -48,10 +47,9 @@ class Factory(Device):
     def startup(self, image, frame):
         disk = self.root / "factory.raw"
         disk.write_bytes(image)
-        crc = zlib.crc32(FRAMES.with_name(frame + ".rgb565").read_bytes())
         boot(os.environ.get("QEMU_XTENSA", "qemu-system-xtensa"), self.root, disk.name,
-             ["S3:primary", "@ready", "@store-ready", *catalog(packages()), "@first",
-              f"F{crc:08x}", "@interactive", "@timer-ok"], persist=True)
+             ["S3:primary", "@ready", "@store-ready", *catalog(packages()),
+              *first_picture(frame), "@interactive", "@timer-ok"], persist=True)
         self.assertEqual(disk.read_bytes(), image)
 
     def test_exact_factory_boot(self):

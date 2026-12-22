@@ -50,6 +50,15 @@ def crc32(frame):
     return zlib.crc32(column_order(frame))
 
 
+def first_picture(name):
+    """What the system says of its first picture, as the host drew it. QEMU
+    has no DMA here, so the CPU feeds the panel from the start."""
+    frame = FRAMES.with_name(f"{name}.rgb565").read_bytes()
+    if len(frame) != FRAME_SIZE:
+        raise ValueError(f"Invalid launcher reference {name}")
+    return ["@first", "@display-cpu", f"F{crc32(frame):08x}"]
+
+
 def frame_crcs(packaged):
     raw = (FRAMES.with_name("frames-apps.rgb565") if packaged else FRAMES).read_bytes()
     if len(raw) != (122 if packaged else 12) * FRAME_SIZE:
@@ -514,11 +523,8 @@ def main():
                                              "core: rate same", "core: done"]))
     apps = packages() if args.apps else None
     flash = FRAMES.with_name("flash-apps.rgb565" if args.apps else "flash.rgb565").read_bytes()
-    if len(flash) != FRAME_SIZE:
-        raise ValueError("Invalid flash launcher reference")
-    # QEMU has no DMA here, so the CPU feeds the panel from the start.
-    startup = ["S3:primary", "@ready", "@store-ready", *catalog(apps), "@first", "@display-cpu",
-               f"F{crc32(flash):08x}", "@interactive", "@timer-ok"]
+    startup = ["S3:primary", "@ready", "@store-ready", *catalog(apps),
+               *first_picture("flash-apps" if args.apps else "flash"), "@interactive", "@timer-ok"]
     boot(qemu, directory, "cardputer.raw", startup, stack=(STACK_FIRST,) if args.apps else ())
     polish = FRAMES.with_name("flash-apps-pl.rgb565" if args.apps else "flash-pl.rgb565").read_bytes()
     if len(polish) != FRAME_SIZE or polish == flash:
