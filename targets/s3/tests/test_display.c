@@ -329,6 +329,43 @@ static void strips_wait_their_turn(void)
     }
 }
 
+static bool selected(void)
+{
+    model_commit();
+    return !(model.out & MBIT(M_CS - 32));
+}
+
+/* A composer slower than the wire that looks at it now and then, as the probe
+ * does: the queue runs empty inside the picture, and the panel has to stay
+ * selected for the rest of it. */
+static void slower_than_the_wire(void)
+{
+    for (unsigned strips = 2; strips <= 4; strips += 2) {
+        boot();
+        CHECK(s3_display_start(arena, strips));
+        for (unsigned picture = 0; picture < 2; ++picture) {
+            for (unsigned x = 0; x < W; x += 16) {
+                uint16_t *p = wait_strip();
+                assert(p);
+                model_run(1500 + x * 4); /* 2 to 3 ms in all */
+                CHECK(!s3_display_poll()); /* the queue is empty */
+                model_run(500);
+                paint(p, picture, x, 16);
+                if (!x)
+                    CHECK(wait_window(0, W));
+                else
+                    CHECK(selected());
+                CHECK(s3_display_send(16));
+            }
+            CHECK(selected());
+            drain();
+            CHECK(!selected());
+            CHECK_EQ(wrong_marks(picture, 0, W), 0);
+        }
+        down();
+    }
+}
+
 /* --- The refresh ------------------------------------------------------------ */
 
 static void without_tearing(void)
@@ -760,6 +797,7 @@ int main(void)
     same_picture_as_today();
     part_of_a_picture();
     strips_wait_their_turn();
+    slower_than_the_wire();
     without_tearing();
     composing_adds_no_gap();
     asks_the_sweep();
