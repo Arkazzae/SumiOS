@@ -18,12 +18,14 @@ enum {
 };
 
 _Static_assert(AUDIO_RATE == 44100 && __BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__, "PCM layout");
-static const es8311_write_t wake[] = {
-    {ES_RESET, 0x1f, 2}, {ES_RESET, 0, 0}, {ES_CLOCK, 0xba, 0}, /* ADC only. */
+/* After es8311_charge, or alone when the bias stands. The end takes back only the ADC. */
+static const es8311_write_t listen[] = {
+    {ES_CLOCK, 0xba, 0}, /* ADC only. */
     {ES_CLOCK_FACTORS, 0x18, 0}, {0x0a, 0x0c, 0}, /* 16-bit Philips output. */
-    {ES_POWER, 0x01, 0}, {0x0e, 0x02, 0}, {0x14, 0x18, 0}, /* 24 dB PGA. */
-    {0x17, 0xbf, 0}, {0x1c, 0x6a, 0}, {ES_RESET, 0x80, 0},
+    {0x0e, 0x02, 0}, {0x14, 0x18, 0}, /* 24 dB PGA. */
+    {0x17, 0xbf, 0}, {0x1c, 0x6a, 0},
 };
+enum { WAKE = ES_CHARGE_COUNT + sizeof listen / sizeof *listen };
 
 static struct {
     voice_t ui;
@@ -31,7 +33,7 @@ static struct {
     os_file_t *file;
     uint32_t bytes, length, last, wrote, wait;
     unsigned next, skip;
-    bool mic;
+    bool mic, began;
 } memo;
 
 const voice_t *s3_voice(void) { return &memo.ui; }
@@ -57,7 +59,9 @@ bool s3_voice_input_start(void)
     if (memo.mic || !s3_rx_start())
         return false;
     memo.mic = true;
-    memo.next = memo.wait = 0;
+    memo.next = s3_codec_first();
+    memo.wait = 0;
+    memo.began = false;
     memo.skip = WARMUP;
     return true;
 }
@@ -66,9 +70,7 @@ bool s3_voice_input_stop(void)
 {
     if (!memo.mic)
         return true;
-    bool ok = put(ES_POWER, 0xfc);
-    ok = put(0x0e, 0x6a) && ok;
-    ok = put(ES_RESET, 0) && ok;
+    bool ok = put(0x0e, 0x6a);
     s3_rx_stop();
     memo.mic = false;
     return ok;
@@ -255,15 +257,16 @@ static int record(uint32_t now)
         memo.bytes = 0;
         return 0;
     }
-    if (!memo.next)
+    if (!memo.began)
         memo.last = now;
+    memo.began = true;
     const int16_t *samples;
     int slot = s3_rx_take(&samples);
     if (slot < 0 || (!slot && now - memo.last > 60))
         return input_failure();
     if (slot) {
         memo.last = now;
-        if (memo.next == sizeof wake / sizeof *wake) {
+        if (memo.next == WAKE) {
             if (memo.skip) {
                 --memo.skip;
             } else if (s3_pcm_input()) {
@@ -285,8 +288,10 @@ static int record(uint32_t now)
         }
         s3_rx_release();
     }
-    if (memo.next < sizeof wake / sizeof *wake && now - memo.wrote >= memo.wait) {
-        const es8311_write_t *op = wake + memo.next++;
+    if (memo.next < WAKE && now - memo.wrote >= memo.wait) {
+        unsigned n = memo.next++;
+        const es8311_write_t *op = n < ES_CHARGE_COUNT ? &es8311_charge[n]
+                                                       : &listen[n - ES_CHARGE_COUNT];
         if (!put(op->reg, op->value))
             return input_failure();
         memo.wrote = now;

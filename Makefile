@@ -661,7 +661,7 @@ $(BUILD)/test_s3_arena: targets/s3/tests/test_arena.c targets/s3/tests/arena_blo
 $(BUILD)/test_s3_speaker: targets/s3/tests/test_speaker.c targets/s3/tests/i2s_model.h \
                           targets/s3/i2s.c targets/s3/i2s.h targets/s3/speaker.c targets/s3/speaker.h \
                           targets/s3/effects.c targets/s3/effects.h targets/s3/bus.h \
-                          components/system/src/synth.h components/board/src/es8311.h $(HEADERS)
+                          components/system/src/synth.h components/board/src/es8311.h targets/s3/tests/codec_model.h $(HEADERS)
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) $(SAN) -Icomponents/board/src -Icomponents/system/src -o $@ $< targets/s3/speaker.c targets/s3/effects.c
 
@@ -671,7 +671,7 @@ $(BUILD)/test_s3_notes: targets/s3/tests/test_notes.c targets/s3/tests/i2s_model
                         targets/s3/effects.c targets/s3/effects.h targets/s3/bus.h targets/s3/pcm.h \
                         targets/s3/playback.h targets/s3/voice.h sdk/include/sumios/devices.h \
                         components/player/src/mix.c components/player/include/player/mix.h \
-                        components/system/src/synth.h components/board/src/es8311.h $(HEADERS)
+                        components/system/src/synth.h components/board/src/es8311.h targets/s3/tests/codec_model.h $(HEADERS)
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) $(SAN) -DS3_CARD -DS3_BOOT_APPS -Icomponents/board/src -Icomponents/system/src \
 	    -o $@ $< targets/s3/speaker.c targets/s3/effects.c components/player/src/mix.c -lm
@@ -683,7 +683,7 @@ $(BUILD)/test_s3_voice: targets/s3/tests/test_voice.c targets/s3/tests/silence.h
                         components/audio/src/mp3_internal.h components/shell/include/shell/live.h \
                         targets/s3/tests/i2s_model.h targets/s3/tests/card_model.h targets/s3/tests/files_disk.h \
                         targets/s3/speaker.c targets/s3/effects.c targets/s3/i2s.c targets/s3/tests/idle.h \
-                        $(wildcard targets/s3/card/*.h targets/s3/*.h) components/board/src/es8311.h \
+                        $(wildcard targets/s3/card/*.h targets/s3/*.h) components/board/src/es8311.h targets/s3/tests/codec_model.h \
                         components/system/src/synth.h components/system/src/fat.h components/player/include/player/mix.h \
                         sdk/include/sumios/files.h tests/test.h
 	@mkdir -p $(@D)

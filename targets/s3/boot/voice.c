@@ -23,7 +23,8 @@ bool __wrap_s3_bus_write(uint8_t address, uint8_t reg, const uint8_t *data, size
         return false;
     if (reg == ES_CLOCK) {
         adc += *data == 0xba;
-        dac += *data == 0xb5;
+    } else if (reg == ES_DAC_POWER) {
+        dac += !(*data & 2);
     } else if (reg == ES_POWER) {
         power = *data;
     } else if (reg == ES_RESET) {
@@ -44,8 +45,8 @@ unsigned s3_test_blocks(void);
 static bool check(void)
 {
     os_entry_t e;
-    if (model.fault || model.selected || model.started || !model.writes || power != 0xfc ||
-        reset != (dac ? 0x1f : 0) || !os_look("/VOIC0001.WAV", &e) || e.size < 44 + 8 * 512)
+    if (model.fault || model.selected || model.started || !model.writes || power != 0x01 ||
+        reset != 0x80 || !os_look("/VOIC0001.WAV", &e) || e.size < 44 + 8 * 512)
         return false;
     uint8_t h[44];
     os_file_t *f = os_open("/VOIC0001.WAV", OS_READ);

@@ -1,5 +1,5 @@
 #include "test.h"
-#include "es8311.h"
+#include "codec_model.h"
 #include "sumios/system.h"
 #include "../bus.h"
 #include "../speaker.h"
@@ -7,21 +7,27 @@
 #define S3_I2S_TEST
 #include "../i2s.c"
 
-static unsigned now, writes, nack, times[32];
-static uint8_t regs[32], values[32];
+static unsigned now, writes, times[64];
+static uint8_t regs[64], values[64];
 
 bool s3_bus_write(uint8_t address, uint8_t reg, const uint8_t *data, size_t count)
 {
     CHECK(started);
     CHECK_EQ(address, 0x18);
     CHECK_EQ(count, 1);
-    CHECK(writes < 32);
-    if (writes >= 32)
+    CHECK(writes < 64);
+    if (writes >= 64)
         return false;
     times[writes] = now;
     regs[writes] = reg;
     values[writes++] = *data;
-    return writes != nack;
+    return codec_write(reg, *data, now);
+}
+
+bool s3_bus_read(uint8_t address, uint8_t reg, uint8_t *data, size_t count)
+{
+    CHECK(address == ES_ADDRESS && count == 1);
+    return codec_read(reg, data, now);
 }
 
 static void reset(void)
@@ -35,7 +41,7 @@ static void reset(void)
     audio_model.sys[6] = 0x80000000;
     audio_model.sys[9] = 64;
     now = UINT32_MAX - 25;
-    writes = nack = 0;
+    writes = codec.moves = 0;
 }
 
 static void released(void)
@@ -162,29 +168,56 @@ static int finish(unsigned volume)
     return 0;
 }
 
+enum {
+    COLD = ES_CHARGE_COUNT + ES_PLAY_COUNT + 1 + ES_PARK_COUNT,
+    STANDING = ES_PLAY_COUNT + 1 + ES_PARK_COUNT,
+};
+
+static bool standing(void)
+{
+    return es8311_stands(codec.regs[ES_RESET], codec.regs[ES_POWER], codec.regs[ES_OUTPUT]) &&
+           (codec.regs[ES_DAC_POWER] & 2);
+}
+
+/* What an app that beeps does to the chip. */
+static void beep(void)
+{
+    writes = codec.moves = 0;
+    os_tone(880, 40);
+    CHECK_EQ(finish(6), S3_SILENT);
+    CHECK(standing());
+    released();
+}
+
 static void play(void)
 {
     reset();
-    os_tone(880, 40);
-    CHECK_EQ(finish(6), S3_SILENT);
-    CHECK_EQ(writes, 16);
+    codec_reset();
+    beep();
+    CHECK_EQ(writes, COLD);
     CHECK_EQ(audio_model.audible, 8);
     CHECK(audio_model.silent > 10);
-    CHECK_EQ(regs[0], 0);
+    CHECK_EQ(regs[0], ES_RESET);
     CHECK_EQ(values[0], 0x1f);
     CHECK(times[1] - times[0] >= 2);
-    CHECK_EQ(values[2], 0xb5);
-    CHECK_EQ(values[3], 0x18);
-    CHECK_EQ(values[10], 0x80);
-    CHECK(times[11] - times[10] >= 20);
-    CHECK_EQ(regs[11], 0x32);
-    CHECK_EQ(values[11], 159);
-    CHECK(times[12] - times[11] >= 1000);
-    CHECK_EQ(values[12], 0);
-    CHECK(times[13] - times[12] >= 40);
-    CHECK_EQ(values[14], 0xfc);
-    CHECK_EQ(values[15], 0x1f);
-    released();
+    CHECK_EQ(codec.regs[ES_CLOCK], 0xb5);
+    CHECK_EQ(codec.regs[ES_CLOCK_FACTORS], 0x18);
+    CHECK_EQ(codec.regs[ES_SERIAL_IN], 0x0c);
+    unsigned level = ES_CHARGE_COUNT + ES_PLAY_COUNT;
+    CHECK_EQ(regs[level], ES_DAC_VOLUME);
+    CHECK_EQ(values[level], 159);
+    CHECK(times[level] - times[0] < 150);
+    CHECK(times[level + 1] - times[level] >= 1000);
+    CHECK_EQ(values[level + 1], 0);
+    CHECK(times[level + 2] - times[level + 1] >= 40);
+
+    /* Every later sound leaves the bias alone and starts sooner. */
+    for (unsigned i = 0; i < 5; ++i) {
+        beep();
+        CHECK_EQ(writes, STANDING);
+        CHECK_EQ(codec.moves, 0);
+        CHECK(times[ES_PLAY_COUNT] - times[0] < 20);
+    }
 
     reset();
     os_tone(880, 40);
@@ -196,24 +229,138 @@ static void play(void)
     CHECK(audio_model.audible);
     os_tone(0, 0);
     CHECK_EQ(finish(0), S3_SILENT);
+    CHECK_EQ(codec.moves, 0);
     released();
+}
+
+/* The passes of the main loop for some milliseconds. */
+static void pass(unsigned ms, bool dark)
+{
+    while (ms--) {
+        ++now;
+        s3_speaker_dark(dark, now);
+        if (s3_speaker_pending())
+            s3_speaker_step(now, 6);
+    }
+}
+
+static void dark(void)
+{
+    reset();
+    codec_reset();
+    pass(100000, true); /* It never had power. */
+    CHECK_EQ(writes, 0);
+    pass(1, false);
+    beep();
+    writes = codec.moves = 0;
+    pass(200000, false);
+    pass(29000, true);
+    pass(1, false);
+    pass(29000, true);
+    os_tone(880, 40);
+    pass(29000, true);
+    CHECK_EQ(codec.moves, 0);
+    writes = 0;
+    pass(5000, true);
+    CHECK_EQ(writes, ES_DOWN_COUNT);
+    CHECK_EQ(codec.regs[ES_POWER], ES_POWER_OFF);
+    CHECK_EQ(codec.regs[ES_RESET], 0x1f);
+    released();
+    pass(100000, true);
+    CHECK_EQ(writes, ES_DOWN_COUNT);
+
+    /* A sound on the dark screen, as of a timer, and one that comes on the way down. */
+    writes = 0;
+    os_tone(880, 40);
+    pass(3000, true);
+    CHECK_EQ(writes, COLD);
+    CHECK(standing());
+    writes = 0;
+    pass(28300, true);
+    CHECK(started && writes);
+    os_tone(880, 40);
+    pass(3000, true);
+    CHECK(standing());
+    CHECK_EQ(writes, ES_DOWN_COUNT + COLD);
+}
+
+/* The system starts again, and the chip is as it was. */
+static void warm(void)
+{
+    CHECK(es8311_stands(0x80, 0x02, 0x10) && es8311_stands(0x80, 0x01, 0x10));
+    CHECK(!es8311_stands(0x1f, 0x02, 0x10) && !es8311_stands(0x80, 0x00, 0x10));
+    CHECK(!es8311_stands(0x80, 0xfa, 0x10) && !es8311_stands(0x80, 0x02, 0x00));
+    reset();
+    codec_reset();
+    codec_stand(now);
+    beep();
+    CHECK_EQ(writes, STANDING);
+    CHECK_EQ(codec.moves, 0);
+    /* In the middle of a sound, and of a recording. */
+    codec.regs[ES_DAC_POWER] = 0;
+    codec.regs[ES_DAC_VOLUME] = 0xbf;
+    codec.regs[ES_CLOCK] = 0xba;
+    beep();
+    CHECK_EQ(codec.moves, 0);
+    /* In the middle of the charge: from its start. */
+    codec.regs[ES_OUTPUT] = 0;
+    codec.regs[ES_POWER] = 1;
+    codec.since = now;
+    beep();
+    CHECK_EQ(writes, COLD);
+    /* As the recorder of an older system left it. */
+    codec_reset();
+    codec.regs[ES_RESET] = 0;
+    beep();
+    CHECK_EQ(writes, COLD);
+    /* The dark screen also finds what an earlier run left. */
+    reset();
+    codec_reset();
+    codec_stand(now);
+    pass(1, false);
+    pass(40000, true);
+    CHECK_EQ(codec.regs[ES_POWER], ES_POWER_OFF);
 }
 
 static void faults(void)
 {
-    for (unsigned bad = 1; bad <= 16; ++bad) {
+    for (unsigned bad = 1; bad <= COLD; ++bad) {
         reset();
-        nack = bad;
+        codec_reset();
+        codec.nack = bad;
         os_tone(880, 40);
         CHECK_EQ(finish(5), S3_SPEAKER_ERROR);
-        CHECK_EQ(regs[writes - 1], 0);
+        CHECK_EQ(regs[writes - 1], ES_RESET);
         CHECK_EQ(values[writes - 1], 0x1f);
+        CHECK_EQ(codec.regs[ES_POWER], ES_POWER_OFF);
         released();
     }
+    for (unsigned bad = 1; bad <= ES_DOWN_COUNT; ++bad) {
+        reset();
+        codec_reset();
+        codec_stand(now);
+        pass(1, false);
+        codec.nack = bad;
+        pass(40000, true);
+        CHECK_EQ(writes, ES_DOWN_COUNT);
+        released();
+    }
+    /* A chip that cannot be read is started from nothing. */
     reset();
+    codec_reset();
+    codec.silent = true;
+    os_tone(880, 40);
+    CHECK_EQ(finish(5), S3_SILENT);
+    CHECK_EQ(writes, COLD);
+    /* The DMA fails: the codec did nothing wrong and keeps its bias. */
+    reset();
+    codec_reset();
+    codec_stand(now);
     audio_model.period = 0;
     os_tone(880, 40);
     CHECK_EQ(finish(6), S3_SPEAKER_ERROR);
+    CHECK_EQ(codec.moves, 0);
+    CHECK(standing());
     released();
     reset();
     audio_model.stuck = true;
@@ -228,6 +375,8 @@ int main(void)
     descriptors();
     microphone();
     play();
+    dark();
+    warm();
     faults();
     play();
     TEST_END();

@@ -14,17 +14,19 @@
 #endif
 #include <string.h>
 
-enum { IDLE, WAKING, PLAYING, FADING };
+/* PARKING leaves the bias of the codec standing, DOWN takes all power away. In this order. */
+enum { IDLE, WAKING, PLAYING, PARKING, DOWN };
 
-/* The codec sleeps after a second of silence. While an app has notes open it stays awake for a
- * minute after the last one: waking takes 35 ms, and the DAC then rises for up to 35 more. The
+/* The DAC and BCLK stop after a second of silence. While an app has notes open they run for a
+ * minute after the last one: starting takes 11 ms, and the DAC then rises for up to 35 more. The
  * screen stays on for as long unless the user changed it, and on a dark screen the first key only
- * lights it, so a codec that is awake for longer would use the battery for nothing. */
-enum { QUIET = 1000, NOTES_QUIET = 60000 };
+ * lights it, so running for longer would use the battery for nothing. The bias of the codec stands
+ * until the screen has been dark for DARK, as every change of it can be heard. */
+enum { QUIET = 1000, NOTES_QUIET = 60000, DARK = 30000 };
 static struct {
     unsigned stage, next, level;
-    uint32_t wrote, delay, retired, last_sound;
-    bool failed;
+    uint32_t wrote, delay, retired, last_sound, dark_from;
+    bool failed, rested, down; /* `down`: power down at the next turn. */
 } speaker;
 
 static bool have_audio(void)
@@ -89,7 +91,7 @@ static bool notes_open(void)
 
 bool s3_speaker_pending(void)
 {
-    return speaker.stage != IDLE || have_audio() || notes_open();
+    return speaker.stage != IDLE || speaker.down || have_audio() || notes_open();
 }
 
 static bool put(uint8_t reg, uint8_t value)
@@ -97,10 +99,35 @@ static bool put(uint8_t reg, uint8_t value)
     return s3_bus_write(ES_ADDRESS, reg, &value, 1);
 }
 
-static void shutdown(bool failed)
+static uint8_t chip(uint8_t reg)
 {
-    if (speaker.stage != FADING) {
-        speaker.stage = FADING;
+    uint8_t value;
+    return s3_bus_read(ES_ADDRESS, reg, &value, 1) ? value : ES_POWER_OFF;
+}
+
+unsigned s3_codec_first(void)
+{
+    return es8311_stands(chip(ES_RESET), chip(ES_POWER), chip(ES_OUTPUT)) ? ES_CHARGE_COUNT : 0;
+}
+
+void s3_speaker_dark(bool dark, uint32_t now)
+{
+#ifdef S3_CARD
+    dark = dark && !s3_voice_capture() && !s3_pcm_input();
+#endif
+    if (!dark || s3_speaker_pending()) {
+        speaker.dark_from = now;
+        speaker.rested = false;
+    } else if (!speaker.rested && now - speaker.dark_from >= DARK) {
+        speaker.rested = true;
+        speaker.down = chip(ES_POWER) != ES_POWER_OFF;
+    }
+}
+
+static void shutdown(unsigned stage, bool failed)
+{
+    if (speaker.stage < stage) {
+        speaker.stage = stage;
         speaker.next = speaker.delay = 0;
     }
     if (failed) {
@@ -109,7 +136,22 @@ static void shutdown(bool failed)
     }
 }
 
-/* Never hold the CPU through reset, the analogue wake or the fade.
+/* The next write, or NULL at the end of the stage. */
+static const es8311_write_t *next_write(void)
+{
+    unsigned n = speaker.next;
+    if (speaker.stage == WAKING) {
+        if (n < ES_CHARGE_COUNT)
+            return es8311_charge + n;
+        n -= ES_CHARGE_COUNT;
+        return n < ES_PLAY_COUNT ? es8311_play + n : NULL;
+    }
+    if (speaker.stage == PARKING)
+        return n < ES_PARK_COUNT ? es8311_park + n : NULL;
+    return n < ES_DOWN_COUNT ? es8311_down + n : NULL;
+}
+
+/* Never hold the CPU through reset, the charge of the bias or the fade.
  * Fill retired descriptors with silence even while the DAC is muted. */
 int s3_speaker_step(uint32_t now, unsigned volume)
 {
@@ -121,6 +163,8 @@ int s3_speaker_step(uint32_t now, unsigned volume)
     if (speaker.stage == IDLE) {
         if (!s3_speaker_pending())
             return S3_SILENT;
+        bool down = speaker.down;
+        speaker.down = false;
         if (!s3_tx_start()) {
             forget();
             return S3_SPEAKER_ERROR;
@@ -128,9 +172,10 @@ int s3_speaker_step(uint32_t now, unsigned volume)
 #ifdef S3_CARD
         s3_notes_start();
 #endif
-        speaker.stage = WAKING;
+        speaker.stage = down ? DOWN : WAKING;
         speaker.retired = now;
-        speaker.next = speaker.delay = 0;
+        speaker.next = down ? 0 : s3_codec_first();
+        speaker.delay = 0;
         speaker.failed = false;
     }
 
@@ -144,7 +189,7 @@ int s3_speaker_step(uint32_t now, unsigned volume)
         notes = false;
         slot = s3_tx_take(&samples);
         if (slot < 0 || (!slot && now - speaker.retired > 60)) {
-            shutdown(true);
+            shutdown(PARKING, true); /* Not the codec's fault. */
         } else if (slot) {
             speaker.retired = now;
             if (speaker.stage == PLAYING) {
@@ -166,7 +211,8 @@ int s3_speaker_step(uint32_t now, unsigned volume)
 
     if (now - speaker.wrote < speaker.delay)
         return slot > 0 ? 0 : 1;
-    if (speaker.stage == WAKING && speaker.next == ES_WAKE_COUNT) {
+    const es8311_write_t *op = speaker.stage == PLAYING ? NULL : next_write();
+    if (speaker.stage == WAKING && !op) {
         speaker.stage = PLAYING;
         speaker.level = UINT32_MAX;
         speaker.last_sound = now;
@@ -177,10 +223,11 @@ int s3_speaker_step(uint32_t now, unsigned volume)
 #ifdef S3_CARD
             s3_notes_clear();
 #endif
-            shutdown(false);
+            shutdown(PARKING, false);
+            op = next_write();
         } else if (speaker.level != volume) {
             if (!put(ES_DAC_VOLUME, es8311_volume(volume)))
-                shutdown(true);
+                shutdown(DOWN, true);
             else
                 speaker.level = volume;
             return 0;
@@ -188,7 +235,7 @@ int s3_speaker_step(uint32_t now, unsigned volume)
             return slot > 0 ? 0 : 2;
         }
     }
-    if (speaker.stage == FADING && speaker.next == ES_SLEEP_COUNT) {
+    if (!op) {
         s3_tx_stop();
         speaker.stage = IDLE;
         if (speaker.failed)
@@ -196,12 +243,11 @@ int s3_speaker_step(uint32_t now, unsigned volume)
         return s3_speaker_pending() ? 0 : S3_SILENT;
     }
 
-    const es8311_write_t *op = (speaker.stage == WAKING ? es8311_wake : es8311_sleep)
-                               + speaker.next++;
+    ++speaker.next;
     speaker.wrote = now;
     /* Include the partial millisecond before this transaction. */
     speaker.delay = op->wait_ms ? op->wait_ms + 1u : 0;
     if (!put(op->reg, op->value))
-        shutdown(true);
+        shutdown(DOWN, true);
     return 0;
 }

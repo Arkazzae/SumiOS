@@ -328,7 +328,7 @@ The primary desktop uses the [speaker task](speaker.c) for timer alerts,
 volume feedback, `os_tone` and `os_notes`. The [I2S0 driver](i2s.c) clocks the ES8311
 at 44.1 kHz from the crystal. It keeps ten 256-sample blocks in internal
 SRAM. The DMA controller returns each block to the producer before reuse.
-A descriptor error, a stalled queue or an I²C failure shuts down the output.
+A descriptor error or a stalled queue stops the DAC, an I²C failure takes all power from the codec.
 [`os_notes`](notes.c) renders up to eight [voices](voices.h). The queue is 58 ms
 long, so a change renders the blocks again that the DMA has not come near. The
 block in transfer and the one after it stay. Blocks with a tone, music or
@@ -337,8 +337,12 @@ a turn of the task fills every free block with notes, so pictures of up to
 45 ms one after the other leave the sound whole. On a Cardputer ADV two or
 three keys pressed at once hold the task for up to 44 ms, two pictures of Synth.
 The codec uses GPIO43 for WS while running, so the UART0 TX pin is restored
-on stop. The [codec sequence](../../components/board/src/es8311.h) sets up
-the ES8311. See the [clock divider](https://documentation.espressif.com/esp32-s3_technical_reference_manual_en.pdf#page=1075)
+on stop. The [codec sequences](../../components/board/src/es8311.h) set up
+the ES8311. The amplifier is always on and hears the bias of the codec move, so
+the first sound or recording raises it, which takes 0.1 s, and then it stays.
+An app that opens or closes only starts and stops the DAC. When the screen has
+been dark for 30 s without a sound, the codec loses all power. After a restart
+the system reads from the chip whether the bias still stands. See the [clock divider](https://documentation.espressif.com/esp32-s3_technical_reference_manual_en.pdf#page=1075)
 and [DMA channel](https://documentation.espressif.com/esp32-s3_technical_reference_manual_en.pdf#page=379)
 in the reference manual. The tests use register models. Check clock timing,
 sample order, volume and shutdown on hardware before relying on playback.

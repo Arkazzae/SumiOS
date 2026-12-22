@@ -817,6 +817,7 @@ static void interact(desktop_t *d)
             s3_guard_pass(now);
 #endif
 #ifdef S3_FLASH_STORE
+            s3_speaker_dark(s.awake.state == AWAKE_DARK, now);
 #ifdef S3_CARD
             bool audio = s3_voice_pending() || s3_play_pending();
             if (!s.tasks[USB_TASK].armed && (s3_hid_pending() || s3_portal_pending() ||

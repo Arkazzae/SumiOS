@@ -1,7 +1,7 @@
 #include "test.h"
 #include "files_disk.h"
 #include "silence.h"
-#include "es8311.h"
+#include "codec_model.h"
 #include "sumios/system.h"
 #include "sumios/devices.h"
 #include "audio/mp3.h"
@@ -19,8 +19,7 @@
 #define S3_I2S_TEST
 #include "../i2s.c"
 
-static unsigned now, writes, nack;
-static uint8_t regs[256];
+static unsigned now;
 static const char *owner = "player";
 
 const char *s3_app_id(void) { return owner; }
@@ -35,8 +34,18 @@ bool os_time(os_time_t *time)
 bool s3_bus_write(uint8_t address, uint8_t reg, const uint8_t *data, size_t count)
 {
     CHECK(started && address == ES_ADDRESS && count == 1);
-    regs[reg] = *data;
-    return ++writes != nack;
+    return codec_write(reg, *data, now);
+}
+
+bool s3_bus_read(uint8_t address, uint8_t reg, uint8_t *data, size_t count)
+{
+    CHECK(address == ES_ADDRESS && count == 1);
+    return codec_read(reg, data, now);
+}
+
+static bool bias(void)
+{
+    return es8311_stands(codec.regs[ES_RESET], codec.regs[ES_POWER], codec.regs[ES_OUTPUT]);
 }
 
 static int step(unsigned volume)
@@ -61,12 +70,12 @@ static void setup(bool wide)
     files_fixture(wide);
     memset(&audio_model, 0, sizeof audio_model);
     now = UINT32_MAX - 100;
-    writes = nack = 0;
+    codec_reset();
     s3_voice_open();
     drain();
     CHECK_EQ(s3_voice()->state, VOICE_READY);
     CHECK(!s3_voice()->number);
-    CHECK(!writes);
+    CHECK(!codec.writes);
 }
 
 static void start_memo(void)
@@ -75,16 +84,16 @@ static void start_memo(void)
     CHECK_EQ(s3_voice()->state, VOICE_STARTING);
     CHECK_EQ(step(5), 0);
     CHECK(started && receiving);
-    for (unsigned i = 0; i < 105 && s3_voice()->state == VOICE_STARTING; ++i) {
+    for (unsigned i = 0; i < 130 && s3_voice()->state == VOICE_STARTING; ++i) {
         capture();
         now += 6;
         step(5);
     }
     CHECK_EQ(s3_voice()->state, VOICE_RECORDING);
-    CHECK_EQ(regs[ES_CLOCK], 0xba);
-    CHECK_EQ(regs[0x0a], 12);
-    CHECK_EQ(regs[0x14], 0x18);
-    CHECK_EQ(regs[ES_RESET], 0x80);
+    CHECK_EQ(codec.regs[ES_CLOCK], 0xba);
+    CHECK_EQ(codec.regs[0x0a], 12);
+    CHECK_EQ(codec.regs[0x14], 0x18);
+    CHECK_EQ(codec.regs[ES_RESET], 0x80);
 }
 
 static void run(bool wide)
@@ -92,6 +101,7 @@ static void run(bool wide)
     setup(wide);
     CHECK(!s3_voice_key(S3_KEY_ENTER));
     start_memo();
+    unsigned moves = codec.moves;
     for (unsigned i = 0; i < 15; ++i) {
         unsigned n = audio_model.tail;
         capture();
@@ -107,9 +117,8 @@ static void run(bool wide)
     CHECK(!os_look("/VOIC0001.WAV", &e));
     CHECK(s3_voice_key(S3_KEY_ENTER));
     CHECK_EQ(s3_voice()->state, VOICE_READY);
-    CHECK_EQ(regs[ES_POWER], 0xfc);
-    CHECK_EQ(regs[0x0e], 0x6a);
-    CHECK_EQ(regs[0], 0);
+    CHECK_EQ(codec.regs[0x0e], 0x6a);
+    CHECK(bias());
     CHECK(!started);
     CHECK_EQ(s3_voice()->number, 1);
     CHECK(!strcmp(s3_voice()->path, "/VOIC0001.WAV"));
@@ -162,17 +171,30 @@ static void run(bool wide)
     CHECK(os_look("/VOIC0001.WAV", &e));
     CHECK_EQ(e.size, 44 + 16 * 512);
     s3_voice_close();
+    /* Only the first of all these recordings and replays moved the bias. */
+    CHECK_EQ(codec.moves, moves);
+    CHECK(bias());
+
+    /* The first one after a restart finds it standing. */
+    setup(wide);
+    codec_stand(now);
+    start_memo();
+    CHECK(s3_voice_key(S3_KEY_ESC));
+    CHECK_EQ(codec.moves, 0);
+    s3_voice_close();
 }
 
 static void faults(void)
 {
-    for (unsigned i = 1; i <= 11; ++i) {
+    for (unsigned i = 1; i <= ES_CHARGE_COUNT + 7; ++i) {
         setup(true);
-        nack = i;
+        codec.nack = i;
         CHECK(s3_voice_key('r'));
-        for (unsigned j = 0; j < 20; ++j) {
+        for (unsigned j = 0; j < 200; ++j) {
             step(5);
             ++now;
+            if (j % 6 == 0)
+                capture();
         }
         CHECK_EQ(s3_voice()->state, VOICE_AUDIO_ERROR);
         CHECK(!started);
@@ -196,7 +218,7 @@ static void faults(void)
     s3_voice_close();
     setup(true);
     start_memo();
-    nack = writes + 1;
+    codec.nack = codec.writes + 1;
     CHECK(s3_voice_key(S3_KEY_ENTER));
     CHECK(!started && s3_voice()->state == VOICE_AUDIO_ERROR);
     CHECK(!os_look("/VOIC0001.WAV", &e));
@@ -492,12 +514,13 @@ static void package_audio(void)
     CHECK(s3_pcm_input() && started && receiving);
     CHECK(os_voice(OS_MICROPHONE));
     CHECK(!os_replay(block, 1));
-    for (unsigned j = 0; j < 110; ++j) {
+    for (unsigned j = 0; j < 130; ++j) {
         capture();
         now += 6;
         step(5);
     }
-    CHECK_EQ(regs[ES_RESET], 0x80);
+    CHECK(bias());
+    unsigned moves = codec.moves;
     CHECK(!os_record(NULL, 4) && !os_record(block, 513));
     CHECK(os_record(block, 512));
     while (os_record(block, 512)) {}
@@ -527,7 +550,9 @@ static void package_audio(void)
     }
     CHECK(os_voice(OS_VOICE_OFF));
     CHECK(!started && !s3_pcm_active() && !s3_voice_pending());
-    CHECK_EQ(regs[ES_POWER], 0xfc);
+    CHECK_EQ(codec.regs[0x0e], 0x6a);
+    CHECK(bias());
+    CHECK_EQ(codec.moves, moves);
     /* The analyser listens like the tuner: no speaker, and the newest samples stay. */
     owner = "spectrum";
     CHECK(!os_voice(OS_SPEAKER) && !os_replay(block, 1));
@@ -542,10 +567,10 @@ static void package_audio(void)
     CHECK(!os_voice(OS_SPEAKER) && os_voice(OS_VOICE_OFF) && !s3_pcm_active());
     owner = "recorder";
     CHECK(os_voice(OS_MICROPHONE));
-    nack = writes + 1;
+    codec.nack = codec.writes + 1;
     step(5);
     CHECK(!started && !s3_pcm_active() && !s3_voice_pending());
-    nack = 0;
+    codec.nack = 0;
     CHECK(os_voice(OS_MICROPHONE));
     for (int i = 0; i < 16; ++i)
         CHECK(s3_pcm_push(out));

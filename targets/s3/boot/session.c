@@ -91,7 +91,7 @@ bool __wrap_s3_bus_write(uint8_t address, uint8_t reg, const uint8_t *data, size
 {
     if (address == ES_ADDRESS) {
         ++codec_writes;
-        if (codec_writes == ES_WAKE_COUNT + 1 &&
+        if (codec_writes == ES_CHARGE_COUNT + ES_PLAY_COUNT + 1 &&
             (reg != ES_DAC_VOLUME || count != 1 || data[0] != es8311_volume(6)))
             return false;
         return count == 1;
@@ -295,7 +295,7 @@ int s3_key_typing(bool typing)
     char note[2];
     unsigned expected = initial ? 2 : 1;
     if (!initial)
-        emit(codec_writes == ES_WAKE_COUNT + 1 + ES_SLEEP_COUNT && s3_test_audible() > 0 ?
+        emit(codec_writes == ES_CHARGE_COUNT + ES_PLAY_COUNT + 1 + ES_PARK_COUNT && s3_test_audible() > 0 ?
              "@speaker-ok\n" : "!speaker\n");
 #ifdef S3_BOOT_APPS
     os_time_t time;

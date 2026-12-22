@@ -1,7 +1,7 @@
 /* os_notes: the voices, the blocks rendered again while the DMA goes on, and the way through the
  * speaker. Nothing is played: the samples stay in the model of the DMA. */
 #include "test.h"
-#include "es8311.h"
+#include "codec_model.h"
 #include "sumios/devices.h"
 #include "sumios/system.h"
 #include "../bus.h"
@@ -34,6 +34,8 @@ bool s3_play_pending(void) { return playing; }
 bool s3_play_ready(void) { return ready; }
 bool s3_pcm_active(void) { return recording; }
 bool s3_pcm_queued(void) { return false; }
+bool s3_pcm_input(void) { return false; }
+bool s3_voice_capture(void) { return false; }
 const voice_t *s3_voice(void) { return &memo; }
 void s3_voice_output(int16_t *samples) { memset(samples, 0, F * 2); }
 void s3_pcm_output(int16_t *samples) { memset(samples, 0, F * 2); }
@@ -43,15 +45,6 @@ bool s3_play_output(int16_t *samples)
     for (unsigned i = 0; i < F; ++i)
         samples[i] = 11;
     return true;
-}
-
-static unsigned writes, nack;
-static uint8_t regs[256];
-bool s3_bus_write(uint8_t address, uint8_t reg, const uint8_t *data, size_t count)
-{
-    CHECK(started && address == ES_ADDRESS && count == 1);
-    regs[reg] = *data;
-    return ++writes != nack;
 }
 
 /* --- The DMA --- */
@@ -139,7 +132,8 @@ static void quiet(void)
     playing = ready = recording = false;
     memo.state = VOICE_CLOSED;
     memset(near, 0, sizeof near);
-    move_count = heard_count = writes = nack = 0;
+    move_count = heard_count = 0;
+    codec_reset();
     CHECK(!s3_speaker_pending());
 }
 
@@ -680,6 +674,17 @@ static void owners(void)
 /* --- Through the speaker --- */
 
 static uint32_t now;
+bool s3_bus_write(uint8_t address, uint8_t reg, const uint8_t *data, size_t count)
+{
+    CHECK(started && address == ES_ADDRESS && count == 1);
+    return codec_write(reg, *data, now);
+}
+
+bool s3_bus_read(uint8_t address, uint8_t reg, uint8_t *data, size_t count)
+{
+    CHECK(address == ES_ADDRESS && count == 1);
+    return codec_read(reg, data, now);
+}
 
 /* A block of the DMA every 5.8 ms. */
 static unsigned part, gaps;
@@ -733,8 +738,9 @@ static void awake(void)
     quiet();
     CHECK(os_notes(NULL, 0, OS_SINE));
     CHECK(s3_speaker_pending() && !s3_notes_sound());
-    run(60, 5);
-    CHECK(started && regs[ES_RESET] == 0x80 && regs[ES_DAC_VOLUME] == es8311_volume(5));
+    run(160, 5);
+    CHECK(started && codec.regs[ES_DAC_POWER] == 0);
+    CHECK_EQ(codec.regs[ES_DAC_VOLUME], es8311_volume(5));
 }
 
 static void speaker_way(void)
@@ -755,18 +761,20 @@ static void speaker_way(void)
     CHECK_EQ(silent_blocks(10), 10);
     CHECK(!s3_notes_sound() && s3_notes_open());
 
-    /* A minute without a note, and the codec sleeps. A key wakes it. */
+    /* A minute without a note, and the DAC stops. A key starts it. */
     run(59000, 5);
     CHECK(started && s3_notes_open());
     CHECK_EQ(run(1200, 5), S3_SILENT);
-    CHECK(!started && !s3_notes_open() && regs[ES_POWER] == 0xfc && !s3_speaker_pending());
+    CHECK(!started && !s3_notes_open() && !s3_speaker_pending());
+    CHECK_EQ(codec.regs[ES_DAC_POWER], 2);
     heard_count = 0;
-    writes = 0;
+    codec.writes = codec.moves = 0;
     CHECK(os_notes((uint8_t[]){60, 64}, 2, OS_TRIANGLE));
     CHECK(s3_speaker_pending());
     CHECK(silent_blocks(20) <= 2);
     run(100, 5);
-    CHECK(regs[ES_RESET] == 0x80 && s3_notes_sound());
+    CHECK(codec.regs[ES_DAC_POWER] == 0 && s3_notes_sound());
+    CHECK_EQ(codec.moves, 0);
 
     /* A held note keeps it awake for longer than a minute. */
     run(70000, 5);
@@ -1013,12 +1021,13 @@ static void broken(void)
     s3_notes_close();
     run(1500, 5);
     CHECK(!started);
-    writes = 0;
-    nack = 4;
+    codec.writes = codec.moves = 0;
+    codec.nack = 4;
     CHECK(os_notes((uint8_t[]){50}, 1, OS_SAW));
-    CHECK_EQ(run(100, 5), S3_SILENT);
+    CHECK_EQ(run(700, 5), S3_SILENT);
     CHECK(!started && !s3_speaker_pending());
-    nack = 0;
+    CHECK(codec.regs[ES_POWER] == ES_POWER_OFF);
+    codec_reset();
 }
 
 static void arguments(void)

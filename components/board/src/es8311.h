@@ -2,6 +2,7 @@
  * curve is tested on a computer. */
 #pragma once
 
+#include <stdbool.h>
 #include <stdint.h>
 
 enum {
@@ -29,35 +30,69 @@ static inline uint8_t es8311_volume(int level)
     return (uint8_t)(0xbf - (VOLUME_MAX - level) * VOLUME_STEP_DB * 2);
 }
 
-/* The codec needs BCLK throughout both sequences. Delay after the write. */
 typedef struct {
-    uint8_t reg, value, wait_ms;
+    uint8_t reg, value;
+    uint16_t wait_ms; /* After the write. */
 } es8311_write_t;
 
 enum { ES_ADDRESS = 0x18 };
 
-static const es8311_write_t es8311_wake[] = {
+/* The amplifier has no enable line and hears every step of the bias at the output, so the bias is
+ * raised once and then left standing. Only es8311_charge and es8311_down write ES_POWER, ES_OUTPUT
+ * or ES_RESET. The codec needs BCLK throughout the sequences, and none while it is parked.
+ *
+ * Raises the bias with the DAC off. The output changes to its strong driver when the bias stands.
+ * The documents give no time for the charge. */
+static const es8311_write_t es8311_charge[] = {
     {ES_RESET, 0x1f, 2},
     {ES_RESET, 0x00, 0},
-    {ES_CLOCK, 0xb5, 0},         /* BCLK, DAC only. */
+    {ES_CLOCK, 0xb5, 0},
     {ES_CLOCK_FACTORS, 0x18, 0}, /* 32 bit clocks per frame, multiplied by 8. */
+    {ES_DAC_VOLUME, 0, 0},
+    {ES_DAC_POWER, 0x02, 0},
+    {ES_OUTPUT, 0x00, 0},
+    {ES_RESET, 0x80, 0},
+    {ES_POWER, 0x01, 100},       /* Charge at normal speed. The chip turns 1 into 2 by itself. */
+    {ES_OUTPUT, 0x10, 0},
+};
+
+/* The bias stands: only the clocks, the format and the DAC. Recording changes ES_CLOCK. */
+static const es8311_write_t es8311_play[] = {
+    {ES_CLOCK, 0xb5, 0},         /* BCLK, DAC only. */
+    {ES_CLOCK_FACTORS, 0x18, 0},
     {ES_SERIAL_IN, 0x0c, 0},     /* Philips I2S, left channel, 16 bits. */
     {ES_DAC_VOLUME, 0, 0},
     {ES_DAC_RAMP, 0x18, 0},      /* 0.25 dB every four frames. */
-    {ES_POWER, 0x01, 0},
-    {ES_DAC_POWER, 0, 0},
-    {ES_OUTPUT, 0x10, 0},
-    {ES_RESET, 0x80, 20},        /* Allow the analogue output to settle. */
+    {ES_DAC_POWER, 0, 10},
 };
 
-static const es8311_write_t es8311_sleep[] = {
-    {ES_DAC_VOLUME, 0, 40},      /* Fade out before removing power. */
+/* After the last sound. BCLK stops, the bias stays. */
+static const es8311_write_t es8311_park[] = {
+    {ES_DAC_VOLUME, 0, 40},      /* Fade out first. */
     {ES_DAC_POWER, 0x02, 0},
-    {ES_POWER, 0xfc, 0},
+};
+
+/* All power off, for a dark screen and after a failure. The bias falls while the analogue part
+ * still holds the output. */
+static const es8311_write_t es8311_down[] = {
+    {ES_DAC_VOLUME, 0, 40},
+    {ES_DAC_POWER, 0x02, 10},
+    {ES_OUTPUT, 0x00, 10},
+    {ES_POWER, 0x00, 500},
+    {ES_POWER, 0xfc, 10},
     {ES_RESET, 0x1f, 0},
 };
 
 enum {
-    ES_WAKE_COUNT = sizeof es8311_wake / sizeof *es8311_wake,
-    ES_SLEEP_COUNT = sizeof es8311_sleep / sizeof *es8311_sleep,
+    ES_CHARGE_COUNT = sizeof es8311_charge / sizeof *es8311_charge,
+    ES_PLAY_COUNT = sizeof es8311_play / sizeof *es8311_play,
+    ES_PARK_COUNT = sizeof es8311_park / sizeof *es8311_park,
+    ES_DOWN_COUNT = sizeof es8311_down / sizeof *es8311_down,
+    ES_POWER_OFF = 0xfc,
 };
+
+/* Whether the bias stands, from what the chip says. A restart of the system finds it as it was. */
+static inline bool es8311_stands(uint8_t reset, uint8_t power, uint8_t output)
+{
+    return reset == 0x80 && !(power & 0xfc) && (power & 3) && output == 0x10;
+}

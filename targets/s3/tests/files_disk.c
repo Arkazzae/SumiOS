@@ -166,4 +166,13 @@ bool s3_bus_write(uint8_t address, uint8_t reg, const uint8_t *data, size_t coun
     (void)reg;
     return address == 0x18 && data && count == 1;
 }
+
+bool s3_bus_read(uint8_t address, uint8_t reg, uint8_t *data, size_t count)
+{
+    (void)address;
+    (void)reg;
+    (void)data;
+    (void)count;
+    return false;
+}
 #endif
