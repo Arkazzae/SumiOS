@@ -541,6 +541,15 @@ static void large(void)
     answer = S3_APPS_READY;
 }
 
+/* The id of Toolkit on a package that is not official. */
+static void toolkit(void)
+{
+    DECLARE("");
+    strcpy(pack.package.id, SVC_TOOLKIT);
+    pack.package.network = 0;
+    CHECK(opened()); /* With the verdict false. */
+}
+
 int main(int argc, char **argv)
 {
     (void)argv;
@@ -557,6 +566,7 @@ int main(int argc, char **argv)
     fields();
     lengths();
     words();
+    toolkit();
     large();
     TEST_END();
 }

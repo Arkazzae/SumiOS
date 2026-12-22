@@ -13,6 +13,7 @@
 #include "keys.h"
 #include "preferences.h"
 #include "svc/access.h"
+#include "svc/toolkit.h"
 #include "system/catalog.h"
 #include "ui/list.h"
 #include "vault.h"
@@ -157,8 +158,9 @@ bool s3_consent_due(const os_app_t *app, const os_package_t *package, bool *offi
     const char *section;
     size_t size = declared(package, &section);
     /* The gate reads the whole package, so it is asked only where its
-     * verdict counts. */
-    *official = size && rules_fixed(section) && s3_apps_genuine(package);
+     * verdict counts. Toolkit's service wants it too, and it has no section. */
+    *official = ((size && rules_fixed(section)) || !strcmp(package->id, SVC_TOOLKIT)) &&
+                s3_apps_genuine(package);
     if (!size || access_word(package->id, section, *official) == ACCESS_ALLOWED)
         return false;
     page_t *c = page();

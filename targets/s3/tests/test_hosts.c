@@ -789,6 +789,42 @@ static void kept(void)
     refuse = 0;
 }
 
+/* Toolkit has no network section, and its service still needs the verdict.
+ * The id alone gives none: a package of another source, or one put on the
+ * card by hand, may have it. */
+static void toolkit(void)
+{
+    fresh();
+    PACK(0, SVC_TOOLKIT, "")->package.network = 0;
+    PACK(1, SVC_TOOLKIT, "")->package.network = 0;
+    PACK(2, "toolkits", "")->package.network = 0;
+    PACK(3, "tool", "")->package.network = 0;
+    PACK(4, SVC_TOOLKIT, FIXED);
+    packs[1].genuine = packs[4].genuine = false;
+    for (int i = 0; i < 2; ++i) {
+        gates = 0;
+        CHECK(!s3_app_open(0, d.now) && verdict() && gates == 1);
+        /* It is for the service, not for os_http. */
+        CHECK(asked == OS_DENIED && request() == OS_DENIED);
+        s3_app_close();
+        CHECK(!verdict());
+        /* The same id with other bytes, after the right one. */
+        CHECK(!s3_app_open(1, d.now) && !verdict() && gates == 2);
+        s3_app_close();
+        CHECK(!s3_app_open(2, d.now) && !verdict() && gates == 2);
+        s3_app_close();
+        CHECK(!s3_app_open(3, d.now) && !verdict() && gates == 2);
+        s3_app_close();
+        CHECK(s3_app_open(4, d.now) == S3_APP_ASKS && !verdict());
+        d.view = ASKING;
+        CHECK(press(S3_KEY_ESC) && !verdict());
+        s3_app_close();
+    }
+    /* No page, and no row in a list. */
+    packs[4].there = false;
+    CHECK(listed(SVC_TOOLKIT) == -1 && on_device(0) == -1);
+}
+
 /* ---- A large app, which first waits for its memory ---- */
 
 /* The rest of a start. Until the app is open nobody may connect, and Settings
@@ -883,6 +919,7 @@ int main(void)
     device();
     pictures();
     kept();
+    toolkit();
     large();
     TEST_END();
 }
