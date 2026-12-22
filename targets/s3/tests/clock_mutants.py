@@ -29,6 +29,7 @@ SOURCE = "        wr(SYSCLK, rd(SYSCLK) | FROM_PLL);\n"
 SPEED = "        wr(CPU_PERIOD, (rd(CPU_PERIOD) & ~(uint32_t)PERIOD) | (mhz == 240 ? 2 : 0));\n"
 SUPPLY = "    unsigned mhz = supply() ? 240 : 80;\n    bool good = pll();\n"
 SLAVES = "    wr(RTC_DATE, rd(RTC_DATE) & ~(uint32_t)SLAVES_OFF);\n"
+TRIM = "        !set(BAND_GAP, BAND_GAP_CODE, 255, trim()) || !set(BAND_GAP, BAND_GAP_FORCE, 64, 64) ||\n"
 CRYSTAL = "    wr(SYSCLK, v & ~(uint32_t)DIVIDER);\n"
 MUTANTS = [
     ("divider of the ROM kept", "clock.c", CRYSTAL, ""),
@@ -80,8 +81,17 @@ MUTANTS = [
     ("RTC as high as the digital domain", "clock.c", "voltage - RTC_BELOW", "voltage"),
     ("RTC voltage cut to five bits", "clock.c", "offset(k >> 27 | v << 5, 0, 8)", "offset(k >> 27, 0, 8)"),
     ("size taken for two's complement", "clock.c", "? -size : size;", "? size - (1 << (bits - 1)) : size;"),
-    ("major version ignored", "clock.c", "(major == 1 && minor > 1)", "minor > 1"),
-    ("later versions refused", "clock.c", "major > 1 || ", ""),
+    ("major version ignored", "clock.c", "(rd(0x6000706C) & 3) != 1 || ", ""),
+    ("minor version ignored", "clock.c", "!(rd(0x60007050) >> 24 & 7) || ", ""),
+    ("a record without its trim", "clock.c", " || !trim())", ")"),
+    # The band gap.
+    ("codes before the trim", "clock.c", TRIM, "        !set(REGULATORS, RTC_CODE, 31, code >> 8) ||\n" + TRIM),
+    ("no trim", "clock.c", TRIM, ""),
+    ("trim not put in force", "clock.c", " || !set(BAND_GAP, BAND_GAP_FORCE, 64, 64)", ""),
+    ("trim in force before it is right", "clock.c", TRIM,
+     "        !set(BAND_GAP, BAND_GAP_FORCE, 64, 64) || !set(BAND_GAP, BAND_GAP_CODE, 255, trim()) ||\n"),
+    ("whole register for the force bit", "clock.c", "BAND_GAP_FORCE, 64, 64)", "BAND_GAP_FORCE, 255, 64)"),
+    ("trim from the wrong bits", "clock.c", "rd(0x6000706C) >> 13 & 255", "rd(0x6000706C) >> 12 & 255"),
     ("probe decides by the registers alone", "runtime.c", "mhz = s3_clock_start();",
      "mhz = s3_clock_mhz(REG(0x600c0060), REG(0x600c0010));"),
 ]

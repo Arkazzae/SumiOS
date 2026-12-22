@@ -6,7 +6,7 @@ import layout
 import results
 
 GOOD = {
-    "chip": dict(reset=0x15, systimer=0x46000000, mhz=40),
+    "chip": dict(trims=0, reset=0x15, systimer=0x46000000, mhz=40),
     "clock": dict(sysclk=0xA8000, period=0xC, options=0x1C008000, conf=0x2100E408, gate=5, enable=4,
                   slaves=0x2101271, rtc=0, regulator=0),
     "pll": dict(zip((f"r{i:x}" for i in range(11)),
@@ -87,6 +87,21 @@ class Rule(unittest.TestCase):
             edit("lower", done=0, good=0, rtc=0x94, digital=0x94)(row)
         self.assertEqual(self.wrong(change, fresh=True), [])
         self.assertTrue(self.wrong(change))
+
+    def test_the_band_gap(self):
+        def trims(start, later):
+            def change(row):
+                edit("chip", trims=1)(row)
+                if row["tag"] == "bandgap":
+                    row.update(start if row["at"] == "start" else later)
+            return change
+        self.assertEqual(self.wrong(trims(dict(r5=7, r6=0x80), {})), [])
+        self.assertEqual(self.wrong(trims(dict(r6=0x4B), {})), [])
+        self.assertTrue(self.wrong(trims({}, dict(r6=0x4B))))
+        self.assertTrue(self.wrong(trims(dict(r5=7), dict(r5=7))))
+        self.assertTrue(self.wrong(edit("bandgap", r5=7)))
+        self.assertTrue(self.wrong(edit("bandgap", "start", r6=0x4B)))
+        self.assertTrue(self.wrong(edit("bandgap", "after", r6=0x4B)))
 
     def test_broken_logs(self):
         good = run_log()

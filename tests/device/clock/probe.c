@@ -25,7 +25,6 @@ enum {
     SYSTIMER = 0x60023000u,     /* 16 MHz from the crystal, whatever the CPU does */
     TIMER = 0x6001F000u,        /* TIMG0 timer 0, set to count the APB clock */
     FRAME = 0x60038024u,        /* the host's frame number, one a millisecond */
-    BAND_GAP = 0x61,
     WORK = 64 * 1024,
 #ifdef S3_COLD_BOOT
     LOOP_MS = 5000,
@@ -152,7 +151,7 @@ static void block(const char *tag, const char *at, unsigned id, unsigned count)
     begin(tag, at);
     for (unsigned i = 0; i < count; ++i) {
         char key[3] = {'r', "0123456789abcdef"[i], 0};
-        wr(ANALOG_GATE, ~(id == BAND_GAP ? 1u << 22 : gate(id)));
+        wr(ANALOG_GATE, ~gate(id));
         int v = command(id | i << 8);
         num(key, (uint32_t)v);
     }
@@ -182,16 +181,16 @@ static void state(const char *at)
 /* Read only. The words around these fields are not printed. */
 static void record(void)
 {
-    uint32_t k = rd(0x60007054), v = rd(0x60007058), last = rd(0x6000706C);
+    uint32_t k = rd(0x60007054), v = rd(0x60007058);
     begin("efuse", NULL);
-    num("major", last & 3);
+    num("major", rd(0x6000706C) & 3);
     num("minor", rd(0x60007050) >> 24 & 7);
     num("rtcstep", k >> 13 & 127);
     num("digstep", k >> 20 & 127);
     num("rtc20", (k >> 27 | v << 5) & 255);
     num("dig20", v >> 3 & 255);
     num("tested", v >> 11 & 31);
-    num("bandgap", last >> 13 & 255);
+    num("bandgap", trim());
     num("codes", codes());
     end();
 }
@@ -303,6 +302,11 @@ void probe(void)
     usb_send("\n@clock\n");
     /* As it was left, before anything is changed. */
     begin("chip", NULL);
+#ifdef S3_CLOCK_KEEP_BAND_GAP
+    num("trims", 0);
+#else
+    num("trims", 1);
+#endif
     num("reset", rd(0x60008038) & 63);
     num("systimer", rd(SYSTIMER));
     num("mhz", now());

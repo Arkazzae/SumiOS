@@ -43,8 +43,9 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("port", nargs="?")
     parser.add_argument("--seconds", type=float, default=100)
+    parser.add_argument("--trim", action="store_true", help="also set the band-gap trim")
     parser.add_argument("--fresh", action="store_true",
-                        help="the board was without power and went straight into download mode")
+                        help="the board was without power and went straight into download mode; with --trim")
     parser.add_argument("--expect-version")
     parser.add_argument("--expect-apps", type=int)
     parser.add_argument("--expect-native", action="store_true")
@@ -55,7 +56,7 @@ def main():
                                                  args.expect_apps is None):
         parser.error("say what the installed system is: --expect-version and --expect-apps")
     subprocess.run(["sh", HERE / "build.sh"], cwd=ROOT, check=True)
-    image = decode((ROOT / "build/clock_probe/clock.bin").read_bytes())
+    image = decode((ROOT / f"build/clock_probe/{'trim' if args.trim or args.fresh else 'clock'}.bin").read_bytes())
     if args.port:
         temporary(args, lambda esp: probe(esp, image, args.seconds, args.fresh))
 

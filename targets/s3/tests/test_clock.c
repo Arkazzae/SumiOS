@@ -16,18 +16,19 @@ unsigned s3_ticks_us;
 
 /* Bits 19:12 are the chip's own: the crystal is 40 MHz. */
 enum { XTAL = 0xa8000, RESET = XTAL | 1, DOWNLOAD = XTAL, EMULATOR = XTAL | 0x401 };
+enum { TRIM = 0x49 };
 
 static struct {
     uint32_t sysclk, period, options, conf, gate, enable, answer, slaves;
     uint32_t minor, k, v, major;    /* eFuse words */
     uint8_t reg[256][16];           /* analog blocks */
-    unsigned codes_at;              /* the last change of a regulator code */
+    unsigned codes_at;              /* the last change of a regulator or the band gap */
     unsigned stiff;                 /* a regulator code that keeps its value */
     unsigned us, writes;        /* time and all register writes */
     unsigned lock_at, done_at;  /* when the PLL locks, and when its calibration is over */
     unsigned bus_dead;          /* block that never answers */
     bool deaf;                  /* clock registers ignore writes: the emulator */
-    bool no_done, no_lock, ranged;
+    bool no_done, no_lock, ranged, no_trim;
     bool stray_source;          /* the source ends up as neither */
 } m;
 
@@ -86,7 +87,7 @@ static void bus(uint32_t word)
     unsigned block = word & 255, reg = word >> 8 & 255;
     CHECK(word & 1u << 26);
     CHECK_EQ(m.enable & 0x1fe00, 0x1fe00);
-    CHECK((block == 0x66 || block == 0x6D) && reg < 16);
+    CHECK((block == 0x66 || block == 0x6D || block == 0x61) && reg < 16);
     reg &= 15;
     if (block == m.bus_dead) {
         m.answer = word | 1u << 25;
@@ -98,7 +99,18 @@ static void bus(uint32_t word)
         if (block == 0x6D) {
             CHECK(reg == 4 || reg == 6 || reg == 13);
             m.codes_at = m.us;
+            /* The codes were measured with the trim in force. */
+            if (reg != 13)
+                CHECK(m.reg[0x61][6] == TRIM && m.reg[0x61][5] & 64);
             if (reg == m.stiff)
+                return;
+        } else if (block == 0x61) {
+            CHECK(reg == 5 || reg == 6);
+            /* In force only once it is right. */
+            if (reg == 5)
+                CHECK(m.reg[0x61][6] == TRIM);
+            m.codes_at = m.us;
+            if (m.no_trim)
                 return;
         } else {
             CHECK(reg != 8);
@@ -111,7 +123,7 @@ static void bus(uint32_t word)
         m.reg[block][reg] = (uint8_t)(word >> 16);
         return;
     }
-    CHECK_EQ(~m.gate, block == 0x66 ? 1u << 17 : 1u << 14);
+    CHECK_EQ(~m.gate, block == 0x66 ? 1u << 17 : block == 0x6D ? 1u << 14 : 1u << 22);
     m.answer = (word & 0xffff) | (uint32_t)analog(block, reg) << 16;
 }
 
@@ -196,7 +208,7 @@ static void efuse(unsigned major, unsigned minor, int digital, int digital_step,
 {
     /* The bits around the fields belong to others. */
     m.minor = minor << 24 | 0xf8ffffffu;
-    m.major = major | 0xfffffffcu;
+    m.major = major | TRIM << 13 | 0xffe01ffcu;
     m.k = field(rtc_step, 7) << 13 | field(digital_step, 7) << 20 | field(rtc, 8) << 27 | 0x1fff;
     m.v = field(rtc, 8) >> 5 | field(digital, 8) << 3 | tested << 11 | 0xffff0000u;
 }
@@ -217,6 +229,8 @@ static void chip(uint32_t sysclk, uint32_t period)
     m.reg[0x6D][4] = 0x94;
     m.reg[0x6D][6] = 0x95;
     m.reg[0x6D][13] = 0x4e;
+    m.reg[0x61][5] = 0x07;
+    m.reg[0x61][6] = 0x80;
     m.slaves = 0x2107e000;
     efuse(1, 2, 0, 0, -20, 0, 23);
 }
@@ -251,6 +265,8 @@ static void starts(void)
         CHECK_EQ(m.enable, 0x20005);
         CHECK_EQ(m.reg[0x66][5], 0x88);
         CHECK_EQ(m.reg[0x6D][13], 0x42);
+        CHECK_EQ(m.reg[0x61][5], 0x47);
+        CHECK_EQ(m.reg[0x61][6], TRIM);
         CHECK_EQ(m.slaves, 0x21000000);
         CHECK(m.us < 500);
         unsigned writes = m.writes;
@@ -289,13 +305,16 @@ static void record(void)
             CHECK(code >= 15 && code <= 31);
             CHECK(10841 + 20 * at20 + (code - 20) * (211 + step) < 13000 + 211 + step);
         }
-    /* Block versions that carry one: 0.1, 1.1 and later. */
+    /* Block versions that carry one with a trim we can use: 1.1 and later. */
     for (unsigned major = 0; major < 4; major++)
         for (unsigned minor = 0; minor < 8; minor++) {
             efuse(major, minor, 0, 0, -20, 0, 23);
-            bool carries = major > 1 || (major == 1 && minor >= 1) || (major == 0 && minor == 1);
+            bool carries = major == 1 && minor >= 1;
             CHECK_EQ(codes(), carries ? 0x1f1a : 0);
         }
+    efuse(1, 2, 0, 0, -20, 0, 23);
+    m.major &= ~(255u << 13);           /* no trim */
+    CHECK_EQ(codes(), 0);
 }
 
 /* Without a record, or with regulators that do not follow: 80 MHz, on the
@@ -308,7 +327,16 @@ static void unsure(void)
     CHECK_EQ(m.period & 7, 4);
     CHECK_EQ(m.reg[0x6D][4], 0x94);
     CHECK_EQ(m.reg[0x6D][6], 0x95);
+    CHECK_EQ(m.reg[0x61][5], 0x07);
+    CHECK_EQ(m.reg[0x61][6], 0x80);
     CHECK_EQ(m.gate, 0x1234);
+
+    /* No codes on a band gap that does not follow. */
+    chip(RESET, 0xc);
+    m.no_trim = true;
+    CHECK_EQ(s3_clock_start(), 80);
+    CHECK_EQ(m.reg[0x6D][4], 0x94);
+    CHECK_EQ(m.reg[0x6D][6], 0x95);
 
     chip(RESET, 0xc);
     m.reg[0x6D][6] &= 0x7f;             /* the code is not in force */
@@ -321,6 +349,11 @@ static void unsure(void)
         m.stiff = reg;
         CHECK_EQ(s3_clock_start(), 80);
     }
+
+    chip(RESET, 0xc);
+    m.bus_dead = 0x61;
+    CHECK_EQ(s3_clock_start(), 80);
+    CHECK_EQ(m.reg[0x6D][6], 0x95);
 
     chip(RESET, 0xc);
     m.bus_dead = 0x6D;

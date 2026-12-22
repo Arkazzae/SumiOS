@@ -6,7 +6,7 @@ a mistake? Everything runs from RAM through the ROM download path. Nothing is
 written to flash or eFuse, no sound, no radio, and a reset puts the chip back
 as it was. The background is in `targets/s3/clock.md`.
 
-    sh tests/device/clock/build.sh        # the image and its layout check
+    sh tests/device/clock/build.sh        # two images and their layout check
     python3 tests/device/clock/run.py PORT --expect-version V --expect-apps N
     python3 tests/device/clock/results.py build/clock_probe/last.log
     make build/host/test_s3_clock_probe   # the pass rule
@@ -45,7 +45,19 @@ was.
   within 1 % of the same cycles.
 - 40 MHz again at the end, with the PLL still running for the USB port.
 
-The band gap is printed with the eFuse value and not judged.
+- The band gap (block 0x61, registers 5 and 6) as it was found. It is printed
+  next to the eFuse value: they may differ by a few, as the release's radio
+  code moves it with the temperature.
+
+## With the band gap
+
+    python3 tests/device/clock/run.py PORT --trim --expect-version V --expect-apps N
+
+The second image is the system's whole clock start: it also writes the trim
+from the eFuse, before the regulator codes. The rule is the same, except that
+register 6 must equal the eFuse value from then on, with bit 6 of register 5
+set. Run it after the first image has shown that value and register 6 close
+together.
 
 ## After a power-on
 
@@ -54,8 +66,9 @@ The band gap is printed with the eFuse value and not judged.
 Take the power away (USB and battery switch), hold G0 and connect USB. No
 system has run then, so step 1 shows what the hardware itself starts with.
 `--fresh` prints those values and does not judge them, and lets step 3 be
-skipped. Everything from step 4 on is judged as before. The runner resets the
-chip over USB once more as it connects. That reset keeps the analog blocks,
-as the release's codes show in an ordinary run. The 20 MHz of a start
-from flash can't be seen this way, because the ROM's download mode sets the
-divider first.
+skipped. It takes the second image: the codes are only right with the trim,
+and the first image stays at 80 MHz when it finds none. Everything from step 4
+on is judged as before. The runner resets the chip over USB once more as it
+connects. That reset keeps the analog blocks, as the release's codes show in
+an ordinary run. The 20 MHz of a start from flash can't be seen this way,
+because the ROM's download mode sets the divider first.

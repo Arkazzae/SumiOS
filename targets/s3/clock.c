@@ -60,6 +60,9 @@ enum {
     RTC_CODE = 4,               /* bits 4:0; bit 7 puts the code in force */
     DIGITAL_CODE = 6,
     REGULATOR_POWER = 13,
+    BAND_GAP = 0x61,            /* every analog voltage follows it */
+    BAND_GAP_FORCE = 5,         /* bit 6 puts register 6 in force */
+    BAND_GAP_CODE = 6,
     RTC_DATE = 0x600081FCu,
     SLAVES_OFF = 63u << 13,
     BUS_POLLS = 10000,
@@ -68,7 +71,7 @@ enum {
 
 static uint32_t gate(unsigned block)
 {
-    return block == PLL ? 1u << 17 : 1u << 14;
+    return block == PLL ? 1u << 17 : block == REGULATORS ? 1u << 14 : 1u << 22;
 }
 
 /* The answer of the analog bus, or -1 when it never comes. */
@@ -133,14 +136,20 @@ static int code_for(int at20, int step, int voltage)
     return code;
 }
 
+/* The factory's trim of the band gap, in block versions 1.x. */
+static unsigned trim(void)
+{
+    return rd(0x6000706C) >> 13 & 255;
+}
+
 /* What this chip needs at 240 MHz: the digital code in bits 4:0, the RTC
- * code in 12:8. 0 without a usable record. A voltage is never a guess. */
+ * code in 12:8. 0 without a usable record. A voltage is never a guess, so
+ * the record must also have the band-gap trim it was measured with. */
 static unsigned codes(void)
 {
     uint32_t k = rd(0x60007054), v = rd(0x60007058);
-    unsigned minor = rd(0x60007050) >> 24 & 7, major = rd(0x6000706C) & 3;
-    if (!(major > 1 || minor == 1 || (major == 1 && minor > 1)))
-        return 0;
+    if ((rd(0x6000706C) & 3) != 1 || !(rd(0x60007050) >> 24 & 7) || !trim())
+        return 0;                       /* block version 1.1 or a later 1.x */
     int tested = (int)(v >> 11 & 31);   /* the code that passed the test */
     int at20 = DIGITAL_AT_20 + AT_20_UNIT * offset(v, 3, 8), step = DIGITAL_STEP + offset(k, 20, 7);
     int digital = code_for(at20, step, TARGET);
@@ -162,6 +171,11 @@ static bool supply(void)
         return false;
     int rtc = get(REGULATORS, RTC_CODE), digital = get(REGULATORS, DIGITAL_CODE);
     if (rtc < 0 || digital < 0 || !(rtc & digital & 0x80) ||
+#ifdef S3_CLOCK_KEEP_BAND_GAP           /* a probe that takes the trim it finds, or none */
+        (get(BAND_GAP, BAND_GAP_FORCE) & ~0xbf) != 64 ||
+#else
+        !set(BAND_GAP, BAND_GAP_CODE, 255, trim()) || !set(BAND_GAP, BAND_GAP_FORCE, 64, 64) ||
+#endif
         !set(REGULATORS, REGULATOR_POWER, 0x0c, 0) ||
         !set(REGULATORS, RTC_CODE, 31, code >> 8) || !set(REGULATORS, DIGITAL_CODE, 31, code & 31))
         return false;

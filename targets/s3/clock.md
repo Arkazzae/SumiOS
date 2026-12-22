@@ -96,20 +96,24 @@ register 6, the RTC code in register 4, and bit 7 selects them.
   most three above the tested one. The RTC code is the lowest one that
   comes within 25 mV of the digital voltage. Both lie in 15 to 31, so no
   record gives more than 1.327 V [external: the same].
-- Block versions 0.1, 1.1 and later carry the record. A chip without it, or
-  with a tested code below 12, stays at 80 MHz on the supply as it is. The
-  reference takes a fixed pair there, we do not guess.
+- We use the record of block versions 1.1 and later 1.x. A chip without it,
+  without a band-gap trim or with a tested code below 12 stays at 80 MHz on
+  the supply as it is. The reference takes a fixed pair there, we do not
+  guess. Version 0.1 has a record too, but no trim: the reference has such a
+  chip measure its own, which we have not built.
 - The supply dips when the clock goes up and overshoots when it goes
   down. So on the way up the codes come first, then 40 us, then
   the LDO slaves, then the clock. On the way down it is the reverse:
   clock, codes, 40 us, slaves [header].
 - The slaves share the load. The reference has three on up to 40 MHz, four
   at 80, five at 160 and all six at 240 [header].
-- At power on the reference also copies the band-gap trim from eFuse to
-  block `0x61`: register 6 takes the code, bit 6 of register 5 selects
-  it [header]. Our board reads `47 49` in registers 5 and 6 [measured].
-  Every analog voltage follows this reference. It survives a core reset
-  and is not set in a cold start without the release.
+- Every analog voltage follows the band gap, whose trim is in eFuse too.
+  After a power-on the reference copies it to block `0x61` just before the
+  regulator codes: register 6 takes it, then bit 6 of register 5 puts it in
+  force [header]. We do so at every start, for the record holds only with the
+  trim. Our board reads `47 49` in registers 5 and 6 [measured]. It survives
+  a core reset, and the reference's radio code moves it with the temperature
+  ([tracking](radio/notes/phy.md#periodic-tracking)).
 
 | eFuse field | Address, bits | Unit | Typical chip |
 | --- | --- | --- | --- |
@@ -118,6 +122,7 @@ register 6, the RTC code in register 4, and bit 7 selects them.
 | RTC at code 20 | `0x60007054` 31:27 and `0x60007058` 2:0 above them | 2 mV | 1.0181 V |
 | digital at code 20 | `0x60007058` 10:3 | 2 mV | 1.0841 V |
 | tested digital code | `0x60007058` 15:11 | code | none |
+| band-gap trim | `0x6000706C` 20:13 | code | none |
 | block version, minor and major | `0x60007050` 26:24, `0x6000706C` 1:0 | | |
 
 The top bit of the first four is a sign, the rest the size. On our board
@@ -130,8 +135,8 @@ call at 240 MHz changes nothing.
 
 1. Source to the crystal, then divider 1. Read back. If the source did
    not move (QEMU), stop here and report what runs.
-2. Regulator codes, 40 us, all LDO slaves on. Without a record, or when a
-   code does not read back, the speed will be 80 MHz.
+2. Band-gap trim, regulator codes, 40 us, all LDO slaves on. Without a
+   record, or when one of them does not read back, the speed will be 80 MHz.
 3. PLL power, 480 MHz selected, calibration open. Write the settings.
    Wait for done and then for the lock, both with a limit. Hold the
    calibration stopped.

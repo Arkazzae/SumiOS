@@ -120,6 +120,7 @@ def judge(rows, fresh=False):
     check(chip["reset"] == 0x15, f"start: reset {chip['reset']:02x}, not the one by USB")
     check(chip["mhz"] == 40, "start: not the 40 MHz of download mode")
     check(efuse["codes"] == CODES, f"the eFuse record gives {efuse['codes']:04x}, not {CODES:04x}")
+    check(chip["trims"] or one("bandgap", "start")["r5"] & 0x40, "no band-gap trim in force, use the other image")
     if not fresh:
         supply = one("supply", "start")
         check(all(supply[k] == v for k, v in SUPPLY.items()), "start: not the release's regulator codes")
@@ -132,6 +133,16 @@ def judge(rows, fresh=False):
     for row, seed in zip((r for r in rows if r["tag"] == "answer"), SEEDS):
         check(row["seed"] == seed and tuple(row[f"d{i}"] for i in range(8)) == digest(seed),
               f"wrong answer at 40 MHz for {seed:08x}")
+
+    # The build that sets the band gap must show the eFuse value from then on.
+    # The other one must not have moved it.
+    first = one("bandgap", "start")
+    for at in STATES[1:]:
+        gap = one("bandgap", at)
+        if chip["trims"]:
+            check(gap["r6"] == efuse["bandgap"] and gap["r5"] == first["r5"] | 0x40, f"{at}: band gap not trimmed")
+        else:
+            check(gap["r6"] == first["r6"] and gap["r5"] == first["r5"], f"{at}: the band gap moved")
 
     switch, again = one("switch"), one("again")
     check(switch["mhz"] == 240, f"the clock start ended at {switch['mhz']} MHz")
