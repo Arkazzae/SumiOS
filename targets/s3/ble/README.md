@@ -372,25 +372,23 @@ channel 37, 38 or 39 and hands on advertising PDUs with a good CRC. It
 cannot advertise, scan actively or answer. The
 [notes](../radio/notes/ble.md#passive-receiver) give the sequence, the
 reason why no step transmits, and the device runs. In a lab image on one
-board it has received advertising PDUs on channels 37 and 38.
+board it has received advertising PDUs on all three channels.
 
 The caller gives it a piece of internal RAM, the set-up of the
 Bluetooth baseband, a tuner for 2402, 2426 and 2480 MHz, and five radio
 timing words.
 
-[scan.c](scan.c) is that caller. It holds the timing words, tunes
-2 MHz above the channel, takes the front end from Wi-Fi and gives it back,
-and steps through the channels. The [notes](../radio/notes/ble.md#what-a-passive-scan-needs)
-have the measurements. scan.c itself has not run on a device. Three things are
-still missing for a scan with this repository alone:
+[scan.c](scan.c) is that caller. It holds the timing words and the few
+baseband words that reception needs, tunes 2 MHz above the channel, takes
+the front end from Wi-Fi and gives it back, and steps through the channels.
+With the receive [PHY](../radio/phy) nothing else is needed. The
+[notes](../radio/notes/ble.md#what-a-passive-scan-needs) have the
+measurements. A lab image proved each word. scan.c itself has not run on
+a device.
 
-* The words of the Bluetooth baseband and the gain ladder's base. The caller
-  passes them. The next device run decides which are needed.
-* Bluetooth's own entries in the gain memory, from 83 on. The lab image filled
-  them. They are not needed if the ladder can start in Wi-Fi's entries, which
-  the same run tests.
-* The tuner. The [PHY](../radio/phy) of this branch is older than
-  `phy_tune_mhz`, and channel 39 needs the version that goes up to 2482 MHz.
+The product does not scan, so no firmware links these two files. They prove the
+receiver and are the base of the register driver for [radio.h](radio.h). The
+notes list [the steps to a connection](../radio/notes/ble.md#from-the-receiver-to-a-connection).
 
 A buffer holds 255 octets although most advertising PDUs have at most 37:
 extended ones may be longer, and a damaged PDU can claim any length
@@ -442,8 +440,8 @@ Sizes come from `xtensa-esp32s3-elf-gcc` 15.2 with `-Os`
 | Native store glue | 111 |
 | Code and constants of the passive receiver | 2,859 |
 | `ble_core_t`, its state | 84 |
-| Code and constants of the scan | 1,192 |
-| `ble_scan_t`, its state with `ble_core_t` | 148 |
+| Code and constants of the scan | 896 |
+| `ble_scan_t`, its state with `ble_core_t` | 128 |
 | Its memory shared with the core, from the caller | 2,756 |
 | of which eight receive buffers of 272 octets | 2,176 |
 | Deepest stack: a P-256 step from `ble_poll` | about 1,450 |
@@ -539,9 +537,9 @@ The AES key schedule and encryption it shares with Wi-Fi in
   stopped event, and every failure of the start. The model counts
   anything that could transmit. It shares the notes' mistakes, if any.
   The scan runs on the same model, which hears only 2 MHz above the channel
-  and only while both sides of the coexistence are set.
+  and only while the coexistence, the receive path and the ladder are set.
 * [ble_quiet.py](../tests/ble_quiet.py): core.c needs no function from
-  outside and scan.c only core.c. 40 copies of the two, broken on
+  outside and scan.c only core.c. 39 copies of the two, broken on
   purpose, fail the test above.
   Twelve of them would transmit or could.
 
