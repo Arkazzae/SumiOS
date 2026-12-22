@@ -1,6 +1,6 @@
 /* The cable on the shared IPv4 stack. One private link: 192.168.77.1/30,
- * no gateway, no DNS server, no forwarding. Only the host's own MAC
- * address is heard. HTTP connections are polled between input and
+ * no gateway, no DNS server, no forwarding. Only the host is heard: its own
+ * MAC address, and its IPv4 address or, before it has that, none. HTTP connections are polled between input and
  * output, so an answer carries the ACK of its request. */
 #include "internal.h"
 
@@ -21,12 +21,24 @@ static bool usb_submit(void *context, unsigned size)
     return !net->broken;
 }
 
+/* The /30 has two more addresses, of the network and for everyone. The
+ * shared stack would answer a connection from those. */
+static bool from_host(const s3_net_t *net, const uint8_t *frame, unsigned size)
+{
+    static const uint8_t none[4], host[4] = {USB_PEER >> 24, USB_PEER >> 16 & 255, USB_PEER >> 8 & 255, USB_PEER & 255};
+    if (size < 14 || memcmp(frame + 6, net->peer, 6))
+        return false;
+    if (frame[12] != 8 || frame[13]) /* Not IPv4. */
+        return true;
+    return size >= 34 && (!memcmp(frame + 26, host, 4) || !memcmp(frame + 26, none, 4));
+}
+
 static unsigned usb_receive(void *context, const uint8_t **frame)
 {
     s3_net_t *net = context;
     unsigned size;
     while ((size = ncm_receive(frame)))
-        if (size >= 14 && !memcmp(*frame + 6, net->peer, 6))
+        if (from_host(net, *frame, size))
             return size;
     return 0;
 }

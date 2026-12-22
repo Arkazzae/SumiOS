@@ -360,6 +360,60 @@ class Portal(unittest.TestCase):
                   ip(1, echo[:-1]+b"x"), ip(1, echo)[:-1]]:
             self.assertFalse(any(f[23] == 1 for f in w.send(p)))
 
+    def test_other_peers(self):
+        """Only 192.168.77.2 reaches 192.168.77.1, and only from the computer's own hardware address."""
+        w = self.w
+
+        def syn(src=PEER, dst=LOCAL, port=41000):
+            return ip(6, transport(6, struct.pack("!HHIIBBHHH", port, 80, 7, 0, 80, 2, 8192, 0, 0), src, dst), src, dst)
+
+        others = [bytes(a) for a in ((192, 168, 77, 0), (192, 168, 77, 1), (192, 168, 77, 3), (192, 168, 77, 6), (192, 168, 1, 1),
+                                     (10, 0, 0, 1), (127, 0, 0, 1), (224, 0, 0, 251), (255,) * 4, (0,) * 4)]
+        question = bytes(5) + b"\1" + bytes(6) + b"\x04sumi\x05local\0\0\1\0\1"
+        udp = struct.pack("!HHHH", 5353, 5353, 8 + len(question), 0) + question
+        echo = b"\x08\0" + struct.pack("!H", checksum(b"\x08\0\0\0\x12\x34\0\1")) + b"\x12\x34\0\1"
+        for _ in range(5):
+            w.second()  # The name is the device's by now.
+        for number, other in enumerate(others):
+            with self.subTest(source=".".join(map(str, other))):
+                # It says where it is first, so an answer would know the way.
+                w.exchange(ALL + w.peer + b"\x08\x06" + struct.pack("!HHBBH", 1, 0x800, 6, 4, 1) + w.peer + other + bytes(6) + LOCAL)
+                for again in range(9):  # More than there are places.
+                    self.assertEqual(w.send(syn(other, port=42000 + 10 * number + again)), [])
+                self.assertEqual(w.send(ip(1, echo, src=other)), [])
+                self.assertEqual(w.send(ip(17, udp, other, GROUP), bytes.fromhex("01005e0000fb")), [])
+                self.assertEqual([f for f in w.second() if f[30:34] == other], [])
+            if other != LOCAL:
+                with self.subTest(destination=".".join(map(str, other))):
+                    self.assertEqual(w.tcp(syn(dst=other)), [])
+        self.assertEqual(w.tcp(syn(dst=PEER)), [])
+        stranger = w.peer[:5] + bytes([w.peer[5] ^ 0x55])
+        self.assertEqual(w.exchange(w.device + stranger + b"\x08\0" + syn()), [])
+        self.assertEqual(w.send(syn(), stranger), [])
+        # Not in the middle of a connection of the computer either.
+        stream = Stream(w)
+        line = b"GET /api/hello HTTP/1.1\r\nHost: 192.168.77.1\r\n\r\n"
+        for other in others:
+            segment = struct.pack("!HHIIBBHHH", stream.port, 80, stream.seq, stream.ack, 80, 24, 8192, 0, 0) + line
+            self.assertEqual(w.tcp(ip(6, transport(6, segment, other), other)), [])
+        self.assertEqual(stream.send(line).response().status, 200)
+        self.assertEqual(w.unanswered, 0)
+
+    def test_other_hosts(self):
+        """A page of somewhere else whose name was pointed here sends that name."""
+        for _ in range(5):
+            self.w.second()
+        self.login()
+        for host in ("", "192.168.77.2", "192.168.77.10", "192.168.77.1:8080", "192.168.77.1:80:80", "192.168.77.1.",
+                     "192.168.077.1", "3232255233", "192.168.77.1.example.com", "example.com", "sumi.local.example.com",
+                     "sumi", "sumi.local:8080", "sumi2.local", "localhost", "127.0.0.1", "[::ffff:192.168.77.1]", "x@192.168.77.1"):
+            for path, method in (("/", "GET"), ("/api/hello", "GET"), ("/api/status", "GET"), ("/api/logout", "POST")):
+                answer = self.w.request(path, method=method, headers=self.auth, host=host)
+                self.assertIn((answer.status, host), ((421, host), (400, "")), path)
+        self.assertEqual(self.w.sessions, 1)
+        for host in "192.168.77.1", "192.168.77.1:80", "sumi.local", "SUMI.local":
+            self.assertEqual(self.w.request("/api/status", headers=self.auth, host=host).status, 200, host)
+
     def test_name_and_page(self):
         self.assertIn(b"\x04sumi\x05local\0", self.w.initial)
         for _ in range(5):
