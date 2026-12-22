@@ -362,10 +362,10 @@ static void power(bool wide, int what)
             CHECK(cut ? !done || n == 600 : n == 600);
             /* Its clusters are still its own. */
             os_file_t *f = os_open("/other.txt", OS_WRITE);
-            char other[600];
+            char other[700];
             memset(other, 'x', sizeof other);
             bool split = !wide && memcmp(files_disk.fat[0], files_disk.fat[1], sizeof files_disk.fat[0]);
-            CHECK((f && os_write(f, other, sizeof other) && os_close(f)) || split);
+            CHECK((f && os_write(f, other, 600) && os_close(f)) || split);
             CHECK(n == 600 ? content("/info.txt", other) == 600 && other[0] == 'n' : greeting("/info.txt"));
         } else if (what == REMOVE) {
             CHECK(os_look("/info.txt", &e) ? cut && greeting("/info.txt") : os_error() == OS_NOT_FOUND);
@@ -379,8 +379,8 @@ static void power(bool wide, int what)
             } else {
                 CHECK(cut && os_error() == OS_NOT_FOUND);
             }
-            /* A cut between the two tables leaves them different. Nothing is
-             * allocated there until a computer has repaired the card. */
+            /* A cut between the two tables leaves this sector different, and
+             * its links are left alone until a computer repairs the card. */
             bool split = !wide && memcmp(files_disk.fat[0], files_disk.fat[1], sizeof files_disk.fat[0]);
             CHECK(work(FOLDER) || split);
         } else {

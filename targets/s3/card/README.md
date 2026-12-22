@@ -142,8 +142,10 @@ in the system lends the card yet.
 These operations have no journal. Removal or power loss can leave lost
 clusters, inconsistent mirrors or two names during a move. Inside one folder
 removing or replacing one of the two names keeps the file under the other.
-Where the mirrors differ, nothing more is written until a computer has
-repaired the card. Never rely on atomic sector writes on physical media. Run a filesystem check after an
+The mirrors are compared one sector at a time, just before a link in it
+changes. A sector that differs keeps its links as they are, and what needs
+one of them fails, while writes that use other sectors go on. Never rely on
+atomic sector writes on physical media. Run a filesystem check after an
 interruption. There is no formatter or repair utility in the firmware.
 
 ## Checks and references
