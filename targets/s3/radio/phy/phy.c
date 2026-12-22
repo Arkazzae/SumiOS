@@ -49,7 +49,16 @@ enum {
     HOP_TRIES = 3,
     SENS_TSENS = 0x60008850u,       /* SENS_SAR_TCTRL */
     TSENS_READY = 1u << 8,
-    TSENS_DUMP = 1u << 24,
+    TSENS_POWER = 3u << 22,         /* on, and on by software */
+    TSENS_DUMP = 1u << 24,          /* only works with TSENS_POWER set */
+    SENS_TSENS2 = 0x60008854u,
+    TSENS_XPD = 3u << 12,
+    TSENS_XPD_ON = 1u << 12,
+    SENS_CLOCKS = 0x60008904u,
+    TSENS_CLOCK = 1u << 29,
+    SAR_TSENS_DAC = 6,              /* BLOCK_SAR, bits 3:0 */
+    TSENS_RANGE = 15,               /* -10 to 80 C, offset 0 */
+    TSENS_SETTLE_US = 300,
     PLL_POLL_US = 20,
     PLL_POLLS = 100,
     PLL_TRIES = 3,
@@ -406,12 +415,31 @@ static phy_status_t step_channel_words(const phy_t *phy, unsigned channel, unsig
     return PHY_UNMEASURED;
 }
 
+/* Clock, range and power of the temperature sensor, then the time it needs
+ * to settle. It then stays on until phy_stop(). */
+static phy_status_t sensor_on(const phy_t *phy)
+{
+    if ((rd(phy, SENS_TSENS) & TSENS_POWER) == TSENS_POWER)
+        return PHY_OK;
+    analog_t a = bus(phy);
+    field(phy, SENS_CLOCKS, TSENS_CLOCK, TSENS_CLOCK);
+    analog_write_bits(&a, BLOCK_SAR, SAR_TSENS_DAC, 3, 0, TSENS_RANGE);
+    if (a.timed_out)
+        return PHY_TIMEOUT;
+    field(phy, SENS_TSENS2, TSENS_XPD, TSENS_XPD_ON);
+    field(phy, SENS_TSENS, TSENS_POWER, TSENS_POWER);
+    wait_us(phy, TSENS_SETTLE_US);
+    return PHY_OK;
+}
+
 phy_status_t phy_temperature(phy_t *phy)
 {
     /* SENS_SAR_TCTRL: request a reading, wait for ready, read bits 7:0.
-     * DAC setting 15 (offset 0) as left by the static analog state:
-     * T = 0.4386 * raw - 20.52 degrees C. */
+     * With offset 0: T = 0.4386 * raw - 20.52 degrees C. */
     phy->tsens_raw = 0;
+    phy_status_t s = sensor_on(phy);
+    if (s != PHY_OK)
+        return s;
     field(phy, SENS_TSENS, TSENS_DUMP, TSENS_DUMP);
     uint32_t v = 0;
     bool ready = false;
@@ -536,6 +564,7 @@ void phy_stop(phy_t *phy)
 {
     analog_t a = bus(phy);
     field(phy, SYSCON_WIFI_BB_CFG, 1u << 1, 0);
+    field(phy, SENS_TSENS, TSENS_POWER, 0);
     apply_analog(&a, PHY_ANALOG_CLOSE, PHY_ANALOG_CLOSE_COUNT);
     for (unsigned i = 0; i < PHY_DIGITAL_CLOSE_COUNT; i++)
         field(phy, PHY_DIGITAL_CLOSE[i].address, PHY_DIGITAL_CLOSE[i].mask,

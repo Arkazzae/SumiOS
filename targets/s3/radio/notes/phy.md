@@ -1275,7 +1275,14 @@ without a lock is open [hypothesis].
   helps although the image is small without it.
 - Noise floor and CCA loop.
 - Temperature: read once at start. The conversion uses the header
-  formula and has not been checked against a thermometer.
+  formula and has not been checked against a thermometer. The sensor needs
+  its clock (`SENS` `0x104` bit 29), the range in `blk 0x69` reg 6 bits 3:0,
+  and power by software (`0x050` bits 23:22). The request bit 24 works only
+  with bit 23 set [external: ESP32-S3 TRM 1.8, 39.4 and register
+  descriptions]. Our code did not set bits 23:22, so it never got an answer.
+  The reference init sets them [measured: `20261221-020510-full`]. The wait
+  of 300 us before the first reading is the header driver's [external]. The
+  fix has not run on the device yet.
 
 ## Transmit path
 

@@ -23,6 +23,7 @@ static struct {
     unsigned busy_polls;      /* polls of a command before busy clears */
     bool busy_never, bbpll_never, pll_never, tsens_never, no_window;
     unsigned pll_reads, forbidden, delays;
+    unsigned sensor_from;     /* delays when the sensor got its power */
     int window_low, window_high, search_cap;
     unsigned gain_writes;
     bool hop_low, bus_before_hop_reset;
@@ -120,6 +121,13 @@ static uint8_t analog_get(uint8_t block, uint8_t reg)
     return m.analog[block][reg & 63];
 }
 
+/* Clocked, powered by software and in the range that has offset 0. */
+static bool sensor_runs(void)
+{
+    return peek(0x60008904u) >> 29 & 1 && (peek(0x60008850u) >> 22 & 3) == 3 &&
+           (peek(0x60008854u) >> 12 & 3) == 1 && (m.analog[0x69][6] & 15) == 15;
+}
+
 /* One estimator run over 4096 samples: sums with six fraction bits, and
  * the power sum. */
 static void estimator_run(void)
@@ -197,9 +205,9 @@ static uint32_t reg_read(void *context, uint32_t a)
     if (a == ANALOG_CONF0)
         return m.bbpll_never ? *p & ~(1u << 24) : *p | 1u << 24;
     if (a == 0x60008850u) {
-        if (m.tsens_never || !(*p & (1u << 24)))
+        if (m.tsens_never || !(*p & 1u << 24) || !sensor_runs())
             return *p & ~0x1ffu;
-        return (*p & ~0x1ffu) | 1u << 8 | 0x57;
+        return (*p & ~0x1ffu) | 1u << 8 | (m.delays - m.sensor_from < 300 ? 0x20u : 0x57u);
     }
     return *p;
 }
@@ -245,6 +253,8 @@ static void reg_write(void *context, uint32_t a, uint32_t v)
         if (v & ~old & 1u << 2)
             mac_reset();
     }
+    if (a == 0x60008850u && v & ~old & 3u << 22)
+        m.sensor_from = m.delays;
     if (a == 0x60006110u && m.hold_never)
         v &= ~(3u << 10);
     if (a >= 0x60033064u && a <= 0x6003307Cu && !(v >> 16 & 1) && old >> 16 & 1) {
@@ -966,6 +976,37 @@ static void test_pll(void)
     CHECK_EQ(m.forbidden, 0);
 }
 
+/* The sensor alone, without phy_start(): it needs clock, range, power and
+ * time, gets them once, and loses its power in phy_stop(). */
+static void test_sensor(void)
+{
+    phy_t phy = {.config = {.io = &IO}};
+    reset_model();
+    m.hop_resets = 1;
+    m.analog[0x69][6] = 0x2a; /* another range; the upper bits stay */
+    CHECK_EQ(phy_temperature(&phy), PHY_OK);
+    CHECK_EQ(phy.tsens_raw, 0x57);
+    CHECK_EQ(m.analog[0x69][6], 0x2f);
+    CHECK_EQ(peek(0x60008850u) >> 24 & 1, 0);
+    unsigned waited = m.delays;
+    CHECK_EQ(phy_temperature(&phy), PHY_OK);
+    CHECK_EQ(m.delays, waited); /* already on */
+    CHECK_EQ(peek(0x6002600Cu), 0);
+    phy_stop(&phy);
+    CHECK_EQ(peek(0x60008850u) >> 22 & 7, 0);
+    CHECK_EQ(peek(0x60008904u) >> 29 & 1, 0);
+    CHECK_EQ(phy_temperature(&phy), PHY_OK); /* and on again */
+    CHECK_EQ(phy.tsens_raw, 0x57);
+
+    reset_model();
+    m.hop_resets = 1;
+    m.busy_never = true;
+    CHECK_EQ(phy_temperature(&phy), PHY_TIMEOUT);
+    CHECK_EQ(phy.tsens_raw, 0);
+    CHECK_EQ(peek(0x60008850u) >> 22 & 3, 0); /* next time from the start */
+    CHECK_EQ(m.forbidden, 0);
+}
+
 /* Nothing may enable the baseband before the transmitter is held and the
  * address filters are closed, in that order. */
 static void test_quiet(void)
@@ -1012,6 +1053,7 @@ static void test_quiet(void)
 int main(void)
 {
     test_quiet();
+    test_sensor();
     test_divider();
     test_analog_bus();
     test_start();

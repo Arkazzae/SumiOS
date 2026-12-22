@@ -92,7 +92,8 @@ phy_status_t phy_tune_mhz(phy_t *phy, unsigned mhz);
  * reset hook of the MAC driver. On an error the baseband stays off. */
 phy_status_t phy_mac_reset(phy_t *phy);
 
-/* Read the on-chip temperature sensor. */
+/* Read the on-chip temperature sensor, and power it up first if it is off.
+ * Needs phy->config only, no phy_start(). phy_stop() powers it down. */
 phy_status_t phy_temperature(phy_t *phy);
 
 /* Power the RF part down again. */
