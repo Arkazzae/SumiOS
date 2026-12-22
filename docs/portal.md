@@ -255,7 +255,7 @@ The browser runs the parser, shell and translations from [apps/terminal](../apps
 
 ### Translating the Portal
 
-Edit [pl.json](../components/portal/text/pl.json) and [en.json](../components/portal/text/en.json) together. Keep the same keys, named placeholders such as `{version}` and array order. Plurals use `one` and `other` in English and `one`, `few`, `many` and `other` in Polish. The Portal and Cardputer share the Polish `shopSummary_` translations. They apply only to matching app IDs with unchanged English summaries and no localized catalogue description. Keep each Polish summary within two lines.
+Edit [pl.json](../components/portal/text/pl.json) and [en.json](../components/portal/text/en.json) together. Keep the same keys, named placeholders such as `{version}` and array order. Plurals use `one` and `other` in English and `one`, `few`, `many` and `other` in Polish. The Store takes the Polish summaries from `shopSummary_`. They apply only to matching app IDs with unchanged English summaries and no localized catalogue description. Keep each Polish summary within two lines.
 
 The firmware packer and the local mock embed both dictionaries in `/i18n.js`. Switching language needs no extra request. Run `make test-portal` to check the translations and compare the two generated modules.
 
