@@ -95,6 +95,7 @@ if [ "$#" -eq 1 ]; then
     board_boot "$dir/card" --apps --virtual-card boot/input.c boot/card.c boot/card.S \
         -include "$out/update/update_test_key.h"
     board_objects="$out/services/objects"
+    ram_plan=1536
     ota="$dir/ota"
     "$python" -BS "$unit/ota_vectors.py" "$ota" --board "$out/cardputer/with-apps"
     board_boot "$ota" --apps --virtual-card boot/input.c boot/ota.c boot/ota.S \
@@ -103,6 +104,7 @@ if [ "$#" -eq 1 ]; then
     board_boot "$dir/transfer" --apps --virtual-card boot/input.c boot/transfer.c \
         -Wl,--wrap=s3_transfer_usb
     board_objects=
+    ram_plan=
     board_boot "$dir/voice" --apps --virtual-files boot/input.c boot/voice.c \
         -DS3_VOICE_SESSION -DS3_I2S_TEST -DS3_AUDIO_SESSION -DS3_ADC_TEST -Wl,--wrap=s3_bus_write
     # The vault session scripts vault_random, which the service network's
@@ -122,8 +124,10 @@ if [ "$#" -eq 1 ]; then
         -DS3_I2S_TEST -DS3_ADC_TEST -Wl,--wrap=vault_random
     board_boot "$dir/recovery" --apps boot/input.c boot/recovery_session.c -DS3_I2S_TEST -DS3_ADC_TEST
     board_objects="$out/services/objects"
+    ram_plan=1536
     board_boot "$dir/session" --apps $session -Wl,--wrap=s3_bus_read
     board_objects=
+    ram_plan=
     # Apps on an emulated card through the board's library, gate and flash.
     cards=../../tests/device/card_apps
     mkdir -p "$out/card_apps"

@@ -18,7 +18,7 @@
     {"name": "svc-stacks", "owner": "svc/room.c", "size": 10240, "align": 16, "when": ["music", "job-1", "job-2"], "dma": false,
      "symbols": ["s3shell-svc-5-room.c.o:.bss.stacks"],
      "why": "the stack of service task slot 0, refilled at every start (svc/tasks.c:40, fiber.c s3_fiber_start)"},
-    {"name": "svc-tcp", "owner": "svc/stack.c", "size": 9300, "align": 8, "when": ["always"], "dma": false,
+    {"name": "svc-tcp", "owner": "svc/stack.c", "size": 9308, "align": 8, "when": ["always"], "dma": false,
      "symbols": ["s3shell-svc-3-stack.c.o:.bss.st"],
      "why": "svc_stack_step reads every handle phase on each network turn (svc/stack.c:233, svc/net.c:232)"},
     {"name": "i2s-blocks", "owner": "i2s.c", "size": 5120, "align": 16, "when": ["always"], "dma": true,

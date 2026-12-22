@@ -27,6 +27,13 @@ _start:
     s32i a4, a2, 0
     addi a2, a2, 4
     bltu a2, a3, .Lzero
+#ifdef S3_RAM_PLAN
+    /* Cache sizes and the planned buffers (ram_start.c). probe takes the
+     * start's cycle count in a10, which a call8 does not keep. */
+    mov a5, a10
+    call8 s3_ram_start
+    mov a10, a5
+#endif
     call8 probe
 .Lidle:
     j .Lidle

@@ -83,9 +83,11 @@ if [ "$#" -eq 1 ]; then
     services_objects "$out/services"
     board_objects="$out/services/objects"
     dir="$dir/with-apps"
+    ram_plan=0
 fi
 rescue_boot
 board_boot "$dir" "${1:-}" keys.c $keymap
+ram_plan=
 board_objects=
 if [ "$#" -eq 1 ]; then
     # The same partition as the release firmware's.

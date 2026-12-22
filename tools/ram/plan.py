@@ -433,6 +433,12 @@ def input_of(symbol):
     return " ".join(f"*/{name}({section})" for name in names)
 
 
+def data_ranges(model, placed):
+    """(start, end) of the data RAM, holes left out. Code is cut out like a hole: nothing may be read over it."""
+    code = [(placed[b.name][0], sum(placed[b.name])) for b in model.buffers if b.use == "code"]
+    return [(s.lo, s.hi) for s in segments_of(model.ranges, model.holes + code) if "data" in s.uses]
+
+
 def outputs(model, placed):
     """A buffer with symbols becomes a section at its address, and a row of the table to clear.
     One without gets ram_ on the data bus. Code gets iram_ too, on the instruction bus."""
@@ -463,10 +469,7 @@ def outputs(model, placed):
         if b.check:
             text = b.check.replace("{at}", f"0x{at:08X}").replace("{end}", f"0x{at + size:08X}")
             ld.append(f'    ASSERT({text}, "ram plan: {b.name} is outside its place")')
-    # Code is cut out like a hole: nothing may be read over it.
-    code = [(placed[b.name][0], sum(placed[b.name])) for b in model.buffers if b.use == "code"]
-    data = [f"X(0x{s.lo:08X}u, 0x{s.hi:08X}u)"
-            for s in segments_of(model.ranges, model.holes + code) if "data" in s.uses]
+    data = [f"X(0x{low:08X}u, 0x{high:08X}u)" for low, high in data_ranges(model, placed)]
     for comment, name, rows in (("Address and size of every placed buffer, to clear before first use. Whole words.",
                                  "RAM_PLAN_BUFFERS", table),
                                 ("Start and end of the data RAM, holes and code left out.", "RAM_DATA_RANGES", data)):

@@ -142,9 +142,23 @@ program() {
     else
         compact="-I$out/compact"
     fi
-    $cc $compact $common $freestanding -I. $layout -T ram.ld -Wl,--gc-sections,-Map="$base.map" \
-        start.S "$@" -lgcc -o "$base.elf"
+    # A planned image (cold_boot) takes its own plan's header and places.
+    plan_header=
+    plan_places=
+    if [ -n "${ram_dir:-}" ]; then
+        plan_header="-I$ram_dir"
+        plan_places="-T $ram_dir/ram_plan.ld"
+    fi
+    $cc $compact $plan_header $common $freestanding -I. $layout $plan_places -T ram.ld \
+        -Wl,--gc-sections,-Map="$base.map" start.S "$@" -lgcc -o "$base.elf"
     xtensa-esp32s3-elf-size "$base.elf"
+    if [ -n "${ram_dir:-}" ]; then
+        # buffers.json still says what was linked, and the cache change can
+        # run with the caches off.
+        "$python" -B ../../tools/ram/plan.py $ram_room --map "$base.map" --strict >"$base.ram.txt" ||
+            { cat "$base.ram.txt" >&2; exit 1; }
+        "$python" -B ramcheck.py "$base.elf"
+    fi
     "$python" -B image.py $image_mode "$base.elf" "$base.bin"
 }
 
@@ -164,8 +178,18 @@ cold_boot() {
     shift 2
     mkdir -p "$dir"
     mapped=
+    ram_dir=
     if [ "$mode" = --interactive ]; then
         mapped=--mapped
+        # ram_plan is set for an image that links all the service objects: the
+        # product with 0, an emulator session with room for its test data.
+        if [ -n "${ram_plan:-}" ]; then
+            ram_dir="$dir/ram"
+            ram_room=
+            if [ "$ram_plan" != 0 ]; then ram_room="--room $ram_plan"; fi
+            "$python" -B ../../tools/ram/plan.py $ram_room --write "$ram_dir"
+            set -- "$@" -DS3_RAM_PLAN ram_start.c ram_table.c
+        fi
         set -- "$@" "@${board_objects:-$shared/objects}" "$out"/shell/board/s3shell-*.o -lm
     elif [ "$mode" = --apps ]; then
         mapped=--mapped
@@ -177,6 +201,7 @@ cold_boot() {
     fi
     program "$dir/primary" --cold $mapped -T boot/rom.ld -I../../components/system/src \
         effects.c memory.c "$gfx/src/fill_s3.S" "$@"
+    ram_dir=
     cp "$out/rescue/rescue.bin" "$dir/rescue.bin"
     if [ "$mode" = --interactive ]; then
         sh boot/loader/build.sh "$dir/primary.bin" "$dir/rescue.bin" "$dir" --ota

@@ -6,7 +6,9 @@ import sys
 from pathlib import Path
 from typing import NamedTuple
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools"))
+TOOLS = Path(__file__).resolve().parents[2] / "tools"
+sys.path[:0] = [str(TOOLS), str(TOOLS / "ram")]
+import plan
 import xtensa_elf
 
 DRAM, IRAM = 0x3FCA0000, 0x40380000
@@ -95,6 +97,24 @@ def decode(raw, *, loader=False, cold=False):
     return Image(entry, tuple(segments), resident)
 
 
+def data_ranges():
+    model = plan.load(TOOLS / "ram")
+    return plan.data_ranges(model, plan.place(model))
+
+
+def check_planned(sections, taken):
+    """The planned buffers (tools/ram) are empty sections of their own. Each
+    lies in data RAM and over nothing else that the image uses."""
+    ranges = data_ranges() if sections else []
+    for section in sections:
+        start, end = section.address, section.address + section.size
+        if section.flags != 3 or start % 4 or not any(low <= start and end <= high for low, high in ranges):
+            raise ValueError(f"Invalid planned section {section.name}")
+        if any(start < high and low < end for low, high in taken):
+            raise ValueError(f"Planned section {section.name} overlaps")
+        taken.append((start, end))
+
+
 def encode(elf, *, cold=False):
     # Read allocated sections. A LOAD program header can also include the ELF
     # header and file padding below the loader's actual DRAM origin.
@@ -102,13 +122,16 @@ def encode(elf, *, cold=False):
     entry = program.entry
     if entry not in (IRAM + 12, LOADER_CODE + 4):
         raise ValueError("Expected a known entry")
-    segments, bss, occupied, mapped = [], [], [], {}
+    segments, bss, planned, occupied, mapped = [], [], [], [], {}
     for section in program.sections:
         if not (section.flags & 2) or not section.size:  # SHF_ALLOC
             continue
         addr, off, size = section.address, section.offset, section.size
         if section.kind == xtensa_elf.NOBITS:  # Includes guard and stack in ram.ld.
-            bss.append((addr, addr + size))
+            if section.name.startswith(".ram."):
+                planned.append(section)
+            else:
+                bss.append((addr, addr + size))
             continue
         if section.kind != xtensa_elf.PROGBITS:
             raise ValueError("Invalid allocated ELF section")
@@ -154,6 +177,12 @@ def encode(elf, *, cold=False):
         expected.append((start, top))
     if bss != expected:
         raise ValueError("ELF BSS does not match startup")
+    if planned:
+        # Only the system that runs from flash sets the caches up for them.
+        if not (cold and mapped and not loader):
+            raise ValueError("Planned sections outside a mapped primary")
+        data = segments[0]
+        check_planned(planned, [(data.addr, data.addr + len(data.data))] + bss)
     return raw
 
 

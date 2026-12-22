@@ -9,3 +9,6 @@ PROVIDE(enable_d = 0x40001890);
 PROVIDE(rom_analog_write = 0x40005d6c);
 PROVIDE(rom_analog_read = 0x40005d54);
 PROVIDE(cache_forget = 0x400016b0);
+/* The cache sizes (ram_start.c): the ROM's mode calls. */
+PROVIDE(config_i = 0x40001a1c);
+PROVIDE(config_d = 0x40001a28);
