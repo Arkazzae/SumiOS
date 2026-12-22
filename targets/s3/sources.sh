@@ -125,9 +125,11 @@ interactive_objects() (
             # stays in RAM.
             card/apps.c|boot/catalog/gate.c|*/library.c|*/catalog.c|update/official.c)
                 obj="$shared/s3shell-lib-$n-${src##*/}.o" ;;
-            # No padding between instructions: ramcheck.py reads the listing
-            # of this code, and objdump takes padding for instructions.
-            clock.c) extra=-Wa,--no-target-align ;;
+            # No filler in this code: ramcheck.py reads its listing, and objdump
+            # takes filler for instructions. The assembler aligns with it, and
+            # the linker leaves some where it shortens a long call. All calls
+            # here stay in the file.
+            clock.c) extra="-mno-longcalls -Wa,--no-target-align" ;;
         esac
         "$cc" $flags $extra -c "$src" -o "$obj"
         printf '%s\n' "$obj"
