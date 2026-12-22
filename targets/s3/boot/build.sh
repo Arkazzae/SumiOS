@@ -106,7 +106,7 @@ if [ "$#" -eq 1 ]; then
     # The model of the USB controller is large.
     ram_plan=5120
     board_boot "$dir/hid" --apps --virtual-usb boot/hid_session.c \
-        -DS3_I2S_TEST -DS3_ADC_TEST -Wl,--wrap=s3_bus_read,--wrap=direct_run
+        -DS3_I2S_TEST -DS3_ADC_TEST -Wl,--wrap=s3_bus_read,--wrap=direct_run,--wrap=s3_hid_step
     # Its own music stays in flash; the card model and a few words are in RAM.
     # The session's code does not fit the resident window: it is compiled here,
     # under a name the linker puts in flash. It reads its own plan's table, so

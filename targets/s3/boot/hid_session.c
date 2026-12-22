@@ -52,6 +52,20 @@ bool __wrap_s3_bus_read(uint8_t address, uint8_t reg, uint8_t *data, size_t coun
     return false;
 }
 
+/* The emulator's clock is the computer's. A pause of the computer would use up
+ * the 30 ms in which the host may collect the last two reports, so here a call
+ * is at most 5 ms after the one before. tests/test_hid.c covers the limit. */
+void __real_s3_hid_step(uint32_t now);
+void __wrap_s3_hid_step(uint32_t now);
+void __wrap_s3_hid_step(uint32_t now)
+{
+    static uint32_t last, shown;
+    uint32_t passed = now - last;
+    last = now;
+    shown += passed < 5 ? passed : 5;
+    __real_s3_hid_step(shown);
+}
+
 static bool fail(const char *message)
 {
     emit(message);
