@@ -37,7 +37,7 @@ system=../../components/system/src
 # The release Weather files compile unchanged. snprintf and strtod are the
 # native subsets. S3_BOOT_APPS gives the store room for app values and
 # links the rest of the string functions.
-flags="$common $freestanding -I. -Itls -Isvc/compat -I$dest -I../../components/radio/include
+flags="$common $freestanding -I. -Itls -Isvc/compat -I$dest -I../../sdk -I../../components/radio/include
        -I../../components/update/include -DS3_COLD_BOOT -DS3_MAPPED -DS3_BOOT_APPS -DSVC_TEST_TRUST
        -DSVC_TEST_NET -Dsnprintf=s3_snprintf -Dstrtod=s3_strtod -fstack-usage
        -DED25519_SIGN -DSSH_TEST_KEY"
@@ -98,7 +98,7 @@ for file in svc/play.c svc/player.c svc/music.c svc/album_fetch.c playback.c "$s
            ../../components/audio/src/mp3*.c; do
     n=$((n + 1))
     case $file in */mp3*) speed="-O2 -fno-schedule-insns" ;; *) speed= ;; esac
-    "$cc" $flags $audio -I$system/direct -I../../sdk $speed -c "$file" -o "$dest/obj/s3shell-svc-$n-${file##*/}.o"
+    "$cc" $flags $audio -I$system/direct $speed -c "$file" -o "$dest/obj/s3shell-svc-$n-${file##*/}.o"
 done
 # The radio stage's reference: the runner's stream decoded on this
 # machine by the same decoder, to compare the guest's samples with.
