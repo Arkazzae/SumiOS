@@ -787,9 +787,9 @@ void render(desktop_t *d, int offset)
         prepare_launcher(d, offset, "Rescue RAM", -1);
 #else
         enum s3_storage storage = s3_storage();
-        prepare_launcher(d, offset, storage == S3_FLASH ? "Flash" :
-                         storage == S3_PENDING ? s3_text(TEXT_SAVING) :
-                         storage == S3_FAILED ? s3_text(TEXT_RAM_ONLY) : "RAM", d->battery);
+        prepare_launcher(d, offset, storage == S3_FAILED ? s3_text(TEXT_RAM_ONLY) :
+                         d->lost ? s3_text(TEXT_UNSAVED) : storage == S3_FLASH ? "Flash" :
+                         storage == S3_PENDING ? s3_text(TEXT_SAVING) : "RAM", d->battery);
 #ifdef S3_BOOT_APPS
         /* Without the page the panel keeps its picture. Try again. */
         d->next_draw = prepared.kind == SHOWS_NOTHING ? d->now + 100000 : status_due(d);
@@ -1136,6 +1136,9 @@ bool dispatch_event(desktop_t *d, const os_key_t *event)
     if (key == S3_KEY_ESC || key == GO_HOME) {
         if (app) {
             s3_app_close();
+#ifdef S3_BOOT_APPS
+            d->lost = s3_app_lost();
+#endif
             if (d->motion != MOTION_OFF)
                 d->motion = MOTION_IDLE;
 #ifdef S3_LIBRARY

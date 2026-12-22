@@ -4,7 +4,7 @@
  * are on the FAT fixture, and app_host.c, consent.c, app_http.c and
  * settings.c are the device's. The library and the job layer are stand-ins,
  * so nothing is sent, and the arena is a model. test_consent.c has the page
- * itself. */
+ * itself. What an app saves goes through the same host and store. */
 #include "../consent.c"
 #include "../net/portal.h"
 #include "../store.h"
@@ -505,6 +505,104 @@ static void changes(void)
     CHECK_EQ(word(0), ACCESS_ALLOWED);
 }
 
+/* ---- What an app saves ---- */
+
+static uint8_t value[1024];
+static size_t value_size;
+static bool kept_open, kept_close;
+
+static void saver_open(void *state, int64_t now)
+{
+    (void)state, (void)now;
+    kept_open = os_save("game", value, value_size);
+}
+
+static void saver_close(void *state)
+{
+    (void)state;
+    kept_close = os_save("place", value, value_size);
+}
+
+static const os_app_t saver = {SUMIOS_API, 64, saver_open, saver_close, app_key, app_draw};
+
+static void run_saver(uint8_t with, size_t size)
+{
+    memset(value, with, sizeof value);
+    value_size = size;
+    CHECK_EQ(s3_app_open(0, d.now), S3_APPS_READY);
+    s3_app_close();
+}
+
+/* The size of a value of the app, all of it bytes `with`. */
+static size_t saved(const char *name, uint8_t with)
+{
+    uint8_t out[1024];
+    size_t n = s3_app_load("saver", name, out, sizeof out);
+    for (size_t i = 0; i < n; ++i)
+        CHECK_EQ(out[i], with);
+    return n;
+}
+
+/* What an app could not save as it closed is not lost without a word. */
+static void values(void)
+{
+    fresh();
+    PACK(0, "saver", "")->package.network = 0;
+    given = &saver;
+    s3_app_lost();
+    run_saver(1, 100);
+    CHECK(kept_open && kept_close && !s3_app_lost());
+    CHECK(s3_store_flush() && s3_store_mount(scratch, sizeof scratch));
+    CHECK(saved("game", 1) == 100 && saved("place", 1) == 100);
+
+    /* Full, but for what the system needs. The values before stay. */
+    char id[16];
+    for (unsigned i = 0; s3_store_free() > 1100; ++i) {
+        snprintf(id, sizeof id, "fill-%u", i);
+        CHECK(s3_app_save(id, "x", value, sizeof value));
+    }
+    CHECK(s3_app_save("fill", "y", value, s3_store_free() - 34 - 50));
+    CHECK_EQ(s3_store_free(), 50);
+    run_saver(2, 200);
+    CHECK(!kept_open && !kept_close && s3_app_lost() && !s3_app_lost());
+    CHECK(saved("game", 1) == 100 && saved("place", 1) == 100);
+    /* The app was told while it was open, and says it itself. */
+    kept_close = false;
+    memset(value, 3, sizeof value);
+    value_size = 150;
+    CHECK_EQ(s3_app_open(0, d.now), S3_APPS_READY);
+    CHECK(kept_open && !s3_app_lost());
+    value_size = 151;
+    s3_app_close();
+    CHECK(!kept_close && s3_app_lost());
+    CHECK(s3_store_flush() && s3_store_mount(scratch, sizeof scratch));
+    CHECK(saved("game", 3) == 150 && saved("place", 1) == 100);
+    /* Less than before always fits. */
+    run_saver(4, 60);
+    CHECK(kept_open && kept_close && !s3_app_lost());
+
+    /* The write after the close fails. The home screen says so, and the next
+     * app hears it from os_save. Nothing old is lost with the new. */
+    fresh();
+    PACK(0, "saver", "")->package.network = 0;
+    given = &saver;
+    run_saver(5, 100);
+    CHECK(s3_store_flush());
+    run_saver(6, 100);
+    CHECK(kept_close && s3_storage() == S3_PENDING);
+    nor.fail_change = nor.programs + nor.erases + 1;
+    CHECK(!s3_store_flush() && s3_storage() == S3_FAILED);
+    run_saver(7, 100);
+    CHECK(!kept_open && !kept_close && !s3_app_lost());
+    CHECK(saved("game", 7) == 100 && saved("place", 7) == 100); /* Until the restart. */
+    reset_io();
+    CHECK(s3_store_mount(scratch, sizeof scratch));
+    CHECK(saved("game", 5) == 100 && saved("place", 5) == 100);
+    run_saver(8, 100);
+    CHECK(kept_open && kept_close && s3_store_flush());
+    fresh();
+}
+
 /* ---- What the owner does ---- */
 
 static void takes_back(void)
@@ -914,6 +1012,7 @@ int main(void)
     table();
     unreadable();
     changes();
+    values();
     takes_back();
     ordinary();
     device();

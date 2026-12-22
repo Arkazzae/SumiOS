@@ -25,6 +25,7 @@ typedef struct {
     unsigned view, selection, elapsed, mhz;
     bool running, keyboard, panel;
     bool settings, unsaved;
+    bool lost;    /* The last app could not save as it closed. */
     bool stopped; /* Says what stopped before this start, until a key. */
     unsigned row;
 #ifdef S3_BOOT_APPS

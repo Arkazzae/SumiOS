@@ -117,9 +117,9 @@ Keeps a small value, such as a setting or a high score, after the app closes and
 - `data`: copied, so it may change at once.
 - `size`: 0 to 1024 bytes. 0 removes the value, like [`os_forget`](#os_forget).
 
-**Returns** `true` when the value is accepted. `false`: a wrong name or size, or no room.
+**Returns** `true` when the value is accepted. `false`: a wrong name or size, no room, or flash has failed.
 
-The value waits in memory and is written to flash 750 ms after the last change, and at most 5 s later during continuous changes. Saving a value that has not changed writes nothing. If flash fails, values stay in memory until a restart, and the home screen says so.
+The value waits in memory and is written to flash 750 ms after the last change, and at most 5 s later during continuous changes. Saving a value that has not changed writes nothing. If flash fails, values stay in memory until a restart, and the home screen says so. It also says when there was no room for what an app saved in `close`.
 
 All apps share 12 KB with the system's settings.
 

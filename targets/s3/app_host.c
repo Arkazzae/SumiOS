@@ -73,6 +73,9 @@ static bool official;
 #endif
 static const os_tilt_t *reading;
 static bool typing, tilted, keyed;
+#ifdef S3_BOOT_APPS
+static bool closing, lost;
+#endif
 const os_tilt_t *(*s3_tilt_now)(void);
 
 /* With the service layer, the page above the open app's memory is lent
@@ -167,11 +170,24 @@ size_t os_load(const char *name, void *data, size_t size)
 bool os_save(const char *name, const void *data, size_t size)
 {
 #ifdef S3_BOOT_APPS
-    return package && s3_app_save(package->id, name, data, size);
+    if (!package)
+        return false;
+    bool fits = s3_app_save(package->id, name, data, size);
+    lost |= closing && !fits;
+    return fits && s3_storage() != S3_FAILED; /* Then it is gone with the next restart. */
 #else
     return s3_save(s3_qr_key(name), data, size);
 #endif
 }
+
+#ifdef S3_BOOT_APPS
+bool s3_app_lost(void)
+{
+    bool was = lost;
+    lost = false;
+    return was;
+}
+#endif
 
 void os_forget(const char *name)
 {
@@ -394,7 +410,13 @@ void s3_app_close(void)
     }
 #endif
     if (active) {
+#ifdef S3_BOOT_APPS
+        closing = true;
         active->close(state);
+        closing = false;
+#else
+        active->close(state);
+#endif
 #ifdef S3_SERVICES
         /* The open app's job and chat end with it, and give back their
          * part of the page before the recall below. */

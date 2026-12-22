@@ -55,7 +55,7 @@ int os_city_find(const char *typed, int from);
  * app has its own. Names have 1 to 15 characters, values up to 1024 bytes. Use the card for more.
  *
  * False when the value is not kept: a wrong name or size, or the store is full. Values reach flash
- * a moment later, and if one does not fit then, the next os_save says false and keeps nothing.
+ * a moment later. If that fails, os_save says false from then on, and the values last until a restart.
  * Size 0 takes the value away, like os_forget. */
 bool os_save(const char *name, const void *data, size_t size);
 

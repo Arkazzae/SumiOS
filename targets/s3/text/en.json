@@ -135,5 +135,6 @@
   "card_net_agreed": "You allowed it to connect.",
   "card_net_denied": "It may not connect.",
   "card_net_unsaved": "Not saved in the device memory.",
+  "card_values_lost": "No room for app data.",
   "card_net_take": "Enter  Take back"
 }

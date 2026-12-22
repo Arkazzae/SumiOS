@@ -17,6 +17,11 @@ enum { S3_CARD_NATIVE, S3_CARD_RELEASE, S3_CARD_ITEMS };
 int s3_app_open(int k, int64_t now);
 /* Closes the open app, or gives up on the one that waits. */
 void s3_app_close(void);
+#ifdef S3_BOOT_APPS
+/* An app could not save a value as it closed, and had no screen left to say
+ * so. True once. */
+bool s3_app_lost(void);
+#endif
 /* Whether the open app has asked for the motion sensor. */
 bool s3_app_tilted(void);
 /* Wakes the sensor and gives its first reading, or NULL without one. The

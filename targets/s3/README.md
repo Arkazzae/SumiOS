@@ -591,7 +591,9 @@ Changes wait for 750 ms of inactivity, with a five-second limit during
 continuous input. Returning home requests a save immediately. Wait for
 `Saved` in Notes or `Flash` on the launcher before powering down. A failed
 mount or write leaves the session usable in RAM and disables further flash
-writes until reset. The launcher shows `RAM only` and Notes shows `Unsaved`.
+writes until reset. The launcher shows `RAM only`, Notes shows `Unsaved` and
+`os_save` returns false. An app that finds no room as it closes cannot say so
+itself, so the launcher does.
 The USB diagnostics and demo show `RAM` and omit the flash driver.
 
 **Data is unencrypted.** QR records and drafts can contain Wi-Fi passwords.

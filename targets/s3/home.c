@@ -460,13 +460,17 @@ void s3_home_render(desktop_t *d)
     shell_status(&shell, d->battery < 0 ? UINT8_MAX : d->battery, 0);
 #endif
     if ((d->unsaved || s3_storage() == S3_FAILED) && !shell.dialog_open) {
-        static bool warned;
-        if (!warned) {
-            shell_refuse(&shell, &(ui_dialog_t){
-                .title = s3_text(TEXT_UNSAVED), .body = s3_text(TEXT_RAM_ONLY), .choices = {"OK"},
-            });
-            warned = true;
+        /* Once, and once more when it was only the settings before. */
+        static uint8_t warned;
+        uint8_t why = s3_storage() == S3_FAILED ? 2 : 1;
+        if (warned < why) {
+            s3_home_tell(s3_text(TEXT_UNSAVED), TEXT_RAM_ONLY);
+            warned = why;
         }
+    }
+    if (d->lost && !shell.dialog_open) {
+        s3_home_tell(s3_text(TEXT_UNSAVED), TEXT_CARD_VALUES_LOST);
+        d->lost = false;
     }
     size_t want = shell_wants(&shell);
     if (want != shell.lent_size) {

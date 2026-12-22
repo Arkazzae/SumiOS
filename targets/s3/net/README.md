@@ -324,7 +324,8 @@ void s3_screen_key(int key);
 `make test-s3-host` exercises [USB negotiation and framing](../tests/test_ncm.c).
 The [stack's own tests](../ip/README.md#tests) run there too.
 A [local peer](../tests/test_net.py) sends Ethernet through the simulated
-controller and verifies checksums, pairing, refusal of invalid requests,
+controller and verifies checksums, pairing, refusal of other peers, other
+hosts and invalid requests,
 retransmission, many connections at once, every limit above, files and
 folders, settings, accounts, a card pulled out and CLI transfers on a FAT32
 fixture. The Store works on an image of flash there: what it takes away and

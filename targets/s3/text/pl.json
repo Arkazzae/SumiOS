@@ -135,5 +135,6 @@
   "card_net_agreed": "Może się łączyć za Twoją zgodą.",
   "card_net_denied": "Nie może się łączyć.",
   "card_net_unsaved": "Nie zapisano w pamięci urządzenia.",
+  "card_values_lost": "Brak miejsca na dane aplikacji.",
   "card_net_take": "Enter  Cofnij zgodę"
 }
