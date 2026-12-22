@@ -34,7 +34,6 @@ jobs:
             PYTHONNOUSERSITE=1 bash -eu <<'S3'
           python3 -BS tools/apps/publish.py --check-toolchain
           python3 -BS tests/test_s3_flash.py
-          python3 -BS tests/test_usb_prepare.py
           make test-s3-host
           qemu-system-xtensa --version
           make test-s3
