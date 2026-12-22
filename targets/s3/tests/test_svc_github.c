@@ -480,6 +480,14 @@ void play_stop(void)
 
 /* ---- Running a job on a fiber --------------------------------------------- */
 
+/* The server process updates its counters after the client is done. */
+static bool reaches(volatile int *counter, int value)
+{
+    for (int k = 0; k < 400 && *counter < value; ++k)
+        usleep(5000);
+    return *counter >= value;
+}
+
 static uint32_t real_ms(void)
 {
     struct timespec t;
@@ -629,7 +637,7 @@ static void github(void)
     CHECK(strstr(shared->request, "\r\nHost: api.github.com\r\n"));
     CHECK(strstr(shared->request, "\r\nUser-Agent: SumiOS\r\n"));
     CHECK(strstr(shared->request, "\r\nAuthorization: Bearer test-token-1\r\n"));
-    CHECK_EQ(shared->closed_cleanly >= 2, 1);
+    CHECK(reaches(&shared->closed_cleanly, 2));
 
     /* The index wraps over the profiles, as in the release. The second
      * profile has no token and no actions: one request, no field. */
