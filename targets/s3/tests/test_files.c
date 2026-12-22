@@ -280,6 +280,214 @@ static void interrupted(void)
     s3_files_release();
 }
 
+/* Every name of a folder, and how many there are. */
+static unsigned names(const char *folder, const char *wanted)
+{
+    os_folder_t *f = os_folder_open(folder);
+    CHECK(f);
+    os_entry_t e;
+    unsigned found = 0;
+    while (os_folder_next(f, &e))
+        found += !strcmp(e.name, wanted);
+    CHECK_EQ(os_error(), OS_OK);
+    os_folder_close(f);
+    return found;
+}
+
+static size_t content(const char *at, char bytes[700])
+{
+    os_file_t *f = os_open(at, OS_READ);
+    CHECK(f);
+    size_t n = os_read(f, bytes, 700);
+    CHECK_EQ(os_error(), OS_OK);
+    CHECK(os_close(f));
+    return n;
+}
+
+static bool greeting(const char *at)
+{
+    char bytes[700];
+    return content(at, bytes) == 15 && !memcmp(bytes, "Witaj, SumiOS!\n", 15);
+}
+
+enum { REPLACE, RENAME, RECASE, MOVE, REMOVE, FOLDER, WORKS };
+
+static bool work(int what)
+{
+    char bytes[600];
+    os_file_t *f;
+    switch (what) {
+    case REPLACE:
+        memset(bytes, 'n', sizeof bytes);
+        f = s3_temp_open();
+        if (!f)
+            return false;
+        os_write(f, bytes, sizeof bytes);
+        return s3_temp_replace(f, "/INFO.TXT");
+    case RENAME: return os_rename("/info.txt", "/a much longer name than before.txt");
+    case RECASE: return os_rename("/info.txt", "/Info.txt");
+    case MOVE: return os_rename("/info.txt", "/DOCS/info.txt");
+    case REMOVE: return os_remove("/info.txt");
+    default: return os_make_folder("/A new folder");
+    }
+}
+
+/* Power goes at every single write of every change. A file is there whole
+ * under one name at least, and clearing up after it never takes it away. */
+static void power(bool wide, int what)
+{
+    static const char *const to[] = {"/info.txt", "/a much longer name than before.txt", "/Info.txt", "/DOCS/info.txt"};
+    unsigned writes = 0;
+    for (unsigned cut = 0; cut <= writes; ++cut) {
+        files_fixture(wide);
+        /* CHAT.TXT names the clusters of info.txt. Give it none of its own. */
+        memset((wide ? files_disk.cluster[2] : files_disk.root[0]) + 160 + 26, 0, 6);
+        model.fail_write = cut;
+        bool done = work(what);
+        s3_files_release();
+        if (!cut) {
+            CHECK(done);
+            writes = model.writes;
+            CHECK(writes >= (what == RENAME || what == RECASE || what == MOVE ? 2 : 3) && writes < 40);
+        } else {
+            CHECK_EQ(model.writes, cut);
+        }
+        model.fail_write = 0;
+        os_entry_t e;
+        char bytes[700];
+        if (what == REPLACE) {
+            CHECK_EQ(names("/", "info.txt"), 1);
+            size_t n = content("/info.txt", bytes);
+            CHECK(n == 600 ? bytes[0] == 'n' && !memcmp(bytes, bytes + 1, 599) : greeting("/info.txt"));
+            CHECK(cut ? !done || n == 600 : n == 600);
+            /* Its clusters are still its own. */
+            os_file_t *f = os_open("/other.txt", OS_WRITE);
+            char other[600];
+            memset(other, 'x', sizeof other);
+            bool split = !wide && memcmp(files_disk.fat[0], files_disk.fat[1], sizeof files_disk.fat[0]);
+            CHECK((f && os_write(f, other, sizeof other) && os_close(f)) || split);
+            CHECK(n == 600 ? content("/info.txt", other) == 600 && other[0] == 'n' : greeting("/info.txt"));
+        } else if (what == REMOVE) {
+            CHECK(os_look("/info.txt", &e) ? cut && greeting("/info.txt") : os_error() == OS_NOT_FOUND);
+        } else if (what == FOLDER) {
+            if (os_look("/A new folder", &e)) {
+                CHECK(e.folder);
+                os_folder_t *f = os_folder_open("/A new folder");
+                CHECK(f && !os_folder_next(f, &e) && os_error() == OS_OK);
+                os_folder_close(f);
+                CHECK(os_remove("/A new folder"));
+            } else {
+                CHECK(cut && os_error() == OS_NOT_FOUND);
+            }
+            /* A cut between the two tables leaves them different. Nothing is
+             * allocated there until a computer has repaired the card. */
+            bool split = !wide && memcmp(files_disk.fat[0], files_disk.fat[1], sizeof files_disk.fat[0]);
+            CHECK(work(FOLDER) || split);
+        } else {
+            unsigned old = names("/", "info.txt"), now = names(what == MOVE ? "/DOCS" : "/", strrchr(to[what], '/') + 1);
+            CHECK(old + now >= 1 && old <= 1 && now <= 1);
+            CHECK(cut || (now && !old));
+            if (old)
+                CHECK(greeting("/info.txt"));
+            if (now)
+                CHECK(greeting(to[what]));
+            /* Two names of one file: either can go, and the file stays. */
+            if (old && now && what != MOVE) {
+                CHECK(os_remove(cut % 2 ? "/info.txt" : to[what]));
+                CHECK_EQ(names("/", "info.txt") + names("/", to[what] + 1), 1);
+                os_file_t *f = os_open("/other.txt", OS_WRITE);
+                memset(bytes, 'x', sizeof bytes);
+                CHECK(f && os_write(f, bytes, sizeof bytes) && os_close(f));
+                CHECK(greeting(cut % 2 ? to[what] : "/info.txt"));
+            }
+        }
+        s3_files_release();
+        CHECK(!model.fault);
+    }
+}
+
+/* What the Portal needs beyond an app's calls. */
+static void portal(bool wide)
+{
+    files_fixture(wide);
+    static const uint8_t data[1500];
+    os_entry_t e;
+    uint32_t available, total, again;
+    CHECK(os_space(&available, &total));
+    /* A place in a folder outlives the handle, and what goes meanwhile. */
+    os_folder_t *f = os_folder_open("/");
+    CHECK_EQ(file_place(f), 0);
+    CHECK(os_folder_next(f, &e) && !strcmp(e.name, "DOCS"));
+    CHECK(os_folder_next(f, &e) && !strcmp(e.name, "info.txt"));
+    uint32_t place = file_place(f);
+    os_folder_close(f);
+    CHECK(os_remove("/info.txt"));
+    f = os_folder_open("/");
+    file_resume(f, place);
+    CHECK(os_folder_next(f, &e) && !strcmp(e.name, "EMPTY.TXT"));
+    file_resume(f, UINT32_MAX);
+    CHECK(!os_folder_next(f, &e) && os_error() == OS_OK);
+    os_folder_close(f);
+    /* Replacing keeps the name that is there and gives back every cluster. */
+    CHECK(os_space(&available, &total));
+    for (unsigned i = 0; i < 3; ++i) {
+        os_file_t *file = s3_temp_open();
+        CHECK(file && os_write(file, data, i ? 700 : 5));
+        CHECK(s3_temp_replace(file, i ? "/NOTE.TXT" : "/note.txt"));
+    }
+    CHECK_EQ(names("/", "note.txt"), 1);
+    CHECK(os_look("/note.txt", &e) && e.size == 700);
+    os_file_t *reader = os_open("/note.txt", OS_READ), *file = s3_temp_open();
+    CHECK(file_held("/note.txt") && !file_held("/EMPTY.TXT") && !file_held("/missing"));
+    CHECK(!s3_temp_replace(file, "/note.txt") && os_error() == OS_FAILED);
+    CHECK(os_close(reader) && !file_held("/note.txt"));
+    file = s3_temp_open();
+    CHECK(!s3_temp_replace(file, "/DOCS") && os_error() == OS_EXISTS);
+    file = s3_temp_open();
+    CHECK(!s3_temp_replace(file, "/missing/a") && os_error() == OS_NOT_FOUND);
+    file = s3_temp_open();
+    CHECK(!s3_temp_replace(file, "/chat.txt"));
+    CHECK(s3_temp_open() != NULL); /* No handle is lost by a refusal. */
+    s3_files_release();
+    CHECK(os_remove("/note.txt"));
+    CHECK(os_space(&again, &total));
+    CHECK_EQ(again, available);
+    /* A long file goes with one write to each table, its name with another. */
+    file = os_open("/long.bin", OS_WRITE);
+    for (unsigned i = 0; i < 12; ++i)
+        CHECK(os_write(file, data, sizeof data));
+    CHECK(os_close(file));
+    unsigned before = model.writes;
+    CHECK(os_remove("/long.bin"));
+    CHECK(model.writes - before <= 4);
+    CHECK(os_space(&again, &total));
+    CHECK_EQ(again, available);
+    CHECK(file_storable("/a/b c.txt") && file_storable("/") && !file_storable("/a?b") && !file_storable("/a/b."));
+    CHECK(os_rename("/EMPTY.TXT", "/Empty.txt") && names("/", "Empty.txt") == 1 && !names("/", "EMPTY.TXT"));
+    CHECK(!os_rename("/Empty.txt", "/Empty.txt") && os_error() == OS_EXISTS);
+    CHECK(!os_rename("/Empty.txt", "/docs") && os_error() == OS_EXISTS);
+    if (!wide)
+        return s3_files_release();
+    /* Without FSInfo the count goes on in steps, and follows the changes. */
+    s3_files_release();
+    memset(files_disk.info, 0, sizeof files_disk.info);
+    CHECK(!volume_space(&again, &total) && os_error() == OS_OK);
+    reader = os_open("/late.txt", OS_WRITE);
+    CHECK(os_write(reader, data, sizeof data) && os_close(reader));
+    unsigned steps = 1, reads = model.reads;
+    while (!volume_space(&again, &total)) {
+        CHECK_EQ(os_error(), OS_OK);
+        CHECK(model.reads - reads <= 6 && ++steps < 400);
+        reads = model.reads;
+    }
+    CHECK(steps > 100);
+    CHECK_EQ(again, available - 2); /* Three clusters more and one KB rounded. */
+    model.disconnected = true;
+    s3_files_release();
+    CHECK(!volume_space(&again, &total) && os_error() == OS_NO_CARD);
+    s3_files_release();
+}
+
 static void temporary(bool wide)
 {
     files_fixture(wide);
@@ -894,5 +1102,11 @@ int main(void)
     temporary(false);
     temporary(true);
     interrupted();
+    for (int what = 0; what < WORKS; ++what) {
+        power(false, what);
+        power(true, what);
+    }
+    portal(false);
+    portal(true);
     TEST_END();
 }

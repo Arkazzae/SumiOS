@@ -46,9 +46,10 @@ static bool program(uint32_t lba, const uint8_t bytes[512])
             return false;
         memcpy(d->info, bytes, 512);
     } else if (lba < d->reserved + 2 * d->fat_size) {
-        if ((lba - d->reserved) % d->fat_size)
+        uint32_t at = (lba - d->reserved) % d->fat_size;
+        if (at >= TEST_FAT)
             return false;
-        memcpy(d->fat[(lba - d->reserved) / d->fat_size], bytes, 512);
+        memcpy(d->fat[(lba - d->reserved) / d->fat_size] + at * 512, bytes, 512);
     } else if (lba < d->data) {
         memcpy(d->root[lba + 2 - d->data], bytes, 512);
     } else {
@@ -86,7 +87,7 @@ void files_fixture(bool wide)
         b[48] = 1;
         put(d->info, 0x41615252, 4);
         put(d->info + 484, 0x61417272, 4);
-        put(d->info + 488, d->sectors - d->data - 6, 4);
+        put(d->info + 488, (TEST_FAT > 1 ? TEST_CLUSTERS - 2 : d->sectors - d->data) - 6, 4);
         put(d->info + 492, 8, 4);
         put(d->info + 508, 0xaa550000, 4);
     } else {
@@ -98,7 +99,7 @@ void files_fixture(bool wide)
     for (unsigned i = 0; i < 8; ++i)
         put(d->fat[1] + width * i, i == 3 || i == 4 ? i + 3 : UINT32_MAX, width);
     if (!wide)
-        memcpy(d->fat[0], d->fat[1], 512);
+        memcpy(d->fat[0], d->fat[1], sizeof d->fat[0]);
     uint8_t *root = wide ? d->cluster[2] : d->root[0];
     entry(root, "DOCS       ", 3, 0, true);
     entry(root + 32, "INFO    TXT", 5, 15, false);
@@ -144,8 +145,11 @@ bool model_sector(uint32_t lba, uint8_t out[512])
         if (lba == 1)
             memcpy(out, d->info, 512);
     } else if (lba < d->reserved + 2 * d->fat_size) {
-        if (!((lba - d->reserved) % d->fat_size))
-            memcpy(out, d->fat[(lba - d->reserved) / d->fat_size], 512);
+        uint32_t at = (lba - d->reserved) % d->fat_size;
+        if (at < TEST_FAT)
+            memcpy(out, d->fat[(lba - d->reserved) / d->fat_size] + at * 512, 512);
+        else if (TEST_FAT > 1)
+            memset(out, 0xff, 512);
     } else if (lba < d->data) {
         memcpy(out, d->root[lba + 2 - d->data], 512);
     } else if (lba - d->data + 2 < TEST_CLUSTERS) {

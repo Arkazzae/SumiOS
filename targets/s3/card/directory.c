@@ -29,12 +29,15 @@ static void stamp(uint8_t *entry, bool created)
     fat_put(entry + 24, date, 2);
 }
 
-static bool require_free(uint32_t parent, const char *name)
+static bool require_free(uint32_t parent, const char *name, const item_t *self)
 {
     item_t item;
     file_error = OS_OK;
     if (volume_child(parent, name, strlen(name), &item))
-        return file_fail(OS_EXISTS);
+        /* The card ignores letter case, so "Notes" is taken by "notes"
+         * itself while that is renamed. */
+        return (self && item.parent == self->parent && item.slot == self->slot &&
+                strcmp(item.entry.name, name)) || file_fail(OS_EXISTS);
     if (file_error != OS_NOT_FOUND)
         return false;
     file_error = OS_OK;
@@ -71,7 +74,7 @@ static bool choose_alias(uint32_t parent, const char *leaf, uint8_t raw[32], fat
             raw[7 - n] = "0123456789ABCDEF"[(hash >> (n * 4)) & 15];
         if (!fat_alias(raw, alias))
             return file_fail(OS_FAILED);
-        if (require_free(parent, alias)) {
+        if (require_free(parent, alias, NULL)) {
             long_name->sum = fat_checksum(raw);
             return true;
         }
@@ -180,7 +183,7 @@ static bool create(const char *path, bool folder, item_t *out)
 {
     uint32_t parent;
     const char *leaf;
-    if (!volume_parent(path, 0, &parent, &leaf) || !require_free(parent, leaf))
+    if (!volume_parent(path, 0, &parent, &leaf) || !require_free(parent, leaf, NULL))
         return false;
     uint8_t raw[32] = {0};
     raw[11] = folder ? 16 : 32;
@@ -215,7 +218,7 @@ bool directory_publish_new(const char *path, uint32_t first, uint32_t size)
 {
     uint32_t parent;
     const char *leaf;
-    if (!volume_parent(path, 0, &parent, &leaf) || !require_free(parent, leaf))
+    if (!volume_parent(path, 0, &parent, &leaf) || !require_free(parent, leaf, NULL))
         return false;
     uint8_t raw[32] = {0};
     raw[11] = 32;
@@ -327,7 +330,7 @@ bool os_remove(const char *path)
     item_t item;
     if (!mutable_item(path, &item) || (item.entry.folder && !empty(item.first)))
         return false;
-    return unlink_entry(&item) && volume_free(item.first);
+    return unlink_entry(&item) && (volume_shared(&item) || volume_free(item.first));
 }
 
 bool os_rename(const char *from, const char *to)
@@ -337,7 +340,7 @@ bool os_rename(const char *from, const char *to)
     const char *leaf;
     if (!mutable_item(from, &item) ||
         !volume_parent(to, item.entry.folder ? item.first : 0, &parent, &leaf) ||
-        !require_free(parent, leaf))
+        !require_free(parent, leaf, &item))
         return false;
     uint32_t dots = 0;
     if (item.entry.folder && item.parent != parent) {

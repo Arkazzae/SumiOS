@@ -437,5 +437,61 @@ bool os_close(os_file_t *file)
         return volume_free(file->chain.first);
     if (!flush(file) || !directory_replace(&file->original, file->chain.first, file->size))
         return false;
-    return volume_free(file->original.first);
+    return volume_shared(&file->original) || volume_free(file->original.first);
+}
+
+bool s3_temp_replace(os_file_t *file, const char *path)
+{
+    item_t old;
+    if (!handle(file, false, false) || !file->temporary)
+        return false;
+    if (file->failed || !path || (!volume_lookup(path, &old) && file_error == OS_NOT_FOUND))
+        return s3_temp_finish(file, path);
+    os_error_t error = file_error;
+    if (!handle(file, false, true))
+        return false;
+    if (error == OS_OK && old.entry.folder)
+        error = OS_EXISTS;
+    else if (error == OS_OK && (file_busy(&old, true) || (old.attributes & 1)))
+        error = OS_FAILED;
+    if (error == OS_OK && volume_check(old.first, old.parent, old.entry.size) && flush(file) &&
+        directory_replace(&old, file->chain.first, file->size)) {
+        /* The new file is there. Clusters that stay taken do no harm. */
+        if (!volume_shared(&old))
+            volume_free(old.first);
+        file_error = OS_OK;
+        return true;
+    }
+    if (error == OS_OK)
+        error = file_error;
+    if (volume_live())
+        volume_free(file->chain.first);
+    return file_fail(error);
+}
+
+uint32_t file_place(const os_folder_t *folder)
+{
+    return folder->dir.slot;
+}
+
+void file_resume(os_folder_t *folder, uint32_t place)
+{
+    folder->dir.slot = place;
+}
+
+bool file_held(const char *path)
+{
+    item_t item;
+    return volume_lookup(path, &item) && file_busy(&item, true);
+}
+
+bool file_storable(const char *path)
+{
+    while (*path++ == '/' && *path) {
+        size_t length = strcspn(path, "/");
+        if (!fat_component(path, length, NULL))
+            return false;
+        path += length;
+    }
+    return true;
 }

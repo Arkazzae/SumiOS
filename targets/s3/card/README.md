@@ -103,7 +103,9 @@ The app releases all handles and the bus on exit. An I/O error invalidates
 the mount. An old handle cannot access a replacement card. The scheduler
 runs on a single stack, so synchronous calls delay other work. Applications
 split long jobs across draw calls. A free space query can still scan the
-entire active table if the FAT32 FSInfo hint is missing.
+entire active table if the FAT32 FSInfo hint is missing. The Portal asks
+with `volume_space`, which counts a few sectors in each call and follows
+the changes made meanwhile.
 
 The [name decoder](names.c) accepts the same CP437 short names as the
 release, checks long-name order, padding and checksum, and converts UTF-16
@@ -123,7 +125,11 @@ long-name entries before the short one. New files start empty. A writer
 builds a separate cluster chain, fills forward seeks with zeroes and swaps
 the directory entry at close. This needs enough free space for the new
 file, including a complete copy when appending. The old chain is reclaimed
-after the swap.
+after the swap. An upload of the Portal has no name at all until its last
+byte is there and then takes the name, or the place of the old file, in the
+same way.
+A chain is freed with one write for each sector of the table, not for each
+cluster.
 
 The card has one owner at a time. `blocks_lend(true)` sets it aside for the
 planned USB drive and fails while the card is started here. Until
@@ -134,8 +140,10 @@ check that is already reading: its caller has to end that first. Nothing
 in the system lends the card yet.
 
 These operations have no journal. Removal or power loss can leave lost
-clusters, inconsistent mirrors or two names during a move. Never rely on
-atomic sector writes on physical media. Run a filesystem check after an
+clusters, inconsistent mirrors or two names during a move. Inside one folder
+removing or replacing one of the two names keeps the file under the other.
+Where the mirrors differ, nothing more is written until a computer has
+repaired the card. Never rely on atomic sector writes on physical media. Run a filesystem check after an
 interruption. There is no formatter or repair utility in the firmware.
 
 ## Checks and references
@@ -144,7 +152,8 @@ interruption. There is no formatter or repair utility in the firmware.
 partial page writes. [File tests](../tests/test_files.c) cover both volume
 types, a split long name, protected aliases, file modes, directory growth,
 a move into a descendant, remounting and a simulated failure at each sector
-program during replacement. They also lend the card. [The QEMU test](../boot/README.md) runs the full
+program during replacement, renaming, removal and a new folder. They also
+lend the card. [The QEMU test](../boot/README.md) runs the full
 scheduler and uses the ROM flash driver with simulated SPI replies.
 It cannot verify physical routing, waveforms, timing or hot removal.
 

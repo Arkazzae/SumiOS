@@ -19,6 +19,8 @@ typedef struct {
 static sector_t data, links;
 static uint32_t candidate;
 static uint32_t available;
+/* Without FSInfo: clusters below `counted` are done, `vacant` of them free. */
+static uint32_t counted, vacant;
 static bool info_changed;
 static bool foreign;
 
@@ -83,6 +85,7 @@ bool volume_ready(void)
     ++volume_generation;
     candidate = 2;
     available = UINT32_MAX;
+    counted = vacant = 0;
     info_changed = false;
     uint32_t lba = 0;
     for (;;) {
@@ -288,35 +291,51 @@ bool volume_parent(const char *path, uint32_t avoid, uint32_t *parent, const cha
     return !(dir.attributes & 1) || file_fail(OS_FAILED);
 }
 
-bool os_space(uint32_t *free_kb, uint32_t *total_kb)
+/* At most this many entries of the FAT are looked at. The card may be
+ * written between two parts: replace_link corrects what is counted. */
+static bool volume_count(uint32_t limit, uint32_t *free_kb, uint32_t *total_kb)
 {
     if (!free_kb || !total_kb)
         return file_fail(OS_FAILED);
     if (!volume_ready())
         return false;
-    uint32_t free = available;
-    if (volume.info && free == UINT32_MAX) {
+    if (volume.info && available == UINT32_MAX && !counted) {
         const uint8_t *b = volume_read(volume.info);
         if (!b)
             return false;
         if (fat_le32(b) == 0x41615252 && fat_le32(b + 484) == 0x61417272 &&
-            fat_le32(b + 508) == 0xaa550000)
-            free = fat_le32(b + 488);
+            fat_le32(b + 508) == 0xaa550000 && fat_le32(b + 488) <= volume.clusters)
+            available = fat_le32(b + 488);
     }
-    if (free > volume.clusters) {
-        free = 0;
-        for (uint32_t i = 2; i < volume.clusters + 2; ++i) {
+    if (available == UINT32_MAX) {
+        if (!counted)
+            counted = 2;
+        for (; counted < volume.clusters + 2; ++counted) {
             uint32_t entry;
-            if (!link_at(i, &entry))
+            if (!limit--) {
+                file_error = OS_OK;
                 return false;
-            if (!entry && fat_valid(&volume, i))
-                ++free;
+            }
+            if (!link_at(counted, &entry))
+                return false;
+            if (!entry && fat_valid(&volume, counted))
+                ++vacant;
         }
+        available = vacant;
     }
-    available = free;
-    *free_kb = (uint32_t)((uint64_t)free * volume.span / 2);
+    *free_kb = (uint32_t)((uint64_t)available * volume.span / 2);
     *total_kb = (uint32_t)((uint64_t)volume.clusters * volume.span / 2);
     return true;
+}
+
+bool os_space(uint32_t *free_kb, uint32_t *total_kb)
+{
+    return volume_count(UINT32_MAX, free_kb, total_kb);
+}
+
+bool volume_space(uint32_t *free_kb, uint32_t *total_kb)
+{
+    return volume_count(volume.wide ? 4 * 128 : 4 * 256, free_kb, total_kb);
 }
 
 static bool program(uint32_t lba, const uint8_t bytes[512])
@@ -392,42 +411,64 @@ bool volume_sync(void)
     return program(volume.info, data.bytes);
 }
 
-/* Check mirrored sectors before writing either one. Change the primary
- * last. FAT32 volumes with mirroring off have exactly one active copy. */
-static bool replace_link(uint32_t cluster, uint32_t expected, uint32_t value)
+/* Load the sector with this link to change it. Check mirrored sectors
+ * before writing either one. FAT32 volumes with mirroring off have exactly
+ * one active copy. */
+static bool open_links(uint32_t cluster)
 {
     uint32_t old;
     if (!fat_valid(&volume, cluster))
         return file_fail(OS_FAILED);
     if (!link_at(cluster, &old))
         return false;
-    if (old != expected)
-        return file_fail(OS_FAILED);
-    uint32_t lba = links.lba;
     if (volume.copies == 2) {
-        const uint8_t *other = volume_read(lba + volume.fat_sectors);
+        const uint8_t *other = volume_read(links.lba + volume.fat_sectors);
         if (!other)
             return false;
         if (memcmp(other, links.bytes, 512))
             return file_fail(OS_FAILED);
     }
-    if (!forget_count())
-        return false;
+    return forget_count();
+}
+
+/* In the loaded sector. A card that fails before it is written has to be
+ * read anew, with its counts. */
+static void set_link(uint32_t cluster, uint32_t value)
+{
     unsigned size = volume.wide ? 4 : 2;
+    uint32_t mask = volume.wide ? 0x0fffffff : 0xffff;
     uint8_t *entry = links.bytes + cluster % (512 / size) * size;
-    if (volume.wide)
-        value = (fat_le32(entry) & 0xf0000000) | (value & 0x0fffffff);
-    fat_put(entry, value, size);
-    if ((volume.copies == 2 && !program(lba + volume.fat_sectors, links.bytes)) ||
-        !program(lba, links.bytes))
-        return false;
+    uint32_t old = volume.wide ? fat_le32(entry) : fat_le16(entry);
+    fat_put(entry, (old & ~mask) | (value & mask), size);
+    if (!(old & mask) == !(value & mask))
+        return;
+    bool freed = old & mask;
     if (available != UINT32_MAX) {
-        if (!expected)
-            available = available ? available - 1 : UINT32_MAX;
-        else if (!(value & (volume.wide ? 0x0fffffffu : 0xffffu)))
+        if (freed)
             available = available < volume.clusters ? available + 1 : UINT32_MAX;
+        else
+            available = available ? available - 1 : UINT32_MAX;
+    } else if (cluster < counted) {
+        vacant += freed ? 1 : -1;
     }
-    return true;
+}
+
+/* The primary comes last. */
+static bool save_links(void)
+{
+    uint32_t lba = links.lba;
+    return (volume.copies != 2 || program(lba + volume.fat_sectors, links.bytes)) &&
+           program(lba, links.bytes);
+}
+
+static bool replace_link(uint32_t cluster, uint32_t expected, uint32_t value)
+{
+    if (!open_links(cluster))
+        return false;
+    if (fat_entry(&volume, links.bytes, cluster) != expected)
+        return file_fail(OS_FAILED);
+    set_link(cluster, value);
+    return save_links();
 }
 
 static bool reserve(uint32_t *out)
@@ -503,17 +544,41 @@ bool volume_check(uint32_t first, uint32_t parent, uint32_t size)
     return file_fail(OS_FAILED);
 }
 
+/* A rename writes the new name before it takes the old one away. After a
+ * power cut between the two both name one chain. Removing or replacing
+ * either then only takes that name, and the file stays under the other.
+ * When the folder cannot be read the chain is kept as well. */
+bool volume_shared(const item_t *item)
+{
+    if (!item->first)
+        return false;
+    directory_t dir = {.chain.first = item->parent};
+    item_t other;
+    file_error = OS_OK;
+    while (next(&dir, &other, true))
+        if (other.first == item->first && other.slot != item->slot)
+            return true;
+    return file_error != OS_OK;
+}
+
+/* All links in one sector of the table go with one write. Cluster by
+ * cluster a film would stop the screen and the cable for minutes. */
 bool volume_free(uint32_t first)
 {
+    unsigned width = volume.wide ? 128 : 256;
     while (first) {
-        uint32_t next;
-        if (!fat_valid(&volume, first) || first == volume.root_cluster)
+        if (first == volume.root_cluster)
             return file_fail(OS_FAILED);
-        if (!link_at(first, &next) || !replace_link(first, next, 0))
+        if (!open_links(first))
             return false;
-        if (fat_last(&volume, next))
-            return true;
-        first = next;
+        uint32_t sector = first / width;
+        do {
+            uint32_t next = fat_entry(&volume, links.bytes, first);
+            set_link(first, 0);
+            first = fat_last(&volume, next) ? 0 : next;
+        } while (first / width == sector && fat_valid(&volume, first) && first != volume.root_cluster);
+        if (!save_links())
+            return false;
     }
     return true;
 }
