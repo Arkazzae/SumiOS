@@ -78,5 +78,5 @@ if __name__ == "__main__":
             preview(name, raw[index * W * H * 2:(index + 1) * W * H * 2])
         sys.exit(0)
     print("Reference CRC32", *(f"{crc:08x}" for crc in frames()))
-    for name in ("settings-pl", "flash-pl", "rescue"):
+    for name in ("settings-pl", "flash-pl", "rescue", "rescue-stopped"):
         preview(name, (OUT / f"{name}.rgb565").read_bytes())

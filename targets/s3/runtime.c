@@ -794,6 +794,9 @@ void probe(unsigned entry)
     if (DEMO)
         s3_home_start(&d, false);
 #endif
+#ifdef S3_RECOVERY
+    d.stopped = *S3_STOPS == s3_stops_word(S3_STOPS_MOST);
+#endif
 #ifdef S3_GUARD
     if (crashed)
         s3_home_stopped(&d, crash.app);

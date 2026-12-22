@@ -14,7 +14,7 @@ cc $common labels.c "$out/text/text.c" "$gfx/assets/font_inter_17_600.c" "$gfx/a
 "$out/labels" > "$out/labels.c"
 cc $common -DHOST $render -o "$out/preview"
 "$out/preview" "$out/flash.rgb565" "$out/rescue.rgb565" "$out/flash-pl.rgb565" \
-    "$out/settings-pl.rgb565" > "$out/frames.rgb565"
+    "$out/settings-pl.rgb565" "$out/rescue-stopped.rgb565" > "$out/frames.rgb565"
 "$python" -B check.py
 cc $common -I../../apps/qr -ffreestanding -fno-builtin app_test.c memory.c ${render#desktop.c tour.c } -o "$out/app_test"
 "$out/app_test"

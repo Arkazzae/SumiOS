@@ -535,15 +535,20 @@ void render(desktop_t *d, int offset)
         return;
     }
 #endif
-#ifdef S3_BOOT_APPS
     if (d->stopped) {
         gfx_clear(&screen, 0);
+#ifdef S3_BOOT_APPS
         label(120, 56, s3_home_name(d->stopped_app), BODY, GFX_CENTER, WHITE);
         label(120, 78, s3_text(d->stopped_app[0] ? TEXT_CARD_STOPPED : TEXT_CARD_RESTARTED), SMALL,
               GFX_CENTER, WHITE);
+#else /* The rescue, after the loader has counted. */
+        label(120, 56, "SumiOS", BODY, GFX_CENTER, WHITE);
+        label(120, 78, s3_text(TEXT_STOPPED_OFTEN), SMALL, GFX_CENTER, WHITE);
+#endif
         label(120, 111, s3_text(TEXT_BACK), SMALL, GFX_CENTER, DIM);
         return;
     }
+#ifdef S3_BOOT_APPS
     s3_wall_update(d->now);
     if (d->view == HOME && d->shell) {
         s3_home_render(d);
@@ -707,13 +712,13 @@ bool dispatch_event(desktop_t *d, const os_key_t *event)
         return true;
     }
 #endif
-#ifdef S3_BOOT_APPS
     if (d->stopped) {
         if (event->kind != OS_PRESS)
             return false;
         d->stopped = false;
         return true;
     }
+#ifdef S3_BOOT_APPS
     s3_wall_update(d->now);
     if (d->crash) {
         if (event->kind != OS_PRESS || (key != S3_KEY_ESC && key != GO_HOME))
@@ -913,6 +918,14 @@ int main(int argc, char **argv)
 #ifndef S3_CARD
     if (argc > 2 && !preview(argv[2], &d, "Rescue RAM"))
         return 1;
+    if (argc > 5) {
+        /* The rescue after three stops. Any key clears it and does nothing else. */
+        d.stopped = true;
+        render(&d, 0);
+        if (!preview(argv[5], &d, NULL) || !dispatch(&d, S3_KEY_ENTER) || d.stopped ||
+            d.view != HOME)
+            return 1;
+    }
 #else
     if (argc != 15 || !preview(argv[11], &d, s3_text(TEXT_RAM_ONLY)))
         return 1;
