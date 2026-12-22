@@ -1,7 +1,8 @@
 /* The cable on the shared IPv4 stack. One private link: 192.168.77.1/30,
  * no gateway, no DNS server, no forwarding. Only the host is heard: its own
- * MAC address, and its IPv4 address or, before it has that, none. HTTP connections are polled between input and
- * output, so an answer carries the ACK of its request. */
+ * MAC address, and its IPv4 address or, before it has that, none. HTTP
+ * connections are polled between input and output, so an answer carries the
+ * ACK of its request. */
 #include "internal.h"
 
 static uint8_t *usb_buffer(void *context)
