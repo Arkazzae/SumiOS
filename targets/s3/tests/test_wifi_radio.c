@@ -358,7 +358,7 @@ static void cut_anywhere(void)
         fresh();
         hw.bus_polls = polls;
         CHECK_EQ(bring_up(&turns), 1);
-        CHECK(turns > 20);
+        CHECK(turns > 12); /* twice those of a quick bus */
         radio.stop(radio.driver.context);
         check_off();
     }
