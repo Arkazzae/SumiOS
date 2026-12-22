@@ -42,6 +42,7 @@ MORE = {
         (0x60003008, 0x6000300C, "SPI0 mode, read"), (0x60003014, 0x60003018, "SPI0 clock"),
         (0x60004000, 0x60004600, "GPIO"), (0x60008800, 0x60008910, "SENS, converters"),
         (0x60009034, 0x600090A8, "pads of the card"), (0x60025000, 0x600250EC, "SPI3, card"),
+        (0x6000E004, 0x6000E008, "analog bus, second host"),
         (0x60026014, 0x60026018, "clock of the random numbers"), (0x6003507C, 0x60035080, "random number, read"),
         (0x60040000, 0x60040074, "SAR ADC"), (0x600C4004, 0x600C4008, "data cache, bus"),
         (0x600C5100, 0x600C5110, "four entries of the flash map"),
@@ -57,7 +58,6 @@ ROUTINES = {
         0x40000AEC: "attach the flash", 0x40000A20: "read the flash",
         0x4000186C: "instruction cache off", 0x40001884: "data cache off", 0x40001890: "data cache on",
         0x40001974: "owner of the caches", 0x40001998: "clear the flash map", 0x40001A28: "size of the data cache",
-        0x40005D54: "analog bus, read", 0x40005D6C: "analog bus, write",
     },
 }
 

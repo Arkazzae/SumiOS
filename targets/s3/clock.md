@@ -228,7 +228,7 @@ instead of twice saves just as much without its waits and failures.
 
 | Block | Clock source today | Rate | To change |
 | --- | --- | --- | --- |
-| Delays and deadlines on CCOUNT: `panel.c`, `display.c`, `bus.c`, `card/spi.c`, `card/blocks.c`, `ir.c`, `usb.h`, `usb/mmio.c`, `vault_random.c`, `guard.c`, `runtime.c` | CPU, scaled by `s3_ticks_us` | six times | the clock and `s3_ticks_us` in one step before `s3_panel_init`. `display.c` keeps deadlines in cycles between calls, so never inside a picture |
+| Delays and deadlines on CCOUNT: `panel.c`, `display.c`, `show.c`, `bus.c`, `card/spi.c`, `card/blocks.c`, `ir.c`, `usb.h`, `usb/mmio.c`, `vault_random.c`, `guard.c`, `runtime.c` | CPU, scaled by `s3_ticks_us` | six times | the clock and `s3_ticks_us` in one step before `s3_panel_init`. `display.c` keeps deadlines in cycles between calls, so never inside a picture |
 | `s3_ram_start` | none. A counted wait on its error path | shorter | nothing. It runs before the switch |
 | Scheduler, `s3_idle_until` | CCOUNT and CCOMPARE1 | wraps after 17.9 s, not 107 s | nothing. Every wait is far shorter |
 | SPI2, display by CPU | crystal, divided by 2, 20 MHz | same | nothing |
