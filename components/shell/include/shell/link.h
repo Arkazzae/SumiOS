@@ -33,7 +33,7 @@ typedef enum {
     LINK_NO_MEMORY,
     LINK_NOT_ALLOWED, /* The switch is off. */
     LINK_FULL,        /* LINK_DEVICES_MAX devices are paired already. */
-    /* Of the system without ESP-IDF only. */
+    /* What the radio itself can report. */
     LINK_NOT_STARTED, /* The radio did not turn on. */
     LINK_RADIO_BUSY,  /* Bluetooth has the radio. */
     LINK_SLOW_CLOCK,  /* The CPU runs from the crystal, too slowly for the radio. */
