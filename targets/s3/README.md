@@ -172,10 +172,33 @@ Data starts at 0x3fca0000. The ROM download build has 128 KiB ending
 at 0x3fcc0000. Cold boot can [reuse the loader's memory](boot/loader/README.md)
 after the jump, for a total of 284 KiB ending at 0x3fce7000.
 It holds constants, zeroed BSS including the framebuffer, a checked 64-byte
-guard and a 12 KiB downward-growing stack. In the package build, subtract
-`stack_top` in `build/s3/cardputer/with-apps/primary.map` from 0x3fce7000
-to measure unused data RAM after these reservations. See `ram.map` for
-the USB diagnostic.
+guard and a 12 KiB downward-growing stack. See `ram.map` for the USB
+diagnostic.
+
+The package build's large buffers lie where the [RAM plan](../../tools/ram/README.md)
+puts them, also in the four ranges outside that window: 0x3fc88600 to
+0x3fc90000, the ABI tables to 0x3fceee34 and 0x3fcf0000 to 0x3fcf8000, and
+0x3fce7000 to the ABI word at 0x3fce9700. What is left of the window is the
+small static data, the stack and the gaps of the plan. `python3 tools/ram/plan.py`
+shows it, and the build stops if the link differs from
+[buffers.json](../../tools/ram/buffers.json).
+
+The last range needs a 32 KB data cache, so the system sets the caches
+itself, first thing ([ram_start.c](ram_start.c)): 16 KB for instructions and
+32 KB for data, 8 ways, 32-byte lines. Then it clears the planned buffers.
+If the two sizes do not read back, it restarts with stop 2 before it touches
+a new range: an update goes back to the other slot, and an accepted system
+that stops so three times in a row opens the rescue. All of it runs from
+internal RAM with the caches off, which the build checks on the linked image
+([ramcheck.py](ramcheck.py)). The loader's code is unchanged.
+
+The emulator keeps only bit 0 of the two cache registers, so there the check
+passes and says nothing about the sizes. The product's list of buffers has
+not run on a device until the first start from flash. Of the emulator's
+sessions `session`, `ota` and `transfer` use the plan, with 1,536 bytes of
+room for their test data (`plan.py --room`), which moves the stack and the
+music player. `hid`, `voice`, `vault`, `portal`, `card` and `recovery` do not
+link all the service objects, keep the old layout and do not cover the plan.
 The RAM build requires the 40 MHz crystal.
 Cold boot also accepts the ROM's 80, 160 or 240 MHz PLL settings. Delays
 and elapsed milliseconds use the selected frequency.
@@ -388,6 +411,9 @@ pc 43001234 from 4037abcd
 at 00000010 build 1a2b3c4d
 0.1.0-alpha.6
 ```
+
+The system's own stops are `stop`: 0 for a stack overrun, 1 for the panel,
+2 for cache sizes that did not take.
 
 The number after `fault` is the CPU's EXCCAUSE, `task` the place in the task
 list of [runtime.c](runtime.c), `s` the time since the start. `pc` is unknown

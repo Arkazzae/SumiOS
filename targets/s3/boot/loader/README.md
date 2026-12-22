@@ -18,7 +18,10 @@ zeroed BSS, stack and guard may extend to the 284 KiB cold boot limit
 at 0x3fce7000. The final jump has no return address. Startup switches
 stacks and prepares a fresh spill frame before the first BSS write.
 That lets BSS and the stack reclaim the loader's aliased code, data and
-old stack while staying below the app ABI word at 0x3fce9700. The
+old stack while staying below the app ABI word at 0x3fce9700. The loader
+knows nothing of the [RAM plan](../../README.md#memory-and-controls): the
+system sets its own cache sizes and clears its planned buffers, some of
+them above that limit, after it has left the loader's stack. The
 [internal SRAM map](https://documentation.espressif.com/esp32-s3_technical_reference_manual_en.pdf#page=403)
 describes the instruction and data aliases.
 The hash covers the staged file. After checking both

@@ -365,7 +365,9 @@ is left above the stack is spare. `make test-s3-apps` links
 `build/s3/services/primary.elf`: the interactive board with
 `S3_SERVICES` and every network call the apps import linked in
 (`-Wl,-u,...`: Weather, the job layer and Chat). Its link and
-`image.py` fail when it does not fit.
+`image.py` fail when it does not fit. That check keeps every buffer in
+this one window. The board that is packaged places its large buffers by the
+[RAM plan](../../../tools/ram/README.md), in more ranges than this.
 
 Before the room, that board fitted only because nothing called a
 service, so the linker dropped the pools: BSS 249,680, 40,864 bytes
