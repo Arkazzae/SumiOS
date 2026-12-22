@@ -17,6 +17,7 @@
 #include "direct.h"
 #include "access.h"
 #include "rules.h"
+#include "settings.h"
 #include "../card/files.h"
 #include "../card/volume.h"
 #include "../../../components/system/src/files.h"
@@ -154,6 +155,23 @@ bool profile_store(const char *id, const char *contents)
     char name[9];
     snprintf(name, sizeof name, "%.8s", id);
     return replace(name, ends, contents, strlen(contents));
+}
+
+/* Docker's CA, client certificate and key of each profile. The owner puts
+ * them here, and the system only reads them (network.c). */
+bool accounts_docker(void)
+{
+    bool found = false;
+    os_entry_t e;
+    enter();
+    os_folder_t *f = folder(false) ? os_folder_open("/accounts") : NULL;
+    while (f && !found && os_folder_next(f, &e))
+        found = !e.folder && !strncasecmp(e.name, "dock", 4) && e.name[4] > '0' && e.name[4] <= '0' + PROFILES &&
+                (!strcasecmp(e.name + 5, ".ca") || !strcasecmp(e.name + 5, ".crt") || !strcasecmp(e.name + 5, ".key"));
+    if (f)
+        os_folder_close(f);
+    leave();
+    return found;
 }
 
 /* ---- What the owner gave an app that declares its hosts (access.h) ---- */

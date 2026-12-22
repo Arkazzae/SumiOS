@@ -17,7 +17,7 @@ const command = async (body, signal) => (await request('POST', url, { body, sign
 const amount = bytes => new Intl.NumberFormat(locale(), { maximumFractionDigits: 1 }).format(bytes / 1024) + ' KiB'
 const failure = {
   unknown: 'shopUnknown', stopped: 'shopStopped', no_room: 'shopRoom', cut: 'shopDevice', damaged: 'shopDamaged',
-  card_error: 'shopCard', card_foreign: 'shopForeign', library_full: 'shopFull',
+  card_error: 'shopCard', card_foreign: 'shopForeign', library_full: 'shopFull', no_card: 'shopNoCard',
 }
 
 // The published index currently has English summaries only. Unknown or revised copy stays verbatim.
@@ -235,7 +235,7 @@ export function makeStore(body, { openApp }, first) {
     status.replaceChildren(h('strong', { text: a.name + ' · ' + target + (usb ? ' · USB' : '') }),
       usb && !remove ? h('span', { text: t('shopTrusted', { version: a.version, size: amount(a.size) }) }) : '',
       a.have ? small(t('shopHave') + ' · ' + a.have) : '',
-      t(note) + (remove && a.account ? ' ' + t('shopAccount') : ''), buttons)
+      t(note) + (remove && a.account ? ' ' + t('shopAccount') : '') + (remove && a.left ? ' ' + t('shopLeft') : ''), buttons)
     buttons.firstChild.focus({ preventScroll: true })
     status.scrollIntoView({ block: 'nearest' })
   }

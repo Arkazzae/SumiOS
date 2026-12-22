@@ -438,6 +438,14 @@ int main(int argc, char **argv)
             volume_private = false;
             os_file_t *f = os_open("/accounts.txt", OS_WRITE);
             assert(f && os_write(f, names, strlen(names)) && os_close(f));
+        } else if (size == 2000) {
+            /* The owner copied two files for Docker there, on a computer. */
+            volume_private = true;
+            for (unsigned i = 0; i < 2; ++i) {
+                os_file_t *f = os_open(i ? "/accounts/dock1.key" : "/accounts/dock1.ca", OS_WRITE);
+                assert(f && os_write(f, "-----", 5) && os_close(f));
+            }
+            volume_private = false;
         } else {
             /* With the top bit, one more frame follows in the same block. */
             enum { FIRST = 12 + 8 + 4 * (NCM_FRAMES + 1) };

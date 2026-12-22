@@ -15,6 +15,9 @@ void s3_files_return(void);
 /* The last time the card was looked for, it answered but held no FAT16 or
  * FAT32: exFAT, another format or none. */
 bool s3_card_foreign(void);
+/* Reads from the card now. Looking at "/" need not, and so may miss that the
+ * card was taken out. os_error() is OS_NO_CARD without one. */
+bool s3_card_here(void);
 
 /* Private writer without a directory entry. Only finish with a free
  * path publishes the chain. Closing or passing NULL discards it. */

@@ -204,7 +204,7 @@ nothing outside the cable then.
 |---|---|
 | `GET /api/apps?offset=0` | The launcher's list, five apps at a time, with `next` as in the release. |
 | `POST /api/apps` | `409 portal`: an app would need the memory that the Portal has. |
-| `POST /api/store`, `select <id>` | What is there of the app, whether it has an account, and a token. |
+| `POST /api/store`, `select <id>` | What is there of the app, whether it has an account, whether files of yours stay, and a token. |
 | `remove <id> <token>` | Takes it away. |
 | `install <id> <token>` | `offline`, as it needs the catalogue. |
 | `POST /api/store?path=/snake.app` | Checks the file and says what it is: `new`, `update`, `installed` or `too_new`. |
@@ -217,10 +217,13 @@ changed since, the answer is `409 conflict` and nothing happens.
 * **Removing** takes the account first, then the file in `/apps`, then the
   copy in flash. A power cut in between leaves an app that can be removed
   again, never an account without its app. If you took back its permission
-  to connect, that is forgotten last. Without the card an app that can
-  have an account stays, and the answer is `card_error`. As in the release,
-  a file goes only if it has the name and the content that the Store gave it.
-  Certificates for Docker that you copied to `/accounts` yourself stay.
+  to connect, that is forgotten last. As in the release, a file goes only if
+  it has the name and the content that the Store gave it.
+* **Without the card** an app stays if its file is there, or if it can have
+  files in `/accounts`, and the answer is `no_card`. An app with fixed
+  servers counts too, as an older version of it may have had an account.
+* **Certificates for Docker** that you copied to `/accounts` yourself stay.
+  The question before the removal says so if there are any.
 * **Adding** reads a sector of the file, writes it and reads it back in each
   step, so a step waits for an erase and 16 pages of flash. Only official
   packages are added. The consent and the account stay as they are: when an

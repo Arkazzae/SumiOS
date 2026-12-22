@@ -160,9 +160,11 @@ async function test(browser, language, width, pictures) {
 
     // Without the card an account would stay behind. With it, both go.
     await control('card')
-    await manage('News')
-    await press(w.shopRemove)
-    await alert(w.shopCard)
+    for (const name of ['News', 'Shop']) {
+      await manage(name)
+      await alert(w.shopNoCard)
+      assert.equal(await win.getByRole('button', { name: w.shopRemove, exact: true }).count(), 0)
+    }
     await fits('no-card')
     await control('card')
     await manage('Shop')
@@ -173,6 +175,22 @@ async function test(browser, language, width, pictures) {
     assert.equal((await ask('GET', 'apps?accounts=1')).apps.some(a => a.id === 'shop'), false)
     await list()
     assert.deepEqual(await rows(), ['Large', 'Mail', 'Nami', 'News'])
+
+    // The owner's own certificates stay, and are only mentioned when there are any.
+    await put('/docker.app', 'docker')
+    await install('docker.app')
+    await press(w.shopInstall)
+    await state(w.shopDone)
+    await press(w.shopManage + '…')
+    await state(w.shopDelete)
+    assert.equal(await win.getByText(w.shopLeft).count(), 0)
+    await press(w.cancel)
+    await control('docker')
+    await press(w.shopManage + '…')
+    await state(w.shopLeft)
+    await fits('certificates')
+    await press(w.shopRemove)
+    await state(w.shopDone)
 
     // The launcher has the same list, and cannot open an app while the Portal has the memory.
     await dock('launcher')

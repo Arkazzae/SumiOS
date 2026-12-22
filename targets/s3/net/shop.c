@@ -1,6 +1,7 @@
 /* The Portal's Store without a network. See shop.h. */
 #include "shop.h"
 #include "../card/apps.h"
+#include "../card/files.h"
 #include "../svc/rules.h"
 #include "../vault.h"
 #include "portal/store.h"
@@ -34,7 +35,7 @@ typedef struct {
     const char *offer; /* What can be done with the app, or NULL. */
     const char *name, *version, *have;
     uint32_t size, api;
-    bool card, card_error, card_foreign, account;
+    bool card, card_error, card_foreign, account, left;
 } answer_t;
 
 const uint8_t *shop_text(const uint8_t room[ROOM], uint32_t *size)
@@ -90,6 +91,7 @@ static shop_t answer(shop_room_t *r, answer_t a)
         flag(&w, "card_error", a.card_error);
         flag(&w, "card_foreign", a.card_foreign);
         flag(&w, "account", a.account);
+        flag(&w, "left", a.left);
         portal_json_close(&w);
     }
     portal_json_close(&w);
@@ -211,6 +213,13 @@ shop_t shop_apps(uint8_t room[ROOM], uint32_t offset)
 
 /* --- Removing --- */
 
+/* No card is in, and it may have something of the app: the file, or an
+ * account that would stay behind. */
+static bool absent(const char *id, const item_t *it)
+{
+    return (it->error || settings_files(id, it->flash)) && !s3_card_here() && os_error() == OS_NO_CARD;
+}
+
 /* The account first, then the card, then flash. After a power cut the app
  * is still there and can be removed again, never an account without it.
  * Until it is gone it may not connect if the owner took that back. */
@@ -249,13 +258,21 @@ shop_t shop_command(uint8_t room[ROOM], size_t size)
     case WEB_STORE_SELECT:
         if (!find(r, id, &it)) /* Only the catalogue has it. */
             return answer(r, (answer_t){.state = "offline", .id = id, .token = 1});
+        r->token = token(&it);
+        if (absent(id, &it))
+            return failed(r, "no_card");
         return answer(r, (answer_t){
-            .state = "ready", .id = id, .token = token(&it), .offer = "installed", .name = it.name,
+            .state = "ready", .id = id, .token = r->token, .offer = "installed", .name = it.name,
             .version = r->version, .have = r->version, .size = r->size, .api = r->api, .card = it.file.name[0],
             .card_error = it.error, .card_foreign = it.foreign, .account = settings_account(id, r->account),
+            .left = settings_left(id),
         });
     case WEB_STORE_REMOVE:
-        if (!find(r, id, &it) || it.error || it.foreign || r->token != token(&it))
+        if (!find(r, id, &it) || r->token != token(&it))
+            return SHOP_CONFLICT;
+        if (absent(id, &it))
+            return failed(r, "no_card");
+        if (it.error || it.foreign)
             return SHOP_CONFLICT;
         const char *why = take_away(id, &it);
         return why ? failed(r, why) : answer(r, (answer_t){.state = "done", .id = id, .token = r->token});

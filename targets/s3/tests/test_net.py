@@ -147,7 +147,7 @@ class Cable:
 
     def exchange(self, frame=b""):
         with self.lock:
-            self.p.stdin.write(struct.pack("<H", len(frame)) + (frame if len(frame) >= 14 else b""))
+            self.p.stdin.write(struct.pack("<H", len(frame)) + (frame if 14 <= len(frame) <= 1514 else b""))
             self.p.stdin.flush()
             return self.read()
 
@@ -162,7 +162,7 @@ class Cable:
             return self.read()
 
     def command(self, code):
-        """What net_bridge does for a frame of this size."""
+        """What net_bridge does for a frame of this size, which is no frame."""
         return self.exchange(b"x" * code)
 
     def second(self):
@@ -1472,7 +1472,7 @@ class Store(unittest.TestCase):
             "state": "ready", "why": "", "id": "snake", "token": struct.unpack_from("<I", self.snake, 12)[0], "apps": [
                 {"state": "installed", "id": "snake", "name": "Snake", "version": "1.9.0", "have": "1.9.0", "api": 4,
                  "size": len(self.snake), "card": False, "card_error": False, "card_foreign": False,
-                 "account": False}]})
+                 "account": False, "left": False}]})
         # The catalogue is not here.
         self.assertEqual(self.store("select", "extra")["state"], "offline")
         self.assertEqual(self.store("install", "extra", 1)["state"], "offline")
@@ -1578,22 +1578,61 @@ class Store(unittest.TestCase):
         self.assertEqual(self.get(path), self.newer)
 
     def test_remove_without_card(self):
-        """An account cannot be left behind, so an app that may have one stays."""
+        """An account or a file cannot be left behind, so an app that may have one stays."""
+        self.start(package("news"), self.shop, self.snake, self.extra)
         self.agree(f"token={SECRET}")
         self.call("POST", "folder", path="/apps")
-        self.on_card(self.extra)
+        self.on_card(self.extra)  # Also in flash.
+        self.on_card(self.large)
+        apps = ("shop", "news", "extra", "large")
+        tokens = [self.store("select", ident)["token"] for ident in apps]
         self.w.command(4)
-        for ident in ("shop", "news"):
-            self.failed(self.remove(ident), "card_error", ident)
-        chosen = self.store("select", "extra")
-        self.assertTrue(chosen["apps"][0]["card_error"])
-        self.store("remove", "extra", chosen["token"], status=409)
+        for ident, token in zip(apps, tokens):
+            chosen = self.store("select", ident)
+            self.failed(chosen, "no_card", ident)
+            self.assertEqual(chosen["token"], token)
+            self.failed(self.store("remove", ident, token), "no_card", ident)
+            self.assertEqual(self.store("remove", ident, token + 1, status=409), {"error": "conflict"})
         self.assertEqual(self.remove("snake")["state"], "done")
-        self.assertEqual(self.ids(), ["extra", "news", "shop"])
+        self.assertEqual(self.ids(), ["extra", "large", "news", "shop"])
         self.w.command(4)
         self.assertEqual(self.accounts(), ["shop.had", "shop.net"])
         self.assertEqual(self.remove("shop")["state"], "done")
         self.assertEqual(self.accounts(), [])
+
+    def test_left_by_an_older_version(self):
+        """An app with fixed servers keeps no account, but the version before it did."""
+        now = package("shop", version="1.1.0", declares={"hosts": ["a.example.com"]})
+        self.w = Cable(images=[partition(self.shop), partition(now)])
+        self.addCleanup(self.w.close)
+        self.login()
+        self.agree(f"token={SECRET}")
+        self.put("/shop.app", now)
+        self.assertEqual(self.add("/shop.app", self.add("/shop.app")["token"])["state"], "done")
+        self.assertEqual(self.access()["state"], "official")
+        chosen = self.store("select", "shop")
+        self.assertTrue(chosen["apps"][0]["account"])
+        self.w.command(4)
+        self.failed(self.store("select", "shop"), "no_card", "shop")
+        self.failed(self.store("remove", "shop", chosen["token"]), "no_card", "shop")
+        self.w.command(4)
+        self.assertEqual((self.ids(), self.accounts()), (["shop"], ["shop.had", "shop.net"]))
+        self.assertEqual(self.remove("shop")["state"], "done")
+        self.assertEqual((self.ids(), self.accounts()), ([], []))
+
+    def test_certificates_stay(self):
+        """What the owner copied for Docker is said to stay, and stays."""
+        self.start(package("docker"), package("news"))
+        def said(ident="docker"):
+            app = self.store("select", ident)["apps"][0]
+            return app["account"], app["left"]
+        self.assertEqual(said(), (False, False))
+        self.form("docker", "save", "[profile]\nname=Home\nhost=home.example.com\n")
+        self.assertEqual(said(), (True, False))
+        self.w.command(2000)
+        self.assertEqual((said(), said("news")), ((True, True), (False, False)))
+        self.assertEqual(self.remove("docker")["state"], "done")
+        self.assertEqual(self.accounts(), ["dock1.ca", "dock1.key"])
 
     def test_flash_refuses(self):
         self.put("/new.app", self.newer)
@@ -1611,7 +1650,7 @@ class Store(unittest.TestCase):
         token = struct.unpack_from("<I", self.extra, 12)[0]
         self.assertEqual(offer, {"state": "ready", "why": "", "id": "extra", "token": token, "apps": [
             {"state": "new", "id": "extra", "name": "Extra", "version": "1.0.0", "have": "", "api": 4,
-             "size": len(self.extra), "card": False, "card_error": False, "card_foreign": False, "account": False}]})
+             "size": len(self.extra), "card": False, "card_error": False, "card_foreign": False, "account": False, "left": False}]})
         self.assertNotIn("extra", self.ids())  # The check wrote nothing.
         self.assertEqual(self.add("/extra.app", token + 1, status=409), {"error": "conflict"})
         self.assertEqual(self.add("/extra.app", token),

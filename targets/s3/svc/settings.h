@@ -41,10 +41,17 @@ int settings_call(uint8_t *memory, size_t room, size_t size, size_t at, bool *js
  * an account of it, read in RULES_ACCOUNT bytes that come back clear. The
  * owner's word on its servers alone is none. */
 bool settings_account(const char *id, uint8_t *memory);
+/* Whether /accounts can have files of the app, for when there is no card to
+ * look. `package` is the app in flash, or NULL. One whose servers are fixed
+ * keeps nothing there, but a version before it may have. */
+bool settings_files(const char *id, const os_package_t *package);
+/* Whether the owner copied files for the app to /accounts, which stay there:
+ * Docker's certificates. */
+bool settings_left(const char *id);
+bool accounts_docker(void); /* In accounts.c, which opens the folder. */
 /* Before the app goes: takes the account, the owner's word and the copy of
- * its section away. `package` is the app in flash, or NULL. False when
- * something may be left: also without a card, if the app is one that can
- * have an account. */
+ * its section away. False when something may be left: also without a card,
+ * if the app can have files there. */
 bool settings_forget(const char *id, const os_package_t *package);
 /* The app is gone, so it starts anew if it comes back. Not before: what
  * the owner took back has to stay with an app that stays. */

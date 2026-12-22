@@ -7,6 +7,7 @@
 #include "../card/volume.h"
 #include "../svc/access.h"
 #include "../svc/rules.h"
+#include "../svc/settings.h"
 #include "sumios/connect.h"
 #include "../../../components/system/src/files.h"
 #include "sumios/system.h"
@@ -826,6 +827,7 @@ static void removed(bool wide)
     files_fixture(wide);
     /* A folder is not made only to take a file away. */
     CHECK(access_remove("shop") && profile_store("news", ""));
+    CHECK(!accounts_docker());
     volume_private = true;
     CHECK(!os_look("/accounts", &e) && os_error() == OS_NOT_FOUND);
     volume_private = false;
@@ -853,6 +855,32 @@ static void removed(bool wide)
         volume_private = false;
     }
     s3_files_release();
+}
+
+/* Docker's certificates are the owner's own files, and the question before
+ * the app goes names them only if one is there. */
+static void certificates(bool wide)
+{
+    static const struct {
+        const char *file;
+        bool counts;
+    } files[] = {
+        {"dock1.ca", true}, {"dock8.crt", true}, {"DOCK2.KEY", true}, {"dock0.ca", false}, {"dock9.ca", false},
+        {"dock1.pem", false}, {"dock1.ca2", false}, {"dock12.ca", false}, {"docker.ini", false}, {"dock", false},
+    };
+    for (unsigned i = 0; i < sizeof files / sizeof *files; ++i) {
+        char at[32];
+        files_fixture(wide);
+        snprintf(at, sizeof at, "/accounts/%s", files[i].file);
+        volume_private = true;
+        CHECK(os_make_folder("/accounts"));
+        os_file_t *f = os_open(at, OS_WRITE);
+        CHECK(f && os_write(f, "x", 1) && os_close(f));
+        volume_private = false;
+        CHECK_EQ(accounts_docker(), files[i].counts);
+        CHECK(!volume_private);
+        s3_files_release();
+    }
 }
 
 /* The owner's word on a section, the copy of it that shows what an update
@@ -1370,6 +1398,8 @@ int main(void)
     allowed(true);
     removed(false);
     removed(true);
+    certificates(false);
+    certificates(true);
     agreed(false);
     agreed(true);
     forms();

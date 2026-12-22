@@ -142,6 +142,19 @@ bool settings_account(const char *id, uint8_t *memory)
     return false;
 }
 
+bool settings_files(const char *id, const os_package_t *package)
+{
+    (void)id;
+    (void)package;
+    return false;
+}
+
+bool settings_left(const char *id)
+{
+    (void)id;
+    return false;
+}
+
 bool settings_forget(const char *id, const os_package_t *package)
 {
     (void)id;

@@ -103,6 +103,11 @@ bool volume_ready(void)
     }
 }
 
+bool s3_card_here(void)
+{
+    return volume_ready() && volume_read(0);
+}
+
 static bool link_at(uint32_t cluster, uint32_t *next)
 {
     uint32_t lba = volume.fat + cluster / (volume.wide ? 128 : 256);

@@ -4,6 +4,7 @@
 #include "direct.h"
 #include "room.h"
 #include "../card/apps.h"
+#include "../card/files.h"
 #include "../vault.h"
 #include "portal/json.h"
 #include "sumios/connect.h"
@@ -277,12 +278,21 @@ bool settings_account(const char *id, uint8_t *memory)
     return there;
 }
 
-bool settings_forget(const char *id, const os_package_t *package)
+bool settings_files(const char *id, const os_package_t *package)
 {
     size_t room;
-    os_entry_t e;
-    if (!os_look("/", &e))
-        return package && !direct_app(id) && !s3_apps_network(package, &room);
+    return !package || direct_app(id) || s3_apps_network(package, &room);
+}
+
+bool settings_left(const char *id)
+{
+    return eq(id, "docker") && accounts_docker();
+}
+
+bool settings_forget(const char *id, const os_package_t *package)
+{
+    if (!s3_card_here())
+        return !settings_files(id, package);
     return (!direct_app(id) || profile_store(id, "")) && access_forget(id);
 }
 
