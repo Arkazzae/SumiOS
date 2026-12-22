@@ -1,13 +1,15 @@
 /* App windows share the desktop chrome. Resize the app against its own pane. */
 .ext { flex: 1; min-height: 0; display: flex; flex-direction: column; background: var(--deep); }
 .ext-frame { flex: 1; min-height: 0; width: 100%; border: 0; display: block; }
-.account-list { overflow: auto; padding: 0 24px 24px; }
+.account-panel { flex: 1; min-height: 0; overflow: auto; }
+.account-list { padding: 0 24px 24px; }
 .account-list button {
   width: 100%; padding: 13px 0; color: inherit; background: none; display: flex;
   gap: 14px; align-items: center; border: 0; border-bottom: 1px solid var(--line); text-align: left;
 }
 .account-list button:hover strong { text-decoration: underline; }
 .account-list span { min-width: 0; flex: 1; }
+.account-list .shop-icon { flex: none; }
 .account-list small { display: block; color: var(--quiet); margin-top: 3px; text-overflow: ellipsis; white-space: nowrap; overflow: hidden; }
 
 .svc {
@@ -62,6 +64,18 @@
   position: sticky; bottom: -1px; padding: 12px 0; background: var(--bg); border-top: 1px solid var(--rule);
 }
 .svc-settings .svc-actions button:first-child { margin-right: auto; }
+
+/* An account of an app, in Settings. */
+.account-status { position: sticky; top: 0; z-index: 1; margin: 0; padding: 0 24px; font-size: 13px; color: var(--quiet); background: var(--win); }
+.account-status[data-error=true] { color: #ffba83; }
+.account-status:not(:empty) { padding-block: 10px; }
+.svc.account-form { background: none; padding: 16px 24px; }
+.account-form p { margin: 10px 0 0; line-height: 1.5; font-size: 14px; overflow-wrap: anywhere; }
+.account-form .svc-settings { margin: 0; padding: 0; }
+.account-form .svc-profile .remove { margin-right: 0; }
+.account-form .svc-settings .svc-actions { position: static; background: none; }
+.account-form .svc-actions { margin-top: 12px; }
+.account-form > button { align-self: start; margin-top: 12px; border: 1px solid var(--rule); }
 
 /* A question about files, in the place of the window's frame, and how each upload went, under it.
    Names keep their spaces, so that none can push the end of a name out of sight. */

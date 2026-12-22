@@ -58,11 +58,18 @@ export function makeSettings(body, ctx, first) {
   ]
   const keys = h('div', { class: 'key-prefs', hidden: true })
   const dev = h('div', { hidden: true, 'aria-label': t('dev') })
-  const accounts = h('div', { class: 'account-list', hidden: true },
+  const accounts = h('div', { class: 'account-panel', hidden: true }, h('div', { class: 'account-list' },
     ...accountApps().map(id => h('button', { type: 'button', onClick: () => ctx.openApp(id, 'settings') },
       h('img', { src: iconOf(id), alt: '', width: 36, height: 36 }),
       h('span', {}, h('strong', { text: t(id) }), h('small', { text: t('net_' + id) })),
-      icon('M6 3l5 5-5 5'))))
+      icon('M6 3l5 5-5 5')))))
+  let listed = false
+  // Without app windows the device lists the accounts itself.
+  async function listAccounts() {
+    if (listed || accounts.hidden || !base?.accounts) return
+    listed = true
+    try { (await import('./accounts.js')).makeAccounts(accounts) } catch { listed = false }
+  }
   const titles = [...t('prefsTabs'), t('keyTab'), t('netAccounts'), t('dev')]
   const heading = h('h2')
   let developer, editor, visible = true
@@ -76,6 +83,7 @@ export function makeSettings(body, ctx, first) {
     actions.hidden = index >= panels.length
     content.hidden = actions.hidden || !base
     if (!keys.hidden) editor ??= makeShortcutSettings(keys)
+    listAccounts()
     if (!dev.hidden) developer ??= makeDev(dev)
     developer?.visible(visible && !dev.hidden)
     panels.forEach((panel, i) => {
@@ -94,15 +102,16 @@ export function makeSettings(body, ctx, first) {
   ]
   const tabs = titles.map((text, i) => h('button', { type: 'button', onClick: () => show(i) }, icon(symbols[i]), text))
   shortcutHint(tabs.at(-1), 'dev', 'dock')
-  for (const [i, tab] of tabs.entries()) {
+  for (const tab of tabs) {
     tab.addEventListener('keydown', e => {
       if (e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return
-      const target = { ArrowRight: i + 1, ArrowDown: i + 1, ArrowLeft: i - 1, ArrowUp: i - 1, Home: 0, End: tabs.length - 1 }[e.key]
+      const there = tabs.filter(tab => !tab.hidden), i = there.indexOf(tab)
+      const target = { ArrowRight: i + 1, ArrowDown: i + 1, ArrowLeft: i - 1, ArrowUp: i - 1, Home: 0, End: there.length - 1 }[e.key]
       if (target === undefined) return
       e.preventDefault()
-      const next = (target + tabs.length) % tabs.length
-      tabs[next].focus()
-      show(next)
+      const next = there.at(target % there.length)
+      next.focus()
+      show(tabs.indexOf(next))
     })
   }
   const nav = h('div', { class: 'pref-tabs' }, tabs)
@@ -129,8 +138,9 @@ export function makeSettings(body, ctx, first) {
       else tabs[i].focus()
     } }, icon(symbols[i]), title))
     titles.forEach((title, i) => {
+      if (tabs[i].hidden) return
       if (fold(title).includes(query)) add(i, title)
-      for (const item of panels[i]?.querySelectorAll('label') || []) {
+      for (const item of panels[i]?.querySelectorAll('label:not([hidden])') || []) {
         const label = item.firstChild.textContent
         if (fold(label).includes(query)) add(i, label, () => {
           item.scrollIntoView({ block: 'nearest' })
@@ -180,11 +190,26 @@ export function makeSettings(body, ctx, first) {
       else el.value = data[key]
     }
     message = problem = ''
+    fit(data)
+    listAccounts()
+  }
+
+  // A device names only the settings it has. A group and a tab without any go too.
+  function fit(data) {
+    for (const [key, el] of Object.entries({ ...controls, wifi, vpn })) el.closest('.pref-row').hidden = !(key in data)
+    panels.forEach((panel, i) => {
+      const groups = [...panel.querySelectorAll('.pref-group')]
+      for (const each of groups) each.hidden = !each.querySelector('.pref-row:not([hidden])')
+      tabs[i].hidden = groups.every(each => each.hidden)
+    })
+    const at = tabs.findIndex(tab => tab.getAttribute('aria-pressed') === 'true')
+    if (tabs[at]?.hidden) show(0)
   }
 
   function changes() {
     const patch = {}
     if (base) for (const [key, el] of Object.entries(controls)) {
+      if (!(key in base)) continue
       const value = el.type === 'checkbox' ? el.checked : key === 'language' ? el.value : Number(el.value)
       if (base[key] !== value) patch[key] = value
     }
@@ -194,7 +219,7 @@ export function makeSettings(body, ctx, first) {
   function update() {
     const dirty = Object.keys(changes()).length > 0
     const never = controls.screen_off.value === '4'
-    limit.hidden = !never
+    limit.hidden = !never || controls.always_on.closest('.pref-row').hidden
     controls.always_on.disabled = never
     controls.screen_off.options[4].disabled = controls.always_on.checked
     for (const el of [controls.brightness, controls.volume]) el.nextSibling.textContent = el.value

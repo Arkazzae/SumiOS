@@ -359,6 +359,8 @@ size_t portal_settings_json(void *out, size_t size, const portal_settings_t *s,
     portal_json_start(&w, out, size);
     portal_json_object(&w);
     for (int i = 0; i < PS_COUNT; i++) {
+        if (s->lacks & (1u << i))
+            continue;
         portal_json_key(&w, fields[i]);
         if (i == PS_LANGUAGE)
             portal_json_string(&w, language);
@@ -367,8 +369,14 @@ size_t portal_settings_json(void *out, size_t size, const portal_settings_t *s,
         else
             portal_json_int(&w, s->value[i]);
     }
-    portal_json_key(&w, "vpn");
-    portal_json_string(&w, s->vpn);
+    if (s->vpn) {
+        portal_json_key(&w, "vpn");
+        portal_json_string(&w, s->vpn);
+    }
+    if (s->accounts) {
+        portal_json_key(&w, "accounts");
+        portal_json_bool(&w, true);
+    }
     portal_json_key(&w, "cities");
     portal_json_array(&w);
     const char *name;

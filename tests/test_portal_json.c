@@ -419,6 +419,11 @@ static void settings(void)
     size_t n = portal_settings_json(out, sizeof out, &p, test_city);
     CHECK(n && valid(out, n, last) && !strcmp(last, "Warszawa"));
     CHECK(!portal_settings_json(out, 10, &p, test_city));
+    /* Only what the device has. */
+    p = (portal_settings_t){.value = {7, 0, 8, 9}, .lacks = ~0u << PS_VOLUME, .accounts = true};
+    n = portal_settings_json(out, sizeof out, &p, test_city);
+    static const char some[] = "{\"version\":7,\"language\":\"en\",\"brightness\":8,\"accounts\":true,\"cities\":[\"Warsaw\"]}";
+    CHECK(n == sizeof some - 1 && !memcmp(out, some, n));
 #undef READ
 }
 

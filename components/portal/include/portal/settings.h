@@ -10,10 +10,13 @@ enum {
 };
 
 /* A patch has a bit per supplied field. In a snapshot all fields are filled.
- * Language is 0 for English and 1 for Polish. Wi-Fi is read-only. */
+ * Language is 0 for English and 1 for Polish. Wi-Fi is read-only. A device
+ * without some of them sets their bits in `lacks`, and the browser gets and
+ * shows only the others. */
 typedef struct {
-    uint32_t fields, value[PS_COUNT];
-    const char *vpn;
+    uint32_t fields, value[PS_COUNT], lacks;
+    const char *vpn; /* NULL on a device without one. */
+    bool accounts;   /* It lists the accounts of apps at /api/apps?accounts=1. */
 } portal_settings_t;
 
 typedef enum { PS_OK, PS_INVALID, PS_BUSY, PS_CONFLICT } portal_result_t;

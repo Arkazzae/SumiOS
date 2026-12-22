@@ -140,10 +140,28 @@ def i18n(template):
     return template.replace(marker, code).encode()
 
 
+def services(template):
+    """The account form of each service, from its app.json, in the place of the import."""
+    marker = "import { SERVICES } from '../text/services.mjs'"
+    if template.count(marker) != 1:
+        raise ValueError("missing table import in services.js")
+    table = {}
+    with open(CARRIED, encoding="utf-8") as f:
+        ids = json.load(f)
+    for ident in ids:
+        with open(os.path.join(ROOT, "apps", ident, "app.json"), encoding="utf-8") as f:
+            portal = json.load(f)["portal"]
+        table[ident] = {"account": portal.get("account", ""), "examples": portal.get("examples", {}),
+                        "help": portal.get("help", {})}
+    return template.replace(marker, "const SERVICES = " + json.dumps(
+        table, ensure_ascii=False, separators=(",", ":"))).encode()
+
+
 def content(rel):
     with open(os.path.join(WEB, rel), "rb") as f:
         data = f.read()
-    return i18n(data.decode()) if rel == "i18n.js" else data
+    made = {"i18n.js": i18n, "services.js": services}.get(rel)
+    return made(data.decode()) if made else data
 
 
 def extensions():

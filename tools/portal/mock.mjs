@@ -19,6 +19,7 @@ import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { gzipSync } from 'node:zlib'
 import { encode as encodeBmp, W as BW, H as BH } from '../../components/portal/web/bmp.js'
+import { SERVICES } from '../../components/portal/text/services.mjs'
 import { encodeGroup, SimScreen, TestPicture, W, H, GROUP } from './screen.mjs'
 import { acceptSocket } from './ws.mjs'
 import { EXTENSION_HEADERS, TYPES as EXTENSION_TYPES, parseExtension } from './extension.mjs'
@@ -342,6 +343,9 @@ export function createPortal(options = {}) {
         return 'const ' + lang.toUpperCase() + ' = ' + JSON.stringify(text)
       })
       data = data.toString().replace("import { PL, EN } from '../text/load.mjs'", () => source.join('\n'))
+    } else if (path === '/services.js') {
+      data = data.toString().replace("import { SERVICES } from '../text/services.mjs'",
+        () => 'const SERVICES = ' + JSON.stringify(SERVICES))
     }
     const body = gzipSync(data, { level: 9 }), etag = etagOf(body)
     // A browser asks again every time, and a file it already has costs one small answer.

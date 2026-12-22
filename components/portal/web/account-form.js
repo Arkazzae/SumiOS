@@ -1,6 +1,5 @@
 // The form for an account that the device keeps: the profiles of a service, or the one account of
-// an app that declares its hosts. The Portal of the native build carries this file in its one page
-// (targets/s3/net/page.py), so it imports only `h` and `t`.
+// an app that declares its hosts.
 import { h } from './dom.js'
 import { t } from './i18n.js'
 
