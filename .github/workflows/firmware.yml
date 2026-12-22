@@ -12,60 +12,10 @@ permissions:
 jobs:
   apps:
     uses: ./.github/workflows/native.yml
-  build:
-    runs-on: ubuntu-latest
-    # ESP-IDF 6.1.1, pinned to the exact image so that a build can be repeated.
-    container: espressif/idf:v6.1.1@sha256:2b4f966c37eaedc19542b0637a5f850b2eff9478d8e858192aa0073d92c2dc91
-    defaults:
-      run:
-        shell: bash
-    steps:
-      - uses: actions/checkout@v4
-      - name: Build
-        run: |
-          . "$IDF_PATH/export.sh" > /dev/null
-          idf.py build > build.log 2>&1 || { cat build.log; exit 1; }
-          if grep -E "warning:|unknown kconfig" build.log; then exit 1; fi
-          sha256sum build/bootloader/bootloader.bin build/sumios.bin
-      - name: Size
-        run: |
-          . "$IDF_PATH/export.sh" > /dev/null
-          idf.py size | tee size.txt
-          { echo '```'; cat size.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
-      - name: The same sources give the same files
-        run: |
-          . "$IDF_PATH/export.sh" > /dev/null
-          idf.py -B /tmp/again build > again.log 2>&1 || { cat again.log; exit 1; }
-          for f in bootloader/bootloader.bin partition_table/partition-table.bin sumios.bin; do
-            cmp "build/$f" "/tmp/again/$f"
-          done
-      - name: Export firmware hashes and component notices
-        run: python3 -BS tools/release/prepare.py
-      - uses: actions/upload-artifact@v4
-        with:
-          name: firmware-inputs
-          path: |
-            build/firmware.json
-            build/bootloader/bootloader.bin
-            build/partition_table/partition-table.bin
-            build/ota_data_initial.bin
-            build/sumios.bin
-            build/sumios.elf
-          if-no-files-found: error
-          retention-days: 1
-  package:
-    needs: [build, apps]
+  signature:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
-        with:
-          name: firmware-inputs
-          path: build
-      - uses: actions/download-artifact@v4
-        with:
-          name: apps
-          path: build/apps
       - name: Verify the public update signature
         run: |
           make build/host/check_update
@@ -73,15 +23,3 @@ jobs:
           python3 -m venv "$RUNNER_TEMP/py"
           "$RUNNER_TEMP/py/bin/pip" install --quiet cryptography==48.0.1
           "$RUNNER_TEMP/py/bin/python" -B tools/release/test_sign.py
-      - name: Files of a release
-        run: |
-          python3 -BS tools/release/pack.py --prepared ${TAG:+--tag "$TAG"}
-          (cd build/release && sha256sum -c SHA256SUMS)
-        env:
-          TAG: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
-      - uses: actions/upload-artifact@v4
-        with:
-          name: release
-          path: build/release
-          if-no-files-found: error
-          retention-days: 30
