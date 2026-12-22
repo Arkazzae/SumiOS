@@ -22,7 +22,7 @@ A version that is still being tried out has a suffix: `0.1.0-alpha.1`, then `bet
 
 ## App interface
 
-The interface is one whole number. The system supports a range, from `api_min` to `api_max`, and an app states the one it was built for. The app runs when its number is in the range.
+The interface is one whole number. The system supports a range, from `api_min` to `api_max`, and an app states the one it was built for. The app runs when its number is in the range. Today the range is one number: this system runs only apps built for the interface it has itself, so an app for an older one has to be built again.
 
 - All functions are in one table, in the order of [`sdk/exports.h`](../sdk/exports.h). New ones are added at its end, and the number goes up by one.
 - A package also says how long a table it needs, counted by the tool that makes it. A forgotten number therefore cannot make an app jump to nowhere.
@@ -54,32 +54,41 @@ A package header only grows at its end, and says how long it is, so the format n
 
 **Only the system updates itself. Apps never do.** An app has full access to the device, so a new version of somebody else's code is installed only when you choose it.
 
-An update is the file `SUMIOS.S3U` on the microSD card: a signed header of 256 bytes, a signature and the system image. Nothing installs by itself. The device checks the whole file, you press I, and it needs at least 20% of battery. The new version goes into the slot that is not running and gets one try, as [architecture.md](architecture.md#system-updates) describes. The device never installs an older version or the same one. [The update page](../targets/s3/update/README.md) has the format.
+An update is the file `SUMIOS.S3U` on the microSD card: a header of 256 bytes that ends with its signature, then the system image. Nothing installs by itself. The device checks the whole file, you press I, and it needs at least 20% of battery. The new version goes into the slot that is not running and gets one try, as [architecture.md](architecture.md#system-updates) describes. The device never installs an older version or the same one. [The update page](../targets/s3/update/README.md) has the format.
 
-There is no update over the network yet.
+There is no update over the network yet. The [lists](#the-lists-of-updates) for it have their format and their tools, but the system does not look at them.
 
 The device trusts two keys, one for daily use and a spare that is kept somewhere else. A new key arrives in a release signed with an old one. Private keys are never in the repository. A build without keys refuses every update.
 
-## The lists of 0.1.0-alpha.6
+## The lists of updates
 
-Devices with 0.1.0-alpha.6 or older read `updates/stable.json` and `updates/test.json` of this repository. Never point these lists at an image of this system: those devices cannot run it. A list expires 180 days after it was signed and is [signed again](releasing.md#renewing-the-lists) by a workflow.
+A list in `updates/` names the newest version. There are two pairs, because the two systems cannot run each other's images:
+
+| Lists | Read by | `board` | `url` points at |
+| --- | --- | --- | --- |
+| `s3-stable.json`, `s3-test.json` | This system, once it looks for updates over the network | `cardputer-adv-s3` | `sumios-V.s3u` |
+| `stable.json`, `test.json` | Devices with 0.1.0-alpha.6 or older | `cardputer-adv` | The image of the old system. Nothing new is offered here |
+
+A test version is only in the test list. A list expires 180 days after it was signed and is [signed again](releasing.md#renewing-the-lists) by a workflow.
 
 ```json
 {
   "format": 1,
   "version": "1.4.3",
-  "board": "cardputer-adv",
-  "api_min": 1,
-  "api_max": 3,
+  "board": "cardputer-adv-s3",
+  "api_min": 4,
+  "api_max": 4,
   "size": 1468416,
   "sha256": "…",
-  "url": "https://github.com/Arkazzae/SumiOS/releases/download/v1.4.3/sumios-1.4.3.bin",
+  "url": "https://github.com/Arkazzae/SumiOS/releases/download/v1.4.3/sumios-1.4.3.s3u",
   "notes": ["Faster launcher", "Longer battery life"],
   "expires": 1797000000
 }
 ```
 
-`<list>.json.sig` holds the signature of the exact bytes of the list: a format byte, a byte that names the key, and 64 bytes of ECDSA P-256 over SHA-256. `expires` is in UTC seconds. An update file of that system, `.update`, is `SUMIOSUP`, the format byte, three zero bytes, the lengths of the list, the signature and the image as 32-bit little-endian numbers, then those three.
+`size` and `sha256` are those of the whole file at `url`, the signed header of an `.s3u` included. A device reads at most 2048 bytes, up to four notes of 79 bytes each and an address of 255 bytes that starts with `https://`.
+
+`<list>.json.sig` holds the signature of the exact bytes of the list: a format byte, a byte that names the key, and 64 bytes of ECDSA P-256 over SHA-256. `expires` is in UTC seconds. An update file of the old system, `.update`, is `SUMIOSUP`, the format byte, three zero bytes, the lengths of the list, the signature and the image as 32-bit little-endian numbers, then those three.
 
 ## The list of official apps
 

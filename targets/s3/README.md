@@ -39,6 +39,8 @@ python3 targets/s3/run.py
 | `make s3-apps` | RAM images, `cardputer/with-apps/` and `boot/apps/apps.bin` with apps executed from flash | Xtensa objdump from the same toolchain, host ASan and UBSan |
 | `make s3-bundle` | Package build and [native development archive](boot/README.md#development-archive) in `sumios-s3-qemu.zip` | The standalone compiler distribution with its licence notices |
 | `make s3-factory` | Package build, `sumios-s3-factory.zip` and [portable installer](install.md) `sumios-s3-install.pyz` | Same as `make s3-bundle` |
+| `make s3-release` | The above and the [files of a release](../../docs/releasing.md#the-files) that need no key, in `build/release` | Same as `make s3-bundle` |
+| `make test-s3-release` | The release tools on this build, with keys made for the run, and what they must refuse | Same as `make s3-bundle`, and the openssl command |
 | `make test-s3` | Board startup, scheduled input and drawing, persistent edits across reboots, 12 diagnostic frames and fallback tests | Espressif QEMU with its ESP32-S3 ROM |
 | `make test-s3-apps` | Those tests plus package execution, signed A/B updates, rollback and boot of the development archive | Bundle prerequisites, QEMU and the openssl command |
 

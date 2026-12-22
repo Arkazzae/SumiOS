@@ -2,11 +2,68 @@
 
 For maintainers. What the numbers mean is in [versioning.md](versioning.md).
 
-**A release of this system is not written yet.** Releases up to 0.1.0-alpha.6 were built with ESP-IDF: see the tag `last-esp-idf` for how. The Release workflow builds nothing to publish until then. Keep native images and test keys out of the release channels.
+**No release of this system has been made, and nobody has installed it on a board.** The tools below have run on a computer with keys made for the tests. The images have started only in an emulator. Releases up to 0.1.0-alpha.6 hold the system before this one: see the tag `last-esp-idf` for how they were made. The workflows on GitHub do not make a release of this system yet, so the steps are by hand.
 
 ## One version, one place
 
 `version.txt` holds the version. The tag is the same with a `v` in front, and the [changelog](../CHANGELOG.md) has a heading with the same number.
+
+## The files
+
+| File | For |
+| --- | --- |
+| `sumios-V-full.bin` | The whole flash. The [installer page](#the-installer-page) writes it |
+| `sumios-V-install.pyz` | The same image with an [installer](../targets/s3/install.md) that saves a backup first |
+| `sumios-V.s3u` | The signed [update file](../targets/s3/update/README.md) for a device that runs this system |
+| `system.json` | The version, size and SHA-256 of the update file, for the [lists](versioning.md#the-lists-of-updates) |
+| `sumios-V.elf` | Symbols for reading crash reports |
+| `sumios-V-licences.txt` | The licences of everything in the files |
+| `SHA256SUMS` | The SHA-256 of all the files above |
+| `notes.md` | The text of the release: its section of the changelog and [how to install](../tools/release/install.md) |
+
+## Make a release
+
+You need the [tools for the build](../targets/s3/README.md#build-and-preview), the daily key and, in a Python environment, `pip install cryptography`. `V` is the version, such as `0.2.0-alpha.1`.
+
+1. Write the number in `version.txt` and its section in the changelog. Publish the apps: `python3 tools/apps/publish.py` builds each one whose version is new. An app that changed only because the SDK did needs a higher version too, or the next step stops at it. Commit, and tag that commit `vV`.
+2. Build and pack. This makes every file that needs no key, in `build/release`:
+
+   ```sh
+   make s3-release TAG=vV
+   ```
+
+3. Sign. This adds the update file, then `system.json`, then `SHA256SUMS` over all of them:
+
+   ```sh
+   python tools/release/sign.py build/release --key <daily key>
+   ```
+
+   A file is signed once. Another signature makes another file, so the command refuses a folder that is signed already.
+4. Try the files on a device: install, restore the backup, install again and update from the version before. Nothing here replaces this step.
+5. Make a draft, look at it and publish it. Leave out `--prerelease` for a version without a suffix:
+
+   ```sh
+   cd build/release
+   gh release create vV --draft --prerelease --verify-tag --title "SumiOS V" \
+     --notes-file notes.md sumios-V* system.json SHA256SUMS
+   ```
+
+6. Offer it to devices, only after it is published:
+
+   ```sh
+   python tools/release/sign.py --offer build/release --key <daily key>
+   ```
+
+   This writes `updates/s3-test.json`, and `updates/s3-stable.json` for a version without a suffix. Commit `updates/` to `main`. The system does not look for updates over the network yet, so no device reads these lists today.
+
+### What stops a bad release
+
+- `pack.py` compares the tag, `version.txt`, the changelog, the loader and the version the system shows. It takes the files of one build only: it makes the system's image from its symbols again and compares every part of the full image.
+- `pack.py` refuses a system or a loader that trusts any key but the ones in [`keys.h`](../components/update/include/update/keys.h). `sign.py` refuses a key that is not there. A key added to `keys.h` itself is only caught by whoever reads the change.
+- With a tag, every app in the image has to be the package published under its version.
+- `sign.py` runs the device's own update code and loader over the files before it writes them ([`check_release.c`](../tools/release/check_release.c)), and reads `SHA256SUMS` before it signs or offers.
+
+`make test-s3-release` tries all this on the current build with a key made for the run, and `python3 tests/test_release.py` with broken files and lists.
 
 ## The road to 0.1.0
 
@@ -24,14 +81,19 @@ For maintainers. What the numbers mean is in [versioning.md](versioning.md).
 [arkazzae.github.io/SumiOS](https://arkazzae.github.io/SumiOS/) serves
 the installer of the newest published release for Chrome and Edge. [The page builder](../tools/site/build.py)
 assembles the [source files](../site/) and a same-origin copy of the
-full image in `build/site`. It checks the published digest, partition
-table and both ROM image trailers. The page has no npm dependencies.
+full image in `build/site`. It checks the published digest, then the
+image as the [installer](../tools/s3_factory.py) does: partition table,
+loader, system, rescue image, apps and the erased rest. It refuses an
+image of 0.1.0-alpha.6 or older, so until a release of this system is
+published the workflow fails and the old page stays. The page has no
+npm dependencies.
 
 The [browser adapter](../site/rom.js) uses
 [Web Serial](https://developer.chrome.com/docs/capabilities/serial)
 to talk directly to the [ESP32-S3 ROM](https://docs.espressif.com/projects/esptool/en/latest/esp32s3/advanced-topics/serial-protocol.html).
 It checks the downloaded bytes against the SHA-256 in `release.json`
-before opening the selected port. It checks the chip ID, protection
+before opening the selected port, and that the image has the layout
+that `release.json` gives. It checks the chip ID, protection
 flags, SPI flash density and digest support before erasing. The UI
 requires the user to select the Cardputer ADV. The chip ID alone cannot
 identify the board.
@@ -40,17 +102,16 @@ Each packet carries 1024 uncompressed bytes. The installer writes from
 64 KiB to the end of flash, checks that range, then writes the first
 64 KiB and checks the whole disk before resetting. The ROM's MD5 is
 only a transfer check. Installing replaces all flash data, including
-settings. Power loss during either write can leave the board unbootable.
+settings, and the page makes no backup. Power loss during either write
+can leave the board unbootable.
 
 Publishing a release runs the Pages workflow, which makes the page for the newest published release, pre-releases included, and deploys it. To make it again by hand, run Pages from the Actions tab. To look at it on a computer:
 
 ```sh
 make test-site
-python3 tools/site/build.py --tag v0.1.0-alpha.6    # or --release <folder with the files>
+python3 tools/site/build.py --release build/release    # or --tag vV for a published one
 python3 -m http.server -d build/site
 ```
-
-The installer expects `sumios-*` assets with the current 8 MiB release layout.
 
 Before the first deploy, someone with admin rights sets Settings, Pages, Source to GitHub Actions. A release runs the workflow on its tag. If GitHub refuses that deploy because of the rules of the `github-pages` environment, allow tags `v*` there, or start the workflow from `main` by hand.
 
@@ -80,7 +141,7 @@ GitHub signs with the daily key, from two secrets of the repository: `SUMIOS_SIG
 
 ## Renewing the lists
 
-A list in `updates/` expires 180 days after it was signed (`--days` changes that), and devices then say that it is out of date. Every Monday the Update lists workflow signs again each list that expires within 30 days and commits it. If that fails, GitHub sends the usual mail about a failed run. To do it by hand, with nothing else changed:
+A list in `updates/` expires 180 days after it was signed (`--days` changes that), and devices then say that it is out of date. Every Monday the Update lists workflow looks for a list that expires within 30 days. If there is one, it signs all of them again and commits them, the list for the devices with 0.1.0-alpha.6 or older included. If that fails, GitHub sends the usual mail about a failed run. To do it by hand:
 
 ```sh
 python tools/release/sign.py --renew --key <daily key>
@@ -90,7 +151,7 @@ Then commit `updates/`. GitHub stops scheduled workflows in a repository with no
 
 ## When it goes wrong
 
-A published version is never replaced and devices never go back by themselves. Mark the bad one as a pre-release, so that no more devices find it, and publish the next number with the fix. There are no fixes for older lines: the newest one is the one that gets them.
+A published version is never replaced and devices never go back by themselves. Revert the commit that offered the bad one in `updates/`, so that no more devices find it, and publish the next number with the fix. The installer page serves the newest published release until then. There are no fixes for older lines: the newest one is the one that gets them.
 
 ## Writing the changelog
 
