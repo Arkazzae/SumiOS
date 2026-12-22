@@ -103,9 +103,9 @@ speed the refresh overtakes it whatever the start, so
 `s3_display_window` does not read the scan line and never asks to wait.
 No register of the DMA is touched.
 
-QEMU reads SPI2, the DMA and the DMA's clock bit as zero, so there the driver
-takes this way at once. The emulator therefore does not cover the DMA path at
-all.
+QEMU (esp-develop 9.2.2) reads SPI2, the DMA and the DMA's clock bit as zero,
+so there the driver takes this way at once. The emulator therefore does not
+cover the DMA path at all.
 
 ## Failure
 
