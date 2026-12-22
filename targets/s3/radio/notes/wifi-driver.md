@@ -25,6 +25,10 @@ start is cut into slices of 2 ms, one on each turn. The manager calls it
 every 2 ms, so a start takes about 17 turns and 70 ms
 [hypothesis, calculated].
 
+If the first attempt fails, `phy_start` takes the power away for 5 ms and
+begins again. The driver gives turns back during that wait too, so the
+slices stay as short and the start takes about twice as long.
+
 The PHY code is not split into states. It runs on a fiber, and its 4 KiB
 stack lies in the receive buffers, which nobody uses before the MAC starts.
 The PHY code stays as it was measured, and the start costs no memory.

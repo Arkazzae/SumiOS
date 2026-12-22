@@ -136,8 +136,13 @@ static void phy_delay(void *context, unsigned us)
 {
     s3_radio_t *r = context;
     r->polled = 0;
-    wait_us(r, us);
-    breathe(r);
+    /* A long wait gives turns back as well. It may only get longer. */
+    do {
+        unsigned part = us < S3_RADIO_SLICE_US / 4 ? us : S3_RADIO_SLICE_US / 4;
+        wait_us(r, part);
+        breathe(r);
+        us -= part;
+    } while (us);
 }
 
 static int calibrate(void *context)

@@ -594,6 +594,31 @@ static void sends(void)
 }
 #endif
 
+/* A first attempt that fails makes the PHY begin again after 5 ms without
+ * power. No slice is longer for that. Once it fails early, once late. */
+static void second_attempt(void)
+{
+    for (unsigned late = 0; late < 2; late++) {
+        fresh();
+        m.bad_searches = late ? 0 : 3;
+        m.store_dead = late;
+        unsigned turns;
+        int up;
+        for (turns = 0; !(up = radio.start(radio.driver.context, memory, radio.memory)); turns++) {
+            CHECK(turns < 1000);
+            m.store_dead &= !(peek(0x60008090u) >> 17 & 1);    /* power off heals it */
+        }
+        CHECK_EQ(up, 1);
+        CHECK_EQ(((const phy_t *)memory)->restarts, 1);
+        CHECK(turns > 10);
+        CHECK(r.facts.longest < S3_RADIO_SLICE_US + 1000);
+        CHECK(air(1, 7, 100));
+        CHECK_EQ(radio.poll(radio.driver.context, 8), 1);
+        radio.stop(radio.driver.context);
+        check_off();
+    }
+}
+
 /* Something writes over the stack between two slices. Last, because the
  * host's thread behind that fiber stays. */
 static void broken_stack(void)
@@ -615,6 +640,7 @@ int main(void)
     cut_anywhere();
     stop_in_the_middle();
     start_failures();
+    second_attempt();
     overflow();
     retune();
 #if S3_WIFI_TX
