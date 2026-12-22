@@ -7,9 +7,13 @@
 
 disk_t disk;
 host_t host;
+bool (*host_step)(uint32_t now);
+bool (*host_card)(uint32_t lba, uint8_t block[MSC_BLOCK]);
 static msc_t memory;
 static uint8_t space[HOST_GUARD + HOST_SLOTS * MSC_BLOCK + HOST_GUARD];
 static unsigned slots;
+
+static bool lost; /* host_step has said so, until the next host_configure. */
 
 /* What breaks here breaks everything after it, so the test ends. */
 static void check(bool good, const char *what)
@@ -134,13 +138,34 @@ static bool half(void)
     return !host.cut_at || --host.cut_at || !host.cut();
 }
 
+/* Whether these bytes from the start of a block are on the card. */
+static bool holds(uint32_t lba, unsigned at, const uint8_t *bytes, unsigned size)
+{
+    uint8_t block[MSC_BLOCK];
+    if (!host_card)
+        return !memcmp((uint8_t *)disk.bytes + (size_t)(lba - disk.base) * MSC_BLOCK + at,
+                       bytes, size);
+    for (; size; at += MSC_BLOCK, bytes += MSC_BLOCK) {
+        unsigned n = size < MSC_BLOCK ? size : MSC_BLOCK;
+        if (!host_card(lba + at / MSC_BLOCK, block) || memcmp(block + at % MSC_BLOCK, bytes, n))
+            return false;
+        size -= n;
+    }
+    return true;
+}
+
 /* False when the computer gives up here. */
 bool host_pass(void)
 {
     if (!half())
         return false;
     ++host.passes;
-    check(msc_step(host.now++), "msc_step");
+    if (host_step && (lost || !host_step(host.now++))) {
+        lost = true;
+        return false;
+    }
+    if (!host_step)
+        check(msc_step(host.now++), "msc_step");
     check(usb_model_valid(), "the controller was used wrongly");
     return half();
 }
@@ -158,6 +183,8 @@ int host_control(unsigned type, unsigned code, unsigned value, unsigned index, u
 {
     uint8_t bytes[128];
     pass_only();
+    if (lost)
+        return -1;
     usb_model_setup(type, code, value, index, size);
     pass_only();
     int n = usb_model_take(0, bytes);
@@ -169,6 +196,8 @@ int host_control(unsigned type, unsigned code, unsigned value, unsigned index, u
             n += usb_model_take(0, bytes + 64);
             pass_only();
         }
+        if (lost)
+            return -1;
         usb_model_out(NULL, 0);
         pass_only();
     }
@@ -180,15 +209,17 @@ int host_control(unsigned type, unsigned code, unsigned value, unsigned index, u
 void host_configure(void)
 {
     host.count = 0;
+    lost = false;
     usb_model_event(3u << 12);
     pass_only();
-    check(!host_control(0, 5, 1, 0, 0, NULL) && !host_control(0, 9, 1, 0, 0, NULL), "configure");
+    check((!host_control(0, 5, 1, 0, 0, NULL) && !host_control(0, 9, 1, 0, 0, NULL)) || lost,
+          "configure");
     host.wire = (usb_wire_t){0};
 }
 
 void host_clear(bool in)
 {
-    check(!host_control(2, 1, 0, in ? 0x82 : 2, 0, NULL), "CLEAR_FEATURE");
+    check(!host_control(2, 1, 0, in ? 0x82 : 2, 0, NULL) || lost, "CLEAR_FEATURE");
     *(in ? &host.wire.in : &host.wire.out) = false;
 }
 
@@ -284,8 +315,7 @@ answer_t host_command(const uint8_t *cdb, unsigned size, bool in, uint32_t lengt
             if (n >= 0)
                 memcpy(bytes + a.moved, packet, n);
             if (n >= 0 && cdb[0] == 0x28)
-                check(!memcmp((uint8_t *)disk.bytes + (big(cdb + 2) - disk.base) * MSC_BLOCK +
-                              a.moved, packet, n), "read something else");
+                check(holds(big(cdb + 2), a.moved, packet, n), "read something else");
         } else {
             n = host_out(bytes + a.moved, want);
             if (n == USB_WIRE_TAKEN) {
@@ -326,10 +356,11 @@ answer_t host_command(const uint8_t *cdb, unsigned size, bool in, uint32_t lengt
         check(length - a.residue == a.moved, "the residue");
     if (!a.status && host.count) {
         check(length - a.residue == count * MSC_BLOCK, "the residue of a WRITE");
-        check(!count || !memcmp(disk.bytes[host.first - disk.base], bytes, count * MSC_BLOCK),
+        check(!count || holds(host.first, 0, bytes, count * MSC_BLOCK),
               "good, and not on the card");
     }
-    host_guards();
+    if (!host_step)
+        host_guards();
     return a;
 }
 

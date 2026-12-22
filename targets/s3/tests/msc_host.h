@@ -46,6 +46,11 @@ typedef struct {
 } host_t;
 extern host_t host;
 
+/* For a drive that is not opened here: one pass of it, false when the
+ * computer has lost it, and what its card holds. NULL for the disk above. */
+extern bool (*host_step)(uint32_t now);
+extern bool (*host_card)(uint32_t lba, uint8_t block[MSC_BLOCK]);
+
 void disk_fill(uint64_t sectors, uint32_t base, unsigned delay);
 void host_open(unsigned slots);
 void host_close(void);

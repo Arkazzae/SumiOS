@@ -10,6 +10,7 @@ typedef struct {
     unsigned writes, fail_write;
     bool (*program)(uint32_t lba, const uint8_t bytes[512]);
     uint32_t last;
+    unsigned bytes; /* on the bus */
 } card_model_t;
 extern card_model_t model;
 bool model_sector(uint32_t lba, uint8_t out[512]);

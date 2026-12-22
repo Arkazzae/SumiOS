@@ -96,13 +96,14 @@ test-s3-interop:
 
 test-s3-host: $(BUILD)/check_update $(BUILD)/transfer_bridge $(BUILD)/settings_image \
               $(BUILD)/test_s3_vault $(BUILD)/test_s3_vault_random $(BUILD)/test_s3_hid $(BUILD)/test_s3_otg \
-              $(BUILD)/test_s3_ncm $(BUILD)/test_s3_msc $(BUILD)/test_s3_msc_fat \
+              $(BUILD)/test_s3_ncm $(BUILD)/test_s3_msc $(BUILD)/test_s3_msc_fat $(BUILD)/test_s3_drive \
               $(BUILD)/net_bridge test-s3-ota
 	$(BUILD)/test_s3_hid
 	$(BUILD)/test_s3_otg
 	$(BUILD)/test_s3_ncm
 	$(BUILD)/test_s3_msc
 	$(BUILD)/test_s3_msc_fat
+	$(BUILD)/test_s3_drive
 	$(PYTHON) -BS targets/s3/tests/test_net.py $(BUILD)/net_bridge
 	$(BUILD)/test_s3_vault
 	$(BUILD)/test_s3_vault_random
@@ -219,6 +220,18 @@ $(BUILD)/test_s3_msc_fat: targets/s3/tests/test_msc_fat.c $(S3_MSC) \
                          $(wildcard targets/s3/card/*.h) tests/test.h
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) $(SAN) -DMSC_DISK_BLOCKS=4137 -Icomponents/portal/src -o $@ $(filter %.c,$^)
+
+# The card lent and taken back, with what else in the system reads the card.
+# The test includes files.c to look into its table.
+$(BUILD)/test_s3_drive: targets/s3/tests/test_drive.c targets/s3/drive.c targets/s3/drive.h $(S3_MSC) $(S3_FILES) \
+                       targets/s3/card/read.c targets/s3/playback.c targets/s3/transfer.c \
+                       $(addprefix targets/s3/svc/,card.c accounts.c access.c rules.c) \
+                       targets/s3/boot/loader/sha256.c $(wildcard components/audio/src/*.c) \
+                       $(addprefix components/player/src/,machine.c resample.c tracks.c) targets/s3/tests/silence.h \
+                       $(wildcard targets/s3/*.h targets/s3/card/*.h targets/s3/svc/*.h targets/s3/tests/*.h) $(HEADERS)
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) $(SAN) -DS3_CARD -DS3_BOOT_APPS -DS3_FILE_TEST -Icomponents/portal/src \
+	    -Icomponents/system/src/direct -o $@ $(filter-out targets/s3/card/files.c,$(filter %.c,$^)) -lm
 
 $(BUILD)/test_s3_ncm: targets/s3/tests/test_ncm.c $(S3_NCM) tests/test.h
 	@mkdir -p $(@D)

@@ -163,6 +163,7 @@ void card_spi_select(bool active)
 
 bool card_spi_transfer(const uint8_t *tx, uint8_t *rx, unsigned count)
 {
+    model.bytes += count;
     if (++model.transfers == model.fail_at)
         return false;
     if (!model.started || (tx && !request(tx, count)))
