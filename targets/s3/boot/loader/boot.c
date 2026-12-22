@@ -54,6 +54,9 @@ static bool consume_trial(uint32_t at, const void *src, unsigned n)
 
 uint32_t boot(void)
 {
+    /* The ROM leaves the crystal divided by 2. At 40 MHz instead of 20 all
+     * the hashing below takes half the time. The PLL is the system's work. */
+    REG(0x600c0060) &= ~0x3ffu;
     /* End ROM flash-boot protection only. Leave unrelated watchdog bits alone. */
     REG(0x600080b0) = 0x50d83aa1;
     REG(0x60008098) &= ~(1u << 12);

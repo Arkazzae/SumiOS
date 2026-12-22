@@ -48,7 +48,7 @@ be the source then.
 
 Not yet seen on a board. `s3_clock_mhz` knows no 20 MHz, so a system that
 only looked at the registers would stop at `!clock` after a real boot from
-flash. The loader runs at 20 MHz.
+flash. The loader starts at 20 MHz.
 
 ## PLL
 
@@ -194,7 +194,8 @@ could print it on UART0.
 
 ## The loader
 
-It runs before all this, at 20 MHz, and its time goes into software hashes.
+It runs before all this, and its time goes into software hashes. The ROM
+hands over at 20 MHz, and the loader first sets the divider to 1.
 Counted in the emulator, one instruction a nanosecond, with the loader's
 flags: SHA-256 takes 115 instructions a byte, a P-256 signature 15 to 28
 million. Each instruction takes at least one cycle, so these are the least
@@ -206,15 +207,16 @@ times:
 | Signed slot of 1.25 MB | hashed twice, by `intact` and by `s3_load_image` | 15.1 s | 7.5 s |
 | Each slot with a signed header | one signature | 0.8 to 1.4 s | 0.4 to 0.7 s |
 
-The flash adds 283 clocks for 64 bytes: for the slot 0.6 s at 20 MHz on the
+The flash adds some 290 clocks for 64 bytes, as DIO sends two bits a clock
+after 24 clocks of command and address: for the slot 0.6 s at 20 MHz on the
 wire, 1.2 s at 10. The clock probe measures the cycles of the same hash.
 
-Undoing the divider takes one register write. The wire then runs at 20 MHz at
+That is one register write. The wire then runs at 20 MHz at
 most, half the crystal and half of what the header allows. UART0 does not
 notice. The ROM's delay function would count short, but none of its flash
-functions the loader calls uses it [static]. The PLL is not worth its waits
-and failures there: it would double the speed once more, while hashing
-the slot once instead of twice saves the same.
+functions the loader calls uses it [static]. The PLL stays the system's work:
+without the regulator codes it gives 80 MHz, and hashing the slot once
+instead of twice saves just as much without its waits and failures.
 
 ## Who notices
 
@@ -237,7 +239,7 @@ the slot once instead of twice saves the same.
 | UART0 | crystal | same | nothing |
 | USB serial port | PLL, 48 MHz | same | keep the PLL on |
 | USB OTG | PHY 48 MHz, bus AHB | bus twice | nothing. The turnaround of 6 PHY clocks covers a slower bus [hypothesis]. Never run at 80 MHz |
-| MWDT0, trial of the loader | APB / 40000 | twice: 8 s, not 16 s (32 s at 20 MHz) | nothing. A new system feeds it every 500 ms from its first picture on |
+| MWDT0, trial of the loader | APB / 40000 | twice: 8 s, not the 16 s of the loader | nothing. A new system feeds it every 500 ms from its first picture on |
 | MWDT0, guard | APB / 40000 | twice | nothing. `s3_guard_start` takes 2 ticks per ms unless the clock is 40 |
 | RTC watchdog | RTC slow clock | same | nothing |
 | TIMG0 and TIMG1 timers, SYSTIMER | not used. SYSTIMER counts 16 MHz from the crystal | same | nothing |

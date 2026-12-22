@@ -21,7 +21,7 @@ static uint32_t data[IMAGE_LIMIT / 4], code[SEGMENT_LIMIT / 4];
 #define CODE code
 
 /* A character leaves the UART when the next one is written. */
-static uint32_t fifo, why_reset, other;
+static uint32_t fifo, why_reset, sysclk, other;
 static char said[256];
 static void flush(void)
 {
@@ -38,7 +38,8 @@ static uint32_t *reg(uint32_t addr)
         flush();
     else
         other = 0;
-    return addr == 0x60000000 ? &fifo : addr == 0x60008038 ? &why_reset : &other;
+    return addr == 0x60000000 ? &fifo : addr == 0x60008038 ? &why_reset :
+           addr == 0x600c0060 ? &sysclk : &other;
 }
 #define REG(addr) (*reg(addr))
 
@@ -77,6 +78,7 @@ int rom_config(uint32_t id, uint32_t size, uint32_t block, uint32_t sector, uint
                uint32_t mask)
 {
     (void)id, (void)block, (void)sector, (void)page, (void)mask;
+    CHECK_EQ(sysclk & 0x3ff, 0);        /* 40 MHz before the first use of the flash */
     return size != sizeof flash;
 }
 int rom_read(uint32_t offset, uint32_t *buffer, int32_t bytes)
@@ -94,11 +96,15 @@ enum { POWER = 1, SOFTWARE = 3, WATCHDOG = 7, USB_UART = 21, USB_JTAG = 22 };
 static const char *start(uint32_t why)
 {
     why_reset = why;
+    /* A reset of the CPU alone leaves the PLL as the source. */
+    uint32_t clock = why == SOFTWARE ? 0xa8401 : 0xa8001;
+    sysclk = clock;
     said[0] = 0;
     memset(code, 0, sizeof code);
     bool entered = boot();
     flush();
     CHECK(!strncmp(said, "S3:loader\n", 10));
+    CHECK_EQ(sysclk, clock & ~0x3ffu);
     CHECK_EQ(entered, !strstr(said, "S3:halt"));
     if (strstr(said, "S3:rescue"))
         CHECK(!memcmp(code, rescue_bytes + 56, 1024));

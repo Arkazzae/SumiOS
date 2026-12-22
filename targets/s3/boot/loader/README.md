@@ -5,7 +5,8 @@ a temporary 8 MiB disk in QEMU. The ROM
 loads this stage at reset from offset zero. Its stack and code windows sit
 above the staging area. At entry, reset the register windows and
 reserve a caller frame for the Xtensa window spill handler. Keep the ROM
-exception vectors. Clear the two automatic flash boot watchdog flags and
+exception vectors. Undo the ROM's divider first, so all of this runs at
+40 MHz ([why](../../clock.md#the-loader)). Clear the two automatic flash boot watchdog flags and
 set the ROM's in-memory flash geometry before reading beyond 2 MiB.
 
 The [image tool](../../image.py) checks both envelopes, including padding, XOR checksum
