@@ -10,6 +10,7 @@
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
+#include "package.h"
 
 enum {
     SETTINGS_BODY = 4160,  /* the longest request: an id, an action and 4 KB */
@@ -35,3 +36,16 @@ int settings_apps(uint8_t *memory, size_t room, size_t at);
  *   forget                removes the app's account and the owner's word.
  *                         What was taken back stays so */
 int settings_call(uint8_t *memory, size_t room, size_t size, size_t at, bool *json);
+
+/* For the app with this id, when it is about to go. Whether the card has
+ * an account of it, read in RULES_ACCOUNT bytes that come back clear. The
+ * owner's word on its servers alone is none. */
+bool settings_account(const char *id, uint8_t *memory);
+/* Before the app goes: takes the account, the owner's word and the copy of
+ * its section away. `package` is the app in flash, or NULL. False when
+ * something may be left: also without a card, if the app is one that can
+ * have an account. */
+bool settings_forget(const char *id, const os_package_t *package);
+/* The app is gone, so it starts anew if it comes back. Not before: what
+ * the owner took back has to stay with an app that stays. */
+void settings_gone(const char *id);

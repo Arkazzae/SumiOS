@@ -7,6 +7,7 @@
 #include "../vault.h"
 #include "portal/json.h"
 #include "sumios/connect.h"
+#include "sumios/files.h"
 #include "sumios/system.h"
 
 typedef struct {
@@ -253,4 +254,39 @@ int settings_call(uint8_t *memory, size_t room, size_t size, size_t at, bool *js
     vault_wipe(memory, at);
     vault_wipe(memory + end, room - end);
     return n;
+}
+
+bool settings_account(const char *id, uint8_t *memory)
+{
+    char *file = (char *)memory;
+    bool there;
+    if (direct_app(id)) {
+        char name[16];
+        snprintf(name, sizeof name, "%.8s.ini", id);
+        there = profile_load(name, file, RULES_ACCOUNT) != -1;
+    } else {
+        int n = access_load(id, file, RULES_ACCOUNT);
+        const char *rest = n > 0 ? file : "";
+        if (!strncmp(rest, "agreed ", 7)) {
+            rest += strcspn(rest, "\n");
+            rest += *rest == '\n';
+        }
+        there = n == ACCESS_BROKEN || *rest;
+    }
+    vault_wipe(memory, RULES_ACCOUNT);
+    return there;
+}
+
+bool settings_forget(const char *id, const os_package_t *package)
+{
+    size_t room;
+    os_entry_t e;
+    if (!os_look("/", &e))
+        return package && !direct_app(id) && !s3_apps_network(package, &room);
+    return (!direct_app(id) || profile_store(id, "")) && access_forget(id);
+}
+
+void settings_gone(const char *id)
+{
+    access_remove(id);
 }

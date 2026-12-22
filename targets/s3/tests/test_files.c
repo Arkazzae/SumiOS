@@ -815,6 +815,46 @@ static void allowed(bool wide)
     s3_files_release();
 }
 
+/* An app is removed: of its files in /accounts nothing may stay, whatever a
+ * cut save has left, and the files of the others do. */
+static void removed(bool wide)
+{
+    static const char *const left[] = {"shop.net", "shop.new", "shop.old", "shop.had", "shop.hnw", "shop.hol",
+                                       "news.ini", "news.tmp", "news.bak", "shop-2.net", "newsy.had"};
+    enum { GO = 9, LEFT = sizeof left / sizeof *left };
+    os_entry_t e;
+    files_fixture(wide);
+    /* A folder is not made only to take a file away. */
+    CHECK(access_remove("shop") && profile_store("news", ""));
+    volume_private = true;
+    CHECK(!os_look("/accounts", &e) && os_error() == OS_NOT_FOUND);
+    volume_private = false;
+    /* Each of them alone, then all but each. */
+    for (unsigned round = 0; round < 2 * GO; ++round) {
+        char at[32];
+        s3_files_release();
+        files_fixture(wide);
+        volume_private = true;
+        CHECK(os_make_folder("/accounts"));
+        for (unsigned i = 0; i < LEFT; ++i) {
+            if (i < GO && (i == round % GO) != (round < GO))
+                continue;
+            snprintf(at, sizeof at, "/accounts/%s", left[i]);
+            os_file_t *f = os_open(at, OS_WRITE);
+            CHECK(f && os_write(f, "token*=t\n", 9) && os_close(f));
+        }
+        volume_private = false;
+        CHECK(access_remove("shop") && profile_store("news", ""));
+        volume_private = true;
+        for (unsigned i = 0; i < LEFT; ++i) {
+            snprintf(at, sizeof at, "/accounts/%s", left[i]);
+            CHECK(os_look(at, &e) == (i >= GO));
+        }
+        volume_private = false;
+    }
+    s3_files_release();
+}
+
 /* The owner's word on a section, the copy of it that shows what an update
  * changed, and the end of both. */
 static void agreed(bool wide)
@@ -1328,6 +1368,8 @@ int main(void)
     accounts(true);
     allowed(false);
     allowed(true);
+    removed(false);
+    removed(true);
     agreed(false);
     agreed(true);
     forms();

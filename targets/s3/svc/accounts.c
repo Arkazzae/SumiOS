@@ -117,7 +117,11 @@ static bool replace(const char *name, const char *const ends[3], const char *con
     snprintf(tmp, sizeof tmp, "/accounts/%.15s.%s", name, ends[1]);
     snprintf(old, sizeof old, "/accounts/%.15s.%s", name, ends[2]);
     enter();
-    bool ok = folder(true);
+    bool ok = folder(size);
+    if (!ok && !size && os_error() == OS_NOT_FOUND) {
+        leave();
+        return true; /* Not even a folder with something to take away. */
+    }
     if (ok && exists(old) && !exists(final))
         ok = os_rename(old, final);
     if (ok && exists(old))

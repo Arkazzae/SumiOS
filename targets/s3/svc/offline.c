@@ -135,6 +135,25 @@ int settings_call(uint8_t *memory, size_t room, size_t size, size_t at, bool *js
     return OS_DENIED;
 }
 
+bool settings_account(const char *id, uint8_t *memory)
+{
+    (void)id;
+    (void)memory;
+    return false;
+}
+
+bool settings_forget(const char *id, const os_package_t *package)
+{
+    (void)id;
+    (void)package;
+    return true;
+}
+
+void settings_gone(const char *id)
+{
+    (void)id;
+}
+
 static os_weather_state_t weather = OS_WEATHER_IDLE;
 
 /* As the release checks a place before it asks for anything. */
