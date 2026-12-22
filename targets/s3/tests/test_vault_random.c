@@ -108,10 +108,16 @@ int main(void)
     CHECK(!request());
     CHECK_EQ(reads, 0);
     chip.mismatch = false;
+    chip.bus_stuck = true;
+    CHECK(!request());
+    CHECK_EQ(reads, 0);
+    chip.bus_stuck = false;
     digital[1] |= 1u << 24;
     CHECK(!request());
     CHECK_EQ(reads, 0);
     digital[1] &= ~(1u << 24);
+    chip.lost = 0;
     CHECK(request());
+    CHECK_EQ(chip.lost, 0);
     TEST_END();
 }

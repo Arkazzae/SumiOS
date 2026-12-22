@@ -96,7 +96,7 @@ interactive_objects() (
     "$python" -B boot/catalog/bind.py "$out/boot/apps" > "$shared/app_bind.h"
     flags="$common $freestanding -I. $interactive -DS3_MAPPED -DS3_COLD_BOOT -I$shared"
     sources=
-    for arg in $drivers guard.c speaker.c $offline transfer_usb.c vault_random.c -I../../components/update/include \
+    for arg in $drivers guard.c speaker.c $offline transfer_usb.c vault_random.c radio/phy/analog.c -I../../components/update/include \
                card/read.c update/p256.c update/ota.c ../../components/update/src/update.c \
                ../../components/update/src/json.c update/official.c $mapped_sources $network; do
         case "$arg" in
@@ -152,6 +152,7 @@ program() {
     $cc $compact $plan_header $common $freestanding -I. $layout $plan_places -T ram.ld \
         -Wl,--gc-sections,-Map="$base.map" start.S "$@" -lgcc -o "$base.elf"
     xtensa-esp32s3-elf-size "$base.elf"
+    "$python" -B tests/rom_radio.py "$base.elf"
     if [ -n "${ram_dir:-}" ]; then
         # buffers.json still says what was linked, and the cache change can
         # run with the caches off.
@@ -242,7 +243,7 @@ board_boot() (
             -I../../components/audio/include -I../../components/player/include \
             battery.c i2s.c update/verify.c update/auth.c "$@"
     else
-        cold_boot "$folder" "$kind" -DDEMO=1 -DS3_FLASH_STORE $drivers flash.c battery.c i2s.c speaker.c "$@"
+        cold_boot "$folder" "$kind" -DDEMO=1 -DS3_FLASH_STORE $drivers flash.c battery.c radio/phy/analog.c i2s.c speaker.c "$@"
     fi
 )
 

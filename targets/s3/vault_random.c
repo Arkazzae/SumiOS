@@ -1,16 +1,18 @@
-/* ESP32-S3 TRM chapters 25 and 39. There is no radio entropy in this
- * build. Run the digital ADCs on internal channels for the whole request
- * and keep the independent RC clock running while reading the RNG. */
+/* ESP32-S3 TRM chapters 25 and 39. Do not count on radio entropy: the
+ * radio may be off. Run the digital ADCs on internal channels for the whole
+ * request and keep the independent RC clock running while reading the RNG.
+ * Not for an interrupt: it takes about 2.5 ms and owns the analog bus
+ * (radio/phy/analog.h) and both ADCs until it returns. */
 #include "vault.h"
 #include "battery.h"
 #include "boot/loader/sha256.h"
+#include "radio/phy/analog.h"
 #include <string.h>
 
 #ifndef S3_RANDOM_MODEL
 #include "clock.h"
 #define RNG_REG(a) (*(volatile uint32_t *)(uintptr_t)(a))
-extern void rom_analog_write(uint8_t, uint8_t, uint8_t, uint8_t, uint8_t, uint8_t);
-extern uint8_t rom_analog_read(uint8_t, uint8_t, uint8_t, uint8_t, uint8_t);
+#define RNG_IO NULL
 
 static inline unsigned count(void)
 {
@@ -34,6 +36,16 @@ static void settle(unsigned us)
 #define ADC(off) RNG_REG(0x60040000u + (off))
 #define SENSE(off) RNG_REG(0x60008800u + (off))
 #define LENGTH(a) (sizeof (a) / sizeof (a)[0])
+
+/* Block 0x69 register 7, bits 4 to 0: the reference (bit 4) and the
+ * temperature sensor's output (bit 2) to the ADCs, the RTC inputs off. */
+enum { INPUTS = 7, INPUTS_MASK = 0x1f, NOISE = 0x14 };
+
+static bool set_inputs(analog_t *bus, uint8_t want)
+{
+    analog_write(bus, BLOCK_SAR, INPUTS, want);
+    return analog_read(bus, BLOCK_SAR, INPUTS) == want && !bus->timed_out;
+}
 
 static bool collect(uint8_t *out, size_t size)
 {
@@ -72,7 +84,7 @@ bool vault_random(uint8_t *out, size_t size)
     /* The scheduler cannot dispatch another ADC user during this call.
      * Restore powered peripherals before putting their clocks back. */
     static const uint32_t gates[] = {
-        0x60026014, 0x60008074, 0x600c0018, 0x600c0020, 0x6000e044, 0x6000e048,
+        0x60026014, 0x60008074, 0x600c0018, 0x600c0020, ANALOG_GATE, ANALOG_ENABLE,
     };
     static const uint32_t config[] = {
         0x60008904, 0x6000883c, 0x60008810, 0x60008834, 0x60040070,
@@ -85,18 +97,17 @@ bool vault_random(uint8_t *out, size_t size)
     RNG_REG(0x60008074) |= BIT(10);
     RNG_REG(0x600c0018) |= BIT(28);
     RNG_REG(0x600c0020) &= ~BIT(28);
-    RNG_REG(0x6000e044) &= ~BIT(18);
-    RNG_REG(0x6000e048) |= BIT(16);
     for (unsigned i = 0; i < LENGTH(config); ++i)
         before[i] = RNG_REG(config[i]);
 
     bool ok = false;
-    uint8_t ref = rom_analog_read(0x69, 1, 7, 4, 0);
-    if (!(ADC(0x04) & BIT(24)) && ref <= 31 &&
+    analog_t bus = {.io = RNG_IO};
+    uint8_t inputs = analog_read(&bus, BLOCK_SAR, INPUTS);
+    if (!(ADC(0x04) & BIT(24)) && !bus.timed_out &&
         (RNG_REG(0x60026014) & BIT(15)) && (RNG_REG(0x60008074) & BIT(10))) {
         SENSE(0x104) |= 3u << 30;
         SENSE(0x3c) |= 3u << 29;
-        rom_analog_write(0x69, 1, 7, 4, 0, 0x14);
+        bool set = set_inputs(&bus, (inputs & ~INPUTS_MASK) | NOISE);
         SENSE(0x10) |= BIT(31);
         SENSE(0x34) &= ~BIT(31);
         ADC(0x70) = CLOCKS;
@@ -106,12 +117,10 @@ bool vault_random(uint8_t *out, size_t size)
         ADC(0x38) &= ~(BIT(12) | BIT(5));
         ADC(0x3c) = (13u << 19) | (13u << 14);
         ADC(0x04) = TRIGGER;
-        ok = rom_analog_read(0x69, 1, 7, 4, 0) == 0x14 &&
-             (ADC(0x00) & DIGITAL) == DIGITAL && ADC(0x18) == INTERNAL &&
+        ok = set && (ADC(0x00) & DIGITAL) == DIGITAL && ADC(0x18) == INTERNAL &&
              ADC(0x28) == INTERNAL && collect(out, size);
         ADC(0x04) &= ~BIT(24);
-        rom_analog_write(0x69, 1, 7, 4, 0, ref);
-        ok = rom_analog_read(0x69, 1, 7, 4, 0) == ref && ok;
+        ok = set_inputs(&bus, inputs) && ok;
         for (unsigned i = LENGTH(config); i; --i)
             RNG_REG(config[i - 1]) = before[i - 1];
     }

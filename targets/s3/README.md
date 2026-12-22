@@ -260,8 +260,9 @@ eFuse block 2 trim and the 850 mV calibration point. The task disconnects
 the ADC input between conversions and yields for 25 ms so the battery
 divider can settle. It polls for completion after 1 ms and averages 16
 valid samples. Leaving the pad selected across turns pulled the measured
-voltage down on an ADV. Only the on-chip analogue
-register bus uses ROM calls. The launcher shows the same battery icon and
+voltage down on an ADV. The trims go over the on-chip
+analogue register bus, which the [PHY's bus code](radio/phy/analog.h) drives.
+The launcher shows the same battery icon and
 [LiPo estimate](../../components/board/src/lipo.h) as the release firmware.
 Missing calibration, invalid readings and timeouts hide the icon. See
 `battery.png` in `build/s3`. The [register model](tests/adc_model.h) supplies

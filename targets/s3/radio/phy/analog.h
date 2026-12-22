@@ -1,7 +1,14 @@
 /* The internal analog bus (regi2c) of the ESP32-S3. Analog blocks such as
  * the BBPLL, the RF PLL and the RF front end hang off two bus masters in
  * I2C_ANA_MST. Every poll is bounded. See ../notes/phy.md, "Analog
- * blocks (regi2c)". */
+ * blocks (regi2c)".
+ *
+ * The bus has no lock. Its users are the PHY, the battery (battery.c) and the
+ * random source (vault_random.c), and all of them run in turns of the one
+ * scheduler. So: never from an interrupt or the second core, and no turn is
+ * given back between the gate and the end of a command, nor between the read
+ * and the write of a register. ANALOG_GATE and ANALOG_ENABLE hold nothing to
+ * rely on after somebody else's turn. See the notes, "Who uses the analog bus". */
 #pragma once
 #include <stdbool.h>
 #include <stdint.h>

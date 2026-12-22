@@ -888,6 +888,67 @@ the RSSI wrong by the same amount.
   `(x & 0xfffe000f) | 0x1fe00`.
 - Bit 26 of the command word is set on every command.
 
+### Who uses the analog bus
+
+| User | Registers | When |
+| --- | --- | --- |
+| PHY | `0x61` to `0x6D`; of the SAR block `0x69` only reg 6 bits 3:0, the sensor's range | in the radio's fiber and in `phy_tune` |
+| `battery.c` | `0x69` regs 0, 1 and 2: trim of ADC1 | at the start of a burst, every 10 s |
+| `vault_random.c` | `0x69` reg 7 bits 4:0: inputs of both ADCs | for one call, then put back |
+
+All three use `analog.c` [code]. Before, battery and random source called two
+routines at `0x40005D54` and `0x40005D6C`, which lie in the ROM's table between
+its other PHY routines [header]. `tests/rom_radio.py` fails if a source or a
+linked image names an address of the ROM's radio part again.
+
+**One owner at a time.** There is no lock. Each user runs in a turn of the
+scheduler, on one core and outside interrupts, and gives the turn back only
+where no command and no change of a register is half done [code]:
+
+- The radio's fiber gives it back in a delay or deep in a poll loop, but not
+  while it waits for the bus (`phy_read` in `wifi/radio.c`).
+- The battery uses the bus only inside `begin()`, which has no wait. Its burst
+  goes on for 0.4 s afterwards, with the bus free.
+- The random source never gives the turn back, and ends a battery burst first.
+
+**Shared words.** `0x60008904` holds the ADC's clocks in bits 31:30 and the
+temperature sensor's in bit 29. The battery put the whole word back at the end
+of its burst. A radio start in between lost the sensor's clock, and
+`phy_temperature()` then waited in vain [code]. Now each user changes its own bits only.
+`vault_random` still puts whole words back, which is right as nobody else runs
+in between.
+
+**What the random source needs.** The generator takes two bits of noise per
+clock of the RC oscillator from the SAR ADCs, more from the radio's fast ADC
+while Wi-Fi or Bluetooth runs, and samples the RC oscillator itself. It should be
+read at 500 kHz at most, and with one of the three on; the manual advises the
+SAR ADCs also when the radio is on, as its ADC can saturate [external: ESP32-S3
+reference manual, chapter 25]. From the analog side that is one register:
+
+| `0x69` reg 7 | Meaning [header] | Set to |
+| --- | --- | --- |
+| 1:0 | test output to the RTC inputs | 0 |
+| 2 | temperature sensor to the ADCs | 1 |
+| 3 | RTC inputs | 0 |
+| 4 | internal reference to the ADCs | 1 |
+| 5, 7 | ADC1 and ADC2 to ground | as they were |
+
+The rest is digital: ADC power (`0x6000883C` 30:29), clocks (`0x60008904`
+31:30, `0x60040070`), control of ADC1 by the digital side (`0x60008834` 31),
+both patterns on the reserved channel 10, and a trigger. We read one word in
+100 us, 50 times slower than the limit, and hash 16 of them into 32 bytes.
+
+- Radio off: SAR ADCs and RC oscillator, as before this change.
+- Radio on: the same, and the fast ADC adds to it. We do not count on that.
+- During a start: the PHY's reset does not cover the generator's clock, bit 15 of
+  `0x60026014` [code]. The call sets that bit itself.
+- Not known: whether a temperature reading that is under way while the random source
+  connects the sensor to the ADCs comes out right. The radio's fiber can
+  give its turn back there.
+- ADC2 also belongs to the transmit power detector (PWDET) [external, chapter
+  39]. We do not use that. Whoever does has to share it with this source.
+- The statistics before and after the change are not compared on a device yet.
+
 ### Classification [measured]
 
 Runs: start value of `I2C_ANA+0x0c0` 0:

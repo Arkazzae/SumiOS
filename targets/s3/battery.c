@@ -3,6 +3,7 @@
 #include "battery.h"
 #include "board/pins.h"
 #include "lipo.h"
+#include "radio/phy/analog.h"
 #include <stdbool.h>
 #include <stddef.h>
 
@@ -13,8 +14,7 @@ enum { CHANNEL = 9, SAMPLES = 16, POLLS = 4, SETTLE = POLLS + 1 };
 #include "tests/adc_model.h"
 #else
 #define ADC_REG(addr) (*(volatile uint32_t *)(uintptr_t)(addr))
-extern void rom_analog_write(uint8_t, uint8_t, uint8_t, uint8_t, uint8_t, uint8_t);
-extern uint8_t rom_analog_read(uint8_t, uint8_t, uint8_t, uint8_t, uint8_t);
+#define ADC_IO NULL
 #endif
 
 #define SAR(off) ADC_REG(0x60008800u + (off))
@@ -22,19 +22,22 @@ extern uint8_t rom_analog_read(uint8_t, uint8_t, uint8_t, uint8_t, uint8_t);
 #define APB_RESET ADC_REG(0x600c0020u)
 #define RTC_PAD10 ADC_REG(0x600084acu)
 #define RTC_OE_CLEAR ADC_REG(0x60008414u)
-#define ANA_MASK ADC_REG(0x6000e044u)
-#define ANA_ENABLE ADC_REG(0x6000e048u)
+#define ANA_MASK ADC_REG(ANALOG_GATE)
+#define ANA_ENABLE ADC_REG(ANALOG_ENABLE)
+#define SAR_POWER (3u << 29)  /* in 0x3c, forced on */
+#define SAR_CLOCKS (3u << 30) /* in 0x104, RTC IOMUX and SAR; bit 29 is the temperature sensor's */
 #define ADC_CLOCK (1u << 28)
 #define DONE (1u << 16)
 #define START (1u << 17)
 #define DISCONNECTED ((1u << 31) | (1u << 18))
 #define CONTROL (DISCONNECTED | (1u << (19 + CHANNEL)))
 
-static bool trim(uint8_t reg, uint8_t high, uint8_t low, uint8_t value)
+static bool trim(analog_t *bus, uint8_t reg, uint8_t high, uint8_t low, uint8_t value)
 {
     /* The on-chip analogue bus is separate from the keyboard's I2C bus. */
-    rom_analog_write(0x69, 1, reg, high, low, value);
-    return rom_analog_read(0x69, 1, reg, high, low) == value;
+    analog_write_bits(bus, BLOCK_SAR, reg, high, low, value);
+    uint8_t got = analog_read(bus, BLOCK_SAR, reg);
+    return !bus->timed_out && (got >> low & ((2u << (high - low)) - 1)) == value;
 }
 
 static s3_battery_t *active;
@@ -42,8 +45,9 @@ static s3_battery_t *active;
 static void stop(s3_battery_t *b)
 {
     SAR(0x0c) = DISCONNECTED;
-    SAR(0x3c) = b->power;
-    SAR(0x104) = b->gates;
+    /* Others may have changed the rest of these words during the burst. */
+    SAR(0x3c) = (SAR(0x3c) & ~SAR_POWER) | b->power;
+    SAR(0x104) = (SAR(0x104) & ~SAR_CLOCKS) | b->gates;
     APB_RESET = (APB_RESET & ~ADC_CLOCK) | b->reset;
     APB_CLOCK = (APB_CLOCK & ~ADC_CLOCK) | b->clocks;
     b->pending = 0;
@@ -73,21 +77,20 @@ static bool begin(s3_battery_t *b)
     b->reset = APB_RESET & ADC_CLOCK;
     APB_CLOCK |= ADC_CLOCK;
     APB_RESET &= ~ADC_CLOCK;
-    b->gates = SAR(0x104);
-    SAR(0x104) |= 3u << 30; /* RTC IOMUX and SAR. */
+    b->gates = SAR(0x104) & SAR_CLOCKS;
+    SAR(0x104) |= SAR_CLOCKS;
     RTC_OE_CLEAR = 1u << (10 + PIN_BATTERY);
     RTC_PAD10 = (RTC_PAD10 & ~((3u << 27) | (3u << 17) | (1u << 13))) | (1u << 19);
-    b->power = SAR(0x3c);
-    SAR(0x3c) |= 3u << 29;
+    b->power = SAR(0x3c) & SAR_POWER;
+    SAR(0x3c) |= SAR_POWER;
     SAR(0) = (SAR(0) & ~((1u << 28) | (255u << 19) | 255u)) | (1u << 18) | 1;
     SAR(0x10) &= ~(1u << 31); /* RTC single shot. */
     SAR(0x0c) = DISCONNECTED;
     SAR(0x14) |= 3u << (CHANNEL * 2);
     uint32_t mask = ANA_MASK, enable = ANA_ENABLE;
-    ANA_MASK = mask & ~(1u << 18);
-    ANA_ENABLE = enable | (1u << 16);
-    bool ok = trim(2, 2, 0, 2) && trim(2, 6, 4, 4) &&
-              trim(1, 3, 0, initial >> 8) && trim(0, 7, 0, initial & 255);
+    analog_t bus = {.io = ADC_IO};
+    bool ok = trim(&bus, 2, 2, 0, 2) && trim(&bus, 2, 6, 4, 4) &&
+              trim(&bus, 1, 3, 0, (uint8_t)(initial >> 8)) && trim(&bus, 0, 7, 0, (uint8_t)initial);
     ANA_ENABLE = enable;
     ANA_MASK = mask;
     if (!ok)

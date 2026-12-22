@@ -146,10 +146,11 @@ The descriptors and buffers must be in internal RAM that DMA reaches,
   `S3_RADIO_BAD_CLOCK`: only then is the APB clock 80 MHz. The native system
   keeps the clock the boot ROM set. Who switches it is not decided. It also
   changes the timing of SPI, I2S and `s3_ticks_us`.
-* **Random.** `vault_random` fits the hook. It reaches the analog bus through
-  two routines of the boot ROM, at 0x40005D54 and 0x40005D6C, whose addresses
-  lie among the ROM's radio routines [static]. The analog access of the PHY
-  code could take their place. A search needs no random source.
+* **Random.** `vault_random` fits the hook. It uses the PHY's own code for the
+  analog bus, and no ROM routine
+  ([phy.md, "Who uses the analog bus"](phy.md#who-uses-the-analog-bus)). It
+  keeps the CPU for about 2.5 ms, so do not call it where a frame waits for its
+  acknowledgement. A search needs no random source.
 * **One owner.** The PHY serves Wi-Fi or Bluetooth, not both.
 
 ## Transmitting

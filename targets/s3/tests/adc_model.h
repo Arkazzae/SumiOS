@@ -1,11 +1,14 @@
 /* Script the ADC at the register boundary in host tests and session.raw. */
 #pragma once
+#include "../radio/phy/analog.h"
+#include <stddef.h>
 
 static struct {
     uint32_t version, high, reference, sar[66], clocks, reset, pad, oe, mask, enable;
     uint8_t analogue[8];
-    unsigned writes, raw;
-    bool stuck, mismatch;
+    unsigned writes, raw, lost;
+    uint32_t command;
+    bool stuck, mismatch, bus_stuck;
 } chip = {.version = 1, .reference = 100u << 1, .raw = 2350};
 
 static uint32_t *adc_reg(uint32_t address)
@@ -30,27 +33,38 @@ static uint32_t *adc_reg(uint32_t address)
 
 #define ADC_REG(addr) (*adc_reg(addr))
 
-static uint8_t bits(uint8_t block, uint8_t host, uint8_t reg, uint8_t high, uint8_t low)
+/* The analogue bus: a command word names block, register, direction and data.
+ * It works at once unless stuck, and only through the open gate. */
+static uint32_t adc_bus_read(void *context, uint32_t address)
 {
-    if (block != 0x69 || host != 1 || reg >= sizeof chip.analogue || low > high || high > 7 ||
-        (chip.mask & (1u << 18)) || !(chip.enable & (1u << 16)))
-        return 0;
-    return (2u << high) - (1u << low);
+    (void)context;
+    return address == 0x6000e000u ? chip.command | (chip.bus_stuck ? 1u << 25 : 0) : *adc_reg(address);
 }
 
-static void rom_analog_write(uint8_t block, uint8_t host, uint8_t reg,
-                             uint8_t high, uint8_t low, uint8_t value)
+static void adc_bus_write(void *context, uint32_t address, uint32_t v)
 {
-    uint8_t mask = bits(block, host, reg, high, low);
-    if (mask) {
-        chip.analogue[reg] = (chip.analogue[reg] & ~mask) | ((value << low) & mask);
+    (void)context;
+    if (address != 0x6000e000u) {
+        *adc_reg(address) = v;
+        return;
+    }
+    unsigned reg = v >> 8 & 0xff;
+    bool open = (v & 0xff) == 0x69 && v & 1u << 26 && reg < sizeof chip.analogue &&
+                chip.enable & 1u << 16 && !chip.bus_stuck;
+    chip.command = v & 0xffffu;
+    if (!open) {
+        ++chip.lost;
+    } else if (v & 1u << 24) {
+        if (!chip.mismatch) /* else the write does not land */
+            chip.analogue[reg] = (uint8_t)(v >> 16);
         ++chip.writes;
+    } else if (chip.mask & 1u << 18) {
+        ++chip.lost;
+    } else {
+        chip.command |= (uint32_t)chip.analogue[reg] << 16;
     }
 }
 
-static uint8_t rom_analog_read(uint8_t block, uint8_t host, uint8_t reg,
-                               uint8_t high, uint8_t low)
-{
-    uint8_t mask = bits(block, host, reg, high, low);
-    return mask && !chip.mismatch ? (chip.analogue[reg] & mask) >> low : 255;
-}
+static const phy_io_t adc_io = {adc_bus_read, adc_bus_write, NULL};
+#define ADC_IO (&adc_io)
+#define RNG_IO (&adc_io)

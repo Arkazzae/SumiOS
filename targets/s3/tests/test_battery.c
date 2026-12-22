@@ -30,6 +30,7 @@ static void released(void)
     CHECK_EQ(chip.reset, 0x10000003);
     CHECK_EQ(adc.pending, 0);
     CHECK_EQ(chip.sar[3] & (START | (0xfffu << 19)), 0);
+    CHECK_EQ(chip.lost, 0);
 }
 
 int main(void)
@@ -96,6 +97,7 @@ int main(void)
     CHECK_EQ(sample(80, -1), S3_NO_BATTERY);
     CHECK_EQ(adc.millivolts, 0);
     chip.mismatch = true;
+    chip.analogue[0] = 0;
     CHECK_EQ(sample(2300, -1), S3_NO_BATTERY);
     released();
     chip.mismatch = false;
@@ -107,5 +109,25 @@ int main(void)
     chip.stuck = false;
     CHECK_EQ(sample(2115, -1), 65);
     released();
+
+    /* The radio starts the temperature sensor during a burst: its clock is
+     * in the same word as ours, and stays. So does whatever it switches off. */
+    CHECK_EQ(s3_battery_step(&adc, -1), S3_ADC_PENDING);
+    chip.sar[65] |= 1u << 29;
+    chip.sar[65] &= ~0x10u;
+    chip.sar[15] |= 1u << 3;
+    s3_battery_yield();
+    CHECK_EQ(chip.sar[65], 0xa0000000);
+    CHECK_EQ(chip.sar[15], 0x40000038);
+    chip.sar[65] = 0x80000010;
+    chip.sar[15] = 0x40000030;
+
+    /* A bus that never finishes ends the reading and leaves nothing on. */
+    chip.bus_stuck = true;
+    CHECK_EQ(sample(2300, -1), S3_NO_BATTERY);
+    chip.bus_stuck = false;
+    chip.lost = 0;
+    released();
+    CHECK_EQ(sample(2115, -1), 65);
     TEST_END();
 }

@@ -110,7 +110,8 @@ AES registers directly. SHA-1 is used only for the existing
 
 The [random source](vault_random.c) pauses battery measurement to run the
 digital SAR ADCs on internal channels while reading the RNG. It restores
-the peripheral settings before returning. See the [ESP32-S3 reference
+the peripheral settings before returning. Its one analogue register goes
+through the [PHY's bus code](radio/phy/analog.h), not the boot ROM. See the [ESP32-S3 reference
 manual](https://documentation.espressif.com/esp32-s3_technical_reference_manual_en.pdf#page=920),
 chapters 18, 19, 25 and 39. Failed register checks or repeated adjacent
 samples stop the request. These checks cannot establish entropy quality.

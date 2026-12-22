@@ -106,6 +106,7 @@ test-s3-host: $(BUILD)/check_update $(BUILD)/transfer_bridge $(BUILD)/settings_i
 	$(PYTHON) -B targets/s3/tests/test_image.py
 	$(PYTHON) -B targets/s3/tests/test_ramcheck.py
 	$(PYTHON) -B targets/s3/tests/test_rom.py
+	$(PYTHON) -B targets/s3/tests/test_rom_radio.py
 
 test-s3-ota: $(BUILD)/loader_vectors.h
 	$(PYTHON) -BS tests/device/update/ota_vectors.py $(BUILD)/ota
@@ -794,15 +795,17 @@ test-s3-ble-mutants:
 $(BUILD)/test_s3_vault_random: targets/s3/tests/test_vault_random.c targets/s3/tests/adc_model.h \
                                targets/s3/battery.c targets/s3/battery.h targets/s3/vault_random.c \
                                targets/s3/vault.h targets/s3/boot/loader/sha256.h targets/s3/boot/loader/sha256.c \
+                               targets/s3/radio/phy/analog.c targets/s3/radio/phy/analog.h targets/s3/radio/phy/phy.h \
                                components/board/src/lipo.h components/board/include/board/pins.h tests/test.h
 	@mkdir -p $(@D)
-	$(CC) $(CFLAGS) $(SAN) -Icomponents/board/src -o $@ $< targets/s3/boot/loader/sha256.c
+	$(CC) $(CFLAGS) $(SAN) -Icomponents/board/src -o $@ $< targets/s3/boot/loader/sha256.c targets/s3/radio/phy/analog.c
 
 $(BUILD)/test_s3_battery: targets/s3/tests/test_battery.c targets/s3/tests/adc_model.h \
                           targets/s3/battery.c targets/s3/battery.h components/board/src/lipo.h \
+                          targets/s3/radio/phy/analog.c targets/s3/radio/phy/analog.h targets/s3/radio/phy/phy.h \
                           components/board/include/board/pins.h tests/test.h
 	@mkdir -p $(@D)
-	$(CC) $(CFLAGS) $(SAN) -Icomponents/board/src -o $@ $<
+	$(CC) $(CFLAGS) $(SAN) -Icomponents/board/src -o $@ $< targets/s3/radio/phy/analog.c
 
 $(BUILD)/test_s3_civil: targets/s3/tests/test_civil.c targets/s3/civil.c targets/s3/civil.h \
                         components/system/src/city_api.c components/shell/include/shell/date.h \
