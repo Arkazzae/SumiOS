@@ -1,6 +1,7 @@
 /* CPU0 in IRAM, CPU1 stopped, interrupts masked. Both the caller's data
  * and the stack must be in internal RAM. No application callbacks here. */
 #include "flash.h"
+#include "ram_data.h"
 
 enum { BASE = 0x10000 };
 extern int rom_read(uint32_t address, uint32_t *data, int32_t size);
@@ -11,10 +12,9 @@ extern void enable_i(uint32_t autoload), enable_d(uint32_t autoload);
 
 static bool transfer_allowed(unsigned offset, const void *data, unsigned size)
 {
-    /* Only the data and stack window from ram.ld is accessible here. */
+    /* Only data RAM: the ROM reads and writes it with the caches off. */
     uintptr_t address = (uintptr_t)data;
-    return size && offset < S3_VOLUME && size <= S3_VOLUME - offset &&
-           address >= 0x3fca0000 && address <= 0x3fce7000 - size &&
+    return offset < S3_VOLUME && size <= S3_VOLUME - offset && s3_ram_data(address, size) &&
            !((offset | size | address) & 3);
 }
 

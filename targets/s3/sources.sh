@@ -19,7 +19,10 @@ if ! command -v "$cc" >/dev/null 2>&1; then
     }
 fi
 freestanding="-ffreestanding -fno-tree-loop-distribute-patterns -mlongcalls -mtext-section-literals -nostdlib"
-common="-I../../components/shell/include -I../../components/ui/include -I../../sdk/include -I../../components/board/include -I../../components/system/include -I$out -I$out/qr -Os -Wall -Wextra -Werror -I$gfx/include -ffunction-sections -fdata-sections"
+# The addresses of the large static buffers (tools/ram). Every image takes the
+# chip's data ranges from ram_plan.h, so it is written before any compile.
+"$python" -B ../../tools/ram/plan.py --write "$out/ram" >/dev/null
+common="-I../../components/shell/include -I../../components/ui/include -I../../sdk/include -I../../components/board/include -I../../components/system/include -I$out -I$out/qr -I$out/ram -Os -Wall -Wextra -Werror -I$gfx/include -ffunction-sections -fdata-sections"
 # Host and board use the release shell and the same generated strings.
 # Use named objects so the linker can put all the shell code in flash.
 shell_objects() (
