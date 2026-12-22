@@ -144,6 +144,8 @@ if [ "$#" -eq 1 ]; then
     board_boot "$dir/portal" --apps --virtual-files --virtual-usb boot/input.c boot/portal_session.c \
         -DS3_PORTAL_SESSION -DS3_I2S_TEST -DS3_ADC_TEST -Wl,--wrap=vault_random,--wrap=s3_portal_step
     board_boot "$dir/recovery" --apps boot/input.c boot/recovery_session.c -DS3_I2S_TEST -DS3_ADC_TEST
+    # As the board starts for its owner, without input.c's small launcher.
+    board_boot "$dir/start" --apps boot/start_session.c -DS3_I2S_TEST -DS3_ADC_TEST
     board_objects="$out/services/objects"
     ram_plan=1536
     board_boot "$dir/session" --apps $session -Wl,--wrap=s3_bus_read

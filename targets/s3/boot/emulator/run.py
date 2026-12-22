@@ -466,6 +466,23 @@ def product(startup):
     return [frame if line[0] == "F" else line for line in startup]
 
 
+def starts(qemu, directory, startup):
+    """The first setup, the home screen after a restart, and once more after
+    its record was damaged. The small launcher never opens."""
+    source = directory / "start.raw"
+    with tempfile.TemporaryDirectory(prefix="sumi-start-") as work:
+        disk = Path(work) / source.name
+        shutil.copyfile(source, disk)
+        before = disk.read_bytes()
+        begin = ["F" if line[0] == "F" else line for line in startup]
+        boot(qemu, disk.parent, disk.name,
+             [*product(startup), "@start-setup", "S3:loader", *begin, "@start-home",
+              "S3:loader", *begin, "@start-repaired"], persist=True)
+        after = disk.read_bytes()
+        if before[:0x10000] != after[:0x10000] or before[0x20000:] != after[0x20000:]:
+            raise RuntimeError("The first setup wrote outside the settings volume")
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("directory", type=Path)
@@ -562,6 +579,7 @@ def main():
              [*startup, "@vault-working", "@vault-empty", "@vault-saved", "@vault-working",
               "@vault-open", "@vault-ok"])
         recovers(qemu, directory, startup)
+        starts(qemu, directory, startup)
         boot(qemu, directory, "voice.raw",
              [*startup, "@voice-saved", "@voice-paused", "@voice-end", "@voice-offline", "@voice-ok",
               "@player-app", "@player-background", "@player-end"])
