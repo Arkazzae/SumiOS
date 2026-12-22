@@ -59,6 +59,105 @@ release reports. On exit it allows the host up to 30 ms to collect
 releases, disconnects, then waits 25 ms before restoring the saved
 routing. [File transfer](../transfer.md) waits for that handoff.
 
+## USB drive
+
+The [drive class](msc.c) shows the card to a computer as one removable
+disk of 512-byte blocks, with VID/PID `303a:4002`. Nothing in the system
+opens it yet. It knows nothing of FAT and reaches the card only through two
+functions of its caller, which take one step at a time as `sd_read` and
+`sd_write` do.
+
+A WRITE is answered with "good" only after the card has its last block. A
+block goes to the card only when all eight of its packets have arrived. A
+block once begun always ends, also after a bus reset, a suspend or
+`msc_finish`, and nothing else uses its buffer before that. There is no
+write cache, and the drive says so.
+
+### Commands
+
+| Command | Answer |
+| --- | --- |
+| INQUIRY | Removable disk, SPC-2, and the pages 00, 80 and 83 |
+| TEST UNIT READY, REQUEST SENSE | Fixed sense data of 18 bytes |
+| READ CAPACITY (10) and (16), READ FORMAT CAPACITIES | The number of blocks |
+| MODE SENSE (6) and (10) | Not write protected. Page 08 without a write cache, page 3F |
+| READ (10), WRITE (10) | An address past the end fails before the card is touched |
+| VERIFY (10) | Reads the blocks. Comparing with data is refused |
+| SYNCHRONIZE CACHE (10) | Good once no block is in hand |
+| PREVENT ALLOW, START STOP UNIT | Ejects, unless the computer has forbidden it |
+| REPORT LUNS | One unit |
+
+Everything else ends as an invalid command. READ and WRITE with 12 or 16
+bytes are missing on purpose: the drivers below use them only for
+addresses past 32 bits. After an eject or without the card every command
+that needs it answers "medium not present".
+
+An invalid wrapper stalls both endpoints until the reset recovery. If the
+computer sends more data than a WRITE needs, the rest is taken and dropped.
+A computer that clears endpoint 82 in the middle of data gets the same
+stall, because neither side could tell which packet was lost.
+
+### For the caller
+
+* `MSC_ERROR` fails one block and the disk stays. `sd_read` and `sd_write`
+  stop the card after any error, so the caller has to start it again
+  before the next block, or return `MSC_GONE`.
+* Two blocks of buffer are enough. One moves over USB while the card has
+  the other. More did not save time in a calculation with a constant delay
+  of the card.
+* `blocks_lend` cannot see an update check that is already reading the card
+  with its own `sd_t`. Do not start the drive while the desktop's card state
+  is `CARD_BUSY`: stopping that reader later would stop the bus under the
+  drive.
+* To take the card back: `msc_finish`, `msc_step` until `msc_rested`,
+  `msc_close`, 25 ms, `otg_release`, `sd_stop`, `blocks_lend(false)`. Go on
+  with `msc_step` also after it has returned false.
+* A long VERIFY gives no sign to the computer before it ends. 65,535 blocks
+  take longer than the usual limit of 30 seconds.
+* The vendor name in INQUIRY is `SumiOS`. T10 has not assigned it.
+
+### Sources
+
+* [Bulk-Only Transport 1.0](https://www.usb.org/sites/default/files/usbmassbulk_10.pdf):
+  wrappers, reset recovery and the 13 cases of both sides disagreeing
+* [Seagate SCSI Commands Reference, Rev. J](https://www.seagate.com/files/staticfiles/support/docs/manual/Interface%20manuals/100293068j.pdf)
+  for SPC and SBC, and the T10 lists of
+  [operation codes](https://www.t10.org/lists/op-num.txt) and
+  [sense codes](https://www.t10.org/lists/asc-num.txt)
+* [UFI Command Specification 1.0](https://www.usb.org/sites/default/files/usbmass-ufi10.pdf)
+  for READ FORMAT CAPACITIES
+* Linux: [scsiglue.c](https://github.com/torvalds/linux/blob/master/drivers/usb/storage/scsiglue.c),
+  [transport.c](https://github.com/torvalds/linux/blob/master/drivers/usb/storage/transport.c) and
+  [sd.c](https://github.com/torvalds/linux/blob/master/drivers/scsi/sd.c)
+* macOS: [IOSCSIArchitectureModelFamily](https://github.com/apple-oss-distributions/IOSCSIArchitectureModelFamily)
+* Windows: Microsoft's [sample class drivers](https://github.com/microsoft/Windows-driver-samples/tree/main/storage/class).
+  The USB driver itself is closed. That it asks for READ FORMAT CAPACITIES, for the pages
+  80 and 83 and for mode page 1C when a disk is plugged in, and in which order, is an
+  assumption of the test.
+
+### What is tested
+
+The [drive test](../tests/test_msc.c) starts with an invalid wrapper, the
+reset recovery and a normal command. It then runs the command sequences of
+the three systems, the 13 cases, the limits of addresses, about 17,000 cuts at
+every pass of eight commands, a card that fails or disappears at each step,
+and 25,000 random commands. The [card in memory](../tests/msc_host.c) stops
+the test when it is asked for a block that was not sent whole, when a
+request changes while in hand, or when "good" arrives before the blocks.
+The [FAT test](../tests/test_msc_fat.c) formats a FAT16 card and changes
+files through the drive, mounts it with the system's own volume code, and
+pulls the cable while a file is being added.
+
+64 KB take 1,024 packets and at least 1,025 passes, because the controller
+driver moves one packet a pass. At 50 microseconds a pass that would be
+1.28 MB/s. A block over the 10 MHz SPI bus holds up its pass for about
+0.4 ms, which leaves about 0.6 MB/s without any delay of the card and
+0.3 MB/s with 1 ms. These numbers are calculated, not measured.
+
+No computer and no real card have been used. Open are the stalls on the
+real controller, what the three systems really send, their patience, the
+speed, and pulling the card or the cable.
+
 ## Tests
 
 Run `make test-s3-host` for the [control, report and fault tests](../tests/test_hid.c).

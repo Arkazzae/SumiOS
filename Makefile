@@ -92,10 +92,13 @@ test-s3-interop:
 
 test-s3-host: $(BUILD)/check_update $(BUILD)/transfer_bridge $(BUILD)/settings_image \
               $(BUILD)/test_s3_vault $(BUILD)/test_s3_vault_random $(BUILD)/test_s3_hid $(BUILD)/test_s3_otg \
-              $(BUILD)/test_s3_ncm $(BUILD)/net_bridge test-s3-ota
+              $(BUILD)/test_s3_ncm $(BUILD)/test_s3_msc $(BUILD)/test_s3_msc_fat \
+              $(BUILD)/net_bridge test-s3-ota
 	$(BUILD)/test_s3_hid
 	$(BUILD)/test_s3_otg
 	$(BUILD)/test_s3_ncm
+	$(BUILD)/test_s3_msc
+	$(BUILD)/test_s3_msc_fat
 	$(PYTHON) -BS targets/s3/tests/test_net.py $(BUILD)/net_bridge
 	$(BUILD)/test_s3_vault
 	$(BUILD)/test_s3_vault_random
@@ -196,6 +199,22 @@ $(BUILD)/test_s3_otg: targets/s3/tests/test_otg.c targets/s3/usb/otg.c targets/s
                      targets/s3/tests/usb_model.c targets/s3/tests/usb_model.h tests/test.h
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) $(SAN) -o $@ $(filter %.c,$^)
+
+S3_MSC := targets/s3/usb/msc.c targets/s3/usb/otg.c targets/s3/tests/msc_host.c targets/s3/tests/usb_model.c \
+          targets/s3/usb/msc.h targets/s3/usb/otg.h targets/s3/tests/msc_host.h targets/s3/tests/usb_model.h
+$(BUILD)/test_s3_msc: targets/s3/tests/test_msc.c $(S3_MSC) tests/test.h
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) $(SAN) -o $@ $(filter %.c,$^)
+
+# A computer writes a FAT through the drive, then the system mounts the card.
+$(BUILD)/test_s3_msc_fat: targets/s3/tests/test_msc_fat.c $(S3_MSC) \
+                         $(addprefix targets/s3/card/,fat.c names.c volume.c directory.c files.c) \
+                         components/portal/src/path.c components/portal/src/utf8.h \
+                         components/portal/include/portal/path.h components/portal/include/portal/private.h \
+                         components/system/src/fat.h sdk/include/sumios/files.h sdk/include/sumios/system.h \
+                         $(wildcard targets/s3/card/*.h) tests/test.h
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) $(SAN) -DMSC_DISK_BLOCKS=4137 -Icomponents/portal/src -o $@ $(filter %.c,$^)
 
 $(BUILD)/test_s3_ncm: targets/s3/tests/test_ncm.c $(S3_NCM) tests/test.h
 	@mkdir -p $(@D)
