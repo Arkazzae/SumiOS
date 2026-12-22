@@ -56,7 +56,7 @@
   "card_net_paired": "Sparowano",
   "card_net_failed": "Portal USB niedostępny",
   "card_net_keys": "G0  Tło   Esc  Koniec",
-  "card_net_first": "Zakończ Portal: System, C, Esc",
+  "card_net_first": "Zakończ Portal: Ustawienia, Portal, Esc",
   "card_usb_frame": "Błędne żądanie USB",
   "card_usb_declined": "Anulowano",
   "card_usb_timeout": "Upłynął limit czasu",

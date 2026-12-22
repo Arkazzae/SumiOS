@@ -514,7 +514,7 @@ static void card_view(const desktop_t *d)
 }
 
 /* Esc ends the Portal, and G0 lets it go on behind the shell and the apps.
- * Its page is then back with System, C. */
+ * Its page is then back from Settings, Portal, or with System, C. */
 static bool portal_key(desktop_t *d, int key)
 {
     if (key != S3_KEY_ESC && key != GO_HOME)
@@ -1027,7 +1027,7 @@ bool s3_launch(desktop_t *d)
     return true;
 }
 
-bool dispatch_event(desktop_t *d, const os_key_t *event)
+static bool take(desktop_t *d, const os_key_t *event)
 {
     int key = event->code;
     if (!key)
@@ -1242,6 +1242,24 @@ bool dispatch_event(desktop_t *d, const os_key_t *event)
     else
         return false;
     return true;
+}
+
+bool dispatch_event(desktop_t *d, const os_key_t *event)
+{
+#ifdef S3_BOOT_APPS
+    /* Behind the shell the view is System only for what Settings opened over
+     * the cable. Once that has closed, the shell is back on its row, or on
+     * its first screen after G0. */
+    bool opened = d->shell && d->view == SYSTEM;
+    bool taken = take(d, event);
+    if (d->shell && system_page(d))
+        d->view = HOME;
+    if (opened && d->view == HOME && event->code == GO_HOME)
+        s3_home_leave();
+    return taken;
+#else
+    return take(d, event);
+#endif
 }
 
 #ifdef HOST

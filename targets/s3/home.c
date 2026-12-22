@@ -12,7 +12,10 @@
 #include "playback.h"
 #include "drive.h"
 #include "net/portal.h"
+#include "transfer.h"
 #endif
+#include "crash.h"
+#include "s3_version.h"
 #include "store.h"
 #include "card/apps.h"
 #ifdef S3_WIFI
@@ -21,6 +24,7 @@
 #include <string.h>
 
 static uint32_t s3_home_time(int index);
+static bool s3_home_crash(char id[LIVE_ID], char report[SHELL_REPORT]);
 static shell_t shell;
 static gfx_scene_t scene; /* Of the picture that is being shown. */
 static link_t links;
@@ -29,8 +33,8 @@ static bool resume;
 static bool wifi_runs;
 #endif
 static shell_config_t config = {
-    .app = s3_home_app, .count = APPS - COUNTDOWN,
-    .version = "SumiOS S3", .link = &links, .cover = s3_home_cover, .played = s3_home_time,
+    .app = s3_home_app, .version = S3_VERSION, .link = &links, .cover = s3_home_cover,
+    .played = s3_home_time, .error = s3_home_crash,
 #ifdef S3_WIFI_SHOWN /* Also shows the store, Bluetooth and the Portal: for the lab. */
     .radios = true,
 #endif
@@ -38,19 +42,18 @@ static shell_config_t config = {
 _Static_assert(SHELL_COVER_BYTES <= sizeof ((s3_home_frame_t *)0)->pictures,
                "game cover exceeds shell picture memory");
 
-enum { BUILT_IN = APPS - COUNTDOWN };
 static uint32_t listed; /* The library's generation the shell lists. */
 static int64_t looked;  /* When the card was last read, 0 for never. */
 static bool card_seen;
 
-/* The built-in views, then the library's apps, as many as the shell takes. */
+/* The library's apps, as many as the shell takes. */
 static void s3_home_list(bool tell)
 {
     int n = s3_apps_count();
-    if (n > SHELL_APPS_MAX - BUILT_IN)
-        n = SHELL_APPS_MAX - BUILT_IN;
+    if (n > SHELL_APPS_MAX)
+        n = SHELL_APPS_MAX;
     listed = s3_apps_generation();
-    config.count = BUILT_IN + n;
+    config.count = (uint8_t)n;
     if (tell)
         shell_apps(&shell, config.count);
 }
@@ -131,7 +134,7 @@ void s3_home_start(desktop_t *d, bool requested)
     s3_home_list(false);
     links.internet = s3_consent_listed();
 #ifdef S3_CARD
-    links.drive.available = true;
+    links.drive.available = links.card_update = links.usb_portal = true;
     config.play = s3_play;
 #endif
     shell_start(&shell, &config, &s);
@@ -380,6 +383,157 @@ static void s3_home_internet(desktop_t *d)
     resume = true;
 }
 
+/* The last error for Settings. */
+_Static_assert((int)SHELL_REPORT == (int)S3_CRASH_TEXT && sizeof ((s3_crash_t *)0)->app == LIVE_ID, "report");
+static bool s3_home_crash(char id[LIVE_ID], char report[SHELL_REPORT])
+{
+    s3_crash_t crash;
+    if (!s3_crash_last(&crash))
+        return false;
+    memcpy(id, crash.app, LIVE_ID);
+    s3_crash_text(&crash, report);
+    return true;
+}
+
+bool s3_home_error(void)
+{
+    return shell.config && shell_error_shown(&shell);
+}
+
+#ifdef S3_CARD
+/* An update and a transfer have to wait for the Portal's end (tools/ram). */
+static bool s3_home_wait(void)
+{
+    if (!s3_portal_on())
+        return false;
+    shell_refuse(&shell, &(ui_dialog_t){.title = "USB Portal", .body = s3_text(TEXT_CARD_NET_FIRST),
+                                       .choices = {"OK"}});
+    return true;
+}
+
+/* The Portal's page and the transfer are views of the system. They end back
+ * on their row, see dispatch_event. */
+static void s3_home_usb(desktop_t *d, bool portal)
+{
+    if (s3_drive_pending() || (!portal && s3_home_wait()))
+        return;
+    s3_play_stop();
+    s3_files_release();
+    shell_lend(&shell, NULL, 0);
+    resume = true;
+    d->row = 0;
+    d->view = SYSTEM;
+    if (portal) {
+        s3_portal_open(); /* Or it goes on, with the same code. */
+        d->portal = s3_portal()->state != USB_OFF;
+    } else {
+        s3_transfer_open(d->now / 1000);
+    }
+}
+
+/* The card's reader is the runtime's, which follows d->card. */
+static void s3_home_update(desktop_t *d, link_ask_t what)
+{
+    switch (what) {
+    case LINK_UPDATE_LOOK:
+        if (s3_home_wait())
+            break;
+        s3_play_stop();
+        s3_files_release();
+        d->package = S3_CARD_NATIVE;
+        d->installing = false;
+        d->card = CARD_BUSY;
+        break;
+    case LINK_UPDATE_INSTALL:
+        if (d->card == CARD_APPROVE) {
+            d->installing = d->battery >= 20;
+            d->progress = 0;
+            d->card = d->installing ? CARD_BUSY : CARD_POWER;
+        }
+        break;
+    case LINK_UPDATE_STOP:
+        d->installing = false;
+        d->card = CARD_CLOSED;
+        links.update.state = LINK_UPDATE_FAILED;
+        links.update.why = LINK_UPDATE_STOPPED;
+        shell_link(&shell);
+        break;
+    default:
+        break;
+    }
+}
+#endif
+
+/* What the pages of Settings show of the runtime's state. */
+static void s3_home_facts(const desktop_t *d)
+{
+    link_device_t now = {
+        .mhz = (uint16_t)d->mhz, .screen = d->panel, .keyboard = d->keyboard,
+        .motion = d->motion == MOTION_READING ? LINK_MOTION_ON :
+                  d->motion == MOTION_FAILED ? LINK_MOTION_FAILED :
+                  d->motion == MOTION_LOADING ? LINK_MOTION_STARTING : LINK_MOTION_OFF,
+    };
+    if (d->motion == MOTION_READING) {
+        now.tilt[0] = (int16_t)d->tilt.x;
+        now.tilt[1] = (int16_t)d->tilt.y;
+        now.tilt[2] = (int16_t)d->tilt.z;
+    }
+    bool changed = memcmp(&now, &links.device, sizeof now) != 0;
+    links.device = now;
+#ifdef S3_CARD
+    uint8_t portal = s3_portal_on() ? LINK_PORTAL_ON : LINK_PORTAL_OFF;
+    changed |= links.portal.state != portal;
+    links.portal.state = portal;
+    static const struct {
+        uint8_t state, why;
+    } says[] = {
+        [CARD_UNAVAILABLE] = {LINK_UPDATE_FAILED, LINK_UPDATE_NO_CARD},
+        [CARD_FORMAT] = {LINK_UPDATE_FAILED, LINK_UPDATE_CARD_FORMAT},
+        [CARD_STORAGE] = {LINK_UPDATE_FAILED, LINK_UPDATE_FLASH},
+        [CARD_REJECTED] = {LINK_UPDATE_FAILED, LINK_UPDATE_INVALID},
+        [CARD_NO_NATIVE] = {LINK_UPDATE_FAILED, LINK_UPDATE_NO_FILE},
+        [CARD_APPROVE] = {LINK_UPDATE_FOUND, 0},
+        [CARD_STAGED] = {LINK_UPDATE_RESTARTING, 0},
+        [CARD_POWER] = {LINK_UPDATE_FAILED, LINK_UPDATE_BATTERY},
+    };
+    if (d->card != CARD_CLOSED) {
+        link_update_t *u = &links.update;
+        uint8_t state = d->card != CARD_BUSY ? says[d->card].state :
+                        d->installing ? LINK_UPDATE_INSTALLING : LINK_UPDATE_LOOKING;
+        uint8_t why = d->card != CARD_BUSY ? says[d->card].why : 0;
+        uint8_t percent = d->installing ? (uint8_t)(d->progress * 5) : 0;
+        changed |= u->state != state || u->why != why || u->percent != percent;
+        u->state = state;
+        u->why = why;
+        u->percent = percent;
+        u->card = true;
+        if (state == LINK_UPDATE_FOUND) {
+            memcpy(u->version, d->checked, sizeof u->version - 1);
+            u->version[sizeof u->version - 1] = 0;
+        }
+    }
+#endif
+    if (changed)
+        shell_link(&shell);
+}
+
+/* The sensor runs and the card is read only while their pages show. */
+static void s3_home_left(desktop_t *d)
+{
+    bool motion = shell_motion_shown(&shell);
+    if (motion && d->motion == MOTION_IDLE)
+        d->motion = MOTION_LOADING;
+    else if (!motion && d->motion >= MOTION_LOADING)
+        d->motion = MOTION_IDLE;
+#ifdef S3_CARD
+    if (shell_update_shown(&shell))
+        return;
+    d->card = CARD_CLOSED;
+    d->installing = false;
+    links.update.state = LINK_UPDATE_IDLE;
+#endif
+}
+
 bool s3_home_typing(void)
 {
     return shell_typing(&shell);
@@ -431,6 +585,10 @@ bool s3_home_key(desktop_t *d, os_key_t key)
             s3_drive_take();
         else if (request.ask == LINK_DRIVE_CLOSE)
             s3_drive_close();
+        else if (request.ask == LINK_PORTAL_VIEW || request.ask == LINK_SCRIPT)
+            s3_home_usb(d, request.ask == LINK_PORTAL_VIEW);
+        else if (request.ask >= LINK_UPDATE_LOOK && request.ask <= LINK_UPDATE_STOP)
+            s3_home_update(d, request.ask);
 #endif
 #ifdef S3_WIFI
         else if (s3_wifi_system_ask(&request)) {
@@ -439,6 +597,8 @@ bool s3_home_key(desktop_t *d, os_key_t key)
             shell_link(&shell);
         }
 #endif
+    s3_home_left(d);
+    s3_home_facts(d);
     s3_home_drive();
     if (shell_changed(&shell)) {
         save(d);
@@ -457,7 +617,7 @@ bool s3_home_key(desktop_t *d, os_key_t key)
     int open = shell_open(&shell);
     if (open < 0 || open >= config.count)
         return false;
-    s3_select(d, COUNTDOWN + open);
+    s3_select(d, APPS + (unsigned)open);
     shell_go_home(&shell);
     shell_lend(&shell, NULL, 0);
     resume = true;
@@ -470,6 +630,7 @@ void s3_home_render(desktop_t *d)
     if (!frame)
         return;
     restore(d);
+    s3_home_facts(d);
 #ifdef S3_WIFI
     shell_status(&shell, d->battery < 0 ? UINT8_MAX : d->battery, s3_wifi_bars());
 #else

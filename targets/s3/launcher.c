@@ -46,34 +46,21 @@ static const struct {
 _Static_assert(sizeof views / sizeof *views == VIEW_END, "every built-in view");
 
 #ifdef S3_BOOT_APPS
+/* The home screen has the library's apps only. The built-in views are the
+ * small launcher's: Clock, Notes and Settings do what they do. */
 void s3_home_app(int index, const char *language, shell_app_t *out)
 {
-    int i = COUNTDOWN + index;
-    if (i >= APPS) {
-        library_app_t a = s3_apps_app(i - APPS, language);
-        /* Until the shell lists again, an app gone from the library shows
-         * without a name and opens nothing. */
-        *out = (shell_app_t){a.id ? a.name : "", a.id ? a.english : "", a.icon,
-                             a.group == OS_GROUP_GAMES ? SHELL_GAMES : 0, a.id ? a.id : ""};
-        return;
-    }
-    /* Ids no package can have. The home screen keeps cards by them. */
-    static const char ids[VIEW_END][LIVE_ID] = {
-        [COUNTDOWN] = "!timer", [STOPWATCH] = "!stopwatch", [SYSTEM] = "!view", [PAD] = "!pad",
-    };
-    *out = (shell_app_t){
-        .id = ids[i],
-        .name = s3_text_in(language, views[i].name),
-        .english = s3_text_in("en", views[i].name),
-        .icon = views[i].icon->data,
-    };
+    library_app_t a = s3_apps_app(index, language);
+    /* Until the shell lists again, an app gone from the library shows
+     * without a name and opens nothing. */
+    *out = (shell_app_t){a.id ? a.name : "", a.id ? a.english : "", a.icon,
+                         a.group == OS_GROUP_GAMES ? SHELL_GAMES : 0, a.id ? a.id : ""};
 }
 
 const uint8_t *s3_home_cover(int index, uint8_t *room)
 {
     (void)room;
-    int i = COUNTDOWN + index;
-    return i >= APPS ? s3_apps_cover(i - APPS) : NULL;
+    return s3_apps_cover(index);
 }
 #endif
 

@@ -176,7 +176,7 @@ static void main_value(const shell_t *sh, int what, item_t *it, int64_t at)
         break;
     }
     case ROW_PORTAL:
-        value = link->usb_portal ? NULL : text_in(l, portal_on(link) ? TEXT_WIFI_ON : TEXT_WIFI_OFF);
+        value = text_in(l, portal_on(link) ? TEXT_WIFI_ON : TEXT_WIFI_OFF);
         break;
     case ROW_INTERNET:
     case ROW_DRIVE:

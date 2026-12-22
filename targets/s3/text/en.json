@@ -56,7 +56,7 @@
   "card_net_paired": "Paired",
   "card_net_failed": "USB Portal unavailable",
   "card_net_keys": "G0  Keep on   Esc  End",
-  "card_net_first": "First end the Portal: System, C, Esc",
+  "card_net_first": "First end the Portal: Settings, Portal, Esc",
   "card_usb_frame": "Invalid USB request",
   "card_usb_declined": "Cancelled",
   "card_usb_timeout": "Connection timed out",

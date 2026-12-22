@@ -266,7 +266,7 @@ typedef struct {
     link_device_t device;
     bool fixed_firmware; /* No update channel. */
     bool card_update;    /* But a file on the card can bring one. */
-    bool usb_portal;     /* The portal over USB is a view of the system's own, without a switch. */
+    bool usb_portal;     /* The portal over USB is a view of the system's own, which starts it. */
     bool no_weather; /* No provider for the Weather face. */
     bool internet;   /* The system has a list of what its apps may contact. */
 } link_t;

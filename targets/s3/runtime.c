@@ -236,9 +236,10 @@ static void motion(void *context, uint32_t now)
 #ifdef S3_CARD
         s3_hid_motion(now, &bus); /* Nothing until an app asks for turns. */
 #endif
-        if (first || d->view == SYSTEM)
+        bool page = d->view < APPS; /* The numbers of System or Settings, not an app. */
+        if (first || page)
             redraw(s, now);
-        result = d->view == SYSTEM ? 100 : 25;
+        result = page ? 100 : 25;
     }
     /* Minimum waits start after the last I2C byte. A zero-delay upload
      * chunk yields to other tasks before continuing. */
@@ -459,6 +460,14 @@ static void card(void *context, uint32_t now)
 {
     session_t *s = context;
     desktop_t *d = s->desktop;
+    if (d->card != CARD_BUSY) {
+#ifdef S3_GUARD
+        /* Settings has said that the new version starts. */
+        if (d->card == CARD_STAGED && d->shell && s3_guard_on() && s3_store_flush())
+            s3_restart();
+#endif
+        return;
+    }
     if (s->reader.ota && d->installing && d->battery < 20)
         d->card = CARD_POWER;
     else
@@ -481,6 +490,7 @@ static void card(void *context, uint32_t now)
             send("@native-verified\n");
         } else if (d->card == CARD_STAGED) {
             send("@native-staged\n");
+            s3_arm(&s->tasks[CARD], now, 1500, 0);
         } else {
             send("@native-rejected\n");
         }
@@ -567,12 +577,12 @@ static void take_input(session_t *s, uint32_t now)
     enum card_status old_card = d->card;
 #endif
 #ifdef S3_GUARD
-    bool page = d->crash;
+    bool page = d->crash || s3_home_error();
 #endif
     if (!dispatch_event(d, &event))
         return;
 #ifdef S3_GUARD
-    if (d->crash && !page) {
+    if (!page && (d->crash || s3_home_error())) {
         s3_crash_t crash;
         char text[S3_CRASH_TEXT];
         if (s3_crash_last(&crash)) {

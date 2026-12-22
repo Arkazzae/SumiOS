@@ -37,6 +37,8 @@ bool s3_home_wifi_step(void);
 bool s3_home_drive(void);
 /* The shell on its first screen, after a view that Settings opened. */
 void s3_home_leave(void);
+/* The page of the last error is open in Settings. */
+bool s3_home_error(void);
 bool s3_home_typing(void);
 bool s3_home_editing(void);
 void s3_home_render(desktop_t *d);
