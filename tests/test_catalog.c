@@ -292,6 +292,44 @@ static void inside(void)
     CHECK_EQ(catalog_find(&c, "clock"), -1);
 }
 
+/* Whoever sends a package chooses its bytes. A page of it that looks like a newer clock is not
+ * taken for one, wherever the writing stops, so the clock that is there stays. */
+static void hostile(void)
+{
+    static uint8_t p[2 * OS_APP_PAGE + 1000];
+    const char *why;
+    make(p, "carrier", "1.0.0", sizeof p, 5);
+    for (int page = 1; page < 3; page++)
+        make(p + page * OS_APP_PAGE, "clock", "9.0.0", 1000, 6);
+    seal(p);
+    static const uint32_t pieces[] = {1, 1000, 2048, 5000};
+    for (size_t i = 0; i < sizeof pieces / sizeof *pieces; i++) {
+        memset(flash, 0xff, SIZE);
+        catalog_t c = fresh();
+        CHECK_EQ(install(&c, b, &why), 0);
+        catalog_writer_t w;
+        catalog_write_start(&w, 1, sizeof p);
+        for (uint32_t done = 0; done < sizeof p;) {
+            uint32_t n = sizeof p - done < pieces[i] ? (uint32_t)sizeof p - done : pieces[i];
+            CHECK(!catalog_write(&c, &w, p + done, n));
+            done += n;
+            /* A scan costs, so where it matters: around the start of each page and at the end. */
+            if (done % OS_APP_PAGE > 2 * pieces[i] + 8 && done < sizeof p)
+                continue;
+            catalog_t seen = fresh();
+            CHECK_EQ(seen.count, 1);
+            CHECK(!strcmp(catalog_app(&seen, 0)->version, "2.0.0"));
+        }
+        CHECK(!catalog_write_end(&c, &w));
+        CHECK(!memcmp(flash + OS_APP_PAGE, p, sizeof p));
+        CHECK(catalog_write(&c, &w, p, 1) != NULL);
+    }
+    catalog_writer_t w;
+    catalog_t c = fresh();
+    catalog_write_start(&w, 1, CATALOG_PAGES_MAX * OS_APP_PAGE + 1);
+    CHECK(catalog_write(&c, &w, p, 1) != NULL);
+}
+
 /* Cuts the power after every step of updating an app, and starts again each time. */
 static void cutting(void)
 {
@@ -420,6 +458,7 @@ int main(void)
     finding();
     older();
     inside();
+    hostile();
     cutting();
     told();
     covers();

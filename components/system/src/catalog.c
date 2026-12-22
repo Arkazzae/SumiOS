@@ -291,18 +291,21 @@ int catalog_room(const catalog_t *c, uint32_t count, uint32_t *most)
 const char *catalog_write(catalog_t *c, catalog_writer_t *w, const void *bytes, uint32_t n)
 {
     const uint8_t *b = bytes;
-    if (n > w->size - w->done)
+    if (n > w->size - w->done || w->size > sizeof w->first / sizeof *w->first * OS_APP_PAGE)
         return "larger than it says";
     while (n) {
         uint32_t at = w->done, k = CATALOG_SECTOR - at % CATALOG_SECTOR, skip = 0;
         k = n < k ? n : k;
         if (!(at % CATALOG_SECTOR) && !erase(c, w->at + at, CATALOG_SECTOR))
             return "it could not be written";
-        for (; at + skip < sizeof w->magic && skip < k; skip++)
-            ((uint8_t *)&w->magic)[at + skip] = b[skip];
+        uint8_t *first = (uint8_t *)&w->first[at / OS_APP_PAGE];
+        for (uint32_t in = at % OS_APP_PAGE; in + skip < sizeof *w->first && skip < k; skip++)
+            first[in + skip] = b[skip];
         if (k > skip && !write(c, w->at + at + skip, b + skip, k - skip))
             return "it could not be written";
-        uint32_t from = at < CRC_FROM ? CRC_FROM : at;
+        if (at >= CRC_FROM)
+            w->sum = catalog_crc(w->sum, b, skip); /* Not in flash yet. */
+        uint32_t from = at + skip < CRC_FROM ? CRC_FROM : at + skip;
         if (at + k > from)
             w->sum = catalog_crc(w->sum, c->flash + w->at + from, at + k - from);
         w->done += k;
@@ -315,10 +318,15 @@ const char *catalog_write(catalog_t *c, catalog_writer_t *w, const void *bytes, 
 const char *catalog_write_end(catalog_t *c, catalog_writer_t *w)
 {
     const os_package_t *p = (const os_package_t *)(const void *)(c->flash + w->at);
-    if (w->done != w->size || w->magic != OS_PACKAGE_MAGIC || p->crc != w->sum ||
+    if (w->done != w->size || w->first[0] != OS_PACKAGE_MAGIC || p->crc != w->sum ||
         p->size != w->size || check(p, w->size, w->size))
         return "damaged";
-    return write(c, w->at, &w->magic, sizeof w->magic) ? NULL : "it could not be written";
+    for (uint32_t page = catalog_pages(p); page--;) {
+        uint32_t at = page * OS_APP_PAGE, n = w->size - at;
+        if (!write(c, w->at + at, &w->first[page], n < sizeof *w->first ? n : sizeof *w->first))
+            return "it could not be written";
+    }
+    return NULL;
 }
 
 int catalog_keep(catalog_t *c, uint32_t page)

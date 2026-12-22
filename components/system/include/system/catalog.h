@@ -74,9 +74,12 @@ const char *catalog_name(const os_package_t *p, const char *language);
 /* The first of `count` pages in a row that no app uses, or -1 and the most there are in `most`. */
 int catalog_room(const catalog_t *c, uint32_t count, uint32_t *most);
 
-/* A package being written, in pieces as they come, to pages that no app uses. */
+/* A package being written, in pieces as they come, to pages that no app uses. The first word of
+ * every page waits until all of it is there. Without it no page starts an app, whatever the bytes
+ * are, so an unfinished package neither shows nor takes the place of an app that is there. */
 typedef struct {
-    uint32_t at, size, done, sum, magic;
+    uint32_t at, size, done, sum;
+    uint32_t first[CATALOG_PAGES_MAX];
 } catalog_writer_t;
 
 static inline void catalog_write_start(catalog_writer_t *w, uint32_t page, uint32_t size)
@@ -85,12 +88,12 @@ static inline void catalog_write_start(catalog_writer_t *w, uint32_t page, uint3
 }
 
 /* Writes the next `n` bytes of the package. Each sector is erased just before the first byte goes
- * into it, one at a time. The first word waits. NULL if they are written, otherwise why not. */
+ * into it, one at a time. NULL if they are written, otherwise why not. */
 const char *catalog_write(catalog_t *c, catalog_writer_t *w, const void *bytes, uint32_t n);
 
-/* Writes the first word once every byte is there, and the checksum of what is in flash and
- * catalog_check agree. NULL if the app is there, otherwise why not. The pages are not scanned
- * again. */
+/* Writes the words that waited once every byte is there, and the checksum of what is in flash and
+ * catalog_check agree. The one that makes it an app goes last. NULL if the app is there, otherwise
+ * why not. The pages are not scanned again. */
 const char *catalog_write_end(catalog_t *c, catalog_writer_t *w);
 
 /* After a package was written at `page`: takes away the other version of its app and finds the
