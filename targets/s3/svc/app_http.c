@@ -227,13 +227,16 @@ bool access_agree(const char *id, const char *section, size_t room, char *work)
     int n = access_load(id, work, RULES_ACCOUNT);
     if (n == -2)
         return false;
-    if (n < 0)
-        work[n = 0] = 0;
-    /* The last word goes, the values stay. */
-    size_t old = strncmp(work, "agreed ", 7) ? 0 : strcspn(work, "\n") + 1;
-    if (old > (size_t)n)
-        old = (size_t)n;
-    size_t rest = (size_t)n - old;
+    size_t old = 0, rest = 0;
+    if (n > 0) {
+        /* The last word goes, the values stay. */
+        old = strncmp(work, "agreed ", 7) ? 0 : strcspn(work, "\n") + 1;
+        if (old > (size_t)n)
+            old = (size_t)n;
+        rest = (size_t)n - old;
+    } else {
+        work[0] = 0;
+    }
     if (LINE + rest >= RULES_ACCOUNT) {
         vault_wipe(work, RULES_ACCOUNT);
         return false;
