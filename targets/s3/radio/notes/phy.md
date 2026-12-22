@@ -976,9 +976,29 @@ and 2480 MHz after every hop start, where our own step had chosen `e5` or
 `e6`, `d4`, and `ae` or `af` [measured]. The module writes the PLL from its
 own memory: 85 frequencies, three words each, with the nine-bit cap in the
 first and the divider in the second [static, `get_rf_freq_init`,
-`wr_rf_freq_mem`]. Our code does not fill that memory. So the values must
-have been left by an earlier run of libphy, and a board where libphy has
-not run since power-on may be tuned wrongly after `PHY_OK` [hypothesis].
+`wr_rf_freq_mem`]. Our code does not fill that memory. The old logs show
+what is in it [measured]:
+
+- With the domain on and before our PHY ran, address 0 (2400 MHz) held
+  `00fb87e7` in the last run before the power was off
+  (`20261221-191916-b3n-m2d`) and `000186e9` in the first run after it
+  (`20261221-222252-c-powercycle`). Both have the form of libphy's cap
+  word. The all-zero start state in those logs was read before our code
+  switched the domain on.
+- `000186e9` then stayed for eight more runs, each after a chip reset and a
+  boot of the installed system (to `20261222-005456-survey-2`). So a reset
+  keeps the memory, and the system does not fill it at every boot.
+- After the start on channel 11, address `7c` held `315ddd` in every run,
+  the divider of 2441 MHz.
+- The cap after the hop start on channel 11 was `bb` in the runs before the
+  power was off and `bd` in the three after it: it follows the memory.
+
+So libphy had filled the memory before `20261221-222252-c-powercycle` ran.
+Either it ran after power-on, or the reference run before the power was
+off (`20261221-191959-b3n-ref3`) filled it and the memory was never without
+supply; the logs do not tell. That run says nothing about a board where libphy has never run. There
+the hop start may leave the PLL on a wrong frequency after `PHY_OK`
+[hypothesis].
 
 ### B3: product image against the reference, same hour
 
@@ -1009,8 +1029,9 @@ channel 1: the Mac scan before the runs had the strong networks there
 
 `20261221-222252-c-powercycle` was the first run after the board had been
 without power, with the PHY of the B3 runs and captured calibration. It
-received as before, so the start does not depend on what an earlier run
-left behind.
+received as before. The hop module's memory was already filled then (see
+"Tuning by frequency"), so this does not show a start on a board where
+libphy has not run.
 
 `20261221-225803-rxcal-1` ran the calibration described above. The same
 image as in the cold start, with captured calibration, followed one minute
