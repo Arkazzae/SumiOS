@@ -70,15 +70,6 @@ uses the stack yet. Tests cover the client features.
 
 UDP sockets and TCP connections are caller-owned structures.
 
-* `ip_echo_open` turns an `ip_udp_t` into an echo socket for one link and
-  `ip_echo_send` sends a request. The socket has port 0, which no
-  datagram matches. It gets every echo reply of its link that has a right
-  checksum. The caller compares the identifier, the sequence number, the
-  sender and the data, and keeps the time. `ip_udp_close` closes it.
-* `ip_neighbour` tells the MAC of a host on the link's subnet from the ARP
-  cache. It asks nobody. `ip_way` tells the link for an address.
-* `ip_udp_forget` closes every socket inside a piece of memory without
-  touching it, for memory whose owner can no longer close them.
 * `ip_tcp_connect` opens a connection.
 * `ip_tcp_listen` hands incoming SYNs to free connections from a pool.
 * `ip_tcp_read`, `ip_tcp_peek` and `ip_tcp_consume` take received bytes.
@@ -119,10 +110,10 @@ Sizes for the Xtensa build at `-Os`:
 
 | Code and constants | Bytes |
 | --- | ---: |
-| core.c | 5,036 |
+| core.c | 4,476 |
 | tcp.c | 6,568 |
 | dhcp.c | 2,559 |
-| dns.c | 2,851 |
+| dns.c | 2,844 |
 | sntp.c | 956 |
 | opencores.c, QEMU only | 655 |
 
@@ -142,8 +133,8 @@ connect beyond it returns `IP_EFULL`.
 * IPv6, IP options on output, fragmentation and reassembly. Every
   fragment is dropped and counted in `stats.fragments`. Packets are
   sent with DF set and are at most 1500 bytes.
-* Forwarding between links. ICMP other than echo. No ICMP
-  errors are sent or used.
+* Forwarding between links. ICMP other than echo. No ICMP errors are
+  sent or used.
 * TCP window scaling, SACK, timestamps and urgent data. Out-of-order
   segments are dropped with a duplicate ACK, and the peer resends them.
   The receive window is at most 65,535 bytes.
@@ -152,13 +143,29 @@ connect beyond it returns `IP_EFULL`.
   truncated answer fails with `DNS_ETRUNCATED`.
 * NTP authentication and clock slewing. SNTP sets the time in one step.
 
+## Echo and neighbours
+
+* `ip_echo_open` turns an `ip_udp_t` into an echo socket for one link and
+  `ip_echo_send` sends an ICMP echo request (RFC 792). The socket has port
+  0, which no datagram matches. It gets every echo reply of its link that
+  has a right checksum. The caller compares the identifier, the sequence
+  number, the sender and the data, and keeps the time. `ip_udp_close`
+  closes it.
+* `ip_neighbour` tells the MAC of a host on the link's subnet from the ARP
+  cache. It asks nobody. `ip_way` tells the link for an address.
+* `ip_udp_forget` closes every socket inside a piece of memory without
+  touching it, for memory whose owner can no longer close them.
+
+They add 569 bytes to `core.c`. [test_ip_core.c](../tests/test_ip_core.c)
+covers them.
+
 ## Tests
 
 `make test` builds the host tests with AddressSanitizer and UBSan:
 
 * [test_ip_core.c](../tests/test_ip_core.c): the RFC 1071 checksum
   example, ARP answers, retries, expiry and static entries, routing
-  limits, echo in both directions, input checks, UDP and multicast, and 200,000 random or
+  limits, echo, input checks, UDP and multicast, and 200,000 random or
   damaged frames.
 * [test_ip_tcp.c](../tests/test_ip_tcp.c): a scripted peer for
   handshakes, ISNs, RTO values, loss, fast retransmit, zero windows,

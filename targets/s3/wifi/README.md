@@ -377,14 +377,6 @@ service stack, waits up to 10 seconds for DHCP and then reports it
 online. The clock is asked for when it is unset or a day old, or on
 "sync now". A search while online leaves the channel for about 1.6 seconds.
 
-**What it tells.** The network it is joined to, and what the last search
-heard: each name with the channel, signal and security of its strongest
-access point, and for every channel the strongest signal of any, with a name
-or without. The security is what the beacon says, also for a network that this
-station cannot join. A search that did not end tells nothing, and what it
-heard goes with the borrowed memory. `s3_wifi_searching` and
-`s3_wifi_searched` say when to look.
-
 **Passwords.** They stay in the store. One is copied into the borrowed
 memory for a join and wiped once the network is joined or given up. The
 station holds a copy until it is connected. After WPA2 it keeps the
@@ -398,6 +390,18 @@ driver's ring. `s3_wifi_recall()` takes them back at once: a connection
 says goodbye and ends, and every key is wiped. Without the memory a
 request ends with "No memory for Wi-Fi". When memory is lent again,
 a service that still waits gets its connection.
+
+### What the manager tells
+
+`s3_wifi_joined` tells the network it is joined to, with a signal that follows
+its beacons, a quarter of the way with each. `s3_wifi_near` tells each
+name that the last search heard, with the channel, signal and security of its
+strongest access point, and `s3_wifi_loudest` the strongest signal of any on a
+channel, with a name or without. The security is what the beacon says, also
+for a network that this station cannot join. A search that did not end tells
+nothing, and what it heard goes with the borrowed memory. `s3_wifi_searching`
+and `s3_wifi_searched` say when to look. This takes 733 bytes of code and 64
+of the borrowed ones. [Toolkit](../svc/README.md#toolkit) uses it.
 
 ## Radio
 
@@ -469,9 +473,9 @@ network with the station, so four entries are enough. Then:
 
 | Item | Bytes |
 | --- | --- |
-| `manager.c`, code | 8,234 |
+| `manager.c`, code | 7,460 |
 | `manager.c`, static | 140 |
-| Borrowed: station, target, and what the last search heard | 5,504 |
+| Borrowed: station, target and signal table | 5,504 |
 | `radio.c`, code | 1,931 |
 | `system.c` and `owner.c`, code | 1,350 |
 | `system.c` and `owner.c`, static, with the 80 of `s3_radio_t` | 220 |

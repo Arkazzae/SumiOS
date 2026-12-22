@@ -459,9 +459,7 @@ The rules of the static part:
   fail after 10 s.
 * **What an ended or broken fiber holds** goes back: when `tasks.c`
   sees the task end, and otherwise at the next take. TLS is cleared,
-  TCP closed without close_notify and the connection wiped. Sockets in a
-  lease that its fiber did not return leave the stack's list first
-  (`svc_sockets_forget`), so a late packet writes nothing there.
+  TCP closed without close_notify and the connection wiped.
 * **Task stacks of 10,240 bytes**: 1.5 times the deepest measured peak,
   6,672 for the update check (News 5,856, Nami 6,272, Chat 3,648,
   Weather 3,808, Store 4,880 and 5,680, update install 4,720). The
