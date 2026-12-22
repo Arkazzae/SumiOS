@@ -200,7 +200,7 @@ loader takes the data's from the image, within
 instruction bus only, so it takes whole words and no constant that is read as
 bytes. Its code travels in the mapped payload, behind the constants, and the
 start copies it and reads each word back; a word that does not hold restarts
-with stop 2. What runs before that, the vectors and the fault handler stay in
+with stop 3. What runs before that, the vectors and the fault handler stay in
 the window. When resident code no longer fits, the link stops and names the
 section: take a function out of the hot group of
 [resident.list](boot/resident.list) first, or move a group across its `@sram0`
@@ -509,7 +509,8 @@ at 00000010 build 1a2b3c4d
 ```
 
 The system's own stops are `stop`: 0 for a changed stack guard, 1 for the
-panel, 2 for cache sizes that did not take.
+panel, 2 for cache sizes that did not take, 3 for a word of SRAM0 that did not
+hold.
 
 The number after `fault` is the CPU's EXCCAUSE, after `break` and `stack` its
 DEBUGCAUSE, `task` the place in the task

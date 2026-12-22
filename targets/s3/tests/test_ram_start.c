@@ -267,7 +267,7 @@ static void sram0(void)
             sram0_copy(to, from, WORDS);
             CHECK(!"a word that did not hold went unnoticed");
         }
-        CHECK_EQ(stopped_why, 2);
+        CHECK_EQ(stopped_why, 3);
         CHECK(!strcmp(said, "!sram0\n"));
         /* Nothing is written after it. */
         if (at + 1 < WORDS)

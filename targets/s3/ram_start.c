@@ -25,13 +25,13 @@ extern void enable_d(uint32_t autoload);
 extern void config_i(uint32_t size, uint8_t ways, uint8_t line);
 extern void config_d(uint32_t size, uint8_t ways, uint8_t line);
 
-enum { CACHE_STOP = 2 }; /* After runtime.c's 0 and 1, see s3_fault_stop. */
+enum { CACHE_STOP = 2, SRAM0_STOP = 3 }; /* After runtime.c's 0 and 1, see s3_fault_stop. */
 
 /* This runs before s3_guard_boot, so the run in RTC memory is still the one
  * before, or rubbish after power-up. The record must not name its app, build
  * or uptime, only this image. s3_crash_boot, which would begin the run, lies
  * in flash. Not inlined, so that resident.list can name it. */
-static __attribute__((noinline, noreturn)) void start_failed(const char *line)
+static __attribute__((noinline, noreturn)) void start_failed(const char *line, unsigned why)
 {
     emit(line);
     /* The restart resets the UART with whatever it still holds. */
@@ -40,7 +40,7 @@ static __attribute__((noinline, noreturn)) void start_failed(const char *line)
     memset(run, 0, sizeof *run);
     run->build = OTA_RUNNING->resident.digest[0];
     memcpy(run->version, OTA_RUNNING->version, sizeof run->version - 1);
-    s3_fault_stop(CACHE_STOP);
+    s3_fault_stop(why);
 }
 
 /* Two instructions a word, where start.S needs three. */
@@ -71,7 +71,7 @@ void s3_ram_start(void)
      * ranges may be touched: a larger cache would own part of them. */
     if ((REG(0x600c4000) & 5) != 1 || (REG(0x600c4060) & 5) != 1) {
         static char line[] = "!cache-mode\n"; /* In .data, not in flash. */
-        start_failed(line);
+        start_failed(line, CACHE_STOP);
     }
     for (const s3_ram_buffer_t *b = s3_ram_buffers; b->bytes; ++b)
         clear((uint32_t *)b->at, b->bytes / 4);
@@ -93,7 +93,7 @@ static inline __attribute__((always_inline)) void sram0_copy(uint32_t *to, const
         SRAM0_PUT(to + i, word);
         if (SRAM0_GET(to + i) != word) {
             static char line[] = "!sram0\n";
-            start_failed(line);
+            start_failed(line, SRAM0_STOP);
         }
     }
 }
