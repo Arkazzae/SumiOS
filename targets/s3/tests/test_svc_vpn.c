@@ -6,18 +6,28 @@
  * server, the WireGuard peer (wg_peer.c) and, behind the tunnel, the
  * host whose address is in AllowedIPs. Every frame the device sends is
  * checked: none may carry that address outside the tunnel. Time is
- * virtual and nothing leaves the process. */
+ * virtual and nothing leaves the process.
+ *
+ * The last case takes the arena (arena.c) from under the tunnel. */
+#include "arena_block.h"
+#include "idle.h"
 #include "ip_wire.h"
+#include "package.h"
 #include "test.h"
 #include "vpn/vpn.h"
 #include "wg_peer.h"
+#include "../app.h"
+#include "../arena.h"
+#include "../playback.h"
 #include "../svc/net.h"
 #include "../svc/room.h"
 #include "../svc/stack.h"
 #include "../svc/svc.h"
+#include "../svc/system.h"
 #include "../svc/tasks.h"
 #include "../svc/transport.h"
 #include "../svc/vpn.h"
+#include "../wifi/system.h"
 #include "freertos/task.h"
 
 _Static_assert(SVC_TASKS == 2 && SVC_ROOM_STACKS == 1, "the test expects the board's room");
@@ -113,8 +123,9 @@ static uint8_t peer_rx[PEERS][2048], peer_tx[PEERS][2048];
 static peer_t peer;
 static uint32_t client;
 static uint16_t client_port;
-static bool mute_dns, mute_ntp, mute_peer;
-static unsigned leaks, initiations, inner_packets, requests;
+/* With mute_close the echo never closes its side, so ours waits for a FIN. */
+static bool mute_dns, mute_ntp, mute_peer, mute_close;
+static unsigned leaks, initiations, inner_packets, requests, resets;
 
 static void answer_dns(void *context, ip_udp_t *socket, const ip_datagram_t *d)
 {
@@ -218,10 +229,12 @@ static void serve(void)
         size_t n = ip_tcp_read(c, b, sizeof b);
         if (n)
             ip_tcp_write(c, b, n);
-        if (ip_tcp_state(c) == IP_TCP_CLOSE_WAIT && !c->rx_used)
+        if (ip_tcp_state(c) == IP_TCP_CLOSE_WAIT && !c->rx_used && !mute_close)
             ip_tcp_shutdown(c);
-        if (ip_tcp_state(c) == IP_TCP_CLOSED)
+        if (ip_tcp_state(c) == IP_TCP_CLOSED) {
+            resets += ip_tcp_error(c) == IP_ERESET;
             ip_tcp_release(c);
+        }
     }
 }
 
@@ -284,8 +297,8 @@ static void world(bool with_link)
     uint8_t seed[32] = {1};
     link_down();
     profile = by_address;
-    mute_dns = mute_ntp = mute_peer = clock_set = false;
-    leaks = initiations = inner_packets = requests = 0;
+    mute_dns = mute_ntp = mute_peer = mute_close = clock_set = false;
+    leaks = initiations = inner_packets = requests = resets = 0;
     svc_net_start(seed, set_time, now);
     seed[0] = 2;
     ip_init(&server, seed, now);
@@ -959,6 +972,149 @@ static void keys(void)
              "10.0.0.1");
 }
 
+/* ---- The arena ------------------------------------------------------------- */
+
+/* The tunnel, the tasks, the room and the TCP stack are the real ones. No
+ * music plays, Wi-Fi and the heap have nothing to let go, and the page does
+ * what app_host.c does. */
+void s3_play_refuse(bool refuse)
+{
+    (void)refuse;
+}
+
+void s3_play_stop(void) {}
+
+bool s3_play_open(void)
+{
+    return false;
+}
+
+uint8_t *s3_app_buffer(unsigned size)
+{
+    REQUIRE(size == OS_APP_PAGE);
+    return svc_room_recall() ? page : NULL;
+}
+
+unsigned svc_heap_used(void)
+{
+    return 0;
+}
+
+bool s3_wifi_close(unsigned who)
+{
+    (void)who;
+    return true;
+}
+
+void s3_wifi_open(unsigned who)
+{
+    (void)who;
+}
+
+static bool connected_through;
+
+/* A service with a connection through the tunnel that it has not finished
+ * with: it closes it when it is cancelled. */
+static void keeper(void *arg)
+{
+    (void)arg;
+    asked = svc_tcp_open("10.9.0.1", ECHO);
+    int want = SVC_TCP_WRITABLE;
+    if (asked >= 0 && s3_fiber_park(ready, &want, 5000)) {
+        connected_through = true;
+        s3_fiber_park(never, NULL, S3_FIBER_FOREVER);
+    }
+    if (asked >= 0)
+        svc_tcp_close(asked);
+    vTaskDelete(NULL);
+}
+
+/* A service that is done with its connection outside the tunnel. */
+static void leaver(void *arg)
+{
+    (void)arg;
+    asked = svc_tcp_open("10.0.0.1", ECHO);
+    int want = SVC_TCP_WRITABLE;
+    if (asked >= 0 && s3_fiber_park(ready, &want, 5000))
+        connected_through = true;
+    if (asked >= 0)
+        svc_tcp_close(asked);
+    vTaskDelete(NULL);
+}
+
+/* The bytes of ram_arena from `from` to before `to` are all `value`. */
+static bool all(size_t from, size_t to, uint8_t value)
+{
+    while (from < to)
+        if (ram_arena[from++] != value)
+            return false;
+    return true;
+}
+
+/* A tunnel that is up, the arena taken from under it and given back: with
+ * nothing else going on, with a connection open through the tunnel, and with
+ * one outside it that is closed on this side and still waits for the peer's
+ * FIN. */
+static void arena(void)
+{
+    enum { QUIET, THROUGH, LINGERING };
+    for (int what = QUIET; what <= LINGERING; ++what) {
+        world(true);
+        connect();
+        run_request();
+        if (what == LINGERING) {
+            mute_close = true;
+            connected_through = false;
+            REQUIRE(create(leaver, NULL) == pdPASS);
+            turns(200);
+            REQUIRE(connected_through && !live_tasks() && svc_stack_busy() == 1 && !resets);
+        }
+        if (what == THROUGH) {
+            connected_through = false;
+            REQUIRE(create(keeper, NULL) == pdPASS);
+            for (unsigned i = 0; i < 1000 && !connected_through; ++i)
+                turn();
+            REQUIRE(connected_through && svc_stack_busy() == 1 && !leaks);
+        }
+
+        memset(ram_arena, 0x5a, sizeof ram_arena);
+        uint32_t since = now;
+        s3_arena_t got;
+        while ((got = s3_arena_take(now, 64)) == S3_ARENA_WAIT && now - since < 2 * S3_ARENA_WAIT_MS)
+            turn();
+        REQUIRE(got == S3_ARENA_READY && now - since < S3_ARENA_WAIT_MS);
+        REQUIRE(state() == VPN_OFF && !vpn_busy() && !live_tasks() && !svc_stack_busy());
+        svc_room_stats_t room = svc_room_stats();
+        REQUIRE(!room.used && !room.leases && !room.lent && !room.waiting);
+        REQUIRE(all(0, ARENA_BYTES, 0) && all(ARENA_BYTES, sizeof ram_arena, 0x5a));
+        /* A lingering handle was reset, not waited for. */
+        turns(20);
+        REQUIRE(what != LINGERING || resets == 1);
+        mute_close = false;
+
+        /* The page is the arena's: a write to it, or to the room's
+         * connection or the TCP buffers, which their own files poison,
+         * stops the test. */
+        s3_idle(page, sizeof page);
+        REQUIRE(create(request, NULL) == pdFAIL && !pool_free());
+        unsigned sessions = initiations;
+        turns(SVC_STACK_LINGER + 1000);
+        REQUIRE(initiations == sessions && !leaks && !svc_stack_busy());
+        REQUIRE(all(0, ARENA_BYTES, 0));
+        s3_busy(page, sizeof page);
+
+        s3_arena_give();
+        REQUIRE(state() == VPN_STARTING);
+        held_until(VPN_CONNECTED, 60000);
+        REQUIRE(initiations > sessions && !leaks);
+        unsigned inside = inner_packets;
+        svc_room_lend(page, sizeof page); /* as the next app's open does */
+        run_request();
+        REQUIRE(inner_packets > inside && !leaks);
+        done();
+    }
+}
+
 int main(void)
 {
     keys();
@@ -973,6 +1129,7 @@ int main(void)
     mode();
     closed();
     order();
+    arena();
     printf("svc vpn: %u s of virtual time\n", now / 1000);
     TEST_END();
 }

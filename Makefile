@@ -505,16 +505,21 @@ S3_IDLE = -DS3_IDLE_TEST $(shell $(CC) -mllvm -asan-opt-globals=0 -x c -fsyntax-
 # The stream player (svc/play.c), the play_* calls (svc/player.c) and
 # music_command (svc/music.c) feeding
 # the native player against a local server that paces the repository's
-# test MP3s by the client's virtual clock.
+# test MP3s by the client's virtual clock. The last cases take the arena
+# (arena.c) from under them.
 S3_SVC_PLAY := $(addprefix targets/s3/svc/,room.c conn.c http.c rules.c tasks.c trust.c play.c player.c music.c album_fetch.c) targets/s3/playback.c \
-               targets/s3/fiber.c targets/s3/tests/fiber_host.c targets/s3/tests/svc_posix.c targets/s3/tests/lockstep.c targets/s3/tls/client.c
+               targets/s3/fiber.c targets/s3/tests/fiber_host.c targets/s3/tests/svc_posix.c targets/s3/tests/lockstep.c targets/s3/tls/client.c \
+               targets/s3/arena.c
 $(BUILD)/test_s3_svc_play: targets/s3/tests/test_svc_play.c $(S3_SVC_PLAY) $(S3_TLS_CHAIN) $(S3_TLS) \
                            $(S3_TLS_HEADERS) targets/s3/tests/idle.h targets/s3/playback.h components/system/src/direct/direct.h \
                            $(wildcard targets/s3/svc/*.h targets/s3/svc/compat/*.h targets/s3/svc/compat/*/*.h) \
-                           targets/s3/fiber.h targets/s3/tests/svc_posix.h targets/s3/tests/lockstep.h $(OBJECTS) $(HEADERS)
+                           targets/s3/fiber.h targets/s3/tests/svc_posix.h targets/s3/tests/lockstep.h $(OBJECTS) $(HEADERS) \
+                           targets/s3/arena.h targets/s3/tests/arena_block.h $(wildcard targets/s3/wifi/*.h) \
+                           sdk/package.h $(BUILD)/ram/ram_plan.h
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) $(SAN) $(OPENSSL_FLAGS) -DSVC_TEST_TRUST -DS3_BOOT_APPS $(S3_IDLE) -Itargets/s3 -Itargets/s3/tls \
-	    -Itargets/s3/svc/compat -Icomponents/system/src/direct -Itargets/s3/tests -o $@ $< $(S3_SVC_PLAY) \
+	    -Itargets/s3/svc/compat -Icomponents/system/src/direct -Itargets/s3/tests -I$(BUILD)/ram -Isdk \
+	    -o $@ $< $(S3_SVC_PLAY) \
 	    targets/s3/tests/tls_chain.c $(S3_TLS) $(OBJECTS) $(LDLIBS) -lssl -lcrypto -lpthread
 
 # GitHub and Docker on the same seam, against a local GitHub REST server and
@@ -1169,13 +1174,15 @@ $(BUILD)/test_s3_svc_room: targets/s3/tests/test_svc_room.c targets/s3/svc/room.
 # task pool it holds, on the real network, against the scripted WireGuard peer.
 S3_SVC_VPN := $(addprefix targets/s3/svc/,vpn.c tasks.c room.c net.c stack.c) \
               targets/s3/fiber.c targets/s3/scheduler.c targets/s3/tests/fiber_host.c targets/s3/tests/wg_peer.c \
-              $(addprefix components/vpn/,wg_profile.c wg_transport.c openvpn.c)
+              $(addprefix components/vpn/,wg_profile.c wg_transport.c openvpn.c) targets/s3/arena.c
 $(BUILD)/test_s3_svc_vpn: targets/s3/tests/test_svc_vpn.c $(S3_SVC_VPN) $(S3_IP) $(S3_IP_HEADERS) $(S3_WG) \
                           $(wildcard targets/s3/wg/*.h targets/s3/svc/*.h targets/s3/svc/compat/*/*.h) \
-                          targets/s3/fiber.h targets/s3/tests/wg_peer.h $(VPN_HEADERS)
+                          targets/s3/fiber.h targets/s3/tests/wg_peer.h $(VPN_HEADERS) targets/s3/arena.h \
+                          targets/s3/tests/arena_block.h targets/s3/tests/idle.h $(wildcard targets/s3/wifi/*.h) \
+                          sdk/package.h $(BUILD)/ram/ram_plan.h
 	@mkdir -p $(@D)
-	$(CC) $(CFLAGS) $(SAN) $(OPENSSL_FLAGS) -Itargets/s3/tls -Itargets/s3/svc/compat -Icomponents/vpn \
-	    -Icomponents/vpn/include -o $@ $< $(S3_SVC_VPN) $(S3_IP) \
+	$(CC) $(CFLAGS) $(SAN) $(OPENSSL_FLAGS) -DS3_BOOT_APPS $(S3_IDLE) -Itargets/s3/tls -Itargets/s3/svc/compat \
+	    -Icomponents/vpn -Icomponents/vpn/include -I$(BUILD)/ram -Isdk -o $@ $< $(S3_SVC_VPN) $(S3_IP) \
 	    $(filter-out targets/s3/boot/loader/sha256.c,$(S3_WG)) -lcrypto -lpthread
 
 # The job layer for the open app on host fibers and the room, with a

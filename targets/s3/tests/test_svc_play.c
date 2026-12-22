@@ -10,7 +10,9 @@
  * stalls and retries run on virtual time and still mean what they would
  * on the device. The clock moves in lockstep with the server
  * (lockstep.h), never with the host's own clock, so a slow or busy host
- * takes longer but sees the same run. Nothing leaves 127.0.0.1. */
+ * takes longer but sees the same run. Nothing leaves 127.0.0.1.
+ *
+ * The last cases take the arena (arena.c) from under all of it. */
 #include <errno.h>
 #include <fcntl.h>
 #include <netinet/in.h>
@@ -31,14 +33,22 @@
 #include "svc_posix.h"
 #include "idle.h"
 #include "../app.h"
+#include "../arena.h"
+#include "arena_block.h"
 #include "../card/files.h"
 #include "../fiber.h"
 #include "../i2s.h"
 #include "../playback.h"
 #include "../svc/play.h"
 #include "../svc/room.h"
+#include "../svc/stack.h"
 #include "../svc/svc.h"
+#include "../svc/system.h"
 #include "../svc/tasks.h"
+#include "../svc/vpn.h"
+#include "../wifi/system.h"
+#include "freertos/task.h"
+#include "package.h"
 #include "audio/mp3.h"
 #include "player/resample.h"
 #include "player/ring.h"
@@ -373,6 +383,10 @@ static void respond(peer_t *p, int connection)
         snprintf(head, sizeof head, "HTTP/1.1 200 OK\r\nContent-Type: audio/x-mpegurl\r\n"
                  "Content-Length: %zu\r\n\r\n%s", strlen(body), body);
         peer_write(p, head, strlen(head));
+    } else if (strstr(line, " /silent ")) {
+        /* Takes the request and never answers: until the client closes. */
+        char byte;
+        while (peer_read(p, &byte, 1, true) > 0) {}
     } else if (strstr(line, " /rest/stream.view?")) {
         /* A Subsonic track: one copy of the file, with its length. */
         snprintf(head, sizeof head, "HTTP/1.1 200 OK\r\nContent-Type: audio/mpeg\r\n"
@@ -1303,6 +1317,160 @@ static void refusal(void)
     music.there = false;
 }
 
+/* ---- The arena ------------------------------------------------------------- */
+
+/* The player, the stream, its task, the room and the pool's hold are the
+ * real ones. There is no tunnel, the page does what app_host.c does, and
+ * Wi-Fi and the heap have nothing to let go. */
+void svc_vpn_pause(void) {}
+
+void svc_vpn_resume(void)
+{
+    svc_tasks_hold(false, NULL);
+}
+
+uint8_t *s3_app_buffer(unsigned size)
+{
+    REQUIRE(size <= sizeof lent_page);
+    return svc_room_recall() ? lent_page : NULL;
+}
+
+/* The transport is the host's sockets (svc_posix.c), not svc/stack.c: a
+ * socket closes with its connection, so there is nothing to drop, and one
+ * still open counts as a busy handle. */
+void svc_stack_drop(void) {}
+
+unsigned svc_stack_busy(void)
+{
+    return svc_posix_open_count();
+}
+
+unsigned svc_heap_used(void)
+{
+    return 0;
+}
+
+bool s3_wifi_close(unsigned who)
+{
+    (void)who;
+    return true;
+}
+
+void s3_wifi_open(unsigned who)
+{
+    (void)who;
+}
+
+static void nothing(void *arg)
+{
+    (void)arg;
+    vTaskDelete(NULL);
+}
+
+/* The bytes of ram_arena from `from` to before `to` are all `value`. */
+static bool all(size_t from, size_t to, uint8_t value)
+{
+    while (from < to)
+        if (ram_arena[from++] != value)
+            return false;
+    return true;
+}
+
+/* A take, one call a turn until it answers, a while with the arena taken,
+ * and the give. */
+static void take_and_give(void)
+{
+    memset(ram_arena, 0x5a, sizeof ram_arena);
+    uint32_t since = run.now;
+    s3_arena_t got;
+    while ((got = s3_arena_take(run.now, 64)) == S3_ARENA_WAIT && run.now - since < 2 * S3_ARENA_WAIT_MS)
+        pass();
+    CHECK_EQ(got, S3_ARENA_READY);
+    CHECK(run.now - since < S3_ARENA_WAIT_MS);
+
+    CHECK(!s3_play_open() && !s3_play_pending() && !s3_play->count);
+    svc_room_stats_t room = svc_room_stats();
+    CHECK_EQ(room.used, 0);
+    CHECK_EQ(room.waiting, 0);
+    CHECK_EQ(room.leases, 0);
+    CHECK_EQ(room.lent, 0);
+    CHECK_EQ(svc_tasks_step(run.now), 0);
+    CHECK_EQ(svc_posix_open_count(), 0);
+    CHECK_EQ(held, 0);
+    CHECK(all(0, ARENA_BYTES, 0));
+    CHECK(all(ARENA_BYTES, sizeof ram_arena, 0x5a));
+
+    /* Its owners' memory is the arena's now: a write to the page stops the
+     * test here or at the check below, and the player's decoder and the
+     * room's connection are poisoned by their own files. */
+    s3_idle(lent_page, sizeof lent_page);
+    unsigned connections = svc_posix_connections();
+    int served = shared->connections;
+    CHECK(!play_one("http://radio.example.test/icy", NULL));
+    s3_play_pause(false);
+    s3_play_move(1);
+    CHECK(xTaskCreatePinnedToCore(nothing, "no", SVC_TASK_ASK, NULL, 1, NULL, 0) == pdFAIL);
+    CHECK(play_for(3000, NULL));
+    CHECK_EQ(svc_posix_connections(), connections);
+    CHECK_EQ(shared->connections, served);
+    CHECK(all(0, ARENA_BYTES, 0));
+    s3_busy(lent_page, sizeof lent_page);
+    s3_arena_give();
+    size_t size;
+    CHECK(!s3_arena(&size) && !s3_arena_state());
+}
+
+/* The same stream again, sample for sample. */
+static void plays_again(void)
+{
+    fresh("cbr128", 16000, 48000, 1000, 777);
+    lend(RADIO_PAGE);
+    CHECK(play_one("http://radio.example.test/icy", "Live"));
+    CHECK(play_for(4000, playing));
+    CHECK(play_for(3000, NULL));
+    CHECK(playing() && !run.underruns);
+    CHECK(run.samples > 2 * PLAYER_RATE);
+    CHECK_EQ(run.hash, reference(run.samples));
+    finish();
+}
+
+static bool connecting(void)
+{
+    return svc_room_stats().used == 1;
+}
+
+static void arena(void)
+{
+    /* While a stream plays. */
+    fresh("cbr128", 16000, 48000, 1000, 777);
+    lend(RADIO_PAGE);
+    CHECK(play_one("http://radio.example.test/icy", "Live"));
+    CHECK(play_for(4000, playing));
+    CHECK(play_for(2000, NULL) && playing());
+    CHECK_EQ(run.hash, reference(run.samples));
+    take_and_give();
+    plays_again();
+
+    /* While it is still connecting, over TLS, with the room's connection. */
+    fresh("cbr128", 16000, 48000, 1000, 777);
+    lend(RADIO_PAGE);
+    CHECK(play_one("https://radio.example.test/icy", NULL));
+    CHECK(play_for(3000, connecting));
+    CHECK(s3_play->state == OS_STARTING);
+    take_and_give();
+    plays_again();
+
+    /* While the server does not answer. */
+    fresh("cbr128", 16000, 48000, 1000, 777);
+    lend(RADIO_PAGE);
+    CHECK(play_one("https://radio.example.test/silent", NULL));
+    CHECK(play_for(2000, NULL));
+    CHECK(s3_play->state == OS_STARTING && connecting() && svc_posix_open_count() == 1);
+    CHECK(strstr(shared->log, "GET /silent "));
+    take_and_give();
+    plays_again();
+}
+
 int main(void)
 {
     signal(SIGPIPE, SIG_IGN);
@@ -1364,6 +1532,7 @@ int main(void)
     small_ring("s320", 40000);
     nami();
     refusal();
+    arena();
 
     stop_server();
     chain_free(&ca);
