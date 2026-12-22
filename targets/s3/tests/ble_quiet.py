@@ -1,4 +1,4 @@
-"""Checks that the passive Bluetooth LE receiver cannot transmit.
+"""Checks that a build without S3_BLE_TX cannot transmit Bluetooth LE.
 
 1. core.c needs nothing but the C library's memory functions, and scan.c
    only core.c besides: no link layer, no library, no ROM routine. For the
@@ -8,6 +8,14 @@
    passes on both as they are and fails on every broken copy below. In
    the "blind" copies the driver's own check is removed too, so that the
    model has to notice.
+4. peripheral.c, the driver that can transmit, compiles without S3_BLE_TX
+   to the very object an empty file gives: no function, no register
+   address, nothing it calls. A build with the switch must show all of
+   it, or this check sees nothing.
+5. Linked with it, core.c and scan.c give the same image as without, and
+   neither names a function of it or of the link layer.
+6. Nothing in the tree turns the switch on except host tests, and its
+   receive side is set up word for word as in scan.c.
 
     python3 targets/s3/tests/ble_quiet.py
 """
@@ -21,6 +29,13 @@ import tempfile
 ROOT = Path(__file__).resolve().parents[3]
 CORE = ROOT / "targets/s3/ble/core.c"
 SCAN = CORE.with_name("scan.c")
+DRIVER = CORE.with_name("peripheral.c")
+SWITCH = "S3_BLE_TX"
+# The driver, its papers, its model and its host tests.
+MAY_NAME = {"targets/s3/ble/peripheral.c", "targets/s3/ble/peripheral.h", "targets/s3/ble/README.md",
+            "targets/s3/radio/notes/ble.md", "Makefile", "targets/s3/tests/ble_quiet.py",
+            "targets/s3/tests/ble_tx_mutants.py", "targets/s3/tests/ble_core.h", "targets/s3/tests/ble_core.c",
+            "targets/s3/tests/ble_registers.c", "targets/s3/tests/ble_registers.h", "targets/s3/tests/ble_bridge.c"}
 TEST = ROOT / "targets/s3/tests/test_ble_core.c"
 # A compiler may turn plain C into a call of any of these.
 MAY_NEED = {"memcmp", "memcpy", "memmove", "memset"}
@@ -94,21 +109,111 @@ def needs(cc, nm, flags, source, tmp):
     return {n[1:] if macho else n for n in names}
 
 
+def tools():
+    out = [("host", os.environ.get("CC", "cc"), os.environ.get("NM", "nm"), [])]
+    if xtensa("gcc"):
+        out.append(("device", xtensa("gcc"), xtensa("nm"), ["-ffreestanding", "-mlongcalls"]))
+    else:
+        print("device: skipped, no Xtensa toolchain")
+    return out
+
+
 def symbols(tmp):
     control = tmp / "control.c"
     control.write_text("void ble_ll_start(void); void f(void) { ble_ll_start(); }\n")
-    tools = [("host", os.environ.get("CC", "cc"), os.environ.get("NM", "nm"), ["-Os"])]
-    if xtensa("gcc"):
-        tools.append(("device", xtensa("gcc"), xtensa("nm"), ["-Os", "-ffreestanding", "-mlongcalls"]))
-    else:
-        print("device: skipped, no Xtensa toolchain")
-    for name, cc, nm, flags in tools:
+    for name, cc, nm, flags in tools():
+        flags = ["-Os", *flags]
         assert needs(cc, nm, flags, control, tmp) == {"ble_ll_start"}, "the control was not seen"
         extra = needs(cc, nm, flags, CORE, tmp) - MAY_NEED
         assert not extra, f"{name}: core.c needs {sorted(extra)}"
         extra = needs(cc, nm, flags, SCAN, tmp) - MAY_NEED - CORE_CALLS
         assert not extra, f"{name}: scan.c needs {sorted(extra)}"
         print(f"{name}: core.c calls nothing outside itself, scan.c only core.c")
+
+
+def defined(nm, path):
+    """Names an object defines, also local ones, without the assembler's labels."""
+    names = {x.split()[2] for x in run(nm, path).splitlines() if len(x.split()) == 3 and x.split()[1] not in "Uu"}
+    return {n.lstrip("_").split(".")[0] for n in names if not n.startswith("ltmp")}
+
+
+def driver(tmp):
+    """Compiled under one name in three folders, so that objects can be equal."""
+    empty = tmp / "empty" / DRIVER.name
+    empty.parent.mkdir()
+    empty.write_text("typedef int nothing;\n")
+    # What the driver writes and the receiver never does.
+    kick, sends = "ble_peripheral_start", {"load", "kick", "describe", "vouched"}
+    for name, cc, nm, flags in tools():
+        for level in ("-O0", "-Os"):
+            objects = {}
+            for what, source, extra in (("empty", empty, []), ("off", DRIVER, []),
+                                        ("zero", DRIVER, [f"-D{SWITCH}=0"]), ("on", DRIVER, [f"-D{SWITCH}=1"])):
+                objects[what] = tmp / f"{what}.o"
+                run(cc, "-std=c17", "-fno-stack-protector", level, *flags, *extra, "-c", source, "-o", objects[what])
+            image = {k: v.read_bytes() for k, v in objects.items()}
+            assert image["off"] == image["zero"] == image["empty"], f"{name} {level}: not empty without the switch"
+            assert image["on"] != image["empty"], "the control was not seen"
+            assert not defined(nm, objects["off"]) and not run(nm, "-u", objects["off"]).strip()
+            named = defined(nm, objects["on"])
+            assert kick in named and (level != "-O0" or sends <= named), ("the control lost its symbols", named)
+        # The passive receiver with and without it.
+        for part in (CORE, SCAN):
+            run(cc, "-std=c17", "-fno-stack-protector", "-Os", *flags, "-c", part, "-o", tmp / f"{part.stem}.o")
+            words = {w.lstrip("_") for w in run(nm, tmp / f"{part.stem}.o").split()}
+            assert not {w for w in words if w.startswith(("ble_peripheral_", "ble_ll_", "phy_tx_"))}, part.name
+        if name == "device":
+            images = {}
+            for what, more in (("alone", []), ("off", [objects["off"]]), ("on", [objects["on"]])):
+                elf, raw = tmp / f"{what}.elf", tmp / f"{what}.bin"
+                run(cc, "-nostdlib", "-Wl,-e,ble_scan_start", "-Wl,-Ttext=0x42000000",
+                    "-Wl,--defsym=ble_ll_done=0x42000000", "-o", elf,
+                    tmp / "core.o", tmp / "scan.o", *more, "-lc", "-lgcc")
+                run(xtensa("objcopy"), "-O", "binary", "-j", ".text", "-j", ".rodata", elf, raw)
+                images[what] = raw.read_bytes()
+            assert len(images["alone"]) > 1000 and images["off"] == images["alone"], "the driver changes the image"
+            assert images["on"] != images["alone"], "the control image holds no transmit code"
+        print(f"{name}: {DRIVER.name} is an empty object without its switch")
+
+
+def table(text, name):
+    """An initializer without comments and spaces."""
+    found = re.search(rf"{name}(?:\[\])? = (\{{.*?\}});", text, re.S)
+    assert found, name
+    return re.sub(r"\s+", "", re.sub(r"/\*.*?\*/", "", found[1], flags=re.S))
+
+
+def tree():
+    scan, transmit = SCAN.read_text(), DRIVER.read_text()
+    for name in ("ARBITER", "BASEBAND", "TIMING"):
+        assert table(scan, name) == table(transmit, name), f"{name} differs between scan.c and {DRIVER.name}"
+    ladder = re.search(r"LADDER_TOP = .*?LADDER_BASE = [^}]*", scan)
+    assert ladder and ladder[0] in transmit, "the ladder differs"
+    header = DRIVER.with_suffix(".h").read_text()
+    assert header.count(f"#define {SWITCH} ") == 1 and f"#define {SWITCH} 0\n" in header
+    code = re.sub(r"/\*.*?\*/", "", transmit, flags=re.S).split()
+    assert code[:4] == ["#include", '"peripheral.h"', "#if", SWITCH] and code[-1] == "#endif"
+    assert transmit.count("\n#if") == transmit.count("\n#endif") == 1, "code outside the switch"
+    word = re.compile(rf"(?<![A-Z_]){SWITCH}(?![A-Z_])".encode())
+    named = set()
+    for path in ROOT.rglob("*"):
+        name = path.relative_to(ROOT).as_posix()
+        if not name.startswith((".git/", "build/")) and path.is_file() and not path.is_symlink() and \
+                word.search(path.read_bytes()):
+            named.add(name)
+    assert named <= MAY_NAME, f"the switch is named in {sorted(named - MAY_NAME)}"
+    lines = (ROOT / "Makefile").read_text().splitlines()
+    assert [x for x in lines if f"-D{SWITCH}" in x] == \
+        [f"{SWITCH} := $(CFLAGS) $(SAN) -DBLE_TRANSMIT=1 -D{SWITCH}=1"], "Makefile uses the switch elsewhere"
+    # Every rule that uses it builds a host test from targets/s3/tests.
+    rules, rule = [], ""
+    for line in lines:
+        if line and line[0] not in "\t #" and ":" in line:
+            rule = line
+        if f"$({SWITCH})" in line:
+            rules.append(rule)
+    assert rules and all(r.startswith("$(BUILD)/") and "targets/s3/tests/" in r for r in rules), rules
+    print("tree: the switch is used by host tests only")
 
 
 def includes():
@@ -160,8 +265,10 @@ def broken(tmp):
 def main():
     with tempfile.TemporaryDirectory() as tmp:
         symbols(Path(tmp))
+        driver(Path(tmp))
         broken(Path(tmp))
     includes()
+    tree()
 
 
 if __name__ == "__main__":

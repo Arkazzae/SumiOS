@@ -11,7 +11,9 @@
  * out, but events and data come from the link layer. The test then plays
  * the air: 'G' moves the clock, 'L' begins the programmed radio event, 'A'
  * delivers a packet, 'D' ends the event, 'M' misses it, 'Y' stops or
- * resumes the host's task. 'X' is a packet sent, 'N' the programmed event. */
+ * resumes the host's task. Built with S3_BLE_TX, the driver in
+ * ble/peripheral.c runs in between, on a model of the core's registers.
+ * 'X' is a packet sent, 'N' the programmed event. */
 #include "../ble/host.h"
 #include "ble_core.h"
 #include <stdio.h>
@@ -370,7 +372,7 @@ static void call(const uint8_t *p, unsigned size)
     case 'i':
         if (air) {
             core_init(&core, &ll, &radio, 100, 300);
-            core.clock = air_last;
+            core_goto(&core, air_last);
             ble_ll_init(&ll, &radio, &system_, &host, &inner);
             controller.acl_size = inner.acl_size;
             controller.acl_count = inner.acl_count;
@@ -464,8 +466,8 @@ static bool air_record(int type, const uint8_t *p, unsigned size)
     switch (type) {
     case 'G':
         /* Never back: the two ends round differently. */
-        if (size == 4 && (int32_t)(get32(p) - core.clock) > 0)
-            core.clock = get32(p);
+        if (size == 4)
+            core_goto(&core, get32(p));
         break;
     case 'L':
         if (core_begin(&core, &out))

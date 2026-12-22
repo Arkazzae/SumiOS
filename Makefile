@@ -71,6 +71,7 @@ TESTS   += $(BUILD)/test_s3_ble_host
 TESTS   += $(BUILD)/test_s3_ble_p256
 TESTS   += $(BUILD)/test_s3_ble_ll $(BUILD)/test_s3_ble_ll_251 $(BUILD)/test_s3_ble_ll_silent
 TESTS   += $(BUILD)/test_s3_ble_core
+TESTS   += $(BUILD)/test_s3_ble_peripheral
 TESTS   += $(BUILD)/test_s3_tls_ec
 TESTS   += $(BUILD)/test_s3_ssh_crypto $(BUILD)/test_s3_ssh
 TESTS   += $(BUILD)/test_s3_wg
@@ -803,17 +804,38 @@ $(BUILD)/ble_bridge_251: targets/s3/tests/ble_bridge.c $(S3_BLE_AIR)
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) $(SAN) -DBLE_TRANSMIT=1 -DBLE_RADIO_OCTETS=251 -o $@ $(filter %.c,$^)
 
+# The register driver in ble/peripheral.c, against a model of the core's
+# registers. The switch is on in these host tests only.
+S3_BLE_TX := $(CFLAGS) $(SAN) -DBLE_TRANSMIT=1 -DS3_BLE_TX=1
+S3_BLE_REGISTERS := targets/s3/tests/ble_registers.c targets/s3/tests/ble_registers.h $(S3_BLE_AIR)
+$(BUILD)/ble_bridge_tx: targets/s3/tests/ble_bridge.c $(S3_BLE_REGISTERS)
+	@mkdir -p $(@D)
+	$(CC) $(S3_BLE_TX) -o $@ $(filter %.c,$^)
+
+$(BUILD)/ble_bridge_tx_251: targets/s3/tests/ble_bridge.c $(S3_BLE_REGISTERS)
+	@mkdir -p $(@D)
+	$(CC) $(S3_BLE_TX) -DBLE_RADIO_OCTETS=251 -o $@ $(filter %.c,$^)
+
+$(BUILD)/test_s3_ble_peripheral: targets/s3/tests/test_ble_peripheral.c targets/s3/tests/ble_registers.c targets/s3/tests/ble_core.c \
+                               $(addprefix targets/s3/ble/,peripheral.c ll.c channel.c ccm.c crypto.c) targets/s3/wifi/crypto.c \
+                               targets/s3/tests/ble_registers.h targets/s3/tests/ble_core.h $(S3_BLE_HEADERS) tests/test.h
+	@mkdir -p $(@D)
+	$(CC) $(S3_BLE_TX) -o $@ $(filter %.c,$^)
+
 # The passive receiver against a model of the real core's registers.
 $(BUILD)/test_s3_ble_core: targets/s3/tests/test_ble_core.c targets/s3/ble/core.c targets/s3/ble/scan.c targets/s3/ble/core.h targets/s3/ble/scan.h tests/test.h
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) $(SAN) -o $@ $(filter %.c,$^)
 
 # The host against a central written in Python from the specifications,
-# first over HCI, then packet by packet through the link layer.
-test-s3-ble: $(BUILD)/ble_bridge $(BUILD)/ble_bridge_251
+# first over HCI, then packet by packet through the link layer, and
+# the same with the register driver below it.
+test-s3-ble: $(BUILD)/ble_bridge $(BUILD)/ble_bridge_251 $(BUILD)/ble_bridge_tx $(BUILD)/ble_bridge_tx_251
 	$(PYTHON) -BS targets/s3/tests/test_ble.py $(BUILD)/ble_bridge
 	$(PYTHON) -BS targets/s3/tests/test_ble_air.py $(BUILD)/ble_bridge
 	$(PYTHON) -BS targets/s3/tests/test_ble_air.py $(BUILD)/ble_bridge_251 Link
+	$(PYTHON) -BS targets/s3/tests/test_ble_air.py $(BUILD)/ble_bridge_tx
+	$(PYTHON) -BS targets/s3/tests/test_ble_air.py $(BUILD)/ble_bridge_tx_251 Link
 	CC="$(CC)" $(PYTHON) -BS targets/s3/tests/ble_quiet.py
 
 # The host's files compiled for the board with the native flags, and
@@ -828,6 +850,7 @@ test-s3-isolated:
 # Breaks the host's security checks in a copy and expects the tests to fail.
 test-s3-ble-mutants:
 	CC="$(CC)" OPENSSL_ROOT="$(OPENSSL_ROOT)" $(PYTHON) -B targets/s3/tests/ble_mutants.py
+	CC="$(CC)" $(PYTHON) -B targets/s3/tests/ble_tx_mutants.py
 
 $(BUILD)/test_s3_vault_random: targets/s3/tests/test_vault_random.c targets/s3/tests/adc_model.h \
                                targets/s3/battery.c targets/s3/battery.h targets/s3/vault_random.c \

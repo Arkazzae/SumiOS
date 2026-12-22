@@ -2,7 +2,10 @@
  * tests. The test plays the air: it starts the programmed event, hands
  * over packets as they are on the air and takes the answers. CRC,
  * whitening, SN and NESN, MD, flow control and AES-CCM are here because
- * the hardware is expected to do them. */
+ * the hardware is expected to do them.
+ *
+ * Built with S3_BLE_TX, the same functions drive ble/peripheral.c and the
+ * model of the core's registers in ble_registers.c instead. */
 #pragma once
 #include "../ble/ll.h"
 
@@ -33,6 +36,8 @@ void core_whiten(uint8_t channel, uint8_t *data, unsigned size);
 void core_crc(uint32_t init, const uint8_t *data, unsigned size, uint8_t crc[3]);
 void core_frame(core_packet_t *out, uint32_t access, uint32_t crc_init, uint8_t channel,
                 const uint8_t *pdu, unsigned size);
+/* Time passes, on the model's clock. Never back. */
+void core_goto(core_t *core, uint32_t time);
 /* Begins the programmed event at its start time. True with the ADV_IND in
  * `out` for advertising, false for a connection event, which listens. */
 bool core_begin(core_t *core, core_packet_t *out);

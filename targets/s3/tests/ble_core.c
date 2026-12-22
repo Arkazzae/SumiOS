@@ -43,6 +43,7 @@ void core_frame(core_packet_t *out, uint32_t access, uint32_t crc_init, uint8_t 
     out->size = (uint16_t)(4 + size + 3);
 }
 
+#if !S3_BLE_TX
 static uint32_t air_time(unsigned size) /* With the preamble octet. */
 {
     return (size + 1) * 8;
@@ -89,6 +90,12 @@ static void unlock(void *c)
 static void notify(void *c)
 {
     ((core_t *)c)->notified++;
+}
+
+void core_goto(core_t *core, uint32_t time)
+{
+    if ((int32_t)(time - core->clock) > 0)
+        core->clock = time;
 }
 
 void core_init(core_t *core, ble_ll_t *ll, ble_radio_t *radio, uint16_t ppm, uint16_t lead)
@@ -261,3 +268,4 @@ void core_miss(core_t *core)
     core->result.missed = true;
     ble_ll_done(core->ll, &core->result);
 }
+#endif
