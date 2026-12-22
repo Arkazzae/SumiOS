@@ -8,14 +8,25 @@ mode has both alive. It needs Python 3 and nothing else.
     python3 tools/ram/plan.py --map primary.map       compare with a link map
     python3 tools/ram/plan.py --map primary.map --strict
                                                       and exit 1 on any difference; the build uses it
+    python3 tools/ram/plan.py --room 1536             with room for test data, see below
     python3 tools/ram/plan.py --data DIR              read the three JSON files from another folder
 
-Exit 0: a plan. 1: not placed, or `--strict` found a difference. 2: wrong input. 3: the plan failed
+Exit 0: a plan. 1: not placed (also with `--room`), or `--strict` found a difference. 2: wrong input. 3: the plan failed
 its own check, a bug in the tool.
 
 The search is simple: a few orders, first free place, and what finds none goes first next time. It can
 miss a layout that exists, or give a `grow` buffer less than it could get. It cannot give a wrong one,
 as a separate function checks each result. If it says "does not fit" and you know a place, set `at`.
+
+## Room for test data
+
+An emulator session links the product's objects and test data of its own. `--room BYTES`, a multiple
+of 64, keeps the product's plan and makes the `rest` buffer BYTES larger. The fixed buffer that starts
+at its end, the stack, moves up by as much. Only a buffer that one of the two now covers gets a new
+place. The output starts with what differs from the product's plan, and marks those as covered. A
+change to any other buffer is exit 3, so a build cannot take it. With `--map`, large data that no
+buffer names counts into the budget of `rest` and is no difference by itself. It works with `--write`
+and `--map`.
 
 ## Files
 

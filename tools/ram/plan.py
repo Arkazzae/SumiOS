@@ -286,6 +286,53 @@ def place(model):
                 "largest living buffers: " + ", ".join(f"{b.name} {b.size}" for b in top))
 
 
+def widen(model, placed, room):
+    """Room for the test data of an emulator session: the rest buffer grows by room and what is fixed
+    right behind it moves up. Every other buffer stays unless these now cover it. Returns (model, placed)."""
+    rest = next((b for b in model.buffers if b.rest), None)
+    need("--room", rest, "no buffer has rest")
+    end = sum(placed[rest.name])
+    behind = [b.name for b in model.buffers if b.at == end]
+    need("--room", behind, f"no fixed buffer starts at the end of {rest.name}")
+    segments = segments_of(model.ranges, model.holes)
+    buffers, changed, kept = [], [], dict(placed)
+    for b in model.buffers:
+        at, size = placed[b.name]
+        if b.rest or b.name in behind:
+            at, size = at if b.rest else at + room, size + room if b.rest else size
+            b = b._replace(size=size, at=None if b.at is None else at)
+            kept[b.name] = (at, size)
+            changed.append(b)
+            if not any(s.lo <= at and at + size <= s.hi for s in eligible(b, segments)):
+                raise NoFit(f"does not fit: {b.name} with --room {room} leaves its range or covers a hole")
+        buffers.append(b)
+    covered = set()
+    for b in buffers:
+        at, size = kept[b.name]
+        for c in changed:
+            low, length = kept[c.name]
+            if b not in changed and b.mask & c.mask and at < low + length and low < at + size:
+                need(f"buffers.json: {b.name}", not b.grow, "--room covers it, and a grow buffer cannot move")
+                if b.at is not None:
+                    raise NoFit(f"does not fit: --room covers {b.name}, which has a fixed address")
+                covered.add(b.name)
+    # The placement's own first fit, with every other buffer pinned where it is.
+    pinned = [b._replace(grow=False, at=None) if b.name in covered else
+              b._replace(grow=False, at=kept[b.name][0], size=kept[b.name][1]) for b in buffers]
+    moved, failed = fill(pinned, segments, sorted((b for b in pinned if b.at is None), key=lambda b: -b.size), False)
+    if failed:
+        raise NoFit(f"does not fit: {failed[1]} bytes missing for {failed[0].name}, which --room covers")
+    return model._replace(buffers=buffers), moved
+
+
+def differences(product, placed, room, covered):
+    lines = [f"Differs from the product's plan with --room {room}",
+             f"  {'name':<20}{'old start':<12}{'new start':<12}{'old size':>8}{'new size':>10}"]
+    lines += [f"  {name:<20}0x{at:08X}  0x{placed[name][0]:08X}  {size:>8}{placed[name][1]:>10}{'  covered' if name in covered else ''}"
+              for name, (at, size) in sorted(product.items(), key=lambda item: item[1]) if placed[name] != (at, size)]
+    return "\n".join(lines) + "\n\n"
+
+
 # Check. Shares nothing with the placement above.
 
 def check(model, placed):
@@ -324,6 +371,19 @@ def check(model, placed):
             if at + size > end:
                 end, owner = at + size, name
     return wrong
+
+
+def check_room(model, product, placed):
+    """What --room may change: the rest buffer, what is fixed behind it, and a buffer whose place in the
+    product's plan one of those now covers, in a common mode. model and product are the product's own.
+    Returns the covered names and what is wrong."""
+    rest = next(b for b in model.buffers if b.rest)
+    grown = [b for b in model.buffers if b.rest or b.at == sum(product[rest.name])]
+    covered = {b.name for b in model.buffers for g in grown if b not in grown and b.mask & g.mask
+               and product[b.name][0] < sum(placed[g.name]) and placed[g.name][0] < sum(product[b.name])}
+    free = covered | {g.name for g in grown}
+    return covered, [f"{name}: --room changed it, and nothing covers it"
+                     for name in sorted(product) if placed[name] != product[name] and name not in free]
 
 
 # Reports
@@ -466,8 +526,9 @@ def in_code(at):
     return 0x40370000 <= at < 0x403E0000
 
 
-def compare(model, path):
-    """The text, and whether the map holds anything that buffers.json does not say."""
+def compare(model, path, room=None):
+    """The text, and whether the map holds anything that buffers.json does not say. With room, large
+    data that no buffer names is the test's own and has to fit the rest buffer's budget."""
     tops, parts = read_map(path)
     data = [("data", name, size) for name, at, size in tops if in_data(at) and size]
     code = [("code", name, size) for name, at, size in tops if in_code(at) and size]
@@ -500,16 +561,18 @@ def compare(model, path):
     loose = [p for i, p in enumerate(parts) if i not in claimed and in_data(p[1])]
     for b in model.buffers:
         if b.rest:
-            small = sum(p[2] + p[4] for p in loose if p[2] < SMALL)
-            lines.append(f"  {b.name}: {small} bytes of small static data, budget {b.size}")
+            small = sum(p[2] + p[4] for p in loose if room or p[2] < SMALL)
+            what = "small static data and test data" if room else "small static data"
+            lines.append(f"  {b.name}: {small} bytes of {what}, budget {b.size}")
             if small > b.size:
                 differ.append(f"  {b.name}: budget {b.size}, map {small}, {small - b.size:+}")
     unnamed = sorted((p for p in loose if p[2] >= SMALL), key=lambda p: (-p[2], p[3], p[0]))
     title = f"Static data of {SMALL} bytes or more that no buffer names, {sum(p[2] for p in unnamed)} bytes"
+    title += ", test data" if room else ""
     for heading, group in (("Declared size differs", differ), ("Declared symbol not in the map", gone),
                            (title, [f"  {p[2]:>7}  {p[3]}:{p[0]}" for p in unnamed])):
         lines += ["", heading] + (group or ["  none"])
-    return "\n".join(lines) + "\n", bool(differ or gone or unnamed)
+    return "\n".join(lines) + "\n", bool(differ or gone or (unnamed and not room))
 
 
 def main(argv=None, directory=HERE):
@@ -517,17 +580,24 @@ def main(argv=None, directory=HERE):
     parser.add_argument("--write", metavar="DIR", help="write ram_plan.ld and ram_plan.h")
     parser.add_argument("--map", metavar="FILE", help="compare with a link map")
     parser.add_argument("--strict", action="store_true", help="with --map: exit 1 on any difference")
+    parser.add_argument("--room", metavar="BYTES", type=int, help="more small static data, for test sessions")
     parser.add_argument("--data", metavar="DIR", help="read chip.json, modes.json and buffers.json from here")
     args = parser.parse_args(argv)
     try:
         need("--strict", args.map or not args.strict, "only together with --map")
+        need("--room", args.room is None or args.room > 0 and not args.room % 64, "must be a positive multiple of 64")
         model = load(Path(args.data) if args.data else directory)
-        placed = place(model)
-        wrong = check(model, placed)
+        placed, strays = place(model), []
+        if args.room:
+            own, product = model, placed
+            model, placed = widen(own, product, args.room)
+            covered, strays = check_room(own, product, placed)
+            sys.stdout.write(differences(product, placed, args.room, covered))
+        wrong = check(model, placed) + strays
         if wrong:
             print("\n".join(f"planner bug: {line}" for line in wrong), file=sys.stderr)
             return 3
-        text, stale = compare(model, args.map) if args.map else (None, False)
+        text, stale = compare(model, args.map, args.room) if args.map else (None, False)
         if args.strict and stale:
             sys.stdout.write(text)
             print("buffers.json does not match the link map", file=sys.stderr)

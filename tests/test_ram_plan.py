@@ -652,6 +652,115 @@ class Output(Base):
         self.assertIn(" and ", "".join(modes))
 
 
+class Room(Base):
+    """--room: more small static data for the sessions that link test data."""
+    @staticmethod
+    def files(*more, size=0x1000, holes=(), rest=128, **stack):
+        return case([buf("small", rest, rest=True, at=f"0x{BASE:X}"),
+                     buf("stack", 128, at=f"0x{BASE + rest:X}", **{"assert": "top <= {end}", **stack}), *more],
+                    ranges=[span("ram", BASE, size)], holes=holes)
+
+    def test_only_what_is_covered_moves(self):
+        files = self.files(buf("first", 64, align=4, symbols=["a.o:.bss"]), buf("second", 64))
+        old = self.layout(files)
+        self.assertEqual((old["first"][0], old["second"][0]), (0x1100, 0x1140))
+        out = self.folder({})
+        code, text, err = self.run_tool(files, "--room", "64", "--write", str(out))
+        self.assertEqual((code, err), (0, ""))
+        # With --write the list is all that is printed.
+        self.assertEqual([line.split() for line in text.strip().splitlines()[2:]],
+                         [["small", "0x00001000", "0x00001000", "128", "192"],
+                          ["stack", "0x00001080", "0x000010C0", "128", "128"],
+                          ["first", "0x00001100", "0x00001180", "64", "64", "covered"]])
+        ld, header = (out / "ram_plan.ld").read_text(), (out / "ram_plan.h").read_text()
+        self.assertIn("ASSERT(top <= 0x00001140,", ld)
+        self.assertIn(".ram.first 0x00001180 ", ld)
+        self.assertIn("X(0x00001180u, 64u)", header)
+        self.assertIn("#define RAM_SMALL_SIZE 192\n", header)
+        report = self.run_tool(files, "--room", "64")[1]
+        self.assertTrue(report.startswith("Differs from the product's plan with --room 64\n"))
+        self.assertIn("0x00001140 0x00001180       64  second", report)
+
+    def test_a_buffer_of_other_modes_stays(self):
+        files = self.files()
+        files["buffers.json"]["buffers"] = [
+            buf("small", 128, ["a"], rest=True, at="0x1000"), buf("stack", 128, ["a"], at="0x1080"),
+            buf("other", 64, ["b"], at="0x1100")]
+        files["modes.json"]["one-of"] = [["a", "b"]]
+        code, text, _ = self.run_tool(files, "--room", "64")
+        self.assertEqual(code, 0)
+        self.assertNotIn("other", text.split("\n\n")[0])
+
+    def test_refused(self):
+        def refused(code, part, files, room="64"):
+            got, _, err = self.run_tool(files, "--room", room)
+            self.assertEqual(got, code, err)
+            self.assertIn(part, err)
+
+        for room in ("0", "63", "100", "-64"):
+            refused(2, "positive multiple of 64", self.files(), room)
+        refused(2, "no buffer has rest", case([buf("x", 1)]))
+        refused(2, "no fixed buffer starts", case([buf("small", 128, rest=True, at="0x1000")]))
+        refused(1, "covers pin, which has a fixed address", self.files(buf("pin", 8, at="0x1100")))
+        refused(1, "missing for big", self.files(buf("big", 700), size=1000))
+        refused(1, "stack with --room 64 leaves its range", self.files(size=300))
+        refused(1, "stack with --room 64 leaves its range", self.files(holes=[hole("h", BASE + 0x110, 16)]))
+        refused(2, "a grow buffer cannot move", self.files(buf("arena", 1, grow=True), size=0x200))
+
+    def test_test_data_in_the_map(self):
+        path = str(self.folder({"primary.map": MAP}) / "primary.map")
+        named = [buf("player", 4096, symbols=["playback.c.o:.bss.p"]),
+                 buf("long", 512, symbols=["*:.bss.a_very_long_section_name"]),
+                 buf("common", 384, symbols=["y.o:COMMON"])]
+
+        def strict(budget, *argv):
+            files = self.files(*named, size=16000, rest=budget)
+            return self.run_tool(files, "--map", path, "--strict", *argv)
+
+        code, out, _ = strict(2000)
+        self.assertEqual(code, 1)
+        small = int(re.search(r"small: (\d+) bytes of small static data,", out)[1])
+        code, out, err = strict(small + 256 - 64, "--room", "64")
+        self.assertEqual((code, err), (0, ""))
+        self.assertIn(f"small: {small + 256} bytes of small static data and test data, budget {small + 256}\n", out)
+        self.assertIn("no buffer names, 256 bytes, test data\n      256  stray.c.o:.bss.stray\n", out)
+        code, out, _ = strict(small + 256 - 65, "--room", "64")
+        self.assertEqual(code, 1)
+        self.assertIn(f"small: budget {small + 255}, map {small + 256}, +1", out)
+
+    def test_nothing_else_may_change(self):
+        model = plan.load(TOOL.parent)
+        product = plan.place(model)
+        _, placed = plan.widen(model, product, 1536)
+        self.assertEqual(plan.check_room(model, product, placed), ({"player"}, []))
+        # image and svc-pool lie in ranges that were not used before.
+        for name in ("pixels", "page", "image", "svc-pool"):
+            moved = {**placed, name: (placed[name][0] + 64, placed[name][1])}
+            wrong = plan.check_room(model, product, moved)[1]
+            self.assertEqual(wrong, [f"{name}: --room changed it, and nothing covers it"])
+        widen = plan.widen
+
+        def bad(*args):
+            wider, placed = widen(*args)
+            return wider, {**placed, "chat-shown": (0x3FCEA000, placed["chat-shown"][1])}
+
+        self.addCleanup(setattr, plan, "widen", widen)
+        plan.widen = bad
+        err = io.StringIO()
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(err):
+            self.assertEqual(plan.main(["--room", "1536"]), 3)
+        self.assertEqual(err.getvalue(), "planner bug: chat-shown: --room changed it, and nothing covers it\n")
+
+    def test_the_shipped_plan(self):
+        model = plan.load(TOOL.parent)
+        product = plan.place(model)
+        wider, placed = plan.widen(model, product, 1536)
+        self.assertEqual(plan.check(wider, placed), [])
+        self.assertEqual(sorted(n for n in product if placed[n] != product[n]), ["player", "small-state", "stack"])
+        self.assertEqual(placed["small-state"], (0x3FCA0000, product["small-state"][1] + 1536))
+        self.assertEqual(placed["stack"], (product["stack"][0] + 1536, product["stack"][1]))
+
+
 class Shipped(unittest.TestCase):
     def test_chip_and_modes(self):
         folder = TOOL.parent
