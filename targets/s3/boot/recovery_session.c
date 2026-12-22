@@ -4,7 +4,9 @@
  * are the board's. The emulator does not run the guard's timer until the
  * reserved bit 22 is written (trial_test.c), so this file does that. */
 #include "app.h"
+#include "card/apps.h"
 #include "crash.h"
+#include "desktop.h"
 #include "guard.h"
 #include "keys.h"
 #include "preferences.h"
@@ -46,6 +48,13 @@ __attribute__((noinline)) static void hang(void)
     for (;;) {}
 }
 
+/* The keys from the first tile to QR and into it, then 0. */
+static int open_qr(unsigned n)
+{
+    unsigned right = APPS - START + (unsigned)s3_apps_find("qr");
+    return n < right ? S3_KEY_RIGHT : n == right ? S3_KEY_ENTER : 0;
+}
+
 /* Once the start is confirmed and the last key's work is on flash. */
 int s3_key_typing(bool typing)
 {
@@ -55,10 +64,10 @@ int s3_key_typing(bool typing)
     unsigned n = step++;
     switch (BOOT_COUNT) {
     case FAULT:
-        if (!n) {
+        if (!n)
             s3_app_save("mail", "token", "secret", 6);
-            return S3_KEY_ENTER; /* QR is selected. */
-        }
+        if (open_qr(n))
+            return open_qr(n);
         if (strcmp(s3_app_id(), "qr"))
             break;
         ++BOOT_COUNT;
@@ -72,8 +81,8 @@ int s3_key_typing(bool typing)
             emit("@recovery-record\n");
             return S3_KEY_ESC; /* The message. */
         }
-        if (n == 1)
-            return S3_KEY_ENTER;
+        if (open_qr(n - 1))
+            return open_qr(n - 1);
         if (strcmp(s3_app_id(), "qr"))
             break;
         ++BOOT_COUNT;
