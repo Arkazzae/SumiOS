@@ -18,7 +18,7 @@ plaintext HTTP. Keep the computer's connection sharing turned off.
 2. Open `http://192.168.77.1` on the computer. Alternatively, use the
    local name once it appears on the screen. Enter the six digits on
    the Cardputer. A successful pairing changes the code.
-3. The desktop is the one of the [full Portal](../../../docs/portal.md).
+3. The computer shows the [Portal](../../../docs/portal.md)'s desktop.
    **Files**, **Notes**, **Paint** and **Terminal** work on the card:
    folders, upload, download, rename, move, replace and delete. An
    unfinished upload stays out of the folder, and a file that is
@@ -100,7 +100,7 @@ to use [serial transfer](../transfer.md).
   [card layer](../card/README.md) refuses them to everyone but the
   services, under their short names as well.
 * `/passwords` is listed and its files can be downloaded, so that you can
-  [keep a copy](../../../docs/aplikacje.md) of the encrypted vault. No
+  keep a copy of the encrypted vault. No
   request changes anything there: no upload, new folder, deletion or move
   in or out. HTTP looks up what the first folder of a path is really
   called, since the folder answers to a short name too.

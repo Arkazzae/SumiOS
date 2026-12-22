@@ -1,6 +1,6 @@
 # Apps and sources
 
-How an app gets from its author to a device: packages, the card, the store and its index, and why an app has to be trusted.
+How an app gets from its author to a device: packages, the card, sources and their index, and why an app has to be trusted.
 
 ## Writing an app
 
@@ -23,10 +23,10 @@ body below 768 bytes. Both LF and CRLF work. The sample names are editable examp
 `os_chat_send` copies up to 11 messages and 2048 bytes of UTF-8. Poll `os_chat_read` for the
 answer, up to 2047 bytes. Switching profiles, cancelling and closing discard the answer.
 A new send may return `OS_CHAT_BUSY` while the old connection closes. A request already
-sent can still be processed by the provider. The stage uses offline fixtures only.
+sent can still be processed by the provider. The device
+[cannot connect yet](owner/README.md#what-works), so a request ends offline.
 
-Cloud profiles use the system HTTPS trust bundle and hostname checks. As elsewhere in the
-firmware, the current TLS configuration omits certificate date checks. Redirects are rejected.
+Cloud profiles use the system's HTTPS roots and hostname checks. Redirects are rejected.
 Only Ollama accepts plain HTTP, with no key and a private IPv4 literal. Anyone able to observe
 or change traffic on that network may read or alter messages. Prefer HTTPS.
 
@@ -38,7 +38,7 @@ An app can bring its own window to the Portal, in a file next to its package: [W
 
 A source is a GitHub repository with a file called `sumios.json` in its root. The official source is this repository, with the apps in [`apps/`](../apps/).
 
-On Wi-Fi the device reads `https://raw.githubusercontent.com/owner/repository/HEAD/sumios.json`, the file on the default branch, and downloads packages from the addresses in it. The store reads only the official source.
+A store reads `https://raw.githubusercontent.com/owner/repository/HEAD/sumios.json`, the file on the default branch, and downloads packages from the addresses in it. Only the official source is read. The device [has no store yet](owner/README.md#what-works).
 
 ```json
 {
@@ -92,23 +92,11 @@ The packages of the official apps are in `store/`, one file for each version, an
 - When a new version is built for the same interface, the older one leaves `store/` and the index. One built for an older interface stays, for devices that do not have the new one.
 - `--list` shows what is published and what waits, and the table at the end of [`apps/README.md`](../apps/README.md) says the same.
 
-GitHub checks every push and pull request without ESP-IDF: the index is exactly what the tool writes, the packages match their sizes, checksums and headers, and changed sources have a higher version. A pull request does not have to publish. A tag does: every app needs its current version published. The full image of a release takes the apps from `store/`, so one version of an app is one file everywhere. A build of `main` takes a fresh package for an app that is not published yet.
-
-### The store
-
-On the device, Store is the tile before Settings. It needs Wi-Fi and offers a shortcut to Settings when Wi-Fi is off. Each page shows up to 16 valid offers from the official index, in source order before sorting. On that page updates come first, then new apps, then installed apps, each group by name. The launcher can show 200 installed apps across flash and the card.
-
-- Use Left and Right on the list, or choose Previous page or Next page. The title shows the page number and page count. Each page change reads the index again. Esc from an app returns to its row.
-- The store chooses the newest version this system can run. When two or more updates are available, the batch action updates just the current page.
-- An app opens to a page with Install, Update and Remove, or Open and Remove. An app whose every version needs a newer system offers to update the system instead.
-- With a microSD card in place, the store puts new packages in `/apps`. It reads the temporary file back, checks its header, CRC and SHA-256 against the offer, then publishes it as `sumi-<id>-<crc>.app`. The store waits for the launcher to list it before offering Open. Removing the card during the download stops the operation.
-- Without a card, open the store again to install a new package in flash. A card entry that has never been copied to flash does not prevent this. Downloads to flash use free pages and keep the first word until the whole file and its hash have been checked. If there is no room in a row the store says how many KB it needs and how many are free.
-- Updates stay on the original medium. Remove asks first and leaves saved values and personal files alone. Updating or removing a managed card package also retires its matching copy in flash. The store leaves manually named card files alone. Resolve conflicting packages on the card and reopen the store before trying again.
-- The store downloads only while it is open. Esc stops a download, and so does leaving the store.
+GitHub checks every push and pull request: the index is exactly what the tool writes, the packages match their sizes, checksums and headers, and changed sources have a higher version. A pull request does not have to publish.
 
 ## Packages
 
-A package is one `.app` file with the code, the launcher icon, the name and its translations, the group and a game's cover. The header, the names and the icon take at most the first 4 KB, and the cover follows them. [`sdk/package.h`](../sdk/package.h) has the layout. The code is ready to run from flash as it is, see [architecture.md](architecture.md#running-installed-apps). The store installs it over Wi-Fi or through the experimental [USB Portal](portal-usb.md#install-apps-without-cardputer-wi-fi). Copying it to the `apps` folder on the microSD card works too, see below, so the store is never required.
+A package is one `.app` file with the code, the launcher icon, the name and its translations, the group and a game's cover. The header, the names and the icon take at most the first 4 KB, and the cover follows them. [`sdk/package.h`](../sdk/package.h) has the layout. The code is ready to run from flash as it is, see [architecture.md](architecture.md#running-installed-apps). Copy it to the `apps` folder on the microSD card, see below, or send it over [USB](../targets/s3/transfer.md). The store is never required.
 
 The system checks the size and the checksum before it installs anything, and an interrupted download leaves the installed version alone.
 
@@ -116,12 +104,11 @@ The system checks the size and the checksum before it installs anything, and an 
 
 Put `.app` files in the folder `apps` at the root of the microSD card. The launcher, search and the Games tile list them with the installed apps, in your language when the app has it. The first time one opens, the system copies it to flash and shows how far it is. After that it opens at once, like an installed app, also without the card.
 
-- The partition has 44 pages of 64 KB for apps. When it is full, an app copied earlier makes room if its exact file is still on the card, the one opened longest ago first. An app installed only in flash, or one whose file is gone or changed, never goes this way. When nothing can make room, the app says so, and removing one in the store helps.
+- The partition has 44 pages of 64 KB for apps. When it is full, an app copied earlier makes room if its exact file is still on the card, the one opened longest ago first. An app installed only in flash, or one whose file is gone or changed, never goes this way. When nothing can make room, the app says so, and removing one in the [Portal](portal.md#store) helps.
 - A newer version on the card, or another build of the same version, replaces the copy the next time the app opens.
 - Without the card, the apps copied earlier still open. The others say they need the card.
 - Subfolders and files whose names do not end in `.app` are left alone.
 - The launcher shows 200 apps at most: every app in flash, then those only on the card, by id. Further ones on the card are not listed until there is room.
-- Apps on the card do not open while the store installs an app or the system looks for or installs an update: wait a moment.
 
 **The shelf.** The last 64 KB page of the partition holds the index of up to 400 files in `/apps`. It keeps each package’s id, name, group and version. If the page would fill up, the index leaves out some icons first, then translations if necessary. The launcher can fall back to the English name. The package on the card stays whole, and once copied to flash it supplies its full icon and translations. The launcher reads it straight from flash, so it shows at once and the list stays when the card is out. The system reads the folder after it starts, and once the launcher or search has slid in: at most once a minute while a card is in, and every 10 s while there is none, so a card that goes in is noticed. Many new apps show up 16 at a time. Keys typed meanwhile wait until it is done.
 
@@ -129,5 +116,5 @@ Put `.app` files in the folder `apps` at the root of the microSD card. The launc
 
 **An app has full access to the device.** It runs as native code, and SumiOS does not fence apps in yet, so it can read saved Wi-Fi passwords and everything on the card. Copy only packages from people you trust.
 
-- The store offers only apps of the official source. The checksum proves that the file is the one the source published. It does not prove that the app is safe.
-- The release system starts any valid package from the card that was built for interface 1 to 4. The native build starts only those for interface 4 on the [list of official apps](versioning.md#the-list-of-official-apps).
+- A source lists a checksum for each package. It proves that the file is the one the source published. It does not prove that the app is safe.
+- Until apps run in their own memory, the device starts only the official packages: those for interface 4 on the [list of official apps](versioning.md#the-list-of-official-apps) or built with the system.

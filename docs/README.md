@@ -34,14 +34,14 @@ Look something up:
 
 ## Use a Cardputer
 
-The [guide for owners](owner/README.md), also [in Polish](pl/README.md): install, keys, apps, Wi-Fi, updates, and what the messages mean.
+The [guide for owners](owner/README.md), also [in Polish](pl/README.md): install, keys, apps, USB, updates, and what the messages mean.
 
 More about one thing:
 
-- [Portal](portal.md): see the screen and files of the device in a browser. [Over USB](portal-usb.md) it needs an experimental build
+- [Portal](portal.md): the files, notes, drawings and settings of the device in a browser, over USB
 - [Apps on the card](apps.md#apps-on-the-card): install an app without the store
 - [Chat](apps.md#chat): set up a provider for the Chat app
-- [Development bundle](aplikacje.md), in Polish: 13 newer apps, their accounts and keys
+- [13 newer apps](aplikacje.md), in Polish: their keys and accounts
 
 ## Change SumiOS
 
@@ -53,7 +53,7 @@ Start with [Contributing](../CONTRIBUTING.md).
 | [Rendering](rendering.md) | How frames reach the panel without tearing, and what each step costs |
 | [Audio](audio.md) | The MP3 decoder and the player |
 | [Hardware](hardware.md) | Pins, registers and measurements of the Cardputer ADV |
-| [Native build](../targets/s3/README.md) | The port without ESP-IDF |
+| [The system](../targets/s3/README.md) | Building it, the emulator tests and how its parts work |
 | [Versions and updates](versioning.md) | The interface number, update files and signatures |
 | [Translating](translating.md) | The format of the text files and how to add a language |
 | [Making a release](releasing.md) | The steps for maintainers |

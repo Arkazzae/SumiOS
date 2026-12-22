@@ -772,10 +772,8 @@ int main(void)
                 self.assertIn(code, (ROOT / file).read_text(encoding="utf-8"))
 
     def test_apps_in_the_readme(self):
-        """README.md says how many apps are released, how many packages the native build has and which its tour leaves out."""
+        """README.md says how many packages the build has and which its tour leaves out."""
         text = (ROOT / "README.md").read_text(encoding="utf-8")
-        released = json.loads((ROOT / "sumios.json").read_text(encoding="utf-8"))["apps"]
-        self.assertIn(f"It runs {len(released)} apps,", text)
         tour = (ROOT / "targets/s3/tour.c").read_text(encoding="utf-8")
         ids = sorted(path.parent.name for path in (ROOT / "apps").glob("*/app.json"))
         opened = [name for name in ids if f'"{name}"' in tour]
