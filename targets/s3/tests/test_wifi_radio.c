@@ -61,7 +61,7 @@ static bool baseband(void)
 static bool open(void)
 {
     for (unsigned i = 0; i < 4; i++)
-        if (hw.regs[(0x064 + 8 * i) / 4] & 1u << 16)
+        if ((hw.regs[(0x064 + 8 * i) / 4] | hw.regs[(0x024 + 8 * i) / 4]) & 1u << 16)
             return true;
     return false;
 }
@@ -112,14 +112,14 @@ static void chip_write(void *context, uint32_t a, uint32_t v)
             hw.regs[0xcb0 / 4] &= ~v;
 #endif
         hw.regs[o / 4] = v;
-        if (o >= 0x064 && o < 0x084)
+        if ((o >= 0x064 && o < 0x084) || (o >= 0x024 && o < 0x044))
             *slot(a) = v;                  /* the PHY's model looks as well */
     } else {
         if (a == RST && !(v & 4) && peek(RST) & 4) {
-            /* Out of reset: receiving on, a stale base, address filter 0 open. */
+            /* Out of reset: receiving on, a stale base, filter 0 of both banks open. */
             memset(hw.regs, 0, sizeof hw.regs);
             hw.regs[0x084 / 4] = 1u << 31;
-            hw.regs[0x064 / 4] = 0x1ffff;
+            hw.regs[0x064 / 4] = hw.regs[0x024 / 4] = 0x1ffff;
             hw.cur = DEVICE + 64;
             hw.resets++;
             hw.stuck_filter |= hw.stuck_later;
@@ -212,7 +212,7 @@ static void fresh(void)
     *slot(0x600C0060u) = 1u << 10;         /* from the PLL, 80 MHz */
     *slot(BB) = 2;                         /* left on by somebody */
     hw.regs[0x084 / 4] = 1u << 31;
-    hw.regs[0x064 / 4] = 0x1ffff;
+    hw.regs[0x064 / 4] = hw.regs[0x024 / 4] = 0x1ffff;
     const s3_radio_port_t port = {
         .context = &hw, .read = chip_read, .write = chip_write, .cycles = chip_cycles,
         .address = chip_address, .milliseconds = chip_ms, .mac = {2, 0, 0, 0, 0, 9},

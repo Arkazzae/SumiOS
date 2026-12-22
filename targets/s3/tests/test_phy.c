@@ -59,7 +59,7 @@ static struct {
     unsigned early;            /* PLL writes before software owned the channel */
     unsigned owned_at;         /* delay count when it did */
     unsigned baseband_starts, loud_starts; /* enabled; enabled while not quiet */
-    bool hold_never, filter_never;         /* the write does not land */
+    bool hold_never, filter_never, bssid_never; /* the write does not land */
     bool filters_first;        /* a filter closed before the hold */
 } m;
 
@@ -240,7 +240,7 @@ static bool quiet(void)
 {
     bool on = false;
     for (unsigned i = 0; i < 4; i++)
-        on |= peek(0x60033064u + 8 * i) >> 16 & 1;
+        on |= (peek(0x60033064u + 8 * i) | peek(0x60033024u + 8 * i)) >> 16 & 1;
     return held() && !on;
 }
 
@@ -254,6 +254,7 @@ static void modem_reset(void)
 static void mac_reset(void)
 {
     *slot(0x60033064u) = 0x1ffffu;
+    *slot(0x60033024u) = 0x1ffffu;
 }
 
 static void reg_write(void *context, uint32_t a, uint32_t v)
@@ -295,9 +296,10 @@ static void reg_write(void *context, uint32_t a, uint32_t v)
         m.sensor_from = m.delays;
     if (a == 0x60006110u && m.hold_never)
         v &= ~(3u << 10);
-    if (a >= 0x60033064u && a <= 0x6003307Cu && !(v >> 16 & 1) && old >> 16 & 1) {
+    bool address = a >= 0x60033064u && a <= 0x6003307Cu, bssid = a >= 0x60033024u && a <= 0x6003303Cu;
+    if ((address || bssid) && !(v >> 16 & 1) && old >> 16 & 1) {
         m.filters_first |= !held();
-        if (m.filter_never)
+        if (address ? m.filter_never : m.bssid_never)
             v = old;
     }
     if (m.manual && !manual_allowed(a))
@@ -1222,7 +1224,7 @@ static void test_known_state(void)
 }
 
 /* Nothing may enable the baseband before the transmitter is held and the
- * address filters are closed, in that order. */
+ * filters of the MAC are closed, in that order. */
 static void test_quiet(void)
 {
     phy_t phy;
@@ -1244,6 +1246,7 @@ static void test_quiet(void)
     CHECK_EQ(m.baseband_starts, starts + 1);
     CHECK_EQ(m.loud_starts, 0);
     CHECK_EQ(peek(0x60033064u), 0xffffu);
+    CHECK_EQ(peek(0x60033024u), 0xffffu);
     CHECK_EQ(peek(0x60026018u) & 4, 0);
     CHECK_EQ(peek(0x6002600Cu) & 0x10000002u, 0x10000002u);
     m.filter_never = true;
@@ -1254,10 +1257,11 @@ static void test_quiet(void)
     CHECK_EQ(phy_mac_reset(&phy), PHY_OK);
     CHECK_EQ(peek(0x6002600Cu) & 2, 0);
 
-    for (unsigned i = 0; i < 2; i++) {
+    for (unsigned i = 0; i < 3; i++) {
         reset_model();
         m.hold_never = i == 0;
         m.filter_never = i == 1;
+        m.bssid_never = i == 2;
         CHECK_EQ(phy_start(&phy, &config, 6), PHY_TX_NOT_OFF);
         CHECK_EQ(m.baseband_starts, 0);
         CHECK(!phy.started);

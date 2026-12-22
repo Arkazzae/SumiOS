@@ -28,8 +28,9 @@ enum {
     TX_STEPS = 0x6000610Cu,         /* bits 2 and 4 open the PA */
     TX_STEPS_PA = 1u << 2 | 1u << 4,
     ADDRESS_MASK = 0x60033064u,     /* + 8i: bit 16 filter i and its ACK */
-    ADDRESS_FILTERS = 4,
-    ADDRESS_ON = 1u << 16,
+    BSSID_MASK = 0x60033024u,       /* + 8i: bit 16 BSSID filter i */
+    FILTERS = 4,
+    FILTER_ON = 1u << 16,
     WIFI_POWER_OFF = 1u << 17,      /* in RTC_DIG_PWC */
     WIFI_ISOLATED = 1u << 28,       /* in RTC_DIG_ISO */
     BBPLL_DONE = 1u << 24,
@@ -153,19 +154,20 @@ static void step_power_on(const phy_t *phy)
     field(phy, RTC_DIG_ISO, WIFI_ISOLATED, 0);
 }
 
-/* Hold the transmitter off, then close the MAC's address filters, which
- * make the hardware acknowledge frames without the CPU. A reset leaves the
- * transmitter on automatic and filter 0 on, so this comes before the
- * baseband runs, also in a build that only receives. */
+/* Hold the transmitter off, then close the MAC's filters. The address
+ * filters make the hardware acknowledge frames without the CPU. A reset leaves
+ * the transmitter on automatic and filter 0 of both banks on, so this comes
+ * before the baseband runs, also in a build that only receives. */
 static phy_status_t step_quiet(const phy_t *phy)
 {
     field(phy, TX_FORCE, TX_FORCE_MASK, TX_FORCE_OFF);
     field(phy, TX_STEPS, TX_STEPS_PA, 0);
     if ((rd(phy, TX_FORCE) & TX_FORCE_MASK) != TX_FORCE_OFF || rd(phy, TX_STEPS) & TX_STEPS_PA)
         return PHY_TX_NOT_OFF;
-    for (unsigned i = 0; i < ADDRESS_FILTERS; i++) {
-        field(phy, ADDRESS_MASK + 8 * i, ADDRESS_ON, 0);
-        if (rd(phy, ADDRESS_MASK + 8 * i) & ADDRESS_ON)
+    for (unsigned i = 0; i < 2 * FILTERS; i++) {
+        uint32_t filter = (i < FILTERS ? ADDRESS_MASK : BSSID_MASK) + 8 * (i % FILTERS);
+        field(phy, filter, FILTER_ON, 0);
+        if (rd(phy, filter) & FILTER_ON)
             return PHY_TX_NOT_OFF;
     }
     return PHY_OK;

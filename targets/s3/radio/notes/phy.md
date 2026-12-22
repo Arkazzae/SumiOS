@@ -1455,14 +1455,16 @@ is automatic [measured: `20261222-003337-survey-1`]. The first write of a
 transmit build after power-on must therefore be the hold, before the baseband
 is enabled. This matters because address filter 0 of the MAC, and with it the
 automatic acknowledgement, reads enabled after a MAC reset, with address zero
-and a full mask [measured: `20261221-222252-c-powercycle`].
+and a full mask [measured: `20261221-222252-c-powercycle`]. BSSID filter 0 reads
+enabled as well [measured: `20261222-052419-wifi-scan-1`]. No sign that it
+acknowledges by itself [static], but it is closed too.
 
 So the receive PHY does the same in every build. `phy_start()` turns the
-baseband off, holds the transmitter, closes the four address filters and
-reads both back before anything enables the baseband, which the receive
+baseband off, holds the transmitter, closes the four address and four BSSID
+filters and reads all back before anything enables the baseband, which the receive
 calibration does first. `phy_mac_reset()` keeps that order around a MAC
 reset, and the MAC driver closes the filters before its other writes.
-`radio_quiet_mutants.py` changes the order in 15 ways and expects a failure
+`radio_quiet_mutants.py` changes the order in 16 ways and expects a failure
 each time. Reception with the transmitter held is normal [measured:
 `20261222-020507-d0`].
 
