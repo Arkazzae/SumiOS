@@ -5,6 +5,7 @@
  * build is: offline. Nothing is kept but a state word each. */
 #include "sumios/chat.h"
 #include "sumios/connect.h"
+#include "sumios/http.h"
 #include "sumios/weather.h"
 #include <string.h>
 
@@ -25,6 +26,28 @@ int os_response(void *out, size_t capacity)
 }
 
 void os_cancel(void) {}
+
+int os_http(const os_http_t *request)
+{
+    (void)request;
+    return OS_OFFLINE;
+}
+
+int os_http_read(void *out, size_t capacity, os_http_meta_t *meta)
+{
+    (void)out;
+    (void)capacity;
+    (void)meta;
+    return OS_FAILED_REQUEST;
+}
+
+bool os_account(const char *field, char *out, size_t capacity)
+{
+    (void)field;
+    if (out && capacity)
+        out[0] = 0;
+    return false;
+}
 
 static os_weather_state_t weather = OS_WEATHER_IDLE;
 

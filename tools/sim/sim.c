@@ -1,5 +1,6 @@
 /* Runs one app in real time for sim.mjs. Built with -DAPP=<the app's os_app_t>
- * and -DAPP_ID=<its id as a text>.
+ * and -DAPP_ID=<its id as a text>, and with -DAPP_NETWORK=<what tools/apps/network.py printed> when
+ * there is an app.json. An app's requests are checked as on a device and then end as offline.
  *
  * Commands come as lines on stdin. Records go out on stdout: a letter, the length in 4 bytes with
  * the lowest first, then the content. P is a picture of 240 x 135 in RGB565, J is JSON with what
@@ -319,8 +320,25 @@ static struct {
 static int repeating; /* 1 + the place in down[] of the key that repeats, or 0. */
 static int64_t repeat_at;
 
+/* The values of the app's account come from the file account, a line such as token=secret each. */
+static void open_network(void)
+{
+#ifdef APP_NETWORK
+#include APP_NETWORK
+    stage_declares(app_network, sizeof app_network);
+    char values[2304] = "";
+    FILE *f = fopen("account", "r");
+    if (f) {
+        values[fread(values, 1, sizeof values - 1, f)] = 0;
+        fclose(f);
+    }
+    stage_account(values);
+#endif
+}
+
 static void open_app(void)
 {
+    open_network();
     memset(down, 0, sizeof down);
     repeating = 0;
     stage_id(APP_ID);

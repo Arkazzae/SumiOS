@@ -257,8 +257,121 @@ static void test_reserved(void)
     stage_id(NULL);
 }
 
+/* The answers are canned. The refusals are the device's own, from targets/s3/svc/rules.c. */
+static void test_http(void)
+{
+    static const char section[] = "fserver?\0fuser?\0ftoken*\0Ha.example\0hb.example\0H{server}\0"
+                                  "aAuthorization: Bearer {token}\0";
+    os_http_t get = {.method = "GET", .url = "https://a.example/x", .limit = 9}, r = get;
+    os_http_meta_t meta;
+    char out[32];
+    const char *auth;
+    stage_open(&probe);
+    CHECK_EQ(os_http(&r), OS_DENIED);
+    CHECK(!os_account("user", out, sizeof out));
+    stage_declares(section, sizeof section);
+    CHECK_EQ(os_http_read(out, sizeof out, &meta), OS_FAILED_REQUEST);
+
+    /* Without an answer the computer is offline, or the app waits for one. */
+    CHECK_EQ(os_http(&r), OS_PENDING);
+    CHECK_EQ(os_http(&r), OS_IN_USE);
+    CHECK_EQ(os_http_read(out, sizeof out, &meta), OS_OFFLINE);
+    stage_services(true);
+    CHECK_EQ(os_http(&r), OS_PENDING);
+    CHECK_EQ(os_http_read(out, sizeof out, &meta), OS_PENDING);
+    stage_http_text(404, "text/plain", "none");
+    CHECK_EQ(os_http_read(out, sizeof out, &meta), 4);
+    CHECK(!memcmp(out, "none", 4) && meta.status == 404 && !strcmp(meta.type, "text/plain"));
+    CHECK_EQ(os_http_read(out, sizeof out, &meta), OS_FAILED_REQUEST);
+    stage_services(false);
+
+    /* What the app sent, and the header the system adds, which needs the account. */
+    r = (os_http_t){"POST", "https://a.example/x", "X-A: b\r\n", "a\0b", 3, 9, OS_HTTP_ACCOUNT};
+    CHECK_EQ(os_http(&r), OS_UNCONFIGURED);
+    stage_account("server=nas.example\nuser=ann\ntoken=key\n");
+    stage_http(200, NULL, NULL, 0);
+    CHECK_EQ(os_http(&r), OS_PENDING);
+    const os_http_t *sent = stage_http_sent(&auth);
+    CHECK(!strcmp(sent->method, "POST") && !strcmp(sent->url, "https://a.example/x") &&
+          !strcmp(sent->headers, "X-A: b\r\n") && sent->length == 3 && !memcmp(sent->body, "a\0b", 3));
+    CHECK(!strcmp(auth, "Authorization: Bearer key"));
+    CHECK_EQ(os_http_read(NULL, 0, &meta), 0);
+    CHECK(meta.status == 200 && !meta.type[0]);
+    CHECK(os_account("user", out, sizeof out) && !strcmp(out, "ann"));
+    CHECK(!os_account("token", out, sizeof out) && !*out);
+
+    /* Refused, and the last request stays the last. */
+    static const struct {
+        const char *url, *headers;
+        uint32_t flags;
+        int want;
+    } wrong[] = {
+        {"https://c.example/", NULL, 0, OS_DENIED},
+        {"http://a.example/", NULL, 0, OS_DENIED},
+        {"https://a.example/", "Host: c.example\r\n", 0, OS_DENIED},
+        {"https://a.example/", "X-A: b", 0, OS_DENIED},
+        {"https://b.example/", NULL, OS_HTTP_ACCOUNT, OS_DENIED},
+    };
+    for (size_t i = 0; i < sizeof wrong / sizeof *wrong; i++) {
+        r = (os_http_t){"GET", wrong[i].url, wrong[i].headers, NULL, 0, 9, wrong[i].flags};
+        CHECK_EQ(os_http(&r), wrong[i].want);
+    }
+    CHECK(!strcmp(stage_http_sent(NULL)->method, "POST"));
+    stage_agrees(false);
+    CHECK_EQ(os_http(&get), OS_DENIED);
+    CHECK(!os_account("user", out, sizeof out));
+    stage_agrees(true);
+
+    /* An error, more than was asked for, HEAD, a cancelled one and the app's end. */
+    stage_http(0, NULL, NULL, OS_FAILED_REQUEST);
+    CHECK_EQ(os_http(&get), OS_PENDING);
+    CHECK_EQ(os_http_read(out, sizeof out, &meta), OS_FAILED_REQUEST);
+    stage_http_text(200, NULL, "0123456789");
+    CHECK_EQ(os_http(&get), OS_PENDING);
+    CHECK_EQ(os_http_read(out, sizeof out, &meta), OS_TOO_LARGE);
+    r = get;
+    r.method = "HEAD";
+    stage_http_text(200, NULL, "0123456789");
+    CHECK_EQ(os_http(&r), OS_PENDING);
+    CHECK_EQ(os_http_read(out, sizeof out, &meta), 0);
+    stage_http_text(200, NULL, "old");
+    CHECK_EQ(os_http(&get), OS_PENDING);
+    os_cancel();
+    CHECK_EQ(os_http_read(out, sizeof out, &meta), OS_FAILED_REQUEST);
+    CHECK_EQ(os_http(&get), OS_PENDING);
+    stage_close();
+
+    /* One job for both kinds of request, and the memory an app leaves for it. */
+    stage_id("news");
+    stage_services(true);
+    stage_open(&probe);
+    CHECK_EQ(os_http(&get), OS_PENDING);
+    CHECK_EQ(os_request("list", NULL, 0, 100), OS_IN_USE);
+    CHECK_EQ(os_response(out, sizeof out), OS_FAILED_REQUEST);
+    os_cancel();
+    CHECK_EQ(os_request("list", NULL, 0, 100), OS_PENDING);
+    CHECK_EQ(os_http(&get), OS_IN_USE);
+    stage_close();
+    stage_services(false);
+    stage_id(NULL);
+    os_app_t large = probe;
+    get.limit = OS_RESPONSE_MAX;
+    /* 65,536 less the stack, the job, the URL with two ends and the answer. */
+    large.memory = 65536 - 10240 - ((256 + 19 + 2 + OS_RESPONSE_MAX + 15) & ~15);
+    stage_open(&large);
+    CHECK_EQ(os_http(&get), OS_PENDING);
+    stage_close();
+    large.memory++;
+    stage_open(&large);
+    CHECK_EQ(os_http(&get), OS_TOO_LARGE);
+    stage_close();
+    stage_account(NULL);
+    stage_declares(NULL, 0);
+}
+
 int main(void)
 {
+    test_http();
     test_exports();
     test_chat();
     test_reserved();

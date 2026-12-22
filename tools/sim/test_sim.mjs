@@ -310,6 +310,50 @@ test('the id comes from app.json or the folder, and a wrong one is explained', a
   }
 })
 
+// Shows what became of a request to a declared host and to another one, and whether the account is
+// there: 0x100 with a user, 0x10 * the first answer and the second, both without their sign.
+const network = `#include "sumios.h"
+static void open(void *app, int64_t now) { (void)app, (void)now; }
+static void close(void *app) { (void)app; }
+static bool key(void *app, const os_key_t *k, int64_t now) { (void)app, (void)now; return k->code != OS_KEY_ESC; }
+static int64_t draw(void *app, gfx_surface_t *s, int64_t now)
+{
+    char user[8];
+    os_http_t r = {.method = "GET", .url = "https://a.example/", .limit = 9, .flags = OS_HTTP_ACCOUNT};
+    (void)app, (void)now;
+    int first = os_http(&r);
+    if (first == OS_PENDING)
+        first = os_http_read(user, sizeof user, NULL);
+    r.url = "https://b.example/";
+    gfx_clear(s, (uint16_t)(0x100 * os_account("user", user, sizeof user) - 0x10 * first - os_http(&r)));
+    return OS_NEVER;
+}
+const os_app_t app_net = {SUMIOS_API, 16, open, close, key, draw};
+`
+
+test('an app that declares hosts gets the refusals of a device', async () => {
+  const temporary = mkdtempSync(join(tmpdir(), 'sim-')), out = join(root, 'build/sim/sim-network')
+  const declare = change => writeFileSync(join(temporary, 'app.json'), JSON.stringify({ id: 'sim-network',
+    network: { hosts: ['a.example'], account: 'user token', auth: { header: 'X-Key', value: '{token}' }, ...change } }))
+  rmSync(out, { recursive: true, force: true })
+  mkdirSync(out, { recursive: true })
+  writeFileSync(join(temporary, 'app.c'), network)
+  declare()
+  const s = await start(temporary)
+  try {
+    assert.equal(s.pixel(), 0x24) // OS_UNCONFIGURED and OS_DENIED
+    writeFileSync(join(out, 'account'), 'user=ann\ntoken=key\n')
+    declare({ hosts: ['a.example', 'b.example'] })
+    await s.until(() => s.pixel() === 0x131, 'offline, and a second request that passes')
+    declare({ hosts: ['https://a.example'] })
+    await s.until(() => s.state.build?.ok === false, 'refusal')
+    assert.match(s.state.build.text, /"https:\/\/a\.example" is not a host such as/)
+  } finally {
+    await s.end()
+    rmSync(temporary, { recursive: true })
+  }
+})
+
 test('every official app opens', async t => {
   const apps = join(root, 'apps')
   for (const name of readdirSync(apps)) {

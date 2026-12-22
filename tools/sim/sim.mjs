@@ -83,11 +83,11 @@ async function cities(headers) {
 
 // The system's part is built once and again only when a source is newer than its object.
 async function library() {
-  const headers = newest(['components/gfx', 'components/player', 'sdk/include', 'tools/stage',
-    'tools/common'])
+  const headers = Math.max(newest(['components/gfx', 'components/player', 'sdk/include', 'tools/stage',
+    'tools/common']), statSync(join(root, 'targets/s3/svc/rules.h')).mtimeMs)
   const all = ['components/gfx/src', 'components/gfx/assets', 'components/player/src',
     'tools/common', 'tools/stage'].flatMap(sources)
-    .filter(c => !c.endsWith('/cities.c'))
+    .filter(c => !c.endsWith('/cities.c')).concat(join(root, 'targets/s3/svc/rules.c'))
   mkdirSync(lib, { recursive: true })
   return Promise.all([cities(headers), ...all.map(async c => {
     const o = join(lib, c.slice(root.length + 1).replaceAll('/', '_').replace(/\.c$/, '.o'))
@@ -120,10 +120,18 @@ async function build() {
     if (!text.ok) return text
     files.push(join(out, 'text/text.c'))
   }
+  const info = join(folder, 'app.json'), declared = []
+  if (existsSync(info)) {
+    const network = await run(python, [join(root, 'tools/apps/network.py'), info])
+    if (!network.ok) return network
+    writeFileSync(join(out, 'network.h'), network.text)
+    declared.push(`-DAPP_NETWORK="${join(out, 'network.h')}"`)
+  }
   const [system, ...compiled] = await Promise.all([
     library(),
     ...files.map((c, i) => run(cc, [...flags, ...app, '-c', c, '-o', join(objects, `${i}.o`)])),
-    run(cc, [...flags, '-O1', `-DAPP=${symbol}`, `-DAPP_ID="${name}"`, '-c', join(here, 'sim.c'), '-o', join(objects, 'sim.o')]),
+    run(cc, [...flags, '-O1', `-DAPP=${symbol}`, `-DAPP_ID="${name}"`, ...declared, '-c', join(here, 'sim.c'),
+      '-o', join(objects, 'sim.o')]),
   ])
   const steps = [...system, ...compiled], text = steps.map(s => s.text).join('')
   if (!steps.every(s => s.ok)) return { ok: false, text }

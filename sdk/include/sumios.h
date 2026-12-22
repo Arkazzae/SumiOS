@@ -15,6 +15,7 @@
 #include "sumios/connect.h"
 #include "sumios/devices.h"
 #include "sumios/files.h"
+#include "sumios/http.h"
 #include "sumios/play.h"
 #include "sumios/system.h"
 #include "sumios/vault.h"

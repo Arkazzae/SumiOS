@@ -94,6 +94,20 @@ void stage_services(bool connected); /* Wait for the next fixture if none is que
 void stage_reply_text(const char *data);
 const char *stage_request(const char **action, size_t *length);
 
+/* os_http, for an app that declares `network` in app.json. The checks are the device's own, but
+ * nothing leaves the computer: each request gets the answer queued here, or OS_OFFLINE when there is
+ * none and stage_services(true) does not say to wait for one. Redirects are not followed.
+ *
+ * The section comes from `python3 tools/apps/network.py <folder>`, which prints it as app_network. */
+void stage_declares(const char *section, size_t size); /* NULL for an app without it, as at first. */
+void stage_account(const char *values); /* "server=nas.example.org\ntoken=secret\n", at first "". */
+void stage_agrees(bool yes);            /* The owner to the hosts. At first they do. */
+/* A negative length simulates an error such as OS_FAILED_REQUEST. */
+void stage_http(int status, const char *type, const void *body, int length);
+void stage_http_text(int status, const char *type, const char *body);
+/* The last request that passed, NULL when there was none, and the header line the system added. */
+const os_http_t *stage_http_sent(const char **auth);
+
 void stage_mic(const int16_t *samples, size_t count);
 size_t stage_replayed(void);
 int stage_voice(void);

@@ -30,7 +30,8 @@ SHELL_TEXT := $(TEXT)/components/shell/text
 S3_PREFS := targets/s3/preferences.c targets/s3/preferences.h targets/s3/store.c targets/s3/store.h \
             $(TEXT)/targets/s3/text/text.h $(TEXT)/targets/s3/text/text.c
 OBJECTS += $(SHELL_TEXT)/text.o
-STAGE   := $(filter-out tools/stage/cities.c,$(wildcard tools/stage/*.c)) $(BUILD)/stage/cities.o
+STAGE   := $(filter-out tools/stage/cities.c,$(wildcard tools/stage/*.c)) \
+           targets/s3/svc/rules.c $(BUILD)/stage/cities.o
 OPENSSL_ROOT ?= $(firstword $(wildcard /opt/homebrew/opt/openssl@3 /usr/local/opt/openssl@3))
 $(BUILD)/test_stage $(BUILD)/app_passwords: LDLIBS += $(if $(OPENSSL_ROOT),-I$(OPENSSL_ROOT)/include -L$(OPENSSL_ROOT)/lib) -lcrypto
 $(BUILD)/test_stage $(BUILD)/app_passwords: tools/vault/openssl.c

@@ -156,3 +156,8 @@ EXPORT(os_derived)
 EXPORT(os_seal)
 EXPORT(os_unseal)
 EXPORT(os_totp_mac)
+
+/* One HTTPS request to the hosts that app.json declares. */
+EXPORT(os_http)
+EXPORT(os_http_read)
+EXPORT(os_account)

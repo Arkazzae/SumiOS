@@ -52,7 +52,7 @@ int os_request(const char *action, const void *input, size_t length, size_t limi
 {
     if (!has_service())
         return OS_DENIED;
-    if (link.pending)
+    if (link.pending || stage_http_busy())
         return OS_IN_USE;
     if (!action || !action[0] || strlen(action) >= sizeof link.action || length > OS_REQUEST_MAX ||
         limit > OS_RESPONSE_MAX || !limit || (!input && length))
@@ -84,8 +84,19 @@ int os_response(void *out, size_t cap)
     return link.result;
 }
 
+bool stage_link_busy(void)
+{
+    return link.pending;
+}
+
+bool stage_link_waits(void)
+{
+    return link.connected;
+}
+
 void os_cancel(void)
 {
+    stage_http_drop();
     if (link.pending)
         link.ready = false;
     link.pending = false;

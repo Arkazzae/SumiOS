@@ -20,5 +20,12 @@ const os_app_t *stage_app(void);
 /* True when the app is called `id`. The services reserved for some apps ask. */
 bool stage_is(const char *id);
 
+/* The app's one request: os_request in connect.c and os_http in http.c. The first two ask connect.c
+ * whether it has one, and whether an unanswered one waits for the next fixture. */
+bool stage_link_busy(void);
+bool stage_link_waits(void);
+bool stage_http_busy(void);
+void stage_http_drop(void);
+
 /* Stops the player and forgets its list. */
 void stage_play_forget(void);

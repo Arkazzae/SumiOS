@@ -12,7 +12,7 @@ idf_component_register(
          "src/link.c" "src/listing.c" "src/play.c" "src/run.c" "src/screen.c" "src/services.c" "src/fonts.c" "src/city_api.c"
          "src/settings.c" "src/slots.c" "src/sound.c" "src/store.c" "src/store_card.c" "src/web_store.c" "src/table.c" "src/tilt.c"
          "src/update.c" "src/values.c" "src/forecast.c" "src/weather.c"
-         "src/vpn.c" "src/chat.c" "src/chat_wire.c" "src/connect.c" "src/direct/direct.c" "src/direct/card.c"
+         "src/vpn.c" "src/chat.c" "src/chat_wire.c" "src/connect.c" "src/app_http.c" "src/direct/direct.c" "src/direct/card.c"
          "src/direct/network.c" "src/direct/ssh.c" "src/direct/api.c"
          "src/direct/mail.c" "src/direct/feeds.c" "src/direct/ftp.c"
          "src/devices.c" "src/vault.c"

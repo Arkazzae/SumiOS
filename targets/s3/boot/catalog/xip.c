@@ -13,6 +13,7 @@
 #include "sumios/play.h"
 #include "sumios/vault.h"
 #include "sumios/connect.h"
+#include "sumios/http.h"
 #include "sumios/weather.h"
 #include "sumios/chat.h"
 #include "sumios/vpn.h"
