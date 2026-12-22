@@ -69,7 +69,7 @@ class Format(unittest.TestCase):
             json.loads(self.data)
 
     def test_portal_entries_parse(self):
-        portal = ("portal", "radio", "1.1.0", 4096, "ab" * 32)
+        portal = ("portal", "zz", "1.1.0", 4096, "ab" * 32)
         sequence, entries = apps_list.parse(apps_list.render(self.entries + [portal], 9))
         self.assertEqual(sequence, 9)
         self.assertEqual(entries[-1], portal)

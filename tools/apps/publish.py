@@ -50,7 +50,7 @@ ICON_MAX = 512
 ICON_PIECE = 189
 TEXT_MAX = 255  # Bytes of any string in the index, or a device refuses all of it.
 # The first SumiOS with each app interface. Whoever raises the interface adds it here.
-SINCE = {1: "0.1.0-alpha.1", 2: "0.1.0-alpha.2", 3: "0.1.0-alpha.3", 4: "0.1.0-alpha.6"}
+SINCE = {1: "0.1.0-alpha.1", 2: "0.1.0-alpha.2", 3: "0.1.0-alpha.3", 4: "0.1.0-alpha.7"}
 TABLE = ("<!-- versions: made by tools/apps/publish.py -->", "<!-- end of versions -->")
 
 

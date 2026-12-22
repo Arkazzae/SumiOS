@@ -12,6 +12,17 @@
       "group": "none",
       "versions": [
         {
+          "version": "1.1.1",
+          "api": 4,
+          "size": 22564,
+          "sha256": "530c798864fadebc4f127bdb5c8aaee925a55fe856310fe253a8981b36903dfe",
+          "file": "store/calculator/1.1.1.app",
+          "icon": [
+            "QShEwigqMyA+FVcVgakVwsIVzSDYKthEgdi8wtjWzeDC66nrgVfrwj7rM+Ao1ii8QU9gg7FgsTpPOkFPloN0lnR4T3hBT82DdM10rk+uQYyWg7GWsXiMeEGMzYOxzbGujK4A"
+          ],
+          "sources": "07dc3f3a698c4a148453accd622cc18f628f15ab79a080593814aee2a762dc18"
+        },
+        {
           "version": "1.1.0",
           "api": 3,
           "size": 22564,
@@ -33,6 +44,17 @@
       "summary": "Events typed in one line, kept as iCalendar files on the card",
       "group": "none",
       "versions": [
+        {
+          "version": "1.0.2",
+          "api": 4,
+          "size": 51624,
+          "sha256": "c8bd4cc42a963e09c23aac8d75099d99feeaef46f492fe63ae9a91bd7db297a0",
+          "file": "store/calendar/1.0.2.app",
+          "icon": [
+            "QRtEwhs1Ii4oKDcogckowtgo3i7lNeVEguVgG2BBG3WC5XXlwsLl1tze1ObA5oFA5sIs5iTeG9YbwkFFEINiEGI4RThBnhCDuxC7OJ44QUW2g2i2aJNFkwA="
+          ],
+          "sources": "e238fb8ddc10c40790862d1467deb9fb16e9e0b1374b075b2f91336d9df8c71e"
+        },
         {
           "version": "1.0.1",
           "api": 3,
@@ -74,19 +96,19 @@
       "names": {
         "pl": "Zegar"
       },
-      "summary": "The time in other cities, a timer and a stopwatch",
+      "summary": "The time in other cities, a timer, a stopwatch and Pomodoro",
       "group": "none",
       "versions": [
         {
-          "version": "1.1.0",
+          "version": "1.2.0",
           "api": 4,
-          "size": 14580,
-          "sha256": "5c97a60f31d1e120d7e559bbd73f3beccae9049c653498cffe4b13e531fb7a0e",
-          "file": "store/clock/1.1.0.app",
+          "size": 21280,
+          "sha256": "ce18f1c512c013b23bb86b9a7a31f647b4f301040525f0b8f9ab49a5c56a5646",
+          "file": "store/clock/1.2.0.app",
           "icon": [
             "QYAYyKsYyjboVeiA6KvKyqvogOhV6DbKGKsYgBhVNjZVGIAYQXQ+hXSUupS6fIx8jD4A"
           ],
-          "sources": "a11bbe74e1fad2eeb47d3611ae69f3eeab8e3be9912e8a25c80b8e479bae0f17"
+          "sources": "eb1d3bca4572e8d466b16f21e3a93ea2d4c1dc89b8137e0a3b927ca9e477bcbc"
         },
         {
           "version": "1.0.2",
@@ -102,24 +124,51 @@
       ]
     },
     {
+      "id": "docker",
+      "name": "Docker",
+      "names": {
+        "pl": "Docker"
+      },
+      "summary": "Inspect containers and logs and control their state",
+      "group": "none",
+      "versions": [
+        {
+          "version": "1.0.0",
+          "api": 4,
+          "size": 8636,
+          "sha256": "c4f14c6e59152cfdf1bb701ce4cfc0c2f047bb4ac2a3d2eac85fc896cf937c90",
+          "file": "store/docker/1.0.0.app",
+          "icon": [
+            "QQ16gb56wc962WiB9GjD74XSkrfUb9Qb1A16QShKg01KTXAocEFXSoN8SnxwV3BBhkqDq0qrcIZwQVccg3wcfEJXQgA="
+          ],
+          "sources": "f5dfd8010cdf3315d09f1f99686b789b6aca08bde297682d4325f46ec5a722db",
+          "portal": {
+            "file": "store/docker/1.0.0.portal",
+            "size": 11269,
+            "sha256": "10f827af7a26ec2ad876db61ba2845cde860e2ef10a8be03bc063719edfd7c9b"
+          }
+        }
+      ]
+    },
+    {
       "id": "files",
       "name": "Files",
       "names": {
         "pl": "Pliki"
       },
-      "summary": "What is on the microSD card, and what fills it",
+      "summary": "What is on the microSD card, what fills it, and an editor for text files",
       "group": "none",
       "versions": [
         {
-          "version": "1.1.0",
+          "version": "1.2.0",
           "api": 4,
-          "size": 22888,
-          "sha256": "d4a38b7cad8eb88671b506a6a5033569ff542b784979ac0de83160bc05be6359",
-          "file": "store/files/1.1.0.app",
+          "size": 40028,
+          "sha256": "535de552d679a37764f37839fdd4394d3bcc4143c43d0aecc3dd55b213840747",
+          "file": "store/files/1.2.0.app",
           "icon": [
             "QSZYwRhYGEqBGDbBGCgmKIFWKMFlKG8ygXM2wX1Ai0CB2kDB6EDoTIHoTMHoWNpYQRiTwhiAIHgocDtwgcVwwthw4HjogOiTgei4wujL4NPY28XbgTvbwijbINMYyxi4AA=="
           ],
-          "sources": "583f51b4f581edf0ef7444ae54b3f43325e225e29bc8ea8cf46b695dd8d2c530"
+          "sources": "c8516daed3e73a36c894c0c85b42009d13b833fddbb19ff35ba2176934d90bcd"
         },
         {
           "version": "1.0.2",
@@ -144,6 +193,17 @@
       "group": "games",
       "versions": [
         {
+          "version": "1.1.1",
+          "api": 4,
+          "size": 51876,
+          "sha256": "c4637c150318d7d40882f3d9b9535eea92257ea41f0a8b4bcd1967f562c4ae8a",
+          "file": "store/fishing/1.1.1.app",
+          "icon": [
+            "QRqHwROAGnmBMWLBOFtBWIFfTMFoSHFKgY9RwZhTn1qBuXLBwHjHcYHmU8HtTetWgeV3weOA5YmB66rB7bPmrYHHj8HAiLmOgZ+mwZitj6+BcbbBaLhftIFBqME4pTGeQWBRwVhQXUqBcDLBdSt9LIGNLsGVLpQ2gZRQwZNYi1dBQ2jIPmg6bDZvNnU2ejp+PoJDgkmCTH5QelB1UG9MbEloQ2hBY12DY6Nzo3NdAA=="
+          ],
+          "sources": "8a2a4f76c22570e68680bb09db6a56b48436e35a2081b29f6bc945e2ede394f8"
+        },
+        {
           "version": "1.1.0",
           "api": 3,
           "size": 51876,
@@ -153,6 +213,82 @@
             "QRqHwROAGnmBMWLBOFtBWIFfTMFoSHFKgY9RwZhTn1qBuXLBwHjHcYHmU8HtTetWgeV3weOA5YmB66rB7bPmrYHHj8HAiLmOgZ+mwZitj6+BcbbBaLhftIFBqME4pTGeQWBRwVhQXUqBcDLBdSt9LIGNLsGVLpQ2gZRQwZNYi1dBQ2jIPmg6bDZvNnU2ejp+PoJDgkmCTH5QelB1UG9MbEloQ2hBY12DY6Nzo3NdAA=="
           ],
           "sources": "8a2a4f76c22570e68680bb09db6a56b48436e35a2081b29f6bc945e2ede394f8"
+        }
+      ]
+    },
+    {
+      "id": "ftp",
+      "name": "FTP",
+      "names": {
+        "pl": "FTP"
+      },
+      "summary": "Browse a remote folder and transfer files to and from the card",
+      "group": "none",
+      "versions": [
+        {
+          "version": "1.0.0",
+          "api": 4,
+          "size": 9596,
+          "sha256": "fc105743b52093073bddf9bd334bb792699303cec4d5ca84ab0d1fb07379038a",
+          "file": "store/ftp/1.0.0.app",
+          "icon": [
+            "QRI4hWQ4ekzuTO7QEtBBKIKGWVtZdMZ0xopZilmiQdOnhqeKp5c3lzeup66nwQA="
+          ],
+          "sources": "8c6109f3c868b6440c09310d6bc48c72db0fab2bc032f6629cf30b7d12ba8d85",
+          "portal": {
+            "file": "store/ftp/1.0.0.portal",
+            "size": 11562,
+            "sha256": "8a53e7ee290c235b75a569d8ab58ead9b5b009e99ab2f9aafba6bb4cc1e30398"
+          }
+        }
+      ]
+    },
+    {
+      "id": "github",
+      "name": "GitHub",
+      "names": {
+        "pl": "GitHub"
+      },
+      "summary": "Follow repository activity, read issues and review changes",
+      "group": "none",
+      "versions": [
+        {
+          "version": "1.0.0",
+          "api": 4,
+          "size": 8796,
+          "sha256": "a6efece655c029d966f8cb7a2ba19c1a9b536f3a5586ae12e1bc4d9ead531705",
+          "file": "store/github/1.0.0.app",
+          "icon": [
+            "QT0kwSckJzqBJ7zBJ9I90odT0lOlPaU9UFBQUIx9jMGkjKRlg6RQuFC4ZcG4oH2gg2egZ9LC0sHa0tq6gdo6wdokwyRBNjuDVjtWUzZTQZ47g747vlOeUwA="
+          ],
+          "sources": "109597bc36a85a199b75d3b2762bef33b8a41d4f69e9f4867dcf44e852ae2c86",
+          "portal": {
+            "file": "store/github/1.0.0.portal",
+            "size": 11395,
+            "sha256": "d90f1881696b3e5c938a9a9f937c5652380906d41de65eaf6762d271bfe1f430"
+          }
+        }
+      ]
+    },
+    {
+      "id": "keyboard",
+      "name": "Keyboard and mouse",
+      "names": {
+        "pl": "Klawiatura i mysz"
+      },
+      "summary": "Type, move the pointer and change slides",
+      "group": "none",
+      "versions": [
+        {
+          "version": "1.0.0",
+          "api": 4,
+          "size": 8352,
+          "sha256": "49ca4cc78c95b274c3e4a80a84663fc032de3a093913409295a0dd324ee90587",
+          "file": "store/keyboard/1.0.0.app",
+          "icon": [
+            "QRNgwhNIHj4oM0AzgcAzwtgz4j7tSO1gge2gwu244sLYzcDNgUDNwijNHsITuBOgQTNwg05wTlUzVUFecIN5cHlVXlVBiHCDo3CjVYhVQbJwg81wzVWyVUFIq4O4q7iQSJAA"
+          ],
+          "sources": "4898f5893e4b3e18ef00bf54e7d80ad6880a9f202bf09d389c542b70c32d8a74"
         }
       ]
     },
@@ -190,6 +326,33 @@
       ]
     },
     {
+      "id": "mail",
+      "name": "Mail",
+      "names": {
+        "pl": "Poczta"
+      },
+      "summary": "Read mail, write replies and send messages",
+      "group": "none",
+      "versions": [
+        {
+          "version": "1.0.0",
+          "api": 4,
+          "size": 11328,
+          "sha256": "8f60e8dad5f4f9d6d2bb7cdbda8560c1559af171fbeccdfc6ecf6e1e1c7c99b0",
+          "file": "store/mail/1.0.0.app",
+          "icon": [
+            "QQ5EwQ4sJiyB2izB8izyRIHyvMHy1NrUgSbUwQ7UDrxBHEWFgJTkReRegK0cXgA="
+          ],
+          "sources": "899efe699d50f570c1d127082d40cc467584b4dda51f3cb80d86e3052460665d",
+          "portal": {
+            "file": "store/mail/1.0.0.portal",
+            "size": 12102,
+            "sha256": "751603c96f64c6f470bc3e1cdf3f623c194a95f23c1034f736b6f9e022f3f486"
+          }
+        }
+      ]
+    },
+    {
       "id": "metronome",
       "name": "Metronome",
       "names": {
@@ -198,6 +361,17 @@
       "summary": "Keeps the beat, with a tempo you type or tap",
       "group": "none",
       "versions": [
+        {
+          "version": "1.0.1",
+          "api": 4,
+          "size": 4732,
+          "sha256": "5718fab607a1cb896bfa72db1870c4db39f09bd8e951165848364f92fd68f455",
+          "file": "store/metronome/1.0.1.app",
+          "icon": [
+            "QVkhwVsVaBWBmBXBpRWnIYG/mMHCpbWlgUulwT6lQZhBN8jBOr1FvYG7vcHGvcnIgc7gwdDrxeuBO+vBMOsy4EGFp4OfNocxbqIA"
+          ],
+          "sources": "d46dc64153a42fcb9d35c155b01ab993bc6fd8af6d4681e5a9acf487f5594a20"
+        },
         {
           "version": "1.0.0",
           "api": 3,
@@ -208,6 +382,82 @@
             "QVkhwVsVaBWBmBXBpRWnIYG/mMHCpbWlgUulwT6lQZhBN8jBOr1FvYG7vcHGvcnIgc7gwdDrxeuBO+vBMOsy4EGFp4OfNocxbqIA"
           ],
           "sources": "d46dc64153a42fcb9d35c155b01ab993bc6fd8af6d4681e5a9acf487f5594a20"
+        }
+      ]
+    },
+    {
+      "id": "music",
+      "name": "Music",
+      "names": {
+        "pl": "Muzyka"
+      },
+      "summary": "Browse albums and play MP3 files on your card",
+      "group": "none",
+      "versions": [
+        {
+          "version": "1.0.0",
+          "api": 4,
+          "size": 17640,
+          "sha256": "75a186089281d9670c1fa66e46f40e87acf03a72c3cb8fa8e5eec3a56e7e1e20",
+          "file": "store/music/1.0.0.app",
+          "icon": [
+            "QVBCwVA7VjqB2h3B4BvgIoHgSMHgTtpQgVZtwVBuUGhBUEiDbUhtw1DDQcMwg+Aw4KjDqEFGm8hWm2KmbbJtwm3SYt1W6EboNugr3SDSIMIgsiumNptGm0G6gMjKgNWL4JbgpuC21cLKzbrNqs2ewpO2k6aTlp6LqoC6gAA="
+          ],
+          "sources": "d7742e9cbe901a097df822787ecdd32766122e9b8396f3173d4846ac9ceffeb2"
+        }
+      ]
+    },
+    {
+      "id": "nami",
+      "name": "Nami",
+      "names": {
+        "pl": "Nami"
+      },
+      "summary": "Browse and stream your music from Subsonic servers",
+      "group": "none",
+      "versions": [
+        {
+          "version": "1.0.0",
+          "api": 4,
+          "size": 19992,
+          "sha256": "4ad032034ee8908f292c9f75442933cd83f0c040563cc3b6341e546d1c00280d",
+          "file": "store/nami/1.0.0.app",
+          "icon": [
+            "QRJpwSFOMGmBMKjBIcESqEFBQsFQJ19CgV++wVDaQb5BcCLBfweOIoGO3sF/+XDeQZ9bwa5AvVuBvaTBrr+fpEHOQMHdJexAgey9wd3Yzr0A"
+          ],
+          "sources": "4f0f97983e53764f834af1ea34e5c8350440c98e35af645bef745a36999d7f08",
+          "portal": {
+            "file": "store/nami/1.0.0.portal",
+            "size": 16148,
+            "sha256": "112e8fd98d999d1b29fca0c43bdcc299d16e71062584e4eb1eeeef2b66e398b5"
+          }
+        }
+      ]
+    },
+    {
+      "id": "news",
+      "name": "RSS News",
+      "names": {
+        "pl": "Wiadomości RSS"
+      },
+      "summary": "Read RSS and Atom feeds offline",
+      "group": "none",
+      "versions": [
+        {
+          "version": "1.0.0",
+          "api": 4,
+          "size": 7228,
+          "sha256": "75dbc7a79dc7331311bbb5ed97c0737e9fb3cc784f0b015488fe235d05aaad1a",
+          "file": "store/news/1.0.0.app",
+          "icon": [
+            "QRhKwhg2IC0pJT0lgcMlwtcl4C3oNuhKgei2wujK4NPX28PbgT3bwinbINMYyhi2QThjg8hjyEg4SEE4uIN1uHV9OH1BjZWDyJXIfY19QY26g8i6yKONowA="
+          ],
+          "sources": "76a2d7d6c2568f6d32c06fec8c8b71fe6f1a15ebb46abbb24b209c2b331f3715",
+          "portal": {
+            "file": "store/news/1.0.0.portal",
+            "size": 10218,
+            "sha256": "0e99a1b8dc32aefeb6d1f9a70a56958d10a02ee6008a907902b9b2f4982368d1"
+          }
         }
       ]
     },
@@ -254,6 +504,18 @@
       "group": "none",
       "versions": [
         {
+          "version": "1.0.2",
+          "api": 4,
+          "size": 26820,
+          "sha256": "1c71e78c1678c771b179c2c52fc66bd33a2e2118aad4ebedff32a85883bef552",
+          "file": "store/paint/1.0.2.app",
+          "icon": [
+            "QYAVyKwVzDTrVOuA66zMzKzrgOtU6zTMFawVgBVUNDRUFYAVQUuWyEOWPZw4oTipOLE9t0O9S71TvVm3XrFeqV6hWZxTlkuWQT9dyDddMWIsaCxwLHgxfTeDP4NHg0x9UnhScFJoTGJHXT9dQWUvyF0vVzVRO1FDUUtXUF1WZVZtVnJQeEt4Q3g7cjVtL2UvQaAxyJgxkjeMPYxFjE2SUphYoFioWK1Ss02zRbM9rTeoMaAxQcJhyLphtWev",
+            "bK90r3y1grqIwojKiNCC1XzVdNVs0GfKYcJhQZuVyI+Vh51+pn6yfr6Hxo/Om86nzrDGuL64srimsJ2nlZuVAA=="
+          ],
+          "sources": "e4116421003291f3ad0fee01c0f5671a16576d34eb63c0197e0760fd6afbcc01"
+        },
+        {
           "version": "1.0.1",
           "api": 3,
           "size": 26820,
@@ -268,6 +530,28 @@
       ]
     },
     {
+      "id": "passwords",
+      "name": "Passwords and 2FA",
+      "names": {
+        "pl": "Hasła i 2FA"
+      },
+      "summary": "Unlock an encrypted vault and read one-time codes",
+      "group": "none",
+      "versions": [
+        {
+          "version": "1.0.0",
+          "api": 4,
+          "size": 12980,
+          "sha256": "a99c1cbd8ba8b796c3e016fa5662a544dd83851e4419ba20ca10be633acbe53d",
+          "file": "store/passwords/1.0.0.app",
+          "icon": [
+            "QVU+yHA+g1KWZZaAlpuDrnDCVcI6wiauE5sTgBNlJlI6PlU+QYBwg/Bw8JKAkkHFgIPmgOa9xb1BVWXISmVCbTp1OoA6i0KTSptVm2CbaJNwi3CAcHVobWBlVWUA"
+          ],
+          "sources": "3267a19b4bf5ac5ca0e5ef94b2361b8fde6531f512b28e4bbb2a62afbb3e7a3b"
+        }
+      ]
+    },
+    {
       "id": "qr",
       "name": "QR codes",
       "names": {
@@ -276,6 +560,18 @@
       "summary": "Type a link, a Wi-Fi network or a contact and show it to a phone",
       "group": "none",
       "versions": [
+        {
+          "version": "1.0.2",
+          "api": 4,
+          "size": 14840,
+          "sha256": "dc24b85f7551176afadea324dce567a898633cdf0aebee2e29e796bc7e407587",
+          "file": "store/qr/1.0.2.app",
+          "icon": [
+            "QRs0whsmISEmGzQbgV8bwm0bciF4Jng0gXhfwnhtcnJteF94gTR4wiZ4IXIbbRtfQTVeg15eXjU1NUGINMKIJo4hkxuhG4HMG8LaG98h5SblNIHlX8Llbd9y2njMeIGheMKTeI5yiG2IX0GiXoPLXss1ojVBG6HCG5MhjiaINIiBX4jCbYhyjniTeKGBeMzCeNpy323lX+WBNOXCJuUh3xvaG8xBNcuDXsteojWiQYiIg62Ira2IrUHAiIPl",
+            "iOWtwK1BiMCDrcCt5YjlQcDAg+XA5eXA5QA="
+          ],
+          "sources": "2c2dcb265bdcc5cb532580afc840a0e7ab4e19242d4e4d658b765622092470a7"
+        },
         {
           "version": "1.0.1",
           "api": 3,
@@ -333,6 +629,17 @@
       "group": "none",
       "versions": [
         {
+          "version": "1.0.1",
+          "api": 4,
+          "size": 46404,
+          "sha256": "29543cd6f4253e01161d97d5aacae31a0855c837f44418954ac0185a34821fc5",
+          "file": "store/reader/1.0.1.app",
+          "icon": [
+            "QRg9wRgwJTCBVjDBYzBsOIFsOMF0QHRNgXTOwXTba9SBa9TBYs1VzYElzcEYzRjAQejAwejN282Bq83Bns2V1IGV1MGM24zOgYxNwYxAlDiBlDjBnTCqMIHbMMHoMOg9QaNwg8twy1ijWEGjoIPLoMuIo4gA"
+          ],
+          "sources": "712f6e8c8495f34975d8316db70d62d8988f9cdf3812db997c86007be296e81b"
+        },
+        {
           "version": "1.0.0",
           "api": 3,
           "size": 46400,
@@ -342,6 +649,50 @@
             "QRg9wRgwJTCBVjDBYzBsOIFsOMF0QHRNgXTOwXTba9SBa9TBYs1VzYElzcEYzRjAQejAwejN282Bq83Bns2V1IGV1MGM24zOgYxNwYxAlDiBlDjBnTCqMIHbMMHoMOg9QaNwg8twy1ijWEGjoIPLoMuIo4gA"
           ],
           "sources": "712f6e8c8495f34975d8316db70d62d8988f9cdf3812db997c86007be296e81b"
+        }
+      ]
+    },
+    {
+      "id": "recorder",
+      "name": "Recorder",
+      "names": {
+        "pl": "Dyktafon"
+      },
+      "summary": "Record voice notes to the card and listen to them",
+      "group": "none",
+      "versions": [
+        {
+          "version": "1.0.0",
+          "api": 4,
+          "size": 6772,
+          "sha256": "c1002451ba4d793e91ddd58273ab8ca19695512aacc364973babfe362d7ed6d9",
+          "file": "store/recorder/1.0.0.app",
+          "icon": [
+            "QVo6wlolYhxrE4ATgYATwpUTnhymJaY6gaZtwqaCnoqVk4CTgYCTwmuTYopaglptQdZtxNaRvaqkw4DDXMNDqiqRKm2BQ23EQ4ZVmGeqgKqZqquYvYa9bUFyuIOOuI7tcu0A"
+          ],
+          "sources": "bdb717160356ac77495ecd9677b5d64dc991cd24792d8aa2fab1bf96e3c1cd1d"
+        }
+      ]
+    },
+    {
+      "id": "remote",
+      "name": "IR Remote",
+      "names": {
+        "pl": "Pilot IR"
+      },
+      "summary": "Control appliances with the infrared LED",
+      "group": "none",
+      "versions": [
+        {
+          "version": "1.0.0",
+          "api": 4,
+          "size": 8964,
+          "sha256": "a2f3fbb04308019b2b9cedd692e6460e2d114a54d85f90b33b6901d0cf34b81e",
+          "file": "store/remote/1.0.0.app",
+          "icon": [
+            "QTpEwjoqRR5QE2sTgZUTwrATux7GKsZEgca8wsbWu+Kw7ZXtgWvtwlDtReI61jq8QYAxyHYxcDhpPmlIaVJwWHZfgF+KX5BYl1KXSJc+kDiKMYAxQVqVg3OVc3tae0FaxoNzxnOtWq1BjZWDppWme417QY3Gg6bGpq2NrQA="
+          ],
+          "sources": "e25679f71652c460fe80c279a4e604e23ed25d49655bc2cf7671f2b7a81d2f8c"
         }
       ]
     },
@@ -381,6 +732,76 @@
       ]
     },
     {
+      "id": "spectrum",
+      "name": "Analyser",
+      "names": {
+        "pl": "Analizator"
+      },
+      "summary": "See the sound around you as bars, a wave or a waterfall",
+      "group": "none",
+      "versions": [
+        {
+          "version": "1.0.0",
+          "api": 4,
+          "size": 8620,
+          "sha256": "dbdaf825eb5073d14f21a064343b611e12185e0382c7d9704fe94927f37136c8",
+          "file": "store/spectrum/1.0.0.app",
+          "icon": [
+            "QRRowhRiF18aXCBcgSVcwitcLl8xYjFogTGYwjGeLqErpCWkgSCkwhqkF6EUnhSYQUREwkQ+RztKOFA4gVU4wls4XjthPmFEgWG8wmHCXsVbyFXIgVDIwkrIR8VEwkS8QXQownQidx96HIAcgYUcwoscjh+RIpEogZHYwpHejuGL5IXkgYDkwnrkd+F03nTYQaRUwqROp0uqSLBIgbVIwrtIvkvBTsFUgcGswsGyvrW7uLW4gbC4wqq4p7Wk",
+            "sqSsQdRwwtRq12faZOBkgeVkwutk7mfxavFwgfGQwvGW7pnrnOWcgeCcwtqc15nUltSQAA=="
+          ],
+          "sources": "4982470638971d0b32cf6ab0782bad0db818ea01f00c7de95946308db4d291b5"
+        }
+      ]
+    },
+    {
+      "id": "ssh",
+      "name": "SSH",
+      "names": {
+        "pl": "SSH"
+      },
+      "summary": "Run commands on a configured SSH host",
+      "group": "none",
+      "versions": [
+        {
+          "version": "1.0.0",
+          "api": 4,
+          "size": 6600,
+          "sha256": "e12ab14b970e974e8d635bf4b4fb1d4b096f0b88cd39ff80bfc7f13d1ad775bd",
+          "file": "store/ssh/1.0.0.app",
+          "icon": [
+            "QRQxg+wx7M8Uz0EuYIVOgC6gPK5rgDxSQXiXg3iqzarNlwA="
+          ],
+          "sources": "734b68a96efbe7adf15506c2b5d9c90f729ddd32d094baa56838058e5df1c1d0",
+          "portal": {
+            "file": "store/ssh/1.0.0.portal",
+            "size": 10805,
+            "sha256": "a09b73129bcebf09d9e6ef5c8e72807817f8967c211a83c334dc232f7aad5517"
+          }
+        }
+      ]
+    },
+    {
+      "id": "synth",
+      "name": "Synth",
+      "names": {},
+      "summary": "Two octaves on the keyboard, with the names of chords",
+      "group": "none",
+      "versions": [
+        {
+          "version": "1.0.0",
+          "api": 4,
+          "size": 9264,
+          "sha256": "40a92164a931fe5415c4c12847bd46fdd0600aaf86c98535f8aacbd817e14ff2",
+          "file": "store/synth/1.0.0.app",
+          "icon": [
+            "QRhRwhg7ITErKEEohUMoQ41SjVLYQdjCK9ghzxjFGK9BeCiHiCiIjZaNlthq2GqNeI1Bro2DvY29KL8owtUo3zHoO+hRgeivwujF38/V2L/Yga7YAA=="
+          ],
+          "sources": "7f8f5ab59a6980204779b7a1b0cb37412a51b1b787b828a2ee29554024634d06"
+        }
+      ]
+    },
+    {
       "id": "terminal",
       "name": "Terminal",
       "names": {},
@@ -388,15 +809,37 @@
       "group": "none",
       "versions": [
         {
-          "version": "1.0.0",
+          "version": "1.0.1",
           "api": 4,
-          "size": 16460,
-          "sha256": "987dd05a9cbfd2b3d48c80bce07798f298cdc87f717c6801dc7db016298444d0",
-          "file": "store/terminal/1.0.0.app",
+          "size": 16468,
+          "sha256": "fd5e8d64ba3a0dcc4e7a51b9e7959112eaf435968238d5d675e3495b0779c50a",
+          "file": "store/terminal/1.0.1.app",
           "icon": [
             "QRZYwhY8IjEuJUolgbYlwtIl3jHqPOpYgeqowurE3s/S27bbgUrbwi7bIs8WxBaoQTtdhV2AO6NMtH+ATExBha6Dvq6+loWWAA=="
           ],
-          "sources": "c2cffeb1dcf5a489871d480a2c0e21e5787a66d7d46e63c1ca249f5abfafa67b"
+          "sources": "b4b2b4f6632bc5f01d3af4eac146959157a45bed33abefd643d691152da64f34"
+        }
+      ]
+    },
+    {
+      "id": "tuner",
+      "name": "Tuner",
+      "names": {
+        "pl": "Stroik"
+      },
+      "summary": "Tune a guitar using the microphone",
+      "group": "none",
+      "versions": [
+        {
+          "version": "1.0.0",
+          "api": 4,
+          "size": 5120,
+          "sha256": "b0ebda45761c051f6caf582aa8577d3b0792646572bcc10973fb52e6297ade0e",
+          "file": "store/tuner/1.0.0.app",
+          "icon": [
+            "QWMVgWNjwmNua3Zzfn5+gYJ+wo1+lXadbp1jg50VwBXAY8LAfa6Pm6KCooF+osJlolKPQH1AY4FAFUFukIOSkJLwbvAA"
+          ],
+          "sources": "cc86eefe278c8dfe158c36883aaf58c8a372ce27ba526a97b973e204524b4a55"
         }
       ]
     },
@@ -426,19 +869,26 @@
       "names": {
         "pl": "Pogoda"
       },
-      "summary": "Six hours of weather from Open-Meteo, saved for offline use",
+      "summary": "Hours, seven days and the air of up to 8 places, saved for offline use",
       "group": "none",
       "versions": [
         {
-          "version": "1.0.0",
+          "version": "2.0.0",
           "api": 4,
-          "size": 10620,
-          "sha256": "d09781ebfbcc15f0907e95b9f497beae5aef66702b15d047ca09a6779eb8bab3",
-          "file": "store/weather/1.0.0.app",
+          "size": 49356,
+          "sha256": "8b45ee0dc7d52ae3484a6826a9d7119994d61f8f99483ca4558698d57e7fe2ab",
+          "file": "store/weather/2.0.0.app",
           "icon": [
             "QU5DyGRDdFODYoN4g450nWStTq05rSmdGo4aeBpiKVM5Q05DQZUTyLETxCfYO9hW2HLEhrGalZp5mmWGUnJSVlI7ZSd5E5UTQb5TyNFT3mDrbeuA65PeoNGtvq2srZ+gkpOSgJJtn2CsU75TQU5gg75gvq1OrUFuxYNY8kLnWLtBocWDi/J154y7QdTFg77yqOe/uwA="
           ],
-          "sources": "7acd8de0f15604f813252322012e3a2db9cde53606765171a3f8e9495a735148"
+          "sources": "416031fa8b36172a63919eca8ffa5176f1aeed6e0468ee41fcc6925fda36ef9e",
+          "network": {
+            "hosts": [
+              "api.open-meteo.com",
+              "air-quality-api.open-meteo.com",
+              "geocoding-api.open-meteo.com"
+            ]
+          }
         }
       ]
     }
