@@ -1,15 +1,15 @@
 {
   "ranges": [
-    {"name": "sram0-code", "start": "0x40374000", "end": "0x40378000", "use": ["code"], "tested": false,
-     "note": "free only with a 16 KB instruction cache; instruction bus, code only"},
-    {"name": "low", "start": "0x3FC88000", "end": "0x3FC90000", "use": ["data", "dma", "code"], "tested": false,
-     "note": "ordinary RAM the system does not use yet"},
+    {"name": "sram0-code", "start": "0x40374000", "end": "0x40378000", "use": ["code"], "tested": true,
+     "note": "passed the device probe; free only with a 16 KB instruction cache; instruction bus, code only"},
+    {"name": "low", "start": "0x3FC88000", "end": "0x3FC90000", "use": ["data", "dma", "code"], "tested": true,
+     "note": "passed the device probe; ordinary RAM the system does not use yet"},
     {"name": "main", "start": "0x3FC90000", "end": "0x3FCE7000", "use": ["data", "dma", "code"], "tested": true,
      "note": "used today"},
-    {"name": "rom-stack", "start": "0x3FCE7000", "end": "0x3FCEEE34", "use": ["data", "dma", "code"], "tested": false,
-     "note": "ROM start-up stack, free once the system runs"},
-    {"name": "high", "start": "0x3FCF0000", "end": "0x3FCF8000", "use": ["data", "dma"], "tested": false,
-     "note": "free only with a 32 KB data cache; no instruction bus"}
+    {"name": "rom-stack", "start": "0x3FCE7000", "end": "0x3FCEEE34", "use": ["data", "dma", "code"], "tested": true,
+     "note": "passed the device probe; ROM start-up stack, free once the system runs"},
+    {"name": "high", "start": "0x3FCF0000", "end": "0x3FCF8000", "use": ["data", "dma"], "tested": true,
+     "note": "passed the device probe; free only with a 32 KB data cache; no instruction bus"}
   ],
   "holes": [
     {"name": "abi-word", "start": "0x3FCE9700", "end": "0x3FCE9710", "note": "OS_TABLE_AT"}

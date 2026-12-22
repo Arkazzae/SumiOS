@@ -681,6 +681,14 @@ class Output(Base):
             results.add((report, (folder / "out/ram_plan.ld").read_bytes(), (folder / "out/ram_plan.h").read_bytes()))
         self.assertEqual(len(results), 1)
 
+    def test_untested_ranges_are_marked(self):
+        ranges = [span("sure", BASE, 100), span("rtc", BASE + 200, 100, tested=False)]
+        code, out, _ = self.run_tool(case([buf("first", 100), buf("second", 100)], ranges=ranges))
+        self.assertEqual(code, 0)
+        lines = {line.split()[3]: line for line in out.splitlines() if line.startswith("0x")}
+        self.assertNotIn("untested", lines["first"])
+        self.assertIn("[untested rtc]", lines["second"])
+
     def test_code_only_ranges_are_not_data(self):
         ranges = [span("irom", BASE, 5000, use=["code"]), span("ram", 0x8000, 300, use=["data"])]
         code, out, _ = self.run_tool(case([buf("x", 100)], ranges=ranges))
