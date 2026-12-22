@@ -14,14 +14,14 @@
 #endif
 #include <string.h>
 
-/* PARKING leaves the bias of the codec standing, DOWN takes all power away. In this order. */
+/* PARKING leaves the bias and the DAC of the codec standing, DOWN takes all power away. In this order. */
 enum { IDLE, WAKING, PLAYING, PARKING, DOWN };
 
-/* The DAC and BCLK stop after a second of silence. While an app has notes open they run for a
- * minute after the last one: starting takes 11 ms, and the DAC then rises for up to 35 more. The
+/* BCLK stops after a second of silence. While an app has notes open it runs for a minute after the
+ * last one: starting takes 11 ms, and the volume then rises for up to 35 more. The
  * screen stays on for as long unless the user changed it, and on a dark screen the first key only
- * lights it, so running for longer would use the battery for nothing. The bias of the codec stands
- * until the screen has been dark for DARK, as every change of it can be heard. */
+ * lights it, so running for longer would use the battery for nothing. The bias and the DAC stand until
+ * the screen has been dark for DARK, as every change of them can be heard. */
 enum { QUIET = 1000, NOTES_QUIET = 60000, DARK = 30000 };
 static struct {
     unsigned stage, next, level;

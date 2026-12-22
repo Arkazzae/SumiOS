@@ -761,12 +761,13 @@ static void speaker_way(void)
     CHECK_EQ(silent_blocks(10), 10);
     CHECK(!s3_notes_sound() && s3_notes_open());
 
-    /* A minute without a note, and the DAC stops. A key starts it. */
+    /* A minute without a note, and the clock stops. The DAC stays, muted. A key starts it. */
     run(59000, 5);
     CHECK(started && s3_notes_open());
     CHECK_EQ(run(1200, 5), S3_SILENT);
     CHECK(!started && !s3_notes_open() && !s3_speaker_pending());
-    CHECK_EQ(codec.regs[ES_DAC_POWER], 2);
+    CHECK_EQ(codec.regs[ES_DAC_POWER], 0);
+    CHECK_EQ(codec.regs[ES_DAC_VOLUME], 0);
     heard_count = 0;
     codec.writes = codec.moves = 0;
     CHECK(os_notes((uint8_t[]){60, 64}, 2, OS_TRIANGLE));

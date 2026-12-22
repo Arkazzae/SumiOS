@@ -1,6 +1,6 @@
 /* The ES8311 as the drivers see it: its registers, and what its output does. The amplifier hears
- * every step of the bias, so a write that would make one fails the test. Which writes do is from
- * docs/hardware.md, section 5. */
+ * every step of the bias and of the DAC, so a write that would make one fails the test. Which writes
+ * do is from docs/hardware.md, section 5. */
 #pragma once
 
 #include "es8311.h"
@@ -12,7 +12,7 @@ enum { CODEC_CHARGE = 100, CODEC_DISCHARGE = 500 }; /* Milliseconds the bias nee
 static struct {
     uint8_t regs[256];
     uint32_t since;          /* The last change of ES_POWER. */
-    unsigned writes, moves;  /* `moves`: writes to the registers that move the bias. */
+    unsigned writes, moves;  /* `moves`: writes that move the bias or change the DAC's power. */
     unsigned nack;           /* The write that gets no answer, from 1. */
     bool failed, silent;     /* `silent`: no read is answered. */
 } codec;
@@ -38,6 +38,7 @@ static inline void codec_stand(uint32_t now)
     codec.regs[ES_RESET] = 0x80;
     codec.regs[ES_POWER] = 0x02;
     codec.regs[ES_OUTPUT] = 0x10;
+    codec.regs[ES_DAC_POWER] = 0;
     codec.since = now - CODEC_CHARGE;
 }
 
@@ -45,7 +46,8 @@ static bool codec_write(uint8_t reg, uint8_t value, uint32_t now)
 {
     bool charged = codec_powered() && now - codec.since >= CODEC_CHARGE;
     bool strong = codec.regs[ES_OUTPUT] & 0x10, dac = !(codec.regs[ES_DAC_POWER] & 2);
-    codec.moves += reg == ES_RESET || reg == ES_POWER || reg == ES_OUTPUT;
+    codec.moves += reg == ES_RESET || reg == ES_POWER || reg == ES_OUTPUT ||
+                   (reg == ES_DAC_POWER && value != codec.regs[reg]);
     if (++codec.writes == codec.nack) {
         codec.failed = true;
         return false;

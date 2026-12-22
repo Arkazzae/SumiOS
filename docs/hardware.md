@@ -419,7 +419,7 @@ Notes:
 | 0x0D bits 1:0, VMIDSEL | 0 = VMID off, 1 = charge at normal speed, 2 = normal operation, 3 = charge fast (ES-DS p.18, ES-UG p.18). VMID has a capacitor of 1 µF (ES-UG p.6) | How long either charge takes, and how VMID falls at 0 |
 | 0x0D bits 7:2 | Power of the analogue part, its bias and the references of ADC and DAC, 1 = off (ES-DS p.18). For standby ES-UG p.18 wants these bits at 1 | Whether the output is held or floats without them |
 | 0x13 bit 4, HPSW | 0 = drive for a line output, 1 = drive for headphones (ES-DS p.20) | It is a choice of driver. No register is described that disconnects the output |
-| 0x12 bit 1, PDN_DAC | 1 = DAC off (ES-DS p.19). Bit 0 turns on "reference circuits for DAC output" | What the output does without the DAC. Inferred: it stays at VMID |
+| 0x12 bit 1, PDN_DAC | 1 = DAC off (ES-DS p.19). Bit 0 turns on "reference circuits for DAC output" | What the output does without the DAC. On a Cardputer ADV a pop is heard when it goes off and on under a standing bias, and none when it stays on and only BCLK stops |
 | 0x00 | Bits 4:0 reset digital blocks "except control port block", bit 7 is the power of the state machine (ES-DS p.14, ES-UG p.17-18) | Whether the state machine takes the analogue power with it. Inferred: it can, as it also runs the stages of the power-up (0x0B, 0x0C) |
 | 0x37 bits 7:4 | Ramp of the digital volume (ES-UG p.29) | Nothing: it never touches the bias |
 | BCLK stops | Not described. The stages of the power-up are counted in LRCK (ES-DS p.17-18), so they need it | Inferred: VMID and the output driver are analogue and stay |

@@ -23,8 +23,8 @@ bool __wrap_s3_bus_write(uint8_t address, uint8_t reg, const uint8_t *data, size
         return false;
     if (reg == ES_CLOCK) {
         adc += *data == 0xba;
-    } else if (reg == ES_DAC_POWER) {
-        dac += !(*data & 2);
+    } else if (reg == ES_DAC_RAMP) { /* Only the start of a sound writes it. */
+        ++dac;
     } else if (reg == ES_POWER) {
         power = *data;
     } else if (reg == ES_RESET) {

@@ -176,7 +176,7 @@ enum {
 static bool standing(void)
 {
     return es8311_stands(codec.regs[ES_RESET], codec.regs[ES_POWER], codec.regs[ES_OUTPUT]) &&
-           (codec.regs[ES_DAC_POWER] & 2);
+           !codec.regs[ES_DAC_POWER] && !codec.regs[ES_DAC_VOLUME];
 }
 
 /* What an app that beeps does to the chip. */
@@ -209,7 +209,7 @@ static void play(void)
     CHECK(times[level] - times[0] < 150);
     CHECK(times[level + 1] - times[level] >= 1000);
     CHECK_EQ(values[level + 1], 0);
-    CHECK(times[level + 2] - times[level + 1] >= 40);
+    CHECK(now - times[level + 1] >= 40); /* The clock runs on through the fade. */
 
     /* Every later sound leaves the bias alone and starts sooner. */
     for (unsigned i = 0; i < 5; ++i) {
@@ -297,7 +297,6 @@ static void warm(void)
     CHECK_EQ(writes, STANDING);
     CHECK_EQ(codec.moves, 0);
     /* In the middle of a sound, and of a recording. */
-    codec.regs[ES_DAC_POWER] = 0;
     codec.regs[ES_DAC_VOLUME] = 0xbf;
     codec.regs[ES_CLOCK] = 0xba;
     beep();
