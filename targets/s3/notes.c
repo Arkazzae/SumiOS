@@ -104,6 +104,7 @@ bool os_notes(const uint8_t *down, int count, os_wave_t wave)
     for (int i = 0; i < count; ++i)
         if (down[i] > 127 || memchr(down, down[i], (size_t)i))
             return false;
+#ifdef S3_CARD
     if (note_taken())
         return false;
     if (!live) {
@@ -113,6 +114,9 @@ bool os_notes(const uint8_t *down, int count, os_wave_t wave)
     open = live = true;
     note_change(down, (unsigned)count, wave, false);
     return true;
+#else
+    return false; /* The start test has no speaker. */
+#endif
 }
 
 void s3_notes_start(void)
@@ -151,12 +155,14 @@ void s3_notes_output(int16_t *samples)
 
 void s3_notes_close(void)
 {
+#ifdef S3_CARD
     if (!live)
         return;
     if (open)
         note_change(NULL, 0, notes.now.wave, false);
     open = false;
     note_rest();
+#endif
 }
 
 void s3_notes_clear(void)
