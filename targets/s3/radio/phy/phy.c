@@ -311,49 +311,58 @@ static phy_status_t pll_try(const phy_t *phy, analog_t *a, unsigned mhz, pll_win
     return a->timed_out ? PHY_TIMEOUT : f ? PHY_NO_LOCK : PHY_OK;
 }
 
-/* A failed search is repeated, and counted for the caller to see. */
-static phy_status_t pll_window(phy_t *phy, analog_t *a, unsigned mhz, pll_window_t *w)
-{
-    phy_status_t s = pll_try(phy, a, mhz, w);
-    for (unsigned i = 1; i < PLL_TRIES && s == PHY_NO_LOCK; i++) {
-        phy->pll_retries++;
-        s = pll_try(phy, a, mhz, w);
-    }
-    return s;
-}
-
 /* Reg 2 as it must stand for a cap code. */
 static uint8_t pll_mode(const phy_t *phy, unsigned cap)
 {
     return (uint8_t)(PLL_MANUAL | (cap >> 8 & 1) << 4 | phy->pll_current);
 }
 
-/* The PLL finds its own current while reg 2 bit 7 is clear. Take it once per
- * start: the lock window moves with it, so a cap code is right only for the
- * current it was found with. */
+/* A failed search is repeated with the same current, and counted for the
+ * caller to see. A hop start may have left another current, and so may
+ * whatever broke the try before, so it is written each time. */
+static phy_status_t pll_window(phy_t *phy, analog_t *a, unsigned mhz, pll_window_t *w)
+{
+    for (unsigned i = 0;; i++) {
+        analog_write(a, BLOCK_RFPLL, 2, pll_mode(phy, 0));
+        phy_status_t s = pll_try(phy, a, mhz, w);
+        if (s != PHY_NO_LOCK || i == PLL_TRIES - 1)
+            return s;
+        phy->pll_retries++;
+    }
+}
+
+/* The PLL finds its own current while reg 2 bit 7 is clear, and may change
+ * its choice with the temperature. Take it once per start, as soon as the
+ * search is done, and look for no window before it is held: the window moves
+ * with it. Every current has one (notes), so the choice needs no proof. */
 static phy_status_t pll_find_current(phy_t *phy, analog_t *a)
 {
-    pll_window_t w;
-    analog_write_bits(a, BLOCK_RFPLL, 2, 7, 7, 0);
-    phy_status_t s = pll_window(phy, a, MIDDLE_MHZ, &w);
-    if (s != PHY_OK)
-        return s;
-    phy->pll_current = analog_read(a, BLOCK_RFPLL, 6) & 15;
-    phy->pll_fixed = !a->timed_out;
-    return a->timed_out ? PHY_TIMEOUT : PHY_OK;
+    for (unsigned i = 0;; i++) {
+        analog_write_bits(a, BLOCK_RFPLL, 2, 7, 7, 0);
+        int cap = pll_band_search(a, phy, MIDDLE_MHZ);
+        uint8_t current = analog_read(a, BLOCK_RFPLL, 6) & 15;
+        if (a->timed_out)
+            return PHY_TIMEOUT;
+        if (cap >= 0) {
+            phy->pll_current = current;
+            phy->pll_fixed = true;
+            return PHY_OK;
+        }
+        if (i == PLL_TRIES - 1)
+            return PHY_NO_LOCK;
+        phy->pll_retries++;
+    }
 }
 
 /* Step 6. RF PLL: its current once, then the middle of the lock window with
- * that current. A hop start may have left another one, so set it each time. */
+ * that current. */
 static phy_status_t step_pll(phy_t *phy, unsigned channel, unsigned mhz)
 {
     analog_t a = bus(phy);
     phy_status_t s = phy->pll_fixed ? PHY_OK : pll_find_current(phy, &a);
-    pll_window_t w;
-    if (s == PHY_OK) {
-        analog_write(&a, BLOCK_RFPLL, 2, pll_mode(phy, 0));
+    pll_window_t w = {0};
+    if (s == PHY_OK)
         s = pll_window(phy, &a, mhz, &w);
-    }
     if (s != PHY_OK)
         return s;
     phy->cap[channel] = (uint16_t)w.middle;
@@ -534,6 +543,22 @@ static phy_status_t step_hop_start(const phy_t *phy, unsigned mhz)
     return PHY_NO_HOP;
 }
 
+/* Steps 8b and 8c, with software as the owner of the channel. One start whose
+ * PLL does not stand is repeated, and counted. */
+static phy_status_t step_hop(phy_t *phy, unsigned mhz, unsigned cap)
+{
+    phy_status_t s = PHY_OK;
+    for (unsigned i = 0; i < 2; i++) {
+        phy->hop_repeats += i;
+        s = step_hop_start(phy, mhz);
+        if (s == PHY_OK)
+            s = step_pll_check(phy, mhz, cap);
+        if (s != PHY_NO_LOCK)
+            break;
+    }
+    return s;
+}
+
 phy_status_t phy_tune(phy_t *phy, unsigned channel)
 {
     if (channel < 1 || channel > PHY_CHANNELS)
@@ -549,12 +574,10 @@ phy_status_t phy_tune(phy_t *phy, unsigned channel)
         return s;
     step_hop_memory(phy, mhz, phy->cap[channel]);
     phy_status_t w = step_channel_words(phy, channel, mhz);
-    field(phy, HOP_CHANNEL, HOP_SOFTWARE, 0);
-    s = step_hop_start(phy, mhz);
-    if (s == PHY_OK)
-        s = step_pll_check(phy, mhz, phy->cap[channel]);
+    s = step_hop(phy, mhz, phy->cap[channel]);
     if (s != PHY_OK)
         return s;
+    field(phy, HOP_CHANNEL, HOP_SOFTWARE, 0);
     phy->channel = channel;
     return w;
 }
@@ -573,8 +596,7 @@ phy_status_t phy_tune_mhz(phy_t *phy, unsigned mhz)
         return s;
     step_hop_memory(phy, mhz, phy->cap[0]);
     step_hop_words(phy, mhz);
-    s = step_hop_start(phy, mhz);
-    return s != PHY_OK ? s : step_pll_check(phy, mhz, phy->cap[0]);
+    return step_hop(phy, mhz, phy->cap[0]);
 }
 
 phy_status_t phy_hop_fill(phy_t *phy, unsigned first, unsigned last, unsigned step)
@@ -653,12 +675,12 @@ phy_status_t phy_start(phy_t *phy, const phy_config_t *config, unsigned channel)
      * from the modem and its analog part. A transmitter that cannot be held off
      * is no such case. */
     if (s == PHY_TIMEOUT || s == PHY_NO_LOCK || s == PHY_NO_HOP || s == PHY_CAL_FAILED) {
-        unsigned retries = phy->pll_retries;
+        unsigned retries = phy->pll_retries, repeats = phy->hop_repeats;
         phy_stop(phy);
         field(phy, RTC_DIG_ISO, WIFI_ISOLATED, WIFI_ISOLATED);
         field(phy, RTC_DIG_PWC, WIFI_POWER_OFF, WIFI_POWER_OFF);
         wait_us(phy, POWER_OFF_US);
-        *phy = (phy_t){.config = c, .pll_retries = retries, .restarts = 1};
+        *phy = (phy_t){.config = c, .pll_retries = retries, .hop_repeats = repeats, .restarts = 1};
         s = start_once(phy, channel);
     }
     return s;

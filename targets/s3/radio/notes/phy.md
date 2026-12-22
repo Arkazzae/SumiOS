@@ -619,7 +619,7 @@ left open [code]:
 Now all of bits 13:9 and 4:0 are held for 10 us with the clocks running, the
 clocks are closed as a chip reset leaves them, and the resets are released.
 Software takes the channel before the clocks open again, and keeps it through
-every search. The Bluetooth core gets it back right before the hop start.
+every search. The Bluetooth core gets it back after the PLL check.
 
 If a start still ends in `PHY_TIMEOUT`, `PHY_NO_LOCK`, `PHY_NO_HOP` or
 `PHY_CAL_FAILED`, `phy_start` takes the bias and the modem's power domain away
@@ -659,9 +659,19 @@ What the logs say about the other suspect, the PLL's own current:
   were good, but the chip was warm, with current 7 throughout. They say nothing
   about a change of current. That idea is not confirmed, and not refuted.
 
-Their logs hold only the status. It has two sources: three searches in a row
-without a window, or one failed check after the hop start, which is not
-repeated.
+Their logs hold only the status. It had two sources in the code of that time:
+three searches in a row without a window, or one failed check after the hop
+start. Three rules narrow both [code]; no series has run with them yet:
+
+1. The PLL chooses its current in the search at 2437 MHz. It is read as soon as
+   that search is done and held from then on. Before, a whole window was walked
+   while the PLL could still change its mind.
+2. A walk that fails is repeated with the same current, written again. Each
+   current has a window, so a new choice is not needed. A restart makes one.
+3. The Bluetooth core gets the channel only after the PLL check. If the check
+   fails, the hop start is repeated once, and `hop_repeats` counts it. A failed
+   tune leaves the channel with software. What the core does to the PLL after
+   the hand-over is no longer seen by this check.
 
 Which steps may emit RF: none.
 
@@ -1144,8 +1154,8 @@ current and wrong for the one the hop memory imposed a moment later. Writing
 that cap into the memory would not have been enough: the current has to be
 right first.
 
-`phy.c` now takes all four bits, and sets them before every cap search,
-because a hop start may have left another current in reg 2. It writes its own
+`phy.c` now takes all four bits, and sets them before every search but the one
+that finds them, because a hop start may have left another current in reg 2. It writes its own
 memory entry before each hop start and compares the PLL with it afterwards.
 
 `20261222-031623-pll-3` tested this with junk in the memory before every

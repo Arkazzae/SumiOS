@@ -62,9 +62,10 @@ typedef struct {
      * the calibration's, then that of phy_tune_mhz or phy_hop_fill. */
     uint16_t cap[PHY_CHANNELS + 1];
     uint16_t cap_low[PHY_CHANNELS + 1], cap_high[PHY_CHANNELS + 1];
-    uint8_t pll_current;           /* the PLL's own choice, fixed at the first lock */
+    uint8_t pll_current;           /* the PLL's own choice, held from its first search on */
     bool pll_fixed;
     unsigned pll_retries;          /* searches repeated since phy_start; 0 is normal */
+    unsigned hop_repeats;          /* hop starts repeated because the PLL did not stand */
     unsigned restarts;             /* 1: phy_start had to begin again from no power */
     int16_t temperature_x10;       /* degrees C times 10, last reading */
     uint8_t tsens_raw;             /* 0: the last reading failed, or none yet */

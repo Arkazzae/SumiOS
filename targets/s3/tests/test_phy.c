@@ -50,6 +50,13 @@ static struct {
     unsigned stores;
     bool window_falls;         /* a code lower for every 2 MHz more */
     int hop_flags;             /* lock flags after a hop start, if not 0 */
+    unsigned bad_hops;         /* so many hop starts leave the PLL unlocked */
+    bool hop_bad;
+    unsigned unowned;          /* hop starts and lock flags without software as owner */
+    unsigned free_flags;       /* lock flags read while the PLL may choose */
+    unsigned break_at;         /* this read of the flags fails and spoils reg 2 */
+    unsigned flag_reads, done_at;
+    bool restless;             /* the PLL's choice is another one after a while */
     unsigned bad_searches;     /* so many searches never report done */
     unsigned searches, own_searches; /* the second with its own current */
     bool search_bad, hopped;
@@ -118,18 +125,28 @@ static uint8_t analog_get(uint8_t block, uint8_t reg)
     if (block == 0x62 && reg == 7) {
         m.pll_reads++;
         uint8_t top = (uint8_t)(((m.search_cap + window_falls()) >> 8 & 1) << 2);
+        m.done_at = m.delays;
         return top | ((!m.pll_never && !m.search_bad && m.pll_reads >= 3) ? 3 : 1);
     }
     if (block == 0x62 && reg == 5)
         return (uint8_t)(m.search_cap + window_falls());
     if (block == 0x62 && reg == 6) {
         uint8_t mode = m.analog[0x62][2];
-        return mode & 0x80 ? mode & 15 : m.current;
+        uint8_t own = m.restless && m.delays != m.done_at ? (m.current - 3) & 15 : m.current;
+        return mode & 0x80 ? mode & 15 : own;
     }
     if (block == 0x62 && reg == 0x0c) {
         int cap = m.analog[0x62][1] | (m.analog[0x62][2] & 0x10) << 4, shift = window_shift();
+        m.unowned += !(peek(0x6000E0C4u) >> 25 & 1);
+        m.free_flags += !(m.analog[0x62][2] & 0x80);
+        if (++m.flag_reads == m.break_at) {
+            m.analog[0x62][2] ^= 0x83;
+            return 14;
+        }
         if (m.no_window)
             return 2;
+        if (m.hop_bad && m.hopped)
+            return 4;
         if (m.hop_flags && m.hopped)
             return (uint8_t)m.hop_flags;
         return cap <= m.window_low + shift ? 6 : cap >= m.window_high + shift ? 10 : 2;
@@ -321,6 +338,9 @@ static void reg_write(void *context, uint32_t a, uint32_t v)
     if (a == 0x6000E0C4u && v & 1u << 8 && !(*slot(a) & 1u << 8)) {
         m.hop_starts++;
         m.hop_busy = 2;
+        m.unowned += !(v >> 25 & 1);
+        m.hop_bad = m.bad_hops > 0;
+        m.bad_hops -= m.hop_bad;
         const uint32_t *w = &m.hop_memory[3 * (v >> 1 & 0x7f)];
         m.hopped = true;
         if (3 * (v >> 1 & 0x7f) + 2 < 256) {
@@ -1048,7 +1068,8 @@ static void test_pll(void)
         m.window_high = NONE[i].high;
         CHECK_EQ(phy_start(&phy, &config, 1), PHY_NO_LOCK);
         CHECK_EQ(phy.pll_retries, 4);
-        CHECK_EQ(m.searches, 6);
+        CHECK_EQ(m.searches, 8); /* the current and three tries, twice */
+        CHECK_EQ(m.own_searches, 2);
         CHECK_EQ(phy.restarts, 1);
         CHECK_EQ(peek(0x6002600Cu), 0);
         CHECK(!phy.started);
@@ -1115,8 +1136,81 @@ static void test_pll(void)
         CHECK_EQ(phy_tune(&phy, 1), PHY_NO_LOCK);
         CHECK_EQ(phy_tune_mhz(&phy, 2402), PHY_NO_LOCK);
     }
+    CHECK_EQ(peek(0x6000E0C4u) >> 25 & 1, 1); /* not handed to the Bluetooth core */
     m.hop_flags = 2; /* not a lock flag */
     CHECK_EQ(phy_tune(&phy, 1), PHY_OK);
+    CHECK_EQ(m.forbidden, 0);
+}
+
+/* The PLL's choice counts at the end of its search only, and no window is
+ * looked for before it is held. */
+static void test_held_current(void)
+{
+    phy_t phy;
+    phy_config_t config = {&IO, NULL};
+    for (unsigned c = 0; c < 16; c++) {
+        reset_model();
+        m.current = (uint8_t)c;
+        m.restless = true;
+        CHECK_EQ(phy_start(&phy, &config, 1), PHY_OK);
+        CHECK_EQ(phy.pll_current, c);
+        CHECK_EQ(m.free_flags, 0);
+        CHECK_EQ(m.unowned, 0);
+        CHECK_EQ(phy.pll_retries, 0);
+        CHECK_EQ(phy.hop_repeats, 0);
+        /* A walk that breaks off, at any place of the first window after the
+         * look at the search's own code. The next try has the same current,
+         * though reg 2 was spoiled. */
+        for (unsigned at = 2; at <= 12; at++) {
+            reset_model();
+            m.current = (uint8_t)c;
+            m.break_at = at;
+            CHECK_EQ(phy_start(&phy, &config, 1), PHY_OK);
+            CHECK_EQ(phy.pll_retries, 1);
+            CHECK_EQ(phy.restarts, 0);
+            CHECK_EQ(phy.pll_current, c);
+            CHECK_EQ(phy.cap[1], 0xce);
+            CHECK_EQ(m.own_searches, 1);
+            CHECK_EQ(m.searches, 5);
+            CHECK_EQ(m.free_flags, 0);
+        }
+    }
+}
+
+/* One hop start may leave the PLL unlocked; a second one in a row may not.
+ * The Bluetooth core has the channel only after the PLL stood. */
+static void test_hop_repeat(void)
+{
+    phy_t phy;
+    phy_config_t config = {&IO, NULL};
+    reset_model();
+    CHECK_EQ(phy_start(&phy, &config, 1), PHY_OK);
+    CHECK_EQ(m.hop_starts, 1);
+    for (unsigned bad = 0; bad <= 2; bad++)
+        for (unsigned way = 0; way < 2; way++) {
+            unsigned starts = m.hop_starts, repeats = phy.hop_repeats, searches = m.searches;
+            m.bad_hops = bad;
+            phy_status_t s = way ? phy_tune_mhz(&phy, 2480) : phy_tune(&phy, 6);
+            CHECK_EQ(s, bad < 2 ? PHY_OK : PHY_NO_LOCK);
+            CHECK_EQ(m.hop_starts, starts + (bad ? 2 : 1));
+            CHECK_EQ(phy.hop_repeats, repeats + (bad > 0));
+            CHECK_EQ(m.searches, searches + 1);
+            CHECK_EQ(peek(0x6000E0C4u) >> 25 & 1, way || bad == 2);
+            CHECK_EQ(phy.channel, way || bad == 2 ? 0 : 6);
+        }
+    CHECK_EQ(m.unowned, 0);
+    /* A start counts them across its one restart. */
+    reset_model();
+    m.bad_hops = 3;
+    CHECK_EQ(phy_start(&phy, &config, 1), PHY_OK);
+    CHECK_EQ(phy.restarts, 1);
+    CHECK_EQ(phy.hop_repeats, 2);
+    CHECK_EQ(phy.pll_retries, 0);
+    /* A module that is stuck is not asked again. */
+    m.hop_stuck = true;
+    unsigned repeats = phy.hop_repeats;
+    CHECK_EQ(phy_tune(&phy, 6), PHY_TIMEOUT);
+    CHECK_EQ(phy.hop_repeats, repeats);
     CHECK_EQ(m.forbidden, 0);
 }
 
@@ -1298,6 +1392,8 @@ int main(void)
     test_tune_mhz();
     test_hop_fill();
     test_pll();
+    test_held_current();
+    test_hop_repeat();
     CHECK(strcmp(phy_status_name(PHY_NO_LOCK), "no lock") == 0);
     TEST_END();
 }
