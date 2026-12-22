@@ -21,7 +21,8 @@ ROOT = Path(sys.argv[1] if len(sys.argv) > 1 else Path(__file__).resolve().paren
 SWITCH = "PHY_TRANSMIT"
 MAY_NAME = {"targets/s3/radio/phy/txpower.c", "targets/s3/radio/phy/txpower.h",
             "targets/s3/radio/notes/phy.md", "targets/s3/tests/phy_quiet.py",
-            "targets/s3/tests/phy_tx_mutants.py", "targets/s3/tests/test_phy_tx.c", "Makefile"}
+            "targets/s3/tests/phy_tx_mutants.py", "targets/s3/tests/test_phy_tx.c",
+            "targets/s3/tests/wifi_quiet.py", "Makefile"}
 
 
 def run(*cmd):

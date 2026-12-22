@@ -5,7 +5,9 @@
 2. The receive driver linked with mac_tx.c holds none of its functions.
    For the device the linked image is the same, octet for octet, as one
    linked without that file.
-3. Nothing in the tree turns the switch on except the two host tests.
+3. radio.c, which joins the PHY, the receive driver and the manager, names
+   no transmit function without its own switch, S3_WIFI_TX.
+4. Nothing in the tree turns a switch on except the host tests.
 
 Each check is also run on a build with the switch on, where it must
 fail. test_wifi_mac.c checks the other half: which registers the
@@ -23,6 +25,7 @@ import tempfile
 ROOT = Path(sys.argv[1] if len(sys.argv) > 1 else Path(__file__).resolve().parents[3])
 WIFI = ROOT / "targets/s3/wifi"
 SWITCH = "WIFI_MAC_TRANSMIT"
+RADIO_SWITCH = "S3_WIFI_TX"
 # The driver itself, its papers and its host tests.
 MAY_NAME = {"targets/s3/wifi/mac_tx.c", "targets/s3/wifi/mac_tx.h", "targets/s3/wifi/README.md",
             "targets/s3/radio/notes/wifi-mac.md", "targets/s3/tests/wifi_quiet.py",
@@ -102,6 +105,24 @@ def device(tmp):
     print(f"device: receive-only image of {len(images['off'])} octets is unchanged by mac_tx.c")
 
 
+def radio(tmp):
+    """radio.o refers to nothing that sends, for the host and the device."""
+    include = [f"-I{ROOT / d}" for d in ("components/shell/include", "components/ui/include",
+                                         "sdk/include", "components/gfx/include")]
+    on = [f"-D{x}=1" for x in (RADIO_SWITCH, SWITCH, "PHY_TRANSMIT")]
+    tools = [(os.environ.get("CC", "cc"), os.environ.get("NM", "nm"), [])]
+    if xtensa("gcc"):
+        tools.append((xtensa("gcc"), xtensa("nm"), ["-ffreestanding", "-mlongcalls"]))
+    for cc, nm, flags in tools:
+        for extra in ([], on):
+            out = tmp / "radio.o"
+            run(cc, "-std=c17", *flags, *include, *extra, "-c", WIFI / "radio.c", "-o", out)
+            words = run(nm, out).split()
+            sends = {w for w in words if w.lstrip("_").startswith(("wifi_tx_", "phy_tx_"))}
+            assert bool(sends) == bool(extra), sends
+    print("radio: names no transmit function without its switch")
+
+
 def tree():
     header = (WIFI / "mac_tx.h").read_text()
     assert header.count(f"#define {SWITCH} ") == 1 and f"#define {SWITCH} 0\n" in header
@@ -123,6 +144,18 @@ def tree():
         users = [i for i, x in enumerate(lines) if "$(S3_WIFI_TX)" in x]
         assert users and all("tests/" in lines[i - 2] + lines[i - 3] for i in users)
     assert not extra, f"the transmit switch is named in {sorted(extra)}"
+    header = (WIFI / "radio.h").read_text()
+    assert header.count(f"#define {RADIO_SWITCH} ") == 1 and f"#define {RADIO_SWITCH} 0\n" in header
+    flag = f"-D{RADIO_SWITCH}"
+    for path in sorted(p for p in ROOT.rglob("*") if p.is_file() and not p.is_symlink()):
+        name = path.relative_to(ROOT).as_posix()
+        if name.startswith((".git/", "build/", "targets/s3/wifi/", "targets/s3/radio/notes/")) or \
+                name in ("Makefile", "targets/s3/tests/wifi_quiet.py"):
+            continue
+        assert flag.encode() not in path.read_bytes(), f"{name} switches {RADIO_SWITCH} on"
+    lines = (ROOT / "Makefile").read_text().splitlines()
+    used = [i for i, x in enumerate(lines) if flag in x]
+    assert len(used) == 1 and "tests/" in lines[used[0] - 2], "Makefile: not only in a test"
     print("tree: the switch is used by host tests only")
 
 
@@ -130,6 +163,7 @@ def main():
     with tempfile.TemporaryDirectory() as tmp:
         host(Path(tmp))
         device(Path(tmp))
+        radio(Path(tmp))
     tree()
 
 

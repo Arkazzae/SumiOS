@@ -60,7 +60,8 @@ TESTS   += $(BUILD)/test_s3_tls_server
 TESTS   += $(BUILD)/test_s3_wifi_crypto $(BUILD)/test_s3_wifi_sae
 TESTS   += $(BUILD)/test_s3_wifi_frames
 TESTS   += $(BUILD)/test_s3_wifi_station $(BUILD)/test_s3_wifi_mac $(BUILD)/test_s3_wifi_tx
-TESTS   += $(BUILD)/test_s3_phy $(BUILD)/test_s3_phy_tx
+TESTS   += $(BUILD)/test_s3_phy $(BUILD)/test_s3_phy_tx $(BUILD)/test_s3_wifi_radio
+TESTS   += $(BUILD)/test_s3_wifi_radio_tx
 ifneq ($(wildcard targets/s3/wifi/mac_tx.h),)
 TESTS   += $(BUILD)/test_s3_wifi_power
 endif
@@ -597,7 +598,7 @@ $(BUILD)/test_s3_vault: targets/s3/tests/test_vault.c targets/s3/tests/vault_eng
 
 # Native Wi-Fi station: host-only, no radio or driver code. The manager
 # above it needs the network stack and the store.
-S3_WIFI := $(filter-out targets/s3/wifi/manager.c,$(wildcard targets/s3/wifi/*.c))
+S3_WIFI := $(filter-out $(addprefix targets/s3/wifi/,manager.c radio.c),$(wildcard targets/s3/wifi/*.c))
 S3_WIFI_HEADERS := $(wildcard targets/s3/wifi/*.h) $(S3_CRYPTO_HEADERS) targets/s3/boot/loader/sha256.h
 # What SAE needs besides.
 S3_WIFI_SAE := $(addprefix targets/s3/crypto/,bn.c bn_soft.c ec.c ec_map.c) targets/s3/boot/loader/sha256.c
@@ -654,6 +655,24 @@ $(BUILD)/test_s3_wifi_power: targets/s3/tests/test_wifi_power.c targets/s3/radio
 .PHONY: test-s3-phy-quiet
 test-s3-phy-quiet:
 	CC="$(CC)" python3 targets/s3/tests/phy_quiet.py
+
+# The radio under the manager: the PHY code, the receive driver and the
+# calibration in slices, against models of both.
+S3_RADIO := $(addprefix targets/s3/,wifi/radio.c wifi/mac.c fiber.c tests/fiber_host.c)
+$(BUILD)/test_s3_wifi_radio: targets/s3/tests/test_wifi_radio.c $(S3_RADIO) $(S3_PHY) targets/s3/tests/test_phy.c \
+                             targets/s3/fiber.h targets/s3/clock.h $(wildcard targets/s3/radio/phy/*.h) \
+                             $(S3_WIFI_HEADERS) $(HEADERS) tests/test.h
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) $(SAN) -o $@ $< $(S3_RADIO) $(S3_PHY) -lpthread
+
+# The same with the transmit driver under it. No image is built this way.
+$(BUILD)/test_s3_wifi_radio_tx: targets/s3/tests/test_wifi_radio.c $(S3_RADIO) $(S3_PHY) targets/s3/wifi/mac_tx.c \
+                                targets/s3/tests/test_phy.c targets/s3/radio/wifi_power.h targets/s3/fiber.h \
+                                targets/s3/clock.h $(wildcard targets/s3/radio/phy/*.h) \
+                                $(S3_WIFI_HEADERS) $(HEADERS) tests/test.h
+	@mkdir -p $(@D)
+	$(CC) $(S3_WIFI_TX) -DS3_WIFI_TX=1 -DPHY_TRANSMIT=1 -o $@ $< $(S3_RADIO) $(S3_PHY) \
+	    targets/s3/wifi/mac_tx.c -lpthread
 
 $(BUILD)/test_s3_wifi_station: targets/s3/tests/test_wifi_station.c $(S3_WIFI) $(S3_WIFI_SAE) $(S3_WIFI_HEADERS) tests/test.h
 	@mkdir -p $(@D)
