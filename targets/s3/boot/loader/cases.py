@@ -20,16 +20,17 @@ def case(name, ok, at=STAGE, sizes=ROW, begin=None, end=None, top=None):
     return dict(name=name, ok=ok, at=at, data=data, code=code, begin=begin, end=end, top=top)
 
 
-PLANNED = 0x3FC96000  # Behind a window of 24 KiB.
+PLANNED = 0x3FC92000  # Behind a window of 8 KiB.
 HALF = 0x3FC98000     # Behind a window of 32 KiB.
 FULL = TOP - STACK    # The last BSS end under the highest stack.
 
 CASES = (
     case("today", True, sizes=(4096, 1024)),
     case("one block down, over the staged source", True, STAGE - 64, (4096, 1024)),
-    case("behind the window of a plan", True, PLANNED, (4096, 24576)),
+    case("behind the window of a plan", True, PLANNED, (4096, 8192)),
     # The window can grow or shrink without a change to the loader.
     case("behind a window of 20 KiB", True, 0x3FC95000, (4096, 20480)),
+    case("behind a window of 24 KiB", True, 0x3FC96000, (4096, 24576)),
     case("behind a window of 28 KiB", True, 0x3FC97000, (4096, 28672)),
     case("odd data length", True, PLANNED, (68, 1024)),
     case("code ends at the data", True, HALF, (4096, 32768)),
