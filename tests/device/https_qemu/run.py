@@ -157,16 +157,24 @@ def main():
                         ("TLS_CHACHA20_POLY1305_SHA256", "P-384:P-256", "1303", 23, 2)]
                 for suite, groups, code, group, hellos in runs:
                     start = time.monotonic()
-                    text = finish(s_client(port, suite, groups), timeout)
+                    client = s_client(port, suite, groups)
+                    console.wait("@https-open 1 ", timeout)
+                    text = finish(client, timeout)
                     check_page(text, code, group, hellos, "http/1.1")
                     console.wait("@https-page", timeout)
                     times.append(time.monotonic() - start)
                 # Two at once, on the two connection slots, once both have
-                # finished closing and take new connections again.
+                # finished closing and take new connections again. slirp keeps
+                # only one that it has not accepted yet and the host refuses
+                # another, so the second starts when the guest has the first.
+                # That one stays open: it has not sent its request.
                 console.wait(f"@https-idle {len(runs)} ", timeout)
                 start = time.monotonic()
-                both = [s_client(port, "TLS_AES_128_GCM_SHA256", "X25519"),
-                        s_client(port, "TLS_CHACHA20_POLY1305_SHA256", "P-256")]
+                both = []
+                for suite, group in (("TLS_AES_128_GCM_SHA256", "X25519"),
+                                     ("TLS_CHACHA20_POLY1305_SHA256", "P-256")):
+                    both.append(s_client(port, suite, group))
+                    console.wait(f"@https-open {len(both)} ", timeout)
                 for process, (code, group) in zip(both, [("1301", 29), ("1303", 23)]):
                     check_page(finish(process, timeout), code, group, 1, "http/1.1")
                 console.wait("@https-page", timeout)

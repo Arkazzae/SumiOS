@@ -235,7 +235,7 @@ void probe(void)
         return;
     }
     say("@https-ready", loaded, (uint32_t)sizeof(tls_server_t));
-    unsigned idle = 0;
+    unsigned idle = 0, was = 0;
     for (;;) {
         net();
         unsigned free = 0;
@@ -243,6 +243,9 @@ void probe(void)
             https_step(&g.c[i].https, &g.ip, &g.c[i].tcp, &g.id, &handler, &g.c[i].page);
             free += ip_tcp_state(&g.c[i].tcp) == IP_TCP_FREE;
         }
+        if (CLIENTS - free > was)
+            say("@https-open", CLIENTS - free, 0);
+        was = CLIENTS - free;
         /* A connection that is still closing takes no SYN, so the runner
          * waits for this before it opens every slot at once. */
         if (free == CLIENTS && idle != g.pages) {
