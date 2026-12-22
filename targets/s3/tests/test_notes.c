@@ -438,7 +438,6 @@ static void queue(unsigned tail, unsigned missing)
         s3_tx_publish(true);
     }
     CHECK_EQ(audio_model.tail, (tail + missing) % N);
-    CHECK_EQ(notes.left, 0);
     moments = 0;
 }
 
@@ -460,7 +459,6 @@ static unsigned verify(const uint8_t *down, int count, unsigned wave)
     voices_t now = {0};
     bool fresh = false;
     unsigned changed = 0;
-    CHECK_EQ(notes.left, 0);
     for (unsigned back = N; back; --back) {
         unsigned slot = s3_tx_slot(back);
         int16_t want[F];
@@ -518,14 +516,6 @@ static void again(void)
                         moves[i] = 1 + any(end);
                 }
                 CHECK(os_notes(down, n, (os_wave_t)wave));
-                unsigned copies = 0;
-                for (unsigned i = 0; i < N; ++i)
-                    copies += written[i];
-                CHECK(copies <= 4 && notes.left <= 4); /* Four in the call, */
-                if (at > end)                          /* a picture may come between, */
-                    for (unsigned late = any(N + 1); late; --late)
-                        dma_next();
-                s3_notes_step();                       /* the rest in one turn. */
                 unsigned changed = verify(down, n, wave);
                 if (!at) {
                     end = moments;
@@ -541,8 +531,8 @@ static void again(void)
     printf("rendered again at %u places of the DMA\n", total);
 }
 
-/* Calls within one block, also while the rest of the last one waits: the end is as if only the
- * last had come, except that a note that came and went may fade. */
+/* Calls within one block: the end is as if only the last had come, except that a note that came and
+ * went may fade. */
 static void repeated(void)
 {
     for (unsigned k = 0; k < 400; ++k) {
@@ -557,11 +547,7 @@ static void repeated(void)
             unsigned wave = any(4);
             CHECK(os_notes(down, n, (os_wave_t)wave));
             voices_set(&want[N - 2], down, (unsigned)n, wave);
-            if (call == k % 3)
-                s3_notes_step();
         }
-        s3_notes_step();
-        CHECK_EQ(notes.left, 0);
         voices_t now = want[N - 2];
         for (unsigned back = N - 2; back; --back) {
             int16_t out[F];
@@ -612,18 +598,27 @@ static void owners(void)
 
 static uint32_t now;
 
-/* A turn of the scheduler every millisecond, and a block of the DMA every 5.8. */
-static int run(unsigned ms, unsigned volume)
+/* A block of the DMA every 5.8 ms. */
+static unsigned part, gaps;
+static void pass(unsigned ms)
 {
-    int result = 0;
     while (ms--) {
-        static unsigned part;
         now++;
         part += 10;
         if (started && part >= 58) {
             part -= 58;
+            gaps += !(ring[audio_model.tail].flags & OWNER);
             dma_next();
         }
+    }
+}
+
+/* A turn of the scheduler every millisecond. */
+static int run(unsigned ms, unsigned volume)
+{
+    int result = 0;
+    while (ms--) {
+        pass(1);
         bool was = started;
         if (!started)
             memset(near, 0, sizeof near);
@@ -714,6 +709,54 @@ static void speaker_way(void)
     CHECK(!started);
 }
 
+/* A key is followed by a picture, in which nothing else runs, and while a note sounds the next one
+ * may follow at once: the speaker has one turn between two. What the DMA plays is still what it
+ * would play if pictures took no time: each change is heard whole from the second block after the
+ * one in transfer on. */
+static void pictures(void)
+{
+    enum { CHANGES = 200 };
+    static struct {
+        unsigned from;
+        int n;
+        uint8_t down[VOICES], wave;
+    } all[CHANGES];
+    for (unsigned ms = 10; ms <= 45; ms += 5) {
+        awake();
+        run(100, 5);
+        heard_count = gaps = 0;
+        for (unsigned k = 0; k < CHANGES; ++k) {
+            all[k].from = heard_count + 2;
+            all[k].n = chord(all[k].down, k % 8 ? 3 : 8);
+            all[k].wave = (uint8_t)any(4);
+            CHECK(os_notes(all[k].down, all[k].n, (os_wave_t)all[k].wave));
+            for (unsigned i = 1 + any(3); i; --i) {
+                pass(ms);
+                s3_speaker_step(now, 5);
+            }
+            if (any(2))
+                run(any(20), 5);
+        }
+        run(100, 5);
+        CHECK(started && !gaps && heard_count < 4000);
+        voices_t s = {0};
+        unsigned wrong = 0;
+        for (unsigned b = 0, k = 0; b < heard_count; ++b) {
+            int16_t want[F];
+            for (; k < CHANGES && all[k].from <= b; ++k)
+                voices_set(&s, all[k].down, (unsigned)all[k].n, all[k].wave);
+            voices_fill(&s, want, F);
+            wrong += memcmp(want, heard[b], sizeof want) != 0;
+        }
+        if (wrong || gaps)
+            printf("pictures of %u ms: %u of %u blocks wrong, %u gaps\n", ms, wrong, heard_count, gaps);
+        CHECK_EQ(wrong, 0);
+        s3_notes_close();
+        run(1500, 5);
+        CHECK(!started);
+    }
+}
+
 /* Fills the state with rubbish, and says later whether anything has written to it. */
 static void spoil(void)
 {
@@ -744,7 +787,7 @@ static void lifetime(void)
     CHECK(spoilt());
     /* The first call finds blocks that it knows nothing of, and leaves them. */
     CHECK(os_notes(c, 3, OS_SINE));
-    CHECK(live && !s3_tx_again() && !notes.left);
+    CHECK(live && !s3_tx_again());
     run(80, 5);
     CHECK_EQ(s3_tx_again(), N - 2);
 
@@ -875,7 +918,7 @@ static void broken(void)
         dma_next();
     CHECK_EQ(s3_tx_again(), 0);
     CHECK(os_notes((uint8_t[]){50, 57}, 2, OS_SAW));
-    CHECK(voices_sound(&notes.now) && !notes.left);
+    CHECK(voices_sound(&notes.now));
     retire(); /* It stops at a block it does not own. */
     CHECK_EQ(run(100, 5), S3_SILENT);
     CHECK(!started && !s3_notes_open());
@@ -948,6 +991,7 @@ int main(void)
     owners();
     arguments();
     speaker_way();
+    pictures();
     lifetime();
     others();
     broken();

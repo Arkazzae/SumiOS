@@ -90,7 +90,7 @@
     {"name": "svc-heap-small", "owner": "svc/system.c", "size": 768, "align": 8, "when": ["job-1", "job-2"], "dma": false,
      "symbols": ["s3shell-svc-4-system.c.o:.bss.small"],
      "why": "the 768-byte malloc block of the same tasks (svc/system.c:31, weather.c:132)"},
-    {"name": "notes", "owner": "notes.c", "size": 752, "align": 4, "when": ["always"], "dma": false,
+    {"name": "notes", "owner": "notes.c", "size": 748, "align": 4, "when": ["always"], "dma": false,
      "symbols": ["38-notes.c.o:.bss.notes"],
      "why": "the voices of os_notes, used only while an app has notes open and until they have faded (notes.c, live)"},
     {"name": "native-update", "owner": "runtime.c", "size": 744, "align": 8, "when": ["install"], "dma": false,

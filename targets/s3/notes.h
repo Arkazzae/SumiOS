@@ -9,8 +9,8 @@ bool s3_notes_open(void);  /* An app plays notes, or may at any moment: keep the
 bool s3_notes_sound(void); /* A note is down or still fades. */
 /* The queue has just started, with silence in every block. */
 void s3_notes_start(void);
-/* The first thing in each turn of the speaker, before it takes a block: goes on with what os_notes
- * left to do, and ends the notes when something else needs the sound. */
+/* The first thing in each turn of the speaker, before it takes a block: ends the notes when
+ * something else needs the sound. */
 void s3_notes_step(void);
 /* The next block, with the slot it is in. Silence when there is no note. */
 void s3_notes_output(int16_t *samples);

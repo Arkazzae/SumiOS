@@ -330,7 +330,9 @@ A descriptor error, a stalled queue or an I²C failure shuts down the output.
 [`os_notes`](notes.c) renders up to eight [voices](voices.h). The queue is 58 ms
 long, so a change renders the blocks again that the DMA has not come near. The
 block in transfer and the one after it stay. Blocks with a tone, music or
-speech in them are never changed.
+speech in them are never changed. All of it is done before the app draws, and
+a turn of the task fills every free block with notes, so pictures of up to
+45 ms one after the other leave the sound whole.
 The codec uses GPIO43 for WS while running, so the UART0 TX pin is restored
 on stop. The [codec sequence](../../components/board/src/es8311.h) sets up
 the ES8311. See the [clock divider](https://documentation.espressif.com/esp32-s3_technical_reference_manual_en.pdf#page=1075)

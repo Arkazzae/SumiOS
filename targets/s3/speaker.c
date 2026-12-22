@@ -134,28 +134,35 @@ int s3_speaker_step(uint32_t now, unsigned volume)
         speaker.failed = false;
     }
 
-    int16_t *samples;
-    int slot = s3_tx_take(&samples);
-    if (slot < 0 || (!slot && now - speaker.retired > 60)) {
-        shutdown(true);
-    } else if (slot) {
-        speaker.retired = now;
-        bool notes = false;
-        if (speaker.stage == PLAYING) {
-            if (have_audio())
-                speaker.last_sound = now;
-            notes = fill(samples);
+    /* A picture takes the time of several blocks, and the next may follow at once. So a turn
+     * fills all that is free with notes. Other sound is made a block a turn. */
+    int slot;
+    bool notes;
+    unsigned filled = 0;
+    do {
+        int16_t *samples;
+        notes = false;
+        slot = s3_tx_take(&samples);
+        if (slot < 0 || (!slot && now - speaker.retired > 60)) {
+            shutdown(true);
+        } else if (slot) {
+            speaker.retired = now;
+            if (speaker.stage == PLAYING) {
+                if (have_audio())
+                    speaker.last_sound = now;
+                notes = fill(samples);
 #ifdef S3_CARD
-        } else if (speaker.stage == WAKING) {
-            /* Only notes run on while the DAC is muted. A tone waits. */
-            s3_notes_output(samples);
-            notes = true;
+            } else if (speaker.stage == WAKING) {
+                /* Only notes run on while the DAC is muted. A tone waits. */
+                s3_notes_output(samples);
+                notes = true;
 #endif
-        } else {
-            memset(samples, 0, S3_FRAMES * sizeof *samples);
+            } else {
+                memset(samples, 0, S3_FRAMES * sizeof *samples);
+            }
+            s3_tx_publish(notes);
         }
-        s3_tx_publish(notes);
-    }
+    } while (notes && ++filled < S3_BUFFERS);
 
     if (now - speaker.wrote < speaker.delay)
         return slot > 0 ? 0 : 1;
