@@ -19,7 +19,7 @@ LIB     := $(wildcard components/gfx/src/*.c components/gfx/assets/*.c component
            components/system/src/awake.c components/system/src/keymap.c components/system/src/catalog.c \
            components/system/src/forecast.c components/system/src/album.c components/system/src/chat_wire.c \
            components/system/src/album_jpeg.c \
-           components/system/src/listing.c components/system/src/library.c \
+           components/system/src/library.c \
            components/radio/src/machine.c \
            $(wildcard tools/common/*.c)
 OBJECTS := $(LIB:%.c=$(BUILD)/%.o)
@@ -39,7 +39,6 @@ TESTS   := $(patsubst tests/test_%.c,$(BUILD)/test_%,$(wildcard tests/test_*.c))
            $(patsubst apps/%/test.c,$(BUILD)/app_%,$(wildcard apps/*/test.c))
 PYTESTS := $(addprefix $(BUILD)/test_,app_rom publish xtensa_elf flash_layout ram_plan usb_prepare s3_flash apps_list portal_pack network app_memory)
 TESTS   += $(BUILD)/test_make $(BUILD)/test_site $(BUILD)/test_docs $(PYTESTS)
-TESTS   += $(BUILD)/test_portal_store_usb
 TESTS   += $(BUILD)/test_s3_keys $(BUILD)/test_s3_launcher $(BUILD)/test_s3_loader
 TESTS   += $(BUILD)/test_s3_boot
 TESTS   += $(BUILD)/test_s3_scheduler $(BUILD)/test_s3_store $(BUILD)/test_s3_motion $(BUILD)/test_s3_battery
@@ -1025,18 +1024,6 @@ $(BUILD)/test_s3_boot: targets/s3/tests/test_boot.c $(addprefix $(S3_LOADER)/,im
                        $(BUILD)/loader_vectors.h tests/test.h
 	$(CC) $(CFLAGS) $(SAN) -I$(BUILD) -o $@ $(filter-out %/boot.c,$(filter %.c,$^))
 
-$(BUILD)/test_portal_store_usb: CFLAGS += -DSUMIOS_USB_PORTAL=1
-$(BUILD)/test_portal_store $(BUILD)/test_portal_store_usb: tests/test_portal_store.c \
-                            components/system/src/web_store.c components/portal/src/request.c \
-                            components/portal/src/store.c components/portal/src/json.c \
-                            components/update/src/json.c $(HEADERS)
-	@mkdir -p $(@D)
-	$(CC) $(CFLAGS) $(SAN) -o $@ $(filter %.c,$^)
-
-$(BUILD)/test_store_card: tests/test_store_card.c components/system/src/store_card.c components/system/src/catalog.c $(HEADERS)
-	@mkdir -p $(@D)
-	$(CC) $(CFLAGS) $(SAN) -Icomponents/system/src -o $@ $(filter %.c,$^)
-
 DIRECT := $(addprefix components/system/src/direct/,direct.c api.c mail.c feeds.c ftp.c)
 $(BUILD)/test_direct: tests/test_direct.c $(DIRECT) components/update/src/json.c \
                       components/system/src/direct/direct.h components/update/include/update/json.h
@@ -1054,13 +1041,6 @@ $(BUILD)/test_portal_extension: tests/test_portal_extension.c $(OBJECTS) $(HEADE
 	$(CC) $(CFLAGS) $(SAN) -DFIXTURE='"$(BUILD)/github.portal"' -o $@ $< $(OBJECTS) $(LDLIBS)
 
 $(BUILD)/components/shell/%.o $(BUILD)/test_texts $(BUILD)/test_shell_screens: CFLAGS += -I$(SHELL_TEXT)
-
-# The Store reuses the Portal's translations for unchanged English summaries.
-$(TEXT)/store_summaries.h: tools/portal/pack.py components/portal/text/en.json components/portal/text/pl.json
-	@mkdir -p $(@D)
-	$(PYTHON) $< --summaries $@
-$(BUILD)/components/system/src/listing.o $(BUILD)/test_listing: $(TEXT)/store_summaries.h
-$(BUILD)/components/system/src/listing.o $(BUILD)/test_listing: CFLAGS += -I$(TEXT)
 
 # The covers of the games as packages have them, for the pictures of the Games screen.
 COVERS  := $(patsubst apps/%/cover.png,$(BUILD)/covers/%,$(wildcard apps/*/cover.png))
