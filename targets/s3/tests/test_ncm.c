@@ -133,6 +133,75 @@ static void aggregate(void)
     }
 }
 
+static usb_wire_t host_wire;
+
+static void wire_out(const uint8_t *data, unsigned size)
+{
+    CHECK_EQ(usb_model_wire_out(&host_wire, data, size), USB_WIRE_TAKEN);
+    tick();
+}
+
+static void wire_in(uint8_t *data, unsigned size)
+{
+    tick();
+    CHECK_EQ(usb_model_wire_in(&host_wire, data), size);
+    tick();
+}
+
+/* CLEAR_FEATURE(ENDPOINT_HALT) in the middle of a block each way. The host
+ * resets the toggle of the endpoint it names and keeps the other. */
+static void halts(void)
+{
+    uint8_t wire[128];
+    const uint8_t *frame;
+    CHECK_EQ(control(1, 11, 1, 1, 0), 0);
+    host_wire = (usb_wire_t){0};
+    tick();
+    uint8_t *data = ncm_transmit();
+    CHECK(data != NULL);
+    if (!data)
+        return;
+    memset(data, 0x5a, 98);
+    CHECK(ncm_submit(98));
+    wire_in(wire, 64);
+    wire_in(wire + 64, 64);
+    wire_in(bytes, 0);
+    tick();
+
+    /* IN cleared: the block from the host goes on where it was. */
+    wire_out(wire, 64);
+    CHECK(ncm_transmit() && ncm_submit(400));
+    wire_in(bytes, 64);
+    CHECK_EQ(control(2, 1, 0, 0x82, 0), 0);
+    host_wire.in = false;
+    CHECK(ncm_online() && ncm_transmit());
+    wire_out(wire + 64, 64);
+    wire_out(NULL, 0);
+    CHECK_EQ(ncm_receive(&frame), 98);
+    CHECK(frame[0] == 0x5a && frame[97] == 0x5a);
+    CHECK(ncm_submit(98));
+    wire_in(bytes, 64);
+    CHECK(!memcmp(bytes, "NCMH", 4));
+
+    /* OUT cleared: the block to the host goes on, the half one is lost and
+     * listening starts again by itself. */
+    wire_out(wire + 64, 64);
+    CHECK_EQ(control(2, 1, 0, 2, 0), 0);
+    host_wire.out = false;
+    CHECK(!ncm_transmit());
+    CHECK_EQ(usb_model_wire_in(&host_wire, bytes), 64);
+    CHECK_EQ(bytes[63], 0x5a);
+    tick();
+    CHECK_EQ(usb_model_wire_in(&host_wire, bytes), 0);
+    tick();
+    CHECK(!ncm_receive(&frame) && ncm_transmit());
+    wire_out(wire, 64);
+    wire_out(wire + 64, 64);
+    wire_out(NULL, 0);
+    CHECK_EQ(ncm_receive(&frame), 98);
+    CHECK_EQ(control(2, 1, 0, 3, 0), -2);
+}
+
 int main(void)
 {
     usb_model_init();
@@ -146,6 +215,7 @@ int main(void)
     loopback(98);
     loopback(1514);
     aggregate();
+    halts();
     CHECK(usb_model_bulk(bytes, 64));
     tick();
     usb_model_event(1 << 11);

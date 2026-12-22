@@ -140,8 +140,16 @@ static int setup(const uint8_t b[8], uint8_t out[USB_CONTROL])
         if (!v && !len && n->configured) {
             if (i == 0x81 && otg_interrupt(true, false))
                 return 0;
-            if ((i == 2 || i == 0x82) && n->active)
-                return data_interface(true);
+            /* Only what was on its way through the named endpoint is lost. */
+            if ((i == 2 || i == 0x82) && n->active && otg_bulk_halt(i == 0x82, false)) {
+                if (i == 2) {
+                    n->filled = 0;
+                } else {
+                    n->queued = n->sent = 0;
+                    n->zlp = false;
+                }
+                return 0;
+            }
         }
         break;
     case 0x810a:
