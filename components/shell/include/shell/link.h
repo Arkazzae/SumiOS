@@ -117,6 +117,37 @@ typedef struct {
     char host[LINK_HOST_MAX + 1]; /* The name it answers to on the network, or empty. */
 } link_portal_t;
 
+/* The memory card as a USB drive, from the screen in Settings until the card is back. Nothing here
+ * reads the card meanwhile. */
+typedef enum {
+    LINK_DRIVE_OFF,
+    LINK_DRIVE_STARTING,  /* Whatever still uses the card or the port ends first. */
+    LINK_DRIVE_WAITING,   /* Given away, and no computer has read it yet. */
+    LINK_DRIVE_ON,        /* A computer has it. */
+    LINK_DRIVE_QUIET,     /* Still given away, but the computer sleeps or the cable is out. */
+    LINK_DRIVE_RETURNING, /* The last block ends, then the port goes back. */
+    LINK_DRIVE_BACK,      /* The card is here again, for `why`. */
+    LINK_DRIVE_FAILED,    /* It was not given away, for `why`. */
+} link_drive_state_t;
+
+typedef enum {
+    LINK_DRIVE_EJECTED, /* BACK: by the computer, or it never read the card. */
+    LINK_DRIVE_TORN,    /* BACK: taken away before the computer was done writing. */
+    LINK_DRIVE_LOST,    /* BACK: the card came out or stopped answering. */
+    LINK_DRIVE_NO_CARD, /* FAILED */
+    LINK_DRIVE_BUSY,    /* FAILED: something here did not let go of the card. */
+    LINK_DRIVE_NO_USB,  /* FAILED */
+} link_drive_why_t;
+
+typedef struct {
+    bool available;     /* Offered only by builds that can give the card away. */
+    uint8_t state, why; /* link_drive_state_t, and link_drive_why_t while BACK or FAILED. */
+    bool music;         /* A song is open, and giving the card away stops it. */
+    bool writing;       /* The computer is writing now. */
+    bool used;          /* The computer has read a block and not ejected: ask before taking. */
+    uint32_t written;   /* KB the card has got from the computer. */
+} link_drive_t;
+
 enum {
     LINK_APPS_MAX = 16,      /* One page of the store. */
     LINK_APP_ICON_MAX = 512, /* Bytes of a packed icon, as tools/apps/publish.py allows. */
@@ -214,6 +245,7 @@ typedef struct {
     link_update_t update;
     bool portal_usb_available; /* Offered only by builds with USB Ethernet. */
     link_portal_t portal;
+    link_drive_t drive;
     link_store_t store;
     bool fixed_firmware; /* No update channel. */
     bool no_weather; /* No provider for the Weather face. */
@@ -246,6 +278,8 @@ typedef enum {
     LINK_STORE_STOP,
     LINK_STORE_REMOVE, /* App `app`. Its saved values stay. */
     LINK_STORE_CLOSE,  /* The list is let go. */
+    LINK_DRIVE,        /* Give the card to the computer, or with `on` false take it back. */
+    LINK_DRIVE_CLOSE,  /* BACK or FAILED has been read. */
 } link_ask_t;
 
 typedef struct {

@@ -235,6 +235,8 @@ void link_ask(link_t *link, link_request_t *r)
         break;
     case LINK_CLOCK:
     case LINK_ERASE:
+    case LINK_DRIVE:
+    case LINK_DRIVE_CLOSE:
         break; /* Not for the radios. */
     }
 }
