@@ -82,7 +82,8 @@ if [ "$#" -eq 1 ]; then
         "$out/card.rgb565" "$out/card-pl.rgb565" "$out/check-pl.rgb565" "$out/battery.rgb565" \
         "$out/record-pl.rgb565" "$out/voice-pl.rgb565" "$out/player-pl.rgb565" \
         "$out/transfer-pl.rgb565" "$out/ram-only.rgb565" "$out/install-pl.rgb565" \
-        "$out/installing-pl.rgb565" "$out/flash-apps-pl.rgb565" > "$out/frames-apps.rgb565"
+        "$out/installing-pl.rgb565" "$out/flash-apps-pl.rgb565" \
+        "$out/start-apps-pl.rgb565" "$out/start-apps.rgb565" > "$out/frames-apps.rgb565"
     "$python" -B check.py --card
     interactive_objects
     # The packaged board runs the service network (S3_SERVICES). With no

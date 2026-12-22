@@ -30,6 +30,7 @@ typedef struct {
     unsigned row;
 #ifdef S3_BOOT_APPS
     bool setting_time, time_error, shell;
+    bool no_launcher; /* The home screen has no way to the small launcher, see s3_home_first. */
     uint8_t city, digit_count;
     char digits[12];
     char app[16]; /* The id of the selected app of the library. */

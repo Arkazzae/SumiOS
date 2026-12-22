@@ -1364,6 +1364,7 @@ static void note(const char *line)
 #include "tests/large_preview.h"
 #include "tests/portal_preview.h"
 #include "tests/settings_preview.h"
+#include "tests/start_preview.h"
 #endif
 
 int main(int argc, char **argv)
@@ -1386,7 +1387,7 @@ int main(int argc, char **argv)
             return 1;
     }
 #else
-    if (argc != 15 || !preview(argv[11], &d, s3_text(TEXT_RAM_ONLY)))
+    if (argc != 17 || !preview(argv[11], &d, s3_text(TEXT_RAM_ONLY)))
         return 1;
 #endif
     for (unsigned i = 0; i < FRAME_COUNT; ++i) {
@@ -1466,7 +1467,7 @@ int main(int argc, char **argv)
     d.battery = -1;
     if (!preview(argv[14], &d, "Flash") || !recovery_preview(&d) ||
         !consent_preview(&d) || !large_preview(&d) || !portal_preview(&d) || !settings_preview(&d) ||
-        !s3_adjust(PREF_LANGUAGE, -1) ||
+        !start_preview(&d, argv[15]) || !s3_adjust(PREF_LANGUAGE, -1) || !start_preview(&d, argv[16]) ||
         !recovery_preview(&d) || !consent_preview(&d) || !large_preview(&d) ||
         !portal_preview(&d) || !settings_preview(&d) || !drive_preview(&d))
         return 1;

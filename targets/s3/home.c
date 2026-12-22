@@ -97,8 +97,8 @@ static void display(shell_settings_t *s)
     s->city = p->city;
 }
 
-/* This record is optional. Old snapshots continue to open the small
- * launcher until first start is finished on the new home. */
+/* Without this record the first start was never finished. An image that has
+ * the small launcher opens that until then. */
 enum { ENABLED, DONE, CLOCK_24, FACE, ALWAYS_ON, ICON_STYLE, FIELDS };
 _Static_assert((int)FIELDS == S3_HOME_BYTES, "home record");
 void s3_home_start(desktop_t *d, bool requested)
@@ -106,9 +106,16 @@ void s3_home_start(desktop_t *d, bool requested)
     uint8_t v[FIELDS];
     shell_settings_t s = {.clock_24 = true, .automatic = s3_wall_automatic()};
     display(&s);
-    bool valid = s3_app_load(S3_SYSTEM_ID, S3_HOME_KEY, v, sizeof v) == sizeof v &&
+    size_t stored = s3_app_load(S3_SYSTEM_ID, S3_HOME_KEY, v, sizeof v);
+    bool valid = stored == sizeof v &&
                  v[ENABLED] <= 1 && v[DONE] <= 1 && v[CLOCK_24] <= 1 &&
                  v[FACE] < SHELL_LOOKS && v[ALWAYS_ON] <= 1 && v[ICON_STYLE] < SHELL_ICON_STYLES;
+    if (!valid && stored && d->no_launcher) {
+        /* Damaged. Somebody finished the first start, so do not ask again:
+         * a whole record with the first looks takes its place. */
+        memcpy(v, (uint8_t[FIELDS]){[ENABLED] = 1, [DONE] = 1, [CLOCK_24] = 1}, sizeof v);
+        valid = true;
+    }
     if (valid) {
         s.done = v[DONE];
         s.clock_24 = v[CLOCK_24];
@@ -117,7 +124,7 @@ void s3_home_start(desktop_t *d, bool requested)
         s.icon_style = v[ICON_STYLE];
     }
     /* A factory reset asks for the first start until somebody ends it. */
-    d->shell = requested || (valid && v[ENABLED] && s.done) ||
+    d->shell = requested || d->no_launcher || (valid && v[ENABLED] && s.done) ||
                s3_app_load(S3_SYSTEM_ID, S3_FRESH_KEY, NULL, 0);
     if (!d->shell)
         return;
@@ -140,7 +147,7 @@ void s3_home_start(desktop_t *d, bool requested)
     shell_start(&shell, &config, &s);
     shell_time(&shell, s3_wall_utc(), d->now);
     resume = true;
-    if (requested && s.done) {
+    if ((requested || d->no_launcher) && s.done) {
         v[ENABLED] = 1;
         d->unsaved = !s3_app_save(S3_SYSTEM_ID, S3_HOME_KEY, v, sizeof v);
     }
@@ -551,8 +558,9 @@ bool s3_home_key(desktop_t *d, os_key_t key)
     restore(d);
     bool device = shell_device_shown(&shell);
     if (key.code == GO_HOME && key.kind == OS_PRESS) {
-        if ((shell.screen == SHELL_HOME && !shell.dialog_open && !shell.controls) ||
-            shell.screen == SHELL_SETUP) {
+        if (!d->no_launcher &&
+            ((shell.screen == SHELL_HOME && !shell.dialog_open && !shell.controls) ||
+             shell.screen == SHELL_SETUP)) {
             shell_lend(&shell, NULL, 0);
             d->shell = false;
             if (shell.settings.done)

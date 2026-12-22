@@ -28,6 +28,7 @@
 #include "system/awake.h"
 #ifdef S3_BOOT_APPS
 #include "boot/catalog/xip.h"
+#include "card/apps.h"
 #include "civil.h"
 #include "ir.h"
 #include "home.h"
@@ -891,6 +892,13 @@ static void interact(desktop_t *d)
 #endif
 }
 
+#ifdef S3_BOOT_APPS
+/* With packages the product is the home screen. Without them the small
+ * launcher's tools are all there is. The scripted sessions keep the small
+ * launcher, see boot/input.c. */
+__attribute__((weak)) bool s3_home_first(void) { return s3_apps_count() > 0; }
+#endif
+
 void probe(unsigned entry)
 {
 #ifdef S3_RECOVERY
@@ -959,8 +967,10 @@ void probe(unsigned entry)
     }
 #endif
 #ifdef S3_BOOT_APPS
-    if (DEMO)
+    if (DEMO) {
+        d.no_launcher = s3_home_first();
         s3_home_start(&d, false);
+    }
 #endif
 #ifdef S3_RECOVERY
     d.stopped = *S3_STOPS == s3_stops_word(S3_STOPS_MOST);

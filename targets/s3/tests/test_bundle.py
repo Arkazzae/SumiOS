@@ -39,7 +39,7 @@ class Bundle(unittest.TestCase):
             (folder / bundle.DISK).write_bytes(disk)
             boot(os.environ.get("QEMU_XTENSA", "qemu-system-xtensa"), folder, bundle.DISK,
                  ["S3:primary", "@ready", "@store-ready", *catalog(packages()),
-                  *first_picture("flash-apps"), "@interactive", "@timer-ok"])
+                  *first_picture("start-apps"), "@interactive", "@timer-ok"])
 
     def test_notices_cover_the_compiled_roots(self):
         # The Mozilla roots are compiled into the services image.

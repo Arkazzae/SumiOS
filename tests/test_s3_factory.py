@@ -58,7 +58,7 @@ class Factory(Device):
         expected = bytearray(bundle.entries()[bundle.DISK])
         expected[TABLE:TABLE + len(table)] = table
         self.assertEqual(self.clean, expected)
-        self.startup(self.clean, "flash-apps")
+        self.startup(self.clean, "start-apps")
 
     def test_portable_installer(self):
         # Only the zipapp crosses into the empty working directory. Isolated
@@ -111,7 +111,7 @@ sys.stdout.buffer.write(s3_settings.convert(sys.stdin.buffer.read(), ['level']))
         self.assertEqual(image[0x20000:], self.clean[0x20000:])
         self.assertIn(b"firstsecond", image[0x10000:0x20000])
         self.assertNotIn(SECRET, image)
-        self.startup(image, "flash-apps-pl")
+        self.startup(image, "start-apps-pl")
         self.board.erases.clear()
         installer.transfer("restore", self.port, self.path)
         self.assertEqual(self.board.erases[-1], (0, SECTOR))

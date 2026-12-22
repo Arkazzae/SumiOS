@@ -13,6 +13,8 @@ s3_home_frame_t *s3_home_frame(void);
 void s3_home_app(int index, const char *language, shell_app_t *out);
 const uint8_t *s3_home_cover(int index, uint8_t *room);
 
+/* With d->no_launcher the shell always starts: in its first setup, or on the
+ * home screen once that was done, and also with a damaged record. */
 void s3_home_start(desktop_t *d, bool requested);
 bool s3_home_key(desktop_t *d, os_key_t key);
 void s3_home_refuse(const desktop_t *d);

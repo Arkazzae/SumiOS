@@ -55,11 +55,15 @@ def main():
     insert(disk, 0x11000, skv1(note))
     startup = ["S3:primary", "@ready", "@store-ready", *catalog(packages()),
                *first_picture("flash-apps"), "@interactive"]
+    # The updates carry the board as delivered, which starts in its first setup.
+    delivered = first_picture("start-apps")[-1]
     with tempfile.TemporaryDirectory(prefix="sumi-ota-") as work:
         root = Path(work)
 
-        def run(name, before, after=None, slot=None, install=False, trial=False):
+        def run(name, before, after=None, slot=None, install=False, trial=False, board=False):
             sequence = ([f"S3:slot-{slot}"] if slot else []) + startup
+            if slot or board:
+                sequence = [delivered if line[0] == "F" else line for line in sequence]
             sequence.append("@timer-ok")
             if trial:
                 sequence.append("@native-confirmed")
@@ -129,7 +133,7 @@ def main():
         plain = bytearray(compose(LAYOUT, production, original))
         insert(plain, B, first[256:])
         insert(plain, META + 4096, first[:256])
-        run("foreign-key", plain)
+        run("foreign-key", plain, board=True)
 
 
 if __name__ == "__main__":

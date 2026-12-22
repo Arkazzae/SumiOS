@@ -26,15 +26,18 @@ def main():
         settings.migrate(source, target, ["level"], Path(sys.argv[1]).resolve())
         if source.read_bytes() != SAMPLE:
             raise RuntimeError("Backup changed")
-        for volume, status, frame in ((source, "@store-disabled", "ram-only"),
-                                      (target, "@store-ready", "flash-apps-pl")):
+        # Neither has a home record, so both open the first setup. The first one
+        # covers it with a warning, which no host picture has.
+        for volume, status, picture in (
+                (source, "@store-disabled", ["@first", "@display-cpu", "F"]),
+                (target, "@store-ready", first_picture("start-apps-pl"))):
             images["settings"] = volume.read_bytes()
             raw = compose(LAYOUT, loader, images)
             disk = root / f"{volume.stem}.raw"
             disk.write_bytes(raw)
             boot(os.path.abspath(qemu), root, disk.name,
                  ["S3:primary", "@ready", status, *catalog(packages()),
-                  *first_picture(frame), "@interactive", "@timer-ok"],
+                  *picture, "@interactive", "@timer-ok"],
                  persist=True)
             if disk.read_bytes() != raw:
                 raise RuntimeError("Startup changed the settings or another flash region")

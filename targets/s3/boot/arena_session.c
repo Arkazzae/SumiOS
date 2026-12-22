@@ -1094,6 +1094,12 @@ bool s3_keys_waiting(void)
     return false;
 }
 
+/* As input.c. */
+bool s3_home_first(void)
+{
+    return false;
+}
+
 bool s3_key_event(keymap_t *map, int64_t now, os_key_t *out)
 {
     (void)map;

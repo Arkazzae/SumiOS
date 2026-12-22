@@ -460,6 +460,12 @@ def recovers(qemu, directory, startup):
             raise RuntimeError("The factory reset left values in flash")
 
 
+def product(startup):
+    """The packaged board as delivered starts in its first setup."""
+    frame = first_picture("start-apps")[-1]
+    return [frame if line[0] == "F" else line for line in startup]
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("directory", type=Path)
@@ -525,7 +531,7 @@ def main():
     flash = FRAMES.with_name("flash-apps.rgb565" if args.apps else "flash.rgb565").read_bytes()
     startup = ["S3:primary", "@ready", "@store-ready", *catalog(apps),
                *first_picture("flash-apps" if args.apps else "flash"), "@interactive", "@timer-ok"]
-    boot(qemu, directory, "cardputer.raw", startup, stack=(STACK_FIRST,) if args.apps else ())
+    boot(qemu, directory, "cardputer.raw", product(startup) if args.apps else startup, stack=(STACK_FIRST,) if args.apps else ())
     polish = FRAMES.with_name("flash-apps-pl.rgb565" if args.apps else "flash-pl.rgb565").read_bytes()
     if len(polish) != FRAME_SIZE or polish == flash:
         raise ValueError("Invalid Polish launcher reference")
