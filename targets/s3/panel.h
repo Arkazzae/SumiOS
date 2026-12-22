@@ -12,3 +12,8 @@ uint32_t s3_panel_probe(void);              /* 24-bit RDDID, zero for stuck SDA 
 uint8_t s3_panel_madctl(void);             /* expect 0x6c */
 /* Optional diagnostic. Three raw bytes following the RAMRD dummy byte. */
 bool s3_panel_read(unsigned x, unsigned y, uint32_t *raw);
+
+/* The pieces display.c builds on. The caller drives CS for commands. */
+void s3_panel_bus(void); /* reset SPI2 and set it up as s3_panel_init does */
+bool s3_panel_command(uint8_t code, const uint8_t *args, unsigned count);
+uint32_t s3_panel_register(uint8_t code, unsigned clocks); /* bit-banged, deselects */

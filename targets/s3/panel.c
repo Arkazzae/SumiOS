@@ -3,7 +3,18 @@
 #include "clock.h"
 #include "board/backlight.h"
 
+/* Only the host test replaces the registers and the cycle counter. */
+#ifdef S3_PANEL_TEST
+#include "tests/display_model.h"
+#else
 #define REG(addr) (*(volatile uint32_t *)(addr))
+static inline uint32_t cycles(void)
+{
+    uint32_t now;
+    __asm__ volatile ("rsr.ccount %0" : "=a"(now));
+    return now;
+}
+#endif
 #define BIT(n) (1u << (n))
 #define GPIO(offset) REG(0x60004000u + (offset))
 #define MUX(pin) REG(0x60009004u + 4u * (pin))
@@ -27,13 +38,6 @@ enum {
 #define INPUTS GPIO(0x40)
 #define CMD SPI(0)
 #define FIFO(i) SPI(0x98u + 4u * (i))
-
-static inline uint32_t cycles(void)
-{
-    uint32_t now;
-    __asm__ volatile ("rsr.ccount %0" : "=a"(now));
-    return now;
-}
 
 static void delay_us(uint32_t us)
 {
@@ -282,4 +286,19 @@ bool s3_panel_read(unsigned x, unsigned y, uint32_t *raw)
     SET = MASK(CS);
     *raw = value & 0xffffffu;
     return true;
+}
+
+void s3_panel_bus(void)
+{
+    spi_init();
+}
+
+bool s3_panel_command(uint8_t code, const uint8_t *args, unsigned count)
+{
+    return command(code, args, count);
+}
+
+uint32_t s3_panel_register(uint8_t code, unsigned clocks)
+{
+    return read_register(code, clocks);
 }
