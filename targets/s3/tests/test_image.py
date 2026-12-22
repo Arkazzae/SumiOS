@@ -133,20 +133,20 @@ class Images(unittest.TestCase):
                 image.encode(broken)
 
     def test_cold_stack_reclaims_loader_but_stays_below_rom(self):
-        for top in (0x3fcc0000, 0x3fcc0010, 0x3fcdb700, 0x3fce2700, 0x3fce7000,
+        for top in (0x3fcc8000, 0x3fcc8010, 0x3fcdb700, 0x3fce2700, 0x3fce7000,
                     0x3fce7010, 0x3fce9700):
             elf = bytearray(executable())
             struct.pack_into("<I", elf, 192, top - 0x3fca0010)
             struct.pack_into("<I", elf, 216, top)
             struct.pack_into("<I", elf, 224, top - 0x3040)
             for cold in (False, True):
-                if top > (0x3fce7000 if cold else 0x3fcc0000):
+                if top > (0x3fce7000 if cold else 0x3fcc8000):
                     with self.assertRaises(ValueError):
                         image.encode(elf, cold=cold)
                 else:
                     raw = image.encode(elf, cold=cold)
                     image.decode(raw, cold=cold)
-                    if top > 0x3fcc0000:
+                    if top > 0x3fcc8000:
                         with self.assertRaises(ValueError):
                             image.decode(raw)
 

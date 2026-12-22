@@ -1,7 +1,7 @@
 ENTRY(_start)
 MEMORY {
     iram (rx) : ORIGIN = 0x40380000, LENGTH = 64K
-    dram (rw) : ORIGIN = 0x3fca0000, LENGTH = DEFINED(cold_boot) ? 284K : 128K
+    dram (rw) : ORIGIN = 0x3fca0000, LENGTH = DEFINED(cold_boot) ? 284K : 160K
 }
 SECTIONS {
     /* Keep startup literals at zero even when an archive brings its own pools. */
