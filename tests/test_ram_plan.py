@@ -583,23 +583,25 @@ class Map(Base):
         self.assertIn("elsewhere", out)
 
     def test_rest(self):
-        # 255 + 1 in front, 128 with none, 16 + 3 in front. What follows the last section is not counted.
+        # 255 + 1 in front and 16 + 3 in front. The 128 that another buffer names are its own, and what
+        # follows the last section is not counted.
         text = MAP.replace(" .bss.small ", " *fill*         0x3fca147f        0x1 \n .bss.small ").replace(
             ".irom ", " *fill*         0x3fca1700        0x3\n .bss.tiny      0x3fca1703       0x10 build/8-t.c.o\n"
                       " *fill*         0x3fca1713     0x3000 \n.irom ")
         path = self.folder({"primary.map": text}) / "primary.map"
 
         def compared(budget):
-            files = case([buf("others", budget, rest=True), buf("stray", 256, symbols=["*:.bss.stray"])],
+            files = case([buf("others", budget, rest=True), buf("stray", 256, symbols=["*:.bss.stray"]),
+                          buf("state", 128, symbols=["*:.bss.st"])],
                          ranges=[span("ram", BASE, 9000)])
             code, out, err = self.run_tool(files, "--map", str(path))
             self.assertEqual((code, err), (0, ""))
-            self.assertIn(f"others: 403 bytes of small static data, budget {budget}\n", out)
+            self.assertIn(f"others: 275 bytes of small static data, budget {budget}\n", out)
             return out.split("\n\n")[1].splitlines()[1:]
 
-        self.assertEqual(compared(403), ["  none"])
+        self.assertEqual(compared(275), ["  none"])
         self.assertEqual(compared(500), ["  none"])
-        self.assertEqual(compared(402), ["  others: budget 402, map 403, +1"])
+        self.assertEqual(compared(274), ["  others: budget 274, map 275, +1"])
 
     def test_strict(self):
         path = str(self.folder({"primary.map": MAP}) / "primary.map")
