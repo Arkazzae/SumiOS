@@ -76,7 +76,8 @@ The times of the composed scene are reported, not judged.
 
 ## What this does not tell
 
-The CPU runs at 40 MHz here, so composing is about six times slower than in
-the system, and a composed picture is slower than the wire. Tearing is not
-measured: only a camera shows it. The CPU at 80, 160 and 240 MHz is not
-tried; SPI2 runs from the crystal at all of them.
+Without `--fast` the CPU runs at 40 MHz, so composing is about six times
+slower than in the system, and a composed picture is slower than the wire. At
+240 MHz composing takes 8.5 ms and the picture keeps the wire's 13.1 ms
+(2026-12-22). Tearing is not measured: only a camera shows it. The CPU at 80
+and 160 MHz is not tried; SPI2 runs from the crystal at all of them.

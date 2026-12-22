@@ -158,6 +158,24 @@ without a record.
 `analog.c` reads a table from flash and calls through pointers. This code
 changes the flash clock under itself, so it stays in RAM and reads no flash.
 
+## Seen on a board
+
+2026-12-22, a Cardputer ADV with the release installed, everything from RAM
+after a USB reset ([clock probe](../../tests/device/clock/README.md),
+[display probe](../../tests/device/display/README.md)):
+
+- 40 to 240 MHz in 320 us, with the band-gap trim in 363 us. The CPU at
+  240.000 MHz by SYSTIMER and 240.003 by the host's frames, the APB at 80.000.
+- 2882 rounds of pattern, memory and SHA-256 in 60 s, none wrong, each of
+  exactly 4,995,630 cycles.
+- The release leaves the same PLL settings, regulator codes and band-gap trim
+  as our start writes, register 13 of block `0x6D` included.
+- Bus, card, flash and entropy give the same answers at both speeds. 512
+  sectors of the card take 425 ms instead of 960, 256 KB of flash through the
+  cache 121 ms instead of 243, and 61 ms at divider 2.
+- A picture by DMA takes 13.1 ms, a real one composed on the way 13.1 to
+  13.3 ms, of which composing is 8.5 ms. The CPU's way takes 27.7 ms.
+
 ## Only a power-on can show
 
 Every run so far began with a USB reset after a running system, which keeps
@@ -233,8 +251,8 @@ instead of twice saves just as much without its waits and failures.
 | `s3_ram_start` | none. A counted wait on its error path | shorter | nothing. It runs before the switch |
 | Scheduler, `s3_idle_until` | CCOUNT and CCOMPARE1 | wraps after 17.9 s, not 107 s | nothing. Every wait is far shorter |
 | SPI2, display by CPU | crystal, divided by 2, 20 MHz | same | nothing |
-| SPI2, display by DMA | crystal undivided, 40 MHz | same | nothing. Never run with the APB at 80 MHz |
-| GDMA | AHB, follows the APB clock | twice | nothing known. Never run at 80 MHz |
+| SPI2, display by DMA | crystal undivided, 40 MHz | same | nothing. Runs without an error with the APB at 80 MHz [measured] |
+| GDMA | AHB, follows the APB clock | twice | nothing. Feeds the display without an error at 80 MHz [measured] |
 | LEDC, backlight | crystal | same | nothing |
 | SPI3, card | crystal, 400 kHz and 10 MHz | same | nothing |
 | I2C, keyboard and sensors | pins driven by software, 5 us half periods | same | nothing |
