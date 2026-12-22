@@ -19,6 +19,8 @@ typedef struct {
  * past a limit still takes an answer that came meanwhile. */
 void sd_start(sd_t *card, uint32_t now);
 enum sd_result sd_init(sd_t *card, uint32_t now);
+/* The card's CID register, which no two cards share. After sd_init. */
+enum sd_result sd_identity(sd_t *card, uint32_t now, uint8_t cid[16]);
 enum sd_result sd_read(sd_t *card, uint32_t now, uint32_t lba, uint8_t out[SD_BYTES]);
 enum sd_result sd_write(sd_t *card, uint32_t now, uint32_t lba, const uint8_t in[SD_BYTES]);
 void sd_stop(sd_t *card);

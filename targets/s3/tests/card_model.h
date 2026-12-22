@@ -11,6 +11,11 @@ typedef struct {
     bool (*program)(uint32_t lba, const uint8_t bytes[512]);
     uint32_t last;
     unsigned bytes; /* on the bus */
+    unsigned serial, slow; /* in the CID; status bytes until a write is done */
+    bool bad_cid, no_cid;
+    bool powered; /* a card just put in: it answers nothing before CMD0 */
 } card_model_t;
 extern card_model_t model;
+bool card_model_busy(void); /* A block is being programmed. */
+void card_model_insert(unsigned serial); /* in place of the one that was there */
 bool model_sector(uint32_t lba, uint8_t out[512]);

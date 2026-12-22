@@ -53,7 +53,7 @@ static bool program(const uint8_t *p, unsigned n)
         bool ok = !model.reject_write && model.writes != model.fail_write && model.program &&
                   model.program(model.standard ? model.last / 512 : model.last, payload);
         cursor = 0;
-        end = 20;
+        end = 20 + model.slow;
         response[0] = 0xff;
         response[1] = ok ? 0xe5 : 0xed;
         memset(response + 2, 0, end - 2);
@@ -70,9 +70,10 @@ static bool request(const uint8_t *p, unsigned n)
     if (!model.selected || n != 6 || (p[0] & 0xc0) != 0x40 ||
         p[5] != 2 * crc(p, 5, 7, 9) + 1)
         return false;
-    if (model.disconnected)
-        return true;
     unsigned cmd = p[0] & 63;
+    if (model.disconnected || (model.powered && cmd))
+        return true;
+    model.powered = false;
     uint32_t arg = (uint32_t)p[1] << 24 | p[2] << 16 | p[3] << 8 | p[4];
     response[0] = 0xff;
     response[1] = cmd == 0 || cmd == 8 || cmd == 55;
@@ -121,6 +122,16 @@ static bool request(const uint8_t *p, unsigned n)
         block(csd, sizeof csd);
         return !arg && model.fast;
     }
+    case 10: {
+        uint8_t cid[16] = {3, 'S', 'D', 'M', 'O', 'D', 'E', 'L', 0x10, model.serial >> 24,
+                           model.serial >> 16, model.serial >> 8, model.serial, 1, 0x4c};
+        cid[15] = (2 * crc(cid, 15, 7, 9) + 1) ^ 2 * model.bad_cid; /* The CRC16 stays good. */
+        if (model.no_cid)
+            end = 0;
+        else
+            block(cid, sizeof cid);
+        return !arg && model.fast;
+    }
     case 17: {
         model.last = arg;
         ++model.reads;
@@ -137,6 +148,18 @@ static bool request(const uint8_t *p, unsigned n)
     }
     default: return false;
     }
+}
+
+bool card_model_busy(void)
+{
+    return model.selected && model.writes && response[1] == 0xe5 && cursor > 2 && cursor < end;
+}
+
+void card_model_insert(unsigned serial)
+{
+    model.serial = serial;
+    model.powered = true;
+    writing = cursor = end = 0;
 }
 
 void card_spi_start(void)

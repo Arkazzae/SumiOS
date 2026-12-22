@@ -3,7 +3,8 @@
 #include "spi.h"
 #include <stddef.h>
 
-enum { OFF, POWER, IDLE, INTERFACE, ACTIVATE, OCR, LENGTH, CSD, CAPACITY, READY, READ, PROGRAM };
+enum { OFF, POWER, IDLE, INTERFACE, ACTIVATE, OCR, LENGTH, CSD, CAPACITY, READY, READ, PROGRAM,
+       IDENTITY };
 
 static uint8_t crc7(const uint8_t *p, unsigned n)
 {
@@ -178,6 +179,23 @@ enum sd_result sd_init(sd_t *card, uint32_t now)
     default: return error(card);
     }
     return SD_WAIT;
+}
+
+/* SD Physical Layer Simplified Specification 3.01: in SPI mode CMD10 is
+ * answered like a block read of 16 bytes (7.2.6). The last byte is a CRC7
+ * over the others and a 1 (table 5-2). */
+enum sd_result sd_identity(sd_t *card, uint32_t now, uint8_t cid[16])
+{
+    if (card->phase == READY) {
+        if (command(10, 0))
+            return error(card);
+        card->since = now;
+        card->phase = IDENTITY;
+    } else if (card->phase != IDENTITY) {
+        return error(card);
+    }
+    enum sd_result result = data(card, now, cid, 16);
+    return result == SD_READY && crc7(cid, 15) != cid[15] ? error(card) : result;
 }
 
 enum sd_result sd_read(sd_t *card, uint32_t now, uint32_t lba, uint8_t out[SD_BYTES])

@@ -31,6 +31,7 @@ removed during a write or an interrupted power supply can leak clusters.
    controller transaction in 2 ms. The driver asks the card before it
    counts the time, so a pause in the system does not fail a card that has
    answered meanwhile. A failed transfer releases CS and the shared pins.
+   Only the USB drive asks for the CID, to know the card again.
 3. [FAT](fat.c) accepts a FAT16 or FAT32 volume at sector zero or in the
    first supported primary MBR partition. Sectors are 512 bytes. It follows
    the active FAT and handles fragmented chains. For an update it looks for

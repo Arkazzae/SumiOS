@@ -1,6 +1,7 @@
 #include "test.h"
 #include "card_model.h"
 #include "../card/sd.h"
+#include <string.h>
 
 static sd_t card;
 static uint32_t now;
@@ -48,6 +49,17 @@ static bool start(card_model_t config)
     return false;
 }
 
+static bool identity(uint8_t cid[16])
+{
+    for (unsigned i = 0; i < 110; ++i) {
+        enum sd_result result = sd_identity(&card, now++, cid);
+        if (result != SD_WAIT)
+            return result == SD_READY;
+    }
+    CHECK(0);
+    return false;
+}
+
 static bool read_block(uint32_t lba)
 {
     for (unsigned i = 0; i < 110; ++i) {
@@ -57,6 +69,55 @@ static bool read_block(uint32_t lba)
     }
     CHECK(0);
     return false;
+}
+
+static void stopped(void);
+static void identities(void)
+{
+    uint8_t cid[16], other[16];
+    for (unsigned n = 0; n < 2; ++n) {
+        CHECK(start((card_model_t){.standard = n, .serial = 0x12345678}));
+        now = UINT32_MAX;
+        CHECK(identity(cid));
+        CHECK(cid[0] == 3 && cid[9] == 0x12 && cid[12] == 0x78 && (cid[15] & 1));
+        CHECK(identity(other) && !memcmp(cid, other, 16));
+        CHECK(read_block(1));
+        card_model_insert(0x12345679);
+        CHECK(!read_block(1));
+        stopped();
+        CHECK(start(model));
+        CHECK(identity(other) && memcmp(cid, other, 16) && read_block(1));
+        sd_stop(&card);
+    }
+    for (unsigned i = 0; i < 6; ++i) {
+        CHECK(start((card_model_t){0}));
+        model.bad_cid = i == 0;
+        model.no_cid = i == 1;
+        model.damaged = i == 2;
+        model.bad_token = i == 3;
+        model.disconnected = i == 4;
+        if (i == 5) {
+            CHECK_EQ(sd_identity(&card, now, cid), SD_WAIT);
+            CHECK(sd_read(&card, now, 3, out) == SD_ERROR);
+        } else {
+            CHECK(!identity(cid));
+        }
+        stopped();
+    }
+    /* Not before the card has started. */
+    model = (card_model_t){0};
+    sd_start(&card, now);
+    CHECK_EQ(sd_identity(&card, now, cid), SD_ERROR);
+    stopped();
+    CHECK(start((card_model_t){0}));
+    unsigned before = model.transfers;
+    CHECK(identity(cid));
+    unsigned total = model.transfers;
+    sd_stop(&card);
+    for (unsigned i = before + 1; i <= total; ++i) {
+        CHECK(start((card_model_t){.fail_at = i}) && !identity(cid));
+        stopped();
+    }
 }
 
 static void stopped(void)
@@ -130,5 +191,6 @@ int main(void)
         CHECK(!start((card_model_t){.fail_at = i}) || !read_block(9));
         stopped();
     }
+    identities();
     TEST_END();
 }
