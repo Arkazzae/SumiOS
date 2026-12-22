@@ -17,3 +17,6 @@ bool s3_panel_read(unsigned x, unsigned y, uint32_t *raw);
 void s3_panel_bus(void); /* reset SPI2 and set it up as s3_panel_init does */
 bool s3_panel_command(uint8_t code, const uint8_t *args, unsigned count);
 uint32_t s3_panel_register(uint8_t code, unsigned clocks); /* bit-banged, deselects */
+/* After RAMWR: an even number of pixels through the FIFO, 64 bytes at a time.
+ * False and deselected if a burst does not end. */
+bool s3_panel_pixels(const uint16_t *pixels, unsigned count);

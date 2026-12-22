@@ -199,18 +199,12 @@ bool s3_panel_init(void)
     return true;
 }
 
-bool s3_panel_draw(const uint16_t *pixels)
+bool s3_panel_pixels(const uint16_t *pixels, unsigned count)
 {
-    _Static_assert(WIDTH * HEIGHT % 2 == 0, "Whole pixel pairs required");
-    if (!pixels)
-        return false;
-    CLEAR = MASK(CS);
-    if (!command(0x2c, 0, 0))
-        return false;
     SPI(0x1c) = BURST * 16 - 1;
     if (!run(UPDATE))
         return false;
-    for (unsigned left = WIDTH * HEIGHT; left;) {
+    for (unsigned left = count; left;) {
         unsigned n = left < BURST ? left : BURST;
         for (unsigned i = 0; i < n / 2; ++i) {
             FIFO(i) = pixels[0] | ((uint32_t)pixels[1] << 16);
@@ -220,6 +214,17 @@ bool s3_panel_draw(const uint16_t *pixels)
             return false;
         left -= n;
     }
+    return true;
+}
+
+bool s3_panel_draw(const uint16_t *pixels)
+{
+    _Static_assert(WIDTH * HEIGHT % 2 == 0, "Whole pixel pairs required");
+    if (!pixels)
+        return false;
+    CLEAR = MASK(CS);
+    if (!command(0x2c, 0, 0) || !s3_panel_pixels(pixels, WIDTH * HEIGHT))
+        return false;
     SET = MASK(CS);
     return true;
 }
