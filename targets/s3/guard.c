@@ -85,7 +85,7 @@ __attribute__((noreturn)) void s3_fault(unsigned kind, uint32_t pc, uint32_t cal
                                         uint32_t address);
 void s3_fault(unsigned kind, uint32_t pc, uint32_t caller, uint32_t cause, uint32_t address)
 {
-    s3_fault_record(kind, pc, caller, cause, address);
+    s3_fault_record(s3_fault_kind(kind, cause), pc, caller, cause, address);
     reset_core();
 }
 

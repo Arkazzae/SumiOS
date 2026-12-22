@@ -168,7 +168,9 @@ static char *s3_crash_number(char *to, const char *name, uint32_t value)
 
 void s3_crash_text(const s3_crash_t *c, char out[S3_CRASH_TEXT])
 {
-    static const char *const kinds[] = {"none", "hang", "fault", "double", "break", "stop"};
+    static const char *const kinds[] = {"none", "hang", "fault", "double", "break", "stop",
+                                        "stack"};
+    _Static_assert(sizeof kinds / sizeof *kinds == S3_CRASH_KINDS, "a kind without its word");
     char *p = s3_crash_put(out, c->app[0] ? c->app : "system");
     if (c->app[0]) {
         p = s3_crash_put(p, " ");

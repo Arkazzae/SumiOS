@@ -13,13 +13,15 @@
  *
  * It holds no stack, no memory and no register but the three below, and
  * those only while they point into the chip's memory map. */
+/* A new kind goes last: an older build reads the kept copy after a
+ * rollback, and drops a record of a kind that it does not know. */
 enum { S3_CRASH_NONE, S3_CRASH_HANG, S3_CRASH_FAULT, S3_CRASH_DOUBLE, S3_CRASH_BREAK,
-       S3_CRASH_STOP, S3_CRASH_KINDS };
+       S3_CRASH_STOP, S3_CRASH_STACK, S3_CRASH_KINDS };
 enum { S3_CRASH_MAGIC = 0x31524353 /* SCR1, one for each layout */, S3_RUN_MAGIC = 0x314e5552 };
 typedef struct {
     uint32_t magic;
     uint8_t kind;
-    uint8_t cause;    /* EXCCAUSE of a fault. */
+    uint8_t cause;    /* EXCCAUSE of a fault, DEBUGCAUSE of a break or stack. */
     uint8_t task;     /* The scheduler's task, from 1. 0 between two. */
     uint8_t zero;
     uint32_t pc;      /* 0 when not known. */
@@ -69,6 +71,18 @@ bool s3_crash_last(s3_crash_t *out);
  * address in which build, and the system's version. */
 enum { S3_CRASH_TEXT = 180 };
 void s3_crash_text(const s3_crash_t *crash, char out[S3_CRASH_TEXT]);
+
+/* DEBUGCAUSE bit of a DBREAK match (ESP-IDF v6.1.1,
+ * components/xtensa/include/xtensa/corebits.h:142). */
+enum { S3_DEBUGCAUSE_DBREAK = 0x04 };
+
+/* The debug vector reports a BREAK instruction and a hit of the stack's
+ * watchpoint alike, as S3_CRASH_BREAK with DEBUGCAUSE as the cause.
+ * Inlined into the fault handler, which may not call into flash. */
+static inline __attribute__((always_inline)) unsigned s3_fault_kind(unsigned kind, uint32_t cause)
+{
+    return kind == S3_CRASH_BREAK && cause & S3_DEBUGCAUSE_DBREAK ? S3_CRASH_STACK : kind;
+}
 
 /* From the fault handler, in internal RAM and without constants in flash. */
 void s3_fault_record(unsigned kind, uint32_t pc, uint32_t caller, uint32_t cause, uint32_t address);

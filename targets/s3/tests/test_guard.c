@@ -301,6 +301,57 @@ static void secrets(void)
 
 static _Alignas(4) uint8_t scratch[S3_STORE_SCRATCH];
 
+/* The debug vector's report of a BREAK and of the stack's watchpoint. */
+static void stack(void)
+{
+    /* The numbers are kept in flash and read by other builds. */
+    CHECK_EQ(S3_CRASH_BREAK, 4);
+    CHECK_EQ(S3_CRASH_STOP, 5);
+    CHECK_EQ(S3_CRASH_STACK, 6);
+    CHECK_EQ(s3_fault_kind(S3_CRASH_BREAK, 0x04), S3_CRASH_STACK);
+    CHECK_EQ(s3_fault_kind(S3_CRASH_BREAK, 0x04 | 0x20), S3_CRASH_STACK);
+    /* BREAK, BREAK.N, ICOUNT, IBREAK and a debugger's interrupt. */
+    static const uint32_t other[] = {0, 0x01, 0x02, 0x08, 0x10, 0x20};
+    for (unsigned i = 0; i < sizeof other / sizeof *other; ++i)
+        CHECK_EQ(s3_fault_kind(S3_CRASH_BREAK, other[i]), S3_CRASH_BREAK);
+    /* For every other kind the cause means something else. */
+    static const unsigned kinds[] = {S3_CRASH_HANG, S3_CRASH_FAULT, S3_CRASH_DOUBLE, S3_CRASH_STOP};
+    for (unsigned i = 0; i < sizeof kinds / sizeof *kinds; ++i)
+        CHECK_EQ(s3_fault_kind(kinds[i], 0x04), kinds[i]);
+
+    /* Kept, read back and put into words. */
+    memset(disk, 0xff, sizeof disk);
+    reset_io();
+    CHECK(s3_store_mount(scratch, sizeof scratch));
+    s3_crash_t c, last;
+    memset(S3_KEPT, 0, sizeof *S3_KEPT);
+    s3_crash_boot(1, BUILD, VERSION);
+    s3_fault_record(s3_fault_kind(S3_CRASH_BREAK, 0x04), 0x40381234, 0x8037abcd, 0x04, 0);
+    s3_crash_boot(3, BUILD, VERSION);
+    CHECK(s3_crash_take(&c));
+    CHECK_EQ(c.kind, S3_CRASH_STACK);
+    s3_crash_keep(&c);
+    CHECK(s3_crash_last(&last) && last.kind == S3_CRASH_STACK);
+    char text[S3_CRASH_TEXT];
+    s3_crash_text(&last, text);
+    CHECK(!strncmp(text, "system\nstack 4  task 0", 22));
+
+    /* A kind this build does not know, as an older one sees "stack": the
+     * record is dropped, in RTC memory and in the kept copy. */
+    memset(S3_KEPT, 0, sizeof *S3_KEPT);
+    s3_crash_boot(1, BUILD, VERSION);
+    s3_fault_record(S3_CRASH_KINDS, 0x40381234, 0, 0, 0);
+    s3_crash_keep(&S3_KEPT->crash);
+    CHECK(!s3_crash_last(&last));
+    s3_crash_boot(3, BUILD, VERSION);
+    CHECK(!s3_crash_take(&c));
+    /* The same record of a known kind is taken. */
+    s3_fault_record(S3_CRASH_KINDS - 1, 0x40381234, 0, 0, 0);
+    s3_crash_keep(&S3_KEPT->crash);
+    CHECK(s3_crash_last(&last));
+    CHECK(s3_store_erase());
+}
+
 static void kept(void)
 {
     memset(disk, 0xff, sizeof disk);
@@ -378,6 +429,7 @@ int main(void)
     record();
     secrets();
     kept();
+    stack();
     played();
     TEST_END();
 }
