@@ -111,12 +111,11 @@ bool os_notes(const uint8_t *down, int count, os_wave_t wave)
         memset(&notes, 0, sizeof notes);
         s3_tx_keep(); /* What is in the queue has no state here. */
     }
-    open = live = true;
+    live = true;
     note_change(down, (unsigned)count, wave, false);
-    return true;
-#else
-    return false; /* The start test has no speaker. */
 #endif
+    open = true; /* The start test has no speaker, and plays nothing. */
+    return true;
 }
 
 void s3_notes_start(void)
@@ -160,9 +159,9 @@ void s3_notes_close(void)
         return;
     if (open)
         note_change(NULL, 0, notes.now.wave, false);
+#endif
     open = false;
     note_rest();
-#endif
 }
 
 void s3_notes_clear(void)
