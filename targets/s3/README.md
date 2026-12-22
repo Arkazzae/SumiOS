@@ -228,6 +228,15 @@ a name of the list that is not in the image. The function was renamed, or the
 compiler put it into its only caller: then the caller takes its place, or, for
 hot code, the name just goes.
 
+The hot code was chosen by counting. One session in the emulator was replayed
+through a model of the 16 KiB instruction cache, with the price of a miss
+measured on a board: up to 973 cycles at 240 MHz. A picture takes 13.10 ms on
+the wire and 8.47 ms to compose, so code that moves to flash may add at most
+571 misses, or 2.3 ms, between two pictures. With 24 KiB of resident code the
+worst was 220, with 20 KiB 385, with 16 KiB 595. 24 KiB was taken because
+Bluetooth will need 6 to 7 KiB of it. Radio traffic while drawing was not
+counted. Count again before the hot group changes much.
+
 [ramcheck.py](ramcheck.py) checks every such image. It finds each function that
 turns a cache off, adds the clock switch, the fault handler and the vectors, and
 follows them. All they reach has to be resident and may not load an address in
