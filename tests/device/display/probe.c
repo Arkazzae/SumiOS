@@ -17,7 +17,14 @@
 
 enum { W = GFX_W, H = GFX_H, PICTURES = 60, BY_CPU = 20, SAMPLES = 400, US = 40 };
 
-static _Alignas(16) uint8_t arena[S3_DISPLAY_STRIPS * S3_DISPLAY_STRIP];
+enum { ARENA = S3_DISPLAY_STRIPS * S3_DISPLAY_STRIP };
+#ifdef STRIPS_AT /* A place outside the image, build.sh. */
+#define arena ((uint8_t *)STRIPS_AT)
+_Static_assert((STRIPS_AT >= 0x3FC88000 && STRIPS_AT + ARENA <= 0x3FC90000) ||
+               (STRIPS_AT >= 0x3FCF0000 && STRIPS_AT + ARENA <= 0x3FCF8000), "a range nothing else uses");
+#else
+static _Alignas(16) uint8_t arena[ARENA];
+#endif
 static _Alignas(16) uint8_t white[W / 2 * GFX_ROWS];
 static uint16_t pixels[W * H], art[64 * 64];
 
@@ -600,6 +607,7 @@ void probe(unsigned entry)
     num("sysclk", sys);
     num("cpuper", cpu);
     num("mhz", s3_clock_mhz(sys, cpu));
+    num("strips", (uint32_t)(uintptr_t)arena);
     end();
     if (s3_clock_mhz(sys, cpu) != US)
         stop("clock");

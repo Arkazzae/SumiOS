@@ -11,6 +11,12 @@ sound, no eFuse or lock bit, and a reset puts the chip back as it was.
     python3 tests/device/display/results.py build/display_probe/last.log
     make build/host/test_s3_display_probe # the pass rule
 
+`--strips-at 3fc8bc00` puts the four strips there instead of in the image, to
+see whether the DMA reads that memory: the end of the range `low` has the
+place of the product's strips, `3fcf3c00` the end of `high`. Both passed on
+2026-12-22, with the times of the strips inside the image. That is GDMA reading:
+nothing was written by DMA, and the data cache was idle.
+
 With a port the runner loads the image, prints the lines, keeps them in
 `build/display_probe/last.log`, judges them, then resets the chip and checks
 the installed system. The run takes a few seconds.

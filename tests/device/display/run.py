@@ -4,6 +4,7 @@ lock register is touched. Without PORT it only builds and checks the image.
 See README.md.
 """
 import argparse
+import os
 from pathlib import Path
 import subprocess
 import sys
@@ -20,7 +21,7 @@ from run import download, temporary
 LOG = ROOT / "build/display_probe/last.log"
 
 
-def probe(esp, image, seconds):
+def probe(esp, image, seconds, strips):
     download(esp, image)
     end = time.monotonic() + seconds
     data = bytearray()
@@ -38,12 +39,15 @@ def probe(esp, image, seconds):
     finally:
         LOG.write_bytes(data)
     report(bytes(data))
+    if strips and b" strips=%08x" % strips not in data:
+        raise RuntimeError("The strips were somewhere else")
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("port", nargs="?")
     parser.add_argument("--seconds", type=float, default=90)
+    parser.add_argument("--strips-at", type=lambda s: int(s, 16), help="their address, in hex")
     parser.add_argument("--expect-version")
     parser.add_argument("--expect-apps", type=int)
     parser.add_argument("--expect-native", action="store_true")
@@ -53,10 +57,11 @@ def main():
     if args.port and not args.expect_native and (args.expect_version is None or
                                                  args.expect_apps is None):
         parser.error("say what the installed system is: --expect-version and --expect-apps")
-    subprocess.run(["sh", HERE / "build.sh"], cwd=ROOT, check=True)
+    place = {"STRIPS_AT": f"{args.strips_at:#x}"} if args.strips_at else {}
+    subprocess.run(["sh", HERE / "build.sh"], cwd=ROOT, check=True, env={**os.environ, **place})
     image = decode((ROOT / "build/display_probe/display.bin").read_bytes())
     if args.port:
-        temporary(args, lambda esp: probe(esp, image, args.seconds))
+        temporary(args, lambda esp: probe(esp, image, args.seconds, args.strips_at))
 
 
 if __name__ == "__main__":
