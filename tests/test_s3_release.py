@@ -2,9 +2,9 @@
 
 Every test works on a copy. The keys are made here, in a temporary folder.
 """
+import json
 import os
 from pathlib import Path
-import re
 import shutil
 import subprocess
 import sys
@@ -15,20 +15,16 @@ from unittest.mock import patch
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools/release"))
 sys.path.insert(0, str(ROOT / "targets/s3/boot"))
+sys.path.insert(0, str(ROOT / "tests"))
 import bundle
 import pack
+import sign
+import test_release
 from build import HEADER
 from image import encode
 from public_keys import source_keys
 
 VERSION = (ROOT / "version.txt").read_text().strip()
-
-
-def make_key(folder):
-    """A key for this run. Returns its public point. The key's row for C lies next to it."""
-    subprocess.run([sys.executable, "-BS", ROOT / "tests/device/svc_store/keys.py", folder], check=True)
-    values = re.findall(r"\d+", (folder / "key.h").read_text().partition("KEY ")[2])
-    return bytes(map(int, values))
 
 
 class Build(unittest.TestCase):
@@ -114,12 +110,12 @@ class Pack(Build):
         self.refused("The system says")
 
     def test_no_test_key_in_the_loader(self):
-        make_key(self.root)
+        test_release.make_key(self.root)
         self.loader(self.root / "key.h")
         self.refused("Loader contains a test or unknown update key")
 
     def test_no_test_key_in_the_system(self):
-        point = make_key(self.root)
+        point = test_release.make_key(self.root)
         elf = self.board / "primary.elf"
         raw = elf.read_bytes()
         spare = source_keys()[1]
@@ -145,6 +141,87 @@ class Pack(Build):
         self.assertEqual(len(said), 2)
         self.assertRegex(said[0], "^level .* is not the package published")
         self.assertRegex(said[1], "^qr .* is not published$")
+
+
+class Sign(test_release.Keyed):
+    """The signed files of the real build, with a key made for this run."""
+
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        cls.files, _ = pack.release(VERSION)
+
+    def setUp(self):
+        super().setUp()
+        self.folder = self.root / "release"
+        self.folder.mkdir()
+        self.update = self.folder / f"sumios-{VERSION}.s3u"
+        self.unsigned(self.files)
+
+    def unsigned(self, files):
+        for path in self.folder.iterdir():
+            path.unlink()
+        for name, raw in files.items():
+            (self.folder / name).write_bytes(raw)
+        (self.folder / "SHA256SUMS").write_text(pack.sums(files))
+
+    def not_signed(self, reason):
+        self.refused(reason, self.folder)
+        self.assertFalse(self.update.exists() or (self.folder / "system.json").exists())
+
+    def test_sign_then_offer(self):
+        self.tool(self.folder)
+        names = {path.name for path in self.folder.iterdir()}
+        self.assertEqual(names, {*self.files, self.update.name, "system.json", "SHA256SUMS"})
+        # The sums are of the files as they lie there now, all but themselves.
+        run = subprocess.run(["shasum", "-a", "256", "-c", "SHA256SUMS"], cwd=self.folder,
+                             capture_output=True, text=True, check=True)
+        self.assertEqual(run.stdout.count(": OK"), len(names) - 1)
+        update = self.update.read_bytes()
+        self.assertEqual(update[256:], (bundle.BOARD / "primary.bin").read_bytes())
+        described = json.loads((self.folder / "system.json").read_text())
+        self.assertEqual((described["version"], described["size"], described["sha256"]),
+                         (VERSION, len(update), bundle.digest(update)))
+        self.assertNotIn("expires", described)
+        self.assertEqual(self.device(self.update), "")
+        for at in (100, 256 + 40, 256 + 0x20000, len(update) - 1):
+            bad = bytearray(update)
+            bad[at] ^= 1
+            broken = self.root / "broken.s3u"
+            broken.write_bytes(bad)
+            self.assertIn("refused", self.device(broken))
+        lists = self.root / "updates"
+        self.tool("--offer", self.folder, "--lists", lists)
+        for channel in ["test"] + ([] if "-" in VERSION else ["stable"]):
+            self.assertEqual(self.device(self.update, lists / f"s3-{channel}.json"), "")
+        # A second signature would make another file than the one described.
+        self.refused("signed already", self.folder)
+        self.assertEqual(self.update.read_bytes(), update)
+        subprocess.run(["make", "-s", "-C", ROOT, "build/host/check_release", "BUILD=build/host",
+                        f"PYTHON={sys.executable}"], check=True, env=test_release.CLEAN)
+        self.assertIn("refused", self.device(self.update, program=ROOT / "build/host/check_release"))
+
+    def test_files_that_are_not_signed(self):
+        for name in self.files:
+            path = self.folder / name
+            path.write_bytes(self.files[name][:-1] + b"\1")
+            with self.subTest(changed=name):
+                self.not_signed("not the file that SHA256SUMS describes")
+            path.write_bytes(self.files[name])
+        # With matching sums the parts still have to be from one build.
+        full, elf = f"sumios-{VERSION}-full.bin", f"sumios-{VERSION}.elf"
+        for name, at, reason in ((full, 0x20100, "another image"), (elf, 20000, "cannot be signed")):
+            bad = bytearray(self.files[name])
+            bad[at] ^= 1
+            self.unsigned({**self.files, name: bytes(bad)})
+            with self.subTest(name=name):
+                self.not_signed(reason)
+        self.unsigned({name: raw for name, raw in self.files.items() if name != elf})
+        self.not_signed("exactly the files")
+        self.unsigned(self.files)
+        self.replace(pack, "current_version", lambda: "9.9.9")
+        self.replace(pack, "changes", lambda version: "- One.")
+        self.not_signed("exactly the files of pack.py for 9.9.9")
 
 
 if __name__ == "__main__":

@@ -31,7 +31,6 @@ from flash_layout import FLASH  # noqa: E402
 OUT = ROOT / "build/release"
 # Where releases are published. Every address is made from it.
 REPOSITORY = "Arkazzae/SumiOS"
-BOARD = "cardputer-adv"  # Of the lists in updates/.
 # What a device reads of system.json, as components/update/include/update/update.h limits it.
 TEXT_MAX, NOTES, NOTE_MAX = 2048, 4, 79
 SUMS = "SHA256SUMS"

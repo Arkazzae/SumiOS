@@ -4,7 +4,7 @@
 
 The package build accepts `/SUMIOS.S3U` on a FAT16 or FAT32 card.
 Use disposable QEMU disks for now. This requires an existing native
-loader, a newer native version and the same ordered set of app hashes.
+loader, a newer native version and the apps partition in the same place.
 It cannot migrate a device with 0.1.0-alpha.6, replace the loader,
 update apps or repair the rescue image.
 
@@ -33,12 +33,22 @@ occupies 128 KiB at 0x2a0000. Each slot has a 4 KiB metadata sector
 (0x9000 or 0xa000) with the header and separate tried and accepted
 markers at offsets 256 and 512. These records are specific to this loader.
 
-The [signing tool](../../../tools/release/native.py) reads the output of
-`make s3-apps`, checks its loader, packages and public keys, and uses
-`version.txt`. It requires the signing key in the environment, as
-[releasing](../../../docs/releasing.md) describes, and a registered
-key. It creates a new file and refuses to overwrite an existing one.
-No workflow publishes this format.
+[`sign.py`](../../../tools/release/sign.py) puts the [header](../../../tools/release/native.py)
+in front of the system that [`pack.py`](../../../tools/release/pack.py)
+took from the build. It needs a key that is in the source and signs a
+version once. See [Making a release](../../../docs/releasing.md).
+
+[`check_release`](../../../tools/release/check_release.c) runs the code
+of the device over a finished file on a computer: the check from the
+card, the write into the free slot of an empty flash and the loader's
+choice. Given a list too, it also runs `svc/system_update.c` with that
+file in place of the network. `sign.py` runs it before it writes
+anything. `tests/test_release.py` gives it broken files and lists.
+
+```sh
+make build/host/check_release
+build/host/check_release build/release/sumios-<version>.s3u updates/s3-test.json
+```
 
 `make test-s3-ota` checks both directions, invalid inputs and interrupted
 writes on simulated flash. `make test-s3-apps` also exercises the

@@ -22,7 +22,7 @@ from build import HEADER, MAGIC, FORMAT, image
 
 
 def packages(raw, primary, manifest):
-    """Read the apps from the actual flash pages, as the library does."""
+    """Read and check the apps from the actual flash pages, as the library does. Returns them by name."""
     found = {}
     at = 0
     while at < len(raw):
@@ -46,6 +46,7 @@ def packages(raw, primary, manifest):
     rows = known(found)
     if rows not in primary or digest(rows) != manifest["known_sha256"]:
         raise ValueError("The firmware's table names other packages")
+    return found
 
 
 def validate(raw, manifest):

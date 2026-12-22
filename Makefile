@@ -143,6 +143,26 @@ $(BUILD)/check_update: tools/release/check_update.c $(S3_UPDATE) $(S3_UPDATE_HEA
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) -Itargets/s3 -o $@ $(filter %.c,$^)
 
+# The release's update file and lists through the device's own update code.
+# The second one trusts the key a test made, and only tests build it.
+RELEASE_CHECK := tools/release/check_release.c targets/s3/svc/system_update.c \
+                 $(addprefix targets/s3/boot/loader/,slots.c image.c sha256.c) \
+                 $(addprefix targets/s3/update/,ota.c auth.c p256.c) $(addprefix components/update/src/,update.c json.c)
+RELEASE_CHECK_FLAGS := -Itargets/s3 -Itargets/s3/svc -Itargets/s3/svc/compat -Itargets/s3/tls -I$(BUILD)
+$(BUILD)/release_apps.h: tools/flash_layout.py partitions.csv
+	@mkdir -p $(@D)
+	cd tools && $(PYTHON) -BSc 'from flash_layout import apps_identity as a; \
+	  print("static const unsigned char release_apps[32] = {%s};" % ",".join(map(str, a())))' > $(abspath $@).tmp
+	mv $@.tmp $@
+
+$(BUILD)/check_release: $(RELEASE_CHECK) $(S3_UPDATE_HEADERS) $(BUILD)/release_apps.h \
+                        $(wildcard targets/s3/svc/*.h targets/s3/svc/compat/*/*.h targets/s3/boot/loader/*.h) $(HEADERS)
+	$(CC) $(CFLAGS) $(RELEASE_CHECK_FLAGS) -o $@ $(filter %.c,$^)
+
+.PHONY: check-release-test
+check-release-test: $(BUILD)/release_apps.h
+	$(CC) $(CFLAGS) $(SAN) $(RELEASE_CHECK_FLAGS) -DCHECK_RELEASE_TEST -include $(KEY)/key.h -o $(KEY)/check_release $(RELEASE_CHECK)
+
 $(BUILD)/settings_image: tools/settings_image.c targets/s3/store.c targets/s3/store.h targets/s3/flash.h \
                          targets/s3/tests/nor.c targets/s3/tests/nor.h
 	@mkdir -p $(@D)
