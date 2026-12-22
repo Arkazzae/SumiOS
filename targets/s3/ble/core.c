@@ -44,8 +44,10 @@ enum {
     INT_ALL = INT_TX | INT_RX | INT_END | INT_SKIP | INT_ERROR,
 };
 
-/* Exchange memory. What is mapped lies where the library has it. SEGMENT_TX is where it keeps transmit descriptors: here nothing
- * is ever mapped there. */
+/* Exchange memory. The offsets are ours to choose as far as the core
+ * allows. These are the library's, until a device has tried others.
+ * SEGMENT_TX is where the library keeps transmit
+ * descriptors: here nothing is ever mapped there. */
 enum {
     SEGMENT_TABLE = 0, SEGMENT_CONTROL = 1, SEGMENT_RING = 3, SEGMENT_TX = 4,
     SEGMENT_BUFFER = 18, SEGMENTS = 40,

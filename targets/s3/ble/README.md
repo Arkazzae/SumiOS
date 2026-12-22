@@ -1,12 +1,13 @@
 # Native Bluetooth LE
 
 This folder holds the hardware-independent part of Bluetooth LE for the
-native ESP32-S3 build, the host and the link layer: a peripheral that is a keyboard, a mouse and media
-keys over HID over GATT, like the release's NimBLE peripheral in
-[bluetooth.c](../../../components/radio/src/bluetooth.c). It has no
-register driver for the link yet, only a [passive receiver](#passive-receiver), and the link layer refuses to advertise unless it is
-built with `BLE_TRANSMIT=1`, which only the host tests do. The code is not
-linked into any firmware image.
+native ESP32-S3 build, the host and the link layer: a peripheral that is
+a keyboard, a mouse and media keys over HID over GATT, like the release's
+NimBLE peripheral in [bluetooth.c](../../../components/radio/src/bluetooth.c).
+It has no register driver for the link yet, only a
+[passive receiver](#passive-receiver), and the link layer refuses to
+advertise unless it is built with `BLE_TRANSMIT=1`, which only the host
+tests do. The code is not linked into any firmware image.
 
 It is written from the Bluetooth Core Specification 5.4 (Vol 3 Parts A,
 C, F, G and H, Vol 4 Part E, Vol 6 Part B), HOGP 1.0, HIDS 1.0, DIS 1.1,
@@ -372,9 +373,10 @@ reason why no step transmits, and the plan for the first device run. It
 has not run on a device.
 
 The caller gives it a piece of internal RAM, the set-up of the
-Bluetooth baseband, a tuner for 2402, 2426 and 2480 MHz, and the radio
-timing words. The last three do not exist in this repository yet, because
-their values are not measured.
+Bluetooth baseband, a tuner for 2402, 2426 and 2480 MHz, and five radio
+timing words. The last three are not in this repository yet: the baseband
+is not measured, the tuner belongs to the [PHY](../radio/phy), and the
+timing waits for the first reception.
 
 A buffer holds 255 octets although most advertising PDUs have at most 37:
 extended ones may be longer, and a damaged PDU can claim any length
