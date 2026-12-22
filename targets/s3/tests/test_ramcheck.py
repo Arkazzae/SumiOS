@@ -15,12 +15,12 @@ NAMES = ("s3_ram_start", "s3_fault_stop", "s3_fault_record", "s3_fault", "s3_clo
 AT = {name: TEXT + 0x100 + 0x40 * i for i, name in enumerate(NAMES)}
 
 
-def image(literals=(), functions=AT, table=DATA + 16):
+def image(literals=(), functions=AT, table=DATA + 16, sizes={}):
     """An ELF with these words at the start of .text, the functions of 0x40
     bytes and the table of buffers."""
     text = b"".join(struct.pack("<I", v) for v in literals).ljust(0x400, b"\0")
     strings, symbols = b"\0", [bytes(16)]
-    rows = [(name, at, 0x40, 2) for name, at in functions.items()]
+    rows = [(name, at, sizes.get(name, 0x40), 2) for name, at in functions.items()]
     if table is not None:
         rows.append(("s3_ram_buffers", table, 24, 1))
     for name, value, size, kind in rows:
@@ -41,14 +41,25 @@ def image(literals=(), functions=AT, table=DATA + 16):
     return header + body + b"".join(sections)
 
 
-def listing(**bodies):
-    """objdump -d: each function returns unless it says otherwise."""
-    lines = []
-    for name in NAMES:
-        lines.append(f"\n{AT[name]:08x} <{name}>:")
-        for i, (mnemonic, operands) in enumerate(bodies.get(name, []) + [("retw.n", "")]):
-            lines.append(f"{AT[name] + 3 * i:08x}:\t004136        \t{mnemonic}\t{operands}".rstrip())
-    return "\n".join(lines) + "\n"
+def lines(at, body):
+    """objdump -d of three-byte instructions from there on."""
+    return [(at + 3 * i, f"{at + 3 * i:08x}:\t004136        \t{mnemonic}\t{operands}".rstrip())
+            for i, (mnemonic, operands) in enumerate(body)]
+
+
+def objdump(between, bodies):
+    """The disassembler: each function returns unless it says otherwise.
+    between has what it finds when it starts at an address that lies between
+    two instructions of the first reading."""
+    first = [line for name in NAMES for line in lines(AT[name], bodies.get(name, []) + [("retw.n", "")])]
+
+    def disassemble(start, stop):
+        if start in between:
+            found = lines(start, between[start])
+        else:
+            found = [line for line in first if line[0] >= start]
+        return f"\n{start:08x} <x>:\n" + "\n".join(text for at, text in found if at < stop) + "\n"
+    return disassemble
 
 
 def l32r(register, index):
@@ -56,8 +67,8 @@ def l32r(register, index):
 
 
 class Check(unittest.TestCase):
-    def wrong(self, part, literals=(), elf=None, **bodies):
-        found = ramcheck.check(elf or image(literals), listing(**bodies))
+    def wrong(self, part, literals=(), elf=None, between={}, **bodies):
+        found = ramcheck.check(elf or image(literals), objdump(between, bodies))
         if part is None:
             self.assertEqual(found, [])
         else:
@@ -109,7 +120,45 @@ class Check(unittest.TestCase):
             with self.subTest(name=name):
                 self.wrong(f"{name} is not linked",
                            elf=image(functions={n: a for n, a in AT.items() if n != name}))
-        self.wrong("no size or no instructions", elf=image(functions={**AT, "s3_fault": TEXT + 0x800}))
+        self.wrong("s3_fault cannot be read", elf=image(functions={**AT, "s3_fault": TEXT + 0x800}))
+
+    def test_behind_filler(self):
+        """A return, then two bytes of filler that swallow the start of what a branch leads to."""
+        for branch, before in (("j", ""), ("bnez.n", "a10, "), ("bbsi", "a5, 3, "), ("loop", "a2, ")):
+            label = AT["s3_fault"] + 8
+            fault = [(branch, f"{before}{label:x} <s3_fault+0x8>"), ("retw.n", ""), ("nop", ""), ("nop", "")]
+            with self.subTest(branch=branch):
+                self.wrong(f"s3_fault: loads 0x{IROM:08X}", [IROM], s3_fault=fault,
+                           between={label: [l32r("a2", 0), ("retw.n", "")]})
+                self.wrong("helper: loads", [IROM], s3_fault=fault, helper=[l32r("a2", 0)],
+                           between={label: [("call8", f"{AT['helper']:x} <helper>"), ("retw.n", "")]})
+                self.wrong(None, [ROM], s3_fault=fault, between={label: [l32r("a2", 0), ("retw.n", "")]})
+                self.wrong(f"s3_fault cannot be read at 0x{label:08X}", s3_fault=fault, between={label: []})
+                self.wrong(f"s3_fault cannot be read at 0x{label + 3:08X}", s3_fault=fault,
+                           between={label: [("nop", ""), (".byte", "0xff")]})
+
+    def test_filler_is_not_code(self):
+        self.wrong(None, [IROM], s3_fault=[("retw.n", ""), l32r("a2", 0)])
+        self.wrong(None, [IROM], s3_fault=[("j", f"{AT['s3_fault']:x} <s3_fault>"), l32r("a2", 0)])
+
+    def test_unreadable(self):
+        fault = AT["s3_fault"]
+        # A branch into an instruction that also runs.
+        self.wrong("reads in two ways", s3_fault=[("bnez.n", f"a10, {fault + 4:x} <x>"), ("nop", "")],
+                   between={fault + 4: [("retw.n", "")]})
+        # Into the next function, but for a call that does not come back.
+        full = [("nop", "")] * 21
+        self.wrong("s3_fault cannot be read", s3_fault=full)
+        self.wrong(f"s3_fault runs over its end at 0x{fault + 0x3F:08X}", s3_fault=full,
+                   elf=image(sizes={"s3_fault": 0x3F}))
+        self.wrong(None, s3_fault=full[1:] + [("call8", f"{AT['helper']:x} <helper>")],
+                   elf=image(sizes={"s3_fault": 0x3F}))
+        self.wrong("s3_fault: no size", elf=image(sizes={"s3_fault": 0}))
+
+    def test_branch_out_of_the_function(self):
+        self.wrong(f"goes to 0x{IROM:08X}", s3_fault=[("beqz", f"a2, {IROM:x} <gone>")])
+        self.wrong("helper: loads", [IROM], s3_fault=[("beqz", f"a2, {AT['helper']:x} <helper>")],
+                   helper=[l32r("a2", 0)])
 
 
 if __name__ == "__main__":

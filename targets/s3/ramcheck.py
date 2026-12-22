@@ -1,7 +1,10 @@
 """Check a linked image with a RAM plan: what runs while s3_ram_start has the
 caches off, on the way to its restart and while the CPU clock is switched
 lies in internal RAM and names no address in flash. Run by the build
-(sources.sh)."""
+(sources.sh).
+
+Each function is read along its branches. Between a jump and the next label
+lies filler, which a listing from start to end takes for instructions."""
 import argparse
 import re
 import struct
@@ -20,7 +23,10 @@ FLASH = ((0x3C000000, 0x3E000000), (0x42000000, 0x44000000))
 ROOTS = ("s3_ram_start", "s3_clock_switch", "s3_fault_stop", "s3_fault_record", "s3_fault")
 TABLE = "s3_ram_buffers"
 FUNCTION = 2
-LINE = re.compile(r"^([0-9a-f]+):\t[0-9a-f]+ +\t([a-z0-9.]+)(?:\t(.*))?$")
+LINE = re.compile(r"^([0-9a-f]+):\t([0-9a-f]+) *\t([a-z0-9.]+)(?:\t(.*))?$")
+LABEL = re.compile("[0-9a-f]{8}")
+END = re.compile(r"(j|jx|retw?(\.n)?|rf[a-z]+|ill(\.n)?)$")  # Nothing runs into what follows.
+BRANCH = re.compile("j$|b|loop")
 
 
 def within(at, span):
@@ -28,14 +34,48 @@ def within(at, span):
 
 
 def instructions(listing):
-    """(address, mnemonic, operands) of each line of objdump -d."""
+    """{address: (length, mnemonic, operands)} of objdump -d."""
     found = (LINE.match(line.rstrip()) for line in listing.splitlines())
-    return [(int(m[1], 16), m[2], [o.strip() for o in (m[3] or "").split("<")[0].split(",")])
-            for m in found if m]
+    return {int(m[1], 16): (len(m[2]) // 2, m[3], [o.strip() for o in (m[4] or "").split("<")[0].split(",")])
+            for m in found if m}
 
 
-def check(elf, listing):
-    """What is wrong, as lines. elf is the image's bytes, listing its .text from objdump."""
+def follow(start, end, disassemble):
+    """The instructions that a function can reach, as (address, mnemonic,
+    operands) in order, and what could not be read."""
+    read, reached, owner, wrong = {}, set(), {}, []
+    labels = [start]
+    while labels:
+        at, after = labels.pop(), ""
+        while at not in reached:
+            if at >= end:
+                # A call that does not return may be the last instruction.
+                if not after.startswith("call"):
+                    wrong.append(f"runs over its end at 0x{end:08X}")
+                break
+            if at not in read:
+                read.update(instructions(disassemble(at, end)))
+            length, mnemonic, operands = read.get(at, (1, ".byte", []))
+            if mnemonic.startswith(".") or at + length > end:
+                wrong.append(f"cannot be read at 0x{at:08X}")
+                break
+            if any(owner.setdefault(b, at) != at for b in range(at, at + length)):
+                wrong.append(f"reads in two ways at 0x{at:08X}")
+                break
+            reached.add(at)
+            if BRANCH.match(mnemonic) and LABEL.fullmatch(operands[-1]):
+                label = int(operands[-1], 16)
+                if within(label, (start, end)):
+                    labels.append(label)
+            if END.match(mnemonic):
+                break
+            at, after = at + length, mnemonic
+    return [(at, *read[at][1:]) for at in sorted(reached)], wrong
+
+
+def check(elf, disassemble):
+    """What is wrong, as lines. elf is the image's bytes, disassemble(start, stop)
+    gives objdump's listing of that part, decoded from start."""
     program = xtensa_elf.Elf(elf)
     symbols = list(program.symbols())
     functions, named = {}, {}
@@ -43,7 +83,6 @@ def check(elf, listing):
         named.setdefault(s.name, s)
         if s.kind == FUNCTION:
             functions.setdefault(s.value, s)
-    code = instructions(listing)
 
     def word(at):
         for s in program.sections:
@@ -72,9 +111,11 @@ def check(elf, listing):
         if not (within(f.value, CODE) and within(f.value + max(f.size, 1) - 1, CODE)):
             wrong.append(f"{f.name} is at 0x{f.value:08X}, not in the resident code")
             continue
-        body = [i for i in code if f.value <= i[0] < f.value + f.size]
-        if not body:
-            wrong.append(f"{f.name}: no size or no instructions to check")
+        if not f.size:
+            wrong.append(f"{f.name}: no size, so nothing to check")
+            continue
+        body, unread = follow(f.value, f.value + f.size, disassemble)
+        wrong += [f"{f.name} {what}" for what in unread]
         loaded = {}  # Register: the constant last loaded into it.
         targets = []
         for at, mnemonic, operands in body:
@@ -94,8 +135,8 @@ def check(elf, listing):
                     wrong.append(f"{f.name}: calls through a pointer at 0x{at:08X}")
                 elif not within(value, ROM):
                     targets.append(value)
-            elif mnemonic.startswith("call") or mnemonic == "j":
-                target = int(operands[0], 16)
+            elif mnemonic.startswith("call") or BRANCH.match(mnemonic) and LABEL.fullmatch(operands[-1]):
+                target = int(operands[-1], 16)
                 if not (within(target, (f.value, f.value + f.size)) or within(target, ROM)):
                     targets.append(target)
             elif mnemonic == "jx":
@@ -112,9 +153,12 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("elf", type=Path)
     args = parser.parse_args()
-    listing = subprocess.run([OBJDUMP, "-d", "-j", ".text", str(args.elf)], check=True,
-                             capture_output=True, text=True).stdout
-    wrong = check(args.elf.read_bytes(), listing)
+
+    def disassemble(start, stop):
+        return subprocess.run([OBJDUMP, "-d", "-j", ".text", f"--start-address={start}", f"--stop-address={stop}",
+                               str(args.elf)], check=True, capture_output=True, text=True).stdout
+
+    wrong = check(args.elf.read_bytes(), disassemble)
     for line in wrong:
         print(f"ramcheck: {line}", file=sys.stderr)
     return 1 if wrong else 0
