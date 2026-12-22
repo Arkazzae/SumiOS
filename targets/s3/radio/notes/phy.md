@@ -569,6 +569,7 @@ firmware.
 | `analog.c` | regi2c driver: block gates, host choice, bounded busy poll |
 | `measured.c` | measured fixed values, one table per step |
 | `phy.c` | the steps, each its own function |
+| `ladder.c` | our own receive gain ladder |
 | `rxcal.c` | receive calibration: filter RC code, RX DC loop, gain memory |
 
 Size on the S3 (`-Os`): `phy.o` 2744 bytes of code, `rxcal.o` 3018,
@@ -589,8 +590,8 @@ in the caller's `phy_t`.
    window.
 5. Static digital state: FE, AGC, 11b and NRX receivers, BT words the
    receive path shares, hop memory.
-6. Receive calibration, see below. Without its inputs
-   (`phy_rx_cal_t`) `phy_start` returns `PHY_NOT_CALIBRATED`.
+6. Receive calibration, see below. Without the inputs of
+   the filter trims (`phy_rx_cal_t`) `phy_start` returns `PHY_NOT_CALIBRATED`.
 7. Temperature reading.
 8. Tune: RF PLL again, the per-channel words, then start the hop
    module and check the channel it reached.
@@ -628,6 +629,8 @@ code from `blk 0x6A` reg 5 [static: `get_rc_dout`]. All eight RF-top
 trims (`blk 0x67` 0x14–0x17, 0x1c–0x1f) follow from that one code
 [static: `rc_cal`]. Twelve logged runs gave two adjacent codes, and every
 trim moved by one with the code [measured].
+
+**Gain ladder.** See its own section below.
 
 **RX DC.** Each gain memory entry holds a gain code and the codes of two
 DC DACs for I and for Q. DAC 1 sits before the baseband gain stages, DAC 2
@@ -676,6 +679,10 @@ entries apart from the IQ field, which we write as zero:
 | high | 12:8 | RX gain correction, signed, 1/64 per step |
 | high | 7:2 | RX phase correction, signed, 1/128 rad per step |
 
+The lowest front-end bit also drives bit 0 of the baseband line [static:
+`rom_pbus_set_rxgain`]. The DC loop leaves that bit clear, so a ladder may
+only use even front-end bytes.
+
 **IQ correction word**, FE `0x07c` [static: `rxiq_set_reg`, `txiq_set_reg`,
 `rom_iq_corr_enable`, `set_rx_gain_cal_iq`]:
 
@@ -716,6 +723,60 @@ on) are not used for Wi-Fi. No received header shows a higher index than
 chose. From −28 to −74 dBm the RSSI falls by 1 dB per index. Index 82 is
 the highest and is reached at about −83 dBm; below that only the digital
 level falls [measured, 228 raw headers].
+
+### Gain ladder
+
+The AGC counts in an index from 0 to 82 and expects 1 dB per index. Which
+bits give which gain is not documented. `ladder.c` holds our own answer. No
+gain code or gain value in it comes from a library table.
+
+**Measurement** (`20261222-005456-survey-2`) [measured, one board]. A
+reference gain and a test gain alternate every 50 µs while any signal is on
+the air. When the reference reads the same before and after, the ratio of
+the two noise-free powers is the gain. Nothing is decoded or sent. A value
+counts with at least three rounds within 1 dB.
+
+- The seven front-end bits are not a binary weight. 49 even bytes were
+  measured with and without three stages. They span 29 dB.
+- Baseband sets, in dB: `01` 6.1, `03` 12.1, `13` 18.0. Fine steps 1 to 5:
+  1.0, 2.0, 3.0, 4.0, 4.9. Codes 6 and 7 add nothing over 5.
+- Byte gain, stages and fine step add up within 0.5 dB.
+- The gain is there 3 µs after a change, and the gain memory with a forced
+  index gives the same gains as the lines set by hand, within 0.4 dB in
+  the median of each half of the index range.
+
+**Rule.**
+
+1. Top. Index 82 is the strongest setting at which receiver noise plus a
+   signal 5 dB above it (what 6 Mb/s needs) stays 12 dB below ADC full scale.
+   Full scale is half the highest power reading of a clipped input, 250055
+   units². The noise may then be 3790 units². The strongest measured
+   setting below that is `7e/13/5` with 1960 units².
+2. Each lower index is 1 dB less, to within 0.6 dB.
+3. Front end: only bytes with bit 4 set. With bit 4 clear the gain of some
+   settings falls by 1 to 2 dB for stronger signals, for a reason we do not
+   know.
+4. Of these, the fewest bytes that keep the noise at least 32 dB below the
+   wanted level (12 dB below full scale), or within 2.4 dB of the best
+   possible choice. A lower front-end gain is taken when it is enough.
+5. Within one byte the nearest stage set and fine step.
+
+| Index | Front end | Gain against `7e` |
+| --- | --- | --- |
+| 59–82 | `7e` | 0 dB |
+| 54–58 | `7a` | −4.8 dB |
+| 41–53 | `70` | −18.2 dB |
+| 37–40 | `50` | −22.6 dB |
+| 0–36 | `34` | −29.0 dB |
+
+The ladder ends at index 30, the weakest gain that counts. Below it the
+entry repeats. By the noise level, a constant signal then reaches full
+scale at about −25 dBm.
+
+**Open.** All received frames logged by our image used indices 62 to 82.
+Below that the ladder rests on this measurement with a held AGC. The
+gains are from one board. A gain error does not break reception, it makes
+the RSSI wrong by the same amount.
 
 ### regi2c details [static]
 
@@ -1028,9 +1089,9 @@ and retries cover that for data. A pass that estimates the values took
 - RC filter, digital LDO and bias trim searches. Their results are in
   the tables as measured values (`blk 0x6A` reg 4 and the
   `blk 0x64` values are unsettled).
-- The gain ladder and the rule from RC code to filter trims are inputs
-  of `phy_rx_cal_t`. The repository holds neither. A product build
-  passes NULL until that is decided.
+- The rule from RC code to filter trims is an input of `phy_rx_cal_t`. The
+  repository does not hold it, so a product build passes NULL.
+- The own gain ladder has not received a frame yet.
 - RX IQ correction: stays zero, see above. Open: why −1, −1 in the fields
   helps although the image is small without it.
 - Noise floor and CCA loop.

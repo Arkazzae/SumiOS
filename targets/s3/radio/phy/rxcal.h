@@ -8,6 +8,10 @@
 /* Measure the filter RC code and write the RF-top trims from it. */
 phy_status_t rxcal_filters(phy_t *phy, analog_t *a);
 
+/* Gain code of ladder step `index`, 0 to PHY_GAINS - 1: bits 14:8 front-end
+ * gain, bits 7:3 baseband stages, bits 2:0 fine step. */
+uint16_t rxcal_ladder(unsigned index);
+
 /* Find the RX DC codes for every gain of the ladder. The RF PLL must be
  * locked on a quiet frequency. Leaves the pbus in work mode. */
 phy_status_t rxcal_dc(phy_t *phy, analog_t *a);

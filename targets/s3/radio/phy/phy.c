@@ -238,8 +238,7 @@ static phy_status_t step_pll(phy_t *phy, unsigned channel, unsigned mhz)
  * frequency, then the gain memory. No transmit path, no tone. */
 static phy_status_t step_rx_calibration(phy_t *phy)
 {
-    const phy_rx_cal_t *c = phy->config.rx_cal;
-    if (!c || !c->gain_count || c->gain_count > PHY_GAIN_ENTRIES)
+    if (!phy->config.rx_cal)
         return PHY_NOT_CALIBRATED;
     analog_t a = bus(phy);
     phy_status_t s = rxcal_filters(phy, &a);

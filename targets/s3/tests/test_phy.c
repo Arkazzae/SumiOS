@@ -394,16 +394,51 @@ static void test_start(void)
     CHECK(!phy.started);
 }
 
-/* A made-up ladder: five front-end gains, four sets of stages. */
-static const uint16_t LADDER[] = {
-    0x0300, 0x0302, 0x0309, 0x1900, 0x190b, 0x191a, 0x3100, 0x313d,
-    0x5508, 0x551c, 0x5538, 0x7f08, 0x7f19, 0x7f38, 0x7f3d,
-};
-enum { STEPS = sizeof LADDER / sizeof LADDER[0] };
 /* Made-up trim rule: ratios 1/4, 3/8 and 1/2. */
 static const phy_rx_cal_t CAL = {
-    LADDER, STEPS, 24, 4, {1024, 1024, 1536, 1536, 2048, 1024, 1024, 4095},
+    24, 4, {1024, 1024, 1536, 1536, 2048, 1024, 1024, 4095},
 };
+
+/* Gain of a code in 0.01 dB, from the measurements in notes/phy.md. */
+static int measured_gain(uint16_t code)
+{
+    static const int16_t FRONT[][2] = {
+        {0x34, -2902}, {0x50, -2261}, {0x70, -1823}, {0x7a, -479}, {0x7e, 0},
+    };
+    static const int16_t STAGES[][2] = {{0, 0}, {1, 608}, {3, 1210}, {0x13, 1800}};
+    static const int16_t FINE[] = {0, 102, 201, 300, 399, 494};
+    int gain = 0;
+    unsigned known = 0;
+    for (unsigned i = 0; i < 5; i++)
+        if (FRONT[i][0] == code >> 8)
+            gain += FRONT[i][1], known++;
+    for (unsigned i = 0; i < 4; i++)
+        if (STAGES[i][0] == (code >> 3 & 31))
+            gain += STAGES[i][1], known++;
+    CHECK_EQ(known, 2);
+    CHECK((code & 7) < 6);
+    return gain + FINE[code & 7];
+}
+
+static void test_ladder(void)
+{
+    int top = measured_gain(rxcal_ladder(PHY_GAINS - 1));
+    CHECK_EQ(rxcal_ladder(PHY_GAINS - 1), 0x7e9d);
+    CHECK_EQ(top, 2294);
+    for (unsigned i = 0; i < PHY_GAINS; i++) {
+        uint16_t code = rxcal_ladder(i);
+        /* Bit 4 set: the others are not understood. Bit 0 clear: it would
+         * also drive the baseband line. */
+        CHECK_EQ(code >> 8 & 0x11, 0x10);
+        if (i <= 30) { /* the weakest gain that is known */
+            CHECK_EQ(code, 0x3400);
+            continue;
+        }
+        int off = measured_gain(code) - top + 100 * (int)(PHY_GAINS - 1 - i);
+        CHECK(off >= -60 && off <= 60);
+        CHECK(measured_gain(code) > measured_gain(rxcal_ladder(i - 1)));
+    }
+}
 
 /* Everything the calibration borrowed is back in its working state. */
 static void check_restored(void)
@@ -430,14 +465,14 @@ static void check_offsets(const phy_t *phy, int slack)
 {
     CHECK_EQ(phy->fe_count, 5);
     CHECK_EQ(phy->bb_count, 4);
-    for (unsigned i = 0; i < STEPS; i++) {
+    for (unsigned i = 0; i < PHY_GAINS; i++) {
         uint32_t low = m.gain[i][0], high = m.gain[i][1];
-        unsigned fe = LADDER[i] >> 8, stages = LADDER[i] >> 3 & 0x1f, gain = 1;
+        unsigned fe = rxcal_ladder(i) >> 8, stages = rxcal_ladder(i) >> 3 & 0x1f, gain = 1;
         for (unsigned v = stages; v; v >>= 1)
             gain <<= v & 1;
         int one[2] = {(int)(low >> 8 & 0x1ff), (int)(high >> 22 & 0x1ff)};
         int two[2] = {(int)((low & 0xff) << 1 | high >> 31), (int)(high >> 13 & 0x1ff)};
-        CHECK_EQ(low >> 17, LADDER[i]);
+        CHECK_EQ(low >> 17, rxcal_ladder(i));
         CHECK_EQ(high & 0x1fff, 0);
         for (unsigned k = 0; k < 2; k++) {
             int left = (one[k] - null1(fe, k)) * (int)gain + two[k] - null2(stages, k);
@@ -458,17 +493,16 @@ static void test_calibration(void)
         check_offsets(&phy, 0);
         CHECK_EQ(phy.cap[0], 0xce);
         CHECK_EQ(phy.channel, 6);
-        CHECK_EQ(m.gain_writes, STEPS);
+        CHECK_EQ(m.gain_writes, PHY_GAINS);
         CHECK(m.estimates < 300);
         CHECK_EQ(peek(0x600060C8u) & (1u << 16), 0);
         CHECK_EQ(peek(0x6000607Cu) & 0x3fff1800u, 0x38001800u);
     }
-    /* Entry layout, spelled out for one step: front end 0x55, stages 7,
-     * fine step 0, DC1 0x0eb/0x11e, DC2 0x105/0x102. */
-    CHECK_EQ(LADDER[10], 0x5538);
-    CHECK_EQ(m.gain[10][0], 0xaa70eb82u);
-    CHECK_EQ(m.gain[10][1], 0xc7a04000u);
-    CHECK_EQ(m.gain[STEPS][0], 0);
+    /* Entry layout, spelled out for one step: front end 0x7e, stages
+     * 0x13, fine step 0, DC1 0x0e9/0x11f, DC2 0x105/0x102. */
+    CHECK_EQ(m.gain[77][0], 0xfd30e982u);
+    CHECK_EQ(m.gain[77][1], 0xc7e04000u);
+    CHECK_EQ(m.gain[PHY_GAINS][0], 0);
 
     /* Filter trims from RC code 40: (40 + 24) * ratio - 4, clamped. */
     CHECK_EQ(phy.rc_code, 40);
@@ -481,7 +515,7 @@ static void test_calibration(void)
     /* No calibration work on a retune. */
     unsigned estimates = m.estimates, lines = m.lines_set;
     CHECK_EQ(phy_tune(&phy, 1), PHY_OK);
-    CHECK_EQ(m.gain_writes, STEPS);
+    CHECK_EQ(m.gain_writes, PHY_GAINS);
     CHECK_EQ(m.estimates, estimates);
     CHECK_EQ(m.lines_set, lines);
 
@@ -556,19 +590,6 @@ static void test_calibration_fails(void)
     m.rc_code = 63;
     check_refused(PHY_CAL_FAILED);
     CHECK_EQ(m.lines_set, 0);
-
-    /* A ladder with more front-end gains than there is room for. */
-    static uint16_t wide[PHY_FE_GAINS + 1];
-    for (unsigned i = 0; i <= PHY_FE_GAINS; i++)
-        wide[i] = (uint16_t)(i << 8);
-    phy_rx_cal_t cal = CAL;
-    cal.gain = wide;
-    cal.gain_count = PHY_FE_GAINS + 1;
-    phy_t phy;
-    phy_config_t config = {&IO, NULL, &cal};
-    reset_model();
-    CHECK_EQ(phy_start(&phy, &config, 6), PHY_CAL_FAILED);
-    CHECK_EQ(m.lines_set, 0);
 }
 
 static void test_never_ready(void)
@@ -615,6 +636,7 @@ int main(void)
     test_divider();
     test_analog_bus();
     test_start();
+    test_ladder();
     test_calibration();
     test_calibration_fails();
     test_never_ready();

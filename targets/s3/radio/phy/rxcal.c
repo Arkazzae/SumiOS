@@ -333,14 +333,13 @@ static bool null_all(phy_t *phy, analog_t *a)
 
 phy_status_t rxcal_dc(phy_t *phy, analog_t *a)
 {
-    const phy_rx_cal_t *c = phy->config.rx_cal;
     phy->fe_count = phy->bb_count = 0;
-    for (unsigned i = 0; i < c->gain_count; i++)
-        if (!collect(phy->dc_fe, &phy->fe_count, PHY_FE_GAINS, fe_byte(c->gain[i])) ||
-            !collect(phy->dc_bb, &phy->bb_count, PHY_BB_GAINS, stage_bits(c->gain[i])))
+    for (unsigned i = 0; i < PHY_GAINS; i++) {
+        uint16_t gain = rxcal_ladder(i);
+        if (!collect(phy->dc_fe, &phy->fe_count, PHY_FE_GAINS, fe_byte(gain)) ||
+            !collect(phy->dc_bb, &phy->bb_count, PHY_BB_GAINS, stage_bits(gain)))
             return PHY_CAL_FAILED;
-    if (!phy->fe_count)
-        return PHY_NOT_CALIBRATED;
+    }
     if (!tx_lines_off(a))
         return PHY_TX_NOT_OFF;
     /* The reference measures with the Wi-Fi baseband enabled. */
@@ -376,10 +375,9 @@ void rxcal_pack(const phy_t *phy, uint16_t gain, uint32_t *low, uint32_t *high)
 
 void rxcal_gain_memory(const phy_t *phy, const analog_t *a)
 {
-    const phy_rx_cal_t *c = phy->config.rx_cal;
-    for (uint32_t i = 0; i < c->gain_count; i++) {
+    for (uint32_t i = 0; i < PHY_GAINS; i++) {
         uint32_t low, high;
-        rxcal_pack(phy, c->gain[i], &low, &high);
+        rxcal_pack(phy, rxcal_ladder(i), &low, &high);
         /* Word 1 then word 0 per index. */
         analog_mmio_write(a, FE_GAIN_DATA, high);
         analog_mmio_write(a, FE_GAIN_ADDR, (i << 8) + 0x100F0u);

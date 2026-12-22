@@ -15,9 +15,9 @@
 enum {
     PHY_SPIN = 100000,    /* polls before a hardware handshake times out */
     PHY_CHANNELS = 13,
-    PHY_GAIN_ENTRIES = 256, /* indices of the gain memory */
-    PHY_FE_GAINS = 12,      /* distinct front-end gains in a ladder */
-    PHY_BB_GAINS = 6,       /* distinct baseband stage sets in a ladder */
+    PHY_GAINS = 83,         /* steps of the receive gain ladder, 1 dB each */
+    PHY_FE_GAINS = 12,      /* room for distinct front-end gains */
+    PHY_BB_GAINS = 6,       /* room for distinct baseband stage sets */
 };
 
 typedef enum {
@@ -40,14 +40,10 @@ typedef struct {
     void (*delay_us)(void *context, unsigned us);
 } phy_io_t;
 
-/* What the receive calibration needs to know and cannot measure. The
- * repository holds no such data yet: a lab build passes its own, product
- * builds pass NULL (notes, "Receive calibration"). */
+/* What the filter trims need to know and cannot measure. The repository
+ * holds no such data: a lab build passes its own, product builds pass NULL
+ * (notes, "Receive calibration"). */
 typedef struct {
-    /* Gain code per gain memory index from 0: bits 14:8 front-end gain,
-     * bits 7:3 baseband stages, bits 2:0 fine step. */
-    const uint16_t *gain;
-    unsigned gain_count;           /* up to PHY_GAIN_ENTRIES */
     /* RF-top trims 0x14-0x17, 0x1c-0x1f from the measured RC code:
      * trim = ((code + rc_offset) * ratio >> 12) - trim_offset. */
     uint8_t rc_offset, trim_offset;
