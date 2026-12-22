@@ -31,6 +31,9 @@ enum {
     HOP_START = 1u << 8,            /* in HOP_CHANNEL */
     HOP_SOFTWARE = 1u << 25,        /* in HOP_CHANNEL: not the Bluetooth core */
     HOP_SOFTWARE_US = 2,
+    HOP_STORE = 1u << 9,            /* in HOP_CHANNEL: HOP_DATA into memory */
+    HOP_DATA = 0x6000E148u,
+    HOP_WORDS = 3,                  /* memory words per MHz, from 2400 */
     HOP_POLL_US = 1,
     HOP_POLLS = 1000,
     HOP_TRIES = 3,
@@ -39,7 +42,14 @@ enum {
     TSENS_DUMP = 1u << 24,
     PLL_POLL_US = 20,
     PLL_POLLS = 100,
+    PLL_TRIES = 3,
+    PLL_MANUAL = 0x80,              /* in reg 2: use the current in bits 3:0 */
+    PLL_LOW = 4,                    /* lock flags: cap code below the window */
+    PLL_HIGH = 8,                   /* above it */
+    PLL_FLAGS = PLL_LOW | PLL_HIGH,
+    CAP_MAX = 511,
     CAP_STEPS = 64,
+    MIDDLE_MHZ = 2437,              /* the PLL finds its current here */
     QUIET_MHZ = 2484,               /* above channels 1..13, for the DC loop */
 };
 
@@ -162,7 +172,7 @@ static void step_digital_static(const phy_t *phy)
 }
 
 /* RF PLL: divider into the sigma-delta modulator, then the PLL's own
- * band search. Returns the cap code it chose, or -1. */
+ * band search. Returns the cap code it chose (nine bits), or -1. */
 static int pll_band_search(analog_t *a, const phy_t *phy, unsigned mhz)
 {
     uint32_t n = phy_divider(mhz);
@@ -176,64 +186,142 @@ static int pll_band_search(analog_t *a, const phy_t *phy, unsigned mhz)
     analog_write_bits(a, BLOCK_RFPLL, 0, 5, 5, 0);
     analog_write_bits(a, BLOCK_RFPLL, 0, 5, 5, 1);
     analog_write_bits(a, BLOCK_RFPLL, 0, 6, 6, 0);
-    bool done = false;
-    for (unsigned i = 0; i < PLL_POLLS && !done && !a->timed_out; i++) {
+    uint8_t state = 0;
+    for (unsigned i = 0; i < PLL_POLLS && !(state & 2) && !a->timed_out; i++) {
         wait_us(phy, PLL_POLL_US);
-        done = analog_read(a, BLOCK_RFPLL, 7) & 2;
+        state = analog_read(a, BLOCK_RFPLL, 7);
     }
-    if (!done || a->timed_out)
+    if (!(state & 2) || a->timed_out)
         return -1;
-    int cap = analog_read(a, BLOCK_RFPLL, 5);
+    int cap = analog_read(a, BLOCK_RFPLL, 5) | (state & 4) << 6;
     analog_write_bits(a, BLOCK_RFPLL, 0x0b, 6, 6, 1);
     return cap;
 }
 
-/* Lock-detector flags for one cap code: bit 2 below the window, bit 3
- * above it. */
+/* Lock-detector flags for one cap code. */
 static uint8_t cap_flags(analog_t *a, const phy_t *phy, int cap)
 {
     analog_write(a, BLOCK_RFPLL, 1, (uint8_t)cap);
-    analog_write_bits(a, BLOCK_RFPLL, 2, 4, 4, 0);
+    analog_write_bits(a, BLOCK_RFPLL, 2, 4, 4, (uint8_t)(cap >> 8));
     wait_us(phy, PLL_POLL_US);
-    return analog_read(a, BLOCK_RFPLL, 0x0c) & 0x0c;
+    return analog_read(a, BLOCK_RFPLL, 0x0c) & PLL_FLAGS;
 }
 
-/* Step 6. RF PLL band search and lock window. From the band search's
- * code, walk down to the first code flagged low and up to the first code
- * flagged high, then settle in the middle. */
+/* First code from `cap` on, in steps of `step`, whose flags are `want`,
+ * or -1. Flags that are neither `want` nor `pass` end the walk. */
+static int cap_walk(analog_t *a, const phy_t *phy, int cap, int step, uint8_t pass, uint8_t want)
+{
+    for (int k = 0; k <= CAP_STEPS && cap >= 0 && cap <= CAP_MAX && !a->timed_out; k++, cap += step) {
+        uint8_t f = cap_flags(a, phy, cap);
+        if (f == want)
+            return cap;
+        if (f != pass)
+            return -1;
+    }
+    return -1;
+}
+
+typedef struct {
+    int low, middle, high;
+} pll_window_t;
+
+/* One try: band search, both edges of the lock window around its code, and
+ * the middle, which must be free of flags. The search may end just outside
+ * the window. */
+static phy_status_t pll_try(const phy_t *phy, analog_t *a, unsigned mhz, pll_window_t *w)
+{
+    int start = pll_band_search(a, phy, mhz);
+    if (start < 0)
+        return a->timed_out ? PHY_TIMEOUT : PHY_NO_LOCK;
+    uint8_t f = cap_flags(a, phy, start);
+    if (f)
+        start = cap_walk(a, phy, start, f == PLL_LOW ? 1 : -1, f, 0);
+    w->low = start < 0 ? -1 : cap_walk(a, phy, start, -1, 0, PLL_LOW);
+    w->high = w->low < 0 ? -1 : cap_walk(a, phy, start, 1, 0, PLL_HIGH);
+    w->middle = (w->low + w->high) / 2;
+    f = w->high < 0 ? PLL_FLAGS : cap_flags(a, phy, w->middle);
+    return a->timed_out ? PHY_TIMEOUT : f ? PHY_NO_LOCK : PHY_OK;
+}
+
+/* A failed search is repeated, and counted for the caller to see. */
+static phy_status_t pll_window(phy_t *phy, analog_t *a, unsigned mhz, pll_window_t *w)
+{
+    phy_status_t s = pll_try(phy, a, mhz, w);
+    for (unsigned i = 1; i < PLL_TRIES && s == PHY_NO_LOCK; i++) {
+        phy->pll_retries++;
+        s = pll_try(phy, a, mhz, w);
+    }
+    return s;
+}
+
+/* Reg 2 as it must stand for a cap code. */
+static uint8_t pll_mode(const phy_t *phy, unsigned cap)
+{
+    return (uint8_t)(PLL_MANUAL | (cap >> 8 & 1) << 4 | phy->pll_current);
+}
+
+/* The PLL finds its own current while reg 2 bit 7 is clear. Take it once per
+ * start: the lock window moves with it, so a cap code is right only for the
+ * current it was found with. */
+static phy_status_t pll_find_current(phy_t *phy, analog_t *a)
+{
+    pll_window_t w;
+    analog_write_bits(a, BLOCK_RFPLL, 2, 7, 7, 0);
+    phy_status_t s = pll_window(phy, a, MIDDLE_MHZ, &w);
+    if (s != PHY_OK)
+        return s;
+    phy->pll_current = analog_read(a, BLOCK_RFPLL, 6) & 15;
+    phy->pll_fixed = !a->timed_out;
+    return a->timed_out ? PHY_TIMEOUT : PHY_OK;
+}
+
+/* Step 6. RF PLL: its current once, then the middle of the lock window with
+ * that current. A hop start may have left another one, so set it each time. */
 static phy_status_t step_pll(phy_t *phy, unsigned channel, unsigned mhz)
 {
     analog_t a = bus(phy);
-    int start = pll_band_search(&a, phy, mhz);
-    if (start < 0)
-        return a.timed_out ? PHY_TIMEOUT : PHY_NO_LOCK;
-    int low = -1, high = -1;
-    for (int c = start, k = 0; c >= 0 && k < CAP_STEPS && !a.timed_out; c--, k++)
-        if (cap_flags(&a, phy, c) & 4) {
-            low = c;
-            break;
-        }
-    for (int c = start + 1, k = 0; c <= 255 && k < CAP_STEPS && !a.timed_out; c++, k++)
-        if (cap_flags(&a, phy, c) & 8) {
-            high = c;
-            break;
-        }
-    if (a.timed_out)
-        return PHY_TIMEOUT;
-    if (low < 0 || high < 0)
-        return PHY_NO_LOCK;
-    int cap = (low + high) / 2;
-    analog_write(&a, BLOCK_RFPLL, 1, (uint8_t)cap);
-    analog_write_bits(&a, BLOCK_RFPLL, 2, 4, 4, 0);
-    /* Copy the PLL's current setting (reg 6, bits 2:0) into reg 2, then
-     * close the loop with reg 2 bit 7. */
-    uint8_t current = analog_read(&a, BLOCK_RFPLL, 6) & 7;
-    analog_write_bits(&a, BLOCK_RFPLL, 2, 2, 0, current);
-    analog_write_bits(&a, BLOCK_RFPLL, 2, 7, 7, 1);
-    phy->cap[channel] = (uint8_t)cap;
-    phy->cap_low[channel] = (uint8_t)low;
-    phy->cap_high[channel] = (uint8_t)high;
-    return a.timed_out ? PHY_TIMEOUT : PHY_OK;
+    phy_status_t s = phy->pll_fixed ? PHY_OK : pll_find_current(phy, &a);
+    pll_window_t w;
+    if (s == PHY_OK) {
+        analog_write(&a, BLOCK_RFPLL, 2, pll_mode(phy, 0));
+        s = pll_window(phy, &a, mhz, &w);
+    }
+    if (s != PHY_OK)
+        return s;
+    phy->cap[channel] = (uint16_t)w.middle;
+    phy->cap_low[channel] = (uint16_t)w.low;
+    phy->cap_high[channel] = (uint16_t)w.high;
+    return PHY_OK;
+}
+
+/* The hop module writes the PLL from its own memory when it starts. Give it
+ * this frequency's cap, mode and divider. The first word's third byte is a
+ * Bluetooth transmit power correction: none. */
+static void step_hop_memory(const phy_t *phy, unsigned mhz, unsigned cap)
+{
+    const uint32_t word[HOP_WORDS] = {(uint32_t)pll_mode(phy, cap) << 8 | (cap & 0xff),
+                                      phy_divider(mhz), 0};
+    for (unsigned i = 0; i < HOP_WORDS; i++) {
+        field(phy, HOP_CHANNEL, 0xffu, HOP_WORDS * (mhz - 2400) + i);
+        wr(phy, HOP_DATA, word[i]);
+        field(phy, HOP_CHANNEL, HOP_STORE, HOP_STORE);
+        field(phy, HOP_CHANNEL, HOP_STORE, 0);
+    }
+}
+
+/* Step 8c. After the hop start the PLL must hold our values and be locked. */
+static phy_status_t step_pll_check(const phy_t *phy, unsigned mhz, unsigned cap)
+{
+    analog_t a = bus(phy);
+    uint32_t n = phy_divider(mhz);
+    wait_us(phy, PLL_POLL_US);
+    bool good = analog_read(&a, BLOCK_RFPLL, 1) == (cap & 0xff) &&
+                analog_read(&a, BLOCK_RFPLL, 2) == pll_mode(phy, cap) &&
+                analog_read(&a, BLOCK_SDM, 3) == (uint8_t)(n >> 16) &&
+                analog_read(&a, BLOCK_SDM, 4) == (uint8_t)(n >> 8) &&
+                analog_read(&a, BLOCK_SDM, 5) == (uint8_t)n &&
+                !(analog_read(&a, BLOCK_RFPLL, 0x0c) & PLL_FLAGS);
+    return a.timed_out ? PHY_TIMEOUT : good ? PHY_OK : PHY_NO_LOCK;
 }
 
 /* Step 5. Receive calibration: filter trims, then the DC codes on a quiet
@@ -332,14 +420,20 @@ phy_status_t phy_tune(phy_t *phy, unsigned channel)
     if (channel < 1 || channel > PHY_CHANNELS)
         return PHY_BAD_CHANNEL;
     field(phy, HOP_CHANNEL, HOP_SOFTWARE, 0);
+    phy->channel = 0;
     unsigned mhz = 2407 + 5 * channel;
     phy_status_t s = step_pll(phy, channel, mhz);
     if (s != PHY_OK)
         return s;
-    phy->channel = channel;
+    step_hop_memory(phy, mhz, phy->cap[channel]);
     phy_status_t w = step_channel_words(phy, channel, mhz);
     s = step_hop_start(phy, mhz);
-    return s != PHY_OK ? s : w;
+    if (s == PHY_OK)
+        s = step_pll_check(phy, mhz, phy->cap[channel]);
+    if (s != PHY_OK)
+        return s;
+    phy->channel = channel;
+    return w;
 }
 
 phy_status_t phy_tune_mhz(phy_t *phy, unsigned mhz)
@@ -353,8 +447,10 @@ phy_status_t phy_tune_mhz(phy_t *phy, unsigned mhz)
     phy_status_t s = step_pll(phy, 0, mhz);
     if (s != PHY_OK)
         return s;
+    step_hop_memory(phy, mhz, phy->cap[0]);
     step_hop_words(phy, mhz);
-    return step_hop_start(phy, mhz);
+    s = step_hop_start(phy, mhz);
+    return s != PHY_OK ? s : step_pll_check(phy, mhz, phy->cap[0]);
 }
 
 phy_status_t phy_start(phy_t *phy, const phy_config_t *config, unsigned channel)

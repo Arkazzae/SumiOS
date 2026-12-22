@@ -38,6 +38,13 @@ static struct {
     uint32_t gain[256][2];
     uint32_t tx_line;          /* what block 4 reads back, whatever resets do */
     uint32_t noise;            /* random state; 0 means exact means */
+    uint32_t hop_memory[256];  /* power-on contents are junk */
+    bool store_dead;           /* writes to it do not land */
+    int hop_flags;             /* lock flags after a hop start, if not 0 */
+    unsigned bad_searches;     /* so many searches never report done */
+    unsigned searches, own_searches; /* the second with its own current */
+    bool search_bad, hopped;
+    uint8_t current;           /* what the PLL finds for itself */
     bool watch;                /* a tune by frequency is running */
     unsigned writes, foreign;  /* writes; those outside the PLL and hop module */
     unsigned early;            /* PLL writes before software owned the channel */
@@ -77,19 +84,35 @@ static uint32_t peek(uint32_t a)
     return *slot(a);
 }
 
+/* The PLL uses reg 2 bits 3:0 when bit 7 is set, else its own choice. The
+ * lock window moves with the current, by two codes a step here. */
+static int window_shift(void)
+{
+    uint8_t mode = m.analog[0x62][2];
+    int used = mode & 0x80 ? mode & 15 : m.current;
+    return 2 * (m.current - used);
+}
+
 static uint8_t analog_get(uint8_t block, uint8_t reg)
 {
     if (block == 0x62 && reg == 7) {
         m.pll_reads++;
-        return (!m.pll_never && m.pll_reads >= 3) ? 3 : 1;
+        uint8_t top = (uint8_t)((m.search_cap >> 8 & 1) << 2);
+        return top | ((!m.pll_never && !m.search_bad && m.pll_reads >= 3) ? 3 : 1);
     }
     if (block == 0x62 && reg == 5)
         return (uint8_t)m.search_cap;
+    if (block == 0x62 && reg == 6) {
+        uint8_t mode = m.analog[0x62][2];
+        return mode & 0x80 ? mode & 15 : m.current;
+    }
     if (block == 0x62 && reg == 0x0c) {
-        int cap = m.analog[0x62][1];
+        int cap = m.analog[0x62][1] | (m.analog[0x62][2] & 0x10) << 4, shift = window_shift();
         if (m.no_window)
-            return 0;
-        return cap <= m.window_low ? 4 : cap >= m.window_high ? 8 : 0;
+            return 2;
+        if (m.hop_flags && m.hopped)
+            return (uint8_t)m.hop_flags;
+        return cap <= m.window_low + shift ? 6 : cap >= m.window_high + shift ? 10 : 2;
     }
     return m.analog[block][reg & 63];
 }
@@ -190,7 +213,7 @@ static void reg_write(void *context, uint32_t a, uint32_t v)
             m.owned_at = m.delays;
         bool pll = a == ANALOG_HOST1 && ((v & 0xff) == 0x62 || (v & 0xff) == 0x63);
         if (!pll && a != ANALOG_GATE && a != ANALOG_ENABLE && a != 0x6000E0C4u &&
-            a != 0x6000E150u && a != 0x6000E168u)
+            a != 0x6000E148u && a != 0x6000E150u && a != 0x6000E168u)
             m.foreign++;
         if (pll && v & ANALOG_WRITE &&
             (!(peek(0x6000E0C4u) >> 25 & 1) || m.delays < m.owned_at + 2))
@@ -199,9 +222,19 @@ static void reg_write(void *context, uint32_t a, uint32_t v)
     if (a == 0x6000E0C4u && v & 1u << 8 && !(*slot(a) & 1u << 8)) {
         m.hop_starts++;
         m.hop_busy = 2;
+        const uint32_t *w = &m.hop_memory[3 * (v >> 1 & 0x7f)];
+        m.hopped = true;
+        if (3 * (v >> 1 & 0x7f) + 2 < 256) {
+            m.analog[0x62][1] = (uint8_t)w[0];
+            m.analog[0x62][2] = (uint8_t)(w[0] >> 8);
+            for (unsigned i = 0; i < 3; i++)
+                m.analog[0x63][3 + i] = (uint8_t)(w[1] >> (16 - 8 * i));
+        }
         if (!m.hop_dead)
             *slot(0x6000E170u) = (*slot(0x6000E170u) & ~0x00fe0000u) | (v & 0xfeu) << 16;
     }
+    if (a == 0x6000E0C4u && v & 1u << 9 && !(old & 1u << 9) && !m.store_dead)
+        m.hop_memory[v & 0xff] = peek(0x6000E148u);
     if (a == 0x6000E130u) {
         if (!(v & 1u << 17))
             m.hop_low = true;
@@ -236,7 +269,17 @@ static void reg_write(void *context, uint32_t a, uint32_t v)
             uint8_t data = (uint8_t)(v >> 16);
             if (block == 0x67 && reg == 0 && data & 0x40)
                 m.forbidden++; /* RF loopback */
-            m.analog[block][reg & 63] = (uint8_t)(v >> 16);
+            if (block == 0x62 && reg == 0 && (data & 0x60) == 0x60 &&
+                !(m.analog[0x62][0] & 0x20)) {
+                /* a search begins */
+                m.searches++;
+                m.own_searches += !(m.analog[0x62][2] & 0x80);
+                m.pll_reads = 0;
+                m.hopped = false;
+                m.search_bad = m.bad_searches;
+                m.bad_searches -= m.search_bad;
+            }
+            m.analog[block][reg & 63] = data;
             *slot(a) = v;
         } else {
             *slot(a) = (v & 0xffffu) | (uint32_t)analog_get(block, reg) << 16;
@@ -273,6 +316,10 @@ static void reset_model(void)
     m.window_low = 0xc8;
     m.window_high = 0xd4;
     m.search_cap = 0xd0;
+    m.current = 7;
+    m.analog[0x62][2] = 0x88;     /* its reset value on the chip */
+    for (unsigned i = 0; i < 256; i++)
+        m.hop_memory[i] = 0x5a5a5a5au ^ i;
     m.polarity = 1;
     m.line[0][1] = m.line[1][1] = 0;
     *slot(0x6000610Cu) = 1u << 27; /* work mode after reset */
@@ -720,6 +767,146 @@ static void test_tune_mhz(void)
     CHECK_EQ(peek(0x6000E0C4u), 0xc142284au);
 }
 
+static void test_pll(void)
+{
+    phy_t phy;
+    phy_config_t config = {&IO, NULL};
+
+    /* The PLL's own current is fixed with all four bits, whatever the
+     * register held, and the window is searched again with it. */
+    for (unsigned c = 0; c < 16; c++) {
+        reset_model();
+        m.current = (uint8_t)c;
+        CHECK_EQ(phy_start(&phy, &config, 1), PHY_OK);
+        CHECK_EQ(phy.pll_current, c);
+        CHECK_EQ(m.analog[0x62][2], 0x80 | c);
+        CHECK_EQ(phy.cap[1], 0xce);
+        CHECK_EQ(phy.pll_retries, 0);
+        CHECK_EQ(m.searches, 4); /* current, channel, quiet, channel */
+        CHECK_EQ(m.own_searches, 1);
+        /* The memory entry of 2412 MHz, and no other. */
+        CHECK_EQ(m.hop_memory[36], 0x80ceu | c << 8);
+        CHECK_EQ(m.hop_memory[37], 0x306666);
+        CHECK_EQ(m.hop_memory[38], 0);
+        for (unsigned i = 0; i < 256; i++)
+            if (i < 36 || i > 38)
+                CHECK_EQ(m.hop_memory[i], 0x5a5a5a5au ^ i);
+    }
+    /* The current stays when the PLL would now choose another one; a new
+     * start asks again. The window follows the temperature. */
+    m.current = 6;
+    m.window_low += 9;
+    m.window_high += 9;
+    CHECK_EQ(phy_tune(&phy, 13), PHY_OK);
+    CHECK_EQ(phy.pll_current, 15);
+    CHECK_EQ(phy.cap[13], 0xce + 9 - 18);
+    CHECK_EQ(m.hop_memory[216], 0x8f00u | phy.cap[13]);
+    CHECK_EQ(m.hop_memory[217], 0x326666);
+    CHECK_EQ(phy_start(&phy, &config, 13), PHY_OK);
+    CHECK_EQ(phy.pll_current, 6);
+
+    /* Codes have nine bits. */
+    reset_model();
+    m.window_low = 0xfa;
+    m.window_high = 0x108;
+    m.search_cap = 0x103;
+    CHECK_EQ(phy_start(&phy, &config, 1), PHY_OK);
+    CHECK_EQ(phy.cap[1], 0x101);
+    CHECK_EQ(phy.cap_low[1], 0xfa);
+    CHECK_EQ(phy.cap_high[1], 0x108);
+    CHECK_EQ(m.analog[0x62][1], 0x01);
+    CHECK_EQ(m.analog[0x62][2], 0x97);
+    CHECK_EQ(m.hop_memory[36], 0x9701);
+
+    /* A search that ends beside the window finds the same middle. */
+    static const int BESIDE[] = {0xc8, 0xc0, 0xd4, 0xe0};
+    for (unsigned i = 0; i < sizeof BESIDE / sizeof *BESIDE; i++) {
+        reset_model();
+        m.search_cap = BESIDE[i];
+        CHECK_EQ(phy_start(&phy, &config, 1), PHY_OK);
+        CHECK_EQ(phy.cap[1], 0xce);
+        CHECK_EQ(phy.cap_low[1], 0xc8);
+        CHECK_EQ(phy.cap_high[1], 0xd4);
+        CHECK_EQ(phy.pll_retries, 0);
+    }
+    /* Too far away, or no edge inside the range of codes. */
+    static const struct { int search, low, high; } NONE[] = {
+        {0x70, 0xc8, 0xd4}, {0x130, 0xc8, 0xd4}, {0x10, -1, 0x18}, {0x1f0, 0x1e8, 512},
+        {0xd0, 0xc8, 0xc9},
+    };
+    for (unsigned i = 0; i < sizeof NONE / sizeof *NONE; i++) {
+        reset_model();
+        m.search_cap = NONE[i].search;
+        m.window_low = NONE[i].low;
+        m.window_high = NONE[i].high;
+        CHECK_EQ(phy_start(&phy, &config, 1), PHY_NO_LOCK);
+        CHECK_EQ(phy.pll_retries, 2);
+        CHECK_EQ(m.searches, 3);
+        CHECK_EQ(peek(0x6002600Cu), 0);
+        CHECK(!phy.started);
+    }
+
+    /* A search that fails is repeated and counted, at most twice. */
+    for (unsigned bad = 1; bad <= 3; bad++) {
+        reset_model();
+        m.bad_searches = bad;
+        CHECK_EQ(phy_start(&phy, &config, 1), bad < 3 ? PHY_OK : PHY_NO_LOCK);
+        CHECK_EQ(phy.pll_retries, bad < 3 ? bad : 2);
+    }
+    reset_model();
+    CHECK_EQ(phy_start(&phy, &config, 1), PHY_OK);
+    m.bad_searches = 1;
+    CHECK_EQ(phy_tune(&phy, 6), PHY_OK);
+    m.bad_searches = 2;
+    CHECK_EQ(phy_tune_mhz(&phy, 2426), PHY_OK);
+    CHECK_EQ(phy.pll_retries, 3);
+    CHECK_EQ(m.hop_memory[78], 0x87ce);
+    CHECK_EQ(m.hop_memory[79], 0x30dddd);
+    /* A hop start with somebody else's entry leaves another current. The next
+     * search must not use it. */
+    CHECK_EQ(phy_tune(&phy, 1), PHY_OK);
+    CHECK_EQ(phy.cap[1], 0xce);
+    for (unsigned c = 0; c < 16; c++) {
+        m.analog[0x62][2] = (uint8_t)(c | (c & 1) << 7 | 0x10);
+        CHECK_EQ(phy_tune(&phy, 1), PHY_OK);
+        CHECK_EQ(phy.cap[1], 0xce);
+        CHECK_EQ(m.analog[0x62][2], 0x87);
+    }
+    /* A failed tune leaves no channel behind. */
+    CHECK_EQ(phy_tune(&phy, 6), PHY_OK);
+    CHECK_EQ(phy.channel, 6);
+    m.bad_searches = 3;
+    CHECK_EQ(phy_tune(&phy, 1), PHY_NO_LOCK);
+    CHECK_EQ(phy.channel, 0);
+
+    /* What the hop start left is looked at, not assumed. */
+    m.store_dead = true;
+    CHECK_EQ(phy_tune(&phy, 11), PHY_NO_LOCK);
+    CHECK_EQ(phy.channel, 0);
+    CHECK_EQ(phy_tune_mhz(&phy, 2480), PHY_NO_LOCK);
+    /* One wrong value at a time, in the entry of channel 11. */
+    CHECK_EQ(m.hop_memory[186], 0x5a5a5a5au ^ 186);
+    static const uint32_t WRONG[][2] = {
+        {0x87cd, 0x321111}, {0x86ce, 0x321111}, {0x97ce, 0x321111}, {0x07ce, 0x321111},
+        {0x87ce, 0x331111}, {0x87ce, 0x321211}, {0x87ce, 0x321112}, {0x87ce, 0x321111},
+    };
+    for (unsigned i = 0; i < sizeof WRONG / sizeof *WRONG; i++) {
+        m.hop_memory[186] = WRONG[i][0];
+        m.hop_memory[187] = WRONG[i][1];
+        CHECK_EQ(phy_tune(&phy, 11), i == 7 ? PHY_OK : PHY_NO_LOCK);
+        CHECK_EQ(phy.channel, i == 7 ? 11 : 0);
+    }
+    m.store_dead = false;
+    for (int f = 4; f <= 8; f += 4) {
+        m.hop_flags = f;
+        CHECK_EQ(phy_tune(&phy, 1), PHY_NO_LOCK);
+        CHECK_EQ(phy_tune_mhz(&phy, 2402), PHY_NO_LOCK);
+    }
+    m.hop_flags = 2; /* not a lock flag */
+    CHECK_EQ(phy_tune(&phy, 1), PHY_OK);
+    CHECK_EQ(m.forbidden, 0);
+}
+
 int main(void)
 {
     test_divider();
@@ -730,6 +917,7 @@ int main(void)
     test_calibration_fails();
     test_never_ready();
     test_tune_mhz();
+    test_pll();
     CHECK(strcmp(phy_status_name(PHY_NO_LOCK), "no lock") == 0);
     TEST_END();
 }

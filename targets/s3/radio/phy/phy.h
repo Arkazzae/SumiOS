@@ -25,7 +25,7 @@ enum {
 typedef enum {
     PHY_OK,
     PHY_TIMEOUT,      /* a hardware handshake never finished */
-    PHY_NO_LOCK,      /* the RF PLL found no lock window */
+    PHY_NO_LOCK,      /* the RF PLL found no lock window, or lost it */
     PHY_BAD_CHANNEL,  /* channel outside 1..13 */
     PHY_UNMEASURED,   /* tuned, but a per-channel value is not yet measured */
     PHY_NO_HOP,       /* the hop module did not reach the channel */
@@ -54,11 +54,14 @@ typedef struct {
 
 typedef struct {
     phy_config_t config;
-    unsigned channel;              /* 0 before the first tune and after phy_tune_mhz */
+    unsigned channel;              /* 0 before the first tune, after a failed one and after phy_tune_mhz */
     /* VCO cap code per channel; 0 is the last frequency outside the channels:
      * the calibration's, then that of phy_tune_mhz. */
-    uint8_t cap[PHY_CHANNELS + 1];
-    uint8_t cap_low[PHY_CHANNELS + 1], cap_high[PHY_CHANNELS + 1];
+    uint16_t cap[PHY_CHANNELS + 1];
+    uint16_t cap_low[PHY_CHANNELS + 1], cap_high[PHY_CHANNELS + 1];
+    uint8_t pll_current;           /* the PLL's own choice, fixed at the first lock */
+    bool pll_fixed;
+    unsigned pll_retries;          /* searches repeated since phy_start; 0 is normal */
     int16_t temperature_x10;       /* degrees C times 10, last reading */
     uint8_t tsens_raw;
     uint8_t fe_count, bb_count;

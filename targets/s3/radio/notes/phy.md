@@ -572,9 +572,9 @@ firmware.
 | `ladder.c` | our own receive gain ladder |
 | `rxcal.c` | receive calibration: filter trims, RX DC loop, gain memory |
 
-Size on the S3 (`-Os`): `phy.o` 2672 bytes of code, `rxcal.o` 2751,
-`ladder.o` 194, `analog.o` 584, `measured.o` 1506 bytes of tables. No BSS: all state is
-in the caller's `phy_t`.
+Size on the S3 (`-Os`): `phy.o` 3153 bytes, `rxcal.o` 2400, `ladder.o` 194,
+`analog.o` 519, `measured.o` 1512, mostly tables. No BSS: all state is in the
+caller's `phy_t`.
 
 ### Order of steps
 
@@ -585,15 +585,19 @@ in the caller's `phy_t`.
    for `BBPLL_CAL_DONE` (`0x6000E040` bit 24).
 3. Static analog state: bias, BBPLL, RF top, RF PLL, RX front end
    (`blk 0x64`, read back after writing).
-4. RF PLL on the start channel: divider, the PLL's own band search,
-   then a walk over the lock-detector flags to the middle of the lock
-   window.
+4. RF PLL. Once per start the PLL finds its own current at 2437 MHz,
+   and the code fixes it. Then, on the start channel: divider, the PLL's
+   own band search, and a walk over the lock-detector flags to the middle
+   of the lock window. A search without a window is repeated twice at
+   most, and `pll_retries` counts it.
 5. Static digital state: FE, AGC, 11b and NRX receivers, BT words the
    receive path shares, hop memory.
 6. Receive calibration, see below. It needs no input.
 7. Temperature reading.
-8. Tune: RF PLL again, the per-channel words, then start the hop
-   module and check the channel it reached.
+8. Tune: RF PLL again, our cap, current and divider into the hop
+   module's memory, the per-channel words, then start the hop module and
+   check the channel it reached. At the end the PLL must hold our values
+   and show no lock flag, else the tune returns `PHY_NO_LOCK`.
 9. `WIFI_BB_CFG` bits 1 and 28.
 
 Every poll has a bound. A timeout returns `PHY_TIMEOUT`.
@@ -970,35 +974,64 @@ hop module: no spur filter, hop byte, AGC or baseband word. `phy_tune`
 clears bit 25 again. `phy_stop` sets it, so a start after a stop has it set
 until the last tune of that start.
 
-Open: the hop start replaces the VCO cap that the PLL step chose. In
-`20261222-020008-scan` (`ble-rx`) it read `e6`, `d5` and `ae` at 2402, 2426
-and 2480 MHz after every hop start, where our own step had chosen `e5` or
-`e6`, `d4`, and `ae` or `af` [measured]. The module writes the PLL from its
-own memory: 85 frequencies, three words each, with the nine-bit cap in the
-first and the divider in the second [static, `get_rf_freq_init`,
-`wr_rf_freq_mem`]. Our code does not fill that memory. The old logs show
-what is in it [measured]:
+### PLL current, lock window and hop memory
 
-- With the domain on and before our PHY ran, address 0 (2400 MHz) held
-  `00fb87e7` in the last run before the power was off
-  (`20261221-191916-b3n-m2d`) and `000186e9` in the first run after it
-  (`20261221-222252-c-powercycle`). Both have the form of libphy's cap
-  word. The all-zero start state in those logs was read before our code
-  switched the domain on.
-- `000186e9` then stayed for eight more runs, each after a chip reset and a
-  boot of the installed system (to `20261222-005456-survey-2`). So a reset
-  keeps the memory, and the system does not fill it at every boot.
-- After the start on channel 11, address `7c` held `315ddd` in every run,
-  the divider of 2441 MHz.
-- The cap after the hop start on channel 11 was `bb` in the runs before the
-  power was off and `bd` in the three after it: it follows the memory.
+**The hop module writes the PLL.** At a hop start it loads cap, mode and
+divider from its own memory: 85 frequencies from 2400 MHz, three words
+each. Word 0 holds the cap's low byte in bits 7:0 and `0x62` reg 2 in bits
+15:8, word 1 the divider, word 2 zero. Our image changed one entry (cap 5
+or 6 lower, divider 1 MHz higher), started the module and read the PLL. On
+channels 1, 6, 11 and 13 the PLL took both changed values, and the old
+ones again when the entry was put back (`hop_write` in
+`20261222-023811-pll-short-1`) [measured]. The third byte of word 0 is a
+transmit power correction for Bluetooth [static, `bt_txpwr_freq`]; we
+write 0.
 
-So libphy had filled the memory before `20261221-222252-c-powercycle` ran.
-Either it ran after power-on, or the reference run before the power was
-off (`20261221-191959-b3n-ref3`) filled it and the memory was never without
-supply; the logs do not tell. That run says nothing about a board where libphy has never run. There
-the hop start may leave the PLL on a wrong frequency after `PHY_OK`
-[hypothesis].
+A CPU write to the memory: address in `0x6000E0C4` bits 7:0, data in
+`0x6000E148`, then a pulse of `0x6000E0C4` bit 9. Reading: address, then
+`0x6000E0C0`.
+
+The memory outlives a chip reset and 5 and 100 ms without the modem power
+domain: no word differed (`20261222-023300-pll-1`) [measured]. So every run
+up to this one used entries that libphy had written earlier. Older logs show
+the same. After the start on channel 11, address `7c` held `315ddd`, the
+divider of 2441 MHz, which our code never wrote. The cap after a hop start on
+channel 11 was `bb` before the board had been without power and `bd` after
+it. A board where libphy never ran has no such entries, and a hop start there
+would have left the PLL on whatever the memory held.
+
+**The current was wrong.** `0x62` reg 2 holds the PLL's current in bits 3:0;
+bit 7 makes the PLL use it, and bit 4 is bit 8 of the cap. With bit 7 clear
+the PLL finds the current itself and reports it in reg 6 bits 3:0. libphy
+does this once, at 2437 MHz, and then searches the caps with the current
+fixed [static]. In the traced reference start reg 2 came up as `88`, went to
+`08`, and ended as `84` (`20261221-014525-full`) [measured]. Our code copied
+only bits 2:0, so bit 3 stayed set from reset: all 24 of our runs before the
+hop start was added end with `8c`, `8e` or `8f` (`20261221-153605-a2-smoke` to
+`20261221-182534-x3-hopreset`) [measured]. They also show that what the PLL
+finds differs from start to start.
+
+**The lock window moves with the current** [measured, `pll-1`]. On channel 1
+the middle was at `e3` or `e4` in the first search of a start and `d6` in the
+third, after the code had copied three bits. With `87` from the hop memory it
+was `df`. All windows were clean and about 9 codes wide, and none of them was
+a search error. The cap that our step chose was therefore right for its own
+current and wrong for the one the hop memory imposed a moment later. Writing
+that cap into the memory would not have been enough: the current has to be
+right first.
+
+`phy.c` now takes all four bits, and sets them before every cap search,
+because a hop start may have left another current in reg 2. It writes its own
+memory entry before each hop start and compares the PLL with it afterwards.
+Not yet run on a device.
+
+**Still open: one start without a lock.** `20261222-020655-d2a` returned
+`PHY_NO_LOCK` on the first start after a load. `pll-1` made 1682 starts in
+one image, with a modem power-off before half of them, and none failed (below
+0.22 % at 95 %). So the fault belongs to the first start after a load, not to
+repeated starts, and its cause is not known. The hop memory cannot explain it
+through our own hop start, which comes after all searches. The retry covers
+such a start and counts it.
 
 ### B3: product image against the reference, same hour
 
@@ -1030,8 +1063,8 @@ channel 1: the Mac scan before the runs had the strong networks there
 `20261221-222252-c-powercycle` was the first run after the board had been
 without power, with the PHY of the B3 runs and captured calibration. It
 received as before. The hop module's memory was already filled then (see
-"Tuning by frequency"), so this does not show a start on a board where
-libphy has not run.
+"PLL current, lock window and hop memory"), so this does not show a start
+on a board where libphy has not run.
 
 `20261221-225803-rxcal-1` ran the calibration described above. The same
 image as in the cold start, with captured calibration, followed one minute
@@ -1151,11 +1184,11 @@ Ranked by how much they block RX bring-up.
 1. Which writes `register_chipv7_phy` makes as raw MMIO stores, not
    through the table. The oracle dumps show the end state only. We
    need diffs between stages and, ideally, a single-step trace.
-2. The meaning of the `blk 0x62` / `blk 0x63` register fields beyond the
-   divider bytes: band-search start, done flag, cap field width.
+2. Why one first start after a load found no lock window, and what
+   `blk 0x62` reg 0x0c bit 1 means. It was set with the wrong current.
 3. Whether a captured RX DC/IQ result from one board works on another
    board, or across temperature.
-4. The hardware hop memory format at `0x6000E0C4`–`0x6000E12C` and the
+4. The hop module's settings at `0x6000E0C8`–`0x6000E12C` and the
    triggers at `0x6000E150` and `0x6000E170`.
 5. Whether FE2 (`0x60005000`) has any role in RX, and what the blocks at
    `0x6001C400` and `0x6001C800` are.
