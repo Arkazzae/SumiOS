@@ -30,7 +30,7 @@ The [scheduler](../targets/s3/scheduler.c) runs callbacks one after another on o
 
 When nothing is due the CPU sleeps until the next deadline.
 
-A [guard](../targets/s3/guard.h) uses a hardware watchdog. After 15 s without a pass of the scheduler or a report of finished work it resets the chip. A crash or a changed stack guard does the same at once. The next start opens home, says which app stopped and keeps the address for **System → E**. See [errors and hangs](../targets/s3/README.md#errors-and-hangs).
+A [guard](../targets/s3/guard.h) uses a hardware watchdog. After 15 s without a pass of the scheduler or a report of finished work it resets the chip. A crash or a changed stack guard does the same at once. The next start opens home, says which app stopped and keeps the address for **Settings → This device → Last error**. See [errors and hangs](../targets/s3/README.md#errors-and-hangs).
 
 ## Apps
 

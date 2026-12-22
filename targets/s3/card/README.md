@@ -1,7 +1,8 @@
 # Native microSD storage
 
 In the flash build made by `make s3-apps`, Settings, Update installs
-`/SUMIOS.S3U`. On the small launcher open System, press C and choose
+`/SUMIOS.S3U`. The small launcher, which only [test sessions](../README.md#memory-and-controls)
+and a board without packages have, does the same under System, C: choose
 one of the two [signed updates](../update/README.md) with Left or Right.
 `/SUMIOS.S3U` is a native system image for the inactive slot. Enter
 checks it and I authorizes installation. This path is experimental and
@@ -49,7 +50,7 @@ The launcher and search list every app in the apps partition and every
 icon. The system has no list of its own: the
 [library](../../../components/system/src/library.c) does this on
 [native callbacks](apps.c). Only views such as Timer, Stopwatch and System
-are built in, on the small launcher only. A partition with no apps leaves those, and an app can come
+are built in, on the small launcher only. A partition with no apps starts that one, and an app can come
 back from the card, over [USB](../transfer.md) or with an update.
 
 - The library owns all 45 pages of the apps partition, in the format of

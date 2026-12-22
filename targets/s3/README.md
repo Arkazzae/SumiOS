@@ -63,7 +63,8 @@ radio driver exists.
 In this build, Settings → Update installs a [signed update from the card](update/README.md).
 Settings → Portal has the [USB Portal](net/README.md) and a row to
 [transfer a file or install an official app over USB](transfer.md). The small
-launcher has them under System, C, with a [check of the card](card/README.md).
+launcher of the test sessions has them under System, C, with a
+[check of the card](card/README.md).
 A trusted computer with an NCM
 driver can pair at `http://192.168.77.1` and transfer files. G0 keeps it
 running behind the launcher and small apps. Esc on its page closes
@@ -165,20 +166,25 @@ it over a model of the board too, with failed transfers.
 
 ## Memory and controls
 
-In the package build, press **H** on the carousel to open the
-[SumiOS shell](home.c). Choose a language, a time and a city. Press Enter
-without editing the time to skip it. The next boot opens the chosen home.
+The package build starts in the [SumiOS shell](home.c), the first time with
+its setup. Choose a language, a time and a city. Press Enter
+without editing the time to skip it. The next boot opens the home screen.
 Press Enter to see the apps, or type part of a name in English or Polish
 to find an app or a setting. Games opens the two cover images from the
-same packages. G0 returns from an app or a settings page. Press G0 again
-on quiet home to restore the small carousel. G0 also exits unfinished setup.
+same packages. G0 returns from an app or a settings page and does nothing
+on quiet home. In an unfinished setup it goes back to the first step.
+
+The small carousel is left for the rescue system, for builds without
+packages and for a package build whose app partition is empty. The
+[scripted sessions](boot/input.c) keep it too: they override
+`s3_home_first` of [runtime.c](runtime.c). There **H** opens the shell, and
+G0 on quiet home or in the setup goes back.
 
 The shared [shell](../../components/shell/src) has seven clock faces,
 Agenda, reminder cards, icon styles and a dim idle clock on the system
 screens. This device reports the space available for app records and
 checks the memory card when the page opens. The offline build omits
-network services, Weather and update channels. The small
-carousel and built-in tools remain available. Look under `build/s3` for
+network services, Weather and update channels. Look under `build/s3` for
 `language.png`, `quiet.png`, `search.png`, `games.png`, `settings.png`
 and `icons.png`.
 
@@ -625,7 +631,9 @@ code, brightness, screen timeout, volume and city in a seven-byte record in
 the `!system` namespace. Five-byte records default to volume 5. Both five-
 and six-byte records default to Warsaw. A separate six-byte `!system/home`
 record holds the launcher choice, setup completion, 24-hour format, face,
-idle clock and icon style. Missing or invalid records select the carousel.
+idle clock and icon style. Without it the first setup opens. An invalid one
+counts as a finished setup and is replaced by one with the first looks. Where
+the carousel is kept, both select the carousel.
 `!played` holds the seconds each game was open with the screen lit, written
 once when the game closes.
 

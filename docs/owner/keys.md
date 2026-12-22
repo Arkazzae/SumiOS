@@ -7,7 +7,6 @@
 | Key | What it does |
 | --- | --- |
 | `G0` | Goes home from anywhere and closes the app. Press it once, there is no need to hold |
-| `G0` on the home screen | Goes back to the small start screen |
 | `Esc` | One step back |
 | `Fn` + `-`, `Fn` + `=` | Quieter, louder. On the home screen, the launcher and Settings, not inside an app |
 | `Fn` + `M` | Sound off and on, in the same places |
@@ -62,16 +61,6 @@ With the **Agenda** clock face and nothing running, `↓` opens Calendar.
 | `←` `→` | Changes a value, such as the brightness. In a question, picks the answer |
 | `Enter` | Opens, switches or confirms |
 | `Esc` | Back. In a question, closes it |
-
-## Small start screen
-
-| Key | What it does |
-| --- | --- |
-| `←` `→` | Moves along the tools |
-| `Enter` | Opens the tool |
-| `H` | Opens the home screen |
-
-What its tools do is on the home screen as well: in Settings and in the apps Clock, Notes, Recorder and Music.
 
 ## Typing
 

@@ -7,7 +7,6 @@
 | Klawisz | Co robi |
 | --- | --- |
 | `G0` | Wraca z każdego miejsca na ekran główny i zamyka apkę. Wystarczy nacisnąć, nie trzeba trzymać |
-| `G0` na ekranie głównym | Wraca do małego ekranu startowego |
 | `Esc` | Krok wstecz |
 | `Fn` + `-`, `Fn` + `=` | Ciszej, głośniej. Na ekranie głównym, liście apek i w Ustawieniach, nie w apce |
 | `Fn` + `M` | Wyłącza i włącza dźwięk, w tych samych miejscach |
@@ -62,16 +61,6 @@ Gdy nic nie działa, a zegar ma wygląd **Plan dnia**, `↓` otwiera Kalendarz.
 | `←` `→` | Zmienia wartość, na przykład jasność. W pytaniu wybiera odpowiedź |
 | `Enter` | Otwiera, przełącza albo potwierdza |
 | `Esc` | Wraca. W pytaniu zamyka okno |
-
-## Mały ekran startowy
-
-| Klawisz | Co robi |
-| --- | --- |
-| `←` `→` | Przesuwa po narzędziach |
-| `Enter` | Otwiera narzędzie |
-| `H` | Otwiera ekran główny |
-
-To, co robią te narzędzia, jest też na ekranie głównym: w Ustawieniach i w apkach Zegar, Notatki, Dyktafon i Muzyka.
 
 ## Pisanie
 

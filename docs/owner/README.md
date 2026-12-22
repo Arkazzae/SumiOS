@@ -31,7 +31,7 @@ Follow [Backup and installation](../../targets/s3/install.md#backup-and-installa
 
 ## First start
 
-The device starts with a small row of tools. Press `H` to set up the home screen:
+The first start goes through four screens:
 
 <img src="../../tests/screens/first-hello-en.png" width="240" alt="The languages at the first start">
 
@@ -42,7 +42,7 @@ The device starts with a small row of tools. Press `H` to set up the home screen
 | **Time zone** | Pick a city in your time zone, or type its name |
 | **Good to know** | Three keys to remember. Choose **Start** |
 
-`Esc` goes one step back. You can change all of it later in **Settings**. The next start opens the home screen.
+`Esc` goes one step back. You can change all of it later in **Settings**. After that, and at every later start, the home screen opens.
 
 <img src="../../tests/screens/first-keys-en.png" width="240" alt="Good to know: G0 for home, Esc for one step back, letters to search">
 

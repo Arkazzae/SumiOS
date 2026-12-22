@@ -12,8 +12,7 @@ plaintext HTTP. Keep the computer's connection sharing turned off.
 
 ## Use it
 
-1. Close serial tools. Open Settings, Portal, USB Portal, or on the small
-   launcher System, C, P. The serial port gives way to USB Ethernet.
+1. Close serial tools. Open Settings, Portal, USB Portal. The serial port gives way to USB Ethernet.
    The host has 30 seconds to activate the data interface.
 2. Open `http://192.168.77.1` on the computer. Alternatively, use the
    local name once it appears on the screen. Enter the six digits on
@@ -27,8 +26,8 @@ plaintext HTTP. Keep the computer's connection sharing turned off.
    off, the time zone and the language. The keys of the Cardputer change
    the same settings. Whoever saves second is told and loads them again.
    The clock's look and format, the always-on clock and the icons come
-   from the [shell](../home.c), so they are missing while the small
-   launcher runs. Bluetooth, Wi-Fi and the look with the weather are not
+   from the [shell](../home.c), so they are missing until the
+   first setup is done. Bluetooth, Wi-Fi and the look with the weather are not
    shown.
 5. **Settings**, **App accounts** has the
    [accounts of apps](../svc/README.md#accounts-in-the-usb-portal): Mail,

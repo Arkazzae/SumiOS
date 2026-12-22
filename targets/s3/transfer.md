@@ -16,7 +16,7 @@ flash build still need a separate hardware run.
 
 ## Use
 
-Open Settings, Portal, One file from a script, or on the quick desktop System, **C**, **U**. The device
+Open Settings, Portal, One file from a script. The device
 waits for one request for up to a minute. Close serial monitors and use
 Python 3 (add pyserial on Windows). Replace PORT with the USB serial port. Run one
 command per visit to the screen.

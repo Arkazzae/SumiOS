@@ -31,7 +31,7 @@ Postępuj według [Backup and installation](../../targets/s3/install.md#backup-a
 
 ## Pierwsze uruchomienie
 
-Urządzenie startuje z małym rzędem narzędzi. Naciśnij `H`, żeby ustawić ekran główny:
+Pierwsze uruchomienie prowadzi przez cztery ekrany:
 
 <img src="../../tests/screens/first-hello-pl.png" width="240" alt="Wybór języka przy pierwszym uruchomieniu">
 
@@ -42,7 +42,7 @@ Urządzenie startuje z małym rzędem narzędzi. Naciśnij `H`, żeby ustawić e
 | **Strefa czasowa** | Wybierz miasto ze swojej strefy albo wpisz jego nazwę |
 | **Warto wiedzieć** | Trzy klawisze do zapamiętania. Wybierz **Zaczynamy** |
 
-`Esc` cofa o jeden krok. Wszystko zmienisz później w **Ustawienia**. Następny start otwiera ekran główny.
+`Esc` cofa o jeden krok. Wszystko zmienisz później w **Ustawienia**. Potem, i przy każdym następnym starcie, otwiera się ekran główny.
 
 <img src="../../tests/screens/first-keys-pl.png" width="240" alt="Warto wiedzieć: G0 to ekran główny, Esc cofa, litery szukają">
 

@@ -8,15 +8,15 @@ loader, a newer native version and the same ordered set of app hashes.
 It cannot migrate a device with 0.1.0-alpha.6, replace the loader,
 update apps or repair the rescue image.
 
-1. Open Settings, Update and press Enter. On the small launcher open
-   System, press C, choose `SUMIOS.S3U` and press Enter. The
+1. Open Settings, Update and press Enter. The
    [reader](../card/read.c) scans the whole file without writing flash.
-2. Choose Install now, or press I there, to approve. The runtime flushes pending settings and requires
+2. Choose Install now to approve. The runtime flushes pending settings and requires
    at least 20% battery. It reopens the file and checks the same signed
    header before touching the inactive slot. The [writer](ota.c) verifies
    the written pages and hashes, then publishes the header last.
-3. Settings restarts the device by itself to try the new version. From
-   the small launcher, reset it. The [loader](../boot/loader/slots.c)
+3. Settings restarts the device by itself to try the new version. If
+   the settings cannot be saved it says so and does not restart, and the
+   next reset tries it. The [loader](../boot/loader/slots.c)
    verifies the signed image again and records that the trial has started.
    The desktop must draw, receive timer interrupts and keep scheduling
    for 20 seconds to confirm the new slot. If the trial ends early,
