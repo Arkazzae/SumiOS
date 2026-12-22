@@ -38,7 +38,8 @@ The boot from flash is not a PLL state. The only store to `SYSCLK_CONF`
 in the ROM sits in `ets_set_xtal_div`. Its only caller is
 `usb_download_init`, which sets the divider to 1 and multiplies the
 frequency it was given by the divider it found. `boot_prepare` only reads
-the divider, to set up UART0. Nothing in the ROM writes `CPU_PER_CONF`
+the divider, for the ROM's delay function; it sets UART0 up for the bare
+40 MHz of the crystal. Nothing in the ROM writes `CPU_PER_CONF`
 [static]. So the reset value stays: the crystal divided by 2, 20 MHz
 [external: TRM 7.2.4.1 and register 17.20]. A watchdog, a software system reset and the USB
 reset are core resets, which reset these registers too [external: TRM
@@ -190,6 +191,30 @@ could print it on UART0.
   adjusts the flash timing only for its tuned modes [header]. Ours is not
   one of them. A line fetch in flight sees the clock change between
   edges. No fetch is started by the switch itself [static].
+
+## The loader
+
+It runs before all this, at 20 MHz, and its time goes into software hashes.
+Counted in the emulator, one instruction a nanosecond, with the loader's
+flags: SHA-256 takes 115 instructions a byte, a P-256 signature 15 to 28
+million. Each instruction takes at least one cycle, so these are the least
+times:
+
+| Start | Work | 20 MHz | 40 MHz |
+| --- | --- | --- | --- |
+| Factory system, 724,768 bytes | hashed once | 4.2 s | 2.1 s |
+| Signed slot of 1.25 MB | hashed twice, by `intact` and by `s3_load_image` | 15.1 s | 7.5 s |
+| Each slot with a signed header | one signature | 0.8 to 1.4 s | 0.4 to 0.7 s |
+
+The flash adds 283 clocks for 64 bytes: for the slot 0.6 s at 20 MHz on the
+wire, 1.2 s at 10. The clock probe measures the cycles of the same hash.
+
+Undoing the divider takes one register write. The wire then runs at 20 MHz at
+most, half the crystal and half of what the header allows. UART0 does not
+notice. The ROM's delay function would count short, but none of its flash
+functions the loader calls uses it [static]. The PLL is not worth its waits
+and failures there: it would double the speed once more, while hashing
+the slot once instead of twice saves the same.
 
 ## Who notices
 
