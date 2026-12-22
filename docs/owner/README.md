@@ -10,8 +10,9 @@ The published [releases](https://github.com/Arkazzae/SumiOS/releases) and the in
 
 | Where it has run | What |
 | --- | --- |
+| On a Cardputer ADV, installed in its flash | Installing, with the backup it saves first, and starting |
 | On a Cardputer ADV, started over USB into memory, with the installed system left alone | The picture on the screen with the small start screen, reading the battery and the motion sensor, detecting the memory card, the card as a [USB drive](usb.md#usb-drive) on a Mac |
-| Only in tests on a computer or an emulator | Starting from flash, installing and restoring, apps, the home screen and Settings, the keys by hand, sound you can hear, the microphone, the infrared light, the USB Portal, the USB keyboard and mouse, updates |
+| Only in tests on a computer or an emulator | Restoring a backup, apps, the home screen and Settings, the keys by hand, sound you can hear, the microphone, the infrared light, the USB Portal, the USB keyboard and mouse, updates |
 | Not there yet | Wi-Fi, so no app gets anything from the internet and the clock does not set itself. Bluetooth. Downloads of a ready system |
 
 ## Install
@@ -24,7 +25,7 @@ You need:
 - the installer, which you build yourself: see [Build and check offline](../../targets/s3/install.md#build-and-check-offline)
 - a microSD card [formatted as FAT32](apps.md#prepare-the-card), for apps and files
 
-Installing replaces everything on the device. It has only run on a simulated chip. Do it only on a Cardputer you can afford to lose for a while. The installer saves the whole flash to a file first, and [that file brings the old system back](updates.md#back-up-and-restore).
+Installing replaces everything on the device. It has worked on one Cardputer. Restoring has only run on a simulated chip. Do it only on a Cardputer you can afford to lose for a while. The installer saves the whole flash to a file first, and [that file brings the old system back](updates.md#back-up-and-restore).
 
 Follow [Backup and installation](../../targets/s3/install.md#backup-and-installation).
 

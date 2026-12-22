@@ -6,7 +6,7 @@
 **An operating system for the [M5Stack Cardputer ADV](https://docs.m5stack.com/en/core/Cardputer-Adv), written in C.** Our own loader, scheduler, drivers, renderer and interface, with assembly in the loops that touch every pixel. It builds with a plain cross compiler.
 
 > [!NOTE]
-> **An early system.** It has run on a board only from memory, and no release of it is published. [What works](docs/owner/README.md#what-works) says what has run where.
+> **An early system.** It installs and starts on a Cardputer ADV, where little of it has been used yet, and no release of it is published. [What works](docs/owner/README.md#what-works) says what has run where.
 
 The [build](targets/s3/README.md#build-and-preview) includes all 32 packages. Its tour opens 30 of them, all but Radio and VPN. They include [Passwords and 2FA](targets/s3/app.md#passwords-and-2fa), [Keyboard and Mouse](targets/s3/usb/README.md) over USB and a [Portal](docs/portal.md) that shows the memory card in a browser over the same cable. It speaks English and Polish.
 
