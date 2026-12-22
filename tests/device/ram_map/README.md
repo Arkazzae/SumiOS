@@ -45,6 +45,13 @@ probe checks it again before it starts. `start.S` leaves the ROM's register
 frames live, and a window overflow would spill them to the ROM's stack, so
 `entry.S` first marks every older frame dead.
 
+## Result
+
+On 2026-12-22 all four ranges passed on a Cardputer ADV: no word changed in any
+round with a 16 KB instruction and a 32 KB data cache, and each larger cache damaged
+only the range it takes. The CPU ran at 40 MHz, so the times of that run say nothing
+about the speed of a normal start.
+
 ## What download mode does not tell
 
 The first lines report the reset reason, clocks, watchdogs, SPI0 and cache
