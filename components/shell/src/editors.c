@@ -246,21 +246,29 @@ void editor_link(shell_t *sh)
     }
 }
 
-/* What happens next, in two lines under the field. */
-static void lines(const shell_t *sh, ui_field_t *f)
+text_t wifi_why(uint8_t reason)
 {
     static const uint8_t reasons[] = {
         [LINK_OUT_OF_REACH] = TEXT_OUT_OF_REACH, [LINK_WRONG_PASSWORD] = TEXT_WRONG_PASSWORD,
         [LINK_NO_ADDRESS] = TEXT_NO_ADDRESS,     [LINK_NO_MEMORY] = TEXT_NO_MEMORY,
-        [LINK_NOT_ALLOWED] = TEXT_WIFI_IS_OFF,
+        [LINK_NOT_ALLOWED] = TEXT_WIFI_IS_OFF,   [LINK_FULL] = TEXT_NOT_STARTED,
+        [LINK_NOT_STARTED] = TEXT_NOT_STARTED,   [LINK_RADIO_BUSY] = TEXT_RADIO_BUSY,
+        [LINK_SLOW_CLOCK] = TEXT_SLOW_CLOCK,
     };
+    return (text_t)reasons[reason < sizeof reasons ? reason : LINK_NOT_STARTED];
+}
+
+/* What happens next, in two lines under the field. */
+static void lines(const shell_t *sh, ui_field_t *f)
+{
     int reason = sh->joining - JOIN_FAILED;
     if (sh->joining == JOIN_ASKED) {
         f->line = say(sh, TEXT_CONNECTING);
         f->note = say(sh, TEXT_ESC_STOPS);
-    } else if (sh->joining && reason < (int)sizeof reasons) {
-        f->line = say(sh, reasons[reason]);
-        f->note = say(sh, reason == LINK_WRONG_PASSWORD ? TEXT_FIX_IT : TEXT_TRY_AGAIN);
+    } else if (sh->joining) {
+        f->line = say(sh, wifi_why((uint8_t)reason));
+        f->note = say(sh, reason == LINK_WRONG_PASSWORD ? TEXT_FIX_IT :
+                          reason == LINK_SLOW_CLOCK ? TEXT_ESC_TO_LIST : TEXT_TRY_AGAIN);
         f->alert = true;
     } else {
         f->line = say(sh, sh->edit == EDIT_NAME ? TEXT_ENTER_GOES_ON : TEXT_ENTER_CONNECTS);

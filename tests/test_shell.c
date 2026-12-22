@@ -1021,6 +1021,36 @@ static void walk_without_wifi(void)
     CHECK_EQ(sh.screen, SHELL_HOME);
 }
 
+/* The empty list of networks says why nothing can come, and goes on looking
+ * after a failure that has nothing to do with the radio. */
+static void walk_dead_radio(void)
+{
+    static uint8_t looking[GFX_W * GFX_ROWS / 2], told[LINK_SLOW_CLOCK + 1][sizeof looking];
+    shell_t sh;
+    shell_settings_t s = fresh();
+    radios(true);
+    start_with(&sh, &s);
+    language_step(&sh, "en");
+    CHECK_EQ(sh.step, 1);
+    int64_t later = 5000000; /* after every movement */
+    draw_into(&sh, looking, later);
+    link.wifi.state = LINK_FAILED;
+    for (int why = 0; why <= LINK_SLOW_CLOCK; why++) {
+        link.wifi.reason = (uint8_t)why;
+        shell_link(&sh);
+        draw_into(&sh, told[why], later);
+        CHECK_EQ(!memcmp(told[why], looking, sizeof looking), why < LINK_NO_MEMORY);
+    }
+    CHECK(memcmp(told[LINK_NOT_STARTED], told[LINK_RADIO_BUSY], sizeof looking));
+    CHECK(memcmp(told[LINK_NOT_STARTED], told[LINK_SLOW_CLOCK], sizeof looking));
+    /* It runs again and finds one. */
+    near(NEAR, 1);
+    link.wifi.state = LINK_OFF;
+    shell_link(&sh);
+    draw_into(&sh, looking, later);
+    CHECK(memcmp(told[LINK_SLOW_CLOCK], looking, sizeof looking));
+}
+
 /* A wrong password stays to be fixed, twice, then the network goes out of reach. */
 static void walk_wrong_password(void)
 {
@@ -1059,6 +1089,14 @@ static void walk_wrong_password(void)
     CHECK_EQ(sh.edit, 1);
     CHECK_EQ(sh.joining, 2 + LINK_OUT_OF_REACH);
     draw(&sh, 0);
+    for (int reason = LINK_NO_ADDRESS; reason <= LINK_SLOW_CLOCK; reason++) {
+        press(&sh, OS_KEY_ENTER, 0);
+        CHECK_EQ(asked(&sh, NULL), LINK_JOIN);
+        link.wifi.reason = (uint8_t)reason;
+        shell_link(&sh);
+        CHECK_EQ(sh.joining, 2 + reason);
+        draw(&sh, 0);
+    }
     /* Esc while it connects stops it, and the password stays. */
     press(&sh, OS_KEY_ENTER, 0);
     CHECK_EQ(asked(&sh, NULL), LINK_JOIN);
@@ -2116,6 +2154,7 @@ int main(void)
     quiet();
     walk_straight();
     walk_without_wifi();
+    walk_dead_radio();
     walk_wrong_password();
     walk_back();
     walk_changing_list();

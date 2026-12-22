@@ -883,7 +883,9 @@ void s3_wifi_run(uint32_t now)
         } else if (up < 0) {
             w.phase = PHASE_OFF;
             drop_target();
-            fail(LINK_NO_MEMORY, true);
+            link_reason_t why = w.radio->why ? w.radio->why(context) : LINK_NOT_STARTED;
+            /* Trying again does not change the clock. */
+            fail(why, why != LINK_SLOW_CLOCK);
             w.jobs = 0;
         }
         break;

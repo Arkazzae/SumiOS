@@ -14,7 +14,7 @@ import test_wifi_wpa3 as t3
 import wifi_wpa3 as w
 
 OFF, SEARCHING, CONNECTING, ONLINE, FAILED = range(5)
-OUT_OF_REACH, WRONG_PASSWORD, NO_ADDRESS, NO_MEMORY, NOT_ALLOWED = range(5)
+OUT_OF_REACH, WRONG_PASSWORD, NO_ADDRESS, NO_MEMORY, NOT_ALLOWED, FULL, NOT_STARTED = range(7)
 SCAN, JOIN, STOP, FORGET, WIFI, SYNC = range(6)
 ROUTER, CLIENT = bytes([10, 0, 0, 1]), bytes([10, 0, 0, 50])
 MASK = bytes([255, 255, 255, 0])
@@ -928,7 +928,7 @@ class ManagerTest(unittest.TestCase):
         air = self.air(AP("Home"), stored=stored(HOME))
         air.call("x", b"\1")
         air.hold()
-        self.assertEqual(air.reach(FAILED).reason, NO_MEMORY)
+        self.assertEqual(air.reach(FAILED).reason, NOT_STARTED)
         air.call("x", b"\0")
         air.reach(ONLINE)
 

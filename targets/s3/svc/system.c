@@ -170,6 +170,7 @@ bool wifi_facts(wifi_facts_t *out)
     out->version = s3_wifi_version();
     out->state = s3_wifi_state();
     if (out->state == RADIO_FAILED)
+        /* Above RADIO_FULL are reasons that only the shell tells apart. */
         out->reason = s3_wifi_reason() + 1;
     out->joins = s3_wifi_joins();
     return true;

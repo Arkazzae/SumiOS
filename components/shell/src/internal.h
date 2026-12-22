@@ -162,6 +162,7 @@ void open_editor(shell_t *sh, int edit, int64_t now);
 void set_clock(shell_t *sh, int32_t local, int64_t now);
 void editor_key(shell_t *sh, os_key_t key, int64_t now);
 void editor_link(shell_t *sh);
+text_t wifi_why(uint8_t reason); /* Of a link_reason_t about Wi-Fi. */
 void draw_editor(const shell_t *sh, gfx_surface_t *s);
 
 /* setup.c */

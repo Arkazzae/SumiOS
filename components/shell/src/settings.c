@@ -375,7 +375,9 @@ static bool network_item(const shell_t *sh, int i, item_t *it)
         fill(it, KIND_ACTION, setup ? ROW_WITHOUT : ROW_OTHER, 0,
              say(sh, setup ? TEXT_WITHOUT_WIFI : TEXT_OTHER_NETWORK));
     } else if (!count) {
-        fill(it, KIND_VALUE, ROW_LOOKING, 0, say(sh, TEXT_LOOKING));
+        /* A radio that does not run finds nothing, however long one waits. */
+        bool dead = link->wifi.state == LINK_FAILED && link->wifi.reason >= LINK_NO_MEMORY;
+        fill(it, KIND_VALUE, ROW_LOOKING, 0, say(sh, dead ? wifi_why(link->wifi.reason) : TEXT_LOOKING));
     } else {
         const link_network_t *n = &link->wifi.near[i];
         fill(it, KIND_ACTION, ROW_NETWORK, i, name_text(it->name, &n->name));

@@ -44,6 +44,9 @@ typedef struct {
     /* Let the frame in flight leave, then turn the radio off. Nothing may
      * touch the memory after it returns. Also called to abandon a start. */
     void (*stop)(void *context);
+    /* The link_reason_t of the start that just returned -1. May be NULL:
+     * then it is LINK_NOT_STARTED. */
+    uint8_t (*why)(void *context);
     /* Hand at most `budget` received frames to s3_wifi_receive. Returns
      * how many were taken from the ring, also those it dropped. */
     unsigned (*poll)(void *context, unsigned budget);
