@@ -106,7 +106,8 @@ int s3_key_typing(bool typing)
     case ERASE: {
         static const int keys[] = {
             S3_KEY_ENTER, 't', 'h', 'i', 's', S3_KEY_ENTER, S3_KEY_DOWN, S3_KEY_DOWN, S3_KEY_DOWN,
-            S3_KEY_DOWN, S3_KEY_ENTER, S3_KEY_RIGHT, S3_KEY_ENTER, S3_KEY_ENTER,
+            S3_KEY_DOWN, S3_KEY_DOWN, S3_KEY_DOWN, S3_KEY_DOWN, S3_KEY_DOWN, S3_KEY_DOWN, S3_KEY_ENTER,
+            S3_KEY_RIGHT, S3_KEY_ENTER, S3_KEY_ENTER,
         };
         if (!n && (!record(S3_CRASH_HANG, 0) || !kept() || s3_app_load("mail", "token", NULL, 0) != 6))
             break;

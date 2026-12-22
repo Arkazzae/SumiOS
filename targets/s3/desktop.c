@@ -1363,6 +1363,7 @@ static void note(const char *line)
 #include "tests/recovery_preview.h"
 #include "tests/large_preview.h"
 #include "tests/portal_preview.h"
+#include "tests/settings_preview.h"
 #endif
 
 int main(int argc, char **argv)
@@ -1464,9 +1465,10 @@ int main(int argc, char **argv)
         return 1;
     d.battery = -1;
     if (!preview(argv[14], &d, "Flash") || !recovery_preview(&d) ||
-        !consent_preview(&d) || !large_preview(&d) || !portal_preview(&d) || !s3_adjust(PREF_LANGUAGE, -1) ||
+        !consent_preview(&d) || !large_preview(&d) || !portal_preview(&d) || !settings_preview(&d) ||
+        !s3_adjust(PREF_LANGUAGE, -1) ||
         !recovery_preview(&d) || !consent_preview(&d) || !large_preview(&d) ||
-        !portal_preview(&d) || !drive_preview(&d))
+        !portal_preview(&d) || !settings_preview(&d) || !drive_preview(&d))
         return 1;
 #else
     if (argc > 3) {

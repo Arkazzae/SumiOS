@@ -91,7 +91,7 @@ static bool recovery_erase(desktop_t *d)
     bool polish = s3_preferences()->language[0] == 'p';
     if (!recovery_type(d, polish ? "urzadzenie" : "this") || !dispatch(d, S3_KEY_ENTER))
         return false;
-    for (int i = 0; i < 6; ++i)
+    for (int i = 0; i < 12; ++i) /* The last row. */
         dispatch(d, S3_KEY_DOWN);
     if (!recovery_picture(d, "device") || !dispatch(d, S3_KEY_ENTER) || !dispatch(d, S3_KEY_RIGHT) ||
         !dispatch(d, S3_KEY_ENTER) || d->erase || !dispatch(d, S3_KEY_ENTER) || !d->erase)
