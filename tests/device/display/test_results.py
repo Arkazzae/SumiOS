@@ -94,6 +94,16 @@ class Rule(unittest.TestCase):
             with self.subTest(change=change, tag=tag, **match):
                 self.assertTrue(self.reasons(change, tag, **match))
 
+    def test_faults_are_printed_and_not_judged(self):
+        rows = run()
+        rows.insert(-1, ("fault", {"at": "real", "code": 4, "spi": 0x41002, "dma": 0x2, "wire": 0}))
+        self.assertEqual(judge(parse(log(rows))), [])
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            report(log(rows))
+        self.assertIn("fault at real, code 4, transfer over: SPI_DMA_INT_RAW 00041002 "
+                      "(1 DMA out FIFO empty, 12 transfer done, 18 TX FIFO read empty), "
+                      "OUT_INT_RAW 00000002 (1 EOF)", out.getvalue())
+
     def test_slow_real_scene_is_only_reported(self):
         self.assertEqual(self.reasons({"total": 60 * 45000 * 40}, "time", what="real"), [])
 

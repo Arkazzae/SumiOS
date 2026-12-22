@@ -249,6 +249,23 @@ failed:
     s3_ram_progress();
 }
 
+/* After a line that reports a failed picture: the driver's failure as it was
+ * before the resets. */
+static void report_fault(const char *at)
+{
+    if (!s3_display_failed())
+        return;
+    uint32_t spi, dma;
+    bool wire = s3_display_fault(&spi, &dma);
+    begin("fault");
+    word("at", at);
+    num("code", s3_display_error());
+    num("spi", spi);
+    num("dma", dma);
+    num("wire", wire);
+    end();
+}
+
 static void clear(void)
 {
     for (unsigned i = 0; i < W * H; ++i)
@@ -359,6 +376,7 @@ static void timed(const char *what, int kind, unsigned strips)
     num("errors", t.errors);
     num("error", t.last_error);
     end();
+    report_fault(what);
     begin("int");
     word("what", what);
     num("spi", REG(0x6002403c));
@@ -387,6 +405,7 @@ static void part(void)
         num(keys[i], raw);
     }
     end();
+    report_fault("part");
 }
 
 static void dma_off(void)
@@ -411,6 +430,7 @@ static void losses(void)
     num("error", t.last_error);
     num("us", 0);
     end();
+    report_fault("idle");
     s3_display_stop();
     /* Under a strip on the wire. */
     stage("loss-flight");
@@ -433,6 +453,7 @@ static void losses(void)
     num("error", s3_display_error());
     num("us", took);
     end();
+    report_fault("flight");
     stage("recover");
     clear();
     tally_t again = {0};
@@ -445,6 +466,7 @@ static void losses(void)
     num("error", again.last_error);
     num("us", 0);
     end();
+    report_fault("after");
     read_points("recovered");
 }
 
@@ -499,6 +521,7 @@ void probe(unsigned entry)
     num("errors", t.errors);
     num("error", t.last_error);
     end();
+    report_fault("corners");
     read_points("strips");
 
     part();

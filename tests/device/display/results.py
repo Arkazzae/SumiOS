@@ -15,6 +15,16 @@ LINE_US = (46.0, 52.0)  # 16,812 us / 344 lines
 TEXT_KEYS = ("phase", "at", "what", "when", "reason")
 
 
+# Bits of SPI_DMA_INT_RAW and of the channel's OUT_INT_RAW.
+SPI_BITS = {1: "DMA out FIFO empty", 12: "transfer done", 18: "TX FIFO read empty"}
+DMA_BITS = {0: "done", 1: "EOF", 2: "descriptor error", 3: "total EOF"}
+
+
+def bits(value, names):
+    set_bits = [f"{n} {names.get(n, '?')}" for n in range(32) if value >> n & 1]
+    return f"{value:08x} ({', '.join(set_bits) or 'none'})"
+
+
 class Bad(ValueError):
     pass
 
@@ -162,6 +172,10 @@ def report(data):
                   f"window call {row['window'] / US:.0f} us, errors {row['errors']}")
         if row["tag"] == "int":
             print(f"  after {row['what']}: SPI_DMA_INT_RAW {row['spi']:08x}, OUT_INT_RAW {row['dma']:08x}")
+        if row["tag"] == "fault":
+            print(f"  fault at {row['at']}, code {row['code']:x}, transfer "
+                  f"{'still on the wire' if row['wire'] else 'over'}: "
+                  f"SPI_DMA_INT_RAW {bits(row['spi'], SPI_BITS)}, OUT_INT_RAW {bits(row['dma'], DMA_BITS)}")
         if row["tag"] == "loss":
             print(f"DMA clock off, {row['when']}: errors {row['errors']}, code {row['error']:x}, "
                   f"{row['us']} us")

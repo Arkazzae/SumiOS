@@ -34,6 +34,11 @@ coloured background with two pictures and white bars, sent again and again.
    pictures, where the driver must carry on, and under a strip on the wire,
    where it must fail and then start again.
 
+A line that reports a failed picture is followed by a `fault` line: the
+error, `SPI_DMA_INT_RAW` and the channel's `OUT_INT_RAW` as the driver found
+them before its resets, and whether the transfer was still on the wire. The
+loss under a strip always has one. They do not change the verdict.
+
 ## Passing
 
 - Every pixel read after a strip picture equals the one after
