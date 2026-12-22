@@ -1,4 +1,4 @@
-/* download() from components/radio/src/download.c on fibers: GET over
+/* The release's download() on fibers: GET over
  * HTTPS with up to five HTTPS redirects inside one overall deadline. */
 #include <string.h>
 #include "radio/radio.h"

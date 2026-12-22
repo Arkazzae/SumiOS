@@ -1,4 +1,4 @@
-/* The release chat service (components/system/src/chat.c) on the native
+/* The release chat service on the native
  * service layer. Same calls, states and rules: one request at a time, the
  * answer detached at once on cancel and the slot busy until the worker
  * has cleaned up, no redirects, no retries, 90 s for the whole exchange.

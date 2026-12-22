@@ -327,7 +327,7 @@ bool wifi_facts(wifi_facts_t *f)
     return true;
 }
 
-/* As connect.c: offline without Wi-Fi. */
+/* As the job layer: offline without Wi-Fi. */
 static int ready_result;
 int network_ready(void)
 {
@@ -506,7 +506,7 @@ static int run_direct(void *arg)
     return direct_run(&job);
 }
 
-/* As connect.c starts a job: input copied, a fresh output of `limit`. */
+/* As jobs.c starts a job: input copied, a fresh output of `limit`. */
 static int request(const char *app, const char *action, const char *text, size_t limit, bool portal,
                    unsigned scale)
 {

@@ -1,5 +1,5 @@
 /* GAP peripheral (Core Vol 3 Part C), bonds and the API. It follows the
- * release's NimBLE peripheral in components/radio/src/bluetooth.c:
+ * release's NimBLE peripheral:
  *
  * - one connection; advertising stops while connected;
  * - outside the pairing window advertising is connectable but not

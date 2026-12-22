@@ -164,7 +164,7 @@ static bool window(unsigned x, unsigned y)
 
 bool s3_panel_init(void)
 {
-    /* Board voltage and gamma settings from components/board/src/panel.c.
+    /* Board voltage and gamma settings.
      * Exchange axes for row-major writes. Window offsets in docs/hardware.md. */
     static const uint8_t setup[] = {
         0xb7, 1, 0x35,

@@ -1,4 +1,4 @@
-/* update.c's online part on fibers. The order never changes:
+/* The release updater's online part on fibers. The order never changes:
  *
  * 1. The signature over the exact bytes of the channel's description,
  *    then what it says: board, size, SHA-256, address and expiry, against

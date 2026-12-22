@@ -1,4 +1,4 @@
-/* The release's stream player (components/system/src/play.c) on a
+/* The release's stream player on a
  * service fiber: the network source behind the native player's
  * addresses (s3_live_t in ../playback.h). */
 #pragma once

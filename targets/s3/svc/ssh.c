@@ -1,4 +1,4 @@
-/* The release SSH service (components/system/src/direct/ssh.c) on the
+/* The release SSH service on the
  * native client in ../ssh: one bounded exec channel, the configured
  * OpenSSH SHA256 pin checked before any credential, password login only,
  * no agent, forwarding or shell. Same checks, results and answer.

@@ -533,7 +533,7 @@ static int dialog_lines(const char *title, const char *body)
     return lines;
 }
 
-/* The dialogs of screen.c with the longest name of an app in the repository. A title with a longer
+/* The system's dialogs with the longest name of an app in the repository. A title with a longer
  * name is cut with an ellipsis. */
 static void test_dialogs(const char *l)
 {

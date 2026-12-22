@@ -1,6 +1,8 @@
 # Network services on fibers
 
-The release services are blocking C code that runs in FreeRTOS tasks.
+The release is 0.1.0-alpha.6, built with ESP-IDF. Its sources are at
+the tag `last-esp-idf`; the file names of the release below are found
+there. Its services are blocking C code that runs in FreeRTOS tasks.
 This folder lets the same code run on the native build. Each service
 gets a [fiber](../fiber.h) with its own stack. A blocking network call
 parks the fiber. The scheduler resumes it when the connection is ready,
@@ -760,8 +762,7 @@ at the seam, not through the service.
 
 ## The job layer and accounts
 
-[`jobs.c`](jobs.c) is the release's job layer
-([`connect.c`](../../../components/system/src/connect.c)) for the open
+[`jobs.c`](jobs.c) is the release's job layer (`connect.c`) for the open
 app: `os_request`, `os_response`, `os_cancel`, `interrupted` and
 `network_ready`, with the release's checks and results.
 
@@ -1019,7 +1020,7 @@ connection.
 
 ## Radio and Nami streams
 
-The release's stream task ([`play.c`](../../../components/system/src/play.c))
+The release's stream task (`play.c`)
 is [`play.c`](play.c) here, on a service fiber. It keeps the release's
 steps (Wi-Fi, connect, send, head, list, body), its redirects and
 `.m3u`/`.pls` lists, ICY names, the 8 s stall limit, reconnect after a

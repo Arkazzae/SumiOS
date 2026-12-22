@@ -1,4 +1,4 @@
-/* The release's stream player (components/system/src/play.c) on a
+/* The release's stream player on a
  * service fiber: its steps from the Wi-Fi check to the body, its
  * redirects, lists, ICY names, stall limit and end, with the same
  * player/ parsers. The native player (../playback.c) keeps the release's

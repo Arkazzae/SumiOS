@@ -1,4 +1,4 @@
-/* The release job layer (components/system/src/connect.c) for the open
+/* The release job layer for the open
  * app, on a service fiber and the room. Same calls and results: one job
  * at a time, the input copied, the result read once, cancelled when the
  * app ends, 60 s for a job (300 s for FTP) on fiber time.

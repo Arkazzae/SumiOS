@@ -1,13 +1,13 @@
-/* store.c's network part on a fiber, for the native image.
+/* The network part of the release's Store on a fiber, for the native image.
  *
  * The index is read as it downloads with components/update's JSON reader
- * and listing.c's rules: format 1; an app needs a valid id and a name; of
+ * and the release's rules: format 1; an app needs a valid id and a name; of
  * its versions, newest first, the first one whose interface this system
  * runs is kept, else the first one; a version needs all of version, api,
  * size, sha256 and a file that is relative or https. A second offer of the
  * same id makes it ambiguous, and it is not installed.
  *
- * An install reads the index again for that one id, as store.c does for
+ * An install reads the index again for that one id, as the release does for
  * the Portal, so the list itself keeps no addresses. */
 #include "app_store.h"
 #include <string.h>
@@ -28,7 +28,7 @@
 enum { JOB_LOOK, JOB_INSTALL };
 enum { ONLINE_MS = 20000, OFFLINE_MS = 1000, INDEX_MAX = 4 * 1024 * 1024, INDEX_SECONDS = 120,
        PACKAGE_SECONDS = 5 * 60 };
-/* What a version has to say, as in listing.c. */
+/* What a version has to say, as in the release. */
 enum { VERSION = 1, API = 2, SIZE = 4, SHA256 = 8, FILE_ = 16, ALL = 31 };
 /* Where os_package_t keeps what is checked. */
 _Static_assert(offsetof(os_package_t, size) == 8 && offsetof(os_package_t, id) == 36 &&

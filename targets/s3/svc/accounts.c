@@ -1,5 +1,5 @@
-/* The system's private files on the card, as the release keeps them
- * (components/system/src/direct/card.c and files.c), on the native FAT:
+/* The system's private files on the card, as the release keeps them,
+ * on the native FAT:
  *
  * - /accounts/<app>.ini and Docker's dockN.* for the direct services,
  *   read by profile_load and replaced whole by profile_store;

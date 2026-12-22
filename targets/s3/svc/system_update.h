@@ -1,5 +1,5 @@
-/* System updates over the network on the native build: update.c's online
- * flow on a fiber. The signed description comes in the release format,
+/* System updates over the network on the native build: the release updater's
+ * online flow on a fiber. The signed description comes in the release format,
  * the image is a native A/B update (../update/ota.h) written into the
  * inactive slot as it arrives. The slot is chosen only after the whole
  * file matched the description and the native verifier.
@@ -12,7 +12,7 @@
 #include "shell/link.h"
 #include "../update/ota.h"
 
-/* Where the native channel lies, as update.c's CHANNELS for the release:
+/* Where the native channel lies, as the release has them:
  * s3-stable.json and s3-test.json, each with a .sig next to it. */
 #ifndef SVC_UPDATE_CHANNELS
 #define SVC_UPDATE_CHANNELS "https://raw.githubusercontent.com/Arkazzae/SumiOS/HEAD/updates/s3-"

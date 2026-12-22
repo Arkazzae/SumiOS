@@ -1,5 +1,5 @@
-/* The release's album pictures (components/system/src/album_fetch.c and
- * os_play_album in components/system/src/play.c) on a service fiber.
+/* The release's album pictures and its os_play_album on a service
+ * fiber.
  *
  * As in the release: a station's title "Artist - Title" becomes one
  * MusicBrainz search (album.c builds it from words only), its first

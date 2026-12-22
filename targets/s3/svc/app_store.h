@@ -1,4 +1,4 @@
-/* The Store over the network on the native build: store.c's worker on a
+/* The Store over the network on the native build: the release Store's worker on a
  * fiber. It reads a source's sumios.json (docs/apps.md) and installs a
  * package where the board keeps it.
  *
@@ -17,7 +17,7 @@
 #include "shell/link.h"
 #include "../boot/loader/image.h"
 
-/* The official source, as store.c's SOURCE. Packages are relative to it. */
+/* The official source, as the release has it. Packages are relative to it. */
 #ifndef SVC_STORE_SOURCE
 #define SVC_STORE_SOURCE "https://raw.githubusercontent.com/Arkazzae/SumiOS/HEAD/"
 #endif

@@ -1,5 +1,5 @@
-/* The card side of the release FTP service (file_start, file_piece and
- * file_end from components/system/src/direct/card.c) on the native FAT in
+/* The card side of the release FTP service (file_start, file_piece
+ * and file_end) on the native FAT in
  * card/, with the release rules:
  *
  * - A get refuses a name that is already in /ftp. Its bytes go into an

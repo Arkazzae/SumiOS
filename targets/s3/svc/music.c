@@ -1,4 +1,4 @@
-/* The release's music_command (components/system/src/direct/network.c):
+/* The release's music_command:
  * what Nami's paired browser asks of the player, through the play_* calls
  * of player.c. */
 #include "direct.h"

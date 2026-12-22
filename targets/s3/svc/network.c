@@ -1,4 +1,4 @@
-/* The release seam (components/system/src/direct/network.c) on fibers.
+/* The release network seam on fibers.
  * Same signatures and results, so the direct services compile unchanged. */
 #include "direct.h"
 #include "md5.h"

@@ -76,7 +76,7 @@ static inline uint32_t cycles(void)
 
 enum {
     WIDTH = 240,
-    FIRST_LINE = 40,            /* components/board/src/panel.c */
+    FIRST_LINE = 40,            /* docs/hardware.md */
     FIRST_ROW = 53,
     LAST_ROW = FIRST_ROW + GFX_ROWS - 1,
     ROW_ORDER = 0x6c,           /* as s3_panel_init */

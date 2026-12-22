@@ -524,7 +524,7 @@ static void update_page(void)
     shell_go_home(&sh);
     CHECK(shell_request(&sh, &r) && r.ask == LINK_UPDATE_STOP);
 
-    /* The dialogs of the next start, as screen.c makes them. */
+    /* The dialogs of the next start, as the system makes them. */
     char title[64], body[160];
     shell_refuse(&sh, &(ui_dialog_t){text_back_on(l, title, sizeof title, "0.1.0-alpha.2"),
                                      text_did_not_start(l, body, sizeof body, "0.1.0-alpha.3"),
