@@ -6,7 +6,6 @@
  * the same desktop view. The complete shell frame fits in their page. */
 typedef struct {
     _Alignas(16) uint8_t white[GFX_W * GFX_ROWS / 2];
-    _Alignas(16) uint16_t columns[8 * GFX_ROWS];
     _Alignas(16) uint16_t pictures[2 * SHELL_PICTURE + SHELL_EDGE];
 } s3_home_frame_t;
 

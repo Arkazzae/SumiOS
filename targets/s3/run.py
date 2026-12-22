@@ -24,12 +24,19 @@ def identify(port):
     return connect(port)
 
 
+def display(data):
+    # The product and the RAM images send their pictures by DMA.
+    if b"@display-cpu" in data:
+        raise RuntimeError("The panel is fed by the CPU: the DMA does not work")
+
+
 def receive(line, marker, seconds, data=b""):
     end = time.monotonic() + seconds
     while marker not in data:
         if time.monotonic() >= end:
             raise RuntimeError(f"Missing {marker!r}")
         data += line.read(line.in_waiting or 1)
+        display(data)
         if b"@sumios-s3-recovery\n" in data:
             raise RuntimeError("The native rescue desktop started in RAM-only mode")
         error = re.search(rb"!(clock|panel|navigation|frame|data)\n", data)
@@ -60,6 +67,8 @@ def run(esp, image, expected, hold):
     data = receive(line, b"@first\n", 4, data)
     print(f"MEM_END to first frame {(time.perf_counter() - start)*1000:.3f} ms")
     data = receive(line, b"@interactive\n", 8, data)
+    if b"\n@display-dma\n" not in data:
+        raise RuntimeError("Missing display line")
     timing = re.search(rb"T([0-9a-f]{8}) ", data)
     if not timing:
         raise RuntimeError("Missing timing")

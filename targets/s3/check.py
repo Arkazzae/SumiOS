@@ -28,6 +28,13 @@ def preview(name, frame):
     (OUT / f"{name}.png").write_bytes(png)
 
 
+def column_order(frame):
+    """A row after row 240 x 135 frame as the board's CRCs take it: column
+    after column, as its strips go to the panel."""
+    pixels = memoryview(frame).cast("H")
+    return b"".join(pixels[x::W].tobytes() for x in range(W))
+
+
 def frames():
     raw = (OUT / "frames.rgb565").read_bytes()
     size = W * H * 2
@@ -36,7 +43,7 @@ def frames():
     result = []
     for i, name in enumerate(NAMES):
         frame = raw[i * size:(i + 1) * size]
-        result.append(zlib.crc32(frame))
+        result.append(zlib.crc32(column_order(frame)))
         preview(name, frame)
     if len(set(result)) != len(NAMES) - 1 or result[0] != result[-1]:
         raise ValueError("Navigation did not return to home")

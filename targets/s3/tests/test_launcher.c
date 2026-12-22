@@ -22,7 +22,11 @@ static void compare(int selected, int offset)
         row.tiles[i] = (ui_app_t){s3_text(views[index].name), views[index].icon};
     }
     ui_launcher(&reference, &row);
-    s3_launcher(&actual, selected, offset, "RAM", -1);
+    /* As the rescue draws it, the layer under the frame it becomes. */
+    gfx_surface_t under;
+    gfx_surface_init(&under, frame, GFX_W, GFX_H, GFX_WHITE4);
+    s3_launcher_layer(&under, selected, offset, "RAM", -1);
+    s3_launcher_expand(&actual, (const uint8_t *)frame);
 
     /* The RAM target has its own status bar above the carousel. */
     for (int i = 24 * GFX_W; i < GFX_W * GFX_H; ++i) {

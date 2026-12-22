@@ -16,6 +16,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[4]
 sys.path.insert(0, str(ROOT / "targets/s3/boot"))
+sys.path.insert(0, str(ROOT / "targets/s3"))
+from check import column_order
 FRAMES = ROOT / "build/s3/frames.rgb565"
 FRAME_SIZE = 240 * 135 * 2
 # The main stack and the deepest use of it that passes (guard.h).
@@ -43,11 +45,16 @@ def packages():
     return result
 
 
+def crc32(frame):
+    """As the board takes it of a host's frame."""
+    return zlib.crc32(column_order(frame))
+
+
 def frame_crcs(packaged):
     raw = (FRAMES.with_name("frames-apps.rgb565") if packaged else FRAMES).read_bytes()
     if len(raw) != (121 if packaged else 12) * FRAME_SIZE:
         raise ValueError("Unexpected number of native RGB565 frames")
-    crcs = [zlib.crc32(raw[i:i + FRAME_SIZE]) for i in range(0, len(raw), FRAME_SIZE)]
+    crcs = [crc32(raw[i:i + FRAME_SIZE]) for i in range(0, len(raw), FRAME_SIZE)]
     # The packaged launcher starts on System, which the tour also returns to.
     distinct = 10 if packaged else 11
     if (len(set(crcs[:12])) != distinct or crcs[0] != crcs[11] or crcs[0] != crcs[-1] or
@@ -509,13 +516,14 @@ def main():
     flash = FRAMES.with_name("flash-apps.rgb565" if args.apps else "flash.rgb565").read_bytes()
     if len(flash) != FRAME_SIZE:
         raise ValueError("Invalid flash launcher reference")
-    startup = ["S3:primary", "@ready", "@store-ready", *catalog(apps), "@first",
-               f"F{zlib.crc32(flash):08x}", "@interactive", "@timer-ok"]
+    # QEMU has no DMA here, so the CPU feeds the panel from the start.
+    startup = ["S3:primary", "@ready", "@store-ready", *catalog(apps), "@first", "@display-cpu",
+               f"F{crc32(flash):08x}", "@interactive", "@timer-ok"]
     boot(qemu, directory, "cardputer.raw", startup, stack=(STACK_FIRST,) if args.apps else ())
     polish = FRAMES.with_name("flash-apps-pl.rgb565" if args.apps else "flash-pl.rgb565").read_bytes()
     if len(polish) != FRAME_SIZE or polish == flash:
         raise ValueError("Invalid Polish launcher reference")
-    translated = [f"F{zlib.crc32(polish):08x}" if line.startswith("F") else line for line in startup]
+    translated = [f"F{crc32(polish):08x}" if line.startswith("F") else line for line in startup]
     persistence(qemu, directory, startup, translated)
     sequence = desktop(apps)
     for _ in range(2):
@@ -545,7 +553,7 @@ def main():
     if len(rescue) != FRAME_SIZE or rescue == flash:
         raise ValueError("Invalid rescue launcher reference")
     recovery = ["S3:rescue", "@recovery-check", "@recovery", "@ready", "@first",
-                f"F{zlib.crc32(rescue):08x}", "@interactive", "@timer-ok"]
+                f"F{crc32(rescue):08x}", "@interactive", "@timer-ok"]
     if apps is not None:
         boot(qemu, directory, "mapped-error.raw", recovery)
         boot(qemu, directory, "mapped-tail.raw", recovery)
@@ -565,7 +573,7 @@ def main():
     if len(stopped) != FRAME_SIZE or stopped == rescue:
         raise ValueError("Invalid reference of the rescue after three stops")
     started = ["S3:primary", "@confirmed", "S3:loader"]
-    told = [f"F{zlib.crc32(stopped):08x}" if line[0] == "F" else line for line in recovery]
+    told = [f"F{crc32(stopped):08x}" if line[0] == "F" else line for line in recovery]
     boot(qemu, directory, "stops.raw", [*started * 3, "S3:stopped three times", *told])
     boot(qemu, directory, "rejected.raw", ["S3:halt"])
 

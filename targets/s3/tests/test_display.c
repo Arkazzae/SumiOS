@@ -1,8 +1,11 @@
-/* display.c and panel.c against the model board in display_model.h. */
+/* display.c, panel.c and show.c against the model board in display_model.h. */
 #include "test.h"
 #include "gfx/stream.h"
 #include "../display.h"
 #include "../panel.h"
+#define pixels desktop_pixels /* The test has a frame of its own. */
+#include "../show.h"
+#undef pixels
 #include "../../../components/board/src/sweep.h"
 
 #define DISPLAY_MODEL
@@ -1014,6 +1017,103 @@ static void like_an_emulator(void)
     healthy();
 }
 
+/* --- show.c ----------------------------------------------------------------- */
+
+/* The desktop's side of show.c: a prepared scene. The previews run the real
+ * one through this model, tests/show_panel.c. */
+static const gfx_scene_t *prepared;
+static unsigned piece, composed, commands_before, early_window;
+
+unsigned s3_strip_piece(void)
+{
+    return prepared ? piece : 0;
+}
+
+void s3_strip(const desktop_t *d, unsigned x, unsigned columns, uint16_t *out)
+{
+    (void)d;
+    CHECK(prepared && columns == piece);
+    if (!composed++)
+        early_window += model.commands != commands_before;
+    if (prepared)
+        gfx_stream(prepared, (int)x, (int)columns, out);
+}
+
+uint32_t s3_picture_crc(const desktop_t *d, uint16_t *strip)
+{
+    s3_strip(d, 0, piece, strip);
+    return 0x12345678;
+}
+
+static bool present(void)
+{
+    composed = 0;
+    commands_before = model.commands;
+    return s3_show(NULL);
+}
+
+static void shows_a_prepared_picture(void)
+{
+    boot();
+    for (unsigned s = 0; s < SCENES; ++s) {
+        for (piece = 8; piece <= 16; piece += 8) {
+            refer(&scenes[s]);
+            prepared = &scenes[s];
+            CHECK(s3_show_start());
+            scribble_panel();
+            CHECK(present());
+            CHECK_EQ(composed, W / piece);
+            CHECK_EQ(differences(reference), 0);
+
+            /* A strip that fails, the first, a middle and the last one: all
+             * are composed again. A picture that arrives keeps the DMA. */
+            static const unsigned at[] = {1, 8, 15};
+            for (unsigned i = 0; i < 3; ++i) {
+                model.dscr_error = model.dma_transfers + at[i];
+                scribble_panel();
+                CHECK(present());
+                CHECK(composed > W / piece);
+                CHECK_EQ(differences(reference), 0);
+                CHECK(!s3_display_by_cpu());
+            }
+
+            /* s3_picture_crc gets a strip between pictures. */
+            unsigned transfers = model.transfers;
+            composed = 0;
+            commands_before = model.commands;
+            CHECK_EQ(s3_show_crc(NULL), 0x12345678);
+            CHECK_EQ(composed, 1);
+            CHECK_EQ(model.transfers, transfers);
+
+            prepared = NULL; /* Nothing to show: the panel keeps the picture. */
+            transfers = model.transfers;
+            CHECK(present());
+            CHECK_EQ(composed, 0);
+            CHECK_EQ(model.transfers, transfers);
+            CHECK_EQ(differences(reference), 0);
+            down();
+        }
+    }
+    CHECK_EQ(early_window, 0); /* The first strip before the window. */
+
+    /* Two failed pictures in a row: the CPU sends the third try. */
+    piece = 8;
+    boot();
+    refer(&scenes[0]);
+    prepared = &scenes[0];
+    CHECK(s3_show_start());
+    model.stall = true;
+    scribble_panel();
+    CHECK(present());
+    CHECK(s3_display_by_cpu());
+    CHECK_EQ(differences(reference), 0);
+    /* And when that fails too, show says so. */
+    model.cpu_stall = true;
+    CHECK(!present());
+    CHECK(s3_display_failed());
+    healthy();
+}
+
 int main(void)
 {
     fill_layers();
@@ -1035,5 +1135,6 @@ int main(void)
     fails_by_the_cpu_too();
     no_dma_at_all();
     like_an_emulator();
+    shows_a_prepared_picture();
     TEST_END();
 }

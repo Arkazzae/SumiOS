@@ -16,6 +16,7 @@
 
 static uint32_t s3_home_time(int index);
 static shell_t shell;
+static gfx_scene_t scene; /* Of the picture that is being shown. */
 static link_t links;
 static bool resume;
 static shell_config_t config = {
@@ -303,16 +304,6 @@ bool s3_home_key(desktop_t *d, os_key_t key)
     return true;
 }
 
-static void composite(const gfx_scene_t *scene, uint16_t *columns)
-{
-    for (int x = 0; x < GFX_W; x += 8) {
-        gfx_stream(scene, x, 8, columns);
-        for (int y = 0; y < GFX_H; ++y)
-            for (int i = 0; i < 8; ++i)
-                pixels[y * GFX_W + x + i] = columns[i * GFX_ROWS + y];
-    }
-}
-
 void s3_home_render(desktop_t *d)
 {
     s3_home_frame_t *frame = s3_home_frame();
@@ -336,9 +327,8 @@ void s3_home_render(desktop_t *d)
     }
     gfx_surface_t layer;
     gfx_surface_init(&layer, frame->white, GFX_W, GFX_H, GFX_WHITE4);
-    gfx_scene_t scene;
     shell_draw(&shell, &layer, &scene, d->now);
-    composite(&scene, frame->columns);
+    s3_prepare_scene(&scene);
     shell_told_t told;
     while (shell_told(&shell, &told)) {
         /* The timer task already owns SHELL_ALERT. */
@@ -360,12 +350,15 @@ bool s3_home_idle(const desktop_t *d)
 int64_t s3_home_clock(int64_t now)
 {
     s3_home_frame_t *frame = s3_home_frame();
-    if (!frame)
+    if (!frame) {
+        s3_prepare_scene(NULL);
         return INT64_MAX;
+    }
     gfx_surface_t layer;
     gfx_surface_init(&layer, frame->white, GFX_W, GFX_H, GFX_WHITE4);
     int64_t next = shell_idle_clock(&shell, &layer, now);
-    composite(&(gfx_scene_t){.white = frame->white}, frame->columns);
+    scene = (gfx_scene_t){.white = frame->white};
+    s3_prepare_scene(&scene);
     shell_redraw(&shell);
     return next;
 }

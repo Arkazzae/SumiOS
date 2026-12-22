@@ -16,7 +16,7 @@ from emulator import run as emulator
 OPTS = SimpleNamespace(port="fake", hold=0, expect_version="0.1.0-alpha.6", expect_apps=17,
                        expect_native=False)
 BOOT = b"slots: SumiOS 0.1.0-alpha.6 from system_a,\napps: found 17 listed\nReturned from app_main"
-REPORT = (b"@ready\nP008181b3 0000006c 00000001\n@first\nT00000001 00000002 00000003\n"
+REPORT = (b"@ready\nP008181b3 0000006c 00000001\n@first\n@display-dma\nT00000001 00000002 00000003\n"
           b"F00112233 00000001 00000002\nR00fcfcfc 00000000 00fcfcfc\n"
           b"F00445566 00000001 00000002\n@interactive\n@timer-ok\n")
 
@@ -87,8 +87,8 @@ class Loader(unittest.TestCase):
     def test_carousel_and_demo(self):
         expected = run.frames()
         self.assertEqual(expected, [
-            0xd8e919c9, 0x043f9cbc, 0x2eadabb3, 0xefd2ad3c, 0x17e590aa, 0xa4c90574,
-            0x86379754, 0xa7de75a9, 0x73ccef8b, 0x508a2bfd, 0x27b7f876, 0xd8e919c9,
+            0x08290992, 0x9a93e369, 0xd671e1af, 0xd11dc510, 0x7622a5ad, 0xcd3299c7,
+            0x0df58a69, 0x50b4bd0e, 0xa85c3d75, 0x3e966bc8, 0x19ac869a, 0x08290992,
         ])
         for demo in (False, True):
             series = expected[:1] if demo else expected
@@ -121,6 +121,18 @@ class Loader(unittest.TestCase):
         for token in (b"00112233", b"00fcfcfc", b"008181b3"):
             with self.assertRaises(RuntimeError):
                 self.session(ROM(REPORT.replace(token, b"00000000")), run.checked())
+
+    def test_fed_by_the_cpu(self):
+        line = b"@display-dma\n"
+        for report in (REPORT.replace(line, b"@display-cpu\n"),
+                       REPORT.replace(b"F0044", b"@display-cpu 00000001 00000002\nF0044")):
+            with self.assertRaisesRegex(RuntimeError, "fed by the CPU"):
+                self.session(ROM(report), run.checked())
+        with self.assertRaisesRegex(RuntimeError, "Missing display line"):
+            self.session(ROM(REPORT.replace(line, b"")), run.checked())
+        # Also when the way changes while the desktop runs.
+        with patch.object(OPTS, "hold", 2), self.assertRaisesRegex(RuntimeError, "fed by the CPU"):
+            self.session(ROM(REPORT + b"@tick\n@display-cpu 00000001 00000002\n@tick\n"), run.checked())
 
     def test_restore_only(self):
         rom = ROM()

@@ -18,6 +18,10 @@
 #include "shell/cities.h"
 #endif
 #include <string.h>
+#ifdef HOST
+#undef NDEBUG
+#include <assert.h>
+#endif
 #include "gfx/assets.h"
 #include "gfx/shape.h"
 #include "launcher.h"
@@ -25,8 +29,21 @@
 #include "store.h"
 #include "preferences.h"
 
-_Alignas(16) uint16_t pixels[GFX_W * BUFFER_ROWS];
+_Alignas(16) uint16_t pixels[GFX_W * PIXEL_ROWS];
 static gfx_surface_t screen;
+/* The columns a view is drawn through, see s3_strip. */
+enum { WINDOW_COLUMNS = 16 };
+static _Alignas(16) uint16_t window[WINDOW_COLUMNS * GFX_ROWS];
+/* What render prepared. */
+static struct {
+    enum { SHOWS_NOTHING, SHOWS_VIEW, SHOWS_APP, SHOWS_SCENE } kind;
+    const gfx_scene_t *scene;
+    const uint8_t *layer; /* The small launcher's. */
+    const char *name;     /* The app that stopped, or that of the last error. */
+#ifdef S3_BOOT_APPS
+    char app[sizeof ((s3_crash_t *)0)->app]; /* What `name` shows once the app is gone. */
+#endif
+} prepared;
 #define SMALL (&gfx_font_inter_12_600)
 #define BODY (&gfx_font_inter_15_600)
 enum { WHITE = 0xffff, DIM = 0xbdf7 };
@@ -167,8 +184,32 @@ static void crash_view(void)
     label(120, 128, s3_text(TEXT_CARD_ERROR_NOTE), SMALL, GFX_CENTER, DIM);
 }
 
+/* The most that 99:59:59 can count down. */
+static const int64_t long_us = INT64_C(359999000000);
+
+static unsigned left_of(const desktop_t *d, const s3_notice_t *card)
+{
+    return card->end > d->now ? (card->end - d->now + 999999) / 1000000 : 0;
+}
+
+/* When what status_time shows changes next. */
+static int64_t status_due(const desktop_t *d)
+{
+    const s3_notice_t *card = s3_notice();
+    if (card->active || card->expired) {
+        if (card->active && card->end > d->now + long_us)
+            return card->end != INT64_MAX ? card->end - long_us : INT64_MAX;
+        if (!card->active)
+            return INT64_MAX;
+        unsigned left = left_of(d, card);
+        return left ? card->end - (int64_t)(left - 1) * 1000000 : INT64_MAX;
+    }
+    os_time_t local;
+    return os_time(&local) ? d->now + 1000000 : INT64_MAX;
+}
+
 /* Show an unacknowledged alarm first, then the earliest deadline. */
-static void status_time(desktop_t *d)
+static void status_time(const desktop_t *d)
 {
     const s3_notice_t *card = s3_notice();
     if (card->active || card->expired) {
@@ -176,19 +217,16 @@ static void status_time(desktop_t *d)
         gfx_style_t style = {SMALL, GFX_LEFT, 0, {card->colour, 255}};
         const char *name = card->expired ? card->alert : card->title;
         gfx_text_ellipsis(&screen, 12, 17, name, strlen(name), card->expired ? 127 : 68, &style);
-        if (card->active && card->end > d->now + INT64_C(359999000000)) {
+        if (card->active && card->end > d->now + long_us) {
             gfx_style_t detail = {SMALL, GFX_RIGHT, 0, {WHITE, 255}};
             gfx_text_ellipsis(&screen, 142, 17, card->line, strlen(card->line), 60, &detail);
-            if (card->end != INT64_MAX)
-                d->next_draw = card->end - INT64_C(359999000000);
         } else if (card->active) {
-            unsigned left = card->end > d->now ? (card->end - d->now + 999999) / 1000000 : 0;
+            unsigned left = left_of(d, card);
             char remaining[] = "00:00:00";
             pair(remaining, left / 3600);
             pair(remaining + 3, left / 60 % 60);
             pair(remaining + 6, left % 60);
             label(142, 17, remaining + (left < 3600 ? 3 : 0), SMALL, GFX_RIGHT, WHITE);
-            d->next_draw = left ? card->end - (int64_t)(left - 1) * 1000000 : INT64_MAX;
         }
     } else {
         os_time_t local;
@@ -197,7 +235,6 @@ static void status_time(desktop_t *d)
             pair(hhmm, local.hour);
             pair(hhmm + 3, local.minute);
             label(100, 17, hhmm, SMALL, GFX_CENTER, DIM);
-            d->next_draw = d->now + 1000000;
         } else if (d->selection == SYSTEM) {
             label(101, 17, s3_text(TEXT_OPEN_HOME), SMALL, GFX_CENTER, DIM);
         }
@@ -521,11 +558,43 @@ static void sense(desktop_t *d)
         d->motion = MOTION_LOADING;
 }
 
-void render(desktop_t *d, int offset)
+/* The small launcher's layer, in the shell's frame where there is a page. */
+static void prepare_launcher(const desktop_t *d, int offset, const char *storage, int battery)
 {
-    bool app = running(d->view);
-    gfx_surface_init(&screen, pixels, GFX_W, app ? BUFFER_ROWS : GFX_H, GFX_RGB565);
-    d->next_draw = INT64_MAX;
+#ifdef S3_BOOT_APPS
+    s3_home_frame_t *frame = s3_home_frame();
+    if (!frame) /* A service has not given the page back yet. */
+        return;
+    uint8_t *packed = frame->white;
+#else
+    uint8_t *packed = (uint8_t *)pixels;
+#endif
+    gfx_surface_t layer;
+    gfx_surface_init(&layer, packed, GFX_W, GFX_H, GFX_WHITE4);
+    s3_launcher_layer(&layer, d->selection, offset, storage, battery);
+    prepared.layer = packed;
+    prepared.kind = SHOWS_VIEW;
+}
+
+#ifdef S3_BOOT_APPS
+/* Whether the view is System's own page. */
+static bool system_page(const desktop_t *d)
+{
+#ifdef S3_CARD
+    if (d->music || s3_voice()->state != VOICE_CLOSED || s3_portal()->state != USB_OFF ||
+        s3_transfer()->state != LINK_CLOSED || d->card != CARD_CLOSED)
+        return false;
+#endif
+    return d->view == SYSTEM && !d->settings && d->motion < MOTION_LOADING &&
+           !d->setting_time && !d->crash;
+}
+#endif
+
+/* Draws the prepared view on `screen`, the whole frame or a window of it. It
+ * may only read state, as it runs once a window. Paths would be rounded
+ * differently at a window's edge, so none are drawn here. */
+static void view(const desktop_t *d)
+{
 #ifdef S3_CARD
     if (d->audio_error != AUDIO_OK) {
         gfx_clear(&screen, 0);
@@ -538,7 +607,7 @@ void render(desktop_t *d, int offset)
     if (d->stopped) {
         gfx_clear(&screen, 0);
 #ifdef S3_BOOT_APPS
-        label(120, 56, s3_home_name(d->stopped_app), BODY, GFX_CENTER, WHITE);
+        label(120, 56, prepared.name, BODY, GFX_CENTER, WHITE);
         label(120, 78, s3_text(d->stopped_app[0] ? TEXT_CARD_STOPPED : TEXT_CARD_RESTARTED), SMALL,
               GFX_CENTER, WHITE);
 #else /* The rescue, after the loader has counted. */
@@ -548,30 +617,10 @@ void render(desktop_t *d, int offset)
         label(120, 111, s3_text(TEXT_BACK), SMALL, GFX_CENTER, DIM);
         return;
     }
-#ifdef S3_BOOT_APPS
-    s3_wall_update(d->now);
-    if (d->view == HOME && d->shell) {
-        s3_home_render(d);
-        return;
-    }
-#endif
-    if (app) {
-        d->next_draw = s3_app_draw(&screen, d->now,
-                                   d->motion == MOTION_READING ? &d->tilt : NULL);
-        sense(d);
-        return;
-    }
     if (d->view == HOME) {
-#ifdef S3_RECOVERY
-        s3_launcher(&screen, d->selection, offset, "Rescue RAM", -1);
-#else
-        enum s3_storage storage = s3_storage();
-        s3_launcher(&screen, d->selection, offset, storage == S3_FLASH ? "Flash" :
-                    storage == S3_PENDING ? s3_text(TEXT_SAVING) :
-                    storage == S3_FAILED ? s3_text(TEXT_RAM_ONLY) : "RAM", d->battery);
-#ifdef S3_BOOT_APPS
+        s3_launcher_expand(&screen, prepared.layer);
+#if defined(S3_BOOT_APPS) && !defined(S3_RECOVERY)
         status_time(d);
-#endif
 #endif
         return;
     }
@@ -643,9 +692,8 @@ void render(desktop_t *d, int offset)
         row(44, "ESP32-S3", d->mhz == 240 ? "240 MHz" : d->mhz == 160 ? "160 MHz" :
                            d->mhz == 80 ? "80 MHz" : "40 MHz");
 #ifdef S3_BOOT_APPS
-        s3_crash_t crash;
-        if (s3_crash_last(&crash))
-            row(66, s3_text(TEXT_CARD_LAST_ERROR), s3_home_name(crash.app));
+        if (prepared.name)
+            row(66, s3_text(TEXT_CARD_LAST_ERROR), prepared.name);
         else
 #endif
         row(66, s3_text(TEXT_DISPLAY), "240 x 135");
@@ -667,6 +715,155 @@ void render(desktop_t *d, int offset)
         label(10, 126, s3_text(TEXT_RESET), SMALL, GFX_LEFT, DIM);
         label(230, 126, s3_text(d->running ? TEXT_PAUSE : TEXT_START), SMALL, GFX_RIGHT, WHITE);
     }
+}
+
+#ifdef HOST
+unsigned s3_renders; /* For the test: a picture is rendered once. */
+#endif
+
+void render(desktop_t *d, int offset)
+{
+#ifdef HOST
+    ++s3_renders;
+#endif
+    bool app = running(d->view);
+    d->next_draw = INT64_MAX;
+    prepared.kind = SHOWS_VIEW;
+    prepared.name = NULL;
+#ifdef S3_CARD
+    if (d->audio_error != AUDIO_OK)
+        return;
+#endif
+    if (d->stopped) {
+#ifdef S3_BOOT_APPS
+        prepared.name = s3_home_name(d->stopped_app);
+#endif
+        return;
+    }
+#ifdef S3_BOOT_APPS
+    s3_wall_update(d->now);
+    if (d->view == HOME && d->shell) {
+        prepared.kind = SHOWS_NOTHING; /* Until the scene is there. */
+        s3_home_render(d);
+        return;
+    }
+#endif
+    if (app) {
+        gfx_surface_init(&screen, pixels, GFX_W, BUFFER_ROWS, GFX_RGB565);
+        d->next_draw = s3_app_draw(&screen, d->now,
+                                   d->motion == MOTION_READING ? &d->tilt : NULL);
+        sense(d);
+        prepared.kind = SHOWS_APP;
+        return;
+    }
+    if (d->view == HOME) {
+        prepared.kind = SHOWS_NOTHING;
+#ifdef S3_RECOVERY
+        prepare_launcher(d, offset, "Rescue RAM", -1);
+#else
+        enum s3_storage storage = s3_storage();
+        prepare_launcher(d, offset, storage == S3_FLASH ? "Flash" :
+                         storage == S3_PENDING ? s3_text(TEXT_SAVING) :
+                         storage == S3_FAILED ? s3_text(TEXT_RAM_ONLY) : "RAM", d->battery);
+#ifdef S3_BOOT_APPS
+        /* Without the page the panel keeps its picture. Try again. */
+        d->next_draw = prepared.kind == SHOWS_NOTHING ? d->now + 100000 : status_due(d);
+#endif
+#endif
+        return;
+    }
+#ifdef S3_BOOT_APPS
+    /* The library may take the page back and read its shelf again. */
+    s3_crash_t crash;
+    if (system_page(d) && s3_crash_last(&crash)) {
+        memcpy(prepared.app, crash.app, sizeof prepared.app);
+        prepared.name = s3_home_name(prepared.app);
+    }
+#endif
+}
+
+void s3_prepare_scene(const gfx_scene_t *scene)
+{
+    prepared.scene = scene;
+    prepared.kind = scene ? SHOWS_SCENE : SHOWS_NOTHING;
+}
+
+unsigned s3_strip_piece(void)
+{
+    return prepared.kind == SHOWS_NOTHING ? 0 : prepared.kind == SHOWS_VIEW ? WINDOW_COLUMNS : 8;
+}
+
+/* A 240 x 135 surface on the window's memory: every pixel of the columns from
+ * `x` lands there, and the clip keeps the others out. */
+static void window_at(unsigned x, unsigned columns)
+{
+    gfx_surface_init(&screen, window, GFX_W, GFX_H, GFX_RGB565);
+    screen.stride = (uint16_t)(columns * sizeof *window);
+    screen.pixels = (void *)((uintptr_t)window - x * sizeof *window);
+    screen.clip = (gfx_rect_t){(int16_t)x, 0, (int16_t)columns, GFX_H};
+}
+
+void s3_strip(const desktop_t *d, unsigned x, unsigned columns, uint16_t *out)
+{
+#ifdef HOST
+    assert(prepared.kind != SHOWS_NOTHING);
+#endif
+    static const gfx_app_layer_t layer = {.rgb565 = pixels};
+    static const gfx_scene_t app = {.app = &layer};
+    if (prepared.kind == SHOWS_SCENE) {
+        gfx_stream(prepared.scene, (int)x, (int)columns, out);
+    } else if (prepared.kind == SHOWS_APP) {
+        gfx_stream(&app, (int)x, (int)columns, out);
+    } else if (prepared.kind == SHOWS_VIEW) {
+        window_at(x, columns);
+        view(d);
+        /* The window has rows, the strip columns. The row after the last
+         * one is off the glass. */
+        for (unsigned i = 0; i < columns; ++i, out += GFX_ROWS) {
+            const uint16_t *in = window + i;
+            for (unsigned y = 0; y < GFX_H; ++y, in += columns)
+                out[y] = *in;
+            for (unsigned y = GFX_H; y < GFX_ROWS; ++y)
+                out[y] = 0;
+        }
+    }
+}
+
+void s3_whole(const desktop_t *d)
+{
+    if (prepared.kind != SHOWS_VIEW) /* An app is on `pixels` already. */
+        return;
+    gfx_surface_init(&screen, pixels, GFX_W, GFX_H, GFX_RGB565);
+    view(d);
+}
+
+static uint32_t crc_pixel(uint32_t crc, uint16_t pixel)
+{
+    crc ^= pixel;
+    for (unsigned i = 0; i < 16; ++i)
+        crc = (crc >> 1) ^ (crc & 1 ? 0xedb88320u : 0);
+    return crc;
+}
+
+uint32_t s3_picture_crc(const desktop_t *d, uint16_t *strip)
+{
+    uint32_t crc = ~0u;
+    for (unsigned x = 0; x < GFX_W; x += WINDOW_COLUMNS) {
+        s3_strip(d, x, WINDOW_COLUMNS, strip);
+        for (unsigned i = 0; i < WINDOW_COLUMNS; ++i)
+            for (unsigned y = 0; y < GFX_H; ++y)
+                crc = crc_pixel(crc, strip[i * GFX_ROWS + y]);
+    }
+    return ~crc;
+}
+
+uint32_t s3_frame_crc(const uint16_t *frame)
+{
+    uint32_t crc = ~0u;
+    for (unsigned x = 0; x < GFX_W; ++x)
+        for (unsigned y = 0; y < GFX_H; ++y)
+            crc = crc_pixel(crc, frame[y * GFX_W + x]);
+    return ~crc;
 }
 
 bool dispatch(desktop_t *d, int key)
@@ -880,17 +1077,87 @@ bool dispatch_event(desktop_t *d, const os_key_t *event)
 
 #ifdef HOST
 #include <stdio.h>
+#include <stdlib.h>
+
+/* The last picture composed, row after row, as the files have it. */
+static uint16_t shown[GFX_W * GFX_H];
+/* tests/show_panel.c */
+const char *s3_panel_check(const desktop_t *d, const uint16_t *want, bool failures);
+
+/* The whole picture in strips of `piece` columns, from either side. Memory
+ * that a strip leaves unwritten shows as `poison`. */
+static void by_strips(const desktop_t *d, uint16_t *out, unsigned piece, bool backwards, int poison)
+{
+    static _Alignas(16) uint16_t strip[16 * GFX_ROWS];
+    for (unsigned i = 0; i < GFX_W / piece; ++i) {
+        unsigned x = (backwards ? GFX_W / piece - 1 - i : i) * piece;
+        memset(strip, poison, sizeof strip);
+        s3_strip(d, x, piece, strip);
+        for (unsigned column = 0; column < piece; ++column)
+            for (unsigned y = 0; y < GFX_H; ++y)
+                out[y * GFX_W + x + column] = strip[column * GFX_ROWS + y];
+    }
+}
+
+static void expect(bool same, const char *name, const char *what)
+{
+    if (same)
+        return;
+    fprintf(stderr, "Picture %s: %s\n", name, what);
+    exit(1);
+}
+
+/* Composes the prepared picture into `shown`: twice by strips and, for a view,
+ * once whole by the same code. All must agree, and the strips may change
+ * nothing. Then the picture goes through the model panel. */
+static void compose(const desktop_t *d, const char *name)
+{
+    if (!s3_strip_piece())
+        return; /* The panel keeps its picture. */
+    static uint16_t again[GFX_W * GFX_H], before[GFX_W * PIXEL_ROWS], strip[16 * GFX_ROWS];
+    static desktop_t state;
+#ifdef S3_BOOT_APPS
+    /* `window` is not planned for the modes with an app (tools/ram/buffers.json). */
+    expect(prepared.kind != SHOWS_VIEW || !*s3_app_id(), name, "a view is drawn while an app is open");
+#endif
+    memcpy(before, pixels, sizeof pixels);
+    memcpy(&state, d, sizeof state);
+    by_strips(d, shown, s3_strip_piece(), false, 0xa5);
+    by_strips(d, again, 16, true, 0x5a);
+    expect(!memcmp(shown, again, sizeof shown), name, "two compositions differ");
+    expect(!memcmp(before, pixels, sizeof pixels), name, "a strip wrote to the app's frame");
+    expect(s3_picture_crc(d, strip) == s3_frame_crc(shown), name, "the CRC differs");
+    if (prepared.kind == SHOWS_APP) {
+        expect(!memcmp(shown, pixels, sizeof shown), name, "not the app's frame");
+    } else if (prepared.kind == SHOWS_VIEW) {
+        s3_whole(d);
+        expect(!memcmp(shown, pixels, sizeof shown), name, "strips differ from the whole picture");
+        /* The layer of the small launcher may lie in `pixels`. */
+        memcpy(pixels, before, sizeof pixels);
+    }
+    expect(!memcmp(&state, d, sizeof state), name, "composing changed the desktop");
+    /* The failures once for each way a picture is made. */
+    static unsigned failed;
+    unsigned kind = prepared.kind == SHOWS_VIEW && d->view == HOME && !d->stopped ? 1u : 2u << prepared.kind;
+    const char *why = s3_panel_check(d, shown, !(failed & kind));
+    failed |= kind;
+    expect(!why, name, why);
+}
+
 static bool preview(const char *path, desktop_t *d, const char *status)
 {
     FILE *out = fopen(path, "wb");
     if (status) {
-        gfx_surface_init(&screen, pixels, GFX_W, GFX_H, GFX_RGB565);
-        s3_launcher(&screen, d->selection, 0, status, d->battery);
+        prepared.kind = SHOWS_NOTHING;
+        prepare_launcher(d, 0, status, d->battery);
 #ifdef S3_BOOT_APPS
-        status_time(d);
+        int64_t due = status_due(d);
+        if (due != INT64_MAX)
+            d->next_draw = due;
 #endif
     }
-    return out && fwrite(pixels, VISIBLE_BYTES, 1, out) == 1 && !fclose(out);
+    compose(d, path);
+    return out && fwrite(shown, VISIBLE_BYTES, 1, out) == 1 && !fclose(out);
 }
 
 #ifdef S3_LIBRARY
@@ -936,15 +1203,29 @@ int main(int argc, char **argv)
             return 1;
         }
         render(&d, 0);
-        if (fwrite(pixels, VISIBLE_BYTES, 1, stdout) != 1)
+        char name[32];
+        snprintf(name, sizeof name, "frame %u", i);
+        compose(&d, name);
+        if (fwrite(shown, VISIBLE_BYTES, 1, stdout) != 1)
             return 1;
+#ifdef S3_BOOT_APPS
+        if (s3_home_idle(&d)) {
+            s3_home_clock(d.now);
+            snprintf(name, sizeof name, "idle clock %u", i);
+            compose(&d, name);
+        }
+#endif
     }
     for (unsigned i = COUNTDOWN; i <= last(); ++i) {
         if (!dispatch(&d, S3_KEY_UP))
             return 1;
-        render(&d, -38);
-        render(&d, -10);
-        render(&d, 0);
+        static const int offsets[] = {-38, -10, 0};
+        for (unsigned k = 0; k < 3; ++k) {
+            render(&d, offsets[k]);
+            char name[40];
+            snprintf(name, sizeof name, "launcher %u offset %d", i, offsets[k]);
+            compose(&d, name);
+        }
     }
     s3_tools_test();
 #ifdef S3_CARD

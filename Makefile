@@ -540,13 +540,14 @@ $(BUILD)/test_s3_display_probe: tests/device/display/test_results.py tests/devic
 	  "$(PYTHON)" > $@
 	@chmod +x $@
 
-# display.c and panel.c against a model of the pads, SPI2, GDMA and the panel.
+# display.c, panel.c and show.c against a model of the pads, SPI2, GDMA and the panel.
 $(BUILD)/test_s3_display: targets/s3/tests/test_display.c targets/s3/tests/display_model.h \
                           targets/s3/display.c targets/s3/display.h targets/s3/panel.c targets/s3/panel.h \
+                          targets/s3/show.c targets/s3/show.h targets/s3/desktop.h \
                           targets/s3/clock.h components/board/src/sweep.h tests/test.h $(HEADERS) $(OBJECTS)
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) $(SAN) -DS3_PANEL_TEST -DS3_DISPLAY_TEST -DS3_COLD_BOOT -Icomponents/board/src -o $@ $< \
-	    targets/s3/display.c targets/s3/panel.c $(OBJECTS) $(LDLIBS)
+	    targets/s3/display.c targets/s3/panel.c targets/s3/show.c $(OBJECTS) $(LDLIBS)
 
 # The chip's RAM ranges and the product's buffers, as the builds take them.
 $(BUILD)/ram/ram_plan.h: tools/ram/plan.py tools/ram/chip.json tools/ram/modes.json tools/ram/buffers.json

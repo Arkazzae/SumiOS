@@ -1,5 +1,5 @@
 #pragma once
-#include "gfx/types.h"
+#include "gfx/stream.h"
 #include "sumios/system.h"
 #include "sumios/key.h"
 #ifdef S3_CARD
@@ -56,7 +56,14 @@ enum { BUFFER_ROWS = GFX_ROWS };
 #else
 enum { BUFFER_ROWS = GFX_H };
 #endif
-extern uint16_t pixels[GFX_W * BUFFER_ROWS];
+/* The open app's frame. gfx_stream reads GFX_ROWS rows of it, so only the
+ * rescue, which keeps its whole frame, does without the last one. */
+#ifdef S3_RECOVERY
+enum { PIXEL_ROWS = BUFFER_ROWS };
+#else
+enum { PIXEL_ROWS = GFX_ROWS };
+#endif
+extern uint16_t pixels[GFX_W * PIXEL_ROWS];
 enum { GO_HOME = 0xffff };
 bool dispatch_event(desktop_t *d, const os_key_t *event);
 bool dispatch(desktop_t *d, int key);
@@ -67,7 +74,28 @@ bool s3_launch(desktop_t *d);
 void s3_select(desktop_t *d, unsigned selection);
 void s3_reselect(desktop_t *d);
 #endif
+
+/* A picture is made in two steps. render does what changes state, once a
+ * picture: the open app draws, the shell composes its scene and the small
+ * launcher draws its layer. Then s3_strip makes any columns of it any number
+ * of times, and reads state only. Nothing may run in between that changes what
+ * the picture shows, or takes the app page. */
 void render(desktop_t *d, int offset);
+/* `columns` columns from `x`, both multiples of 8, at most 16 columns: GFX_ROWS
+ * pixels from the top of each, as gfx_stream writes them. */
+void s3_strip(const desktop_t *d, unsigned x, unsigned columns, uint16_t *out);
+/* The columns s3_strip does best in one call, or 0 with nothing to show. */
+unsigned s3_strip_piece(void);
+/* The whole picture on `pixels`, for an image that keeps a frame. */
+void s3_whole(const desktop_t *d);
+/* The next picture is this scene, which stays until the next render. NULL for
+ * no picture. */
+void s3_prepare_scene(const gfx_scene_t *scene);
+/* CRC-32 of the 240 x 135 pixels column after column, two bytes each, low byte
+ * first. Of a prepared picture, composed into `strip` of 16 columns, or of a
+ * whole frame. */
+uint32_t s3_picture_crc(const desktop_t *d, uint16_t *strip);
+uint32_t s3_frame_crc(const uint16_t *frame);
 bool exercise(desktop_t *d, unsigned step);
 #ifdef S3_BOOT_APPS
 enum { FRAME_COUNT = 121 };

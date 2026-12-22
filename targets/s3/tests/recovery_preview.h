@@ -10,6 +10,7 @@ static bool recovery_picture(desktop_t *d, const char *name)
     char path[512];
     const char *folder = getenv("S3_RECOVERY_FRAMES");
     render(d, 0);
+    compose(d, name);
     return !folder || (snprintf(path, sizeof path, "%s/%s-%s.rgb565", folder, name,
                                          s3_preferences()->language) < (int)sizeof path &&
                        preview(path, d, NULL));
@@ -24,6 +25,19 @@ static bool recovery_type(desktop_t *d, const char *s)
     return true;
 }
 
+/* An error of `app`, as the start after it finds and keeps it. */
+static bool recovery_crash(s3_crash_t *crash, const char *app)
+{
+    s3_crash_boot(1, 0x1a2b3c4d, (char[32]){"0.1.0-alpha.6"});
+    s3_crash_app(app, "1.2.0");
+    s3_fault_record(S3_CRASH_FAULT, 0x43001234, 0x8037abcd, 28, 0x10);
+    s3_crash_boot(3, 0x1a2b3c4d, (char[32]){"0.1.0-alpha.6"});
+    if (!s3_crash_take(crash))
+        return false;
+    s3_crash_keep(crash);
+    return true;
+}
+
 static bool recovery_errors(desktop_t *d)
 {
     /* No record, no row and no page. */
@@ -31,14 +45,9 @@ static bool recovery_errors(desktop_t *d)
     if (!dispatch(d, S3_KEY_ENTER) || d->view != SYSTEM ||
         dispatch(d, 'E') || d->crash || !dispatch(d, S3_KEY_ESC))
         return false;
-    s3_crash_boot(1, 0x1a2b3c4d, (char[32]){"0.1.0-alpha.6"});
-    s3_crash_app("snake", "1.2.0");
-    s3_fault_record(S3_CRASH_FAULT, 0x43001234, 0x8037abcd, 28, 0x10);
-    s3_crash_boot(3, 0x1a2b3c4d, (char[32]){"0.1.0-alpha.6"});
     s3_crash_t crash;
-    if (!s3_crash_take(&crash))
+    if (!recovery_crash(&crash, "snake"))
         return false;
-    s3_crash_keep(&crash);
 
     /* The small launcher: any key clears the message and does nothing else. */
     unsigned selection = d->selection;
@@ -57,6 +66,10 @@ static bool recovery_errors(desktop_t *d)
         !dispatch(d, 'E') || !d->crash || !recovery_picture(d, "record") ||
         dispatch(d, 'T') || !dispatch(d, S3_KEY_ESC) || d->crash || d->view != SYSTEM ||
         !dispatch(d, 'e') || !dispatch(d, GO_HOME) || d->crash || d->view != HOME)
+        return false;
+    /* The name of an app that was removed since comes from the record itself. */
+    if (!recovery_crash(&crash, "gone") || !dispatch(d, S3_KEY_ENTER) || !recovery_picture(d, "gone") || !prepared.name ||
+        strcmp(prepared.name, "gone") || !dispatch(d, GO_HOME))
         return false;
     s3_app_save(S3_SYSTEM_ID, "crash", NULL, 0);
     return d->selection == selection;

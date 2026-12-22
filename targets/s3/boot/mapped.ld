@@ -16,8 +16,10 @@ SECTIONS {
         *(.text.s3_apps_* .text.s3_app_open .text.s3_official_named .text.official_named_*)
         *(.text.ota_* .text.card_* .text.s3_guard_boot .text.s3_guard_start .text.s3_store_erase)
         *(.text.s3_guard_watch .text.s3_stack_used .text.s3_stack_report)
-        *(.text.s3_launcher .text.s3_tool_*)
+        *(.text.s3_launcher* .text.s3_tool_*)
         *(.text.render .text.render.* .text.dispatch_event .text.dispatch_event.*)
+        /* What composes a picture's views. The display driver stays in RAM. */
+        *(.text.view .text.view.* .text.crash_view .text.s3_strip .text.s3_whole)
         *(.text.gfx_* .text.ui_* .text.player_*)
         *(.text.city_* .text.find_* .text.os_city_* .text.s3_wall_* .text.s3_city_*)
         *(.text.s3_strto* .text.s3_decimal .text.s3_snprintf)

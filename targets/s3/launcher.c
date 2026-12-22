@@ -77,27 +77,23 @@ const uint8_t *s3_home_cover(int index, uint8_t *room)
 }
 #endif
 
-void s3_launcher(gfx_surface_t *surface, unsigned selection, int offset, const char *storage,
-                 int battery)
+void s3_launcher_layer(gfx_surface_t *layer, unsigned selection, int offset, const char *storage,
+                       int battery)
 {
-    /* Borrow the start of the frame for the shell's packed 4-bit layer.
-     * Expand backwards so unread pixel pairs are never overwritten. */
-    gfx_surface_t layer;
-    gfx_surface_init(&layer, surface->pixels, GFX_W, GFX_H, GFX_WHITE4);
-    gfx_clear(&layer, 0);
+    gfx_clear(layer, 0);
     gfx_style_t status = {&gfx_font_inter_12_600, GFX_LEFT, 0, {11, 255}};
-    gfx_text(&layer, 12, 17, "SumiOS", 6, &status);
+    gfx_text(layer, 12, 17, "SumiOS", 6, &status);
     status.align = GFX_RIGHT;
     int right = 228;
 #if defined(S3_FLASH_STORE) || defined(HOST)
     if (battery >= 0) {
-        ui_battery(&layer, battery, UI_STATUS, UI_OUTLINE, UI_BACKGROUND);
+        ui_battery(layer, battery, UI_STATUS, UI_OUTLINE, UI_BACKGROUND);
         right = 201;
     }
 #else
     (void)battery;
 #endif
-    gfx_text(&layer, right, 17, storage, strlen(storage), &status);
+    gfx_text(layer, right, 17, storage, strlen(storage), &status);
     int count = VIEW_END - COUNTDOWN;
 #ifdef S3_BOOT_APPS
     count += s3_apps_count();
@@ -118,15 +114,23 @@ void s3_launcher(gfx_surface_t *surface, unsigned selection, int offset, const c
 #endif
         row.tiles[i] = (ui_app_t){s3_text(views[app].name), views[app].icon};
     }
-    ui_launcher_tiles(&layer, &row, NULL, NULL);
+    ui_launcher_tiles(layer, &row, NULL, NULL);
+}
+
+void s3_launcher_expand(gfx_surface_t *surface, const uint8_t *packed)
+{
+    const gfx_rect_t c = surface->clip;
     uint16_t grey[16];
     for (unsigned i = 0; i < 16; ++i)
         grey[i] = gfx_grey(i);
-    const uint8_t *packed = layer.pixels;
-    uint16_t *out = surface->pixels;
-    for (int i = GFX_W * GFX_H / 2 - 1; i >= 0; --i) {
-        uint8_t pair = packed[i];
-        out[2 * i + 1] = grey[pair >> 4];
-        out[2 * i] = grey[pair & 15];
+    /* Backwards, so that a layer under the surface is never overwritten
+     * before it is read. */
+    for (int y = c.y + c.h - 1; y >= c.y; --y) {
+        uint16_t *out = (uint16_t *)(void *)((uint8_t *)surface->pixels + y * surface->stride);
+        for (int x = c.x + c.w - 2; x >= c.x; x -= 2) {
+            uint8_t pair = packed[(y * GFX_W + x) / 2];
+            out[x + 1] = grey[pair >> 4];
+            out[x] = grey[pair & 15];
+        }
     }
 }

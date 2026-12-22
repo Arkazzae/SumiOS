@@ -12,7 +12,8 @@ mkdir -p "$out"
 "$python" -B dictionaries.py "$out/compact/text"
 cc $common labels.c "$out/text/text.c" "$gfx/assets/font_inter_17_600.c" "$gfx/assets/latin.c" -o "$out/labels"
 "$out/labels" > "$out/labels.c"
-cc $common -DHOST $render -o "$out/preview"
+panel_objects "$out/panel"
+cc $common -DHOST $render "$out"/panel/*.o -o "$out/preview"
 "$out/preview" "$out/flash.rgb565" "$out/rescue.rgb565" "$out/flash-pl.rgb565" \
     "$out/settings-pl.rgb565" "$out/rescue-stopped.rgb565" > "$out/frames.rgb565"
 "$python" -B check.py
@@ -21,7 +22,8 @@ cc $common -I../../apps/qr -ffreestanding -fno-builtin app_test.c memory.c ${ren
 for mode in ram demo; do
     demo=0
     if [ "$mode" = demo ]; then demo=1; fi
-    program "$out/$mode" -DDEMO="$demo" runtime.c scheduler.c idle.S keys.c $keymap bus.c panel.c memory.c $awake $render "$gfx/src/fill_s3.S"
+    program "$out/$mode" -DDEMO="$demo" -I../../components/board/src runtime.c scheduler.c idle.S keys.c \
+        $keymap bus.c panel.c $strips memory.c $awake $render $stream_s3 "$gfx/src/fill_s3.S"
     xtensa-esp32s3-elf-nm -n "$out/$mode.elf" | grep -E ' (_start|bss_start|bss_end|stack_top)$'
 done
 # Fibers, the service seam and the release Weather files as objects. The
@@ -53,6 +55,7 @@ if [ "$#" -eq 1 ]; then
     "$python" -BS net/page.py "$out/s3_page.h"
     shell_objects board "$cc" $freestanding -Dsnprintf=s3_snprintf
     # Compile each app with its own dictionary. Do not pick up tests or stale objects.
+    panel_objects "$out/panel-apps" $sanitize
     native=$("$python" -B boot/catalog/bind.py --host "$out/boot/apps")
     objects=
     for id in $native; do
@@ -72,7 +75,7 @@ if [ "$#" -eq 1 ]; then
         tests/host_apps.c -DS3_HOST_APPS="\"$out/boot/apps/apps.bin\"" card/apps.c boot/catalog/gate.c \
         boot/catalog/absent.c ../../components/system/src/library.c ../../components/system/src/catalog.c \
         $network ../../components/update/src/json.c \
-        "$out"/shell/host/s3shell-*.o $objects -lm -o "$out/preview-apps"
+        "$out"/shell/host/s3shell-*.o "$out"/panel-apps/*.o $objects -lm -o "$out/preview-apps"
     "$out/preview-apps" "$out/flash-apps.rgb565" "$out/system-apps.rgb565" \
         "$out/card.rgb565" "$out/card-pl.rgb565" "$out/check-pl.rgb565" "$out/battery.rgb565" \
         "$out/record-pl.rgb565" "$out/voice-pl.rgb565" "$out/player-pl.rgb565" \

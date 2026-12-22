@@ -10,8 +10,12 @@
 #include "preferences.h"
 #include "battery.h"
 #include "speaker.h"
-#ifdef S3_CARD
+#ifndef S3_RECOVERY
+#include "display.h"
+#include "show.h"
+#endif
 #include <string.h>
+#ifdef S3_CARD
 #include "voice.h"
 #include "pcm.h"
 #include "transfer.h"
@@ -89,24 +93,65 @@ void s3_stack_report(unsigned when)
 }
 #endif
 
-static unsigned checksum(void)
-{
-    const unsigned char *p = (const unsigned char *)pixels;
-    unsigned crc = ~0u;
-    for (unsigned i = 0; i < VISIBLE_BYTES; i++) {
-        crc ^= p[i];
-        for (unsigned j = 0; j < 8; j++)
-            crc = (crc >> 1) ^ (crc & 1 ? 0xedb88320u : 0);
-    }
-    return ~crc;
-}
-
 static bool guarded(void)
 {
     for (unsigned i = 0; i < 16; ++i)
         if (stack_guard[i] != 0xace0face)
             return false;
     return true;
+}
+
+#ifndef S3_RECOVERY
+/* Which way the pictures go to the panel: a line after the first picture and
+ * again when it changes, then with what the DMA's failure left. */
+static struct {
+    bool told, cpu;
+} way;
+
+static void tell_way(void)
+{
+    uint32_t raw[2];
+    s3_display_fault(&raw[0], &raw[1]);
+    char line[] = "@display-dma 00000000 00000000\n";
+    bool cpu = s3_display_by_cpu();
+    if (cpu)
+        memcpy(line + 9, "cpu", 3);
+    if (!way.told && !(raw[0] | raw[1])) {
+        line[12] = '\n';
+        line[13] = 0;
+    } else {
+        for (unsigned i = 0; i < 2; ++i)
+            for (unsigned j = 0; j < 8; ++j)
+                line[13 + i*9 + j] = "0123456789abcdef"[(raw[i] >> (28 - j*4)) & 15];
+    }
+    way.told = true;
+    way.cpu = cpu;
+    send(line);
+}
+#endif
+
+/* What changes state for one picture. The rescue then draws its whole frame. */
+static void prepare(desktop_t *d, int offset)
+{
+    render(d, offset);
+#ifdef S3_RECOVERY
+    s3_whole(d);
+#endif
+}
+
+/* Shows the prepared picture. False if the panel does not take it, or if the
+ * stack has run over its guard. */
+static bool show(const desktop_t *d)
+{
+#ifdef S3_RECOVERY
+    (void)d;
+    return guarded() && s3_panel_draw(pixels);
+#else
+    bool ok = s3_show(d);
+    if (way.told && way.cpu != s3_display_by_cpu())
+        tell_way();
+    return ok && guarded();
+#endif
 }
 
 enum { TIMERS, INPUT, SENSOR, SAVE,
@@ -289,7 +334,7 @@ static void light(void *context, uint32_t now)
 #ifdef S3_BOOT_APPS
     if (state == AWAKE_DARK && s3_home_idle(s->desktop)) {
         next = s3_home_clock(s->desktop->now);
-        if (!guarded() || !s3_panel_draw(pixels))
+        if (!show(s->desktop))
             s->failed = true;
         state = AWAKE_DIMMED;
     }
@@ -573,12 +618,12 @@ static void paint(void *context, uint32_t now)
 #ifdef S3_COLD_BOOT
     enum motion_view before = s->desktop->motion;
 #endif
-    render(s->desktop, s->offset);
+    prepare(s->desktop, s->offset);
 #ifdef S3_COLD_BOOT
     if (before != s->desktop->motion)
         s3_arm(&s->tasks[SENSOR], now, 0, 0);
 #endif
-    if (!guarded() || !s3_panel_draw(pixels)) {
+    if (!show(s->desktop)) {
         s->failed = true;
         return;
     }
@@ -781,7 +826,12 @@ void probe(unsigned entry)
                   (volatile uint32_t *)(sp - S3_STACK_MARGIN));
 #endif
 #ifdef S3_FLASH_STORE
-    send(s3_store_mount(pixels, sizeof pixels) ? "@store-ready\n" : "@store-disabled\n");
+#ifdef S3_BOOT_APPS /* The page is nobody's yet. */
+    bool mounted = s3_store_mount(s3_app_buffer(S3_STORE_SCRATCH), S3_STORE_SCRATCH);
+#else
+    bool mounted = s3_store_mount(pixels, sizeof pixels);
+#endif
+    send(mounted ? "@store-ready\n" : "@store-disabled\n");
     s3_tools_restore();
     s3_preferences_restore();
 #endif
@@ -808,6 +858,12 @@ void probe(unsigned entry)
     desktop_t d = {.battery = -1, .selection = START, .keyboard = s3_keys_init(), .panel = madctl == 0x6c,
                    .mhz = s3_ticks_us};
     report('P', id, madctl, d.keyboard);
+#ifndef S3_RECOVERY
+    if (!s3_show_start()) {
+        send("!panel\n");
+        return;
+    }
+#endif
 #ifdef S3_BOOT_APPS
     if (DEMO)
         s3_home_start(&d, false);
@@ -825,10 +881,15 @@ void probe(unsigned entry)
             send("!navigation\n");
             return;
         }
+        /* "T" and "F" give the cycles of composing and of showing. In strips
+         * the first is what runs once a picture: the app, the shell's scene or
+         * the launcher's layer. The second has the composing of the strips,
+         * which runs while the one before is on the wire, and the wait for the
+         * refresh. */
         unsigned start = cycles();
-        render(&d, 0);
+        prepare(&d, 0);
         unsigned draw = cycles();
-        if (!s3_panel_draw(pixels) || !guarded()) {
+        if (!show(&d)) {
             send("!frame\n");
             return;
         }
@@ -836,6 +897,9 @@ void probe(unsigned entry)
         if (i == 0) {
             s3_panel_light(s3_brightness());
             send("@first\n");
+#ifndef S3_RECOVERY
+            tell_way();
+#endif
             report('T', end - entry, draw - start, end - draw);
 #ifdef S3_GUARD
             s3_stack_report(S3_STACK_FIRST);
@@ -843,14 +907,27 @@ void probe(unsigned entry)
         }
         if (i == 4) {
             uint32_t a, b, c;
+#ifndef S3_RECOVERY
+            s3_display_stop(); /* The reads count in row order. */
+#endif
             if (!s3_panel_read(0, 0, &a) || !s3_panel_read(68, 15, &b) ||
                 !s3_panel_read(73, 20, &c)) {
                 send("!frame\n");
                 return;
             }
+#ifndef S3_RECOVERY
+            if (!s3_show_start()) {
+                send("!panel\n");
+                return;
+            }
+#endif
             report('R', a, b, c);
         }
-        report('F', checksum(), draw - start, end - draw);
+#ifdef S3_RECOVERY
+        report('F', s3_frame_crc(pixels), draw - start, end - draw);
+#else
+        report('F', s3_show_crc(&d), draw - start, end - draw);
+#endif
         while (!DEMO && cycles() - end < 300 * PER_MS) {}
     }
     send("@interactive\n");

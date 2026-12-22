@@ -21,19 +21,19 @@ static bool stack_ok(void)
     return true;
 }
 
-static void frame_crc(void)
+/* The CRC of the prepared picture, composed in strips as the panel gets it,
+ * so that no frame is needed. */
+static bool frame_crc(const desktop_t *d)
 {
-    const unsigned char *p = (const unsigned char *)pixels;
-    unsigned crc = ~0u;
-    for (unsigned i = 0; i < VISIBLE_BYTES; i++) {
-        crc ^= p[i];
-        for (unsigned j = 0; j < 8; j++)
-            crc = (crc >> 1) ^ (crc & 1 ? 0xedb88320u : 0);
-    }
+    static _Alignas(16) uint16_t strip[16 * GFX_ROWS];
+    uint32_t crc = s3_picture_crc(d, strip);
+    if (!stack_ok())
+        return false;
     char line[] = "@frame 00000000\n";
     for (unsigned i = 0; i < 8; ++i)
-        line[7 + i] = "0123456789abcdef"[(~crc >> (28 - i * 4)) & 15];
+        line[7 + i] = "0123456789abcdef"[(crc >> (28 - i * 4)) & 15];
     emit(line);
+    return true;
 }
 
 #ifdef S3_BOOT_APPS
@@ -65,9 +65,8 @@ void probe(void)
         }
         emit("@qr-refused\n");
         render(&d, 0);
-        if (!stack_ok())
+        if (!frame_crc(&d))
             return;
-        frame_crc();
         /* A rejected package must leave the other package usable. */
         for (unsigned step = 12; step <= 14; ++step) {
             if (!exercise(&d, step)) {
@@ -75,7 +74,8 @@ void probe(void)
                 return;
             }
             render(&d, 0);
-            frame_crc();
+            if (!frame_crc(&d))
+                return;
         }
         emit("@desktop-ok\n");
         return;
@@ -103,9 +103,8 @@ void probe(void)
             return;
         }
         render(&d, 0);
-        if (!stack_ok())
+        if (!frame_crc(&d))
             return;
-        frame_crc();
     }
 #ifdef S3_BOOT_APPS
     for (unsigned i = 0; i < 100; ++i) {

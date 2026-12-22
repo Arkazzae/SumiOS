@@ -75,7 +75,13 @@ package_fonts="../../components/system/src/fonts.c $gfx/assets/font_inter_12_500
          $gfx/assets/font_inter_15_500.c $gfx/assets/font_inter_17_600.c
          $gfx/assets/font_inter_19_700.c $gfx/assets/font_mono_13.c"
 qr_sources="../../apps/qr/app.c ../../apps/qr/qr.c $out/qr/text.c"
-render="$desktop $out/labels.c $qr_sources"
+# What gfx_stream takes, which the shell's objects have already. The C files
+# are empty for the chip, which takes the assembly instead.
+stream="$gfx/src/stream.c $gfx/src/backdrop.c $gfx/src/white.c $gfx/src/dim.c $gfx/src/transpose.c"
+stream_s3="$gfx/src/white_s3.S $gfx/src/dim_s3.S $gfx/src/transpose_s3.S"
+# Every image but the rescue sends its pictures in strips, see show.h.
+strips="show.c display.c ../../components/board/src/sweep.c"
+render="$desktop $out/labels.c $qr_sources $stream"
 numbers="$gfx/src/number.c $gfx/assets/digits.c"
 board=../../components/board/src
 drivers="runtime.c scheduler.c idle.S bus.c panel.c $awake -I$board -I../../components/system/src
@@ -96,7 +102,7 @@ interactive_objects() (
     "$python" -B boot/catalog/bind.py "$out/boot/apps" > "$shared/app_bind.h"
     flags="$common $freestanding -I. $interactive -DS3_MAPPED -DS3_COLD_BOOT -I$shared"
     sources=
-    for arg in $drivers guard.c speaker.c $offline transfer_usb.c vault_random.c radio/phy/analog.c -I../../components/update/include \
+    for arg in $drivers $strips guard.c speaker.c $offline transfer_usb.c vault_random.c radio/phy/analog.c -I../../components/update/include \
                card/read.c update/p256.c update/ota.c ../../components/update/src/update.c \
                ../../components/update/src/json.c update/official.c $mapped_sources $network; do
         case "$arg" in
@@ -168,7 +174,19 @@ program() {
 rescue_boot() {
     mkdir -p "$out/rescue"
     program "$out/rescue/rescue" --cold -DDEMO=1 -DS3_RECOVERY boot/rescue.c keys.c $keymap $drivers \
-        memory.c "$gfx/src/fill_s3.S" $render
+        memory.c "$gfx/src/fill_s3.S" $render $stream_s3
+}
+
+# The model panel behind the previews, tests/show_panel.c: its objects in $1,
+# compiled with the other arguments.
+panel_objects() {
+    panel_dir="$1"
+    shift
+    mkdir -p "$panel_dir"
+    for src in $strips panel.c tests/show_panel.c; do
+        cc "$@" $common -I../../sdk -I../../components/board/src -DHOST -DS3_DISPLAY_TEST -DS3_PANEL_TEST \
+            -DS3_COLD_BOOT -c "$src" -o "$panel_dir/${src##*/}.o"
+    done
 }
 
 # The plan of a planned image, in a folder of its own, for program(). ram_plan
@@ -204,7 +222,7 @@ cold_boot() {
         set -- "$@" "$out"/shell/board/s3shell-*.o $mapped_sources -DS3_BOOT_APPS -DS3_IR_MODEL -I"$dir" \
             -I../../components/update/include -lm
     else
-        set -- "$@" $render
+        set -- "$@" $render $stream_s3
     fi
     program "$dir/primary" --cold $mapped -T boot/rom.ld -I../../components/system/src \
         effects.c memory.c "$gfx/src/fill_s3.S" "$@"
@@ -243,7 +261,7 @@ board_boot() (
             -I../../components/audio/include -I../../components/player/include \
             battery.c i2s.c update/verify.c update/auth.c "$@"
     else
-        cold_boot "$folder" "$kind" -DDEMO=1 -DS3_FLASH_STORE $drivers flash.c battery.c radio/phy/analog.c i2s.c speaker.c "$@"
+        cold_boot "$folder" "$kind" -DDEMO=1 -DS3_FLASH_STORE $drivers $strips flash.c battery.c radio/phy/analog.c i2s.c speaker.c "$@"
     fi
 )
 
