@@ -11,7 +11,8 @@ SECTIONS {
     .bss ALIGN(16) (NOLOAD) : {
         bss_start = .;
         *(.bss*) *(COMMON)
-        . = ALIGN(16);
+        /* A watchpoint covers 64 bytes on a 64-byte boundary (guard.c). */
+        . = ALIGN(64);
         bss_end = .;
         stack_guard = .;
         . += 64;
@@ -19,6 +20,7 @@ SECTIONS {
         stack_top = .;
     } >dram
     ASSERT(ORIGIN(iram) + LENGTH(iram) - 0x6f0000 <= ORIGIN(dram), "SRAM alias")
+    ASSERT(stack_guard % 64 == 0, "stack guard not aligned for its watchpoint")
     ASSERT(stack_top <= ORIGIN(dram) + LENGTH(dram), "stack outside RAM budget")
     /* All copies finish before the loader jumps. BSS and stack can
      * reclaim it once start.S has changed stacks and discarded the caller. */
