@@ -21,7 +21,8 @@ import tempfile
 ROOT = Path(__file__).resolve().parents[3]
 CORE = ROOT / "targets/s3/ble/core.c"
 TEST = ROOT / "targets/s3/tests/test_ble_core.c"
-MAY_NEED = {"memset", "memcpy"}
+# A compiler may turn plain C into a call of any of these.
+MAY_NEED = {"memcmp", "memcpy", "memmove", "memset"}
 
 BLIND = ("    if (!ble_core_quiet(c))\n        return off(c, BLE_CORE_LOUD);\n", "")
 RF_ZERO = ("wr(c, RF_TEST, 0);", "")
