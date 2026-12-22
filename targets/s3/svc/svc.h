@@ -8,6 +8,7 @@
 #include <stddef.h>
 #include <stdint.h>
 #include "../tls/client.h"
+#include "rules.h"
 
 /* One TLS connection at once. Others wait for it (room.h). */
 #ifndef SVC_CONNECTIONS
@@ -21,8 +22,6 @@ enum {
     SVC_REFUSED = -4,    /* a URL, scheme or redirect this client will not follow */
     SVC_STOPPED = -5,    /* the fiber was cancelled or the caller gave up */
     SVC_HEAD_MAX = 2048, /* status line and header fields of one response */
-    SVC_HOST_MAX = 253,
-    SVC_URL_MAX = 512,
 };
 
 /* Platform hooks. svc_random must come from a strong source. svc_utc is
@@ -125,6 +124,3 @@ int svc_http_redirect(svc_http_t *h);
 /* Body bytes, 0 after the whole body, or an SVC_ error. */
 int svc_http_read(svc_http_t *h, void *data, size_t size);
 void svc_http_close(svc_http_t *h);
-
-/* Shared by the parser tests. */
-bool svc_url_split(const char *url, bool *tls, char *host, uint16_t *port, const char **path);

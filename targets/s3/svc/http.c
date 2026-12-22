@@ -12,15 +12,10 @@ enum {
     CHUNK_SIZE, CHUNK_DATA, CHUNK_END, CHUNK_TRAILER,
 };
 
-static char lower(char c)
-{
-    return c >= 'A' && c <= 'Z' ? (char)(c + 32) : c;
-}
-
 static bool prefix(const char *s, const char *p)
 {
     while (*p)
-        if (lower(*s++) != *p++)
+        if (svc_lower(*s++) != *p++)
             return false;
     return true;
 }
@@ -29,45 +24,6 @@ static bool host_char(char c)
 {
     return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') ||
            c == '-' || c == '.';
-}
-
-/* RFC 3986 authority without user information or IP literals. */
-bool svc_url_split(const char *url, bool *tls, char *host, uint16_t *port, const char **path)
-{
-    if (prefix(url, "https://")) {
-        *tls = true;
-        *port = 443;
-        url += 8;
-    } else if (prefix(url, "http://")) {
-        *tls = false;
-        *port = 80;
-        url += 7;
-    } else {
-        return false;
-    }
-    size_t n = 0;
-    while (host_char(url[n]))
-        ++n;
-    if (!n || n > SVC_HOST_MAX || url[0] == '.' || url[n - 1] == '.')
-        return false;
-    for (size_t i = 0; i < n; ++i)
-        host[i] = lower(url[i]);
-    host[n] = 0;
-    url += n;
-    if (*url == ':') {
-        uint32_t value = 0;
-        size_t digits = 0;
-        while (url[1 + digits] >= '0' && url[1 + digits] <= '9' && digits < 5)
-            value = value * 10 + (uint32_t)(url[1 + digits++] - '0');
-        if (!digits || !value || value > 65535)
-            return false;
-        *port = (uint16_t)value;
-        url += 1 + digits;
-    }
-    if (*url && *url != '/' && *url != '?' && *url != '#')
-        return false;
-    *path = url;
-    return true;
 }
 
 /* A bounded writer for the request head. */
@@ -157,12 +113,6 @@ static int send_head(svc_http_t *h, const char *host, uint16_t port, bool tls, c
     return e;
 }
 
-static bool token_char(char c)
-{
-    return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') ||
-           (c && strchr("!#$%&'*+-.^_`|~", c));
-}
-
 /* Field value without surrounding spaces and tabs. */
 static void trim(const char **v, const char **end)
 {
@@ -178,7 +128,7 @@ static bool same(const char *a, const char *end, const char *word)
     if ((size_t)(end - a) != n)
         return false;
     for (size_t i = 0; i < n; ++i)
-        if (lower(a[i]) != word[i])
+        if (svc_lower(a[i]) != word[i])
             return false;
     return true;
 }
@@ -267,7 +217,7 @@ static int parse_head(svc_http_t *h, size_t size)
         } else {
             /* No line folding and no space before the colon (RFC 9112 5.1, 5.2). */
             const char *colon = p;
-            while (colon < end && token_char(*colon))
+            while (colon < end && svc_token_char(*colon))
                 ++colon;
             if (colon == p || colon == end || *colon != ':' ||
                 !field(h, p, colon, colon + 1, end))
@@ -462,7 +412,7 @@ static int hex(char c)
 {
     if (c >= '0' && c <= '9')
         return c - '0';
-    c = lower(c);
+    c = svc_lower(c);
     return c >= 'a' && c <= 'f' ? c - 'a' + 10 : -1;
 }
 

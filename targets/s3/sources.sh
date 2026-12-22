@@ -235,7 +235,7 @@ services_objects() (
     # ip/core.c, ip/tcp.c, json.c, the store, civil time and the number
     # formats are already in the interactive objects.
     system=../../components/system/src
-    for file in svc/board.c svc/net.c svc/stack.c svc/system.c svc/room.c svc/conn.c svc/http.c \
+    for file in svc/board.c svc/net.c svc/stack.c svc/system.c svc/room.c svc/conn.c svc/http.c svc/rules.c \
                 svc/download.c svc/trust.c svc/tasks.c fiber.c fiber_s3.S ip/dhcp.c ip/dns.c ip/sntp.c \
                 tls/client.c tls/aead.c tls/cert.c tls/curve.c tls/hash.c tls/rsa.c \
                 crypto/aes_soft.c crypto/bn.c crypto/bn_soft.c crypto/ec.c crypto/gcm.c \
