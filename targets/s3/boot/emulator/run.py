@@ -545,7 +545,10 @@ def main():
              [*larger, "@arena 12", "@arena 24", "@arena 36", "@arena 48", "@arena-large 20", "@arena-ok"])
         trace = boot(qemu, directory, "portal.raw",
                      [*startup, "@portal-link", "@portal-paired", "@portal-loaded", "@portal-beside", "@portal-ok"])
-        for where, line in zip(("its page", "an app"), re.findall(rb"^R([0-9a-f]{8}) ([0-9a-f]{8})\r?$", trace, re.M), strict=True):
+        loads = re.findall(rb"^R([0-9a-f]{8}) ([0-9a-f]{8})\r?$", trace, re.M)
+        if len(loads) != 2:
+            raise SystemExit(f"portal.raw: {len(loads)} timed loads, not 2")
+        for where, line in zip(("its page", "an app"), loads):
             size, ms = (int(v, 16) for v in line)
             print(f"portal.raw: {size} bytes over USB in {ms} ms, {size // max(ms, 1)} KB/s, with {where} in front",
                   flush=True)
