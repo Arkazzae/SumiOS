@@ -127,7 +127,7 @@ typedef enum {
     LINK_DRIVE_QUIET,     /* Still given away, but the computer sleeps or the cable is out. */
     LINK_DRIVE_RETURNING, /* The last block ends, then the port goes back. */
     LINK_DRIVE_BACK,      /* The card is here again, for `why`. */
-    LINK_DRIVE_FAILED,    /* It was not given away, for `why`. */
+    LINK_DRIVE_FAILED,    /* Not given away, or USB failed before anything was written. */
 } link_drive_state_t;
 
 typedef enum {

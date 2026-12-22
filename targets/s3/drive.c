@@ -29,7 +29,8 @@ typedef struct {
     uint64_t sectors;
     uint32_t now, commands, command, ejected, wrote, shown;
     uint8_t failures; /* of the block in hand */
-    bool starting, attached, writes, changed;
+    uint8_t cid[16];  /* which card it is */
+    bool started, starting, attached, writes, changed;
     uint8_t buffer[BLOCKS * MSC_BLOCK];
 } drive_t;
 
@@ -91,16 +92,39 @@ static bool busy(void)
 
 /* --- One block for the computer --- */
 
+static void begin(uint32_t now)
+{
+    d->started = false;
+    sd_start(&d->sd, now);
+}
+
+/* Starts the card in steps and asks which one it is. */
+static enum sd_result found(uint8_t cid[16])
+{
+    if (!d->started) {
+        enum sd_result r = sd_init(&d->sd, d->now);
+        if (r != SD_READY)
+            return r;
+        d->started = true;
+    }
+    return sd_identity(&d->sd, d->now, cid);
+}
+
 /* sd_read and sd_write stop the card after an error. It is started again in
  * steps, and the block gets one more try. The card has to be ready for the
- * next block as well, so it starts again after the second error too. */
+ * next block as well, so it starts again after the second error too.
+ *
+ * Another card must not get one byte: the computer goes on by the tables of
+ * the first. A card put in meanwhile takes no block before a new start (SD
+ * specification, 7.2.7), so asking after each start is enough. */
 static enum msc_result step(uint32_t lba, uint8_t *in, const uint8_t *out)
 {
     if (d->starting) {
-        enum sd_result r = sd_init(&d->sd, d->now);
+        uint8_t cid[sizeof d->cid];
+        enum sd_result r = found(cid);
         if (r == SD_WAIT)
             return MSC_WAIT;
-        if (r == SD_ERROR || d->sd.sectors != d->sectors) {
+        if (r == SD_ERROR || d->sd.sectors != d->sectors || memcmp(cid, d->cid, sizeof cid)) {
             sd_stop(&d->sd);
             return MSC_GONE;
         }
@@ -114,7 +138,7 @@ static enum msc_result step(uint32_t lba, uint8_t *in, const uint8_t *out)
     if (r == SD_ERROR) {
         ++d->failures;
         d->starting = true;
-        sd_start(&d->sd, d->now);
+        begin(d->now);
         return MSC_WAIT;
     }
     if (r == SD_READY)
@@ -240,13 +264,13 @@ static void lend(uint32_t now)
         end(LINK_DRIVE_FAILED, LINK_DRIVE_BUSY);
         return;
     }
-    sd_start(&d->sd, now);
+    begin(now);
     phase = STARTING;
 }
 
 static void attach(uint32_t now)
 {
-    enum sd_result r = sd_init(&d->sd, now);
+    enum sd_result r = found(d->cid);
     if (r == SD_WAIT)
         return;
     if (r == SD_ERROR) {

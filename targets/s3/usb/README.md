@@ -181,7 +181,7 @@ the USB pins. A failure at any point takes the same way back as a normal end.
 | USB fails after the computer has written something | `TORN` |
 | USB fails before that | `FAILED`, `NO_USB` |
 | The person takes it before it was lent | `OFF`, and the card is left alone |
-| The card is gone, does not start again or has another size | `LOST` |
+| The card is gone, does not start again or is another one | `LOST` |
 
 A sleeping computer and a pulled cable look the same. After three seconds
 the state is `QUIET`, and nothing happens by itself. A bus reset ends nothing.
@@ -195,8 +195,16 @@ or 0x41 ([msdos_fs.h](https://github.com/torvalds/linux/blob/master/include/uapi
 [inode.c](https://github.com/torvalds/linux/blob/master/fs/fat/inode.c)).
 
 A block the card refuses is tried once more after a new start of the card.
-Then the computer gets a medium error and the drive goes on. Another card of
-the same size put in between two commands is not noticed.
+Then the computer gets a medium error and the drive goes on.
+
+Another card must not get one byte, because the computer goes on writing by
+the tables of the first. The drive reads the CID register, which every card
+has for itself, before it takes the USB pins, and again after every new start
+of the card, before the block is tried again. A card put in meanwhile takes no
+read or write before such a start, so a swap always comes as an error first
+([SD specification 3.01](https://www.cs.utexas.edu/~simon/378/resources/Part_1_Physical_Layer_Simplified_Specification_Ver_3.01_Final_100518.pdf),
+5.2, 7.2.6 and 7.2.7). The same card pulled and put back goes on. A card that
+does not give a CID with a good checksum is not lent.
 
 The drive works in the memory of the table of open files, which is empty
 while the card is lent (`s3_files_lend`). The serial number is 16 hex digits
@@ -210,7 +218,7 @@ twice a second while the computer writes.
 
 [The test](../tests/test_drive.c) runs the real file layer, card driver, USB
 driver, player, transfer and account files against the models. A computer
-marks the volume, writes a file and ejects, and one of ten events
+marks the volume, writes a file and ejects, and one of twelve events
 happens at every half pass of that. After each the pins are back, the gate
 is open, the table is clear, a fresh mount works and every block that was
 answered "good" is on the card.

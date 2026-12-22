@@ -114,6 +114,8 @@ static uint32_t now = UINT32_MAX - 5000;
  * once too often. */
 static bool answered, unseen;
 static unsigned changes, most_bytes;
+static bool swapped; /* Another card of the same size is in. */
+static unsigned swapped_reads;
 static bool (*program_sector)(uint32_t lba, const uint8_t bytes[512]);
 
 static bool pass(void)
@@ -130,6 +132,8 @@ static bool pass(void)
     CHECK(!programming || model.started);
     CHECK(!model.fault);
     CHECK(usb_model_valid());
+    if (swapped && blocks_lent())
+        CHECK_EQ(model.reads, swapped_reads);
     if (blocks_lent() && pattern)
         CHECK(tail_whole());
     return changed;
@@ -157,6 +161,7 @@ static void wait_ms(unsigned ms)
 /* A computer may write the boot sector, the system never does. */
 static bool program_any(uint32_t lba, const uint8_t bytes[512])
 {
+    CHECK(!swapped);
     if (lba == files_disk.start) {
         CHECK(blocks_lent());
         memcpy(files_disk.boot, bytes, 512);
@@ -172,6 +177,7 @@ static void fresh(bool wide)
     model.program = program_any;
     usb_model_init();
     other.app = "";
+    swapped = false;
     changes = 0;
 }
 
@@ -655,12 +661,15 @@ static unsigned giving(bool wide)
     return cases;
 }
 
-enum { TAKE, RESET, SLEEP, BROKEN, PULLED, PULLED_ASLEEP, ONCE, REFUSES, SLOW, OTHER_CARD, EVENTS };
+enum { TAKE, RESET, SLEEP, BROKEN, PULLED, PULLED_ASLEEP, ONCE, REFUSES, SLOW, OTHER_CARD,
+       SWAPPED, PUT_BACK, EVENTS };
 static unsigned what;
+static bool in_hand; /* The card was programming then. */
 
 static bool happens(void)
 {
     unseen = answered;
+    in_hand = card_model_busy();
     switch (what) {
     case TAKE:
         s3_drive_take();
@@ -699,17 +708,28 @@ static bool happens(void)
         model.standard = !model.standard;
         model.fail_at = model.transfers + 1;
         return false;
+    case SWAPPED: /* The same size and the same content, and no error by itself. */
+        swapped = true;
+        swapped_reads = model.reads;
+        card_model_insert(2);
+        return false;
+    case PUT_BACK:
+        card_model_insert(0);
+        return false;
     }
     return true;
 }
 
 static unsigned cuts(bool wide)
 {
-    unsigned at = 0;
+    unsigned at = 0, in_hands = 0;
     for (what = 0; what < EVENTS; ++what)
         for (at = 1;; ++at) {
             fresh(wide);
             CHECK(given());
+            if (what == SWAPPED || what == PUT_BACK)
+                model.slow = 80; /* So it also happens with a block in hand. */
+            in_hand = false;
             host.cut = happens;
             host.cut_at = at;
             bool finished = session(), fired = !host.cut_at;
@@ -728,8 +748,11 @@ static unsigned cuts(bool wide)
             }
             if (what == OTHER_CARD && finished) /* It never needed the card again. */
                 CHECK(model.transfers < model.fail_at);
-            if (what == ONCE)
+            if (what == ONCE || what == PUT_BACK)
                 CHECK(finished);
+            in_hands |= in_hand << what;
+            if (what == SWAPPED && finished) /* The same. */
+                CHECK(model.powered);
             if (what == REFUSES && !finished)
                 CHECK(there() && s3_drive()->state == LINK_DRIVE_ON);
             if (!finished && there())
@@ -744,7 +767,8 @@ static unsigned cuts(bool wide)
             else if (finished)
                 CHECK(why == LINK_DRIVE_EJECTED && s3_drive()->state == LINK_DRIVE_BACK);
             else if (why == LINK_DRIVE_LOST)
-                CHECK(what == PULLED || what == PULLED_ASLEEP || what == OTHER_CARD);
+                CHECK(what == PULLED || what == PULLED_ASLEEP || what == OTHER_CARD ||
+                      what == SWAPPED);
             else if (dirty())
                 CHECK(why == LINK_DRIVE_TORN);
             else if (why == LINK_DRIVE_TORN)
@@ -752,11 +776,43 @@ static unsigned cuts(bool wide)
                       (unseen && (what == RESET || what == SLEEP)));
             else
                 CHECK(!writing || !model.writes || what == TAKE || what == RESET || what == SLEEP);
-            if (what == PULLED || what == PULLED_ASLEEP)
+            if (what == PULLED || what == PULLED_ASLEEP || what == SWAPPED)
                 CHECK(finished || why == LINK_DRIVE_LOST);
             after();
         }
+    CHECK(in_hands >> SWAPPED & 1 && in_hands >> PUT_BACK & 1);
     return at;
+}
+
+/* A card that does not say who it is, or wrongly, at the start and later. */
+static void nameless(void)
+{
+    for (unsigned way = 0; way < 4; ++way) {
+        fresh(false);
+        if (way < 2) {
+            *(way ? &model.no_cid : &model.bad_cid) = true;
+            give();
+            while (s3_drive_pending()) {
+                pass();
+                CHECK(usb_model_restored());
+            }
+            end_with(LINK_DRIVE_FAILED, LINK_DRIVE_NO_CARD);
+            continue;
+        }
+        CHECK(given());
+        host = (host_t){.tag = 1};
+        disk.sectors = 16384;
+        host_configure();
+        uint8_t block[512];
+        CHECK(!host_blocks(false, 0, 1, block).status);
+        *(way == 3 ? &model.no_cid : &model.bad_cid) = true;
+        model.fail_at = model.transfers + 1;
+        unsigned reads = model.reads;
+        host_blocks(false, 0, 1, block);
+        CHECK(over(5000));
+        CHECK(model.reads <= reads + 2); /* The mount afterwards. */
+        end_with(LINK_DRIVE_BACK, LINK_DRIVE_LOST);
+    }
 }
 
 /* A block that the card refuses twice. The computer hears of it, and the
@@ -1022,6 +1078,7 @@ int main(void)
     quiet();
     waits();
     refused_block();
+    nameless();
     marked(false);
     marked(true);
     alone(false);
