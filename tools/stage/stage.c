@@ -133,6 +133,7 @@ void stage_close(void)
     app->close(memory);
     stage_card_release();
     os_cancel();
+    os_notes(NULL, 0, OS_SINE);
     os_voice(OS_VOICE_OFF);
     os_hid(OS_HID_OFF);
     os_chat_select(OS_CHAT_CUSTOM);

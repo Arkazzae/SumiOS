@@ -10,6 +10,9 @@ static unsigned ir, last;
 static uint8_t report[8];
 static char peer[33];
 static int16_t turn[3];
+static uint8_t notes[OS_NOTES_MAX];
+static int note_count;
+static os_wave_t note_wave;
 void stage_mic(const int16_t *samples, size_t count)
 {
     pcm = samples;
@@ -27,6 +30,8 @@ bool os_voice(int mode)
 {
     bool listener = stage_is("tuner") || stage_is("spectrum");
     if (!stage_is("recorder") && !(listener && mode != OS_SPEAKER))
+        return false;
+    if (mode == OS_MICROPHONE && note_count)
         return false;
     voice = mode;
     if (mode == OS_SPEAKER)
@@ -51,6 +56,40 @@ bool os_replay(const int16_t *samples, size_t count)
     if (voice != OS_SPEAKER || !samples || count > 512)
         return false;
     replayed += count;
+    return true;
+}
+/* Music that plays, starts or waits for the network, and the microphone, end the notes. */
+static bool sound_taken(void)
+{
+    os_playing_t p;
+    return voice || (stage_playing(&p) && (p.state == OS_STARTING || p.state == OS_PLAYING ||
+                                           p.state == OS_WAITING));
+}
+int stage_notes(uint8_t out[OS_NOTES_MAX], os_wave_t *wave)
+{
+    if (!stage_is_open() || sound_taken())
+        note_count = 0;
+    if (out)
+        memcpy(out, notes, (size_t)note_count);
+    if (wave)
+        *wave = note_wave;
+    return note_count;
+}
+bool os_notes(const uint8_t *down, int count, os_wave_t wave)
+{
+    if (count < 0 || count > OS_NOTES_MAX || (count && !down) || (unsigned)wave > OS_SAW)
+        return false;
+    for (int i = 0; i < count; i++)
+        if (down[i] > 127 || memchr(down, down[i], (size_t)i))
+            return false;
+    if (sound_taken()) {
+        note_count = 0;
+        return false;
+    }
+    if (count)
+        memcpy(notes, down, (size_t)count);
+    note_count = count;
+    note_wave = wave;
     return true;
 }
 bool os_ir(uint8_t address, uint8_t command, bool samsung)

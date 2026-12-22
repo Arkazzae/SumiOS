@@ -162,7 +162,7 @@ class Reference(unittest.TestCase):
 
     def test_the_headers_are_understood(self):
         self.assertEqual((sum(n.startswith("os_") for n in EXPORTS),
-                          sum(n.startswith("gfx_") for n in EXPORTS)), (70, 23))
+                          sum(n.startswith("gfx_") for n in EXPORTS)), (71, 23))
         self.assertEqual([name for name in EXPORTS if name not in FUNCTIONS], [])
 
     def test_apps_see_only_what_the_device_has(self):

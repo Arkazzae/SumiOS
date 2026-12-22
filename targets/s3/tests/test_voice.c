@@ -12,6 +12,7 @@
 #include "../voice.h"
 #include "../app.h"
 #include "../playback.h"
+#include "../notes.h"
 
 #define S3_I2S_TEST
 #include "../i2s.c"
@@ -413,12 +414,53 @@ static void package_audio(void)
     owner = "player";
 }
 
+/* Notes and what else wants the sound: the speaker and a list take it, the microphone waits. */
+static void notes(void)
+{
+    static const uint8_t chord[] = {60, 64, 67};
+    int16_t block[4] = {0};
+    setup(true);
+    owner = "recorder";
+    CHECK(!os_notes(chord, 3, OS_SINE)); /* Built-in recorder has the card. */
+    s3_voice_close();
+    CHECK(os_notes(chord, 3, OS_SINE));
+    CHECK(!os_voice(OS_MICROPHONE) && !s3_pcm_active());
+    for (unsigned i = 0; i < 40; ++i)
+        step(5);
+    CHECK(started && s3_notes_sound());
+    CHECK(!os_voice(OS_MICROPHONE)); /* The codec is awake. */
+    CHECK(os_notes(chord, 2, OS_SINE));
+    CHECK(os_voice(OS_SPEAKER) && os_replay(block, 4));
+    CHECK(!os_notes(chord, 3, OS_SINE));
+    step(5);
+    CHECK(!s3_notes_open());
+    drain();
+    CHECK(!s3_notes_sound() && os_voice(OS_VOICE_OFF));
+
+    s3_files_release();
+    CHECK(silent_file("/tone.mp3", false, 20, 0));
+    s3_files_release();
+    CHECK(os_notes(chord, 3, OS_SAW));
+    step(5);
+    CHECK(os_play(&(os_track_t){.source = "/tone.mp3", .title = "tone"}, 1, 0));
+    CHECK(!os_notes(chord, 3, OS_SAW));
+    step(5);
+    CHECK(!s3_notes_open());
+    os_stop();
+    CHECK(os_notes(chord, 1, OS_SAW));
+    s3_notes_close(); /* What the end of an app does. */
+    drain();
+    CHECK(!s3_notes_sound());
+    owner = "player";
+}
+
 int main(void)
 {
     run(false);
     run(true);
     faults();
     package_audio();
+    notes();
     music(false);
     music(true);
     TEST_END();

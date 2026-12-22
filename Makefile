@@ -50,7 +50,7 @@ TESTS   += $(BUILD)/test_s3_lockstep $(BUILD)/test_s3_svc_apps $(BUILD)/test_s3_
 TESTS   += $(BUILD)/test_s3_svc_github
 TESTS   += $(BUILD)/test_s3_svc_ssh
 TESTS   += $(BUILD)/test_s3_display $(BUILD)/test_s3_display_probe
-TESTS   += $(BUILD)/test_s3_speaker $(BUILD)/test_s3_voice $(BUILD)/test_s3_calculator $(BUILD)/test_s3_civil
+TESTS   += $(BUILD)/test_s3_speaker $(BUILD)/test_s3_notes $(BUILD)/test_s3_voice $(BUILD)/test_s3_calculator $(BUILD)/test_s3_civil
 TESTS   += $(BUILD)/test_s3_rules $(BUILD)/test_s3_svc_http
 TESTS   += $(BUILD)/test_s3_format $(BUILD)/test_s3_string $(BUILD)/test_s3_sd $(BUILD)/test_s3_fat $(BUILD)/test_s3_files
 TESTS   += $(BUILD)/test_s3_card $(BUILD)/test_s3_update $(BUILD)/test_s3_official
@@ -569,7 +569,18 @@ $(BUILD)/test_s3_speaker: targets/s3/tests/test_speaker.c targets/s3/tests/i2s_m
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) $(SAN) -Icomponents/board/src -Icomponents/system/src -o $@ $< targets/s3/speaker.c targets/s3/effects.c
 
-S3_PLAYBACK := targets/s3/playback.c targets/s3/pcm.c $(wildcard components/audio/src/*.c) \
+$(BUILD)/test_s3_notes: targets/s3/tests/test_notes.c targets/s3/tests/i2s_model.h \
+                        targets/s3/i2s.c targets/s3/i2s.h targets/s3/notes.c targets/s3/notes.h \
+                        targets/s3/voices.h targets/s3/speaker.c targets/s3/speaker.h \
+                        targets/s3/effects.c targets/s3/effects.h targets/s3/bus.h targets/s3/pcm.h \
+                        targets/s3/playback.h targets/s3/voice.h sdk/include/sumios/devices.h \
+                        components/player/src/mix.c components/player/include/player/mix.h \
+                        components/system/src/synth.h components/board/src/es8311.h $(HEADERS)
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) $(SAN) -DS3_CARD -DS3_BOOT_APPS -Icomponents/board/src -Icomponents/system/src \
+	    -o $@ $< targets/s3/speaker.c targets/s3/effects.c components/player/src/mix.c -lm
+
+S3_PLAYBACK := targets/s3/playback.c targets/s3/pcm.c targets/s3/notes.c $(wildcard components/audio/src/*.c) \
                $(addprefix components/player/src/,machine.c mix.c resample.c tracks.c)
 $(BUILD)/test_s3_voice: targets/s3/tests/test_voice.c targets/s3/tests/silence.h $(S3_FILES) $(S3_PLAYBACK) targets/s3/voice.c \
                         $(wildcard components/player/include/player/*.h components/audio/include/audio/*.h) \

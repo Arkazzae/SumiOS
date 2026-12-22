@@ -28,6 +28,8 @@ return a->ring + (note + 1) * 150000LL;
 
 Set `a->ring = now` in `key` to start it. A key pressed meanwhile draws again and restarts the note, so an app with other keys should remember the last note it played.
 
+For an instrument, or for several notes at once, use [`os_notes`](../reference/devices.md#os_notes). It holds up to eight notes until you let them go, but only on the native build.
+
 The user may have set the volume to 0, so show the event as well.
 
 ## Play files and streams
@@ -76,6 +78,6 @@ return now + 250000;
 
 ## Try it
 
-The simulator plays tones when you tick **Sound**. It does not play music: a file "lasts" 180 seconds, and a stream starts after 0.4 seconds. That is enough to check the screen. In a [test](test-an-app.md), `stage_tone()` gives the last tone and `stage_network(false)` cuts a stream off.
+The simulator plays tones and notes when you tick **Sound**. It does not play music: a file "lasts" 180 seconds, and a stream starts after 0.4 seconds. That is enough to check the screen. In a [test](test-an-app.md), `stage_tone()` gives the last tone and `stage_network(false)` cuts a stream off.
 
 [Music](../../apps/music/app.c) plays from the card, [Radio](../../apps/radio/app.c) plays streams. Limits and states are in [Music and radio](../reference/play.md).

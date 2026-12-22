@@ -23,6 +23,7 @@ static uint32_t gates, resets, output;
 static bool started, claimed, receiving;
 static uint32_t mic_mux, mic_route;
 static unsigned head;
+static unsigned notes_only; /* A bit for each block, see s3_tx_publish. */
 
 #define BIT(n) (1u << (n))
 #define OWNER BIT(31)
@@ -42,6 +43,7 @@ static unsigned head;
 #include "tests/i2s_model.h"
 #else
 #define REG(addr) (*(volatile uint32_t *)(uintptr_t)(addr))
+#define OWNED(n) (ring[n].flags & OWNER)
 #endif
 
 _Static_assert(sizeof(descriptor_t) == 12 && SIZE <= 4092 && !(SIZE % 4), "GDMA format");
@@ -125,6 +127,7 @@ static bool start(bool rx)
         give(i);
     }
     head = 0;
+    notes_only = BIT(S3_BUFFERS) - 1; /* The silence of the start is nobody's. */
     gates = SYS(0x18);
     resets = SYS(0x20);
     SYS(0x18) |= BIT(4);
@@ -213,7 +216,50 @@ static void release(bool rx)
 
 bool s3_tx_start(void) { return start(false); }
 void s3_tx_stop(void) { stop(false); }
-void s3_tx_publish(void) { release(false); }
+
+void s3_tx_publish(bool notes)
+{
+    if (!claimed || receiving)
+        return;
+    notes_only = (notes_only & ~BIT(head)) | (unsigned)notes << head;
+    release(false);
+}
+
+void s3_tx_keep(void) { notes_only = 0; }
+
+unsigned s3_tx_slot(unsigned back)
+{
+    return (head + S3_BUFFERS - back) % S3_BUFFERS;
+}
+
+/* What may still change. A block goes back to the CPU once its last byte has left the FIFOs of the
+ * GDMA channel, so the first block with the owner bit is in transfer. These FIFOs hold 24 + 128 +
+ * 16 bytes (reference manual, 3.4.4), and the channel goes to the next descriptor when it has read
+ * the last byte of one. So of the block after the one in transfer up to 168 of 512 bytes may be
+ * read, and of the one after that nothing. That one is reached at the earliest when 344 bytes of
+ * the block between have left, 3.9 ms after a change of the bits seen here, while the copy below
+ * takes microseconds. The 256 bytes of the I2S FIFO lie behind the owner bit and add nothing. */
+unsigned s3_tx_again(void)
+{
+    unsigned back = 0;
+    if (!started || receiving)
+        return 0;
+    while (back < S3_BUFFERS - 2 && notes_only >> s3_tx_slot(back + 1) & 1)
+        ++back;
+    /* From the oldest one, so that the last look at the DMA is the one that counts. */
+    while (back && !OWNED(s3_tx_slot(back + 2)))
+        --back;
+    return back;
+}
+
+bool s3_tx_rewrite(unsigned back, const int16_t *samples)
+{
+    if (!back || back > s3_tx_again())
+        return false;
+    memcpy(blocks[s3_tx_slot(back)], samples, SIZE);
+    __atomic_thread_fence(__ATOMIC_RELEASE);
+    return true;
+}
 
 int s3_tx_take(int16_t **samples)
 {

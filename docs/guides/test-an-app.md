@@ -87,7 +87,7 @@ Time stands still between the calls, so a test gives the same pictures on every 
 | --- | --- |
 | What the app wrote | `stage_file_text("/notes/a.txt")` |
 | Its card on the home screen | `stage_home_card()` |
-| The last tone | `stage_tone()` |
+| The last tone, the notes of `os_notes` | `stage_tone()`, `stage_notes(notes, &wave)` |
 
 [`stage.h`](../../tools/stage/stage.h) has the rest, and [`apps/level/test.c`](../../apps/level/test.c) is a short example with a sensor and two languages. `make test` runs the tests of all apps and of the system.
 

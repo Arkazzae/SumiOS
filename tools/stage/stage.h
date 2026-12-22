@@ -108,6 +108,9 @@ void stage_http_text(int status, const char *type, const char *body);
 /* The last request that passed, NULL when there was none, and the header line the system added. */
 const os_http_t *stage_http_sent(const char **auth);
 
+/* The notes of os_notes that are down now, in the order the app gave them, and their wave. Returns
+ * how many. They end when music or the microphone starts and when the app closes. */
+int stage_notes(uint8_t out[OS_NOTES_MAX], os_wave_t *wave);
 void stage_mic(const int16_t *samples, size_t count);
 size_t stage_replayed(void);
 int stage_voice(void);

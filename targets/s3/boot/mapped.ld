@@ -11,7 +11,7 @@ SECTIONS {
         *-absent.c.o(.literal .literal.* .text .text.*)
         *(.text.hid_* .text.s3_hid_* .text.otg_* .text.usb_model_*)
         *(.text.vault_* .text.s3_vault_* .text.s3_ghash)
-        *(.text.s3_home_* .text.shell_* .text.s3_voice_* .text.s3_temp_* .text.s3_play_* .text.s3_stream_* .text.s3_crash_* .text.s3_played_*)
+        *(.text.s3_home_* .text.shell_* .text.s3_voice_* .text.s3_notes_* .text.note_* .text.voices_* .text.s3_temp_* .text.s3_play_* .text.s3_stream_* .text.s3_crash_* .text.s3_played_*)
         *(.text.s3_transfer_* .text.transfer_*)
         *(.text.s3_apps_* .text.s3_app_open .text.s3_official_named .text.official_named_*)
         *(.text.ota_* .text.card_* .text.s3_guard_boot .text.s3_guard_start .text.s3_store_erase)

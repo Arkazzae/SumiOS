@@ -291,10 +291,14 @@ a 65% reading during the QEMU keyboard test. Voltage accuracy still needs a comp
 See the [S3 reference manual, chapter 39](https://documentation.espressif.com/esp32-s3_technical_reference_manual_en.pdf#page=1488).
 
 The primary desktop uses the [speaker task](speaker.c) for timer alerts,
-volume feedback and `os_tone`. The [I2S0 driver](i2s.c) clocks the ES8311
+volume feedback, `os_tone` and `os_notes`. The [I2S0 driver](i2s.c) clocks the ES8311
 at 44.1 kHz from the crystal. It keeps ten 256-sample blocks in internal
 SRAM. The DMA controller returns each block to the producer before reuse.
 A descriptor error, a stalled queue or an I²C failure shuts down the output.
+[`os_notes`](notes.c) renders up to eight [voices](voices.h). The queue is 58 ms
+long, so a change renders the blocks again that the DMA has not come near. The
+block in transfer and the one after it stay. Blocks with a tone, music or
+speech in them are never changed.
 The codec uses GPIO43 for WS while running, so the UART0 TX pin is restored
 on stop. The [codec sequence](../../components/board/src/es8311.h) is
 shared with the release build. See the [clock divider](https://documentation.espressif.com/esp32-s3_technical_reference_manual_en.pdf#page=1075)

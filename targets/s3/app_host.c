@@ -14,6 +14,7 @@
 #include "package.h"
 #include "ir.h"
 #include "pcm.h"
+#include "notes.h"
 #include "playback.h"
 #include "vault.h"
 #include "usb/hid.h"
@@ -281,6 +282,7 @@ void s3_app_close(void)
         s3_hid_close();
         s3_vault_close();
         s3_pcm_close();
+        s3_notes_close();
         s3_play_forget();
         s3_files_release();
         s3_notice_focus(NULL);

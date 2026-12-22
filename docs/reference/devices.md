@@ -1,6 +1,6 @@
-# Microphone, infrared, keyboard and gyroscope
+# Notes, microphone, infrared, keyboard and gyroscope
 
-[`sumios/devices.h`](../../sdk/include/sumios/devices.h). Each of these is **reserved for certain official apps**. Any other app gets `false`, in the simulator too.
+[`sumios/devices.h`](../../sdk/include/sumios/devices.h). [`os_notes`](#os_notes) is for every app. Each of the others is **reserved for certain official apps**. Any other app gets `false`, in the simulator too.
 
 | Calls | Apps |
 | --- | --- |
@@ -11,8 +11,36 @@
 The system releases the devices when the app closes.
 
 <!-- frame
-typedef struct { int count; int16_t samples[512]; os_file_t *file; } state_t;
+typedef struct { int count; bool refused; int16_t samples[512]; os_file_t *file; } state_t;
 -->
+
+## os_notes
+
+```c
+bool os_notes(const uint8_t *notes, int count, os_wave_t wave);
+```
+
+Says which notes are down now. The system plays them until a later call leaves them out: notes that were there already sound on, new ones start, missing ones fade in 120 ms. Call it again whenever a key goes down or up.
+
+- `notes`: MIDI numbers from 0 to 127, each once, in any order. 60 is middle C, 69 is 440 Hz.
+- `count`: at most `OS_NOTES_MAX` (8). 0 lets all fade.
+- `wave`: `OS_SINE`, `OS_TRIANGLE`, `OS_SQUARE` or `OS_SAW`. The four are about equally loud.
+
+```c
+static const uint8_t chord[] = {60, 64, 67};
+if (key->code == ' ' && key->kind != OS_REPEAT)
+    a->refused = !os_notes(chord, key->kind == OS_PRESS ? 3 : 0, OS_TRIANGLE);
+```
+
+**Returns** `false` for wrong arguments, while music plays or starts, and while the recorder or an app's [`os_voice`](#os_voice) has the sound. On the release build it is always `false`, so show a message.
+
+A note starts within 15 ms. When the sound chip sleeps, the first one takes about 50 ms more. So call `os_notes(NULL, 0, OS_SINE)` in `open`: it wakes the chip, which then stays awake until a minute has passed without a note. When a tone of [`os_tone`](system.md#os_tone) was on its way, the next note waits for its end in the queue, up to 60 ms.
+
+- Tones mix with the notes, which get quieter under them.
+- [`os_play`](play.md#os_play) and `os_voice(OS_SPEAKER)` work as if there were no notes. The notes end, and the calls after that return `false`.
+- `os_voice(OS_MICROPHONE)` returns `false` while the chip is awake, so for up to a minute after the last note.
+- With the volume at 0 nothing sounds. Notes that were down then stay silent until the next call.
+- The notes end when the app closes.
 
 ## os_voice
 
@@ -22,7 +50,7 @@ bool os_voice(int mode);
 
 Takes the microphone or the speaker for the app's own samples: `OS_MICROPHONE` (1), `OS_SPEAKER` (2), or `OS_VOICE_OFF` (0) to let go. Both use 16-bit mono at `OS_VOICE_RATE` (11025) samples per second.
 
-**Returns** `true` when that mode is now on. The native build refuses while music plays.
+**Returns** `true` when that mode is now on. The native build refuses while music plays, and refuses the microphone while the sound chip is awake for something else.
 
 ## os_record
 

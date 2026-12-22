@@ -4,6 +4,12 @@
 #include "../clock.h"
 #endif
 
+/* A test may let the DMA go on whenever the driver looks at an owner bit. */
+#ifndef S3_DMA_MOVES
+#define S3_DMA_MOVES()
+#endif
+#define OWNED(n) (owned(n))
+
 static struct {
     uint32_t i2s[26], dma[43], sys[10], gpio[14], mux[6], route[3], input;
     unsigned period, ticks, tail, audible, silent, retired;
@@ -29,6 +35,12 @@ static void retire(void)
     audio_model.tail = (n + 1) % S3_BUFFERS;
     ++audio_model.retired;
     ring[n].flags &= ~OWNER;
+}
+
+static bool owned(unsigned n)
+{
+    S3_DMA_MOVES();
+    return ring[n].flags & OWNER;
 }
 
 static void capture(void)

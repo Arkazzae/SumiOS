@@ -56,7 +56,7 @@ shell_objects() (
 calendar="civil.c home.c crash.c played.c ../../components/system/src/city_api.c"
 files="-I../../components/portal/include -I../../components/portal/src ../../components/portal/src/path.c
        card/sd.c card/fat.c card/blocks.c card/names.c card/volume.c card/directory.c card/files.c"
-player="playback.c pcm.c -I../../components/audio/include -I../../components/player/include"
+player="playback.c pcm.c notes.c -I../../components/audio/include -I../../components/player/include"
 offline="voice.c transfer.c ../../components/player/src/mix.c"
 test_files="-DS3_FILE_TEST tests/card_model.c tests/files_disk.c tests/vault_random.c tests/usb_model.c"
 vault="vault.c vault_gcm.c crypto/ghash.c"

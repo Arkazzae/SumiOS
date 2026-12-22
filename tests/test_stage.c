@@ -287,6 +287,43 @@ static void test_chat(void)
     stage_id(NULL);
 }
 
+/* os_notes is for every app, and gives way to music and the microphone as on a device. */
+static void test_notes(void)
+{
+    static const uint8_t chord[] = {60, 64, 67}, nine[9] = {1, 2, 3, 4, 5, 6, 7, 8, 9}, twice[] = {5, 5};
+    static const os_track_t track = {.source = "/a.mp3", .title = "A"};
+    uint8_t notes[OS_NOTES_MAX];
+    os_wave_t wave;
+    stage_id("level");
+    stage_open(&probe);
+    CHECK_EQ(stage_notes(notes, &wave), 0);
+    CHECK(os_notes(NULL, 0, OS_SINE) && os_notes(chord, 3, OS_SAW));
+    CHECK_EQ(stage_notes(notes, &wave), 3);
+    CHECK(wave == OS_SAW && !memcmp(notes, chord, 3));
+    /* A refusal of wrong arguments changes nothing. */
+    CHECK(!os_notes(nine, 9, OS_SINE) && !os_notes(nine, -1, OS_SINE) && !os_notes(NULL, 1, OS_SINE));
+    CHECK(!os_notes(twice, 2, OS_SINE) && !os_notes((uint8_t[]){128}, 1, OS_SINE));
+    CHECK(!os_notes(chord, 3, (os_wave_t)4));
+    CHECK_EQ(stage_notes(NULL, NULL), 3);
+    CHECK(os_play(&track, 1, 0));
+    CHECK_EQ(stage_notes(NULL, NULL), 0);
+    CHECK(!os_notes(chord, 3, OS_SAW));
+    os_stop();
+    CHECK(os_notes(nine, 8, OS_SQUARE));
+    CHECK_EQ(stage_notes(notes, &wave), 8);
+    stage_close();
+    CHECK_EQ(stage_notes(notes, &wave), 0);
+
+    stage_id("recorder");
+    stage_open(&probe);
+    CHECK(os_notes(chord, 3, OS_SAW) && !os_voice(OS_MICROPHONE) && os_voice(OS_SPEAKER));
+    CHECK(!os_notes(chord, 3, OS_SAW) && !stage_notes(NULL, NULL));
+    CHECK(os_voice(OS_MICROPHONE) && !os_notes(NULL, 0, OS_SAW));
+    stage_close();
+    stage_forget();
+    stage_id(NULL);
+}
+
 /* The services reserved for some apps say no to the others, as a device does. */
 static void test_reserved(void)
 {
@@ -448,6 +485,7 @@ int main(void)
     test_http();
     test_exports();
     test_chat();
+    test_notes();
     test_reserved();
     test_card();
     test_writers();

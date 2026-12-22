@@ -99,6 +99,14 @@ bool os_replay(const int16_t *samples, size_t count)
     app_release();
     return true;
 }
+/* Only the native build plays notes. */
+bool os_notes(const uint8_t *notes, int count, os_wave_t wave)
+{
+    (void)notes;
+    (void)count;
+    (void)wave;
+    return false;
+}
 bool os_ir(uint8_t address, uint8_t command, bool samsung)
 {
     if (!caller("remote"))

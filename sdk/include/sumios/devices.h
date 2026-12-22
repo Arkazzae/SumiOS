@@ -3,7 +3,8 @@
  * Only some official apps may use them. For any other id the calls return false:
  *   os_voice, os_record, os_replay   recorder, and tuner and spectrum without the speaker
  *   os_ir                            remote
- *   os_hid, os_hid_send, os_turn     keyboard */
+ *   os_hid, os_hid_send, os_turn     keyboard
+ * os_notes is for every app. */
 #pragma once
 #include <stdbool.h>
 #include <stddef.h>
@@ -16,6 +17,16 @@ size_t os_record(int16_t *samples, size_t count);
 /* The release build waits until there is room for the samples. The native build returns false until
  * the last ones have played. */
 bool os_replay(const int16_t *samples, size_t count);
+
+enum { OS_NOTES_MAX = 8 };
+typedef enum { OS_SINE, OS_TRIANGLE, OS_SQUARE, OS_SAW } os_wave_t;
+/* The notes that are down now, as MIDI numbers: 60 is middle C, 69 is 440 Hz. The system keeps those
+ * that were there already, starts new ones and lets the missing ones fade. Count 0 lets all fade.
+ * The first call, with or without notes, wakes the sound chip, so make it in open().
+ *
+ * False when the arguments are wrong, while music plays or starts, while the microphone or the
+ * recorder has the sound, and always on the release build. */
+bool os_notes(const uint8_t *notes, int count, os_wave_t wave);
 
 /* Single 38 kHz frame. Address and command are in wire (LSB-first) order. */
 bool os_ir(uint8_t address, uint8_t command, bool samsung);

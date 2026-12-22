@@ -161,3 +161,6 @@ EXPORT(os_totp_mac)
 EXPORT(os_http)
 EXPORT(os_http_read)
 EXPORT(os_account)
+
+/* Notes that the system plays. */
+EXPORT(os_notes)

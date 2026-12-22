@@ -72,7 +72,7 @@ static void descriptors(void)
         CHECK(p == blocks[i % S3_BUFFERS]);
         CHECK_EQ(s3_tx_take(&p), -1);
         p[0] = 1;
-        s3_tx_publish();
+        s3_tx_publish(false);
         CHECK_EQ(s3_tx_take(&p), 0);
     }
     CHECK_EQ(audio_model.audible, 40);
@@ -116,7 +116,7 @@ static void microphone(void)
         CHECK_EQ(s3_rx_take(&samples), 1);
         CHECK(samples == blocks[i % S3_BUFFERS]);
         CHECK_EQ(s3_rx_take(&samples), -1);
-        s3_tx_publish();
+        s3_tx_publish(false);
         CHECK_EQ(s3_rx_take(&samples), -1);
         s3_rx_release();
         CHECK_EQ(s3_rx_take(&samples), 0);
