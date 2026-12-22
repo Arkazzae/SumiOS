@@ -274,7 +274,7 @@ static void pump(void)
     reads = model.reads - reads;
     writes = model.writes - writes;
     if (before == states() && !(page.holder && (page.holder->state == HTTP_LIST || page.holder->state == HTTP_SHOP)))
-        assert(reads + writes <= (writes ? MOST_WRITTEN : MOST_READ) + (mounted == volume_generation ? 0 : MOUNT) ||
+        assert(reads + writes <= (writes ? MOST_WRITTEN : MOST_READ) + (mounted == volume_generation ? 0u : MOUNT) ||
                (writes && written != volume_generation));
     mounted = volume_generation;
     if (writes)
