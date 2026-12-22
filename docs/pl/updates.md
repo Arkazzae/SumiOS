@@ -2,61 +2,37 @@
 
 [In English](../owner/updates.md)
 
-Aktualizacja wymienia sam system. Ustawienia, aplikacje i karta zostają. Nic nie instaluje się samo.
+Dla tego systemu nie są publikowane żadne aktualizacje i sam ich nie szuka. Nowsza wersja trafia na urządzenie tak jak pierwsza: zbuduj ją i [zainstaluj](README.md#instalacja). Dodaj `--import-settings` do polecenia `install`, żeby zachować ustawienia.
 
-## Aktualizacja z karty
+## Podpisana aktualizacja z karty
 
-1. Pobierz `sumios-<wersja>.update` ze [strony wydań](https://github.com/Arkazzae/SumiOS/releases).
-2. Skopiuj plik do głównego katalogu karty, nie do folderu.
-3. Otwórz **Ustawienia → Aktualizacja** i wybierz **Zainstaluj teraz**.
-
-## Aktualizacja przez Wi-Fi
-
-Otwórz **Ustawienia → Aktualizacja**. Urządzenie poszuka nowej wersji i pokaże, co w niej jest. Wybierz **Zainstaluj teraz**.
-
-Raz dziennie szuka też samo i pokazuje nową wersję obok pozycji **Aktualizacja**. Wszystkie dotychczasowe wersje są testowe, więc zostaw włączone **Ustawienia → O urządzeniu → Wersje testowe**.
-
-## W trakcie instalacji
+System umie zainstalować z karty podpisany plik `SUMIOS.S3U` w drugim miejscu w pamięci flash. Może go przygotować tylko posiadacz klucza projektu. Kroki opisuje [format aktualizacji](../../targets/s3/update/README.md) (po angielsku). Działało to wyłącznie na symulowanym układzie.
 
 - Bateria musi mieć co najmniej 20%.
-- `Esc` przerywa, a stara wersja zostaje.
-- Urządzenie sprawdza, czy aktualizację podpisał SumiOS, i uruchamia się ponownie.
-
-Nowa wersja ma jedną próbę. W ciągu 20 sekund musi pokazać ekran główny, a potem działać przez kolejne 20. Nie wyłączaj wtedy urządzenia. Jeśli nowa wersja się wysypie, zawiesi albo straci zasilanie, wróci poprzednia i napisze o tym:
-
-<img src="../../tests/screens/update-did-not-start-pl.png" width="240" alt="Okno z wiadomością, że wróciła poprzednia wersja, bo nowa nie ruszyła">
-
-Tę samą wersję możesz wypróbować ponownie przez **Zainstaluj jeszcze raz**.
+- Po restarcie nowa wersja dostaje jedną próbę. Musi narysować ekran, a potem działać przez 20 sekund. Jeśli tego nie zrobi, uruchomi się poprzednia.
 
 ## Gdy system ciągle się zatrzymuje
 
-[Zainstaluj go od nowa](README.md#instalacja) przez USB. To kasuje ustawienia i aplikacje w pamięci flash. Karta zostaje nietknięta.
+Gdy zatrzyma się trzy razy z rzędu, startuje mały system ratunkowy z komunikatem **System zatrzymał się trzy razy.** Zmiany w nim znikają po restarcie. Zainstaluj system od nowa przez USB.
 
-## Powrót do starszej wersji
+## Zacznij od nowa
 
-**Ustawienia → Aktualizacja** nigdy nie proponuje starszej wersji. Są dwa sposoby, oba z programem `esptool` na komputerze:
+**Ustawienia → O urządzeniu → Wymaż wszystko** czyści ustawienia i to, co apki zapisały w urządzeniu. Karta i zainstalowane apki zostają.
 
-- wgraj pełny obraz starszego wydania, co kasuje ustawienia i aplikacje w pamięci flash: `esptool write-flash 0 sumios-<wersja>-full.bin`
-- [przywróć kopię](#kopia-zapasowa) zrobioną wcześniej
+## Kopia i przywracanie
 
-## Kopia zapasowa
+Kopia to cała pamięć flash, z dowolnym systemem. Może zawierać hasła, więc jej nie udostępniaj. Nie obejmuje karty: tę skopiuj na komputerze.
 
-Potrzebujesz [Pythona](https://www.python.org/downloads/) i wiersza poleceń. Program instaluje się raz:
-
-```sh
-pip install esptool
-```
-
-Tak zapiszesz wszystko, co jest w urządzeniu, niezależnie od tego, jaki ma system:
+Zapisz ją, niczego nie zmieniając, zbudowanym instalatorem:
 
 ```sh
-esptool read-flash 0 0x800000 backup.bin
+python3 -IBS sumios-s3-install.pyz backup PORT original.s3bak
 ```
 
-A tak to przywrócisz:
+Przywróć:
 
 ```sh
-esptool write-flash 0 backup.bin
+python3 -IBS sumios-s3-install.pyz restore PORT original.s3bak
 ```
 
-Jeśli program nie widzi urządzenia, przytrzymaj `G0`, gdy je podłączasz. W kopii są Twoje hasła do Wi-Fi w czytelnej postaci, więc nikomu jej nie dawaj. Karty w niej nie ma: skopiuj ją osobno na komputerze.
+`PORT` to port szeregowy USB Cardputera, na przykład `/dev/cu.usbmodem1101`. Jeśli urządzenie nie jest widoczne, przytrzymaj `G0` przy resecie albo podłączaniu. Przywracanie było sprawdzane tylko na symulowanym układzie.

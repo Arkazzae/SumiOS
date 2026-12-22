@@ -1,0 +1,35 @@
+# USB
+
+[Po polsku](../pl/usb.md)
+
+Three things go over the USB cable. They replace the serial port while they run.
+
+## USB drive
+
+The computer gets the memory card as a disk. This has run on a real Cardputer with a Mac, started from memory. Windows and Linux have not been tried.
+
+<img src="../../tests/screens/drive-off-en.png" width="240" alt="The card as a USB drive, before Enter">
+
+1. Open **Settings → USB drive** and press `Enter`.
+2. Connect a USB data cable. A Mac can take half a minute to show the disk.
+3. When you are done, eject the disk on the computer. The card comes back to the Cardputer.
+
+The computer sees every file on the card, also accounts and keys. Pulling the cable while something is being written can damage files.
+
+## Files from a browser
+
+The USB Portal shows the card in a browser on the connected computer. It has run only against a simulated computer. The connection is not encrypted: use your own computer.
+
+1. In **System** press `C`, then `P`.
+2. On the computer open `http://192.168.77.1`.
+3. Type the six digits under **Pairing code** on the Cardputer.
+
+You can use **Files**, **Notes**, **Paint**, **Terminal** and **Settings**, and remove apps under **Store**. After three wrong codes you have to wait 30 seconds, then longer each time. `Esc` on the Cardputer ends every session.
+
+## Keyboard and mouse
+
+Open the app Keyboard and Mouse and press `Ctrl` + `U`: the computer sees a keyboard and a mouse. `Tab` changes between typing, mouse, slides and shortcuts. It has run only against a simulated computer.
+
+## One file over the serial port
+
+For a script, without a network driver: [file transfer](../../targets/s3/transfer.md).

@@ -2,39 +2,50 @@
 
 [Po polsku](../pl/README.md)
 
-You need:
+SumiOS is being rebuilt to run without Espressif's development kit, and this guide is about that system. It is not ready for daily use: nobody has installed it on a Cardputer yet.
 
-- an M5Stack Cardputer ADV, not the older Cardputer
-- a USB cable that carries data
-- a computer with Chrome or Edge
-- optional: a microSD card [formatted as FAT32](apps.md#prepare-the-card)
+The published [releases](https://github.com/Arkazzae/SumiOS/releases) and the installer page hold the older system, up to 0.1.0-alpha.6. This guide does not describe it.
+
+## What works
+
+| Where it has run | What |
+| --- | --- |
+| On a Cardputer ADV, started over USB into memory, with the installed system left alone | The picture on the screen with the small start screen, reading the battery and the motion sensor, detecting the memory card, the card as a [USB drive](usb.md#usb-drive) on a Mac |
+| Only in tests on a computer or an emulator | Starting from flash, installing and restoring, apps, the home screen and Settings, the keys by hand, sound you can hear, the microphone, the infrared light, the USB Portal, the USB keyboard and mouse, updates |
+| Not there yet | Wi-Fi, so no app gets anything from the internet and the clock does not set itself. Bluetooth. Downloads of a ready system |
 
 ## Install
 
-Installing replaces everything on the device, its settings too. The memory card is left alone. If you want to be able to go back, [make a backup](updates.md#back-up-and-restore) first.
+You need:
 
-1. Connect the Cardputer to the computer.
-2. Open the [installer page](https://arkazzae.github.io/SumiOS/) and press **Install**.
-3. Choose the Cardputer in the list the browser shows. It takes a few minutes.
-4. When the page says it is installed, unplug the Cardputer or press its reset button.
+- an M5Stack Cardputer ADV with 8 MB of flash, not the older Cardputer
+- a USB cable that carries data
+- a computer with macOS or Linux and Python 3.9 or newer, or Windows with pyserial
+- the installer, which you build yourself: see [Build and check offline](../../targets/s3/install.md#build-and-check-offline)
+- a microSD card [formatted as FAT32](apps.md#prepare-the-card), for apps and files
 
-If the browser does not find it, hold `G0` while you plug it in.
+Installing replaces everything on the device. It has only run on a simulated chip. Do it only on a Cardputer you can afford to lose for a while. The installer saves the whole flash to a file first, and [that file brings the old system back](updates.md#back-up-and-restore).
+
+Follow [Backup and installation](../../targets/s3/install.md#backup-and-installation).
 
 ## First start
+
+The device starts with a small row of tools. Press `H` to set up the home screen:
+
+<img src="../../tests/screens/first-hello-en.png" width="240" alt="The languages at the first start">
 
 | Screen | What to do |
 | --- | --- |
 | **Hello** | Pick a language with `↑` `↓`, then press `Enter` |
-| **Wi-Fi** | Pick your network and type its password, or choose **Continue without Wi-Fi** at the end of the list |
-| **Set the time** | Shown when the network has not set the clock. `←` `→` pick a part, the digits or `↑` `↓` change it |
-| **Time zone** | Pick a city in your time zone, or type its name. With the time from the network the title asks **Is it …?** |
-| **Good to know** | Three keys to remember. Hold `G0` for half a second. Choose **Start** |
+| **Set the time** | `←` `→` pick a part, the digits or `↑` `↓` change it |
+| **Time zone** | Pick a city in your time zone, or type its name |
+| **Good to know** | Three keys to remember. Choose **Start** |
 
-`Esc` goes one step back. You can change all of it later in **Settings**.
+`Esc` goes one step back. You can change all of it later in **Settings**. The next start opens the home screen.
 
 <img src="../../tests/screens/first-keys-en.png" width="240" alt="Good to know: G0 for home, Esc for one step back, letters to search">
 
-The apps are already there: press `Enter` on the home screen to see them.
+The clock does not survive a restart. Set the time again in **Settings → Time → Date and time**. The city stays.
 
 ## Pages
 
@@ -42,8 +53,6 @@ The apps are already there: press `Enter` on the home screen to see them.
 | --- | --- |
 | [Keys](keys.md) | All keys in tables to print |
 | [Apps and the card](apps.md) | Preparing a card, adding and removing apps |
-| [Wi-Fi and Portal](wifi-and-portal.md) | Connecting, and sending files from a browser |
+| [USB](usb.md) | The card as a drive, files from a browser, keyboard and mouse |
 | [Updates and going back](updates.md) | A new version, a version that does not start, a backup |
 | [When something does not work](troubleshooting.md) | What a message means and what to do |
-
-An older version lacks some of the rows and keys described here. Yours is in **Settings → This device → Version**, and the [changelog](../../CHANGELOG.md) says what came when.

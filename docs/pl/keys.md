@@ -6,11 +6,11 @@
 
 | Klawisz | Co robi |
 | --- | --- |
-| `G0` przytrzymany pół sekundy | Wraca z każdego miejsca na ekran główny i zamyka aplikację |
-| `G0` naciśnięty krótko w aplikacji | Pokazuje, co gra albo działa w tle. Następne naciśnięcie pokazuje kolejną rzecz |
+| `G0` | Wraca z każdego miejsca na ekran główny i zamyka apkę. Wystarczy nacisnąć, nie trzeba trzymać |
+| `G0` na ekranie głównym | Wraca do małego ekranu startowego |
 | `Esc` | Krok wstecz |
-| `Fn` + `-`, `Fn` + `=` | Ciszej, głośniej |
-| `Fn` + `M` | Wyłącza i włącza dźwięk |
+| `Fn` + `-`, `Fn` + `=` | Ciszej, głośniej. Na ekranie głównym, liście apek i w Ustawieniach, nie w apce |
+| `Fn` + `M` | Wyłącza i włącza dźwięk, w tych samych miejscach |
 
 Gdy ekran jest ciemny, pierwszy klawisz tylko go zapala.
 
@@ -18,11 +18,11 @@ Gdy ekran jest ciemny, pierwszy klawisz tylko go zapala.
 
 | Klawisz | Co robi |
 | --- | --- |
-| `Enter` albo `→` | Otwiera listę aplikacji. Gdy działają co najmniej dwie rzeczy, użyj `Enter` |
-| litera lub cyfra | Szuka aplikacji i ustawień |
+| `Enter` albo `→` | Otwiera listę apek. Gdy działają co najmniej dwie rzeczy, użyj `Enter` |
+| litera lub cyfra | Szuka apek i ustawień |
 | `-` `=` | Ciszej, głośniej |
 | `←` `→` | Przełącza między rzeczami, które działają |
-| `↓` | Przechodzi do sterowania tym, co działa, albo otwiera jego aplikację |
+| `↓` | Przechodzi do sterowania tym, co działa, albo otwiera jego apkę |
 | `Spacja` | Pauza i wznowienie. Wyłącza dzwoniący minutnik |
 
 W sterowaniu:
@@ -31,18 +31,18 @@ W sterowaniu:
 | --- | --- |
 | `←` `→` | Poprzedni i następny utwór |
 | `Enter` albo `Spacja` | Pauza i wznowienie albo wyłączenie dzwonka |
-| `↓` | Otwiera aplikację |
+| `↓` | Otwiera apkę |
 | `↑` albo `Esc` | Wychodzi ze sterowania |
 
-Gdy nic nie działa, a zegar ma wygląd **Pogoda** albo **Plan dnia**, `↓` otwiera Pogodę lub Kalendarz.
+Gdy nic nie działa, a zegar ma wygląd **Plan dnia**, `↓` otwiera Kalendarz.
 
-## Lista aplikacji i Gry
+## Lista apek i Gry
 
 | Klawisz | Co robi |
 | --- | --- |
-| `←` `→` | Przesuwa po aplikacjach |
+| `←` `→` | Przesuwa po apkach |
 | `Enter` | Otwiera |
-| litera lub cyfra | Szuka, ale tylko na liście aplikacji |
+| litera lub cyfra | Szuka, ale tylko na liście apek |
 | `Esc` | Wraca |
 
 ## Wyszukiwarka
@@ -63,6 +63,19 @@ Gdy nic nie działa, a zegar ma wygląd **Pogoda** albo **Plan dnia**, `↓` otw
 | `Enter` | Otwiera, przełącza albo potwierdza |
 | `Esc` | Wraca. W pytaniu zamyka okno |
 
+## Ekran startowy i System
+
+| Klawisz | Co robi |
+| --- | --- |
+| `←` `→` | Na małym ekranie startowym przesuwa po narzędziach |
+| `Enter` | Otwiera narzędzie |
+| `H` | Otwiera ekran główny |
+| `S` | W **System**: jego ustawienia |
+| `T` | W **System**: data, godzina i miasto |
+| `C` | W **System**: karta pamięci, z aktualizacjami i USB |
+| `M` | W **System**: dyktafon i muzyka |
+| `E` | W **System**: ostatni błąd |
+
 ## Pisanie
 
 Strzałki są na tych samych klawiszach co `;` `.` `,` `/`. W polu tekstowym te klawisze wpisują znaki.
@@ -75,4 +88,4 @@ Strzałki są na tych samych klawiszach co `;` `.` `,` `/`. W polu tekstowym te 
 | `Fn` + `Shift` naciśnięte razem i puszczone | Włącza i wyłącza wielkie litery |
 | `Alt` + `a` `c` `e` `l` `n` `o` `s` `x` `z` | ą ć ę ł ń ó ś ź ż |
 
-Przytrzymany klawisz powtarza znak. Aplikacje mają też własne klawisze.
+Przytrzymany klawisz powtarza znak. Apki mają też własne klawisze.

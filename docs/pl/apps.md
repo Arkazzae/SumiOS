@@ -1,61 +1,46 @@
-# Aplikacje i karta
+# Apki i karta
 
 [In English](../owner/apps.md)
 
 ## Przygotuj kartę
 
-SumiOS działa bez karty. Potrzebują jej notatki, rysunki, książki, kalendarz i nowe aplikacje.
+SumiOS działa bez karty. Potrzebują jej notatki, rysunki, książki, kalendarz, muzyka i nowe apki.
 
 1. Sformatuj kartę microSD na komputerze jako FAT32. To kasuje jej zawartość. Karty większe niż 32 GB są zwykle sprzedawane z exFAT, którego SumiOS nie czyta.
 2. Włóż kartę i otwórz **Ustawienia → O urządzeniu**. W wierszu **Karta** widać wolne miejsce.
 
 Jeśli karta jest w środku, a wiersz pokazuje **Brak karty**, zwykle winny jest format.
 
-## Aplikacja ze sklepu
+## Apki, które dostajesz
 
-Sklep potrzebuje [Wi-Fi](wifi-and-portal.md#połącz-z-wi-fi). To kafelek **Sklep** pod koniec listy aplikacji.
+Instalator wgrywa wszystkie apki projektu. Sklepu, z którego można by je pobrać, nie ma, bo nie ma jeszcze sieci.
 
-1. Wybierz aplikację i naciśnij `Enter`.
-2. Wybierz **Zainstaluj na microSD**, a bez karty **Zainstaluj w pamięci flash**. Flash to pamięć wbudowana w Cardputera.
-3. Wybierz **Otwórz**.
+Pogoda, Wiadomości, Nami, Chat, Poczta, FTP, GitHub, Docker, SSH, VPN i stacje radiowe potrzebują sieci, więc się otwierają, ale nic nie pobierają.
 
-Przy aplikacjach, które można zaktualizować, widać **Nowa wersja**. Gdy są co najmniej dwie, na górze pojawia się **Zaktualizuj wszystkie**. Zaktualizowana aplikacja zostaje tam, gdzie była.
+## Apka z karty
 
-W sklepie są tylko aplikacje projektu SumiOS.
+Urządzenie otwiera tylko pakiety projektu. Każdy inny widać na liście, ale dostaje komunikat **Nie z oficjalnego źródła**.
 
-## Aplikacja z pliku
+1. Zbuduj pakiety z tej samej kopii SumiOS co instalator: `make s3-apps` kładzie je w `build/s3/boot/apps`.
+2. Utwórz folder `apps` w głównym katalogu karty i skopiuj plik `.app` prosto do niego. Podfoldery nie są czytane.
+3. Włóż kartę i otwórz listę apek. Apka może się pojawić dopiero po minucie.
 
-Tu Wi-Fi nie jest potrzebne.
+Przy pierwszym otwarciu urządzenie kopiuje apkę do pamięci flash. Potem otwiera się od razu, także bez karty.
 
-1. W głównym katalogu karty utwórz folder `apps`.
-2. Skopiuj plik `.app` prosto do niego. Do podfolderów system nie zagląda.
-3. Włóż kartę i otwórz listę aplikacji. Nowa aplikacja może się pojawić dopiero po minucie.
+## Usuń apkę
 
-Za pierwszym razem urządzenie kopiuje aplikację do pamięci flash i pokazuje **Kopiuję z karty…**. Potem aplikacja otwiera się od razu, także bez karty. Gdy wgrasz na kartę nowszy plik, zastąpi on kopię przy następnym otwarciu.
+Skasuj plik z folderu `apps` na karcie. Kopia w pamięci flash zostaje i nadal się otwiera: [Portal USB](usb.md#pliki-z-przeglądarki) usuwa ją w oknie **Sklep**, razem z plikiem na karcie.
 
-Aplikacja może odczytać i zmienić wszystko na urządzeniu i na karcie, także zapisane hasła. Kopiuj pliki tylko od osób, którym ufasz.
-
-## Usuwanie aplikacji
-
-| Skąd jest aplikacja | Jak ją usunąć |
-| --- | --- |
-| Ze sklepu | **Sklep**, aplikacja, **Usuń** |
-| Z pliku skopiowanego na kartę | Skasuj plik z folderu `apps`. Sklep tego nie zrobi i pokaże **Plik na microSD** |
-
-W obu przypadkach dane zapisane przez aplikację zostają.
-
-Po skasowaniu pliku w pamięci flash może zostać kopia, więc aplikacja nadal się otwiera. Jeśli to aplikacja projektu, usuniesz tę kopię w sklepie przez **Usuń**. Kopia każdej innej zostanie, dopóki [nie zainstalujesz SumiOS od nowa](README.md#instalacja).
+To, co apka zapisała, zostaje.
 
 ## Gdy w pamięci flash brakuje miejsca
 
-Na aplikacje jest 2,75 MB. Gdy miejsce się skończy, zwalnia je ta, której najdłużej nikt nie otwierał, o ile jej plik nadal jest na karcie. Przy następnym otwarciu skopiuje się ponownie. Aplikacji, które są tylko w pamięci flash, system sam nie usuwa.
-
-Jeśli nic nie może zwolnić miejsca, zobaczysz **…: brak miejsca**. Usuń wtedy którąś aplikację w sklepie.
+Na apki jest 2,75 MB. Gdy miejsce się skończy, ustępuje apka najdłużej nieotwierana, o ile jej plik nadal leży na karcie. Przy następnym otwarciu skopiuje się znowu. Apek, które są tylko w pamięci flash, system sam nie usuwa.
 
 ## Wyjmowanie karty
 
-Najpierw wyjdź z aplikacji, która coś na niej zapisuje.
+Najpierw wyjdź z apki, która coś zapisuje na karcie.
 
-- Aplikacje otwierane wcześniej nadal działają. Przy pozostałych zobaczysz **…: włóż kartę**.
-- Notatki, rysunki i książki wrócą razem z kartą.
-- Ustawienia i sieci Wi-Fi są w urządzeniu, nie na karcie.
+- Apki otwierane wcześniej nadal działają. Pozostałe pokazują **Potrzebna karta microSD**.
+- Notatki, rysunki i książki wracają razem z kartą.
+- Ustawienia są w urządzeniu, nie na karcie.

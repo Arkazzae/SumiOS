@@ -4,58 +4,43 @@
 
 ## Prepare the card
 
-SumiOS works without a card. Notes, drawings, books, calendars and new apps need one.
+SumiOS works without a card. Notes, drawings, books, calendars, music and new apps need one.
 
 1. Format a microSD card as FAT32 on a computer. This erases the card. Cards over 32 GB usually come as exFAT, which SumiOS does not read.
 2. Put it in. Open **Settings → This device**. The row **Memory card** shows the free space.
 
 If the row says **No card** with a card in, the format is the usual reason.
 
-## Install from the store
+## The apps you get
 
-The store needs [Wi-Fi](wifi-and-portal.md#connect-to-wi-fi). It is the tile **Store** near the end of the launcher.
+The installer brings every app of the project. There is no store to download from, because there is no network yet.
 
-1. Pick an app and press `Enter`.
-2. Choose **Install on microSD**, or **Install to flash** when there is no card. Flash is the memory inside the Cardputer.
-3. Choose **Open**.
+Weather, News, Nami, Chat, Mail, FTP, GitHub, Docker, SSH, VPN and the radio's streams need a network, so they open but get nothing.
 
-Apps with a newer version say **New version**. With two or more of them, **Update all** is at the top. An update stays where the app was.
+## Add an app from the card
 
-The store has the apps of the SumiOS project only.
+The device opens only the project's own packages. Any other one is listed and says **Not from an official source**.
 
-## Install from a file
-
-This way needs no Wi-Fi.
-
-1. Make a folder `apps` in the root of the card.
-2. Copy the `.app` file straight into it. Subfolders are not read.
+1. Build the packages from the same copy of SumiOS as the installer: `make s3-apps` puts them in `build/s3/boot/apps`.
+2. Make a folder `apps` in the root of the card and copy the `.app` file straight into it. Subfolders are not read.
 3. Put the card in and open the launcher. The app can take a minute to appear.
 
-The first time, the device copies the app to flash and shows **Copying from the card…**. After that it opens at once, also without the card. A newer file on the card replaces the copy the next time you open the app.
-
-An app can read and change everything on the device and the card, including saved passwords. Copy only files from people you trust.
+The first time, the device copies the app to flash. After that it opens at once, also without the card.
 
 ## Remove an app
 
-| Where it came from | How to remove it |
-| --- | --- |
-| The store | **Store**, the app, **Remove** |
-| A file you copied | Delete the file from `apps`. The store cannot do it and shows **File on microSD** |
+Delete the file from `apps` on the card. A copy in flash stays and still opens: the [USB Portal](usb.md#files-from-a-browser) can remove it under **Store**, and takes the file from the card with it.
 
-What the app saved stays in both cases.
-
-A deleted file can leave its copy in flash, and the app still opens. If it is one of the project's apps, **Remove** in the store now works for the copy. The copy of any other app stays until you [install SumiOS again](README.md#install).
+What the app saved stays.
 
 ## When flash is full
 
 There is room for 2.75 MB of apps. When it runs out, the app opened longest ago makes room, if its file is still on the card. It is copied again when you next open it. Apps that are only in flash are never removed for you.
 
-If nothing can make room, you see **No room for …**. Remove an app in the store.
-
 ## Take the card out
 
 Leave an app that is saving to the card first.
 
-- Apps you opened before still open. The others say **… needs the card**.
+- Apps you opened before still open. The others say **Needs the microSD card**.
 - Notes, drawings and books come back with the card.
-- Settings and Wi-Fi networks are in the device, not on the card.
+- Settings are in the device, not on the card.

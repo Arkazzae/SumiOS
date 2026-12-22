@@ -575,12 +575,13 @@ OWNER = {"en": DOCS / "owner", "pl": DOCS / "pl"}
 SHELL = "components/shell/src/"
 LIVE, HOME, LAUNCHER = SHELL + "live.c", SHELL + "home.c", SHELL + "launcher.c"
 SEARCH, SETTINGS = SHELL + "search.c", SHELL + "settings.c"
+DESKTOP = "targets/s3/desktop.c"
 LETTER = "a letter or digit"
+G0 = ("targets/s3/runtime.c", "event = (os_key_t){.code = GO_HOME, .kind = OS_PRESS}")
 # The tables of docs/owner/keys.md in their order, up to the one about typing, which
 # test_typing runs. For each row its keys, and for each key the file that handles it.
 KEYS = [
-    [("G0", {"G0": ("components/system/src/screen.c", "#define HOLD_US    (500 * 1000LL)")}),
-     ("G0", {"G0": ("components/system/src/screen.c", "shell_button(&shell, now)")}),
+    [("G0", {"G0": G0}), ("G0", {"G0": ("targets/s3/home.c", "key.code == GO_HOME")}),
      ("Esc", {"Esc": SETTINGS}),
      ("Fn - Fn =", {"Fn": (LIVE, "(key.held & OS_FN) && (volume_step(key.code)"),
                     "-": (LIVE, "code == '-'"), "=": (LIVE, "code == '='")}),
@@ -596,49 +597,38 @@ KEYS = [
      ("Backspace", {"Backspace": SEARCH}), ("Esc", {"Esc": SEARCH})],
     [("↑ ↓", {"↑": SETTINGS, "↓": SETTINGS}), ("← →", {"←": SETTINGS, "→": SETTINGS}),
      ("Enter", {"Enter": SETTINGS}), ("Esc", {"Esc": SETTINGS})],
+    [("← →", {"←": (DESKTOP, "S3_KEY_LEFT"), "→": (DESKTOP, "S3_KEY_RIGHT")}),
+     ("Enter", {"Enter": (DESKTOP, "S3_KEY_ENTER")}),
+     *[(k, {k: (DESKTOP, f"key == '{k.lower()}'")}) for k in "HSTCME"]],
 ]
 CODES = {"Enter": "OS_KEY_ENTER", "Esc": "OS_KEY_ESC", "Backspace": "OS_KEY_BACKSPACE",
          "↑": "OS_KEY_UP", "↓": "OS_KEY_DOWN", "←": "OS_KEY_LEFT", "→": "OS_KEY_RIGHT", "Fn": "OS_FN"}
 
 # What the guide says in numbers: the page, the words in both languages, and the code behind them.
 NUMBERS = [
-    ("wifi-and-portal.md", "remembers eight networks", "pamięta osiem sieci",
-     "components/radio/include/radio/radio.h", "WIFI_KNOWN_MAX = 8,"),
-    ("wifi-and-portal.md", "there can be eight", "może ich być osiem",
-     "components/portal/include/portal/auth.h", "PORTAL_SESSIONS = 8,"),
-    ("wifi-and-portal.md", "for 90 days", "na 90 dni",
-     "components/portal/include/portal/auth.h", "PORTAL_EXPIRY_DAYS = 90,"),
-    ("wifi-and-portal.md", "After three wrong codes", "Po trzech błędnych kodach",
-     "components/portal/include/portal/auth.h", "PORTAL_WRONG_TO_LOCK = 3,"),
-    ("wifi-and-portal.md", "wait 30 seconds", "odczekać 30 sekund",
-     "components/portal/include/portal/auth.h", "PORTAL_FIRST_WAIT = 30,"),
     ("apps.md", "2.75 MB", "2,75 MB", "partitions.csv", "0x530000, 0x2D0000"),  # 45 pages, one the index.
-    ("updates.md", "at least 20%", "co najmniej 20%",
-     "components/system/src/update.c", "BATTERY_MIN = 20,"),
-    ("updates.md", "within 20 seconds", "W ciągu 20 sekund",
-     "components/system/src/slots.c", "#define TRIAL_US   (20 * 1000 * 1000)"),
-    ("updates.md", "for another 20", "przez kolejne 20",
-     "components/system/src/slots.c", "#define CONFIRM_US (20 * 1000 * 1000)"),
-    ("updates.md", "`sumios-<version>.update`", "`sumios-<wersja>.update`",
-     "components/system/src/update.c", '#define FILE_START "sumios-"\n#define FILE_END   ".update"'),
-    ("troubleshooting.md", "for three seconds", "od trzech sekund",
-     "components/system/src/screen.c", "#define CALL_US    (3000 * 1000LL)"),
+    ("updates.md", "at least 20%", "co najmniej 20%", "targets/s3/runtime.c", "d->battery < 20"),
+    ("updates.md", "for 20 seconds", "przez 20 sekund", "targets/s3/runtime.c", "if (now < 20000)"),
+    ("updates.md", "three times in a row", "trzy razy z rzędu",
+     "targets/s3/boot/loader/trial.h", "S3_STOPS_MOST = 3,"),
+    ("usb.md", "After three wrong codes", "Po trzech błędnych kodach",
+     "components/portal/include/portal/auth.h", "PORTAL_WRONG_TO_LOCK = 3,"),
+    ("usb.md", "wait 30 seconds", "odczekać 30 sekund",
+     "components/portal/include/portal/auth.h", "PORTAL_FIRST_WAIT = 30,"),
+    ("troubleshooting.md", "for 15 seconds", "przez 15 sekund",
+     "targets/s3/guard.h", "S3_GUARD_LIMIT = 15000,"),
 ]
 
 
 def screen_texts(language):
-    """What the system, the Portal and the installer page show in a language."""
+    """What the system and the Portal show in a language."""
     def strings(value):
         if isinstance(value, dict):
             value = list(value.values())
         return [s for v in value for s in strings(v)] if isinstance(value, list) else [value]
 
-    def read(folder):
-        return strings(json.loads((ROOT / folder / f"{language}.json").read_text(encoding="utf-8")))
-    site = (ROOT / "site/texts.js").read_text(encoding="utf-8")
-    block = re.search(rf"^  {language}: \{{\n(.*?)^  \}},", site, re.M | re.S).group(1)
-    page = [re.sub(r"[\[\]]", "", s) for s in re.findall(r"^    \w+: '(.*)',$", block, re.M)]
-    return read("components/shell/text") + read("components/portal/text") + page
+    return [s for folder in ("components/shell/text", "components/portal/text", "targets/s3/text")
+            for s in strings(json.loads((ROOT / folder / f"{language}.json").read_text(encoding="utf-8")))]
 
 
 def on_screen(quote, texts):
@@ -679,7 +669,7 @@ class Owner(unittest.TestCase):
                             with self.subTest(f"{page.path.relative_to(ROOT)}:{number}: {quote}"):
                                 self.assertRegex(quote, r"\w{2}")
                                 self.assertTrue(on_screen(quote, texts), "no such text")
-            self.assertGreater(count, 100)
+            self.assertGreater(count, 40)
 
     def test_pictures_are_in_the_language(self):
         """They are the ones the shell's test compares, so they change with the screen."""

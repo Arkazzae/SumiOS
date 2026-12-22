@@ -2,48 +2,57 @@
 
 [In English](../owner/README.md)
 
-Potrzebujesz:
+SumiOS powstaje na nowo, tak żeby działał bez narzędzi programistycznych Espressif, i ten przewodnik dotyczy właśnie tego systemu. Nie nadaje się jeszcze do codziennego użytku: nikt nie zainstalował go dotąd na Cardputerze.
 
-- Cardputera ADV od M5Stack, nie starszego Cardputera
-- kabla USB, który przesyła dane, a nie tylko ładuje
-- komputera z Chrome albo Edge
-- opcjonalnie karty microSD [w formacie FAT32](apps.md#przygotuj-kartę)
+Opublikowane [wydania](https://github.com/Arkazzae/SumiOS/releases) i strona instalatora zawierają starszy system, do 0.1.0-alpha.6. Ten przewodnik go nie opisuje.
+
+## Co działa
+
+| Gdzie działało | Co |
+| --- | --- |
+| Na Cardputerze ADV, uruchomione przez USB do pamięci, bez ruszania zainstalowanego systemu | Obraz na ekranie z małym ekranem startowym, odczyt baterii i czujnika ruchu, wykrycie karty pamięci, karta jako [pendrive](usb.md#pendrive) na Macu |
+| Tylko w testach na komputerze lub emulatorze | Start z pamięci flash, instalacja i przywracanie, apki, ekran główny i Ustawienia, klawisze naciskane ręcznie, słyszalny dźwięk, mikrofon, dioda podczerwieni, Portal USB, klawiatura i mysz USB, aktualizacje |
+| Tego jeszcze nie ma | Wi-Fi, więc żadna apka nie pobierze niczego z internetu, a zegar sam się nie ustawi. Bluetooth. Gotowy system do pobrania |
 
 ## Instalacja
 
-Instalacja zastępuje wszystko, co jest na urządzeniu, także ustawienia. Karty pamięci nie dotyka. Jeśli chcesz mieć drogę powrotną, najpierw [zrób kopię](updates.md#kopia-zapasowa).
+Potrzebujesz:
 
-1. Podłącz Cardputera do komputera.
-2. Otwórz [stronę instalatora](https://arkazzae.github.io/SumiOS/) i naciśnij **Zainstaluj**.
-3. Wybierz Cardputera z listy, którą pokaże przeglądarka. Reszta trwa kilka minut.
-4. Gdy strona napisze, że gotowe, odłącz Cardputera albo naciśnij jego przycisk reset.
+- M5Stack Cardputer ADV z 8 MB pamięci flash, nie starszego Cardputera
+- kabla USB, który przesyła dane
+- komputera z macOS lub Linuksem i Pythonem 3.9 lub nowszym albo z Windows i pyserial
+- instalatora, który budujesz samodzielnie: zobacz [Build and check offline](../../targets/s3/install.md#build-and-check-offline) (po angielsku)
+- karty microSD [sformatowanej jako FAT32](apps.md#przygotuj-kartę), na apki i pliki
 
-Jeśli przeglądarka go nie widzi, przytrzymaj `G0`, gdy go podłączasz.
+Instalacja zastępuje wszystko w urządzeniu. Działała tylko na symulowanym układzie. Zrób to jedynie na Cardputerze, bez którego możesz się jakiś czas obejść. Instalator najpierw zapisuje całą pamięć flash do pliku, a [ten plik przywraca stary system](updates.md#kopia-i-przywracanie).
+
+Postępuj według [Backup and installation](../../targets/s3/install.md#backup-and-installation) (po angielsku).
 
 ## Pierwsze uruchomienie
+
+Urządzenie startuje z małym rzędem narzędzi. Naciśnij `H`, żeby ustawić ekran główny:
+
+<img src="../../tests/screens/first-hello-pl.png" width="240" alt="Wybór języka przy pierwszym uruchomieniu">
 
 | Ekran | Co zrobić |
 | --- | --- |
 | **Cześć** | Wybierz język strzałkami `↑` `↓` i naciśnij `Enter` |
-| **Wi-Fi** | Wybierz swoją sieć i wpisz hasło albo zjedź na koniec listy do **Dalej bez Wi-Fi** |
-| **Ustaw czas** | Pojawia się, gdy sieć nie ustawiła zegara. `←` `→` wybiera pole, cyfry albo `↑` `↓` je zmieniają |
-| **Strefa czasowa** | Wybierz miasto ze swojej strefy albo wpisz jego nazwę. Gdy czas jest już z sieci, ekran pyta **Jest …?** |
-| **Warto wiedzieć** | Trzy klawisze do zapamiętania. `G0` trzeba przytrzymać pół sekundy. Wybierz **Zaczynamy** |
+| **Ustaw czas** | `←` `→` wybierają pole, cyfry lub `↑` `↓` je zmieniają |
+| **Strefa czasowa** | Wybierz miasto ze swojej strefy albo wpisz jego nazwę |
+| **Warto wiedzieć** | Trzy klawisze do zapamiętania. Wybierz **Zaczynamy** |
 
-`Esc` cofa o krok. Wszystko to zmienisz później w aplikacji **Ustawienia**.
+`Esc` cofa o jeden krok. Wszystko zmienisz później w **Ustawienia**. Następny start otwiera ekran główny.
 
-<img src="../../tests/screens/first-keys-pl.png" width="240" alt="Warto wiedzieć: G0 to ekran główny, Esc to krok wstecz, litery szukają">
+<img src="../../tests/screens/first-keys-pl.png" width="240" alt="Warto wiedzieć: G0 to ekran główny, Esc cofa, litery szukają">
 
-Aplikacje już tam są. Zobaczysz je, gdy naciśniesz `Enter` na ekranie głównym.
+Zegar nie przetrwa restartu. Ustaw czas ponownie w **Ustawienia → Czas → Data i czas**. Miasto zostaje.
 
 ## Strony
 
 | Strona | W czym pomaga |
 | --- | --- |
 | [Klawisze](keys.md) | Wszystkie klawisze w tabelach do wydrukowania |
-| [Aplikacje i karta](apps.md) | Przygotowanie karty, dodawanie i usuwanie aplikacji |
-| [Wi-Fi i Portal](wifi-and-portal.md) | Łączenie z siecią i wysyłanie plików z przeglądarki |
-| [Aktualizacje i powrót](updates.md) | Nowa wersja, wersja, która nie rusza, kopia zapasowa |
-| [Gdy coś nie działa](troubleshooting.md) | Co znaczy komunikat i co z nim zrobić |
-
-W starszej wersji może nie być części opisanych tu pozycji i klawiszy. Swoją sprawdzisz w **Ustawienia → O urządzeniu → Wersja**, a co kiedy doszło, mówi [lista zmian](../../CHANGELOG.md) (po angielsku).
+| [Apki i karta](apps.md) | Przygotowanie karty, dodawanie i usuwanie apek |
+| [USB](usb.md) | Karta jako pendrive, pliki z przeglądarki, klawiatura i mysz |
+| [Aktualizacje i powrót](updates.md) | Nowa wersja, wersja, która nie startuje, kopia zapasowa |
+| [Gdy coś nie działa](troubleshooting.md) | Co znaczy komunikat i co zrobić |

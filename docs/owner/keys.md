@@ -6,11 +6,11 @@
 
 | Key | What it does |
 | --- | --- |
-| `G0` held for half a second | Goes home from anywhere and closes the app |
-| `G0` pressed briefly over an app | Shows what is playing or running. Press again for the next one |
+| `G0` | Goes home from anywhere and closes the app. Press it once, there is no need to hold |
+| `G0` on the home screen | Goes back to the small start screen |
 | `Esc` | One step back |
-| `Fn` + `-`, `Fn` + `=` | Quieter, louder |
-| `Fn` + `M` | Sound off and on |
+| `Fn` + `-`, `Fn` + `=` | Quieter, louder. On the home screen, the launcher and Settings, not inside an app |
+| `Fn` + `M` | Sound off and on, in the same places |
 
 The first key on a dark screen only lights it.
 
@@ -34,7 +34,7 @@ In the controls:
 | `↓` | Opens the app |
 | `↑` or `Esc` | Leaves the controls |
 
-With the **Weather** or **Agenda** clock face and nothing running, `↓` opens Weather or Calendar.
+With the **Agenda** clock face and nothing running, `↓` opens Calendar.
 
 ## Launcher and Games
 
@@ -62,6 +62,19 @@ With the **Weather** or **Agenda** clock face and nothing running, `↓` opens W
 | `←` `→` | Changes a value, such as the brightness. In a question, picks the answer |
 | `Enter` | Opens, switches or confirms |
 | `Esc` | Back. In a question, closes it |
+
+## Start screen and System
+
+| Key | What it does |
+| --- | --- |
+| `←` `→` | On the small start screen, moves along the tools |
+| `Enter` | Opens the tool |
+| `H` | Opens the home screen |
+| `S` | In **System**: its settings |
+| `T` | In **System**: the date, the time and the city |
+| `C` | In **System**: the memory card, with updates and USB |
+| `M` | In **System**: voice notes and music |
+| `E` | In **System**: the last error |
 
 ## Typing
 
