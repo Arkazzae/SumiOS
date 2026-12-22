@@ -28,6 +28,25 @@ WHYS = "ejected torn lost no-card busy no-usb".split()
 LIMIT = 240  # The image takes the card back by itself then.
 
 
+START = time.monotonic()
+
+
+def say(text):
+    print(f"{time.monotonic() - START:6.1f} s  {text}", flush=True)
+
+
+def usb():
+    """What the Mac sees of Espressif's USB devices, whatever they are."""
+    out = subprocess.run(["ioreg", "-p", "IOUSB", "-l", "-w0"], capture_output=True, text=True, timeout=30).stdout
+    found = []
+    for part in out.split("+-o ")[1:]:
+        if re.search(r'"idVendor" = 12346\b', part):
+            product = re.search(r'"idProduct" = (\d+)', part)
+            speed = re.search(r'"Device Speed" = (\d+)', part)
+            found.append(f"303a:{int(product[1]):04x}" + (f" speed {speed[1]}" if speed else ""))
+    return ", ".join(found) or "nothing"
+
+
 def disks():
     out = subprocess.run(["diskutil", "list", "-plist", "external", "physical"],
                          capture_output=True, check=True, timeout=30).stdout
@@ -42,13 +61,21 @@ def info(name):
 def ours(before, seconds):
     """The disk that came since, and only if it says that it is ours."""
     end = time.monotonic() + seconds
+    last = None
     while time.monotonic() < end:
+        if (now := usb()) != last:
+            say(f"USB: {now}")
+            last = now
         for name in disks():
             about = info(name)
-            if name not in before and about.get("BusProtocol") == "USB" and \
-                    about.get("MediaName", "").startswith("SumiOS") and not about.get("Internal"):
+            if name not in before and about.get("BusProtocol") == "USB" and not about.get("Internal") and \
+                    about.get("IORegistryEntryName", "").startswith("SumiOS "):
                 return name, about
         time.sleep(0.3)
+    print(subprocess.run(["diskutil", "list", "external"], capture_output=True, text=True).stdout)
+    tree = subprocess.run(["ioreg", "-r", "-n", "SumiOS SD card", "-l", "-w0"], capture_output=True, text=True).stdout
+    (LOG.parent / "ioreg.txt").write_text(tree)
+    print("\n".join(re.findall(r"^.*\+-o .*$", tree, re.M)))
     raise RuntimeError("No SumiOS drive appeared")
 
 
@@ -91,10 +118,10 @@ def read(path):
 
 def use(before, size, pull):
     start = time.monotonic()
-    disk, about = ours(before, 40)
-    print(f"{disk} after {time.monotonic() - start:.1f} s: {about['MediaName']}, "
+    disk, about = ours(before, 22)
+    print(f"{disk} after {time.monotonic() - start:.1f} s: {about['IORegistryEntryName']}, "
           f"{about['TotalSize']} bytes, {about.get('DeviceBlockSize')} a block", flush=True)
-    folder = mounted(disk, 40)
+    folder = mounted(disk, 90)
     print(f"Mounted after {time.monotonic() - start:.1f} s, {about.get('Content') or 'no table'}", flush=True)
     data = os.urandom(size)
     begin = time.monotonic()
@@ -113,20 +140,24 @@ def use(before, size, pull):
     same = read(folder / NAME) == data
     print(f"Read them in {time.monotonic() - middle:.2f} s, "
           f"{size / 1024 / (time.monotonic() - middle):.0f} KB/s, same: {same}", flush=True)
-    out = subprocess.run(["diskutil", "eject", disk], capture_output=True, text=True, timeout=60)
-    print(f"Eject: {(out.stdout or out.stderr).strip()}", flush=True)
+    for _ in range(10):  # Spotlight may still hold a volume that has just come.
+        out = subprocess.run(["diskutil", "eject", disk], capture_output=True, text=True, timeout=60)
+        say(f"Eject: {(out.stdout or out.stderr).strip()}")
+        if not out.returncode:
+            break
+        time.sleep(3)
     if not same or out.returncode:
         raise RuntimeError("Reading back or ejecting failed")
     return hashlib.sha256(data).hexdigest()
 
 
-def listen(port, marker, seconds):
-    data = bytearray()
+def listen(port, marker, seconds, data=None):
+    data = bytearray() if data is None else data
     end = time.monotonic() + seconds
     while time.monotonic() < end:
         data += port.read(port.in_waiting or 1)
         if marker in data:
-            return bytes(data)
+            return data
     raise RuntimeError(f"Missing {marker!r} after {bytes(data[-200:])!r}")
 
 
@@ -159,7 +190,7 @@ def judge(text, digest):
         elif " file " in line:
             f = fields(line)
     if digest is None:
-        return last in ("torn", "lost") and states[-1] == "back"
+        return bool(states) and last in ("torn", "lost") and states[-1] == "back"
     found = re.search(r" sha256 ([0-9a-f]{64})", text)
     same = bool(f["there"] and f["whole"] and found and found[1] == digest)
     print(f"The Cardputer reads the same bytes: {same}")
@@ -170,20 +201,25 @@ def lend(esp, image, args):
     before = disks()
     download(esp, image)
     data = listen(esp.port, b"@lending\n", 5)
+    say("The Cardputer lends the card")
     esp.port.close()
     trouble, digest = None, None
     try:
         digest = use(before, args.kilobytes * 1024, args.pull)
     except (RuntimeError, OSError, subprocess.SubprocessError) as error:
         trouble = error
-        print(f"Trouble: {error}", flush=True)
+        say(f"Trouble: {error}")
     esp.port = again(args.port, LIMIT + 60)
     esp.port.timeout = 0.1
-    print("The serial port is back", flush=True)
-    data += listen(esp.port, b"@report\n", 90)
-    data += listen(esp.port, b"@done\n", 30)
-    LOG.write_bytes(data)
-    good = judge(data[data.rindex(b"@report\n"):].decode(errors="replace"), digest)
+    say(f"The serial port is back. USB: {usb()}")
+    try:
+        listen(esp.port, b"@done\n", 30, data)
+    finally:
+        LOG.write_bytes(data)
+    text = data[data.rindex(b"@report\n"):].decode(errors="replace")
+    if trouble:
+        print(text)
+    good = judge(text, digest)
     if trouble or not good:
         raise RuntimeError(f"FAILED {trouble or ''}")
     print("PASSED", flush=True)

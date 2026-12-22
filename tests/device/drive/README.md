@@ -27,8 +27,9 @@ the computer does: macOS adds files of its own as soon as it sees a disk.
 
 The serial port is gone while the card is lent. The image keeps the first
 requests of the computer, a count of each command and the drive's states,
-and prints them when the port is back. After 4 minutes it takes the card back
-by itself. If the port does not come back, press reset.
+and prints them when the port is back. It takes the card back by itself after
+4 minutes, or after 30 seconds if the computer has read no block. If the
+port does not come back, press reset.
 
 The runner is for macOS, which may ask whether to allow a new accessory and
 access to a removable disk.

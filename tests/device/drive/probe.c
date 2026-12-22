@@ -110,7 +110,7 @@ static void nap(uint32_t time)
 
 /* --- What the computer asks for --- */
 
-enum { FIRST = 72, LIMIT_MS = 240000, AWAY_MS = 10000 };
+enum { FIRST = 72, LIMIT_MS = 240000, AWAY_MS = 10000, ALONE_MS = 30000 };
 static struct {
     uint32_t at;
     uint8_t kind, bytes[8];
@@ -216,7 +216,8 @@ static void lend(void)
         if (v.state >= LINK_DRIVE_WAITING && v.state <= LINK_DRIVE_QUIET)
             seen = msc_view();
         /* As the owner's Enter. */
-        if ((v.state == LINK_DRIVE_QUIET && now - away >= AWAY_MS) || now - started >= LIMIT_MS)
+        if ((v.state == LINK_DRIVE_QUIET && now - away >= AWAY_MS) || now - started >= LIMIT_MS ||
+            (v.state == LINK_DRIVE_WAITING && now - away >= ALONE_MS))
             s3_drive_take();
         if (s3_drive_wait())
             while (ms() == now) {}
@@ -251,6 +252,24 @@ static void check(void)
         file.digest[i] = (uint32_t)digest[4 * i] << 24 | (uint32_t)digest[4 * i + 1] << 16 |
                          (uint32_t)digest[4 * i + 2] << 8 | digest[4 * i + 3];
     s3_files_release();
+}
+
+/* A hang stays for a debugger to look at. The ROM leaves MWDT0 in its flash
+ * start mode, bit 14, and a third of a second after the pins went back to USB
+ * Serial/JTAG that restarted the board, report and all. S3 TRM ch. 13. */
+static void unwatched(void)
+{
+    volatile uint32_t *rtc = (volatile uint32_t *)0x60008000;
+    rtc[0xb0 / 4] = 0x50d83aa1;
+    rtc[0x98 / 4] &= ~(1u << 31 | 1u << 12);
+    rtc[0xb0 / 4] = 0;
+    rtc[0xb8 / 4] = 0x8f1d312a;
+    rtc[0xb4 / 4] |= 1u << 31;
+    rtc[0xb8 / 4] = 0;
+    volatile uint32_t *group = (volatile uint32_t *)0x6001f000;
+    group[0x64 / 4] = 0x50d83aa1;
+    group[0x48 / 4] = 0;
+    group[0x64 / 4] = 0;
 }
 
 static void report(void)
@@ -316,18 +335,23 @@ void probe(void)
 #ifdef LOOK
     look();
     usb_send("@done\n");
-    for (;;)
+    for (uint32_t from = crystal_ticks();;) {
         s3_ram_progress();
+        if (crystal_ticks() - from > 16000000) {
+            from = crystal_ticks();
+            usb_send("@alive\n");
+        }
+    }
 #else
     if (s3_ticks_us != 240) {
         usb_send("@refused\n");
         for (;;)
             s3_ram_progress();
     }
+    unwatched();
     usb_send("@lending\n");
     nap(1500); /* The computer lets go of the port. */
     lend();
-    nap(500);
     check();
     for (;;) {
         /* Only for a computer that reads: a full FIFO would lose lines. */
