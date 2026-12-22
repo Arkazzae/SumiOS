@@ -1,6 +1,9 @@
 {
   "netField_from": "Sender address",
   "netClearToken": "Remove token from device",
+  "netClear": "Remove from device: {name}",
+  "netField_server": "Server",
+  "netField_key": "API key",
   "netRetry": "Try again",
   "netConnectError": "Could not connect",
   "netAccounts": "App accounts",

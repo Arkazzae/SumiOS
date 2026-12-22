@@ -1,6 +1,9 @@
 {
   "netField_from": "Adres nadawcy",
   "netClearToken": "Usuń token z urządzenia",
+  "netClear": "Usuń z urządzenia: {name}",
+  "netField_server": "Serwer",
+  "netField_key": "Klucz API",
   "netRetry": "Spróbuj ponownie",
   "netConnectError": "Nie udało się połączyć",
   "netAccounts": "Konta aplikacji",
