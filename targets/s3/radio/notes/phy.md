@@ -965,7 +965,7 @@ and nothing on channel 6.
 
 ### Tuning by frequency for the Bluetooth receiver
 
-`phy_tune_mhz` tunes to 2402–2480 MHz. It first sets `0x6000E0C4` bit 25
+`phy_tune_mhz` tunes to 2402–2482 MHz. It first sets `0x6000E0C4` bit 25
 and waits 2 µs, so software and not the Bluetooth core chooses the
 channel. libphy does the same before a software tune
 (`ram_phy_dis_hw_set_freq`) [static]. Then it runs the same PLL step and
@@ -991,8 +991,9 @@ channel itself (`bt_tx_tone`) [static], and reception needs the 2 MHz. When
 software owns the channel (bit 25), the module adds neither step: the PLL
 ends on the divider of the frequency asked for (`pll-3`) [measured].
 
-Channel 39 then needs 2482 MHz. `phy_tune_mhz` stops at 2480, so that channel
-has not been tried. The memory has entries up to 2484 MHz.
+Channel 39 then needs 2482 MHz, so that is where `phy_tune_mhz` ends. The PLL
+locks up to 2484 MHz (`pll-3`) [measured], and the memory has entries up to
+there. Reception on channel 39 has not been tried.
 
 ### PLL current, lock window and hop memory
 

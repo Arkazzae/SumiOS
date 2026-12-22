@@ -15,8 +15,8 @@
 enum {
     PHY_SPIN = 100000,    /* polls before a hardware handshake times out */
     PHY_CHANNELS = 13,
-    PHY_MHZ_LOW = 2402,     /* Bluetooth's band */
-    PHY_MHZ_HIGH = 2480,
+    PHY_MHZ_LOW = 2402,     /* Bluetooth's band, and 2 MHz more: */
+    PHY_MHZ_HIGH = 2482,    /* it receives channel 39, 2480 MHz, from there */
     PHY_GAINS = 83,         /* steps of the receive gain ladder, 1 dB each */
     PHY_FE_GAINS = 12,      /* room for distinct front-end gains */
     PHY_BB_GAINS = 6,       /* room for distinct baseband stage sets */
@@ -77,8 +77,9 @@ phy_status_t phy_start(phy_t *phy, const phy_config_t *config, unsigned channel)
 /* Retune to channel 1..13. Call with the MAC asleep. */
 phy_status_t phy_tune(phy_t *phy, unsigned channel);
 
-/* Tune to 2402..2480 MHz for the Bluetooth receiver. Call after phy_start
- * succeeded, with the Wi-Fi MAC asleep and no Bluetooth event running.
+/* Tune to 2402..2482 MHz for the Bluetooth receiver, which works 2 MHz above
+ * its channel: the caller adds them. Call after phy_start succeeded, with
+ * the Wi-Fi MAC asleep and no Bluetooth event running.
  * Software then chooses the channel, not the Bluetooth core, until the next
  * phy_tune. No AGC, baseband or Bluetooth register changes. A failure after
  * the range check leaves the PLL unusable until the next good tune. */

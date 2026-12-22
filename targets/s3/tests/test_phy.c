@@ -687,6 +687,7 @@ static void test_tune_mhz(void)
 {
     static const struct { unsigned mhz; uint32_t divider; } AT[] = {
         {2402, 0x301111}, {2426, 0x30dddd}, {2480, 0x32aaaa}, {2441, 0x315dddu},
+        {2482, 0x32bbbb}, /* Bluetooth LE channel 39 is received from here */
     };
     reset_model();
     phy_t phy;
@@ -716,6 +717,9 @@ static void test_tune_mhz(void)
         CHECK_EQ(peek(0x6000E168u) & 0xff00ff00u, d << 24 | 0xff00u);
         CHECK_EQ(peek(0x6000E14Cu) >> 24, 0xff);
         CHECK_EQ(peek(0x6000E170u) >> 17 & 0x7f, d);
+        CHECK_EQ(m.hop_memory[3 * d], 0x8700u | (0xc8 + i));
+        CHECK_EQ(m.hop_memory[3 * d + 1], AT[i].divider);
+        CHECK_EQ(m.hop_memory[3 * d + 2], 0);
         CHECK_EQ(m.hop_starts, starts + 1);
     }
     CHECK_EQ(rest(), before);
@@ -727,7 +731,7 @@ static void test_tune_mhz(void)
     phy.channel = 6;
     unsigned writes = m.writes;
     CHECK_EQ(phy_tune_mhz(&phy, 2401), PHY_BAD_CHANNEL);
-    CHECK_EQ(phy_tune_mhz(&phy, 2481), PHY_BAD_CHANNEL);
+    CHECK_EQ(phy_tune_mhz(&phy, 2483), PHY_BAD_CHANNEL);
     CHECK_EQ(phy_tune_mhz(&phy, 0), PHY_BAD_CHANNEL);
     CHECK_EQ(phy_tune(&phy, 14), PHY_BAD_CHANNEL);
     CHECK_EQ(m.writes, writes);
