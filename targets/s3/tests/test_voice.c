@@ -4,6 +4,8 @@
 #include "es8311.h"
 #include "sumios/system.h"
 #include "sumios/devices.h"
+#include "audio/mp3.h"
+#include "player/resample.h"
 #include "../pcm.h"
 #include "../bus.h"
 #include "../card/files.h"
@@ -317,6 +319,163 @@ static void music(bool wide)
     owner = "player";
 }
 
+/* ---- The player's work memory -------------------------------------------- */
+
+enum { MP3_FILE = 24576, HASH = 0x811c9dc5 };
+static uint8_t mp3[MP3_FILE];
+static size_t mp3_size;
+
+static uint32_t mix(uint32_t h, int16_t sample) { return (h ^ (uint16_t)sample) * 16777619u; }
+
+static void load(const char *name)
+{
+    char path[64];
+    snprintf(path, sizeof path, "tests/data/mp3/%s.mp3", name);
+    FILE *f = fopen(path, "rb");
+    CHECK(f);
+    mp3_size = fread(mp3, 1, sizeof mp3, f);
+    CHECK(mp3_size && feof(f));
+    fclose(f);
+}
+
+/* The whole file decoded and resampled in one go, in whole blocks: what
+ * the player must give, whatever its memory held before the open. */
+static uint32_t reference(unsigned *blocks_made)
+{
+    static mp3_t m;
+    static int16_t pcm[MP3_MAX_SAMPLES], out[S3_FRAMES * 2];
+    player_rate_t rate = {0};
+    uint32_t h = HASH, samples = 0;
+    size_t at = 0, used;
+    mp3_init(&m);
+    do {
+        int n = mp3_decode(&m, mp3 + at, mp3_size - at, true, pcm, &used);
+        at = used > mp3_size - at ? mp3_size : at + used;
+        if (n > 0 && rate.rate != m.rate)
+            player_rate_start(&rate, m.rate);
+        for (unsigned done = 0; n > 0 && done < (unsigned)n;) {
+            size_t made;
+            done += player_resample(&rate, pcm + done, n - done, out, S3_FRAMES * 2, &made);
+            for (size_t i = 0; i < made; ++i, ++samples)
+                h = mix(h, out[i]);
+        }
+    } while (used);
+    for (; samples % S3_FRAMES; ++samples)
+        h = mix(h, 0);
+    *blocks_made = samples / S3_FRAMES;
+    return h;
+}
+
+/* Up to limit blocks, their samples added to the hash. */
+static unsigned hear(unsigned limit, uint32_t *h)
+{
+    int16_t block[S3_FRAMES];
+    unsigned count = 0;
+    for (unsigned i = 0; s3_play_pending() && i < 30000 && count < limit; ++i) {
+        s3_play_time(time_us += 1000);
+        s3_play_step();
+        if (s3_play_output(block)) {
+            for (unsigned j = 0; j < S3_FRAMES; ++j)
+                *h = mix(*h, block[j]);
+            ++count;
+        }
+    }
+    return count;
+}
+
+static void whole(const char *path, unsigned blocks_wanted, uint32_t wanted)
+{
+    uint32_t h = HASH;
+    CHECK(os_play(&(os_track_t){.source = path, .title = "real"}, 1, 0));
+    CHECK(s3_play_open());
+    CHECK_EQ(hear(UINT32_MAX, &h), blocks_wanted);
+    CHECK_EQ(h, wanted);
+    CHECK_EQ(s3_play->state, OS_SILENT);
+    CHECK(!s3_play_open());
+}
+
+/* test_voice is built with S3_IDLE_TEST: the decoder and its buffers hold
+ * 0xA5 and may not be touched while no file is open. */
+static void work_memory(bool wide, const char *name)
+{
+    files_fixture(wide);
+    load(name);
+    os_file_t *f = os_open("/real.mp3", OS_WRITE);
+    CHECK(f && os_write(f, mp3, mp3_size) && os_close(f));
+    CHECK(silent_file("/quiet.mp3", false, 120, 0));
+    f = os_open("/text.mp3", OS_WRITE);
+    CHECK(f && os_write(f, "not audio", 9) && os_close(f));
+    s3_files_release();
+    owner = "player";
+    unsigned n;
+    uint32_t wanted = reference(&n);
+    CHECK(n > 20);
+    CHECK(!s3_play_open());
+    whole("/real.mp3", n, wanted);
+
+    /* The list starts again from its end, on memory left by someone else. */
+    uint32_t h = HASH;
+    os_pause(false);
+    CHECK(s3_play_open());
+    CHECK_EQ(hear(UINT32_MAX, &h), n);
+    CHECK_EQ(h, wanted);
+    CHECK(!s3_play_open());
+
+    /* A long pause: a file stays open and goes on where it was. */
+    h = HASH;
+    os_pause(false);
+    CHECK_EQ(hear(7, &h), 7);
+    os_pause(true);
+    for (unsigned i = 0; i < 100; ++i) {
+        s3_play_time(time_us += 1000000);
+        s3_play_step();
+    }
+    CHECK(s3_play_open());
+    os_pause(false);
+    CHECK_EQ(hear(UINT32_MAX, &h), n - 7);
+    CHECK_EQ(h, wanted);
+
+    /* Stopped before the first step, after it, and while playing. */
+    for (unsigned steps = 0; steps < 3; ++steps) {
+        CHECK(os_play(&(os_track_t){.source = "/real.mp3", .title = "real"}, 1, 0));
+        for (unsigned i = 0; i < steps * steps * 8; ++i) {
+            s3_play_time(time_us += 1000);
+            s3_play_step();
+        }
+        CHECK(s3_play_open());
+        os_stop();
+        CHECK(!s3_play_open() && !s3_play_pending());
+        CHECK_EQ(s3_play_step(), -1);
+    }
+
+    /* A seek, and one past the end. */
+    CHECK(os_play(&(os_track_t){.source = "/quiet.mp3", .title = "quiet"}, 1, 0));
+    CHECK_EQ(render_blocks(1), 1);
+    os_play_seek(1);
+    CHECK_EQ(render_blocks(1), 1);
+    os_play_seek(1000);
+    CHECK(!render_blocks(10));
+    CHECK(!s3_play_open());
+
+    /* A missing and a broken file in front of a good one. */
+    os_track_t list[] = {
+        {.source = "/gone.mp3", .title = "gone"},
+        {.source = "/text.mp3", .title = "text"},
+        {.source = "/real.mp3", .title = "real"},
+    };
+    h = HASH;
+    CHECK(os_play(list, 3, 0));
+    CHECK_EQ(hear(UINT32_MAX, &h), n);
+    CHECK_EQ(h, wanted);
+    CHECK(!s3_play_open());
+    CHECK(os_play(list, 2, 0));
+    CHECK(!render_blocks(10));
+    CHECK_EQ(s3_play->state, OS_BROKEN);
+    CHECK(!s3_play_open());
+    s3_play_stop();
+    s3_files_release();
+}
+
 static void package_audio(void)
 {
     int16_t block[512] = {0}, out[256];
@@ -463,5 +622,7 @@ int main(void)
     notes();
     music(false);
     music(true);
+    work_memory(false, "cbr128");
+    work_memory(true, "lsf24vbr");
     TEST_END();
 }

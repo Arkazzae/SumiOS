@@ -17,6 +17,9 @@ void s3_play_move(int by);
 void s3_play_seek(uint32_t seconds);
 void s3_play_stop(void);
 void s3_play_forget(void);
+/* True while a source is open: the decoder and its buffers are in use
+ * then and only then. */
+bool s3_play_open(void);
 
 /* Bytes of MP3 from the network for the tracks of a list that are
  * addresses (svc/play.c). Without one, os_play refuses addresses. All

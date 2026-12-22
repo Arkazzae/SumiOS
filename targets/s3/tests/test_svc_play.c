@@ -756,6 +756,7 @@ static void lend(size_t size)
 static void finish(void)
 {
     os_stop();
+    CHECK(!s3_play_open());
     CHECK(play_for(3000, settled));
     CHECK(svc_room_recall());
     CHECK_EQ(svc_posix_open_count(), 0);
@@ -933,6 +934,11 @@ static void moved(void)
     finish();
 }
 
+static bool waiting(void)
+{
+    return s3_play->state == OS_WAITING;
+}
+
 static bool again(void)
 {
     return shared->connections == 2 && playing();
@@ -948,12 +954,49 @@ static void drop(void)
     CHECK(play_one("http://radio.example.test/drop", NULL));
     CHECK(play_for(4000, playing));
     uint32_t start = run.now;
+    CHECK(play_for(12000, waiting));
+    CHECK(!s3_play_open());
     CHECK(play_for(12000, again));
+    CHECK(s3_play_open());
     CHECK_EQ(shared->connections, 2);
     uint32_t back = run.now - start;
     CHECK(play_for(2000, NULL) && playing());
     printf("drop: played out, connected again and playing %u virtual ms after the first start\n", back);
     finish();
+}
+
+/* Paused past PLAYER_HOLD_US the stream is closed and the decoder's
+ * memory let go; this test is built with S3_IDLE_TEST, so it holds 0xA5
+ * when the next connection starts. Then stops while it is still opening. */
+static void long_pause(void)
+{
+    fresh("cbr128", 16000, 48000, 0, 1000);
+    lend(RADIO_PAGE);
+    CHECK(play_one("http://radio.example.test/plain", NULL));
+    CHECK(play_for(4000, playing));
+    s3_play_pause(true);
+    CHECK(play_for(5000, NULL));
+    CHECK(s3_play_open());
+    CHECK(play_for(8000, NULL));
+    CHECK(!s3_play_open());
+    CHECK_EQ(s3_play->state, OS_PAUSED);
+    s3_play_pause(false);
+    listen_reset();
+    CHECK(play_for(6000, playing));
+    CHECK(play_for(2000, NULL));
+    CHECK(run.samples > PLAYER_RATE);
+    CHECK_EQ(run.hash, reference(run.samples));
+    CHECK_EQ(shared->connections, 2);
+    finish();
+
+    for (unsigned ms = 0; ms < 40; ms = ms * 2 + 1) {
+        fresh("cbr128", 16000, 48000, 0, 1000);
+        lend(RADIO_PAGE);
+        CHECK(play_one("http://radio.example.test/plain", NULL));
+        CHECK(s3_play_open());
+        CHECK(!ms || !play_for(ms, broken));
+        finish();
+    }
 }
 
 /* A server slower than the stream: the output runs dry, the player
@@ -1173,6 +1216,7 @@ int main(void)
     plain_and_chunked();
     moved();
     drop();
+    long_pause();
     slow();
     garbage();
     secure();

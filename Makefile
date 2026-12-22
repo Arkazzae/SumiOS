@@ -492,6 +492,12 @@ $(BUILD)/test_s3_svc_mail: targets/s3/tests/test_svc_mail.c $(S3_SVC_MAIL) $(S3_
 	    $(addprefix $(@D)/svc_apps/mail-,direct.o feeds.o api.o ftp.o mail.o) \
 	    targets/s3/tests/tls_chain.c $(S3_TLS) $(OBJECTS) $(LDLIBS) -lssl -lcrypto -lpthread
 
+# Host tests of memory that is left while idle (targets/s3/tests/idle.h).
+# AddressSanitizer does not look at an access to a static array that it can
+# prove to be in bounds, unless clang is told to; the poison would miss it.
+S3_IDLE = -DS3_IDLE_TEST $(shell $(CC) -mllvm -asan-opt-globals=0 -x c -fsyntax-only /dev/null \
+	2>/dev/null && echo -mllvm -asan-opt-globals=0)
+
 # The stream player (svc/play.c), the play_* calls (svc/player.c) and
 # music_command (svc/music.c) feeding
 # the native player against a local server that paces the repository's
@@ -499,11 +505,11 @@ $(BUILD)/test_s3_svc_mail: targets/s3/tests/test_svc_mail.c $(S3_SVC_MAIL) $(S3_
 S3_SVC_PLAY := $(addprefix targets/s3/svc/,room.c conn.c http.c rules.c tasks.c trust.c play.c player.c music.c album_fetch.c) targets/s3/playback.c \
                targets/s3/fiber.c targets/s3/tests/fiber_host.c targets/s3/tests/svc_posix.c targets/s3/tests/lockstep.c targets/s3/tls/client.c
 $(BUILD)/test_s3_svc_play: targets/s3/tests/test_svc_play.c $(S3_SVC_PLAY) $(S3_TLS_CHAIN) $(S3_TLS) \
-                           $(S3_TLS_HEADERS) targets/s3/playback.h components/system/src/direct/direct.h \
+                           $(S3_TLS_HEADERS) targets/s3/tests/idle.h targets/s3/playback.h components/system/src/direct/direct.h \
                            $(wildcard targets/s3/svc/*.h targets/s3/svc/compat/*.h targets/s3/svc/compat/*/*.h) \
                            targets/s3/fiber.h targets/s3/tests/svc_posix.h targets/s3/tests/lockstep.h $(OBJECTS) $(HEADERS)
 	@mkdir -p $(@D)
-	$(CC) $(CFLAGS) $(SAN) $(OPENSSL_FLAGS) -DSVC_TEST_TRUST -DS3_BOOT_APPS -Itargets/s3 -Itargets/s3/tls \
+	$(CC) $(CFLAGS) $(SAN) $(OPENSSL_FLAGS) -DSVC_TEST_TRUST -DS3_BOOT_APPS $(S3_IDLE) -Itargets/s3 -Itargets/s3/tls \
 	    -Itargets/s3/svc/compat -Icomponents/system/src/direct -Itargets/s3/tests -o $@ $< $(S3_SVC_PLAY) \
 	    targets/s3/tests/tls_chain.c $(S3_TLS) $(OBJECTS) $(LDLIBS) -lssl -lcrypto -lpthread
 
@@ -620,12 +626,12 @@ $(BUILD)/test_s3_voice: targets/s3/tests/test_voice.c targets/s3/tests/silence.h
                         $(wildcard components/player/include/player/*.h components/audio/include/audio/*.h) \
                         components/audio/src/mp3_internal.h components/shell/include/shell/live.h \
                         targets/s3/tests/i2s_model.h targets/s3/tests/card_model.h targets/s3/tests/files_disk.h \
-                        targets/s3/speaker.c targets/s3/effects.c targets/s3/i2s.c \
+                        targets/s3/speaker.c targets/s3/effects.c targets/s3/i2s.c targets/s3/tests/idle.h \
                         $(wildcard targets/s3/card/*.h targets/s3/*.h) components/board/src/es8311.h \
                         components/system/src/synth.h components/system/src/fat.h components/player/include/player/mix.h \
                         sdk/include/sumios/files.h tests/test.h
 	@mkdir -p $(@D)
-	$(CC) $(CFLAGS) $(SAN) -DS3_CARD -DS3_BOOT_APPS -DS3_FILE_TEST -Icomponents/portal/src -Icomponents/board/src -Icomponents/system/src \
+	$(CC) $(CFLAGS) $(SAN) -DS3_CARD -DS3_BOOT_APPS -DS3_FILE_TEST $(S3_IDLE) -Icomponents/portal/src -Icomponents/board/src -Icomponents/system/src \
 		-o $@ $(filter-out targets/s3/i2s.c,$(filter %.c,$^))
 
 $(BUILD)/test_s3_ir: targets/s3/tests/test_ir.c targets/s3/ir.c targets/s3/ir.h targets/s3/app.h \

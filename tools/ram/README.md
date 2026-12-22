@@ -43,8 +43,8 @@ Addresses are strings such as `"0x3FC88000"`, sizes are bytes. Unknown keys are 
 
 ## Add a buffer
 
-    {"name": "player", "owner": "playback.c", "size": 49008, "align": 16, "when": ["music"],
-     "dma": false, "symbols": ["37-playback.c.o:.bss.p"], "why": "one sentence with file:line"}
+    {"name": "player-work", "owner": "playback.c", "size": 43744, "align": 16, "when": ["music"],
+     "dma": false, "symbols": ["37-playback.c.o:.bss.work"], "why": "one sentence with file:line"}
 
 - `when` lists the flags that make it alive; any one is enough. `["always"]` for a permanent buffer.
 - `symbols` names it in the link map as `object:section`. The build's running number in the object

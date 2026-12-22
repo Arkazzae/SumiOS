@@ -7,7 +7,11 @@
  * fiber, and a pass here moves what the ring has into the same input,
  * decodes and resamples as for a file. As in the release's sound task,
  * a stream first gathers PLAYER_RING_START bytes, and again after the
- * output ran dry. */
+ * output ran dry.
+ *
+ * The decoder and its buffers are in `work`, which is in use only while a
+ * source is open (s3_play_open). The rest of the time the memory may hold
+ * anything, so an open initialises it before reading any of it. */
 #include "playback.h"
 #include "app.h"
 #include "audio/mp3.h"
@@ -33,13 +37,24 @@ static struct {
     uint32_t skip, junk;
     os_folder_t *scan;
     size_t names;
-    mp3_t decoder;
     player_rate_t rate;
     uint32_t size, offset, at, have, room, fraction;
     unsigned first, queued, done, count;
+} p;
+
+static struct {
+    mp3_t decoder;
     uint8_t input[NORMAL];
     int16_t pcm[MP3_MAX_SAMPLES], out[SAMPLES];
-} p;
+} work __attribute__((aligned(16)));
+
+#ifdef S3_IDLE_TEST
+#include "tests/idle.h"
+__attribute__((constructor)) static void idle_at_start(void) { s3_idle(&work, sizeof work); }
+#else
+#define s3_idle(at, size) ((void)0)
+#define s3_busy(at, size) ((void)0)
+#endif
 
 const live_play_t *const s3_play = &p.live;
 static const s3_live_t *network;
@@ -53,6 +68,8 @@ static bool live(void)
 
 void s3_play_time(int64_t now) { p.now = now; }
 bool s3_play_scanning(void) { return p.scan != NULL; }
+/* No caller in the product yet, so the linker drops it. */
+bool s3_play_open(void) { return p.state.open; }
 
 bool s3_play_changed(void)
 {
@@ -114,6 +131,7 @@ static void action(unsigned todo)
             s3_stream_close();
         p.open = p.jump = p.streaming = false;
         flush();
+        s3_idle(&work, sizeof work);
     }
     if (todo & PLAYER_DO_OPEN)
         p.redirect = p.moved;
@@ -293,7 +311,7 @@ static void refill(void)
 {
     uint32_t left = p.have - p.at;
     if (p.room - p.have < 1024 && p.at) {
-        memmove(p.input, p.input + p.at, left);
+        memmove(work.input, work.input + p.at, left);
         p.at = 0;
         p.have = left;
     }
@@ -302,7 +320,7 @@ static void refill(void)
         n = 1024;
     if (n > p.room - p.have)
         n = p.room - p.have;
-    if (!s3_stream_read(p.offset, p.input + p.have, n)) {
+    if (!s3_stream_read(p.offset, work.input + p.have, n)) {
         event(PLAYER_LOST, 0);
         return;
     }
@@ -313,12 +331,12 @@ static void refill(void)
 static void seek(void)
 {
     uint32_t seconds = p.state.seek;
-    if (seconds > UINT32_MAX / p.decoder.rate ||
+    if (seconds > UINT32_MAX / work.decoder.rate ||
         (p.live.length && seconds >= p.live.length)) {
         event(PLAYER_ENDED, 0);
         return;
     }
-    uint32_t position = mp3_seek(&p.decoder, seconds * p.decoder.rate);
+    uint32_t position = mp3_seek(&work.decoder, seconds * work.decoder.rate);
     if (position >= p.size) {
         event(PLAYER_ENDED, 0);
         return;
@@ -335,7 +353,7 @@ static void decode(void)
 {
     size_t used, left = p.have - p.at;
     bool end = p.offset == p.size;
-    int n = mp3_decode(&p.decoder, p.input + p.at, left, end, p.pcm, &used);
+    int n = mp3_decode(&work.decoder, work.input + p.at, left, end, work.pcm, &used);
     if (!used) {
         if (end)
             p.eof = true;
@@ -352,9 +370,9 @@ static void decode(void)
         p.at += used;
     }
     if (n) {
-        if (p.rate.rate != p.decoder.rate) {
-            player_rate_start(&p.rate, p.decoder.rate);
-            p.live.length = mp3_duration(&p.decoder, p.size);
+        if (p.rate.rate != work.decoder.rate) {
+            player_rate_start(&p.rate, work.decoder.rate);
+            p.live.length = mp3_duration(&work.decoder, p.size);
             p.changed = true;
         }
         p.count = n;
@@ -370,7 +388,7 @@ static void produce(void)
         room = SAMPLES - p.queued;
     if (room > S3_FRAMES * 2)
         room = S3_FRAMES * 2;
-    p.done += player_resample(&p.rate, p.pcm + p.done, p.count - p.done, p.out + tail, room, &made);
+    p.done += player_resample(&p.rate, work.pcm + p.done, p.count - p.done, work.out + tail, room, &made);
     p.queued += made;
 }
 
@@ -389,18 +407,18 @@ static void take(void)
 {
     while (p.skip) {
         uint32_t n = p.room - p.have;
-        n = (uint32_t)network->read(p.input + p.have, p.skip < n ? p.skip : n);
+        n = (uint32_t)network->read(work.input + p.have, p.skip < n ? p.skip : n);
         if (!n)
             return;
         p.skip -= n;
     }
     uint32_t left = p.have - p.at;
     if (p.at && p.room - p.have < 1024) {
-        memmove(p.input, p.input + p.at, left);
+        memmove(work.input, work.input + p.at, left);
         p.at = 0;
         p.have = left;
     }
-    p.have += (uint32_t)network->read(p.input + p.have, p.room - p.have);
+    p.have += (uint32_t)network->read(work.input + p.have, p.room - p.have);
 }
 
 /* The release's sound task: junk after a good frame is skipped, a
@@ -409,7 +427,7 @@ static void take(void)
 static void decode_live(bool end)
 {
     size_t used, left = p.have - p.at;
-    int n = mp3_decode(&p.decoder, p.input + p.at, left, end && !p.skip, p.pcm, &used);
+    int n = mp3_decode(&work.decoder, work.input + p.at, left, end && !p.skip, work.pcm, &used);
     if (used > left) {
         /* A tag longer than the input: the rest comes out of the ring. */
         p.skip = (uint32_t)(used - left);
@@ -419,16 +437,16 @@ static void decode_live(bool end)
     p.junk += (uint32_t)used;
     p.at += (uint32_t)used;
     if (n > 0) {
-        if (p.rate.rate != p.decoder.rate)
-            player_rate_start(&p.rate, p.decoder.rate);
+        if (p.rate.rate != work.decoder.rate)
+            player_rate_start(&p.rate, work.decoder.rate);
         p.decoded = true;
         p.junk = 0;
         p.count = (unsigned)n;
         p.done = 0;
         return;
     }
-    if (used && p.decoded && p.decoder.info.frames)
-        mp3_init(&p.decoder);
+    if (used && p.decoded && work.decoder.info.frames)
+        mp3_init(&work.decoder);
     if ((!used && end) || (!p.decoded && p.junk > JUNK))
         p.eof = true;
 }
@@ -503,7 +521,8 @@ int s3_play_step(void)
             event(PLAYER_NO_MEMORY, 0);
             return 0;
         }
-        mp3_init(&p.decoder);
+        s3_busy(&work, sizeof work);
+        mp3_init(&work.decoder);
         p.offset = p.have = p.at = 0;
         p.size = 0;
         flush();
@@ -525,12 +544,13 @@ int s3_play_step(void)
             event(PLAYER_REFUSED, 0);
             return 0;
         }
-        mp3_init(&p.decoder);
+        s3_busy(&work, sizeof work);
+        mp3_init(&work.decoder);
         p.offset = p.have = p.at = 0;
         flush();
         return 0;
     }
-    if (p.jump && p.decoder.rate) {
+    if (p.jump && work.decoder.rate) {
         seek();
         return 0;
     }
@@ -568,7 +588,7 @@ bool s3_play_output(int16_t *samples)
         return false;
     unsigned n = p.queued > S3_FRAMES ? S3_FRAMES : p.queued;
     /* first advances in whole DMA blocks except for the final partial one. */
-    memcpy(samples, p.out + p.first, n * sizeof *samples);
+    memcpy(samples, work.out + p.first, n * sizeof *samples);
     if (n < S3_FRAMES)
         memset(samples + n, 0, (S3_FRAMES - n) * sizeof *samples);
     p.first = (p.first + n) % SAMPLES;
