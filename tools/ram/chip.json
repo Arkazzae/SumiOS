@@ -9,7 +9,7 @@
     {"name": "rom-stack", "start": "0x3FCE7000", "end": "0x3FCEEE34", "use": ["data", "dma", "code"],
      "note": "ROM start-up stack, free once the system runs. The CPU passed on a device 2026-12-22, DMA has not been tried"},
     {"name": "high", "start": "0x3FCF0000", "end": "0x3FCF8000", "use": ["data", "dma"],
-     "note": "free only with a 32 KB data cache; no instruction bus. The CPU passed on a device 2026-12-22, and so did a GDMA channel that reads, with the cache idle. No DMA has written here yet"}
+     "note": "free only with a 32 KB data cache; no instruction bus. The CPU passed on a device 2026-12-22, and so did a GDMA channel that reads and the Wi-Fi MAC that writes, both with the cache idle. Beside a working 32 KB cache no DMA has been tried here"}
   ],
   "holes": [
     {"name": "world1-code", "start": "0x3FC88000", "end": "0x3FC88600",

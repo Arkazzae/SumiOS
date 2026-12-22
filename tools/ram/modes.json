@@ -9,7 +9,7 @@
     "music": "A player source is open (local file or network stream), playing or paused",
     "job-1": "Any service task slot is not idle, a room connection is taken, a heap block is taken or a TCP handle is not FREE (lingers 5 s after close)",
     "job-2": "The same with both task slots in use",
-    "wifi": "Wi-Fi driver on (not linked in this image)",
+    "wifi": "Wi-Fi is switched on: from s3_wifi_lend until s3_wifi_close has returned true, also while the radio itself is off. A dark screen takes the memory back and lends it again at once, so the flag stays",
     "ble": "BLE on (not linked in this image)"
   },
   "one-of": [["shell", "app", "game", "portal", "install", "transfer"]],
