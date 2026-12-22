@@ -1414,7 +1414,11 @@ unless all of this holds:
   - Substitution: 6 dB. See below.
 - PA code, digital gain, sequencer words and PA capacitors are those of the
   measurement. `phy_tx_setting()` gives a sum over the last two. The channel
-  is one it covers, and the last temperature reading is within 15 °C.
+  is one it covers.
+- The temperature sensor answered both times, and the last reading is within
+  15 °C. On our board it has not answered yet: the raw value was 0 in every
+  run [measured: `20261222-020507-d0`, `20261222-015039-ob-2`]. Until that is
+  solved the hook refuses everything there.
 - The PA code is the one the build names with `PHY_TX_PA`, 0 by default. A
   higher code thus takes a new build and new evidence.
 - The bound is at most 8 dBm.
@@ -1456,7 +1460,7 @@ outside the listed registers, on a pbus command other than "transmit line
 to zero", and on any change of the path while the transmitter is not held.
 It hangs every handshake from each poll on. `phy_quiet.py` checks that a
 build without the switch holds none of it. `phy_tx_mutants.py` breaks the
-code in 51 ways and expects a failure each time.
+code in 54 ways and expects a failure each time.
 
 ## Open questions
 

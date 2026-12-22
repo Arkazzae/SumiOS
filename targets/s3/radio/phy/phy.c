@@ -411,6 +411,7 @@ phy_status_t phy_temperature(phy_t *phy)
     /* SENS_SAR_TCTRL: request a reading, wait for ready, read bits 7:0.
      * DAC setting 15 (offset 0) as left by the static analog state:
      * T = 0.4386 * raw - 20.52 degrees C. */
+    phy->tsens_raw = 0;
     field(phy, SENS_TSENS, TSENS_DUMP, TSENS_DUMP);
     uint32_t v = 0;
     bool ready = false;

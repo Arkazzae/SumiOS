@@ -26,6 +26,9 @@ MUTANTS = [
     ("estimate accepted", "txpower.c", "if (!least || e->margin", "if (e->margin"),
     ("margin ignored", "txpower.c", "e->margin < least || ", ""),
     ("margin left out", "txpower.c", "e->measured + e->margin", "e->measured"),
+    ("failed sensor accepted", "txpower.c", "!phy->tsens_raw || ", ""),
+    ("evidence without a temperature", "txpower.c", " || !e->tsens_raw", ""),
+    ("old temperature kept", "phy.c", "    phy->tsens_raw = 0;\n", ""),
     ("ceiling ignored", "txpower.c", "bound <= PHY_TX_CEILING ? bound : PHY_TX_NO_POWER", "bound"),
     ("ceiling off by one", "txpower.c", "bound <= PHY_TX_CEILING", "bound < PHY_TX_CEILING"),
     ("silence accepted", "txpower.c", " || e->measured < PHY_TX_FLOOR", ""),
@@ -89,13 +92,15 @@ MUTANTS = [
 
 
 def fails(tree):
-    """Whether one of the two checks fails; a broken build is an error."""
+    """The check that fails, if any; a broken build is an error."""
     phy = tree / "targets/s3/radio/phy"
-    test = tree / "targets/s3/tests/test_phy_tx.c"
+    tests = tree / "targets/s3/tests"
     exe = tree / "test"
-    subprocess.run([CC, *FLAGS, "-o", exe, test, *sorted(phy.glob("*.c"))], check=True)
-    if subprocess.run([exe], capture_output=True, timeout=60).returncode:
-        return "test_phy_tx"
+    for name in ("test_phy_tx", "test_phy"):
+        subprocess.run([CC, *FLAGS, "-o", exe, tests / f"{name}.c", *sorted(phy.glob("*.c"))],
+                       check=True)
+        if subprocess.run([exe], capture_output=True, timeout=60).returncode:
+            return name
     quiet = [sys.executable, ROOT / "targets/s3/tests/phy_quiet.py", tree]
     return "phy_quiet" if subprocess.run(quiet, capture_output=True).returncode else ""
 
@@ -107,7 +112,8 @@ def main():
         phy = tree / "targets/s3/radio/phy"
         shutil.copytree(ROOT / "targets/s3/radio/phy", phy)
         (tree / "targets/s3/tests").mkdir()
-        shutil.copy(ROOT / "targets/s3/tests/test_phy_tx.c", tree / "targets/s3/tests")
+        for name in ("test_phy_tx.c", "test_phy.c"):
+            shutil.copy(ROOT / "targets/s3/tests" / name, tree / "targets/s3/tests")
         assert not fails(tree), "the unchanged code fails"
         for name, file, old, new in MUTANTS:
             text = (phy / file).read_text()

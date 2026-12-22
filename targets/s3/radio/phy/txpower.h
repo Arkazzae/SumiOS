@@ -84,6 +84,7 @@ typedef struct {
     int16_t measured;          /* quarter dBm, highest seen, antenna included */
     uint16_t margin;           /* quarter dB */
     int16_t temperature_x10;   /* phy_t.temperature_x10 at the measurement */
+    uint8_t tsens_raw;         /* phy_t.tsens_raw with it; 0 is no reading */
     /* For substitution only: */
     bool same_setup;           /* board, place, receiver and session */
     uint8_t references;        /* reference power settings that agreed */

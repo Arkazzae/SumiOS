@@ -353,6 +353,8 @@ static int vouched(const phy_tx_t *tx, unsigned channel)
     if (e->setting != tx->setting || e->gain.pa != tx->gain.pa ||
         e->gain.digital != tx->gain.digital)
         return PHY_TX_NO_POWER;
+    if (!phy->tsens_raw || !e->tsens_raw)
+        return PHY_TX_NO_POWER; /* a sensor that failed says nothing */
     int moved = phy->temperature_x10 - e->temperature_x10;
     if (moved > PHY_TX_DRIFT || moved < -PHY_TX_DRIFT)
         return PHY_TX_NO_POWER;

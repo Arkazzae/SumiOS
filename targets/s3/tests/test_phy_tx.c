@@ -190,7 +190,7 @@ static const phy_tx_cal_t CAL = {
 static const phy_tx_gain_t GAIN = {.pa = 0x09, .digital = -6};
 static phy_tx_evidence_t EVIDENCE = { /* main() adds the setting */
     .basis = PHY_TX_BY_RECEIVER, .gain = {.pa = 0x09, .digital = -6},
-    .channels = 1u << 6 | 1u << 11, .measured = -50, .margin = 60, .temperature_x10 = 300,
+    .channels = 1u << 6 | 1u << 11, .measured = -50, .margin = 60, .temperature_x10 = 300, .tsens_raw = 115,
 };
 static phy_t phy;
 static phy_tx_t tx;
@@ -206,7 +206,8 @@ static void fresh(void)
     *slot(FE + 0x0C8) = 0xf;
     *slot(MODE) = 0x7fffdfffu;
     *slot(FORCE) = 0x01000050u;
-    phy = (phy_t){.config = {.io = &IO}, .channel = 6, .temperature_x10 = 310, .started = true};
+    phy = (phy_t){.config = {.io = &IO}, .channel = 6, .temperature_x10 = 310, .tsens_raw = 117,
+                  .started = true};
     memset(&tx, 0, sizeof tx);
 }
 
@@ -347,6 +348,7 @@ static void test_evidence(void)
     WEAK(e.channels = 1u << 11);
     WEAK(e.temperature_x10 = 310 - PHY_TX_DRIFT - 1);
     WEAK(e.temperature_x10 = 310 + PHY_TX_DRIFT + 1);
+    WEAK(e.tsens_raw = 0);
     WEAK(e.measured = PHY_TX_CEILING - 60 + 1);
     WEAK(e.measured = PHY_TX_FLOOR - 1);
 
@@ -416,6 +418,9 @@ static void test_hook(void)
     phy.temperature_x10 = 300 + PHY_TX_DRIFT + 1;
     CHECK(!vouches());
     released();
+    phy.tsens_raw = 0; /* the sensor stopped answering */
+    CHECK(!vouches());
+    released();
     phy.channel = 11; /* retuned behind its back */
     CHECK_EQ(phy_tx_power(&tx, 11, 0), PHY_TX_NO_POWER);
     CHECK_EQ(phy_tx_power(&tx, 6, 0), PHY_TX_NO_POWER);
@@ -430,7 +435,7 @@ static void test_hook(void)
     phy_config_t config = phy.config;
     m.tuning = true;
     CHECK_EQ(phy_start(&phy, &config, 6), PHY_TIMEOUT);
-    phy.started = true, phy.channel = 6, phy.temperature_x10 = 310;
+    phy.started = true, phy.channel = 6, phy.temperature_x10 = 310, phy.tsens_raw = 117;
     CHECK(!vouches());
     CHECK_EQ(phy_tx_release(&tx), PHY_TX_REFUSED);
     released();

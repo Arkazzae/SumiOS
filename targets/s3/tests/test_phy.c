@@ -714,6 +714,13 @@ static void test_never_ready(void)
     m.tsens_never = true;
     phy_start(&phy, &config, 6);
     CHECK_EQ(phy_temperature(&phy), PHY_TIMEOUT);
+    CHECK_EQ(phy.tsens_raw, 0);
+    m.tsens_never = false;
+    CHECK_EQ(phy_temperature(&phy), PHY_OK);
+    CHECK_EQ(phy.tsens_raw, 0x57);
+    m.tsens_never = true; /* an old reading does not survive a failure */
+    CHECK_EQ(phy_temperature(&phy), PHY_TIMEOUT);
+    CHECK_EQ(phy.tsens_raw, 0);
     CHECK_EQ(m.forbidden, 0);
 }
 

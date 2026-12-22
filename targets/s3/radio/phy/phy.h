@@ -64,7 +64,7 @@ typedef struct {
     bool pll_fixed;
     unsigned pll_retries;          /* searches repeated since phy_start; 0 is normal */
     int16_t temperature_x10;       /* degrees C times 10, last reading */
-    uint8_t tsens_raw;
+    uint8_t tsens_raw;             /* 0: the last reading failed, or none yet */
     uint8_t fe_count, bb_count;
     phy_dc_t dc_fe[PHY_FE_GAINS], dc_bb[PHY_BB_GAINS];
     bool started;
