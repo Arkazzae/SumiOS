@@ -734,6 +734,7 @@ def in_code(at):
 
 
 def compare(model, path):
+    """The text, and whether the map holds anything that buffers.json does not say."""
     tops, parts = read_map(path)
     data = [(n, s) for n, a, s in tops if in_data(a) and s]
     code = [(n, s) for n, a, s in tops if in_code(a) and s]
@@ -778,17 +779,19 @@ def compare(model, path):
                          (f"Static data of {SMALL} bytes or more that no buffer names, {sum(u[0] for u in unnamed)} bytes",
                           [f"  {size:>7}  {obj}:{section}" for size, obj, section in unnamed])):
         lines += ["", title] + (group or ["  none"])
-    return "\n".join(lines) + "\n"
+    return "\n".join(lines) + "\n", bool(differ or gone or unnamed)
 
 
 def main(argv=None, directory=HERE):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--write", metavar="DIR", help="write ram_plan.ld and ram_plan.h")
     parser.add_argument("--map", metavar="FILE", help="compare with a link map")
+    parser.add_argument("--strict", action="store_true", help="with --map: exit 1 on any difference")
     parser.add_argument("--data", metavar="DIR", help="read chip.json, modes.json and buffers.json from here")
     parser.add_argument("--without", metavar="NAME", action="append", default=[], help="leave a range out")
     args = parser.parse_args(argv)
     try:
+        need("--strict", args.map or not args.strict, "only together with --map")
         model = load(Path(args.data) if args.data else directory, args.without)
         placed = place(model)
         wrong = check(model, placed)
@@ -796,7 +799,11 @@ def main(argv=None, directory=HERE):
             for line in wrong:
                 print(f"planner bug: {line}", file=sys.stderr)
             return 3
-        text = compare(model, args.map) if args.map else None
+        text, stale = compare(model, args.map) if args.map else (None, False)
+        if args.strict and stale:
+            sys.stdout.write(text)
+            print("buffers.json does not match the link map", file=sys.stderr)
+            return 1
         if args.write:
             try:
                 out = Path(args.write)

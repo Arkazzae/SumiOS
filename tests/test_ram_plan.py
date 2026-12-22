@@ -601,6 +601,34 @@ class Map(Base):
         self.assertEqual(compared(500), ["  none"])
         self.assertEqual(compared(402), ["  others: budget 402, map 403, +1"])
 
+    def test_strict(self):
+        path = str(self.folder({"primary.map": MAP}) / "primary.map")
+        named = [buf("player", 4096, symbols=["playback.c.o:.bss.p"]), buf("stray", 256, symbols=["*:.bss.stray"]),
+                 buf("long", 512, symbols=["*:.bss.a_very_long_section_name"]),
+                 buf("common", 384, symbols=["y.o:COMMON"])]
+
+        def strict(buffers, *argv):
+            files = case(buffers, ranges=[span("ram", BASE, 9000)])
+            return self.run_tool(files, "--map", path, "--strict", *argv)
+
+        code, out, err = strict(named)
+        self.assertEqual((code, err), (0, ""))
+        for heading, buffers in (("differs", named[:-1] + [buf("common", 300, symbols=["y.o:COMMON"])]),
+                                 ("not in the map", named + [buf("gone", 8, symbols=["g.o:.bss.z"])]),
+                                 ("no buffer names", named[:-1])):
+            with self.subTest(heading=heading):
+                target = self.folder({}) / "out"
+                code, out, err = strict(buffers, "--write", str(target))
+                self.assertEqual(code, 1)
+                self.assertIn(heading, out)
+                self.assertIn("does not match", err)
+                self.assertFalse(target.exists())
+                files = case(buffers, ranges=[span("ram", BASE, 9000)])
+                self.assertEqual(self.run_tool(files, "--map", path)[0], 0)
+        code, out, err = self.run_tool(case(named), "--strict")
+        self.assertEqual((code, out), (2, ""))
+        self.assertIn("together with --map", err)
+
     def test_not_a_map(self):
         files = case([buf("x", 1)])
         path = self.folder({"bad.map": "nothing"}) / "bad.map"
