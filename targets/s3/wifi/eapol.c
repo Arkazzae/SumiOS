@@ -6,6 +6,7 @@
  *   81 MIC, 97 key data length, 99 key data. */
 #include "eapol.h"
 #include "frame.h"
+#include "wpa3.h"
 #include <string.h>
 
 enum { INFO = 5, LENGTH = 7, REPLAY = 9, NONCE = 17, RSC = 65, MIC = 81, DATA_SIZE = 97, DATA = 99 };
@@ -26,17 +27,37 @@ static const uint8_t *lesser(const uint8_t *a, const uint8_t *b, unsigned size)
     return memcmp(a, b, size) < 0 ? a : b;
 }
 
-void wifi_ptk(const uint8_t pmk[32], const uint8_t aa[6], const uint8_t spa[6],
-              const uint8_t anonce[32], const uint8_t snonce[32], uint8_t ptk[48])
+static void parties(const uint8_t aa[6], const uint8_t spa[6], const uint8_t anonce[32],
+                    const uint8_t snonce[32], uint8_t data[76])
 {
-    uint8_t data[76];
     const uint8_t *low = lesser(aa, spa, 6);
     memcpy(data, low, 6);
     memcpy(data + 6, low == aa ? spa : aa, 6);
     low = lesser(anonce, snonce, 32);
     memcpy(data + 12, low, 32);
     memcpy(data + 44, low == anonce ? snonce : anonce, 32);
-    wifi_prf(pmk, 32, "Pairwise key expansion", data, sizeof data, ptk, 48);
+}
+
+static const char expansion[] = "Pairwise key expansion";
+
+void wifi_ptk(const uint8_t pmk[32], const uint8_t aa[6], const uint8_t spa[6],
+              const uint8_t anonce[32], const uint8_t snonce[32], uint8_t ptk[48])
+{
+    uint8_t data[76];
+    parties(aa, spa, anonce, snonce, data);
+    wifi_prf(pmk, 32, expansion, data, sizeof data, ptk, 48);
+    wifi_wipe(data, sizeof data);
+}
+
+static void derive(wifi_supplicant_t *s)
+{
+    if (!s->sae) {
+        wifi_ptk(s->pmk, s->aa, s->spa, s->anonce, s->snonce, s->tptk);
+        return;
+    }
+    uint8_t data[76];
+    parties(s->aa, s->spa, s->anonce, s->snonce, data);
+    wifi_kdf(s->pmk, expansion, data, sizeof data, s->tptk, 48);
     wifi_wipe(data, sizeof data);
 }
 
@@ -55,13 +76,42 @@ void wifi_supplicant_begin(wifi_supplicant_t *s, const uint8_t pmk[32], const ui
     }
 }
 
-static void mic(const uint8_t kck[16], const uint8_t *frame, unsigned size, uint8_t out[16])
+bool wifi_supplicant_sae(wifi_supplicant_t *s, const uint8_t pmkid[16], bool h2e,
+                         const uint8_t *rsnx, unsigned rsnx_size)
 {
+    if (!s->ap_rsn_size || s->ap_rsn_size + rsnx_size > WIFI_RSN_MAX)
+        return false;
+    if (rsnx_size)
+        memcpy(s->ap_rsn + s->ap_rsn_size, rsnx, rsnx_size);
+    s->ap_rsnx_size = rsnx_size;
+    memcpy(s->pmkid, pmkid, 16);
+    s->sae = true;
+    s->h2e = h2e;
+    return true;
+}
+
+/* Key descriptor version: which MIC and key wrap (12.7.2). */
+static unsigned version(const wifi_supplicant_t *s)
+{
+    return s->sae ? 0 : 2;
+}
+
+static void mic(bool sae, const uint8_t kck[16], const uint8_t *frame, unsigned size, uint8_t out[16])
+{
+    static const uint8_t zero[16];
+    if (sae) {
+        wifi_cmac_t c;
+        wifi_cmac_begin(&c, kck);
+        wifi_cmac_add(&c, frame, MIC);
+        wifi_cmac_add(&c, zero, 16);
+        wifi_cmac_add(&c, frame + MIC + 16, size - MIC - 16);
+        wifi_cmac_end(&c, out);
+        return;
+    }
     uint8_t digest[20];
     wifi_hmac_t h;
     wifi_hmac_begin(&h, kck, 16);
     wifi_hmac_add(&h, frame, MIC);
-    static const uint8_t zero[16];
     wifi_hmac_add(&h, zero, 16);
     wifi_hmac_add(&h, frame + MIC + 16, size - MIC - 16);
     wifi_hmac_end(&h, digest);
@@ -69,10 +119,10 @@ static void mic(const uint8_t kck[16], const uint8_t *frame, unsigned size, uint
     wifi_wipe(digest, sizeof digest);
 }
 
-static bool verify(const uint8_t kck[16], const uint8_t *frame, unsigned size)
+static bool verify(bool sae, const uint8_t kck[16], const uint8_t *frame, unsigned size)
 {
     uint8_t want[16];
-    mic(kck, frame, size, want);
+    mic(sae, kck, frame, size, want);
     bool ok = wifi_equal(want, frame + MIC, 16);
     wifi_wipe(want, sizeof want);
     return ok;
@@ -90,7 +140,7 @@ static unsigned reply(const wifi_supplicant_t *s, const uint8_t *kck, const uint
     out[1] = 3;
     put_be16(out + 2, size - WIFI_EAPOL_HEADER);
     out[4] = 2;
-    put_be16(out + INFO, info);
+    put_be16(out + INFO, info | version(s));
     memcpy(out + REPLAY, in + REPLAY, 8);
     if (nonce)
         memcpy(out + NONCE, nonce, 32);
@@ -98,31 +148,44 @@ static unsigned reply(const wifi_supplicant_t *s, const uint8_t *kck, const uint
     /* Message 4 and group message 2 have no key data and pass NULL. */
     if (data_size)
         memcpy(out + DATA, data, data_size);
-    mic(kck, out, size, out + MIC);
+    mic(s->sae, kck, out, size, out + MIC);
     return size;
 }
 
-/* Key data elements and KDEs (12.7.2, table 12-9). Finds the RSN
- * element and the GTK KDE. Padding starts with 0xdd and zeros. */
-static bool key_data(const uint8_t *p, unsigned size, const uint8_t **rsn, unsigned *rsn_size,
-                     const uint8_t **gtk, unsigned *gtk_size)
+/* What messages 3 and group 1 carry. Pointers go into the key data. */
+typedef struct {
+    const uint8_t *rsn, *rsnx, *gtk, *igtk;
+    unsigned rsn_size, rsnx_size;
+} key_data_t;
+
+/* Key data elements and KDEs (12.7.2, table 12-9). Finds the RSN elements,
+ * the GTK and the IGTK. Padding starts with 0xdd and zeros. */
+static bool key_data(const uint8_t *p, unsigned size, bool sae, key_data_t *d)
 {
     const uint8_t *end = p + size;
-    *rsn = *gtk = NULL;
+    memset(d, 0, sizeof *d);
     while (end - p >= 2) {
         unsigned id = p[0], len = p[1];
         if (id == 0xdd && len == 0)
             break;
         if ((unsigned)(end - p - 2) < len)
             return false;
-        if (id == 48 && !*rsn) {
-            *rsn = p;
-            *rsn_size = len + 2;
+        if (id == 48 && !d->rsn) {
+            d->rsn = p;
+            d->rsn_size = len + 2;
+        } else if (id == 244 && !d->rsnx) {
+            d->rsnx = p;
+            d->rsnx_size = len + 2;
         } else if (id == 0xdd && len >= 4 && !memcmp(p + 2, "\x00\x0f\xac\x01", 4)) {
-            if (*gtk || len < 6 + 16 || len > 6 + 32)
+            /* Key ID and Tx bits, reserved, then a CCMP key. */
+            if (d->gtk || len != 6 + 16)
                 return false;
-            *gtk = p + 6;
-            *gtk_size = len - 4;
+            d->gtk = p + 6;
+        } else if (sae && id == 0xdd && len >= 4 && !memcmp(p + 2, "\x00\x0f\xac\x09", 4)) {
+            /* Key ID (2), IPN (6), then a BIP-CMAC-128 key. */
+            if (d->igtk || len != 4 + 24 || (p[6] != 4 && p[6] != 5) || p[7])
+                return false;
+            d->igtk = p + 6;
         }
         p += 2 + len;
     }
@@ -134,18 +197,36 @@ static bool key_data(const uint8_t *p, unsigned size, const uint8_t **rsn, unsig
     return true;
 }
 
-static bool take_gtk(wifi_supplicant_t *s, const uint8_t *kde, unsigned size, const uint8_t *in)
+static void take_gtk(wifi_supplicant_t *s, const uint8_t *kde, const uint8_t *in)
 {
-    /* KDE body: key ID and Tx bits, reserved, then the key. */
-    unsigned key = size - 2;
-    if (key != 16)
-        return false;
     s->gtk_id = kde[0] & 3;
-    memcpy(s->gtk, kde + 2, key);
-    s->gtk_size = key;
+    memcpy(s->gtk, kde + 2, 16);
     memcpy(s->gtk_rsc, in + RSC, 6);
     s->gtk_valid = true;
-    return true;
+}
+
+/* The same IGTK again keeps its packet number: with an older one, old
+ * frames could be replayed. */
+static void take_igtk(wifi_supplicant_t *s, const uint8_t *kde)
+{
+    if (!s->sae || !kde ||
+        (s->igtk_valid && s->igtk_id == kde[0] && wifi_equal(s->igtk, kde + 8, 16)))
+        return;
+    s->igtk_id = kde[0];
+    s->ipn = 0;
+    for (unsigned i = 0; i < 6; ++i)
+        s->ipn |= (uint64_t)kde[2 + i] << 8 * i;
+    memcpy(s->igtk, kde + 8, 16);
+    s->igtk_valid = true;
+}
+
+/* Message 3 must repeat what the beacon said. */
+static bool as_announced(const wifi_supplicant_t *s, const key_data_t *d)
+{
+    if (!d->rsn || d->rsn_size != s->ap_rsn_size || memcmp(d->rsn, s->ap_rsn, d->rsn_size))
+        return false;
+    return !s->sae || (d->rsnx_size == s->ap_rsnx_size &&
+                       (!d->rsnx || !memcmp(d->rsnx, s->ap_rsn + s->ap_rsn_size, d->rsnx_size)));
 }
 
 wifi_eapol_result_t wifi_eapol_input(wifi_supplicant_t *s, const uint8_t *in, unsigned size,
@@ -159,7 +240,7 @@ wifi_eapol_result_t wifi_eapol_input(wifi_supplicant_t *s, const uint8_t *in, un
         return WIFI_EAPOL_IGNORED;
     size = WIFI_EAPOL_HEADER + body;
     unsigned info = be16(in + INFO), data_size = be16(in + DATA_SIZE);
-    if (data_size > size - DATA || (info & WIFI_KEY_VERSION) != 2 ||
+    if (data_size > size - DATA || (info & WIFI_KEY_VERSION) != version(s) ||
         (info & (WIFI_KEY_REQUEST | WIFI_KEY_ERROR)) || !(info & WIFI_KEY_ACK))
         return WIFI_EAPOL_IGNORED;
     uint64_t replay = 0;
@@ -178,91 +259,75 @@ wifi_eapol_result_t wifi_eapol_input(wifi_supplicant_t *s, const uint8_t *in, un
         memcpy(s->anonce, in + NONCE, 32);
         s->anonce_valid = true;
         s->version = in[0];
-        wifi_ptk(s->pmk, s->aa, s->spa, s->anonce, s->snonce, s->tptk);
-        *out_size = reply(s, s->tptk, in, 2 | WIFI_KEY_PAIRWISE | WIFI_KEY_MIC, s->snonce,
-                          wifi_rsn_element, sizeof wifi_rsn_element, out, room);
+        derive(s);
+        /* Message 2 repeats our elements of the association request. */
+        uint8_t ours[WIFI_SAE_ELEMENTS];
+        unsigned ours_size = s->sae ? wifi_sae_elements(ours, s->pmkid, s->h2e) : 0;
+        *out_size = reply(s, s->tptk, in, WIFI_KEY_PAIRWISE | WIFI_KEY_MIC, s->snonce,
+                          s->sae ? ours : wifi_rsn_element,
+                          s->sae ? ours_size : sizeof wifi_rsn_element, out, room);
         return *out_size ? WIFI_EAPOL_REPLY : WIFI_EAPOL_IGNORED;
     }
 
     if (pairwise == (WIFI_KEY_PAIRWISE | WIFI_KEY_INSTALL | WIFI_KEY_MIC | WIFI_KEY_SECURE |
                      WIFI_KEY_ENCRYPTED)) {
         /* Message 3. */
-        if (!s->anonce_valid || memcmp(in + NONCE, s->anonce, 32) || !verify(s->tptk, in, size))
+        if (!s->anonce_valid || memcmp(in + NONCE, s->anonce, 32) || !verify(s->sae, s->tptk, in, size))
             return WIFI_EAPOL_IGNORED;
         if (data_size < 24 || data_size % 8 || data_size - 8 > sizeof plain ||
             !wifi_unwrap(s->tptk + 16, data, data_size, plain))
             return WIFI_EAPOL_IGNORED;
-        const uint8_t *rsn, *gtk;
-        unsigned rsn_size = 0, gtk_size = 0;
-        bool ok = key_data(plain, data_size - 8, &rsn, &rsn_size, &gtk, &gtk_size);
-        wifi_supplicant_t next = *s;
-        if (ok && gtk)
-            ok = take_gtk(&next, gtk, gtk_size, in);
-        if (!ok || !gtk) {
+        key_data_t d;
+        /* Without an IGTK, group management frames could not be checked. */
+        if (!key_data(plain, data_size - 8, s->sae, &d) || !d.gtk || (s->sae && !d.igtk)) {
             wifi_wipe(plain, sizeof plain);
-            wifi_wipe(&next, sizeof next);
             return WIFI_EAPOL_IGNORED;
         }
+        bool again = s->installed && wifi_equal(s->ptk + 32, s->tptk + 32, 16);
         s->replay = replay;
         s->replay_valid = true;
         memcpy(s->ptk, s->tptk, sizeof s->ptk);
-        if (!rsn || rsn_size != s->ap_rsn_size || memcmp(rsn, s->ap_rsn, rsn_size)) {
+        if (!as_announced(s, &d)) {
             wifi_wipe(plain, sizeof plain);
-            wifi_wipe(&next, sizeof next);
             return WIFI_EAPOL_MISMATCH;
         }
-        bool again = s->installed && wifi_equal(s->installed_tk, s->ptk + 32, 16);
         if (!again) {
-            memcpy(s->gtk, next.gtk, sizeof s->gtk);
-            memcpy(s->gtk_rsc, next.gtk_rsc, 6);
-            s->gtk_size = next.gtk_size;
-            s->gtk_id = next.gtk_id;
-            s->gtk_valid = true;
+            take_gtk(s, d.gtk, in);
+            take_igtk(s, d.igtk);
         }
         wifi_wipe(plain, sizeof plain);
-        wifi_wipe(&next, sizeof next);
-        *out_size = reply(s, s->ptk, in, 2 | WIFI_KEY_PAIRWISE | WIFI_KEY_MIC | WIFI_KEY_SECURE, NULL,
+        *out_size = reply(s, s->ptk, in, WIFI_KEY_PAIRWISE | WIFI_KEY_MIC | WIFI_KEY_SECURE, NULL,
                           NULL, 0, out, room);
         if (!*out_size)
             return WIFI_EAPOL_IGNORED;
         if (again)
             return WIFI_EAPOL_AGAIN;
         s->installed = true;
-        memcpy(s->installed_tk, s->ptk + 32, 16);
         return WIFI_EAPOL_PAIRWISE;
     }
 
     if (pairwise == (WIFI_KEY_MIC | WIFI_KEY_SECURE | WIFI_KEY_ENCRYPTED)) {
         /* Group message 1. */
-        if (!s->installed || !verify(s->ptk, in, size))
+        if (!s->installed || !verify(s->sae, s->ptk, in, size))
             return WIFI_EAPOL_IGNORED;
         if (data_size < 24 || data_size % 8 || data_size - 8 > sizeof plain ||
             !wifi_unwrap(s->ptk + 16, data, data_size, plain))
             return WIFI_EAPOL_IGNORED;
-        const uint8_t *rsn, *gtk;
-        unsigned rsn_size = 0, gtk_size = 0;
-        wifi_supplicant_t next = *s;
-        bool ok = key_data(plain, data_size - 8, &rsn, &rsn_size, &gtk, &gtk_size) && gtk &&
-                  take_gtk(&next, gtk, gtk_size, in);
-        wifi_wipe(plain, sizeof plain);
-        if (!ok) {
-            wifi_wipe(&next, sizeof next);
+        key_data_t d;
+        if (!key_data(plain, data_size - 8, s->sae, &d) || !d.gtk) {
+            wifi_wipe(plain, sizeof plain);
             return WIFI_EAPOL_IGNORED;
         }
         s->replay = replay;
         s->replay_valid = true;
-        bool same = s->gtk_valid && s->gtk_id == next.gtk_id &&
-                    wifi_equal(s->gtk, next.gtk, sizeof s->gtk);
+        bool same = s->gtk_valid && s->gtk_id == (d.gtk[0] & 3) &&
+                    wifi_equal(s->gtk, d.gtk + 2, sizeof s->gtk);
         /* The same GTK again keeps the RSC it was installed with. */
-        if (!same) {
-            memcpy(s->gtk, next.gtk, sizeof s->gtk);
-            memcpy(s->gtk_rsc, next.gtk_rsc, 6);
-            s->gtk_id = next.gtk_id;
-            s->gtk_size = next.gtk_size;
-            s->gtk_valid = true;
-        }
-        wifi_wipe(&next, sizeof next);
-        *out_size = reply(s, s->ptk, in, 2 | WIFI_KEY_MIC | WIFI_KEY_SECURE, NULL, NULL, 0, out, room);
+        if (!same)
+            take_gtk(s, d.gtk, in);
+        take_igtk(s, d.igtk);
+        wifi_wipe(plain, sizeof plain);
+        *out_size = reply(s, s->ptk, in, WIFI_KEY_MIC | WIFI_KEY_SECURE, NULL, NULL, 0, out, room);
         if (!*out_size)
             return WIFI_EAPOL_IGNORED;
         return same ? WIFI_EAPOL_AGAIN : WIFI_EAPOL_GROUP;

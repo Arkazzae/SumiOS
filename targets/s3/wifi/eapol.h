@@ -1,6 +1,8 @@
-/* WPA2-PSK supplicant: the EAPOL-Key 4-way and group key handshakes of
- * IEEE 802.11-2020 12.7.6 and 12.7.7, key descriptor version 2
- * (HMAC-SHA1-128 MIC, AES key wrap). The PMK comes from the caller. */
+/* Supplicant: the EAPOL-Key 4-way and group key handshakes of IEEE
+ * 802.11-2020 12.7.6 and 12.7.7. WPA2-PSK uses key descriptor version 2
+ * (HMAC-SHA1-128 MIC, AES key wrap). SAE uses version 0 (AES-128-CMAC MIC,
+ * KDF-SHA256, AES key wrap) and brings an IGTK for group management
+ * frames. The PMK comes from the caller. */
 #pragma once
 #include "crypto.h"
 #include <stdbool.h>
@@ -41,13 +43,16 @@ typedef struct {
     uint8_t pmk[32], anonce[32], snonce[32];
     uint8_t ptk[48];      /* KCK, KEK, TK in use */
     uint8_t tptk[48];     /* derived from the latest message 1 */
-    uint8_t gtk[32], gtk_rsc[6];
+    uint8_t gtk[16], gtk_rsc[6];
     uint8_t aa[6], spa[6];
-    uint8_t ap_rsn[WIFI_RSN_MAX];
-    uint8_t ap_rsn_size, gtk_size, gtk_id, version;
+    uint8_t ap_rsn[WIFI_RSN_MAX]; /* the RSN element, with SAE also RSNXE */
+    uint8_t ap_rsn_size, ap_rsnx_size, gtk_id, version;
+    uint8_t pmkid[16], igtk[16];
+    uint8_t igtk_id;
     uint64_t replay;      /* last counter of a frame whose MIC verified */
+    uint64_t ipn;         /* last packet number seen under the IGTK */
     bool replay_valid, anonce_valid, installed, gtk_valid;
-    uint8_t installed_tk[16];
+    bool sae, h2e, igtk_valid;
 } wifi_supplicant_t;
 
 /* Starts a new association. `ap_rsn` is the whole RSN element from the
@@ -55,6 +60,12 @@ typedef struct {
 void wifi_supplicant_begin(wifi_supplicant_t *s, const uint8_t pmk[32], const uint8_t aa[6],
                            const uint8_t spa[6], const uint8_t *ap_rsn, unsigned ap_rsn_size,
                            const uint8_t snonce[32]);
+/* Makes the association just begun one with SAE. `rsnx` is the whole RSN
+ * extension element from the beacon, or empty: message 3 must repeat it,
+ * so that nobody can hide hash-to-element from us. False if the elements
+ * do not fit. */
+bool wifi_supplicant_sae(wifi_supplicant_t *s, const uint8_t pmkid[16], bool h2e,
+                         const uint8_t *rsnx, unsigned rsnx_size);
 
 /* Handles one EAPOL frame (from the EAPOL header on). A reply, if any, is
  * written to `out` and its size to `*out_size`. */
