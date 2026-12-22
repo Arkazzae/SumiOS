@@ -185,7 +185,7 @@ rows marked with a star `[static]` `r_lld_scan_start`, `r_lld_con_start`,
 | `+20` | FILTPOL_RALCNTL | RAL_EN 0, RAL_MODE 1, filter policy 15:8 |
 | `+22` * | HOPCNTL | CH_IDX 5:0 (channel for scan and advertising), HOP_INT 12:8, FH_EN 15; 5.x adds HOP_MODE 14:13 for CSA#2 |
 | `+24` | TXRXCNTL | TXPWR 7:0, NESN 12, SN 13, LASTEMPTY 14, RXBUFF_FULL 15 |
-| `+26` * | RXWINCNTL | 13:0 in µs, or in slots of 625 µs if bit 15 is set |
+| `+26` * | RXWINCNTL | 13:0 in units of 2 µs in a scan (`20261222-071912-full`) `[measured]`. Bit 15 selects another form, not simply slots of 625 µs |
 | `+28` * | TXDESCPTR | TX descriptor EM pointer |
 | `+30` | WINOFFSET / MINEVTIME | — |
 | `+32` * | MAXEVTIME | Slots of 625 µs |
@@ -470,7 +470,7 @@ Steps in order. Steps 1 to 3 transmit nothing.
    model. Transmitting stays off at compile time.
 2. Done in run 8. Device, receive only: the passive scan with bit 25 clear and the
    hop memory filled. The core steps up by 2 MHz itself.
-3. Run 9 answered the lead, the interrupt and the clock, run 10 asks for the rest. Device, receive only: interrupt source 8 instead of polls, the lead, the clock's error and
+3. Done in runs 9 and 11. Device, receive only: interrupt source 8 instead of polls, the lead, the clock's error and
    an event that starts at a given microsecond.
 4. **Needs the maintainer's approval, like every step after it.** The transmit half of the PHY for
    Bluetooth: calibration, power, the transmit half of the baseband. A calibration
@@ -536,12 +536,12 @@ what is left, and "TX" says whether that run transmits.
 | 2 | The advertising receive handler acts on CONNECT_IND and can report a SCAN_REQ. No software path sends a SCAN_RSP, so the core must. Both PDUs come as receive descriptors of the same event. That it answers only a request to our address is `[hypothesis]`. | `[static]` `lld_adv.o` receive path, by absence | Advertise next to a scanner that also asks for another address | yes |
 | 3 | See [Descriptors](#descriptors). The core sets bit 15 of a transmit descriptor's first half-word when the PDU is acknowledged, and the handler then frees it. | `[static]` `lld_con.o:r_lld_con_tx_prog`, `r_lld_con_tx_isr`; `ble_util_buf.o:r_ble_util_buf_init` | Receive half: first reception. Transmit half: one connection | no / yes |
 | 4 | CS `+24` is written once at connection start. No event handler touches its NESN, SN and LASTEMPTY bits, so they live there across events. That an unacknowledged PDU goes first again is `[hypothesis]`. | `[static]` `r_lld_con_start`; bit names `[external]` [BK3633] | Connection to a peer that withholds one acknowledgement | yes |
-| 5 | Unknown. Only the name RXBUFF_FULL (CS `+24` bit 15) is known. | `[external]` [BK3633] | Full ring in a passive scan shows whether the event ends. NESN needs a connection | no / yes |
+| 5 | In a scan the event goes on, raises its interrupts and ends in time (run 11). For a connection unknown. Only the name RXBUFF_FULL (CS `+24` bit 15) is known. | `[external]` [BK3633] | Full ring in a passive scan shows whether the event ends. NESN needs a connection | no / yes |
 | 6 | Software sets MD, bit 4 of the transmit descriptor's header, when another PDU follows. | `[static]` `r_lld_con_tx_prog` | — | — |
 | 7 | The key lies in CS `+44..+59` with octet 0 of the FIPS-197 order first, the IV in `+60..+67` in air order. Counters of 39 bits: transmit `+68..+72`, receive `+74..+78`, zeroed with the key. Software writes no direction bit, so the core derives it from FORMAT. Plain empty PDUs are `[hypothesis]`. | `[static]` `r_lld_con_enc_key_load` | One encrypted connection | yes |
 | 8 | The length in a descriptor includes the 4 octets of the MIC, in both directions. Software subtracts them on receive. A wrong MIC is bit 4 of the receive status. Whether the octets reach the buffer is open: keep room. | `[static]` `lld_con.o` receive path | One encrypted connection | yes |
 | 9 | The timestamp marks the end of the access address, late by the receive path delay. At 1 Mbit/s the library subtracts 40 µs and the delay in `+0x90` bits 14:8 to get the start of the preamble. The end of a packet is timestamp − delay + (2 + length + 3) × 8 µs. | `[static]` `r_lld_core_init`, `r_lld_con_rx_sync_time_update` | The true delay: a sender with a known start | by the sender |
-| 10 | CS `+26`: up to 16,383 in µs, or slots of 625 µs with bit 15 set. The event's start is the start of the window, not its centre. | `[static]` `r_lld_con_start`, `r_lld_scan_start` | — | — |
+| 10 | CS `+26`: up to 16,383 units of 2 µs, or another form with bit 15 set. The event's start is the start of the window, not its centre. Measured for a scan in run 11, open for a connection | `[static]` `r_lld_con_start`, `r_lld_scan_start` | — | — |
 | 11 | CS `+32` counts slots of 625 µs. Whether the core stops a packet that would cross the end is unknown. | `[static]` `lld_scan.o:lld_scan_sched_optimize` | A short event on a connection with long PDUs | yes |
 | 12 | CS `+22` takes the channel index. With FH_EN (bit 15) set the core steps first, so the library writes the channel before the wanted one: 39 for 37, 37 for 38, 38 for 39. In a connection software writes the last unmapped channel and the core adds the hop and applies the map in CS `+34..+38`. | `[static]` `lld_scan.o:r_lld_scan_start_hook`, `r_lld_con_start` | The receive descriptor names the channel used | no |
 | 13 | The library starts no event less than 350 half-µs (175 µs) ahead. The core fetches 125 µs before the start. The driver's lead is 175 µs plus the longest interrupt delay. | `[static]` `sch_prog.o:r_sch_prog_ble_push_hack`, `r_rf_rw_v9_le_init` | Interrupt delay with a core timer, also during a flash write | no |
@@ -555,7 +555,7 @@ None of this contradicts [radio.h](../../ble/radio.h). The full driver has
 to respect these limits:
 
 * `limit` exists only in slots of 625 µs, so the driver rounds it down.
-* A window above 16,383 µs has the same step.
+* What a window with bit 15 set means is open, so windows stay below 32.7 ms where they can.
 * One advertising event covers up to three channels unless the channel
   map names one.
 * Descriptor lengths include the MIC.
@@ -592,7 +592,7 @@ What the library puts around them, for a driver with transmit descriptors:
   writes half of the window's µs into CS `+26`, above that the whole
   window in slots. `r_lld_con_evt_start_cbk`. So the field may count
   units of 2 µs, or reach to both sides of a centre, and answer 10 may be
-  wrong for µs. A passive scan with a window in µs can measure it.
+  wrong for µs. Run 11 measured 2 µs from the start in a passive scan.
 
 Receive descriptor, 20 octets, from EM `0x1000`.
 
@@ -1476,6 +1476,63 @@ through all trials. One rule is new:
 | Ends | At least 40 events that filled all buffers, 10 of them in `pdus`, and 300 that did not | *Every one ended*: run 10 stays unexplained and the time limits stay. *Only full ones did not*: a driver has to keep a buffer free, and its time limit catches the rest. *Others too*: every event needs the limit, and a connection will lose events |
 | Later | For each event without an end | The entry's state tells an end that did not reach us from none. An end after buffers came back means that the core waits for one |
 
+**Run 11 counts, with WINDOW open** (`20261222-071912-full`, `[measured]`, product code of
+`c387ec38`, one board, one start, passive scans only):
+
+| Answer | Measured |
+| --- | --- |
+| Ends | Every event ended: 121 with all 8 buffers full, 32 of them by PDUs only, and 631 with room. 14.5 µs after its time at the latest |
+| Start | The first close follows the programmed start to 1.08 µs, at 50 places in a half slot and on three channels |
+| Running | The entry is in state 2 0.1 ms after the start. A late one is in state 1 |
+| Late | 16 of 16: no interrupt, and the next event, kicked in time, does not begin either. Its entry stays in state 0. The core needs a reset |
+| Window, bit 15 clear | The first close comes 2.0000 to 2.0002 µs per unit after the start, from 500 to 16,383 units, plus 40.8 µs |
+| Window, bit 15 set | Not 625 µs per unit. See below |
+
+Proved, for a scan (FORMAT 8):
+
+- The field of CS `+26` counts 2 µs, and the window begins at the start. The first close alone
+  would also fit a window of 4 µs per unit around the start. But the next close follows after
+  2 µs per unit + 105 µs, so that is the whole length, and run 9 heard nothing before a start.
+- A full ring does not keep an event from ending. The interrupt for a packet or a close still comes: 47 to 49
+  interrupts in 50 ms with 8 descriptors, 11 to 21 in 400 ms of PDUs only. So the guess about run 10
+  is wrong. Its lost event stays unexplained, and every time limit stays.
+- After a late kick only a reset helps. The driver never kicks late, and resets when an event does not begin.
+
+Read from it, not proved:
+
+- The 40.8 µs would fit the 40 µs of preamble and access address: a packet that
+  begins at the end of the window still gets its chance `[hypothesis]`.
+- That a connection (FORMAT 3) counts 2 µs too. The library writes half of its µs there `[static]`,
+  which fits. It fits a window around a centre as well. No receive-only run can tell.
+
+**The form in slots is open.** The rule expected 3,750 µs between 2 and 8 slots and got 9,332.8. That number
+means nothing, because the two closes are not of one kind:
+
+- 2 slots: no window closed in the 6.25 ms of the event. The descriptor at 6,188 to 6,189 µs is the one that each
+  event leaves 1.4 µs before its end. So the window is longer than 6.1 ms, or it never closes.
+- 8 slots: 27 closes at 15.33 to 15.62 ms. Counted from the half slot that holds the start they
+  all lie at 15,626.4 to 15,626.9 µs. That is 50 half slots, not 16, and it ignores the
+  start within the half slot.
+- 50 half slots for 8 is not a factor that also fits 2, which would close at 3.9 ms. One value
+  cannot show the rule. scan.c does not depend on it: its window is as
+  long as the event, and closing does not end the listening.
+
+What it would take is more values, 1 to 16 slots in events of 50 ms, receive only. The driver
+needs the form only for windows above 32.7 ms, so no run is planned.
+
+**What it costs the driver.** It fills the field as if it counted 1 µs, and keeps doing so. Its windows are
+then twice as long as asked, if a connection counts like a scan.
+
+- Current: only in an event where the peer is silent. An event that hears a packet does not get longer. With 30 ms between
+  events a window is about 0.14 ms, so a silent event listens for 0.14 ms more.
+- A second event: no. CS `+32` ends the event, and no event ran more than 14.5 µs over.
+- The 100 µs of `BLE_PERIPHERAL_DEAF_US`: untouched. They move the beginning, which is where it was
+  asked for. The surplus is all at the end.
+- Halving the field would save that and, if a connection counts 1 µs or around a centre, lose the
+  later or the earlier half of the window. The evidence does not carry it. The first connection does (step 7).
+- One change follows: windows of 16.4 to 32.7 ms used the form in slots. They now use the longest
+  value in µs, which was measured at 32.8 ms.
+
 Silence rests on the status bit, the pbus lines and the argument above.
 A second radio that watches 2402, 2426 and 2480 MHz would prove it from
 outside.
@@ -1494,7 +1551,7 @@ wrong, the model gets wrong too.** Nothing here has been on a board.
 | Sending | The PDUs as a list whose end is a finished descriptor. NESN, SN and LASTEMPTY go in before the event and come out after it | `[static]`, `[hypothesis]` that they are current after each event |
 | Anchor | The first descriptor's timestamp minus 40 µs. The receive path's delay is not taken off | `[static]` |
 | Start | The kick comes at least 175 µs ahead, from the core's half-µs timer | `[measured]`: 155 µs is enough (`20261222-053316-timed`) |
-| Late | The clock is read right before the kick. Too late is reported as missed and never given to the core | `[measured]` that the core says nothing about it |
+| Late | The clock is read right before the kick. Too late is reported as missed and never given to the core | `[measured]` that the core says nothing about it and then needs a reset |
 | Time limit | 2.5 ms after the event's last slot the core is reset. What the peer already has acknowledged stays, and the connection goes on | The need is `[measured]`, the reset in a connection `[hypothesis]` |
 
 ### Tuning inside T_IFS
@@ -1524,14 +1581,15 @@ Each is a switch in the model unless the last column says otherwise.
 
 | Open | The driver | Tested with |
 | --- | --- | --- |
-| Does CS `+26` count 1 or 2 µs? | Takes 1, so at 2 its windows are twice as long: more current, nothing lost | Both |
+| Does CS `+26` count 1 or 2 µs in a connection? In a scan it is 2 `[measured]` | Takes 1, so at 2 its windows are twice as long: more current, nothing lost. Above 16.4 ms it takes the longest value | Both |
+| What does CS `+26` mean in slots? | Uses it only above 32.7 ms | No |
 | Does an advertising event end after its response window, or last 8 slots? | Waits for the end of the event | Both |
 | Is a repeated packet reported? | Follows NESN itself and drops it. If the first packet of an event was not reported, a later one is not taken for the anchor: it comes 460 µs or more after | Both |
 | What does the core do with no free buffer? | Has twice as many buffers as the link layer. Expects the acknowledgement in the header to count, as the link layer does | Both. If nothing counts, a flood of requests on a lossy link ends by supervision timeout |
-| Does an event end when a packet took the last buffer? | Resets the core 2.5 ms after the event's time and goes on. The host's task may sleep meanwhile | Both |
+| Does an event end when a packet took the last buffer? In a scan yes `[measured]` | If not, resets the core 2.5 ms after the event's time and goes on. The host's task may sleep meanwhile | Both |
 | How does it know that the peer is there while no buffer is free? | LASTEMPTY goes in as 0 and comes back as 1 if the core has answered | Only that it does |
 | Does a reset set the core's clock back? | Counts the time of the reset if the clock ran on. Otherwise a running connection is lost after a stall and the next one works | Both |
-| Can an entry in state 1 still start late? | Never leaves one behind | The model calls it an error |
+| Can an entry in state 1 still start late? It keeps the next one from starting `[measured]` | Never leaves one behind | The model calls it an error |
 | Does the core count the CCM counters in the control structure? | Reads them back from there | Only that it does |
 | Bit 5 of CS `+0` and bit 11 of CS `+2`, which the scan needs or sets | Leaves them 0. What the library sets here was not looked up | No |
 | Does bit 25 of `+0x000` end an advertising event at once? | Asks for it and waits for the end | Both |
