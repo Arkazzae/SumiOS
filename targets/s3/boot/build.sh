@@ -112,7 +112,7 @@ if [ "$#" -eq 1 ]; then
     # under a name the linker puts in flash. It reads its own plan's table, so
     # that plan is written before this compile; board_boot writes the same one
     # again for the link.
-    ram_plan=1728
+    ram_plan=2048
     session_object="$dir/arena/obj/s3shell-test-arena.o"
     mkdir -p "$dir/arena/obj"
     # In a subshell: ram_places sets ram_dir, and a later image without a
