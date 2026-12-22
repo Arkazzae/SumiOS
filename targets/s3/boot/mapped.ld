@@ -9,6 +9,8 @@ SECTIONS {
         *-turn.c.o(.literal .literal.* .text .text.*)
         *-tour.c.o(.literal .literal.* .text .text.*)
         *-absent.c.o(.literal .literal.* .text .text.*)
+        /* The keyboard of a scripted session. */
+        *(.text.s3_key_typing)
         *(.text.hid_* .text.s3_hid_* .text.otg_* .text.usb_model_* .text.files_fixture)
         *(.text.vault_* .text.s3_vault_* .text.s3_ghash)
         *-clock.c.o(.text.s3_clock_codes .text.code_for .text.offset)
