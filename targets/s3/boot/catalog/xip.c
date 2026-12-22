@@ -89,7 +89,7 @@ static const s3_apps_board_t board = {
               s3_library_program, s3_library_erase},
     .known = known_apps, .known_count = S3_KNOWN, .map = map,
 #ifdef S3_FLASH_STORE /* Otherwise a test image with the table alone. */
-    .listed = s3_official, .named = s3_official_named, .offer = offer,
+    .listed = s3_official, .named = s3_official_named, .each = s3_official_each, .offer = offer,
 #endif
     .load = load, .save = save, .working = progress,
     .memory = s3_app_library_memory, .lent = s3_app_page_lent,

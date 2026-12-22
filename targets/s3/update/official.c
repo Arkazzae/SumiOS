@@ -311,6 +311,19 @@ uint32_t s3_official_sequence(void)
     return load() && trusted.address ? trusted.sequence : 0;
 }
 
+bool s3_official_each(void (*entry)(void *context, const official_entry_t *entry), void *context)
+{
+    if (!load() || !trusted.address)
+        return false;
+    official_parse_t p;
+    official_begin(&p, entry, context);
+    uint8_t digest[32] = {0};
+    /* The list is read again in full, so a byte changed since the start
+     * fails here instead of naming another package. */
+    return read_list(trusted.address, trusted.size, &p, digest) == VALID &&
+           !memcmp(digest, trusted.digest, sizeof digest);
+}
+
 typedef struct {
     const uint8_t *sha256;
     uint32_t size;
@@ -330,17 +343,9 @@ static void match(void *context, const official_entry_t *e)
 
 bool s3_official(const uint8_t sha256[32], uint32_t size, char id[OFFICIAL_ID])
 {
-    if (!load() || !trusted.address)
-        return false;
     char found[OFFICIAL_ID] = {0};
     lookup_t l = {sha256, size, found, false};
-    official_parse_t p;
-    official_begin(&p, match, &l);
-    uint8_t digest[32] = {0};
-    /* The list is read again in full, so a byte changed since the start
-     * fails here instead of naming another package. */
-    if (read_list(trusted.address, trusted.size, &p, digest) != VALID ||
-        memcmp(digest, trusted.digest, sizeof digest) || !l.found)
+    if (!s3_official_each(match, &l) || !l.found)
         return false;
     memcpy(id, found, OFFICIAL_ID);
     return true;
@@ -360,14 +365,8 @@ static void official_named_entry(void *context, const official_entry_t *e)
 
 bool s3_official_named(const char *id, uint32_t size)
 {
-    if (!id || !load() || !trusted.address)
-        return false;
     named_t n = {id, size, false};
-    official_parse_t p;
-    official_begin(&p, official_named_entry, &n);
-    uint8_t digest[32] = {0};
-    return read_list(trusted.address, trusted.size, &p, digest) == VALID &&
-           !memcmp(digest, trusted.digest, sizeof digest) && n.found;
+    return id && s3_official_each(official_named_entry, &n) && n.found;
 }
 
 static bool program_checked(uint32_t at, const void *bytes, unsigned n)

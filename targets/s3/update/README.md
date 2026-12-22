@@ -111,7 +111,8 @@ and the [RFC 6979 A.2.5 test vector](https://www.rfc-editor.org/rfc/rfc6979#appe
 packages in [docs/versioning.md](../../../docs/versioning.md#the-list-of-official-apps).
 It uses the same keys and P-256 code as the updates. `s3_official` says
 whether a package's SHA-256 and size are on the stored list, and gives
-its id. `s3_official_named` says whether it names an id.
+its id. `s3_official_named` says whether it names an id, and
+`s3_official_each` goes through all of it.
 `s3_official_offer` takes a newer list, and `s3_official_card` reads it
 from the card. [Apps](../card/README.md#apps) open by this list, or by the
 build's own table until the list is published.

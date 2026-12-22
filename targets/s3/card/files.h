@@ -23,7 +23,9 @@ bool s3_card_here(void);
  * path publishes the chain. Closing or passing NULL discards it. */
 os_file_t *s3_temp_open(void);
 bool s3_temp_finish(os_file_t *file, const char *path);
-/* The same, but the chain also takes the place of a file at path. One
+/* Bytes that were written, for a check before the file gets its name. */
+bool s3_temp_read(os_file_t *file, uint32_t at, void *data, size_t size);
+/* As s3_temp_finish, but the chain also takes the place of a file at path. One
  * sector of the folder is written for that, so a power cut leaves either
  * the whole old file or the whole new one. */
 bool s3_temp_replace(os_file_t *file, const char *path);

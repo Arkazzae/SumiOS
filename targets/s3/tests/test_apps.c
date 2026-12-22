@@ -268,6 +268,25 @@ static bool named(const char *id, uint32_t size)
     return false;
 }
 
+static bool unreadable; /* The list, half way. */
+
+static bool each(void (*entry)(void *context, const official_entry_t *entry), void *context)
+{
+    for (int i = 0; i < list_count; ++i) {
+        const os_package_t *p = (const void *)list[i].data;
+        official_entry_t e = {.kind = OFFICIAL_APP, .size = list[i].size};
+        strcpy(e.id, list[i].id);
+        memcpy(e.version, p->version, sizeof p->version);
+        sha(list[i].data, list[i].size, e.sha256);
+        entry(context, &e);
+        /* The window of an app that is listed too is no app. */
+        e.kind = OFFICIAL_PORTAL;
+        strcpy(e.version, "99.0.0");
+        entry(context, &e);
+    }
+    return !unreadable;
+}
+
 static const os_app_t mapped_app = {.api = SUMIOS_API};
 static image_t mapped_pin;
 static uint32_t mapped_at;
@@ -312,7 +331,7 @@ static uint32_t lent_count(void)
 
 static const s3_apps_board_t board = {
     .flash = {part, PAGES, part_read, part_program, part_erase},
-    .map = map, .listed = listed, .named = named,
+    .map = map, .listed = listed, .named = named, .each = each,
     .load = load, .save = save, .memory = memory, .lent = lent_count,
 };
 
@@ -740,13 +759,16 @@ static bool whole(const char *id, const uint8_t *data, uint32_t size)
     return n == 1 && same;
 }
 
+static bool unseen; /* Nothing of it is there when it begins, as from a browser. */
+
 static s3_apps_open_t add(const uint8_t *data, uint32_t size, uint32_t piece)
 {
     static _Alignas(16) uint8_t lent_to_it[S3_APPS_STATE];
     s3_apps_add_t a;
     s3_apps_lend(lent_to_it);
-    s3_apps_open_t why = s3_apps_add_start(&a, (const os_package_t *)(const void *)data,
-                                           size < 4096 ? size : 4096, size);
+    const os_package_t *head = (const void *)data;
+    s3_apps_open_t why = unseen ? s3_apps_add_begin(&a, head->id, size) :
+                         s3_apps_add_start(&a, head, size < 4096 ? size : 4096, size);
     /* It belongs to somebody else until the end. */
     s3_apps_lend(NULL);
     memset(lent_to_it, 0xa5, sizeof lent_to_it);
@@ -767,6 +789,31 @@ static void reboot(void)
     power = -1;
     ++lent;
     s3_apps_start(&board, 50);
+}
+
+/* What the list has for an app. */
+static void newest(void)
+{
+    static _Alignas(4) uint8_t versions[3][SMALL];
+    static const char *const numbers[] = {"1.9.0", "1.10.0", "1.10.0-rc.1"};
+    official_entry_t e;
+    uint8_t d[32];
+    for (int i = 0; i < 3; ++i) {
+        make(versions[i], "alpha", SMALL, (uint8_t)(0x80 + i));
+        strcpy(((os_package_t *)(void *)versions[i])->version, numbers[i]);
+    }
+    sha(versions[1], SMALL, d);
+    for (int first = 0; first < 3; ++first) { /* In any order. */
+        for (int i = 0; i < 3; ++i)
+            list[i] = (listed_t){versions[(first + i) % 3], SMALL, "alpha"};
+        list_count = 3;
+        CHECK(s3_apps_newest("alpha", &e) && !strcmp(e.version, "1.10.0") && e.size == SMALL);
+        CHECK(!strcmp(e.id, "alpha") && !memcmp(e.sha256, d, sizeof d));
+    }
+    CHECK(!s3_apps_newest("alph", &e) && !s3_apps_newest("", &e) && !s3_apps_newest("alpha-alpha-alpha", &e));
+    unreadable = true; /* Then nothing it said counts. */
+    CHECK(!s3_apps_newest("alpha", &e));
+    unreadable = false;
 }
 
 /* While the Portal is open the board has no memory for the list. */
@@ -810,7 +857,15 @@ static void portal(void)
     list_count = 4;
     CHECK_EQ(add(future, SMALL, 4096), S3_APPS_TOO_NEW);
     CHECK_EQ(add(alpha, SMALL - 4, 4096), S3_APPS_GONE);
+    unseen = true;
+    CHECK_EQ(add(other, SMALL, 4096), S3_APPS_FOREIGN);
+    CHECK_EQ(add(alpha, SMALL - 4, 4096), S3_APPS_FOREIGN);
+    CHECK_EQ(add(alpha, 0, 4096), S3_APPS_GONE);
+    CHECK_EQ(add(alpha, 4 * OS_APP_PAGE + 1, 4096), S3_APPS_GONE);
+    unseen = false;
     CHECK_EQ(programs + erases, before);
+    const os_package_t *next = (const void *)future;
+    CHECK(s3_apps_runs(next) == S3_APPS_TOO_NEW && s3_apps_runs((const void *)alpha) == S3_APPS_READY);
     /* Bytes that are not official only show at the end. */
     CHECK_EQ(add(broken, SMALL, 4096), S3_APPS_FOREIGN);
     /* The same when only the SHA-256 tells, see replaced. */
@@ -832,7 +887,9 @@ static void portal(void)
         memcpy(part, kept, sizeof part);
         reboot();
         power = at;
+        unseen = at % 2;
         CHECK_EQ(add(newer, SMALL, 1000), at < all ? S3_APPS_GONE : S3_APPS_READY);
+        unseen = false;
         reboot();
         s3_apps_lend(own);
         CHECK_EQ(s3_apps_count(), 1);
@@ -887,6 +944,7 @@ int main(void)
     opening();
     replaced();
     installing();
+    newest();
     portal();
     if (!test_failures)
         printf("ok    the apps on the card: flash callbacks, gate, opening, replaced files, installs and the Portal's changes\n");

@@ -307,6 +307,23 @@ bool s3_apps_official(const char *id, uint32_t size, const uint8_t sha[32])
     return board && official(sha, size, id);
 }
 
+static void newer(void *context, const official_entry_t *e)
+{
+    official_entry_t *best = context;
+    if (e->kind == OFFICIAL_APP && !strcmp(e->id, best->id) &&
+        (!best->size || catalog_compare(e->version, best->version) > 0))
+        *best = *e;
+}
+
+bool s3_apps_newest(const char *id, official_entry_t *newest)
+{
+    *newest = (official_entry_t){0};
+    if (!board || !board->each || strlen(id) >= sizeof newest->id)
+        return false;
+    memcpy(newest->id, id, strlen(id));
+    return board->each(newer, newest) && newest->size;
+}
+
 static void digest(const uint8_t *bytes, uint32_t size, uint8_t sha[32])
 {
     s3_sha256_t hash;
@@ -457,23 +474,35 @@ bool s3_apps_remove(const char *id)
     return catalog_find(&c, id) < 0;
 }
 
+s3_apps_open_t s3_apps_runs(const os_package_t *head)
+{
+    return head->api > SUMIOS_API || head->needs > table ? S3_APPS_TOO_NEW :
+           head->api < SUMIOS_API ? S3_APPS_TOO_OLD : S3_APPS_READY;
+}
+
+s3_apps_open_t s3_apps_add_begin(s3_apps_add_t *a, const char *id, uint32_t size)
+{
+    if (!ready() || !size || size > CATALOG_PAGES_MAX * OS_APP_PAGE)
+        return S3_APPS_GONE;
+    if (!named(id, size))
+        return S3_APPS_FOREIGN;
+    uint32_t most;
+    int page = catalog_room(&s->library.catalog, (size + OS_APP_PAGE - 1) / OS_APP_PAGE, &most);
+    if (page < 0)
+        return S3_APPS_FULL;
+    catalog_write_start(&a->writer, (uint32_t)page, size);
+    s3_sha256_begin(&a->hash);
+    return S3_APPS_READY;
+}
+
 s3_apps_open_t s3_apps_add_start(s3_apps_add_t *a, const os_package_t *head, uint32_t have, uint32_t size)
 {
     if (!ready() || catalog_check(head, size, have) || head->size != size)
         return S3_APPS_GONE;
     if (!named(head->id, size))
         return S3_APPS_FOREIGN;
-    if (head->api > s->library.api_max || head->needs > s->library.table)
-        return S3_APPS_TOO_NEW;
-    if (head->api < s->library.api_min)
-        return S3_APPS_TOO_OLD;
-    uint32_t most;
-    int page = catalog_room(&s->library.catalog, catalog_pages(head), &most);
-    if (page < 0)
-        return S3_APPS_FULL;
-    catalog_write_start(&a->writer, (uint32_t)page, size);
-    s3_sha256_begin(&a->hash);
-    return S3_APPS_READY;
+    s3_apps_open_t runs = s3_apps_runs(head);
+    return runs ? runs : s3_apps_add_begin(a, head->id, size);
 }
 
 bool s3_apps_add(s3_apps_add_t *a, const void *bytes, uint32_t n)

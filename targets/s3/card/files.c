@@ -422,6 +422,18 @@ os_file_t *s3_temp_open(void)
     return f;
 }
 
+bool s3_temp_read(os_file_t *file, uint32_t at, void *data, size_t size)
+{
+    if (!handle(file, false, false) || !file->temporary || file->failed || at > file->size ||
+        size > file->size - at || !flush(file))
+        return false;
+    uint32_t position = file->position;
+    file->position = at;
+    bool ok = read_file(file, data, size) == size;
+    file->position = position;
+    return ok;
+}
+
 bool s3_temp_finish(os_file_t *file, const char *path)
 {
     if (!handle(file, false, false) || !file->temporary)

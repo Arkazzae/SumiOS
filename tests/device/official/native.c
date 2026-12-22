@@ -77,14 +77,26 @@ static bool listed(const uint8_t *sha, uint32_t size)
     return s3_official(sha, size, id) && !strcmp(id, APP_ID);
 }
 
+/* The apps and their windows in the stored list. */
+static unsigned entries(void)
+{
+    counted = 0;
+    return s3_official_each(count, NULL) ? counted : 0;
+}
+
+static unsigned lines(const uint8_t *list, unsigned size)
+{
+    unsigned n = 0;
+    while (size--)
+        n += list[size] == '\n';
+    return n - 1;
+}
+
 static void grammar(void)
 {
     counted = 0;
     CHECK(parses(first_list, sizeof first_list, sizeof first_list));
-    unsigned lines = 0;
-    for (unsigned i = 0; i < sizeof first_list; ++i)
-        lines += first_list[i] == '\n';
-    CHECK_EQ(counted, lines - 1);
+    CHECK_EQ(counted, lines(first_list, sizeof first_list));
     official_parse_t p;
     official_begin(&p, NULL, NULL);
     CHECK(official_feed(&p, second_list, sizeof second_list) && official_end(&p));
@@ -141,8 +153,9 @@ static void signatures(void)
 static void sequence(void)
 {
     CHECK_EQ(s3_official_sequence(), 0);
-    CHECK(!listed(app_sha, APP_SIZE));
+    CHECK(!listed(app_sha, APP_SIZE) && !s3_official_each(count, NULL));
     CHECK_EQ(OFFER(first), OFFICIAL_OK);
+    CHECK_EQ(entries(), lines(first_list, sizeof first_list));
     CHECK_EQ(s3_official_sequence(), 5);
     CHECK(listed(app_sha, APP_SIZE));
     CHECK(!listed(app_sha, APP_SIZE + 1));
@@ -276,7 +289,7 @@ static void decay(void)
     CHECK(listed(app_sha, APP_SIZE));
     uint32_t copy = model(OFFICIAL_AREA + OFFICIAL_COPY + OFFICIAL_LIST);
     disk[copy + 40] ^= 4;
-    CHECK(!listed(app_sha, APP_SIZE));
+    CHECK(!listed(app_sha, APP_SIZE) && !s3_official_each(count, NULL));
     s3_official_forget();
     CHECK_EQ(s3_official_sequence(), 5);
     CHECK(listed(app_sha, APP_SIZE));

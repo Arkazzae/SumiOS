@@ -20,6 +20,7 @@
 #include "../boot/loader/sha256.h"
 #include "../boot/catalog/map.h"
 #include "../boot/catalog/gate.h"
+#include "../update/official.h"
 #include "../app.h"
 
 enum {
@@ -68,6 +69,8 @@ typedef struct {
      * s3_official_named in update/official.h. */
     bool (*listed)(const uint8_t *sha256, uint32_t size, char *id);
     bool (*named)(const char *id, uint32_t size);
+    /* And s3_official_each. Or NULL. */
+    bool (*each)(void (*entry)(void *context, const official_entry_t *entry), void *context);
     /* Offers the card's list in `work`, see s3_official_card. Or NULL. */
     void (*offer)(void *work, size_t size);
     /* When each page was last opened, LIBRARY_PAGES_MAX bytes. */
@@ -126,6 +129,9 @@ s3_apps_open_t s3_apps_open(int k, uint8_t *work, const os_app_t **app,
 
 /* Whether these are the id, size and SHA-256 of an official package. */
 bool s3_apps_official(const char *id, uint32_t size, const uint8_t sha256[32]);
+/* The highest version of this app on the stored list. False when the list
+ * does not name it. The build's table has no versions, so it is not asked. */
+bool s3_apps_newest(const char *id, official_entry_t *newest);
 /* The packages in flash from page *page on, which moves past the one that
  * is returned. NULL after the last. Only headers are checked, no memory is
  * used and nothing is written, so this works while the Portal has the
@@ -157,6 +163,11 @@ typedef struct {
     s3_sha256_t hash;
 } s3_apps_add_t;
 s3_apps_open_t s3_apps_add_start(s3_apps_add_t *a, const os_package_t *head, uint32_t have, uint32_t size);
+/* The same before any byte of it is there. */
+s3_apps_open_t s3_apps_add_begin(s3_apps_add_t *a, const char *id, uint32_t size);
+/* Whether this system runs what the first bytes of a package say: READY,
+ * TOO_NEW or TOO_OLD. */
+s3_apps_open_t s3_apps_runs(const os_package_t *head);
 bool s3_apps_add(s3_apps_add_t *a, const void *bytes, uint32_t n);
 s3_apps_open_t s3_apps_add_end(s3_apps_add_t *a);
 

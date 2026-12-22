@@ -733,12 +733,20 @@ static void temporary(bool wide)
     f = s3_temp_open();
     CHECK(f && os_write(f, body, sizeof body));
     CHECK(os_seek(f, 0) && os_write(f, "ABC", 3));
+    /* Read back before it has a name, wherever it stands and across the end
+     * of a sector. The writing goes on after "ABC". */
+    uint8_t back[600];
+    CHECK(s3_temp_read(f, 0, back, sizeof back) && !memcmp(back, "ABC", 3) && !back[3]);
+    CHECK(s3_temp_read(f, 1000, back, 50) && s3_temp_read(f, sizeof body, back, 0));
+    CHECK(!s3_temp_read(f, 1001, back, 50) && !s3_temp_read(f, UINT32_MAX, back, 2));
+    CHECK(os_write(f, "D", 1) && s3_temp_read(f, 0, back, 5) && !memcmp(back, "ABCD", 5));
     CHECK(s3_temp_finish(f, "/voice.wav"));
+    CHECK(!s3_temp_read(f, 0, back, 1));
     s3_files_release();
     CHECK(os_look("/voice.wav", &entry) && entry.size == sizeof body);
     f = os_open("/voice.wav", OS_READ);
-    CHECK(!s3_temp_finish(f, NULL));
-    CHECK(f && os_read(f, body, sizeof body) == sizeof body && !memcmp(body, "ABC", 3));
+    CHECK(!s3_temp_finish(f, NULL) && !s3_temp_read(f, 0, back, 1));
+    CHECK(f && os_read(f, body, sizeof body) == sizeof body && !memcmp(body, "ABCD", 5));
     CHECK(os_close(f));
     s3_files_release();
 }

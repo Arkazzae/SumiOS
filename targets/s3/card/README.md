@@ -85,7 +85,8 @@ back from the card, over [USB](../transfer.md) or with an update.
   1,392 bytes for a moment (`s3_apps_lend`). It can take an app out of flash,
   which clears the first word of its header, and add one a sector at a time.
   Until the last byte is in flash and the SHA-256 is on the official list,
-  the new pages are no app and the old version stays. Unlike opening, adding
+  the new pages are no app, whatever is in them, and the old version stays.
+  `s3_apps_newest` gives the version that the stored list offers. Unlike opening, adding
   makes no room by taking other apps away.
 - Apps share four notices on the launcher, by package id.
 - An app may import any function of
