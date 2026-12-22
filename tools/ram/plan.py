@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Give every large static buffer one address, shared only by buffers never alive together."""
 import argparse
+import bisect
 import json
 import re
 import sys
@@ -13,6 +14,7 @@ MAX_MODES = 4096
 MAX_FLAGS = 64
 EXACT = 7           # Up to this many movable buffers every arrangement is tried.
 PASSES = 500        # Greedy passes at most. Counted, not timed, so that results repeat.
+EFFORT = 16000      # Passes times buffers at most, as each pass grows with the buffers.
 # The memory at these data-bus addresses also answers on the instruction bus, IBUS higher.
 ALIASED = (0x3FC88000, 0x3FCF0000)
 IBUS = 0x6F0000
@@ -307,7 +309,7 @@ def lowest(lo, hi, size, align, taken):
             continue
         if start >= at + size:
             break
-        at = align_up(end, align)
+        at = (end + align - 1) & -align
     return at if at + size <= hi else None
 
 
@@ -343,6 +345,7 @@ class Problem:
         self.where = {b.name: eligible(b, segments) for b in buffers}
         self.against = {a.name: [b.name for b in buffers if b is not a and a.mask & b.mask]
                         for a in buffers}
+        self.near = {name: set(others) for name, others in self.against.items()}
         self.fixed = {b.name: (b.at, b.size) for b in buffers if b.at is not None}
         self.free = [b for b in buffers if b.at is None and not b.grow]
         self.growing = [b for b in buffers if b.grow]
@@ -354,8 +357,11 @@ class Problem:
         """Put each buffer at the first place it finds. Returns (placed, None) or (None, (name, short))."""
         by_size, top = policy
         placed = dict(self.fixed)
+        # Everything placed, kept sorted by address: sorting it for each buffer is too slow.
+        row = sorted((at, at + size, name) for name, (at, size) in placed.items())
         for name in order:
-            b, taken = self.buffers[name], self.taken(name, placed)
+            b, near = self.buffers[name], self.near[name]
+            taken = [(start, end) for start, end, other in row if other in near]
             # Ranges with fewer uses first, so that the versatile ones stay free.
             choices = sorted(self.where[name], key=lambda s: (len(s.uses), s.hi - s.lo if by_size else 0,
                                                              -s.lo if top else s.lo))
@@ -363,6 +369,7 @@ class Problem:
                 at = (highest if top else lowest)(s.lo, s.hi, b.size, b.align, taken)
                 if at is not None:
                     placed[name] = (at, b.size)
+                    bisect.insort(row, (at, at + b.size, name))
                     break
             else:
                 return None, (name, b.size - widest(choices, b.align, taken)[0])
@@ -392,7 +399,8 @@ class Problem:
         bound = self.bound()
         queue = [(order, policy) for order in orders for policy in policies]
         seen = set()
-        while queue and passes < PASSES:
+        limit = min(PASSES, max(len(queue), EFFORT // max(1, len(self.buffers))))
+        while queue and passes < limit:
             order, policy = queue.pop(0)
             if (tuple(order), policy) in seen:
                 continue

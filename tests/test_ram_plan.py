@@ -387,6 +387,22 @@ class Speed(Base):
         self.assertLess(time.process_time() - start, 2)
         self.assertEqual(plan.check(plan.load(folder), placed), [])
 
+    def test_hundred_tight_buffers(self):
+        """Little more room than must be alive: many greedy passes fail or fall short."""
+        rng = random.Random(1)
+        buffers = [buf(f"b{i:02}", rng.randint(1, 60) * 16, rng.sample("abcd", rng.randint(1, 2)), align=16)
+                   for i in range(99)] + [buf("arena", 16, ["a"], grow=True)]
+        need = max(sum(b["size"] for b in buffers if alive(b, mode))
+                   for mode in modes_of(case(buffers, flags="a b c d")))
+        room = int(need * 1.002) // 16 * 16
+        files = case(buffers, flags="a b c d", ranges=[span("one", BASE, room * 2 // 3),
+                     span("two", 0x40000, room - room * 2 // 3), span("three", 0x80000, 64)])
+        folder = self.folder(files)
+        start = time.process_time()
+        placed = plan.place(plan.load(folder))
+        self.assertLess(time.process_time() - start, 2)
+        self.assertEqual(plan.check(plan.load(folder), placed), [])
+
     def test_exhaustive_refusal(self):
         """Seven buffers that only just cannot fit: every arrangement has to be ruled out."""
         # Three of them are over half a range, so two ranges cannot hold them, though the sum fits.
