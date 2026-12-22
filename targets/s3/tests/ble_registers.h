@@ -15,6 +15,7 @@ typedef struct {
     bool hides_repeats;      /* no descriptor for a packet sent again */
     bool ignores_when_full;  /* without a buffer not even the acknowledgement counts */
     bool stalls;             /* every other time a near target passes while it is set */
+    bool wedges_when_full;   /* no end for an event whose packet left no buffer free */
     bool restarts_clock;     /* a reset sets the core's clock to 0 */
     /* What can go wrong. */
     unsigned latency;        /* half us from a status bit to the handler */

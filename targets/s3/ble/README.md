@@ -393,7 +393,7 @@ has it, only its end, its own time limit or a reset ends it. `ble_peripheral_sto
 for the shell: it holds the transmitter off first, then resets the core and
 clears the key. It works at any moment, also in the middle of a packet.
 
-The driver takes 5.8 KB of code, 168 octets of state and 3,404 octets that the
+The driver takes 5.9 KB of code, 176 octets of state and 3,404 octets that the
 core reads and writes. The [notes](../radio/notes/ble.md#peripheral-driver)
 have the assumptions behind it.
 

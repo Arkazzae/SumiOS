@@ -84,6 +84,7 @@ typedef struct {
     volatile uint8_t state;
     bool on;
     volatile bool broken;       /* the core did not come back: call stop() */
+    bool blind;                 /* no buffer free and nothing to send: see describe() */
     bool quietly;               /* cancelled while running: no ble_ll_done() */
     uint64_t slots;             /* half slots, the core's 28 bits extended */
     uint32_t clock;             /* the core's own at that time */

@@ -648,6 +648,11 @@ bool core_receive(core_t *core, const core_packet_t *in, core_packet_t *out)
         damaged[1] = (uint8_t)(size - 2);
         descriptor(1u << 3, damaged, stamp);
     }
+    /* Seen in a scan, perhaps: run 10 had an event without an end. */
+    unsigned taken = 0;
+    for (unsigned i = 0; i < BLE_PERIPHERAL_BUFFERS; i++)
+        taken += driver_memory.ring[i][0] >> 15;
+    bool last = hw.wedges_when_full && taken + 1 >= BLE_PERIPHERAL_BUFFERS;
     if (!link && good) {
         bool ours = true;
         for (unsigned i = 0; i < 6; i++)
@@ -675,6 +680,7 @@ bool core_receive(core_t *core, const core_packet_t *in, core_packet_t *out)
             hw.close = (good && !hw.more && !(pdu[0] & 0x10)) || hw.expected > hw.limit ? end_ + 20 : hw.expected + 160;
         }
     }
+    hw.hanging |= last;
     registers_run(over + 1);
     return sends;
 }

@@ -63,7 +63,7 @@ MUTANTS = [
     ("no scan response", "    load(p, 1, 0, e->tx[1], 0, 0);", "    load(p, 1, 0, e->tx[0], 0, 0);"),
     # PDUs.
     ("sequence bits not handed over", "(l->nesn ? NESN : 0) | (l->sn ? SN : 0)", "0"),
-    ("last empty PDU forgotten", "(l->last == 1 ? LAST_EMPTY : 0)", "0"),
+    ("last empty PDU forgotten", "(l->last == 1 && !p->blind ? LAST_EMPTY : 0)", "0"),
     ("PDUs of an old link delivered", "    while (!event->link && p->pending)\n        release(p);", "    while (0)\n        release(p);"),
     ("waiting PDUs lost in a reset", "for (unsigned n = p->pending; n < BLE_PERIPHERAL_BUFFERS; n++) {",
      "p->pending = 0;\n    for (unsigned n = 0; n < BLE_PERIPHERAL_BUFFERS; n++) {"),
@@ -75,6 +75,9 @@ MUTANTS = [
     ("overrun not seen", "if (b[BUFFER_SIZE - k] != CANARY) {", "if (0) {"),
     ("an overrun keeps the link", "r->mic_failed = link;", ""),
     ("ring overtaken", "if (r->received == p->event->rx_count)\n                break;", "if (r->received == p->event->rx_count)\n                size = 0;"),
+    ("nothing heard while every buffer is full", "        p->result.valid |= p->blind && cs[CS_SEQUENCE] & LAST_EMPTY;\n", ""),
+    ("an empty PDU forgotten in a silent event", ": p->blind && !answered ? l->last : 0;", ": 0;"),
+    ("a silent event taken for heard", "p->blind && cs[CS_SEQUENCE] & LAST_EMPTY;", "p->blind;"),
     ("acknowledgements not counted", "p->memory->send[p->result.acked][0] & DONE)", "0)"),
     # The ends.
     ("skipped event reported as run", "        p->memory->table[ENTRY_UNITS * p->programmed] = ENTRY_IDLE;\n        p->result.missed = true;",

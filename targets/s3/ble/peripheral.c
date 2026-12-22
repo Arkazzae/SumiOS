@@ -505,8 +505,13 @@ static void describe(ble_peripheral_t *p, const ble_radio_event_t *e)
     cs[CS_MAP] = cs[CS_MAP + 1] = 0xffff;
     cs[CS_MAP + 2] = 0x1f;
     cs[CS_LONGEST] = 251;
+    /* With no buffer free a packet leaves no descriptor, and after two of them SN
+     * is back where it was. So the bit for a sent empty PDU starts at 0: set again,
+     * it says that we answered. With nothing else to send the core sends the same
+     * empty PDU either way. */
+    p->blind = p->pending == BLE_PERIPHERAL_BUFFERS && !e->tx_count;
     cs[CS_SEQUENCE] |= (uint16_t)((l->nesn ? NESN : 0) | (l->sn ? SN : 0) |
-                                  (l->last == 1 ? LAST_EMPTY : 0));
+                                  (l->last == 1 && !p->blind ? LAST_EMPTY : 0));
     uint32_t window = BLE_PERIPHERAL_DEAF_US + e->window;
     cs[CS_WINDOW] = (uint16_t)(window <= WINDOW_LONGEST * WINDOW_UNIT_US
                                    ? (window + WINDOW_UNIT_US - 1) / WINDOW_UNIT_US
@@ -737,10 +742,12 @@ static void finish(ble_peripheral_t *p)
         uint8_t sn = cs[CS_SEQUENCE] & SN ? 1 : 0;
         if (p->result.acked || sn != l->sn)
             p->result.confirmed = p->result.valid = true;
+        p->result.valid |= p->blind && cs[CS_SEQUENCE] & LAST_EMPTY;
         l->nesn = cs[CS_SEQUENCE] & NESN ? 1 : 0;
         l->sn = sn;
         bool answered = p->result.synced || p->result.valid;
-        l->last = cs[CS_SEQUENCE] & LAST_EMPTY ? 1 : answered && p->result.acked < p->event->tx_count ? 2 : 0;
+        l->last = cs[CS_SEQUENCE] & LAST_EMPTY ? 1 : answered && p->result.acked < p->event->tx_count ? 2
+                : p->blind && !answered ? l->last : 0;
         l->sent = counted(cs + CS_SENT);
         l->received = counted(cs + CS_RECEIVED);
     }

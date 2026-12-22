@@ -825,6 +825,67 @@ static void kept(void)
     clean();
 }
 
+/* The same, but the core itself never ends an event once its buffers are
+ * full. The driver's time limit must carry the link through, while the host's
+ * task sleeps and after it. */
+static void full_without_end(void)
+{
+    for (unsigned asleep = 1; asleep < 8; asleep++) {
+        CHECK(link_up());
+        for (unsigned i = 0; i < 3; i++)
+            exchange();
+        hw.wedges_when_full = true;
+        central.wanted += 40;
+        for (unsigned i = 0; i < asleep; i++)
+            exchange();
+        CHECK(driver.stats.stalled > 0);
+        for (unsigned i = 0; i < 120 && central.answered < 40; i++) {
+            exchange();
+            poll();
+        }
+        CHECK_EQ(ll.state, CONNECTED);
+        CHECK_EQ(central.answered, 40);
+        CHECK(!driver.broken);
+        clean();
+    }
+}
+
+/* The host's task sleeps for three supervision timeouts with every buffer
+ * full. The peer is there, so the link stays, and nothing is lost. When the peer
+ * goes too, it ends in time. */
+static void asleep(void)
+{
+    for (unsigned way = 0; way < 6; way++) {
+        CHECK(link_up());
+        hw.wedges_when_full = way % 2;
+        central.loss = way / 2 * 10;
+        central.wanted = 40;
+        for (unsigned i = 0; i < 100 && ll.state == CONNECTED; i++)
+            exchange();
+        CHECK_EQ(ll.state, CONNECTED);
+        CHECK_EQ(driver.pending, BLE_PERIPHERAL_BUFFERS);
+        for (unsigned i = 0; i < 200 && central.answered < 40; i++) {
+            exchange();
+            poll();
+        }
+        CHECK_EQ(central.answered, 40);
+        central.wanted += 40;
+        central.loss = 0;
+        for (unsigned i = 0; i < 20; i++)
+            exchange();
+        CHECK_EQ(driver.pending, BLE_PERIPHERAL_BUFFERS);
+        /* Our empty PDU stays unacknowledged through a silent event. */
+        CHECK_EQ(ll.link.last, 1);
+        uint32_t from = core.clock;
+        wait_us(65000);
+        CHECK_EQ(ll.link.last, 1);
+        for (unsigned i = 0; i < 200 && ll.state == CONNECTED; i++)
+            wait_us(10000);
+        CHECK(ll.state == CLOSED && ll.reason == 8 && core.clock - from < 1100000);
+        clean();
+    }
+}
+
 int main(void)
 {
     starting();
@@ -838,6 +899,8 @@ int main(void)
     old_and_new();
     request_in_last_event();
     kept();
+    full_without_end();
+    asleep();
     moments();
     TEST_END();
 }
