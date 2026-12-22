@@ -68,7 +68,8 @@ def xtensa(tool):
 
 def needs(cc, nm, flags, source, tmp):
     obj = tmp / "needs.o"
-    run(cc, "-std=c17", *flags, "-c", source, "-o", obj)
+    # Some systems' compilers add a stack protector, which calls out, on their own.
+    run(cc, "-std=c17", "-fno-stack-protector", *flags, "-c", source, "-o", obj)
     # Mach-O puts one underscore in front of every C name.
     macho = obj.read_bytes()[:4] == b"\xcf\xfa\xed\xfe"
     names = [x.split()[-1] for x in run(nm, "-u", obj).splitlines() if x.strip()]
