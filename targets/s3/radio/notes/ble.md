@@ -456,7 +456,7 @@ proved carries over:
 | From | Carries over | Does not |
 | --- | --- | --- |
 | core.c | Reset and version, memory mapping, event entries and the kick, clock, status bits, the receive ring, the checks for a stalled event and an overrun | The control structure of a scan. `ble_core_quiet()`, which refuses everything but a scan |
-| scan.c | Coexistence, receive path, gain ladder, the receive half of the timing words | Tuning by software before each event. The step from channel to channel |
+| scan.c | Coexistence, receive path, gain ladder, the receive half of the timing words | The step from channel to channel |
 
 **Tuning is the big difference.** In an advertising event the core sends on the channel
 and listens 150 µs later, with the PLL 2 MHz higher `[hypothesis]`. Software cannot retune the PLL in that
@@ -468,9 +468,8 @@ Steps in order. Steps 1 to 3 transmit nothing.
 1. On the computer: a driver behind [radio.h](../../ble/radio.h), made from core.c, with
    transmit descriptors and the control structures of FORMAT 4 and 3, against the
    model. Transmitting stays off at compile time.
-2. Device, receive only: the passive scan again with bit 25 clear and the hop
-   memory filled. If PDUs arrive, the core steps up by 2 MHz itself, and the
-   reading of bits 23:20 is confirmed.
+2. Done in run 8. Device, receive only: the passive scan with bit 25 clear and the
+   hop memory filled. The core steps up by 2 MHz itself.
 3. Device, receive only: interrupt source 8 instead of polls, the lead, the clock's error and
    an event that starts at a given microsecond.
 4. **Needs the maintainer's approval, like every step after it.** The transmit half of the PHY for
@@ -622,7 +621,7 @@ Event entry, 16 octets, from EM `0x0000`. Sixteen entries, used in turn.
 
 [core.c](../../ble/core.c) listens and does nothing else. This is its
 sequence, from reset to the first PDU. Steps 1 and 2 are the caller's,
-10 and 12 are its hooks. [scan.c](../../ble/scan.c) is a caller: see
+10 is its hook. [scan.c](../../ble/scan.c) is a caller: see
 [What a passive scan needs](#what-a-passive-scan-needs).
 
 | Step | Registers | Why it cannot transmit | Who does it |
@@ -638,7 +637,7 @@ sequence, from reset to the first PDU. Steps 1 and 2 are the caller's,
 | 9. Radio timing and the frequency table's offset | `+0x070..+0x09C`, `+0x0E0` | Delays used by an event; there is none | core.c, values from the caller |
 | 10. Bluetooth baseband: receive path, correlator, gain, detection. Hook `baseband` | `0x60011000`, `0x60011800`, `0x6001C000` | Settings only; a packet is started by the core. The transmit half of the library's set-up is left out | scan.c, one field and the gain ladder |
 | 11. Enable, wait for the clock to move, enable status bits | `+0x000` bit 8, `+0x01C`, `+0x00C` | An enabled core without a kick is idle | core.c |
-| 12. Tune. Hook `tune` | RF PLL, 2 MHz above the channel | The receive path only | The PHY, see [The tuning call](#the-tuning-call). The offset is the caller's |
+| 12. Tune | RF PLL, 2 MHz above the channel | The receive path only | The core, from the entries of `phy_hop_fill` |
 | 13. Control structure of a passive scan | RAM: FORMAT 8, 1 Mbit/s, access address `0x8E89BED6`, CRC init `0x555555`, no filter, channel, window; the rest 0 | FORMAT 8 has no transmit phase. Active scan is 9 | core.c |
 | 14. Event entry, read everything back, kick | RAM, `+0x100` | `ble_core_quiet()` refuses the kick unless all conditions below hold | core.c |
 | 15. Poll `+0x010`, take PDUs from the ring | `+0x010`, `+0x018` | Read and acknowledge | core.c |
@@ -792,7 +791,7 @@ correlator, and may matter for weak or colliding packets. That is not measured.
 The receiver tolerates less than 0.25 MHz. An advertiser may be off by
 150 kHz by the specification, so there is little room for an error of our own `[hypothesis]`.
 
-**scan.c** holds exactly this: the offset, the two coexistence fields, the
+**scan.c** holds exactly this: the two coexistence fields, the
 receive path, the ladder's base and top, the five words of [Radio timing](#radio-timing) that all
 hearing trials used, and the step from channel to channel. It puts the
 arbiter back when it stops, because that word outlives a power-off. The
@@ -811,7 +810,7 @@ This describes the receive PHY in [../phy](../phy).
 | Gain memory | Probably not missing. With its base in Wi-Fi's entries Bluetooth hears as well (`20261222-035013-middle`) `[measured]`. It never needs the entries from 83 on: run 7 left them out and heard (`20261222-041727-product`) `[measured]`. In the library Wi-Fi uses the entries from 0, Bluetooth a ladder of its own from 83, at most 77 steps `[static]` `phy_rx_gain.o:wr_rx_gain_mem`, `set_rx_gain_table`. Our PHY fills 0 to 82 only. The base also stands in `0x60011848` bits 23:16 and `0x6001C0D0` bits 24:17, the top step in `0x6001C0A4` bits 21:15 |
 | Bluetooth filter word | Not missing. `rom_bt_filter_reg` sets `0x60006100` bits 25, 23 and 22 `[static]`, and with our PHY alone they read set (`20261222-020008-scan`) `[measured]` |
 | Antenna switch | `ant_btrx_cfg` writes `0x6001C11C` bit 3, `0x600060B8` and `0x600060BC`. Only an application's call for several antennas reaches it `[static]`. The Cardputer has one |
-| Tuning to 2404, 2428 and 2482 MHz | Covered. The call ends at 2482 MHz, which channel 39 needs. See [The tuning call](#the-tuning-call) |
+| Tuning to 2404, 2428 and 2482 MHz | Covered, by the core itself after `phy_hop_fill` (`20261222-050540-hop`) `[measured]` |
 | 1 Mbit/s receive baseband | One field, which scan.c writes. See [Baseband words](#baseband-words) |
 | Radio timing of the core | See [Radio timing](#radio-timing) |
 | Coexistence | Needed, or Bluetooth never gets the receiver `[measured]`. scan.c does it. See [Who owns the front end](#who-owns-the-front-end) |
@@ -1009,6 +1008,9 @@ All trials that heard used exactly these (`20261222-031356-gain`,
 
 ### The tuning call
 
+scan.c used this until run 8. Now the core tunes itself, from the entries
+of `phy_hop_fill`.
+
 The PHY has it since `4d9595b` on `native-rxcal`. The caller adds the
 receiver's offset: `mhz` is the channel's frequency plus 2. Since `386f0447` it
 takes up to 2482 MHz, which is channel 39.
@@ -1042,8 +1044,7 @@ that exist only for Wi-Fi, the spur filter and the top octet of
 ## Device plan: passive reception
 
 Every step only receives. The main session starts the runs. Runs 1, 2, 4,
-5, 6 and 7 are done and the receiver hears. Run 6 took the place of run 3.
-Run 8 is next.
+5, 6, 7 and 8 are done and the receiver hears. Run 6 took the place of run 3.
 
 **Images.** Runs 1 to 6 used six lab images in RAM, loaded through the ROM's download
 mode, no flash write. They hold our receive PHY, core.c, a tuning call as
@@ -1227,9 +1228,9 @@ arbiter and the transmit lines count there too.
 - The receiver stops and starts again without a new `phy_start`.
 - Between channels the scan is deaf for about 1 ms in 100.
 
-Run 8 asks whether the core tunes itself. The code is the same, and
-[phy_hop_fill](../phy/phy.h) is new. scan.c is unchanged: its tuning hook does nothing
-when the core owns the frequency. Bit 25 of `0x6000E0C4` is then clear.
+Run 8 asked whether the core tunes itself. The code was the same, and
+[phy_hop_fill](../phy/phy.h) was new. scan.c still had a tuning hook, which did nothing
+when the core owned the frequency. Bit 25 of `0x6000E0C4` is then clear.
 Every trial listens on 37, 38 and 39 in turn, 100 ms each.
 
 | Trial | Hop memory | Who tunes | Asks |
@@ -1286,6 +1287,41 @@ Where the module says it is remains a record too. Its word follows when software
 starts it `[measured]`. Whether it does when the core starts it is not known.
 If `soft_1` hears nothing, suspect the transmit hold before the air: run 7 heard
 the same way without it.
+
+**The core tunes itself** (`20261222-050540-hop`, `[measured]`, code of `bd1f0c16`,
+one board, one start). Every line of the rule was met:
+
+| Trial | Good PDUs on 37, 38, 39 | PLL, MHz above the channel |
+| --- | --- | --- |
+| `soft_1`, 9 s | 62, 105, 77 | 2 |
+| `false_entries`, 3 s | 0, 0, 0 | at 2441 MHz on all three |
+| `core_1`, 9 s | 65, 82, 86 | 2 |
+| `receive_2`, 3 s | 0, 0, 0 | 0 |
+| `receive_6`, 3 s | 0, 0, 0 | 4 |
+| `transmit_4`, 6 s | 42, 54, 62 | 2 |
+| `core_2`, 9 s | 64, 95, 82 | 2 |
+| `soft_2`, 9 s | 64, 94, 79 | 2 |
+
+- The core loads our entries, and bits 23:20 of `0x6000E0C4` are the step for receiving.
+- Bits 19:16 do nothing in reception. That they are the step for transmitting
+  stays `[hypothesis]`.
+- `0x6000E170` bits 23:17 stay where software last put them. They do not
+  follow the core, so a driver cannot ask the module where it is.
+- The module is busy for 962 µs in an event that the core tunes, and not at all
+  in one that software tuned. It starts 795 to 801 µs after the poll that
+  programmed the event. With bits 19:16 at 4 it was once busy for 1,197 µs. How much of this the receiver is deaf is not known. A
+  scan with 100 ms per channel does not notice. A connection with a window of
+  a few hundred µs would, so run 9 measures it.
+- Every search took 810 to 856 µs, 85 of 85 at the first try. The fill of 42 entries
+  took 35.4 ms.
+- Lines between five searched frequencies were at most 1.0 codes off. This was one start
+  with PLL current 4, so it allows nothing yet.
+- The hold stayed, the transmit lines read 0, no event was missed.
+
+**What it changed in scan.c.** The tuning hook and the 2 MHz are gone, from core.c
+too: the core does both. That is 84 bytes less code, and no poll waits
+for a cap search any more. The caller calls `phy_hop_fill` once per `phy_start`. A
+scan needs only 2404, 2428 and 2482 MHz.
 
 Silence rests on the status bit, the pbus lines and the argument above.
 A second radio that watches 2402, 2426 and 2480 MHz would prove it from

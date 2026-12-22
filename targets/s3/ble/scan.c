@@ -77,12 +77,6 @@ static void spin(void *context)
     s->config.spin(s->config.context);
 }
 
-static bool tune(void *context, unsigned mhz)
-{
-    const ble_scan_t *s = context;
-    return s->config.tune(s->config.context, mhz + BLE_SCAN_OFFSET_MHZ);
-}
-
 static bool baseband(void *context)
 {
     const ble_scan_t *s = context;
@@ -116,7 +110,7 @@ ble_core_status_t ble_scan_start(ble_scan_t *s, const ble_scan_config_t *config,
     if (!s)
         return BLE_CORE_BAD_ARGS;
     *s = (ble_scan_t){.on = false};
-    if (!config || !memory || !config->tune || !config->channels ||
+    if (!config || !memory || !config->channels ||
         config->channels & ~(unsigned)BLE_SCAN_ALL || config->slots < 1 ||
         config->slots > BLE_CORE_SLOTS)
         return BLE_CORE_BAD_ARGS;
@@ -128,7 +122,6 @@ ble_core_status_t ble_scan_start(ble_scan_t *s, const ble_scan_config_t *config,
         .io = config->io ? &CORE_IO : NULL,
         .address = config->address ? address : NULL,
         .baseband = baseband,
-        .tune = tune,
         .receive = config->receive,
         .spin = config->spin ? spin : NULL,
         .radio = TIMING,

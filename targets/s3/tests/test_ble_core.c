@@ -18,10 +18,9 @@ static ble_scan_t scan;
 static struct {
     uint32_t regs[0x400 / 4];
     uint32_t time;             /* half slots */
-    unsigned tuned;            /* MHz */
     unsigned kicks, dropped;
     uint32_t moved;            /* added to every device address */
-    bool stuck_reset, stopped_clock, deaf_mapping, refuse_tune, refuse_baseband, hang;
+    bool stuck_reset, stopped_clock, deaf_mapping, refuse_baseband, hang;
     unsigned late;             /* half slots lost between clock and kick */
     void (*tamper)(void);      /* runs when the driver samples the clock */
     bool active;
@@ -31,7 +30,7 @@ static struct {
     /* Only with a scan: the front end around the core. */
     bool scanning;
     uint32_t arbiter, path, top, agc_base, base;
-    unsigned refuse_mhz, deaf;
+    unsigned deaf;
 } hw;
 
 /* Over the whole program. All three must stay 0. */
@@ -121,7 +120,8 @@ static void kick(uint32_t value)
     unsigned hop = em16(cs + 22), index = hop & 0x3f;
     hw.channel = !(hop >> 15) ? index : index == 39 ? 37 : index + 1;
     unsigned rf = hw.channel == 37 ? 0 : hw.channel == 38 ? 12 : 39;
-    CHECK_EQ(2402 + *em((hw.regs[0x078 / 4] & 0x3fff) + rf) + (hw.scanning ? 2 : 0), hw.tuned);
+    /* The core tunes itself, by this table: MHz above 2402. */
+    CHECK_EQ(*em((hw.regs[0x078 / 4] & 0x3fff) + rf), 2 * rf);
     unsigned length = em16(cs + 32);
     CHECK_EQ(em16(cs + 26), 0x8000 | length);
     hw.start = em16(hw.entry + 2) | (uint32_t)em16(hw.entry + 4) << 16;
@@ -232,13 +232,6 @@ static bool baseband(void *context)
     return !hw.refuse_baseband;
 }
 
-static bool tune(void *context, unsigned mhz)
-{
-    (void)context;
-    hw.tuned = mhz;
-    return !hw.refuse_tune;
-}
-
 static void receive(void *sink, const ble_core_rx_t *rx)
 {
     CHECK(sink == &heard);
@@ -255,7 +248,7 @@ static const ble_core_field_t FIELDS[] = {{0x080, 0xff, 0x11}, {0x0e0, 0x3ff, 0x
 static ble_core_config_t config(void)
 {
     return (ble_core_config_t){.sink = &heard, .io = &IO, .address = to_device,
-                               .baseband = baseband, .tune = tune, .receive = receive,
+                               .baseband = baseband, .receive = receive,
                                .radio = FIELDS, .radio_count = 2};
 }
 
@@ -339,7 +332,7 @@ static void test_bad_config(void)
     c.radio_count = 0;
     CHECK_EQ(ble_core_start(&core, &c, &memory), BLE_CORE_BAD_ARGS);
     c = config();
-    c.tune = NULL;
+    c.baseband = NULL;
     CHECK_EQ(ble_core_start(&core, &c, &memory), BLE_CORE_BAD_ARGS);
     /* Only radio registers may be set from outside. */
     static const ble_core_field_t WRONG[] = {{0x0d0, 1, 1}, {0x100, ~0u, 1}, {0x06c, 1, 1},
@@ -366,7 +359,6 @@ static void test_receive(void)
     for (unsigned n = 0; n < 40; n++) {
         unsigned channel = 37 + n % 3;
         CHECK_EQ(ble_core_listen(&core, channel, 10), BLE_CORE_OK);
-        CHECK_EQ(hw.tuned, channel == 37 ? 2402 : channel == 38 ? 2426 : 2480);
         CHECK_EQ(hw.channel, channel);
         CHECK_EQ(ble_core_listen(&core, channel, 10), BLE_CORE_BUSY);
         arrive(0x2540, pdu, -61, 0); /* 37 octets, TxAdd */
@@ -447,10 +439,6 @@ static void test_events(void)
     CHECK_EQ(ble_core_listen(&core, 37, 0), BLE_CORE_BAD_ARGS);
     CHECK_EQ(ble_core_listen(&core, 37, BLE_CORE_SLOTS + 1), BLE_CORE_BAD_ARGS);
     CHECK_EQ(hw.kicks, 0);
-    hw.refuse_tune = true;
-    CHECK_EQ(ble_core_listen(&core, 37, 10), BLE_CORE_NO_RADIO);
-    CHECK_EQ(hw.kicks, 0);
-    hw.refuse_tune = false;
 
     hw.late = 10;
     CHECK_EQ(ble_core_listen(&core, 37, 10), BLE_CORE_OK);
@@ -544,20 +532,13 @@ static void scan_write(void *context, uint32_t a, uint32_t value)
         foreign++;
 }
 
-static bool scan_tune(void *context, unsigned mhz)
-{
-    CHECK(context == &hw);
-    hw.tuned = mhz;
-    return mhz != hw.refuse_mhz;
-}
-
 static const uint32_t FOUND = 0xa3003202u;
 
 static ble_scan_config_t scan_config(void)
 {
     static const ble_scan_io_t SCAN_IO = {scan_read, scan_write};
     return (ble_scan_config_t){.context = &hw, .sink = &heard, .io = &SCAN_IO, .address = to_device,
-                               .tune = scan_tune, .receive = receive,
+                               .receive = receive,
                                .channels = BLE_SCAN_ALL, .slots = 10};
 }
 
@@ -605,7 +586,6 @@ static void test_scan(void)
         for (unsigned n = 0; n < 7; n++) {
             unsigned channel = PLAN[p].channel[n % PLAN[p].count];
             CHECK_EQ(hw.channel, channel);
-            CHECK_EQ(hw.tuned, channel == 37 ? 2404 : channel == 38 ? 2428 : 2482);
             CHECK_EQ(scan.channel, channel);
             arrive(0x0600, PDU, -70, 0);
             CHECK_EQ(ble_scan_poll(&scan), BLE_CORE_OK);
@@ -632,7 +612,7 @@ static void test_scan_failures(void)
     c.slots = 0;
     CHECK_EQ(ble_scan_start(&scan, &c, &memory), BLE_CORE_BAD_ARGS);
     c = scan_config();
-    c.tune = NULL;
+    c.slots = BLE_CORE_SLOTS + 1;
     CHECK_EQ(ble_scan_start(&scan, &c, &memory), BLE_CORE_BAD_ARGS);
     check_scan_off();
 
@@ -640,17 +620,19 @@ static void test_scan_failures(void)
     CHECK_EQ(scan_start(BLE_SCAN_ALL), BLE_CORE_WRONG_CORE);
     check_scan_off();
     scan_power_up();
-    hw.refuse_mhz = 2404;
-    CHECK_EQ(scan_start(BLE_SCAN_ALL), BLE_CORE_NO_RADIO);
+    hw.tamper = active_scan;
+    CHECK_EQ(scan_start(BLE_SCAN_ALL), BLE_CORE_LOUD);
     CHECK_EQ(hw.kicks, 0);
+    hw.tamper = NULL;
     check_scan_off();
-    /* A later channel cannot be tuned. */
+    /* The next channel is refused. */
     scan_power_up();
-    hw.refuse_mhz = 2428;
     CHECK_EQ(scan_start(BLE_SCAN_ALL), BLE_CORE_OK);
     advance(40);
-    CHECK_EQ(ble_scan_poll(&scan), BLE_CORE_NO_RADIO);
+    hw.tamper = test_mode;
+    CHECK_EQ(ble_scan_poll(&scan), BLE_CORE_LOUD);
     CHECK_EQ(hw.kicks, 1);
+    hw.tamper = NULL;
     check_scan_off();
     /* The core fails, and a transmit interrupt. */
     for (unsigned bit = 1; bit <= 8; bit += 7) {

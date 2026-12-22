@@ -375,12 +375,12 @@ reason why no step transmits, and the device runs. In a lab image on one
 board it has received advertising PDUs on all three channels.
 
 The caller gives it a piece of internal RAM, the set-up of the
-Bluetooth baseband, a tuner for 2402, 2426 and 2480 MHz, and five radio
-timing words.
+Bluetooth baseband and five radio timing words. The core tunes itself, from
+the entries that `phy_hop_fill()` in the [PHY](../radio/phy) has stored.
 
 [scan.c](scan.c) is that caller. It holds the timing words and the few
-baseband words that reception needs, tunes 2 MHz above the channel, takes
-the front end from Wi-Fi and gives it back, and steps through the channels.
+baseband words that reception needs, takes the front end from Wi-Fi and
+gives it back, and steps through the channels.
 With the receive [PHY](../radio/phy) nothing else is needed. The
 [notes](../radio/notes/ble.md#what-a-passive-scan-needs) have the
 measurements. On one board, with nothing but this repository's code, it heard

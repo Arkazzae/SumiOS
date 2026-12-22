@@ -5,9 +5,9 @@
  * would hold one is not mapped. It implements no ble_radio_t; that
  * driver comes after this one has worked on a device.
  *
- * The PHY must be powered and calibrated and the Bluetooth clocks must
- * run. Register facts and their sources are in ../radio/notes/ble.md,
- * the order of the steps in its section "Passive receiver". */
+ * The PHY must be powered and calibrated, the Bluetooth clocks must run
+ * and the core must own the frequency: phy_hop_fill() in ../radio/phy.
+ * Register facts and their sources are in ../radio/notes/ble.md, the order of the steps in its section "Passive receiver". */
 #pragma once
 #include <stdbool.h>
 #include <stdint.h>
@@ -64,10 +64,6 @@ typedef struct {
     uint32_t (*address)(void *context, const volatile void *pointer);
     /* Set the receive baseband for Bluetooth. Called once by start(). */
     bool (*baseband)(void *context);
-    /* Tune the receiver to the channel at `mhz`: 2402, 2426 or 2480. The
-     * PLL must then stand higher, see BLE_SCAN_OFFSET_MHZ in scan.h.
-     * Called by listen(). */
-    bool (*tune)(void *context, unsigned mhz);
     void (*receive)(void *sink, const ble_core_rx_t *rx);
     void (*spin)(void *context); /* on every poll of a wait, may be NULL */
     const ble_core_field_t *radio;
@@ -91,7 +87,7 @@ typedef enum {
     BLE_CORE_WRONG_CORE = -3,  /* the version register differs */
     BLE_CORE_NO_CLOCK = -4,    /* the half-slot clock stands still */
     BLE_CORE_NOT_MAPPED = -5,  /* a mapping register did not take */
-    BLE_CORE_NO_RADIO = -6,    /* baseband() or tune() failed */
+    BLE_CORE_NO_RADIO = -6,    /* baseband() failed */
     BLE_CORE_BUSY = -7,        /* an event is running */
     BLE_CORE_LOUD = -8,        /* quiet() failed: nothing was started */
     BLE_CORE_SENT = -9,        /* the core reported a transmitted packet */

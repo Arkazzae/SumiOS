@@ -308,7 +308,7 @@ ble_core_status_t ble_core_start(ble_core_t *c, const ble_core_config_t *config,
      * register with the count in bits 23:16 and a current pointer. */
     static const uint16_t LISTS[] = {0x130, 0x138, 0x170};
 
-    if (!c || !config || !memory || !config->baseband || !config->tune || !config->radio ||
+    if (!c || !config || !memory || !config->baseband || !config->radio ||
         !config->radio_count)
         return BLE_CORE_BAD_ARGS;
     *c = (ble_core_t){.config = *config, .memory = memory};
@@ -389,9 +389,6 @@ ble_core_status_t ble_core_listen(ble_core_t *c, unsigned channel, unsigned slot
         return BLE_CORE_OFF;
     if (c->running)
         return BLE_CORE_BUSY;
-    unsigned mhz = channel == 37 ? 2402 : channel == 38 ? 2426 : 2480;
-    if (!c->config.tune(c->config.context, mhz))
-        return BLE_CORE_NO_RADIO;
     passive_scan(c, channel, slots);
 
     uint32_t start;

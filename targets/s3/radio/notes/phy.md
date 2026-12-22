@@ -1033,31 +1033,34 @@ The hop module carries the same number. `0x6000E0C4` has two four-bit fields,
 19:16 and 23:20. libphy sets them to 2 and 4 (`set_chan_freq_hw_init`)
 [static], and our table holds the same values. The core numbers frequencies
 from 2402 MHz, the memory from 2400 MHz. So 2 leads to the channel itself and
-4 to 2 MHz above it. Reading: 19:16 is the step for transmitting, 23:20 the
-one for receiving, and the receiver works 2 MHz beside the carrier
-[hypothesis]. Two things fit: the library's Bluetooth test tone tunes to the
+4 to 2 MHz above it. 23:20 is the step for receiving: with 2 or 6 there the
+PLL stood on the channel or 4 MHz above it, and nothing was heard
+(`20261222-050540-hop`) [measured]. Reading: 19:16 is the one for
+transmitting, and the receiver works 2 MHz beside the carrier [hypothesis]. Two things fit: the library's Bluetooth test tone tunes to the
 channel itself (`bt_tx_tone`) [static], and reception needs the 2 MHz. When
 software owns the channel (bit 25), the module adds neither step: the PLL
 ends on the divider of the frequency asked for (`pll-3`) [measured].
 
 Channel 39 then needs 2482 MHz, so that is where `phy_tune_mhz` ends. The PLL
 locks up to 2484 MHz (`pll-3`) [measured], and the memory has entries up to
-there. Reception on channel 39 has not been tried.
+there. Channel 39 receives as the others do (`20261222-035013-middle`) [measured].
 
 ### Entries for the Bluetooth core's own tuning
 
 In an advertising event or a connection 150 µs separate two packets, so
 software cannot tune in between. `phy_hop_fill` prepares the hop module for
 the core's own choice: a cap search per frequency, the entry, and a read-back
-of its three words. Then it clears bit 25 of `0x6000E0C4`. It has not run on a
-device: that is run 8 in [ble.md](ble.md#device-plan-passive-reception).
+of its three words. Then it clears bit 25 of `0x6000E0C4`. The core
+then hears on all three advertising channels and its PLL stands where the
+entries say (`20261222-050540-hop`) [measured], run 8 in [ble.md](ble.md#device-plan-passive-reception).
 
 It searches every frequency and does not interpolate. A search with a
 hop start took under 0.96 ms (`20261222-041727-product`) [measured], so the
-41 frequencies from 2402 to 2482 MHz that Bluetooth LE needs take about 40 ms,
+41 frequencies from 2402 to 2482 MHz that Bluetooth LE needs take about 35 ms,
 once per `phy_start`. Interpolating between five searched ones would
 save some 35 ms. Whether it is right is open: a window is about 9 codes wide,
-which leaves 4 to each side. Run 8 records all windows.
+which leaves 4 to each side. In one start the lines were at most one code
+off (`20261222-050540-hop`) [measured]. One start is not enough.
 
 `phy_divider` computes in 32 bits: 2484 · 2^16 fits. It needs no 64-bit
 division from the compiler's library.

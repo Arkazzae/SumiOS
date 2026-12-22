@@ -41,6 +41,7 @@ OTHER = [
     ("no check before the kick", [BLIND]),
     ("transmit interrupt ignored", [("if (status & INT_TX)", "if (0)")]),
     ("mapping kept after stop", [("    wr(c, MAP_ENABLE, 0);\n    wr(c, MAP_ENABLE + 4, 0);\n    c->on", "    c->on")]),
+    ("a wrong frequency table", [("(2 * i + 2) << 8", "(2 * i + 4) << 8")]),
     ("any register from outside", [("f->offset & 3 || f->value & ~f->mask", "f->value & ~f->mask"),
                                    ("f->offset != PREFETCH", "0")]),
     ("wrong channel", [("channel == 37 ? 39 : channel - 1", "channel")]),
@@ -58,7 +59,6 @@ OTHER = [
     ("version ignored", [("if (rd(c, VERSION) != BLE_CORE_VERSION)", "if (0)")]),
 ]
 SCANS = [
-    ("tuned to the channel itself", [("mhz + BLE_SCAN_OFFSET_MHZ", "mhz")]),
     ("the core's side left out", [("rd(s, CORE_COEX) | CORE_COEX_ON", "rd(s, CORE_COEX)")]),
     ("the arbiter's side left out", [("put(s, &ARBITER, ARBITER.value);", ";")]),
     ("the arbiter not put back", [("put(s, &ARBITER, s->arbiter);", ";")]),
@@ -67,7 +67,7 @@ SCANS = [
     ("transmit bits of the path overwritten", [("0x60011008u, 0x1f800000u", "0x60011008u, 0x1ffe0000u")]),
     ("the ladder one step too high", [("LADDER_BASE = 82 -", "LADDER_BASE = 83 -")]),
     ("always all channels", [("while (!(s->config.channels >> (s->channel - 37) & 1));", "while (0);")]),
-    ("left on after a failed tuning", [("return r == BLE_CORE_OK ? r : off(s, r);", "return r;")]),
+    ("left on after a refused channel", [("return r == BLE_CORE_OK ? r : off(s, r);", "return r;")]),
 ]
 
 
