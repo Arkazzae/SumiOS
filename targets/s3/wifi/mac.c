@@ -18,7 +18,9 @@ enum {
     RX_LIMIT_A = 0xc5c,
     RX_LIMIT_B = 0xc60,
     RX_DMA_HIGH = 0xc64,      /* [29:22] address bits of descriptors */
-    POWER = 0xca0,            /* bit 12 MAC sleep */
+    POWER = 0xca0,            /* bit 12 MAC sleep, bits 14:13 still busy */
+    SLEEP = 1u << 12,
+    AWAKE = 3u << 13,
     READY = 0xd14,            /* write bit 1, wait for bit 0 */
     FILTER_SLOTS = 4,
 };
@@ -159,7 +161,7 @@ int wifi_mac_start(wifi_mac_t *m, const wifi_mac_config_t *config, wifi_mac_desc
     }
     wr(m, RX_CONTROL, rd(m, RX_CONTROL) & ~RX_ON);
     /* Leave MAC sleep, then the ready handshake. */
-    wr(m, POWER, rd(m, POWER) & ~0x1000u);
+    wr(m, POWER, rd(m, POWER) & ~(uint32_t)SLEEP);
     wr(m, READY, rd(m, READY) | 2);
     if (!wait(m, READY, 1, 1))
         return WIFI_MAC_NO_READY;
@@ -234,7 +236,7 @@ static void take(wifi_mac_t *m, unsigned i)
         .frame = b + WIFI_MAC_META,
         .size = length - 4,
         .rssi = (int8_t)b[0],
-        .channel = m->channel,
+        .channel = m->old ? m->old_channel : m->channel,
         .meta = b,
     };
     if (!from_bssid(m, rx.frame, rx.size)) {
@@ -276,6 +278,8 @@ unsigned wifi_mac_poll(wifi_mac_t *m, unsigned budget)
     while (done < budget && finished(m, m->head)) {
         unsigned i = m->head;
         take(m, i);
+        if (m->old)
+            m->old--;
         m->head = after(m, i);
         if (m->head == 0)
             m->stats.laps++;
@@ -305,13 +309,33 @@ unsigned wifi_mac_ready(wifi_mac_t *m, unsigned *out_of_order)
     return ready;
 }
 
+/* Descriptors from the head up to the last one the hardware has finished. */
+static unsigned waiting(const wifi_mac_t *m)
+{
+    unsigned last = 0, i = m->head;
+    for (unsigned n = 1; n <= m->count; n++, i = after(m, i))
+        if (m->desc[i].word & DESC_EOF)
+            last = n;
+    return last;
+}
+
 void wifi_mac_channel(wifi_mac_t *m, unsigned channel)
 {
     if (channel < 1 || channel > 13)
         return;
+    wr(m, POWER, rd(m, POWER) | SLEEP);
+    if (!wait(m, POWER, AWAKE, 0))
+        m->stats.timeouts++;
+    unsigned ring = waiting(m);
+    if (!m->old)
+        m->old_channel = m->channel;
+    else if (ring > m->old && m->old_channel != m->channel)
+        m->old_channel = 0;
+    m->old = ring;
     if (m->config.tune)
         m->config.tune(m->config.context, channel);
     m->channel = channel;
+    wr(m, POWER, rd(m, POWER) & ~(uint32_t)SLEEP);
 }
 
 void wifi_mac_filter(wifi_mac_t *m, const uint8_t *bssid)

@@ -36,7 +36,8 @@ typedef struct {
 } wifi_mac_io_t;
 
 /* One received frame. `frame` excludes the FCS. `meta` is the 48-byte
- * RX header the hardware wrote before it. */
+ * RX header the hardware wrote before it. `channel` is 0 if two retunes
+ * passed while the frame waited in the ring. */
 typedef struct {
     const uint8_t *frame;
     unsigned size;
@@ -59,7 +60,7 @@ typedef struct {
     void (*reset)(void *context);
     /* Called on every poll of a hardware handshake. May be NULL. */
     void (*spin)(void *context);
-    /* Retune the PHY to channel 1 to 13. */
+    /* Retune the PHY to channel 1 to 13. The MAC sleeps meanwhile. */
     void (*tune)(void *context, unsigned channel);
     void (*receive)(void *sink, const wifi_mac_rx_t *rx);
     uint32_t (*milliseconds)(void *context);
@@ -74,7 +75,7 @@ typedef struct {
     uint32_t canary;    /* trailing canary overwritten */
     uint32_t filtered;  /* dropped by the software BSSID filter */
     uint32_t refills;   /* hardware ran out; base written again */
-    uint32_t timeouts;  /* reload handshake never finished */
+    uint32_t timeouts;  /* a reload or sleep handshake never finished */
     uint32_t laps;      /* times the ring index wrapped */
 } wifi_mac_stats_t;
 
@@ -84,6 +85,9 @@ typedef struct {
     uint8_t *buffers;
     unsigned count, size, head, tail;
     unsigned channel;
+    /* Descriptors in the ring from before the last retune, and the channel
+     * of their frames: 0 if they are from more than one. */
+    unsigned old, old_channel;
     bool skipping;      /* inside a frame that spans descriptors */
     bool have_bssid;
     uint8_t bssid[6];
@@ -110,7 +114,8 @@ int wifi_mac_start(wifi_mac_t *m, const wifi_mac_config_t *config, wifi_mac_desc
                    uint8_t *buffers, unsigned count, unsigned size);
 /* Handle at most `budget` finished descriptors. Returns how many. */
 unsigned wifi_mac_poll(wifi_mac_t *m, unsigned budget);
-/* Retune and remember the channel for received frames. */
+/* Retune and remember the channel for received frames. Frames that wait in
+ * the ring keep the channel they arrived on. */
 void wifi_mac_channel(wifi_mac_t *m, unsigned channel);
 /* NULL: every frame. Otherwise only frames from that BSSID, in software. */
 void wifi_mac_filter(wifi_mac_t *m, const uint8_t *bssid);
