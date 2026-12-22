@@ -36,7 +36,7 @@ int __wrap_s3_battery_step(s3_battery_t *b, int shown)
 enum { START_LEVEL = 600, CALIBRATE };
 static bool connected, powered;
 static bool setup, home;
-static unsigned blocks, samples;
+static unsigned chunks, samples;
 
 bool __real_s3_bus_read(uint8_t address, uint8_t reg, uint8_t *data, size_t count);
 bool __wrap_s3_bus_read(uint8_t address, uint8_t reg, uint8_t *data, size_t count)
@@ -47,7 +47,7 @@ bool __wrap_s3_bus_read(uint8_t address, uint8_t reg, uint8_t *data, size_t coun
         return false;
     if (reg == 0 && count == 1) {
         *data = 0x24;
-    } else if (reg == 0x21 && count == 1 && blocks == 128) {
+    } else if (reg == 0x21 && count == 1 && chunks == 128) {
         *data = 1;
     } else if (reg == 0x0c && count == 6 && powered) {
         /* 300, 400, 866 mg in screen coordinates. */
@@ -65,9 +65,9 @@ static bool motion_write(uint8_t address, uint8_t reg, const uint8_t *data, size
     if (!connected || address != BMI270_ADDRESS)
         return false;
     if (reg == 0x5e) {
-        if (count != 64 || blocks >= 128 || memcmp(data, bmi270_config + blocks * 64, 64))
+        if (count != 64 || chunks >= 128 || memcmp(data, bmi270_config + chunks * 64, 64))
             return false;
-        ++blocks;
+        ++chunks;
     }
     if (reg == 0x7d && count == 1)
         powered = *data == 4;
