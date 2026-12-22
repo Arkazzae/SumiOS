@@ -21,8 +21,8 @@ from bundle import FACTORY_IMAGE, digest, known, source_keys
 from build import HEADER, MAGIC, FORMAT, image
 
 
-def packages(raw, primary, manifest):
-    """Read and check the apps from the actual flash pages, as the library does. Returns them by name."""
+def scan(raw):
+    """Read the apps from the actual flash pages, as the library does."""
     found = {}
     at = 0
     while at < len(raw):
@@ -39,6 +39,12 @@ def packages(raw, primary, manifest):
             raise ValueError("Invalid app CRC")
         found[name] = blob
         at += (size + PAGE - 1) // PAGE * PAGE
+    return found
+
+
+def packages(raw, primary, manifest):
+    """The apps by name, after checking them against the manifest and the system's table."""
+    found = scan(raw)
     if not found or manifest["packages"] != {name: digest(blob) for name, blob in found.items()}:
         raise ValueError("Unexpected apps")
     if image(found.values(), len(raw)) != raw:
@@ -83,6 +89,51 @@ def validate(raw, manifest):
             or not keys or keys not in loader or keys not in primary):
         raise ValueError("Factory loader, signing keys or version do not match")
     return raw
+
+
+def length(raw):
+    """Bytes of the image at the start of `raw`, with its mapped payload."""
+    end = 24
+    for _ in range(2):
+        end += 8 + int.from_bytes(raw[end + 4:end + 8], "little")
+    end = (end + 16 & ~15) + 32  # Padding, checksum and SHA-256.
+    if raw[32:40] == b"S3MAP001":
+        end = MAPPED_OFFSET + int.from_bytes(raw[40:44], "little")
+    return end
+
+
+def examine(raw):
+    """Check a full image that comes without its manifest, as a release has it. Every check of an
+    archive is made, but the parts and the version are found in the image itself."""
+    table = partition_table(LAYOUT)
+    if len(raw) != FLASH:
+        raise ValueError(f"The image has {len(raw)} bytes, the flash {FLASH}")
+    if raw[TABLE:TABLE + len(table)] != table:
+        raise ValueError("The image has another flash layout")
+    sizes = {"loader": length(raw), "table": len(table), "apps": LAYOUT["apps"].size}
+    for name, title in (("system_a", "system"), ("system_b", "rescue")):
+        at, size, *_ = LAYOUT[name]
+        sizes[name] = length(raw[at:at + size])
+        if not 0 < sizes[name] <= size:
+            raise ValueError(f"No {title} image where this layout has it")
+    if sizes["loader"] > TABLE:
+        raise ValueError("No loader where this layout has it")
+    offsets = {"loader": 0, "table": TABLE, **{name: LAYOUT[name].offset for name in ("system_a", "system_b", "apps")}}
+    parts = {name: raw[at:at + sizes[name]] for name, at in offsets.items()}
+    before, found, _ = parts["loader"].partition(apps_identity(LAYOUT))
+    if not found:
+        raise ValueError("The loader is not one of this layout")
+    apps = scan(parts["apps"])
+    manifest = {
+        "format": 1, "channel": "native-factory", "target": "cardputer-adv", "machine": "esp32s3",
+        "bytes": len(raw), "sha256": digest(raw), "known_sha256": digest(known(apps)),
+        "source_version": before[-32:].rstrip(b"\0").decode("ascii"),
+        "regions": {name: {"offset": at, "bytes": sizes[name], "sha256": digest(parts[name])}
+                    for name, at in offsets.items()},
+        "packages": {name: digest(blob) for name, blob in apps.items()},
+    }
+    validate(raw, manifest)
+    return manifest
 
 
 def read(path, sha256):

@@ -3,18 +3,20 @@
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import { test } from 'node:test'
-import { installImage } from './rom.js'
+import { installImage, isLayout } from './rom.js'
 
 const capacity = 0x800000
 const hash = (algorithm, bytes) => createHash(algorithm).update(bytes).digest('hex')
 const raw = Buffer.alloc(capacity)
 for (let i = 0; i < raw.length; ++i) raw[i] = (i ^ (i >>> 13)) & 255
-for (const at of [0, 0x20000]) {
-  raw.set([0xe9, 3, 2, 0x3f], at)
+const places = { table: 0x8000, system: 0x20000, rescue: 0x200000 }
+for (const [at, flash] of [[0, [2, 0x30]], [places.system, [0, 0]], [places.rescue, [0, 0]]]) {
+  raw.set([0xe9, 2, ...flash], at)
   raw.set([9, 0], at + 12)
 }
-raw.set([0xaa, 0x50], 0x8000)
-const release = { size: capacity, sha256: hash('sha256', raw) }
+raw.set(Buffer.from('S3MAP001'), places.system + 32)
+raw.set([0xaa, 0x50], places.table)
+const release = { size: capacity, sha256: hash('sha256', raw), places }
 
 function packet(op, value, data, error) {
   const b = Buffer.alloc(12 + data.length)
@@ -158,6 +160,29 @@ test('bad downloads do not open the port', async () => {
   const port = new Port()
   for (const image of [bad, raw.subarray(0, 4096), Buffer.alloc(capacity)])
     await assert.rejects(installImage(port, image, release, nothing, nothing), /badDownload/)
+  assert.equal(port.readable, undefined)
+})
+
+test('an image of another layout does not open the port', async () => {
+  assert.ok(isLayout(raw, places))
+  // As the images up to 0.1.0-alpha.6 have them, with the right SHA-256.
+  const old = Buffer.from(raw)
+  for (const at of [0, places.system]) old.set([0xe9, 3, 2, 0x3f], at)
+  old.fill(0xff, places.rescue, places.rescue + 64)
+  const changed = at => {
+    const image = Buffer.from(raw)
+    image[at] ^= 1
+    return image
+  }
+  const port = new Port()
+  for (const image of [old, changed(places.table), changed(places.system + 32), changed(places.system + 2),
+    changed(places.rescue), changed(3)]) {
+    const described = { ...release, sha256: hash('sha256', image) }
+    await assert.rejects(installImage(port, image, described, nothing, nothing), /badDownload/)
+  }
+  await assert.rejects(installImage(port, raw, { ...release, places: undefined }, nothing, nothing), /badDownload/)
+  await assert.rejects(installImage(port, raw, { ...release, places: { ...places, rescue: 0x210000 } },
+    nothing, nothing), /badDownload/)
   assert.equal(port.readable, undefined)
 })
 

@@ -2,8 +2,10 @@
 """Makes the installer page for one release in build/site, ready for GitHub Pages.
 
 Give it a release folder, or a tag to download with `gh release download`. The full image is
-checked against the release's SHA256SUMS and served from the page's own address, because GitHub's
-release downloads do not allow a page elsewhere to read them.
+checked against the release's SHA256SUMS, and then as tools/s3_factory.py checks a build: the
+layout, the loader, the system, the rescue image, the apps and the erased rest. An image of another
+layout, such as one of 0.1.0-alpha.6 or older, is refused. The page serves the image from its own
+address, because GitHub's release downloads do not allow a page elsewhere to read them.
 """
 
 import argparse
@@ -11,15 +13,17 @@ import hashlib
 import json
 import re
 import shutil
+import struct
 import subprocess
 import sys
 import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "tools"))
 sys.path.insert(0, str(ROOT / "tools" / "release"))
-from pack import FLASH, REPOSITORY, VERSION, check_image  # noqa: E402
-from flash_layout import TABLE, partition_table, partitions  # noqa: E402
+import s3_factory  # noqa: E402
+from pack import REPOSITORY, VERSION  # noqa: E402
 
 SITE = ROOT / "site"
 OUT = ROOT / "build" / "site"
@@ -60,26 +64,23 @@ def checked(image, sums):
 
 def download(tag, folder):
     subprocess.run(["gh", "release", "download", tag, "--repo", REPOSITORY, "--dir", str(folder),
-                    "--pattern", "sumios-*-full.bin", "--pattern", "SHA256SUMS"], check=True)
-
-
-def validate(data):
-    layout = partitions()
-    table = partition_table(layout)
-    if data[TABLE:TABLE + len(table)] != table:
-        fail("Unexpected Cardputer partition table")
-    check_image(data[:TABLE], embedded=True)
-    slot = layout["system_a"]
-    check_image(data[slot.offset:slot.offset + slot.size], embedded=True)
+                    "--pattern", "sumios-*-full.bin", "--pattern", "sumios-*-licences.txt",
+                    "--pattern", "SHA256SUMS"], check=True)
 
 
 def build(folder, out):
     image, version = full_image(folder)
+    licences = folder / f"sumios-{version}-licences.txt"
+    if not licences.is_file():
+        fail(f"{licences} is missing")
     digest = checked(image, folder / "SHA256SUMS")
-    size = image.stat().st_size
-    if size != FLASH:
-        fail(f"{image.name} has {size} bytes, the flash {FLASH}")
-    validate(image.read_bytes())
+    checked(licences, folder / "SHA256SUMS")
+    try:
+        manifest = s3_factory.examine(image.read_bytes())
+    except (ValueError, struct.error) as error:
+        fail(f"{image.name} is not a full image of this system: {error}")
+    if manifest["source_version"] != version:
+        fail(f"{image.name} holds {manifest['source_version']}")
 
     shutil.rmtree(out, ignore_errors=True)
     out.mkdir(parents=True)
@@ -87,10 +88,13 @@ def build(folder, out):
         shutil.copyfile(SITE / name, out / name)
     for source, name in BRAND.items():
         shutil.copyfile(ROOT / "brand" / source, out / name)
-    shutil.copyfile(ROOT / "LICENSE", out / "licences.txt")
+    shutil.copyfile(licences, out / "licences.txt")
     shutil.copyfile(image, out / image.name)
-    release = {"version": version, "file": image.name, "size": size, "sha256": digest,
-               "repository": REPOSITORY}
+    # The page looks for the two systems at these places before it writes anything.
+    places = {title: manifest["regions"][name]["offset"]
+              for title, name in (("table", "table"), ("system", "system_a"), ("rescue", "system_b"))}
+    release = {"version": version, "file": image.name, "size": manifest["bytes"], "sha256": digest,
+               "places": places, "repository": REPOSITORY}
     (out / "release.json").write_text(json.dumps(release, indent=2) + "\n")
     print(f"build/site: SumiOS {version}, {image.name}, {digest}")
 

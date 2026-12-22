@@ -190,6 +190,15 @@ class Sign(test_release.Keyed):
             broken = self.root / "broken.s3u"
             broken.write_bytes(bad)
             self.assertIn("refused", self.device(broken))
+        # The page takes these files as they are.
+        site = self.root / "site"
+        subprocess.run([sys.executable, "-B", ROOT / "tools/site/build.py", "--release", self.folder, "--out", site],
+                       check=True, stdout=subprocess.DEVNULL)
+        node = shutil.which("node")
+        if node:
+            subprocess.run([node, ROOT / "site/test_image.mjs", site], check=True)
+        else:
+            print("skipped: the page's own check of the image needs node on PATH")
         lists = self.root / "updates"
         self.tool("--offer", self.folder, "--lists", lists)
         for channel in ["test"] + ([] if "-" in VERSION else ["stable"]):

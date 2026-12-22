@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Offline tests of the installer with a synthetic full S3 image."""
+"""Offline tests of the installer page's builder with a small synthetic build of the native layout.
+tests/test_s3_release.py gives it the real one."""
 
 import hashlib
 import json
@@ -8,21 +9,54 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import zlib
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 BUILD = ROOT / "tools" / "site" / "build.py"
 VERSION = "0.1.0-alpha.9"
 FULL = f"sumios-{VERSION}-full.bin"
+LICENCES = f"sumios-{VERSION}-licences.txt"
 sys.path.insert(0, str(ROOT / "tools"))
-from flash_layout import compose, partitions
+from s3_factory import FORMAT, HEADER, LAYOUT, MAGIC, apps_identity, compose, image as app_partition, known, source_keys
+from image import DRAM, IRAM, LOADER_CODE, LOADER_DATA, MAPPED_OFFSET, Segment, decode, header, mapped_pin, trailer
 
 
-def image():
-    rom = bytes.fromhex("e901023fa0883c40ee000000090000000063000000000001")
-    rom += struct.pack("<II", 0x403cb700, 4) + bytes([1, 2, 3, 4]) + bytes(11) + bytes([0xeb])
-    rom += hashlib.sha256(rom).digest()
-    return compose(partitions(), rom, {"system_a": rom}, table=True)
+def rom(loader, data, code):
+    parts = [Segment(LOADER_DATA if loader else DRAM, data), Segment(LOADER_CODE if loader else IRAM, code)]
+    body = header(loader) + b"".join(struct.pack("<II", addr, len(s)) + s for addr, s in parts)
+    return body + trailer(body, parts)
+
+
+def package():
+    raw = bytearray(HEADER.pack(MAGIC, FORMAT, HEADER.size, HEADER.size, 0, 4, 0, 0, 0, 0, 0,
+                                b"level", b"Level", b"1.0.0", 0, 0, 0))
+    struct.pack_into("<I", raw, 12, zlib.crc32(raw[16:]))
+    return bytes(raw)
+
+
+def image(version=VERSION, layout=LAYOUT):
+    """The loader, the system, the rescue image and one app, tied together as a build ties them."""
+    keys = b"".join(key or bytes(65) for key in source_keys())
+    apps = {"level": package()}
+    payload = (keys + known(apps)).ljust(4096, b"\1")
+    stack = struct.pack("<IIII", DRAM + 0x3080, DRAM + 48, DRAM + 64, 1)
+    system = rom(False, mapped_pin(payload) + bytes(4), stack).ljust(MAPPED_OFFSET, b"\xff") + payload
+    rescue = rom(False, b"rescue".ljust(48, b"\0"), stack)
+    pins = b"".join(struct.pack("<9I", size, *struct.unpack(">8I", hashlib.sha256(raw[:size]).digest()))
+                    for raw, size in ((system, decode(system, cold=True).resident_size), (rescue, len(rescue))))
+    data = pins + version.encode().ljust(32, b"\0") + apps_identity(LAYOUT) + keys
+    loader = rom(True, data.ljust((len(data) + 3) & ~3, b"\0"), struct.pack("<II", LOADER_DATA + 20 * 1024, 0))
+    return compose(layout, loader, {"system_a": system, "system_b": rescue,
+                                    "apps": app_partition(apps.values(), layout["apps"].size)}, table=True)
+
+
+def old_image():
+    """As 0.1.0-alpha.6 and older have it: the same partition table, and other images."""
+    raw = bytes.fromhex("e901023fa0883c40ee000000090000000063000000000001")
+    raw += struct.pack("<II", 0x403cb700, 4) + bytes([1, 2, 3, 4]) + bytes(11) + bytes([0xeb])
+    raw += hashlib.sha256(raw).digest()
+    return compose(LAYOUT, raw, {"system_a": raw}, table=True)
 
 
 class Build(unittest.TestCase):
@@ -33,6 +67,7 @@ class Build(unittest.TestCase):
         self.release.mkdir()
         self.data = image()
         (self.release / FULL).write_bytes(self.data)
+        (self.release / LICENCES).write_bytes(b"The licences.\n")
         self.digest = hashlib.sha256(self.data).hexdigest()
         self.sums(self.digest)
         self.out = self.top / "site"
@@ -41,7 +76,8 @@ class Build(unittest.TestCase):
         self.temp.cleanup()
 
     def sums(self, digest, name=FULL):
-        (self.release / "SHA256SUMS").write_text(f"{'0' * 64}  sumios-{VERSION}.bin\n"
+        (self.release / "SHA256SUMS").write_text(f"{'0' * 64}  sumios-{VERSION}.s3u\n"
+                                                 f"{hashlib.sha256((self.release / LICENCES).read_bytes()).hexdigest()}  {LICENCES}\n"
                                                  f"{digest}  {name}\n")
 
     def build(self):
@@ -66,8 +102,10 @@ class Build(unittest.TestCase):
         self.assertEqual((self.out / FULL).read_bytes(), self.data)
         self.assertEqual(json.loads((self.out / "release.json").read_text()),
                          {"version": VERSION, "file": FULL, "size": len(self.data),
-                          "sha256": self.digest, "repository": "Arkazzae/SumiOS"})
-        self.assertEqual((self.out / "licences.txt").read_bytes(), (ROOT / "LICENSE").read_bytes())
+                          "sha256": self.digest,
+                          "places": {"table": 0x8000, "system": LAYOUT["system_a"].offset,
+                                     "rescue": LAYOUT["system_b"].offset}, "repository": "Arkazzae/SumiOS"})
+        self.assertEqual((self.out / "licences.txt").read_bytes(), b"The licences.\n")
         self.assertEqual((self.out / "rom.js").read_bytes(), (ROOT / "site/rom.js").read_bytes())
 
     def test_mismatch(self):
@@ -87,23 +125,39 @@ class Build(unittest.TestCase):
         self.sums(hashlib.sha256(self.data[:-4096]).hexdigest())
         self.refused("the flash")
 
-    def changed(self, at):
-        bad = bytearray(self.data)
-        bad[at] ^= 1
-        (self.release / FULL).write_bytes(bad)
-        self.sums(hashlib.sha256(bad).hexdigest())
+    def give(self, data):
+        (self.release / FULL).write_bytes(data)
+        self.sums(hashlib.sha256(data).hexdigest())
 
     def test_other_layout(self):
-        self.changed(0x8004)
-        self.refused("partition table")
+        self.give(old_image())
+        self.refused("not a full image of this system")
+        apps = LAYOUT["apps"]
+        moved = {**LAYOUT, "apps": apps._replace(offset=apps.offset + 0x10000, size=apps.size - 0x10000)}
+        self.give(image(layout=moved))
+        self.refused("another flash layout")
 
-    def test_bad_loader_digest(self):
-        self.changed(79)
-        self.refused("Bad S3 image trailer")
+    def test_other_version_inside(self):
+        self.give(image("0.1.0-alpha.8"))
+        self.refused("holds 0.1.0-alpha.8")
 
-    def test_bad_firmware_checksum(self):
-        self.changed(0x20000 + 32)
-        self.refused("Bad S3 image trailer")
+    def test_changed_parts(self):
+        places = {"table": 0x8004, "loader": 60, "loader digest": 24, "start choice": LAYOUT["otadata"].offset,
+                  "settings": LAYOUT["settings"].offset, "system": LAYOUT["system_a"].offset + 40 + 8,
+                  "mapped system": LAYOUT["system_a"].offset + MAPPED_OFFSET + 1000,
+                  "after the system": LAYOUT["system_a"].offset + MAPPED_OFFSET + 4096,
+                  "rescue": LAYOUT["system_b"].offset + 50, "app": LAYOUT["apps"].offset + 60,
+                  "end": len(self.data) - 1}
+        for name, at in places.items():
+            bad = bytearray(self.data)
+            bad[at] ^= 1
+            self.give(bytes(bad))
+            with self.subTest(name=name):
+                self.refused("not a full image of this system")
+
+    def test_no_licences(self):
+        (self.release / LICENCES).unlink()
+        self.refused("is missing")
 
 
 if __name__ == "__main__":

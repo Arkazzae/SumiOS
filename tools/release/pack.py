@@ -11,14 +11,11 @@ tools/release/sign.py then adds the update file, its description and the final S
 """
 
 import argparse
-import functools
 import hashlib
 import io
 import json
-import operator
 import re
 import shutil
-import struct
 import sys
 import zipfile
 from pathlib import Path
@@ -75,28 +72,6 @@ def shorten(line):
 def notes(section):
     """The first lines of the changelog's section."""
     return [shorten(m[1]) for m in re.finditer(r"^- (.+)$", section or "", re.M)][:NOTES]
-
-
-def check_image(raw, *, embedded=False):
-    """Verify an S3 ROM envelope and digest, optionally inside a larger slot."""
-    if (len(raw) < 80 or len(raw) % 16 or raw[0] != 0xe9 or not 1 <= raw[1] <= 16 or
-            raw[2:4] != b"\x02\x3f" or raw[12:14] != b"\x09\0" or raw[23] != 1):
-        sys.exit("Expected an S3 image with DIO, 8 MiB, 80 MHz and a digest")
-    offset, checksum = 24, 0xef
-    for _ in range(raw[1]):
-        if offset + 8 > len(raw) - 32:
-            sys.exit("Truncated segment header")
-        size = struct.unpack_from("<I", raw, offset + 4)[0]
-        offset += 8
-        if size % 4 or size > len(raw) - offset - 32:
-            sys.exit("Invalid S3 segment size")
-        checksum = functools.reduce(operator.xor, raw[offset:offset + size], checksum)
-        offset += size
-    tail = bytes(15 - offset % 16) + bytes([checksum])
-    if embedded:
-        raw = raw[:offset + len(tail) + 32]
-    if raw[offset:-32] != tail or hashlib.sha256(raw[:-32]).digest() != raw[-32:]:
-        sys.exit("Bad S3 image trailer")
 
 
 def said_version(primary, version):

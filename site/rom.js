@@ -202,17 +202,29 @@ class Rom {
   }
 }
 
-function header(bytes, at) {
-  return bytes[at] === 0xe9 && bytes[at + 1] > 0 && bytes[at + 1] <= 16 &&
-    (bytes[at + 3] >>> 4) === 3 && bytes[at + 12] === 9 && bytes[at + 13] === 0
+const starts = (bytes, at, expected) => expected.every((byte, i) => byte < 0 || bytes[at + i] === byte)
+const text = word => [...word].map(c => c.charCodeAt(0))
+const skip = n => Array(n).fill(-1)
+
+// An image for the ESP32-S3 with two segments: the loader for 8 MiB of flash,
+// or one of the systems it starts, which say nothing about the flash.
+const LOADER = [0xe9, 2, 2, 0x30, ...skip(8), 9, 0]
+const SYSTEM = [0xe9, 2, 0, 0, ...skip(8), 9, 0]
+// The system runs from flash, which the images up to 0.1.0-alpha.6 did in another way.
+const MAPPED = [...SYSTEM, ...skip(18), ...text('S3MAP001')]
+
+// The parts lie where release.json says that this layout has them.
+export function isLayout(image, places) {
+  return Boolean(places) && image.length === FLASH && starts(image, 0, LOADER) &&
+    starts(image, places.table, [0xaa, 0x50]) &&
+    starts(image, places.system, MAPPED) && starts(image, places.rescue, SYSTEM)
 }
 
 // This is the only programming entry point. Copy and check the
 // download before opening the user's port. MD5 only checks the transfer.
 export async function installImage(port, download, release, progress, log) {
   const image = new Uint8Array(download)
-  if (image.length !== FLASH || !header(image, 0) || !header(image, 0x20000) ||
-      image[0x8000] !== 0xaa || image[0x8001] !== 0x50 || !(await isPublished(image, release)))
+  if (!isLayout(image, release.places) || !(await isPublished(image, release)))
     throw new Error('badDownload')
   const expected = md5(image)
   progress('connect')
