@@ -2,9 +2,6 @@
 build/
 *.s3bak
 __pycache__/
-sdkconfig
-sdkconfig.old
-managed_components/
 node_modules/
 
 # Editors and tools
