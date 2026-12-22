@@ -1,6 +1,0 @@
-if(BARE)
-    idf_component_register(SRCS "main.c" PRIV_REQUIRES esp_timer heap)
-    target_compile_definitions(${COMPONENT_LIB} PRIVATE BARE)
-else()
-    idf_component_register(SRCS "main.c" PRIV_REQUIRES esp_timer heap nvs_flash radio)
-endif()

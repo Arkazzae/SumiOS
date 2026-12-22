@@ -1,3 +1,0 @@
-CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="../../../partitions.csv"
-# The test erases the end of its own slot, which its image does not reach.
-CONFIG_SPI_FLASH_DANGEROUS_WRITE_ALLOWED=y

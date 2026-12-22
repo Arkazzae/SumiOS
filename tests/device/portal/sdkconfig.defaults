@@ -1,3 +1,0 @@
-CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="../../../partitions.csv"
-# The commands turn the portal on and off from the main task, which the screen task does otherwise.
-CONFIG_ESP_MAIN_TASK_STACK_SIZE=6144
