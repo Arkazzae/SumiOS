@@ -192,13 +192,20 @@ and rescue paths keep the small font subset and [tile renderer](../../components
 
 Resident code starts at 0x40380000, with data alias 0x3fc90000, in a window of
 64 KiB, and data starts behind it at 0x3fca0000. A system with a RAM plan has a
-window of 24 KiB, and its data starts where that ends, at 0x3fc96000. The plan
-gives the link both numbers, and the loader takes them from the image, within
-[bounds of its own](boot/loader/README.md#memory-while-loading). When resident
-code no longer fits the window, the link stops: take a function out of the hot
-group of [resident.list](boot/resident.list) first, or raise the window in
-[buffers.json](../../tools/ram/buffers.json) and move the small static data and
-the stack behind it. The ROM
+window of 8 KiB, and its data starts where that ends, at 0x3fc92000. It has
+16 KiB more for resident code at 0x40374000 (SRAM0), which the smaller
+instruction cache leaves free. The plan gives the link these numbers, and the
+loader takes the data's from the image, within
+[bounds of its own](boot/loader/README.md#memory-while-loading). SRAM0 has the
+instruction bus only, so it takes whole words and no constant that is read as
+bytes. Its code travels in the mapped payload, behind the constants, and the
+start copies it and reads each word back; a word that does not hold restarts
+with stop 2. What runs before that, the vectors and the fault handler stay in
+the window. When resident code no longer fits, the link stops and names the
+section: take a function out of the hot group of
+[resident.list](boot/resident.list) first, or move a group across its `@sram0`
+line, or raise the window in [buffers.json](../../tools/ram/buffers.json) and
+move the small static data and the stack behind it. The ROM
 download build has 160 KiB of data ending at 0x3fcc8000. Cold boot can
 [reuse the loader's memory](boot/loader/README.md) after the jump, up to
 0x3fce7000. The data holds constants, zeroed BSS, a 64-byte guard on a
@@ -349,7 +356,7 @@ sample order, volume and shutdown on hardware before relying on playback.
 
 ### The arena
 
-A large game gets one block of about 254 KiB (`arena` in the plan,
+A large game gets one block of about 270 KiB (`arena` in the plan,
 [arena.c](arena.c); `python3 tools/ram/plan.py` prints its size). It lies over
 the memory of the music player, the service tasks, Wi-Fi and the app page. A
 take, called once a scheduler turn, asks each owner to let go and hands the

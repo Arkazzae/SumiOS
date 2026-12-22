@@ -60,12 +60,14 @@ Addresses are strings such as `"0x3FC88000"`, sizes are bytes. Unknown keys are 
   sum, including the linker's padding in front of each counted section.
 - Optional: `"assert"`, a linker expression for a fixed buffer without `symbols`, in which `{at}`
   and `{end}` are its first address and the one after it. It says that another linker script stayed
-  inside the entry. The three entries of `ram.ld` use it: `small-state` (`.data` and the small
-  `.bss`), `stack` right behind it, and `resident-code`, the window for the code that stays in
-  internal RAM ([resident.list](../../targets/s3/boot/resident.list)). The link takes the window's
-  length from `resident-code` and the data's address from `small-state`, through `ram_link.opts`, so
-  change them here only. If small static data outgrows its budget the link stops; raise the `size`
-  of `small-state` and move `at` of `stack` by the same amount.
+  inside the entry. Four entries use it: `small-state` (`.data` and the small
+  `.bss`), `stack` right behind it, and two places for the code that stays in internal RAM
+  ([resident.list](../../targets/s3/boot/resident.list)): `resident-code`, the window, and
+  `resident-sram0`, which only an instruction bus reaches. The link takes the length of both and the
+  data's address from `small-state` through `ram_link.opts`, so change them here only. `--map`
+  also holds the code sections in each place against its `size`. If small static data outgrows its
+  budget the link stops; raise the `size` of `small-state` and move `at` of `stack` by the same
+  amount.
 
 A shared address is only safe if the code treats the buffer as lost once its flags are off.
 

@@ -5,6 +5,11 @@
 # A line is a file and its functions. libgcc:member.o is a whole member of
 # the compiler's library, a name with a leading dot a section.
 # ramcheck.py finds for itself what must not be missing here.
+#
+# Internal RAM is two places. What stands before the line @sram0 lies in the
+# window at 0x40380000. In an image with a RAM plan, what follows it lies in
+# SRAM0, which is empty until the start has copied it; another image has the
+# window alone.
 
 # Flash off: caches off around a ROM call or a change of the flash map,
 # all of each such function and what it reaches.
@@ -34,12 +39,17 @@ display.c: s3_display_poll s3_display_window s3_display_send s3_display_start s3
 display.c: s3_display_fault s3_display_failed s3_display_by_cpu fail begin channel arrived intact
 show.c: s3_show s3_show_crc s3_show_start
 sweep.c: sweep_wait
-# Deadline: ten sound blocks of 256 samples, 58 ms.
+
+# Deadline: ten sound blocks of 256 samples, 58 ms. The rest of the group is
+# behind the marker, so that both places have room left.
+pcm.c: s3_pcm_push s3_pcm_output listener s3_pcm_close s3_pcm_input s3_pcm_queued s3_pcm_active
+
+@sram0
+# The rest of the sound, with the same deadline.
 i2s.c: start stop take release s3_tx_again s3_tx_publish s3_tx_rewrite s3_tx_slot s3_tx_take s3_tx_keep
 i2s.c: s3_tx_start s3_tx_stop s3_rx_take s3_rx_start s3_rx_release s3_rx_stop
 effects.c: s3_effect_fill s3_effect_pending s3_effect_clear
 speaker.c: s3_speaker_step fill have_audio shutdown s3_speaker_pending
-pcm.c: s3_pcm_push s3_pcm_output listener s3_pcm_close s3_pcm_input s3_pcm_queued s3_pcm_active
 playback.c: scan action request refill produce take start text mine flush event
 voice.c: play stop input_failure s3_voice
 runtime.c: sound

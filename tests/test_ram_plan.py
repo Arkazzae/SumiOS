@@ -1154,7 +1154,7 @@ class Room(Base):
         self.assertEqual(plan.check(wider, placed), [])
         self.assertEqual({n for n in product if placed[n] != product[n]},
                          {"small-state", "stack"} | self.behind_stack(product, 1536))
-        self.assertEqual(placed["small-state"], (0x3FC96000, product["small-state"][1] + 1536))
+        self.assertEqual(placed["small-state"], (0x3FC92000, product["small-state"][1] + 1536))
         self.assertEqual(placed["stack"], (product["stack"][0] + 1536, product["stack"][1]))
 
 
@@ -1219,7 +1219,7 @@ class Shipped(unittest.TestCase):
             self.assertTrue(low <= placed[name][0] and sum(placed[name]) <= high, name)
         # Spelled out: the holes of the later isolation and the code window are not data.
         header = plan.outputs(model, placed)["ram_plan.h"]
-        self.assertEqual(ranges_in(header), [(0x3FC88600, 0x3FC90000), (0x3FC96000, 0x3FCE9700),
+        self.assertEqual(ranges_in(header), [(0x3FC88600, 0x3FC90000), (0x3FC92000, 0x3FCE9700),
                                              (0x3FCE9C00, 0x3FCEEE34), (0x3FCF0000, 0x3FCF8000)])
         # One source for the link: the window and the data address that memory.ld gets are the
         # plan's, and the build writes neither down a second time.
@@ -1241,7 +1241,7 @@ class Shipped(unittest.TestCase):
         self.assertEqual([n for n, b in linked.items() if not b.check], ["portal-net"])
         # The data begins where the resident code ends and leaves no gap above the window.
         self.assertEqual(placed["small-state"][0], sum(placed["resident-code"]))
-        self.assertEqual(placed["small-state"][0], 0x3FC96000)
+        self.assertEqual(placed["small-state"][0], 0x3FC92000)
         self.assertEqual(sum(placed["small-state"]), placed["stack"][0])
 
     def test_arena_with_room(self):

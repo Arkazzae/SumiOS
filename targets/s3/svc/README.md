@@ -381,7 +381,7 @@ estimate is 4,416: `fetch` (336) above the `download` path (4,080).
 
 The packaged board places its large buffers by the
 [RAM plan](../../../tools/ram/README.md): in the data window from
-0x3fc96000, where the resident code ends, to 0x3fce7000, and in the ranges
+0x3fc92000, where the resident code ends, to 0x3fce7000, and in the ranges
 outside it. The
 small static data, the 12 KiB main stack and its 64-byte guard stand at the
 start of the window. `make test-s3-apps` also links
