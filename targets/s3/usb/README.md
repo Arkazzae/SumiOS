@@ -148,14 +148,13 @@ pulls the cable while a file is being added.
 
 64 KB take 1,024 packets and at least 1,025 passes, because the controller
 driver moves one packet a pass. At 50 microseconds a pass that would be
-1.28 MB/s. A block over the 10 MHz SPI bus holds up its pass for about
-0.4 ms, which leaves about 0.6 MB/s without any delay of the card and
-0.3 MB/s with 1 ms.
+1.28 MB/s. A block over the 20 MHz SPI bus holds up its pass for about
+0.2 ms. The card's own delay comes on top, because each block is a command.
 
 The [test on a real board](../../../tests/device/drive/README.md) measured, with
 a 32 GB FAT32 card and macOS: the disk is there about 2 seconds after the card
 is lent, and mounted after another 13 to 33 seconds, in which macOS checks
-the file system. 4 MB are written at 270 KB/s and read at 360 KB/s, the
+the file system. 4 MB are written at 330 KB/s and read at 470 KB/s, the
 Cardputer then reads the same bytes, and an eject brings the serial port back
 within a second.
 

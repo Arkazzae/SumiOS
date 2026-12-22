@@ -254,7 +254,7 @@ instead of twice saves just as much without its waits and failures.
 | SPI2, display by DMA | crystal undivided, 40 MHz | same | nothing. Runs without an error with the APB at 80 MHz [measured] |
 | GDMA | AHB, follows the APB clock | twice | nothing. Feeds the display without an error at 80 MHz [measured] |
 | LEDC, backlight | crystal | same | nothing |
-| SPI3, card | crystal, 400 kHz and 10 MHz | same | nothing |
+| SPI3, card | crystal, 400 kHz and 20 MHz | same | nothing |
 | I2C, keyboard and sensors | pins driven by software, 5 us half periods | same | nothing |
 | I2S0, codec | crystal | same | nothing. The start polls 2000 times for a flag that needs a few sample clock cycles |
 | RMT, infrared | crystal | same | nothing |

@@ -23,7 +23,7 @@ removed during a write or an interrupted power supply can leak clusters.
 1. [SPI3](spi.c) uses CS on GPIO12, MOSI on 14, MISO on 39 with a pull-up
    and clock on 40. They share the rear connector. Keep it free during
    card access. The pins are idle until an explicit request. Mode 0 starts
-   at 400 kHz and switches to 10 MHz for reads.
+   at 400 kHz and switches to 20 MHz for reads.
 2. [SD](sd.c) supports SD v2 byte and block addressing and reads capacity
    from the CSD. It sends CRC7 on commands and verifies CRC16 for each
    block. The scheduler retries activation and data tokens separately.

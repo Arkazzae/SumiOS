@@ -53,7 +53,7 @@ void card_spi_start(void)
 
 void card_spi_fast(void)
 {
-    SPI(0x0c) = (3u << 12) | BIT(6) | 3; /* 10 MHz */
+    SPI(0x0c) = (1u << 12) | 1; /* 20 MHz */
 }
 
 static uint32_t cycles(void)

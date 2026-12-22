@@ -17,15 +17,16 @@ static uint8_t crc7(const uint8_t *p, unsigned n)
     return c | 1;
 }
 
+/* CRC-16 with the polynomial 0x1021, a byte at a time and without a table. */
 static uint16_t crc16(const uint8_t *p, unsigned size)
 {
-    uint16_t crc = 0;
-    for (unsigned j = 0; j < size; ++j) {
-        crc ^= p[j] << 8;
-        for (int k = 0; k < 8; ++k)
-            crc = (crc << 1) ^ (crc & 0x8000 ? 0x1021 : 0);
+    unsigned crc = 0;
+    while (size--) {
+        unsigned x = (crc >> 8 & 255) ^ *p++;
+        x ^= x >> 4;
+        crc = crc << 8 ^ x << 12 ^ x << 5 ^ x;
     }
-    return crc;
+    return (uint16_t)crc;
 }
 
 static bool deselect(void)
