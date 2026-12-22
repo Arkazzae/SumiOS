@@ -44,49 +44,44 @@ playback.c: scan action request refill produce take start text mine flush event
 voice.c: play stop input_failure s3_voice
 runtime.c: sound
 
-# What is below is hot code whose cost from flash nobody has measured. A
-# group goes when a measurement says so.
-
-# Hot, not measured: composing strips, 0.87 ms a strip before the wire waits.
-path.c: line ring_outline fill stroke_side icon_outline row_out cells angle arc polar bounds to polygon_outline
-path.c: sine blend stroke_outline circle_outline finish
-text.c: bitmap put8 draw line blend8 advance glyph
-shape.c: span make_box rows side image_rows round_rows edge part reach
-surface.c: mix_level
-number.c: next
-tiles.c: along
-desktop.c: s3_picture_crc label row pair
-launcher.c: box
-tools.c: label
-runtime.c: paint
-panel.c: s3_panel_pixels run send
-# Hot, not measured: the card is read under the sound refill.
-sd.c: data command crc16 crc7 deselect
-fat.c: advance follow
-volume.c: next lookup open_links path_usable read_sector link_at
-files.c: handle read_file live_stream take
-read.c: native consume
-# Hot, not measured: every turn of the main loop.
-scheduler.c: s3_run s3_draw_delay s3_wait s3_arm s3_clock_update s3_cancel
-# Hot, not measured: PHY delays counted in instructions.
-analog.c: command analog_write_bits analog_delay analog_read analog_write analog_mmio_write analog_gate
-analog.c: analog_host analog_mmio_read
-# Hot, not measured: long loops that fit the cache.
-sha256.c: compress finish sha256_matches s3_sha256_add s3_sha256_begin s3_sha256_end
-p256.c: s3_verify_p256 product plus twice inverse decode difference add affine compare sum sub mul
-# Hot, not measured: 64-bit and double arithmetic, called from everywhere.
-libgcc:_addsubdf3.o
+# What is below is hot code. These functions stay because, of all hot code,
+# they cost the most cache misses for their size when they run from flash.
+# The rest of the hot code runs from flash. The group may shrink or change
+# when the count is done again.
+analog.c: analog_host analog_mmio_write analog_read
+app_host.c: s3_app_typing s3_home_frame s3_app_page_lent s3_app_game s3_app_library_memory os_language s3_app_tilted
+app_string.c: strncmp strcmp strnlen memmove memchr
+awake.c: awake_level awake_at awake_dark_us
+blocks.c: blocks_stop blocks_lent
+bmi270.c: put
+civil.c: os_time s3_notice s3_notice_tick s3_notice_focus s3_wall_update s3_notice_at front
+color.c: gfx_grey gfx_rgb
+desktop.c: s3_strip_piece s3_strip label
+files.c: s3_files_release live_stream
+guard.c: s3_guard_pass
+hid.c: s3_hid_pending s3_hid_draining
+ir.c: s3_ir_poll
+launcher.c: box s3_launcher_layer
 libgcc:_ashldi3.o
 libgcc:_bswapsi2.o
-libgcc:_cmpdf2.o
-libgcc:_divdf3.o
-libgcc:_divdi3.o
-libgcc:_divsf3.o
-libgcc:_fixdfsi.o
-libgcc:_floatsidf.o
 libgcc:_lshrdi3.o
-libgcc:_moddi3.o
-libgcc:_muldf3.o
-libgcc:_sqrtf.o
-libgcc:_udivdi3.o
-libgcc:_umoddi3.o
+map.c: in_code
+notes.c: s3_notes_open s3_notes_sound
+panel.c: send s3_panel_command run command
+path.c: finish to cells gfx_icon row_out blend icon_outline fill
+playback.c: s3_play_ready s3_play_changed s3_play_pending s3_play_time s3_play_live s3_play_scanning
+preferences.c: s3_preferences s3_off_time s3_brightness s3_text s3_text_in
+runtime.c: guarded input show redraw timers light battery schedule_save paint
+scheduler.c: s3_arm s3_clock_update s3_cancel s3_run s3_wait s3_draw_delay
+sd.c: sd_stop
+shape.c: gfx_round edge part reach span side round_rows make_box
+store.c: s3_storage start s3_store_flush checksum
+surface.c: mix_level gfx_clear gfx_surface_init
+text.c: advance gfx_text_width blend8 gfx_text_ellipsis gfx_text glyph
+tiles.c: along
+tools.c: s3_tool_typing
+transfer.c: s3_transfer
+vault.c: s3_vault_pending s3_vault_close
+voice.c: s3_voice_capture s3_voice_pending
+volume.c: volume_lookup
+xip.c: window progress

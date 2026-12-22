@@ -189,6 +189,9 @@ and rescue paths keep the small font subset and [tile renderer](../../components
 
 Resident code starts at 0x40380000, with data alias 0x3fc90000, in a window of
 64 KiB. A system with a RAM plan has a smaller one, and the plan gets the rest.
+When resident code no longer fits it, the link stops: take a function out of
+the hot group of [resident.list](boot/resident.list) first, or raise the window
+in both `sources.sh` and [buffers.json](../../tools/ram/buffers.json).
 Data starts at 0x3fca0000. The ROM download build has 160 KiB ending
 at 0x3fcc8000. Cold boot can [reuse the loader's memory](boot/loader/README.md)
 after the jump, for a total of 284 KiB ending at 0x3fce7000.
@@ -216,9 +219,11 @@ internal RAM with the caches off, which the build checks on the linked image
 A system that runs from flash keeps in internal RAM only what
 [resident.list](boot/resident.list) names, each group with its reason: what runs
 with the caches off, the vectors and the fault handler, what has a deadline, and
-hot code whose cost from flash nobody has measured. All other code, and every
-constant, is in flash, so a new file costs no RAM. The build stops at a name of
-the list that is not in the image.
+of the hot code what costs the most cache misses for its size. All other code,
+and every constant, is in flash, so a new file costs no RAM. The build stops at
+a name of the list that is not in the image. The function was renamed, or the
+compiler put it into its only caller: then the caller takes its place, or, for
+hot code, the name just goes.
 
 [ramcheck.py](ramcheck.py) checks every such image. It finds each function that
 turns a cache off, adds the clock switch, the fault handler and the vectors, and

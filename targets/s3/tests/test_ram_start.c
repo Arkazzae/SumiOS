@@ -234,7 +234,7 @@ static void record(void)
 
 /* The chip's data RAM, spelled out: two holes and the resident code cut it. */
 static const struct { uintptr_t start, end; } data[] = {
-    {0x3fc88600, 0x3fc90000}, {0x3fc99000, 0x3fce9700}, {0x3fce9c00, 0x3fceee34}, {0x3fcf0000, 0x3fcf8000},
+    {0x3fc88600, 0x3fc90000}, {0x3fc96000, 0x3fce9700}, {0x3fce9c00, 0x3fceee34}, {0x3fcf0000, 0x3fcf8000},
 };
 
 static void ranges(void)
@@ -272,7 +272,7 @@ static void ranges(void)
 
     /* The flash transfers take the same memory, in whole words. */
     static const struct { uintptr_t at; bool may; } places[] = {
-        {0x3fc88600, true}, {0x3fc885fc, false}, {0x3fc99000, true}, {0x3fc98ffc, false},
+        {0x3fc88600, true}, {0x3fc885fc, false}, {0x3fc96000, true}, {0x3fc95ffc, false},
         {0x3fce6ffc, true}, {0x3fce7000, true}, {0x3fce96fc, true}, {0x3fce9700, false},
         {0x3fce9c00, true}, {0x3fcf7ffc, true}, {0x3fcf8000, false}, {0x3fc90000, false},
         {0x40374000, false}, {0x3fca0002, false},
@@ -284,8 +284,8 @@ static void ranges(void)
         CHECK_EQ(s3_official_io.read(OFFICIAL_AREA, (void *)places[i].at, 4), places[i].may);
         CHECK_EQ(transfers - before, places[i].may ? 3 : 0);
     }
-    CHECK(!s3_flash_read(0, (void *)0x3fc99000, 0));
-    CHECK(!s3_flash_read(0, (void *)0x3fc99000, 6));
+    CHECK(!s3_flash_read(0, (void *)0x3fc96000, 0));
+    CHECK(!s3_flash_read(0, (void *)0x3fc96000, 6));
 }
 
 /* The table that the product clears. */
