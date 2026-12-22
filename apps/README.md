@@ -8,7 +8,7 @@ They run in tests on a computer. `python tools/apps/build.py --flash <port>` bui
 | --- | --- |
 | [`calculator`](calculator) | A calculator that works like a paper tape |
 | [`calendar`](calendar) | Events and reminders on the microSD card |
-| [`clock`](clock) | The time in other cities, a timer and a stopwatch |
+| [`clock`](clock) | The time in other cities, a timer, a stopwatch and Pomodoro |
 | [`files`](files) | What is on the microSD card, and what fills it |
 | [`fishing`](fishing) | Cast, reel in a fish and keep an album |
 | [`level`](level) | A spirit level, on an edge or lying down |

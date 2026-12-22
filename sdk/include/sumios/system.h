@@ -76,8 +76,9 @@ typedef struct {
     uint16_t colour;    /* RGB565, the main colour of the card. */
     int64_t start, end; /* As `now`. The card disappears at the end. 0 for both: it stays.
                          * Otherwise the end comes after the start. */
-    /* Shown with a sound at the end, or NULL. While the app itself is open, only the native build
-     * does that, so an open app says it on its own. */
+    /* Shown with a sound at the end, or NULL. Not while the app itself is open: it says so on its
+     * own and takes the card away with os_card(NULL). A card left there rings when the app closes,
+     * on the native build. */
     const char *alert;
 } os_card_t;
 
