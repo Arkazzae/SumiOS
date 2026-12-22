@@ -417,7 +417,7 @@ static void costs(void)
 {
     static uint16_t screen[SCREEN];
     synth_t a = {0};
-    int64_t now = 1000000, next;
+    int64_t now = 1000000, next = now;
     app_copy.open(&a, now);
     compare(&a, screen, now);
     printf("first picture: %u pixels painted, %u columns sent\n", painted, sent);
