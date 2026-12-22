@@ -2,7 +2,7 @@
 
 Each app has its own folder: `app.c`, a test and the approved pictures. They use [`sumios.h`](../sdk/include/sumios.h) and nothing else, like everyone's apps. [Writing an app](../docs/apps.md#writing-an-app) explains how that works.
 
-They run in tests on a computer. `python tools/apps/build.py --flash <port>` builds them into packages and installs all of them on the device, replacing the apps that were there.
+They run in tests on a computer. `python3 tools/apps/build.py --out build/appset` builds them into packages. `make s3-apps` puts all of them into the [build of the system](../targets/s3/README.md#build-and-preview).
 
 | App | |
 | --- | --- |
@@ -20,9 +20,9 @@ They run in tests on a computer. `python tools/apps/build.py --flash <port>` bui
 | [`reader`](reader) | A bookshelf and a reader for text and EPUB files |
 | [`snake`](snake) | The classic, with a snake that glides |
 | [`spectrum`](spectrum) | The sound around you as bars, a wave or a waterfall |
-| [`synth`](synth) | Two octaves on the keyboard, with the names of the chords (sounds only on the native build) |
+| [`synth`](synth) | Two octaves on the keyboard, with the names of the chords |
 | [`terminal`](terminal) | A read-only shell for the card with pipes and command history (in development) |
-| [`weather`](weather) | Hours, seven days and the air of up to 8 places (downloads only on the native build) |
+| [`weather`](weather) | Hours, seven days and the air of up to 8 places |
 
 ## Published versions
 
