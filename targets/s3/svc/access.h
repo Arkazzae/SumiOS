@@ -1,16 +1,32 @@
-/* What the owner allowed and typed for an app that declares `network` in
- * its app.json. The files are the card's private /accounts/<id>.net, in
- * the format of rules.h, and /accounts/<id>.had, the section itself.
+/* Which app may connect, and what the owner allowed and typed for one that
+ * declares `network` in its app.json. The files are the card's private
+ * /accounts/<id>.net, in the format of rules.h, and /accounts/<id>.had, the
+ * section itself.
  * accounts.c keeps the files, access.c works on their text, and
  * app_http.c and the Portal's forms (settings.c) use both.
  *
- * An app calls none of this. access_agree is for the screen or the Portal
- * form that shows the owner the hosts, access_remove for the place that
- * removes an app. */
+ * An official app with fixed hosts needs no word and no file. The ids that
+ * the owner took this back from are a list in the settings store, where no
+ * app can write and which stays when the card is out.
+ *
+ * An app calls none of this. access_agree, access_allow and access_withdraw
+ * are for the screen or the Portal form that shows the owner the hosts,
+ * access_remove for the place that removes an app. */
 #pragma once
 #include <stdbool.h>
 #include <stddef.h>
 #include "rules.h"
+
+typedef enum {
+    ACCESS_ORDINARY, /* The digest in the file decides. */
+    ACCESS_ALLOWED,  /* Without a word or a card. */
+    ACCESS_TAKEN,    /* On the list: refused, whatever the file says. */
+} access_word_t;
+/* The one place that decides this, for a section that passed
+ * rules_section. official is the launch gate's verdict on the package, and
+ * not knowing it is false. With a list that cannot be read nobody is
+ * ACCESS_ALLOWED. */
+access_word_t access_word(const char *id, const char *section, bool official);
 
 /* The text of the file with its end: its bytes, -1 without one, or one of
  * these. A file that could not be read is never taken for a missing one,
@@ -34,6 +50,18 @@ void access_digest(const char *section, size_t size, char text[RULES_DIGEST + 1]
  * What was typed before stays. work is for the file, RULES_ACCOUNT bytes,
  * and comes back clear. */
 bool access_agree(const char *id, const char *section, size_t room, char *work);
+/* Back to ACCESS_ALLOWED from ACCESS_TAKEN. */
+bool access_allow(const char *id);
+/* The owner takes it back from an app with this word. An allowed one goes
+ * on the list, of ACCESS_TAKEN_MAX, and is false when that is full or
+ * cannot be read or saved. From an ordinary one the line of consent goes
+ * and what was typed stays. work as above. */
+enum { ACCESS_TAKEN_MAX = 16 };
+bool access_withdraw(const char *id, access_word_t word, char *work);
+/* Deletes the files. What the owner took back stays so. */
+bool access_forget(const char *id);
+/* The app is gone: its files too, and its id from the list, so that it
+ * starts anew if it comes back. */
 bool access_remove(const char *id);
 
 /* The section that the owner agreed to, to show what a new version of the

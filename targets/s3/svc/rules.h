@@ -64,6 +64,10 @@ bool svc_url_split(const char *url, bool *tls, char *host, uint16_t *port, const
  * rule. Everything below takes a section that passed. */
 size_t rules_section(const char *section, size_t room);
 
+/* Only hosts by name that get nothing of the owner's: no field, no host
+ * that the owner sets and no auth header. */
+bool rules_fixed(const char *section);
+
 /* A host name, in any case, with an optional port, 443 without one. The
  * last label starts with a letter, so no IPv4 address passes. */
 bool rules_host(const char *text, size_t size, size_t *name, uint16_t *port);

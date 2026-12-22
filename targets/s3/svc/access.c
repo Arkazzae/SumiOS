@@ -1,10 +1,97 @@
 /* The owner's word and the account's text. See access.h. The files are in
- * accounts.c, and nothing here keeps anything. */
+ * accounts.c, the list in the settings store, and nothing here keeps
+ * anything. */
 #include <string.h>
 #include "access.h"
 #include "../boot/loader/sha256.h"
+#include "../store.h"
 #include "../vault.h"
 #include "sumios/connect.h"
+
+/* ---- What the owner took back ---- */
+
+/* The value of S3_TAKEN_KEY: ids, each padded with zeros to a whole row. */
+enum { ROW = 16 };
+typedef struct {
+    char id[ACCESS_TAKEN_MAX][ROW];
+} taken_t;
+
+static bool good_id(const char *id)
+{
+    size_t n = strspn(id, "abcdefghijklmnopqrstuvwxyz0123456789-");
+    return n && n < ROW && !id[n];
+}
+
+/* The rows, or -1 when nobody can tell: a store that is not mounted or has
+ * failed, a wrong size or an id that cannot be. A missing value is an empty
+ * list, as after a factory reset. s3_app_load says 0 for both, so the store
+ * is asked first. A build without the flash store has all its values in RAM. */
+static int taken_load(taken_t *t)
+{
+#ifdef S3_FLASH_STORE
+    if (s3_storage() != S3_FLASH && s3_storage() != S3_PENDING)
+        return -1;
+#endif
+    size_t size = s3_app_load(S3_SYSTEM_ID, S3_TAKEN_KEY, t, sizeof *t);
+    if (size > sizeof *t || size % ROW)
+        return -1;
+    int count = (int)(size / ROW);
+    for (int i = 0; i < count; ++i) {
+        const char *id = t->id[i];
+        if (id[ROW - 1] || !good_id(id))
+            return -1;
+        for (size_t at = strlen(id); at < ROW; ++at)
+            if (id[at])
+                return -1;
+    }
+    return count;
+}
+
+static int taken_find(const taken_t *t, int count, const char *id)
+{
+    while (count-- && strcmp(t->id[count], id)) {
+    }
+    return count;
+}
+
+/* Puts an id on the list or takes it off. A list that cannot be read stays
+ * as it is, as a new one would forget the others. */
+static bool taken_set(const char *id, bool on)
+{
+    taken_t t;
+    int count = taken_load(&t);
+    if (count < 0 || !good_id(id))
+        return false;
+    int at = taken_find(&t, count, id);
+    if ((at >= 0) == on)
+        return true;
+    if (on) {
+        if (count == ACCESS_TAKEN_MAX)
+            return false;
+        memset(t.id[count], 0, ROW);
+        memcpy(t.id[count++], id, strlen(id));
+    } else {
+        --count;
+        memmove(t.id[at], t.id[at + 1], (size_t)(count - at) * ROW);
+    }
+    return s3_app_save(S3_SYSTEM_ID, S3_TAKEN_KEY, &t, (size_t)count * ROW);
+}
+
+access_word_t access_word(const char *id, const char *section, bool official)
+{
+    taken_t t;
+    if (!official || !rules_fixed(section))
+        return ACCESS_ORDINARY;
+    int count = taken_load(&t);
+    return count < 0 ? ACCESS_ORDINARY : taken_find(&t, count, id) < 0 ? ACCESS_ALLOWED : ACCESS_TAKEN;
+}
+
+bool access_allow(const char *id)
+{
+    return taken_set(id, false);
+}
+
+/* ---- The files ---- */
 
 void access_digest(const char *section, size_t size, char text[RULES_DIGEST + 1])
 {
@@ -57,10 +144,45 @@ bool access_agree(const char *id, const char *section, size_t room, char *work)
     return ok;
 }
 
-bool access_remove(const char *id)
+/* The line of consent goes. True when there is none any more. */
+static bool drop(const char *id, char *work)
+{
+    int n = access_load(id, work, RULES_ACCOUNT);
+    bool ok = n == -1 || !n; /* No file, or an empty one. */
+    if (n > 0) {
+        const char *rest = work;
+        while (!strncmp(rest, "agreed ", 7)) {
+            rest += strcspn(rest, "\n");
+            rest += *rest == '\n';
+        }
+        ok = rest == work || access_store(id, rest);
+        vault_wipe(work, RULES_ACCOUNT);
+    }
+    return ok;
+}
+
+bool access_withdraw(const char *id, access_word_t word, char *work)
+{
+    if (word == ACCESS_ORDINARY)
+        return drop(id, work);
+    if (!taken_set(id, true))
+        return false;
+    /* The list is enough. An older word in the file would count only while
+     * the list cannot be read, so it goes too if the card is here. */
+    drop(id, work);
+    return true;
+}
+
+bool access_forget(const char *id)
 {
     /* The secrets first. */
     return access_store(id, "") && access_keep(id, "", 0);
+}
+
+bool access_remove(const char *id)
+{
+    bool files = access_forget(id);
+    return access_allow(id) && files;
 }
 
 size_t access_before(const char *id, const char *account, char *out)

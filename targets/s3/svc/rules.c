@@ -271,6 +271,14 @@ size_t rules_section(const char *section, size_t room)
     return !*p && hosts && auth == !!allowed ? size : 0;
 }
 
+bool rules_fixed(const char *section)
+{
+    const char *p = section;
+    while (*p == 'h' && p[1] && p[1] != '{')
+        p = next(p);
+    return p != section && !*p;
+}
+
 /* ---- The account ---- */
 
 const char *rules_line(const char *line, size_t size, const char *name, size_t length,

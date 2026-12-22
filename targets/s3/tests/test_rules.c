@@ -469,9 +469,26 @@ static void fuzz(void)
     CHECK(sent > 5000);
 }
 
+/* Only names that the author of the app wrote, and nothing that the owner
+ * fills in or that is sent with an account. */
+static void fixed(void)
+{
+    CHECK(rules_fixed("hapi.example.com\0"));
+    CHECK(rules_fixed("hapi.example.com:8443\0hcdn.example.com\0"));
+    static const char *const no[] = {
+        "\0", "h\0", "h{server}\0", "Hapi.example.com\0", "fuser\0", "aX-Key: 1\0",
+        "hapi.example.com\0h{server}\0", "hapi.example.com\0Hcdn.example.com\0",
+        "hapi.example.com\0aX-Key: 1\0", "fuser\0hapi.example.com\0", "hapi.example.com\0h\0",
+        "hapi.example.com\0x\0",
+    };
+    for (unsigned i = 0; i < sizeof no / sizeof *no; ++i)
+        CHECK(!rules_fixed(no[i]));
+}
+
 int main(void)
 {
     sections();
+    fixed();
     urls();
     redirects();
     accounts();
