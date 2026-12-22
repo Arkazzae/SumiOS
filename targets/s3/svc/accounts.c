@@ -169,7 +169,15 @@ static bool named(const char *id, const char *end, char file[20])
 int access_load(const char *id, char *out, size_t cap)
 {
     char file[20];
-    return named(id, "net", file) ? load(file, out, cap, true) : -1;
+    if (!named(id, "net", file))
+        return -1;
+    int n = load(file, out, cap, true);
+    /* A save cut between its two renames leaves the text only here, and the
+     * next save brings it back first. */
+    if (n == -1 && volume_live() && named(id, "old", file))
+        n = load(file, out, cap, true);
+    /* A failed read lets go of the card. */
+    return n < 0 && !volume_live() ? ACCESS_NO_CARD : n;
 }
 
 bool access_store(const char *id, const char *contents)

@@ -29,7 +29,7 @@ bool access_agree(const char *id, const char *section, size_t room, char *work)
     access_digest(section, size, digest);
     enum { LINE = 7 + RULES_DIGEST + 1 };
     int n = access_load(id, work, RULES_ACCOUNT);
-    if (n == -2)
+    if (n < -1)
         return false;
     size_t old = 0, rest = 0;
     if (n > 0) {

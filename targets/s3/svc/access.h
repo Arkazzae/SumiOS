@@ -12,8 +12,10 @@
 #include <stddef.h>
 #include "rules.h"
 
-/* The text of the file with its end: its bytes, -1 without one or -2 when
- * it cannot be used. */
+/* The text of the file with its end: its bytes, -1 without one, or one of
+ * these. A file that could not be read is never taken for a missing one,
+ * as the next word would then be written over what the owner typed. */
+enum { ACCESS_BROKEN = -2, ACCESS_NO_CARD = -3 }; /* The card is out or failed. */
 int access_load(const char *id, char *out, size_t cap);
 /* Replace the whole file, or remove it with an empty text. */
 bool access_store(const char *id, const char *contents);

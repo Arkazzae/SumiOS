@@ -161,7 +161,7 @@ static int agree(const account_t *a, const char *rest, uint8_t *memory, size_t r
         return OS_CHANGED;
     rest += n + (rest[n] == '\n');
     int have = access_load(id, file, RULES_ACCOUNT);
-    if (have == -2)
+    if (have < -1)
         return OS_FAILED_REQUEST;
     if (have < 0)
         file[0] = 0;
