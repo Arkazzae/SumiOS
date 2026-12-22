@@ -6,7 +6,7 @@
 typedef struct { int count; os_forecast_t forecast; os_weather_state_t state; } state_t;
 -->
 
-In the simulator and on a native build without network, a request always ends as `OS_WEATHER_OFFLINE`.
+A request ends as `OS_WEATHER_OFFLINE` in the simulator and, until it has a network, on the device.
 
 ## os_place_t
 

@@ -28,7 +28,7 @@ return a->ring + (note + 1) * 150000LL;
 
 Set `a->ring = now` in `key` to start it. A key pressed meanwhile draws again and restarts the note, so an app with other keys should remember the last note it played.
 
-For an instrument, or for several notes at once, use [`os_notes`](../reference/devices.md#os_notes). It holds up to eight notes until you let them go, but only on the native build.
+For an instrument, or for several notes at once, use [`os_notes`](../reference/devices.md#os_notes). It holds up to eight notes until you let them go.
 
 The user may have set the volume to 0, so show the event as well.
 

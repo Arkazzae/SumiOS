@@ -97,7 +97,7 @@ The block is memory that the system uses for other things. While the game is ope
 - Music stops, and does not come back by itself. [`os_notes`](../reference/devices.md#os_notes) and [`os_tone`](../reference/system.md#os_tone) still sound
 - There is no network. A request answers `OS_OFFLINE`
 
-Opening it can take a second, until the memory is free. Only the [native build](../../targets/s3/README.md) opens a large app, the release system refuses it. The reference has [every answer](../reference/app.md#os_memory).
+Opening it can take a second, until the memory is free. The reference has [every answer](../reference/app.md#os_memory).
 
 ## Times
 

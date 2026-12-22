@@ -2,7 +2,7 @@
 
 [`sumios/http.h`](../../sdk/include/sumios/http.h). One request at a time to a host that the app declares in [`app.json`](app-json.md#network). The system makes the request and adds the password or token. The app never sees it. The [guide](../guides/internet.md) has a whole app.
 
-**Builds.** Only the native build makes requests. The release system gives `OS_DENIED`, and `os_account` gives `false`. The simulator checks a request as the device does and then gives `OS_OFFLINE`, because it sends nothing. A [test](../guides/internet.md#test-it) can queue answers.
+**Where it works.** The device makes these requests, but it has no network yet, so each one ends as offline. The simulator checks a request as the device does and then gives `OS_OFFLINE`, because it sends nothing. A [test](../guides/internet.md#test-it) can queue answers.
 
 **The owner's consent.** An official app whose `network` has only fixed hosts, so no `{field}`, `account` or `auth`, may connect without a question. For every other app the owner has to agree to the declared hosts first. Until then every request gives `OS_DENIED`, and also after an update that changes anything under `network`. The device asks when the owner opens the app: Enter allows the hosts, Esc opens the app without them, and it asks again at the next open. The owner can take the permission back from any app, under **Internet access** in Settings or under **App accounts** in the [USB Portal](../../targets/s3/net/README.md), and give it again there.
 

@@ -249,7 +249,7 @@ The package is `build/apps/tally.app`, less than 1 KB. If the build stops instea
 
 Copy `build/apps/tally.app` into the folder `apps` in the root of the microSD card, put the card in, and open the launcher. The app is there, and the first start copies it to the device's flash.
 
-This works on the release system from 0.1.0-alpha.6. The [native build](../targets/s3/README.md) starts only official packages.
+The device starts [official packages](../targets/s3/card/README.md#apps) only, so it lists your app and says **Not from an official source** when you open it. Until that changes, the simulator is where your own app runs.
 
 ## Next
 

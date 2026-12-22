@@ -32,7 +32,7 @@ if (key->code == ' ' && key->kind != OS_REPEAT)
     a->refused = !os_notes(chord, key->kind == OS_PRESS ? 3 : 0, OS_TRIANGLE);
 ```
 
-**Returns** `false` for wrong arguments, while music plays or starts, and while the recorder or an app's [`os_voice`](#os_voice) has the sound. On the release build it is always `false`, so show a message.
+**Returns** `false` for wrong arguments, while music plays or starts, and while the recorder or an app's [`os_voice`](#os_voice) has the sound. Show a message then.
 
 A note starts within 15 ms. When the sound chip sleeps, the first one takes about 50 ms more. So call `os_notes(NULL, 0, OS_SINE)` in `open`: it wakes the chip, which then stays awake until a minute has passed without a note. When a tone of [`os_tone`](system.md#os_tone) was on its way, the next note waits for its end in the queue, up to 60 ms.
 
@@ -50,7 +50,7 @@ bool os_voice(int mode);
 
 Takes the microphone or the speaker for the app's own samples: `OS_MICROPHONE` (1), `OS_SPEAKER` (2), or `OS_VOICE_OFF` (0) to let go. Both use 16-bit mono at `OS_VOICE_RATE` (11025) samples per second.
 
-**Returns** `true` when that mode is now on. The native build refuses while music plays, and refuses the microphone while the sound chip is awake for something else.
+**Returns** `true` when that mode is now on. The device refuses while music plays, and refuses the microphone while the sound chip is awake for something else.
 
 ## os_record
 
@@ -73,7 +73,7 @@ return now;
 bool os_replay(const int16_t *samples, size_t count);
 ```
 
-Plays up to 512 samples. **Returns** `false` for more, or when the speaker is not on. The release system waits in the call until there is room for the samples. The native build does not wait and returns `false` while the last ones play: send the same ones again.
+Plays up to 512 samples. **Returns** `false` for more, or when the speaker is not on. The device returns `false` while the last ones play: send the same ones again.
 
 ## os_ir
 
@@ -83,7 +83,7 @@ bool os_ir(uint8_t address, uint8_t command, bool samsung);
 
 Sends one infrared command at 38 kHz in the NEC format, or in Samsung's with `samsung`. The lowest bit goes first.
 
-**Returns** `true` when it was sent. The release system waits until then, up to 160 ms. The native build returns at once, and `false` while the last command is on its way. Nothing tells whether a device received it.
+**Returns** `true` when it was sent. The device returns at once, and `false` while the last command is on its way. Nothing tells whether a device received it.
 
 ## os_hid
 
@@ -93,7 +93,7 @@ bool os_hid(int transport);
 
 Makes the Cardputer a keyboard and mouse for a computer, over `OS_HID_BLE` (1) or `OS_HID_USB` (2). `OS_HID_OFF` (0) lets all keys go and disconnects.
 
-**Returns** `true` when that way is now in use. Bluetooth is only in the release system, USB in the native build and in a release system built with `SUMIOS_USB_HID`.
+**Returns** `true` when that way is now in use. The device has no Bluetooth yet, so `OS_HID_BLE` gives `false`.
 
 ## os_hid_t
 
@@ -134,4 +134,4 @@ A key stays down until a report without it, so send eight zeros after each press
 bool os_turn(int16_t xyz[3]);
 ```
 
-Reads how fast the device turns around its x, y and z axes, in 1/16.4 of a degree per second. The axes are those of the sensor. `false` when it does not answer. On the native build that includes the first 85 ms or so after the first call.
+Reads how fast the device turns around its x, y and z axes, in 1/16.4 of a degree per second. The axes are those of the sensor. `false` when it does not answer. On the device that includes the first 85 ms or so after the first call.

@@ -25,7 +25,7 @@ typedef struct {
 - `source`: `http://`, `https://`, or a path that starts with `/`. At most `OS_SOURCE_MAX` (511) bytes.
 - `title`: required.
 - `line`: shown until the stream says what it plays. `NULL` for none.
-- `picture`: has to be a `const` in the app. `NULL`, or a picture in the app's memory, shows the first letter of the title on `colour`. The native build shows the picture only while the app is open.
+- `picture`: has to be a `const` in the app. `NULL`, or a picture in the app's memory, shows the first letter of the title on `colour`. The device shows the picture only while the app is open.
 - `colour`: RGB565.
 
 ## os_picture_t
@@ -52,7 +52,7 @@ Plays a list from track `first`, and replaces what played before, also another a
 
 The system copies the list and its texts, so both may be on the stack. All texts together take at most `OS_TRACKS_TEXT` (4096) bytes, with one more for the end of each.
 
-**Returns** `true` when the list is accepted. It has not started yet: watch [`os_playing`](#os_playing). `false`: the list breaks one of these limits, or there is no memory. What played before goes on then. The native build refuses streams unless it is built with its network.
+**Returns** `true` when the list is accepted. It has not started yet: watch [`os_playing`](#os_playing). `false`: the list breaks one of these limits, or there is no memory. What played before goes on then. A stream needs a network, which the device does not have yet.
 
 ```c
 const os_track_t tracks[] = {

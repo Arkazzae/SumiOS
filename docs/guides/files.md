@@ -29,7 +29,7 @@ Lines from Windows end in `\r\n`, so drop each `\r`.
 
 ## Save without losing the old file
 
-On the release system `OS_WRITE` empties the old file at once. If the battery dies before the new text is in, both are gone. Write next to it and swap:
+`OS_WRITE` replaces the file only when `os_close` returns `true`. To keep the old file also when a later step of your own fails, write next to it and swap:
 
 ```c
 static bool save(const state_t *a)

@@ -47,7 +47,7 @@ bool os_time(os_time_t *out);
 
 Gives the local time in the city chosen in Settings.
 
-**Returns** `false` while the device does not know the time, and leaves `out` alone. That is so after the battery was empty, until Wi-Fi or the user sets the clock. On the native build only the user can. Always handle it.
+**Returns** `false` while the device does not know the time, and leaves `out` alone. That is so after every restart, until the user sets the clock. Always handle it.
 
 ```c
 os_time_t t;
@@ -119,9 +119,9 @@ Keeps a small value, such as a setting or a high score, after the app closes and
 
 **Returns** `true` when the value is accepted. `false`: a wrong name or size, or no room.
 
-On the release system the value waits in RAM. It is written to flash when the app has not asked to draw for 100 ms, and when it closes. If one of those writes fails, the next `os_save` returns `false` once, and the value it was given is not kept: call it again.
+The value waits in memory and is written to flash 750 ms after the last change, and at most 5 s later during continuous changes. Saving a value that has not changed writes nothing. If flash fails, values stay in memory until a restart, and the home screen says so.
 
-On the native build all apps share 12 KB, and saving a value that has not changed writes nothing.
+All apps share 12 KB with the system's settings.
 
 In tests and in the simulator a bad name or size stops the app with the reason. The simulator keeps at most 32 values.
 
@@ -172,10 +172,10 @@ typedef struct {
 What the app shows on the home screen after it has closed.
 
 - `title`, `line`: the two lines. Both are required: the simulator stops the app when one is `NULL`. The home screen shows at most 47 bytes of each.
-- `picture`: 96 × 96 pixels in RGB565, or `NULL`. It has to be a `const` in the app, because the memory of the app is gone when the card shows. Without a picture the card has a ring with the time left, or the first letter of the title when it has no `end`. The native build ignores `picture`.
+- `picture`: 96 × 96 pixels in RGB565, or `NULL`. It has to be a `const` in the app, because the memory of the app is gone when the card shows. Without a picture the card has a ring with the time left, or the first letter of the title when it has no `end`. The device ignores `picture`.
 - `colour`: RGB565, the main colour of the card.
 - `start`, `end`: on the clock of `now`. The ring empties between them. 0 for both keeps the card until the app or a restart removes it.
-- `alert`: `NULL`, or what the card says at its end, with a sound. A card without one disappears at its end. While your app is open the release system leaves the alert to the app, and the native build shows it also then.
+- `alert`: `NULL`, or what the card says at its end, with a sound. A card without one disappears at its end. The alert also shows while your app is open.
 
 ## os_card
 
@@ -225,7 +225,7 @@ bool os_tilt(os_tilt_t *out);
 
 Reads the motion sensor. The first call wakes it, and it sleeps again when the app closes.
 
-**Returns** `false` when the sensor does not answer, and leaves `out` alone. On the native build it answers only inside `key` and `draw`, not in `open` or `close`.
+**Returns** `false` when the sensor does not answer, and leaves `out` alone. On the device it answers only inside `key` and `draw`, not in `open` or `close`.
 
 Readings shake by a few thousandths. Read every 33 ms or so and average, as [`apps/level`](../../apps/level/app.c) does.
 
@@ -235,7 +235,7 @@ Readings shake by a few thousandths. Read every 33 ms or so and average, as [`ap
 uint32_t os_random(void);
 ```
 
-Returns 32 random bits. Good for games. On the native build they can be predicted, so do not make a password from them. In tests they are the same each time.
+Returns 32 random bits. Good for games. On the device they can be predicted, so do not make a password from them. In tests they are the same each time.
 
 ```c
 int dice = 1 + (int)(os_random() % 6);

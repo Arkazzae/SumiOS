@@ -7,11 +7,10 @@
 | Memory for everything that changes | 49,152 bytes | [app.h](../../sdk/include/sumios/app.h) <!-- OS_MEMORY_MAX = 48 * 1024 --> |
 | State of a [large app](app.md#os_memory) | 8,192 bytes | [app.h](../../sdk/include/sumios/app.h) <!-- OS_STATE_MAX = 8 * 1024 --> |
 | Block of a large app | 204,800 bytes | [app.h](../../sdk/include/sumios/app.h) <!-- OS_BLOCK_MAX = 200 * 1024 --> |
-| Stack, of which drawing takes up to 5 KB | 12,288 bytes | [app_ram.h](../../components/system/src/app_ram.h) <!-- APP_STACK = 12 * 1024 --> |
+| Stack, shared with the system | 12,288 bytes | [ram.ld](../../targets/s3/ram.ld) <!-- . += 12K ; * 1024 --> |
 | Code, constants, icon and cover, in pages of 64 KB | 4 pages | [build.py](../../tools/apps/build.py) <!-- PAGES_MAX = 4 --> |
 | Names and icon | 4,096 bytes, with the header | [build.py](../../tools/apps/build.py) <!-- HEAD = 4096 --> |
-| `open`, `key` and `draw` | 3 s | [screen.c](../../components/system/src/screen.c) <!-- CALL_US    (3000 * 1000LL) ; / 1000000 --> |
-| `close` | 1 s | [screen.c](../../components/system/src/screen.c) <!-- CLOSE_US   (1000 * 1000LL) ; / 1000000 --> |
+| A function of an app, before the device restarts | 15 s | [guard.h](../../targets/s3/guard.h) <!-- S3_GUARD_LIMIT = 15000 ; / 1000 --> |
 | Between two pictures | 16,812 µs | [stage.c](../../tools/stage/stage.c) <!-- REFRESH = 16812 --> |
 
 ## Screen
@@ -26,12 +25,12 @@
 
 | Limit | Value | Set in |
 | --- | --- | --- |
-| A saved value | 1,024 bytes | [values.c](../../components/system/src/values.c) <!-- VALUE_MAX = 1024 --> |
-| The name of a value | 15 bytes and a zero | [values.c](../../components/system/src/values.c) <!-- NAME = 16 ; - 1 --> |
+| A saved value | 1,024 bytes | [store.c](../../targets/s3/store.c) <!-- MAX_VALUE = 1024 --> |
+| The name of a value | 15 bytes and a zero | [store.c](../../targets/s3/store.c) <!-- NAME = 16 ; - 1 --> |
 | Each text of a card | 47 bytes shown | [shell.h](../../components/shell/include/shell/shell.h) <!-- SHELL_CARD_TEXT = 47 --> |
 | Apps with a card | 4 | [shell.h](../../components/shell/include/shell/shell.h) <!-- SHELL_CARDS = 4 --> |
 
-The space for all saved values depends on the build: a share of the settings partition on the release system, 12 KB for all apps on the native one.
+All apps and the system's settings share 12 KB for saved values.
 
 ## Files
 
@@ -88,4 +87,4 @@ A request has at most `OS_REQUEST_MAX` and an answer at most `OS_RESPONSE_MAX` b
 
 | Constant | Value | |
 | --- | --- | --- |
-| `SUMIOS_API` | 4 | The interface this SDK builds for. The release system runs apps for 1 to 4, the native build only for 4. [Versions](../versioning.md#app-interface) says what each one added |
+| `SUMIOS_API` | 4 | The interface this SDK builds for. The device starts apps for 4 only. [Versions](../versioning.md#app-interface) says what each one added |

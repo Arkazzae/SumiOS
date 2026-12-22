@@ -21,7 +21,7 @@ typedef struct {
 
 The table is a constant called `app_` and the id of the app, with `_` for each `-`: `my-app` has `app_my_app`. All four functions are required. A `NULL` crashes the app.
 
-- `api`: `SUMIOS_API` (4), the interface you build for. The package builder refuses any other number. The release system runs packages for interfaces 1 to 4, the native build only 4.
+- `api`: `SUMIOS_API` (4), the interface you build for. The package builder refuses any other number, and the device starts no other.
 - `memory`: how many bytes the app needs for everything that changes, usually `sizeof` one structure. At most `OS_MEMORY_MAX` (49152). The system clears it before `open`, passes it as `app` to every function, and takes it back after `close`. A large app writes `OS_LARGE` here, see [os_memory](#os_memory).
 
 `now` counts microseconds. It never jumps, and it starts again when the device restarts, so do not save it. For the time of day there is [`os_time`](system.md#os_time).
@@ -83,7 +83,7 @@ Called when it is time for a picture. `now` is the moment the picture will be se
 - The surface is 240 × 136 pixels in RGB565, black when the app opens. The last row is never visible.
 - The pixels from the last `draw` are still there. Draw only what changed, or start with `gfx_clear`.
 
-**Returns** when to draw next: `now` for the next frame, a later moment, or `OS_NEVER` for after the next key. The panel shows 59.5 frames per second, so nothing is drawn more often. The release system takes a moment in the past as the next frame. In the simulator and in tests it stops the app with `draw() asked for a time in the past`.
+**Returns** when to draw next: `now` for the next frame, a later moment, or `OS_NEVER` for after the next key. The panel shows 59.5 frames per second, so nothing is drawn more often. The device takes a moment in the past as the next frame. In the simulator and in tests it stops the app with `draw() asked for a time in the past`.
 
 A timer that changes once a second:
 
@@ -121,22 +121,15 @@ The block is the memory that the player, the network and the services use in oth
 | [`os_http`](http.md#os_http), [`os_request`](connect.md#os_request) | `OS_OFFLINE` |
 | [`os_weather_read`](weather.md#os_weather_read) after a request | `OS_WEATHER_OFFLINE` |
 
-[`os_notes`](devices.md#os_notes), [`os_tone`](system.md#os_tone), files and saved values work as always. Only the native build opens a large app. The release system refuses it.
+[`os_notes`](devices.md#os_notes), [`os_tone`](system.md#os_tone), files and saved values work as always.
 
 [A large game](../guides/save-data.md#a-large-game) shows one, and what to save.
 
 ## Time and stack
 
-| Function | May take | Then |
-| --- | --- | --- |
-| `open`, `key`, `draw` | 3 s | A dialog offers to wait or to close the app |
-| `close` | 1 s | The same |
+All apps run in the same loop as the system. While one of your functions runs, nothing else does: no key is handled, G0 included, and the screen does not change. After 15 s in one function the device restarts, says which app stopped, and what was not saved is lost. Reading a large file counts as progress, for up to 2 minutes. Split long work into pieces, and do one in each `draw`.
 
-Keys wait while a function runs, up to 8 of them. Split long work into pieces, and do one in each `draw`.
-
-On the native build all apps run in the same loop as the system. A function that does not return stops the whole device there.
-
-The stack has 12 KB. Drawing takes up to 5 KB of it, so keep larger arrays in the app's memory.
+The stack has 12 KB and is shared with the system, so keep larger arrays in the app's memory.
 
 ## No global variables
 

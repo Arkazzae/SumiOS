@@ -2,7 +2,7 @@
 
 An app can ask a web service over HTTPS. You write down which hosts it asks, the owner may refuse them, and the system makes the request.
 
-> Only the native build does this. An official app that names only fixed hosts connects without a question. Any other app, such as one with an `account`, waits for the owner's consent: the device asks when it is opened for the first time, and again after an update that changes `network`. The owner can take the permission back from every app, and then a device answers every request with `OS_DENIED`. It has not been tried on a device yet, so write and test the app on the computer. [HTTPS requests](../reference/http.md) says what each build does.
+> The device has no network yet, so every request from it ends as offline: write and test the app on the computer. An official app that names only fixed hosts connects without a question. Any other app, such as one with an `account`, waits for the owner's consent: the device asks when it is opened for the first time, and again after an update that changes `network`. The owner can take the permission back from every app, and then a device answers every request with `OS_DENIED`. [HTTPS requests](../reference/http.md) has the details.
 
 <!-- frame
 typedef struct { int status; char answer[2048]; os_http_meta_t meta; char server[64]; } state_t;
@@ -25,7 +25,7 @@ Write each host in full. There is no `*`, and an address like `192.168.1.5` is r
 
 ## Ask and wait
 
-`os_http` starts a request and returns at once. `draw` then asks for the answer with `os_http_read` until it is there. Never wait in a loop: `draw` has 3 seconds, a request can take 60.
+`os_http` starts a request and returns at once. `draw` then asks for the answer with `os_http_read` until it is there. Never wait in a loop: nothing else runs while `draw` does, and a request can take 60 s.
 
 ```c
 #include <stdio.h>
