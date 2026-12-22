@@ -30,3 +30,4 @@ void otg_bulk_listen(void);
 uint32_t otg_read(uint32_t address);
 void otg_write(uint32_t address, uint32_t value);
 void otg_delay(unsigned us);
+uint64_t otg_chip(void); /* This chip's own number. Never show it to a computer. */

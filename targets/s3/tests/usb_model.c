@@ -75,6 +75,11 @@ void otg_delay(unsigned us)
         bus.invalid = true;
 }
 
+uint64_t otg_chip(void)
+{
+    return 0x123456789abc;
+}
+
 uint32_t otg_read(uint32_t address)
 {
     if (address < BASE || address >= BASE + 0x4000)

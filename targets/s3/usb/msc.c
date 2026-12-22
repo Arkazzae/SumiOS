@@ -476,6 +476,7 @@ static void command(const uint8_t *p, unsigned size)
         m->status = PHASE_ERROR;
     if (m->status)
         m->limit = m->blocks = 0;
+    m->view.open = m->phase == TAKE && m->blocks;
 }
 
 static uint8_t *slot(uint32_t block)
@@ -546,6 +547,9 @@ static void status(void)
 
 static void usb(void)
 {
+    bool collected = m->phase == SENT && otg_bulk_ready();
+    if (collected)
+        m->view.open = false;
     if (m->finishing || m->broken || m->view.suspended)
         return;
     if (m->phase == WEDGE) {
@@ -555,7 +559,7 @@ static void usb(void)
         }
         return;
     }
-    if (m->phase == SENT && otg_bulk_ready()) {
+    if (collected) {
         m->view.ejected |= m->ejecting;
         drop(COMMAND);
     }

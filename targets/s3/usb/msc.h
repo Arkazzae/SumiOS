@@ -29,6 +29,7 @@ typedef struct {
     bool configured, reading, writing, prevented, suspended;
     bool ejected;           /* and the computer has its answer */
     bool gone;              /* the card */
+    bool open;              /* a WRITE without its answer, until the next command */
 } msc_view_t;
 
 typedef struct {
