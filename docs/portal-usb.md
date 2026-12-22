@@ -4,7 +4,7 @@ The [Portal](portal.md) can use the Cardputer ADV's USB data cable as a private 
 
 ## Native build
 
-The [native package build](../targets/s3/net/README.md) has its own USB Ethernet driver and a smaller Portal for pairing and transferring files. Open System → C → P. It builds without ESP-IDF or TinyUSB. The instructions below apply to the ESP-IDF experiment.
+The [native package build](../targets/s3/net/README.md) has its own USB Ethernet driver and the same desktop. Files, Notes, Paint and the Terminal work there so far. Open System → C → P. It builds without ESP-IDF or TinyUSB. The instructions below apply to the ESP-IDF experiment.
 
 ## Build the ESP-IDF experiment
 

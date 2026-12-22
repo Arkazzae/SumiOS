@@ -8,6 +8,8 @@ typedef struct {
     unsigned paired;
 } s3_portal_view_t;
 
+/* What the screen shows. Only reads, so a picture may ask many times. The
+ * work and every change are in s3_portal_step, once per turn. */
 const s3_portal_view_t *s3_portal(void);
 void s3_portal_open(void);
 void s3_portal_close(void);

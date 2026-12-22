@@ -18,9 +18,9 @@
 #ifndef SVC_STACK_HANDLES
 #define SVC_STACK_HANDLES (SVC_CONNECTIONS + 1)
 #endif
-/* The Portal's three clients (CLIENTS in net/internal.h) count against
+/* The Portal's eight clients (CLIENTS in net/internal.h) count against
  * the same IP_TCP_MAX when the cable and a service link share a stack. */
-#define SVC_STACK_PORTAL 3
+#define SVC_STACK_PORTAL 8
 _Static_assert(SVC_STACK_HANDLES + SVC_STACK_PORTAL <= IP_TCP_MAX,
                "service handles must leave the Portal its TCP slots");
 

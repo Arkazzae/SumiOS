@@ -448,7 +448,7 @@ static void full(void)
 }
 
 /* Once the cable and a service link share this stack, the Portal's
- * three clients and every service handle are open at once within
+ * eight clients and every service handle are open at once within
  * IP_TCP_MAX. A service beyond its handles is told no room. Here the
  * server stands in for the Portal's browser on a device listener. */
 static void portal(void)

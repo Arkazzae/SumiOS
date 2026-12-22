@@ -1,14 +1,21 @@
-"""A local web address for the Portal of net_bridge, for portal.test.cjs.
+"""A local web address for the Portal of net_bridge, for the browser tests.
 
     python3 net_proxy.py build/host/net_bridge pl
 
-Each request goes over the simulated cable. Under /test/ the test reaches past it: `code` is what
-the device's screen shows, `update` puts the other version of the apps in place, and `seen` says
-whether a text was in any frame from the device."""
-import http.server
+Each connection of the browser is one over the simulated cable, with its bytes as they come, so
+opening, waiting, ending and cutting reach the browser as they would. Only Host and Origin change.
+Under /test/ the test reaches past the cable: `code` is what the device's screen shows, `update`
+puts the other version of the apps in place, `card` pulls the card out or puts it back, `seen` says
+whether a text was in any frame from the device, and `stats` what the connections went through."""
 import json
+import re
+import select
+import socket
+import socketserver
+import struct
 import sys
-import urllib.parse
+import threading
+import time
 
 LANGUAGE = sys.argv.pop(2)
 import test_net as net
@@ -20,44 +27,129 @@ NEWER = {"hosts": [LONG, "{server}"], "account": "server token* key?* region?",
          "auth": {"header": "X-Token", "value": "{token}", "hosts": ["{server}"]}}
 PLAIN = net.package("weather-of-15ch", "Weather", {"hosts": ["a.example.com"]})
 SERVICES = [net.package(name) for name in ("mail", "nami", "news")]
+stats = {"open": 0, "most": 0, "requests": 0, "cut": 0}
+counting = threading.Lock()
 
 
-class Handler(http.server.BaseHTTPRequestHandler):
-    def do_GET(self):
-        body = self.rfile.read(int(self.headers.get("Content-Length", 0)))
-        path = urllib.parse.urlsplit(self.path)
-        if path.path.startswith("/test/"):
-            return self.reply(200, "application/json", json.dumps(self.control(path, body)).encode())
-        kept = "".join(f"{key}: {self.headers[key]}\r\n" for key in ("Cookie", "Content-Type") if self.headers[key])
-        if self.headers["Origin"]:
-            kept += "Origin: http://192.168.77.1\r\n"
-        answer = cable.request(self.path, body, self.command, kept)
-        self.reply(answer.status, answer.getheader("Content-Type"), answer.data,
-                   {key: answer.getheader(key) for key in ("Set-Cookie", "Content-Security-Policy")})
+def count(**changes):
+    with counting:
+        for key, change in changes.items():
+            stats[key] += change
+        stats["most"] = max(stats["most"], stats["open"])
 
-    do_POST = do_PUT = do_GET
 
-    def control(self, path, body):
-        if path.path == "/test/code":
-            return cable.code.decode()
-        if path.path == "/test/update":
-            return bool(cable.exchange(b"xxx") or True)
-        return any(body in frame for frame in cable.frames)
+def readable(sock, seconds):
+    return bool(select.select([sock], [], [], seconds)[0])
 
-    def reply(self, status, kind, body, more={}):
-        self.send_response(status)
-        for key, value in {"Content-Type": kind, "Content-Length": len(body), **more}.items():
-            if value is not None:
-                self.send_header(key, value)
-        self.end_headers()
-        self.wfile.write(body)
 
-    def log_message(self, *args):
-        pass
+class Relay(socketserver.BaseRequestHandler):
+    stream = None
+
+    def handle(self):
+        try:
+            self.relay()
+        except (BrokenPipeError, ConnectionResetError):
+            if self.stream and not self.stream.reset:
+                self.stream.abort()
+        finally:
+            if self.stream:
+                count(open=-1)
+
+    def dial(self):
+        if not self.stream:
+            self.stream = net.Stream(cable, tries=60)
+            count(open=1)
+
+    def head(self):
+        """The head of the request, and what came with it. None when the connection ended first."""
+        data = b""
+        while b"\r\n\r\n" not in data:
+            if readable(self.request, 0.05):
+                more = self.request.recv(65536)
+                if not more:
+                    if self.stream:
+                        self.stream.close()
+                    return None
+                data += more
+                continue
+            self.dial()  # Open and silent, as a browser keeps one in advance.
+            self.stream.step()
+            if self.stream.ended or self.stream.reset:
+                return None
+        return data
+
+    def relay(self):
+        data = self.head()
+        if data is None:
+            return
+        line = data.split(b"\r\n", 1)[0].decode()
+        if " /test/" in line:
+            return self.control(line, data)
+        head, body = data.split(b"\r\n\r\n", 1)
+        address = b"127.0.0.1:%d" % server.server_address[1]
+        head = head.replace(b"Host: " + address, b"Host: 192.168.77.1").replace(
+            b"Origin: http://" + address, b"Origin: http://192.168.77.1")
+        self.dial()
+        count(requests=1)
+        s, sock = self.stream, self.request
+        s.send(head + b"\r\n\r\n" + body)
+        while True:
+            with cable.lock:
+                out, s.data = s.data, b""
+            if out:
+                sock.sendall(out)
+            if s.ended or s.reset:
+                break
+            if readable(sock, 0):
+                more = sock.recv(65536)
+                if not more:
+                    s.abort()  # The browser gave up.
+                    return
+                s.send(more)
+            elif not out:
+                s.step()
+                time.sleep(0.0005)
+        if s.reset:
+            count(cut=1)
+            sock.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, struct.pack("ii", 1, 0))
+            return
+        sock.shutdown(socket.SHUT_WR)
+        # The rest of an upload that is refused.
+        while readable(sock, 10) and not s.reset:
+            more = sock.recv(65536)
+            if not more:
+                break
+            s.send(more)
+        if not s.reset:
+            s.close()
+
+    def control(self, line, data):
+        head, body = data.split(b"\r\n\r\n", 1)
+        length = re.search(rb"content-length: (\d+)", head, re.I)
+        while length and len(body) < int(length[1]):
+            body += self.request.recv(65536)
+        what = line.split()[1].split("/")[2]
+        if what == "code":
+            answer = cable.code.decode()
+        elif what in ("update", "card"):
+            cable.command({"update": 3, "card": 4}[what])
+            answer = True
+        elif what == "stats":
+            answer = {**stats, "unanswered": cable.unanswered}
+        else:
+            answer = any(body in frame for frame in cable.frames)
+        answer = json.dumps(answer).encode()
+        self.request.sendall(b"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nConnection: close\r\n"
+                             b"Content-Length: %d\r\n\r\n" % len(answer) + answer)
+
+
+class Server(socketserver.ThreadingTCPServer):
+    daemon_threads = True
+    request_queue_size = 64
 
 
 cable = net.Cable(LANGUAGE, [net.partition(net.package("shop", declares=declares), PLAIN, *SERVICES)
                              for declares in (SHOP, NEWER)])
-server = http.server.HTTPServer(("127.0.0.1", 0), Handler)
-print(server.server_port, flush=True)
+server = Server(("127.0.0.1", 0), Relay)
+print(server.server_address[1], flush=True)
 server.serve_forever()

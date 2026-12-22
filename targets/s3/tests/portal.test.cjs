@@ -1,4 +1,4 @@
-// The account forms of the USB Portal's own page in a browser, against the real HTTP code over the
+// The account forms of /usb.html, the USB Portal's own page, in a browser, against the real HTTP code over the
 // simulated cable (net_proxy.py). Everything stays on loopback. Needs Playwright:
 //
 //     make build/host/net_bridge
@@ -58,17 +58,13 @@ async function test(browser, language, width, pictures) {
       await idle()
     }
 
-    await page.goto(base)
+    await page.goto(base + '/usb.html')
     await fits('pair')
     await page.fill('#code', await control('code'))
     await press(language === 'pl' ? 'Połącz' : 'Pair')
-    await page.locator('#files').waitFor()
-    await idle()
-    await fits('files')
-    await press(w.accounts)
     await row('Shop').waitFor()
     await idle()
-    assert.equal(await page.locator('#files').isHidden(), true)
+    assert.equal(await page.locator('#accounts-title').textContent(), w.accounts)
     assert.equal(await page.locator('#apps .row').count(), 5)
     assert.equal(await page.locator('#apps small', { hasText: w.pending }).count(), 2)
     await fits('list')
@@ -118,7 +114,7 @@ async function test(browser, language, width, pictures) {
 
     // A new version asks again and says what is new. What was typed stays.
     await control('update')
-    await press(w.accounts)
+    await page.reload()
     await row('Shop').locator('small', { hasText: w.pending }).waitFor()
     await idle()
     await open('Shop')

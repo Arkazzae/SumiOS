@@ -53,6 +53,7 @@ if [ "$#" -eq 1 ]; then
     sanitize="-fsanitize=address,undefined -fno-sanitize-recover=undefined"
     shell_objects host cc $sanitize
     "$python" -BS net/page.py "$out/s3_page.h"
+    "$python" -BS ../../tools/portal/pack.py "$out/portal_web.c"
     shell_objects board "$cc" $freestanding -Dsnprintf=s3_snprintf
     # Compile each app with its own dictionary. Do not pick up tests or stale objects.
     panel_objects "$out/panel-apps" $sanitize

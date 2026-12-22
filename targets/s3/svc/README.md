@@ -78,8 +78,8 @@ table to 127.0.0.1.
 * Two handles, `SVC_CONNECTIONS` plus one that may still be closing,
   each with a static 2,920-byte receive buffer (the window it offers) and
   a 1,024-byte send buffer, room for two TLS records. A static assert
-  keeps three of the stack's six TCP slots (`IP_TCP_MAX`) for the
-  Portal's three clients. Today the Portal runs its own stack in the
+  keeps eight of the stack's ten TCP slots (`IP_TCP_MAX`) for the
+  Portal's eight clients. Today the Portal runs its own stack in the
   page it borrows, so the limit only matters once a Wi-Fi link and the
   cable share one stack.
 * A dotted IPv4 address or a cached name connects at once. Any other
@@ -385,7 +385,7 @@ The largest BSS users of the board with Weather linked, from
 
 | Symbol | File | Bytes | What it is | Shared |
 |---|---|---:|---|---|
-| `page` | `app_host.c` | 65,536 | the app page | The open app (up to 48 KiB) and above it the service room's loan, or with no app open the shell's frame (56,896), the Portal (59,132), SD and USB staging or the tour. |
+| `page` | `app_host.c` | 65,536 | the app page | The open app (up to 48 KiB) and above it the service room's loan, or with no app open the shell's frame (56,896), the Portal (59,208), SD and USB staging or the tour. |
 | `pixels` | `desktop.c` | 65,280 | the panel's frame buffer | Drawn every frame. The store borrows it to mount at boot. |
 | `p` | `playback.c` | 49,000 | the music player and MP3 decoder | In use while music plays, over the shell and every app. |
 | `pool` | `svc/room.c` | 24,272 | the service connection | Room |
@@ -414,10 +414,10 @@ spare BSS next to a connection. Places that could hold it:
 * **The app page.** With an app open, the page above the app's own
   memory is free: 65,464 bytes above Weather, 46,576 above News, 46,688
   above Chat, 25,188 above Nami. With no app open the shell's frame
-  leaves 8,640 bytes and the Portal 6,404, less than one record buffer.
+  leaves 8,640 bytes and the Portal 6,328, less than one record buffer.
   Services also run with no app open (the Store, the update), and a
   Weather fiber outlives the app that asked (`app_hold` is a stand-in).
-* **Sharing with the Portal.** The Portal takes 59,132 of the page
+* **Sharing with the Portal.** The Portal takes 59,208 of the page
   whenever the cable is up, and only with no app open.
 * **The player buffer.** Music plays over everything, including while
   a forecast loads.
@@ -490,7 +490,7 @@ The room and the Portal take turns on the page. The Portal can only
 start with no app open, so after a recall. While the Portal is up, the
 static part still serves services. The one other thing they would share
 is the TCP table once the cable and a Wi-Fi link use one stack: the
-Portal's three clients and the two service handles stay within
+Portal's eight clients and the two service handles stay within
 `IP_TCP_MAX`.
 
 [`test_svc_room.c`](../tests/test_svc_room.c) checks the rules under
@@ -502,7 +502,7 @@ stack with and without an app, two tasks sharing the connection, a
 task that ends holding the connection, News and Nami's buffers on the
 page above Nami, a reused gap, and the Portal recalling the page from
 Chat in the middle of a request. [`test_svc_stack.c`](../tests/test_svc_stack.c)
-runs three Portal clients and both service handles on one stack at
+runs eight Portal clients and both service handles on one stack at
 once, both carrying data, with a third service handle refused, and
 back-to-back connections.
 

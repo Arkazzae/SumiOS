@@ -62,7 +62,7 @@ test_files="-DS3_FILE_TEST tests/card_model.c tests/files_disk.c tests/vault_ran
 vault="vault.c vault_gcm.c crypto/ghash.c"
 hid="usb/hid.c usb/otg.c usb/turn.c"
 portal="../../components/portal/src"
-network="usb/ncm.c net/portal.c net/link.c net/http.c ip/core.c ip/tcp.c
+network="usb/ncm.c net/portal.c net/link.c net/http.c $out/portal_web.c ip/core.c ip/tcp.c
          $portal/auth.c $portal/request.c $portal/name.c $portal/json.c $portal/mdns.c"
 awake=../../components/system/src/awake.c
 keymap=../../components/system/src/keymap.c
@@ -117,7 +117,7 @@ interactive_objects() (
         obj="$shared/$n-${src##*/}.o"
         extra=
         case "$src" in
-            net/*|ip/*|usb/ncm.c|"$portal"/*)
+            net/*|ip/*|usb/ncm.c|"$portal"/*|"$out"/portal_web.c)
                 obj="$shared/s3shell-net-$n-${src##*/}.o"
                 extra=-Dsnprintf=s3_snprintf ;;
             # The library of apps on the card and the list of official

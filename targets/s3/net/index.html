@@ -12,10 +12,9 @@ h1{font-size:clamp(23px,5vw,32px);letter-spacing:-1px;margin:6px 0 12px;line-hei
 input,button,a{font:inherit;color:inherit}input{min-width:0;width:100%;border:1px solid #91aaa4;border-radius:10px;padding:12px}
 #code{letter-spacing:.24em;font:600 24px monospace;text-align:center}button{border:0;border-radius:10px;background:#123d38;color:white;padding:13px 18px;font-weight:600;cursor:pointer;white-space:nowrap}button:hover{background:#176458}
 button.alt{color:#104c43;background:#d7eae4;padding:9px 13px}a{color:#096450}input:focus,button:focus,a:focus{outline:3px solid #22b9a2;outline-offset:3px}
-#path{overflow-wrap:anywhere;flex:1;font-family:monospace;font-size:19px}#list{margin:16px 0}#list .row{padding:10px 0;border-bottom:1px solid #d5dfdc}
-#list .row :first-child{overflow-wrap:anywhere;white-space:normal;margin-right:auto;text-align:left}form{margin:20px 0}
+form{margin:20px 0}
 #msg{color:#87391b;min-height:1.5em}footer{margin-top:24px;color:#57746f;font-size:14px}button:disabled{opacity:.5}
-nav{display:flex;gap:8px;margin-bottom:18px}nav button[aria-pressed=true],button.primary{color:white;background:#123d38}
+button.primary{color:white;background:#123d38}
 #apps .row{padding:10px 0;border-bottom:1px solid #d5dfdc}#apps b,#account p{overflow-wrap:anywhere}#apps b{margin-right:auto}
 .svc-settings{display:block}fieldset:empty{display:none}fieldset{border:1px solid #c2d1cd;border-radius:10px;margin:0 0 16px;padding:14px;min-width:0}
 legend{display:flex;align-items:center;gap:12px;font-weight:600;overflow-wrap:anywhere}label{display:block;margin-bottom:10px}
@@ -32,16 +31,8 @@ label.check{display:flex;align-items:center;gap:10px}label.check input{order:-1;
 <h1 id="title"></h1><label for="code" id="hint"></label>
 <form id="pair"><input id="code" autocomplete="one-time-code" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" required placeholder="000000"><button id="submit"></button></form>
 </section>
-<nav id="tabs" hidden><button class="alt" id="tab-files"></button><button class="alt" id="tab-accounts"></button></nav>
 <section id="accounts" hidden>
-<h1 id="accounts-title"></h1><div id="apps"></div><div id="account"></div>
-</section>
-<section id="files" hidden>
-<small id="status"></small><h1>microSD</h1>
-<div class="row"><button id="up" class="alt"></button><b id="path"></b><button class="alt" id="reload"></button></div>
-<div id="list"></div><button id="next" hidden></button>
-<form id="upload"><input id="file" type="file" required><button id="send"></button></form>
-<small id="safe"></small>
+<small id="status"></small><h1 id="accounts-title"></h1><div id="apps"></div><div id="account"></div>
 </section>
 <div id="msg" role="status"></div>
 <footer id="note"></footer>
@@ -49,7 +40,7 @@ label.check{display:flex;align-items:center;gap:10px}label.check input{order:-1;
 <script>
 'use strict';
 const $=id=>document.getElementById(id);
-let pl=navigator.language.startsWith('pl'), folder='/', next;
+let pl=navigator.language.startsWith('pl');
 const say=(en,polish)=>pl?polish:en;
 /* account-form.js */
 function labels(){
@@ -57,25 +48,17 @@ function labels(){
   for(const [id,en,polish] of [
     ['title','Pair with your Cardputer','Połącz z Cardputerem'],
     ['hint','Enter the six digits on the device.','Wpisz sześć cyfr z ekranu urządzenia.'],
-    ['submit','Pair','Połącz'],['logout','Sign out','Wyloguj'],['reload','Refresh','Odśwież'],
-    ['up','Up','Wyżej'],['next','More files','Więcej plików'],['send','Upload','Wyślij'],
-    ['safe','Choose a new file name. Existing files are kept.','Wybierz nową nazwę pliku. Istniejące pliki pozostaną bez zmian.'],
+    ['submit','Pair','Połącz'],['logout','Sign out','Wyloguj'],
     ['note','Use a trusted USB cable and computer. Esc on the Cardputer ends the session.','Używaj zaufanego kabla i komputera. Esc na Cardputerze zamyka sesję.']
   ]) $(id).textContent=say(en,polish);
-  $('tab-files').textContent='microSD';
-  $('tab-accounts').textContent=$('accounts-title').textContent=t('netAccounts');
+  $('accounts-title').textContent=t('netAccounts');
 }
-function tab(name){
-  for(const id of ['files','accounts']){
-    $(id).hidden=id!==name;$('tab-'+id).setAttribute('aria-pressed',id===name);
-  }
-  $('account').replaceChildren();$('apps').replaceChildren();
-}
+function clear(){$('account').replaceChildren();$('apps').replaceChildren()}
 function show(paired){
   $('login').hidden=paired;
-  $('tabs').hidden=$('logout').hidden=!paired;
-  tab(paired&&'files');
-  if(!paired){$('code').value='';$('list').replaceChildren();$('file').value='';folder='/';$('code').focus()}
+  $('accounts').hidden=$('logout').hidden=!paired;
+  clear();
+  if(!paired){$('code').value='';$('code').focus()}
 }
 async function request(path,options){
   const res=await fetch('/api/'+path,options);
@@ -87,9 +70,7 @@ async function request(path,options){
       code:say('Check the code on the device.','Sprawdź kod na urządzeniu.'),
       auth:say('Pair again to continue.','Połącz ponownie, aby kontynuować.'),
       wait:say('Too many tries. Wait and try again.','Za dużo prób. Odczekaj przed kolejną próbą.'),
-      card:say('Insert a microSD card and refresh.','Włóż kartę microSD i odśwież.'),
-      exists:say('A file with this name already exists.','Plik o tej nazwie już istnieje.'),
-      path:say('This path is unavailable.','Ta ścieżka jest niedostępna.')
+      card:say('Insert a microSD card and refresh.','Włóż kartę microSD i odśwież.')
     };
     const service={'-4':t('netDenied'),'-6':t('netLimit'),'-8':say(
       'The app or its server changed. Open its form again and type the password again.',
@@ -106,31 +87,13 @@ async function run(action){
   catch(e){$('msg').textContent=e instanceof TypeError?say('Check the USB connection.','Sprawdź połączenie USB.'):e.message}
   finally{busy=false}
 }
-const child=name=>folder==='/'?'/'+name:folder+'/'+name;
-async function list(path,after=0){
-  const result=await request('files?'+new URLSearchParams({path,after}));
-  if(!after)$('list').replaceChildren();
-  folder=path;$('path').textContent=path;$('up').disabled=path==='/';
-  for(const item of result.entries){
-    const row=document.createElement('div'), target=child(item.name);
-    row.className='row';
-    const link=document.createElement(item.dir?'button':'a');
-    link.textContent=item.name+(item.dir?'/':'');
-    if(item.dir){link.className='alt';link.onclick=()=>run(()=>list(target))}
-    else{link.href='/api/file?'+new URLSearchParams({path:target});link.download=item.name}
-    const size=document.createElement('small');
-    size.textContent=item.dir?'':item.size.toLocaleString()+' B';
-    row.append(link,size);$('list').append(row);
-  }
-  next=result.next;$('next').hidden=!next;
-}
 async function service(id,action,rest=''){
   if(new TextEncoder().encode(rest).length>=4096)throw new Error(t('netLimit'));
   return request('service',{method:'POST',body:[id,action,rest].join('\n')});
 }
 async function apps(){
   const {apps}=await request('apps');
-  tab('accounts');
+  clear();
   if(!apps.length)$('apps').textContent=say('No installed app needs an account.','Żadna zainstalowana aplikacja nie potrzebuje konta.');
   for(const app of apps)$('apps').append(h('div',{class:'row'},h('b',{text:app.name}),
     h('small',{text:app.agreed===false?say('Not agreed yet','Bez zgody'):''}),
@@ -204,21 +167,11 @@ async function declared(app,send){
 async function start(){
   const s=await request('hello');pl=s.language==='pl';labels();show(s.paired);
   $('status').textContent='SumiOS '+s.version+' · USB';
-  if(s.paired)await list(folder);
+  if(s.paired)await apps();
 }
-$('up').onclick=()=>run(()=>list(folder.slice(0,folder.lastIndexOf('/'))||'/'));
-$('next').onclick=()=>run(()=>list(folder,next));
-$('tab-files').onclick=()=>run(async()=>{tab('files');await list(folder)});
-$('tab-accounts').onclick=()=>run(apps);
-$('reload').onclick=()=>run(()=>list(folder));
 $('pair').onsubmit=e=>{e.preventDefault();run(async()=>{
   await request('pair',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({code:$('code').value})});
   $('code').value='';await start();
-})};
-$('upload').onsubmit=e=>{e.preventDefault();run(async()=>{
-  const file=$('file').files[0];
-  await request('file?'+new URLSearchParams({path:child(file.name)}),{method:'PUT',body:file});
-  $('file').value='';await list(folder);
 })};
 $('logout').onclick=()=>run(async()=>{await request('logout',{method:'POST'});show(false)});
 labels();run(start);

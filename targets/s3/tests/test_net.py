@@ -1,6 +1,7 @@
 """Run a private Ethernet peer against the native controller and a FAT32 image."""
 import base64
 from contextlib import redirect_stdout
+import gzip
 import hashlib
 import http.client
 import io
@@ -10,16 +11,20 @@ import struct
 import subprocess
 import sys
 import tempfile
+import threading
 import unittest
+import urllib.parse
 import zlib
 from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT / "tools/sumi"))
 sys.path.insert(0, str(ROOT / "tools/apps"))
+sys.path.insert(0, str(ROOT / "tools/portal"))
 sys.path.insert(0, str(ROOT / "targets/s3/net"))
 import build
 import network
+import pack
 import page as built_page
 import sumi
 
@@ -89,8 +94,13 @@ def partition(*packages):
 
 
 class Cable:
+    """The host's end of the cable. Every frame from the device is checked and TCP goes to its Stream."""
+
     def __init__(self, language="en", images=()):
         self.frames = []
+        self.streams = {}
+        self.unanswered = 0  # SYNs, which cost a browser a second each.
+        self.lock = threading.RLock()
         with tempfile.TemporaryDirectory() as folder:
             paths = [Path(folder) / str(i) for i in range(len(images))]
             for path, image in zip(paths, images):
@@ -121,89 +131,169 @@ class Cable:
             out.append(frame)
         self.code = self.p.stdout.read(6)
         self.state, self.sessions = self.p.stdout.read(2)
+        for frame in out:
+            if frame[12:14] == b"\x08\0" and frame[23] == 6:
+                assert frame[:6] == self.peer and frame[30:34] == PEER
+                segment = frame[34:14 + u16(frame, 16)]
+                stream = self.streams.get(u16(segment, 2))
+                if stream:
+                    stream.arrive(segment)
         return out
 
     def exchange(self, frame=b""):
-        self.p.stdin.write(struct.pack("<H", len(frame)) + (frame if len(frame) >= 14 else b""))
-        self.p.stdin.flush()
-        return self.read()
+        with self.lock:
+            self.p.stdin.write(struct.pack("<H", len(frame)) + (frame if len(frame) >= 14 else b""))
+            self.p.stdin.flush()
+            return self.read()
+
+    def command(self, code):
+        """What net_bridge does for a frame of this size."""
+        return self.exchange(b"x" * code)
+
+    def second(self):
+        return self.command(0)
+
+    def tick(self):
+        return self.command(5)
 
     def send(self, data, dest=None):
         return self.exchange((dest or self.device) + self.peer + b"\x08\0" + data)
 
     def tcp(self, frame):
-        result = [p for p in self.send(frame) if p[23] == 6]
-        assert len(result) <= 1
-        if result:
-            p = result[0]
-            assert p[:6] == self.peer and p[30:34] == PEER
-            return p[34:14 + u16(p, 16)]
-        return b""
+        """The TCP segments that come back for one."""
+        return [p[34:14 + u16(p, 16)] for p in self.send(frame) if p[23] == 6]
 
     def request(self, *args, **kwargs):
         return Stream(self).request(*args, **kwargs)
 
 
 class Stream:
-    def __init__(self, wire):
+    """One TCP connection of the host. Many can be open on the cable."""
+
+    def __init__(self, wire, tries=8):
         self.wire = wire
-        wire.port += 1
-        self.port, self.seq, self.ack = wire.port, 0xfffffff0, 0
-        syn = self.packet(b"", 2, b"\x02\x04\x05\xb4")
-        reply = wire.tcp(syn)
-        assert reply[13] == 18 and u16(reply, 2) == self.port
-        assert wire.tcp(syn) == reply
+        with wire.lock:
+            wire.port += 1
+            self.port = wire.port
+            wire.streams[self.port] = self
+        self.seq, self.ack, self.una, self.window = 0xfffffff0, None, 0xfffffff0, 0
+        self.data = b""
+        self.owed = 0       # Segments not acknowledged yet.
+        self.repeated = 0   # Segments that came again.
+        self.ended = self.reset = False
+        for _ in range(tries):
+            wire.tcp(self.packet(flags=2, options=b"\x02\x04\x05\xb4"))
+            if self.ack is not None:
+                break
+            wire.unanswered += 1
+            wire.second()
+        else:
+            raise TimeoutError("no answer to a SYN")
         self.seq += 1
-        self.ack = (int.from_bytes(reply[4:8], "big") + 1) & 0xffffffff
         assert not wire.tcp(self.packet())
 
+    def arrive(self, segment):
+        flags, number = segment[13], int.from_bytes(segment[4:8], "big")
+        if flags & 4:
+            self.reset = True
+            return
+        self.window = u16(segment, 14)
+        if flags & 2:
+            assert flags == 18 and segment[20:24] == b"\x02\x04\x05\xb4"
+            self.ack = (number + 1) & 0xffffffff
+            return
+        self.una = int.from_bytes(segment[8:12], "big")
+        body = segment[(segment[12] >> 4) * 4:]
+        if number != self.ack:
+            assert (self.ack - number) & 0xffffffff < 1 << 20, "a gap"
+            self.repeated += 1
+            return
+        self.ack = (self.ack + len(body) + (flags & 1)) & 0xffffffff
+        self.data += body
+        self.owed += bool(body) or flags & 1
+        if flags & 1:
+            self.ended = True
+
     def packet(self, data=b"", flags=16, options=b""):
-        seg = struct.pack("!HHIIBBHHH", self.port, 80, self.seq, self.ack,
+        seg = struct.pack("!HHIIBBHHH", self.port, 80, self.seq, self.ack or 0,
                           (20 + len(options)) * 4, flags, 8192, 0, 0) + options + data
         return ip(6, transport(6, seg))
 
-    def send(self, data):
-        res = self.wire.tcp(self.packet(data, 24))
-        self.seq = (self.seq + len(data)) & 0xffffffff
-        if res:
-            assert int.from_bytes(res[8:12], "big") == self.seq
-        return res
+    def step(self):
+        """Acknowledge what came, or let time pass."""
+        with self.wire.lock:
+            if self.owed:
+                self.owed = 0
+                self.wire.tcp(self.packet())
+            else:
+                self.wire.tick()
 
-    def collect(self, pkt):
-        result = b""
-        for _ in range(128):
-            assert pkt and not pkt[13] & 4 and int.from_bytes(pkt[4:8], "big") == self.ack
-            body = pkt[(pkt[12] >> 4) * 4:]
-            result += body
-            self.ack = (self.ack + len(body) + (pkt[13] & 1)) & 0xffffffff
-            if pkt[13] & 1:
-                last = self.wire.tcp(self.packet(flags=17))
-                assert last[13] == 16
-                break
-            pkt = self.wire.tcp(self.packet())
-        else:
-            raise AssertionError("response did not end")
-        return result
+    def send(self, data, split=1460, patience=4000):
+        """As far as the device's window goes, piece by piece."""
+        while data and not self.reset:
+            with self.wire.lock:
+                free = self.window - (self.seq - self.una & 0xffffffff)
+                piece = data[:min(split, max(free, 0))]
+                if piece:
+                    frame = self.packet(piece, 24)
+                    self.seq = (self.seq + len(piece)) & 0xffffffff
+                    self.owed = 0
+                    self.wire.tcp(frame)
+                    data = data[len(piece):]
+            if not piece:
+                self.step()
+                patience -= 1
+                assert patience, "the window stays closed"
+        return self
 
-    def response(self, pkt):
-        result = self.collect(pkt)
+    def finish(self, patience=8000):
+        """The whole answer. Raises when the device cut it off."""
+        while not self.ended and not self.reset:
+            self.step()
+            patience -= 1
+            assert patience, "the answer did not end"
+        if self.reset:
+            raise ConnectionResetError
+        self.close()
+        return self.data
+
+    def close(self):
+        """The host's own end. Closed again, the place on the device is free."""
+        self.wire.tcp(self.packet(flags=17))
+        self.seq = (self.seq + 1) & 0xffffffff
+
+    def abort(self):
+        self.wire.tcp(self.packet(flags=4))
+
+    def response(self):
+        data = self.finish()
 
         class Socket:
             def makefile(self, mode):
-                return io.BytesIO(result)
+                return io.BytesIO(data)
 
         response = http.client.HTTPResponse(Socket())
         response.begin()
         response.data = response.read()
-        assert int(response.getheader("Content-Length")) == len(response.data)
+        if response.status != 304:
+            assert int(response.getheader("Content-Length")) == len(response.data)
+        assert response.getheader("Connection") == "close"
+        for name, value in PROTECTION.items():
+            assert response.getheader(name) == value, name
+        assert "frame-ancestors 'none'" in response.getheader("Content-Security-Policy")
         return response
 
-    def request(self, path, body=b"", method="GET", headers="", host="192.168.77.1", split=1420):
-        request = (f"{method} {path} HTTP/1.1\r\nHost: {host}\r\n{headers}"
-                   f"Content-Length: {len(body)}\r\n\r\n").encode() + body
-        for off in range(0, len(request), split):
-            pkt = self.send(request[off:off + split])
-        return self.response(pkt)
+    def ask(self, path, body=b"", method="GET", headers="", host="192.168.77.1", split=1460, length=None):
+        """Send a request, and the answer is for later."""
+        size = len(body) if length is None else length
+        return self.send((f"{method} {path} HTTP/1.1\r\nHost: {host}\r\n{headers}"
+                          f"Content-Length: {size}\r\n\r\n").encode() + body, split)
+
+    def request(self, *args, **kwargs):
+        return self.ask(*args, **kwargs).response()
+
+
+PROTECTION = {"X-Content-Type-Options": "nosniff", "X-Frame-Options": "DENY", "Referrer-Policy": "no-referrer"}
 
 
 class Portal(unittest.TestCase):
@@ -251,8 +341,8 @@ class Portal(unittest.TestCase):
     def test_name_and_page(self):
         self.assertIn(b"\x04sumi\x05local\0", self.w.initial)
         for _ in range(5):
-            self.w.exchange()
-        page = self.w.request("/", host="sumi.local")
+            self.w.second()
+        page = self.w.request("/usb.html", host="sumi.local")
         self.assertEqual(page.status, 200)
         self.assertEqual(page.data, built_page.build())
         js = page.data.split(b"<script>")[1].split(b"</script>")[0]
@@ -263,23 +353,69 @@ class Portal(unittest.TestCase):
         answers = self.w.send(ip(17, udp, dst=GROUP), bytes.fromhex("01005e0000fb"))
         self.assertTrue(any(LOCAL in p[42:] for p in answers))
 
+    def test_desktop(self):
+        """Every file of the bundle, as the release's Portal sends it."""
+        for name in pack.files():
+            answer = self.w.request("/" + name)
+            self.assertEqual((answer.status, answer.getheader("Content-Encoding"), answer.getheader("Cache-Control")),
+                             (200, "gzip", "no-cache"), name)
+            self.assertEqual(gzip.decompress(answer.data), pack.content(name), name)
+            self.assertEqual(answer.getheader("Content-Type"), pack.TYPES[Path(name).suffix])
+            self.assertEqual("wasm-unsafe-eval" in answer.getheader("Content-Security-Policy"),
+                             name == "terminal-worker.js")
+            tag = answer.getheader("ETag")
+            self.assertEqual(tag, '"%s"' % hashlib.sha256(answer.data).hexdigest()[:16])
+            for match, status in ((tag, 304), (f'"0", W/{tag}', 304), ("*", 304), ('"0"', 200)):
+                again = self.w.request("/" + name, headers=f"If-None-Match: {match}\r\n")
+                self.assertEqual((again.status, again.getheader("ETag"), len(again.data)),
+                                 (status, tag, 0 if status == 304 else len(answer.data)))
+        self.assertEqual(self.w.request("/").data, self.w.request("/index.html").data)
+        self.assertEqual(self.w.request("/?a=1").status, 200)
+        for path in ("/missing", "/index.htm", "/app.js/", "/usb.htm", "/../app.js"):
+            answer = self.w.request(path)
+            self.assertEqual((answer.status, answer.getheader("Content-Type")), (404, "text/html; charset=utf-8"), path)
+        self.assertEqual(self.w.request("/x/mail/portal.json").status, 404)
+        self.assertEqual(self.w.request("/", method="POST", headers="Origin: http://192.168.77.1\r\n").status, 404)
+
     def test_access(self):
         w = self.w
-        self.assertEqual(w.request("/", host="another.local").status, 403)
+        self.assertEqual(w.request("/", host="another.local").status, 421)
         self.assertEqual(w.request("/api/status").status, 401)
         self.assertEqual(w.request("/api/pair", b"{}", "POST", "Origin: http://other\r\n").status, 403)
         self.assertEqual(w.request("/", headers="Host: sumi.local\r\n").status, 400)
         self.assertEqual(w.request("/", headers="Transfer-Encoding: chunked\r\n").status, 400)
+        self.assertEqual(w.request("/", headers="X: " + "x" * 2700 + "\r\n").status, 200)
+        self.assertEqual(w.request("/", headers="X: " + "x" * 3000 + "\r\n").status, 400)
         self.assertFalse(json.loads(w.request("/api/hello").data)["paired"])
         self.login()
-        self.assertTrue(json.loads(w.request("/api/hello", headers=self.cookie).data)["paired"])
-        result = w.request("/api/status", headers=self.auth)
-        self.assertEqual(json.loads(result.data)["battery"]["percent"], 67)
+        hello = json.loads(w.request("/api/hello", headers=self.cookie).data)
+        self.assertEqual(hello, {"name": "SumiOS", "version": (ROOT / "version.txt").read_text().strip(),
+                                 "language": "en", "paired": True})
+        self.assertEqual(json.loads(w.request("/api/status", headers=self.auth).data), {
+            "version": hello["version"], "language": "en", "time": 1700000000, "zone": 60,
+            "battery": {"percent": 67, "charging": False}, "usb": True, "wifi": None, "app": None, "dev": False})
         self.assertEqual(w.request("/api/logout", method="POST", headers=self.cookie).status, 403)
-        self.assertEqual(w.request("/api/logout", method="POST", headers=self.cookie +
+        self.assertEqual(w.request("/api/logout", b"{}", "POST", self.cookie +
                                    "Origin: http://192.168.77.1\r\n").status, 200)
         self.assertEqual(w.sessions, 0)
         self.assertEqual(w.request("/api/status", headers=self.auth).status, 401)
+
+    def test_routes(self):
+        """What this build does not have says so in the words the desktop knows."""
+        self.login()
+        for method, path, status, answer in (
+                ("GET", "/api/extensions", 200, {"extensions": [], "folders": {}}),
+                ("GET", "/api/dev", 200, {"on": False}),
+                ("POST", "/api/dev/system", 403, {"error": "dev_off"}),
+                ("GET", "/api/settings", 404, {"error": "missing"}),
+                ("GET", "/api/store", 404, {"error": "missing"}),
+                ("POST", "/api/apps", 404, {"error": "missing"}),
+                ("GET", "/api/screen", 404, {"error": "missing"}),
+                ("GET", "/api/nothing", 404, {"error": "missing"}),
+                ("PUT", "/api/status", 405, {"error": "bad_request"}),
+                ("HEAD", "/api/hello", 405, {"error": "bad_request"})):
+            reply = self.w.request(path, b"{}" if method == "POST" else b"", method, self.auth)
+            self.assertEqual((reply.status, json.loads(reply.data)), (status, answer), path)
 
     def test_lock(self):
         for _ in range(3):
@@ -287,24 +423,10 @@ class Portal(unittest.TestCase):
         locked = self.w.request("/api/pair", b'{"code":"' + self.w.code + b'"}', "POST")
         self.assertEqual(locked.status, 429)
         self.assertGreater(int(locked.getheader("Retry-After")), 0)
+        self.assertEqual(json.loads(locked.data), {"error": "wait", "wait": int(locked.getheader("Retry-After"))})
         for _ in range(31):
-            self.w.exchange()
+            self.w.second()
         self.login()
-
-    def test_files(self):
-        self.login()
-        target = "/api/file?path=/notes%20test.txt"
-        data = bytes(range(251)) * 19
-        sent = self.w.request(target, data, "PUT", self.auth, split=511)
-        self.assertEqual(sent.status, 200, sent.data)
-        self.assertEqual(json.loads(sent.data)["size"], len(data))
-        self.assertEqual(self.w.request(target, b"other", "PUT", self.auth).status, 409)
-        self.assertEqual(self.w.request(target, headers=self.cookie).data, data)
-        result = self.w.request("/api/files?path=/", headers=self.auth)
-        self.assertIn("notes test.txt", [item["name"] for item in json.loads(result.data)["entries"]])
-        for path in ("/vpn/a", "/accounts/a", "/CHAT.TXT", "/../file", "/sumiOS.upd", "/x%00"):
-            reply = self.w.request("/api/file?path=" + path, b"x", "PUT", self.auth)
-            self.assertIn(reply.status, (400, 403), path)
 
     def test_cli(self):
         """Route the real CLI and Python HTTP library through the simulated cable."""
@@ -321,10 +443,7 @@ class Portal(unittest.TestCase):
                 pass
 
             def makefile(self, mode):
-                stream = Stream(wire)
-                for off in range(0, len(self.data), 1024):
-                    reply = stream.send(bytes(self.data[off:off + 1024]))
-                return io.BytesIO(stream.collect(reply))
+                return io.BytesIO(Stream(wire).send(bytes(self.data)).finish())
 
             def close(self):
                 pass
@@ -353,41 +472,18 @@ class Portal(unittest.TestCase):
             run("logout")
             self.assertEqual(wire.sessions, 0)
 
-    def test_two_writers(self):
-        self.login()
-        target = "/api/file?path=/new.txt"
-        stream = Stream(self.w)
-        first = (f"PUT {target} HTTP/1.1\r\nHost: 192.168.77.1\r\n{self.auth}"
-                 "Content-Length: 4\r\n\r\nba").encode()
-        self.assertEqual(stream.send(first)[13], 16)
-        other = self.w.request(target, b"saved", "PUT", self.auth)
-        self.assertEqual(other.status, 200)
-        self.assertEqual(stream.response(stream.send(b"ck")).status, 409)
-        self.assertEqual(self.w.request(target, headers=self.cookie).data, b"saved")
-
-    def test_logout_during_upload(self):
-        self.login()
-        target = "/api/file?path=/interrupt.txt"
-        stream = Stream(self.w)
-        first = (f"PUT {target} HTTP/1.1\r\nHost: 192.168.77.1\r\n{self.auth}"
-                 "Content-Length: 1100\r\n\r\n").encode() + b"x" * 1000
-        self.assertEqual(stream.send(first)[13], 16)
-        self.assertEqual(self.w.request("/api/logout-all", method="POST", headers=self.auth).status, 200)
-        self.assertEqual(stream.response(stream.send(b"y" * 100)).status, 401)
-        self.login()
-        self.assertEqual(self.w.request(target, headers=self.auth).status, 404)
-
     def test_body_length(self):
         self.login()
         target = "/api/file?path=/size.txt"
         head = (f"PUT {target} HTTP/1.1\r\nHost: 192.168.77.1\r\n{self.auth}").encode()
-        for headers, status in [(b"", 411), (b"Content-Length: 0\r\n", 400),
-                                (b"Content-Length: 4\r\nContent-Length: 4\r\n", 400),
-                                (b"Content-Length: 4294967296\r\n", 400)]:
-            stream = Stream(self.w)
-            answer = stream.send(head + headers + b"\r\ndata")
-            self.assertEqual(stream.response(answer).status, status)
+        for headers in (b"", b"Content-Length: 4\r\nContent-Length: 4\r\n", b"Content-Length: 4294967296\r\n",
+                        b"Content-Length: -1\r\n", b"Content-Length: 3\r\n"):
+            self.assertEqual(Stream(self.w).send(head + headers + b"\r\ndata").response().status, 400)
             self.assertEqual(self.w.request(target, headers=self.auth).status, 404)
+        # What comes after an empty body belongs to no request.
+        self.assertEqual(Stream(self.w).send(head + b"Content-Length: 0\r\n\r\ndata").response().status, 200)
+        answer = self.w.request(target, headers=self.auth)
+        self.assertEqual((answer.status, answer.data), (200, b""))
 
     def test_retransmit_and_cancel(self):
         self.login()
@@ -396,32 +492,478 @@ class Portal(unittest.TestCase):
         head = (f"PUT {target} HTTP/1.1\r\nHost: 192.168.77.1\r\n{self.auth}"
                 "Content-Length: 900\r\n\r\n").encode()
         first = stream.packet(head + b"a"*600, 24)
-        ack = stream.send(head + b"a"*600)
-        self.assertEqual(self.w.tcp(first), ack)
-        self.w.tcp(stream.packet(flags=4))
+        stream.send(head + b"a"*600)
+        ack = self.w.tcp(first)
+        self.assertEqual(int.from_bytes(ack[0][8:12], "big"), stream.seq)
+        stream.abort()
         self.assertEqual(self.w.request(target, headers=self.auth).status, 404)
         sent = self.w.request(target, b"complete", "PUT", self.auth)
         self.assertEqual(sent.status, 200)
         stream = Stream(self.w)
-        req = (f"GET {target} HTTP/1.1\r\nHost: 192.168.77.1\r\n{self.auth}\r\n").encode()
-        answer = stream.send(req)
-        retried = [p for p in self.w.exchange() if p[23] == 6]
-        self.assertEqual(retried[0][34:14 + u16(retried[0], 16)], answer)
-        self.assertEqual(stream.response(answer).data, b"complete")
+        stream.ask(target, headers=self.auth)
+        self.w.second()
+        self.assertGreater(stream.repeated, 0)
+        self.assertEqual(stream.response().data, b"complete")
 
     def test_usb_reset(self):
         self.login()
-        self.w.exchange(b"x")
+        self.w.command(1)
         self.assertEqual((self.w.state, self.w.sessions, self.w.code), (3, 0, bytes(6)))
 
     def test_random_failure(self):
-        self.w.exchange(b"xx")
+        self.w.command(2)
         stream = Stream(self.w)
-        body = b'{"code":"' + self.w.code + b'"}'
-        response = stream.send((f"POST /api/pair HTTP/1.1\r\nHost: 192.168.77.1\r\n"
-                                f"Content-Length: {len(body)}\r\n\r\n").encode() + body)
-        self.assertFalse(response)
+        stream.ask("/api/pair", b'{"code":"' + self.w.code + b'"}', "POST")
+        self.assertEqual((stream.data, stream.ended), (b"", False))
         self.assertEqual((self.w.state, self.w.sessions, self.w.code), (3, 0, bytes(6)))
+
+
+def together(streams):
+    """Read many answers side by side, as a browser does."""
+    while any(not s.ended and not s.reset for s in streams):
+        for s in streams:
+            if not s.ended and not s.reset:
+                s.step()
+
+
+class Connections(unittest.TestCase):
+    """More than one connection at a time: places, waiting and giving up."""
+    login = Portal.login
+
+    def setUp(self):
+        self.w = Cable(images=[partition(package("news"))])
+        self.addCleanup(self.w.close)
+
+    def slow(self, name="/slow.bin", size=40000):
+        """A file whose download stays open until somebody reads it."""
+        self.assertEqual(self.w.request("/api/file?path=" + name, bytes(size), "PUT", self.auth).status, 200)
+        return Stream(self.w).ask("/api/file?path=" + name, headers=self.auth)
+
+    def test_eight(self):
+        """Six from the browser and two that are closing, with no SYN lost."""
+        streams = [Stream(self.w).ask("/wallpaper.jpg") for _ in range(8)]
+        self.assertEqual(self.w.unanswered, 0)
+        for s in streams[:-1]:
+            self.assertFalse(s.ended)
+        together(streams)
+        picture = self.w.unanswered, {s.response().data for s in streams}
+        self.assertEqual(picture, (0, {gzip.compress(pack.content("wallpaper.jpg"), pack.LEVEL, mtime=0)}))
+        # A ninth waits for its next SYN, and nothing is reset for it.
+        streams = [Stream(self.w).ask("/wallpaper.jpg") for _ in range(8)]
+        with self.assertRaises(TimeoutError):
+            Stream(self.w, tries=1)
+        together(streams)
+        self.assertEqual({s.response().status for s in streams}, {200})
+        self.assertEqual(self.w.request("/api/hello").status, 200)
+
+    def test_silent(self):
+        """Connections opened in advance go when a place is needed, and after 10 s."""
+        few = [Stream(self.w) for _ in range(6)]
+        for _ in range(9):
+            self.w.second()
+        self.assertEqual(self.w.request("/").status, 200)
+        self.assertFalse(any(s.reset for s in few))
+        self.assertFalse(any(s.ended for s in few))
+        for _ in range(2):
+            self.w.second()
+        # The end comes as a FIN, which the browser sees before it asks for anything.
+        self.assertEqual([(s.ended, s.reset) for s in few], [(True, False)] * 6)
+        for s in few:
+            s.step()
+        self.w.tick()
+        self.assertTrue(all(s.reset for s in few))
+        many = [Stream(self.w) for _ in range(8)]
+        for _ in range(2):
+            self.w.second()
+        self.assertFalse(any(s.ended for s in many))
+        for _ in range(2):
+            self.w.second()
+        self.assertTrue(all(s.ended for s in many))
+        for s in many:
+            s.step()
+        self.assertEqual(self.w.request("/").status, 200)
+        self.assertEqual(self.w.unanswered, 0)
+
+    def test_slow_head(self):
+        """A head that comes a byte at a time does not keep its place."""
+        s = Stream(self.w)
+        for i in range(12):
+            if not s.reset:
+                s.send(b"GET / HTTP/1"[i:i + 1])
+            self.w.second()
+            self.assertEqual(s.reset, i >= 9, i)
+
+    def test_stalled(self):
+        """Nobody reads: the place is free again after 30 s."""
+        self.login()
+        s = self.slow()
+        for _ in range(29):
+            self.w.second()
+        self.assertFalse(s.reset)
+        for _ in range(3):
+            self.w.second()
+        self.assertTrue(s.reset)
+        # Three end in one turn, and the cable takes one frame at a time. Each of
+        # them hears of it, though it sends nothing more.
+        few = [Stream(self.w).ask(f"/api/file?path=/{i}", b"part", "PUT", self.auth, length=99) for i in range(3)]
+        for _ in range(31):
+            self.w.second()
+        self.assertEqual([s.reset for s in few], [True] * 3)
+
+    def test_refused_upload(self):
+        """The answer to an upload that is refused arrives, whatever is still on its way."""
+        for headers, status in (("Origin: http://192.168.77.1\r\n", 401), ("Origin: http://evil\r\n", 403)):
+            answer = self.w.request("/api/file?path=/a.bin", bytes(200000), "PUT", headers)
+            self.assertEqual(answer.status, status)
+
+    def test_room(self):
+        """One request at a time has the room. The others wait for it and lose nothing."""
+        self.login()
+        body = b"news\nsettings\n"
+        first = Stream(self.w).ask("/api/service", body[:-3], "POST", self.auth, length=len(body))
+        second = Stream(self.w).ask("/api/service", body, "POST", self.auth)
+        others = [Stream(self.w).ask(path, headers=self.auth) for path in ("/api/apps", "/api/files?path=/")]
+        for _ in range(8):
+            self.w.second()
+        self.assertEqual(self.w.request("/api/status", headers=self.auth).status, 200)
+        self.assertEqual([s.data for s in (second, *others)], [b""] * 3)
+        self.assertEqual(first.send(body[-3:]).response().status, 200)
+        together([second, *others])
+        self.assertEqual([s.response().status for s in (second, *others)], [200] * 3)
+        # Who stops in the middle has it for 10 s, however often a byte comes.
+        first = Stream(self.w).ask("/api/service", body[:2], "POST", self.auth, length=len(body))
+        second = Stream(self.w).ask("/api/files?path=/", headers=self.auth)
+        for i in range(9):
+            first.send(body[i + 2:i + 3])
+            self.w.second()
+        self.assertEqual((first.reset, second.data), (False, b""))
+        for _ in range(2):
+            self.w.second()
+        self.assertTrue(first.reset)
+        self.assertEqual(second.response().status, 200)
+
+    def test_files_wait(self):
+        """Three connections may hold a file. The next waits, and is told after 20 s."""
+        self.login()
+        slow = [self.slow(f"/{i}.bin") for i in range(3)]
+        late = Stream(self.w).ask("/api/file?path=/0.bin", headers=self.auth)
+        body = Stream(self.w).ask("/api/file?path=/new.txt", b"waits", "PUT", self.auth)
+        self.w.second()
+        self.assertEqual((late.data, body.data), (b"", b""))
+        # The fourth place is for work that ends at once.
+        self.assertEqual(self.w.request("/api/files?path=/", headers=self.auth).status, 200)
+        self.assertEqual(len(slow[0].response().data), 40000)
+        self.assertEqual(len(slow[1].response().data), 40000)
+        together([late, body])
+        self.assertEqual((late.response().status, body.response().status), (200, 200))
+        self.assertEqual(self.w.request("/api/file?path=/new.txt", headers=self.auth).data, b"waits")
+        slow = slow[2:] + [self.slow(f"/{i}.bin") for i in range(2)]
+        late = Stream(self.w).ask("/api/file?path=/0.bin", headers=self.auth)
+        for _ in range(21):
+            self.w.second()
+        answer = late.response()
+        self.assertEqual((answer.status, json.loads(answer.data)), (503, {"error": "busy"}))
+
+    def test_logout_cuts(self):
+        """Who signs out ends the downloads and what still waits."""
+        self.login()
+        s = self.slow()
+        body = b"news\nsettings\n"
+        Stream(self.w).ask("/api/service", body[:2], "POST", self.auth, length=len(body))
+        waits = Stream(self.w).ask("/api/files?path=/", headers=self.auth)
+        self.assertEqual(self.w.request("/api/logout-all", method="POST", headers=self.auth).status, 200)
+        with self.assertRaises(ConnectionResetError):
+            s.response()
+        self.assertEqual(waits.response().status, 401)
+
+
+class Files(unittest.TestCase):
+    """The card as the Files window uses it. The card has 2 MB."""
+    login = Portal.login
+
+    def setUp(self):
+        self.w = Cable()
+        self.addCleanup(self.w.close)
+        self.login()
+
+    def call(self, method, route, /, body=b"", status=200, word=None, **query):
+        target = "/api/" + route + ("?" + urllib.parse.urlencode(query) if query else "")
+        answer = self.w.request(target, body, method, self.auth)
+        self.assertEqual(answer.status, status, (method, target, answer.data[:80]))
+        if word:
+            self.assertEqual(json.loads(answer.data)["error"], word, (method, target))
+        return answer
+
+    def put(self, path, data=b"", status=200, word=None, **query):
+        return json.loads(self.call("PUT", "file", data, status, word, path=path, **query).data)
+
+    def get(self, path):
+        return self.call("GET", "file", path=path).data
+
+    def folder(self, path="/", after=0):
+        """Every piece of a listing: its entries, and the free space."""
+        found, free = [], None
+        while True:
+            answer = self.call("GET", "files", path=path, after=after)
+            self.assertLessEqual(len(answer.data), 14112)
+            page = json.loads(answer.data)
+            self.assertEqual(page["path"], path)
+            found += page["entries"]
+            free = page["free"]
+            if "next" not in page:
+                return found, free
+            self.assertGreater(page["next"], after)
+            after = page["next"]
+
+    def names(self, path="/"):
+        return [e["name"] for e in self.folder(path)[0]]
+
+    def test_life_of_a_file(self):
+        data = bytes(range(251)) * 19
+        sent = self.put("/notes test.txt", data)
+        self.assertEqual((sent["name"], sent["dir"], sent["size"]), ("notes test.txt", False, len(data)))
+        self.assertGreater(sent["time"], 1699999999 - 86400)
+        self.assertIn(sent, self.folder()[0])
+        answer = self.call("GET", "file", path="/notes test.txt", download=1)
+        self.assertEqual((answer.data, answer.getheader("Content-Type"), answer.getheader("Content-Disposition")),
+                         (data, "text/plain; charset=utf-8", "attachment; filename*=UTF-8''notes%20test.txt"))
+        self.assertIsNone(self.call("GET", "file", path="/notes test.txt").getheader("Content-Disposition"))
+        name = "ł" * 100 + "🌲.wav"
+        self.put("/" + name, b"RIFF")
+        answer = self.call("GET", "file", path="/" + name, download=1)
+        self.assertEqual(answer.getheader("Content-Disposition"), "attachment; filename*=UTF-8''" + urllib.parse.quote(name))
+        self.assertEqual(json.loads(self.call("POST", "folder", path="/New one").data)["dir"], True)
+        self.call("POST", "folder", path="/new ONE", status=409, word="exists")
+        moved = json.loads(self.call("POST", "move", **{"from": "/notes test.txt", "to": "/New one/Ż.txt"}).data)
+        self.assertEqual((moved["name"], moved["size"], moved["time"]), ("Ż.txt", len(data), sent["time"]))
+        self.assertEqual(self.get("/New one/Ż.txt"), data)
+        self.call("DELETE", "file", path="/New one", status=409, word="not_empty")
+        self.assertEqual(self.call("DELETE", "file", path="/New one/Ż.txt").data, b"{}")
+        self.call("DELETE", "file", path="/New one/Ż.txt", status=404, word="missing")
+        self.call("DELETE", "file", path="/New one")
+        self.assertEqual(self.names(), ["DOCS", "info.txt", "EMPTY.TXT", name])
+
+    def test_replace(self):
+        """The old file stays until the whole new one is there."""
+        free = self.folder()[1]
+        old = self.put("/a.bin", b"old" * 1000)
+        for part in (b"n" * 100, b"n" * 30000):
+            s = Stream(self.w).ask("/api/file?path=/a.bin", part, "PUT", self.auth, length=40000)
+            self.assertEqual(self.get("/a.bin"), b"old" * 1000)
+            s.abort()
+            self.assertEqual(self.get("/a.bin"), b"old" * 1000)
+        self.w.second()
+        self.w.second()
+        new = self.put("/A.BIN", b"new" * 9000, since=old["time"])
+        self.assertEqual((new["name"], new["size"]), ("a.bin", 27000))
+        self.assertGreater(new["time"], old["time"])
+        self.assertEqual(self.get("/a.bin"), b"new" * 9000)
+        self.assertEqual(self.put("/a.bin", b"other", 409, "changed", since=old["time"]),
+                         {"error": "changed", "time": new["time"]})
+        # Changed only while the body was on its way.
+        late = Stream(self.w).ask(f"/api/file?path=/a.bin&since={new['time']}", b"la", "PUT", self.auth, length=4)
+        self.w.second()
+        self.w.second()
+        self.put("/a.bin", b"first", since=new["time"])
+        self.assertEqual(late.send(b"te").response().status, 409)
+        self.assertEqual(self.get("/a.bin"), b"first")
+        self.put("/a.bin", b"")
+        self.assertEqual(self.get("/a.bin"), b"")
+        self.assertEqual(self.names().count("a.bin"), 1)
+        # No cluster is lost on the way.
+        self.call("DELETE", "file", path="/a.bin")
+        self.assertEqual(self.folder()[1], free)
+
+    def test_logout_during_upload(self):
+        s = Stream(self.w).ask("/api/file?path=/interrupt.txt", b"x" * 1000, "PUT", self.auth, length=1100)
+        self.assertEqual(self.w.request("/api/logout-all", method="POST", headers=self.auth).status, 200)
+        self.assertEqual(s.send(b"y" * 100).response().status, 401)
+        self.login()
+        self.call("GET", "file", path="/interrupt.txt", status=404, word="missing")
+
+    def test_large(self):
+        data = b"".join(hashlib.sha256(struct.pack("<I", i)).digest() for i in range(22000))
+        self.put("/large.bin", data)
+        self.assertEqual(self.get("/large.bin"), data)
+        both = [Stream(self.w).ask("/api/file?path=/large.bin", headers=self.auth) for _ in range(2)]
+        # A small request goes between the pieces of two downloads.
+        before = len(both[0].data)
+        self.assertEqual(self.w.request("/api/status", headers=self.auth).status, 200)
+        self.assertLess(len(both[0].data) - before, 30000)
+        together(both)
+        self.assertTrue(all(s.response().data == data for s in both))
+        self.put("/large.bin", data[::-1])
+        self.assertEqual(self.get("/large.bin"), data[::-1])
+
+    def test_full(self):
+        """Known before the body when the card knows how much is free, and after it when it does not."""
+        self.put("/a.txt", b"stays")
+        entries, free = self.folder()
+        self.assertGreater(free, 1900000)
+        s = Stream(self.w).ask("/api/file?path=/a.txt", b"", "PUT", self.auth, length=free + 1)
+        self.assertEqual((s.response().status, self.get("/a.txt")), (413, b"stays"))
+        self.w.command(6)
+        s = Stream(self.w).ask("/api/file?path=/a.txt", bytes(free + 513), "PUT", self.auth)
+        answer = s.response()
+        self.assertEqual((answer.status, json.loads(answer.data)), (413, {"error": "full"}))
+        self.assertEqual(self.get("/a.txt"), b"stays")
+        self.folder()
+        for _ in range(60):
+            self.w.tick()
+        self.assertEqual(self.folder(), (entries, free))
+
+    def test_counting(self):
+        """A card that does not say how much is free is counted between requests, not during one."""
+        _, free = self.folder()
+        self.w.command(6)
+        page = json.loads(self.call("GET", "files", path="/").data)
+        self.assertEqual((page["free"], page["total"]), (0, 0))
+        # What changes meanwhile counts as well.
+        self.w.tick()
+        self.put("/b.bin", bytes(5120))
+        for _ in range(60):
+            self.w.tick()
+        self.assertEqual(self.folder()[1], free - 5120)
+
+    def test_long_folder(self):
+        """A folder in pieces. What goes away between two of them hides nothing else."""
+        self.call("POST", "folder", path="/many")
+        names = [f"{i:03} " + "abcdefghij" * 4 + ".txt" for i in range(260)]
+        for name in names:
+            self.put("/many/" + name)
+        self.assertEqual(self.names("/many"), names)
+        first = json.loads(self.call("GET", "files", path="/many").data)
+        self.assertGreater(len(first["entries"]), 90)
+        for e in first["entries"]:
+            self.call("DELETE", "file", path="/many/" + e["name"])
+        self.put("/many/new.txt")
+        rest = [e["name"] for e in self.folder("/many", first["next"])[0]]
+        self.assertEqual([e["name"] for e in first["entries"]] + rest, names)
+        self.assertEqual(self.names("/many"), ["new.txt"] + rest)
+        for after, status in ((99999999, 200), (4294967295, 200), ("4294967296", 400), ("x", 400), ("", 400)):
+            self.call("GET", "files", path="/many", after=after, status=status)
+
+    def test_names(self):
+        for name in ("a?b", "a:b", "end.", "end ", "x*", "|"):
+            self.put("/" + name, b"", 400, "path")
+            self.call("POST", "folder", path="/" + name, status=400, word="path")
+            self.call("POST", "move", status=400, word="path", **{"from": "/info.txt", "to": "/" + name})
+        part = ".portal-0123456789ab.part"
+        self.put("/" + part, b"", 400, "path")
+        self.put("/a", b"left behind")
+        self.call("POST", "move", status=400, word="path", **{"from": "/a", "to": "/" + part})
+        for method, route, query in (("GET", "files", {}), ("GET", "file", {}), ("PUT", "file", {}), ("DELETE", "file", {}),
+                                    ("POST", "folder", {}), ("POST", "move", {"to": "/a"})):
+            key = "from" if route == "move" else "path"
+            for value in ("", "a", "/a/", "//a", "/a/../b", "/./a", "/a\\b", "/x\n"):
+                self.call(method, route, status=400, word="path", **{key: value, **query})
+            for value in ("/x\0", "/" + "x" * 255):
+                self.call(method, route, status=400, word="bad_request", **{key: value, **query})
+            self.call(method, route, status=400, word="path", **query)
+        self.assertEqual(self.w.request("/api/file?path=/a&path=/b", headers=self.auth).status, 400)
+
+    def test_move(self):
+        self.put("/a.txt", b"a")
+        self.put("/b.txt", b"b")
+        move = lambda a, b, *more: self.call("POST", "move", b"", *more, **{"from": a, "to": b})
+        move("/a.txt", "/b.txt", 409, "exists")
+        move("/a.txt", "/B.TXT", 409, "exists")
+        self.assertEqual(json.loads(move("/a.txt", "/A.txt").data)["name"], "A.txt")
+        self.assertIn("A.txt", self.names())
+        self.assertNotIn("a.txt", self.names())
+        move("/A.txt", "/A.txt")
+        self.call("POST", "folder", path="/F")
+        self.call("POST", "folder", path="/F/G")
+        move("/F", "/F/G/H", 400, "path")
+        move("/F", "/f/x", 400, "path")
+        move("/A.txt", "/nowhere/a.txt", 404, "missing")
+        move("/nothing", "/x", 404, "missing")
+        move("/A.txt", "/F/G/A.txt")
+        move("/F", "/DOCS/F")
+        self.assertEqual(self.get("/DOCS/F/G/A.txt"), b"a")
+        self.assertEqual(self.get("/b.txt"), b"b")
+        self.put("/nowhere/a.txt", b"x", 404, "missing")
+        self.put("/b.txt/a.txt", b"x", 404, "missing")
+        self.put("/DOCS", b"x", 409, "exists")
+
+    def test_held(self):
+        """A file that is being sent is not changed under the one who reads it."""
+        self.put("/a.bin", bytes(40000))
+        s = Stream(self.w).ask("/api/file?path=/a.bin", headers=self.auth)
+        self.put("/a.bin", b"x", 409, "busy")
+        self.call("DELETE", "file", path="/a.bin", status=409, word="busy")
+        self.call("POST", "move", status=409, word="busy", **{"from": "/a.bin", "to": "/b.bin"})
+        self.assertEqual(s.response().data, bytes(40000))
+        self.put("/a.bin", b"x")
+
+    def test_private(self):
+        """No request reaches the accounts, the VPN, the chat or the vault, under any name they answer to."""
+        self.put("/a", b"")
+        self.w.command(7)
+        short = 2166136261  # The card layer makes the short name of a long one from its hash.
+        for c in b"passwords":
+            short = (short ^ c) * 16777619 & 0xffffffff
+        short = f"/f{short & 0xfffffff:07x}"
+        vault = ("/passwords", "/PassWords/vault.bin", short, short + "/vault.bin", short.upper() + "/new")
+        for name in (*vault, "/vpn", "/VPN/wg.conf", "/Vpn~1", "/accounts", "/ACCOUNTS/mail.txt", "/accoun~1/mail.txt",
+                     "/chat.txt", "/CHAT.TXT", "/chat~1.txt", "/link.txt", "/accounts./mail.txt", "/PUBLIC", "/public/x"):
+            for method, path, query in (("GET", "files", {"path": name}), ("GET", "file", {"path": name}),
+                                        ("PUT", "file", {"path": name}), ("DELETE", "file", {"path": name}),
+                                        ("POST", "folder", {"path": name}), ("POST", "move", {"from": name, "to": "/b"}),
+                                        ("POST", "move", {"from": "/a", "to": name})):
+                target = f"/api/{path}?" + urllib.parse.urlencode(query)
+                answer = self.w.request(target, b"", method, self.auth)
+                self.assertGreaterEqual(answer.status, 400, (method, target))
+                if name in vault:
+                    self.assertEqual(json.loads(answer.data), {"error": "path"}, (method, target))
+        self.assertEqual(self.names(), ["DOCS", "info.txt", "EMPTY.TXT", "a"])
+        self.w.command(4)
+        self.call("GET", "file", path=short + "/vault.bin", status=503, word="card")
+        self.w.command(4)
+        for name in ("/sumios.upd", "/SumiOS-tests", "/SUMIOS~1.UPD"):
+            self.put(name, b"", 403, "path")
+            self.call("DELETE", "file", path=name, status=403, word="path")
+            self.call("POST", "folder", path=name, status=403, word="path")
+            self.call("POST", "move", status=403, word="path", **{"from": "/a", "to": name})
+        for method in ("DELETE", "PUT"):
+            self.call(method, "file", path="/", status=400, word="path")
+
+    def test_card_out(self):
+        """The card pulled out in the middle of everything."""
+        self.put("/a.bin", b"old" * 10000)
+        load = Stream(self.w).ask("/api/file?path=/a.bin", headers=self.auth)
+        save = Stream(self.w).ask("/api/file?path=/a.bin2", b"n" * 5000, "PUT", self.auth, length=40000)
+        self.w.command(4)
+        answer = save.send(b"n" * 35000).response()
+        self.assertEqual((answer.status, json.loads(answer.data)), (503, {"error": "card"}))
+        # Cut off, so that no browser takes a part for the file.
+        with self.assertRaises(ConnectionResetError):
+            load.response()
+        for method, route, query in (("GET", "files", {"path": "/"}), ("GET", "file", {"path": "/a.bin"}),
+                                    ("PUT", "file", {"path": "/b"}), ("DELETE", "file", {"path": "/a.bin"}),
+                                    ("POST", "folder", {"path": "/b"}), ("POST", "move", {"from": "/a.bin", "to": "/b"})):
+            self.call(method, route, status=503, word="card", **query)
+        self.assertEqual(self.w.request("/api/status", headers=self.auth).status, 200)
+        self.w.command(4)
+        self.assertEqual(self.get("/a.bin"), b"old" * 10000)
+        self.assertNotIn("a.bin2", self.names())
+        # Out and in again between two pieces: the rest does not go to a card that may be another one.
+        save = Stream(self.w).ask("/api/file?path=/a.bin", b"n" * 5000, "PUT", self.auth, length=40000)
+        self.w.command(4)
+        self.call("GET", "files", path="/", status=503, word="card")
+        self.w.command(4)
+        self.assertEqual(save.send(b"n" * 35000).response().status, 503)
+        self.assertEqual(self.get("/a.bin"), b"old" * 10000)
+
+    def test_card_out_of_a_listing(self):
+        self.call("POST", "folder", path="/many")
+        for i in range(200):
+            self.put(f"/many/{i:03} " + "abcdefghij" * 5)
+        page = json.loads(self.call("GET", "files", path="/many").data)
+        self.w.command(4)
+        self.call("GET", "files", path="/many", after=page["next"], status=503, word="card")
+        self.w.command(4)
+        self.assertEqual(len(page["entries"]) + len(self.folder("/many", page["next"])[0]), 200)
 
 
 SECRET = "s3cret-T0ken"
@@ -486,12 +1028,9 @@ class Accounts(unittest.TestCase):
         self.assertEqual(self.raw("shop", "access", headers=self.cookie + "Origin: http://192.168.77.1\r\n").status, 200)
         # Signed out between two pieces of a request: nothing is saved.
         body = f"shop\nagree\n{self.access()['digest']}\ntoken={SECRET}".encode()
-        stream = Stream(self.w)
-        head = (f"POST /api/service HTTP/1.1\r\nHost: 192.168.77.1\r\n{self.auth}"
-                f"Content-Length: {len(body)}\r\n\r\n").encode()
-        self.assertEqual(stream.send(head + body[:-4])[13], 16)
+        stream = Stream(self.w).ask("/api/service", body[:-4], "POST", self.auth, length=len(body))
         self.w.request("/api/logout-all", method="POST", headers=self.auth)
-        self.assertEqual(stream.response(stream.send(body[-4:])).status, 401)
+        self.assertEqual(stream.send(body[-4:]).response().status, 401)
         self.login()
         self.assertEqual(self.access()["state"], "new")
 
@@ -537,19 +1076,17 @@ class Accounts(unittest.TestCase):
         self.assertEqual(self.raw().status, 400)
         # Too long is known before the body.
         for size, status in ((4159, None), (4160, 409), (4294967295, 409)):
-            stream = Stream(self.w)
-            answer = stream.send(f"POST /api/service HTTP/1.1\r\nHost: 192.168.77.1\r\n{self.auth}"
-                                 f"Content-Length: {size}\r\n\r\n".encode())
+            stream = Stream(self.w).ask("/api/service", b"", "POST", self.auth, length=size)
             if status:
-                self.assertEqual(json.loads(stream.response(answer).data)["code"], -6)
+                self.assertEqual(json.loads(stream.response().data)["code"], -6)
             else:
-                self.assertEqual(len(answer), 20)
-                self.w.tcp(stream.packet(flags=4))
+                self.assertEqual(stream.data, b"")
+                stream.abort()
 
     def test_update(self):
         self.agree("server=home.example.com", "user=ann", f"token={SECRET}")
         before = self.access()["section"]
-        self.w.exchange(b"xxx")
+        self.w.command(3)
         self.assertFalse(self.list()[0]["agreed"])
         now = self.access()
         self.assertEqual((now["state"], now["before"], now["values"], now["stored"]),
@@ -569,7 +1106,7 @@ class Accounts(unittest.TestCase):
         self.addCleanup(self.w.close)
         self.login()
         self.agree("user=ann-in-the-open", "token=t")
-        self.w.exchange(b"xxx")
+        self.w.command(3)
         now = self.access()
         self.assertEqual((now["state"], now["values"], now["stored"]), ("changed", {}, ["user", "token"]))
         self.agree()
@@ -590,7 +1127,7 @@ class Accounts(unittest.TestCase):
         for value in ("v" * 256, '"' * 256, "\u0142" * 128):
             self.agree(*[f"{name}={value}" for name in fields])
             self.assertEqual(self.access()["values"], {name: value for name in fields})
-            self.w.exchange(b"xxx")
+            self.w.command(3)
             now = self.access()
             self.assertEqual((now["state"], now["values"]), ("changed", {name: value for name in fields}))
             if value[0] != '"':
@@ -633,10 +1170,10 @@ class Accounts(unittest.TestCase):
         for name in ("shop.net", "shop.had"):
             answer = self.w.request("/api/file?path=/accounts/" + name, headers=self.auth)
             self.assertNotEqual(answer.status, 200)
-        self.w.exchange(b"xxxx")
+        self.w.command(4)
         for answer in (self.raw("shop", "access"), self.w.request("/api/apps", headers=self.auth)):
             self.assertEqual((answer.status, json.loads(answer.data)), (503, {"error": "card"}))
-        self.w.exchange(b"xxxx")
+        self.w.command(4)
         self.assertEqual(self.access()["stored"], ["token"])
 
 

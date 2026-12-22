@@ -96,71 +96,113 @@ void net_begin(s3_net_t *net, uint32_t now)
     net->last_dns = now;
 }
 
+/* Cut a connection off. The one reset has to leave: a browser that gets
+ * none waits for the rest of its answer for ever. */
+static void cut(s3_net_t *net, client_t *c)
+{
+    c->cut = !usb_buffer(net);
+    if (!c->cut)
+        ip_tcp_abort(&net->ip, &c->tcp);
+}
+
+/* A browser opens connections it may never use. They end with a FIN, so
+ * that none is taken for a request later, and need no more once that has
+ * arrived. While every place is taken they go early, or a request would
+ * wait a second for its next SYN. */
+static bool silent(s3_net_t *net, client_t *c)
+{
+    http_t *h = &c->http;
+    if (h->state != HTTP_HEAD || h->used)
+        return false;
+    if (c->closing) {
+        if (c->tcp.state == IP_TCP_FIN_WAIT_2)
+            cut(net, c);
+        return true;
+    }
+    if (net->now - h->began < (net->full ? SILENT : HEADS))
+        return false;
+    ip_tcp_close(&c->tcp);
+    h->until = net->now + QUIET;
+    return c->closing = true;
+}
+
 static void serve(s3_net_t *net, client_t *c)
 {
     ip_tcp_t *t = &c->tcp;
     http_t *h = &c->http;
     if (t->state == IP_TCP_FREE || t->state == IP_TCP_SYN_RECEIVED)
         return;
-    if (!c->busy || c->generation != t->generation) {
-        http_cancel(h);
-        memset(h, 0, sizeof *h);
-        c->generation = t->generation;
-        c->busy = true;
-        c->closing = false;
-        ip_tcp_deadline(t, net->now + QUIET);
-    }
     if (t->state == IP_TCP_CLOSED) {
-        http_cancel(h);
-        memset(h, 0, sizeof *h);
-        c->busy = false;
+        http_end(net, h);
+        c->open = c->closing = c->cut = false;
         ip_tcp_release(t);
         return;
     }
-    /* Bytes after the request are read and dropped, never parsed again. */
+    if (!c->open) {
+        http_begin(net, h);
+        c->open = true;
+    }
+    /* Nothing is in tx before the answer, so the request is read there. */
     const uint8_t *data;
     size_t size;
-    while ((size = ip_tcp_peek(t, &data))) {
-        if (h->state != REPLY)
-            http_input(net, h, data, size);
-        ip_tcp_consume(t, size);
-        ip_tcp_deadline(t, net->now + QUIET);
-    }
-    if (net->failed)
+    unsigned took;
+    do {
+        size = ip_tcp_peek(t, &data);
+        took = http_input(net, h, data, size, c->tx);
+        ip_tcp_consume(t, took);
+    } while (size && took);
+    if (net->failed || silent(net, c))
         return;
     /* A client may half-close after its request, not before. */
-    if ((ip_tcp_events(t) & IP_TCP_EOF) && h->state != REPLY) {
-        ip_tcp_abort(&net->ip, t);
+    bool early = (ip_tcp_events(t) & IP_TCP_EOF) && (h->state == HTTP_HEAD || h->state == HTTP_BODY);
+    if (c->cut || early || (int32_t)(net->now - h->until) >= 0) {
+        cut(net, c);
         return;
     }
-    if (h->state != REPLY || c->closing)
-        return;
-    uint8_t *space;
-    size_t room = ip_tcp_space(t, &space);
-    if (room) {
-        int count = http_output(net, h, space, room);
-        if (count < 0) {
-            ip_tcp_abort(&net->ip, t);
-            return;
+    while (h->state == HTTP_REPLY && !c->closing) {
+        uint8_t *space;
+        size_t room = ip_tcp_space(t, &space);
+        if (http_done(h)) {
+            /* What still arrives is dropped, so a refused upload gets its
+             * answer and no reset. */
+            ip_tcp_close(t);
+            c->closing = true;
+        } else if (room) {
+            int count = http_output(net, h, space, room);
+            if (count < 0) {
+                cut(net, c);
+                return;
+            }
+            ip_tcp_commit(t, count);
+        } else {
+            break;
         }
-        ip_tcp_commit(t, count);
-        if (count)
-            ip_tcp_deadline(t, net->now + QUIET);
     }
-    if (!h->left && !h->file_left) {
-        ip_tcp_close(t);
-        c->closing = true;
-    }
+}
+
+static bool idle(const s3_net_t *net)
+{
+    for (unsigned i = 0; i < CLIENTS; ++i)
+        if (net->clients[i].tcp.state != IP_TCP_FREE)
+            return false;
+    return true;
 }
 
 void net_step(s3_net_t *net, uint32_t now)
 {
     net->now = now;
     ip_input(&net->ip, now);
+    net->full = true;
+    for (unsigned i = 0; i < CLIENTS; ++i)
+        net->full &= net->clients[i].tcp.state != IP_TCP_FREE;
     for (unsigned i = 0; i < CLIENTS && !net->failed; ++i)
         serve(net, &net->clients[i]);
     if (net->failed)
         return;
+    if (net->counting && idle(net)) {
+        uint32_t free, total;
+        net->counting = !volume_space(&free, &total) && os_error() == OS_OK;
+    }
     ip_output(&net->ip, now);
     if (net->queued) {
         announce(net, &net->pending);
@@ -177,6 +219,6 @@ void net_step(s3_net_t *net, uint32_t now)
 void net_stop(s3_net_t *net)
 {
     for (unsigned i = 0; i < CLIENTS; ++i)
-        http_cancel(&net->clients[i].http);
+        http_end(net, &net->clients[i].http);
     ip_clear(&net->ip);
 }

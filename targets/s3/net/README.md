@@ -10,7 +10,7 @@ the intended behavior on a Cardputer ADV. Use a test card, a trusted
 computer with a CDC-NCM driver and a USB data cable. This link uses
 plaintext HTTP. Keep the computer's connection sharing turned off.
 
-## Transfer a file
+## Use it
 
 1. Close serial tools. On the native desktop, open System, press C
    for microSD and press P. The serial port gives way to USB Ethernet.
@@ -18,11 +18,15 @@ plaintext HTTP. Keep the computer's connection sharing turned off.
 2. Open `http://192.168.77.1` on the computer. Alternatively, use the
    local name once it appears on the screen. Enter the six digits on
    the Cardputer. A successful pairing changes the code.
-3. Open a folder, select a file to download, or upload a file with a
-   new name. The browser lists 20 entries at a time. An unfinished
-   upload stays out of the directory. Existing files are preserved.
-4. **App accounts** has a form for each installed app that needs one: Mail,
-   Nami, News, GitHub, Docker, FTP and SSH, and every app that
+3. The desktop is the one of the [full Portal](../../../docs/portal.md).
+   **Files**, **Notes**, **Paint** and **Terminal** work on the card:
+   folders, upload, download, rename, move, replace and delete. An
+   unfinished upload stays out of the folder, and a file that is
+   replaced stays whole until the new one is complete.
+4. The page `http://192.168.77.1/usb.html` has the
+   [accounts of apps](../svc/README.md#accounts-in-the-usb-portal) until
+   the desktop's own window for them works here: Mail, Nami, News,
+   GitHub, Docker, FTP and SSH, and every app that
    [declares its hosts](../../../docs/reference/app-json.md#network).
    For such an app it says where the app connects, asks for your consent,
    and says what changed when an update asks again. A saved password is
@@ -63,28 +67,128 @@ to use [serial transfer](../transfer.md).
   without a gateway or DNS server, and answers local mDNS for
   `sumi.local`. A private link accepts only its own /30 and never routes
   past it. There is no IP forwarding, Internet service or Wi-Fi.
-* [TCP](../ip/tcp.c) listens on port 80 with three connections. Each has
-  1460-byte receive and transmit buffers, so at most one segment is in
-  flight. Each connection carries one HTTP request. The answer leaves
-  with the ACK of the request. The [scheduler](../runtime.c) polls USB
-  during the foreground session. The network state takes 59,132 of the
-  65,536 bytes in the page it shares with apps, shell graphics and
-  package staging.
-* [HTTP](http.c) supports the embedded English and Polish page, hello,
-  pairing, status, logout, directory listings, file GET and PUT, and
-  the [accounts of apps](../svc/README.md#accounts-in-the-usb-portal)
-  through `/api/apps` and `/api/service`, both only for a paired session.
-  [`page.py`](page.py) puts the full Portal's
-  [account form](../../../components/portal/web/account-form.js) and its
-  texts into the one page, which is sent from flash.
-  Uploads need a length. Renaming, overwriting, deleting, app windows,
-  remote control, system updates and the browser Store are unavailable.
-  The [full Portal](../../../docs/portal.md) still uses the release stack.
+* [TCP](../ip/tcp.c) listens on port 80 with [eight connections](#connections)
+  of one request each. The [scheduler](../runtime.c) polls USB during the
+  foreground session.
+* [HTTP](http.c) sends the desktop from flash, as
+  [`pack.py`](../../../tools/portal/pack.py) compresses it for both
+  builds, with an ETag for each file. It has hello, pairing, status,
+  logout, listings, file GET, PUT and DELETE, new folders, moving and
+  renaming, and `/api/apps` and `/api/service` for the accounts.
+  Everything but the web files, hello and pairing needs a paired session.
+  App windows, the live screen, settings, the Store and system updates
+  answer `missing`.
+* Nothing serves or changes `/accounts`, `/vpn`, `/chat.txt`, `/link.txt`
+  or the vault in `/passwords`, and no listing names them. The
+  [card layer](../card/README.md) refuses the first four to everyone but
+  the services, under their short names as well. The Passwords app reads
+  the vault as an ordinary file, so HTTP looks up what the first folder of
+  each path is really called.
 * The native code shares SumiOS [pairing](../../../components/portal/src/auth.c),
   [request checks](../../../components/portal/src/request.c) and
   [path rules](../../../components/portal/src/path.c). Three wrong codes
   trigger a delay. A failed random source or lost active link ends the
-  session. The page carries one script with a build-time CSP digest.
+  session. `/usb.html` carries one script with a build-time CSP digest.
+
+## Connections
+
+A browser decides how many connections it opens and when. These numbers
+come from the desktop itself in Chromium and WebKit, over the simulated
+cable:
+
+| Measured | |
+|---|---:|
+| Requests from the address to the paired desktop | 58 |
+| With two reloads, which mostly ask whether a file changed | 172 |
+| Most connections at once, one request each | 6 to 7 |
+| The same with keep-alive in Chromium: six for the page and six for requests without a cookie | 12 |
+| Longest request head | 763 bytes |
+
+And this is what a browser does when it is refused one:
+
+* A SYN with no answer is sent again after a second. The page waits.
+* A new connection that is reset, or closed with no answer, fails its
+  request in Chromium. A script that fails leaves the page blank.
+* A connection kept open and closed by the device just as a POST leaves
+  fails that POST.
+* An answer cut in the middle leaves the page blank.
+
+So every request gets a connection of its own and an answer, if only a
+late one. Eight connections are the browser's six and two that are still
+closing. A new connection costs one more round trip, which on a cable is a
+few turns of the scheduler, and nobody has to guess which idle connection is
+about to be used.
+
+The page of memory is 65,536 bytes, and a request that needs 14 KB
+cannot have eight of those. Each connection has only what a small answer
+needs. The rest is one room that they take turns with:
+
+| Bytes | |
+|---|---:|
+| Eight connections of 4,844 | 38,752 |
+| of that: receive buffer, one segment | 1,460 |
+| of that: send buffer, two segments | 2,920 |
+| of that: the request and its path | 336 |
+| of that: TCP | 124 |
+| The room, one for all | 14,112 |
+| USB network function | 4,172 |
+| IP, DHCP, mDNS, pairing and the rest | 2,172 |
+| All together | 59,208 |
+| Free in the page | 6,328 |
+
+* The head of a request is read in its own send buffer, up to 2,919 bytes,
+  as nothing is sent before it is complete. A body up to 1,384 bytes is
+  answered from there. Two segments let an answer go on without
+  waiting for a delayed acknowledgment.
+* Files go from the card to the send buffer and from the receive buffer to
+  the card. Web files are copied from flash. Neither needs the room.
+* Listings and accounts need the room. It is wiped each time it is given
+  back. Three connections may have a file open, and the fourth of the
+  card layer's places is for work that ends at once. Who finds the room
+  or the files taken waits with the body unread, and gets `503 busy`
+  after 20 seconds.
+* A listing reads 16 entries in a turn. What does not fit in the room
+  comes with the next request: `next` in the answer is the place in the
+  folder where it goes on, and `after` in the request takes it back.
+  Files that come or go in between do not move it.
+
+| Limit | Seconds |
+|---|---:|
+| The whole head of a request | 10 |
+| The first byte, while all eight are taken | 3 |
+| The room, however slowly bytes come | 10 |
+| Waiting for the room or for a file | 20 |
+| No byte moving, also after the answer | 30 |
+
+A browser opens connections in advance. One that is never used ends with
+a FIN, which is sent until it arrives, so that no request goes into it. A
+request that is refused before its body has come gets its answer first, and
+the body is dropped as it comes. A connection that has to be cut waits
+for the cable to be free: it takes one frame at a time, and a lost reset
+would leave the browser waiting for ever.
+
+[`internal.h`](internal.h) keeps this in two layers. [`link.c`](link.c) has
+the connections. `http_input` and `http_output` only see bytes, so
+something like TLS can go between them.
+
+One packet of 64 bytes leaves in each millisecond turn of the
+scheduler. That is at most 64 KB/s: about three seconds for the first load
+of the desktop, 176 KB, and nearly none for the next.
+
+## Different from the release
+
+* One request for each connection and no HEAD.
+* A long folder comes in pieces and in the order of the card. The web
+  page puts them together and sorts them.
+* When the card does not say how much of it is free, `free` and `total`
+  are 0 until it has been counted, a little in every idle turn.
+* An upload has no `.portal-*.part` file. Its clusters have no name until
+  the whole file is there, so a power cut or a card pulled out leaves
+  lost clusters and no file.
+* A replaced file changes in one write to its folder. The release removes
+  the old one just before it renames the new one.
+* `/passwords` is out of reach. The release serves it as any folder.
+* Sessions end with the Portal, and the cookie with the browser.
 
 ## Tests
 
@@ -92,14 +196,24 @@ to use [serial transfer](../transfer.md).
 The [stack's own tests](../ip/README.md#tests) run there too.
 A [local peer](../tests/test_net.py) sends Ethernet through the simulated
 controller and verifies checksums, pairing, refusal of invalid requests,
-retransmission, interrupted uploads and CLI transfers on a FAT32 fixture.
+retransmission, many connections at once, every limit above, files and
+folders, a card pulled out and CLI transfers on a FAT32 fixture.
+[`test_files.c`](../tests/test_files.c) cuts the power at each write of a
+replacement, a rename, a deletion and a new folder.
 The tests never connect to the host's network or a physical card.
 
-[`portal.test.cjs`](../tests/portal.test.cjs) opens the page in a browser
-against the same bridge, in English and Polish at 360 and 1280 pixels:
-consent, saved secrets, a changed app, forgetting, a service's profiles,
-and that nothing is cut off. It needs Playwright and is run by hand, like
-the browser tests of the full Portal.
+Two browser tests use the same bridge. They need Playwright and are run
+by hand, like the browser tests of the full Portal:
+
+* [`desktop.test.cjs`](../tests/desktop.test.cjs) pairs, loads the desktop
+  three times and uses Files as a person would, in English and Polish: a
+  file there and back, replaced, renamed and refused, a folder in pieces,
+  the card pulled out during an upload. It fails when one connection was
+  not answered at once or one request failed. `BROWSER=webkit` runs it in
+  WebKit. Firefox has not been tried.
+* [`portal.test.cjs`](../tests/portal.test.cjs) opens `/usb.html` at 360 and
+  1280 pixels: consent, saved secrets, a changed app, forgetting, a
+  service's profiles, and that nothing is cut off.
 
 `make test-s3-apps` boots [a separate QEMU disk](../boot/portal_session.c),
 opens the Portal through the keyboard, pairs over USB, checks code rotation

@@ -345,6 +345,13 @@ $(BUILD)/s3_page.h: targets/s3/net/page.py targets/s3/net/index.html version.txt
 	@mkdir -p $(@D)
 	$(PYTHON) -BS $< $@
 
+# The desktop of the Portal, as the release firmware carries it.
+$(BUILD)/portal_web.c: tools/portal/pack.py components/portal/extensions.json \
+                       $(shell find components/portal/web components/portal/text apps/*/portal -type f ! -name '.*') \
+                       $(wildcard apps/*/app.json)
+	@mkdir -p $(@D)
+	$(PYTHON) -BS $< $@
+
 # The Portal with the real account files, forms and direct.c. Its heap goes
 # to the room as on the board.
 S3_SETTINGS := $(addprefix targets/s3/svc/,settings.c access.c accounts.c rules.c room.c glue.c) \
@@ -352,6 +359,7 @@ S3_SETTINGS := $(addprefix targets/s3/svc/,settings.c access.c accounts.c rules.
                components/system/src/library.c components/system/src/catalog.c
 $(BUILD)/net_bridge: targets/s3/tests/net_bridge.c $(S3_SETTINGS) components/system/src/direct/direct.c \
                      $(wildcard targets/s3/svc/*.h) targets/s3/fiber.h $(S3_NCM) $(S3_FILES) $(BUILD)/s3_page.h \
+                     $(BUILD)/portal_web.c \
                      $(wildcard targets/s3/net/*.[ch] targets/s3/ip/*.[ch] targets/s3/card/*.h) $(HEADERS) \
                      targets/s3/boot/loader/sha256.c targets/s3/boot/loader/sha256.h \
                      targets/s3/vault.h targets/s3/civil.h targets/s3/tests/files_disk.h \
@@ -360,7 +368,7 @@ $(BUILD)/net_bridge: targets/s3/tests/net_bridge.c $(S3_SETTINGS) components/sys
                      components/update/src/json.c
 	$(CC) $(CFLAGS) $(SAN) -Dcalloc=svc_direct_calloc -Dmalloc=svc_direct_malloc -Dfree=svc_direct_free \
 	    -c components/system/src/direct/direct.c -o $@_direct.o
-	$(CC) $(CFLAGS) $(SAN) -DS3_FILE_TEST -Icomponents/portal/src -Icomponents/system/src/direct -I$(BUILD) -o $@ \
+	$(CC) $(CFLAGS) $(SAN) -DS3_FILE_TEST -DS3_LARGE_DISK -Icomponents/portal/src -Icomponents/system/src/direct -I$(BUILD) -o $@ \
 	    $(filter-out targets/s3/ip/opencores.c %/direct.c,$(filter %.c,$^)) $@_direct.o
 
 $(BUILD)/transfer_bridge: targets/s3/tests/transfer_bridge.c $(S3_FILES) targets/s3/transfer.c targets/s3/transfer.h \

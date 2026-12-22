@@ -118,12 +118,12 @@ Sizes for the Xtensa build at `-Os`:
 
 A connection also needs the receive and transmit buffers its owner
 passes in. Any sizes work. The stack holds no static data. The Portal
-puts its whole network state in the 64 KiB shared page: 59,132 bytes
-with the USB function, three connections with 1,460-byte buffers and
-their HTTP state. An app that runs while the stack is up owns that page,
+puts its whole network state in the 64 KiB shared page: 59,208 bytes
+with the USB function, [eight connections](../net/README.md#connections)
+and their HTTP state. An app that runs while the stack is up owns that page,
 so a client stack for apps needs memory of its own.
 
-`IP_LINKS` (2), `IP_TCP_MAX` (6), `IP_TIME_WAIT` (8) and `IP_ARP` (8)
+`IP_LINKS` (2), `IP_TCP_MAX` (10), `IP_TIME_WAIT` (8) and `IP_ARP` (8)
 can be changed at build time. `IP_TCP_MAX` limits open connections. A
 connect beyond it returns `IP_EFULL`.
 

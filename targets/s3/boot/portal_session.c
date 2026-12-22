@@ -8,7 +8,7 @@
 #include "vault.h"
 
 static unsigned step = 1, polls, used, offset, length;
-static uint8_t received[640], request[256], local[6];
+static uint8_t received[30 + NCM_FRAME], request[256], local[6];
 static char code[7];
 
 bool s3_keys_init(void)

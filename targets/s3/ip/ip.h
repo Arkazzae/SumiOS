@@ -15,7 +15,7 @@
 #define IP_LINKS 2 /* Attached links, such as USB and Wi-Fi. */
 #endif
 #ifndef IP_TCP_MAX
-#define IP_TCP_MAX 6 /* Open TCP connections at once, both directions. */
+#define IP_TCP_MAX 10 /* Open TCP connections at once, both directions. */
 #endif
 #ifndef IP_TIME_WAIT
 #define IP_TIME_WAIT 8 /* Closed connections remembered for 2 MSL. */

@@ -1,16 +1,42 @@
-/* A bounded HTTP/1.1 endpoint on the cable. Share the Portal's parser,
- * Host, Origin and session checks. Each connection carries one request. */
+/* A bounded HTTP/1.1 endpoint on the cable: the web bundle and the API of
+ * the full Portal, as far as this build has it. It shares the Portal's
+ * parser, Host, Origin and session checks. Bytes come in through
+ * http_input and leave through http_output, so nothing here knows what
+ * carries them. Each connection carries one request. */
 #include "internal.h"
 #include "../civil.h"
-#include "portal/json.h"
 #include "portal/request.h"
 #include "portal/private.h"
-#include "../svc/settings.h"
+#include "portal/web.h"
 #include "../vault.h"
+#include "../../../components/system/src/fat.h"
 #include "s3_page.h"
 #include "sumios/connect.h"
 #include <stdio.h>
 #include <strings.h>
+
+enum {
+    HEAD = 1536,          /* Room for the head of an answer in the buffer. */
+    SMALL = SEND - HEAD,  /* A body that fits behind it. */
+    ANSWER = 512,         /* Where settings.h puts its answer in the room. */
+    ENTRY = 6 * OS_NAME_MAX + 96, /* The longest entry of a listing, and its end. */
+    ENTRIES = 16,         /* Read from the card in one step. */
+    FILES = FILES_OPEN - 1, /* Connections with a file. One place stays for the rest. */
+};
+
+#define REPOSITORY "https://raw.githubusercontent.com/Arkazzae/SumiOS/HEAD/"
+#define COMMON "frame-ancestors 'none'; base-uri 'none'; form-action "
+/* As the release's Portal over USB sends it. */
+static const char DESKTOP[] =
+    "default-src 'self'; img-src 'self' blob: data:; style-src 'self' 'unsafe-inline'; connect-src 'self' "
+    REPOSITORY "sumios.json " REPOSITORY "store/; " COMMON "'self'";
+/* Only the Terminal's worker compiles WebAssembly. */
+static const char WORKER[] = "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; "
+                             "connect-src 'self'; " COMMON "'none'";
+static const char SMALL_PAGE[] = "default-src 'none'; script-src 'sha256-" PAGE_DIGEST
+    "'; connect-src 'self'; style-src 'unsafe-inline'; " COMMON "'none'";
+static const char JSON[] = "application/json; charset=utf-8", HTML[] = "text/html; charset=utf-8";
+static const char OK[] = "200 OK", NOT_FOUND[] = "404 Not Found", CONFLICT[] = "409 Conflict";
 
 static unsigned seconds(void)
 {
@@ -18,88 +44,229 @@ static unsigned seconds(void)
     return now > 0 ? now / 1000000 : 0;
 }
 
-void http_cancel(http_t *h)
+/* --- Who has what --- */
+
+static void let_go(s3_net_t *net, http_t *h)
 {
     if (h->file)
         os_close(h->file); /* A temporary chain has no public directory entry. */
     h->file = NULL;
-    /* Part of an account that will not be saved. */
-    if (h->state == SERVICE)
-        vault_wipe(h->bytes, h->used);
-}
-
-static void reply(http_t *h, const char *status, const char *type, unsigned size, const char *extra)
-{
-    int len = snprintf((char *)h->bytes, HEADER,
-        "HTTP/1.1 %s\r\nConnection: close\r\nContent-Type: %s\r\nContent-Length: %u\r\n"
-        "Cache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\n"
-        "Referrer-Policy: no-referrer\r\nX-Frame-Options: DENY\r\n%s\r\n",
-        status, type, size + (unsigned)h->file_left, extra);
-    h->state = REPLY;
-    h->at = HEADER;
-    h->left = 0;
-    if (len <= 0 || len >= HEADER || size > BODY)
-        return;
-    h->at -= len;
-    memmove(h->bytes + h->at, h->bytes, len);
-    h->left = len + size;
-}
-
-static void json(http_t *h, const char *status, unsigned size, const char *extra)
-{
-    reply(h, status, "application/json", size, extra);
-}
-
-static void error(http_t *h, const char *status, const char *word)
-{
-    http_cancel(h);
-    h->file_left = 0;
-    json(h, status, portal_json_error(h->bytes + HEADER, BODY, word), "");
-}
-
-static void invalid(http_t *h)
-{
-    error(h, "400 Bad Request", "bad_request");
-}
-
-static void storage_error(http_t *h)
-{
-    switch (os_error()) {
-    case OS_NO_CARD: error(h, "503 Unavailable", "card"); break;
-    case OS_NOT_FOUND: error(h, "404 Not Found", "missing"); break;
-    case OS_EXISTS: error(h, "409 Conflict", "exists"); break;
-    case OS_FULL: error(h, "507 Insufficient Storage", "full"); break;
-    default: error(h, "500 Internal Server Error", "io"); break;
+    if (net->holder == h) {
+        vault_wipe(net->room, sizeof net->room); /* It may have had a password. */
+        net->holder = NULL;
     }
 }
 
-static void pair(s3_net_t *net, http_t *h)
+static bool take_room(s3_net_t *net, http_t *h)
 {
-    char code[PORTAL_CODE_MAX + 1], token[PORTAL_TOKEN_HEX + 1], extra[128];
+    if (net->holder)
+        return net->holder == h;
+    net->holder = h;
+    h->until = net->now + HOLD;
+    return true;
+}
+
+static bool may_open(const s3_net_t *net)
+{
+    unsigned open = 0;
+    for (unsigned i = 0; i < CLIENTS; ++i)
+        open += net->clients[i].http.file != NULL;
+    return open < FILES;
+}
+
+/* Bytes moved. Only the room is given for a fixed time. */
+static void moved(const s3_net_t *net, http_t *h)
+{
+    if (h->state != HTTP_HEAD && net->holder != h)
+        h->until = net->now + QUIET;
+}
+
+void http_begin(s3_net_t *net, http_t *h)
+{
+    memset(h, 0, sizeof *h);
+    h->session = -1;
+    h->began = net->now;
+    h->until = net->now + HEADS;
+}
+
+void http_end(s3_net_t *net, http_t *h)
+{
+    let_go(net, h);
+    memset(h, 0, sizeof *h);
+}
+
+bool http_done(const http_t *h)
+{
+    return !h->ready && !h->left;
+}
+
+/* --- Answers --- */
+
+typedef struct {
+    const char *status, *type;
+    const char *policy; /* NULL for the desktop's. */
+    const char *more;   /* Header lines, or NULL. */
+    bool kept;          /* The browser may keep it and ask whether it changed. */
+} answer_t;
+
+/* The body is `size` bytes at buffer + HEAD, then h->left more from
+ * h->from or the file. The head goes in front of it. */
+static void reply(http_t *h, uint8_t *buffer, unsigned size, answer_t a)
+{
+    int n = snprintf((char *)buffer, HEAD,
+        "HTTP/1.1 %s\r\nConnection: close\r\nCache-Control: %s\r\nX-Content-Type-Options: nosniff\r\n"
+        "X-Frame-Options: DENY\r\nReferrer-Policy: no-referrer\r\nContent-Security-Policy: %s\r\n%s",
+        a.status, a.kept ? "no-cache" : "no-store", a.policy ? a.policy : DESKTOP, a.more ? a.more : "");
+    if (n > 0 && n < HEAD)
+        n += a.type ? snprintf((char *)buffer + n, HEAD - n, "Content-Type: %s\r\nContent-Length: %u\r\n\r\n",
+                               a.type, (unsigned)(size + h->left))
+                    : snprintf((char *)buffer + n, HEAD - n, "\r\n");
+    h->state = HTTP_REPLY;
+    h->ready = 0;
+    if (n <= 0 || n >= HEAD || size > SMALL) {
+        h->left = 0; /* Never half an answer. */
+        return;
+    }
+    memmove(buffer + n, buffer + HEAD, size);
+    h->ready = n + size;
+}
+
+static void json(http_t *h, uint8_t *buffer, const char *status, unsigned size, const char *more)
+{
+    h->left = 0;
+    reply(h, buffer, size, (answer_t){.status = status, .type = JSON, .more = more});
+}
+
+static unsigned empty(uint8_t *buffer)
+{
+    memcpy(buffer + HEAD, "{}", 2);
+    return 2;
+}
+
+static void error(s3_net_t *net, http_t *h, uint8_t *buffer, const char *status, const char *word)
+{
+    let_go(net, h);
+    json(h, buffer, status, portal_json_error(buffer + HEAD, SMALL, word), NULL);
+}
+
+static void invalid(s3_net_t *net, http_t *h, uint8_t *buffer)
+{
+    error(net, h, buffer, "400 Bad Request", "bad_request");
+}
+
+static void bad_path(s3_net_t *net, http_t *h, uint8_t *buffer)
+{
+    error(net, h, buffer, "400 Bad Request", "path");
+}
+
+static void missing(s3_net_t *net, http_t *h, uint8_t *buffer)
+{
+    error(net, h, buffer, NOT_FOUND, "missing");
+}
+
+static void storage_error(s3_net_t *net, http_t *h, uint8_t *buffer)
+{
+    switch (os_error()) {
+    case OS_NOT_FOUND: missing(net, h, buffer); return;
+    case OS_EXISTS: error(net, h, buffer, CONFLICT, "exists"); return;
+    case OS_FULL: error(net, h, buffer, "413 Payload Too Large", "full"); return;
+    case OS_NO_CARD: break;
+    default:
+        if (s3_card_foreign())
+            break;
+        error(net, h, buffer, "500 Internal Server Error", "internal");
+        return;
+    }
+    error(net, h, buffer, "503 Service Unavailable", "card");
+}
+
+/* --- The web --- */
+
+static void not_found(http_t *h, uint8_t *buffer)
+{
+    static const char page[] = "<!doctype html><meta charset=\"utf-8\"><title>404</title><p>Not found.</p>\n";
+    h->from = (const uint8_t *)page;
+    h->left = sizeof page - 1;
+    reply(h, buffer, 0, (answer_t){.status = NOT_FOUND, .type = HTML});
+}
+
+static void web(s3_net_t *net, http_t *h, uint8_t *buffer, const portal_route_t *r, const char *match)
+{
+    if (r->path_size > 3 && !memcmp(r->path, "/x/", 3)) /* No app brings a window yet. */
+        return missing(net, h, buffer);
+    if (r->path_size == 9 && !memcmp(r->path, "/usb.html", 9)) {
+        h->from = page_html;
+        h->left = sizeof page_html - 1;
+        return reply(h, buffer, 0, (answer_t){.status = OK, .type = HTML, .policy = SMALL_PAGE});
+    }
+    const char *path = r->path_size == 1 ? "/index.html" : r->path;
+    size_t size = r->path_size == 1 ? 11 : r->path_size;
+    for (size_t i = 0; i < portal_web_count; ++i) {
+        const portal_web_file_t *f = &portal_web_files[i];
+        if (strlen(f->path) != size || memcmp(f->path, path, size))
+            continue;
+        bool worker = !strcmp(f->path, "/terminal-worker.js");
+        /* A list of tags, or *, as If-None-Match allows. */
+        bool same = match && (strstr(match, f->etag) || !strcmp(match, "*"));
+        char more[80];
+        snprintf(more, sizeof more, "ETag: %s\r\n%s", f->etag, same ? "" : "Content-Encoding: gzip\r\n");
+        h->from = f->data;
+        h->left = same ? 0 : f->size;
+        return reply(h, buffer, 0, (answer_t){.status = same ? "304 Not Modified" : OK,
+            .type = same ? NULL : f->type, .policy = worker ? WORKER : NULL, .more = more, .kept = true});
+    }
+    not_found(h, buffer);
+}
+
+/* --- Pairing and state --- */
+
+static void pair(s3_net_t *net, http_t *h, uint8_t *buffer)
+{
+    char code[PORTAL_CODE_MAX + 1], token[PORTAL_TOKEN_HEX + 1], more[128];
     size_t size = 0;
-    if (!portal_read_code(h->bytes, h->used, code, &size)) {
-        if (!portal_json_is_object(h->bytes, h->used)) {
-            invalid(h);
-            return;
-        }
+    if (!portal_read_code(buffer, h->used, code, &size)) {
+        if (!portal_json_is_object(buffer, h->used))
+            return invalid(net, h, buffer);
         size = 0;
     }
     uint32_t wait = 0;
     portal_pair_t result = portal_auth_pair(&net->auth, USB_PEER, code, size, net->now / 1000,
-        seconds() / 86400, h->agent, strlen(h->agent), token, &wait);
+        seconds() / 86400, h->path, strlen(h->path), token, &wait);
     if (net->failed)
         return; /* No reply if the hardware random source failed. */
+    char *body = (char *)buffer + HEAD;
     if (result == PORTAL_LOCKED) {
-        snprintf(extra, sizeof extra, "Retry-After: %u\r\n", (unsigned)wait);
-        json(h, "429 Too Many Requests", portal_json_error(h->bytes + HEADER, BODY, "wait"), extra);
+        snprintf(more, sizeof more, "Retry-After: %u\r\n", (unsigned)wait);
+        int n = snprintf(body, SMALL, "{\"error\":\"wait\",\"wait\":%u}", (unsigned)wait);
+        json(h, buffer, "429 Too Many Requests", n, more);
     } else if (result == PORTAL_WRONG_CODE) {
-        error(h, "401 Unauthorized", "code");
+        error(net, h, buffer, "401 Unauthorized", "code");
     } else {
-        snprintf(extra, sizeof extra, "Set-Cookie: sumi=%s; HttpOnly; SameSite=Strict; Path=/\r\n", token);
-        int n = snprintf((char *)h->bytes + HEADER, BODY, "{\"token\":\"%s\"}", token);
-        json(h, "200 OK", n, extra);
+        snprintf(more, sizeof more, "Set-Cookie: sumi=%s; HttpOnly; SameSite=Strict; Path=/\r\n", token);
+        int n = snprintf(body, SMALL, "{\"token\":\"%s\"}", token);
+        json(h, buffer, OK, n, more);
     }
 }
+
+static void hello(http_t *h, uint8_t *buffer)
+{
+    int n = snprintf((char *)buffer + HEAD, SMALL,
+        "{\"name\":\"SumiOS\",\"version\":\"" PAGE_VERSION "\",\"language\":\"%.2s\",\"paired\":%s}",
+        os_language(), h->session >= 0 ? "true" : "false");
+    json(h, buffer, OK, n, NULL);
+}
+
+static void status(s3_net_t *net, http_t *h, uint8_t *buffer)
+{
+    int64_t utc = s3_wall_utc();
+    int n = snprintf((char *)buffer + HEAD, SMALL,
+        "{\"version\":\"" PAGE_VERSION "\",\"language\":\"%.2s\",\"time\":%u,\"zone\":%d,"
+        "\"battery\":{\"percent\":%d,\"charging\":false},\"usb\":true,\"wifi\":null,\"app\":null,\"dev\":false}",
+        os_language(), seconds(), utc > 0 ? os_zone_offset(utc) : 0, net->battery);
+    json(h, buffer, OK, n, NULL);
+}
+
+/* --- Files --- */
 
 static void entry(portal_json_t *w, const os_entry_t *e)
 {
@@ -109,17 +276,17 @@ static void entry(portal_json_t *w, const os_entry_t *e)
     portal_json_key(w, "dir");
     portal_json_bool(w, e->folder);
     portal_json_key(w, "size");
-    portal_json_int(w, e->size);
+    portal_json_int(w, e->folder ? 0 : e->size);
     portal_json_key(w, "time");
     portal_json_int(w, e->changed);
     portal_json_close(w);
 }
 
-static bool decimal(const char *s, unsigned *out)
+static bool decimal(const char *s, uint32_t *out)
 {
     if (!s || !*s)
         return false;
-    unsigned x = 0;
+    uint32_t x = 0;
     for (; *s; ++s) {
         unsigned digit = *s - '0';
         if (digit > 9 || x > (UINT32_MAX - digit) / 10)
@@ -130,147 +297,352 @@ static bool decimal(const char *s, unsigned *out)
     return true;
 }
 
-static void list(http_t *h, const portal_route_t *r)
+/* A number in the query. False when it is there and is none. */
+static bool number(const portal_route_t *r, const char *name, uint32_t *out, bool *given)
 {
-    char page[12];
-    unsigned skip = 0;
+    char text[12];
     size_t size;
-    portal_query_t q = portal_query(r->query, r->query_size, "after", page, sizeof page, &size);
-    if (q == PORTAL_QUERY_BAD || (q == PORTAL_QUERY_OK && !decimal(page, &skip))) {
-        invalid(h);
-        return;
-    }
-    os_folder_t *folder = os_folder_open(h->path);
-    if (!folder) {
-        storage_error(h);
-        return;
-    }
-    portal_json_t w;
-    portal_json_start(&w, h->bytes + HEADER, BODY);
-    portal_json_object(&w);
-    portal_json_key(&w, "entries");
-    portal_json_array(&w);
-    unsigned count = 0, pos = 0;
-    os_entry_t e;
-    bool more = false;
-    while (os_folder_next(folder, &e)) {
-        if (pos++ < skip)
-            continue;
-        if (h->path[1] == 0 && (chat_filename(e.name) || portal_vpn_root(e.name, strlen(e.name))))
-            continue;
-        if (count == 20) {
-            more = true;
-            break;
-        }
-        entry(&w, &e);
-        ++count;
-    }
-    os_error_t result = os_error();
-    os_folder_close(folder);
-    if (result != OS_OK) {
-        error(h, "500 Internal Server Error", "io");
-        return;
-    }
-    portal_json_close(&w);
-    if (more) {
-        portal_json_key(&w, "next");
-        portal_json_int(&w, pos - 1);
-    }
-    portal_json_close(&w);
-    size_t n = portal_json_end(&w);
-    if (!n)
-        error(h, "507 Insufficient Storage", "full");
-    else
-        json(h, "200 OK", n, "");
+    portal_query_t q = portal_query(r->query, r->query_size, name, text, sizeof text, &size);
+    *given = q == PORTAL_QUERY_OK;
+    return q == PORTAL_QUERY_MISSING || (*given && decimal(text, out));
 }
 
-_Static_assert(SETTINGS_ROOM <= HEADER + BODY, "the Portal's forms work in one connection");
+/* A name an upload of the release firmware writes to first: .portal-,
+ * 12 hex digits, .part. One a power cut left there stays hidden, and
+ * nothing else may take such a name. */
+static bool temporary(const char *name)
+{
+    return !strncmp(name, ".portal-", 8) && strspn(name + 8, "0123456789abcdef") == 12 &&
+           !strcmp(name + 20, ".part");
+}
+
+/* 1 inside the folder of the vault, -1 when the card does not tell. The
+ * folder has a short name too, so what counts is its name on the card. */
+static int vault(const char *path)
+{
+    char first[OS_NAME_MAX + 2];
+    size_t n = 1 + strcspn(path + 1, "/");
+    if (n == 1 || n >= sizeof first)
+        return n > 1;
+    memcpy(first, path, n);
+    first[n] = 0;
+    os_entry_t e;
+    if (vault_folder(first + 1))
+        return 1;
+    return os_look(first, &e) ? vault_folder(e.name) : os_error() == OS_NOT_FOUND ? 0 : -1;
+}
+
+/* A path of the query that a browser may ask for. */
+static bool path_of(s3_net_t *net, http_t *h, uint8_t *buffer, const portal_route_t *r, const char *name,
+                    char out[PORTAL_PATH_MAX + 1])
+{
+    size_t n = 0;
+    portal_query_t q = portal_query(r->query, r->query_size, name, out, PORTAL_PATH_MAX + 1, &n);
+    int refused = 1;
+    if (q == PORTAL_QUERY_OK && portal_path_ok(out, n) && !chat_path(out) &&
+        !portal_vpn_root(out + 1, n - 1) && file_storable(out))
+        refused = vault(out);
+    if (!refused)
+        return true;
+    if (refused < 0)
+        storage_error(net, h, buffer);
+    else if (q == PORTAL_QUERY_BAD)
+        invalid(net, h, buffer);
+    else
+        bad_path(net, h, buffer);
+    return false;
+}
+
+/* One that it may also change. */
+static bool may_change(s3_net_t *net, http_t *h, uint8_t *buffer, const char *path, bool makes)
+{
+    if (!path[1] || (makes && temporary(strrchr(path, '/') + 1)))
+        bad_path(net, h, buffer);
+    else if (portal_path_owned(path, strlen(path)))
+        error(net, h, buffer, "403 Forbidden", "path");
+    else
+        return true;
+    return false;
+}
+
+static void answer_entry(s3_net_t *net, http_t *h, uint8_t *buffer, const char *path)
+{
+    os_entry_t e;
+    if (!os_look(path, &e))
+        return storage_error(net, h, buffer);
+    portal_json_t w;
+    portal_json_start(&w, buffer + HEAD, SMALL);
+    entry(&w, &e);
+    json(h, buffer, OK, portal_json_end(&w), NULL);
+}
+
+static void begin_list(s3_net_t *net, http_t *h, uint8_t *buffer)
+{
+    os_entry_t e;
+    if (!os_look(h->path, &e))
+        return storage_error(net, h, buffer);
+    if (!e.folder)
+        return bad_path(net, h, buffer);
+    portal_json_t *w = &net->list;
+    portal_json_start(w, net->room, ROOM);
+    portal_json_object(w);
+    portal_json_key(w, "path");
+    portal_json_string(w, h->path);
+    portal_json_key(w, "entries");
+    portal_json_array(w);
+    h->state = HTTP_LIST;
+}
+
+/* A few entries for each step, so that the screen and the cable go on.
+ * The folder is open only meanwhile. What does not fit in the room is the
+ * next request's, from the place in the folder where this one stopped. */
+static void list(s3_net_t *net, http_t *h, uint8_t *buffer)
+{
+    portal_json_t *w = &net->list;
+    os_folder_t *folder = os_folder_open(h->path);
+    if (!folder)
+        return storage_error(net, h, buffer);
+    file_resume(folder, h->place);
+    bool more = true, full = false;
+    os_entry_t e;
+    for (unsigned i = 0; i < ENTRIES && more && !full; ++i) {
+        full = ROOM - w->at < ENTRY;
+        if (full || !(more = os_folder_next(folder, &e)))
+            break;
+        h->place = file_place(folder);
+        bool hidden = !h->path[1] && (chat_filename(e.name) || portal_vpn_root(e.name, strlen(e.name)) ||
+                                      vault_folder(e.name));
+        if (!hidden && !temporary(e.name))
+            entry(w, &e);
+    }
+    bool failed = !more && os_error() != OS_OK;
+    if (failed)
+        storage_error(net, h, buffer);
+    os_folder_close(folder);
+    if (failed || (more && !full))
+        return;
+    uint32_t free = 0, total = 0;
+    if (!volume_space(&free, &total)) {
+        if (os_error() != OS_OK)
+            return storage_error(net, h, buffer);
+        net->counting = true;
+        free = total = 0; /* The browser then shows none. */
+    }
+    portal_json_close(w);
+    if (more) {
+        portal_json_key(w, "next");
+        portal_json_int(w, h->place);
+    }
+    portal_json_key(w, "free");
+    portal_json_int(w, (int64_t)free * 1024);
+    portal_json_key(w, "total");
+    portal_json_int(w, (int64_t)total * 1024);
+    portal_json_close(w);
+    h->from = net->room;
+    h->left = portal_json_end(w);
+    if (!h->left)
+        return error(net, h, buffer, "500 Internal Server Error", "internal");
+    reply(h, buffer, 0, (answer_t){.status = OK, .type = JSON});
+}
+
+static const char *type_of(const char *path)
+{
+    static const char *const types[][2] = {
+        {"txt", "text/plain; charset=utf-8"}, {"json", "application/json"}, {"bmp", "image/bmp"},
+        {"png", "image/png"}, {"jpg", "image/jpeg"}, {"jpeg", "image/jpeg"},
+        {"mp3", "audio/mpeg"}, {"wav", "audio/wav"},
+    };
+    const char *dot = strrchr(path, '.');
+    if (dot && !strchr(dot, '/'))
+        for (size_t i = 0; i < sizeof types / sizeof *types; ++i)
+            if (!strcasecmp(dot + 1, types[i][0]))
+                return types[i][1];
+    return "application/octet-stream";
+}
+
+static void get(s3_net_t *net, http_t *h, uint8_t *buffer)
+{
+    /* attachment; filename*=UTF-8''... as RFC 6266 has it. */
+    char more[3 * OS_NAME_MAX + 64];
+    int n = h->dated ? snprintf(more, sizeof more, "Content-Disposition: attachment; filename*=UTF-8''") : 0;
+    if (n) {
+        for (const char *p = strrchr(h->path, '/') + 1; *p; ++p) {
+            bool plain = (*p >= 'a' && *p <= 'z') || (*p >= 'A' && *p <= 'Z') || (*p >= '0' && *p <= '9') ||
+                         strchr("-._~", *p);
+            n += snprintf(more + n, sizeof more - n, plain ? "%c" : "%%%02X", (uint8_t)*p);
+        }
+        n += snprintf(more + n, sizeof more - n, "\r\n");
+    }
+    more[n] = 0;
+    os_entry_t e;
+    if (!os_look(h->path, &e))
+        return storage_error(net, h, buffer);
+    if (e.folder)
+        return bad_path(net, h, buffer);
+    if (!(h->file = os_open(h->path, OS_READ))) {
+        /* Something writes to it, or has every place for a file. */
+        if (os_error() == OS_FULL || (os_error() == OS_FAILED && !s3_card_foreign()))
+            return error(net, h, buffer, CONFLICT, "busy");
+        return storage_error(net, h, buffer);
+    }
+    h->left = e.size;
+    reply(h, buffer, 0, (answer_t){.status = OK, .type = type_of(h->path), .more = more});
+}
+
+/* Whether an upload may take this name. Asked before its body and again
+ * before it goes there, since the card belongs to the device as well. */
+static bool may_replace(s3_net_t *net, http_t *h, uint8_t *buffer)
+{
+    os_entry_t e;
+    if (!os_look(h->path, &e)) {
+        if (os_error() == OS_NOT_FOUND)
+            return true;
+        storage_error(net, h, buffer);
+    } else if (e.folder) {
+        error(net, h, buffer, CONFLICT, "exists");
+    } else if (h->dated && e.changed > h->since) {
+        let_go(net, h);
+        int n = snprintf((char *)buffer + HEAD, SMALL, "{\"error\":\"changed\",\"time\":%u}", (unsigned)e.changed);
+        json(h, buffer, CONFLICT, n, NULL);
+    } else if (file_held(h->path)) {
+        error(net, h, buffer, CONFLICT, "busy");
+    } else {
+        return true;
+    }
+    return false;
+}
+
+static void finish_upload(s3_net_t *net, http_t *h, uint8_t *buffer)
+{
+    if (!may_replace(net, h, buffer))
+        return;
+    os_file_t *file = h->file;
+    h->file = NULL;
+    if (!s3_temp_replace(file, h->path))
+        return storage_error(net, h, buffer);
+    answer_entry(net, h, buffer, h->path);
+}
+
+static void put(s3_net_t *net, http_t *h, uint8_t *buffer)
+{
+    /* The folder first: without it the whole file would come for nothing. */
+    os_entry_t e;
+    char *slash = strrchr(h->path, '/');
+    *slash = 0;
+    bool there = os_look(slash == h->path ? "/" : h->path, &e);
+    *slash = '/';
+    if (!there)
+        return storage_error(net, h, buffer);
+    if (!e.folder)
+        return missing(net, h, buffer);
+    if (!may_replace(net, h, buffer))
+        return;
+    uint32_t free, total;
+    if (volume_space(&free, &total) && h->expected > (uint64_t)free * 1024)
+        return error(net, h, buffer, "413 Payload Too Large", "full");
+    if (!(h->file = s3_temp_open())) {
+        if (os_error() == OS_FULL)
+            return error(net, h, buffer, CONFLICT, "busy");
+        return storage_error(net, h, buffer);
+    }
+    h->state = HTTP_BODY;
+    if (!h->expected)
+        finish_upload(net, h, buffer);
+}
+
+static void delete(s3_net_t *net, http_t *h, uint8_t *buffer)
+{
+    os_entry_t e;
+    if (!os_look(h->path, &e))
+        return storage_error(net, h, buffer);
+    if (file_held(h->path))
+        return error(net, h, buffer, CONFLICT, "busy");
+    if (!os_remove(h->path)) {
+        if (e.folder && os_error() == OS_FAILED && !s3_card_foreign())
+            return error(net, h, buffer, CONFLICT, "not_empty");
+        return storage_error(net, h, buffer);
+    }
+    json(h, buffer, OK, empty(buffer), NULL);
+}
+
+/* Whether `to` lies inside the folder `from`, with letter case ignored as
+ * the card does. */
+static bool inside(const char *from, const char *to)
+{
+    size_t n = strlen(from);
+    return strlen(to) > n && to[n] == '/' && !strncasecmp(from, to, n);
+}
+
+static void move(s3_net_t *net, http_t *h, uint8_t *buffer, const char *to)
+{
+    os_entry_t e;
+    if (!os_look(h->path, &e))
+        return storage_error(net, h, buffer);
+    if (inside(h->path, to))
+        return bad_path(net, h, buffer);
+    if (file_held(h->path))
+        return error(net, h, buffer, CONFLICT, "busy");
+    if (strcmp(h->path, to) && !os_rename(h->path, to))
+        return storage_error(net, h, buffer);
+    answer_entry(net, h, buffer, to);
+}
+
+/* --- Accounts --- */
 
 /* The answer of settings.h, or its error in the words of the full Portal. */
-static void settled(http_t *h, int n, bool is_json)
+static void settled(s3_net_t *net, http_t *h, uint8_t *buffer, int n, bool is_json)
 {
     if (n >= 0) {
-        reply(h, "200 OK", is_json ? "application/json" : "application/octet-stream", n, "");
+        h->from = net->room + ANSWER;
+        h->left = n;
+        reply(h, buffer, 0, (answer_t){.status = OK, .type = is_json ? JSON : "application/octet-stream"});
         return;
     }
-    portal_json_t w;
-    portal_json_start(&w, h->bytes + HEADER, BODY);
-    portal_json_object(&w);
-    portal_json_key(&w, "error");
-    portal_json_string(&w, "service");
-    portal_json_key(&w, "code");
-    portal_json_int(&w, n);
-    portal_json_close(&w);
-    json(h, "409 Conflict", portal_json_end(&w), "");
+    let_go(net, h);
+    n = snprintf((char *)buffer + HEAD, SMALL, "{\"error\":\"service\",\"code\":%d}", n);
+    json(h, buffer, CONFLICT, n, NULL);
 }
 
-/* The accounts are on the card, and without one a form would look empty. */
-static bool card(http_t *h)
+/* The accounts are on the card, and without one a form would look empty.
+ * Asked again after the work, since a card is only missed when it is read. */
+static bool card(s3_net_t *net, http_t *h, uint8_t *buffer)
 {
     os_entry_t e;
     if (os_look("/", &e) || os_error() != OS_NO_CARD)
         return true;
-    storage_error(h);
+    storage_error(net, h, buffer);
     return false;
 }
 
-static void files(http_t *h, const portal_route_t *r, bool length)
+/* --- Requests --- */
+
+/* What needs the room or a place for a file waits its turn. The peer keeps
+ * the body meanwhile. */
+static void start(s3_net_t *net, http_t *h, uint8_t *buffer)
 {
-    size_t n = 0;
-    if (portal_query(r->query, r->query_size, "path", h->path, sizeof h->path, &n) != PORTAL_QUERY_OK ||
-        !portal_path_ok(h->path, n) || chat_path(h->path) || portal_vpn_root(h->path + 1, n - 1)) {
-        error(h, "400 Bad Request", "path");
+    bool file = h->handler == PORTAL_FILE_GET || h->handler == PORTAL_FILE_PUT;
+    if (!(file ? may_open(net) : take_room(net, h))) {
+        h->state = HTTP_WAIT;
+        h->until = net->now + QUIET;
+        if (net->now - h->began >= PATIENCE)
+            error(net, h, buffer, "503 Service Unavailable", "busy");
         return;
     }
-    if (r->handler == PORTAL_FILES) {
-        list(h, r);
-        return;
-    }
-    os_entry_t e;
-    if (r->handler == PORTAL_FILE_GET) {
-        if (!os_look(h->path, &e)) {
-            storage_error(h);
-        } else if (e.folder) {
-            error(h, "400 Bad Request", "path");
-        } else if (!(h->file = os_open(h->path, OS_READ))) {
-            storage_error(h);
-        } else {
-            h->file_left = e.size;
-            reply(h, "200 OK", "application/octet-stream", 0, "Content-Disposition: attachment\r\n");
+    switch (h->handler) {
+    case PORTAL_FILES: return begin_list(net, h, buffer);
+    case PORTAL_FILE_GET: return get(net, h, buffer);
+    case PORTAL_FILE_PUT: return put(net, h, buffer);
+    case PORTAL_APPS:
+        if (card(net, h, buffer)) {
+            int n = settings_apps(net->room, ROOM, ANSWER);
+            if (card(net, h, buffer))
+                settled(net, h, buffer, n, true);
         }
         return;
+    default: /* PORTAL_SERVICE */
+        if (card(net, h, buffer))
+            h->state = HTTP_BODY;
     }
-    if (!length) {
-        error(h, "411 Length Required", "bad_request");
-    } else if (portal_path_owned(h->path, n)) {
-        error(h, "403 Forbidden", "path");
-    } else if (os_look(h->path, &e)) {
-        error(h, "409 Conflict", "exists");
-    } else if (os_error() != OS_NOT_FOUND || !(h->file = s3_temp_open())) {
-        storage_error(h);
-    } else {
-        h->state = UPLOAD;
-        h->used = 0;
-    }
-}
-
-static void finish_upload(http_t *h)
-{
-    bool ok = s3_temp_finish(h->file, h->path);
-    h->file = NULL;
-    if (!ok) {
-        storage_error(h);
-        return;
-    }
-    os_entry_t e;
-    if (!os_look(h->path, &e) || e.size != h->expected) {
-        error(h, "500 Internal Server Error", "io");
-        return;
-    }
-    portal_json_t w;
-    portal_json_start(&w, h->bytes + HEADER, BODY);
-    entry(&w, &e);
-    json(h, "200 OK", portal_json_end(&w), "");
 }
 
 /* Only parse complete CRLF lines. No transfer coding, folding, duplicate
@@ -291,196 +663,259 @@ static bool same(const char *s, const char *name)
     return !strncasecmp(s, name, strlen(name) + 1);
 }
 
-static void headers(s3_net_t *net, http_t *h)
+static void request(s3_net_t *net, http_t *h, uint8_t *buffer)
 {
-    char *cursor = (char *)h->bytes, *method = line(&cursor);
+    char *cursor = (char *)buffer, *method = line(&cursor);
     char *target = method ? strchr(method, ' ') : NULL;
     if (!target)
-        return invalid(h);
+        return invalid(net, h, buffer);
     *target++ = 0;
     char *version = strchr(target, ' ');
     if (!version || strcmp(version, " HTTP/1.1"))
-        return invalid(h);
+        return invalid(net, h, buffer);
     *version = 0;
     portal_method_t verb = portal_method(method);
     portal_route_t r = portal_route(verb, target, strlen(target));
-    char *host = NULL, *origin = NULL, *auth = NULL, *cookie = NULL, *length = NULL;
+    char *host = NULL, *origin = NULL, *auth = NULL, *cookie = NULL, *length = NULL, *match = NULL,
+         *agent = NULL, *coding = NULL;
+    const struct { const char *name; char **value; } known[] = {
+        {"Host", &host}, {"Origin", &origin}, {"Authorization", &auth}, {"Cookie", &cookie},
+        {"Content-Length", &length}, {"If-None-Match", &match}, {"User-Agent", &agent},
+        {"Transfer-Encoding", &coding},
+    };
     for (;;) {
         char *key = line(&cursor);
         if (!key)
-            return invalid(h);
+            return invalid(net, h, buffer);
         if (!*key)
             break;
         char *value = strchr(key, ':');
         if (!value || key == value)
-            return invalid(h);
+            return invalid(net, h, buffer);
         *value++ = 0;
         for (const char *k = key; *k; ++k)
             if (*k <= 32 || *k >= 127)
-                return invalid(h);
+                return invalid(net, h, buffer);
         while (*value == ' ' || *value == '\t')
             ++value;
-        char **slot = NULL;
-        if (same(key, "Host")) slot = &host;
-        else if (same(key, "Origin")) slot = &origin;
-        else if (same(key, "Authorization")) slot = &auth;
-        else if (same(key, "Cookie")) slot = &cookie;
-        else if (same(key, "Content-Length")) slot = &length;
-        else if (same(key, "Transfer-Encoding") || same(key, "Expect"))
-            return invalid(h);
-        else if (same(key, "User-Agent")) {
-            size_t len = strnlen(value, sizeof h->agent - 1);
-            memcpy(h->agent, value, len);
-            h->agent[len] = 0;
-        }
-        if (slot) {
-            if (*slot)
-                return invalid(h);
-            *slot = value;
+        for (size_t i = 0; i < sizeof known / sizeof *known; ++i) {
+            if (!same(key, known[i].name))
+                continue;
+            if (*known[i].value)
+                return invalid(net, h, buffer);
+            *known[i].value = value;
         }
     }
-    if (length && !decimal(length, &h->expected))
-        return invalid(h);
+    if (coding || (length && !decimal(length, &h->expected)))
+        return invalid(net, h, buffer);
     if (!host || !portal_host_ok_named(host, strlen(host), USB_ADDRESS, portal_mdns_held(&net->dns)))
-        return error(h, "403 Forbidden", "host");
+        return error(net, h, buffer, "421 Misdirected Request", "host");
     char token[PORTAL_TOKEN_HEX + 1];
     bool bearer = auth && portal_bearer(auth, strlen(auth), token);
     if (!portal_origin_ok(verb, r.websocket, origin, origin ? strlen(origin) : 0, host, strlen(host),
                           bearer || r.no_origin))
-        return error(h, "403 Forbidden", "origin");
-    h->session = -1;
+        return error(net, h, buffer, "403 Forbidden", "origin");
+    if (r.handler == PORTAL_NOT_FOUND)
+        return missing(net, h, buffer);
+    if (r.handler == PORTAL_NO_METHOD) {
+        if (target[0] == '/' && strncmp(target, "/api", 4))
+            return not_found(h, buffer);
+        return error(net, h, buffer, "405 Method Not Allowed", "bad_request");
+    }
+    if (r.handler == PORTAL_STATIC)
+        return web(net, h, buffer, &r, match);
     if (bearer || (cookie && portal_cookie(cookie, strlen(cookie), token)))
         h->session = portal_auth_find(&net->auth, token, PORTAL_TOKEN_HEX, seconds() / 86400);
     if (r.session && h->session < 0)
-        return error(h, "401 Unauthorized", "auth");
+        return error(net, h, buffer, "401 Unauthorized", "auth");
     if (h->session >= 0)
         memcpy(h->hash, net->auth.sessions[h->session].hash, sizeof h->hash);
-    if (h->expected && r.handler != PORTAL_PAIR && r.handler != PORTAL_FILE_PUT &&
-        r.handler != PORTAL_SERVICE)
-        return invalid(h);
 
-    char *body = (char *)h->bytes + HEADER;
+    /* Whatever is needed later leaves the buffer here. A body that nothing
+     * asks for is dropped once the answer is there. */
+    h->handler = r.handler;
+    h->began = net->now;
     switch (r.handler) {
-    case PORTAL_STATIC:
-        if (strcmp(target, "/"))
-            return error(h, "404 Not Found", "missing");
-        h->page = page_html;
-        h->file_left = sizeof page_html - 1;
-        return reply(h, "200 OK", "text/html; charset=utf-8", 0,
-            "Content-Security-Policy: default-src 'none'; script-src 'sha256-" PAGE_DIGEST
-            "'; connect-src 'self'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'\r\n");
-    case PORTAL_HELLO: case PORTAL_STATUS: {
-        int n = snprintf(body, BODY, "{\"name\":\"SumiOS\",\"language\":\"%.2s\","
-            "\"version\":\"" PAGE_VERSION "\",\"paired\":%s,\"usb\":true,\"dev\":false,"
-            "\"time\":%u,\"battery\":{\"percent\":%d}}",
-            os_language(), h->session >= 0 ? "true" : "false", seconds(), net->battery);
-        return json(h, "200 OK", n, "");
-    }
-    case PORTAL_PAIR:
+    case PORTAL_HELLO: return hello(h, buffer);
+    case PORTAL_STATUS: return status(net, h, buffer);
+    case PORTAL_PAIR: {
         if (h->expected > 256)
-            return invalid(h);
-        h->state = PAIR;
-        h->used = 0;
-        return;
-    case PORTAL_APPS:
-        if (verb != PORTAL_GET) /* Opening an app is not here. */
-            return error(h, "404 Not Found", "missing");
-        if (card(h))
-            settled(h, settings_apps(h->bytes, sizeof h->bytes, HEADER), true);
-        return;
-    case PORTAL_SERVICE:
+            return invalid(net, h, buffer);
+        size_t n = agent ? strnlen(agent, sizeof h->path - 1) : 0;
+        memcpy(h->path, agent, n);
+        h->path[n] = 0;
+        h->state = HTTP_BODY;
         if (!h->expected)
-            return invalid(h);
-        if (h->expected >= SETTINGS_BODY)
-            return settled(h, OS_TOO_LARGE, false);
-        if (card(h)) {
-            h->state = SERVICE;
-            h->used = 0;
-        }
+            invalid(net, h, buffer);
         return;
+    }
     case PORTAL_LOGOUT: case PORTAL_LOGOUT_ALL:
         if (r.handler == PORTAL_LOGOUT_ALL)
             portal_auth_logout_all(&net->auth);
         else
             portal_auth_logout(&net->auth, h->session);
         h->session = -1;
-        memcpy(body, "{}", 2);
-        return json(h, "200 OK", 2, "Set-Cookie: sumi=; Max-Age=0; Path=/; HttpOnly; SameSite=Strict\r\n");
-    case PORTAL_FILES: case PORTAL_FILE_GET: case PORTAL_FILE_PUT:
-        return files(h, &r, length != NULL);
-    default:
-        return error(h, "404 Not Found", "missing");
+        return json(h, buffer, OK, empty(buffer),
+                    "Set-Cookie: sumi=; Max-Age=0; Path=/; HttpOnly; SameSite=Strict\r\n");
+    case PORTAL_EXTENSIONS: /* No app brings a window yet. */
+        return json(h, buffer, OK, snprintf((char *)buffer + HEAD, SMALL, "{\"extensions\":[],\"folders\":{}}"), NULL);
+    case PORTAL_DEV:
+        return json(h, buffer, OK, snprintf((char *)buffer + HEAD, SMALL, "{\"on\":false}"), NULL);
+    case PORTAL_DEV_SYSTEM:
+        return error(net, h, buffer, "403 Forbidden", "dev_off");
+    case PORTAL_APPS:
+        if (verb != PORTAL_GET) /* Opening an app is not here. */
+            return missing(net, h, buffer);
+        return start(net, h, buffer);
+    case PORTAL_SERVICE:
+        if (!h->expected)
+            return invalid(net, h, buffer);
+        if (h->expected >= SETTINGS_BODY)
+            return settled(net, h, buffer, OS_TOO_LARGE, false);
+        return start(net, h, buffer);
+    case PORTAL_FILES: {
+        bool given;
+        if (!path_of(net, h, buffer, &r, "path", h->path))
+            return;
+        if (!number(&r, "after", &h->place, &given))
+            return invalid(net, h, buffer);
+        return start(net, h, buffer);
+    }
+    case PORTAL_FILE_GET: {
+        uint32_t download = 0;
+        bool given;
+        if (!path_of(net, h, buffer, &r, "path", h->path))
+            return;
+        if (!number(&r, "download", &download, &given))
+            return invalid(net, h, buffer);
+        h->dated = download == 1; /* As a download, with its name. */
+        return start(net, h, buffer);
+    }
+    case PORTAL_FILE_PUT:
+        if (!path_of(net, h, buffer, &r, "path", h->path) || !may_change(net, h, buffer, h->path, true))
+            return;
+        if (!length || !number(&r, "since", &h->since, &h->dated))
+            return invalid(net, h, buffer);
+        return start(net, h, buffer);
+    case PORTAL_FILE_DELETE:
+        if (path_of(net, h, buffer, &r, "path", h->path) && may_change(net, h, buffer, h->path, false))
+            delete(net, h, buffer);
+        return;
+    case PORTAL_FOLDER:
+        if (!path_of(net, h, buffer, &r, "path", h->path) || !may_change(net, h, buffer, h->path, true))
+            return;
+        if (!os_make_folder(h->path))
+            return storage_error(net, h, buffer);
+        return answer_entry(net, h, buffer, h->path);
+    case PORTAL_MOVE: {
+        char to[PORTAL_PATH_MAX + 1];
+        if (path_of(net, h, buffer, &r, "from", h->path) && path_of(net, h, buffer, &r, "to", to) &&
+            may_change(net, h, buffer, h->path, false) && may_change(net, h, buffer, to, true))
+            move(net, h, buffer, to);
+        return;
+    }
+    default: /* Settings, the Store and the live screen. */
+        return missing(net, h, buffer);
     }
 }
 
-static bool current(s3_net_t *net, http_t *h)
+static bool current(const s3_net_t *net, const http_t *h)
 {
     if (h->session < 0)
         return true;
-    portal_session_t *s = &net->auth.sessions[h->session];
+    const portal_session_t *s = &net->auth.sessions[h->session];
     return s->on && !memcmp(s->hash, h->hash, sizeof h->hash);
 }
 
-void http_input(s3_net_t *net, http_t *h, const uint8_t *data, unsigned size)
+static unsigned head(s3_net_t *net, http_t *h, const uint8_t *data, unsigned size, uint8_t *buffer)
 {
-    if (h->state == HEADERS && !h->used)
+    unsigned took = 0;
+    while (took < size) {
+        uint8_t c = data[took++];
+        if (h->used >= SEND - 1 || (c < 32 && c != '\r' && c != '\n' && c != '\t') ||
+            (c == '\n' && (!h->used || buffer[h->used - 1] != '\r'))) {
+            invalid(net, h, buffer);
+            break;
+        }
+        buffer[h->used++] = c;
+        if (h->used >= 4 && !memcmp(buffer + h->used - 4, "\r\n\r\n", 4)) {
+            buffer[h->used] = 0;
+            h->used = 0;
+            request(net, h, buffer);
+            break;
+        }
+    }
+    return took;
+}
+
+static unsigned body(s3_net_t *net, http_t *h, const uint8_t *data, unsigned size, uint8_t *buffer)
+{
+    if (size > h->expected - h->used) {
+        invalid(net, h, buffer);
+        return size;
+    }
+    if (h->handler == PORTAL_FILE_PUT) {
+        if (size && !os_write(h->file, data, size)) {
+            storage_error(net, h, buffer);
+            return size;
+        }
+    } else {
+        memcpy((h->handler == PORTAL_PAIR ? buffer : net->room) + h->used, data, size);
+    }
+    h->used += size;
+    if (h->used < h->expected)
+        return size;
+    if (h->handler == PORTAL_FILE_PUT) {
+        finish_upload(net, h, buffer);
+    } else if (h->handler == PORTAL_PAIR) {
+        pair(net, h, buffer);
+    } else {
+        bool is_json;
+        int n = settings_call(net->room, ROOM, h->used, ANSWER, &is_json);
+        if (card(net, h, buffer))
+            settled(net, h, buffer, n, is_json);
+    }
+    return size;
+}
+
+unsigned http_input(s3_net_t *net, http_t *h, const uint8_t *data, unsigned size, uint8_t *buffer)
+{
+    unsigned took = size; /* Bytes after the request are dropped, never parsed again. */
+    if (h->state != HTTP_HEAD && h->state != HTTP_REPLY && !current(net, h)) {
         h->session = -1;
-    while (size && h->state == HEADERS) {
-        uint8_t c = *data++;
-        --size;
-        if (h->used >= REQUEST || (c < 32 && c != '\r' && c != '\n' && c != '\t') ||
-            (c == '\n' && (!h->used || h->bytes[h->used - 1] != '\r')))
-            return invalid(h);
-        h->bytes[h->used++] = c;
-        if (h->used >= 4 && !memcmp(h->bytes + h->used - 4, "\r\n\r\n", 4)) {
-            h->bytes[h->used] = 0;
-            headers(net, h);
-        }
+        error(net, h, buffer, "401 Unauthorized", "auth");
     }
-    if (h->state == PAIR || h->state == UPLOAD || h->state == SERVICE) {
-        if (size > h->expected - h->used)
-            return invalid(h);
-        if (h->state != PAIR && !current(net, h)) {
-            h->session = -1;
-            return error(h, "401 Unauthorized", "auth");
-        }
-        if (h->state == UPLOAD) {
-            if (size && !os_write(h->file, data, size))
-                return storage_error(h);
-        } else {
-            memcpy(h->bytes + h->used, data, size);
-        }
-        h->used += size;
-        if (h->used == h->expected) {
-            if (h->state == UPLOAD) {
-                finish_upload(h);
-            } else if (h->state == SERVICE) {
-                bool is_json;
-                int n = settings_call(h->bytes, sizeof h->bytes, h->used, HEADER, &is_json);
-                settled(h, n, is_json);
-            } else
-                pair(net, h);
-        }
+    switch (h->state) {
+    case HTTP_HEAD: took = head(net, h, data, size, buffer); break;
+    case HTTP_WAIT: took = 0; start(net, h, buffer); break;
+    case HTTP_BODY: if (size) took = body(net, h, data, size, buffer); break;
+    case HTTP_LIST: list(net, h, buffer); break;
+    case HTTP_REPLY: return took;
     }
+    if (took || h->state == HTTP_REPLY)
+        moved(net, h);
+    return took;
 }
 
 int http_output(s3_net_t *net, http_t *h, uint8_t *out, unsigned room)
 {
     if (!current(net, h))
         return -1;
-    unsigned n = h->left < room ? h->left : room;
-    memcpy(out, h->bytes + h->at, n);
-    h->left -= n;
-    h->at += n;
-    unsigned take = h->file_left < room - n ? h->file_left : room - n;
-    if (take && h->page) {
-        memcpy(out + n, h->page, take);
-        h->page += take;
-    } else if (take && os_read(h->file, out + n, take) != take) {
-        return -1;
+    unsigned n = h->ready; /* Already there. */
+    h->ready = 0;
+    if (!n) {
+        n = h->left < room ? h->left : room;
+        if (h->file) {
+            if (os_read(h->file, out, n) != n)
+                return -1;
+        } else {
+            memcpy(out, h->from, n);
+            h->from += n;
+        }
+        h->left -= n;
     }
-    h->file_left -= take;
-    if (!h->file_left)
-        http_cancel(h);
-    return n + take;
+    if (!h->left)
+        let_go(net, h);
+    moved(net, h);
+    return n;
 }

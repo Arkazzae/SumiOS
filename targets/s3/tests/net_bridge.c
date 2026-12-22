@@ -4,7 +4,8 @@
  *   net_bridge [language] [image]...
  *
  * An image is what the apps partition holds. The packages in it are
- * official, but for those with the name Foreign. */
+ * official, but for those with the name Foreign. The test counts the size
+ * of a frame, and a size under 14 is one of the commands in main. */
 #include "../net/internal.h"
 #include "../civil.h"
 #include "../vault.h"
@@ -28,8 +29,16 @@ static unsigned used;
 static bool broken;
 
 s3_net_t *s3_net_memory(void) { return &page; }
-bool os_time(os_time_t *time) { (void)time; return false; }
+/* The card's dates follow the simulated time. */
+bool os_time(os_time_t *time)
+{
+    unsigned s = (now + 1100) / 1000;
+    *time = (os_time_t){.year = 2023, .month = 11, .day = 14, .hour = s / 3600 % 24,
+                        .minute = s / 60 % 60, .second = s % 60};
+    return true;
+}
 int64_t s3_wall_utc(void) { return INT64_C(1700000000000000); }
+int os_zone_offset(int64_t utc) { (void)utc; return 60; }
 static const char *language = "en";
 const char *os_language(void) { return language; }
 
@@ -136,14 +145,26 @@ static void pump(void)
     assert(usb_model_valid());
 }
 
+/* Until nothing is on the cable and no listing is at work. */
+static bool busy(void)
+{
+    for (unsigned i = 0; i < CLIENTS; ++i)
+        if (page.clients[i].http.state == HTTP_LIST)
+            return true;
+    return page.usb.queued || page.usb.count;
+}
+
 static void drain(void)
 {
-    for (unsigned i = 0; i < 80; ++i) {
+    unsigned steps = 0;
+    do {
         pump();
-        if (!page.usb.queued && !page.usb.count)
-            break;
-    }
-    assert(!used && !page.usb.queued && !page.usb.count);
+        assert(++steps < 4000);
+    } while (busy());
+    assert(!used);
+    /* A password may have been there. Nothing stays for the next request. */
+    for (unsigned i = 0; !page.holder && i < ROOM; ++i)
+        assert(!page.room[i]);
 }
 
 static void finish(void)
@@ -230,7 +251,17 @@ int main(int argc, char **argv)
             show_image((shown + 1) % image_count); /* The app was updated. */
         } else if (size == 4) {
             model.disconnected = !model.disconnected;
+        } else if (size == 5) {
+            for (unsigned i = 0; i < 10; ++i)
+                pump();
+        } else if (size == 6) {
+            /* The card no longer says how much of it is free. */
             s3_files_release();
+            memset(files_disk.info, 0, sizeof files_disk.info);
+        } else if (size == 7) {
+            /* Passwords has been used. */
+            os_file_t *f = os_make_folder("/passwords") ? os_open("/passwords/vault.bin", OS_WRITE) : NULL;
+            assert(f && os_write(f, "SV01", 4) && os_close(f));
         } else {
             assert(size >= 14 && size <= NCM_FRAME);
             static const uint8_t header[30] = {
@@ -245,7 +276,9 @@ int main(int argc, char **argv)
             input[9] = size >> 8;
             for (unsigned off = 0; off <= size; off += 64) {
                 unsigned count = size - off < 64 ? size - off : 64;
-                assert(usb_model_bulk(input + off, count));
+                /* The host asks again while the endpoint is not ready. */
+                for (unsigned wait = 0; !usb_model_bulk(input + off, count); pump())
+                    assert(++wait < 100);
                 pump();
             }
         }

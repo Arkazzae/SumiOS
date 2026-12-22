@@ -3,32 +3,51 @@
 #include "../ip/ip.h"
 #include "../usb/ncm.h"
 #include "../card/files.h"
+#include "../svc/settings.h"
 #include "portal/auth.h"
+#include "portal/json.h"
 #include "portal/mdns.h"
 #include "portal/path.h"
 #include "usb_dhcp.h"
 
-/* Fixed working set. The Portal borrows the inactive package page. Each
- * connection has one MSS to send and one to receive, so the cable stays
- * stop-and-wait and a file chunk is read once. */
-enum { CLIENTS = 3, WINDOW = 1460, REQUEST = 3072, HEADER = 512, BODY = 13600, QUIET = 30000 };
+/* Fixed working set. The Portal borrows the inactive package page. A
+ * browser opens six connections, and two more may still be closing. Each
+ * carries one request. README.md has the numbers. */
+enum {
+    CLIENTS = 8,
+    WINDOW = 1460,        /* One MSS arrives at a time. */
+    SEND = 2 * 1460,      /* Two leave, so no answer waits for a delayed ACK. */
+    ROOM = SETTINGS_ROOM, /* Work that needs more, one request at a time. */
+    HEADS = 10000,        /* ms for the whole head of a request. */
+    SILENT = 3000,        /* ms for its first byte once every place is taken. */
+    HOLD = 10000,         /* ms with the room, whatever the peer does. */
+    PATIENCE = 20000,     /* ms to wait for the room or for a file. */
+    QUIET = 30000,        /* ms with no byte moving. */
+};
+
+/* One request and its answer, apart from what carries them. The carrier
+ * lends http_input a buffer of SEND bytes that nothing has been sent from
+ * yet: the head is read there and the answer begins there. */
 typedef struct {
-    uint8_t bytes[HEADER + BODY];
-    char path[PORTAL_PATH_MAX + 1], agent[128];
-    os_file_t *file;
-    const uint8_t *page; /* What follows the bytes when it is no file. */
-    unsigned used, at, left, expected;
-    uint32_t file_left;
-    enum { HEADERS, PAIR, UPLOAD, SERVICE, REPLY } state;
-    int session;
+    char path[PORTAL_PATH_MAX + 1]; /* The browser's name while it pairs. */
     uint8_t hash[32];
+    os_file_t *file;
+    const uint8_t *from; /* What follows the buffer when it is no file. */
+    uint32_t left;       /* Bytes of it. */
+    uint32_t used, expected, since, place;
+    uint32_t began, until; /* The carrier cuts the connection then. */
+    uint16_t ready;        /* Bytes of the answer in the buffer. */
+    int8_t session;
+    uint8_t handler;
+    bool dated; /* An upload may only replace what is not newer than since. */
+    enum { HTTP_HEAD, HTTP_WAIT, HTTP_BODY, HTTP_LIST, HTTP_REPLY } state;
 } http_t;
 
 typedef struct {
     ip_tcp_t tcp;
-    uint16_t generation;
-    bool busy, closing;
-    uint8_t rx[WINDOW], tx[WINDOW];
+    bool open, closing;
+    bool cut; /* To be reset, once the link can say so. */
+    uint8_t rx[WINDOW], tx[SEND];
     http_t http;
 } client_t;
 
@@ -43,11 +62,20 @@ typedef struct {
     portal_mdns_t dns;
     portal_mdns_packet_t pending;
     client_t clients[CLIENTS];
+    uint8_t room[ROOM];
+    http_t *holder; /* Who has the room. */
+    portal_json_t list;
     uint32_t now, last_dns;
     int battery;
     uint8_t mac[6], peer[6];
     bool failed, broken, queued;
+    bool full;     /* Every connection is in use. */
+    bool counting; /* The free space of the card is not known yet. */
 } s3_net_t;
+#ifdef __XTENSA__
+/* What stays free is for the picture of the screen. */
+_Static_assert(sizeof(s3_net_t) <= 60 * 1024, "the Portal leaves 4 KB of the page");
+#endif
 
 /* A single direct peer, no routing or forwarding to a second interface. */
 s3_net_t *s3_net_memory(void);
@@ -55,9 +83,14 @@ void net_start(s3_net_t *net, const uint8_t seed[32]);
 void net_begin(s3_net_t *net, uint32_t now);
 void net_step(s3_net_t *net, uint32_t now);
 void net_stop(s3_net_t *net);
-void http_input(s3_net_t *net, http_t *h, const uint8_t *data, unsigned size);
+void http_begin(s3_net_t *net, http_t *h);
+/* The bytes taken. What is left waits with the peer. Called with none as
+ * well, for a request that waits or works in steps. */
+unsigned http_input(s3_net_t *net, http_t *h, const uint8_t *data, unsigned size, uint8_t *buffer);
+/* The next bytes of an answer in HTTP_REPLY, or -1 to cut it off. */
 int http_output(s3_net_t *net, http_t *h, uint8_t *out, unsigned room);
-void http_cancel(http_t *h);
+bool http_done(const http_t *h);
+void http_end(s3_net_t *net, http_t *h);
 
 static inline unsigned be16(const uint8_t *p) { return p[0] * 256u + p[1]; }
 static inline uint32_t be32(const uint8_t *p) { return (be16(p) << 16) | be16(p + 2); }
