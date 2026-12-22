@@ -538,9 +538,11 @@ def main():
         boot(qemu, directory, "hid.raw",
              [*startup, "@hid-local", "@hid-online", "@hid-key", "@motion-offline",
               "@hid-mouse", "@hid-ok", "@hid-news"])
-        # A mark every 12 rounds, so that each wait covers a quarter.
+        # A mark every 12 rounds, so that each wait covers a quarter. Its flash
+        # has one more app, the large one (disk.py).
+        larger = [f"@apps {len(apps) + 1}" if line.startswith("@apps") else line for line in startup]
         boot(qemu, directory, "arena.raw",
-             [*startup, "@arena 12", "@arena 24", "@arena 36", "@arena 48", "@arena-ok"])
+             [*larger, "@arena 12", "@arena 24", "@arena 36", "@arena 48", "@arena-large 20", "@arena-ok"])
         trace = boot(qemu, directory, "portal.raw",
                      [*startup, "@portal-link", "@portal-paired", "@portal-loaded", "@portal-ok"])
         size, ms = (int(v, 16) for v in re.search(rb"^R([0-9a-f]{8}) ([0-9a-f]{8})\r?$", trace, re.M).groups())

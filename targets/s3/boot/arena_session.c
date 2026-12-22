@@ -3,7 +3,10 @@
  * the scheduler's stack, so the takes are made here: one call a poll while the
  * answer is WAIT, so that the product's loop gives the tasks their turns. From
  * READY to the give the hook does not return, as the home screen draws through
- * memory under the arena; a small loop here stands for the runtime's. */
+ * memory under the arena; a small loop here stands for the runtime's.
+ *
+ * At the end a large app (tests/device/large_app) is opened and closed with
+ * keys alone, so the product's own loop does all of it. */
 #include <stdlib.h>
 #include <string.h>
 #include "app.h"
@@ -25,6 +28,9 @@
 #include "svc/room.h"
 #include "svc/system.h"
 #include "svc/tasks.h"
+#include "update/official.h"
+#include "large_pin.h"
+#include "../../../tests/device/large_app/pattern.h"
 #include "wifi/system.h"
 #include "vpn/vpn.h"
 #include "freertos/task.h"
@@ -56,6 +62,8 @@ enum {
     NEWS_MS = 8000,
     STILL_POLLS = 25,  /* without a new frame: the slide has ended */
     REFUSE_SLACK_MS = 100,
+    LARGE_ROUNDS = 20,
+    LARGE_SELECT_MS = 10000,
 };
 
 /* ---- A card with three tracks in /music, for the scan -------------------- */
@@ -200,17 +208,32 @@ bool __wrap_vault_random(uint8_t *out, size_t size)
 
 static uint32_t frame;
 static unsigned frames;
+static const desktop_t *desktop;
 
 bool __real_s3_show(const desktop_t *d);
 bool __wrap_s3_show(const desktop_t *d);
 bool __wrap_s3_show(const desktop_t *d)
 {
     bool ok = __real_s3_show(d);
+    desktop = d;
     if (ok && s3_strip_piece()) {
         frame = s3_show_crc(d);
         ++frames;
     }
     return ok;
+}
+
+/* The large test package has no pin in the product. This session alone takes
+ * it, by the digest that pin.py wrote down for it. */
+bool __real_s3_official(const uint8_t sha256[32], uint32_t size, char id[OFFICIAL_ID]);
+bool __wrap_s3_official(const uint8_t sha256[32], uint32_t size, char id[OFFICIAL_ID]);
+bool __wrap_s3_official(const uint8_t sha256[32], uint32_t size, char id[OFFICIAL_ID])
+{
+    static const uint8_t pin[32] = LARGE_SHA256;
+    if (size != LARGE_SIZE || memcmp(sha256, pin, sizeof pin))
+        return __real_s3_official(sha256, size, id);
+    memcpy(id, "large", sizeof "large");
+    return true;
 }
 
 struct direct;
@@ -532,7 +555,8 @@ static uint32_t *gap(void)
 
 enum {
     SETTLE, BASE, BASE_NEWS, MUSIC, MUSIC_WAIT, PREPARE, TAKE, REDRAW, HELD_PREPARE, HELD_TAKE,
-    MID_PREPARE, MID_DRAIN, REFUSE_PREPARE, REFUSE_TAKE, REFUSE_DRAIN, AGAIN, AGAIN_NEWS, DONE,
+    MID_PREPARE, MID_DRAIN, REFUSE_PREPARE, REFUSE_TAKE, REFUSE_DRAIN, AGAIN, AGAIN_NEWS,
+    LARGE_SELECT, LARGE_HOME, LARGE_MUSIC, LARGE_OPEN, LARGE_SHOWN, LARGE_CLOSED, DONE,
 };
 enum { PLAIN, NEWS, LEASES, CONNECTION, PAUSED, BUSY };
 
@@ -691,6 +715,126 @@ static bool prepare(unsigned kind)
     default:
         return true;
     }
+}
+
+/* ---- The large app, by keys ---------------------------------------------- */
+
+static unsigned large_waits, large_most;
+
+/* No new frame for a while. */
+static bool settled(void)
+{
+    still = frames == seen_frames ? still + 1 : 0;
+    seen_frames = frames;
+    if (still >= STILL_POLLS)
+        return true;
+    if (now_ms() - since > SETUP_MS)
+        fail("large-moving", still);
+    return false;
+}
+
+/* The checksum that the app shows. */
+static uint32_t bars(void)
+{
+    uint32_t sum = 0;
+    for (unsigned i = 0; i < 32; ++i)
+        if (pixels[LARGE_ROW * GFX_W + LARGE_LEFT + i * LARGE_BAR + LARGE_BAR / 2] == 0xFFFF)
+            sum |= 1u << i;
+    return sum;
+}
+
+/* One poll of the large app's part. The key to deliver, or 0. */
+static int large(void)
+{
+    static uint32_t want[2]; /* Without a key, and with one. */
+    static bool pressed;
+    size_t size;
+    switch (step) {
+    case LARGE_SELECT: {
+        int k = s3_apps_find("large");
+        if (k < 0 || !desktop)
+            return fail("large-missing", 0);
+        if (desktop->selection != APPS + (unsigned)k) {
+            if (now_ms() - since > LARGE_SELECT_MS)
+                fail("large-select", desktop->selection);
+            return S3_KEY_RIGHT;
+        }
+        want[0] = large_sum(0);
+        want[1] = large_sum(1);
+        round_of = 1;
+        still = 0;
+        go(LARGE_HOME);
+        return 0;
+    }
+    case LARGE_HOME:
+        if (!settled())
+            return 0;
+        if (round_of == 1)
+            home = frame;
+        if (frame != home || desktop->view != HOME || desktop->selection < APPS)
+            return fail("large-home", frame);
+        if (round_of > LARGE_ROUNDS) {
+            emit("arena: large app, turns of a wait ");
+            number(large_most, 10);
+            emit("\n@arena-large ");
+            number(LARGE_ROUNDS, 10);
+            emit("\n");
+            after_music = DONE;
+            go(AGAIN);
+            return 0;
+        }
+        if (round_of == 1)
+            start_music();
+        go(LARGE_MUSIC);
+        return 0;
+    case LARGE_MUSIC:
+        /* A tune plays while the first one opens. */
+        if (round_of == 1 && !music_out())
+            return 0;
+        if (round_of == 1 && !s3_play_open())
+            return fail("large-quiet", 0);
+        large_waits = 0;
+        pressed = false;
+        go(LARGE_OPEN);
+        return S3_KEY_ENTER;
+    case LARGE_OPEN:
+        if (*s3_app_id()) {
+            if (strcmp(s3_app_id(), "large") || s3_app_waiting() || !s3_arena(&size) || s3_play_open() ||
+                !svc_tasks_held())
+                return fail("large-open", size);
+            if (large_waits > large_most)
+                large_most = large_waits;
+            go(LARGE_SHOWN);
+            return 0;
+        }
+        if (!s3_app_waiting() || desktop->view == HOME)
+            return fail("large-refused", desktop->refused);
+        if (now_ms() - since > S3_ARENA_WAIT_MS + REFUSE_SLACK_MS)
+            return fail("large-slow", large_waits);
+        /* Neither home nor the app may hear this. */
+        return ++large_waits % 2 ? S3_KEY_RIGHT : 0;
+    case LARGE_SHOWN:
+        if (bars() != want[pressed]) {
+            if (now_ms() - since > SETUP_MS)
+                return fail("large-sum", bars());
+            return 0;
+        }
+        if (!pressed) {
+            pressed = true;
+            since = now_ms();
+            return 'a';
+        }
+        go(LARGE_CLOSED);
+        return S3_KEY_ESC;
+    case LARGE_CLOSED:
+        if (*s3_app_id() || s3_arena(&size) || size)
+            return fail("large-closed", size);
+        ++round_of;
+        still = 0;
+        go(LARGE_HOME);
+        return 0;
+    }
+    return 0;
 }
 
 static size_t state_size(void)
@@ -915,9 +1059,16 @@ static int session(void)
                 return fail("refuse-drain", 0);
             return 0;
         }
-        after_music = DONE;
+        after_music = LARGE_SELECT;
         go(AGAIN);
         return 0;
+    case LARGE_SELECT:
+    case LARGE_HOME:
+    case LARGE_MUSIC:
+    case LARGE_OPEN:
+    case LARGE_SHOWN:
+    case LARGE_CLOSED:
+        return large();
     case DONE:
         report();
         emit("@arena-ok\n");

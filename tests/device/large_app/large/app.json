@@ -1,0 +1,7 @@
+{
+  "id": "large",
+  "name": "Large",
+  "version": "1.0.0",
+  "summary": "Fills a block of 160 KB and shows its checksum",
+  "icon": "files.svg"
+}

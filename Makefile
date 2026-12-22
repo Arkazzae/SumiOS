@@ -54,7 +54,7 @@ TESTS   += $(BUILD)/test_s3_display $(BUILD)/test_s3_display_probe
 TESTS   += $(BUILD)/test_s3_clock_probe
 TESTS   += $(BUILD)/test_s3_speaker $(BUILD)/test_s3_notes $(BUILD)/test_s3_voice $(BUILD)/test_s3_calculator $(BUILD)/test_s3_civil
 TESTS   += $(BUILD)/test_s3_rules $(BUILD)/test_s3_svc_http $(BUILD)/test_s3_consent
-TESTS   += $(BUILD)/test_s3_large $(BUILD)/test_s3_svc_held
+TESTS   += $(BUILD)/test_s3_large $(BUILD)/test_s3_svc_held $(BUILD)/test_large_app
 TESTS   += $(BUILD)/test_s3_format $(BUILD)/test_s3_string $(BUILD)/test_s3_sd $(BUILD)/test_s3_fat $(BUILD)/test_s3_files
 TESTS   += $(BUILD)/test_s3_files_large
 TESTS   += $(BUILD)/test_s3_card $(BUILD)/test_s3_update $(BUILD)/test_s3_official
@@ -1123,6 +1123,12 @@ $(BUILD)/test_site: tests/test_site.py
 $(BUILD)/test_stage $(BUILD)/test_stage_play: $(BUILD)/%: tests/%.c $(STAGE) $(OBJECTS) $(HEADERS)
 	$(CC) $(CFLAGS) $(SAN) -DAPP_FOLDER='"tests"' -o $@ \
 	  $(filter %.c $(BUILD)/stage/cities.o,$^) $(OBJECTS) $(LDLIBS)
+
+# The emulator's large test package. The test includes its source.
+$(BUILD)/test_large_app: tests/test_large_app.c $(STAGE) $(OBJECTS) $(HEADERS) \
+                         tests/device/large_app/large/app.c tests/device/large_app/pattern.h
+	$(CC) $(CFLAGS) $(SAN) -DAPP_FOLDER='"tests"' -o $@ \
+	  $(filter-out %/app.c,$(filter %.c $(BUILD)/stage/cities.o,$^)) $(OBJECTS) $(LDLIBS)
 
 # The stage has the cities of the system, with every name of the shell's texts, finding and cities
 # given a prefix, so that an app's own texts link next to them.

@@ -90,6 +90,16 @@ def card_apps_fixture(directory):
     (directory / "card-apps.raw").write_bytes(compose(LAYOUT, loader, images))
 
 
+def with_large(data):
+    """The apps partition with the large test package after the release's own.
+    The last page is the shelf."""
+    large = (OUT / "with-apps/arena/apps/large.app").read_bytes()
+    at = len(data.rstrip(b"\xff") + b"\0") + 65535 & ~65535
+    if at + len(large) > len(data) - 65536:
+        raise ValueError("No room for the large test package")
+    return data[:at] + large + data[at + len(large):]
+
+
 def fixtures(directory, apps=False):
     window_fixture(directory)
     multipage_fixture(directory)
@@ -131,7 +141,7 @@ def fixtures(directory, apps=False):
         card_apps_fixture(directory)
         for source in ("voice", "vault", "hid", "portal", "recovery", "arena"):
             loader, images = programs(OUT / "with-apps" / source)
-            images["apps"] = data
+            images["apps"] = with_large(data) if source == "arena" else data
             (directory / f"{source}.raw").write_bytes(compose(LAYOUT, loader, images))
         # The card test looks for an update only. In the USB test Level has to
         # be installed first.
