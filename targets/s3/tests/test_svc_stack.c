@@ -422,6 +422,50 @@ static void unanswered(void)
     CHECK_EQ(svc_stack_busy(), 0);
 }
 
+/* The test is built with S3_IDLE_TEST: the buffers of a FREE handle hold
+ * 0xA5 and may not be touched. A drop resets what is open or still
+ * closing and forgets a lookup or a failure, all at once. */
+static void drop(void)
+{
+    svc_stack_drop();
+    CHECK_EQ(svc_stack_busy(), 0);
+    int open = svc_tcp_open("10.0.0.1", SILENT), closing = svc_tcp_open("10.0.0.1", SILENT);
+    REQUIRE(wait_status(open, SVC_TCP_CONNECTED, 200) > 0);
+    REQUIRE(wait_status(closing, SVC_TCP_CONNECTED, 200) > 0);
+    settle(5);
+    CHECK_EQ(svc_tcp_send(open, "left", 4), 4);
+    svc_tcp_close(closing);
+    settle(5);
+    CHECK_EQ(svc_stack_busy(), 2);
+    svc_stack_drop();
+    CHECK_EQ(svc_stack_busy(), 0);
+    CHECK_EQ(svc_tcp_status(open), SVC_TCP_FAILED);
+    settle(20);
+    unsigned resets = 0;
+    for (unsigned i = 0; i < PEERS; ++i)
+        if (peers[i].local_port == SILENT) {
+            resets += ip_tcp_state(&peers[i]) == IP_TCP_CLOSED && ip_tcp_error(&peers[i]) == IP_ERESET;
+            ip_tcp_abort(&server, &peers[i]);
+            ip_tcp_release(&peers[i]);
+        }
+    REQUIRE(resets == 2);
+
+    dns_flush(&dns);
+    int lookup = svc_tcp_open("svc.example.test", ECHO), failed = svc_tcp_open("not a name", ECHO);
+    REQUIRE(lookup >= 0 && failed >= 0);
+    CHECK_EQ(svc_tcp_status(lookup), 0);
+    CHECK_EQ(svc_tcp_status(failed), SVC_TCP_NO_NAME);
+    svc_stack_drop();
+    CHECK_EQ(svc_stack_busy(), 0);
+    CHECK_EQ(svc_tcp_status(lookup), SVC_TCP_FAILED);
+    CHECK_EQ(svc_tcp_status(failed), SVC_TCP_FAILED);
+    settle(50);
+    CHECK_EQ(svc_stack_busy(), 0);
+    /* The handles serve again, and the dropped lookup left nothing: the
+     * name is asked for once more. */
+    exchange("svc.example.test", true);
+}
+
 static void full(void)
 {
     int h[SVC_STACK_HANDLES];
@@ -545,6 +589,7 @@ int main(void)
     unanswered();
     portal();
     hops();
+    drop();
     full();
     printf("svc stack: %u DNS queries, %u handles of %u bytes\n", queries, SVC_STACK_HANDLES,
            (unsigned)(SVC_STACK_RX + SVC_STACK_TX));

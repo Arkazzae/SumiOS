@@ -23,7 +23,6 @@ typedef struct {
     int8_t error;
     uint32_t closed; /* when the caller let go, for CLOSING */
     uint32_t heard;  /* the peer's sequence number then */
-    uint8_t rx[SVC_STACK_RX], tx[SVC_STACK_TX];
 } handle_t;
 
 static struct {
@@ -33,6 +32,19 @@ static struct {
     uint32_t now;
     handle_t handles[SVC_STACK_HANDLES];
 } st;
+
+/* The handles' buffers. Those of a FREE handle are not touched. */
+static struct {
+    uint8_t rx[SVC_STACK_RX], tx[SVC_STACK_TX];
+} buffers[SVC_STACK_HANDLES];
+
+#ifdef S3_IDLE_TEST
+#include "../tests/idle.h"
+__attribute__((constructor)) static void idle_at_start(void) { s3_idle(buffers, sizeof buffers); }
+#else
+#define s3_idle(at, size) ((void)0)
+#define s3_busy(at, size) ((void)0)
+#endif
 
 /* Zero disables a TCP deadline, so a time that wraps to zero moves on by 1 ms. */
 static uint32_t later(uint32_t ms)
@@ -49,20 +61,26 @@ static void release(handle_t *h)
         ip_tcp_abort(st.ip, &h->tcp);
     ip_tcp_release(&h->tcp);
     h->phase = FREE;
+    s3_idle(&buffers[h - st.handles], sizeof buffers[0]);
 }
 
-void svc_stack_bind(ip_stack_t *ip, dns_t *dns, ip_link_t *link)
+void svc_stack_drop(void)
 {
     for (unsigned i = 0; i < SVC_STACK_HANDLES; ++i)
         if (st.handles[i].phase != FREE)
             release(&st.handles[i]);
+}
+
+void svc_stack_bind(ip_stack_t *ip, dns_t *dns, ip_link_t *link)
+{
+    svc_stack_drop();
     st.ip = ip;
     st.dns = dns;
     st.link = ip ? link : NULL;
     st.tunnel = NULL;
     for (unsigned i = 0; i < SVC_STACK_HANDLES; ++i) {
-        handle_t *h = &st.handles[i];
-        ip_tcp_init(&h->tcp, h->rx, sizeof h->rx, h->tx, sizeof h->tx);
+        ip_tcp_init(&st.handles[i].tcp, buffers[i].rx, sizeof buffers[i].rx, buffers[i].tx,
+                    sizeof buffers[i].tx);
     }
 }
 
@@ -151,6 +169,7 @@ int svc_tcp_open(const char *host, uint16_t port)
     h->port = port;
     h->connected = false;
     h->error = 0;
+    s3_busy(&buffers[h - st.handles], sizeof buffers[0]);
     h->phase = LOOKUP;
     /* A dotted address or a cached name answers at once. */
     int e = dns_resolve(st.dns, &h->query, host, st.now);

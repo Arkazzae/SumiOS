@@ -1148,9 +1148,9 @@ $(BUILD)/test_s3_svc_http: targets/s3/tests/test_svc_http.c $(S3_SVC_HTTP) $(S3_
 	    $(LDLIBS) -lssl -lcrypto -lpthread
 
 $(BUILD)/test_s3_svc_stack: targets/s3/tests/test_svc_stack.c targets/s3/svc/stack.c targets/s3/svc/stack.h \
-                            targets/s3/svc/svc.h targets/s3/svc/transport.h $(S3_IP) $(S3_IP_HEADERS)
+                            targets/s3/svc/svc.h targets/s3/svc/transport.h targets/s3/tests/idle.h $(S3_IP) $(S3_IP_HEADERS)
 	@mkdir -p $(@D)
-	$(CC) $(CFLAGS) $(SAN) -o $@ $< targets/s3/svc/stack.c $(S3_IP)
+	$(CC) $(CFLAGS) $(SAN) $(S3_IDLE) -o $@ $< targets/s3/svc/stack.c $(S3_IP)
 
 .PHONY: test-sumi
 test-sumi:

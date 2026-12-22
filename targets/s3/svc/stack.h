@@ -44,5 +44,8 @@ void svc_stack_tunnel(ip_link_t *link);
 bool svc_stack_online(void);
 /* Runs lookups, starts connections and finishes background closes. */
 void svc_stack_step(uint32_t now);
+/* Releases every handle at once, with a reset instead of a FIN. Only
+ * svc_stack_bind calls it so far. */
+void svc_stack_drop(void);
 /* Handles not free, including those still closing. */
 unsigned svc_stack_busy(void);
