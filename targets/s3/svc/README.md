@@ -1324,6 +1324,17 @@ compile unchanged; only the session underneath is new.
   interface address and one peer, a timeout 30 s without a session (the
   release's `wg_progress`), no network when the link drops, an invalid
   profile, unsupported routes.
+* **Pause.** An app that takes the memory of the services
+  ([arena.h](../arena.h)) has the tunnel paused and resumed
+  ([vpn.h](vpn.h)). `svc_vpn_pause` remembers the mode of a tunnel that
+  is up or starting and closes it. `svc_vpn_resume` starts it again,
+  which reads the profile from the card again, and holds the task pool
+  for every function but the VPN's own, so that no new task sends a
+  request beside the tunnel. The hold ends when the tunnel is connected,
+  when the user disconnects, when the start or the session ends with an
+  error, or when the start is refused at once. After an error the pool is
+  open without a tunnel, and requests go out as they do after a lost
+  tunnel.
 * **OpenVPN** gets the release's profile check (`vpn_openvpn_profile`)
   on a 16 KiB lease of the page the app lends, then reports that the
   protocol is not supported, as the release does. With no page lent it

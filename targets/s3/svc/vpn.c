@@ -21,13 +21,17 @@
  *   tunnel's own address (cryptokey routing), as the release filters.
  * - The status follows the release: STARTING until a session is up,
  *   CONNECTED with the address and one peer, TIMEOUT 30 s without one
- *   (wg_progress), NO_WIFI when the service link goes. */
+ *   (wg_progress), NO_WIFI when the service link goes.
+ * - A large app pauses the tunnel and resumes it (vpn.h). Until it is
+ *   connected again, or its start or session has failed, only its own
+ *   task may start: a request made earlier would go out beside it. */
 #include <string.h>
 #include "net.h"
 #include "stack.h"
 #include "svc.h"
 #include "tasks.h"
 #include "room.h"
+#include "vpn.h"
 #include "../ip/internal.h"
 #include "../wg/wg.h"
 #include "../../../components/vpn/wg.h"
@@ -57,6 +61,8 @@ static struct {
     wg_progress_t progress;
     uint8_t state, mode;         /* vpn_state_t xor VPN_OFF, so zero is off; vpn_mode_t */
     bool busy, stop, portal, running;
+    uint8_t paused;              /* 0, or 1 + what to start again: 0 nothing, else the mode + 1 */
+    bool holding;                /* the task pool is held by svc_vpn_resume */
 } v;
 
 static vpn_state_t state(void)
@@ -67,6 +73,16 @@ static vpn_state_t state(void)
 static void set_state(vpn_state_t s)
 {
     v.state = (uint8_t)(s ^ VPN_OFF);
+}
+
+/* The tunnel that came back is up, or will not be: let the other tasks
+ * start. A hold that someone else made stays. */
+static void release(void)
+{
+    if (v.holding) {
+        v.holding = false;
+        svc_tasks_hold(false, NULL);
+    }
 }
 
 static void step(uint32_t now);
@@ -379,8 +395,10 @@ static void worker(void *arg)
         r = VPN_OFF;
     }
     set_state(r);
-    if (!v.running)
+    if (!v.running) {
         v.busy = false;
+        release();
+    }
     v.task = NULL;
     vTaskDelete(NULL);
 }
@@ -407,10 +425,8 @@ bool vpn_connect(void)
     return vpn_start(VPN_TAILSCALE);
 }
 
-bool vpn_disconnect(void)
+static void halt(void)
 {
-    if (v.portal)
-        return false;
     v.stop = true;
     if (v.task)
         vTaskDelete(v.task); /* its waits fail at once; it ends at its next step */
@@ -418,7 +434,52 @@ bool vpn_disconnect(void)
     if (!v.task)
         v.busy = false;
     set_state(v.task ? VPN_STOPPING : VPN_OFF);
+}
+
+bool vpn_disconnect(void)
+{
+    if (v.portal)
+        return false;
+    /* Also during a pause: there is nothing to start again. */
+    if (v.paused)
+        v.paused = 1;
+    halt();
+    release();
     return true;
+}
+
+void svc_vpn_pause(void)
+{
+    if (v.paused)
+        return;
+    /* Whoever pauses holds the pool itself, so a hold of an earlier
+     * resume is no longer this file's to end. */
+    v.holding = false;
+    v.paused = 1;
+    if (v.busy && !v.stop) {
+        v.paused = (uint8_t)(2 + v.mode);
+        halt();
+    }
+}
+
+void svc_vpn_resume(void)
+{
+    unsigned paused = v.paused;
+    v.paused = 0;
+    if (paused < 2) {
+        if (!v.holding)
+            svc_tasks_hold(false, NULL);
+        return;
+    }
+    /* A cancelled start that has had no turn yet ends at its next step. */
+    if (v.task) {
+        s3_fiber_t *f = svc_task_fiber(v.task);
+        s3_fiber_step(f, f->now);
+    }
+    v.holding = true;
+    svc_tasks_hold(true, worker);
+    if (!vpn_start((vpn_mode_t)(paused - 2)))
+        release();
 }
 
 /* Only Tailscale keeps node keys, and it is not ported. */
@@ -439,6 +500,7 @@ static void step(uint32_t now)
         teardown();
         v.busy = false;
         set_state(VPN_NO_WIFI);
+        release();
         return;
     }
     wg_tick(&v.wg, now, SVC_VPN_BUDGET);
@@ -449,10 +511,13 @@ static void step(uint32_t now)
         teardown();
         v.busy = false;
         set_state(s == VPN_TIMEOUT ? VPN_TIMEOUT : VPN_INVALID_PROFILE);
+        release();
         return;
     }
     if (was != v.progress.connected || state() == VPN_STARTING)
         set_state(s);
+    if (v.progress.connected)
+        release();
 }
 
 static uint32_t due_in(uint32_t now)

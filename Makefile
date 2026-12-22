@@ -49,6 +49,7 @@ TESTS   += $(BUILD)/test_s3_svc_store
 TESTS   += $(BUILD)/test_s3_lockstep $(BUILD)/test_s3_svc_apps $(BUILD)/test_s3_svc_mail $(BUILD)/test_s3_svc_jobs $(BUILD)/test_s3_svc_play
 TESTS   += $(BUILD)/test_s3_svc_github
 TESTS   += $(BUILD)/test_s3_svc_ssh
+TESTS   += $(BUILD)/test_s3_svc_vpn
 TESTS   += $(BUILD)/test_s3_display $(BUILD)/test_s3_display_probe
 TESTS   += $(BUILD)/test_s3_clock_probe
 TESTS   += $(BUILD)/test_s3_speaker $(BUILD)/test_s3_notes $(BUILD)/test_s3_voice $(BUILD)/test_s3_calculator $(BUILD)/test_s3_civil
@@ -1154,6 +1155,19 @@ $(BUILD)/test_s3_svc_room: targets/s3/tests/test_svc_room.c targets/s3/svc/room.
                            targets/s3/svc/tasks.h targets/s3/svc/svc.h targets/s3/fiber.h targets/s3/tests/idle.h tests/test.h
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) $(SAN) $(S3_IDLE) -Itargets/s3/tls -Itargets/s3/svc/compat -o $@ $(filter %.c,$^) -lpthread
+
+# The tunnel around an app that takes the services' memory: svc/vpn.c and the
+# task pool it holds, on the real network, against the scripted WireGuard peer.
+S3_SVC_VPN := $(addprefix targets/s3/svc/,vpn.c tasks.c room.c net.c stack.c) \
+              targets/s3/fiber.c targets/s3/scheduler.c targets/s3/tests/fiber_host.c targets/s3/tests/wg_peer.c \
+              $(addprefix components/vpn/,wg_profile.c wg_transport.c openvpn.c)
+$(BUILD)/test_s3_svc_vpn: targets/s3/tests/test_svc_vpn.c $(S3_SVC_VPN) $(S3_IP) $(S3_IP_HEADERS) $(S3_WG) \
+                          $(wildcard targets/s3/wg/*.h targets/s3/svc/*.h targets/s3/svc/compat/*/*.h) \
+                          targets/s3/fiber.h targets/s3/tests/wg_peer.h $(VPN_HEADERS)
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) $(SAN) $(OPENSSL_FLAGS) -Itargets/s3/tls -Itargets/s3/svc/compat -Icomponents/vpn \
+	    -Icomponents/vpn/include -o $@ $< $(S3_SVC_VPN) $(S3_IP) \
+	    $(filter-out targets/s3/boot/loader/sha256.c,$(S3_WG)) -lcrypto -lpthread
 
 # The job layer for the open app on host fibers and the room, with a
 # stand-in for the direct services.
