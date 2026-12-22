@@ -15,7 +15,3 @@ prints the actual offset before drawing. Only this test build enables
 `SUMI_TEST_LDXQ`. It compensates for -4 in the lookup table base, accepts
 zero unchanged and fails for an unknown result. The ordinary driver and
 the hardware comparison use the original instructions.
-
-The existing [device runner](run.py) measures a release build on a physical
-board at 240 MHz. It still uses ESP-IDF and writes slot B and OTA metadata.
-The two adapters share the drawing cases and comparison code.

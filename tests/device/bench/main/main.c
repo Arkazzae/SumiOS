@@ -1,5 +1,5 @@
-/* Times the drawing code on the device. Every case runs once to fill the cache, then five more
- * times. Both startup adapters report the fastest of the five in CPU cycles. */
+/* Times the drawing code. Every case runs once to fill the cache, then five more times, and the
+ * fastest of the five is reported in CPU cycles. */
 #include "bench.h"
 #include <string.h>
 

@@ -3,7 +3,7 @@
 #include <string.h>
 #include "../app/app.h"
 
-/* Identical bounds and CRC checks in the hardware and native MMU tests. */
+/* Bounds and CRC checks of a test app. */
 static inline const char *window_header(const struct app_header *h)
 {
     if (h->magic != APP_MAGIC)
