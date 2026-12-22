@@ -24,6 +24,8 @@ static struct {
     bool busy_never, bbpll_never, pll_never, tsens_never, no_window;
     unsigned pll_reads, forbidden, delays;
     unsigned sensor_from;     /* delays when the sensor got its power */
+    bool range_never;         /* its range register keeps its value */
+    bool range_live;          /* the range was written with the power on */
     int window_low, window_high, search_cap;
     unsigned gain_writes;
     bool hop_low, bus_before_hop_reset;
@@ -349,6 +351,11 @@ static void reg_write(void *context, uint32_t a, uint32_t v)
                 m.hopped = false;
                 m.search_bad = m.bad_searches;
                 m.bad_searches -= m.search_bad;
+            }
+            if (block == 0x69 && reg == 6) {
+                m.range_live |= (peek(0x60008850u) >> 22 & 3) == 3;
+                if (m.range_never)
+                    return;
             }
             m.analog[block][reg & 63] = data;
             *slot(a) = v;
@@ -1097,6 +1104,29 @@ static void test_sensor(void)
     CHECK_EQ(phy_temperature(&phy), PHY_OK); /* and on again */
     CHECK_EQ(phy.tsens_raw, 0x57);
 
+    /* Left on in another range by whoever ran before: a reading needs ours. */
+    phy_t next = {.config = {.io = &IO}};
+    reset_model();
+    m.hop_resets = 1;
+    *slot(0x60008904u) = 1u << 29;
+    *slot(0x60008854u) = 1u << 12;
+    *slot(0x60008850u) = 3u << 22;
+    m.analog[0x69][6] = 0x27;
+    CHECK_EQ(phy_temperature(&next), PHY_OK);
+    CHECK_EQ(next.tsens_raw, 0x57);
+    CHECK_EQ(m.analog[0x69][6], 0x2f);
+    CHECK(!m.range_live);
+
+    /* A range that does not stay gives no reading. */
+    phy_t stuck = {.config = {.io = &IO}};
+    reset_model();
+    m.hop_resets = 1;
+    m.range_never = true;
+    CHECK_EQ(phy_temperature(&stuck), PHY_TIMEOUT);
+    CHECK_EQ(stuck.tsens_raw, 0);
+    CHECK_EQ(peek(0x60008850u) >> 22 & 3, 0);
+
+    phy = (phy_t){.config = {.io = &IO}};
     reset_model();
     m.hop_resets = 1;
     m.busy_never = true;

@@ -435,19 +435,24 @@ static phy_status_t step_channel_words(const phy_t *phy, unsigned channel, unsig
 }
 
 /* Clock, range and power of the temperature sensor, then the time it needs
- * to settle. It then stays on until phy_stop(). */
-static phy_status_t sensor_on(const phy_t *phy)
+ * to settle. It then stays on until phy_stop(). Its registers outlive a
+ * reset of the CPU, so power alone does not say that the range is ours. */
+static phy_status_t sensor_on(phy_t *phy)
 {
-    if ((rd(phy, SENS_TSENS) & TSENS_POWER) == TSENS_POWER)
+    if (phy->sensor_set && (rd(phy, SENS_TSENS) & TSENS_POWER) == TSENS_POWER)
         return PHY_OK;
+    phy->sensor_set = false;
     analog_t a = bus(phy);
+    field(phy, SENS_TSENS, TSENS_POWER, 0);
     field(phy, SENS_CLOCKS, TSENS_CLOCK, TSENS_CLOCK);
     analog_write_bits(&a, BLOCK_SAR, SAR_TSENS_DAC, 3, 0, TSENS_RANGE);
-    if (a.timed_out)
+    unsigned range = analog_read(&a, BLOCK_SAR, SAR_TSENS_DAC) & 15u;
+    if (a.timed_out || range != TSENS_RANGE)
         return PHY_TIMEOUT;
     field(phy, SENS_TSENS2, TSENS_XPD, TSENS_XPD_ON);
     field(phy, SENS_TSENS, TSENS_POWER, TSENS_POWER);
     wait_us(phy, TSENS_SETTLE_US);
+    phy->sensor_set = true;
     return PHY_OK;
 }
 

@@ -67,6 +67,7 @@ typedef struct {
     unsigned pll_retries;          /* searches repeated since phy_start; 0 is normal */
     int16_t temperature_x10;       /* degrees C times 10, last reading */
     uint8_t tsens_raw;             /* 0: the last reading failed, or none yet */
+    bool sensor_set;               /* the temperature sensor has our range */
     uint8_t fe_count, bb_count;
     phy_dc_t dc_fe[PHY_FE_GAINS], dc_bb[PHY_BB_GAINS];
     bool started;
@@ -102,8 +103,10 @@ phy_status_t phy_hop_fill(phy_t *phy, unsigned first, unsigned last, unsigned st
  * reset hook of the MAC driver. On an error the baseband stays off. */
 phy_status_t phy_mac_reset(phy_t *phy);
 
-/* Read the on-chip temperature sensor, and power it up first if it is off.
- * Needs phy->config only, no phy_start(). phy_stop() powers it down. */
+/* Read the on-chip temperature sensor, and set it up first if that was not
+ * done with this phy_t. Needs phy->config only, no phy_start(); the rest of a
+ * new phy_t must be zero. phy_stop() powers the sensor down. The chip's own
+ * offset is not removed: compare readings, do not show them. */
 phy_status_t phy_temperature(phy_t *phy);
 
 /* Power the RF part down again. */
