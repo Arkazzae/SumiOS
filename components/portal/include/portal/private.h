@@ -29,8 +29,8 @@ static inline bool chat_path(const char *path)
     return path[0] == '/' && chat_filename(path + 1);
 }
 
-/* The folder of the password vault, by its long name. The app opens it with
- * the public calls, so a Portal has to refuse it by itself. */
+/* The folder of the password vault, by its long name. The app writes it with
+ * the public calls, so a Portal that must not change it has to look itself. */
 static inline bool vault_folder(const char *name)
 {
     return !strcasecmp(name, "passwords");

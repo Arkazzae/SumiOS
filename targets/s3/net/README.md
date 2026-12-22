@@ -78,12 +78,15 @@ to use [serial transfer](../transfer.md).
   Everything but the web files, hello and pairing needs a paired session.
   App windows, the live screen, settings, the Store and system updates
   answer `missing`.
-* Nothing serves or changes `/accounts`, `/vpn`, `/chat.txt`, `/link.txt`
-  or the vault in `/passwords`, and no listing names them. The
-  [card layer](../card/README.md) refuses the first four to everyone but
-  the services, under their short names as well. The Passwords app reads
-  the vault as an ordinary file, so HTTP looks up what the first folder of
-  each path is really called.
+* Nothing serves or changes `/accounts`, `/vpn`, `/chat.txt` or
+  `/link.txt`, and no listing names them. The
+  [card layer](../card/README.md) refuses them to everyone but the
+  services, under their short names as well.
+* `/passwords` is listed and its files can be downloaded, so that you can
+  [keep a copy](../../../docs/aplikacje.md) of the encrypted vault. No
+  request changes anything there: no upload, new folder, deletion or move
+  in or out. HTTP looks up what the first folder of a path is really
+  called, since the folder answers to a short name too.
 * The native code shares SumiOS [pairing](../../../components/portal/src/auth.c),
   [request checks](../../../components/portal/src/request.c) and
   [path rules](../../../components/portal/src/path.c). Three wrong codes
@@ -190,7 +193,7 @@ of the desktop, 176 KB, and nearly none for the next.
   lost clusters and no file.
 * A replaced file changes in one write to its folder. The release removes
   the old one just before it renames the new one.
-* `/passwords` is out of reach. The release serves it as any folder.
+* `/passwords` can only be read. In the release it is like any folder.
 * Sessions end with the Portal, and the cookie with the browser.
 
 ## Tests

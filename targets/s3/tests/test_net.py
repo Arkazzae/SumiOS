@@ -910,15 +910,9 @@ class Files(unittest.TestCase):
         self.put("/a.bin", b"x")
 
     def test_private(self):
-        """No request reaches the accounts, the VPN, the chat or the vault, under any name they answer to."""
+        """No request reaches the accounts, the VPN or the chat, under any name they answer to."""
         self.put("/a", b"")
-        self.w.command(7)
-        short = 2166136261  # The card layer makes the short name of a long one from its hash.
-        for c in b"passwords":
-            short = (short ^ c) * 16777619 & 0xffffffff
-        short = f"/f{short & 0xfffffff:07x}"
-        vault = ("/passwords", "/PassWords/vault.bin", short, short + "/vault.bin", short.upper() + "/new")
-        for name in (*vault, "/vpn", "/VPN/wg.conf", "/Vpn~1", "/accounts", "/ACCOUNTS/mail.txt", "/accoun~1/mail.txt",
+        for name in ("/vpn", "/VPN/wg.conf", "/Vpn~1", "/accounts", "/ACCOUNTS/mail.txt", "/accoun~1/mail.txt",
                      "/chat.txt", "/CHAT.TXT", "/chat~1.txt", "/link.txt", "/accounts./mail.txt", "/PUBLIC", "/public/x"):
             for method, path, query in (("GET", "files", {"path": name}), ("GET", "file", {"path": name}),
                                         ("PUT", "file", {"path": name}), ("DELETE", "file", {"path": name}),
@@ -927,12 +921,7 @@ class Files(unittest.TestCase):
                 target = f"/api/{path}?" + urllib.parse.urlencode(query)
                 answer = self.w.request(target, b"", method, self.auth)
                 self.assertGreaterEqual(answer.status, 400, (method, target))
-                if name in vault:
-                    self.assertEqual(json.loads(answer.data), {"error": "path"}, (method, target))
         self.assertEqual(self.names(), ["DOCS", "info.txt", "EMPTY.TXT", "a"])
-        self.w.command(4)
-        self.call("GET", "file", path=short + "/vault.bin", status=503, word="card")
-        self.w.command(4)
         for name in ("/sumios.upd", "/SumiOS-tests", "/SUMIOS~1.UPD"):
             self.put(name, b"", 403, "path")
             self.call("DELETE", "file", path=name, status=403, word="path")
@@ -940,6 +929,34 @@ class Files(unittest.TestCase):
             self.call("POST", "move", status=403, word="path", **{"from": "/a", "to": name})
         for method in ("DELETE", "PUT"):
             self.call(method, "file", path="/", status=400, word="path")
+
+    def test_vault(self):
+        """The vault can be copied to the computer, and nothing in its folder changes, under either name."""
+        self.put("/a", b"mine")
+        self.w.command(7)
+        short = 2166136261  # The card layer makes the short name of a long one from its hash.
+        for c in b"passwords":
+            short = (short ^ c) * 16777619 & 0xffffffff
+        short = f"/f{short & 0xfffffff:07x}"
+        self.assertIn("passwords", self.names())
+        files = {"vault.bin": b"SV01", "vault.bak": b"SV01 before", "vault.tmp": b"SV01 not whole"}
+        for folder in ("/passwords", "/PassWords", short, short.upper()):
+            self.assertEqual(self.names(folder), list(files))
+            for name, data in files.items():
+                self.assertEqual(self.get(f"{folder}/{name}"), data)
+            for name in ("", "/vault.bin", "/VAULT.BAK", "/vault.tmp", "/new", "/new/deeper"):
+                path = folder + name
+                self.put(path, b"x", 403, "path")
+                self.call("DELETE", "file", path=path, status=403, word="path")
+                self.call("POST", "folder", path=path, status=403, word="path")
+                self.call("POST", "move", status=403, word="path", **{"from": path, "to": "/b"})
+                self.call("POST", "move", status=403, word="path", **{"from": "/a", "to": path})
+        self.assertEqual(self.names(), ["DOCS", "info.txt", "EMPTY.TXT", "a", "passwords"])
+        self.assertEqual({name: self.get("/passwords/" + name) for name in self.names("/passwords")}, files)
+        self.assertEqual(self.get("/a"), b"mine")
+        self.w.command(4)
+        self.call("DELETE", "file", path=short + "/vault.bin", status=503, word="card")
+        self.w.command(4)
 
     def test_card_out(self):
         """The card pulled out in the middle of everything."""

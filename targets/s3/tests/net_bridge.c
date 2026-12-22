@@ -259,9 +259,17 @@ int main(int argc, char **argv)
             s3_files_release();
             memset(files_disk.info, 0, sizeof files_disk.info);
         } else if (size == 7) {
-            /* Passwords has been used. */
-            os_file_t *f = os_make_folder("/passwords") ? os_open("/passwords/vault.bin", OS_WRITE) : NULL;
-            assert(f && os_write(f, "SV01", 4) && os_close(f));
+            /* Passwords has been used, and once in the middle of a save. */
+            static const char *const vault[][2] = {
+                {"/passwords/vault.bin", "SV01"}, {"/passwords/vault.bak", "SV01 before"},
+                {"/passwords/vault.tmp", "SV01 not whole"},
+            };
+            bool made = os_make_folder("/passwords");
+            for (unsigned i = 0; made && i < 3; ++i) {
+                os_file_t *f = os_open(vault[i][0], OS_WRITE);
+                made = f && os_write(f, vault[i][1], strlen(vault[i][1])) && os_close(f);
+            }
+            assert(made);
         } else {
             assert(size >= 14 && size <= NCM_FRAME);
             static const uint8_t header[30] = {

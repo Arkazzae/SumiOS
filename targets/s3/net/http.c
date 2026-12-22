@@ -322,8 +322,8 @@ static bool temporary(const char *name)
            !strcmp(name + 20, ".part");
 }
 
-/* 1 inside the folder of the vault, -1 when the card does not tell. The
- * folder has a short name too, so what counts is its name on the card. */
+/* 1 for the folder of the vault and what is in it, -1 when the card does
+ * not tell. It has a short name too, so its name on the card counts. */
 static int vault(const char *path)
 {
     char first[OS_NAME_MAX + 2];
@@ -344,27 +344,26 @@ static bool path_of(s3_net_t *net, http_t *h, uint8_t *buffer, const portal_rout
 {
     size_t n = 0;
     portal_query_t q = portal_query(r->query, r->query_size, name, out, PORTAL_PATH_MAX + 1, &n);
-    int refused = 1;
     if (q == PORTAL_QUERY_OK && portal_path_ok(out, n) && !chat_path(out) &&
         !portal_vpn_root(out + 1, n - 1) && file_storable(out))
-        refused = vault(out);
-    if (!refused)
         return true;
-    if (refused < 0)
-        storage_error(net, h, buffer);
-    else if (q == PORTAL_QUERY_BAD)
+    if (q == PORTAL_QUERY_BAD)
         invalid(net, h, buffer);
     else
         bad_path(net, h, buffer);
     return false;
 }
 
-/* One that it may also change. */
+/* One that it may also change. The vault is only read, for a copy of it:
+ * nothing but its app writes there. */
 static bool may_change(s3_net_t *net, http_t *h, uint8_t *buffer, const char *path, bool makes)
 {
+    int kept = path[1] ? vault(path) : 0;
     if (!path[1] || (makes && temporary(strrchr(path, '/') + 1)))
         bad_path(net, h, buffer);
-    else if (portal_path_owned(path, strlen(path)))
+    else if (kept < 0)
+        storage_error(net, h, buffer);
+    else if (kept || portal_path_owned(path, strlen(path)))
         error(net, h, buffer, "403 Forbidden", "path");
     else
         return true;
@@ -416,8 +415,7 @@ static void list(s3_net_t *net, http_t *h, uint8_t *buffer)
         if (full || !(more = os_folder_next(folder, &e)))
             break;
         h->place = file_place(folder);
-        bool hidden = !h->path[1] && (chat_filename(e.name) || portal_vpn_root(e.name, strlen(e.name)) ||
-                                      vault_folder(e.name));
+        bool hidden = !h->path[1] && (chat_filename(e.name) || portal_vpn_root(e.name, strlen(e.name)));
         if (!hidden && !temporary(e.name))
             entry(w, &e);
     }
