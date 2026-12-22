@@ -62,8 +62,8 @@ routing. [File transfer](../transfer.md) waits for that handoff.
 ## USB drive
 
 The [drive class](msc.c) shows the card to a computer as one removable
-disk of 512-byte blocks, with VID/PID `303a:4002`. Nothing in the system
-opens it yet. It knows nothing of FAT and reaches the card only through two
+disk of 512-byte blocks, with VID/PID `303a:4002`. [The next
+section](#the-card-as-a-drive) says who opens it. It knows nothing of FAT and reaches the card only through two
 functions of its caller, which take one step at a time as `sd_read` and
 `sd_write` do.
 
@@ -105,10 +105,8 @@ stall, because neither side could tell which packet was lost.
 * Two blocks of buffer are enough. One moves over USB while the card has
   the other. More did not save time in a calculation with a constant delay
   of the card.
-* `blocks_lend` cannot see an update check that is already reading the card
-  with its own `sd_t`. Do not start the drive while the desktop's card state
-  is `CARD_BUSY`: stopping that reader later would stop the bus under the
-  drive.
+* Lend the card first. `blocks_lend` refuses while the file layer or an
+  update reader has it.
 * To take the card back: `msc_finish`, `msc_step` until `msc_rested`,
   `msc_close`, 25 ms, `otg_release`, `sd_stop`, `blocks_lend(false)`. Go on
   with `msc_step` also after it has returned false.
@@ -157,6 +155,65 @@ driver moves one packet a pass. At 50 microseconds a pass that would be
 No computer and no real card have been used. Open are the stalls on the
 real controller, what the three systems really send, their patience, the
 speed, and pulling the card or the cable.
+
+## The card as a drive
+
+[drive.c](../drive.c) lends the memory card to a computer and takes it back.
+The person at the device starts it from Settings. The computer cannot. It
+then sees every file on the card, also those the system hides from apps:
+accounts, the chat and the keys of the VPN. None of this has run on a
+device yet, with a real computer or with a real card.
+
+The card has one owner at a time. From `blocks_lend(true)` to
+`blocks_lend(false)` every file call of the system ends as without a card
+and leaves the bus alone. No app, Portal, transfer or song starts meanwhile.
+
+Giving stops the player, waits up to two seconds for the keyboard, the
+Portal, a transfer, the recorder, an update check, an open app and a save to
+flash, closes all files, lends the card, starts it again and only then takes
+the USB pins. A failure at any point takes the same way back as a normal end.
+
+| End | What the screen is told |
+| --- | --- |
+| The computer ejects | `EJECTED`, 300 ms after its last command and at most 2 s after the eject |
+| The person takes it, and nothing was being written | `EJECTED` |
+| A WRITE had no answer yet, or the volume is now marked as not closed and was not before | `TORN` |
+| USB fails after the computer has written something | `TORN` |
+| USB fails before that | `FAILED`, `NO_USB` |
+| The person takes it before it was lent | `OFF`, and the card is left alone |
+| The card is gone, does not start again or has another size | `LOST` |
+
+A sleeping computer and a pulled cable look the same. After three seconds
+the state is `QUIET`, and nothing happens by itself. A bus reset ends nothing.
+
+Taking back lets the block in hand end first. Then come the port, 25 ms, the
+serial controller, the bus, the table of open files, the gate and a fresh
+mount. "Not closed" is read from FAT entry 1, bits 15 and 14 on FAT16 and 27
+and 26 on FAT32 ([Microsoft's specification](https://academy.cba.mit.edu/classes/networking_communications/SD/FAT.pdf)),
+and from bit 0 of the state byte that Linux keeps in the boot sector, at 0x25
+or 0x41 ([msdos_fs.h](https://github.com/torvalds/linux/blob/master/include/uapi/linux/msdos_fs.h),
+[inode.c](https://github.com/torvalds/linux/blob/master/fs/fat/inode.c)).
+
+A block the card refuses is tried once more after a new start of the card.
+Then the computer gets a medium error and the drive goes on. Another card of
+the same size put in between two commands is not noticed.
+
+The drive works in the memory of the table of open files, which is empty
+while the card is lent (`s3_files_lend`). The serial number is 16 hex digits
+of a SHA-256 over a label and the factory MAC. It hides the number from view,
+but whoever knows the label can try all MACs of the maker.
+
+While blocks move the scheduler runs the drive on every pass, otherwise
+once a millisecond. A picture holds the port up for as long as it takes, at
+least the 13 ms of the display's wire, so the drive asks for one at most
+twice a second while the computer writes.
+
+[The test](../tests/test_drive.c) runs the real file layer, card driver, USB
+driver, player, transfer and account files against the models. A computer
+marks the volume, writes a file and ejects, and one of ten events
+happens at every half pass of that. After each the pins are back, the gate
+is open, the table is clear, a fresh mount works and every block that was
+answered "good" is on the card.
 
 ## Tests
 

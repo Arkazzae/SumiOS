@@ -138,12 +138,12 @@ A chain is freed with one write for each sector of the table, not for
 each cluster.
 
 The card has one owner at a time. `blocks_lend(true)` sets it aside for the
-planned USB drive and fails while the card is started here. Until
+[USB drive](../usb/README.md#the-card-as-a-drive) and fails while the card is
+started here or an update reader has reserved it. Until
 `blocks_lend(false)`, every file call and both update readers end as
 without a card and leave the bus alone. The next lookup then mounts the
-card afresh, and old handles stay invalid. The gate cannot see an update
-check that is already reading: its caller has to end that first. Nothing
-in the system lends the card yet.
+card afresh, and old handles stay invalid. The table of open files is empty
+meanwhile and serves the drive as memory.
 
 These operations have no journal. Removal or power loss can leave lost
 clusters, inconsistent mirrors or two names during a move. Removing or
