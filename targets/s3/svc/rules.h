@@ -35,6 +35,10 @@ enum {
     RULES_VALUE = 256,      /* bytes of a field's value */
     RULES_ACCOUNT = 2304,   /* the account file with its end */
     RULES_AUTH_TEXT = 192,  /* name and template of the auth header */
+    /* The longest section: fields with two marks, hosts with a port, the
+     * auth header and the empty string at the end. */
+    RULES_SECTION = RULES_FIELDS * (1 + RULES_FIELD + 2 + 1) + RULES_HOSTS * (1 + SVC_HOST_MAX + 6 + 1) +
+                    1 + RULES_AUTH_TEXT + 1 + 1,
     RULES_AUTH = 896,       /* the auth header line with its end */
     RULES_DIGEST = 64,
     /* What a request needs of the page beside its own bytes: a worker's

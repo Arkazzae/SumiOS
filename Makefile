@@ -327,7 +327,8 @@ $(BUILD)/transfer_bridge: targets/s3/tests/transfer_bridge.c $(S3_FILES) targets
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) $(SAN) -DS3_FILE_TEST -Icomponents/portal/src -o $@ $(filter %.c,$^)
 
-$(BUILD)/test_s3_files: targets/s3/tests/test_files.c $(S3_FILES) targets/s3/svc/accounts.c targets/s3/svc/rules.c $(wildcard targets/s3/card/*.h) \
+$(BUILD)/test_s3_files: targets/s3/tests/test_files.c $(S3_FILES) targets/s3/svc/accounts.c targets/s3/svc/access.c targets/s3/svc/rules.c \
+                       targets/s3/boot/loader/sha256.c targets/s3/svc/access.h targets/s3/svc/rules.h $(wildcard targets/s3/card/*.h) \
                        targets/s3/tests/card_model.h targets/s3/tests/files_disk.h components/system/src/fat.h \
                        components/portal/include/portal/private.h components/portal/src/utf8.h \
                        components/portal/include/portal/path.h sdk/include/sumios/files.h tests/test.h
@@ -1003,7 +1004,7 @@ $(BUILD)/asker_network.h: tests/device/svc_qemu/app/app.json tools/apps/network.
 	python3 -B tools/apps/network.py $< >$@.tmp && mv $@.tmp $@
 
 # os_http on the same layer and the real client, against a local server.
-S3_SVC_HTTP := $(addprefix targets/s3/svc/,room.c conn.c http.c rules.c trust.c tasks.c jobs.c app_http.c) \
+S3_SVC_HTTP := $(addprefix targets/s3/svc/,room.c conn.c http.c rules.c trust.c tasks.c jobs.c app_http.c access.c) \
                targets/s3/fiber.c targets/s3/tests/fiber_host.c targets/s3/tests/svc_posix.c \
                targets/s3/tests/lockstep.c targets/s3/tls/client.c targets/s3/tests/tls_chain.c
 $(BUILD)/test_s3_svc_http: targets/s3/tests/test_svc_http.c $(S3_SVC_HTTP) $(S3_TLS_CHAIN) $(S3_TLS) \

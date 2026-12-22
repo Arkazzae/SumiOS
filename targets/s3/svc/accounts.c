@@ -4,7 +4,8 @@
  * - /accounts/<app>.ini and Docker's dockN.* for the direct services,
  *   read by profile_load and replaced whole by profile_store;
  * - /accounts/<id>.net, what the owner agreed to and typed for an app that
- *   declares `network` (rules.h), for app_http.c;
+ *   declares `network` (rules.h), for app_http.c, and beside it <id>.had,
+ *   the section agreed to (access.h);
  * - /chat.txt for Chat, read by files_chat.
  *
  * App file calls never reach these paths (card/volume.c hides them). The
@@ -57,9 +58,9 @@ static bool exists(const char *path)
     return os_look(path, &e) && !e.folder;
 }
 
-/* A whole file of fewer than cap bytes with no NUL, terminated. -2 when
- * it is there under that name but unusable, -1 when it is not. */
-static int read_whole(const char *path, const char *name, char *out, size_t cap)
+/* A whole file of fewer than cap bytes, terminated. A text has no NUL. -2
+ * when it is there under that name but unusable, -1 when it is not. */
+static int read_whole(const char *path, const char *name, char *out, size_t cap, bool text)
 {
     os_entry_t e;
     if (!os_look(path, &e) || e.folder || strcasecmp(e.name, name))
@@ -70,7 +71,7 @@ static int read_whole(const char *path, const char *name, char *out, size_t cap)
     if (!f)
         return -2;
     size_t n = os_read(f, out, e.size);
-    bool ok = os_close(f) && n == e.size && !memchr(out, 0, n);
+    bool ok = os_close(f) && n == e.size && !(text && memchr(out, 0, n));
     if (!ok) {
         wipe(out, cap);
         return -2;
@@ -79,32 +80,37 @@ static int read_whole(const char *path, const char *name, char *out, size_t cap)
     return (int)n;
 }
 
-int profile_load(const char *file, char *out, size_t cap)
+static int load(const char *file, char *out, size_t cap, bool text)
 {
     if (!file || !out || !cap || strpbrk(file, "/\\:") || strlen(file) > 20)
         return -1;
     char path[40];
     snprintf(path, sizeof path, "/accounts/%s", file);
     enter();
-    int r = folder(false) ? read_whole(path, file, out, cap) : -1;
+    int r = folder(false) ? read_whole(path, file, out, cap, text) : -1;
     leave();
     return r;
 }
 
-static bool write_whole(const char *path, const char *contents)
+int profile_load(const char *file, char *out, size_t cap)
+{
+    return load(file, out, cap, true);
+}
+
+static bool write_whole(const char *path, const char *contents, size_t size)
 {
     os_file_t *f = os_open(path, OS_WRITE);
     if (!f)
         return false;
-    bool ok = os_write(f, contents, strlen(contents));
+    bool ok = os_write(f, contents, size);
     return os_close(f) && ok;
 }
 
 /* Commit a complete profile or keep the old one, in the release's order:
  * a leftover .bak from a cut save comes back first, the new text goes
  * into .tmp, the old file steps aside to .bak, .tmp takes its name and
- * only then .bak goes. An empty text removes the profile. */
-static bool replace(const char *name, const char *const ends[3], const char *contents)
+ * only then .bak goes. No bytes remove the profile. */
+static bool replace(const char *name, const char *const ends[3], const char *contents, size_t size)
 {
     char final[40], tmp[40], old[40];
     snprintf(final, sizeof final, "/accounts/%.15s.%s", name, ends[0]);
@@ -118,12 +124,12 @@ static bool replace(const char *name, const char *const ends[3], const char *con
         ok = os_remove(old);
     if (ok && exists(tmp))
         ok = os_remove(tmp);
-    if (ok && *contents)
-        ok = write_whole(tmp, contents);
+    if (ok && size)
+        ok = write_whole(tmp, contents, size);
     bool existed = ok && exists(final);
     if (existed)
         ok = os_rename(final, old);
-    if (ok && *contents) {
+    if (ok && size) {
         ok = os_rename(tmp, final);
         if (!ok && existed)
             os_rename(old, final);
@@ -143,7 +149,7 @@ bool profile_store(const char *id, const char *contents)
         return false;
     char name[9];
     snprintf(name, sizeof name, "%.8s", id);
-    return replace(name, ends, contents);
+    return replace(name, ends, contents, strlen(contents));
 }
 
 /* ---- What the owner gave an app that declares its hosts (access.h) ---- */
@@ -151,34 +157,47 @@ bool profile_store(const char *id, const char *contents)
 /* The name of an app's file. The id alone is enough while the launch gate
  * lets only official packages run, whose ids are unique. A package from
  * another source needs its source in this name before it may run. */
-static bool named(const char *id, char file[20])
+static bool named(const char *id, const char *end, char file[20])
 {
     size_t n = id ? strlen(id) : 0;
     if (!n || n > 15 || strspn(id, "abcdefghijklmnopqrstuvwxyz0123456789-") != n)
         return false;
-    snprintf(file, 20, "%s.net", id);
+    snprintf(file, 20, "%s.%s", id, end);
     return true;
 }
 
 int access_load(const char *id, char *out, size_t cap)
 {
     char file[20];
-    return named(id, file) ? profile_load(file, out, cap) : -1;
+    return named(id, "net", file) ? load(file, out, cap, true) : -1;
 }
 
 bool access_store(const char *id, const char *contents)
 {
     static const char *const ends[3] = {"net", "new", "old"};
     char file[20];
-    return named(id, file) && contents && strlen(contents) < RULES_ACCOUNT &&
-           replace(id, ends, contents);
+    return named(id, "net", file) && contents && strlen(contents) < RULES_ACCOUNT &&
+           replace(id, ends, contents, strlen(contents));
+}
+
+int access_had(const char *id, char *out, size_t cap)
+{
+    char file[20];
+    return named(id, "had", file) ? load(file, out, cap, false) : -1;
+}
+
+bool access_keep(const char *id, const char *section, size_t size)
+{
+    static const char *const ends[3] = {"had", "hnw", "hol"};
+    char file[20];
+    return named(id, "had", file) && size <= RULES_SECTION && replace(id, ends, section, size);
 }
 
 /* Line by line, so that it needs no part of the page: a job may have it. */
 bool access_field(const char *id, const char *digest, const char *field, char *out, size_t cap)
 {
     char file[20], path[40], line[RULES_FIELD + 2 + RULES_VALUE + 1];
-    if (!named(id, file))
+    if (!named(id, "net", file))
         return false;
     snprintf(path, sizeof path, "/accounts/%s", file);
     enter();
@@ -228,7 +247,7 @@ int vpn_read_profile(vpn_mode_t mode, char *out, unsigned limit)
     os_entry_t e;
     int r = -1;
     if (os_look("/vpn", &e) && e.folder && !strcasecmp(e.name, "vpn"))
-        r = read_whole(path, path + 5, out, (size_t)limit + 1);
+        r = read_whole(path, path + 5, out, (size_t)limit + 1, true);
     leave();
     return r == -1 ? 0 : r == -2 ? -1 : r;
 }
@@ -238,7 +257,7 @@ bool files_chat(char *out, size_t capacity)
     if (!out || !capacity)
         return false;
     enter();
-    int n = read_whole("/chat.txt", "chat.txt", out, capacity);
+    int n = read_whole("/chat.txt", "chat.txt", out, capacity, true);
     leave();
     return n > 0;
 }

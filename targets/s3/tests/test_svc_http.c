@@ -262,6 +262,23 @@ bool access_store(const char *id, const char *contents)
     return true;
 }
 
+/* The copy of the section for the Portal: test_files.c has the real one. */
+int access_had(const char *id, char *out, size_t cap)
+{
+    (void)id;
+    (void)out;
+    (void)cap;
+    return -1;
+}
+
+bool access_keep(const char *id, const char *copy, size_t size)
+{
+    (void)copy;
+    (void)size;
+    REQUIRE(!strcmp(id, "shop"));
+    return true;
+}
+
 bool access_field(const char *id, const char *digest, const char *field_name, char *out, size_t cap)
 {
     size_t n;

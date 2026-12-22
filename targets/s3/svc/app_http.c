@@ -14,7 +14,6 @@
 #include "direct.h"
 #include "jobs.h"
 #include "svc.h"
-#include "../boot/loader/sha256.h"
 #include "../vault.h"
 #include "sumios/http.h"
 #include "system/services.h"
@@ -42,20 +41,6 @@ static const char *declared(size_t *size)
     const char *section = app_network(&room);
     *size = section ? rules_section(section, room) : 0;
     return *size ? section : NULL;
-}
-
-static void digest_of(const char *section, size_t size, char text[RULES_DIGEST + 1])
-{
-    s3_sha256_t hash;
-    uint8_t bytes[32];
-    s3_sha256_begin(&hash);
-    s3_sha256_add(&hash, (const uint8_t *)section, size);
-    s3_sha256_end(&hash, bytes);
-    for (unsigned i = 0; i < sizeof bytes; ++i) {
-        text[2 * i] = "0123456789abcdef"[bytes[i] >> 4];
-        text[2 * i + 1] = "0123456789abcdef"[bytes[i] & 15];
-    }
-    text[RULES_DIGEST] = 0;
 }
 
 static bool moved(int status)
@@ -164,7 +149,7 @@ int os_http(const os_http_t *r)
     job->answer = q->area;
     int n = access_load(id, q->area, RULES_ACCOUNT);
     char digest[RULES_DIGEST + 1];
-    digest_of(section, size, digest);
+    access_digest(section, size, digest);
     if (n == -2)
         e = OS_FAILED_REQUEST;
     else if (n < 0 || !rules_agreed(q->area, digest))
@@ -212,45 +197,6 @@ bool os_account(const char *field, char *out, size_t capacity)
     if (marks < 0 || marks & RULES_SECRET)
         return false;
     char digest[RULES_DIGEST + 1];
-    digest_of(section, size, digest);
+    access_digest(section, size, digest);
     return access_field(id, digest, field, out, capacity);
-}
-
-bool access_agree(const char *id, const char *section, size_t room, char *work)
-{
-    size_t size = section ? rules_section(section, room) : 0;
-    if (!size)
-        return false;
-    char digest[RULES_DIGEST + 1];
-    digest_of(section, size, digest);
-    enum { LINE = 7 + RULES_DIGEST + 1 };
-    int n = access_load(id, work, RULES_ACCOUNT);
-    if (n == -2)
-        return false;
-    size_t old = 0, rest = 0;
-    if (n > 0) {
-        /* The last word goes, the values stay. */
-        old = strncmp(work, "agreed ", 7) ? 0 : strcspn(work, "\n") + 1;
-        if (old > (size_t)n)
-            old = (size_t)n;
-        rest = (size_t)n - old;
-    } else {
-        work[0] = 0;
-    }
-    if (LINE + rest >= RULES_ACCOUNT) {
-        vault_wipe(work, RULES_ACCOUNT);
-        return false;
-    }
-    memmove(work + LINE, work + old, rest + 1);
-    memcpy(work, "agreed ", 7);
-    memcpy(work + 7, digest, RULES_DIGEST);
-    work[LINE - 1] = '\n';
-    bool ok = access_store(id, work);
-    vault_wipe(work, RULES_ACCOUNT);
-    return ok;
-}
-
-bool access_remove(const char *id)
-{
-    return access_store(id, "");
 }

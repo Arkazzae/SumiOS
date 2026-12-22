@@ -6,6 +6,7 @@
 #include "../card/volume.h"
 #include "../svc/access.h"
 #include "../svc/rules.h"
+#include "sumios/connect.h"
 #include "../../../components/system/src/files.h"
 #include "sumios/system.h"
 #include <string.h>
@@ -377,6 +378,125 @@ static void allowed(bool wide)
     s3_files_release();
 }
 
+/* The owner's word on a section, the copy of it that shows what an update
+ * changed, and the end of both. */
+static void agreed(bool wide)
+{
+    files_fixture(wide);
+    static const char one[] = "fserver\0ftoken*\0H{server}\0aX-Key: {token}\0";
+    static const char two[] = "fserver\0ftoken*\0H{server}\0hcdn.example.com\0aX-Key: {token}\0";
+    static char work[RULES_ACCOUNT], text[RULES_ACCOUNT], had[RULES_SECTION + 1];
+    const char *id = "weather-of-15ch";
+    char digest[RULES_DIGEST + 1];
+    CHECK(access_store(id, "server=a.example.com\ntoken*=t\n"));
+    CHECK(access_load(id, text, sizeof text) > 0 && !access_before(id, text, had));
+    CHECK(access_agree(id, one, sizeof one, work));
+    for (size_t i = 0; i < sizeof work; ++i)
+        CHECK(!work[i]);
+    CHECK(access_load(id, text, sizeof text) > 0);
+    access_digest(one, sizeof one, digest);
+    CHECK(rules_agreed(text, digest));
+    CHECK_EQ(access_before(id, text, had), sizeof one);
+    CHECK(!memcmp(had, one, sizeof one));
+    /* A copy that is not what the word says is not shown. */
+    CHECK(access_keep(id, two, sizeof two) && !access_before(id, text, had));
+    CHECK(access_keep(id, one, sizeof one - 1) && !access_before(id, text, had));
+    CHECK(access_keep(id, "", 0) && !access_before(id, text, had));
+    CHECK(access_agree(id, two, sizeof two, work));
+    CHECK(access_load(id, text, sizeof text) > 0 && access_before(id, text, had) == sizeof two);
+    CHECK(strstr(text, "\nserver=a.example.com\ntoken*=t\n"));
+    CHECK(!access_keep("../info", one, sizeof one) && access_had("../info", had, sizeof had) == -1);
+    CHECK(!access_keep(id, one, RULES_SECTION + 1));
+    CHECK(access_remove(id));
+    CHECK_EQ(access_load(id, text, sizeof text), -1);
+    CHECK_EQ(access_had(id, had, sizeof had), -1);
+    volume_private = true;
+    os_entry_t e;
+    CHECK(!os_look("/accounts/weather-of-15ch.net", &e) && !os_look("/accounts/weather-of-15ch.had", &e));
+    volume_private = false;
+    CHECK(access_remove(id));
+    s3_files_release();
+}
+
+#define WORD "agreed 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\n"
+static const char *form_section;
+static bool form(const char *old, const char *lines, int result, const char *want)
+{
+    static char out[RULES_ACCOUNT];
+    int e = access_form(form_section, old, lines, out);
+    return e == result && (e || !strcmp(out, want));
+}
+
+/* A form's lines into the account's text. */
+static void forms(void)
+{
+    static const char section[] = "fserver?\0fcdn?\0fuser?\0ftoken*\0fkey?*\0fall!\0H{server}\0h{cdn}\0"
+                                  "aAuthorization: Basic {user,token:basic}\0";
+    form_section = section;
+    CHECK(rules_section(section, sizeof section) == sizeof section);
+    /* In the section's order, secrets marked, empty ones left out. */
+    CHECK(form("", "all=1\ntoken=t\nuser=a=b\nkey=\n", 0, "user=a=b\ntoken*=t\nall=1\n"));
+    CHECK(form(WORD "token*=t\n", "", 0, WORD "token*=t\n"));
+    CHECK(form(WORD "token*=t\nkey*=k", "key=", 0, WORD "token*=t\n"));
+    CHECK(form(WORD "token*=t\nkey*=k", "key=n\ntoken=m", 0, WORD "token*=m\nkey*=n\n"));
+    CHECK(form("token*=t\n", "token=", OS_DENIED, ""));
+    CHECK(form("", "token", OS_DENIED, ""));
+    /* What the section does not declare is dropped from the file and
+     * refused in the form. */
+    CHECK(form("gone*=x\ntoken*=t\nold=1\n", "user=a", 0, "user=a\ntoken*=t\n"));
+    CHECK(form("gone*=x\ntoken*=t\n", "gone=y", OS_DENIED, ""));
+    /* A secret stays one, and a value saved in the open that is one now
+     * is kept as one. */
+    CHECK(form("user*=a\ntoken=t\n", "all=0", 0, "user*=a\ntoken*=t\nall=0\n"));
+    CHECK(form("user*=a\ntoken*=t\n", "user=b", 0, "user=b\ntoken*=t\n"));
+    /* A server that gets the account changes only with every secret typed
+     * again. Another one is free. */
+    CHECK(form("server=a.example\ntoken*=t\n", "server=b.example", OS_CHANGED, ""));
+    CHECK(form("server=a.example\ntoken*=t\n", "server=", OS_CHANGED, ""));
+    CHECK(form("token*=t\n", "server=a.example", OS_CHANGED, ""));
+    CHECK(form("server=a.example\ntoken*=t\nkey*=k\n", "server=b.example\ntoken=n", OS_CHANGED, ""));
+    CHECK(form("server=a.example\ntoken*=t\nkey*=k\n", "server=b.example\ntoken=n\nkey=", 0,
+               "server=b.example\ntoken*=n\n"));
+    CHECK(form("server=a.example\ntoken*=t\n", "server=a.example", 0, "server=a.example\ntoken*=t\n"));
+    CHECK(form("cdn=a.example\ntoken*=t\n", "cdn=b.example", 0, "cdn=b.example\ntoken*=t\n"));
+    /* A server is a host, and never a secret. */
+    CHECK(form("token*=t\n", "cdn=10.0.0.1", OS_DENIED, ""));
+    CHECK(form("cdn*=a.example\ntoken*=t\n", "", OS_DENIED, ""));
+    /* A colon would end the user's name in the header. */
+    CHECK(form("", "user=a:b\ntoken=t", OS_DENIED, ""));
+    CHECK(form("agreed 12\ntoken*=t\n", "", OS_DENIED, ""));
+
+    /* Any lines give a text the rules read back, or a refusal. */
+    static const char *const bits[] = {"server", "cdn", "user", "token", "key", "all", "agreed ", "=", "=", "\n",
+                                       "\n", "a.example", "*", "1", "x", "\r", "0", ":"};
+    uint32_t seed = 1;
+    unsigned accepted = 0;
+    static char out[RULES_ACCOUNT];
+    for (int round = 0; round < 60000; ++round) {
+        static char text[2][RULES_ACCOUNT];
+        for (int k = 0; k < 2; ++k) {
+            strcpy(text[k], k ? "" : "token*=t\n");
+            for (int i = 0; i < 12; ++i) {
+                seed = seed * 1103515245 + 12345;
+                strcat(text[k], bits[(seed >> 16) % (sizeof bits / sizeof *bits)]);
+            }
+        }
+        if (access_form(section, text[0], text[1], out))
+            continue;
+        ++accepted;
+        size_t n;
+        bool secret;
+        CHECK(rules_value(out, "token", 5, &n, &secret) && secret);
+        const char *value = rules_value(out, "server", 6, &n, &secret);
+        size_t host;
+        uint16_t port;
+        CHECK(!value || (!secret && rules_host(value, n, &host, &port)));
+        CHECK(!strchr(out, '\r') || strchr(text[0], '\r'));
+        CHECK(!access_form(section, out, "", text[0]) && !strcmp(text[0], out));
+    }
+    CHECK(accepted > 100);
+}
+
 /* The system's private files (svc/accounts.c): profiles kept whole under
  * /accounts and Chat's /chat.txt, which no app call reaches. */
 static void accounts(bool wide)
@@ -451,6 +571,9 @@ int main(void)
     accounts(true);
     allowed(false);
     allowed(true);
+    agreed(false);
+    agreed(true);
+    forms();
     read_volume(false);
     read_volume(true);
     failure();

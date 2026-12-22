@@ -58,7 +58,7 @@ done
 # on leases in the room (svc/glue.c), with the native job layer and the
 # private account files.
 for file in "$system/direct/direct.c" "$system/direct/feeds.c" "$system/direct/api.c" \
-           "$system/direct/mail.c" "$system/direct/ftp.c" svc/network.c svc/jobs.c svc/app_http.c \
+           "$system/direct/mail.c" "$system/direct/ftp.c" svc/network.c svc/jobs.c svc/app_http.c svc/access.c \
            svc/accounts.c svc/ssh.c; do
     n=$((n + 1))
     heap="-Dcalloc=svc_direct_calloc -Dmalloc=svc_direct_malloc -Dfree=svc_direct_free"
