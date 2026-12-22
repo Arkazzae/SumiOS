@@ -1723,6 +1723,7 @@ static void covers(void)
     CHECK(flashed && flashed == (const uint8_t *)in_flash("flashed") + 160 && cover_of(flashed, 1));
     long opened_before = opens;
     CHECK(!library_cover_file(&lib, entry_of("flashed"), &request));
+    CHECK(!library_card_file(&lib, entry_of("flashed"), &request));
     CHECK(!library_cover(&lib, entry_of("card")));
     CHECK(library_cover_file(&lib, entry_of("card"), &request));
     CHECK_EQ(opens, opened_before);
@@ -1756,6 +1757,8 @@ static void covers(void)
     CHECK_EQ(open_app("card"), LIBRARY_READY);
     CHECK(!library_cover_file(&lib, entry_of("card"), &request));
     CHECK(library_cover(&lib, entry_of("card")) == (const uint8_t *)in_flash("card") + 160);
+    CHECK(library_card_file(&lib, entry_of("card"), &request) && !strcmp(request.name, "card.app"));
+    CHECK(request.size == 30004 && request.crc == in_flash("card")->crc);
 }
 
 int main(int argc, char **argv)

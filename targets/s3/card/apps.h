@@ -7,15 +7,17 @@
  * copied there when it opens, in place of apps whose exact file is still
  * on the card if flash is full.
  *
- * Writes happen only inside s3_apps_look, s3_apps_open and
- * s3_apps_install, which run while no app is open. Every write is
- * read back. Nothing here knows the chip: the flash, the official list and
- * the app window are the board's, so a computer can test all of it. */
+ * Writes happen only inside s3_apps_look, s3_apps_open, s3_apps_install,
+ * s3_apps_remove and s3_apps_add, which run while no app is open. Every
+ * write is read back. Nothing here knows the chip: the flash, the official
+ * list and the app window are the board's, so a computer can test all of
+ * it. */
 #pragma once
 
 #include "system/library.h"
 #include "sumios/app.h"
 #include "../boot/loader/image.h"
+#include "../boot/loader/sha256.h"
 #include "../boot/catalog/map.h"
 #include "../boot/catalog/gate.h"
 #include "../app.h"
@@ -95,6 +97,8 @@ int s3_apps_count(void);
 uint32_t s3_apps_generation(void);
 library_app_t s3_apps_app(int k, const char *language);
 const uint8_t *s3_apps_cover(int k);
+/* Its file in /apps when the card was last looked at. False without one. */
+bool s3_apps_file(int k, library_cover_file_t *file);
 int s3_apps_find(const char *id); /* Or -1. */
 
 typedef enum {
@@ -135,6 +139,26 @@ const char *s3_apps_network(const os_package_t *package, size_t *room);
 /* Writes a whole official package from memory to free pages, in place of
  * another version of the app. `package` is not the board's memory. */
 s3_apps_open_t s3_apps_install(const uint8_t *package, uint32_t size);
+
+/* The Portal has the board's memory while it is open. It lends S3_APPS_STATE
+ * bytes aligned to 16, for the list and s3_apps_add_start and _end, and
+ * calls this with NULL before it uses them for anything else. */
+void s3_apps_lend(void *memory);
+/* Takes the app out of flash, without that memory. It is gone with the
+ * first write, so a power cut leaves it whole or gone. A file of it on the
+ * card stays. False when it is still there. */
+bool s3_apps_remove(const char *id);
+/* Adds an official package in pieces: start sees its first `have` bytes,
+ * and then every byte goes through s3_apps_add, which writes it to free
+ * pages. Until the end has seen that all of it is official, it is no app
+ * and the version it replaces stays. Stopping halfway needs no call. */
+typedef struct {
+    catalog_writer_t writer;
+    s3_sha256_t hash;
+} s3_apps_add_t;
+s3_apps_open_t s3_apps_add_start(s3_apps_add_t *a, const os_package_t *head, uint32_t have, uint32_t size);
+bool s3_apps_add(s3_apps_add_t *a, const void *bytes, uint32_t n);
+s3_apps_open_t s3_apps_add_end(s3_apps_add_t *a);
 
 /* The catalog's erase and write, on the board's flash. Exposed for tests. */
 bool s3_apps_erase(uint32_t at, uint32_t size);

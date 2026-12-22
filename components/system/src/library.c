@@ -223,12 +223,15 @@ const uint8_t *library_cover(const library_t *l, int i)
 
 bool library_cover_file(const library_t *l, int i, library_cover_file_t *file)
 {
+    return !(l->list[i] & FLASH) && library_card_file(l, i, file);
+}
+
+bool library_card_file(const library_t *l, int i, library_cover_file_t *file)
+{
     uint16_t v = l->list[i];
-    if (v & FLASH)
-        return false;
-    const entry_t *e = entry(l, v);
-    size_t n = strlen(e->file);
-    if (n > LIBRARY_NAME_MAX)
+    const entry_t *e = v & FLASH ? twin(l, v & ~FLASH) : entry(l, v);
+    size_t n = e ? strlen(e->file) : 0;
+    if (!n || n > LIBRARY_NAME_MAX)
         return false;
     memcpy(file->name, e->file, n + 1);
     file->size = e->size;

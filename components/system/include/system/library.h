@@ -135,6 +135,8 @@ typedef struct {
 } library_cover_file_t;
 
 bool library_cover_file(const library_t *l, int i, library_cover_file_t *file);
+/* The same for every entry that has a file on the card, also when it opens from flash. */
+bool library_card_file(const library_t *l, int i, library_cover_file_t *file);
 /* Reads OS_COVER_BYTES into `to` if the package still matches and has a cover. */
 bool library_read_cover(const library_t *l, const library_cover_file_t *file, uint8_t *to);
 

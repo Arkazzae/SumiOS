@@ -80,6 +80,13 @@ back from the card, over [USB](../transfer.md) or with an update.
   that shows the library's pages, or follows one, maps the whole view
   again. The cache's lines go with the ROM's `Cache_Invalidate_Addr`.
   Only the emulator has run this.
+- The [Portal](../net/README.md#the-store) has the memory of the board while
+  it is open, so the library lists nothing then. For its Store it lends the
+  1,392 bytes for a moment (`s3_apps_lend`). It can take an app out of flash,
+  which clears the first word of its header, and add one a sector at a time.
+  Until the last byte is in flash and the SHA-256 is on the official list,
+  the new pages are no app and the old version stays. Unlike opening, adding
+  makes no room by taking other apps away.
 - Apps share four notices on the launcher, by package id.
 - An app may import any function of
   [exports.h](../../../sdk/exports.h), so the board's table has a slot
@@ -90,7 +97,8 @@ back from the card, over [USB](../transfer.md) or with an update.
 
 The [host test](../tests/test_apps.c) runs the flash callbacks on the NOR
 model, the gate and opening, eviction, installs from memory and a restart
-without the card.
+without the card. It cuts the power at every change of flash while the
+Portal's calls remove, add or update an app.
 [The QEMU test](../../../tests/device/card_apps/native.c) does the same on
 an emulated FAT16 card and checks that only the apps partition and the
 official list change in flash. It also opens an app that imports the VPN

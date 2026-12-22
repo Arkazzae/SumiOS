@@ -195,6 +195,18 @@ enum { PAGES = 6 };
 static _Alignas(16) uint8_t part[PAGES * OS_APP_PAGE];
 static long programs, erases;
 static bool misprogram;
+static long power = -1; /* Changes until it goes, in the middle of the last one. 0 is before any. */
+
+static bool powered(unsigned *n)
+{
+    if (power > 0)
+        --power;
+    else if (!power)
+        *n = 0;
+    if (!power)
+        *n /= 2;
+    return power != 0;
+}
 
 static bool part_read(uint32_t at, void *out, unsigned n)
 {
@@ -207,20 +219,23 @@ static bool part_program(uint32_t at, const void *bytes, unsigned n)
 {
     CHECK(at % 4 == 0 && n % 4 == 0 && n && n <= S3_PAGE - at % S3_PAGE && at + n <= sizeof part);
     const uint8_t *b = bytes;
+    bool on = powered(&n);
     for (unsigned i = 0; i < n; ++i)
         part[at + i] &= b[i];
     if (misprogram)
         part[at] ^= 0x80;
     ++programs;
-    return true;
+    return on;
 }
 
 static bool part_erase(uint32_t at)
 {
     CHECK(at % S3_SECTOR == 0 && at < sizeof part);
-    memset(part + at, 0xff, S3_SECTOR);
+    unsigned n = S3_SECTOR;
+    bool on = powered(&n);
+    memset(part + at, 0xff, n);
     ++erases;
-    return true;
+    return on;
 }
 
 /* The list as the stubs know it: what s3_official would say. */
@@ -511,6 +526,9 @@ static void opening(void)
     CHECK_EQ(open_app("alpha", &app), S3_APPS_READY);
     CHECK(pin_of(alpha, SMALL) && saves > 0);
     CHECK(s3_apps_app(find("alpha"), "en").flash && !s3_apps_app(find("gamma"), "en").installed);
+    library_cover_file_t file;
+    CHECK(s3_apps_file(find("alpha"), &file) && !strcmp(file.name, "alpha.app") && file.size == SMALL);
+    CHECK(s3_apps_file(find("beta"), &file) && !strcmp(file.name, "beta.app") && !s3_apps_file(-1, &file));
 
     /* Without the card it opens from flash and writes nothing. */
     card_in = false;
@@ -708,6 +726,160 @@ static void installing(void)
     CHECK_EQ(open_app("alpha", &app), S3_APPS_READY);
 }
 
+/* The whole of `data` in flash at the page of app `id`. */
+static bool whole(const char *id, const uint8_t *data, uint32_t size)
+{
+    const os_package_t *p;
+    int n = 0;
+    bool same = false;
+    for (unsigned page = 0; (p = s3_apps_next(&page));)
+        if (!strcmp(p->id, id)) {
+            ++n;
+            same = p->size == size && !memcmp(p, data, size);
+        }
+    return n == 1 && same;
+}
+
+static s3_apps_open_t add(const uint8_t *data, uint32_t size, uint32_t piece)
+{
+    static _Alignas(16) uint8_t lent_to_it[S3_APPS_STATE];
+    s3_apps_add_t a;
+    s3_apps_lend(lent_to_it);
+    s3_apps_open_t why = s3_apps_add_start(&a, (const os_package_t *)(const void *)data,
+                                           size < 4096 ? size : 4096, size);
+    /* It belongs to somebody else until the end. */
+    s3_apps_lend(NULL);
+    memset(lent_to_it, 0xa5, sizeof lent_to_it);
+    if (why)
+        return why;
+    for (uint32_t at = 0; at < size; at += piece)
+        if (!s3_apps_add(&a, (swapped && at >= swapped_from ? swapped : data) + at, size - at < piece ? size - at : piece))
+            return S3_APPS_GONE;
+    s3_apps_lend(lent_to_it);
+    why = s3_apps_add_end(&a);
+    s3_apps_lend(NULL);
+    return why;
+}
+
+/* As after a power cut: what is found in flash. */
+static void reboot(void)
+{
+    power = -1;
+    ++lent;
+    s3_apps_start(&board, 50);
+}
+
+/* While the Portal is open the board has no memory for the list. */
+static void portal(void)
+{
+    static _Alignas(4) uint8_t newer[SMALL], other[SMALL], broken[SMALL], future[SMALL];
+    static _Alignas(16) uint8_t own[S3_APPS_STATE];
+    static uint8_t kept[sizeof part];
+    make(alpha, "alpha", SMALL, 0x11);
+    make(newer, "alpha", SMALL, 0x13);
+    make(large, "large", LARGE, 0x55);
+    make(beta, "beta", SMALL, 0x22);
+    make(other, "other", SMALL, 0x33);
+    make(future, "beta", SMALL, 0x44);
+    ((os_package_t *)(void *)future)->api = SUMIOS_API + 1;
+    memcpy(broken, newer, SMALL);
+    broken[SMALL - 1] ^= 1;
+    list[0] = (listed_t){alpha, SMALL, "alpha"};
+    list[1] = (listed_t){large, LARGE, "large"};
+    list[2] = (listed_t){newer, SMALL, "alpha"};
+    list_count = 3;
+    memset(part, 0xff, sizeof part);
+    card_in = false;
+    file_count = 0;
+    swapped = NULL;
+    page_busy = true;
+    reboot();
+    CHECK_EQ(s3_apps_count(), 0);
+
+    CHECK_EQ(add(alpha, SMALL, 4096), S3_APPS_READY);
+    CHECK_EQ(s3_apps_count(), 0);
+    s3_apps_lend(own);
+    CHECK(s3_apps_count() == 1 && !strcmp(s3_apps_app(find("alpha"), "pl").name, "Nazwa"));
+    s3_apps_lend(NULL);
+    CHECK_EQ(s3_apps_count(), 0);
+
+    /* Refused before a byte is written. */
+    long before = programs + erases;
+    CHECK_EQ(add(beta, SMALL, 4096), S3_APPS_FOREIGN);
+    list[3] = (listed_t){future, SMALL, "beta"};
+    list_count = 4;
+    CHECK_EQ(add(future, SMALL, 4096), S3_APPS_TOO_NEW);
+    CHECK_EQ(add(alpha, SMALL - 4, 4096), S3_APPS_GONE);
+    CHECK_EQ(programs + erases, before);
+    /* Bytes that are not official only show at the end. */
+    CHECK_EQ(add(broken, SMALL, 4096), S3_APPS_FOREIGN);
+    /* The same when only the SHA-256 tells, see replaced. */
+    static const uint8_t polynomial[] = {0x41, 0x06, 0x71, 0xdb, 0x01};
+    memcpy(broken, newer, SMALL);
+    for (unsigned i = 0; i < sizeof polynomial; ++i)
+        broken[CATALOG_SECTOR + 100 + i] ^= polynomial[i];
+    CHECK_EQ(add(broken, SMALL, 4096), S3_APPS_FOREIGN);
+    CHECK(whole("alpha", alpha, SMALL));
+
+    /* Cut at any change, the old version or the new one is there, whole. */
+    memcpy(kept, part, sizeof part);
+    long all = programs + erases;
+    CHECK_EQ(add(newer, SMALL, 1000), S3_APPS_READY);
+    all = programs + erases - all;
+    CHECK(whole("alpha", newer, SMALL) && all > 80);
+    bool new_one = false;
+    for (long at = 0; at <= all; ++at) {
+        memcpy(part, kept, sizeof part);
+        reboot();
+        power = at;
+        CHECK_EQ(add(newer, SMALL, 1000), at < all ? S3_APPS_GONE : S3_APPS_READY);
+        reboot();
+        s3_apps_lend(own);
+        CHECK_EQ(s3_apps_count(), 1);
+        s3_apps_lend(NULL);
+        bool now = whole("alpha", newer, SMALL);
+        CHECK(now || !new_one);
+        CHECK(now || whole("alpha", alpha, SMALL));
+        new_one = now;
+    }
+
+    /* Removed: gone or whole, never a part, and nobody else's. */
+    memset(part, 0xff, sizeof part);
+    reboot();
+    CHECK(add(large, LARGE, 4096) == S3_APPS_READY && add(alpha, SMALL, 4096) == S3_APPS_READY);
+    memcpy(kept, part, sizeof part);
+    all = programs + erases;
+    CHECK_EQ(add(newer, SMALL, 4096), S3_APPS_FULL); /* The old version stays until the end. */
+    CHECK(s3_apps_remove("large"));
+    all = programs + erases - all;
+    CHECK_EQ(all, 4);
+    unsigned page = 0;
+    const os_package_t *left = s3_apps_next(&page);
+    CHECK(left && !strcmp(left->id, "alpha") && !s3_apps_next(&page));
+    for (unsigned i = 0; i < 4; ++i)
+        CHECK(!*(const uint32_t *)(const void *)(part + i * OS_APP_PAGE));
+    CHECK(s3_apps_remove("large") && s3_apps_remove("nobody"));
+    CHECK_EQ(add(large, LARGE, 4096), S3_APPS_READY);
+    for (long at = 0; at <= all; ++at) {
+        memcpy(part, kept, sizeof part);
+        reboot();
+        power = at;
+        bool gone = s3_apps_remove("large");
+        reboot();
+        CHECK(whole("alpha", alpha, SMALL));
+        page = 0;
+        left = s3_apps_next(&page);
+        CHECK(!strcmp(left->id, "alpha") || whole("large", large, LARGE));
+        CHECK(!gone || !strcmp(left->id, "alpha"));
+    }
+    memcpy(part, kept, sizeof part);
+    reboot();
+    misprogram = true;
+    CHECK(!s3_apps_remove("large") || !whole("large", large, LARGE));
+    misprogram = false;
+    page_busy = false;
+}
+
 int main(void)
 {
     callbacks();
@@ -715,7 +887,8 @@ int main(void)
     opening();
     replaced();
     installing();
+    portal();
     if (!test_failures)
-        printf("ok    the apps on the card: flash callbacks, gate, opening, replaced files and installs\n");
+        printf("ok    the apps on the card: flash callbacks, gate, opening, replaced files, installs and the Portal's changes\n");
     TEST_END();
 }

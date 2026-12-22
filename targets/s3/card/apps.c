@@ -11,6 +11,7 @@ static s3_apps_state_t *s; /* In the board's memory, see `memory`. */
 static uint32_t lent;      /* The board's count when `s` was made. */
 static uint32_t changes;   /* For s3_apps_generation. */
 static bool writable;
+static void *portal;       /* Memory from s3_apps_lend. */
 
 static void working(void)
 {
@@ -180,14 +181,19 @@ static void keep_used(void)
     }
 }
 
+static catalog_t pages(void)
+{
+    return (catalog_t){.flash = board->flash.view, .pages = board->flash.pages,
+                       .erase = s3_apps_erase, .write = s3_apps_write};
+}
+
 /* Finds the apps again, into the memory the board has now. */
 static void restart(void *memory)
 {
     s = memory;
     memset(s, 0, sizeof *s);
     s->library = (library_t){
-        .catalog = {.flash = board->flash.view, .pages = board->flash.pages,
-                    .erase = s3_apps_erase, .write = s3_apps_write},
+        .catalog = pages(),
         .folder = folder, .next = next, .open = open_file, .read = read_file, .close = close_file,
         .api_min = SUMIOS_API, .api_max = SUMIOS_API, .table = table,
     };
@@ -200,7 +206,7 @@ static void restart(void *memory)
 /* The state, made again if its memory went to something else since. */
 static bool ready(void)
 {
-    void *memory = board && board->memory ? board->memory() : NULL;
+    void *memory = !board ? NULL : portal ? portal : board->memory ? board->memory() : NULL;
     if (!memory)
         return false;
     uint32_t now = board->lent ? board->lent() : 0;
@@ -218,6 +224,12 @@ void s3_apps_start(const s3_apps_board_t *b, uint16_t functions)
     s = NULL;
     ++changes;
     ready();
+}
+
+void s3_apps_lend(void *memory)
+{
+    portal = memory;
+    s = NULL;
 }
 
 bool s3_apps_look(uint8_t *work, bool offer)
@@ -265,6 +277,11 @@ library_app_t s3_apps_app(int k, const char *language)
 const uint8_t *s3_apps_cover(int k)
 {
     return there(k) ? library_cover(&s->library, k) : NULL;
+}
+
+bool s3_apps_file(int k, library_cover_file_t *file)
+{
+    return there(k) && library_card_file(&s->library, k, file);
 }
 
 int s3_apps_find(const char *id)
@@ -421,4 +438,67 @@ s3_apps_open_t s3_apps_install(const uint8_t *bytes, uint32_t size)
     writable = false;
     restart(s);
     return f >= 0 ? S3_APPS_READY : room ? S3_APPS_GONE : S3_APPS_FULL;
+}
+
+bool s3_apps_remove(const char *id)
+{
+    if (!board)
+        return false;
+    catalog_t c = pages();
+    writable = true;
+    catalog_scan(&c);
+    int i = catalog_find(&c, id);
+    if (i >= 0)
+        catalog_forget(&c, i);
+    writable = false;
+    s = NULL;
+    ++changes;
+    catalog_scan(&c);
+    return catalog_find(&c, id) < 0;
+}
+
+s3_apps_open_t s3_apps_add_start(s3_apps_add_t *a, const os_package_t *head, uint32_t have, uint32_t size)
+{
+    if (!ready() || catalog_check(head, size, have) || head->size != size)
+        return S3_APPS_GONE;
+    if (!named(head->id, size))
+        return S3_APPS_FOREIGN;
+    if (head->api > s->library.api_max || head->needs > s->library.table)
+        return S3_APPS_TOO_NEW;
+    if (head->api < s->library.api_min)
+        return S3_APPS_TOO_OLD;
+    uint32_t most;
+    int page = catalog_room(&s->library.catalog, catalog_pages(head), &most);
+    if (page < 0)
+        return S3_APPS_FULL;
+    catalog_write_start(&a->writer, (uint32_t)page, size);
+    s3_sha256_begin(&a->hash);
+    return S3_APPS_READY;
+}
+
+bool s3_apps_add(s3_apps_add_t *a, const void *bytes, uint32_t n)
+{
+    catalog_t c = pages();
+    s3_sha256_add(&a->hash, bytes, n);
+    writable = true;
+    bool ok = !catalog_write(&c, &a->writer, bytes, n);
+    writable = false;
+    return ok;
+}
+
+s3_apps_open_t s3_apps_add_end(s3_apps_add_t *a)
+{
+    uint8_t sha[32];
+    s3_sha256_end(&a->hash, sha);
+    if (!ready())
+        return S3_APPS_GONE;
+    const os_package_t *p = (const os_package_t *)(const void *)(board->flash.view + a->writer.at);
+    if (!official(sha, a->writer.size, p->id))
+        return S3_APPS_FOREIGN;
+    writable = true;
+    bool ok = !catalog_write_end(&s->library.catalog, &a->writer) &&
+              catalog_keep(&s->library.catalog, a->writer.at / OS_APP_PAGE) >= 0;
+    writable = false;
+    restart(s);
+    return ok ? S3_APPS_READY : S3_APPS_GONE;
 }
