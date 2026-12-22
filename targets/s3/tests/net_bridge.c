@@ -4,8 +4,9 @@
  *   net_bridge [language] [image]...
  *
  * An image is what the apps partition holds, and it can be written. The
- * packages in all of them are official, but for those with the name Foreign. The test counts the size
- * of a frame, and a size under 14 is one of the commands in main. */
+ * packages in all of them are official, but for those with the name Foreign.
+ * The test counts the size of a frame, and a size under 14 or from 2000 on is
+ * one of the commands in main. */
 #include "../net/internal.h"
 #include "../civil.h"
 #include "../home.h"
@@ -117,7 +118,7 @@ bool album_jpeg(const uint8_t *in, size_t size, uint16_t *out) { (void)in; (void
  * keeps what it has read of the card in the last page. */
 enum { IMAGES = 3, IMAGE = 8 * OS_APP_PAGE };
 static _Alignas(16) uint8_t images[IMAGES][IMAGE];
-static struct { uint8_t sha[32]; uint32_t size; char id[16]; } listed[32];
+static official_entry_t listed[32];
 static unsigned image_count, listed_count, shown;
 
 static bool flash_read(uint32_t at, void *out, unsigned n)
@@ -150,7 +151,7 @@ static s3_apps_board_t library = {
 static bool is_listed(const uint8_t *sha, uint32_t size, char *id)
 {
     for (unsigned i = 0; i < listed_count; ++i)
-        if (listed[i].size == size && !memcmp(listed[i].sha, sha, 32)) {
+        if (listed[i].size == size && !memcmp(listed[i].sha256, sha, 32)) {
             strcpy(id, listed[i].id);
             return true;
         }
@@ -163,6 +164,16 @@ static bool is_named(const char *id, uint32_t size)
         if (listed[i].size == size && !strcmp(listed[i].id, id))
             return true;
     return false;
+}
+
+/* The signed list, which has the versions as well. An older one is without
+ * the last package. */
+static bool older;
+static bool each(void (*entry)(void *context, const official_entry_t *entry), void *context)
+{
+    for (unsigned i = 0; i + older < listed_count; ++i)
+        entry(context, &listed[i]);
+    return true;
 }
 
 static void show_image(unsigned i)
@@ -205,9 +216,11 @@ static void load_image(const char *path)
         s3_sha256_t hash;
         s3_sha256_begin(&hash);
         s3_sha256_add(&hash, (const uint8_t *)p, p->size);
-        s3_sha256_end(&hash, listed[listed_count].sha);
-        listed[listed_count].size = p->size;
-        memcpy(listed[listed_count++].id, p->id, sizeof p->id);
+        official_entry_t *e = &listed[listed_count++];
+        *e = (official_entry_t){.kind = OFFICIAL_APP, .size = p->size};
+        s3_sha256_end(&hash, e->sha256);
+        memcpy(e->id, p->id, sizeof p->id);
+        memcpy(e->version, p->version, sizeof p->version);
     }
 }
 
@@ -241,12 +254,13 @@ static unsigned states(void)
  * moves bytes of files has a bound in sectors, however many connections
  * there are. This card has the smallest clusters, so a new one for each
  * sector that is written. Only the first write after a card was pulled out
- * looks past the clusters that were written before that. */
+ * looks past the clusters that were written before that, and the first read
+ * looks for the volume. */
 static void pump(void)
 {
-    enum { PASSES = 10, MOST_MS = 5, MOST_READ = 9, MOST_WRITTEN = 25 };
+    enum { PASSES = 10, MOST_MS = 5, MOST_READ = 9, MOST_WRITTEN = 25, MOUNT = 9 };
     static unsigned passes, hurried;
-    static uint32_t written;
+    static uint32_t written, mounted;
     if (s3_portal_wait()) {
         ++now;
         passes = hurried = 0;
@@ -260,7 +274,9 @@ static void pump(void)
     reads = model.reads - reads;
     writes = model.writes - writes;
     if (before == states() && !(page.holder && (page.holder->state == HTTP_LIST || page.holder->state == HTTP_SHOP)))
-        assert(reads + writes <= (writes ? MOST_WRITTEN : MOST_READ) || (writes && written != volume_generation));
+        assert(reads + writes <= (writes ? MOST_WRITTEN : MOST_READ) + (mounted == volume_generation ? 0 : MOUNT) ||
+               (writes && written != volume_generation));
+    mounted = volume_generation;
     if (writes)
         written = volume_generation;
     uint8_t packet[64];
@@ -346,7 +362,6 @@ static void open_link(void)
     control(1, 11, 1, 1);
     drain();
     assert(s3_portal()->state == USB_LISTEN);
-    finish();
 }
 
 static void stop(void)
@@ -382,6 +397,7 @@ int main(int argc, char **argv)
     assert(s3_portal()->state == USB_FAILED);
     stop();
     open_link();
+    finish();
     while (true) {
         int lo = getchar(), hi = getchar();
         if (hi < 0 || lo < 0)
@@ -439,6 +455,13 @@ int main(int argc, char **argv)
             volume_private = false;
             os_file_t *f = os_open("/accounts.txt", OS_WRITE);
             assert(f && os_write(f, names, strlen(names)) && os_close(f));
+        } else if (size == 2001) {
+            library.each = library.each ? NULL : each;
+        } else if (size == 2002) {
+            stop(); /* The cable, out and in again. */
+            open_link();
+        } else if (size == 2003) {
+            older = !older;
         } else if (size == 2000) {
             /* The owner copied two files for Docker there, on a computer. */
             volume_private = true;

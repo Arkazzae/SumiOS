@@ -19,8 +19,6 @@ typedef struct {
     bool accounts;   /* It lists the accounts of apps at /api/apps?accounts=1. */
 } portal_settings_t;
 
-typedef enum { PS_OK, PS_INVALID, PS_BUSY, PS_CONFLICT } portal_result_t;
-
 bool portal_read_settings(const void *body, size_t size, portal_settings_t *patch);
 size_t portal_settings_json(void *out, size_t size, const portal_settings_t *settings,
                             const char *(*city_name)(const char *, int));

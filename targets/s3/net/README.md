@@ -39,11 +39,12 @@ plaintext HTTP. Keep the computer's connection sharing turned off.
    update asks again. A saved password is never sent back. Without a card
    you can only change this for official apps with fixed servers. An app
    that is only on the card is listed after you opened it once.
-6. **Store** lists what is installed. It can remove an app, with its account
-   if it has one, and add or update one from a `.app` file on the card:
-   choose **Install…** in the menu of the file in Files. The catalogue needs
-   Wi-Fi, so it is missing, and the window says so. An app opens on the
-   Cardputer after you close the Portal.
+6. **Store** shows the public catalogue, if the computer has the internet,
+   and what is installed. It installs an app that the device's
+   [signed list](#the-store) names and removes one, with its account if it has
+   one. It also adds a `.app` file on the card: choose **Install…** in the
+   menu of the file in Files. An app opens on the Cardputer after you close
+   the Portal.
 7. Sign out to end one session. Esc on the Cardputer ends every session,
    clears the working buffers and returns to microSD. G0 returns home.
    The host may assign a different name to the restored serial port.
@@ -88,9 +89,9 @@ to use [serial transfer](../transfer.md).
   logout, listings, file GET, PUT and DELETE, new folders, moving and
   renaming, `/api/settings`, `/api/apps`, [the Store](#the-store), and
   `/api/apps?accounts=1` and `/api/service` for the accounts. Everything but
-  the web files, hello and pairing needs a paired session. App windows,
-  [the live screen](#the-live-screen), the catalogue and system updates
-  answer `missing`.
+  the web files, hello and pairing needs a paired session. App windows
+  and [the live screen](#the-live-screen) answer `missing`. The pages may
+  reach two addresses outside the cable, the catalogue and its packages.
 * `/api/settings` goes through [`preferences.c`](../preferences.c), like
   the keys. A POST names the `version` that the browser has seen, which is
   the settings themselves in one number. The answer leaves out what this
@@ -155,9 +156,10 @@ needs. The rest is one room that they take turns with:
 | of that: TCP | 124 |
 | The room, one for all | 14,112 |
 | USB network function | 4,176 |
-| IP, DHCP, mDNS, pairing and the rest | 2,208 |
-| All together | 59,248 |
-| Free in the page | 6,288 |
+| A package on its way | 264 |
+| IP, DHCP, mDNS, pairing and the rest | 2,200 |
+| All together | 59,504 |
+| Free in the page | 6,032 |
 
 * The head of a request is read in its own send buffer, up to 2,919 bytes,
   as nothing is sent before it is complete. A body up to 1,384 bytes is
@@ -166,8 +168,8 @@ needs. The rest is one room that they take turns with:
 * Files go from the card to the send buffer and from the receive buffer to
   the card. Web files are copied from flash. Neither needs the room.
 * Listings and accounts need the room. It is wiped each time it is given
-  back. Three connections may have a file open, and the fourth of the
-  card layer's places is for work that ends at once. Who finds the room
+  back. Three connections may have a file open, or two and a package on its
+  way, and the fourth of the card layer's places is for work that ends at once. Who finds the room
   or the files taken waits with the body unread, and gets `503 busy`
   after 20 seconds.
 * A listing reads 16 entries in a turn. What does not fit in the room
@@ -182,6 +184,7 @@ needs. The rest is one room that they take turns with:
 | The room, however slowly bytes come | 10 |
 | Waiting for the room or for a file | 20 |
 | No byte moving, also after the answer | 30 |
+| The next piece of a package | 30 |
 
 A browser opens connections in advance. One that is never used ends with
 a FIN, which is sent until it arrives, so that no request goes into it. A
@@ -196,24 +199,44 @@ something like TLS can go between them.
 
 ## The Store
 
-`"local":true` in `/api/status` and `/api/store` says that there is no
-catalogue here and a file on the card can be added. The page asks for
-nothing outside the cable then.
+The Cardputer has no network here, the computer has. The browser reads the
+public catalogue from GitHub, downloads the package that you chose and sends
+it over the cable. The device believes only the
+[signed list in its flash](../update/README.md#the-list-of-official-packages):
+the version, the size and the SHA-256 never come from the browser.
 
 | Request | |
 |---|---|
 | `GET /api/apps?offset=0` | The launcher's list, five apps at a time, with `next`. |
 | `POST /api/apps` | `409 portal`: an app would need the memory that the Portal has. |
-| `POST /api/store`, `select <id>` | What is there of the app, whether it has an account, whether files of yours stay, and a token. |
-| `remove <id> <token>` | Takes it away. |
-| `install <id> <token>` | `offline`, as it needs the catalogue. |
+| `POST /api/store`, `select <id>` | What is there of the app, whether it has an account, whether files of yours stay, and a token. If the list names a newer version, also that one, with `size`, `sha256` and its `file` in the repository. |
+| `install <id> <token>` | Begins with that offer. |
+| `PUT /api/store/package?id=&token=&offset=` | The next piece of it, up to 2,048 bytes. The answer has the `next` offset. |
+| `stop <token>` | Ends the install. |
+| `GET /api/store` | How the install goes: `downloading` with `done` and `total`, `done`, or `failed` and `why`. |
+| `remove <id> <token>` | Takes the app away. |
 | `POST /api/store?path=/snake.app` | Checks the file and says what it is: `new`, `update`, `installed` or `too_new`. |
 | The same with `&token=` | Adds it to flash. |
 
-The answer to a POST comes when the work is over, so nothing has to be
-asked again. The token stands for the packages that were shown. If they
+The answer to a POST or a PUT comes when the work is over. The token stands
+for the packages that were shown and for where the new one goes. If they
 changed since, the answer is `409 conflict` and nothing happens.
 
+* **Installing** writes to a file on the card that has no name yet. After the
+  last byte the SHA-256 has to be the one that was offered. Then the file
+  becomes `/apps/sumi-<id>-<checksum>.app`, the Store's file of the version
+  before it goes, and the app is copied to flash. If flash has no room, that
+  happens when you open it. Without a card the bytes go to free pages of flash.
+  There every page stays without its first word until the end, so not even a
+  part that looks like an app is taken for one.
+* **The version before stays** until the new one is whole. A stop, 30 seconds
+  without a piece, a logout, a card pulled out, a full card and the cable end
+  the install. A piece with another offset, token, app or session changes
+  nothing. While a package comes, `503 busy` refuses every other install,
+  addition and removal, as they write to the same free pages.
+* **The list** comes from the [card](../card/README.md#apps). None is published
+  yet, and without one there is no offer. The browser could bring a newer one
+  later, as `s3_official_offer` checks it whoever hands it over.
 * **Removing** takes the account first, then the file in `/apps`, then the
   copy in flash. A power cut in between leaves an app that can be removed
   again, never an account without its app. If you took back its permission
@@ -224,14 +247,14 @@ changed since, the answer is `409 conflict` and nothing happens.
   servers counts too, as an older version of it may have had an account.
 * **Certificates for Docker** that you copied to `/accounts` yourself stay.
   The question before the removal says so if there are any.
-* **Adding** reads a sector of the file, writes it and reads it back in each
+* **Adding** a file from the card reads a sector of it, writes it and reads it back in each
   step, so a step waits for an erase and 16 pages of flash. Only official
   packages are added. The consent and the account stay as they are: when an
   app that needs your consent connects elsewhere after an update, the
   [device asks](../svc/README.md#https-for-apps) before it runs, and
   Settings shows the change. The Portal never agrees for the owner.
-* The work is in the room, 14,112 bytes, and [`shop.c`](shop.c) keeps
-  nothing between two requests.
+* The work is in the room, 14,112 bytes. [`shop.c`](shop.c) keeps 264 bytes
+  between two requests, for a package that is on its way.
 
 ## Pace
 
@@ -268,8 +291,10 @@ rate on a real cable has not been measured.
   lost clusters and no file.
 * A replaced file changes in one write to its folder.
 * `/passwords` can only be read.
-* The Store has no catalogue. It lists every installed app, answers when its
-  work is over, says if an app has an account and adds a file from the card.
+* The Store offers the newest version that the list names, also one for a
+  newer system. The list does not say that, so its first piece is refused.
+* An app that went to the card while flash was full is in `/api/apps` after
+  the Portal has been closed.
 * The accounts of all apps are in Settings.
 * Sessions end with the Portal, and the cookie with the browser.
 
@@ -304,8 +329,9 @@ retransmission, many connections at once, every limit above, files and
 folders, settings, accounts, a card pulled out and CLI transfers on a FAT32
 fixture. The Store works on an image of flash there: what it takes away and
 leaves, every file it refuses, an update that connects elsewhere, a full
-flash, and a browser, card or cable that goes while an app is written. It
-also counts the sectors and the steps of a download.
+flash, and a browser, card or cable that goes while an app is written. An
+install is stopped in five ways at six places, on a card and without one,
+and gets wrong bytes, pieces and tokens. It also counts the sectors and the steps of a download.
 [`test_files.c`](../tests/test_files.c) cuts the power at each write of a
 replacement, a rename, a deletion and a new folder.
 The tests never connect to the host's network or a physical card.
@@ -325,7 +351,8 @@ by hand, like the browser tests of the full Portal:
   a service's profiles, and that nothing is cut off.
 * [`store.test.cjs`](../tests/store.test.cjs) removes and adds apps at the
   same widths, from the menu of the file in Files on, with refused files, an
-  account that goes and one that has to stay.
+  account that goes and one that has to stay. Then it installs from a
+  catalogue of its own and stops one install in the middle.
 
 `make test-s3-apps` boots [a separate QEMU disk](../boot/portal_session.c),
 opens the Portal through the keyboard, pairs over USB, checks code rotation,

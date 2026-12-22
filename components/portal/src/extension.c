@@ -125,30 +125,6 @@ const char *portal_extension_folder(const char *id, portal_extension_origin_t or
     return trusted && id && !strcmp(id, "ftp") ? "/ftp" : NULL;
 }
 
-portal_result_t portal_extension_installed(portal_result_t (*shop)(portal_store_request_t *),
-                                           portal_store_request_t *r, const char *id)
-{
-    uint32_t offset = 0;
-    /* A page has 32 ids, and the shell lists fewer than 32 pages' worth. The bound only stops a
-     * system that keeps answering. */
-    for (int pages = 0; pages < 64; pages++) {
-        if (!portal_store_offset(r, NULL, 0))
-            return PS_INVALID;
-        r->offset = offset;
-        r->count = r->next = 0;
-        portal_result_t got = shop(r);
-        if (got != PS_OK)
-            return got;
-        for (uint32_t i = 0; i < r->count && i < PORTAL_STORE_IDS_PER_PAGE; i++)
-            if (!strncmp(r->ids[i], id, sizeof r->ids[i]))
-                return PS_OK;
-        if (!r->next || r->next <= offset)
-            return PS_CONFLICT;
-        offset = r->next;
-    }
-    return PS_CONFLICT;
-}
-
 static uint32_t word(const uint8_t *p)
 {
     return (uint32_t)p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24;

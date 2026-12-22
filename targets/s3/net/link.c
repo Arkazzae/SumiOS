@@ -217,6 +217,7 @@ static void pace(s3_net_t *net, bool worked)
 void net_step(s3_net_t *net, uint32_t now)
 {
     net->now = now;
+    http_tick(net);
     ip_input(&net->ip, now);
     net->full = true;
     for (unsigned i = 0; i < CLIENTS; ++i)
@@ -252,5 +253,6 @@ void net_stop(s3_net_t *net)
 {
     for (unsigned i = 0; i < CLIENTS; ++i)
         http_end(net, &net->clients[i].http);
+    shop_stop(&net->send, "stopped");
     ip_clear(&net->ip);
 }

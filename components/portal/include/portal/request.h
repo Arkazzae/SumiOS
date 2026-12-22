@@ -31,10 +31,7 @@ typedef enum {
     PORTAL_SETTINGS,
     PORTAL_SERVICE,
     PORTAL_STORE,
-    PORTAL_STORE_IDS,
-#ifdef SUMIOS_USB_PORTAL
-    PORTAL_STORE_PACKAGE,
-#endif
+    PORTAL_STORE_PACKAGE, /* A piece of a package. */
     PORTAL_FILES,
     PORTAL_FILE_GET,
     PORTAL_FILE_PUT,

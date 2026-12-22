@@ -113,9 +113,16 @@ class Cable:
     def start(self, command):
         self.p = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE)
         self.initial = self.read()[0]
-        self.device = self.initial[6:12]
-        self.peer = self.device[:5] + bytes([self.device[5] ^ 1])
         self.port = 39000
+        self.meet(self.initial)
+
+    def meet(self, frame):
+        self.device = frame[6:12]
+        self.peer = self.device[:5] + bytes([self.device[5] ^ 1])
+
+    def replug(self):
+        self.streams.clear()
+        self.meet(self.command(2002)[0])
 
     def close(self):
         self.p.stdin.close()
@@ -404,8 +411,7 @@ class Portal(unittest.TestCase):
                                  "language": "en", "paired": True})
         self.assertEqual(json.loads(w.request("/api/status", headers=self.auth).data), {
             "version": hello["version"], "language": "en", "time": 1700000000, "zone": 60,
-            "battery": {"percent": 67, "charging": False}, "usb": True, "wifi": None, "app": None, "dev": False,
-            "local": True})
+            "battery": {"percent": 67, "charging": False}, "usb": True, "wifi": None, "app": None, "dev": False})
         self.assertEqual(w.request("/api/logout", method="POST", headers=self.cookie).status, 403)
         self.assertEqual(w.request("/api/logout", b"{}", "POST", self.cookie +
                                    "Origin: http://192.168.77.1\r\n").status, 200)
@@ -421,7 +427,7 @@ class Portal(unittest.TestCase):
                 ("POST", "/api/dev/system", 403, {"error": "dev_off"}),
                 ("GET", "/api/apps", 200, {"next": 0, "apps": []}),
                 ("POST", "/api/apps", 409, {"error": "portal"}),
-                ("GET", "/api/store", 200, {"local": True, "api": 4, "state": "idle", "why": "", "id": "", "token": 0,
+                ("GET", "/api/store", 200, {"usb": True, "api": 4, "state": "idle", "why": "", "id": "", "token": 0,
                                             "apps": []}),
                 ("GET", "/api/store/installed", 404, {"error": "missing"}),
                 ("GET", "/api/screen", 404, {"error": "missing"}),
@@ -1454,7 +1460,7 @@ class Store(unittest.TestCase):
         self.assertEqual(answer.status, status, answer.data)
         answer = json.loads(answer.data)
         if status == 200:
-            self.assertEqual((answer.pop("local"), answer.pop("api")), (True, 4))
+            self.assertEqual((answer.pop("usb"), answer.pop("api")), (True, 4))
         return answer
 
     def failed(self, answer, why, ident=None):
@@ -1481,8 +1487,11 @@ class Store(unittest.TestCase):
         self.w.command(13)
         return sorted(self.get("/accounts.txt").decode().split())
 
+    def token(self, ident):
+        return self.store("select", ident)["token"]
+
     def remove(self, ident):
-        return self.store("remove", ident, self.store("select", ident)["token"])
+        return self.store("remove", ident, self.token(ident))
 
     def on_card(self, image, name=None):
         """The launcher has seen this file in /apps."""
@@ -1515,13 +1524,12 @@ class Store(unittest.TestCase):
                 {"state": "installed", "id": "snake", "name": "Snake", "version": "1.9.0", "have": "1.9.0", "api": 4,
                  "size": len(self.snake), "card": False, "card_error": False, "card_foreign": False,
                  "account": False, "left": False}]})
-        # The catalogue is not here.
-        self.assertEqual(self.store("select", "extra")["state"], "offline")
-        self.assertEqual(self.store("install", "extra", 1)["state"], "offline")
-        for words in (["stop", 1], ["close", 1]):
-            self.assertEqual(self.store(*words)["state"], "closed")
+        # There is no signed list, and so nothing to install.
+        self.failed(self.store("select", "extra"), "unknown", "extra")
+        for words in (["install", "extra", 1], ["install", "snake", self.token("snake")], ["remove", "extra", 1], ["stop", 1]):
+            self.assertEqual(self.store(*words, status=409), {"error": "conflict"})
         for words in ([], ["select"], ["select", "Snake"], ["remove", "snake"], ["remove", "snake", 0], ["open", "snake"],
-                      ["select", "../snake"], ["select", "s" * 40]):
+                      ["select", "../snake"], ["select", "s" * 40], ["install", "snake"], ["stop"], ["stop", "snake"]):
             self.store(*words, status=400)
         for headers in ("", self.cookie, self.cookie + "Origin: http://evil.example\r\n"):
             for path, body in (("/api/store", b"select snake"), ("/api/store?path=/a", b"")):
@@ -1536,7 +1544,7 @@ class Store(unittest.TestCase):
                          {"state": "done", "why": "", "id": "snake", "token": token, "apps": []})
         self.assertEqual(self.ids(), ["news", "shop"])
         self.store("remove", "snake", token, status=409)
-        self.assertEqual(self.store("select", "snake")["state"], "offline")
+        self.failed(self.store("select", "snake"), "unknown", "snake")
         self.w.command(12)
         self.assertEqual(self.ids(), ["news", "shop"])
         self.assertEqual(self.accounts(), [])
@@ -1737,7 +1745,7 @@ class Store(unittest.TestCase):
         self.put("/later", self.later)
         offer = self.add("/later")
         self.assertEqual((offer["apps"][0]["state"], offer["apps"][0]["api"]), ("too_new", 5))
-        self.failed(self.add("/later", offer["token"]), "unknown", "later")
+        self.failed(self.add("/later", offer["token"]), "too_new", "later")
         self.call("POST", "folder", path="/folder")
         for path, status in (("/none", 404), ("/folder", 400), ("/", 400), ("/a/../b", 400), ("", 400),
                              ("/accounts/shop.net", 400), ("/ACCOUN~1/shop.net", 400), ("/vpn/key", 400),
@@ -1798,6 +1806,463 @@ class Store(unittest.TestCase):
         self.assertEqual(json.loads(stream.response().data)["state"], "done")
         self.assertEqual((json.loads(folder)["path"], file), ("/", self.large))
         self.assertEqual(len(json.loads(apps)["apps"]), 4)
+
+
+class Catalogue(unittest.TestCase):
+    """Installing an app that the signed list in flash names. The browser sends the package."""
+    login = Portal.login
+    call, put, get, folder, names = Files.call, Files.put, Files.get, Files.folder, Files.names
+    form, raw, access, agree = Accounts.call, Accounts.raw, Store.access, Store.agree
+    store, plain, failed, list, ids = Store.store, Store.plain, Store.failed, Store.list, Store.ids
+    token, remove, on_card, add = Store.token, Store.remove, Store.on_card, Store.add
+    PIECE = 2048
+
+    def setUp(self):
+        self.snake, self.shop = package("snake", version="1.9.0"), package("shop", declares=SHOP)
+        self.newer = package("snake", version="1.10.0", code=8192)
+        self.extra = package("extra", code=70016)
+        self.shop2 = package("shop", version="1.1.0", declares=NEWER)
+        self.start(package("news"), self.shop, self.snake)
+
+    def start(self, *installed, more=()):
+        coming = [package("snake", version="1.2.0", code=8192), self.newer, self.extra, self.shop2, *more]
+        self.w = Cable(images=[partition(*installed), partition(*coming)])
+        self.addCleanup(self.w.close)
+        self.login()
+        self.w.command(2001)
+
+    def state(self, headers=None):
+        return self.plain(self.w.request("/api/store", headers=headers or self.auth), 200)
+
+    def begin(self, ident):
+        """An install without a byte yet, and its token."""
+        token = self.token(ident)
+        answer = self.store("install", ident, token)
+        self.assertEqual((answer["state"], answer["id"], answer["token"], answer["done"]),
+                         ("downloading", ident, token, 0), answer)
+        return token
+
+    def target(self, ident, token, offset):
+        return "/api/store/package?" + urllib.parse.urlencode({"id": ident, "token": token, "offset": offset})
+
+    def piece(self, ident, token, offset, data, status=200, headers=None):
+        answer = self.w.request(self.target(ident, token, offset), data, "PUT", headers or self.auth)
+        self.assertEqual(answer.status, status, answer.data)
+        return json.loads(answer.data)
+
+    def send(self, image, ident, token, begin=0, end=None, size=PIECE):
+        """The bytes from begin to end. Tells where a piece was refused, or None."""
+        end = len(image) if end is None else end
+        for at in range(begin, end, size):
+            data = image[at:min(at + size, end)]
+            answer = self.w.request(self.target(ident, token, at), data, "PUT", self.auth)
+            if answer.status != 200:
+                self.assertEqual((answer.status, json.loads(answer.data)), (409, {"error": "conflict"}))
+                return at
+            self.assertEqual(json.loads(answer.data), {"next": at + len(data)})
+
+    def install(self, image, ident):
+        token = self.begin(ident)
+        self.assertIsNone(self.send(image, ident, token))
+        answer = self.state()
+        self.assertEqual((answer["state"], answer["done"], answer["total"]), ("done", len(image), len(image)))
+
+    def version(self, ident):
+        """The one that opens."""
+        return self.store("select", ident)["apps"][0]["have"]
+
+    def files(self):
+        return self.names("/apps") if "apps" in self.names() else []
+
+    def untouched(self):
+        """After any stop: the same apps and the same files, also for the launcher after a restart."""
+        for _ in range(2):
+            self.assertEqual((self.ids(), self.version("snake")), (["news", "shop", "snake"], "1.9.0"))
+            self.w.command(12)
+
+    def own(self, image):
+        ident = image[36:52].rstrip(b"\0").decode()
+        return f"sumi-{ident}-{struct.unpack_from('<I', image, 12)[0]:08x}.app"
+
+    def test_offer(self):
+        sha = hashlib.sha256(self.newer).hexdigest()
+        app = {"state": "update", "id": "snake", "name": "Snake", "version": "1.10.0", "have": "1.9.0",
+               "size": len(self.newer), "file": "store/snake/1.10.0.app", "sha256": sha, "to_card": True,
+               "card": False, "card_error": False, "card_foreign": False, "account": False, "left": False}
+        offer = self.store("select", "snake")
+        self.assertEqual((offer["state"], offer["apps"]), ("ready", [app]))
+        new = self.store("select", "extra")["apps"][0]
+        self.assertEqual((new["state"], new["name"], new["have"], new["version"]), ("new", "", "", "1.0.0"))
+        # The newest is there. An older one on the list is no offer.
+        self.w.command(4)
+        self.assertFalse(self.store("select", "snake")["apps"][0]["to_card"])
+        self.w.command(4)
+        self.put("/newer.app", self.newer)
+        self.assertEqual(self.add("/newer.app", self.add("/newer.app")["token"])["state"], "done")
+        self.assertEqual(self.store("select", "snake")["apps"][0]["state"], "installed")
+        self.store("install", "snake", self.token("snake"), status=409)
+        self.failed(self.store("select", "other"), "unknown", "other")
+        # Without the list the build's own table is no catalogue.
+        self.w.command(2001)
+        self.failed(self.store("select", "extra"), "unknown", "extra")
+
+    def test_to_card(self):
+        self.install(self.newer, "snake")
+        self.assertEqual(self.files(), [self.own(self.newer)])
+        self.assertEqual(self.get("/apps/" + self.own(self.newer)), self.newer)
+        chosen = self.store("select", "snake")["apps"][0]
+        self.assertEqual((chosen["state"], chosen["have"], chosen["card"], chosen["card_foreign"]),
+                         ("installed", "1.10.0", True, False))
+        self.w.command(4)  # The copy in flash opens without the card.
+        apps = json.loads(self.call("GET", "apps").data)["apps"]
+        self.assertIn("snake", [app["id"] for app in apps])
+        self.w.command(4)
+        self.install(self.extra, "extra")
+        self.w.command(12)
+        self.assertEqual(self.ids(), ["extra", "news", "shop", "snake"])
+        self.assertEqual(self.remove("snake")["state"], "done")
+        self.assertEqual((self.ids(), self.files()), (["extra", "news", "shop"], [self.own(self.extra)]))
+
+    def test_replaces_on_card(self):
+        """The Store's own file goes with the update. A file with the owner's name stops it."""
+        self.call("POST", "folder", path="/apps")
+        self.on_card(self.snake)
+        self.install(self.newer, "snake")
+        self.assertEqual(self.files(), [self.own(self.newer)])
+        self.on_card(self.shop, "my shop.app")
+        chosen = self.store("select", "shop")
+        self.assertEqual((chosen["apps"][0]["state"], chosen["apps"][0]["card_foreign"]), ("update", True))
+        self.store("install", "shop", chosen["token"], status=409)
+        self.assertEqual(self.get("/apps/my shop.app"), self.shop)
+
+    def test_to_flash(self):
+        """Without a card. An app that may have something on the card waits for it."""
+        self.w.command(4)
+        self.install(self.newer, "snake")
+        self.install(self.extra, "extra")
+        self.failed(self.store("select", "shop"), "no_card", "shop")
+        self.w.command(4)
+        self.assertEqual((self.ids(), self.files()), (["extra", "news", "shop", "snake"], []))
+        self.assertEqual((self.version("snake"), self.version("extra")), ("1.10.0", "1.0.0"))
+        self.w.command(12)
+        self.assertEqual(self.version("snake"), "1.10.0")
+
+    def test_hostile_pieces(self):
+        """No request but the next piece moves the install, and none of them ends it."""
+        other = f"Authorization: Bearer {self.second()}\r\n"
+        for card in (True, False):
+            token, first, rest = self.begin("extra"), self.extra[:2048], self.extra[2048:4096]
+            self.piece("extra", token, 0, first[:64], 400)  # Not even a header.
+            self.piece("extra", token, 0, first)
+            for ident, number, offset, data, status in (
+                    ("extra", token, 0, first, 409), ("extra", token, 2047, rest, 409), ("extra", token, 4096, rest, 409),
+                    ("extra", token, 0xffffffff - 2048, rest, 409), ("extra", token + 1, 2048, rest, 409),
+                    ("snake", token, 2048, rest, 409), ("extra", token, 2048, b"", 400),
+                    ("extra", token, 2048, bytes(2049), 400), ("../extra", token, 2048, rest, 400),
+                    ("extra", 0, 2048, rest, 400), ("extra", token, -1, rest, 400), ("extra", token, 1 << 32, rest, 400),
+                    ("extra", token, "2048&offset=0", rest, 400), ("extra", token, "02048", rest, 400)):
+                self.piece(ident, number, offset, data, status)
+            self.piece("extra", token, 2048, rest, 409, other)
+            self.piece("extra", token, 2048, rest, 401, "Authorization: Bearer " + "0" * 32 + "\r\n")
+            self.piece("extra", token, 2048, rest, 403, self.cookie)  # Without an Origin.
+            self.assertEqual(self.w.request("/api/store/package?id=extra", b"", "GET", self.auth).status, 405)
+            self.assertIsNone(self.send(self.extra, "extra", token, 2048, len(self.extra) - 100))
+            self.piece("extra", token, len(self.extra) - 100, self.extra[-100:] + b"\0", 409)  # One byte too many.
+            self.assertIsNone(self.send(self.extra, "extra", token, len(self.extra) - 100))
+            self.assertEqual(self.state()["state"], "done")
+            self.piece("extra", token, len(self.extra), b"x", 409)
+            self.assertEqual(self.remove("extra")["state"], "done")
+            self.w.command(4)
+
+    def test_same_piece_twice(self):
+        """Both are the next one when they begin. The one that ends first is taken."""
+        for _ in range(2):
+            token, size = self.begin("snake"), self.PIECE
+            for at in 0, size:
+                head, tail = self.newer[at:at + 500], self.newer[at + 500:at + size]
+                both = [Stream(self.w).ask(self.target("snake", token, at), head, "PUT", self.auth, length=size)
+                        for _ in range(2)]
+                statuses = [stream.send(tail).response().status for stream in both]
+                self.assertEqual(statuses, [200, 409])
+            self.assertIsNone(self.send(self.newer, "snake", token, 2 * size))
+            self.assertEqual(self.version("snake"), "1.10.0")
+            self.assertEqual(self.remove("snake")["state"], "done")
+            self.w.command(4)
+
+    def second(self):
+        answer = self.w.request("/api/pair", json.dumps({"code": self.w.code.decode()}).encode(), "POST")
+        return json.loads(answer.data)["token"]
+
+    def test_wrong_bytes(self):
+        """Another package than the one on the list, whatever it says about itself."""
+        def changed(at):
+            data = bytearray(self.newer)
+            data[at] ^= 1
+            return bytes(data)
+        again = bytearray(self.newer)  # Its own checksum is right.
+        again[-1] ^= 1
+        struct.pack_into("<I", again, 12, zlib.crc32(again[build.CRC_END:]))
+        wrong = {**{f"byte {at}": changed(at) for at in (0, 4, 6, 8, 12, 36, 100, 2047, 2048, 5000, len(self.newer) - 1)},
+                 "old": package("snake", version="1.2.0", code=8192), "id": package("shake", version="1.10.0", code=8192),
+                 "valid": bytes(again), "zeros": bytes(len(self.newer)), "ones": b"\xff" * len(self.newer)}
+        for card in (True, False):
+            for name, image in wrong.items():
+                with self.subTest(name, card=card):
+                    self.assertEqual(len(image), len(self.newer))
+                    self.assertIsNotNone(self.send(image, "snake", self.begin("snake")))
+                    self.failed(self.state(), "damaged", "snake")
+                    self.assertEqual(self.version("snake"), "1.9.0")
+            self.w.command(4)
+        self.assertEqual(self.files(), [])
+        self.untouched()
+        self.install(self.newer, "snake")
+
+    def test_the_other_official_one(self):
+        """An official package with the same id, version and size is still not the one that was offered."""
+        twin = bytearray(self.newer)
+        twin[-1] ^= 1
+        struct.pack_into("<I", twin, 12, zlib.crc32(twin[build.CRC_END:]))
+        self.start(package("news"), self.shop, self.snake, more=[bytes(twin)])
+        for _ in range(2):
+            self.assertIsNotNone(self.send(bytes(twin), "snake", self.begin("snake")))
+            self.failed(self.state(), "damaged", "snake")
+            self.w.command(4)
+            self.untouched()
+
+    def test_apps_inside(self):
+        """Each page of what was sent begins like a newer Snake. None of them is ever one."""
+        fake = package("snake", version="9.0.0", code=65536 - 192) + bytes(16)
+        self.assertEqual(len(fake), 65536)
+        real = package("large", code=180032)
+        self.start(package("news"), self.shop, self.snake, more=[real])
+        hostile = real[:65536] + fake + fake + real[196608:]
+        for end in (65536 + 2048, 2 * 65536, 2 * 65536 + 4096, len(hostile)):
+            for card in (True, False):
+                token = self.begin("large")
+                refused = self.send(hostile[:len(real)], "large", token, 0, min(end, len(real)))
+                self.assertEqual(refused is not None, end >= len(real))
+                if refused is None:
+                    self.store("stop", token)
+                self.w.command(12)
+                self.assertEqual(self.store("select", "snake")["apps"][0]["have"], "1.9.0")
+                self.w.command(4)
+            self.untouched()
+        self.assertEqual(self.files(), [])
+
+    def ways(self):
+        """Every way to stop, with what the status says then."""
+        def stop(token):
+            self.assertEqual(self.store("stop", token)["why"], "stopped")
+
+        def wait(token):
+            for _ in range(29):
+                self.w.second()
+            self.assertEqual(self.state()["state"], "downloading")
+            self.w.second()
+            self.w.second()
+
+        def leave(token):
+            self.w.request("/api/logout", b"", "POST", self.auth)
+            self.login()
+
+        def cable(token):
+            self.w.replug()
+            self.login()
+
+        def half(token):
+            """In the middle of a piece, and the browser is gone."""
+            done = self.state()["done"]
+            size = min(self.PIECE, len(self.newer) - done)
+            stream = Stream(self.w).ask(self.target("snake", token, done), self.newer[done:done + size // 2], "PUT",
+                                        self.auth, length=size)
+            stream.abort()
+            self.assertEqual(self.state()["done"], done)
+            cable(token)
+        return {stop: "stopped", wait: "cut", leave: None, cable: None, half: None}
+
+    def test_stops_anywhere(self):
+        """The installed version stays, and what has come is no app, whoever stops it and when."""
+        cuts = [0, 256, 2048, 4096, 6144, len(self.newer) - 1]
+        for stop, why in self.ways().items():
+            for card in (True, False):
+                for cut in cuts:
+                    with self.subTest(stop.__name__, card=card, cut=cut):
+                        token = self.begin("snake")
+                        self.send(self.newer, "snake", token, 0, min(cut, 2048))
+                        self.send(self.newer, "snake", token, 2048, cut)
+                        self.assertEqual(self.state()["done"], cut)
+                        stop(token)
+                        answer = self.state()
+                        self.assertEqual((answer["state"], answer["why"]), ("failed", why) if why else ("idle", ""))
+                        self.piece("snake", token, cut, self.newer[cut:cut + 100], 409)
+                        self.assertEqual(self.version("snake"), "1.9.0")
+                        if card:
+                            self.assertEqual(self.files(), [])
+                            self.untouched()
+                self.w.command(4)
+            self.untouched()
+        self.install(self.newer, "snake")
+
+    def test_stops_while_copying(self):
+        """The card has the whole new version. Its copy in flash is begun and never finished."""
+        large = package("snake", version="1.11.0", code=180032)
+        for name in "browser", "cable", "card":
+            with self.subTest(name):
+                self.start(package("news"), self.shop, self.snake, more=[large])
+                token, last = self.begin("snake"), (len(large) - 1) // self.PIECE * self.PIECE
+                self.assertIsNone(self.send(large, "snake", token, 0, last))
+                stream = Stream(self.w).ask(self.target("snake", token, last), large[last:], "PUT", self.auth)
+                self.assertEqual(stream.data, b"", "it was over before it could be cut")
+                if name == "browser":
+                    stream.abort()
+                    self.assertEqual(self.state()["state"], "done")
+                elif name == "cable":
+                    self.w.replug()
+                    self.login()
+                else:
+                    self.w.command(4)
+                    self.assertEqual(json.loads(stream.response().data), {"next": len(large)})
+                    self.w.command(4)
+                for _ in range(2):
+                    self.assertEqual((self.version("snake"), self.files()), ("1.11.0", [self.own(large)]))
+                    self.w.command(12)
+                self.assertEqual(self.remove("snake")["state"], "done")
+                self.assertEqual((self.ids(), self.files()), (["news", "shop"], []))
+
+    def test_card_out(self):
+        token = self.begin("snake")
+        self.send(self.newer, "snake", token, 0, 4096)
+        self.w.command(4)
+        self.piece("snake", token, 4096, self.newer[4096:6144], 409)
+        self.failed(self.state(), "card_error", "snake")
+        self.w.command(4)
+        self.piece("snake", token, 4096, self.newer[4096:6144], 409)
+        self.untouched()
+        # Out and in again between two pieces: it may be another card by now.
+        token = self.begin("snake")
+        self.send(self.newer, "snake", token, 0, 4096)
+        self.w.command(4)
+        self.call("GET", "files", path="/", status=503, word="card")
+        self.w.command(4)
+        self.assertEqual(self.send(self.newer, "snake", token, 4096), 4096)
+        self.assertEqual(self.files(), [])
+        self.untouched()
+
+    def test_card_full(self):
+        free = self.folder()[1]
+        self.put("/most", bytes(free - 12000))
+        token = self.begin("snake")
+        self.send(self.newer, "snake", token, 0, 2048)
+        self.put("/more", bytes(6000))  # Something else takes the place meanwhile.
+        self.assertIsNotNone(self.send(self.newer, "snake", token, 2048))
+        self.failed(self.state(), "card_error", "snake")
+        self.assertEqual(self.files(), [])
+        self.untouched()
+        self.failed(self.store("install", "snake", self.token("snake")), "card_error", "snake")
+        for path in "/most", "/more":
+            self.call("DELETE", "file", path=path)
+        self.assertEqual(self.folder()[1], free)  # Nothing of it stays on the card.
+        self.install(self.newer, "snake")
+
+    def test_flash_full(self):
+        """The card has it all the same, and it is copied when it is opened. Without a card there is no room."""
+        self.start(*[package(f"app{i}") for i in range(7)])
+        self.install(self.extra, "extra")
+        self.assertEqual(self.files(), [self.own(self.extra)])
+        self.assertTrue(self.store("select", "extra")["apps"][0]["card"])
+        self.assertEqual(self.remove("extra")["state"], "done")
+        self.w.command(12)
+        self.w.command(4)
+        self.failed(self.store("install", "extra", self.token("extra")), "no_room", "extra")
+        self.assertEqual(self.state()["state"], "failed")
+        self.w.command(4)
+
+    def test_flash_refuses(self):
+        self.w.command(9)
+        self.install(self.newer, "snake")
+        self.assertEqual((self.version("snake"), self.files()), ("1.10.0", [self.own(self.newer)]))
+        self.w.command(4)
+        self.assertIsNotNone(self.send(self.extra, "extra", self.begin("extra")))
+        self.failed(self.state(), "write", "extra")
+        self.w.command(9)
+        self.w.command(4)
+
+    def test_one_at_a_time(self):
+        """While a package comes, nothing else changes the apps. Looking at one is fine."""
+        self.put("/extra.app", self.extra)
+        other = f"Authorization: Bearer {self.second()}\r\n"
+        extra, news, added = self.token("extra"), self.token("news"), self.add("/extra.app")["token"]
+        token = self.begin("snake")
+        self.send(self.newer, "snake", token, 0, 4096)
+        for words in (("install", "extra", extra), ("install", "snake", token), ("remove", "news", news)):
+            for headers in (self.auth, other):
+                answer = self.w.request("/api/store", " ".join(map(str, words)).encode(), "POST", headers)
+                self.assertEqual((answer.status, json.loads(answer.data)), (503, {"error": "busy"}))
+        self.assertEqual(self.add("/extra.app", added, status=503), {"error": "busy"})
+        self.assertEqual(self.add("/extra.app")["apps"][0]["state"], "new")
+        self.assertEqual(self.store("select", "extra")["apps"][0]["state"], "new")
+        self.assertEqual({k: v for k, v in self.state(other).items() if v}, {"state": "busy"})
+        self.assertEqual(self.w.request("/api/store", f"stop {token}".encode(), "POST", other).status, 409)
+        self.store("stop", token + 1, status=409)
+        self.assertIsNone(self.send(self.newer, "snake", token, 4096))
+        self.assertEqual((self.state()["state"], self.state(other)["state"]), ("done", "idle"))
+        self.assertEqual(self.remove("news")["state"], "done")
+
+    def test_offer_changes(self):
+        """The token stands for all the owner has seen."""
+        token = self.token("snake")
+        self.w.command(4)
+        self.store("install", "snake", token, status=409)  # It would go somewhere else.
+        self.w.command(4)
+        self.put("/snake.app", package("snake", version="1.2.0", code=8192))
+        self.assertEqual(self.add("/snake.app", self.add("/snake.app")["token"])["state"], "done")
+        self.store("install", "snake", token, status=409)
+        token = self.token("snake")
+        self.w.command(2001)
+        self.store("install", "snake", token, status=409)
+        self.w.command(2001)
+        self.assertEqual(self.store("install", "snake", token)["state"], "downloading")
+        # Another version on the list, with everything on the device as before.
+        self.start(self.snake, more=[package("snake", version="3.0.0", code=8192)])
+        token = self.token("snake")
+        self.w.command(2003)
+        self.assertEqual(self.store("select", "snake")["apps"][0]["version"], "1.10.0")
+        self.store("install", "snake", token, status=409)
+
+    def test_asks_again(self):
+        """The account stays, and only the owner agrees to other servers."""
+        self.agree("server=home.example.com", f"token={SECRET}")
+        self.install(self.shop2, "shop")
+        now = self.access()
+        self.assertEqual((now["state"], now["values"], now["stored"]),
+                         ("changed", {"server": "home.example.com"}, ["token"]))
+
+    def test_too_new(self):
+        """The list has no interface, so the first piece says it."""
+        self.start(self.snake, more=[package("snake", version="2.0.0", api=5, code=4096)])
+        self.assertEqual(self.send(package("snake", version="2.0.0", api=5, code=4096), "snake", self.begin("snake")), 0)
+        self.failed(self.state(), "too_new", "snake")
+        self.assertEqual(self.version("snake"), "1.9.0")
+
+    def test_with_others(self):
+        """The rest of the Portal goes on between the pieces."""
+        self.put("/large.bin", bytes(40000))
+        readers = [Stream(self.w).ask("/api/file?path=/large.bin", headers=self.auth) for _ in range(3)]
+        self.assertEqual(self.store("install", "snake", self.token("snake"), status=503), {"error": "busy"})
+        for reader in readers:
+            self.assertEqual(len(reader.response().data), 40000)
+        token = self.begin("snake")
+        for at in range(0, len(self.newer), 2048):
+            self.assertEqual(len(self.get("/large.bin")), 40000)
+            self.piece("snake", token, at, self.newer[at:at + 2048])
+        self.assertEqual(self.version("snake"), "1.10.0")
+        # Its file counts as one of the open ones, so there is still a place for the account of an app.
+        token = self.begin("shop")
+        readers = [Stream(self.w).ask("/api/file?path=/large.bin", headers=self.auth) for _ in range(3)]
+        self.agree(f"token={SECRET}")
+        self.assertIsNone(self.send(self.shop2, "shop", token))
+        for reader in readers:
+            self.assertEqual(len(reader.response().data), 40000)
 
 
 if __name__ == "__main__":

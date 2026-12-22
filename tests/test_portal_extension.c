@@ -74,23 +74,6 @@ static void card_paths(void)
     }
 }
 
-/* The system's list of installed apps, as the screen task pages it: 40 ids, 32 a page. */
-static int pages_asked;
-static portal_result_t answer = PS_OK;
-static portal_result_t shop(portal_store_request_t *r)
-{
-    pages_asked++;
-    CHECK(r->command == WEB_STORE_IDS);
-    if (answer != PS_OK)
-        return answer;
-    r->count = 0;
-    for (uint32_t i = r->offset; i < 40 && r->count < PORTAL_STORE_IDS_PER_PAGE; i++)
-        snprintf(r->ids[r->count++], sizeof r->ids[0], i == 39 ? "last-app" : i == 1 ? "demo" : "app%u",
-                 (unsigned)i);
-    r->next = r->offset + r->count < 40 ? r->offset + r->count : 0;
-    return PS_OK;
-}
-
 static void card_windows(void)
 {
     static const uint8_t page[] = {1, 2}, client[] = {3};
@@ -121,19 +104,6 @@ static void card_windows(void)
         for (int from = PORTAL_EXTENSION_BUILTIN; from <= PORTAL_EXTENSION_FOREIGN; from++)
             CHECK(!portal_extension_folder(others[i], (portal_extension_origin_t)from));
     CHECK(!portal_extension_folder(NULL, PORTAL_EXTENSION_BUILTIN));
-
-    /* And only an installed app's: the ids are paged until one matches or the list ends. */
-    portal_store_request_t r = {.command = WEB_STORE_STATUS};
-    pages_asked = 0;
-    CHECK(portal_extension_installed(shop, &r, "demo") == PS_OK && pages_asked == 1);
-    pages_asked = 0;
-    CHECK(portal_extension_installed(shop, &r, "last-app") == PS_OK && pages_asked == 2);
-    pages_asked = 0;
-    CHECK(portal_extension_installed(shop, &r, "stray") == PS_CONFLICT && pages_asked == 2);
-    CHECK(portal_extension_installed(shop, &r, "dem") == PS_CONFLICT);
-    answer = PS_BUSY;
-    CHECK(portal_extension_installed(shop, &r, "demo") == PS_BUSY);
-    answer = PS_OK;
 }
 
 static void card_names(void)

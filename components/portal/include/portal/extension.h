@@ -11,9 +11,6 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#include "portal/settings.h"
-#include "portal/store.h"
-
 enum {
     PORTAL_EXTENSION_HEAD = 48,
     PORTAL_EXTENSION_ROW = 32,
@@ -81,9 +78,3 @@ typedef enum {
  * whole rule: only the id ftp, only /ftp, and never a foreign window, on any build. The Portal's
  * page asks the person and makes the calls; the window learns no path and no name on the card. */
 const char *portal_extension_folder(const char *id, portal_extension_origin_t origin);
-
-/* Whether an app with `id` is installed, in flash or as a package on the card: it pages through the
- * ids the system lists, with `shop` as portal_port_t gives it. `r` comes filled in as the caller
- * sends store requests. PS_OK when it is, PS_CONFLICT when it is not, else what `shop` said. */
-portal_result_t portal_extension_installed(portal_result_t (*shop)(portal_store_request_t *),
-                                           portal_store_request_t *r, const char *id);

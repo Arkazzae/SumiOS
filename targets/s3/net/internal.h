@@ -2,8 +2,7 @@
 #include "portal.h"
 #include "../ip/ip.h"
 #include "../usb/ncm.h"
-#include "../card/files.h"
-#include "../svc/settings.h"
+#include "shop.h"
 #include "portal/auth.h"
 #include "portal/json.h"
 #include "portal/mdns.h"
@@ -36,7 +35,8 @@ typedef struct {
     os_file_t *file;
     const uint8_t *from; /* What follows the buffer when it is no file. */
     uint32_t left;       /* Bytes of it. */
-    uint32_t used, expected, since;
+    uint32_t used, expected;
+    uint32_t since;      /* A time, or where a piece of a package begins. */
     uint32_t place;      /* In a folder or in the list of apps, or the Store's token. */
     uint32_t began, until; /* The carrier cuts the connection then. */
     uint16_t ready;        /* Bytes of the answer in the buffer. */
@@ -69,6 +69,7 @@ typedef struct {
     _Alignas(16) uint8_t room[ROOM];
     http_t *holder; /* Who has the room. */
     portal_json_t list;
+    shop_send_t send; /* A package that the browser sends. */
     uint32_t now, last_dns;
     uint32_t packets, active, burst; /* Seen last, and when they came and the steps began. */
     unsigned turn; /* The connection the next step begins with. */
@@ -92,6 +93,8 @@ void net_begin(s3_net_t *net, uint32_t now);
 void net_step(s3_net_t *net, uint32_t now);
 void net_stop(s3_net_t *net);
 void http_begin(s3_net_t *net, http_t *h);
+/* What ends without a request, once in each step. */
+void http_tick(s3_net_t *net);
 /* The bytes taken. What is left waits with the peer. Called with none as
  * well, for a request that waits or works in steps. */
 unsigned http_input(s3_net_t *net, http_t *h, const uint8_t *data, unsigned size, uint8_t *buffer);
