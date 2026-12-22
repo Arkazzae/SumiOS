@@ -53,6 +53,7 @@ static const struct {
     {TEXT_PLAY, TEXT, NONE}, /* In test_games. */
     {TEXT_WIFI, MAIN, CHOSEN},
     {TEXT_BLUETOOTH, MAIN, CHOSEN},
+    {TEXT_INTERNET, MAIN, NONE}, /* A result too, without the word for a setting. */
     {TEXT_BRIGHTNESS, FOUND, PERCENT},
     {TEXT_VOLUME, FOUND, PERCENT},
     {TEXT_SCREEN_OFF, ROW, CHOSEN},

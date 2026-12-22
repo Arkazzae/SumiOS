@@ -14,6 +14,7 @@
 #define NOON_UTC ((int64_t)(city_days(2026, 12, 17) * 1440 + 13 * 60 + 5) * MINUTE)
 
 enum { ROW_BRIGHTNESS = 2, ROW_TIME = 5, ROW_DEVICE = 7 }; /* Rows of the main page, with radios. */
+enum { ROW_FOUND = SHELL_ROWS + 1 }; /* The same in a search, which counts the hidden Internet access. */
 enum { EDIT_DRIVE = 7 }; /* The screen of the USB drive in sh->edit. */
 
 /* By name: Calculator, Clock, Files, Music, Notes, Recorder, Remote, Snake, Terminal, Weather,
@@ -462,7 +463,7 @@ static void searches(void)
     CHECK(!strcmp(found(&sh, 1), "Snake"));
     CHECK(!strcmp(found(&sh, 2), "Terminal"));
     CHECK_EQ(sh.found[3], SHELL_TILE_SETTINGS);
-    CHECK_EQ(sh.found[4], SHELL_ROWS + ROW_BRIGHTNESS);
+    CHECK_EQ(sh.found[4], ROW_FOUND + ROW_BRIGHTNESS);
     type(&sh, "o", 0);
     CHECK_EQ(sh.found_count, 1);
     CHECK(!sh.suggestion);
@@ -514,7 +515,7 @@ static void searches(void)
 
     /* Rows of settings are found as well and open on their row, or as their page. */
     type(&sh, "bright", 0);
-    CHECK_EQ(sh.found[0], SHELL_ROWS + ROW_BRIGHTNESS);
+    CHECK_EQ(sh.found[0], ROW_FOUND + ROW_BRIGHTNESS);
     press(&sh, OS_KEY_ENTER, 0);
     CHECK_EQ(sh.screen, SHELL_SETTINGS);
     CHECK_EQ(sh.depth, 1);
@@ -568,12 +569,12 @@ static void typos(void)
         {"mussic", 3},
         {"ntoes", 4},
         {"setings", SHELL_TILE_SETTINGS},
-        {"brigthness", SHELL_ROWS + 2},
+        {"brigthness", ROW_FOUND + ROW_BRIGHTNESS},
         {"zlty", 10},
         {"qqq", -1},
         {"calcualtor", 6},
         {"xy", -1},
-        {"tmie", SHELL_ROWS + 5},
+        {"tmie", ROW_FOUND + ROW_TIME},
     };
     for (size_t i = 0; i < sizeof cases / sizeof *cases; i++) {
         shell_t sh;
@@ -601,7 +602,7 @@ static void polish(void)
     for (int i = 0; i < 4; i++) {
         type(&sh, brightness[i], 0);
         CHECK_EQ(sh.found_count, 1);
-        CHECK_EQ(sh.found[0], SHELL_ROWS + ROW_BRIGHTNESS);
+        CHECK_EQ(sh.found[0], ROW_FOUND + ROW_BRIGHTNESS);
         CHECK(!sh.suggestion);
         press(&sh, OS_KEY_ESC, 0);
     }
@@ -1705,7 +1706,7 @@ static void random_keys(void)
     shell_t sh;
     shell_settings_t s = fresh();
     radios(true);
-    link.drive.available = true;
+    link.drive.available = link.internet = true;
     start_with(&sh, &s);
     int failures = test_failures;
     int64_t now = 0;
@@ -1784,7 +1785,7 @@ static void random_keys(void)
         CHECK(sh.asked_count < SHELL_ASKED_MAX);
         link_request_t r;
         while (shell_request(&sh, &r)) {
-            CHECK(r.ask <= LINK_DRIVE_CLOSE);
+            CHECK(r.ask <= LINK_INTERNET);
             CHECK(r.ask == LINK_JOIN || !r.password[0]);
             CHECK(r.device < LINK_DEVICES_MAX);
         }
@@ -2196,6 +2197,39 @@ static void drive_rows(void)
             CHECK_EQ(sh.screen, SHELL_LAUNCHER);
         }
     }
+    config.radios = true;
+}
+
+/* The row after the radios asks the system for its view and stays selected. Only where the system
+ * has one. */
+static void internet_row(void)
+{
+    for (int i = 0; i < 4; i++) {
+        bool radio = i & 1, there = i & 2;
+        shell_t sh;
+        radios(radio);
+        link.internet = there;
+        start_with(&sh, &set_up);
+        press(&sh, OS_KEY_RIGHT, 0);
+        press(&sh, OS_KEY_LEFT, 0);
+        press(&sh, OS_KEY_ENTER, 0);
+        for (int k = 0; k < 2 * radio; k++)
+            press(&sh, OS_KEY_DOWN, 0);
+        draw(&sh, 0);
+        CHECK_EQ(asked(&sh, NULL), -1);
+        if (there) {
+            press(&sh, OS_KEY_ENTER, 0);
+            CHECK_EQ(asked(&sh, NULL), LINK_INTERNET);
+            CHECK(sh.screen == SHELL_SETTINGS && sh.depth == 1 && row(&sh) == 2 * radio && !sh.edit);
+        }
+        shell_go_home(&sh);
+        type(&sh, "internet", 0);
+        CHECK_EQ(sh.found_count > 0, there);
+        press(&sh, OS_KEY_ENTER, 0);
+        CHECK_EQ(asked(&sh, NULL), there ? (int)LINK_INTERNET : -1);
+        CHECK(!there || (sh.screen == SHELL_SETTINGS && row(&sh) == 2 * radio));
+    }
+    link.internet = false;
     config.radios = true;
 }
 
@@ -2662,6 +2696,7 @@ int main(void)
     list_plays();
     strip();
     drive_rows();
+    internet_row();
     drive_keys();
     drive_asks();
     drive_meets();

@@ -249,6 +249,7 @@ typedef struct {
     link_store_t store;
     bool fixed_firmware; /* No update channel. */
     bool no_weather; /* No provider for the Weather face. */
+    bool internet;   /* The system has a list of what its apps may contact. */
 } link_t;
 
 typedef enum {
@@ -280,6 +281,7 @@ typedef enum {
     LINK_STORE_CLOSE,  /* The list is let go. */
     LINK_DRIVE,        /* Give the card to the computer, or with `on` false take it back. */
     LINK_DRIVE_CLOSE,  /* BACK or FAILED has been read. */
+    LINK_INTERNET,     /* Show the list of what apps may contact, a view of the system's own. */
 } link_ask_t;
 
 typedef struct {

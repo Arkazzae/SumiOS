@@ -10,6 +10,7 @@
   "hours_minutes": "{{hours, number}} h {{minutes, number}} min",
   "wifi": "Wi-Fi",
   "bluetooth": "Bluetooth",
+  "internet": "Internet access",
   "brightness": "Brightness",
   "volume": "Volume",
   "screen_off": "Screen off after",

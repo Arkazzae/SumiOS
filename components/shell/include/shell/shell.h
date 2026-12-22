@@ -22,7 +22,7 @@
 enum {
     SHELL_WEATHER = 7, SHELL_AGENDA, SHELL_LOOKS,
     SHELL_APPS_MAX = 200,
-    SHELL_FOUND_MAX = 214, /* Apps, the three tiles and the rows of the main page of settings. */
+    SHELL_FOUND_MAX = 215, /* Apps, the three tiles and the rows of the main page of settings. */
     SHELL_TYPED_MAX = 20,  /* Bytes of typed text. More do not fit the field. */
     SHELL_DEPTH = 3,       /* Pages of settings open at once. */
     SHELL_ASKED_MAX = 4,   /* Requests waiting for shell_request. One key makes two at most. */
@@ -223,8 +223,8 @@ typedef struct {
     bool cities;     /* What search looks for. */
 
     uint8_t battery, wifi;
-    bool clock_known;
     int64_t utc; /* Microseconds since 1970 in UTC when `now` was 0. */
+    bool clock_known;
 
     int open; /* An app to open, or -1. */
     shell_asked_t asked[SHELL_ASKED_MAX];

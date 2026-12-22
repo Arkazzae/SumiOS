@@ -35,6 +35,7 @@ enum { KIND_PAGE, KIND_SWITCH, KIND_STEPS, KIND_ACTION, KIND_VALUE };
 enum {
     ROW_WIFI,
     ROW_BLUETOOTH,
+    ROW_INTERNET, /* Only where the system can show what apps may contact. */
     ROW_BRIGHTNESS,
     ROW_VOLUME,
     ROW_DISPLAY,

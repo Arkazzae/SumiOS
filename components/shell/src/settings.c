@@ -3,7 +3,7 @@
 
 #include "internal.h"
 
-/* The rows of the main page: 11 of 8 bytes. */
+/* The rows of the main page: 12 of 8 bytes. */
 static const struct {
     uint16_t name; /* A text_t. */
     uint8_t kind, page;
@@ -11,6 +11,7 @@ static const struct {
 } MAIN[ROWS_MAIN] = {
     [ROW_WIFI] = {TEXT_WIFI, KIND_PAGE, PAGE_WIFI, &gfx_icon_wifi},
     [ROW_BLUETOOTH] = {TEXT_BLUETOOTH, KIND_PAGE, PAGE_BLUETOOTH, &gfx_icon_bluetooth},
+    [ROW_INTERNET] = {TEXT_INTERNET, KIND_ACTION, 0, &gfx_icon_lock},
     [ROW_BRIGHTNESS] = {TEXT_BRIGHTNESS, KIND_STEPS, 0, &gfx_icon_settings},
     [ROW_VOLUME] = {TEXT_VOLUME, KIND_STEPS, 0, &gfx_icon_sound},
     [ROW_DISPLAY] = {TEXT_DISPLAY, KIND_PAGE, PAGE_DISPLAY, &gfx_icon_moon},
@@ -176,6 +177,7 @@ static void main_value(const shell_t *sh, int what, item_t *it, int64_t at)
     case ROW_PORTAL:
         value = text_in(l, portal_on(link) ? TEXT_WIFI_ON : TEXT_WIFI_OFF);
         break;
+    case ROW_INTERNET:
     case ROW_DRIVE:
         value = NULL;
         break;
@@ -399,6 +401,8 @@ static bool main_row(const shell_t *sh, int what)
     case ROW_WIFI:
     case ROW_BLUETOOTH:
         return sh->config->radios;
+    case ROW_INTERNET:
+        return link->internet;
     case ROW_UPDATE:
         return !link->fixed_firmware;
     case ROW_PORTAL:
@@ -567,6 +571,8 @@ void open_row(shell_t *sh, int what)
     open_page(sh, PAGE_MAIN, row);
     if (what == ROW_DRIVE)
         open_drive(sh);
+    if (what == ROW_INTERNET)
+        ask(sh, LINK_INTERNET);
     if (MAIN[what].kind == KIND_PAGE)
         open_page(sh, MAIN[what].page, first_row(sh, MAIN[what].page));
 }
@@ -695,6 +701,9 @@ static void act(shell_t *sh, const item_t *it, int64_t now)
         break;
     case ROW_PORTAL_SHOW:
         open_editor(sh, EDIT_PORTAL, now);
+        break;
+    case ROW_INTERNET:
+        ask(sh, LINK_INTERNET);
         break;
     case ROW_DRIVE:
         open_drive(sh);
