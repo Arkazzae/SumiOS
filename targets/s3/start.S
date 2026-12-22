@@ -5,21 +5,20 @@ _start:
     rsr.ccount a10
     rsil a2, 5
     movi a1, stack_top
-#ifdef S3_COLD_BOOT
-    /* No caller owns this frame. Provide a saved SP for the ROM's first
-     * window overflow handler to spill through after switching stacks. */
+    /* No caller owns this frame. The window overflow handler stores four
+     * registers through the saved SP below it, the first time calls go about
+     * eight deep. In the RAM of a download that word is whatever was there. */
     movi a0, 0
     mov a3, a1
     addi a1, a1, -64
     addi a2, a1, -12
     s32i a3, a2, 0
     memw
-#ifdef S3_BOOT_APPS
+#if defined(S3_COLD_BOOT) && defined(S3_BOOT_APPS)
     /* CP0 is the single precision FPU. Only the foreground app uses it. */
     movi a2, 1
     wsr.cpenable a2
     rsync
-#endif
 #endif
     movi a2, bss_start
     movi a3, bss_end
