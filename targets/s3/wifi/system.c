@@ -22,9 +22,9 @@ enum {
 #else
     MEMORY = 65536,
 #endif
-    /* Where the DMA has been seen to work. Above lies memory that the plan
-     * must not use for it until a probe has run. */
-    DMA_FROM = 0x3FC88000, DMA_END = 0x3FCF0000,
+    /* Where the DMA has been seen to work. The last 32 KB are the data cache
+     * unless that has 32 KB, as in the product (ram_start.c). */
+    DMA_FROM = 0x3FC88000, DMA_END = 0x3FCF8000,
 };
 
 #ifdef __XTENSA__

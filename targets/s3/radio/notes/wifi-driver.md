@@ -160,7 +160,11 @@ The descriptors and buffers must be in internal RAM that DMA reaches,
   BLOCK1]. No eFuse command is needed to read them.
 * **Memory.** 31,728 bytes with the manager's part, aligned to 16, in
   [../../wifi/system.c](../../wifi/system.c). It must lie from 0x3FC88000 to
-  0x3FCF0000: the memory above has not been tried with this DMA.
+  0x3FCF8000. The last 32 KB are free only while the data cache has 32 KB.
+  With the cache off, a RAM image had the memory at 0x3FCF0000: all 16
+  buffers were filled, nothing beside them changed, and nothing changed
+  after a stop [measured, 20261222-065922-wifi-scan-3]. Beside a working
+  cache it has not been tried.
 
 ## Transmitting
 
