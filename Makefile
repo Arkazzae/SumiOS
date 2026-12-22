@@ -53,7 +53,7 @@ TESTS   += $(BUILD)/test_s3_svc_vpn
 TESTS   += $(BUILD)/test_s3_display $(BUILD)/test_s3_display_probe
 TESTS   += $(BUILD)/test_s3_clock_probe
 TESTS   += $(BUILD)/test_s3_speaker $(BUILD)/test_s3_notes $(BUILD)/test_s3_voice $(BUILD)/test_s3_calculator $(BUILD)/test_s3_civil
-TESTS   += $(BUILD)/test_s3_rules $(BUILD)/test_s3_svc_http
+TESTS   += $(BUILD)/test_s3_rules $(BUILD)/test_s3_svc_http $(BUILD)/test_s3_consent
 TESTS   += $(BUILD)/test_s3_format $(BUILD)/test_s3_string $(BUILD)/test_s3_sd $(BUILD)/test_s3_fat $(BUILD)/test_s3_files
 TESTS   += $(BUILD)/test_s3_files_large
 TESTS   += $(BUILD)/test_s3_card $(BUILD)/test_s3_update $(BUILD)/test_s3_official
@@ -944,6 +944,17 @@ $(BUILD)/test_s3_rules: targets/s3/tests/test_rules.c targets/s3/svc/rules.c tar
                         sdk/include/sumios/http.h sdk/include/sumios/connect.h tests/test.h
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) $(SAN) -o $@ $(filter %.c,$^)
+
+# The page before an app that declares hosts, with the real account files.
+$(BUILD)/test_s3_consent: targets/s3/tests/test_consent.c targets/s3/consent.c targets/s3/consent.h \
+                          targets/s3/desktop.h $(S3_FILES) $(addprefix targets/s3/svc/,accounts.c access.c rules.c) \
+                          $(wildcard targets/s3/svc/*.h targets/s3/card/*.h) targets/s3/boot/loader/sha256.c \
+                          targets/s3/tests/card_model.h targets/s3/tests/files_disk.h \
+                          components/system/src/direct/direct.h $(S3_PREFS) $(OBJECTS) $(HEADERS)
+	$(CC) $(CFLAGS) $(SAN) -DS3_BOOT_APPS -DS3_FILE_TEST -Icomponents/portal/src -Icomponents/system/src/direct \
+	    -I$(TEXT)/targets/s3 -o $@ $< $(filter targets/s3/svc/%.c targets/s3/card/%.c targets/s3/boot/%.c \
+	    targets/s3/tests/files_disk.c targets/s3/tests/card_model.c,$^) \
+	    targets/s3/preferences.c targets/s3/store.c $(OBJECTS) $(LDLIBS)
 
 $(BUILD)/test_s3_motion: targets/s3/tests/test_motion.c components/board/src/bmi270.c \
                          components/board/src/bmi270_config.c $(HEADERS)
