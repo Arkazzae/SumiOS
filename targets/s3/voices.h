@@ -13,10 +13,13 @@ enum {
     VOICES = 8,
     NOTE_RUN = 32,        /* Levels go in straight lines this many samples long. */
     NOTE_FULL = 1 << 23,  /* The level of a note that is down. */
-    NOTE_ATTACK = NOTE_FULL / 4, /* A run: 2.9 ms from silence to full. */
+    NOTE_ATTACK = NOTE_FULL / 12 + 1, /* A run: 8.7 ms from silence to full. */
+    NOTE_CUT = NOTE_FULL / 8, /* A run: from full to silence within a block. */
     NOTE_FADE = 6,        /* In a run a fading note loses 1/64 of its level, */
     NOTE_END = 10700,     /* and this, so that it is silent after 120 ms. */
-    NOTE_ROOM = NOTE_FULL / 2, /* See voices_fill. */
+    NOTE_ROOM = NOTE_FULL / 16, /* See voices_fill. */
+    NOTE_SHARE = 2,       /* So many notes are as loud as one alone. More share the scale. */
+    NOTE_LESS = 5,        /* In a run the divisor grows by 1/32, 0.4 dB a millisecond. */
 };
 
 typedef struct {
@@ -27,9 +30,9 @@ typedef struct {
 
 typedef struct {
     note_t v[VOICES];
-    uint8_t from, wave; /* os_wave_t. The next block goes from one to the other. */
-    uint8_t cut;        /* Notes that are not down end in 2.9 ms. */
-    uint8_t none;       /* 0, so that two states compare as bytes. */
+    uint32_t from : 2, wave : 2; /* os_wave_t. The next block goes from one to the other. */
+    uint32_t cut : 1;            /* Notes that are not down end within a block. */
+    uint32_t divisor : 27;       /* What the sum of the voices is divided by, see voices_fill. */
 } voices_t;
 
 /* How far a note turns in a sample. The table has the notes 120 to 131, with 440 Hz as note 69, and
@@ -59,7 +62,7 @@ static inline void voices_set(voices_t *s, const uint8_t *notes, unsigned count,
     uint32_t want[4] = {0};
     for (unsigned i = 0; i < count; ++i)
         want[notes[i] >> 5 & 3] |= 1u << (notes[i] & 31);
-    s->wave = (uint8_t)wave;
+    s->wave = wave & 3;
     s->cut = 0;
     for (unsigned i = 0; i < VOICES; ++i)
         if (!(want[s->v[i].note >> 5] >> (s->v[i].note & 31) & 1))
@@ -176,27 +179,41 @@ static inline void note_run(unsigned wave, uint32_t p, uint32_t step, int32_t fr
     }
 }
 
+/* How loud a voice is at a level: x^2 (3 - 2x), which starts and ends flat. Straight lines between
+ * the runs are close enough to it. */
+static inline int32_t note_loud(uint32_t level)
+{
+    uint32_t x = level >> 8;
+    return (int32_t)((uint64_t)(x * x) * (3 * 32768 - 2 * x) >> 22);
+}
+
 /* `count` samples, a power of two of runs. A change of the wave blends over all of them.
  *
- * The sum of the voices is divided by the sum of their levels and a half. A voice never passes its
- * level, so the result never passes the full scale, whatever the notes do, and as the levels have
- * no step the divisor has none. One note reaches 2/3 of the scale, eight reach 16/17. */
+ * The sum of the voices is divided by the divisor, which is never less than the sum of their
+ * loudness and a little room. A voice never passes its loudness, and both go in straight lines
+ * between the ends of a run, so no sample passes the full scale, whatever the notes do. The
+ * divisor grows slowly to the number of notes, but at least NOTE_SHARE: a note that joins must not
+ * push down the others at once, which is heard as a click. It shrinks as notes fade. One note or
+ * each of two reach 16/33 of the scale, eight together 128/129. */
 static inline void voices_fill(voices_t *s, int16_t *out, unsigned count)
 {
     for (unsigned at = 0; at < count; at += NOTE_RUN) {
-        int32_t mix[NOTE_RUN] = {0}, before = NOTE_ROOM, after = NOTE_ROOM;
+        int32_t mix[NOTE_RUN] = {0}, first = 0, sum = 0, notes = 0;
         for (unsigned k = 0; k < VOICES; ++k) {
             note_t *v = s->v + k;
-            int32_t a = v->level, b;
-            if (!a && !v->down)
+            int32_t level = v->level;
+            if (!level && !v->down)
                 continue;
+            int32_t a = note_loud(v->level);
             if (v->down) {
-                b = a + NOTE_ATTACK;
-                b = b < NOTE_FULL ? b : NOTE_FULL;
+                level += NOTE_ATTACK;
+                level = level < NOTE_FULL ? level : NOTE_FULL;
             } else {
-                b = a - (s->cut ? NOTE_ATTACK : (a >> NOTE_FADE) + NOTE_END);
-                b = b > 0 ? b : 0;
+                level -= s->cut ? NOTE_CUT : (level >> NOTE_FADE) + NOTE_END;
+                level = level > 0 ? level : 0;
             }
+            v->level = (uint32_t)level & 0xffffff;
+            int32_t b = note_loud(v->level);
             uint32_t step = note_step(v->note);
             if (s->from != s->wave) {
                 int32_t x = a / (int)count * (int)at, y = b / (int)count * (int)(at + NOTE_RUN);
@@ -206,10 +223,20 @@ static inline void voices_fill(voices_t *s, int16_t *out, unsigned count)
                 note_run(s->wave, v->phase, step, a, b, mix);
             }
             v->phase += step * NOTE_RUN;
-            v->level = (uint32_t)b & 0xffffff;
-            before += a;
-            after += b;
+            first += a;
+            sum += b;
+            notes += v->down ? NOTE_FULL : b;
         }
+        int32_t want = (notes > NOTE_SHARE * NOTE_FULL ? notes : NOTE_SHARE * NOTE_FULL) + NOTE_ROOM;
+        int32_t before = (int32_t)s->divisor, after;
+        if (!first) /* Out of silence there is nothing to push down. */
+            before = want;
+        after = before + (before >> NOTE_LESS);
+        if (after > want)
+            after = want;
+        if (after < sum + NOTE_ROOM)
+            after = sum + NOTE_ROOM;
+        s->divisor = (uint32_t)after & 0x7ffffff;
         int32_t change = (after - before) / NOTE_RUN, gain = (1 << 30) / (before >> 8);
         for (unsigned i = 0; i < NOTE_RUN; ++i) {
             if (change) {

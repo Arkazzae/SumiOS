@@ -197,17 +197,24 @@ static int steepest(const int16_t *s, unsigned n, int before)
     return most;
 }
 
-/* A low sine at full level moves by 174 a sample. The attack adds 18600 / 128, the fade less. */
+/* A low sine at full level moves by 126 a sample. The attack adds up to 1.5 * 13500 / 384, the fade
+ * less. Eight that rise at once stay below the same bound, as they share the scale. */
 static void envelope(void)
 {
-    enum { STEP = 360 };
+    enum { STEP = 190, RISE = 12 * NOTE_RUN };
     int16_t out[F];
     voices_t s;
     one(&s, 36, OS_SINE);
-    voices_fill(&s, out, NOTE_RUN * 4);
-    CHECK_EQ(s.v[0].level, NOTE_FULL); /* 2.9 ms. */
-    CHECK(steepest(out, NOTE_RUN * 4, 0) < STEP);
-    int last = out[NOTE_RUN * 4 - 1];
+    int last = 0;
+    for (unsigned i = 0; i < RISE; i += NOTE_RUN, last = out[NOTE_RUN - 1]) {
+        CHECK(s.v[0].level < NOTE_FULL);
+        voices_fill(&s, out, NOTE_RUN);
+        CHECK(steepest(out, NOTE_RUN, last) < STEP);
+    }
+    CHECK_EQ(s.v[0].level, NOTE_FULL); /* 8.7 ms. */
+    CHECK(note_loud(0) == 0 && note_loud(NOTE_FULL) == NOTE_FULL);
+    for (uint32_t i = 256; i <= NOTE_FULL; i += 256)
+        CHECK(note_loud(i) >= note_loud(i - 256));
     voices_set(&s, NULL, 0, OS_SINE);
     unsigned fade = 0;
     for (; voices_sound(&s) && fade < 20000; fade += NOTE_RUN) {
@@ -263,7 +270,7 @@ static void envelope(void)
         last = out[F - 1];
     }
     printf("eight low voices at random: %d a sample at most\n", most);
-    CHECK(most < 700);
+    CHECK(most < 300);
     /* From sine to square while neither has an edge: half a turn is 337 samples. */
     one(&s, 36, OS_SINE);
     voices_fill(&s, out, F);
@@ -276,7 +283,7 @@ static void envelope(void)
     CHECK_EQ(s.from, OS_SQUARE);
 }
 
-/* The bound is 32767 * 16 / 17, one more for the rounding down of negative numbers. */
+/* The bound is 32767 * 128 / 129, one more for the rounding down of negative numbers. */
 static void loud(void)
 {
     int16_t out[F];
@@ -291,11 +298,15 @@ static void loud(void)
                                             .level = k < 20 ? NOTE_FULL : any(NOTE_FULL + 1),
                                             .note = i,
                                             .down = k < 20 || any(2)};
+                int32_t sum = NOTE_ROOM;
+                for (unsigned i = 0; i < VOICES; ++i)
+                    sum += note_loud(s.v[i].level);
+                s.divisor = (uint32_t)(sum > NOTE_ROOM + NOTE_FULL ? sum : NOTE_ROOM + NOTE_FULL);
                 voices_fill(&s, out, F);
                 for (unsigned i = 0; i < F; ++i)
                     most = abs(out[i]) > most ? abs(out[i]) : most;
             }
-    CHECK(most <= 32767 * 16 / 17 + 1);
+    CHECK(most <= 32767 * 128 / 129 + 1);
     CHECK(most > 30000); /* The triangle and its full peak. */
     printf("eight voices at their peaks: %d of 32767\n", most);
 }
@@ -382,6 +393,78 @@ static void spectrum(void)
     for (unsigned wave = 1; wave < 4; ++wave) {
         printf("wave %u: %.2f dB against the sine\n", wave, level[wave] - level[0]);
         CHECK(fabs(level[wave] - level[0]) < 0.5);
+    }
+}
+
+/* What a key may add to the sound: the A-weighted energy above four times the highest note, where a
+ * sine has none, in the 93 ms around it, against that of the tone. A step or a corner in the
+ * loudness of any note puts energy there, which is a click on a small speaker. */
+static const struct {
+    const char *what;
+    struct {
+        unsigned ago, count; /* So many runs before the key the first `count` notes were down. */
+    } was[2];
+    unsigned count; /* And from the key on. */
+    int most;
+} strikes[] = {
+    {"one key", {{0, 0}}, 1, -45},
+    {"a second after 5 ms", {{7, 1}}, 2, -45},
+    {"after 20 ms", {{28, 1}}, 2, -45},
+    {"after 100 ms", {{138, 1}}, 2, -45},
+    {"a third", {{400, 2}}, 3, -45},
+    {"a third that goes after 5 ms", {{400, 2}, {7, 3}}, 2, -42},
+    {"one of two goes", {{400, 2}}, 1, -60},
+    {"the same after 29 ms", {{400, 1}, {40, 0}}, 1, -38},
+    {"eight at once", {{0, 0}}, 8, -45},
+};
+
+static double click(unsigned at, unsigned k)
+{
+    enum { WINDOW = 4096, BLOCKS = 100 };
+    static const uint8_t n[] = {48, 52, 55, 50, 53, 57, 59, 60};
+    static int16_t out[BLOCKS * F];
+    voices_t s = {0};
+    double sum[2] = {0};
+    unsigned most = strikes[k].count;
+    for (unsigned i = 0; i < 2; ++i)
+        most = strikes[k].was[i].count > most ? strikes[k].was[i].count : most;
+    for (unsigned i = 0; i < BLOCKS * F; i += NOTE_RUN) {
+        for (unsigned j = 0; j < 2; ++j)
+            if (strikes[k].was[j].ago && i == at - strikes[k].was[j].ago * NOTE_RUN)
+                voices_set(&s, n, strikes[k].was[j].count, OS_SINE);
+        if (i == at)
+            voices_set(&s, n, strikes[k].count, OS_SINE);
+        voices_fill(&s, out + i, NOTE_RUN);
+    }
+    double top = most == 8 ? 60 : n[most - 1], hz = 440 * pow(2, (top - 69) / 12);
+    for (unsigned part = 0; part < 2; ++part) {
+        const int16_t *from = part ? out + BLOCKS * F - WINDOW : out + at - WINDOW / 2;
+        for (unsigned i = 0; i < SIZE_FFT; ++i) {
+            double x = TURN_TAU * i / WINDOW;
+            re[i] = i >= WINDOW ? 0 : from[i] / 32768.0 * (.35875 - .48829 * cos(x) +
+                                      .14128 * cos(2 * x) - .01168 * cos(3 * x));
+            im[i] = 0;
+        }
+        fft();
+        for (unsigned i = 1; i < SIZE_FFT / 2; ++i) {
+            double f = i * 44100.0 / SIZE_FFT;
+            if (part || f > 4 * hz)
+                sum[part] += (re[i] * re[i] + im[i] * im[i]) * weight(f) * weight(f);
+        }
+    }
+    return 10 * log10(sum[0] / sum[1]);
+}
+
+static void clicks(void)
+{
+    for (unsigned k = 0; k < sizeof strikes / sizeof *strikes; ++k) {
+        double worst = -200;
+        for (unsigned at = 60 * F; at < 62 * F; at += NOTE_RUN) { /* Other places in the waves. */
+            double db = click(at, k);
+            worst = db > worst ? db : worst;
+        }
+        printf("click, %s: %.1f dB\n", strikes[k].what, worst);
+        CHECK(worst < strikes[k].most);
     }
 }
 
@@ -804,14 +887,14 @@ static void lifetime(void)
     run(30, 5);
     int last = heard[0][0];
     for (unsigned b = 0; b < heard_count; ++b, last = heard[b - 1][F - 1])
-        CHECK(steepest(heard[b], F, last) < 700);
+        CHECK(steepest(heard[b], F, last) < 400);
     CHECK(spoilt());
     /* Again before that queue has ended: no block of it changes, and there is no step. */
     CHECK(os_notes(c, 3, OS_SINE));
     CHECK_EQ(s3_tx_again(), 0);
     run(200, 5);
     for (unsigned b = 1; b < heard_count; ++b)
-        CHECK(steepest(heard[b], F, heard[b - 1][F - 1]) < 700);
+        CHECK(steepest(heard[b], F, heard[b - 1][F - 1]) < 400);
     CHECK(s3_notes_sound());
 
     /* Music ends the notes, and then the state is free, too. */
@@ -968,7 +1051,7 @@ static void soak(void)
         CHECK(os_notes(down, n, (os_wave_t)any(2)));
         run(1 + any(k % 50 ? 12 : 45), 5); /* Now and then a picture that takes long. */
         for (unsigned b = 0; b < heard_count; ++b) {
-            CHECK(steepest(heard[b], F, last) < 700);
+            CHECK(steepest(heard[b], F, last) < 400);
             last = heard[b][F - 1];
         }
         heard_count = 0;
@@ -985,6 +1068,7 @@ int main(void)
     envelope();
     loud();
     spectrum();
+    clicks();
     choice();
     again();
     repeated();
