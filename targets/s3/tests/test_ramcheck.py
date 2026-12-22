@@ -270,8 +270,11 @@ class Check(unittest.TestCase):
                 ("neither", False, [call]),
                 ("too late", False, [call, *on])):
             with self.subTest(name=name):
-                listing = "\n".join(text for _, text in lines(TEXT, body))
-                self.assertEqual(not ramcheck.coprocessors(listing), good)
+                # Constants in front of the start can read as a call.
+                disassemble, _ = objdump({}, {}, {TEXT: [call], TEXT + 12: body})
+                elf = image(functions={**AT, "_start": TEXT + 12})
+                self.assertEqual(not ramcheck.coprocessors(elf, disassemble), good)
+        self.assertTrue(ramcheck.coprocessors(image(), None))
 
     def test_without_a_plan(self):
         few = {"helper": AT["helper"]}

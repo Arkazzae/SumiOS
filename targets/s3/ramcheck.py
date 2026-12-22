@@ -144,10 +144,13 @@ def switching(program, functions, objects, word, disassemble):
     return [found[at] for at in sorted(found)], wrong
 
 
-def coprocessors(listing):
-    """What is wrong in the start, given from its first instruction."""
+def coprocessors(elf, disassemble):
+    """What is wrong in the start. Its constants lie in front of it."""
+    start = next((s.value for s in xtensa_elf.Elf(elf).symbols() if s.name == "_start"), None)
+    if start is None:
+        return ["_start is not linked"]
     held = {}
-    for _, (_, mnemonic, operands) in sorted(instructions(listing).items()):
+    for _, (_, mnemonic, operands) in sorted(instructions(disassemble(start, start + 128)).items()):
         if mnemonic in ("movi", "movi.n"):
             held[operands[0]] = int(operands[1], 0)
         elif mnemonic == "wsr.cpenable" and held.get(operands[0]) == COPROCESSORS:
@@ -267,8 +270,8 @@ def main():
         return subprocess.run([OBJDUMP, "-d", f"--start-address={start}", f"--stop-address={stop}",
                                str(args.elf)], check=True, capture_output=True, text=True).stdout
 
-    wrong = coprocessors(disassemble(CODE[0], CODE[0] + 128))
-    wrong += check(args.elf.read_bytes(), disassemble, not args.no_plan)
+    elf = args.elf.read_bytes()
+    wrong = coprocessors(elf, disassemble) + check(elf, disassemble, not args.no_plan)
     for line in wrong:
         print(f"ramcheck: {line}", file=sys.stderr)
     return 1 if wrong else 0
