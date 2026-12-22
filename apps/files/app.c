@@ -1,9 +1,14 @@
-/* Files on the microSD card: browse folders, read text files, rename, move and delete, and see
- * what fills the card.
+/* Files on the microSD card: browse folders, read and write text files, rename, move and delete,
+ * and see what fills the card.
  *
  * A folder is read a few entries per frame into a pool, sorted as it comes in. Walking the whole
  * card, to count it or to delete a folder, keeps only the path and how far each folder is read,
- * and opens one folder at a time. */
+ * and opens one folder at a time.
+ *
+ * A text file of up to 32 KB opens in an editor. Its text lies in one gap buffer, in the memory of
+ * the list, which is read again afterwards. Rows are wrapped from the first row on the screen
+ * down, so a key never wraps the whole text. Longer files, and files that are not UTF-8 text, open
+ * in a viewer that changes nothing. */
 #include <stdio.h>
 #include <string.h>
 
@@ -35,16 +40,41 @@ enum {
     NOTICE = 2500000,
     RETRY = 2000000,
     TYPE_PAUSE = 1000000, /* Letters typed closer together than this make one word to jump to. */
-    PLACE_VERSION = 1,
+    PLACE_VERSION = 2,
+
+    TEXT_MAX = 32 * 1024, /* The longest file that can be edited, in bytes. */
+    CHUNK = 4096,         /* Bytes read or written per frame. */
+    UNDO = 2048,          /* What Ctrl Z can take back, records included. */
+    UNDO_JOIN = 512,      /* Erased in a row, more starts another step. */
+    QUERY = 48,           /* Bytes to search for. */
+    ROW_BYTES = 200,
+    SLOTS = 8, /* Rows on the screen, the last one cut off. */
+    ROWS_TOP = 23,
+    TAB = 32,         /* Pixels between tab stops. */
+    MARKS = 8,        /* Files whose cursor is remembered. */
+    PANEL = 77,       /* Top of a question or a failure in the editor, */
+    FIND = 105,       /* and of the search. */
+    SAVED = 1200000,  /* How long the heading says so. */
+    STEADY = 1000000, /* The cursor blinks only when no key came for this long, */
+    BLINK = 530000,   /* in this rhythm, */
+    BLINK_FOR = 10000000, /* and then it stays. */
 };
 
-enum { BROWSE, MENU, FIELD, ASK, INFO, VIEW, CARD, DELETING };
+/* The last four are the editor's: reading the file, writing, the question about changes that are
+ * not saved, and why a save failed. */
+enum { BROWSE, MENU, FIELD, ASK, INFO, VIEW, CARD, DELETING, LOAD, EDIT, UNSAVED, PROBLEM };
+enum { NO_NOTE, NOTE_SAVED, NOTE_LONG };
+enum { MONO, PROSE, PROSE_BOLD, EDIT_FONTS };
 enum { FOLDER, TEXT, PDF, SOUND, PICTURE, OTHER };
 enum { RENAME, MOVE, DELETE, NEW_FOLDER, PUT_HERE, STOP_MOVING, REPLACE };
 enum { MUSIC, PHOTOS, RECORDINGS, REST };
 
 static const uint32_t ground = 0xF7F7F7, ink_text = 0x111114, dim = 0x6B6B73, blue = 0x0B5FE0,
                       pale = 0xDCE8FF, white = 0xFFFFFF, track = 0xE2E2E7, red = 0xC62828;
+static const uint32_t paper = 0xF6F6F7, black = 0x000000, quiet = 0x6B7080, unsaved = 0xC2410C,
+                      alarm = 0xB3261E, code_ink = 0x14305F, comment = 0xA05A00, line_on = 0xE2EBFC,
+                      gutter_on = 0xD3E0FA, gutter_off = 0xEBECEF, number_off = 0x8B8F99,
+                      match_on = 0xFFB700, match_off = 0xFFE59A;
 
 /* --- Icons, in a square of 256 units --- */
 
@@ -106,14 +136,64 @@ typedef struct {
 } walk_t;
 
 typedef struct {
+    uint16_t start, end; /* The row shows start .. end, the end of the line is not in it. */
+    uint16_t line;       /* Where the line that the row belongs to starts. */
+    uint16_t number;     /* Of that line, from 0. */
+} row_t;
+
+/* A step that Ctrl Z takes back. The bytes it erased lie in front of it. */
+typedef struct {
+    uint16_t at, erased, typed;
+    uint8_t forward; /* Erased with Delete, so the cursor goes back in front of the bytes. */
+} undo_t;
+
+typedef struct {
+    char text[TEXT_MAX];
+    uint16_t gap, after; /* The gap is text[gap .. after]. The cursor is at the gap. */
+    uint16_t head;       /* Where the text begins, behind a byte order mark. */
+    uint16_t top, top_line, top_number; /* The first row, its line, and the number of the line. */
+    int16_t want_x; /* Up and down keep this column, -1 when it follows the cursor. */
+    uint16_t done;  /* Bytes read or written so far. */
+    uint8_t rest, low, high; /* UTF-8 while reading: bytes to come, and the range of the next. */
+    bool code, windows;      /* Not prose. The first line ends in \r\n. */
+    bool saving, leaving, discard, finding;
+    uint8_t note;
+    os_error_t problem;
+    int64_t key_at, note_until;
+
+    /* The text is as saved when `depth`, the number of steps so far, is `saved_at`. */
+    uint32_t depth, saved_at;
+    uint16_t undo_used;
+    bool join; /* The next key may belong to the last step. */
+    uint8_t undo[UNDO];
+
+    char query[QUERY + 1];
+    uint8_t query_size;
+    uint16_t matches, match; /* The cursor is at this one, from 1. */
+
+    uint32_t shown[SLOTS], shown_head, shown_find;
+} editor_t;
+
+typedef struct {
+    uint32_t file; /* A hash of the path, 0 for none. */
+    uint32_t at;
+} mark_t;
+
+typedef struct {
     uint8_t screen;
     char path[OS_PATH_MAX + 1]; /* The folder on the screen, "/" for the card. */
     bool listed, carrying, full;
     bool view_again; /* The file that was open when the app closed opens once the folder is read. */
     os_error_t error; /* Why the folder could not be read. */
 
-    uint16_t order[ENTRIES_MAX]; /* Offsets in the pool, in the order shown. */
-    uint8_t pool[POOL];
+    /* The list and the text are never needed together. */
+    union {
+        struct {
+            uint16_t order[ENTRIES_MAX]; /* Offsets in the pool, in the order shown. */
+            uint8_t pool[POOL];
+        };
+        editor_t edit;
+    };
     uint16_t count, used;
     uint32_t hidden;
     int16_t selected, first;
@@ -149,14 +229,23 @@ typedef struct {
     uint32_t free_kb, total_kb;
 
     uint32_t shown[ROWS]; /* What each row showed. */
+
+    bool stale;            /* The key that is down belongs to the last screen: no repeats. */
+    mark_t marks[MARKS];   /* The newest first. */
+    uint8_t ascii[EDIT_FONTS][95]; /* Widths of the printable ASCII characters. */
 } files_t;
+
+_Static_assert(sizeof(files_t) < 44 * 1024, "the text and the list share their memory");
 
 typedef struct {
     uint8_t version, screen;
     uint32_t view_top;
     char path[OS_PATH_MAX + 1];
     char name[OS_NAME_MAX + 1];
+    mark_t marks[MARKS];
 } place_t;
+
+_Static_assert(sizeof(place_t) <= 1024, "a saved value has at most 1024 bytes");
 
 static gfx_ink_t ink(uint32_t rgb)
 {
@@ -226,7 +315,8 @@ static int kind_of(const char *name, bool folder)
     const char *e = extension(name);
     if (folder)
         return FOLDER;
-    if (one_of(e, "txt md csv json log ini cfg conf xml html htm yml yaml toml c h py js sh"))
+    if (one_of(e, "txt md m3u m3u8 csv json log ini cfg conf xml html htm yml yaml toml c h py "
+                  "js sh"))
         return TEXT;
     if (one_of(e, "pdf"))
         return PDF;
@@ -665,12 +755,16 @@ static void delete_step(files_t *f, int64_t now)
 
 /* --- Changes --- */
 
-static const char *failure(void)
+static const char *reason(os_error_t e)
 {
-    os_error_t e = os_error();
     return e == OS_NO_CARD ? say(TEXT_CARD_OUT)
            : e == OS_FULL  ? say(TEXT_CARD_FULL)
                            : say(TEXT_FAILED);
+}
+
+static const char *failure(void)
+{
+    return reason(os_error());
 }
 
 static const entry_t *selected(const files_t *f)
@@ -959,6 +1053,838 @@ static void view_up(files_t *f)
     load_window(f, f->view_top);
 }
 
+/* --- The text in the editor --- */
+
+static uint16_t length(const editor_t *e)
+{
+    return (uint16_t)(TEXT_MAX - (e->after - e->gap));
+}
+
+static char at(const editor_t *e, uint16_t i)
+{
+    return e->text[i < e->gap ? i : i + e->after - e->gap];
+}
+
+static void move_gap(editor_t *e, uint16_t to)
+{
+    if (to < e->gap) {
+        uint16_t n = e->gap - to;
+        memmove(e->text + e->after - n, e->text + to, n);
+        e->after -= n;
+    } else {
+        uint16_t n = to - e->gap;
+        memmove(e->text + e->gap, e->text + e->after, n);
+        e->after += n;
+    }
+    e->gap = to;
+}
+
+/* How many bytes end a line at `p`: 1 for \n, 2 for \r\n, 0 when the line goes on. */
+static uint16_t newline_at(const editor_t *e, uint16_t p)
+{
+    uint16_t end = length(e);
+    if (p < end && at(e, p) == '\n')
+        return 1;
+    return p + 1 < end && at(e, p) == '\r' && at(e, p + 1) == '\n' ? 2 : 0;
+}
+
+/* The character at `p` and where the next one starts. */
+static uint32_t character(const editor_t *e, uint16_t p, uint16_t *next)
+{
+    char c[4];
+    uint16_t n = 0, end = length(e);
+    unsigned first = (uint8_t)at(e, p);
+    *next = p + 1;
+    if (first < 0x80)
+        return first;
+    for (; n < 4 && p + n < end; n++)
+        c[n] = at(e, p + n);
+    const char *q = c;
+    uint32_t code = gfx_utf8(&q, c + n);
+    *next = (uint16_t)(p + (q - c));
+    return code;
+}
+
+static uint16_t place_after(const editor_t *e, uint16_t p)
+{
+    uint16_t next = p, line_end_size;
+    if (p == length(e))
+        return p;
+    if ((line_end_size = newline_at(e, p)))
+        return p + line_end_size;
+    character(e, p, &next);
+    return next;
+}
+
+/* The nearest place for the cursor at `p` or before it: not inside a character or \r\n. */
+static uint16_t place_at(const editor_t *e, uint32_t p)
+{
+    uint16_t end = length(e), q = (uint16_t)(p < end ? p : end);
+    if (q <= e->head)
+        return e->head;
+    while (q > e->head && q < end && (at(e, q) & 0xC0) == 0x80)
+        q--;
+    return q > e->head && newline_at(e, q - 1) == 2 ? q - 1 : q;
+}
+
+static uint16_t place_before(const editor_t *e, uint16_t p)
+{
+    return p > e->head ? place_at(e, p - 1u) : p;
+}
+
+static uint16_t line_start(const editor_t *e, uint16_t p)
+{
+    while (p > e->head && at(e, p - 1) != '\n')
+        p--;
+    return p;
+}
+
+static bool unsaved_text(const editor_t *e)
+{
+    return e->depth != e->saved_at;
+}
+
+/* --- Its rows --- */
+
+static const gfx_font_t *edit_font(int font)
+{
+    static const os_font_t fonts[] = {OS_FONT_MONO_13, OS_FONT_14, OS_FONT_14_BOLD};
+    return os_font(fonts[font]);
+}
+
+static void measure(files_t *f)
+{
+    for (int font = 0; font < EDIT_FONTS; font++) {
+        for (int c = 32; c < 127; c++) {
+            char one = (char)c;
+            f->ascii[font][c - 32] = (uint8_t)gfx_text_width(edit_font(font), &one, 1, 0);
+        }
+    }
+}
+
+static int line_font(const editor_t *e, uint16_t line)
+{
+    return e->code ? MONO : line < length(e) && at(e, line) == '#' ? PROSE_BOLD : PROSE;
+}
+
+/* Width of the character at `p`, which stands `x` pixels from the start of its row. */
+static int advance(const files_t *f, int font, uint16_t p, int x, uint16_t *next)
+{
+    const editor_t *e = &f->edit;
+    unsigned b = (uint8_t)at(e, p);
+    char c[4];
+    if (b >= 32 && b < 127) {
+        *next = p + 1;
+        return f->ascii[font][b - 32];
+    }
+    if (b == '\t') {
+        *next = p + 1;
+        return TAB - x % TAB;
+    }
+    character(e, p, next);
+    for (uint16_t i = p; i < *next; i++)
+        c[i - p] = at(e, i);
+    return gfx_text_width(edit_font(font), c, (size_t)(*next - p), 0);
+}
+
+/* Pixels from the start of the row to `p`. */
+static int x_in_row(const files_t *f, const row_t *r, uint16_t p)
+{
+    int x = 0, font = line_font(&f->edit, r->line);
+    for (uint16_t q = r->start; q < p && q < r->end;)
+        x += advance(f, font, q, x, &q);
+    return x;
+}
+
+/* Where a row that starts at `from` ends. Prose breaks after the last blank that fits, and blanks
+ * may run past the edge. Code, and a word longer than the row, break at the character. */
+static uint16_t wrap(const files_t *f, uint16_t from, int font)
+{
+    const editor_t *e = &f->edit;
+    uint16_t p = from, end = length(e), blank_end = 0;
+    int x = 0, width = font == MONO ? 206 : GFX_W - 24;
+    while (p < end && !newline_at(e, p)) {
+        uint16_t next;
+        int w = advance(f, font, p, x, &next);
+        bool blank = font != MONO && (at(e, p) == ' ' || at(e, p) == '\t');
+        if (next - from > ROW_BYTES || (!blank && x + w > width))
+            return blank_end ? blank_end : p > from ? p : next;
+        x += w;
+        p = next;
+        if (blank)
+            blank_end = p;
+    }
+    return p;
+}
+
+static row_t row_at(const files_t *f, uint16_t start, uint16_t line, uint16_t number)
+{
+    return (row_t){start, wrap(f, start, line_font(&f->edit, line)), line, number};
+}
+
+/* False at the end of the text. */
+static bool next_row(const files_t *f, const row_t *r, row_t *out)
+{
+    uint16_t line_end_size = newline_at(&f->edit, r->end), start = r->end + line_end_size;
+    if (!line_end_size && r->end == length(&f->edit))
+        return false;
+    *out = row_at(f, start, line_end_size ? start : r->line, r->number + (line_end_size > 0));
+    return true;
+}
+
+static bool holds(const editor_t *e, const row_t *r, uint16_t p)
+{
+    uint16_t line_end_size = newline_at(e, r->end);
+    return p >= r->start && (p < r->end + line_end_size || (p == r->end && p == length(e)));
+}
+
+/* Rows that fit whole. */
+static int rows_whole(const editor_t *e)
+{
+    return e->code ? (e->finding ? 5 : 7) : e->finding ? 4 : 6;
+}
+
+/* The rows on the screen from the top down, and one more. */
+static int layout(const files_t *f, row_t rows[SLOTS])
+{
+    const editor_t *e = &f->edit;
+    int count = 1, most = rows_whole(e) + 1;
+    rows[0] = row_at(f, e->top, e->top_line, e->top_number);
+    while (count < most && next_row(f, &rows[count - 1], &rows[count]))
+        count++;
+    return count;
+}
+
+static int find_row(const editor_t *e, const row_t *rows, int count, uint16_t p)
+{
+    for (int i = 0; i < count; i++)
+        if (holds(e, &rows[i], p))
+            return i;
+    return -1;
+}
+
+/* Only the lines between the old top and the new one are counted. */
+static void set_top(editor_t *e, uint16_t start, uint16_t line)
+{
+    for (uint16_t p = start; p < e->top; p++)
+        e->top_number -= at(e, p) == '\n';
+    for (uint16_t p = e->top; p < start; p++)
+        e->top_number += at(e, p) == '\n';
+    e->top = start;
+    e->top_line = line;
+}
+
+/* Scrolls so that the row with `p` is the `nth` on the screen, or higher near the start. */
+static void top_above(files_t *f, uint16_t p, int nth)
+{
+    editor_t *e = &f->edit;
+    uint16_t line = line_start(e, p), starts[SLOTS];
+    for (bool last = true;; last = false) {
+        int n = 0;
+        row_t r = row_at(f, line, line, 0);
+        for (;;) {
+            starts[n++ % SLOTS] = r.start;
+            if (last ? holds(e, &r, p) : newline_at(e, r.end) > 0)
+                break;
+            if (!next_row(f, &r, &r))
+                break;
+        }
+        if (n >= nth)
+            return set_top(e, starts[(n - nth) % SLOTS], line);
+        if (line == e->head)
+            return set_top(e, line, line);
+        nth -= n;
+        line = line_start(e, line - 1);
+    }
+}
+
+/* Scrolls as little as shows the cursor, and leaves no empty rows below a text that fills them. */
+static void settle(files_t *f)
+{
+    editor_t *e = &f->edit;
+    row_t rows[SLOTS];
+    int whole = rows_whole(e);
+    if (e->gap < e->top)
+        top_above(f, e->gap, 1);
+    int count = layout(f, rows), k = find_row(e, rows, count, e->gap);
+    if (k < 0)
+        top_above(f, e->gap, whole);
+    else if (k == whole)
+        set_top(e, rows[1].start, rows[1].line);
+    if (e->top > e->head && (k < 0 || k == whole || count < whole)) {
+        count = layout(f, rows);
+        if (count < whole)
+            top_above(f, length(e), whole);
+    }
+}
+
+/* The place in a row nearest to column `x`. */
+static uint16_t column(const files_t *f, const row_t *r, int x)
+{
+    const editor_t *e = &f->edit;
+    uint16_t p = r->start, stop = r->end;
+    int font = line_font(e, r->line);
+    if (stop > p && stop < length(e) && !newline_at(e, stop))
+        stop = place_before(e, stop); /* The end itself is in the next row. */
+    for (int at_x = 0; p < stop;) {
+        uint16_t next;
+        int w = advance(f, font, p, at_x, &next);
+        if (at_x + w / 2 >= x)
+            break;
+        at_x += w;
+        p = next;
+    }
+    return p;
+}
+
+static void up_down(files_t *f, int way)
+{
+    editor_t *e = &f->edit;
+    row_t rows[SLOTS], target;
+    int count = layout(f, rows), k = find_row(e, rows, count, e->gap);
+    if (way < 0 && !k) {
+        top_above(f, e->gap, 2);
+        count = layout(f, rows);
+        k = find_row(e, rows, count, e->gap);
+    }
+    if (k < 0 || (way < 0 && !k))
+        return;
+    if (e->want_x < 0)
+        e->want_x = (int16_t)x_in_row(f, &rows[k], e->gap);
+    if (way < 0)
+        target = rows[k - 1];
+    else if (!next_row(f, &rows[k], &target))
+        return;
+    move_gap(e, column(f, &target, e->want_x));
+}
+
+/* --- Changing it --- */
+
+/* Makes room for `need` bytes. The oldest steps are forgotten. */
+static void undo_room(editor_t *e, size_t need)
+{
+    size_t kept = 0, from = e->undo_used;
+    undo_t step;
+    if (e->undo_used + need <= UNDO)
+        return;
+    while (from) {
+        memcpy(&step, e->undo + from - sizeof step, sizeof step);
+        size_t size = sizeof step + step.erased;
+        if (kept + size + need > UNDO * 3 / 4)
+            break;
+        kept += size;
+        from -= size;
+    }
+    memmove(e->undo, e->undo + from, kept);
+    e->undo_used = (uint16_t)kept;
+}
+
+/* Notes what is about to change at the gap. Keys in a row make one step, which ends with a line. */
+static void remember(editor_t *e, uint16_t erased, uint16_t typed, bool forward)
+{
+    const char *old = e->text + e->after;
+    undo_t step = {0};
+    size_t front = 0;
+    bool joins = false;
+    if (e->join && e->undo_used) {
+        undo_room(e, erased);
+        memcpy(&step, e->undo + e->undo_used - sizeof step, sizeof step);
+        if (typed)
+            joins = !erased && !step.erased && e->gap == step.at + step.typed;
+        else if (!step.typed && step.erased + erased <= UNDO_JOIN && step.forward == forward)
+            joins = e->gap + (forward ? 0 : erased) == step.at;
+    }
+    if (!joins) {
+        undo_room(e, erased + sizeof step);
+        step = (undo_t){e->gap, 0, 0, forward};
+        if (e->saved_at > e->depth)
+            e->saved_at = UINT32_MAX; /* No step leads there any more. */
+        e->depth++;
+        e->undo_used += (uint16_t)sizeof step;
+    }
+    /* What Backspace erases stood in front of the bytes before, what Delete erases behind them. */
+    uint8_t *bytes_at = e->undo + e->undo_used - sizeof step - step.erased;
+    front = forward ? step.erased : 0;
+    memmove(bytes_at + front + erased, bytes_at + front, step.erased - front);
+    memcpy(bytes_at + front, old, erased);
+    step.at = e->gap < step.at ? e->gap : step.at;
+    step.erased += erased;
+    step.typed += typed;
+    e->undo_used += erased;
+    memcpy(e->undo + e->undo_used - sizeof step, &step, sizeof step);
+    e->join = true;
+}
+
+/* Puts `size` bytes in the place of `erased` ones at `from`, and the cursor behind them. */
+static void swap(files_t *f, uint16_t from, uint16_t erased, const char *in, uint16_t size)
+{
+    editor_t *e = &f->edit;
+    if (from < e->top)
+        top_above(f, from, 1);
+    move_gap(e, from);
+    e->after += erased;
+    memcpy(e->text + e->gap, in, size);
+    e->gap += size;
+    /* A change in the first row can move a word into the row above it. */
+    if (e->top != e->top_line) {
+        row_t r = row_at(f, e->top_line, e->top_line, 0), next;
+        while (next_row(f, &r, &next) && next.start <= e->top)
+            r = next;
+        set_top(e, r.start, e->top_line);
+    }
+}
+
+static void changed(files_t *f)
+{
+    editor_t *e = &f->edit;
+    move_gap(e, place_at(e, e->gap));
+    e->note = NO_NOTE;
+}
+
+static void insert(files_t *f, const char *in, uint16_t size, int64_t now)
+{
+    editor_t *e = &f->edit;
+    if (length(e) + size > TEXT_MAX) {
+        e->note = NOTE_LONG;
+        e->note_until = now + NOTICE;
+        return;
+    }
+    remember(e, 0, size, false);
+    swap(f, e->gap, 0, in, size);
+    changed(f);
+}
+
+static void erase(files_t *f, uint16_t from, uint16_t to, bool forward)
+{
+    if (from == to)
+        return;
+    move_gap(&f->edit, to); /* The rows above the top are counted before anything is gone. */
+    if (from < f->edit.top)
+        top_above(f, from, 1);
+    move_gap(&f->edit, from);
+    remember(&f->edit, to - from, 0, forward);
+    swap(f, from, to - from, "", 0);
+    changed(f);
+}
+
+static void take_back(files_t *f)
+{
+    editor_t *e = &f->edit;
+    undo_t step;
+    if (!e->undo_used)
+        return;
+    memcpy(&step, e->undo + e->undo_used - sizeof step, sizeof step);
+    e->undo_used -= (uint16_t)(sizeof step + step.erased);
+    swap(f, step.at, step.typed, (const char *)e->undo + e->undo_used, step.erased);
+    if (step.forward)
+        move_gap(e, step.at);
+    e->depth--;
+    e->join = false;
+    changed(f);
+}
+
+/* --- Searching --- */
+
+/* Goes over the text once, without regard to case and accents. Matches may overlap. */
+typedef struct {
+    uint32_t want[QUERY];
+    uint8_t back[QUERY]; /* How much of the query still fits after a character that does not. */
+    uint8_t size, fits;
+    uint16_t starts[QUERY]; /* Of the last characters. */
+    uint16_t at, end;
+    uint32_t seen;
+} finder_t;
+
+static finder_t finder(const editor_t *e, uint16_t from, uint16_t end)
+{
+    finder_t s = {.at = from, .end = end};
+    const char *p = e->query, *q_end = p + e->query_size;
+    while (p < q_end)
+        s.want[s.size++] = fold(gfx_utf8(&p, q_end));
+    for (uint8_t i = 1, k = 0; i < s.size; i++) {
+        while (k && s.want[i] != s.want[k])
+            k = s.back[k - 1];
+        k += s.want[i] == s.want[k];
+        s.back[i] = k;
+    }
+    return s;
+}
+
+static bool find_next(const editor_t *e, finder_t *s, uint16_t *from, uint16_t *to)
+{
+    while (s->size && s->at < s->end) {
+        uint16_t next;
+        uint32_t c = fold(character(e, s->at, &next));
+        s->starts[s->seen++ % QUERY] = s->at;
+        s->at = next;
+        while (s->fits && s->want[s->fits] != c)
+            s->fits = s->back[s->fits - 1];
+        s->fits += s->want[s->fits] == c;
+        if (s->fits == s->size) {
+            s->fits = s->back[s->size - 1];
+            *from = s->starts[(s->seen - s->size) % QUERY];
+            *to = next;
+            return true;
+        }
+    }
+    return false;
+}
+
+/* Counts the matches and moves the cursor to the first one, or with `way` to the next or the one
+ * before, around the ends. */
+static void search(files_t *f, int way)
+{
+    editor_t *e = &f->edit;
+    finder_t s = finder(e, e->head, length(e));
+    uint16_t from, to, first = 0, last = 0, before_it = 0, after_it = 0, n_before = 0, n_after = 0;
+    e->matches = e->match = 0;
+    while (find_next(e, &s, &from, &to)) {
+        e->matches++;
+        if (e->matches == 1)
+            first = from;
+        last = from;
+        if (from < e->gap) {
+            before_it = from;
+            n_before = e->matches;
+        } else if (from > e->gap && !n_after) {
+            after_it = from;
+            n_after = e->matches;
+        }
+    }
+    if (!e->matches)
+        return;
+    if (way > 0 && n_after) {
+        first = after_it;
+        e->match = n_after;
+    } else if (way < 0) {
+        first = n_before ? before_it : last;
+        e->match = n_before ? n_before : e->matches;
+    } else {
+        e->match = 1;
+    }
+    move_gap(e, first);
+}
+
+/* --- Reading and saving it --- */
+
+static uint32_t path_sign(const files_t *f)
+{
+    char path[OS_PATH_MAX + 1];
+    uint32_t h = 2166136261u;
+    if (!join(path, f->path, f->select))
+        return 1;
+    for (const char *p = path; *p; p++)
+        h = (h ^ (uint8_t)*p) * 16777619u;
+    return h ? h : 1;
+}
+
+static void keep_mark(files_t *f)
+{
+    uint32_t file = path_sign(f);
+    int i = 0;
+    while (i < MARKS - 1 && f->marks[i].file && f->marks[i].file != file)
+        i++;
+    memmove(f->marks + 1, f->marks, (size_t)i * sizeof *f->marks);
+    f->marks[0] = (mark_t){file, f->edit.gap};
+}
+
+/* The next screen of the editor. A key that is still down does nothing there. */
+static void go(files_t *f, int screen)
+{
+    f->screen = (uint8_t)screen;
+    f->full = f->stale = true;
+    os_typing(screen == LOAD || screen == EDIT);
+}
+
+/* Back from the text to the folder, which is read again. */
+static void show_folder(files_t *f)
+{
+    char name[OS_NAME_MAX + 1];
+    if (f->file)
+        os_close(f->file);
+    f->file = NULL;
+    strcpy(name, f->select);
+    go(f, BROWSE);
+    relist(f, name);
+}
+
+static void leave(files_t *f)
+{
+    keep_mark(f);
+    show_folder(f);
+}
+
+/* The next bytes of the file as they are read. False when this cannot be text in UTF-8. */
+static bool text_so_far(editor_t *e, const char *p, size_t size)
+{
+    for (; size; size--, p++) {
+        uint8_t b = (uint8_t)*p;
+        if (e->rest) {
+            if (b < e->low || b > e->high)
+                return false;
+            e->low = 0x80;
+            e->high = 0xBF;
+            e->rest--;
+        } else if (b >= 0x80) {
+            if (b < 0xC2 || b > 0xF4)
+                return false;
+            e->rest = b < 0xE0 ? 1 : b < 0xF0 ? 2 : 3;
+            /* No longer forms than needed, no surrogates, nothing above U+10FFFF. */
+            e->low = b == 0xE0 ? 0xA0 : b == 0xF0 ? 0x90 : 0x80;
+            e->high = b == 0xED ? 0x9F : b == 0xF4 ? 0x8F : 0xBF;
+        } else if (!b) {
+            return false;
+        }
+    }
+    return true;
+}
+
+static void open_text(files_t *f)
+{
+    editor_t *e = &f->edit;
+    stop_counting(f);
+    if (f->folder)
+        os_folder_close(f->folder);
+    f->folder = NULL;
+    f->listed = false;
+    f->count = f->used = 0;
+    memset(e, 0, sizeof *e);
+    e->after = TEXT_MAX;
+    e->want_x = -1;
+    e->code = !one_of(extension(f->select), "txt md");
+    go(f, LOAD);
+}
+
+static void load_step(files_t *f, int64_t now)
+{
+    editor_t *e = &f->edit;
+    char more;
+    uint16_t room = TEXT_MAX - e->done, want = room < CHUNK ? room : CHUNK;
+    size_t got = os_read(f->file, e->text + e->done, want);
+    bool is_text = text_so_far(e, e->text + e->done, got);
+    e->done += (uint16_t)got;
+    if (is_text && got == want && e->done < TEXT_MAX)
+        return;
+    /* Half a file must never be saved over the whole one. */
+    if (got < want && (os_error() != OS_OK || e->done != f->file_size)) {
+        char line[sizeof f->notice];
+        snprintf(line, sizeof line, "%s", failure());
+        show_folder(f);
+        return notice(f, line, now);
+    }
+    if (!is_text || e->rest || (e->done == TEXT_MAX && os_read(f->file, &more, 1))) {
+        go(f, VIEW);
+        return load_window(f, f->view_top);
+    }
+    os_close(f->file);
+    f->file = NULL;
+    e->gap = e->done;
+    e->head = e->done >= 3 && !memcmp(e->text, "\xEF\xBB\xBF", 3) ? 3 : 0;
+    const char *first = memchr(e->text, '\n', e->done);
+    e->windows = first && first > e->text && first[-1] == '\r';
+    e->top = e->top_line = e->head;
+    uint32_t sign = path_sign(f), cursor = 0;
+    for (int i = 0; i < MARKS; i++)
+        if (f->marks[i].file == sign)
+            cursor = f->marks[i].at;
+    move_gap(e, place_at(e, cursor));
+    e->key_at = now;
+    go(f, EDIT);
+    settle(f);
+}
+
+/* Ends a save that failed. What was written so far is no whole text, and closing the file must not
+ * put it on the card: after a failed os_write the system drops it and keeps the old file. */
+static void stop_saving(files_t *f)
+{
+    editor_t *e = &f->edit;
+    e->problem = os_error() == OS_OK ? OS_FAILED : os_error();
+    if (f->file)
+        os_close(f->file);
+    f->file = NULL;
+    e->saving = e->leaving = false;
+    go(f, PROBLEM);
+}
+
+static bool write_part(files_t *f, uint16_t from, uint16_t to)
+{
+    const editor_t *e = &f->edit;
+    uint16_t split = e->gap, shift = e->after - e->gap;
+    if (from < split && !os_write(f->file, e->text + from, (to < split ? to : split) - from))
+        return false;
+    from = from > split ? from : split;
+    return to <= from || os_write(f->file, e->text + from + shift, to - from);
+}
+
+/* Writes the next part. The card keeps the old file until os_close has all of the text. */
+static void save_step(files_t *f, int64_t now)
+{
+    editor_t *e = &f->edit;
+    char path[OS_PATH_MAX + 1];
+    if (!f->file) {
+        e->done = 0;
+        if (!join(path, f->path, f->select) || !(f->file = os_open(path, OS_WRITE)))
+            return stop_saving(f);
+    }
+    uint16_t end = length(e), to = end - e->done > CHUNK ? e->done + CHUNK : end;
+    if (!write_part(f, e->done, to))
+        return stop_saving(f);
+    e->done = to;
+    if (to < end)
+        return;
+    bool written = os_close(f->file);
+    f->file = NULL;
+    if (!written)
+        return stop_saving(f);
+    e->saving = false;
+    e->saved_at = e->depth;
+    e->note = NOTE_SAVED;
+    e->note_until = now + SAVED;
+    if (e->leaving)
+        leave(f);
+}
+
+static void start_saving(files_t *f)
+{
+    f->edit.saving = true;
+    f->edit.join = false;
+}
+
+/* All that is left of a save at once. */
+static void save_now(files_t *f, int64_t now)
+{
+    if (!f->edit.saving)
+        start_saving(f);
+    f->screen = EDIT;
+    while (f->screen == EDIT && f->edit.saving)
+        save_step(f, now);
+}
+
+/* --- Its keys --- */
+
+/* Keys that change the text or move the cursor. */
+static void write_key(files_t *f, int code, const char *typed, size_t size, int64_t now)
+{
+    editor_t *e = &f->edit;
+    uint16_t p = e->gap;
+    if (code != OS_KEY_UP && code != OS_KEY_DOWN)
+        e->want_x = -1;
+    if (code == OS_KEY_UP || code == OS_KEY_DOWN)
+        up_down(f, code == OS_KEY_UP ? -1 : 1);
+    else if (code == OS_KEY_LEFT)
+        move_gap(e, place_before(e, p));
+    else if (code == OS_KEY_RIGHT)
+        move_gap(e, place_after(e, p));
+    else if (code == OS_KEY_BACKSPACE)
+        erase(f, place_before(e, p), p, false);
+    else if (code == OS_KEY_DELETE)
+        erase(f, p, place_after(e, p), true);
+    else if (code == OS_KEY_ENTER)
+        insert(f, e->windows ? "\r\n" : "\n", e->windows ? 2 : 1, now);
+    else if (code == OS_KEY_TAB)
+        insert(f, "\t", 1, now);
+    else if (size)
+        insert(f, typed, (uint16_t)size, now);
+    if (code == OS_KEY_ENTER || code >= OS_KEY_UP)
+        e->join = false;
+    settle(f);
+}
+
+static void find_key(files_t *f, int code, const char *typed, size_t size)
+{
+    editor_t *e = &f->edit;
+    if (code == OS_KEY_ESC) {
+        e->finding = false;
+        f->full = f->stale = true;
+    } else if (code == OS_KEY_UP) {
+        search(f, -1);
+    } else if (code == OS_KEY_DOWN || code == OS_KEY_ENTER) {
+        search(f, 1);
+    } else if (code == OS_KEY_BACKSPACE && e->query_size) {
+        do
+            e->query_size--;
+        while (e->query_size && (e->query[e->query_size] & 0xC0) == 0x80);
+        search(f, 0);
+    } else if (code != OS_KEY_BACKSPACE && size && e->query_size + size <= QUERY) {
+        memcpy(e->query + e->query_size, typed, size);
+        e->query_size += (uint8_t)size;
+        search(f, 0);
+    }
+    e->query[e->query_size] = 0;
+    settle(f);
+}
+
+static void ask_key(files_t *f, int code)
+{
+    editor_t *e = &f->edit;
+    f->full = true;
+    if (code == OS_KEY_LEFT || code == OS_KEY_RIGHT) {
+        e->discard = code == OS_KEY_RIGHT;
+    } else if (code == OS_KEY_ESC) {
+        go(f, EDIT);
+    } else if (code == OS_KEY_ENTER && e->discard) {
+        leave(f);
+    } else if (code == OS_KEY_ENTER) {
+        go(f, EDIT);
+        start_saving(f);
+        e->leaving = true;
+    }
+}
+
+static void editor_key(files_t *f, const os_key_t *key, const char *typed, size_t size,
+                       int64_t now)
+{
+    editor_t *e = &f->edit;
+    int code = key->code, command = key->held & OS_CTRL && code < 128 ? lower((char)code) : 0;
+    if (f->screen == PROBLEM)
+        return go(f, EDIT);
+    if (f->screen == UNSAVED)
+        return ask_key(f, code);
+    if (f->screen == LOAD && code == OS_KEY_ESC)
+        return show_folder(f);
+    while (f->screen == LOAD)
+        load_step(f, now);
+    if (f->screen != EDIT)
+        return;
+    e->key_at = now;
+    if (e->saving) {
+        /* What is written must not change on the way, and no key is lost either. */
+        bool leaving = e->leaving;
+        save_now(f, now);
+        if (f->screen == PROBLEM && !leaving && !e->finding && !command && code != OS_KEY_ESC)
+            write_key(f, code, typed, size, now);
+        if (f->screen != EDIT)
+            return;
+    }
+    if (command == 's' && key->kind == OS_PRESS) {
+        start_saving(f);
+    } else if (command == 'f' && key->kind == OS_PRESS) {
+        e->finding = true;
+        e->join = false;
+        e->query_size = 0;
+        e->matches = e->match = 0;
+        *e->query = 0;
+        e->want_x = -1;
+        f->full = true;
+        settle(f);
+    } else if (command == 'z' && !e->finding) {
+        e->want_x = -1;
+        take_back(f);
+        settle(f);
+    } else if (command) {
+        return;
+    } else if (e->finding) {
+        find_key(f, code, typed, size);
+    } else if (code == OS_KEY_ESC && unsaved_text(e)) {
+        e->discard = false;
+        go(f, UNSAVED);
+    } else if (code == OS_KEY_ESC) {
+        leave(f);
+    } else {
+        write_key(f, code, typed, size, now);
+    }
+}
+
 static void open_file(files_t *f, const entry_t *e, uint32_t top)
 {
     char path[OS_PATH_MAX + 1];
@@ -971,8 +1897,11 @@ static void open_file(files_t *f, const entry_t *e, uint32_t top)
     f->full = true;
     if (e->kind != TEXT || !(f->file = os_open(path, OS_READ)))
         return;
-    f->screen = VIEW;
+    snprintf(f->select, sizeof f->select, "%s", e->name);
     f->view_top = top < found.size ? top : 0;
+    if (found.size <= TEXT_MAX)
+        return open_text(f);
+    f->screen = VIEW;
     load_window(f, f->view_top);
 }
 
@@ -1024,7 +1953,9 @@ static bool key(void *app, const os_key_t *key, int64_t now)
     char typed[3];
     size_t size = os_key_text(key, typed);
     int code = key->code;
-    if (key->kind == OS_RELEASE)
+    if (key->kind == OS_PRESS)
+        f->stale = false;
+    if (key->kind == OS_RELEASE || f->stale)
         return true;
     f->view_again = false;
     if (*f->notice) {
@@ -1064,8 +1995,16 @@ static bool key(void *app, const os_key_t *key, int64_t now)
             os_close(f->file);
             f->file = NULL;
             f->screen = BROWSE;
+            if (!f->listed)
+                show_folder(f);
         }
         f->full = true;
+        return true;
+    case LOAD:
+    case EDIT:
+    case UNSAVED:
+    case PROBLEM:
+        editor_key(f, key, typed, size, now);
         return true;
     case INFO:
         if (code == OS_KEY_ESC || code == OS_KEY_LEFT || code == OS_KEY_ENTER)
@@ -1094,6 +2033,7 @@ static void open(void *app, int64_t now)
     place_t place = {0};
     os_entry_t found;
     (void)now;
+    measure(f);
     if (os_load("place", &place, sizeof place) != sizeof place || place.version != PLACE_VERSION ||
         !memchr(place.path, 0, sizeof place.path) || !memchr(place.name, 0, sizeof place.name) ||
         place.path[0] != '/')
@@ -1105,12 +2045,22 @@ static void open(void *app, int64_t now)
     relist(f, place.name);
     f->view_again = place.screen == VIEW;
     f->view_top = place.view_top;
+    memcpy(f->marks, place.marks, sizeof f->marks);
 }
 
 static void close(void *app)
 {
     files_t *f = app;
-    place_t place = {PLACE_VERSION, f->screen == VIEW ? VIEW : BROWSE, f->view_top, "", ""};
+    if (f->screen >= EDIT) {
+        /* Nobody can be asked now, and losing text is worse than saving too much. */
+        if (f->edit.saving || unsaved_text(&f->edit))
+            save_now(f, 0);
+        if (f->screen >= EDIT)
+            keep_mark(f);
+    }
+    bool reading = f->screen == VIEW || f->screen >= LOAD;
+    place_t place = {PLACE_VERSION, reading ? VIEW : BROWSE, f->view_top, "", "", {{0, 0}}};
+    memcpy(place.marks, f->marks, sizeof place.marks);
     snprintf(place.path, sizeof place.path, "%s", f->path);
     if (selected(f))
         snprintf(place.name, sizeof place.name, "%s", selected(f)->name);
@@ -1355,13 +2305,16 @@ static void draw_view(const files_t *f, gfx_surface_t *s)
 {
     gfx_style_t style = {os_font(OS_FONT_14), GFX_LEFT, 0, ink(ink_text)};
     uint16_t starts[VIEW_ROWS + 1];
-    char right[16] = "", row[WINDOW];
+    char right[40], size_text[24], row[WINDOW];
     int n = view_rows(f, starts);
     gfx_clear(s, ink(ground).value);
-    if (f->file_size > f->view_top + starts[n] || f->view_top)
-        snprintf(right, sizeof right, "%u%%",
-                 (unsigned)((uint64_t)(f->view_top + starts[n]) * 100 / f->file_size));
-    heading(s, selected(f) ? selected(f)->name : "", right);
+    bytes(f->file_size, size_text, sizeof size_text);
+    text_read_only(os_language(), right, sizeof right, size_text);
+    /* Smaller than other headings, as in the editor, so that the name has room beside it. */
+    gfx_style_t name = {os_font(OS_FONT_14_BOLD), GFX_LEFT, 0, ink(ink_text)};
+    int room = GFX_W - 24 - 10 - gfx_text_width(os_font(OS_FONT_12), right, strlen(right), 0);
+    middle(s, 12, 25, f->select, room, &name);
+    text(s, GFX_W - 12, 25, right, OS_FONT_12, GFX_RIGHT, quiet);
     if (!f->window_size && f->file_size)
         text(s, 12, 52, failure(), OS_FONT_14, GFX_LEFT, red);
     for (int i = 0; i < n; i++) {
@@ -1476,6 +2429,265 @@ static void draw_deleting(const files_t *f, gfx_surface_t *s)
     text(s, 12, 128, say(TEXT_STOP), OS_FONT_12_BOLD, GFX_LEFT, dim);
 }
 
+/* --- Drawing the editor --- */
+
+static uint32_t mix(uint32_t h, const void *data, size_t size)
+{
+    for (const uint8_t *p = data; size; size--, p++)
+        h = (h ^ *p) * 16777619u;
+    return h;
+}
+
+static bool cursor_shown(const files_t *f, int64_t now)
+{
+    int64_t idle = now - f->edit.key_at - STEADY;
+    return f->screen == EDIT && (idle < 0 || idle >= BLINK_FOR || (idle / BLINK) % 2 == 0);
+}
+
+/* The name, and at the right the line, or whether the text is saved. */
+static void editor_heading(files_t *f, gfx_surface_t *s, int line)
+{
+    editor_t *e = &f->edit;
+    char right[32] = "";
+    bool saved = e->note == NOTE_SAVED;
+    uint32_t colour = saved ? white : quiet;
+    if (saved) {
+        snprintf(right, sizeof right, "%s", say(TEXT_SAVED));
+    } else if (e->note == NOTE_LONG) {
+        snprintf(right, sizeof right, "%s", say(TEXT_TOO_LONG));
+        colour = unsaved;
+    } else if (f->screen != LOAD && unsaved_text(e)) {
+        snprintf(right, sizeof right, "%s", say(TEXT_NOT_SAVED));
+        colour = unsaved;
+    } else if (f->screen != LOAD) {
+        text_line(os_language(), right, sizeof right, line);
+    }
+    uint32_t sign = mix(mix(2166136261u, &colour, sizeof colour), right, strlen(right));
+    if (!f->full && sign == e->shown_head)
+        return;
+    e->shown_head = sign;
+    gfx_style_t name = {os_font(OS_FONT_14_BOLD), GFX_LEFT, 0, ink(saved ? white : black)};
+    int room = GFX_W - 24 - 10 - gfx_text_width(os_font(OS_FONT_12), right, strlen(right), 0);
+    gfx_surface_clip(s, &(gfx_rect_t){0, 0, GFX_W, 21});
+    gfx_clear(s, ink(saved ? blue : paper).value);
+    middle(s, 12, 16, f->select, room, &name);
+    text(s, GFX_W - 12, 15, right, OS_FONT_12, GFX_RIGHT, colour);
+    gfx_surface_clip(s, NULL);
+}
+
+/* Text of a row from `left`, tabs as gaps. */
+static void row_text(const files_t *f, gfx_surface_t *s, const row_t *r, int left, int baseline,
+                     uint32_t colour)
+{
+    const editor_t *e = &f->edit;
+    int font = line_font(e, r->line), x = 0;
+    gfx_style_t style = {edit_font(font), GFX_LEFT, 0, ink(colour)};
+    char part[ROW_BYTES];
+    for (uint16_t p = r->start; p < r->end;) {
+        size_t n = 0;
+        int from = x;
+        while (p < r->end && at(e, p) != '\t') {
+            uint16_t next;
+            x += advance(f, font, p, x, &next);
+            while (p < next)
+                part[n++] = at(e, p++);
+        }
+        gfx_text(s, left + from, baseline, part, n, &style);
+        if (p < r->end)
+            x += advance(f, font, p, x, &p);
+    }
+}
+
+/* Matches that begin in the row or reach into it. */
+static void row_matches(const files_t *f, gfx_surface_t *s, const row_t *r, int left, int y,
+                        int height)
+{
+    const editor_t *e = &f->edit;
+    uint16_t begin = r->start, from, to;
+    uint32_t end = r->end + 4u * QUERY;
+    for (int i = 1; i < e->query_size && begin > e->head; i++)
+        begin = place_before(e, begin);
+    finder_t found = finder(e, begin, (uint16_t)(end < length(e) ? end : length(e)));
+    while (find_next(e, &found, &from, &to) && from < r->end) {
+        if (to <= r->start)
+            continue;
+        int x0 = x_in_row(f, r, from), x1 = x_in_row(f, r, to);
+        gfx_round(s,
+                  &(gfx_round_t){GFX_FX(left + x0 - 1), GFX_FX(y + 1), GFX_FX(x1 - x0 + 2),
+                                 GFX_FX(height - 2), GFX_FX(3)},
+                  ink(from == e->gap ? match_on : match_off));
+    }
+}
+
+/* Room for the line numbers: three digits, more once a longer number is on the screen. */
+static int gutter_width(const row_t *last)
+{
+    char number[8];
+    snprintf(number, sizeof number, "%d", last->number + 1);
+    int w = gfx_text_width(os_font(OS_FONT_12), number, strlen(number), 0) + 4;
+    return w > 24 ? w : 24;
+}
+
+static void draw_text_row(files_t *f, gfx_surface_t *s, const row_t *r, int slot, int gutter,
+                          bool on, bool cursor, int bottom)
+{
+    editor_t *e = &f->edit;
+    int height = e->code ? 16 : 18, y = ROWS_TOP + slot * height, cursor_x = -1;
+    /* The text column gives way to long numbers, but its 25 characters always fit. */
+    int left = !e->code ? 12 : gutter + 6 < 40 ? gutter + 6 : 40;
+    char line[ROW_BYTES];
+    uint32_t sign = 0;
+    if (cursor) {
+        cursor_x = left + x_in_row(f, r, e->gap);
+        cursor_x = cursor_x < GFX_W - 4 ? cursor_x : GFX_W - 4;
+    }
+    int font = r ? line_font(e, r->line) : 0;
+    bool first = r && r->start == r->line;
+    bool note = r && e->code && r->line < length(e) && at(e, r->line) == '#';
+    if (r) {
+        uint16_t n = r->end - r->start;
+        for (uint16_t i = 0; i < n; i++)
+            line[i] = at(e, r->start + i);
+        int parts[] = {font, first ? r->number : -1, on, note, gutter, cursor_x};
+        sign = mix(mix(2166136261u, parts, sizeof parts), line, n);
+        if (e->finding) {
+            uint16_t places[] = {r->start, e->gap};
+            sign = mix(mix(sign, places, sizeof places), e->query, e->query_size);
+        }
+        sign |= 1;
+    }
+    if (!f->full && sign == e->shown[slot])
+        return;
+    e->shown[slot] = sign;
+    gfx_surface_clip(s, &(gfx_rect_t){0, (int16_t)y, GFX_W,
+                                      (int16_t)((y + height < bottom ? y + height : bottom) - y)});
+    gfx_clear(s, ink(r && on && !e->finding ? line_on : paper).value);
+    if (r && e->code) {
+        gfx_rect(s, 0, y, gutter, height, ink(on ? gutter_on : gutter_off));
+        if (first) {
+            char number[8];
+            snprintf(number, sizeof number, "%d", r->number + 1);
+            text(s, gutter - 4, y + 12, number, OS_FONT_12, GFX_RIGHT, on ? blue : number_off);
+        }
+    }
+    if (r) {
+        if (e->finding)
+            row_matches(f, s, r, left, y, height);
+        row_text(f, s, r, left, y + (e->code ? 12 : 14),
+                 !e->code ? black : note ? comment : code_ink);
+    }
+    if (cursor)
+        gfx_rect(s, cursor_x, y + 1, 2, height - 2, ink(blue));
+    gfx_surface_clip(s, NULL);
+}
+
+static void draw_find(files_t *f, gfx_surface_t *s, bool cursor)
+{
+    editor_t *e = &f->edit;
+    const gfx_font_t *font = os_font(OS_FONT_15_BOLD);
+    gfx_style_t style = {font, GFX_LEFT, 0, ink(white)};
+    char right[24] = "";
+    uint16_t counts[] = {e->match, e->matches, cursor};
+    uint32_t sign = mix(mix(2166136261u, counts, sizeof counts), e->query, e->query_size);
+    if (!f->full && sign == e->shown_find)
+        return;
+    e->shown_find = sign;
+    if (e->matches)
+        text_shown(os_language(), right, sizeof right, e->match, e->matches);
+    else if (e->query_size)
+        snprintf(right, sizeof right, "%s", say(TEXT_NONE));
+    gfx_rect(s, 0, FIND, GFX_W, GFX_ROWS - FIND, ink(blue));
+    text(s, GFX_W - 12, 125, right, OS_FONT_14, GFX_RIGHT, white);
+    if (!e->query_size) {
+        style.ink.alpha = 153;
+        gfx_text(s, 12, 125, say(TEXT_SEARCH), strlen(say(TEXT_SEARCH)), &style);
+        if (cursor)
+            gfx_rect(s, 10, 111, 2, 18, ink(white));
+        return;
+    }
+    /* A long query shows its end, where the cursor is. */
+    int room = GFX_W - 24 - 14 - gfx_text_width(os_font(OS_FONT_14), right, strlen(right), 0);
+    const char *p = e->query, *end = p + e->query_size;
+    while (gfx_text_width(font, p, (size_t)(end - p), 0) > room)
+        gfx_utf8(&p, end);
+    int w = gfx_text(s, 12, 125, p, (size_t)(end - p), &style);
+    if (cursor)
+        gfx_rect(s, 13 + w, 111, 2, 18, ink(white));
+}
+
+static void draw_question(const files_t *f, gfx_surface_t *s)
+{
+    const char *two[] = {say(TEXT_SAVE), say(TEXT_DISCARD)}, *esc = say(TEXT_ESC_WRITE);
+    gfx_style_t hint = {os_font(OS_FONT_12), GFX_RIGHT, 0, ink(white)};
+    hint.ink.alpha = 204;
+    gfx_rect(s, 0, PANEL, GFX_W, GFX_ROWS - PANEL, ink(blue));
+    text(s, 12, 98, say(TEXT_SAVE_CHANGES), OS_FONT_17_BOLD, GFX_LEFT, white);
+    for (int i = 0; i < 2; i++) {
+        int x = i ? 92 : 8;
+        bool on = i == f->edit.discard;
+        if (on)
+            gfx_round(s, &(gfx_round_t){GFX_FX(x), GFX_FX(106), GFX_FX(76), GFX_FX(23), GFX_FX(8)},
+                      ink(white));
+        text(s, x + 38, 122, two[i], on ? OS_FONT_14_BOLD : OS_FONT_14, GFX_CENTER,
+             on ? blue : white);
+    }
+    gfx_text(s, 230, 122, esc, strlen(esc), &hint);
+}
+
+static void draw_problem(const files_t *f, gfx_surface_t *s)
+{
+    gfx_rect(s, 0, PANEL, GFX_W, GFX_ROWS - PANEL, ink(alarm));
+    text(s, 12, 98, reason(f->edit.problem), OS_FONT_17_BOLD, GFX_LEFT, white);
+    text(s, 12, 119, say(TEXT_OLD_KEPT), OS_FONT_14, GFX_LEFT, white);
+}
+
+/* Draws the rows that changed, and everything after another screen. */
+static void draw_editor(files_t *f, gfx_surface_t *s, int64_t now)
+{
+    editor_t *e = &f->edit;
+    row_t rows[SLOTS];
+    if (f->full)
+        gfx_clear(s, ink(paper).value);
+    if (f->screen == LOAD)
+        return editor_heading(f, s, 0);
+    int height = e->code ? 16 : 18, count = layout(f, rows), k = find_row(e, rows, count, e->gap);
+    int bottom = f->screen != EDIT ? PANEL : e->finding ? FIND : GFX_H;
+    bool cursor = cursor_shown(f, now);
+    int gutter = e->code ? gutter_width(&rows[count - 1]) : 0;
+    editor_heading(f, s, k < 0 ? 0 : rows[k].number + 1);
+    for (int i = 0; i < SLOTS && ROWS_TOP + i * height < bottom; i++)
+        draw_text_row(f, s, i < count ? &rows[i] : NULL, i, gutter, i == k,
+                      i == k && cursor && !e->finding, bottom);
+    if (e->finding && f->screen == EDIT)
+        draw_find(f, s, cursor);
+    if (f->screen == UNSAVED && f->full)
+        draw_question(f, s);
+    if (f->screen == PROBLEM && f->full)
+        draw_problem(f, s);
+}
+
+/* Reads or writes the next part. Returns when the heading or the cursor changes next. */
+static int64_t editor_step(files_t *f, int64_t now)
+{
+    editor_t *e = &f->edit;
+    if (f->screen == LOAD)
+        load_step(f, now);
+    else if (e->saving)
+        save_step(f, now);
+    if (f->screen == VIEW || f->screen == PROBLEM)
+        return OS_NEVER;
+    if (f->screen != EDIT || e->saving)
+        return now;
+    if (e->note && now >= e->note_until)
+        e->note = NO_NOTE;
+    int64_t next = e->note ? e->note_until : OS_NEVER, idle = now - e->key_at - STEADY;
+    if (idle < BLINK_FOR) {
+        int64_t blink = idle < 0 ? now - idle : now + BLINK - idle % BLINK;
+        next = blink < next ? blink : next;
+    }
+    return next;
+}
+
 /* Work that goes on between keys, a little in each frame. Returns when it wants the next one. */
 static int64_t step(files_t *f, int64_t now)
 {
@@ -1489,6 +2701,9 @@ static int64_t step(files_t *f, int64_t now)
     case BROWSE:
     case MENU:
         break;
+    case LOAD:
+    case EDIT:
+        return editor_step(f, now);
     default:
         return OS_NEVER;
     }
@@ -1497,10 +2712,11 @@ static int64_t step(files_t *f, int64_t now)
     if (!f->listed) {
         list_step(f);
         f->retry_at = now + RETRY;
-        if (f->listed && f->view_again && selected(f) && !strcmp(selected(f)->name, f->select))
-            open_file(f, selected(f), f->view_top);
+        bool again = f->listed && f->view_again;
         if (f->listed)
             f->view_again = false;
+        if (again && selected(f) && !strcmp(selected(f)->name, f->select))
+            open_file(f, selected(f), f->view_top);
         return now;
     }
     if (counting_needed(f)) {
@@ -1539,6 +2755,12 @@ static int64_t draw(void *app, gfx_surface_t *s, int64_t now)
         break;
     case CARD:
         draw_card(f, s);
+        break;
+    case LOAD:
+    case EDIT:
+    case UNSAVED:
+    case PROBLEM:
+        draw_editor(f, s, now);
         break;
     default:
         draw_deleting(f, s);

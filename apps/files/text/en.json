@@ -76,5 +76,17 @@
   "shown": "{{shown, number}} of {{total, number}}",
   "info": "{{kind}}, {{amount}}",
   "changed": "Changed {{day, number}} {{month}} {{year, number}}, {{time}}",
-  "capacity": "of {{total}}"
+  "capacity": "of {{total}}",
+  "read_only": "{{amount}}, read only",
+  "line": "line {{at, number}}",
+  "not_saved": "not saved",
+  "saved": "Saved",
+  "too_long": "32 KB at most",
+  "old_kept": "The old file is unchanged",
+  "save_changes": "Save changes?",
+  "save": "Save",
+  "discard": "Discard",
+  "esc_write": "Esc: write",
+  "search": "Search",
+  "none": "none"
 }

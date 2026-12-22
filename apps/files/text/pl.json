@@ -79,5 +79,17 @@
   "shown": "{{shown, number}} z {{total, number}}",
   "info": "{{kind}}, {{amount}}",
   "changed": "Zmiana: {{day, number}} {{month}} {{year, number}}, {{time}}",
-  "capacity": "z {{total}}"
+  "capacity": "z {{total}}",
+  "read_only": "{{amount}}, tylko odczyt",
+  "line": "linia {{at, number}}",
+  "not_saved": "niezapisany",
+  "saved": "Zapisano",
+  "too_long": "najwyżej 32 KB",
+  "old_kept": "Stary plik został bez zmian",
+  "save_changes": "Zapisać zmiany?",
+  "save": "Zapisz",
+  "discard": "Odrzuć",
+  "esc_write": "Esc: pisz",
+  "search": "Szukaj",
+  "none": "brak"
 }
