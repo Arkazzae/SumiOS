@@ -94,6 +94,11 @@ def block_of(files, buffer):
     return [set(b) for b in blocks]
 
 
+def ranges_in(header):
+    text = header.split("#define RAM_DATA_RANGES(X)")[1].split("\n\n")[0]
+    return [(int(low, 16), int(high, 16)) for low, high in re.findall(r"X\((\w+)u, (\w+)u\)", text)]
+
+
 class Base(unittest.TestCase):
     def folder(self, files):
         work = tempfile.TemporaryDirectory()
@@ -568,6 +573,11 @@ class Output(Base):
                             "const unsigned ranges[] = {RAM_DATA_RANGES(TWO) 0};\n")
             subprocess.run(["cc", "-std=c17", "-Werror", "-Wall", "-fsyntax-only", str(unit)], check=True)
 
+    def data_ranges(self, files):
+        out = self.folder({})
+        self.assertEqual(self.run_tool(files, "--write", str(out))[0], 0)
+        return ranges_in((out / "ram_plan.h").read_text())
+
     def test_sections(self):
         files = case([buf("files", 353, align=4, at="0x1000", symbols=["7-files.c.o:.bss.slots"]),
                       buf("blocks", 16, align=4, at="0x1200", symbols=["*:.bss.blocks"]),
@@ -590,15 +600,18 @@ class Output(Base):
         # Only what has a section is cleared, in whole words. The stack never.
         table = header.split("#define RAM_PLAN_BUFFERS(X)")[1].split("\n\n")[0]
         self.assertEqual(re.findall(r"X\((\w+)u, (\d+)u\)", table), [("0x00001200", "16"), ("0x00001000", "356")])
-        ranges = header.split("#define RAM_DATA_RANGES(X)")[1].split("\n\n")[0]
-        self.assertEqual(re.findall(r"X\((\w+)u, (\w+)u\)", ranges),
-                         [("0x00001000", "0x00001340"), ("0x00001350", "0x000013E8")])
+        self.assertEqual(ranges_in(header), [(0x1000, 0x1340), (0x1350, 0x13E8)])
         for bad in (dict(align=2), dict(use="code"), dict(symbols=["a.o:.data.x"])):
             entry = {**buf("x", 8, align=4, symbols=["a.o:.bss.x"]), **bad}
             code, _, err = self.run_tool(case([entry], ranges=[span("ram", BASE, 64, ["data", "code"])]),
                                          "--write", str(out))
             self.assertEqual(code, 2, bad)
             self.assertIn("a buffer with symbols must be", err)
+
+    def test_data_ranges_leave_out_code(self):
+        files = case([buf("middle", 0x100, use="code", at="0x1400"), buf("edge", 0x100, use="code", at="0x1F00"),
+                      buf("data", 16, at="0x1000")], ranges=[span("ram", BASE, 0x1000, ["data", "code"])])
+        self.assertEqual(self.data_ranges(files), [(0x1000, 0x1400), (0x1500, 0x1F00)])
 
     def test_same_bytes_every_time(self):
         """Other processes, other hash seeds, entries and keys in another order."""
@@ -659,8 +672,10 @@ class Shipped(unittest.TestCase):
         for (_, end), (start, _) in zip(spans, spans[1:]):
             self.assertLessEqual(end, start)
         self.assertEqual((placed["page"][0], placed["pixels"][0]), (0x3FCC9800, 0x3FCD9800))
-        for low, high in ((0x3FC88000, 0x3FC88600), (0x3FCE9700, 0x3FCE9C00)):
-            self.assertFalse([s for s in spans if s[0] < high and low < s[1]])
+        # Spelled out: the holes of the later isolation and the code window are not data.
+        header = plan.outputs(model, placed)["ram_plan.h"]
+        self.assertEqual(ranges_in(header), [(0x3FC88600, 0x3FC90000), (0x3FCA0000, 0x3FCE9700),
+                                             (0x3FCE9C00, 0x3FCEEE34), (0x3FCF0000, 0x3FCF8000)])
         # What ram.ld places has a fixed entry that the linker checks, with no gap between data and stack.
         linked = {b.name: b for b in model.buffers if not b.symbols}
         self.assertEqual(sorted(linked), ["resident-code", "small-state", "stack"])

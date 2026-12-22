@@ -403,10 +403,13 @@ def outputs(model, placed):
         if b.check:
             text = b.check.replace("{at}", f"0x{at:08X}").replace("{end}", f"0x{at + size:08X}")
             ld.append(f'    ASSERT({text}, "ram plan: {b.name} is outside its place")')
-    data = [f"X(0x{s.lo:08X}u, 0x{s.hi:08X}u)" for s in segments_of(model.ranges, model.holes) if "data" in s.uses]
+    # Code is cut out like a hole: nothing may be read over it.
+    code = [(placed[b.name][0], sum(placed[b.name])) for b in model.buffers if b.use == "code"]
+    data = [f"X(0x{s.lo:08X}u, 0x{s.hi:08X}u)"
+            for s in segments_of(model.ranges, model.holes + code) if "data" in s.uses]
     for comment, name, rows in (("Address and size of every placed buffer, to clear before first use. Whole words.",
                                  "RAM_PLAN_BUFFERS", table),
-                                ("Start and end of the data RAM, holes left out.", "RAM_DATA_RANGES", data)):
+                                ("Start and end of the data RAM, holes and code left out.", "RAM_DATA_RANGES", data)):
         header += ["", f"/* {comment} */", " \\\n    ".join([f"#define {name}(X)"] + rows)]
     ld.append("}")
     header += ["", "#endif"]
