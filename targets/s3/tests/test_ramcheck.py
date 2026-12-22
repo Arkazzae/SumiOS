@@ -224,6 +224,30 @@ class Check(unittest.TestCase):
                 code = {inside: l32r_bytes(inside, TEXT)}
                 self.assertEqual(ramcheck.check(image([DISABLE_I, IROM], code=code), disassemble), [])
 
+    def test_pointer_in_a_used_register(self):
+        """A register does not keep a constant that something else wrote over
+        or that a call took: what is called then is a pointer."""
+        off, says = [l32r("a8", 0), ("callx8", "a8")], "helper: calls through a pointer"
+        words = [DISABLE_I, AT["s3_fault"]]
+        member, copy = ("l32i.n", "a8, a2, 8"), ("mov.n", "a8, a3")
+        for name, body in {
+            "a member after a ROM call": [member, ("callx8", "a8")],
+            "a member after a call": [l32r("a8", 1), ("callx8", "a8"), member, ("callx8", "a8")],
+            "written over before the call": [l32r("a8", 1), member, ("callx8", "a8")],
+            "taken by the call": [l32r("a8", 1), ("call8", f"{AT['s3_fault']:x} <s3_fault>"), ("callx8", "a8")],
+            "a copy of a pointer": [("l32i.n", "a3, a2, 8"), copy, ("callx8", "a8")],
+            "set again in a loop": [l32r("a3", 1), ("callx8", "a3"), ("l32i.n", "a3, a2, 8")],
+        }.items():
+            with self.subTest(name=name):
+                self.wrong(says, words, helper=off + body)
+        for name, body in {
+            "a store reads it": [l32r("a8", 1), ("s32i.n", "a8, a2, 0"), ("callx8", "a8")],
+            "kept over a call": [l32r("a3", 1), ("callx8", "a3"), ("callx8", "a3")],
+            "a copy of a constant": [l32r("a3", 1), copy, ("callx8", "a8")],
+        }.items():
+            with self.subTest(name=name):
+                self.wrong(None, words, helper=off + body)
+
     def test_vectors(self):
         moved = {**AT, "idle_vectors": FAR}
         self.wrong(f"idle_vectors is at 0x{FAR:08X}", elf=dict(functions=moved))

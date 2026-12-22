@@ -35,6 +35,9 @@ LINE = re.compile(r"^([0-9a-f]+):\t([0-9a-f]+) *\t([a-z0-9.]+)(?:\t(.*))?$")
 LABEL = re.compile("[0-9a-f]{8}")
 END = re.compile(r"(j|jx|retw?(\.n)?|rf[a-z]+|ill(\.n)?)$")  # Nothing runs into what follows.
 BRANCH = re.compile("j$|b|loop")
+STORE = re.compile(r"(s8i|s16i|s32i|s32ri|s32e|ssi|wsr|wur)(\.|$)")  # Reads its first operand.
+CALL = re.compile("callx?([048]|12)$")
+REGISTER = re.compile("a([0-9]|1[0-5])$")
 
 
 def within(at, span):
@@ -46,6 +49,12 @@ def instructions(listing):
     found = (LINE.match(line.rstrip()) for line in listing.splitlines())
     return {int(m[1], 16): (len(m[2]) // 2, m[3], [o.strip() for o in (m[4] or "").split("<")[0].split(",")])
             for m in found if m}
+
+
+def written(mnemonic, operands):
+    """Whether the instruction may write its first operand, a register."""
+    return bool(REGISTER.match(operands[0]) and not (STORE.match(mnemonic) or BRANCH.match(mnemonic) or
+                                                     mnemonic.startswith("call")))
 
 
 def follow(start, end, disassemble, entries=()):
@@ -187,8 +196,12 @@ def check(elf, disassemble, planned=True):
         body, unread = follow(f.value, f.value + f.size, disassemble, entries)
         # A slot that nothing fills holds zeroes.
         wrong += [f"{f.name} {what}" for what in unread if not (handlers and "cannot be read" in what)]
-        loaded = {}  # Register: the constant last loaded into it.
+        loaded = {}  # Register: the constant that it holds.
         targets = []
+        # A register that something else writes too, maybe further down in a
+        # loop. One that a call does not keep is set anew before each call.
+        kept = {operands[0] for _, mnemonic, operands in body
+                if mnemonic != "l32r" and written(mnemonic, operands) and int(operands[0][1:]) < 8}
         for at, mnemonic, operands in body:
             if mnemonic == "l32r":
                 literal = int(operands[1], 16)
@@ -201,7 +214,7 @@ def check(elf, disassemble, planned=True):
                 elif within(value, CODE) and value in functions:
                     targets.append(value)
             elif mnemonic.startswith("callx"):
-                value = loaded.get(operands[0])
+                value = None if operands[0] in kept else loaded.get(operands[0])
                 if value is None:
                     wrong.append(f"{f.name}: calls through a pointer at 0x{at:08X}")
                 elif not within(value, ROM):
@@ -212,6 +225,13 @@ def check(elf, disassemble, planned=True):
                     targets.append(target)
             elif mnemonic == "jx" and not handlers:  # MOVSP's goes on in the ROM.
                 wrong.append(f"{f.name}: jumps through a register at 0x{at:08X}")
+            call = CALL.match(mnemonic)
+            if call:  # The callee's registers begin there.
+                loaded = {r: value for r, value in loaded.items() if int(r[1:]) < int(call[1])}
+            elif mnemonic in ("mov", "mov.n") and operands[1] in loaded:
+                loaded[operands[0]] = loaded[operands[1]]
+            elif mnemonic != "l32r" and written(mnemonic, operands):
+                loaded.pop(operands[0], None)
         for target in targets:
             if target in functions:
                 queue.append(functions[target])
