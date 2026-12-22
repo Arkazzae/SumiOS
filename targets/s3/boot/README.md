@@ -256,6 +256,7 @@ the ROM banner and ordered UART0 output.
 | fallback.raw | One bit changed in primary data | Rescue reaches the RAM desktop and leaves a writable disk byte-for-byte unchanged |
 | trial.raw | Two software resets, the second after a watchdog interrupt | Confirmed primary restarts, then the unconfirmed primary is skipped and rescue starts |
 | stops.raw | A [confirmed primary that resets itself](stops_test.c) on every start | Three starts, then the loader's `S3:stopped three times` and the rescue with its message |
+| rtc.raw | The [clock's record in RTC memory](rtc_test.c) over two resets of the core | The clock starts unset, then goes on twice |
 | rejected.raw | One bit changed in each program | Loader emits `S3:halt` and remains silent for at least one second |
 
 The [graphics benchmark](../../../tests/device/bench/README.md) probes

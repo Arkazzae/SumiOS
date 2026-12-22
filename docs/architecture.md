@@ -93,7 +93,7 @@ A system that was accepted and then stops three times in a row opens the rescue.
 
 ## Time and radios
 
-The clock is set by hand, to one of the cities in [`components/shell/src/cities.c`](../components/shell/src/cities.c), each with its offset and summer time rule. It is lost at a restart, the city stays.
+The clock is set by hand, to one of the cities in [`components/shell/src/cities.c`](../components/shell/src/cities.c), each with its offset and summer time rule. A paired page of the Portal sets it as well, unless the owner turned that off. A restart keeps it, a power cut does not. The city always stays.
 
 The radios are not used. The [Wi-Fi](../targets/s3/wifi/README.md) and [Bluetooth LE](../targets/s3/ble/README.md) drivers of our own are in the tree and run only in tests.
 

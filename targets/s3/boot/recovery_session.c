@@ -1,19 +1,24 @@
 /* QEMU only. Four starts on one disposable disk: a fault in an app, a
  * hang in an app, the factory reset from Settings, and what it left. The
- * vectors, the record in RTC memory, the restarts, the store and the shell
- * are the board's. The emulator does not run the guard's timer until the
- * reserved bit 22 is written (trial_test.c), so this file does that. */
+ * vectors, the records in RTC memory, the restarts, the store and the shell
+ * are the board's, and so is the way of the clock through all four. The
+ * emulator does not run the guard's timer until the reserved bit 22 is
+ * written (trial_test.c), so this file does that. */
 #include "app.h"
 #include "card/apps.h"
+#include "civil.h"
 #include "crash.h"
 #include "desktop.h"
 #include "guard.h"
 #include "keys.h"
 #include "preferences.h"
+#include "rtc.h"
 #include "store.h"
 #include "boot/loader/trial.h"
 #include "uart.h"
 #include <string.h>
+
+#define UTC INT64_C(1797973200000000)
 
 /* RTC memory starts cleared in the emulator. */
 #define BOOT_COUNT (*(volatile uint32_t *)0x50000040)
@@ -48,6 +53,13 @@ __attribute__((noinline)) static void hang(void)
     for (;;) {}
 }
 
+/* The clock set in the first start, seconds later. A restart keeps it. */
+static bool kept(void)
+{
+    int64_t utc = s3_wall_utc();
+    return utc > UTC + 100000 && utc < UTC + 120000000;
+}
+
 /* The keys from the first tile to QR and into it, then 0. */
 static int open_qr(unsigned n)
 {
@@ -59,13 +71,15 @@ static int open_qr(unsigned n)
 int s3_key_typing(bool typing)
 {
     (void)typing;
-    if (!s3_guard_on() || s3_storage() == S3_PENDING)
+    if (!s3_guard_on() || s3_storage() == S3_PENDING || !S3_RTC->period) /* Measured after a second. */
         return 0;
     unsigned n = step++;
     switch (BOOT_COUNT) {
     case FAULT:
-        if (!n)
+        if (!n) {
             s3_app_save("mail", "token", "secret", 6);
+            s3_wall_set_us(UTC);
+        }
         if (open_qr(n))
             return open_qr(n);
         if (strcmp(s3_app_id(), "qr"))
@@ -76,7 +90,7 @@ int s3_key_typing(bool typing)
         break;
     case HANG:
         if (!n) {
-            if (!record(S3_CRASH_FAULT, 0) || *s3_app_id())
+            if (!record(S3_CRASH_FAULT, 0) || *s3_app_id() || !kept())
                 break;
             emit("@recovery-record\n");
             return S3_KEY_ESC; /* The message. */
@@ -94,7 +108,7 @@ int s3_key_typing(bool typing)
             S3_KEY_ENTER, 't', 'h', 'i', 's', S3_KEY_ENTER, S3_KEY_DOWN, S3_KEY_DOWN, S3_KEY_DOWN,
             S3_KEY_DOWN, S3_KEY_ENTER, S3_KEY_RIGHT, S3_KEY_ENTER, S3_KEY_ENTER,
         };
-        if (!n && (!record(S3_CRASH_HANG, 0) || s3_app_load("mail", "token", NULL, 0) != 6))
+        if (!n && (!record(S3_CRASH_HANG, 0) || !kept() || s3_app_load("mail", "token", NULL, 0) != 6))
             break;
         if (n == sizeof keys / sizeof *keys - 1) {
             ++BOOT_COUNT;
@@ -106,7 +120,7 @@ int s3_key_typing(bool typing)
     }
     case FIRST: {
         s3_crash_t c;
-        if (s3_crash_last(&c) || s3_app_load("mail", "token", NULL, 0) ||
+        if (s3_crash_last(&c) || !kept() || s3_app_load("mail", "token", NULL, 0) ||
             s3_app_load(S3_SYSTEM_ID, S3_HOME_KEY, NULL, 0) ||
             s3_app_load(S3_SYSTEM_ID, S3_FRESH_KEY, NULL, 0) != 1 || s3_storage() != S3_FLASH)
             break;

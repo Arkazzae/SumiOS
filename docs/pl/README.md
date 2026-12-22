@@ -12,8 +12,8 @@ Opublikowane [wydania](https://github.com/Arkazzae/SumiOS/releases) i strona ins
 | --- | --- |
 | Na Cardputerze ADV, zainstalowane w pamięci flash | Instalacja, razem z kopią zapisywaną na początku, i start |
 | Na Cardputerze ADV, uruchomione przez USB do pamięci, bez ruszania zainstalowanego systemu | Obraz na ekranie z małym ekranem startowym, odczyt baterii i czujnika ruchu, wykrycie karty pamięci, karta jako [pendrive](usb.md#pendrive) na Macu |
-| Tylko w testach na komputerze lub emulatorze | Przywracanie kopii, apki, ekran główny i Ustawienia, klawisze naciskane ręcznie, słyszalny dźwięk, mikrofon, dioda podczerwieni, Portal USB, klawiatura i mysz USB, aktualizacje |
-| Tego jeszcze nie ma | Wi-Fi, więc żadna apka nie pobierze niczego z internetu, a zegar sam się nie ustawi. Bluetooth. Gotowy system do pobrania |
+| Tylko w testach na komputerze lub emulatorze | Przywracanie kopii, apki, ekran główny i Ustawienia, klawisze naciskane ręcznie, słyszalny dźwięk, mikrofon, dioda podczerwieni, Portal USB, klawiatura i mysz USB, aktualizacje, zegar po restarcie |
+| Tego jeszcze nie ma | Wi-Fi, więc żadna apka nie pobierze niczego z internetu, a zegar ustawiasz ręcznie albo z komputera. Bluetooth. Gotowy system do pobrania |
 
 ## Instalacja
 
@@ -46,7 +46,9 @@ Urządzenie startuje z małym rzędem narzędzi. Naciśnij `H`, żeby ustawić e
 
 <img src="../../tests/screens/first-keys-pl.png" width="240" alt="Warto wiedzieć: G0 to ekran główny, Esc cofa, litery szukają">
 
-Zegar nie przetrwa restartu. Ustaw czas ponownie w **Ustawienia → Czas → Data i czas**. Miasto zostaje.
+Restart systemu nie zatrzymuje zegara. Po wyłączeniu zasilania zegar nie pokazuje godziny. Otwórz wtedy na komputerze [Portal USB](usb.md#pliki-z-przeglądarki), który przekaże swój czas, albo ustaw go w **Ustawienia → Czas → Data i czas**. Miasto zostaje.
+
+Gdy **Ustawienia → Czas → Ustaw automatycznie** jest włączone, komputer poprawia też zegar, który myli się o ponad dwie sekundy. Wyłącz to, żeby zachować czas ustawiony ręcznie.
 
 ## Strony
 

@@ -590,6 +590,9 @@ def main():
     started = ["S3:primary", "@confirmed", "S3:loader"]
     told = [f"F{crc32(stopped):08x}" if line[0] == "F" else line for line in recovery]
     boot(qemu, directory, "stops.raw", [*started * 3, "S3:stopped three times", *told])
+    # The clock's record over two restarts, on the emulator's RTC timer.
+    again = ["S3:loader", "S3:primary", "@rtc-kept"]
+    boot(qemu, directory, "rtc.raw", ["S3:primary", "@rtc-unset", *again, *again])
     boot(qemu, directory, "rejected.raw", ["S3:halt"])
 
 

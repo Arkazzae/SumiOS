@@ -12,7 +12,8 @@ Find the message or what you see.
 | Keys type `;` `.` `,` `/`, not arrows | You are in a text field | Hold `Fn` as well |
 | `Fn` + `-` does nothing | You are inside an app | Press `G0` and change the volume there |
 | No sound | The volume is 0 | On the home screen press `Fn` + `M` or `Fn` + `=` |
-| The clock shows no time | It restarted, and the time is set by hand | **Settings → Time → Date and time** |
+| The clock shows no time | The power was off | Open the [USB Portal](usb.md#files-from-a-browser) on a computer, or **Settings → Time → Date and time** |
+| The clock changes after you set it | A computer with the Portal open corrected it | Turn off **Settings → Time → Set automatically** |
 
 ## Apps
 

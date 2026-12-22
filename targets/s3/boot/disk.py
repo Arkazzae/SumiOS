@@ -129,6 +129,8 @@ def fixtures(directory, apps=False):
     (directory / "trial.raw").write_bytes(compose(LAYOUT, *trial))
     stops = programs(OUT / ("with-apps" if apps else "") / "stops")
     (directory / "stops.raw").write_bytes(compose(LAYOUT, *stops))
+    rtc = programs(OUT / ("with-apps" if apps else "") / "rtc")
+    (directory / "rtc.raw").write_bytes(compose(LAYOUT, *rtc))
     # Change one byte of payload data in each failed slot. The loader, headers
     # and expected digests stay identical between the three boot cases.
     cases = [("cardputer", ()), ("session", ()), ("disk", ()), ("fallback", (PRIMARY,)),

@@ -221,6 +221,20 @@ async function test(browser, language, pictures) {
 
     await page.locator('.tb').getByRole('button', { name: w.logout, exact: true }).click()
     await page.locator('.pair-form').waitFor()
+
+    // Without a clock the device takes the computer's, once, and the page shows it.
+    await control('unset')
+    let offers = 0
+    page.on('request', r => { offers += r.url().includes('/api/time') })
+    await page.locator('.pair-form input').first().click()
+    await page.keyboard.type(await control('code'))
+    if (await page.locator('.pair-form').count()) await page.keyboard.press('Enter').catch(() => {})
+    await desktop()
+    await page.waitForFunction(async () => Math.abs((await (await fetch('/api/status')).json()).time - Date.now() / 1000) < 60)
+    await page.waitForFunction(() => document.querySelector('.clock').textContent.includes(
+      String(new Date(Date.now() + 3600000).getUTCHours()).padStart(2, '0')))
+    await page.waitForTimeout(1000)
+    assert.equal(offers, 1)
     const end = await smooth('the end')
     console.log('ok', engine, language, `${end.requests} requests, at most ${end.most} at once`)
     await page.close()

@@ -12,7 +12,8 @@ Znajdź komunikat albo to, co widzisz.
 | Klawisze piszą `;` `.` `,` `/`, a nie strzałki | Jesteś w polu tekstowym | Przytrzymaj też `Fn` |
 | `Fn` + `-` nic nie robi | Jesteś w apce | Naciśnij `G0` i tam zmień głośność |
 | Brak dźwięku | Głośność jest na zero | Na ekranie głównym naciśnij `Fn` + `M` albo `Fn` + `=` |
-| Zegar nie pokazuje godziny | Było uruchomienie od nowa, a czas ustawia się ręcznie | **Ustawienia → Czas → Data i czas** |
+| Zegar nie pokazuje godziny | Zasilanie było wyłączone | Otwórz [Portal USB](usb.md#pliki-z-przeglądarki) na komputerze albo **Ustawienia → Czas → Data i czas** |
+| Zegar zmienia się po ustawieniu | Poprawił go komputer z otwartym Portalem | Wyłącz **Ustawienia → Czas → Ustaw automatycznie** |
 
 ## Apki
 

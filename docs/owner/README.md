@@ -12,8 +12,8 @@ The published [releases](https://github.com/Arkazzae/SumiOS/releases) and the in
 | --- | --- |
 | On a Cardputer ADV, installed in its flash | Installing, with the backup it saves first, and starting |
 | On a Cardputer ADV, started over USB into memory, with the installed system left alone | The picture on the screen with the small start screen, reading the battery and the motion sensor, detecting the memory card, the card as a [USB drive](usb.md#usb-drive) on a Mac |
-| Only in tests on a computer or an emulator | Restoring a backup, apps, the home screen and Settings, the keys by hand, sound you can hear, the microphone, the infrared light, the USB Portal, the USB keyboard and mouse, updates |
-| Not there yet | Wi-Fi, so no app gets anything from the internet and the clock does not set itself. Bluetooth. Downloads of a ready system |
+| Only in tests on a computer or an emulator | Restoring a backup, apps, the home screen and Settings, the keys by hand, sound you can hear, the microphone, the infrared light, the USB Portal, the USB keyboard and mouse, updates, the clock over a restart |
+| Not there yet | Wi-Fi, so no app gets anything from the internet and the clock has to be set by hand or by a computer. Bluetooth. Downloads of a ready system |
 
 ## Install
 
@@ -46,7 +46,9 @@ The device starts with a small row of tools. Press `H` to set up the home screen
 
 <img src="../../tests/screens/first-keys-en.png" width="240" alt="Good to know: G0 for home, Esc for one step back, letters to search">
 
-The clock does not survive a restart. Set the time again in **Settings → Time → Date and time**. The city stays.
+The clock goes on over a restart of the system. After the power was off it shows no time. Then open the [USB Portal](usb.md#files-from-a-browser) on a computer, which brings its time, or set it in **Settings → Time → Date and time**. The city stays.
+
+With **Settings → Time → Set automatically** on, the computer also corrects a clock that is wrong by more than two seconds. Turn it off to keep a time you set yourself.
 
 ## Pages
 

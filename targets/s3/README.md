@@ -513,6 +513,7 @@ that the system uses is stored as 0, as it may be a piece of data.
 | 0x50000040 | Test images only |
 | 0x50000080, 108 bytes | The loader's handoff |
 | 0x50000100, 188 bytes | The last crash and the current run |
+| 0x500001C0, 40 bytes | [The clock](#the-clock-over-a-restart) |
 
 The confirmed system's restarts are not failed trials: the pending flag is
 already clear. An app that crashes is never opened by itself. For a system
@@ -560,6 +561,29 @@ bytes in hex, then 0 after the first picture or 1 at the end of a QEMU session.
 The [emulator's runner](boot/emulator/run.py) fails over 10,240 bytes and prints
 the figure. The use before the fill is not measured, and only the paths that a
 run takes are.
+
+## The clock over a restart
+
+[`rtc.c`](rtc.c) keeps the time in RTC slow memory together with the count of
+the RTC timer, which goes on through every reset but a power-up. The record
+has a checksum and a magic for its layout. It is renewed every ten seconds and
+at once when the clock was set. The timer counts an RC oscillator of about
+136 kHz that differs by per cents between chips, so the ten seconds between
+two records also measure its rate against the crystal. The first measurement
+takes one second after a power-up. A time set and lost to a reset before that
+is not guessed.
+
+A start takes the time from the record when the reset cause is one of the core
+or the CPU: a restart by the system, a fault, a watchdog or the USB host. After
+a power-up, a brown-out or another layout the clock is unset, and also when the
+restart took longer than an hour, since the oscillator drifts with the
+temperature. A factory reset keeps the time.
+
+Before `@sumios-s3-running` the system sends one line over USB serial:
+`C`, the reset cause, the measured period of a tick in us / 2^20 (0 for none)
+and the time in UTC seconds (0 for none), all in hexadecimal.
+
+What such a clock counts for is in [the services' notes](svc/README.md#what-a-clock-proves).
 
 ## Factory reset
 

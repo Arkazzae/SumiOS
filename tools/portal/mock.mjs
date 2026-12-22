@@ -681,20 +681,17 @@ export function createPortal(options = {}) {
   const initialApp = o.screen === 'test' ? '' : o.screen.replace(/\/$/, '').split('/').pop()
   const nameOf = a => a.names?.[o.language] || a.name
   let running = null // {id, name} of the app on the simulator's screen.
-  // Without a clock until a page brings the time, when asked for. Otherwise it is right.
-  let clock = !o.unset
+  // Its clock is this computer's, so it never needs the page's.
   function takeTime(req, res, q) {
     req.resume()
     const utc = Number(q.get('utc') ?? NaN), ms = Number(q.get('ms') ?? 0)
     if (!Number.isInteger(utc) || utc < 0 || !Number.isInteger(ms) || ms < 0 || ms > 999)
       return fail(res, 400, 'bad_request')
-    const taken = !clock && utc >= 1767225600 && utc < 4102444800
-    clock ||= taken
-    return api(res, 200, { taken, time: status().time })
+    return api(res, 200, { taken: false, time: status().time })
   }
   function status() {
     return {
-      version: o.version, language: o.language, time: clock ? Math.floor(now() / 1000) : 0,
+      version: o.version, language: o.language, time: Math.floor(now() / 1000),
       zone: -new Date(now()).getTimezoneOffset(),
       battery: { percent: 78, charging: false }, usb: true, wifi: null,
       app: running, dev: o.dev,

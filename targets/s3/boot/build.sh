@@ -85,6 +85,10 @@ mkdir -p "$dir/stops"
 program "$dir/stops/primary" --cold boot/stops_test.c
 cp "$dir/rescue.bin" "$dir/stops/rescue.bin"
 sh boot/loader/build.sh "$dir/stops/primary.bin" "$dir/stops/rescue.bin" "$dir/stops"
+mkdir -p "$dir/rtc"
+program "$dir/rtc/primary" --cold boot/rtc_test.c rtc.c clock.c memory.c
+cp "$dir/rescue.bin" "$dir/rtc/rescue.bin"
+sh boot/loader/build.sh "$dir/rtc/primary.bin" "$dir/rtc/rescue.bin" "$dir/rtc"
 session="boot/input.c boot/session.c -DS3_ADC_TEST -DS3_I2S_TEST -DS3_AUDIO_SESSION
          -Wl,--wrap=s3_battery_step,--wrap=s3_bus_write"
 if [ "$#" -eq 1 ]; then

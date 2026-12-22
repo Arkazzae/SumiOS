@@ -96,6 +96,14 @@ to use [serial transfer](../transfer.md).
   the keys. A POST names the `version` that the browser has seen, which is
   the settings themselves in one number. The answer leaves out what this
   build has no call for, and the window hides it.
+* `POST /api/time?utc=&ms=` offers the computer's clock, which the page does
+  once when it opens and the device's is more than a second and a half off.
+  [`civil.c`](../civil.c) takes it when the clock is not set, or when it is
+  wrong by more than two seconds and the owner has left **Set automatically**
+  on. The build's day and the end of 2099 are the limits. The time on the way
+  is not added: it is milliseconds, and the clock shows seconds. The answer
+  says whether it was `taken`. It proves as little as a time typed in, see
+  [what a clock proves](../svc/README.md#what-a-clock-proves).
 * Nothing serves or changes `/accounts`, `/vpn`, `/chat.txt` or
   `/link.txt`, and no listing names them. The
   [card layer](../card/README.md) refuses them to everyone but the

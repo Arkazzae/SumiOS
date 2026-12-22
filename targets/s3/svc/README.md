@@ -134,6 +134,22 @@ pushes an earlier turn back.
   wall clock in [`civil.c`](../civil.c). No link is attached on the
   Cardputer yet.
 
+### What a clock proves
+
+The time comes from SNTP, from a hand on the keys, from a computer with a
+paired page of the [USB Portal](../net/README.md), or from
+[RTC memory after a restart](../README.md#the-clock-over-a-restart).
+
+| Use | Counts |
+| --- | --- |
+| Dates of certificates (`svc_trust`), what the clock shows, dates on the card | Any of them. A clock that is not set refuses every host. |
+| Expiry of signed descriptions (`update_now`), the start of the VPN | Only SNTP in this run: `svc_net_clock_set`. |
+
+A time of the other three kinds never sets `svc_net_clock_set`, also when SNTP
+had set the clock before the restart. So with **Set automatically** on, the
+first connection asks for the time even if it was asked for a minute before the
+restart. SNTP takes the clock over whenever it answers.
+
 ## The seam
 
 [`network.c`](network.c) and [`download.c`](download.c) implement

@@ -225,6 +225,8 @@ It removes an app together with its account. To add or update one from a `.app` 
 
 ### Settings and accounts
 
+When you open the page it offers the Cardputer the computer's time. The Cardputer takes it if its clock is not set, or if it is wrong by more than two seconds and **Set automatically** in its Settings is on. The time zone stays that of the city on the Cardputer.
+
 **Settings** has the brightness, the volume, when the screen turns off, the time zone and the language. With the home screen it also has the clock's look and format, the always-on clock and the icons.
 
 **Settings → App accounts** holds the accounts of Mail, Nami, News, GitHub, Docker, FTP and SSH and of apps that [declare their hosts](reference/app-json.md#network). The account editor never returns stored secrets. You can also edit the [sample profiles](../examples/accounts/) and copy the ones you need to `/accounts` on the card. Passwords, tokens and keys on the microSD are readable to anyone with the card. Pair only trusted clients.
