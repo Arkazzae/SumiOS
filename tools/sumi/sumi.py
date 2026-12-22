@@ -5,7 +5,7 @@ mode, send it a new system and read its log, all over the home network.
     sumi pair 192.168.1.20
     sumi ls /notes
     sumi put photo.png /drawings/
-    sumi push --log
+    sumi push system.bin --log
 
 It follows the portal's HTTP contract, version 1. Python 3.9 or newer, standard library only.
 """
@@ -498,26 +498,17 @@ def cmd_mv(args):
     print(f"{source} -> {target}")
 
 
-def repository_image():
-    """build/sumios.bin of the repository the command runs in."""
-    here = Path.cwd().resolve()
-    for folder in [here, *here.parents]:
-        if (folder / ".git").exists():
-            return folder / "build" / "sumios.bin"
-    raise Failure("Not in a repository. Give the image: sumi push build/sumios.bin", USAGE)
-
-
 def answered(conn, wait=0.3):
     return bool(conn.sock and select.select([conn.sock], [], [], wait)[0])
 
 
 def cmd_push(args):
     device = connect(args)
-    image = Path(args.image) if args.image else repository_image()
+    image = Path(args.image)
     try:
         f = open(image, "rb")
     except OSError as e:
-        raise Failure(f"Cannot read {image}: {e.strerror}. Build the system first.", USAGE)
+        raise Failure(f"Cannot read {image}: {e.strerror}. Give the path of a system image.", USAGE)
     # Asking first saves sending megabytes to a device that would refuse them.
     if not device.call("GET", "/api/dev").get("on"):
         raise Failure(WORDS["dev_off"], NO)
@@ -788,7 +779,7 @@ def parser():
     c.add_argument("source")
     c.add_argument("target")
     c = command("push", cmd_push, "install a system image, in developer mode")
-    c.add_argument("image", nargs="?", help="build/sumios.bin of this repository unless given")
+    c.add_argument("image", help="the system image to send")
     c.add_argument("--log", action="store_true", help="follow the log afterwards")
     command("log", cmd_log, "follow the device's log until Ctrl-C")
     command("logout", cmd_logout, "end this computer's session").add_argument(

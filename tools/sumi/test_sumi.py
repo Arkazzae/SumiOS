@@ -244,7 +244,7 @@ class Test(unittest.TestCase):
     # --- Developer mode ---
 
     def image(self, size=200000):
-        path = self.folder / "sumios.bin"
+        path = self.folder / "system.bin"
         path.write_bytes(os.urandom(size))
         return str(path)
 

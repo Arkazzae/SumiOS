@@ -36,11 +36,11 @@ Card paths are absolute.
 
 ## Developer mode
 
-Only firmware built with developer mode supports `push` and `log`. The standard SumiOS build and the 0.1.0-alpha.4 release leave it out. On a build with developer mode, turn it on in Settings first.
+Only a system with developer mode supports `push` and `log`. The native system does not have it yet. Releases up to 0.1.0-alpha.6 have it only in a build of their own, the standard one leaves it out. On such a build, turn it on in Settings first.
 
 ```sh
-sumi push --log      # build/sumios.bin of this repository, then follow the log
-sumi push other.bin
+sumi push system.bin --log   # install, then follow the log
+sumi push system.bin
 sumi log             # until Ctrl-C; connects again when the device restarts
 ```
 
