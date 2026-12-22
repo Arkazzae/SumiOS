@@ -359,15 +359,17 @@ estimate is 4,416: `fetch` (336) above the `download` path (4,080).
 
 ### Room on the Cardputer
 
-A cold-boot image has 284 KiB of data RAM from 0x3fca0000: resident
-data, then BSS, then the 12 KiB main stack and its 64-byte guard. What
-is left above the stack is spare. `make test-s3-apps` links
-`build/s3/services/primary.elf`: the interactive board with
-`S3_SERVICES` and every network call the apps import linked in
-(`-Wl,-u,...`: Weather, the job layer and Chat). Its link and
-`image.py` fail when it does not fit. That check keeps every buffer in
-this one window. The board that is packaged places its large buffers by the
-[RAM plan](../../../tools/ram/README.md), in more ranges than this.
+The packaged board places its large buffers by the
+[RAM plan](../../../tools/ram/README.md): in the 284 KiB window from
+0x3fca0000, which ends at 0x3fce7000, and in the ranges outside it. The
+small static data, the 12 KiB main stack and its 64-byte guard stand at the
+start of the window. `make test-s3-apps` also links
+`build/s3/services/primary.elf`: the interactive board with `S3_SERVICES`
+and every network call the apps import linked in (`-Wl,-u,...`: Weather,
+the job layer and Chat). It takes the product's plan, so it fails when a
+buffer of that link is missing from the plan or has another size there, and
+when `image.py` or [ramcheck.py](../ramcheck.py) refuses the image. The
+figures below are from the time when everything lay in the one window.
 
 Before the room, that board fitted only because nothing called a
 service, so the linker dropped the pools: BSS 249,680, 40,864 bytes

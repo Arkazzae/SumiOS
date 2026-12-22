@@ -170,6 +170,15 @@ rescue_boot() {
         memory.c "$gfx/src/fill_s3.S" $render
 }
 
+# The plan of a planned image, in a folder of its own, for program(). ram_plan
+# says which: 0 for the product's, else the room for a session's test data.
+ram_places() {
+    ram_dir="$1/ram"
+    ram_room=
+    if [ "$ram_plan" != 0 ]; then ram_room="--room $ram_plan"; fi
+    "$python" -B ../../tools/ram/plan.py $ram_room --write "$ram_dir"
+}
+
 # The interactive board and the diagnostic primary use the same boot path.
 # In package mode neither includes a built-in copy of QR or its translations.
 cold_boot() {
@@ -184,10 +193,7 @@ cold_boot() {
         # ram_plan is set for an image that links all the service objects: the
         # product with 0, an emulator session with room for its test data.
         if [ -n "${ram_plan:-}" ]; then
-            ram_dir="$dir/ram"
-            ram_room=
-            if [ "$ram_plan" != 0 ]; then ram_room="--room $ram_plan"; fi
-            "$python" -B ../../tools/ram/plan.py $ram_room --write "$ram_dir"
+            ram_places "$dir"
             set -- "$@" -DS3_RAM_PLAN ram_start.c ram_table.c
         fi
         set -- "$@" "@${board_objects:-$shared/objects}" "$out"/shell/board/s3shell-*.o -lm
@@ -304,12 +310,14 @@ services_objects() (
 # in (Weather, the job layer behind News, Nami, Mail and FTP, Chat, and
 # the stream player with album pictures for Radio), so the room, the TLS
 # client and the roots are really referenced even without the app table.
-# A link and size check, not packaged.
+# A link and size check, not packaged, with the product's RAM plan.
 services_boot() (
     dir=$1
     services_objects "$dir"
+    ram_plan=0
+    ram_places "$dir"
     program "$dir/primary" --cold --mapped -T boot/rom.ld -I../../components/system/src \
-        effects.c memory.c "$gfx/src/fill_s3.S" $interactive -I$board -I../../sdk \
+        effects.c memory.c "$gfx/src/fill_s3.S" -DS3_RAM_PLAN ram_start.c ram_table.c $interactive -I$board -I../../sdk \
         -I../../components/update/include -I../../components/portal/include \
         -I../../components/audio/include -I../../components/player/include \
         battery.c i2s.c update/verify.c update/auth.c keys.c $keymap card/spi.c usb/mmio.c \
