@@ -42,6 +42,8 @@ MUTANTS = [
     # Times.
     ("window not opened early", "? BLE_PERIPHERAL_DEAF_US : 0;", "? 0 : 0;"),
     ("window not longer", "uint32_t window = BLE_PERIPHERAL_DEAF_US + e->window;", "uint32_t window = e->window;"),
+    ("windows in slots too early", ": window <= 2 * WINDOW_LONGEST ? WINDOW_LONGEST", ": 0 ? WINDOW_LONGEST"),
+    ("windows of 2 us taken for granted", "window <= WINDOW_LONGEST ? window\n", "window <= WINDOW_LONGEST ? window / 2\n"),
     ("late kick", "if (!good || distance(p, p->opening) < 2 * KICK_US) {", "if (!good) {"),
     ("kick later than the core allows", "    KICK_US = 175,", "    KICK_US = 140,"),
     ("no time limit", "    p->state = RUNNING;\n    wr(p, KICK, TOP | p->programmed);",

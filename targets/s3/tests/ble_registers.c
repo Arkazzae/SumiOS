@@ -255,8 +255,8 @@ static void kick(uint32_t value)
         return;
     }
     if ((int64_t)(hw.opening - hw.now) < 2 * 153 || counts_down(&hw.forget)) {
-        /* Measured: not a word, and the entry stays in state 1. That it can
-         * still begin later is the assumption to be safe with. */
+        /* Measured: not a word, the entry stays in state 1, and the next one
+         * does not begin either without a reset. */
         hw.late++;
         hw.armed = true;
         state(1);

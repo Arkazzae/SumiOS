@@ -91,7 +91,9 @@ enum {
     END_US = 60,          /* the core ends an event this long before its limit */
     EXCHANGE_US = 40 + 328 + 150 + 328, /* a packet of 27 octets and our answer */
     ADVERTISING_SLOTS = 8, /* the library's; the event ends by itself before */
-    WINDOW_UNIT_US = 1,   /* or 2: then every window is twice as long as asked */
+    /* The window's field counted 2 us in a scan [measured]. In a connection
+     * nobody has looked, so it is filled as if it counted 1: at 2 a silent event
+     * listens twice as long as asked, never too short. */
     WINDOW_LONGEST = 0x3fff,
     SLOT_US = 625,
     HALF_SLOT = 625,      /* in half us */
@@ -513,8 +515,9 @@ static void describe(ble_peripheral_t *p, const ble_radio_event_t *e)
     cs[CS_SEQUENCE] |= (uint16_t)((l->nesn ? NESN : 0) | (l->sn ? SN : 0) |
                                   (l->last == 1 && !p->blind ? LAST_EMPTY : 0));
     uint32_t window = BLE_PERIPHERAL_DEAF_US + e->window;
-    cs[CS_WINDOW] = (uint16_t)(window <= WINDOW_LONGEST * WINDOW_UNIT_US
-                                   ? (window + WINDOW_UNIT_US - 1) / WINDOW_UNIT_US
+    /* What the field means in slots is open, so that form is the last resort. */
+    cs[CS_WINDOW] = (uint16_t)(window <= WINDOW_LONGEST ? window
+                               : window <= 2 * WINDOW_LONGEST ? WINDOW_LONGEST
                                    : IN_SLOTS | (window + SLOT_US - 1) / SLOT_US);
     /* Down to whole slots, but never too short for one exchange at the end
      * of the window. */

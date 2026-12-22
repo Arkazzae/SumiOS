@@ -443,6 +443,27 @@ static void variants(void)
     CHECK(central.answered < 10 && hw.unheard > 40);
 }
 
+/* What goes into the control structure for a window, 100 us of deaf time
+ * included: never less than asked at 1 us per unit, as long as that fits, and
+ * the form in slots only where the other cannot reach at 2. */
+static void windows(void)
+{
+    static const struct { uint32_t window; uint16_t field; } WANT[] = {
+        {40, 140}, {16283, 16383}, {16284, 16383}, {32666, 16383}, {32667, 1 << 15 | 53}, {60000, 1 << 15 | 97}};
+    CHECK(link_up());
+    CHECK_EQ(driver.state, WAITING);
+    ble_radio_event_t e = *driver.event;
+    for (unsigned i = 0; i < sizeof WANT / sizeof WANT[0]; i++) {
+        CHECK(radio.cancel(&driver, false));
+        e.window = WANT[i].window;
+        e.start = radio.now(&driver) + 5000;
+        radio.start(&driver, &e);
+        CHECK_EQ(driver_memory.control[13], WANT[i].field);
+        /* The event outlasts the window asked for. */
+        CHECK(driver_memory.control[16] * 625u >= 100 + e.window + 846 + 60);
+    }
+}
+
 /* The core's 28 bits of half slots wrap once a day. */
 static void wrap(void)
 {
@@ -891,6 +912,7 @@ int main(void)
     starting();
     advertising();
     variants();
+    windows();
     wrap();
     trouble();
     power_gone();
