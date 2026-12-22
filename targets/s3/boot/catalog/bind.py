@@ -118,9 +118,7 @@ if __name__ == "__main__":
         for name in NAMES[1:]:
             folder = ROOT / "apps" / name
             info = json.loads((folder / "app.json").read_text())
-            icon = info["icon"]
-            path = folder / icon
-            data = icon_bytes(path if path.is_file() else ROOT / "brand/icons" / icon)
+            data = icon_bytes(folder, info["icon"])
             print(f"static const uint8_t {name}_data[] = {{" + ",".join(map(str, data)) + "};")
             print(f"static const gfx_icon_t {name}_icon = {{{name}_data}};")
             if info.get("cover"):
