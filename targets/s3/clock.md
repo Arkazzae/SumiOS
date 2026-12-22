@@ -45,9 +45,9 @@ reset are core resets, which reset these registers too [external: TRM
 table 7.1-1]. A reset of the CPU alone keeps them, so the PLL can still
 be the source then.
 
-Not yet seen on a board: `s3_clock_mhz` knows no 20 MHz, so
-the system and the rescue would both stop at `!clock` after a real boot
-from flash. The loader runs at 20 MHz as well.
+Not yet seen on a board. `s3_clock_mhz` knows no 20 MHz, so a system that
+only looked at the registers would stop at `!clock` after a real boot from
+flash. The loader runs at 20 MHz.
 
 ## PLL
 
@@ -89,7 +89,7 @@ register 6, the RTC code in register 4, and bit 7 selects them.
 
 - A code step is about 20 mV. The voltage at a code differs from chip to
   chip [header].
-- eFuse block 2 holds what the factory measured: the voltage at code 20
+- eFuse block 1 holds what the factory measured: the voltage at code 20
   and the step, for both regulators, and the lowest code the digital
   domain passed with. With them the reference picks the lowest digital
   code that reaches its target for 240 MHz, at most three above the
@@ -117,15 +117,19 @@ call at 240 MHz changes nothing.
 
 1. Source to the crystal, then divider 1. Read back. If the source did
    not move (QEMU), stop here and report what runs.
-2. Regulator codes, 40 us, all LDO slaves on.
-3. PLL power, 480 MHz selected, calibration open. Write the settings that
-   differ. Wait for done and then for the lock, both with a limit. Hold the
+2. PLL power, 480 MHz selected, calibration open. Write the settings.
+   Wait for done and then for the lock, both with a limit. Hold the
    calibration stopped.
-4. Speed 240 MHz, then the source to the PLL. Read back.
+3. Speed 80 MHz, then the source to the PLL. Read back.
 
-A failure in 3 or 4 leaves the crystal, divided by 1. The system starts
+A failure in 2 or 3 leaves the crystal, divided by 1. The system starts
 at 40 MHz with everything but the radio. The rescue does only
 step 1: it must not depend on the PLL.
+
+80 MHz needs no change of the supply: Espressif's boot loader runs every
+ESP32-S3 at 80 MHz from the PLL before anything has written a regulator
+code [header: `bootloader_clock_init.c`, `rtc_clk.c`; `rtc_init.c` runs later,
+in the application].
 
 ## Flash and cache
 

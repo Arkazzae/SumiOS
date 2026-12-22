@@ -144,9 +144,10 @@ The descriptors and buffers must be in internal RAM that DMA reaches,
 
 * **Clock.** The CPU must run from the PLL, or the start fails with
   `S3_RADIO_BAD_CLOCK`: only then is the APB clock 80 MHz. The native system
-  keeps the clock the boot ROM set. A start reads the clock once and counts
-  its delays in cycles, so the clock may change only while the radio is off,
-  that is while `s3_phy_owner()` says free.
+  switches to the PLL [at its start](../../clock.md). When that fails it runs
+  at 40 MHz, without the radio. A start reads the clock once and counts its
+  delays in cycles, so the clock may change only while the radio is off, that
+  is while `s3_phy_owner()` says free.
 * **Random.** `vault_random` fits the hook. It uses the PHY's own code for the
   analog bus, and no ROM routine
   ([phy.md, "Who uses the analog bus"](phy.md#who-uses-the-analog-bus)). It

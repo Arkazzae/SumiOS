@@ -221,9 +221,10 @@ of room for their test data, `hid` 5,120 (`plan.py --room`), which moves the
 stack and the music player. `voice`, `vault`, `portal`, `card` and `recovery`
 do not link the service objects, keep the old layout and do not cover the
 plan.
-The RAM build requires the 40 MHz crystal.
-Cold boot also accepts the ROM's 80, 160 or 240 MHz PLL settings. Delays
-and elapsed milliseconds use the selected frequency.
+The RAM build requires the 40 MHz crystal of the ROM's download mode. A cold
+boot [sets the CPU clock itself](clock.md) before anything counts cycles.
+The rescue stays on the crystal. Delays and elapsed milliseconds use the
+frequency that then runs.
 
 The [scheduler](scheduler.c) runs callbacks cooperatively on the same
 stack. It accounts for elapsed time before polling input every 4 ms.

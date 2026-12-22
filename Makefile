@@ -43,7 +43,7 @@ TESTS   += $(BUILD)/test_portal_store_usb
 TESTS   += $(BUILD)/test_s3_keys $(BUILD)/test_s3_launcher $(BUILD)/test_s3_loader
 TESTS   += $(BUILD)/test_s3_boot
 TESTS   += $(BUILD)/test_s3_scheduler $(BUILD)/test_s3_store $(BUILD)/test_s3_motion $(BUILD)/test_s3_battery
-TESTS   += $(BUILD)/test_s3_guard $(BUILD)/test_s3_ram_start
+TESTS   += $(BUILD)/test_s3_guard $(BUILD)/test_s3_ram_start $(BUILD)/test_s3_clock
 TESTS   += $(BUILD)/test_s3_ir $(BUILD)/test_s3_fiber $(BUILD)/test_s3_svc $(BUILD)/test_s3_svc_stack $(BUILD)/test_s3_svc_room
 TESTS   += $(BUILD)/test_s3_svc_store
 TESTS   += $(BUILD)/test_s3_lockstep $(BUILD)/test_s3_svc_apps $(BUILD)/test_s3_svc_mail $(BUILD)/test_s3_svc_jobs $(BUILD)/test_s3_svc_play
@@ -80,7 +80,7 @@ TESTS   += $(BUILD)/test_s3_ram_map $(BUILD)/test_s3_ram_map_results
 HEADERS := $(wildcard components/*/include/*/*.h components/*/src/*.h tests/*.h tools/*/*.h \
            sdk/*.h sdk/include/*.h sdk/include/*/*.h)
 
-.PHONY: test clean test-s3-host test-s3-ota test-s3-interop test-s3-ssh-interop test-s3-wg-interop test-s3-wifi test-s3-wifi-mutants test-s3-ble test-s3-ble-mutants s3-ble test-s3-isolated test-s3-vectors
+.PHONY: test clean test-s3-host test-s3-clock-mutants test-s3-ota test-s3-interop test-s3-ssh-interop test-s3-wg-interop test-s3-wifi test-s3-wifi-mutants test-s3-ble test-s3-ble-mutants s3-ble test-s3-isolated test-s3-vectors
 test: $(TESTS) test-s3-phy-quiet test-s3-host test-s3-interop test-s3-wifi test-s3-ble test-s3-vectors
 	@fail=0; for t in $(TESTS); do \
 	  if $$t; then echo "ok    $$(basename $$t)"; else echo "FAIL  $$(basename $$t)"; fail=1; fi; \
@@ -552,6 +552,17 @@ $(BUILD)/test_s3_svc_ssh: targets/s3/tests/test_svc_ssh.c targets/s3/svc/ssh.c t
 	    targets/s3/tests/ssh_server.c targets/s3/ssh/ssh.c targets/s3/ssh/packet.c targets/s3/ssh/ed25519.c \
 	    $(filter-out %/music.c,$(S3_SVC_MAIL)) $(addprefix $(@D)/svc_apps/ssh-,direct.o feeds.o api.o ftp.o mail.o) \
 	    $(S3_TLS) $(OBJECTS) $(LDLIBS) -lssl -lcrypto -lpthread
+
+# The clock start against a register model that fails on a wrong order.
+# It includes the source, and checks that runtime.c takes its answer.
+$(BUILD)/test_s3_clock: targets/s3/tests/test_clock.c targets/s3/clock.c targets/s3/clock.h \
+                        targets/s3/runtime.c tests/test.h
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) $(SAN) -o $@ $<
+
+# Breaks the clock start in a copy and expects its test to fail.
+test-s3-clock-mutants:
+	CC="$(CC)" $(PYTHON) -B targets/s3/tests/clock_mutants.py
 
 $(BUILD)/test_s3_scheduler: targets/s3/tests/test_scheduler.c targets/s3/scheduler.c \
                             targets/s3/scheduler.h tests/test.h

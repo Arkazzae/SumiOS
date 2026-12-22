@@ -1,7 +1,8 @@
 #pragma once
 
-/* Preserve the ROM's clock setup. SYSCLK_CONF selects XTAL or PLL,
- * CPU_PER_CONF selects the CPU frequency when running from the PLL. */
+/* The CPU clock that SYSCLK_CONF and CPU_PER_CONF describe, 0 for one the
+ * system does not run at. A boot from flash enters with such a one, the
+ * crystal divided by 2: see s3_clock_start and clock.md. */
 static inline unsigned s3_clock_mhz(unsigned sys, unsigned cpu)
 {
     if (!(sys & 0xfff))
@@ -16,10 +17,21 @@ static inline unsigned s3_clock_mhz(unsigned sys, unsigned cpu)
     }
 }
 
-#ifdef S3_COLD_BOOT
+#if defined(S3_COLD_BOOT) || defined(S3_CLOCK_SWITCH)
 extern unsigned s3_ticks_us;
+
+/* Take the CPU from whatever the ROM left to its full speed, or to the
+ * 40 MHz crystal when that fails and in the rescue. Returns the MHz it then
+ * runs at, for s3_ticks_us. Call it before anything counts cycles. */
+unsigned s3_clock_start(void);
 #else
+/* An image loaded over USB keeps the 40 MHz of the ROM's download mode. */
 enum { s3_ticks_us = 40 };
+
+static inline unsigned s3_clock_start(void)
+{
+    return s3_clock_mhz(*(volatile unsigned *)0x600c0060, *(volatile unsigned *)0x600c0010);
+}
 #endif
 
 /* One CCOMPARE1 alarm. Return one on an interrupt, zero for an expired deadline. */

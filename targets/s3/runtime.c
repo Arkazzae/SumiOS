@@ -59,8 +59,6 @@ extern bool s3_recovery_check(void);
 #endif
 
 #define REG(a) (*(volatile unsigned *)(a))
-#define CLOCK_SOURCE REG(0x600c0060)
-#define CPU REG(0x600c0010)
 #define PER_MS (s3_ticks_us * 1000u)
 extern volatile unsigned stack_guard[];
 
@@ -843,7 +841,7 @@ void probe(unsigned entry)
     if (!s3_recovery_check())
         return;
 #endif
-    unsigned mhz = s3_clock_mhz(CLOCK_SOURCE, CPU);
+    unsigned mhz = s3_clock_start();
 #ifdef S3_COLD_BOOT
     s3_ticks_us = mhz;
 #endif

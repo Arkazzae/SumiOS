@@ -84,7 +84,7 @@ strips="show.c display.c ../../components/board/src/sweep.c"
 render="$desktop $out/labels.c $qr_sources $stream"
 numbers="$gfx/src/number.c $gfx/assets/digits.c"
 board=../../components/board/src
-drivers="runtime.c scheduler.c idle.S bus.c panel.c $awake -I$board -I../../components/system/src
+drivers="runtime.c clock.c scheduler.c idle.S bus.c panel.c $awake -I$board -I../../components/system/src
          $board/bmi270.c $board/bmi270_config.c"
 mapped_sources="$calendar $files $player $desktop ir.c $numbers $package_fonts $vault vault_engine.c $hid svc/offline.c -I../../sdk
                 boot/catalog/map.c boot/catalog/xip.c boot/catalog/absent.c boot/loader/sha256.c

@@ -10,7 +10,8 @@ import ramcheck
 
 TEXT, DATA, IROM = 0x40380000, 0x3FCA0000, 0x42100000
 ROM = 0x4000186C
-NAMES = ("s3_ram_start", "s3_fault_stop", "s3_fault_record", "s3_fault", "helper")
+NAMES = ("s3_ram_start", "s3_fault_stop", "s3_fault_record", "s3_fault", "s3_clock_start",
+         "helper")
 AT = {name: TEXT + 0x100 + 0x40 * i for i, name in enumerate(NAMES)}
 
 
