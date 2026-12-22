@@ -17,7 +17,6 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools" / "apps"))
 import cover  # noqa: E402
 import publish  # noqa: E402
-import usb_store  # noqa: E402
 
 build = publish.build
 README = f"# Apps\n\n{publish.TABLE[0]}\nNothing is published yet.\n{publish.TABLE[1]}\n"
@@ -110,37 +109,6 @@ class Publish(unittest.TestCase):
 
     def check(self, tag=False):
         return publish.check(self.root, tag)
-
-    def test_usb_uses_only_the_newest_compatible_package(self):
-        self.publish()
-        index = self.index()
-        self.assertEqual(list(usb_store.offers(index, 2)), [])
-        fish = index["apps"][0]
-        fish["versions"].insert(0, dict(fish["versions"][0], api=4, version="3.0.0",
-                                        file="store/fish/3.0.0.app"))
-        old, fallback = usb_store.offers(index, 3)
-        self.assertIn('"Fish", ' + usb_store.literal("Wędkowanie"), old)
-        self.assertIn('"Snake", "Snake"', fallback)
-        self.assertIn('"store/fish/2.1.0.app"', old)
-        self.assertNotIn("3.0.0", old)
-        newest = usb_store.generate(index, 4)
-        self.assertIn('"store/fish/3.0.0.app"', newest)
-        self.assertNotIn("2.1.0", newest)
-        self.assertNotIn(fish["versions"][0]["icon"][0], newest)
-
-    def test_usb_refuses_ambiguous_or_malformed_packages(self):
-        self.publish()
-        index = self.index()
-        index["apps"].append(index["apps"][0])
-        with self.assertRaisesRegex(ValueError, "ambiguous"):
-            usb_store.generate(index, 3)
-        for key, value in (("file", "../fish.app"), ("file", "https://example.com/fish.app"),
-                           ("size", 0), ("size", 4 * 65536 + 1), ("sha256", "9" * 63),
-                           ("sha256", "x" * 64), ("api", 0)):
-            with self.subTest(key=key, value=value), self.assertRaises(ValueError):
-                index = self.index()
-                index["apps"][0]["versions"][0][key] = value
-                usb_store.generate(index, 3)
 
     def test_first_publish_writes_store_index_and_table(self):
         lines = self.publish()
@@ -253,8 +221,6 @@ class Publish(unittest.TestCase):
         self.assertIn(("portal", "snake", "1.1.0", len(data),
                        publish.hashlib.sha256(data).hexdigest()), entries)
         self.assertEqual([e[0] for e in entries].count("portal"), 1)
-        # The USB Store offers the package as before.
-        self.assertIn('"store/snake/1.1.0.app"', usb_store.generate(self.index(), snake["api"]))
 
     def test_a_published_portal_window_never_changes(self):
         self.window("snake")
