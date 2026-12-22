@@ -87,17 +87,18 @@ register 6, the RTC code in register 4, and bit 7 selects them.
 | --- | --- | --- |
 | Our board at 240 MHz, all 47 dumps | `9f 9a` | RTC 31, digital 26 [measured] |
 
-- A code step is about 20 mV. The voltage at a code differs from chip to
-  chip [header].
-- eFuse block 1 holds what the factory measured: the voltage at code 20
-  and the step, for both regulators, and the lowest code the digital
-  domain passed with. With them the reference picks the lowest digital
-  code that reaches its target for 240 MHz, at most three above the
-  tested one, and at most two for lower speeds. The RTC code then
-  follows the digital voltage. Chips without this data get a fixed pair
-  [header].
-- The base values of that model exist only in Espressif's source. They
-  are not in this repository.
+- The voltage at a code differs from chip to chip. Block 1 of the eFuse
+  holds the factory's record, laid out in the table below: the voltage at
+  code 20 and the voltage of one code more, for both regulators, each as the
+  distance from a typical chip, and the digital code the chip passed with at
+  240 MHz [external: ESP-IDF `soc/rtc.h`, `rtc_init.c`].
+- The digital code for 240 MHz is the lowest one that gives 1.3 V, but at
+  most three above the tested one. The RTC code is the lowest one that
+  comes within 25 mV of the digital voltage. Both lie in 15 to 31, so no
+  record gives more than 1.327 V [external: the same].
+- Block versions 0.1, 1.1 and later carry the record. A chip without it, or
+  with a tested code below 12, stays at 80 MHz on the supply as it is. The
+  reference takes a fixed pair there, we do not guess.
 - The supply dips when the clock goes up and overshoots when it goes
   down. So on the way up the codes come first, then 40 us, then
   the LDO slaves, then the clock. On the way down it is the reverse:
@@ -110,6 +111,18 @@ register 6, the RTC code in register 4, and bit 7 selects them.
   Every analog voltage follows this reference. It survives a core reset
   and is not set in a cold start without the release.
 
+| eFuse field | Address, bits | Unit | Typical chip |
+| --- | --- | --- | --- |
+| RTC, one code more | `0x60007054` 19:13 | 0.1 mV | 19.8 mV |
+| digital, one code more | `0x60007054` 26:20 | 0.1 mV | 21.1 mV |
+| RTC at code 20 | `0x60007054` 31:27 and `0x60007058` 2:0 above them | 2 mV | 1.0181 V |
+| digital at code 20 | `0x60007058` 10:3 | 2 mV | 1.0841 V |
+| tested digital code | `0x60007058` 15:11 | code | none |
+| block version, minor and major | `0x60007050` 26:24, `0x6000706C` 1:0 | | |
+
+The top bit of the first four is a sign, the rest the size. On our board
+the result must be 26 and 31.
+
 ## Order of the switch
 
 It runs from RAM, before the first picture, with interrupts masked. A
@@ -117,19 +130,22 @@ call at 240 MHz changes nothing.
 
 1. Source to the crystal, then divider 1. Read back. If the source did
    not move (QEMU), stop here and report what runs.
-2. PLL power, 480 MHz selected, calibration open. Write the settings.
+2. Regulator codes, 40 us, all LDO slaves on. Without a record, or when a
+   code does not read back, the speed will be 80 MHz.
+3. PLL power, 480 MHz selected, calibration open. Write the settings.
    Wait for done and then for the lock, both with a limit. Hold the
    calibration stopped.
-3. Speed 80 MHz, then the source to the PLL. Read back.
+4. Speed 240 or 80 MHz, then the source to the PLL. Read back.
 
-A failure in 2 or 3 leaves the crystal, divided by 1. The system starts
+A failure in 3 or 4 leaves the crystal, divided by 1. The system starts
 at 40 MHz with everything but the radio. The rescue does only
 step 1: it must not depend on the PLL.
 
 80 MHz needs no change of the supply: Espressif's boot loader runs every
 ESP32-S3 at 80 MHz from the PLL before anything has written a regulator
 code [header: `bootloader_clock_init.c`, `rtc_clk.c`; `rtc_init.c` runs later,
-in the application].
+in the application]. That is how we know the highest clock for a chip
+without a record.
 
 ## Flash and cache
 

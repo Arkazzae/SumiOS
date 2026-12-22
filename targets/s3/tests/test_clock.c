@@ -18,8 +18,11 @@ unsigned s3_ticks_us;
 enum { XTAL = 0xa8000, RESET = XTAL | 1, DOWNLOAD = XTAL, EMULATOR = XTAL | 0x401 };
 
 static struct {
-    uint32_t sysclk, period, options, conf, gate, enable, answer;
-    uint8_t reg[256][16];       /* analog blocks */
+    uint32_t sysclk, period, options, conf, gate, enable, answer, slaves;
+    uint32_t minor, k, v, major;    /* eFuse words */
+    uint8_t reg[256][16];           /* analog blocks */
+    unsigned codes_at;              /* the last change of a regulator code */
+    unsigned stiff;                 /* a regulator code that keeps its value */
     unsigned us, writes;        /* time and all register writes */
     unsigned lock_at, done_at;  /* when the PLL locks, and when its calibration is over */
     unsigned bus_dead;          /* block that never answers */
@@ -67,6 +70,11 @@ static uint32_t rd(uint32_t address)
     case 0x6000E040: return (m.conf & ~(1u << 24)) | (uint32_t)pll_done() << 24;
     case 0x6000E044: return m.gate;
     case 0x6000E048: return m.enable;
+    case 0x600081FC: return m.slaves;
+    case 0x60007050: return m.minor;
+    case 0x60007054: return m.k;
+    case 0x60007058: return m.v;
+    case 0x6000706C: return m.major;
     }
     printf("read of %08x\n", (unsigned)address);
     CHECK(!"an address the clock start has no business with");
@@ -78,7 +86,7 @@ static void bus(uint32_t word)
     unsigned block = word & 255, reg = word >> 8 & 255;
     CHECK(word & 1u << 26);
     CHECK_EQ(m.enable & 0x1fe00, 0x1fe00);
-    CHECK(block == 0x66 && reg < 16);
+    CHECK((block == 0x66 || block == 0x6D) && reg < 16);
     reg &= 15;
     if (block == m.bus_dead) {
         m.answer = word | 1u << 25;
@@ -86,17 +94,24 @@ static void bus(uint32_t word)
     }
     if (word & 1u << 24) {
         CHECK(!pll_source());           /* never under a running CPU */
-        CHECK(reg != 8);
-        CHECK(m.conf & 8);              /* calibration open, not held */
-        CHECK(!(m.conf & 4));
-        CHECK(!(m.options & 0x540));    /* and powered */
-        m.reg[block][reg] = (uint8_t)(word >> 16);
-        m.lock_at = m.us + 100;
-        m.done_at = m.us + 130;
         m.answer = word & ~(1u << 25);
+        if (block == 0x6D) {
+            CHECK(reg == 4 || reg == 6 || reg == 13);
+            m.codes_at = m.us;
+            if (reg == m.stiff)
+                return;
+        } else {
+            CHECK(reg != 8);
+            CHECK(m.conf & 8);              /* calibration open, not held */
+            CHECK(!(m.conf & 4));
+            CHECK(!(m.options & 0x540));    /* and powered */
+            m.lock_at = m.us + 100;
+            m.done_at = m.us + 130;
+        }
+        m.reg[block][reg] = (uint8_t)(word >> 16);
         return;
     }
-    CHECK_EQ(~m.gate, 1u << 17);
+    CHECK_EQ(~m.gate, block == 0x66 ? 1u << 17 : 1u << 14);
     m.answer = (word & 0xffff) | (uint32_t)analog(block, reg) << 16;
 }
 
@@ -113,7 +128,15 @@ static void wr(uint32_t address, uint32_t value)
             CHECK(pll_locked());
             CHECK(pll_done());
             CHECK_EQ(m.conf & 12, 4);
-            CHECK_EQ(m.period & 3, 0);
+            /* 240 MHz only with the codes, their time and all the slaves. */
+            if (m.period & 3) {
+                CHECK_EQ(m.period & 3, 2);
+                CHECK_EQ(m.reg[0x6D][4], 0x9f);
+                CHECK_EQ(m.reg[0x6D][6], 0x9a);
+                CHECK_EQ(m.reg[0x6D][13] & 12, 0);
+                CHECK(m.us - m.codes_at >= 40);
+                CHECK(!(m.slaves & 0x7e000));
+            }
             CHECK(!(value & 0x3ff));
             if (m.stray_source)
                 value |= 0xc00;
@@ -140,6 +163,11 @@ static void wr(uint32_t address, uint32_t value)
             CHECK(pll_locked() && pll_done());
         m.conf = value;
         return;
+    case 0x600081FC:
+        CHECK_EQ(value & ~0x7e000u, m.slaves & ~0x7e000u);
+        CHECK(m.us - m.codes_at >= 40);
+        m.slaves = value;
+        return;
     case 0x6000E044:
         m.gate = value;
         return;
@@ -157,7 +185,24 @@ static void wait_us(unsigned us)
     m.us += us;
 }
 
-/* A chip after power-on, with PLL settings of its own that nobody wrote. */
+static uint32_t field(int value, unsigned bits)
+{
+    return value < 0 ? 1u << (bits - 1) | (uint32_t)-value : (uint32_t)value;
+}
+
+/* The factory's record: how far voltage at code 20 and step are off. */
+static void efuse(unsigned major, unsigned minor, int digital, int digital_step, int rtc,
+                  int rtc_step, unsigned tested)
+{
+    /* The bits around the fields belong to others. */
+    m.minor = minor << 24 | 0xf8ffffffu;
+    m.major = major | 0xfffffffcu;
+    m.k = field(rtc_step, 7) << 13 | field(digital_step, 7) << 20 | field(rtc, 8) << 27 | 0x1fff;
+    m.v = field(rtc, 8) >> 5 | field(digital, 8) << 3 | tested << 11 | 0xffff0000u;
+}
+
+/* A chip after power-on, with PLL settings of its own that nobody wrote,
+ * and a record that asks for the codes of the test board. */
 static void chip(uint32_t sysclk, uint32_t period)
 {
     memset(&m, 0, sizeof m);
@@ -169,6 +214,11 @@ static void chip(uint32_t sysclk, uint32_t period)
     m.enable = 0x20005;
     memset(m.reg[0x66], 0x88, 16);
     m.reg[0x66][5] = 0xdd;
+    m.reg[0x6D][4] = 0x94;
+    m.reg[0x6D][6] = 0x95;
+    m.reg[0x6D][13] = 0x4e;
+    m.slaves = 0x2107e000;
+    efuse(1, 2, 0, 0, -20, 0, 23);
 }
 
 /* What runs when the switch did not work out: the crystal, undivided. */
@@ -189,18 +239,93 @@ static void starts(void)
     };
     for (unsigned i = 0; i < sizeof from / sizeof *from; i++) {
         chip(from[i][0], from[i][1]);
-        /* Forced off by whoever ran before. */
+        /* What whoever ran before may leave: power forced off, the
+         * calibration held. */
         m.options |= i & 1 ? 0x540 : 0;
-        CHECK_EQ(s3_clock_start(), 80);
+        m.conf ^= i & 2 ? 12 : 0;
+        CHECK_EQ(s3_clock_start(), 240);
         CHECK_EQ(m.sysclk, XTAL | 0x400);
-        CHECK_EQ(m.period & 7, 4);
+        CHECK_EQ(m.period & 7, 6);
         CHECK_EQ(m.period & 8, from[i][1] & 8);
         CHECK_EQ(m.gate, 0x1234);
         CHECK_EQ(m.enable, 0x20005);
         CHECK_EQ(m.reg[0x66][5], 0x88);
+        CHECK_EQ(m.reg[0x6D][13], 0x42);
+        CHECK_EQ(m.slaves, 0x21000000);
         CHECK(m.us < 500);
+        unsigned writes = m.writes;
+        CHECK_EQ(s3_clock_start(), 240);
+        CHECK_EQ(m.writes, writes);
+    }
+}
+
+/* The expected codes come from the same rule in exact fractions. */
+static void record(void)
+{
+    static const struct {
+        signed char digital, digital_step, rtc, rtc_step;
+        unsigned char tested, code, rtc_code;
+    } chips[] = {
+        {0, 0, 0, 0, 23, 26, 29},       {0, 0, 0, 0, 31, 31, 31},
+        {0, 0, 0, 0, 12, 15, 17},       {0, 0, -20, 0, 23, 26, 31},
+        {127, 63, 127, 63, 31, 19, 21}, {-127, -63, -127, -63, 31, 31, 31},
+        {127, 63, -127, -63, 31, 19, 31}, {-127, -63, 127, 63, 31, 31, 15},
+        {0, 63, 0, 63, 31, 28, 30},     {0, -63, 0, -63, 31, 31, 31},
+        {127, -63, 127, -63, 20, 18, 21}, {-20, 0, 0, 0, 28, 31, 31},
+        /* Without a code that passed, or with one below the model's range. */
+        {0, 0, 0, 0, 0, 0, 0},          {0, 0, 0, 0, 11, 0, 0},
+    };
+    for (unsigned i = 0; i < sizeof chips / sizeof *chips; i++) {
+        chip(RESET, 0xc);
+        efuse(1, 2, chips[i].digital, chips[i].digital_step, chips[i].rtc, chips[i].rtc_step,
+              chips[i].tested);
+        CHECK_EQ(codes(), chips[i].rtc_code << 8 | chips[i].code);
+    }
+    /* No record gives more than 1.3 V and one step. */
+    for (int at20 = -127; at20 <= 127; at20++)
+        for (int step = -63; step <= 63; step++) {
+            efuse(1, 2, at20, step, 0, 0, 31);
+            int code = codes() & 31;
+            CHECK(code >= 15 && code <= 31);
+            CHECK(10841 + 20 * at20 + (code - 20) * (211 + step) < 13000 + 211 + step);
+        }
+    /* Block versions that carry one: 0.1, 1.1 and later. */
+    for (unsigned major = 0; major < 4; major++)
+        for (unsigned minor = 0; minor < 8; minor++) {
+            efuse(major, minor, 0, 0, -20, 0, 23);
+            bool carries = major > 1 || (major == 1 && minor >= 1) || (major == 0 && minor == 1);
+            CHECK_EQ(codes(), carries ? 0x1f1a : 0);
+        }
+}
+
+/* Without a record, or with regulators that do not follow: 80 MHz, on the
+ * supply as it is. */
+static void unsure(void)
+{
+    chip(RESET, 0xc);
+    efuse(0, 0, 0, 0, 0, 0, 0);
+    CHECK_EQ(s3_clock_start(), 80);
+    CHECK_EQ(m.period & 7, 4);
+    CHECK_EQ(m.reg[0x6D][4], 0x94);
+    CHECK_EQ(m.reg[0x6D][6], 0x95);
+    CHECK_EQ(m.gate, 0x1234);
+
+    chip(RESET, 0xc);
+    m.reg[0x6D][6] &= 0x7f;             /* the code is not in force */
+    CHECK_EQ(s3_clock_start(), 80);
+    CHECK_EQ(m.reg[0x6D][4], 0x94);
+    CHECK_EQ(m.reg[0x6D][6], 0x15);
+
+    for (unsigned reg = 4; reg <= 6; reg += 2) {
+        chip(RESET, 0xc);
+        m.stiff = reg;
         CHECK_EQ(s3_clock_start(), 80);
     }
+
+    chip(RESET, 0xc);
+    m.bus_dead = 0x6D;
+    CHECK_EQ(s3_clock_start(), 80);
+    CHECK_EQ(m.reg[0x6D][6], 0x95);
 }
 
 static void failures(void)
@@ -287,6 +412,8 @@ static void decision(void)
 int main(void)
 {
     starts();
+    record();
+    unsure();
     failures();
     emulator();
     rescue();

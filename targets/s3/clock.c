@@ -56,14 +56,19 @@ enum {
     PLL = 0x66,
     PLL_STATE = 8,
     PLL_GOOD = 0xc0,            /* locked, calibration ended, not out of range */
+    REGULATORS = 0x6D,
+    RTC_CODE = 4,               /* bits 4:0; bit 7 puts the code in force */
+    DIGITAL_CODE = 6,
+    REGULATOR_POWER = 13,
+    RTC_DATE = 0x600081FCu,
+    SLAVES_OFF = 63u << 13,
     BUS_POLLS = 10000,
     LIMIT_US = 1000,
 };
 
 static uint32_t gate(unsigned block)
 {
-    (void)block;
-    return 1u << 17;
+    return block == PLL ? 1u << 17 : 1u << 14;
 }
 
 /* The answer of the analog bus, or -1 when it never comes. */
@@ -92,8 +97,77 @@ static bool set(unsigned block, unsigned reg, unsigned mask, unsigned value)
     if (old < 0 ||
         command(block | reg << 8 | (((unsigned)old & ~mask) | value) << 16 | BUS_WRITE) < 0)
         return false;
-    int now = get(block, reg);
-    return now >= 0 && ((unsigned)now & mask) == value;
+    int seen = get(block, reg);
+    return seen >= 0 && ((unsigned)seen & mask) == value;
+}
+
+/* How the factory test's record is written: each field is the distance from
+ * a typical chip, as a sign and a size. Voltages are in tenths of a
+ * millivolt. [external: ESP-IDF v6.1.1, the typical values in soc/rtc.h,
+ * the units, the target and the margins in rtc_init.c] */
+enum {
+    DIGITAL_AT_20 = 10841,      /* the voltage at code 20 */
+    RTC_AT_20 = 10181,
+    AT_20_UNIT = 20,
+    DIGITAL_STEP = 211,         /* the voltage of one code more */
+    RTC_STEP = 198,
+    TARGET = 13000,             /* the digital domain needs no more at 240 MHz */
+    ABOVE_TESTED = 3,           /* codes over the one that passed the test */
+    RTC_BELOW = 250,            /* what the RTC domain may lack to the digital one */
+    CODE_LOW = 15,
+    CODE_HIGH = 31,
+};
+
+static int offset(uint32_t word, unsigned low, unsigned bits)
+{
+    int size = (int)(word >> low & ((1u << (bits - 1)) - 1));
+    return word >> (low + bits - 1) & 1 ? -size : size;
+}
+
+/* The lowest code that gives the voltage, the highest one when none does. */
+static int code_for(int at20, int step, int voltage)
+{
+    int code = CODE_LOW;
+    while (code < CODE_HIGH && at20 + (code - 20) * step < voltage)
+        ++code;
+    return code;
+}
+
+/* What this chip needs at 240 MHz: the digital code in bits 4:0, the RTC
+ * code in 12:8. 0 without a usable record. A voltage is never a guess. */
+static unsigned codes(void)
+{
+    uint32_t k = rd(0x60007054), v = rd(0x60007058);
+    unsigned minor = rd(0x60007050) >> 24 & 7, major = rd(0x6000706C) & 3;
+    if (!(major > 1 || minor == 1 || (major == 1 && minor > 1)))
+        return 0;
+    int tested = (int)(v >> 11 & 31);   /* the code that passed the test */
+    int at20 = DIGITAL_AT_20 + AT_20_UNIT * offset(v, 3, 8), step = DIGITAL_STEP + offset(k, 20, 7);
+    int digital = code_for(at20, step, TARGET);
+    if (digital > tested + ABOVE_TESTED)
+        digital = tested + ABOVE_TESTED;
+    if (digital < CODE_LOW)
+        return 0;                       /* no tested code, or an implausible one */
+    int voltage = at20 + (digital - 20) * step;
+    int rtc = code_for(RTC_AT_20 + AT_20_UNIT * offset(k >> 27 | v << 5, 0, 8),
+                       RTC_STEP + offset(k, 13, 7), voltage - RTC_BELOW);
+    return (unsigned)(rtc << 8 | digital);
+}
+
+/* Enough for 240 MHz before the clock goes up, as it dips then. */
+static bool supply(void)
+{
+    unsigned code = codes();
+    if (!code)
+        return false;
+    int rtc = get(REGULATORS, RTC_CODE), digital = get(REGULATORS, DIGITAL_CODE);
+    if (rtc < 0 || digital < 0 || !(rtc & digital & 0x80) ||
+        !set(REGULATORS, REGULATOR_POWER, 0x0c, 0) ||
+        !set(REGULATORS, RTC_CODE, 31, code >> 8) || !set(REGULATORS, DIGITAL_CODE, 31, code & 31))
+        return false;
+    wait_us(40);
+    wr(RTC_DATE, rd(RTC_DATE) & ~(uint32_t)SLAVES_OFF);
+    return true;
 }
 
 /* 40 MHz. False when the clock source does not move, as in the emulator. */
@@ -146,14 +220,15 @@ static unsigned start(bool rescue)
     if (!crystal() || rescue)
         return now();
     uint32_t open = rd(ANALOG_GATE), enable = rd(ANALOG_ENABLE);
+    /* The regulators carry 80 MHz as they are after power-on. */
+    unsigned mhz = supply() ? 240 : 80;
     bool good = pll();
     wr(ANALOG_GATE, open);
     wr(ANALOG_ENABLE, enable);
     if (good) {
-        /* 80 MHz, which the regulators carry as they are after power-on. */
-        wr(CPU_PERIOD, rd(CPU_PERIOD) & ~(uint32_t)PERIOD);
+        wr(CPU_PERIOD, (rd(CPU_PERIOD) & ~(uint32_t)PERIOD) | (mhz == 240 ? 2 : 0));
         wr(SYSCLK, rd(SYSCLK) | FROM_PLL);
-        if (now() != 80)
+        if (now() != mhz)
             crystal();
     }
     return now();

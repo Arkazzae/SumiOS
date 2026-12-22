@@ -125,6 +125,9 @@ interactive_objects() (
             # stays in RAM.
             card/apps.c|boot/catalog/gate.c|*/library.c|*/catalog.c|update/official.c)
                 obj="$shared/s3shell-lib-$n-${src##*/}.o" ;;
+            # No padding between instructions: ramcheck.py reads the listing
+            # of this code, and objdump takes padding for instructions.
+            clock.c) extra=-Wa,--no-target-align ;;
         esac
         "$cc" $flags $extra -c "$src" -o "$obj"
         printf '%s\n' "$obj"

@@ -26,6 +26,9 @@ DONE = """    while (!(rd(ANALOG_CONF) & CAL_DONE)) {
     }
 """
 SOURCE = "        wr(SYSCLK, rd(SYSCLK) | FROM_PLL);\n"
+SPEED = "        wr(CPU_PERIOD, (rd(CPU_PERIOD) & ~(uint32_t)PERIOD) | (mhz == 240 ? 2 : 0));\n"
+SUPPLY = "    unsigned mhz = supply() ? 240 : 80;\n    bool good = pll();\n"
+SLAVES = "    wr(RTC_DATE, rd(RTC_DATE) & ~(uint32_t)SLAVES_OFF);\n"
 CRYSTAL = "    wr(SYSCLK, v & ~(uint32_t)DIVIDER);\n"
 MUTANTS = [
     ("divider of the ROM kept", "clock.c", CRYSTAL, ""),
@@ -51,13 +54,34 @@ MUTANTS = [
     ("wrong gate", "clock.c", "wr(ANALOG_GATE, ~gate(block));", "wr(ANALOG_GATE, 0);"),
     ("gates not put back", "clock.c", "    wr(ANALOG_GATE, open);\n", ""),
     ("bus enable not put back", "clock.c", "    wr(ANALOG_ENABLE, enable);\n", ""),
-    ("source before the speed", "clock.c",
-     "        wr(CPU_PERIOD, rd(CPU_PERIOD) & ~(uint32_t)PERIOD);\n" + SOURCE,
-     SOURCE + "        wr(CPU_PERIOD, rd(CPU_PERIOD) & ~(uint32_t)PERIOD);\n"),
+    ("source before the speed", "clock.c", SPEED + SOURCE, SOURCE + SPEED),
     ("switched without a PLL", "clock.c", "    if (good) {", "    {"),
-    ("stays between two clocks", "clock.c", "        if (now() != 80)\n            crystal();\n", ""),
+    ("stays between two clocks", "clock.c", "        if (now() != mhz)\n            crystal();\n", ""),
     ("answer not read back", "clock.c", "            crystal();\n    }\n    return now();",
-     "            crystal();\n        return 80;\n    }\n    return now();"),
+     "            crystal();\n        return mhz;\n    }\n    return now();"),
+    # The supply.
+    ("clock before the supply", "clock.c", SUPPLY + "    wr(ANALOG_GATE, open);\n    wr(ANALOG_ENABLE, enable);\n",
+     "    unsigned mhz = codes() ? 240 : 80;\n    bool good = pll();\n"
+     "    if (!good || mhz == 80)\n        supply();\n    wr(ANALOG_GATE, open);\n    wr(ANALOG_ENABLE, enable);\n"),
+    ("no time for the supply", "clock.c", "    wait_us(40);\n", ""),
+    ("slaves before the codes settled", "clock.c", "    wait_us(40);\n" + SLAVES, SLAVES + "    wait_us(40);\n"),
+    ("slaves left off", "clock.c", SLAVES, ""),
+    ("240 MHz without a record", "clock.c", "    if (!code)\n        return false;\n",
+     "    if (!code)\n        return true;\n"),
+    ("a guess without a record", "clock.c", "    if (!code)\n        return false;\n",
+     "    if (!code)\n        code = 28 << 8 | 28;\n"),
+    ("codes that are not in force", "clock.c", " || !(rtc & digital & 0x80)", ""),
+    ("a code not seen back", "clock.c", "return seen >= 0 && ((unsigned)seen & mask) == value;", "return seen >= 0;"),
+    ("regulator power as it was", "clock.c", "        !set(REGULATORS, REGULATOR_POWER, 0x0c, 0) ||\n", ""),
+    ("far above the tested code", "clock.c", "digital = tested + ABOVE_TESTED;", "digital = tested + ABOVE_TESTED + 1;"),
+    ("tested code ignored", "clock.c", "digital > tested + ABOVE_TESTED", "false"),
+    ("a step too high", "clock.c", "(code - 20) * step < voltage", "(code - 20) * step <= voltage + 211"),
+    ("code below the model's range", "clock.c", "digital < CODE_LOW", "!tested"),
+    ("RTC as high as the digital domain", "clock.c", "voltage - RTC_BELOW", "voltage"),
+    ("RTC voltage cut to five bits", "clock.c", "offset(k >> 27 | v << 5, 0, 8)", "offset(k >> 27, 0, 8)"),
+    ("size taken for two's complement", "clock.c", "? -size : size;", "? size - (1 << (bits - 1)) : size;"),
+    ("major version ignored", "clock.c", "(major == 1 && minor > 1)", "minor > 1"),
+    ("later versions refused", "clock.c", "major > 1 || ", ""),
     ("probe decides by the registers alone", "runtime.c", "mhz = s3_clock_start();",
      "mhz = s3_clock_mhz(REG(0x600c0060), REG(0x600c0010));"),
 ]
