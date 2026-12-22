@@ -52,7 +52,7 @@ def image(version=VERSION, layout=LAYOUT):
 
 
 def old_image():
-    """As 0.1.0-alpha.6 and older have it: the same partition table, and other images."""
+    """The same partition table, with images in another format."""
     raw = bytes.fromhex("e901023fa0883c40ee000000090000000063000000000001")
     raw += struct.pack("<II", 0x403cb700, 4) + bytes([1, 2, 3, 4]) + bytes(11) + bytes([0xeb])
     raw += hashlib.sha256(raw).digest()

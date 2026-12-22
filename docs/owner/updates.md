@@ -2,15 +2,15 @@
 
 [Po polsku](../pl/updates.md)
 
-No updates are published for this system, and it cannot look for one. A newer version comes the way the first one did: build it and [install it](README.md#install). Add `--import-settings` to the `install` command to keep your settings.
+SumiOS does not look for updates over the network. A newer version comes as a file on the card, or you [install it again](README.md#install) over USB. Add `--import-settings` to the `install` command to keep your settings.
 
 ## A signed update on the card
 
-The system can install a signed file `SUMIOS.S3U` from the card into its second place in flash. Only the holder of the project's key can make one. The steps are in [the update format](../../targets/s3/update/README.md). It has run only on a simulated chip.
+Each [release](https://github.com/Arkazzae/SumiOS/releases) has a signed file `sumios-….s3u`, which the system installs from the card into its second place in flash. Only the holder of the project's key can make one. The details are in [the update format](../../targets/s3/update/README.md). It has run only on a simulated chip.
 
 <img src="../../tests/screens/device-update-en.png" width="240" alt="The update page before it looks at the card">
 
-1. Copy `SUMIOS.S3U` to the card, outside any folder.
+1. Rename the file to `SUMIOS.S3U` and copy it to the card, outside any folder.
 2. Open **Settings → Update** and press `Enter` for **Look for updates**. Music stops.
 3. When it shows the new version, choose **Install now**. `Esc` stops it, and the old version stays.
 
@@ -29,16 +29,16 @@ After it stops three times in a row, a small rescue system starts and says **The
 
 The backup is a copy of the whole flash, whatever system it holds. It can contain passwords, so keep it private. It does not hold the card: copy that on the computer.
 
-Save it without changing anything, with the installer you built:
+Save it without changing anything, with the installer from the release:
 
 ```sh
-python3 -IBS sumios-s3-install.pyz backup PORT original.s3bak
+python3 -IBS sumios-…-install.pyz backup PORT original.s3bak
 ```
 
 Bring it back:
 
 ```sh
-python3 -IBS sumios-s3-install.pyz restore PORT original.s3bak
+python3 -IBS sumios-…-install.pyz restore PORT original.s3bak
 ```
 
-`PORT` is the USB serial port of the Cardputer, such as `/dev/cu.usbmodem1101`. If the device is not found, hold `G0` while you reset it or plug it in. Restoring has only been tried on a simulated chip.
+Put the version in the name of the file. `PORT` is the USB serial port of the Cardputer, such as `/dev/cu.usbmodem1101`. If the device is not found, hold `G0` while you reset it or plug it in. Restoring has only been tried on a simulated chip.

@@ -2,9 +2,7 @@
 
 [In English](../owner/README.md)
 
-SumiOS powstaje na nowo, tak żeby działał bez narzędzi programistycznych Espressif, i ten przewodnik dotyczy właśnie tego systemu. Nie nadaje się jeszcze do codziennego użytku: na razie działa na jednym Cardputerze.
-
-Opublikowane [wydania](https://github.com/Arkazzae/SumiOS/releases) i strona instalatora zawierają starszy system, do 0.1.0-alpha.6. Ten przewodnik go nie opisuje.
+SumiOS to system dla M5Stack Cardputer ADV. Nie nadaje się jeszcze do codziennego użytku: na razie działa na jednym Cardputerze.
 
 ## Co działa
 
@@ -13,7 +11,7 @@ Opublikowane [wydania](https://github.com/Arkazzae/SumiOS/releases) i strona ins
 | Na Cardputerze ADV, zainstalowane w pamięci flash | Instalacja, razem z kopią zapisywaną na początku, start, ekran główny i Ustawienia, klawisze, apki i ich dźwięk, [Portal USB](usb.md#pliki-z-przeglądarki) na Macu, zegar po restarcie |
 | Na Cardputerze ADV, uruchomione przez USB do pamięci, bez ruszania zainstalowanego systemu | Odczyt baterii i czujnika ruchu, wykrycie karty pamięci, karta jako [pendrive](usb.md#pendrive) na Macu |
 | Tylko w testach na komputerze lub emulatorze | Przywracanie kopii, mikrofon, dioda podczerwieni, klawiatura i mysz USB, aktualizacje |
-| Tego jeszcze nie ma | Wi-Fi, więc żadna apka nie pobierze niczego z internetu, a zegar ustawiasz ręcznie albo z komputera. Bluetooth. Gotowy system do pobrania |
+| Tego jeszcze nie ma | Wi-Fi, więc żadna apka nie pobierze niczego z internetu, a zegar ustawiasz ręcznie albo z komputera. Bluetooth |
 
 ## Instalacja
 
@@ -22,12 +20,12 @@ Potrzebujesz:
 - M5Stack Cardputer ADV z 8 MB pamięci flash, nie starszego Cardputera
 - kabla USB, który przesyła dane
 - komputera z macOS lub Linuksem i Pythonem 3.9 lub nowszym albo z Windows i pyserial
-- instalatora, który budujesz samodzielnie: zobacz [Build and check offline](../../targets/s3/install.md#build-and-check-offline) (po angielsku)
+- instalatora, czyli pliku `sumios-…-install.pyz` z najnowszego [wydania](https://github.com/Arkazzae/SumiOS/releases)
 - karty microSD [sformatowanej jako FAT32](apps.md#przygotuj-kartę), na apki i pliki
 
-Instalacja zastępuje wszystko w urządzeniu. Udała się na jednym Cardputerze. Przywracanie działało tylko na symulowanym układzie. Zrób to jedynie na Cardputerze, bez którego możesz się jakiś czas obejść. Instalator najpierw zapisuje całą pamięć flash do pliku, a [ten plik przywraca stary system](updates.md#kopia-i-przywracanie).
+Instalacja zastępuje wszystko w urządzeniu. Udała się na jednym Cardputerze. Przywracanie działało tylko na symulowanym układzie. Zrób to jedynie na Cardputerze, bez którego możesz się jakiś czas obejść. Instalator najpierw zapisuje całą pamięć flash do pliku, a [z tego pliku przywrócisz to, co było na nim wcześniej](updates.md#kopia-i-przywracanie).
 
-Postępuj według [Backup and installation](../../targets/s3/install.md#backup-and-installation) (po angielsku).
+Polecenia są w opisie wydania, a [Backup and installation](../../targets/s3/install.md#backup-and-installation) wyjaśnia każde z nich (oba po angielsku). [Strona instalatora](https://arkazzae.github.io/SumiOS/) robi to w Chrome lub Edge, ale bez kopii zapasowej.
 
 ## Pierwsze uruchomienie
 

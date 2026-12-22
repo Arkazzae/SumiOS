@@ -24,9 +24,9 @@ Find the message or what you see.
 | **Restarted after an error.** | The system itself stopped | Open **Settings → This device → Last error** and copy it into a bug report |
 | **Needs the microSD card** | The app was never opened on this device | Put the card in and open it once |
 | **The microSD card is not FAT32** | The card has another format | [Format it](apps.md#prepare-the-card). This erases it |
-| **Not from an official source** | The package is not one of the project's, or from another build | [Build the packages](apps.md#add-an-app-from-the-card) from the same copy as the system |
-| **Needs a newer system** | The app needs a newer SumiOS | Build and install a newer one |
-| **Made for an older system** | The app is too old | Build the package again |
+| **Not from an official source** | The package is not one of the project's, or from another build | [Take the package](apps.md#add-an-app-from-the-card) made for your version |
+| **Needs a newer system** | The app needs a newer SumiOS | [Install a newer one](updates.md) |
+| **Made for an older system** | The app is too old | [Take a newer package](apps.md#add-an-app-from-the-card) |
 | **Memory is still in use. Try again.** | Something has not let go of memory yet | Wait a moment and open the app again |
 | An app from the card is not in the launcher | The file is in a subfolder, or not read yet | Put it straight into `apps`, wait a minute and open the launcher again |
 | A network app gets nothing | There is no Wi-Fi yet | Nothing to do |

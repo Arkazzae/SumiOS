@@ -45,8 +45,8 @@ from public_keys import SOURCE, source_keys  # noqa: E402
 
 CHANNELS = ROOT / "updates"
 FORMAT = 1
-# The board a list names. A device with this system reads only the lists that start with s3-, and
-# one with 0.1.0-alpha.6 or older only the others, whose images have another format.
+# The board a list names. The system reads only the lists that start with s3-. The others name images
+# in another format, which this tool only renews.
 BOARDS = {True: "cardputer-adv-s3", False: "cardputer-adv"}
 
 

@@ -210,7 +210,7 @@ const skip = n => Array(n).fill(-1)
 // or one of the systems it starts, which say nothing about the flash.
 const LOADER = [0xe9, 2, 2, 0x30, ...skip(8), 9, 0]
 const SYSTEM = [0xe9, 2, 0, 0, ...skip(8), 9, 0]
-// The system runs from flash, which the images up to 0.1.0-alpha.6 did in another way.
+// The mark of a system that runs from flash behind this loader. An image without it is refused.
 const MAPPED = [...SYSTEM, ...skip(18), ...text('S3MAP001')]
 
 // The parts lie where release.json says that this layout has them.

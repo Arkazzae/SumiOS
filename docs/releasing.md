@@ -2,7 +2,7 @@
 
 For maintainers. What the numbers mean is in [versioning.md](versioning.md).
 
-**No release of this system has been made, and nobody has installed it on a board.** The tools below have run on a computer with keys made for the tests. The images have started only in an emulator. Releases up to 0.1.0-alpha.6 hold the system before this one: see the tag `last-esp-idf` for how they were made. The workflows on GitHub do not make a release of this system yet, so the steps are by hand.
+The system is installed on one Cardputer ADV: [what works](owner/README.md#what-works) says what has run there. The workflows on GitHub do not make a release of it yet, so the steps are by hand.
 
 ## One version, one place
 
@@ -84,9 +84,9 @@ assembles the [source files](../site/) and a same-origin copy of the
 full image in `build/site`. It checks the published digest, then the
 image as the [installer](../tools/s3_factory.py) does: partition table,
 loader, system, rescue image, apps and the erased rest. It refuses an
-image of 0.1.0-alpha.6 or older, so until a release of this system is
-published the workflow fails and the old page stays. The page has no
-npm dependencies.
+image of another layout. The
+workflow then fails and the published page stays. The page has no npm
+dependencies.
 
 The [browser adapter](../site/rom.js) uses
 [Web Serial](https://developer.chrome.com/docs/capabilities/serial)
@@ -121,7 +121,7 @@ disconnects and readback failures.
 
 ## Check the installed layout over USB
 
-On a Cardputer ADV with 0.1.0-alpha.6 or older, close serial monitors,
+On a Cardputer ADV, close serial monitors,
 install pyserial on Windows and replace PORT with its USB Serial/JTAG port.
 
 ```sh
@@ -141,7 +141,7 @@ GitHub signs with the daily key, from two secrets of the repository: `SUMIOS_SIG
 
 ## Renewing the lists
 
-A list in `updates/` expires 180 days after it was signed (`--days` changes that), and devices then say that it is out of date. Every Monday the Update lists workflow looks for a list that expires within 30 days. If there is one, it signs all of them again and commits them, the list for the devices with 0.1.0-alpha.6 or older included. If that fails, GitHub sends the usual mail about a failed run. To do it by hand:
+A list in `updates/` expires 180 days after it was signed (`--days` changes that), and devices then say that it is out of date. Every Monday the Update lists workflow looks for a list that expires within 30 days. If there is one, it signs all of them again and commits them. If that fails, GitHub sends the usual mail about a failed run. To do it by hand:
 
 ```sh
 python tools/release/sign.py --renew --key <daily key>

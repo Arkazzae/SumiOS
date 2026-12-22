@@ -36,7 +36,7 @@ Card paths are absolute.
 
 ## Developer mode
 
-Only a system with developer mode supports `push` and `log`. The native system does not have it yet. Releases up to 0.1.0-alpha.6 have it only in a build of their own, the standard one leaves it out. On such a build, turn it on in Settings first.
+Only a system with developer mode supports `push` and `log`. The native system does not have it yet.
 
 ```sh
 sumi push system.bin --log   # install, then follow the log

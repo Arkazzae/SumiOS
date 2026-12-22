@@ -7,14 +7,14 @@ It runs on one core with static memory. The interactive
 flash build keeps notes, a timer preset, QR records, volume and display preferences
 across boots. The package build has a [read/write microSD driver](card/README.md)
 and supports [signed native A/B updates](update/README.md) on a disposable
-QEMU disk. It can also check the signature of a `.update` file of 0.1.0-alpha.6. The temporary
+QEMU disk. It can also check the signature of a `.update` file. The temporary
 USB builds keep changes in RAM until reset.
 
-The cold boot images have only been exercised in [QEMU](boot/README.md).
-The experimental [USB installer](install.md) replaces the entire flash,
-saves a private backup and can import settings. Tests use a ROM model and
-disposable QEMU disks. Keep these images out of published updates. Builds
-and emulator tests never connect to a physical board.
+The system is installed on one Cardputer ADV and starts from its flash.
+[What works](../../docs/owner/README.md#what-works) says what has run there. The
+[USB installer](install.md) replaces the entire flash, saves a private
+backup and can import settings. Tests use a ROM model and disposable QEMU
+disks. Builds and emulator tests never connect to a physical board.
 
 ## Build and preview
 
@@ -137,9 +137,7 @@ python3 targets/s3/run.py PORT --restore-only
 For a test board already running this native flash build, use
 `--expect-native` on either run or restore. It checks the USB startup
 marker sent after two timer interrupts. It cannot verify an app count or
-a system version. The USB transport has been exercised on an ADV with
-0.1.0-alpha.6 installed. The native cold boot marker has only been checked
-in simulation. A rescue boot has its own marker
+a system version. The USB transport has been exercised on an ADV. A rescue boot has its own marker
 and is reported separately from a successful primary boot.
 
 The [second stage](boot/loader/README.md) selects the rescue if the
@@ -513,7 +511,7 @@ snake 1.2.0
 fault 28  task 2  123 s
 pc 43001234 from 4037abcd
 at 00000010 build 1a2b3c4d
-0.1.0-alpha.6
+0.1.0-alpha.7
 ```
 
 The system's own stops are `stop`: 0 for a changed stack guard, 1 for the

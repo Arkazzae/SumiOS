@@ -21,7 +21,7 @@ Weather, News, Nami, Chat, Mail, FTP, GitHub, Docker, SSH, VPN and the radio's s
 
 The device opens only the project's own packages. Any other one is listed and says **Not from an official source**.
 
-1. Build the packages from the same copy of SumiOS as the installer: `make s3-apps` puts them in `build/s3/boot/apps`.
+1. Take the package from [`store`](../../store) in the repository, with the version in the [table](../../apps/README.md#published-versions). For a system you built yourself, `make s3-apps` puts them in `build/s3/boot/apps`.
 2. Make a folder `apps` in the root of the card and copy the `.app` file straight into it. Subfolders are not read.
 3. Put the card in and open the launcher. The app can take a minute to appear.
 

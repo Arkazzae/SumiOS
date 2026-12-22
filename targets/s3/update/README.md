@@ -3,10 +3,9 @@
 ## Native A/B updates
 
 The package build accepts `/SUMIOS.S3U` on a FAT16 or FAT32 card.
-Use disposable QEMU disks for now. This requires an existing native
+It has only run on QEMU disks. This requires an existing native
 loader, a newer native version and the apps partition in the same place.
-It cannot migrate a device with 0.1.0-alpha.6, replace the loader,
-update apps or repair the rescue image.
+It cannot replace the loader, update apps or repair the rescue image.
 
 1. Open Settings, Update and press Enter. The
    [reader](../card/read.c) scans the whole file without writing flash.
@@ -68,7 +67,7 @@ whole file matched the description and `ota_finish` accepted it. See
 [Store and system updates](../svc/README.md#store-and-system-updates). The
 QEMU test signs with a key made for each build.
 
-## Checking a .update file of 0.1.0-alpha.6
+## Checking a .update file
 
 In the package desktop, open System, press C and select `SUMIOS.UPD`.
 Enter checks a copy of an existing signed Cardputer ADV `.update` file
@@ -85,8 +84,8 @@ SHA-256 of every image byte and the end of the FAT cluster chain. A
 signature check runs synchronously during one card step. The working
 state is fixed in size even for a multi-megabyte file.
 
-This operation cannot select or write a boot slot. It verifies the format
-of 0.1.0-alpha.6, which the native loader cannot run. A valid signature
+This operation cannot select or write a boot slot. It verifies a
+format that the native loader cannot run. A valid signature
 alone gives no guarantee of freshness, downgrade protection, installation
 success or bootability. Expiry is a separate check on online lists.
 
@@ -97,7 +96,7 @@ card update. The latter is also run before uploading an update to a draft.
 ```sh
 make build/host/check_update
 build/host/check_update updates/test.json updates/test.json.sig
-build/host/check_update sumios-0.1.0-alpha.6.update
+build/host/check_update sumios-<version>.update
 ```
 
 ## Verification tests

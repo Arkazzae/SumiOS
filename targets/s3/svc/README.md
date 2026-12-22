@@ -1,8 +1,7 @@
 # Network services on fibers
 
-The release is 0.1.0-alpha.6, built with ESP-IDF. Its sources are at
-the tag `last-esp-idf`; the file names of the release below are found
-there. Its services are blocking C code that runs in FreeRTOS tasks.
+"The release" below is the version at the tag `last-esp-idf`, built with
+ESP-IDF. The file names of the release are found there. Its services are blocking C code that runs in FreeRTOS tasks.
 This folder lets the same code run on the native build. Each service
 gets a [fiber](../fiber.h) with its own stack. A blocking network call
 parks the fiber. The scheduler resumes it when the connection is ready,

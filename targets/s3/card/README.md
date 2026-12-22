@@ -7,7 +7,7 @@ one of the two [signed updates](../update/README.md) with Left or Right.
 `/SUMIOS.S3U` is a native system image for the inactive slot. Enter
 checks it and I authorizes installation. This path is experimental and
 has only been tested on virtual disks. The other option checks a `.update`
-file of 0.1.0-alpha.6 saved as `/SUMIOS.UPD` and cannot install it. Esc cancels a read and
+file saved as `/SUMIOS.UPD` and cannot install it. Esc cancels a read and
 returns to System. G0 returns home. Both only read the card.
 
 Apps on the card open from the launcher and search, see [Apps](#apps).

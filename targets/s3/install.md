@@ -1,12 +1,16 @@
 # Native first installation and recovery
 
-**Experimental, full flash replacement.** The cold boot and installation
-tests run on virtual disks. A physical install and recovery have not been
-verified yet. Use a disposable [Cardputer ADV](https://docs.m5stack.com/en/core/Cardputer-Adv)
-with the ESP32-S3FN8 and 8 MiB of flash. The native system works
+**Experimental, full flash replacement.** The installer has worked on one
+Cardputer ADV. Restoring a backup has only run on a simulated chip. Use a
+[Cardputer ADV](https://docs.m5stack.com/en/core/Cardputer-Adv)
+with the ESP32-S3FN8 and 8 MiB of flash that you can afford to lose for a
+while. The native system works
 offline and includes an experimental [USB file Portal](net/README.md).
 Keep a second copy of any important data. Remove the microSD
 card and close other serial tools.
+
+A [release](https://github.com/Arkazzae/SumiOS/releases) has the same installer as
+`sumios-<version>-install.pyz`. Use that name in the commands below.
 
 ## Build and check offline
 

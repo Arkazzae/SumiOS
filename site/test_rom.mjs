@@ -165,7 +165,7 @@ test('bad downloads do not open the port', async () => {
 
 test('an image of another layout does not open the port', async () => {
   assert.ok(isLayout(raw, places))
-  // As the images up to 0.1.0-alpha.6 have them, with the right SHA-256.
+  // The right SHA-256, but a loader and a system in another format and no rescue image.
   const old = Buffer.from(raw)
   for (const at of [0, places.system]) old.set([0xe9, 3, 2, 0x3f], at)
   old.fill(0xff, places.rescue, places.rescue + 64)

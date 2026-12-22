@@ -24,9 +24,9 @@ Znajdź komunikat albo to, co widzisz.
 | **Uruchomiono ponownie po błędzie.** | Zatrzymał się sam system | Otwórz **Ustawienia → O urządzeniu → Ostatni błąd** i przepisz go do zgłoszenia |
 | **Potrzebna karta microSD** | Apka nie była jeszcze otwierana na tym urządzeniu | Włóż kartę i otwórz ją raz |
 | **Karta microSD nie jest w FAT32** | Karta ma inny format | [Sformatuj ją](apps.md#przygotuj-kartę). To ją wyczyści |
-| **Nie z oficjalnego źródła** | Pakiet nie jest z projektu albo pochodzi z innej kompilacji | [Zbuduj pakiety](apps.md#apka-z-karty) z tej samej kopii co system |
-| **Wymaga nowszego systemu** | Apka potrzebuje nowszego SumiOS | Zbuduj i zainstaluj nowszy |
-| **Zrobiona dla starszego systemu** | Apka jest za stara | Zbuduj pakiet jeszcze raz |
+| **Nie z oficjalnego źródła** | Pakiet nie jest z projektu albo pochodzi z innej kompilacji | [Weź pakiet](apps.md#apka-z-karty) dla swojej wersji |
+| **Wymaga nowszego systemu** | Apka potrzebuje nowszego SumiOS | [Zainstaluj nowszy](updates.md) |
+| **Zrobiona dla starszego systemu** | Apka jest za stara | [Weź nowszy pakiet](apps.md#apka-z-karty) |
 | **Pamięć zajęta. Spróbuj ponownie.** | Coś jeszcze nie zwolniło pamięci | Poczekaj chwilę i otwórz apkę ponownie |
 | Apki z karty nie ma na liście | Plik jest w podfolderze albo jeszcze niewczytany | Włóż go prosto do `apps`, poczekaj minutę i otwórz listę ponownie |
 | Apka sieciowa niczego nie pobiera | Nie ma jeszcze Wi-Fi | Nic się nie da zrobić |

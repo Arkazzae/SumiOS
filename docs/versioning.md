@@ -38,7 +38,7 @@ The interface is one whole number. The system supports a range, from `api_min` t
 | 1 | 0.1.0-alpha.1 | |
 | 2 | 0.1.0-alpha.2 | Cities: `os_city_name`, `os_city_offset`, `os_city_find`. Sound that goes on: `os_play` to `os_stop` |
 | 3 | 0.1.0-alpha.3 | `os_forget`, `os_zone_offset`, `gfx_surface_dirty` |
-| 4 | 0.1.0-alpha.6 | `os_weather_request`, `os_weather_read`, `os_play_album`, `os_play_compact`, `os_chat_settings` through `os_chat_select`, `os_vpn_status` through `os_vpn_mode` |
+| 4 | 0.1.0-alpha.7 | `os_weather_request`, `os_weather_read`, `os_play_album`, `os_play_compact`, `os_chat_settings` through `os_chat_select`, `os_vpn_status` through `os_vpn_mode`, and everything from `os_request` to `os_memory` |
 
 ## Settings
 
@@ -54,7 +54,7 @@ A package header only grows at its end, and says how long it is, so the format n
 
 **Only the system updates itself. Apps never do.** An app has full access to the device, so a new version of somebody else's code is installed only when you choose it.
 
-An update is the file `SUMIOS.S3U` on the microSD card: a header of 256 bytes that ends with its signature, then the system image. Nothing installs by itself. The device checks the whole file, you press I, and it needs at least 20% of battery. The new version goes into the slot that is not running and gets one try, as [architecture.md](architecture.md#system-updates) describes. The device never installs an older version or the same one. [The update page](../targets/s3/update/README.md) has the format.
+An update is the file `SUMIOS.S3U` on the microSD card: a header of 256 bytes that ends with its signature, then the system image. Nothing installs by itself. The device checks the whole file, you choose **Install now**, and it needs at least 20% of battery. The new version goes into the slot that is not running and gets one try, as [architecture.md](architecture.md#system-updates) describes. The device never installs an older version or the same one. [The update page](../targets/s3/update/README.md) has the format.
 
 There is no update over the network yet. The [lists](#the-lists-of-updates) for it have their format and their tools, but the system does not look at them.
 
@@ -62,12 +62,12 @@ The device trusts two keys, one for daily use and a spare that is kept somewhere
 
 ## The lists of updates
 
-A list in `updates/` names the newest version. There are two pairs, because the two systems cannot run each other's images:
+A list in `updates/` names the newest version. The system will read them once it looks for updates over the network:
 
-| Lists | Read by | `board` | `url` points at |
+| List | Names | `board` | `url` points at |
 | --- | --- | --- | --- |
-| `s3-stable.json`, `s3-test.json` | This system, once it looks for updates over the network | `cardputer-adv-s3` | `sumios-V.s3u` |
-| `stable.json`, `test.json` | Devices with 0.1.0-alpha.6 or older | `cardputer-adv` | The image of the old system. Nothing new is offered here |
+| `s3-stable.json` | The newest version without a suffix | `cardputer-adv-s3` | `sumios-V.s3u` |
+| `s3-test.json` | The newest version, trial ones included | `cardputer-adv-s3` | `sumios-V.s3u` |
 
 A test version is only in the test list. A list expires 180 days after it was signed and is [signed again](releasing.md#renewing-the-lists) by a workflow.
 
@@ -88,7 +88,7 @@ A test version is only in the test list. A list expires 180 days after it was si
 
 `size` and `sha256` are those of the whole file at `url`, the signed header of an `.s3u` included. A device reads at most 2048 bytes, up to four notes of 79 bytes each and an address of 255 bytes that starts with `https://`.
 
-`<list>.json.sig` holds the signature of the exact bytes of the list: a format byte, a byte that names the key, and 64 bytes of ECDSA P-256 over SHA-256. `expires` is in UTC seconds. An update file of the old system, `.update`, is `SUMIOSUP`, the format byte, three zero bytes, the lengths of the list, the signature and the image as 32-bit little-endian numbers, then those three.
+`<list>.json.sig` holds the signature of the exact bytes of the list: a format byte, a byte that names the key, and 64 bytes of ECDSA P-256 over SHA-256. `expires` is in UTC seconds.
 
 ## The list of official apps
 
@@ -118,4 +118,4 @@ The list has no expiry. An installed official app keeps launching offline for ev
 
 `tools/release/apps_list.py` makes the list from `sumios.json`, so the same index and number always give the same bytes. With `--key` it signs it. `--check` says whether a list names exactly the packages of `sumios.json`. On the card, the list is `/apps/sumios-apps.list` with `/apps/sumios-apps.list.sig`.
 
-The system keeps the newest valid list in two copies of 8 KB at 0xb000 and 0xd000, between the start choice and the settings. 0.1.0-alpha.6 has no partition there, so it never reads them. Each copy has a header with the signature, a commit word and the list. A new list goes into the older copy and is read back before its commit word is written, so a lost battery leaves either list valid.
+The system keeps the newest valid list in two copies of 8 KB at 0xb000 and 0xd000, between the start choice and the settings. Each copy has a header with the signature, a commit word and the list. A new list goes into the older copy and is read back before its commit word is written, so a lost battery leaves either list valid.

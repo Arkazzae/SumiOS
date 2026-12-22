@@ -2,15 +2,15 @@
 
 [In English](../owner/updates.md)
 
-Dla tego systemu nie są publikowane żadne aktualizacje i sam ich nie szuka. Nowsza wersja trafia na urządzenie tak jak pierwsza: zbuduj ją i [zainstaluj](README.md#instalacja). Dodaj `--import-settings` do polecenia `install`, żeby zachować ustawienia.
+SumiOS nie szuka aktualizacji w sieci. Nowsza wersja trafia na urządzenie jako plik na karcie albo [instalujesz ją od nowa](README.md#instalacja) przez USB. Dodaj `--import-settings` do polecenia `install`, żeby zachować ustawienia.
 
 ## Podpisana aktualizacja z karty
 
-System umie zainstalować z karty podpisany plik `SUMIOS.S3U` w drugim miejscu w pamięci flash. Może go przygotować tylko posiadacz klucza projektu. Kroki opisuje [format aktualizacji](../../targets/s3/update/README.md) (po angielsku). Działało to wyłącznie na symulowanym układzie.
+Każde [wydanie](https://github.com/Arkazzae/SumiOS/releases) ma podpisany plik `sumios-….s3u`, który system instaluje z karty w drugim miejscu w pamięci flash. Może go przygotować tylko posiadacz klucza projektu. Szczegóły opisuje [format aktualizacji](../../targets/s3/update/README.md) (po angielsku). Działało to wyłącznie na symulowanym układzie.
 
 <img src="../../tests/screens/device-update-pl.png" width="240" alt="Strona aktualizacji, zanim zajrzy na kartę">
 
-1. Skopiuj `SUMIOS.S3U` na kartę, poza folderami.
+1. Zmień nazwę pliku na `SUMIOS.S3U` i skopiuj go na kartę, poza folderami.
 2. Otwórz **Ustawienia → Aktualizacja** i naciśnij `Enter` na **Szukaj aktualizacji**. Muzyka się zatrzyma.
 3. Gdy pokaże nową wersję, wybierz **Zainstaluj teraz**. `Esc` przerywa, a stara wersja zostaje.
 
@@ -29,16 +29,16 @@ Gdy zatrzyma się trzy razy z rzędu, startuje mały system ratunkowy z komunika
 
 Kopia to cała pamięć flash, z dowolnym systemem. Może zawierać hasła, więc jej nie udostępniaj. Nie obejmuje karty: tę skopiuj na komputerze.
 
-Zapisz ją, niczego nie zmieniając, zbudowanym instalatorem:
+Zapisz ją, niczego nie zmieniając, instalatorem z wydania:
 
 ```sh
-python3 -IBS sumios-s3-install.pyz backup PORT original.s3bak
+python3 -IBS sumios-…-install.pyz backup PORT original.s3bak
 ```
 
 Przywróć:
 
 ```sh
-python3 -IBS sumios-s3-install.pyz restore PORT original.s3bak
+python3 -IBS sumios-…-install.pyz restore PORT original.s3bak
 ```
 
-`PORT` to port szeregowy USB Cardputera, na przykład `/dev/cu.usbmodem1101`. Jeśli urządzenie nie jest widoczne, przytrzymaj `G0` przy resecie albo podłączaniu. Przywracanie było sprawdzane tylko na symulowanym układzie.
+Wpisz wersję w nazwie pliku. `PORT` to port szeregowy USB Cardputera, na przykład `/dev/cu.usbmodem1101`. Jeśli urządzenie nie jest widoczne, przytrzymaj `G0` przy resecie albo podłączaniu. Przywracanie było sprawdzane tylko na symulowanym układzie.

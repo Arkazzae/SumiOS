@@ -21,7 +21,7 @@ Pogoda, Wiadomości, Nami, Chat, Poczta, FTP, GitHub, Docker, SSH, VPN i stacje 
 
 Urządzenie otwiera tylko pakiety projektu. Każdy inny widać na liście, ale dostaje komunikat **Nie z oficjalnego źródła**.
 
-1. Zbuduj pakiety z tej samej kopii SumiOS co instalator: `make s3-apps` kładzie je w `build/s3/boot/apps`.
+1. Weź pakiet z folderu [`store`](../../store) w repozytorium, w wersji z [tabeli](../../apps/README.md#published-versions). Dla systemu, który budujesz samodzielnie, `make s3-apps` kładzie pakiety w `build/s3/boot/apps`.
 2. Utwórz folder `apps` w głównym katalogu karty i skopiuj plik `.app` prosto do niego. Podfoldery nie są czytane.
 3. Włóż kartę i otwórz listę apek. Apka może się pojawić dopiero po minucie.
 

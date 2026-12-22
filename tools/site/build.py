@@ -4,7 +4,7 @@
 Give it a release folder, or a tag to download with `gh release download`. The full image is
 checked against the release's SHA256SUMS, and then as tools/s3_factory.py checks a build: the
 layout, the loader, the system, the rescue image, the apps and the erased rest. An image of another
-layout, such as one of 0.1.0-alpha.6 or older, is refused. The page serves the image from its own
+layout is refused. The page serves the image from its own
 address, because GitHub's release downloads do not allow a page elsewhere to read them.
 """
 
@@ -103,7 +103,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     which = parser.add_mutually_exclusive_group(required=True)
     which.add_argument("--release", type=Path, help="a folder with the release's files")
-    which.add_argument("--tag", help="a published release to download, such as v0.1.0-alpha.3")
+    which.add_argument("--tag", help="a published release to download, such as v0.1.0-alpha.7")
     parser.add_argument("--out", type=Path, default=OUT, help=argparse.SUPPRESS)
     args = parser.parse_args()
     if args.release:
