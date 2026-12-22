@@ -35,7 +35,7 @@ private full backup before its first erase. A power cut can require
 manual ROM download mode and a restore from the same computer.
 See targets/s3/install.md for the procedure and current limitations.
 
-Keep this archive out of release channels. It is not a microSD update.
+This is not a microSD update.
 """
 README = """SumiOS for the Cardputer ADV, native development build
 

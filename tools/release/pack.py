@@ -1,38 +1,49 @@
 #!/usr/bin/env python3
-"""Makes the files of a release from a finished build, in build/release.
+"""Makes the files of a release that need no key, in build/release.
 
-Run after building the firmware and the apps. Use --prepared with inputs from prepare.py on
-a machine with Python alone. With --tag it also
-checks that the tag, version.txt and the changelog agree. system.json describes the update for
-devices; tools/release/sign.py signs it.
+    make s3-release              builds the system and runs this
+    make s3-release TAG=v1.2.0   also checks what a release from that tag needs
+
+Everything comes from the build in build/s3/cardputer/with-apps. The full image is the one the
+installer carries, checked as the installer checks it. With --tag the tag, version.txt and the
+changelog have to agree, and every app in the image has to be the published package.
+tools/release/sign.py then adds the update file, its description and the final SHA256SUMS.
 """
 
 import argparse
-import hashlib
-import json
 import functools
+import hashlib
+import io
+import json
 import operator
 import re
 import shutil
 import struct
 import sys
+import zipfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tools"))
-from flash_layout import FLASH, compose, partition_table, partitions
-from prepare import check_key, hashes, prepare
+from native import VERSION  # noqa: E402
+from flash_layout import FLASH  # noqa: E402
 
-BUILD = ROOT / "build"
-OUT = BUILD / "release"
-VERSION = r"\d+\.\d+\.\d+(-(alpha|beta|rc)\.\d+)?"
-DESCRIPTION_AT = 0x20  # Of the system's image: a magic number, 12 bytes, and the version.
-DESCRIPTION = 0xABCD5432
-# Where releases are published, and the board they are made for. Every address is made from these.
+OUT = ROOT / "build/release"
+# Where releases are published. Every address is made from it.
 REPOSITORY = "Arkazzae/SumiOS"
-BOARD = "cardputer-adv"
+BOARD = "cardputer-adv"  # Of the lists in updates/.
 # What a device reads of system.json, as components/update/include/update/update.h limits it.
 TEXT_MAX, NOTES, NOTE_MAX = 2048, 4, 79
+SUMS = "SHA256SUMS"
+# How the system says its version to the Portal (targets/s3/net/http.c).
+SAID = re.compile(rb'"version":"([^"]*)","language":')
+
+
+def current_version():
+    version = (ROOT / "version.txt").read_text().strip()
+    if not re.fullmatch(VERSION, version):
+        sys.exit(f"version.txt says {version!r}, which is not a version")
+    return version
 
 
 def changes(version):
@@ -43,20 +54,13 @@ def changes(version):
     return found and found[1].strip()
 
 
-def built_version(image):
-    if int.from_bytes(image[DESCRIPTION_AT:DESCRIPTION_AT + 4], "little") != DESCRIPTION:
-        sys.exit("build/sumios.bin has no description")
-    return image[DESCRIPTION_AT + 16:DESCRIPTION_AT + 48].split(b"\0")[0].decode()
-
-
 def api_range():
-    """The app interfaces the system runs: RUN_API_MIN in run.h to SUMIOS_API in the sdk."""
-    low = re.search(r"RUN_API_MIN = (\d+)",
-                    (ROOT / "components/system/include/system/run.h").read_text())
-    high = re.search(r"SUMIOS_API = (\d+)", (ROOT / "sdk/include/sumios/app.h").read_text())
-    if not low or not high:
-        sys.exit("RUN_API_MIN or SUMIOS_API is not where pack.py looks for them")
-    return int(low[1]), int(high[1])
+    """The app interfaces the system runs: only the SDK's own, as targets/s3/card/apps.c says."""
+    api = re.search(r"SUMIOS_API = (\d+)", (ROOT / "sdk/include/sumios/app.h").read_text())
+    library = (ROOT / "targets/s3/card/apps.c").read_text()
+    if not api or ".api_min = SUMIOS_API, .api_max = SUMIOS_API," not in library:
+        sys.exit("The range of app interfaces is not where pack.py looks for it")
+    return int(api[1]), int(api[1])
 
 
 def shorten(line):
@@ -72,19 +76,6 @@ def shorten(line):
 def notes(section):
     """The first lines of the changelog's section."""
     return [shorten(m[1]) for m in re.finditer(r"^- (.+)$", section or "", re.M)][:NOTES]
-
-
-def description(version, image, section):
-    """system.json: what a device needs to decide on this version and to check its image."""
-    low, high = api_range()
-    url = f"https://github.com/{REPOSITORY}/releases/download/v{version}/sumios-{version}.bin"
-    text = json.dumps({"format": 1, "version": version, "board": BOARD, "api_min": low,
-                       "api_max": high, "size": len(image),
-                       "sha256": hashlib.sha256(image).hexdigest(), "url": url,
-                       "notes": notes(section)}, indent=2, ensure_ascii=False) + "\n"
-    if len(text.encode()) > TEXT_MAX:
-        sys.exit(f"system.json would have {len(text.encode())} bytes, a device reads {TEXT_MAX}")
-    return text
 
 
 def check_image(raw, *, embedded=False):
@@ -109,72 +100,101 @@ def check_image(raw, *, embedded=False):
         sys.exit("Bad S3 image trailer")
 
 
-def full_image(path):
-    """Everything a new device needs, from address 0 to the end of the flash."""
-    layout = partitions(ROOT)
-    loader = (BUILD / "bootloader/bootloader.bin").read_bytes()
-    firmware = (BUILD / "sumios.bin").read_bytes()
-    check_image(loader)
-    check_image(firmware)
-    if (BUILD / "partition_table/partition-table.bin").read_bytes() != partition_table(layout):
-        sys.exit("Built partition table does not match partitions.csv")
-    apps = (BUILD / "apps/apps.bin").read_bytes()
-    if len(apps) != layout["apps"].size:
-        sys.exit("Expected the full apps partition")
-    if (BUILD / "ota_data_initial.bin").read_bytes() != b"\xff" * layout["otadata"].size:
-        sys.exit("Expected empty OTA selection data")
-    image = compose(layout, loader, {"system_a": firmware, "apps": apps}, table=True)
-    path.write_bytes(image)
-    if len(image) != FLASH or path.read_bytes() != image:
-        sys.exit("Could not verify the full image")
+def said_version(primary, version):
+    """The version the system itself shows, which no pin of the loader covers."""
+    said = {found.decode(errors="replace") for found in SAID.findall(primary)}
+    if said != {version}:
+        raise ValueError(f"The system says it is {sorted(said)}, but version.txt says {version}")
 
 
-def licences(version, prepared):
-    if (BUILD / "CMakeCache.txt").exists():
-        check_key(BUILD)
-    inputs = (json.loads((BUILD / "firmware.json").read_text()) if prepared
-              else prepare(ROOT, BUILD))
-    text = inputs.get("licences")
-    if (inputs.get("format") != 1 or inputs.get("version") != version or
-            inputs.get("files") != hashes(BUILD) or not isinstance(text, str) or
-            not text.startswith(f"SumiOS {version}: ") or not text.strip()):
-        sys.exit("Firmware inputs and notices do not match this build")
-    return text
+def unpublished(packages, root=ROOT):
+    """The apps of the image that are not the package published under their version."""
+    from bundle import OUT as BUILT
+    from build import HEADER
+    result = []
+    for name, digest in packages.items():
+        raw = (BUILT / "apps" / f"{name}.app").read_bytes()
+        version = HEADER.unpack_from(raw)[13].rstrip(b"\0").decode("ascii")
+        stored = root / "store" / name / f"{version}.app"
+        if hashlib.sha256(raw).hexdigest() != digest:
+            raise ValueError(f"The package of {name} changed during packing")
+        if not stored.is_file():
+            result.append(f"{name} {version} is not published")
+        elif stored.read_bytes() != raw:
+            result.append(f"{name} {version} is not the package published as {version}")
+    return result
+
+
+def release(version):
+    """The native build's files by their name, and its manifest. Raises ValueError when the parts
+    are not from one build of this version, or trust any other key."""
+    import bundle
+    import installer
+    from image import encode
+
+    packed = installer.package()  # Checks the whole build, and the image as the installer does.
+    with zipfile.ZipFile(io.BytesIO(packed)) as archive:
+        full = archive.read(bundle.FACTORY_IMAGE)
+        manifest = json.loads(archive.read("manifest.json"))
+        licences = archive.read("licences.txt")
+    if manifest["source_version"] != version:
+        raise ValueError(f"The build is {manifest['source_version']}, not {version}")
+    # The files on disk once more: nothing may have changed since the checks above.
+    parts = {"loader": "loader", "system_a": "primary", "system_b": "rescue", "apps": "apps"}
+    for region, name in parts.items():
+        raw = (bundle.BOARD / f"{name}.bin").read_bytes()
+        at = manifest["regions"][region]["offset"]
+        if bundle.digest(raw) != manifest["regions"][region]["sha256"] or full[at:at + len(raw)] != raw:
+            raise ValueError(f"{name}.bin is not the one in the full image")
+        if region == "system_a":
+            primary = raw
+    elf = (bundle.BOARD / "primary.elf").read_bytes()
+    if encode(elf, cold=True) != primary or len(full) != FLASH:
+        raise ValueError("The symbols are not from the system in the full image")
+    said_version(primary, version)
+    if b"Mozilla-CA-MPL-2.0" not in licences:
+        raise ValueError("The licence of the Mozilla roots is missing")
+    title = f"SumiOS {version}: the licences of everything in its files.\n\n".encode()
+    return {f"sumios-{version}-full.bin": full, f"sumios-{version}-install.pyz": packed,
+            f"sumios-{version}.elf": elf, f"sumios-{version}-licences.txt": title + licences}, manifest
+
+
+def sums(files):
+    return "".join(f"{hashlib.sha256(files[name]).hexdigest()}  {name}\n" for name in sorted(files))
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--tag", help="the tag this release is made from")
-    parser.add_argument("--prepared", action="store_true", help="use the exported build and notices")
     args = parser.parse_args()
 
-    version = (ROOT / "version.txt").read_text().strip()
-    if not re.fullmatch(VERSION, version):
-        sys.exit(f"version.txt says {version!r}, which is not a version")
+    shutil.rmtree(OUT, ignore_errors=True)  # No file of an earlier try may be taken for this one's.
+    version = current_version()
     section = changes(version)
     if args.tag:
         if args.tag != "v" + version:
             sys.exit(f"the tag is {args.tag}, but version.txt says {version}")
         if not section:
             sys.exit(f"CHANGELOG.md has no `## {version} (date)` with changes")
-    image = (BUILD / "sumios.bin").read_bytes()
-    built = built_version(image)
-    if built != version:
-        sys.exit(f"build/ holds {built}, but version.txt says {version}")
-    notices = licences(version, args.prepared)
+    try:
+        files, manifest = release(version)
+        waiting = unpublished(manifest["packages"])
+    except (OSError, ValueError) as error:
+        sys.exit(f"pack.py: {error}")
+    if waiting and args.tag:
+        sys.exit("pack.py: publish the apps first (tools/apps/publish.py):\n  " + "\n  ".join(waiting))
 
-    shutil.rmtree(OUT, ignore_errors=True)
     OUT.mkdir(parents=True)
-    full_image(OUT / f"sumios-{version}-full.bin")
-    for kind in ("bin", "elf"):
-        shutil.copyfile(BUILD / f"sumios.{kind}", OUT / f"sumios-{version}.{kind}")
-    (OUT / "system.json").write_text(description(version, image, section))
-    (OUT / f"sumios-{version}-licences.txt").write_text(notices)
-    sums = [f"{hashlib.sha256(p.read_bytes()).hexdigest()}  {p.name}\n" for p in sorted(OUT.iterdir())]
-    (OUT / "SHA256SUMS").write_text("".join(sums))
-    install = (ROOT / "tools" / "release" / "install.md").read_text().replace("{version}", version)
+    for name, raw in files.items():
+        (OUT / name).write_bytes(raw)
+        if (OUT / name).read_bytes() != raw:
+            sys.exit(f"Could not verify {name}")
+    (OUT / SUMS).write_text(sums(files))
+    install = (ROOT / "tools/release/install.md").read_text().replace("{version}", version)
     (OUT / "notes.md").write_text(f"{section or 'Not released.'}\n\n{install}")
-    print("".join(sums), end="")
+    print(sums(files), end="")
+    if waiting:
+        print("Not ready for a tag:\n  " + "\n  ".join(waiting))
 
 
 if __name__ == "__main__":

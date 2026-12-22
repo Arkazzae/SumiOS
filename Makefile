@@ -37,7 +37,7 @@ $(BUILD)/test_stage $(BUILD)/app_passwords: LDLIBS += $(if $(OPENSSL_ROOT),-I$(O
 $(BUILD)/test_stage $(BUILD)/app_passwords: tools/vault/openssl.c
 TESTS   := $(patsubst tests/test_%.c,$(BUILD)/test_%,$(wildcard tests/test_*.c)) \
            $(patsubst apps/%/test.c,$(BUILD)/app_%,$(wildcard apps/*/test.c))
-PYTESTS := $(addprefix $(BUILD)/test_,app_rom publish xtensa_elf flash_layout ram_plan s3_flash apps_list portal_pack network app_memory)
+PYTESTS := $(addprefix $(BUILD)/test_,app_rom publish xtensa_elf flash_layout ram_plan s3_flash apps_list portal_pack network app_memory release)
 TESTS   += $(BUILD)/test_make $(BUILD)/test_site $(BUILD)/test_docs $(PYTESTS)
 TESTS   += $(BUILD)/test_s3_keys $(BUILD)/test_s3_launcher $(BUILD)/test_s3_loader
 TESTS   += $(BUILD)/test_s3_boot
@@ -1274,7 +1274,7 @@ test-site:
 	node --test site/test_site.mjs site/test_rom.mjs
 
 # Standalone Cardputer ADV builds. These targets never open a device.
-.PHONY: s3 s3-apps s3-bundle s3-factory test-s3 test-s3-apps
+.PHONY: s3 s3-apps s3-bundle s3-factory s3-release test-s3 test-s3-apps test-s3-release
 s3:
 	PYTHON="$(PYTHON)" sh targets/s3/build.sh
 
@@ -1287,6 +1287,15 @@ s3-bundle: s3-apps
 s3-factory: s3-apps
 	cd targets/s3 && . ./sources.sh && "$(PYTHON)" -BS boot/bundle.py --factory
 	cd targets/s3 && . ./sources.sh && "$(PYTHON)" -BS ../../tools/release/installer.py
+
+# The release tools on this build, and what they must refuse.
+test-s3-release: s3-factory
+	cd targets/s3 && . ./sources.sh && "$(PYTHON)" -B ../../tests/test_s3_release.py
+
+# The files of a release that need no key, in build/release. TAG=v1.2.0
+# also checks what a release from that tag needs. Signs and sends nothing.
+s3-release: s3-factory
+	cd targets/s3 && . ./sources.sh && "$(PYTHON)" -BS ../../tools/release/pack.py $(TAG:%=--tag %)
 
 test-s3:
 	PYTHON="$(PYTHON)" sh targets/s3/boot/build.sh
