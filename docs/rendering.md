@@ -1,6 +1,6 @@
 # Rendering
 
-How SumiOS gets a smooth picture out of the Cardputer ADV. Figures marked † are calculated and still have to be measured on the device. All others about speed were measured on one, at 240 MHz.
+How SumiOS gets a smooth picture out of the Cardputer ADV. Figures marked † are calculated and still have to be measured on the device. The others about speed were measured on one at 240 MHz with 0.1.0-alpha builds. They have not been repeated on this system, whose [display driver](../targets/s3/display.md) sends the pictures.
 
 ## The problem
 
@@ -30,17 +30,9 @@ The panel's tearing-effect signal would normally help, but it is not connected o
 | --- | --- | --- | --- |
 | App | RGB565, 240 × 136 | 65,280 B | An app is in front |
 | Background | 15 colours | 45 B | Home with something running |
-| Picture | RGB565, 96 × 96 | 18,432 B | Home with a cover or a live card, app pages in the store |
-| Small picture | RGB565, 34 × 34 | 2,312 B | The strip over an app |
+| Picture | RGB565, 96 × 96 | 18,432 B | Home with a cover or a live card |
 | System | 4 bits per pixel, 240 × 135 | 16,200 B | Always |
-| Transfer buffers | 3 × 16 columns of 136, RGB565 | 13,056 B | Always |
-
-| On screen | Display memory |
-| --- | --- |
-| System screen | 29 KB |
-| Home with a live card | 48 KB, 50 KB while the next card shows at the edge, 68 KB while two cards switch |
-| App with the strip | 97 KB |
-| App, with or without a dialog above it | 95 KB |
+| Transfer buffers | 2 × 16 columns of 136, RGB565 | 8,704 B | Always |
 
 **The system layer holds one value per pixel: how much white.** Over black that gives the sixteen greys. Over a coloured background the same drawing becomes translucent white, so home needs no second version of itself.
 
@@ -49,8 +41,6 @@ The panel's tearing-effect signal would normally help, but it is not connected o
 The layers are combined while a frame is being sent. For each group of 16 columns the streamer takes the app or the background, adds the picture, darkens the app if a dialog is open, replaces it with black inside the dialog's shape, blends the system layer, transposes and queues the result. One group takes 0.87 ms to send, which leaves about 95 processor cycles per pixel to prepare the next.
 
 **Pictures.** Home has up to three: while cards switch, the one that goes, the one that comes and the next one at the edge. They never overlap more than two deep on a column. Each picture can be dimmed by itself, from 0 to 64, which is how a paused card darkens its picture without a second copy. A dimmed picture costs 45 instructions a pixel on the S3 instead of 28.
-
-**One picture above the sheet.** The strip over an app needs its small picture on the dark sheet, not under it. The scene has one slot for that. When it is empty it costs one test per group of columns.
 
 A system dialog therefore never touches the pixels of the app under it, and the app can keep moving. Over a system screen there is only one layer, so the dialog is drawn into it and the screen is drawn again when the dialog closes.
 
@@ -67,10 +57,9 @@ The app layer must not change while it is being sent. That leaves about 3.6 ms o
 | Search | 1.07 ms | 0.4 ms |
 | Settings | 1.63 ms | 0.4 ms |
 | Dialog over an app | 3.46 ms, once | 1.6 ms |
-| Strip over an app | 2.86 ms | 1.0 ms |
 | Home with two cards and a computed background | 0.49 ms | 6.9 ms |
 
-Layers are combined while the previous group is on the wire, so that work adds nothing to the 13.4 ms of a full frame as long as it stays below them. `python tests/device/bench/run.py <port>` repeats these measurements.
+Layers are combined while the previous group is on the wire, so that work adds nothing to the 13.4 ms of a full frame as long as it stays below them.
 
 An app that needs longer runs at 30 frames per second or uses its own buffer.
 
@@ -96,19 +85,10 @@ White and dimming use weights in 1/64 and cut instead of rounding. That is what 
 - Nothing is sent when nothing has changed.
 - Only the changed range of columns is sent.
 - Animations are functions of time, evaluated for the moment the frame will be visible. They never count frames.
-- Drawing and streaming code runs from flash. Only the turn from rows into columns (`gfx_transpose`) and white over the layers below (`gfx_white`) are in internal RAM. While flash is erased nothing that runs from flash moves, so the picture stands still meanwhile: 16 ms for 4 KB, 43 ms for 64 KB ([architecture.md](architecture.md)).
 - Every assembly routine has a C version with the same result, and a test that compares them.
-- Loops read and write words through `gfx_word_t`. The SDK turns `memcpy` into a real call even for four bytes, which made filling ten times slower.
+- Loops read and write words through `gfx_word_t`. A `memcpy` of four bytes can become a real call, which made filling ten times slower.
 
 ## To measure first
 
-The first answers are in [hardware.md](hardware.md#10-measured-on-a-device): the line counter is readable and stable, the panel accepts the low byte first, and the extra row stays hidden behind the glass. Still open:
-
 1. Is the picture free of tearing on a high-speed camera, compared with the usual landscape mode?
-2. How much RAM is free with Wi-Fi, TLS and audio running together?
-3. Are the sixteen greys evenly spaced to the eye, and does the backlight flicker when dimmed?
-
-## If it does not work out
-
-- Too little RAM: apps draw with a palette, 32,640 B instead of 65,280 B.
-- Sending too slow: 12-bit colour takes 9.72 ms per frame.
+2. Are the sixteen greys evenly spaced to the eye, and does the backlight flicker when dimmed?
