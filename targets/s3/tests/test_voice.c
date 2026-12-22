@@ -367,6 +367,18 @@ static void package_audio(void)
     CHECK(os_voice(OS_VOICE_OFF));
     CHECK(!started && !s3_pcm_active() && !s3_voice_pending());
     CHECK_EQ(regs[ES_POWER], 0xfc);
+    /* The analyser listens like the tuner: no speaker, and the newest samples stay. */
+    owner = "spectrum";
+    CHECK(!os_voice(OS_SPEAKER) && !os_replay(block, 1));
+    CHECK(os_voice(OS_MICROPHONE) && s3_pcm_input());
+    for (int i = 0; i < 17; ++i) {
+        for (int j = 0; j < 256; ++j)
+            out[j] = i;
+        CHECK(s3_pcm_push(out));
+    }
+    CHECK_EQ(os_record(block, 512), 512);
+    CHECK_EQ(block[0], 1);
+    CHECK(!os_voice(OS_SPEAKER) && os_voice(OS_VOICE_OFF) && !s3_pcm_active());
     owner = "recorder";
     CHECK(os_voice(OS_MICROPHONE));
     nack = writes + 1;

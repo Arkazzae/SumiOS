@@ -4,7 +4,7 @@
 
 | Calls | Apps |
 | --- | --- |
-| [`os_voice`](#os_voice), [`os_record`](#os_record), [`os_replay`](#os_replay) | `recorder`, and `tuner` for the microphone only |
+| [`os_voice`](#os_voice), [`os_record`](#os_record), [`os_replay`](#os_replay) | `recorder`, and `tuner` and `spectrum` for the microphone only |
 | [`os_ir`](#os_ir) | `remote` |
 | [`os_hid`](#os_hid), [`os_hid_state`](#os_hid_state), [`os_hid_send`](#os_hid_send), [`os_turn`](#os_turn) | `keyboard` |
 

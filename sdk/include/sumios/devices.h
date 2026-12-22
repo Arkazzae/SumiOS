@@ -1,7 +1,7 @@
 /* Foreground devices. The system releases every resource on app exit.
  *
  * Only some official apps may use them. For any other id the calls return false:
- *   os_voice, os_record, os_replay   recorder, and tuner without the speaker
+ *   os_voice, os_record, os_replay   recorder, and tuner and spectrum without the speaker
  *   os_ir                            remote
  *   os_hid, os_hid_send, os_turn     keyboard */
 #pragma once

@@ -25,7 +25,8 @@ int stage_voice(void)
 }
 bool os_voice(int mode)
 {
-    if (!stage_is("recorder") && !(stage_is("tuner") && mode != OS_SPEAKER))
+    bool listener = stage_is("tuner") || stage_is("spectrum");
+    if (!stage_is("recorder") && !(listener && mode != OS_SPEAKER))
         return false;
     voice = mode;
     if (mode == OS_SPEAKER)

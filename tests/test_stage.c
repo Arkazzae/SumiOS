@@ -241,6 +241,8 @@ static void test_reserved(void)
 
     stage_id("tuner");
     CHECK(os_voice(OS_MICROPHONE) && !os_voice(OS_SPEAKER) && os_voice(OS_VOICE_OFF));
+    stage_id("spectrum");
+    CHECK(os_voice(OS_MICROPHONE) && !os_voice(OS_SPEAKER) && os_voice(OS_VOICE_OFF));
     stage_id("recorder");
     CHECK(os_voice(OS_SPEAKER) && os_voice(OS_VOICE_OFF));
     stage_id("remote");

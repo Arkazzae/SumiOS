@@ -34,11 +34,17 @@ void s3_pcm_close(void)
     memset(&pcm, 0, sizeof pcm);
 }
 
+/* These apps look at the sound as it comes and keep none of it. */
+static bool listener(const char *id)
+{
+    return !strcmp(id, "tuner") || !strcmp(id, "spectrum");
+}
+
 bool os_voice(int mode)
 {
     const char *id = s3_app_id();
     if (mode < OS_VOICE_OFF || mode > OS_SPEAKER ||
-        (strcmp(id, "recorder") && (strcmp(id, "tuner") || mode == OS_SPEAKER)))
+        (strcmp(id, "recorder") && (!listener(id) || mode == OS_SPEAKER)))
         return false;
     if (pcm.mode == mode)
         return true;
@@ -60,9 +66,9 @@ bool s3_pcm_push(const int16_t *samples)
 {
     if (!s3_pcm_input())
         return false;
-    /* A tuner wants the newest window. A recorder must stop rather
+    /* A listener wants the newest window. A recorder must stop rather
      * than silently drop part of an utterance when a draw falls behind. */
-    if (pcm.count + S3_FRAMES / RATIO > QUEUE && strcmp(s3_app_id(), "tuner"))
+    if (pcm.count + S3_FRAMES / RATIO > QUEUE && !listener(s3_app_id()))
         return false;
     for (unsigned i = 0; i < S3_FRAMES; i += RATIO) {
         int sum = samples[i] + samples[i + 1] + samples[i + 2] + samples[i + 3];
