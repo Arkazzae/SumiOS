@@ -1668,16 +1668,33 @@ static bool random_steps(uint32_t from, int count, int counts[8])
 
 /* With no arguments, the random steps of a few seeds. `test_library 1 50` runs seeds 1 to 50, and
  * a third number gives the steps of each. */
-/* A package with a cover after its names and icon, each byte of it its place. */
-static const uint8_t *with_cover(const char *id, uint32_t size, uint8_t fill)
+/* A package with a cover at `at`, after its names and icon, each byte of it its place. */
+static const uint8_t *cover_at(uint32_t at, const char *id, uint32_t size, uint8_t fill)
 {
-    enum { COVER = 160, CODE = COVER + OS_COVER_BYTES };
     make(package_room, id, "1.0.0", size, fill);
     os_package_t *p = (os_package_t *)(void *)package_room;
-    p->code = CODE;
-    p->cover = COVER;
+    p->code = 160 + OS_COVER_BYTES;
+    p->cover = at;
     for (uint32_t i = 0; i < OS_COVER_BYTES; i++)
-        package_room[COVER + i] = (uint8_t)(i * 7 + fill);
+        package_room[at + i] = (uint8_t)(i * 7 + fill);
+    return package_room;
+}
+
+static const uint8_t *with_cover(const char *id, uint32_t size, uint8_t fill)
+{
+    cover_at(160, id, size, fill);
+    seal(package_room);
+    return package_room;
+}
+
+/* As the builder makes it without a network section, a name in another language and an icon: the
+ * header ends with the offset of the cover, and the cover is next. */
+static const uint8_t *bare_cover(const char *id, uint32_t size, uint8_t fill)
+{
+    cover_at(HEADER_BYTES, id, size, fill);
+    os_package_t *p = (os_package_t *)(void *)package_room;
+    p->icon = p->names = 0;
+    p->app = OS_APP_DATA + p->code - 24;
     seal(package_room);
     return package_room;
 }
@@ -1724,6 +1741,13 @@ static void covers(void)
     CHECK(!library_read_cover(&lib, &request, room));
     CHECK(library_cover_file(&lib, entry_of("card"), &request));
     CHECK(library_read_cover(&lib, &request, room) && cover_of(room, 4));
+    put_file("card.app", bare_cover("card", 30004, 5), 30004);
+    CHECK(library_refresh(&lib, work));
+    CHECK(library_cover_file(&lib, entry_of("card"), &request));
+    CHECK(library_read_cover(&lib, &request, room) && cover_of(room, 5));
+    put_file("card.app", with_cover("card", 30004, 4), 30004);
+    CHECK(library_refresh(&lib, work));
+    CHECK(library_cover_file(&lib, entry_of("card"), &request));
     card = false;
     CHECK(!library_read_cover(&lib, &request, room));
     card = true;

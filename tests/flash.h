@@ -81,6 +81,9 @@ static void seal(uint8_t *package)
     p->crc = catalog_crc(0, package + 16, p->size - 16);
 }
 
+/* The header of a package without a network section, which is every one here. */
+enum { HEADER_BYTES = offsetof(os_package_t, network) };
+
 /* A package with a 9-byte icon, names in Polish and German, constants and code, `size` bytes in
  * all. */
 static uint32_t make(uint8_t *out, const char *id, const char *version, uint32_t size, uint8_t fill)
@@ -91,23 +94,23 @@ static uint32_t make(uint8_t *out, const char *id, const char *version, uint32_t
     os_package_t p = {
         .magic = OS_PACKAGE_MAGIC,
         .format = OS_PACKAGE_FORMAT,
-        .header = sizeof p,
+        .header = HEADER_BYTES,
         .size = size,
         .api = 1,
         .needs = 3,
         .app = OS_APP_DATA + 136,
-        .icon = sizeof p,
+        .icon = HEADER_BYTES,
         .code = 160,
         .code_end = size,
         .group = OS_GROUP_GAMES,
-        .names = sizeof p + 9,
+        .names = HEADER_BYTES + 9,
     };
     strcpy(p.id, id);
     strcpy(p.name, "Name");
     strcpy(p.version, version);
     memset(out, fill, size);
-    memcpy(out, &p, sizeof p);
-    memcpy(out + sizeof p, icon, sizeof icon);
+    memcpy(out, &p, HEADER_BYTES);
+    memcpy(out + HEADER_BYTES, icon, sizeof icon);
     memcpy(out + p.names, names, sizeof names);
     seal(out);
     return size;

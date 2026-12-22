@@ -165,7 +165,7 @@ static void refusing(void)
 
     /* An icon that runs into the code, a name without its end. */
     make(p, "snake", "1.0.0", 1000, 1);
-    p[sizeof(os_package_t) + 8] = GFX_PATH_LINE << 6 | 30;
+    p[HEADER_BYTES + 8] = GFX_PATH_LINE << 6 | 30;
     CHECK(!strcmp(check(p, sizeof p), "a broken icon"));
     make(p, "snake", "1.0.0", 1000, 1);
     memset(p + offsetof(os_package_t, name), 'x', 32);
@@ -182,17 +182,17 @@ static void refusing(void)
     };
     for (size_t i = 0; i < sizeof names / sizeof *names; i++) {
         make(p, "snake", "1.0.0", 1000, 1);
-        memset(p + sizeof(os_package_t) + 9, 'x', 160 - sizeof(os_package_t) - 9);
-        memcpy(p + sizeof(os_package_t) + 9, names[i].bytes, names[i].size);
+        memset(p + HEADER_BYTES + 9, 'x', 160 - HEADER_BYTES - 9);
+        memcpy(p + HEADER_BYTES + 9, names[i].bytes, names[i].size);
         CHECK(!strcmp(check(p, sizeof p), "a broken name"));
     }
 
     /* The icon and the names have to lie in what can be read. */
     make(p, "snake", "1.0.0", 1000, 1);
-    CHECK(!strcmp(check(p, sizeof(os_package_t) + 27), "accepted"));
-    CHECK(!strcmp(check(p, sizeof(os_package_t) + 26), "a broken name"));
-    CHECK(!strcmp(check(p, sizeof(os_package_t) + 8), "a broken icon"));
-    CHECK(!strcmp(check(p, sizeof(os_package_t) - 1), "larger than its room"));
+    CHECK(!strcmp(check(p, HEADER_BYTES + 27), "accepted"));
+    CHECK(!strcmp(check(p, HEADER_BYTES + 26), "a broken name"));
+    CHECK(!strcmp(check(p, HEADER_BYTES + 8), "a broken icon"));
+    CHECK(!strcmp(check(p, HEADER_BYTES - 1), "larger than its room"));
     CHECK(!strcmp(check(p, CATALOG_HEADER_MIN - 1), "not an app"));
 
     /* Five pages are more than an app may have. */
@@ -230,7 +230,7 @@ static void finding(void)
         CHECK_EQ(flash[page * OS_APP_PAGE], starts[page]);
 
     /* An app that would run past the end of the partition is none. */
-    memcpy(flash + 15 * OS_APP_PAGE, a1, sizeof(os_package_t));
+    memcpy(flash + 15 * OS_APP_PAGE, a1, HEADER_BYTES);
     c = fresh();
     CHECK_EQ(c.count, 1);
 }
@@ -256,7 +256,7 @@ static void older(void)
 
     head->header = CATALOG_HEADER_MIN;
     head->icon = CATALOG_HEADER_MIN;
-    memmove(p + CATALOG_HEADER_MIN, p + sizeof *head, 9);
+    memmove(p + CATALOG_HEADER_MIN, p + HEADER_BYTES, 9);
     head->crc = catalog_crc(0, p + 16, sizeof p - 16);
     CHECK(!strcmp(check(p, sizeof p), "accepted"));
     CHECK_EQ(os_package_group(found), OS_GROUP_NONE);
@@ -382,7 +382,7 @@ static void with_cover(uint8_t *p, uint32_t cover)
 static void covers(void)
 {
     static uint8_t p[2 * OS_APP_PAGE];
-    uint32_t have = sizeof(os_package_t) + 27, code = 160 + OS_COVER_BYTES;
+    uint32_t have = HEADER_BYTES + 27, code = 160 + OS_COVER_BYTES;
     with_cover(p, 160);
     const os_package_t *h = (const os_package_t *)(const void *)p;
     CHECK_EQ(os_package_cover(h), 160);
@@ -391,7 +391,7 @@ static void covers(void)
     CHECK(!alpha3_check(h, 5 * OS_APP_PAGE, have));
     CHECK(!alpha3_check(h, 5 * OS_APP_PAGE, CATALOG_SECTOR));
 
-    const uint32_t broken[] = {4, sizeof(os_package_t) - 4, 162, 164, code, code + 4};
+    const uint32_t broken[] = {4, HEADER_BYTES - 4, 162, 164, code, code + 4};
     for (size_t i = 0; i < sizeof broken / sizeof *broken; i++) {
         with_cover(p, broken[i]);
         CHECK(!strcmp(check(p, h->size), "a broken cover"));
@@ -405,6 +405,7 @@ static void covers(void)
     older->header = offsetof(os_package_t, cover);
     seal(p);
     CHECK_EQ(os_package_cover(older), 0);
+    CHECK_EQ(os_package_network(older), 0);
     CHECK(!strcmp(check(p, have), "accepted"));
 }
 

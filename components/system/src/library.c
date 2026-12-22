@@ -241,12 +241,14 @@ bool library_cover_file(const library_t *l, int i, library_cover_file_t *file)
  * so that is a few hundred bytes. */
 bool library_read_cover(const library_t *l, const library_cover_file_t *file, uint8_t *to)
 {
-    os_package_t head;
+    /* Not the fields after the cover, as an older package has its names or its cover there. */
+    os_package_t head = {0};
+    enum { READ = offsetof(os_package_t, cover) + 4 };
     if (!l->open(file->name))
         return false;
-    bool ok = l->read(&head, sizeof head) == sizeof head && head.magic == OS_PACKAGE_MAGIC &&
+    bool ok = l->read(&head, READ) == READ && head.magic == OS_PACKAGE_MAGIC &&
               head.size == file->size && head.crc == file->crc && catalog_cover_ok(&head);
-    for (uint32_t at = sizeof head, n; ok && at < head.cover; at += n) {
+    for (uint32_t at = READ, n; ok && at < head.cover; at += n) {
         n = head.cover - at < OS_COVER_BYTES ? head.cover - at : OS_COVER_BYTES;
         ok = l->read(to, n) == n;
     }

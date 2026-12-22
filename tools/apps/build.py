@@ -14,7 +14,8 @@ which is not part of the app:
      "names": {"pl": "Notatki"}}
 The icon is a file in the folder or in brand/icons. It and the names in other languages may be left
 out, and so may "group", which is "games" for a game, and "cover", a PNG file in the folder of
-240 x 135 pixels in at most 16 colours. sdk/package.h describes the package.
+240 x 135 pixels in at most 16 colours. "network" says which hosts the app asks with os_http,
+tools/apps/network.py checks it. sdk/package.h describes the package.
 
 An app with a portal/ folder and a "portal" key also gets build/apps/<id>.portal, its window in
 the Portal. tools/apps/portal.py makes it, and the package stays the same without it.
@@ -44,6 +45,7 @@ PAGES_MAX = 4  # Pages one app may take, as in components/system/include/system/
 
 HEADER = struct.Struct("<IHHIIHHIIII16s32s16sB3xII")
 NAMED = struct.Struct("<IHHIIHHIIII16s32s16sB3xI")  # The header before covers, which is read too.
+WIDER = struct.Struct(HEADER.format + "I")  # Only in a package that has a `network` section.
 MAGIC, FORMAT = 0x50504143, 1
 CRC_END = 16  # The CRC covers everything after its own field.
 GROUPS = ["none", "games"]  # os_group_t
@@ -259,13 +261,19 @@ def build(folder, out):
         raise Refused(f"the group is one of {', '.join(GROUPS)}")
     group = GROUPS.index(info.get("group", "none"))
     names = names_bytes(info)
+    declaration = tool(ROOT / "tools" / "apps" / "network.py")
+    try:
+        network = declaration.pack(info)
+    except declaration.Refused as why:
+        raise Refused(f'"network" in app.json cannot be used: {why}')
+    header = WIDER if network else HEADER
     icon = b""
     if info.get("icon"):
         icon = icon_bytes(folder, info["icon"])
-    cover = (HEADER.size + len(names) + len(icon) + 3) & ~3
+    cover = (header.size + len(names) + len(icon) + 3) & ~3
     if cover > HEAD:
-        raise Refused(f"the names and the icon take {cover - HEADER.size} bytes, the most is "
-                      f"{HEAD - HEADER.size}")
+        raise Refused(f"the names and the icon take {cover - header.size} bytes, the most is "
+                      f"{HEAD - header.size}")
     picture = b""
     if info.get("cover"):
         covers = tool(ROOT / "tools" / "apps" / "cover.py")
@@ -273,7 +281,8 @@ def build(folder, out):
             picture = covers.blob((folder / info["cover"]).read_bytes())
         except (OSError, covers.Refused) as why:
             raise Refused(f"the cover {info['cover']} cannot be used: {why}")
-    start = cover + len(picture)
+    section = cover + len(picture)
+    start = (section + len(network) + 3) & ~3
 
     work = out / ident
     work.mkdir(parents=True, exist_ok=True)
@@ -322,8 +331,9 @@ def build(folder, out):
 
     raw = elf.contents(const) + elf.contents(text)
     (work / f"{ident}.bin").write_bytes(raw)
-    image = bytearray(HEADER.size) + names + icon
-    image += bytes(cover - len(image)) + picture + raw
+    image = bytearray(header.size) + names + icon
+    image += bytes(cover - len(image)) + picture + network
+    image += bytes(start - len(image)) + raw
     if len(image) != code_end:
         raise Refused(f"the image has {len(image)} bytes, but the code ends at {code_end}")
     stubs = check_code(symbols, disassembly(elf_path, first), image)
@@ -342,11 +352,13 @@ def build(folder, out):
         raise Refused("a later page of it starts like a package")
 
     needs = max((EXPORTS.index(s) + 1 for s in stubs), default=0)
-    head = HEADER.pack(MAGIC, FORMAT, HEADER.size, len(image), 0, API, needs, app,
-                       HEADER.size + len(names) if icon else 0, code, code_end, ident.encode(),
-                       name.encode(), version.encode(), group, HEADER.size if names else 0,
-                       cover if picture else 0)
-    image[:HEADER.size] = head
+    head = [MAGIC, FORMAT, header.size, len(image), 0, API, needs, app,
+            header.size + len(names) if icon else 0, code, code_end, ident.encode(),
+            name.encode(), version.encode(), group, header.size if names else 0,
+            cover if picture else 0]
+    if network:
+        head.append(section)
+    image[:header.size] = header.pack(*head)
     struct.pack_into("<I", image, 12, zlib.crc32(image[CRC_END:]))
     (out / f"{ident}.app").write_bytes(image)
     if (folder / "portal").is_dir():

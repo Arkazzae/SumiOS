@@ -49,6 +49,10 @@ typedef struct {
     uint32_t names;
     /* Offset of the cover, 0 for none. A game shows it in the Games screen of the launcher. */
     uint32_t cover;
+    /* Offset of the hosts and the account the app declares for os_http, 0 for none. Only a package
+     * that has them has this field. tools/apps/network.py makes the section and
+     * targets/s3/svc/rules.h describes and reads it. */
+    uint32_t network;
 } os_package_t;
 
 /* A cover lies after the names and the icon and before the constants, at a multiple of 4. It is
@@ -82,5 +86,10 @@ static inline uint32_t os_package_names(const os_package_t *p)
 static inline uint32_t os_package_cover(const os_package_t *p)
 {
     return p->header >= offsetof(os_package_t, cover) + 4 ? p->cover : 0;
+}
+
+static inline uint32_t os_package_network(const os_package_t *p)
+{
+    return p->header >= offsetof(os_package_t, network) + 4 ? p->network : 0;
 }
 #endif
