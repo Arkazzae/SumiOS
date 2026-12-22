@@ -42,7 +42,8 @@ enum {
     ROW_LANGUAGE,
     ROW_DEVICE,
     ROW_UPDATE,
-    ROW_PORTAL, /* Last, so that it hides with the radios as the first two do. */
+    ROW_PORTAL, /* Hides with the radios as the first two do. */
+    ROW_DRIVE,  /* Only where the card can be given away. */
     ROWS_MAIN,
     ROW_WIFI_SWITCH = ROWS_MAIN,
     ROW_KNOWN,
@@ -78,13 +79,22 @@ enum {
 };
 
 /* Editors over a page. */
-enum { EDIT_NONE, EDIT_PASSWORD, EDIT_NAME, EDIT_CLOCK, EDIT_PAIRING, EDIT_FACE, EDIT_PORTAL };
+enum {
+    EDIT_NONE,
+    EDIT_PASSWORD,
+    EDIT_NAME,
+    EDIT_CLOCK,
+    EDIT_PAIRING,
+    EDIT_FACE,
+    EDIT_PORTAL,
+    EDIT_DRIVE,
+};
 
 /* Steps of the first start. */
 enum { STEP_LANGUAGE, STEP_NETWORKS, STEP_PASSWORD, STEP_CLOCK, STEP_ZONE, STEP_KEYS };
 
 /* The shell's own dialogs. */
-enum { ASK_NONE, ASK_NETWORK, ASK_DEVICE, ASK_ERASE, ASK_REMOVE, ASK_STORE };
+enum { ASK_NONE, ASK_NETWORK, ASK_DEVICE, ASK_ERASE, ASK_DRIVE, ASK_REMOVE, ASK_STORE };
 
 /* How the list of networks keeps its selection when it changes. */
 enum { KEEP_FIRST, KEEP_NETWORK, KEEP_LAST };
@@ -134,6 +144,9 @@ void page_back(shell_t *sh);
 void page_key(shell_t *sh, os_key_t key, int64_t now);
 void page_link(shell_t *sh);
 void choose_city(shell_t *sh, int city, int64_t now);
+/* A dialog of the shell's own, with `selected` chosen. `body` is a text_t or 0. */
+void open_dialog(shell_t *sh, int asking, const char *title, text_t body, text_t first,
+                 text_t second, int selected);
 void answer_dialog(shell_t *sh, int choice);
 void draw_page(const shell_t *sh, gfx_surface_t *s, int64_t at);
 
@@ -145,6 +158,16 @@ void draw_update(const shell_t *sh, gfx_surface_t *s);
 const char *portal_address(const link_portal_t *p, char out[24]);
 /* Why the portal turned itself off, as a text_t. */
 text_t portal_why(const link_t *link);
+
+/* drive.c: the card as a USB drive. */
+void open_drive(shell_t *sh);
+void drive_key(shell_t *sh, os_key_t key);
+void drive_link(shell_t *sh);
+/* The computer has the card, or is about to: nothing leads out of the screen. */
+bool drive_holds(const shell_t *sh);
+/* The owner takes the card back, whatever the computer is doing. */
+void drive_take(shell_t *sh);
+void draw_drive(shell_t *sh, gfx_surface_t *s, int64_t at);
 
 /* store.c: the apps of the official source. */
 void open_store(shell_t *sh);

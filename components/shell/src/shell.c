@@ -205,7 +205,7 @@ void shell_status(shell_t *sh, uint8_t battery, uint8_t wifi_bars)
         return;
     sh->battery = battery;
     sh->wifi = wifi_bars;
-    if (sh->screen != SHELL_SEARCH)
+    if (sh->screen != SHELL_SEARCH && sh->edit != EDIT_DRIVE) /* Neither shows them. */
         redraw(sh);
 }
 
@@ -218,6 +218,10 @@ void shell_link(shell_t *sh)
     }
     if (sh->screen != SHELL_SETTINGS && sh->screen != SHELL_SETUP)
         return;
+    if (sh->edit == EDIT_DRIVE) {
+        drive_link(sh);
+        return;
+    }
     editor_link(sh);
     page_link(sh);
     redraw(sh);
@@ -310,6 +314,17 @@ void shell_go_home(shell_t *sh)
     sh->strip = THING_NONE;
     if (sh->screen == SHELL_HOME && !sh->dialog_open && !sh->controls)
         return;
+    if (drive_holds(sh)) {
+        /* As Esc. Under an app it waits until the app is gone. */
+        os_key_t esc = {OS_KEY_ESC, 0, OS_PRESS};
+        if (sh->over < 0 && sh->dialog_open)
+            dialog_key(sh, esc, 0);
+        else if (sh->over < 0)
+            drive_key(sh, esc);
+        return;
+    }
+    if (sh->edit == EDIT_DRIVE && sh->config->link->drive.state != LINK_DRIVE_OFF)
+        ask(sh, LINK_DRIVE_CLOSE);
     sh->controls = false;
     if (sh->joining == 1)
         ask(sh, LINK_STOP);
@@ -474,6 +489,8 @@ void shell_draw(shell_t *sh, gfx_surface_t *s, gfx_scene_t *scene, int64_t at)
         case SHELL_SETTINGS:
             if (sh->edit == EDIT_FACE)
                 draw_quiet(sh, s, at, sh->trying, say(sh, (text_t)(TEXT_FACE_1 + sh->trying)));
+            else if (sh->edit == EDIT_DRIVE)
+                draw_drive(sh, s, at);
             else if (sh->edit)
                 draw_editor(sh, s);
             else

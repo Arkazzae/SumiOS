@@ -14,6 +14,7 @@
 #define NOON_UTC ((int64_t)(city_days(2026, 12, 17) * 1440 + 13 * 60 + 5) * MINUTE)
 
 enum { ROW_BRIGHTNESS = 2, ROW_TIME = 5, ROW_DEVICE = 7 }; /* Rows of the main page, with radios. */
+enum { EDIT_DRIVE = 7 }; /* The screen of the USB drive in sh->edit. */
 
 /* By name: Calculator, Clock, Files, Music, Notes, Recorder, Remote, Snake, Terminal, Weather,
  * Żółty kot, then the shell's Store and Settings. */
@@ -1613,9 +1614,22 @@ static void shake_store(void)
     st->done = st->count ? rnd(offered[st->app].size + 1) : 0;
 }
 
+/* `available` stays, as it does in a build. */
+static void shake_drive(void)
+{
+    link_drive_t *d = &link.drive;
+    d->state = (uint8_t)rnd(LINK_DRIVE_FAILED + 1);
+    d->why = (uint8_t)(d->state == LINK_DRIVE_FAILED ? LINK_DRIVE_NO_CARD + rnd(3) : rnd(3));
+    d->music = rnd(2);
+    d->writing = rnd(2);
+    d->used = rnd(2);
+    d->written = rnd(3) ? rnd(1u << 24) * 256 : rnd(3000);
+}
+
 static void shake(void)
 {
     shake_store();
+    shake_drive();
     link.wifi.on = rnd(4);
     link.wifi.state = (uint8_t)rnd(5);
     link.wifi.reason = (uint8_t)rnd(6);
@@ -1691,6 +1705,7 @@ static void random_keys(void)
     shell_t sh;
     shell_settings_t s = fresh();
     radios(true);
+    link.drive.available = true;
     start_with(&sh, &s);
     int failures = test_failures;
     int64_t now = 0;
@@ -1769,7 +1784,7 @@ static void random_keys(void)
         CHECK(sh.asked_count < SHELL_ASKED_MAX);
         link_request_t r;
         while (shell_request(&sh, &r)) {
-            CHECK(r.ask <= LINK_STORE_CLOSE);
+            CHECK(r.ask <= LINK_DRIVE_CLOSE);
             CHECK(r.ask == LINK_JOIN || !r.password[0]);
             CHECK(r.device < LINK_DEVICES_MAX);
         }
@@ -2111,6 +2126,485 @@ static void strip(void)
     playing = (live_play_t){0};
 }
 
+/* --- The card as a USB drive --- */
+
+/* The screen of the drive, from the search, with the card here and nothing playing. */
+static void start_drive(shell_t *sh)
+{
+    start(sh);
+    link.drive.available = true;
+    type(sh, "usb", 0);
+    press(sh, OS_KEY_ENTER, 0);
+    CHECK_EQ(sh->screen, SHELL_SETTINGS);
+    CHECK_EQ(sh->edit, EDIT_DRIVE);
+    draw(sh, 0);
+}
+
+static void drive_is(shell_t *sh, link_drive_t facts)
+{
+    facts.available = true;
+    link.drive = facts;
+    shell_link(sh);
+}
+
+static bool on_drive(const shell_t *sh)
+{
+    return sh->screen == SHELL_SETTINGS && sh->edit == EDIT_DRIVE;
+}
+
+/* The row is the last one, whatever else the page has, and only where there is a drive. */
+static void drive_rows(void)
+{
+    for (int i = 0; i < 8; i++) {
+        bool radio = i & 1, fixed = i & 2, drive = i & 4;
+        shell_t sh;
+        radios(radio);
+        link.fixed_firmware = fixed;
+        link.drive.available = drive;
+        start_with(&sh, &set_up);
+        press(&sh, OS_KEY_RIGHT, 0); /* The launcher, on its first tile. */
+        press(&sh, OS_KEY_LEFT, 0); /* Settings is the last. */
+        press(&sh, OS_KEY_ENTER, 0);
+        CHECK_EQ(sh.screen, SHELL_SETTINGS);
+        for (int k = 0; k < 20; k++)
+            press(&sh, OS_KEY_DOWN, 0);
+        /* The portal hides with the radios, and with an update as before. */
+        CHECK_EQ(row(&sh), 5 + 2 * radio + !fixed + (radio && !fixed) + drive);
+        draw(&sh, 5000 * MS);
+        int last = row(&sh);
+        float top = sh.scroll.target;
+        press(&sh, OS_KEY_ENTER, 5000 * MS);
+        CHECK_EQ(sh.edit, drive ? EDIT_DRIVE : 0);
+        if (drive) {
+            draw(&sh, 5000 * MS);
+            press(&sh, OS_KEY_ESC, 5000 * MS);
+            CHECK(!sh.edit && sh.depth == 1 && row(&sh) == last && sh.scroll.target == top);
+            CHECK(ui_spring_settled(&sh.scroll, 5000 * MS));
+        }
+        CHECK(!drive || asked(&sh, NULL) < 0);
+
+        /* The search finds the row, and goes back to it. */
+        shell_go_home(&sh);
+        type(&sh, "usb", 0);
+        CHECK_EQ(sh.found_count > 0, drive);
+        press(&sh, OS_KEY_ENTER, 0);
+        CHECK_EQ(on_drive(&sh), drive);
+        if (drive) {
+            press(&sh, OS_KEY_ESC, 0);
+            CHECK(!sh.edit && row(&sh) == last && sh.scroll.target == top);
+            press(&sh, OS_KEY_ESC, 0);
+            CHECK_EQ(sh.screen, SHELL_LAUNCHER);
+        }
+    }
+    config.radios = true;
+}
+
+/* What a press does in a state. */
+typedef enum { NOTHING, SAYS_MUSIC, GIVES, TAKES, ASKS, CLOSES, LEAVES } does_t;
+
+static const struct {
+    link_drive_t facts;
+    does_t enter, esc;
+} drive_states[] = {
+    {{.state = LINK_DRIVE_OFF}, GIVES, LEAVES},
+    {{.state = LINK_DRIVE_OFF, .music = true}, SAYS_MUSIC, LEAVES},
+    {{.state = LINK_DRIVE_STARTING, .music = true}, NOTHING, NOTHING},
+    {{.state = LINK_DRIVE_STARTING, .used = true}, NOTHING, NOTHING},
+    {{.state = LINK_DRIVE_WAITING}, NOTHING, TAKES},
+    {{.state = LINK_DRIVE_WAITING, .used = true}, NOTHING, ASKS},
+    {{.state = LINK_DRIVE_ON}, NOTHING, TAKES},
+    {{.state = LINK_DRIVE_ON, .used = true}, NOTHING, ASKS},
+    {{.state = LINK_DRIVE_ON, .used = true, .writing = true, .written = 9000}, NOTHING, ASKS},
+    {{.state = LINK_DRIVE_ON, .used = true, .written = 9000}, NOTHING, ASKS},
+    {{.state = LINK_DRIVE_QUIET}, TAKES, TAKES},
+    {{.state = LINK_DRIVE_QUIET, .used = true, .written = 9000}, ASKS, ASKS},
+    {{.state = LINK_DRIVE_RETURNING}, NOTHING, NOTHING},
+    {{.state = LINK_DRIVE_RETURNING, .used = true}, NOTHING, NOTHING},
+    {{.state = LINK_DRIVE_BACK, .why = LINK_DRIVE_EJECTED}, CLOSES, CLOSES},
+    {{.state = LINK_DRIVE_BACK, .why = LINK_DRIVE_TORN, .used = true}, CLOSES, CLOSES},
+    {{.state = LINK_DRIVE_BACK, .why = LINK_DRIVE_LOST}, CLOSES, CLOSES},
+    {{.state = LINK_DRIVE_FAILED, .why = LINK_DRIVE_NO_CARD}, CLOSES, CLOSES},
+    {{.state = LINK_DRIVE_FAILED, .why = LINK_DRIVE_BUSY, .music = true}, CLOSES, CLOSES},
+    {{.state = LINK_DRIVE_FAILED, .why = LINK_DRIVE_NO_USB}, CLOSES, CLOSES},
+};
+
+/* Every key in every state: what it asks, and where it leads. */
+static void drive_keys(void)
+{
+    enum { HOME = 1 }; /* G0, among the codes. */
+    static const uint16_t codes[] = {
+        OS_KEY_ENTER, OS_KEY_ESC,       HOME,          OS_KEY_UP, OS_KEY_DOWN, OS_KEY_LEFT,
+        OS_KEY_RIGHT, OS_KEY_BACKSPACE, OS_KEY_DELETE, OS_KEY_TAB, ' ',        'a',
+        'u',          '-',              '=',           'm',        '1',        0x105,
+    };
+    for (size_t i = 0; i < sizeof drive_states / sizeof *drive_states; i++) {
+        for (size_t k = 0; k < sizeof codes / sizeof *codes; k++) {
+            shell_t sh;
+            link_request_t r;
+            int code = codes[k], failures = test_failures;
+            does_t does = code == OS_KEY_ENTER                 ? drive_states[i].enter
+                          : code == OS_KEY_ESC || code == HOME ? drive_states[i].esc
+                                                               : NOTHING;
+            start_drive(&sh);
+            drive_is(&sh, drive_states[i].facts);
+            if (code != HOME) {
+                key(&sh, codes[k], OS_REPEAT, 0);
+                key(&sh, codes[k], OS_RELEASE, 0);
+                CHECK(on_drive(&sh) && !sh.dialog_open && asked(&sh, NULL) < 0);
+                key(&sh, codes[k], OS_PRESS, 0);
+            } else {
+                shell_go_home(&sh);
+            }
+            int ask = asked(&sh, &r);
+            CHECK_EQ(ask, does == GIVES || does == TAKES ? (int)LINK_DRIVE
+                          : does == CLOSES               ? (int)LINK_DRIVE_CLOSE
+                                                         : -1);
+            CHECK(ask != LINK_DRIVE || r.on == (does == GIVES));
+            CHECK_EQ(asked(&sh, NULL), -1);
+            CHECK_EQ(sh.dialog_open, does == ASKS);
+            bool left = does == CLOSES || does == LEAVES;
+            CHECK_EQ(on_drive(&sh), !left);
+            CHECK_EQ(sh.screen, left && code == HOME ? SHELL_HOME : SHELL_SETTINGS);
+            draw(&sh, 0);
+
+            /* Held and let go, it does no more. Nor again, until the state shows what was asked. */
+            if (code != HOME) {
+                key(&sh, codes[k], OS_REPEAT, 0);
+                key(&sh, codes[k], OS_RELEASE, 0);
+                CHECK_EQ(sh.dialog_open, does == ASKS);
+                CHECK_EQ(on_drive(&sh), !left);
+                CHECK_EQ(asked(&sh, NULL), -1);
+            }
+            if (does == GIVES || does == TAKES) {
+                shell_link(&sh);
+                press(&sh, OS_KEY_ENTER, 0);
+                press(&sh, OS_KEY_ESC, 0);
+                shell_go_home(&sh);
+                CHECK(on_drive(&sh) && !sh.dialog_open);
+                CHECK_EQ(asked(&sh, NULL), -1);
+            }
+            if (does == SAYS_MUSIC) {
+                press(&sh, OS_KEY_ENTER, 0);
+                CHECK(asked(&sh, &r) == LINK_DRIVE && r.on);
+                CHECK(on_drive(&sh));
+            }
+            if (test_failures > failures) {
+                printf("in state %zu with key %d\n", i, code);
+                return;
+            }
+        }
+    }
+}
+
+/* The question over a card in use: Leave first, and gone when the card is. */
+static void drive_asks(void)
+{
+    static const link_drive_t on = {.state = LINK_DRIVE_ON, .used = true, .written = 5000};
+    shell_t sh;
+    link_request_t r;
+    start_drive(&sh);
+    drive_is(&sh, on);
+
+    /* Enter at once, Esc and G0 keep it there. */
+    for (int i = 0; i < 3; i++) {
+        press(&sh, OS_KEY_ESC, 0);
+        CHECK(sh.dialog_open && !sh.dialog.selected);
+        draw(&sh, 0);
+        if (i == 1)
+            press(&sh, OS_KEY_RIGHT, 0);
+        if (i == 2)
+            shell_go_home(&sh);
+        else
+            press(&sh, i ? OS_KEY_ESC : OS_KEY_ENTER, 0);
+        CHECK(!sh.dialog_open && on_drive(&sh));
+        CHECK_EQ(asked(&sh, NULL), -1);
+    }
+
+    /* Take, with a press and only once. */
+    press(&sh, OS_KEY_ESC, 0);
+    press(&sh, OS_KEY_RIGHT, 0);
+    key(&sh, OS_KEY_ENTER, OS_REPEAT, 0);
+    key(&sh, OS_KEY_ENTER, OS_RELEASE, 0);
+    CHECK(sh.dialog_open && asked(&sh, NULL) < 0);
+    press(&sh, OS_KEY_ENTER, 0);
+    CHECK(!sh.dialog_open && on_drive(&sh));
+    CHECK(asked(&sh, &r) == LINK_DRIVE && !r.on);
+    press(&sh, OS_KEY_ESC, 0);
+    CHECK(!sh.dialog_open && asked(&sh, NULL) < 0);
+    /* The cable comes out before the request is seen to: still asked once. */
+    drive_is(&sh, (link_drive_t){.state = LINK_DRIVE_QUIET, .used = true});
+    press(&sh, OS_KEY_ENTER, 0);
+    CHECK(!sh.dialog_open && asked(&sh, NULL) < 0);
+    drive_is(&sh, (link_drive_t){.state = LINK_DRIVE_RETURNING});
+    drive_is(&sh, (link_drive_t){.state = LINK_DRIVE_BACK, .why = LINK_DRIVE_TORN});
+    press(&sh, OS_KEY_ENTER, 0);
+    CHECK_EQ(asked(&sh, NULL), LINK_DRIVE_CLOSE);
+
+    /* States that come under the question. */
+    static const struct {
+        link_drive_t facts;
+        bool stays;
+    } next[] = {
+        {{.state = LINK_DRIVE_ON, .used = true, .written = 9000}, true},
+        {{.state = LINK_DRIVE_QUIET, .used = true}, true},
+        {{.state = LINK_DRIVE_ON}, false},
+        {{.state = LINK_DRIVE_RETURNING, .used = true}, false},
+        {{.state = LINK_DRIVE_BACK, .why = LINK_DRIVE_EJECTED, .used = true}, false},
+        {{.state = LINK_DRIVE_BACK, .why = LINK_DRIVE_LOST, .used = true}, false},
+    };
+    for (size_t i = 0; i < sizeof next / sizeof *next; i++) {
+        start_drive(&sh);
+        drive_is(&sh, on);
+        press(&sh, OS_KEY_ESC, 0);
+        press(&sh, OS_KEY_RIGHT, 0);
+        draw(&sh, 0);
+        drive_is(&sh, next[i].facts);
+        CHECK_EQ(sh.dialog_open, next[i].stays);
+        CHECK(shell_due(&sh) <= 0);
+        CHECK(on_drive(&sh));
+        CHECK_EQ(asked(&sh, NULL), -1);
+        draw(&sh, 0);
+        if (next[i].stays) {
+            CHECK_EQ(sh.dialog.selected, 1);
+            press(&sh, OS_KEY_ENTER, 0);
+            CHECK(asked(&sh, &r) == LINK_DRIVE && !r.on);
+        }
+    }
+
+    /* A dialog of the caller stays through all of it, and G0 only closes it. */
+    start_drive(&sh);
+    drive_is(&sh, on);
+    shell_refuse(&sh, &missing);
+    drive_is(&sh, (link_drive_t){.state = LINK_DRIVE_QUIET, .used = true});
+    CHECK(sh.dialog_open);
+    shell_go_home(&sh);
+    CHECK(!sh.dialog_open && on_drive(&sh));
+    CHECK_EQ(shell_answer(&sh), -1);
+    CHECK_EQ(asked(&sh, NULL), -1);
+}
+
+/* Music that starts or stops while the screen asks about it, a queue that is full, and what else
+ * comes up meanwhile. */
+static void drive_meets(void)
+{
+    shell_t sh;
+    link_request_t r;
+    start_drive(&sh);
+    drive_is(&sh, (link_drive_t){.music = true});
+    press(&sh, OS_KEY_ENTER, 0);
+    drive_is(&sh, (link_drive_t){0}); /* It stopped by itself, */
+    drive_is(&sh, (link_drive_t){.music = true});
+    press(&sh, OS_KEY_ENTER, 0); /* and the next song is asked about again. */
+    CHECK_EQ(asked(&sh, NULL), -1);
+    press(&sh, OS_KEY_ESC, 0);
+    CHECK(!sh.edit);
+    press(&sh, OS_KEY_ENTER, 0); /* So it is after leaving. */
+    press(&sh, OS_KEY_ENTER, 0);
+    CHECK(on_drive(&sh) && asked(&sh, NULL) < 0);
+    press(&sh, OS_KEY_ENTER, 0);
+    CHECK(asked(&sh, &r) == LINK_DRIVE && r.on);
+
+    /* A request without room is not taken for one that was made. */
+    start_drive(&sh);
+    sh.asked_count = SHELL_ASKED_MAX;
+    press(&sh, OS_KEY_ENTER, 0);
+    drain(&sh);
+    press(&sh, OS_KEY_ENTER, 0);
+    CHECK(asked(&sh, &r) == LINK_DRIVE && r.on);
+    drive_is(&sh, (link_drive_t){.state = LINK_DRIVE_FAILED, .why = LINK_DRIVE_BUSY});
+    sh.asked_count = SHELL_ASKED_MAX;
+    press(&sh, OS_KEY_ENTER, 0);
+    CHECK(on_drive(&sh));
+    drain(&sh);
+    press(&sh, OS_KEY_ENTER, 0);
+    CHECK(!sh.edit && asked(&sh, NULL) == LINK_DRIVE_CLOSE);
+
+    /* An alarm sounds and stays on home, as from any page. An app in front keeps G0 from the card.
+     */
+    start_drive(&sh);
+    drive_is(&sh, (link_drive_t){.state = LINK_DRIVE_ON});
+    os_card_t alarm = card("Pasta", 0, 1000 * MS, "Up");
+    shell_card(&sh, id_of(0), &alarm, 0);
+    draw(&sh, 1000 * MS);
+    CHECK_EQ(told(&sh), SHELL_ALERT);
+    CHECK(on_drive(&sh) && !sh.dialog_open);
+    shell_over(&sh, 4);
+    shell_go_home(&sh);
+    shell_over(&sh, -1);
+    CHECK(on_drive(&sh) && asked(&sh, NULL) < 0);
+}
+
+/* A new frame only for something new on the screen, and an end to the motion. */
+static void drive_frames(void)
+{
+    shell_t sh;
+    int64_t now = 10000 * MS;
+    start_drive(&sh);
+    draw(&sh, now);
+    CHECK_EQ(shell_due(&sh), INT64_MAX);
+    drive_is(&sh, (link_drive_t){.state = LINK_DRIVE_ON, .used = true});
+    now += 5000 * MS; /* The first frame can be late: the card starts with it. */
+    int frames = 0;
+    float last = 0;
+    while (shell_due(&sh) <= now && frames < 200) {
+        draw(&sh, now);
+        float at = ui_spring_at(&sh.scroll, now);
+        CHECK(frames || at == 0);
+        CHECK(at >= last || at > 0.99f);
+        last = at;
+        now += 16 * MS;
+        frames++;
+    }
+    CHECK(frames > 10 && frames < 60);
+    CHECK_EQ(shell_due(&sh), INT64_MAX);
+    CHECK_EQ(last, 1);
+
+    static const struct {
+        link_drive_t facts;
+        bool draws;
+    } next[] = {
+        {{.state = LINK_DRIVE_ON, .used = true, .writing = true, .written = 1023}, false},
+        {{.state = LINK_DRIVE_ON, .used = true, .writing = true, .written = 1024}, true},
+        {{.state = LINK_DRIVE_ON, .used = true, .writing = true, .written = 2047}, false},
+        {{.state = LINK_DRIVE_ON, .used = true, .writing = true, .written = 2048}, true},
+        {{.state = LINK_DRIVE_ON, .used = true, .written = 2048}, true},
+        {{.state = LINK_DRIVE_ON, .written = 2100, .music = true}, false},
+        {{.state = LINK_DRIVE_QUIET, .written = 2100}, true},
+        {{.state = LINK_DRIVE_QUIET, .written = 9000}, false},
+        {{.state = LINK_DRIVE_RETURNING, .written = 9000}, true},
+    };
+    for (size_t i = 0; i < sizeof next / sizeof *next; i++) {
+        drive_is(&sh, next[i].facts);
+        CHECK_EQ(shell_due(&sh) <= now, next[i].draws);
+        draw(&sh, now);
+        CHECK_EQ(shell_due(&sh), INT64_MAX);
+        CHECK_EQ(ui_spring_at(&sh.scroll, now), 1);
+    }
+    link.wifi.state = LINK_SEARCHING;
+    shell_link(&sh);
+    shell_status(&sh, 31, 2);
+    CHECK_EQ(shell_due(&sh), INT64_MAX);
+    drive_is(&sh, (link_drive_t){.state = LINK_DRIVE_BACK});
+    draw(&sh, now);
+    CHECK_EQ(shell_due(&sh), INT64_MIN);
+    draw(&sh, now + 2000 * MS);
+    CHECK_EQ(ui_spring_at(&sh.scroll, now + 2000 * MS), 0);
+}
+
+/* Random keys against a card that goes and comes as link.h allows. The model knows on its own
+ * where the card is. */
+static void drive_random(void)
+{
+    static const uint16_t codes[] = {OS_KEY_ENTER, OS_KEY_ESC,  OS_KEY_RIGHT, OS_KEY_LEFT,
+                                     OS_KEY_ENTER, OS_KEY_DOWN, OS_KEY_UP,    'u',
+                                     OS_KEY_ENTER, OS_KEY_ESC,  'm',          '='};
+    static uint8_t clean[sizeof layer];
+    shell_t sh;
+    link_drive_t *d = &link.drive;
+    int gives = 0, takes = 0, asked_first = 0, closes = 0, failures = test_failures;
+    int64_t now = 0;
+    bool away = false, taking = false;
+    start_drive(&sh);
+    for (int i = 0; i < 200000 && test_failures == failures; i++) {
+        now += rnd(60) * MS;
+        uint32_t what = rnd(100);
+        bool enter = false, question = false, chosen = false;
+        uint8_t state = d->state;
+        if (what < 85) {
+            os_key_t k = {codes[rnd(sizeof codes / sizeof *codes)], 0, (os_key_kind_t)rnd(3)};
+            enter = k.code == OS_KEY_ENTER && k.kind == OS_PRESS && on_drive(&sh);
+            question = sh.dialog_open;
+            chosen = question && sh.asking && sh.dialog.selected == 1;
+            shell_key(&sh, k, now);
+        } else if (what < 87) {
+            shell_go_home(&sh);
+        } else if (what < 88) {
+            shell_refuse(&sh, &missing);
+        } else if (what < 89) {
+            os_card_t c = card("Pasta", now, now + rnd(2000) * MS, rnd(2) ? "Up" : NULL);
+            shell_card(&sh, id_of((int)rnd(4)), &c, now);
+        } else if (what < 91 && !away && !on_drive(&sh)) {
+            shell_go_home(&sh);
+            type(&sh, "usb", now);
+            press(&sh, OS_KEY_ENTER, now);
+        } else if (what >= 91) {
+            /* The driver, or the computer. */
+            switch (d->state) {
+            case LINK_DRIVE_OFF:
+                if (away)
+                    d->state = rnd(4) ? LINK_DRIVE_STARTING : LINK_DRIVE_FAILED;
+                else
+                    d->music = rnd(2);
+                break;
+            case LINK_DRIVE_STARTING:
+                d->music = false;
+                d->state = rnd(4) ? LINK_DRIVE_WAITING : LINK_DRIVE_FAILED;
+                break;
+            case LINK_DRIVE_WAITING:
+            case LINK_DRIVE_ON:
+            case LINK_DRIVE_QUIET:
+                if (taking || !rnd(60)) {
+                    d->state = rnd(2) ? LINK_DRIVE_RETURNING : LINK_DRIVE_BACK;
+                    d->used = false;
+                    break;
+                }
+                d->state = (uint8_t)(rnd(3) ? LINK_DRIVE_ON : LINK_DRIVE_QUIET);
+                d->used = rnd(3);
+                d->writing = rnd(2);
+                d->written += rnd(3000);
+                break;
+            case LINK_DRIVE_RETURNING:
+                d->state = LINK_DRIVE_BACK;
+                break;
+            }
+            if (d->state == LINK_DRIVE_BACK || d->state == LINK_DRIVE_FAILED) {
+                d->why = (uint8_t)(rnd(3) + (d->state == LINK_DRIVE_FAILED ? 3 : 0));
+                away = taking = false;
+            }
+            shell_link(&sh);
+        }
+
+        link_request_t r;
+        while (shell_request(&sh, &r)) {
+            if (r.ask == LINK_DRIVE && r.on) {
+                CHECK(enter && !question && state == LINK_DRIVE_OFF && !away);
+                away = true;
+                gives++;
+            } else if (r.ask == LINK_DRIVE) {
+                CHECK(away && !taking);
+                CHECK(state >= LINK_DRIVE_WAITING && state <= LINK_DRIVE_QUIET);
+                CHECK(!d->used || (enter && chosen));
+                asked_first += d->used;
+                taking = true;
+                takes++;
+            } else if (r.ask == LINK_DRIVE_CLOSE) {
+                CHECK(state >= LINK_DRIVE_BACK && !away && !on_drive(&sh));
+                *d = (link_drive_t){.available = true};
+                closes++;
+            }
+        }
+        shell_told_t t;
+        while (shell_told(&sh, &t)) {
+        }
+        shell_open(&sh);
+        shell_answer(&sh);
+        CHECK(!away || on_drive(&sh));
+        CHECK(!sh.dialog_open || sh.asking != 4 || (away && d->used));
+        if (rnd(4) || shell_due(&sh) > now)
+            continue;
+        shell_t copy = sh;
+        draw_into(&sh, layer, now);
+        memset(clean, 0, sizeof clean);
+        copy.drawn_x0 = 0;
+        copy.drawn_x1 = GFX_W;
+        draw_into(&copy, clean, now);
+        CHECK(!memcmp(layer, clean, sizeof layer));
+    }
+    printf("the card given %d times, taken back %d times, %d after a question, %d ends read\n",
+           gives, takes, asked_first, closes);
+    CHECK(gives > 500 && takes > 200 && asked_first > 20 && closes > 500);
+}
+
 /* The time played beside Play on the Games screen. */
 static void played_times(void)
 {
@@ -2167,6 +2661,12 @@ int main(void)
     forgets();
     list_plays();
     strip();
+    drive_rows();
+    drive_keys();
+    drive_asks();
+    drive_meets();
+    drive_frames();
+    drive_random();
     random_keys();
     TEST_END();
 }

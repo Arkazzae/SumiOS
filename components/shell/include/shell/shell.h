@@ -22,7 +22,7 @@
 enum {
     SHELL_WEATHER = 7, SHELL_AGENDA, SHELL_LOOKS,
     SHELL_APPS_MAX = 200,
-    SHELL_FOUND_MAX = 213, /* Apps, the three tiles and the rows of the main page of settings. */
+    SHELL_FOUND_MAX = 214, /* Apps, the three tiles and the rows of the main page of settings. */
     SHELL_TYPED_MAX = 20,  /* Bytes of typed text. More do not fit the field. */
     SHELL_DEPTH = 3,       /* Pages of settings open at once. */
     SHELL_ASKED_MAX = 4,   /* Requests waiting for shell_request. One key makes two at most. */
@@ -173,7 +173,7 @@ typedef struct {
     const uint8_t *cover;
     uint32_t played;
     ui_games_layers_t games_layers;
-    ui_spring_t scroll; /* Of the page on top. */
+    ui_spring_t scroll; /* Of the page on top, or the side of the card on the screen of the drive. */
 
     /* Settings and the first start: pages, the row selected on each, and an editor over them. */
     uint8_t depth, step, edit;
@@ -194,7 +194,14 @@ typedef struct {
     /* A password or a name of a network, or the date and time being set. */
     char field[LINK_PASSWORD_MAX + 1];
     uint8_t field_len, cursor; /* In bytes. */
-    int16_t clock[5];          /* Hours, minutes, day, month and year. */
+    union {
+        int16_t clock[5]; /* Hours, minutes, day, month and year. */
+        struct {
+            uint32_t says; /* What the screen shows, to draw it again only when that changes. */
+            uint8_t asked; /* A request the state does not show yet. */
+            bool stop;     /* Enter stops the music too: the screen has said so. */
+        } drive;           /* The card as a USB drive, see drive.c. */
+    };
     uint8_t part, digits;      /* Which of them, and how many digits are typed into it. */
     uint8_t trying;            /* The look of home being chosen. */
     bool touched;

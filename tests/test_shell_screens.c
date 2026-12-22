@@ -938,6 +938,99 @@ static void usb_portal(void)
     CHECK(!shell_request(&sh, &r)); /* Likewise while the Wi-Fi server starts. */
 }
 
+/* What the drive says in every state, in the order of its screens. */
+static const struct {
+    const char *name;
+    link_drive_t facts;
+} drives[] = {
+    {"drive-starting", {.state = LINK_DRIVE_STARTING}},
+    {"drive-waiting", {.state = LINK_DRIVE_WAITING}},
+    {"drive-on", {.state = LINK_DRIVE_ON, .used = true, .written = 1023}},
+    {"drive-writing", {.state = LINK_DRIVE_ON, .used = true, .writing = true, .written = 86527}},
+    {"drive-written", {.state = LINK_DRIVE_ON, .used = true, .written = 86016}},
+    {"drive-quiet", {.state = LINK_DRIVE_QUIET, .used = true, .written = 86016}},
+    {"drive-returning", {.state = LINK_DRIVE_RETURNING, .written = 86016}},
+    {"drive-ejected", {.state = LINK_DRIVE_BACK, .why = LINK_DRIVE_EJECTED}},
+    {"drive-torn", {.state = LINK_DRIVE_BACK, .why = LINK_DRIVE_TORN}},
+    {"drive-lost", {.state = LINK_DRIVE_BACK, .why = LINK_DRIVE_LOST}},
+    {"drive-no-card", {.state = LINK_DRIVE_FAILED, .why = LINK_DRIVE_NO_CARD}},
+    {"drive-busy", {.state = LINK_DRIVE_FAILED, .why = LINK_DRIVE_BUSY}},
+    {"drive-no-usb", {.state = LINK_DRIVE_FAILED, .why = LINK_DRIVE_NO_USB}},
+};
+
+/* With the first frame, from which on the card moves. */
+static void drive_says(shell_t *sh, link_drive_t facts)
+{
+    gfx_surface_t s;
+    gfx_scene_t scene;
+    facts.available = true;
+    link.drive = facts;
+    shell_link(sh);
+    gfx_surface_init(&s, layer, GFX_W, GFX_H, GFX_WHITE4);
+    shell_draw(sh, &s, &scene, walk);
+}
+
+/* The card as a USB drive: the row, every state, the question and the card on its way. */
+static void drive(void)
+{
+    shell_t sh;
+    link_request_t r;
+    char full[48];
+    /* Without radios it follows what is left of the page, as on a build with one firmware. */
+    config.radios = false;
+    start(&sh, true);
+    link.fixed_firmware = link.drive.available = true;
+    shell_status(&sh, 78, 0);
+    type(&sh, say("usb", "pend"));
+    moment("drive-found", &sh);
+    press(&sh, OS_KEY_ENTER, 0);
+    CHECK_EQ(sh.edit, 7);
+    press(&sh, OS_KEY_ESC, 0);
+    moment("drive-row-alone", &sh);
+    config.radios = true;
+
+    start(&sh, true);
+    link.drive.available = true;
+    shell_status(&sh, 78, 3);
+    press(&sh, OS_KEY_RIGHT, 0);
+    press(&sh, OS_KEY_LEFT, 0);
+    press(&sh, OS_KEY_ENTER, 0);
+    times(&sh, OS_KEY_DOWN, 10);
+    moment("drive-row", &sh);
+    press(&sh, OS_KEY_ENTER, 0);
+    moment("drive-off", &sh);
+    drive_says(&sh, (link_drive_t){.music = true});
+    press(&sh, OS_KEY_ENTER, 0);
+    moment("drive-music", &sh);
+    press(&sh, OS_KEY_ENTER, 0);
+    CHECK(shell_request(&sh, &r) && r.ask == LINK_DRIVE && r.on);
+    for (size_t i = 0; i < sizeof drives / sizeof *drives; i++) {
+        drive_says(&sh, drives[i].facts);
+        moment(drives[i].name, &sh);
+        if (drives[i].facts.state == LINK_DRIVE_QUIET) {
+            press(&sh, OS_KEY_ENTER, 0);
+            moment("drive-ask", &sh);
+            press(&sh, OS_KEY_RIGHT, 0);
+            press(&sh, OS_KEY_ENTER, 0);
+            CHECK(shell_request(&sh, &r) && r.ask == LINK_DRIVE && !r.on);
+        }
+    }
+
+    /* Halfway to the computer. */
+    drive_says(&sh, (link_drive_t){.state = LINK_DRIVE_WAITING});
+    moment("drive-waiting", &sh);
+    drive_says(&sh, (link_drive_t){.state = LINK_DRIVE_ON, .used = true});
+    int64_t half = walk;
+    while (ui_spring_at(&sh.scroll, half) < 0.5f)
+        half += MS;
+    snprintf(full, sizeof full, "drive-halfway-%s", language);
+    show(full, &sh, half);
+    drive_says(&sh, (link_drive_t){.state = LINK_DRIVE_BACK});
+    press(&sh, OS_KEY_ESC, 0);
+    CHECK(shell_request(&sh, &r) && r.ask == LINK_DRIVE_CLOSE);
+    moment("drive-row", &sh);
+}
+
 static void draw_waves(void)
 {
     static const uint16_t colours[4] = {0x1b0f, 0xf7bb, 0xfe69, 0xf32b};
@@ -1135,6 +1228,7 @@ int main(void)
         update_page();
         portal();
         usb_portal();
+        drive();
         store();
         group();
         live();

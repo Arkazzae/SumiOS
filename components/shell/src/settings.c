@@ -3,7 +3,7 @@
 
 #include "internal.h"
 
-/* The rows of the main page: 10 of 8 bytes. */
+/* The rows of the main page: 11 of 8 bytes. */
 static const struct {
     uint16_t name; /* A text_t. */
     uint8_t kind, page;
@@ -19,6 +19,7 @@ static const struct {
     [ROW_DEVICE] = {TEXT_THIS_DEVICE, KIND_PAGE, PAGE_DEVICE, &gfx_icon_battery},
     [ROW_UPDATE] = {TEXT_UPDATE, KIND_PAGE, PAGE_UPDATE, &gfx_icon_install},
     [ROW_PORTAL] = {TEXT_PORTAL, KIND_PAGE, PAGE_PORTAL, &gfx_icon_remote},
+    [ROW_DRIVE] = {TEXT_DRIVE, KIND_ACTION, 0, &gfx_icon_card},
 };
 
 /* The titles of the pages, as text_t. */
@@ -174,6 +175,9 @@ static void main_value(const shell_t *sh, int what, item_t *it, int64_t at)
     }
     case ROW_PORTAL:
         value = text_in(l, portal_on(link) ? TEXT_WIFI_ON : TEXT_WIFI_OFF);
+        break;
+    case ROW_DRIVE:
+        value = NULL;
         break;
     }
     it->row.value = value;
@@ -387,13 +391,32 @@ static bool network_item(const shell_t *sh, int i, item_t *it)
     return true;
 }
 
+/* Whether the main page has the row `what`. */
+static bool main_row(const shell_t *sh, int what)
+{
+    const link_t *link = sh->config->link;
+    switch (what) {
+    case ROW_WIFI:
+    case ROW_BLUETOOTH:
+        return sh->config->radios;
+    case ROW_UPDATE:
+        return !link->fixed_firmware;
+    case ROW_PORTAL:
+        return sh->config->radios && !link->fixed_firmware;
+    case ROW_DRIVE:
+        return link->drive.available;
+    }
+    return true;
+}
+
 bool item(const shell_t *sh, int page, int i, item_t *it, int64_t at)
 {
     switch (page) {
     case PAGE_MAIN: {
-        int what = i + (sh->config->radios ? 0 : ROW_BRIGHTNESS);
-        if (what >= ROWS_MAIN || (what == ROW_PORTAL && !sh->config->radios) ||
-            (what == ROW_UPDATE && sh->config->link->fixed_firmware))
+        int what = 0;
+        while (what < ROWS_MAIN && (!main_row(sh, what) || i--))
+            what++;
+        if (what == ROWS_MAIN)
             return false;
         fill(it, MAIN[what].kind, what, MAIN[what].page, say(sh, MAIN[what].name));
         it->row.icon = MAIN[what].icon;
@@ -538,7 +561,12 @@ void open_row(shell_t *sh, int what)
 {
     sh->depth = 0;
     sh->edit = EDIT_NONE;
-    open_page(sh, PAGE_MAIN, what - (sh->config->radios ? 0 : ROW_BRIGHTNESS));
+    int row = 0;
+    for (int before = 0; before < what; before++)
+        row += main_row(sh, before);
+    open_page(sh, PAGE_MAIN, row);
+    if (what == ROW_DRIVE)
+        open_drive(sh);
     if (MAIN[what].kind == KIND_PAGE)
         open_page(sh, MAIN[what].page, first_row(sh, MAIN[what].page));
 }
@@ -558,8 +586,8 @@ void page_back(shell_t *sh)
     show_row(sh, -1);
 }
 
-static void open_dialog(shell_t *sh, int asking, const char *title, text_t body, text_t first,
-                        text_t second, int selected)
+void open_dialog(shell_t *sh, int asking, const char *title, text_t body, text_t first,
+                 text_t second, int selected)
 {
     sh->asking = (uint8_t)asking;
     sh->dialog = (ui_dialog_t){
@@ -577,6 +605,8 @@ void answer_dialog(shell_t *sh, int choice)
         ask(sh, LINK_FORGET_DEVICE);
     } else if (sh->asking == ASK_ERASE && choice == 1) {
         ask(sh, LINK_ERASE);
+    } else if (sh->asking == ASK_DRIVE && choice == 1) {
+        drive_take(sh);
     } else if (sh->asking == ASK_REMOVE && choice == 1) {
         store_remove_app(sh);
     }
@@ -665,6 +695,9 @@ static void act(shell_t *sh, const item_t *it, int64_t now)
         break;
     case ROW_PORTAL_SHOW:
         open_editor(sh, EDIT_PORTAL, now);
+        break;
+    case ROW_DRIVE:
+        open_drive(sh);
         break;
     case ROW_KNOWN:
         sh->network = link->wifi.known[it->arg];

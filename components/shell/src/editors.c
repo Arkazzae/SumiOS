@@ -221,6 +221,9 @@ void editor_key(shell_t *sh, os_key_t key, int64_t now)
         if (key.code == OS_KEY_ESC && key.kind == OS_PRESS)
             leave(sh);
         break;
+    case EDIT_DRIVE:
+        drive_key(sh, key);
+        break;
     }
 }
 

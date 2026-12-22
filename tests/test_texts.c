@@ -31,6 +31,9 @@ typedef enum {
     DAY,    /* face.c, the name of the day in the Big look. */
     CARD,   /* home.c and strip.c, the line of a card beside its picture or in the strip. */
     PRESS,  /* controls.c and strip.c, the button of a card. */
+    HALF,   /* drive.c, the name of a half. */
+    DRIVE,  /* drive.c, what happens to the card. */
+    UNDER,  /* drive.c, a line under it. */
     TEXT,   /* Not shown on its own: a dialog's title or body, checked in test_dialogs. */
 } place_t;
 
@@ -170,6 +173,37 @@ static const struct {
     {TEXT_PORTAL_NO_NETWORK, ROW, NONE},
     {TEXT_PORTAL_NO_MEMORY, ROW, NONE},
     {TEXT_PORTAL_NOT_STARTED, ROW, NONE},
+    {TEXT_DRIVE, FOUND, NONE},
+    {TEXT_DRIVE_COMPUTER, HALF, NONE},
+    {TEXT_DRIVE_OFF, DRIVE, NONE},
+    {TEXT_DRIVE_MUSIC, DRIVE, NONE},
+    {TEXT_DRIVE_STARTING, DRIVE, NONE},
+    {TEXT_DRIVE_WAITING, DRIVE, NONE},
+    {TEXT_DRIVE_ON, DRIVE, NONE},
+    {TEXT_DRIVE_QUIET, DRIVE, NONE},
+    {TEXT_DRIVE_RETURNING, DRIVE, NONE},
+    {TEXT_DRIVE_EJECTED, DRIVE, NONE},
+    {TEXT_DRIVE_TORN, DRIVE, NONE},
+    {TEXT_DRIVE_LOST, DRIVE, NONE},
+    {TEXT_DRIVE_NO_CARD, DRIVE, NONE},
+    {TEXT_DRIVE_BUSY, DRIVE, NONE},
+    {TEXT_DRIVE_NO_USB, DRIVE, NONE},
+    {TEXT_DRIVE_SEES, UNDER, NONE},
+    {TEXT_DRIVE_SEES_TOO, UNDER, NONE},
+    {TEXT_DRIVE_MUSIC_STOPS, UNDER, NONE},
+    {TEXT_DRIVE_CONNECT, UNDER, NONE},
+    {TEXT_DRIVE_EJECT, UNDER, NONE},
+    {TEXT_DRIVE_TAKE, UNDER, NONE},
+    {TEXT_DRIVE_UNPLUG, UNDER, NONE},
+    {TEXT_DRIVE_CHECK, UNDER, NONE},
+    {TEXT_DRIVE_REINSERT, UNDER, NONE},
+    {TEXT_DRIVE_INSERT, UNDER, NONE},
+    {TEXT_DRIVE_WAIT, UNDER, NONE},
+    {TEXT_DRIVE_RETRY, UNDER, NONE},
+    {TEXT_DRIVE_ASK, TEXT, NONE}, /* In test_drive. */
+    {TEXT_DRIVE_ASK_BODY, TEXT, NONE},
+    {TEXT_DRIVE_ASK_LEAVE, CHOICE, NONE},
+    {TEXT_DRIVE_ASK_TAKE, CHOICE, NONE},
     {TEXT_TEST_VERSIONS, ROW, SWITCH},
     {TEXT_INSTALL_NOW, TEXT, NONE},
     {TEXT_INSTALL_AGAIN, TEXT, NONE},
@@ -461,6 +495,15 @@ static void fit(const char *l, int i)
         fits(l, s, UI_FONT_ROW_FOCUS, 104 - 16);
         fits(l, s, UI_FONT_VALUE_STRONG, 60);
         break;
+    case HALF:
+        fits(l, s, UI_FONT_VALUE_STRONG, 112);
+        break;
+    case DRIVE:
+        fits(l, s, UI_FONT_APP, 232);
+        break;
+    case UNDER:
+        fits(l, s, UI_FONT_VALUE, 232);
+        break;
     case TEXT:
         break;
     }
@@ -596,6 +639,16 @@ static void test_store(const char *l)
     CHECK(dialog_lines(text_in(l, TEXT_FILE_MISMATCH), text_in(l, TEXT_FILE_MISMATCH_BODY)) <= 3);
 }
 
+/* The card as a USB drive, in components/ui/src/drive.c: the most MB there can be, and the dialog. */
+static void test_drive(const char *l)
+{
+    char line[40];
+    fits(l, text_drive_writing(l, line, sizeof line, (int)(UINT32_MAX >> 10)), UI_FONT_APP, 232);
+    fits(l, text_drive_written(l, line, sizeof line, (int)(UINT32_MAX >> 10)), UI_FONT_APP, 232);
+    fits(l, text_in(l, TEXT_DRIVE_ASK), UI_FONT_APP, 210);
+    CHECK(dialog_lines(text_in(l, TEXT_DRIVE_ASK), text_in(l, TEXT_DRIVE_ASK_BODY)) <= 2);
+}
+
 /* The Games screen, in components/ui/src/games.c: the word on the button and the time played
  * beside it, as long as it gets. */
 static void test_games(const char *l)
@@ -679,6 +732,7 @@ static void test_fit(void)
               country[1] <= 'Z');
         test_dialogs(language);
         test_store(language);
+        test_drive(language);
         test_games(language);
         test_hello(language);
         test_world(language);
