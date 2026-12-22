@@ -2,6 +2,11 @@
 off, on the way to a restart and while the CPU clock is switched lies in
 internal RAM and names no address in flash. Run by the build (sources.sh).
 
+Resident code lies in the window or in SRAM0. SRAM0 is empty until the start
+has copied it, so what runs before that, the vectors and the way to a restart
+must lie in the window. It is read by whole words only, so it holds no
+constant.
+
 The roots are the functions named below, the interrupt vectors and every
 function that turns a cache off, which the check finds by itself. All of
 such a function counts, not only the part between off and on.
@@ -23,11 +28,18 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools"))
 import xtensa_elf
 
 OBJDUMP = "xtensa-esp32s3-elf-objdump"
-CODE = (0x40380000, 0x40390000)  # ram.ld's resident code window.
+WINDOW = (0x40380000, 0x40390000)  # ram.ld's resident code window.
+SRAM0 = (0x40374000, 0x40378000)  # Resident code too, of an image with a RAM plan.
 DATA = (0x3FC88000, 0x3FD00000)
 ROM = (0x40000000, 0x40060000)
 FLASH = ((0x3C000000, 0x3E000000), (0x42000000, 0x44000000))
 ROOTS = ("s3_ram_start", "s3_clock_switch", "s3_fault_stop", "s3_fault_record", "s3_fault")
+# What must not lie in SRAM0, and what it reaches: the way to the copy, which
+# the check also reads from _start, and the way to a restart.
+LOAD, START = "s3_sram0_load", "_start"
+EARLY = ("s3_ram_start", LOAD, "s3_fault_stop", "s3_fault_record", "s3_fault")
+# boot/sram0.ld's. The copy takes these addresses and calls neither.
+BOUNDS = ("sram0_start", "sram0_end")
 # boot/rom.ld: a function that names one of these turns a cache off.
 OFF = {0x4000186C: "disable_i", 0x40001884: "disable_d"}
 VECTORS, VECTOR, VECTORS_SIZE = "idle_vectors", 0x40, 0x400  # idle.S
@@ -37,6 +49,9 @@ OBJECT, FUNCTION = 1, 2
 TABLE_LIMIT = 1024
 LINE = re.compile(r"^([0-9a-f]+):\t([0-9a-f]+) *\t([a-z0-9.]+)(?:\t(.*))?$")
 LABEL = re.compile("[0-9a-f]{8}")
+# Kinds of problem. An address in flash is all right while the caches are on,
+# a way that cannot be followed never is.
+FLASHED, LOST = "flash", "lost"
 END = re.compile(r"(j|jx|retw?(\.n)?|rf[a-z]+|ill(\.n)?)$")  # Nothing runs into what follows.
 BRANCH = re.compile("j$|b|loop")
 STORE = re.compile(r"(s8i|s16i|s32i|s32ri|s32e|ssi|wsr|wur)(\.|$)")  # Reads its first operand.
@@ -63,8 +78,8 @@ def written(mnemonic, operands):
 
 def follow(start, end, disassemble, entries=()):
     """The instructions that a function can reach, as (address, mnemonic,
-    operands) in order, and what could not be read. entries are more places
-    where the code is entered."""
+    operands) in order, and what could not be read, as (address, text). entries
+    are more places where the code is entered."""
     read, reached, owner, wrong = {}, set(), {}, []
     labels = [start, *entries]
     while labels:
@@ -73,16 +88,16 @@ def follow(start, end, disassemble, entries=()):
             if at >= end:
                 # A call that does not return may be the last instruction.
                 if not after.startswith("call"):
-                    wrong.append(f"runs over its end at 0x{end:08X}")
+                    wrong.append((end, f"runs over its end at 0x{end:08X}"))
                 break
             if at not in read:
                 read.update(instructions(disassemble(at, end)))
             length, mnemonic, operands = read.get(at, (1, ".byte", []))
             if mnemonic.startswith(".") or at + length > end:
-                wrong.append(f"cannot be read at 0x{at:08X}")
+                wrong.append((at, f"cannot be read at 0x{at:08X}"))
                 break
             if any(owner.setdefault(b, at) != at for b in range(at, at + length)):
-                wrong.append(f"reads in two ways at 0x{at:08X}")
+                wrong.append((at, f"reads in two ways at 0x{at:08X}"))
                 break
             reached.add(at)
             if BRANCH.match(mnemonic) and LABEL.fullmatch(operands[-1]):
@@ -93,6 +108,11 @@ def follow(start, end, disassemble, entries=()):
                 break
             at, after = at + length, mnemonic
     return [(at, *read[at][1:]) for at in sorted(reached)], wrong
+
+
+def resident(at, size=1):
+    """Whether all of this lies in one place for resident code."""
+    return any(within(at, span) and within(at + max(size, 1) - 1, span) for span in (WINDOW, SRAM0))
 
 
 def switching(program, functions, objects, word, disassemble):
@@ -186,6 +206,78 @@ def check(elf, disassemble, planned=True):
             wrong.append(f"{TABLE} is not linked")
         elif not (within(table.value, DATA) and within(table.value + table.size - 1, DATA)):
             wrong.append(f"{TABLE} is at 0x{table.value:08X}, not in internal RAM")
+    def scan(f):
+        """What a function reaches, as (instruction, literal, target), and what
+        is wrong with it, as (instruction, kind, text)."""
+        wrong, targets = [], []
+        handlers = f.name == VECTORS
+        entries = range(f.value + VECTOR, f.value + f.size, VECTOR) if handlers else ()
+        body, unread = follow(f.value, f.value + f.size, disassemble, entries)
+        # A slot that nothing fills holds zeroes.
+        wrong += [(at, LOST, f"{f.name} {what}") for at, what in unread
+                  if not (handlers and "cannot be read" in what)]
+        loaded = {}  # Register: the constant that it holds.
+        # A register that something else writes too, maybe further down in a
+        # loop. One that a call does not keep is set anew before each call.
+        kept = {operands[0] for _, mnemonic, operands in body
+                if mnemonic != "l32r" and written(mnemonic, operands) and int(operands[0][1:]) < 8}
+        bounds = {named[n].value for n in BOUNDS if n in named} if f.name == LOAD else set()
+        for at, mnemonic, operands in body:
+            if mnemonic == "l32r":
+                literal = int(operands[1], 16)
+                value = word(literal)
+                loaded[operands[0]] = value
+                if value is None or not resident(literal, 4):
+                    wrong.append((at, FLASHED, f"{f.name}: constant at 0x{literal:08X} is not in the resident code"))
+                    continue
+                # A constant of what runs before the copy is not there either.
+                targets.append((at, literal, None))
+                if any(within(value, span) for span in FLASH):
+                    wrong.append((at, FLASHED, f"{f.name}: loads 0x{value:08X}, an address in flash"))
+                elif resident(value) and value in functions and value not in bounds:
+                    targets.append((at, None, value))
+            elif mnemonic.startswith("callx"):
+                value = None if operands[0] in kept else loaded.get(operands[0])
+                if value is None:
+                    wrong.append((at, LOST, f"{f.name}: calls through a pointer at 0x{at:08X}"))
+                elif not within(value, ROM):
+                    targets.append((at, None, value))
+            elif mnemonic.startswith("call") or BRANCH.match(mnemonic) and LABEL.fullmatch(operands[-1]):
+                target = int(operands[-1], 16)
+                if not (within(target, (f.value, f.value + f.size)) or within(target, ROM)):
+                    targets.append((at, None, target))
+            elif mnemonic == "jx" and not handlers:  # MOVSP's goes on in the ROM.
+                wrong.append((at, LOST, f"{f.name}: jumps through a register at 0x{at:08X}"))
+            call = CALL.match(mnemonic)
+            if call:  # The callee's registers begin there.
+                loaded = {r: value for r, value in loaded.items() if int(r[1:]) < int(call[1])}
+            elif mnemonic in ("mov", "mov.n") and operands[1] in loaded:
+                loaded[operands[0]] = loaded[operands[1]]
+            elif mnemonic != "l32r" and written(mnemonic, operands):
+                loaded.pop(operands[0], None)
+        return targets, wrong
+
+    def closure(queue, visit):
+        """Every function reached from these, each once. visit says whether to read on."""
+        seen = set()
+        while queue:
+            f = queue.pop(0)
+            if f.value in seen:
+                continue
+            seen.add(f.value)
+            queue += visit(f)
+
+    def reached(f, targets, problems):
+        found = []
+        for at, _, target in targets:
+            if target is None:
+                continue
+            if target in functions:
+                found.append(functions[target])
+            else:
+                problems.append((at, LOST, f"{f.name}: goes to 0x{target:08X}, where no function starts"))
+        return found
+
     queue = []
     for name in ROOTS:
         if name in named:
@@ -196,67 +288,71 @@ def check(elf, disassemble, planned=True):
     vectors = named.get(VECTORS)
     if vectors:
         # The handlers: one piece of code, entered at every 64th byte.
-        queue.append(vectors._replace(size=VECTORS_SIZE))
+        vectors = vectors._replace(size=VECTORS_SIZE)
+        queue.append(vectors)
     elif planned:
         wrong.append(f"{VECTORS} is not linked")
-    seen = set()
-    while queue:
-        f = queue.pop(0)
-        if f.value in seen:
-            continue
-        seen.add(f.value)
-        if not (within(f.value, CODE) and within(f.value + max(f.size, 1) - 1, CODE)):
+
+    def held(f):
+        if not resident(f.value, f.size):
             wrong.append(f"{f.name} is at 0x{f.value:08X}, not in the resident code")
-            continue
+            return []
         if not f.size:
             wrong.append(f"{f.name}: no size, so nothing to check")
-            continue
-        handlers = f.name == VECTORS
-        entries = range(f.value + VECTOR, f.value + f.size, VECTOR) if handlers else ()
-        body, unread = follow(f.value, f.value + f.size, disassemble, entries)
-        # A slot that nothing fills holds zeroes.
-        wrong += [f"{f.name} {what}" for what in unread if not (handlers and "cannot be read" in what)]
-        loaded = {}  # Register: the constant that it holds.
-        targets = []
-        # A register that something else writes too, maybe further down in a
-        # loop. One that a call does not keep is set anew before each call.
-        kept = {operands[0] for _, mnemonic, operands in body
-                if mnemonic != "l32r" and written(mnemonic, operands) and int(operands[0][1:]) < 8}
-        for at, mnemonic, operands in body:
-            if mnemonic == "l32r":
-                literal = int(operands[1], 16)
-                value = word(literal)
-                loaded[operands[0]] = value
-                if value is None or not within(literal, CODE):
-                    wrong.append(f"{f.name}: constant at 0x{literal:08X} is not in the resident code")
-                elif any(within(value, span) for span in FLASH):
-                    wrong.append(f"{f.name}: loads 0x{value:08X}, an address in flash")
-                elif within(value, CODE) and value in functions:
-                    targets.append(value)
-            elif mnemonic.startswith("callx"):
-                value = None if operands[0] in kept else loaded.get(operands[0])
-                if value is None:
-                    wrong.append(f"{f.name}: calls through a pointer at 0x{at:08X}")
-                elif not within(value, ROM):
-                    targets.append(value)
-            elif mnemonic.startswith("call") or BRANCH.match(mnemonic) and LABEL.fullmatch(operands[-1]):
-                target = int(operands[-1], 16)
-                if not (within(target, (f.value, f.value + f.size)) or within(target, ROM)):
-                    targets.append(target)
-            elif mnemonic == "jx" and not handlers:  # MOVSP's goes on in the ROM.
-                wrong.append(f"{f.name}: jumps through a register at 0x{at:08X}")
-            call = CALL.match(mnemonic)
-            if call:  # The callee's registers begin there.
-                loaded = {r: value for r, value in loaded.items() if int(r[1:]) < int(call[1])}
-            elif mnemonic in ("mov", "mov.n") and operands[1] in loaded:
-                loaded[operands[0]] = loaded[operands[1]]
-            elif mnemonic != "l32r" and written(mnemonic, operands):
-                loaded.pop(operands[0], None)
-        for target in targets:
-            if target in functions:
-                queue.append(functions[target])
-            else:
-                wrong.append(f"{f.name}: goes to 0x{target:08X}, where no function starts")
+            return []
+        targets, problems = scan(f)
+        found = reached(f, targets, problems)
+        wrong.extend(text for _, _, text in problems)
+        return found
+
+    closure(queue, held)
+    return wrong + too_early(program, symbols, named, functions, vectors, scan, reached, closure, wrong)
+
+
+def too_early(program, symbols, named, functions, vectors, scan, reached, closure, said):
+    """What is wrong with SRAM0: a constant in it, or something that runs before
+    the copy, the vectors or the way to a restart. A way that cannot be followed
+    from there counts too, unless it is among what was said already."""
+    wrong = [f"{s.name} is a constant in SRAM0, which is read by whole words only"
+             for s in symbols if s.kind == OBJECT and s.size and within(s.value, SRAM0)]
+    if not (any(within(at, SRAM0) for at in functions) or
+            any(s.size and s.flags & 2 and within(s.address, SRAM0) for s in program.sections)):
+        return wrong
+
+    def unfollowed(problems):
+        wrong.extend(text for _, kind, text in problems if kind == LOST and text not in said)
+
+    queue = [named[n] for n in EARLY if n in named] + ([vectors] if vectors else [])
+    # The start itself, up to the copy.
+    start, load = named.get(START), named.get(LOAD)
+    calls = []
+    if start and start.size and load:
+        targets, problems = scan(start)
+        # Without that call all of the start counts.
+        end = max((at for at, _, target in targets if target == load.value), default=1 << 32)
+        calls = [(at, None, target) for at, _, target in targets if target is not None and at <= end]
+        reached(start, calls, problems)
+        unfollowed([problem for problem in problems if problem[0] <= end])
+        calls = [target for _, _, target in calls]
+    if not load or load.value not in calls:
+        return wrong + [f"{START} does not call {LOAD}: nothing copies SRAM0"]
+    queue += [functions[t] for t in calls if t in functions]
+
+    def early(f):
+        if not within(f.value, WINDOW):
+            wrong.append(f"{f.name} is at 0x{f.value:08X}, not in the window: it may run before SRAM0 is copied")
+            return []
+        if not f.size:
+            unfollowed([(f.value, LOST, f"{f.name}: no size, so nothing to check")])
+            return []
+        targets, problems = scan(f)
+        wrong.extend(f"{f.name}: constant at 0x{literal:08X} is in SRAM0, maybe before it is copied"
+                     for _, literal, _ in targets if literal is not None and within(literal, SRAM0))
+        found = reached(f, targets, problems)
+        unfollowed(problems)
+        return found
+
+    closure(queue, early)
     return wrong
 
 

@@ -9,6 +9,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import ramcheck
 
 TEXT, DATA, IROM, DROM = 0x40380000, 0x3FCA0000, 0x42100000, 0x3C100000
+SRAM = ramcheck.SRAM0[0]
 ROM = 0x400016B0  # cache_forget, any ROM function but a cache switch.
 DISABLE_I, DISABLE_D = ramcheck.OFF
 NAMES = ("s3_ram_start", "s3_fault_stop", "s3_fault_record", "s3_fault", "s3_clock_switch",
@@ -23,13 +24,16 @@ def l32r_bytes(at, literal):
     return bytes((0x81, offset & 255, offset >> 8))
 
 
-def image(literals=(), functions=AT, table=DATA + 16, sizes={}, data=(), code={}):
+def image(literals=(), functions=AT, table=DATA + 16, sizes={}, data=(), code={}, sram=False, marks={}):
     """An ELF with these words at the start of .text and of .irom, the
     functions of 0x40 bytes, the vectors, the table of buffers, data words and
-    the bytes of some instructions by address."""
+    the bytes of some instructions by address. sram adds .sram0 with the words
+    too, marks more symbols as name: (address, size, kind)."""
     words = b"".join(struct.pack("<I", v) for v in literals)
     text, irom = bytearray(words.ljust(0x800, b"\0")), bytearray(words.ljust(0x400, b"\0"))
     for at, content in code.items():
+        if at < TEXT:
+            continue  # Nothing here turns a cache off in SRAM0.
         part, base = (irom, IROM) if at >= IROM else (text, TEXT)
         part[at - base:at - base + len(content)] = content
     text, irom = bytes(text), bytes(irom)
@@ -40,12 +44,15 @@ def image(literals=(), functions=AT, table=DATA + 16, sizes={}, data=(), code={}
         rows.append(("s3_ram_buffers", table, 24, 1))
     if data:
         rows.append(("ways", DROM, 4 * len(data), 1))
+    rows += [(name, *mark) for name, mark in marks.items()]
     for name, value, size, kind in rows:
         symbols.append(struct.pack("<IIIBBH", len(strings), value, size, 0x10 | kind, 0, 1))
         strings += name.encode() + b"\0"
     parts = [(".text", 1, 6, TEXT, text, 0, 0), (".symtab", 2, 0, 0, b"".join(symbols), 3, 16),
              (".strtab", 3, 0, 0, strings, 0, 0), (".irom", 1, 6, IROM, irom, 0, 0),
              (".drom", 1, 2, DROM, b"".join(struct.pack("<I", v) for v in data), 0, 0)]
+    if sram:
+        parts.append((".sram0", 1, 6, SRAM, words.ljust(0x200, b"\0"), 0, 0))
     names, body, sections = b"\0", b"", [bytes(40)]
     for title, kind, flags, address, content, link, stride in parts + [(".shstrtab", 3, 0, 0, None, 0, 0)]:
         start = len(names)
@@ -100,6 +107,7 @@ class Check(unittest.TestCase):
             self.assertEqual(found, [])
         else:
             self.assertTrue(any(part in line for line in found), found)
+        return found
 
     def test_good(self):
         # A ROM call, a call through a constant, a direct call, RTC memory and a branch within.
@@ -275,6 +283,111 @@ class Check(unittest.TestCase):
                 elf = image(functions={**AT, "_start": TEXT + 12})
                 self.assertEqual(not ramcheck.coprocessors(elf, disassemble), good)
         self.assertTrue(ramcheck.coprocessors(image(), None))
+
+    # An image with code in SRAM0: the start, the copy and a function there.
+    BOTH = {**AT, "_start": TEXT + 0x280, "s3_sram0_load": TEXT + 0x2C0, "work": SRAM + 0x100}
+
+    def copying(self, part, literals=(), moved={}, start=None, flash={}, elf={}, **bodies):
+        """_start calls s3_ram_start and s3_sram0_load and, as the real one,
+        ends with a call into flash. helper turns a cache off and reaches work
+        in SRAM0."""
+        functions = {**self.BOTH, **moved}
+        functions = {name: at for name, at in functions.items() if at is not None}
+
+        def call(name):
+            if isinstance(name, tuple):
+                return name  # An instruction as it is.
+            return ("call8", f"{functions.get(name, TEXT):x} <{name}>")
+        if start is None:
+            start = [call("s3_ram_start"), call("s3_sram0_load"), call("after")]
+        else:
+            start = [call(name) for name in start]
+        # The last literal is probe's address: the call of the real start.
+        start += [l32r("a8", len(literals) + 1), ("callx8", "a8")]
+        more = {"_start": start, "helper": [call("work")], "work": [], "after": [], "s3_sram0_load": []}
+        more.update(bodies)
+        # Those of AT keep their place in the listing unless they moved.
+        for name in [n for n in AT if n in moved]:
+            more.setdefault(name, [])
+        extra = {at: more[name] for name, at in functions.items()
+                 if name in more and (name not in AT or name in moved)}
+        here = {name: body for name, body in more.items() if name in AT and name not in moved}
+        return self.wrong(part, [DISABLE_I, *literals, FAR], elf=dict(functions=functions, sram=True, **elf),
+                   flash={**extra, **flash},
+                   **{**here, "helper": [l32r("a8", 0), ("callx8", "a8"), *here.get("helper", [])]})
+
+    def test_sram0(self):
+        self.copying(None, moved={"after": SRAM + 0x140})
+        # The copy takes the address of the first function there and calls none.
+        marks = {"sram0_start": (SRAM + 0x100, 0, 0)}
+        self.copying(None, [SRAM + 0x100], elf=dict(marks=marks), s3_sram0_load=[l32r("a2", 1)])
+        self.copying("work is at", [SRAM + 0x100], s3_sram0_load=[l32r("a2", 1)])
+        # What a function there reaches is held to the same as before.
+        self.copying("far is at 0x", moved={"far": FAR}, work=[("call8", f"{FAR:x} <far>")])
+        self.copying("work: loads", [IROM], work=[l32r("a2", 1)])
+        self.copying(f"work is at 0x{SRAM + 0x3FE0:08X}, not in the resident code",
+                     moved={"work": SRAM + 0x3FE0})
+
+    def test_before_the_copy(self):
+        for name in ("s3_ram_start", "s3_sram0_load", "s3_fault_stop", "s3_fault_record", "s3_fault"):
+            with self.subTest(name=name):
+                at = SRAM + 0x180
+                calls = {"s3_fault": [("call8", f"{at:x} <{name}>")]} if name == "s3_fault_record" else {}
+                self.copying(f"{name} is at 0x{at:08X}, not in the window", moved={name: at}, **calls)
+        self.copying(f"idle_vectors is at 0x{SRAM:08X}, not in the window", moved={"idle_vectors": SRAM})
+        # What they reach, and the handlers reach.
+        for name in ("s3_ram_start", "s3_sram0_load", "s3_fault_stop"):
+            with self.subTest(caller=name):
+                self.copying("work is at", **{name: [("call8", f"{SRAM + 0x100:x} <work>")]})
+        self.copying("work is at", idle_vectors=[("j", f"{SRAM + 0x100:x} <work>")])
+
+    def test_start(self):
+        self.copying(None, start=["s3_ram_start", "s3_sram0_load", "work"])
+        self.copying("work is at", start=["work", "s3_ram_start", "s3_sram0_load"])
+        self.copying("work is at", start=["s3_ram_start", "work", "s3_sram0_load"])
+        self.copying("nothing copies SRAM0", start=["s3_ram_start"])
+        self.copying("nothing copies SRAM0", moved={"s3_sram0_load": None}, start=["s3_ram_start"])
+
+    def test_ways_that_cannot_be_followed_before_the_copy(self):
+        nowhere = TEXT + 0x500
+        ways = {("callx8", "a8"): "calls through a pointer", ("jx", "a8"): "jumps through a register",
+                ("call8", f"{nowhere:x} <gone>"): f"goes to 0x{nowhere:08X}, where no function starts"}
+        order = ["s3_ram_start", "s3_sram0_load", "after"]
+        for way, says in ways.items():
+            with self.subTest(way=way[0]):
+                self.copying(f"s3_sram0_load: {says}", s3_sram0_load=[way])
+                # In what only the way to the copy reaches.
+                self.copying(f"deeper: {says}", moved={"deeper": TEXT + 0x300}, deeper=[way],
+                             s3_sram0_load=[("call8", f"{TEXT + 0x300:x} <deeper>")])
+                self.copying(f"_start: {says}", start=[way, *order])
+                # Behind the copy the start may do as it likes.
+                self.copying(None, start=[*order, way])
+                # Said once, though both passes see it.
+                found = self.copying(f"s3_fault: {says}", s3_fault=[way])
+                self.assertEqual(len([line for line in found if says in line]), 1, found)
+        # The caches are on: the copy reads flash.
+        self.copying(None, [IROM], s3_sram0_load=[l32r("a2", 1)])
+        self.copying("s3_sram0_load: no size", elf=dict(sizes={"s3_sram0_load": 0}))
+
+    def test_the_shape_of_the_start(self):
+        order = ["s3_ram_start", "s3_sram0_load"]
+        probe = [l32r("a8", 1), ("callx8", "a8")]
+        # Behind the copy: an address in flash, as the start ends with one, and
+        # a constant outside the resident code.
+        self.copying(None, [IROM], start=[*order, *probe])
+        self.copying(None, start=[*order, ("l32r", f"a2, {IROM + 0x200:08x}")])
+        # Before the copy nothing in flash is in the window.
+        self.copying(f"_start: goes to 0x{IROM:08X}, where no function starts", [IROM],
+                     start=["s3_ram_start", *probe, "s3_sram0_load"])
+        self.copying(f"probe is at 0x{FAR:08X}, not in the window", [FAR], moved={"probe": FAR},
+                     start=["s3_ram_start", *probe, "s3_sram0_load"])
+
+    def test_constants_in_sram0(self):
+        self.copying("table is a constant in SRAM0", elf=dict(marks={"table": (SRAM + 0x1C0, 16, 1)}))
+        self.copying(f"s3_fault: constant at 0x{SRAM:08X} is in SRAM0",
+                     s3_fault=[("l32r", f"a2, {SRAM:08x} <x>")])
+        # A function there reads its own.
+        self.copying(None, work=[("l32r", f"a2, {SRAM:08x} <x>")])
 
     def test_without_a_plan(self):
         few = {"helper": AT["helper"]}
