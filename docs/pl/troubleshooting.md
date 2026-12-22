@@ -21,7 +21,7 @@ Znajdź komunikat albo to, co widzisz.
 | --- | --- | --- |
 | Urządzenie restartuje się w trakcie apki | Apka się wysypała albo nie odpowiadała przez 15 sekund | Otwórz ją ponownie. Komunikat mówi, która to była |
 | **Przerwano. Utracono niezapisane dane.** | To samo, po restarcie | Wybierz **OK** |
-| **Uruchomiono ponownie po błędzie.** | Zatrzymał się sam system | Naciśnij `E` w **System**, żeby zobaczyć ostatni błąd, i przepisz go do zgłoszenia |
+| **Uruchomiono ponownie po błędzie.** | Zatrzymał się sam system | Otwórz **Ustawienia → O urządzeniu → Ostatni błąd** i przepisz go do zgłoszenia |
 | **Potrzebna karta microSD** | Apka nie była jeszcze otwierana na tym urządzeniu | Włóż kartę i otwórz ją raz |
 | **Karta microSD nie jest w FAT32** | Karta ma inny format | [Sformatuj ją](apps.md#przygotuj-kartę). To ją wyczyści |
 | **Nie z oficjalnego źródła** | Pakiet nie jest z projektu albo pochodzi z innej kompilacji | [Zbuduj pakiety](apps.md#apka-z-karty) z tej samej kopii co system |
@@ -38,8 +38,11 @@ Znajdź komunikat albo to, co widzisz.
 | **Brak karty**, choć karta jest w środku | Karta nie jest w FAT32 albo nie jest dopchnięta | [Sformatuj ją](apps.md#przygotuj-kartę) |
 | **Karta przestała odpowiadać** | Wyjęto ją albo przestała odpowiadać w trybie pendrive | **Wyjmij ją i włóż jeszcze raz** |
 | **Zapis został przerwany** | Kabel lub dysk przestały działać, gdy komputer zapisywał | **Sprawdź kartę w komputerze** |
+| **Na karcie nie ma SUMIOS.S3U.** | Brakuje aktualizacji albo jest w folderze | [Skopiuj ją](updates.md#podpisana-aktualizacja-z-karty) prosto na kartę |
+| **SUMIOS.S3U nie jest poprawną aktualizacją.** | Plik jest uszkodzony albo nie podpisano go dla tego systemu | Skopiuj go jeszcze raz |
 | **Karta jest zajęta** | Trzyma ją apka albo muzyka | Zamknij ją i spróbuj ponownie |
 | **USB nie działa** | Port się nie uruchomił | Spróbuj innego kabla, potem uruchom ponownie |
+| **Zakończ Portal: Ustawienia, Portal, Esc** | Portal wciąż działa w tle, a to nie może działać razem z nim | **Ustawienia → Portal → Portal USB**, potem `Esc` |
 | **Portal USB niedostępny** | Komputer nie przyjął połączenia sieciowego w 30 sekund | Użyj kabla z danymi i komputera ze sterownikiem CDC-NCM |
 
 Nadal nie działa? [Zgłoś problem](https://github.com/Arkazzae/SumiOS/issues): podaj wersję, co robiłeś i co widać na ekranie. Haseł nie wklejaj.

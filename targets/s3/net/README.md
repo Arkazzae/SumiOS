@@ -12,8 +12,8 @@ plaintext HTTP. Keep the computer's connection sharing turned off.
 
 ## Use it
 
-1. Close serial tools. On the native desktop, open System, press C
-   for microSD and press P. The serial port gives way to USB Ethernet.
+1. Close serial tools. Open Settings, Portal, USB Portal, or on the small
+   launcher System, C, P. The serial port gives way to USB Ethernet.
    The host has 30 seconds to activate the data interface.
 2. Open `http://192.168.77.1` on the computer. Alternatively, use the
    local name once it appears on the screen. Enter the six digits on
@@ -45,7 +45,7 @@ plaintext HTTP. Keep the computer's connection sharing turned off.
    one. It also adds a `.app` file on the card: choose **Install…** in the
    menu of the file in Files.
 7. G0 returns home and [the Portal goes on](#beside-the-shell-and-apps).
-   System, C shows its page and the code again.
+   Settings, Portal shows its page and the code again.
 8. Sign out to end one session. Esc on the Portal's page ends every
    session, clears the working buffers and returns to microSD. The host may assign a different name to the restored serial port.
 
@@ -128,8 +128,8 @@ large app, the player, an update, a serial transfer or the USB drive.
 | While the Portal runs | |
 |---|---|
 | Home, Settings, tools, recording, small apps | Work. An app has its four open files as always. |
-| Large apps, music, the USB drive, the USB keyboard | Refused on the device: "First end the Portal: System, C, Esc". |
-| Checking the card for an update, serial transfer | Not reachable. System, C shows the Portal's page. |
+| Large apps, music, the USB drive, the USB keyboard | Refused on the device: "First end the Portal: Settings, Portal, Esc". |
+| Checking the card for an update, serial transfer | Refused in Settings with the same words. System, C of the small launcher shows the Portal's page. |
 
 | While an app is open | |
 |---|---|
@@ -336,7 +336,7 @@ work leaves room for it:
   open. The desktop needs six, so there is room for one viewer.
 * A picture is 64,800 bytes and the Portal has no room for it. It goes out
   in columns between two pictures of the device and is never whole in memory.
-* The pairing code is only on the Portal's own page, System, C. No notice, no
+* The pairing code is only on the Portal's own page, Settings, Portal. No notice, no
   other page and no answer has it. So the live screen sends an empty picture
   while that page is in front (`portal` in [`desktop.h`](../desktop.h)):
   whoever watches must not be able to pair another browser. A key from the

@@ -60,9 +60,11 @@ needs a board check. This build has no Bluetooth support yet: the
 [Bluetooth LE host and link layer](ble/README.md) run only in tests until a
 radio driver exists.
 
-In this build, System → C opens the [microSD reader](card/README.md).
-Press U there to [transfer a file or install an official app over USB](transfer.md).
-Press P for the [USB Portal](net/README.md). A trusted computer with an NCM
+In this build, Settings → Update installs a [signed update from the card](update/README.md).
+Settings → Portal has the [USB Portal](net/README.md) and a row to
+[transfer a file or install an official app over USB](transfer.md). The small
+launcher has them under System, C, with a [check of the card](card/README.md).
+A trusted computer with an NCM
 driver can pair at `http://192.168.77.1` and transfer files. G0 keeps it
 running behind the launcher and small apps. Esc on its page closes
 all Portal sessions and restores the serial port. Tests use a simulated

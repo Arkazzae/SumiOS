@@ -599,7 +599,7 @@ KEYS = [
      ("Enter", {"Enter": SETTINGS}), ("Esc", {"Esc": SETTINGS})],
     [("← →", {"←": (DESKTOP, "S3_KEY_LEFT"), "→": (DESKTOP, "S3_KEY_RIGHT")}),
      ("Enter", {"Enter": (DESKTOP, "S3_KEY_ENTER")}),
-     *[(k, {k: (DESKTOP, f"key == '{k.lower()}'")}) for k in "HSTCME"]],
+     ("H", {"H": (DESKTOP, "key == 'h'")})],
 ]
 CODES = {"Enter": "OS_KEY_ENTER", "Esc": "OS_KEY_ESC", "Backspace": "OS_KEY_BACKSPACE",
          "↑": "OS_KEY_UP", "↓": "OS_KEY_DOWN", "←": "OS_KEY_LEFT", "→": "OS_KEY_RIGHT", "Fn": "OS_FN"}

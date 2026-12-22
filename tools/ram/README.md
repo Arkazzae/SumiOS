@@ -86,10 +86,10 @@ functions named here has to keep the rule.
 |---|---|
 | `portal`, `music` | `s3_portal_open` (`targets/s3/net/portal.c`) calls `s3_play_refuse(true)` and `s3_play_stop` before it uses its memory. `s3_portal_close` has zeroed it when it calls `s3_play_refuse(false)`. |
 | `portal`, `game` | `s3_app_open` and `s3_app_opening` (`targets/s3/app_host.c`) refuse a large app while `s3_portal_on` is true, before the take. `s3_portal_open` refuses while an app is open or waits. |
-| `portal`, `install` | Only the card view starts a check or an update. While the Portal runs, that view shows only the Portal's page (`d->portal` in `targets/s3/desktop.c`), which has two keys: `Esc` and `G0`. |
-| `portal`, `transfer` | The same. |
+| `portal`, `install` | The card view and Settings, Update start a check or an update. While the Portal runs, that view shows only the Portal's page (`d->portal` in `targets/s3/desktop.c`), which has two keys, `Esc` and `G0`, and `s3_home_update` (`targets/s3/home.c`) answers with a dialog (`s3_home_wait`). `s3_home_left` closes the card as soon as another page shows, so the Portal's row is never beside a check. |
+| `portal`, `transfer` | The same, with `s3_home_usb` for the row in Settings, which asks `s3_home_wait` before `s3_transfer_open`. |
 | `portal`, `drive` | `s3_home_key` (`targets/s3/home.c`) does not pass the shell's wish on while the Portal runs. `s3_portal_open` refuses while `blocks_lent` is true. |
-| `transfer`, `music` | `dispatch_event` calls `s3_play_stop` when it opens the card view. Only `card_key`, the key handler of that view, calls `s3_transfer_open`. While the view or the transfer is open, `dispatch_event` returns from their handlers, so no key reaches a player. |
+| `transfer`, `music` | `dispatch_event` calls `s3_play_stop` when it opens the card view. `s3_home_usb` calls it before it opens a transfer from Settings. Only that and `card_key`, the key handler of the card view, call `s3_transfer_open`. While the view or the transfer is open, `dispatch_event` returns from their handlers, so no key reaches a player. |
 | `drive`, `music` | `drive.c` calls `s3_play_stop` just before it lends the card. From then on `request` in `playback.c` refuses every list (`blocks_lent`). |
 | `game`, `wifi` | `s3_arena_take` (`targets/s3/arena.c`) hands the arena out only after `s3_wifi_close(S3_WIFI_FOR_ARENA)` has returned true. `s3_arena_give` calls `s3_wifi_open` after it has zeroed it. |
 | `game`, `ble` | Nothing yet. No driver is linked and no buffer has the flag. |

@@ -8,8 +8,14 @@ No updates are published for this system, and it cannot look for one. A newer ve
 
 The system can install a signed file `SUMIOS.S3U` from the card into its second place in flash. Only the holder of the project's key can make one. The steps are in [the update format](../../targets/s3/update/README.md). It has run only on a simulated chip.
 
+<img src="../../tests/screens/device-update-en.png" width="240" alt="The update page before it looks at the card">
+
+1. Copy `SUMIOS.S3U` to the card, outside any folder.
+2. Open **Settings → Update** and press `Enter` for **Look for updates**. Music stops.
+3. When it shows the new version, choose **Install now**. `Esc` stops it, and the old version stays.
+
 - The battery needs at least 20%.
-- After a reset the new version gets one try. It has to draw its screen and then stay running for 20 seconds. If it does not, the previous one starts.
+- It restarts by itself, and the new version gets one try. It has to draw its screen and then stay running for 20 seconds. If it does not, the previous one starts.
 
 ## If the system keeps stopping
 

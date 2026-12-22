@@ -63,18 +63,15 @@ With the **Agenda** clock face and nothing running, `↓` opens Calendar.
 | `Enter` | Opens, switches or confirms |
 | `Esc` | Back. In a question, closes it |
 
-## Start screen and System
+## Small start screen
 
 | Key | What it does |
 | --- | --- |
-| `←` `→` | On the small start screen, moves along the tools |
+| `←` `→` | Moves along the tools |
 | `Enter` | Opens the tool |
 | `H` | Opens the home screen |
-| `S` | In **System**: its settings |
-| `T` | In **System**: the date, the time and the city |
-| `C` | In **System**: the memory card, with updates and USB |
-| `M` | In **System**: voice notes and music |
-| `E` | In **System**: the last error |
+
+What its tools do is on the home screen as well: in Settings and in the apps Clock, Notes, Recorder and Music.
 
 ## Typing
 

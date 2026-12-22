@@ -6,12 +6,12 @@ It has only been tried against a simulated USB host, not on a real cable. [USB P
 
 ## Turning it on
 
-1. On the Cardputer open **System**, press **C** for the memory card, then **P**. The serial port gives way to USB Ethernet, so close serial tools first.
+1. On the Cardputer open **Settings → Portal → USB Portal**. The serial port gives way to USB Ethernet, so close serial tools first.
 2. On the computer open `http://192.168.77.1`, or the local name on the screen. The computer needs a driver for USB CDC-NCM. Enter the six digits from the Cardputer.
-3. **G0** leaves the Portal running while you use the Cardputer. **System**, **C** shows its page and the code again.
+3. **G0** leaves the Portal running while you use the Cardputer. The same row shows its page and the code again.
 4. **Esc** on that page ends every session and gives the serial port back.
 
-While the Portal runs, small apps open as always. Large apps, music, the USB drive and the USB keyboard have to wait until you end it. While an app is open, the page cannot install or remove apps or change accounts.
+While the Portal runs, small apps open as always. Large apps, music, the USB drive, the USB keyboard and updates from the card have to wait until you end it. While an app is open, the page cannot install or remove apps or change accounts.
 
 The link is plain HTTP on a private network of two addresses, without a gateway or DNS. It does not share the computer's internet connection. Use a trusted computer.
 

@@ -4,7 +4,7 @@
     "app": "An app that is not a game is open",
     "game": "An app that asks for the large arena is open, from the READY of s3_arena_take to s3_arena_give (app_host.c)",
     "portal": "The USB Portal has its memory, beside the shell or an app, in front or behind: s3_portal_on (net/portal.c)",
-    "install": "A card check or system update, from the first CARD_BUSY until card_stop has returned",
+    "install": "A card check or system update, from the first CARD_BUSY until card_stop has returned, also behind the shell on Settings, Update",
     "transfer": "USB file transfer open (transfer state not LINK_CLOSED), until s3_transfer_close has returned",
     "drive": "The memory card is lent to a computer over USB, from blocks_lend(true) until blocks_lend(false). Before and after it the screen counts as shell",
     "music": "A player source is open (local file or network stream), playing or paused",

@@ -21,7 +21,7 @@ Find the message or what you see.
 | --- | --- | --- |
 | The device restarts in the middle of an app | The app crashed, or did not answer for 15 seconds | Open it again. The message says which app it was |
 | **Stopped. Unsaved work is lost.** | The same, after the restart | Choose **OK** |
-| **Restarted after an error.** | The system itself stopped | Press `E` in **System** for the last error, and copy it into a bug report |
+| **Restarted after an error.** | The system itself stopped | Open **Settings → This device → Last error** and copy it into a bug report |
 | **Needs the microSD card** | The app was never opened on this device | Put the card in and open it once |
 | **The microSD card is not FAT32** | The card has another format | [Format it](apps.md#prepare-the-card). This erases it |
 | **Not from an official source** | The package is not one of the project's, or from another build | [Build the packages](apps.md#add-an-app-from-the-card) from the same copy as the system |
@@ -38,8 +38,11 @@ Find the message or what you see.
 | **No card** with a card in | The card is not FAT32, or not all the way in | [Format it](apps.md#prepare-the-card) |
 | **The card does not respond** | It was pulled out or stopped answering during USB drive | **Take it out and put it back in** |
 | **The write was cut short** | The cable or the drive stopped while the computer was writing | **Check the card on the computer** |
+| **No SUMIOS.S3U on the card.** | The update is missing or in a folder | [Copy it](updates.md#a-signed-update-on-the-card) straight to the card |
+| **SUMIOS.S3U is not a valid update.** | It is damaged, or not signed for this system | Copy it again |
 | **The card is in use** | An app or music holds it | Close it and try again |
 | **USB does not work** | The port did not start | Try another cable, then restart |
+| **First end the Portal: Settings, Portal, Esc** | The Portal is still on behind the screen, and this cannot run with it | **Settings → Portal → USB Portal**, then `Esc` |
 | **USB Portal unavailable** | The computer did not take the network connection within 30 seconds | Use a data cable and a computer with a CDC-NCM driver |
 
 Still stuck? [Open an issue](https://github.com/Arkazzae/SumiOS/issues) with your version, what you did and what the screen says. Leave out passwords.

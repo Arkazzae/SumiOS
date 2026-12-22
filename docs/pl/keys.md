@@ -63,18 +63,15 @@ Gdy nic nie działa, a zegar ma wygląd **Plan dnia**, `↓` otwiera Kalendarz.
 | `Enter` | Otwiera, przełącza albo potwierdza |
 | `Esc` | Wraca. W pytaniu zamyka okno |
 
-## Ekran startowy i System
+## Mały ekran startowy
 
 | Klawisz | Co robi |
 | --- | --- |
-| `←` `→` | Na małym ekranie startowym przesuwa po narzędziach |
+| `←` `→` | Przesuwa po narzędziach |
 | `Enter` | Otwiera narzędzie |
 | `H` | Otwiera ekran główny |
-| `S` | W **System**: jego ustawienia |
-| `T` | W **System**: data, godzina i miasto |
-| `C` | W **System**: karta pamięci, z aktualizacjami i USB |
-| `M` | W **System**: dyktafon i muzyka |
-| `E` | W **System**: ostatni błąd |
+
+To, co robią te narzędzia, jest też na ekranie głównym: w Ustawieniach i w apkach Zegar, Notatki, Dyktafon i Muzyka.
 
 ## Pisanie
 
