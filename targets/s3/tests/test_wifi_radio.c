@@ -647,6 +647,15 @@ static void counters(void)
         CHECK_EQ(r.facts.restarts, SEARCHES[i].restarts);
         m.bad_searches = 0;
     }
+    /* A hop start that is repeated, before and after the one restart. */
+    for (unsigned bad = 0; bad < 4; bad++) {
+        m.bad_hops = bad;
+        CHECK_EQ(bring_up(&turns), 1);
+        CHECK_EQ(r.facts.hop_repeats, (bad + 1) / 2);
+        CHECK_EQ(r.facts.restarts, bad >= 2);
+        radio.stop(radio.driver.context);
+        m.bad_hops = 0;
+    }
     /* A start that is stopped, or refused, does not keep the numbers before it. */
     m.bad_searches = 2;
     CHECK_EQ(bring_up(&turns), 1);

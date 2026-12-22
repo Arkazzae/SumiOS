@@ -434,7 +434,7 @@ static void owners(void)
     CHECK_EQ(links.wifi.reason, LINK_RADIO_BUSY);
     char line[S3_WIFI_LINE];
     CHECK(s3_wifi_line(line));
-    CHECK(!strcmp(line, "@wifi why 8 error 0 phy 0 mac 0 restarts 0 searches 0\n"));
+    CHECK(!strcmp(line, "@wifi why 8 error 0 phy 0 mac 0 restarts 0 searches 0 hops 0\n"));
     CHECK_EQ(m.writes, 0);
     /* Nor by any stop, before the first turn of a start or after it. */
     ask(LINK_SCAN, false);
@@ -470,7 +470,7 @@ static void refusals(void)
     CHECK_EQ(m.writes, 0);
     CHECK(is_free());
     CHECK(s3_wifi_line(line));
-    CHECK(!strcmp(line, "@wifi why 9 error 2 phy 0 mac 0 restarts 0 searches 0\n"));
+    CHECK(!strcmp(line, "@wifi why 9 error 2 phy 0 mac 0 restarts 0 searches 0 hops 0\n"));
     CHECK(!s3_wifi_line(line));
     for (unsigned i = 0; i < 5000; i++)
         pass();
@@ -495,7 +495,7 @@ static void refusals(void)
     m.bad_searches = 1;
     finds();
     CHECK(s3_wifi_line(line));
-    CHECK(!strcmp(line, "@wifi why 0 error 0 phy 0 mac 0 restarts 0 searches 1\n"));
+    CHECK(!strcmp(line, "@wifi why 0 error 0 phy 0 mac 0 restarts 0 searches 1 hops 0\n"));
 
     /* Empty fuses, and a group address. */
     static const uint32_t FUSES[][2] = {{0, 0xffff0000}, {5, 0x0100}};

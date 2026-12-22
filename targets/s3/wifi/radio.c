@@ -312,6 +312,7 @@ static void count(s3_radio_t *r)
     const phy_t *phy = &r->lent->phy;
     r->facts.restarts = (uint8_t)phy->restarts;
     r->facts.pll_retries = (uint16_t)phy->pll_retries;
+    r->facts.hop_repeats = (uint16_t)phy->hop_repeats;
 }
 
 static int start(void *context, void *memory, size_t size)

@@ -93,7 +93,7 @@ static int start(void *context, void *memory, size_t size)
         s3_phy_give(S3_PHY_WIFI);
     s.failed = up < 0;
     if (up)
-        s.tell |= up < 0 || s.radio.facts.restarts || s.radio.facts.pll_retries;
+        s.tell |= up < 0 || s.radio.facts.restarts || s.radio.facts.pll_retries || s.radio.facts.hop_repeats;
     return up;
 }
 
@@ -240,7 +240,7 @@ bool s3_wifi_line(char line[S3_WIFI_LINE])
         return false;
     s.tell = false;
     const s3_radio_facts_t *f = &s.radio.facts;
-    snprintf(line, S3_WIFI_LINE, "@wifi why %u error %u phy %u mac %d restarts %u searches %u\n",
-             s.failed ? why(NULL) + 1u : 0, f->error, f->phy, f->mac, f->restarts, f->pll_retries);
+    snprintf(line, S3_WIFI_LINE, "@wifi why %u error %u phy %u mac %d restarts %u searches %u hops %u\n",
+             s.failed ? why(NULL) + 1u : 0, f->error, f->phy, f->mac, f->restarts, f->pll_retries, f->hop_repeats);
     return true;
 }
