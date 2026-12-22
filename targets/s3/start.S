@@ -14,12 +14,12 @@ _start:
     addi a2, a1, -12
     s32i a3, a2, 0
     memw
-#if defined(S3_COLD_BOOT) && defined(S3_BOOT_APPS)
-    /* CP0 is the single precision FPU. Only the foreground app uses it. */
-    movi a2, 1
+    /* CP0 is the single precision FPU, which only the foreground app uses. CP3
+     * is the vector unit, which every fill of the screen uses. The emulator
+     * runs vector instructions with CP3 off too: only the chip faults. */
+    movi a2, 9
     wsr.cpenable a2
     rsync
-#endif
     movi a2, bss_start
     movi a3, bss_end
     movi a4, 0

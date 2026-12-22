@@ -7,7 +7,10 @@ function that turns a cache off, which the check finds by itself. All of
 such a function counts, not only the part between off and on.
 
 Each function is read along its branches. Between a jump and the next label
-lies filler, which a listing from start to end takes for instructions."""
+lies filler, which a listing from start to end takes for instructions.
+
+The start also has to turn on both coprocessors before its first call. The
+emulator runs a vector instruction without that, the chip faults."""
 import argparse
 import bisect
 import re
@@ -29,6 +32,7 @@ ROOTS = ("s3_ram_start", "s3_clock_switch", "s3_fault_stop", "s3_fault_record", 
 OFF = {0x4000186C: "disable_i", 0x40001884: "disable_d"}
 VECTORS, VECTOR, VECTORS_SIZE = "idle_vectors", 0x40, 0x400  # idle.S
 TABLE = "s3_ram_buffers"
+COPROCESSORS = 1 << 0 | 1 << 3  # The FPU and the vector unit, start.S.
 OBJECT, FUNCTION = 1, 2
 TABLE_LIMIT = 1024
 LINE = re.compile(r"^([0-9a-f]+):\t([0-9a-f]+) *\t([a-z0-9.]+)(?:\t(.*))?$")
@@ -138,6 +142,19 @@ def switching(program, functions, objects, word, disassemble):
                 if not any(a < at < a + (2 if mnemonic.endswith(".n") else 3) for a, mnemonic, _ in read[f.value]):
                     found[f.value] = f
     return [found[at] for at in sorted(found)], wrong
+
+
+def coprocessors(listing):
+    """What is wrong in the start, given from its first instruction."""
+    held = {}
+    for _, (_, mnemonic, operands) in sorted(instructions(listing).items()):
+        if mnemonic in ("movi", "movi.n"):
+            held[operands[0]] = int(operands[1], 0)
+        elif mnemonic == "wsr.cpenable" and held.get(operands[0]) == COPROCESSORS:
+            return []
+        elif mnemonic == "wsr.cpenable" or mnemonic.startswith("call"):
+            break
+    return [f"the start does not set CPENABLE to {COPROCESSORS} before its first call"]
 
 
 def check(elf, disassemble, planned=True):
@@ -250,7 +267,8 @@ def main():
         return subprocess.run([OBJDUMP, "-d", f"--start-address={start}", f"--stop-address={stop}",
                                str(args.elf)], check=True, capture_output=True, text=True).stdout
 
-    wrong = check(args.elf.read_bytes(), disassemble, not args.no_plan)
+    wrong = coprocessors(disassemble(CODE[0], CODE[0] + 128))
+    wrong += check(args.elf.read_bytes(), disassemble, not args.no_plan)
     for line in wrong:
         print(f"ramcheck: {line}", file=sys.stderr)
     return 1 if wrong else 0

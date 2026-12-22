@@ -261,6 +261,18 @@ class Check(unittest.TestCase):
                    between={later: [l32r("a8", 1), ("callx8", "a8"), ("rfi", "7")]})
         self.wrong(None, between={later: [("jx", "a0")]})
 
+    def test_coprocessors(self):
+        on = [("movi.n", "a2, 9"), ("wsr.cpenable", "a2")]
+        call = ("call8", f"{AT['s3_ram_start']:x} <s3_ram_start>")
+        for name, good, body in (
+                ("both", True, [*on, call]),
+                ("the FPU alone", False, [("movi.n", "a2, 1"), on[1], call]),
+                ("neither", False, [call]),
+                ("too late", False, [call, *on])):
+            with self.subTest(name=name):
+                listing = "\n".join(text for _, text in lines(TEXT, body))
+                self.assertEqual(not ramcheck.coprocessors(listing), good)
+
     def test_without_a_plan(self):
         few = {"helper": AT["helper"]}
         self.wrong(None, elf=dict(functions=few, table=None), planned=False)
