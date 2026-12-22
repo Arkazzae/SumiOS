@@ -171,9 +171,9 @@ Resident code occupies a 64 KiB window at 0x40380000 with data alias 0x3fc90000.
 Data starts at 0x3fca0000. The ROM download build has 128 KiB ending
 at 0x3fcc0000. Cold boot can [reuse the loader's memory](boot/loader/README.md)
 after the jump, for a total of 284 KiB ending at 0x3fce7000.
-It holds constants, zeroed BSS including the framebuffer, a checked 64-byte
-guard and a 12 KiB downward-growing stack. See `ram.map` for the USB
-diagnostic.
+It holds constants, zeroed BSS including the framebuffer, a 64-byte guard on a
+64-byte boundary and a 12 KiB downward-growing [stack](#stack). See `ram.map`
+for the USB diagnostic.
 
 The package build's large buffers lie where the [RAM plan](../../tools/ram/README.md)
 puts them, also in the four ranges outside that window: 0x3fc88600 to
@@ -396,7 +396,8 @@ At the limit the watchdog raises a non-maskable interrupt. Its handler notes
 the address and resets the digital core. If the CPU cannot run it, the second
 stage of the watchdog resets half a second later.
 
-An exception, a double exception or `BREAK` takes the same path at once.
+An exception, a double exception, `BREAK` or a store into the
+[stack's guard](#stack) takes the same path at once.
 [RTC slow memory](crash.h) keeps the record through the reset, because a
 fault may come in the middle of a flash command and flash cannot be written
 then. The next start of the same build takes it once, checks its CRC and
@@ -412,10 +413,11 @@ at 00000010 build 1a2b3c4d
 0.1.0-alpha.6
 ```
 
-The system's own stops are `stop`: 0 for a stack overrun, 1 for the panel,
-2 for cache sizes that did not take.
+The system's own stops are `stop`: 0 for a changed stack guard, 1 for the
+panel, 2 for cache sizes that did not take.
 
-The number after `fault` is the CPU's EXCCAUSE, `task` the place in the task
+The number after `fault` is the CPU's EXCCAUSE, after `break` and `stack` its
+DEBUGCAUSE, `task` the place in the task
 list of [runtime.c](runtime.c), `s` the time since the start. `pc` is unknown
 (0) after a second-stage reset. `build` starts the SHA-256 of the resident
 image. Opening the page also sends the text over USB serial. The record has
@@ -446,6 +448,36 @@ Known gaps:
 - The third stop in a row leaves no last error once the reset button is
   pressed. The two before it do, if the system got as far as its store.
 - A system that stops more than a minute after each start never opens the rescue.
+
+### Stack
+
+The system, its apps and the scheduler's callbacks share one stack of
+12,288 bytes. The packaged system watches the 64 bytes under it:
+
+- The CPU's data watchpoint (DBREAK 0) covers them for stores. The first store
+  stops the system before it lands, and the next start says `stack 4`.
+- A pattern fills the 64 bytes. They are checked before a frame is drawn and in
+  each turn of the scheduler's loop. A change stops the system with `stop 0`.
+
+What is not caught:
+
+- A frame that steps over all 64 bytes and stores nothing in them. It can
+  overwrite the zeroed data below, and only its effect shows.
+- A write by DMA.
+- A store before the watch is set, early in the start.
+- The stacks of [fibers](fiber.h), which are checked separately.
+
+QEMU stops the CPU for good at a watched store, so an overflow looks like a hang
+there. The loop that checks the pattern is what a run in QEMU can see, when a
+store got past the watch or before it.
+
+The deepest use is measured too. At the start the free stack is filled with
+another pattern, up to 128 bytes below the running frame, and the lowest changed
+word is the answer. The guard is not counted. A `K` line on the UART gives the
+bytes in hex, then 0 after the first picture or 1 at the end of a QEMU session.
+The [emulator's runner](boot/emulator/run.py) fails over 10,240 bytes and prints
+the figure. The use before the fill is not measured, and only the paths that a
+run takes are.
 
 ## Factory reset
 
