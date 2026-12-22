@@ -17,6 +17,7 @@ static struct {
     int fd;
     bool connected, failed;
     uint16_t port; /* local */
+    uint32_t stamp;
     uint64_t sent, received;
 } sockets[SOCKETS];
 static struct {
@@ -24,6 +25,13 @@ static struct {
     uint16_t port, to;
 } routes[ROUTES];
 static unsigned opened;
+static uint16_t local;
+uint32_t (*svc_posix_stamp)(void);
+
+void svc_posix_local(uint16_t port)
+{
+    local = port;
+}
 
 void svc_posix_route(const char *host, uint16_t port, uint16_t to)
 {
@@ -57,7 +65,8 @@ int svc_posix_socket(unsigned i, svc_posix_socket_t *out)
         return -1;
     if (sockets[i].fd <= 0)
         return 0;
-    *out = (svc_posix_socket_t){sockets[i].fd, sockets[i].port, sockets[i].sent, sockets[i].received};
+    *out = (svc_posix_socket_t){sockets[i].fd, sockets[i].port, sockets[i].stamp, sockets[i].sent,
+                                  sockets[i].received};
     return 1;
 }
 
@@ -85,8 +94,18 @@ int svc_tcp_open(const char *host, uint16_t port)
         int room = 1 << 20;
         setsockopt(fd, SOL_SOCKET, SO_RCVBUF, &room, sizeof room);
         fcntl(fd, F_SETFL, fcntl(fd, F_GETFL) | O_NONBLOCK);
-        struct sockaddr_in a = {.sin_family = AF_INET, .sin_port = htons(to)};
+        struct sockaddr_in a = {.sin_family = AF_INET, .sin_port = htons(local)};
         a.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+        if (local) {
+            setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &one, sizeof one);
+            setsockopt(fd, SOL_SOCKET, SO_REUSEPORT, &one, sizeof one);
+            if (bind(fd, (struct sockaddr *)&a, sizeof a)) {
+                close(fd);
+                return SVC_TCP_FAILED;
+            }
+        }
+        a.sin_port = htons(to);
+        uint32_t stamp = svc_posix_stamp ? svc_posix_stamp() : 0;
         if (connect(fd, (struct sockaddr *)&a, sizeof a) && errno != EINPROGRESS) {
             close(fd);
             return SVC_TCP_REFUSED;
@@ -99,6 +118,7 @@ int svc_tcp_open(const char *host, uint16_t port)
         sockets[i].fd = fd;
         sockets[i].connected = sockets[i].failed = false;
         sockets[i].port = ntohs(a.sin_port);
+        sockets[i].stamp = stamp;
         sockets[i].sent = sockets[i].received = 0;
         ++opened;
         return i;

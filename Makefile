@@ -46,7 +46,7 @@ TESTS   += $(BUILD)/test_s3_scheduler $(BUILD)/test_s3_store $(BUILD)/test_s3_mo
 TESTS   += $(BUILD)/test_s3_guard $(BUILD)/test_s3_ram_start
 TESTS   += $(BUILD)/test_s3_ir $(BUILD)/test_s3_fiber $(BUILD)/test_s3_svc $(BUILD)/test_s3_svc_stack $(BUILD)/test_s3_svc_room
 TESTS   += $(BUILD)/test_s3_svc_store
-TESTS   += $(BUILD)/test_s3_svc_apps $(BUILD)/test_s3_svc_mail $(BUILD)/test_s3_svc_jobs $(BUILD)/test_s3_svc_play
+TESTS   += $(BUILD)/test_s3_lockstep $(BUILD)/test_s3_svc_apps $(BUILD)/test_s3_svc_mail $(BUILD)/test_s3_svc_jobs $(BUILD)/test_s3_svc_play
 TESTS   += $(BUILD)/test_s3_svc_github
 TESTS   += $(BUILD)/test_s3_svc_ssh
 TESTS   += $(BUILD)/test_s3_display $(BUILD)/test_s3_display_probe
@@ -436,6 +436,11 @@ S3_SVC_MAIL := $(addprefix targets/s3/svc/,room.c conn.c http.c rules.c network.
                targets/s3/fiber.c targets/s3/tests/fiber_host.c targets/s3/tests/svc_posix.c targets/s3/tests/lockstep.c \
                targets/s3/tls/client.c $(addprefix targets/s3/card/,fat.c names.c volume.c directory.c files.c) \
                targets/s3/tests/ram_card.c
+$(BUILD)/test_s3_lockstep: targets/s3/tests/test_lockstep.c targets/s3/tests/lockstep.c targets/s3/tests/svc_posix.c \
+                          targets/s3/tests/lockstep.h targets/s3/tests/svc_posix.h targets/s3/svc/transport.h tests/test.h
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) $(SAN) $(OPENSSL_FLAGS) -Itargets/s3/tests -o $@ $(filter %.c,$^) $(LDLIBS) -lssl -lcrypto
+
 $(BUILD)/test_s3_svc_mail: targets/s3/tests/test_svc_mail.c $(S3_SVC_MAIL) $(S3_DIRECT) $(S3_TLS_CHAIN) $(S3_TLS) \
                            $(S3_TLS_HEADERS) components/system/src/direct/direct.h $(wildcard targets/s3/card/*.h) \
                            $(wildcard targets/s3/svc/*.h targets/s3/svc/compat/*.h targets/s3/svc/compat/*/*.h) \

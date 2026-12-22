@@ -32,7 +32,7 @@ typedef struct {
 
 typedef struct {
     volatile int state, out; /* out: the server waits for room to write */
-    volatile uint32_t seq;
+    volatile uint32_t seq;  /* counts what the servers accepted */
     volatile uint16_t port; /* the client's */
     volatile uint64_t rx, tx;
 } conn_t;
@@ -63,6 +63,11 @@ static conn_t *conn(int fd)
     return fd >= 0 && fd < FDS && conn_of[fd] ? &t->conns[conn_of[fd] - 1] : NULL;
 }
 
+static uint32_t accepted(void)
+{
+    return __atomic_load_n(&t->seq, __ATOMIC_SEQ_CST);
+}
+
 void lockstep_init(void)
 {
     t = mmap(NULL, sizeof *t, PROT_READ | PROT_WRITE, MAP_SHARED | MAP_ANON, -1, 0);
@@ -70,6 +75,7 @@ void lockstep_init(void)
         perror("lockstep");
         exit(EXIT_FAILURE);
     }
+    svc_posix_stamp = accepted;
 }
 
 void lockstep_set_now(uint32_t ms)
@@ -312,13 +318,21 @@ static bool awaited(int fd)
 
 static const char *const state_names[] = {"connecting", "connected", "ended", "gone"};
 
+/* The server's record of this very connection. The host may give a local
+ * port again as soon as the other end differs, so the port alone can find
+ * the record of an older one. That was accepted before this one connected. */
+static bool same(const svc_posix_socket_t *s, const conn_t *c)
+{
+    return s->port == c->port && (int32_t)(c->seq - s->stamp) > 0;
+}
+
 /* Why the server owes this socket something, or NULL. */
 static const char *owed(const svc_posix_socket_t *s)
 {
     const conn_t *c = NULL;
     for (int k = 0; k < CONNS; ++k) {
         const conn_t *x = &t->conns[k];
-        if (__atomic_load_n(&x->state, __ATOMIC_SEQ_CST) != NONE && x->port == s->port &&
+        if (__atomic_load_n(&x->state, __ATOMIC_SEQ_CST) != NONE && same(s, x) &&
             (!c || (int32_t)(x->seq - c->seq) > 0))
             c = x;
     }
@@ -359,7 +373,7 @@ static bool left(const conn_t *c)
     svc_posix_socket_t s;
     int open;
     for (unsigned i = 0; (open = svc_posix_socket(i, &s)) >= 0; ++i)
-        if (open && s.port == c->port)
+        if (open && same(&s, c))
             return false;
     return true;
 }
@@ -412,7 +426,7 @@ void lockstep_report(void)
             continue;
         const conn_t *c = NULL;
         for (int k = 0; k < CONNS; ++k)
-            if (t->conns[k].state != NONE && t->conns[k].port == s.port && (!c || (int32_t)(t->conns[k].seq - c->seq) > 0))
+            if (t->conns[k].state != NONE && same(&s, &t->conns[k]) && (!c || (int32_t)(t->conns[k].seq - c->seq) > 0))
                 c = &t->conns[k];
         int queued = -1;
         ioctl(s.fd, FIONREAD, &queued);
