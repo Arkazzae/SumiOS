@@ -71,10 +71,7 @@ enum {
      * variance 1024, 4 units at 16384. */
     QUIET = 1024,
     TOO_LOUD = 16384,
-    RC_WAIT_US = 100,
-    RC_MAX = 63,
-    TRIM_MIN = 2,
-    TRIM_MAX = 63,
+    TRIM_MIDDLE = 32,       /* of a 6-bit trim */
 };
 
 typedef struct {
@@ -388,27 +385,10 @@ void rxcal_gain_memory(const phy_t *phy, const analog_t *a)
     field(a, FE_IQ, IQ_RX_MASK, IQ_RX_NEUTRAL);
 }
 
-phy_status_t rxcal_filters(phy_t *phy, analog_t *a)
+phy_status_t rxcal_filters(analog_t *a)
 {
-    static const uint8_t TOP[8] = {0x14, 0x15, 0x16, 0x17, 0x1c, 0x1d, 0x1e, 0x1f};
-    const phy_rx_cal_t *c = phy->config.rx_cal;
-    analog_write_bits(a, BLOCK_ULP, 8, 2, 2, 1);
-    analog_write_bits(a, BLOCK_BIAS, 4, 0, 0, 1);
-    analog_write_bits(a, BLOCK_BIAS, 4, 3, 3, 0);
-    analog_write_bits(a, BLOCK_BIAS, 4, 3, 3, 1); /* the edge starts the count */
-    analog_delay(a, RC_WAIT_US);
-    phy->rc_code = analog_read(a, BLOCK_BIAS, 5) & RC_MAX;
-    analog_write_bits(a, BLOCK_ULP, 8, 2, 2, 0);
-    analog_write_bits(a, BLOCK_BIAS, 4, 0, 0, 0);
-    if (a->timed_out)
-        return PHY_TIMEOUT;
-    if (phy->rc_code == 0 || phy->rc_code == RC_MAX)
-        return PHY_CAL_FAILED;
-    for (unsigned i = 0; i < 8; i++) {
-        int32_t t = (int32_t)((phy->rc_code + c->rc_offset) * (uint32_t)c->trim_ratio[i] >> 12) -
-                    c->trim_offset;
-        analog_write(a, BLOCK_TOP, TOP[i],
-                     (uint8_t)(t < TRIM_MIN ? TRIM_MIN : t > TRIM_MAX ? TRIM_MAX : t));
-    }
+    static const uint8_t TRIM[8] = {0x14, 0x15, 0x16, 0x17, 0x1c, 0x1d, 0x1e, 0x1f};
+    for (unsigned i = 0; i < 8; i++)
+        analog_write(a, BLOCK_TOP, TRIM[i], TRIM_MIDDLE);
     return a->timed_out ? PHY_TIMEOUT : PHY_OK;
 }

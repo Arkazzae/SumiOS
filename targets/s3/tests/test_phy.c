@@ -35,8 +35,6 @@ static struct {
     bool manual, line_never, est_never, est_flat;
     int polarity;              /* sign of the estimator against the DACs */
     unsigned loud_from, loud_count; /* estimates with a signal on the air */
-    uint8_t rc_code;
-    unsigned rc_starts;
     uint32_t gain[256][2];
     uint32_t tx_line;          /* what block 4 reads back, whatever resets do */
     uint32_t noise;            /* random state; 0 means exact means */
@@ -222,11 +220,6 @@ static void reg_write(void *context, uint32_t a, uint32_t v)
             uint8_t data = (uint8_t)(v >> 16);
             if (block == 0x67 && reg == 0 && data & 0x40)
                 m.forbidden++; /* RF loopback */
-            if (block == 0x6A && reg == 4 && data & 8 && !(m.analog[0x6A][4] & 8) && data & 1 &&
-                m.analog[0x61][8] & 4) {
-                m.rc_starts++;
-                m.analog[0x6A][5] = m.rc_code;
-            }
             m.analog[block][reg & 63] = (uint8_t)(v >> 16);
             *slot(a) = v;
         } else {
@@ -265,7 +258,6 @@ static void reset_model(void)
     m.window_high = 0xd4;
     m.search_cap = 0xd0;
     m.polarity = 1;
-    m.rc_code = 40;
     m.line[0][1] = m.line[1][1] = 0;
     *slot(0x6000610Cu) = 1u << 27; /* work mode after reset */
 }
@@ -310,8 +302,8 @@ static void test_start(void)
 {
     reset_model();
     phy_t phy;
-    phy_config_t config = {&IO, NULL, NULL};
-    CHECK_EQ(phy_start(&phy, &config, 6), PHY_NOT_CALIBRATED);
+    phy_config_t config = {&IO, NULL};
+    CHECK_EQ(phy_start(&phy, &config, 6), PHY_OK);
     CHECK_EQ(m.forbidden, 0);
     CHECK_EQ(phy.channel, 6);
     CHECK_EQ(phy.cap_low[6], 0xc8);
@@ -334,8 +326,9 @@ static void test_start(void)
     }
     for (unsigned i = 0; i < PHY_DIGITAL_INIT_COUNT; i++) {
         const phy_field_t *f = &PHY_DIGITAL_INIT[i];
-        if (f->address == 0x6000E0C4u || f->address == 0x60006114u)
-            continue; /* low byte retuned */
+        if (f->address == 0x6000E0C4u || f->address == 0x60006114u ||
+            f->address == 0x600060C8u)
+            continue; /* retuned, self-clearing, gain memory port */
         CHECK_EQ(peek(f->address) & f->mask, f->value & f->mask);
     }
     /* Measured per-channel words of channel 6. */
@@ -358,7 +351,7 @@ static void test_start(void)
     CHECK_EQ(peek(0x60026014u) & 0x00FB9FCFu, 0x00FB9FCFu);
     CHECK_EQ(phy.tsens_raw, 0x57);
     CHECK_EQ(phy.temperature_x10, 176);
-    CHECK_EQ(m.gain_writes, 0);
+    CHECK_EQ(m.gain_writes, PHY_GAINS);
 
     CHECK_EQ(phy_tune(&phy, 1), PHY_OK);
     CHECK_EQ(peek(0x6001CC48u), 0x17043ed5u);
@@ -393,11 +386,6 @@ static void test_start(void)
     CHECK_EQ(peek(0x600061C0u), 0x5555);
     CHECK(!phy.started);
 }
-
-/* Made-up trim rule: ratios 1/4, 3/8 and 1/2. */
-static const phy_rx_cal_t CAL = {
-    24, 4, {1024, 1024, 1536, 1536, 2048, 1024, 1024, 4095},
-};
 
 /* Gain of a code in 0.01 dB, from the measurements in notes/phy.md. */
 static int measured_gain(uint16_t code)
@@ -484,7 +472,7 @@ static void check_offsets(const phy_t *phy, int slack)
 static void test_calibration(void)
 {
     phy_t phy;
-    phy_config_t config = {&IO, NULL, &CAL};
+    phy_config_t config = {&IO, NULL};
     for (int polarity = -1; polarity <= 1; polarity += 2) {
         reset_model();
         m.polarity = polarity;
@@ -504,13 +492,9 @@ static void test_calibration(void)
     CHECK_EQ(m.gain[77][1], 0xc7e04000u);
     CHECK_EQ(m.gain[PHY_GAINS][0], 0);
 
-    /* Filter trims from RC code 40: (40 + 24) * ratio - 4, clamped. */
-    CHECK_EQ(phy.rc_code, 40);
-    CHECK_EQ(m.rc_starts, 1);
-    CHECK_EQ(m.analog[0x67][0x14], 12);
-    CHECK_EQ(m.analog[0x67][0x16], 20);
-    CHECK_EQ(m.analog[0x67][0x1c], 28);
-    CHECK_EQ(m.analog[0x67][0x1f], 59);
+    static const uint8_t TRIM[8] = {0x14, 0x15, 0x16, 0x17, 0x1c, 0x1d, 0x1e, 0x1f};
+    for (unsigned i = 0; i < 8; i++)
+        CHECK_EQ(m.analog[0x67][TRIM[i]], 32);
 
     /* No calibration work on a retune. */
     unsigned estimates = m.estimates, lines = m.lines_set;
@@ -543,7 +527,7 @@ static void test_calibration(void)
 static void check_refused(phy_status_t want)
 {
     phy_t phy;
-    phy_config_t config = {&IO, NULL, &CAL};
+    phy_config_t config = {&IO, NULL};
     CHECK_EQ(phy_start(&phy, &config, 6), want);
     check_restored();
     CHECK_EQ(m.gain_writes, 0);
@@ -581,21 +565,12 @@ static void test_calibration_fails(void)
         CHECK_EQ(m.lines_set, 0);
         CHECK_EQ(m.estimates, 0);
     }
-
-    /* RC counter at either end of its scale. */
-    reset_model();
-    m.rc_code = 0;
-    check_refused(PHY_CAL_FAILED);
-    reset_model();
-    m.rc_code = 63;
-    check_refused(PHY_CAL_FAILED);
-    CHECK_EQ(m.lines_set, 0);
 }
 
 static void test_never_ready(void)
 {
     phy_t phy;
-    phy_config_t config = {&IO, NULL, NULL};
+    phy_config_t config = {&IO, NULL};
 
     /* A hop module that never moves, or stays busy. */
     reset_model();

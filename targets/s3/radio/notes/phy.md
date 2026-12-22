@@ -570,10 +570,10 @@ firmware.
 | `measured.c` | measured fixed values, one table per step |
 | `phy.c` | the steps, each its own function |
 | `ladder.c` | our own receive gain ladder |
-| `rxcal.c` | receive calibration: filter RC code, RX DC loop, gain memory |
+| `rxcal.c` | receive calibration: filter trims, RX DC loop, gain memory |
 
-Size on the S3 (`-Os`): `phy.o` 2744 bytes of code, `rxcal.o` 3018,
-`analog.o` 584, `measured.o` 1506 bytes of tables. No BSS: all state is
+Size on the S3 (`-Os`): `phy.o` 2672 bytes of code, `rxcal.o` 2751,
+`ladder.o` 194, `analog.o` 584, `measured.o` 1506 bytes of tables. No BSS: all state is
 in the caller's `phy_t`.
 
 ### Order of steps
@@ -590,8 +590,7 @@ in the caller's `phy_t`.
    window.
 5. Static digital state: FE, AGC, 11b and NRX receivers, BT words the
    receive path shares, hop memory.
-6. Receive calibration, see below. Without the inputs of
-   the filter trims (`phy_rx_cal_t`) `phy_start` returns `PHY_NOT_CALIBRATED`.
+6. Receive calibration, see below. It needs no input.
 7. Temperature reading.
 8. Tune: RF PLL again, the per-channel words, then start the hop
    module and check the channel it reached.
@@ -623,12 +622,18 @@ enables loopback.
 
 None of this uses a transmit path, the PA or a tone.
 
-**Filter trims.** `rxcal_filters` starts the RC counter (`blk 0x61` reg 8
-bit 2, `blk 0x6A` reg 4 bits 0 and 3), waits 100 µs and reads a 6-bit
-code from `blk 0x6A` reg 5 [static: `get_rc_dout`]. All eight RF-top
-trims (`blk 0x67` 0x14–0x17, 0x1c–0x1f) follow from that one code
-[static: `rc_cal`]. Twelve logged runs gave two adjacent codes, and every
-trim moved by one with the code [measured].
+**Filter trims.** The eight RF-top trims (`blk 0x67` 0x14–0x17, 0x1c–0x1f)
+are 6-bit codes. libphy derives them from a measured RC code [static:
+`rc_cal`]. `rxcal_filters` sets all of them to 32, the middle of the range,
+for two reasons:
+
+- We have no rule of our own. `20261222-005456-survey-2` looked for one in the
+  receiver noise. Its result does not count: the control repeated within
+  2.6 %, the limit was 1 %. As a record only: no setting from 2 to 60 moved
+  the noise power by more than 0.6 %, so noise offers nothing to steer by.
+- libphy's constants stay out of the repository.
+
+What the fixed value costs in reception is not measured yet.
 
 **Gain ladder.** See its own section below.
 
@@ -1089,9 +1094,8 @@ and retries cover that for data. A pass that estimates the values took
 - RC filter, digital LDO and bias trim searches. Their results are in
   the tables as measured values (`blk 0x6A` reg 4 and the
   `blk 0x64` values are unsettled).
-- The rule from RC code to filter trims is an input of `phy_rx_cal_t`. The
-  repository does not hold it, so a product build passes NULL.
-- The own gain ladder has not received a frame yet.
+- The own gain ladder and the fixed filter trims have not received a frame
+  yet.
 - RX IQ correction: stays zero, see above. Open: why −1, −1 in the fields
   helps although the image is small without it.
 - Noise floor and CCA loop.

@@ -238,10 +238,8 @@ static phy_status_t step_pll(phy_t *phy, unsigned channel, unsigned mhz)
  * frequency, then the gain memory. No transmit path, no tone. */
 static phy_status_t step_rx_calibration(phy_t *phy)
 {
-    if (!phy->config.rx_cal)
-        return PHY_NOT_CALIBRATED;
     analog_t a = bus(phy);
-    phy_status_t s = rxcal_filters(phy, &a);
+    phy_status_t s = rxcal_filters(&a);
     if (s == PHY_OK)
         s = step_pll(phy, 0, QUIET_MHZ);
     if (s == PHY_OK)
@@ -355,16 +353,16 @@ phy_status_t phy_start(phy_t *phy, const phy_config_t *config, unsigned channel)
     if (s != PHY_OK)
         return s;
     step_digital_static(phy);
-    phy_status_t cal = step_rx_calibration(phy);
-    if (cal != PHY_OK && cal != PHY_NOT_CALIBRATED)
-        return cal;
+    s = step_rx_calibration(phy);
+    if (s != PHY_OK)
+        return s;
     phy_temperature(phy);
     s = phy_tune(phy, channel);
     if (s != PHY_OK && s != PHY_UNMEASURED)
         return s;
     field(phy, SYSCON_WIFI_BB_CFG, BB_WIFI_ON, BB_WIFI_ON);
     phy->started = true;
-    return cal != PHY_OK ? cal : s;
+    return s;
 }
 
 void phy_stop(phy_t *phy)
@@ -387,7 +385,6 @@ const char *phy_status_name(phy_status_t status)
     case PHY_NO_LOCK: return "no lock";
     case PHY_BAD_CHANNEL: return "bad channel";
     case PHY_UNMEASURED: return "unmeasured channel";
-    case PHY_NOT_CALIBRATED: return "not calibrated";
     case PHY_NO_HOP: return "hop failed";
     case PHY_CAL_FAILED: return "calibration failed";
     case PHY_TX_NOT_OFF: return "TX lines not off";

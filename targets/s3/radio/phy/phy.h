@@ -26,7 +26,6 @@ typedef enum {
     PHY_NO_LOCK,      /* the RF PLL found no lock window */
     PHY_BAD_CHANNEL,  /* channel outside 1..13 */
     PHY_UNMEASURED,   /* tuned, but a per-channel value is not yet measured */
-    PHY_NOT_CALIBRATED, /* static state written, receive calibration missing */
     PHY_NO_HOP,       /* the hop module did not reach the channel */
     PHY_CAL_FAILED,   /* a receive calibration loop found no answer */
     PHY_TX_NOT_OFF,   /* a TX line was not zero: calibration refused */
@@ -40,16 +39,6 @@ typedef struct {
     void (*delay_us)(void *context, unsigned us);
 } phy_io_t;
 
-/* What the filter trims need to know and cannot measure. The repository
- * holds no such data: a lab build passes its own, product builds pass NULL
- * (notes, "Receive calibration"). */
-typedef struct {
-    /* RF-top trims 0x14-0x17, 0x1c-0x1f from the measured RC code:
-     * trim = ((code + rc_offset) * ratio >> 12) - trim_offset. */
-    uint8_t rc_offset, trim_offset;
-    uint16_t trim_ratio[8];
-} phy_rx_cal_t;
-
 /* DC codes (I, Q) for one front-end gain or one set of baseband stages. */
 typedef struct {
     uint8_t key;
@@ -59,7 +48,6 @@ typedef struct {
 typedef struct {
     const phy_io_t *io;
     void *context;
-    const phy_rx_cal_t *rx_cal;    /* may be NULL */
 } phy_config_t;
 
 typedef struct {
@@ -69,7 +57,6 @@ typedef struct {
     uint8_t cap_low[PHY_CHANNELS + 1], cap_high[PHY_CHANNELS + 1];
     int16_t temperature_x10;       /* degrees C times 10, last reading */
     uint8_t tsens_raw;
-    uint8_t rc_code;               /* filter RC code, last measurement */
     uint8_t fe_count, bb_count;
     phy_dc_t dc_fe[PHY_FE_GAINS], dc_bb[PHY_BB_GAINS];
     bool started;
@@ -77,8 +64,7 @@ typedef struct {
 
 /* Power the Wi-Fi domain, write the static state and the receive
  * calibration, then tune to `channel`. The CPU must run from the PLL with
- * an 80 MHz APB clock. Returns PHY_NOT_CALIBRATED when rx_cal is NULL:
- * everything else is done, but reception is not expected to work. */
+ * an 80 MHz APB clock. */
 phy_status_t phy_start(phy_t *phy, const phy_config_t *config, unsigned channel);
 
 /* Retune to channel 1..13. Call with the MAC asleep. */
