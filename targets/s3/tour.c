@@ -41,14 +41,15 @@ static bool portal_settings(desktop_t *d)
     if (s3_home_change(&next) || memcmp(now, &before, sizeof before))
         return false;
     next.face = SHELL_AGENDA;
-    if (!s3_home_change(&next))
-        return false;
-    s3_home_start(d, false);
-    now = s3_home_settings();
-    return d->shell && now && now->face == SHELL_AGENDA && now->icon_style == 2 &&
-           now->clock_24 == next.clock_24 && now->always_on == next.always_on &&
-           now->city == before.city && !memcmp(now->language, before.language, 3) &&
-           s3_home_change(&before);
+    bool same = s3_home_change(&next);
+    for (int i = 0; i < 2; ++i) { /* At once, and after a start. */
+        now = s3_home_settings();
+        same = same && now && now->face == SHELL_AGENDA && now->icon_style == 2 &&
+               now->clock_24 == next.clock_24 && now->always_on == next.always_on &&
+               now->city == before.city && !memcmp(now->language, before.language, 3);
+        s3_home_start(d, false);
+    }
+    return same && d->shell && s3_home_change(&before);
 }
 
 /* Simulate a full SD/USB transfer before the shell reclaims this page.
