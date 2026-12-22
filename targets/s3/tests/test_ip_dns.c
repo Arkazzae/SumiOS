@@ -560,6 +560,27 @@ static void failures(void)
     CHECK_EQ(now - begun, 7000);
     CHECK_EQ(result, IP_ETIMEDOUT);
 
+    /* The servers go away with the lease, while the query waits for its
+     * answer and while it waits for the link. Neither asks address 0 nor
+     * takes an answer from it. */
+    for (int busy = 0; busy < 2; ++busy) {
+        dns_servers(&dns, FIRST, SECOND);
+        wire.busy = busy;
+        CHECK_EQ(dns_resolve(&dns, &query, "gone.test", now), IP_AGAIN);
+        CHECK_EQ(asked(&a), !busy);
+        dns_servers(&dns, 0, 0);
+        if (!busy) {
+            begin(&r, &a, 0);
+            a_rr(&r, NULL, 60, 0x0e0e0e0eu);
+            reply(&r, &a);
+            send_from(&r, 0, 53, a.port);
+        }
+        CHECK_EQ(step(), IP_AGAIN);
+        wire.busy = false;
+        CHECK_EQ(wait_result(1000), IP_ETIMEDOUT);
+        CHECK(!asked(&a) && !stack.udp);
+    }
+
     /* A late answer still counts while the query runs. */
     dns_servers(&dns, FIRST, SECOND);
     CHECK_EQ(dns_resolve(&dns, &query, "slow.test", now), IP_AGAIN);

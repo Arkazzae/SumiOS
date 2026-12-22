@@ -5,6 +5,7 @@
 #include "../boot/loader/sha256.h"
 
 enum { ARP_FREE, ARP_PENDING, ARP_READY, ARP_STATIC };
+enum { ECHO_REPLY = 0, ECHO_REQUEST = 8 };
 enum { ARP_LIFE = 300000, ARP_RETRY = 1000, ARP_ASKED = 3000 };
 
 static const uint8_t broadcast[6] = {255, 255, 255, 255, 255, 255};
@@ -187,6 +188,15 @@ bool ip_arp_add(ip_stack_t *s, ip_link_t *link, uint32_t address, const uint8_t 
     return true;
 }
 
+bool ip_neighbour(ip_stack_t *s, const ip_link_t *link, uint32_t address, uint8_t mac[6])
+{
+    const ip_arp_t *a = on_link(link, address) ? arp_find(s, ip_index(s, link), address) : NULL;
+    if (!a || a->state < ARP_READY)
+        return false;
+    memcpy(mac, a->mac, 6);
+    return true;
+}
+
 static uint8_t *raw(ip_link_t *link, const uint8_t to[6], unsigned type)
 {
     if (!link->up)
@@ -320,6 +330,13 @@ static bool route(ip_stack_t *s, ip_link_t **link, uint32_t destination, uint32_
     return false;
 }
 
+ip_link_t *ip_way(ip_stack_t *s, uint32_t address)
+{
+    ip_link_t *link = NULL;
+    uint32_t hop;
+    return route(s, &link, address, &hop) ? link : NULL;
+}
+
 uint8_t *ip_frame(ip_stack_t *s, ip_link_t **link, uint32_t destination, int *error)
 {
     uint32_t hop;
@@ -377,20 +394,44 @@ bool ip_send(ip_stack_t *s, ip_link_t *link, uint8_t *frame, uint32_t source,
     return submit(s, link, frame, size + HEADERS);
 }
 
-static void echo(ip_stack_t *s, ip_link_t *link, uint32_t source, const uint8_t *p, unsigned size)
+/* An echo request or reply. */
+static int echo_send(ip_stack_t *s, ip_link_t *link, uint32_t to, unsigned type, unsigned identifier,
+                     unsigned sequence, const uint8_t *data, unsigned size)
 {
-    if (size < 8 || p[0] != 8 || p[1] || ip_sum(p, size, 0) != 65535)
-        return;
     int error;
-    uint8_t *f = ip_frame(s, &link, source, &error);
+    uint8_t *f = ip_frame(s, &link, to, &error);
     if (!f)
+        return error;
+    uint8_t *p = f + HEADERS;
+    p[0] = type;
+    p[1] = 0;
+    put16(p + 2, 0);
+    put16(p + 4, identifier);
+    put16(p + 6, sequence);
+    memcpy(p + 8, data, size);
+    put16(p + 2, ~ip_sum(p, size + 8, 0));
+    return ip_send(s, link, f, link->address, to, PROTO_ICMP, size + 8) ? IP_OK : IP_AGAIN;
+}
+
+static void icmp_input(ip_stack_t *s, ip_link_t *link, uint32_t source, const uint8_t *p, unsigned size)
+{
+    if (size < 8 || (p[0] != ECHO_REQUEST && p[0] != ECHO_REPLY) || p[1])
         return;
-    uint8_t *reply = f + HEADERS;
-    memcpy(reply + 4, p + 4, size - 4);
-    reply[0] = reply[1] = 0;
-    put16(reply + 2, 0);
-    put16(reply + 2, ~ip_sum(reply, size, 0));
-    ip_send(s, link, f, link->address, source, PROTO_ICMP, size);
+    if (ip_sum(p, size, 0) != 65535) {
+        ++s->stats.checksum;
+        return;
+    }
+    if (p[0] == ECHO_REQUEST) {
+        echo_send(s, link, source, ECHO_REPLY, be16(p + 4), be16(p + 6), p + 8, size - 8);
+        return;
+    }
+    for (ip_udp_t *u = s->udp; u; u = u->next) {
+        if (u->port || u->link != link)
+            continue;
+        ip_datagram_t d = {link, source, link->address, be16(p + 4), be16(p + 6), p + 8, size - 8};
+        u->receive(u->context, u, &d);
+        return;
+    }
 }
 
 static void udp_input(ip_stack_t *s, ip_link_t *link, uint32_t source, uint32_t destination,
@@ -409,7 +450,8 @@ static void udp_input(ip_stack_t *s, ip_link_t *link, uint32_t source, uint32_t 
     }
     unsigned port = be16(p + 2);
     for (ip_udp_t *u = s->udp; u; u = u->next) {
-        if (u->port != port || (u->link && u->link != link) || (group && u->link != link))
+        /* Port 0 is an echo socket. */
+        if (!port || u->port != port || (u->link && u->link != link) || (group && u->link != link))
             continue;
         ip_datagram_t d = {link, source, destination, be16(p), port, p + 8, length - 8};
         u->receive(u->context, u, &d);
@@ -460,7 +502,7 @@ static void ipv4_input(ip_stack_t *s, ip_link_t *link, const uint8_t *p, unsigne
     else if (protocol == PROTO_TCP && mine)
         tcp_input(s, link, source, destination, p, size);
     else if (protocol == PROTO_ICMP && mine)
-        echo(s, link, source, p, size);
+        icmp_input(s, link, source, p, size);
 }
 
 static void ethernet(ip_stack_t *s, ip_link_t *link, const uint8_t *f, unsigned size)
@@ -572,6 +614,36 @@ void ip_udp_close(ip_stack_t *s, ip_udp_t *u)
         }
     }
     memset(u, 0, sizeof *u);
+}
+
+void ip_udp_forget(ip_stack_t *s, const void *from, size_t size)
+{
+    for (ip_udp_t **p = &s->udp; *p;) {
+        if ((uintptr_t)*p - (uintptr_t)from < size)
+            *p = (*p)->next;
+        else
+            p = &(*p)->next;
+    }
+}
+
+int ip_echo_open(ip_stack_t *s, ip_udp_t *u, ip_link_t *link, ip_udp_fn *receive, void *context)
+{
+    if (!receive || !link)
+        return IP_EINVAL;
+    for (const ip_udp_t *o = s->udp; o; o = o->next)
+        if (!o->port && o->link == link)
+            return IP_EINUSE;
+    *u = (ip_udp_t){s->udp, link, receive, context, 0};
+    s->udp = u;
+    return IP_OK;
+}
+
+int ip_echo_send(ip_stack_t *s, ip_udp_t *u, uint32_t address, uint16_t identifier,
+                 uint16_t sequence, const void *data, size_t size)
+{
+    if (size + 28 > mtu(u->link))
+        return IP_EINVAL;
+    return echo_send(s, u->link, address, ECHO_REQUEST, identifier, sequence, data, size);
 }
 
 int ip_udp_send(ip_stack_t *s, ip_udp_t *u, uint32_t address, uint16_t port, const void *data,

@@ -181,7 +181,10 @@ static unsigned count(const dns_t *d)
 static uint32_t server(const dns_query_t *q)
 {
     const dns_t *d = q->dns;
-    unsigned n = count(d), pick = q->attempt % n;
+    unsigned n = count(d), pick;
+    if (!n)
+        return 0; /* They went away with the lease while the query ran. */
+    pick = q->attempt % n;
     for (unsigned i = 0; i < DNS_SERVERS; ++i)
         if (d->servers[i] && !pick--)
             return d->servers[i];
@@ -291,7 +294,7 @@ static void receive(void *context, ip_udp_t *socket, const ip_datagram_t *g)
     dns_query_t *q = context;
     const uint8_t *p = g->data;
     size_t size = g->size;
-    if (q->result != IP_AGAIN || g->source != server(q) || g->source_port != PORT ||
+    if (q->result != IP_AGAIN || !g->source || g->source != server(q) || g->source_port != PORT ||
         size < HEADER || get16(p) != q->id)
         return;
     unsigned flags = get16(p + 2), answers = get16(p + 6);

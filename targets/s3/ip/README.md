@@ -14,7 +14,7 @@ uses the stack yet. Tests cover the client features.
 ## Parts
 
 * [The core](core.c) handles Ethernet II, ARP (RFC 826), IPv4 (RFC 791,
-  RFC 1122), ICMP echo replies (RFC 792) and UDP (RFC 768). The ARP
+  RFC 1122), ICMP echo (RFC 792) and UDP (RFC 768). The ARP
   cache has 8 entries. Learned entries live 5 minutes. A request repeats
   every second and gives up 3 seconds after the last use. Static entries
   never expire. Private links accept only senders on their own subnet
@@ -70,6 +70,15 @@ uses the stack yet. Tests cover the client features.
 
 UDP sockets and TCP connections are caller-owned structures.
 
+* `ip_echo_open` turns an `ip_udp_t` into an echo socket for one link and
+  `ip_echo_send` sends a request. The socket has port 0, which no
+  datagram matches. It gets every echo reply of its link that has a right
+  checksum. The caller compares the identifier, the sequence number, the
+  sender and the data, and keeps the time. `ip_udp_close` closes it.
+* `ip_neighbour` tells the MAC of a host on the link's subnet from the ARP
+  cache. It asks nobody. `ip_way` tells the link for an address.
+* `ip_udp_forget` closes every socket inside a piece of memory without
+  touching it, for memory whose owner can no longer close them.
 * `ip_tcp_connect` opens a connection.
 * `ip_tcp_listen` hands incoming SYNs to free connections from a pool.
 * `ip_tcp_read`, `ip_tcp_peek` and `ip_tcp_consume` take received bytes.
@@ -110,10 +119,10 @@ Sizes for the Xtensa build at `-Os`:
 
 | Code and constants | Bytes |
 | --- | ---: |
-| core.c | 4,476 |
+| core.c | 5,036 |
 | tcp.c | 6,568 |
 | dhcp.c | 2,559 |
-| dns.c | 2,844 |
+| dns.c | 2,851 |
 | sntp.c | 956 |
 | opencores.c, QEMU only | 655 |
 
@@ -133,7 +142,7 @@ connect beyond it returns `IP_EFULL`.
 * IPv6, IP options on output, fragmentation and reassembly. Every
   fragment is dropped and counted in `stats.fragments`. Packets are
   sent with DF set and are at most 1500 bytes.
-* Forwarding between links. ICMP other than echo replies. No ICMP
+* Forwarding between links. ICMP other than echo. No ICMP
   errors are sent or used.
 * TCP window scaling, SACK, timestamps and urgent data. Out-of-order
   segments are dropped with a duplicate ACK, and the peer resends them.
@@ -149,7 +158,7 @@ connect beyond it returns `IP_EFULL`.
 
 * [test_ip_core.c](../tests/test_ip_core.c): the RFC 1071 checksum
   example, ARP answers, retries, expiry and static entries, routing
-  limits, echo, input checks, UDP and multicast, and 200,000 random or
+  limits, echo in both directions, input checks, UDP and multicast, and 200,000 random or
   damaged frames.
 * [test_ip_tcp.c](../tests/test_ip_tcp.c): a scripted peer for
   handshakes, ISNs, RTO values, loss, fast retransmit, zero windows,

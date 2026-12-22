@@ -701,6 +701,174 @@ static void tunnel(void)
     ip_udp_close(&st, &bound);
 }
 
+/* One reply, or any other ICMP message, with an identifier and a sequence number. */
+static void ping_back(const uint8_t from[6], uint32_t source, uint32_t to, unsigned type, unsigned code,
+                      unsigned id, unsigned sequence, const void *data, unsigned size, bool damaged)
+{
+    uint8_t icmp[1500], f[1600];
+    icmp[0] = type;
+    icmp[1] = code;
+    wire_put16(icmp + 4, id);
+    wire_put16(icmp + 6, sequence);
+    memcpy(icmp + 8, data, size);
+    unsigned n = wire_ipv4(f, ME, from, source, to, 1, icmp, size + 8);
+    if (damaged)
+        f[37] ^= 1; /* The ICMP checksum. */
+    CHECK(wire_put(&w, f, n));
+}
+
+/* The other direction: a request of ours, and what its socket gets. */
+static void ping(void)
+{
+    setup(false, GATEWAY);
+    static wire_t cable;
+    static const uint8_t PLUG[6] = {2, 0, 0, 0, 0, 0x55};
+    wire_init(&cable, PLUG);
+    cable.link.private = true;
+    CHECK(ip_attach(&st, &cable.link));
+    ip_configure(&st, &cable.link, 0xc0000201, 0xffffff00, 0); /* 192.0.2.1 */
+    CHECK(ip_arp_add(&st, &w.link, REMOTE, PEER) && ip_arp_add(&st, &w.link, GATEWAY, ROUTER));
+    ip_udp_t e, second, other;
+    unsigned count = 0, others = 0;
+    CHECK_EQ(ip_echo_open(&st, &e, NULL, got, &count), IP_EINVAL);
+    CHECK_EQ(ip_echo_open(&st, &e, &w.link, NULL, &count), IP_EINVAL);
+    CHECK_EQ(ip_echo_open(&st, &e, &w.link, got, &count), IP_OK);
+    /* One for each link. */
+    CHECK_EQ(ip_echo_open(&st, &second, &w.link, got, &others), IP_EINUSE);
+    CHECK_EQ(ip_echo_open(&st, &second, &cable.link, got, &others), IP_OK);
+    CHECK_EQ(ip_udp_open(&st, &other, NULL, 9, got, &others), IP_OK);
+
+    CHECK_EQ(ip_echo_send(&st, &e, REMOTE, 0xbeef, 0x0102, "payload", 7), IP_OK);
+    CHECK(take());
+    CHECK(!memcmp(frame, PEER, 6) && !memcmp(frame + 6, ME, 6));
+    CHECK_EQ(wire_be16(frame + 16), 20 + 8 + 7);
+    CHECK_EQ(frame[23], 1);
+    CHECK_EQ(wire_be32(frame + 26), LOCAL);
+    CHECK_EQ(wire_be32(frame + 30), REMOTE);
+    CHECK(!memcmp(frame + 34, "\10\0", 2) && !memcmp(frame + 38, "\xbe\xef\1\2payload", 11));
+    /* Past the gateway for the rest of the world, but never past the link:
+     * the cable's subnet is not asked for on the cable. */
+    CHECK_EQ(ip_echo_send(&st, &e, FAR, 1, 1, "p", 1), IP_OK);
+    CHECK(take() && !memcmp(frame, ROUTER, 6));
+    CHECK_EQ(ip_echo_send(&st, &e, 0xc0000202, 1, 1, "p", 1), IP_OK);
+    CHECK(take() && !memcmp(frame, ROUTER, 6));
+    CHECK_EQ(cable.submitted, 0);
+    CHECK_EQ(ip_echo_send(&st, &e, 0x7f000001, 1, 1, "p", 1), IP_EUNREACH);
+    static uint8_t big[IP_MTU];
+    CHECK_EQ(ip_echo_send(&st, &e, REMOTE, 1, 1, big, IP_MTU - 28), IP_OK);
+    CHECK(take() && taken == IP_FRAME);
+    CHECK_EQ(ip_echo_send(&st, &e, REMOTE, 1, 1, big, IP_MTU - 27), IP_EINVAL);
+    w.busy = true;
+    CHECK_EQ(ip_echo_send(&st, &e, REMOTE, 1, 1, "p", 1), IP_AGAIN);
+    w.busy = false;
+    CHECK(!take());
+
+    /* The reply, with both numbers in the port fields. */
+    ping_back(PEER, REMOTE, LOCAL, 0, 0, 0xbeef, 0x0102, "payload", 7, false);
+    poll();
+    CHECK_EQ(count, 1);
+    CHECK(last.link == &w.link && last.source == REMOTE && last.destination == LOCAL);
+    CHECK_EQ(last.source_port, 0xbeef);
+    CHECK_EQ(last.destination_port, 0x0102);
+    CHECK(last.size == 7 && !memcmp(last_data, "payload", 7));
+    /* Not a damaged one, another code or type, a broadcast one, a short one. */
+    uint32_t checksums = st.stats.checksum;
+    ping_back(PEER, REMOTE, LOCAL, 0, 0, 1, 1, "p", 1, true);
+    poll();
+    CHECK_EQ(st.stats.checksum, checksums + 1);
+    ping_back(PEER, REMOTE, LOCAL, 0, 1, 1, 1, "p", 1, false);
+    ping_back(PEER, REMOTE, LOCAL, 3, 0, 1, 1, "p", 1, false);
+    ping_back(PEER, REMOTE, LOCAL, 14, 0, 1, 1, "p", 1, false);
+    ping_back(PEER, REMOTE, 0x0a0000ff, 0, 0, 1, 1, "p", 1, false);
+    uint8_t f[200];
+    wire_put(&w, f, wire_ipv4(f, ME, PEER, REMOTE, LOCAL, 1, "\0\0\0\0\0\0\0", 7));
+    drain();
+    CHECK_EQ(count, 1);
+    CHECK(!take());
+    /* Another link's goes to another socket. */
+    wire_put(&cable, f, wire_ipv4(f, PLUG, PEER, 0xc0000202, 0xc0000201, 1, "\0\0\0\0\0\1\0\1", 8));
+    poll();
+    CHECK_EQ(count, 1);
+    CHECK_EQ(others, 1);
+    /* Port 0 is no UDP port, for one that asks for it neither. */
+    uint32_t unreachable = st.stats.unreachable;
+    wire_put(&w, f, wire_udp(f, ME, PEER, REMOTE, 1, LOCAL, 0, "abc", 3));
+    wire_put(&w, f, wire_udp(f, ALL, PEER, REMOTE, 0, IP_BROADCAST, 0, "abc", 3));
+    drain();
+    CHECK_EQ(count, 1);
+    CHECK_EQ(others, 1);
+    CHECK_EQ(st.stats.unreachable, unreachable + 2);
+    /* Requests from outside are still answered, and not taken for replies. */
+    ping_back(PEER, REMOTE, LOCAL, 8, 0, 5, 6, "hello", 5, false);
+    poll();
+    CHECK(take() && frame[34] == 0 && !memcmp(frame + 38, "\0\5\0\6hello", 9));
+    CHECK_EQ(count, 1);
+    ip_udp_close(&st, &e);
+    ping_back(PEER, REMOTE, LOCAL, 0, 0, 1, 1, "p", 1, false);
+    poll();
+    CHECK_EQ(count, 1);
+    CHECK_EQ(ip_echo_open(&st, &e, &w.link, got, &count), IP_OK);
+    ip_udp_close(&st, &e);
+    ip_udp_close(&st, &second);
+    ip_udp_close(&st, &other);
+}
+
+static void neighbour(void)
+{
+    setup(false, GATEWAY);
+    uint8_t mac[6] = {0};
+    ip_udp_t u;
+    unsigned count = 0;
+    CHECK_EQ(ip_udp_open(&st, &u, NULL, 5000, got, &count), IP_OK);
+    CHECK(!ip_neighbour(&st, &w.link, REMOTE, mac));
+    CHECK(!take()); /* Nobody is asked. */
+    CHECK_EQ(ip_udp_send(&st, &u, REMOTE, 9, "x", 1), IP_AGAIN);
+    CHECK(!ip_neighbour(&st, &w.link, REMOTE, mac)); /* Asked, no answer yet. */
+    arp(2, ME, PEER, REMOTE, ME, LOCAL);
+    arp(1, ALL, PEER, FAR, (const uint8_t[6]){0}, LOCAL); /* Learned, but no neighbour. */
+    poll();
+    CHECK(ip_neighbour(&st, &w.link, REMOTE, mac) && !memcmp(mac, PEER, 6));
+    CHECK(!ip_neighbour(&st, &w.link, FAR, mac));
+    CHECK(!ip_neighbour(&st, &w.link, GATEWAY, mac));
+    wire_t none;
+    wire_init(&none, ME);
+    CHECK(!ip_neighbour(&st, &none.link, REMOTE, mac));
+    tick(300000);
+    CHECK(!ip_neighbour(&st, &w.link, REMOTE, mac));
+    CHECK(ip_way(&st, REMOTE) == &w.link && ip_way(&st, FAR) == &w.link);
+    CHECK(!ip_way(&st, IP_BROADCAST) && !ip_way(&st, 0x7f000001));
+    w.link.up = false;
+    CHECK(!ip_way(&st, REMOTE));
+    ip_udp_close(&st, &u);
+}
+
+/* Sockets in memory that somebody else gets, first, last and side by side. */
+static void forget(void)
+{
+    setup(false, 0);
+    unsigned count = 0;
+    ip_udp_t before, after, *lent = malloc(3 * sizeof *lent);
+    CHECK_EQ(ip_udp_open(&st, &lent[0], NULL, 100, got, &count), IP_OK);
+    CHECK_EQ(ip_udp_open(&st, &before, NULL, 101, got, &count), IP_OK);
+    CHECK_EQ(ip_udp_open(&st, &lent[1], NULL, 102, got, &count), IP_OK);
+    CHECK_EQ(ip_echo_open(&st, &lent[2], &w.link, got, &count), IP_OK);
+    CHECK_EQ(ip_udp_open(&st, &after, NULL, 103, got, &count), IP_OK);
+    ip_udp_forget(&st, lent, 2 * sizeof *lent); /* The third is not in it. */
+    CHECK(st.udp == &after && after.next == &lent[2] && lent[2].next == &before && !before.next);
+    ip_udp_forget(&st, lent + 2, sizeof *lent);
+    free(lent);
+    uint8_t f[100];
+    for (unsigned port = 100; port < 104; ++port)
+        wire_put(&w, f, wire_udp(f, ME, PEER, REMOTE, 1, LOCAL, port, "abc", 3));
+    ping_back(PEER, REMOTE, LOCAL, 0, 0, 1, 1, "p", 1, false);
+    drain();
+    CHECK_EQ(count, 2);
+    ip_udp_forget(&st, &before, 0);
+    CHECK(st.udp == &after && after.next == &before);
+    ip_udp_close(&st, &before);
+    ip_udp_close(&st, &after);
+}
+
 int main(void)
 {
     checksum();
@@ -708,6 +876,9 @@ int main(void)
     arp_resolution();
     routing();
     echo();
+    ping();
+    neighbour();
+    forget();
     ipv4_checks();
     udp();
     multicast();

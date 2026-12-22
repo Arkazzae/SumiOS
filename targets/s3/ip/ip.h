@@ -124,6 +124,12 @@ void ip_deliver(ip_stack_t *s, ip_link_t *link, const uint8_t *packet, size_t si
 void ip_configure(ip_stack_t *s, ip_link_t *link, uint32_t address, uint32_t mask, uint32_t gateway);
 /* A permanent neighbour, as for a cable with exactly one host. */
 bool ip_arp_add(ip_stack_t *s, ip_link_t *link, uint32_t address, const uint8_t mac[6]);
+/* The MAC of a neighbour in the link's own subnet that has answered lately,
+ * or false. Asks nobody. */
+bool ip_neighbour(ip_stack_t *s, const ip_link_t *link, uint32_t address, uint8_t mac[6]);
+/* The link that a packet to this address leaves by when its socket is
+ * bound to none, or NULL. */
+ip_link_t *ip_way(ip_stack_t *s, uint32_t address);
 /* Bytes from a generator keyed by the seed. Never fails. */
 void ip_random(ip_stack_t *s, void *out, size_t size);
 
@@ -165,6 +171,19 @@ int ip_udp_send(ip_stack_t *s, ip_udp_t *u, uint32_t address, uint16_t port, con
  * to the same address before any other send on that link. */
 uint8_t *ip_udp_space(ip_stack_t *s, ip_udp_t *u, uint32_t address, int *error);
 int ip_udp_commit(ip_stack_t *s, ip_udp_t *u, uint32_t address, uint16_t port, size_t size);
+/* The memory from `from` on goes to somebody else: close every socket in
+ * it, also an echo socket, without touching it. */
+void ip_udp_forget(ip_stack_t *s, const void *from, size_t size);
+
+/* ICMP echo. The socket is a UDP socket with port 0, which no datagram
+ * matches, one for each link. receive gets every reply with a right
+ * checksum that the link brings: the identifier is its source_port, the
+ * sequence number its destination_port. Whether it answers something is
+ * for the caller to compare. Close it with ip_udp_close. */
+int ip_echo_open(ip_stack_t *s, ip_udp_t *u, ip_link_t *link, ip_udp_fn *receive, void *context);
+/* One request with up to IP_MTU - 28 bytes of data. IP_AGAIN as above. */
+int ip_echo_send(ip_stack_t *s, ip_udp_t *u, uint32_t address, uint16_t identifier,
+                 uint16_t sequence, const void *data, size_t size);
 
 /* TCP. The caller owns each ip_tcp_t and its two buffers. The receive
  * window is the free space of rx, so a buffer of one MSS still works.
