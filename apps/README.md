@@ -20,6 +20,7 @@ They run in tests on a computer. `python tools/apps/build.py --flash <port>` bui
 | [`reader`](reader) | A bookshelf and a reader for text and EPUB files |
 | [`snake`](snake) | The classic, with a snake that glides |
 | [`spectrum`](spectrum) | The sound around you as bars, a wave or a waterfall |
+| [`synth`](synth) | Two octaves on the keyboard, with the names of the chords (sounds only on the native build) |
 | [`terminal`](terminal) | A read-only shell for the card with pipes and command history (in development) |
 | [`weather`](weather) | Hours, seven days and the air of up to 8 places (downloads only on the native build) |
 

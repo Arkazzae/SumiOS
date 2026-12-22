@@ -9,9 +9,9 @@ uses the same [adapter](app_host.c) with callbacks from verified
 `qr.app`, `level.app`, `metronome.app`, `snake.app`, `calculator.app`,
 `clock.app`, `fishing.app`, `terminal.app`, `notes.app`, `files.app`,
 `calendar.app`, `paint.app`, `reader.app`, `music.app`, `remote.app`,
-`recorder.app`, `tuner.app`, `spectrum.app`, `passwords.app`, `keyboard.app`,
-`weather.app`, `news.app`, `nami.app`, `chat.app`, `mail.app`, `ftp.app`,
-`github.app`, `docker.app` and `ssh.app` files. The last nine reach the network
+`recorder.app`, `tuner.app`, `spectrum.app`, `synth.app`, `passwords.app`,
+`keyboard.app`, `weather.app`, `news.app`, `nami.app`, `chat.app`, `mail.app`,
+`ftp.app`, `github.app`, `docker.app` and `ssh.app` files. The last nine reach the network
 through the [service layer](svc/README.md#the-job-layer-and-accounts):
 Weather's forecast, Chat's calls and the job layer behind News, Nami,
 Mail, FTP, GitHub, Docker and [SSH](svc/README.md#ssh). With no Wi-Fi

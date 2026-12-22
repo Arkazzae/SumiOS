@@ -81,7 +81,7 @@ if __name__ == "__main__":
                             (110, "weather-offline"), (111, "news-offline"), (112, "nami-offline"),
                             (113, "chat-setup"), (114, "mail-offline"), (115, "ftp-offline"),
                             (116, "github-offline"), (117, "docker-offline"),
-                            (118, "ssh-offline"), (119, "analyser")):
+                            (118, "ssh-offline"), (119, "analyser"), (120, "synth")):
             preview(name, raw[index * W * H * 2:(index + 1) * W * H * 2])
         sys.exit(0)
     print("Reference CRC32", *(f"{crc:08x}" for crc in frames()))

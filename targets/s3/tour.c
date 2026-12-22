@@ -13,6 +13,7 @@
 #endif
 #include "ir.h"
 #include "pcm.h"
+#include "notes.h"
 #include "i2s.h"
 #include "tests/files_disk.h"
 #include "tests/silence.h"
@@ -618,7 +619,10 @@ bool exercise(desktop_t *d, unsigned step)
     case 119:
         return dispatch(d, GO_HOME) && launch(d, "spectrum") && s3_pcm_input();
     case 120:
-        if (!dispatch(d, GO_HOME) || *s3_app_id() || s3_pcm_active() || model.started || model.fault)
+        return dispatch(d, GO_HOME) && launch(d, "synth") && s3_notes_open();
+    case 121:
+        if (!dispatch(d, GO_HOME) || *s3_app_id() || s3_pcm_active() || s3_notes_open() || model.started ||
+            model.fault)
             return false;
         return select_view(d, START);
 #endif

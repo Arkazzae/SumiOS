@@ -52,7 +52,7 @@ def crc32(frame):
 
 def frame_crcs(packaged):
     raw = (FRAMES.with_name("frames-apps.rgb565") if packaged else FRAMES).read_bytes()
-    if len(raw) != (121 if packaged else 12) * FRAME_SIZE:
+    if len(raw) != (122 if packaged else 12) * FRAME_SIZE:
         raise ValueError("Unexpected number of native RGB565 frames")
     crcs = [crc32(raw[i:i + FRAME_SIZE]) for i in range(0, len(raw), FRAME_SIZE)]
     # The packaged launcher starts on System, which the tour also returns to.
@@ -88,8 +88,8 @@ def frame_crcs(packaged):
     # Docker, SSH and FTP share the host list (apps/common/hosts.h):
     # offline and with no hosts, their screens are the same.
     if packaged and (len(set(crcs[110:117])) != 7 or crcs[117] != crcs[115] or crcs[118] != crcs[115] or
-                     crcs[119] in crcs[:119] or crcs[120] != crcs[0]):
-        raise ValueError("Invalid network app, analyser or close frames")
+                     crcs[119] in crcs[:119] or crcs[120] in crcs[:120] or crcs[121] != crcs[0]):
+        raise ValueError("Invalid network app, analyser, synth or close frames")
     return crcs
 
 

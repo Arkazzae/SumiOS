@@ -98,7 +98,7 @@ uint32_t s3_picture_crc(const desktop_t *d, uint16_t *strip);
 uint32_t s3_frame_crc(const uint16_t *frame);
 bool exercise(desktop_t *d, unsigned step);
 #ifdef S3_BOOT_APPS
-enum { FRAME_COUNT = 121 };
+enum { FRAME_COUNT = 122 };
 #else
 enum { FRAME_COUNT = 12 };
 #endif
