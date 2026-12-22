@@ -437,6 +437,15 @@ class Checker(Base):
         found = plan.check(nested, {"x": (BASE, 100), "y": (BASE + 10, 10), "z": (BASE + 40, 10)})
         self.assertEqual({f.split(" in mode")[0] for f in found}, {"y: overlaps x", "z: overlaps x"})
 
+    def test_use_of_the_range(self):
+        ranges = [span("irom", BASE, 100, use=["code"]), span("ram", BASE + 200, 100, use=["data"])]
+        model = plan.load(self.folder(case([buf("run", 10, use="code"), buf("kept", 10)], ranges=ranges)))
+        self.assertEqual(plan.check(model, {"run": (BASE, 10), "kept": (BASE + 200, 10)}), [])
+        self.assertEqual(plan.check(model, {"run": (BASE + 220, 10), "kept": (BASE + 200, 10)}),
+                         ["run: outside its ranges"])
+        self.assertEqual(plan.check(model, {"run": (BASE, 10), "kept": (BASE + 20, 10)}),
+                         ["kept: outside its ranges"])
+
     def test_failed_check_is_exit_3(self):
         original = plan.place
         plan.place = lambda model: {b.name: (BASE, b.size) for b in model.buffers}
@@ -594,6 +603,10 @@ class Output(Base):
         self.assertNotIn("iram_", ld + header)
         self.assertIn("#define RAM_BIG_ONE_SIZE 64\n", header)
         self.assertIn("extern _Alignas(16) unsigned char ram_big_one[RAM_BIG_ONE_SIZE];", header)
+        # A grow buffer is as large as it was placed, not as large as it asked.
+        given = self.layout(self.FILES)["arena"][1]
+        self.assertGreater(given, 1)
+        self.assertIn(f"#define RAM_ARENA_SIZE {given}\n", header)
         if shutil.which("cc"):
             unit = out / "unit.c"
             unit.write_text('#include "deep/ram_plan.h"\n#include "deep/ram_plan.h"\n'
@@ -618,6 +631,15 @@ class Output(Base):
             subprocess.run(tool + ["--write", str(folder / "out")], env=env, check=True)
             results.add((report, (folder / "out/ram_plan.ld").read_bytes(), (folder / "out/ram_plan.h").read_bytes()))
         self.assertEqual(len(results), 1)
+
+    def test_code_only_ranges_are_not_data(self):
+        ranges = [span("irom", BASE, 5000, use=["code"]), span("ram", 0x8000, 300, use=["data"])]
+        code, out, _ = self.run_tool(case([buf("x", 100)], ranges=ranges))
+        self.assertEqual(code, 0)
+        self.assertIn("300 bytes of data RAM\n", out)
+        self.assertIn("code only, not counted below: 5000 bytes\n", out)
+        row = out.split("Modes, tightest first\n")[1].splitlines()[1]
+        self.assertEqual(row.split()[:3], ["100", "200", "200"])
 
     def test_report(self):
         files = json.loads(json.dumps(self.FILES))
