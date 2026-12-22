@@ -4,6 +4,7 @@
  * http_input and leave through http_output, so nothing here knows what
  * carries them. Each connection carries one request. */
 #include "internal.h"
+#include "shop.h"
 #include "../civil.h"
 #include "../home.h"
 #include "portal/request.h"
@@ -15,6 +16,7 @@
 #include "portal/settings.h"
 #include "shell/cities.h"
 #include "s3_version.h"
+#include "sumios/app.h"
 #include "sumios/connect.h"
 #include <stdio.h>
 #include <strings.h>
@@ -264,7 +266,7 @@ static void status(s3_net_t *net, http_t *h, uint8_t *buffer)
     int64_t utc = s3_wall_utc();
     int n = snprintf((char *)buffer + HEAD, SMALL,
         "{\"version\":\"" S3_VERSION "\",\"language\":\"%.2s\",\"time\":%u,\"zone\":%d,"
-        "\"battery\":{\"percent\":%d,\"charging\":false},\"usb\":true,\"wifi\":null,\"app\":null,\"dev\":false}",
+        "\"battery\":{\"percent\":%d,\"charging\":false},\"usb\":true,\"wifi\":null,\"app\":null,\"dev\":false,\"local\":true}",
         os_language(), seconds(), utc > 0 ? os_zone_offset(utc) : 0, net->battery);
     json(h, buffer, OK, n, NULL);
 }
@@ -707,14 +709,58 @@ static bool card(s3_net_t *net, http_t *h, uint8_t *buffer)
     return false;
 }
 
+/* --- Apps and the Store --- */
+
+static void store(http_t *h, uint8_t *buffer)
+{
+    int n = snprintf((char *)buffer + HEAD, SMALL, "{\"local\":true,\"api\":%u,\"state\":\"idle\",\"why\":\"\","
+                     "\"id\":\"\",\"token\":0,\"apps\":[]}", (unsigned)SUMIOS_API);
+    json(h, buffer, OK, n, NULL);
+}
+
+/* A step of shop.h is over. The file, if there is one, is read a sector in
+ * each step, and the time for the room begins again as no peer slows it. */
+static void shopped(s3_net_t *net, http_t *h, uint8_t *buffer, shop_t done)
+{
+    if (done == SHOP_MORE) {
+        h->state = HTTP_SHOP;
+        h->until = net->now + HOLD;
+        return;
+    }
+    if (h->file)
+        os_close(h->file);
+    h->file = NULL;
+    if (done == SHOP_INVALID)
+        return error(net, h, buffer, BAD_REQUEST, "bad_request");
+    if (done == SHOP_CONFLICT)
+        return error(net, h, buffer, CONFLICT, "conflict");
+    h->from = shop_text(net->room, &h->left);
+    if (!h->left)
+        return error(net, h, buffer, "500 Internal Server Error", "internal");
+    reply(h, buffer, 0, (answer_t){.status = OK, .type = JSON});
+}
+
+static void shop_open(s3_net_t *net, http_t *h, uint8_t *buffer)
+{
+    os_entry_t e;
+    if (!os_look(h->path, &e))
+        return storage_error(net, h, buffer);
+    if (e.folder)
+        return bad_path(net, h, buffer);
+    if (!(h->file = os_open(h->path, OS_READ)))
+        return storage_error(net, h, buffer);
+    shopped(net, h, buffer, shop_file(net->room, h->file, e.size, h->place));
+}
+
 /* --- Requests --- */
 
 /* What needs the room or a place for a file waits its turn. The peer keeps
  * the body meanwhile. */
 static void start(s3_net_t *net, http_t *h, uint8_t *buffer)
 {
-    bool file = h->handler == PORTAL_FILE_GET || h->handler == PORTAL_FILE_PUT;
-    if (!(file ? may_open(net) : take_room(net, h))) {
+    bool stored = h->handler == PORTAL_STORE && h->posted; /* It needs both. */
+    bool file = h->handler == PORTAL_FILE_GET || h->handler == PORTAL_FILE_PUT || stored;
+    if ((file && !may_open(net)) || ((!file || stored) && !take_room(net, h))) {
         h->state = HTTP_WAIT;
         h->until = net->now + QUIET;
         if (net->now - h->began >= PATIENCE)
@@ -725,7 +771,15 @@ static void start(s3_net_t *net, http_t *h, uint8_t *buffer)
     case PORTAL_FILES: return begin_list(net, h, buffer);
     case PORTAL_FILE_GET: return get(net, h, buffer);
     case PORTAL_FILE_PUT: return put(net, h, buffer);
+    case PORTAL_STORE:
+        if (stored)
+            shop_open(net, h, buffer);
+        else
+            h->state = HTTP_BODY;
+        return;
     case PORTAL_APPS:
+        if (!h->posted)
+            return shopped(net, h, buffer, shop_apps(net->room, h->place));
         if (card(net, h, buffer)) {
             int n = settings_apps(net->room, ROOM, ANSWER);
             if (card(net, h, buffer))
@@ -866,10 +920,25 @@ static void request(s3_net_t *net, http_t *h, uint8_t *buffer)
     case PORTAL_APPS: {
         uint32_t accounts = 0;
         bool given;
-        if (!number(&r, "accounts", &accounts, &given))
+        if (verb == PORTAL_POST) /* An app gets the memory that the Portal has. */
+            return error(net, h, buffer, CONFLICT, "portal");
+        if (!number(&r, "accounts", &accounts, &given) || !number(&r, "offset", &h->place, &given))
             return invalid(net, h, buffer);
-        if (verb != PORTAL_GET || accounts != 1) /* The list for the launcher, and opening an app. */
-            return missing(net, h, buffer);
+        h->posted = accounts == 1; /* The apps with an account, all at once. */
+        return start(net, h, buffer);
+    }
+    case PORTAL_STORE: {
+        size_t given = 0;
+        char path[2];
+        bool named;
+        if (verb == PORTAL_GET)
+            return store(h, buffer);
+        h->posted = portal_query(r.query, r.query_size, "path", path, sizeof path, &given) != PORTAL_QUERY_MISSING;
+        if (h->posted ? !number(&r, "token", &h->place, &named) || (named && !h->place)
+                      : !h->expected || h->expected > SHOP_BODY)
+            return invalid(net, h, buffer);
+        if (h->posted && !path_of(net, h, buffer, &r, "path", h->path))
+            return;
         return start(net, h, buffer);
     }
     case PORTAL_SETTINGS:
@@ -924,7 +993,7 @@ static void request(s3_net_t *net, http_t *h, uint8_t *buffer)
             move(net, h, buffer, to);
         return;
     }
-    default: /* The Store and the live screen. */
+    default: /* The catalogue and the live screen. */
         return missing(net, h, buffer);
     }
 }
@@ -981,6 +1050,8 @@ static unsigned body(s3_net_t *net, http_t *h, const uint8_t *data, unsigned siz
         pair(net, h, buffer);
     } else if (h->handler == PORTAL_SETTINGS) {
         settings(net, h, buffer);
+    } else if (h->handler == PORTAL_STORE) {
+        shopped(net, h, buffer, shop_command(net->room, h->used));
     } else {
         bool is_json;
         int n = settings_call(net->room, ROOM, h->used, ANSWER, &is_json);
@@ -1002,6 +1073,7 @@ unsigned http_input(s3_net_t *net, http_t *h, const uint8_t *data, unsigned size
     case HTTP_WAIT: took = 0; start(net, h, buffer); break;
     case HTTP_BODY: if (size) took = body(net, h, data, size, buffer); break;
     case HTTP_LIST: list(net, h, buffer); break;
+    case HTTP_SHOP: shopped(net, h, buffer, shop_step(net->room, h->file)); break;
     case HTTP_REPLY: return took;
     }
     if (took || h->state == HTTP_REPLY)

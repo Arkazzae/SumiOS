@@ -36,14 +36,15 @@ typedef struct {
     os_file_t *file;
     const uint8_t *from; /* What follows the buffer when it is no file. */
     uint32_t left;       /* Bytes of it. */
-    uint32_t used, expected, since, place;
+    uint32_t used, expected, since;
+    uint32_t place;      /* In a folder or in the list of apps, or the Store's token. */
     uint32_t began, until; /* The carrier cuts the connection then. */
     uint16_t ready;        /* Bytes of the answer in the buffer. */
     int8_t session;
     uint8_t handler;
     bool dated; /* An upload may only replace what is not newer than since. */
-    bool posted; /* Settings to change, not only to read. */
-    enum { HTTP_HEAD, HTTP_WAIT, HTTP_BODY, HTTP_LIST, HTTP_REPLY } state;
+    bool posted; /* Settings to change, not only to read, or a file for the Store. */
+    enum { HTTP_HEAD, HTTP_WAIT, HTTP_BODY, HTTP_LIST, HTTP_SHOP, HTTP_REPLY } state;
 } http_t;
 
 typedef struct {
@@ -65,7 +66,7 @@ typedef struct {
     portal_mdns_t dns;
     portal_mdns_packet_t pending;
     client_t clients[CLIENTS];
-    uint8_t room[ROOM];
+    _Alignas(16) uint8_t room[ROOM];
     http_t *holder; /* Who has the room. */
     portal_json_t list;
     uint32_t now, last_dns;

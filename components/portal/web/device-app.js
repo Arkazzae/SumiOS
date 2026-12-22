@@ -1,5 +1,5 @@
 // Apps installed on the Cardputer share their icons and launch action in Store and Applications.
-import { request } from './api.js'
+import { get, request } from './api.js'
 import { refresh } from './device.js'
 import { h, icon } from './dom.js'
 import { extensions } from './extensions.js'
@@ -35,6 +35,18 @@ export function deviceIcon(app, cls) {
 export const hasWebApp = id => extensions.has(id) || ['notes', 'paint', 'files', 'terminal'].includes(id)
 // The apps whose accounts Settings lists: the ones whose window declared one.
 export const accountApps = () => [...extensions].filter(([, d]) => d.account !== undefined).map(([id]) => id)
+
+// What the Cardputer's own launcher lists, which comes a few at a time.
+export async function deviceApps() {
+  const found = new Map()
+  for (let offset = 0; ;) {
+    const page = await get('/api/apps?offset=' + offset)
+    for (const app of page.apps) found.set(app.id, app)
+    if (!page.next) return found
+    if (!Number.isInteger(page.next) || page.next <= offset || page.next > 200) throw Error('offset')
+    offset = page.next
+  }
+}
 
 export async function launchDeviceApp(id) {
   await request('POST', '/api/apps', { body: id })

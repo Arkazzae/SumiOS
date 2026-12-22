@@ -878,8 +878,8 @@ account, and one request each to read, agree, take back, save and forget.
   card shows up after it was opened once.
 
 To forget deletes the files and allows nothing: what was taken back stays
-so. `access_remove`, for an app that goes, also takes it off the list.
-Nothing calls it, because the native system cannot remove an app yet.
+so. `access_remove`, for an app that goes, also takes it off the list. The
+Portal's Store calls it once the app is gone, and forgets first.
 
 [`test_net.py`](../tests/test_net.py) runs all of it over the simulated
 cable with the FAT fixture, and [`test_files.c`](../tests/test_files.c)

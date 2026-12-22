@@ -1,6 +1,6 @@
 // Files on the card. The list, icons, menus and keyboard commands share the same entries.
 import { fileUrl, list, put, q, request } from './api.js'
-import { cardChanged, localNow, onCardChange } from './device.js'
+import { cardChanged, device, localNow, onCardChange } from './device.js'
 import { h, icon, PATHS } from './dom.js'
 import { editorFor, fileIcon, join, makeInspector, ordered } from './file-view.js'
 import { errorText, fold, size, t, when } from './i18n.js'
@@ -210,6 +210,8 @@ export function makeFiles(body, { menu, openApp }, first) {
       ] : [
         { text: t('filePreview'), run: () => preview(entry) },
         ...(editor ? [{ text: t(editor === 'paint' ? 'filePaint' : 'fileNotes'), run: () => openApp(editor, full) }] : []),
+        ...(device.status?.local && /\.app$/i.test(name)
+          ? [{ text: t('shopInstall') + '…', run: () => openApp('store', full) }] : []),
         { text: t('menuDownload'), ...download },
       ]
       menu(e, [...items, null,

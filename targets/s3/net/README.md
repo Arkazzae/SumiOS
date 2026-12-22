@@ -39,7 +39,12 @@ plaintext HTTP. Keep the computer's connection sharing turned off.
    update asks again. A saved password is
    never sent back. An app that is only on the card is listed after you
    opened it once.
-6. Sign out to end one session. Esc on the Cardputer ends every session,
+6. **Store** lists what is installed. It can remove an app, with its account
+   if it has one, and add or update one from a `.app` file on the card:
+   choose **Install…** in the menu of the file in Files. The catalogue needs
+   Wi-Fi, so it is missing, and the window says so. An app opens on the
+   Cardputer after you close the Portal.
+7. Sign out to end one session. Esc on the Cardputer ends every session,
    clears the working buffers and returns to microSD. G0 returns home.
    The host may assign a different name to the restored serial port.
 
@@ -81,10 +86,11 @@ to use [serial transfer](../transfer.md).
   [`pack.py`](../../../tools/portal/pack.py) compresses it for both
   builds, with an ETag for each file. It has hello, pairing, status,
   logout, listings, file GET, PUT and DELETE, new folders, moving and
-  renaming, `/api/settings`, and `/api/apps?accounts=1` and `/api/service`
-  for the accounts. Everything but the web files, hello and pairing needs
-  a paired session. App windows, [the live screen](#the-live-screen), the
-  launcher's list of apps, the Store and system updates answer `missing`.
+  renaming, `/api/settings`, `/api/apps`, [the Store](#the-store), and
+  `/api/apps?accounts=1` and `/api/service` for the accounts. Everything but
+  the web files, hello and pairing needs a paired session. App windows,
+  [the live screen](#the-live-screen), the catalogue and system updates
+  answer `missing`.
 * `/api/settings` goes through [`preferences.c`](../preferences.c), like
   the keys. A POST names the `version` that the browser has seen, which is
   the settings themselves in one number. The answer leaves out what this
@@ -149,9 +155,9 @@ needs. The rest is one room that they take turns with:
 | of that: TCP | 124 |
 | The room, one for all | 14,112 |
 | USB network function | 4,176 |
-| IP, DHCP, mDNS, pairing and the rest | 2,188 |
-| All together | 59,228 |
-| Free in the page | 6,308 |
+| IP, DHCP, mDNS, pairing and the rest | 2,208 |
+| All together | 59,248 |
+| Free in the page | 6,288 |
 
 * The head of a request is read in its own send buffer, up to 2,919 bytes,
   as nothing is sent before it is complete. A body up to 1,384 bytes is
@@ -188,6 +194,42 @@ would leave the browser waiting for ever.
 the connections. `http_input` and `http_output` only see bytes, so
 something like TLS can go between them.
 
+## The Store
+
+`"local":true` in `/api/status` and `/api/store` says that there is no
+catalogue here and a file on the card can be added. The page asks for
+nothing outside the cable then.
+
+| Request | |
+|---|---|
+| `GET /api/apps?offset=0` | The launcher's list, five apps at a time, with `next` as in the release. |
+| `POST /api/apps` | `409 portal`: an app would need the memory that the Portal has. |
+| `POST /api/store`, `select <id>` | What is there of the app, whether it has an account, and a token. |
+| `remove <id> <token>` | Takes it away. |
+| `install <id> <token>` | `offline`, as it needs the catalogue. |
+| `POST /api/store?path=/snake.app` | Checks the file and says what it is: `new`, `update`, `installed` or `too_new`. |
+| The same with `&token=` | Adds it to flash. |
+
+The answer to a POST comes when the work is over, so nothing has to be
+asked again. The token stands for the packages that were shown. If they
+changed since, the answer is `409 conflict` and nothing happens.
+
+* **Removing** takes the account first, then the file in `/apps`, then the
+  copy in flash. A power cut in between leaves an app that can be removed
+  again, never an account without its app. If you took back its permission
+  to connect, that is forgotten last. Without the card an app that can
+  have an account stays, and the answer is `card_error`. As in the release,
+  a file goes only if it has the name and the content that the Store gave it.
+  Certificates for Docker that you copied to `/accounts` yourself stay.
+* **Adding** reads a sector of the file, writes it and reads it back in each
+  step, so a step waits for an erase and 16 pages of flash. Only official
+  packages are added. The consent and the account stay as they are: when an
+  app that needs your consent connects elsewhere after an update, the
+  [device asks](../svc/README.md#https-for-apps) before it runs, and
+  Settings shows the change. The Portal never agrees for the owner.
+* The work is in the room, 14,112 bytes, and [`shop.c`](shop.c) keeps
+  nothing between two requests.
+
 ## Pace
 
 The keyboard, the sound and the Wi-Fi share one loop with the Portal, so
@@ -198,12 +240,13 @@ After 4 ms of that, or 2 ms without a packet, the next one is due in a
 millisecond and the others get their turn.
 
 A step that moves bytes reads at most 9 sectors, and an upload to a card
-with clusters of 512 bytes takes at most 25 sector operations. Two kinds
+with clusters of 512 bytes takes at most 25 sector operations. Three kinds
 of steps take longer. A write that needs a cluster looks for a free one
 where the card says, and reads a sector for each 128 clusters in use that
 it passes there. Those are many when the card has no such place or is
-almost full. And work on names reads whole folders: the end of an upload
-into a folder of 260 long names reads about 590 sectors.
+almost full. Work on names reads whole folders: the end of an upload
+into a folder of 260 long names reads about 590 sectors. And adding an app
+erases and writes a sector of flash in each step.
 
 In the emulator, with a wire that takes 52 microseconds for a packet of
 64 bytes, a file of 33,692 bytes takes 99 to 143 ms. That is 235 to 340
@@ -223,6 +266,9 @@ rate on a real cable has not been measured.
 * A replaced file changes in one write to its folder. The release removes
   the old one just before it renames the new one.
 * `/passwords` can only be read. In the release it is like any folder.
+* The Store has no catalogue. It lists every installed app, also those of no
+  catalogue, answers when its work is over instead of being polled, and says
+  if an app has an account. Adding a file from the card is new.
 * The accounts of all apps are in Settings. In the release a service has
   them in the window of its app.
 * Sessions end with the Portal, and the cookie with the browser.
@@ -256,12 +302,15 @@ A [local peer](../tests/test_net.py) sends Ethernet through the simulated
 controller and verifies checksums, pairing, refusal of invalid requests,
 retransmission, many connections at once, every limit above, files and
 folders, settings, accounts, a card pulled out and CLI transfers on a FAT32
-fixture. It also counts the sectors and the steps of a download.
+fixture. The Store works on an image of flash there: what it takes away and
+leaves, every file it refuses, an update that connects elsewhere, a full
+flash, and a browser, card or cable that goes while an app is written. It
+also counts the sectors and the steps of a download.
 [`test_files.c`](../tests/test_files.c) cuts the power at each write of a
 replacement, a rename, a deletion and a new folder.
 The tests never connect to the host's network or a physical card.
 
-Two browser tests use the same bridge. They need Playwright and are run
+Three browser tests use the same bridge. They need Playwright and are run
 by hand, like the browser tests of the full Portal:
 
 * [`desktop.test.cjs`](../tests/desktop.test.cjs) pairs, loads the desktop
@@ -274,6 +323,9 @@ by hand, like the browser tests of the full Portal:
   and 1280 pixels in both languages: what is shown and saved, a change on
   the device meanwhile, consent, saved secrets, a changed app, forgetting,
   a service's profiles, and that nothing is cut off.
+* [`store.test.cjs`](../tests/store.test.cjs) removes and adds apps at the
+  same widths, from the menu of the file in Files on, with refused files, an
+  account that goes and one that has to stay.
 
 `make test-s3-apps` boots [a separate QEMU disk](../boot/portal_session.c),
 opens the Portal through the keyboard, pairs over USB, checks code rotation,

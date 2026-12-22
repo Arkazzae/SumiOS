@@ -6,8 +6,10 @@ Each connection of the browser is one over the simulated cable, with its bytes a
 opening, waiting, ending and cutting reach the browser as they would. Only Host and Origin change.
 Under /test/ the test reaches past the cable: `code` is what the device's screen shows, `update`
 puts the other version of the apps in place, `card` pulls the card out or puts it back, `volume`
-turns the volume down with the device's keys, `seen` says whether a text was in any frame from the
-device, and `stats` what the connections went through."""
+turns the volume down with the device's keys, `look` shows the launcher what is on the card, `seen`
+says whether a text was in any frame from the device, `package` gives the file of an app in base64,
+and `stats` what the connections went through."""
+import base64
 import json
 import re
 import select
@@ -28,6 +30,8 @@ NEWER = {"hosts": [LONG, "{server}"], "account": "server token* key?* region?",
          "auth": {"header": "X-Token", "value": "{token}", "hosts": ["{server}"]}}
 PLAIN = net.package("weather-of-15ch", "Weather", {"hosts": ["a.example.com"]})
 SERVICES = [net.package(name) for name in ("mail", "nami", "news")]
+FILES = {"shop": net.package("shop", version="1.1.0", declares=NEWER), "large": net.package("large", code=100032),
+         "other": net.package("other", "Foreign")}
 stats = {"open": 0, "most": 0, "requests": 0, "cut": 0}
 counting = threading.Lock()
 
@@ -141,9 +145,11 @@ class Relay(socketserver.BaseRequestHandler):
         what = line.split()[1].split("/")[2]
         if what == "code":
             answer = cable.code.decode()
-        elif what in ("update", "card", "volume", "clock", "small"):
-            cable.command({"update": 3, "card": 4, "volume": 8, "clock": 10, "small": 11}[what])
+        elif what in ("update", "card", "volume", "clock", "small", "look"):
+            cable.command({"update": 3, "card": 4, "volume": 8, "clock": 10, "small": 11, "look": 12}[what])
             answer = True
+        elif what == "package":
+            answer = base64.b64encode(FILES[body.decode()]).decode()
         elif what == "stats":
             answer = {**stats, "unanswered": cable.unanswered}
         else:
@@ -158,8 +164,8 @@ class Server(socketserver.ThreadingTCPServer):
     request_queue_size = 64
 
 
-cable = net.Cable(LANGUAGE, [net.partition(net.package("shop", declares=declares), PLAIN, *SERVICES)
-                             for declares in (SHOP, NEWER)])
+cable = net.Cable(LANGUAGE, [net.partition(net.package("shop", declares=SHOP), PLAIN, *SERVICES),
+                             net.partition(FILES["shop"], PLAIN, *SERVICES), net.partition(FILES["large"])])
 server = Server(("127.0.0.1", 0), Relay)
 print(server.server_address[1], flush=True)
 server.serve_forever()

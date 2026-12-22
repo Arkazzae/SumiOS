@@ -1,9 +1,8 @@
 // Installed applications come from the Cardputer's launcher, even when the Store is offline.
-import { get } from './api.js'
 import { onCardChange } from './device.js'
 import { h, icon, PATHS } from './dom.js'
 import { fold, locale, t } from './i18n.js'
-import { deviceIcon, hasWebApp, launchDeviceApp } from './device-app.js'
+import { deviceApps, deviceIcon, hasWebApp, launchDeviceApp } from './device-app.js'
 import { iconOf } from './extensions.js'
 
 const appIcon = app => app.web
@@ -54,7 +53,7 @@ export function makeLauncher({ apps, openApp, close, menu }) {
 
   function problem(message) {
     status.textContent = t(message)
-    retry.hidden = false
+    retry.hidden = message === 'launcherPortal'
   }
   async function load() {
     if (pending || root.hidden) return
@@ -62,17 +61,9 @@ export function makeLauncher({ apps, openApp, close, menu }) {
     retry.hidden = true
     loading = true
     status.textContent = t('launcherLoading')
-    const found = new Map()
     try {
-      let offset = 0
-      do {
-        const page = await get('/api/apps?offset=' + offset)
-        if (generation !== ticket) return
-        for (const app of page.apps) found.set(app.id, app)
-        if (!page.next) break
-        if (!Number.isInteger(page.next) || page.next <= offset || page.next > 200) throw Error('offset')
-        offset = page.next
-      } while (true)
+      const found = await deviceApps()
+      if (generation !== ticket) return
       installed = [...found.values()].sort((a, b) => order.compare(a.name, b.name))
     } catch (e) {
       if (ticket === generation) problem(e.status === 503 ? 'launcherBusy' : 'launcherError')
@@ -90,7 +81,8 @@ export function makeLauncher({ apps, openApp, close, menu }) {
       try {
         await launchDeviceApp(app.id)
       } catch (e) {
-        if (ticket === generation) problem(e.status === 503 ? 'launcherBusy' : 'launcherFailed')
+        if (ticket === generation)
+          problem(e.word === 'portal' ? 'launcherPortal' : e.status === 503 ? 'launcherBusy' : 'launcherFailed')
         return
       } finally { if (ticket === generation) pending = false }
       if (ticket !== generation) return

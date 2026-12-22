@@ -3,8 +3,8 @@
  *
  *   net_bridge [language] [image]...
  *
- * An image is what the apps partition holds. The packages in it are
- * official, but for those with the name Foreign. The test counts the size
+ * An image is what the apps partition holds, and it can be written. The
+ * packages in all of them are official, but for those with the name Foreign. The test counts the size
  * of a frame, and a size under 14 is one of the commands in main. */
 #include "../net/internal.h"
 #include "../civil.h"
@@ -16,6 +16,7 @@
 #include "../card/apps.h"
 #include "../card/volume.h"
 #include "../fiber.h"
+#include "../flash.h"
 #include "../svc/room.h"
 #include "../svc/transport.h"
 #include "../../../components/system/src/album_jpeg.h"
@@ -46,7 +47,7 @@ int64_t s3_wall_utc(void) { return INT64_C(1700000000000000); }
 int os_zone_offset(int64_t utc) { (void)utc; return 60; }
 const char *os_language(void) { return s3_preferences()->language; }
 
-/* The settings, and a store that is full after command 9. */
+/* The settings, and a flash that takes no more writes after command 9. */
 static bool store_full;
 
 /* What home.c keeps, or the small launcher runs without it. The desktop's
@@ -111,21 +112,55 @@ void tls_clear(tls_client_t *t) { (void)t; }
 bool interrupted(void) { return false; }
 bool album_jpeg(const uint8_t *in, size_t size, uint16_t *out) { (void)in; (void)size; (void)out; abort(); }
 
-/* The apps partition: images of whole pages, one at a time. */
+/* The apps partition: images of whole pages, one at a time. The launcher
+ * keeps what it has read of the card in the last page. */
 enum { IMAGES = 3, IMAGE = 8 * OS_APP_PAGE };
 static _Alignas(16) uint8_t images[IMAGES][IMAGE];
-static struct { uint8_t sha[32]; char id[16]; } listed[32];
+static struct { uint8_t sha[32]; uint32_t size; char id[16]; } listed[32];
 static unsigned image_count, listed_count, shown;
-static s3_apps_board_t library = {.flash = {.pages = 8}};
+
+static bool flash_read(uint32_t at, void *out, unsigned n)
+{
+    assert(at % 4 == 0 && n <= S3_PAGE && at + n <= IMAGE);
+    memcpy(out, images[shown] + at, n);
+    return true;
+}
+
+static bool flash_program(uint32_t at, const void *bytes, unsigned n)
+{
+    assert(at % 4 == 0 && n % 4 == 0 && at / S3_PAGE == (at + n - 1) / S3_PAGE && at + n <= IMAGE);
+    for (unsigned i = 0; i < n && !store_full; ++i)
+        images[shown][at + i] &= ((const uint8_t *)bytes)[i];
+    return true;
+}
+
+static bool flash_erase(uint32_t at)
+{
+    assert(at % CATALOG_SECTOR == 0 && at < IMAGE);
+    if (!store_full)
+        memset(images[shown] + at, 0xff, CATALOG_SECTOR);
+    return true;
+}
+
+static s3_apps_board_t library = {
+    .flash = {.pages = 8, .read = flash_read, .program = flash_program, .erase = flash_erase},
+};
 
 static bool is_listed(const uint8_t *sha, uint32_t size, char *id)
 {
-    (void)size;
     for (unsigned i = 0; i < listed_count; ++i)
-        if (!memcmp(listed[i].sha, sha, 32)) {
+        if (listed[i].size == size && !memcmp(listed[i].sha, sha, 32)) {
             strcpy(id, listed[i].id);
             return true;
         }
+    return false;
+}
+
+static bool is_named(const char *id, uint32_t size)
+{
+    for (unsigned i = 0; i < listed_count; ++i)
+        if (listed[i].size == size && !strcmp(listed[i].id, id))
+            return true;
     return false;
 }
 
@@ -134,7 +169,22 @@ static void show_image(unsigned i)
     shown = i;
     library.flash.view = images[i];
     library.listed = is_listed;
-    s3_apps_start(&library, 0);
+    library.named = is_named;
+    s3_apps_start(&library, 1);
+}
+
+/* The launcher has the board's memory only while the Portal has not. */
+static _Alignas(16) uint8_t launcher[S3_APPS_STATE];
+static void *launcher_memory(void) { return launcher; }
+static void look(void)
+{
+    static _Alignas(16) uint8_t work[S3_APPS_WORK];
+    library.memory = launcher_memory;
+    s3_apps_start(&library, 1);
+    s3_apps_look(work, false);
+    library.memory = NULL;
+    memset(launcher, 0xa5, sizeof launcher);
+    s3_apps_start(&library, 1);
 }
 
 static void load_image(const char *path)
@@ -155,6 +205,7 @@ static void load_image(const char *path)
         s3_sha256_begin(&hash);
         s3_sha256_add(&hash, (const uint8_t *)p, p->size);
         s3_sha256_end(&hash, listed[listed_count].sha);
+        listed[listed_count].size = p->size;
         memcpy(listed[listed_count++].id, p->id, sizeof p->id);
     }
 }
@@ -180,7 +231,7 @@ static unsigned states(void)
 {
     unsigned all = 0;
     for (unsigned i = 0; i < CLIENTS; ++i)
-        all = all * 5 + page.clients[i].http.state;
+        all = all * 6 + page.clients[i].http.state;
     return all;
 }
 
@@ -207,7 +258,7 @@ static void pump(void)
     redrawn |= s3_portal_step(now, 67);
     reads = model.reads - reads;
     writes = model.writes - writes;
-    if (before == states() && !(page.holder && page.holder->state == HTTP_LIST))
+    if (before == states() && !(page.holder && (page.holder->state == HTTP_LIST || page.holder->state == HTTP_SHOP)))
         assert(reads + writes <= (writes ? MOST_WRITTEN : MOST_READ) || (writes && written != volume_generation));
     if (writes)
         written = volume_generation;
@@ -230,6 +281,11 @@ static void pump(void)
     assert(usb_model_valid());
 }
 
+static bool shopping(void)
+{
+    return page.holder && page.holder->state == HTTP_SHOP;
+}
+
 /* Until nothing is on the cable and no listing is at work. */
 static bool busy(void)
 {
@@ -241,11 +297,12 @@ static bool busy(void)
 
 static void drain(void)
 {
+    enum { SHOP_STEPS = 6 }; /* So that the peer can break in. */
     unsigned steps = 0;
     do {
         pump();
         assert(++steps < 4000);
-    } while (busy());
+    } while (busy() && (steps < SHOP_STEPS || used || !shopping()));
     assert(!used);
     /* A password may have been there. Nothing stays for the next request. */
     for (unsigned i = 0; !page.holder && i < ROOM; ++i)
@@ -366,6 +423,21 @@ int main(int argc, char **argv)
             shell.clock_24 = !shell.clock_24; /* Also with the keys. */
         } else if (size == 11) {
             small = !small;
+        } else if (size == 12) {
+            look(); /* The Portal was left for the launcher and opened again. */
+        } else if (size == 13) {
+            /* The names in /accounts, which no request may read. */
+            char names[256] = "";
+            os_entry_t e;
+            volume_private = true;
+            os_folder_t *folder = os_folder_open("/accounts");
+            while (folder && os_folder_next(folder, &e))
+                strcat(strcat(names, e.name), "\n");
+            if (folder)
+                os_folder_close(folder);
+            volume_private = false;
+            os_file_t *f = os_open("/accounts.txt", OS_WRITE);
+            assert(f && os_write(f, names, strlen(names)) && os_close(f));
         } else {
             /* With the top bit, one more frame follows in the same block. */
             enum { FIRST = 12 + 8 + 4 * (NCM_FRAMES + 1) };

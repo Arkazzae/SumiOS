@@ -1,10 +1,12 @@
 // Browse locally. Only ask Cardputer to look up an offer when the user requests an action.
-import { get, request } from './api.js'
+// A Cardputer whose Store is `local` has no catalogue: it lists its own apps, removes them and adds
+// one from a file on its card.
+import { get, q, request } from './api.js'
 import { download, packageURL } from './store-package.js'
-import { deviceIcon, launchDeviceApp, unpack } from './device-app.js'
+import { deviceApps, deviceIcon, launchDeviceApp, unpack } from './device-app.js'
 import { cardChanged } from './device.js'
 import { h, icon } from './dom.js'
-import { EN, PL, fold, language, locale, t } from './i18n.js'
+import { EN, PL, errorText, fold, language, locale, t } from './i18n.js'
 import { hint, moveInList } from './shortcuts.js'
 
 const url = '/api/store'
@@ -73,12 +75,13 @@ const btn = (label, action, cls = 'btn') => h('button', { type: 'button', class:
 const small = text => h('span', { class: 'quiet small', text })
 const pair = (key, value) => h('div', {}, h('dt', { text: key }), h('dd', { text: value }))
 const tile = a => deviceIcon(a, 'shop-icon')
-const error = e => t(e.status === 503 ? 'shopBusy' : e.status === 409 ? 'shopChanged' : 'shopLost')
+const error = e => ['card', 'missing', 'path'].includes(e.word) ? errorText(e) :
+  t(e.status === 503 ? 'shopBusy' : e.status === 409 ? 'shopChanged' : 'shopLost')
 
-export function makeStore(body, { openApp }) {
+export function makeStore(body, { openApp }, first) {
   let apps = [], installed = new Set(), current, view = 'all', page = 0, disposed = false
   let timer, pending = false, offer, token, deleting = false, api, locked = false
-  let usb = false, transfer
+  let usb = false, transfer, local = false, file
   let selecting = false, mineKnown = false, ownSelection = false
   const root = h('div', { class: 'shop' })
   const all = btn('', () => filter('all'), ''), own = btn('', () => filter('mine'), '')
@@ -129,6 +132,7 @@ export function makeStore(body, { openApp }) {
       b.setAttribute('aria-pressed', String(on))
     }
     const have = apps.filter(a => installed.has(a.id)).length
+    own.hidden = discover.hidden = local
     tab(all, 'shopAll', apps.length, view === 'all')
     own.disabled = discover.disabled = !mineKnown
     tab(own, 'shopMine', mineKnown ? have : '–', view === 'mine')
@@ -138,7 +142,7 @@ export function makeStore(body, { openApp }) {
     prev.disabled = page === 0
     next.disabled = page + 1 >= pages
     list.replaceChildren(...rows.map(a => {
-      const row = btn([tile(a), h('span', {}, h('strong', { text: a.name }), small(a.summary || amount(a.size))),
+      const row = btn([tile(a), h('span', {}, h('strong', { text: a.name }), small(a.summary || (local ? a.id : amount(a.size)))),
         installed.has(a.id) ? h('span', { title: t('shopInstalled') },
           icon('M2 8l4 4 8-8', { stroke: 2 }), h('span', { class: 'sr', text: t('shopInstalled') })) : null],
       () => {
@@ -153,21 +157,26 @@ export function makeStore(body, { openApp }) {
     list.scrollTop = 0
     if (!current) list.append(h('p', { class: 'quiet', text: t(view === 'mine' && !search.value ? 'shopNone' : 'shopEmpty') }),
       btn(t('shopReset'), () => { search.value = ''; filter('all'); search.focus() }))
+    if (local) list.append(h('p', { class: 'quiet small', text: t('shopDevice') + ' ' + t('shopAdd') }))
     describe()
   }
+  const unmark = () => list.querySelector('[aria-current=true]')?.setAttribute('aria-current', 'false')
+  const heading = a => h('div', { class: 'shop-head' }, tile(a), h('div', {}, h('h2', { text: a.name }),
+    small(a.version ? t('shopVersion') + ' ' + a.version + ' · ' + a.id : a.id)))
+  const about = a => content.replaceChildren(heading(a), h('p', { text: a.summary || '' }),
+    a.size ? h('dl', {}, pair(t('shopFile'), amount(a.size)),
+      pair(t('shopCopy'), amount(Math.ceil(a.size / 65536) * 65536)), pair('SumiOS API', a.api)) : '', status)
   function describe() {
-    offer = null
+    offer = file = null
     deleting = false
     const a = current
     content.replaceChildren()
     detail.scrollTop = 0
     status.replaceChildren()
     if (!a) return goBack()
+    about(a)
+    if (local) return status.append(btn(t('shopManage') + '…', select, 'btn white'))
     const old = !usb && a.api > api && !installed.has(a.id)
-    content.append(h('div', { class: 'shop-head' }, tile(a), h('div', {}, h('h2', { text: a.name }),
-      small(t('shopVersion') + ' ' + a.version + ' · ' + a.id))),
-    h('p', { text: a.summary }), h('dl', {}, pair(t('shopFile'), amount(a.size)),
-      pair(t('shopCopy'), amount(Math.ceil(a.size / 65536) * 65536)), pair('SumiOS API', a.api)), status)
     if (old) status.append(t('shopOld'))
     else {
       if (installed.has(a.id)) status.append(btn([icon('M4 2l9 6-9 6z', { fill: true }), t('shopRun')], run, 'btn primary shop-run'))
@@ -200,7 +209,9 @@ export function makeStore(body, { openApp }) {
     await release()
     if (disposed) return
     lock(false)
-    describe()
+    if (!file) return describe()
+    root.classList.remove('focus-app')
+    show()
   }
   function problem(message) {
     if (disposed) return
@@ -218,12 +229,13 @@ export function makeStore(body, { openApp }) {
     const target = a.card ? 'microSD' : t('shopFlash')
     const note = remove ? (a.card ? 'shopDeleteSD' : 'shopDelete') : a.card ? 'shopSD' : 'shopLocal'
     const buttons = h('div', { class: 'shop-actions' }, btn(t('cancel'), reset))
-    if (a.state === 'update' && !remove)
+    if (a.state === 'update' && !remove && !file)
       buttons.append(btn(t('shopRemove') + '…', () => { deleting = true; review() }))
     buttons.append(btn(t(label), () => apply(remove), remove ? 'btn danger' : 'btn white'))
     status.replaceChildren(h('strong', { text: a.name + ' · ' + target + (usb ? ' · USB' : '') }),
       usb && !remove ? h('span', { text: t('shopTrusted', { version: a.version, size: amount(a.size) }) }) : '',
-      a.have ? small(t('shopHave') + ' · ' + a.have) : '', t(note), buttons)
+      a.have ? small(t('shopHave') + ' · ' + a.have) : '',
+      t(note) + (remove && a.account ? ' ' + t('shopAccount') : ''), buttons)
     buttons.firstChild.focus({ preventScroll: true })
     status.scrollIntoView({ block: 'nearest' })
   }
@@ -233,7 +245,29 @@ export function makeStore(body, { openApp }) {
     status.replaceChildren(t('shopCheck'))
     try {
       const s = await command('select ' + current.id)
-      ownSelection = true
+      ownSelection = !local
+      token = s.token
+      await track(s)
+    } catch (e) { problem(error(e)) }
+  }
+  // Nothing is written before the owner has seen what the file is.
+  const add = (path, token) => request('POST', url + '?path=' + q(path) + (token ? '&token=' + token : ''))
+    .then(r => r.json())
+  async function open(path) {
+    if (!root.isConnected) return void (first = path) // Still loading.
+    if (!local || pending || (locked && !offer)) return
+    lock(true)
+    offer = null
+    root.classList.add('focus-app')
+    unmark()
+    content.replaceChildren(h('div', { class: 'shop-head' }, h('h2', { text: path.split('/').pop() })), h('p'), status)
+    status.replaceChildren(t('shopCheck'))
+    try {
+      const s = await add(path)
+      if (s.state === 'failed') return problem(t(failure[s.why] || 'shopFailed'))
+      current = s.apps[0]
+      about(current)
+      file = path
       token = s.token
       await track(s)
     } catch (e) { problem(error(e)) }
@@ -245,10 +279,11 @@ export function makeStore(body, { openApp }) {
     if (usb && !remove) return sendPackage()
     status.replaceChildren(t('shopWriting'))
     try {
-      await track(await command((remove ? 'remove ' : 'install ') + offer.id + ' ' + token))
+      await track(await (file && !remove ? add(file, token) :
+        command((remove ? 'remove ' : 'install ') + offer.id + ' ' + token)))
     } catch (e) {
       // A lost response may follow a committed write. Never replay a mutation.
-      if (e.status === 409 || e.status === 503) {
+      if (local || e.status === 409 || e.status === 503) {
         ownSelection = pending = false
         return problem(error(e))
       }
@@ -368,19 +403,24 @@ export function makeStore(body, { openApp }) {
     if (s.state === 'done' && acted) {
       await release()
       cardChanged('/apps')
-      installed = await library()
-      mineKnown = true
+      await mine()
       if (offer && installed.has(current.id) === deleting) return problem(t('shopLost'))
       if (disposed) return
       lock(false)
       const before = current
+      current = apps.find(a => a.id === before.id)
       // Keep the new app selected so it can be launched immediately after installation.
       if (view === 'discover' && installed.has(before.id)) {
         view = 'all'
         page = Math.floor(results(apps, installed, false, search.value, sort.selectedIndex).indexOf(before) / pageSize)
       }
       show()
-      if (current === before) status.prepend(h('strong', { text: t('shopDone') }))
+      const done = h('strong', { text: t('shopDone') })
+      if (current?.id === before.id) status.prepend(done)
+      else if (local) { // Removed, so the list has it no more.
+        unmark()
+        content.replaceChildren(heading(before), h('p'), done)
+      }
       return
     }
     const a = s.apps?.find(a => a.id === current.id)
@@ -391,12 +431,23 @@ export function makeStore(body, { openApp }) {
       if (!packageURL(a) || !Number.isInteger(a.api) || a.api < 1 || a.api > api) return problem(t('shopUnknown'))
       if (a.version === current.version && (changed || a.file !== current.file || a.sha256 !== current.sha256))
         return problem(t('shopUnknown'))
-    } else if (changed) return problem(t('shopChanged'))
+    } else if (changed && !local) return problem(t('shopChanged'))
     if (a.card_error || a.card_foreign) return problem(t(a.card_foreign ? 'shopForeign' : 'shopCard'))
     if (!['installed', 'update', 'new'].includes(a.state)) return problem(t('shopOld'))
     offer = a
     token = s.token
-    review()
+    if (!file || a.state !== 'installed') return review()
+    lock(false)
+    status.replaceChildren(t('shopInstalled'))
+  }
+  async function mine() {
+    installed = await (local ? deviceApps() : library())
+    mineKnown = true
+    if (!local) return
+    apps = [...installed.values()].map(a => {
+      const key = 'shopSummary_' + a.id, summary = EN[key] ? t(key) : ''
+      return { ...a, summary, path: unpack([a.icon || '']), keys: fold([a.name, a.id, summary].join(' ')) }
+    })
   }
   async function load() {
     lock(true)
@@ -407,13 +458,11 @@ export function makeStore(body, { openApp }) {
       s = await get(url)
       api = s.api
       usb = s.usb === true
+      local = s.local === true
       mineKnown = false
       installed = new Set()
-      try {
-        installed = await library()
-        mineKnown = true
-      } catch (e) { if (e.status !== 503) throw e }
-      apps = offers(await catalogue(s), api)
+      try { await mine() } catch (e) { if (local || e.status !== 503) throw e }
+      if (!local) apps = offers(await catalogue(s), api)
     } catch (e) {
       if (!disposed) body.replaceChildren(h('div', { class: 'shop-loading', role: 'alert' },
         e.status !== undefined ? error(e) : t('shopOffline'), btn(t('shopRefresh'), load)))
@@ -437,6 +486,8 @@ export function makeStore(body, { openApp }) {
       lock(true)
       await track(s)
     }
+    if (first) open(first)
+    first = null
   }
   const move = key => moveInList([...list.querySelectorAll('.shop-row')], key)
   search.addEventListener('keydown', e => {
@@ -460,6 +511,7 @@ export function makeStore(body, { openApp }) {
     keyPrev: () => prev.click(), keyNext: () => next.click(),
   }
   return {
+    open,
     get commands() { return !locked && root.isConnected ? commands : null },
     dispose() {
       disposed = true

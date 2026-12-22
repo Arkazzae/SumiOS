@@ -153,7 +153,7 @@ static bool serve(s3_net_t *net, client_t *c)
     size_t size;
     unsigned took;
     int state = h->state;
-    bool worked = state == HTTP_LIST;
+    bool worked = state == HTTP_LIST || state == HTTP_SHOP;
     do {
         size = ip_tcp_peek(t, &data);
         took = http_input(net, h, data, size, c->tx);

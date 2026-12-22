@@ -380,7 +380,7 @@ $(BUILD)/net_bridge: targets/s3/tests/net_bridge.c $(S3_SETTINGS) components/sys
                      targets/s3/boot/loader/sha256.c targets/s3/boot/loader/sha256.h \
                      targets/s3/vault.h targets/s3/civil.h targets/s3/tests/files_disk.h \
                      targets/s3/net/usb_dhcp.h components/portal/src/utf8.h \
-                     $(addprefix components/portal/src/,auth.c request.c name.c json.c mdns.c) \
+                     $(addprefix components/portal/src/,auth.c request.c name.c json.c mdns.c store.c) \
                      $(S3_PREFS) $(BUILD)/components/shell/src/cities.o $(SHELL_TEXT)/text.o components/update/src/json.c
 	$(CC) $(CFLAGS) $(SAN) -Dcalloc=svc_direct_calloc -Dmalloc=svc_direct_malloc -Dfree=svc_direct_free \
 	    -c components/system/src/direct/direct.c -o $@_direct.o
