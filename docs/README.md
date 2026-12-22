@@ -34,6 +34,10 @@ Look something up:
 
 ## Use a Cardputer
 
+The [guide for owners](owner/README.md), also [in Polish](pl/README.md): install, keys, apps, Wi-Fi, updates, and what the messages mean.
+
+More about one thing:
+
 - [Portal](portal.md): see the screen and files of the device in a browser. [Over USB](portal-usb.md) it needs an experimental build
 - [Apps on the card](apps.md#apps-on-the-card): install an app without the store
 - [Chat](apps.md#chat): set up a provider for the Chat app

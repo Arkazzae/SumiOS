@@ -67,7 +67,7 @@ The numbers are [measured on a device](docs/hardware.md#10-measured-on-a-device)
 
 ## Try it
 
-On a Cardputer ADV, install the newest [release](../../releases). Without one, the apps run in a browser, with `make`, a C compiler and Node 20:
+On a Cardputer ADV, install the newest [release](../../releases), as the [guide](docs/owner/README.md) shows ([po polsku](docs/pl/README.md)). Without one, the apps run in a browser, with `make`, a C compiler and Node 20:
 
 ```sh
 make sim APP=snake

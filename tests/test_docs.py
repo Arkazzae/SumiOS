@@ -20,6 +20,8 @@ How a page is read:
 - `c test tally` is a test of docs/first-app.
 - `sh check` marks commands that run here. The `text` block after it is what they print, where
   `…` stands for anything.
+- In docs/owner and docs/pl **bold** is a text of the screen, with `…` for a name or a number, and
+  `a key` in the first column of docs/owner/keys.md is one the code handles.
 - `NAME` (123) and the rows `| `NAME` | 123 |` are compared with the constant.
 """
 
@@ -564,6 +566,237 @@ class Facts(unittest.TestCase):
         listed = [name for _, line in Page(REFERENCE / "c-library.md").prose
                   if re.match(r"\| `\w+\.h` \|", line) for name in re.findall(r"`(\w+)`", line)]
         self.assertEqual(sorted(listed), sorted(libc + table + own))
+
+
+OWNER = {"en": DOCS / "owner", "pl": DOCS / "pl"}
+NEXT = {"en": "> Next release:", "pl": "> Następne wydanie:"}
+
+SHELL = "components/shell/src/"
+LIVE, HOME, LAUNCHER = SHELL + "live.c", SHELL + "home.c", SHELL + "launcher.c"
+SEARCH, SETTINGS = SHELL + "search.c", SHELL + "settings.c"
+LETTER = "a letter or digit"
+# The tables of docs/owner/keys.md in their order, up to the one about typing, which
+# test_typing runs. For each row its keys, and for each key the file that handles it.
+KEYS = [
+    [("G0", {"G0": ("components/system/src/screen.c", "#define HOLD_US    (500 * 1000LL)")}),
+     ("G0", {"G0": ("components/system/src/screen.c", "shell_button(&shell, now)")}),
+     ("Esc", {"Esc": SETTINGS}),
+     ("Fn - Fn =", {"Fn": (LIVE, "(key.held & OS_FN) && (volume_step(key.code)"),
+                    "-": (LIVE, "code == '-'"), "=": (LIVE, "code == '='")}),
+     ("Fn M", {"Fn": LIVE, "M": (LIVE, "key.code == 'M'")})],
+    [("Enter →", {"Enter": HOME, "→": HOME}), ("", {LETTER: (HOME, "start_search(")}),
+     ("- =", {"-": (LIVE, "code == '-'"), "=": (LIVE, "code == '='")}),
+     ("← →", {"←": LIVE, "→": LIVE}), ("↓", {"↓": LIVE}), ("Space", {"Space": (LIVE, "case ' ':")})],
+    [("← →", {"←": LIVE, "→": LIVE}), ("Enter Space", {"Enter": LIVE, "Space": (LIVE, "case ' ':")}),
+     ("↓", {"↓": LIVE}), ("↑ Esc", {"↑": LIVE, "Esc": LIVE})],
+    [("← →", {"←": LAUNCHER, "→": LAUNCHER}), ("Enter", {"Enter": LAUNCHER}),
+     ("", {LETTER: (LAUNCHER, "start_search(")}), ("Esc", {"Esc": LAUNCHER})],
+    [("↑ ↓", {"↑": SEARCH, "↓": SEARCH}), ("Enter", {"Enter": SEARCH}),
+     ("Backspace", {"Backspace": SEARCH}), ("Esc", {"Esc": SEARCH})],
+    [("↑ ↓", {"↑": SETTINGS, "↓": SETTINGS}), ("← →", {"←": SETTINGS, "→": SETTINGS}),
+     ("Enter", {"Enter": SETTINGS}), ("Esc", {"Esc": SETTINGS})],
+]
+CODES = {"Enter": "OS_KEY_ENTER", "Esc": "OS_KEY_ESC", "Backspace": "OS_KEY_BACKSPACE",
+         "↑": "OS_KEY_UP", "↓": "OS_KEY_DOWN", "←": "OS_KEY_LEFT", "→": "OS_KEY_RIGHT", "Fn": "OS_FN"}
+
+# What the guide says in numbers: the page, the words in both languages, and the code behind them.
+NUMBERS = [
+    ("wifi-and-portal.md", "remembers eight networks", "pamięta osiem sieci",
+     "components/radio/include/radio/radio.h", "WIFI_KNOWN_MAX = 8,"),
+    ("wifi-and-portal.md", "there can be eight", "może ich być osiem",
+     "components/portal/include/portal/auth.h", "PORTAL_SESSIONS = 8,"),
+    ("wifi-and-portal.md", "for 90 days", "na 90 dni",
+     "components/portal/include/portal/auth.h", "PORTAL_EXPIRY_DAYS = 90,"),
+    ("wifi-and-portal.md", "After three wrong codes", "Po trzech błędnych kodach",
+     "components/portal/include/portal/auth.h", "PORTAL_WRONG_TO_LOCK = 3,"),
+    ("wifi-and-portal.md", "wait 30 seconds", "odczekać 30 sekund",
+     "components/portal/include/portal/auth.h", "PORTAL_FIRST_WAIT = 30,"),
+    ("wifi-and-portal.md", "http://192.168.77.1", "http://192.168.77.1",
+     "targets/s3/desktop.c", '"http://192.168.77.1"'),
+    ("apps.md", "2.75 MB", "2,75 MB", "partitions.csv", "0x530000, 0x2D0000"),  # 45 pages, one the index.
+    ("updates.md", "at least 20%", "co najmniej 20%",
+     "components/system/src/update.c", "BATTERY_MIN = 20,"),
+    ("updates.md", "within 20 seconds", "W ciągu 20 sekund",
+     "components/system/src/slots.c", "#define TRIAL_US   (20 * 1000 * 1000)"),
+    ("updates.md", "for another 20", "przez kolejne 20",
+     "components/system/src/slots.c", "#define CONFIRM_US (20 * 1000 * 1000)"),
+    ("updates.md", "`sumios-<version>.update`", "`sumios-<wersja>.update`",
+     "components/system/src/update.c", '#define FILE_START "sumios-"\n#define FILE_END   ".update"'),
+    ("updates.md", "`SUMIOS.S3U`", "`SUMIOS.S3U`", "targets/s3/desktop.c", '"SUMIOS.S3U"'),
+    ("troubleshooting.md", "for three seconds", "od trzech sekund",
+     "components/system/src/screen.c", "#define CALL_US    (3000 * 1000LL)"),
+]
+
+
+def screen_texts(language):
+    """What the released system shows in a language, and what only the native one does."""
+    def strings(value):
+        if isinstance(value, dict):
+            value = list(value.values())
+        return [s for v in value for s in strings(v)] if isinstance(value, list) else [value]
+
+    def read(folder):
+        return strings(json.loads((ROOT / folder / f"{language}.json").read_text(encoding="utf-8")))
+    site = (ROOT / "site/texts.js").read_text(encoding="utf-8")
+    block = re.search(rf"^  {language}: \{{\n(.*?)^  \}},", site, re.M | re.S).group(1)
+    page = [re.sub(r"[\[\]]", "", s) for s in re.findall(r"^    \w+: '(.*)',$", block, re.M)]
+    return read("components/shell/text") + read("components/portal/text") + page, \
+        read("targets/s3/text")
+
+
+def on_screen(quote, texts):
+    """A whole text, where … in the quote stands for a name, a number or the rest."""
+    want = re.compile(".+".join(re.escape(part) for part in quote.split("…")))
+    return any(want.fullmatch(re.sub(r"\{+[^{}]*\}+", "0", text)) for text in texts)
+
+
+class Owner(unittest.TestCase):
+    """The guide for owners says the same in both languages and quotes the screen."""
+
+    def guide(self, language):
+        return pages(sorted(OWNER[language].glob("*.md")))
+
+    def test_both_languages_have_the_same(self):
+        english, polish = self.guide("en"), self.guide("pl")
+        self.assertGreater(len(english), 5)
+        self.assertEqual([p.path.name for p in english], [p.path.name for p in polish])
+        for en, pl in zip(english, polish):
+            with self.subTest(en.path.name):
+                def shape(page, language):
+                    """Headings by level, rows of the tables, steps, points, notes and commands."""
+                    kinds = [re.match(r"#+ |\||\d+\. |- |> |<img", line) for _, line in page.prose]
+                    lines = [k.group(0) for k in kinds if k]
+                    notes = [line for _, line in page.prose if line.startswith(">")]
+                    for note in notes:
+                        self.assertTrue(note.startswith(NEXT[language]), note)
+                    return lines, [b.text for b in page.blocks]
+                self.assertEqual(shape(en, "en"), shape(pl, "pl"))
+
+    def test_quotes_are_on_the_screen(self):
+        for language in OWNER:
+            released, native = screen_texts(language)
+            self.assertGreater(min(len(released), len(native)), 100)
+            count = 0
+            for page in self.guide(language):
+                for number, line in page.prose:
+                    texts = native if line.startswith(NEXT[language]) else released
+                    for bold in re.findall(r"\*\*(.+?)\*\*", line):
+                        for quote in bold.split(" → "):
+                            count += 1
+                            with self.subTest(f"{page.path.relative_to(ROOT)}:{number}: {quote}"):
+                                self.assertRegex(quote, r"\w{2}")
+                                self.assertTrue(on_screen(quote, texts), "no such text")
+            self.assertGreater(count, 100)
+
+    def test_pictures_are_in_the_language(self):
+        """They are the ones the shell's test compares, so they change with the screen."""
+        for language in OWNER:
+            found = [name for page in self.guide(language) for _, line in page.prose
+                     for name in re.findall(r'<img src="([^"]+)"', line)]
+            self.assertGreater(len(found), 2)
+            for name in found:
+                self.assertRegex(name, rf"^\.\./\.\./tests/screens/[\w-]+-{language}\.png$")
+
+    def tables(self, language):
+        """The first and second column of each table of keys.md."""
+        out, last = [], None
+        for number, line in Page(OWNER[language] / "keys.md").prose:
+            row = re.match(r"\| (.*?) \| (.*) \|$", line)
+            if row and row.group(1) != "---":
+                if last != number - 1:
+                    out.append([])
+                else:
+                    out[-1].append(row.groups())
+            last = number if row else None
+        return out
+
+    @staticmethod
+    def names(cell):
+        return " ".join("Space" if key == "Spacja" else key
+                        for key in re.findall(r"`([^` ]+)`", cell))
+
+    def test_keys_are_handled(self):
+        for language in OWNER:
+            tables = self.tables(language)
+            self.assertEqual(len(tables), len(KEYS) + 1)
+            for table, known in zip(tables, KEYS):
+                self.assertEqual([self.names(first) for first, _ in table], [k for k, _ in known])
+        for keys, places in (row for table in KEYS for row in table):
+            self.assertEqual(set(keys.split()) - set(places), set())
+            for key, place in places.items():
+                file, code = place if isinstance(place, tuple) else (place, CODES[key])
+                with self.subTest(f"{key} in {file}"):
+                    self.assertRegex((ROOT / file).read_text(encoding="utf-8"),
+                                     re.escape(code) + (r"\b" if code[-1].isalnum() else ""))
+
+    def test_typing(self):
+        """Presses the keys of the last table on the keyboard's own map."""
+        for language in OWNER:
+            rows = self.tables(language)[-1]
+            self.assertEqual(len(rows), 5)
+            arrows, delete, tick, caps, accents = rows
+            press = []
+            keys = self.names(arrows[0]).split()
+            self.assertEqual(keys[0], "Fn")
+            press += [("OS_FN", ord(k), name) for k, name in
+                      zip(keys[1:], ("OS_KEY_UP", "OS_KEY_DOWN", "OS_KEY_LEFT", "OS_KEY_RIGHT"))]
+            self.assertEqual(self.names(delete[0]), "Fn Backspace")
+            press.append(("OS_FN", 8, "OS_KEY_DELETE"))
+            self.assertIn("`` ` ``", tick[0])
+            press.append(("OS_FN", ord("`"), "'`'"))
+            self.assertEqual(self.names(caps[0]), "Fn Shift")
+            keys, letters = self.names(accents[0]).split(), accents[1].split()
+            self.assertEqual((keys[0], len(keys) - 1), ("Alt", len(letters)))
+            press += [("OS_ALT", ord(k), ord(c)) for k, c in zip(keys[1:], letters)]
+            source = """#include <stdio.h>
+#include "components/system/src/keymap.c"
+static unsigned with(keymap_t *m, unsigned held, int c)
+{
+    os_key_t key = {0};
+    unsigned at = c == 8 ? BACKSPACE_KEY : (unsigned)((const char *)memchr(plain, c, KEY_COUNT) - plain);
+    m->held = (uint8_t)held;
+    m->typing = true;
+    keymap_event(m, (key_event_t){.key = (uint8_t)at, .down = true}, 0, &key);
+    keymap_event(m, (key_event_t){.key = (uint8_t)at, .down = false}, 0, &(os_key_t){0});
+    return key.code;
+}
+int main(void)
+{
+    keymap_t m = {0};
+    os_key_t none;
+"""
+            for held, key, code in press:
+                source += (f'    if (with(&m, {held}, {key}) != {code}) '
+                           f'return printf("%s: {held} + %c\\n", "{language}", {key});\n')
+            source += "    m.held = 0;\n"
+            for down in ("true", "false"):
+                for key in ("FN_KEY", "SHIFT_KEY"):
+                    source += (f"    keymap_event(&m, (key_event_t){{.key = {key}, .down = {down}}}, "
+                               "0, &none);\n")
+            source += "    return with(&m, 0, 'a') == 'A' ? 0 : printf(\"no capitals\\n\");\n}\n"
+            with tempfile.TemporaryDirectory() as folder:
+                run = Path(folder) / "run"
+                self.assertIsNone(compile_c(source, ["-I.", "-Icomponents/system/include",
+                                                     "-Icomponents/board/include"], run))
+                done = subprocess.run([str(run)], stdout=subprocess.PIPE, universal_newlines=True)
+                self.assertEqual((done.returncode, done.stdout), (0, ""))
+
+    def test_numbers(self):
+        for page, en, pl, file, code in NUMBERS:
+            with self.subTest(f"{page}: {en}"):
+                self.assertIn(en, (OWNER["en"] / page).read_text(encoding="utf-8"))
+                self.assertIn(pl, (OWNER["pl"] / page).read_text(encoding="utf-8"))
+                self.assertIn(code, (ROOT / file).read_text(encoding="utf-8"))
+
+    def test_native_apps_in_the_readme(self):
+        """README.md says how many packages the native build has and which its tour leaves out."""
+        text = (ROOT / "README.md").read_text(encoding="utf-8")
+        tour = (ROOT / "targets/s3/tour.c").read_text(encoding="utf-8")
+        ids = sorted(path.parent.name for path in (ROOT / "apps").glob("*/app.json"))
+        opened = [name for name in ids if f'"{name}"' in tour]
+        self.assertEqual(set(re.findall(r"all (\d+) packages", text)), {str(len(ids))})
+        self.assertIn(f"tour opens {len(opened)} of them, all but Radio and VPN", text)
+        self.assertEqual(set(ids) - set(opened), {"radio", "vpn"})
 
 
 class Links(unittest.TestCase):
