@@ -1262,10 +1262,9 @@ and from the dumps that 47 runs made before their start.
   [measured, with the PHY of that time].
 - **Not written, but at reset.** The other registers of block `0x67`: the same
   in all runs, the one with the block at reset included [measured].
-- **Missing: the temperature sensor's power.** `phy.c` does not set bits 23:22
-  of `0x60008850`. In the four runs that found them set, the reading worked.
-  In all others it gave nothing, and `pll-3` reports a timeout [measured].
-  Nothing but the temperature depends on it.
+- **Was missing: the temperature sensor's power**, bits 23:22 of `0x60008850`.
+  They outlive a reset: four runs found them set, and only there the reading
+  worked [measured]. `phy.c` now sets them, see "Steps still open".
 - **Set by the boot loader, never by us, never tested.** BBPLL registers
   (`0x66` regs 2, 3, 4 and 6), digital bias `0x61`, `0x69`, `0x6D`, `0x6A`
   reg 3, the RTC words for power-up times, regulators and the RC clock, and
@@ -1292,15 +1291,30 @@ without a lock is open [hypothesis].
 - RX IQ correction: stays zero, see above. Open: why −1, −1 in the fields
   helps although the image is small without it.
 - Noise floor and CCA loop.
-- Temperature: read once at start. The conversion uses the header
-  formula and has not been checked against a thermometer. The sensor needs
-  its clock (`SENS` `0x104` bit 29), the range in `blk 0x69` reg 6 bits 3:0,
-  and power by software (`0x050` bits 23:22). The request bit 24 works only
-  with bit 23 set [external: ESP32-S3 TRM 1.8, 39.4 and register
-  descriptions]. Our code did not set bits 23:22, so it never got an answer.
-  The reference init sets them [measured: `20261221-020510-full`]. The wait
-  of 300 us before the first reading is the header driver's [external]. The
-  fix has not run on the device yet.
+- Temperature: read once at start. The sensor needs its clock (`SENS` `0x104`
+  bit 29), the range in `blk 0x69` reg 6 bits 3:0, and power by software
+  (`0x050` bits 23:22). The request bit 24 works only with bit 23 set
+  [external: ESP32-S3 TRM 1.8, 39.4 and register descriptions]. The wait of
+  300 us before the first reading is the header driver's [external].
+  - Proven: with power it answers, 200 of 200 readings over 20 s, raw 66 to
+    69; without power it does not answer [measured: `20261222-044959-tsens`].
+  - Proven: the reference has the same range and the same scale. It reads
+    `0x2f` back from reg 6 (setting 15, offset 0) right before each reading.
+    In 32 readings on this board its raw values were 69 to 91, and it made 9 to
+    19 °C of them, as `0.4386 * raw - 20.52` does [measured: calls 91, 121 and
+    125 in the runs of `20261221`]. A low value is thus no sign of a wrong
+    range.
+  - Not proven: the absolute value. A chip at work is hardly at 9 °C, so expect
+    an offset of its own. `EFUSE_RD_SYS_PART1_DATA4` bits 12:4 may hold it
+    [header], in steps of 0.1 °C with bit 12 as the sign; we do not use it.
+    Nothing was compared with a thermometer.
+  - Not measured yet: the steps between the five ranges, and whether a new
+    range counts without a power cycle. `phy_temperature()` changes the range
+    only with the power off, and reads it back.
+  - The transmit hook compares two readings, so a constant offset cancels.
+    Raw 66 to 91 is far from both ends of the scale. At 0 the hook takes the
+    reading for a failure, and at 255 it is far from any evidence taken in the
+    middle: both refuse. The accuracy at the ends of a range is not known.
 
 ## Transmit path
 
@@ -1441,9 +1455,7 @@ unless all of this holds:
   measurement. `phy_tx_setting()` gives a sum over the last two. The channel
   is one it covers.
 - The temperature sensor answered both times, and the last reading is within
-  15 °C. On our board it has not answered yet: the raw value was 0 in every
-  run [measured: `20261222-020507-d0`, `20261222-015039-ob-2`]. Until that is
-  solved the hook refuses everything there.
+  15 °C. A raw value of 0 counts as no answer and refuses.
 - The PA code is the one the build names with `PHY_TX_PA`, 0 by default. A
   higher code thus takes a new build and new evidence.
 - The bound is at most 8 dBm.
