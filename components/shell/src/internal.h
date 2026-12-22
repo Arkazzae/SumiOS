@@ -144,7 +144,7 @@ void draw_update(const shell_t *sh, gfx_surface_t *s);
 /* settings.c, the web portal: "https://192.168.1.23" including a terminator. */
 const char *portal_address(const link_portal_t *p, char out[24]);
 /* Why the portal turned itself off, as a text_t. */
-text_t portal_why(const link_portal_t *p);
+text_t portal_why(const link_t *link);
 
 /* store.c: the apps of the official source. */
 void open_store(shell_t *sh);

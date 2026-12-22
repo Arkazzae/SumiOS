@@ -104,8 +104,9 @@ const char *portal_address(const link_portal_t *p, char out[24])
     return out;
 }
 
-text_t portal_why(const link_portal_t *p)
+text_t portal_why(const link_t *link)
 {
+    const link_portal_t *p = &link->portal;
     static const uint16_t WHY[] = {
         [LINK_PORTAL_NO_WIFI] = TEXT_PORTAL_NO_WIFI,
         [LINK_PORTAL_WIFI_OFF] = TEXT_WIFI_IS_OFF,
@@ -113,6 +114,8 @@ text_t portal_why(const link_portal_t *p)
         [LINK_PORTAL_NOT_STARTED] = TEXT_PORTAL_NOT_STARTED,
         [LINK_PORTAL_USB_DISCONNECTED] = TEXT_PORTAL_USB_DISCONNECTED,
     };
+    if (p->why == LINK_PORTAL_NO_WIFI && !link->wifi.known_count)
+        return TEXT_PORTAL_NO_NETWORK;
     return (text_t)(p->why < sizeof WHY / sizeof *WHY ? WHY[p->why] : TEXT_PORTAL_NOT_STARTED);
 }
 
@@ -346,7 +349,7 @@ static bool portal_item(const shell_t *sh, int i, item_t *it)
     if (i > 1 || p->state == LINK_PORTAL_OFF)
         return false;
     if (p->state == LINK_PORTAL_FAILED) {
-        fill(it, KIND_VALUE, ROW_PORTAL_WHY, 0, say(sh, portal_why(p)));
+        fill(it, KIND_VALUE, ROW_PORTAL_WHY, 0, say(sh, portal_why(link)));
         return true;
     }
     fill(it, KIND_ACTION, ROW_PORTAL_SHOW, 0, say(sh, TEXT_PORTAL_ADDRESS));

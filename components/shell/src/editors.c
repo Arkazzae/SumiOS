@@ -351,7 +351,7 @@ void draw_editor(const shell_t *sh, gfx_surface_t *s)
             v.addresses[i] = portal_address(p, address);
             v.note = say(sh, p->usb ? TEXT_PORTAL_USB_RETURN : TEXT_PORTAL_HOME);
         } else if (p->state == LINK_PORTAL_FAILED) {
-            v.line = say(sh, portal_why(p));
+            v.line = say(sh, portal_why(sh->config->link));
             v.note = say(sh, TEXT_ESC_TO_LIST);
             v.alert = true;
         } else {

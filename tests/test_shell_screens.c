@@ -862,7 +862,14 @@ static void portal(void)
     moment("portal-on", &sh);
     *p = (link_portal_t){.state = LINK_PORTAL_FAILED, .why = LINK_PORTAL_NO_WIFI};
     shell_link(&sh);
+    moment("portal-no-network", &sh); /* None was ever added. */
+    link.wifi.known_count = 1;
+    shell_link(&sh);
     moment("portal-failed", &sh);
+    p->why = LINK_PORTAL_WIFI_OFF;
+    shell_link(&sh);
+    moment("portal-wifi-off", &sh);
+    link.wifi.known_count = 0;
     press(&sh, OS_KEY_ENTER, 0);
     CHECK(shell_request(&sh, &r) && r.ask == LINK_PORTAL && r.on);
     *p = (link_portal_t){0};
