@@ -205,6 +205,34 @@ static void hear_tune(int from_ms, int ms)
     hear(samples, count);
 }
 
+/* Draws the same picture once more, over a colour the app does not use, to see how many pixels it
+ * paints. That picture takes the samples, so they come again for the real one. */
+static const int16_t *coming;
+static size_t coming_count;
+static int painted, most_painted;
+
+static int64_t draw_counted(void *app, gfx_surface_t *s, int64_t now)
+{
+    enum { GREEN = 0x07e0 };
+    static _Alignas(16) uint8_t state[16384];
+    static _Alignas(16) uint16_t pixels[GFX_W * GFX_ROWS];
+    gfx_surface_t other;
+    CHECK(app_spectrum.memory <= sizeof state);
+    memcpy(state, app, app_spectrum.memory);
+    for (int i = 0; i < GFX_W * GFX_ROWS; i++)
+        pixels[i] = GREEN;
+    gfx_surface_init(&other, pixels, GFX_W, GFX_ROWS, GFX_RGB565);
+    app_spectrum.draw(state, &other, now);
+    painted = 0;
+    for (int i = 0; i < VISIBLE; i++)
+        painted += pixels[i] != GREEN;
+    most_painted = painted > most_painted ? painted : most_painted;
+    if (coming_count)
+        stage_mic(coming, coming_count);
+    coming_count = 0;
+    return app_spectrum.draw(app, s, now);
+}
+
 static bool cleared, watched;
 
 /* After the app has closed, before the system tidies up: the microphone is off and none of the
@@ -355,6 +383,38 @@ static void test_changes_only(void)
     }
 }
 
+/* What a picture costs at most. The panel has 32,400 pixels. */
+static void test_painted(void)
+{
+    static const int limits[] = {[VIEW_BARS] = 9000, [VIEW_WAVE] = 27000, [VIEW_FALL] = 4000};
+    static const char *const names[] = {"bars", "wave", "waterfall"};
+    static os_app_t app;
+    app = app_spectrum;
+    app.draw = draw_counted;
+    for (int view = VIEW_BARS; view <= VIEW_FALL; view++) {
+        saved_t is = {VERSION, (uint8_t)view, 0};
+        stage_close();
+        os_save("settings", &is, sizeof is);
+        stage_open(&app);
+        CHECK(painted > VISIBLE * 3 / 4); /* The first one is whole. */
+        most_painted = 0;
+        for (int i = 0; i < 400; i++) {
+            static int16_t samples[HOP];
+            if (i < 200)
+                whistle(samples, HOP, i * HOP);
+            for (int k = 0; i >= 200 && k < HOP; k++)
+                samples[k] = pcm(noise() * (i / 5 % 2 ? 1 : 0.05));
+            stage_mic(samples, HOP);
+            coming = samples;
+            coming_count = HOP;
+            stage_wait(47);
+        }
+        printf("%s: at most %d pixels a picture\n", names[view], most_painted);
+        CHECK(most_painted > 0 && most_painted <= limits[view]);
+    }
+    stage_close();
+}
+
 static void test_freeze(void)
 {
     static uint16_t was[VISIBLE];
@@ -453,6 +513,7 @@ int main(void)
     test_pictures();
     test_every_tone();
     test_changes_only();
+    test_painted();
     test_freeze();
     test_keys();
     test_microphone();
