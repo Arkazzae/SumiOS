@@ -698,7 +698,7 @@ $(BUILD)/ble_bridge_251: targets/s3/tests/ble_bridge.c $(S3_BLE_AIR)
 	$(CC) $(CFLAGS) $(SAN) -DBLE_TRANSMIT=1 -DBLE_RADIO_OCTETS=251 -o $@ $(filter %.c,$^)
 
 # The passive receiver against a model of the real core's registers.
-$(BUILD)/test_s3_ble_core: targets/s3/tests/test_ble_core.c targets/s3/ble/core.c targets/s3/ble/core.h tests/test.h
+$(BUILD)/test_s3_ble_core: targets/s3/tests/test_ble_core.c targets/s3/ble/core.c targets/s3/ble/scan.c targets/s3/ble/core.h targets/s3/ble/scan.h tests/test.h
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) $(SAN) -o $@ $(filter %.c,$^)
 

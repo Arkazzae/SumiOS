@@ -32,6 +32,7 @@ Bluetooth stack.
 | [ccm.c](ccm.c) | AES-CCM for data PDUs |
 | [radio.h](radio.h) | The interface a register driver implements |
 | [core.h](core.h), [core.c](core.c) | The [passive receiver](#passive-receiver) on the real core's registers |
+| [scan.h](scan.h), [scan.c](scan.c) | A [passive scan](#passive-receiver) over the three channels, with what the front end needs |
 | [native.c](native.c) | The bond record in the native store and the board's random source |
 
 AES-128 is the software cipher in [../wifi/crypto.c](../wifi/crypto.c).
@@ -370,14 +371,23 @@ questions from the library, and name the measurement for what is left.
 channel 37, 38 or 39 and hands on advertising PDUs with a good CRC. It
 cannot advertise, scan actively or answer. The
 [notes](../radio/notes/ble.md#passive-receiver) give the sequence, the
-reason why no step transmits, and the plan for the first device run. It
-has not run on a device.
+reason why no step transmits, and the device runs. In a lab image on one
+board it has received advertising PDUs on channels 37 and 38.
 
 The caller gives it a piece of internal RAM, the set-up of the
 Bluetooth baseband, a tuner for 2402, 2426 and 2480 MHz, and five radio
-timing words. The last three are not in this repository yet: the baseband
-is not measured, the tuner belongs to the [PHY](../radio/phy), and the
-timing waits for the first reception.
+timing words.
+
+[scan.c](scan.c) is that caller. It holds the timing words, tunes
+2 MHz above the channel, takes the front end from Wi-Fi and gives it back,
+and steps through the channels. The [notes](../radio/notes/ble.md#what-a-passive-scan-needs)
+have the measurements. scan.c itself has not run on a device. Three things are
+still missing for a scan with this repository alone:
+
+* The words of the Bluetooth baseband and the gain ladder's base. The caller
+  passes them. The next device run decides which are needed.
+* A tuner in the [PHY](../radio/phy) of this branch.
+* 2482 MHz in that tuner. Without it, leave channel 39 out of `channels`.
 
 A buffer holds 255 octets although most advertising PDUs have at most 37:
 extended ones may be longer, and a damaged PDU can claim any length
@@ -429,6 +439,8 @@ Sizes come from `xtensa-esp32s3-elf-gcc` 15.2 with `-Os`
 | Native store glue | 111 |
 | Code and constants of the passive receiver | 2,859 |
 | `ble_core_t`, its state | 84 |
+| Code and constants of the scan | 1,144 |
+| `ble_scan_t`, its state with `ble_core_t` | 144 |
 | Its memory shared with the core, from the caller | 2,756 |
 | of which eight receive buffers of 272 octets | 2,176 |
 | Deepest stack: a P-256 step from `ble_poll` | about 1,450 |
@@ -523,8 +535,11 @@ The AES key schedule and encryption it shares with Wi-Fi in
   clock's wrap, damaged PDUs, a full ring, a missed, a hanging and a
   stopped event, and every failure of the start. The model counts
   anything that could transmit. It shares the notes' mistakes, if any.
+  The scan runs on the same model, which hears only 2 MHz above the channel
+  and only while both sides of the coexistence are set.
 * [ble_quiet.py](../tests/ble_quiet.py): core.c needs no function from
-  outside, and 29 copies of it, broken on purpose, fail the test above.
+  outside and scan.c only core.c. 40 copies of the two, broken on
+  purpose, fail the test above.
   Twelve of them would transmit or could.
 
 Some checks run separately:

@@ -1,11 +1,11 @@
 """Checks that the passive Bluetooth LE receiver cannot transmit.
 
-1. core.c needs nothing but the C library's memory functions: no link
-   layer, no library, no ROM routine. For the host and, if the Xtensa
+1. core.c needs nothing but the C library's memory functions, and scan.c
+   only core.c besides: no link layer, no library, no ROM routine. For the host and, if the Xtensa
    toolchain is installed, for the device.
-2. It includes no header of the link layer or of a transmitting driver.
+2. They include no header of the link layer or of a transmitting driver.
 3. test_ble_core.c, whose model counts everything that could transmit,
-   passes on core.c as it is and fails on every broken copy below. In
+   passes on both as they are and fails on every broken copy below. In
    the "blind" copies the driver's own check is removed too, so that the
    model has to notice.
 
@@ -20,9 +20,11 @@ import tempfile
 
 ROOT = Path(__file__).resolve().parents[3]
 CORE = ROOT / "targets/s3/ble/core.c"
+SCAN = CORE.with_name("scan.c")
 TEST = ROOT / "targets/s3/tests/test_ble_core.c"
 # A compiler may turn plain C into a call of any of these.
 MAY_NEED = {"memcmp", "memcpy", "memmove", "memset"}
+CORE_CALLS = {f"ble_core_{x}" for x in ("start", "listen", "poll", "stop")}
 
 BLIND = ("    if (!ble_core_quiet(c))\n        return off(c, BLE_CORE_LOUD);\n", "")
 RF_ZERO = ("wr(c, RF_TEST, 0);", "")
@@ -54,6 +56,19 @@ OTHER = [
     ("unaligned memory accepted", [(" || at & 3", "")]),
     ("a gap in the ring's segment", [("return AT_RING + 0x400;", "return AT_BUFFER;")]),
     ("version ignored", [("if (rd(c, VERSION) != BLE_CORE_VERSION)", "if (0)")]),
+]
+SCANS = [
+    ("tuned to the channel itself", [("mhz + BLE_SCAN_OFFSET_MHZ", "mhz")]),
+    ("the core's side left out", [("rd(s, CORE_COEX) | CORE_COEX_ON", "rd(s, CORE_COEX)")]),
+    ("the arbiter's side left out", [("put(s, &ARBITER[i], ARBITER[i].value);", ";")]),
+    ("the arbiter not put back", [("put(s, &ARBITER[i], s->arbiter[i]);", ";")]),
+    ("neighbouring bits overwritten", [("(rd(s, f->address) & ~f->mask) | ", "")]),
+    ("transmit fields accepted", [("a == 0x6001100cu || a == 0x60011018u || ", "")]),
+    ("transmit bits accepted", [(" && f->mask & 0x007e0000u", " && 0")]),
+    ("any register accepted", [("if (!receive_only(&config->baseband[i]))", "if (0)")]),
+    ("baseband never written", [("put(s, &s->config.baseband[i], s->config.baseband[i].value);", ";")]),
+    ("always all channels", [("while (!(s->config.channels >> (s->channel - 37) & 1));", "while (0);")]),
+    ("left on after a failed tuning", [("return r == BLE_CORE_OK ? r : off(s, r);", "return r;")]),
 ]
 
 
@@ -89,27 +104,32 @@ def symbols(tmp):
         assert needs(cc, nm, flags, control, tmp) == {"ble_ll_start"}, "the control was not seen"
         extra = needs(cc, nm, flags, CORE, tmp) - MAY_NEED
         assert not extra, f"{name}: core.c needs {sorted(extra)}"
-        print(f"{name}: core.c calls nothing outside itself")
+        extra = needs(cc, nm, flags, SCAN, tmp) - MAY_NEED - CORE_CALLS
+        assert not extra, f"{name}: scan.c needs {sorted(extra)}"
+        print(f"{name}: core.c calls nothing outside itself, scan.c only core.c")
 
 
 def includes():
     for path, allowed in ((CORE, {"core.h", "stddef.h"}),
-                          (CORE.with_suffix(".h"), {"stdbool.h", "stdint.h"})):
+                          (CORE.with_suffix(".h"), {"stdbool.h", "stdint.h"}),
+                          (SCAN, {"scan.h", "stddef.h"}), (SCAN.with_suffix(".h"), {"core.h"})):
         found = set(re.findall(r'#\s*include\s*[<"]([^>"]+)', path.read_text()))
         assert found == allowed, (path.name, found)
 
 
-def passes(tmp, source):
+def passes(tmp, source, scan):
     folder = tmp / "targets/s3/ble"
     folder.mkdir(parents=True, exist_ok=True)
     (tmp / "targets/s3/tests").mkdir(exist_ok=True)
     (folder / "core.c").write_text(source)
+    (folder / "scan.c").write_text(scan)
     shutil.copy(CORE.with_suffix(".h"), folder)
+    shutil.copy(SCAN.with_suffix(".h"), folder)
     test = tmp / "targets/s3/tests" / TEST.name
     shutil.copy(TEST, test)
     program = tmp / "test"
     run(os.environ.get("CC", "cc"), "-std=c17", "-g", "-fsanitize=address,undefined",
-        "-fno-sanitize-recover=undefined", f"-I{ROOT}/tests", test, folder / "core.c", "-o", program)
+        "-fno-sanitize-recover=undefined", f"-I{ROOT}/tests", test, folder / "core.c", folder / "scan.c", "-o", program)
     try:
         done = subprocess.run([str(program)], capture_output=True, text=True, timeout=60)
     except subprocess.TimeoutExpired:
@@ -118,20 +138,21 @@ def passes(tmp, source):
 
 
 def broken(tmp):
-    source = CORE.read_text()
-    ok, output = passes(tmp, source)
+    sources = [CORE.read_text(), SCAN.read_text()]
+    ok, output = passes(tmp, *sources)
     assert ok, output
-    copies = [(what, edits, None) for what, edits in QUIET + OTHER]
-    copies += [(f"{what}, blind", edits + [BLIND], "loud is") for what, edits in QUIET]
-    for what, edits, words in copies:
-        text = source
+    copies = [(0, what, edits, None) for what, edits in QUIET + OTHER]
+    copies += [(0, f"{what}, blind", edits + [BLIND], "loud is") for what, edits in QUIET]
+    copies += [(1, what, edits, None) for what, edits in SCANS]
+    for which, what, edits, words in copies:
+        text = sources[which]
         for old, new in edits:
             assert text.count(old) == 1, (what, old, text.count(old))
             text = text.replace(old, new)
-        ok, output = passes(tmp, text)
+        ok, output = passes(tmp, *(text if i == which else s for i, s in enumerate(sources)))
         assert not ok, f"not caught: {what}"
         assert words is None or words in output, f"caught, but not as loud: {what}\n{output}"
-    print(f"{len(copies)} broken copies of core.c are caught")
+    print(f"{len(copies)} broken copies of core.c and scan.c are caught")
 
 
 def main():

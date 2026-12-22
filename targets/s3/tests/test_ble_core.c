@@ -1,4 +1,4 @@
-/* The passive Bluetooth LE receiver against a model of the core: its
+/* The passive Bluetooth LE receiver, and the scan on top of it, against a model of the core: its
  * registers, the unit that maps exchange memory to RAM, the event table
  * and the receive ring, as ../radio/notes/ble.md describes them. The
  * model reaches memory only through the mapping registers the driver
@@ -6,13 +6,14 @@
  * transmit descriptor and every write to a register the receiver has no
  * business with. What the notes get wrong, the model gets wrong too. */
 #include "test.h"
-#include "../ble/core.h"
+#include "../ble/scan.h"
 #include <string.h>
 
 enum { DEVICE = 0x3fc90000u, WRAP = 0x10000000u };
 
 static ble_core_memory_t memory;
 static ble_core_t core;
+static ble_scan_t scan;
 
 static struct {
     uint32_t regs[0x400 / 4];
@@ -27,6 +28,10 @@ static struct {
     uint32_t start, end;
     uint16_t entry, ring;
     unsigned channel;
+    /* Only with a scan: the front end around the core. */
+    bool scanning;
+    uint32_t arbiter[3], agc;
+    unsigned refuse_mhz, deaf;
 } hw;
 
 /* Over the whole program. All three must stay 0. */
@@ -83,6 +88,8 @@ static bool expected(unsigned offset)
     for (unsigned i = 0; i < sizeof OTHERS / sizeof OTHERS[0]; i++)
         if (offset == OTHERS[i])
             return true;
+    if (hw.scanning && (offset == 0x150 || offset == 0x15c || offset == 0x160))
+        return true;
     return (offset >= 0x070 && offset <= 0x09c) || (offset >= 0x204 && offset < 0x204 + 160);
 }
 
@@ -114,7 +121,7 @@ static void kick(uint32_t value)
     unsigned hop = em16(cs + 22), index = hop & 0x3f;
     hw.channel = !(hop >> 15) ? index : index == 39 ? 37 : index + 1;
     unsigned rf = hw.channel == 37 ? 0 : hw.channel == 38 ? 12 : 39;
-    CHECK_EQ(2402 + *em((hw.regs[0x078 / 4] & 0x3fff) + rf), hw.tuned);
+    CHECK_EQ(2402 + *em((hw.regs[0x078 / 4] & 0x3fff) + rf) + (hw.scanning ? 2 : 0), hw.tuned);
     unsigned length = em16(cs + 32);
     CHECK_EQ(em16(cs + 26), 0x8000 | length);
     hw.start = em16(hw.entry + 2) | (uint32_t)em16(hw.entry + 4) << 16;
@@ -156,6 +163,8 @@ static void reg_write(void *context, unsigned offset, uint32_t value)
         hw.active = false;
         if (!hw.stuck_reset)
             value = 0;
+        hw.regs[0x150 / 4] = 0x10;
+        hw.regs[0x15c / 4] = hw.regs[0x160 / 4] = 0;
     }
     if (offset == 0x018) {
         hw.regs[0x010 / 4] &= ~value;
@@ -179,11 +188,23 @@ static void reg_write(void *context, unsigned offset, uint32_t value)
 
 static const ble_core_io_t IO = {reg_read, reg_write};
 
+/* Bluetooth has the front end: the core's side and the arbiter's. */
+static bool owned(void)
+{
+    return (hw.regs[0x150 / 4] & 0xf3) == 0xf3 && hw.regs[0x15c / 4] == 0x8888888fu &&
+           !hw.regs[0x160 / 4] && (hw.arbiter[0] & 0x0fffff01u) == 0x0c003c01u &&
+           hw.arbiter[1] >> 16 == 1600 && hw.arbiter[2] == 0x00140064u;
+}
+
 /* A PDU arrives. `error` are the bits the core sets in the status. */
 static void arrive(unsigned header, const uint8_t *payload, int rssi, unsigned error)
 {
     if (!hw.active)
         return;
+    if (hw.scanning && !owned()) {
+        hw.deaf++;
+        return;
+    }
     unsigned d = hw.ring, next = em16(d), size = header >> 8;
     if (next >> 15) {
         hw.dropped++;
@@ -492,6 +513,159 @@ static void test_quiet(void)
     check_off();
 }
 
+/* ---- the scan ---- */
+static uint32_t *around(uint32_t a)
+{
+    return a == 0x60035084u ? &hw.arbiter[0] : a == 0x60035098u ? &hw.arbiter[1] :
+           a == 0x6003509cu ? &hw.arbiter[2] : a == 0x6001c010u ? &hw.agc : NULL;
+}
+
+static uint32_t scan_read(void *context, uint32_t a)
+{
+    if (a >= BLE_CORE_BASE && a < BLE_CORE_BASE + 0x400)
+        return reg_read(context, a - BLE_CORE_BASE);
+    if (around(a))
+        return *around(a);
+    foreign++;
+    return 0;
+}
+
+static void scan_write(void *context, uint32_t a, uint32_t value)
+{
+    if (a >= BLE_CORE_BASE && a < BLE_CORE_BASE + 0x400)
+        reg_write(context, a - BLE_CORE_BASE, value);
+    else if (around(a))
+        *around(a) = value;
+    else
+        foreign++;
+}
+
+static bool scan_tune(void *context, unsigned mhz)
+{
+    CHECK(context == &hw);
+    hw.tuned = mhz;
+    return mhz != hw.refuse_mhz;
+}
+
+static const uint32_t FOUND[3] = {0xa0003202u, 0x00001234u, 0x55u};
+static const ble_scan_field_t AGC[] = {{0x6001c010u, 0x0ff0u, 0x0120u}};
+
+static ble_scan_config_t scan_config(void)
+{
+    static const ble_scan_io_t SCAN_IO = {scan_read, scan_write};
+    return (ble_scan_config_t){.context = &hw, .sink = &heard, .io = &SCAN_IO, .address = to_device,
+                               .tune = scan_tune, .receive = receive, .baseband = AGC,
+                               .baseband_count = 1, .channels = BLE_SCAN_ALL, .slots = 10};
+}
+
+static ble_core_status_t scan_start(unsigned channels)
+{
+    ble_scan_config_t c = scan_config();
+    c.channels = channels;
+    return ble_scan_start(&scan, &c, &memory);
+}
+
+static void scan_power_up(void)
+{
+    power_up();
+    hw.scanning = true;
+    memcpy(hw.arbiter, FOUND, sizeof FOUND);
+    hw.agc = 0xf00fu;
+}
+
+static void check_scan_off(void)
+{
+    CHECK(!scan.on && !scan.core.on);
+    CHECK(!memcmp(hw.arbiter, FOUND, sizeof FOUND));
+    CHECK(!hw.active);
+    CHECK_EQ(hw.regs[0] >> 8 & 1, 0);
+    CHECK_EQ(ble_scan_poll(&scan), BLE_CORE_OFF);
+}
+
+static void test_scan(void)
+{
+    static const uint8_t PDU[6] = {1, 2, 3, 4, 5, 6};
+    static const struct { unsigned mask, count, channel[3]; } PLAN[] = {
+        {BLE_SCAN_ALL, 3, {37, 38, 39}}, {BLE_SCAN_37 | BLE_SCAN_39, 2, {37, 39}}, {BLE_SCAN_38, 1, {38}}};
+    for (unsigned p = 0; p < sizeof PLAN / sizeof PLAN[0]; p++) {
+        scan_power_up();
+        CHECK_EQ(scan_start(PLAN[p].mask), BLE_CORE_OK);
+        CHECK_EQ(hw.agc, 0xf12fu);
+        CHECK_EQ(hw.arbiter[0], 0xac003c03u); /* its other bits stay */
+        CHECK_EQ(hw.arbiter[1], 0x06401234u);
+        CHECK_EQ(hw.regs[0x080 / 4], 0xab40ef00u);
+        CHECK_EQ(hw.regs[0x0e0 / 4], 0x01f4012cu);
+        for (unsigned n = 0; n < 7; n++) {
+            unsigned channel = PLAN[p].channel[n % PLAN[p].count];
+            CHECK_EQ(hw.channel, channel);
+            CHECK_EQ(hw.tuned, channel == 37 ? 2404 : channel == 38 ? 2428 : 2482);
+            CHECK_EQ(scan.channel, channel);
+            arrive(0x0600, PDU, -70, 0);
+            CHECK_EQ(ble_scan_poll(&scan), BLE_CORE_OK);
+            CHECK_EQ(heard.count, n + 1);
+            CHECK_EQ(heard.last.channel, channel);
+            CHECK_EQ(hw.kicks, n + 1);
+            advance(40);
+            CHECK_EQ(ble_scan_poll(&scan), BLE_CORE_OK);
+            CHECK_EQ(hw.kicks, n + 2);
+        }
+        CHECK_EQ(scan.core.stats.good, 7);
+        CHECK_EQ(hw.deaf, 0);
+        ble_scan_stop(&scan);
+        check_scan_off();
+    }
+}
+
+static void test_scan_failures(void)
+{
+    static const ble_scan_field_t WRONG[] = {
+        {0x6001100cu, 1, 1}, {0x60011018u, 1, 1}, {0x60011008u, 1u << 17, 0}, {0x60011008u, 1u << 22, 0},
+        {0x60006120u, 1, 1}, {0x60031100u, 1, 1}, {0x600110e0u, 1, 1}, {0x6001c1ccu, 1, 1},
+        {0x6001c011u, 1, 1}, {0x6001c010u, 1, 3}};
+    for (unsigned i = 0; i < sizeof WRONG / sizeof WRONG[0]; i++) {
+        scan_power_up();
+        ble_scan_config_t c = scan_config();
+        c.baseband = &WRONG[i];
+        CHECK_EQ(ble_scan_start(&scan, &c, &memory), BLE_CORE_BAD_ARGS);
+        check_scan_off();
+    }
+    scan_power_up();
+    CHECK_EQ(scan_start(0), BLE_CORE_BAD_ARGS);
+    CHECK_EQ(scan_start(8), BLE_CORE_BAD_ARGS);
+    ble_scan_config_t c = scan_config();
+    c.slots = 0;
+    CHECK_EQ(ble_scan_start(&scan, &c, &memory), BLE_CORE_BAD_ARGS);
+    c = scan_config();
+    c.tune = NULL;
+    CHECK_EQ(ble_scan_start(&scan, &c, &memory), BLE_CORE_BAD_ARGS);
+    check_scan_off();
+
+    hw.regs[1]++;
+    CHECK_EQ(scan_start(BLE_SCAN_ALL), BLE_CORE_WRONG_CORE);
+    check_scan_off();
+    scan_power_up();
+    hw.refuse_mhz = 2404;
+    CHECK_EQ(scan_start(BLE_SCAN_ALL), BLE_CORE_NO_RADIO);
+    CHECK_EQ(hw.kicks, 0);
+    check_scan_off();
+    /* A later channel cannot be tuned. */
+    scan_power_up();
+    hw.refuse_mhz = 2428;
+    CHECK_EQ(scan_start(BLE_SCAN_ALL), BLE_CORE_OK);
+    advance(40);
+    CHECK_EQ(ble_scan_poll(&scan), BLE_CORE_NO_RADIO);
+    CHECK_EQ(hw.kicks, 1);
+    check_scan_off();
+    /* The core fails, and a transmit interrupt. */
+    for (unsigned bit = 1; bit <= 8; bit += 7) {
+        scan_power_up();
+        CHECK_EQ(scan_start(BLE_SCAN_ALL), BLE_CORE_OK);
+        hw.regs[0x010 / 4] |= 1u << bit;
+        CHECK_EQ(ble_scan_poll(&scan), bit == 1 ? BLE_CORE_SENT : BLE_CORE_FAULT);
+        check_scan_off();
+    }
+}
+
 int main(void)
 {
     test_start();
@@ -500,6 +674,8 @@ int main(void)
     test_errors();
     test_events();
     test_quiet();
+    test_scan();
+    test_scan_failures();
     CHECK_EQ(loud, 0);
     CHECK_EQ(foreign, 0);
     CHECK_EQ(unmapped, 0);
