@@ -465,12 +465,12 @@ module's memory needs entries for all 40 channels and for 2 MHz above each.
 
 Steps in order. Steps 1 to 3 transmit nothing.
 
-1. On the computer: a driver behind [radio.h](../../ble/radio.h), made from core.c, with
+1. Done, see [Peripheral driver](#peripheral-driver). On the computer: a driver behind [radio.h](../../ble/radio.h), made from core.c, with
    transmit descriptors and the control structures of FORMAT 4 and 3, against the
    model. Transmitting stays off at compile time.
 2. Done in run 8. Device, receive only: the passive scan with bit 25 clear and the
    hop memory filled. The core steps up by 2 MHz itself.
-3. Device, receive only: interrupt source 8 instead of polls, the lead, the clock's error and
+3. Run 9 answered the lead, the interrupt and the clock, run 10 asks for the rest. Device, receive only: interrupt source 8 instead of polls, the lead, the clock's error and
    an event that starts at a given microsecond.
 4. **Needs the maintainer's approval, like every step after it.** The transmit half of the PHY for
    Bluetooth: calibration, power, the transmit half of the baseband. A calibration
@@ -1386,7 +1386,8 @@ code of `825257d5`, one board, one start):
 - **The 962 µs of the hop module are not deaf time.** What is bounded is the time
   after the *start* of an event, and only to 0.1 ms. The core tunes before the
   start. Between receiving and sending it applies its step (bits 23:20 against
-  19:16 of `0x6000E0C4`) inside T_IFS. No receive-only run can see that.
+  19:16 of `0x6000E0C4`) inside T_IFS. No receive-only run can see that. What it
+  means for the driver is in [Tuning inside T_IFS](#tuning-inside-t_ifs).
 - **A late event is silent.** The driver needs a time limit of its own and has to
   take the entry back. Whether an entry in state 1 can still start later is not
   known, so a driver that transmits must not leave one behind.
@@ -1440,6 +1441,72 @@ or the window reaches to both sides of the start, the numbers show it.
 Silence rests on the status bit, the pbus lines and the argument above.
 A second radio that watches 2402, 2426 and 2480 MHz would prove it from
 outside.
+
+## Peripheral driver
+
+[peripheral.c](../../ble/peripheral.c) advertises and holds one connection, behind
+[radio.h](../../ble/radio.h). It exists only with `S3_BLE_TX=1`, in host tests. The model
+it runs on, [ble_registers.c](../../tests/ble_registers.c), is made from these notes. **What the notes get
+wrong, the model gets wrong too.** Nothing here has been on a board.
+
+| Part | How | Evidence |
+| --- | --- | --- |
+| Advertising | FORMAT 4, one channel per event, 8 slots. Two transmit descriptors in a circle, ADV_IND and SCAN_RSP | `[static]` |
+| Connection | FORMAT 3. The link layer's channel goes in with a hop of 5 undone and a full map, so the core's own step ends on it | `[static]` for the fields, `[hypothesis]` for the result |
+| Sending | The PDUs as a list whose end is a finished descriptor. NESN, SN and LASTEMPTY go in before the event and come out after it | `[static]`, `[hypothesis]` that they are current after each event |
+| Anchor | The first descriptor's timestamp minus 40 µs. The receive path's delay is not taken off | `[static]` |
+| Start | The kick comes at least 175 µs ahead, from the core's half-µs timer | `[measured]`: 155 µs is enough (`20261222-053316-timed`) |
+| Late | The clock is read right before the kick. Too late is reported as missed and never given to the core | `[measured]` that the core says nothing about it |
+| Time limit | 2.5 ms after the event's last slot the core is reset. What the peer already has acknowledged stays, and the connection goes on | The need is `[measured]`, the reset in a connection `[hypothesis]` |
+
+### Tuning inside T_IFS
+
+Run 9 bounds the deaf time after a start to its bins of 0.1 ms. That is one constant,
+`BLE_PERIPHERAL_DEAF_US` = 100, in the driver, which opens every window earlier by it and
+makes it as much longer. The model has its own and refuses each packet that
+begins inside it. With 150 µs there no CONNECT_IND is heard and no second packet in an event.
+
+The 962 µs for which the hop module says *busy* were not deaf, so they do not count
+against T_IFS. But the run saw only tuning *before* an event. Within T_IFS the core
+goes from receiving at +2 MHz to sending on the channel, and back:
+
+- It does this step itself, from bits 23:20 and 19:16 of `0x6000E0C4` and the entries
+  2 MHz apart, without software `[static]`, for receiving `[measured]`. Software could
+  not do it: a search takes 810 µs.
+- If the step should turn out too slow, the notes know one other way: equal
+  steps for both directions, which leaves the PLL alone inside an event.
+  Then the receiver's 2 MHz have to come from elsewhere, and with a step of 0 or 4 in
+  reception it heard nothing (run 8). So this needs work in the PHY, not here.
+- Whether the PLL has settled when the first bit goes out shows only with a transmitter
+  and a second receiver: step 5 for the frequency, step 6 for the 150 µs.
+
+### What the driver assumes
+
+Each is a switch in the model unless the last column says otherwise.
+
+| Open | The driver | Tested with |
+| --- | --- | --- |
+| Does CS `+26` count 1 or 2 µs? | Takes 1, so at 2 its windows are twice as long: more current, nothing lost | Both |
+| Does an advertising event end after its response window, or last 8 slots? | Waits for the end of the event | Both |
+| Is a repeated packet reported? | Follows NESN itself and drops it. If the first packet of an event was not reported, a later one is not taken for the anchor: it comes 460 µs or more after | Both |
+| What does the core do with no free buffer? | Has twice as many buffers as the link layer. Expects the acknowledgement in the header to count, as the link layer does | Both. If nothing counts, a flood of requests on a lossy link ends by supervision timeout |
+| Does a reset set the core's clock back? | Counts the time of the reset if the clock ran on. Otherwise a running connection is lost after a stall and the next one works | Both |
+| Can an entry in state 1 still start late? | Never leaves one behind | The model calls it an error |
+| Does the core count the CCM counters in the control structure? | Reads them back from there | Only that it does |
+| Bit 5 of CS `+0` and bit 11 of CS `+2`, which the scan needs or sets | Leaves them 0. What the library sets here was not looked up | No |
+| Does bit 25 of `+0x000` end an advertising event at once? | Asks for it and waits for the end | Both |
+
+### What is missing before step 5
+
+- **The PHY's word.** [txpower.h](../phy/txpower.h) states power for Wi-Fi rates only. The driver needs a
+  statement for Bluetooth: quarter dBm at a frequency and a gain, ended by
+  `phy_hop_fill`. That belongs to step 4. The driver asks right before the kick. If the
+  statement ends in the 175 µs until the start, only the PHY's own hold on the
+  transmitter stops the packet.
+- **The transmit half of the timing**, `+0x080` to `+0x09C`, and the gain in CS `+24`. The
+  library's tables are not copied. T_IFS of 150 ± 2 µs depends on them.
+- The delay of the receive path. Until it is known every anchor is late by it.
+- The longest time that the system holds interrupts off. `latency` is the caller's.
 
 ## Open questions
 

@@ -4,10 +4,11 @@ This folder holds the hardware-independent part of Bluetooth LE for the
 native ESP32-S3 build, the host and the link layer: a peripheral that is
 a keyboard, a mouse and media keys over HID over GATT, like the release's
 NimBLE peripheral in [bluetooth.c](../../../components/radio/src/bluetooth.c).
-It has no register driver for the link yet, only a
-[passive receiver](#passive-receiver), and the link layer refuses to
-advertise unless it is built with `BLE_TRANSMIT=1`, which only the host
-tests do. The code is not linked into any firmware image.
+On a board only the [passive receiver](#passive-receiver) has run. The
+[driver for the link](#peripheral-driver) has run against a model of the
+registers. It is empty unless it is built with `S3_BLE_TX=1`, and the link
+layer refuses to advertise without `BLE_TRANSMIT=1`. Only host tests set
+either. The code is not linked into any firmware image.
 
 It is written from the Bluetooth Core Specification 5.4 (Vol 3 Parts A,
 C, F, G and H, Vol 4 Part E, Vol 6 Part B), HOGP 1.0, HIDS 1.0, DIS 1.1,
@@ -33,6 +34,7 @@ Bluetooth stack.
 | [radio.h](radio.h) | The interface a register driver implements |
 | [core.h](core.h), [core.c](core.c) | The [passive receiver](#passive-receiver) on the real core's registers |
 | [scan.h](scan.h), [scan.c](scan.c) | A [passive scan](#passive-receiver) over the three channels, with what the front end needs |
+| [peripheral.h](peripheral.h), [peripheral.c](peripheral.c) | The [driver](#peripheral-driver) for advertising and connections, off at compile time |
 | [native.c](native.c) | The bond record in the native store and the board's random source |
 
 AES-128 is the software cipher in [../wifi/crypto.c](../wifi/crypto.c).
@@ -329,6 +331,8 @@ The host does not use or need these:
 
 The [notes](../radio/notes/ble.md#answers-for-the-link-layer) answer these
 questions from the library, and name the measurement for what is left.
+What the driver assumes where nothing is measured is in
+[Peripheral driver](../radio/notes/ble.md#peripheral-driver).
 
 1. FORMAT codes of the advertising and the peripheral connection event.
 2. Whether the core answers a SCAN_REQ by itself, and only one to our
@@ -364,6 +368,39 @@ questions from the library, and name the measurement for what is left.
 17. Radio delays that give a T_IFS of 150 ± 2 µs, and the TX power index.
 18. Alignment the core wants for buffers in mapped memory, and whether
     the CPU may write a control structure between events.
+
+## Peripheral driver
+
+[peripheral.c](peripheral.c) implements [radio.h](radio.h) on the core's
+registers. It has never run on a board and nothing it sends has been on the
+air. Two things must come together before it sends:
+
+* the build has `S3_BLE_TX=1`. Without it the object file is that of an empty
+  source, which [ble_quiet.py](../tests/ble_quiet.py) checks for the computer and the
+  device;
+* the PHY vouches for the output power. `ble_peripheral_start()` holds the
+  transmitter off, has the channels stored, asks for a new statement and then
+  for the power at each of the 40 channels. Every event asks again for its own. The
+  order is the driver's, because storing the channels ends any earlier
+  statement. The Bluetooth half of the PHY does not exist yet, so nobody can vouch.
+
+The transmit timing words are not known either, and it refuses to start
+without them.
+
+An event waits in software until 200 µs and the longest interrupt delay
+before its start. So most can be cancelled without the core. Once the core
+has it, only its end, its own time limit or a reset ends it. `ble_peripheral_stop()` is
+for the shell: it holds the transmitter off first, then resets the core and
+clears the key. It works at any moment, also in the middle of a packet.
+
+The driver takes 5.8 KB of code, 168 octets of state and 3,404 octets that the
+core reads and writes. The [notes](../radio/notes/ble.md#peripheral-driver)
+have the assumptions behind it.
+
+Tests: [test_ble_peripheral.c](../tests/test_ble_peripheral.c) and the
+central of [test_ble_air.py](../tests/test_ble_air.py), both on a
+[model of the registers](../tests/ble_registers.h). [ble_tx_mutants.py](../tests/ble_tx_mutants.py)
+breaks the driver in one place at a time and expects a failure.
 
 ## Passive receiver
 
