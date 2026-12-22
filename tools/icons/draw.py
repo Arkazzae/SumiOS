@@ -351,6 +351,11 @@ def done():
     return solid(line((4.6, 16.4), (12.6, 24.4), (27.6, 8.4), width=4.4))
 
 
+def card():
+    body = polygon([(5, 2.6), (20, 2.6), (27, 9.6), (27, 29.4), (5, 29.4)], 2.6)
+    return solid(body) + cut(*[box(x, 9.2, x + CUT, 15.8) for x in (8.5, 14.5, 20.5)])
+
+
 def moon():
     cx, cy, r, sx, sy, sr = 16, 16, 13, 22.4, 11.2, 10
     d = math.hypot(sx - cx, sy - cy)
@@ -368,7 +373,7 @@ ICONS = {
     "settings": settings, "radio": radio, "wifi": wifi, "wifi-2": lambda: wifi(2), "wifi-1": lambda: wifi(1),
     "battery": battery, "bluetooth": bluetooth, "lock": lock, "search": search, "sound": sound, "mute": mute, "install": install,
     "timer": timer, "play": play, "pause": pause, "next": following, "previous": previous, "file": file,
-    "text": text, "send": send, "done": done, "moon": moon,
+    "text": text, "send": send, "done": done, "moon": moon, "card": card,
 }
 
 
