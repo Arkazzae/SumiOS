@@ -1438,6 +1438,44 @@ What differs from the rule of run 9, and why:
 The run counts under the same conditions as run 9. If the first close ends the listening
 or the window reaches to both sides of the start, the numbers show it.
 
+**Run 10 stopped and decides nothing** (`20261222-070251-windows`). The 43rd event with 16,383 units did not
+end within 3 ms after its time, and the image halted there. 282 events before it had ended.
+What the log says and does not say:
+
+- Our count is not the cause, as far as the source and a model of it show: the interrupt log
+  holds 32 and events of more than 100 interrupts pass in the model, the time limit is that of the 42
+  events before.
+- The halt printed neither the entry's state nor the status, so *no end* and *an end that
+  never reached us* cannot be told apart.
+- None of the 282 events left 8 descriptors, and there are 8 buffers. At 16,383 units an event left
+  a mean of 4.7, and 4 to 12 % of them should have filled the ring: 2 to 5 of 43. So
+  the lost one was probably the first with all buffers full `[hypothesis]`. Against it: in run 9
+  windows that close filled the ring in more than 100 events, and those ended.
+- The driver and core.c do not rely on an end. Both reset the core when their own time is over.
+
+**Run 11** asks the same again, and why. Product code, PHY and written registers are those of run 10. An event
+without an end no longer stops the run: it is looked at three times (when it is missed, 5 ms later,
+and 5 ms after its buffers were given back), then a reset takes it away. Each look reads the entry's
+state, descriptors, interrupts, raw status, error and receive pointer. A halt now
+prints the transmit lines and all status bits seen.
+
+| Trial | Change against run 10 |
+| --- | --- |
+| `window` | The two longest events take 27.5 and 37.5 ms instead of 50 and 82.5, so that fewer hear a PDU before the first close. One window of 2 µs per unit still fits |
+| `same`, `hop`, `late` | None |
+| `closes` | New. 48 events of 50 ms, 500 units: windows that close fill the ring |
+| `mixed` | New. 40 events of 250 ms, 16,383 units: both fill it |
+| `pdus` | New. 32 events of 400 ms with one window: only PDUs can fill it |
+
+The rules for WINDOW, START, RUNNING and LATE are those of run 10, with every limit. An event without an
+end has no part in them. The run counts under the same conditions too, and it must have gone
+through all trials. One rule is new:
+
+| Answer | Condition | Consequence |
+| --- | --- | --- |
+| Ends | At least 40 events that filled all buffers, 10 of them in `pdus`, and 300 that did not | *Every one ended*: run 10 stays unexplained and the time limits stay. *Only full ones did not*: a driver has to keep a buffer free, and its time limit catches the rest. *Others too*: every event needs the limit, and a connection will lose events |
+| Later | For each event without an end | The entry's state tells an end that did not reach us from none. An end after buffers came back means that the core waits for one |
+
 Silence rests on the status bit, the pbus lines and the argument above.
 A second radio that watches 2402, 2426 and 2480 MHz would prove it from
 outside.
@@ -1490,6 +1528,8 @@ Each is a switch in the model unless the last column says otherwise.
 | Does an advertising event end after its response window, or last 8 slots? | Waits for the end of the event | Both |
 | Is a repeated packet reported? | Follows NESN itself and drops it. If the first packet of an event was not reported, a later one is not taken for the anchor: it comes 460 µs or more after | Both |
 | What does the core do with no free buffer? | Has twice as many buffers as the link layer. Expects the acknowledgement in the header to count, as the link layer does | Both. If nothing counts, a flood of requests on a lossy link ends by supervision timeout |
+| Does an event end when a packet took the last buffer? | Resets the core 2.5 ms after the event's time and goes on. The host's task may sleep meanwhile | Both |
+| How does it know that the peer is there while no buffer is free? | LASTEMPTY goes in as 0 and comes back as 1 if the core has answered | Only that it does |
 | Does a reset set the core's clock back? | Counts the time of the reset if the clock ran on. Otherwise a running connection is lost after a stall and the next one works | Both |
 | Can an entry in state 1 still start late? | Never leaves one behind | The model calls it an error |
 | Does the core count the CCM counters in the control structure? | Reads them back from there | Only that it does |
