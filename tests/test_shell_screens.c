@@ -76,7 +76,7 @@ static void app(int i, const char *l, shell_app_t *out)
 
 static link_t link;
 static live_play_t playing;
-static shell_config_t config = {app, 7, "0.1.0", &link, true, &playing, NULL, NULL};
+static shell_config_t config = {app, 7, true, "0.1.0", &link, &playing, NULL, NULL, NULL};
 static uint8_t face; /* The look of home for start. */
 
 static void press(shell_t *sh, uint16_t code, int64_t now)
@@ -273,6 +273,80 @@ static void settings(void)
     snprintf(name, sizeof name, "settings-erase-again-%s", language);
     show(name, &sh, walk + 1000 * MS);
     CHECK(sh.dialog_open);
+}
+
+/* What a build adds that takes its updates from the card: its rows of Settings and their pages. */
+static bool last_error(char id[LIVE_ID], char report[SHELL_REPORT])
+{
+    snprintf(id, LIVE_ID, "Snake");
+    snprintf(report, SHELL_REPORT,
+             "0.1.0-alpha.6 cause 28\nPC 0x42021A3C\nRA 0x8202B1F0\nVA 0x00000008\nup 00:12:41");
+    return true;
+}
+
+static void own_device(void)
+{
+    shell_t sh;
+    start(&sh, true);
+    link.wifi.on = link.bluetooth.on = false;
+    link.fixed_firmware = link.card_update = link.usb_portal = true;
+    link.internet = link.drive.available = true;
+    link.device = (link_device_t){240, true, true, LINK_MOTION_STARTING, {0}};
+    config.version = "0.1.0-alpha.6";
+    config.error = last_error;
+    press(&sh, OS_KEY_RIGHT, 0);
+    press(&sh, OS_KEY_LEFT, 0);
+    press(&sh, OS_KEY_ENTER, 0);
+    times(&sh, OS_KEY_DOWN, 30);
+    moment("device-settings", &sh);
+    press(&sh, OS_KEY_UP, 0);
+    press(&sh, OS_KEY_ENTER, 0);
+    moment("device-portal", &sh);
+    press(&sh, OS_KEY_ESC, 0);
+    press(&sh, OS_KEY_UP, 0);
+    press(&sh, OS_KEY_ENTER, 0);
+    moment("device-update", &sh);
+    static const struct {
+        const char *name;
+        uint8_t why;
+    } whys[] = {{"device-update-no-file", LINK_UPDATE_NO_FILE},
+                {"device-update-no-card", LINK_UPDATE_NO_CARD},
+                {"device-update-format", LINK_UPDATE_CARD_FORMAT},
+                {"device-update-invalid", LINK_UPDATE_INVALID}};
+    for (int i = 0; i < 4; i++) {
+        link.update = (link_update_t){.state = LINK_UPDATE_FAILED, .why = whys[i].why};
+        shell_link(&sh);
+        moment(whys[i].name, &sh);
+    }
+    link.update = (link_update_t){0};
+    press(&sh, OS_KEY_ESC, 0);
+    press(&sh, OS_KEY_UP, 0);
+    press(&sh, OS_KEY_ENTER, 0);
+    CHECK(shell_device_shown(&sh));
+    moment("device-top", &sh);
+    times(&sh, OS_KEY_DOWN, 8);
+    moment("device-parts", &sh);
+    press(&sh, OS_KEY_ENTER, 0);
+    CHECK(shell_error_shown(&sh));
+    moment("device-error", &sh);
+    press(&sh, OS_KEY_ESC, 0);
+    config.error = NULL;
+    link.device.screen = link.device.keyboard = false;
+    press(&sh, OS_KEY_UP, 0);
+    moment("device-no-answer", &sh);
+    press(&sh, OS_KEY_ENTER, 0);
+    CHECK(shell_motion_shown(&sh));
+    moment("device-motion-starting", &sh);
+    link.device.motion = LINK_MOTION_ON;
+    link.device.tilt[0] = 12;
+    link.device.tilt[1] = -87;
+    link.device.tilt[2] = 1004;
+    shell_link(&sh);
+    moment("device-motion", &sh);
+    link.device.motion = LINK_MOTION_FAILED;
+    shell_link(&sh);
+    moment("device-motion-failed", &sh);
+    config.version = "0.1.0";
 }
 
 /* Names from the air as they come: cut with an ellipsis, a zero shown as a box, broken UTF-8. */
@@ -1226,6 +1300,7 @@ int main(void)
         first_start();
         settings();
         update_page();
+        own_device();
         portal();
         usb_portal();
         drive();

@@ -1,0 +1,231 @@
+/* The rows of Settings and their pages in a build that takes its updates from the memory card: what
+ * the device says of its parts, the motion sensor, the last error, the update and the portal. */
+#include <string.h>
+
+#include "../components/shell/src/internal.h"
+#include "test.h"
+
+static const char *const apps[] = {"Clock", "Files", "Music", "Snake"};
+
+static void app(int i, const char *language, shell_app_t *out)
+{
+    (void)language;
+    *out = (shell_app_t){apps[i], apps[i], gfx_icon_clock.data, 0, apps[i]};
+}
+
+/* The last error, of an app, of one that is gone or of the system. */
+static bool failed;
+static const char *culprit;
+
+static bool last_error(char id[LIVE_ID], char report[SHELL_REPORT])
+{
+    if (!failed)
+        return false;
+    snprintf(id, LIVE_ID, "%s", culprit);
+    snprintf(report, SHELL_REPORT, "0.1.0 cause 28\nPC 0x42001234\n\nup 00:00:12");
+    return true;
+}
+
+static link_t link;
+static live_play_t playing;
+static shell_config_t config = {app, 4, false, "0.1.0", &link, &playing, NULL, NULL, last_error};
+static uint8_t layer[GFX_STRIDE_WHITE4(GFX_W) * GFX_H];
+
+static void press(shell_t *sh, uint16_t code)
+{
+    shell_key(sh, (os_key_t){code, 0, OS_PRESS}, 0);
+    shell_key(sh, (os_key_t){code, 0, OS_RELEASE}, 0);
+}
+
+static void draw(shell_t *sh)
+{
+    gfx_surface_t s;
+    gfx_scene_t scene;
+    gfx_surface_init(&s, layer, GFX_W, GFX_H, GFX_WHITE4);
+    shell_draw(sh, &s, &scene, 0);
+    CHECK(scene.white == layer);
+}
+
+static int asked(shell_t *sh)
+{
+    link_request_t r;
+    return shell_request(sh, &r) ? (int)r.ask : -1;
+}
+
+static int page(const shell_t *sh)
+{
+    return sh->pages[sh->depth - 1];
+}
+
+static int row(const shell_t *sh)
+{
+    return sh->rows[sh->depth - 1];
+}
+
+static int row_of(shell_t *sh, int what, int page)
+{
+    item_t it;
+    for (int i = 0; item(sh, page, i, &it, 0); i++)
+        if (it.what == what)
+            return i;
+    return -1;
+}
+
+static void walk_to(shell_t *sh, int what)
+{
+    int at = row_of(sh, what, page(sh));
+    CHECK(at >= 0);
+    while (row(sh) < at)
+        press(sh, OS_KEY_DOWN);
+    while (row(sh) > at)
+        press(sh, OS_KEY_UP);
+}
+
+static const char *value_of(shell_t *sh, int what)
+{
+    static char text[64];
+    item_t it;
+    int at = row_of(sh, what, page(sh));
+    CHECK(at >= 0);
+    if (at < 0 || !item(sh, page(sh), at, &it, 0) || !it.row.value)
+        return "";
+    snprintf(text, sizeof text, "%s", it.row.value);
+    return text;
+}
+
+/* Every row by keys alone, in a language. */
+static void device_rows(const char *language)
+{
+    shell_t sh;
+    shell_settings_t s = {"en", 7, 5, 1, 0, true, true, true, true, true, 0, false,
+                         SHELL_ICONS_CLASSIC};
+    memcpy(s.language, language, 3);
+    link = (link_t){.flash_free = 2112, .card_free = LINK_NO_CARD};
+    link.wifi.connected = link.bluetooth.connected = -1;
+    link.fixed_firmware = link.card_update = link.usb_portal = true;
+    link.device = (link_device_t){240, true, true, LINK_MOTION_OFF, {0}};
+    config.error = last_error;
+    failed = false;
+    shell_start(&sh, &config, &s);
+    press(&sh, OS_KEY_RIGHT);
+    press(&sh, OS_KEY_LEFT);
+    press(&sh, OS_KEY_ENTER);
+    CHECK(sh.screen == SHELL_SETTINGS && sh.depth == 1);
+
+    /* The portal and a file from a script are views of the system's own: the row stays. */
+    walk_to(&sh, ROW_PORTAL);
+    press(&sh, OS_KEY_ENTER);
+    CHECK_EQ(page(&sh), PAGE_PORTAL);
+    CHECK_EQ(items(&sh, PAGE_PORTAL), 2);
+    press(&sh, OS_KEY_ENTER);
+    CHECK_EQ(asked(&sh), LINK_PORTAL_VIEW);
+    press(&sh, OS_KEY_DOWN);
+    press(&sh, OS_KEY_ENTER);
+    CHECK_EQ(asked(&sh), LINK_SCRIPT);
+    CHECK(page(&sh) == PAGE_PORTAL && row(&sh) == 1);
+    press(&sh, OS_KEY_ESC);
+
+    /* An update waits for Enter, as looking at the card stops the music. */
+    walk_to(&sh, ROW_UPDATE);
+    press(&sh, OS_KEY_ENTER);
+    CHECK(shell_update_shown(&sh));
+    CHECK_EQ(asked(&sh), -1);
+    draw(&sh);
+    press(&sh, OS_KEY_ENTER);
+    CHECK_EQ(asked(&sh), LINK_UPDATE_LOOK);
+    for (int why = LINK_UPDATE_NO_FILE; why <= LINK_UPDATE_INVALID; why++) {
+        link.update = (link_update_t){.state = LINK_UPDATE_FAILED, .why = (uint8_t)why};
+        shell_link(&sh);
+        draw(&sh);
+        press(&sh, OS_KEY_ENTER);
+        CHECK_EQ(asked(&sh), LINK_UPDATE_LOOK);
+    }
+    link.update = (link_update_t){.state = LINK_UPDATE_FOUND, .version = "1.4.3", .card = true};
+    shell_link(&sh);
+    press(&sh, OS_KEY_ENTER);
+    CHECK_EQ(asked(&sh), LINK_UPDATE_INSTALL);
+    link.update.state = LINK_UPDATE_INSTALLING;
+    shell_link(&sh);
+    press(&sh, OS_KEY_ESC);
+    CHECK_EQ(asked(&sh), LINK_UPDATE_STOP);
+    link.update = (link_update_t){0};
+    shell_link(&sh);
+    if (shell_update_shown(&sh))
+        press(&sh, OS_KEY_ESC);
+    CHECK_EQ(page(&sh), PAGE_MAIN);
+    while (asked(&sh) >= 0)
+        ;
+
+    /* This device: what the parts say, and Erase stays the last. */
+    walk_to(&sh, ROW_DEVICE);
+    press(&sh, OS_KEY_ENTER);
+    CHECK_EQ(items(&sh, PAGE_DEVICE), 10);
+    CHECK_EQ(row_of(&sh, ROW_ERASE, PAGE_DEVICE), 9);
+    CHECK_EQ(row_of(&sh, ROW_TEST_VERSIONS, PAGE_DEVICE), -1);
+    CHECK(!strcmp(value_of(&sh, ROW_CHIP), "240 MHz"));
+    CHECK(!strcmp(value_of(&sh, ROW_SCREEN), "240 × 135"));
+    CHECK(!strcmp(value_of(&sh, ROW_KEYBOARD), text_in(language, TEXT_WORKS)));
+    link.device.screen = link.device.keyboard = false;
+    CHECK(!strcmp(value_of(&sh, ROW_SCREEN), text_in(language, TEXT_NO_ANSWER)));
+    CHECK(!strcmp(value_of(&sh, ROW_KEYBOARD), text_in(language, TEXT_NO_ANSWER)));
+
+    /* Without an error the row says so and does not open. */
+    CHECK(!strcmp(value_of(&sh, ROW_ERROR), text_in(language, TEXT_NO_ERROR)));
+    walk_to(&sh, ROW_ERROR);
+    press(&sh, OS_KEY_ENTER);
+    CHECK_EQ(page(&sh), PAGE_DEVICE);
+    failed = true;
+    static const char *const from[][2] = {{"", "SumiOS"}, {"gone-app", "gone-app"}};
+    for (int i = 0; i < 2; i++) {
+        culprit = from[i][0];
+        CHECK(!strcmp(value_of(&sh, ROW_ERROR), from[i][1]));
+    }
+    culprit = apps[3];
+    CHECK(!strcmp(value_of(&sh, ROW_ERROR), apps[3]));
+    press(&sh, OS_KEY_ENTER);
+    CHECK(shell_error_shown(&sh));
+    draw(&sh);
+    press(&sh, OS_KEY_ENTER);
+    CHECK(shell_error_shown(&sh));
+    press(&sh, OS_KEY_ESC);
+    CHECK(page(&sh) == PAGE_DEVICE && row(&sh) == row_of(&sh, ROW_ERROR, PAGE_DEVICE));
+
+    /* The motion sensor runs while its page shows. */
+    walk_to(&sh, ROW_MOTION);
+    CHECK(!shell_motion_shown(&sh));
+    press(&sh, OS_KEY_ENTER);
+    CHECK(shell_motion_shown(&sh));
+    CHECK_EQ(items(&sh, PAGE_MOTION), 1);
+    link.device.motion = LINK_MOTION_ON;
+    link.device.tilt[2] = -1004;
+    CHECK_EQ(items(&sh, PAGE_MOTION), 3);
+    press(&sh, OS_KEY_DOWN);
+    press(&sh, OS_KEY_DOWN);
+    item_t z;
+    CHECK(item(&sh, PAGE_MOTION, 2, &z, 0) && !strcmp(z.row.value, "-1004 mg"));
+    /* It stops answering with the last axis chosen. */
+    link.device.motion = LINK_MOTION_FAILED;
+    shell_link(&sh);
+    CHECK_EQ(row(&sh), 0);
+    CHECK(item(&sh, PAGE_MOTION, 0, &z, 0) &&
+          !strcmp(z.row.label, text_in(language, TEXT_NO_ANSWER)));
+    draw(&sh);
+    shell_go_home(&sh);
+    CHECK(!shell_motion_shown(&sh));
+
+    /* Without what the parts say, the page is as before. */
+    link.device = (link_device_t){0};
+    link.fixed_firmware = link.card_update = link.usb_portal = false;
+    config.error = NULL;
+    failed = false;
+    press(&sh, OS_KEY_ENTER);
+    shell_go_home(&sh);
+    CHECK_EQ(items(&sh, PAGE_DEVICE), 6);
+}
+
+int main(void)
+{
+    device_rows("en");
+    device_rows("pl");
+    TEST_END();
+}

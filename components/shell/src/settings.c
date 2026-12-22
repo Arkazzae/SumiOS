@@ -30,7 +30,8 @@ static const uint16_t TITLES[] = {
     [PAGE_LANGUAGE] = TEXT_LANGUAGE_TITLE, [PAGE_DEVICE] = TEXT_THIS_DEVICE,
     [PAGE_NETWORKS] = TEXT_ADD_NETWORK,    [PAGE_ZONES] = TEXT_ZONE_TITLE,
     [PAGE_UPDATE] = TEXT_UPDATE,           [PAGE_PORTAL] = TEXT_PORTAL,
-    [PAGE_DISPLAY] = TEXT_DISPLAY,
+    [PAGE_DISPLAY] = TEXT_DISPLAY,         [PAGE_MOTION] = TEXT_MOTION,
+    [PAGE_ERROR] = TEXT_LAST_ERROR,
 };
 
 text_t row_text(int what)
@@ -175,7 +176,7 @@ static void main_value(const shell_t *sh, int what, item_t *it, int64_t at)
         break;
     }
     case ROW_PORTAL:
-        value = text_in(l, portal_on(link) ? TEXT_WIFI_ON : TEXT_WIFI_OFF);
+        value = link->usb_portal ? NULL : text_in(l, portal_on(link) ? TEXT_WIFI_ON : TEXT_WIFI_OFF);
         break;
     case ROW_INTERNET:
     case ROW_DRIVE:
@@ -286,41 +287,132 @@ static bool time_item(const shell_t *sh, int i, item_t *it, int64_t at)
     return false;
 }
 
+static bool shown(const shell_t *sh, int page)
+{
+    return sh->screen == SHELL_SETTINGS && sh->depth && sh->pages[sh->depth - 1] == page;
+}
+
 bool shell_device_shown(const shell_t *sh)
 {
-    return sh->screen == SHELL_SETTINGS && sh->depth && sh->pages[sh->depth - 1] == PAGE_DEVICE;
+    return shown(sh, PAGE_DEVICE);
+}
+
+bool shell_motion_shown(const shell_t *sh)
+{
+    return shown(sh, PAGE_MOTION);
+}
+
+bool shell_update_shown(const shell_t *sh)
+{
+    return shown(sh, PAGE_UPDATE);
+}
+
+bool shell_error_shown(const shell_t *sh)
+{
+    return shown(sh, PAGE_ERROR);
+}
+
+/* The rows about the device, in their order. */
+static const struct {
+    uint16_t name; /* A text_t. */
+    uint8_t what, kind;
+} DEVICE[] = {
+    {TEXT_BATTERY, ROW_BATTERY, KIND_VALUE},
+    {TEXT_FREE_MEMORY, ROW_FREE, KIND_VALUE},
+    {TEXT_MEMORY_CARD, ROW_CARD, KIND_VALUE},
+    {TEXT_VERSION, ROW_VERSION, KIND_VALUE},
+    {TEXT_TEST_VERSIONS, ROW_TEST_VERSIONS, KIND_SWITCH},
+    {TEXT_CHIP, ROW_CHIP, KIND_VALUE},
+    {TEXT_SCREEN, ROW_SCREEN, KIND_VALUE},
+    {TEXT_KEYBOARD, ROW_KEYBOARD, KIND_VALUE},
+    {TEXT_MOTION, ROW_MOTION, KIND_PAGE},
+    {TEXT_LAST_ERROR, ROW_ERROR, KIND_VALUE}, /* A page once there is one. */
+    {TEXT_ERASE, ROW_ERASE, KIND_ACTION},
+};
+
+static bool device_row(const shell_t *sh, int what)
+{
+    switch (what) {
+    case ROW_TEST_VERSIONS:
+        return !sh->config->link->fixed_firmware;
+    case ROW_CHIP:
+    case ROW_SCREEN:
+    case ROW_KEYBOARD:
+    case ROW_MOTION:
+        return sh->config->link->device.mhz != 0;
+    case ROW_ERROR:
+        return sh->config->error != NULL;
+    }
+    return true;
 }
 
 static bool device_item(const shell_t *sh, int i, item_t *it)
 {
-    static const uint8_t names[] = {TEXT_BATTERY, TEXT_FREE_MEMORY,   TEXT_MEMORY_CARD,
-                                    TEXT_VERSION, TEXT_TEST_VERSIONS, TEXT_ERASE};
+    enum { ROWS = sizeof DEVICE / sizeof *DEVICE };
     const link_t *link = sh->config->link;
-    if (link->fixed_firmware && i >= 4)
-        i++; /* Without the switch. */
-    if (i > 5)
+    int at = 0;
+    while (at < ROWS && (!device_row(sh, DEVICE[at].what) || i--))
+        at++;
+    if (at == ROWS)
         return false;
-    if (i == 4)
-        return switch_row(it, ROW_TEST_VERSIONS, say(sh, names[i]), link->update.test);
-    fill(it, i == 5 ? KIND_ACTION : KIND_VALUE, i == 5 ? ROW_ERASE : ROW_BATTERY + i, 0,
-         say(sh, names[i]));
+    int what = DEVICE[at].what;
+    const char *label = say(sh, (text_t)DEVICE[at].name);
+    if (what == ROW_TEST_VERSIONS)
+        return switch_row(it, what, label, link->update.test);
+    fill(it, DEVICE[at].kind, what, what == ROW_MOTION ? PAGE_MOTION : 0, label);
     char amount[16];
-    switch (i) {
-    case 0:
+    switch (what) {
+    case ROW_BATTERY:
         it->row.value = percent(it->value, sh->battery);
         break;
-    case 1:
+    case ROW_FREE:
         it->row.value = size(sh, it->value, sizeof it->value, link->flash_free);
         break;
-    case 2:
+    case ROW_CARD:
         it->row.value = link->card_free == LINK_NO_CARD        ? say(sh, TEXT_NO_CARD)
                         : link->card_free == LINK_CARD_FOREIGN ? say(sh, TEXT_NOT_FAT32)
                         : text_space_free(sh->settings.language, it->value, sizeof it->value,
                                           size(sh, amount, sizeof amount, link->card_free));
         break;
-    case 3:
+    case ROW_VERSION:
         it->row.value = sh->config->version;
         break;
+    case ROW_CHIP:
+        snprintf(it->value, sizeof it->value, "%u MHz", (unsigned)link->device.mhz);
+        it->row.value = it->value;
+        break;
+    case ROW_SCREEN:
+        it->row.value = link->device.screen ? "240 × 135" : say(sh, TEXT_NO_ANSWER);
+        break;
+    case ROW_KEYBOARD:
+        it->row.value = say(sh, link->device.keyboard ? TEXT_WORKS : TEXT_NO_ANSWER);
+        break;
+    case ROW_ERROR:
+        it->row.value = error_name(sh, it->name);
+        if (it->row.value) {
+            it->kind = KIND_PAGE;
+            it->arg = PAGE_ERROR;
+        } else {
+            it->row.value = say(sh, TEXT_NO_ERROR);
+        }
+        break;
+    }
+    return true;
+}
+
+/* The three axes while the sensor runs, or one row with why it does not. */
+static bool motion_item(const shell_t *sh, int i, item_t *it)
+{
+    static const char *const names[] = {"X", "Y", "Z"};
+    const link_device_t *d = &sh->config->link->device;
+    bool on = d->motion == LINK_MOTION_ON;
+    if (i >= (on ? 3 : 1))
+        return false;
+    fill(it, KIND_VALUE, ROW_AXIS, 0,
+         on ? names[i] : say(sh, d->motion == LINK_MOTION_FAILED ? TEXT_NO_ANSWER : TEXT_MOTION_STARTING));
+    if (on) {
+        snprintf(it->value, sizeof it->value, "%d mg", d->tilt[i]);
+        it->row.value = it->value;
     }
     return true;
 }
@@ -331,6 +423,13 @@ static bool portal_item(const shell_t *sh, int i, item_t *it)
     const link_t *link = sh->config->link;
     const link_portal_t *p = &link->portal;
     bool on = portal_on(link);
+    if (link->usb_portal) {
+        if (i > 1)
+            return false;
+        fill(it, KIND_ACTION, i ? ROW_SCRIPT : ROW_PORTAL_VIEW, 0,
+             say(sh, i ? TEXT_PORTAL_SCRIPT : TEXT_PORTAL_USB));
+        return true;
+    }
     if (link->portal_usb_available) {
         if (i < 2) {
             bool usb = i == 1;
@@ -403,9 +502,9 @@ static bool main_row(const shell_t *sh, int what)
     case ROW_INTERNET:
         return link->internet;
     case ROW_UPDATE:
-        return !link->fixed_firmware;
+        return !link->fixed_firmware || link->card_update;
     case ROW_PORTAL:
-        return sh->config->radios && !link->fixed_firmware;
+        return (sh->config->radios && !link->fixed_firmware) || link->usb_portal;
     case ROW_DRIVE:
         return link->drive.available;
     }
@@ -467,6 +566,10 @@ bool item(const shell_t *sh, int page, int i, item_t *it, int64_t at)
         return false;
     case PAGE_PORTAL:
         return portal_item(sh, i, it);
+    case PAGE_MOTION:
+        return motion_item(sh, i, it);
+    case PAGE_ERROR:
+        return false;
     default: {
         int city = zone_city(sh, i);
         if (city < 0)
@@ -504,7 +607,7 @@ static int visible_rows(const shell_t *sh)
 static void show_row(shell_t *sh, int64_t now)
 {
     int page = sh->pages[sh->depth - 1], count = items(sh, page);
-    if (page == PAGE_UPDATE) {
+    if (page == PAGE_UPDATE || page == PAGE_ERROR) {
         redraw(sh);
         return;
     }
@@ -538,7 +641,9 @@ void open_page(shell_t *sh, int page, int row)
     sh->scroll.target = 0;
     if (page == PAGE_ZONES && sh->screen == SHELL_SETTINGS)
         sh->guess = sh->settings.city;
-    if (page == PAGE_UPDATE && sh->config->link->update.state == LINK_UPDATE_IDLE)
+    /* Reading the card stops the music, so there Enter asks for it. */
+    if (page == PAGE_UPDATE && sh->config->link->update.state == LINK_UPDATE_IDLE &&
+        !sh->config->link->card_update)
         ask(sh, LINK_UPDATE_LOOK);
     if (page != PAGE_NETWORKS) {
         show_row(sh, -1);
@@ -704,6 +809,12 @@ static void act(shell_t *sh, const item_t *it, int64_t now)
     case ROW_INTERNET:
         ask(sh, LINK_INTERNET);
         break;
+    case ROW_PORTAL_VIEW:
+        ask(sh, LINK_PORTAL_VIEW);
+        break;
+    case ROW_SCRIPT:
+        ask(sh, LINK_SCRIPT);
+        break;
     case ROW_DRIVE:
         open_drive(sh);
         break;
@@ -773,6 +884,11 @@ void page_key(shell_t *sh, os_key_t key, int64_t now)
         update_key(sh, key);
         return;
     }
+    if (page == PAGE_ERROR) {
+        if (key.code == OS_KEY_ESC && key.kind == OS_PRESS)
+            page_back(sh);
+        return;
+    }
     uint8_t *row = &sh->rows[sh->depth - 1];
     item_t it;
     bool press = key.kind == OS_PRESS;
@@ -840,6 +956,10 @@ void draw_page(const shell_t *sh, gfx_surface_t *s, int64_t at)
     enum { SHOWN = VISIBLE_ROWS + 2 };
     if (sh->pages[sh->depth - 1] == PAGE_UPDATE) {
         draw_update(sh, s);
+        return;
+    }
+    if (sh->pages[sh->depth - 1] == PAGE_ERROR) {
+        draw_error(sh, s);
         return;
     }
     item_t items_shown[SHOWN];

@@ -33,7 +33,7 @@ static void app(int i, const char *language, shell_app_t *out)
 
 static link_t link;
 static live_play_t playing;
-static shell_config_t config = {app, 11, "0.1.0", &link, true, &playing, NULL, NULL};
+static shell_config_t config = {app, 11, true, "0.1.0", &link, &playing, NULL, NULL, NULL};
 static const shell_settings_t set_up = {
     "en", 7, 5, 1, 0, true, true, true, true, true, 0, false, SHELL_ICONS_CLASSIC};
 static const ui_dialog_t missing = {"Not here yet", "Later.", {"Close", "OK"}, 1, false};
@@ -1642,6 +1642,18 @@ static void shake_drive(void)
     d->written = rnd(3) ? rnd(1u << 24) * 256 : rnd(3000);
 }
 
+/* The last error, of an app or of one that is gone. */
+static bool failed, unknown;
+
+static bool last_error(char id[LIVE_ID], char report[SHELL_REPORT])
+{
+    if (!failed)
+        return false;
+    snprintf(id, LIVE_ID, "%s", unknown ? "gone-app" : "Snake");
+    snprintf(report, SHELL_REPORT, "0.1.0 watch\nPC 0x42001234\n\nafter 12 s");
+    return true;
+}
+
 static void shake(void)
 {
     shake_store();
@@ -1672,6 +1684,17 @@ static void shake(void)
     link.synced = rnd(2) ? 0 : (int64_t)rnd(1u << 31);
     link.flash_free = (int32_t)rnd(1u << 22);
     link.card_free = rnd(2) ? LINK_NO_CARD : (int32_t)rnd(1u << 31);
+    link.update.state = (uint8_t)rnd(LINK_UPDATE_RESTARTING + 1);
+    link.update.why = (uint8_t)rnd(LINK_UPDATE_INVALID + 1);
+    link.update.percent = (uint8_t)rnd(101);
+    link.device.mhz = rnd(2) ? 240 : 0;
+    link.device.screen = rnd(2);
+    link.device.keyboard = rnd(2);
+    link.device.motion = (uint8_t)rnd(LINK_MOTION_FAILED + 1);
+    for (int i = 0; i < 3; i++)
+        link.device.tilt[i] = (int16_t)((int)rnd(65536) - 32768);
+    failed = rnd(2);
+    unknown = rnd(2);
 }
 
 /* Random keys and facts at random times, from a first start on. After each frame the layer is
@@ -1722,6 +1745,7 @@ static void random_keys(void)
     shell_settings_t s = fresh();
     radios(true);
     link.drive.available = link.internet = true;
+    config.error = last_error;
     start_with(&sh, &s);
     int failures = test_failures;
     int64_t now = 0;
@@ -1791,6 +1815,8 @@ static void random_keys(void)
             again.done = rnd(2);
             setups += !again.done;
             config.radios = rnd(4);
+            link.fixed_firmware = rnd(2);
+            link.card_update = link.usb_portal = link.fixed_firmware && rnd(4);
             start_with(&sh, &again);
         } else {
             key(&sh, codes[rnd(sizeof codes / sizeof *codes)], (os_key_kind_t)rnd(3), now);
@@ -1800,7 +1826,7 @@ static void random_keys(void)
         CHECK(sh.asked_count < SHELL_ASKED_MAX);
         link_request_t r;
         while (shell_request(&sh, &r)) {
-            CHECK(r.ask <= LINK_INTERNET);
+            CHECK(r.ask <= LINK_SCRIPT);
             CHECK(r.ask == LINK_JOIN || !r.password[0]);
             CHECK(r.device < LINK_DEVICES_MAX);
         }
@@ -1845,6 +1871,10 @@ static void random_keys(void)
     printf("%d random frames, %d first starts\n", frames, setups);
     CHECK(frames > 3000);
     config.radios = true;
+    config.error = NULL;
+    failed = link.fixed_firmware = link.card_update = link.usb_portal = false;
+    link.update = (link_update_t){0};
+    link.device = (link_device_t){0};
 }
 
 static void cards(void)
@@ -2246,6 +2276,28 @@ static void internet_row(void)
     }
     link.internet = false;
     config.radios = true;
+}
+
+/* Cards of views the system no longer has do no harm: down opens nothing, and they can go. */
+static void old_cards(void)
+{
+    static const char ids[][LIVE_ID] = {"!timer", "!stopwatch", "!view", "!pad"};
+    for (int i = 0; i < 4; i++) {
+        shell_t sh;
+        start(&sh);
+        shell_time(&sh, NOON_UTC, 0);
+        os_card_t c = card("Old", 0, 60 * 1000 * MS, "Time is up");
+        shell_card(&sh, ids[i], &c, 0);
+        draw(&sh, 0);
+        press(&sh, OS_KEY_DOWN, 0);
+        CHECK_EQ(shell_open(&sh), -1);
+        draw(&sh, 60 * 1000 * MS);
+        shell_card(&sh, ids[i], NULL, 60 * 1000 * MS);
+        CHECK_EQ(sh.thing_count, 0);
+        shell_go_home(&sh);
+        press(&sh, OS_KEY_ENTER, 0);
+        CHECK_EQ(sh.screen, SHELL_LAUNCHER);
+    }
 }
 
 /* What a press does in a state. */
@@ -2724,6 +2776,7 @@ int main(void)
     strip();
     drive_rows();
     internet_row();
+    old_cards();
     drive_keys();
     drive_asks();
     drive_meets();

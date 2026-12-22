@@ -1048,7 +1048,7 @@ $(BUILD)/github.portal: tools/apps/portal.py apps/github/app.json $(wildcard app
 $(BUILD)/test_portal_extension: tests/test_portal_extension.c $(OBJECTS) $(HEADERS) $(BUILD)/github.portal
 	$(CC) $(CFLAGS) $(SAN) -DFIXTURE='"$(BUILD)/github.portal"' -o $@ $< $(OBJECTS) $(LDLIBS)
 
-$(BUILD)/components/shell/%.o $(BUILD)/test_texts $(BUILD)/test_shell_screens: CFLAGS += -I$(SHELL_TEXT)
+$(BUILD)/components/shell/%.o $(BUILD)/test_texts $(BUILD)/test_shell_screens $(BUILD)/test_shell_device: CFLAGS += -I$(SHELL_TEXT)
 
 # The covers of the games as packages have them, for the pictures of the Games screen.
 COVERS  := $(patsubst apps/%/cover.png,$(BUILD)/covers/%,$(wildcard apps/*/cover.png))
@@ -1057,7 +1057,7 @@ $(BUILD)/covers/%: apps/%/cover.png tools/apps/cover.py
 	$(PYTHON) tools/apps/cover.py $< $@
 $(BUILD)/test_shell_screens: $(COVERS)
 $(BUILD)/test_shell_screens: CFLAGS += -DCOVERS='"$(BUILD)/covers"'
-$(filter $(BUILD)/components/shell/%,$(OBJECTS)) $(BUILD)/test_texts $(BUILD)/test_shell_screens: $(SHELL_TEXT)/text.h
+$(filter $(BUILD)/components/shell/%,$(OBJECTS)) $(BUILD)/test_texts $(BUILD)/test_shell_screens $(BUILD)/test_shell_device: $(SHELL_TEXT)/text.h
 
 $(TEXT)/%/text.o: $(TEXT)/%/text.c
 	$(CC) $(CFLAGS) $(SAN) -c -o $@ $<

@@ -26,6 +26,8 @@ enum {
     PAGE_UPDATE,
     PAGE_PORTAL,
     PAGE_DISPLAY,
+    PAGE_MOTION,
+    PAGE_ERROR,
 };
 
 /* What Enter, Left and Right do on a row. */
@@ -77,6 +79,14 @@ enum {
     ROW_PORTAL_USB,
     ROW_PORTAL_SHOW, /* The address and the code. */
     ROW_PORTAL_WHY,  /* A note or a reason it turned itself off. */
+    ROW_PORTAL_VIEW,
+    ROW_SCRIPT,
+    ROW_CHIP,
+    ROW_SCREEN,
+    ROW_KEYBOARD,
+    ROW_MOTION,
+    ROW_ERROR,
+    ROW_AXIS,
 };
 
 /* Editors over a page. */
@@ -154,6 +164,11 @@ void draw_page(const shell_t *sh, gfx_surface_t *s, int64_t at);
 /* update.c: the page of a system update. */
 void update_key(shell_t *sh, os_key_t key);
 void draw_update(const shell_t *sh, gfx_surface_t *s);
+
+/* error.c: the page of the last error, and the name of what stopped into `out` when no app has the
+ * id. NULL without an error. */
+void draw_error(const shell_t *sh, gfx_surface_t *s);
+const char *error_name(const shell_t *sh, char out[LIVE_ID]);
 
 /* settings.c, the web portal: "https://192.168.1.23" including a terminator. */
 const char *portal_address(const link_portal_t *p, char out[24]);

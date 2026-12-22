@@ -229,6 +229,26 @@ static const struct {
     {TEXT_UPDATE_DOWNLOAD, TEXT, NONE},
     {TEXT_UPDATE_NOT_NOW, TEXT, NONE},
     {TEXT_UPDATE_STALE, TEXT, NONE},
+    {TEXT_UPDATE_PUT, TEXT, NONE},
+    {TEXT_UPDATE_NO_FILE, TEXT, NONE},
+    {TEXT_UPDATE_NO_CARD, TEXT, NONE},
+    {TEXT_UPDATE_CARD_FORMAT, TEXT, NONE},
+    {TEXT_UPDATE_INVALID, TEXT, NONE},
+    /* The portal over USB, and what the device says of its parts. */
+    {TEXT_PORTAL_SCRIPT, ROW, NONE},
+    {TEXT_CHIP, ROW, CHOSEN},
+    {TEXT_SCREEN, ROW, CHOSEN},
+    {TEXT_KEYBOARD, ROW, CHOSEN},
+    {TEXT_WORKS, VALUE, NONE},
+    {TEXT_NO_ANSWER, ROW, NONE}, /* Also alone, on the page of the motion sensor. */
+    {TEXT_NO_ANSWER, VALUE, NONE},
+    {TEXT_MOTION, ROW, NONE},
+    {TEXT_MOTION, TITLE, NONE},
+    {TEXT_MOTION_STARTING, ROW, NONE},
+    {TEXT_LAST_ERROR, ROW, CHOSEN},
+    {TEXT_LAST_ERROR, TITLE, NONE},
+    {TEXT_NO_ERROR, VALUE, NONE},
+    {TEXT_ERROR_NOTE, LINE, NONE},
     /* The store. Lines with numbers and buttons are checked in test_store. */
     {TEXT_STORE, TILE, NONE},
     {TEXT_STORE_CONNECTING, LINE, NONE},
@@ -372,6 +392,16 @@ static int chosen(const char *l, text_t id)
             w = max(w, width(UI_FONT_VALUE, text_space_free(l, a, sizeof a, sizes[i])));
         return w;
     }
+    case TEXT_CHIP:
+        return width(UI_FONT_VALUE, "240 MHz");
+    case TEXT_SCREEN:
+        return max(width(UI_FONT_VALUE, "240 × 135"),
+                   width(UI_FONT_VALUE, text_in(l, TEXT_NO_ANSWER)));
+    case TEXT_KEYBOARD:
+        return max(width(UI_FONT_VALUE, text_in(l, TEXT_WORKS)),
+                   width(UI_FONT_VALUE, text_in(l, TEXT_NO_ANSWER)));
+    case TEXT_LAST_ERROR: /* The value is the name of an app, cut at 100 px. */
+        return 100;
     case TEXT_VERSION:
         return width(UI_FONT_VALUE, "10.10.10");
     case TEXT_ICON_STYLE: {
@@ -584,7 +614,7 @@ static void test_dialogs(const char *l)
     static const text_t notes[] = {TEXT_FROM_CARD, TEXT_DID_NOT_START_BEFORE};
     for (int i = 0; i < 2; i++)
         fits(l, text_in(l, notes[i]), &gfx_font_inter_12_500, 216);
-    for (int id = TEXT_UPDATE_STOPPED; id <= TEXT_UPDATE_STALE; id++) {
+    for (int id = TEXT_UPDATE_STOPPED; id <= TEXT_UPDATE_INVALID; id++) {
         /* Two lines at most, broken as ui_update breaks them. */
         const char *s = text_in(l, (text_t)id);
         size_t n = strlen(s), fit = gfx_text_fit(UI_FONT_VALUE, s, n, 0, 216);

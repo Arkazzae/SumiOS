@@ -34,6 +34,7 @@ enum {
     /* Pixels of picture memory, see shell_wants: a picture, and the left edge of one. */
     SHELL_PICTURE = 96 * 96,
     SHELL_EDGE = 8 * 96,
+    SHELL_REPORT = 180, /* Bytes of the report of an error. */
     /* A game's cover as in sdk/package.h: 16 colours, the picture and the small one. */
     SHELL_COVER_PICTURE = 16 * 2,
     SHELL_COVER_SMALL = SHELL_COVER_PICTURE + 240 / 2 * 135,
@@ -61,11 +62,11 @@ typedef struct {
 typedef struct {
     /* Fills in app `i` of `count`. The strings and the icon stay valid until shell_apps. */
     void (*app)(int i, const char *language, shell_app_t *out);
-    int count; /* At most SHELL_APPS_MAX. */
+    uint8_t count; /* At most SHELL_APPS_MAX. */
+    bool radios;   /* Without them the store, and the rows and steps for Wi-Fi and Bluetooth, do not
+                    * appear. */
     const char *version;
     const link_t *link;
-    bool radios; /* Without them the store, and the rows and steps for Wi-Fi and Bluetooth, do not
-                  * appear. */
     const live_play_t *play; /* Or NULL. */
     /* The cover of app `i`, SHELL_COVER_BYTES: where it lies, or read into `room` when that is not
      * NULL. NULL when it has none or cannot be had. Asked when the chosen game changes, with
@@ -74,6 +75,10 @@ typedef struct {
     /* Seconds app `i` was played, 0 before the first time. Asked when the chosen game changes. Or
      * NULL. */
     uint32_t (*played)(int i);
+    /* The last error: what stopped, an app's id or nothing for the system, and its report in short
+     * lines. False when there is none. Asked while its row or its page shows. Or NULL, and there is
+     * no row. */
+    bool (*error)(char id[LIVE_ID], char report[SHELL_REPORT]);
 } shell_config_t;
 
 /* Launcher styles, in the order stored in settings. */
@@ -336,6 +341,10 @@ bool shell_typing(const shell_t *sh);
 
 /* The caller can refresh the storage counters when this page opens. */
 bool shell_device_shown(const shell_t *sh);
+/* The motion sensor runs while its page shows, and an update from the card goes on. */
+bool shell_motion_shown(const shell_t *sh);
+bool shell_update_shown(const shell_t *sh);
+bool shell_error_shown(const shell_t *sh);
 
 /* Back to home from anywhere, as when G0 is held. The first start goes back to its beginning. */
 void shell_go_home(shell_t *sh);

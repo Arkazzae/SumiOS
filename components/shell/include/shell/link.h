@@ -76,6 +76,11 @@ typedef enum {
     LINK_UPDATE_DOWNLOAD,
     LINK_UPDATE_NOT_NOW, /* This system is still on trial. */
     LINK_UPDATE_STALE,   /* The list online is past its time, or there is no time to tell. */
+    /* Where updates come from the card only. */
+    LINK_UPDATE_NO_FILE,
+    LINK_UPDATE_NO_CARD,
+    LINK_UPDATE_CARD_FORMAT,
+    LINK_UPDATE_INVALID, /* Not signed for this device, or damaged. */
 } link_update_why_t;
 
 typedef struct {
@@ -218,6 +223,17 @@ typedef struct {
     const link_app_t *apps; /* Until the next look, page change or close. */
 } link_store_t;
 
+/* The motion sensor, which runs only while its page is open. */
+typedef enum { LINK_MOTION_OFF, LINK_MOTION_STARTING, LINK_MOTION_ON, LINK_MOTION_FAILED } link_motion_t;
+
+/* What the device says of its own parts. */
+typedef struct {
+    uint16_t mhz;         /* The speed of the chip. 0: nothing is known, and no row shows. */
+    bool screen, keyboard; /* They answered at the start. */
+    uint8_t motion;       /* link_motion_t */
+    int16_t tilt[3];      /* In LINK_MOTION_ON, in thousandths of g. */
+} link_device_t;
+
 typedef struct {
     struct {
         bool on;        /* The switch in Settings. */
@@ -247,7 +263,10 @@ typedef struct {
     link_portal_t portal;
     link_drive_t drive;
     link_store_t store;
+    link_device_t device;
     bool fixed_firmware; /* No update channel. */
+    bool card_update;    /* But a file on the card can bring one. */
+    bool usb_portal;     /* The portal over USB is a view of the system's own, without a switch. */
     bool no_weather; /* No provider for the Weather face. */
     bool internet;   /* The system has a list of what its apps may contact. */
 } link_t;
@@ -282,6 +301,8 @@ typedef enum {
     LINK_DRIVE,        /* Give the card to the computer, or with `on` false take it back. */
     LINK_DRIVE_CLOSE,  /* BACK or FAILED has been read. */
     LINK_INTERNET,     /* Show the list of what apps may contact, a view of the system's own. */
+    LINK_PORTAL_VIEW,  /* Open the portal over USB, one too. */
+    LINK_SCRIPT,       /* Wait for one file over the serial port, one too. */
 } link_ask_t;
 
 typedef struct {

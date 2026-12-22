@@ -4,7 +4,7 @@
 #include "internal.h"
 
 /* Why an update failed, by link_update_why_t. */
-static const uint8_t WHY[] = {
+static const uint16_t WHY[] = {
     [LINK_UPDATE_STOPPED] = TEXT_UPDATE_STOPPED,
     [LINK_UPDATE_NO_KEYS] = TEXT_UPDATE_NO_KEYS,
     [LINK_UPDATE_UNTRUSTED] = TEXT_UPDATE_UNTRUSTED,
@@ -17,6 +17,10 @@ static const uint8_t WHY[] = {
     [LINK_UPDATE_DOWNLOAD] = TEXT_UPDATE_DOWNLOAD,
     [LINK_UPDATE_NOT_NOW] = TEXT_UPDATE_NOT_NOW,
     [LINK_UPDATE_STALE] = TEXT_UPDATE_STALE,
+    [LINK_UPDATE_NO_FILE] = TEXT_UPDATE_NO_FILE,
+    [LINK_UPDATE_NO_CARD] = TEXT_UPDATE_NO_CARD,
+    [LINK_UPDATE_CARD_FORMAT] = TEXT_UPDATE_CARD_FORMAT,
+    [LINK_UPDATE_INVALID] = TEXT_UPDATE_INVALID,
 };
 
 /* "SumiOS 1.3", or only the version where that is too wide for a title in `room` px. */
@@ -84,6 +88,7 @@ void draw_update(const shell_t *sh, gfx_surface_t *s)
         v.lines[0] = u->state == LINK_UPDATE_LOOKING  ? say(sh, TEXT_LOOKING_FOR_UPDATES)
                      : u->state == LINK_UPDATE_NEWEST ? say(sh, TEXT_NEWEST)
                      : u->state == LINK_UPDATE_FAILED ? say(sh, (text_t)WHY[u->why])
+                     : sh->config->link->card_update  ? say(sh, TEXT_UPDATE_PUT)
                                                       : NULL;
         v.icon = &gfx_icon_search;
         if (u->state != LINK_UPDATE_LOOKING)
