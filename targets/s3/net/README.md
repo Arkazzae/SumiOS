@@ -196,13 +196,14 @@ millisecond and the others get their turn.
 
 A step that moves bytes reads at most 9 sectors, and an upload to a card
 with clusters of 512 bytes takes at most 25 sector operations. Two kinds
-of steps take longer. The first write to a card after it was put in looks
-for a free cluster from the start of the table, and reads a sector for
-each 128 clusters in use. And work on names reads whole folders: the end
-of an upload into a folder of 260 long names reads about 590 sectors.
+of steps take longer. A write that needs a cluster looks for a free one
+where the card says, and reads a sector for each 128 clusters in use that
+it passes there. Those are many when the card has no such place or is
+almost full. And work on names reads whole folders: the end of an upload
+into a folder of 260 long names reads about 590 sectors.
 
 In the emulator, with a wire that takes 52 microseconds for a packet of
-64 bytes, a file of 33,692 bytes takes 107 to 143 ms. That is 235 to 314
+64 bytes, a file of 33,692 bytes takes 99 to 143 ms. That is 235 to 340
 KB/s. With one packet in each millisecond it took 750 ms, 44 KB/s. The
 rate on a real cable has not been measured.
 

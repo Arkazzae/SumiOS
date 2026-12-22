@@ -17,7 +17,7 @@ typedef struct {
 } sector_t;
 
 static sector_t data, links;
-static uint32_t candidate;
+static uint32_t candidate; /* The next cluster to look at for a free one, 0 before the first. */
 static uint32_t available;
 /* Without FSInfo: clusters below `counted` are done, `vacant` of them free. */
 static uint32_t counted, vacant;
@@ -83,7 +83,7 @@ bool volume_ready(void)
     if (!count)
         return file_fail(OS_NO_CARD);
     ++volume_generation;
-    candidate = 2;
+    candidate = 0;
     available = UINT32_MAX;
     counted = vacant = 0;
     info_changed = false;
@@ -291,6 +291,13 @@ bool volume_parent(const char *path, uint32_t avoid, uint32_t *parent, const cha
     return !(dir.attributes & 1) || file_fail(OS_FAILED);
 }
 
+/* The sector of FSInfo, which has a count of free clusters and where to
+ * look for one. */
+static bool is_info(const uint8_t *p)
+{
+    return fat_le32(p) == 0x41615252 && fat_le32(p + 484) == 0x61417272 && fat_le32(p + 508) == 0xaa550000;
+}
+
 /* At most this many entries of the FAT are looked at. The card may be
  * written between two parts: replace_link corrects what is counted. */
 static bool volume_count(uint32_t limit, uint32_t *free_kb, uint32_t *total_kb)
@@ -303,8 +310,7 @@ static bool volume_count(uint32_t limit, uint32_t *free_kb, uint32_t *total_kb)
         const uint8_t *b = volume_read(volume.info);
         if (!b)
             return false;
-        if (fat_le32(b) == 0x41615252 && fat_le32(b + 484) == 0x61417272 &&
-            fat_le32(b + 508) == 0xaa550000 && fat_le32(b + 488) <= volume.clusters)
+        if (is_info(b) && fat_le32(b + 488) <= volume.clusters)
             available = fat_le32(b + 488);
     }
     if (available == UINT32_MAX) {
@@ -374,8 +380,10 @@ bool volume_commit(uint32_t lba, const uint8_t bytes[512])
     return program(lba, bytes);
 }
 
-/* FSInfo is advisory. Invalidate its counters before the first allocation
- * change. A later mount can always count the actual allocation table. */
+/* FSInfo is advisory. Invalidate its count before the first allocation
+ * change. A later mount can always count the actual allocation table. The
+ * place to look for a free cluster may be old, since every link is looked
+ * at before it is taken. */
 static bool forget_count(void)
 {
     if (!volume.info || info_changed)
@@ -383,12 +391,10 @@ static bool forget_count(void)
     const uint8_t *p = volume_read(volume.info);
     if (!p)
         return false;
-    if (fat_le32(p) == 0x41615252 && fat_le32(p + 484) == 0x61417272 &&
-        fat_le32(p + 508) == 0xaa550000 &&
-        (fat_le32(p + 488) != UINT32_MAX || fat_le32(p + 492) != UINT32_MAX)) {
+    if (is_info(p) && fat_le32(p + 488) != UINT32_MAX) {
         if (available == UINT32_MAX && fat_le32(p + 488) <= volume.clusters)
             available = fat_le32(p + 488);
-        memset(data.bytes + 488, 255, 8);
+        memset(data.bytes + 488, 255, 4);
         if (!program(volume.info, data.bytes))
             return false;
     }
@@ -398,16 +404,28 @@ static bool forget_count(void)
 
 bool volume_sync(void)
 {
-    if (!volume_live() || !info_changed || available == UINT32_MAX)
+    if (!volume_live() || !info_changed)
         return true;
+    /* Where the next search begins: at a free cluster, if there is one left
+     * in the same sector of links. */
+    uint32_t next = candidate, value = 1;
+    while (fat_valid(&volume, next)) {
+        if (!link_at(next, &value))
+            return false;
+        if (!value || !(++next % 128))
+            break;
+    }
     const uint8_t *p = volume_read(volume.info);
     if (!p)
         return false;
-    if (fat_le32(p) != 0x41615252 || fat_le32(p + 484) != 0x61417272 ||
-        fat_le32(p + 508) != 0xaa550000)
+    if (!candidate)
+        next = fat_le32(p + 492);
+    else if (!fat_valid(&volume, next))
+        next = 2;
+    if (!is_info(p) || (fat_le32(p + 488) == available && fat_le32(p + 492) == next))
         return true;
     fat_put(data.bytes + 488, available, 4);
-    fat_put(data.bytes + 492, UINT32_MAX, 4);
+    fat_put(data.bytes + 492, next, 4);
     return program(volume.info, data.bytes);
 }
 
@@ -476,6 +494,12 @@ static bool replace_link(uint32_t cluster, uint32_t expected, uint32_t value)
  * and the search goes on behind it. */
 static bool reserve(uint32_t *out)
 {
+    if (!candidate) {
+        const uint8_t *p = volume.info ? volume_read(volume.info) : NULL;
+        if (volume.info && !p)
+            return false;
+        candidate = p && is_info(p) ? fat_le32(p + 492) : 2;
+    }
     for (uint32_t n = 0; n < volume.clusters; ++n) {
         if (candidate - 2 >= volume.clusters)
             candidate = 2;

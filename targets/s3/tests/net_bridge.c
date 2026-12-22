@@ -159,8 +159,8 @@ static unsigned states(void)
  * a millisecond. After a pause the next one has begun. A step that only
  * moves bytes of files has a bound in sectors, however many connections
  * there are. This card has the smallest clusters, so a new one for each
- * sector that is written. Only the first write to a card looks for a free
- * cluster past all the others. */
+ * sector that is written. Only the first write after a card was pulled out
+ * looks past the clusters that were written before that. */
 static void pump(void)
 {
     enum { PASSES = 10, MOST_MS = 5, MOST_READ = 9, MOST_WRITTEN = 25 };

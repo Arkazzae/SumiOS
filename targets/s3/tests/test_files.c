@@ -507,6 +507,125 @@ static void elsewhere(void)
 }
 
 /* What the Portal needs beyond an app's calls. */
+#ifdef S3_LARGE_DISK
+/* Links of the fixture's one active table, from its own clusters on. */
+static void take(uint32_t from, uint32_t to, uint32_t value)
+{
+    for (uint32_t i = from; i < to; ++i)
+        fat_put(files_disk.fat[1] + 4 * i, value, 4);
+}
+
+static uint32_t hint(void)
+{
+    return fat_le32(files_disk.info + 492);
+}
+
+/* A new file of one cluster on a card whose clusters from..to are free.
+ * It has to take the first one from there on, and every other link stays. */
+static unsigned finds(uint32_t from, uint32_t to, uint32_t at, uint32_t want)
+{
+    static uint8_t before[sizeof files_disk.fat[1]];
+    char bytes[700];
+    fat_put(files_disk.info + 492, at, 4);
+    take(8, TEST_CLUSTERS, 0x0fffffff);
+    take(from, to, 0);
+    memcpy(before, files_disk.fat[1], sizeof before);
+    s3_files_release();
+    CHECK(greeting("/info.txt"));
+    unsigned reads = model.reads;
+    os_file_t *f = os_open("/new.txt", OS_WRITE);
+    CHECK(f);
+    bool ok = os_write(f, "Nowy", 4) && os_close(f);
+    reads = model.reads - reads;
+    if (!want) {
+        CHECK(!ok && os_error() == OS_FULL);
+        s3_files_release();
+        CHECK(!memcmp(before, files_disk.fat[1], sizeof before));
+    } else {
+        CHECK(ok && content("/new.txt", bytes) == 4 && !memcmp(files_disk.cluster[want], "Nowy", 4));
+        fat_put(before + 4 * want, 0x0fffffff, 4);
+        CHECK(!memcmp(before, files_disk.fat[1], sizeof before));
+    }
+    CHECK(greeting("/info.txt"));
+    s3_files_release();
+    return reads;
+}
+
+/* FSInfo says where to begin, and nothing more. */
+static void begins(void)
+{
+    enum { ALL = 1008, FEW = 24 }; /* Sectors of links, and what a new file reads besides. */
+    static const unsigned signatures[] = {0, 484, 508};
+    files_fixture(true);
+    /* A card that is full up to 3000, as its last writer left it. */
+    CHECK(finds(3000, 4000, 3000, 3000) < FEW);
+    CHECK_EQ(hint(), 3001);
+    /* The next mount goes on from there. */
+    files_fixture(true);
+    CHECK(finds(3000, 4000, 3001, 3001) < FEW);
+    /* Too low, in clusters that are taken, and in the middle of free ones. */
+    files_fixture(true);
+    unsigned reads = finds(3000, 4000, 1000, 3000);
+    CHECK(reads > (3000 - 1000) / 128 && reads < (3000 - 1000) / 128 + FEW);
+    files_fixture(true);
+    CHECK(finds(3000, 4000, 3500, 3500) < FEW);
+    /* No place on the card, or none given: from the start. */
+    static const uint32_t nowhere[] = {0, 1, 200000, 0x0fffffff, UINT32_MAX - 1, UINT32_MAX};
+    for (unsigned i = 0; i < sizeof nowhere / sizeof *nowhere; ++i) {
+        files_fixture(true);
+        CHECK(finds(3000, 4000, nowhere[i], 3000) > 3000 / 128);
+    }
+    /* The last cluster of the card, and round to the first ones. */
+    files_fixture(true);
+    CHECK(finds(9, 10, files_disk.sectors - files_disk.data + 1, 9) < FEW);
+    /* Without any one of its signatures the sector is somebody else's. */
+    for (unsigned i = 0; i < 3; ++i) {
+        files_fixture(true);
+        files_disk.info[signatures[i]] ^= 1;
+        fat_put(files_disk.info + 492, 3500, 4);
+        uint8_t info[512];
+        memcpy(info, files_disk.info, 512);
+        CHECK(finds(3000, 4000, 3500, 3000) > 3000 / 128 && !memcmp(info, files_disk.info, 512));
+    }
+    /* Full from the hint to the end: once around, to what is free before it. */
+    files_fixture(true);
+    reads = finds(100, 200, 3000, 100);
+    CHECK(reads > ALL - 3000 / 128 && reads < ALL + FEW);
+    CHECK_EQ(hint(), 101);
+    /* The only one left is just before the hint, and then there is none. */
+    files_fixture(true);
+    CHECK(finds(2999, 3000, 3000, 2999) < ALL + FEW);
+    files_fixture(true);
+    CHECK(finds(0, 0, 3000, 0) < ALL + FEW);
+    /* The hint skips what is taken in its sector, for the next mount. */
+    files_fixture(true);
+    take(8, TEST_CLUSTERS, 0);
+    take(3001, 3050, 0x0fffffff);
+    fat_put(files_disk.info + 492, 3000, 4);
+    os_file_t *f = os_open("/new.txt", OS_WRITE);
+    CHECK(os_write(f, "Nowy", 4) && os_close(f));
+    unsigned writes = model.writes;
+    s3_files_release();
+    CHECK_EQ(model.writes - writes, 1); /* The count and the hint together. */
+    CHECK_EQ(hint(), 3050);
+    /* A cut before that leaves the old hint and no count. */
+    files_fixture(true);
+    fat_put(files_disk.info + 492, 3000, 4);
+    CHECK(os_make_folder("/new"));
+    volume_release();
+    CHECK(hint() == 3000 && fat_le32(files_disk.info + 488) == UINT32_MAX);
+    /* Without a count the place is still saved, and only when it moved. */
+    CHECK(os_make_folder("/other"));
+    writes = model.writes;
+    s3_files_release();
+    CHECK(model.writes - writes == 1 && hint() == 3002 && fat_le32(files_disk.info + 488) == UINT32_MAX);
+    CHECK(os_remove("/other"));
+    writes = model.writes;
+    s3_files_release();
+    CHECK(model.writes == writes && hint() == 3002);
+}
+#endif
+
 static void portal(bool wide)
 {
     files_fixture(wide);
@@ -1182,6 +1301,9 @@ int main(void)
 {
     if (TEST_FAT > 1) { /* The large disk is for what needs more than one sector of links. */
         elsewhere();
+#ifdef S3_LARGE_DISK
+        begins();
+#endif
         for (int what = 0; what < WORKS; ++what)
             power(false, what);
         moved(false);

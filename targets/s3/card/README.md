@@ -115,21 +115,27 @@ limit fall back to their short alias. The font has a smaller repertoire
 than the filesystem. Root-level Chat, Link and VPN settings are excluded by
 both their names and their aliases.
 
-The [block driver](blocks.c) sends CMD24, checks the data response, waits
-up to a second for programming, checks CMD13 status and reads back the
-sector. The [allocator](volume.c) respects the active FAT32 table or
+The [block driver](blocks.c) sends CMD24, checks the data response,
+waits up to a second for programming, checks CMD13 status and reads back
+the sector. The [allocator](volume.c) respects the active FAT32 table or
 compares mirrored sectors before writing the secondary copy and then the
-primary. It invalidates FSInfo hints before allocation and writes a known
-free count on app exit. The [directory writer](directory.c) publishes
-long-name entries before the short one. New files start empty. A writer
-builds a separate cluster chain, fills forward seeks with zeroes and swaps
-the directory entry at close. This needs enough free space for the new
-file, including a complete copy when appending. The old chain is reclaimed
-after the swap. An upload of the Portal has no name at all until its last
-byte is there and then takes the name, or the place of the old file, in the
-same way.
-A chain is freed with one write for each sector of the table, not for each
-cluster.
+primary. It invalidates the FSInfo count before allocation. On app exit
+one write saves the count, if it is known, and the place where the next
+search for a free cluster begins. A search starts there, or at the first
+cluster when the sector has no valid signatures or the number is outside
+the volume. Every link is checked before it is taken, so an old place
+costs time and never a file. A search goes around the table once and is
+not split: when the place is unknown or wrong, or the clusters behind it
+are in use, it reads a sector for each 128 clusters it passes. The
+[directory writer](directory.c) publishes long-name entries before the
+short one. New files start empty. A writer builds a separate cluster
+chain, fills forward seeks with zeroes and swaps the directory entry at
+close. This needs enough free space for the new file, including a
+complete copy when appending. The old chain is reclaimed after the swap.
+An upload of the Portal has no name at all until its last byte is there
+and then takes the name, or the place of the old file, in the same way.
+A chain is freed with one write for each sector of the table, not for
+each cluster.
 
 The card has one owner at a time. `blocks_lend(true)` sets it aside for the
 planned USB drive and fails while the card is started here. Until
