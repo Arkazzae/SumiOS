@@ -9,6 +9,7 @@
 #include "preferences.h"
 #ifdef S3_CARD
 #include "playback.h"
+#include "drive.h"
 #endif
 #include "store.h"
 #include "card/apps.h"
@@ -60,6 +61,10 @@ static void s3_home_look(desktop_t *d)
     int64_t wait = card_seen ? INT64_C(60000000) : INT64_C(10000000);
     if (looked && d->now - looked < wait)
         return;
+#ifdef S3_CARD
+    if (s3_drive_pending())
+        return;
+#endif
     shell_lend(&shell, NULL, 0);
     uint8_t *work = s3_app_buffer(S3_APPS_WORK);
     if (!work)
@@ -124,6 +129,7 @@ void s3_home_start(desktop_t *d, bool requested)
     links.no_weather = true;
     s3_home_list(false);
 #ifdef S3_CARD
+    links.drive.available = true;
     config.play = s3_play;
 #endif
     shell_start(&shell, &config, &s);
@@ -294,9 +300,30 @@ static void restore(desktop_t *d)
     shell_redraw(&shell);
 }
 
+bool s3_home_drive(void)
+{
+#ifdef S3_CARD
+    link_drive_t now = *s3_drive();
+    now.available = true;
+    now.music = s3_play->count != 0 || s3_play_scanning();
+    link_drive_t *old = &links.drive;
+    if (now.state == old->state && now.why == old->why && now.music == old->music &&
+        now.writing == old->writing && now.used == old->used && now.written == old->written)
+        return false;
+    if (now.state == LINK_DRIVE_BACK && old->state != LINK_DRIVE_BACK)
+        looked = 0; /* The computer may have changed the apps. */
+    *old = now;
+    shell_link(&shell);
+    return true;
+#else
+    return false;
+#endif
+}
+
 void s3_home_played(void)
 {
 #ifdef S3_CARD
+    s3_home_drive();
     shell_played(&shell);
 #endif
 }
@@ -356,6 +383,14 @@ bool s3_home_key(desktop_t *d, os_key_t key)
             s3_wall_set_utc(request.utc);
         else if (request.ask == LINK_ERASE)
             d->erase = true;
+#ifdef S3_CARD
+        else if (request.ask == LINK_DRIVE && request.on)
+            s3_drive_give();
+        else if (request.ask == LINK_DRIVE)
+            s3_drive_take();
+        else if (request.ask == LINK_DRIVE_CLOSE)
+            s3_drive_close();
+#endif
 #ifdef S3_WIFI
         else if (s3_wifi_system_ask(&request)) {
             /* The shell reads the failure before this, or the new state. */
@@ -363,6 +398,7 @@ bool s3_home_key(desktop_t *d, os_key_t key)
             shell_link(&shell);
         }
 #endif
+    s3_home_drive();
     if (shell_changed(&shell)) {
         save(d);
 #ifdef S3_WIFI

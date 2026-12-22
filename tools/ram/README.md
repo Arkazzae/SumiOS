@@ -81,6 +81,7 @@ functions named here has to keep the rule.
 |---|---|
 | `portal`, `music` | `dispatch_event` calls `s3_play_stop` when it opens the card view. Only `card_key`, the key handler of that view, calls `s3_portal_open`. While the view or the Portal is open, `dispatch_event` returns from their handlers, so no key reaches a player. |
 | `transfer`, `music` | The same, with `s3_transfer_open` and the transfer handler `transfer_key`. |
+| `drive`, `music` | `drive.c` calls `s3_play_stop` just before it lends the card. From then on `request` in `playback.c` refuses every list (`blocks_lent`). |
 | `game`, `wifi` | `s3_arena_take` (`targets/s3/arena.c`) hands the arena out only after `s3_wifi_close(S3_WIFI_FOR_ARENA)` has returned true. `s3_arena_give` calls `s3_wifi_open` after it has zeroed it. |
 | `game`, `ble` | Nothing yet. No driver is linked and no buffer has the flag. |
 | `game`, `music` | `s3_arena_take` calls `s3_play_refuse(true)` and `s3_play_stop`, and waits until `s3_play_open` is false. |

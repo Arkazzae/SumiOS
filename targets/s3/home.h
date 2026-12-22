@@ -32,6 +32,8 @@ void s3_home_wifi(uint32_t now);
 /* After its turn: pass on what changed. True if the shell has to be drawn. */
 bool s3_home_wifi_step(void);
 #endif
+/* Tells the shell what the drive says. True when that changed. */
+bool s3_home_drive(void);
 bool s3_home_typing(void);
 bool s3_home_editing(void);
 void s3_home_render(desktop_t *d);

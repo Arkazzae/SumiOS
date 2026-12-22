@@ -23,6 +23,7 @@
 #include "vault.h"
 #include "usb/hid.h"
 #include "net/portal.h"
+#include "drive.h"
 #endif
 #include "system/awake.h"
 #ifdef S3_BOOT_APPS
@@ -327,7 +328,7 @@ static void light(void *context, uint32_t now)
     awake_facts_t facts = {.off = s3_off_time()};
 #ifdef S3_CARD
     if (s3_voice_capture() || s3_pcm_active() || s3_transfer()->state != LINK_CLOSED ||
-        s3_hid_pending() || s3_portal_pending())
+        s3_hid_pending() || s3_portal_pending() || s3_drive_pending())
         facts.held = s->desktop->now + 1000000;
 #endif
 #ifdef S3_BOOT_APPS
@@ -661,7 +662,11 @@ static void usb_step(void *context, uint32_t now)
         redraw(s, now);
         s3_arm(&s->tasks[LIGHT], now, 0, 0); /* Its brightness may be new. */
     }
-    if (s3_hid_pending() || s3_portal_pending())
+    if (s3_drive_step(now) && s3_home_drive())
+        redraw(s, now);
+    if (s3_drive_pending())
+        s3_arm(&s->tasks[USB_TASK], now, s3_drive_wait(), 0);
+    else if (s3_hid_pending() || s3_portal_pending())
         s3_arm(&s->tasks[USB_TASK], now, s3_portal_wait(), 0);
 }
 
@@ -784,7 +789,8 @@ static void interact(desktop_t *d)
 #ifdef S3_FLASH_STORE
 #ifdef S3_CARD
             bool audio = s3_voice_pending() || s3_play_pending();
-            if (!s.tasks[USB_TASK].armed && (s3_hid_pending() || s3_portal_pending()))
+            if (!s.tasks[USB_TASK].armed && (s3_hid_pending() || s3_portal_pending() ||
+                                              s3_drive_pending()))
                 s3_arm(&s.tasks[USB_TASK], now, 0, 0);
             /* Run one batch per pass after all input and device work. */
             if (s3_vault_pending())
