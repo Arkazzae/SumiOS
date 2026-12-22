@@ -1,9 +1,17 @@
 #include "read.h"
+#include "blocks.h"
 #include <string.h>
 
 static bool consume(void *context, const uint8_t *bytes, unsigned size)
 {
     return s3_update_feed(context, bytes, size) == UPDATE_OK;
+}
+
+/* A lent card is left alone. The first step then ends as without a card. */
+static void start(card_reader_t *r, uint32_t now)
+{
+    if (!blocks_lent())
+        sd_start(&r->sd, now);
 }
 
 void card_update_begin(card_reader_t *r, uint32_t now, s3_update_t *update)
@@ -13,7 +21,7 @@ void card_update_begin(card_reader_t *r, uint32_t now, s3_update_t *update)
     fat_stream(&r->fat, 0, "SUMIOS  UPD",
                UPDATE_HEADER + UPDATE_TEXT_MAX + UPDATE_SIGNATURE + S3_RELEASE_SLOT,
                consume, update);
-    sd_start(&r->sd, now);
+    start(r, now);
 }
 
 static bool native(void *context, const uint8_t *bytes, unsigned size)
@@ -25,7 +33,7 @@ void card_native_begin(card_reader_t *r, uint32_t now, ota_stream_t *stream)
 {
     *r = (card_reader_t){.ota = stream};
     fat_stream(&r->fat, 0, "SUMIOS  S3U", OTA_PAGE + OTA_LIMIT, native, stream);
-    sd_start(&r->sd, now);
+    start(r, now);
 }
 
 enum card_status card_step(card_reader_t *r, uint32_t now)

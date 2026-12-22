@@ -125,6 +125,14 @@ the directory entry at close. This needs enough free space for the new
 file, including a complete copy when appending. The old chain is reclaimed
 after the swap.
 
+The card has one owner at a time. `blocks_lend(true)` sets it aside for the
+planned USB drive and fails while the card is started here. Until
+`blocks_lend(false)`, every file call and both update readers end as
+without a card and leave the bus alone. The next lookup then mounts the
+card afresh, and old handles stay invalid. The gate cannot see an update
+check that is already reading: its caller has to end that first. Nothing
+in the system lends the card yet.
+
 These operations have no journal. Removal or power loss can leave lost
 clusters, inconsistent mirrors or two names during a move. Never rely on
 atomic sector writes on physical media. Run a filesystem check after an
@@ -136,7 +144,7 @@ interruption. There is no formatter or repair utility in the firmware.
 partial page writes. [File tests](../tests/test_files.c) cover both volume
 types, a split long name, protected aliases, file modes, directory growth,
 a move into a descendant, remounting and a simulated failure at each sector
-program during replacement. [The QEMU test](../boot/README.md) runs the full
+program during replacement. They also lend the card. [The QEMU test](../boot/README.md) runs the full
 scheduler and uses the ROM flash driver with simulated SPI replies.
 It cannot verify physical routing, waveforms, timing or hot removal.
 

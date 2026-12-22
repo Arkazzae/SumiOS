@@ -175,10 +175,10 @@ $(BUILD)/test_s3_apps: targets/s3/tests/test_apps.c targets/s3/card/apps.c targe
 
 $(BUILD)/test_s3_card: targets/s3/tests/test_card.c targets/s3/tests/card_disk.c targets/s3/tests/card_model.c \
                       targets/s3/tests/card_disk.h targets/s3/tests/card_model.h tests/test.h \
-                      targets/s3/card/read.c targets/s3/card/sd.c targets/s3/card/fat.c targets/s3/update/ota.c \
+                      targets/s3/card/read.c targets/s3/card/blocks.c targets/s3/card/sd.c targets/s3/card/fat.c targets/s3/update/ota.c \
                       $(wildcard targets/s3/card/*.h) $(S3_UPDATE) $(S3_UPDATE_HEADERS) \
                       $(BUILD)/update_vectors.h $(BUILD)/update_test_key.h
-	$(CC) $(CFLAGS) $(SAN) -I$(BUILD) -include $(BUILD)/update_test_key.h -o $@ $(filter %.c,$^)
+	$(CC) $(CFLAGS) $(SAN) -DS3_FILE_TEST -I$(BUILD) -include $(BUILD)/update_test_key.h -o $@ $(filter %.c,$^)
 
 $(BUILD)/test_s3_map: targets/s3/tests/test_map.c targets/s3/boot/catalog/map.c targets/s3/boot/catalog/map.h \
                      targets/s3/boot/loader/sha256.c targets/s3/boot/loader/sha256.h \

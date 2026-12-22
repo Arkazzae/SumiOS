@@ -3,6 +3,7 @@
 #include "../card/names.h"
 #include "test.h"
 #include "../../../components/vpn/include/vpn/vpn.h"
+#include "../card/blocks.h"
 #include "../card/volume.h"
 #include "../svc/access.h"
 #include "../svc/rules.h"
@@ -796,12 +797,87 @@ static void failed_write(bool wide)
     s3_files_release();
 }
 
+static void refused(bool ok)
+{
+    CHECK(!ok && os_error() == OS_NO_CARD);
+}
+
+/* The card lent to the USB drive: every call ends as without a card, and not
+ * one byte moves on the bus the drive now owns. */
+static void lent(bool wide)
+{
+    files_fixture(wide);
+    os_entry_t entry;
+    uint32_t size, total;
+    char text[16];
+    os_file_t *reader = os_open("/info.txt", OS_READ);
+    CHECK(reader && !blocks_lend(true) && !blocks_lent());
+    CHECK_EQ(os_read(reader, text, 5), 5);
+    s3_files_release();
+
+    reader = os_open("/info.txt", OS_READ);
+    os_file_t *writer = os_open("/new.txt", OS_WRITE);
+    os_folder_t *folder = os_folder_open("/");
+    CHECK(reader && writer && folder && !blocks_lend(true));
+    CHECK(os_write(writer, "abc", 3));
+    /* The mount goes and the handles stay, as after a read error. */
+    volume_release();
+    CHECK(!model.started && blocks_lend(true) && blocks_lent());
+
+    static files_disk_t before;
+    before = files_disk;
+    unsigned transfers = model.transfers;
+    uint32_t generation = volume_generation;
+    refused(os_look("/info.txt", &entry));
+    refused(os_open("/info.txt", OS_READ));
+    refused(os_open("/info.txt", OS_APPEND));
+    refused(os_open("/more.txt", OS_WRITE));
+    refused(os_folder_open("/"));
+    refused(os_make_folder("/more"));
+    refused(os_rename("/info.txt", "/more.txt"));
+    refused(os_remove("/info.txt"));
+    refused(os_space(&size, &total));
+    refused(s3_temp_open());
+    CHECK(profile_load("/accounts/mail.txt", text, sizeof text) <= 0);
+    CHECK(!profile_store("mail", "user=ann\n"));
+    refused(os_read(reader, text, 1));
+    refused(os_seek(reader, 0));
+    refused(os_write(writer, "d", 1));
+    refused(os_folder_next(folder, &entry));
+    uint8_t sector[SD_BYTES] = {0};
+    CHECK(!blocks_start() && !blocks_read(0, sector) && !blocks_write(5, sector));
+    blocks_stop();
+    CHECK(!s3_card_foreign() && !volume_live() && volume_generation == generation);
+
+    CHECK(blocks_lend(false) && !blocks_lent());
+    CHECK_EQ(model.transfers, transfers);
+    CHECK(!memcmp(&before, &files_disk, sizeof before));
+    CHECK(os_look("/info.txt", &entry) && entry.size == 15);
+    CHECK(volume_generation == generation + 1);
+    refused(os_read(reader, text, 1));
+    refused(os_folder_next(folder, &entry));
+    refused(os_close(writer));
+    /* Opened before, so it exists, without what was never closed. */
+    CHECK(os_look("/new.txt", &entry) && !entry.size);
+    s3_files_release();
+
+    /* The release while lent leaves the bus alone as well. */
+    CHECK(blocks_lend(true));
+    transfers = model.transfers;
+    s3_files_release();
+    CHECK(model.transfers == transfers && !model.started && !model.fault);
+    CHECK(blocks_lend(false) && os_look("/info.txt", &entry));
+    s3_files_release();
+}
+
 int main(void)
 {
     left_open(false);
     left_open(true);
     failed_write(false);
     failed_write(true);
+    lent(false);
+    lent(true);
     accounts(false);
     accounts(true);
     allowed(false);

@@ -3,6 +3,7 @@
 #include "test.h"
 #include "card_model.h"
 #include "card_disk.h"
+#include "../card/blocks.h"
 #include "../card/read.h"
 #include "update_vectors.h"
 #include <string.h>
@@ -85,12 +86,27 @@ static void late(void)
     CHECK(!model.selected && !model.started && !model.fault);
 }
 
+/* Both readers end as without a card while it is lent, off the bus. */
+static void lent(void)
+{
+    static ota_stream_t stream;
+    CHECK(blocks_lend(true));
+    CHECK_EQ(run(9999, 9999), CARD_UNAVAILABLE);
+    CHECK(ticks == 2 && !model.transfers);
+    card_native_begin(&reader, 0, &stream);
+    CHECK_EQ(card_step(&reader, 1), CARD_UNAVAILABLE);
+    card_stop(&reader);
+    CHECK(!model.transfers && !model.started && !model.fault);
+    CHECK(blocks_lend(false));
+}
+
 int main(void)
 {
     late();
     memcpy(file, sample_update, sizeof file);
     disk = (card_disk_t){.bytes = file, .size = sizeof file, .wide = true, .partition = true,
                          .update = true};
+    lent();
     CHECK_EQ(run(9999, 9999), CARD_SIGNED);
     unsigned count = model.reads, steps = ticks;
     CHECK(count > sizeof file / SD_BYTES);

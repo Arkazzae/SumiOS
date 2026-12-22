@@ -3,6 +3,7 @@
 #include <string.h>
 
 static sd_t card;
+static bool lent;
 
 #ifdef S3_FILE_TEST
 /* Only for the host and the deterministic application tour. */
@@ -30,8 +31,23 @@ static uint32_t milliseconds(unsigned start)
 #endif
 }
 
+bool blocks_lend(bool on)
+{
+    if (on && card.phase)
+        return false;
+    lent = on;
+    return true;
+}
+
+bool blocks_lent(void)
+{
+    return lent;
+}
+
 uint64_t blocks_start(void)
 {
+    if (lent)
+        return 0;
     unsigned start = elapsed();
     sd_start(&card, 0);
     enum sd_result result;
