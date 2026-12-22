@@ -31,7 +31,7 @@ Home shows the time and whatever is going on right now.
 
 **Settings → Display → Home screen** lets you preview each look with left and right. Enter keeps the choice. The same picker is available from Time. The seven clock faces leave room for a notice. Cities shows three places in other time zones.
 
-**Weather** shows the last forecast saved by the [Weather app](../apps/weather), even when offline. Six columns show local time on the device, temperature in Celsius and precipitation probability. The current hour is highlighted. Once the six hours pass, home prompts you to open Weather. Only Enter in the app starts a download. **Agenda** shows the next reminder posted by Calendar. Other live activities and alerts keep their controls. On an empty home screen, Down opens the corresponding app or takes you to the store if available.
+**Weather** shows the last forecast saved by the [Weather app](../apps/weather), even when offline. Six columns show local time on the device, temperature in Celsius and precipitation probability. The current hour is highlighted. Once the six hours pass, home prompts you to open Weather. Only Enter in the app starts a download. **Agenda** shows the next reminder posted by Calendar. Other live activities and alerts keep their controls. On an empty home screen, Down opens the corresponding app.
 
 **Always On** is off by default. Display groups the switch with brightness and the idle timeout. With Always On enabled, a device that knows the time shows the time and date at the lowest backlight level after the timeout. The clock redraws once per minute. The first key wakes the previous screen. The backlight uses power even on a black screen. Choosing Never turns Always On off. Enabling it with Never selected sets a one-minute timeout.
 
@@ -49,11 +49,9 @@ Home shows the time and whatever is going on right now.
 
 **Keys beside the card.** A card can bring what its keys do: three keys under left, Enter and right, one wide button, or a short list to tick. The key just pressed shows a grey disc for a moment. Under the keys there is a bar or a short caption.
 
-**The strip** shows what runs in the background over an app: a dark sheet 224 × 46 px at the top with a 34 px picture, two lines and the keys. It slides down from above the screen in 200 ms. The small picture is the large one averaged, not drawn again.
+**Keys.** On home, down opens the keys of the card, Space pauses or resumes what plays, and left and right switch cards when there are several. In the keys, left and right act, Enter is the white button, down opens the app and Esc goes back. In an app, G0 goes home.
 
-**Keys.** On home, down opens the keys of the card, Space pauses or resumes what plays, and left and right switch cards when there are several. In the keys, left and right act, Enter is the white button, down opens the app and Esc goes back. Over an app, a short press of G0 shows the strip with what runs, then the next thing, then hides it; holding G0 goes home.
-
-**Volume.** Press Fn + − or Fn + = to lower or raise the volume in steps of 10% on system screens and in apps. On home and in the strip, minus and plus also work alone. The volume bar at the top stays visible for 1.4 seconds after the last shortcut. The prompt about an unresponsive app takes priority over the bar, but volume shortcuts still work. Fn + M mutes or restores the previous level. If the device starts muted, the first restore sets it to 50%. In Settings → Volume, use Left and Right to adjust the level or Enter to mute and restore it.
+**Volume.** Press Fn + − or Fn + = to lower or raise the volume in steps of 10% on system screens. On home, minus and plus also work alone. The volume bar at the top stays visible for 1.4 seconds after the last shortcut. Fn + M mutes or restores the previous level. If the device starts muted, the first restore sets it to 50%. In Settings → Volume, use Left and Right to adjust the level or Enter to mute and restore it.
 
 **Switching cards** takes 260 ms. The card that comes slides in from the right over the one that goes, and the background blends from one set of colours to the other. Going back, the card that goes slides away to the right.
 
@@ -76,7 +74,7 @@ A row of tiles with the selected one in the middle. Left and right move it, Ente
 - Apps are in the order of their names in the language of the device, without regard to case and accents. Settings is always last.
 - From the second game on, the games share one tile, Games, which stands among the apps by its name. A single game is an ordinary app. Enter opens the Games screen:
   - The chosen game's cover fills the top 100 rows, darker towards the bottom left and a little at the top, black from the row down. Over it are Games and the time, the name in 19 px, a white Play button and the time played, such as "Played 2 h 10 min", which shows from the first game on. It counts from opening to closing, without the time the screen was dark: the game runs on then, but nobody plays. The time is stored when the game closes, so a crash or a restart with a game open loses that session's time.
-  - Below is a row of small covers, 57 × 32 every 68 px, with a white ring around the chosen one, and Store at the end. The row moves only to keep the chosen one whole, and does not wrap.
+  - Below is a row of small covers, 57 × 32 every 68 px, with a white ring around the chosen one. The row moves only to keep the chosen one whole, and does not wrap.
   - Left and Right move the ring with the spring, Enter plays, Esc goes back to the tile and typing searches. A new cover shows at once.
   - A game without a cover shows its icon large on grey, and in the row on the same grey. So does a game still on the memory card, until it is chosen: only the chosen one is read from the card.
   - The covers are the only colour, and they come from the games.
@@ -86,10 +84,10 @@ A row of tiles with the selected one in the middle. Left and right move it, Ente
 
 ## First start
 
-Five short steps: language, Wi-Fi, the time when there is no network, time zone, and the keys. Esc goes back one step. Until the last step is done, the next start begins again with the first.
+Four short steps: language, the time, time zone, and the keys. Esc goes back one step. Until the last step is done, the next start begins again with the first.
 
 - The first screen greets in large type over the list of languages.
-- A network is optional. With one, the time is set from it and the time step is skipped.
+- The time is typed, and the step can be skipped.
 - The zone is guessed from the language and found by typing a city.
 - Every screen is translated, and the same choices are in Settings later.
 
