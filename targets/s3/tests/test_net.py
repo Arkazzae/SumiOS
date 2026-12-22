@@ -561,6 +561,21 @@ class Accounts(unittest.TestCase):
         self.assertNotIn("before", now)
         self.never_sent(SECRET)
 
+    def test_field_becomes_secret(self):
+        """A value saved in the open is not shown once the app calls it a secret."""
+        self.w.close()
+        hidden = dict(SHOP, account="server? user?* token* all!")
+        self.w = Cable(images=[partition(package("shop", declares=d)) for d in (SHOP, hidden)])
+        self.addCleanup(self.w.close)
+        self.login()
+        self.agree("user=ann-in-the-open", "token=t")
+        self.w.exchange(b"xxx")
+        now = self.access()
+        self.assertEqual((now["state"], now["values"], now["stored"]), ("changed", {}, ["user", "token"]))
+        self.agree()
+        self.assertEqual(self.access()["stored"], ["user", "token"])
+        self.never_sent("ann-in-the-open")
+
     def test_longest(self):
         """The most of everything, changed by an update, and answered in one connection."""
         fields = ["f" * 14 + letter for letter in "abcdefgh"]
