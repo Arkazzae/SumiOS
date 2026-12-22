@@ -1148,6 +1148,22 @@ class Shipped(unittest.TestCase):
             if "job-2" in mode:
                 self.assertIn("job-1", mode)
 
+    def test_portal(self):
+        """What runs beside the USB Portal, spelled out, and that its memory is nobody else's there."""
+        flags = json.loads((TOOL.parent / "modes.json").read_text())["flags"]
+        modes, _ = plan.load_modes(TOOL.parent)
+        beside = set().union(*(m for m in modes if "portal" in m))
+        self.assertEqual(beside, {"portal", "shell", "app", "job-1", "job-2", "wifi", "ble"})
+        self.assertEqual(set(flags) - beside, {"game", "install", "transfer", "drive", "music"})
+        model = plan.load(TOOL.parent)
+        placed = plan.place(model)
+        when = {b["name"]: set(b["when"]) for b in json.loads((TOOL.parent / "buffers.json").read_text())["buffers"]}
+        for name in ("portal-net", "portal-files"):
+            self.assertEqual(when[name], {"portal"})
+            shares = {other for pair in self.shared(placed) if name in pair for other in pair} - {name}
+            self.assertLessEqual(shares, {"arena"}, name)
+        self.assertNotIn("portal", when["page"] | when["arena"])
+
     @staticmethod
     def shared(placed):
         """The pairs of buffers that have an address in common, by name."""

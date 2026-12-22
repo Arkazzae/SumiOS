@@ -1,5 +1,7 @@
 /* QEMU only. Drive the real desktop, scheduler and USB controller with
  * one synthetic browser request. No physical input, network or card. */
+#include "app.h"
+#include "desktop.h"
 #include "keys.h"
 #include "net/internal.h"
 #include "tests/files_disk.h"
@@ -119,10 +121,11 @@ static bool session_transfer(void)
 
 /* A download as fast as the board gives it. The host takes a packet when
  * full speed USB has had time for one, and acknowledges every segment at
- * once. Prints "R", the bytes and the milliseconds. */
+ * once. Prints "R", the bytes and the milliseconds. Once with the page of
+ * the Portal in front and once with an app. */
 static struct {
     enum { OFF, SYN, GET, BODY, OVER } state;
-    unsigned bytes;
+    unsigned bytes, port;
     uint32_t start, next, wire;
 } load;
 
@@ -141,7 +144,7 @@ static void session_number(char *out, uint32_t value)
 
 static void session_download(uint32_t now)
 {
-    enum { PORT = 39002, WIRE_US = 52 };
+    enum { WIRE_US = 52 };
     static const char get[] = "GET /wallpaper.jpg HTTP/1.1\r\nHost: 192.168.77.1\r\n\r\n";
     uint32_t t = ticks();
     if (t - load.wire < WIRE_US * s3_ticks_us)
@@ -149,22 +152,22 @@ static void session_download(uint32_t now)
     load.wire = t;
     const uint8_t *tcp = received + 64;
     if (load.state == SYN) {
-        session_prepare(PORT, 2, 11, 0, "");
+        session_prepare(load.port, 2, 11, 0, "");
         load.state = GET;
     }
-    if (!session_transfer() || received[53] != 6 || be16(tcp + 2) != PORT)
+    if (!session_transfer() || received[53] != 6 || be16(tcp + 2) != load.port)
         return;
     if (load.state == GET && tcp[13] == 18) {
         load.next = be32(tcp + 4) + 1;
         load.start = now;
-        session_prepare(PORT, 24, 12, load.next, get);
+        session_prepare(load.port, 24, 12, load.next, get);
         load.state = BODY;
     } else if (load.state == BODY && be32(tcp + 4) == load.next) {
         unsigned n = be16(received + 46) - 40;
         bool end = tcp[13] & 1;
         load.bytes += n;
         load.next += n + end;
-        session_prepare(PORT, 16, 12 + sizeof get - 1, load.next, "");
+        session_prepare(load.port, 16, 12 + sizeof get - 1, load.next, "");
         if (end) {
             char line[] = "R00000000 00000000\n";
             session_number(line + 1, load.bytes);
@@ -249,6 +252,7 @@ int s3_key_typing(bool typing)
             view->paired != 1 || !strcmp(view->code, code) || !usb_model_valid())
             return session_fail("!portal-pair\n");
         emit("@portal-paired\n");
+        load.port = 39002;
         load.state = SYN;
         break;
     case 12:
@@ -258,8 +262,38 @@ int s3_key_typing(bool typing)
             return session_fail("!portal-load\n");
         emit("@portal-loaded\n");
         ++step;
+        return GO_HOME; /* The Portal goes on. */
+    case 13: case 14: ++step; return S3_KEY_RIGHT;
+    case 15:
+        if (*s3_app_id() || view->state != USB_LISTEN || !s3_portal_on())
+            return session_fail("!portal-home\n");
+        ++step;
+        return S3_KEY_ENTER;
+    case 16:
+        if (!*s3_app_id())
+            return session_fail("!portal-app\n");
+        load.port = 39003;
+        load.bytes = 0;
+        load.state = SYN;
+        ++step;
+        return '7'; /* Something to draw meanwhile. */
+    case 17:
+        if (load.state != OVER)
+            return 0;
+        if (load.bytes < 30000 || !*s3_app_id() || view->paired != 1 || !usb_model_valid())
+            return session_fail("!portal-beside\n");
+        emit("@portal-beside\n");
+        ++step;
+        return GO_HOME;
+    case 18: case 19: ++step; return S3_KEY_LEFT;
+    case 20: ++step; return S3_KEY_ENTER;
+    case 21: ++step; return 'c';
+    case 22:
+        if (*s3_app_id() || view->state != USB_LISTEN || strlen(view->code) != 6)
+            return session_fail("!portal-again\n");
+        ++step;
         return S3_KEY_ESC; /* Leave with the first response still unacknowledged. */
-    case 13:
+    case 23:
         if (s3_portal_pending())
             return 0;
         if (!usb_model_restored() || view->state || view->paired || view->code[0])

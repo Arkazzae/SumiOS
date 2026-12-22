@@ -544,9 +544,11 @@ def main():
         boot(qemu, directory, "arena.raw",
              [*larger, "@arena 12", "@arena 24", "@arena 36", "@arena 48", "@arena-large 20", "@arena-ok"])
         trace = boot(qemu, directory, "portal.raw",
-                     [*startup, "@portal-link", "@portal-paired", "@portal-loaded", "@portal-ok"])
-        size, ms = (int(v, 16) for v in re.search(rb"^R([0-9a-f]{8}) ([0-9a-f]{8})\r?$", trace, re.M).groups())
-        print(f"portal.raw: {size} bytes over USB in {ms} ms, {size // max(ms, 1)} KB/s", flush=True)
+                     [*startup, "@portal-link", "@portal-paired", "@portal-loaded", "@portal-beside", "@portal-ok"])
+        for where, line in zip(("its page", "an app"), re.findall(rb"^R([0-9a-f]{8}) ([0-9a-f]{8})\r?$", trace, re.M), strict=True):
+            size, ms = (int(v, 16) for v in line)
+            print(f"portal.raw: {size} bytes over USB in {ms} ms, {size // max(ms, 1)} KB/s, with {where} in front",
+                  flush=True)
         boot(qemu, directory, "vault.raw",
              [*startup, "@vault-working", "@vault-empty", "@vault-saved", "@vault-working",
               "@vault-open", "@vault-ok"])
