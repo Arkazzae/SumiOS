@@ -1243,13 +1243,20 @@ The rule, written before the run:
 
 | Result | Consequence |
 | --- | --- |
-| A transmit line not 0, output lost, a failed start or poll, or fewer than 10 good PDUs on a channel in `soft_1` or `soft_2` | The run decides nothing and is repeated |
+| A transmit line not 0, the PHY's hold gone, output lost, a failed start or poll, or fewer than 10 good PDUs on a channel in `soft_1` or `soft_2` | The run decides nothing and is repeated |
 | `core_1` and `core_2` each have 60 % of the mean of the two `soft` trials, at least 10 good PDUs on each channel, and the module and the PLL stood 2 MHz above the channel in every event | The core tunes itself. The driver leaves the frequency to it |
 | `false_entries` has no good PDU, and the PLL stood at 2441 MHz | The core loads this memory, and `core_1` heard through our entries |
 | `receive_2` and `receive_6` have no good PDU, and the module stood on the channel and 4 MHz above it | Bits 23:20 are the step for receiving |
 | `transmit_4` has 60 % of the mean | Bits 19:16 do nothing in reception. That they are the step for transmitting stays `[hypothesis]` |
 | `core_1` misses a channel, and a further trial hears at least 5 good PDUs on each | That word is needed. It goes into the driver only after a second run |
 | Anything else | Nothing goes into the driver |
+
+The run is also the first in which Bluetooth receives while `phy_start` holds the
+transmitter off (`0x60006110` bits 11:10 at 2, `0x6000610C` bits 2 and 4 clear, the MAC's four
+address filters off). Run 7 was built before that. scan.c writes none of
+these words and runs after `phy_start`, so it does not depend on their order.
+The image reads them in every trial. A transmitting driver will have to end the hold, which
+is not written.
 
 Interpolation between searched frequencies is allowed later only if, from
 2402, 2422, 2442, 2462 and 2482 MHz, every middle between them is met within
