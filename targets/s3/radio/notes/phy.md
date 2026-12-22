@@ -607,16 +607,12 @@ Every poll has a bound. A timeout returns `PHY_TIMEOUT`.
 
 ### A start from a known state
 
-`phy_start` found no lock in 4 of 58 starts, and in 1 of 6 of another run,
-under one condition: a chip reset out of a running receiver, then the modem
-clocks opened before the start. With the clocks closed there was none in 170
-[measured: `20261222-045907-dddddddFx10`, `20261222-045619-d2a`,
-`20261222-045745-DDDDDDDFx15`]. The cause is not proven. What the old start
+A start should not depend on what used the modem before it. What the old start
 left open [code]:
 
 - After a chip reset `0x6000E0C4` bit 25 is 0 [measured], so the Bluetooth core
-  owned the channel during the first two searches. The hop module can write the
-  PLL. `phy_stop` sets the bit, and 3364 restarts never failed.
+  owned the channel during the first two searches, and the hop module can write
+  the PLL.
 - The resets lasted a few bus cycles, and bits 10 and 12 of `0x60026018`,
   Bluetooth's low-power part [header], were never set.
 
@@ -628,7 +624,40 @@ every search. The Bluetooth core gets it back right before the hop start.
 If a start still ends in `PHY_TIMEOUT`, `PHY_NO_LOCK`, `PHY_NO_HOP` or
 `PHY_CAL_FAILED`, `phy_start` takes the bias and the modem's power domain away
 for 5 ms and begins again, once. `restarts` is 1 then, and `pll_retries` counts
-the searches of both. Never seen on a device yet.
+the searches of both. No device run has needed it yet.
+
+**This is not a proven cure.** Two short series lost the lock: loads 2, 3, 11
+and 12 of `20261222-045907-dddddddFx10` and load 6 of `20261222-045619-d2a`. In
+both, the modem clocks were open before the start, and 170 starts with closed
+clocks were good, so the clocks looked like the cause. That is not proven any
+more: in the same place the old start was then good in 150 of 150
+(`20261222-051555-egx150`) and 100 of 100 loads (`20261222-051847-dx100`)
+[measured]. Over all chain runs up to `20261222-052118-ex16` it is 4 bad of 568
+with open clocks and 0 of 246 with closed ones, which chance alone gives in one
+case of four. The known state stays because it is right by itself, and the
+restart covers what we do not understand.
+
+What the logs say about the other suspect, the PLL's own current:
+
+- It rises as the chip warms up: 4, then 6, then 7, with changes near 13 and
+  16 °C on the scale without the chip's offset. Around a change neighbouring
+  starts differ, 6 and 7 in turn for about 4 s (`egx150`, loads 75 to 82).
+- The lock window does not get narrow or unsteady there. In all 436 logged
+  starts it is 8 to 10 codes wide, and no walk met a flag out of order.
+- `20261222-031623-pll-3` changed its current between neighbouring starts 802
+  times and lost no lock. It also found a window of 8 or 9 codes for every
+  current from 0 to 15 at 2412, 2437 and 2480 MHz. So no choice of current
+  is wrong by itself [measured].
+- The four lost starts of the first series lie between 13.6 and 15.8 °C on that
+  scale, the one of the second near 13 °C. About 200 good ones lie in the same
+  range, so temperature alone does not explain them either.
+- Six more runs of 16 loads (`20261222-052039-ex16` to `20261222-052356-ex16`)
+  were good, but the chip was warm, with current 7 throughout. They say nothing
+  about a change of current. A test of that has to begin with a cold board.
+
+Their logs hold only the status. It has two sources: three searches in a row
+without a window, or one failed check after the hop start, which is not
+repeated.
 
 Which steps may emit RF: none.
 
@@ -1132,13 +1161,13 @@ start but the first [measured]:
 contents of the hop memory no longer matter. This board has had libphy's full
 calibration many times, and other state that outlives a reset may remain.
 
-**Still open: one start without a lock.** `20261222-020655-d2a` returned
+**Still open: starts without a lock.** `20261222-020655-d2a` returned
 `PHY_NO_LOCK` on the first start after a load. `pll-1` made 1682 starts in
 one image, with a modem power-off before half of them, and none failed (below
-0.22 % at 95 %). So the fault belongs to the first start after a load, not to
-repeated starts, and its cause is not known. The hop memory cannot explain it
-through our own hop start, which comes after all searches. The retry covers
-such a start and counts it.
+0.22 % at 95 %). Five more were lost since, all in the first start after a load
+("A start from a known state"). The cause is not known. The hop
+memory cannot explain it through our own hop start, which comes after all
+searches. The restart covers such a start and counts it.
 
 ### B3: product image against the reference, same hour
 
@@ -1332,14 +1361,22 @@ without a lock is open [hypothesis].
     19 °C of them, as `0.4386 * raw - 20.52` does [measured: calls 91, 121 and
     125 in the runs of `20261221`]. A low value is thus no sign of a wrong
     range.
-  - Not proven: the absolute value. A chip at work is hardly at 9 °C, so expect
-    an offset of its own. `EFUSE_RD_SYS_PART1_DATA4` bits 12:4 may hold it
-    [header], in steps of 0.1 °C with bit 12 as the sign; we do not use it.
-    Nothing was compared with a thermometer.
-  - Not measured yet: the steps between the five ranges, and whether a new
-    range counts without a power cycle. `phy_temperature()` changes the range
-    only with the power off, and reads it back.
-  - The transmit hook compares two readings, so a constant offset cancels.
+  - Proven: the formula's steps. Over the settings 15, 11, 10 and 7 (offsets
+    0, 1, 2 and -1) one offset moves the raw value by 63.5, against
+    27.88 / 0.4386 = 63.6. Setting 5 (-2) reads 0, below the scale. A new range
+    counts without a power cycle, but the first reading after it is still the
+    old range's; with the power off around the change it is right at once.
+    Setting 15 read 66 before, between and after [measured:
+    `20261222-051540-range`]. `phy_temperature()` changes the range only with
+    the power off, and reads it back.
+  - The chip's own offset is in its eFuse: `EFUSE_RD_SYS_PART1_DATA4`
+    (`0x6000706C`) bits 12:4 in steps of 0.1 °C, bit 12 the sign, valid when
+    the block version in bits 1:0 is not 0; it is subtracted [header]. Our board
+    has version 1 and `0x1a9`, -16.9 °C, so raw 66 is 25.3 °C and not 8.4
+    [measured, same run]. `temperature_x10` has it applied. We only read it.
+  - Not proven: the absolute value. 25.3 °C is plausible for a chip just
+    started; nothing was compared with a thermometer.
+  - The transmit hook compares raw values, which no chip's offset can shift.
     Raw 66 to 91 is far from both ends of the scale. At 0 the hook takes the
     reading for a failure, and at 255 it is far from any evidence taken in the
     middle: both refuse. The accuracy at the ends of a range is not known.
