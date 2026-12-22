@@ -3,23 +3,26 @@
 #include "scan.h"
 #include <stddef.h>
 
-/* The core's side of the coexistence. A reset of the core clears it. */
-enum {
-    CORE_COEX = BLE_CORE_BASE + 0x150,
-    CORE_COEX_LOW = 0x03, CORE_COEX_HIGH = 0xf0,
-    CORE_PRIORITY = BLE_CORE_BASE + 0x15c,  /* one digit per kind of packet */
-    CORE_PRIORITY_2 = BLE_CORE_BASE + 0x160,
-};
+typedef struct {
+    uint32_t address, mask, value;
+} field_t;
 
-/* The arbiter's side, in the Wi-Fi MAC. It outlives the modem's
- * power-off, so stop() puts it back. Without both sides Bluetooth never
- * gets the receiver. The device has only judged each side as a whole, so
- * the order is also the one of the trials that heard. */
-static const ble_scan_field_t ARBITER[BLE_SCAN_ARBITER_FIELDS] = {
-    {0x60035084u, 0x000fff00u, 60u << 8},
-    {0x6003509cu, 0xffffffffu, 20u << 16 | 100},
-    {0x60035098u, 0xffff0000u, 1600u << 16},
-    {0x60035084u, 0x0f000001u, 12u << 24 | 1},
+/* The receiver goes to Bluetooth when the core asks for it and the
+ * arbiter in the Wi-Fi MAC lets it win. Without either the first event
+ * never ends. A reset of the core clears its side. The arbiter's side
+ * outlives the modem's power-off, so stop() puts it back. */
+enum { CORE_COEX = BLE_CORE_BASE + 0x150, CORE_COEX_ON = 3 };
+static const field_t ARBITER = {0x60035084u, 0x0f000000u, 12u << 24};
+
+/* All of the baseband that reception needs beyond phy_start(). The gain
+ * ladder is the upper 77 of Wi-Fi's 83 steps, so Bluetooth needs no
+ * entries of its own in the gain memory. */
+enum { LADDER_TOP = 76, LADDER_BASE = 82 - LADDER_TOP };
+static const field_t BASEBAND[] = {
+    {0x60011008u, 0x1f800000u, 4u << 23},             /* receive path */
+    {0x6001c0a4u, 0x003f8000u, LADDER_TOP << 15},
+    {0x6001c0d0u, 0x01fe0000u, LADDER_BASE << 17},
+    {0x60011848u, 0x00ff0000u, LADDER_BASE << 16},
 };
 
 /* The notes explain each of them under "Radio timing". */
@@ -46,7 +49,7 @@ static void wr(const ble_scan_t *s, uint32_t address, uint32_t value)
         *(volatile uint32_t *)(uintptr_t)address = value;
 }
 
-static void put(const ble_scan_t *s, const ble_scan_field_t *f, uint32_t value)
+static void put(const ble_scan_t *s, const field_t *f, uint32_t value)
 {
     wr(s, f->address, (rd(s, f->address) & ~f->mask) | (value & f->mask));
 }
@@ -83,40 +86,17 @@ static bool tune(void *context, unsigned mhz)
 static bool baseband(void *context)
 {
     const ble_scan_t *s = context;
-    for (unsigned i = 0; i < s->config.baseband_count; i++)
-        put(s, &s->config.baseband[i], s->config.baseband[i].value);
+    for (unsigned i = 0; i < sizeof BASEBAND / sizeof BASEBAND[0]; i++)
+        put(s, &BASEBAND[i], BASEBAND[i].value);
     return true;
-}
-
-static bool receive_only(const ble_scan_field_t *f)
-{
-    uint32_t a = f->address;
-    if (a & 3 || f->value & ~f->mask)
-        return false;
-    /* What the library's transmit set-up writes. */
-    if (a == 0x6001100cu || a == 0x60011018u || (a == 0x60011008u && f->mask & 0x007e0000u))
-        return false;
-    return (a >= 0x60011000u && a < 0x600110e0u) || (a >= 0x60011800u && a < 0x600118b4u) ||
-           (a >= 0x6001c000u && a < 0x6001c1ccu);
 }
 
 static ble_core_status_t off(ble_scan_t *s, ble_core_status_t why)
 {
     ble_core_stop(&s->core);
-    for (unsigned i = 0; i < BLE_SCAN_ARBITER_FIELDS; i++)
-        put(s, &ARBITER[i], s->arbiter[i]);
+    put(s, &ARBITER, s->arbiter);
     s->on = false;
     return why;
-}
-
-static void take_front_end(ble_scan_t *s)
-{
-    wr(s, CORE_COEX, rd(s, CORE_COEX) | CORE_COEX_LOW);
-    wr(s, CORE_PRIORITY, 0x8888888fu);
-    wr(s, CORE_PRIORITY_2, 0);
-    wr(s, CORE_COEX, rd(s, CORE_COEX) | CORE_COEX_HIGH);
-    for (unsigned i = 0; i < BLE_SCAN_ARBITER_FIELDS; i++)
-        put(s, &ARBITER[i], ARBITER[i].value);
 }
 
 static ble_core_status_t next(ble_scan_t *s)
@@ -138,14 +118,10 @@ ble_core_status_t ble_scan_start(ble_scan_t *s, const ble_scan_config_t *config,
     *s = (ble_scan_t){.on = false};
     if (!config || !memory || !config->tune || !config->channels ||
         config->channels & ~(unsigned)BLE_SCAN_ALL || config->slots < 1 ||
-        config->slots > BLE_CORE_SLOTS || (config->baseband_count && !config->baseband))
+        config->slots > BLE_CORE_SLOTS)
         return BLE_CORE_BAD_ARGS;
-    for (unsigned i = 0; i < config->baseband_count; i++)
-        if (!receive_only(&config->baseband[i]))
-            return BLE_CORE_BAD_ARGS;
     s->config = *config;
-    for (unsigned i = 0; i < BLE_SCAN_ARBITER_FIELDS; i++)
-        s->arbiter[i] = rd(s, ARBITER[i].address);
+    s->arbiter = rd(s, ARBITER.address);
     const ble_core_config_t core = {
         .context = s,
         .sink = config->sink,
@@ -161,7 +137,8 @@ ble_core_status_t ble_scan_start(ble_scan_t *s, const ble_scan_config_t *config,
     ble_core_status_t r = ble_core_start(&s->core, &core, memory);
     if (r != BLE_CORE_OK)
         return off(s, r);
-    take_front_end(s);
+    wr(s, CORE_COEX, rd(s, CORE_COEX) | CORE_COEX_ON);
+    put(s, &ARBITER, ARBITER.value);
     s->on = true;
     return next(s);
 }

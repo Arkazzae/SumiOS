@@ -1,6 +1,7 @@
 /* A passive scan over the advertising channels: core.h plus what the
- * front end needs around it. It owns the receive offset, the core's radio
- * timing and the coexistence words, and steps from channel to channel.
+ * front end needs around it. It owns the receive offset, the baseband, the
+ * core's radio timing and the coexistence, and steps from channel to
+ * channel.
  * Like core.c it transmits nothing.
  *
  * Before start() the receive PHY must be powered and calibrated and the
@@ -11,7 +12,7 @@
 
 enum {
     /* The PLL stands this far above the channel. Measured for reception on
-     * channels 37 and 38. It says nothing about transmitting. */
+     * all three channels. It says nothing about transmitting. */
     BLE_SCAN_OFFSET_MHZ = 2,
     BLE_SCAN_37 = 1, BLE_SCAN_38 = 2, BLE_SCAN_39 = 4, BLE_SCAN_ALL = 7,
 };
@@ -21,12 +22,6 @@ typedef struct {
     uint32_t (*read)(void *context, uint32_t address);
     void (*write)(void *context, uint32_t address, uint32_t value);
 } ble_scan_io_t;
-
-/* A field of the Bluetooth baseband or the shared AGC. start() refuses
- * other registers and the fields of the transmit path. */
-typedef struct {
-    uint32_t address, mask, value;
-} ble_scan_field_t;
 
 typedef struct {
     void *context;             /* passed to every hook except receive */
@@ -38,17 +33,14 @@ typedef struct {
     bool (*tune)(void *context, unsigned mhz);
     void (*receive)(void *sink, const ble_core_rx_t *rx);
     void (*spin)(void *context); /* as in core.h, may be NULL */
-    const ble_scan_field_t *baseband;
-    unsigned baseband_count;
     unsigned channels;         /* BLE_SCAN_ bits */
     unsigned slots;            /* on each channel, 1 to BLE_CORE_SLOTS */
 } ble_scan_config_t;
 
-enum { BLE_SCAN_ARBITER_FIELDS = 4 };
 typedef struct {
     ble_scan_config_t config;
     ble_core_t core;           /* core.stats counts over all channels */
-    uint32_t arbiter[BLE_SCAN_ARBITER_FIELDS]; /* as found */
+    uint32_t arbiter;          /* its word, as found */
     uint8_t channel;           /* listening now */
     bool on;
 } ble_scan_t;

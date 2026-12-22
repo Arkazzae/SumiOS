@@ -1,8 +1,8 @@
 """Checks that the passive Bluetooth LE receiver cannot transmit.
 
 1. core.c needs nothing but the C library's memory functions, and scan.c
-   only core.c besides: no link layer, no library, no ROM routine. For the host and, if the Xtensa
-   toolchain is installed, for the device.
+   only core.c besides: no link layer, no library, no ROM routine. For the
+   host and, if the Xtensa toolchain is installed, for the device.
 2. They include no header of the link layer or of a transmitting driver.
 3. test_ble_core.c, whose model counts everything that could transmit,
    passes on both as they are and fails on every broken copy below. In
@@ -59,14 +59,13 @@ OTHER = [
 ]
 SCANS = [
     ("tuned to the channel itself", [("mhz + BLE_SCAN_OFFSET_MHZ", "mhz")]),
-    ("the core's side left out", [("rd(s, CORE_COEX) | CORE_COEX_HIGH", "rd(s, CORE_COEX)")]),
-    ("the arbiter's side left out", [("put(s, &ARBITER[i], ARBITER[i].value);", ";")]),
-    ("the arbiter not put back", [("put(s, &ARBITER[i], s->arbiter[i]);", ";")]),
+    ("the core's side left out", [("rd(s, CORE_COEX) | CORE_COEX_ON", "rd(s, CORE_COEX)")]),
+    ("the arbiter's side left out", [("put(s, &ARBITER, ARBITER.value);", ";")]),
+    ("the arbiter not put back", [("put(s, &ARBITER, s->arbiter);", ";")]),
     ("neighbouring bits overwritten", [("(rd(s, f->address) & ~f->mask) | ", "")]),
-    ("transmit fields accepted", [("a == 0x6001100cu || a == 0x60011018u || ", "")]),
-    ("transmit bits accepted", [(" && f->mask & 0x007e0000u", " && 0")]),
-    ("any register accepted", [("if (!receive_only(&config->baseband[i]))", "if (0)")]),
-    ("baseband never written", [("put(s, &s->config.baseband[i], s->config.baseband[i].value);", ";")]),
+    ("baseband never written", [("put(s, &BASEBAND[i], BASEBAND[i].value);", ";")]),
+    ("transmit bits of the path overwritten", [("0x60011008u, 0x1f800000u", "0x60011008u, 0x1ffe0000u")]),
+    ("the ladder one step too high", [("LADDER_BASE = 82 -", "LADDER_BASE = 83 -")]),
     ("always all channels", [("while (!(s->config.channels >> (s->channel - 37) & 1));", "while (0);")]),
     ("left on after a failed tuning", [("return r == BLE_CORE_OK ? r : off(s, r);", "return r;")]),
 ]
