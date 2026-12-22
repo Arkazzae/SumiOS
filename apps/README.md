@@ -21,7 +21,7 @@ They run in tests on a computer. `python tools/apps/build.py --flash <port>` bui
 | [`snake`](snake) | The classic, with a snake that glides |
 | [`spectrum`](spectrum) | The sound around you as bars, a wave or a waterfall |
 | [`terminal`](terminal) | A read-only shell for the card with pipes and command history (in development) |
-| [`weather`](weather) | Six hours of weather shared with home (in development) |
+| [`weather`](weather) | Hours, seven days and the air of up to 8 places (downloads only on the native build) |
 
 ## Published versions
 

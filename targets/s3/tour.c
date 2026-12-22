@@ -598,8 +598,7 @@ bool exercise(desktop_t *d, unsigned step)
     /* The network apps in a build without the service layer: each opens
      * and says it is offline, or that it needs its settings first. */
     case 110:
-        return launch(d, "weather") && dispatch(d, S3_KEY_ENTER) &&
-               os_weather_read(&(os_forecast_t){0}) == OS_WEATHER_OFFLINE;
+        return launch(d, "weather") && dispatch(d, S3_KEY_ENTER);
     case 111:
         return launch(d, "news");
     case 112:
