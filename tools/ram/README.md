@@ -61,6 +61,9 @@ functions named here has to keep the rule.
 | `game`, `job-1` | Nothing yet, see below. |
 | `game`, `job-2` | Nothing yet, see below. |
 
+The first pair holds only while the Portal has no app windows. With them a paired browser can start an
+album through `play_nami` while the Portal is open. Remove the pair before that is linked.
+
 `game` means an app that asks for the large arena. No such app exists, so no buffer has the flag today
 and nothing is shared because of these pairs. Whoever adds the first one must enforce the rules when it
 opens: stop the player and end or wait for the service jobs before the arena is used. A music player or
