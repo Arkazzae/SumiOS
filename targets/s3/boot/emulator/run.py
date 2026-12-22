@@ -384,7 +384,7 @@ def card_apps(qemu, directory):
         raise RuntimeError("Card apps wrote nothing to the library")
 
 
-def recovery(qemu, directory, startup):
+def recovers(qemu, directory, startup):
     """A fault, a hang and the factory reset, each followed by a real restart.
     The third start is one that the system wanted, so no rescue opens."""
     source = directory / "recovery.raw"
@@ -495,7 +495,7 @@ def main():
         boot(qemu, directory, "vault.raw",
              [*startup, "@vault-working", "@vault-empty", "@vault-saved", "@vault-working",
               "@vault-open", "@vault-ok"])
-        recovery(qemu, directory, startup)
+        recovers(qemu, directory, startup)
         boot(qemu, directory, "voice.raw",
              [*startup, "@voice-saved", "@voice-paused", "@voice-end", "@voice-offline", "@voice-ok",
               "@player-app", "@player-background", "@player-end"])
