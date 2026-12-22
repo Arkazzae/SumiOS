@@ -20,6 +20,7 @@ static uint64_t cycle;
 static unsigned per_ms, feeds;
 static uint32_t idle_ms; /* Since the watchdog was fed. */
 static bool armed;
+volatile uint32_t s3_stops; /* The loader's count. */
 static jmp_buf reset;
 
 uint32_t s3_guard_cycles(void)
@@ -170,12 +171,20 @@ static void guard(void)
     }
     /* Many passes of work do not add up: vault keys, a USB transfer. */
     CHECK(!trips(slow, 400, 400000));
+    /* The loader's count of stops holds for the first minute, then ends. */
+    s3_stops = s3_stops_word(2);
+    CHECK(!trips(slow, 100, S3_STOPS_AGE - 1000));
+    CHECK_EQ(s3_stops, s3_stops_word(2));
+    CHECK(!trips(slow, 100, S3_STOPS_AGE + 1000));
+    CHECK_EQ(s3_stops, s3_stops_word(0));
     /* A start on trial is the loader's to watch. Nothing here feeds it. */
+    s3_stops = s3_stops_word(1);
     begin();
     S3_KEPT->run.guarded = armed = false;
     feeds = 0;
-    run(copy, 10, 2000);
+    run(copy, 10, S3_STOPS_AGE + 1000);
     CHECK_EQ(feeds, 0);
+    CHECK_EQ(s3_stops, s3_stops_word(1));
     /* And a confirmed one that hangs is no failed trial. */
     s3_trial_t trial = {0};
     image_t image = {.digest = {1, 2, 3}};

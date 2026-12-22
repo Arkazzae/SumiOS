@@ -40,6 +40,7 @@ PYTESTS := $(addprefix $(BUILD)/test_,app_rom publish xtensa_elf flash_layout us
 TESTS   += $(BUILD)/test_make $(BUILD)/test_site $(BUILD)/test_docs $(PYTESTS)
 TESTS   += $(BUILD)/test_portal_store_usb
 TESTS   += $(BUILD)/test_s3_keys $(BUILD)/test_s3_launcher $(BUILD)/test_s3_loader
+TESTS   += $(BUILD)/test_s3_boot
 TESTS   += $(BUILD)/test_s3_scheduler $(BUILD)/test_s3_store $(BUILD)/test_s3_motion $(BUILD)/test_s3_battery
 TESTS   += $(BUILD)/test_s3_guard
 TESTS   += $(BUILD)/test_s3_ir $(BUILD)/test_s3_fiber $(BUILD)/test_s3_svc $(BUILD)/test_s3_svc_stack $(BUILD)/test_s3_svc_room
@@ -98,12 +99,16 @@ test-s3-host: $(BUILD)/check_update $(BUILD)/transfer_bridge $(BUILD)/settings_i
 	$(PYTHON) -B targets/s3/tests/test_image.py
 	$(PYTHON) -B targets/s3/tests/test_rom.py
 
-test-s3-ota:
+test-s3-ota: $(BUILD)/loader_vectors.h
 	$(PYTHON) -BS tests/device/update/ota_vectors.py $(BUILD)/ota
 	$(CC) $(CFLAGS) $(SAN) -include $(BUILD)/ota/key.h -o $(BUILD)/test_s3_ota \
 	    targets/s3/tests/test_ota.c targets/s3/boot/loader/slots.c targets/s3/boot/loader/image.c \
 	    targets/s3/boot/loader/sha256.c targets/s3/update/ota.c targets/s3/update/auth.c targets/s3/update/p256.c
 	$(BUILD)/test_s3_ota $(BUILD)/ota/first.s3u $(BUILD)/ota/second.s3u
+	$(CC) $(CFLAGS) $(SAN) -I$(BUILD) -DS3_AB_BOOT -include $(BUILD)/ota/key.h -o $(BUILD)/test_s3_boot_ab \
+	    targets/s3/tests/test_boot.c targets/s3/boot/loader/slots.c targets/s3/boot/loader/image.c \
+	    targets/s3/boot/loader/sha256.c targets/s3/update/ota.c targets/s3/update/auth.c targets/s3/update/p256.c
+	$(BUILD)/test_s3_boot_ab $(BUILD)/ota/first.s3u $(BUILD)/ota/second.s3u
 
 $(BUILD)/%.o: %.c $(HEADERS)
 	@mkdir -p $(@D)
@@ -737,6 +742,11 @@ $(BUILD)/loader_vectors.h: $(S3_LOADER)/vectors.py $(S3_LOADER)/pins.py targets/
 $(BUILD)/test_s3_loader: $(addprefix $(S3_LOADER)/,test_loader.c image.c sha256.c image.h trial.h sha256.h) \
                          $(BUILD)/loader_vectors.h tests/test.h
 	$(CC) $(CFLAGS) $(SAN) -I$(BUILD) -o $@ $(filter %.c,$^)
+
+# The whole second stage, start after start. test-s3-ota builds it with A/B slots.
+$(BUILD)/test_s3_boot: targets/s3/tests/test_boot.c $(addprefix $(S3_LOADER)/,image.c sha256.c boot.c image.h trial.h sha256.h) \
+                       $(BUILD)/loader_vectors.h tests/test.h
+	$(CC) $(CFLAGS) $(SAN) -I$(BUILD) -o $@ $(filter-out %/boot.c,$(filter %.c,$^))
 
 # Run the real OTA worker and trial timers with simulated partitions and power cuts.
 $(BUILD)/test_update_system: tests/test_update_system.c components/system/src/update.c \

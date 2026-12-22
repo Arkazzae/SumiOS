@@ -135,7 +135,8 @@ and is reported separately from a successful primary boot.
 
 The [second stage](boot/loader/README.md) selects the rescue if the
 primary fails validation or the same primary resets during its startup
-trial. `Rescue RAM` has the five built-in tools and no flash store.
+trial. It also selects it after [three stops in a row](#errors-and-hangs).
+`Rescue RAM` has the five built-in tools and no flash store.
 Edits there last until reset. Power cycling tries the primary again.
 
 ## Memory and controls
@@ -398,13 +399,27 @@ that the system uses is stored as 0, as it may be a piece of data.
 | RTC slow memory | Use |
 | --- | --- |
 | 0x50000000, 40 bytes | The loader's trial record |
+| 0x50000028, 4 bytes | The loader's count of stops |
 | 0x50000040 | Test images only |
 | 0x50000080, 108 bytes | The loader's handoff |
 | 0x50000100, 188 bytes | The last crash and the current run |
 
 The confirmed system's restarts are not failed trials: the pending flag is
-already clear. An app that crashes is never opened by itself, but a system
-that crashes before its first pass restarts again and again, like the release.
+already clear. An app that crashes is never opened by itself. For a system
+that crashes on its own the loader counts the stops in a row and opens the
+rescue at the third, which then says so. The count starts again after a minute
+of running, a power-up, the reset button, a reset by the USB host and a restart
+that the system wants, such as the factory reset. The
+[loader](boot/loader/README.md#stops-in-a-row) has the exact rule.
+
+Known gaps:
+
+- The rescue cannot erase a stored value that makes the system stop. It has no
+  flash driver. A system that stops for that reason within a minute can only be
+  repaired over USB.
+- The third stop in a row leaves no last error once the reset button is
+  pressed. The two before it do, if the system got as far as its store.
+- A system that stops more than a minute after each start never opens the rescue.
 
 ## Factory reset
 

@@ -7,7 +7,8 @@
  * start knows the cause, the app and the uptime from RTC memory.
  *
  * The loader's marks stay as they are. By now the start is confirmed and
- * the pending flag cleared, so it picks this system again. */
+ * the pending flag cleared, so it picks this system again, until it has
+ * counted three stops in a row (boot/loader/trial.h). */
 #include "guard.h"
 #include "boot/loader/trial.h"
 #include "card/sd.h"
@@ -66,11 +67,17 @@ void s3_guard_start(void)
     S3_KEPT->run.guarded = true;
 }
 
-void s3_restart(void)
+/* The whole digital core, as from a watchdog. RTC memory stays. */
+__attribute__((noreturn)) static void reset_core(void)
 {
-    /* The whole digital core, as from a watchdog. RTC memory stays. */
     RTC_OPTIONS |= 1u << 31;
     for (;;) {}
+}
+
+void s3_restart(void)
+{
+    *S3_STOPS = s3_stops_word(S3_WANTED);
+    reset_core();
 }
 
 /* From idle.S on a fresh stack, with everything masked. Never returns. */
@@ -79,7 +86,7 @@ __attribute__((noreturn)) void s3_fault(unsigned kind, uint32_t pc, uint32_t cal
 void s3_fault(unsigned kind, uint32_t pc, uint32_t caller, uint32_t cause, uint32_t address)
 {
     s3_fault_record(kind, pc, caller, cause, address);
-    s3_restart();
+    reset_core();
 }
 
 void s3_fault_stop(unsigned why)
@@ -96,8 +103,11 @@ bool s3_guard_on(void)
 void s3_guard_pass(uint32_t now)
 {
     s3_guard_passed(&S3_KEPT->run, s3_guard_cycles(), now);
-    if (s3_guard_on())
-        s3_watchdog_progress();
+    if (!s3_guard_on())
+        return;
+    s3_watchdog_progress();
+    if (now >= S3_STOPS_AGE)
+        *S3_STOPS = s3_stops_word(0);
 }
 
 void s3_guard_working(void)

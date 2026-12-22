@@ -1,14 +1,25 @@
 /* ESP32-S3. ROM has already set up SPI flash, UART0 and CPU0. */
 #include "image.h"
-#include "pins.h"
 #include "trial.h"
-#include "../mapper.h"
 #ifdef S3_AB_BOOT
 #include "slots.h"
 #include <string.h>
 #endif
 
+/* The host test includes this file and brings these instead. */
+#ifdef __XTENSA__
+#include "pins.h"
+#include "../mapper.h"
 #define REG(addr) (*(volatile uint32_t *)(addr))
+#define STAGE ((uint32_t *)RAM_DATA)
+#define CODE ((uint32_t *)RAM_CODE)
+
+static const uint8_t *map(uint32_t offset, uint32_t size)
+{
+    map_flash_pages(MAPPED_PAGE, offset, (size + 65535) / 65536);
+    return (const uint8_t *)MAPPED_BASE;
+}
+#endif
 
 extern int rom_read(uint32_t offset, uint32_t *buffer, int32_t bytes);
 extern int rom_config(uint32_t id, uint32_t size, uint32_t block, uint32_t sector,
@@ -24,12 +35,6 @@ static void marker(const char *text)
                 return;
         REG(0x60000000) = (uint8_t)*text++;
     }
-}
-
-static const uint8_t *map(uint32_t offset, uint32_t size)
-{
-    map_flash_pages(MAPPED_PAGE, offset, (size + 65535) / 65536);
-    return (const uint8_t *)MAPPED_BASE;
 }
 
 #ifdef S3_AB_BOOT
@@ -65,6 +70,9 @@ uint32_t boot(void)
         return 0;
     }
     uint32_t cause = REG(0x60008038) & 63;
+    bool often = s3_stopped_often(S3_STOPS, cause);
+    if (often)
+        marker("S3:stopped three times\n");
 #ifdef S3_AB_BOOT
     const ota_io_t io = {.read = read_meta, .program = consume_trial};
     OTA_RUNNING->state = OTA_FACTORY;
@@ -72,19 +80,18 @@ uint32_t boot(void)
     OTA_RUNNING->resident = primary_image;
     memcpy(OTA_RUNNING->version, ota_identity, 32);
     memcpy(OTA_RUNNING->apps, ota_identity + 32, 32);
-    if (s3_load_slot(OTA_RUNNING, &io, rom_read, map, (uint32_t *)RAM_DATA,
-                     (uint32_t *)RAM_CODE, S3_TRIAL, cause)) {
+    if (!often && s3_load_slot(OTA_RUNNING, &io, rom_read, map, STAGE, CODE, S3_TRIAL, cause)) {
         marker(OTA_RUNNING->slot == OTA_A ? "S3:slot-a\n" : "S3:slot-b\n");
         s3_begin_boot(&OTA_RUNNING->resident, OTA_RUNNING->slot);
         marker("S3:primary\n");
         return ENTRY;
     }
 #endif
-    bool failed = S3_TRIAL->slot == PRIMARY && s3_unconfirmed(S3_TRIAL, cause, &primary_image);
+    bool failed = !often && S3_TRIAL->slot == PRIMARY && s3_unconfirmed(S3_TRIAL, cause, &primary_image);
     if (failed)
         marker("S3:unconfirmed\n");
-    uint32_t slot = choose_image(failed ? NULL : &primary_image, &rescue_image, rom_read, map,
-                                 (uint32_t *)RAM_DATA, (uint32_t *)RAM_CODE);
+    uint32_t slot = choose_image(often || failed ? NULL : &primary_image, &rescue_image, rom_read,
+                                 map, STAGE, CODE);
     if (slot == PRIMARY)
         s3_begin_boot(&primary_image, PRIMARY);
     marker(slot == PRIMARY ? "S3:primary\n" : slot == RESCUE ? "S3:rescue\n" : "S3:halt\n");

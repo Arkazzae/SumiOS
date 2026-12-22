@@ -38,6 +38,7 @@ void s3_guard_start(void);        /* Once the start is confirmed. */
 bool s3_guard_on(void);
 void s3_guard_pass(uint32_t now); /* From the scheduler's loop only. */
 void s3_guard_working(void);
+/* A restart that the system wants. The loader does not count it as a stop. */
 __attribute__((noreturn)) void s3_restart(void);
 /* The system cannot go on. Leaves a record and restarts. */
 __attribute__((noreturn)) void s3_fault_stop(unsigned why);

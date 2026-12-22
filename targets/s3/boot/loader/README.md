@@ -62,12 +62,43 @@ uses it for its own [hang guard](../../README.md#errors-and-hangs). A software o
 watchdog reset before confirmation skips the matching slot and digest.
 Power-on ignores the RTC marker. The flash trial markers survive power loss.
 
+## Stops in a row
+
+The next word, at 0x50000028, [counts](trial.h) how often the system stopped
+in a row. The loader does it, so a stop before the system's first line counts
+as well. It decides by the reset cause at 0x60008038:
+
+| Cause | Left by | Count |
+| --- | --- | --- |
+| 3, 12 | Software: the fault handler, and a restart that the system wants | + 1 |
+| 7, 8, 9, 11, 13, 17 | Watchdogs: a missed trial, the second stage of the hang guard | + 1 |
+| 1 | Power, and the reset button through the chip's enable pin | 0 |
+| 21, 22 | The USB host, through the serial port or JTAG | 0 |
+| All others | Deep sleep, brownout, a reset of the RTC domain | 0 |
+
+The numbers are those of the chip's reset causes. Which one the button and the
+host give on the Cardputer ADV has not been checked on a device.
+
+At 3 the loader tries no slot, writes `S3:stopped three times` and starts the
+rescue. It leaves the 3 for the rescue to show, and the next start takes it for
+0, so the system gets another three. A failed trial goes its way as above and
+counts too. This ends a loop between two bad slots, which each start would
+otherwise leave for the other.
+
+The system writes 0 after 60 seconds of scheduler time. Before a restart that
+it wants, it writes 255, which makes the coming start 0. The word carries its
+own complement and a tag. Any other value is a 0. If the rescue is damaged as
+well, the loader halts, and the button or power tries the system again.
+
 The [test fixture](../trial_test.c) checks the configuration, runs an
 abbreviated interrupt stage and triggers software resets in QEMU. Automatic
 watchdog reset and RTC retention still need a physical test. There is no
 deadline for a stuck ROM call before the trial.
 Replacing the loader would also replace the hashes.
 This design does not implement secure boot or the installed OTA protocol.
+
+The [boot test](../../tests/test_boot.c) runs the whole `boot()` on the host
+with every reset cause, damaged counts, one system and two signed slots.
 
 Run `make build/host/test_s3_loader && build/host/test_s3_loader` from the
 repository root. Python generates fixtures without esptool. The test
