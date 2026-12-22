@@ -4,7 +4,7 @@
 // the live screen and keys, dev mode and the log.
 //
 //   node tools/portal/mock.mjs [--port 8080] [--card build/portal/card] [--app apps/snake | --app none]
-//                              [--lang pl|en] [--dev] [--auto-accept] [--lan] [--store-flash] [--store-usb]
+//                              [--lang pl|en] [--dev] [--auto-accept] [--lan] [--store-flash]
 //                              [--answers answers.json]
 //
 // --answers gives what the apps' services say, as {"app": {"call": "text"}}. Without it they need HTTPS.
@@ -48,9 +48,11 @@ const extension = name => /\.([^./]+)$/.exec(name)?.[1].toLowerCase() ?? ''
 const sha256 = s => createHash('sha256').update(s).digest('hex')
 
 // What every answer carries, static or API, as section 7 of the contract says.
+// The page reads the Store's catalogue and packages itself.
+const upstream = 'https://raw.githubusercontent.com/Arkazzae/SumiOS/HEAD/'
 export const SECURITY = {
   'Content-Security-Policy': "default-src 'self'; img-src 'self' blob: data:; style-src 'self' 'unsafe-inline'; " +
-    "connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
+    `connect-src 'self' ${upstream}sumios.json ${upstream}store/; frame-ancestors 'none'; base-uri 'none'; form-action 'self'`,
   'X-Content-Type-Options': 'nosniff', 'X-Frame-Options': 'DENY', 'Referrer-Policy': 'no-referrer',
 }
 const securityLines = Object.entries(SECURITY).map(([k, v]) => `${k}: ${v}\r\n`).join('')
@@ -119,9 +121,6 @@ export function createPortal(options = {}) {
     ...options,
   }
   const now = () => o.now()
-  const upstream = 'https://raw.githubusercontent.com/Arkazzae/SumiOS/HEAD/'
-  const csp = SECURITY['Content-Security-Policy']
-  const policy = o.storeUSB ? csp.replace("connect-src 'self'", "connect-src 'self' " + upstream + 'sumios.json ' + upstream + 'store/') : csp
   let port = 0
 
   // --- The log ---
@@ -352,7 +351,7 @@ export function createPortal(options = {}) {
     const same = (req.headers['if-none-match'] ?? '').split(/\s*,\s*/).some(t => t === etag || t === '*')
     const csp = path === '/terminal-worker.js'
       ? "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
-      : policy
+      : SECURITY['Content-Security-Policy']
     res.writeHead(same ? 304 : 200, {
       ...SECURITY, 'Content-Security-Policy': csp, 'Cache-Control': 'no-cache', ETag: etag,
       ...(same ? {} : {
@@ -564,7 +563,7 @@ export function createPortal(options = {}) {
     cities[language] = cityKeys.map(k => labels[k])
   }
   let settings = { version: 1, language: o.language, brightness: 7, volume: 5, screen_off: 1,
-    city: 0, clock_24: true, automatic: true, wifi: !o.storeUSB, bluetooth: true, face: 0,
+    city: 0, clock_24: true, automatic: true, bluetooth: true, face: 0,
     icon_style: 0, always_on: false, vpn: 'unavailable' }
   const limits = { brightness: [1, 10], volume: [0, 10], screen_off: [0, 4], city: [0, cityKeys.length - 1],
     face: [0, 8], icon_style: [0, 2] }
@@ -587,130 +586,93 @@ export function createPortal(options = {}) {
     return api(res, 200, snapshot())
   }
 
-  // Loopback only. Store state lives in memory and never touches the card fixture.
-  const catalogue = JSON.parse(readFileSync(join(root, 'sumios.json'), 'utf8'))
-  const sources = [...catalogue.apps]
-  for (let i = 1; !o.storeUSB && catalogue.apps.length < 200; i++) {
-    const n = String(i).padStart(3, '0')
-    catalogue.apps.push({ ...sources[i % sources.length], name: 'Example ' + n, names: { pl: 'Przykład ' + n },
-      id: 'sample' + n, summary: 'Test catalogue entry', summaries: { pl: 'Pozycja testowa katalogu' } })
+  // The Store as Cardputer has it. Its signed list is sumios.json of this checkout. What is installed
+  // lives in memory and never touches the card fixture. The page brings the packages, in pieces.
+  const API = 4
+  const catalogue = JSON.parse(readFileSync(join(root, 'sumios.json'), 'utf8')).apps
+  const packages = new Map([['calculator', '1.0.0'], ['notes', catalogue.find(a => a.id === 'notes').versions[0].version],
+    ['level', '1.0.1']])
+  let sent = null // The package that is coming, or the last one, and the session it is from.
+  const offer = id => {
+    const v = catalogue.find(a => a.id === id)?.versions[0], have = packages.get(id)
+    return v && v.version !== have ? v : null
   }
-  const packages = new Map([['calculator', '1.0.0'], ['notes', sources.find(a => a.id === 'notes').versions[0].version]])
-  const mode = o.storeUSB ? { usb: true } : { catalog: '/api/store/catalog' }
-  let store, owner, expires, generation = 0, began, removing, hash
-  const clearStore = () => {
-    owner = null
-    store = { api: 4, ...mode, state: 'closed', id: '', why: '', token: 0, done: 0, total: 0, apps: [] }
+  // It stands for what is there and what is offered.
+  const offerToken = id => parseInt(createHash('sha256').update(packages.get(id) + ' ' + offer(id)?.sha256).digest('hex').slice(0, 8), 16) || 1
+  const answer = a => ({ usb: true, api: API, state: 'idle', why: '', id: '', token: 0, ...a, apps: a?.apps ?? [] })
+  function coming(key) {
+    if (sent?.state === 'downloading' && now() - sent.since >= 30000) Object.assign(sent, { state: 'failed', why: 'cut' })
+    return sent?.state === 'downloading' && (!key || sent.key === key)
   }
-  clearStore()
-  const working = () => ['downloading', 'writing'].includes(store.state)
-  function advance() {
-    if (!working()) {
-      if (now() >= expires) clearStore()
-      return
-    }
-    const a = store.apps[0], elapsed = now() - began
-    if (o.storeUSB && store.state === 'downloading') {
-      if (elapsed >= 30000) Object.assign(store, { state: 'failed', why: 'cut' })
-      return
-    }
-    if (!removing && !o.storeUSB) {
-      store.done = Math.min(a.size, Math.floor(elapsed * a.size / 1600))
-      if (elapsed < 1600) return
-      store.state = 'writing'
-    }
-    if (elapsed < (removing || o.storeUSB ? 400 : 2000)) return
-    if (removing) packages.delete(a.id)
-    else packages.set(a.id, a.version)
-    a.have = packages.get(a.id) ?? ''
-    a.state = removing ? 'new' : 'installed'
-    store.state = 'done'
-    expires = now() + 90000
+  function storeStatus(key) {
+    coming()
+    if (!sent || sent.key !== key) return answer({ state: coming() ? 'busy' : 'idle' })
+    const { state, why, id, token, done, total } = sent
+    return answer({ state, why, id, token, done, total })
   }
   async function receivePackage(req, res, s, q) {
-    if (!o.storeUSB) return refuse(req, res, 404, 'missing')
     const length = Number(req.headers['content-length'])
     if (q.size !== 3 || !Number.isInteger(length) || length < 1 || length > 2048)
       return refuse(req, res, 400, 'bad_request')
-    const valid = () => s.key === owner && store.state === 'downloading' && store.id === q.get('id') &&
-      String(store.token) === q.get('token') && String(store.done) === q.get('offset') && store.done + length <= store.total
-    if (!valid()) return refuse(req, res, 409, 'conflict')
+    const next = () => coming(s.key) && sent.id === q.get('id') && String(sent.token) === q.get('token') &&
+      String(sent.done) === q.get('offset') && sent.done + length <= sent.total
+    if (!next()) return refuse(req, res, 409, 'conflict')
     const parts = []
     for await (const d of req) parts.push(d)
-    if (!valid()) return fail(res, 409, 'conflict')
-    hash.update(Buffer.concat(parts))
-    began = now()
-    store.done += length
-    if (store.done === store.total) {
-      if (hash.digest('hex') === store.apps[0].sha256) store.state = 'writing'
-      else Object.assign(store, { state: 'failed', why: 'damaged' })
+    if (!next()) return fail(res, 409, 'conflict')
+    sent.hash.update(Buffer.concat(parts))
+    sent.since = now()
+    sent.done += length
+    if (sent.done === sent.total) {
+      const good = sent.hash.digest('hex') === sent.sha256
+      Object.assign(sent, good ? { state: 'done' } : { state: 'failed', why: 'damaged' })
+      if (!good) return fail(res, 409, 'conflict')
+      packages.set(sent.id, sent.version)
     }
-    return api(res, 200, { next: store.done })
+    return api(res, 200, { next: sent.done })
   }
   async function shop(req, res, s, path, q) {
     if (!['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(req.socket.remoteAddress))
       return refuse(req, res, 403, 'origin')
-    advance()
     if (path === '/api/store/package') return receivePackage(req, res, s, q)
-    if (path === '/api/store/installed') {
-      if (working()) return fail(res, 503, 'busy')
-      const offset = q.get('offset') ?? '0'
-      if (q.size > +q.has('offset') || !/^(0|[1-9][0-9]{0,9})$/.test(offset) || +offset > packages.size)
-        return fail(res, 400, 'bad_request')
-      const ids = [...packages.keys()].slice(+offset, +offset + 32)
-      return api(res, 200, { ids, next: +offset + ids.length < packages.size ? +offset + ids.length : 0 })
+    if (req.method === 'GET') return api(res, 200, storeStatus(s.key))
+    if (q.has('path')) { // No file of the card fixture is an official app.
+      req.resume()
+      return api(res, 200, answer({ state: 'failed', why: 'unknown' }))
     }
-    if (q.size) return refuse(req, res, 400, 'bad_request')
-    if (path === '/api/store/catalog') return api(res, 200, catalogue)
-    if (owner && owner !== s.key) {
-      if (req.method === 'GET') return api(res, 200, { state: 'busy', api: 4, ...mode,
-        apps: [], why: '', id: '', token: 0, total: 0, done: 0 })
-      return refuse(req, res, 503, 'busy')
+    const chunks = []
+    for await (const d of req) {
+      chunks.push(d)
+      if (Buffer.concat(chunks).length > 40) return refuse(req, res, 400, 'bad_request')
     }
-    if (req.method === 'POST') {
-      const chunks = []
-      for await (const d of req) {
-        chunks.push(d)
-        if (Buffer.concat(chunks).length > 40) return refuse(req, res, 400, 'bad_request')
-      }
-      const op = Buffer.concat(chunks).toString()
-      const m = /^(?:select ([a-z0-9-]{1,15})|(install|remove) ([a-z0-9-]{1,15}) ([1-9][0-9]{0,9})|(stop|close) ([1-9][0-9]{0,9}))$/.exec(op)
-      if (!m || +(m[4] ?? m[6]) > 0xffffffff) return fail(res, 400, 'bad_request')
-      if (m[5] && +m[6] !== store.token) return fail(res, 409, 'conflict')
-      if (m[5] === 'stop') {
-        if (store.state !== 'downloading') return fail(res, 409, 'conflict')
-        store.state = 'failed'
-        store.why = 'stopped'
-      } else if (working()) return fail(res, 503, 'busy')
-      else if (m[5] === 'close') clearStore()
-      else if (m[1]) {
-        const a = catalogue.apps.find(a => a.id === m[1])
-        if (!a && o.storeUSB) {
-          owner = s.key
-          expires = now() + 90000
-          store = { ...store, state: 'ready', why: 'unknown', id: m[1], token: ++generation, apps: [], done: 0, total: 0 }
-          return api(res, 200, store)
-        }
-        if (!a) return fail(res, 409, 'conflict')
-        const v = a.versions.find(v => v.api <= 4) ?? a.versions[0], have = packages.get(a.id) ?? ''
-        const state = have ? (have === v.version ? 'installed' : 'update') : v.api > 4 ? 'too_new' : 'new'
-        owner = s.key
-        store = { ...store, state: 'ready', why: '', id: a.id, done: 0, total: v.size, token: ++generation,
-          apps: [{ id: a.id, name: a.names?.[o.language] || a.name, summary: a.summary, size: v.size,
-            ...(o.storeUSB ? { file: v.file, sha256: v.sha256 } : {}),
-            api: v.api, version: v.version, have, state, card: !o.storeFlash, card_error: false, card_foreign: false }] }
-      } else {
-        const a = store.apps[0]
-        if (!a || store.state !== 'ready' || m[3] !== store.id || +m[4] !== store.token ||
-            (m[2] === 'remove' ? !a.have : !['update', 'new'].includes(a.state))) return fail(res, 409, 'conflict')
-        began = now()
-        if (o.storeUSB) hash = createHash('sha256')
-        removing = m[2] === 'remove'
-        store.state = removing ? 'writing' : 'downloading'
-      }
+    const m = /^(?:(select) ([a-z0-9-]{1,15})|(install|remove) ([a-z0-9-]{1,15}) ([1-9][0-9]{0,9})|stop ([1-9][0-9]{0,9}))$/
+      .exec(Buffer.concat(chunks).toString())
+    const token = +(m?.[5] ?? m?.[6] ?? 0)
+    if (!m || token > 0xffffffff) return fail(res, 400, 'bad_request')
+    if (m[6]) {
+      if (sent?.key !== s.key || sent.token !== token) return fail(res, 409, 'conflict')
+      if (coming()) Object.assign(sent, { state: 'failed', why: 'stopped' })
+      return api(res, 200, storeStatus(s.key))
     }
-    expires = now() + 90000
-    return api(res, 200, store)
+    const op = m[1] ?? m[3], id = m[2] ?? m[4], v = offer(id), have = packages.get(id) ?? '', on = offerToken(id)
+    if (op !== 'select' && coming()) return fail(res, 503, 'busy')
+    if (op === 'select') {
+      if (!v && !have) return api(res, 200, answer({ state: 'failed', why: 'unknown', id, token: on }))
+      const a = catalogue.find(a => a.id === id)
+      const listed = v && { version: v.version, size: v.size, file: v.file, sha256: v.sha256, to_card: !o.storeFlash }
+      return api(res, 200, answer({ state: 'ready', id, token: on, apps: [{
+        state: !have ? 'new' : v ? 'update' : 'installed', id, name: have ? a.names?.[o.language] || a.name : '', have,
+        version: have, size: a.versions[0].size, ...(listed || { api: API }), card: !!have && !o.storeFlash,
+        card_error: false, card_foreign: false, account: false, left: false }] }))
+    }
+    if (token !== on || !(op === 'install' ? v : have)) return fail(res, 409, 'conflict')
+    if (op === 'remove') {
+      packages.delete(id)
+      return api(res, 200, answer({ state: 'done', id, token }))
+    }
+    sent = { key: s.key, state: 'downloading', why: '', id, token, done: 0, total: v.size, version: v.version,
+      sha256: v.sha256, hash: createHash('sha256'), since: now() }
+    return api(res, 200, storeStatus(s.key))
   }
 
   // --- Status ---
@@ -723,8 +685,7 @@ export function createPortal(options = {}) {
     return {
       version: o.version, language: o.language, time: Math.floor(now() / 1000),
       zone: -new Date(now()).getTimezoneOffset(),
-      battery: { percent: 78, charging: false }, wifi: settings.wifi ? { name: 'Dom', bars: 3 } : null,
-      ...(o.storeUSB ? { usb: true } : {}),
+      battery: { percent: 78, charging: false }, usb: true, wifi: null,
       app: running, dev: o.dev,
     }
   }
@@ -737,7 +698,7 @@ export function createPortal(options = {}) {
   function simulate(folder, id, ready) {
     simulator?.stop()
     running = null
-    const source = sources.find(a => a.id === id)
+    const source = catalogue.find(a => a.id === id)
     const sim = new SimScreen({
       root, app: folder, port: o.simPort, language: o.language, log,
       picture: p => { if (sim === simulator) picture = p },
@@ -755,15 +716,14 @@ export function createPortal(options = {}) {
 
   let starting = false
   async function apps(req, res, q) {
-    advance()
-    if (working() || starting) return refuse(req, res, 503, 'busy')
+    if (starting) return refuse(req, res, 503, 'busy')
     const installed = installedIds()
     if (req.method === 'GET') {
       const offset = q.get('offset') ?? '0'
       if (q.size > +q.has('offset') || !/^(0|[1-9][0-9]{0,9})$/.test(offset) || +offset > installed.size)
         return fail(res, 400, 'bad_request')
       const apps = [...installed].slice(+offset, +offset + 5).map(id => {
-        const a = catalogue.apps.find(a => a.id === id)
+        const a = catalogue.find(a => a.id === id)
         return { id, name: a ? nameOf(a) : id, icon: a?.versions[0].icon?.join('') }
       })
       const next = +offset + apps.length
@@ -782,9 +742,8 @@ export function createPortal(options = {}) {
     if (!/^[a-z0-9-]{1,15}$/.test(id)) return fail(res, 400, 'bad_request')
     if (!installed.has(id)) return fail(res, 409, 'conflict')
     if (running?.id === id) return api(res, 200, { id })
-    if (!sources.some(a => a.id === id) || !existsSync(join(root, 'apps', id, 'app.json')))
+    if (!catalogue.some(a => a.id === id) || !existsSync(join(root, 'apps', id, 'app.json')))
       return fail(res, 404, 'missing')
-    if (starting || working()) return fail(res, 503, 'busy')
     starting = true
     try {
       const opened = await new Promise(resolve => {
@@ -850,7 +809,7 @@ export function createPortal(options = {}) {
     '/api/hello': ['GET'], '/api/pair': ['POST'], '/api/logout': ['POST'], '/api/logout-all': ['POST'],
     '/api/apps': ['GET', 'POST'], '/api/extensions': ['GET'],
     '/api/service': ['POST'], '/api/settings': ['GET', 'POST'],
-    '/api/store/package': ['PUT'], '/api/store': ['GET', 'POST'], '/api/store/catalog': ['GET'], '/api/store/installed': ['GET'],
+    '/api/store/package': ['PUT'], '/api/store': ['GET', 'POST'],
     '/api/status': ['GET'], '/api/files': ['GET'], '/api/file': ['GET', 'PUT', 'DELETE'], '/api/folder': ['POST'],
     '/api/move': ['POST'], '/api/dev': ['GET'], '/api/dev/system': ['POST'], '/api/screen': [], '/api/log': [],
   }
@@ -887,7 +846,7 @@ export function createPortal(options = {}) {
         note('every session ended')
         return api(res, 200, {}, { 'Set-Cookie': 'sumi=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0' })
       case 'PUT /api/store/package':
-      case 'GET /api/store': case 'POST /api/store': case 'GET /api/store/catalog': case 'GET /api/store/installed':
+      case 'GET /api/store': case 'POST /api/store':
         return shop(req, res, s, path, q)
       case 'POST /api/service': return service(req, res)
       case 'GET /api/settings': return api(res, 200, snapshot())
@@ -1002,17 +961,16 @@ export function seed(card, language) {
 
 function main(argv) {
   const args = { port: 8080, card: 'build/portal/card', app: 'apps/snake', lang: 'pl', dev: false,
-    'auto-accept': false, lan: false, 'store-flash': false, 'store-usb': false, answers: '' }
+    'auto-accept': false, lan: false, 'store-flash': false, answers: '' }
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i].replace(/^--/, '')
     if (!(a in args) || !argv[i].startsWith('--')) {
       console.error('usage: node tools/portal/mock.mjs [--port 8080] [--card build/portal/card] ' +
-        '[--app apps/snake | --app none] [--lang pl|en] [--dev] [--auto-accept] [--lan] [--store-flash] [--store-usb] [--answers answers.json]')
+        '[--app apps/snake | --app none] [--lang pl|en] [--dev] [--auto-accept] [--lan] [--store-flash] [--answers answers.json]')
       process.exit(2)
     }
     args[a] = typeof args[a] === 'boolean' ? true : argv[++i]
   }
-  if (args.lan && args['store-usb']) throw Error('--store-usb requires loopback')
   let answer = null
   if (!args['auto-accept'] && process.stdin.isTTY) {
     process.stdin.setEncoding('utf8')
@@ -1026,7 +984,7 @@ function main(argv) {
     process.stdin.unref()
   }
   const portal = createPortal({
-    card: resolve(args.card), language: args.lang, dev: args.dev, storeFlash: args['store-flash'], storeUSB: args['store-usb'],
+    card: resolve(args.card), language: args.lang, dev: args.dev, storeFlash: args['store-flash'],
     answers: args.answers ? JSON.parse(readFileSync(args.answers, 'utf8')) : null,
     simPort: +args.port > 0 && +args.port <= 65435 ? +args.port + 100 : 4710,
     screen: args.app === 'none' ? 'test' : args.app,

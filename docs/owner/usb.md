@@ -24,7 +24,7 @@ The USB Portal shows the card in a browser on the connected computer. It has run
 2. On the computer open `http://192.168.77.1`.
 3. Type the six digits under **Pairing code** on the Cardputer.
 
-You can use **Files**, **Notes**, **Paint**, **Terminal** and **Settings**, and remove apps under **Store**. After three wrong codes you have to wait 30 seconds, then longer each time. `Esc` on the Cardputer ends every session.
+You can use **Files**, **Notes**, **Paint**, **Terminal** and **Settings**, and remove apps under **Store**. The Store can also install apps through the computer's internet, but only those on a signed list, and none is published yet. After three wrong codes you have to wait 30 seconds, then longer each time. `Esc` on the Cardputer ends every session.
 
 ## Keyboard and mouse
 

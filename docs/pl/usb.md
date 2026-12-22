@@ -24,7 +24,7 @@ Portal USB pokazuje kartę w przeglądarce na podłączonym komputerze. Działa�
 2. Na komputerze otwórz `http://192.168.77.1`.
 3. Wpisz sześć cyfr spod napisu **Kod parowania** na Cardputerze.
 
-Masz okna **Pliki**, **Notatki**, **Rysowanie**, **Terminal** i **Ustawienia**, a w oknie **Sklep** usuniesz apki. Po trzech błędnych kodach trzeba odczekać 30 sekund, a po każdym następnym dłużej. `Esc` na Cardputerze kończy wszystkie sesje.
+Masz okna **Pliki**, **Notatki**, **Rysowanie**, **Terminal** i **Ustawienia**, a w oknie **Sklep** usuniesz apki. Sklep umie też instalować apki przez internet komputera, ale tylko te z podpisanej listy, a takiej jeszcze nie opublikowano. Po trzech błędnych kodach trzeba odczekać 30 sekund, a po każdym następnym dłużej. `Esc` na Cardputerze kończy wszystkie sesje.
 
 ## Klawiatura i mysz
 

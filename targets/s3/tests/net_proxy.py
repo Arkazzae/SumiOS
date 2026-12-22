@@ -7,7 +7,7 @@ opening, waiting, ending and cutting reach the browser as they would. Only Host 
 Under /test/ the test reaches past the cable: `code` is what the device's screen shows, `update`
 puts the other version of the apps in place, `card` pulls the card out or puts it back, `volume`
 turns the volume down with the device's keys, `look` shows the launcher what is on the card,
-`docker` copies certificates to /accounts, `seen` says whether a text was in any frame from the
+`docker` copies certificates to /accounts, `list` puts the signed list in flash, `seen` says whether a text was in any frame from the
 device, `package` gives the file of an app in base64, and `stats` what the connections went
 through."""
 import base64
@@ -147,8 +147,9 @@ class Relay(socketserver.BaseRequestHandler):
         what = line.split()[1].split("/")[2]
         if what == "code":
             answer = cable.code.decode()
-        elif what in ("update", "card", "volume", "clock", "small", "look", "docker"):
-            cable.command({"update": 3, "card": 4, "volume": 8, "clock": 10, "small": 11, "look": 12, "docker": 2000}[what])
+        elif what in ("update", "card", "volume", "clock", "small", "look", "docker", "list"):
+            cable.command({"update": 3, "card": 4, "volume": 8, "clock": 10, "small": 11, "look": 12, "docker": 2000,
+                           "list": 2001}[what])
             answer = True
         elif what == "package":
             answer = base64.b64encode(FILES[body.decode()]).decode()

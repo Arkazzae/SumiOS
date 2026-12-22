@@ -13,7 +13,7 @@ If the row says **No card** with a card in, the format is the usual reason.
 
 ## The apps you get
 
-The installer brings every app of the project. There is no store to download from, because there is no network yet.
+The installer brings every app of the project. The Store of the [USB Portal](usb.md#files-from-a-browser) will bring newer ones once there is a signed list of them. None is published yet.
 
 Weather, News, Nami, Chat, Mail, FTP, GitHub, Docker, SSH, VPN and the radio's streams need a network, so they open but get nothing.
 

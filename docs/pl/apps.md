@@ -13,7 +13,7 @@ Jeśli karta jest w środku, a wiersz pokazuje **Brak karty**, zwykle winny jest
 
 ## Apki, które dostajesz
 
-Instalator wgrywa wszystkie apki projektu. Sklepu, z którego można by je pobrać, nie ma, bo nie ma jeszcze sieci.
+Instalator wgrywa wszystkie apki projektu. Nowsze wersje przyniesie Sklep w [Portalu USB](usb.md#pliki-z-przeglądarki), gdy powstanie ich podpisana lista. Jeszcze jej nie opublikowano.
 
 Pogoda, Wiadomości, Nami, Chat, Poczta, FTP, GitHub, Docker, SSH, VPN i stacje radiowe potrzebują sieci, więc się otwierają, ale nic nie pobierają.
 

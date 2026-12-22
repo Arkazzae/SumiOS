@@ -147,7 +147,7 @@ Open the printed address, type the printed code and choose **Applications → We
 
 ## In the browser
 
-The desktop has **Files**, **Notes**, **Paint**, **Terminal**, **Store** and **Settings**. Live screen, opening an app on the device and the app catalogue are not available.
+The desktop has **Files**, **Notes**, **Paint**, **Terminal**, **Store** and **Settings**. Live screen and opening an app on the device are not available.
 
 Open **Widgets** from the top bar or by right-clicking the desktop. Choose which of the clock, latest note and latest drawing to display. The browser remembers these choices for this address.
 
@@ -214,7 +214,11 @@ The default shortcuts include the following.
 
 ### Store
 
-**Store** lists the installed apps. It can remove an app, with its account if it has one, and add or update one from a `.app` file on the card: choose **Install…** in the menu of the file in Files. Only official packages are added. An app opens on the Cardputer after you close the Portal.
+**Store** shows the public catalogue and what is installed. The computer needs the internet for it, the Cardputer does not: the browser downloads the package and sends it over the cable. Keep the window open meanwhile. With a card in, the app is saved in `/apps` and copied to flash. Without one it goes straight to flash. If you stop it or pull the cable, the version you had stays.
+
+The Cardputer installs only what its [signed list](versioning.md#the-list-of-official-apps) names, whatever the browser sends. No list is published yet. Until then the Store lists, removes and adds apps from the card.
+
+It removes an app together with its account. To add or update one from a `.app` file on the card, choose **Install…** in the menu of the file in Files. Only official packages are added. An app opens on the Cardputer after you close the Portal.
 
 ### Settings and accounts
 
@@ -243,7 +247,7 @@ To work on the web pages without a device:
 node tools/portal/mock.mjs --app apps/snake
 ```
 
-It prints an address and a code: open the address and type the code. The mock has more than the device serves: the live screen, app windows and a catalogue. It shows the app on a simulated screen and keeps its card in `build/portal/card`. `make test-portal` and `make test-sumi` test the pages' code and the command line against it.
+It prints an address and a code: open the address and type the code. The mock has more than the device serves: the live screen and app windows. Its Store works as on the device and trusts the `sumios.json` of the checkout. It shows the app on a simulated screen and keeps its card in `build/portal/card`. `make test-portal` and `make test-sumi` test the pages' code and the command line against it.
 
 ### Updating Terminal
 
@@ -257,6 +261,6 @@ The firmware packer and the local mock embed both dictionaries in `/i18n.js`. Sw
 
 ### Testing against the mock
 
-Run `node --test tools/portal/test_extensions.mjs` for the checks of the bridge and the serving of window files. Run `node tools/portal/services.test.cjs` with Playwright and Chromium for the seven application windows on a simulated device. It also checks that GitHub's window cannot read cookies or storage, fetch from the device or make a call it did not declare. Set `SUMI_SHOTS` for screenshots and optionally `CHROME_BIN` for a local Chromium executable. Run `node --test tools/portal/test_mock.mjs` for the HTTP tests. With Playwright and Chromium available, run `node tools/portal/browser.test.cjs` for paired desktop and mobile checks in Polish and English. `NODE_PATH` may point to a separate Playwright installation. Set `PORTAL_SHOTS` to an output folder to save screenshots and optionally set `PORTAL_TEST_APP=apps/calculator` to start the live app simulator.
+Run `node --test tools/portal/test_extensions.mjs` for the checks of the bridge and the serving of window files. Run `node tools/portal/services.test.cjs` with Playwright and Chromium for the seven application windows on a simulated device. It also checks that GitHub's window cannot read cookies or storage, fetch from the device or make a call it did not declare. Set `SUMI_SHOTS` for screenshots and optionally `CHROME_BIN` for a local Chromium executable. Run `node --test tools/portal/test_mock.mjs` for the HTTP tests. With Playwright and Chromium available, run `node tools/portal/browser.test.cjs` for paired desktop and mobile checks in Polish and English. `NODE_PATH` may point to a separate Playwright installation, and `CHROME_BIN` to a Chromium. Set `PORTAL_SHOTS` to an output folder to save screenshots and optionally set `PORTAL_TEST_APP=apps/calculator` to start the live app simulator.
 
-By default the Chromium tests intercept GitHub requests and serve the index and packages from the checkout. Set `PORTAL_PUBLIC=1` for a live public index and QR package download. Uploads still go only to the loopback mock.
+By default the Chromium tests intercept GitHub requests and serve the index and packages from the checkout. Set `PORTAL_PUBLIC=1` for a live public index and Snake package download. Uploads still go only to the loopback mock.

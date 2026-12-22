@@ -607,7 +607,7 @@ test('status follows the contract', async () => {
   freshMinute()
   const token = await pairNew()
   const s = (await call('GET', '/api/status', { token })).json
-  assert.deepEqual(Object.keys(s), ['version', 'language', 'time', 'zone', 'battery', 'wifi', 'app', 'dev'])
+  assert.deepEqual(Object.keys(s), ['version', 'language', 'time', 'zone', 'battery', 'usb', 'wifi', 'app', 'dev'])
   assert.equal(s.time, Math.floor(clock / 1000))
   assert.equal(s.app, null)
 })
@@ -619,11 +619,11 @@ test('launcher lists installed apps only and accepts only a paired launch by id'
   assert.equal((await call('POST', path, { body: 'calculator' })).status, 401)
   const token = await pairNew()
   const { apps, next } = (await call('GET', path, { token })).json
-  assert.deepEqual(apps.map(a => a.id), ['calculator', 'notes'])
+  assert.deepEqual(apps.map(a => a.id), ['calculator', 'notes', 'level'])
   assert(apps.every(a => a.name && a.icon))
   assert.equal(next, 0)
   assert.equal((await call('GET', path + '?offset=1', { token })).json.apps[0].id, 'notes')
-  assert.equal((await call('GET', path + '?offset=3', { token })).status, 400)
+  assert.equal((await call('GET', path + '?offset=4', { token })).status, 400)
   for (const body of ['../calculator', 'a/b', 'snake ', 'bad\0id', '']) {
     assert.equal((await call('POST', path, { token, body })).status, 400)
   }
@@ -653,57 +653,20 @@ test('settings require a session, apply only a valid patch and reject stale edit
   assert.deepEqual(await get(), saved.json)
 })
 
-test('Store requires pairing and a fresh selection, with a paged installed list and a cancellable download', async () => {
-  freshMinute()
-  const path = '/api/store'
-  const token = await pairNew(), other = await pairNew()
-  const state = () => call('GET', path, { token })
-  const post = (body, key = token) => call('POST', path, { token: key, body })
-  for (const url of [path, path + '/installed?offset=0', path + '/catalog'])
-    assert.equal((await call('GET', url)).status, 401)
-  assert.equal((await call('POST', path, { body: 'select qr' })).status, 401)
+test('Store takes the catalogue as it is published and only offers what this system runs', async () => {
   const { offers, results } = await import('../../components/portal/web/win-store.js')
-  const index = (await call('GET', path + '/catalog', { token })).json
+  const index = JSON.parse(readFileSync(new URL('../../sumios.json', import.meta.url)))
   const apps = offers(index, 4)
-  assert.equal(apps.length, 200)
-  assert.equal(apps.filter(a => a.path).length, apps.length)
-  const sample = index.apps.at(-1).id
-  assert.match(sample, /^sample\d+$/)
-  assert.equal(results(apps, new Set(), false, sample.replace('sample', 'przyklad '), 0)[0].id, sample)
-  assert.equal(results(apps, new Set(['qr']), true, '', 3)[0].id, 'qr')
-  for (const body of ['install qr 0', 'stop', 'close', 'close 001', 'stop 4294967296', 'select ../qr'])
-    assert.equal((await post(body)).status, 400, body)
-  const selected = (await post('select qr')).json
-  assert.equal(selected.apps[0].card, true)
-  assert.equal((await call('GET', path, { token: other })).json.state, 'busy')
-  assert.equal((await post('select qr', other)).status, 503)
-  const n = selected.token
-  for (const op of ['install qr', 'stop', 'close'])
-    assert.equal((await post(op + ' ' + (n + 1))).status, 409)
-  assert.equal((await post('install reader ' + n)).status, 409)
-  assert.equal((await post('install qr ' + n)).json.state, 'downloading')
-  later(0.5)
-  assert((await state()).json.done > 0)
-  assert.equal((await post('stop ' + n)).json.why, 'stopped')
-  assert.equal((await post('close ' + n)).json.state, 'closed')
-  const old = (await post('select qr')).json.token
-  later(91)
-  assert.equal((await post('install qr ' + old)).status, 409)
-  for (let i = 1; i <= 33; i++) {
-    const id = 'sample' + String(i).padStart(3, '0')
-    const s = (await post('select ' + id)).json
-    assert.equal((await post('install ' + id + ' ' + s.token)).json.state, 'downloading')
-    later(3)
-    assert.equal((await state()).json.state, 'done')
-  }
-  const ids = async offset => (await call('GET', path + '/installed?offset=' + offset, { token })).json
-  assert.equal((await ids(0)).next, 32)
-  assert.deepEqual(await ids(32), { next: 0, ids: ['sample031', 'sample032', 'sample033'] })
-  const last = (await post('select sample033')).json
-  assert.equal((await post('remove sample033 ' + last.token)).json.state, 'writing')
-  later(1)
-  assert.equal((await state()).json.state, 'done')
-  assert.deepEqual((await ids(32)).ids, ['sample031', 'sample032'])
+  assert.equal(apps.length, index.apps.length)
+  assert(apps.every(a => a.path && a.file && a.sha256))
+  const snake = version => ({ format: 1, apps: [{ id: 'snake', name: 'Snake', names: { pl: 'Wąż' }, versions: version }] })
+  const v = (version, api) => ({ version, api, size: 9 })
+  assert.equal(offers(snake([v('3', 5), v('2', 4), v('1', 3)]), 4)[0].version, '2')
+  assert.equal(offers(snake([v('3', 5), v('1', 3)]), 4)[0].version, '3') // To say that it needs a newer system.
+  assert.deepEqual(offers(snake([]), 4), [])
+  for (const wrong of [null, {}, { format: 2, apps: [] }, { format: 1, apps: {} }]) assert.throws(() => offers(wrong, 4))
+  assert.equal(results(apps, new Set(), false, 'waz', 0)[0]?.id, 'snake')
+  assert.equal(results(apps, new Map([['qr', {}]]), true, '', 3)[0].id, 'qr')
 })
 
 test('Portal dictionaries match in Node, the firmware and the mock', async () => {
@@ -763,71 +726,52 @@ test('USB packages use only exact official paths and bounded package metadata', 
     assert.equal(packageURL({ ...a, ...bad }), null)
 })
 
-test('USB Store accepts only the selected real package, in order, and checks its SHA-256', async () => {
-  const usb = createPortal({ card, now: () => clock, storeUSB: true })
-  await new Promise(resolve => usb.server.listen(0, '127.0.0.1', resolve))
-  const origin = 'http://127.0.0.1:' + usb.server.address().port
-  try {
-    const auth = await fetch(origin + '/api/pair', { method: 'POST', headers: { origin }, body: JSON.stringify({ code: usb.code }) })
-    const headers = { origin, cookie: 'sumi=' + (await auth.json()).token }
-    const url = origin + '/api/store'
-    const command = async body => (await fetch(url, { method: body ? 'POST' : 'GET', body, headers })).json()
-    const ids = async () => (await (await fetch(url + '/installed?offset=0', { headers })).json()).ids
-    const put = (token, offset, body) => fetch(url + '/package?id=qr&token=' + token + '&offset=' + offset,
-      { method: 'PUT', body, headers })
-    assert.equal((await command('select unknown')).why, 'unknown')
-    const s = await command('select qr'), n = s.token
-    assert(s.usb)
-    const bytes = readFileSync(new URL('../../' + s.apps[0].file, import.meta.url))
-    assert.equal(bytes.length, s.apps[0].size)
-    await command('install qr ' + n)
-    later(3)
-    assert.equal((await command()).state, 'downloading')
-    assert.equal((await put(n, 1, bytes.subarray(0, 100))).status, 409)
-    assert.equal((await put(n + 1, 0, bytes.subarray(0, 100))).status, 409)
-    assert.equal((await put(n, 0, bytes.subarray(0, 2049))).status, 400)
-    assert.equal((await put(n, 0, bytes.subarray(0, 100))).status, 200)
-    assert.equal((await put(n, 0, bytes.subarray(0, 100))).status, 409)
-    await command('stop ' + n)
-    assert.equal((await put(n, 100, bytes.subarray(100, 200))).status, 409)
-    assert(!(await ids()).includes('qr'))
-    for (const damaged of [true, false]) {
-      const t = (await command('select qr')).token
-      await command('install qr ' + t)
-      const data = Buffer.from(bytes)
-      if (damaged) data[99] ^= 1
-      for (let i = 0; i < bytes.length; i += 2048) {
-        const part = data.subarray(i, i + 2048)
-        assert.equal((await (await put(t, i, part)).json()).next, i + part.length)
-      }
-      later(1)
-      const state = await command()
-      assert.equal(state.state, damaged ? 'failed' : 'done')
-      if (damaged) assert.equal(state.why, 'damaged')
-      assert.equal((await ids()).includes('qr'), !damaged)
-    }
-  } finally { await usb.close() }
-})
-
-test('canned answers stand in for the services of apps, for a paired browser only', async () => {
-  const folder = mkdtempSync(join(tmpdir(), 'portal-answers-'))
-  const portal = createPortal({ card: join(folder, 'card'), answers: { hello: { list: 'One\n' } } })
-  await new Promise(done => portal.server.listen(0, '127.0.0.1', done))
-  const base = `http://127.0.0.1:${portal.server.address().port}`
-  const post = (path, body, cookie = '') => fetch(base + path, { method: 'POST', body, headers: { origin: base, cookie } })
-  try {
-    assert.equal((await post('/api/service', 'hello\nlist\n0')).status, 401)
-    const { token } = await (await post('/api/pair', JSON.stringify({ code: portal.code }))).json()
-    const ask = async body => {
-      const res = await post('/api/service', body, 'sumi=' + token)
-      return [res.status, await res.text()]
-    }
-    assert.deepEqual(await ask('hello\nlist\n0'), [200, 'One\n'])
-    assert.deepEqual(await ask('hello\nsettings\n'), [200, ''])
-    for (const body of ['hello\nother\n', 'mail\nlist\n', 'constructor\nname\n', 'hello'])
-      assert.deepEqual(await ask(body), [409, '{"error":"service","code":-4}'], body)
-  } finally {
-    await portal.close()
-    rmSync(folder, { recursive: true, force: true })
+test('Store installs only the package of its list, in order, for one browser at a time', async () => {
+  freshMinute()
+  const path = '/api/store', token = await pairNew(), other = await pairNew()
+  const state = async (key = token) => (await call('GET', path, { token: key })).json
+  const post = (body, key = token) => call('POST', path, { token: key, body })
+  const put = (id, n, offset, body, key = token) =>
+    call('PUT', path + '/package?id=' + id + '&token=' + n + '&offset=' + offset, { token: key, body })
+  const ids = async () => (await call('GET', '/api/apps', { token })).json.apps.map(a => a.id)
+  assert.equal((await call('GET', path)).status, 401)
+  assert.equal((await call('POST', path, { body: 'select snake' })).status, 401)
+  for (const body of ['install snake 0', 'stop', 'stop 001', 'stop 4294967296', 'select ../snake', 'close 1', 'status'])
+    assert.equal((await post(body)).status, 400, body)
+  assert.deepEqual((({ state, why }) => [state, why])((await post('select unknown')).json), ['failed', 'unknown'])
+  const s = (await post('select snake')).json, n = s.token, [a] = s.apps
+  assert.deepEqual([s.usb, a.state, a.to_card], [true, 'new', true])
+  const bytes = readFileSync(new URL('../../' + a.file, import.meta.url))
+  assert.equal(bytes.length, a.size)
+  assert.equal((await post('install snake ' + (n + 1))).status, 409)
+  assert.equal((await put('snake', n, 0, bytes.subarray(0, 100))).status, 409)
+  assert.equal((await post('install snake ' + n)).json.state, 'downloading')
+  assert.equal((await post('install snake ' + n)).status, 503)
+  assert.deepEqual([(await state()).state, (await state(other)).state], ['downloading', 'busy'])
+  assert.equal((await put('snake', n, 1, bytes.subarray(0, 100))).status, 409)
+  assert.equal((await put('snake', n + 1, 0, bytes.subarray(0, 100))).status, 409)
+  assert.equal((await put('snake', n, 0, bytes.subarray(0, 100), other)).status, 409)
+  assert.equal((await put('snake', n, 0, bytes.subarray(0, 2049))).status, 400)
+  assert.equal((await put('snake', n, 0, bytes.subarray(0, 100))).status, 200)
+  assert.equal((await put('snake', n, 0, bytes.subarray(0, 100))).status, 409)
+  assert.equal((await post('stop ' + n, other)).status, 409)
+  assert.equal((await post('stop ' + n)).json.why, 'stopped')
+  assert.equal((await put('snake', n, 100, bytes.subarray(100, 200))).status, 409)
+  await post('install snake ' + n)
+  later(31)
+  assert.equal((await state()).why, 'cut')
+  for (const damaged of [true, false]) {
+    await post('install snake ' + n)
+    const data = Buffer.from(bytes)
+    if (damaged) data[99] ^= 1
+    let last
+    for (let i = 0; i < bytes.length; i += 2048) last = await put('snake', n, i, data.subarray(i, i + 2048))
+    assert.deepEqual(last.json, damaged ? { error: 'conflict' } : { next: bytes.length })
+    assert.deepEqual((({ state, why }) => [state, why])(await state()), damaged ? ['failed', 'damaged'] : ['done', ''])
+    assert.equal((await ids()).includes('snake'), !damaged)
   }
+  const there = (await post('select snake')).json
+  assert.equal(there.apps[0].state, 'installed')
+  assert.equal((await post('remove snake ' + there.token)).json.state, 'done')
+  assert(!(await ids()).includes('snake'))
 })

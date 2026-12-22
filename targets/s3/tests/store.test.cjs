@@ -1,6 +1,6 @@
-// The Store of the full Portal in a browser, without a network: what is installed, taking an app away
-// and adding one from a file on the card, against the real HTTP code over the simulated cable
-// (net_proxy.py). Everything stays on loopback. Needs Playwright:
+// The Store of the full Portal in a browser: what is installed, taking an app away, adding one from a
+// file on the card and installing one from the catalogue, against the real HTTP code over the simulated
+// cable (net_proxy.py). Everything stays on loopback, the catalogue too. Needs Playwright:
 //
 //     make build/host/net_bridge
 //     node targets/s3/tests/store.test.cjs [folder for pictures]
@@ -9,10 +9,12 @@
 const playwright = require('playwright')
 const assert = require('node:assert/strict')
 const { spawn } = require('node:child_process')
+const { createHash } = require('node:crypto')
 const { join } = require('node:path')
 
 const root = join(__dirname, '..', '..', '..')
 const engine = process.env.BROWSER || 'chromium'
+const upstream = 'https://raw.githubusercontent.com/Arkazzae/SumiOS/HEAD/'
 
 async function test(browser, language, width, pictures) {
   const { PL, EN } = await import('../../../components/portal/web/i18n.js')
@@ -29,8 +31,22 @@ async function test(browser, language, width, pictures) {
     page.setDefaultTimeout(20000)
     const errors = []
     page.on('pageerror', e => errors.push(String(e)))
-    page.on('request', r => { if (!r.url().startsWith(base) && !/^(data|blob):/.test(r.url())) errors.push(r.url()) })
     const control = async (what, body = '') => (await fetch(base + '/test/' + what, { method: 'POST', body })).json()
+    // The catalogue is there from the last part on.
+    const published = new Map()
+    const publish = async (id, name, version) => {
+      const body = Buffer.from(await control('package', id), 'base64')
+      const file = `store/${id}/${version}.app`, sha256 = createHash('sha256').update(body).digest('hex')
+      published.set(file, { body })
+      const { json } = published.get('sumios.json') ?? { json: { format: 1, apps: [] } }
+      json.apps.push({ id, name, summary: '', versions: [{ version, api: 4, size: body.length, file, sha256 }] })
+      published.set('sumios.json', { json })
+    }
+    await page.route(url => url.origin !== base, route => {
+      const url = route.request().url(), answer = url.startsWith(upstream) && published.get(url.slice(upstream.length))
+      if (!url.startsWith(upstream) || (published.size && !answer)) errors.push(url)
+      return answer ? route.fulfill({ headers: { 'Access-Control-Allow-Origin': '*' }, ...answer }) : route.abort()
+    })
     // A request of the page itself, with its session.
     const ask = (method, path, body) => page.evaluate(async ([method, path, body]) => {
       const bytes = body?.base64 ? Uint8Array.from(atob(body.base64), c => c.charCodeAt(0)) : body
@@ -90,12 +106,12 @@ async function test(browser, language, width, pictures) {
     if (await page.locator('.pair-form').count()) await page.keyboard.press('Enter').catch(() => {})
     await page.locator('.clock').waitFor()
 
-    // What is on the device, and what is missing without a network.
+    // What is on the device, on a computer without the internet.
     await dock('store')
     await win.locator('.shop-row').first().waitFor()
     assert.deepEqual(await rows(), ['Mail', 'Nami', 'News', 'Shop', 'Weather'])
     assert.deepEqual(await win.locator('.shop-tabs [aria-pressed]:visible').allInnerTexts().then(all => all.length), 1)
-    await win.locator('.shop-list', { hasText: w.shopDevice }).waitFor()
+    await win.locator('.shop-list', { hasText: w.shopOffline }).waitFor()
     await fits('list')
     await open('Weather')
     assert.equal(await win.getByRole('button', { name: w.shopRun, exact: true }).count(), 0)
@@ -191,6 +207,38 @@ async function test(browser, language, width, pictures) {
     await fits('certificates')
     await press(w.shopRemove)
     await state(w.shopDone)
+
+    // From the catalogue, onto the card and into flash.
+    await publish('shop', 'Shop', '1.1.0')
+    await publish('large', 'Large', '1.0.0')
+    await control('list')
+    await list()
+    await win.getByRole('button', { name: w.shopRefresh, exact: true }).first().click()
+    await win.locator('.shop-row', { hasText: 'Shop' }).waitFor()
+    assert.deepEqual(await rows(), ['Large', 'Mail', 'Nami', 'News', 'Shop'])
+    await open('Shop')
+    await fits('catalogue')
+    await press(w.shopInstall + '…')
+    await state(w.shopSD)
+    await fits('offer')
+    await press(w.shopInstall)
+    await state(w.shopDone)
+    await fits('installed')
+    assert.match((await ask('GET', 'files?path=/apps')).entries.map(e => e.name).join(' '), /^sumi-shop-[0-9a-f]{8}\.app$/)
+    assert.equal((await ask('POST', 'service', 'shop\naccess')).state, 'new')
+    // Stopped in the middle, there is nothing.
+    await manage('Large')
+    await press(w.shopRemove)
+    await state(w.shopDone)
+    await press(w.shopInstall + '…')
+    await press(w.shopInstall)
+    await win.locator('progress[value]:not([value="0"])').waitFor()
+    await fits('transfer')
+    await press(w.shopStop)
+    await alert(w.shopUSBStopped)
+    const { state: end, why } = await ask('GET', 'store')
+    assert.deepEqual([end, why], ['failed', 'stopped'])
+    assert.equal((await ask('GET', 'apps?offset=0')).apps.some(a => a.id === 'large'), false)
 
     // The launcher has the same list, and cannot open an app while the Portal has the memory.
     await dock('launcher')

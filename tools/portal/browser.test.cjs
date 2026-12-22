@@ -262,6 +262,11 @@ async function desktop(page, portal, language, shot) {
   console.log(language, 'desktop, screen lifecycle, developer tab, Terminal and context menus passed')
 }
 
+const upstream = 'https://raw.githubusercontent.com/Arkazzae/SumiOS/HEAD/'
+const published = () => JSON.parse(readFileSync(join(__dirname, '../../sumios.json')))
+// What the public catalogue would send. The page may ask for nothing else.
+const fulfil = (route, answer) => route.fulfill({ headers: { 'Access-Control-Allow-Origin': '*' }, ...answer })
+
 async function test(browser, language, storeFlash) {
   const { createPortal, seed } = await import('./mock.mjs')
   const card = mkdtempSync(join(tmpdir(), 'sumi-card-'))
@@ -270,16 +275,32 @@ async function test(browser, language, storeFlash) {
   await new Promise(resolve => portal.server.listen(0, '127.0.0.1', resolve))
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 } })
   page.setDefaultTimeout(5000)
+  const index = published(), real = [...index.apps]
+  while (index.apps.length < 200) {
+    const n = String(index.apps.length - real.length + 1).padStart(3, '0')
+    index.apps.push({ ...real[index.apps.length % real.length], name: 'Example ' + n, names: { pl: 'Przykład ' + n },
+      id: 'sample' + n, summary: 'Test catalogue entry', summaries: { pl: 'Pozycja testowa katalogu' } })
+  }
   const calls = [], errors = []
   page.on('pageerror', e => errors.push(e))
   page.on('request', r => {
     const { hostname, pathname } = new URL(r.url())
-    assert.equal(hostname, '127.0.0.1')
-    if (pathname.startsWith('/api/store')) calls.push(r.postData() ?? pathname)
+    if (hostname !== '127.0.0.1') assert(r.url().startsWith(upstream))
+    if (pathname.startsWith('/api/store') || hostname !== '127.0.0.1') calls.push(r.postData() ?? pathname)
+  })
+  let online = true
+  await page.route(upstream + '**', route => {
+    const path = route.request().url().slice(upstream.length)
+    return !online ? route.abort() : fulfil(route, path === 'sumios.json' ? { json: index } :
+      { body: readFileSync(join(__dirname, '../..', path)) })
+  })
+  await page.route('**/api/store/package?*', async route => {
+    await new Promise(resolve => setTimeout(resolve, 20))
+    return route.continue()
   })
   const one = selector => page.locator(selector).first()
   const click = selector => one(selector).click()
-  const wait = selector => one(selector).waitFor()
+  const wait = selector => one(selector).waitFor({ timeout: 15000 }) // Radio comes in 83 pieces.
   const shot = async name => {
     if (process.env.PORTAL_SHOTS)
       await page.screenshot({ path: join(process.env.PORTAL_SHOTS, language + '-' + name + '.png') })
@@ -289,10 +310,10 @@ async function test(browser, language, storeFlash) {
   const search = text => one('.shop-search input').fill(text)
   const confirm = '.shop-actions button:last-child'
   const ready = '.shop-state > button.white'
-  const checkReader = async expected => {
+  const checkRadio = async expected => {
     await click('.dt:has(img[src="/icons/launcher.svg"])')
     await wait('.app-icon svg')
-    await one('.launcher-search input').fill('reader')
+    await one('.launcher-search input').fill('radio')
     assert.equal(await page.locator('.app-tile').count(), expected)
     await page.keyboard.press('Escape')
     await wait(ready)
@@ -303,12 +324,10 @@ async function test(browser, language, storeFlash) {
       r => r.url().endsWith('/api/status') && !!portal.status().app, { timeout: 45000 })
     await one('.digit').fill(portal.code)
     await wait(store)
-    await wait('.pill .pill-part')
-    assert.doesNotMatch(await one('.pill').innerText(), /USB/)
+    await wait('.pill .pill-part:text-is("USB")')
     if (started) await started
     await desktop(page, portal, language, shot)
     assert.deepEqual(calls, [])
-    const catalogue = page.waitForResponse('**/api/store/catalog')
     await click(store)
     await wait('.shop-row')
     await shot('desktop')
@@ -318,23 +337,17 @@ async function test(browser, language, storeFlash) {
     await search('calculator')
     assert.equal(await page.locator('.shop-row').count(), 0)
     await click('.shop-tabs button:nth-child(2)')
-    await wait('.shop-run')
+    await wait(ready)
     await shot('store-installed')
-    const launch = page.waitForResponse('**/api/apps', { timeout: 40000 })
-    await click('.shop-run')
-    assert.equal((await launch).status(), 200)
-    assert.equal(portal.status().app?.id, 'calculator')
-    await wait('.live-state.on')
-    await click('.win:has(.screen-pane) .wx')
     await search('')
     await click('.shop-tabs button:first-child')
     await click('.shop-pager button:last-child')
     assert.equal(await one('.shop-pager span').textContent(), '2 / 13')
     await one('.shop-search select').selectOption({ index: 2 })
-    const { apps } = await (await catalogue).json()
-    await search(apps.at(-1).id)
+    await search(index.apps.at(-1).id)
     assert.equal(await page.locator('.shop-row').count(), 1)
     await click('.shop-row')
+    await search('radio')
     assert.equal(calls.length, opened)
     console.log(language, opened, 'initial requests, 0 to page, sort, search and show details')
     await click(ready)
@@ -343,8 +356,6 @@ async function test(browser, language, storeFlash) {
     assert.doesNotMatch(await one('.shop-state').innerText(), /null/)
     await click('.shop-actions button')
     await wait(ready)
-    assert.match(calls.at(-1), /^close /)
-    await search('reader')
     await click('.shop-tabs button:nth-child(3)')
     await click(ready)
     await wait(confirm)
@@ -359,13 +370,14 @@ async function test(browser, language, storeFlash) {
     await click(store)
     await wait(ready)
     assert.match(await one('.shop-state').innerText(), /Gotowe|Done/)
-    await checkReader(1)
+    await checkRadio(1)
     await click(ready)
     await click('.shop-actions .danger')
     await wait(ready)
-    assert.equal(await one('.shop-tabs button:nth-child(2) span').innerText(), '2')
-    await checkReader(0)
-    await search('calculator')
+    assert.equal(await one('.shop-tabs button:nth-child(2) span').innerText(), '3')
+    await checkRadio(0)
+    await click('.shop-tabs button:first-child')
+    await search('level')
     await click(ready)
     await wait(confirm)
     assert.match(await one(confirm).innerText(), /Aktualizuj|Update/)
@@ -376,6 +388,7 @@ async function test(browser, language, storeFlash) {
     assert.match(await one('.shop-state').innerText(), /Przerwano|stopped/)
     await click('.shop-state button')
     await wait(ready)
+    await search('level')
     await click(ready)
     await click(confirm)
     await wait(ready)
@@ -383,6 +396,9 @@ async function test(browser, language, storeFlash) {
     await wait('.shop-actions .danger')
     await click('.shop-actions button')
     await wait(ready)
+    // A catalogue without a version for this system.
+    await search('qr')
+    assert.match(await one('.shop-state').innerText(), /older SumiOS|starszego systemu/)
     await search('')
     await one('.shop-search select').selectOption({ index: 0 })
     await click(settings)
@@ -390,6 +406,7 @@ async function test(browser, language, storeFlash) {
     await page.setViewportSize({ width: 375, height: 812 })
     await page.locator('.win:has(.shop)').evaluate(e => e.scrollIntoView({ block: 'center' }))
     await shot('mobile')
+    await search('level')
     await click('.shop-row')
     await click(ready)
     await wait(confirm)
@@ -399,9 +416,13 @@ async function test(browser, language, storeFlash) {
     await click('.shop-back')
     await wait('.shop-row')
     await click('.win:has(.shop) .wx')
-    await page.route('**/api/store/catalog', route => route.abort())
+    // Without the internet the computer still shows what is on the device.
+    online = false
     await click(store)
-    await wait('.shop-loading[role=alert]')
+    await wait('.shop-row')
+    assert.equal(await page.locator('.shop-row').count(), 3)
+    assert.match(await one('.shop-list').innerText(), /Nie udało się pobrać katalogu|Could not load the catalogue/)
+    await shot('mobile-offline')
     assert.deepEqual(errors, [])
     console.log(language, 'install, remove, stop, update, independent window, mobile and offline passed')
   } finally {
@@ -411,25 +432,23 @@ async function test(browser, language, storeFlash) {
   }
 }
 
-async function testUSB(browser, language, storeFlash) {
+// The packages themselves: what leaves the browser, and what stops it.
+async function testInstall(browser, language, storeFlash) {
   const { createPortal } = await import('./mock.mjs')
-  const { readFileSync } = require('node:fs')
-  const root = join(__dirname, '../..')
   const card = mkdtempSync(join(tmpdir(), 'sumi-usb-'))
-  const portal = createPortal({ card, language, storeFlash, storeUSB: true })
+  const portal = createPortal({ card, language, storeFlash })
   await new Promise(resolve => portal.server.listen(0, '127.0.0.1', resolve))
   const origin = 'http://sumi.local:' + portal.server.address().port
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 } })
   page.setDefaultTimeout(7000)
-  const upstream = 'https://raw.githubusercontent.com/Arkazzae/SumiOS/HEAD/'
-  const index = JSON.parse(readFileSync(join(root, 'sumios.json')))
+  const index = published()
   const version = id => index.apps.find(a => a.id === id).versions[0]
-  const files = new Map(['qr', 'calculator'].map(id => [upstream + version(id).file, readFileSync(join(root, version(id).file))]))
+  const files = new Map(['snake', 'level'].map(id => [upstream + version(id).file, readFileSync(join(__dirname, '../..', version(id).file))]))
   const errors = [], external = [], writes = []
   page.on('pageerror', e => errors.push(e))
   const live = process.env.PORTAL_PUBLIC === '1' && language === 'pl'
-  const headers = { 'Access-Control-Allow-Origin': '*' }
-  let scenario = 'valid', attempts = 0, busy = true
+  let scenario = 'valid', attempts = 0
+  const lost = new Set(['ask', 'answer']) // Once each, on the way there and on the way back.
   const delay = ms => new Promise(resolve => setTimeout(resolve, ms))
   const shot = async name => {
     if (process.env.PORTAL_USB_SHOTS)
@@ -440,23 +459,25 @@ async function testUSB(browser, language, storeFlash) {
     if (url.origin === origin) {
       if (url.pathname === '/api/store/package') {
         attempts++
-        if (busy) {
-          busy = false
-          return route.fulfill({ status: 503, json: { error: 'busy' } })
-        }
+        const offset = Number(url.searchParams.get('offset'))
+        if (!offset && lost.delete('ask')) return route.fulfill({ status: 503, json: { error: 'busy' } })
         await delay(scenario === 'stop' ? 350 : 90)
-        writes.push({ offset: Number(url.searchParams.get('offset')), data: r.postDataBuffer() })
+        writes.push({ offset, data: r.postDataBuffer() })
+        if (offset === 4096 && lost.delete('answer')) {
+          await route.fetch({ url: r.url().replace('sumi.local', '127.0.0.1'), headers: { ...await r.allHeaders(), host: url.host } })
+          return route.abort()
+        }
       }
       return route.continue()
     }
     external.push(r)
     if (r.url() === upstream + 'sumios.json') {
       if (live) return route.continue()
-      // HEAD has advanced but the firmware only trusts the earlier Calculator.
+      // The catalogue is ahead of the list on the device for Level, and has another Weather.
       const newer = structuredClone(index)
-      newer.apps.find(a => a.id === 'calculator').versions[0].version = '9.0.0'
-      newer.apps.find(a => a.id === 'notes').versions[0].sha256 = 'f'.repeat(64)
-      return route.fulfill({ headers, json: newer })
+      newer.apps.find(a => a.id === 'level').versions[0].version = '9.0.0'
+      newer.apps.find(a => a.id === 'weather').versions[0].sha256 = 'f'.repeat(64)
+      return fulfil(route, { json: newer })
     }
     const original = files.get(r.url())
     if (!original) {
@@ -470,18 +491,20 @@ async function testUSB(browser, language, storeFlash) {
     if (live && scenario === 'valid') return route.continue()
     const body = Buffer.from(original)
     if (scenario === 'bad') body[100] ^= 1
-    return route.fulfill({ headers, body })
+    return fulfil(route, { body })
   })
   const one = selector => page.locator(selector).first()
   const click = selector => one(selector).click()
   const ready = '.shop-state > button.white', confirm = '.shop-actions button:last-child'
   const search = text => one('.shop-search input').fill(text)
-  const problem = async re => {
+  const problem = async (re, app) => {
     await one('.shop-state [role=alert]').waitFor()
     assert.match(await one('.shop-state').innerText(), re)
     await click('.shop-state button')
     await one(ready).waitFor()
+    await search(app)
   }
+  const mine = () => one('.shop-tabs button:nth-child(2) span').innerText()
   try {
     await page.goto(origin)
     assert.equal(await page.evaluate(() => window.isSecureContext || !!window.crypto.subtle), false)
@@ -489,19 +512,14 @@ async function testUSB(browser, language, storeFlash) {
     await click('button:has(img[src="/icons/store.svg"])')
     await one('.pill .pill-part:text-is("USB")').waitFor()
     assert.equal(await page.locator('.pill .pill-part').count(), 2) // USB and battery
-    assert.deepEqual(await page.evaluate(async () => [
-      (await (await fetch('/api/status')).json()).wifi,
-      (await (await fetch('/api/settings')).json()).wifi,
-    ]), [null, false])
-    await search('qr')
+    await search('snake')
     await click(ready)
     await one(confirm).waitFor()
     const label = await one('.shop-state').innerText()
-    assert.match(label, /USB/)
     assert.match(label, storeFlash ? /Internal storage/ : /microSD/)
-    assert(label.includes(version('qr').version))
+    assert(label.includes(version('snake').version))
     await shot('confirm')
-    const response = page.waitForResponse(r => r.url() === upstream + version('qr').file, { timeout: 30000 })
+    const response = page.waitForResponse(r => r.url() === upstream + version('snake').file, { timeout: 30000 })
     await click(confirm)
     assert.equal((await response).status(), 200)
     await one('progress[value]:not([value="0"])').waitFor()
@@ -510,51 +528,51 @@ async function testUSB(browser, language, storeFlash) {
     await one(ready).waitFor()
     assert.match(await one('.shop-state').innerText(), /Gotowe|Done/)
     assert.equal(attempts, writes.length + 1)
-    assert.deepEqual(Buffer.concat(writes.map(x => x.data)), files.get(upstream + version('qr').file))
+    assert.equal(lost.size, 0)
+    assert.deepEqual(Buffer.concat(writes.map(x => x.data)), files.get(upstream + version('snake').file))
     writes.forEach((v, i) => assert.equal(v.offset, i * 2048))
     assert.equal(external.length, 2)
     for (const r of external) {
       const h = await r.allHeaders()
       for (const k of ['authorization', 'cookie', 'referer']) assert(!(k in h))
     }
-    console.log(language, live ? 'real GitHub' : 'repository', version('qr').file, writes.length, 'chunks verified')
+    console.log(language, live ? 'real GitHub' : 'repository', version('snake').file, writes.length, 'pieces verified')
     await click(ready)
     await click('.shop-actions .danger')
     await one(ready).waitFor()
-    assert.equal(await one('.shop-tabs button:nth-child(2) span').innerText(), '2')
+    assert.equal(await mine(), '3')
     const before = attempts
     scenario = 'cancel'
     await click(ready)
     await click(confirm)
     await click('.shop-state button')
-    await problem(/Przerwano|stopped/)
+    await problem(/Przerwano|stopped/, 'snake')
     scenario = 'bad'
     await click(ready)
     await click(confirm)
-    await problem(/zweryfikować|verify/)
+    await problem(/zweryfikować|verify/, 'snake')
     assert.equal(attempts, before)
     scenario = 'stop'
     await click(ready)
     await click(confirm)
     await one('progress[value]:not([value="0"])').waitFor()
     await click('.shop-state button')
-    await problem(/Przerwano|stopped/)
-    assert.equal(await one('.shop-tabs button:nth-child(2) span').innerText(), '2')
+    await problem(/Przerwano|stopped/, 'level')
+    assert.equal(await mine(), '3')
     scenario = 'update'
-    await search('calculator')
     await click(ready)
     await one(confirm).waitFor()
-    assert((await one('.shop-state').innerText()).includes(version('calculator').version))
+    assert((await one('.shop-state').innerText()).includes(version('level').version))
     await click(confirm)
     await one(ready).waitFor()
     assert.match(await one('.shop-state').innerText(), /Gotowe|Done/)
     if (!live) {
-      await search('notes')
+      await search('weather')
       await click(ready)
-      await problem(/nie rozpoznaje|does not recognise/)
+      await problem(/nie ma tej wersji|does not have this version/, 'weather')
     }
     assert.deepEqual(errors, [])
-    console.log(language, 'USB removal, fetch cancellation, damaged package, transfer cancellation, update passed')
+    console.log(language, 'lost answers, removal, fetch cancellation, damaged package, transfer cancellation, update passed')
   } finally {
     await page.close()
     await portal.close()
@@ -1085,7 +1103,7 @@ async function desktopInteractions(page, language, press, shot) {
   await button('.tb-name').hover()
   await item('files').waitFor()
   await press('ArrowRight')
-  await page.getByRole('menuitem', { name: /Wi-Fi.*Dom/ }).click()
+  await page.getByRole('menuitem', { name: /^(No|Bez) Wi-Fi/ }).click()
   await page.locator('.prefs [name=bluetooth]').waitFor()
   await press('Alt+w')
   await button('.tb-system').click()
@@ -1321,12 +1339,12 @@ async function shortcuts(browser, language) {
 
 async function main() {
   // Exercise ordinary device HTTP without Web Crypto. All device traffic stays on loopback.
-  const browser = await chromium.launch({ headless: true, args: ['--host-resolver-rules=MAP sumi.local 127.0.0.1'] })
+  const browser = await chromium.launch({ headless: true, executablePath: process.env.CHROME_BIN, args: ['--host-resolver-rules=MAP sumi.local 127.0.0.1'] })
   try {
     await shortcuts(browser, 'pl')
     await shortcuts(browser, 'en')
-    await testUSB(browser, 'pl', false)
-    await testUSB(browser, 'en', true)
+    await testInstall(browser, 'pl', false)
+    await testInstall(browser, 'en', true)
     await test(browser, 'pl', false)
     await test(browser, 'en', true)
   } finally { await browser.close() }
