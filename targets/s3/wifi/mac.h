@@ -114,7 +114,8 @@ unsigned wifi_mac_poll(wifi_mac_t *m, unsigned budget);
 void wifi_mac_channel(wifi_mac_t *m, unsigned channel);
 /* NULL: every frame. Otherwise only frames from that BSSID, in software. */
 void wifi_mac_filter(wifi_mac_t *m, const uint8_t *bssid);
-/* Stop receiving and leave sniffer mode. */
+/* Stop receiving and leave sniffer mode. Only after a wifi_mac_start() on
+ * this `m`: before one it has no register hooks and writes to the MAC. */
 void wifi_mac_stop(wifi_mac_t *m);
 /* True if no address filter slot is enabled, that is, the hardware
  * acknowledges nothing. Reads the registers. */
