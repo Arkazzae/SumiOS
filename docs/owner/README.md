@@ -2,7 +2,7 @@
 
 [Po polsku](../pl/README.md)
 
-SumiOS is being rebuilt to run without Espressif's development kit, and this guide is about that system. It is not ready for daily use: nobody has installed it on a Cardputer yet.
+SumiOS is being rebuilt to run without Espressif's development kit, and this guide is about that system. It is not ready for daily use: so far it runs on one Cardputer.
 
 The published [releases](https://github.com/Arkazzae/SumiOS/releases) and the installer page hold the older system, up to 0.1.0-alpha.6. This guide does not describe it.
 
@@ -10,9 +10,9 @@ The published [releases](https://github.com/Arkazzae/SumiOS/releases) and the in
 
 | Where it has run | What |
 | --- | --- |
-| On a Cardputer ADV, installed in its flash | Installing, with the backup it saves first, and starting |
-| On a Cardputer ADV, started over USB into memory, with the installed system left alone | The picture on the screen with the small start screen, reading the battery and the motion sensor, detecting the memory card, the card as a [USB drive](usb.md#usb-drive) on a Mac |
-| Only in tests on a computer or an emulator | Restoring a backup, apps, the home screen and Settings, the keys by hand, sound you can hear, the microphone, the infrared light, the USB Portal, the USB keyboard and mouse, updates, the clock over a restart |
+| On a Cardputer ADV, installed in its flash | Installing, with the backup it saves first, starting, the home screen and Settings, the keys, apps and their sound, the [USB Portal](usb.md#files-from-a-browser) on a Mac, the clock over a restart |
+| On a Cardputer ADV, started over USB into memory, with the installed system left alone | Reading the battery and the motion sensor, detecting the memory card, the card as a [USB drive](usb.md#usb-drive) on a Mac |
+| Only in tests on a computer or an emulator | Restoring a backup, the microphone, the infrared light, the USB keyboard and mouse, updates |
 | Not there yet | Wi-Fi, so no app gets anything from the internet and the clock has to be set by hand or by a computer. Bluetooth. Downloads of a ready system |
 
 ## Install

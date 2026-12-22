@@ -2,7 +2,7 @@
 
 The Portal shows the memory card of the device in a browser, as files, notes and drawings, and changes its settings. It runs over a USB data cable to one computer. The `sumi` command does part of the same from a terminal.
 
-It has only been tried against a simulated USB host, not on a real cable. [USB Portal](../targets/s3/net/README.md) has the protocol, the limits and the steps.
+It has run over a real cable on a Mac, not on Windows or Linux yet. [USB Portal](../targets/s3/net/README.md) has the protocol, the limits and the steps.
 
 ## Turning it on
 

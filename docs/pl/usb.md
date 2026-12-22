@@ -18,7 +18,7 @@ Komputer widzi wszystkie pliki na karcie, także konta i klucze. Wyjęcie kabla 
 
 ## Pliki z przeglądarki
 
-Portal USB pokazuje kartę w przeglądarce na podłączonym komputerze. Działał dotąd tylko z symulowanym komputerem. Połączenie nie jest szyfrowane: używaj własnego komputera.
+Portal USB pokazuje kartę w przeglądarce na podłączonym komputerze. Działał na Macu, jeszcze nie na Windowsie ani Linuksie. Połączenie nie jest szyfrowane: używaj własnego komputera.
 
 1. Otwórz **Ustawienia → Portal → Portal USB**.
 2. Na komputerze otwórz `http://192.168.77.1`.

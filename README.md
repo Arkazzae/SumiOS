@@ -71,7 +71,7 @@ make s3         # the desktop with the built-in tools
 make s3-apps    # with microSD storage and all 32 packages
 ```
 
-[The installer](targets/s3/install.md) writes it to a Cardputer and replaces everything on it, after saving a backup. It has not been run on a board. The [releases](../../releases) up to 0.1.0-alpha.6 hold the system that came before this one.
+[The installer](targets/s3/install.md) writes it to a Cardputer and replaces everything on it, after saving a backup. So far it has done so on one Cardputer ADV. The [releases](../../releases) up to 0.1.0-alpha.6 hold the system that came before this one.
 
 **Write an app** in C: [from the clone to an app that runs](docs/first-app.md). Want to help? [Start here](CONTRIBUTING.md).
 

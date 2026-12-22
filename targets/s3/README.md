@@ -591,7 +591,9 @@ at once when the clock was set. The timer counts an RC oscillator of about
 136 kHz that differs by per cents between chips, so the ten seconds between
 two records also measure its rate against the crystal. The first measurement
 takes one second after a power-up. A time set and lost to a reset before that
-is not guessed.
+is not guessed. On a Cardputer ADV the oscillator ran at 144.6 kHz, and seven
+resets over USB in a row left the clock within 0.2 s of the computer that had
+set it.
 
 A start takes the time from the record when the reset cause is one of the core
 or the CPU: a restart by the system, a fault, a watchdog or the USB host. After

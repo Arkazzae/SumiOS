@@ -18,7 +18,7 @@ The computer sees every file on the card, also accounts and keys. Pulling the ca
 
 ## Files from a browser
 
-The USB Portal shows the card in a browser on the connected computer. It has run only against a simulated computer. The connection is not encrypted: use your own computer.
+The USB Portal shows the card in a browser on the connected computer. It has run on a Mac, not on Windows or Linux yet. The connection is not encrypted: use your own computer.
 
 1. Open **Settings → Portal → USB Portal**.
 2. On the computer open `http://192.168.77.1`.

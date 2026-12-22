@@ -46,9 +46,9 @@ reset are core resets, which reset these registers too [external: TRM
 table 7.1-1]. A reset of the CPU alone keeps them, so the PLL can still
 be the source then.
 
-Not yet seen on a board. `s3_clock_mhz` knows no 20 MHz, so a system that
-only looked at the registers would stop at `!clock` after a real boot from
-flash. The loader starts at 20 MHz.
+`s3_clock_mhz` knows no 20 MHz, so a system that only looked at the registers
+would stop at `!clock` after a boot from flash, as the loader starts at 20 MHz.
+On a Cardputer ADV the system starts from flash and passes this point.
 
 ## PLL
 

@@ -2,7 +2,7 @@
 
 [In English](../owner/README.md)
 
-SumiOS powstaje na nowo, tak żeby działał bez narzędzi programistycznych Espressif, i ten przewodnik dotyczy właśnie tego systemu. Nie nadaje się jeszcze do codziennego użytku: nikt nie zainstalował go dotąd na Cardputerze.
+SumiOS powstaje na nowo, tak żeby działał bez narzędzi programistycznych Espressif, i ten przewodnik dotyczy właśnie tego systemu. Nie nadaje się jeszcze do codziennego użytku: na razie działa na jednym Cardputerze.
 
 Opublikowane [wydania](https://github.com/Arkazzae/SumiOS/releases) i strona instalatora zawierają starszy system, do 0.1.0-alpha.6. Ten przewodnik go nie opisuje.
 
@@ -10,9 +10,9 @@ Opublikowane [wydania](https://github.com/Arkazzae/SumiOS/releases) i strona ins
 
 | Gdzie działało | Co |
 | --- | --- |
-| Na Cardputerze ADV, zainstalowane w pamięci flash | Instalacja, razem z kopią zapisywaną na początku, i start |
-| Na Cardputerze ADV, uruchomione przez USB do pamięci, bez ruszania zainstalowanego systemu | Obraz na ekranie z małym ekranem startowym, odczyt baterii i czujnika ruchu, wykrycie karty pamięci, karta jako [pendrive](usb.md#pendrive) na Macu |
-| Tylko w testach na komputerze lub emulatorze | Przywracanie kopii, apki, ekran główny i Ustawienia, klawisze naciskane ręcznie, słyszalny dźwięk, mikrofon, dioda podczerwieni, Portal USB, klawiatura i mysz USB, aktualizacje, zegar po restarcie |
+| Na Cardputerze ADV, zainstalowane w pamięci flash | Instalacja, razem z kopią zapisywaną na początku, start, ekran główny i Ustawienia, klawisze, apki i ich dźwięk, [Portal USB](usb.md#pliki-z-przeglądarki) na Macu, zegar po restarcie |
+| Na Cardputerze ADV, uruchomione przez USB do pamięci, bez ruszania zainstalowanego systemu | Odczyt baterii i czujnika ruchu, wykrycie karty pamięci, karta jako [pendrive](usb.md#pendrive) na Macu |
+| Tylko w testach na komputerze lub emulatorze | Przywracanie kopii, mikrofon, dioda podczerwieni, klawiatura i mysz USB, aktualizacje |
 | Tego jeszcze nie ma | Wi-Fi, więc żadna apka nie pobierze niczego z internetu, a zegar ustawiasz ręcznie albo z komputera. Bluetooth. Gotowy system do pobrania |
 
 ## Instalacja
