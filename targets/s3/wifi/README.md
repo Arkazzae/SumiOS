@@ -2,8 +2,9 @@
 
 This folder holds the hardware-independent half of a Wi-Fi client for
 the native ESP32-S3 build. It joins open, WPA2-PSK and WPA3-Personal
-networks on 2.4 GHz. The code is not linked into any firmware image. A lab image has
-run the receive driver ([mac.c](mac.c)) on a device. The transmit driver
+networks on 2.4 GHz. The packaged board links it with the receive driver
+([mac.c](mac.c)), which a lab image has run on a device, and shows nothing
+of it yet. The transmit driver
 ([mac_tx.c](mac_tx.c)) has run only against a model on the host. It is
 off at compile time, so a normal build cannot transmit.
 
@@ -404,7 +405,10 @@ measurements and choices are in
 
 [system.c](system.c) is what the runtime and the shell call. It owns the
 driver, runs the manager as one task and gives both what they need. The
-runtime does not call it yet, so no image links it.
+runtime arms the task, tells it when the display goes dark and logs its
+lines. The shell's requests go through it. The rows for Wi-Fi stay hidden:
+`-DS3_WIFI_SHOWN` shows them in a lab build, together with those of the
+store, Bluetooth and the Portal, which nothing answers.
 
 **Memory.** A buffer of its own, 31,728 bytes, that the radio's DMA reaches.
 The app page is not touched: an app, the card, a file transfer or the Portal
@@ -505,10 +509,9 @@ of the ladder, 3,328 multiply-adds, is the least a tick can do.
   model, and its PHY power hook does not exist yet.
 * HT rates, A-MPDU, RTS/CTS, more than one queue, rate control and
   hardware CCMP in the transmit driver.
-* The calls of [system.h](system.h) in the runtime and the shell, and the CPU
-  on the PLL ([notes](../radio/notes/wifi-driver.md)). While the build only
-  listens, the shell must not offer Wi-Fi: every join would end with "The
-  network is out of reach".
+* The CPU on the PLL ([notes](../radio/notes/wifi-driver.md)), and a switch
+  for the rows of Wi-Fi alone. While the build only listens, the shell must
+  not offer Wi-Fi: every join would end with "The network is out of reach".
 * WPA3 on a device or against a real access point. Only the simulated one
   has seen it.
 * SAE with other groups than 19, password identifiers, SAE-PK, the 192-bit

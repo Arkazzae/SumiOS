@@ -40,6 +40,9 @@
 #include "svc/net.h"
 #include "svc/system.h"
 #endif
+#ifdef S3_WIFI
+#include "wifi/system.h"
+#endif
 #ifdef S3_COLD_BOOT
 #include "boot/uart.h"
 #include "boot/loader/trial.h"
@@ -167,6 +170,9 @@ enum { TIMERS, INPUT, SENSOR, SAVE,
 #endif
 #ifdef S3_SERVICES
     SERVICES,
+#endif
+#ifdef S3_WIFI
+    WIFI_TASK,
 #endif
     TASKS
 };
@@ -331,6 +337,9 @@ static void light(void *context, uint32_t now)
 #endif
     int64_t next;
     awake_state_t state = awake_at(&s->awake, s->desktop->now, &facts, &next);
+#ifdef S3_WIFI
+    s3_wifi_dark(state == AWAKE_DARK); /* Also under a clock that stays on. */
+#endif
 #ifdef S3_BOOT_APPS
     if (state == AWAKE_DARK && s3_home_idle(s->desktop)) {
         next = s3_home_clock(s->desktop->now);
@@ -677,6 +686,20 @@ static void services(void *context, uint32_t now)
 }
 #endif
 
+#ifdef S3_WIFI
+/* Before the task of the services in time, and never on their fibers. */
+static void wifi(void *context, uint32_t now)
+{
+    session_t *s = context;
+    char line[S3_WIFI_LINE];
+    s3_wifi_system_run(NULL, now);
+    if (s3_wifi_line(line))
+        send(line);
+    if (s3_home_wifi_step() && s->desktop->view == HOME)
+        redraw(s, now);
+}
+#endif
+
 #ifdef S3_GUARD
 /* Settings asked to erase everything. A system still on trial is kept
  * first, as the restart would count as its failure. */
@@ -712,6 +735,9 @@ static void interact(desktop_t *d)
 #ifdef S3_SERVICES
     s.tasks[SERVICES].run = services;
 #endif
+#ifdef S3_WIFI
+    s.tasks[WIFI_TASK].run = wifi;
+#endif
 #ifdef S3_FLASH_STORE
     s.tasks[SAVE].run = save;
     s.tasks[SOUND].run = sound;
@@ -744,6 +770,9 @@ static void interact(desktop_t *d)
 #ifdef S3_SERVICES
             /* A request from this pass, or the next poll of the link. */
             svc_net_arm(&s.tasks[SERVICES], now);
+#endif
+#ifdef S3_WIFI
+            s3_wifi_system_arm(&s.tasks[WIFI_TASK], now);
 #endif
 #ifdef S3_GUARD
             s3_played_step(&s.played, s3_app_game() ? s3_app_id() : "", d->now,
@@ -943,6 +972,9 @@ void probe(unsigned entry)
     send("@interactive\n");
 #ifdef S3_SERVICES
     svc_board_start(0);
+#endif
+#ifdef S3_WIFI
+    s3_home_wifi(0);
 #endif
     interact(&d);
     send("!frame\n");

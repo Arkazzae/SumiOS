@@ -22,6 +22,12 @@ void s3_home_stopped(desktop_t *d, const char *app);
 const char *s3_home_name(const char *id); /* As the launcher has it, or `id`. */
 void s3_home_erase_failed(void);
 void s3_home_played(void);
+#ifdef S3_WIFI
+/* Start Wi-Fi on the shell's lists, once the store and the services run. */
+void s3_home_wifi(uint32_t now);
+/* After its turn: pass on what changed. True if the shell has to be drawn. */
+bool s3_home_wifi_step(void);
+#endif
 bool s3_home_typing(void);
 bool s3_home_editing(void);
 void s3_home_render(desktop_t *d);

@@ -12,6 +12,9 @@
 #endif
 #include "store.h"
 #include "card/apps.h"
+#ifdef S3_WIFI
+#include "wifi/system.h"
+#endif
 #include <string.h>
 
 static uint32_t s3_home_time(int index);
@@ -19,9 +22,15 @@ static shell_t shell;
 static gfx_scene_t scene; /* Of the picture that is being shown. */
 static link_t links;
 static bool resume;
+#ifdef S3_WIFI
+static bool wifi_runs;
+#endif
 static shell_config_t config = {
     .app = s3_home_app, .count = APPS - COUNTDOWN,
     .version = "SumiOS S3", .link = &links, .cover = s3_home_cover, .played = s3_home_time,
+#ifdef S3_WIFI_SHOWN /* Also shows the store, Bluetooth and the Portal: for the lab. */
+    .radios = true,
+#endif
 };
 _Static_assert(SHELL_COVER_BYTES <= sizeof ((s3_home_frame_t *)0)->pictures,
                "game cover exceeds shell picture memory");
@@ -102,6 +111,12 @@ void s3_home_start(desktop_t *d, bool requested)
                s3_app_load(S3_SYSTEM_ID, S3_FRESH_KEY, NULL, 0);
     if (!d->shell)
         return;
+#ifdef S3_WIFI
+    if (wifi_runs) { /* The shell replaces the small launcher later. */
+        s.wifi = links.wifi.on;
+        s.automatic = s3_wifi_automatic();
+    } else
+#endif
     links.wifi.connected = -1;
     links.bluetooth.connected = links.bluetooth.code = -1;
     links.card_free = LINK_NO_CARD;
@@ -139,6 +154,35 @@ static void s3_home_tell(const char *title, text_t body)
 {
     shell_refuse(&shell, &(ui_dialog_t){.title = title, .body = s3_text(body), .choices = {"OK"}});
 }
+
+#ifdef S3_WIFI
+void s3_home_wifi(uint32_t now)
+{
+    s3_wifi_system_start(NULL, &links, now);
+    wifi_runs = true;
+    shell.settings.wifi = links.wifi.on;
+    shell.settings.automatic = s3_wifi_automatic();
+}
+
+bool s3_home_wifi_step(void)
+{
+    static uint8_t bars;
+    bool draw = s3_wifi_changed(), refused = s3_wifi_refused(), unsaved = s3_wifi_unsaved();
+    if (!shell.config) /* The small launcher runs without the shell. */
+        return false;
+    if (draw)
+        shell_link(&shell);
+    if (bars != s3_wifi_bars()) {
+        bars = s3_wifi_bars();
+        draw = true;
+    }
+    if (refused)
+        s3_home_tell("Wi-Fi", TEXT_NETWORK_REFUSED);
+    else if (unsaved)
+        s3_home_tell(s3_text(TEXT_UNSAVED), TEXT_RAM_ONLY);
+    return draw || refused || unsaved;
+}
+#endif
 
 const char *s3_home_name(const char *id)
 {
@@ -284,8 +328,19 @@ bool s3_home_key(desktop_t *d, os_key_t key)
             s3_wall_set_utc(request.utc);
         else if (request.ask == LINK_ERASE)
             d->erase = true;
-    if (shell_changed(&shell))
+#ifdef S3_WIFI
+        else if (s3_wifi_system_ask(&request)) {
+            /* The shell reads the failure before this, or the new state. */
+            shell.settings.wifi = links.wifi.on;
+            shell_link(&shell);
+        }
+#endif
+    if (shell_changed(&shell)) {
         save(d);
+#ifdef S3_WIFI
+        s3_wifi_clock(shell.settings.automatic);
+#endif
+    }
     if (!device && shell_device_shown(&shell)) {
         uint32_t kb, total;
         links.flash_free = s3_store_free() / 1024;
@@ -310,7 +365,11 @@ void s3_home_render(desktop_t *d)
     if (!frame)
         return;
     restore(d);
+#ifdef S3_WIFI
+    shell_status(&shell, d->battery < 0 ? UINT8_MAX : d->battery, s3_wifi_bars());
+#else
     shell_status(&shell, d->battery < 0 ? UINT8_MAX : d->battery, 0);
+#endif
     if ((d->unsaved || s3_storage() == S3_FAILED) && !shell.dialog_open) {
         static bool warned;
         if (!warned) {
