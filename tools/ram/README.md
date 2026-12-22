@@ -113,6 +113,9 @@ Link with `-T ram_plan.ld` before `-T ram.ld`, so that the plan takes its input 
   of every placed buffer, rounded up to whole words, and `RAM_DATA_RANGES(X)` with start and end of
   the data RAM without the holes and the buffers with use `code`. Nothing clears a placed buffer unless the program does.
 
+`--write` leaves a file that would not change as it is, and replaces another by a rename, so that a
+compile running next to it never reads half of one.
+
 Both files are build output. The plan has no overlap today. Once two buffers share an address, `ld`
 refuses their sections as overlapping (except when both start at the same byte), so the build will
 need more than these two files then.

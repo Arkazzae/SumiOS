@@ -632,6 +632,36 @@ class Output(Base):
             results.add((report, (folder / "out/ram_plan.ld").read_bytes(), (folder / "out/ram_plan.h").read_bytes()))
         self.assertEqual(len(results), 1)
 
+    def test_write_replaces_only_what_differs(self):
+        out = self.folder({})
+        files = case([buf("x", 16)])
+        self.assertEqual(self.run_tool(files, "--write", str(out))[0], 0)
+        names = ["ram_plan.h", "ram_plan.ld"]
+        for name in names:
+            os.utime(out / name, ns=(10**9, 10**9))
+        inodes = [(out / name).stat().st_ino for name in names]
+        self.assertEqual(self.run_tool(files, "--write", str(out))[0], 0)
+        self.assertEqual([(out / name).stat().st_mtime_ns for name in names], [10**9] * 2)
+        self.assertEqual([(out / name).stat().st_ino for name in names], inodes)
+        # Another size changes both. A reader of the old file keeps it whole.
+        old = (out / "ram_plan.h").read_bytes()
+        with (out / "ram_plan.h").open("rb") as reader:
+            self.assertEqual(self.run_tool(case([buf("x", 32)]), "--write", str(out))[0], 0)
+            self.assertEqual(reader.read(), old)
+        self.assertIn("#define RAM_X_SIZE 32\n", (out / "ram_plan.h").read_text())
+        self.assertEqual(sorted(p.name for p in out.iterdir()), names)
+        # A write that fails leaves the old file and no temporary one.
+        def broken(source, target):
+            raise OSError("no room")
+
+        self.addCleanup(setattr, os, "replace", os.replace)
+        os.replace = broken
+        before = (out / "ram_plan.h").read_bytes()
+        with self.assertRaises(OSError):
+            plan.put(out / "ram_plan.h", "other")
+        self.assertEqual((out / "ram_plan.h").read_bytes(), before)
+        self.assertEqual(sorted(p.name for p in out.iterdir()), names)
+
     def test_code_only_ranges_are_not_data(self):
         ranges = [span("irom", BASE, 5000, use=["code"]), span("ram", 0x8000, 300, use=["data"])]
         code, out, _ = self.run_tool(case([buf("x", 100)], ranges=ranges))

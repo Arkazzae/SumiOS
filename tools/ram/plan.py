@@ -2,6 +2,7 @@
 """Give every large static buffer one address, shared only by buffers never alive together."""
 import argparse
 import json
+import os
 import re
 import sys
 from collections import namedtuple
@@ -479,6 +480,23 @@ def outputs(model, placed):
     return {"ram_plan.ld": "\n".join(ld) + "\n", "ram_plan.h": "\n".join(header) + "\n"}
 
 
+def put(path, body):
+    """Leave a file alone that already says this: a compile may be reading it. Else replace it whole."""
+    data = body.encode("utf-8")
+    try:
+        if path.read_bytes() == data:
+            return
+    except FileNotFoundError:
+        pass
+    part = path.with_name(f"{path.name}.{os.getpid()}.tmp")
+    try:
+        part.write_bytes(data)
+        os.replace(part, path)
+    finally:
+        if part.exists():
+            part.unlink()
+
+
 # The link map
 
 def plain_object(path):
@@ -609,7 +627,7 @@ def main(argv=None, directory=HERE):
             out = Path(args.write)
             out.mkdir(parents=True, exist_ok=True)
             for name, body in outputs(model, placed).items():
-                (out / name).write_text(body, encoding="utf-8")
+                put(out / name, body)
         if text or not args.write:
             sys.stdout.write(text or report(model, placed))
     except (Refused, NoFit) as error:
