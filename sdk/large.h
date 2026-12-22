@@ -13,9 +13,9 @@ typedef struct {
 } os_asks_t;
 
 /* False if no system gives that. A plain number of bytes would have to be 2 MB to pass for a block
- * of OS_BLOCK_MIN, so a structure that is too large stays an app that asks for too much. In the word of a large app the bits 14, 15 and 24 to 31
- * mean nothing yet, and one of them is always more than the limits. Keep refusing them, so that a
- * later system can use them. */
+ * of OS_BLOCK_MIN, so a structure that is too large stays an app that asks for too much. In the
+ * word of a large app the bits 14, 15 and 24 to 31 mean nothing yet, and one of them is always
+ * more than the limits. Keep refusing them, so that a later system can use them. */
 static inline bool os_asks(uint32_t memory, os_asks_t *out)
 {
     out->block = (memory >> 16) * 1024;
