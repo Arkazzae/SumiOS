@@ -12,8 +12,10 @@
 #include "../svc/svc.h"
 #include "../svc/system.h"
 #include "../svc/tasks.h"
+#include "../svc/toolkit.h"
 #include "../wifi/manager.h"
 #include "freertos/task.h"
+#include "sumios/connect.h"
 #include "system/settings.h"
 
 enum { ROUTER = 0x0a000001, MASK = 0xffffff00, RING = 64, DRIVER = 256, BODY = 6000 };
@@ -258,6 +260,56 @@ static void service(void *arg)
     vTaskDelete(NULL);
 }
 
+/* ---- Toolkit's requests, through the real job layer ----------------------------- */
+
+static bool hidden; /* As a build in which the rows are not shown. */
+static _Alignas(16) uint8_t app_page[16384];
+
+const char *app_caller(void);
+const char *app_caller(void)
+{
+    return SVC_TOOLKIT;
+}
+
+const char *app_network(size_t *room, bool *official);
+const char *app_network(size_t *room, bool *official)
+{
+    *room = 0;
+    *official = true;
+    return NULL;
+}
+
+bool direct_app(const char *id);
+bool direct_app(const char *id)
+{
+    (void)id;
+    return false;
+}
+
+typedef struct direct direct_t;
+int direct_run(direct_t *d);
+int direct_run(direct_t *d)
+{
+    (void)d;
+    die("another service");
+    return 0;
+}
+
+void erase_bytes(void *memory, size_t count);
+void erase_bytes(void *memory, size_t count)
+{
+    memset(memory, 0, count);
+}
+
+/* As in system.c, which this test does without. */
+bool s3_wifi_system_ask(link_request_t *request);
+bool s3_wifi_system_ask(link_request_t *request)
+{
+    if (s3_fiber_self())
+        die("asked on a fiber");
+    return !hidden && s3_wifi_ask(request);
+}
+
 /* ---- The loop, as in runtime.c ------------------------------------------------ */
 
 enum { WIFI, SERVICES, TASKS };
@@ -372,6 +424,7 @@ int main(void)
 {
     static uint8_t in[65536];
     uint8_t head[3];
+    svc_room_lend(app_page, sizeof app_page);
     while (take(head, 3)) {
         unsigned size = head[1] | head[2] << 8;
         if (!take(in, size))
@@ -502,6 +555,24 @@ int main(void)
             break;
         case 'V':
             networks();
+            break;
+        case 'q': { /* os_request: an action without input */
+            int32_t e = os_request((const char *)in, NULL, 0, 1504);
+            put('e', &e, 4);
+            break;
+        }
+        case 'w': {
+            static char out[1504];
+            int32_t e = os_response(out, sizeof out);
+            put('e', &e, 4);
+            put('w', out, e > 0 ? e : 0);
+            break;
+        }
+        case 'z':
+            os_cancel();
+            break;
+        case 'h':
+            hidden = in[0];
             break;
         default:
             return 1;

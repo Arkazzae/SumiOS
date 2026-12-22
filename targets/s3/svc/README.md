@@ -858,6 +858,68 @@ every turn, and looks for the token in the lent page after each case.
 makes the requests of a [small app](../../../tests/device/svc_qemu/app)
 with the hosts and the account of its package.
 
+## Toolkit
+
+[`toolkit.c`](toolkit.c) answers `os_request` for the official app
+`toolkit`. The app asks what it likes; the limits are kept here.
+
+| Action | Input | Answer |
+|---|---|---|
+| `info` | none | A line each with key, tab and value: `name`, `rssi`, `channel`, `security`, `address`, `mask`, `gateway`, `dns` |
+| `scan` | none | Up to 32 lines, strongest first: channel, rssi, security, name |
+| `ping` | an address or a name | Address, milliseconds or `-`, the neighbour's MAC or nothing |
+| `ports` | address, tab, port | `open`, `closed` or `silent` |
+| `wake` | `aa:bb:cc:dd:ee:ff` | `sent` |
+
+Fields are split by a tab and the lines of the first three end with a
+newline. An answer that does not fit is `OS_TOO_LARGE` and never cut.
+
+* **Who may ask** is the package that the launch gate found official. The
+  id alone opens nothing. [`consent.c`](../consent.c) asks the gate for
+  this app too, although it declares no network section. If the verdict is
+  gone at the next request, the job that runs ends as well.
+* **A pause** of 50 ms comes before anything is sent for `ping`, `ports`
+  and `wake`. An app that asks and cancels in a loop sends nothing, or
+  20 packets a second at most. There is one job, so one echo and one
+  connection at a time. A neighbour that sleeps is asked for by the
+  [stack](../ip/README.md), once a second, until 3 s after the last use.
+* **`ping`** sends one echo by the service link, never by the cable or a
+  tunnel. The neighbour request and the reply have 2 s together, and the
+  time counts from the echo. A reply counts if its sender, identifier,
+  sequence number and payload are right. The first two numbers are random,
+  and the payload is the same from every device. A name is looked up like
+  any other service's, so with a VPN the question may go through it.
+* **`ports`** connects for a second, only inside the subnet of our own
+  lease, and only if the service link is the way there. The connection is
+  one of the transport's, so a radio station that plays does not matter.
+* **`wake`** sends the magic packet to the subnet's broadcast address, UDP
+  port 9. A busy link is tried again for a second, then it is `OS_IN_USE`.
+* **`scan`** asks the [Wi-Fi manager](../wifi/README.md#manager) on the
+  scheduler's stack, once the job is there, and the worker waits for the
+  end, at most 20 s. A search that somebody else started is as good. A
+  cancel only stops the waiting. A channel gets a line without a name if
+  something louder was heard there than the names of that channel.
+* **Names** may have any bytes. Broken UTF-8 is left out and control
+  characters become spaces.
+* **Memory** is the lease of the job, with both sockets, and nothing in
+  BSS. Every way out closes them. For a worker that broke, `room.c` takes
+  them out of the stack (`svc_sockets_forget`) before the memory goes to
+  somebody else. It does so for every service with a socket in a lease. A
+  transport handle is not in the lease: if a worker breaks during `ports`,
+  that one stays taken until the link goes, as with FTP.
+
+`toolkit.c` has 4,073 bytes of code and constants. Its fiber uses about
+1,440 bytes of stack, and a request about 550 of the scheduler's.
+
+Without `S3_WIFI` `info` and `scan` are `OS_OFFLINE`.
+
+[`test_svc_toolkit.c`](../tests/test_svc_toolkit.c) runs it on the real
+job layer, room, transport, resolver and stack against a made-up LAN, and
+checks every frame. Requests are cancelled and the link is taken away in
+every stage, and a worker breaks with a reply on its way, after which the
+page is freed. The search runs on the real manager in
+[`test_wifi_manager.py`](../tests/test_wifi_manager.py).
+
 ## Accounts in the USB Portal
 
 [`settings.c`](settings.c) answers the forms of the [USB

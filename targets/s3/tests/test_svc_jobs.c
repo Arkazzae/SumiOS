@@ -8,6 +8,7 @@
 #include "../svc/net.h"
 #include "../svc/room.h"
 #include "../svc/tasks.h"
+#include "../svc/toolkit.h"
 #include "../svc/transport.h"
 #include "board/keyboard.h"
 #include "direct.h"
@@ -126,6 +127,38 @@ int direct_run(direct_t *d)
     default:
         return network_ready();
     }
+}
+
+/* Toolkit's service, and the gate's verdict on the open app. */
+static bool genuine;
+static unsigned tools;
+
+const char *app_network(size_t *room, bool *official);
+const char *app_network(size_t *room, bool *official)
+{
+    *room = 0;
+    *official = genuine;
+    return NULL;
+}
+
+int svc_toolkit_run(job_t *job)
+{
+    CHECK(!strcmp(seen, "tools"));
+    (void)job;
+    return 3;
+}
+
+int svc_toolkit_start(const char *action, const char *input, size_t length, size_t limit)
+{
+    ++tools;
+    snprintf(seen, sizeof seen, "tools");
+    CHECK(!strcmp(action, "ping") && length == 2 && !memcmp(input, "ab", 2) && limit == 64);
+    job_t *job;
+    int e = svc_job_start(svc_toolkit_run, sizeof *job, 60000, &job);
+    if (e)
+        return e;
+    job->answer = "yes";
+    return OS_PENDING;
 }
 
 /* ---- Helpers ---------------------------------------------------------- */
@@ -366,6 +399,52 @@ static void largest(void)
     CHECK(svc_room_recall());
 }
 
+/* Toolkit's service is for the package that the gate found official. The id
+ * is not enough, and neither is the verdict with another id. */
+static void toolkit(void)
+{
+    static const char *const actions[] = {"info", "scan", "ping", "ports", "wake", "list", "Ping"};
+    char out[64];
+    mode = ECHO;
+    unsigned before = runs, was = woken;
+    caller = "toolkit";
+    for (unsigned i = 0; i < sizeof actions / sizeof *actions; ++i) {
+        CHECK_EQ(os_request(actions[i], "ab", 2, 64), OS_DENIED);
+        CHECK_EQ(svc_room_stats().leases, 0);
+        CHECK_EQ(os_response(out, sizeof out), OS_FAILED_REQUEST);
+        run(2000);
+        settled();
+    }
+    CHECK(!tools && runs == before && woken == was);
+    genuine = true;
+    static const char *const others[] = {"toolkits", "tool", "Toolkit", "", "paint"};
+    for (unsigned i = 0; i < sizeof others / sizeof *others; ++i) {
+        caller = others[i];
+        CHECK_EQ(os_request("ping", "ab", 2, 64), OS_DENIED);
+    }
+    /* Nor does it change what another service answers. */
+    caller = "news";
+    CHECK_EQ(os_request("list", "ab", 2, 64), OS_PENDING);
+    CHECK_EQ(wait_response(out, sizeof out), 2);
+    CHECK(!tools && runs == before + 1);
+    caller = "toolkit";
+    CHECK_EQ(os_request("ping", "ab", 2, 64), OS_PENDING);
+    CHECK_EQ(os_request("ping", "ab", 2, 64), OS_IN_USE);
+    CHECK_EQ(wait_response(out, sizeof out), 3);
+    CHECK(!memcmp(out, "yes", 3));
+    /* The rules of every request come before the service. */
+    unsigned asked = tools;
+    CHECK_EQ(os_request("Ping", "ab", 2, 64), OS_TOO_LARGE);
+    CHECK_EQ(os_request("ping", "a\0", 2, 64), OS_TOO_LARGE);
+    CHECK_EQ(os_request("ping", NULL, 2, 64), OS_TOO_LARGE);
+    CHECK_EQ(os_request("ping", "ab", 2, OS_RESPONSE_MAX + 1), OS_TOO_LARGE);
+    CHECK_EQ(tools, asked);
+    genuine = false;
+    CHECK_EQ(os_request("ping", "ab", 2, 64), OS_DENIED);
+    caller = "news";
+    settled();
+}
+
 int main(void)
 {
     svc_room_lend(page, sizeof page);
@@ -374,6 +453,7 @@ int main(void)
     deadlines();
     network();
     lent_out();
+    toolkit();
     largest();
     CHECK_EQ(svc_room_stats().leases, 0);
     if (!test_failures)

@@ -20,11 +20,15 @@
 #include "net.h"
 #include "room.h"
 #include "tasks.h"
+#include "toolkit.h"
 #include "board/keyboard.h"
 #include "freertos/task.h"
 #include "radio/radio.h"
 #include "system/services.h"
 #include "system/settings.h"
+
+/* app_host.c: whether the gate found the open app's package official. */
+const char *app_network(size_t *room, bool *official);
 
 enum { JOB_TIME = 60000, FTP_TIME = 300000, LINK_TRIES = 11, LINK_PAUSE = 100 };
 
@@ -205,14 +209,31 @@ static int direct(job_t *job)
     return result;
 }
 
+static bool official(void)
+{
+    size_t room;
+    bool yes = false;
+    app_network(&room, &yes);
+    return yes;
+}
+
 static int start(const char *id, const char *action, const void *input, size_t length, size_t limit)
 {
-    if (!direct_app(id) || eq(action, "save") || eq(action, "settings") || eq(action, "play"))
+    /* Toolkit looks around the network, so its id alone is not enough: any
+     * package may carry it. Without the verdict nothing of it goes on. */
+    bool tools = id && eq(id, SVC_TOOLKIT);
+    if (tools && !official()) {
+        svc_job_finish();
+        return OS_DENIED;
+    }
+    if ((!tools && !direct_app(id)) || eq(action, "save") || eq(action, "settings") || eq(action, "play"))
         return OS_DENIED;
     if (!action || !action[0] || strlen(action) >= 24 ||
         action[strspn(action, "abcdefghijklmnopqrstuvwxyz")] || !limit || limit > OS_RESPONSE_MAX ||
         length > OS_REQUEST_MAX || (length && (!input || memchr(input, 0, length))))
         return OS_TOO_LARGE;
+    if (tools)
+        return svc_toolkit_start(action, input, length, limit);
     job_t *job;
     int e = svc_job_start(direct, sizeof(direct_job_t) + length + limit + 3,
                           eq(id, "ftp") ? FTP_TIME : JOB_TIME, &job);
@@ -241,10 +262,11 @@ int os_request(const char *action, const void *input, size_t length, size_t limi
 
 int os_response(void *out, size_t capacity)
 {
-    if (!app_caller())
+    const char *id = app_caller();
+    if (!id)
         return OS_DENIED;
     job_t *job;
-    int r = svc_job_read(direct, out, capacity, &job);
+    int r = svc_job_read(eq(id, SVC_TOOLKIT) ? svc_toolkit_run : direct, out, capacity, &job);
     if (job)
         svc_job_finish();
     return r;

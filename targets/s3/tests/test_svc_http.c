@@ -30,6 +30,7 @@
 #include "../svc/rules.h"
 #include "../svc/svc.h"
 #include "../svc/tasks.h"
+#include "../svc/toolkit.h"
 #include "board/keyboard.h"
 #include "direct.h"
 #include "radio/radio.h"
@@ -293,6 +294,19 @@ bool access_field(const char *id, const char *digest, const char *field_name, ch
     memcpy(out, v, n);
     out[n] = 0;
     return true;
+}
+
+/* Toolkit's service, never asked for here. */
+int svc_toolkit_start(const char *action, const char *input, size_t length, size_t limit)
+{
+    (void)action, (void)input, (void)length, (void)limit;
+    abort();
+}
+
+int svc_toolkit_run(job_t *job)
+{
+    (void)job;
+    abort();
 }
 
 const char *app_caller(void)

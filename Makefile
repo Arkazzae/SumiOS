@@ -46,6 +46,7 @@ TESTS   += $(BUILD)/test_s3_guard $(BUILD)/test_s3_ram_start $(BUILD)/test_s3_cl
 TESTS   += $(BUILD)/test_s3_ir $(BUILD)/test_s3_fiber $(BUILD)/test_s3_svc $(BUILD)/test_s3_svc_stack $(BUILD)/test_s3_svc_room
 TESTS   += $(BUILD)/test_s3_svc_store
 TESTS   += $(BUILD)/test_s3_lockstep $(BUILD)/test_s3_svc_apps $(BUILD)/test_s3_svc_mail $(BUILD)/test_s3_svc_jobs $(BUILD)/test_s3_svc_play
+TESTS   += $(BUILD)/test_s3_svc_toolkit $(BUILD)/test_s3_svc_toolkit_wired
 TESTS   += $(BUILD)/test_s3_svc_github
 TESTS   += $(BUILD)/test_s3_svc_ssh
 TESTS   += $(BUILD)/test_s3_svc_vpn
@@ -807,7 +808,8 @@ $(BUILD)/wifi_bridge: targets/s3/tests/wifi_bridge.c $(S3_WIFI) $(S3_WIFI_SAE) $
 # The Wi-Fi manager over the real station, network, service room, HTTP
 # client and store, with the scan table size of a board build.
 S3_WIFI_MANAGER := targets/s3/wifi/manager.c $(filter-out targets/s3/wifi/mac%,$(S3_WIFI)) \
-                   $(addprefix targets/s3/svc/,room.c conn.c http.c rules.c trust.c tasks.c net.c stack.c) \
+                   $(addprefix targets/s3/svc/,room.c conn.c http.c rules.c trust.c tasks.c net.c stack.c \
+                     jobs.c toolkit.c) \
                    $(S3_IP) targets/s3/tls/client.c targets/s3/fiber.c targets/s3/tests/fiber_host.c \
                    targets/s3/scheduler.c targets/s3/store.c components/radio/src/machine.c
 $(BUILD)/wifi_manager_bridge: targets/s3/tests/wifi_manager_bridge.c $(S3_WIFI_MANAGER) targets/s3/svc/system.c \
@@ -818,7 +820,7 @@ $(BUILD)/wifi_manager_bridge: targets/s3/tests/wifi_manager_bridge.c $(S3_WIFI_M
 	$(CC) $(CFLAGS) $(SAN) -DS3_WIFI -DS3_BOOT_APPS -DWIFI_SCAN_MAX=4 -Itargets/s3/tls -Itargets/s3/svc/compat \
 	    -Dmalloc=svc_test_malloc -Dfree=svc_test_free -Wno-missing-prototypes -c -o $(@D)/wifi_manager_system.o targets/s3/svc/system.c
 	$(CC) $(CFLAGS) $(SAN) -DS3_WIFI -DS3_BOOT_APPS -DWIFI_SCAN_MAX=4 -Itargets/s3/tls -Itargets/s3/svc/compat \
-	    -o $@ $< $(sort $(S3_WIFI_MANAGER) $(S3_TLS)) $(@D)/wifi_manager_system.o -lpthread
+	    -Icomponents/system/src/direct -o $@ $< $(sort $(S3_WIFI_MANAGER) $(S3_TLS)) $(@D)/wifi_manager_system.o -lpthread
 
 # The station against an access point and authenticator written in Python.
 # Then the same through the transmit driver, a check that a build without
@@ -1220,6 +1222,17 @@ $(BUILD)/test_s3_svc_jobs: targets/s3/tests/test_svc_jobs.c targets/s3/svc/jobs.
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) $(SAN) -Itargets/s3/tls -Itargets/s3/svc/compat -Icomponents/system/src/direct \
 	    -o $@ $(filter %.c,$^) -lpthread
+
+# Toolkit's service on the real job layer and network over a made-up LAN,
+# with Wi-Fi and as a build without it.
+S3_SVC_TOOLKIT := $(addprefix targets/s3/svc/,toolkit.c jobs.c room.c tasks.c net.c stack.c) $(S3_IP) \
+                  targets/s3/fiber.c targets/s3/scheduler.c targets/s3/tests/fiber_host.c
+$(BUILD)/test_s3_svc_toolkit $(BUILD)/test_s3_svc_toolkit_wired: targets/s3/tests/test_svc_toolkit.c $(S3_SVC_TOOLKIT) \
+        $(S3_IP_HEADERS) $(wildcard targets/s3/svc/*.h targets/s3/wifi/*.h) targets/s3/fiber.h \
+        components/system/src/direct/direct.h components/portal/src/utf8.h $(HEADERS)
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) $(SAN) $(if $(filter %_wired,$@),,-DS3_WIFI) -Itargets/s3/tls -Itargets/s3/svc/compat \
+	    -Icomponents/system/src/direct -o $@ $< $(S3_SVC_TOOLKIT) -lpthread
 
 # The declared hosts of the QEMU service test's app.
 $(BUILD)/asker_network.h: tests/device/svc_qemu/app/app.json tools/apps/network.py

@@ -16,6 +16,7 @@ import wifi_wpa3 as w
 OFF, SEARCHING, CONNECTING, ONLINE, FAILED = range(5)
 OUT_OF_REACH, WRONG_PASSWORD, NO_ADDRESS, NO_MEMORY, NOT_ALLOWED, FULL, NOT_STARTED = range(7)
 SCAN, JOIN, STOP, FORGET, WIFI, SYNC = range(6)
+PENDING, OFFLINE, FAILED_REQUEST = -1, -3, -5  # sumios/connect.h
 WORDS = "open", "wep", "wpa", "wpa2", "wpa3", "other"
 WPA1 = bytes([0xDD, 22, 0, 0x50, 0xF2, 1, 1, 0, 0, 0x50, 0xF2, 2, 1, 0, 0, 0x50, 0xF2, 2, 1, 0, 0, 0x50, 0xF2, 2])
 ROUTER, CLIENT = bytes([10, 0, 0, 1]), bytes([10, 0, 0, 50])
@@ -287,6 +288,23 @@ class Air(t.Bridge):
                     assert not one[0]
                     n.loudest[one[1]] = one[2:]
         return n
+
+    # Toolkit, through os_request and os_response.
+    def request(self, action):
+        return struct.unpack("<i", dict(self.call("q", action.encode()))["e"])[0]
+
+    def response(self):
+        out = dict(self.call("w"))
+        return struct.unpack("<i", out["e"])[0], out["w"]
+
+    def answer(self, ms=25000):
+        end = self.ms + ms
+        while self.ms < end:
+            self.run(20)
+            result = self.response()
+            if result[0] != PENDING:
+                return result
+        raise AssertionError("no answer")
 
     # The world.
     def take(self, out):
@@ -570,7 +588,7 @@ class ManagerTest(unittest.TestCase):
         self.assertEqual(air.service[1], (200, 6000, 1))
         self.assertEqual({c for _, c, _ in air.sent}, {6})
 
-    # What the manager tells about the networks.
+    # What the manager tells about the networks, and Toolkit's search with it.
     def words(self):
         """Every kind of element, and the word for it."""
         element = t3.rsn
@@ -689,6 +707,137 @@ class ManagerTest(unittest.TestCase):
         # The next network starts from its own.
         air.ask(JOIN, "Cafe")
         self.assertEqual((air.reach(ONLINE).bars, signal()), (1, -88))
+
+    LINES = b"6\t-50\twpa2\tHome\n11\t-60\topen\tCafe\n"
+
+    def scene(self, **k):
+        return self.air(AP("Home"), AP("Cafe", password="", channel=11, number=2, rssi=-60), **k)
+
+    def lines(self, air, want=None):
+        size, text = air.answer()
+        self.assertEqual((size, text), (len(want or self.LINES), want or self.LINES))
+        self.assertEqual(air.response()[0], FAILED_REQUEST)
+        self.assertEqual(air.facts().holds, 0)
+
+    def test_toolkit_search(self):
+        # From idle, with nothing to join and with a network that is not here.
+        for known in (None, stored(("Work", PASS) + NOWHERE)):
+            air = self.scene(stored=known)
+            self.assertEqual(air.request("scan"), PENDING)
+            self.lines(air)
+        # From idle, with a network to join: the search comes as well.
+        air = self.scene(stored=stored(HOME))
+        self.assertEqual(air.request("scan"), PENDING)
+        self.lines(air)
+        # While connected, which stays so.
+        air = self.scene(stored=stored(HOME))
+        self.online(air)
+        self.assertEqual(air.request("scan"), PENDING)
+        size, text = air.answer()
+        self.assertEqual(text, self.LINES)
+        self.assertEqual((air.reach(ONLINE).holds, air.aps[0].associations), (1, 1))
+        # While a join is under way, in every phase of it.
+        for ms in range(0, 1200, 170):
+            air = self.scene()
+            air.ask(JOIN, "Home", PASS)
+            air.run(ms)
+            self.assertEqual(air.request("scan"), PENDING)
+            self.lines(air)
+            air.reach(ONLINE)
+        # Somebody else's search, already on its way.
+        air = self.scene()
+        air.ask(SCAN)
+        air.run(700)
+        self.assertEqual(air.request("scan"), PENDING)
+        self.lines(air)
+
+    def test_toolkit_search_of_a_crowd(self):
+        aps = [AP(f"Net {i:02}", number=i, channel=1 + i % 13, rssi=-90 + i) for i in range(40)]
+        air = self.air(*aps, AP("Shy", hidden=True, channel=2, number=60, rssi=-20),
+                       AP("Net 39", channel=5, number=61, rssi=-40), AP("", channel=7, number=62, rssi=-88))
+        air.request("scan")
+        size, text = air.answer()
+        got = text.split(b"\n")[:-1]
+        want = [b"2\t-20\twpa2\t", b"5\t-40\twpa2\tNet 39", b"1\t-51\twpa2\t"]
+        want += [b"%d\t%d\twpa2\tNet %02d" % (1 + i % 13, -90 + i, i) for i in range(38, 9, -1)]
+        self.assertEqual(got, want)
+        self.assertEqual(len(got), 32)
+
+    def test_toolkit_second_access_point(self):
+        """Louder than all that is listed on its channel, though its name is listed on another."""
+        air = self.air(AP("Home", rssi=-30), AP("Home", channel=1, number=2, rssi=-40),
+                       AP("Cafe", password="", channel=1, number=3, rssi=-70),
+                       AP("Bar", password="", channel=3, number=4, rssi=-60), AP("", channel=3, number=5, rssi=-60))
+        air.request("scan")
+        self.lines(air, b"6\t-30\twpa2\tHome\n1\t-40\twpa2\t\n3\t-60\topen\tBar\n1\t-70\topen\tCafe\n")
+
+    def test_toolkit_names(self):
+        names = [b"a\tb\nc\x7f", b"\xff\xfe", b"ok\xc3", "Łąka".encode(), b"x\xc2\x85y", b"\xed\xa0\x80z",
+                 "é".encode() * 16]
+        aps = []
+        for i, name in enumerate(names):
+            ap = AP("", password="", channel=1 + i, number=i, rssi=-40 - i)
+            ap.name = name
+            aps.append(ap)
+        air = self.air(*aps)
+        air.request("scan")
+        got = [line.split(b"\t")[3] for line in air.answer()[1].split(b"\n")[:-1]]
+        self.assertEqual(got, [b"a b c ", b"", b"ok", names[3], b"x y", b"z", names[6]])
+
+    def test_toolkit_search_refused(self):
+        # The rows are hidden: no radio, no job left.
+        air = self.scene()
+        air.call("h", b"\1")
+        self.assertEqual(air.request("scan"), OFFLINE)
+        self.assertEqual(air.response()[0], FAILED_REQUEST)
+        air.run(1000)
+        self.assertEqual((air.powered, air.facts().holds, air.networks().searching), (0, 0, False))
+        # Wi-Fi is off.
+        air.call("h", b"\0")
+        air.ask(WIFI, on=False)
+        self.assertEqual(air.request("scan"), OFFLINE)
+        air.run(1000)
+        self.assertEqual((air.powered, air.networks().searching), (0, False))
+        # The radio does not start, or has no memory.
+        air = self.scene()
+        air.call("x", b"\1")
+        air.request("scan")
+        self.assertEqual(air.answer(), (OFFLINE, b""))
+        air = self.scene(lend=False)
+        air.request("scan")
+        self.assertEqual(air.answer(), (OFFLINE, b""))
+
+    def test_toolkit_search_interrupted(self):
+        for ms in range(0, 2200, 130):
+            for how in ("switch", "recall", "cancel"):
+                air = self.scene()
+                self.assertEqual(air.request("scan"), PENDING)
+                air.run(ms)
+                if air.networks().searched:
+                    air.close()
+                    continue
+                if how == "switch":
+                    air.ask(WIFI, on=False)
+                elif how == "recall":
+                    air.recall()
+                else:
+                    air.call("z")
+                    self.assertEqual((air.response()[0], air.facts().holds), (FAILED_REQUEST, 0))
+                    # The search goes on by itself, and is good for the next request.
+                    self.assertEqual(air.request("scan"), PENDING)
+                    self.lines(air)
+                    air.close()
+                    continue
+                self.assertEqual(air.answer(3000), (OFFLINE, b""))
+                n = air.networks()
+                self.assertEqual((n.searching, n.searched, n.near, n.loudest), (False, False, [], {}))
+                if how == "recall":  # Somebody wrote on it meanwhile.
+                    air.lend()
+                    n = air.networks()
+                    self.assertEqual((n.searched, n.near, n.loudest), (False, [], {}))
+                    self.assertEqual(air.request("scan"), PENDING)
+                    self.lines(air)
+                air.close()
 
     def test_strongest_known(self):
         crowd = [AP(f"X{i}", number=100 + i, channel=1 + i % 13, rssi=-30) for i in range(36)]
