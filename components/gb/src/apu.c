@@ -175,14 +175,13 @@ GB_HOT static uint32_t wave_run(gb_apu_t *a, uint32_t n)
     if (!w->on)
         return 0;
     n *= HALVES;
-    uint32_t timer = w->timer, sum = 0;
+    uint32_t timer = w->timer, position = w->position;
+    uint32_t output = (position & 1 ? w->sample & 15 : w->sample >> 4) >> w->shift;
     if (n < timer) {
         w->timer = (uint16_t)(timer - n);
-        return (uint32_t)(w->position & 1 ? w->sample & 15 : w->sample >> 4) * n >> w->shift;
+        return output * n;
     }
-    uint32_t period = 2048u - w->freq, position = w->position;
-    uint32_t output = (position & 1 ? w->sample & 15 : w->sample >> 4) >> w->shift;
-    sum = output * (timer - 1);
+    uint32_t period = 2048u - w->freq, sum = output * (timer - 1);
     n -= timer - 1;
     if (w->shift == 4) {
         uint32_t whole = (n - 1) / period;
@@ -379,7 +378,7 @@ static void wave_trigger(gb_apu_t *a)
         if (next < 4)
             a->wave_ram[0] = a->wave_ram[next];
         else
-            memmove(a->wave_ram, a->wave_ram + (next & 12), 4);
+            memcpy(a->wave_ram, a->wave_ram + (next & 12), 4);
     }
     w->on = w->dac;
     w->position = 0;

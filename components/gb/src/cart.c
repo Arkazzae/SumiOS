@@ -51,8 +51,11 @@ gb_error_t gb_cart(const uint8_t *header, uint32_t rom_size, gb_cart_t *cart)
                     type == 0x13 || type == 0x1b || type == 0x1e;
     cart->clock = type == 0x0f || type == 0x10;
     cart->motor = type >= 0x1c;
-    /* An MBC2 has 512 half bytes inside. */
-    cart->ram = cart->mbc == 2 ? 512 : ram < sizeof rams ? rams[ram] * 0x2000u : 0;
+    /* An MBC2 has 512 half bytes inside. Type 0 is ROM alone, whatever the next byte says. */
+    if (cart->mbc == 2)
+        cart->ram = 512;
+    else if (type && ram < sizeof rams)
+        cart->ram = rams[ram] * 0x2000u;
     return header[0x143] == 0xc0 ? GB_COLOR_ONLY : GB_OK;
 }
 
@@ -111,7 +114,7 @@ bool gb_mapper_init(gb_t *gb, const gb_cart_t *cart, uint32_t rom_size)
     m->clock = cart->clock;
     m->motor = cart->motor;
     m->rom_reg = 1;
-    m->ram_on = !m->mbc && m->ram_size;
+    m->ram_on = !m->mbc && m->ram_size; /* Without a controller nothing can switch it. */
     m->bank[1] = NEVER;
     return page(gb);
 }
