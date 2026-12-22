@@ -1,6 +1,6 @@
 # app.json
 
-Describes an app to the package builder and the store. It lies next to `app.c`. The simulator uses only the `id`, and the name of the folder while there is no `app.json`.
+Describes an app to the package builder and the store. It lies next to `app.c`. The simulator uses the `id` and `network`, and the name of the folder while there is no `app.json`.
 
 ```json
 {
@@ -26,5 +26,49 @@ Describes an app to the package builder and the store. It lies next to `app.c`. 
 | `group` | no | `none`, or `games` to put the app with the games |
 | `cover` | no | A PNG of 240 × 135 pixels for the Games screen, see [Icon and cover](../guides/icon-and-cover.md#a-games-cover) |
 | `portal` | no | The app's [window in the Portal](../portal.md#write-a-window) |
+| `network` | no | The hosts the app asks with [`os_http`](http.md#os_http), see [below](#network) |
 
 The names and the icon together take less than 4 KB. A key the builder does not know is ignored, so check the spelling when one seems to have no effect.
+
+## network
+
+An app may ask only the hosts it names here, and only after the owner has agreed to them.
+
+```json
+{
+  "network": {
+    "hosts": ["api.example.com", "{server}"],
+    "account": "server user? token*",
+    "auth": {
+      "header": "Authorization",
+      "value": "Bearer {token}",
+      "hosts": ["{server}"]
+    }
+  }
+}
+```
+
+| Key | Required | Value |
+| --- | --- | --- |
+| `hosts` | yes | 1 to 8 names in lower case, in full, such as `api.example.com`. A port other than 443 goes behind it: `api.example.com:8443`. No `https://`, no path, no `*` and no IP address. `{server}` is the host in the field `server`, which the owner types, with a port if it has one |
+| `account` | no | Up to 8 fields the owner fills in, with a space between them. A name has 1 to 15 of `a-z` |
+| `auth` | no | One header that the system adds to a request with `OS_HTTP_ACCOUNT` |
+
+A mark behind a field says what it is:
+
+| Field | Meaning |
+| --- | --- |
+| `server` | Text the owner has to type, at most 256 bytes |
+| `user?` | It may stay empty |
+| `all!` | Yes or no |
+| `token*` | A secret, which the app never gets. `password` and `token` are always secrets |
+
+`name`, `keep` and `stored` cannot be fields. `{server}` in `hosts` cannot be a secret or a yes or no.
+
+| Key of `auth` | Required | Value |
+| --- | --- | --- |
+| `header` | yes | The name, such as `Authorization` or `X-Api-Key` |
+| `value` | yes | The text, with at least one field in it: `Bearer {token}`. For a user and a password as HTTP Basic, `Basic {user,password:basic}`. The header and the value together have at most 192 bytes |
+| `hosts` | no | The ones of `hosts` that get the header. Without it all do |
+
+The builder puts this into the package, and the device believes only the package. Unlike elsewhere in `app.json`, a key under `network` that the builder does not know is an error. Changing anything here in an update makes the system ask the owner again.

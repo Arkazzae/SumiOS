@@ -81,6 +81,7 @@ Time stands still between the calls, so a test gives the same pictures on every 
 | No room for saved values, a new user | `stage_values_full(true)`, `stage_forget()` |
 | Another language, clock or position | `stage_language("pl")`, `stage_time(NULL)`, `stage_tilt(&tilt)` |
 | The network going away | `stage_network(false)` |
+| An answer to `os_http` | `stage_http_text(200, "text/plain", "text")`, [more](internet.md#test-it) |
 
 | To check | Call |
 | --- | --- |

@@ -16,7 +16,7 @@ How a page is read:
   whole file. One with a function is put at the top of a file. The rest goes into a function that has
   the arguments of all an app's functions: app, s, key and now. A comment `<!-- frame ... -->` on
   the page declares what its examples use. A whole file also runs on the stage. `json text/en.json`
-  is a text file next to it.
+  is a text file next to it, and `json app.json` the app's own, for its package and its hosts.
 - `c test tally` is a test of docs/first-app.
 - `sh check` marks commands that run here. The `text` block after it is what they print, where
   `…` stands for anything.
@@ -160,7 +160,7 @@ class Reference(unittest.TestCase):
 
     def test_the_headers_are_understood(self):
         self.assertEqual((sum(n.startswith("os_") for n in EXPORTS),
-                          sum(n.startswith("gfx_") for n in EXPORTS)), (67, 23))
+                          sum(n.startswith("gfx_") for n in EXPORTS)), (70, 23))
         self.assertEqual([name for name in EXPORTS if name not in FUNCTIONS], [])
 
     def test_apps_see_only_what_the_device_has(self):
@@ -246,29 +246,43 @@ class Examples(unittest.TestCase):
                     else:
                         files = [app, ROOT / "tests/data/docs_guide_app.c", *self.texts(page, folder)]
                         extra = [f"-DAPP={table.group(1)}", '-DAPP_FOLDER="docs"', f"-I{folder}"]
+                        info = self.info(page, table.group(1)[4:])
+                        if "network" in info:
+                            network = load(ROOT / "tools/apps/network.py")
+                            (Path(folder) / "network.h").write_text(
+                                network.c_array(network.pack(info)))
+                            extra.append("-DAPP_NETWORK")
                     self.assertIsNone(self.stage(folder, files, extra))
                     ran += 1
                     if not test and shutil.which("xtensa-esp32s3-elf-gcc"):
-                        self.package(folder, table.group(1)[4:])
+                        self.package(folder, table.group(1)[4:], self.info(page, table.group(1)[4:]))
                     elif not test:
                         SKIPPED.append("packages of the guides' apps need xtensa-esp32s3-elf-gcc")
         self.assertGreater(ran, 5)
 
     @staticmethod
-    def package(folder, name):
+    def info(page, name):
+        """The app.json on the page, or a small one."""
+        found = [b for b in page.blocks if b.info == ["json", "app.json"]]
+        return json.loads(found[0].text) if found else {"id": name, "name": name,
+                                                        "version": "1.0.0"}
+
+    @staticmethod
+    def package(folder, name, info):
         """The package builder takes the app too. It refuses what a computer lets pass."""
         app = Path(folder) / name
         app.mkdir()
         shutil.copy(Path(folder) / "app.c", app)
         if (Path(folder) / "text").exists():
             shutil.copytree(Path(folder) / "text", app / "text")
-        (app / "app.json").write_text(json.dumps({"id": name, "name": name, "version": "1.0.0"}))
+        (app / "app.json").write_text(json.dumps(info))
         load(ROOT / "tools/apps/build.py").build(app, Path(folder) / "out")
 
     @staticmethod
     def texts(page, folder):
         """The C made from the text files on the page."""
-        found = [b for b in page.blocks if b.info[:1] == ["json"] and b.info[1:]]
+        found = [b for b in page.blocks if b.info[:1] == ["json"] and b.info[1:] and
+                 b.info[1] != "app.json"]
         if not found:
             return []
         (Path(folder) / "text").mkdir()
@@ -449,6 +463,7 @@ class BuildErrors(unittest.TestCase):
         for change in (put(id="Tally!"), put(version="1.0.0-with-a-tail"), put(group="tools"),
                        put(names={"polish": "Licznik"}), put(name=""), put(names={"ja": "数"}),
                        put(cover="none.png"), put(version=1), put(names=["pl"]), put(icon="no.svg"),
+                       put(network={"hosts": ["https://a.example"]}), put(network={}),
                        lambda app, info: info.pop("version") and None,
                        lambda app, info: (app / "app.json").unlink() or "",
                        lambda app, info: '{\n  "id": "tally"\n  "name": "Tally"\n}',

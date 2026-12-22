@@ -13,6 +13,7 @@ Every function, type and constant an app can use. `#include "sumios.h"` brings i
 | [Files](files.md) | [`os_open`](files.md#os_open), folders, [`os_error`](files.md#os_error) |
 | [Music and radio](play.md) | [`os_play`](play.md#os_play) and its controls |
 | [Weather](weather.md) | [`os_weather_request`](weather.md#os_weather_request), [`os_weather_read`](weather.md#os_weather_read) |
+| [HTTPS requests](http.md) | [`os_http`](http.md#os_http), [`os_http_read`](http.md#os_http_read), [`os_account`](http.md#os_account). Only on the native build |
 | [C library](c-library.md) | What works from `string.h`, `stdlib.h`, `stdio.h` and `math.h` |
 
 Reserved for official apps. Yours is refused on the device:

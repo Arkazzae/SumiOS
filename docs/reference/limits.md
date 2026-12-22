@@ -53,6 +53,21 @@ The space for all saved values depends on the build: a share of the settings par
 | `OS_PICTURE_SIZE` | 96 | Side of a track's picture |
 | `OS_ALBUM_SIZE` | 76 | Side of a cover from `os_play_album` |
 
+## HTTPS requests
+
+| Limit | Value | Set in |
+| --- | --- | --- |
+| Declared hosts | 8 | [rules.h](../../targets/s3/svc/rules.h) <!-- RULES_HOSTS = 8 --> |
+| Fields of an account | 8 | [rules.h](../../targets/s3/svc/rules.h) <!-- RULES_FIELDS = 8 --> |
+| A value of an account | 256 bytes | [rules.h](../../targets/s3/svc/rules.h) <!-- RULES_VALUE = 256 --> |
+| Name and value of `auth` in `app.json` | 192 bytes | [rules.h](../../targets/s3/svc/rules.h) <!-- RULES_AUTH_TEXT = 192 --> |
+| A URL | 512 bytes | [rules.h](../../targets/s3/svc/rules.h) <!-- SVC_URL_MAX = 512 --> |
+| Headers of an answer | 2,048 bytes | [svc.h](../../targets/s3/svc/svc.h) <!-- SVC_HEAD_MAX = 2048 --> |
+| Redirects | 3 | [app_http.c](../../targets/s3/svc/app_http.c) <!-- REDIRECTS = 3 --> |
+| A whole request with its answer | 60 s | [app_http.c](../../targets/s3/svc/app_http.c) <!-- REQUEST_TIME = 60000 ; / 1000 --> |
+
+A request has at most `OS_REQUEST_MAX` and an answer at most `OS_RESPONSE_MAX` bytes, as below, and [less in an app that uses much memory](http.md#memory).
+
 ## Reserved services
 
 | Constant | Value | |

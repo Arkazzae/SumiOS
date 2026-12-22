@@ -4,6 +4,9 @@
 #include "test.h"
 
 extern const os_app_t APP;
+#ifdef APP_NETWORK
+#include "network.h"
+#endif
 
 int main(void)
 {
@@ -12,7 +15,15 @@ int main(void)
                                     OS_KEY_BACKSPACE, OS_KEY_ENTER};
     for (int language = 0; language < 2; language++) {
         stage_language(language ? "pl" : "en");
+#ifdef APP_NETWORK
+        /* An answer, then none: the computer is offline. */
+        stage_declares(app_network, sizeof app_network);
+        stage_http_text(200, "application/json", "{\"rates\":{\"PLN\":4.2512}}");
+#endif
         stage_open(&APP);
+#ifdef APP_NETWORK
+        CHECK(stage_http_sent(NULL));
+#endif
         if (stage_typing())
             stage_type("Za\xC5\xBC\xC3\xB3\xC5\x82\xC4\x87 g");
         for (unsigned i = 0; i < sizeof keys / sizeof *keys; i++) {

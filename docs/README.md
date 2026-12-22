@@ -17,6 +17,7 @@ One task at a time:
 | [Save data](guides/save-data.md) | Keep settings and scores, also across updates of your app |
 | [Files on the card](guides/files.md) | Read, list and safely save files |
 | [Sound](guides/sound.md) | Beep, and play music that goes on after the app closes |
+| [Get something from the internet](guides/internet.md) | Ask a web service over HTTPS, with an account if it needs one |
 | [Cards and reminders](guides/cards-and-reminders.md) | Show a timer on the home screen and ring at the end |
 | [Texts in more languages](guides/languages.md) | Translate the app, with plural forms |
 | [Icon and cover](guides/icon-and-cover.md) | Give the app its icon and a game its cover |

@@ -30,7 +30,7 @@ Starts a request.
 | `OS_DENIED` (-4) | This app or this action may not, or the service refused the password |
 | `OS_FAILED_REQUEST` (-5) | Failed, or there is no request to read |
 | `OS_TOO_LARGE` (-6) | An argument or the answer breaks a limit |
-| `OS_IN_USE` (-7) | Another request is running, or its answer has not been read |
+| `OS_IN_USE` (-7) | Another request is running, or its answer has not been read, also one of [`os_http`](http.md) |
 | `OS_CHANGED` (-8) | What it asked about has changed meanwhile |
 
 ## os_response
@@ -58,4 +58,4 @@ if (a->status == OS_PENDING) {
 void os_cancel(void);
 ```
 
-Drops the request and its answer. This also happens when the app closes. What the service has already done is not undone.
+Drops the request and its answer, also one of [`os_http`](http.md#os_http). This also happens when the app closes. What the service has already done is not undone.

@@ -160,6 +160,17 @@ Scale the drawing to a square of 256 units.
 
 Simplify the icon. It needs a byte for each number in its path and one for each group of commands.
 
+### `"network" in app.json cannot be used: …`
+
+What follows says which part. The most common ones:
+
+- `… is not a host such as api.example.com or api.example.com:8443`: it has `https://`, a path, a `*`, an upper case letter or is an IP address. Write only the name.
+- `the host "{server}" needs a field "server" in "account"`: add the field, or write the host itself.
+- `has unknown keys`: a word is misspelt. Here the builder does not ignore it.
+- `"value" of "auth" needs fields`: a key or a password does not belong in `app.json`, where anyone can read it. Name a field, such as `Bearer {token}`, and the owner types it.
+
+All rules are at [`network`](app-json.md#network).
+
 ### `the cover … cannot be used: …`
 
 The end says why. The file is missing, it is not a PNG, it is interlaced, has transparency, is not 240 × 135, or has more than 16 colours. [Icon and cover](../guides/icon-and-cover.md#a-games-cover) has a command that makes it right.
