@@ -44,6 +44,7 @@ an authorized_keys file in the build directory; the password path is
 checked as a refusal. Without sshd the SSH checks are skipped.
 """
 import atexit
+import collections
 import hashlib
 import os
 import re
@@ -322,9 +323,27 @@ class Hub(threading.Thread):
         self.destinations = set()
         self.relayed = 0
         self.error = None
+        self.seen = collections.deque(maxlen=120)
 
     def send(self, frame):
+        self.note("to guest", frame)
         self.socket.sendto(frame, ("127.0.0.1", self.qemu))
+
+    def note(self, way, frame):
+        """One line on a frame, for a run that fails. Every port of the hub
+        gets the TCP frames too, both ways."""
+        line = f"{time.monotonic():.3f} {way} {len(frame)}"
+        if frame[12:14] == b"\x08\x06":
+            line += f" arp {frame[21]} {socket.inet_ntoa(frame[28:32])} {socket.inet_ntoa(frame[38:42])}"
+        elif frame[12:14] == b"\x08\x00" and len(frame) >= 42:
+            at = 14 + (frame[14] & 15) * 4
+            sport, dport = struct.unpack("!HH", frame[at:at + 4])
+            line += (f" ip {frame[23]} {socket.inet_ntoa(frame[26:30])}:{sport} "
+                     f"{socket.inet_ntoa(frame[30:34])}:{dport}")
+            if frame[23] == 6 and len(frame) >= at + 16:
+                seq, ack, _, flags, window = struct.unpack("!IIBBH", frame[at + 4:at + 16])
+                line += f" flags {flags:02x} seq {seq} ack {ack} window {window}"
+        self.seen.append(line)
 
     def arp(self, frame):
         op, = struct.unpack("!H", frame[20:22])
@@ -384,6 +403,7 @@ class Hub(threading.Thread):
         while True:
             frame, _ = self.socket.recvfrom(2048)
             try:
+                self.note("from hub", frame)
                 kind, = struct.unpack("!H", frame[12:14])
                 if kind == 0x806:
                     if frame[28:32] == socket.inet_aton(GUEST):
@@ -845,6 +865,11 @@ def main():
                                           "@svc-github-issue", "@svc-github-diff", "@svc-github-jobs",
                                           "@svc-docker-list", "@svc-docker-logs", "@svc-docker-restart", *SSH_MARKERS,
                                           *VPN_MARKERS, "@svc-apps", "@svc-done"], timeout)
+            except RuntimeError:
+                print(f"The network at {time.monotonic():.3f}: hub {hub.error!r}, dns {dns.error!r} "
+                      f"alive {dns.is_alive()} asked {dns.asked}, https {https.error!r}, "
+                      f"docker {daemon.error!r}, last frames:", *list(hub.seen), sep="\n  ")
+                raise
             finally:
                 p.terminate()
                 try:
