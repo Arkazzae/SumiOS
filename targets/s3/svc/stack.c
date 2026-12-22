@@ -22,6 +22,7 @@ typedef struct {
     bool connected; /* ESTABLISHED was seen, so a reset is SVC_TCP_RESET */
     int8_t error;
     uint32_t closed; /* when the caller let go, for CLOSING */
+    uint32_t heard;  /* the peer's sequence number then */
     uint8_t rx[SVC_STACK_RX], tx[SVC_STACK_TX];
 } handle_t;
 
@@ -227,6 +228,7 @@ void svc_tcp_close(int handle)
     ip_tcp_close(&h->tcp);
     ip_tcp_deadline(&h->tcp, later(SVC_STACK_LINGER));
     h->closed = st.now;
+    h->heard = h->tcp.rcv;
     h->phase = CLOSING;
 }
 
@@ -243,8 +245,13 @@ void svc_stack_step(uint32_t now)
                 fail(h, SVC_TCP_NO_NAME);
         } else if (h->phase == OPEN) {
             observe(h);
-        } else if (h->phase == CLOSING && h->tcp.state == IP_TCP_CLOSED) {
-            release(h);
+        } else if (h->phase == CLOSING) {
+            /* A peer that goes on sending, as a radio station does, is
+             * reset (RFC 1122 4.2.2.13). Nobody reads it, and it crowds
+             * out the next lookup. Not before it has all of ours. */
+            bool talks = h->tcp.state == IP_TCP_FIN_WAIT_2 && h->tcp.rcv - h->heard > SVC_STACK_TAIL;
+            if (talks || h->tcp.state == IP_TCP_CLOSED)
+                release(h);
         }
     }
 }

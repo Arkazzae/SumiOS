@@ -101,9 +101,11 @@ static uint32_t isn(ip_stack_t *s, uint32_t local, uint32_t remote, unsigned lpo
     return be32(digest) + s->now * 250u;
 }
 
+/* After ip_tcp_close nothing is stored, and the window stays that of the
+ * empty buffer: a larger one would only invite more that nobody reads. */
 static unsigned space_rx(const ip_tcp_t *c)
 {
-    return (c->flags & DISCARD) ? 65535 : c->rx_size - c->rx_used;
+    return c->rx_size - c->rx_used;
 }
 
 /* Receiver silly window avoidance (RFC 9293 3.8.6.2.2): the right edge

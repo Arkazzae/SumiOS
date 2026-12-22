@@ -93,6 +93,9 @@ table to 127.0.0.1.
 * `svc_tcp_close` queues FIN and gives the handle back to the pool's
   background. The FIN exchange finishes there. A peer that never
   answers is cut off after 5 s. Until then the handle counts as busy.
+  A peer that has everything of ours and sends more than 4 KB after the
+  close, such as a radio station, is reset at once: nobody reads that
+  stream, and it would crowd out the next lookup.
 
 [`test_svc_stack.c`](../tests/test_svc_stack.c) runs it under
 AddressSanitizer and UBSan against a second stack that plays router,
@@ -100,7 +103,8 @@ DNS server and peer, with a private link that stands for the cable:
 both offline cases, a dotted address on the cable's subnet, names from
 the server and the cache, an unknown name, a refused port, a reset after
 the handshake, a lost address, the peer closing first, a peer that never
-answers FIN, an unanswered SYN, a full pool and unbinding.
+answers FIN, a peer that streams on after the close or sends a short
+tail, an unanswered SYN, a full pool and unbinding.
 
 ## Network and scheduling
 

@@ -349,6 +349,64 @@ static void linger(void)
     settle(20);
 }
 
+/* After the close the peer sends `tail` bytes, or without end for 0, and
+ * then its FIN. While `held`, nothing of ours reaches it. True when it was
+ * reset. All it sent after the close is in *sent. */
+static bool talkative(size_t tail, bool held, size_t *sent)
+{
+    static const uint8_t noise[1024], last[100] = {7};
+    int h = svc_tcp_open("10.0.0.1", SILENT);
+    REQUIRE(wait_status(h, SVC_TCP_CONNECTED, 200) > 0);
+    settle(5);
+    ip_tcp_t *c = peer_on(SILENT);
+    REQUIRE(c);
+    REQUIRE(ip_tcp_write(c, noise, sizeof noise) == sizeof noise);
+    settle(5);
+    /* What the caller left unread counts for nothing. */
+    cut = held;
+    CHECK_EQ(svc_tcp_send(h, last, sizeof last), (int)sizeof last);
+    svc_tcp_close(h);
+    uint32_t closed = now;
+    size_t got = 0;
+    *sent = 0;
+    bool reset = false;
+    while (!reset && (svc_stack_busy() || ip_tcp_state(c) >= IP_TCP_ESTABLISHED) &&
+           now - closed < 2 * SVC_STACK_LINGER) {
+        if (held && now - closed > 500) {
+            CHECK_EQ(svc_stack_busy(), 1); /* It has not got all of ours. */
+            cut = held = false;
+        }
+        size_t n = tail && tail - *sent < sizeof noise ? tail - *sent : sizeof noise;
+        if (ip_tcp_state(c) >= IP_TCP_ESTABLISHED && n)
+            *sent += ip_tcp_write(c, noise, n);
+        if (tail && *sent == tail && ip_tcp_state(c) == IP_TCP_CLOSE_WAIT)
+            ip_tcp_shutdown(c);
+        turn();
+        uint8_t b[sizeof last];
+        got += ip_tcp_read(c, b, sizeof b);
+        reset = ip_tcp_state(c) == IP_TCP_CLOSED && ip_tcp_error(c) == IP_ERESET;
+    }
+    CHECK_EQ(got, sizeof last);
+    CHECK_EQ(svc_stack_busy(), 0);
+    CHECK(now - closed < 1500); /* Long before the linger time. */
+    if (ip_tcp_state(c) != IP_TCP_CLOSED)
+        ip_tcp_abort(&server, c);
+    ip_tcp_release(c);
+    settle(20);
+    return reset;
+}
+
+static void tails(void)
+{
+    size_t sent;
+    CHECK(talkative(0, false, &sent));
+    CHECK(sent > SVC_STACK_TAIL && sent < 4 * SVC_STACK_TAIL);
+    CHECK(talkative(0, true, &sent));
+    CHECK(!talkative(600, false, &sent));
+    CHECK_EQ(sent, 600);
+    CHECK(!talkative(SVC_STACK_TAIL, false, &sent));
+}
+
 /* A SYN that is never answered ends at the connect deadline. */
 static void unanswered(void)
 {
@@ -483,6 +541,7 @@ int main(void)
     peer_end();
     failures();
     linger();
+    tails();
     unanswered();
     portal();
     hops();

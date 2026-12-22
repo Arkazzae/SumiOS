@@ -29,6 +29,10 @@ enum {
     SVC_STACK_TX = 2 * TLS_SEND,
     SVC_STACK_CONNECT = 20000, /* ms for the SYN exchange */
     SVC_STACK_LINGER = 5000,   /* ms a closed connection may take to finish */
+    /* Bytes a peer may still send after the close. Enough for the last
+     * TLS records, such as session tickets: a reset for those could cost
+     * a server the end of an upload that it has not read yet. */
+    SVC_STACK_TAIL = 4096,
 };
 
 /* NULL unbinds and aborts every connection. Call between steps only. */

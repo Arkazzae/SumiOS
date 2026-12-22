@@ -77,7 +77,8 @@ UDP sockets and TCP connections are caller-owned structures.
 * `ip_tcp_write` and `ip_tcp_space` with `ip_tcp_commit` queue bytes.
 * `ip_tcp_events` reports readable, writable, end of input and done.
 * `ip_tcp_shutdown` sends FIN after the queued data. `ip_tcp_close`
-  also discards further input. `ip_tcp_abort` sends RST.
+  also discards further input and keeps the window at the buffer's size.
+  `ip_tcp_abort` sends RST.
 * `ip_tcp_deadline` ends a connection at a given time with
   `IP_ETIMEDOUT`.
 * After the connection is done, `ip_tcp_error` tells why and

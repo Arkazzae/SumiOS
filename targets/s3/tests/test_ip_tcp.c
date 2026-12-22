@@ -713,12 +713,14 @@ static void closes(void)
     CHECK_EQ(c->state, IP_TCP_CLOSED);
     CHECK_EQ(c->error, IP_ETIMEDOUT);
 
-    /* Data after close is acknowledged and dropped. */
+    /* Data after close is acknowledged and dropped. The window stays that of
+     * the buffer. */
     rcv = into(FIN_WAIT_2, &c, &iss);
     ip_tcp_close(c);
     put(2000, 80, rcv, iss + 2, A, 8192, NULL, 0, "dropped", 7);
     poll();
     CHECK(take(&s) && s.ack == rcv + 7);
+    CHECK_EQ(s.window, 1000);
     CHECK(!(ip_tcp_events(c) & IP_TCP_READABLE));
 }
 
