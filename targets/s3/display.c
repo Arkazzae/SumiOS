@@ -1,5 +1,6 @@
 /* SPI2 with GDMA channel 1 sends column strips to the ST7789V2. No
- * interrupts: every call moves the queue on. display.md. */
+ * interrupts: every call moves the queue on. Without a working DMA the CPU
+ * sends them. display.md. */
 #include "display.h"
 #include "clock.h"
 #include "panel.h"
@@ -86,6 +87,7 @@ enum {
     UPDATE_US = 1000,
     TRANSFER_US = 10000,        /* a strip takes 0.87 ms */
     PATIENCE = 3,               /* waits that may fail before a torn picture */
+    FAILURES = 2,               /* pictures in a row before the CPU takes over */
 };
 
 /* The GDMA link item: size, length, EOF and owner, buffer, next item. */
@@ -109,7 +111,21 @@ static struct {
     uint32_t spi_raw, dma_raw; /* the interrupt bits as fail() found them */
     uint8_t strips, head, queued, remaining, misses, error;
     bool started, handed, flying, waiting, on_wire;
+    bool retry; /* the failure was the DMA way's */
 } state;
+
+/* Both outlive s3_display_stop: the CPU's way is for good. */
+static bool by_cpu;
+static uint8_t failures; /* failed pictures in a row, on the DMA's way */
+
+#ifdef S3_DISPLAY_TEST
+void s3_display_reboot(void);
+void s3_display_reboot(void)
+{
+    state.started = state.retry = by_cpu = false;
+    state.error = failures = 0;
+}
+#endif
 
 static void select_panel(bool selected)
 {
@@ -146,13 +162,17 @@ static void fail(unsigned why)
     state.error = (uint8_t)why;
     state.flying = state.handed = false;
     state.queued = state.remaining = 0;
-    /* The resets below wipe what happened. */
-    state.spi_raw = SPI_INT_RAW;
-    state.dma_raw = OUT_INT_RAW;
-    state.on_wire = SPI_CMD & CMD_USER;
-    channel();
-    OUT_LINK = LINK_STOP;
-    OUT_PERIPHERAL = PERIPHERAL_NONE;
+    if (!by_cpu) {
+        /* The resets below wipe what happened. */
+        state.spi_raw = SPI_INT_RAW;
+        state.dma_raw = OUT_INT_RAW;
+        state.on_wire = SPI_CMD & CMD_USER;
+        channel();
+        OUT_LINK = LINK_STOP;
+        OUT_PERIPHERAL = PERIPHERAL_NONE;
+        state.retry = true;
+        by_cpu = ++failures == FAILURES;
+    }
     s3_panel_bus(); /* resets SPI2, also in the middle of a transfer */
     select_panel(false);
 }
@@ -166,9 +186,29 @@ static bool await(volatile uint32_t *reg, uint32_t mask, unsigned us)
     return true;
 }
 
-/* Puts the strip at the head on the wire, which is free. */
+/* The strip at the head has arrived. */
+static void arrived(void)
+{
+    state.flying = false;
+    state.head = (uint8_t)((state.head + 1) % state.strips);
+    if (!--state.queued && !state.remaining) {
+        select_panel(false);
+        failures = 0; /* a whole picture ends the row */
+    }
+}
+
+/* Puts the strip at the head on the wire, which is free. By the CPU it has
+ * arrived on return. */
 static void launch(void)
 {
+    if (by_cpu) {
+        const void *data = state.memory + state.head * S3_DISPLAY_STRIP;
+        if (s3_panel_pixels(data, state.bytes[state.head] / 2u))
+            arrived();
+        else
+            fail(S3_DISPLAY_SPI);
+        return;
+    }
     if (!intact())
         channel();
     OUT_CONF0 = OUT_EOF_MODE | OUT_RESET;
@@ -219,10 +259,7 @@ bool s3_display_poll(void)
             fail(why);
             return false;
         }
-        state.flying = false;
-        state.head = (uint8_t)((state.head + 1) % state.strips);
-        if (!--state.queued && !state.remaining)
-            select_panel(false);
+        arrived();
     }
     if (state.queued)
         launch();
@@ -285,12 +322,15 @@ int s3_display_window(unsigned x, unsigned columns)
     select_panel(false);
     state.remaining = 0;
     SPI_DMA = 0; /* Commands come from the CPU's FIFO. */
-    /* The panel answers with the line of the last asking: ask twice. */
-    unsigned line = 0;
-    for (unsigned i = 0; i < 2; ++i)
-        line = s3_panel_register(0x45, 17) & 0xffffu;
-    /* A line that can not be is not waited for. */
-    int wait = line <= LAST_COUNT ? sweep_wait((int)line, (int)x, (int)columns) : 0;
+    int wait = 0; /* At 20 MHz the refresh overtakes the picture anyway. */
+    if (!by_cpu) {
+        /* The panel answers with the line of the last asking: ask twice. */
+        unsigned line = 0;
+        for (unsigned i = 0; i < 2; ++i)
+            line = s3_panel_register(0x45, 17) & 0xffffu;
+        /* A line that can not be is not waited for. */
+        wait = line <= LAST_COUNT ? sweep_wait((int)line, (int)x, (int)columns) : 0;
+    }
     if (wait > 0) {
         uint32_t now = cycles();
         if (state.waiting && (int32_t)(now - state.due) >= 0)
@@ -324,27 +364,46 @@ static bool orientation(uint8_t madctl)
     return ok;
 }
 
+/* With the memory and strips in `state`. */
+static bool begin(void)
+{
+    state.started = state.flying = state.handed = state.waiting = state.retry = false;
+    state.head = state.queued = state.remaining = state.misses = state.error = 0;
+    s3_panel_bus(); /* 20 MHz from the FIFO */
+    if (!by_cpu) {
+        channel();
+        by_cpu = !intact();
+    }
+    if (!orientation(COLUMN_ORDER)) {
+        s3_panel_bus();
+        return false;
+    }
+    if (!by_cpu) /* 40 MHz: the crystal itself, whatever the CPU runs from. */
+        SPI_CLOCK = CLOCK_UNDIVIDED;
+    state.started = true;
+    return true;
+}
+
 bool s3_display_start(void *memory, unsigned strips)
 {
     if ((state.started && !state.error) || !memory || (uintptr_t)memory % 16 || strips < 2 ||
         strips > S3_DISPLAY_STRIPS || !INTERNAL(memory, strips * S3_DISPLAY_STRIP))
         return false;
-    state.started = state.flying = state.handed = state.waiting = false;
     state.memory = memory;
     state.strips = (uint8_t)strips;
-    state.head = state.queued = state.remaining = state.misses = state.error = 0;
     state.spi_raw = state.dma_raw = 0;
     state.on_wire = false;
-    s3_panel_bus();
-    channel();
-    if (!intact() || !orientation(COLUMN_ORDER)) {
-        s3_panel_bus();
-        return false;
-    }
-    /* 40 MHz: the crystal itself, whatever the CPU runs from. */
-    SPI_CLOCK = CLOCK_UNDIVIDED;
-    state.started = true;
-    return true;
+    return begin();
+}
+
+bool s3_display_again(void)
+{
+    return state.started && state.retry && begin();
+}
+
+bool s3_display_by_cpu(void)
+{
+    return by_cpu;
 }
 
 void s3_display_stop(void)
@@ -352,7 +411,7 @@ void s3_display_stop(void)
     if (!state.started)
         return;
     while (s3_display_poll()) {} /* every strip has its own limit */
-    if (!state.error) {
+    if (!state.error && !by_cpu) {
         channel();
         OUT_PERIPHERAL = PERIPHERAL_NONE;
     }

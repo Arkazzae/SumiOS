@@ -10,6 +10,9 @@
 #include <assert.h>
 
 unsigned s3_ticks_us = 40;
+void s3_display_reboot(void); /* display.c's, as if the system had started again */
+
+static bool refuse; /* the board's DMA takes no setup: everything goes by the CPU */
 
 enum { W = GFX_W, H = GFX_H, STRIP = S3_DISPLAY_STRIP };
 
@@ -68,6 +71,8 @@ static void boot(void)
 {
     model_reset();
     model.budget = 40000000ull * s3_ticks_us; /* 40 s */
+    model.refused = refuse;
+    s3_display_reboot();
     CHECK(s3_panel_init());
 }
 
@@ -76,6 +81,8 @@ static void down(void)
 {
     s3_display_stop();
     healthy();
+    if (refuse)
+        CHECK_EQ(model.dma_transfers, 0);
 }
 
 static void capture(uint16_t out[H][W])
@@ -235,6 +242,7 @@ static void same_picture_as_today(void)
         CHECK_EQ(reference[H - 1][7], column[7 * GFX_ROWS + H - 1]);
         for (unsigned step = 8; step <= 16; step += 8) {
             CHECK(s3_display_start(arena, 2));
+            CHECK_EQ(s3_display_by_cpu(), refuse);
             CHECK_EQ(s3_panel_madctl(), 0x48);
             scribble_panel();
             CHECK(show(&scenes[s], step, 100));
@@ -254,6 +262,7 @@ static void part_of_a_picture(void)
     static uint16_t before[H][W];
     boot();
     CHECK(s3_display_start(arena, 3));
+    CHECK_EQ(s3_display_by_cpu(), refuse);
     CHECK(show_marks(1, 0, W, 16));
     CHECK_EQ(wrong_marks(1, 0, W), 0);
     for (unsigned k = 0; k < sizeof parts / sizeof *parts; ++k) {
@@ -347,6 +356,7 @@ static void slower_than_the_wire(void)
     for (unsigned strips = 2; strips <= 4; strips += 2) {
         boot();
         CHECK(s3_display_start(arena, strips));
+        CHECK_EQ(s3_display_by_cpu(), refuse);
         for (unsigned picture = 0; picture < 2; ++picture) {
             for (unsigned x = 0; x < W; x += 16) {
                 uint16_t *p = wait_strip();
@@ -361,7 +371,7 @@ static void slower_than_the_wire(void)
                     CHECK(selected());
                 CHECK(s3_display_send(16));
             }
-            CHECK(selected());
+            CHECK_EQ(selected(), !refuse); /* by the CPU it is out already */
             drain();
             CHECK(!selected());
             CHECK_EQ(wrong_marks(picture, 0, W), 0);
@@ -795,6 +805,215 @@ static void shared_with_sound(void)
     down();
 }
 
+/* --- Without the DMA --------------------------------------------------------- */
+
+enum { NONE, LOSE, STARVE, STUCK };
+
+/* One picture of marks, with `fault` under strip `k`. True if it went out. */
+static bool attempt(unsigned picture, unsigned k, int fault)
+{
+    if (!wait_window(0, W))
+        return false;
+    for (unsigned i = 0; i < W / 16; ++i) {
+        uint16_t *p = wait_strip();
+        if (!p)
+            break;
+        paint(p, picture, i * 16, 16);
+        bool strikes = fault != NONE && i == k;
+        if (strikes) {
+            drain(); /* so that this strip starts at once */
+            model.cpu_stall = fault == STUCK;
+        }
+        if (!s3_display_send(16))
+            break;
+        if (strikes && fault == LOSE) {
+            model_commit();
+            model.sys[0x1c / 4] &= ~MBIT(6);
+        }
+        if (strikes && fault == STARVE) {
+            model_run(100);
+            model.no_data = true;
+            model_run(100);
+        }
+    }
+    drain();
+    model.no_data = model.cpu_stall = false;
+    return !s3_display_failed();
+}
+
+/* The whole glass, after nothing but noise on it. */
+static void shows(unsigned picture)
+{
+    scribble_panel();
+    CHECK(attempt(picture, 0, NONE));
+    CHECK_EQ(wrong_marks(picture, 0, W), 0);
+}
+
+static bool slow_bus(void)
+{
+    model_commit();
+    return model.spi[0x0c / 4] == (MBIT(12) | 1) && !(model.spi[0x30 / 4] & MBIT(28));
+}
+
+static void one_failure_keeps_the_dma(void)
+{
+    boot();
+    CHECK(!s3_display_again()); /* not started */
+    CHECK(s3_display_start(arena, 2));
+    CHECK(!s3_display_again()); /* nothing failed */
+    shows(1);
+    CHECK(!s3_display_again());
+    static const unsigned at[] = {0, 7, 14};
+    for (unsigned i = 0; i < 6; ++i) {
+        CHECK(!attempt(2, at[i % 3], i % 2 ? STARVE : LOSE));
+        CHECK(s3_display_again());
+        CHECK(!s3_display_by_cpu());
+        CHECK(!s3_display_failed());
+        shows(3 + i); /* a whole picture ends the row */
+    }
+    CHECK(!s3_display_by_cpu());
+    CHECK(model.dma_transfers > 90);
+    /* A start that fails leaves nothing to draw on. */
+    CHECK(!attempt(9, 0, LOSE));
+    model.stuck_update = true;
+    CHECK(!s3_display_again());
+    model.stuck_update = false;
+    down();
+}
+
+static void two_in_a_row(void)
+{
+    static const unsigned at[][2] = {{0, 7}, {7, 14}, {14, 0}, {0, 14}};
+    for (unsigned i = 0; i < 4; ++i) {
+        boot();
+        CHECK(s3_display_start(arena, 2 + i % 3));
+        shows(1);
+        CHECK(!attempt(2, at[i][0], LOSE));
+        CHECK(!s3_display_by_cpu());
+        CHECK(s3_display_again());
+        CHECK(!attempt(2, at[i][1], STARVE));
+        CHECK_EQ(s3_display_error(), S3_DISPLAY_UNDERRUN);
+        CHECK(s3_display_by_cpu());
+        kept(DONE | STARVED, STARVED, REFUSED, 0, true);
+        unsigned touches = model.dma_touches, transfers = model.dma_transfers;
+        CHECK(s3_display_again());
+        CHECK(s3_display_by_cpu() && !s3_display_failed());
+        kept(DONE | STARVED, STARVED, REFUSED, 0, true); /* still there to print */
+        CHECK_EQ(s3_panel_madctl(), 0x48);
+        shows(3); /* the third drawing */
+        CHECK(slow_bus());
+        CHECK(selected() == false);
+        /* A line that stands still would hold back a picture on the DMA's way. */
+        model.line_stuck = 54;
+        CHECK_EQ(s3_display_window(0, W), 0);
+        model.line_stuck = 0;
+        /* For good: over a stop and a start, which clears the kept bits. */
+        s3_display_stop();
+        CHECK(!s3_display_failed());
+        refer(&scenes[0]);
+        today(&scenes[0]);
+        CHECK_EQ(differences(reference), 0);
+        CHECK(s3_display_start(arena, 2));
+        CHECK(s3_display_by_cpu());
+        kept(~0u, 0, ~0u, 0, false);
+        shows(4);
+        s3_display_stop();
+        CHECK_EQ(model.dma_touches, touches);
+        CHECK_EQ(model.dma_transfers, transfers);
+        down();
+    }
+    /* The row goes on over a stop and a start of the caller's own. */
+    boot();
+    CHECK(s3_display_start(arena, 2));
+    CHECK(!attempt(1, 3, STARVE));
+    s3_display_stop();
+    CHECK(!s3_display_again()); /* stopped: the memory is the caller's */
+    CHECK(s3_display_start(arena, 2));
+    CHECK(!s3_display_by_cpu());
+    CHECK(!attempt(1, 3, LOSE));
+    CHECK(s3_display_by_cpu());
+    CHECK(s3_display_start(arena, 2));
+    shows(2);
+    down();
+}
+
+static void fails_by_the_cpu_too(void)
+{
+    boot();
+    CHECK(s3_display_start(arena, 2));
+    CHECK(!attempt(1, 0, LOSE));
+    CHECK(s3_display_again());
+    CHECK(!attempt(1, 0, LOSE));
+    CHECK(s3_display_again());
+    for (unsigned k = 0; k < 15; k += 7) {
+        uint64_t before = model.now;
+        CHECK(!attempt(2, k, STUCK));
+        CHECK(model.now - before < 60000u * s3_ticks_us);
+        CHECK_EQ(s3_display_error(), S3_DISPLAY_SPI);
+        CHECK(!selected() && !model.wire.on);
+        CHECK(!s3_display_again());
+        kept(DONE | STARVED, 0, ~0u, 0, true); /* the DMA's failure, not this one */
+        CHECK(s3_display_start(arena, 2)); /* the next one clears them */
+        shows(3);
+        /* Put a DMA failure's values back for the next round. */
+        s3_display_reboot();
+        CHECK(s3_display_start(arena, 2));
+        CHECK(!attempt(1, 0, LOSE));
+        CHECK(s3_display_again());
+        CHECK(!attempt(1, 0, LOSE));
+        CHECK(s3_display_again());
+    }
+    /* A command that fails. */
+    model.stuck_update = true;
+    CHECK(s3_display_window(0, W) < 0);
+    model.stuck_update = false;
+    CHECK(!s3_display_again());
+    down();
+}
+
+static void no_dma_at_all(void)
+{
+    refuse = true;
+    same_picture_as_today();
+    part_of_a_picture();
+    slower_than_the_wire();
+    boot();
+    CHECK(s3_display_start(arena, 2));
+    CHECK(s3_display_by_cpu());
+    CHECK(slow_bus());
+    unsigned touches = model.dma_touches;
+    shows(1);
+    CHECK(!s3_display_again());
+    s3_display_stop();
+    model.refused = false; /* a DMA that works again changes nothing */
+    CHECK(s3_display_start(arena, 2));
+    CHECK(s3_display_by_cpu());
+    shows(2);
+    CHECK(slow_bus());
+    s3_display_stop();
+    CHECK_EQ(model.dma_touches, touches);
+    down();
+    refuse = false;
+}
+
+/* No glass to look at: the writes go nowhere. */
+static void like_an_emulator(void)
+{
+    boot();
+    model.emulator = true;
+    uint64_t start = model.now;
+    unsigned transfers = model.transfers;
+    CHECK(s3_display_start(arena, 2));
+    CHECK(s3_display_by_cpu());
+    for (unsigned i = 0; i < 3; ++i)
+        CHECK(attempt(i, 0, NONE));
+    s3_display_stop();
+    CHECK(!s3_display_failed());
+    CHECK(model.now - start < 50000u * s3_ticks_us);
+    CHECK_EQ(model.transfers, transfers); /* nothing reached SPI2 */
+    healthy();
+}
+
 int main(void)
 {
     fill_layers();
@@ -811,5 +1030,10 @@ int main(void)
     stalls();
     dma_errors();
     shared_with_sound();
+    one_failure_keeps_the_dma();
+    two_in_a_row();
+    fails_by_the_cpu_too();
+    no_dma_at_all();
+    like_an_emulator();
     TEST_END();
 }

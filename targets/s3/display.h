@@ -17,6 +17,12 @@
  * A strip is columns of GFX_ROWS pixels from top to bottom, as gfx_stream
  * writes them. There are no interrupts: the next queued strip starts at the
  * next call of send, strip, window or poll. Single caller. See display.md. */
+/* A board whose DMA does not work gets the same pictures from the CPU's FIFO,
+ * slower. Once on that way the driver stays on it until the system starts
+ * again. After a failed picture:
+ *
+ *   if (!s3_display_again()) give up, else draw the whole picture again
+ */
 enum {
     S3_DISPLAY_COLUMNS = 16,                       /* the most columns in a strip */
     S3_DISPLAY_STRIP = S3_DISPLAY_COLUMNS * GFX_ROWS * 2, /* 4,352 bytes */
@@ -57,5 +63,12 @@ bool s3_display_poll(void);
 bool s3_display_failed(void);
 unsigned s3_display_error(void); /* S3_DISPLAY_* of the last failure, or 0 */
 /* SPI_DMA_INT_RAW and OUT_INT_RAW as the last failure found them, and whether
- * the transfer was still on the wire. Zero and false again after a start. */
+ * the transfer was still on the wire. Zero and false again after
+ * s3_display_start; a failure on the CPU's way leaves them. */
 bool s3_display_fault(uint32_t *spi_raw, uint32_t *dma_raw);
+/* After a picture failed on the DMA's way: starts again with the same memory,
+ * by the CPU after two such pictures in a row. False if nothing failed, if the
+ * failure was on the CPU's way or if the start fails. s3_display_fault keeps
+ * its values. */
+bool s3_display_again(void);
+bool s3_display_by_cpu(void); /* a strip is sent whole in the call that starts it */

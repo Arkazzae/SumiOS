@@ -76,6 +76,10 @@ static struct {
     const void *known[64];
     unsigned knows;
     /* Injected faults. */
+    /* Boards without a DMA: one that never takes its setup, and one like an
+     * emulator where SPI2, the DMA and its clock read zero. */
+    bool refused, emulator, cpu_stall; /* cpu_stall: a 64 byte burst never ends */
+    unsigned dma_touches;
     bool stall, stuck_update, external, no_data, no_eof;
     unsigned dscr_error, starve_garbage; /* the DMA transfer to break, 1 based */
     int line_stuck;
@@ -246,7 +250,9 @@ static void model_pins(uint32_t was)
         model.half = -1;
         model.writing = false;
     }
-    if (model.wire.on && ((up | down) & (MBIT(M_CS - 32) | MBIT(M_DC - 32))))
+    /* A burst that hangs is given up by raising CS. */
+    bool hung = model.cpu_stall && model.wire.total == 64;
+    if (model.wire.on && !hung && ((up | down) & (MBIT(M_CS - 32) | MBIT(M_DC - 32))))
         model_error("CS or D/C changed during a transfer");
     if (pin(M_CS) || route(M_SCK) != 256)
         return;
@@ -405,7 +411,8 @@ static void wire_advance(void)
     uint64_t passed = model.now - model.wire.last + model.wire.rest;
     model.wire.last = model.now;
     model.wire.rest = (uint32_t)(passed % model.wire.per_byte);
-    if (model.stall && model.wire.dma) {
+    if ((model.stall && model.wire.dma) ||
+        (model.cpu_stall && !model.wire.dma && model.wire.total == 64)) {
         model.wire.rest = 0;
         return;
     }
@@ -548,6 +555,18 @@ uint32_t model_cycles(void)
 volatile uint32_t *model_register(uint32_t a)
 {
     model_advance(4);
+    bool dma = a >= 0x6003f000u && a < 0x6003f400u;
+    if (dma || a == 0x600c001cu || a == 0x600c0024u)
+        ++model.dma_touches;
+    if (model.emulator &&
+        (dma || a == 0x600c001cu || (a >= 0x60024000u && a < 0x60024100u))) {
+        model.spare = 0;
+        return &model.spare;
+    }
+    if (model.refused && a == 0x6003f168u) { /* the peripheral does not stick */
+        model.spare = 0x3f;
+        return &model.spare;
+    }
     model.pending = a;
     if (a == 0x600c0024u)
         model.found = model.sys[0x24 / 4];
