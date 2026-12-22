@@ -42,10 +42,11 @@ static struct {
         uint8_t rx[WINDOW], tx[WINDOW];
         https_t https;
         page_t page;
+        bool open;
     } c[CLIENTS];
     tls_identity_t id;
     s3_clock_t clock;
-    unsigned per_ms, pages;
+    unsigned per_ms, pages, opened;
 } g;
 
 static uint32_t now(void)
@@ -235,17 +236,20 @@ void probe(void)
         return;
     }
     say("@https-ready", loaded, (uint32_t)sizeof(tls_server_t));
-    unsigned idle = 0, was = 0;
+    unsigned idle = 0;
     for (;;) {
         net();
         unsigned free = 0;
         for (unsigned i = 0; i < CLIENTS; ++i) {
             https_step(&g.c[i].https, &g.ip, &g.c[i].tcp, &g.id, &handler, &g.c[i].page);
-            free += ip_tcp_state(&g.c[i].tcp) == IP_TCP_FREE;
+            /* Every new connection by its number. One may come in the same turn
+             * in which the last one ends, so counting those in use misses it. */
+            bool open = ip_tcp_state(&g.c[i].tcp) != IP_TCP_FREE;
+            if (open && !g.c[i].open)
+                say("@https-open", ++g.opened, i);
+            g.c[i].open = open;
+            free += !open;
         }
-        if (CLIENTS - free > was)
-            say("@https-open", CLIENTS - free, 0);
-        was = CLIENTS - free;
         /* A connection that is still closing takes no SYN, so the runner
          * waits for this before it opens every slot at once. */
         if (free == CLIENTS && idle != g.pages) {

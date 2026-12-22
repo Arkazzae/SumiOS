@@ -155,10 +155,10 @@ def main():
                         ("TLS_CHACHA20_POLY1305_SHA256", "P-256", "1303", 23, 1),
                         ("TLS_AES_128_GCM_SHA256", "P-384:X25519", "1301", 29, 2),
                         ("TLS_CHACHA20_POLY1305_SHA256", "P-384:P-256", "1303", 23, 2)]
-                for suite, groups, code, group, hellos in runs:
+                for number, (suite, groups, code, group, hellos) in enumerate(runs, 1):
                     start = time.monotonic()
                     client = s_client(port, suite, groups)
-                    console.wait("@https-open 1 ", timeout)
+                    console.wait(f"@https-open {number} ", timeout)
                     text = finish(client, timeout)
                     check_page(text, code, group, hellos, "http/1.1")
                     console.wait("@https-page", timeout)
@@ -174,7 +174,7 @@ def main():
                 for suite, group in (("TLS_AES_128_GCM_SHA256", "X25519"),
                                      ("TLS_CHACHA20_POLY1305_SHA256", "P-256")):
                     both.append(s_client(port, suite, group))
-                    console.wait(f"@https-open {len(both)} ", timeout)
+                    console.wait(f"@https-open {len(runs) + len(both)} ", timeout)
                 for process, (code, group) in zip(both, [("1301", 29), ("1303", 23)]):
                     check_page(finish(process, timeout), code, group, 1, "http/1.1")
                 console.wait("@https-page", timeout)
