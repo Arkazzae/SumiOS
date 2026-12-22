@@ -16,6 +16,8 @@ SECTIONS {
         stack_top = .;
     } >dram
     ASSERT(ORIGIN(iram) + LENGTH(iram) - 0x6f0000 <= ORIGIN(dram), "SRAM alias")
+    /* What the loader takes (boot/loader/image.c). */
+    ASSERT(ORIGIN(dram) <= 0x3fca0000 && ORIGIN(dram) % 64 == 0, "data address the loader refuses")
     ASSERT(stack_guard % 64 == 0, "stack guard not aligned for its watchpoint")
     ASSERT(stack_top <= ORIGIN(dram) + LENGTH(dram), "stack outside RAM budget")
     /* All copies finish before the loader jumps. BSS and stack can

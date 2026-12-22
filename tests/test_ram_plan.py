@@ -669,6 +669,19 @@ class Output(Base):
                             "const unsigned ranges[] = {RAM_DATA_RANGES(TWO) 0};\n")
             subprocess.run(["cc", "-std=c17", "-Werror", "-Wall", "-fsyntax-only", str(unit)], check=True)
 
+    def test_link_options(self):
+        files = case([buf("run", 0x200, use="code", at="0x1000", **{"assert": "1"}),
+                      buf("small", 0x80, rest=True, at="0x1200", **{"assert": "1"}),
+                      buf("other", 0x40, use="code"), buf("x", 16)],
+                     ranges=[span("ram", BASE, 0x1000, ["data", "code"])])
+        out = self.folder({})
+        self.assertEqual(self.run_tool(files, "--write", str(out))[0], 0)
+        self.assertEqual((out / "ram_link.opts").read_text(),
+                         "-Wl,--defsym=resident_code=512\n-Wl,--defsym=resident_data=0x00001200\n")
+        # A plan that names neither leaves the link's own window and address.
+        self.assertEqual(self.run_tool(case([buf("x", 16)]), "--write", str(out))[0], 0)
+        self.assertEqual((out / "ram_link.opts").read_text(), "")
+
     def data_ranges(self, files):
         out = self.folder({})
         self.assertEqual(self.run_tool(files, "--write", str(out))[0], 0)
@@ -731,12 +744,12 @@ class Output(Base):
         out = self.folder({})
         files = case([buf("x", 16)])
         self.assertEqual(self.run_tool(files, "--write", str(out))[0], 0)
-        names = ["ram_plan.h", "ram_plan.ld"]
+        names = ["ram_link.opts", "ram_plan.h", "ram_plan.ld"]
         for name in names:
             os.utime(out / name, ns=(10**9, 10**9))
         inodes = [(out / name).stat().st_ino for name in names]
         self.assertEqual(self.run_tool(files, "--write", str(out))[0], 0)
-        self.assertEqual([(out / name).stat().st_mtime_ns for name in names], [10**9] * 2)
+        self.assertEqual([(out / name).stat().st_mtime_ns for name in names], [10**9] * 3)
         self.assertEqual([(out / name).stat().st_ino for name in names], inodes)
         # Another size changes both. A reader of the old file keeps it whole.
         old = (out / "ram_plan.h").read_bytes()
@@ -1171,6 +1184,13 @@ class Shipped(unittest.TestCase):
         header = plan.outputs(model, placed)["ram_plan.h"]
         self.assertEqual(ranges_in(header), [(0x3FC88600, 0x3FC90000), (0x3FC96000, 0x3FCE9700),
                                              (0x3FCE9C00, 0x3FCEEE34), (0x3FCF0000, 0x3FCF8000)])
+        # One source for the link: the window and the data address that memory.ld gets are the
+        # plan's, and the build writes neither down a second time.
+        self.assertEqual(plan.outputs(model, placed)["ram_link.opts"],
+                         f"-Wl,--defsym=resident_code={placed['resident-code'][1]}\n"
+                         f"-Wl,--defsym=resident_data=0x{placed['small-state'][0]:08X}\n")
+        build = (TOOL.parents[2] / "targets/s3/sources.sh").read_text()
+        self.assertNotRegex(build, r"resident_(code|data)=")
         # The arena for code: two symbols, and their declarations.
         ld = plan.outputs(model, placed)["ram_plan.ld"]
         self.assertIn(f"ram_arena = 0x{sum(placed['stack']):08X};\n    ram_arena_end = 0x3FCD9800;\n", ld)

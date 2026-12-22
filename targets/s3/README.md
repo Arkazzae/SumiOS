@@ -191,7 +191,7 @@ Resident code starts at 0x40380000, with data alias 0x3fc90000, in a window of
 64 KiB. A system with a RAM plan has a smaller one, and the plan gets the rest.
 When resident code no longer fits it, the link stops: take a function out of
 the hot group of [resident.list](boot/resident.list) first, or raise the window
-in both `sources.sh` and [buffers.json](../../tools/ram/buffers.json).
+in [buffers.json](../../tools/ram/buffers.json), where the link takes it from.
 Data starts at 0x3fca0000. The ROM download build has 160 KiB ending
 at 0x3fcc8000. Cold boot can [reuse the loader's memory](boot/loader/README.md)
 after the jump, for a total of 284 KiB ending at 0x3fce7000.

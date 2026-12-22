@@ -548,7 +548,19 @@ def outputs(model, placed):
         header += ["", f"/* {comment} */", " \\\n    ".join([f"#define {name}(X)"] + rows)]
     ld.append("}")
     header += ["", "#endif"]
-    return {"ram_plan.ld": "\n".join(ld) + "\n", "ram_plan.h": "\n".join(header) + "\n"}
+    return {"ram_plan.ld": "\n".join(ld) + "\n", "ram_plan.h": "\n".join(header) + "\n",
+            "ram_link.opts": link_options(model, placed)}
+
+
+def link_options(model, placed):
+    """What memory.ld needs before it reads any script, as options of the compiler: the window of the
+    resident code, and where the data begins, which is the rest buffer. Both buffers are checked by the
+    linker, so both have an assert."""
+    options = [f"-Wl,--defsym=resident_code={placed[b.name][1]}" for b in model.buffers
+               if b.use == "code" and b.check]
+    options += [f"-Wl,--defsym=resident_data=0x{placed[b.name][0]:08X}" for b in model.buffers
+                if b.rest and b.check]
+    return "".join(line + "\n" for line in options)
 
 
 def put(path, body):
@@ -669,7 +681,7 @@ def compare(model, path, room=None):
 
 def main(argv=None, directory=HERE):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--write", metavar="DIR", help="write ram_plan.ld and ram_plan.h")
+    parser.add_argument("--write", metavar="DIR", help="write ram_plan.ld, ram_plan.h and ram_link.opts")
     parser.add_argument("--map", metavar="FILE", help="compare with a link map")
     parser.add_argument("--strict", action="store_true", help="with --map: exit 1 on any difference")
     parser.add_argument("--room", metavar="BYTES", type=int, help="more small static data, for test sessions")

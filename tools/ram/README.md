@@ -4,7 +4,7 @@
 mode has both alive. It needs Python 3 and nothing else.
 
     python3 tools/ram/plan.py                         report on the terminal
-    python3 tools/ram/plan.py --write DIR             ram_plan.ld and ram_plan.h for the build
+    python3 tools/ram/plan.py --write DIR             ram_plan.ld, ram_plan.h, ram_link.opts
     python3 tools/ram/plan.py --map primary.map       compare with a link map
     python3 tools/ram/plan.py --map primary.map --strict
                                                       and exit 1 on any difference; the build uses it
@@ -62,9 +62,10 @@ Addresses are strings such as `"0x3FC88000"`, sizes are bytes. Unknown keys are 
   and `{end}` are its first address and the one after it. It says that another linker script stayed
   inside the entry. The three entries of `ram.ld` use it: `small-state` (`.data` and the small
   `.bss`), `stack` right behind it, and `resident-code`, the window for the code that stays in
-  internal RAM ([resident.list](../../targets/s3/boot/resident.list)). `sources.sh` gives the link
-  the same length, so change the two together. If small static data outgrows its budget the link
-  stops; raise the `size` of `small-state` and move `at` of `stack` by the same amount.
+  internal RAM ([resident.list](../../targets/s3/boot/resident.list)). The link takes the window's
+  length from `resident-code` and the data's address from `small-state`, through `ram_link.opts`, so
+  change them here only. If small static data outgrows its budget the link stops; raise the `size`
+  of `small-state` and move `at` of `stack` by the same amount.
 
 A shared address is only safe if the code treats the buffer as lost once its flags are off.
 
@@ -137,5 +138,8 @@ Link with `-T ram_plan.ld` before `-T ram.ld`, so that the plan takes its input 
 `--write` leaves a file that would not change as it is, and replaces another by a rename, so that a
 compile running next to it never reads half of one.
 
-Both files are build output. A shared address needs nothing more from the linker, as sections never
+`ram_link.opts` has the two numbers that `memory.ld` needs before it reads a script, as options of
+the compiler.
+
+All three files are build output. A shared address needs nothing more from the linker, as sections never
 share: what lies over a section, such as the arena, is only a symbol.
