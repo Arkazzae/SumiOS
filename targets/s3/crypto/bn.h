@@ -1,6 +1,6 @@
 /* Constant-time multi-word arithmetic for odd moduli up to 4096 bits.
- * Numbers are little-endian arrays of 32-bit words. Timing depends only
- * on the word count, never on the values. */
+ * Numbers are little-endian arrays of 32-bit words. The instructions
+ * depend only on the word count, never on the values. */
 #pragma once
 #include <stdbool.h>
 #include <stddef.h>
@@ -9,6 +9,32 @@
 enum { BN_MAX = 128 };
 /* The number one, for leaving the Montgomery domain. */
 extern const uint32_t bn_one[BN_MAX];
+
+/* Single words with a carry or borrow of 0 or 1. Compilers turn the carry
+ * of a 64-bit sum into a branch on this chip, and a branch takes longer
+ * one way than the other. A 32-bit comparison becomes one instruction. */
+static inline uint32_t bn_adc(uint32_t a, uint32_t b, uint32_t *carry)
+{
+    uint32_t low = a + b, sum = low + *carry;
+    *carry = (uint32_t)(low < a) | (uint32_t)(sum < low);
+    return sum;
+}
+
+static inline uint32_t bn_sbb(uint32_t a, uint32_t b, uint32_t *borrow)
+{
+    uint32_t low = a - b, difference = low - *borrow;
+    *borrow = (uint32_t)(a < b) | (uint32_t)(low < *borrow);
+    return difference;
+}
+
+/* a * b + c + *carry, with the high word left in *carry. */
+static inline uint32_t bn_mac(uint32_t a, uint32_t b, uint32_t c, uint32_t *carry)
+{
+    uint64_t product = (uint64_t)a * b;
+    uint32_t low = (uint32_t)product + c, sum = low + *carry;
+    *carry = (uint32_t)(product >> 32) + (uint32_t)(low < c) + (uint32_t)(sum < low);
+    return sum;
+}
 
 /* -m^-1 mod 2^32 for an odd low word m0. */
 uint32_t bn_factor(uint32_t m0);
