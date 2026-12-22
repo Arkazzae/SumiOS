@@ -40,7 +40,7 @@ def run_log(change=None, loops=12):
             row.update({f"d{i}": v for i, v in enumerate(DIGESTS[seed])}, seed=seed)
         elif tag == "loop":
             turns += 1
-            row.update(ms=5000 * turns + 3, rounds=290 * turns, bad=0, least=4000000, most=4000300, pll=0xC3)
+            row.update(ms=5000 * turns + 3, rounds=150 * turns, bad=0, least=7990000, most=7990300, pll=0xC3)
         if change:
             change(row)
         fields = " ".join(f"{k}={v:08x}" for k, v in row.items() if k not in ("tag", "at"))
@@ -77,7 +77,8 @@ class Rule(unittest.TestCase):
                 edit("pll", "fast", r8=0xE3), edit("pll", "back", r8=3), edit("pll", "fast", r5=0x81),
                 edit("pll", "after", r4=0x69), edit("supply", "fast", r6=0x99), edit("supply", "after", rd=0x4E),
                 edit("supply", "start", r4=0x94), edit("loop", bad=1), edit("loop", pll=0xFFFFFFFF),
-                edit("loop", most=4100000), edit("loop", rounds=3), edit("back", good=0)):
+                edit("loop", most=8100000), edit("loop", rounds=1700), edit("loop", rounds=1900),
+                edit("clock", "after", period=0xC), edit("back", good=0)):
             self.assertTrue(self.wrong(change), change.__closure__[2].cell_contents)
         self.assertTrue(self.wrong(loops=11))
 
@@ -88,6 +89,33 @@ class Rule(unittest.TestCase):
             edit("lower", done=0, good=0, rtc=0x94, digital=0x94)(row)
         self.assertEqual(self.wrong(change, fresh=True), [])
         self.assertTrue(self.wrong(change))
+
+    def test_a_fresh_start_without_a_trim(self):
+        """It may only go to 80 MHz, and must leave the supply alone."""
+        def slow(row):
+            edit("supply", r4=0x94, r6=0x94, rd=0x4E)(row)
+            edit("bandgap", r5=7, r6=0x80)(row)
+            edit("lower", done=0, good=0, rtc=0x94, digital=0x94)(row)
+            edit("switch", mhz=80)(row)
+            edit("again", mhz=80, cycles=30000)(row)
+            for at in ("fast", "after"):
+                edit("clock", at, period=0xC)(row)
+                edit("rate", at, cpu=16000060)(row)
+            edit("frames", "fast", cpu=80000300)(row)
+
+        def also(change):
+            return lambda row: (slow(row), change(row))
+        self.assertEqual(self.wrong(slow, fresh=True, loops=0), [])
+        self.assertTrue(self.wrong(slow, loops=0))
+        for change in (edit("switch", mhz=240), edit("again", mhz=40), edit("supply", "fast", r6=0x9A),
+                       edit("clock", "after", slaves=0), edit("bandgap", "back", r5=0x47),
+                       edit("rate", "after", cpu=48000200), edit("clock", "fast", period=0xE)):
+            self.assertTrue(self.wrong(also(change), fresh=True, loops=0))
+
+    def test_another_trim_stops_the_run(self):
+        log = b"@clock\n#00 chip trims=00000001\n#01 differs found=0000004b efuse=00000049\n@done lines=00000002\n"
+        with self.assertRaisesRegex(results.Bad, "4b is in force, the eFuse says 49"):
+            results.parse(log)
 
     def test_the_band_gap(self):
         def trims(start, later):
@@ -171,6 +199,17 @@ class Layout(unittest.TestCase):
             self.assertIsNone(layout.address(value))
         for value in (0x60002000, 0x60007000, 0x600070CC, 0x40000A14, 0x60026000):
             self.assertTrue(layout.address(value))
+
+    def test_no_flash_write(self):
+        self.assertIsNone(layout.address(0x40000A20, "parts"))
+        self.assertIsNone(layout.address(0x60025098, "parts"))
+        self.assertIsNone(layout.address(0x60024000, "fast"))
+        for image in layout.MORE:
+            # Write, erase, unlock, and the registers that send a command.
+            for value in (0x40000A14, 0x400009FC, 0x400009C0, 0x40000A08, 0x60002000, 0x60003000):
+                self.assertTrue(layout.address(value, image))
+        self.assertTrue(layout.letters(0x40006572))
+        self.assertFalse(layout.letters(0x40000A14))
 
     def test_stores_to_efuse(self):
         read = ["40380000 <f>:", "40380003:\tffff81\tl32r\ta8, 4037fffc <x> (60007054 <y>)",

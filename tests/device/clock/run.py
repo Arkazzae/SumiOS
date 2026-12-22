@@ -45,10 +45,10 @@ def main():
     parser.add_argument("port", nargs="?")
     parser.add_argument("--seconds", type=float, default=100)
     kind = parser.add_mutually_exclusive_group()
-    kind.add_argument("--trim", action="store_true", help="also set the band-gap trim")
+    kind.add_argument("--trim", action="store_true", help="also write the band-gap trim")
     kind.add_argument("--parts", action="store_true", help="the blocks around the CPU, at both speeds")
     parser.add_argument("--fresh", action="store_true",
-                        help="the board was without power and went straight into download mode; with --trim")
+                        help="the board was without power and went straight into download mode")
     parser.add_argument("--expect-version")
     parser.add_argument("--expect-apps", type=int)
     parser.add_argument("--expect-native", action="store_true")
@@ -61,7 +61,7 @@ def main():
                                                  args.expect_apps is None):
         parser.error("say what the installed system is: --expect-version and --expect-apps")
     subprocess.run(["sh", HERE / "build.sh"], cwd=ROOT, check=True)
-    name = "parts" if args.parts else "trim" if args.trim or args.fresh else "clock"
+    name = "parts" if args.parts else "trim" if args.trim else "clock"
     image = decode((ROOT / f"build/clock_probe/{name}.bin").read_bytes())
     report = parts.report if args.parts else lambda data: results.report(data, args.fresh)
     if args.port:

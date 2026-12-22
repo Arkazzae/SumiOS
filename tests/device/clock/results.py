@@ -62,6 +62,9 @@ def read(data, name):
 
 def parse(data):
     rows = read(data, "@clock")
+    if rows[-1]["tag"] == "differs":
+        raise Bad(f"band-gap trim {rows[-1]['found']:02x} is in force, the eFuse says {rows[-1]['efuse']:02x}: "
+                  "nothing was changed")
     keys = [(r["tag"], r["at"]) for r in rows]
     if keys != expected(sum(k == ("loop", None) for k in keys)):
         raise Bad("lines out of order, missing or repeated")
@@ -83,10 +86,20 @@ def megahertz(row, key):
     return row[key] / (row["ticks"] / 16) if row["ticks"] else 0
 
 
+def reachable(rows):
+    """The clock that the start may reach from the state it found, in MHz:
+    240 needs regulators that follow their codes and a trimmed band gap."""
+    found = {r["tag"]: r for r in rows if r["at"] == "start"}
+    follow = found["supply"]["r4"] & found["supply"]["r6"] & 0x80
+    trimmed = rows[0]["trims"] or found["bandgap"]["r5"] & 0x40
+    return 240 if follow and trimmed else 80
+
+
 def judge(rows, fresh=False):
     """A list of what is wrong. `fresh`: after a power-on, with no earlier
     firmware, so the state at the start is news and not a condition."""
     wrong = []
+    mhz = reachable(rows)
 
     def check(good, text):
         if not good:
@@ -116,18 +129,25 @@ def judge(rows, fresh=False):
 
     def full(at):
         clock, supply = one("clock", at), one("supply", at)
-        check(clock["sysclk"] & 0xFFF == 0x400 and clock["period"] & 7 == 6, f"{at}: clock registers")
+        check(clock["sysclk"] & 0xFFF == 0x400 and clock["period"] & 7 == (6 if mhz == 240 else 4),
+              f"{at}: clock registers")
         check(clock["conf"] & 12 == 4, f"{at}: the PLL calibration is not held")
-        check(not clock["slaves"] & 0x7E000, f"{at}: regulator slaves off")
-        check(all(supply[k] == v for k, v in SUPPLY.items()) and not supply["rd"] & 12, f"{at}: regulator codes")
+        if mhz == 240:
+            check(not clock["slaves"] & 0x7E000, f"{at}: regulator slaves off")
+            check(all(supply[k] == v for k, v in SUPPLY.items()) and not supply["rd"] & 12,
+                  f"{at}: regulator codes")
+        else:
+            first = one("supply", "start")
+            check(all(supply[k] == first[k] for k in ("r4", "r6", "rd")) and
+                  clock["slaves"] == one("clock", "start")["slaves"], f"{at}: the supply was touched")
         locked(at)
 
     chip, efuse, lower = one("chip"), one("efuse"), one("lower")
     check(chip["reset"] == 0x15, f"start: reset {chip['reset']:02x}, not the one by USB")
     check(chip["mhz"] == 40, "start: not the 40 MHz of download mode")
     check(efuse["codes"] == CODES, f"the eFuse record gives {efuse['codes']:04x}, not {CODES:04x}")
-    check(chip["trims"] or one("bandgap", "start")["r5"] & 0x40, "no band-gap trim in force, use the other image")
     if not fresh:
+        check(mhz == 240, "start: no band-gap trim in force, or regulators that do not follow")
         supply = one("supply", "start")
         check(all(supply[k] == v for k, v in SUPPLY.items()), "start: not the release's regulator codes")
         locked("start")
@@ -145,31 +165,38 @@ def judge(rows, fresh=False):
     first = one("bandgap", "start")
     for at in STATES[1:]:
         gap = one("bandgap", at)
-        if chip["trims"]:
+        if chip["trims"] and mhz == 240:
             check(gap["r6"] == efuse["bandgap"] and gap["r5"] == first["r5"] | 0x40, f"{at}: band gap not trimmed")
         else:
             check(gap["r6"] == first["r6"] and gap["r5"] == first["r5"], f"{at}: the band gap moved")
 
     switch, again = one("switch"), one("again")
-    check(switch["mhz"] == 240, f"the clock start ended at {switch['mhz']} MHz")
+    check(switch["mhz"] == mhz, f"the clock start ended at {switch['mhz']} MHz, not {mhz}")
     check(switch["ticks"] < 16000 * 10, "the clock start took 10 ms or more")
     before, fast = one("clock", "start"), one("clock", "fast")
     check(before["gate"] == fast["gate"] and before["enable"] == fast["enable"], "analog gates not put back")
     full("fast")
-    speed("fast", 240, 80)
-    by_host("fast", 240)
-    check(again["mhz"] == 240 and again["cycles"] < 2400, "the second call did something")
+    speed("fast", mhz, 80)
+    by_host("fast", mhz)
+    check(again["mhz"] == mhz, "the second call ended elsewhere")
+    if mhz == 240:
+        check(again["cycles"] < 2400, "the second call did something")
 
     loops = [r for r in rows if r["tag"] == "loop"]
-    check(loops and loops[-1]["ms"] >= LOOP_MS and loops[-1]["rounds"] >= 1000, "the loop is too short")
+    if mhz == 240:
+        check(loops and loops[-1]["ms"] >= LOOP_MS, "the loop is too short")
     for row in loops:
         check(not row["bad"], f"{row['bad']} wrong results after {row['ms']} ms")
         check(row["pll"] < 256 and row["pll"] & 0xF0 == 0xC0, f"PLL state {row['pll']:x} after {row['ms']} ms")
     if loops:
-        # Nothing else runs, so each round takes the same cycles.
-        check(loops[-1]["most"] <= loops[-1]["least"] * 1.01, "rounds of different length")
+        # Nothing else runs, so each round takes the same cycles, and the
+        # rounds fill the time but for a few prints.
+        last = loops[-1]
+        check(last["most"] <= last["least"] * 1.01, "rounds of different length")
+        check(last["least"] * last["rounds"] <= last["ms"] * 240000 * 1.001 and
+              last["most"] * last["rounds"] >= last["ms"] * 240000 * 0.98, "the rounds do not fill the time")
     full("after")
-    speed("after", 240, 80)
+    speed("after", mhz, 80)
 
     back = one("back")
     check(back["good"] and back["mhz"] == 40, "no way back to the crystal")
@@ -210,6 +237,10 @@ def report(data, fresh=False):
                   f"{row['least']} to {row['most']} cycles, PLL {row['pll']:02x}")
     trim, efuse = (next(r for r in rows if r["tag"] == tag) for tag in ("bandgap", "efuse"))
     forced = "forced" if trim["r5"] >> 6 & 1 else "not forced"
+    if loops := [r for r in rows if r["tag"] == "loop"]:
+        print(f"{loops[-1]['least'] / WORK:.1f} cycles a byte for pattern, memory and SHA-256")
+    if fresh and reachable(rows) == 80:
+        print("80 MHz is as far as it may go from this state: no band-gap trim, or regulators that do not follow")
     print(f"band gap: register {trim['r6']:02x} ({forced}), eFuse {efuse['bandgap']:02x}")
     wrong = judge(rows, fresh)
     print("PASSED" if not wrong else "FAILED:\n  " + "\n  ".join(wrong))

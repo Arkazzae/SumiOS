@@ -16,4 +16,5 @@ probe() {
         "$gfx/src/dim_s3.S" "$gfx/src/transpose_s3.S" "$gfx/src/fill_s3.S"
 }
 probe display
-probe fast -DS3_CLOCK_SWITCH clock.c
+probe fast -DS3_CLOCK_SWITCH -DS3_CLOCK_KEEP_BAND_GAP clock.c
+"$python" -B ../../tests/device/clock/layout.py "$dest/fast.elf"

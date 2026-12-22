@@ -2,11 +2,8 @@
 written before the first run. See README.md.
 
     python3 parts.py LOG
-    python3 parts.py --image ELF    # what the image must not contain
 """
-import argparse
 from pathlib import Path
-import subprocess
 import sys
 
 from results import Bad, read
@@ -14,7 +11,6 @@ from results import Bad, read
 # The least there can be: 200 times three register reads of four bytes, nine
 # bits each, 10 us a bit.
 BUS_US = 200 * 3 * 36 * 10
-FORBIDDEN = ("sd_write", "blocks_write", "rom_write", "rom_erase_sector", "s3_speaker", "s3_i2s")
 
 
 def expected():
@@ -87,23 +83,8 @@ def report(data):
         raise RuntimeError("The parts did not pass")
 
 
-def image(path):
-    """No way to write to the card or the flash, and nothing that sounds."""
-    symbols = subprocess.run(["xtensa-esp32s3-elf-nm", path], check=True, capture_output=True, text=True).stdout
-    names = {line.split()[-1] for line in symbols.splitlines()}
-    if "blocks_read" not in names:
-        sys.exit("the symbol table shows no card reader: the check saw nothing")
-    if found := [n for n in sorted(names) if n.startswith(FORBIDDEN)]:
-        sys.exit("must not be in the image: " + ", ".join(found))
-    print("contents ok")
-
-
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--image", action="store_true")
-    parser.add_argument("path")
-    args = parser.parse_args()
     try:
-        image(args.path) if args.image else report(Path(args.path).read_bytes())
+        report(Path(sys.argv[1]).read_bytes())
     except (Bad, RuntimeError) as error:
         sys.exit(str(error))

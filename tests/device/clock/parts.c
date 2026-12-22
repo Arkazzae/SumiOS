@@ -6,7 +6,7 @@
 #include "clock.c"
 #include "boot/loader/sha256.h"
 #include "bus.h"
-#include "card/blocks.h"
+#include "card/sd.h"
 #include "keys.h"
 #include "vault.h"
 #include "lines.h"
@@ -82,21 +82,34 @@ static void bus(const char *at)
     end();
 }
 
+static uint32_t since(uint32_t start)
+{
+    s3_ram_progress();
+    return (crystal_ticks() - start) / 16000;
+}
+
+/* sd.c as card/blocks.c drives it, with the watchdogs fed: a missing card
+ * takes 1.5 seconds. */
 static void card(const char *at)
 {
     stage("card");
-    uint32_t bad = 0, ticks = 0;
-    uint64_t sectors = blocks_start();
+    uint32_t bad = 0, ticks = 0, start = crystal_ticks();
+    static sd_t sd;
+    enum sd_result answer;
+    sd_start(&sd, 0);
+    while ((answer = sd_init(&sd, since(start))) == SD_WAIT) {}
+    uint64_t sectors = answer == SD_READY ? sd.sectors : 0;
     s3_sha256_t hash;
     s3_sha256_begin(&hash);
     for (unsigned i = 0; sectors && i < SECTORS; ++i) {
         uint32_t from = crystal_ticks();
-        bad += !blocks_read(i, (uint8_t *)piece);
+        while ((answer = sd_read(&sd, since(from), i, (uint8_t *)piece)) == SD_WAIT) {}
+        bad += answer != SD_READY;
         ticks += crystal_ticks() - from;
         s3_sha256_add(&hash, piece, SD_BYTES);
         s3_ram_progress();
     }
-    blocks_stop();
+    sd_stop(&sd);
     begin("card", at);
     num("sectors", (uint32_t)sectors);
     num("bad", bad);

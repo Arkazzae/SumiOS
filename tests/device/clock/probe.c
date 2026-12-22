@@ -22,6 +22,11 @@ enum {
 #else
     LOOP_MS = 60000,
 #endif
+#ifdef S3_CLOCK_KEEP_BAND_GAP
+    TRIMS = 0,
+#else
+    TRIMS = 1,
+#endif
     /* No wait is without an end. Cycles, over a second at 240 MHz. */
     GIVE_UP = 300000000,
 };
@@ -48,7 +53,8 @@ static void rate(const char *at)
     /* Count up, divide by 2 (the least there is), from the APB clock. */
     wr(TIMER, 1u << 31 | 1u << 30 | 2u << 13);
     uint32_t x0 = crystal_ticks(), c0 = ccount(), a0 = apb_ticks();
-    while (crystal_ticks() - x0 < 200 * 16000 && ccount() - c0 < GIVE_UP) {}
+    while (crystal_ticks() - x0 < 200 * 16000 && ccount() - c0 < GIVE_UP)
+        s3_ram_progress();
     uint32_t x1 = crystal_ticks(), c1 = ccount(), a1 = apb_ticks();
     begin("rate", at);
     num("ticks", x1 - x0);
@@ -69,6 +75,7 @@ static void frames(const char *at)
         uint32_t f = rd(FRAME) & 0x7ff;
         seen += (f - last) & 0x7ff;
         last = f;
+        s3_ram_progress();
     }
     uint32_t c1 = ccount(), x1 = crystal_ticks();
     begin("frames", at);
@@ -182,6 +189,7 @@ static uint8_t wanted[2][32];
 static void answers(void)
 {
     for (unsigned i = 0; i < 2; ++i) {
+        s3_ram_progress();
         work(seeds[i], wanted[i]);
         begin("answer", NULL);
         num("seed", seeds[i]);
@@ -194,6 +202,32 @@ static void answers(void)
         }
         end();
     }
+}
+
+/* The trim is only written over the same value, or where none is in force. */
+static bool other_trim(void)
+{
+    uint32_t open = rd(ANALOG_GATE), enable = rd(ANALOG_ENABLE);
+    int force = get(BAND_GAP, BAND_GAP_FORCE), code = get(BAND_GAP, BAND_GAP_CODE);
+    wr(ANALOG_GATE, open);
+    wr(ANALOG_ENABLE, enable);
+    if (force >= 0 && code >= 0 && (!(force & 64) || code == (int)trim()))
+        return false;
+    begin("differs", NULL);
+    num("found", (uint32_t)code);
+    num("efuse", trim());
+    end();
+    return true;
+}
+
+static void finish(void)
+{
+    used = 0;
+    add("@done");
+    num("lines", lines);
+    end();
+    for (;;)
+        s3_ram_progress();
 }
 
 static void loop(void)
@@ -238,17 +272,15 @@ void probe(void)
     usb_send("\n@clock\n");
     /* As it was left, before anything is changed. */
     begin("chip", NULL);
-#ifdef S3_CLOCK_KEEP_BAND_GAP
-    num("trims", 0);
-#else
-    num("trims", 1);
-#endif
+    num("trims", TRIMS);
     num("reset", rd(0x60008038) & 63);
     num("systimer", rd(SYSTIMER));
     num("mhz", now());
     end();
     state("start");
     record();
+    if (TRIMS && other_trim())
+        finish();
 
     rate("start");
     frames("start");
@@ -292,11 +324,5 @@ void probe(void)
     rate("back");
     frames("back");
     state("back");
-
-    used = 0;
-    add("@done");
-    num("lines", lines);
-    end();
-    for (;;)
-        s3_ram_progress();
+    finish();
 }
