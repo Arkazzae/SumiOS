@@ -138,8 +138,9 @@ declares no output item, so report-protocol hosts will not write it
 until the map gains the five LED bits that the [USB descriptor](../usb/hid.c)
 already has. The Protocol Mode characteristic reads report protocol.
 Boot protocol writes are stored but change nothing: there are no boot
-reports. Each connection starts in report protocol, not suspended. Computers, phones and tablets use report protocol; boot
-protocol is for BIOS-level hosts, which rarely have Bluetooth LE.
+reports. Each connection starts in report protocol, not suspended.
+Computers, phones and tablets use report protocol; boot protocol is for
+BIOS-level hosts, which rarely have Bluetooth LE.
 
 The database hash follows Vol 3 Part G 7.3. Service Changed is indicated
 for the whole range only to a bonded host that subscribed and saw a

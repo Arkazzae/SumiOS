@@ -638,8 +638,10 @@ missing. `[static]` `r_lld_core_init`, `r_rf_rw_v9_le_init`,
 | `+0x148` | Search timeout, reset value 16 in 5.x `[external]`, and the library writes 16 |
 | `+0x178`, `+0x17C` | Random numbers for private addresses |
 | `+0x2D8`, status bits 21 and 22 | Only behind a configuration flag |
-| `+0x32C..`, `+0x360`, `+0x364` | Priority against Wi-Fi, limits of the scan. **Doubtful**: a scan might need them |
-| `0x60011050`, `0x60011868` | Baseband, belong into the `baseband` hook |
+| `+0x364` bits 8:0 | Upper limit of the scan, from the library's configuration. **Doubtful**: a scan might need it. The device run tries the maximum |
+| `+0x32C..`, `+0x360` | Priority against Wi-Fi, software check for a clear channel. **Doubtful**, and no trial covers them |
+| `0x60011050` bits 10:3 | Baseband. Derived from the core's transmit power-up time, so probably a transmit delay `[hypothesis]`. The device run tries it |
+| `0x60011868` bits 13:11 and 5 | Baseband. The library clears them again after its baseband set-up unless an option is on, so its second correlator try is probably off `[hypothesis]`. The device run tries both |
 | CS `+24`, `+40`, `+42` | Zero in core.c, and zero in the library's scan |
 | Lists with 12 and 10 empty entries | core.c names lists with no entries. No filter is on |
 | Mapping registers of unused segments | core.c gives them starts of its own. **Doubtful** if the core looks at disabled registers |
@@ -649,11 +651,16 @@ core.c sets only the frequency table's offset itself.
 
 ### What the PHY lacks
 
+This describes the receive PHY of branch `native-rxcal` at `62c67b1`, which
+the lab images use. The PHY beside this file is older.
+
 | Need | State |
 | --- | --- |
 | Power, clocks, resets | Covered. Our PHY's first step sets clock bits 11, 16 and 17 and releases bits 9 to 13 of the reset register |
 | Front end and DC calibration | Covered for Wi-Fi. Unproven for Bluetooth |
 | Gain memory | **Missing.** Wi-Fi uses the entries from 0, Bluetooth a ladder of its own from 83, at most 77 steps `[static]` `phy_rx_gain.o:wr_rx_gain_mem`, `set_rx_gain_table`. Our PHY fills 0 to 82 only. The base also stands in `0x60011848` bits 23:16 and `0x6001C0D0` bits 24:17, the top step in `0x6001C0A4` bits 21:15 |
+| Bluetooth filter word | **Doubtful.** `rom_bt_filter_reg` sets `0x6001104C` bit 4, which our PHY does too, and `0x60006100` bits 25, 23 and 22 with bit 24 clear `[static]`. Our PHY sets only bit 23 there. The meaning is unknown |
+| Antenna switch | `ant_btrx_cfg` writes `0x6001C11C` bit 3, `0x600060B8` and `0x600060BC`. Only an application's call for several antennas reaches it `[static]`. The Cardputer has one |
 | Tuning to 2402, 2426 and 2480 MHz | See [The tuning call](#the-tuning-call) |
 | 1 Mbit/s receive baseband | See [Baseband words](#baseband-words) |
 | Radio timing of the core | See [Radio timing](#radio-timing) |
@@ -689,7 +696,9 @@ The meanings follow from the function names and are `[hypothesis]`.
 
 None of the values is in this repository. They get here in three steps:
 
-1. Measure them: our PHY, then the receive half of the set-up, the core
+1. Measure them. The ladder's base and top, and `0x60011848` bits 23:16,
+   `0x60011850` bits 20:0, `0x60011858` and `0x6001185C` that follow from
+   them, are our input and no measurement. For the others: our PHY, then the receive half of the set-up, the core
    never enabled, the blocks read before and after, three starts. Only
    bits that are equal in every start count.
 2. Leave each register at its value before the set-up and count PDUs. What
@@ -709,7 +718,7 @@ the first of each kind is used. Names are `[external]` from [BK3633] and
 | `+0x070` | Serial port to an outside radio | no | 0: there is none |
 | `+0x074` | 13 DPCORR_EN, 12 JEF_SELECT (correlator), 9:4 XRFSEL (radio interface) | yes | `0x1020`, as the library leaves it. It selects wiring inside the chip. Each field is cleared once on the device |
 | `+0x078` | 18:16 SYNCERR, wrong bits allowed in the access address (5.x) | yes | 0, the strictest. It can only lose weak packets. The library allows 1 |
-| `+0x078` | 31:19 | no | Other rates (5.x). Left at reset |
+| `+0x078` | 31:19, 15:0 | probably not | Other rates (5.x). Left at reset. The library writes the whole word, so the device run tries that |
 | `+0x080` | 23:16 RXPWRUP0, receiver on before the window | yes | 64 µs. Our receiver stays on and is tuned before the event, so the need is near 0. It must be shorter than the prefetch. 0 and 100 are tried too |
 | `+0x080` | 14:8 TXPWRDN0, 7:0 TXPWRUP0 | no | None |
 | `+0x090` | 14:8 RXPATHDLY0 | timestamp only | Reset value. The library does not write it for this rate |
@@ -754,9 +763,10 @@ mode, no flash write. They hold our receive PHY, core.c, a tuning call as
 above and the receive half of `libbtbb`'s set-up. No `libphy`, so no
 calibration that drives the transmit chain, and no `libbtdm_app`. Lab
 code stays out of this repository. A script accepts an image only if all
-its objects and library functions are on a short list. It must refuse
-images with the transmit set-up, a ROM PHY function, a link layer or an
-active scan.
+its objects and library functions are on a short list and a fresh build of the
+sources gives the same bytes. It must refuse
+images with the transmit set-up, a calibration or tone of `libphy`, a ROM
+PHY function, a link layer or an active scan.
 
 | Run | Time | What it does |
 | --- | --- | --- |
@@ -794,10 +804,13 @@ number of devices leaves the chip.
 | Stop | A new start receives again |
 
 **If nothing arrives,** run 2 itself tries the doubtful points, one second
-per channel each: no start of the hop module, the core's own choice of
-frequency, the Wi-Fi ladder, the sleep clock from the crystal, the other
-layout, and the library's receive timing. It goes on with the first that
-helps. If none does, look at end or skip counts (the event), CRC errors
+per channel each: the Wi-Fi ladder, the Bluetooth filter word, no start of the
+hop module, no second correlator try, the word at `0x60011050`, the scan
+limit, the sleep clock from the crystal, the other layout, the library's
+receive timing, and the library's choices together. It goes on with the
+first that helps. The core's own choice of frequency is not tried: nothing
+fills the hop module's memory. An error interrupt is recorded and the core
+starts again, up to ten times per second of listening. If none does, look at end or skip counts (the event), CRC errors
 (the baseband works, the frequency or whitening does not), sync errors,
 then the doubtful rows of [What core.c leaves out](#what-corec-leaves-out).
 If exactly eight PDUs arrive and then none, the core did want to be told
