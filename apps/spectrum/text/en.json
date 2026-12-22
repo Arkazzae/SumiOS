@@ -1,0 +1,13 @@
+{
+  "language": "English",
+  "quiet": "Quiet",
+  "frozen": "frozen",
+  "gain": "gain %s%d dB",
+  "bars": "bars",
+  "wave": "wave",
+  "waterfall": "waterfall",
+  "a_sharp": "Bb",
+  "b": "B",
+  "error": "Microphone busy",
+  "retry": "Enter to retry"
+}

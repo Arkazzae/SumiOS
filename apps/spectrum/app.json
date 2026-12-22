@@ -1,0 +1,10 @@
+{
+  "id": "spectrum",
+  "name": "Analyser",
+  "names": {
+    "pl": "Analizator"
+  },
+  "version": "1.0.0",
+  "summary": "See the sound around you as bars, a wave or a waterfall",
+  "icon": "icon.svg"
+}

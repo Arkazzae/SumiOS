@@ -1,0 +1,13 @@
+{
+  "language": "Polski",
+  "quiet": "Cisza",
+  "frozen": "zatrzymany",
+  "gain": "czułość %s%d dB",
+  "bars": "słupki",
+  "wave": "fala",
+  "waterfall": "wodospad",
+  "a_sharp": "B",
+  "b": "H",
+  "error": "Mikrofon zajęty",
+  "retry": "Enter ponawia"
+}
