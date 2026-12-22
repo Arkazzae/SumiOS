@@ -1091,7 +1091,9 @@ static void by_strips(const desktop_t *d, uint16_t *out, unsigned piece, bool ba
     static _Alignas(16) uint16_t strip[16 * GFX_ROWS];
     for (unsigned i = 0; i < GFX_W / piece; ++i) {
         unsigned x = (backwards ? GFX_W / piece - 1 - i : i) * piece;
+        /* What a strip leaves unpainted must show. */
         memset(strip, poison, sizeof strip);
+        memset(window, poison, sizeof window);
         s3_strip(d, x, piece, strip);
         for (unsigned column = 0; column < piece; ++column)
             for (unsigned y = 0; y < GFX_H; ++y)
