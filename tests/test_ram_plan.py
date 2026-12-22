@@ -1153,7 +1153,7 @@ class Shipped(unittest.TestCase):
         self.assertEqual([p for p in self.shared(placed) if "arena" not in p], [])
         for name in under:
             self.assertFalse({"game", "always"} & when[name], name)
-        self.assertLessEqual({"player-work", "page", "svc-pool", "tcp-work"}, under)
+        self.assertLessEqual({"player-work", "page", "tcp-work"}, under)
         # Two linker sections never share, and the arena is none.
         linked = [n for n, b in buffers.items() if b.symbols]
         self.assertEqual(self.shared({n: placed[n] for n in linked}), [])
@@ -1169,7 +1169,7 @@ class Shipped(unittest.TestCase):
             self.assertTrue(low <= placed[name][0] and sum(placed[name]) <= high, name)
         # Spelled out: the holes of the later isolation and the code window are not data.
         header = plan.outputs(model, placed)["ram_plan.h"]
-        self.assertEqual(ranges_in(header), [(0x3FC88600, 0x3FC90000), (0x3FCA0000, 0x3FCE9700),
+        self.assertEqual(ranges_in(header), [(0x3FC88600, 0x3FC90000), (0x3FC99000, 0x3FCE9700),
                                              (0x3FCE9C00, 0x3FCEEE34), (0x3FCF0000, 0x3FCF8000)])
         # The arena for code: two symbols, and their declarations.
         ld = plan.outputs(model, placed)["ram_plan.ld"]

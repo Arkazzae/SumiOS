@@ -187,7 +187,8 @@ white layer persists between shell frames. Returning from a tool or app triggers
 a full redraw because other views can overwrite the entire page. The RAM
 and rescue paths keep the small font subset and [tile renderer](../../components/ui/src/tiles.c).
 
-Resident code occupies a 64 KiB window at 0x40380000 with data alias 0x3fc90000.
+Resident code starts at 0x40380000, with data alias 0x3fc90000, in a window of
+64 KiB. A system with a RAM plan has a smaller one, and the plan gets the rest.
 Data starts at 0x3fca0000. The ROM download build has 160 KiB ending
 at 0x3fcc8000. Cold boot can [reuse the loader's memory](boot/loader/README.md)
 after the jump, for a total of 284 KiB ending at 0x3fce7000.

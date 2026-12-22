@@ -62,8 +62,9 @@ Addresses are strings such as `"0x3FC88000"`, sizes are bytes. Unknown keys are 
   and `{end}` are its first address and the one after it. It says that another linker script stayed
   inside the entry. The three entries of `ram.ld` use it: `small-state` (`.data` and the small
   `.bss`), `stack` right behind it, and `resident-code`, the window for the code that stays in
-  internal RAM ([resident.list](../../targets/s3/boot/resident.list)). If small static data
-  outgrows its budget the link stops; raise the `size` of `small-state` and move `at` of `stack` by the same amount.
+  internal RAM ([resident.list](../../targets/s3/boot/resident.list)). `sources.sh` gives the link
+  the same length, so change the two together. If small static data outgrows its budget the link
+  stops; raise the `size` of `small-state` and move `at` of `stack` by the same amount.
 
 A shared address is only safe if the code treats the buffer as lost once its flags are off.
 
@@ -109,7 +110,8 @@ takes `RAM_DATA_RANGES` in all of them. The product's image from flash and the e
 `ota`, `transfer`, `hid` and `arena` also take the addresses: they link with `-T ram_plan.ld`, compare
 their own map with `--strict` and clear `RAM_PLAN_BUFFERS` at their start (`targets/s3/ram_start.c`).
 A session writes its plan with `--room` into a folder of its own. The rescue, the RAM images and the
-test fixtures keep the layout of `ram.ld`.
+test fixtures keep the layout of `ram.ld`, with a code window of 64 KiB, and so does a session without
+a plan that runs from flash.
 
 Link with `-T ram_plan.ld` before `-T ram.ld`, so that the plan takes its input sections first.
 

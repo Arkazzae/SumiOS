@@ -161,7 +161,8 @@ program() {
     plan_places=
     if [ -n "${ram_dir:-}" ]; then
         plan_header="-I$ram_dir"
-        plan_places="-T $ram_dir/ram_plan.ld"
+        # The resident window of a planned image, as buffers.json has it.
+        plan_places="-T $ram_dir/ram_plan.ld -Wl,--defsym=resident_code=36K"
     fi
     $cc $compact $plan_header $common $freestanding -I. -T memory.ld $layout $plan_places -T ram.ld \
         -Wl,--gc-sections,-Map="$base.map" start.S "$@" -lgcc -o "$base.elf"
