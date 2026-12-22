@@ -5,7 +5,7 @@ does a picture take, and what happens when the DMA loses its clock? Everything
 runs from RAM through the ROM download path. Nothing is written to flash, no
 sound, no eFuse or lock bit, and a reset puts the chip back as it was.
 
-    sh tests/device/display/build.sh      # the image
+    sh tests/device/display/build.sh      # two images
     python3 tests/device/display/run.py   # the same, plus the image check
     python3 tests/device/display/run.py PORT --expect-version V --expect-apps N
     python3 tests/device/display/results.py build/display_probe/last.log
@@ -16,6 +16,11 @@ see whether the DMA reads that memory: the end of the range `low` has the
 place of the product's strips, `3fcf3c00` the end of `high`. Both passed on
 2026-12-22, with the times of the strips inside the image. That is GDMA reading:
 nothing was written by DMA, and the data cache was idle.
+
+`--fast` runs the same probe after the system's
+[clock start](../../../targets/s3/clock.md): the CPU at 240 MHz, the DMA and
+SPI2's registers at 80. The rule counts in microseconds and stays the same.
+Run the [clock probe](../clock/README.md) first.
 
 With a port the runner loads the image, prints the lines, keeps them in
 `build/display_probe/last.log`, judges them, then resets the chip and checks

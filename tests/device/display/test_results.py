@@ -76,6 +76,19 @@ class Rule(unittest.TestCase):
             report(log(run()))
         self.assertIn("passed", out.getvalue())
 
+    def test_at_full_speed(self):
+        """The same microseconds, six times the cycles."""
+        rows = run()
+        for tag, fields in rows:
+            for key in ("total", "longest", "cycles", "read", "window"):
+                if key in fields:
+                    fields[key] *= 6
+            if tag == "chip":
+                fields["mhz"] = 240
+        self.assertEqual(judge(parse(log(rows)), 240), [])
+        self.assertTrue(judge(parse(log(rows))))
+        self.assertTrue(judge(parse(log(run())), 240))
+
     def test_each_rule_fails(self):
         cases = [
             ({"mhz": 80}, "chip", {}),

@@ -21,7 +21,7 @@ from run import download, temporary
 LOG = ROOT / "build/display_probe/last.log"
 
 
-def probe(esp, image, seconds, strips):
+def probe(esp, image, seconds, mhz, strips):
     download(esp, image)
     end = time.monotonic() + seconds
     data = bytearray()
@@ -38,7 +38,7 @@ def probe(esp, image, seconds, strips):
                 break
     finally:
         LOG.write_bytes(data)
-    report(bytes(data))
+    report(bytes(data), mhz)
     if strips and b" strips=%08x" % strips not in data:
         raise RuntimeError("The strips were somewhere else")
 
@@ -47,6 +47,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("port", nargs="?")
     parser.add_argument("--seconds", type=float, default=90)
+    parser.add_argument("--fast", action="store_true", help="after the system's clock start, at 240 MHz")
     parser.add_argument("--strips-at", type=lambda s: int(s, 16), help="their address, in hex")
     parser.add_argument("--expect-version")
     parser.add_argument("--expect-apps", type=int)
@@ -59,9 +60,9 @@ def main():
         parser.error("say what the installed system is: --expect-version and --expect-apps")
     place = {"STRIPS_AT": f"{args.strips_at:#x}"} if args.strips_at else {}
     subprocess.run(["sh", HERE / "build.sh"], cwd=ROOT, check=True, env={**os.environ, **place})
-    image = decode((ROOT / "build/display_probe/display.bin").read_bytes())
+    image = decode((ROOT / f"build/display_probe/{'fast' if args.fast else 'display'}.bin").read_bytes())
     if args.port:
-        temporary(args, lambda esp: probe(esp, image, args.seconds, args.strips_at))
+        temporary(args, lambda esp: probe(esp, image, args.seconds, 240 if args.fast else 40, args.strips_at))
 
 
 if __name__ == "__main__":

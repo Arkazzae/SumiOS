@@ -15,7 +15,11 @@
 #define REG(a) (*(volatile uint32_t *)(a))
 #define BIT(n) (1u << (n))
 
-enum { W = GFX_W, H = GFX_H, PICTURES = 60, BY_CPU = 20, SAMPLES = 400, US = 40 };
+enum { W = GFX_W, H = GFX_H, PICTURES = 60, BY_CPU = 20, SAMPLES = 400 };
+#ifdef S3_CLOCK_SWITCH
+unsigned s3_ticks_us = 40;
+#endif
+#define US s3_ticks_us
 
 enum { ARENA = S3_DISPLAY_STRIPS * S3_DISPLAY_STRIP };
 #ifdef STRIPS_AT /* A place outside the image, build.sh. */
@@ -601,6 +605,9 @@ void probe(unsigned entry)
     (void)entry;
     s3_ram_progress();
     usb_send("@display\n");
+#ifdef S3_CLOCK_SWITCH
+    s3_ticks_us = s3_clock_start();
+#endif
     uint32_t sys = REG(0x600c0060), cpu = REG(0x600c0010);
     begin("chip");
     num("reset", REG(0x60008038) & 63);
@@ -609,7 +616,11 @@ void probe(unsigned entry)
     num("mhz", s3_clock_mhz(sys, cpu));
     num("strips", (uint32_t)(uintptr_t)arena);
     end();
+#ifdef S3_CLOCK_SWITCH
+    if (US != 240)
+#else
     if (s3_clock_mhz(sys, cpu) != US)
+#endif
         stop("clock");
     stage("panel");
     if (!s3_panel_init())

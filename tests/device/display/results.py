@@ -1,12 +1,11 @@
 """Read the probe's lines and decide pass or fail from the raw values.
 
-    python3 results.py LOG
+    python3 results.py [--fast] LOG
 """
 import re
 import sys
 from pathlib import Path
 
-US = 40  # cycles a microsecond in download mode
 POINTS = ("tl", "tr", "bl", "br", "mid")
 LOST = 2  # S3_DISPLAY_LOST, the answer to a DMA clock that went off
 TRIVIAL_US = (13000, 16000)  # 240 x 136 x 16 bits at 40 MHz are 13,056 us
@@ -73,8 +72,9 @@ def parse(data):
     return rows
 
 
-def judge(rows):
-    """The reasons to fail. Empty means passed."""
+def judge(rows, mhz=40):
+    """The reasons to fail. Empty means passed. The probe counts cycles, `mhz`
+    a microsecond: 40 in download mode, 240 after the clock start."""
     why = []
 
     def all_of(tag, **match):
@@ -87,7 +87,7 @@ def judge(rows):
         return found
 
     for row in exactly("chip", 1):
-        if row["mhz"] != US:
+        if row["mhz"] != mhz:
             why.append(f"the CPU runs at {row['mhz']} MHz")
 
     panel = exactly("panel", 3)
@@ -126,7 +126,7 @@ def judge(rows):
     if not rates:
         why.append("no scan line rate")
     for row in rates:
-        us = row["cycles"] / US / row["lines"] if row["lines"] else 0
+        us = row["cycles"] / mhz / row["lines"] if row["lines"] else 0
         if not LINE_US[0] <= us <= LINE_US[1]:
             why.append(f"a scan line takes {us:.1f} us, sweep.c expects 48.9")
 
@@ -139,11 +139,11 @@ def judge(rows):
             if row["n"] != 60:
                 why.append(f"{name}: {row['n']} pictures instead of 60")
                 continue
-            average = row["total"] / row["n"] / US
+            average = row["total"] / row["n"] / mhz
             if what == "trivial" and not TRIVIAL_US[0] <= average <= TRIVIAL_US[1]:
                 why.append(f"{name}: {average:.0f} us a picture, outside {TRIVIAL_US}")
-            if row["window"] / US > WINDOW_US:
-                why.append(f"{name}: window took {row['window'] / US:.0f} us")
+            if row["window"] / mhz > WINDOW_US:
+                why.append(f"{name}: window took {row['window'] / mhz:.0f} us")
 
     idle = exactly("loss", 1, when="idle")
     for row in idle:
@@ -187,7 +187,7 @@ def judge(rows):
         else:
             draw = row
     for row in exactly("time", 1, what="cpu"):
-        average = row["total"] / row["n"] / US if row["n"] else 0
+        average = row["total"] / row["n"] / mhz if row["n"] else 0
         if row["errors"]:
             why.append(f"by the CPU: error {row['error']:x}")
         elif row["n"] != BY_CPU:
@@ -199,24 +199,24 @@ def judge(rows):
     return why
 
 
-def report(data):
+def report(data, mhz=40):
     """Print the numbers and the verdict. Raise if it did not pass."""
     rows = parse(data)
     for row in rows:
         if row["tag"] == "scan":
-            print(f"scan line read: {row['read'] / US:.1f} us, longest {row['longest'] / US:.1f} us, "
+            print(f"scan line read: {row['read'] / mhz:.1f} us, longest {row['longest'] / mhz:.1f} us, "
                   f"lines {row['min']} to {row['max']}, {row['ones']} of {row['n']} in the pause")
         if row["tag"] == "time" and row["what"] in ("draw", "cpu") and row["n"]:
             name = "s3_panel_draw" if row["what"] == "draw" else "by the CPU"
-            print(f"{name}: {row['total'] / row['n'] / US:.0f} us a picture "
-                  f"(longest {row['longest'] / US:.0f}), {row['n']} pictures, errors {row['errors']}")
+            print(f"{name}: {row['total'] / row['n'] / mhz:.0f} us a picture "
+                  f"(longest {row['longest'] / mhz:.0f}), {row['n']} pictures, errors {row['errors']}")
         elif row["tag"] == "time" and row["n"]:
             n = row["n"]
-            print(f"{row['what']}, {row['strips']} strips: {row['total'] / n / US:.0f} us a picture "
-                  f"(longest {row['longest'] / US:.0f}), waiting for strips {row['waited'] / n / US:.0f} us, "
-                  f"composing {row['composed'] / n / US:.0f} us, for the refresh "
-                  f"{row['refresh'] / n / US:.0f} us, window at once {row['atonce']}/{n}, "
-                  f"window call {row['window'] / US:.0f} us, errors {row['errors']}")
+            print(f"{row['what']}, {row['strips']} strips: {row['total'] / n / mhz:.0f} us a picture "
+                  f"(longest {row['longest'] / mhz:.0f}), waiting for strips {row['waited'] / n / mhz:.0f} us, "
+                  f"composing {row['composed'] / n / mhz:.0f} us, for the refresh "
+                  f"{row['refresh'] / n / mhz:.0f} us, window at once {row['atonce']}/{n}, "
+                  f"window call {row['window'] / mhz:.0f} us, errors {row['errors']}")
         if row["tag"] == "int":
             print(f"  after {row['what']}: SPI_DMA_INT_RAW {row['spi']:08x}, OUT_INT_RAW {row['dma']:08x}")
         if row["tag"] == "fault":
@@ -231,7 +231,7 @@ def report(data):
     timed = {r["what"]: r["total"] / r["n"] for r in rows if r["tag"] == "time" and r["n"]}
     if "draw" in timed and "cpu" in timed:
         print(f"by the CPU / s3_panel_draw: {timed['cpu'] / timed['draw']:.3f}")
-    why = judge(rows)
+    why = judge(rows, mhz)
     for reason in why:
         print("failed: " + reason)
     if why:
@@ -241,6 +241,6 @@ def report(data):
 
 if __name__ == "__main__":
     try:
-        report(Path(sys.argv[1]).read_bytes())
+        report(Path(sys.argv[-1]).read_bytes(), 240 if "--fast" in sys.argv else 40)
     except (Bad, RuntimeError) as error:
         sys.exit(str(error))
