@@ -33,6 +33,13 @@ port is active. Drawing and other cooperative tasks can delay that poll.
 The [USB Portal](../net/README.md) uses the same controller with a separate
 [CDC-NCM function](ncm.c). Only one function can own the port at a time.
 
+`otg_bulk_halt` stalls one of the two bulk endpoints or clears its stall
+and starts again at DATA0. The other endpoint keeps its transfer, its stall
+and its data toggle. A bus reset and a new configuration end both stalls.
+Chapter 32 does not describe the stall bits. Their order follows the
+[public TinyUSB driver](https://github.com/hathach/tinyusb/blob/master/src/portable/synopsys/dwc2/dcd_dwc2.c)
+for the same controller. This has not run on a device yet.
+
 The [HID implementation](hid.c) exposes one [HID 1.11](https://www.usb.org/sites/default/files/documents/hid1_11.pdf)
 report interface. EP0 handles enumeration, configuration, idle periods,
 report reads and the keyboard LED bits. Interrupt endpoint 0x81 carries
@@ -57,6 +64,8 @@ routing. [File transfer](../transfer.md) waits for that handoff.
 Run `make test-s3-host` for the [control, report and fault tests](../tests/test_hid.c).
 The [USB model](../tests/usb_model.c) implements the register and FIFO
 operations in memory. It never uses the computer's USB input stack.
+The [bulk test](../tests/test_otg.c) adds the data toggles of the host. A
+packet with the wrong one is acknowledged and dropped, as on the wire.
 
 Run `make test-s3-apps` for the [interactive QEMU session](../boot/hid_session.c).
 It opens the actual package, checks that the port stays in serial mode

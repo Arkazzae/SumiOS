@@ -20,6 +20,7 @@ static struct {
     bool invalid, stuck, flush;
     uint32_t status[2], rx[16], tx[3][16];
     unsigned pops, read, put[3], size[3];
+    bool toggle[2]; /* bulk IN, bulk OUT */
 } bus;
 
 void usb_model_init(void)
@@ -146,6 +147,8 @@ void otg_write(uint32_t address, uint32_t value)
         REG(off) = value & ~(3u << 9);
         break;
     case 0xb40:
+        if (value & (1u << 28))
+            bus.toggle[1] = false;
         if ((value & (1u << 30)) && !(REG(GINT) & 128))
             bus.invalid = true;
         REG(off) = value & (1u << 30) ? 0 : value & ~(7u << 26);
@@ -155,6 +158,8 @@ void otg_write(uint32_t address, uint32_t value)
         break;
     case 0x900: case 0x920: case 0x940: {
         unsigned n = (off - IN0) / 32;
+        if (n == 2 && (value & (1u << 28)))
+            bus.toggle[0] = false;
         if (value & (1u << 30)) {
             REG(off) &= ~ENABLE;
             REG(off + 8) |= 2;
@@ -183,7 +188,9 @@ void usb_model_event(uint32_t bits)
         bus.pops = 0;
         REG(GINT) &= ~16u;
         REG(IN0) = REG(IN0 + 32) = REG(OUT0) = 0;
-        REG(IN0 + 64) = REG(OUT0 + 64) = 0;
+        /* A stall is the driver's to end. */
+        REG(IN0 + 64) &= STALL;
+        REG(OUT0 + 64) &= STALL;
     }
 }
 
@@ -221,6 +228,7 @@ bool usb_model_bulk(const uint8_t *data, unsigned size)
 {
     if (bus.pops || !usb_model_connected() || !(REG(OUT0 + 64) & ENABLE))
         return false;
+    bus.toggle[1] = !bus.toggle[1];
     push(2, false, data, size);
     return true;
 }
@@ -241,5 +249,30 @@ int usb_model_take(unsigned ep, uint8_t packet[64])
     memcpy(packet, bus.tx[ep], bus.size[ep]);
     REG(reg) &= ~ENABLE;
     REG(reg + 8) |= 1;
+    if (ep == 2)
+        bus.toggle[0] = !bus.toggle[0];
     return bus.size[ep];
+}
+
+int usb_model_wire_out(usb_wire_t *host, const uint8_t *data, unsigned size)
+{
+    if (REG(OUT0 + 64) & STALL)
+        return USB_WIRE_STALL;
+    if (bus.pops || !usb_model_connected() || !(REG(OUT0 + 64) & ENABLE))
+        return USB_WIRE_NAK;
+    bool same = host->out == bus.toggle[1];
+    host->out = !host->out;
+    return same && usb_model_bulk(data, size) ? USB_WIRE_TAKEN : USB_WIRE_DROPPED;
+}
+
+int usb_model_wire_in(usb_wire_t *host, uint8_t packet[64])
+{
+    bool same = host->in == bus.toggle[0];
+    int n = usb_model_take(2, packet);
+    if (n < 0)
+        return n;
+    if (!same)
+        return USB_WIRE_REPEAT;
+    host->in = !host->in;
+    return n;
 }

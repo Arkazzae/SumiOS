@@ -238,10 +238,8 @@ void otg_send(const uint8_t *packet, unsigned count)
 
 static bool receive(void);
 
-bool otg_bulk(bool on)
+static bool abort_out(void)
 {
-    if (!owner || !owner->receive || !abort_in(2))
-        return false;
     if (R(BULK_OUT) & ENABLE) {
         W(CONTROL, R(CONTROL) | BIT(9)); /* Global OUT NAK during disable. */
         /* Slave mode posts the global OUT NAK in the receive FIFO. */
@@ -260,18 +258,39 @@ bool otg_bulk(bool on)
         if (!ok)
             return false;
     }
-    ep.bulk = on;
-    ep.listening = ep.sending = false;
+    ep.listening = false;
     W(BULK_OUT + INT, ~0u);
+    return true;
+}
+
+bool otg_bulk(bool on)
+{
+    if (!owner || !owner->receive || !abort_in(2) || !abort_out())
+        return false;
+    ep.bulk = on;
+    ep.sending = false;
     uint32_t ctl = ACTIVE | 64 | (2u << 18) | DATA0;
     W(IN(2), SET_NAK | (on ? ctl | (2u << 22) : 0));
     W(BULK_OUT, SET_NAK | (on ? ctl : 0));
     return true;
 }
 
+/* Stall one direction, or clear its stall and start at DATA0. The other
+ * direction keeps its transfer, its stall and its data toggle. */
+bool otg_bulk_halt(bool in, bool halted)
+{
+    if (!ep.bulk || !(in ? abort_in(2) : abort_out()))
+        return false;
+    uint32_t ctl = SET_NAK | ACTIVE | 64 | (2u << 18) | (halted ? STALL : DATA0);
+    if (in)
+        ep.sending = false;
+    W(in ? IN(2) : BULK_OUT, in ? ctl | (2u << 22) : ctl);
+    return true;
+}
+
 bool otg_bulk_ready(void)
 {
-    return ep.bulk && !ep.sending && !ep.sleeping && !(R(IN(2)) & ENABLE) &&
+    return ep.bulk && !ep.sending && !ep.sleeping && !(R(IN(2)) & (ENABLE | STALL)) &&
            (R(IN(2) + SPACE) & 0xffff) >= 16;
 }
 
@@ -283,7 +302,7 @@ void otg_bulk_send(const uint8_t *packet, unsigned count)
 
 void otg_bulk_listen(void)
 {
-    if (ep.bulk && !ep.sleeping && !ep.listening && !(R(BULK_OUT) & ENABLE)) {
+    if (ep.bulk && !ep.sleeping && !ep.listening && !(R(BULK_OUT) & (ENABLE | STALL))) {
         W(BULK_OUT + SIZE, ONE_PACKET | 64);
         W(BULK_OUT, R(BULK_OUT) | ENABLE | CLEAR_NAK);
         ep.listening = true;

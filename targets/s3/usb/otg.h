@@ -21,6 +21,7 @@ bool otg_interrupt(bool on, bool halted);
 bool otg_ready(void);
 void otg_send(const uint8_t *packet, unsigned count);
 bool otg_bulk(bool on);
+bool otg_bulk_halt(bool in, bool halted);
 bool otg_bulk_ready(void);
 void otg_bulk_send(const uint8_t *packet, unsigned count);
 void otg_bulk_listen(void);

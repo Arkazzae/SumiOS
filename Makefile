@@ -91,9 +91,10 @@ test-s3-interop:
 	CC="$(CC)" OPENSSL_ROOT="$(OPENSSL_ROOT)" $(PYTHON) -BS targets/s3/tests/test_vault_interop.py
 
 test-s3-host: $(BUILD)/check_update $(BUILD)/transfer_bridge $(BUILD)/settings_image \
-              $(BUILD)/test_s3_vault $(BUILD)/test_s3_vault_random $(BUILD)/test_s3_hid \
+              $(BUILD)/test_s3_vault $(BUILD)/test_s3_vault_random $(BUILD)/test_s3_hid $(BUILD)/test_s3_otg \
               $(BUILD)/test_s3_ncm $(BUILD)/net_bridge test-s3-ota
 	$(BUILD)/test_s3_hid
+	$(BUILD)/test_s3_otg
 	$(BUILD)/test_s3_ncm
 	$(PYTHON) -BS targets/s3/tests/test_net.py $(BUILD)/net_bridge
 	$(BUILD)/test_s3_vault
@@ -191,6 +192,11 @@ S3_FILES := $(addprefix targets/s3/card/,sd.c fat.c blocks.c names.c volume.c di
             components/portal/src/path.c targets/s3/tests/card_model.c targets/s3/tests/files_disk.c
 S3_NCM := targets/s3/usb/ncm.c targets/s3/usb/otg.c targets/s3/tests/usb_model.c \
           targets/s3/usb/ncm.h targets/s3/usb/otg.h targets/s3/tests/usb_model.h
+$(BUILD)/test_s3_otg: targets/s3/tests/test_otg.c targets/s3/usb/otg.c targets/s3/usb/otg.h \
+                     targets/s3/tests/usb_model.c targets/s3/tests/usb_model.h tests/test.h
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) $(SAN) -o $@ $(filter %.c,$^)
+
 $(BUILD)/test_s3_ncm: targets/s3/tests/test_ncm.c $(S3_NCM) tests/test.h
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) $(SAN) -o $@ $(filter %.c,$^)
