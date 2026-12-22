@@ -26,6 +26,7 @@ static void routes(void)
         {"POST", "/api/logout", PORTAL_LOGOUT, true, false},
         {"POST", "/api/logout-all", PORTAL_LOGOUT_ALL, true, false},
         {"GET", "/api/status", PORTAL_STATUS, true, false},
+        {"POST", "/api/time", PORTAL_TIME, true, false},
         {"GET", "/api/settings", PORTAL_SETTINGS, true, false},
         {"POST", "/api/settings", PORTAL_SETTINGS, true, false},
         {"POST", "/api/service", PORTAL_SERVICE, true, false},

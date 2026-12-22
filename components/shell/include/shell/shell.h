@@ -87,7 +87,7 @@ typedef struct {
     uint8_t screen_off; /* 0 to 4: after 30 s, 1, 2 or 5 min, or never. */
     uint8_t city;       /* The time zone, see cities.h. */
     bool clock_24;
-    bool automatic; /* The network sets the clock. */
+    bool automatic; /* The network or a computer keeps the clock right. */
     bool done;      /* The first start is over. */
     /* The switches of the radios. The shell shows those in link_t, and the caller changes both when
      * it carries out LINK_WIFI and LINK_BLUETOOTH. */

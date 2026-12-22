@@ -681,9 +681,20 @@ export function createPortal(options = {}) {
   const initialApp = o.screen === 'test' ? '' : o.screen.replace(/\/$/, '').split('/').pop()
   const nameOf = a => a.names?.[o.language] || a.name
   let running = null // {id, name} of the app on the simulator's screen.
+  // Without a clock until a page brings the time, when asked for. Otherwise it is right.
+  let clock = !o.unset
+  function takeTime(req, res, q) {
+    req.resume()
+    const utc = Number(q.get('utc') ?? NaN), ms = Number(q.get('ms') ?? 0)
+    if (!Number.isInteger(utc) || utc < 0 || !Number.isInteger(ms) || ms < 0 || ms > 999)
+      return fail(res, 400, 'bad_request')
+    const taken = !clock && utc >= 1767225600 && utc < 4102444800
+    clock ||= taken
+    return api(res, 200, { taken, time: status().time })
+  }
   function status() {
     return {
-      version: o.version, language: o.language, time: Math.floor(now() / 1000),
+      version: o.version, language: o.language, time: clock ? Math.floor(now() / 1000) : 0,
       zone: -new Date(now()).getTimezoneOffset(),
       battery: { percent: 78, charging: false }, usb: true, wifi: null,
       app: running, dev: o.dev,
@@ -810,7 +821,7 @@ export function createPortal(options = {}) {
     '/api/apps': ['GET', 'POST'], '/api/extensions': ['GET'],
     '/api/service': ['POST'], '/api/settings': ['GET', 'POST'],
     '/api/store/package': ['PUT'], '/api/store': ['GET', 'POST'],
-    '/api/status': ['GET'], '/api/files': ['GET'], '/api/file': ['GET', 'PUT', 'DELETE'], '/api/folder': ['POST'],
+    '/api/status': ['GET'], '/api/time': ['POST'], '/api/files': ['GET'], '/api/file': ['GET', 'PUT', 'DELETE'], '/api/folder': ['POST'],
     '/api/move': ['POST'], '/api/dev': ['GET'], '/api/dev/system': ['POST'], '/api/screen': [], '/api/log': [],
   }
 
@@ -852,6 +863,7 @@ export function createPortal(options = {}) {
       case 'GET /api/settings': return api(res, 200, snapshot())
       case 'POST /api/settings': return changeSettings(req, res)
       case 'GET /api/status': return api(res, 200, status())
+      case 'POST /api/time': return takeTime(req, res, q)
       case 'GET /api/apps': case 'POST /api/apps': return apps(req, res, q)
       case 'GET /api/extensions': {
         const ids = extensionIds()

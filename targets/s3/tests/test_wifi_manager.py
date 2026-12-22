@@ -510,6 +510,17 @@ class ManagerTest(unittest.TestCase):
         air.run(20000, lambda f: air.times == 2)
         self.assertEqual(air.powered, powered + 1)
 
+    def test_clock_kept_over_a_restart(self):
+        # Right or not, the system has no proof of it until the network says the time.
+        air = self.air(AP("Home"), stored=stored(HOME))
+        air.run(5000)
+        self.assertEqual(air.powered, 0)  # No connection for its sake alone,
+        self.online(air)
+        air.run(5000, lambda f: air.times == 1)
+        self.assertEqual(air.times, 1)  # but with one it asks, once.
+        air.run(5000)
+        self.assertEqual(air.times, 1)
+
     def test_daily_attempt_waits_an_hour(self):
         air = self.air(stored=stored(HOME), utc=0, before=())
         air.reach(FAILED)

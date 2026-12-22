@@ -357,9 +357,9 @@ $(BUILD)/test_s3_ip_tls: targets/s3/tests/test_ip_tls.c targets/s3/tls/client.c 
 	$(CC) $(CFLAGS) $(SAN) $(OPENSSL_FLAGS) -Itargets/s3/tls -o $@ $< targets/s3/tls/client.c targets/s3/tests/tls_chain.c $(filter-out targets/s3/boot/loader/sha256.c,$(S3_TLS)) $(S3_IP) -lssl -lcrypto
 
 # What the native Portal says of itself.
-$(BUILD)/s3_version.h: version.txt
+$(BUILD)/s3_version.h: targets/s3/version.sh version.txt
 	@mkdir -p $(@D)
-	sed 's/.*/#define S3_VERSION "&"/' $< > $@
+	sh $< > $@
 
 # The desktop of the Portal, as the release firmware carries it.
 $(BUILD)/portal_web.c: tools/portal/pack.py components/portal/extensions.json \

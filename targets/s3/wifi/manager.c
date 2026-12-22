@@ -19,7 +19,6 @@
 #define KNOWN_KEY "known"
 #define SYNCED_KEY "synced"
 #define WIFI_KEY "wifi"
-#define AUTOMATIC_KEY "automatic"
 
 typedef struct {
     link_name_t name;
@@ -771,7 +770,9 @@ static void outcome(void)
         if (!attach())
             missed(LINK_NO_ADDRESS);
         else /* Without the automatic clock a time that was typed in stays. */
-            ask_time(w.jobs & JOB_SYNC || !svc_utc() || (w.automatic && day_over()));
+            /* One that outlived a restart is not from the network yet. */
+            ask_time(w.jobs & JOB_SYNC || !svc_utc() ||
+                     (w.automatic && (day_over() || !svc_net_clock_set())));
         break;
     case WIFI_EVENT_WRONG_PASSWORD:
         missed(LINK_WRONG_PASSWORD);
@@ -1018,7 +1019,7 @@ void s3_wifi_start(const s3_wifi_radio_t *radio, link_t *links, uint32_t now)
     w.now = now;
     w.awake = true;
     w.allowed = load_switch(WIFI_KEY);
-    w.automatic = load_switch(AUTOMATIC_KEY);
+    w.automatic = load_switch(S3_AUTOMATIC_KEY);
     int64_t synced = 0, utc = svc_utc();
     if (s3_app_load(RADIO_ID, SYNCED_KEY, &synced, sizeof synced) != sizeof synced)
         synced = 0;
@@ -1216,7 +1217,7 @@ void s3_wifi_clock(bool automatic)
     if (automatic == w.automatic)
         return;
     w.automatic = automatic;
-    save_switch(AUTOMATIC_KEY, automatic);
+    save_switch(S3_AUTOMATIC_KEY, automatic);
     /* Allowed again: at once. */
     w.synced = w.was_tried = false;
     w.poke = true;

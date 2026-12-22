@@ -101,7 +101,7 @@ _Static_assert((int)FIELDS == S3_HOME_BYTES, "home record");
 void s3_home_start(desktop_t *d, bool requested)
 {
     uint8_t v[FIELDS];
-    shell_settings_t s = {.clock_24 = true};
+    shell_settings_t s = {.clock_24 = true, .automatic = s3_wall_automatic()};
     display(&s);
     bool valid = s3_app_load(S3_SYSTEM_ID, S3_HOME_KEY, v, sizeof v) == sizeof v &&
                  v[ENABLED] <= 1 && v[DONE] <= 1 && v[CLOCK_24] <= 1 &&
@@ -119,10 +119,9 @@ void s3_home_start(desktop_t *d, bool requested)
     if (!d->shell)
         return;
 #ifdef S3_WIFI
-    if (wifi_runs) { /* The shell replaces the small launcher later. */
+    if (wifi_runs) /* The shell replaces the small launcher later. */
         s.wifi = links.wifi.on;
-        s.automatic = s3_wifi_automatic();
-    } else
+    else
 #endif
     links.wifi.connected = -1;
     links.bluetooth.connected = links.bluetooth.code = -1;
@@ -154,7 +153,8 @@ static void save(desktop_t *d)
         d->shell, s->done, s->clock_24, s->face, s->always_on, s->icon_style,
     };
     d->unsaved = !s3_preferences_apply(p) ||
-                 !s3_app_save(S3_SYSTEM_ID, S3_HOME_KEY, v, sizeof v);
+                 !s3_app_save(S3_SYSTEM_ID, S3_HOME_KEY, v, sizeof v) ||
+                 !s3_wall_set_automatic(s->automatic);
     if (s->done)
         s3_app_save(S3_SYSTEM_ID, S3_FRESH_KEY, NULL, 0);
 }
@@ -198,7 +198,6 @@ void s3_home_wifi(uint32_t now)
     s3_wifi_system_start(NULL, &links, now);
     wifi_runs = true;
     shell.settings.wifi = links.wifi.on;
-    shell.settings.automatic = s3_wifi_automatic();
 }
 
 bool s3_home_wifi_step(void)

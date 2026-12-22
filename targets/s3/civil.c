@@ -1,5 +1,6 @@
 #include "civil.h"
 #include "preferences.h"
+#include "store.h"
 #include "shell/cities.h"
 #include "shell/date.h"
 #include <string.h>
@@ -39,6 +40,28 @@ void s3_wall_set_us(int64_t utc_us)
 {
     base = utc_us - tick;
     known = true;
+}
+
+bool s3_wall_automatic(void)
+{
+    uint8_t v;
+    return s3_app_load(S3_SYSTEM_ID, S3_AUTOMATIC_KEY, &v, 1) != 1 || v;
+}
+
+bool s3_wall_set_automatic(bool on)
+{
+    return on == s3_wall_automatic() || s3_app_save(S3_SYSTEM_ID, S3_AUTOMATIC_KEY, &(uint8_t){on}, 1);
+}
+
+bool s3_wall_offer(int64_t utc_us, int64_t earliest)
+{
+    if (utc_us < earliest * 1000000 || utc_us >= INT64_C(4102444800) * 1000000) /* 2100. */
+        return false;
+    int64_t off = known ? utc_us - (base + tick) : 0;
+    if (known && ((off >= -2000000 && off <= 2000000) || !s3_wall_automatic()))
+        return false;
+    s3_wall_set_us(utc_us);
+    return true;
 }
 
 int os_zone_offset(int64_t utc)

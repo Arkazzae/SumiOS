@@ -1,5 +1,5 @@
 // What the device says about itself, asked again every 15 s, and its clock in between.
-import { get } from './api.js'
+import { get, post } from './api.js'
 
 export const device = { status: null, skew: 0 }
 const listeners = new Set()
@@ -21,9 +21,21 @@ export async function refresh() {
   } catch {}
 }
 
+// The computer's clock, once a page: the device takes it when its own is not set, or wrong and
+// allowed to follow.
+async function offerTime() {
+  await refresh()
+  if (!device.status || (device.status.time && Math.abs(device.skew) < 1.5)) return
+  try {
+    const now = Date.now()
+    const { taken } = await post(`/api/time?utc=${Math.floor(now / 1000)}&ms=${now % 1000}`)
+    if (taken) await refresh()
+  } catch {}
+}
+
 export function startStatus() {
   stopStatus()
-  refresh()
+  offerTime()
   timer = setInterval(refresh, 15000)
 }
 export function stopStatus() {

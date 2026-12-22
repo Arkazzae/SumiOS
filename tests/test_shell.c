@@ -712,9 +712,10 @@ static void clock_by_hand(void)
     type(&sh, "time", 0);
     press(&sh, OS_KEY_ENTER, 0);
     CHECK_EQ(page(&sh), 3);
-    /* Without radios: date and time, the zone and the 24-hour clock, even though the stored
-     * setting says the network sets the clock. */
+    /* Without radios: the switch, date and time, the zone and the 24-hour clock, even though the
+     * switch is on. */
     int64_t t = 75 * MINUTE + 30 * 1000 * MS;
+    press(&sh, OS_KEY_DOWN, t);
     press(&sh, OS_KEY_ENTER, t);
     CHECK(sh.edit);
     /* An unknown clock starts at noon on 1 January 2026. */
@@ -784,6 +785,20 @@ static void clock_by_hand(void)
     CHECK(!sh.edit);
     CHECK_EQ(asked(&sh, NULL), -1);
     CHECK_EQ(sh.utc + t, NOON_UTC);
+
+    /* The switch is there without radios too, and the row stays either way. */
+    press(&sh, OS_KEY_UP, t);
+    for (int i = 0; i < 2; ++i) {
+        bool automatic = sh.settings.automatic;
+        press(&sh, OS_KEY_ENTER, t);
+        CHECK_EQ(sh.settings.automatic, !automatic);
+        press(&sh, OS_KEY_DOWN, t);
+        press(&sh, OS_KEY_ENTER, t);
+        CHECK_EQ(sh.edit, 3);
+        press(&sh, OS_KEY_ESC, t);
+        press(&sh, OS_KEY_UP, t);
+    }
+    press(&sh, OS_KEY_DOWN, t);
 
     /* A known clock with nothing changed is set again to the same minute. */
     press(&sh, OS_KEY_ENTER, t);

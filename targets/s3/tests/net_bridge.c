@@ -51,7 +51,17 @@ bool os_time(os_time_t *time)
                         .minute = s / 60 % 60, .second = s % 60};
     return true;
 }
-int64_t s3_wall_utc(void) { return INT64_C(1700000000000000); }
+/* A clock set by hand that nothing may correct, until command 2009 takes it
+ * away. civil.c's rules have a test of their own. */
+static int64_t wall = INT64_C(1700000000000000);
+int64_t s3_wall_utc(void) { return wall; }
+bool s3_wall_offer(int64_t utc_us, int64_t earliest)
+{
+    if (wall != INT64_MIN || utc_us < earliest * 1000000)
+        return false;
+    wall = utc_us;
+    return true;
+}
 int os_zone_offset(int64_t utc) { (void)utc; return 60; }
 const char *os_language(void) { return s3_preferences()->language; }
 
@@ -545,6 +555,8 @@ int main(int argc, char **argv)
             stop();
             finish();
             continue;
+        } else if (size == 2009) {
+            wall = INT64_MIN;
         } else if (size == 2000) {
             /* The owner copied two files for Docker there, on a computer. */
             volume_private = true;

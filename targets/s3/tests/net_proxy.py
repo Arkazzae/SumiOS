@@ -6,7 +6,7 @@ Each connection of the browser is one over the simulated cable, with its bytes a
 opening, waiting, ending and cutting reach the browser as they would. Only Host and Origin change.
 Under /test/ the test reaches past the cable: `code` is what the device's screen shows, `update`
 puts the other version of the apps in place, `card` pulls the card out or puts it back, `volume`
-turns the volume down with the device's keys, `look` shows the launcher what is on the card,
+turns the volume down with the device's keys, `unset` takes its time away, `look` shows the launcher what is on the card,
 `open` and `close` stand for an app on the device, `docker` copies certificates to /accounts, `list` puts the signed list in flash, `seen` says whether a text was in any frame from the
 device, `package` gives the file of an app in base64, and `stats` what the connections went
 through."""
@@ -147,8 +147,8 @@ class Relay(socketserver.BaseRequestHandler):
         what = line.split()[1].split("/")[2]
         if what == "code":
             answer = cable.code.decode()
-        elif what in ("update", "card", "volume", "clock", "small", "look", "docker", "list", "open", "close"):
-            cable.command({"update": 3, "card": 4, "volume": 8, "clock": 10, "small": 11, "look": 12, "docker": 2000,
+        elif what in ("update", "card", "volume", "clock", "unset", "small", "look", "docker", "list", "open", "close"):
+            cable.command({"update": 3, "card": 4, "volume": 8, "clock": 10, "unset": 2009, "small": 11, "look": 12, "docker": 2000,
                            "list": 2001, "open": 2004, "close": 2006}[what])
             answer = True
         elif what == "package":

@@ -65,7 +65,7 @@
   "is_it": "Jest {{time}}?",
   "set_time": "Ustaw czas",
   "date_and_time": "Data i czas",
-  "automatic": "Automatycznie z sieci",
+  "automatic": "Ustaw automatycznie",
   "sync_now": "Synchronizuj",
   "clock_24": "Zegar 24-godzinny",
   "synced_today": "dziś, {{time}}",

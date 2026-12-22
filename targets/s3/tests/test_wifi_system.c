@@ -60,6 +60,7 @@ bool svc_net_attach(ip_link_t *link, uint32_t now) { (void)link; (void)now; retu
 void svc_net_detach(void) {}
 void svc_net_sync(bool ask) { (void)ask; }
 bool svc_net_syncing(void) { return false; }
+bool svc_net_clock_set(void) { return false; }
 bool svc_net_online(void) { return false; }
 ip_link_t *svc_net_link(void) { return NULL; }
 int64_t svc_utc(void) { return 0; }

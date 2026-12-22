@@ -260,12 +260,11 @@ static bool bluetooth_item(const shell_t *sh, int i, item_t *it)
 
 static bool time_item(const shell_t *sh, int i, item_t *it, int64_t at)
 {
-    bool radios = sh->config->radios, automatic = radios && sh->settings.automatic;
-    switch (i + !radios) {
+    switch (i) {
     case 0:
-        return switch_row(it, ROW_AUTOMATIC, say(sh, TEXT_AUTOMATIC), automatic);
-    case 1:
-        if (automatic) {
+        return switch_row(it, ROW_AUTOMATIC, say(sh, TEXT_AUTOMATIC), sh->settings.automatic);
+    case 1: /* Without radios only a cable brings the time, so it can always be typed in. */
+        if (sh->config->radios && sh->settings.automatic) {
             fill(it, KIND_ACTION, ROW_SYNC, 0, say(sh, TEXT_SYNC_NOW));
             it->row.value = synced(sh, it->value, sizeof it->value, at);
         } else {

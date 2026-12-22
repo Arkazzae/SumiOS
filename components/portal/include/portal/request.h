@@ -27,6 +27,7 @@ typedef enum {
     PORTAL_LOGOUT,
     PORTAL_LOGOUT_ALL,
     PORTAL_STATUS,
+    PORTAL_TIME, /* The computer's clock. */
     PORTAL_APPS,
     PORTAL_SETTINGS,
     PORTAL_SERVICE,

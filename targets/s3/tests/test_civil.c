@@ -73,6 +73,42 @@ static void civil(void)
     CHECK(!os_time(&t));
 }
 
+/* A computer's time, against the clock and the owner's switch. */
+static void offer(void)
+{
+    enum { BUILT = 1797897600 };
+    const int64_t day = INT64_C(86400000000), built = INT64_C(1000000) * BUILT, then = built + 3 * day;
+    s3_wall_forget();
+    s3_wall_update(5000);
+    CHECK(s3_wall_automatic());
+    CHECK(!s3_wall_offer(built - 1, BUILT));
+    CHECK(!s3_wall_offer(INT64_C(4102444800000000), BUILT)); /* 2100. */
+    CHECK_EQ(s3_wall_utc(), INT64_MIN);
+    CHECK(s3_wall_offer(INT64_C(4102444799999999), BUILT));
+    CHECK(s3_wall_offer(built, BUILT)); /* Wrong by years. */
+    CHECK_EQ(s3_wall_utc(), built);
+    CHECK(s3_wall_offer(then + 123456, BUILT));
+    s3_wall_update(1005000);
+    CHECK_EQ(s3_wall_utc(), then + 1123456);
+    /* Two seconds either way are left alone. */
+    CHECK(!s3_wall_offer(then + 3123456, BUILT));
+    CHECK(!s3_wall_offer(then - 876544, BUILT));
+    CHECK_EQ(s3_wall_utc(), then + 1123456);
+    CHECK(s3_wall_offer(then + 3123457, BUILT));
+    CHECK(s3_wall_offer(then, BUILT));
+    /* Off: a time that is set stays, one that is not is still taken. */
+    CHECK(s3_wall_set_automatic(false));
+    CHECK(!s3_wall_automatic());
+    CHECK(!s3_wall_offer(then + day, BUILT));
+    CHECK_EQ(s3_wall_utc(), then);
+    s3_wall_forget();
+    CHECK(s3_wall_offer(then + day, BUILT));
+    CHECK(s3_wall_set_automatic(true));
+    CHECK(s3_wall_automatic());
+    s3_wall_forget();
+    s3_wall_update(0);
+}
+
 static void notice(void)
 {
     s3_notice_focus("clock");
@@ -154,6 +190,7 @@ static void pool(void)
 int main(void)
 {
     civil();
+    offer();
     notice();
     pool();
     TEST_END();

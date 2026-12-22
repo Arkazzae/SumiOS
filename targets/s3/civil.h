@@ -8,6 +8,14 @@ void s3_wall_update(int64_t now);
 int64_t s3_wall_utc(void); /* Microseconds, INT64_MIN if unknown. */
 void s3_wall_set_utc(int64_t seconds);
 void s3_wall_set_us(int64_t utc_us); /* Keeps the fraction of a second. */
+/* The owner's switch: whether the network or a computer may correct a clock
+ * that is set. On until it is turned off. */
+bool s3_wall_automatic(void);
+bool s3_wall_set_automatic(bool on);
+/* A computer's time. Taken when the clock is not set, or when it is wrong by
+ * more than two seconds and the switch is on, and only from `earliest`, in
+ * seconds, to the end of 2099. True when it was. */
+bool s3_wall_offer(int64_t utc_us, int64_t earliest);
 bool s3_wall_set(unsigned city, const char *digits, unsigned count);
 bool s3_wall_local(unsigned city, os_time_t *out);
 

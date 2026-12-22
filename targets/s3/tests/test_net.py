@@ -6,6 +6,7 @@ import hashlib
 import http.client
 import io
 import json
+import re
 from pathlib import Path
 import struct
 import subprocess
@@ -476,6 +477,40 @@ class Portal(unittest.TestCase):
                                    "Origin: http://192.168.77.1\r\n").status, 200)
         self.assertEqual(w.sessions, 0)
         self.assertEqual(w.request("/api/status", headers=self.auth).status, 401)
+
+    def test_time(self):
+        """The computer's clock, from a paired page of the device only."""
+        w = self.w
+        # Noon of the last day it may be, and the very day of the build.
+        good, built = 4102401600, int(re.search(r"INT64_C\((\d+)\)", (ROOT / "build/host/s3_version.h").read_text())[1])
+
+        def ask(query, headers=None, status=200, method="POST"):
+            reply = w.request("/api/time" + query, method=method, headers=self.auth if headers is None else headers)
+            self.assertEqual(reply.status, status, query)
+            return json.loads(reply.data)
+
+        ask(f"?utc={good}", "", 403)
+        ask(f"?utc={good}", "Origin: http://192.168.77.1\r\n", 401)
+        self.login()
+        ask(f"?utc={good}", self.cookie, 403)
+        ask(f"?utc={good}", self.cookie + "Origin: http://other\r\n", 403)
+        ask(f"?utc={good}", status=405, method="GET")
+        w.redrawn = False
+        # Set by hand, and it is not to be corrected.
+        self.assertEqual(ask(f"?utc={good}"), {"taken": False, "time": 1700000000})
+        w.command(2009)
+        for query in ("", "?ms=1", "?utc=", "?utc=x", "?utc=-1", "?utc=1.5", "?utc=4294967296", f"?utc={good}&ms=1000",
+                      f"?utc={good}&ms=x"):
+            self.assertEqual(ask(query, status=400), {"error": "bad_request"})
+        for utc in (0, 1700000000, built - 1):
+            self.assertEqual(ask(f"?utc={utc}&ms=999"), {"taken": False, "time": 0})
+        self.assertFalse(w.redrawn)
+        self.assertEqual(ask(f"?utc={good}&ms=999", self.cookie + "Origin: http://192.168.77.1\r\n"), {"taken": True, "time": good})
+        self.assertTrue(w.redrawn)
+        # The session was last used in 2023 by the clock before, so it is over.
+        self.assertEqual(w.request("/api/status", headers=self.auth).status, 401)
+        self.login()
+        self.assertEqual(json.loads(w.request("/api/status", headers=self.auth).data)["time"], good)
 
     def test_routes(self):
         """What this build does not have says so in the words the desktop knows."""

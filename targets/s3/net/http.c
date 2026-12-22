@@ -409,6 +409,21 @@ static bool number(const portal_route_t *r, const char *name, uint32_t *out, boo
     return q == PORTAL_QUERY_MISSING || (*given && decimal(text, out));
 }
 
+/* The computer's clock, `utc` in seconds and `ms`. It counts as one typed in
+ * on the device: civil.c says when it is taken. What the way takes is not
+ * added, as it is milliseconds. */
+static void take_time(s3_net_t *net, http_t *h, uint8_t *buffer, const portal_route_t *r)
+{
+    uint32_t utc, ms = 0;
+    bool given, fine;
+    if (!number(r, "utc", &utc, &given) || !given || !number(r, "ms", &ms, &fine) || ms > 999)
+        return invalid(net, h, buffer);
+    bool taken = s3_wall_offer((int64_t)utc * 1000000 + ms * 1000, S3_BUILT);
+    net->changed |= taken;
+    json(h, buffer, OK, snprintf((char *)buffer + HEAD, SMALL, "{\"taken\":%s,\"time\":%u}",
+                                 taken ? "true" : "false", seconds()), NULL);
+}
+
 /* A name an upload of the release firmware writes to first: .portal-,
  * 12 hex digits, .part. One a power cut left there stays hidden, and
  * nothing else may take such a name. */
@@ -933,6 +948,7 @@ static void request(s3_net_t *net, http_t *h, uint8_t *buffer)
     switch (r.handler) {
     case PORTAL_HELLO: return hello(h, buffer);
     case PORTAL_STATUS: return status(net, h, buffer);
+    case PORTAL_TIME: return take_time(net, h, buffer, &r);
     case PORTAL_PAIR: {
         if (h->expected > 256)
             return invalid(net, h, buffer);
