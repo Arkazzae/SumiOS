@@ -66,6 +66,7 @@ typedef struct {
     wifi_station_t station;
     network_t target; /* What the station joins, or what somebody asked for. */
     int8_t rssi[LINK_NEAR_MAX];
+    uint8_t sae; /* Known networks this search has heard with SAE. */
 } block_t;
 enum { BLOCK = (sizeof(block_t) + ALIGN - 1) & ~(ALIGN - 1) };
 
@@ -484,6 +485,7 @@ static void search(void)
     memset(w.block->rssi, STALE, sizeof w.block->rssi);
     w.best = -1;
     w.hidden = 0;
+    w.block->sae = 0;
     w.country[0] = 0;
     w.mixed = false;
     w.radio->driver.set_filter(w.radio->driver.context, w.radio->mac, NULL);
@@ -540,10 +542,18 @@ static void hear(const uint8_t *frame, unsigned size, int rssi, unsigned channel
 
     int known = place(&n.name);
     if (known >= 0 && !(w.skip >> known & 1) && b.security != WIFI_UNSUPPORTED &&
-        n.locked == (w.secured >> known & 1) && (w.best < 0 || rssi > w.best_rssi)) {
-        w.best = known;
-        w.best_rssi = rssi;
-        w.best_channel = channel;
+        n.locked == (w.secured >> known & 1)) {
+        /* The station joins one channel, so the rule of SAE before WPA2 at
+         * any strength has to hold here too. */
+        bool sae = b.security == WIFI_WPA3_SAE, had = w.block->sae >> known & 1;
+        bool better = sae && !had && w.best == known;
+        if (sae)
+            w.block->sae |= 1u << known;
+        if (better || ((sae || !had) && (w.best < 0 || rssi > w.best_rssi))) {
+            w.best = known;
+            w.best_rssi = rssi;
+            w.best_channel = channel;
+        }
     }
 
     /* One line for each name, with its strongest access point. */

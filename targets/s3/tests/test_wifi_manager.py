@@ -10,6 +10,8 @@ import struct
 import unittest
 
 import test_wifi as t
+import test_wifi_wpa3 as t3
+import wifi_wpa3 as w
 
 OFF, SEARCHING, CONNECTING, ONLINE, FAILED = range(5)
 OUT_OF_REACH, WRONG_PASSWORD, NO_ADDRESS, NO_MEMORY, NOT_ALLOWED = range(5)
@@ -23,8 +25,6 @@ PASS = "correct horse"
 
 pmk = functools.lru_cache(None)(t.pmk)
 t.AES128 = functools.lru_cache(64)(t.AES128)  # one key schedule for each key
-WPA3 = bytes([48, 20, 1, 0, 0, 0x0F, 0xAC, 4, 1, 0, 0, 0x0F, 0xAC, 4,
-              1, 0, 0, 0x0F, 0xAC, 8, 0, 0])  # SAE, but no protection
 MIXED_OFF = b""
 
 
@@ -137,6 +137,65 @@ class AP:
         data = t.key_wrap(k[16:32], t.pad_key_data(self.rsn + t.gtk_kde(1, bytes(range(0x30, 0x40)))))
         return [self.eapol(t.eapol_key(t.INFO_V2 | t.PAIRWISE | t.INSTALL | t.ACK | t.MIC | t.SECURE
                                        | t.ENCRYPTED, self.replay, bytes(range(32)), data, kck=k[:16]))]
+
+
+class SafeAP(AP):
+    """One with SAE and management frame protection. With `mixed`, PSK is on
+    offer too. `broken` answers every commit with this status."""
+
+    def __init__(self, name, mixed=False, broken=0, **k):
+        super().__init__(name, rsn=(t3.TRANSITION if mixed else t3.WPA3) + t3.RSNX, **k)
+        self.broken, self.algorithms = broken, []
+
+    def heard(self, frame):
+        kind = frame[0]
+        if self.silent or frame[4:10] != self.bssid or kind == 0x40:
+            return super().heard(frame)
+        if kind == 0xB0:
+            self.algorithms.append(frame[24])
+            if frame[24] == 0:
+                self.sae = None
+                return super().heard(frame)
+            if self.broken:
+                return [self.mgmt(0xB0, struct.pack("<HHH", 3, 1, self.broken))]
+            if frame[26] == 1:
+                self.reset()
+                self.sae = w.Sae(self.password, self.name, self.bssid, t.STA, True)
+                self.sae.process(frame[32:])
+                return [self.mgmt(0xB0, struct.pack("<HHHH", 3, 1, 126, 19) + self.sae.commit)]
+            if not self.sae.genuine(frame[30:]):
+                return [self.mgmt(0xB0, struct.pack("<HHH", 3, 2, 15))]
+            return [self.mgmt(0xB0, struct.pack("<HHH", 3, 2, 0) + self.sae.confirm())]
+        if kind == 0xD0:
+            return []
+        return super().heard(frame)
+
+    def sealed(self, info, nonce=bytes(32), data=b"", kck=None):
+        self.replay += 1
+        frame = t.eapol_key(info, self.replay, nonce, data)
+        return self.eapol(frame[:81] + t3.mic(kck, frame) + frame[97:] if kck else frame)
+
+    def message1(self):
+        if not self.sae:
+            return super().message1()
+        return self.sealed(t.PAIRWISE | t.ACK, bytes(range(32)))
+
+    def key(self, m):
+        if not self.sae:
+            return super().key(m)
+        if m["info"] & t.SECURE:
+            if self.waiting and t3.mic(self.waiting[:16], m["raw"]) == m["mic"]:
+                self.tk, self.up, self.waiting = self.waiting[32:48], True, None
+            return []
+        nonce = bytes(range(32))
+        k = w.kdf(self.sae.pmk, b"Pairwise key expansion",
+                  min(self.bssid, t.STA) + max(self.bssid, t.STA) + min(nonce, m["nonce"])
+                  + max(nonce, m["nonce"]), 48)
+        assert t3.mic(k[:16], m["raw"]) == m["mic"]
+        self.waiting = k
+        data = self.rsn + t.gtk_kde(1, bytes(range(0x30, 0x40))) + t3.igtk_kde(4, 0, bytes(16))
+        return [self.sealed(t.PAIRWISE | t.INSTALL | t.ACK | t.MIC | t.SECURE | t.ENCRYPTED, nonce,
+                            t.key_wrap(k[16:32], t.pad_key_data(data)), k[:16])]
 
 
 class Air(t.Bridge):
@@ -565,11 +624,81 @@ class ManagerTest(unittest.TestCase):
         air.reach(ONLINE)
 
     def test_unsupported_security(self):
-        air = self.air(AP("Home", rsn=WPA3))
+        air = self.air(AP("Home", rsn=t3.rsn([8], 0)))  # SAE, but no protection
         air.ask(JOIN, "Home", PASS)
         f = air.reach(FAILED)
         self.assertEqual((f.reason, air.refused), (OUT_OF_REACH, 1))
         self.assertEqual(air.aps[0].associations, 0)
+
+    # WPA3.
+    def test_wpa3(self):
+        air = self.air(SafeAP("Home"))
+        air.ask(JOIN, "Home", PASS)
+        f = air.reach(ONLINE)
+        self.assertEqual((f.known, air.refused), ([b"Home"], 0))
+        self.assertEqual(air.known(), [(b"Home", PASS, 6, air.aps[0].bssid)])
+        # The station has neither the password nor a key that WPA2 would take.
+        for secret, count in ((PASS.encode(), 0), (pmk(PASS, b"Home"), 0), (air.aps[0].sae.pmk, 1)):
+            self.assertEqual(dict(air.call("f", secret))["B"][0], count)
+        air.call("G")
+        air.run(20000, lambda f: air.service)
+        self.assertEqual(air.service, [(200, 6000, 1)])
+        # Anybody's goodbye does not end it, silence does. The manager comes back.
+        air.hold()
+        home = air.aps[0]
+        for kind in (0xA0, 0xC0):
+            air.give(home, home.mgmt(kind, b"\3\0"))
+        air.run(1000)
+        self.assertEqual((air.facts().state, home.associations), (ONLINE, 1))
+        home.reset()
+        home.channel = 11
+        air.run(40000, lambda f: home.associations == 2 and f.state == ONLINE)
+        self.assertEqual(air.known()[0][2], 11)
+        air.recall()
+
+    def test_wpa3_wrong_password(self):
+        for mixed in (False, True):
+            air = self.air(SafeAP("Home", mixed=mixed))
+            air.ask(JOIN, "Home", "wrong password")
+            f = air.reach(FAILED)
+            self.assertEqual((f.reason, f.known, air.refused), (WRONG_PASSWORD, [], 0))
+            self.assertLess(air.ms, 10000)
+            self.assertEqual(dict(air.call("f", b"wrong password"))["B"], b"\0")
+            # Not a word of WPA2, and one more try than an accident needs.
+            self.assertEqual(air.aps[0].algorithms, [3] * 4)
+            air.ask(JOIN, "Home", PASS)
+            air.reach(ONLINE)
+
+    def test_wpa3_broken(self):
+        """No fall back to WPA2, and nobody calls it a wrong password."""
+        air = self.air(SafeAP("Home", mixed=True, broken=77))
+        air.ask(JOIN, "Home", PASS)
+        f = air.reach(FAILED)
+        self.assertEqual((f.reason, f.known, air.refused), (OUT_OF_REACH, [], 1))
+        self.assertEqual((set(air.aps[0].algorithms), air.aps[0].associations), ({3}, 0))
+
+    def test_wpa3_twins(self):
+        """Stronger copies without a password or with WPA2, before and after it."""
+        for order in (1, -1):
+            for channel in (1, 6, 11):
+                aps = [SafeAP("Home", mixed=True, rssi=-80), AP("Home", number=2, channel=channel),
+                       AP("Home", password="", number=3, channel=channel, rssi=-20)]
+                air = self.air(*aps[::order], stored=stored(HOME))
+                self.online(air)
+                self.assertEqual([ap.associations for ap in aps], [1, 0, 0])
+        # A stronger network of ours still goes first.
+        air = self.air(SafeAP("Home", rssi=-80), AP("Work", number=2, channel=1, rssi=-40),
+                       stored=stored(HOME, ("Work", PASS) + NOWHERE))
+        self.assertEqual(self.online(air).known[0], b"Work")
+
+    def test_wpa3_changed_password_alone(self):
+        air = self.air(SafeAP("Home", password="something new"), stored=stored(HOME))
+        air.hold()
+        self.assertEqual(air.reach(FAILED).reason, WRONG_PASSWORD)
+        tries = len(air.aps[0].algorithms)
+        air.turns()
+        air.run(100000)
+        self.assertEqual((air.turns(), len(air.aps[0].algorithms)), (0, tries))
 
     def test_changed_password_falls_back(self):
         air = self.air(AP("Home", password="something new", rssi=-30),
