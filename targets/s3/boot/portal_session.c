@@ -8,7 +8,7 @@
 #include "vault.h"
 
 static unsigned step = 1, polls, used, offset, length;
-static uint8_t received[30 + NCM_FRAME], request[256], local[6];
+static uint8_t received[128], request[256], local[6]; /* Of an answer only its start. */
 static char code[7];
 
 bool s3_keys_init(void)
@@ -100,9 +100,10 @@ static bool transfer(void)
     int n = usb_model_take(2, bytes);
     if (n == -1)
         return false;
-    if (n < 0 || used + n > sizeof received)
+    if (n < 0 || used + n > 30 + NCM_FRAME)
         return fail("!portal-size\n");
-    memcpy(received + used, bytes, n);
+    if (used + n <= sizeof received)
+        memcpy(received + used, bytes, n);
     used += n;
     if (n == 64)
         return false;
