@@ -782,6 +782,27 @@ The ladder ends at index 30, the weakest gain that counts. Below it the
 entry repeats. By the noise level, a constant signal then reaches full
 scale at about −25 dBm.
 
+**Against the captured values** (`20261222-033842-ob-n1`) [measured, one
+board]. One image switched between the captured ladder with its trims and
+ours with fixed trims, 80 pairs of 3 s dwells, channel 1, own DC codes in
+both. The rule was written before the run: the loss may grow by at most
+0.05, error included.
+
+| Network | Delivery, captured | Delivery, ours | Added loss | RSSI, captured | RSSI, ours |
+| --- | --- | --- | --- | --- | --- |
+| weaker | 0.979 | 0.977 | +0.0025 ± 0.0029 | −82.3 | −80.1 |
+| second | 0.984 | 0.989 | −0.0050 ± 0.0025 | −77.5 | −75.8 |
+
+Our ladder and fixed trims pass: they deliver as much as the captured
+values. Two earlier runs of the same comparison were not valid and do not
+count.
+
+With our ladder the RSSI reads 1.7 to 2.2 dB higher. The reason is the top:
+ours is 2 dB above the captured one while the RSSI constant stays the same.
+In `20261222-012105-cmp-1` our ladder read 1.8 dB higher, and the same ladder
+2 dB lower read within 0.1 dB of the captured one [measured]. Which of the two
+is nearer the true level is not known.
+
 **Open.** All received frames logged by our image used indices 62 to 82.
 Below that the ladder rests on this measurement with a held AGC. The
 gains are from one board. A gain error does not break reception, it makes
@@ -1206,8 +1227,9 @@ and retries cover that for data. A pass that estimates the values took
 - RC filter, digital LDO and bias trim searches. Their results are in
   the tables as measured values (`blk 0x6A` reg 4 and the
   `blk 0x64` values are unsettled).
-- The own gain ladder and the fixed filter trims receive (`pll-3`). How they
-  compare with the captured values has no valid verdict yet.
+- The own gain ladder and the fixed filter trims deliver as much as the
+  captured values between −75 and −83 dBm (`ob-n1`). Strong inputs, other
+  channels and other boards have not been compared.
 - RX IQ correction: stays zero, see above. Open: why −1, −1 in the fields
   helps although the image is small without it.
 - Noise floor and CCA loop.
