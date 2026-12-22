@@ -166,9 +166,42 @@ typedef struct {
     uint32_t total, longest, waited, composed, refresh, asked, at_once, window_longest, errors, last_error;
 } tally_t;
 
+static void compose(int what, uint16_t *strip, unsigned x, uint16_t colour)
+{
+    if (what == REAL) {
+        /* Eight columns at a time and a look at the wire between. */
+        gfx_stream(&scene, (int)x, 8, strip);
+        s3_display_poll();
+        gfx_stream(&scene, (int)x + 8, 8, strip + 8 * GFX_ROWS);
+    } else if (what == CORNERS) {
+        corner_strip(strip, x);
+    } else {
+        for (unsigned i = 0; i < S3_DISPLAY_COLUMNS * GFX_ROWS; ++i)
+            strip[i] = colour;
+    }
+}
+
+/* The next strip, filled. NULL if the display failed. */
+static uint16_t *filled(int what, unsigned x, uint16_t colour, tally_t *t)
+{
+    uint32_t before = ccount();
+    uint16_t *strip;
+    while (!(strip = s3_display_strip()) && !s3_display_failed()) {}
+    t->waited += ccount() - before;
+    if (!strip)
+        return 0;
+    before = ccount();
+    compose(what, strip, x, colour);
+    t->composed += ccount() - before;
+    return strip;
+}
+
 /* One picture of `columns` from `x`. PLAIN fills with `colour`. */
 static void picture(int what, unsigned x, unsigned columns, uint16_t colour, tally_t *t)
 {
+    /* The first strip is ready before the window is asked for. */
+    if (!filled(what, x, colour, t))
+        goto failed;
     uint32_t began = ccount(), first = 1;
     int us;
     for (;;) {
@@ -191,25 +224,8 @@ static void picture(int what, unsigned x, unsigned columns, uint16_t colour, tal
     uint32_t start = ccount();
     t->refresh += start - began;
     for (unsigned at = 0; at < columns; at += S3_DISPLAY_COLUMNS) {
-        uint32_t before = ccount();
-        uint16_t *strip;
-        while (!(strip = s3_display_strip()) && !s3_display_failed()) {}
-        t->waited += ccount() - before;
-        if (!strip)
+        if (at && !filled(what, x + at, colour, t))
             goto failed;
-        before = ccount();
-        if (what == REAL) {
-            /* Eight columns at a time and a look at the wire between. */
-            gfx_stream(&scene, (int)(x + at), 8, strip);
-            s3_display_poll();
-            gfx_stream(&scene, (int)(x + at) + 8, 8, strip + 8 * GFX_ROWS);
-        } else if (what == CORNERS) {
-            corner_strip(strip, x + at);
-        } else {
-            for (unsigned i = 0; i < S3_DISPLAY_COLUMNS * GFX_ROWS; ++i)
-                strip[i] = colour;
-        }
-        t->composed += ccount() - before;
         unsigned n = columns - at < S3_DISPLAY_COLUMNS ? columns - at : S3_DISPLAY_COLUMNS;
         if (!s3_display_send(n))
             goto failed;

@@ -7,8 +7,12 @@
 
 /* The panel in column order, fed with strips by DMA. A picture is sent as
  *
+ *   fill the first s3_display_strip()
  *   while ((us = s3_display_window(x, columns)) > 0)   wait us, or do other work
- *   for each strip: fill s3_display_strip(), s3_display_send(n)
+ *   s3_display_send(n), then for each more strip: fill it, send it
+ *
+ * The first strip is filled before the window is asked for: the refresh does
+ * not wait, and a start more than 0.1 ms late can tear.
  *
  * A strip is columns of GFX_ROWS pixels from top to bottom, as gfx_stream
  * writes them. There are no interrupts: the next queued strip starts at the
@@ -30,7 +34,8 @@ enum {
 
 /* After s3_panel_init. `memory` holds `strips` strips, is 16-byte aligned and
  * internal, and belongs to the driver until s3_display_stop returns. Turns
- * the panel to column order: no s3_panel_draw or s3_panel_read until stop. */
+ * the panel to column order: no s3_panel_draw or s3_panel_read until stop,
+ * and no s3_panel_probe or s3_panel_madctl inside a picture. */
 bool s3_display_start(void *memory, unsigned strips);
 /* Waits for the wire, gives memory back and returns the panel to the row
  * order of s3_panel_draw. */

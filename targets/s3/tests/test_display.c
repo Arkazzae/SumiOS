@@ -164,18 +164,17 @@ static void drain(void)
     model_commit();
 }
 
-/* Compose strips of a scene while the last one is on the wire. */
+/* Compose strips of a scene while the last one is on the wire, the first one
+ * before the window is asked for. */
 static bool show(const gfx_scene_t *scene, unsigned step, unsigned work_us)
 {
-    if (!wait_window(0, W))
-        return false;
     for (unsigned x = 0; x < W; x += step) {
         uint16_t *p = wait_strip();
         if (!p)
             return false;
         model_run(work_us);
         gfx_stream(scene, (int)x, (int)step, p);
-        if (!s3_display_send(step))
+        if ((!x && !wait_window(0, W)) || !s3_display_send(step))
             return false;
     }
     drain();
@@ -354,6 +353,25 @@ static void without_tearing(void)
         memset(model.written, 0, sizeof model.written);
         CHECK(show_marks(i, x, n, 16));
         CHECK_EQ(model_tears(x, n), 0);
+    }
+    down();
+}
+
+/* With two strips, composing that is quicker than the wire adds no gap, so
+ * the picture stays as fast as sweep.c counts on. */
+static void composing_adds_no_gap(void)
+{
+    boot();
+    CHECK(s3_display_start(arena, 2));
+    for (unsigned i = 0; i < 24; ++i) {
+        model_run(i * 977 % 17000);
+        model_commit();
+        memset(model.written, 0, sizeof model.written);
+        CHECK(show(&scenes[0], 16, 600));
+        CHECK_EQ(model_tears(0, W), 0);
+        /* 240 columns take 13,056 us on the wire. */
+        uint64_t us = (model.written[40 + W - 1][1] - model.written[40][0]) / s3_ticks_us;
+        CHECK(us > 13000 && us < 13200);
     }
     down();
 }
@@ -723,6 +741,7 @@ int main(void)
     part_of_a_picture();
     strips_wait_their_turn();
     without_tearing();
+    composing_adds_no_gap();
     asks_the_sweep();
     stop_and_start();
     reads_in_row_order();
