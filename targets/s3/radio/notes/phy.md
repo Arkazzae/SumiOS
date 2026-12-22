@@ -1395,7 +1395,8 @@ baseband off, holds the transmitter, closes the four address filters and
 reads both back before anything enables the baseband, which the receive
 calibration does first. `phy_mac_reset()` keeps that order around a MAC
 reset, and the MAC driver closes the filters before its other writes.
-Reception with the transmitter held is normal [measured:
+`radio_quiet_mutants.py` changes the order in 15 ways and expects a failure
+each time. Reception with the transmitter held is normal [measured:
 `20261222-020507-d0`].
 
 ### The power hook
