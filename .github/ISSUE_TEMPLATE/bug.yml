@@ -23,7 +23,7 @@ body:
     id: version
     attributes:
       label: SumiOS version
-      description: In Settings, under About. Or the commit, if you built it yourself.
+      description: In Settings, This device, Version. And the commit, if you built it yourself.
     validations:
       required: true
   - type: dropdown

@@ -78,7 +78,7 @@ by column from the left, each from top to bottom. An `F` line's two numbers
 are the CPU cycles that compose the picture and that show it: the first is
 the work done once a picture, the second includes composing the strips, which
 overlaps the wire, and the wait for the refresh.
-The [package tour](tour.c) compares 110 frames with a simulated card
+The [package tour](tour.c) compares 122 frames with a simulated card
 and USB host. Matching CRC32 values check the source pixels. The loader also checks three
 pixels in display RAM. Neither test checks the visible image or physical
 keys. The build runs the native [QR tests](app.md) and offline loader tests
