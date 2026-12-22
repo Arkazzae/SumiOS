@@ -16,9 +16,10 @@ typedef struct {
 #define rescue_image rescue
 
 static uint8_t flash[8 << 20];
-static uint32_t data[IMAGE_LIMIT / 4], code[SEGMENT_LIMIT / 4];
-#define STAGE data
-#define CODE code
+/* The code's data alias and the staging area above it: data may move down. */
+static uint32_t ram[(SEGMENT_LIMIT + IMAGE_LIMIT) / 4];
+#define STAGE (ram + SEGMENT_LIMIT / 4)
+#define CODE ram
 
 /* A character leaves the UART when the next one is written. */
 static uint32_t fifo, why_reset, sysclk, other;
@@ -100,14 +101,14 @@ static const char *start(uint32_t why)
     uint32_t clock = why == SOFTWARE ? 0xa8401 : 0xa8001;
     sysclk = clock;
     said[0] = 0;
-    memset(code, 0, sizeof code);
+    memset(CODE, 0, SEGMENT_LIMIT);
     bool entered = boot();
     flush();
     CHECK(!strncmp(said, "S3:loader\n", 10));
     CHECK_EQ(sysclk, clock & ~0x3ffu);
     CHECK_EQ(entered, !strstr(said, "S3:halt"));
     if (strstr(said, "S3:rescue"))
-        CHECK(!memcmp(code, rescue_bytes + 56, 1024));
+        CHECK(!memcmp(CODE, rescue_bytes + 56, 1024));
     return said + 10;
 }
 #define SAYS(why, text) CHECK(!strcmp(start(why), text))

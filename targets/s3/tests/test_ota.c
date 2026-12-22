@@ -5,7 +5,10 @@
 
 enum { LIMIT = IMAGE_LIMIT + 8192 };
 static uint8_t flash[8 << 20], first[LIMIT], second[LIMIT];
-static uint32_t data[IMAGE_LIMIT / 4], code[SEGMENT_LIMIT / 4];
+/* The code's data alias and the staging area above it: data may move down.
+ * The second update keeps its data low (tests/device/update/ota_vectors.py). */
+enum { LOW_DATA = 0x3fc96000 };
+static uint32_t ram[(SEGMENT_LIMIT + IMAGE_LIMIT) / 4];
 static ota_running_t factory = {.state = OTA_FACTORY, .slot = OTA_A, .version = "1.2.3-beta.8"};
 static ota_header_t header[2];
 static unsigned size, changes, fail_change, fail_read, corrupt, mapped;
@@ -86,10 +89,12 @@ static ota_running_t select_slot(unsigned cause)
 {
     ota_running_t r = factory;
     mapped = 0;
-    if (s3_load_slot(&r, &io, read_image, map, data, code, &trial, cause)) {
+    if (s3_load_slot(&r, &io, read_image, map, ram + SEGMENT_LIMIT / 4, ram,
+                     &trial, cause)) {
         CHECK_EQ(r.slot, mapped);
-        CHECK(!memcmp(data, "S3MAP001", 8));
-        CHECK_EQ(code[3], r.slot == OTA_B ? 1 : 2);
+        CHECK_EQ(ram[3], r.slot == OTA_B ? 1 : 2);
+        uint32_t at = r.slot == OTA_B ? RAM_DATA : LOW_DATA;
+        CHECK(!memcmp(ram + (SEGMENT_LIMIT - (RAM_DATA - at)) / 4, "S3MAP001", 8));
     }
     return r;
 }

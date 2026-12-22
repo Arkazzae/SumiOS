@@ -6,6 +6,8 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+sys.path.insert(1, str(Path(__file__).resolve().parents[1] / "boot/loader"))
+import cases
 import image
 
 # Independent expected bytes for the two small ELF fixtures below.
@@ -42,14 +44,14 @@ def executable(loader=False):
     return header + bytes(40) + text + data + bss + b"Sumi" + code
 
 
-def planned(places, *, mapped=True, flags=3, name=".ram.x", kind=8):
+def planned(places, *, mapped=True, flags=3, name=".ram.x", kind=8, at=0x3FCA0000):
     """A mapped primary with NOBITS sections of a RAM plan at these (address, size)."""
     tag = b"S3MAP001" + bytes(36) if mapped else bytes(44)
-    start = 0x3FCA0000 + ((len(tag) + 15) & ~15)
+    start = at + ((len(tag) + 15) & ~15)
     end = start + 32
     irom, drom = bytes(32), bytes(16)
     code = struct.pack("<IIII", end + 64 + 12288, start, end, 0)
-    rows = [(".data", 1, 3, 0x3FCA0000, tag), (".text", 1, 6, 0x40380000, code),
+    rows = [(".data", 1, 3, at, tag), (".text", 1, 6, 0x40380000, code),
             (".bss", 8, 3, start, end + 64 + 12288 - start)]
     if mapped:
         rows += [(".irom", 1, 6, 0x42100000, irom), (".drom", 1, 2, 0x3C100000 + len(irom), drom)]
@@ -149,6 +151,38 @@ class Images(unittest.TestCase):
                     if top > 0x3fcc8000:
                         with self.assertRaises(ValueError):
                             image.decode(raw)
+
+    def test_data_address(self):
+        """The loader's table (cases.py). A download keeps its data at the stage."""
+        for c in cases.CASES:
+            raw, _ = cases.build(c)
+            with self.subTest(c["name"]):
+                if c["ok"]:
+                    program = image.decode(raw, cold=True)
+                    self.assertEqual(program.segments[0].addr, c["at"])
+                else:
+                    with self.assertRaises(ValueError):
+                        image.decode(raw, cold=True)
+                if c["ok"] and c["at"] == image.DRAM and c["top"] <= image.USB_LIMIT:
+                    image.decode(raw)
+                else:
+                    with self.assertRaises(ValueError):
+                        image.decode(raw)
+
+    def test_data_address_from_elf(self):
+        for mapped in (False, True):
+            elf = planned([], mapped=mapped, at=0x3FC96000)
+            raw = image.encode(elf, cold=True)
+            self.assertEqual(image.decode(raw, cold=True).segments[0].addr, 0x3FC96000)
+            with self.assertRaises(ValueError):
+                image.encode(elf)
+        for at in (0x3FC96010, 0x3FCA0040, 0x3FC90000):
+            with self.subTest(at=hex(at)), self.assertRaises(ValueError):
+                image.encode(planned([], at=at), cold=True)
+        # A planned buffer over the data, the BSS or the stack, wherever they are.
+        for place in (0x3FC96000, 0x3FC96040, 0x3FC99000):
+            with self.subTest(place=hex(place)), self.assertRaisesRegex(ValueError, "overlaps"):
+                image.encode(planned([(place, 16)], at=0x3FC96000), cold=True)
 
     def test_mapped(self):
         # A resident two-segment ROM image plus one independently hashed range.

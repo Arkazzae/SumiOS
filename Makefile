@@ -1011,7 +1011,8 @@ $(BUILD)/test_s3_launcher: targets/s3/tests/test_launcher.c targets/s3/launcher.
 
 # Check the S3 image selector on the host without an Xtensa toolchain or emulator.
 S3_LOADER := targets/s3/boot/loader
-$(BUILD)/loader_vectors.h: $(S3_LOADER)/vectors.py $(S3_LOADER)/pins.py targets/s3/image.py tools/xtensa_elf.py
+$(BUILD)/loader_vectors.h: $(S3_LOADER)/vectors.py $(S3_LOADER)/cases.py $(S3_LOADER)/pins.py \
+                           targets/s3/image.py tools/xtensa_elf.py
 	@mkdir -p $(@D)
 	$(PYTHON) -B $< > $@.tmp && mv $@.tmp $@
 

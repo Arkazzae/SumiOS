@@ -6,7 +6,9 @@
 
 static FILE *source;
 static uint32_t base;
-static uint32_t data[IMAGE_LIMIT / 4], code[SEGMENT_LIMIT / 4];
+/* As on the chip: the code's data alias ends where the staging area begins, and
+ * data may move down into what the code does not take. */
+static uint32_t ram[(SEGMENT_LIMIT + IMAGE_LIMIT) / 4];
 
 static int read_file(uint32_t address, uint32_t *buffer, int32_t bytes)
 {
@@ -34,7 +36,8 @@ int main(int argc, char **argv)
         if (!source)
             return 1;
         base = i == 1 ? PRIMARY : RESCUE;
-        uint32_t selected = choose_image(&primary_image, &rescue_image, read_file, map, data, code);
+        uint32_t selected = choose_image(&primary_image, &rescue_image, read_file, map,
+                                         ram + SEGMENT_LIMIT / 4, ram);
         fclose(source);
         if (selected != base) {
             fprintf(stderr, "Loader rejected %s\n", argv[i]);

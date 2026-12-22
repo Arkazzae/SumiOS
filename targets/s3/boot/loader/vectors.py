@@ -3,6 +3,7 @@ import hashlib
 import struct
 
 from pins import pin
+from cases import CASES, build
 
 
 def make(fill):
@@ -81,3 +82,24 @@ assert size == len(a) and digest == hashlib.sha256(resident).digest()
 words = ", ".join(hex(x) for x in struct.unpack(">8I", digest))
 print(f"static const image_t mapped = {{{size}, {{{words}}}}};")
 print("static const uint8_t mapped_bytes[] = {" + ",".join(map(str, resident)) + "};")
+
+# cases.py, as image.py and the loader must both see them.
+print("#ifdef LOADER_CASES")
+print("typedef struct {\n    const char *name;\n    bool ok;\n"
+      "    uint32_t at, data, code, begin, end, top, body;\n"
+      "    image_t pin;\n    uint8_t trailer[48];\n} case_t;")
+print("static const case_t cases[] = {")
+for c in CASES:
+    raw, body = build(c)
+    try:
+        pin(raw, c["name"])
+        accepted = True
+    except ValueError:
+        accepted = False
+    if accepted != c["ok"]:
+        raise ValueError(f"Incorrect acceptance for {c['name']}")
+    words = ", ".join(hex(x) for x in struct.unpack(">8I", hashlib.sha256(raw).digest()))
+    values = ", ".join(f"{c[k]:#x}u" for k in ("at", "data", "code", "begin", "end", "top"))
+    tail = ", ".join(map(str, raw[body:]))
+    print(f'    {{"{c["name"]}", {int(c["ok"])}, {values}, {body}, {{{len(raw)}, {{{words}}}}}, {{{tail}}}}},')
+print("};\n#endif")

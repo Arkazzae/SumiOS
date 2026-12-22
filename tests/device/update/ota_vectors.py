@@ -41,8 +41,11 @@ def sign(key, message):
 def synthetic(seed):
     payload = bytes((seed + 37 * i) % 256 for i in range(4144))
     data = mapped_pin(payload) + bytes(4)
-    code = struct.pack("<IIII", DRAM + 0x3080, DRAM + 48, DRAM + 64, seed)
-    parts = [Segment(DRAM, data), Segment(IRAM, code)]
+    # The two differ in where their data lies, so that an update from one layout
+    # to the other and back goes through the loader.
+    at = DRAM if seed == 1 else DRAM - 0xA000
+    code = struct.pack("<IIII", at + 0x3080, at + 48, at + 64, seed)
+    parts = [Segment(at, data), Segment(IRAM, code)]
     body = header(False) + b"".join(struct.pack("<II", addr, len(s)) + s for addr, s in parts)
     return (body + trailer(body, parts)).ljust(MAPPED_OFFSET, b"\xff") + payload
 

@@ -12,11 +12,21 @@ import plan
 import xtensa_elf
 
 DRAM, IRAM = 0x3FCA0000, 0x40380000
-USB_LIMIT, COLD_LIMIT = DRAM + 160 * 1024, DRAM + 284 * 1024
+ALIAS = IRAM - 0x6F0000  # The code, seen from the data bus.
+USB_LIMIT, COLD_LIMIT = DRAM + 160 * 1024, 0x3FCE7000  # The highest stacks.
 LOADER_DATA, LOADER_CODE = 0x3FCE2700, 0x403CB700
 MAPPED_OFFSET, SLOT_SIZE = 0x20000, 0x280000
 IROM, DROM = 0x42100000, 0x3c100000
 TAG = b"S3MAP001"
+
+
+def data_place(at, code, cold):
+    """Whether the data segment may start at this address, with code this long.
+    The loader's rule (boot/loader/image.c) for a cold boot. A download has one
+    place for it."""
+    if not cold:
+        return at == DRAM
+    return not at % 64 and ALIAS + (code + 15 & ~15) <= at <= DRAM
 
 
 def mapped_pin(payload):
@@ -65,7 +75,9 @@ def decode(raw, *, loader=False, cold=False):
             raise ValueError("Missing segment")
         addr, size = struct.unpack_from("<II", raw, pos)
         pos += 8
-        if addr != address or size % 4 or not 0 < size <= capacity or pos + size > len(raw):
+        # The data's address is held against the code's length, further down.
+        if ((addr != address and address != DRAM) or size % 4 or not 0 < size <= capacity or
+                pos + size > len(raw)):
             raise ValueError("Invalid RAM segment")
         segments.append(Segment(addr, raw[pos:pos + size]))
         pos += size
@@ -75,6 +87,8 @@ def decode(raw, *, loader=False, cold=False):
         raise ValueError("Invalid padding, checksum or SHA-256")
 
     data, code = segments
+    if not loader and not data_place(data.addr, len(code.data), cold):
+        raise ValueError("Invalid data address")
     if data.data.startswith(TAG):
         if (loader or not cold or len(raw) <= MAPPED_OFFSET or
                 raw[resident:MAPPED_OFFSET] != bytes([255]) * (MAPPED_OFFSET - resident) or
@@ -91,7 +105,7 @@ def decode(raw, *, loader=False, cold=False):
             raise ValueError("Invalid loader stack")
     else:
         top, start, end = struct.unpack_from("<III", code.data)
-        if (start != DRAM + ((len(data.data) + 15) & ~15) or not start < end or end % 16
+        if (start != data.addr + (len(data.data) + 15 & ~15) or not start < end or end % 16
                 or top != end + 64 + 12288 or top > (COLD_LIMIT if cold else USB_LIMIT)):
             raise ValueError("Invalid BSS or stack")
     return Image(entry, tuple(segments), resident)
@@ -159,11 +173,11 @@ def encode(elf, *, cold=False):
         text, constants = mapped[".irom"], mapped[".drom"]
         payload = text.data + constants.data
         pin = mapped_pin(payload)
-        if (segments[0].addr != DRAM or text.addr != IROM or constants.addr != DROM + len(text.data) or
+        if (text.addr != IROM or constants.addr != DROM + len(text.data) or
                 len(payload) > SLOT_SIZE - MAPPED_OFFSET or
                 not segments[0].data.startswith(TAG + bytes(36))):
             raise ValueError("Invalid mapped layout")
-        segments[0] = Segment(DRAM, pin + segments[0].data[len(pin):])
+        segments[0] = Segment(segments[0].addr, pin + segments[0].data[len(pin):])
     body = header(loader)
     for addr, data in segments:
         body += struct.pack("<II", addr, len(data)) + data

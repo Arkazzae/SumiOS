@@ -13,10 +13,10 @@ The [image tool](../../image.py) checks both envelopes, including padding, XOR c
 and appended SHA-256. It pins the length and SHA-256 of each resident
 factory image in the loader. Changing a factory pin requires rebuilding
 the loader. The package build can also boot a signed native image.
-The ROM SPI read function stages one resident image at a time in the first 128 KiB
-of application data RAM. Each loaded segment is at most 64 KiB. Only
-zeroed BSS, stack and guard may extend to the 284 KiB cold boot limit
-at 0x3fce7000. The final jump has no return address. Startup switches
+The ROM SPI read function stages one resident image at a time in the 128 KiB of
+data RAM from 0x3fca0000. Each loaded segment is at most 64 KiB. Only
+zeroed BSS, stack and guard may extend past the staging area, to the cold boot
+limit at 0x3fce7000. The final jump has no return address. Startup switches
 stacks and prepares a fresh spill frame before the first BSS write.
 That lets BSS and the stack reclaim the loader's aliased code, data and
 old stack while staying below the app ABI word at 0x3fce9700. The loader
@@ -25,10 +25,43 @@ system sets its own cache sizes and clears its planned buffers, some of
 them above that limit, after it has left the loader's stack. The
 [internal SRAM map](https://documentation.espressif.com/esp32-s3_technical_reference_manual_en.pdf#page=403)
 describes the instruction and data aliases.
-The hash covers the staged file. After checking both
-segment layouts, the fixed entry address and startup literals, the loader
-copies code into IRAM and moves data down in place. The application sets up
-its own stack and clears BSS.
+The hash covers the staged file. After checking both segment layouts, the
+fixed entry address, the data's address and the startup literals, the loader
+copies code into IRAM and moves data down. The application sets up its own
+stack and clears BSS.
+
+## Memory while loading
+
+All addresses on the data bus. The loader writes nothing outside the staging
+area before every check has passed.
+
+| Memory | What is there |
+| --- | --- |
+| 0x3fc90000 to 0x3fca0000 | The image's code, written through its instruction address 0x40380000. Its data may start above the code's end |
+| 0x3fca0000 to 0x3fcc0000 | The staged file. Its data may stay at 0x3fca0000 |
+| 0x3fcdb700 to 0x3fce2700 | The loader's code, at 0x403cb700 |
+| 0x3fce2700 to 0x3fce7700 | The loader's data and its stack |
+| From 0x3fceee34 | The ROM's own data |
+
+Code ends at 0x3fca0000 at the latest and data at 0x3fcb0000, so no image that
+the loader takes reaches the loader before the jump. After it, the system's BSS
+and stack may use the loader's memory.
+
+The data's address is the only one that comes from the image. It is read after
+the hash of the whole file, and must be:
+
+- a multiple of 64,
+- not below the end of the code: 0x3fc90000 plus the code's length, rounded up to 16,
+- not above 0x3fca0000, so that a forward copy moves the data.
+
+The BSS begins behind the data, rounded up to 16. The top of the stack is at
+most 0x3fce7000, wherever the data lies. So the size of the system's code
+window can change without a change to the loader. A loader from before this
+rule takes only 0x3fca0000, and no release had one.
+[An update](../../update/README.md) does not replace the loader, so once a
+release is out, an address outside these bounds needs an update path of its
+own. [cases.py](cases.py) lists the edges, for the loader and for the image
+tool.
 
 The package desktop and full graphics test also have [mapped sections](../mapped.ld).
 The first 44 bytes of resident data hold `S3MAP001`, a byte count and the
