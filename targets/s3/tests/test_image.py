@@ -42,6 +42,73 @@ def executable(loader=False):
     return header + bytes(40) + text + data + bss + b"Sumi" + code
 
 
+def planned(places, *, mapped=True, flags=3, name=".ram.x", kind=8):
+    """A mapped primary with NOBITS sections of a RAM plan at these (address, size)."""
+    tag = b"S3MAP001" + bytes(36) if mapped else bytes(44)
+    start = 0x3FCA0000 + ((len(tag) + 15) & ~15)
+    end = start + 32
+    irom, drom = bytes(32), bytes(16)
+    code = struct.pack("<IIII", end + 64 + 12288, start, end, 0)
+    rows = [(".data", 1, 3, 0x3FCA0000, tag), (".text", 1, 6, 0x40380000, code),
+            (".bss", 8, 3, start, end + 64 + 12288 - start)]
+    if mapped:
+        rows += [(".irom", 1, 6, 0x42100000, irom), (".drom", 1, 2, 0x3C100000 + len(irom), drom)]
+    rows += [(name, kind, flags, at, size) for at, size in places]
+    names, body = b"\0", b""
+    table = [bytes(40)]
+    for title, tag_, mode, address, content in rows + [(".shstrtab", 3, 0, 0, None)]:
+        offset_name = len(names)
+        names += title.encode() + b"\0"
+        content = names if content is None else content
+        size = content if isinstance(content, int) else len(content)
+        table.append(struct.pack("<I5I16x", offset_name, tag_, mode, address, 52 + len(body), size))
+        if not isinstance(content, int):
+            body += content
+    offset = 52 + len(body)
+    header = struct.pack("<16sHH5I6H", b"\x7fELF\1\1\1", 2, 94, 1, 0x4038000C, 0, offset, 0,
+                         52, 0, 0, 40, len(table), len(table) - 1)
+    return header + body + b"".join(table)
+
+
+class Planned(unittest.TestCase):
+    def test_in_the_data_ranges(self):
+        good = [(0x3FC88600, 16), (0x3FC8FFF0, 16), (0x3FCE9C00, 64), (0x3FCF7FF0, 16), (0x3FCA4000, 353)]
+        raw = image.encode(planned(good), cold=True)
+        # Nothing of them is loaded.
+        self.assertEqual(raw, image.encode(planned([]), cold=True))
+
+    def test_refused(self):
+        start = 0x3FCA0030  # The fixture's BSS, then its guard and stack.
+        for places, part in (
+                ([(0x3FC88000, 16)], "Invalid planned"),  # World1
+                ([(0x3FC885F0, 32)], "Invalid planned"),
+                ([(0x3FC8FFF0, 32)], "Invalid planned"),  # into resident code
+                ([(0x3FC90000, 16)], "Invalid planned"),
+                ([(0x3FCE96F0, 32)], "Invalid planned"),  # ABI word
+                ([(0x3FCF7FF0, 32)], "Invalid planned"),
+                ([(0x40374000, 16)], "Invalid planned"),
+                ([(0x3FCA4002, 16)], "Invalid planned"),
+                ([(0x3FCA0000, 16)], "overlaps"),  # .data
+                ([(start - 16, 32)], "overlaps"),
+                ([(start + 32 + 64 + 12288 - 16, 32)], "overlaps"),  # the stack's end
+                ([(0x3FCB0000, 64), (0x3FCB003C, 16)], "overlaps"),
+                ([(0x3FCB0040, 64), (0x3FCB0000, 68)], "overlaps")):
+            with self.subTest(places=places), self.assertRaisesRegex(ValueError, part):
+                image.encode(planned(places), cold=True)
+        one = [(0x3FCB0000, 64)]
+        for flags in (2, 7):
+            with self.assertRaisesRegex(ValueError, "Invalid planned"):
+                image.encode(planned(one, flags=flags), cold=True)
+        with self.assertRaisesRegex(ValueError, "outside a mapped primary"):
+            image.encode(planned(one, mapped=False), cold=True)
+        with self.assertRaises(ValueError):
+            image.encode(planned(one), cold=False)
+        with self.assertRaisesRegex(ValueError, "BSS does not match"):
+            image.encode(planned(one, name=".noinit"), cold=True)
+        with self.assertRaisesRegex(ValueError, "Expected data and code"):
+            image.encode(planned([(0x3FCB0000, b"abcd")], kind=1), cold=True)
+
+
 class Images(unittest.TestCase):
     def test_exact_bytes(self):
         for loader, expected in ((False, RAM), (True, LOADER)):

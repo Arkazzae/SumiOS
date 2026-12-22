@@ -208,6 +208,15 @@ static void loop(const char *system)
     flash[RESCUE + 64] ^= 1;
 }
 
+/* ram_start.c stops a start whose cache sizes did not take: before the first
+ * frame, so it is not confirmed, and with the cause of a fault. The factory
+ * system has no other to fall back to than the rescue. */
+static void cache_stop_alone(void)
+{
+    SAYS(POWER, "S3:primary\n");
+    SAYS(SOFTWARE, LOST "S3:rescue\n");
+}
+
 /* The factory system alone. */
 static void single(void)
 {
@@ -221,6 +230,7 @@ static void single(void)
     CHECK_EQ(s3_stops, s3_stops_word(1));
     SAYS(SOFTWARE, LOST "S3:rescue\n");
     SAYS(SOFTWARE, TIMES "S3:rescue\n");
+    cache_stop_alone();
     /* The user or the host may stop it before it is confirmed. */
     for (unsigned i = 0; i < 5; ++i)
         SAYS(i % 2 ? USB_UART : POWER, "S3:primary\n");
@@ -284,6 +294,26 @@ static void slots(char **files)
         SAYS(SOFTWARE, SLOT_A);
         SAYS(WATCHDOG, TIMES "S3:rescue\n");
     }
+    /* An accepted system whose caches do not take (ram_start.c): three such
+     * starts in a row, a fault's restart each, reach the rescue. */
+    minute();
+    SAYS(POWER, SLOT_A);
+    SAYS(SOFTWARE, SLOT_B);
+    SAYS(SOFTWARE, SLOT_A);
+    SAYS(SOFTWARE, TIMES "S3:rescue\n");
+    /* An update that does so goes back to the other slot at once. */
+    install(files[0], OTA_B, true);
+    install(files[1], OTA_A, false);
+    memset(flash + OTA_META_A + OTA_PAGE, 255, OTA_SECTOR - OTA_PAGE);
+    minute();
+    SAYS(POWER, SLOT_A);
+    SAYS(SOFTWARE, SLOT_B);
+    CHECK_EQ(s3_stops, s3_stops_word(1));
+    confirm();
+    SAYS(POWER, SLOT_B);
+    install(files[0], OTA_B, true);
+    install(files[1], OTA_A, true);
+
     /* A starts and stops later, B is not touched. */
     minute();
     stops(2, SLOT_A);

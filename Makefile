@@ -43,7 +43,7 @@ TESTS   += $(BUILD)/test_portal_store_usb
 TESTS   += $(BUILD)/test_s3_keys $(BUILD)/test_s3_launcher $(BUILD)/test_s3_loader
 TESTS   += $(BUILD)/test_s3_boot
 TESTS   += $(BUILD)/test_s3_scheduler $(BUILD)/test_s3_store $(BUILD)/test_s3_motion $(BUILD)/test_s3_battery
-TESTS   += $(BUILD)/test_s3_guard
+TESTS   += $(BUILD)/test_s3_guard $(BUILD)/test_s3_ram_start
 TESTS   += $(BUILD)/test_s3_ir $(BUILD)/test_s3_fiber $(BUILD)/test_s3_svc $(BUILD)/test_s3_svc_stack $(BUILD)/test_s3_svc_room
 TESTS   += $(BUILD)/test_s3_svc_store
 TESTS   += $(BUILD)/test_s3_svc_apps $(BUILD)/test_s3_svc_mail $(BUILD)/test_s3_svc_jobs $(BUILD)/test_s3_svc_play
@@ -100,6 +100,7 @@ test-s3-host: $(BUILD)/check_update $(BUILD)/transfer_bridge $(BUILD)/settings_i
 	$(PYTHON) -BS tests/test_s3_settings.py $(BUILD)/settings_image
 	$(PYTHON) -BS targets/s3/tests/test_transfer.py $(BUILD)/transfer_bridge
 	$(PYTHON) -B targets/s3/tests/test_image.py
+	$(PYTHON) -B targets/s3/tests/test_ramcheck.py
 	$(PYTHON) -B targets/s3/tests/test_rom.py
 
 test-s3-ota: $(BUILD)/loader_vectors.h
@@ -524,6 +525,19 @@ $(BUILD)/test_s3_display: targets/s3/tests/test_display.c targets/s3/tests/displ
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) $(SAN) -DS3_PANEL_TEST -DS3_DISPLAY_TEST -DS3_COLD_BOOT -Icomponents/board/src -o $@ $< \
 	    targets/s3/display.c targets/s3/panel.c $(OBJECTS) $(LDLIBS)
+
+# The chip's RAM ranges and the product's buffers, as the builds take them.
+$(BUILD)/ram/ram_plan.h: tools/ram/plan.py tools/ram/chip.json tools/ram/modes.json tools/ram/buffers.json
+	$(PYTHON) -B $< --write $(@D)
+
+$(BUILD)/test_s3_ram_start: targets/s3/tests/test_ram_start.c targets/s3/ram_start.c targets/s3/ram_start.h \
+                            targets/s3/ram_table.c targets/s3/ram_data.h targets/s3/flash.c targets/s3/flash.h \
+                            targets/s3/crash.c targets/s3/crash.h targets/s3/guard.h targets/s3/store.c \
+                            targets/s3/store.h \
+                            $(BUILD)/ram/ram_plan.h tests/test.h
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) $(SAN) -DS3_FLASH_STORE -DS3_GUARD -I$(BUILD)/ram -o $@ $< \
+	    targets/s3/crash.c targets/s3/store.c
 
 $(BUILD)/test_s3_speaker: targets/s3/tests/test_speaker.c targets/s3/tests/i2s_model.h \
                           targets/s3/i2s.c targets/s3/i2s.h targets/s3/speaker.c targets/s3/speaker.h \

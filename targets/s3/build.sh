@@ -36,6 +36,7 @@ for src in fiber.c fiber_s3.S svc/*.c ../../components/system/src/weather.c \
         -c "$src" -o "$out/svc/${src##*/}.o"
 done
 "$python" -B tests/test_image.py
+"$python" -B tests/test_ramcheck.py
 "$python" -B tests/test_rom.py
 "$python" -B tests/test_run.py
 

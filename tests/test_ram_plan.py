@@ -751,6 +751,45 @@ class Room(Base):
             self.assertEqual(plan.main(["--room", "1536"]), 3)
         self.assertEqual(err.getvalue(), "planner bug: chat-shown: --room changed it, and nothing covers it\n")
 
+    def test_every_kind_of_stray_change(self):
+        files = self.files(buf("sized", 64), buf("edge", 64, at=f"0x{BASE + 128 + 64 + 128:X}"))
+        model = plan.load(self.folder(files))
+        product = plan.place(model)
+        _, placed = plan.widen(model, product, 64)
+        self.assertEqual(placed["stack"], (BASE + 192, 128))
+        covered, wrong = plan.check_room(model, product, placed)
+        self.assertEqual(wrong, [])
+        # Only the size.
+        name = next(n for n in ("sized", "edge") if n not in covered)
+        at, size = placed[name]
+        self.assertEqual(plan.check_room(model, product, {**placed, name: (at, size + 4)})[1],
+                         [f"{name}: --room changed it, and nothing covers it"])
+        # edge begins where the moved stack ends: touched, not covered.
+        self.assertEqual(product["edge"][0], sum(placed["stack"]))
+        self.assertNotIn("edge", covered)
+        self.assertEqual(plan.check_room(model, product, {**placed, "edge": (0x1300, 64)})[1],
+                         ["edge: --room changed it, and nothing covers it"])
+
+    def test_a_stray_change_in_other_modes(self):
+        # other lies where the grown stack reaches, but is never alive with it or with small.
+        files = self.files()
+        files["buffers.json"]["buffers"] = [
+            buf("small", 128, ["a"], rest=True, at="0x1000"), buf("stack", 128, ["a"], at="0x1080"),
+            buf("other", 64, ["b"], at="0x1100")]
+        files["modes.json"]["one-of"] = [["a", "b"]]
+        model = plan.load(self.folder(files))
+        product = plan.place(model)
+        _, placed = plan.widen(model, product, 64)
+        covered, wrong = plan.check_room(model, product, {**placed, "other": (0x1200, 64)})
+        self.assertEqual((covered, wrong), (set(), ["other: --room changed it, and nothing covers it"]))
+
+    def test_stack_one_step_past_its_range(self):
+        end = 128 + 64 + 128
+        self.assertEqual(self.run_tool(self.files(size=end), "--room", "64")[0], 0)
+        code, _, err = self.run_tool(self.files(size=end - 1), "--room", "64")
+        self.assertEqual(code, 1, err)
+        self.assertIn("stack with --room 64 leaves its range", err)
+
     def test_the_shipped_plan(self):
         model = plan.load(TOOL.parent)
         product = plan.place(model)

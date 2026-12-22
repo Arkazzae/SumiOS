@@ -22,7 +22,9 @@ static void restore(uint32_t i, uint32_t d)
 {
     enable_i(i);
     enable_d(d);
+#ifdef __XTENSA__ /* The host test calls the transfers with a ROM of its own. */
     __asm__ volatile ("memw; isync" ::: "memory");
+#endif
 }
 
 bool s3_flash_read(unsigned offset, void *data, unsigned size)
