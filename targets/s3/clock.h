@@ -20,10 +20,21 @@ static inline unsigned s3_clock_mhz(unsigned sys, unsigned cpu)
 #if defined(S3_COLD_BOOT) || defined(S3_CLOCK_SWITCH)
 extern unsigned s3_ticks_us;
 
+/* What the chip's eFuse record asks for, and the switch with it, from RAM. */
+unsigned s3_clock_codes(void);
+unsigned s3_clock_switch(unsigned codes);
+
 /* Take the CPU from whatever the ROM left to its full speed, or to the
  * 40 MHz crystal when that fails and in the rescue. Returns the MHz it then
  * runs at, for s3_ticks_us. Call it before anything counts cycles. */
-unsigned s3_clock_start(void);
+static inline unsigned s3_clock_start(void)
+{
+#ifdef S3_RECOVERY
+    return s3_clock_switch(0);
+#else
+    return s3_clock_switch(s3_clock_codes());
+#endif
+}
 #else
 /* An image loaded over USB keeps the 40 MHz of the ROM's download mode. */
 enum { s3_ticks_us = 40 };

@@ -295,13 +295,13 @@ static void record(void)
         chip(RESET, 0xc);
         efuse(1, 2, chips[i].digital, chips[i].digital_step, chips[i].rtc, chips[i].rtc_step,
               chips[i].tested);
-        CHECK_EQ(codes(), chips[i].rtc_code << 8 | chips[i].code);
+        CHECK_EQ(s3_clock_codes(), chips[i].code ? TRIM << 16 | chips[i].rtc_code << 8 | chips[i].code : 0);
     }
     /* No record gives more than 1.3 V and one step. */
     for (int at20 = -127; at20 <= 127; at20++)
         for (int step = -63; step <= 63; step++) {
             efuse(1, 2, at20, step, 0, 0, 31);
-            int code = codes() & 31;
+            int code = s3_clock_codes() & 31;
             CHECK(code >= 15 && code <= 31);
             CHECK(10841 + 20 * at20 + (code - 20) * (211 + step) < 13000 + 211 + step);
         }
@@ -310,11 +310,11 @@ static void record(void)
         for (unsigned minor = 0; minor < 8; minor++) {
             efuse(major, minor, 0, 0, -20, 0, 23);
             bool carries = major == 1 && minor >= 1;
-            CHECK_EQ(codes(), carries ? 0x1f1a : 0);
+            CHECK_EQ(s3_clock_codes(), carries ? TRIM << 16 | 0x1f1a : 0);
         }
     efuse(1, 2, 0, 0, -20, 0, 23);
     m.major &= ~(255u << 13);           /* no trim */
-    CHECK_EQ(codes(), 0);
+    CHECK_EQ(s3_clock_codes(), 0);
 }
 
 /* Without a record, or with regulators that do not follow: 80 MHz, on the
@@ -412,14 +412,14 @@ static void rescue(void)
     };
     for (unsigned i = 0; i < sizeof from / sizeof *from; i++) {
         chip(from[i][0], from[i][1]);
-        CHECK_EQ(start(true), 40);
+        CHECK_EQ(start(0, true), 40);
         safe();
         CHECK_EQ(m.writes, 2);
         CHECK_EQ(m.period, from[i][1]);
     }
     chip(EMULATOR, 0);
     m.deaf = true;
-    CHECK_EQ(start(true), 80);
+    CHECK_EQ(start(0, true), 80);
 }
 
 /* probe() stops the system at "!clock" when it gets 0. The register pair

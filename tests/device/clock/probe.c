@@ -121,6 +121,16 @@ static void state(const char *at)
     block("bandgap", at, BAND_GAP, 9);
 }
 
+static unsigned trim(void)
+{
+    return rd(0x6000706C) >> 13 & 255;
+}
+
+static unsigned codes(void)
+{
+    return s3_clock_codes() & 0xffff;
+}
+
 /* Read only. The words around these fields are not printed. */
 static void record(void)
 {

@@ -27,9 +27,9 @@ DONE = """    while (!(rd(ANALOG_CONF) & CAL_DONE)) {
 """
 SOURCE = "        wr(SYSCLK, rd(SYSCLK) | FROM_PLL);\n"
 SPEED = "        wr(CPU_PERIOD, (rd(CPU_PERIOD) & ~(uint32_t)PERIOD) | (mhz == 240 ? 2 : 0));\n"
-SUPPLY = "    unsigned mhz = supply() ? 240 : 80;\n    bool good = pll();\n"
+SUPPLY = "    unsigned mhz = supply(code) ? 240 : 80;\n    bool good = pll();\n"
 SLAVES = "    wr(RTC_DATE, rd(RTC_DATE) & ~(uint32_t)SLAVES_OFF);\n"
-TRIM = "        !set(BAND_GAP, BAND_GAP_CODE, 255, trim()) || !set(BAND_GAP, BAND_GAP_FORCE, 64, 64) ||\n"
+TRIM = "        !set(BAND_GAP, BAND_GAP_CODE, 255, code >> 16) || !set(BAND_GAP, BAND_GAP_FORCE, 64, 64) ||\n"
 CRYSTAL = "    wr(SYSCLK, v & ~(uint32_t)DIVIDER);\n"
 MUTANTS = [
     ("divider of the ROM kept", "clock.c", CRYSTAL, ""),
@@ -62,15 +62,15 @@ MUTANTS = [
      "            crystal();\n        return mhz;\n    }\n    return now();"),
     # The supply.
     ("clock before the supply", "clock.c", SUPPLY + "    wr(ANALOG_GATE, open);\n    wr(ANALOG_ENABLE, enable);\n",
-     "    unsigned mhz = codes() ? 240 : 80;\n    bool good = pll();\n"
-     "    if (!good || mhz == 80)\n        supply();\n    wr(ANALOG_GATE, open);\n    wr(ANALOG_ENABLE, enable);\n"),
+     "    unsigned mhz = code ? 240 : 80;\n    bool good = pll();\n"
+     "    if (!good || mhz == 80)\n        supply(code);\n    wr(ANALOG_GATE, open);\n    wr(ANALOG_ENABLE, enable);\n"),
     ("no time for the supply", "clock.c", "    wait_us(40);\n", ""),
     ("slaves before the codes settled", "clock.c", "    wait_us(40);\n" + SLAVES, SLAVES + "    wait_us(40);\n"),
     ("slaves left off", "clock.c", SLAVES, ""),
     ("240 MHz without a record", "clock.c", "    if (!code)\n        return false;\n",
      "    if (!code)\n        return true;\n"),
     ("a guess without a record", "clock.c", "    if (!code)\n        return false;\n",
-     "    if (!code)\n        code = 28 << 8 | 28;\n"),
+     "    if (!code)\n        code = 73u << 16 | 28 << 8 | 28;\n"),
     ("codes that are not in force", "clock.c", " || !(rtc & digital & 0x80)", ""),
     ("a code not seen back", "clock.c", "return seen >= 0 && ((unsigned)seen & mask) == value;", "return seen >= 0;"),
     ("regulator power as it was", "clock.c", "        !set(REGULATORS, REGULATOR_POWER, 0x0c, 0) ||\n", ""),
@@ -83,13 +83,13 @@ MUTANTS = [
     ("size taken for two's complement", "clock.c", "? -size : size;", "? size - (1 << (bits - 1)) : size;"),
     ("major version ignored", "clock.c", "(rd(0x6000706C) & 3) != 1 || ", ""),
     ("minor version ignored", "clock.c", "!(rd(0x60007050) >> 24 & 7) || ", ""),
-    ("a record without its trim", "clock.c", " || !trim())", ")"),
+    ("a record without its trim", "clock.c", " || !trim)", ")"),
     # The band gap.
-    ("codes before the trim", "clock.c", TRIM, "        !set(REGULATORS, RTC_CODE, 31, code >> 8) ||\n" + TRIM),
+    ("codes before the trim", "clock.c", TRIM, "        !set(REGULATORS, RTC_CODE, 31, code >> 8 & 31) ||\n" + TRIM),
     ("no trim", "clock.c", TRIM, ""),
     ("trim not put in force", "clock.c", " || !set(BAND_GAP, BAND_GAP_FORCE, 64, 64)", ""),
     ("trim in force before it is right", "clock.c", TRIM,
-     "        !set(BAND_GAP, BAND_GAP_FORCE, 64, 64) || !set(BAND_GAP, BAND_GAP_CODE, 255, trim()) ||\n"),
+     "        !set(BAND_GAP, BAND_GAP_FORCE, 64, 64) || !set(BAND_GAP, BAND_GAP_CODE, 255, code >> 16) ||\n"),
     ("whole register for the force bit", "clock.c", "BAND_GAP_FORCE, 64, 64)", "BAND_GAP_FORCE, 255, 64)"),
     ("trim from the wrong bits", "clock.c", "rd(0x6000706C) >> 13 & 255", "rd(0x6000706C) >> 12 & 255"),
     ("probe decides by the registers alone", "runtime.c", "mhz = s3_clock_start();",

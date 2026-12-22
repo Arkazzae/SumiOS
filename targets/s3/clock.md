@@ -132,7 +132,8 @@ the result must be 26 and 31.
 ## Order of the switch
 
 It runs from RAM, before the first picture, with interrupts masked. A
-call at 240 MHz changes nothing.
+call at 240 MHz changes nothing. The codes are worked out from eFuse just
+before it, from flash: resident RAM is short.
 
 1. Source to the crystal, then divider 1. Read back. If the source did
    not move (QEMU), stop here and report what runs.

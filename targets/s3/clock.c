@@ -1,7 +1,7 @@
 /* The CPU clock at system start. Facts, sources and the reasons for this
  * order are in clock.md.
  *
- * s3_clock_start() and all it calls stay in RAM and name no address in
+ * s3_clock_switch() and all it calls stay in RAM and name no address in
  * flash; ramcheck.py holds the product to that. So it has its own access
  * to the analog bus: radio/phy/analog.c reads a table and calls through
  * pointers. start.S has masked the interrupts. */
@@ -136,19 +136,15 @@ static int code_for(int at20, int step, int voltage)
     return code;
 }
 
-/* The factory's trim of the band gap, in block versions 1.x. */
-static unsigned trim(void)
-{
-    return rd(0x6000706C) >> 13 & 255;
-}
-
 /* What this chip needs at 240 MHz: the digital code in bits 4:0, the RTC
- * code in 12:8. 0 without a usable record. A voltage is never a guess, so
- * the record must also have the band-gap trim it was measured with. */
-static unsigned codes(void)
+ * code in 12:8, the trim of the band gap in 23:16. 0 without a usable
+ * record. A voltage is never a guess, so the record must also have the trim
+ * it was measured with. The product runs this from flash (boot/mapped.ld). */
+unsigned s3_clock_codes(void)
 {
     uint32_t k = rd(0x60007054), v = rd(0x60007058);
-    if ((rd(0x6000706C) & 3) != 1 || !(rd(0x60007050) >> 24 & 7) || !trim())
+    unsigned trim = rd(0x6000706C) >> 13 & 255;
+    if ((rd(0x6000706C) & 3) != 1 || !(rd(0x60007050) >> 24 & 7) || !trim)
         return 0;                       /* block version 1.1 or a later 1.x */
     int tested = (int)(v >> 11 & 31);   /* the code that passed the test */
     int at20 = DIGITAL_AT_20 + AT_20_UNIT * offset(v, 3, 8), step = DIGITAL_STEP + offset(k, 20, 7);
@@ -160,13 +156,12 @@ static unsigned codes(void)
     int voltage = at20 + (digital - 20) * step;
     int rtc = code_for(RTC_AT_20 + AT_20_UNIT * offset(k >> 27 | v << 5, 0, 8),
                        RTC_STEP + offset(k, 13, 7), voltage - RTC_BELOW);
-    return (unsigned)(rtc << 8 | digital);
+    return trim << 16 | (unsigned)(rtc << 8 | digital);
 }
 
 /* Enough for 240 MHz before the clock goes up, as it dips then. */
-static bool supply(void)
+static bool supply(unsigned code)
 {
-    unsigned code = codes();
     if (!code)
         return false;
     int rtc = get(REGULATORS, RTC_CODE), digital = get(REGULATORS, DIGITAL_CODE);
@@ -174,10 +169,10 @@ static bool supply(void)
 #ifdef S3_CLOCK_KEEP_BAND_GAP           /* a probe that takes the trim it finds, or none */
         (get(BAND_GAP, BAND_GAP_FORCE) & ~0xbf) != 64 ||
 #else
-        !set(BAND_GAP, BAND_GAP_CODE, 255, trim()) || !set(BAND_GAP, BAND_GAP_FORCE, 64, 64) ||
+        !set(BAND_GAP, BAND_GAP_CODE, 255, code >> 16) || !set(BAND_GAP, BAND_GAP_FORCE, 64, 64) ||
 #endif
         !set(REGULATORS, REGULATOR_POWER, 0x0c, 0) ||
-        !set(REGULATORS, RTC_CODE, 31, code >> 8) || !set(REGULATORS, DIGITAL_CODE, 31, code & 31))
+        !set(REGULATORS, RTC_CODE, 31, code >> 8 & 31) || !set(REGULATORS, DIGITAL_CODE, 31, code & 31))
         return false;
     wait_us(40);
     wr(RTC_DATE, rd(RTC_DATE) & ~(uint32_t)SLAVES_OFF);
@@ -227,7 +222,7 @@ static unsigned now(void)
     return s3_clock_mhz(rd(SYSCLK), rd(CPU_PERIOD));
 }
 
-static unsigned start(bool rescue)
+static unsigned start(unsigned code, bool rescue)
 {
     if (!rescue && now() == 240)
         return 240;
@@ -235,7 +230,7 @@ static unsigned start(bool rescue)
         return now();
     uint32_t open = rd(ANALOG_GATE), enable = rd(ANALOG_ENABLE);
     /* The regulators carry 80 MHz as they are after power-on. */
-    unsigned mhz = supply() ? 240 : 80;
+    unsigned mhz = supply(code) ? 240 : 80;
     bool good = pll();
     wr(ANALOG_GATE, open);
     wr(ANALOG_ENABLE, enable);
@@ -248,12 +243,12 @@ static unsigned start(bool rescue)
     return now();
 }
 
-unsigned s3_clock_start(void)
+unsigned s3_clock_switch(unsigned codes)
 {
 #ifdef S3_RECOVERY
-    return start(true);
+    return start(codes, true);
 #else
-    return start(false);
+    return start(codes, false);
 #endif
 }
 
