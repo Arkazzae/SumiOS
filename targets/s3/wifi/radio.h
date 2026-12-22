@@ -71,6 +71,10 @@ typedef enum {
 typedef struct {
     uint8_t error;              /* s3_radio_error_t */
     uint8_t phy;                /* phy_status_t */
+    /* The PHY's own counters when the start ended, well or not. Both are 0
+     * after a clean start, and after one that was stopped on the way. */
+    uint8_t restarts;           /* 1: it had to begin again from no power */
+    uint16_t pll_retries;       /* searches of the RF PLL that were repeated */
     int8_t mac;                 /* what wifi_mac_start said */
     uint16_t slices, peak;      /* turns used, bytes of stack used */
     uint32_t longest;           /* us in the longest slice */

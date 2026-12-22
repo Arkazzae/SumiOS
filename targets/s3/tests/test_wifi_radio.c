@@ -610,6 +610,8 @@ static void second_attempt(void)
         }
         CHECK_EQ(up, 1);
         CHECK_EQ(((const phy_t *)memory)->restarts, 1);
+        CHECK_EQ(r.facts.restarts, 1);
+        CHECK_EQ(r.facts.pll_retries, late ? 0 : 2);
         CHECK(turns > 10);
         CHECK(r.facts.longest < S3_RADIO_SLICE_US + 1000);
         CHECK(air(1, 7, 100));
@@ -617,6 +619,46 @@ static void second_attempt(void)
         radio.stop(radio.driver.context);
         check_off();
     }
+}
+
+/* What a weak start leaves for a status page. */
+static void counters(void)
+{
+    /* Repeated searches: some, a restart, and one too many for the start. */
+    static const struct { unsigned bad, retries, restarts; int up; } SEARCHES[] = {
+        {0, 0, 0, 1}, {1, 1, 0, 1}, {2, 2, 0, 1}, {4, 3, 1, 1}, {6, 4, 1, -1}, {0, 0, 0, 1},
+    };
+    unsigned turns;
+    fresh();
+    for (unsigned i = 0; i < sizeof SEARCHES / sizeof *SEARCHES; i++) {
+        m.bad_searches = SEARCHES[i].bad;
+        CHECK_EQ(bring_up(&turns), SEARCHES[i].up);
+        CHECK_EQ(r.facts.pll_retries, SEARCHES[i].retries);
+        CHECK_EQ(r.facts.restarts, SEARCHES[i].restarts);
+        /* Of the start only, and they outlive the lent memory. */
+        if (SEARCHES[i].up > 0) {
+            m.bad_searches = 1;
+            radio.driver.set_channel(radio.driver.context, 6);
+        }
+        radio.stop(radio.driver.context);
+        memset(memory, FILL, sizeof memory);
+        CHECK_EQ(r.facts.pll_retries, SEARCHES[i].retries);
+        CHECK_EQ(r.facts.restarts, SEARCHES[i].restarts);
+        m.bad_searches = 0;
+    }
+    /* A start that is stopped, or refused, does not keep the numbers before it. */
+    m.bad_searches = 2;
+    CHECK_EQ(bring_up(&turns), 1);
+    radio.stop(radio.driver.context);
+    CHECK_EQ(radio.start(radio.driver.context, memory, radio.memory), 0);
+    radio.stop(radio.driver.context);
+    CHECK_EQ(r.facts.pll_retries, 0);
+    m.bad_searches = 2;
+    CHECK_EQ(bring_up(&turns), 1);
+    radio.stop(radio.driver.context);
+    CHECK_EQ(r.facts.pll_retries, 2);
+    CHECK_EQ(radio.start(radio.driver.context, NULL, 0), -1);
+    CHECK_EQ(r.facts.pll_retries, 0);
 }
 
 /* Something writes over the stack between two slices. Last, because the
@@ -641,6 +683,7 @@ int main(void)
     stop_in_the_middle();
     start_failures();
     second_attempt();
+    counters();
     overflow();
     retune();
 #if S3_WIFI_TX

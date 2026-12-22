@@ -307,6 +307,13 @@ static int begin(s3_radio_t *r, void *memory, size_t size)
     return 0;
 }
 
+static void count(s3_radio_t *r)
+{
+    const phy_t *phy = &r->lent->phy;
+    r->facts.restarts = (uint8_t)phy->restarts;
+    r->facts.pll_retries = (uint16_t)phy->pll_retries;
+}
+
 static int start(void *context, void *memory, size_t size)
 {
     s3_radio_t *r = context;
@@ -326,11 +333,14 @@ static int start(void *context, void *memory, size_t size)
         return 0;
     r->facts.phy = (uint8_t)f->result;
     r->facts.peak = (uint16_t)s3_fiber_peak(f);
+    count(r);
     if (r->refused)
         return failed(r, S3_RADIO_NOT_QUIET);
     if (f->result != PHY_OK && f->result != PHY_UNMEASURED)
         return failed(r, S3_RADIO_PHY);
-    if (!listen(r))
+    bool up = listen(r);
+    count(r); /* It has tuned once more. */
+    if (!up)
         return failed(r, S3_RADIO_OK);
     return r->refused ? failed(r, S3_RADIO_NOT_QUIET) : 1;
 }
