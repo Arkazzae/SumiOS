@@ -1232,11 +1232,12 @@ measures how long the module is busy in the first 2 ms of an event. Before
 the trials it searches all 85 frequencies one by one and records each
 window and its time. At the end the memory gets back what it held.
 
-If `core_1` has fewer than 10 good PDUs, three more trials follow: the upper half of
+If `core_1` has fewer than 10 good PDUs on any channel, three more trials follow: the upper half of
 `0x6003509C` at `0x0C80`, bit 29 of `0x6000E0C4` clear, and both. The library
 sets them with the hardware's choice of frequency `[static]`
 `set_chan_freq_hw_init`. Our PHY leaves the first at 0, because Wi-Fi
-was deaf with it. Both are put back.
+was deaf with it. Both are put back. One channel alone proves nothing: a PLL that
+nobody moves still stands where the last search left it, and that is right for 39.
 
 The rule, written before the run:
 
@@ -1247,7 +1248,7 @@ The rule, written before the run:
 | `false_entries` has no good PDU, and the PLL stood at 2441 MHz | The core loads this memory, and `core_1` heard through our entries |
 | `receive_2` and `receive_6` have no good PDU, and the module stood on the channel and 4 MHz above it | Bits 23:20 are the step for receiving |
 | `transmit_4` has 60 % of the mean | Bits 19:16 do nothing in reception. That they are the step for transmitting stays `[hypothesis]` |
-| `core_1` is silent and a further trial hears | That word is needed. It goes into the driver only after a second run |
+| `core_1` misses a channel, and a further trial hears at least 5 good PDUs on each | That word is needed. It goes into the driver only after a second run |
 | Anything else | Nothing goes into the driver |
 
 Interpolation between searched frequencies is allowed later only if, from
