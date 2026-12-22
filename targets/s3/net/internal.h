@@ -16,9 +16,10 @@ typedef struct {
     uint8_t bytes[HEADER + BODY];
     char path[PORTAL_PATH_MAX + 1], agent[128];
     os_file_t *file;
+    const uint8_t *page; /* What follows the bytes when it is no file. */
     unsigned used, at, left, expected;
     uint32_t file_left;
-    enum { HEADERS, PAIR, UPLOAD, REPLY } state;
+    enum { HEADERS, PAIR, UPLOAD, SERVICE, REPLY } state;
     int session;
     uint8_t hash[32];
 } http_t;

@@ -119,6 +119,16 @@ s3_apps_open_t s3_apps_open(int k, uint8_t *work, const os_app_t **app,
 
 /* Whether these are the id, size and SHA-256 of an official package. */
 bool s3_apps_official(const char *id, uint32_t size, const uint8_t sha256[32]);
+/* The packages in flash from page *page on, which moves past the one that
+ * is returned. NULL after the last. Only headers are checked, no memory is
+ * used and nothing is written, so this works while the Portal has the
+ * board's memory and the list above is empty. */
+const os_package_t *s3_apps_next(unsigned *page);
+/* Whether a package in flash is official. Reads all of it. */
+bool s3_apps_genuine(const os_package_t *package);
+/* The network section of a package and the most bytes it can have, or
+ * NULL. rules_section checks what is there. */
+const char *s3_apps_network(const os_package_t *package, size_t *room);
 /* Writes a whole official package from memory to free pages, in place of
  * another version of the app. `package` is not the board's memory. */
 s3_apps_open_t s3_apps_install(const uint8_t *package, uint32_t size);

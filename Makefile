@@ -308,18 +308,29 @@ $(BUILD)/test_s3_ip_tls: targets/s3/tests/test_ip_tls.c targets/s3/tls/client.c 
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) $(SAN) $(OPENSSL_FLAGS) -Itargets/s3/tls -o $@ $< targets/s3/tls/client.c targets/s3/tests/tls_chain.c $(filter-out targets/s3/boot/loader/sha256.c,$(S3_TLS)) $(S3_IP) -lssl -lcrypto
 
-$(BUILD)/s3_page.h: targets/s3/net/page.py targets/s3/net/index.html version.txt
+$(BUILD)/s3_page.h: targets/s3/net/page.py targets/s3/net/index.html version.txt \
+                   $(addprefix components/portal/,extensions.json text/en.json text/pl.json web/dom.js web/account-form.js) \
+                   $(wildcard apps/*/app.json)
 	@mkdir -p $(@D)
 	$(PYTHON) -BS $< $@
 
-$(BUILD)/net_bridge: targets/s3/tests/net_bridge.c $(S3_NCM) $(S3_FILES) $(BUILD)/s3_page.h \
+# The Portal with the real account files, forms and direct.c. Its heap goes
+# to the room as on the board.
+S3_SETTINGS := $(addprefix targets/s3/svc/,settings.c access.c accounts.c rules.c room.c glue.c) \
+               targets/s3/card/apps.c targets/s3/boot/catalog/gate.c targets/s3/fiber.c targets/s3/tests/fiber_host.c \
+               components/system/src/library.c components/system/src/catalog.c
+$(BUILD)/net_bridge: targets/s3/tests/net_bridge.c $(S3_SETTINGS) components/system/src/direct/direct.c \
+                     $(wildcard targets/s3/svc/*.h) targets/s3/fiber.h $(S3_NCM) $(S3_FILES) $(BUILD)/s3_page.h \
                      $(wildcard targets/s3/net/*.[ch] targets/s3/ip/*.[ch] targets/s3/card/*.h) $(HEADERS) \
                      targets/s3/boot/loader/sha256.c targets/s3/boot/loader/sha256.h \
                      targets/s3/vault.h targets/s3/civil.h targets/s3/tests/files_disk.h \
                      targets/s3/net/usb_dhcp.h components/portal/src/utf8.h \
                      $(addprefix components/portal/src/,auth.c request.c name.c json.c mdns.c) \
                      components/update/src/json.c
-	$(CC) $(CFLAGS) $(SAN) -DS3_FILE_TEST -Icomponents/portal/src -I$(BUILD) -o $@ $(filter-out targets/s3/ip/opencores.c,$(filter %.c,$^))
+	$(CC) $(CFLAGS) $(SAN) -Dcalloc=svc_direct_calloc -Dmalloc=svc_direct_malloc -Dfree=svc_direct_free \
+	    -c components/system/src/direct/direct.c -o $@_direct.o
+	$(CC) $(CFLAGS) $(SAN) -DS3_FILE_TEST -Icomponents/portal/src -Icomponents/system/src/direct -I$(BUILD) -o $@ \
+	    $(filter-out targets/s3/ip/opencores.c %/direct.c,$(filter %.c,$^)) $@_direct.o
 
 $(BUILD)/transfer_bridge: targets/s3/tests/transfer_bridge.c $(S3_FILES) targets/s3/transfer.c targets/s3/transfer.h \
                          targets/s3/boot/loader/sha256.c targets/s3/tests/card_model.h targets/s3/tests/files_disk.h \

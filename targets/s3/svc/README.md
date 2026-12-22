@@ -207,11 +207,13 @@ Built with the native flags (`-Os`, Xtensa GCC 15.2). Sizes are from
 | `svc/board.c` | 180 | 0 |
 | `svc/app_store.c` | 4,233 | 768 |
 | `svc/system_update.c` | 3,396 | 718 |
-| `svc/glue.c` | 409 | 36 |
+| `svc/glue.c` | 429 | 36 |
 | `svc/chat.c` | 2,136 | 371 |
 | `svc/jobs.c` | 1,524 | 20 |
-| `svc/app_http.c` | 1,582 | 0 |
-| `svc/accounts.c` | 2,185 | 4 |
+| `svc/app_http.c` | 1,166 | 0 |
+| `svc/access.c` | 1,498 | 0 |
+| `svc/accounts.c` | 2,418 | 4 |
+| `svc/settings.c` | 2,461 | 0 |
 | `svc/card.c` | 534 | 140 |
 
 `room.c` holds the one connection, 24,272 bytes and mostly the TLS
@@ -383,7 +385,7 @@ The largest BSS users of the board with Weather linked, from
 
 | Symbol | File | Bytes | What it is | Shared |
 |---|---|---:|---|---|
-| `page` | `app_host.c` | 65,536 | the app page | The open app (up to 48 KiB) and above it the service room's loan, or with no app open the shell's frame (56,896), the Portal (59,116), SD and USB staging or the tour. |
+| `page` | `app_host.c` | 65,536 | the app page | The open app (up to 48 KiB) and above it the service room's loan, or with no app open the shell's frame (56,896), the Portal (59,132), SD and USB staging or the tour. |
 | `pixels` | `desktop.c` | 65,280 | the panel's frame buffer | Drawn every frame. The store borrows it to mount at boot. |
 | `p` | `playback.c` | 49,000 | the music player and MP3 decoder | In use while music plays, over the shell and every app. |
 | `pool` | `svc/room.c` | 24,272 | the service connection | Room |
@@ -412,10 +414,10 @@ spare BSS next to a connection. Places that could hold it:
 * **The app page.** With an app open, the page above the app's own
   memory is free: 65,464 bytes above Weather, 46,576 above News, 46,688
   above Chat, 25,188 above Nami. With no app open the shell's frame
-  leaves 8,640 bytes and the Portal 6,420, less than one record buffer.
+  leaves 8,640 bytes and the Portal 6,404, less than one record buffer.
   Services also run with no app open (the Store, the update), and a
   Weather fiber outlives the app that asked (`app_hold` is a stand-in).
-* **Sharing with the Portal.** The Portal takes 59,116 of the page
+* **Sharing with the Portal.** The Portal takes 59,132 of the page
   whenever the cable is up, and only with no app open.
 * **The player buffer.** Music plays over everything, including while
   a forecast loads.
@@ -784,7 +786,7 @@ app: `os_request`, `os_response`, `os_cancel`, `interrupted` and
   otherwise waits about a second for the service link.
 
 Not ported: the paired browser's jobs (`connect_service`), as the native
-Portal does not ask for them. `play` stays refused to apps, as in the
+Portal asks only for [accounts](#accounts-in-the-usb-portal). `play` stays refused to apps, as in the
 release.
 
 [`accounts.c`](accounts.c) keeps the release's private files on the
@@ -823,9 +825,10 @@ which has no I/O, so the simulator refuses with the same code.
   the fields. Any change of the section asks again. Only official
   packages start, so the id alone names the file. Before packages of
   other sources may start, the source has to go into that name.
-* **`access_agree` and `access_remove`** ([`access.h`](access.h)) have no
-  caller yet. Until the Portal or a screen asks the owner, every request
-  is `OS_DENIED`.
+* **The owner's word** ([`access.c`](access.c)) comes from the form in the
+  USB Portal. Until then every request is `OS_DENIED`. Beside the account
+  lies `/accounts/<app>.had`, the section agreed to, so that the form can
+  show what an update changed. It decides nothing.
 * **Before a byte leaves** the hosts, the header lines and the auth header
   are checked against one reading of that file. A refused request opens no
   connection and asks no DNS question.
@@ -842,6 +845,34 @@ every turn, and looks for the token in the lent page after each case.
 [`test_rules.c`](../tests/test_rules.c) covers the rules. The QEMU test
 makes the requests of a [small app](../../../tests/device/svc_qemu/app)
 with the hosts and the account of its package.
+
+## Accounts in the USB Portal
+
+[`settings.c`](settings.c) answers the forms of the [USB
+Portal](../net/README.md): the list of installed official apps with an
+account, and one request each to read, agree, save and forget.
+
+* **The seven services** go through `direct_run` with the release's
+  `settings` and `save`. Its accounts are leases, so the end of the
+  connection's own buffer is lent to the room for that one call, which
+  never parks. `glue.c` takes them off a fiber with `svc_room_scratch`.
+* **Apps with a `network` section** get the section and the values as
+  JSON, never a secret. The form sends back the digest of the section it
+  showed. If the package changed meanwhile, the word does not count.
+* **A secret stays with its server.** When the owner changes a server
+  that gets the account, every secret has to be typed again or cleared,
+  as the release does for the services.
+* **Which apps**: `s3_apps_next` walks the packages in flash and
+  `s3_apps_genuine` hashes the few with an account. The library's own
+  list is empty while the Portal has the page. An app that is only on the
+  card shows up after it was opened once.
+
+Nothing calls `access_remove` when an app goes, because the native
+system cannot remove an app yet. The form can forget the account.
+
+[`test_net.py`](../tests/test_net.py) runs all of it over the simulated
+cable with the FAT fixture, and [`test_files.c`](../tests/test_files.c)
+the texts and the files.
 
 ## Mail and FTP
 

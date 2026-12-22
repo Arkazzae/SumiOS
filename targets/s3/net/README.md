@@ -21,7 +21,14 @@ plaintext HTTP. Keep the computer's connection sharing turned off.
 3. Open a folder, select a file to download, or upload a file with a
    new name. The browser lists 20 entries at a time. An unfinished
    upload stays out of the directory. Existing files are preserved.
-4. Sign out to end one session. Esc on the Cardputer ends every session,
+4. **App accounts** has a form for each installed app that needs one: Mail,
+   Nami, News, GitHub, Docker, FTP and SSH, and every app that
+   [declares its hosts](../../../docs/reference/app-json.md#network).
+   For such an app it says where the app connects, asks for your consent,
+   and says what changed when an update asks again. A saved password is
+   never sent back. An app that is only on the card is listed after you
+   opened it once.
+5. Sign out to end one session. Esc on the Cardputer ends every session,
    clears the working buffers and returns to microSD. G0 returns home.
    The host may assign a different name to the restored serial port.
 
@@ -60,11 +67,16 @@ to use [serial transfer](../transfer.md).
   1460-byte receive and transmit buffers, so at most one segment is in
   flight. Each connection carries one HTTP request. The answer leaves
   with the ACK of the request. The [scheduler](../runtime.c) polls USB
-  during the foreground session. The network state takes 59,116 of the
+  during the foreground session. The network state takes 59,132 of the
   65,536 bytes in the page it shares with apps, shell graphics and
   package staging.
 * [HTTP](http.c) supports the embedded English and Polish page, hello,
-  pairing, status, logout, directory listings and file GET and PUT.
+  pairing, status, logout, directory listings, file GET and PUT, and
+  the [accounts of apps](../svc/README.md#accounts-in-the-usb-portal)
+  through `/api/apps` and `/api/service`, both only for a paired session.
+  [`page.py`](page.py) puts the full Portal's
+  [account form](../../../components/portal/web/account-form.js) and its
+  texts into the one page, which is sent from flash.
   Uploads need a length. Renaming, overwriting, deleting, app windows,
   remote control, system updates and the browser Store are unavailable.
   The [full Portal](../../../docs/portal.md) still uses the release stack.
@@ -82,6 +94,12 @@ A [local peer](../tests/test_net.py) sends Ethernet through the simulated
 controller and verifies checksums, pairing, refusal of invalid requests,
 retransmission, interrupted uploads and CLI transfers on a FAT32 fixture.
 The tests never connect to the host's network or a physical card.
+
+[`portal.test.cjs`](../tests/portal.test.cjs) opens the page in a browser
+against the same bridge, in English and Polish at 360 and 1280 pixels:
+consent, saved secrets, a changed app, forgetting, a service's profiles,
+and that nothing is cut off. It needs Playwright and is run by hand, like
+the browser tests of the full Portal.
 
 `make test-s3-apps` boots [a separate QEMU disk](../boot/portal_session.c),
 opens the Portal through the keyboard, pairs over USB, checks code rotation

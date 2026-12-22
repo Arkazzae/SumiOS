@@ -7,6 +7,7 @@
 #include "sumios/connect.h"
 #include "sumios/http.h"
 #include "sumios/weather.h"
+#include "settings.h"
 #include <string.h>
 
 int os_request(const char *action, const void *input, size_t length, size_t limit)
@@ -47,6 +48,26 @@ bool os_account(const char *field, char *out, size_t capacity)
     if (out && capacity)
         out[0] = 0;
     return false;
+}
+
+/* The Portal's list of accounts is empty in such a build. */
+int settings_apps(uint8_t *memory, size_t room, size_t at)
+{
+    static const char none[] = "{\"apps\":[]}";
+    if (at > room || room - at < sizeof none)
+        return OS_TOO_LARGE;
+    memcpy(memory + at, none, sizeof none);
+    return sizeof none - 1;
+}
+
+int settings_call(uint8_t *memory, size_t room, size_t size, size_t at, bool *json)
+{
+    (void)memory;
+    (void)room;
+    (void)size;
+    (void)at;
+    *json = false;
+    return OS_DENIED;
 }
 
 static os_weather_state_t weather = OS_WEATHER_IDLE;

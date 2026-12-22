@@ -5,7 +5,10 @@
 #include "portal/json.h"
 #include "portal/request.h"
 #include "portal/private.h"
+#include "../svc/settings.h"
+#include "../vault.h"
 #include "s3_page.h"
+#include "sumios/connect.h"
 #include <stdio.h>
 #include <strings.h>
 
@@ -20,6 +23,9 @@ void http_cancel(http_t *h)
     if (h->file)
         os_close(h->file); /* A temporary chain has no public directory entry. */
     h->file = NULL;
+    /* Part of an account that will not be saved. */
+    if (h->state == SERVICE)
+        vault_wipe(h->bytes, h->used);
 }
 
 static void reply(http_t *h, const char *status, const char *type, unsigned size, const char *extra)
@@ -178,6 +184,36 @@ static void list(http_t *h, const portal_route_t *r)
         json(h, "200 OK", n, "");
 }
 
+_Static_assert(SETTINGS_ROOM <= HEADER + BODY, "the Portal's forms work in one connection");
+
+/* The answer of settings.h, or its error in the words of the full Portal. */
+static void settled(http_t *h, int n, bool is_json)
+{
+    if (n >= 0) {
+        reply(h, "200 OK", is_json ? "application/json" : "application/octet-stream", n, "");
+        return;
+    }
+    portal_json_t w;
+    portal_json_start(&w, h->bytes + HEADER, BODY);
+    portal_json_object(&w);
+    portal_json_key(&w, "error");
+    portal_json_string(&w, "service");
+    portal_json_key(&w, "code");
+    portal_json_int(&w, n);
+    portal_json_close(&w);
+    json(h, "409 Conflict", portal_json_end(&w), "");
+}
+
+/* The accounts are on the card, and without one a form would look empty. */
+static bool card(http_t *h)
+{
+    os_entry_t e;
+    if (os_look("/", &e) || os_error() != OS_NO_CARD)
+        return true;
+    storage_error(h);
+    return false;
+}
+
 static void files(http_t *h, const portal_route_t *r, bool length)
 {
     size_t n = 0;
@@ -319,7 +355,8 @@ static void headers(s3_net_t *net, http_t *h)
         return error(h, "401 Unauthorized", "auth");
     if (h->session >= 0)
         memcpy(h->hash, net->auth.sessions[h->session].hash, sizeof h->hash);
-    if (h->expected && r.handler != PORTAL_PAIR && r.handler != PORTAL_FILE_PUT)
+    if (h->expected && r.handler != PORTAL_PAIR && r.handler != PORTAL_FILE_PUT &&
+        r.handler != PORTAL_SERVICE)
         return invalid(h);
 
     char *body = (char *)h->bytes + HEADER;
@@ -327,9 +364,9 @@ static void headers(s3_net_t *net, http_t *h)
     case PORTAL_STATIC:
         if (strcmp(target, "/"))
             return error(h, "404 Not Found", "missing");
-        _Static_assert(sizeof page_html <= BODY, "USB portal page too large");
-        memcpy(body, page_html, sizeof page_html - 1);
-        return reply(h, "200 OK", "text/html; charset=utf-8", sizeof page_html - 1,
+        h->page = page_html;
+        h->file_left = sizeof page_html - 1;
+        return reply(h, "200 OK", "text/html; charset=utf-8", 0,
             "Content-Security-Policy: default-src 'none'; script-src 'sha256-" PAGE_DIGEST
             "'; connect-src 'self'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'\r\n");
     case PORTAL_HELLO: case PORTAL_STATUS: {
@@ -344,6 +381,22 @@ static void headers(s3_net_t *net, http_t *h)
             return invalid(h);
         h->state = PAIR;
         h->used = 0;
+        return;
+    case PORTAL_APPS:
+        if (verb != PORTAL_GET) /* Opening an app is not here. */
+            return error(h, "404 Not Found", "missing");
+        if (card(h))
+            settled(h, settings_apps(h->bytes, sizeof h->bytes, HEADER), true);
+        return;
+    case PORTAL_SERVICE:
+        if (!h->expected)
+            return invalid(h);
+        if (h->expected >= SETTINGS_BODY)
+            return settled(h, OS_TOO_LARGE, false);
+        if (card(h)) {
+            h->state = SERVICE;
+            h->used = 0;
+        }
         return;
     case PORTAL_LOGOUT: case PORTAL_LOGOUT_ALL:
         if (r.handler == PORTAL_LOGOUT_ALL)
@@ -384,14 +437,14 @@ void http_input(s3_net_t *net, http_t *h, const uint8_t *data, unsigned size)
             headers(net, h);
         }
     }
-    if (h->state == PAIR || h->state == UPLOAD) {
+    if (h->state == PAIR || h->state == UPLOAD || h->state == SERVICE) {
         if (size > h->expected - h->used)
             return invalid(h);
+        if (h->state != PAIR && !current(net, h)) {
+            h->session = -1;
+            return error(h, "401 Unauthorized", "auth");
+        }
         if (h->state == UPLOAD) {
-            if (!current(net, h)) {
-                h->session = -1;
-                return error(h, "401 Unauthorized", "auth");
-            }
             if (size && !os_write(h->file, data, size))
                 return storage_error(h);
         } else {
@@ -399,9 +452,13 @@ void http_input(s3_net_t *net, http_t *h, const uint8_t *data, unsigned size)
         }
         h->used += size;
         if (h->used == h->expected) {
-            if (h->state == UPLOAD)
+            if (h->state == UPLOAD) {
                 finish_upload(h);
-            else
+            } else if (h->state == SERVICE) {
+                bool is_json;
+                int n = settings_call(h->bytes, sizeof h->bytes, h->used, HEADER, &is_json);
+                settled(h, n, is_json);
+            } else
                 pair(net, h);
         }
     }
@@ -416,8 +473,12 @@ int http_output(s3_net_t *net, http_t *h, uint8_t *out, unsigned room)
     h->left -= n;
     h->at += n;
     unsigned take = h->file_left < room - n ? h->file_left : room - n;
-    if (take && os_read(h->file, out + n, take) != take)
+    if (take && h->page) {
+        memcpy(out + n, h->page, take);
+        h->page += take;
+    } else if (take && os_read(h->file, out + n, take) != take) {
         return -1;
+    }
     h->file_left -= take;
     if (!h->file_left)
         http_cancel(h);

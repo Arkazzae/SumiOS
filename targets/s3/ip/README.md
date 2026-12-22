@@ -118,7 +118,7 @@ Sizes for the Xtensa build at `-Os`:
 
 A connection also needs the receive and transmit buffers its owner
 passes in. Any sizes work. The stack holds no static data. The Portal
-puts its whole network state in the 64 KiB shared page: 59,116 bytes
+puts its whole network state in the 64 KiB shared page: 59,132 bytes
 with the USB function, three connections with 1,460-byte buffers and
 their HTTP state. An app that runs while the stack is up owns that page,
 so a client stack for apps needs memory of its own.

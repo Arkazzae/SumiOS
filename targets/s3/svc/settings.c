@@ -1,0 +1,243 @@
+/* The Portal's side of the account files. See settings.h. */
+#include "settings.h"
+#include "access.h"
+#include "direct.h"
+#include "room.h"
+#include "../card/apps.h"
+#include "../vault.h"
+#include "portal/json.h"
+#include "sumios/connect.h"
+#include "sumios/system.h"
+
+typedef struct {
+    const os_package_t *package;
+    const char *section; /* NULL for a service. */
+    size_t size;
+    char digest[RULES_DIGEST + 1];
+} account_t;
+
+/* An app with an account and a package from an official source. Only an
+ * official id names one app, and the files are named by it. The hash is
+ * last, because it reads the whole package. */
+static bool has_account(const os_package_t *p, account_t *a)
+{
+    size_t room;
+    *a = (account_t){.package = p};
+    if (!direct_app(p->id)) {
+        a->section = s3_apps_network(p, &room);
+        a->size = a->section ? rules_section(a->section, room) : 0;
+        if (!a->size)
+            return false;
+    }
+    if (!s3_apps_genuine(p))
+        return false;
+    if (a->section)
+        access_digest(a->section, a->size, a->digest);
+    return true;
+}
+
+static bool find(const char *id, account_t *a)
+{
+    const os_package_t *p;
+    for (unsigned page = 0; (p = s3_apps_next(&page));)
+        if (eq(p->id, id) && has_account(p, a))
+            return true;
+    return false;
+}
+
+int settings_apps(uint8_t *memory, size_t room, size_t at)
+{
+    if (room < at + RULES_ACCOUNT)
+        return OS_TOO_LARGE;
+    char *file = (char *)memory + room - RULES_ACCOUNT;
+    portal_json_t w;
+    portal_json_start(&w, memory + at, room - RULES_ACCOUNT - at);
+    portal_json_object(&w);
+    portal_json_key(&w, "apps");
+    portal_json_array(&w);
+    const os_package_t *p;
+    account_t a;
+    for (unsigned page = 0; (p = s3_apps_next(&page));) {
+        if (!has_account(p, &a))
+            continue;
+        portal_json_object(&w);
+        portal_json_key(&w, "id");
+        portal_json_string(&w, p->id);
+        portal_json_key(&w, "name");
+        portal_json_string(&w, catalog_name(p, os_language()));
+        portal_json_key(&w, "account");
+        portal_json_string(&w, a.section ? "app" : "service");
+        if (a.section) {
+            portal_json_key(&w, "agreed");
+            portal_json_bool(&w, access_load(p->id, file, RULES_ACCOUNT) > 0 &&
+                                     rules_agreed(file, a.digest));
+        }
+        portal_json_close(&w);
+    }
+    vault_wipe(file, RULES_ACCOUNT);
+    portal_json_close(&w);
+    portal_json_close(&w);
+    size_t n = portal_json_end(&w);
+    return n ? (int)n : OS_TOO_LARGE;
+}
+
+/* The strings of a section, which the page takes apart. */
+static void parts(portal_json_t *w, const char *key, const char *section)
+{
+    portal_json_key(w, key);
+    portal_json_array(w);
+    for (const char *p = section; *p; p += strlen(p) + 1)
+        portal_json_string(w, p);
+    portal_json_close(w);
+}
+
+static size_t describe(const account_t *a, const char *state, const char *file, const char *before,
+                       uint8_t *out, size_t room)
+{
+    portal_json_t w;
+    portal_json_start(&w, out, room);
+    portal_json_object(&w);
+    portal_json_key(&w, "digest");
+    portal_json_string(&w, a->digest);
+    portal_json_key(&w, "state");
+    portal_json_string(&w, state);
+    parts(&w, "section", a->section);
+    if (before)
+        parts(&w, "before", before);
+    /* First the values that may be shown, then the names of the others. */
+    for (int hidden = 0; hidden < 2; ++hidden) {
+        portal_json_key(&w, hidden ? "stored" : "values");
+        if (hidden)
+            portal_json_array(&w);
+        else
+            portal_json_object(&w);
+        for (const char *p = a->section; *p == 'f'; p += strlen(p) + 1) {
+            char name[RULES_FIELD + 1];
+            size_t length = strcspn(p + 1, "?!*"), size;
+            bool secret;
+            const char *value = rules_value(file, p + 1, length, &size, &secret);
+            if (!value || (secret || rules_field(a->section, p + 1, length) & RULES_SECRET) != hidden)
+                continue;
+            memcpy(name, p + 1, length);
+            name[length] = 0;
+            if (hidden) {
+                portal_json_string(&w, name);
+            } else {
+                portal_json_key(&w, name);
+                portal_json_bytes(&w, value, size);
+            }
+        }
+        portal_json_close(&w);
+    }
+    portal_json_close(&w);
+    return portal_json_end(&w);
+}
+
+static int show(const account_t *a, uint8_t *memory, size_t room, size_t at)
+{
+    char *before = (char *)memory + room - (RULES_SECTION + 1);
+    char *file = before - RULES_ACCOUNT;
+    int n = access_load(a->package->id, file, RULES_ACCOUNT);
+    if (n < 0)
+        file[0] = 0;
+    const char *state = n == -2 ? "broken" : rules_agreed(file, a->digest) ? "agreed"
+                      : !strncmp(file, "agreed ", 7) ? "changed" : "new";
+    bool old = eq(state, "changed") && access_before(a->package->id, file, before);
+    room = (size_t)((uint8_t *)file - memory) - at;
+    size_t size = describe(a, state, file, old ? before : NULL, memory + at, room);
+    /* The longest of everything may not fit with the old section. */
+    if (!size && old)
+        size = describe(a, state, file, NULL, memory + at, room);
+    return size ? (int)size : OS_TOO_LARGE;
+}
+
+static int agree(const account_t *a, const char *rest, uint8_t *memory, size_t room)
+{
+    char *file = (char *)memory + room - RULES_ACCOUNT, *text = file - RULES_ACCOUNT;
+    const char *id = a->package->id;
+    /* The owner read a section with this digest, and no other counts. */
+    size_t n = strcspn(rest, "\n");
+    if (n != RULES_DIGEST || memcmp(rest, a->digest, n))
+        return OS_CHANGED;
+    rest += n + (rest[n] == '\n');
+    int have = access_load(id, file, RULES_ACCOUNT);
+    if (have == -2)
+        return OS_FAILED_REQUEST;
+    if (have < 0)
+        file[0] = 0;
+    bool agreed = rules_agreed(file, a->digest);
+    int e = access_form(a->section, file, rest, text);
+    if (e)
+        return e;
+    if (strcmp(file, text) && !access_store(id, text))
+        return OS_FAILED_REQUEST;
+    return agreed || access_agree(id, a->section, a->size, file) ? 0 : OS_FAILED_REQUEST;
+}
+
+/* A service's own dispatcher. It takes its accounts from the room, so the
+ * end of the memory is lent for this one call, which never parks. */
+static int service(const char *id, const char *action, char *rest, uint8_t *memory, size_t room,
+                   size_t at)
+{
+    bool saving = eq(action, "save");
+    if (!saving && !eq(action, "settings"))
+        return OS_DENIED;
+    size_t used = saving ? SETTINGS_BODY : at + CONFIG_BYTES;
+    used += -(uintptr_t)(memory + used) & 15;
+    if (used >= room || svc_room_stats().lent)
+        return OS_IN_USE;
+    svc_room_lend(memory + used, (room - used) & ~(size_t)15);
+    /* The text that save reads is where settings writes, and save answers
+     * without a word. */
+    char none[1];
+    direct_t d = {.app = id, .action = action, .input = rest,
+                  .out = saving ? none : (char *)memory + at,
+                  .limit = saving ? 0 : CONFIG_BYTES - 1, .portal = true};
+    int r = direct_run(&d);
+    /* Every lease went back, so the first call is enough. */
+    return svc_room_recall() ? r : OS_FAILED_REQUEST;
+}
+
+static char *word(char **rest, char *out, size_t cap)
+{
+    size_t n = strcspn(*rest, "\n");
+    if (n >= cap)
+        return NULL;
+    memcpy(out, *rest, n);
+    out[n] = 0;
+    *rest += n + ((*rest)[n] == '\n');
+    return out;
+}
+
+static int call(uint8_t *memory, size_t room, size_t size, size_t at, bool *json)
+{
+    char id[sizeof ((os_package_t *)0)->id], action[12], *rest = (char *)memory;
+    if (room < SETTINGS_ROOM || size > SETTINGS_BODY - 1)
+        return OS_TOO_LARGE;
+    memory[size] = 0;
+    account_t a;
+    if (memchr(memory, 0, size) || !word(&rest, id, sizeof id) || !word(&rest, action, sizeof action) ||
+        !find(id, &a))
+        return OS_DENIED;
+    if (!a.section)
+        return service(id, action, rest, memory, room, at);
+    if (eq(action, "access")) {
+        *json = true;
+        return show(&a, memory, room, at);
+    }
+    if (eq(action, "agree"))
+        return agree(&a, rest, memory, room);
+    if (eq(action, "forget"))
+        return access_remove(id) ? 0 : OS_FAILED_REQUEST;
+    return OS_DENIED;
+}
+
+int settings_call(uint8_t *memory, size_t room, size_t size, size_t at, bool *json)
+{
+    *json = false;
+    int n = call(memory, room, size, at, json);
+    size_t end = at + (n > 0 ? (size_t)n : 0);
+    vault_wipe(memory, at);
+    vault_wipe(memory + end, room - end);
+    return n;
+}

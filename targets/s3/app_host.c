@@ -109,11 +109,7 @@ bool app_is_chat(void)
  * have, or NULL. For svc/app_http.c, which checks what is there. */
 const char *app_network(size_t *room)
 {
-    uint32_t at = active ? os_package_network(package) : 0;
-    if (!at || at < package->header || at >= package->code)
-        return NULL;
-    *room = package->code - at;
-    return (const char *)package + at;
+    return active ? s3_apps_network(package, room) : NULL;
 }
 
 /* The release VPN calls answer only the app named vpn. */

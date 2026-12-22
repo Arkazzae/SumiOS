@@ -71,4 +71,4 @@ A mark behind a field says what it is:
 | `value` | yes | The text, with at least one field in it: `Bearer {token}`. For a user and a password as HTTP Basic, `Basic {user,password:basic}`. The header and the value together have at most 192 bytes |
 | `hosts` | no | The ones of `hosts` that get the header. Without it all do |
 
-The builder puts this into the package, and the device believes only the package. Unlike elsewhere in `app.json`, a key under `network` that the builder does not know is an error. Changing anything here in an update makes the system ask the owner again.
+The builder puts this into the package, and the device believes only the package. Unlike elsewhere in `app.json`, a key under `network` that the builder does not know is an error. Changing anything here in an update makes the system ask the owner again. What was typed stays for the fields that are still there.

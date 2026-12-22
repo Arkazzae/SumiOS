@@ -1,0 +1,32 @@
+/* The accounts of apps for the Portal: the seven services of
+ * components/system/src/direct and every installed official app with a
+ * `network` section. net/http.c calls this for a paired session. A build
+ * without services has the refusals of offline.c.
+ *
+ * Both calls work only in the caller's memory, never park and leave
+ * nothing there but the answer. A secret never is in an answer. The
+ * result is the answer's bytes, or an error of sumios/connect.h. */
+#pragma once
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+
+enum {
+    SETTINGS_BODY = 4160,  /* the longest request: an id, an action and 4 KB */
+    SETTINGS_ROOM = 14112, /* the memory both need */
+};
+
+/* {"apps":[{"id","name","account"}]} at memory + at. The account is
+ * "service" or "app", and an app has "agreed" too. */
+int settings_apps(uint8_t *memory, size_t room, size_t at);
+
+/* The request "id\naction\nrest" in the first size bytes of memory. The
+ * answer goes to memory + at.
+ *
+ *   settings, save        a service, in the format of the full Portal
+ *   access                an app: its section, what was agreed to before
+ *                         and the values, as JSON
+ *   agree\ndigest\nlines  the owner's word on the section with this
+ *                         digest, and what was typed: "name=value"
+ *   forget                removes the app's account and the owner's word */
+int settings_call(uint8_t *memory, size_t room, size_t size, size_t at, bool *json);

@@ -39,14 +39,15 @@ static unsigned failures;
 #define OPEN(p, whole) ((void)0)
 #endif
 
-/* On the job's fiber. NULL with nothing lent, during a recall or when no
- * piece is large enough: the service then fails the request. */
+/* On the job's fiber, or off a fiber for the Portal's forms, which finish
+ * in one call (settings.c). NULL with nothing lent, during a recall or
+ * when no piece is large enough: the service then fails the request. */
 void *svc_direct_malloc(size_t size)
 {
     for (unsigned i = 0; i < BLOCKS; ++i) {
         if (out[i].at)
             continue;
-        void *p = svc_room_borrow(size);
+        void *p = s3_fiber_self() ? svc_room_borrow(size) : svc_room_scratch(size);
         if (!p)
             break;
         FIT(p, LEASE(size), size);

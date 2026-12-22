@@ -11,9 +11,16 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import zlib
 from unittest.mock import patch
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "tools/sumi"))
+ROOT = Path(__file__).resolve().parents[3]
+sys.path.insert(0, str(ROOT / "tools/sumi"))
+sys.path.insert(0, str(ROOT / "tools/apps"))
+sys.path.insert(0, str(ROOT / "targets/s3/net"))
+import build
+import network
+import page as built_page
 import sumi
 
 BRIDGE = Path(sys.argv.pop(1)).resolve()
@@ -62,9 +69,36 @@ def verify(frame):
         assert checksum(data) == 0
 
 
+def package(ident, name=None, declares=None):
+    """A package for the apps partition, with a `network` section when it declares one."""
+    section = network.pack({"network": declares}) if declares else b""
+    header = build.WIDER if section else build.HEADER
+    table = (header.size + len(section) + 3) & ~3
+    code = table + 64
+    fields = [build.MAGIC, build.FORMAT, header.size, code + 64, 0, 4, 1, 0x3D000000 + table, 0, code,
+              code + 64, ident.encode(), (name or ident.title()).encode(), b"1.0.0", 0, 0, 0]
+    image = bytearray(header.pack(*fields, *([header.size] if section else [])))
+    image += section + bytes(code - len(image) - len(section)) + bytes(range(64))
+    struct.pack_into("<I", image, 12, zlib.crc32(image[build.CRC_END:]))
+    return bytes(image)
+
+
+def partition(*packages):
+    """Each package starts a page of 64 KB."""
+    return b"".join(p + b"\xff" * (-len(p) % 65536) for p in packages)
+
+
 class Cable:
-    def __init__(self):
-        self.p = subprocess.Popen([str(BRIDGE)], stdin=subprocess.PIPE, stdout=subprocess.PIPE)
+    def __init__(self, language="en", images=()):
+        self.frames = []
+        with tempfile.TemporaryDirectory() as folder:
+            paths = [Path(folder) / str(i) for i in range(len(images))]
+            for path, image in zip(paths, images):
+                path.write_bytes(image)
+            self.start([str(BRIDGE), language, *map(str, paths)])
+
+    def start(self, command):
+        self.p = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE)
         self.initial = self.read()[0]
         self.device = self.initial[6:12]
         self.peer = self.device[:5] + bytes([self.device[5] ^ 1])
@@ -83,6 +117,7 @@ class Cable:
                 break
             frame = self.p.stdout.read(size)
             verify(frame)
+            self.frames.append(frame)
             out.append(frame)
         self.code = self.p.stdout.read(6)
         self.state, self.sessions = self.p.stdout.read(2)
@@ -219,8 +254,7 @@ class Portal(unittest.TestCase):
             self.w.exchange()
         page = self.w.request("/", host="sumi.local")
         self.assertEqual(page.status, 200)
-        self.assertEqual(page.data, (Path(__file__).parents[1] / "net/index.html").read_bytes()
-                         .replace(b"\r\n", b"\n"))
+        self.assertEqual(page.data, built_page.build())
         js = page.data.split(b"<script>")[1].split(b"</script>")[0]
         digest = base64.b64encode(hashlib.sha256(js).digest()).decode()
         self.assertIn("sha256-" + digest, page.getheader("Content-Security-Policy"))
@@ -388,6 +422,207 @@ class Portal(unittest.TestCase):
                                 f"Content-Length: {len(body)}\r\n\r\n").encode() + body)
         self.assertFalse(response)
         self.assertEqual((self.w.state, self.w.sessions, self.w.code), (3, 0, bytes(6)))
+
+
+SECRET = "s3cret-T0ken"
+SHOP = {"hosts": ["api.example.com", "{server}"], "account": "server? user? token* all!",
+        "auth": {"header": "Authorization", "value": "Bearer {token}", "hosts": ["{server}"]}}
+NEWER = {"hosts": ["cdn.example.com", "{server}"], "account": "server? token* region?",
+         "auth": {"header": "Authorization", "value": "Bearer {token}", "hosts": ["{server}"]}}
+
+
+class Accounts(unittest.TestCase):
+    """The forms for accounts, over the cable, with the files on the FAT32 fixture."""
+    login = Portal.login
+
+    def setUp(self):
+        old = partition(package("news"), package("shop", declares=SHOP), package("snake"),
+                        package("other", "Foreign", SHOP), package("open", declares={"hosts": ["a.example.com"]}))
+        new = partition(package("shop", declares=NEWER), package("news"))
+        self.w = Cable(images=[old, new])
+        self.addCleanup(self.w.close)
+        self.login()
+
+    def raw(self, *parts, **more):
+        more.setdefault("headers", self.auth)
+        return self.w.request("/api/service", "\n".join(parts).encode(), "POST", **more)
+
+    def call(self, *parts, code=None):
+        answer = self.raw(*parts)
+        if code is None:
+            self.assertEqual(answer.status, 200, answer.data)
+            return answer.data.decode()
+        self.assertEqual(answer.status, 409, parts)
+        self.assertEqual((answer.status, json.loads(answer.data)), (409, {"error": "service", "code": code}))
+
+    def access(self, ident="shop"):
+        return json.loads(self.call(ident, "access"))
+
+    def agree(self, *lines, ident="shop", digest=None, code=None):
+        return self.call(ident, "agree", digest or self.access(ident)["digest"], *lines, code=code)
+
+    def list(self):
+        return json.loads(self.w.request("/api/apps", headers=self.auth).data)["apps"]
+
+    def never_sent(self, *secrets):
+        self.assertGreater(len(self.w.frames), 5)
+        sent = b"".join(frame[54:] for frame in self.w.frames)
+        for secret in secrets:
+            self.assertNotIn(secret.encode(), sent)
+
+    def test_list(self):
+        self.assertEqual(self.list(), [
+            {"id": "news", "name": "News", "account": "service"},
+            {"id": "shop", "name": "Shop", "account": "app", "agreed": False},
+            {"id": "open", "name": "Open", "account": "app", "agreed": False}])
+        self.assertEqual(self.w.request("/api/apps", method="POST", headers=self.auth).status, 404)
+
+    def test_session(self):
+        for headers in ("", "Cookie: sumi=" + "0" * 32 + "\r\nOrigin: http://192.168.77.1\r\n"):
+            self.assertEqual(self.raw("shop", "access", headers=headers).status, 401 if headers else 403)
+            self.assertEqual(self.w.request("/api/apps", headers=headers).status, 401)
+        self.assertEqual(self.raw("shop", "access", headers=self.cookie).status, 403)
+        self.assertEqual(self.raw("shop", "access", headers=self.cookie + "Origin: http://evil.example\r\n").status, 403)
+        self.assertEqual(self.raw("shop", "access", headers=self.cookie + "Origin: http://192.168.77.1\r\n").status, 200)
+        # Signed out between two pieces of a request: nothing is saved.
+        body = f"shop\nagree\n{self.access()['digest']}\ntoken={SECRET}".encode()
+        stream = Stream(self.w)
+        head = (f"POST /api/service HTTP/1.1\r\nHost: 192.168.77.1\r\n{self.auth}"
+                f"Content-Length: {len(body)}\r\n\r\n").encode()
+        self.assertEqual(stream.send(head + body[:-4])[13], 16)
+        self.w.request("/api/logout-all", method="POST", headers=self.auth)
+        self.assertEqual(stream.response(stream.send(body[-4:])).status, 401)
+        self.login()
+        self.assertEqual(self.access()["state"], "new")
+
+    def test_agree(self):
+        first = self.access()
+        self.assertEqual(first, {
+            "digest": hashlib.sha256(network.pack({"network": SHOP})).hexdigest(), "state": "new",
+            "section": ["fserver?", "fuser?", "ftoken*", "fall!", "hapi.example.com", "H{server}",
+                        "aAuthorization: Bearer {token}"], "values": {}, "stored": []})
+        self.assertEqual(self.agree("server=home.example.com:8443", "user=Łucja \"L\"", f"token={SECRET}", "all=1"), "")
+        now = self.access()
+        self.assertEqual((now["state"], now["values"], now["stored"]),
+                         ("agreed", {"server": "home.example.com:8443", "user": 'Łucja "L"', "all": "1"}, ["token"]))
+        self.assertEqual([app.get("agreed") for app in self.list()], [None, True, False])
+        # What is not sent stays, what is empty goes.
+        self.agree("user=", "all=0")
+        now = self.access()
+        self.assertEqual((now["values"], now["stored"]), ({"server": "home.example.com:8443", "all": "0"}, ["token"]))
+        # The secret never goes to another server without being typed again.
+        self.agree("server=evil.example.com", code=-8)
+        self.assertEqual(self.access()["values"]["server"], "home.example.com:8443")
+        self.agree("server=new.example.com", "token=other-one")
+        self.assertEqual(self.access()["values"]["server"], "new.example.com")
+        self.assertEqual(self.call("shop", "forget"), "")
+        self.assertEqual(self.access(), first)
+        self.assertEqual(self.list()[1]["agreed"], False)
+        self.never_sent(SECRET, "other-one")
+
+    def test_refusals(self):
+        digest = self.access()["digest"]
+        self.agree(f"token={SECRET}", digest="0" * 64, code=-8)
+        self.agree(f"token={SECRET}", digest=digest[:-1], code=-8)
+        for lines in ([], ["token="], ["token=a", "token=b"], ["token=a", "keep=0"], ["token=a", "noise"],
+                      ["token=" + "x" * 257], ["token=a", "all=2"], ["token=a", "user=\x01"],
+                      ["token=a", "server=https://home.example.com"], ["token=a", "server=192.168.1.1"],
+                      ["token=a", "agreed " + digest], ["token=a", "Token=b"], ["token=a", "=b"]):
+            self.agree(*lines, code=-4)
+        self.assertEqual(self.access()["state"], "new")
+        for request in (("snake", "access"), ("other", "access"), ("chat", "settings"), ("", "access"),
+                        ("shop", "settings"), ("shop", "save"), ("news", "access"), ("news", "list"),
+                        ("news", "forget"), ("shop",), ("x" * 40, "access"), ("shop", "access\0"), ("poll", "0")):
+            self.call(*request, code=-4)
+        self.assertEqual(self.raw().status, 400)
+        # Too long is known before the body.
+        for size, status in ((4159, None), (4160, 409), (4294967295, 409)):
+            stream = Stream(self.w)
+            answer = stream.send(f"POST /api/service HTTP/1.1\r\nHost: 192.168.77.1\r\n{self.auth}"
+                                 f"Content-Length: {size}\r\n\r\n".encode())
+            if status:
+                self.assertEqual(json.loads(stream.response(answer).data)["code"], -6)
+            else:
+                self.assertEqual(len(answer), 20)
+                self.w.tcp(stream.packet(flags=4))
+
+    def test_update(self):
+        self.agree("server=home.example.com", "user=ann", f"token={SECRET}")
+        before = self.access()["section"]
+        self.w.exchange(b"xxx")
+        self.assertFalse(self.list()[0]["agreed"])
+        now = self.access()
+        self.assertEqual((now["state"], now["before"], now["values"], now["stored"]),
+                         ("changed", before, {"server": "home.example.com"}, ["token"]))
+        self.assertEqual(self.agree("region=eu"), "")
+        now = self.access()
+        self.assertEqual((now["state"], now["values"], now["stored"]),
+                         ("agreed", {"server": "home.example.com", "region": "eu"}, ["token"]))
+        self.assertNotIn("before", now)
+        self.never_sent(SECRET)
+
+    def test_longest(self):
+        """The most of everything, changed by an update, and answered in one connection."""
+        fields = ["f" * 14 + letter for letter in "abcdefgh"]
+        def section(first):
+            hosts = [f"{first}{i}." + "x" * 60 + "." + "y" * 60 + "." + "z" * 60 + "." + "w" * 55 + ".example.com:65535"
+                     for i in range(8)]
+            return {"hosts": hosts, "account": " ".join(name + "?" for name in fields)}
+        self.w.close()
+        self.w = Cable(images=[partition(package("shop", declares=section(c))) for c in "ab"])
+        self.addCleanup(self.w.close)
+        self.login()
+        for value in ("v" * 256, '"' * 256, "\u0142" * 128):
+            self.agree(*[f"{name}={value}" for name in fields])
+            self.assertEqual(self.access()["values"], {name: value for name in fields})
+            self.w.exchange(b"xxx")
+            now = self.access()
+            self.assertEqual((now["state"], now["values"]), ("changed", {name: value for name in fields}))
+            if value[0] != '"':
+                self.assertEqual(len(now["before"]), 16)
+
+    def test_service(self):
+        self.assertEqual(self.call("news", "settings"), "")
+        profile = "[profile]\nname=Tech\nurl=https://example.com/feed.xml\n"
+        self.assertEqual(self.call("news", "save", profile), "")
+        self.assertEqual(self.call("news", "settings"), profile)
+        self.call("news", "save", "[profile]\nname=Tech\nurl=http://example.com\n", code=-4)
+        self.assertEqual(self.call("news", "settings"), profile)
+        self.assertEqual(self.call("news", "save", profile * 8), "")
+        self.assertEqual(self.call("news", "settings"), profile * 8)
+        # The longest text that fits, with the room for both copies in one connection.
+        tight = "".join(f"[profile]\nname={i}\nurl=https://example.com/{'x' * 290}\nuser={'y' * 120}\n"
+                        for i in range(8))
+        self.assertEqual(self.call("news", "save", tight), "")
+        self.assertEqual(self.call("news", "settings"), tight)
+        self.assertEqual(self.call("news", "save", ""), "")
+        self.assertEqual(self.call("news", "settings"), "")
+
+    def test_service_secret(self):
+        self.w.close()
+        self.w = Cable(images=[partition(package("nami"))])
+        self.addCleanup(self.w.close)
+        self.login()
+        account = "[profile]\nname=Home\nurl=https://music.example.com\nuser=ann\npassword="
+        self.call("nami", "save", account + SECRET + "\n")
+        shown = self.call("nami", "settings")
+        self.assertIn("stored=1", shown)
+        self.call("nami", "save", account + "\nkeep=0\n")
+        self.call("nami", "save", account.replace("music", "evil") + "\nkeep=0\n", code=-8)
+        self.assertEqual(self.call("nami", "settings"), shown)
+        self.never_sent(SECRET)
+
+    def test_card(self):
+        """The files are out of reach of the file requests, and a missing card is no empty form."""
+        self.agree(f"token={SECRET}")
+        for name in ("shop.net", "shop.had"):
+            answer = self.w.request("/api/file?path=/accounts/" + name, headers=self.auth)
+            self.assertNotEqual(answer.status, 200)
+        self.w.exchange(b"xxxx")
+        for answer in (self.raw("shop", "access"), self.w.request("/api/apps", headers=self.auth)):
+            self.assertEqual((answer.status, json.loads(answer.data)), (503, {"error": "card"}))
+        self.w.exchange(b"xxxx")
+        self.assertEqual(self.access()["stored"], ["token"])
 
 
 if __name__ == "__main__":

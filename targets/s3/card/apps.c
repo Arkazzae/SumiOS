@@ -302,6 +302,40 @@ static void digest(const uint8_t *bytes, uint32_t size, uint8_t sha[32])
     s3_sha256_end(&hash, sha);
 }
 
+bool s3_apps_genuine(const os_package_t *p)
+{
+    uint8_t sha[32];
+    if (!board)
+        return false;
+    digest((const uint8_t *)p, p->size, sha);
+    return official(sha, p->size, p->id);
+}
+
+const os_package_t *s3_apps_next(unsigned *page)
+{
+    while (board && *page < board->flash.pages) {
+        const os_package_t *p =
+            (const os_package_t *)(const void *)(board->flash.view + *page * OS_APP_PAGE);
+        uint32_t room = (board->flash.pages - *page) * OS_APP_PAGE;
+        if (catalog_check(p, room, room)) {
+            ++*page;
+            continue;
+        }
+        *page += catalog_pages(p);
+        return p;
+    }
+    return NULL;
+}
+
+const char *s3_apps_network(const os_package_t *p, size_t *room)
+{
+    uint32_t at = os_package_network(p);
+    if (!at || at < p->header || at >= p->code)
+        return NULL;
+    *room = p->code - at;
+    return (const char *)p + at;
+}
+
 /* App `f` of the catalog through the gate and into the app window. */
 static s3_apps_open_t launch(int f, const os_app_t **app, const os_package_t **package)
 {

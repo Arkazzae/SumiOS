@@ -1,8 +1,20 @@
 /* A private USB bus over stdin/stdout. The test speaks Ethernet, the
- * firmware still transfers each packet through the controller FIFOs. */
+ * firmware still transfers each packet through the controller FIFOs.
+ *
+ *   net_bridge [language] [image]...
+ *
+ * An image is what the apps partition holds. The packages in it are
+ * official, but for those with the name Foreign. */
 #include "../net/internal.h"
 #include "../civil.h"
 #include "../vault.h"
+#include "../boot/loader/sha256.h"
+#include "../card/apps.h"
+#include "../fiber.h"
+#include "../svc/room.h"
+#include "../svc/transport.h"
+#include "../../../components/system/src/album_jpeg.h"
+#include "../../../components/system/src/direct/direct.h"
 #include "usb_model.h"
 #include "files_disk.h"
 #include <assert.h>
@@ -18,7 +30,73 @@ static bool broken;
 s3_net_t *s3_net_memory(void) { return &page; }
 bool os_time(os_time_t *time) { (void)time; return false; }
 int64_t s3_wall_utc(void) { return INT64_C(1700000000000000); }
-const char *os_language(void) { return "en"; }
+static const char *language = "en";
+const char *os_language(void) { return language; }
+
+/* The services themselves are not here, only the forms for them. */
+int api_request(direct_t *d) { (void)d; abort(); }
+int feed_request(direct_t *d, int max) { (void)d; (void)max; abort(); }
+int ftp_request(direct_t *d) { (void)d; abort(); }
+int mail_request(direct_t *d) { (void)d; abort(); }
+int music_command(const char *a, const os_track_t *t, int n, int f, direct_t *d)
+{
+    (void)a; (void)t; (void)n; (void)f; (void)d;
+    abort();
+}
+int network_ready(void) { abort(); }
+void svc_conn_close(svc_conn_t *c) { (void)c; }
+void svc_tcp_close(int handle) { (void)handle; }
+void tls_clear(tls_client_t *t) { (void)t; }
+bool interrupted(void) { return false; }
+bool album_jpeg(const uint8_t *in, size_t size, uint16_t *out) { (void)in; (void)size; (void)out; abort(); }
+
+/* The apps partition: images of whole pages, one at a time. */
+enum { IMAGES = 3, IMAGE = 8 * OS_APP_PAGE };
+static _Alignas(16) uint8_t images[IMAGES][IMAGE];
+static struct { uint8_t sha[32]; char id[16]; } listed[32];
+static unsigned image_count, listed_count, shown;
+static s3_apps_board_t library = {.flash = {.pages = 8}};
+
+static bool is_listed(const uint8_t *sha, uint32_t size, char *id)
+{
+    (void)size;
+    for (unsigned i = 0; i < listed_count; ++i)
+        if (!memcmp(listed[i].sha, sha, 32)) {
+            strcpy(id, listed[i].id);
+            return true;
+        }
+    return false;
+}
+
+static void show_image(unsigned i)
+{
+    shown = i;
+    library.flash.view = images[i];
+    library.listed = is_listed;
+    s3_apps_start(&library, 0);
+}
+
+static void load_image(const char *path)
+{
+    assert(image_count < IMAGES);
+    uint8_t *at = images[image_count];
+    memset(at, 0xff, IMAGE);
+    FILE *f = fopen(path, "rb");
+    assert(f && fread(at, 1, IMAGE, f));
+    fclose(f);
+    show_image(image_count++);
+    const os_package_t *p;
+    for (unsigned at_page = 0; (p = s3_apps_next(&at_page));) {
+        if (!strcmp(p->name, "Foreign"))
+            continue;
+        assert(listed_count < sizeof listed / sizeof *listed);
+        s3_sha256_t hash;
+        s3_sha256_begin(&hash);
+        s3_sha256_add(&hash, (const uint8_t *)p, p->size);
+        s3_sha256_end(&hash, listed[listed_count].sha);
+        memcpy(listed[listed_count++].id, p->id, sizeof p->id);
+    }
+}
 
 bool vault_random(uint8_t *out, size_t size)
 {
@@ -114,8 +192,14 @@ static void stop(void)
         assert(!((uint8_t *)&page)[i]);
 }
 
-int main(void)
+int main(int argc, char **argv)
 {
+    if (argc > 1)
+        language = argv[1];
+    for (int i = 2; i < argc; ++i)
+        load_image(argv[i]);
+    if (image_count)
+        show_image(0);
     files_fixture(true);
     /* A failed entropy source must never put a fixed code on the wire. */
     usb_model_init();
@@ -142,6 +226,11 @@ int main(void)
             usb_model_event(1 << 12);
         } else if (size == 2) {
             broken = true;
+        } else if (size == 3) {
+            show_image((shown + 1) % image_count); /* The app was updated. */
+        } else if (size == 4) {
+            model.disconnected = !model.disconnected;
+            s3_files_release();
         } else {
             assert(size >= 14 && size <= NCM_FRAME);
             static const uint8_t header[30] = {

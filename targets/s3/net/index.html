@@ -15,6 +15,13 @@ button.alt{color:#104c43;background:#d7eae4;padding:9px 13px}a{color:#096450}inp
 #path{overflow-wrap:anywhere;flex:1;font-family:monospace;font-size:19px}#list{margin:16px 0}#list .row{padding:10px 0;border-bottom:1px solid #d5dfdc}
 #list .row :first-child{overflow-wrap:anywhere;white-space:normal;margin-right:auto;text-align:left}form{margin:20px 0}
 #msg{color:#87391b;min-height:1.5em}footer{margin-top:24px;color:#57746f;font-size:14px}button:disabled{opacity:.5}
+nav{display:flex;gap:8px;margin-bottom:18px}nav button[aria-pressed=true],button.primary{color:white;background:#123d38}
+#apps .row{padding:10px 0;border-bottom:1px solid #d5dfdc}#apps b,#account p{overflow-wrap:anywhere}#apps b{margin-right:auto}
+.svc-settings{display:block}fieldset:empty{display:none}fieldset{border:1px solid #c2d1cd;border-radius:10px;margin:0 0 16px;padding:14px;min-width:0}
+legend{display:flex;align-items:center;gap:12px;font-weight:600;overflow-wrap:anywhere}label{display:block;margin-bottom:10px}
+label.check{display:flex;align-items:center;gap:10px}label.check input{order:-1;width:20px;height:20px;flex:none}
+.svc-help{color:#43635d;margin-bottom:16px}.svc-actions{display:flex;flex-wrap:wrap;gap:10px}#account button{white-space:normal}
+#account button[type=button]{color:#104c43;background:#d7eae4}
 </style>
 <main>
 <header>
@@ -24,6 +31,10 @@ button.alt{color:#104c43;background:#d7eae4;padding:9px 13px}a{color:#096450}inp
 <section id="login" hidden>
 <h1 id="title"></h1><label for="code" id="hint"></label>
 <form id="pair"><input id="code" autocomplete="one-time-code" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" required placeholder="000000"><button id="submit"></button></form>
+</section>
+<nav id="tabs" hidden><button class="alt" id="tab-files"></button><button class="alt" id="tab-accounts"></button></nav>
+<section id="accounts" hidden>
+<h1 id="accounts-title"></h1><div id="apps"></div><div id="account"></div>
 </section>
 <section id="files" hidden>
 <small id="status"></small><h1>microSD</h1>
@@ -39,7 +50,8 @@ button.alt{color:#104c43;background:#d7eae4;padding:9px 13px}a{color:#096450}inp
 'use strict';
 const $=id=>document.getElementById(id);
 let pl=navigator.language.startsWith('pl'), folder='/', next;
-const t=(a,b)=>pl?b:a;
+const say=(en,polish)=>pl?polish:en;
+/* account-form.js */
 function labels(){
   document.documentElement.lang=pl?'pl':'en';
   for(const [id,en,polish] of [
@@ -49,36 +61,49 @@ function labels(){
     ['up','Up','Wyżej'],['next','More files','Więcej plików'],['send','Upload','Wyślij'],
     ['safe','Choose a new file name. Existing files are kept.','Wybierz nową nazwę pliku. Istniejące pliki pozostaną bez zmian.'],
     ['note','Use a trusted USB cable and computer. Esc on the Cardputer ends the session.','Używaj zaufanego kabla i komputera. Esc na Cardputerze zamyka sesję.']
-  ]) $(id).textContent=t(en,polish);
+  ]) $(id).textContent=say(en,polish);
+  $('tab-files').textContent='microSD';
+  $('tab-accounts').textContent=$('accounts-title').textContent=t('netAccounts');
+}
+function tab(name){
+  for(const id of ['files','accounts']){
+    $(id).hidden=id!==name;$('tab-'+id).setAttribute('aria-pressed',id===name);
+  }
+  $('account').replaceChildren();$('apps').replaceChildren();
 }
 function show(paired){
   $('login').hidden=paired;
-  $('files').hidden=$('logout').hidden=!paired;
+  $('tabs').hidden=$('logout').hidden=!paired;
+  tab(paired&&'files');
   if(!paired){$('code').value='';$('list').replaceChildren();$('file').value='';folder='/';$('code').focus()}
 }
 async function request(path,options){
   const res=await fetch('/api/'+path,options);
+  if(res.ok)return path==='service'?res.text():res.json();
   const data=await res.json();
-  if(!res.ok){
+  {
     if(res.status===401) show(false);
     const errors={
-      code:t('Check the code on the device.','Sprawdź kod na urządzeniu.'),
-      auth:t('Pair again to continue.','Połącz ponownie, aby kontynuować.'),
-      wait:t('Too many tries. Wait and try again.','Za dużo prób. Odczekaj przed kolejną próbą.'),
-      card:t('Insert a microSD card and refresh.','Włóż kartę microSD i odśwież.'),
-      exists:t('A file with this name already exists.','Plik o tej nazwie już istnieje.'),
-      path:t('This path is unavailable.','Ta ścieżka jest niedostępna.')
+      code:say('Check the code on the device.','Sprawdź kod na urządzeniu.'),
+      auth:say('Pair again to continue.','Połącz ponownie, aby kontynuować.'),
+      wait:say('Too many tries. Wait and try again.','Za dużo prób. Odczekaj przed kolejną próbą.'),
+      card:say('Insert a microSD card and refresh.','Włóż kartę microSD i odśwież.'),
+      exists:say('A file with this name already exists.','Plik o tej nazwie już istnieje.'),
+      path:say('This path is unavailable.','Ta ścieżka jest niedostępna.')
     };
-    throw new Error(errors[data.error]||t('Could not complete the request.','Nie udało się wykonać operacji.'));
+    const service={'-4':t('netDenied'),'-6':t('netLimit'),'-8':say(
+      'The app or its server changed. Open its form again and type the password again.',
+      'Zmieniła się aplikacja lub jej serwer. Otwórz formularz ponownie i wpisz hasło jeszcze raz.')};
+    throw Object.assign(new Error(errors[data.error]||(data.error==='service'?service[data.code]||t('netFailure'):
+      say('Could not complete the request.','Nie udało się wykonać operacji.'))),{code:data.code});
   }
-  return data;
 }
 let busy=false;
 async function run(action){
   if(busy)return;
-  busy=true;$('msg').textContent=t('Working…','Trwa operacja…');
+  busy=true;$('msg').textContent=say('Working…','Trwa operacja…');
   try{await action();$('msg').textContent=''}
-  catch(e){$('msg').textContent=e instanceof TypeError?t('Check the USB connection.','Sprawdź połączenie USB.'):e.message}
+  catch(e){$('msg').textContent=e instanceof TypeError?say('Check the USB connection.','Sprawdź połączenie USB.'):e.message}
   finally{busy=false}
 }
 const child=name=>folder==='/'?'/'+name:folder+'/'+name;
@@ -99,6 +124,83 @@ async function list(path,after=0){
   }
   next=result.next;$('next').hidden=!next;
 }
+async function service(id,action,rest=''){
+  if(new TextEncoder().encode(rest).length>=4096)throw new Error(t('netLimit'));
+  return request('service',{method:'POST',body:[id,action,rest].join('\n')});
+}
+async function apps(){
+  const {apps}=await request('apps');
+  tab('accounts');
+  if(!apps.length)$('apps').textContent=say('No installed app needs an account.','Żadna zainstalowana aplikacja nie potrzebuje konta.');
+  for(const app of apps)$('apps').append(h('div',{class:'row'},h('b',{text:app.name}),
+    h('small',{text:app.agreed===false?say('Not agreed yet','Bez zgody'):''}),
+    h('button',{class:'alt',text:say('Open','Otwórz'),onClick:()=>run(()=>account(app))})));
+}
+async function account(app){
+  const send=(action,rest)=>run(async()=>{await service(app.id,action,rest);await apps()});
+  const own=app.account==='app'?await declared(app,send):[await profiles(app,send)];
+  $('apps').replaceChildren();
+  $('account').replaceChildren(h('h2',{text:app.name}),...own);
+}
+const back=()=>run(apps);
+async function profiles(app,send){
+  let source='';
+  try{source=await service(app.id,'settings')}catch(e){if(e.code!==-2)throw e}
+  const spec=SERVICES[app.id];
+  return accountForm({id:app.id,...spec,help:spec.help[pl?'pl':'en']},source,ini=>send('save',ini),back);
+}
+// The strings of a section, as targets/s3/svc/rules.h describes them.
+function readSection(parts){
+  const of=letter=>parts.filter(p=>p[0]===letter).map(p=>p.slice(1));
+  return {fields:of('f'),allowed:of('H'),others:of('h'),auth:of('a')[0]};
+}
+const setBy=host=>host[0]==='{';
+const plain=field=>field.replace(/[?!*]/g,'');
+// "api.example.com, cdn.example.com", with the word for the hosts that the owner types.
+function hostWords(hosts,joined,alone){
+  const fixed=hosts.filter(host=>!setBy(host)).join(', ');
+  return fixed+(fixed.length<hosts.join(', ').length?fixed?joined:alone:'');
+}
+function changes(now,before){
+  const lines=[], hosts=s=>[...s.allowed,...s.others], names=s=>s.fields.map(plain);
+  const words=list=>hostWords(list,say(' and a server you set',' i serwer, który podasz'),say('a server you set','serwer, który podasz'));
+  const without=(a,b)=>a.filter(x=>!b.includes(x));
+  const add=(text,list,show)=>{if(list.length)lines.push(text+' '+show(list)+'.')};
+  const labels=list=>list.map(fieldName).join(', ');
+  add(say('New servers:','Nowe serwery:'),without(hosts(now),hosts(before)),words);
+  add(say('No longer used:','Już nieużywane:'),without(hosts(before),hosts(now)),words);
+  add(say('New fields:','Nowe pola:'),without(names(now),names(before)),labels);
+  add(say('Fields that go away:','Usuwane pola:'),without(names(before),names(now)),labels);
+  if(now.auth!==before.auth||without(now.allowed,before.allowed).some(host=>before.others.includes(host))||
+    without(now.others,before.others).some(host=>before.allowed.includes(host)))
+    lines.push(say('The way it signs in changed.','Zmienił się sposób logowania.'));
+  if(!lines.length)lines.push(say('Its fields changed.','Zmieniły się jej pola.'));
+  return lines;
+}
+async function declared(app,send){
+  const a=JSON.parse(await service(app.id,'access')), s=readSection(a.section);
+  const hosts=[...s.allowed,...s.others], agreed=a.state==='agreed';
+  const p=text=>h('p',{text}), out=[];
+  if(a.state==='changed')out.push(p(say('This app changed. Check it and agree again.','Ta aplikacja się zmieniła. Sprawdź ją i zgódź się ponownie.')),
+    ...(a.before?changes(s,readSection(a.before)).map(p):[]));
+  out.push(p(say('Connects to ','Łączy się z ')+hostWords(hosts,say(' and to a server you set',' oraz z serwerem, który podasz'),
+    say('a server you set','serwerem, który podasz'))+'.'));
+  if(s.auth&&s.fields.some(f=>f.includes('*')))out.push(p(s.others.length
+    ?say('Passwords and tokens go only to ','Hasła i tokeny trafią tylko do ')+hostWords(s.allowed,say(' and the server you set',' i serwera, który podasz'),
+      say('the server you set','serwera, który podasz'))+'.'
+    :say('Passwords and tokens go only there.','Hasła i tokeny trafią tylko tam.')));
+  const forget=button(say('Forget this account','Zapomnij to konto'),()=>{
+    if(confirm(say('Forget this account? The app cannot connect until you agree again.','Zapomnieć to konto? Aplikacja nie połączy się bez ponownej zgody.')))send('forget');
+  });
+  if(a.state==='broken')
+    return [...out,p(say('The saved account cannot be read. Forget it and type it again.','Nie można odczytać zapisanego konta. Zapomnij je i wpisz ponownie.')),forget,button(t('cancel'),back)];
+  const servers=hosts.filter(setBy).map(host=>host.slice(1,-1));
+  const submit=!agreed?s.fields.length?say('Agree and save','Zgadzam się, zapisz'):say('Agree','Zgadzam się'):s.fields.length?t('save'):'';
+  out.push(accountForm({id:app.id,account:s.fields.join(' '),app:{submit,servers,kept:servers.filter(name=>s.allowed.includes('{'+name+'}'))}},
+    {...a.values,stored:a.stored.filter(name=>!servers.includes(name))},lines=>send('agree',a.digest+'\n'+lines),back));
+  if(a.state!=='new'||a.stored.length||Object.keys(a.values).length)out.push(forget);
+  return out;
+}
 async function start(){
   const s=await request('hello');pl=s.language==='pl';labels();show(s.paired);
   $('status').textContent='SumiOS '+s.version+' · USB';
@@ -106,6 +208,8 @@ async function start(){
 }
 $('up').onclick=()=>run(()=>list(folder.slice(0,folder.lastIndexOf('/'))||'/'));
 $('next').onclick=()=>run(()=>list(folder,next));
+$('tab-files').onclick=()=>run(async()=>{tab('files');await list(folder)});
+$('tab-accounts').onclick=()=>run(apps);
 $('reload').onclick=()=>run(()=>list(folder));
 $('pair').onsubmit=e=>{e.preventDefault();run(async()=>{
   await request('pair',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({code:$('code').value})});
