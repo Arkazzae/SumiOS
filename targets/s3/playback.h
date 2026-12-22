@@ -17,6 +17,10 @@ void s3_play_move(int by);
 void s3_play_seek(uint32_t seconds);
 void s3_play_stop(void);
 void s3_play_forget(void);
+/* While refused, no list and no scan starts, a paused or finished list
+ * does not go on (s3_play_pause(false)) and no other track is chosen
+ * (s3_play_move). What plays is not stopped. */
+void s3_play_refuse(bool refuse);
 /* True while a source is open: the decoder and its buffers are in use
  * then and only then. */
 bool s3_play_open(void);

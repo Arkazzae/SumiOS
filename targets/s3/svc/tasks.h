@@ -1,5 +1,6 @@
 /* The task pool behind the FreeRTOS shim in compat/. */
 #pragma once
+#include <stdbool.h>
 #include <stdint.h>
 #include "../fiber.h"
 
@@ -25,6 +26,12 @@ unsigned svc_tasks_step(uint32_t now);
 /* As s3_fiber_due over all live tasks. */
 uint32_t svc_tasks_due(uint32_t now);
 const s3_fiber_t *svc_task(unsigned index);
+/* While held no new task starts, except those whose function is `except`
+ * (NULL for none): xTaskCreatePinnedToCore answers pdFAIL. What runs goes on. */
+void svc_tasks_hold(bool hold, void (*except)(void *));
+/* Cancels every task that runs. Returns how many still live; they end at
+ * their next steps, which svc_tasks_step gives them as usual. */
+unsigned svc_tasks_end(void);
 /* The fiber behind a handle from xTaskCreatePinnedToCore, so a caller can
  * lease memory for a task that has not run yet. */
 struct svc_task;
