@@ -11,6 +11,7 @@
 #ifdef S3_CARD
 #include "playback.h"
 #include "drive.h"
+#include "net/portal.h"
 #endif
 #include "store.h"
 #include "card/apps.h"
@@ -63,7 +64,7 @@ static void s3_home_look(desktop_t *d)
     if (looked && d->now - looked < wait)
         return;
 #ifdef S3_CARD
-    if (s3_drive_pending())
+    if (s3_drive_pending() || s3_portal_writes())
         return;
 #endif
     shell_lend(&shell, NULL, 0);
@@ -249,7 +250,7 @@ void s3_home_refuse(const desktop_t *d)
         [S3_APPS_NO_CARD] = TEXT_CARD_APP_CARD, [S3_APPS_GONE] = TEXT_CARD_MISSING,
         [S3_APPS_FULL] = TEXT_FULL, [S3_APPS_TOO_NEW] = TEXT_CARD_APP_NEWER,
         [S3_APPS_TOO_OLD] = TEXT_CARD_APP_OLDER, [S3_APPS_FOREIGN] = TEXT_CARD_APP_FOREIGN,
-        [S3_APPS_BUSY] = TEXT_CARD_APP_BUSY,
+        [S3_APPS_BUSY] = TEXT_CARD_APP_BUSY, [S3_APPS_PORTAL] = TEXT_CARD_NET_FIRST,
     };
     _Static_assert(sizeof reasons / sizeof *reasons == S3_APPS_WAIT, "waiting is no reason");
     text_t why = TEXT_UNAVAILABLE;
@@ -264,6 +265,19 @@ void s3_home_refuse(const desktop_t *d)
     shell_refuse(&shell, &(ui_dialog_t){
         .title = name, .body = s3_text(why), .choices = {"OK"},
     });
+}
+
+/* The Portal changed settings or the apps while the shell was in front. The
+ * shell takes them over before its next key or picture, or its next save
+ * would put the old ones back. */
+void s3_home_changed(void)
+{
+    if (!shell.config)
+        return;
+    shell_settings_t now = shell.settings;
+    display(&now);
+    resume |= memcmp(&now, &shell.settings, sizeof now) != 0 || s3_apps_generation() != listed;
+    shell_redraw(&shell);
 }
 
 static uint32_t s3_home_time(int index)
@@ -409,6 +423,8 @@ bool s3_home_key(desktop_t *d, os_key_t key)
         else if (request.ask == LINK_INTERNET)
             s3_home_internet(d);
 #ifdef S3_CARD
+        else if (request.ask == LINK_DRIVE && request.on && s3_portal_on())
+            s3_home_tell("USB", TEXT_CARD_NET_FIRST);
         else if (request.ask == LINK_DRIVE && request.on)
             s3_drive_give();
         else if (request.ask == LINK_DRIVE)

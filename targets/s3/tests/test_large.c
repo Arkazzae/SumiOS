@@ -16,7 +16,8 @@ static bool genuine; /* What the gate says of the next app's package. */
 static bool drive; /* The card is lent to a computer. */
 static uint32_t lent_room;
 static const char *crash_id;
-static s3_portal_view_t portal;
+static bool portal;     /* The Portal over USB runs. */
+static unsigned yields; /* The times it ended an install. */
 static s3_preferences_t preferences = {.language = "en"};
 
 /* The open app's view of its memory. */
@@ -79,7 +80,7 @@ static _Alignas(16) os_package_t packages[LIBRARY];
 
 s3_apps_open_t s3_apps_open(int k, uint8_t *work, const os_app_t **app, const os_package_t **p)
 {
-    ++lookups;
+    CHECK_EQ(yields, ++lookups); /* The library writes only after an install has ended. */
     memset(work, 0x77, S3_APPS_WORK);
     snprintf(packages[k].id, sizeof packages[k].id, "app-%d", k);
     snprintf(packages[k].name, sizeof packages[k].name, "App %d", k);
@@ -142,7 +143,12 @@ void s3_crash_app(const char *id, const char *version)
 }
 
 const s3_preferences_t *s3_preferences(void) { return &preferences; }
-const s3_portal_view_t *s3_portal(void) { return &portal; }
+bool s3_portal_on(void) { return portal; }
+void s3_portal_yield(void)
+{
+    CHECK_EQ(seen.closes, seen.opens);
+    ++yields;
+}
 enum s3_storage s3_storage(void) { return S3_FLASH; }
 const char *s3_apps_network(const os_package_t *p, size_t *room)
 {
@@ -185,7 +191,7 @@ static bool network(bool open)
 static bool lends(bool yes)
 {
     void *all[] = {s3_app_buffer(1), s3_app_buffer(OS_APP_PAGE), s3_app_staging(1), s3_app_library_memory(),
-                   s3_net_memory(), s3_home_frame()};
+                   s3_home_frame()};
     for (unsigned i = 0; i < sizeof all / sizeof *all; ++i)
         if (!!all[i] != yes)
             return false;
@@ -396,11 +402,39 @@ static void nothing_free(void)
     stuck = true;
     CHECK_EQ(s3_app_open(LARGE, turn()), S3_APPS_GONE);
     stuck = false;
-    portal.state = USB_OFF + 1;
-    CHECK_EQ(s3_app_open(LARGE, turn()), S3_APPS_GONE);
-    portal.state = USB_OFF;
     CHECK_EQ(lookups, looks);
     idle();
+}
+
+/* Small apps open and close beside the Portal, and the shell keeps the page.
+ * A large one would get the Portal's memory, so it opens neither at once nor
+ * behind the question, and nothing is taken for it. */
+static void portal_runs(void)
+{
+    int takes = arena.takes;
+    portal = true;
+    small();
+    s3_app_deny();
+    CHECK(s3_app_denied() && !s3_app_denied());
+    for (int i = 0; i < 2; ++i) {
+        ask = i;
+        CHECK_EQ(s3_app_open(LARGE, turn()), S3_APPS_PORTAL);
+        CHECK_EQ(s3_app_open(LARGEST, turn()), S3_APPS_PORTAL);
+        CHECK_EQ(s3_app_run(&apps[LARGE], &packages[LARGE], genuine, turn()), S3_APPS_PORTAL);
+        idle();
+    }
+    ask = false;
+    CHECK_EQ(arena.takes, takes);
+    /* What an app asked for is not told about the next one. */
+    CHECK_EQ(s3_app_open(SMALL, turn()), S3_APPS_READY);
+    s3_app_deny();
+    s3_app_close();
+    CHECK(!s3_app_denied());
+    idle();
+    portal = false;
+    s3_app_deny();
+    CHECK(!s3_app_denied());
+    large(LARGE, 2);
 }
 
 static void all(void)
@@ -414,6 +448,7 @@ static void all(void)
     consent();
     drive_first();
     nothing_free();
+    portal_runs();
     for (int i = 0; i < 20; ++i)
         large(LARGE, 2);
     CHECK_EQ(arena.gives, arena.takes);

@@ -574,6 +574,8 @@ bool wifi_facts(wifi_facts_t *f)
 
 /* The player's card and app: no files here, and the open app's id. */
 static const char *app = "radio";
+static unsigned denied;
+void s3_app_deny(void) { ++denied; }
 const char *s3_app_id(void)
 {
     return app;
@@ -1219,7 +1221,8 @@ static void refusal(void)
     music.there = true;
     CHECK(!os_play(&other, 1, 0));
     CHECK(!os_play_compact(&other, 1, 0));
-    CHECK(!s3_play_list(&other, 1, 0, true, "nami"));
+    CHECK_EQ(denied, 2); /* The open app may say why, the browser hears it itself. */
+    CHECK(!s3_play_list(&other, 1, 0, true, "nami") && denied == 2);
     s3_play_scan();
     CHECK(!s3_play_scanning());
     CHECK_EQ(music.opened, 0);

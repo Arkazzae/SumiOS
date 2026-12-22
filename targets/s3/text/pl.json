@@ -55,6 +55,8 @@
   "card_net_pair": "Kod parowania",
   "card_net_paired": "Sparowano",
   "card_net_failed": "Portal USB niedostępny",
+  "card_net_keys": "G0  W tle   Esc  Zakończ",
+  "card_net_first": "Najpierw zakończ Portal: System, C, Esc",
   "card_usb_frame": "Błędne żądanie USB",
   "card_usb_declined": "Anulowano",
   "card_usb_timeout": "Upłynął limit czasu",

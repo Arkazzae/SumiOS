@@ -8,7 +8,8 @@
  * on the card if flash is full.
  *
  * Writes happen only inside s3_apps_look, s3_apps_open, s3_apps_install,
- * s3_apps_remove and s3_apps_add, which run while no app is open. Every
+ * s3_apps_remove and s3_apps_add, which run while no app is open: the
+ * Portal, which goes on beside one, refuses them meanwhile. Every
  * write is read back. Nothing here knows the chip: the flash, the official
  * list and the app window are the board's, so a computer can test all of
  * it. */
@@ -39,8 +40,8 @@ _Static_assert(S3_LIBRARY_ENTRY >= 54, "library view above the system's payload"
 
 /* What the library keeps between calls, in memory the board lends while
  * no app is open: the end of the app page. Made again from flash when it
- * was used for something else meanwhile, which takes a few milliseconds
- * and writes nothing. */
+ * was used for something else meanwhile, which takes a few milliseconds,
+ * writes nothing and gives the same list. */
 typedef struct {
     library_t library;
 } s3_apps_state_t;
@@ -114,6 +115,7 @@ typedef enum {
     S3_APPS_FOREIGN,  /* Not from an official source. */
     /* Only from the app host (../app.h), for a large app. */
     S3_APPS_BUSY,     /* Its memory did not get free in time. */
+    S3_APPS_PORTAL,   /* The Portal over USB has its memory. */
     S3_APPS_WAIT,     /* Its memory is not free yet. Not a refusal. */
 } s3_apps_open_t;
 
@@ -134,8 +136,8 @@ bool s3_apps_official(const char *id, uint32_t size, const uint8_t sha256[32]);
 bool s3_apps_newest(const char *id, official_entry_t *newest);
 /* The packages in flash from page *page on, which moves past the one that
  * is returned. NULL after the last. Only headers are checked, no memory is
- * used and nothing is written, so this works while the Portal has the
- * board's memory and the list above is empty. */
+ * used and nothing is written, so this works while an app has the board's
+ * memory and the list above is empty. */
 const os_package_t *s3_apps_next(unsigned *page);
 /* Whether a package in flash is official. Reads all of it. */
 bool s3_apps_genuine(const os_package_t *package);
@@ -146,9 +148,10 @@ const char *s3_apps_network(const os_package_t *package, size_t *room);
  * another version of the app. `package` is not the board's memory. */
 s3_apps_open_t s3_apps_install(const uint8_t *package, uint32_t size);
 
-/* The Portal has the board's memory while it is open. It lends S3_APPS_STATE
- * bytes aligned to 16, for the list and s3_apps_add_start and _end, and
- * calls this with NULL before it uses them for anything else. */
+/* The Portal reads the list and adds packages while the shell or an app has
+ * the board's memory. It lends S3_APPS_STATE bytes aligned to 16, for the
+ * list and s3_apps_add_start and _end, and calls this with NULL before it
+ * uses them for anything else. */
 void s3_apps_lend(void *memory);
 /* Takes the app out of flash, without that memory. It is gone with the
  * first write, so a power cut leaves it whole or gone. A file of it on the

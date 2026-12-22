@@ -7,7 +7,7 @@
  * packages in all of them are official, but for those with the name Foreign.
  * The test counts the size of a frame, and a size under 14 or from 2000 on is
  * one of the commands in main. */
-#include "../net/internal.h"
+#include "../net/portal.c" /* For its memory. */
 #include "../civil.h"
 #include "../home.h"
 #include "../preferences.h"
@@ -22,6 +22,7 @@
 #include "../svc/transport.h"
 #include "../../../components/system/src/album_jpeg.h"
 #include "../../../components/system/src/direct/direct.h"
+#include "../../../components/system/src/fat.h"
 #include "../../../components/shell/src/find.h"
 #include "usb_model.h"
 #include "files_disk.h"
@@ -29,13 +30,19 @@
 #include <stdio.h>
 #include <stdlib.h>
 
-static s3_net_t page;
 static uint32_t now = UINT32_MAX - 1100;
 static uint8_t input[NCM_NTB], output[NCM_NTB];
 static unsigned used;
 static bool broken, redrawn;
 
-s3_net_t *s3_net_memory(void) { return &page; }
+/* The app that is open beside the Portal, see main, and the player. */
+static bool app;
+static bool refused, stopped;
+static os_error_t heard; /* The last error of the app, see miss. */
+const char *s3_app_id(void) { return app ? "app" : ""; }
+const char *s3_app_waiting(void) { return NULL; }
+void s3_play_refuse(bool refuse) { refused = refuse; }
+void s3_play_stop(void) { stopped = true; }
 /* The card's dates follow the simulated time. */
 bool os_time(os_time_t *time)
 {
@@ -109,7 +116,7 @@ int music_command(const char *a, const os_track_t *t, int n, int f, direct_t *d)
 int network_ready(void) { abort(); }
 void svc_conn_close(svc_conn_t *c) { (void)c; }
 void svc_tcp_close(int handle) { (void)handle; }
-void svc_sockets_forget(const void *memory, size_t size) { (void)memory, (void)size; }
+void svc_sockets_forget(const void *at, size_t size) { (void)at, (void)size; }
 void tls_clear(tls_client_t *t) { (void)t; }
 bool interrupted(void) { return false; }
 bool album_jpeg(const uint8_t *in, size_t size, uint16_t *out) { (void)in; (void)size; (void)out; abort(); }
@@ -190,10 +197,10 @@ static _Alignas(16) uint8_t launcher[S3_APPS_STATE];
 static void *launcher_memory(void) { return launcher; }
 static void look(void)
 {
-    static _Alignas(16) uint8_t work[S3_APPS_WORK];
+    static _Alignas(16) uint8_t borrowed[S3_APPS_WORK];
     library.memory = launcher_memory;
     s3_apps_start(&library, 1);
-    s3_apps_look(work, false);
+    s3_apps_look(borrowed, false);
     library.memory = NULL;
     memset(launcher, 0xa5, sizeof launcher);
     s3_apps_start(&library, 1);
@@ -245,7 +252,7 @@ static unsigned states(void)
 {
     unsigned all = 0;
     for (unsigned i = 0; i < CLIENTS; ++i)
-        all = all * 6 + page.clients[i].http.state;
+        all = all * 6 + memory.clients[i].http.state;
     return all;
 }
 
@@ -270,10 +277,11 @@ static void pump(void)
         assert(++hurried < MOST_MS);
     }
     unsigned before = states(), reads = model.reads, writes = model.writes;
-    redrawn |= s3_portal_step(now, 67);
+    redrawn |= s3_portal_step(now, 67, app);
+    assert(!app || os_error() == heard);
     reads = model.reads - reads;
     writes = model.writes - writes;
-    if (before == states() && !(page.holder && (page.holder->state == HTTP_LIST || page.holder->state == HTTP_SHOP)))
+    if (before == states() && !(memory.holder && (memory.holder->state == HTTP_LIST || memory.holder->state == HTTP_SHOP)))
         assert(reads + writes <= (writes ? MOST_WRITTEN : MOST_READ) + (mounted == volume_generation ? 0u : MOUNT) ||
                (writes && written != volume_generation));
     mounted = volume_generation;
@@ -300,16 +308,16 @@ static void pump(void)
 
 static bool shopping(void)
 {
-    return page.holder && page.holder->state == HTTP_SHOP;
+    return memory.holder && memory.holder->state == HTTP_SHOP;
 }
 
 /* Until nothing is on the cable and no listing is at work. */
 static bool busy(void)
 {
     for (unsigned i = 0; i < CLIENTS; ++i)
-        if (page.clients[i].http.state == HTTP_LIST)
+        if (memory.clients[i].http.state == HTTP_LIST)
             return true;
-    return page.usb.queued || page.usb.count || now - page.active < LINGER;
+    return memory.usb.queued || memory.usb.count || now - memory.active < LINGER;
 }
 
 static void drain(void)
@@ -322,8 +330,8 @@ static void drain(void)
     } while (busy() && (steps < SHOP_STEPS || used || !shopping()));
     assert(!used);
     /* A password may have been there. Nothing stays for the next request. */
-    for (unsigned i = 0; !page.holder && i < ROOM; ++i)
-        assert(!page.room[i]);
+    for (unsigned i = 0; !memory.holder && i < ROOM; ++i)
+        assert(!memory.room[i]);
 }
 
 static void finish(void)
@@ -347,11 +355,64 @@ static void control(unsigned type, unsigned code, unsigned value, unsigned index
     pump();
 }
 
+/* An app beside the Portal, with every file open that it may have. The error
+ * of its last call is its own, whatever the Portal does. */
+static os_file_t *own[FILES_OPEN - 1];
+static os_folder_t *listing;
+
+static void miss(void)
+{
+    os_entry_t e;
+    assert(!os_look("/none", &e));
+    heard = os_error();
+}
+
+static void app_open(void)
+{
+    static const char *const names[] = {"/app0.txt", "/app1.txt", "/app2.txt"};
+    assert(!app);
+    s3_portal_yield(); /* As s3_app_open does. */
+    app = true;
+    for (unsigned i = 0; i < FILES_OPEN - 1; ++i)
+        assert((own[i] = os_open(names[i], i == 1 ? OS_APPEND : OS_WRITE)));
+    assert((listing = os_folder_open("/")));
+    assert(!os_open("/info.txt", OS_READ) && os_error() == OS_FULL);
+    miss();
+}
+
+/* Neither side gets anywhere with a handle of the other. */
+static void app_use(void)
+{
+    os_file_t *theirs = memory.send.file;
+    for (unsigned i = 0; i < CLIENTS && !theirs; ++i)
+        theirs = memory.clients[i].http.file;
+    char byte = 0;
+    if (theirs)
+        assert(!os_write(theirs, "x", 1) && !os_read(theirs, &byte, 1) && !os_close(theirs) && !byte);
+    os_error_t before = s3_files_guest(true, OS_OK);
+    assert(!os_write(own[0], "x", 1) && !os_close(own[1]) && os_error() == OS_FAILED);
+    s3_files_guest(false, before);
+    os_entry_t e;
+    for (unsigned i = 0; i < FILES_OPEN - 1; ++i)
+        assert(os_write(own[i], "beside ", 7));
+    if (!os_folder_next(listing, &e))
+        assert(os_error() == OS_OK);
+    miss();
+}
+
+/* What s3_app_close does. The app forgot two of its files. */
+static void app_close(void)
+{
+    assert(app && os_close(own[0]));
+    s3_files_release();
+    app = false;
+}
+
 static void open_link(void)
 {
     usb_model_init();
     s3_portal_open();
-    assert(s3_portal()->state == USB_START);
+    assert(s3_portal()->state == USB_START && s3_portal_on() && refused && stopped);
     for (int i = 0; i < 28; i++)
         pump();
     assert(usb_model_connected());
@@ -369,9 +430,9 @@ static void stop(void)
     s3_portal_close();
     for (unsigned i = 0; i < 30; ++i)
         pump();
-    assert(!s3_portal_pending() && usb_model_restored());
-    for (size_t i = 0; i < sizeof page; ++i)
-        assert(!((uint8_t *)&page)[i]);
+    assert(!s3_portal_pending() && usb_model_restored() && !s3_portal_on() && !refused);
+    for (size_t i = 0; i < sizeof memory; ++i)
+        assert(!((uint8_t *)&memory)[i]);
 }
 
 int main(int argc, char **argv)
@@ -390,6 +451,12 @@ int main(int argc, char **argv)
     assert(s3_portal()->state == USB_FAILED && !s3_portal()->code[0]);
     stop();
     broken = false;
+    /* Only the shell opens it. */
+    app = true;
+    s3_portal_open();
+    assert(s3_portal()->state == USB_FAILED && !s3_portal_on() && !refused);
+    s3_portal_close();
+    app = false;
     s3_portal_open();
     pump();
     now += 30001;
@@ -462,6 +529,22 @@ int main(int argc, char **argv)
             open_link();
         } else if (size == 2003) {
             older = !older;
+        } else if (size == 2004) {
+            app_open();
+        } else if (size == 2005) {
+            app_use();
+        } else if (size == 2006) {
+            app_close();
+        } else if (size == 2007) {
+            /* One that has no files, as without a card. */
+            if (!app)
+                s3_portal_yield();
+            app = !app;
+            miss();
+        } else if (size == 2008) {
+            stop();
+            finish();
+            continue;
         } else if (size == 2000) {
             /* The owner copied two files for Docker there, on a computer. */
             volume_private = true;

@@ -278,8 +278,10 @@ bool os_hid(int transport)
     if (h.phase != OFF)
         return h.phase <= ATTACHED;
     static const otg_function_t device_class = {hid_setup, hid_output, hid_reset, hid_suspend, NULL};
-    if (!otg_start(&device_class))
+    if (!otg_start(&device_class)) {
+        s3_app_deny(); /* The Portal may have the port. */
         return false;
+    }
     hid_reset();
     h.phase = STARTING;
     return true;

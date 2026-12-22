@@ -559,7 +559,8 @@ static void opening(void)
     CHECK_EQ(open_app("beta", &app), S3_APPS_FOREIGN);
 
     /* While its memory is lent, the library lists and opens nothing. Then it
-     * is made again from flash with the shelf it keeps there. */
+     * is made again from flash with the shelf it keeps there, and is the same
+     * list. */
     card_in = true;
     CHECK(s3_apps_look(work, false));
     uint32_t generation = s3_apps_generation();
@@ -575,8 +576,8 @@ static void opening(void)
     page_busy = false;
     ++lent;
     CHECK_EQ(s3_apps_count(), 4);
-    CHECK(s3_apps_generation() != generation);
-    CHECK(s3_apps_look(work, false) && s3_apps_count() == 4);
+    CHECK_EQ(s3_apps_generation(), generation);
+    CHECK(s3_apps_look(work, false) && s3_apps_count() == 4 && s3_apps_generation() != generation);
 
     /* The partition is full: alpha and large use its 5 pages. A new app
      * with its file on the card needs the card. */

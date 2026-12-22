@@ -658,7 +658,7 @@ static void usb_step(void *context, uint32_t now)
 {
     session_t *s = context;
     s3_hid_step(now);
-    if (s3_portal_step(now, s->desktop->battery)) {
+    if (s3_portal_turn(s->desktop, now)) {
         redraw(s, now);
         s3_arm(&s->tasks[LIGHT], now, 0, 0); /* Its brightness may be new. */
     }

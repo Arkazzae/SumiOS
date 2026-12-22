@@ -70,7 +70,8 @@ static bool live(void)
 
 void s3_play_time(int64_t now) { p.now = now; }
 bool s3_play_scanning(void) { return p.scan != NULL; }
-/* Both for the arena, see arena.c. */
+/* For the arena and the Portal, which are never there together, see arena.c
+ * and net/portal.c. */
 bool s3_play_open(void) { return p.state.open; }
 void s3_play_refuse(bool refuse) { p.refused = refuse; }
 
@@ -191,14 +192,21 @@ static bool request(const os_track_t *tracks, int count, int first, bool compact
     return true;
 }
 
+static bool deny(void)
+{
+    if (p.refused)
+        s3_app_deny();
+    return false;
+}
+
 bool os_play(const os_track_t *tracks, int count, int first)
 {
-    return request(tracks, count, first, false, s3_app_id());
+    return request(tracks, count, first, false, s3_app_id()) || deny();
 }
 
 bool os_play_compact(const os_track_t *tracks, int count, int first)
 {
-    return request(tracks, count, first, true, s3_app_id());
+    return request(tracks, count, first, true, s3_app_id()) || deny();
 }
 
 bool s3_play_list(const os_track_t *tracks, int count, int first, bool compact, const char *owner)

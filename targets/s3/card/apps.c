@@ -200,7 +200,6 @@ static void restart(void *memory)
     if (!board->load || !board->load(s->library.used))
         memset(s->library.used, 0, sizeof s->library.used);
     library_start(&s->library);
-    ++changes;
 }
 
 /* The state, made again if its memory went to something else since. */
@@ -387,6 +386,7 @@ static s3_apps_open_t launch(int f, const os_app_t **app, const os_package_t **p
             catalog_forget(&s->library.catalog, f);
             writable = false;
             restart(s);
+            ++changes;
         }
         return S3_APPS_FOREIGN;
     }
@@ -454,6 +454,7 @@ s3_apps_open_t s3_apps_install(const uint8_t *bytes, uint32_t size)
     int f = catalog_install(&s->library.catalog, p, size, &why);
     writable = false;
     restart(s);
+    ++changes;
     return f >= 0 ? S3_APPS_READY : room ? S3_APPS_GONE : S3_APPS_FULL;
 }
 
@@ -529,5 +530,6 @@ s3_apps_open_t s3_apps_add_end(s3_apps_add_t *a)
               catalog_keep(&s->library.catalog, a->writer.at / OS_APP_PAGE) >= 0;
     writable = false;
     restart(s);
+    ++changes;
     return ok ? S3_APPS_READY : S3_APPS_GONE;
 }

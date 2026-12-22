@@ -16,6 +16,7 @@ const uint8_t *s3_home_cover(int index, uint8_t *room);
 void s3_home_start(desktop_t *d, bool requested);
 bool s3_home_key(desktop_t *d, os_key_t key);
 void s3_home_refuse(const desktop_t *d);
+void s3_home_changed(void); /* By the Portal: settings or the apps. */
 /* After a start that a crash or a hang caused: what stopped, in the shell's
  * dialog or as a line over the small launcher. Nothing is opened again. */
 void s3_home_stopped(desktop_t *d, const char *app);

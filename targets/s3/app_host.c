@@ -23,7 +23,7 @@
 #include "vault.h"
 #include "usb/hid.h"
 #ifdef S3_CARD
-#include "net/internal.h"
+#include "net/portal.h"
 #endif
 #endif
 #ifdef S3_SERVICES
@@ -42,15 +42,13 @@
 #else
 extern const os_app_t app_qr;
 #endif
-/* The app still has a 48 KiB limit. The shell, cable Portal and SD or
- * USB staging can each use the whole page after the app has closed. */
+/* The app still has a 48 KiB limit. The shell and SD or USB staging can
+ * each use the whole page after the app has closed. The cable Portal has
+ * memory of its own and runs beside all of them but the staging. */
 static union {
 #ifdef S3_BOOT_APPS
     _Alignas(16) uint8_t bytes[OS_APP_PAGE];
     s3_home_frame_t home;
-#ifdef S3_CARD
-    s3_net_t portal;
-#endif
 #else
     _Alignas(16) uint8_t bytes[8192];
 #endif
@@ -65,16 +63,16 @@ static void *state; /* Its state: the page, or in the arena for a large app. */
 /* The gate's verdict on the open app's package, for os_http. Set only as an
  * app is started, also for a large one that waits for its memory first, and
  * false again after every refusal, cancelled wait and close. It is safe to
- * keep: Settings, the Portal and the store never run beside an app that is
- * open or waits, so nothing replaces its package meanwhile. What the owner
- * took back is not in it: os_http reads that list each time. When apps from
+ * keep: Settings and the store never run beside an app that is open or
+ * waits, and the Portal then refuses to change the apps, so nothing replaces
+ * its package meanwhile. What the owner took back is not in it: os_http reads that list each time. When apps from
  * other sources may start, they come here with false. */
 static bool official;
 #endif
 static const os_tilt_t *reading;
 static bool typing, tilted, keyed;
 #ifdef S3_BOOT_APPS
-static bool closing, lost;
+static bool closing, lost, denied;
 #endif
 const os_tilt_t *(*s3_tilt_now)(void);
 
@@ -95,7 +93,7 @@ static bool page_back(void)
 /* A large app between the library's work and its first call, while the arena
  * is taken for it. The page is in the arena, and the library keeps its state
  * in the page. So every function here that lends either of them gives
- * nothing meanwhile: the shell, the Portal and an install have no memory,
+ * nothing meanwhile: the shell and an install have no memory,
  * and the library lists nothing and moves no package. That keeps what
  * `opening` and `package` point to where it is. */
 static const os_app_t *opening;
@@ -189,6 +187,20 @@ bool s3_app_lost(void)
 }
 #endif
 
+#ifdef S3_CARD
+void s3_app_deny(void)
+{
+    denied |= s3_portal_on();
+}
+
+bool s3_app_denied(void)
+{
+    bool was = denied;
+    denied = false;
+    return was;
+}
+#endif
+
 void os_forget(const char *name)
 {
     os_save(name, NULL, 0);
@@ -250,10 +262,6 @@ static void lend_all(void)
 
 void *s3_app_library_memory(void)
 {
-#ifdef S3_CARD
-    if (s3_portal()->state != USB_OFF)
-        return NULL;
-#endif
     return page_free() ? page.bytes + LIBRARY_AT : NULL;
 }
 
@@ -314,16 +322,28 @@ static void start(const os_app_t *app, void *memory, int64_t now)
 }
 
 #ifdef S3_LIBRARY
-int s3_app_open(int k, int64_t now)
+/* The arena of a large app lies over the Portal's memory. */
+static bool portal_has_it(const os_app_t *app)
 {
 #ifdef S3_CARD
-    if (s3_portal()->state != USB_OFF)
-        return S3_APPS_GONE;
+    os_asks_t asks;
+    os_asks(app->memory, &asks);
+    return asks.block && s3_portal_on();
+#else
+    (void)app;
+    return false;
 #endif
+}
+
+int s3_app_open(int k, int64_t now)
+{
     if (blocks_lent())
         return S3_APPS_NO_CARD; /* The computer has it, and the drive's screen stays. */
     if (!page_free())
         return S3_APPS_GONE;
+#ifdef S3_CARD
+    s3_portal_yield(); /* The library may write where an install does. */
+#endif
     /* The library works in the page before the app gets it. */
     const os_app_t *app;
     const os_package_t *p;
@@ -332,6 +352,8 @@ int s3_app_open(int k, int64_t now)
         return why;
     if (!usable(app))
         return S3_APPS_GONE;
+    if (portal_has_it(app))
+        return S3_APPS_PORTAL;
     bool genuine;
     if (s3_consent_due(app, p, &genuine, now))
         return S3_APP_ASKS;
@@ -361,6 +383,10 @@ int s3_app_opening(int64_t now)
          * the launch that ends. Once the app is open, the drive waits. */
         s3_app_close();
         return S3_APPS_NO_CARD;
+    }
+    if (portal_has_it(app)) {
+        s3_app_close();
+        return S3_APPS_PORTAL;
     }
     opening = NULL; /* Also as the take asks for the page itself. */
     os_asks(app->memory, &asks);
@@ -452,6 +478,9 @@ void s3_app_close(void)
 #endif
     active = NULL;
     typing = tilted = false;
+#ifdef S3_BOOT_APPS
+    denied = false;
+#endif
 }
 
 bool s3_app_event(const os_key_t *key, int64_t now, const os_tilt_t *sample)
@@ -496,10 +525,6 @@ void s3_qr_reset(void)
 #ifdef S3_BOOT_APPS
 uint8_t *s3_app_buffer(unsigned size)
 {
-#ifdef S3_CARD
-    if (s3_portal()->state != USB_OFF)
-        return NULL;
-#endif
     if (size > sizeof page.bytes || !page_free())
         return NULL;
     if (size > LIBRARY_AT)
@@ -512,22 +537,8 @@ uint8_t *s3_app_staging(unsigned size)
     return size <= LIBRARY_AT ? s3_app_buffer(size) : NULL;
 }
 
-#ifdef S3_CARD
-s3_net_t *s3_net_memory(void)
-{
-    if (!page_free())
-        return NULL;
-    lend_all();
-    return &page.portal;
-}
-#endif
-
 s3_home_frame_t *s3_home_frame(void)
 {
-#ifdef S3_CARD
-    if (s3_portal()->state != USB_OFF)
-        return NULL;
-#endif
     return page_free() ? &page.home : NULL;
 }
 #endif

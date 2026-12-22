@@ -23,6 +23,7 @@ typedef struct {
     uint32_t token, api, size, done; /* Bytes of the package. */
     uint32_t next;                   /* The answer to the last piece. */
     bool adding;                     /* Or only checked. */
+    bool cut;                        /* See shop_cut. */
     uint32_t length;                 /* Of the text. */
     union {
         os_package_t head;
@@ -445,6 +446,8 @@ shop_t shop_command(uint8_t room[SHOP_ROOM], size_t size, shop_send_t *s, shop_b
         shop_stop(s, "stopped");
         return status(r, s);
     }
+    if (command != WEB_STORE_SELECT && by.app)
+        return SHOP_APP;
     if (command != WEB_STORE_SELECT && shop_sending(s))
         return SHOP_BUSY; /* It has free pages that nothing else may write to. */
     item_t it;
@@ -518,9 +521,17 @@ shop_t shop_file(uint8_t room[SHOP_ROOM], os_file_t *file, uint32_t size, uint32
     return why ? refused(r, why) : SHOP_MORE;
 }
 
+void shop_cut(uint8_t room[SHOP_ROOM])
+{
+    shop_room_t *r = (void *)room;
+    r->cut = r->adding;
+}
+
 shop_t shop_step(uint8_t room[SHOP_ROOM], os_file_t *file)
 {
     shop_room_t *r = (void *)room;
+    if (r->cut)
+        return failed(r, "app");
     uint32_t n = r->size - r->done < sizeof r->bytes ? r->size - r->done : sizeof r->bytes;
     if (r->done && os_read(file, r->bytes, n) != n) /* shop_file read the first. */
         return failed(r, "card_error");

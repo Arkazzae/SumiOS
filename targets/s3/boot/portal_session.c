@@ -175,12 +175,12 @@ static void session_download(uint32_t now)
     }
 }
 
-bool __real_s3_portal_step(uint32_t now, int battery);
-bool __wrap_s3_portal_step(uint32_t now, int battery)
+bool __real_s3_portal_step(uint32_t now, int battery, bool app);
+bool __wrap_s3_portal_step(uint32_t now, int battery, bool app)
 {
     if (load.state != OFF && load.state != OVER)
         session_download(now);
-    return __real_s3_portal_step(now, battery);
+    return __real_s3_portal_step(now, battery, app);
 }
 
 int s3_key_typing(bool typing)

@@ -19,6 +19,7 @@ typedef enum {
     SHOP_INVALID,  /* No such command. */
     SHOP_CONFLICT, /* Not what the browser has seen, or not the next piece. */
     SHOP_BUSY,     /* A package is coming. */
+    SHOP_APP,      /* An app is open, so none is added or removed. */
 } shop_t;
 
 enum {
@@ -49,6 +50,7 @@ typedef struct {
     const uint8_t *session;
     uint32_t now;
     bool file; /* There is a place for one more open file. */
+    bool app;  /* An app is open on the device. */
 } shop_by_t;
 
 /* The apps from this place in the list on, a few at a time. */
@@ -66,6 +68,8 @@ shop_t shop_command(uint8_t room[SHOP_ROOM], size_t size, shop_send_t *s, shop_b
  * at a time, with the same file. Stopping halfway needs no call. */
 shop_t shop_file(uint8_t room[SHOP_ROOM], os_file_t *file, uint32_t size, uint32_t token);
 shop_t shop_step(uint8_t room[SHOP_ROOM], os_file_t *file);
+/* Ends it at the next step, unless it only checks the file. */
+void shop_cut(uint8_t room[SHOP_ROOM]);
 /* Whether this is the next piece of the install. */
 bool shop_takes(const shop_send_t *s, const uint8_t session[32], const char *id, uint32_t token,
                 uint32_t offset, uint32_t size);

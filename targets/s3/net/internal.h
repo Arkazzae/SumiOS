@@ -9,7 +9,7 @@
 #include "portal/path.h"
 #include "usb_dhcp.h"
 
-/* Fixed working set. The Portal borrows the inactive package page. A
+/* Fixed working set, in memory that only the Portal's mode has. A
  * browser opens six connections, and two more may still be closing. Each
  * carries one request. README.md has the numbers. */
 enum {
@@ -80,14 +80,10 @@ typedef struct {
     bool counting; /* The free space of the card is not known yet. */
     bool eager;    /* The next step is due at once. */
     bool changed;  /* Settings that the screen shows. */
+    bool app;      /* See s3_portal_step. */
 } s3_net_t;
-#ifdef __XTENSA__
-/* What stays free is for the picture of the screen. */
-_Static_assert(sizeof(s3_net_t) <= 60 * 1024, "the Portal leaves 4 KB of the page");
-#endif
 
 /* A single direct peer, no routing or forwarding to a second interface. */
-s3_net_t *s3_net_memory(void);
 void net_start(s3_net_t *net, const uint8_t seed[32]);
 void net_begin(s3_net_t *net, uint32_t now);
 void net_step(s3_net_t *net, uint32_t now);
@@ -95,6 +91,9 @@ void net_stop(s3_net_t *net);
 void http_begin(s3_net_t *net, http_t *h);
 /* What ends without a request, once in each step. */
 void http_tick(s3_net_t *net);
+/* An app opens or is open: what adds an app to flash ends. */
+void http_yield(s3_net_t *net);
+bool http_writes(const s3_net_t *net); /* Something adds an app to flash. */
 /* The bytes taken. What is left waits with the peer. Called with none as
  * well, for a request that waits or works in steps. */
 unsigned http_input(s3_net_t *net, http_t *h, const uint8_t *data, unsigned size, uint8_t *buffer);

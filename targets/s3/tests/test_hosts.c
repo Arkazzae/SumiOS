@@ -88,8 +88,9 @@ const char *s3_apps_network(const os_package_t *package, size_t *size)
 
 /* ---- The rest of the system ---- */
 
-static s3_portal_view_t portal;
-const s3_portal_view_t *s3_portal(void) { return &portal; }
+static bool portal;
+bool s3_portal_on(void) { return portal; }
+void s3_portal_yield(void) {}
 void s3_home_leave(void) { ++left; }
 bool s3_launched(desktop_t *desktop, int answer)
 {
@@ -175,7 +176,7 @@ static void fresh(void)
     CHECK(s3_store_mount(scratch, sizeof scratch));
     files_fixture(true);
     memset(packs, 0, sizeof packs);
-    portal.state = USB_OFF;
+    portal = false;
     refuse = 0;
     given = &app;
     arena.turns = 0;
@@ -795,10 +796,10 @@ static void device(void)
     CHECK(press(S3_KEY_ESC) && !list()->allowed[2]);
     CHECK(press(S3_KEY_ENTER) && press(GO_HOME) && d.view == HOME && left == 1);
 
-    /* Not while somebody else has the page or the card, or an app is open. */
-    portal.state = USB_LISTEN;
-    CHECK(!s3_consent_list(&d) && d.view == HOME);
-    portal.state = USB_OFF;
+    /* Beside the Portal too, but not while the card is lent or an app is open. */
+    portal = true;
+    CHECK(s3_consent_list(&d) && press(GO_HOME) && d.view == HOME);
+    portal = false;
     s3_files_release();
     CHECK(blocks_lend(true) && !s3_consent_list(&d) && blocks_lend(false));
     CHECK(!s3_app_open(0, d.now) && !s3_consent_list(&d));

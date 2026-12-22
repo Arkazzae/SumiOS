@@ -384,9 +384,9 @@ $(BUILD)/net_bridge: targets/s3/tests/net_bridge.c $(S3_SETTINGS) components/sys
                      $(S3_PREFS) $(BUILD)/components/shell/src/cities.o $(SHELL_TEXT)/text.o components/update/src/json.c
 	$(CC) $(CFLAGS) $(SAN) -Dcalloc=svc_direct_calloc -Dmalloc=svc_direct_malloc -Dfree=svc_direct_free \
 	    -c components/system/src/direct/direct.c -o $@_direct.o
-	$(CC) $(CFLAGS) $(SAN) -DS3_FILE_TEST -DS3_LARGE_DISK -DS3_FLASH_STORE -Icomponents/portal/src -Icomponents/system/src/direct -I$(BUILD) \
+	$(CC) $(CFLAGS) $(SAN) -DS3_FILE_TEST -DS3_LARGE_DISK -DS3_FLASH_STORE -DS3_BOOT_APPS -Icomponents/portal/src -Icomponents/system/src/direct -I$(BUILD) \
 	    -I$(TEXT)/targets/s3 -o $@ \
-	    $(filter-out targets/s3/ip/opencores.c targets/s3/store.c %/text.c %/direct.c,$(filter %.c,$^)) $(filter %.o,$^) $@_direct.o
+	    $(filter-out targets/s3/ip/opencores.c targets/s3/net/portal.c targets/s3/store.c %/text.c %/direct.c,$(filter %.c,$^)) $(filter %.o,$^) $@_direct.o
 
 $(BUILD)/transfer_bridge: targets/s3/tests/transfer_bridge.c $(S3_FILES) targets/s3/transfer.c targets/s3/transfer.h \
                          targets/s3/boot/loader/sha256.c targets/s3/tests/card_model.h targets/s3/tests/files_disk.h \

@@ -2,8 +2,17 @@
 #include "sumios/files.h"
 
 /* Called on every app exit, including G0 and app-requested close. An OS_WRITE
- * file still open is dropped, an OS_APPEND one keeps what was written. */
+ * file still open is dropped, an OS_APPEND one keeps what was written. Only
+ * the caller's own files are closed, and the volume stays mounted while the
+ * Portal or the rest of the system has any open. */
 void s3_files_release(void);
+
+/* The Portal works between the turns of the shell and an app, and has a table
+ * of open files of its own. In front of its work it calls this with true and
+ * OS_OK, and after it with false and what the first call gave: the error that
+ * os_error() has for the others. Neither side can use a handle of the other,
+ * and a file that one has open is busy for both. */
+os_error_t s3_files_guest(bool on, os_error_t error);
 
 /* The table of open files as memory for the owner of a lent card, zeroed and
  * aligned to 8 bytes. NULL unless blocks_lend(true) holds and no file is

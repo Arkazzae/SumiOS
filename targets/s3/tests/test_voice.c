@@ -24,6 +24,7 @@ static uint8_t regs[256];
 static const char *owner = "player";
 
 const char *s3_app_id(void) { return owner; }
+void s3_app_deny(void) {}
 
 bool os_time(os_time_t *time)
 {

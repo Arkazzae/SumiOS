@@ -21,6 +21,10 @@ void s3_app_close(void);
 /* An app could not save a value as it closed, and had no screen left to say
  * so. True once. */
 bool s3_app_lost(void);
+/* The open app asked for music or the USB keyboard and did not get it. If
+ * that is because the Portal runs, s3_app_denied is true once. */
+void s3_app_deny(void);
+bool s3_app_denied(void);
 #endif
 /* Whether the open app has asked for the motion sensor. */
 bool s3_app_tilted(void);
@@ -36,14 +40,15 @@ void s3_qr_reset(void); /* Discard the diagnostic session and all RAM records. *
 
 #ifdef S3_LIBRARY
 /* One more turn for a large app that waits for its memory. Opens it in the
- * call that says S3_APPS_READY. Gives up with S3_APPS_BUSY, or with
+ * call that says S3_APPS_READY. Gives up with S3_APPS_BUSY, with
+ * S3_APPS_PORTAL while the Portal over USB runs, or with
  * S3_APPS_NO_CARD once the card is lent to the USB drive. Until then the
  * functions below lend nothing, as with an app open. */
 int s3_app_opening(int64_t now);
 /* The name of the app that waits, in the owner's language, or NULL. */
 const char *s3_app_waiting(void);
-/* The end of the page for the library's state while no app or Portal has
- * the page, otherwise NULL, and a count of the times it went elsewhere. */
+/* The end of the page for the library's state while no app has the
+ * page, otherwise NULL, and a count of the times it went elsewhere. */
 void *s3_app_library_memory(void);
 uint32_t s3_app_page_lent(void);
 /* The page outside the shell and running apps, up to all of it. More than

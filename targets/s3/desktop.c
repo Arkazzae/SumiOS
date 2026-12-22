@@ -468,7 +468,7 @@ static void portal_view(void)
 {
     const s3_portal_view_t *p = s3_portal();
     label(10, 19, "USB Portal", BODY, GFX_LEFT, WHITE);
-    label(230, 18, s3_text(TEXT_BACK), SMALL, GFX_RIGHT, DIM);
+    label(230, 18, s3_text(p->state == USB_FAILED ? TEXT_BACK : TEXT_CARD_NET_KEYS), SMALL, GFX_RIGHT, DIM);
     if (p->state != USB_LISTEN) {
         label(120, 74, s3_text(p->state == USB_FAILED ? TEXT_CARD_NET_FAILED : TEXT_CARD_USB_WAIT),
               BODY, GFX_CENTER, DIM);
@@ -513,6 +513,43 @@ static void card_view(const desktop_t *d)
           SMALL, GFX_CENTER, DIM);
 }
 
+/* Esc ends the Portal, and G0 lets it go on behind the shell and the apps.
+ * Its page is then back with System, C. */
+static bool portal_key(desktop_t *d, int key)
+{
+    if (key != S3_KEY_ESC && key != GO_HOME)
+        return false;
+    d->portal = false;
+    if (key == S3_KEY_ESC || s3_portal()->state == USB_FAILED)
+        s3_portal_close();
+    if (key == GO_HOME) {
+        d->card = CARD_CLOSED;
+        d->view = HOME;
+    }
+    return true;
+}
+
+bool s3_portal_turn(desktop_t *d, uint32_t now)
+{
+    /* The app, the page before it and the list of what apps may contact point
+     * into packages. */
+    bool changed = s3_portal_step(now, d->battery, d->view >= APPS);
+    if (!d->portal && s3_portal()->state == USB_FAILED)
+        s3_portal_close(); /* Its page is not there to say so. */
+    if (changed && d->view < APPS) {
+        s3_home_changed();
+        s3_reselect(d);
+    }
+    return changed;
+}
+
+/* The app asked for something that the Portal has. */
+static void deny(desktop_t *d)
+{
+    if (s3_app_denied() && !d->told)
+        d->denied = true;
+}
+
 static bool card_key(desktop_t *d, int key)
 {
     if (key == S3_KEY_ESC || key == GO_HOME) {
@@ -524,6 +561,7 @@ static bool card_key(desktop_t *d, int key)
         return false;
     } else if (key == 'p' || key == 'P') {
         s3_portal_open();
+        d->portal = s3_portal()->state != USB_OFF;
     } else if (key == 'u' || key == 'U') {
         d->row = 0;
         s3_transfer_open(d->now / 1000);
@@ -583,7 +621,7 @@ static void prepare_launcher(const desktop_t *d, int offset, const char *storage
 static bool system_page(const desktop_t *d)
 {
 #ifdef S3_CARD
-    if (d->music || s3_voice()->state != VOICE_CLOSED || s3_portal()->state != USB_OFF ||
+    if (d->music || s3_voice()->state != VOICE_CLOSED || d->portal ||
         s3_transfer()->state != LINK_CLOSED || d->card != CARD_CLOSED)
         return false;
 #endif
@@ -602,6 +640,13 @@ static void view(const desktop_t *d)
         gfx_clear(&screen, 0);
         label(120, 67, s3_text(d->audio_error == AUDIO_MUTED ? TEXT_CARD_MUTED :
                               TEXT_CARD_AUDIO_ERROR), BODY, GFX_CENTER, WHITE);
+        label(120, 111, s3_text(TEXT_BACK), SMALL, GFX_CENTER, DIM);
+        return;
+    }
+    if (d->denied) {
+        gfx_clear(&screen, 0);
+        label(120, 56, "USB Portal", BODY, GFX_CENTER, WHITE);
+        label(120, 78, s3_text(TEXT_CARD_NET_FIRST), SMALL, GFX_CENTER, WHITE);
         label(120, 111, s3_text(TEXT_BACK), SMALL, GFX_CENTER, DIM);
         return;
     }
@@ -653,7 +698,7 @@ static void view(const desktop_t *d)
         voice_view();
         return;
     }
-    if (s3_portal()->state != USB_OFF) {
+    if (d->portal) {
         portal_view();
         return;
     }
@@ -719,7 +764,8 @@ static void view(const desktop_t *d)
         label(10, 130, s3_text(TEXT_OPEN_SETTINGS), SMALL, GFX_LEFT, DIM);
 #ifdef S3_CARD
         if (d->motion != MOTION_OFF)
-            label(116, 130, s3_text(TEXT_OPEN_CARD), SMALL, GFX_CENTER, DIM);
+            label(116, 130, s3_portal_on() ? "C  Portal" : s3_text(TEXT_OPEN_CARD), SMALL, GFX_CENTER,
+                  s3_portal_on() ? 0x67d5 : DIM);
 #endif
     } else {
         char time[] = "00:00:0";
@@ -747,6 +793,12 @@ void render(desktop_t *d, int offset)
     prepared.name = NULL;
 #ifdef S3_CARD
     if (d->audio_error != AUDIO_OK)
+        return;
+    /* Beside an app, a view of the system has its memory only while the
+     * Portal runs (`window` in tools/ram). */
+    if (app && !s3_portal_on())
+        d->denied = false;
+    if (d->denied)
         return;
 #endif
     if (d->stopped) {
@@ -779,6 +831,11 @@ void render(desktop_t *d, int offset)
                                    d->motion == MOTION_READING ? &d->tilt : NULL);
         sense(d);
         prepared.kind = SHOWS_APP;
+#ifdef S3_CARD
+        deny(d);
+        if (d->denied)
+            d->next_draw = d->now;
+#endif
         return;
     }
     if (d->view == HOME) {
@@ -922,6 +979,10 @@ bool s3_launched(desktop_t *d, int answer)
         d->held = d->view != HOME;
         s3_launch_frame();
         d->view = APPS;
+#ifdef S3_CARD
+        d->told = false;
+        deny(d);
+#endif
         return true;
     }
     s3_reselect(d); /* Trying may have changed the list. */
@@ -933,6 +994,10 @@ bool s3_launched(desktop_t *d, int answer)
     d->refused = answer;
     if (d->shell)
         s3_home_refuse(d);
+#ifdef S3_CARD
+    else if (answer == S3_APPS_PORTAL)
+        d->denied = true;
+#endif
     return false;
 }
 
@@ -972,6 +1037,13 @@ bool dispatch_event(desktop_t *d, const os_key_t *event)
         if (event->kind != OS_PRESS)
             return false;
         d->audio_error = AUDIO_OK;
+        return true;
+    }
+    if (d->denied) {
+        if (event->kind != OS_PRESS)
+            return false;
+        d->denied = false;
+        d->told = true;
         return true;
     }
 #endif
@@ -1034,8 +1106,15 @@ bool dispatch_event(desktop_t *d, const os_key_t *event)
     bool app = running(d->view);
     const os_tilt_t *sample = d->motion == MOTION_READING ? &d->tilt : NULL;
     if (app && key != GO_HOME) {
+#ifdef S3_CARD
+        if (event->kind == OS_PRESS)
+            d->told = false;
+#endif
         bool handled = s3_app_event(event, d->now, sample);
         sense(d);
+#ifdef S3_CARD
+        deny(d);
+#endif
         if (handled)
             return true;
     }
@@ -1063,6 +1142,10 @@ bool dispatch_event(desktop_t *d, const os_key_t *event)
             return false;
         if (key == S3_KEY_TAB && !s3_voice_capture() &&
             s3_voice()->state != VOICE_PLAY && s3_voice()->state != VOICE_PAUSED) {
+            if (s3_portal_on()) {
+                d->denied = true; /* No music beside it. */
+                return true;
+            }
             s3_voice_close();
             d->music = true;
             s3_play_scan();
@@ -1074,12 +1157,8 @@ bool dispatch_event(desktop_t *d, const os_key_t *event)
         d->view = HOME;
         return true;
     }
-    if (s3_portal()->state != USB_OFF) {
-        if (event->kind != OS_PRESS || (key != S3_KEY_ESC && key != GO_HOME))
-            return false;
-        s3_portal_close();
-        return key != GO_HOME || card_key(d, GO_HOME);
-    }
+    if (d->portal)
+        return event->kind == OS_PRESS && portal_key(d, key);
     if (s3_transfer()->state != LINK_CLOSED)
         return event->kind == OS_PRESS && transfer_key(d, key);
     if (d->card != CARD_CLOSED) {
@@ -1098,6 +1177,7 @@ bool dispatch_event(desktop_t *d, const os_key_t *event)
         s3_play_stop();
         s3_files_release();
         d->card = CARD_CHOOSE;
+        d->portal = s3_portal_on(); /* Then a card check and a transfer wait. */
         return true;
     }
 #endif
@@ -1209,7 +1289,7 @@ static void compose(const desktop_t *d, const char *name)
     static desktop_t state;
 #ifdef S3_BOOT_APPS
     /* `window` is not planned for the modes with an app (tools/ram/buffers.json). */
-    expect(prepared.kind != SHOWS_VIEW || !*s3_app_id(), name, "a view is drawn while an app is open");
+    expect(prepared.kind != SHOWS_VIEW || !*s3_app_id() || s3_portal_on(), name, "a view is drawn while an app is open");
 #endif
     memcpy(before, pixels, sizeof pixels);
     memcpy(&state, d, sizeof state);

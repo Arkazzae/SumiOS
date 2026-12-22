@@ -51,6 +51,7 @@ bool s3_app_save(const char *id, const char *name, const void *data, size_t size
 }
 enum s3_storage s3_storage(void) { return other.saving ? S3_PENDING : S3_FLASH; }
 const char *s3_app_id(void) { return other.app; }
+void s3_app_deny(void) {}
 bool os_time(os_time_t *out)
 {
     (void)out;

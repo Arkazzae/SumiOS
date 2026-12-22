@@ -19,17 +19,43 @@ struct os_folder {
     directory_t dir;
 };
 
-static struct {
+typedef struct {
     union {
         os_file_t file;
         os_folder_t folder;
     };
     uint32_t generation;
     bool directory;
-} slots[FILES_OPEN];
+} slot_t;
+static slot_t slots[FILES_OPEN];
 
-static uint8_t used;
+static uint8_t used; /* The low half is for `slots`, the high one for `guests`. */
+_Static_assert(2 * FILES_OPEN <= 8, "a bit for each open file");
 static bool lent; /* The table is somebody else's memory, see s3_files_lend. */
+/* The Portal's own table, which is memory of its mode alone. */
+static slot_t guests[FILES_OPEN];
+static bool guest; /* The caller is the Portal, see s3_files_guest. */
+enum { ALL = 2 * FILES_OPEN, TABLE = (1 << FILES_OPEN) - 1 };
+
+static slot_t *slot_at(unsigned i)
+{
+    return i < FILES_OPEN ? &slots[i] : &guests[i - FILES_OPEN];
+}
+
+/* The slots that the caller may use. */
+static uint8_t mine(void)
+{
+    return guest ? TABLE << FILES_OPEN : TABLE;
+}
+
+os_error_t s3_files_guest(bool on, os_error_t error)
+{
+    os_error_t before = file_error;
+    guest = on;
+    file_error = error;
+    return before;
+}
+
 #ifdef S3_BOOT_APPS
 static os_file_t stream;
 static uint32_t generation;
@@ -72,22 +98,24 @@ bool s3_stream_open(const char *path, uint32_t *size)
  * dropped and the old content stays. OS_APPEND keeps what was written. */
 void s3_files_release(void)
 {
-    for (unsigned i = 0; i < FILES_OPEN; ++i) {
-        if (!(used & (1u << i)) || slots[i].directory)
+    for (unsigned i = 0; i < ALL; ++i) {
+        if (!(used & mine() & (1u << i)) || slot_at(i)->directory)
             continue;
-        os_file_t *f = &slots[i].file;
+        os_file_t *f = &slot_at(i)->file;
         if (f->writer && !f->append && !f->failed)
             f->failed = OS_FAILED;
         os_close(f);
     }
+    used &= ~mine();
     volume_sync();
 #ifdef S3_BOOT_APPS
-    if (!live_stream())
+    if (!live_stream() && !used) /* The other one's files need it. */
 #endif
         volume_release();
-    used = 0;
     file_error = OS_OK;
-    if (!lent)
+    if (guest)
+        memset(guests, 0, sizeof guests);
+    else if (!lent)
         memset(slots, 0, sizeof slots);
 }
 
@@ -113,15 +141,16 @@ bool file_busy(const item_t *item, bool exclusive)
         item->slot == stream.original.slot)
         return true;
 #endif
-    for (unsigned i = 0; i < FILES_OPEN; ++i) {
-        if (!(used & (1u << i)) || slots[i].generation != volume_generation)
+    for (unsigned i = 0; i < ALL; ++i) {
+        const slot_t *s = slot_at(i);
+        if (!(used & (1u << i)) || s->generation != volume_generation)
             continue;
-        if (slots[i].directory) {
-            if (item->entry.folder && slots[i].folder.dir.chain.first == item->first)
+        if (s->directory) {
+            if (item->entry.folder && s->folder.dir.chain.first == item->first)
                 return true;
             continue;
         }
-        const os_file_t *f = &slots[i].file;
+        const os_file_t *f = &s->file;
         if (!f->temporary && (exclusive || f->writer) && item->parent == f->original.parent &&
             item->slot == f->original.slot)
             return true;
@@ -131,26 +160,32 @@ bool file_busy(const item_t *item, bool exclusive)
 
 static int take(bool folder)
 {
-    int slot = lent ? -1 : place_take(&used);
+    unsigned first = guest ? FILES_OPEN : 0;
+    uint8_t table = (used & mine()) >> first;
+    int slot = lent ? -1 : place_take(&table);
     if (slot < 0) {
         file_fail(OS_FULL);
         return -1;
     }
-    slots[slot].generation = volume_generation;
-    slots[slot].directory = folder;
+    used |= table << first;
+    slot += first;
+    slot_at(slot)->generation = volume_generation;
+    slot_at(slot)->directory = folder;
     return slot;
 }
 
-/* Compare before dereferencing even if the package passed a bad pointer.
+/* Compare before dereferencing even if the package passed a bad pointer, or
+ * that of a file which the Portal has open.
  * A remount invalidates existing handles until their owners close them. */
 static bool handle(const void *p, bool folder, bool closing)
 {
-    for (unsigned i = 0; i < FILES_OPEN; ++i) {
-        if (p != &slots[i] || !(used & (1u << i)) || slots[i].directory != folder)
+    for (unsigned i = 0; i < ALL; ++i) {
+        const slot_t *s = slot_at(i);
+        if (p != s || !(used & mine() & (1u << i)) || s->directory != folder)
             continue;
         if (closing)
             used &= ~(1u << i);
-        if (!volume_live() || slots[i].generation != volume_generation)
+        if (!volume_live() || s->generation != volume_generation)
             return file_fail(OS_NO_CARD);
         file_error = OS_OK;
         return true;
@@ -181,8 +216,8 @@ os_folder_t *os_folder_open(const char *path)
     int i = take(true);
     if (i < 0)
         return NULL;
-    slots[i].folder = (os_folder_t){.dir.chain.first = item.first};
-    return &slots[i].folder;
+    slot_at(i)->folder = (os_folder_t){.dir.chain.first = item.first};
+    return &slot_at(i)->folder;
 }
 
 bool os_folder_next(os_folder_t *folder, os_entry_t *entry)
@@ -299,7 +334,7 @@ os_file_t *os_open(const char *path, os_mode_t mode)
         file_fail(OS_FAILED);
         return NULL;
     }
-    if (used == (1u << FILES_OPEN) - 1) {
+    if ((used & mine()) == mine()) {
         file_fail(OS_FULL);
         return NULL;
     }
@@ -322,7 +357,7 @@ os_file_t *os_open(const char *path, os_mode_t mode)
     int i = take(false);
     if (i < 0)
         return NULL;
-    os_file_t *f = &slots[i].file;
+    os_file_t *f = &slot_at(i)->file;
     *f = (os_file_t){.original = item, .writer = writer, .append = mode == OS_APPEND};
     if (!writer) {
         f->chain.first = item.first;
@@ -417,7 +452,7 @@ os_file_t *s3_temp_open(void)
     int slot = take(false);
     if (slot < 0)
         return NULL;
-    os_file_t *f = &slots[slot].file;
+    os_file_t *f = &slot_at(slot)->file;
     *f = (os_file_t){.writer = true, .temporary = true};
     return f;
 }

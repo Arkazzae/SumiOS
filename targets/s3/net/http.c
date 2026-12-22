@@ -707,15 +707,39 @@ static void settled(s3_net_t *net, http_t *h, uint8_t *buffer, int n, bool is_js
 
 /* --- Apps and the Store --- */
 
+/* While an app is open, nobody changes the apps, their accounts or what
+ * they may contact. */
+static void app_open(s3_net_t *net, http_t *h, uint8_t *buffer)
+{
+    error(net, h, buffer, CONFLICT, "app");
+}
+
 static void busy(s3_net_t *net, http_t *h, uint8_t *buffer)
 {
     error(net, h, buffer, "503 Service Unavailable", "busy");
 }
 
-/* An install ends with the browser that began it. */
+/* The app may stand where the package was to go, and nothing may take the
+ * place of a package that is open. The browser hears the reason. */
+void http_yield(s3_net_t *net)
+{
+    shop_stop(&net->send, "app");
+    if (net->holder && net->holder->state == HTTP_SHOP)
+        shop_cut(net->room);
+}
+
+bool http_writes(const s3_net_t *net)
+{
+    return (shop_sending(&net->send) && !net->send.file) ||
+           (net->holder && net->holder->state == HTTP_SHOP);
+}
+
+/* An install ends with the browser that began it, or with an app. */
 void http_tick(s3_net_t *net)
 {
     shop_send_t *s = &net->send;
+    if (net->app)
+        http_yield(net);
     if (!shop_sending(s))
         return;
     bool there = false;
@@ -751,6 +775,8 @@ static void shopped(s3_net_t *net, http_t *h, uint8_t *buffer, shop_t done)
         return error(net, h, buffer, CONFLICT, "conflict");
     if (done == SHOP_BUSY)
         return busy(net, h, buffer);
+    if (done == SHOP_APP)
+        return app_open(net, h, buffer);
     h->from = shop_text(net->room, &h->left);
     if (!h->left)
         return error(net, h, buffer, "500 Internal Server Error", "internal");
@@ -760,6 +786,8 @@ static void shopped(s3_net_t *net, http_t *h, uint8_t *buffer, shop_t done)
 static void shop_open(s3_net_t *net, http_t *h, uint8_t *buffer)
 {
     os_entry_t e;
+    if (h->place && net->app)
+        return app_open(net, h, buffer);
     if (h->place && shop_sending(&net->send))
         return busy(net, h, buffer); /* Both would write to the same free pages. */
     if (!os_look(h->path, &e))
@@ -934,7 +962,7 @@ static void request(s3_net_t *net, http_t *h, uint8_t *buffer)
     case PORTAL_APPS: {
         uint32_t accounts = 0;
         bool given;
-        if (verb == PORTAL_POST) /* An app gets the memory that the Portal has. */
+        if (verb == PORTAL_POST) /* Only the device opens apps while the Portal runs. */
             return error(net, h, buffer, CONFLICT, "portal");
         if (!number(&r, "accounts", &accounts, &given) || !number(&r, "offset", &h->place, &given))
             return invalid(net, h, buffer);
@@ -962,6 +990,8 @@ static void request(s3_net_t *net, http_t *h, uint8_t *buffer)
         memcpy(h->path, piece.id, sizeof piece.id);
         h->place = piece.token;
         h->since = piece.offset;
+        if (net->app)
+            return app_open(net, h, buffer);
         if (!next_piece(net, h))
             return error(net, h, buffer, CONFLICT, "conflict");
         return start(net, h, buffer);
@@ -976,6 +1006,8 @@ static void request(s3_net_t *net, http_t *h, uint8_t *buffer)
             return invalid(net, h, buffer);
         if (h->expected >= SETTINGS_BODY)
             return settled(net, h, buffer, OS_TOO_LARGE, false);
+        if (net->app)
+            return app_open(net, h, buffer);
         return start(net, h, buffer);
     case PORTAL_FILES: {
         bool given;
@@ -1076,11 +1108,13 @@ static unsigned body(s3_net_t *net, http_t *h, const uint8_t *data, unsigned siz
     } else if (h->handler == PORTAL_SETTINGS) {
         settings(net, h, buffer);
     } else if (h->handler == PORTAL_STORE) {
-        const shop_by_t by = {h->hash, net->now, may_open(net)};
+        const shop_by_t by = {h->hash, net->now, may_open(net), net->app};
         shopped(net, h, buffer, shop_command(net->room, h->used, &net->send, by));
     } else if (h->handler == PORTAL_STORE_PACKAGE) {
-        shopped(net, h, buffer, next_piece(net, h) ?
+        shopped(net, h, buffer, net->app ? SHOP_APP : next_piece(net, h) ?
                 shop_piece(net->room, h->used, &net->send, net->now, &h->file) : SHOP_CONFLICT);
+    } else if (net->app) {
+        app_open(net, h, buffer);
     } else {
         bool is_json;
         int n = settings_call(net->room, ROOM, h->used, ANSWER, &is_json);

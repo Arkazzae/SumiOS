@@ -1,14 +1,19 @@
-/* The Portal is a foreground owner of the application page. The only
+/* The Portal works between the turns of the shell and an app. The only
  * state retained after exit is the deadline to reconnect Serial/JTAG. */
 #include "internal.h"
+#include "../app.h"
+#include "../playback.h"
 #include "../usb/otg.h"
 #include "../vault.h"
 #include "../card/blocks.h"
 #include "../boot/loader/sha256.h"
 
-static s3_net_t *net;
+/* Memory of the Portal's mode alone (tools/ram). A large app and the player
+ * use it at other times, so it is cleared at the start and at the end. */
+static s3_net_t memory;
+static s3_net_t *net; /* While it is the Portal's. */
 static s3_portal_view_t view;
-static enum { IDLE, START, DETACHED, LISTEN, STOP, RESTORE } phase;
+static enum { IDLE, OPENED, DETACHED, LISTEN, STOP, RESTORE } phase;
 static uint32_t since;
 
 static void random_bytes(void *context, void *out, size_t size)
@@ -34,6 +39,11 @@ const s3_portal_view_t *s3_portal(void)
     return &view;
 }
 
+bool s3_portal_on(void)
+{
+    return net;
+}
+
 bool s3_portal_pending(void)
 {
     return phase != IDLE;
@@ -48,10 +58,13 @@ void s3_portal_close(void)
         ncm_close();
         phase = STOP;
     }
+    os_error_t before = s3_files_guest(true, OS_OK);
     net_stop(net);
     s3_files_release();
+    s3_files_guest(false, before);
     vault_wipe(net, sizeof *net);
     net = NULL;
+    s3_play_refuse(false);
 }
 
 static void fail(void)
@@ -65,11 +78,13 @@ void s3_portal_open(void)
     static const portal_io_t io = {.random = random_bytes, .sha256 = hash};
     if (phase != IDLE || view.state != USB_OFF)
         return;
-    net = blocks_lent() ? NULL : s3_net_memory();
-    if (!net) {
+    if (blocks_lent() || *s3_app_id() || s3_app_waiting()) {
         view.state = USB_FAILED;
         return;
     }
+    s3_play_refuse(true);
+    s3_play_stop();
+    net = &memory;
     memset(net, 0, sizeof *net);
     /* Independent, locally administered addresses for this private link.
      * The host sees its own address in iMACAddress. */
@@ -86,7 +101,7 @@ void s3_portal_open(void)
         fail();
         return;
     }
-    phase = START;
+    phase = OPENED;
     view.state = USB_START;
 }
 
@@ -102,13 +117,13 @@ static void refresh(void)
         view.paired += net->auth.sessions[i].on;
 }
 
-bool s3_portal_step(uint32_t now, int battery)
+static bool work(uint32_t now, int battery, bool app)
 {
     switch (phase) {
     case IDLE: return false;
-    case STOP: case START:
+    case STOP: case OPENED:
         since = now;
-        phase = phase == START ? DETACHED : RESTORE;
+        phase = phase == OPENED ? DETACHED : RESTORE;
         return false;
     case RESTORE:
         if (now - since >= 25) {
@@ -144,6 +159,7 @@ bool s3_portal_step(uint32_t now, int battery)
         view.state = USB_LISTEN;
     }
     net->battery = battery;
+    net->app = app;
     net_step(net, now);
     if (net->failed || net->broken) {
         fail();
@@ -153,6 +169,31 @@ bool s3_portal_step(uint32_t now, int battery)
     bool changed = net->changed;
     net->changed = false;
     return changed || memcmp(&before, &view, sizeof view) != 0;
+}
+
+bool s3_portal_step(uint32_t now, int battery, bool app)
+{
+    if (phase == IDLE)
+        return false;
+    const uint32_t library = s3_apps_generation();
+    os_error_t before = s3_files_guest(true, OS_OK);
+    bool changed = work(now, battery, app);
+    s3_files_guest(false, before);
+    return changed || library != s3_apps_generation();
+}
+
+void s3_portal_yield(void)
+{
+    if (!net)
+        return;
+    os_error_t before = s3_files_guest(true, OS_OK);
+    http_yield(net);
+    s3_files_guest(false, before);
+}
+
+bool s3_portal_writes(void)
+{
+    return net && http_writes(net);
 }
 
 uint32_t s3_portal_wait(void)

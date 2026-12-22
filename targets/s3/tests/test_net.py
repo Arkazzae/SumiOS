@@ -1183,6 +1183,109 @@ NEWER = {"hosts": ["cdn.example.com", "{server}"], "account": "server? token* re
          "auth": {"header": "Authorization", "value": "Bearer {token}", "hosts": ["{server}"]}}
 
 
+class BesideAnApp(unittest.TestCase):
+    """The owner opens an app on the device, uses it and closes it, while the browser goes on. The app has as many
+    files open as it may, and the bridge checks its last error after every step and that neither side can use a
+    handle of the other."""
+    login = Portal.login
+    call, put, get, folder, names = Files.call, Files.put, Files.get, Files.folder, Files.names
+    OPEN, USE, CLOSE = 2004, 2005, 2006
+
+    def setUp(self):
+        self.w = Cable()
+        self.addCleanup(self.w.close)
+        self.login()
+
+    def left(self, uses):
+        """What the app closed or added to a file is there, and what it had not finished is dropped."""
+        for name, times in ("/app0.txt", uses), ("/app1.txt", uses), ("/app2.txt", 0):
+            self.assertEqual(self.get(name), b"beside " * times, name)
+            self.call("DELETE", "file", path=name)
+
+    def test_upload(self):
+        data = bytes(range(251)) * 100
+        for opened, used, closed in (0, 1000, 5000), (3000, 3000, len(data)), (len(data), len(data), len(data)):
+            with self.subTest(opened=opened, closed=closed):
+                s = Stream(self.w).ask("/api/file?path=/up.bin", data[:opened], "PUT", self.auth, length=len(data))
+                self.w.command(self.OPEN)
+                s.send(data[opened:used])
+                self.w.command(self.USE)
+                s.send(data[used:closed])
+                self.w.command(self.USE)
+                self.w.command(self.CLOSE)
+                self.assertEqual(s.send(data[closed:]).response().status, 200)
+                self.assertEqual(self.get("/up.bin"), data)
+                self.left(2)
+                self.call("DELETE", "file", path="/up.bin")
+
+    def test_download(self):
+        data = bytes(range(251)) * 400
+        self.put("/down.bin", data)
+        s = Stream(self.w).ask("/api/file?path=/down.bin", headers=self.auth)
+        for command in self.OPEN, self.USE, self.USE, self.CLOSE:
+            s.step()
+            self.assertLess(len(s.data), len(data))
+            self.w.command(command)
+        self.assertEqual(s.response().data, data)
+        self.left(2)
+
+    def test_three_and_three(self):
+        """The Portal has its own places for files, so nobody waits for the app's."""
+        data = bytes(range(256)) * 300
+        self.put("/pace.bin", data)
+        self.w.command(self.OPEN)
+        streams = [Stream(self.w).ask("/api/file?path=/pace.bin", headers=self.auth) for _ in range(3)]
+        self.w.command(self.USE)
+        together(streams)
+        self.assertTrue(all(s.response().data == data for s in streams))
+        self.w.command(self.CLOSE)
+        self.left(1)
+
+    def test_same_file(self):
+        """What the app writes is busy for the browser, and not half there."""
+        self.put("/app0.txt", b"before")
+        self.w.command(self.OPEN)
+        self.w.command(self.USE)
+        self.call("GET", "file", path="/app0.txt", status=409, word="busy")
+        self.put("/app0.txt", b"browser", 409, "busy")
+        self.call("DELETE", "file", path="/app0.txt", status=409, word="busy")
+        self.call("POST", "move", status=409, word="busy", **{"from": "/app0.txt", "to": "/gone.txt"})
+        self.w.command(self.CLOSE)
+        self.left(1)
+        self.put("/app0.txt", b"browser")
+        self.assertEqual(self.get("/app0.txt"), b"browser")
+
+    def test_settings_and_pairing(self):
+        """These go on."""
+        self.w.command(self.OPEN)
+        other = self.w.request("/api/pair", b'{"code":"' + self.w.code + b'"}', "POST")
+        self.assertEqual((other.status, self.w.sessions), (200, 2))
+        version = json.loads(self.call("GET", "settings").data)["version"]
+        self.w.redrawn = False
+        self.call("POST", "settings", json.dumps({"version": version, "brightness": 3}).encode())
+        self.assertTrue(self.w.redrawn)
+        self.w.command(self.CLOSE)
+
+    def test_portal_ends(self):
+        """The Portal goes, by a reset of the bus or closed on the device, and the app keeps its files."""
+        s = Stream(self.w).ask("/api/file?path=/up.bin", b"x" * 5000, "PUT", self.auth, length=9000)
+        self.w.command(self.OPEN)
+        self.w.command(self.USE)
+        self.w.command(2008)
+        self.w.command(self.USE)
+        self.assertEqual((s.ended, self.w.state), (False, 0))
+        self.w.command(self.CLOSE)
+        self.w.replug()
+        self.login()
+        self.left(2)
+        self.assertNotIn("up.bin", self.names())
+        self.w.command(self.OPEN)
+        self.w.command(1)
+        self.assertEqual((self.w.state, self.w.sessions, self.w.code), (3, 0, bytes(6)))
+        self.w.command(self.USE)
+        self.w.command(self.CLOSE)
+
+
 class Accounts(unittest.TestCase):
     """The forms for accounts, over the cable, with the files on the FAT32 fixture."""
     login = Portal.login
@@ -1873,7 +1976,7 @@ class Catalogue(unittest.TestCase):
     call, put, get, folder, names = Files.call, Files.put, Files.get, Files.folder, Files.names
     form, raw, access, agree = Accounts.call, Accounts.raw, Store.access, Store.agree
     store, plain, failed, list, ids = Store.store, Store.plain, Store.failed, Store.list, Store.ids
-    token, remove, on_card, add = Store.token, Store.remove, Store.on_card, Store.add
+    token, remove, on_card, add, accounts = Store.token, Store.remove, Store.on_card, Store.add, Store.accounts
     PIECE = 2048
 
     def setUp(self):
@@ -2203,6 +2306,69 @@ class Catalogue(unittest.TestCase):
                     self.w.command(12)
                 self.assertEqual(self.remove("snake")["state"], "done")
                 self.assertEqual((self.ids(), self.files()), (["news", "shop"], []))
+
+    def test_app_opens(self):
+        """An app that opens on the device ends an install at any place, and none begins or goes on beside it."""
+        cuts = [0, 2048, 6144, len(self.newer) - 1]
+        for card in (True, False):
+            for cut in cuts:
+                with self.subTest(card=card, cut=cut):
+                    token = self.begin("snake")
+                    self.assertIsNone(self.send(self.newer, "snake", token, 0, min(cut, 2048)))
+                    self.assertIsNone(self.send(self.newer, "snake", token, 2048, cut))
+                    if card:
+                        self.w.command(BesideAnApp.OPEN)
+                        self.w.command(BesideAnApp.USE)
+                        answer = self.piece("snake", token, cut, self.newer[cut:cut + 2048], 409)
+                        self.assertEqual(answer, {"error": "app"})
+                        self.w.command(BesideAnApp.CLOSE)
+                    else:
+                        self.w.command(2007)
+                        self.w.command(2007)
+                    self.failed(self.state(), "app", "snake")
+                    self.assertEqual(self.piece("snake", token, cut, self.newer[cut:cut + 2048], 409),
+                                     {"error": "conflict"})
+                    self.assertEqual(self.version("snake"), "1.9.0")
+                    if card:
+                        self.assertEqual([f for f in self.files() if f.startswith("sumi-")], [])
+            self.w.command(4)
+        self.install(self.newer, "snake")
+
+    def test_app_opens_while_copying(self):
+        """The card has the whole new version and the app takes the place in flash, so there is no copy."""
+        large = package("snake", version="1.11.0", code=180032)
+        self.start(package("news"), self.shop, self.snake, more=[large])
+        token, last = self.begin("snake"), (len(large) - 1) // self.PIECE * self.PIECE
+        self.assertIsNone(self.send(large, "snake", token, 0, last))
+        stream = Stream(self.w).ask(self.target("snake", token, last), large[last:], "PUT", self.auth)
+        self.assertEqual(stream.data, b"", "it was over before it could be cut")
+        self.w.command(BesideAnApp.OPEN)
+        self.assertEqual(json.loads(stream.response().data), {"next": len(large)})
+        self.w.command(BesideAnApp.CLOSE)
+        for _ in range(2):
+            self.assertEqual((self.version("snake"), self.files()), ("1.11.0", [self.own(large)]))
+            self.w.command(12)
+
+    def test_refused_beside_an_app(self):
+        """Nothing changes the apps, the accounts or what may connect, and the rest answers."""
+        self.agree("server=home.example.com", f"token={SECRET}")
+        self.call("POST", "folder", path="/apps")
+        path = self.on_card(self.extra)
+        snake, before = self.token("snake"), (self.ids(), self.access(), self.accounts())
+        added = self.add(path)
+        self.w.command(BesideAnApp.OPEN)
+        for request in ("remove snake %d" % snake, "install snake %d" % snake):
+            answer = self.w.request("/api/store", request.encode(), "POST", self.auth)
+            self.assertEqual((answer.status, json.loads(answer.data)), (409, {"error": "app"}))
+        self.assertEqual(self.add(path, added["token"], 409), {"error": "app"})
+        for action in "agree\n", "forget", "withdraw", "access", "save\nx":
+            answer = self.w.request("/api/service", ("shop\n" + action).encode(), "POST", self.auth)
+            self.assertEqual((answer.status, json.loads(answer.data)), (409, {"error": "app"}), action)
+        self.assertEqual(self.add(path)["state"], "ready") # Only looked at.
+        self.assertEqual((self.ids(), self.token("snake")), (before[0], snake))
+        self.w.command(BesideAnApp.CLOSE)
+        self.assertEqual((self.ids(), self.access(), self.accounts()), before)
+        self.assertEqual(self.remove("snake")["state"], "done")
 
     def test_card_out(self):
         token = self.begin("snake")

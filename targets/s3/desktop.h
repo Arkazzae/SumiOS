@@ -43,6 +43,9 @@ typedef struct {
     int battery; /* -1 until the first calibrated sample. */
 #ifdef S3_CARD
     bool music, installing;
+    bool portal; /* The Portal's page, with the pairing code, is in front. */
+    bool denied; /* Says that something has to wait for the Portal's end, until a key. */
+    bool told;   /* The app gets no such picture again before the next press. */
     enum { AUDIO_OK, AUDIO_FAILED, AUDIO_MUTED } audio_error;
     enum card_status card;
     unsigned package, progress;
@@ -72,6 +75,11 @@ extern uint16_t pixels[GFX_W * PIXEL_ROWS];
 enum { GO_HOME = 0xffff };
 bool dispatch_event(desktop_t *d, const os_key_t *event);
 bool dispatch(desktop_t *d, int key);
+#ifdef S3_CARD
+/* A step of the Portal over USB, in front or behind. True if there is
+ * something new to draw. */
+bool s3_portal_turn(desktop_t *d, uint32_t now);
+#endif
 bool s3_launch(desktop_t *d);
 #ifdef S3_BOOT_APPS
 /* What becomes of an answer of s3_app_open, s3_app_run or s3_app_opening:

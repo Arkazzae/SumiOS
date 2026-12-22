@@ -12,6 +12,8 @@ static uint32_t now;
 static uint8_t bytes[64];
 static bool tilt;
 const char *s3_app_id(void) { return app; }
+static unsigned denied;
+void s3_app_deny(void) { ++denied; }
 bool os_tilt(os_tilt_t *sample) { *sample = (os_tilt_t){0}; return tilt; }
 
 static void tick(void)
@@ -289,6 +291,13 @@ int main(void)
     configure();
     CHECK(os_hid(OS_HID_OFF));
     finish(); /* A host that stops polling must not keep the pins. */
+    /* The port is somebody else's, as while the Portal runs. */
+    usb_model_init();
+    static const otg_function_t other = {0};
+    CHECK(!denied && otg_start(&other));
+    CHECK(!os_hid(OS_HID_USB) && !s3_hid_pending() && !online());
+    CHECK_EQ(denied, 1);
+    otg_release();
     usb_model_init();
     usb_model_stuck(true, false);
     CHECK(!os_hid(OS_HID_USB) && usb_model_restored());
