@@ -92,7 +92,7 @@ there. Field meanings from the headers still need confirmation on the S3.
 | `+0x060` | Error type status | Read on status bit 8 and passed to `r_rwble_isr_hw_fixed`; its bits 21 and 22 select extra reads of `+0x2CC` (14-bit field) and `+0x2DC` | `[static]` `r_rwble_isr_hack` | ERRORTYPESTAT |
 | `+0x070..+0x07C` | Radio control 0..3 | Init: `+0x70 = 0`, `+0x74 \|= 0x1020`, `+0x78 = 0x0CC00100` then bit 16 | `[static]` `r_rf_rw_v9_le_init` | RADIOCNTL0..3 |
 | `+0x080..+0x08C` | Four radio power-up registers | Each gets 100 in bits 7:0 and 100 in bits 23:16 | `[static]` `r_rf_rw_v9_le_init` | RADIOPWRUPDN0..3 (TXPWRUP 7:0, RXPWRUP 23:16 in both) |
-| `+0x090..+0x09C` | Four radio TX/RX timing registers | Low byte 13; later `+0x94 = 0x20202`, `+0x98 = +0x9C = 0x0F020202` | `[static]` `r_rf_rw_v9_le_init`, `lld.o:r_lld_reset_reg` | RADIOTXRXTIM0..3. The `0x0F` in bits 31:24 fits the 4.2 placement of SYNC_POSITION; 5.x moves it to RADIOPWRUPDN |
+| `+0x090..+0x09C` | Four radio TX/RX timing registers | Low byte 13, the transmit path delay; later `+0x94 = 0x20202`, `+0x98 = +0x9C = 0x0F020202`. See [Radio timing](#radio-timing) | `[static]` `r_rf_rw_v9_le_init`, `lld.o:r_lld_reset_reg` | RADIOTXRXTIM0..3. The `0x0F` in bits 31:24 fits the 4.2 placement of SYNC_POSITION; 5.x moves it to RADIOPWRUPDN |
 | `+0x0B0` | AES control, bit 0 = start, self-clearing | Polled until clear | `[static]` `rwip_driver.o:rwip_aes_encrypt_sync` | AESCNTL (5.x; 4.2 has it at `+0xE0`) |
 | `+0x0B4..+0x0C0` | AES key, 4 little-endian words | Key byte 0 in bits 7:0 of `+0xB4` | `[static]` same | AESKEY31_0..AESKEY127_96 (5.x) |
 | `+0x0C4` | AES data pointer (EM offset) | Written `0x128`; ciphertext read at EM `0x138` | `[static]` same | AESPTR (5.x) |
@@ -570,7 +570,7 @@ sequence, from reset to the first PDU. Steps 1 and 2 are the caller's,
 
 | Step | Registers | Why it cannot transmit | Who does it |
 | --- | --- | --- | --- |
-| 1. Modem power, clocks and resets, [Power-on](#power-on) steps 0, 2 and 4 | `0x60026014` bits 11, 16, 17, `0x60026018`, `0x60008090/94` | Power and clocks only. After reset the core is disabled | Ours, not written for the BT bits yet |
+| 1. Modem power, clocks and resets, [Power-on](#power-on) steps 0, 2 and 4 | `0x60026014` bits 11, 16, 17, `0x60026018`, `0x60008090/94` | Power and clocks only. After reset the core is disabled | Ours, `phy_start` |
 | 2. Radio front end and receive calibration | [../phy](../phy) | The receive PHY starts no tone and no PA | Ours |
 | 3. Interrupts off, core disabled, reset | `+0x00C`, `+0x000` bit 8, then bit 31 | Stops whatever ran | core.c |
 | 4. Version is `0x09001B00` | `+0x004` | Read | core.c |
@@ -579,9 +579,9 @@ sequence, from reset to the first PDU. Steps 1 and 2 are the caller's,
 | 7. Test modes off | `+0x0D0 = 0`, `+0x050 = 0` | Clears the endless carrier and the test packets | core.c |
 | 8. Core control `0xF`, empty lists, longest PDU 255, ring pointer | `+0x000`, `+0x130..+0x174`, `+0x2D4`, `+0x024` | No event is programmed | core.c |
 | 9. Radio timing and the frequency table's offset | `+0x070..+0x09C`, `+0x0E0` | Delays used by an event; there is none | core.c, values from the caller |
-| 10. Bluetooth baseband: receive path, correlator, gain, detection. Hook `baseband` | `0x60011000`, `0x60011800`, `0x6001C000` | Settings only; a packet is started by the core. The transmit half of the library's set-up is left out | **Not covered**, see below |
+| 10. Bluetooth baseband: receive path, correlator, gain, detection. Hook `baseband` | `0x60011000`, `0x60011800`, `0x6001C000` | Settings only; a packet is started by the core. The transmit half of the library's set-up is left out | Not written, see [Baseband words](#baseband-words) |
 | 11. Enable, wait for the clock to move, enable status bits | `+0x000` bit 8, `+0x01C`, `+0x00C` | An enabled core without a kick is idle | core.c |
-| 12. Tune. Hook `tune` | RF PLL | The receive path only | Ours for 2412 to 2472 MHz, **not** for 2402, 2426, 2480 |
+| 12. Tune. Hook `tune` | RF PLL | The receive path only | Not written, see [The tuning call](#the-tuning-call) |
 | 13. Control structure of a passive scan | RAM: FORMAT 8, 1 Mbit/s, access address `0x8E89BED6`, CRC init `0x555555`, no filter, channel, window; the rest 0 | FORMAT 8 has no transmit phase. Active scan is 9 | core.c |
 | 14. Event entry, read everything back, kick | RAM, `+0x100` | `ble_core_quiet()` refuses the kick unless all conditions below hold | core.c |
 | 15. Poll `+0x010`, take PDUs from the ring | `+0x010`, `+0x018` | Read and acknowledge | core.c |
@@ -617,10 +617,11 @@ ADVERTFILT_EN `[external]` and probably hides damaged advertising PDUs
 Values taken over from the library's writes without a known meaning: bit
 5 of CS `+0`, bit 11 of CS `+2`, bit 12 of CS `+4` (a receive threshold
 by its public name), the entry's words `+12` and `+14`, and bits 3:0 of
-`+0x000` (default window, by its public name). They choose how the core
-works and are the same on every board. The radio words are different:
-they are times of this board's radio, so core.c has none of them and
-refuses to start without them.
+`+0x000` (default window, by its public name). They are the same on every
+board. The library's word is not enough for them to stay: the first
+device session clears each in turn. The offsets of the memory segments
+are ours to choose, as far as the core allows. core.c starts with the
+library's, and the same session tries others.
 
 ### What core.c leaves out
 
@@ -643,69 +644,168 @@ missing. `[static]` `r_lld_core_init`, `r_rf_rw_v9_le_init`,
 | Lists with 12 and 10 empty entries | core.c names lists with no entries. No filter is on |
 | Mapping registers of unused segments | core.c gives them starts of its own. **Doubtful** if the core looks at disabled registers |
 
-The caller's radio words have to cover `+0x070..+0x09C` and `+0x0E0`.
-core.c sets only the frequency table's offset there.
+The caller's radio words are the five of [Radio timing](#radio-timing).
+core.c sets only the frequency table's offset itself.
 
 ### What the PHY lacks
 
 | Need | State |
 | --- | --- |
-| Front end, receive gain, DC and IQ calibration | Covered by [../phy](../phy) for Wi-Fi. Unproven for Bluetooth |
-| Tuning to 2402, 2426 and 2480 MHz | The divider works for any MHz, but `phy_tune` takes Wi-Fi channels only. It needs a call by frequency, and the channel's own words outside 2412 to 2472 |
-| Who chooses the frequency | `0x6000E0C4` bit 25 set: software. Clear: the core picks one of 85 entries in the hop memory, which our PHY never fills `[static]` `phy_hw_freq.o`. For one channel per event software is enough: set bit 25 and tune once |
-| 1 Mbit/s receive baseband | About 40 words set by `bt_bb_v2_init_cmplx` and its helpers. None is measured, so none is in this repository. An oracle dump must supply them. Until then only a lab image with `libbtbb` can receive |
-| Radio timing of the core | Eight words of `+0x070..+0x09C` and `+0x0E0`, same state |
+| Power, clocks, resets | Covered. Our PHY's first step sets clock bits 11, 16 and 17 and releases bits 9 to 13 of the reset register |
+| Front end and DC calibration | Covered for Wi-Fi. Unproven for Bluetooth |
+| Gain memory | **Missing.** Wi-Fi uses the entries from 0, Bluetooth a ladder of its own from 83, at most 77 steps `[static]` `phy_rx_gain.o:wr_rx_gain_mem`, `set_rx_gain_table`. Our PHY fills 0 to 82 only. The base also stands in `0x60011848` bits 23:16 and `0x6001C0D0` bits 24:17, the top step in `0x6001C0A4` bits 21:15 |
+| Tuning to 2402, 2426 and 2480 MHz | See [The tuning call](#the-tuning-call) |
+| 1 Mbit/s receive baseband | See [Baseband words](#baseband-words) |
+| Radio timing of the core | See [Radio timing](#radio-timing) |
 | Coexistence | `coex_pti_v2` runs after the controller is enabled. Whether a Bluetooth-only receiver needs it is unknown. Try without |
+
+The gain memory can be filled with the steps of our own ladder at 83 and
+up, or the base can be set to a step of the Wi-Fi ladder. The second way
+needs no memory and no extra time. The device run tries both.
+
+### Baseband words
+
+`bt_bb_v2_init_cmplx` in `libbtbb` is a list of field writes. It has no
+loop, no calibration and no wait `[static]`. Its closure is twelve small
+functions of the same object, a version print, and one word of the PHY's
+state: the Bluetooth ladder's top step less 5, once in each octet.
+
+| Function | What it is | Fields |
+| --- | --- | --- |
+| `bt_bb_v2_tx_set` | Transmit path, `0x60011008` bits 22:17, `0x6001100C`, `0x60011018`. **Left out** | 5 |
+| `bt_bb_v2_rx_set` | Receive path, `0x60011008` bits 28:23, two enables in `0x60011888`, clocks in `0x60026010` (our PHY sets them too), and `0x60033C18` bit 31 | 5 |
+| `bt_bb_corr_set` | Access address correlator, `0x60011064`, `0x60011068` | 9 |
+| `bt_bb_dpo_set` | "DPO", probably the phase or drift tracking, `0x60011020..0x60011038` | 7 |
+| `bt_bb_restart_set` | When the AGC starts again for a stronger packet, also in `0x6001C0xx` | 14 |
+| `bt_bb_target_set` | The AGC's target level, one value in twelve places, and a second one in four | 16 |
+| `bt_bb_detect_set`, `bt_bb_v2_rx_rssi_thresh` | Energy detection and two RSSI thresholds | 10 |
+| `bt_bb_gain_set`, `bt_agc_gain_max` | Base and top of the gain ladder, limits derived from the AGC's target | 17 |
+| `bt_bb_v2_recorrect` | Second try of the correlator within a packet | 9 |
+| `bt_bb_filter_sel` | Channel filter, `0x6001104C` bit 4 | 1 |
+
+They touch about 33 registers. Several fields repeat one value for
+the Bluetooth baseband at `0x600118xx` and the shared AGC at `0x6001C0xx`.
+The meanings follow from the function names and are `[hypothesis]`.
+
+None of the values is in this repository. They get here in three steps:
+
+1. Measure them: our PHY, then the receive half of the set-up, the core
+   never enabled, the blocks read before and after, three starts. Only
+   bits that are equal in every start count.
+2. Leave each register at its value before the set-up and count PDUs. What
+   does not matter for 1 Mbit/s is dropped, first alone, then together.
+3. Explain the rest or derive it: the ladder's base and top from our own
+   ladder, the target from the AGC, the thresholds from the RSSI. What
+   resists stays with `[measured]` and its run.
+
+### Radio timing
+
+The core has eight timing registers, two for each rate. At 1 Mbit/s only
+the first of each kind is used. Names are `[external]` from [BK3633] and
+[BK7231N], which agree unless noted.
+
+| Register | Field | For reception? | Our value and why |
+| --- | --- | --- | --- |
+| `+0x070` | Serial port to an outside radio | no | 0: there is none |
+| `+0x074` | 13 DPCORR_EN, 12 JEF_SELECT (correlator), 9:4 XRFSEL (radio interface) | yes | `0x1020`, as the library leaves it. It selects wiring inside the chip. Each field is cleared once on the device |
+| `+0x078` | 18:16 SYNCERR, wrong bits allowed in the access address (5.x) | yes | 0, the strictest. It can only lose weak packets. The library allows 1 |
+| `+0x078` | 31:19 | no | Other rates (5.x). Left at reset |
+| `+0x080` | 23:16 RXPWRUP0, receiver on before the window | yes | 64 µs. Our receiver stays on and is tuned before the event, so the need is near 0. It must be shorter than the prefetch. 0 and 100 are tried too |
+| `+0x080` | 14:8 TXPWRDN0, 7:0 TXPWRUP0 | no | None |
+| `+0x090` | 14:8 RXPATHDLY0 | timestamp only | Reset value. The library does not write it for this rate |
+| `+0x090` | 22:16 RFRXTMDA0, for test modes | no | None |
+| `+0x090` | 6:0 TXPATHDLY0. The library's 13 is here | no | None |
+| `+0x084..+0x08C`, `+0x094..+0x09C` | 2 Mbit/s and coded | no | None |
+| `+0x0E0` | 8:0 prefetch, 25:16 give-up time, in half-µs | yes | 300 and 500: fetch 150 µs before the start, give up at 250 µs. Longer than the power-up, far shorter than core.c's lead of over 900 µs |
+
+So core.c needs five words, not eight, and each has a reason of ours.
+They stay with the caller until the first reception.
+
+### The tuning call
+
+Wanted from the PHY, for its owner to write:
+
+```c
+/* Tune the receiver to `mhz`, 2402 to 2480, for the Bluetooth core. */
+phy_status_t phy_tune_mhz(phy_t *phy, unsigned mhz);
+```
+
+| | |
+| --- | --- |
+| Before | `phy_start` has returned `PHY_OK`. The Wi-Fi MAC sleeps. No event of the Bluetooth core is running. The core may be enabled |
+| After `PHY_OK` | The RF PLL is locked on `mhz`. Bit 25 of `0x6000E0C4` is **set**: software owns the channel. The hop module reports `mhz` − 2400. The transmit lines are 0. No Bluetooth or AGC register has changed |
+| Other results | `PHY_BAD_CHANNEL` outside the range, before anything is written. `PHY_NO_LOCK`, `PHY_TIMEOUT`, `PHY_NO_HOP` as in `phy_tune`. The channel is then undefined, a new call may repair it |
+| Back to Wi-Fi | `phy_tune` clears bit 25 again and writes its channel words. `phy->channel` is 0 in between |
+| Time | Bounded. core.c calls it before it reads the clock, so its length does not matter there |
+
+Bit 25 is set before the PLL moves. If it is clear, the core picks an
+entry of the hop module's memory for each event, and our PHY never fills
+that memory `[static]` `phy_hw_freq.o`. `bt_bb_v2_init_cmplx` ends with
+the bit clear, so the order is baseband first, then tuning. Channel words
+that exist only for Wi-Fi, the spur filter and the top octet of
+`0x6000E14C`, are not needed `[static]` `set_chan_freq_sw_start`.
 
 ## Device plan: passive reception
 
-Not run yet. It needs device time from the maintainer, and nothing in it
-transmits.
+Not run yet. Every step only receives. The main session starts the runs.
 
-**Image.** A lab image in RAM, loaded through the ROM's download mode,
-like the first Wi-Fi reception. No flash write. It holds our receive PHY,
-core.c and a tuning call by frequency. The baseband words come from
-`libbtbb`, or from an oracle dump if there is one. Before loading, a
-script checks that the image holds no scan request, advertising or
-connection code and no calibration that sends tones, and that the same
-check refuses an image which has them. If the receiver only works after
-Espressif's full PHY calibration, stop: that calibration drives the
-transmit chain and needs the maintainer's approval first.
+**Images.** Three lab images in RAM, loaded through the ROM's download
+mode, no flash write. They hold our receive PHY, core.c, a tuning call as
+above and the receive half of `libbtbb`'s set-up. No `libphy`, so no
+calibration that drives the transmit chain, and no `libbtdm_app`. Lab
+code stays out of this repository. A script accepts an image only if all
+its objects and library functions are on a short list. It must refuse
+images with the transmit set-up, a ROM PHY function, a link layer or an
+active scan.
 
-**Run.** 90 s. Channels 37, 38, 39 in turn, 100 ms each, about 300 events
-per channel. Then one event with polling held back for 50 ms, to fill the
-ring, and one stopped halfway. Reset once and check that the installed
-firmware starts.
+| Run | Time | What it does |
+| --- | --- | --- |
+| 1. Words | 10 s, twice | Three starts of the PHY from power-off. Reads the baseband before and after its set-up, and the core's registers in reset. The core is never enabled |
+| 2. Scan | 2 min | Channels 37, 38 and 39 in turn, 1 s each. Then one change at a time, each next to a reference |
+| 3. Leave out | 4 min | Each baseband register back at its value before the set-up, then all that did not matter |
 
-**Record.** Counts only, per channel: events, skipped events, good PDUs,
-CRC errors, other errors, overruns, PDU types 0 to 15, PDUs of a length
-their type cannot have, RSSI in steps of 5 dB. Also the version register,
-the status bits ever seen, the error register, the half-slot clock at the
-start and the end, and the words of `+0x000..+0x0E0` once. No payload, no
-address, no name and no number of devices leaves the chip.
+The board is reset once after each run and the installed firmware must
+start.
+
+**Changes in run 2.** Bit 5 of CS `+0`, bit 11 of CS `+2`, bit 12 of CS
+`+4`, the entry's words `+12` and `+14`, and bits 3:0 of `+0x000`, each
+cleared. Another layout of the exchange memory: control at `0x0800`, ring
+at `0x1800`, buffers from `0x2000`. The Wi-Fi gain ladder instead of one
+at 83. The timing fields of the table above. What is not needed leaves
+core.c. What is needed is marked `[measured]`. Then 50 ms without a poll,
+to fill the ring, and a stop in the middle of an event.
+
+**Record.** Per channel: events, skipped events, good PDUs, CRC errors,
+other errors, overruns, PDU types, PDUs of a length their type cannot
+have, RSSI in steps of 5 dB. Also the version, the clock's rate, the error
+register, and the words above. No payload, no address, no name and no
+number of devices leaves the chip.
 
 | Check | Success |
 | --- | --- |
+| Words | The same in every start |
 | Core | Version `0x09001B00`; the clock gains 3,200 ± 1 half slots per second |
-| Silence | Status bit 1 never set, `BLE_CORE_SENT` never returned |
+| Silence | Status bit 1 never set, the transmit lines read 0 at every tuning |
 | Reception | At least 100 good PDUs on each channel, with a phone advertising nearby |
 | Plausible | Types 0 to 7 only, no impossible length |
 | Channel | The descriptor's channel is always the one asked for |
 | Quality | More good PDUs than CRC errors with the phone within a metre |
-| Ring | After the held-back poll reception goes on and the order is kept |
-| Stop | The core is idle within 1 ms, and a new start receives again |
+| Ring | After 50 ms without a poll at most eight PDUs wait and reception goes on |
+| Stop | A new start receives again |
 
-**If nothing arrives.** Look in this order: version and clock (steps 4 to
-11), end or skip bits (13, 14), CRC errors (baseband works, whitening or
-frequency does not), sync errors, the tuner with bit 25 the other way
-round, then the doubtful rows of
-[What core.c leaves out](#what-corec-leaves-out). If exactly eight PDUs
-arrive and then none, the core did want to be told about free
-descriptors.
+**If nothing arrives,** run 2 itself tries the doubtful points, one second
+per channel each: no start of the hop module, the core's own choice of
+frequency, the Wi-Fi ladder, the sleep clock from the crystal, the other
+layout, and the library's receive timing. It goes on with the first that
+helps. If none does, look at end or skip counts (the event), CRC errors
+(the baseband works, the frequency or whitening does not), sync errors,
+then the doubtful rows of [What core.c leaves out](#what-corec-leaves-out).
+If exactly eight PDUs arrive and then none, the core did want to be told
+about free descriptors.
 
-A second radio that watches 2402, 2426 and 2480 MHz would prove silence
-from outside. Without one, silence rests on the status bit and on the
-argument above.
+Silence rests on the status bit, the pbus lines and the argument above.
+A second radio that watches 2402, 2426 and 2480 MHz would prove it from
+outside.
 
 ## Open questions
 
