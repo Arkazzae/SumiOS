@@ -33,6 +33,12 @@ coloured background with two pictures and white bars, sent again and again.
 7. The DMA clock and reset as sound that stops would leave them: between two
    pictures, where the driver must carry on, and under a strip on the wire,
    where it must fail and then start again.
+8. The CPU's way, last because it is for good: two such losses in a row, each
+   followed by `s3_display_again`, then the corner picture with its pixels read
+   back and the sending time of 20 plain pictures.
+
+A `way` line says whether the DMA or the CPU sends: after the first strip
+picture, before the last step and whenever the driver changes.
 
 A line that reports a failed picture is followed by a `fault` line: the
 error, `SPI_DMA_INT_RAW` and the channel's `OUT_INT_RAW` as the driver found
@@ -46,6 +52,10 @@ loss under a strip always has one. They do not change the verdict.
 - The scan line has no value outside 1 and 14 to 333 and moves at 46 to 52 us
   a line.
 - No errors, a plain picture in 13 to 16 ms, `s3_display_window` within 250 us.
+- Every `way` line up to the last step says DMA.
+- In the last step each loss is `S3_DISPLAY_LOST` and `s3_display_again`
+  starts again, by the CPU after the second. The pixels read back as before
+  and a picture takes 24 to 30 ms.
 - The loss between pictures is survived, the one under a strip reports
   `S3_DISPLAY_LOST`, and the next picture is right.
 

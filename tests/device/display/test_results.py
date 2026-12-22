@@ -28,6 +28,7 @@ def run():
     pixels("reference")
     add("panel", id=0x8181b3, madctl=0x48)
     add("corners", errors=0, error=0)
+    add("way", at="first", cpu=0)
     pixels("strips")
     add("part", errors=0, before=0, first=0xfcfcfc, last=0xfcfcfc, after=0)
     add("scan", n=400, min=14, max=333, ones=25, bad=0, read=2200, longest=2400)
@@ -43,6 +44,11 @@ def run():
     add("loss", when="after", errors=0, error=0, us=0)
     pixels("recovered")
     add("panel", id=0x8181b3, madctl=0x6c)
+    add("way", at="last", cpu=0)
+    add("way", at="change", cpu=1)
+    add("cpu", lost1=2, again1=1, early=0, lost2=2, again2=1, bycpu=1, errors=0, error=0)
+    pixels("cpu")
+    add("time", what="cpu", strips=2, n=20, total=20 * 27000 * 40, longest=1100000, errors=0, error=0)
     return rows
 
 
@@ -93,6 +99,7 @@ class Rule(unittest.TestCase):
             ({"error": 1}, "loss", {"when": "flight"}),
             ({"us": 20000}, "loss", {"when": "flight"}),
             ({"errors": 1, "error": 8}, "loss", {"when": "after"}),
+            ({"raw": 0}, "pixel", {"phase": "cpu", "at": "bl"}),
         ]
         for change, tag, match in cases:
             with self.subTest(change=change, tag=tag, **match):
@@ -125,6 +132,19 @@ class Rule(unittest.TestCase):
             ("part", {}, {"last": 0}, part),
             ("time", {"what": "real", "strips": 4}, {"n": 59}, "59 pictures instead of 60"),
             ("loss", {"when": "flight"}, {"errors": 2}, "failed=2 error 2"),
+            ("way", {"at": "first"}, {"cpu": 1}, "before the last stage (first)"),
+            ("way", {"at": "last"}, {"cpu": 1}, "before the last stage (last)"),
+            ("cpu", {}, {"lost1": 0}, "the first loss was not reported"),
+            ("cpu", {}, {"again1": 0}, "refused after one loss"),
+            ("cpu", {}, {"early": 1}, "one loss was enough"),
+            ("cpu", {}, {"lost2": 4}, "the second loss was not reported"),
+            ("cpu", {}, {"again2": 0}, "refused after two losses"),
+            ("cpu", {}, {"bycpu": 0}, "did not lead to the CPU's way"),
+            ("cpu", {}, {"errors": 1}, "the first picture by the CPU failed"),
+            ("time", {"what": "cpu"}, {"errors": 1, "error": 16}, "by the CPU: error 10"),
+            ("time", {"what": "cpu"}, {"n": 19}, "19 pictures instead of 20"),
+            ("time", {"what": "cpu"}, {"total": 20 * 23999 * 40}, "outside (24000, 30000)"),
+            ("time", {"what": "cpu"}, {"total": 20 * 30001 * 40}, "outside (24000, 30000)"),
         ]
         for tag, match, change, reason in cases:
             rows = run()
@@ -136,6 +156,14 @@ class Rule(unittest.TestCase):
                 why = judge(parse(log(rows)))
                 self.assertEqual(len(why), 1, why)
                 self.assertIn(reason, why[0])
+
+    def test_a_late_change_fails(self):
+        """A change that only its own line tells of."""
+        rows = run()
+        at = next(i for i, (t, _) in enumerate(rows) if t == "loss")
+        rows.insert(at, ("way", {"at": "change", "cpu": 1}))
+        why = judge(parse(log(rows)))
+        self.assertEqual(why, ["the DMA's way was left before the last stage (change)"])
 
     def test_line_count(self):
         whole = log(run())
@@ -159,7 +187,7 @@ class Rule(unittest.TestCase):
                 self.assertEqual(done.returncode == 0, passes, done.stderr)
 
     def test_missing_lines_fail(self):
-        for tag in ("panel", "pixel", "part", "scan", "rate", "time", "loss", "corners"):
+        for tag in ("panel", "pixel", "part", "scan", "rate", "time", "loss", "corners", "way", "cpu"):
             rows = run()
             if tag == "rate":
                 rows = [r for r in rows if r[0] != tag]

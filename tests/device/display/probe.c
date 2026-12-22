@@ -15,7 +15,7 @@
 #define REG(a) (*(volatile uint32_t *)(a))
 #define BIT(n) (1u << (n))
 
-enum { W = GFX_W, H = GFX_H, PICTURES = 60, SAMPLES = 400, US = 40 };
+enum { W = GFX_W, H = GFX_H, PICTURES = 60, BY_CPU = 20, SAMPLES = 400, US = 40 };
 
 static _Alignas(16) uint8_t arena[S3_DISPLAY_STRIPS * S3_DISPLAY_STRIP];
 static _Alignas(16) uint8_t white[W / 2 * GFX_ROWS];
@@ -109,6 +109,24 @@ static void sleep_us(uint32_t us)
     uint32_t start = ccount();
     while (ccount() - start < us * US)
         s3_ram_progress();
+}
+
+static int way = -1; /* the last reported: 0 the DMA's, 1 the CPU's */
+
+static void report_way(const char *at)
+{
+    way = s3_display_by_cpu();
+    begin("way");
+    word("at", at);
+    num("cpu", (uint32_t)way);
+    end();
+}
+
+/* A line when the driver has changed its way. */
+static void watch(void)
+{
+    if (way >= 0 && s3_display_by_cpu() != way)
+        report_way("change");
 }
 
 /* --- Pictures --------------------------------------------------------------- */
@@ -241,11 +259,13 @@ static void picture(int what, unsigned x, unsigned columns, uint16_t colour, tal
     t->total += spent;
     if (spent > t->longest)
         t->longest = spent;
+    watch();
     s3_ram_progress();
     return;
 failed:
     ++t->errors;
     t->last_error = s3_display_error() ? s3_display_error() : 0x100;
+    watch();
     s3_ram_progress();
 }
 
@@ -414,6 +434,25 @@ static void dma_off(void)
     REG(0x600c0024) |= BIT(6);
 }
 
+/* A DMA clock switched off under the first strip of a picture. True if the
+ * strip was sent and the picture failed. */
+static bool strike(uint32_t *took)
+{
+    int us = 0;
+    for (unsigned i = 0; i < 100 && (us = s3_display_window(0, W)) > 0; ++i)
+        sleep_us((uint32_t)us);
+    uint16_t *strip = s3_display_strip();
+    if (us || !strip)
+        stop("window");
+    corner_strip(strip, 0);
+    uint32_t from = ccount();
+    bool sent = s3_display_send(16);
+    dma_off();
+    while (s3_display_poll() && ccount() - from < 100000u * US) {}
+    *took = (ccount() - from) / US;
+    return sent && s3_display_failed();
+}
+
 static void losses(void)
 {
     /* As sound that stops between two pictures. */
@@ -435,21 +474,11 @@ static void losses(void)
     /* Under a strip on the wire. */
     stage("loss-flight");
     start_display(2);
-    int us = 0;
-    for (unsigned i = 0; i < 100 && (us = s3_display_window(0, W)) > 0; ++i)
-        sleep_us((uint32_t)us);
-    uint16_t *strip = s3_display_strip();
-    if (us || !strip)
-        stop("window");
-    corner_strip(strip, 0);
-    uint32_t from = ccount();
-    bool sent = s3_display_send(16);
-    dma_off();
-    while (s3_display_poll() && ccount() - from < 100000u * US) {}
-    uint32_t took = (ccount() - from) / US;
+    uint32_t took;
+    bool failed = strike(&took);
     begin("loss");
     word("when", "flight");
-    num("errors", sent && s3_display_failed());
+    num("errors", failed);
     num("error", s3_display_error());
     num("us", took);
     end();
@@ -468,6 +497,73 @@ static void losses(void)
     end();
     report_fault("after");
     read_points("recovered");
+}
+
+/* Plain pictures by the CPU, only the sending timed. The arena's two strips
+ * are already of one colour. */
+static void time_by_cpu(void)
+{
+    uint32_t total = 0, longest = 0, errors = 0, n = 0;
+    start_display(2);
+    tally_t fill = {0};
+    picture(PLAIN, 0, W, 0, &fill);
+    for (; n < BY_CPU && !fill.errors && !errors; ++n) {
+        errors += s3_display_window(0, W) != 0;
+        uint32_t before = ccount();
+        for (unsigned x = 0; x < W && !errors; x += S3_DISPLAY_COLUMNS)
+            errors += !s3_display_strip() || !s3_display_send(S3_DISPLAY_COLUMNS);
+        while (s3_display_poll()) {}
+        uint32_t spent = ccount() - before;
+        total += spent;
+        longest = spent > longest ? spent : longest;
+        s3_ram_progress();
+    }
+    begin("time");
+    word("what", "cpu");
+    num("strips", 2);
+    num("n", n);
+    num("total", total);
+    num("longest", longest);
+    num("errors", errors + fill.errors);
+    num("error", s3_display_error());
+    end();
+    report_fault("cpu");
+    s3_display_stop();
+}
+
+/* Two losses in a row, each followed by s3_display_again: from then on the
+ * CPU sends. For good, so this comes last. */
+static void cpu_way(void)
+{
+    stage("cpu");
+    start_display(2);
+    uint32_t took;
+    uint32_t lost1 = strike(&took) ? s3_display_error() : 0;
+    report_fault("cpu1");
+    bool again1 = s3_display_again(), early = s3_display_by_cpu();
+    watch();
+    uint32_t lost2 = again1 && strike(&took) ? s3_display_error() : 0;
+    report_fault("cpu2");
+    bool again2 = s3_display_again(), bycpu = s3_display_by_cpu();
+    watch();
+    s3_display_stop();
+    clear();
+    tally_t t = {0};
+    start_display(2);
+    picture(CORNERS, 0, W, 0, &t);
+    s3_display_stop();
+    begin("cpu");
+    num("lost1", lost1);
+    num("again1", again1);
+    num("early", early);
+    num("lost2", lost2);
+    num("again2", again2);
+    num("bycpu", bycpu);
+    num("errors", t.errors);
+    num("error", t.last_error);
+    end();
+    read_points("cpu");
+    time_by_cpu();
 }
 
 void probe(unsigned entry);
@@ -522,6 +618,7 @@ void probe(unsigned entry)
     num("error", t.last_error);
     end();
     report_fault("corners");
+    report_way("first");
     read_points("strips");
 
     part();
@@ -537,5 +634,7 @@ void probe(unsigned entry)
     num("id", s3_panel_probe());
     num("madctl", s3_panel_madctl());
     end();
+    report_way("last");
+    cpu_way();
     done();
 }

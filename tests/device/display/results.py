@@ -10,6 +10,8 @@ US = 40  # cycles a microsecond in download mode
 POINTS = ("tl", "tr", "bl", "br", "mid")
 LOST = 2  # S3_DISPLAY_LOST, the answer to a DMA clock that went off
 TRIVIAL_US = (13000, 16000)  # 240 x 136 x 16 bits at 40 MHz are 13,056 us
+CPU_US = (24000, 30000)  # 240 x 136 x 16 bits at 20 MHz are 26,112 us
+BY_CPU = 20  # pictures timed by the CPU
 WINDOW_US = 250  # two readings of the scan line and three commands
 LINE_US = (46.0, 52.0)  # 16,812 us / 344 lines
 TEXT_KEYS = ("phase", "at", "what", "when", "reason")
@@ -101,7 +103,7 @@ def judge(rows):
             why.append("the reference picture does not read back as white and black")
         if len({reference.get(p) for p in POINTS}) != len(POINTS):
             why.append("the reference corners do not differ: RAMRD proves nothing")
-    for phase in ("strips", "recovered"):
+    for phase in ("strips", "recovered", "cpu"):
         got = pixels(phase)
         for point in POINTS:
             if point in got and got[point] != reference.get(point):
@@ -153,6 +155,36 @@ def judge(rows):
     for row in exactly("loss", 1, when="after"):
         if row["errors"]:
             why.append(f"no picture after the loss, error {row['error']:x}")
+
+    # Everything before the last stage is about the DMA, also if the driver
+    # changed late.
+    exactly("way", 1, at="first")
+    last = exactly("way", 1, at="last")
+    if last:
+        before = rows[:next(i for i, r in enumerate(rows) if r is last[0]) + 1]
+        early = [r["at"] for r in before if r["tag"] == "way" and r["cpu"]]
+        if early:
+            why.append(f"the DMA's way was left before the last stage ({', '.join(early)})")
+
+    for row in exactly("cpu", 1):
+        for key, want, reason in (
+                ("lost1", LOST, "the first loss was not reported as LOST"),
+                ("again1", 1, "s3_display_again refused after one loss"),
+                ("early", 0, "one loss was enough for the CPU's way"),
+                ("lost2", LOST, "the second loss was not reported as LOST"),
+                ("again2", 1, "s3_display_again refused after two losses"),
+                ("bycpu", 1, "two losses did not lead to the CPU's way"),
+                ("errors", 0, "the first picture by the CPU failed")):
+            if row[key] != want:
+                why.append(f"{reason} ({key}={row[key]:x})")
+    for row in exactly("time", 1, what="cpu"):
+        average = row["total"] / row["n"] / US if row["n"] else 0
+        if row["errors"]:
+            why.append(f"by the CPU: error {row['error']:x}")
+        elif row["n"] != BY_CPU:
+            why.append(f"by the CPU: {row['n']} pictures instead of {BY_CPU}")
+        elif not CPU_US[0] <= average <= CPU_US[1]:
+            why.append(f"by the CPU: {average:.0f} us a picture, outside {CPU_US}")
     return why
 
 
@@ -163,7 +195,10 @@ def report(data):
         if row["tag"] == "scan":
             print(f"scan line read: {row['read'] / US:.1f} us, longest {row['longest'] / US:.1f} us, "
                   f"lines {row['min']} to {row['max']}, {row['ones']} of {row['n']} in the pause")
-        if row["tag"] == "time" and row["n"]:
+        if row["tag"] == "time" and row["what"] == "cpu" and row["n"]:
+            print(f"by the CPU: {row['total'] / row['n'] / US:.0f} us a picture "
+                  f"(longest {row['longest'] / US:.0f}), {row['n']} pictures, errors {row['errors']}")
+        elif row["tag"] == "time" and row["n"]:
             n = row["n"]
             print(f"{row['what']}, {row['strips']} strips: {row['total'] / n / US:.0f} us a picture "
                   f"(longest {row['longest'] / US:.0f}), waiting for strips {row['waited'] / n / US:.0f} us, "
@@ -176,6 +211,8 @@ def report(data):
             print(f"  fault at {row['at']}, code {row['code']:x}, transfer "
                   f"{'still on the wire' if row['wire'] else 'over'}: "
                   f"SPI_DMA_INT_RAW {bits(row['spi'], SPI_BITS)}, OUT_INT_RAW {bits(row['dma'], DMA_BITS)}")
+        if row["tag"] == "way":
+            print(f"way, {row['at']}: {'CPU' if row['cpu'] else 'DMA'}")
         if row["tag"] == "loss":
             print(f"DMA clock off, {row['when']}: errors {row['errors']}, code {row['error']:x}, "
                   f"{row['us']} us")
