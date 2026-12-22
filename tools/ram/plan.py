@@ -15,11 +15,14 @@ TRIES = 20          # Passes for each order and direction. Counted, so that resu
 ALIASED = (0x3FC88000, 0x3FCF0000)
 IBUS = 0x6F0000
 SMALL = 256         # Static data below this is counted together, by the rest buffer.
+# The build's running number in an object name.
+NUMBER = re.compile(r"(?:(?<=-)|^)\d+-")
 
 Segment = namedtuple("Segment", "lo hi uses")
 # at is None for a buffer that may move. mask has a bit for each allowed mode in which it is alive.
-# A rest buffer stands for the small static data that no buffer names.
-Buffer = namedtuple("Buffer", "name size align when use dma at grow symbols mask rest")
+# A rest buffer stands for the small static data that no buffer names. check is what the linker must
+# assert about a buffer that another linker script places.
+Buffer = namedtuple("Buffer", "name size align when use dma at grow symbols mask rest check")
 # ranges are (name, start, end, uses), holes (start, end), modes sorted tuples of flags.
 Model = namedtuple("Model", "ranges holes modes buffers")
 
@@ -138,10 +141,10 @@ def load_buffers(directory, modes, flags):
     for index, entry in enumerate(read(directory, "buffers.json", "buffers")["buffers"]):
         label = entry.get("name", index) if isinstance(entry, dict) else index
         fields(f"buffers.json: {label}", entry,
-               "name owner size align when dma symbols why", "use at grow rest")
+               "name owner size align when dma symbols why", "use at grow rest assert")
         name, size, align, when = entry["name"], entry["size"], entry["align"], entry["when"]
         use, dma, symbols = entry.get("use", "data"), entry["dma"], entry["symbols"]
-        grow, rest = entry.get("grow", False), entry.get("rest", False)
+        grow, rest, check = entry.get("grow", False), entry.get("rest", False), entry.get("assert")
         where = f"buffers.json: {name}"
         # The name becomes a C identifier and a linker symbol.
         need(where, isinstance(name, str) and re.fullmatch(r"[a-z0-9-]+", name),
@@ -155,12 +158,14 @@ def load_buffers(directory, modes, flags):
         need(where, at is None or not (at % align or grow), "at must be aligned, and a grow buffer has none")
         need(where, strings(when) and set(when) <= flags | {"always"}, f"unknown flag in {when!r}")
         need(where, strings(symbols), "symbols must be a list of strings")
+        need(where, check is None or isinstance(check, str) and not symbols and at is not None,
+             "assert needs a fixed address and no symbols")
         need(where, not rest or not symbols and not any(b.rest for b in result),
              "one rest buffer at most, and it names no symbols")
         mask = sum(1 << bit for bit, mode in enumerate(modes) if "always" in when or set(when) & set(mode))
         need(where, mask, "alive in no allowed mode")
         need(where, not (grow and any(b.grow and b.mask & mask for b in result)), "two grow buffers in one mode")
-        result.append(Buffer(name, size, align, sorted(when), use, dma, at, grow, symbols, mask, rest))
+        result.append(Buffer(name, size, align, sorted(when), use, dma, at, grow, symbols, mask, rest, check))
     return sorted(result, key=lambda b: b.name)
 
 
@@ -356,21 +361,54 @@ def report(model, placed):
     return "\n".join(lines) + "\n"
 
 
+def input_of(symbol):
+    """The linker's input statement. The build's number becomes one to three digits, so that
+    *-files.c.o does not also take x-files.c.o."""
+    obj, _, section = symbol.rpartition(":")
+    if obj == "*":
+        return f"*({section})"
+    number = NUMBER.search(obj)
+    names = [obj] if not number else [obj[:number.start()] + "[0-9]" * digits + "-" + obj[number.end():]
+                                      for digits in (1, 2, 3)]
+    return " ".join(f"*/{name}({section})" for name in names)
+
+
 def outputs(model, placed):
-    """A data buffer gets ram_ on the data bus. Code gets iram_ too, on the instruction bus."""
-    ld = [f"/* {MADE_BY} */"]
+    """A buffer with symbols becomes a section at its address, and a row of the table to clear.
+    One without gets ram_ on the data bus. Code gets iram_ too, on the instruction bus."""
+    ld = [f"/* {MADE_BY} */", "SECTIONS {"]
     header = [f"/* {MADE_BY} */", "#ifndef RAM_PLAN_H", "#define RAM_PLAN_H", ""]
+    table = []
     for b in model.buffers:
         at, size = placed[b.name]
         symbol = b.name.replace("-", "_")
         macro = f"RAM_{symbol.upper()}_SIZE"
+        header.append(f"#define {macro} {size}")
+        if b.symbols:
+            # The section has no content, and boot clears it by words.
+            need(f"buffers.json: {b.name}",
+                 b.use == "data" and b.align >= 4 and all(".bss" in s for s in b.symbols),
+                 "a buffer with symbols must be data, aligned to 4 or more, and its sections .bss")
+            ld += [f"    .ram.{b.name} 0x{at:08X} (NOLOAD) : {{ {' '.join(map(input_of, b.symbols))} }}",
+                   f'    ASSERT(SIZEOF(.ram.{b.name}) == {b.size}, "ram plan: {b.name} is not {b.size} bytes: '
+                   'changed, gone, aligned higher or matched twice")']
+            table.append(f"X(0x{at:08X}u, {size + 3 & -4}u)")
+            continue
         views = [("iram", at)] if in_code(at) else [("ram", at)]
         if b.use == "code" and ALIASED[0] <= at < ALIASED[1]:
             views.append(("iram", at + IBUS))
-        header.append(f"#define {macro} {size}")
         for view, where in views:
-            ld.append(f"{view}_{symbol} = 0x{where:08X};")
+            ld.append(f"    {view}_{symbol} = 0x{where:08X};")
             header.append(f"extern _Alignas({b.align}) unsigned char {view}_{symbol}[{macro}];")
+        if b.check:
+            text = b.check.replace("{at}", f"0x{at:08X}").replace("{end}", f"0x{at + size:08X}")
+            ld.append(f'    ASSERT({text}, "ram plan: {b.name} is outside its place")')
+    data = [f"X(0x{s.lo:08X}u, 0x{s.hi:08X}u)" for s in segments_of(model.ranges, model.holes) if "data" in s.uses]
+    for comment, name, rows in (("Address and size of every placed buffer, to clear before first use. Whole words.",
+                                 "RAM_PLAN_BUFFERS", table),
+                                ("Start and end of the data RAM, holes left out.", "RAM_DATA_RANGES", data)):
+        header += ["", f"/* {comment} */", " \\\n    ".join([f"#define {name}(X)"] + rows)]
+    ld.append("}")
     header += ["", "#endif"]
     return {"ram_plan.ld": "\n".join(ld) + "\n", "ram_plan.h": "\n".join(header) + "\n"}
 
@@ -381,7 +419,7 @@ def plain_object(path):
     """File name without the build's running number, which changes between builds."""
     name = path.rsplit("/", 1)[-1]
     member = re.search(r"\((.+)\)$", name)
-    return re.sub(r"(^|-)\d+-", r"\1", member[1] if member else name)
+    return NUMBER.sub("", member[1] if member else name)
 
 
 def read_map(path):

@@ -36,12 +36,19 @@ Addresses are strings such as `"0x3FC88000"`, sizes are bytes. Unknown keys are 
 - `symbols` names it in the link map as `object:section`. The build's running number in the object
   name is ignored. `*` as the object matches by section alone and must find exactly one: use it for
   objects with a random name such as `ccJ40OiN.o`. Leave the list empty for a new buffer.
+- A buffer with `symbols` is placed by the build. It must be data, aligned to 4 or more, and its
+  sections `.bss`.
 - Optional: `"use": "code"` for resident code, `"at": "0x..."` for a fixed address,
   `"grow": true` for a buffer that gets the largest block left in its modes (`size` is its least, one
   such buffer in a mode).
 - Optional: `"rest": true`, on one buffer only, with empty `symbols`. It stands for all static data
   below 256 bytes that no other buffer names. Its `size` is a budget, which `--map` compares with the
   sum, including the linker's padding in front of each counted section.
+- Optional: `"assert"`, a linker expression for a fixed buffer without `symbols`, in which `{at}`
+  and `{end}` are its first address and the one after it. It says that another linker script stayed
+  inside the entry. The three entries of `ram.ld` use it: `small-state` (`.data` and the small
+  `.bss`), `stack` right behind it, and `resident-code`. If small static data outgrows its budget
+  the link stops; raise the `size` of `small-state` and move `at` of `stack` by the same amount.
 
 A shared address is only safe if the code treats the buffer as lost once its flags are off.
 
@@ -71,6 +78,23 @@ a job started by an earlier app otherwise lives on into the game.
 ## Output
 
 The report lists the modes, the tightest first (bytes alive, data bytes free, largest free block, one
-mode that gives this), then the buffers by address. `ram_<name>` in the linker file is the data-bus
-address. A code buffer also gets `iram_<name>` on the instruction bus, and only that one if its range
-has no data bus. `ram_plan.h` has `RAM_<NAME>_SIZE` for a static assert. Both files are build output.
+mode that gives this), then the buffers by address.
+
+## Build
+
+Link with `-T ram_plan.ld` before `-T ram.ld`, so that the plan takes its input sections first.
+
+- Each buffer with `symbols` is an output section `.ram.<name>`, `NOLOAD`, at its address. In the
+  input patterns the build's running number is one to three digits, and a directory must stand in
+  front of the object name. A size assert stops the link if a buffer changed, is gone, was aligned
+  higher than `align` or was matched twice.
+- A buffer without `symbols` gets the absolute symbol `ram_<name>`, the data-bus address. A code
+  buffer also gets `iram_<name>` on the instruction bus, and only that one if its range has no data
+  bus.
+- `ram_plan.h` has `RAM_<NAME>_SIZE` for a static assert, `RAM_PLAN_BUFFERS(X)` with address and size
+  of every placed buffer, rounded up to whole words, and `RAM_DATA_RANGES(X)` with start and end of
+  the data RAM without the holes. Nothing clears a placed buffer unless the program does.
+
+Both files are build output. The plan has no overlap today. Once two buffers share an address, `ld`
+refuses their sections as overlapping (except when both start at the same byte), so the build will
+need more than these two files then.

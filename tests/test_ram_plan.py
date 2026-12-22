@@ -1,10 +1,12 @@
 """The RAM planner, on made-up chips. Layouts are judged by rules written here again, not by the tool's."""
 import contextlib
+import fnmatch
 import io
 import itertools
 import json
 import os
 import random
+import re
 import shutil
 import subprocess
 import sys
@@ -220,8 +222,9 @@ class Placing(Base):
         out = self.folder({})
         self.assertEqual(self.run_tool(files, "--write", str(out))[0], 0)
         ld, header = (out / "ram_plan.ld").read_text(), (out / "ram_plan.h").read_text()
-        self.assertEqual(ld.splitlines()[1:], ["ram_data = 0x3FCF0000;", "iram_early = 0x40374000;",
-                                               "ram_late = 0x3FC8F000;", "iram_late = 0x4037F000;"])
+        self.assertEqual([line.strip() for line in ld.splitlines()[1:]],
+                         ["SECTIONS {", "ram_data = 0x3FCF0000;", "iram_early = 0x40374000;",
+                          "ram_late = 0x3FC8F000;", "iram_late = 0x4037F000;", "}"])
         self.assertIn("unsigned char iram_late[RAM_LATE_SIZE];", header)
         self.assertNotIn("ram_early[", header.replace("iram_early[", ""))
         twice = ranges + [span("alias", 0x40378000, 0x100, use=["code"])]
@@ -366,7 +369,10 @@ class Refusals(Base):
                 ({"at": f"0x{BASE + 1:X}", "align": 4}, "aligned"), ({"at": "0x10"}, "usable range"),
                 ({"at": f"0x{BASE + 995:X}"}, "usable range"), ({"grow": True, "at": "0x1000"}, "has none"),
                 ({"symbols": "a:b"}, "list of strings"), ({"colour": 1}, "keys must be"),
-                ({"rest": True, "symbols": ["a.o:.bss"]}, "names no symbols")):
+                ({"rest": True, "symbols": ["a.o:.bss"]}, "names no symbols"),
+                ({"assert": "a < {end}"}, "needs a fixed address"),
+                ({"assert": 1, "at": "0x1000"}, "needs a fixed address"),
+                ({"assert": "a", "at": "0x1000", "symbols": ["a.o:.bss"]}, "needs a fixed address")):
             with self.subTest(change=change):
                 self.refused(case([{**buf("x", 10), **change}]), "buffers.json: x:", reason)
         missing = buf("x", 10)
@@ -556,8 +562,43 @@ class Output(Base):
         if shutil.which("cc"):
             unit = out / "unit.c"
             unit.write_text('#include "deep/ram_plan.h"\n#include "deep/ram_plan.h"\n'
-                            "_Static_assert(RAM_Z_SIZE == 8, \"z\");\n")
+                            "_Static_assert(RAM_Z_SIZE == 8, \"z\");\n"
+                            "#define ONE(at, size) size,\n#define TWO(low, high) low, high,\n"
+                            "const unsigned sizes[] = {RAM_PLAN_BUFFERS(ONE) 0};\n"
+                            "const unsigned ranges[] = {RAM_DATA_RANGES(TWO) 0};\n")
             subprocess.run(["cc", "-std=c17", "-Werror", "-Wall", "-fsyntax-only", str(unit)], check=True)
+
+    def test_sections(self):
+        files = case([buf("files", 353, align=4, at="0x1000", symbols=["7-files.c.o:.bss.slots"]),
+                      buf("blocks", 16, align=4, at="0x1200", symbols=["*:.bss.blocks"]),
+                      buf("stack", 64, at="0x1300", **{"assert": "top <= {end} && low >= {at}"})],
+                     holes=[hole("isolation", BASE + 0x340, 16)])
+        out = self.folder({})
+        self.assertEqual(self.run_tool(files, "--write", str(out))[0], 0)
+        ld, header = (out / "ram_plan.ld").read_text(), (out / "ram_plan.h").read_text()
+        line = next(l for l in ld.splitlines() if l.startswith("    .ram.files 0x00001000 (NOLOAD)"))
+        patterns = re.findall(r"(\S+)\(\.bss\.slots\)", line)
+        for name, taken in (("a/b/7-files.c.o", True), ("a/31-files.c.o", True), ("a/105-files.c.o", True),
+                            ("a/x-files.c.o", False), ("a/7-x-files.c.o", False), ("a/x7-files.c.o", False),
+                            ("a/files.c.o", False)):
+            self.assertEqual(any(fnmatch.fnmatchcase(name, p) for p in patterns), taken, name)
+        self.assertIn(".ram.blocks 0x00001200 (NOLOAD) : { *(.bss.blocks) }", ld)
+        self.assertIn("ASSERT(SIZEOF(.ram.files) == 353,", ld)
+        self.assertIn("ASSERT(top <= 0x00001340 && low >= 0x00001300,", ld)
+        self.assertNotIn("ram_files =", ld)
+        self.assertIn("ram_stack = 0x00001300;", ld)
+        # Only what has a section is cleared, in whole words. The stack never.
+        table = header.split("#define RAM_PLAN_BUFFERS(X)")[1].split("\n\n")[0]
+        self.assertEqual(re.findall(r"X\((\w+)u, (\d+)u\)", table), [("0x00001200", "16"), ("0x00001000", "356")])
+        ranges = header.split("#define RAM_DATA_RANGES(X)")[1].split("\n\n")[0]
+        self.assertEqual(re.findall(r"X\((\w+)u, (\w+)u\)", ranges),
+                         [("0x00001000", "0x00001340"), ("0x00001350", "0x000013E8")])
+        for bad in (dict(align=2), dict(use="code"), dict(symbols=["a.o:.data.x"])):
+            entry = {**buf("x", 8, align=4, symbols=["a.o:.bss.x"]), **bad}
+            code, _, err = self.run_tool(case([entry], ranges=[span("ram", BASE, 64, ["data", "code"])]),
+                                         "--write", str(out))
+            self.assertEqual(code, 2, bad)
+            self.assertIn("a buffer with symbols must be", err)
 
     def test_same_bytes_every_time(self):
         """Other processes, other hash seeds, entries and keys in another order."""
@@ -608,6 +649,24 @@ class Shipped(unittest.TestCase):
                 self.assertFalse({"music", "job-1", "job-2", "wifi", "ble"} & set(mode))
             if "job-2" in mode:
                 self.assertIn("job-1", mode)
+
+    def test_plan(self):
+        """Step A of the move: nothing is shared, and the buffers that code still finds by itself stay put."""
+        model = plan.load(TOOL.parent)
+        placed = plan.place(model)
+        self.assertEqual(plan.check(model, placed), [])
+        spans = sorted((at, at + size) for at, size in placed.values())
+        for (_, end), (start, _) in zip(spans, spans[1:]):
+            self.assertLessEqual(end, start)
+        self.assertEqual((placed["page"][0], placed["pixels"][0]), (0x3FCC9800, 0x3FCD9800))
+        for low, high in ((0x3FC88000, 0x3FC88600), (0x3FCE9700, 0x3FCE9C00)):
+            self.assertFalse([s for s in spans if s[0] < high and low < s[1]])
+        # What ram.ld places has a fixed entry that the linker checks, with no gap between data and stack.
+        linked = {b.name: b for b in model.buffers if not b.symbols}
+        self.assertEqual(sorted(linked), ["resident-code", "small-state", "stack"])
+        self.assertTrue(all(b.check and b.at is not None for b in linked.values()))
+        self.assertEqual(placed["small-state"][0], 0x3FCA0000)
+        self.assertEqual(sum(placed["small-state"]), placed["stack"][0])
 
 
 if __name__ == "__main__":

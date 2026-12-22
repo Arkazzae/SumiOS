@@ -78,13 +78,16 @@
     {"name": "card-approved", "owner": "runtime.c", "size": 256, "align": 8, "when": ["install"], "dma": false,
      "symbols": ["runtime.o:.bss.approved"],
      "why": "from CARD_APPROVE to the install that reads it (runtime.c:398, 438)"},
-    {"name": "small-state", "owner": "all", "size": 2560, "align": 16, "when": ["always"], "dma": true, "rest": true,
+    {"name": "small-state", "owner": "all", "size": 3072, "align": 16, "when": ["always"], "dma": true, "rest": true, "at": "0x3FCA0000",
+     "assert": "ADDR(.data) >= {at}",
      "symbols": [],
      "why": "all static data below 256 bytes that no other buffer names, with the padding the linker puts before it; includes the I2S descriptor ring that GDMA reads (i2s.c:18, 183)"},
     {"name": "stack", "owner": "ram.ld", "size": 12352, "align": 16, "when": ["always"], "dma": false,
+     "at": "0x3FCA0C00", "assert": "stack_top <= {end}",
      "symbols": [],
      "why": "12 KiB main stack and its 64-byte guard (ram.ld, start.S)"},
     {"name": "resident-code", "owner": "ram.ld", "size": 65536, "align": 16, "when": ["always"], "dma": false, "use": "code", "at": "0x3FC90000",
+     "assert": "ADDR(.text) - 0x6F0000 >= {at} && ADDR(.text) + SIZEOF(.text) - 0x6F0000 <= {end}",
      "symbols": [],
      "why": "the code window that ram.ld reserves whole (ram.ld:3)"}
   ]
