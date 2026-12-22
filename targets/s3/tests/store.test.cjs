@@ -240,7 +240,26 @@ async function test(browser, language, width, pictures) {
     assert.deepEqual([end, why], ['failed', 'stopped'])
     assert.equal((await ask('GET', 'apps?offset=0')).apps.some(a => a.id === 'large'), false)
 
-    // The launcher has the same list, and cannot open an app while the Portal has the memory.
+    // While an app is open on the device nothing is written, and the page says why. An app that opens
+    // meanwhile ends the transfer.
+    await manage('News')
+    await state(w.shopDelete)
+    await control('open')
+    await press(w.shopRemove)
+    await alert(w.e_app)
+    await fits('app-open')
+    await control('close')
+    await open('Large')
+    await press(w.shopInstall + '…')
+    await press(w.shopInstall)
+    await win.locator('progress[value]:not([value="0"])').waitFor()
+    await control('open')
+    await alert(w.e_app)
+    assert.deepEqual(await ask('GET', 'store').then(s => [s.state, s.why]), ['failed', 'app'])
+    await control('close')
+    assert.equal((await ask('GET', 'apps?offset=0')).apps.some(a => a.id === 'large'), false)
+
+    // The launcher has the same list, and no app opens from here.
     await dock('launcher')
     await page.locator('.launcher .app-tile[data-device=news]').click()
     await page.locator('.launcher-status', { hasText: w.launcherPortal }).waitFor()

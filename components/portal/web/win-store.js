@@ -18,6 +18,7 @@ const amount = bytes => new Intl.NumberFormat(locale(), { maximumFractionDigits:
 const failure = {
   unknown: 'shopUnknown', too_new: 'shopOld', too_old: 'shopOlder', stopped: 'shopUSBStopped', cut: 'shopUSBError',
   no_room: 'shopRoom', damaged: 'shopDamaged', card_error: 'shopCard', no_card: 'shopNoCard',
+  app: 'e_app',
 }
 const reason = s => t(s.state === 'failed' ? failure[s.why] ?? 'shopFailed' : 'shopChanged')
 
@@ -68,7 +69,7 @@ const btn = (label, action, cls = 'btn') => h('button', { type: 'button', class:
 const small = text => h('span', { class: 'quiet small', text })
 const pair = (key, value) => h('div', {}, h('dt', { text: key }), h('dd', { text: value }))
 const tile = a => deviceIcon(a, 'shop-icon')
-const error = e => ['card', 'missing', 'path'].includes(e.word) ? errorText(e) :
+const error = e => ['app', 'card', 'missing', 'path'].includes(e.word) ? errorText(e) :
   t(e.status === 503 ? 'shopBusy' : e.status === 409 ? 'shopChanged' : 'shopLost')
 
 export function makeStore(body, _, first) {
