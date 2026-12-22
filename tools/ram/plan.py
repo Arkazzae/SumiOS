@@ -18,6 +18,7 @@ EFFORT = 16000      # Passes times buffers at most, as each pass grows with the 
 # The memory at these data-bus addresses also answers on the instruction bus, IBUS higher.
 ALIASED = (0x3FC88000, 0x3FCF0000)
 IBUS = 0x6F0000
+SMALL = 256         # Static data below this is counted together, by the rest buffer.
 NAME = re.compile(r"[a-z0-9-]+")
 
 
@@ -46,6 +47,7 @@ class Buffer(NamedTuple):
     grow: bool
     symbols: tuple
     mask: int           # One bit for each allowed mode in which it is alive.
+    rest: bool          # Stands for the small static data that no buffer names.
 
 
 class Model(NamedTuple):
@@ -211,19 +213,20 @@ def load_buffers(directory, modes, flags):
         name = entry.get("name") if isinstance(entry, dict) else None
         where = f"buffers.json: {name if isinstance(name, str) else f'buffers[{index}]'}"
         fields(where, entry, ("name", "owner", "size", "align", "when", "dma", "symbols", "why"),
-               ("use", "at", "grow"))
+               ("use", "at", "grow", "rest"))
         need(where, named(name), "name must be lower case letters, digits and -")
         need(where, name not in seen, "name is used twice")
         seen.add(name)
         size, align, when = entry["size"], entry["align"], entry["when"]
         use, dma, grow = entry.get("use", "data"), entry["dma"], entry.get("grow", False)
+        rest = entry.get("rest", False)
         need(where, isinstance(entry["owner"], str) and isinstance(entry["why"], str),
              "owner and why must be strings")
         need(where, integer(size) and size > 0, "size must be a positive integer")
         need(where, integer(align) and align > 0 and not align & (align - 1),
              "align must be a power of two")
         need(where, use in ("data", "code"), "use must be data or code")
-        need(where, isinstance(dma, bool) and isinstance(grow, bool), "dma and grow must be true or false")
+        need(where, all(isinstance(v, bool) for v in (dma, grow, rest)), "dma, grow and rest must be true or false")
         at = address(where, entry["at"]) if "at" in entry else None
         need(where, at is None or not at % align, "at is not aligned")
         need(where, at is None or not grow, "a grow buffer cannot have a fixed address")
@@ -232,6 +235,9 @@ def load_buffers(directory, modes, flags):
         for flag in when:
             need(where, flag == "always" or flag in flags, f"unknown flag {flag!r}")
         need(where, strings(entry["symbols"]), "symbols must be a list of strings")
+        need(where, not (rest and entry["symbols"]), "a rest buffer names no symbols")
+        need(where, not (rest and grow), "a rest buffer cannot grow")
+        need(where, not (rest and any(b.rest for b in result)), "a second rest buffer")
         for symbol in entry["symbols"]:
             parts = symbol.rpartition(":")
             need(where, parts[0] and parts[2], f"symbol {symbol!r} is not object:section")
@@ -244,7 +250,7 @@ def load_buffers(directory, modes, flags):
                 mask |= 1 << bit
         need(where, mask, "alive in no allowed mode")
         result.append(Buffer(name, size, align, tuple(sorted(when)), use, dma, at, grow,
-                             tuple(entry["symbols"]), mask))
+                             tuple(entry["symbols"]), mask, rest))
     result.sort(key=lambda b: b.name)
     growing = [b for b in result if b.grow]
     for index, a in enumerate(growing):
@@ -639,7 +645,7 @@ def report(model, placed):
     for b in sorted(model.buffers, key=lambda b: (placed[b.name][0], b.name)):
         at, size = placed[b.name]
         marks = [m for m, on in (("fixed", b.at is not None), ("dma", b.dma), ("code", b.use == "code"),
-                                 ("grow", b.grow)) if on]
+                                 ("grow", b.grow), ("rest", b.rest)) if on]
         marks += [f"untested {r[0]}" for r in model.ranges if not r[4] and at < r[2] and r[1] < at + size]
         tail = f"  [{', '.join(marks)}]" if marks else ""
         lines.append(f"0x{at:08X} 0x{at + size:08X} {size:>8}  {b.name:<20}{' '.join(b.when)}{tail}")
@@ -684,14 +690,15 @@ def plain_object(path):
 
 
 def read_map(path):
-    """Output sections (name, address, size) and input sections (output, section, address, size, object)."""
+    """Output sections (name, address, size) and input sections
+    (output, section, address, size, object, padding the linker put in front)."""
     try:
         text = Path(path).read_text(encoding="utf-8", errors="replace")
     except OSError as error:
         raise Refused(f"{Path(path).name}: file: {error.strerror}") from None
     _, found, body = text.partition("Linker script and memory map")
     need(f"{Path(path).name}: file", found, "not a GNU ld link map")
-    outputs_, inputs, current, pending = [], [], None, None
+    outputs_, inputs, current, pending, fill = [], [], None, None, 0
     for line in body.splitlines():
         # A long name stands alone and its numbers follow on the next line.
         if pending:
@@ -701,14 +708,20 @@ def read_map(path):
             continue
         top = re.match(r"(\.\S+)\s+0x([0-9a-f]+)\s+0x([0-9a-f]+)", line)
         if top:
-            current = top[1]
+            current, fill = top[1], 0
             outputs_.append((current, int(top[2], 16), int(top[3], 16)))
             continue
         if line and not line[0].isspace():
             current = None
+        padding = re.match(r" \*fill\*\s+0x[0-9a-f]+\s+0x([0-9a-f]+)", line)
+        if padding:
+            # Kept for the next input section. Fill with none behind it, as the
+            # room for the stack is, never counts.
+            fill += int(padding[1], 16)
         part = re.match(r" (\.\S+|COMMON)\s+0x([0-9a-f]+)\s+0x([0-9a-f]+)\s+(\S.*)$", line)
         if part and current and int(part[3], 16):
-            inputs.append((current, part[1], int(part[2], 16), int(part[3], 16), plain_object(part[4])))
+            inputs.append((current, part[1], int(part[2], 16), int(part[3], 16), plain_object(part[4]), fill))
+            fill = 0
     return outputs_, inputs
 
 
@@ -751,11 +764,18 @@ def compare(model, path):
         gone += [f"  {b.name}: {symbol}" for symbol in missing]
         if b.symbols and not missing and size != b.size:
             differ.append(f"  {b.name}: declared {b.size}, map {size}, {size - b.size:+}")
+    for b in model.buffers:
+        if b.rest:
+            small = sum(p[3] + p[5] for i, p in enumerate(parts)
+                        if i not in claimed and in_data(p[2]) and p[3] < SMALL)
+            lines.append(f"  {b.name}: {small} bytes of small static data, budget {b.size}")
+            if small > b.size:
+                differ.append(f"  {b.name}: budget {b.size}, map {small}, {small - b.size:+}")
     unnamed = sorted(((p[3], p[4], p[1]) for i, p in enumerate(parts)
-                      if i not in claimed and in_data(p[2]) and p[3] >= 256),
+                      if i not in claimed and in_data(p[2]) and p[3] >= SMALL),
                      key=lambda u: (-u[0], u[1], u[2]))
     for title, group in (("Declared size differs", differ), ("Declared symbol not in the map", gone),
-                         (f"Static data of 256 bytes or more that no buffer names, {sum(u[0] for u in unnamed)} bytes",
+                         (f"Static data of {SMALL} bytes or more that no buffer names, {sum(u[0] for u in unnamed)} bytes",
                           [f"  {size:>7}  {obj}:{section}" for size, obj, section in unnamed])):
         lines += ["", title] + (group or ["  none"])
     return "\n".join(lines) + "\n"

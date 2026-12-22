@@ -473,12 +473,14 @@ class Refusals(Base):
                 ({"at": f"0x{BASE + 1:X}", "align": 4}, "aligned"), ({"at": "0x10"}, "usable range"),
                 ({"at": f"0x{BASE + 995:X}"}, "usable range"), ({"grow": True, "at": "0x1000"}, "fixed"),
                 ({"symbols": ["p"]}, "object:section"), ({"symbols": "a:b"}, "list of strings"),
-                ({"colour": 1}, "unknown key"), ({"why": 1}, "strings")):
+                ({"colour": 1}, "unknown key"), ({"why": 1}, "strings"), ({"rest": 1}, "true or false"),
+                ({"rest": True, "symbols": ["a.o:.bss"]}, "no symbols"), ({"rest": True, "grow": True}, "cannot grow")):
             with self.subTest(change=change):
                 self.refused(case([{**buf("x", 10), **change}]), "buffers.json: x:", reason)
         missing = buf("x", 10)
         del missing["why"]
         self.refused(case([missing]), "missing")
+        self.refused(case([buf("x", 1, rest=True), buf("y", 1, rest=True)]), "y: a second rest")
         self.refused(case([buf("X_y", 1)]), "lower case")
         self.refused(case([buf("x", 1), buf("x", 1)]), "twice")
         self.refused(case([]), "entries")
@@ -579,6 +581,25 @@ class Map(Base):
         code, out, _ = self.run_tool(case([buf("x", 1)]), "--data", str(folder))
         self.assertEqual(code, 0)
         self.assertIn("elsewhere", out)
+
+    def test_rest(self):
+        # 255 + 1 in front, 128 with none, 16 + 3 in front. What follows the last section is not counted.
+        text = MAP.replace(" .bss.small ", " *fill*         0x3fca147f        0x1 \n .bss.small ").replace(
+            ".irom ", " *fill*         0x3fca1700        0x3\n .bss.tiny      0x3fca1703       0x10 build/8-t.c.o\n"
+                      " *fill*         0x3fca1713     0x3000 \n.irom ")
+        path = self.folder({"primary.map": text}) / "primary.map"
+
+        def compared(budget):
+            files = case([buf("others", budget, rest=True), buf("stray", 256, symbols=["*:.bss.stray"])],
+                         ranges=[span("ram", BASE, 9000)])
+            code, out, err = self.run_tool(files, "--map", str(path))
+            self.assertEqual((code, err), (0, ""))
+            self.assertIn(f"others: 403 bytes of small static data, budget {budget}\n", out)
+            return out.split("\n\n")[1].splitlines()[1:]
+
+        self.assertEqual(compared(403), ["  none"])
+        self.assertEqual(compared(500), ["  none"])
+        self.assertEqual(compared(402), ["  others: budget 402, map 403, +1"])
 
     def test_not_a_map(self):
         files = case([buf("x", 1)])
