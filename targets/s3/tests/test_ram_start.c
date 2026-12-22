@@ -291,17 +291,16 @@ static void ranges(void)
 /* The table that the product clears. */
 static void table(void)
 {
-    unsigned rows = 0;
     bool page = false, pixels = false;
-    for (const s3_ram_buffer_t *b = product_buffers; b->bytes; ++b, ++rows) {
+    for (const s3_ram_buffer_t *b = product_buffers; b->bytes; ++b) {
         CHECK(s3_ram_data(b->at, b->bytes));
         CHECK(!(b->at & 3) && !(b->bytes & 3));
-        page |= b->at == 0x3fcc9800 && b->bytes == 65536;
-        pixels |= b->at == 0x3fcd9800 && b->bytes == 65280;
+        page |= b->at <= 0x3fcc9800 && b->at + b->bytes >= 0x3fcc9800 + 65536;
+        pixels |= b->at <= 0x3fcd9800 && b->at + b->bytes >= 0x3fcd9800 + 65280;
         for (const s3_ram_buffer_t *a = product_buffers; a < b; ++a)
             CHECK(a->at + a->bytes <= b->at || b->at + b->bytes <= a->at);
     }
-    CHECK(rows >= 20 && page && pixels);
+    CHECK(page && pixels);
 }
 
 int main(void)

@@ -1,4 +1,4 @@
-/* The buffers that tools/ram/plan.py placed, to clear at the start. Not
+/* Where tools/ram/plan.py placed buffers, to clear at the start. Not
  * const: constants of a mapped image lie in flash, and this is read while the
  * caches have just been off. */
 #include "ram_plan.h"

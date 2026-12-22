@@ -17,6 +17,7 @@ TRIES = 20          # Passes for each order and way to fit. Counted, so that res
 ALIASED = (0x3FC88000, 0x3FCF0000)
 IBUS = 0x6F0000
 SMALL = 256         # Static data below this is counted together, by the rest buffer.
+JOIN = 16           # Buffers to clear share a row if fewer bytes than this lie between them.
 # The build's running number in an object name.
 NUMBER = re.compile(r"(?:(?<=-)|^)\d+-")
 
@@ -481,12 +482,34 @@ def data_ranges(model, placed):
     return [(s.lo, s.hi) for s in segments_of(model.ranges, model.holes + code) if "data" in s.uses]
 
 
+def cleared(model, placed):
+    """What the program clears at its start, as (address, bytes) in whole words: the buffers with
+    symbols, joined across what alignment left between them. No row goes on into a hole, out of the
+    ranges, or into a buffer without symbols, unless that one lies over buffers with symbols."""
+    linked = sorted((*placed[b.name], b.name) for b in model.buffers if b.symbols)
+    ranges = sorted((start, end) for _, start, end, _ in model.ranges)
+    closed = model.holes + [(end, start) for (_, end), (start, _) in zip(ranges, ranges[1:]) if end < start]
+    for b in model.buffers:
+        at, size = placed[b.name]
+        if not b.symbols and not any(low < at + size and at < low + length for low, length, _ in linked):
+            closed.append((at, at + size))
+    rows = []
+    for at, size, name in linked:
+        end = at + size + 3 & -4
+        need(f"buffers.json: {name}", not any(low < end and high > at + size for low, high in closed),
+             "its last word, which is cleared whole, reaches into what is not its own")
+        if rows and at - rows[-1][1] < JOIN and not any(low < at and high > rows[-1][1] for low, high in closed):
+            rows[-1][1] = end
+        else:
+            rows.append([at, end])
+    return [(at, end - at) for at, end in rows]
+
+
 def outputs(model, placed):
-    """A buffer with symbols becomes a section at its address, and a row of the table to clear.
+    """A buffer with symbols becomes a section at its address, and a part of the table to clear.
     One without gets ram_ on the data bus. Code gets iram_ too, on the instruction bus."""
     ld = [f"/* {MADE_BY} */", "SECTIONS {"]
     header = [f"/* {MADE_BY} */", "#ifndef RAM_PLAN_H", "#define RAM_PLAN_H", ""]
-    table = []
     for b in model.buffers:
         at, size = placed[b.name]
         symbol = b.name.replace("-", "_")
@@ -500,7 +523,6 @@ def outputs(model, placed):
             ld += [f"    .ram.{b.name} 0x{at:08X} (NOLOAD) : {{ {' '.join(map(input_of, b.symbols))} }}",
                    f'    ASSERT(SIZEOF(.ram.{b.name}) == {b.size}, "ram plan: {b.name} is not {b.size} bytes: '
                    'changed, gone, aligned higher or matched twice")']
-            table.append(f"X(0x{at:08X}u, {size + 3 & -4}u)")
             continue
         views = [("iram", at)] if in_code(at) else [("ram", at)]
         if b.use == "code" and ALIASED[0] <= at < ALIASED[1]:
@@ -511,8 +533,9 @@ def outputs(model, placed):
         if b.check:
             text = b.check.replace("{at}", f"0x{at:08X}").replace("{end}", f"0x{at + size:08X}")
             ld.append(f'    ASSERT({text}, "ram plan: {b.name} is outside its place")')
+    table = [f"X(0x{at:08X}u, {size}u)" for at, size in cleared(model, placed)]
     data = [f"X(0x{low:08X}u, 0x{high:08X}u)" for low, high in data_ranges(model, placed)]
-    for comment, name, rows in (("Address and size of every placed buffer, to clear before first use. Whole words.",
+    for comment, name, rows in (("Address and size of what to clear before first use, in whole words. Neighbours share a row.",
                                  "RAM_PLAN_BUFFERS", table),
                                 ("Start and end of the data RAM, holes and code left out.", "RAM_DATA_RANGES", data)):
         header += ["", f"/* {comment} */", " \\\n    ".join([f"#define {name}(X)"] + rows)]

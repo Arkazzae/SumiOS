@@ -94,6 +94,11 @@ def block_of(files, buffer):
     return [set(b) for b in blocks]
 
 
+def rows_in(header):
+    text = header.split("#define RAM_PLAN_BUFFERS(X)")[1].split("\n\n")[0]
+    return [(int(at, 16), int(size)) for at, size in re.findall(r"X\((\w+)u, (\d+)u\)", text)]
+
+
 def ranges_in(header):
     text = header.split("#define RAM_DATA_RANGES(X)")[1].split("\n\n")[0]
     return [(int(low, 16), int(high, 16)) for low, high in re.findall(r"X\((\w+)u, (\w+)u\)", text)]
@@ -688,8 +693,7 @@ class Output(Base):
         self.assertNotIn("ram_files =", ld)
         self.assertIn("ram_stack = 0x00001300;", ld)
         # Only what has a section is cleared, in whole words. The stack never.
-        table = header.split("#define RAM_PLAN_BUFFERS(X)")[1].split("\n\n")[0]
-        self.assertEqual(re.findall(r"X\((\w+)u, (\d+)u\)", table), [("0x00001200", "16"), ("0x00001000", "356")])
+        self.assertEqual(rows_in(header), [(0x1000, 356), (0x1200, 16)])
         self.assertEqual(ranges_in(header), [(0x1000, 0x1340), (0x1350, 0x13E8)])
         for bad in (dict(align=2), dict(use="code"), dict(symbols=["a.o:.data.x"])):
             entry = {**buf("x", 8, align=4, symbols=["a.o:.bss.x"]), **bad}
@@ -770,6 +774,110 @@ class Output(Base):
         free = [int(line.split()[1]) for line in modes]
         self.assertEqual(free, sorted(free))
         self.assertIn(" and ", "".join(modes))
+
+
+class Cleared(Base):
+    """The rows of RAM_PLAN_BUFFERS: what the program clears at its start."""
+    @staticmethod
+    def linked(name, at, size, when=("a",)):
+        return buf(name, size, when, align=4, at=f"0x{at:X}", symbols=[f"{name}.o:.bss"])
+
+    def files(self, *more, holes=()):
+        # Touching, 12 bytes apart, 16 apart, 12 apart, and an end that is no whole word.
+        linked = [self.linked("a", 0x1000, 32), self.linked("b", 0x1020, 32), self.linked("c", 0x104C, 16),
+                  self.linked("d", 0x106C, 16), self.linked("e", 0x1088, 10)]
+        return case([*linked, *more], holes=holes, never=[("a", "b")])
+
+    def rows(self, files):
+        out = self.folder({})
+        code, _, err = self.run_tool(files, "--write", str(out))
+        self.assertEqual((code, err), (0, ""))
+        return rows_in((out / "ram_plan.h").read_text())
+
+    def test_neighbours_share_a_row(self):
+        self.assertEqual(self.rows(self.files()), [(0x1000, 0x5C), (0x106C, 40)])
+
+    def test_nothing_else_is_cleared(self):
+        apart = [(0x1000, 0x5C), (0x106C, 16), (0x1088, 12)]
+        fixed = buf("f", 4, ["a"], align=4, at="0x1080")
+        self.assertEqual(self.rows(self.files(fixed)), apart)
+        self.assertEqual(self.rows(self.files({**fixed, "when": ["b"]})), apart)
+        self.assertEqual(self.rows(self.files(holes=[hole("h", 0x1080, 4)])), apart)
+        ranges = self.files()
+        ranges["chip.json"]["ranges"] = [span("low", BASE, 0x80), span("high", 0x1084, 0x100)]
+        self.assertEqual(self.rows(ranges), apart)
+
+    def test_a_buffer_that_lies_over_them_changes_nothing(self):
+        files = self.files(buf("arena", 1, ["b"], align=16, grow=True))
+        self.assertEqual(self.layout(files)["arena"], (BASE, 1000))
+        self.assertEqual(self.rows(files), self.rows(self.files()))
+
+    def test_last_word_of_another(self):
+        files = self.files(buf("f", 2, ["a"], at="0x1092"))
+        code, _, err = self.run_tool(files, "--write", str(self.folder({})))
+        self.assertEqual(code, 2)
+        self.assertIn("buffers.json: e: its last word", err)
+
+    def holds(self, files, placed):
+        """Every byte of a buffer with symbols in one row, and nothing in a row that may not be."""
+        model = plan.load(self.folder(files))
+        rows = rows_in(plan.outputs(model, placed)["ram_plan.h"])
+        times = {}
+        for at, size in rows:
+            self.assertEqual((at % 4, size % 4), (0, 0), rows)
+            for byte in range(at, at + size):
+                times[byte] = times.get(byte, 0) + 1
+        entries = files["buffers.json"]["buffers"]
+        span_of = {b["name"]: set(range(placed[b["name"]][0], sum(placed[b["name"]]))) for b in entries}
+        own = set().union(set(), *(span_of[b["name"]] for b in entries if b["symbols"]))
+        self.assertTrue(all(times.get(byte) == 1 for byte in own), rows)
+        closed = set()
+        for b in entries:
+            if not b["symbols"] and not span_of[b["name"]] & own:
+                closed |= span_of[b["name"]]
+        usable = set()
+        for r in files["chip.json"]["ranges"]:
+            usable.update(range(int(r["start"], 16), int(r["end"], 16)))
+        for h in files["chip.json"]["holes"]:
+            usable.difference_update(range(int(h["start"], 16), int(h["end"], 16)))
+        self.assertFalse((set(times) - own) & closed, rows)
+        self.assertLessEqual(set(times), usable)
+        # What is not a buffer's own is what alignment left: less than 16 bytes, rounding aside.
+        run = 0
+        for byte in sorted(times):
+            run = 0 if byte in own else run + 1
+            self.assertLess(run, 16, rows)
+        # No two rows could have been one.
+        for (at, size), (after, _) in zip(rows, rows[1:]):
+            between = set(range(at + size, after))
+            self.assertTrue(len(between) >= 16 or between & closed or between - usable, rows)
+        return rows
+
+    def test_every_byte_once(self):
+        rng = random.Random(9)
+        placed = joined = 0
+        for number in range(200):
+            buffers = [buf(f"b{i}", rng.randint(1, 40), rng.sample("abc", rng.randint(1, 2)),
+                           align=rng.choice([4, 8, 16, 32]),
+                           symbols=[f"{i}.o:.bss"] if rng.random() < .7 else [])
+                       for i in range(rng.randint(2, 8))]
+            if rng.random() < .3:
+                buffers[0].update(grow=True, symbols=[])
+            holes = [hole("h", BASE + rng.randrange(8, 200, 4), 4)] if rng.random() < .3 else []
+            files = case(buffers, ranges=[span("ram", BASE, 400)], holes=holes, never=[("a", "b")])
+            if self.run_tool(files)[0]:
+                continue
+            rows = self.holds(files, plan.place(plan.load(self.folder(files))))
+            placed += 1
+            joined += len(rows) < sum(bool(b["symbols"]) for b in buffers)
+        self.assertGreater(placed, 150)
+        self.assertGreater(joined, 50)
+
+    def test_the_shipped_rows(self):
+        files = {name: json.loads((TOOL.parent / name).read_text()) for name in
+                 ("chip.json", "modes.json", "buffers.json")}
+        rows = self.holds(files, plan.place(plan.load(TOOL.parent)))
+        self.assertLess(len(rows), sum(bool(b["symbols"]) for b in files["buffers.json"]["buffers"]) // 2)
 
 
 class Room(Base):

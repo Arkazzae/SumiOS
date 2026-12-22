@@ -119,8 +119,11 @@ Link with `-T ram_plan.ld` before `-T ram.ld`, so that the plan takes its input 
   buffer also gets `iram_<name>` on the instruction bus, and only that one if its range has no data
   bus.
 - `ram_plan.h` has `RAM_<NAME>_SIZE` for a static assert, `RAM_PLAN_BUFFERS(X)` with address and size
-  of every placed buffer, rounded up to whole words, and `RAM_DATA_RANGES(X)` with start and end of
-  the data RAM without the holes and the buffers with use `code`. Nothing clears a placed buffer unless the program does.
+  of what to clear, and `RAM_DATA_RANGES(X)` with start and end of the data RAM without the holes and
+  the buffers with use `code`. Nothing clears a placed buffer unless the program does.
+- A row of `RAM_PLAN_BUFFERS` is one or more buffers with `symbols`, in whole words. Neighbours with
+  fewer than 16 bytes between them share a row, which keeps the table short. A row does not go on
+  into a hole or into a buffer without `symbols`, except one that lies over buffers with `symbols`.
 
 `--write` leaves a file that would not change as it is, and replaces another by a rename, so that a
 compile running next to it never reads half of one.
