@@ -39,6 +39,35 @@ static bool drive_refused(desktop_t *d)
     return portal && transfer && voice && !s3_play_scanning();
 }
 
+/* As the owner does it: found by its name, Enter to lend, G0 to take back and
+ * Enter once more. The shell's screen and the drive have to agree each time. */
+static bool drive_by_keys(desktop_t *d, uint32_t *ms)
+{
+    bool polish = s3_preferences()->language[0] == 'p';
+    if (!recovery_type(d, polish ? "pendrive" : "usb drive") || !dispatch(d, S3_KEY_ENTER) ||
+        s3_drive()->state != LINK_DRIVE_OFF || !recovery_picture(d, "drive-off") ||
+        !dispatch(d, S3_KEY_ENTER) || s3_drive()->state != LINK_DRIVE_STARTING)
+        return false;
+    /* Neither Enter nor G0 does anything until the card is lent. */
+    if (!dispatch(d, S3_KEY_ENTER) || !dispatch(d, GO_HOME) ||
+        !drive_steps(ms, LINK_DRIVE_WAITING) || !blocks_lent() ||
+        !recovery_picture(d, "drive-waiting") || !dispatch(d, S3_KEY_ENTER) ||
+        s3_drive()->state != LINK_DRIVE_WAITING)
+        return false;
+    /* No computer has read it, so G0 takes it at once, and the screen stays. */
+    if (!dispatch(d, GO_HOME) || !d->shell || s3_drive()->state != LINK_DRIVE_RETURNING ||
+        !drive_steps(ms, LINK_DRIVE_BACK) || blocks_lent() || !recovery_picture(d, "drive-back") ||
+        !dispatch(d, S3_KEY_ENTER) || s3_drive()->state != LINK_DRIVE_OFF)
+        return false;
+    /* Enter led back to the row, and from there it can be lent again. */
+    if (!recovery_picture(d, "drive-row") || !dispatch(d, S3_KEY_ENTER) ||
+        !dispatch(d, S3_KEY_ENTER) || !drive_steps(ms, LINK_DRIVE_WAITING) ||
+        !dispatch(d, S3_KEY_ESC) || !drive_steps(ms, LINK_DRIVE_BACK) ||
+        !dispatch(d, GO_HOME) || !d->shell)
+        return false;
+    return s3_drive()->state == LINK_DRIVE_OFF && !blocks_lent() && usb_model_restored();
+}
+
 static bool drive_preview(desktop_t *d)
 {
     uint8_t record[S3_HOME_BYTES];
@@ -77,7 +106,7 @@ static bool drive_preview(desktop_t *d)
     moved = model.transfers;
     if (!s3_home_drive() || !d->shell || !recovery_type(d, "qr") ||
         model.transfers == moved || !dispatch(d, S3_KEY_ENTER) || strcmp(s3_app_id(), "qr") ||
-        !dispatch(d, GO_HOME) || model.fault)
+        !dispatch(d, GO_HOME) || model.fault || !drive_by_keys(d, &ms))
         return false;
     s3_app_save(S3_SYSTEM_ID, S3_HOME_KEY, had ? record : NULL, had);
     s3_home_start(d, false);
