@@ -191,6 +191,10 @@ static const os_tilt_t *tilt_now(void)
     desktop_t *d = s->desktop;
     int16_t chip[3];
     int wait = 5; /* The longest the step before may still need. */
+    /* The waits below would leave the sound without samples. The sensor
+     * starts beside it instead, and the next key gets a reading. */
+    if (s3_speaker_pending())
+        return NULL;
     while (d->motion <= MOTION_LOADING) {
         for (unsigned from = cycles(); cycles() - from < wait * PER_MS;) {}
         wait = bmi270_step(&s->sensor, &bus, chip);

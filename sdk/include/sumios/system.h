@@ -89,7 +89,7 @@ void os_tone(unsigned hz, unsigned ms);
 
 /* Which way is down, in 1/1000 of gravity: x to the right, y down the screen, z into the screen.
  * Lying flat on a table it is 0, 0, 1000. False when the sensor does not answer, and on the native
- * build also in open() and close(). */
+ * build also in open() and close() and at the first call while something plays: try again later. */
 typedef struct {
     int16_t x, y, z;
 } os_tilt_t;
