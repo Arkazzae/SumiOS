@@ -1,22 +1,24 @@
 # Native Wi-Fi station
 
 This folder holds the hardware-independent half of a Wi-Fi client for
-the native ESP32-S3 build. It joins open and WPA2-PSK networks on
-2.4 GHz. The code is not linked into any firmware image. A lab image has
+the native ESP32-S3 build. It joins open, WPA2-PSK and WPA3-Personal
+networks on 2.4 GHz. The code is not linked into any firmware image. A lab image has
 run the receive driver ([mac.c](mac.c)) on a device. The transmit driver
 ([mac_tx.c](mac_tx.c)) has run only against a model on the host. It is
 off at compile time, so a normal build cannot transmit.
 
 It is written from IEEE 802.11-2020, FIPS 180-4, FIPS 197 and RFCs
-2104, 3394, 3610 and 8018. It uses no Espressif library or ROM routine.
+2104, 3394, 3610, 4493, 5869, 8018 and 9380. It uses no Espressif library or ROM routine.
 
 ## Files
 
 | File | Contents |
 | --- | --- |
 | [crypto.c](crypto.c) | SHA-1, HMAC-SHA1, PBKDF2, the 802.11 PRF, AES-128, key wrap and CCM |
-| [frame.c](frame.c) | Beacon, probe, authentication, association and deauthentication frames, the RSN element, 802.11 and Ethernet II data |
-| [ccmp.c](ccmp.c) | CCMP encryption, nonce and AAD, packet numbers and replay counters |
+| [wpa3.c](wpa3.c) | HMAC-SHA256, the SHA-256 KDF, AES-CMAC and the BIP check |
+| [sae.c](sae.c) | The SAE handshake as a job in steps, on P-256 from [../crypto](../crypto/ec_map.h) |
+| [frame.c](frame.c) | Beacon, probe, authentication, SAE, association, deauthentication and SA Query frames, the RSN elements, 802.11 and Ethernet II data |
+| [ccmp.c](ccmp.c) | CCMP for data and unicast management frames, nonce and AAD, packet numbers and replay counters |
 | [eapol.c](eapol.c) | The 4-way and group key handshakes as a supplicant |
 | [station.c](station.c) | The state machine |
 | [manager.c](manager.c), [manager.h](manager.h) | Known networks, search, reconnection, address, time, and when the radio is on |
@@ -38,10 +40,11 @@ millisecond counter may wrap. It never allocates memory.
    `active` set, it also sends a probe request for the SSID. It keeps
    up to `WIFI_SCAN_MAX` networks (16 by default) and replaces the weakest when full. While
    connecting it keeps only networks with the wanted SSID.
-3. It picks the strongest network with the SSID and the expected
-   security. It authenticates with open system and associates. The
-   association request carries the AP's rates and an RSN element
-   for CCMP and PSK.
+3. It picks an access point with the SSID and the expected security: the
+   strongest with SAE, or the strongest with PSK if none has SAE. It
+   authenticates with open system or SAE and associates. The association
+   request carries the AP's rates and an RSN element for CCMP and PSK, or
+   for CCMP, SAE, the PMKID and management frame protection.
 4. The supplicant answers message 1 and installs keys after message 3.
    Then data flows. Received frames become Ethernet II for the IP stack.
 5. Every wait has a deadline. Authentication and association each send
@@ -51,9 +54,10 @@ millisecond counter may wrap. It never allocates memory.
    count as a lost link.
 6. A failed attempt waits 1 s, then 2, 4 and up to 32 s, and scans
    again. After six failed attempts the station stops. A deauthentication
-   while connected is reported and restarts the count.
-7. If the AP does not answer message 2 in two attempts, the station
-   reports a likely wrong passphrase and stops.
+   while connected is reported and restarts the count. After SAE the
+   station does not come back by itself, see below.
+7. If the AP does not answer message 2, or refuses our SAE confirm, in two
+   attempts, the station reports a likely wrong passphrase and stops.
 
 All limits are in `wifi_config_t`. `wifi_default_config` has the values
 above.
@@ -64,9 +68,11 @@ above.
 | --- | --- |
 | No privacy bit, no RSN element | Open, supported |
 | RSN with PSK, CCMP pairwise and CCMP group | WPA2-PSK, supported |
-| PSK and SAE, management protection capable but not required | WPA2-PSK, supported |
-| SAE only, or SAE with management protection required | WPA3, refused |
-| PSK with management protection required | Refused: no BIP yet |
+| SAE, CCMP, BIP-CMAC-128 and management protection at least capable | WPA3-Personal, supported |
+| The same with PSK next to SAE (transition) | WPA3-Personal; PSK is not used |
+| SAE without management protection, with PSK | WPA2-PSK, supported |
+| SAE without management protection, or with another group management cipher | Refused |
+| PSK alone with management protection required | Refused |
 | No PSK AKM, including 802.1X | Enterprise, refused |
 | TKIP pairwise only, or a TKIP group cipher | Refused |
 | Privacy bit without an RSN element | WEP or WPA1, refused |
@@ -85,6 +91,107 @@ PTK rekey. Its receive counter keeps running, so old broadcasts stay
 replays. The station keeps a copy of the installed GTK for this check,
 also when the hardware holds the key. Message 3 must carry exactly the AP's RSN element
 from its beacon. Otherwise the station leaves with reason 17.
+
+### WPA3-Personal
+
+**The handshake.** SAE runs with group 19, P-256 and SHA-256. If the
+beacon offers hash-to-element (RSNXE), or demands it (rate selector 123),
+the station uses it. Otherwise it uses hunting and pecking. An AP that
+asks for a token gets the same commit again with the token, at most three
+times per attempt. A lost commit or confirm is repeated after 1 s, three
+sends in all. Each confirm has a new counter.
+
+A commit is dropped if its status does not match the method, its group is
+not 19, its scalar is not between 2 and n - 1, its coordinates are not
+below p, its point is not on the curve, or its scalar or element is our
+own. Nothing is computed from it, and the wait for a good one goes on.
+
+**Keys.** The key frames use descriptor version 0: AES-CMAC and the
+SHA-256 KDF. Message 3 must carry an IGTK and repeat both the RSN element
+and the RSNXE of the beacon. If somebody has taken hash-to-element out of
+the beacon, message 3 shows it and the station leaves with reason 17.
+
+**Which security.** Where any AP of the network offers SAE, SAE is used,
+at any signal strength. **A failed SAE never falls back to PSK**, whether
+the password is wrong or the AP's SAE is broken. The frames that say "no"
+to SAE have no signature. If they could start a fallback, anybody nearby
+could send them, answer as a WPA2 copy of the network, and guess the
+password offline from our message 2. A network whose SAE is broken is
+therefore out of reach until its owner repairs it or turns WPA3 off.
+
+This choice is made anew in each scan. The station does not remember that a
+network had SAE. If only a WPA2 copy is heard, because the real AP is away
+or jammed, it joins the copy as any WPA2 station would, and message 2
+can be attacked offline. A long password is the only help there.
+
+**What a failure means.**
+
+| What happens | Reported as |
+| --- | --- |
+| Status 15 for our confirm, in two attempts | Wrong password |
+| No answer to three confirms while the AP still beacons, in two attempts | Wrong password |
+| Status 77 or 13: no group 19, or no SAE at all | Unsupported, after all attempts |
+| No commit, no more beacons, or any other status | Failed, after all attempts |
+| The 4-way handshake fails after SAE | Failed: the password was right |
+
+Status 15 has no signature either. An attacker nearby can cause a false
+"wrong password", as with WPA2, but cannot learn anything from it.
+
+**Management frame protection** is required with SAE. Once connected:
+
+* deauthentication and disassociation to us must be encrypted with the
+  pairwise key. They have a replay counter of their own;
+* those to everybody must carry a valid BIP element: right key ID, a
+  higher packet number, the right MIC under the IGTK. A new IGTK comes with
+  message 3 or a group rekey. The same IGTK again keeps its number;
+* one in the clear is ignored. If its reason is 6 or 7, the AP may have
+  restarted and lost our keys. The station then sends up to five protected
+  SA Queries in one second. Without a protected answer the link is lost;
+* a protected SA Query from the AP gets a protected answer;
+* our own goodbye is encrypted.
+
+Before the keys are installed, and on WPA2 networks, a deauthentication in
+the clear is obeyed as before.
+
+**After the link is lost** the station reports it and is idle. It would
+need the password for a new SAE handshake, and the password is wiped once
+connected. The manager takes it from the store and joins again. PBKDF2
+still runs first in every join, because the network may turn out to be
+WPA2. On a WPA3-only network that work is wasted.
+
+### Constant time
+
+What does not depend on the password or on our secrets:
+
+* Hunting and pecking always runs 40 rounds and picks the first point with
+  masks. Hash-to-element has no search. Square roots and inversions raise
+  to a public exponent. No branch and no table index in
+  [ec_map.c](../crypto/ec_map.c) and [sae.c](sae.c) depends on a secret.
+* [ec.c](../crypto/ec.c) multiplies with a ladder of one complete addition
+  and one doubling for every bit, and selects with masks.
+  [bn.c](../crypto/bn.c) and [bn_soft.c](../crypto/bn_soft.c) use loops
+  of fixed length and masked selection.
+* MICs and tags are compared without an early exit.
+
+This was checked in the compiled code, not only in the source. An
+instruction simulator ran the Xtensa objects at `-Os` from the password to
+our commit, with two passwords of eight letters and two pairs of secrets
+for each method. Every instruction and every address read was the same. The
+first such run was not: the compiler had turned the carries of 64-bit sums
+into branches, in code that TLS and Bluetooth share. `bn.h` now adds in a
+way that needs none. The check is not part of the tests, and another
+compiler or option can bring the branches back.
+
+What does:
+
+* The length of the password, in the number of hash blocks.
+* AES uses S-box tables. That concerns CCMP, CMAC and key unwrap, not the
+  password element.
+* All of this counts instructions and addresses. It assumes that the chip's
+  multiplier takes the same time for every value. Nobody has measured time
+  or power on a device.
+* If no round finds a point, the attempt fails. That is one password and
+  address pair in about 2^40.
 
 ## Driver interface
 
@@ -112,7 +219,10 @@ The driver sets `decrypted` only for a frame that arrived protected and
 that it decrypted with an installed key. Before that it checks the MIC,
 that the key matches the address (pairwise for unicast, group with the
 frame's key ID for group addresses) and that the packet number is
-greater than the last one accepted for that key and TID. The hardware
+greater than the last one accepted for that key and TID. Management frames
+have one more counter. After SAE, hardware that takes the pairwise key must
+also handle unicast deauthentication, disassociation and action frames.
+BIP stays in the station. The hardware
 or the driver must do the replay check; the station cannot. Frames
 that fail a check are dropped.
 
@@ -246,8 +356,9 @@ and never carries services.
 
 **Which network.** The last network is tried first, on its last channel.
 If it does not answer, the manager listens on all channels, 120 ms each,
-and joins the strongest known network. A known name with other security
-than the saved one is not joined. Known networks that were not heard are
+and joins the strongest known network. A known name without a password is not joined if ours has one, and the
+other way round. Of several access points with one name, WPA3 goes before
+WPA2. Known networks that were not heard are
 then asked for by name on the channels where a hidden network sends.
 
 **What can go wrong.** A wrong password is told apart from an absent
@@ -265,7 +376,9 @@ online. The clock is asked for when it is unset or a day old, or on
 
 **Passwords.** They stay in the store. One is copied into the borrowed
 memory for a join and wiped once the network is joined or given up. The
-station keeps the derived key until it disconnects. The PMK is not
+station holds a copy until it is connected. After WPA2 it keeps the
+derived key until it disconnects, after WPA3 nothing that could join
+again. The PMK is not
 stored: it opens the same network as the password, and deriving it takes
 about half a second at one tick every 2 ms.
 
@@ -282,26 +395,27 @@ Sizes come from `xtensa-esp32s3-elf-gcc` 15.2 with `-Os`.
 | Item | Bytes |
 | --- | --- |
 | `wifi_station_t`, all state | 7,600 |
-| of which the scan table, 16 × 188 | 3,008 |
+| of which the scan table, 16 × 192 | 3,072 |
 | of which the frame buffer | 1,554 |
-| of which the Ethernet buffer | 1,514 |
-| of which two CCMP keys, 2 × 344 | 688 |
-| of which the supplicant | 344 |
+| of which the Ethernet buffer, also for PBKDF2 (168) and SAE (1,476) | 1,520 |
+| of which two CCMP keys, 2 × 336 | 672 |
+| of which the supplicant | 352 |
 | of which the installed GTK copy | 16 |
-| of which PBKDF2 | 168 |
+| of which the password and the PMK of WPA2 | 96 |
 | AES S-box and inverse, built on first use | 512 |
-| Code, all five files | 15,357 |
-| Deepest stack: receive, EAPOL, key unwrap | about 1,700 |
+| Code, seven files: `crypto.c`, `wpa3.c`, `sae.c`, `frame.c`, `ccmp.c`, `eapol.c`, `station.c` | 22,718 |
+| Code, `../crypto/ec_map.c`. The curve and SHA-256 are shared with TLS | 2,143 |
+| Deepest stack: receive, EAPOL, key unwrap, or an SAE step | about 1,800 |
 
-Each entry removed from `WIFI_SCAN_MAX` saves 188 bytes. The macro must
+Each entry removed from `WIFI_SCAN_MAX` saves 192 bytes. The macro must
 have the same value in every file. The manager only scans for one named
 network with the station, so four entries are enough. Then:
 
 | Item | Bytes |
 | --- | --- |
-| `manager.c`, code | 7,346 |
+| `manager.c`, code | 7,460 |
 | `manager.c`, static | 140 |
-| Borrowed: station, target and signal table | 5,480 |
+| Borrowed: station, target and signal table | 5,440 |
 | Borrowed: the driver's ring and state | `radio->memory` |
 
 ## PBKDF2 cost
@@ -323,6 +437,23 @@ chip's SHA engine can continue from a saved state (see
 [vault_engine.c](../vault_engine.c)), so a hardware version can replace it
 without changing PBKDF2.
 
+## SAE cost
+
+One tick spends 40,000 multiply-adds of 32 bits, as TLS and Bluetooth do.
+Counted by the same instruction simulator, on the Xtensa objects at `-Os`:
+
+| | Hash-to-element | Hunting and pecking |
+| --- | --- | --- |
+| Our commit | 54 ticks, 53.9 million instructions | 102 ticks, 56.4 million |
+| Shared secret and keys, after the AP's commit | 45 ticks, 48.8 million | 45 ticks, 48.8 million |
+| Longest tick | 1.18 million | 1.18 million |
+
+At one instruction per cycle and 240 MHz the longest tick takes about 5 ms,
+twice as long as one of PBKDF2, and the whole handshake 0.43 s of work.
+Real code waits for memory too, so expect more. This has not been measured
+on a device. `sae_budget` in `wifi_config_t` makes the ticks shorter: a bit
+of the ladder, 3,328 multiply-adds, is the least a tick can do.
+
 ## Not done yet
 
 * Transmission on a device. The transmit driver has run only against a
@@ -333,7 +464,13 @@ without changing PBKDF2.
   library.
 * A radio for the manager: `start()`, `stop()` and `ready()` over the MAC
   driver and the PHY.
-* WPA3 (SAE), management frame protection (BIP), enterprise, TKIP and WEP.
+* WPA3 on a device or against a real access point. Only the simulated one
+  has seen it.
+* SAE with other groups than 19, password identifiers, SAE-PK, the 192-bit
+  mode, GCMP and other group management ciphers than BIP-CMAC-128.
+* Management frame protection with WPA2-PSK, beacon protection, and a
+  memory of networks that had WPA3 (transition disable).
+* Enterprise, TKIP and WEP.
 * Fragmentation, A-MSDU, power save, roaming, PMKSA caching, HT and WMM
   association, 5 GHz and regional channel rules.
 
@@ -368,11 +505,26 @@ without changing PBKDF2.
   group frames. The test covers replays, bad MICs, a lost message 4,
   group rekeying, PTK rekeying with the same and a new GTK,
   deauthentication, a wrong passphrase, an RSN mismatch, repeated
-  message 1, key offload to the driver, WPA3-only and legacy networks
+  message 1, key offload to the driver, legacy networks
   and active probing. With offload it checks that injected plaintext
   without the `decrypted` flag is dropped, and that a repeated
   message 4 is sent with encryption off. The Python side
   computes keys with `hashlib` and its own AES, CCM and key wrap.
+* [test_wifi_sae.c](../tests/test_wifi_sae.c): the point map against RFC
+  9380 J.1.1, AES-CMAC against RFC 4493, and SAE against the values that
+  hostapd's unit tests quote as "IEEE Std 802.11-2020, Annex J.10". They
+  were copied from there, not from the standard, which was not at hand.
+  Then bad scalars, bad points, reflections and unusable secrets, and that
+  every password takes the same number of steps.
+* [test_wifi_wpa3.py](../tests/test_wifi_wpa3.py): an access point with
+  SAE, management frame protection and SA Query. Its arithmetic is
+  [its own](../tests/wifi_wpa3.py), written with plain integers. It covers
+  both methods, WPA3-only and transition networks, WPA2 copies, tokens, bad
+  and replayed commits, lost frames, a wrong password, refusals, bad key
+  messages, forged and genuine deauthentication, replays, rekeying of
+  every key and hardware keys.
+  [wifi_wpa3_mutants.py](../tests/wifi_wpa3_mutants.py) takes one check
+  out at a time and expects a test to fail for each.
 * [test_wifi_tx.c](../tests/test_wifi_tx.c): the transmit driver against
   [a model](../tests/wifi_tx_model.h) of the registers, descriptors, queue
   and clock. The model checks the order of register writes, every field
@@ -398,7 +550,8 @@ without changing PBKDF2.
   them. Access points go away, move to another channel, change their
   password, send garbage or stay silent. The test also reads the stored
   bytes with the release's own check. `make test-s3-wifi-mutants` breaks
-  the manager in a copy, one fault at a time, and expects a failure for each.
+  the manager and the WPA3 code in a copy, one fault at a time, and expects a
+  failure for each.
 
 The transmit model is written from the notes. It shows that the driver
 follows them, not that they are right.
@@ -408,8 +561,8 @@ follows them, not that they are right.
 more and is not part of `make test`.
 
 ```sh
-make build/host/test_s3_wifi_crypto build/host/test_s3_wifi_frames build/host/test_s3_wifi_station build/host/test_s3_wifi_mac build/host/test_s3_wifi_tx
-build/host/test_s3_wifi_crypto && build/host/test_s3_wifi_frames && build/host/test_s3_wifi_station && build/host/test_s3_wifi_mac && build/host/test_s3_wifi_tx
+make build/host/test_s3_wifi_crypto build/host/test_s3_wifi_sae build/host/test_s3_wifi_frames build/host/test_s3_wifi_station build/host/test_s3_wifi_mac build/host/test_s3_wifi_tx
+build/host/test_s3_wifi_crypto && build/host/test_s3_wifi_sae && build/host/test_s3_wifi_frames && build/host/test_s3_wifi_station && build/host/test_s3_wifi_mac && build/host/test_s3_wifi_tx
 make test-s3-wifi
 python3 targets/s3/tests/wifi_tx_mutants.py
 ```
