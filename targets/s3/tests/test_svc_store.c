@@ -715,6 +715,7 @@ static void version_json(char *out, size_t room, const char *v, unsigned api, un
     hex(sha, d, 32);
     snprintf(out, room,
              "{\"version\":\"%s\",\"api\":%u,\"size\":%u,\"sha256\":\"%s\",\"file\":\"%s\","
+             "\"network\":{\"hosts\":[\"a.example.com\",\"{server}\"],\"account\":\"server token*\"},"
              "\"icon\":[]}",
              v, api, size, sha, file_name);
 }
@@ -725,7 +726,7 @@ static void version_json(char *out, size_t room, const char *v, unsigned api, un
 static void make_index(bool twice)
 {
     static uint8_t other[PACKAGE];
-    char a[400], b[400], c[400], d[400], e[400];
+    char a[500], b[500], c[500], d[500], e[500];
     version_json(a, sizeof a, "2.0.0", 9, PACKAGE, other, "store/level/2.0.0.app");
     version_json(b, sizeof b, "1.1.0", 4, PACKAGE, packages[1], "store/level/1.1.0.app");
     version_json(c, sizeof c, "1.0.0", 4, PACKAGE, packages[0], "https://mirror.example.test/qr.app");
@@ -876,7 +877,7 @@ static void store(void)
     /* A header that does not name the offer, although its bytes are pinned. */
     make_package(1, "9.9.9");
     {
-        char a[400];
+        char a[500];
         version_json(a, sizeof a, "1.1.0", 4, PACKAGE, packages[1], "store/level/1.1.0.app");
         int n = snprintf(index_text, sizeof index_text,
                          "{\"format\":1,\"apps\":[{\"id\":\"level\",\"name\":\"Level\",\"versions\":[%s]}]}", a);
