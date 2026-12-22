@@ -80,6 +80,7 @@ On Wi-Fi the device reads `https://raw.githubusercontent.com/owner/repository/HE
 - `group` is `none` or `games`. `names` may be empty, and `summary` has at most 127 bytes.
 - `icon` is the package's packed icon, in the format of [`gfx/path.h`](../components/gfx/include/gfx/path.h), so that one download shows the whole list. It is base64 in strings of at most 252 characters, each of which a device decodes on its own, and at most 512 bytes in all. It is an empty list for an app without an icon.
 - `sources` is a hash of what the package was made from. Devices ignore it.
+- `network`, for an app that [declares hosts](reference/app-json.md#network), gives its `hosts` and, if it has one, the field list of its `account`, so that a store can show them before an install. `publish.py` reads both from the package. A device asks the owner for what the package says, never for what the index says. A host with its port has at most 255 bytes here.
 - `portal`, for an app with a [window in the Portal](#a-window-in-the-portal), gives the `file`, `size` and `sha256` of its extension, such as `store/github/1.0.0.portal`. A system that has no use for it leaves it alone.
 
 ### The official source

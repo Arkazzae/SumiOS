@@ -39,16 +39,19 @@ def fake_package(folder, api, icon=fake_icon(2)):
     info = json.loads((folder / "app.json").read_text(encoding="utf-8"))
     names = b"".join(f"{c}\0{n}\0".encode() for c, n in info.get("names", {}).items())
     names += b"\0" if names else b""
+    section = publish.declaration.pack(info)
+    header = build.WIDER if section else build.HEADER
     code = b"".join(p.read_bytes() for p in sorted(folder.glob("*.c")) if p.name != "test.c")
-    head = build.HEADER.size + len(names)
-    image = bytearray(build.HEADER.size) + names + icon + bytes(-(head + len(icon)) % 4) + code
-    head = build.HEADER.pack(build.MAGIC, build.FORMAT, build.HEADER.size, len(image), 0, api, 1,
+    head = header.size + len(names)
+    image = bytearray(header.size) + names + icon + bytes(-(head + len(icon)) % 4) + section + code
+    at = [len(image) - len(code) - len(section)] if section else []
+    head = header.pack(build.MAGIC, build.FORMAT, header.size, len(image), 0, api, 1,
                              0, head if icon else 0, 0, 0, info["id"].encode(),
                              info["name"].encode(),
                              info["version"].encode(),
                              build.GROUPS.index(info.get("group", "none")),
-                             build.HEADER.size if names else 0, 0)
-    image[:build.HEADER.size] = head
+                             header.size if names else 0, 0, *at)
+    image[:header.size] = head
     struct.pack_into("<I", image, 12, zlib.crc32(image[build.CRC_END:]))
     return bytes(image)
 
@@ -298,6 +301,54 @@ class Publish(unittest.TestCase):
         struct.pack_into("<I", data, 12, zlib.crc32(data[build.CRC_END:]))
         with self.assertRaisesRegex(publish.Refused, "it has a cover outside its place"):
             publish.package(bytes(data), "it")
+
+    def test_hosts_and_fields_are_in_the_index(self):
+        network = {"hosts": ["api.example.com", "{server}"], "account": "server token* all!",
+                   "auth": {"header": "X-Key", "value": "{token}", "hosts": ["{server}"]}}
+        self.app("fish", "2.2.0", network=network)
+        self.app("snail", "1.0.0", network={"hosts": ["a.example.com"]})
+        self.publish()
+        versions = {a["id"]: a["versions"][0] for a in self.index()["apps"]}
+        self.assertEqual(versions["fish"]["network"], {"hosts": ["api.example.com", "{server}"],
+                                                       "account": "server token* all!"})
+        self.assertEqual(versions["snail"]["network"], {"hosts": ["a.example.com"]})
+        self.assertNotIn("network", versions["snake"])
+        self.assertEqual(self.check(), [])
+        # The index and the package have to say the same.
+        path = self.root / "sumios.json"
+        good = path.read_text(encoding="utf-8")
+        for old, new in (("api.example.com", "api.example.org"), ("token*", "token"),
+                         ('"a.example.com"', '"a.example.com", "b.example.com"')):
+            self.assertIn(old, good)
+            path.write_text(good.replace(old, new, 1), encoding="utf-8")
+            self.assertIn("is not what", self.check()[0])
+        wrong = json.loads(good)
+        next(a for a in wrong["apps"] if a["id"] == "snail")["versions"][0].pop("network")
+        path.write_text(publish.text(wrong), encoding="utf-8")
+        self.assertIn("is not what", self.check()[0])
+
+    def test_a_network_section_no_device_can_use_is_refused(self):
+        self.app("fish", "2.2.0", network={"hosts": ["a.example.com"], "account": "user token*"})
+        data = fake_package(self.root / "apps" / "fish", 3)
+        self.assertEqual(publish.package(data, "it")["network"],
+                         {"hosts": ["a.example.com"], "account": "user token*"})
+        def broken(change):
+            image = bytearray(data)
+            change(image)
+            struct.pack_into("<I", image, 12, zlib.crc32(image[build.CRC_END:]))
+            with self.assertRaises(publish.Refused) as why:
+                publish.package(bytes(image), "it")
+            return str(why.exception)
+        at = data.index(b"fuser\0")
+        field = build.WIDER.size - 4
+        broken(lambda b: b.__setitem__(slice(at, at + 5), b"fUser"))
+        broken(lambda b: b.__setitem__(slice(at + 6, at + 13), b"ftoken\0"))
+        broken(lambda b: struct.pack_into("<I", b, field, 4))
+        broken(lambda b: struct.pack_into("<I", b, field, len(b) + 9))
+        long = ".".join(["a" * 60] * 4) + ".example"  # 251, and 257 with the port.
+        self.app("fish", "2.2.0", network={"hosts": [long + ":65535"]})
+        data = fake_package(self.root / "apps" / "fish", 3)
+        self.assertIn("takes 255", broken(lambda b: None))
 
     def test_a_lower_or_broken_version_is_refused(self):
         self.publish()

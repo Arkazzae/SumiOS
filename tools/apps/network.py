@@ -140,6 +140,23 @@ def pack(info):
     return b"".join(part.encode() + b"\0" for part in parts) + b"\0"
 
 
+def unpack(section):
+    """What app.json says for a section that starts `section`, the other way round. Refuses bytes
+    that pack() would not have made."""
+    end = section.find(b"\0\0")
+    parts = [part.decode("ascii", "replace") for part in section[:max(end, 0)].split(b"\0")]
+    of = {letter: [part[1:] for part in parts if part[:1] == letter] for letter in "fhHa"}
+    network = {"hosts": [part[1:] for part in parts if part[:1] in ("h", "H")]}
+    if of["f"]:
+        network["account"] = " ".join(of["f"])
+    if of["a"]:
+        header, _, value = of["a"][0].partition(": ")
+        network["auth"] = {"header": header, "value": value, "hosts": of["H"]}
+    if end < 0 or pack({"network": network}) != section[:end + 2]:
+        raise Refused("the section is not one that tools/apps/network.py makes")
+    return network
+
+
 def c_array(section):
     """The section as C, or a lone end, which is no section."""
     return ("static const char app_network[] = {" +

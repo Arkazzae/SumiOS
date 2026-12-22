@@ -12,7 +12,9 @@ The list, image and catalog checks run with Python alone.
 
 Only `version` in apps/<id>/app.json is written by hand. A package is built once and never again:
 store/<id>/<version>.app. An app with a Portal window also gets store/<id>/<version>.portal, made
-once with the package by tools/apps/portal.py, and its size and SHA-256 under "portal". The index keeps, for each interface, the newest version built for it,
+once with the package by tools/apps/portal.py, and its size and SHA-256 under "portal". A version
+whose package declares hosts for os_http has them and the fields of its account under "network", read
+from the package. The index keeps, for each interface, the newest version built for it,
 because a device takes the newest one it can run. Of each version it also records a hash of the
 sources, so that a change to an app without a higher version is found.
 """
@@ -46,6 +48,7 @@ SUMMARY_MAX = 127  # Bytes, so that a device reads an entry into a small buffer.
 # at most 252 characters, which a device decodes one at a time, and at most ICON_MAX bytes.
 ICON_MAX = 512
 ICON_PIECE = 189
+TEXT_MAX = 255  # Bytes of any string in the index, or a device refuses all of it.
 # The first SumiOS with each app interface. Whoever raises the interface adds it here.
 SINCE = {1: "0.1.0-alpha.1", 2: "0.1.0-alpha.2", 3: "0.1.0-alpha.3", 4: "0.1.0-alpha.6"}
 TABLE = ("<!-- versions: made by tools/apps/publish.py -->", "<!-- end of versions -->")
@@ -60,6 +63,7 @@ def module(path):
 
 build = module(HERE / "build.py")
 extension = module(HERE / "portal.py")
+declaration = module(HERE / "network.py")
 COVER_BYTES = module(HERE / "cover.py").BYTES
 
 
@@ -145,7 +149,26 @@ def package(data, where):
         names += len(code) + len(text) + 2
     text = [s.split(b"\0")[0].decode() for s in (ident, name, version)]
     return {"id": text[0], "name": text[1], "names": others, "group": build.GROUPS[group],
-            "version": text[2], "api": api, "size": size, "icon": icon_bytes(data, icon, where)}
+            "version": text[2], "api": api, "size": size, "icon": icon_bytes(data, icon, where),
+            "network": hosts_and_account(data, header, where)}
+
+
+def hosts_and_account(data, header, where):
+    """The hosts and the field list that a package declares, for the index. None without them."""
+    at = build.WIDER.unpack_from(data)[-1] if header >= build.WIDER.size else 0
+    if not at:
+        return None
+    try:
+        network = declaration.unpack(data[at:]) if at >= header else {}
+    except declaration.Refused as why:
+        raise Refused(f"{where}: {why}")
+    if not network:
+        raise Refused(f"{where} has its network section outside its place")
+    long = [host for host in network["hosts"] if len(host) > TEXT_MAX]
+    if long:
+        raise Refused(f"{where} has a host of {len(long[0])} bytes with its port, and the index "
+                      f"takes {TEXT_MAX}")
+    return {key: network[key] for key in ("hosts", "account") if key in network}
 
 
 def icon_bytes(data, at, where):
@@ -203,6 +226,8 @@ def made(root, recorded):
                               "and a published version never changes")
             versions.append(dict(head, sha256=digest, file=file, icon=icon_text(head["icon"]),
                                  sources=v["sources"]))
+            if not head["network"]:
+                del versions[-1]["network"]
             if "portal" in v:
                 versions[-1]["portal"] = window(root, app["id"], v)
         versions.sort(key=functools.cmp_to_key(lambda a, b: compare(a["version"], b["version"])),
@@ -217,7 +242,7 @@ def made(root, recorded):
         out.append({"id": app["id"], "name": newest["name"], "names": newest["names"],
                     "summary": app["summary"], "group": newest["group"],
                     "versions": [{k: v[k] for k in ("version", "api", "size", "sha256", "file",
-                                                     "icon", "sources", "portal") if k in v}
+                                                     "icon", "sources", "network", "portal") if k in v}
                                  for v in kept]})
     return {"format": FORMAT, "name": NAME, "apps": out}
 

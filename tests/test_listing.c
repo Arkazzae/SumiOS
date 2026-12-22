@@ -50,7 +50,7 @@ static int read_index(const char *language, unsigned api)
 /* The index with the first `from` after `after` replaced by `to`. */
 static int read_changed(const char *after, const char *from, const char *to)
 {
-    static char text[sizeof index_text + 256];
+    static char text[sizeof index_text + 3000];
     const char *start = strstr(index_text, after), *at = start ? strstr(start, from) : NULL;
     CHECK(at != NULL);
     if (!at)
@@ -109,6 +109,21 @@ static void reading(void)
              3);
     CHECK(!strcmp(apps[2].version, "1.1.0") && apps[2].size == 132 && apps[2].api == 3);
     CHECK(!strcmp(apps[2].file, "store/snake/1.1.0.app") && apps[2].icon_size == 9);
+
+    /* So does one that declares hosts, up to the most and the longest of them: the list is for the
+     * store page, and "file" there is no file of the version. */
+    static char network[3000];
+    int n = snprintf(network, sizeof network, "\"network\": {\"file\": \"x\", \"hosts\": [");
+    for (int i = 0; i < 8; i++)
+        n += snprintf(network + n, sizeof network - (size_t)n, "%s\"%0255d\"", i ? ", " : "", i);
+    snprintf(network + n, sizeof network - (size_t)n, "], \"account\": \"server token*\"}, \"size\": 132");
+    CHECK_EQ(read_changed("\"snake\"", "\"size\": 132", network), 3);
+    CHECK(!strcmp(apps[2].version, "1.1.0") && apps[2].size == 132);
+    CHECK(!strcmp(apps[2].file, "store/snake/1.1.0.app") && apps[2].icon_size == 9);
+    /* One byte more than a string may have refuses the whole index. publish.py never writes it. */
+    char *host = strstr(network, "0000");
+    memmove(host + 1, host, strlen(host) + 1);
+    CHECK(read_changed("\"snake\"", "\"size\": 132", network) < 0);
 
     /* Fewer places than apps. */
     CHECK_EQ(read_in(index_text, index_size, 100, "en", 3, 2), 2);
