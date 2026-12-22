@@ -68,6 +68,9 @@ static void reg_write(void *context, unsigned offset, uint32_t value)
     hw.writes++;
     if (tx_register(offset) || offset >= sizeof hw.regs)
         hw.forbidden++;
+    if (offset == 0x084 || offset == 0xca0 || offset == 0xd14) /* RX, sleep, ready */
+        for (unsigned i = 0; i < 4; i++)
+            hw.forbidden += hw.regs[(0x064 + 8 * i) / 4] >> 16 & 1;
     if (offset >= 0x064 && offset < 0x084 && (offset - 0x064) % 8 == 0 && (value & 1u << 16))
         hw.forbidden++;
     if (offset == 0xc34 && value)

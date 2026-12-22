@@ -54,7 +54,8 @@ typedef struct {
     /* Pulse the MAC reset (SYSTEM_WIFIMAC_RST in SYSCON WIFI_RST_EN) with
      * the PHY left as it is. Called first by wifi_mac_start. The MAC
      * leaves reset with RX on and a stale ring base, so a MAC that ran
-     * before must be reset. May be NULL. */
+     * before must be reset. phy_mac_reset() does this with the
+     * transmitter held off and no filter on. May be NULL. */
     void (*reset)(void *context);
     /* Called on every poll of a hardware handshake. May be NULL. */
     void (*spin)(void *context);

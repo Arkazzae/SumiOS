@@ -151,6 +151,12 @@ int wifi_mac_start(wifi_mac_t *m, const wifi_mac_config_t *config, wifi_mac_desc
 
     if (m->config.reset)
         m->config.reset(m->config.context);
+    /* First of all, address and BSSID filters off in every slot. The reset
+     * leaves address filter 0 on, and with it the MAC acknowledges. */
+    for (unsigned i = 0; i < FILTER_SLOTS; i++) {
+        wr(m, ADDR_MASK_HIGH + 8 * i, rd(m, ADDR_MASK_HIGH + 8 * i) & ~FILTER_ON);
+        wr(m, BSSID_MASK_HIGH + 8 * i, rd(m, BSSID_MASK_HIGH + 8 * i) & ~FILTER_ON);
+    }
     wr(m, RX_CONTROL, rd(m, RX_CONTROL) & ~RX_ON);
     /* Leave MAC sleep, then the ready handshake. */
     wr(m, POWER, rd(m, POWER) & ~0x1000u);
@@ -161,12 +167,6 @@ int wifi_mac_start(wifi_mac_t *m, const wifi_mac_config_t *config, wifi_mac_desc
     wr(m, INT_ENABLE, 0);
     wr(m, INT_CLEAR, 0xffffffffu);
 
-    /* Address and BSSID filters off in every slot. With an address
-     * filter on, the MAC would acknowledge frames sent to it. */
-    for (unsigned i = 0; i < FILTER_SLOTS; i++) {
-        wr(m, ADDR_MASK_HIGH + 8 * i, rd(m, ADDR_MASK_HIGH + 8 * i) & ~FILTER_ON);
-        wr(m, BSSID_MASK_HIGH + 8 * i, rd(m, BSSID_MASK_HIGH + 8 * i) & ~FILTER_ON);
-    }
     for (unsigned i = 0; i < sizeof RX_SETUP / sizeof RX_SETUP[0]; i++)
         field(m, &RX_SETUP[i]);
     field(m, &SNIFFER_ON);

@@ -18,6 +18,16 @@ enum {
     MODEM_RESETS = 0x00002A1Fu,     /* pulsed at power-up */
     CORE_RESETS = 0x00003E0Cu,      /* MAC and BT resets released after */
     BB_WIFI_ON = 1u << 1 | 1u << 28,
+    BB_ENABLE = 1u << 1,
+    MAC_RESET = 1u << 2,            /* in SYSCON_WIFI_RST_EN */
+    TX_FORCE = 0x60006110u,         /* bits 11:10 transmitter, 2 forced off */
+    TX_FORCE_MASK = 3u << 10,
+    TX_FORCE_OFF = 2u << 10,
+    TX_STEPS = 0x6000610Cu,         /* bits 2 and 4 open the PA */
+    TX_STEPS_PA = 1u << 2 | 1u << 4,
+    ADDRESS_MASK = 0x60033064u,     /* + 8i: bit 16 filter i and its ACK */
+    ADDRESS_FILTERS = 4,
+    ADDRESS_ON = 1u << 16,
     BBPLL_DONE = 1u << 24,
     NRX_SPUR = 0x6001CC48u,
     BB_TUNED = 0x6001D004u,         /* bit 31 set after the first tune */
@@ -112,6 +122,7 @@ uint32_t phy_divider(unsigned mhz)
 /* Step 1. Wi-Fi power domain on, clocks on, modem resets pulsed. */
 static void step_power_on(const phy_t *phy)
 {
+    field(phy, SYSCON_WIFI_BB_CFG, BB_ENABLE, 0);
     field(phy, SYSCON_WIFI_CLK_EN, WIFI_CLOCKS, WIFI_CLOCKS);
     field(phy, RTC_DIG_PWC, 1u << 17, 0);
     wait_us(phy, 10);
@@ -120,6 +131,36 @@ static void step_power_on(const phy_t *phy)
     field(phy, SYSCON_WIFI_RST_EN, MODEM_RESETS, 0);
     field(phy, RTC_DIG_ISO, 1u << 28, 0);
     field(phy, SYSCON_WIFI_RST_EN, CORE_RESETS, 0);
+}
+
+/* Hold the transmitter off, then close the MAC's address filters, which
+ * make the hardware acknowledge frames without the CPU. A reset leaves the
+ * transmitter on automatic and filter 0 on, so this comes before the
+ * baseband runs, also in a build that only receives. */
+static phy_status_t step_quiet(const phy_t *phy)
+{
+    field(phy, TX_FORCE, TX_FORCE_MASK, TX_FORCE_OFF);
+    field(phy, TX_STEPS, TX_STEPS_PA, 0);
+    if ((rd(phy, TX_FORCE) & TX_FORCE_MASK) != TX_FORCE_OFF || rd(phy, TX_STEPS) & TX_STEPS_PA)
+        return PHY_TX_NOT_OFF;
+    for (unsigned i = 0; i < ADDRESS_FILTERS; i++) {
+        field(phy, ADDRESS_MASK + 8 * i, ADDRESS_ON, 0);
+        if (rd(phy, ADDRESS_MASK + 8 * i) & ADDRESS_ON)
+            return PHY_TX_NOT_OFF;
+    }
+    return PHY_OK;
+}
+
+phy_status_t phy_mac_reset(phy_t *phy)
+{
+    uint32_t on = rd(phy, SYSCON_WIFI_BB_CFG) & BB_ENABLE;
+    field(phy, SYSCON_WIFI_BB_CFG, BB_ENABLE, 0);
+    field(phy, SYSCON_WIFI_RST_EN, MAC_RESET, MAC_RESET);
+    field(phy, SYSCON_WIFI_RST_EN, MAC_RESET, 0);
+    phy_status_t s = step_quiet(phy);
+    if (s == PHY_OK)
+        field(phy, SYSCON_WIFI_BB_CFG, BB_ENABLE, on);
+    return s;
 }
 
 /* Step 1b. Reset the analog master's frequency-hop module. At modem
@@ -471,6 +512,10 @@ phy_status_t phy_start(phy_t *phy, const phy_config_t *config, unsigned channel)
     if (channel < 1 || channel > PHY_CHANNELS)
         return PHY_BAD_CHANNEL;
     s = step_pll(phy, channel, 2407 + 5 * channel);
+    if (s != PHY_OK)
+        return s;
+    /* The receive calibration already enables the baseband. */
+    s = step_quiet(phy);
     if (s != PHY_OK)
         return s;
     step_digital_static(phy);

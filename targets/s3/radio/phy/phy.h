@@ -30,7 +30,7 @@ typedef enum {
     PHY_UNMEASURED,   /* tuned, but a per-channel value is not yet measured */
     PHY_NO_HOP,       /* the hop module did not reach the channel */
     PHY_CAL_FAILED,   /* a receive calibration loop found no answer */
-    PHY_TX_NOT_OFF,   /* a TX line was not zero: calibration refused */
+    PHY_TX_NOT_OFF,   /* a TX line, the TX hold or an ACK filter is not off */
     PHY_TX_REFUSED,   /* the transmit set-up or its evidence is missing */
 } phy_status_t;
 
@@ -86,6 +86,11 @@ phy_status_t phy_tune(phy_t *phy, unsigned channel);
  * phy_tune. No AGC, baseband or Bluetooth register changes. A failure after
  * the range check leaves the PLL unusable until the next good tune. */
 phy_status_t phy_tune_mhz(phy_t *phy, unsigned mhz);
+
+/* Pulse the MAC's reset with the baseband off, hold the transmitter off and
+ * close the address filters, then restore the baseband enable. For the
+ * reset hook of the MAC driver. On an error the baseband stays off. */
+phy_status_t phy_mac_reset(phy_t *phy);
 
 /* Read the on-chip temperature sensor. */
 phy_status_t phy_temperature(phy_t *phy);

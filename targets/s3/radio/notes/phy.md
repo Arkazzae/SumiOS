@@ -1388,8 +1388,15 @@ is automatic [measured: `20261222-003337-survey-1`]. The first write of a
 transmit build after power-on must therefore be the hold, before the baseband
 is enabled. This matters because address filter 0 of the MAC, and with it the
 automatic acknowledgement, reads enabled after a MAC reset, with address zero
-and a full mask [measured: `20261221-222252-c-powercycle`]. The receive
-driver turns it off when it starts.
+and a full mask [measured: `20261221-222252-c-powercycle`].
+
+So the receive PHY does the same in every build. `phy_start()` turns the
+baseband off, holds the transmitter, closes the four address filters and
+reads both back before anything enables the baseband, which the receive
+calibration does first. `phy_mac_reset()` keeps that order around a MAC
+reset, and the MAC driver closes the filters before its other writes.
+Reception with the transmitter held is normal [measured:
+`20261222-020507-d0`].
 
 ### The power hook
 

@@ -49,6 +49,9 @@ static struct {
     unsigned writes, foreign;  /* writes; those outside the PLL and hop module */
     unsigned early;            /* PLL writes before software owned the channel */
     unsigned owned_at;         /* delay count when it did */
+    unsigned baseband_starts, loud_starts; /* enabled; enabled while not quiet */
+    bool hold_never, filter_never;         /* the write does not land */
+    bool filters_first;        /* a filter closed before the hold */
 } m;
 
 /* The offsets the model receiver needs: DAC 1 per front-end gain, DAC 2
@@ -201,10 +204,54 @@ static uint32_t reg_read(void *context, uint32_t a)
     return *p;
 }
 
+/* Transmitter forced off, PA steps closed, no address filter on. */
+static bool held(void)
+{
+    return (peek(0x60006110u) >> 10 & 3) == 2 && !(peek(0x6000610Cu) & 0x14u);
+}
+
+static bool quiet(void)
+{
+    bool on = false;
+    for (unsigned i = 0; i < 4; i++)
+        on |= peek(0x60033064u + 8 * i) >> 16 & 1;
+    return held() && !on;
+}
+
+/* What a reset of the modem and of the MAC leaves. */
+static void modem_reset(void)
+{
+    *slot(0x60006110u) = 0x50;
+    *slot(0x6000610Cu) = 0x7fff9fffu;
+}
+
+static void mac_reset(void)
+{
+    *slot(0x60033064u) = 0x1ffffu;
+}
+
 static void reg_write(void *context, uint32_t a, uint32_t v)
 {
     (void)context;
     uint32_t old = *slot(a);
+    if (a == 0x6002600Cu && v & 2 && !(old & 2)) {
+        m.baseband_starts++;
+        m.loud_starts += !quiet();
+    }
+    if (a == 0x60026018u && v & ~old) { /* a reset with the baseband on */
+        m.loud_starts += peek(0x6002600Cu) >> 1 & 1;
+        if (v & ~old & 0x2A1Fu & ~(1u << 2))
+            modem_reset();
+        if (v & ~old & 1u << 2)
+            mac_reset();
+    }
+    if (a == 0x60006110u && m.hold_never)
+        v &= ~(3u << 10);
+    if (a >= 0x60033064u && a <= 0x6003307Cu && !(v >> 16 & 1) && old >> 16 & 1) {
+        m.filters_first |= !held();
+        if (m.filter_never)
+            v = old;
+    }
     if (m.manual && !manual_allowed(a))
         m.forbidden++;
     m.writes++;
@@ -322,7 +369,8 @@ static void reset_model(void)
         m.hop_memory[i] = 0x5a5a5a5au ^ i;
     m.polarity = 1;
     m.line[0][1] = m.line[1][1] = 0;
-    *slot(0x6000610Cu) = 1u << 27; /* work mode after reset */
+    modem_reset();
+    mac_reset();
 }
 
 static void test_divider(void)
@@ -911,8 +959,52 @@ static void test_pll(void)
     CHECK_EQ(m.forbidden, 0);
 }
 
+/* Nothing may enable the baseband before the transmitter is held and the
+ * address filters are closed, in that order. */
+static void test_quiet(void)
+{
+    phy_t phy;
+    phy_config_t config = {&IO, NULL};
+    reset_model();
+    CHECK(!quiet());
+    for (unsigned i = 0; i < 2; i++) { /* a second start without a stop */
+        CHECK_EQ(phy_start(&phy, &config, 6), PHY_OK);
+        CHECK_EQ(m.baseband_starts, 2 * (i + 1)); /* calibration, receiving */
+        CHECK_EQ(m.loud_starts, 0);
+        CHECK(!m.filters_first);
+        CHECK(quiet());
+    }
+    CHECK_EQ(phy_tune(&phy, 1), PHY_OK);
+    CHECK(quiet());
+
+    unsigned starts = m.baseband_starts;
+    CHECK_EQ(phy_mac_reset(&phy), PHY_OK);
+    CHECK_EQ(m.baseband_starts, starts + 1);
+    CHECK_EQ(m.loud_starts, 0);
+    CHECK_EQ(peek(0x60033064u), 0xffffu);
+    CHECK_EQ(peek(0x60026018u) & 4, 0);
+    CHECK_EQ(peek(0x6002600Cu) & 0x10000002u, 0x10000002u);
+    m.filter_never = true;
+    CHECK_EQ(phy_mac_reset(&phy), PHY_TX_NOT_OFF);
+    CHECK_EQ(peek(0x6002600Cu) & 2, 0);
+    /* A baseband that was off stays off. */
+    m.filter_never = false;
+    CHECK_EQ(phy_mac_reset(&phy), PHY_OK);
+    CHECK_EQ(peek(0x6002600Cu) & 2, 0);
+
+    for (unsigned i = 0; i < 2; i++) {
+        reset_model();
+        m.hold_never = i == 0;
+        m.filter_never = i == 1;
+        CHECK_EQ(phy_start(&phy, &config, 6), PHY_TX_NOT_OFF);
+        CHECK_EQ(m.baseband_starts, 0);
+        CHECK(!phy.started);
+    }
+}
+
 int main(void)
 {
+    test_quiet();
     test_divider();
     test_analog_bus();
     test_start();
