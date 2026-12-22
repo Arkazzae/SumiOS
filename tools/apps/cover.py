@@ -1,7 +1,6 @@
 """The cover of a game, from a PNG file to the bytes in its package, which sdk/package.h describes.
 
-Only the standard library, so that the same bytes come out everywhere: build.py uses it, and so do
-the tests, without ESP-IDF.
+Only the standard library, so that the same bytes come out everywhere: build.py and the tests use it.
 """
 
 import struct
