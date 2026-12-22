@@ -377,6 +377,14 @@ service stack, waits up to 10 seconds for DHCP and then reports it
 online. The clock is asked for when it is unset or a day old, or on
 "sync now". A search while online leaves the channel for about 1.6 seconds.
 
+**What it tells.** The network it is joined to, and what the last search
+heard: each name with the channel, signal and security of its strongest
+access point, and for every channel the strongest signal of any, with a name
+or without. The security is what the beacon says, also for a network that this
+station cannot join. A search that did not end tells nothing, and what it
+heard goes with the borrowed memory. `s3_wifi_searching` and
+`s3_wifi_searched` say when to look.
+
 **Passwords.** They stay in the store. One is copied into the borrowed
 memory for a join and wiped once the network is joined or given up. The
 station holds a copy until it is connected. After WPA2 it keeps the
@@ -412,7 +420,7 @@ store, Bluetooth and the Portal, which nothing answers. While they are
 hidden the radio stays off, also if settings converted from 0.1.0-alpha.6 have Wi-Fi on, for
 nobody could switch it off. The stored switches and networks are not changed.
 
-**Memory.** A buffer of its own, 31,728 bytes, that the radio's DMA reaches.
+**Memory.** A buffer of its own, 31,792 bytes, that the radio's DMA reaches.
 The app page is not touched: an app, the card, a file transfer or the Portal
 can start at any time and Wi-Fi goes on. The radio has the buffer while the
 Wi-Fi switch is on. A build of all these files needs `WIFI_SCAN_MAX=4`.
@@ -461,9 +469,9 @@ network with the station, so four entries are enough. Then:
 
 | Item | Bytes |
 | --- | --- |
-| `manager.c`, code | 7,460 |
+| `manager.c`, code | 8,234 |
 | `manager.c`, static | 140 |
-| Borrowed: station, target and signal table | 5,440 |
+| Borrowed: station, target, and what the last search heard | 5,504 |
 | `radio.c`, code | 1,931 |
 | `system.c` and `owner.c`, code | 1,350 |
 | `system.c` and `owner.c`, static, with the 80 of `s3_radio_t` | 220 |

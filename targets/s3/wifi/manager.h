@@ -120,3 +120,26 @@ uint32_t s3_wifi_version(void);
 uint8_t s3_wifi_state(void);
 uint8_t s3_wifi_reason(void);
 uint8_t s3_wifi_joins(void);
+
+/* What an access point says about itself. S3_WIFI_OTHER is enterprise and
+ * whatever this list has no word for. */
+enum { S3_WIFI_OPEN, S3_WIFI_WEP, S3_WIFI_WPA, S3_WIFI_WPA2, S3_WIFI_WPA3, S3_WIFI_OTHER };
+typedef struct {
+    link_name_t name; /* Any bytes, as they came over the air. */
+    uint8_t channel, security;
+    int8_t rssi;      /* dBm, -127 to 0 */
+} s3_wifi_net_t;
+/* The network in LINK_ONLINE, else false. */
+bool s3_wifi_joined(s3_wifi_net_t *out);
+/* From a request for a search, LINK_SCAN, until it ended or came to nothing,
+ * and while the manager searches for itself. */
+bool s3_wifi_searching(void);
+/* Whether the last search heard every channel. Only then the two calls below
+ * have an answer, until the next search begins or the memory goes. */
+bool s3_wifi_searched(void);
+/* The names it heard, each with its strongest access point, strongest
+ * first. False past the last. */
+bool s3_wifi_near(unsigned i, s3_wifi_net_t *out);
+/* The strongest access point of a channel, 1 to 13, without its name: it may
+ * have none, or a line of s3_wifi_near on another channel. */
+bool s3_wifi_loudest(unsigned channel, s3_wifi_net_t *out);

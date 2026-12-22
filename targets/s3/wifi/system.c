@@ -18,7 +18,7 @@ enum {
     /* The driver with 16 receive buffers, and the manager with a table of
      * four access points for one network. */
 #ifdef __XTENSA__
-    MEMORY = 31728,
+    MEMORY = 31792,
 #else
     MEMORY = 65536,
 #endif

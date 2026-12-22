@@ -49,7 +49,12 @@ enum {
     WIFI_SUITE_CCMP = 0x000fac04,
     WIFI_SUITE_8021X = 0x000fac01,
     WIFI_SUITE_PSK = 0x000fac02,
+    WIFI_SUITE_PSK_FT = 0x000fac04,     /* the next ones are only told apart */
+    WIFI_SUITE_PSK_SHA256 = 0x000fac06,
     WIFI_SUITE_SAE = 0x000fac08,
+    WIFI_SUITE_SAE_FT = 0x000fac09,
+    WIFI_SUITE_SAE_EXT = 0x000fac18,
+    WIFI_SUITE_SAE_EXT_FT = 0x000fac19,
     WIFI_SUITE_BIP = 0x000fac06,    /* BIP-CMAC-128, for group management frames */
 };
 

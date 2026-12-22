@@ -16,6 +16,8 @@ import wifi_wpa3 as w
 OFF, SEARCHING, CONNECTING, ONLINE, FAILED = range(5)
 OUT_OF_REACH, WRONG_PASSWORD, NO_ADDRESS, NO_MEMORY, NOT_ALLOWED, FULL, NOT_STARTED = range(7)
 SCAN, JOIN, STOP, FORGET, WIFI, SYNC = range(6)
+WORDS = "open", "wep", "wpa", "wpa2", "wpa3", "other"
+WPA1 = bytes([0xDD, 22, 0, 0x50, 0xF2, 1, 1, 0, 0, 0x50, 0xF2, 2, 1, 0, 0, 0x50, 0xF2, 2, 1, 0, 0, 0x50, 0xF2, 2])
 ROUTER, CLIENT = bytes([10, 0, 0, 1]), bytes([10, 0, 0, 50])
 MASK = bytes([255, 255, 255, 0])
 ROUTER_MAC = bytes([2, 1, 2, 3, 4, 5])
@@ -267,6 +269,24 @@ class Air(t.Bridge):
             elif kind == "n":
                 f.known.append(d)
         return f
+
+    def networks(self):
+        """What the manager tells: searching, searched, joined, near, loudest by channel."""
+        n = type("Networks", (), {})()
+        n.joined, n.near, n.loudest = None, [], {}
+        for kind, d in self.call("V"):
+            if kind == "v":
+                n.searching, n.searched = map(bool, d)
+            elif kind in "JVW":
+                one = (d[3:], d[0], struct.unpack("b", d[1:2])[0], WORDS[d[2]])
+                if kind == "J":
+                    n.joined = one
+                elif kind == "V":
+                    n.near.append(one)
+                else:
+                    assert not one[0]
+                    n.loudest[one[1]] = one[2:]
+        return n
 
     # The world.
     def take(self, out):
@@ -549,6 +569,126 @@ class ManagerTest(unittest.TestCase):
         air.run(20000, lambda f: len(air.service) == 2)
         self.assertEqual(air.service[1], (200, 6000, 1))
         self.assertEqual({c for _, c, _ in air.sent}, {6})
+
+    # What the manager tells about the networks.
+    def words(self):
+        """Every kind of element, and the word for it."""
+        element = t3.rsn
+        return [
+            ("Open", b"", False, "open"), ("Wep", b"", True, "wep"), ("Wpa", WPA1, True, "wpa"),
+            ("Both", t.RSN_WPA2 + WPA1, True, "wpa2"), ("Two", t.RSN_WPA2, True, "wpa2"),
+            ("Three", t3.WPA3, True, "wpa3"), ("Mixed", t3.TRANSITION, True, "wpa3"),
+            ("Mixed too", element([8, 2], 0x80), True, "wpa3"),
+            ("Fast", element([4], 0), True, "wpa2"), ("Sha", element([6], 0x80), True, "wpa2"),
+            ("Fast SAE", element([9], 0xC0), True, "wpa3"), ("Ext", element([24], 0xC0), True, "wpa3"),
+            ("Ext fast", element([25], 0xC0), True, "wpa3"), ("Office", element([1], 0), True, "other"),
+            ("Office 5", element([5], 0), True, "other"), ("Broken", b"\x30\x04\x01\x00\x00\x0f", True, "other"),
+        ]
+
+    def test_security_words(self):
+        aps, want = [], []
+        for i, (name, element, privacy, word) in enumerate(self.words()):
+            ap = AP(name, password="x" if privacy else "", number=i, channel=1 + i % 13, rssi=-30 - i, rsn=element)
+            aps.append(ap)
+            want.append((name.encode(), ap.channel, ap.rssi, word))
+        air = self.air(*aps)
+        air.ask(SCAN)
+        air.run(5000, lambda f: not air.networks().searching)
+        n = air.networks()
+        self.assertEqual(n.near, want)
+        self.assertEqual(n.loudest, {c: (r, w) for _, c, r, w in reversed(want)})
+
+    def test_networks_in_step(self):
+        aps = [AP(f"Net {i:02}", number=i, channel=1 + i % 13, rssi=-90 + i * 7 % 40,
+                  password="" if i % 3 else PASS) for i in range(20)]
+        air = self.air(*aps, AP("Twice", channel=3, number=60, rssi=-80), AP("Twice", channel=9, number=61, rssi=-45),
+                       AP("Shy", hidden=True, channel=9, number=62, rssi=-20),
+                       AP("", channel=5, number=63, rssi=-85, password=""))
+        n = air.networks()
+        self.assertEqual((n.searching, n.searched, n.joined, n.near, n.loudest), (False, False, None, [], {}))
+        air.ask(SCAN)
+        self.assertTrue(air.networks().searching)
+        air.run(300)
+        n = air.networks()
+        self.assertEqual((n.searching, n.searched, n.near, n.loudest), (True, False, [], {}))
+        air.run(5000, lambda f: not air.networks().searching)
+        n = air.networks()
+        self.assertTrue(n.searched)
+        want = {(ap.name, ap.channel, ap.rssi, "wpa2" if ap.password else "open") for ap in aps}
+        self.assertEqual(set(n.near), want | {(b"Twice", 9, -45, "wpa2")})
+        self.assertEqual([x[2] for x in n.near], sorted((x[2] for x in n.near), reverse=True))
+        self.assertEqual([x[0] for x in n.near], [x[0] for x in air.facts().near])
+        for channel in range(1, 14):
+            loudest = max((ap for ap in air.aps if ap.channel == channel), key=lambda ap: ap.rssi)
+            self.assertEqual(n.loudest[channel], (loudest.rssi, "wpa2" if loudest.password else "open"))
+        self.assertEqual(n.loudest[9], (-20, "wpa2"))
+        # The next search starts with none of it.
+        air.aps = air.aps[:1]
+        air.ask(SCAN)
+        self.assertEqual(air.networks().near, [])
+        air.run(5000, lambda f: not air.networks().searching)
+        self.assertEqual((len(air.networks().near), list(air.networks().loudest)), (1, [1]))
+
+    def test_joined(self):
+        air = self.air(AP("Home", rssi=-47), stored=stored(HOME))
+        self.assertIsNone(air.networks().joined)
+        self.online(air)
+        self.assertEqual(air.networks().joined, (b"Home", 6, -47, "wpa2"))
+        air.ask(WIFI, on=False)
+        self.assertIsNone(air.networks().joined)
+        # A hidden one has the name it was asked for with, in every answer.
+        air = self.air(AP("Shy", hidden=True, channel=11), before=QUIET)
+        air.ask(JOIN, "Shy", PASS)
+        air.reach(ONLINE)
+        self.assertEqual(air.networks().joined[:2], (b"Shy", 11))
+        for ap, word in ((SafeAP("Home"), "wpa3"), (SafeAP("Home", mixed=True), "wpa3"), (AP("Home", password=""), "open")):
+            air = self.air(ap)
+            air.ask(JOIN, "Home", ap.password)
+            while air.facts().state != ONLINE:
+                self.assertIsNone(air.networks().joined)
+                air.run(5)
+            self.assertEqual(air.networks().joined[3], word)
+
+    def test_joined_signal(self):
+        home = AP("Home", rssi=-47)
+        air = self.air(home, AP("Cafe", password="", channel=11, number=2, rssi=-88), stored=stored(HOME))
+        self.online(air)
+        signal = lambda: air.networks().joined[2]
+        bars = air.facts().bars
+        self.assertEqual((signal(), bars), (-47, 3))
+        # Down and up again: soon close, and then there. The bars are those of the join.
+        for level in (-83, -52, -53, -52):
+            before, home.rssi, passed = signal(), level, []
+            for _ in range(20):
+                air.run(100)
+                passed.append(signal())
+            self.assertEqual(passed, sorted(passed, reverse=level < before))
+            self.assertLessEqual(abs(passed[4] - level), max(1, abs(before - level) // 2))
+            self.assertEqual(passed[-1], level)
+            self.assertEqual(air.facts().bars, bars)
+        # One odd frame counts for a quarter, a probe response as well.
+        for kind in (0x80, 0x50):
+            home.rssi = -92
+            air.give(home, bytes([kind]) + home.beacon(False)[1:])
+            home.rssi = -52
+            air.call("T", struct.pack("<H", 2))
+            self.assertEqual(signal(), -62)
+            air.run(1500)
+            self.assertEqual(signal(), -52)
+        # Another access point with the name, louder and on the channel.
+        air.aps.append(AP("Home", number=3, rssi=-20))
+        for _ in range(10):
+            air.run(100)
+            self.assertEqual(signal(), -52)
+        air.aps.pop()
+        # Never out of the range.
+        for level, end in ((-128, -127), (9, 0)):
+            home.rssi = level
+            air.run(3000)
+            self.assertEqual(signal(), end)
+        # The next network starts from its own.
+        air.ask(JOIN, "Cafe")
+        self.assertEqual((air.reach(ONLINE).bars, signal()), (1, -88))
 
     def test_strongest_known(self):
         crowd = [AP(f"X{i}", number=100 + i, channel=1 + i % 13, rssi=-30) for i in range(36)]

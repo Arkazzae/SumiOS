@@ -432,6 +432,19 @@ static void sae_receive(wifi_station_t *s, const wifi_header_t *h)
     }
 }
 
+static int8_t in_range(int rssi)
+{
+    return rssi < -127 ? -127 : rssi > 0 ? 0 : rssi;
+}
+
+/* A quarter of the way to each beacon, so that an odd one does little, and
+ * at least 1 dB, so that it arrives. */
+static void follow(wifi_station_t *s, int rssi)
+{
+    int away = in_range(rssi) - s->signal, step = away / 4;
+    s->signal += step ? step : (away > 0) - (away < 0);
+}
+
 static void finish_scan(wifi_station_t *s)
 {
     if (s->scan_only) {
@@ -471,6 +484,7 @@ static void finish_scan(wifi_station_t *s)
         return;
     }
     s->target = s->seen[best];
+    s->signal = in_range(s->target.rssi);
     tune(s, s->target.bss.channel);
     s->driver->set_filter(s->driver->context, s->mac, s->target.bss.bssid);
     if (with_sae(s)) {
@@ -855,8 +869,10 @@ void wifi_receive(wifi_station_t *s, const uint8_t *frame, unsigned size, int rs
     case WIFI_PROBE_RESPONSE:
         if (s->state == WIFI_SCANNING)
             remember(s, frame, size, &h, rssi, channel);
-        else if (!memcmp(h.a3, s->target.bss.bssid, 6) && !memcmp(h.a2, s->target.bss.bssid, 6))
+        else if (!memcmp(h.a3, s->target.bss.bssid, 6) && !memcmp(h.a2, s->target.bss.bssid, 6)) {
             s->last_beacon = now(s);
+            follow(s, rssi);
+        }
         break;
     case WIFI_AUTH:
         if (s->state == WIFI_SAE && ours)

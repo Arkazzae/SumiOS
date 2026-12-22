@@ -62,12 +62,23 @@ enum {
     ALIGN = 16,
 };
 
+/* About a found network, in one byte. */
+typedef struct {
+    uint8_t channel : 4, security : 3;
+} about_t;
+
 /* All in lent memory. The driver's part follows. */
 typedef struct {
     wifi_station_t station;
     network_t target; /* What the station joins, or what somebody asked for. */
     int8_t rssi[LINK_NEAR_MAX];
     uint8_t sae; /* Known networks this search has heard with SAE. */
+    /* For the facts below, in step with rssi, and by channel the strongest
+     * signal of any access point, with a name or without. */
+    about_t about[LINK_NEAR_MAX];
+    int8_t loudest[WIFI_CHANNELS];
+    uint8_t loudest_security[WIFI_CHANNELS];
+    bool complete; /* What the last search heard, to its end. */
 } block_t;
 enum { BLOCK = (sizeof(block_t) + ALIGN - 1) & ~(ALIGN - 1) };
 
@@ -484,6 +495,8 @@ static void listen(unsigned channel)
 static void search(void)
 {
     memset(w.block->rssi, STALE, sizeof w.block->rssi);
+    memset(w.block->loudest, STALE, sizeof w.block->loudest);
+    w.block->complete = false;
     w.best = -1;
     w.hidden = 0;
     w.block->sae = 0;
@@ -491,6 +504,35 @@ static void search(void)
     w.mixed = false;
     w.radio->driver.set_filter(w.radio->driver.context, w.radio->mac, NULL);
     listen(1);
+}
+
+/* What the frame says, also about a network this station cannot join. One
+ * with both generations counts as the one it is joined with. */
+static uint8_t security(const wifi_bss_t *b)
+{
+    if (!b->has_rsn)
+        return b->wpa1 ? S3_WIFI_WPA : b->capability & WIFI_CAP_PRIVACY ? S3_WIFI_WEP : S3_WIFI_OPEN;
+    if (b->problems & WIFI_BAD_RSN)
+        return S3_WIFI_OTHER;
+    if (b->security == WIFI_WPA2_PSK)
+        return S3_WIFI_WPA2;
+    uint8_t word = S3_WIFI_OTHER;
+    for (unsigned i = 0; i < b->rsn.akm_count; ++i)
+        switch (b->rsn.akm[i]) {
+        case WIFI_SUITE_SAE:
+        case WIFI_SUITE_SAE_FT:
+        case WIFI_SUITE_SAE_EXT:
+        case WIFI_SUITE_SAE_EXT_FT:
+            return S3_WIFI_WPA3;
+        case WIFI_SUITE_PSK:
+        case WIFI_SUITE_PSK_FT:
+        case WIFI_SUITE_PSK_SHA256:
+            word = S3_WIFI_WPA2;
+            break;
+        default:
+            break;
+        }
+    return word;
 }
 
 static uint8_t bars(int rssi)
@@ -529,6 +571,11 @@ static void hear(const uint8_t *frame, unsigned size, int rssi, unsigned channel
         return;
     where(frame, size);
     rssi = rssi <= STALE ? STALE + 1 : rssi > 0 ? 0 : rssi;
+    uint8_t word = security(&b);
+    if (rssi > w.block->loudest[channel - 1]) {
+        w.block->loudest[channel - 1] = rssi;
+        w.block->loudest_security[channel - 1] = word;
+    }
     link_network_t n = {.bars = bars(rssi), .locked = b.security != WIFI_OPEN};
     /* A hidden network sends no name, or zeros in its place. */
     uint8_t any = 0;
@@ -576,6 +623,7 @@ static void hear(const uint8_t *frame, unsigned size, int rssi, unsigned channel
     if (rssi > heard[i]) {
         near[i] = n;
         heard[i] = rssi;
+        w.block->about[i] = (about_t){channel & 15, word & 7};
     }
 }
 
@@ -588,17 +636,21 @@ static void searched(void)
     for (unsigned i = 0; i < w.links->wifi.near_count; ++i) {
         link_network_t n = near[i];
         int8_t rssi = heard[i];
+        about_t about = w.block->about[i];
         if (rssi == STALE)
             continue;
         unsigned at = count++;
         for (; at && heard[at - 1] < rssi; --at) {
             near[at] = near[at - 1];
             heard[at] = heard[at - 1];
+            w.block->about[at] = w.block->about[at - 1];
         }
         near[at] = n;
         heard[at] = rssi;
+        w.block->about[at] = about;
     }
     w.links->wifi.near_count = count;
+    w.block->complete = true;
     memset(w.links->wifi.country, 0, sizeof w.links->wifi.country);
     if (!w.mixed && w.country[0])
         memcpy(w.links->wifi.country, w.country, 2);
@@ -1000,6 +1052,7 @@ void s3_wifi_lend(void *base, size_t size)
         return;
     w.block = (block_t *)from;
     w.lent = s3_wifi_need();
+    w.block->complete = false; /* What was in it is somebody else's. */
     drop_target();
     if (w.failed && w.reason == LINK_NO_MEMORY && w.holders)
         refresh();
@@ -1107,6 +1160,8 @@ bool s3_wifi_ask(link_request_t *r)
     switch (w.radio ? r->ask : LINK_ERASE) {
     case LINK_SCAN:
         w.jobs |= JOB_SEARCH;
+        if (w.block)
+            w.block->complete = false;
         break;
     case LINK_JOIN:
         ask_join(r);
@@ -1220,4 +1275,44 @@ uint8_t s3_wifi_reason(void)
 uint8_t s3_wifi_joins(void)
 {
     return w.joins;
+}
+
+bool s3_wifi_joined(s3_wifi_net_t *out)
+{
+    if (w.phase != PHASE_ONLINE)
+        return false;
+    const wifi_station_t *s = station();
+    /* As it was asked for: a hidden one does not say its name. */
+    *out = (s3_wifi_net_t){.channel = s->channel, .security = security(&s->target.bss),
+                           .rssi = s->signal, .name.len = s->ssid_size};
+    memcpy(out->name.bytes, s->ssid, s->ssid_size);
+    return true;
+}
+
+bool s3_wifi_searching(void)
+{
+    return w.searching || w.jobs & JOB_SEARCH;
+}
+
+bool s3_wifi_searched(void)
+{
+    return w.block && w.block->complete;
+}
+
+bool s3_wifi_near(unsigned i, s3_wifi_net_t *out)
+{
+    if (!s3_wifi_searched() || i >= w.links->wifi.near_count)
+        return false;
+    *out = (s3_wifi_net_t){.name = w.links->wifi.near[i].name, .channel = w.block->about[i].channel,
+                           .security = w.block->about[i].security, .rssi = w.block->rssi[i]};
+    return true;
+}
+
+bool s3_wifi_loudest(unsigned channel, s3_wifi_net_t *out)
+{
+    if (!s3_wifi_searched() || channel - 1 >= WIFI_CHANNELS || w.block->loudest[channel - 1] == STALE)
+        return false;
+    *out = (s3_wifi_net_t){.channel = channel, .security = w.block->loudest_security[channel - 1],
+                           .rssi = w.block->loudest[channel - 1]};
+    return true;
 }

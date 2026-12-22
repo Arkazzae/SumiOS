@@ -85,6 +85,7 @@ struct wifi_station {
     uint8_t channel, tries, attempts, handshakes, group_id;
     uint8_t tokens;           /* anti-clogging tokens taken in this attempt */
     uint8_t queries;          /* SA Queries sent and not answered */
+    int8_t signal;            /* of our access point now, -127 to 0 dBm, evened out */
     uint16_t query;           /* transaction of the first of them */
     uint16_t sequence, aid;
     uint32_t deadline, limit, backoff, last_beacon;

@@ -132,7 +132,7 @@ Sizes from the Xtensa toolchain [static].
 | of which descriptors and buffers, 16 x (12 + 1,604) | 25,856 |
 | with 8 buffers | 13,360 |
 | with 32 buffers | 52,144 |
-| `s3_wifi_need()`: the manager's 5,440 bytes and the radio's | 31,728 |
+| `s3_wifi_need()`: the manager's 5,504 bytes and the radio's | 31,792 |
 | `s3_radio_t`, static | 80 |
 | `radio.c`, code | 1,931 |
 
@@ -159,7 +159,7 @@ The descriptors and buffers must be in internal RAM that DMA reaches,
   (the last four octets, the first of them on top) and 0x60007048 (15:0, the
   first two) of the eFuse block's read-only copy [header, the field table of
   BLOCK1]. No eFuse command is needed to read them.
-* **Memory.** 31,728 bytes with the manager's part, aligned to 16, in
+* **Memory.** 31,792 bytes with the manager's part, aligned to 16, in
   [../../wifi/system.c](../../wifi/system.c). It must lie from 0x3FC88000 to
   0x3FCF8000. The last 32 KB are free only while the data cache has 32 KB.
   With the cache off, a RAM image had the memory at 0x3FCF0000: all 16

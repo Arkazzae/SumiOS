@@ -329,6 +329,27 @@ static void facts(void)
         put('n', links.wifi.known[i].bytes, links.wifi.known[i].len);
 }
 
+static void put_net(int type, const s3_wifi_net_t *n)
+{
+    uint8_t v[3 + LINK_NAME_MAX] = {n->channel, (uint8_t)n->rssi, n->security};
+    memcpy(v + 3, n->name.bytes, n->name.len);
+    put(type, v, 3 + n->name.len);
+}
+
+/* What the manager tells about the networks. */
+static void networks(void)
+{
+    s3_wifi_net_t n;
+    put('v', (uint8_t[]){s3_wifi_searching(), s3_wifi_searched()}, 2);
+    if (s3_wifi_joined(&n))
+        put_net('J', &n);
+    for (unsigned i = 0; s3_wifi_near(i, &n); ++i)
+        put_net('V', &n);
+    for (unsigned c = 0; c < 256; ++c)
+        if (s3_wifi_loudest(c, &n))
+            put_net('W', &n);
+}
+
 /* A cable on the same stack: private, with an address, no service on it. */
 static void plug(void)
 {
@@ -478,6 +499,9 @@ int main(void)
             break;
         case 'Q':
             facts();
+            break;
+        case 'V':
+            networks();
             break;
         default:
             return 1;

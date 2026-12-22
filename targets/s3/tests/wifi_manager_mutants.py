@@ -12,7 +12,7 @@ import sys
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[3]
-MANAGER, NET, FRAME, SYSTEM = "wifi/manager.c", "svc/net.c", "wifi/frame.c", "svc/system.c"
+MANAGER, STATION, NET, FRAME, SYSTEM = "wifi/manager.c", "wifi/station.c", "svc/net.c", "wifi/frame.c", "svc/system.c"
 TASK = "wifi/system.c"  # Its own test sees it: the build with the rows hidden.
 
 MUTANTS = [
@@ -34,6 +34,32 @@ MUTANTS = [
     ("WPA2 copy hides WPA3", MANAGER, "bool better = sae && !had && w.best == known;",
      "bool better = false;"),
     ("WPA2 copy replaces WPA3", MANAGER, "((sae || !had) && ", "("),
+    ("channels and words not sorted with the names", MANAGER,
+     "            w.block->about[at] = w.block->about[at - 1];\n", ""),
+    ("channel of the weaker access point kept", MANAGER,
+     "        w.block->about[i] = (about_t){channel & 15, word & 7};\n",
+     "        if (heard[i] == STALE)\n            w.block->about[i] = (about_t){channel & 15, word & 7};\n"),
+    ("last signal of a channel in place of the strongest", MANAGER,
+     "if (rssi > w.block->loudest[channel - 1])", "if (rssi)"),
+    ("old signals stay for the next search", MANAGER,
+     "    memset(w.block->loudest, STALE, sizeof w.block->loudest);\n", ""),
+    ("half a search told", MANAGER, "return w.block && w.block->complete;", "return w.block;"),
+    ("last search told while the next is asked for", MANAGER,
+     "        if (w.block)\n            w.block->complete = false;\n        break;", "        break;"),
+    ("what was in the memory told", MANAGER,
+     "    w.block->complete = false; /* What was in it is somebody else's. */\n", ""),
+    ("a search that is asked for not told", MANAGER, "return w.searching || w.jobs & JOB_SEARCH;",
+     "return w.searching;"),
+    ("enterprise called WPA2", MANAGER, "    uint8_t word = S3_WIFI_OTHER;", "    uint8_t word = S3_WIFI_WPA2;"),
+    ("transition called WPA2", MANAGER, "            return S3_WIFI_WPA3;",
+     "            word = S3_WIFI_WPA3;\n            break;"),
+    ("WPA called open", MANAGER, "return b->wpa1 ? S3_WIFI_WPA :", "return"),
+    ("joined network told before it is", MANAGER, "    if (w.phase != PHASE_ONLINE)\n        return false;\n    const",
+     "    if (w.phase <= PHASE_STARTING)\n        return false;\n    const"),
+    ("signal of the join told for ever", MANAGER, ".rssi = s->signal,", ".rssi = s->target.rssi,"),
+    ("signal jumps with each beacon", STATION, "step = away / 4;", "step = away;"),
+    ("signal stops before it arrives", STATION, "step ? step : (away > 0) - (away < 0)", "step"),
+    ("signal starts from the last network's", STATION, "    s->signal = in_range(s->target.rssi);\n", ""),
     ("duplicates listed", MANAGER, "while (i < count && !same(&near[i].name, &n.name))",
      "while (i < count)"),
     ("list not sorted", MANAGER, "for (; at && heard[at - 1] < rssi; --at) {", "for (; 0; --at) {"),
