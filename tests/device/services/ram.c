@@ -141,7 +141,7 @@ static void dma(bool rx)
             s3_rx_release();
         } else {
             memset(out, 0, S3_FRAMES * sizeof *out);
-            s3_tx_publish();
+            s3_tx_publish(false);
         }
         ++n;
     }
