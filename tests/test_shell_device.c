@@ -97,8 +97,8 @@ static const char *value_of(shell_t *sh, int what)
 static void device_rows(const char *language)
 {
     shell_t sh;
-    shell_settings_t s = {"en", 7, 5, 1, 0, true, true, true, true, true, 0, false,
-                         SHELL_ICONS_CLASSIC};
+    shell_settings_t s = {
+        "en", 7, 5, 1, 0, true, true, true, true, true, 0, false, SHELL_ICONS_CLASSIC};
     memcpy(s.language, language, 3);
     link = (link_t){.flash_free = 2112, .card_free = LINK_NO_CARD};
     link.wifi.connected = link.bluetooth.connected = -1;

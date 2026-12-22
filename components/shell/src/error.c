@@ -1,4 +1,5 @@
-/* The page of the last error: its report as it goes into a bug report, the same in every language. */
+/* The page of the last error: its report as it goes into a bug report, the same in every language.
+ */
 #include "internal.h"
 
 const char *error_name(const shell_t *sh, char out[LIVE_ID])

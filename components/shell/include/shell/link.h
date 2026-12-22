@@ -224,14 +224,19 @@ typedef struct {
 } link_store_t;
 
 /* The motion sensor, which runs only while its page is open. */
-typedef enum { LINK_MOTION_OFF, LINK_MOTION_STARTING, LINK_MOTION_ON, LINK_MOTION_FAILED } link_motion_t;
+typedef enum {
+    LINK_MOTION_OFF,
+    LINK_MOTION_STARTING,
+    LINK_MOTION_ON,
+    LINK_MOTION_FAILED,
+} link_motion_t;
 
 /* What the device says of its own parts. */
 typedef struct {
-    uint16_t mhz;         /* The speed of the chip. 0: nothing is known, and no row shows. */
+    uint16_t mhz;          /* The speed of the chip. 0: nothing is known, and no row shows. */
     bool screen, keyboard; /* They answered at the start. */
-    uint8_t motion;       /* link_motion_t */
-    int16_t tilt[3];      /* In LINK_MOTION_ON, in thousandths of g. */
+    uint8_t motion;        /* link_motion_t */
+    int16_t tilt[3];       /* In LINK_MOTION_ON, in thousandths of g. */
 } link_device_t;
 
 typedef struct {
@@ -267,8 +272,8 @@ typedef struct {
     bool fixed_firmware; /* No update channel. */
     bool card_update;    /* But a file on the card can bring one. */
     bool usb_portal;     /* The portal over USB is a view of the system's own, which starts it. */
-    bool no_weather; /* No provider for the Weather face. */
-    bool internet;   /* The system has a list of what its apps may contact. */
+    bool no_weather;     /* No provider for the Weather face. */
+    bool internet;       /* The system has a list of what its apps may contact. */
 } link_t;
 
 typedef enum {

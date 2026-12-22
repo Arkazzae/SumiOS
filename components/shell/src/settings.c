@@ -409,7 +409,8 @@ static bool motion_item(const shell_t *sh, int i, item_t *it)
     if (i >= (on ? 3 : 1))
         return false;
     fill(it, KIND_VALUE, ROW_AXIS, 0,
-         on ? names[i] : say(sh, d->motion == LINK_MOTION_FAILED ? TEXT_NO_ANSWER : TEXT_MOTION_STARTING));
+         on ? names[i]
+            : say(sh, d->motion == LINK_MOTION_FAILED ? TEXT_NO_ANSWER : TEXT_MOTION_STARTING));
     if (on) {
         snprintf(it->value, sizeof it->value, "%d mg", d->tilt[i]);
         it->row.value = it->value;

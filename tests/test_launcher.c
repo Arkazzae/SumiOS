@@ -30,7 +30,7 @@ static void app(int i, const char *language, shell_app_t *out)
 }
 
 static link_t link;
-static shell_config_t config = {app, 0, "0.1.0", &link, true, NULL, NULL, NULL};
+static shell_config_t config = {app, 0, true, "0.1.0", &link, NULL, NULL, NULL, NULL};
 static uint8_t layer[GFX_STRIDE_WHITE4(GFX_W) * GFX_H];
 static uint32_t seed = 1;
 
