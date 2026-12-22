@@ -59,6 +59,9 @@ OTHER = [
     ("version ignored", [("if (rd(c, VERSION) != BLE_CORE_VERSION)", "if (0)")]),
 ]
 SCANS = [
+    ("software's channel accepted", [("if (rd(s, HOP_CHANNEL) & HOP_SOFTWARE)", "if (0)")]),
+    ("refused too late", [("    if (rd(s, HOP_CHANNEL) & HOP_SOFTWARE)\n        return BLE_CORE_NO_RADIO;\n", ""),
+                          ("    s->on = true;\n", "    if (rd(s, HOP_CHANNEL) & HOP_SOFTWARE)\n        return off(s, BLE_CORE_NO_RADIO);\n    s->on = true;\n")]),
     ("the core's side left out", [("rd(s, CORE_COEX) | CORE_COEX_ON", "rd(s, CORE_COEX)")]),
     ("the arbiter's side left out", [("put(s, &ARBITER, ARBITER.value);", ";")]),
     ("the arbiter not put back", [("put(s, &ARBITER, s->arbiter);", ";")]),

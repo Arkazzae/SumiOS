@@ -7,7 +7,8 @@
  *
  * The PHY must be powered and calibrated, the Bluetooth clocks must run
  * and the core must own the frequency: phy_hop_fill() in ../radio/phy.
- * Register facts and their sources are in ../radio/notes/ble.md, the order of the steps in its section "Passive receiver". */
+ * Register facts and their sources are in ../radio/notes/ble.md, the order
+ * of the steps in its section "Passive receiver". */
 #pragma once
 #include <stdbool.h>
 #include <stdint.h>

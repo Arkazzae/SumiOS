@@ -29,7 +29,8 @@ static struct {
     unsigned channel;
     /* Only with a scan: the front end around the core. */
     bool scanning;
-    uint32_t arbiter, path, top, agc_base, base;
+    uint32_t arbiter, path, top, agc_base, base, hop;
+    unsigned written;          /* any register around or in the core */
     unsigned deaf;
 } hw;
 
@@ -508,7 +509,7 @@ static void test_quiet(void)
 /* ---- the scan ---- */
 static uint32_t *around(uint32_t a)
 {
-    return a == 0x60035084u ? &hw.arbiter : a == 0x60011008u ? &hw.path : a == 0x6001c0a4u ? &hw.top :
+    return a == 0x6000e0c4u ? &hw.hop : a == 0x60035084u ? &hw.arbiter : a == 0x60011008u ? &hw.path : a == 0x6001c0a4u ? &hw.top :
            a == 0x6001c0d0u ? &hw.agc_base : a == 0x60011848u ? &hw.base : NULL;
 }
 
@@ -524,6 +525,9 @@ static uint32_t scan_read(void *context, uint32_t a)
 
 static void scan_write(void *context, uint32_t a, uint32_t value)
 {
+    hw.written++;
+    if (a == 0x6000e0c4u)
+        foreign++; /* the PHY's: the scan only looks */
     if (a >= BLE_CORE_BASE && a < BLE_CORE_BASE + 0x400)
         reg_write(context, a - BLE_CORE_BASE, value);
     else if (around(a))
@@ -615,6 +619,14 @@ static void test_scan_failures(void)
     c.slots = BLE_CORE_SLOTS + 1;
     CHECK_EQ(ble_scan_start(&scan, &c, &memory), BLE_CORE_BAD_ARGS);
     check_scan_off();
+
+    /* Software owns the channel: refused before anything is written. */
+    hw.hop = 0xc34228feu;
+    hw.written = 0;
+    CHECK_EQ(scan_start(BLE_SCAN_ALL), BLE_CORE_NO_RADIO);
+    CHECK_EQ(hw.written, 0);
+    check_scan_off();
+    hw.hop = 0xc14228feu;
 
     hw.regs[1]++;
     CHECK_EQ(scan_start(BLE_SCAN_ALL), BLE_CORE_WRONG_CORE);

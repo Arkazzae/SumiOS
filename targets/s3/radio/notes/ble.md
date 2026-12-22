@@ -764,10 +764,9 @@ observations fit:
 That the intermediate frequency is 2 MHz, and that these fields hold it, is
 `[hypothesis]`. The offset is measured for reception only. While bit 25 of
 that register is set, software owns the channel and the module adds neither
-step, so the caller adds 2 MHz. If the core chooses the frequency one day
-(bit 25 clear), the caller must not add it, and the module's memory needs an
-entry for every frequency the core can reach. Our PHY writes only the one
-it tunes to.
+step, so the caller adds 2 MHz. When the core chooses the frequency
+(bit 25 clear), the module adds it, and its memory needs an
+entry for every frequency the core can reach: `phy_hop_fill`.
 
 **What run 6 added** (`20261222-035013-middle`, `[measured]`). The transmit
 lines read 0 throughout.
@@ -1026,7 +1025,7 @@ phy_status_t phy_tune_mhz(phy_t *phy, unsigned mhz);
 | After `PHY_OK` | The RF PLL is locked on `mhz`. Bit 25 of `0x6000E0C4` is **set**: software owns the channel. The hop module reports `mhz` − 2400. The transmit lines are 0. No Bluetooth or AGC register has changed |
 | Other results | `PHY_BAD_CHANNEL` outside the range, before anything is written. `PHY_NO_LOCK`, `PHY_TIMEOUT`, `PHY_NO_HOP` as in `phy_tune`. The channel is then undefined, a new call may repair it |
 | Back to Wi-Fi | `phy_tune` clears bit 25 again and writes its channel words. `phy->channel` is 0 in between |
-| Time | Bounded. core.c calls it before it reads the clock, so its length does not matter there |
+| Time | Bounded, under 1 ms at the first try |
 
 Since `74c78ff` the call also writes the hop module's memory entry of the
 frequency it is given, so the entry in use is the one with the offset. It
@@ -1321,7 +1320,10 @@ one board, one start). Every line of the rule was met:
 **What it changed in scan.c.** The tuning hook and the 2 MHz are gone, from core.c
 too: the core does both. That is 84 bytes less code, and no poll waits
 for a cap search any more. The caller calls `phy_hop_fill` once per `phy_start`. A
-scan needs only 2404, 2428 and 2482 MHz.
+scan needs only 2404, 2428 and 2482 MHz. `ble_scan_start` refuses while bit 25 of
+`0x6000E0C4` is set. That proves that the core owns the channel, not that
+the three entries are there: `phy_tune` clears the bit with only its own channel stored.
+The module is still busy at every step, so the scan is probably as deaf between channels as before.
 
 Silence rests on the status bit, the pbus lines and the argument above.
 A second radio that watches 2402, 2426 and 2480 MHz would prove it from

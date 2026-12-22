@@ -6,7 +6,11 @@
  * Before start() the receive PHY must be powered and calibrated, the Wi-Fi
  * MAC must not run, and phy_hop_fill() must have stored 2404, 2428 and
  * 2482 MHz: the core receives 2 MHz above each channel and tunes itself.
- * Nothing here can tell that this is missing. The scan is then deaf.
+ * start() refuses with BLE_CORE_NO_RADIO while software owns the channel, as
+ * after phy_tune_mhz(), phy_stop() or a failed fill. That proves who owns
+ * the channel, not that the three entries are there: phy_tune(), and so
+ * phy_start(), hands it over with only its own Wi-Fi channel stored. A scan
+ * without the entries is deaf.
  * Evidence is in ../radio/notes/ble.md, section
  * "What a passive scan needs". */
 #pragma once

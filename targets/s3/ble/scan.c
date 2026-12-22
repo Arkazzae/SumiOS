@@ -14,6 +14,9 @@ typedef struct {
 enum { CORE_COEX = BLE_CORE_BASE + 0x150, CORE_COEX_ON = 3 };
 static const field_t ARBITER = {0x60035084u, 0x0f000000u, 12u << 24};
 
+/* While this bit is set, software and not the core chooses the frequency. */
+enum { HOP_CHANNEL = 0x6000e0c4u, HOP_SOFTWARE = 1u << 25 };
+
 /* All of the baseband that reception needs beyond phy_start(). The gain
  * ladder is the upper 77 of Wi-Fi's 83 steps, so Bluetooth needs no
  * entries of its own in the gain memory. */
@@ -115,6 +118,8 @@ ble_core_status_t ble_scan_start(ble_scan_t *s, const ble_scan_config_t *config,
         config->slots > BLE_CORE_SLOTS)
         return BLE_CORE_BAD_ARGS;
     s->config = *config;
+    if (rd(s, HOP_CHANNEL) & HOP_SOFTWARE)
+        return BLE_CORE_NO_RADIO;
     s->arbiter = rd(s, ARBITER.address);
     const ble_core_config_t core = {
         .context = s,
