@@ -75,8 +75,8 @@ def check(elf, listing):
         if not body:
             wrong.append(f"{f.name}: no size or no instructions to check")
         loaded = {}  # Register: the constant last loaded into it.
+        targets = []
         for at, mnemonic, operands in body:
-            targets = []
             if mnemonic == "l32r":
                 literal = int(operands[1], 16)
                 value = word(literal)
