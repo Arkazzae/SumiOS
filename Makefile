@@ -66,6 +66,7 @@ TESTS   += $(BUILD)/test_s3_tls_ec
 TESTS   += $(BUILD)/test_s3_ssh_crypto $(BUILD)/test_s3_ssh
 TESTS   += $(BUILD)/test_s3_wg
 TESTS   += $(BUILD)/test_vpn_sdk $(BUILD)/test_vpn_wg $(BUILD)/test_vpn_openvpn
+TESTS   += $(BUILD)/test_s3_ram_map $(BUILD)/test_s3_ram_map_results
 HEADERS := $(wildcard components/*/include/*/*.h components/*/src/*.h tests/*.h tools/*/*.h \
            sdk/*.h sdk/include/*.h sdk/include/*/*.h)
 
@@ -810,6 +811,18 @@ $(BUILD)/test_make: tools/text/test_make.py
 	@mkdir -p $(@D)
 	printf '#!/bin/sh\nout=$$(CC="%s" CFLAGS="%s" %s tools/text/test_make.py 2>&1) || { echo "$$out"; exit 1; }\n' \
 	  "$(CC)" "$(CFLAGS) $(SAN)" "$(PYTHON)" > $@
+	@chmod +x $@
+
+# The RAM range probe: its checker on the host, and its parser and layout rules.
+$(BUILD)/test_s3_ram_map: tests/device/ram_map/test_pattern.c tests/device/ram_map/pattern.h \
+                          tests/device/ram_map/ranges.h tests/test.h
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) $(SAN) -o $@ $<
+
+$(BUILD)/test_s3_ram_map_results: tests/device/ram_map/test_results.py
+	@mkdir -p $(@D)
+	printf '#!/bin/sh\nout=$$(%s -B $< 2>&1) || { echo "$$out"; exit 1; }\n' \
+	  "$(PYTHON)" > $@
 	@chmod +x $@
 
 # Offline build tools and the published app index.
