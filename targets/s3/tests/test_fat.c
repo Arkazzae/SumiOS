@@ -87,6 +87,18 @@ int main(void)
     CHECK_EQ(run(0, 0, 0), FAT_MATCH);
     CHECK(!memcmp(input, output, disk.size));
     disk.duplicate = false;
+    /* exFAT whose boot code happens to read as a partition table. */
+    uint8_t b[512] = "\xeb\x76\x90" "EXFAT   ";
+    b[450] = 12;
+    b[454] = 1;
+    b[458] = 100;
+    b[510] = 0x55;
+    b[511] = 0xaa;
+    fat_begin(&f, 67108864, output, disk.size);
+    CHECK_EQ(fat_feed(&f, b), FAT_INVALID);
+    memset(b + 3, 0, 8);
+    fat_begin(&f, 67108864, output, disk.size);
+    CHECK_EQ(fat_feed(&f, b), FAT_READ);
     CHECK_EQ(check(1, 510, 0), FAT_INVALID);
     CHECK_EQ(check(1, 13, 3), FAT_INVALID);
     CHECK_EQ(check(1, 22, 1), FAT_INVALID);

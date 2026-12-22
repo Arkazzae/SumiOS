@@ -2,6 +2,7 @@
  * after all handles have been released and the bus has been stopped. */
 #include "volume.h"
 #include "blocks.h"
+#include "files.h"
 #include "../../../components/system/src/fat.h"
 #include <string.h>
 
@@ -19,6 +20,7 @@ static sector_t data, links;
 static uint32_t candidate;
 static uint32_t available;
 static bool info_changed;
+static bool foreign;
 
 bool file_fail(os_error_t error)
 {
@@ -36,6 +38,11 @@ void volume_release(void)
     blocks_stop();
     data.valid = links.valid = false;
     volume = (fat_volume_t){0};
+}
+
+bool s3_card_foreign(void)
+{
+    return foreign;
 }
 
 bool volume_live(void)
@@ -69,6 +76,7 @@ bool volume_ready(void)
     data.valid = false;
     if (volume_live())
         return true;
+    foreign = false;
     uint64_t count = blocks_start();
     if (!count)
         return file_fail(OS_NO_CARD);
@@ -86,6 +94,7 @@ bool volume_ready(void)
             return true;
         if (r != FAT_READ) {
             volume_release();
+            foreign = true;
             return file_fail(OS_FAILED);
         }
     }

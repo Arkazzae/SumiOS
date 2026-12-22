@@ -4,6 +4,10 @@
 /* Called on every app exit, including G0 and app-requested close. */
 void s3_files_release(void);
 
+/* The last time the card was looked for, it answered but held no FAT16 or
+ * FAT32: exFAT, another format or none. */
+bool s3_card_foreign(void);
+
 /* Private writer without a directory entry. Only finish with a free
  * path publishes the chain. Closing or passing NULL discards it. */
 os_file_t *s3_temp_open(void);

@@ -69,6 +69,9 @@ enum fat_result fat_mount(fat_volume_t *v, uint32_t *lba, uint64_t *sectors, con
     *v = (fat_volume_t){0};
     if (fat_le16(b + 510) != 0xaa55 || !*sectors || (uint64_t)*lba + *sectors > (1ULL << 32))
         return FAT_INVALID;
+    /* exFAT keeps boot code where a partition table would be. */
+    if (!memcmp(b + 3, "EXFAT   ", 8))
+        return FAT_INVALID;
     if (*lba || ((b[0] == 0xeb || b[0] == 0xe9) && fat_le16(b + 11) == 512))
         return boot(v, *lba, *sectors, b);
     for (unsigned i = 0; i < 4; ++i) {

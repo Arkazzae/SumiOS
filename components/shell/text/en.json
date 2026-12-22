@@ -98,6 +98,7 @@
   "free_memory": "Free memory",
   "memory_card": "Memory card",
   "no_card": "No card",
+  "not_fat32": "Not FAT32",
   "size_kb": "{{kb, number}} KB",
   "size_mb": "{{whole, number}}.{{tenth, number}} MB",
   "size_mb_whole": "{{mb, number}} MB",

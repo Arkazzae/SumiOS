@@ -305,10 +305,10 @@ static bool device_item(const shell_t *sh, int i, item_t *it)
         it->row.value = size(sh, it->value, sizeof it->value, link->flash_free);
         break;
     case 2:
-        it->row.value = link->card_free == LINK_NO_CARD
-                            ? say(sh, TEXT_NO_CARD)
-                            : text_space_free(sh->settings.language, it->value, sizeof it->value,
-                                              size(sh, amount, sizeof amount, link->card_free));
+        it->row.value = link->card_free == LINK_NO_CARD        ? say(sh, TEXT_NO_CARD)
+                        : link->card_free == LINK_CARD_FOREIGN ? say(sh, TEXT_NOT_FAT32)
+                        : text_space_free(sh->settings.language, it->value, sizeof it->value,
+                                          size(sh, amount, sizeof amount, link->card_free));
         break;
     case 3:
         it->row.value = sh->config->version;

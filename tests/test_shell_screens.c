@@ -257,6 +257,12 @@ static void settings(void)
     press(&sh, OS_KEY_ENTER, 0);
     times(&sh, OS_KEY_DOWN, 5);
     moment("settings-device", &sh);
+    int32_t card = link.card_free;
+    link.card_free = LINK_CARD_FOREIGN;
+    shell_link(&sh);
+    moment("settings-card-foreign", &sh);
+    link.card_free = card;
+    shell_link(&sh);
     press(&sh, OS_KEY_ENTER, 0);
     moment("settings-erase", &sh);
     /* Erase waits for a second Enter. */

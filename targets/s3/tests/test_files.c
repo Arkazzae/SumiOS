@@ -565,6 +565,47 @@ static void accounts(bool wide)
     s3_files_release();
 }
 
+/* No format, exFAT and no card at all are told apart, also after one another. */
+static void formats(void)
+{
+    uint32_t available, total;
+    for (int wide = 0; wide < 2; ++wide) {
+        files_fixture(wide);
+        CHECK(os_space(&available, &total) && !s3_card_foreign());
+        s3_files_release();
+
+        uint8_t fat[512], *b = files_disk.boot;
+        memcpy(fat, b, sizeof fat);
+        /* A real exFAT boot sector: no FAT fields up to byte 63, then its own, and boot code. In
+         * place of a partition table the code here looks like one that points at a FAT32. */
+        memset(b, 0, 512);
+        memcpy(b, "\xeb\x76\x90" "EXFAT   ", 11);
+        b[108] = 9;
+        b[109] = 8;
+        b[110] = 1;
+        b[450] = 12;
+        b[454] = 1;
+        b[458] = 100;
+        b[510] = 0x55;
+        b[511] = 0xaa;
+        CHECK(!os_space(&available, &total) && os_error() == OS_FAILED);
+        CHECK(s3_card_foreign() && !model.started);
+
+        memset(b, 0, 512); /* Never formatted. */
+        CHECK(!os_space(&available, &total) && s3_card_foreign());
+
+        model.disconnected = true;
+        CHECK(!os_space(&available, &total) && os_error() == OS_NO_CARD);
+        CHECK(!s3_card_foreign());
+        model.disconnected = false;
+        CHECK(!os_space(&available, &total) && s3_card_foreign());
+
+        memcpy(b, fat, sizeof fat);
+        CHECK(os_space(&available, &total) && !s3_card_foreign());
+        s3_files_release();
+    }
+}
+
 int main(void)
 {
     accounts(false);
@@ -577,6 +618,7 @@ int main(void)
     read_volume(false);
     read_volume(true);
     failure();
+    formats();
     write_volume(false);
     write_volume(true);
     temporary(false);

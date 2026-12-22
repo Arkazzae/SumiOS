@@ -15,6 +15,7 @@ enum {
     LINK_KNOWN_MAX = 8,
     LINK_DEVICES_MAX = 4,
     LINK_NO_CARD = -1,
+    LINK_CARD_FOREIGN = -2, /* It answers but is not FAT16 or FAT32. */
 };
 
 /* A name as it came over the air: any bytes, a zero or broken UTF-8 among them, or none. */
@@ -205,7 +206,7 @@ typedef struct {
     } bluetooth;
     int64_t synced;     /* When the network last set the clock, in seconds since 1970. 0: never. */
     int32_t flash_free; /* KB left for apps. */
-    int32_t card_free;  /* KB free on the memory card, LINK_NO_CARD without one. */
+    int32_t card_free;  /* KB free on the memory card, or one of the two above. */
     link_update_t update;
     bool portal_usb_available; /* Offered only by builds with USB Ethernet. */
     link_portal_t portal;

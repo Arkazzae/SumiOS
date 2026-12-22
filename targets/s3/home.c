@@ -171,7 +171,8 @@ void s3_home_refuse(const desktop_t *d)
     };
     text_t why = TEXT_UNAVAILABLE;
     if (d->refused > S3_APPS_READY && d->refused < (int)(sizeof reasons / sizeof *reasons))
-        why = reasons[d->refused];
+        why = d->refused == S3_APPS_NO_CARD && s3_card_foreign() ? TEXT_CARD_APP_FORMAT :
+              reasons[d->refused];
     /* The library may have changed while it tried, and the app gone. */
     if (s3_apps_generation() != listed)
         s3_home_list(true);
@@ -287,7 +288,8 @@ bool s3_home_key(desktop_t *d, os_key_t key)
     if (!device && shell_device_shown(&shell)) {
         uint32_t kb, total;
         links.flash_free = s3_store_free() / 1024;
-        links.card_free = os_space(&kb, &total) && kb <= INT32_MAX ? (int32_t)kb : LINK_NO_CARD;
+        links.card_free = os_space(&kb, &total) && kb <= INT32_MAX ? (int32_t)kb :
+                          s3_card_foreign() ? LINK_CARD_FOREIGN : LINK_NO_CARD;
         s3_files_release();
         shell_link(&shell);
     }

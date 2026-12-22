@@ -129,6 +129,7 @@ static const struct {
     {TEXT_FREE_MEMORY, ROW, CHOSEN},
     {TEXT_MEMORY_CARD, ROW, CHOSEN},
     {TEXT_NO_CARD, VALUE, NONE},
+    {TEXT_NOT_FAT32, VALUE, NONE},
     {TEXT_VERSION, ROW, CHOSEN},
     {TEXT_ERASE, ROW, NONE},
     {TEXT_ERASE_TITLE, TEXT, NONE},
@@ -323,7 +324,8 @@ static int chosen(const char *l, text_t id)
         return max(width(UI_FONT_VALUE, text_size_mb(l, a, sizeof a, 9, 9)),
                    width(UI_FONT_VALUE, text_size_mb_whole(l, a, sizeof a, 999)));
     case TEXT_MEMORY_CARD: {
-        int w = width(UI_FONT_VALUE, text_in(l, TEXT_NO_CARD));
+        int w = max(width(UI_FONT_VALUE, text_in(l, TEXT_NO_CARD)),
+                    width(UI_FONT_VALUE, text_in(l, TEXT_NOT_FAT32)));
         const char *sizes[] = {text_size_kb(l, b, sizeof b, 999), text_size_mb(l, b + 16, 16, 9, 9),
                                text_size_mb_whole(l, b + 32, 8, 999),
                                text_size_gb(l, b + 40, 8, 999)};

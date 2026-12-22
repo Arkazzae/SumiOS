@@ -101,6 +101,7 @@
   "move": "Fn + arrows  Move",
   "new_line": "Enter  New line",
   "card_app_card": "Needs the microSD card",
+  "card_app_format": "The microSD card is not FAT32",
   "card_app_newer": "Needs a newer system",
   "card_app_older": "Made for an older system",
   "card_app_foreign": "Not from an official source",
