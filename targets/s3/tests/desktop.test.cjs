@@ -206,7 +206,7 @@ async function test(browser, language, pictures) {
     await name('1229').waitFor()
     await free()
     const upload = page.waitForRequest(r => r.method() === 'PUT')
-    await picker.setInputFiles(file('cut.bin', large))
+    await picker.setInputFiles(file('cut.bin', Buffer.concat(Array(12).fill(large)))) // Longer than the pull takes.
     await upload
     await page.waitForTimeout(150)
     await control('card')
