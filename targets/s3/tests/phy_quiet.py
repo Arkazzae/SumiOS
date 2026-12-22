@@ -64,6 +64,9 @@ def main():
     if (ROOT / ".git").exists():
         named = set(run("git", "-C", ROOT, "grep", "-lI", "--untracked", SWITCH).split())
         assert named <= MAY_NAME, f"named outside its place: {sorted(named - MAY_NAME)}"
+        rules = (ROOT / "Makefile").read_text().splitlines()
+        used = [i for i, line in enumerate(rules) if SWITCH in line]
+        assert used and all("tests/" in rules[i - 2] for i in used), "Makefile: not only in tests"
         print("tree: the switch is on in the host test only")
 
 

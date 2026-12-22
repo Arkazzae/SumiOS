@@ -61,6 +61,9 @@ TESTS   += $(BUILD)/test_s3_wifi_crypto $(BUILD)/test_s3_wifi_sae
 TESTS   += $(BUILD)/test_s3_wifi_frames
 TESTS   += $(BUILD)/test_s3_wifi_station $(BUILD)/test_s3_wifi_mac $(BUILD)/test_s3_wifi_tx
 TESTS   += $(BUILD)/test_s3_phy $(BUILD)/test_s3_phy_tx
+ifneq ($(wildcard targets/s3/wifi/mac_tx.h),)
+TESTS   += $(BUILD)/test_s3_wifi_power
+endif
 TESTS   += $(patsubst targets/s3/tests/test_ip_%.c,$(BUILD)/test_s3_ip_%,$(wildcard targets/s3/tests/test_ip_*.c))
 TESTS   += $(BUILD)/test_s3_ble_crypto
 TESTS   += $(BUILD)/test_s3_ble_host
@@ -641,6 +644,11 @@ $(BUILD)/test_s3_phy: targets/s3/tests/test_phy.c $(S3_PHY) $(wildcard targets/s
 $(BUILD)/test_s3_phy_tx: targets/s3/tests/test_phy_tx.c $(S3_PHY) $(wildcard targets/s3/radio/phy/*.h) tests/test.h
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) -DPHY_TRANSMIT=1 -DPHY_TX_PA=9 $(SAN) -o $@ $(filter %.c,$^)
+
+# The joint between the two transmit sides, once the tree holds both.
+$(BUILD)/test_s3_wifi_power: targets/s3/tests/test_wifi_power.c targets/s3/radio/wifi_power.h $(S3_PHY) tests/test.h
+	@mkdir -p $(@D)
+	$(CC) $(S3_WIFI_TX) -DPHY_TRANSMIT=1 -o $@ $(filter %.c,$^)
 
 .PHONY: test-s3-phy-quiet
 test-s3-phy-quiet:

@@ -34,6 +34,11 @@ enum {
     /* Least margin in quarter dB for each kind of evidence. */
     PHY_TX_DETECTOR_MARGIN = 24,
     PHY_TX_RECEIVER_MARGIN = 60,
+    PHY_TX_SUBSTITUTION_MARGIN = 24,
+    /* Least effort for evidence by substitution. */
+    PHY_TX_FRAMES = 60,
+    PHY_TX_POSITIONS = 3,
+    PHY_TX_REFERENCES = 2,
 };
 
 /* What the path needs and cannot find out itself. The repository holds no
@@ -57,10 +62,20 @@ typedef enum {
     PHY_TX_UNPROVEN,           /* estimates and datasheets: never enough */
     PHY_TX_BY_DETECTOR,        /* on-chip detector, tone at digital full scale */
     PHY_TX_BY_RECEIVER,        /* a second receiver in a known geometry */
+    PHY_TX_BY_SUBSTITUTION,    /* a second receiver, against a reference firmware */
 } phy_tx_basis_t;
 
 /* A measurement of this board at exactly this gain. It must hold for every
- * rate, because the hardware picks the rate of an acknowledgement. */
+ * rate, because the hardware picks the rate of an acknowledgement.
+ *
+ * By substitution, the board first sends with a firmware whose power is
+ * known, then with this code. `measured` is the reference power plus the
+ * difference the receiver saw. This counts only if
+ * - board, place, receiver and session are the same for both;
+ * - at least two power settings of the reference show that the receiver
+ *   follows a change of power by the same number of dB;
+ * - `measured` is the maximum over at least 60 frames in all, from at
+ *   least three positions. */
 typedef struct {
     phy_tx_basis_t basis;
     phy_tx_gain_t gain;
@@ -69,6 +84,11 @@ typedef struct {
     int16_t measured;          /* quarter dBm, highest seen, antenna included */
     uint16_t margin;           /* quarter dB */
     int16_t temperature_x10;   /* phy_t.temperature_x10 at the measurement */
+    /* For substitution only: */
+    bool same_setup;           /* board, place, receiver and session */
+    uint8_t references;        /* reference power settings that agreed */
+    uint8_t positions;
+    uint16_t frames;           /* of this code, all positions together */
 } phy_tx_evidence_t;
 
 typedef struct {

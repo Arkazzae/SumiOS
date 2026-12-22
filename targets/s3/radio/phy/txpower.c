@@ -319,6 +319,25 @@ phy_status_t phy_tx_open(phy_tx_t *tx, phy_t *phy, const phy_tx_cal_t *cal, phy_
     return s == PHY_OK && !phy->tx ? PHY_TX_NOT_OFF : s;
 }
 
+/* The least margin the evidence needs, or 0 if it does not count. */
+static unsigned least_margin(const phy_tx_evidence_t *e)
+{
+    switch (e->basis) {
+    case PHY_TX_BY_DETECTOR:
+        return PHY_TX_DETECTOR_MARGIN;
+    case PHY_TX_BY_RECEIVER:
+        return PHY_TX_RECEIVER_MARGIN;
+    case PHY_TX_BY_SUBSTITUTION:
+        if (!e->same_setup || e->references < PHY_TX_REFERENCES ||
+            e->positions < PHY_TX_POSITIONS || e->frames < PHY_TX_FRAMES)
+            return 0;
+        return PHY_TX_SUBSTITUTION_MARGIN;
+    case PHY_TX_UNPROVEN:
+        break;
+    }
+    return 0;
+}
+
 static int vouched(const phy_tx_t *tx, unsigned channel)
 {
     const phy_t *phy = tx->phy;
@@ -328,10 +347,10 @@ static int vouched(const phy_tx_t *tx, unsigned channel)
     if (channel < 1 || channel > PHY_CHANNELS || channel != phy->channel ||
         !(e->channels >> channel & 1u))
         return PHY_TX_NO_POWER;
-    unsigned least = e->basis == PHY_TX_BY_DETECTOR   ? PHY_TX_DETECTOR_MARGIN
-                     : e->basis == PHY_TX_BY_RECEIVER ? PHY_TX_RECEIVER_MARGIN
-                                                      : 0;
-    if (!least || e->margin < least || e->measured < PHY_TX_FLOOR || e->setting != tx->setting || e->gain.pa != tx->gain.pa ||
+    unsigned least = least_margin(e);
+    if (!least || e->margin < least || e->measured < PHY_TX_FLOOR)
+        return PHY_TX_NO_POWER;
+    if (e->setting != tx->setting || e->gain.pa != tx->gain.pa ||
         e->gain.digital != tx->gain.digital)
         return PHY_TX_NO_POWER;
     int moved = phy->temperature_x10 - e->temperature_x10;

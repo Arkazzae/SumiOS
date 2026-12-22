@@ -339,7 +339,7 @@ static void test_evidence(void)
     phy_tx_evidence_t e;
 #define WEAK(change) do { e = EVIDENCE; change; refuse_evidence(&e, __LINE__); } while (0)
     WEAK(e.basis = PHY_TX_UNPROVEN);
-    WEAK(e.basis = (phy_tx_basis_t)3);
+    WEAK(e.basis = (phy_tx_basis_t)4);
     WEAK(e.margin = PHY_TX_RECEIVER_MARGIN - 1);
     WEAK((e.basis = PHY_TX_BY_DETECTOR, e.margin = PHY_TX_DETECTOR_MARGIN - 1));
     WEAK(e.gain.pa = 0x08);
@@ -349,6 +349,24 @@ static void test_evidence(void)
     WEAK(e.temperature_x10 = 310 + PHY_TX_DRIFT + 1);
     WEAK(e.measured = PHY_TX_CEILING - 60 + 1);
     WEAK(e.measured = PHY_TX_FLOOR - 1);
+
+    /* Against a reference firmware: a smaller margin, but more to show. */
+    phy_tx_evidence_t against = EVIDENCE;
+    against.basis = PHY_TX_BY_SUBSTITUTION;
+    against.measured = 8, against.margin = 24;
+    against.same_setup = true;
+    against.references = 2, against.positions = 3, against.frames = 60;
+    CHECK_EQ(open_with(&against), PHY_OK);
+    CHECK_EQ(phy_tx_release(&tx), PHY_OK);
+    CHECK_EQ(phy_tx_power(&tx, 6, 0), 32);
+#define SHORT(change) do { e = against; change; refuse_evidence(&e, __LINE__); } while (0)
+    SHORT(e.margin = 23);
+    SHORT(e.measured = 9);
+    SHORT(e.same_setup = false);
+    SHORT(e.references = 1);
+    SHORT(e.positions = 2);
+    SHORT(e.frames = 59);
+    SHORT(e.basis = PHY_TX_BY_RECEIVER); /* that needs more margin */
 
     /* Measured with another tuning or another program. */
     phy_tx_cal_t c;

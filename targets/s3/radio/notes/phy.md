@@ -576,7 +576,7 @@ firmware.
 
 Size on the S3 (`-Os`): `phy.o` 3153 bytes, `rxcal.o` 2400, `ladder.o` 194,
 `analog.o` 519, `measured.o` 1512, mostly tables. `txpower.o` is empty, or
-2618 with its switch on. No BSS: all state is in the
+2666 with its switch on. No BSS: all state is in the
 caller's `phy_t`.
 
 ### Order of steps
@@ -1383,6 +1383,14 @@ is a [hypothesis] until measured.
 It runs first and last in the set-up, and around a retune. It does not
 help if the CPU hangs: a lab image needs a watchdog that resets the chip.
 
+A chip reset ends the hold as well: FE `0x110` is `0x50` afterwards, which
+is automatic [measured: `20261222-003337-survey-1`]. The first write of a
+transmit build after power-on must therefore be the hold, before the baseband
+is enabled. This matters because address filter 0 of the MAC, and with it the
+automatic acknowledgement, reads enabled after a MAC reset, with address zero
+and a full mask [measured: `20261221-222252-c-powercycle`]. The receive
+driver turns it off when it starts.
+
 ### The power hook
 
 `phy_tx_power()` returns an upper bound in quarter dBm EIRP, or −1000. It
@@ -1391,9 +1399,11 @@ unless all of this holds:
 
 - The transmitter was released on this channel, and the channel is still
   tuned.
-- The evidence comes from the on-chip detector (margin 6 dB or more) or
-  from a second receiver in a known geometry (15 dB or more). The margins
-  are our choice.
+- The evidence is of one of three kinds, with at least the margin given.
+  The margins are our choice.
+  - On-chip detector: 6 dB.
+  - A second receiver in a known geometry: 15 dB.
+  - Substitution: 6 dB. See below.
 - PA code, digital gain, sequencer words and PA capacitors are those of the
   measurement. `phy_tx_setting()` gives a sum over the last two. The channel
   is one it covers, and the last temperature reading is within 15 °C.
@@ -1404,15 +1414,28 @@ unless all of this holds:
 The rate matters only in that an unknown code is refused. A restart, a stop,
 a retune with `phy_tune()` or a second set-up ends the vouching. It does
 not hold the transmitter off by itself: use `phy_tx_tune()`. The MAC
-calls its hook with its own context, so a firmware needs a small function
-that passes the `phy_tx_t`. Its value for "unknown" must equal
-`PHY_TX_NO_POWER`; add a static assertion where the two meet.
+calls its hook with its own context. `../wifi_power.h` holds the function
+for that: the context must begin with a `wifi_radio_t`. The same file asserts
+that both sides use the same value for "unknown" and the same cap.
+
+**Substitution.** The board sends with a firmware of known power, then with
+this code, and a second receiver compares the two. Path, antenna and most of
+the receiver's error cancel out. What remains is the accuracy of the
+reference. The evidence counts only if:
+
+- board, place, receiver and session are the same for both;
+- at least two power settings of the reference show that the receiver follows
+  a change by the same number of dB;
+- the measured value is the maximum over at least 60 frames in all, from at
+  least three positions.
 
 ### Inputs that are not in the repository
 
 `phy_tx_cal_t` takes the sequencer words and the two PA capacitor
 registers (`blk 0x6B` regs 1 and 2). A product build passes NULL and the
-set-up refuses. The capacitor values were equal in all 13 full reference
+set-up refuses. The product will get programs of our own, written from the
+word format with line values measured on the lines, and a capacitor pair
+that our own sweep supports. The capacitor values were equal in all 13 full reference
 runs from `20261221-013512-full` to `20261221-154328-snap` [measured], but a
 search found them, so they are unsettled. `phy_tx_open()` checks what the
 words do: only the PA-on program may raise a transmit line, the PA code
@@ -1425,7 +1448,7 @@ outside the listed registers, on a pbus command other than "transmit line
 to zero", and on any change of the path while the transmitter is not held.
 It hangs every handshake from each poll on. `phy_quiet.py` checks that a
 build without the switch holds none of it. `phy_tx_mutants.py` breaks the
-code in 45 ways and expects a failure each time.
+code in 51 ways and expects a failure each time.
 
 ## Open questions
 
