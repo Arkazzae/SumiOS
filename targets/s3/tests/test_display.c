@@ -322,7 +322,11 @@ static void strips_wait_their_turn(void)
         CHECK(s3_display_poll());
         /* The window can not be moved under a queued strip. */
         int us = s3_display_window(0, W);
-        CHECK(us > 0 && us <= (int)(strips * 8 * 272 / 5 + 1));
+        /* No less than the wire still needs, at 5 bytes a microsecond, and no
+         * more than the queued strips take whole. */
+        model_commit();
+        unsigned left = model.wire.total - model.wire.sent + (strips - 1) * 8 * 272;
+        CHECK(us >= (int)(left / 5) && us <= (int)(strips * 8 * 272 / 5 + 1));
         drain();
         CHECK_EQ(wrong_marks(9, 0, strips * 8), 0);
         down();
