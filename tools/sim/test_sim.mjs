@@ -48,6 +48,10 @@ static bool key(void *app, const os_key_t *k, int64_t now)
         os_write(f, "kept", 4);
         os_close(f);
     }
+    if (k->code == 'n' && k->kind != OS_REPEAT) {
+        static const uint8_t notes[] = {60, 64};
+        os_notes(notes, k->kind == OS_PRESS ? 2 : 0, OS_SQUARE);
+    }
     if (k->kind == OS_PRESS && k->code == 'b')
         os_make_folder("/..");
     if (k->kind == OS_PRESS && k->code == 'm') {
@@ -170,6 +174,13 @@ test('an app made here, from its first picture to the end', async t => {
       assert.ok(await s.count(500) >= 15)
       await s.press(107)
       await s.until(() => s.pixel() === 0x1001, 'picture after k')
+    })
+
+    await t.test('the page hears which notes are down, and forgets them', async () => {
+      await s.send('key 110 0 0')
+      await s.until(() => s.state.notes?.join() === '2,60,64', 'notes')
+      await s.send('key 110 0 2')
+      await s.until(() => s.state.notes.join() === '2', 'the end of the notes')
     })
 
     await t.test('a pause stops time, and a step gives one picture', async () => {

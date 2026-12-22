@@ -511,6 +511,18 @@ static void report(void)
         snprintf(json, sizeof json, "{\"tone\":[%u,%u]}", hz, stage_tone_ms());
         event(json);
     }
+    /* The wave, then the notes that are down. */
+    static char notes_sent[64] = "{\"notes\":[0]}";
+    uint8_t notes[OS_NOTES_MAX];
+    os_wave_t wave;
+    int count = stage_notes(notes, &wave), used = snprintf(json, sizeof json, "{\"notes\":[%d", wave);
+    for (int i = 0; i < count; i++)
+        used += snprintf(json + used, sizeof json - (size_t)used, ",%d", notes[i]);
+    snprintf(json + used, sizeof json - (size_t)used, "]}");
+    if (strcmp(json, notes_sent)) {
+        strcpy(notes_sent, json);
+        event(json);
+    }
     describe(json);
     if (strcmp(json, card_sent)) {
         strcpy(card_sent, json);

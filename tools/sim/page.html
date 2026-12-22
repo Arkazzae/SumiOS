@@ -214,6 +214,7 @@ async function listen() {
       else {
         const change = JSON.parse(words.decode(data))
         if (change.tone) play(...change.tone)
+        if (change.notes) hold(...change.notes)
         Object.assign(state, change)
         render()
       }
@@ -285,7 +286,7 @@ function sound(on) {
   $('sound').checked ||= on
   if ($('sound').checked) audio ??= new AudioContext()
 }
-$('sound').onchange = () => sound(false)
+$('sound').onchange = () => { sound(false); if (!$('sound').checked) hold(0) }
 function play(hz, ms) {
   oscillator?.stop()
   if (!$('sound').checked || !audio) return
@@ -297,6 +298,33 @@ function play(hz, ms) {
   oscillator.connect(gain).connect(audio.destination)
   oscillator.start()
   oscillator.stop(audio.currentTime + ms / 1000)
+}
+
+// The notes that are down now, with about the attack, the fade and the loudness of the device.
+const voices = new Map(), shapes = [['sine', 0.85], ['triangle', 1], ['square', 0.45], ['sawtooth', 0.7]]
+function hold(wave, ...notes) {
+  const now = audio?.currentTime
+  for (const [note, voice] of voices)
+    if (!notes.includes(note) || !$('sound').checked) {
+      voice.gain.gain.setTargetAtTime(0, now, 0.03)
+      voice.from.stop(now + 0.2)
+      voices.delete(note)
+    }
+  if (!$('sound').checked || !audio) return
+  const [type, peak] = shapes[wave]
+  for (const note of notes) {
+    if (!voices.has(note)) {
+      const gain = audio.createGain(), from = audio.createOscillator()
+      gain.gain.value = 0
+      from.frequency.value = 440 * 2 ** ((note - 69) / 12)
+      from.connect(gain).connect(audio.destination)
+      from.start()
+      voices.set(note, { gain, from })
+    }
+    const { gain, from } = voices.get(note)
+    from.type = type
+    gain.gain.setTargetAtTime(peak * 0.12 / (notes.length + 0.5), now, 0.003)
+  }
 }
 
 // Tilt in 1/1000 of gravity. At most one command for each frame of the page.

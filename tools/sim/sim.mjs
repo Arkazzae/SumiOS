@@ -168,7 +168,7 @@ function show(record) {
   for (const v of viewers) if (!droppable || !v.writableNeedDrain) v.write(record)
 }
 function send(change) {
-  const { tone, ...rest } = change
+  const { tone, notes, ...rest } = change
   Object.assign(state, rest)
   show(pack('J', Buffer.from(JSON.stringify(change))))
 }
@@ -190,6 +190,7 @@ function start() {
   })
   me.on('exit', (code, signal) => {
     if (child === me) child = null
+    send({ notes: [0] })
     if (!me.stopping) send({ open: false, error: report || `The app stopped: ${signal ?? code}.` })
   })
   for (const line of lines(settings)) me.stdin.write(line + '\n')
