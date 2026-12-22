@@ -332,7 +332,8 @@ long, so a change renders the blocks again that the DMA has not come near. The
 block in transfer and the one after it stay. Blocks with a tone, music or
 speech in them are never changed. All of it is done before the app draws, and
 a turn of the task fills every free block with notes, so pictures of up to
-45 ms one after the other leave the sound whole.
+45 ms one after the other leave the sound whole. On a Cardputer ADV two or
+three keys pressed at once hold the task for up to 44 ms, two pictures of Synth.
 The codec uses GPIO43 for WS while running, so the UART0 TX pin is restored
 on stop. The [codec sequence](../../components/board/src/es8311.h) sets up
 the ES8311. See the [clock divider](https://documentation.espressif.com/esp32-s3_technical_reference_manual_en.pdf#page=1075)
