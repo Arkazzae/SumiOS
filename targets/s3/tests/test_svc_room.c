@@ -22,6 +22,13 @@ static void app_open(size_t memory)
     svc_room_lend(page + memory, sizeof page - memory);
 }
 
+#define REQUIRE_CONN(c)                          \
+    do {                                         \
+        CHECK(c);                                \
+        if (!(c))                                \
+            exit(EXIT_FAILURE);                  \
+    } while (0)
+
 static bool in_page(const void *p, size_t size)
 {
     const uint8_t *b = p;
@@ -128,20 +135,34 @@ static void finish(void)
 
 /* ---- Tests --------------------------------------------------------------- */
 
+/* A connection as the room hands it out, whatever the memory held: the
+ * test is built with S3_IDLE_TEST, which leaves 0xA5 behind. */
+static bool clean(const svc_conn_t *c)
+{
+    static svc_conn_t fresh;
+    fresh.tcp = -1;
+    fresh.timeout = 9000;
+    return !memcmp(c, &fresh, sizeof fresh);
+}
+
 /* Outside a fiber nothing waits. */
 static void outside(void)
 {
     svc_room_stats_t before = svc_room_stats();
     svc_conn_t *a = svc_conn_take();
-    CHECK(a && a->used && a->tcp == -1 && a->timeout == 9000 && !a->identity);
+    REQUIRE_CONN(a);
+    CHECK(clean(a));
+    CHECK_EQ(svc_room_stats().used, 1);
     CHECK(!svc_conn_take());
     CHECK_EQ(svc_room_stats().refused, before.refused + 1);
     CHECK_EQ(svc_room_stats().waited, before.waited);
+    memset(a, 0x5a, sizeof *a);
     svc_conn_give(a);
-    CHECK(!a->used);
+    CHECK_EQ(svc_room_stats().used, 0);
     svc_conn_give(NULL);
     svc_conn_t *b = svc_conn_take();
     CHECK(b == a);
+    CHECK(clean(b));
     svc_conn_give(b);
 }
 
@@ -251,6 +272,8 @@ static void broken(void)
     unsigned tcp = closed_tcp, tls = cleared_tls, reclaimed = svc_room_stats().reclaimed;
     begin(0);
     jobs[0].got->tcp = 2;
+    /* The stand-in for svc_conn_close leaves this to the wipe. */
+    memset(jobs[0].got->url, 0x5a, sizeof jobs[0].got->url);
     begin(1);
     begin(2);
     /* Break the waiter at the head of the line, then the holder. */
@@ -268,9 +291,26 @@ static void broken(void)
     CHECK_EQ(closed_tcp, tcp + 1);
     CHECK_EQ(last_closed, 2);
     CHECK_EQ(cleared_tls, tls + 1);
-    CHECK_EQ(jobs[2].got->tcp, -1);
+    CHECK(clean(jobs[2].got));
+    CHECK_EQ(svc_room_stats().used, 1);
     /* The broken fibers are never run again. Later tests use task slots. */
     finish();
+
+    /* Taken back when its owner is forgotten: nobody has it then. */
+    begin(3);
+    jobs[3].got->tcp = 1;
+    fibers[3].stack[0] ^= 0xff;
+    jobs[3].release = true;
+    CHECK_EQ(s3_fiber_step(&fibers[3], now), S3_FIBER_BROKEN);
+    svc_room_forget(&fibers[3]);
+    CHECK_EQ(last_closed, 1);
+    CHECK_EQ(svc_room_stats().used, 0);
+    CHECK_EQ(svc_room_stats().reclaimed, reclaimed + 2);
+    svc_conn_t *c = svc_conn_take();
+    REQUIRE_CONN(c);
+    CHECK(clean(c));
+    CHECK_EQ(svc_room_stats().reclaimed, reclaimed + 2);
+    svc_conn_give(c);
 }
 
 /* ---- Task slots ---------------------------------------------------------- */

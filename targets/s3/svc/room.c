@@ -2,9 +2,13 @@
  * the memory an owner lends. See room.h. */
 #include "room.h"
 #include "transport.h"
+#include <string.h>
 #include "../vault.h"
 
+/* A connection is read and written only while its used flag is set, so
+ * the flag is kept outside it. */
 static svc_conn_t pool[SVC_CONNECTIONS];
+static bool used[SVC_CONNECTIONS];
 /* The fiber that took each connection, NULL outside a fiber. */
 static const s3_fiber_t *owner[SVC_CONNECTIONS];
 /* Apart from the task control blocks, so an overflow past a canary
@@ -14,6 +18,15 @@ static uint8_t stacks[SVC_ROOM_STACKS][SVC_TASK_STACK] __attribute__((aligned(16
 static const s3_fiber_t *queue[SVC_ROOM_QUEUE];
 static unsigned queued;
 static svc_room_stats_t stats;
+
+#ifdef S3_IDLE_TEST
+#include "../tests/idle.h"
+__attribute__((constructor)) static void idle_at_start(void) { s3_idle(pool, sizeof pool); }
+#else
+#define s3_idle(at, size) ((void)0)
+#define s3_busy(at, size) ((void)0)
+#define s3_wiped(at, size) ((void)0)
+#endif
 
 uint8_t *svc_room_stack(unsigned index)
 {
@@ -29,7 +42,7 @@ static bool gone(const s3_fiber_t *f)
 
 static bool spare(unsigned i)
 {
-    return !pool[i].used || gone(owner[i]);
+    return !used[i] || gone(owner[i]);
 }
 
 static bool any_spare(void)
@@ -74,7 +87,7 @@ static void leave(const s3_fiber_t *f)
 static bool holds(const s3_fiber_t *f)
 {
     for (unsigned i = 0; i < SVC_CONNECTIONS; ++i)
-        if (pool[i].used && owner[i] == f)
+        if (used[i] && owner[i] == f)
             return true;
     return false;
 }
@@ -94,6 +107,9 @@ static void reclaim(unsigned i)
     if (c->tcp >= 0)
         svc_tcp_close(c->tcp);
     vault_wipe(c, sizeof *c);
+    s3_wiped(c, sizeof *c);
+    s3_idle(c, sizeof *c);
+    used[i] = false;
     owner[i] = NULL;
     ++stats.reclaimed;
 }
@@ -103,13 +119,14 @@ static svc_conn_t *grab(void)
     for (unsigned i = 0; i < SVC_CONNECTIONS; ++i) {
         if (!spare(i))
             continue;
-        if (pool[i].used)
+        if (used[i])
             reclaim(i);
         svc_conn_t *c = &pool[i];
-        c->used = true;
+        s3_busy(c, sizeof *c);
+        memset(c, 0, sizeof *c);
+        used[i] = true;
         c->tcp = -1;
         c->timeout = 9000;
-        c->identity = NULL;
         owner[i] = s3_fiber_self();
         return c;
     }
@@ -122,7 +139,7 @@ static svc_conn_t *grab(void)
 static void drop_connections(const s3_fiber_t *f)
 {
     for (unsigned i = 0; i < SVC_CONNECTIONS; ++i)
-        if (pool[i].used && owner[i] == f)
+        if (used[i] && owner[i] == f)
             reclaim(i);
 }
 
@@ -161,8 +178,12 @@ void svc_conn_give(svc_conn_t *c)
     svc_conn_close(c);
     vault_wipe(c, sizeof *c);
     for (unsigned i = 0; i < SVC_CONNECTIONS; ++i)
-        if (c == &pool[i])
+        if (c == &pool[i]) {
+            s3_wiped(c, sizeof *c);
+            s3_idle(c, sizeof *c);
+            used[i] = false;
             owner[i] = NULL;
+        }
 }
 
 /* ---- Lent memory ---------------------------------------------------------- */
@@ -336,7 +357,7 @@ svc_room_stats_t svc_room_stats(void)
         }
     s.used = 0;
     for (unsigned i = 0; i < SVC_CONNECTIONS; ++i)
-        s.used += pool[i].used;
+        s.used += used[i];
     s.waiting = 0;
     for (unsigned i = 0; i < queued; ++i)
         s.waiting += !gone(queue[i]);

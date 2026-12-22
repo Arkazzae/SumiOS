@@ -176,7 +176,6 @@ static stream_t *lent_connection(void)
     if (!c)
         return NULL;
     memset(c, 0, sizeof *c);
-    c->used = true;
     c->tcp = -1;
     c->timeout = 9000;
     return c;

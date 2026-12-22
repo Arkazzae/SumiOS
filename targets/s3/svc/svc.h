@@ -49,7 +49,7 @@ void svc_trust_test_ca(const uint8_t *der, size_t size);
 /* One TCP connection, optionally under TLS. */
 typedef struct channel {
     int tcp;
-    bool used, secure, ended;
+    bool secure, ended;
     uint32_t timeout;           /* longest single wait, ms */
     uint32_t deadline;          /* absolute, when limited */
     bool limited;

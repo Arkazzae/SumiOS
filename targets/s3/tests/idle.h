@@ -17,6 +17,16 @@ static inline void s3_idle(void *at, size_t size)
     ASAN_POISON_MEMORY_REGION(at, size);
 }
 
+/* Before memory with secrets goes back: the fill would hide a missing wipe. */
+static inline void s3_wiped(const void *at, size_t size)
+{
+    for (size_t i = 0; i < size; ++i)
+        if (((const uint8_t *)at)[i]) {
+            fprintf(stderr, "memory given back unwiped at byte %zu of %zu\n", i, size);
+            abort();
+        }
+}
+
 static inline void s3_busy(void *at, size_t size)
 {
     ASAN_UNPOISON_MEMORY_REGION(at, size);

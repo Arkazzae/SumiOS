@@ -1114,9 +1114,9 @@ test-portal: $(BUILD)/test_portal_cross
 # TLS and the transport.
 $(BUILD)/test_s3_svc_room: targets/s3/tests/test_svc_room.c targets/s3/svc/room.c targets/s3/svc/tasks.c \
                            targets/s3/fiber.c targets/s3/tests/fiber_host.c targets/s3/svc/room.h \
-                           targets/s3/svc/tasks.h targets/s3/svc/svc.h targets/s3/fiber.h tests/test.h
+                           targets/s3/svc/tasks.h targets/s3/svc/svc.h targets/s3/fiber.h targets/s3/tests/idle.h tests/test.h
 	@mkdir -p $(@D)
-	$(CC) $(CFLAGS) $(SAN) -Itargets/s3/tls -Itargets/s3/svc/compat -o $@ $(filter %.c,$^) -lpthread
+	$(CC) $(CFLAGS) $(SAN) $(S3_IDLE) -Itargets/s3/tls -Itargets/s3/svc/compat -o $@ $(filter %.c,$^) -lpthread
 
 # The job layer for the open app on host fibers and the room, with a
 # stand-in for the direct services.
