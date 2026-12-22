@@ -640,7 +640,7 @@ missing. `[static]` `r_lld_core_init`, `r_rf_rw_v9_le_init`,
 | `+0x2D8`, status bits 21 and 22 | Only behind a configuration flag |
 | `+0x364` bits 8:0 | Upper limit of the scan, from the library's configuration. **Doubtful**: a scan might need it. The device run tries the maximum |
 | `+0x32C..`, `+0x360` | Priority of one activity against Wi-Fi, software check for a clear channel. The default configuration has no entry for a passive scan, so the library writes neither `[static]` |
-| CS `+0` bit 9 | RXBSY_EN `[external]`. The library's default sets it for a scan `[static]`. **Doubtful**, see [Who owns the front end](#who-owns-the-front-end) |
+| CS `+0` bit 9 | RXBSY_EN `[external]`. The library's default sets it for a scan `[static]`. It made no difference to who owns the receiver (`20261222-022845-deaf`) `[measured]` |
 | `0x60042000`, `0x6004200C` | Sleep controller: wake-up times and one mode bit. The core runs and keeps time without them `[measured]` |
 | `0x60011050` bits 10:3 | Baseband. Derived from the core's transmit power-up time, so probably a transmit delay `[hypothesis]`. The device run tries it |
 | `0x60011868` bits 13:11 and 5 | Baseband. The library clears them again after its baseband set-up unless an option is on, so its second correlator try is probably off `[hypothesis]`. The device run tries both |
@@ -653,24 +653,43 @@ core.c sets only the frequency table's offset itself.
 
 ### What the PHY lacks
 
-This describes the receive PHY of branch `native-rxcal` at `62c67b1`, which
-the lab images use. The PHY beside this file is older.
+This describes the receive PHY of branch `native-rxcal` at `4d9595b`. The
+PHY beside this file is older.
 
 | Need | State |
 | --- | --- |
 | Power, clocks, resets | Covered. Our PHY's first step sets clock bits 11, 16 and 17 and releases bits 9 to 13 of the reset register |
 | Front end and DC calibration | Covered for Wi-Fi. Unproven for Bluetooth |
-| Gain memory | **Missing.** Wi-Fi uses the entries from 0, Bluetooth a ladder of its own from 83, at most 77 steps `[static]` `phy_rx_gain.o:wr_rx_gain_mem`, `set_rx_gain_table`. Our PHY fills 0 to 82 only. The base also stands in `0x60011848` bits 23:16 and `0x6001C0D0` bits 24:17, the top step in `0x6001C0A4` bits 21:15 |
+| Gain memory | **Missing in the PHY**, filled by the lab images. Wi-Fi uses the entries from 0, Bluetooth a ladder of its own from 83, at most 77 steps `[static]` `phy_rx_gain.o:wr_rx_gain_mem`, `set_rx_gain_table`. Our PHY fills 0 to 82 only. The base also stands in `0x60011848` bits 23:16 and `0x6001C0D0` bits 24:17, the top step in `0x6001C0A4` bits 21:15 |
 | Bluetooth filter word | Not missing. `rom_bt_filter_reg` sets `0x60006100` bits 25, 23 and 22 `[static]`, and with our PHY alone they read set (`20261222-020008-scan`) `[measured]` |
 | Antenna switch | `ant_btrx_cfg` writes `0x6001C11C` bit 3, `0x600060B8` and `0x600060BC`. Only an application's call for several antennas reaches it `[static]`. The Cardputer has one |
 | Tuning to 2402, 2426 and 2480 MHz | See [The tuning call](#the-tuning-call) |
 | 1 Mbit/s receive baseband | See [Baseband words](#baseband-words) |
 | Radio timing of the core | See [Radio timing](#radio-timing) |
-| Coexistence | **First suspect.** See [Who owns the front end](#who-owns-the-front-end) |
+| Coexistence | Needed, or Bluetooth never gets the receiver `[measured]`. Not enough. See [Who owns the front end](#who-owns-the-front-end) |
 
 The gain memory can be filled with the steps of our own ladder at 83 and
 up, or the base can be set to a step of the Wi-Fi ladder. The second way
-needs no memory and no extra time. The device run tries both.
+needs no memory and no extra time. All lab images so far wrote the first
+form in every trial. Run 5 compares both.
+
+**The gain is up, as far as the ADC shows** (`20261222-022845-deaf`,
+`[measured]`, one board). All readings here are the IQ estimator's power
+without its DC part:
+
+| Receiver | Power |
+| --- | --- |
+| Wi-Fi, index forced to 60 | 1,500 to 2,000, once 9,600 |
+| Bluetooth, 2402 MHz | 230,000 to 600,000, whatever Wi-Fi index is forced |
+| Bluetooth, 2480 MHz | 48,000 to 230,000, the same |
+
+The ladder in [phy.md](phy.md) predicts 1,600 for index 60 and 258,000 for
+82, the strongest, from noise alone. One of its units is about 132 of the
+estimator's, by the clipped reading in both. So Bluetooth is within about
+7 dB of the strongest step, which is right for an AGC that has found no
+packet, and its entries are not empty `[hypothesis]`. The DC part of the
+ADC reading rises too, to −90 to −134 of 2,048 in I. Run 5 tests this with
+entries that are all the same.
 
 ### Who owns the front end
 
@@ -679,32 +698,74 @@ In the first runs the core worked and the receiver heard nothing
 event ran to its end, and each left exactly one descriptor with an error
 other than CRC. The baseline and all ten fallbacks gave the same.
 
+That descriptor means "no access address found" (`20261222-022845-deaf`,
+`[measured]`). It comes when the window closes, after 1000.9 ms of a
+1000 ms event and 100.9 ms of a 100 ms one, with status `0x1041`: bit 0
+SYNC, and bits 6 and 12.
+
 Wi-Fi and Bluetooth share one front end. No function of `libphy` or
 `libbtbb` switches it from one to the other `[static]`, and the ADC, the
-filters and the clocks have one set-up for both. So hardware decides, and
+filters and the clocks have one set-up for both. The hardware decides, and
 the library prepares that decision between its baseband set-up and the
-first scan. Our images do not. All `[static]`, in order of suspicion:
+first scan. What it does is `[static]`, what it changes is `[measured]` in
+`20261222-022845-deaf`, one board, each row from power-off:
 
-| | What the library does | Where |
+| What the library does | Where | Bluetooth gets the receiver? |
 | --- | --- | --- |
-| 1 | Switches on the core's side of coexistence: `+0x150` bits 7:4, 1 and 0, bits 7:4 and 0 of `+0x530`, bits 8:4 of `+0x048`, and one priority per kind of packet in `+0x15C` and `+0x160`. In reset `+0x150` is `0x10`, so it is off `[measured]` | `r_rwip_wlcoex_set`, `coex_pti_v2` |
-| 2 | Sets up the arbiter in the Wi-Fi MAC: `0x60035084` bits 27:24, 19:8 and 0, `0x60035098` bits 31:16, `0x6003509C` | `coex_pti_v2` |
-| 3 | Lets the core signal that it receives, CS `+0` bit 9 | `r_lld_scan_start` |
-| 4 | Nothing for the Wi-Fi side, but there our images differ from what our own tuning call asks for: the MAC leaves reset with its receiver on ([MAC notes](wifi-mac.md)), and nobody put it to sleep. Our PHY also leaves the Wi-Fi baseband on | — |
-| 5 | Pulses resets 3 and 9 to 13 before the PHY starts. Our PHY pulses 3, 9, 11 and 13 and only releases 10 and 12 | `bt.c` `[header]` |
+| Nothing of this table | — | no |
+| Core's side: `+0x150` bits 7:4, 1 and 0, bits 8:4 of `+0x048`, one priority per kind of packet in `+0x15C` and `+0x160`. `+0x150` is `0x10` in reset, so the side is off | `r_rwip_wlcoex_set`, `coex_pti_v2` | not alone |
+| Arbiter in the Wi-Fi MAC: `0x60035084` bits 27:24, 19:8 and 0, `0x60035098` bits 31:16, `0x6003509C` | `coex_pti_v2` | not alone |
+| **Both sides** | | **yes** |
+| Both, and the core signals that it receives, CS `+0` bit 9 | `r_lld_scan_start` | yes, no difference seen |
+| Arbiter, and its timer 1 held for Bluetooth, without the core's side | `force_coex_timer1_bt_v2`, `coex_hw_timer_set` | yes |
+| Wi-Fi MAC asleep, also with the Wi-Fi baseband off, with the arbiter but not the core's side | our own idea | no |
+| Resets 3 and 9 to 13 pulsed again, with the arbiter but not the core's side | `bt.c` `[header]` | no |
+
+In no row was a PDU heard. Ownership is needed and not enough.
+
+How it shows, in exactly the rows with a yes:
+
+- The Wi-Fi AGC's words `0x6001C04C`, `0x6001C050`, `0x6001C06C`,
+  `0x6001C078` and `0x6001C128` stand still. Its noise measurement never
+  finishes while the Wi-Fi baseband is on.
+- `0x600110B0` moves, and only there. Its low byte is Bluetooth's power
+  reading `[static]` `bt_get_channel_pwr`.
+- The descriptor's RSSI byte is 137 to 157, −119 to −99 dBm if it is signed,
+  so noise. Otherwise it is 0 or 128.
+- A forced Wi-Fi index no longer changes the power at the ADC.
+- `0x60006118` has bit 1 set.
+
+The pbus read-back holds three lines of 9 bits per word `[static]`
+`rom_pbus_rd`. In Wi-Fi's hands bits 17:9 of `0x60006114` follow the AGC
+and bits 26:18 are 0. In Bluetooth's hands it is the other way round, and
+bits 26:18 stand still. In both cases the live value also stands in bits
+26:18 of `0x6000611C`. So the word probably shows each side's request and
+the other the result `[hypothesis]`. Only the first part of each event was
+watched, so a short change of gain could have been missed.
+
+Two bounds on this:
+
+- The three arbiter words outlive the modem's power-off. After the arbiter's
+  first trial they were set in every later one. So the first four rows are
+  clean. The rest had the arbiter in addition, as the table says. Later images put the words back to `0x3202`, 0 and 0.
+- `+0x530` reads 0 also after the write, and bits 8:4 of `+0x048` are set
+  in reset. Neither needs a write.
+
+The ten fallbacks of the scan image all ran without ownership. They prove
+nothing and are repeated.
+
+Timer 1 is at `0x600350B0`, bit 31 on, bit 30 Bluetooth, bit 28 forced, bits
+27:24 the priority `[static]`.
 
 Less likely: `+0x000` bits 9, 10 and 20, the sleep controller at
 `0x60042000`, and Bluetooth interrupts, which nobody here waits for.
 
-For a test the arbiter can be held for Bluetooth: timer 1 at `0x600350B0`,
-bit 31 on, bit 30 Bluetooth, bit 28 forced, bits 27:24 the priority
-`[static]` `force_coex_timer1_bt_v2`, `coex_hw_timer_set`.
-
-The hop start moves registers 1 and 5 of the RF PLL by one step on most
-tunings: 2402 up, 2426 up, 2480 down. Register 1 is the VCO capacitor
-code, register 5 its read-back. The other eleven registers
-do not change `[measured]`. The module seems to use a code of its own,
-next to ours, in the same lock window `[hypothesis]`. Wi-Fi channels go
+The hop start moves registers 1 and 5 of the RF PLL by one step on some
+tunings, three of five in `20261222-022845-deaf`. Register 1 is the VCO
+capacitor code, register 5 its read-back. The other eleven registers do
+not change `[measured]`. The module takes the code from its own memory,
+which our PHY does not fill `[static]`. The code stays inside the lock
+window, which is five steps wide to each side `[measured]`. Wi-Fi channels go
 through the same start and receive.
 
 ### Baseband words
@@ -769,7 +830,7 @@ They stay with the caller until the first reception.
 
 ### The tuning call
 
-Wanted from the PHY, for its owner to write:
+The PHY has it since `4d9595b` on `native-rxcal`:
 
 ```c
 /* Tune the receiver to `mhz`, 2402 to 2480, for the Bluetooth core. */
@@ -793,10 +854,10 @@ that exist only for Wi-Fi, the spur filter and the top octet of
 
 ## Device plan: passive reception
 
-Every step only receives. The main session starts the runs. Runs 1 and 2
-are done, the receiver is silent, and run 4 comes before run 3.
+Every step only receives. The main session starts the runs. Runs 1, 2 and
+4 are done, the receiver is silent, and run 5 comes before run 3.
 
-**Images.** Three lab images in RAM, loaded through the ROM's download
+**Images.** Five lab images in RAM, loaded through the ROM's download
 mode, no flash write. They hold our receive PHY, core.c, a tuning call as
 above and the receive half of `libbtbb`'s set-up. No `libphy`, so no
 calibration that drives the transmit chain, and no `libbtdm_app`. Lab
@@ -810,7 +871,8 @@ PHY function, a link layer or an active scan.
 | --- | --- | --- |
 | 1. Words | 10 s, twice | Three starts of the PHY from power-off. Reads the baseband before and after its set-up, and the core's registers in reset. The core is never enabled |
 | 2. Scan | 2 min | Channels 37, 38 and 39 in turn, 1 s each. Then one change at a time, each next to a reference |
-| 4. Deaf | 2 min | Which stage is dead: see below |
+| 4. Deaf | 40 s | Which stage is dead: see below |
+| 5. Gain | 2 min | Bluetooth owns the receiver. Its gain, then the fallbacks again: see below |
 | 3. Leave out | 4 min | Each baseband register back at its value before the set-up, then all that did not matter |
 
 The board is reset once after each run and the installed firmware must
@@ -851,14 +913,36 @@ first that helps. The core's own choice of frequency is not tried: nothing
 fills the hop module's memory. An error interrupt is recorded and the core
 starts again, up to ten times per event.
 
-None helped (`20261222-020008-scan`). Run 4 looks at the stages one by one:
+None helped (`20261222-020008-scan`). Run 4 looked at the stages one by one:
 
 | Question | How |
 | --- | --- |
 | Does the ADC see anything on 2402, 2426 and 2480 MHz? | The IQ estimator of our receive calibration and the AGC's noise measurement, with Wi-Fi on 2412 MHz as the reference, without and during an event |
 | Is the receiver on during an event? | The pbus read-back at `0x60006110..124` and every word of the front end, AGC and both basebands, sampled in the event, in the idle core and in working Wi-Fi reception |
 | When does the bad descriptor come? | Its status, channel, RSSI and time in the event |
-| Who owns the front end? | The five rows of [Who owns the front end](#who-owns-the-front-end), each alone from power-off, all together, and with the arbiter held for Bluetooth. If all together hear something, each is left out once |
+| Who owns the front end? | The rows of [Who owns the front end](#who-owns-the-front-end), one by one, all together, and with the arbiter held for Bluetooth |
+
+Its answers (`20261222-022845-deaf`, `[measured]`): the ADC is alive on all
+three frequencies, also in an event. The descriptor says that no access
+address was found. Bluetooth gets the receiver only with
+[both sides](#who-owns-the-front-end) of the coexistence set up. Then the
+baseband measures noise and still finds nothing.
+
+Run 5 starts there. Each trial begins with clean arbiter words:
+
+| Question | How |
+| --- | --- |
+| Does Bluetooth take its gain from the entries from 83 on? | All of them filled with step 40, 60 or 82. The power at the ADC must follow |
+| Which gain does it use, and does it move? | The pbus lines at forced Wi-Fi indices as a key, then the same lines through whole events |
+| Is there a signal at all? | Bluetooth's power reading, counted in steps of 10 dB through whole events |
+| Own ladder or base in the Wi-Fi ladder? | Both. Hits decide. Without hits the rest runs on both |
+| Do the fallbacks of run 2 help now? | The other nine again, then the Wi-Fi MAC asleep |
+| Is the receiver beside the channel? | Tuned 1 and 2 MHz higher and lower |
+| What is needed? | If something is heard, one part at a time is left out |
+
+A hit is a good PDU, a CRC error, or another bad descriptor without the
+SYNC bit. A phone that is known to advertise must be
+within a metre, or silence proves nothing.
 
 If exactly eight PDUs arrive and then none, the core did want to be told
 about free descriptors.
@@ -873,7 +957,7 @@ outside.
 | --- | --- | --- |
 | Q1 | Answered in part: the core is RivieraWaves between 4.2 and 5.x and the public headers match by block (see [Verdict](#verdict)). Open: which bits of RWBLECNTL and RADIOTXRXTIM follow which generation on the S3. | Decides how far the headers can be trusted |
 | Q2 | Answered from the library, see [Answers](#answers-for-the-link-layer). To be confirmed by the first reception | Needed for milestone 1 |
-| Q3 | Minimal baseband/AGC/PHY writes for BLE RX after shared PHY init | RX sensitivity; overlaps Wi-Fi PHY work |
+| Q3 | Minimal baseband/AGC/PHY writes for BLE RX after shared PHY init. Known: both sides of the coexistence. Open: why no access address is found with noise at the ADC and the receiver in Bluetooth's hands | RX sensitivity; overlaps Wi-Fi PHY work |
 | Q5 | Answered: CH_IDX takes the channel index, the core maps it to an RF channel (answer 12) | Channel selection |
 | Q6 | Confirm that the core resolves addresses from the list at `+0x170` and filters with the list at `+0x130`; what the second list at `+0x138/+0x13C` is | Privacy and filtering, stage 3 |
 | Q7 | Meaning of status bits 21 and 22 and of ERRORTYPESTAT bits 17, 21, 22 on the S3; what `+0x2CC`, `+0x2DC`, `+0x2D8` and `+0x38C` hold | ISR correctness |
