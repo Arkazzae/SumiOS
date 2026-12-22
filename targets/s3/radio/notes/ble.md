@@ -1236,7 +1236,7 @@ Every trial listens on 37, 38 and 39 in turn, 100 ms each.
 | --- | --- | --- | --- |
 | `soft_1`, 9 s | its own three entries | software, as in run 7 | Is there something to hear? |
 | `false_entries`, 3 s | all 85 entries lead to 2441 MHz | the core | Does the core load them? |
-| `core_1`, 9 s | filled for 2402 to 2482 MHz in steps of 2 | the core | Does it hear? |
+| `core_1`, 9 s | filled for 2402 to 2484 MHz in steps of 2 | the core | Does it hear? |
 | `receive_2`, `receive_6`, 3 s each | the same | the core, bits 23:20 at 2 and at 6 instead of 4 | Do these bits hold the step for receiving? |
 | `transmit_4`, 6 s | the same | the core, bits 19:16 at 4 instead of 2 | Are the others idle in reception? |
 | `core_2`, 9 s | the same | the core | Still the same? |
@@ -1247,23 +1247,25 @@ help. In every event the image reads where the module says it is (`0x6000E170`
 bits 23:17) and, 30 ms in, the divider, cap and lock flags in the PLL. It
 measures how long the module is busy in the first 2 ms of an event. Before
 the trials it searches all 85 frequencies one by one and records each
-window and its time. At the end the memory gets back what it held.
+window and its time. At the end, also after a stop,
+the memory, the steps and `0x6003509C` get back what they held.
 
-If `core_1` has fewer than 10 good PDUs on any channel, three more trials follow: the upper half of
-`0x6003509C` at `0x0C80`, bit 29 of `0x6000E0C4` clear, and both. The library
-sets them with the hardware's choice of frequency `[static]`
-`set_chan_freq_hw_init`. Our PHY leaves the first at 0, because Wi-Fi
-was deaf with it. Both are put back. One channel alone proves nothing: a PLL that
-nobody moves still stands where the last search left it, and that is right for 39.
+If `core_1` has fewer than 10 good PDUs on any channel, one more trial follows,
+`further_9c`: the upper half of `0x6003509C` at `0x0C80`. The library sets it with the
+hardware's choice of frequency `[static]` `set_chan_freq_hw_init`. Our PHY
+leaves it at 0, because Wi-Fi was deaf with it. The other bits that function
+writes stand right already: 24 and 30 of `0x6000E0C4` set, 29 clear.
+One channel alone proves nothing: a PLL that nobody moves still stands where
+the last search left it.
 
 The rule, written before the run:
 
 | Result | Consequence |
 | --- | --- |
 | A transmit line not 0, the PHY's hold gone, output lost, a failed start or poll, or fewer than 10 good PDUs on a channel in `soft_1` or `soft_2` | The run decides nothing and is repeated |
-| `core_1` and `core_2` each have 60 % of the mean of the two `soft` trials, at least 10 good PDUs on each channel, and the module and the PLL stood 2 MHz above the channel in every event | The core tunes itself. The driver leaves the frequency to it |
+| `core_1` and `core_2` each have 60 % of the mean of the two `soft` trials, at least 10 good PDUs on each channel, and the PLL stood locked 2 MHz above the channel in every event | The core tunes itself. The driver leaves the frequency to it |
 | `false_entries` has no good PDU, and the PLL stood at 2441 MHz | The core loads this memory, and `core_1` heard through our entries |
-| `receive_2` and `receive_6` have no good PDU, and the module stood on the channel and 4 MHz above it | Bits 23:20 are the step for receiving |
+| `receive_2` and `receive_6` have no good PDU, and the PLL stood on the channel and 4 MHz above it | Bits 23:20 are the step for receiving |
 | `transmit_4` has 60 % of the mean | Bits 19:16 do nothing in reception. That they are the step for transmitting stays `[hypothesis]` |
 | `core_1` misses a channel, and a further trial hears at least 5 good PDUs on each | That word is needed. It goes into the driver only after a second run |
 | Anything else | Nothing goes into the driver |
@@ -1277,7 +1279,13 @@ is not written.
 
 Interpolation between searched frequencies is allowed later only if, from
 2402, 2422, 2442, 2462 and 2482 MHz, every middle between them is met within
-one code. The windows and times are a record otherwise.
+one code. One run shows that for one start and one PLL current only, so it
+takes more than this run. The windows and times are a record otherwise.
+
+Where the module says it is remains a record too. Its word follows when software
+starts it `[measured]`. Whether it does when the core starts it is not known.
+If `soft_1` hears nothing, suspect the transmit hold before the air: run 7 heard
+the same way without it.
 
 Silence rests on the status bit, the pbus lines and the argument above.
 A second radio that watches 2402, 2426 and 2480 MHz would prove it from
