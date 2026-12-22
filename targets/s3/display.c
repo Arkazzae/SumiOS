@@ -106,8 +106,9 @@ static struct {
     uint16_t bytes[S3_DISPLAY_STRIPS];
     uint32_t since; /* the transfer on the wire started then */
     uint32_t due;   /* the end of the last wait asked for */
+    uint32_t spi_raw, dma_raw; /* the interrupt bits as fail() found them */
     uint8_t strips, head, queued, remaining, misses, error;
-    bool started, handed, flying, waiting;
+    bool started, handed, flying, waiting, on_wire;
 } state;
 
 static void select_panel(bool selected)
@@ -145,6 +146,10 @@ static void fail(unsigned why)
     state.error = (uint8_t)why;
     state.flying = state.handed = false;
     state.queued = state.remaining = 0;
+    /* The resets below wipe what happened. */
+    state.spi_raw = SPI_INT_RAW;
+    state.dma_raw = OUT_INT_RAW;
+    state.on_wire = SPI_CMD & CMD_USER;
     channel();
     OUT_LINK = LINK_STOP;
     OUT_PERIPHERAL = PERIPHERAL_NONE;
@@ -328,6 +333,8 @@ bool s3_display_start(void *memory, unsigned strips)
     state.memory = memory;
     state.strips = (uint8_t)strips;
     state.head = state.queued = state.remaining = state.misses = state.error = 0;
+    state.spi_raw = state.dma_raw = 0;
+    state.on_wire = false;
     s3_panel_bus();
     channel();
     if (!intact() || !orientation(COLUMN_ORDER)) {
@@ -371,4 +378,11 @@ bool s3_display_failed(void)
 unsigned s3_display_error(void)
 {
     return state.error;
+}
+
+bool s3_display_fault(uint32_t *spi_raw, uint32_t *dma_raw)
+{
+    *spi_raw = state.spi_raw;
+    *dma_raw = state.dma_raw;
+    return state.on_wire;
 }

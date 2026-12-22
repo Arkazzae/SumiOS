@@ -517,6 +517,19 @@ static bool send_one(void)
     return s3_display_send(16);
 }
 
+/* The bits under `mask` as the failure found them, and where the wire was. */
+static void kept(uint32_t spi_mask, uint32_t spi_want, uint32_t dma_mask, uint32_t dma_want,
+                 bool on_wire)
+{
+    uint32_t spi = ~0u, dma = ~0u;
+    CHECK_EQ(s3_display_fault(&spi, &dma), on_wire);
+    CHECK_EQ(spi & spi_mask, spi_want);
+    CHECK_EQ(dma & dma_mask, dma_want);
+}
+
+/* SPI_DMA_INT_RAW: starved, done. OUT_INT_RAW: EOF, descriptor error. */
+enum { STARVED = MBIT(1), DONE = MBIT(12), END = MBIT(1), REFUSED = MBIT(2) };
+
 /* Failed, quiet, and good again after a new start. */
 static void failed_and_recovered(unsigned why)
 {
@@ -534,6 +547,7 @@ static void failed_and_recovered(unsigned why)
     model.dscr_error = model.starve_garbage = 0;
     CHECK(s3_display_start(arena, 2));
     CHECK(!s3_display_failed());
+    kept(~0u, 0, ~0u, 0, false);
     CHECK(show_marks(6, 0, W, 16));
     CHECK_EQ(wrong_marks(6, 0, W), 0);
 }
@@ -596,11 +610,13 @@ static void dma_errors(void)
     model.dscr_error = model.dma_transfers + 1;
     CHECK(send_one());
     CHECK(until_failed() < 1000);
+    kept(DONE, 0, REFUSED, REFUSED, true);
     failed_and_recovered(S3_DISPLAY_DMA);
     /* The whole strip arrived and the DMA saw no end. */
     model.no_eof = true;
     CHECK(send_one());
     until_failed();
+    kept(DONE | STARVED, DONE, END | REFUSED, 0, false);
     failed_and_recovered(S3_DISPLAY_DMA);
     /* The DMA never fills the FIFO: nothing goes on the wire. */
     CHECK(wait_window(0, W));
@@ -608,6 +624,7 @@ static void dma_errors(void)
     unsigned transfers = model.dma_transfers;
     CHECK(s3_display_strip() && !s3_display_send(16));
     CHECK_EQ(model.dma_transfers, transfers);
+    kept(DONE | STARVED, 0, ~0u, 0, false);
     failed_and_recovered(S3_DISPLAY_DMA);
     /* The data stops half way: SPI2 stops, or sends garbage. */
     for (unsigned garbage = 0; garbage < 2; ++garbage) {
@@ -618,6 +635,7 @@ static void dma_errors(void)
         if (garbage)
             model_run(2000); /* over before anyone looks */
         CHECK(until_failed() < 1000);
+        kept(DONE | STARVED, garbage ? DONE | STARVED : STARVED, REFUSED, 0, !garbage);
         failed_and_recovered(S3_DISPLAY_UNDERRUN);
     }
     /* SPI2 does not take its configuration. */
@@ -728,6 +746,8 @@ static void shared_with_sound(void)
         }
         model_commit();
         CHECK(until_failed() < 200);
+        /* The last way is noticed after the end, the others under the strip. */
+        kept(DONE | STARVED, way < 3 ? 0 : DONE, REFUSED, 0, way < 3);
         failed_and_recovered(S3_DISPLAY_LOST);
         s3_display_stop();
     }

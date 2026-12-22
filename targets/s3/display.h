@@ -56,3 +56,6 @@ bool s3_display_poll(void);
 /* Stays until s3_display_start. */
 bool s3_display_failed(void);
 unsigned s3_display_error(void); /* S3_DISPLAY_* of the last failure, or 0 */
+/* SPI_DMA_INT_RAW and OUT_INT_RAW as the last failure found them, and whether
+ * the transfer was still on the wire. Zero and false again after a start. */
+bool s3_display_fault(uint32_t *spi_raw, uint32_t *dma_raw);
