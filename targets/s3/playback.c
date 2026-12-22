@@ -34,6 +34,7 @@ static struct {
     /* The open track is a stream: filling until enough has come, a
      * redirect or list named the next address, nothing decoded yet. */
     bool streaming, filling, moved, redirect, decoded;
+    bool refused; /* s3_play_refuse */
     uint32_t skip, junk;
     os_folder_t *scan;
     size_t names;
@@ -68,8 +69,9 @@ static bool live(void)
 
 void s3_play_time(int64_t now) { p.now = now; }
 bool s3_play_scanning(void) { return p.scan != NULL; }
-/* No caller in the product yet, so the linker drops it. */
+/* No caller in the product yet, so the linker drops both. */
 bool s3_play_open(void) { return p.state.open; }
+void s3_play_refuse(bool refuse) { p.refused = refuse; }
 
 bool s3_play_changed(void)
 {
@@ -172,10 +174,10 @@ static void start(int first, const char *owner, bool compact)
 }
 
 /* Validate before replacing the current list. Addresses need the
- * network source. */
+ * network source. While refused (s3_play_refuse) no list starts. */
 static bool request(const os_track_t *tracks, int count, int first, bool compact, const char *owner)
 {
-    if (p.scan || !tracks || !owner || first < 0 || first >= count || count > OS_TRACKS_MAX ||
+    if (p.refused || p.scan || !tracks || !owner || first < 0 || first >= count || count > OS_TRACKS_MAX ||
         strlen(owner) >= sizeof p.live.owner)
         return false;
     for (int i = 0; i < count; ++i)
@@ -217,15 +219,18 @@ bool os_playing(os_playing_t *out)
     return true;
 }
 
+/* While refused, a paused or finished list does not go on, and no other
+ * track is chosen: either would open a source. What plays goes on, and a
+ * seek only moves within a file that is open. */
 void s3_play_pause(bool pause)
 {
-    if (p.live.count)
+    if (p.live.count && (pause || !p.refused))
         event(pause ? PLAYER_PAUSE : PLAYER_RESUME, 0);
 }
 
 void s3_play_move(int by)
 {
-    if (p.live.count)
+    if (p.live.count && !p.refused)
         event(PLAYER_STEP, by % p.live.count);
 }
 
@@ -273,6 +278,8 @@ void s3_play_forget(void)
 
 void s3_play_scan(void)
 {
+    if (p.refused)
+        return;
     s3_play_stop();
     p.names = 0;
     p.scan = os_folder_open("/music");
@@ -286,7 +293,7 @@ static void scan(void)
     if (p.tracks.count == OS_TRACKS_MAX || !os_folder_next(p.scan, &e)) {
         bool ok = p.tracks.count == OS_TRACKS_MAX || os_error() == OS_OK;
         s3_play_cancel_scan();
-        if (ok && p.tracks.count) {
+        if (ok && p.tracks.count && !p.refused) {
             start(0, "", true);
             s3_play_pause(true);
         }

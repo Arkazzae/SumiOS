@@ -29,6 +29,7 @@
 #include "tls_chain.h"
 #include "lockstep.h"
 #include "svc_posix.h"
+#include "idle.h"
 #include "../app.h"
 #include "../card/files.h"
 #include "../fiber.h"
@@ -574,17 +575,26 @@ bool s3_stream_read(uint32_t position, void *data, size_t count)
     return false;
 }
 
-/* The /music scan is never asked for here. */
+/* A /music of one file, only for the scan of the refusal case. */
+static struct {
+    bool there;
+    unsigned opened, read;
+} music;
+
 os_folder_t *os_folder_open(const char *path)
 {
     (void)path;
-    return NULL;
+    ++music.opened;
+    music.read = 0;
+    return music.there ? (os_folder_t *)&music : NULL;
 }
 bool os_folder_next(os_folder_t *folder, os_entry_t *entry)
 {
     (void)folder;
-    (void)entry;
-    return false;
+    if (music.read++)
+        return false;
+    *entry = (os_entry_t){.name = "a.mp3"};
+    return true;
 }
 void os_folder_close(os_folder_t *folder)
 {
@@ -746,10 +756,11 @@ static uint32_t reference(uint32_t samples)
     return h;
 }
 
+static uint8_t lent_page[65536] __attribute__((aligned(16)));
+
 static void lend(size_t size)
 {
-    static uint8_t page[65536] __attribute__((aligned(16)));
-    svc_room_lend(page, size);
+    svc_room_lend(lent_page, size);
 }
 
 /* Stop, wait for the fiber to leave, then take the page back. */
@@ -1164,6 +1175,134 @@ static void nami(void)
     finish();
 }
 
+static bool no_tasks(void)
+{
+    return !svc_tasks_step(run.now) && !svc_room_stats().leases;
+}
+
+/* s3_play_refuse, as a take of the arena uses it (arena.c): while set no
+ * list and no scan starts and nothing paused or finished goes on, what
+ * plays is left as it is, and after the stop the stream's fiber lets
+ * everything go by the pool's own steps. */
+static void refusal(void)
+{
+    static const os_track_t other = {.source = "http://radio.example.test/plain", .title = "Other"};
+
+    fresh("cbr128", 16000, 48000, 1000, 777);
+    lend(RADIO_PAGE);
+    CHECK(play_one("http://radio.example.test/icy", "Live"));
+    CHECK(play_for(4000, playing));
+    s3_play_refuse(true);
+    music.there = true;
+    CHECK(!os_play(&other, 1, 0));
+    CHECK(!os_play_compact(&other, 1, 0));
+    CHECK(!s3_play_list(&other, 1, 0, true, "nami"));
+    s3_play_scan();
+    CHECK(!s3_play_scanning());
+    CHECK_EQ(music.opened, 0);
+    os_step(1);
+    CHECK(s3_play_open() && playing());
+    CHECK(!strcmp(s3_play->title, "Test Radio") && !strcmp(s3_play->owner, "radio"));
+    CHECK(play_for(3000, NULL));
+    CHECK(playing() && !run.underruns);
+    CHECK_EQ(run.hash, reference(run.samples));
+    CHECK_EQ(shared->connections, 1);
+
+    s3_play_stop();
+    CHECK(!s3_play_open() && !s3_play_pending());
+    CHECK(play_for(3000, no_tasks));
+    CHECK(svc_room_recall());
+    svc_room_stats_t room = svc_room_stats();
+    CHECK_EQ(room.used, 0);
+    CHECK_EQ(room.waiting, 0);
+    CHECK_EQ(room.leases, 0);
+    CHECK_EQ(room.lent, 0);
+    CHECK_EQ(svc_posix_open_count(), 0);
+    CHECK_EQ(held, 0);
+    /* The page is the arena's now: any use of it stops the test. */
+    s3_idle(lent_page, sizeof lent_page);
+    CHECK(!play_one("http://radio.example.test/icy", NULL));
+    s3_play_pause(false);
+    s3_play_move(1);
+    s3_play_seek(3);
+    CHECK(play_for(3000, NULL));
+    CHECK(!s3_play_open() && !s3_play_pending() && !s3_play->count);
+    CHECK_EQ(shared->connections, 1);
+    s3_busy(lent_page, sizeof lent_page);
+
+    /* Refusal lifted: the same music again, sample for sample. */
+    s3_play_refuse(false);
+    fresh("cbr128", 16000, 48000, 1000, 777);
+    lend(RADIO_PAGE);
+    CHECK(play_one("http://radio.example.test/icy", "Live"));
+    CHECK(play_for(4000, playing));
+    CHECK(play_for(3000, NULL));
+    CHECK(playing() && !run.underruns);
+    CHECK(run.samples > 2 * PLAYER_RATE);
+    CHECK_EQ(run.hash, reference(run.samples));
+
+    /* What plays can still be paused. Paused, its connection still open, it
+     * does not go on. */
+    s3_play_refuse(true);
+    s3_play_pause(true);
+    CHECK_EQ(s3_play->state, OS_PAUSED);
+    s3_play_pause(false);
+    os_pause(false);
+    CHECK_EQ(s3_play->state, OS_PAUSED);
+    s3_play_refuse(false);
+    s3_play_pause(false);
+    CHECK(play_for(4000, playing));
+    finish();
+
+    /* A list that broke does not start again, and takes no other track. */
+    fresh("cbr128", 0, 0, 0, 1000);
+    lend(RADIO_PAGE);
+    CHECK(play_one("http://radio.example.test/missing", NULL));
+    CHECK(play_for(3000, broken));
+    s3_play_refuse(true);
+    s3_play_pause(false);
+    s3_play_move(1);
+    CHECK(play_for(2000, NULL));
+    CHECK(broken() && !s3_play_open() && !s3_play_pending());
+    CHECK_EQ(shared->connections, 1);
+    s3_play_refuse(false);
+    s3_play_pause(false);
+    CHECK(play_for(3000, broken));
+    CHECK_EQ(shared->connections, 2);
+    finish();
+
+    /* A lost stream that waits to connect again: the stop ends that. */
+    fresh("cbr128", 16000, 48000, 1000, 777);
+    shared->drop_after = 40000;
+    lend(RADIO_PAGE);
+    CHECK(play_one("http://radio.example.test/drop", NULL));
+    CHECK(play_for(15000, waiting));
+    s3_play_refuse(true);
+    s3_play_stop();
+    CHECK(play_for(10000, NULL));
+    CHECK(!s3_play_open() && !s3_play_pending());
+    CHECK_EQ(shared->connections, 1);
+    s3_play_refuse(false);
+    finish();
+
+    /* A scan that was reading the card when the refusal came makes no list. */
+    music.there = true;
+    s3_play_scan();
+    CHECK(s3_play_scanning());
+    s3_play_refuse(true);
+    for (int i = 0; i < 4; ++i)
+        s3_play_step();
+    CHECK(!s3_play_scanning() && !s3_play->count && !s3_play_open());
+    s3_play_refuse(false);
+    s3_play_scan();
+    for (int i = 0; i < 4; ++i)
+        s3_play_step();
+    CHECK(!s3_play_scanning() && s3_play->count == 1);
+    CHECK_EQ(s3_play->state, OS_PAUSED); /* a file, never started: no sound */
+    s3_play_stop();
+    music.there = false;
+}
+
 int main(void)
 {
     signal(SIGPIPE, SIG_IGN);
@@ -1224,6 +1363,7 @@ int main(void)
     small_ring("cbr128", 16000);
     small_ring("s320", 40000);
     nami();
+    refusal();
 
     stop_server();
     chain_free(&ca);
