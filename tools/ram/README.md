@@ -81,19 +81,19 @@ functions named here has to keep the rule.
 |---|---|
 | `portal`, `music` | `dispatch_event` calls `s3_play_stop` when it opens the card view. Only `card_key`, the key handler of that view, calls `s3_portal_open`. While the view or the Portal is open, `dispatch_event` returns from their handlers, so no key reaches a player. |
 | `transfer`, `music` | The same, with `s3_transfer_open` and the transfer handler `transfer_key`. |
-| `game`, `wifi` | Nothing yet. No radio driver is linked and no buffer has the flag. |
-| `game`, `ble` | The same. |
-| `game`, `music` | Nothing yet, see below. |
-| `game`, `job-1` | Nothing yet, see below. |
-| `game`, `job-2` | Nothing yet, see below. |
+| `game`, `wifi` | `s3_arena_take` (`targets/s3/arena.c`) hands the arena out only after `s3_wifi_close(S3_WIFI_FOR_ARENA)` has returned true. `s3_arena_give` calls `s3_wifi_open` after it has zeroed it. |
+| `game`, `ble` | Nothing yet. No driver is linked and no buffer has the flag. |
+| `game`, `music` | `s3_arena_take` calls `s3_play_refuse(true)` and `s3_play_stop`, and waits until `s3_play_open` is false. |
+| `game`, `job-1` | `s3_arena_take` calls `svc_tasks_hold`, `svc_vpn_pause`, `svc_tasks_end` until no task lives and `svc_stack_drop`, and waits until the heap blocks, the connections, the leases and the TCP handles are free. |
+| `game`, `job-2` | The same. |
 
 The first pair holds only while the Portal has no app windows. With them a paired browser can start an
 album through `play_nami` while the Portal is open. Remove the pair before that is linked.
 
-`game` means an app that asks for the large arena. No such app exists, so no buffer has the flag today
-and nothing is shared because of these pairs. Whoever adds the first one must enforce the rules when it
-opens: stop the player and end or wait for the service jobs before the arena is used. A music player or
-a job started by an earlier app otherwise lives on into the game.
+`game` means an app that asks for the large arena, `arena` in the plan. The arena lies over the memory
+of the player, the service jobs, Wi-Fi and the app page, so it is taken with `s3_arena_take` before
+the app opens and given back with `s3_arena_give` after it has closed. No app takes it yet, and
+nothing in the system calls either.
 
 ## Output
 
@@ -115,9 +115,12 @@ Link with `-T ram_plan.ld` before `-T ram.ld`, so that the plan takes its input 
   input patterns the build's running number is one to three digits, and a directory must stand in
   front of the object name. A size assert stops the link if a buffer changed, is gone, was aligned
   higher than `align` or was matched twice.
-- A buffer without `symbols` gets the absolute symbol `ram_<name>`, the data-bus address. A code
-  buffer also gets `iram_<name>` on the instruction bus, and only that one if its range has no data
-  bus.
+- A buffer without `symbols` gets the absolute symbol `ram_<name>`, the data-bus address, and
+  `ram_<name>_end`, the first address after it. A code buffer also gets `iram_<name>` on the
+  instruction bus, and only that one if its range has no data bus.
+- An object compiled with the product's `ram_plan.h` can be linked with a plan that `--room` made. A
+  size that `--room` may change, that of a `grow` buffer, is therefore taken from the linker:
+  `ram_<name>_end` minus `ram_<name>`.
 - `ram_plan.h` has `RAM_<NAME>_SIZE` for a static assert, `RAM_PLAN_BUFFERS(X)` with address and size
   of what to clear, and `RAM_DATA_RANGES(X)` with start and end of the data RAM without the holes and
   the buffers with use `code`. Nothing clears a placed buffer unless the program does.
@@ -128,5 +131,5 @@ Link with `-T ram_plan.ld` before `-T ram.ld`, so that the plan takes its input 
 `--write` leaves a file that would not change as it is, and replaces another by a rename, so that a
 compile running next to it never reads half of one.
 
-Both files are build output. The plan has no overlap today. A shared address needs nothing more from
-the linker, as sections never share: what lies over a section is only a symbol.
+Both files are build output. A shared address needs nothing more from the linker, as sections never
+share: what lies over a section, such as the arena, is only a symbol.

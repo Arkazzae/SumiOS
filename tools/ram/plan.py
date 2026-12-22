@@ -507,9 +507,13 @@ def cleared(model, placed):
 
 def outputs(model, placed):
     """A buffer with symbols becomes a section at its address, and a part of the table to clear.
-    One without gets ram_ on the data bus. Code gets iram_ too, on the instruction bus."""
+    One without gets ram_ on the data bus, and ram_..._end behind it. Code gets iram_ too, on the
+    instruction bus."""
     ld = [f"/* {MADE_BY} */", "SECTIONS {"]
-    header = [f"/* {MADE_BY} */", "#ifndef RAM_PLAN_H", "#define RAM_PLAN_H", ""]
+    header = [f"/* {MADE_BY} */",
+              "/* An object compiled with this header can be linked with another plan, so take a size that",
+              " * --room may change from the linker: ram_..._end - ram_... */",
+              "#ifndef RAM_PLAN_H", "#define RAM_PLAN_H", ""]
     for b in model.buffers:
         at, size = placed[b.name]
         symbol = b.name.replace("-", "_")
@@ -530,6 +534,9 @@ def outputs(model, placed):
         for view, where in views:
             ld.append(f"    {view}_{symbol} = 0x{where:08X};")
             header.append(f"extern _Alignas({b.align}) unsigned char {view}_{symbol}[{macro}];")
+            if view == "ram":
+                ld.append(f"    ram_{symbol}_end = 0x{where + size:08X};")
+                header.append(f"extern unsigned char ram_{symbol}_end[];")
         if b.check:
             text = b.check.replace("{at}", f"0x{at:08X}").replace("{end}", f"0x{at + size:08X}")
             ld.append(f'    ASSERT({text}, "ram plan: {b.name} is outside its place")')

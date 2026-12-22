@@ -235,8 +235,9 @@ class Placing(Base):
         self.assertEqual(self.run_tool(files, "--write", str(out))[0], 0)
         ld, header = (out / "ram_plan.ld").read_text(), (out / "ram_plan.h").read_text()
         self.assertEqual([line.strip() for line in ld.splitlines()[1:]],
-                         ["SECTIONS {", "ram_data = 0x3FCF0000;", "iram_early = 0x40374000;",
-                          "ram_late = 0x3FC8F000;", "iram_late = 0x4037F000;", "}"])
+                         ["SECTIONS {", "ram_data = 0x3FCF0000;", "ram_data_end = 0x3FCF0010;",
+                          "iram_early = 0x40374000;", "ram_late = 0x3FC8F000;", "ram_late_end = 0x3FC90000;",
+                          "iram_late = 0x4037F000;", "}"])
         self.assertIn("unsigned char iram_late[RAM_LATE_SIZE];", header)
         self.assertNotIn("ram_early[", header.replace("iram_early[", ""))
         twice = ranges + [span("alias", 0x40378000, 0x100, use=["code"])]
@@ -1134,25 +1135,70 @@ class Shipped(unittest.TestCase):
             if "job-2" in mode:
                 self.assertIn("job-1", mode)
 
+    @staticmethod
+    def shared(placed):
+        """The pairs of buffers that have an address in common, by name."""
+        return [(a, b) for a, b in itertools.combinations(sorted(placed), 2)
+                if placed[a][0] < sum(placed[b]) and placed[b][0] < sum(placed[a])]
+
     def test_plan(self):
-        """Step A of the move: nothing is shared, and the buffers that code still finds by itself stay put."""
+        """Only the arena lies over others, and the buffers that code still finds by itself stay put."""
         model = plan.load(TOOL.parent)
         placed = plan.place(model)
         self.assertEqual(plan.check(model, placed), [])
-        spans = sorted((at, at + size) for at, size in placed.values())
-        for (_, end), (start, _) in zip(spans, spans[1:]):
-            self.assertLessEqual(end, start)
+        buffers = {b.name: b for b in model.buffers}
+        flags = json.loads((TOOL.parent / "buffers.json").read_text())["buffers"]
+        when = {b["name"]: set(b["when"]) for b in flags}
+        under = {a if b == "arena" else b for a, b in self.shared(placed) if "arena" in (a, b)}
+        self.assertEqual([p for p in self.shared(placed) if "arena" not in p], [])
+        for name in under:
+            self.assertFalse({"game", "always"} & when[name], name)
+        self.assertLessEqual({"player-work", "page", "svc-pool", "tcp-work"}, under)
+        # Two linker sections never share, and the arena is none.
+        linked = [n for n, b in buffers.items() if b.symbols]
+        self.assertEqual(self.shared({n: placed[n] for n in linked}), [])
+        self.assertEqual(buffers["arena"].symbols, [])
+        # All of it from behind the stack to the app's pixels, in one piece.
+        self.assertGreaterEqual(placed["arena"][1], buffers["arena"].size)
+        self.assertEqual((placed["arena"][0], sum(placed["arena"])), (sum(placed["stack"]), placed["pixels"][0]))
         self.assertEqual((placed["page"][0], placed["pixels"][0]), (0x3FCC9800, 0x3FCD9800))
+        # GDMA has read this range on a device.
+        low, high = next(r[1:3] for r in plan.load_chip(TOOL.parent)[0] if r[0] == "low")
+        self.assertEqual((placed["strips"][0], placed["i2s-blocks"][0]), (0x3FC88600, 0x3FC8A800))
+        for name in ("strips", "i2s-blocks"):
+            self.assertTrue(low <= placed[name][0] and sum(placed[name]) <= high, name)
         # Spelled out: the holes of the later isolation and the code window are not data.
         header = plan.outputs(model, placed)["ram_plan.h"]
         self.assertEqual(ranges_in(header), [(0x3FC88600, 0x3FC90000), (0x3FCA0000, 0x3FCE9700),
                                              (0x3FCE9C00, 0x3FCEEE34), (0x3FCF0000, 0x3FCF8000)])
+        # The arena for code: two symbols, and their declarations.
+        ld = plan.outputs(model, placed)["ram_plan.ld"]
+        self.assertIn(f"ram_arena = 0x{sum(placed['stack']):08X};\n    ram_arena_end = 0x3FCD9800;\n", ld)
+        self.assertIn("extern unsigned char ram_arena_end[];\n", header)
         # What ram.ld places has a fixed entry that the linker checks, with no gap between data and stack.
-        linked = {b.name: b for b in model.buffers if not b.symbols}
+        linked = {b.name: b for b in model.buffers if not b.symbols and not b.grow}
         self.assertEqual(sorted(linked), ["resident-code", "small-state", "stack"])
         self.assertTrue(all(b.check and b.at is not None for b in linked.values()))
         self.assertEqual(placed["small-state"][0], 0x3FCA0000)
         self.assertEqual(sum(placed["small-state"]), placed["stack"][0])
+
+    def test_arena_with_room(self):
+        """A session with test data still has the size that was declared."""
+        model = plan.load(TOOL.parent)
+        product = plan.place(model)
+        declared = next(b.size for b in model.buffers if b.name == "arena")
+        for room in (1536, 5120):
+            wider, placed = plan.widen(model, product, room)
+            self.assertEqual(plan.check(wider, placed), [])
+            self.assertEqual(plan.check_room(model, product, placed)[1], [])
+            self.assertGreaterEqual(placed["arena"][1], declared)
+            self.assertEqual(sum(placed["arena"]), sum(product["arena"]))
+            # The end stays and the start moves up, by the linker's symbols.
+            before, after = (dict(re.findall(r"(ram_arena\w*) = 0x([0-9A-F]+);", plan.outputs(m, p)["ram_plan.ld"]))
+                             for m, p in ((model, product), (wider, placed)))
+            self.assertEqual(int(after["ram_arena_end"], 16), int(before["ram_arena_end"], 16))
+            self.assertEqual(int(after["ram_arena_end"], 16), sum(product["arena"]))
+            self.assertGreater(int(after["ram_arena"], 16), int(before["ram_arena"], 16))
 
 
 if __name__ == "__main__":
