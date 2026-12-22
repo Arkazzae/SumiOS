@@ -88,7 +88,8 @@ unsigned s3_wifi_holds(void);
 
 /* The shell's requests about Wi-Fi and the network clock: LINK_SCAN,
  * LINK_JOIN, LINK_STOP, LINK_FORGET, LINK_WIFI and LINK_SYNC. False for
- * any other. The password is wiped in either case. */
+ * any other. The password is wiped in either case. LINK_WIFI may stop the
+ * radio, so never call this from a fiber. */
 bool s3_wifi_ask(link_request_t *request);
 /* The switches, kept under the release's names in the store. */
 bool s3_wifi_allowed(void);

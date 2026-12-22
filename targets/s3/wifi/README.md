@@ -25,6 +25,7 @@ It is written from IEEE 802.11-2020, FIPS 180-4, FIPS 197 and RFCs
 | [driver.h](driver.h) | The interface a MAC/PHY driver implements |
 | [mac.c](mac.c), [mac.h](mac.h) | Receive side of the ESP32-S3 MAC: RX ring, sniffer mode, polling |
 | [mac_tx.c](mac_tx.c), [mac_tx.h](mac_tx.h) | Transmit side: one queue, retries, automatic ACK. Empty without `WIFI_MAC_TRANSMIT` |
+| [radio.c](radio.c), [radio.h](radio.h) | The radio for the manager: PHY and receive driver, started in slices |
 | [mac_io.h](mac_io.h) | Register access for both halves |
 
 ## Station
@@ -346,7 +347,8 @@ all from the caller. A build without the switch grows by 0 bytes.
 services can use. It follows the release's radio component: the same
 store keys and bytes, limits, states and texts. It needs `S3_WIFI`, the
 service room in [../svc](../svc/README.md) and a radio described by
-`s3_wifi_radio_t`. No such radio exists yet, so only host tests run it.
+`s3_wifi_radio_t`, which [radio.c](radio.c) provides. Nothing in the shell
+starts it yet.
 
 **When the radio is on.** A service holds the radio while it uses the
 network. A search, a join from settings and the daily clock connection
@@ -388,6 +390,16 @@ says goodbye and ends, and every key is wiped. Without the memory a
 request ends with "Not enough memory for Wi-Fi". When memory is lent again,
 a service that still waits gets its connection.
 
+## Radio
+
+[radio.c](radio.c) powers and calibrates the PHY in slices of 2 ms, one on
+each turn, then starts the receive driver. `stop()` leaves the MAC in
+reset, so that nothing writes to the borrowed memory. No device has shown
+that yet. It is polled. Without
+`-DS3_WIFI_TX=1` it only listens: a search works, a join does not. The
+measurements and choices are in
+[../radio/notes/wifi-driver.md](../radio/notes/wifi-driver.md).
+
 ## Memory
 
 Sizes come from `xtensa-esp32s3-elf-gcc` 15.2 with `-Os`.
@@ -416,7 +428,9 @@ network with the station, so four entries are enough. Then:
 | `manager.c`, code | 7,460 |
 | `manager.c`, static | 140 |
 | Borrowed: station, target and signal table | 5,440 |
-| Borrowed: the driver's ring and state | `radio->memory` |
+| `radio.c`, code | 1,931 |
+| `radio.c`, static | 80 |
+| Borrowed: the driver's ring of 16 buffers and state, `radio->memory` | 26,288 |
 
 ## PBKDF2 cost
 
@@ -460,10 +474,9 @@ of the ladder, 3,328 multiply-adds, is the least a tick can do.
   model, and its PHY power hook does not exist yet.
 * HT rates, A-MPDU, RTS/CTS, more than one queue, rate control and
   hardware CCMP in the transmit driver.
-* The PHY on its own. A lab image still brings it up with Espressif's
-  library.
-* A radio for the manager: `start()`, `stop()` and `ready()` over the MAC
-  driver and the PHY.
+* The radio in the system: who lends its memory, who switches the CPU to the
+  PLL and which random source it gets
+  ([notes](../radio/notes/wifi-driver.md)).
 * WPA3 on a device or against a real access point. Only the simulated one
   has seen it.
 * SAE with other groups than 19, password identifiers, SAE-PK, the 192-bit
@@ -492,6 +505,10 @@ of the ladder, 3,328 multiply-adds, is the least a tick can do.
   networks and random frames in every state. It also feeds the
   supplicant and CCMP exact-size random frames, and messages 3 and
   group messages whose wrapped key data is random but whose MIC is valid.
+* [test_wifi_radio.c](../tests/test_wifi_radio.c): the radio on models of the
+  PHY and the MAC. A failed start, a stop in the middle of one, a ring that
+  overflows, a frame while stopping and a retune with frames in the ring.
+  Built a second time with the transmit driver.
 * [test_wifi_mac.c](../tests/test_wifi_mac.c): the receive driver
   against a model register file and a model DMA engine. It checks the
   start sequence, that no TX register and no address filter enable bit

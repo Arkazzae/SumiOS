@@ -1,0 +1,140 @@
+# The radio under the network manager
+
+[../../wifi/radio.c](../../wifi/radio.c) joins the PHY
+([phy.md](phy.md)) and the receive driver ([wifi-mac.md](wifi-mac.md)) into
+the `s3_wifi_radio_t` of [../../wifi/manager.h](../../wifi/manager.h). This
+file holds the choices and the numbers behind them. The tags are those of
+wifi-mac.md: [measured] on a device, with the run's folder in the lab,
+[static] from code or a toolchain, [hypothesis] not yet seen on a device.
+Numbers from the host's register model or a calculation are hypotheses and
+say so.
+
+The driver has run against register models only. The parts under it have run
+on a device.
+
+## Start
+
+| Step | Time |
+| --- | --- |
+| `phy_start`, with a wait of 92 ms for the temperature sensor | 126 ms [measured, 20261222-033842-ob-n1] |
+| `phy_start` since that wait is fixed, of which the DC loop takes 24 | 34 ms [hypothesis, the difference] |
+| `wifi_mac_start` | 58 us [measured, 20261222-033842-ob-n1] |
+
+A turn of 34 ms would be seen on the screen and heard in the player, so the
+start is cut into slices of 2 ms, one on each turn. The manager calls it
+every 2 ms, so a start takes about 17 turns and 70 ms
+[hypothesis, calculated].
+
+The PHY code is not split into states. It runs on a fiber, and its 4 KiB
+stack lies in the receive buffers, which nobody uses before the MAC starts.
+The PHY code stays as it was measured, and the start costs no memory.
+
+A slice may end only where no other user of a shared register can be hurt:
+
+* in a delay of the PHY code;
+* after 64 reads of one register in a row, which is a wait for the hardware.
+
+The PHY code changes shared registers by reading them and writing them back,
+and neither place lies between the two. A wait on the analog bus does not
+count: a command is on its way there, and the battery reading and the random
+source use the same bus.
+
+## Stop
+
+1. Baseband off.
+2. Receiving off.
+3. MAC into reset, where it stays. The end of a reset turns receiving on
+   with an old ring base (wifi-mac.md, section 11), so the next PHY start ends this one.
+4. PHY off.
+
+That a MAC in reset writes nothing more to memory is a [hypothesis] until a
+device has shown it. The Wi-Fi power domain stays on.
+
+`stop()` in the middle of a start cancels the fiber. It must not be called
+from a fiber. `s3_wifi_ask` with `LINK_WIFI` off leads there, and so does
+`s3_wifi_recall`: call both from the scheduler's stack.
+
+Before `phy_start` turns the baseband on, the driver turns receiving off. If
+that does not hold, the baseband stays off and the start fails with
+`S3_RADIO_NOT_QUIET`.
+
+## Search
+
+The manager's search was already passive: `LINK_SCAN` sends nothing, and the
+station's own scan ignores a refused probe request and goes on listening. A
+join that cannot send ends as out of reach.
+
+* A dwell of 120 ms starts with the retune. A retune takes 1 to 2 ms
+  [hypothesis, calculated], so at least 117 ms are left for a beacon every 102.4 ms.
+* Of the beacons sent during 21 dwells of 8 s, 99.5 % and 99.8 % arrived for
+  two networks at -75 dBm, and 98.6 % and 96.4 % for two at -79 dBm
+  [measured, 20261222-041114-left-1]. A search hears one or two beacons of a network, so it should
+  miss one in reach in at most a few of 100 searches.
+* A network without a name is not listed. The manager keeps the channel, and
+  asks by name there when it joins, which needs a transmitter.
+* On the last turn of a dwell frames may still wait in the ring. The search
+  now empties it, for at most 20 ms, before it leaves the channel. The MAC
+  driver keeps the channel of frames that wait over a retune.
+* Between searches nobody empties the ring. The next search begins with up to
+  16 old frames, at most 30 s old, from the last channel.
+
+## Interrupt or polling
+
+Polling. The CPU is held for 13 ms by a picture sent as strips by DMA, for 26
+ms by a whole picture from the CPU and for 33 ms by strips without DMA
+(measured with the display driver, 2026-12-22). Loss in percent, for random arrivals, a CPU held half of the time
+and 8 frames taken every 2 ms in the other half
+[hypothesis, calculated]:
+
+| Frames a second | Held | 8 buffers | 16 | 32 |
+| --- | --- | --- | --- | --- |
+| 60 | 33 ms | 0.0 | 0.0 | 0.0 |
+| 240 | 13 ms | 0.4 | 0.0 | 0.0 |
+| 240 | 33 ms | 9.0 | 0.1 | 0.0 |
+| 500 | 13 ms | 7.9 | 0.0 | 0.0 |
+| 500 | 26 ms | 23.2 | 2.8 | 0.0 |
+| 500 | 33 ms | 29.6 | 8.1 | 0.0 |
+| 1,000 | 13 ms | 29.1 | 5.3 | 0.0 |
+| 1,000 | 33 ms | 41.7 | 29.6 | 6.7 |
+
+Earlier runs heard 8 to 60 frames a second on a channel, with at most two
+waiting [measured, 20261221-233743-nab-1]. 16 buffers lose nothing there. An interrupt would only
+move frames from the ring to a second buffer, so it needs the memory of the
+larger ring as well. Ask again when data flows: a download is a few hundred
+frames a second, and its sender waits for our answers.
+
+## Memory
+
+Sizes from the Xtensa toolchain [static].
+
+| Item | Bytes |
+| --- | --- |
+| `radio.memory` with 16 buffers | 26,288 |
+| of which descriptors and buffers, 16 x (12 + 1,604) | 25,856 |
+| with 8 buffers | 13,360 |
+| with 32 buffers | 52,144 |
+| `s3_wifi_need()`: the manager's 5,440 bytes and the radio's | 31,728 |
+| `s3_radio_t`, static | 80 |
+| `radio.c`, code | 1,931 |
+
+The descriptors and buffers must be in internal RAM that DMA reaches,
+0x3FC00000 to 0x3FCFFFFF, for the descriptor link is 20 bits wide. The other
+432 bytes need not be, but lie in the same block. The block is aligned to 16.
+
+## What the system must give
+
+* **Clock.** The CPU must run from the PLL, or the start fails with
+  `S3_RADIO_BAD_CLOCK`: only then is the APB clock 80 MHz. The native system
+  keeps the clock the boot ROM set. Who switches it is not decided. It also
+  changes the timing of SPI, I2S and `s3_ticks_us`.
+* **Random.** `vault_random` fits the hook. It reaches the analog bus through
+  two routines of the boot ROM, at 0x40005D54 and 0x40005D6C, whose addresses
+  lie among the ROM's radio routines [static]. The analog access of the PHY
+  code could take their place. A search needs no random source.
+* **One owner.** The PHY serves Wi-Fi or Bluetooth, not both.
+
+## Transmitting
+
+Without `S3_WIFI_TX`, `send()` returns false and `radio.o` names no function
+of the transmit driver, which [../../tests/wifi_quiet.py](../../tests/wifi_quiet.py)
+checks. With the switch the driver runs against a model only.
