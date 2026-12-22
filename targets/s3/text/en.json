@@ -109,5 +109,19 @@
   "card_stopped": "Stopped. Unsaved work is lost.",
   "card_restarted": "Restarted after an error.",
   "card_last_error": "E  Last error",
-  "card_error_note": "Copy into a bug report"
+  "card_error_note": "Copy into a bug report",
+  "card_ask": "asks to contact these servers:",
+  "card_ask_again": "changed and asks to contact:",
+  "card_ask_server": "a server you set",
+  "card_ask_new": "new",
+  "card_ask_login": "account",
+  "card_ask_both": "new, account",
+  "card_ask_allow": "Allow contact over the internet?",
+  "card_ask_account": "Set its account in the USB Portal",
+  "card_ask_sent": "account: it gets your login now",
+  "card_ask_no_card": "No microSD card to save your answer",
+  "card_ask_broken": "Account file damaged, see the Portal",
+  "card_ask_unsaved": "Not saved. Check the microSD card.",
+  "card_ask_yes": "Enter  Allow",
+  "card_ask_no": "Esc  Open without"
 }

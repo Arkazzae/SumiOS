@@ -8,6 +8,7 @@
 #include "sumios/http.h"
 #include "sumios/weather.h"
 #include "settings.h"
+#include "../consent.h"
 #include <string.h>
 
 int os_request(const char *action, const void *input, size_t length, size_t limit)
@@ -49,6 +50,29 @@ bool os_account(const char *field, char *out, size_t capacity)
         out[0] = 0;
     return false;
 }
+
+#ifndef HOST /* The preview draws the page, see tests/consent_preview.h. */
+/* An app that can ask nothing starts without a question. */
+bool s3_consent_due(const os_app_t *app, const os_package_t *package, int64_t now)
+{
+    (void)app;
+    (void)package;
+    (void)now;
+    return false;
+}
+
+void s3_consent_draw(gfx_surface_t *s)
+{
+    (void)s;
+}
+
+bool s3_consent_key(desktop_t *d, const os_key_t *event)
+{
+    (void)d;
+    (void)event;
+    return false;
+}
+#endif
 
 /* The Portal's list of accounts is empty in such a build. */
 int settings_apps(uint8_t *memory, size_t room, size_t at)

@@ -109,5 +109,19 @@
   "card_stopped": "Przerwano. Utracono niezapisane dane.",
   "card_restarted": "Uruchomiono ponownie po błędzie.",
   "card_last_error": "E  Ostatni błąd",
-  "card_error_note": "Przepisz do zgłoszenia błędu"
+  "card_error_note": "Przepisz do zgłoszenia błędu",
+  "card_ask": "prosi o połączenie z serwerami:",
+  "card_ask_again": "po zmianie prosi o połączenie z:",
+  "card_ask_server": "serwer, który ustawisz",
+  "card_ask_new": "nowy",
+  "card_ask_login": "konto",
+  "card_ask_both": "nowy, konto",
+  "card_ask_allow": "Zezwolić na kontakt przez internet?",
+  "card_ask_account": "Konto ustawisz w Portalu USB",
+  "card_ask_sent": "konto: dostanie dane logowania",
+  "card_ask_no_card": "Brak karty microSD na zapis zgody",
+  "card_ask_broken": "Uszkodzony plik konta, patrz Portal",
+  "card_ask_unsaved": "Nie zapisano. Sprawdź microSD.",
+  "card_ask_yes": "Enter  Zezwól",
+  "card_ask_no": "Esc  Otwórz bez zgody"
 }
