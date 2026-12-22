@@ -408,7 +408,9 @@ driver, runs the manager as one task and gives both what they need. The
 runtime arms the task, tells it when the display goes dark and logs its
 lines. The shell's requests go through it. The rows for Wi-Fi stay hidden:
 `-DS3_WIFI_SHOWN` shows them in a lab build, together with those of the
-store, Bluetooth and the Portal, which nothing answers.
+store, Bluetooth and the Portal, which nothing answers. While they are
+hidden the radio stays off, also if the release's settings have Wi-Fi on, for
+nobody could switch it off. The stored switches and networks are not changed.
 
 **Memory.** A buffer of its own, 31,728 bytes, that the radio's DMA reaches.
 The app page is not touched: an app, the card, a file transfer or the Portal

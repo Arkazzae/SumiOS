@@ -8,6 +8,10 @@
  * Wi-Fi switch is on and nobody has closed it. Closing works at once from
  * any state, also in the middle of a start.
  *
+ * Without S3_WIFI_SHOWN nobody can see or change the Wi-Fi switch. Then the
+ * radio stays off whatever the store says, and the stored switches and
+ * networks stay as they are.
+ *
  * All calls are for the scheduler's stack. s3_wifi_close may also come from
  * a service fiber; it then takes effect on the next turn. */
 #pragma once
@@ -32,8 +36,11 @@ void s3_wifi_system_run(void *context, uint32_t now);
 void s3_wifi_system_arm(s3_task_t *task, uint32_t now);
 
 /* Forward every request of the shell. False for one that is not about
- * Wi-Fi, and on a fiber. The password is wiped in any case. */
+ * Wi-Fi, on a fiber, and while the rows are hidden. The password is wiped
+ * in any case. */
 bool s3_wifi_system_ask(link_request_t *request);
+/* The shell's switch for the automatic clock, after any change of settings. */
+void s3_wifi_system_clock(bool automatic);
 
 /* The display went dark, or is back. In the dark the radio stays on only
  * for a service that holds it, or to finish joining. */

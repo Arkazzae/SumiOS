@@ -13,6 +13,7 @@ import tempfile
 
 ROOT = Path(__file__).resolve().parents[3]
 MANAGER, NET, FRAME, SYSTEM = "wifi/manager.c", "svc/net.c", "wifi/frame.c", "svc/system.c"
+TASK = "wifi/system.c"  # Its own test sees it: the build with the rows hidden.
 
 MUTANTS = [
     ("radio never goes off", MANAGER, "if (w.linger_on && past(w.linger))\n        w.linger_on = false;",
@@ -67,15 +68,23 @@ MUTANTS = [
     ("header read after it is overwritten", FRAME, "header(out, WIFI_DATA, bssid, head + 6, head, sequence)",
      "header(out, WIFI_DATA, bssid, ether + 6, ether, sequence)"),
     ("services do not hold the radio", SYSTEM, "    s3_wifi_hold();", ""),
+    ("stored switch starts a hidden radio", TASK, "    if (!shown)\n        s3_wifi_keep_off();\n", ""),
+    ("hidden rows still answer", TASK, "if (!shown || s3_fiber_self())", "if (s3_fiber_self())"),
+    ("other settings change the hidden clock switch", TASK,
+     "    if (shown)\n        s3_wifi_clock(", "        s3_wifi_clock("),
 ]
 
 
-def build(tree):
-    return subprocess.run(["make", "-C", str(tree), "build/host/wifi_manager_bridge"],
+def build(tree, name):
+    program = "test_s3_wifi_hidden" if name == TASK else "wifi_manager_bridge"
+    return subprocess.run(["make", "-C", str(tree), f"build/host/{program}"],
                           stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
 
 
-def passes(tree):
+def passes(tree, name):
+    if name == TASK:
+        return subprocess.run([tree / "build/host/test_s3_wifi_hidden"], stdout=subprocess.DEVNULL,
+                              stderr=subprocess.PIPE, text=True, timeout=900)
     test = [sys.executable, "-BS", str(tree / "targets/s3/tests/test_wifi_manager.py"),
             str(tree / "build/host/wifi_manager_bridge"), "-f"]
     return subprocess.run(test, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True,
@@ -98,14 +107,15 @@ def main():
             if name:
                 assert text.count(old) == 1, (what, text.count(old))
                 path.write_text(text.replace(old, new))
-            made = build(tree)
+            made = build(tree, name)
             if made.returncode:
                 sys.exit(f"{what}: does not build\n{made.stderr[-2000:]}")
-            result = passes(tree)
+            result = passes(tree, name)
             if name:
                 path.write_text(text)
                 failed = [line for line in result.stderr.splitlines() if line[:5] in ("FAIL:", "ERROR")]
-                caught = failed[0].split()[1] if failed else "the bridge" if result.returncode else None
+                other = "test_wifi_system.c" if name == TASK else "the bridge"
+                caught = failed[0].split()[1] if failed else other if result.returncode else None
                 print(f"{what}: {'caught by ' + caught if caught else 'NOT CAUGHT'}", flush=True)
                 survivors += not caught
             else:

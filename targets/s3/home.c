@@ -338,7 +338,7 @@ bool s3_home_key(desktop_t *d, os_key_t key)
     if (shell_changed(&shell)) {
         save(d);
 #ifdef S3_WIFI
-        s3_wifi_clock(shell.settings.automatic);
+        s3_wifi_system_clock(shell.settings.automatic);
 #endif
     }
     if (!device && shell_device_shown(&shell)) {

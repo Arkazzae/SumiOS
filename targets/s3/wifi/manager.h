@@ -94,6 +94,9 @@ unsigned s3_wifi_holds(void);
  * any other. The password is wiped in either case. LINK_WIFI may stop the
  * radio, so never call this from a fiber. */
 bool s3_wifi_ask(link_request_t *request);
+/* Right after the start: stay off until the next one, whatever the stored
+ * switch says. It writes nothing. */
+void s3_wifi_keep_off(void);
 /* The switches, kept under the release's names in the store. */
 bool s3_wifi_allowed(void);
 bool s3_wifi_automatic(void);

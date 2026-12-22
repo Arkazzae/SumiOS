@@ -61,7 +61,7 @@ TESTS   += $(BUILD)/test_s3_wifi_crypto $(BUILD)/test_s3_wifi_sae
 TESTS   += $(BUILD)/test_s3_wifi_frames
 TESTS   += $(BUILD)/test_s3_wifi_station $(BUILD)/test_s3_wifi_mac $(BUILD)/test_s3_wifi_tx
 TESTS   += $(BUILD)/test_s3_phy $(BUILD)/test_s3_phy_tx $(BUILD)/test_s3_wifi_radio
-TESTS   += $(BUILD)/test_s3_wifi_radio_tx $(BUILD)/test_s3_wifi_system
+TESTS   += $(BUILD)/test_s3_wifi_radio_tx $(BUILD)/test_s3_wifi_system $(BUILD)/test_s3_wifi_hidden
 ifneq ($(wildcard targets/s3/wifi/mac_tx.h),)
 TESTS   += $(BUILD)/test_s3_wifi_power
 endif
@@ -733,15 +733,18 @@ $(BUILD)/test_s3_wifi_radio_tx: targets/s3/tests/test_wifi_radio.c $(S3_RADIO) $
 	    targets/s3/wifi/mac_tx.c -lpthread
 
 # Wi-Fi as the runtime sees it: the owner, the memory and every stop, with the
-# real manager and driver on the same models.
-$(BUILD)/test_s3_wifi_system: targets/s3/tests/test_wifi_system.c targets/s3/tests/test_wifi_radio.c \
+# real manager and driver on the same models. Once as a lab build that shows
+# the rows for Wi-Fi, and once as the product, where the radio stays off.
+$(BUILD)/test_s3_wifi_system: S3_WIFI_ROWS := -DS3_WIFI_SHOWN
+$(BUILD)/test_s3_wifi_system $(BUILD)/test_s3_wifi_hidden: \
+                              targets/s3/tests/test_wifi_system.c targets/s3/tests/test_wifi_radio.c \
                               targets/s3/tests/test_phy.c $(S3_RADIO) $(S3_PHY) $(S3_WIFI) $(S3_WIFI_SAE) \
                               $(addprefix targets/s3/,wifi/system.c wifi/manager.c radio/owner.c radio/owner.h \
                               scheduler.c fiber.h clock.h vault.h store.h svc/net.h svc/svc.h) \
                               $(wildcard targets/s3/radio/phy/*.h) $(S3_WIFI_HEADERS) $(HEADERS) tests/test.h
 	@mkdir -p $(@D)
-	$(CC) $(CFLAGS) $(SAN) -DWIFI_SCAN_MAX=4 -o $@ $< $(sort $(S3_RADIO) $(S3_PHY) $(S3_WIFI) $(S3_WIFI_SAE)) \
-	    $(addprefix targets/s3/,wifi/system.c wifi/manager.c radio/owner.c scheduler.c) -lpthread
+	$(CC) $(CFLAGS) $(SAN) $(S3_WIFI_ROWS) -DWIFI_SCAN_MAX=4 -o $@ $< \
+	    $(sort $(S3_RADIO) $(S3_PHY) $(S3_WIFI) $(S3_WIFI_SAE)) $(addprefix targets/s3/,wifi/system.c wifi/manager.c radio/owner.c scheduler.c) -lpthread
 
 $(BUILD)/test_s3_wifi_station: targets/s3/tests/test_wifi_station.c $(S3_WIFI) $(S3_WIFI_SAE) $(S3_WIFI_HEADERS) tests/test.h
 	@mkdir -p $(@D)

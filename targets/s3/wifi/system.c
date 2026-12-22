@@ -38,6 +38,15 @@ extern uint8_t s3_wifi_model_memory[MEMORY]; /* where a test's DMA can write */
 #define buffer s3_wifi_model_memory
 #endif
 
+/* The driver only listens, so a connection never succeeds, and the rows that
+ * would switch Wi-Fi off are hidden. Until both change the radio stays off,
+ * and what the release stored is not touched. */
+#ifdef S3_WIFI_SHOWN
+static const bool shown = true;
+#else
+static const bool shown = false;
+#endif
+
 static struct {
     s3_radio_t radio;
     s3_wifi_radio_t inner, outer; /* the driver's calls, and with the owner around them */
@@ -163,6 +172,8 @@ void s3_wifi_system_start(const s3_radio_port_t *port, link_t *links, uint32_t n
     s.outer.stop = stop;
     s.outer.why = why;
     s3_wifi_start(&s.outer, links, now);
+    if (!shown)
+        s3_wifi_keep_off();
     settle();
 }
 
@@ -191,13 +202,19 @@ void s3_wifi_system_arm(s3_task_t *task, uint32_t now)
 
 bool s3_wifi_system_ask(link_request_t *request)
 {
-    if (s3_fiber_self()) {
+    if (!shown || s3_fiber_self()) {
         vault_wipe(request->password, sizeof request->password);
         return false;
     }
     bool ours = s3_wifi_ask(request);
     settle();
     return ours;
+}
+
+void s3_wifi_system_clock(bool automatic)
+{
+    if (shown)
+        s3_wifi_clock(automatic);
 }
 
 void s3_wifi_dark(bool dark)

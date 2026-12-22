@@ -3,6 +3,9 @@
  * the store are stand-ins, for nothing connects here: the build only
  * listens. test_wifi_manager.py has the connected states.
  *
+ * Built twice: with the rows for Wi-Fi shown, and as the product, where they
+ * are hidden and nothing may start the radio or change the store.
+ *
  * Every way to stop is tried after every turn of a start and of a search. */
 #include "../wifi/system.h"
 #include "../wifi/station.h"
@@ -38,8 +41,10 @@ size_t s3_app_load(const char *id, const char *name, void *data, size_t capacity
     return 0;
 }
 
+static unsigned saves;
 bool s3_app_save(const char *id, const char *name, const void *data, size_t size)
 {
+    saves++;
     (void)id;
     unsigned i = 0;
     while (i < 3 && kept[i].name[0] && strcmp(kept[i].name, name))
@@ -514,8 +519,126 @@ static void refusals(void)
     }
 }
 
+/* ---- The rows are hidden ------------------------------------------------------ */
+
+#ifdef S3_WIFI_SHOWN
+enum { SHOWN = 1 };
+#else
+enum { SHOWN = 0 };
+#endif
+
+typedef struct {
+    int wifi, automatic; /* -1: not stored */
+} stored_t;
+
+/* As the release leaves it: the switches and one known network. */
+static void store(stored_t v)
+{
+    enum { SIZE = 834 };
+    uint8_t known[SIZE] = {1, 1}, wifi = (uint8_t)v.wifi, automatic = (uint8_t)v.automatic;
+    link_name_t *name = (void *)&known[2];
+    name->len = 4;
+    memcpy(name->bytes, "Home", 4);
+    memcpy(&known[2 + sizeof *name], "a password", 10);
+    memset(kept, 0, sizeof kept);
+    s3_app_save("", "known", known, sizeof known);
+    if (v.wifi >= 0)
+        s3_app_save("", "wifi", &wifi, 1);
+    if (v.automatic >= 0)
+        s3_app_save("", "automatic", &automatic, 1);
+}
+
+static void start_with(stored_t v)
+{
+    boot();
+    store(v);
+    const s3_radio_port_t port = {
+        .context = &hw, .read = read_chip, .write = write_chip,
+        .cycles = chip_cycles, .address = chip_address,
+    };
+    memset(&links, 0, sizeof links);
+    s3_wifi_system_start(&port, &links, 0);
+    saves = 0;
+}
+
+/* An hour in turns of 5 ms, with everything that starts the radio or stores
+ * something when the rows are shown. */
+static void hour(void)
+{
+    enum { HOUR = 3600000, MINUTE = 60000 };
+    static const link_ask_t ASKS[] = {LINK_SCAN, LINK_JOIN, LINK_WIFI, LINK_SYNC, LINK_STOP, LINK_FORGET};
+    bool held = false;
+    for (uint32_t t = 0; t < HOUR; t += 5) {
+        s3_wifi_system_arm(&task, t);
+        if (!s3_wait(&task, 1, t))
+            s3_run(&task, 1, NULL, t);
+        unsigned minute = t / MINUTE;
+        if (t % MINUTE == 1000)
+            s3_wifi_dark(minute & 1);
+        if (t % MINUTE == 2000 && minute % 5 == 4) {
+            held ? s3_wifi_release() : s3_wifi_hold();
+            held = !held;
+        }
+        if (t % MINUTE == 3000)
+            CHECK(!ask(ASKS[minute % 6], minute & 1));
+        if (t % MINUTE == 4000)            /* a change of any other setting */
+            s3_wifi_system_clock(minute & 1);
+        if (t % MINUTE == 5000 && minute % 7 == 6) {
+            CHECK(s3_wifi_close(S3_WIFI_FOR_ARENA));
+            s3_wifi_open(S3_WIFI_FOR_ARENA);
+        }
+    }
+    if (held)
+        s3_wifi_release();
+}
+
+static void hidden(void)
+{
+    for (int wifi = -1; wifi < 2; wifi++)
+        for (int automatic = -1; automatic < 2; automatic++) {
+            start_with((stored_t){wifi, automatic});
+            uint8_t before[sizeof kept];
+            memcpy(before, kept, sizeof kept);
+            CHECK(!links.wifi.on);
+            CHECK_EQ(links.wifi.known_count, 1);
+            hour();
+            CHECK_EQ(m.writes, 0);         /* not one register: no start */
+            CHECK_EQ(s3_phy_owner(), S3_PHY_FREE);
+            CHECK(!links.wifi.on);
+            CHECK_EQ(saves, 0);
+            CHECK(!memcmp(before, kept, sizeof kept));
+            char line[S3_WIFI_LINE];
+            CHECK(!s3_wifi_line(line));
+        }
+}
+
+/* The same store in a lab build: the switches do what they say. */
+static void switches(void)
+{
+    for (int wifi = -1; wifi < 2; wifi++) {
+        start_with((stored_t){wifi, 1});
+        CHECK_EQ(links.wifi.on, wifi != 0);
+        for (unsigned i = 0; i < 500; i++)  /* the daily connection */
+            pass();
+        CHECK_EQ(m.writes != 0, wifi != 0);
+        CHECK_EQ(saves, 0);
+        s3_wifi_system_clock(true);
+        CHECK_EQ(saves, 0);
+        s3_wifi_system_clock(false);
+        CHECK_EQ(saves, 1);
+        CHECK(ask(LINK_WIFI, !wifi));
+        CHECK_EQ(saves, 2);
+        CHECK_EQ(links.wifi.on, !wifi);
+    }
+}
+
 int main(void)
 {
+    if (!SHOWN) {
+        hidden();
+        TEST_END();
+    }
+    switches();
     search();
     closers();
     dark();

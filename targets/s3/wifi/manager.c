@@ -980,6 +980,12 @@ void s3_wifi_start(const s3_wifi_radio_t *radio, link_t *links, uint32_t now)
     publish();
 }
 
+void s3_wifi_keep_off(void)
+{
+    w.allowed = false;
+    publish();
+}
+
 size_t s3_wifi_need(void)
 {
     return BLOCK + (w.radio ? w.radio->memory : 0);
