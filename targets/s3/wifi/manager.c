@@ -983,6 +983,7 @@ void s3_wifi_start(const s3_wifi_radio_t *radio, link_t *links, uint32_t now)
 void s3_wifi_keep_off(void)
 {
     w.allowed = false;
+    w.dirty = true;
     publish();
 }
 
