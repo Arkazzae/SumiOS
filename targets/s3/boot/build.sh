@@ -104,7 +104,7 @@ if [ "$#" -eq 1 ]; then
     board_boot "$dir/transfer" --apps --virtual-card boot/input.c boot/transfer.c \
         -Wl,--wrap=s3_transfer_usb
     # The model of the USB controller is large.
-    ram_plan=4608
+    ram_plan=5120
     board_boot "$dir/hid" --apps --virtual-usb boot/hid_session.c \
         -DS3_I2S_TEST -DS3_ADC_TEST -Wl,--wrap=s3_bus_read,--wrap=direct_run
     board_objects=

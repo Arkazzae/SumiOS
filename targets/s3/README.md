@@ -217,7 +217,7 @@ The emulator keeps only bit 0 of the two cache registers, so there the check
 passes and says nothing about the sizes. The product's list of buffers has
 not run on a device until the first start from flash. Of the emulator's
 sessions `session`, `ota`, `transfer` and `hid` use the plan, with 1,536 bytes
-of room for their test data, `hid` 4,608 (`plan.py --room`), which moves the
+of room for their test data, `hid` 5,120 (`plan.py --room`), which moves the
 stack and the music player. `voice`, `vault`, `portal`, `card` and `recovery`
 do not link the service objects, keep the old layout and do not cover the
 plan.
