@@ -1133,7 +1133,7 @@ class Room(Base):
         self.assertEqual(plan.check(wider, placed), [])
         self.assertEqual({n for n in product if placed[n] != product[n]},
                          {"small-state", "stack"} | self.behind_stack(product, 1536))
-        self.assertEqual(placed["small-state"], (0x3FCA0000, product["small-state"][1] + 1536))
+        self.assertEqual(placed["small-state"], (0x3FC96000, product["small-state"][1] + 1536))
         self.assertEqual(placed["stack"], (product["stack"][0] + 1536, product["stack"][1]))
 
 
@@ -1199,7 +1199,9 @@ class Shipped(unittest.TestCase):
         linked = {b.name: b for b in model.buffers if not b.symbols and not b.grow}
         self.assertEqual(sorted(linked), ["resident-code", "small-state", "stack"])
         self.assertTrue(all(b.check and b.at is not None for b in linked.values()))
-        self.assertEqual(placed["small-state"][0], 0x3FCA0000)
+        # The data begins where the resident code ends and leaves no gap above the window.
+        self.assertEqual(placed["small-state"][0], sum(placed["resident-code"]))
+        self.assertEqual(placed["small-state"][0], 0x3FC96000)
         self.assertEqual(sum(placed["small-state"]), placed["stack"][0])
 
     def test_arena_with_room(self):

@@ -188,14 +188,17 @@ a full redraw because other views can overwrite the entire page. The RAM
 and rescue paths keep the small font subset and [tile renderer](../../components/ui/src/tiles.c).
 
 Resident code starts at 0x40380000, with data alias 0x3fc90000, in a window of
-64 KiB. A system with a RAM plan has a smaller one, and the plan gets the rest.
-When resident code no longer fits it, the link stops: take a function out of
-the hot group of [resident.list](boot/resident.list) first, or raise the window
-in [buffers.json](../../tools/ram/buffers.json), where the link takes it from.
-Data starts at 0x3fca0000. The ROM download build has 160 KiB ending
-at 0x3fcc8000. Cold boot can [reuse the loader's memory](boot/loader/README.md)
-after the jump, for a total of 284 KiB ending at 0x3fce7000.
-It holds constants, zeroed BSS, a 64-byte guard on a
+64 KiB, and data starts behind it at 0x3fca0000. A system with a RAM plan has a
+window of 24 KiB, and its data starts where that ends, at 0x3fc96000. The plan
+gives the link both numbers, and the loader takes them from the image, within
+[bounds of its own](boot/loader/README.md#memory-while-loading). When resident
+code no longer fits the window, the link stops: take a function out of the hot
+group of [resident.list](boot/resident.list) first, or raise the window in
+[buffers.json](../../tools/ram/buffers.json) and move the small static data and
+the stack behind it. The ROM
+download build has 160 KiB of data ending at 0x3fcc8000. Cold boot can
+[reuse the loader's memory](boot/loader/README.md) after the jump, up to
+0x3fce7000. The data holds constants, zeroed BSS, a 64-byte guard on a
 64-byte boundary and a 12 KiB downward-growing [stack](#stack). See `ram.map`
 for the USB diagnostic.
 
@@ -328,7 +331,7 @@ sample order, volume and shutdown on hardware before relying on playback.
 
 ### The arena
 
-A large game gets one block of about 214 KiB (`arena` in the plan,
+A large game gets one block of about 254 KiB (`arena` in the plan,
 [arena.c](arena.c); `python3 tools/ram/plan.py` prints its size). It lies over
 the memory of the music player, the service tasks, Wi-Fi and the app page. A
 take, called once a scheduler turn, asks each owner to let go and hands the
