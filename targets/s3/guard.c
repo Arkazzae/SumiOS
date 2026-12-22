@@ -1,6 +1,8 @@
 /* The hang guard on the board. Its first stage is an interrupt on the
- * CPU's NMI, which PS.INTLEVEL and INTENABLE do not hold back: idle.S
- * notes the address and restarts. If the CPU cannot even do that, the
+ * CPU's NMI, which PS.INTLEVEL does not hold back. Whether INTENABLE does
+ * is not verified on the chip, so its bit is set too: idle.S keeps it but
+ * for the 4 ms it may wait. The handler there notes the address and
+ * restarts. If the CPU cannot even do that, the
  * second stage resets the digital core half a second later and the next
  * start knows the cause, the app and the uptime from RTC memory.
  *
@@ -56,6 +58,10 @@ void s3_guard_start(void)
     S3_TG0(0x48) = (1u << 31) | ((uint32_t)INTERRUPT << 29) | (RESET_CORE << 27) | (7u << 15) | (7u << 18);
     S3_TG0(0x60) = 1;
     S3_TG0(0x64) = 0;
+    uint32_t enabled;
+    __asm__ volatile ("rsr.intenable %0" : "=a"(enabled));
+    enabled |= 1u << NMI;
+    __asm__ volatile ("wsr.intenable %0; rsync" :: "a"(enabled));
     s3_guard_passed(&S3_KEPT->run, s3_guard_cycles(), S3_KEPT->run.ms);
     S3_KEPT->run.guarded = true;
 }
