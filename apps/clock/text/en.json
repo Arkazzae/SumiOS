@@ -29,5 +29,16 @@
   "stopwatch": "Stopwatch",
   "lap": "Lap {{index, number}}  {{time}}",
   "take_lap": "Space takes a lap",
-  "reset": "Backspace resets"
+  "reset": "Backspace resets",
+  "tab_pomodoro": "Tab for Pomodoro",
+  "focus": "Focus",
+  "break": "Break",
+  "long_break": "Long break",
+  "blocks": "{{work, number}} and {{rest, number}} min",
+  "block": "{{index, number}} of {{count, number}}",
+  "ends": "ends {{time}}",
+  "start_or_skip": "Enter starts, Space skips",
+  "break_time": "Time for a break",
+  "back_to_work": "Back to work",
+  "plan_done": "All four blocks are done"
 }

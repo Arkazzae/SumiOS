@@ -29,5 +29,16 @@
   "stopwatch": "Stoper",
   "lap": "Okr. {{index, number}}  {{time}}",
   "take_lap": "Spacja zapisuje okrążenie",
-  "reset": "Backspace zeruje"
+  "reset": "Backspace zeruje",
+  "tab_pomodoro": "Tab otwiera Pomodoro",
+  "focus": "Skupienie",
+  "break": "Przerwa",
+  "long_break": "Długa przerwa",
+  "blocks": "{{work, number}} i {{rest, number}} min",
+  "block": "{{index, number}} z {{count, number}}",
+  "ends": "koniec {{time}}",
+  "start_or_skip": "Enter uruchamia, spacja pomija",
+  "break_time": "Czas na przerwę",
+  "back_to_work": "Wracamy do pracy",
+  "plan_done": "Cztery bloki za tobą"
 }

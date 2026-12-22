@@ -2,7 +2,7 @@
   "id": "clock",
   "name": "Clock",
   "names": {"pl": "Zegar"},
-  "version": "1.1.0",
-  "summary": "The time in other cities, a timer and a stopwatch",
+  "version": "1.2.0",
+  "summary": "The time in other cities, a timer, a stopwatch and Pomodoro",
   "icon": "clock.svg"
 }

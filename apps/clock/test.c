@@ -175,12 +175,258 @@ static void stopwatch(void)
     CHECK(!stage_is_open());
 }
 
+static const os_card_t *card_is(const char *title, const char *line, const char *alert, int minutes)
+{
+    const os_card_t *card = stage_home_card();
+    CHECK(card);
+    if (!card)
+        return NULL;
+    CHECK(!strcmp(card->title, title) && !strcmp(card->line, line) && !strcmp(card->alert, alert));
+    CHECK_EQ((card->end - card->start) / 60000000, minutes);
+    return card;
+}
+
+/* What was drawn bit by bit is what it draws at once. */
+static void same_when_drawn_again(void)
+{
+    static uint16_t before[GFX_W * GFX_H];
+    memcpy(before, stage_pixels(), sizeof before);
+    stage_close();
+    stage_open(&app_clock);
+    CHECK(!memcmp(stage_pixels(), before, sizeof before));
+}
+
+static void to_pomodoro(void)
+{
+    stage_close();
+    stage_forget();
+    at(14, 5);
+    stage_open(&app_clock);
+    stage_press(OS_KEY_LEFT, 0);
+}
+
+static void pomodoro(void)
+{
+    /* The stopwatch says where it is until somebody has been there. */
+    to_pomodoro();
+    CHECK(!stage_typing());
+    CHECK(stage_picture("pomodoro-new"));
+    stage_press(OS_KEY_TAB, 0);
+    stage_press(OS_KEY_LEFT, 0);
+
+    /* Letters name it, the arrows set the length of the blocks, from 15 to 50 minutes. */
+    stage_type(" Report");
+    for (int i = 0; i < 9; i++)
+        stage_press(OS_KEY_RIGHT, 0);
+    CHECK(stage_picture("pomodoro-longest"));
+    for (int i = 0; i < 9; i++)
+        stage_press(OS_KEY_LEFT, 0);
+    CHECK(stage_picture("pomodoro-shortest"));
+    stage_press(OS_KEY_RIGHT, 0);
+    stage_press(OS_KEY_RIGHT, 0);
+    stage_type("ss");
+    stage_press(OS_KEY_BACKSPACE, 0);
+    stage_press(OS_KEY_BACKSPACE, 0);
+    CHECK(stage_picture("pomodoro-named"));
+    /* The end of the plan moves on while nothing runs. */
+    at(14, 6);
+    stage_wait(60000);
+    CHECK(stage_picture("pomodoro-minute-later"));
+    at(14, 5);
+
+    /* The background is the block that runs, the strip the whole plan. */
+    stage_press(OS_KEY_ENTER, 0);
+    card_is("Report", "1 of 4", "Time for a break", 25);
+    stage_wait(9 * 60000 + 7300);
+    CHECK(stage_picture("pomodoro"));
+    unsigned drawn = stage_drawn();
+    stage_wait(10000);
+    CHECK(stage_drawn() - drawn <= 10 * 5);
+    same_when_drawn_again();
+    CHECK(stage_home_card());
+    stage_press('x', 0);
+    CHECK(stage_home_card());
+
+    /* The arrows lead away as on the other screens and the block goes on. */
+    stage_press(OS_KEY_LEFT, 0);
+    stage_wait(1000);
+    stage_press(OS_KEY_RIGHT, 0);
+    card_is("Report", "1 of 4", "Time for a break", 25);
+
+    /* Paused, it leaves no card and stands still. */
+    stage_press(OS_KEY_ENTER, 0);
+    CHECK(!stage_home_card());
+    CHECK(stage_picture("pomodoro-paused"));
+    stage_close();
+    stage_wait(3600000);
+    stage_open(&app_clock);
+    CHECK(stage_picture("pomodoro-paused"));
+    stage_press(OS_KEY_ENTER, 0);
+
+    /* One block follows the other on its own while the clock is open, with three tones. */
+    stage_press(OS_KEY_LEFT, 0);
+    stage_wait(16 * 60000);
+    CHECK_EQ(stage_tone(), 1320);
+    CHECK(stage_picture("pomodoro-break"));
+    card_is("Break", "of 5:00", "Back to work", 5);
+    stage_wait(2000);
+    CHECK_EQ(stage_tone(), 0);
+    same_when_drawn_again();
+    stage_wait(5 * 60000);
+    card_is("Report", "2 of 4", "Time for a break", 25);
+    stage_wait(2000);
+
+    /* Space goes to the next block, which runs if this one did. */
+    stage_press(' ', 0);
+    card_is("Break", "of 5:00", "Back to work", 5);
+    stage_press(OS_KEY_ENTER, 0);
+    stage_press(' ', 0);
+    CHECK(!stage_home_card());
+    CHECK(stage_picture("pomodoro-waits"));
+    stage_press(' ', 0);
+    stage_press(' ', 0);
+    stage_press(' ', 0);
+    stage_press(OS_KEY_ENTER, 0);
+    card_is("Long break", "of 15:00", "All four blocks are done", 15);
+    stage_wait(5 * 60000);
+    CHECK(stage_picture("pomodoro-long-break"));
+
+    /* The strip is right also where the number does not reach. */
+    stage_wait(3 * 60000);
+    same_when_drawn_again();
+
+    /* After the long break it is ready for another round, with the same name. */
+    stage_wait(7 * 60000);
+    CHECK(!stage_home_card());
+    CHECK_EQ(stage_tone(), 1760);
+    at(14, 5);
+    stage_press(OS_KEY_UP, 0);
+    CHECK(stage_picture("pomodoro-named"));
+
+    /* Backspace gives a paused one up and leaves the name alone, however long it is held. */
+    stage_press(OS_KEY_ENTER, 0);
+    stage_press(OS_KEY_BACKSPACE, 0);
+    CHECK(stage_home_card());
+    stage_press(OS_KEY_ENTER, 0);
+    stage_hold(OS_KEY_BACKSPACE, 1000);
+    CHECK(stage_picture("pomodoro-named"));
+    stage_press(OS_KEY_ESC, 0);
+    CHECK(!stage_is_open());
+}
+
+/* While the clock is closed the system rings once, and the next block waits for its start. */
+static void pomodoro_closed(void)
+{
+    to_pomodoro();
+    stage_press(OS_KEY_ENTER, 0);
+    stage_wait(1000);
+    stage_close();
+    stage_tone();
+    stage_wait(40 * 60000);
+    stage_open(&app_clock);
+    CHECK(!stage_home_card());
+    CHECK_EQ(stage_tone(), 0);
+    CHECK(stage_picture("pomodoro-break-waits"));
+    stage_press(OS_KEY_ENTER, 0);
+    card_is("Break", "of 5:00", "Back to work", 5);
+
+    /* A plan that was paused, given up and made shorter is still a valid one. */
+    to_pomodoro();
+    for (int i = 0; i < 5; i++)
+        stage_press(OS_KEY_RIGHT, 0);
+    stage_press(OS_KEY_ENTER, 0);
+    stage_press(OS_KEY_ENTER, 0);
+    stage_press(OS_KEY_BACKSPACE, 0);
+    for (int i = 0; i < 7; i++)
+        stage_press(OS_KEY_LEFT, 0);
+    stage_press(OS_KEY_ENTER, 0);
+    stage_close();
+    stage_open(&app_clock);
+    card_is("Focus", "1 of 4", "Time for a break", 15);
+
+    /* After a restart the clock of the device says how much time has passed. */
+    to_pomodoro();
+    stage_press(OS_KEY_ENTER, 0);
+    stage_close();
+    at(14, 15);
+    stage_open(&app_clock);
+    CHECK(stage_picture("pomodoro-restarted"));
+    stage_close();
+
+    /* When it does not know, the block is paused with what was left as the clock closed. Here `now`
+     * was an hour further before the restart. */
+    unsigned char saved[256];
+    int64_t closed[2], end;
+    size_t size = os_load("clock", saved, sizeof saved);
+    memcpy(closed, saved + size - sizeof closed, sizeof closed);
+    closed[0] += 3600000000;
+    closed[1] = 0;
+    memcpy(saved + size - sizeof closed, closed, sizeof closed);
+    os_save("clock", saved, size);
+    size = os_load("pomodoro", saved, sizeof saved);
+    memcpy(&end, saved + 40, sizeof end);
+    end += 3600000000;
+    memcpy(saved + 40, &end, sizeof end);
+    os_save("pomodoro", saved, size);
+    stage_time(NULL);
+    stage_open(&app_clock);
+    CHECK(!stage_home_card());
+    CHECK(stage_picture("pomodoro-lost"));
+    stage_close();
+
+    /* A saved plan that makes no sense starts fresh, and the cities stay. */
+    size = os_load("pomodoro", saved, sizeof saved);
+    saved[1] = 17;
+    os_save("pomodoro", saved, size);
+    at(14, 5);
+    stage_open(&app_clock);
+    CHECK(!stage_home_card());
+    CHECK(stage_picture("pomodoro-new"));
+}
+
+/* There is one card, so only one of the two runs. */
+static void one_at_a_time(void)
+{
+    to_pomodoro();
+    stage_press(OS_KEY_ENTER, 0);
+    stage_wait(60000);
+    stage_press(OS_KEY_LEFT, 0);
+    stage_press(OS_KEY_LEFT, 0);
+    stage_type("1000Tea\n");
+    card_is("Tea", "of 10:00", "Time is up", 10);
+    stage_wait(60000);
+    stage_press(OS_KEY_TAB, 0);
+    stage_press(OS_KEY_TAB, 0);
+    CHECK(stage_picture("pomodoro-for-timer"));
+    stage_press(OS_KEY_ENTER, 0);
+    card_is("Focus", "1 of 4", "Time for a break", 25);
+    stage_press(OS_KEY_LEFT, 0);
+    stage_press(OS_KEY_LEFT, 0);
+    stage_press(OS_KEY_ENTER, 0);
+    card_is("Tea", "of 10:00", "Time is up", 10);
+
+    /* A timer that has rung in the open clock leaves no card for later, and it ends the search for
+     * a city. */
+    stage_press(OS_KEY_TAB, 0);
+    stage_press(OS_KEY_TAB, 0);
+    stage_press(OS_KEY_TAB, 0);
+    stage_press(OS_KEY_ENTER, 0);
+    stage_type("Os");
+    stage_wait(9 * 60000 + 1000);
+    CHECK(!stage_home_card());
+    CHECK_EQ(stage_tone(), 1760);
+    stage_press('a', 0);
+    stage_press(OS_KEY_TAB, 0);
+    CHECK(!stage_typing());
+}
+
 /* `now` starts again after the device restarts. The clock of the device says how much time passed.
  */
 static void restart(void)
 {
     at(12, 0);
     stage_open(&app_clock);
+    stage_press(OS_KEY_TAB, 0);
     stage_press(OS_KEY_TAB, 0);
     stage_press(OS_KEY_TAB, 0);
     stage_type("1000\n");
@@ -233,6 +479,19 @@ static void polish(void)
     stage_wait(21340);
     stage_press(' ', 0);
     CHECK(stage_picture("pl-stopwatch"));
+
+    stage_press(OS_KEY_TAB, 0);
+    stage_type("Raport");
+    CHECK(stage_picture("pl-pomodoro"));
+    stage_press(OS_KEY_ENTER, 0);
+    card_is("Raport", "1 z 4", "Czas na przerwę", 25);
+    stage_wait(8 * 60000);
+    CHECK(stage_picture("pl-pomodoro-runs"));
+    stage_press(OS_KEY_ENTER, 0);
+    CHECK(stage_picture("pl-pomodoro-paused"));
+    for (int i = 0; i < 7; i++)
+        stage_press(' ', 0);
+    CHECK(stage_picture("pl-pomodoro-waits"));
     stage_close();
 }
 
@@ -241,6 +500,9 @@ int main(void)
     world();
     timer();
     stopwatch();
+    pomodoro();
+    pomodoro_closed();
+    one_at_a_time();
     restart();
     polish();
     TEST_END();
