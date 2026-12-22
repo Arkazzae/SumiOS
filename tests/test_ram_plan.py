@@ -602,6 +602,10 @@ class Map(Base):
         self.assertEqual(compared(275), ["  none"])
         self.assertEqual(compared(500), ["  none"])
         self.assertEqual(compared(274), ["  others: budget 274, map 275, +1"])
+        # 256 bytes that nobody names are a finding of their own, not small static data.
+        files = case([buf("others", 275, rest=True), buf("state", 128, symbols=["*:.bss.st"])],
+                     ranges=[span("ram", BASE, 9000)])
+        self.assertIn("others: 275 bytes", self.run_tool(files, "--map", str(path))[1])
 
     def test_strict(self):
         path = str(self.folder({"primary.map": MAP}) / "primary.map")
