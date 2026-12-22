@@ -22,6 +22,10 @@ void s3_home_stopped(desktop_t *d, const char *app);
 const char *s3_home_name(const char *id); /* As the launcher has it, or `id`. */
 void s3_home_erase_failed(void);
 void s3_home_played(void);
+/* For the Portal, with the clock look, its format, the always-on clock and
+ * the icon style. NULL without the shell. */
+const shell_settings_t *s3_home_settings(void);
+bool s3_home_change(const shell_settings_t *next); /* Those four. */
 #ifdef S3_WIFI
 /* Start Wi-Fi on the shell's lists, once the store and the services run. */
 void s3_home_wifi(uint32_t now);

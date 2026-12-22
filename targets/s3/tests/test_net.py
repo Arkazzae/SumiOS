@@ -440,15 +440,18 @@ class Portal(unittest.TestCase):
         first = ask()
         cities, version = first.pop("cities"), first.pop("version")
         self.assertEqual(first, {"language": "en", "brightness": 7, "volume": 5, "screen_off": 1, "city": 0,
-                                 "accounts": True})
+                                 "face": 0, "icon_style": 0, "clock_24": True, "always_on": False, "accounts": True})
         self.assertEqual((len(cities), cities[0]), (85, "Warsaw"))
         self.assertEqual(json.loads(w.request("/api/settings", b"{}", headers=self.auth).data)["version"], version)
         w.redrawn = False
         for patch in (b"{}", b"x", {"version": version}, {"brightness": 3}, {"version": version, "brightness": 11},
                       {"version": version, "brightness": 0}, {"version": version, "city": 85},
                       {"version": version, "screen_off": 5}, {"version": version, "language": "de"},
-                      {"version": version, "always_on": True}, {"version": version, "brightness": 3, "clock_24": False},
+                      {"version": version, "always_on": 1}, {"version": version, "brightness": 3, "automatic": False},
                       {"version": version, "bluetooth": True}, {"version": version, "wifi": True},
+                      {"version": version, "face": 9}, {"version": version, "face": 7}, {"version": version, "icon_style": 3},
+                      {"version": version, "brightness": 3, "face": 7}, {"version": version, "city": 85, "face": 2},
+                      {"version": version, "always_on": True, "screen_off": 4},
                       b'{"version":%d,"brightness":3}' % version + b" " * 500):
             ask(patch, 400, "bad_request")
         self.assertEqual(w.request("/api/settings", method="POST", headers=self.auth).status, 400)
@@ -467,9 +470,32 @@ class Portal(unittest.TestCase):
         ask({"version": same["version"], "volume": 9}, 409, "conflict")
         now = ask()
         self.assertEqual(now["volume"], 5)
+        # What the shell keeps, by the same rules.
+        new = ask({"version": now["version"], "face": 8, "icon_style": 2, "clock_24": False, "volume": 6})
+        self.assertEqual([new[k] for k in ("face", "icon_style", "clock_24", "always_on", "volume")], [8, 2, False, False, 6])
+        self.assertEqual(new["screen_off"], 4)
+        ask({"version": new["version"], "always_on": True}, 400, "bad_request")
+        new = ask({"version": new["version"], "always_on": True, "screen_off": 0})
+        self.assertEqual((new["always_on"], new["screen_off"]), (True, 0))
+        ask({"version": new["version"], "screen_off": 4}, 400, "bad_request")
+        self.assertEqual(ask(), new)
+        w.command(10)
+        ask({"version": new["version"], "face": 1}, 409, "conflict")
+        now = ask()
+        self.assertEqual((now["face"], now["clock_24"]), (8, True))
+        # The small launcher has none of them.
+        w.command(11)
+        less = ask()
+        self.assertEqual(set(now) - set(less), {"face", "icon_style", "clock_24", "always_on"})
+        ask({"version": now["version"], "volume": 9}, 409, "conflict")
+        ask({"version": less["version"], "face": 1}, 400, "bad_request")
+        self.assertEqual(ask({"version": less["version"], "screen_off": 4})["screen_off"], 4)
+        w.command(11)
+        now = ask()
         # Nothing changes when it cannot be saved.
         w.command(9)
-        ask({"version": now["version"], "volume": 9}, 400, "bad_request")
+        for patch in ({"volume": 9}, {"face": 1}, {"volume": 9, "face": 1}):
+            ask({"version": now["version"], **patch}, 400, "bad_request")
         self.assertEqual(ask(), now)
 
     def test_lock(self):

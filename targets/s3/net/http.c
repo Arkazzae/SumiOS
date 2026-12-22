@@ -5,6 +5,7 @@
  * carries them. Each connection carries one request. */
 #include "internal.h"
 #include "../civil.h"
+#include "../home.h"
 #include "portal/request.h"
 #include "portal/private.h"
 #include "portal/web.h"
@@ -270,30 +271,61 @@ static void status(s3_net_t *net, http_t *h, uint8_t *buffer)
 
 /* --- Settings --- */
 
-/* The rest is the shell's own, or needs a radio. */
 enum {
-    LACKS = 1 << PS_FACE | 1 << PS_ICON_STYLE | 1 << PS_CLOCK_24 | 1 << PS_AUTOMATIC | 1 << PS_ALWAYS_ON |
-            1 << PS_BLUETOOTH | 1 << PS_WIFI,
+    SHELL = 1 << PS_FACE | 1 << PS_ICON_STYLE | 1 << PS_CLOCK_24 | 1 << PS_ALWAYS_ON, /* The shell's own. */
+    RADIO = 1 << PS_AUTOMATIC | 1 << PS_BLUETOOTH | 1 << PS_WIFI, /* Need a radio. */
     PATCH = 512, /* Bytes of a change, with every field. */
 };
 
 /* All the settings in one number: another one means that something changed
  * since the browser read them. */
-static uint32_t edition(const s3_preferences_t *p)
+static uint32_t edition(const s3_preferences_t *p, const shell_settings_t *home)
 {
-    return (uint32_t)!strcmp(p->language, "pl") | (uint32_t)p->brightness << 1 | (uint32_t)p->off << 5 |
-           (uint32_t)p->volume << 8 | (uint32_t)p->city << 12;
+    uint32_t n = (uint32_t)!strcmp(p->language, "pl") | (uint32_t)p->brightness << 1 | (uint32_t)p->off << 5 |
+                 (uint32_t)p->volume << 8 | (uint32_t)p->city << 12;
+    if (home)
+        n |= 1u << 20 | (uint32_t)home->face << 21 | (uint32_t)home->icon_style << 25 |
+             (uint32_t)home->clock_24 << 27 | (uint32_t)home->always_on << 28;
+    return n;
 }
 
-/* A GET, or a POST with its body in the room. preferences.c has the rules. */
+/* Both records or none. preferences.c and home.c have the rules, but for the
+ * one between the two: a screen that never turns off has no always-on clock. */
+static bool change(const portal_settings_t *p, const s3_preferences_t *next, const shell_settings_t *home)
+{
+    const bool shell = p->fields & SHELL;
+    const shell_settings_t before = home ? *home : (shell_settings_t){0};
+    shell_settings_t after = before;
+    if (p->fields & 1 << PS_FACE)
+        after.face = p->value[PS_FACE];
+    if (p->fields & 1 << PS_ICON_STYLE)
+        after.icon_style = p->value[PS_ICON_STYLE];
+    if (p->fields & 1 << PS_CLOCK_24)
+        after.clock_24 = p->value[PS_CLOCK_24];
+    if (p->fields & 1 << PS_ALWAYS_ON)
+        after.always_on = p->value[PS_ALWAYS_ON];
+    if ((p->fields & (1 << PS_SCREEN_OFF | 1 << PS_ALWAYS_ON)) && after.always_on && next->off == 4)
+        return false;
+    if (shell && !s3_home_change(&after))
+        return false;
+    if (s3_preferences_apply(*next))
+        return true;
+    if (shell)
+        s3_home_change(&before);
+    return false;
+}
+
+/* A GET, or a POST with its body in the room. */
 static void settings(s3_net_t *net, http_t *h, uint8_t *buffer)
 {
     s3_preferences_t next = *s3_preferences();
+    const shell_settings_t *home = s3_home_settings();
+    const uint32_t lacks = home ? RADIO : RADIO | SHELL;
     if (h->posted) {
         portal_settings_t p;
-        if (!portal_read_settings(net->room, h->used, &p) || (p.fields & LACKS))
+        if (!portal_read_settings(net->room, h->used, &p) || (p.fields & lacks))
             return error(net, h, buffer, BAD_REQUEST, "bad_request");
-        if (p.value[PS_VERSION] != edition(&next))
+        if (p.value[PS_VERSION] != edition(&next, home))
             return error(net, h, buffer, CONFLICT, "conflict");
         if (p.fields & 1 << PS_LANGUAGE)
             memcpy(next.language, p.value[PS_LANGUAGE] ? "pl" : "en", 3);
@@ -304,18 +336,24 @@ static void settings(s3_net_t *net, http_t *h, uint8_t *buffer)
         for (unsigned i = 0; i < sizeof numbers / sizeof *numbers; ++i)
             if (p.fields & 1 << numbers[i].field)
                 *numbers[i].to = p.value[numbers[i].field];
-        if (!s3_preferences_apply(next))
+        if (!change(&p, &next, home))
             return error(net, h, buffer, BAD_REQUEST, "bad_request");
         net->changed = true;
     }
     portal_settings_t p = {
         .value = {
-            [PS_VERSION] = edition(&next), [PS_LANGUAGE] = !strcmp(next.language, "pl"),
+            [PS_VERSION] = edition(&next, home), [PS_LANGUAGE] = !strcmp(next.language, "pl"),
             [PS_BRIGHTNESS] = next.brightness, [PS_VOLUME] = next.volume,
             [PS_SCREEN_OFF] = next.off, [PS_CITY] = next.city,
         },
-        .lacks = LACKS, .accounts = true,
+        .lacks = lacks, .accounts = true,
     };
+    if (home) {
+        p.value[PS_FACE] = home->face;
+        p.value[PS_ICON_STYLE] = home->icon_style;
+        p.value[PS_CLOCK_24] = home->clock_24;
+        p.value[PS_ALWAYS_ON] = home->always_on;
+    }
     h->from = net->room;
     h->left = portal_settings_json(net->room, ROOM, &p, city_name);
     if (!h->left)

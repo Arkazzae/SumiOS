@@ -150,6 +150,34 @@ static void save(desktop_t *d)
         s3_app_save(S3_SYSTEM_ID, S3_FRESH_KEY, NULL, 0);
 }
 
+/* The Portal's window has four of them, once the first start is done. */
+const shell_settings_t *s3_home_settings(void)
+{
+    return shell.config && shell.settings.done ? &shell.settings : NULL;
+}
+
+/* The clock look, its format, the always-on clock and the icons, in the
+ * record of save. Nothing changes when they are wrong or cannot be saved. */
+bool s3_home_change(const shell_settings_t *next)
+{
+    uint8_t v[FIELDS];
+    if (!s3_home_settings() || next->face >= SHELL_LOOKS || next->face == SHELL_WEATHER ||
+        next->icon_style >= SHELL_ICON_STYLES ||
+        s3_app_load(S3_SYSTEM_ID, S3_HOME_KEY, v, sizeof v) != sizeof v)
+        return false;
+    v[CLOCK_24] = next->clock_24;
+    v[FACE] = next->face;
+    v[ALWAYS_ON] = next->always_on;
+    v[ICON_STYLE] = next->icon_style;
+    if (!s3_app_save(S3_SYSTEM_ID, S3_HOME_KEY, v, sizeof v))
+        return false;
+    shell.settings.clock_24 = next->clock_24;
+    shell.settings.face = next->face;
+    shell.settings.always_on = next->always_on;
+    shell.settings.icon_style = next->icon_style;
+    return true;
+}
+
 static void s3_home_tell(const char *title, text_t body)
 {
     shell_refuse(&shell, &(ui_dialog_t){.title = title, .body = s3_text(body), .choices = {"OK"}});

@@ -26,8 +26,10 @@ plaintext HTTP. Keep the computer's connection sharing turned off.
 4. **Settings** has the brightness, the volume, when the screen turns
    off, the time zone and the language. The keys of the Cardputer change
    the same settings. Whoever saves second is told and loads them again.
-   The clock's look and format, the always-on clock, Bluetooth and Wi-Fi
-   are not shown yet.
+   The clock's look and format, the always-on clock and the icons come
+   from the [shell](../home.c), so they are missing while the small
+   launcher runs. Bluetooth, Wi-Fi and the look with the weather are not
+   shown.
 5. **Settings**, **App accounts** has the
    [accounts of apps](../svc/README.md#accounts-in-the-usb-portal): Mail,
    Nami, News, GitHub, Docker, FTP and SSH, and every app that

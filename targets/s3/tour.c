@@ -28,6 +28,29 @@
 #include "card/apps.h"
 #include "preferences.h"
 
+/* What the Portal changes in the shell is there at the next start, and a
+ * look that this build does not have changes nothing. */
+static bool portal_settings(desktop_t *d)
+{
+    const shell_settings_t *now = s3_home_settings();
+    if (!now)
+        return false;
+    const shell_settings_t before = *now;
+    shell_settings_t next = {.face = SHELL_WEATHER, .icon_style = 2, .clock_24 = !before.clock_24,
+                             .always_on = !before.always_on};
+    if (s3_home_change(&next) || memcmp(now, &before, sizeof before))
+        return false;
+    next.face = SHELL_AGENDA;
+    if (!s3_home_change(&next))
+        return false;
+    s3_home_start(d, false);
+    now = s3_home_settings();
+    return d->shell && now && now->face == SHELL_AGENDA && now->icon_style == 2 &&
+           now->clock_24 == next.clock_24 && now->always_on == next.always_on &&
+           now->city == before.city && !memcmp(now->language, before.language, 3) &&
+           s3_home_change(&before);
+}
+
 /* Simulate a full SD/USB transfer before the shell reclaims this page.
  * The following frames must not depend on the old contents. */
 static bool dirty_page(void)
@@ -452,7 +475,7 @@ bool exercise(desktop_t *d, unsigned step)
     case 82:
         return type(d, "qr") && enter(d, "qr");
     case 83:
-        if (!dispatch(d, GO_HOME))
+        if (!dispatch(d, GO_HOME) || !portal_settings(d))
             return false;
         s3_wall_forget();
         s3_home_start(d, false);

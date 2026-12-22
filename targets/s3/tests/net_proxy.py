@@ -141,8 +141,8 @@ class Relay(socketserver.BaseRequestHandler):
         what = line.split()[1].split("/")[2]
         if what == "code":
             answer = cable.code.decode()
-        elif what in ("update", "card", "volume"):
-            cable.command({"update": 3, "card": 4, "volume": 8}[what])
+        elif what in ("update", "card", "volume", "clock", "small"):
+            cable.command({"update": 3, "card": 4, "volume": 8, "clock": 10, "small": 11}[what])
             answer = True
         elif what == "stats":
             answer = {**stats, "unanswered": cable.unanswered}

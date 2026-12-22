@@ -8,6 +8,7 @@
  * of a frame, and a size under 14 is one of the commands in main. */
 #include "../net/internal.h"
 #include "../civil.h"
+#include "../home.h"
 #include "../preferences.h"
 #include "../store.h"
 #include "../vault.h"
@@ -47,6 +48,21 @@ const char *os_language(void) { return s3_preferences()->language; }
 
 /* The settings, and a store that is full after command 9. */
 static bool store_full;
+
+/* What home.c keeps, or the small launcher runs without it. The desktop's
+ * tour has the real one. */
+static shell_settings_t shell = {.clock_24 = true};
+static bool small;
+const shell_settings_t *s3_home_settings(void) { return small ? NULL : &shell; }
+bool s3_home_change(const shell_settings_t *next)
+{
+    assert(!small);
+    if (next->face == SHELL_WEATHER || store_full)
+        return false;
+    shell = *next;
+    return true;
+}
+
 static uint8_t kept[16];
 bool s3_app_save(const char *id, const char *name, const void *data, size_t size)
 {
@@ -333,6 +349,10 @@ int main(int argc, char **argv)
             assert(s3_adjust(PREF_VOLUME, -1)); /* With the keys of the device. */
         } else if (size == 9) {
             store_full = !store_full;
+        } else if (size == 10) {
+            shell.clock_24 = !shell.clock_24; /* Also with the keys. */
+        } else if (size == 11) {
+            small = !small;
         } else {
             /* With the top bit, one more frame follows in the same block. */
             enum { FIRST = 12 + 8 + 4 * (NCM_FRAMES + 1) };

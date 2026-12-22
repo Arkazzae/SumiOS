@@ -194,8 +194,10 @@ export function makeSettings(body, ctx, first) {
     listAccounts()
   }
 
-  // A device names only the settings it has. A group and a tab without any go too.
+  // A device names only the settings it has. A group and a tab without any go too, and without a
+  // network the look with the weather, SHELL_WEATHER.
   function fit(data) {
+    if (!('wifi' in data)) controls.face.querySelector('[value="7"]')?.remove()
     for (const [key, el] of Object.entries({ ...controls, wifi, vpn })) el.closest('.pref-row').hidden = !(key in data)
     panels.forEach((panel, i) => {
       const groups = [...panel.querySelectorAll('.pref-group')]
