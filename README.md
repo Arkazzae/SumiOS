@@ -8,9 +8,9 @@
 > [!NOTE]
 > **An early version.** It runs 17 apps, plays internet radio, has Wi-Fi and Bluetooth, speaks English and Polish, updates itself from the card or online, and comes back after a crash. [Install it](../../releases) if you like breaking things.
 
-The [ESP-IDF development bundle](docs/aplikacje.md) contains 30 packages. Mail, GitHub, Nami, News, Docker, FTP and SSH connect to their services directly from the Cardputer. Each has a 240 × 135 screen and a [browser window in Portal](docs/portal.md#application-windows). You can close the browser after setting up the accounts. Testing on hardware is still pending.
+The [ESP-IDF development bundle](docs/aplikacje.md) contains 31 packages. Mail, GitHub, Nami, News, Docker, FTP and SSH connect to their services directly from the Cardputer. Each has a 240 × 135 screen and a [browser window in Portal](docs/portal.md#application-windows). You can close the browser after setting up the accounts. Testing on hardware is still pending.
 
-The [native build](targets/s3/README.md#build-and-preview) includes all 30 packages. Its tour opens 28 of them, all but Radio and VPN. They include [Passwords and 2FA](targets/s3/app.md#passwords-and-2fa) with disposable test data and [Keyboard and Mouse](targets/s3/usb/README.md) over USB. The [native USB Portal](targets/s3/net/README.md) pairs with a browser and transfers microSD files. HID and Portal tests use a simulated USB host. The native build has no Bluetooth or Wi-Fi yet, so the 11 apps that need a network stay offline.
+The [native build](targets/s3/README.md#build-and-preview) includes all 31 packages. Its tour opens 29 of them, all but Radio and VPN. They include [Passwords and 2FA](targets/s3/app.md#passwords-and-2fa) with disposable test data and [Keyboard and Mouse](targets/s3/usb/README.md) over USB. The [native USB Portal](targets/s3/net/README.md) pairs with a browser and transfers microSD files. HID and Portal tests use a simulated USB host. The native build has no Bluetooth or Wi-Fi yet, so the 11 apps that need a network stay offline.
 
 ## Screens
 
@@ -73,7 +73,7 @@ On a Cardputer ADV, install the newest [release](../../releases), as the [guide]
 make sim APP=snake
 ```
 
-Build the [native port](targets/s3/README.md) offline with Xtensa GCC, a host C compiler and Python 3. It has its own bootloader, cooperative scheduler and flash store. `make s3` builds the five-tool desktop. `make s3-apps` adds [microSD storage](targets/s3/card/README.md) and [all 30 packages](targets/s3/app.md). Press H on the carousel to set up the SumiOS home screen, search and Settings. The [QEMU tests](targets/s3/boot/README.md) compare the rendered screens, simulate card removal and check persistent data across cold boots.
+Build the [native port](targets/s3/README.md) offline with Xtensa GCC, a host C compiler and Python 3. It has its own bootloader, cooperative scheduler and flash store. `make s3` builds the five-tool desktop. `make s3-apps` adds [microSD storage](targets/s3/card/README.md) and [all 31 packages](targets/s3/app.md). Press H on the carousel to set up the SumiOS home screen, search and Settings. The [QEMU tests](targets/s3/boot/README.md) compare the rendered screens, simulate card removal and check persistent data across cold boots.
 
 ```sh
 make s3

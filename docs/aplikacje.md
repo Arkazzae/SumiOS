@@ -7,7 +7,7 @@ To lokalny zestaw deweloperski dla **M5Stack Cardputer ADV z ESP32-S3 i 8 MB fla
 1. Zrób kopię urządzenia i karty. Sprawdź model, układ partycji oraz plik `SHA256SUMS`. Oba warianty systemu udostępniają nowe funkcje SDK. Starszy system może odrzucić pakiet wymagający tych funkcji.
 2. Jeśli masz już zgodny system, skopiuj zawartość katalogu `apps` z ZIP do `/apps` na microSD. To 13 plików `.app`. Otwórz launcher po włożeniu karty. Przy pierwszym uruchomieniu system kopiuje aplikację do flash. Nie usuwaj istniejących aplikacji, aby zrobić miejsce, dopóki nie sprawdzisz ilości wolnej pamięci.
 3. Przy instalacji firmware wybierz **jeden** katalog w `firmware`. Wariant `ble` zachowuje konsolę USB i korzysta z klawiatury Bluetooth. Wariant `usb-hid` dodaje przewodową klawiaturę i mysz, wyłącza konsolę USB i wyklucza równoczesne użycie wariantu USB Portal. Oba zawierają bootloader, tablicę partycji, inicjalizację OTA i system.
-4. Pełny obraz `apps.bin` jest przeznaczony do instalacji wszystkich 30 aplikacji z tego drzewa. **Zapis obrazu zastępuje partycję aplikacji**, w tym lokalnie zainstalowane pakiety i indeks karty. Pomiń ten krok przy dodawaniu plików z microSD.
+4. Pełny obraz `apps.bin` jest przeznaczony do instalacji wszystkich 31 aplikacji z tego drzewa. **Zapis obrazu zastępuje partycję aplikacji**, w tym lokalnie zainstalowane pakiety i indeks karty. Pomiń ten krok przy dodawaniu plików z microSD.
 
 ### Instalacja deweloperska po USB
 
@@ -17,7 +17,7 @@ W środowisku ESP-IDF 6.1.1, po sprawdzeniu kopii zapasowej, uruchom poniższe p
 python -m esptool --chip esp32s3 -p PORT write-flash "@flash_args"
 ```
 
-Dla nowej instalacji z kompletem 30 aplikacji można w tym samym katalogu dopisać obraz aplikacji do powyższego polecenia. Wybierz wtedy poniższą komendę zamiast pierwszej.
+Dla nowej instalacji z kompletem 31 aplikacji można w tym samym katalogu dopisać obraz aplikacji do powyższego polecenia. Wybierz wtedy poniższą komendę zamiast pierwszej.
 
 ```sh
 python -m esptool --chip esp32s3 -p PORT write-flash "@flash_args" 0x530000 ../../apps.bin
