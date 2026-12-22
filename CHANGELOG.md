@@ -2,7 +2,7 @@
 
 What changed, for people who use SumiOS. Version numbers are explained in [docs/versioning.md](docs/versioning.md).
 
-## 0.1.0-alpha.7 (2026-12-22)
+## 0.1.0-alpha.7 (2026-12-23)
 
 SumiOS for the M5Stack Cardputer ADV, in English and Polish, with 32 apps that open from the device's own memory. Installing replaces everything on the device, so save a backup first with the installer. The microSD card is left alone. This version has no Wi-Fi and no Bluetooth yet, so apps that need the internet cannot fetch anything.
 
