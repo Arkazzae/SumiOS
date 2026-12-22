@@ -1043,8 +1043,8 @@ that exist only for Wi-Fi, the spur filter and the top octet of
 ## Device plan: passive reception
 
 Every step only receives. The main session starts the runs. Runs 1, 2, 4,
-5, 6, 7 and 8 are done and the receiver hears. Run 6 took the place of run 3.
-Run 9 is next.
+5, 6, 7, 8 and 9 are done and the receiver hears. Run 6 took the place of run 3.
+Run 10 is next.
 
 **Images.** Runs 1 to 6 used six lab images in RAM, loaded through the ROM's download
 mode, no flash write. They hold our receive PHY, core.c, a tuning call as
@@ -1066,6 +1066,7 @@ PHY function, a link layer or an active scan.
 | 7. Product | 65 s | Only code of this repository, without any library: see below |
 | 8. Own tuning | 65 s | The core chooses the frequency, from entries of our own: see below |
 | 9. Timed events | 2.5 min | Interrupt, lead, start, window and clock: see below |
+| 10. Windows | 1 min | What a closing window does, and the start again: see below |
 | 3. Leave out | — | Part of run 6 |
 
 The board is reset once after each run and the installed firmware must
@@ -1310,9 +1311,9 @@ one board, one start). Every line of the rule was met:
   follow the core, so a driver cannot ask the module where it is.
 - The module is busy for 962 µs in an event that the core tunes, and not at all
   in one that software tuned. It starts 795 to 801 µs after the poll that
-  programmed the event. With bits 19:16 at 4 it was once busy for 1,197 µs. How much of this the receiver is deaf is not known. A
-  scan with 100 ms per channel does not notice. A connection with a window of
-  a few hundred µs would, so run 9 measures it.
+  programmed the event. With bits 19:16 at 4 it was once busy for 1,197 µs.
+  A scan with 100 ms per channel does not notice. A connection with a window of
+  a few hundred µs could, so run 9 measured whether the receiver is deaf then. It is not.
 - Every search took 810 to 856 µs, 85 of 85 at the first try. The fill of 42 entries
   took 35.4 ms.
 - Lines between five searched frequencies were at most 1.0 codes off. This was one start
@@ -1325,7 +1326,7 @@ for a cap search any more. The caller calls `phy_hop_fill` once per `phy_start`.
 scan needs only 2404, 2428 and 2482 MHz. `ble_scan_start` refuses while bit 25 of
 `0x6000E0C4` is set. That proves that the core owns the channel, not that
 the three entries are there: `phy_tune` clears the bit with only its own channel stored.
-The module is still busy at every step, so the scan is probably as deaf between channels as before.
+The module is still busy at every step, but run 9 shows that this costs no reception.
 
 Run 9 prepares the driver for connections: step 3 in
 [From the receiver to a connection](#from-the-receiver-to-a-connection). It only receives.
@@ -1368,6 +1369,72 @@ within 2 µs over the second. Each answer then stands alone:
 Two limits. This is the format of a scan, 8. Whether a connection, 3, reads the
 window in the same way cannot be seen without transmitting. And no flash is written while it
 runs, so the longest interrupt delay of the real system stays open.
+
+**Run 9 counts, with START and WINDOW open** (`20261222-053316-timed`, `[measured]`,
+code of `825257d5`, one board, one start):
+
+| Answer | Measured |
+| --- | --- |
+| Interrupt | 128 of 128 targets, awake and in `waiti`. The handler runs 0.10 µs before to 0.33 µs after the target |
+| Lead | 155 µs ran 16 of 16, 150 µs 0 of 16. The fetch is set to 150 µs. |
+| Late events | At all eleven leads from 150 µs down: no interrupt at all, and the entry in state 1 3 ms after its end. That is not 6, skipped. The core never said that it gave up |
+| Hearing | PDUs that begin in the first 0.1 ms after the start: 18 when software tuned, 25 when the core did, 16 when it hopped. The means of all bins are 20, 20 and 17. A deaf time of 0.1 ms would leave none |
+| Clock | 11.7 ± 1.6 ppm fast against network time |
+| Timestamp | The fine count runs down. The interrupt comes 2.0 to 3.1 µs after a packet's last bit |
+| End | 59.1 to 60.2 µs before start + duration, for 292 events on one channel, and up to 54.9 µs before it when the channel changed |
+
+- **The 962 µs of the hop module are not deaf time.** What is bounded is the time
+  after the *start* of an event, and only to 0.1 ms. The core tunes before the
+  start. Between receiving and sending it applies its step (bits 23:20 against
+  19:16 of `0x6000E0C4`) inside T_IFS. No receive-only run can see that.
+- **A late event is silent.** The driver needs a time limit of its own and has to
+  take the entry back. Whether an entry in state 1 can still start later is not
+  known, so a driver that transmits must not leave one behind.
+- **START stayed open** because the events' ends are 5.3 µs apart, more than
+  the 2 µs of the rule. On one channel they are 1.1 µs apart. The end follows
+  the start *and* what the core does after the last window, so it was the wrong
+  thing to look at.
+- **WINDOW stayed open** because none of 256 events counted as quiet. Quiet meant
+  exactly one descriptor, for "nothing heard". At the 30 PDUs per second of this
+  run about one event of 50 ms in four has none, so some 50 should have
+  counted. So such an event leaves no descriptor or more than one if its window
+  is shorter than the event. The log did not count them. The time the software
+  needs per event falls as the window grows, which speaks for several
+  descriptors `[hypothesis]`: the window closes, says so and opens again.
+- `half` had a window of 2,500 units in events of 10 ms. PDUs came evenly up to 9.9 ms.
+  **In a passive scan the window does not end the listening.** So the second
+  half of the rule, that PDUs stop when the window closes, could not be met.
+
+**Run 10** asks the two again, and one thing more. The same product code, writes to the
+same registers, only passive scans. For each event it records every
+descriptor as nothing heard, good or damaged, and every interrupt with its status. Times
+are given for the end and for windows that closed before any PDU, not for PDUs.
+
+| Trial | How | Asks |
+| --- | --- | --- |
+| `window` | 48 events, at 16,383 units 96, for each of eight values of CS `+26`: 500 to 16,383, and 2 and 8 slots. An event is five windows long at 1 µs per unit | What comes when a window closes, and when? |
+| `same`, `hop` | 100 events at 50 places within a half slot, 1,000 units | The first close against the programmed start |
+| `late` | 16 times an event kicked 100 µs before its start, then a normal one without a reset | Does the core need a reset after a late kick? |
+
+What differs from the rule of run 9, and why:
+
+- *Quiet* is now said of the first window, not of the event: the first descriptor
+  says that nothing was heard. The first close is its interrupt. Later PDUs no longer matter.
+- START is read from the first close and no longer from the end. The limit is still
+  2 µs, over all places, with and without a change of the channel.
+- The end of the PDUs in `half` is replaced, because a scan does not stop listening
+  there. In its place the closes for 2 and 8 slots must be 3,750 µs apart, a
+  length that does not depend on the unit.
+
+| Answer | Condition | Consequence |
+| --- | --- | --- |
+| Window | At least four quiet first windows for each value. The median close rises by 1 or 2 µs per unit within 2 % from each value to the next, from 2 to 8 slots by 3,750 µs within 2 %, and lies −10 to 50 µs from start plus field | That is the unit, and the window begins at the start |
+| Start | At least 40 closes each in `same` and `hop`, at 20 or more places, all within 2 µs of each other | Starts are good to the half µs |
+| Late | No status in any of 16 late kicks, and every event after one ends in state 3 | The driver takes the entry back and goes on. Otherwise it resets the core |
+| No descriptor at a close | — | Window and start stay open. Only a connection could then show them |
+
+The run counts under the same conditions as run 9. If the first close ends the listening
+or the window reaches to both sides of the start, the numbers show it.
 
 Silence rests on the status bit, the pbus lines and the argument above.
 A second radio that watches 2402, 2426 and 2480 MHz would prove it from
