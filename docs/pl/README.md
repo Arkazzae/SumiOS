@@ -46,4 +46,4 @@ Aplikacje już tam są. Zobaczysz je, gdy naciśniesz `Enter` na ekranie główn
 | [Aktualizacje i powrót](updates.md) | Nowa wersja, wersja, która nie rusza, kopia zapasowa |
 | [Gdy coś nie działa](troubleshooting.md) | Co znaczy komunikat i co z nim zrobić |
 
-W starszej wersji może nie być części opisanych tu pozycji i klawiszy. Swoją sprawdzisz w **Ustawienia → O urządzeniu → Wersja**, a co kiedy doszło, mówi [lista zmian](../../CHANGELOG.md) (po angielsku). Uwagi zaczynające się od „Następne wydanie” dotyczą systemu, który przyjdzie po obecnym. Na razie nie da się go zainstalować.
+W starszej wersji może nie być części opisanych tu pozycji i klawiszy. Swoją sprawdzisz w **Ustawienia → O urządzeniu → Wersja**, a co kiedy doszło, mówi [lista zmian](../../CHANGELOG.md) (po angielsku).

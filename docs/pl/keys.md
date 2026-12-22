@@ -14,8 +14,6 @@
 
 Gdy ekran jest ciemny, pierwszy klawisz tylko go zapala.
 
-> Następne wydanie: na ekran główny wraca krótkie naciśnięcie `G0`. Niczego nie trzeba przytrzymywać.
-
 ## Ekran główny
 
 | Klawisz | Co robi |

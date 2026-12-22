@@ -14,8 +14,6 @@
 
 The first key on a dark screen only lights it.
 
-> Next release: a short press of `G0` goes home. Nothing has to be held.
-
 ## Home
 
 | Key | What it does |

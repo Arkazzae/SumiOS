@@ -6,7 +6,7 @@
 **An operating system for the [M5Stack Cardputer ADV](https://docs.m5stack.com/en/core/Cardputer-Adv), written in C.** Our own drivers, renderer and interface, with assembly in the loops that touch every pixel. The [native ESP32-S3 port](targets/s3/README.md) builds without ESP-IDF. Current releases still use ESP-IDF.
 
 > [!NOTE]
-> **An early version.** It runs thirteen apps, plays internet radio, has Wi-Fi and Bluetooth, speaks English and Polish, updates itself from the card or online, and comes back after a crash. [Install it](../../releases) if you like breaking things.
+> **An early version.** It runs 17 apps, plays internet radio, has Wi-Fi and Bluetooth, speaks English and Polish, updates itself from the card or online, and comes back after a crash. [Install it](../../releases) if you like breaking things.
 
 The [ESP-IDF development bundle](docs/aplikacje.md) contains 30 packages. Mail, GitHub, Nami, News, Docker, FTP and SSH connect to their services directly from the Cardputer. Each has a 240 × 135 screen and a [browser window in Portal](docs/portal.md#application-windows). You can close the browser after setting up the accounts. Testing on hardware is still pending.
 

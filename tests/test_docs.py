@@ -569,7 +569,6 @@ class Facts(unittest.TestCase):
 
 
 OWNER = {"en": DOCS / "owner", "pl": DOCS / "pl"}
-NEXT = {"en": "> Next release:", "pl": "> Następne wydanie:"}
 
 SHELL = "components/shell/src/"
 LIVE, HOME, LAUNCHER = SHELL + "live.c", SHELL + "home.c", SHELL + "launcher.c"
@@ -611,8 +610,6 @@ NUMBERS = [
      "components/portal/include/portal/auth.h", "PORTAL_WRONG_TO_LOCK = 3,"),
     ("wifi-and-portal.md", "wait 30 seconds", "odczekać 30 sekund",
      "components/portal/include/portal/auth.h", "PORTAL_FIRST_WAIT = 30,"),
-    ("wifi-and-portal.md", "http://192.168.77.1", "http://192.168.77.1",
-     "targets/s3/desktop.c", '"http://192.168.77.1"'),
     ("apps.md", "2.75 MB", "2,75 MB", "partitions.csv", "0x530000, 0x2D0000"),  # 45 pages, one the index.
     ("updates.md", "at least 20%", "co najmniej 20%",
      "components/system/src/update.c", "BATTERY_MIN = 20,"),
@@ -622,14 +619,13 @@ NUMBERS = [
      "components/system/src/slots.c", "#define CONFIRM_US (20 * 1000 * 1000)"),
     ("updates.md", "`sumios-<version>.update`", "`sumios-<wersja>.update`",
      "components/system/src/update.c", '#define FILE_START "sumios-"\n#define FILE_END   ".update"'),
-    ("updates.md", "`SUMIOS.S3U`", "`SUMIOS.S3U`", "targets/s3/desktop.c", '"SUMIOS.S3U"'),
     ("troubleshooting.md", "for three seconds", "od trzech sekund",
      "components/system/src/screen.c", "#define CALL_US    (3000 * 1000LL)"),
 ]
 
 
 def screen_texts(language):
-    """What the released system shows in a language, and what only the native one does."""
+    """What the system, the Portal and the installer page show in a language."""
     def strings(value):
         if isinstance(value, dict):
             value = list(value.values())
@@ -640,8 +636,7 @@ def screen_texts(language):
     site = (ROOT / "site/texts.js").read_text(encoding="utf-8")
     block = re.search(rf"^  {language}: \{{\n(.*?)^  \}},", site, re.M | re.S).group(1)
     page = [re.sub(r"[\[\]]", "", s) for s in re.findall(r"^    \w+: '(.*)',$", block, re.M)]
-    return read("components/shell/text") + read("components/portal/text") + page, \
-        read("targets/s3/text")
+    return read("components/shell/text") + read("components/portal/text") + page
 
 
 def on_screen(quote, texts):
@@ -662,24 +657,20 @@ class Owner(unittest.TestCase):
         self.assertEqual([p.path.name for p in english], [p.path.name for p in polish])
         for en, pl in zip(english, polish):
             with self.subTest(en.path.name):
-                def shape(page, language):
-                    """Headings by level, rows of the tables, steps, points, notes and commands."""
-                    kinds = [re.match(r"#+ |\||\d+\. |- |> |<img", line) for _, line in page.prose]
+                def shape(page):
+                    """Headings by level, rows of the tables, steps, points, pictures and commands."""
+                    kinds = [re.match(r"#+ |\||\d+\. |- |<img", line) for _, line in page.prose]
                     lines = [k.group(0) for k in kinds if k]
-                    notes = [line for _, line in page.prose if line.startswith(">")]
-                    for note in notes:
-                        self.assertTrue(note.startswith(NEXT[language]), note)
                     return lines, [b.text for b in page.blocks]
-                self.assertEqual(shape(en, "en"), shape(pl, "pl"))
+                self.assertEqual(shape(en), shape(pl))
 
     def test_quotes_are_on_the_screen(self):
         for language in OWNER:
-            released, native = screen_texts(language)
-            self.assertGreater(min(len(released), len(native)), 100)
+            texts = screen_texts(language)
+            self.assertGreater(len(texts), 100)
             count = 0
             for page in self.guide(language):
                 for number, line in page.prose:
-                    texts = native if line.startswith(NEXT[language]) else released
                     for bold in re.findall(r"\*\*(.+?)\*\*", line):
                         for quote in bold.split(" → "):
                             count += 1
@@ -788,9 +779,11 @@ int main(void)
                 self.assertIn(pl, (OWNER["pl"] / page).read_text(encoding="utf-8"))
                 self.assertIn(code, (ROOT / file).read_text(encoding="utf-8"))
 
-    def test_native_apps_in_the_readme(self):
-        """README.md says how many packages the native build has and which its tour leaves out."""
+    def test_apps_in_the_readme(self):
+        """README.md says how many apps are released, how many packages the native build has and which its tour leaves out."""
         text = (ROOT / "README.md").read_text(encoding="utf-8")
+        released = json.loads((ROOT / "sumios.json").read_text(encoding="utf-8"))["apps"]
+        self.assertIn(f"It runs {len(released)} apps,", text)
         tour = (ROOT / "targets/s3/tour.c").read_text(encoding="utf-8")
         ids = sorted(path.parent.name for path in (ROOT / "apps").glob("*/app.json"))
         opened = [name for name in ids if f'"{name}"' in tour]

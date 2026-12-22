@@ -35,8 +35,6 @@ Za pierwszym razem urządzenie kopiuje aplikację do pamięci flash i pokazuje *
 
 Aplikacja może odczytać i zmienić wszystko na urządzeniu i na karcie, także zapisane hasła. Kopiuj pliki tylko od osób, którym ufasz.
 
-> Następne wydanie: otwierają się tylko aplikacje projektu. Przy innych widać **Nie z oficjalnego źródła**.
-
 ## Usuwanie aplikacji
 
 | Skąd jest aplikacja | Jak ją usunąć |

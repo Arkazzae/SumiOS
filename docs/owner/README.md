@@ -46,4 +46,4 @@ The apps are already there: press `Enter` on the home screen to see them.
 | [Updates and going back](updates.md) | A new version, a version that does not start, a backup |
 | [When something does not work](troubleshooting.md) | What a message means and what to do |
 
-An older version lacks some of the rows and keys described here. Yours is in **Settings → This device → Version**, and the [changelog](../../CHANGELOG.md) says what came when. Lines that start with "Next release" are about the system that comes after it. You cannot install that one yet.
+An older version lacks some of the rows and keys described here. Yours is in **Settings → This device → Version**, and the [changelog](../../CHANGELOG.md) says what came when.

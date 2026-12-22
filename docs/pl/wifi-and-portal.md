@@ -30,8 +30,6 @@ Po połączeniu każdej przeglądarki kod się zmienia. Zobaczysz go znowu, gdy 
 
 Portal działa, dopóki go nie wyłączysz, nie zniknie sieć albo urządzenie nie uruchomi się ponownie.
 
-> Następne wydanie: Portal działa przez kabel USB pod adresem `http://192.168.77.1`. Wi-Fi w tamtym systemie jeszcze nie ma.
-
 ## Co można zrobić w przeglądarce
 
 | Okno | Do czego służy |

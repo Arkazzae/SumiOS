@@ -35,8 +35,6 @@ The first time, the device copies the app to flash and shows **Copying from the 
 
 An app can read and change everything on the device and the card, including saved passwords. Copy only files from people you trust.
 
-> Next release: only the project's own apps open. Others show **Not from an official source**.
-
 ## Remove an app
 
 | Where it came from | How to remove it |

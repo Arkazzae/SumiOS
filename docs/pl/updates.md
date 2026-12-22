@@ -28,13 +28,9 @@ Nowa wersja ma jedną próbę. W ciągu 20 sekund musi pokazać ekran główny, 
 
 Tę samą wersję możesz wypróbować ponownie przez **Zainstaluj jeszcze raz**.
 
-> Następne wydanie: plik aktualizacji to `SUMIOS.S3U` w głównym katalogu karty. Otwórz System, naciśnij `C`, potem `I`. Gdy zobaczysz **Naciśnij RST, by uruchomić**, naciśnij przycisk reset.
-
 ## Gdy system ciągle się zatrzymuje
 
 [Zainstaluj go od nowa](README.md#instalacja) przez USB. To kasuje ustawienia i aplikacje w pamięci flash. Karta zostaje nietknięta.
-
-> Następne wydanie: po trzech zatrzymaniach z rzędu, każdym w ciągu minuty od startu, zobaczysz **System zatrzymał się trzy razy.** i pięć małych narzędzi, które niczego nie zapisują. Reset ponownie uruchamia zwykły system.
 
 ## Powrót do starszej wersji
 

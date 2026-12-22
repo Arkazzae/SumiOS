@@ -28,13 +28,9 @@ The new version gets one try. It has to show the home screen within 20 seconds a
 
 You can try the same version again with **Install it again**.
 
-> Next release: the update file is `SUMIOS.S3U` in the root of the card. Open System, press `C`, then `I`. After **Press RST to try the update** press the reset button.
-
 ## If the system keeps stopping
 
 [Install it again](README.md#install) over USB. This erases settings and the apps in flash. The card is left alone.
-
-> Next release: after three stops in a row, each within a minute of the start, you see **The system stopped three times.** and five small tools that save nothing. Reset tries the normal system again.
 
 ## Go back to an older version
 

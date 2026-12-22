@@ -30,8 +30,6 @@ The code changes after each browser you connect. The row **Pairing** shows it ag
 
 Portal stays on until you switch it off, the network goes or the device restarts.
 
-> Next release: Portal works over a USB cable at `http://192.168.77.1`. Wi-Fi is not in that system yet.
-
 ## What the browser can do
 
 | Window | What you can do |
