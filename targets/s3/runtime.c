@@ -462,9 +462,18 @@ static void card(void *context, uint32_t now)
     desktop_t *d = s->desktop;
     if (d->card != CARD_BUSY) {
 #ifdef S3_GUARD
-        /* Settings has said that the new version starts. */
-        if (d->card == CARD_STAGED && d->shell && s3_guard_on() && s3_store_flush())
-            s3_restart();
+        /* Settings has said that the new version starts. The guard waits for
+         * the end of a trial, which comes within its twenty seconds. */
+        if (d->card == CARD_STAGED && d->shell) {
+            if (!s3_guard_on()) {
+                s3_arm(&s->tasks[CARD], now, 1500, 0);
+                return;
+            }
+            if (s3_store_flush())
+                s3_restart();
+            d->card = CARD_STORAGE;
+            redraw(s, now);
+        }
 #endif
         return;
     }
