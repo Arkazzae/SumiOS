@@ -81,6 +81,10 @@ mkdir -p "$dir/trial"
 program "$dir/trial/primary" --cold boot/trial_test.c
 cp "$dir/rescue.bin" "$dir/trial/rescue.bin"
 sh boot/loader/build.sh "$dir/trial/primary.bin" "$dir/trial/rescue.bin" "$dir/trial"
+mkdir -p "$dir/stops"
+program "$dir/stops/primary" --cold boot/stops_test.c
+cp "$dir/rescue.bin" "$dir/stops/rescue.bin"
+sh boot/loader/build.sh "$dir/stops/primary.bin" "$dir/stops/rescue.bin" "$dir/stops"
 session="boot/input.c boot/session.c -DS3_ADC_TEST -DS3_I2S_TEST -DS3_AUDIO_SESSION
          -Wl,--wrap=s3_battery_step,--wrap=s3_bus_write"
 if [ "$#" -eq 1 ]; then

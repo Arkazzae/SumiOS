@@ -385,7 +385,8 @@ def card_apps(qemu, directory):
 
 
 def recovery(qemu, directory, startup):
-    """A fault, a hang and the factory reset, each followed by a real restart."""
+    """A fault, a hang and the factory reset, each followed by a real restart.
+    The third start is one that the system wanted, so no rescue opens."""
     source = directory / "recovery.raw"
     with tempfile.TemporaryDirectory(prefix="sumi-recovery-") as work:
         disk = Path(work) / source.name
@@ -525,6 +526,13 @@ def main():
     boot(qemu, directory, "trial.raw", ["S3:primary", "@confirmed", "S3:loader", "S3:primary",
                                         "@waiting", "@expired", "S3:loader", "S3:unconfirmed",
                                         *recovery])
+    # A confirmed system that stops at once, each time. The rescue says so.
+    stopped = FRAMES.with_name("rescue-stopped.rgb565").read_bytes()
+    if len(stopped) != FRAME_SIZE or stopped == rescue:
+        raise ValueError("Invalid reference of the rescue after three stops")
+    started = ["S3:primary", "@confirmed", "S3:loader"]
+    told = [f"F{zlib.crc32(stopped):08x}" if line[0] == "F" else line for line in recovery]
+    boot(qemu, directory, "stops.raw", [*started * 3, "S3:stopped three times", *told])
     boot(qemu, directory, "rejected.raw", ["S3:halt"])
 
 

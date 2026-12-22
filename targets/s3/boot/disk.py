@@ -117,6 +117,8 @@ def fixtures(directory, apps=False):
     session = programs(OUT / ("with-apps" if apps else "") / "session")
     trial = programs(OUT / ("with-apps" if apps else "") / "trial")
     (directory / "trial.raw").write_bytes(compose(LAYOUT, *trial))
+    stops = programs(OUT / ("with-apps" if apps else "") / "stops")
+    (directory / "stops.raw").write_bytes(compose(LAYOUT, *stops))
     # Change one byte of payload data in each failed slot. The loader, headers
     # and expected digests stay identical between the three boot cases.
     cases = [("cardputer", ()), ("session", ()), ("disk", ()), ("fallback", (PRIMARY,)),
