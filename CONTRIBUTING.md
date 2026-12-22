@@ -4,8 +4,8 @@ SumiOS is young, so a good question or a measurement is worth as much as code.
 
 ## What helps now
 
-- **A Cardputer ADV on your desk.** Several decisions wait for measurements on the real device. They are listed in [rendering.md](docs/rendering.md#to-measure-first) and in section 9 of [hardware.md](docs/hardware.md).
-- **Code for the current step.** The order of work is in [architecture.md](docs/architecture.md#order-of-work), and open tasks are in the [issues](../../issues).
+- **A Cardputer ADV on your desk.** Much of the system has only run in an emulator. [What works](docs/owner/README.md#what-works) says what has not run on a board, and section 9 of [hardware.md](docs/hardware.md) what is still unmeasured.
+- **Code for the next milestone.** They are in the [development plan](docs/roadmap.md), and open tasks are in the [issues](../../issues).
 - **Corrections.** If a document is wrong, open an issue and say how you know.
 - **Your language.** A translation is one file, and you can add it in the browser: [translating.md](docs/translating.md).
 
@@ -15,40 +15,33 @@ For anything larger than a fix, open an issue first. It is no fun to finish some
 
 ## Building
 
-Drawing code, apps and their tests run on a computer. You need `make`, a C compiler, `python3` and OpenSSL 3. If it is installed in an unusual place, set `OPENSSL_ROOT`.
+Drawing code, apps and their tests run on a computer. You need `make`, a C compiler, `python3`, OpenSSL 3 and Node 20. If OpenSSL is installed in an unusual place, set `OPENSSL_ROOT`.
 
 ```sh
 make test
 ```
 
-For the [native ESP32-S3 port](targets/s3/README.md), add Xtensa GCC and run `make s3`. With Espressif QEMU, run `make test-s3` for cold boot and `make test-s3-apps` for execution from flash. These targets operate offline. Keep native images separate from release updates.
-
-`make s3-factory` builds an experimental [Cardputer ADV installer](targets/s3/install.md) with full flash backup and restore. Verify it without a device using `python3 -IBS build/s3/sumios-s3-install.pyz check`. The current installation tests run on virtual flash.
-
-The release firmware needs [ESP-IDF 6.1.1](https://docs.espressif.com/projects/esp-idf/en/v6.1.1/esp32s3/get-started/). It has the home screen, the launcher, search and settings, and opens installed apps. It logs over USB.
+The system itself needs [Xtensa GCC 15.2](targets/s3/README.md#build-and-preview). No SDK is needed.
 
 ```sh
-idf.py build
-idf.py -p <port> flash monitor
+make s3         # the desktop with the built-in tools
+make s3-apps    # with microSD storage and all the apps
 ```
 
-Apps are not part of the firmware. `python tools/apps/build.py --flash <port>` installs the official ones and **replaces every app on the device**. It needs Xtensa GCC, pyserial and a board with the 8 MB release layout. Its transfer was tested only with a simulated serial port.
+With Espressif QEMU, `make test-s3` checks the cold boot and `make test-s3-apps` the apps, updates and recovery. None of these targets touches a device or the network.
 
-This replaces whatever is on the device. To be able to go back, save it first with `esptool -p <port> read-flash 0 0x800000 backup.bin`. If the device does not answer, hold G0 while you plug it in.
+`make s3-factory` builds the [installer](targets/s3/install.md), which backs up the whole flash and replaces it. Check it without a device:
 
-Some things can only be tested on a device:
+```sh
+python3 -IBS build/s3/sumios-s3-install.pyz check
+```
 
-- `python tests/device/trial/run.py <port>` installs five updates, four of them broken, and checks that the previous system comes back.
-- `python tests/device/update/run.py <port>` installs updates from the microSD card: a good one, and ones with a wrong signature, a wrong hash, cut off, for another board, and one that crashes on trial and is then remembered. It works in `/sumios-test`, which it removes, and puts slot A back as it was. With `--network` it looks online instead, which needs a stored network.
-- `python tests/device/window/run.py <port>` runs an app straight from flash, then replaces it, stops it and lets it crash.
-- `python tests/device/radio/run.py <port>` measures what Wi-Fi and Bluetooth cost in memory and time.
-- `python tests/device/apps/run.py <port>` installs test apps, opens and closes them 100 times, measures them, and checks broken packages, stuck apps and crashes.
-- `python tests/device/services/run.py <port>` checks files, sound and the motion sensor. It needs a microSD card and works only in its folder `sumios-test`, which it removes.
+Some things can only be tested on a device. The tests below run from memory over USB, on a board that starts SumiOS from slot A, and write no flash: [services](tests/device/services/ram.py), [display](tests/device/display/README.md), [clock](tests/device/clock/README.md) and [USB drive](tests/device/drive/README.md). Read a test's page before you run it.
 
 ## Code
 
 - C17, formatted with the `.clang-format` in the repository.
-- `components/audio`, `components/gfx` and `components/ui` never include Espressif headers, so they build on a computer.
+- Nothing includes SDK headers, and `components/audio`, `components/gfx` and `components/ui` also build on a computer.
 - Nothing that draws, plays sound or handles input allocates memory while running.
 - Every assembly routine has a C version that gives the same result, and a test that compares them. Say what it gained, measured on the device.
 - A comment explains why, not what. The code already says what.
@@ -64,7 +57,7 @@ The look is described in [design.md](docs/design.md). Screens are compared with 
 1. One change per pull request.
 2. Explain the problem, then the solution. Add a picture if it changes the screen.
 3. Say how you tested it, and on which device.
-4. If someone using SumiOS would notice, add a line to the top of [CHANGELOG.md](CHANGELOG.md) in their words. "Songs no longer skip when Wi-Fi reconnects" is good, "fix ring buffer underrun" is not.
+4. If someone using SumiOS would notice, add a line to the top of [CHANGELOG.md](CHANGELOG.md) in their words. "Songs no longer skip when the card is slow" is good, "fix ring buffer underrun" is not.
 
 Write commit messages as a short instruction, such as `Draw the battery outline`.
 
