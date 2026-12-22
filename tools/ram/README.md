@@ -17,16 +17,19 @@ its own check, a bug in the tool.
 The search is simple: a few orders, first free place, and what finds none goes first next time. It can
 miss a layout that exists, or give a `grow` buffer less than it could get. It cannot give a wrong one,
 as a separate function checks each result. If it says "does not fit" and you know a place, set `at`.
+Each buffer goes to the first free place from below or from above, or into the smallest free stretch
+that holds it, which leaves the large stretch to a `grow` buffer. The layout that gives most wins.
 
 ## Room for test data
 
 An emulator session links the product's objects and test data of its own. `--room BYTES`, a multiple
-of 64, keeps the product's plan and makes the `rest` buffer BYTES larger. The fixed buffer that starts
-at its end, the stack, moves up by as much. Only a buffer that one of the two now covers gets a new
-place. The output starts with what differs from the product's plan, and marks those as covered. A
-change to any other buffer is exit 3, so a build cannot take it. With `--map`, large data that no
-buffer names counts into the budget of `rest` and is no difference by itself. It works with `--write`
-and `--map`.
+of 64, keeps the product's plan and makes the `rest` buffer BYTES larger. The fixed buffer that
+starts at its end, the stack, moves up by as much. Only a buffer that one of the two now covers gets
+a new place. A covered `grow` buffer does not move: its start goes up to the first aligned address
+behind what covers it, its end stays, and it must keep its `size`. The output starts with what
+differs from the product's plan, and marks those as covered. A change to any other buffer is exit 3,
+so a build cannot take it. With `--map`, large data that no buffer names counts into the budget of
+`rest` and is no difference by itself. It works with `--write` and `--map`.
 
 ## Files
 
@@ -62,6 +65,12 @@ Addresses are strings such as `"0x3FC88000"`, sizes are bytes. Unknown keys are 
   the link stops; raise the `size` of `small-state` and move `at` of `stack` by the same amount.
 
 A shared address is only safe if the code treats the buffer as lost once its flags are off.
+
+Two buffers with `symbols` never share an address, whatever their modes: both are linker sections,
+and `ld` and `image.py` refuse sections that overlap. For a large block that lies over others, such
+as memory for a game, add a `grow` buffer with empty `symbols`. It gets `ram_<name>` and
+`RAM_<NAME>_SIZE`, and no section, so it can lie over any buffer that is never alive with it. Take
+the flags of its mode out of the `when` of the buffers it may use.
 
 ## Modes that cannot happen
 
@@ -116,6 +125,5 @@ Link with `-T ram_plan.ld` before `-T ram.ld`, so that the plan takes its input 
 `--write` leaves a file that would not change as it is, and replaces another by a rename, so that a
 compile running next to it never reads half of one.
 
-Both files are build output. The plan has no overlap today. Once two buffers share an address, `ld`
-refuses their sections as overlapping (except when both start at the same byte), so the build will
-need more than these two files then.
+Both files are build output. The plan has no overlap today. A shared address needs nothing more from
+the linker, as sections never share: what lies over a section is only a symbol.

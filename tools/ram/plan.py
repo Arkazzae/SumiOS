@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Give every large static buffer one address, shared only by buffers never alive together."""
 import argparse
+import itertools
 import json
 import os
 import re
@@ -11,7 +12,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 MADE_BY = "Made by tools/ram/plan.py. Do not edit."
 MAX_MODES = 4096
-TRIES = 20          # Passes for each order and direction. Counted, so that results repeat.
+TRIES = 20          # Passes for each order and way to fit. Counted, so that results repeat.
 # The memory at these data-bus addresses also answers on the instruction bus, IBUS higher.
 ALIASED = (0x3FC88000, 0x3FCF0000)
 IBUS = 0x6F0000
@@ -180,8 +181,11 @@ def load(directory):
         need(f"buffers.json: {b.name}", any(s.lo <= b.at and b.at + b.size <= s.hi for s in eligible(b, segments)),
              "at is not inside a usable range, or covers a hole")
         for a in fixed[:index]:
-            need(f"buffers.json: {b.name}", not (a.mask & b.mask and a.at < b.at + b.size and b.at < a.at + a.size),
+            crosses = a.at < b.at + b.size and b.at < a.at + a.size
+            need(f"buffers.json: {b.name}", not (crosses and a.mask & b.mask),
                  f"its fixed place overlaps {a.name}, alive in the same mode")
+            need(f"buffers.json: {b.name}", not (crosses and a.symbols and b.symbols),
+                 f"its fixed place overlaps {a.name}, and two linker sections cannot overlap")
     return Model(ranges, holes, modes, buffers)
 
 
@@ -221,25 +225,36 @@ def widest(segments, align, taken):
     return max(blocks, key=lambda block: block[0], default=(0, 0))
 
 
-def fill(buffers, segments, order, down):
-    """Put each buffer of the order at the first free place, from the top if down, then give the
-    grow buffers what is left. Returns (placed, None) or (None, (buffer, bytes short))."""
+def may_share(a, b):
+    """Never alive together, and not both linker sections: ld refuses those on top of each other."""
+    return not (a.mask & b.mask or a.symbols and b.symbols)
+
+
+def fill(buffers, segments, order, fit):
+    """Put each buffer of the order at a free place, then give the grow buffers what is left.
+    fit is "lowest" or "highest" for the first place from that end, or "tightest" for the smallest
+    free stretch that holds the buffer. Returns (placed, None) or (None, (buffer, bytes short))."""
     placed = {b.name: (b.at, b.size) for b in buffers if b.at is not None}
     for b in order + [b for b in buffers if b.grow]:
         taken = sorted((placed[o.name][0], sum(placed[o.name])) for o in buffers
-                       if o.name != b.name and o.mask & b.mask and o.name in placed)
+                       if o.name != b.name and o.name in placed and not may_share(o, b))
         # Ranges with fewer uses first, so that the versatile ones stay free.
-        choices = sorted(eligible(b, segments), key=lambda s: (len(s.uses), -s.lo if down else s.lo))
+        choices = sorted(eligible(b, segments), key=lambda s: (len(s.uses), -s.lo if fit == "highest" else s.lo))
         length, at = widest(choices, b.align, taken)
         if length < b.size:
             return None, (b, b.size - length)
         if not b.grow:
             length = b.size
-            for s in choices:
-                fits = [(low, high) for low, high in gaps(s, b.align, taken) if high - low >= length]
-                if fits:
-                    at = (fits[-1][1] - length) & -b.align if down else fits[0][0]
-                    break
+            if fit == "tightest":
+                # Of equal stretches the lowest. The largest one stays whole for a grow buffer.
+                at = min((high - low, low) for s in choices for low, high in gaps(s, b.align, taken)
+                         if high - low >= length)[1]
+            else:
+                for s in choices:
+                    fits = [(low, high) for low, high in gaps(s, b.align, taken) if high - low >= length]
+                    if fits:
+                        at = (fits[-1][1] - length) & -b.align if fit == "highest" else fits[0][0]
+                        break
         placed[b.name] = (at, length)
     return placed, None
 
@@ -253,7 +268,8 @@ def mode_name(mode):
 
 
 def place(model):
-    """Return {name: (address, size)} or raise NoFit. A few orders, and what fails moves to the front.
+    """Return {name: (address, size)} or raise NoFit. A few orders and ways to fit, and what fails moves
+    to the front. The layout with the most for the grow buffers wins, the earlier one of equals.
 
     This can miss a layout that exists. It never gives a wrong one, as check() sees each result."""
     buffers, segments = model.buffers, segments_of(model.ranges, model.holes)
@@ -263,19 +279,20 @@ def place(model):
               # What shares a mode with a grow buffer last, so that it is what stays at the edges.
               sorted(free, key=lambda b: (not any(g.mask & b.mask for g in grows), -bin(b.mask).count("1"), -b.size)))
     best, grown, miss = None, -1, None
-    for first in orders:
-        for down in (False, True):
-            order = first
-            for _ in range(TRIES):
-                placed, failed = fill(buffers, segments, order, down)
-                if placed:
-                    total = sum(placed[g.name][1] for g in grows)
-                    if total > grown:
-                        best, grown = placed, total
-                    break
-                if miss is None or failed[1] < miss[1]:
-                    miss = failed
-                order = sorted(order, key=lambda b: b != failed[0])
+    # "tightest" comes after all the others, so that it replaces their layout only by giving more.
+    passes = [(first, fit) for first in orders for fit in ("lowest", "highest")]
+    passes += [(first, "tightest") for first in orders]
+    for order, fit in passes:
+        for _ in range(TRIES):
+            placed, failed = fill(buffers, segments, order, fit)
+            if placed:
+                total = sum(placed[g.name][1] for g in grows)
+                if total > grown:
+                    best, grown = placed, total
+                break
+            if miss is None or failed[1] < miss[1]:
+                miss = failed
+            order = sorted(order, key=lambda b: b != failed[0])
     if best is not None:
         return best
     buffer, short = miss
@@ -289,7 +306,8 @@ def place(model):
 
 def widen(model, placed, room):
     """Room for the test data of an emulator session: the rest buffer grows by room and what is fixed
-    right behind it moves up. Every other buffer stays unless these now cover it. Returns (model, placed)."""
+    right behind it moves up. Every other buffer stays unless these now cover it; a covered grow buffer
+    gives up its lower end. Returns (model, placed)."""
     rest = next((b for b in model.buffers if b.rest), None)
     need("--room", rest, "no buffer has rest")
     end = sum(placed[rest.name])
@@ -310,17 +328,25 @@ def widen(model, placed, room):
     covered = set()
     for b in buffers:
         at, size = kept[b.name]
-        for c in changed:
-            low, length = kept[c.name]
-            if b not in changed and b.mask & c.mask and at < low + length and low < at + size:
-                need(f"buffers.json: {b.name}", not b.grow, "--room covers it, and a grow buffer cannot move")
-                if b.at is not None:
-                    raise NoFit(f"does not fit: --room covers {b.name}, which has a fixed address")
-                covered.add(b.name)
+        ends = [sum(kept[c.name]) for c in changed
+                if b not in changed and not may_share(b, c) and at < sum(kept[c.name]) and kept[c.name][0] < at + size]
+        if not ends:
+            continue
+        if b.grow:
+            start = (max(ends) + b.align - 1) & -b.align
+            left = at + size - start
+            if left < b.size:
+                raise NoFit(f"does not fit: --room leaves {b.name} {max(left, 0)} bytes, less than its {b.size}")
+            kept[b.name] = (start, left)
+        elif b.at is not None:
+            raise NoFit(f"does not fit: --room covers {b.name}, which has a fixed address")
+        else:
+            covered.add(b.name)
     # The placement's own first fit, with every other buffer pinned where it is.
     pinned = [b._replace(grow=False, at=None) if b.name in covered else
               b._replace(grow=False, at=kept[b.name][0], size=kept[b.name][1]) for b in buffers]
-    moved, failed = fill(pinned, segments, sorted((b for b in pinned if b.at is None), key=lambda b: -b.size), False)
+    moved, failed = fill(pinned, segments, sorted((b for b in pinned if b.at is None), key=lambda b: -b.size),
+                         "lowest")
     if failed:
         raise NoFit(f"does not fit: {failed[1]} bytes missing for {failed[0].name}, which --room covers")
     return model._replace(buffers=buffers), moved
@@ -360,6 +386,11 @@ def check(model, placed):
                 covered, kind = end, uses
         if covered < at + size:
             wrong.append(f"{b.name}: outside its ranges")
+    # Modes do not matter between linker sections.
+    sections = [b.name for b in model.buffers if b.symbols and b.name in placed]
+    for first, second in itertools.combinations(sections, 2):
+        if placed[first][0] < sum(placed[second]) and placed[second][0] < sum(placed[first]):
+            wrong.append(f"{second}: its section overlaps the section of {first}")
     for mode in model.modes:
         alive = [b.name for b in model.buffers
                  if b.name in placed and ("always" in b.when or any(f in mode for f in b.when))]
@@ -376,15 +407,25 @@ def check(model, placed):
 
 def check_room(model, product, placed):
     """What --room may change: the rest buffer, what is fixed behind it, and a buffer whose place in the
-    product's plan one of those now covers, in a common mode. model and product are the product's own.
+    product's plan one of those now covers, in a common mode or as two linker sections. Of a covered grow
+    buffer only the start may move, as far as needed. model and product are the product's own.
     Returns the covered names and what is wrong."""
     rest = next(b for b in model.buffers if b.rest)
     grown = [b for b in model.buffers if b.rest or b.at == sum(product[rest.name])]
-    covered = {b.name for b in model.buffers for g in grown if b not in grown and b.mask & g.mask
-               and product[b.name][0] < sum(placed[g.name]) and placed[g.name][0] < sum(product[b.name])}
+    ends = {b.name: [sum(placed[g.name]) for g in grown
+                     if b not in grown and (b.mask & g.mask or b.symbols and g.symbols)
+                     and product[b.name][0] < sum(placed[g.name]) and placed[g.name][0] < sum(product[b.name])]
+            for b in model.buffers}
+    covered = {name for name in ends if ends[name]}
     free = covered | {g.name for g in grown}
-    return covered, [f"{name}: --room changed it, and nothing covers it"
-                     for name in sorted(product) if placed[name] != product[name] and name not in free]
+    wrong = [f"{name}: --room changed it, and nothing covers it"
+             for name in sorted(product) if placed[name] != product[name] and name not in free]
+    for b in model.buffers:
+        if b.grow and b.name in covered:
+            start = -(-max(ends[b.name]) // b.align) * b.align
+            if placed[b.name] != (start, sum(product[b.name]) - start):
+                wrong.append(f"{b.name}: --room may only move its start, up to what covers it")
+    return covered, wrong
 
 
 # Reports

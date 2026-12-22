@@ -132,6 +132,8 @@ class Base(unittest.TestCase):
                 self.assertEqual(at, int(b["at"], 16))
         for a, b in pairs:
             self.assertFalse(where[a] & where[b], f"{a} overlaps {b}")
+        for a, b in itertools.combinations([n for n in entries if entries[n]["symbols"]], 2):
+            self.assertFalse(where[a] & where[b], f"the section {a} overlaps the section {b}")
         return placed
 
 
@@ -252,6 +254,78 @@ class Placing(Base):
         self.layout(files)
 
 
+class Sections(Base):
+    """Two buffers with symbols are linker sections, which may not overlap in any mode."""
+    @staticmethod
+    def pair(size, x=("x.o:.bss",), y=("y.o:.bss",), **more):
+        return case([buf("x", size, ["a"], symbols=list(x), **more), buf("y", size, ["b"], symbols=list(y), **more)],
+                    never=[("a", "b")])
+
+    def test_placement_keeps_them_apart(self):
+        placed = self.layout(self.pair(400))
+        self.assertNotEqual(placed["x"][0], placed["y"][0])
+        code, _, err = self.run_tool(self.pair(600))
+        self.assertEqual(code, 1)
+        self.assertIn("200 bytes missing", err)
+        # With one section or none they share as before.
+        for files in (self.pair(600, y=()), self.pair(600, x=(), y=())):
+            placed = self.layout(files)
+            self.assertEqual(placed["x"], placed["y"])
+
+    def test_fixed_places(self):
+        files = self.pair(64, at="0x1000")
+        code, out, err = self.run_tool(files)
+        self.assertEqual((code, out), (2, ""))
+        self.assertEqual(err, "buffers.json: y: its fixed place overlaps x, and two linker sections cannot overlap\n")
+        files["buffers.json"]["buffers"][1]["at"] = "0x1040"
+        self.assertEqual(self.run_tool(files)[0], 0)
+        self.assertEqual(self.run_tool(self.pair(64, y=(), at="0x1000"))[0], 0)
+
+    def test_checker_finds_them(self):
+        model = plan.load(self.folder(self.pair(100)))
+        self.assertEqual(plan.check(model, {"x": (BASE, 100), "y": (BASE + 100, 100)}), [])
+        for at in (BASE, BASE + 99):
+            self.assertEqual(plan.check(model, {"x": (BASE, 100), "y": (at, 100)}),
+                             ["y: its section overlaps the section of x"])
+        model = plan.load(self.folder(self.pair(100, y=())))
+        self.assertEqual(plan.check(model, {"x": (BASE, 100), "y": (BASE, 100)}), [])
+
+
+class Tightest(Base):
+    """A buffer goes into the smallest free stretch that holds it, so that the largest stays whole."""
+    @staticmethod
+    def files(*more, others=(0x2000,)):
+        # The range with fewer uses is the first choice from below and from above.
+        ranges = [span("big", BASE, 300, use=["data"])] + [span(f"small{at:x}", at, 100) for at in others]
+        return case([buf("x", 100), *more], ranges=ranges)
+
+    def test_leaves_more_to_grow(self):
+        files = self.files(buf("arena", 1, grow=True))
+        model = plan.load(self.folder(files))
+        segments = plan.segments_of(model.ranges, model.holes)
+        order = [b for b in model.buffers if not b.grow]
+        got = {fit: plan.fill(model.buffers, segments, order, fit)[0]["arena"][1]
+               for fit in ("lowest", "highest", "tightest")}
+        self.assertEqual(got, {"lowest": 200, "highest": 200, "tightest": 300})
+        self.assertEqual(self.layout(files), {"arena": (BASE, 300), "x": (0x2000, 100)})
+
+    def test_lowest_of_equal_stretches(self):
+        files = self.files(buf("arena", 1, grow=True), others=(0x2000, 0x3000))
+        self.assertEqual(self.layout(files)["x"], (0x2000, 100))
+
+    def test_only_when_it_gives_more(self):
+        self.assertEqual(self.layout(self.files())["x"], (BASE, 100))
+
+    def test_comes_after_the_other_ways(self):
+        """What the older ways can plan alone stays as it was, so no order tries this one between them."""
+        asked, fill = [], plan.fill
+        self.addCleanup(setattr, plan, "fill", fill)
+        plan.fill = lambda *args: (asked.append(args[3]), fill(*args))[1]
+        self.assertEqual(self.run_tool(case([buf("x", 600), buf("y", 600)]))[0], 1)
+        self.assertEqual([fit for fit, _ in itertools.groupby(asked)],
+                         ["lowest", "highest", "lowest", "highest", "tightest"])
+
+
 class Grow(Base):
     def test_takes_what_is_left(self):
         files = case([buf("arena", 100, ["a"], grow=True), buf("keep", 100), buf("more", 50),
@@ -275,8 +349,8 @@ class Grow(Base):
 
 class Random(Base):
     def test_every_layout_holds(self):
-        rng = random.Random(17)
-        placed = 0
+        rng, other = random.Random(17), random.Random(3)
+        placed = overlapped = refused = 0
         for number in range(300):
             ranges = [span("one", BASE, rng.randint(6, 14)),
                       span("two", BASE + 16, rng.randint(4, 10), use=rng.choice([["data"], ["data", "dma"]]))]
@@ -294,7 +368,23 @@ class Random(Base):
             if code == 0:
                 self.layout(files)
                 placed += 1
+            # The same with some of the buffers as linker sections.
+            linked = [{**b, "symbols": [f"{b['name']}.o:.bss"] if other.random() < .8 else []} for b in buffers]
+            sections = {**files, "buffers.json": {"buffers": linked}}
+            got, _, err = self.run_tool(sections)
+            self.assertIn(got, (0, 1), f"case {number}: {err}{sections}")
+            if got == 0:
+                self.layout(sections)
+            refused += code == 0 and got == 1
+            if code == 0:
+                free = plan.place(plan.load(self.folder(files)))
+                names = [b["name"] for b in linked if b["symbols"]]
+                overlapped += any(free[a][0] < sum(free[b]) and free[b][0] < sum(free[a])
+                                for a, b in itertools.combinations(names, 2))
         self.assertGreater(placed, 100)
+        # Without symbols two of them often lie on top of each other, or fit where sections do not.
+        self.assertGreater(overlapped, 5)
+        self.assertGreater(refused, 0)
 
 
 class Speed(Base):
@@ -735,7 +825,90 @@ class Room(Base):
         refused(1, "missing for big", self.files(buf("big", 700), size=1000))
         refused(1, "stack with --room 64 leaves its range", self.files(size=300))
         refused(1, "stack with --room 64 leaves its range", self.files(holes=[hole("h", BASE + 0x110, 16)]))
-        refused(2, "a grow buffer cannot move", self.files(buf("arena", 1, grow=True), size=0x200))
+        # The arena starts at 0x1100 and the stack moves up to 0x1140.
+        refused(1, "--room leaves arena 192 bytes, less than its 193",
+                self.files(buf("arena", 193, grow=True), size=0x200))
+        refused(1, "--room leaves arena 0 bytes, less than its 1", self.files(buf("arena", 1, grow=True), size=0x200),
+                "256")
+
+    def test_grow_gives_up_its_lower_end(self):
+        files = self.files(buf("arena", 192, grow=True), size=0x200)
+        self.assertEqual(self.layout(files)["arena"], (0x1100, 256))
+        out = self.folder({})
+        code, text, err = self.run_tool(files, "--room", "64", "--write", str(out))
+        self.assertEqual((code, err), (0, ""))
+        self.assertEqual(text.strip().splitlines()[-1].split(),
+                         ["arena", "0x00001100", "0x00001140", "256", "192", "covered"])
+        self.assertIn("ram_arena = 0x00001140;", (out / "ram_plan.ld").read_text())
+        self.assertIn("#define RAM_ARENA_SIZE 192\n", (out / "ram_plan.h").read_text())
+        # To the next aligned address, not just behind the stack.
+        files = self.files(buf("arena", 1, align=256, grow=True), size=0x300)
+        model = plan.load(self.folder(files))
+        product = plan.place(model)
+        self.assertEqual(product["arena"], (0x1100, 512))
+        self.assertEqual(plan.widen(model, product, 64)[1]["arena"], (0x1200, 256))
+
+    def test_grow_under_two_changed_buffers(self):
+        # Both now reach into the arena. "aback" ends higher and comes before "small" by name.
+        files = case([buf("small", 128, rest=True, at="0x1000"), buf("aback", 128, at="0x1080"),
+                      buf("arena", 1, grow=True)], ranges=[span("ram", BASE, 0x200)])
+        model = plan.load(self.folder(files))
+        product = plan.place(model)
+        wider, placed = plan.widen(model, product, 192)
+        self.assertEqual((placed["small"], placed["aback"]), ((0x1000, 320), (0x1140, 128)))
+        self.assertEqual(placed["arena"], (0x11C0, 64))
+        self.assertEqual(plan.check(wider, placed), [])
+        self.assertEqual(plan.check_room(model, product, placed), ({"arena"}, []))
+
+    def test_grow_changed_otherwise(self):
+        files = self.files(buf("arena", 1, grow=True), size=0x200)
+        model = plan.load(self.folder(files))
+        product = plan.place(model)
+        _, placed = plan.widen(model, product, 64)
+        self.assertEqual(plan.check_room(model, product, placed), ({"arena"}, []))
+        wrong = ["arena: --room may only move its start, up to what covers it"]
+        for name, bad in (("end down", (0x1140, 188)), ("end up", (0x1140, 196)), ("start too far", (0x1144, 188)),
+                          ("start short", (0x113C, 196)), ("not moved", product["arena"])):
+            with self.subTest(name):
+                self.assertEqual(plan.check_room(model, product, {**placed, "arena": bad}), ({"arena"}, wrong))
+        # Of another mode than the stack: nothing covers it.
+        files = self.files()
+        files["buffers.json"]["buffers"] = [
+            buf("small", 128, ["a"], rest=True, at="0x1000"), buf("stack", 128, ["a"], at="0x1080"),
+            buf("arena", 1, ["b"], grow=True)]
+        files["modes.json"]["one-of"] = [["a", "b"]]
+        model = plan.load(self.folder(files))
+        product = plan.place(model)
+        _, placed = plan.widen(model, product, 64)
+        self.assertEqual(placed["arena"], product["arena"])
+        at, size = placed["arena"]
+        self.assertEqual(plan.check_room(model, product, {**placed, "arena": (at + 64, size - 64)}),
+                         (set(), ["arena: --room changed it, and nothing covers it"]))
+
+    def test_a_section_covers_a_section_of_other_modes(self):
+        def files(symbols):
+            made = case([buf("small", 128, ["a"], rest=True, at="0x1000"),
+                         buf("stack", 128, ["a"], at="0x1080", symbols=["s.o:.bss"]),
+                         buf("other", 64, ["b"], symbols=symbols)], ranges=[span("ram", BASE, 0x200)],
+                        never=[("a", "b")])
+            made["buffers.json"]["buffers"][2]["at"] = "0x1100"
+            return made
+
+        # "other" has a fixed place right behind the stack, which moves over it.
+        code, _, err = self.run_tool(files(["o.o:.bss"]), "--room", "64")
+        self.assertEqual(code, 1, err)
+        self.assertIn("covers other, which has a fixed address", err)
+        self.assertEqual(self.run_tool(files([]), "--room", "64")[0], 0)
+        # Without the fixed place it is moved, and the checker of --room agrees.
+        free = files(["o.o:.bss"])
+        del free["buffers.json"]["buffers"][2]["at"]
+        model = plan.load(self.folder(free))
+        product = {"small": (0x1000, 128), "stack": (0x1080, 128), "other": (0x1100, 64)}
+        wider, placed = plan.widen(model, product, 64)
+        # Over the rest buffer, which is no section and of the other mode.
+        self.assertEqual(placed["other"], (BASE, 64))
+        self.assertEqual(plan.check(wider, placed), [])
+        self.assertEqual(plan.check_room(model, product, placed), ({"other"}, []))
 
     def test_test_data_in_the_map(self):
         path = str(self.folder({"primary.map": MAP}) / "primary.map")
