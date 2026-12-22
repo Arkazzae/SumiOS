@@ -20,7 +20,7 @@ static uint32_t *rng_reg(uint32_t address)
         CHECK(!(chip.reset & ADC_CLOCK));
         CHECK(chip.sar[4] >> 31);
         CHECK(!(chip.sar[13] >> 31));
-        CHECK_EQ(chip.analogue[7] & 31, 0x14);
+        CHECK_EQ(chip.analogue[7], 0x74); /* bits 7 to 5 as they were */
         CHECK(radio & (1u << 15));
         CHECK(oscillator & (1u << 10));
         CHECK_EQ(digital[6], 0xafffff);
@@ -111,6 +111,7 @@ int main(void)
     chip.bus_stuck = true;
     CHECK(!request());
     CHECK_EQ(reads, 0);
+    CHECK_EQ(chip.lost, 1); /* gives up after the first command */
     chip.bus_stuck = false;
     digital[1] |= 1u << 24;
     CHECK(!request());
