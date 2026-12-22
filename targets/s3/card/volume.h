@@ -44,8 +44,12 @@ bool volume_commit(uint32_t lba, const uint8_t bytes[512]);
 bool volume_grow(chain_t *chain, bool directory);
 bool volume_check(uint32_t first, uint32_t parent, uint32_t size);
 bool volume_free(uint32_t first);
-/* Another entry of the same folder names this item's chain. */
+/* Another entry may name this item's chain. */
 bool volume_shared(const item_t *item);
+/* In byte 12 of an entry, whose bits 3 and 4 are the letter case and the
+ * others reserved: the file was on its way to another folder and may have
+ * a name in each. */
+enum { ENTRY_MOVING = 0x80 };
 
 static inline void fat_put(uint8_t *p, uint32_t value, unsigned bytes)
 {

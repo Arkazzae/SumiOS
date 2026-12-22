@@ -411,24 +411,24 @@ bool volume_sync(void)
     return program(volume.info, data.bytes);
 }
 
+/* Whether the loaded sector of links is the same in both tables. FAT32
+ * volumes with mirroring off have exactly one active copy. */
+static bool mirrored(void)
+{
+    if (volume.copies != 2)
+        return true;
+    const uint8_t *other = volume_read(links.lba + volume.fat_sectors);
+    return other && (!memcmp(other, links.bytes, 512) || file_fail(OS_FAILED));
+}
+
 /* Load the sector with this link to change it. Check mirrored sectors
- * before writing either one. FAT32 volumes with mirroring off have exactly
- * one active copy. */
+ * before writing either one. */
 static bool open_links(uint32_t cluster)
 {
     uint32_t old;
     if (!fat_valid(&volume, cluster))
         return file_fail(OS_FAILED);
-    if (!link_at(cluster, &old))
-        return false;
-    if (volume.copies == 2) {
-        const uint8_t *other = volume_read(links.lba + volume.fat_sectors);
-        if (!other)
-            return false;
-        if (memcmp(other, links.bytes, 512))
-            return file_fail(OS_FAILED);
-    }
-    return forget_count();
+    return link_at(cluster, &old) && mirrored() && forget_count();
 }
 
 /* In the loaded sector. A card that fails before it is written has to be
@@ -471,6 +471,9 @@ static bool replace_link(uint32_t cluster, uint32_t expected, uint32_t value)
     return save_links();
 }
 
+/* A power cut between the two tables leaves a sector different. Which one
+ * is right only a check of the whole card tells, so nothing in it is taken
+ * and the search goes on behind it. */
 static bool reserve(uint32_t *out)
 {
     for (uint32_t n = 0; n < volume.clusters; ++n) {
@@ -481,12 +484,20 @@ static bool reserve(uint32_t *out)
             continue;
         if (!link_at(index, &value))
             return false;
-        if (!value) {
-            if (!replace_link(index, 0, UINT32_MAX))
+        if (value)
+            continue;
+        if (!mirrored()) {
+            if (!volume_live())
                 return false;
-            *out = index;
-            return true;
+            candidate = (index | (volume.wide ? 127 : 255)) + 1;
+            n += candidate - index - 1; /* Once around at most. */
+            continue;
         }
+        if (!replace_link(index, 0, UINT32_MAX))
+            return false;
+        *out = index;
+        file_error = OS_OK;
+        return true;
     }
     return file_fail(OS_FULL);
 }
@@ -547,11 +558,14 @@ bool volume_check(uint32_t first, uint32_t parent, uint32_t size)
 /* A rename writes the new name before it takes the old one away. After a
  * power cut between the two both name one chain. Removing or replacing
  * either then only takes that name, and the file stays under the other.
- * When the folder cannot be read the chain is kept as well. */
+ * Names in two folders carry a mark for that. When the folder cannot be
+ * read the chain is kept as well. */
 bool volume_shared(const item_t *item)
 {
     if (!item->first)
         return false;
+    if (item->raw[12] & ENTRY_MOVING)
+        return true;
     directory_t dir = {.chain.first = item->parent};
     item_t other;
     file_error = OS_OK;

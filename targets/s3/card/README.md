@@ -140,13 +140,19 @@ check that is already reading: its caller has to end that first. Nothing
 in the system lends the card yet.
 
 These operations have no journal. Removal or power loss can leave lost
-clusters, inconsistent mirrors or two names during a move. Inside one folder
-removing or replacing one of the two names keeps the file under the other.
+clusters, inconsistent mirrors or two names during a move. Removing or
+replacing one of the two names keeps the file under the other. Inside one
+folder a look at its other entries finds the second name. A move to another
+folder marks both names in a reserved bit of their entries until the old one
+is gone. A cut leaves the marks, and the clusters of a marked file are not
+given back when it goes.
+
 The mirrors are compared one sector at a time, just before a link in it
-changes. A sector that differs keeps its links as they are, and what needs
-one of them fails, while writes that use other sectors go on. Never rely on
-atomic sector writes on physical media. Run a filesystem check after an
-interruption. There is no formatter or repair utility in the firmware.
+changes. A sector that differs keeps its links as they are. What needs one
+of them fails, and new files take their clusters from the next sector that
+is the same in both tables. Never rely on atomic sector writes on physical
+media. Run a filesystem check after an interruption. There is no formatter
+or repair utility in the firmware.
 
 ## Checks and references
 

@@ -269,10 +269,6 @@ static void interrupted(void)
         s3_files_release();
     }
     files_fixture(false);
-    files_disk.fat[1][32] = 0xff;
-    CHECK(!os_make_folder("/new") && !model.writes);
-    s3_files_release();
-    files_fixture(false);
     files_disk.fat[0][10] = 5; /* loop */
     files_disk.fat[0][11] = 0;
     CHECK(!os_remove("/info.txt") && !model.writes);
@@ -312,6 +308,8 @@ static bool greeting(const char *at)
 
 enum { REPLACE, RENAME, RECASE, MOVE, REMOVE, FOLDER, WORKS };
 
+static unsigned both[WORKS]; /* Cuts that left two names of one file. */
+
 static bool work(int what)
 {
     char bytes[600];
@@ -330,6 +328,13 @@ static bool work(int what)
     case REMOVE: return os_remove("/info.txt");
     default: return os_make_folder("/A new folder");
     }
+}
+
+/* A cut between the two tables leaves one sector of links different. The
+ * small disk has no other, on the large one new files go elsewhere. */
+static bool split(void)
+{
+    return TEST_FAT == 1 && !files_disk.wide && memcmp(files_disk.fat[0], files_disk.fat[1], sizeof files_disk.fat[0]);
 }
 
 /* Power goes at every single write of every change. A file is there whole
@@ -364,8 +369,7 @@ static void power(bool wide, int what)
             os_file_t *f = os_open("/other.txt", OS_WRITE);
             char other[700];
             memset(other, 'x', sizeof other);
-            bool split = !wide && memcmp(files_disk.fat[0], files_disk.fat[1], sizeof files_disk.fat[0]);
-            CHECK((f && os_write(f, other, 600) && os_close(f)) || split);
+            CHECK((f && os_write(f, other, 600) && os_close(f)) || split());
             CHECK(n == 600 ? content("/info.txt", other) == 600 && other[0] == 'n' : greeting("/info.txt"));
         } else if (what == REMOVE) {
             CHECK(os_look("/info.txt", &e) ? cut && greeting("/info.txt") : os_error() == OS_NOT_FOUND);
@@ -379,10 +383,7 @@ static void power(bool wide, int what)
             } else {
                 CHECK(cut && os_error() == OS_NOT_FOUND);
             }
-            /* A cut between the two tables leaves this sector different, and
-             * its links are left alone until a computer repairs the card. */
-            bool split = !wide && memcmp(files_disk.fat[0], files_disk.fat[1], sizeof files_disk.fat[0]);
-            CHECK(work(FOLDER) || split);
+            CHECK(work(FOLDER) || split());
         } else {
             unsigned old = names("/", "info.txt"), now = names(what == MOVE ? "/DOCS" : "/", strrchr(to[what], '/') + 1);
             CHECK(old + now >= 1 && old <= 1 && now <= 1);
@@ -392,9 +393,10 @@ static void power(bool wide, int what)
             if (now)
                 CHECK(greeting(to[what]));
             /* Two names of one file: either can go, and the file stays. */
-            if (old && now && what != MOVE) {
+            if (old && now) {
+                ++both[what];
                 CHECK(os_remove(cut % 2 ? "/info.txt" : to[what]));
-                CHECK_EQ(names("/", "info.txt") + names("/", to[what] + 1), 1);
+                CHECK_EQ(names("/", "info.txt") + (what == MOVE ? names("/DOCS", "info.txt") : names("/", to[what] + 1)), 1);
                 os_file_t *f = os_open("/other.txt", OS_WRITE);
                 memset(bytes, 'x', sizeof bytes);
                 CHECK(f && os_write(f, bytes, sizeof bytes) && os_close(f));
@@ -403,6 +405,104 @@ static void power(bool wide, int what)
         }
         s3_files_release();
         CHECK(!model.fault);
+    }
+}
+
+/* Clusters in use, on the disk itself. */
+static unsigned taken(void)
+{
+    unsigned width = files_disk.wide ? 4 : 2, count = 0;
+    for (unsigned at = 0; at < sizeof files_disk.fat[1]; at += width)
+        count += fat_le16(files_disk.fat[1] + at) != 0;
+    return count;
+}
+
+/* Between folders, a file and a folder with one in it. */
+static void moved(bool wide)
+{
+    static const char *const from[] = {"/box/a.txt", "/box"}, *const to[] = {"/to/b.txt", "/to/box"};
+    for (int folder = 0; folder < 2; ++folder) {
+        unsigned writes = 0, two = 0;
+        for (unsigned cut = 0; cut <= writes; ++cut) {
+            files_fixture(wide);
+            os_entry_t e;
+            char bytes[700];
+            CHECK(os_make_folder("/box") && os_make_folder("/to"));
+            unsigned before = taken();
+            os_file_t *f = os_open("/box/a.txt", OS_WRITE);
+            CHECK(f && os_write(f, "Witaj, SumiOS!\n", 15) && os_close(f));
+            s3_files_release();
+            unsigned start = model.writes;
+            model.fail_write = cut ? start + cut : 0;
+            CHECK_EQ(os_rename(from[folder], to[folder]), !cut);
+            s3_files_release();
+            if (!cut)
+                writes = model.writes - start;
+            model.fail_write = 0;
+            bool old = os_look(from[folder], &e), now = os_look(to[folder], &e);
+            CHECK((old || now) && (cut || !old));
+            const char *names_[] = {from[folder], to[folder]};
+            for (int i = 0; i < 2; ++i) {
+                char inner[32];
+                snprintf(inner, sizeof inner, "%s%s", names_[i], folder ? "/a.txt" : "");
+                CHECK(i ? !now || greeting(inner) : !old || greeting(inner));
+            }
+            two += old && now;
+            /* One of two names gets a new content, the other keeps the old. */
+            if (old && now && !folder) {
+                f = s3_temp_open();
+                memset(bytes, 'n', 600);
+                CHECK(f && os_write(f, bytes, 600) && s3_temp_replace(f, names_[cut % 2]));
+                CHECK(greeting(names_[!(cut % 2)]) && content(names_[cut % 2], bytes) == 600);
+            }
+            /* Whole again, a move leaves nothing behind when the file goes. */
+            if (folder)
+                CHECK(os_remove(now ? "/to/box/a.txt" : "/box/a.txt"));
+            if (old && now) {
+                CHECK(os_remove(names_[cut % 2]));
+                CHECK(os_make_folder("/other") && os_make_folder("/other/x"));
+                CHECK(folder ? os_look(names_[!(cut % 2)], &e) && !names(names_[!(cut % 2)], "x") : greeting(names_[!(cut % 2)]));
+            } else {
+                CHECK(os_remove(names_[now]));
+            }
+            s3_files_release();
+            if (!cut)
+                CHECK_EQ(taken(), before - folder);
+            CHECK(!model.fault);
+        }
+        CHECK(two >= 1);
+    }
+}
+
+/* Links in a sector that differs between the tables stay as they are. What
+ * is new goes to the next one. */
+static void elsewhere(void)
+{
+    for (int primary = 0; primary < 2; ++primary) {
+        files_fixture(false);
+        files_disk.fat[primary][32] = 0xff;
+        uint8_t before[2][512];
+        memcpy(before[0], files_disk.fat[0], 512);
+        memcpy(before[1], files_disk.fat[1], 512);
+        CHECK(work(FOLDER) && work(REPLACE));
+        s3_files_release();
+        char bytes[700];
+        CHECK(content("/info.txt", bytes) == 600 && bytes[599] == 'n');
+        CHECK(!memcmp(before[0], files_disk.fat[0], 512) && !memcmp(before[1], files_disk.fat[1], 512));
+        CHECK(!memcmp(files_disk.fat[0] + 512, files_disk.fat[1] + 512, sizeof files_disk.fat[0] - 512));
+        /* With every sector like that there is no place left. */
+        for (unsigned i = 0; i < TEST_FAT; ++i)
+            files_disk.fat[0][i * 512 + 100] ^= 1;
+        unsigned writes = model.writes, reads = model.reads;
+        CHECK(!os_make_folder("/new") && os_error() == OS_FULL && model.writes == writes);
+        CHECK(model.reads - reads < 200);
+        s3_files_release();
+        /* A card that stops answering is no such sector. */
+        files_fixture(false);
+        CHECK(os_look("/info.txt", &(os_entry_t){0}));
+        model.disconnected = true;
+        CHECK(!os_make_folder("/new") && os_error() == OS_NO_CARD);
+        s3_files_release();
     }
 }
 
@@ -1080,6 +1180,13 @@ static void lent(bool wide)
 
 int main(void)
 {
+    if (TEST_FAT > 1) { /* The large disk is for what needs more than one sector of links. */
+        elsewhere();
+        for (int what = 0; what < WORKS; ++what)
+            power(false, what);
+        moved(false);
+        TEST_END();
+    }
     left_open(false);
     left_open(true);
     failed_write(false);
@@ -1106,6 +1213,9 @@ int main(void)
         power(false, what);
         power(true, what);
     }
+    CHECK(both[RENAME] && both[MOVE]);
+    moved(false);
+    moved(true);
     portal(false);
     portal(true);
     TEST_END();

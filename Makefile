@@ -54,6 +54,7 @@ TESTS   += $(BUILD)/test_s3_clock_probe
 TESTS   += $(BUILD)/test_s3_speaker $(BUILD)/test_s3_notes $(BUILD)/test_s3_voice $(BUILD)/test_s3_calculator $(BUILD)/test_s3_civil
 TESTS   += $(BUILD)/test_s3_rules $(BUILD)/test_s3_svc_http
 TESTS   += $(BUILD)/test_s3_format $(BUILD)/test_s3_string $(BUILD)/test_s3_sd $(BUILD)/test_s3_fat $(BUILD)/test_s3_files
+TESTS   += $(BUILD)/test_s3_files_large
 TESTS   += $(BUILD)/test_s3_card $(BUILD)/test_s3_update $(BUILD)/test_s3_official
 TESTS   += $(BUILD)/test_s3_map $(BUILD)/test_s3_apps
 TESTS   += $(BUILD)/test_s3_tls_interop $(BUILD)/test_s3_tls_cert $(BUILD)/test_s3_tls
@@ -378,13 +379,14 @@ $(BUILD)/transfer_bridge: targets/s3/tests/transfer_bridge.c $(S3_FILES) targets
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) $(SAN) -DS3_FILE_TEST -Icomponents/portal/src -o $@ $(filter %.c,$^)
 
-$(BUILD)/test_s3_files: targets/s3/tests/test_files.c $(S3_FILES) targets/s3/svc/accounts.c targets/s3/svc/access.c targets/s3/svc/rules.c \
+# The large disk keeps more than one sector of links.
+$(BUILD)/test_s3_files $(BUILD)/test_s3_files_large: targets/s3/tests/test_files.c $(S3_FILES) targets/s3/svc/accounts.c targets/s3/svc/access.c targets/s3/svc/rules.c \
                        targets/s3/boot/loader/sha256.c targets/s3/svc/access.h targets/s3/svc/rules.h $(wildcard targets/s3/card/*.h) \
                        targets/s3/tests/card_model.h targets/s3/tests/files_disk.h components/system/src/fat.h \
                        components/portal/include/portal/private.h components/portal/src/utf8.h \
                        components/portal/include/portal/path.h sdk/include/sumios/files.h tests/test.h
 	@mkdir -p $(@D)
-	$(CC) $(CFLAGS) $(SAN) -DS3_FILE_TEST -Icomponents/portal/src -Icomponents/system/src/direct -o $@ $(filter %.c,$^)
+	$(CC) $(CFLAGS) $(SAN) -DS3_FILE_TEST $(if $(findstring _large,$@),-DS3_LARGE_DISK) -Icomponents/portal/src -Icomponents/system/src/direct -o $@ $(filter %.c,$^)
 
 $(BUILD)/test_s3_fat: targets/s3/tests/test_fat.c targets/s3/tests/card_disk.c targets/s3/tests/card_disk.h \
                      targets/s3/card/fat.c targets/s3/card/fat.h targets/s3/tests/card_model.h tests/test.h

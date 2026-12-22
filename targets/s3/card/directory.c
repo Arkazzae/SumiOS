@@ -149,8 +149,10 @@ static bool publish(uint32_t parent, const char *leaf, uint8_t raw[32], item_t *
 {
     fat_name_t name;
     uint32_t slot = 0;
+    uint8_t moving = raw[12] & ENTRY_MOVING;
     if (!choose_alias(parent, leaf, raw, &name) || !room(parent, name.parts + 1, &slot))
         return false;
+    raw[12] |= moving;
     chain_t dir = {.first = parent};
     unsigned left = name.parts;
     for (;;) {
@@ -264,6 +266,18 @@ bool directory_replace(const item_t *item, uint32_t first, uint32_t size)
     set_first(entry, first);
     fat_put(entry + 28, size, 4);
     entry[11] |= 32;
+    entry[12] &= ~ENTRY_MOVING; /* These clusters have no other name. */
+    return volume_commit(lba, b);
+}
+
+static bool mark(item_t *item, bool moving)
+{
+    uint32_t lba;
+    uint8_t *b = current(item, &lba);
+    if (!b)
+        return false;
+    item->raw[12] = moving ? item->raw[12] | ENTRY_MOVING : item->raw[12] & ~ENTRY_MOVING;
+    b[item->slot % 16 * 32 + 12] = item->raw[12];
     return volume_commit(lba, b);
 }
 
@@ -333,9 +347,10 @@ bool os_remove(const char *path)
     return unlink_entry(&item) && (volume_shared(&item) || volume_free(item.first));
 }
 
+/* Into another folder both names are marked until the old one is gone. */
 bool os_rename(const char *from, const char *to)
 {
-    item_t item;
+    item_t item, moved;
     uint32_t parent;
     const char *leaf;
     if (!mutable_item(from, &item) ||
@@ -353,10 +368,17 @@ bool os_rename(const char *from, const char *to)
         if (memcmp(b + 32, "..         ", 11) || !(b[43] & 16))
             return file_fail(OS_FAILED);
     }
+    bool marks = item.first && item.parent != parent && !(item.raw[12] & ENTRY_MOVING);
+    if (marks && !mark(&item, true))
+        return false;
     uint8_t raw[32];
     memcpy(raw, item.raw, 32);
-    if (!publish(parent, leaf, raw, NULL))
-        return false;
+    if (!publish(parent, leaf, raw, &moved)) {
+        os_error_t error = file_error;
+        if (marks && volume_live())
+            mark(&item, false);
+        return file_fail(error);
+    }
     if (dots) {
         uint8_t *b = volume_edit(dots);
         if (!b)
@@ -365,5 +387,5 @@ bool os_rename(const char *from, const char *to)
         if (!volume_commit(dots, b))
             return false;
     }
-    return unlink_entry(&item);
+    return unlink_entry(&item) && (!marks || mark(&moved, false));
 }
