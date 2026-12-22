@@ -212,6 +212,19 @@ that stops so three times in a row opens the rescue. All of it runs from
 internal RAM with the caches off, which the build checks on the linked image
 ([ramcheck.py](ramcheck.py)). The loader's code is unchanged.
 
+A system that runs from flash keeps in internal RAM only what
+[resident.list](boot/resident.list) names, each group with its reason: what runs
+with the caches off, the vectors and the fault handler, what has a deadline, and
+hot code whose cost from flash nobody has measured. All other code, and every
+constant, is in flash, so a new file costs no RAM. The build stops at a name of
+the list that is not in the image.
+
+[ramcheck.py](ramcheck.py) checks every such image. It finds each function that
+turns a cache off, adds the clock switch, the fault handler and the vectors, and
+follows them. All they reach has to be resident and may not load an address in
+flash. So nobody has to remember the list for this to hold: a function that is
+missing from it stops the build.
+
 The emulator keeps only bit 0 of the two cache registers, so there the check
 passes and says nothing about the sizes. The product's list of buffers has
 not run on a device until the first start from flash. Of the emulator's

@@ -24,7 +24,7 @@ freestanding="-ffreestanding -fno-tree-loop-distribute-patterns -mlongcalls -mte
 "$python" -B ../../tools/ram/plan.py --write "$out/ram" >/dev/null || return 1
 common="-I../../components/shell/include -I../../components/ui/include -I../../sdk/include -I../../components/board/include -I../../components/system/include -I$out -I$out/qr -I$out/ram -Os -Wall -Wextra -Werror -I$gfx/include -ffunction-sections -fdata-sections"
 # Host and board use the release shell and the same generated strings.
-# Use named objects so the linker can put all the shell code in flash.
+# The names keep their functions apart from those of boot/resident.list.
 shell_objects() (
     dir="$out/shell/$1"
     shift
@@ -121,8 +121,7 @@ interactive_objects() (
                 obj="$shared/s3shell-net-$n-${src##*/}.o"
                 extra=-Dsnprintf=s3_snprintf ;;
             # The library of apps on the card and the list of official
-            # apps run from flash. Their writes go through flash.c, which
-            # stays in RAM.
+            # apps. Their writes go through flash.c.
             card/apps.c|boot/catalog/gate.c|*/library.c|*/catalog.c|update/official.c)
                 obj="$shared/s3shell-lib-$n-${src##*/}.o" ;;
             # No filler in this code: ramcheck.py reads its listing, and objdump
@@ -142,13 +141,17 @@ program() {
     layout=
     image_mode=
     compact=
+    resident=
     if [ "$1" = --cold ]; then
         shift
         layout="-DS3_COLD_BOOT -Wl,--defsym=cold_boot=1"
         image_mode=--cold
         if [ "$1" = --mapped ]; then
             shift
-            layout="$layout -DS3_MAPPED -T boot/mapped.ld"
+            # What stays in internal RAM is claimed first, the rest goes to flash.
+            resident="$base.resident.ld"
+            "$python" -B boot/resident.py boot/resident.list >"$resident"
+            layout="$layout -DS3_MAPPED -T $resident -T boot/mapped.ld"
         fi
     else
         compact="-I$out/compact"
@@ -160,7 +163,7 @@ program() {
         plan_header="-I$ram_dir"
         plan_places="-T $ram_dir/ram_plan.ld"
     fi
-    $cc $compact $plan_header $common $freestanding -I. $layout $plan_places -T ram.ld \
+    $cc $compact $plan_header $common $freestanding -I. -T memory.ld $layout $plan_places -T ram.ld \
         -Wl,--gc-sections,-Map="$base.map" start.S "$@" -lgcc -o "$base.elf"
     xtensa-esp32s3-elf-size "$base.elf"
     "$python" -B tests/rom_radio.py "$base.elf"
@@ -169,7 +172,12 @@ program() {
         # run with the caches off.
         "$python" -B ../../tools/ram/plan.py $ram_room --map "$base.map" --strict >"$base.ram.txt" ||
             { cat "$base.ram.txt" >&2; exit 1; }
+        # Every planned image links all that the board has, so all of the
+        # list has to be there.
+        "$python" -B boot/resident.py boot/resident.list --map "$base.map"
         "$python" -B ramcheck.py "$base.elf"
+    elif [ "$image_mode" = --cold ] && [ -n "${resident:-}" ]; then
+        "$python" -B ramcheck.py --no-plan "$base.elf"
     fi
     "$python" -B image.py $image_mode "$base.elf" "$base.bin"
 }
@@ -294,7 +302,7 @@ services_objects() (
     n=0
     # ip/core.c, ip/tcp.c, json.c, the store, civil time and the number
     # formats are already in the interactive objects. arena.c is here as it
-    # asks these services to let go; its object name puts it in flash.
+    # asks these services to let go.
     system=../../components/system/src
     for file in svc/board.c svc/net.c svc/stack.c svc/system.c svc/room.c svc/conn.c svc/http.c svc/rules.c \
                 svc/download.c svc/trust.c svc/tasks.c fiber.c fiber_s3.S ip/dhcp.c ip/dns.c ip/sntp.c \

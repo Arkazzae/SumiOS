@@ -121,6 +121,13 @@ before, during and after each erase and program in a full bank rollover.
 
 ## Execution from flash
 
+The system's code and constants are in the mapped part of its image. What
+stays in internal RAM is named in [resident.list](resident.list), with the
+reason for each group; [mapped.ld](mapped.ld) takes everything else.
+`ramcheck.py` checks on each linked image that nothing that runs with the
+caches off is in flash. The emulator has no cache that is off, so a fetch at
+the wrong moment would pass here: only that check stands against it.
+
 Use a host C compiler with AddressSanitizer and
 UndefinedBehaviorSanitizer support. With the same toolchain as above, run
 

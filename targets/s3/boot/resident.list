@@ -1,0 +1,92 @@
+# What stays in internal RAM in an image that runs from flash. Everything
+# else runs from flash (boot/mapped.ld). resident.py makes the linker's
+# statement from this and the build stops at a name that is not there.
+#
+# A line is a file and its functions. libgcc:member.o is a whole member of
+# the compiler's library, a name with a leading dot a section.
+# ramcheck.py finds for itself what must not be missing here.
+
+# Flash off: caches off around a ROM call or a change of the flash map,
+# all of each such function and what it reaches.
+flash.c: s3_flash_read s3_flash_program s3_flash_erase official_read official_program official_erase
+flash.c: slot_read slot_program slot_erase s3_library_read s3_library_program s3_library_erase
+flash.c: library_unmap restore map_flash_pages map_app_window
+xip.c: map_flash_pages
+# The range checks run before the caches go off, and library_changed after
+# they are on again: ramcheck.py holds all of such a function to the rule.
+flash.c: transfer_allowed official_range slot_range library_range library_changed
+# Flash off: the flash clock is switched under the running code.
+clock.c: s3_clock_switch set command now crystal wait_us
+# Flash off: the cache sizes change at the start, and the first instructions.
+start.S: boot
+ram_start.c: s3_ram_start
+# Flash off: the compiler calls these wherever it likes.
+memory.c: memcpy memset
+
+# Interrupt or fault: the vectors, the wait and the way to the restart.
+idle.S: .idle_vectors s3_idle s3_fault_entry
+crash.c: s3_fault_record s3_fault_check
+guard.c: reset_core s3_fault s3_fault_stop
+
+# Deadline: the next strip within 0.87 ms of the last, the first one within
+# 147 us of the panel's refresh.
+display.c: s3_display_poll s3_display_window s3_display_send s3_display_start s3_display_strip s3_display_again
+display.c: s3_display_fault s3_display_failed s3_display_by_cpu fail begin channel arrived intact
+show.c: s3_show s3_show_crc s3_show_start
+sweep.c: sweep_wait
+# Deadline: ten sound blocks of 256 samples, 58 ms.
+i2s.c: start stop take release s3_tx_again s3_tx_publish s3_tx_rewrite s3_tx_slot s3_tx_take s3_tx_keep
+i2s.c: s3_tx_start s3_tx_stop s3_rx_take s3_rx_start s3_rx_release s3_rx_stop
+effects.c: s3_effect_fill s3_effect_pending s3_effect_clear
+speaker.c: s3_speaker_step fill have_audio shutdown s3_speaker_pending
+pcm.c: s3_pcm_push s3_pcm_output listener s3_pcm_close s3_pcm_input s3_pcm_queued s3_pcm_active
+playback.c: scan action request refill produce take start text mine flush event
+voice.c: play stop input_failure s3_voice
+runtime.c: sound
+
+# What is below is hot code whose cost from flash nobody has measured. A
+# group goes when a measurement says so.
+
+# Hot, not measured: composing strips, 0.87 ms a strip before the wire waits.
+path.c: line ring_outline fill stroke_side icon_outline row_out cells angle arc polar bounds to polygon_outline
+path.c: sine blend stroke_outline circle_outline finish
+text.c: bitmap put8 draw line blend8 advance glyph
+shape.c: span make_box rows side image_rows round_rows edge part reach
+surface.c: mix_level
+number.c: next
+tiles.c: along
+desktop.c: s3_picture_crc label row pair
+launcher.c: box
+tools.c: label
+runtime.c: paint
+panel.c: s3_panel_pixels run send
+# Hot, not measured: the card is read under the sound refill.
+sd.c: data command crc16 crc7 deselect
+fat.c: advance follow
+volume.c: next lookup open_links path_usable read_sector link_at
+files.c: handle read_file live_stream take
+read.c: native consume
+# Hot, not measured: every turn of the main loop.
+scheduler.c: s3_run s3_draw_delay s3_wait s3_arm s3_clock_update s3_cancel
+# Hot, not measured: PHY delays counted in instructions.
+analog.c: command analog_write_bits analog_delay analog_read analog_write analog_mmio_write analog_gate
+analog.c: analog_host analog_mmio_read
+# Hot, not measured: long loops that fit the cache.
+sha256.c: compress finish sha256_matches s3_sha256_add s3_sha256_begin s3_sha256_end
+p256.c: s3_verify_p256 product plus twice inverse decode difference add affine compare sum sub mul
+# Hot, not measured: 64-bit and double arithmetic, called from everywhere.
+libgcc:_addsubdf3.o
+libgcc:_ashldi3.o
+libgcc:_bswapsi2.o
+libgcc:_cmpdf2.o
+libgcc:_divdf3.o
+libgcc:_divdi3.o
+libgcc:_divsf3.o
+libgcc:_fixdfsi.o
+libgcc:_floatsidf.o
+libgcc:_lshrdi3.o
+libgcc:_moddi3.o
+libgcc:_muldf3.o
+libgcc:_sqrtf.o
+libgcc:_udivdi3.o
+libgcc:_umoddi3.o

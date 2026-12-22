@@ -34,6 +34,15 @@ _start:
     call8 s3_ram_start
     mov a10, a5
 #endif
+#ifdef S3_MAPPED
+    /* probe runs from flash, out of call8's reach. Its address gets a pool of
+     * its own here: one more word before _start would move the entry that the
+     * loader knows. */
+    j .Lpool
+    .literal_position
+    .align 4
+.Lpool:
+#endif
     call8 probe
 .Lidle:
     j .Lidle

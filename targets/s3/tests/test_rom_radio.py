@@ -23,12 +23,14 @@ class Check(unittest.TestCase):
         self.assertEqual(rom_radio.in_image(image((KNOWN, 0, 0x40004136))), [])  # "entry", not a call
         for address in (READ, WRITE, rom_radio.RADIO[0], rom_radio.RADIO[-1]):
             found = rom_radio.in_image(image((KNOWN, address)))
-            self.assertEqual([at for at, _ in found], [test_ramcheck.TEXT + 4])
+            # The words are in the code in RAM and in the code in flash.
+            self.assertEqual([at for at, _ in found], [test_ramcheck.TEXT + 4, test_ramcheck.IROM + 4])
         # The same word in data is no call.
         data = bytearray(image((READ,)))
         flags = struct.pack("<I", 2)
-        at = data.index(struct.pack("<3I", 1, 6, test_ramcheck.TEXT))
-        data[at + 4:at + 8] = flags
+        for section in (test_ramcheck.TEXT, test_ramcheck.IROM):
+            at = data.index(struct.pack("<3I", 1, 6, section))
+            data[at + 4:at + 8] = flags
         self.assertEqual(rom_radio.in_image(bytes(data)), [])
 
     def test_tree(self):

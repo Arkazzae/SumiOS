@@ -61,8 +61,9 @@ Addresses are strings such as `"0x3FC88000"`, sizes are bytes. Unknown keys are 
 - Optional: `"assert"`, a linker expression for a fixed buffer without `symbols`, in which `{at}`
   and `{end}` are its first address and the one after it. It says that another linker script stayed
   inside the entry. The three entries of `ram.ld` use it: `small-state` (`.data` and the small
-  `.bss`), `stack` right behind it, and `resident-code`. If small static data outgrows its budget
-  the link stops; raise the `size` of `small-state` and move `at` of `stack` by the same amount.
+  `.bss`), `stack` right behind it, and `resident-code`, the window for the code that stays in
+  internal RAM ([resident.list](../../targets/s3/boot/resident.list)). If small static data
+  outgrows its budget the link stops; raise the `size` of `small-state` and move `at` of `stack` by the same amount.
 
 A shared address is only safe if the code treats the buffer as lost once its flags are off.
 

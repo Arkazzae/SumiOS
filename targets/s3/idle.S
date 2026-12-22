@@ -179,6 +179,7 @@ idle_vectors:
 
     .section .text.s3_fault_entry,"ax"
     .align 4
+    .type fault, @function
 fault:
     /* Only this frame is live, on the whole stack from the top. Whatever
      * was there is lost, and may have been the reason. */
@@ -200,6 +201,7 @@ fault:
     rsync
     movi a8, s3_fault
     callx8 a8
+    .size fault, .-fault
 #else
     .rept 8
     .align 64

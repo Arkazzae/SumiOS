@@ -1,11 +1,15 @@
-"""Check a linked image with a RAM plan: what runs while s3_ram_start has the
-caches off, on the way to its restart and while the CPU clock is switched
-lies in internal RAM and names no address in flash. Run by the build
-(sources.sh).
+"""Check a linked image that runs from flash: what runs while the caches are
+off, on the way to a restart and while the CPU clock is switched lies in
+internal RAM and names no address in flash. Run by the build (sources.sh).
+
+The roots are the functions named below, the interrupt vectors and every
+function that turns a cache off, which the check finds by itself. All of
+such a function counts, not only the part between off and on.
 
 Each function is read along its branches. Between a jump and the next label
 lies filler, which a listing from start to end takes for instructions."""
 import argparse
+import bisect
 import re
 import struct
 import subprocess
@@ -21,8 +25,12 @@ DATA = (0x3FC88000, 0x3FD00000)
 ROM = (0x40000000, 0x40060000)
 FLASH = ((0x3C000000, 0x3E000000), (0x42000000, 0x44000000))
 ROOTS = ("s3_ram_start", "s3_clock_switch", "s3_fault_stop", "s3_fault_record", "s3_fault")
+# boot/rom.ld: a function that names one of these turns a cache off.
+OFF = {0x4000186C: "disable_i", 0x40001884: "disable_d"}
+VECTORS, VECTOR, VECTORS_SIZE = "idle_vectors", 0x40, 0x400  # idle.S
 TABLE = "s3_ram_buffers"
-FUNCTION = 2
+OBJECT, FUNCTION = 1, 2
+TABLE_LIMIT = 1024
 LINE = re.compile(r"^([0-9a-f]+):\t([0-9a-f]+) *\t([a-z0-9.]+)(?:\t(.*))?$")
 LABEL = re.compile("[0-9a-f]{8}")
 END = re.compile(r"(j|jx|retw?(\.n)?|rf[a-z]+|ill(\.n)?)$")  # Nothing runs into what follows.
@@ -40,11 +48,12 @@ def instructions(listing):
             for m in found if m}
 
 
-def follow(start, end, disassemble):
+def follow(start, end, disassemble, entries=()):
     """The instructions that a function can reach, as (address, mnemonic,
-    operands) in order, and what could not be read."""
+    operands) in order, and what could not be read. entries are more places
+    where the code is entered."""
     read, reached, owner, wrong = {}, set(), {}, []
-    labels = [start]
+    labels = [start, *entries]
     while labels:
         at, after = labels.pop(), ""
         while at not in reached:
@@ -73,9 +82,59 @@ def follow(start, end, disassemble):
     return [(at, *read[at][1:]) for at in sorted(reached)], wrong
 
 
-def check(elf, disassemble):
+def switching(program, functions, objects, word, disassemble):
+    """The functions that turn a cache off, and what is wrong. Its address is
+    too far for a call, so code gets it with l32r. The bytes are searched, not
+    a listing, in which filler can swallow the start of an instruction. Three
+    bytes that would read as such an l32r count, unless the function's own
+    reading has them inside another instruction."""
+    found, wrong, read = {}, [], {}
+    starts = sorted(functions)
+    literals, code = {}, []
+    for s in program.sections:
+        if not (s.flags & 2 and s.kind == xtensa_elf.PROGBITS):
+            continue
+        content = program.contents(s)
+        if s.flags & 4:
+            code.append((s.address, content))
+            for at in range(-s.address % 4, len(content) - 3, 4):
+                name = OFF.get(struct.unpack_from("<I", content, at)[0])
+                if name:
+                    literals[s.address + at] = name
+            continue
+        # A pointer in a table would be a way that nothing here follows. A
+        # large object is not a table: a test carries a whole image of code.
+        for o in objects:
+            if o.size > TABLE_LIMIT or not (s.address <= o.value and o.value + o.size <= s.address + s.size):
+                continue
+            for at in range(o.value + 3 & ~3, o.value + o.size - 3, 4):
+                name = OFF.get(word(at))
+                if name:
+                    wrong.append(f"{o.name} holds the address of {name}, a way that cannot be followed")
+    for address, content in code:
+        for i in range(len(content) - 2):
+            if content[i] & 15 != 1:
+                continue
+            at = address + i
+            name = literals.get((at + 3 & ~3) - ((0x10000 - content[i + 1] - (content[i + 2] << 8)) << 2))
+            if name:
+                k = bisect.bisect_right(starts, at) - 1
+                f = functions[starts[k]] if k >= 0 else None
+                if not (f and at < f.value + f.size):
+                    wrong.append(f"0x{at:08X} turns a cache off ({name}) outside any function")
+                    continue
+                if f.value not in read:
+                    read[f.value] = follow(f.value, f.value + f.size, disassemble)[0]
+                # The instructions are three bytes long, or two with .n.
+                if not any(a < at < a + (2 if mnemonic.endswith(".n") else 3) for a, mnemonic, _ in read[f.value]):
+                    found[f.value] = f
+    return [found[at] for at in sorted(found)], wrong
+
+
+def check(elf, disassemble, planned=True):
     """What is wrong, as lines. elf is the image's bytes, disassemble(start, stop)
-    gives objdump's listing of that part, decoded from start."""
+    gives objdump's listing of that part, decoded from start. An image without
+    a RAM plan has no table and need not link every named root."""
     program = xtensa_elf.Elf(elf)
     symbols = list(program.symbols())
     functions, named = {}, {}
@@ -90,18 +149,27 @@ def check(elf, disassemble):
                 return struct.unpack_from("<I", program.contents(s), at - s.address)[0]
         return None
 
-    wrong = []
+    objects = [s for s in symbols if s.kind == OBJECT]
+    roots, wrong = switching(program, functions, objects, word, disassemble)
     table = named.get(TABLE)
-    if not table:
-        wrong.append(f"{TABLE} is not linked")
-    elif not (within(table.value, DATA) and within(table.value + table.size - 1, DATA)):
-        wrong.append(f"{TABLE} is at 0x{table.value:08X}, not in internal RAM")
+    if planned:
+        if not table:
+            wrong.append(f"{TABLE} is not linked")
+        elif not (within(table.value, DATA) and within(table.value + table.size - 1, DATA)):
+            wrong.append(f"{TABLE} is at 0x{table.value:08X}, not in internal RAM")
     queue = []
     for name in ROOTS:
         if name in named:
             queue.append(named[name])
-        else:
+        elif planned:
             wrong.append(f"{name} is not linked")
+    queue += roots
+    vectors = named.get(VECTORS)
+    if vectors:
+        # The handlers: one piece of code, entered at every 64th byte.
+        queue.append(vectors._replace(size=VECTORS_SIZE))
+    elif planned:
+        wrong.append(f"{VECTORS} is not linked")
     seen = set()
     while queue:
         f = queue.pop(0)
@@ -114,8 +182,11 @@ def check(elf, disassemble):
         if not f.size:
             wrong.append(f"{f.name}: no size, so nothing to check")
             continue
-        body, unread = follow(f.value, f.value + f.size, disassemble)
-        wrong += [f"{f.name} {what}" for what in unread]
+        handlers = f.name == VECTORS
+        entries = range(f.value + VECTOR, f.value + f.size, VECTOR) if handlers else ()
+        body, unread = follow(f.value, f.value + f.size, disassemble, entries)
+        # A slot that nothing fills holds zeroes.
+        wrong += [f"{f.name} {what}" for what in unread if not (handlers and "cannot be read" in what)]
         loaded = {}  # Register: the constant last loaded into it.
         targets = []
         for at, mnemonic, operands in body:
@@ -139,7 +210,7 @@ def check(elf, disassemble):
                 target = int(operands[-1], 16)
                 if not (within(target, (f.value, f.value + f.size)) or within(target, ROM)):
                     targets.append(target)
-            elif mnemonic == "jx":
+            elif mnemonic == "jx" and not handlers:  # MOVSP's goes on in the ROM.
                 wrong.append(f"{f.name}: jumps through a register at 0x{at:08X}")
         for target in targets:
             if target in functions:
@@ -151,14 +222,15 @@ def check(elf, disassemble):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--no-plan", action="store_true", help="an image without a RAM plan")
     parser.add_argument("elf", type=Path)
     args = parser.parse_args()
 
     def disassemble(start, stop):
-        return subprocess.run([OBJDUMP, "-d", "-j", ".text", f"--start-address={start}", f"--stop-address={stop}",
+        return subprocess.run([OBJDUMP, "-d", f"--start-address={start}", f"--stop-address={stop}",
                                str(args.elf)], check=True, capture_output=True, text=True).stdout
 
-    wrong = check(args.elf.read_bytes(), disassemble)
+    wrong = check(args.elf.read_bytes(), disassemble, not args.no_plan)
     for line in wrong:
         print(f"ramcheck: {line}", file=sys.stderr)
     return 1 if wrong else 0
