@@ -1430,6 +1430,7 @@ What differs from the rule of run 9, and why:
 | --- | --- | --- |
 | Window | At least four quiet first windows for each value. The median close rises by 1 or 2 µs per unit within 2 % from each value to the next, from 2 to 8 slots by 3,750 µs within 2 %, and lies −10 to 50 µs from start plus field | That is the unit, and the window begins at the start |
 | Start | At least 40 closes each in `same` and `hop`, at 20 or more places, all within 2 µs of each other | Starts are good to the half µs |
+| Running | The entry's state 0.1 ms after the start of the normal events is never that of a late one | The driver can tell a late event early. Otherwise only its time limit does |
 | Late | No status in any of 16 late kicks, and every event after one ends in state 3 | The driver takes the entry back and goes on. Otherwise it resets the core |
 | No descriptor at a close | — | Window and start stay open. Only a connection could then show them |
 
