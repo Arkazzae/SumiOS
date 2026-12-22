@@ -32,12 +32,39 @@ static inline bool s3_guard_earned(s3_run_t *run, uint32_t cycles, uint32_t per_
     return run->spent < S3_GUARD_WORK;
 }
 
+/* The main stack: 12 KiB above the 64 bytes at stack_guard (ram.ld). The
+ * words below the first frame are filled with a pattern, and the lowest one
+ * that changed shows how deep the stack has been. The fill stops the margin
+ * short of the frame that runs it, so no result is lower than that frame's
+ * depth and the margin. Fibers have stacks of their own. */
+enum { S3_STACK_BYTES = 12 * 1024, S3_STACK_MARGIN = 128, S3_STACK_PATTERN = 0x57ac57ac };
+enum { S3_STACK_FIRST, S3_STACK_END }; /* After the first picture, end of a session. */
+
+/* Inlined: a call would have a frame inside the words that are filled. */
+static inline __attribute__((always_inline)) void s3_stack_fill(volatile uint32_t *low,
+                                                                volatile uint32_t *end)
+{
+    while (low < end)
+        *low++ = S3_STACK_PATTERN;
+}
+
+/* Bytes from the lowest changed word to the top. */
+static inline unsigned s3_stack_depth(const volatile uint32_t *low, const volatile uint32_t *top)
+{
+    while (low < top && *low == S3_STACK_PATTERN)
+        ++low;
+    return (unsigned)(top - low) * sizeof *low;
+}
+
 #ifdef S3_GUARD
 void s3_guard_boot(void);         /* Vectors and the record of the last run. */
 void s3_guard_start(void);        /* Once the start is confirmed. */
 bool s3_guard_on(void);
 void s3_guard_pass(uint32_t now); /* From the scheduler's loop only. */
 void s3_guard_working(void);
+void s3_guard_watch(void);        /* Once stack_guard is filled. */
+unsigned s3_stack_used(void);     /* Deepest use in bytes, the guard not counted. */
+void s3_stack_report(unsigned when); /* One "K" line, from runtime.c. */
 /* A restart that the system wants. The loader does not count it as a stop. */
 __attribute__((noreturn)) void s3_restart(void);
 /* The system cannot go on. Leaves a record and restarts. */

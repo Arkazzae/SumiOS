@@ -301,6 +301,31 @@ static void secrets(void)
 
 static _Alignas(4) uint8_t scratch[S3_STORE_SCRATCH];
 
+/* The deepest use, from the words below the first frame. */
+static void depth(void)
+{
+    enum { WORDS = S3_STACK_BYTES / 4, FRAME = WORDS - 100 };
+    static uint32_t words[WORDS + 2];
+    CHECK_EQ(S3_STACK_BYTES, 12288);
+    memset(words, 0xa5, sizeof words);
+    uint32_t *low = words + 1, *top = low + WORDS;
+    s3_stack_fill(low, low + FRAME);
+    CHECK_EQ(words[0], 0xa5a5a5a5); /* Not into the guard below, */
+    CHECK_EQ(low[FRAME], 0xa5a5a5a5); /* nor into the running frame. */
+    CHECK_EQ(low[0], S3_STACK_PATTERN);
+    CHECK_EQ(low[FRAME - 1], S3_STACK_PATTERN);
+    CHECK_EQ(s3_stack_depth(low, top), 4 * 100);
+    low[FRAME - 1] = 0;
+    CHECK_EQ(s3_stack_depth(low, top), 4 * 101);
+    /* A frame may leave words untouched above its deepest store. */
+    low[500] = 0;
+    CHECK_EQ(s3_stack_depth(low, top), 4 * (WORDS - 500));
+    low[0] = 0;
+    CHECK_EQ(s3_stack_depth(low, top), S3_STACK_BYTES);
+    s3_stack_fill(low, top);
+    CHECK_EQ(s3_stack_depth(low, top), 0);
+}
+
 /* The debug vector's report of a BREAK and of the stack's watchpoint. */
 static void stack(void)
 {
@@ -430,6 +455,7 @@ int main(void)
     secrets();
     kept();
     stack();
+    depth();
     played();
     TEST_END();
 }

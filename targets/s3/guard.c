@@ -22,6 +22,11 @@
 #define RESET_CAUSE (REG(0x60008038) & 63)
 #define TG0_WDT_ROUTE REG(0x600c20d0) /* Interrupt matrix, CPU 0. */
 enum { NMI = 14, WDT_INT = 1 << 2, INTERRUPT = 1, RESET_CORE = 3 };
+/* DBREAKC for stores into a block of 64 bytes: bit 31 is the stores, and a
+ * mask of 0 in bits 5:0 leaves the six low bits of the address out of the
+ * comparison (ESP-IDF v6.1.1, components/xtensa/include/xtensa/corebits.h:127
+ * and :131, the mask in components/xtensa/include/xt_utils.h:167). */
+#define DBREAKC_STORE_64 0x80000000u
 
 extern const char idle_vectors[];
 
@@ -37,8 +42,34 @@ static inline uint32_t s3_guard_per_ms(void)
     return s3_ticks_us * 1000u;
 }
 
+static inline __attribute__((always_inline)) void s3_guard_unwatch(void)
+{
+    __asm__ volatile ("wsr.dbreakc0 %0; isync" :: "a"(0) : "memory");
+}
+
+/* A store into the guard raises the debug exception before it happens. The
+ * chip takes it only below interrupt level 6 (XCHAL_DEBUGLEVEL, ESP-IDF
+ * v6.1.1, components/xtensa/esp32s3/include/xtensa/config/core-isa.h:415).
+ * The system runs at PS.INTLEVEL 5 from start.S on. s3_idle_until waits at 2
+ * and comes back to 5, and the window handlers are at 3, so the watch holds
+ * everywhere but in the fault handler, which runs at 7. */
+void s3_guard_watch(void)
+{
+    extern uint32_t stack_guard[];
+    __asm__ volatile ("wsr.dbreaka0 %0; wsr.dbreakc0 %1; isync"
+                      :: "a"(stack_guard), "a"(DBREAKC_STORE_64) : "memory");
+}
+
+unsigned s3_stack_used(void)
+{
+    extern uint32_t stack_guard[], stack_top[];
+    return s3_stack_depth(stack_guard + 16, stack_top);
+}
+
 void s3_guard_boot(void)
 {
+    /* A watch left from before would stop the fill of the guard. */
+    s3_guard_unwatch();
     s3_crash_boot(RESET_CAUSE, OTA_RUNNING->resident.digest[0], OTA_RUNNING->version);
     __asm__ volatile ("wsr.vecbase %0; rsync" :: "a"(idle_vectors) : "memory");
 }
@@ -70,6 +101,9 @@ void s3_guard_start(void)
 /* The whole digital core, as from a watchdog. RTC memory stays. */
 __attribute__((noreturn)) static void reset_core(void)
 {
+    /* Not for the loader or the next image to meet, whose guard may lie
+     * elsewhere. */
+    s3_guard_unwatch();
     RTC_OPTIONS |= 1u << 31;
     for (;;) {}
 }

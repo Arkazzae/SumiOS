@@ -82,6 +82,13 @@ static void report(char tag, unsigned a, unsigned b, unsigned c)
     send(line);
 }
 
+#ifdef S3_GUARD
+void s3_stack_report(unsigned when)
+{
+    report('K', s3_stack_used(), when, 0);
+}
+#endif
+
 static unsigned checksum(void)
 {
     const unsigned char *p = (const unsigned char *)pixels;
@@ -766,6 +773,13 @@ void probe(unsigned entry)
 #endif
     for (unsigned i = 0; i < 16; ++i)
         stack_guard[i] = 0xace0face;
+#ifdef S3_GUARD
+    s3_guard_watch();
+    uintptr_t sp;
+    __asm__ volatile ("mov %0, a1" : "=a"(sp));
+    s3_stack_fill((volatile uint32_t *)stack_guard + 16,
+                  (volatile uint32_t *)(sp - S3_STACK_MARGIN));
+#endif
 #ifdef S3_FLASH_STORE
     send(s3_store_mount(pixels, sizeof pixels) ? "@store-ready\n" : "@store-disabled\n");
     s3_tools_restore();
@@ -823,6 +837,9 @@ void probe(unsigned entry)
             s3_panel_light(s3_brightness());
             send("@first\n");
             report('T', end - entry, draw - start, end - draw);
+#ifdef S3_GUARD
+            s3_stack_report(S3_STACK_FIRST);
+#endif
         }
         if (i == 4) {
             uint32_t a, b, c;

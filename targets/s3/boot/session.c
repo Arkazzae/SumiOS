@@ -1,6 +1,7 @@
 /* QEMU keyboard, ADC, I2S and accelerometer inputs. The runtime, timer interrupt, scheduler,
  * renderer, applications and storage driver are unchanged. */
 #include "keys.h"
+#include "guard.h"
 #include "app.h"
 #include "battery.h"
 #include "speaker.h"
@@ -224,6 +225,9 @@ int s3_key_typing(bool typing)
         if (s3_storage() == S3_PENDING)
             return 0;
         uint8_t record[S3_HOME_BYTES];
+#ifdef S3_GUARD
+        s3_stack_report(S3_STACK_END);
+#endif
         if (s3_storage() != S3_FLASH || s3_preferences()->city != 1 ||
             s3_app_load(S3_SYSTEM_ID, S3_HOME_KEY, record, sizeof record) != sizeof record ||
             memcmp(record, (uint8_t[]){1, 1, 1, 0, 0, 0}, sizeof record) ||
@@ -291,6 +295,9 @@ int s3_key_typing(bool typing)
         emit("!clock-save\n");
     if (!calibrated() || powered)
         emit("!level-save\n");
+#endif
+#ifdef S3_GUARD
+    s3_stack_report(S3_STACK_END);
 #endif
     if (s3_storage() != S3_FLASH || s3_load(S3_NOTE, note, sizeof note) != expected ||
         memcmp(note, "AB", expected))
