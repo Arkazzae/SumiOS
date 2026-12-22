@@ -10,7 +10,8 @@
 #include "core.h"
 
 enum {
-    /* The PLL stands this far above the channel. */
+    /* The PLL stands this far above the channel. Measured for reception on
+     * channels 37 and 38. It says nothing about transmitting. */
     BLE_SCAN_OFFSET_MHZ = 2,
     BLE_SCAN_37 = 1, BLE_SCAN_38 = 2, BLE_SCAN_39 = 4, BLE_SCAN_ALL = 7,
 };
@@ -32,7 +33,8 @@ typedef struct {
     void *sink;                /* passed to receive */
     const ble_scan_io_t *io;
     uint32_t (*address)(void *context, const volatile void *pointer); /* as in core.h */
-    /* Tune the PLL to `mhz`: 2404, 2428 or 2482, the offset included. */
+    /* Tune the PLL to `mhz`: 2404, 2428 or 2482, the offset included.
+     * phy_tune_mhz does it, with software choosing the channel. */
     bool (*tune)(void *context, unsigned mhz);
     void (*receive)(void *sink, const ble_core_rx_t *rx);
     void (*spin)(void *context); /* as in core.h, may be NULL */
@@ -42,11 +44,11 @@ typedef struct {
     unsigned slots;            /* on each channel, 1 to BLE_CORE_SLOTS */
 } ble_scan_config_t;
 
-enum { BLE_SCAN_ARBITER_WORDS = 3 };
+enum { BLE_SCAN_ARBITER_FIELDS = 4 };
 typedef struct {
     ble_scan_config_t config;
     ble_core_t core;           /* core.stats counts over all channels */
-    uint32_t arbiter[BLE_SCAN_ARBITER_WORDS]; /* as found */
+    uint32_t arbiter[BLE_SCAN_ARBITER_FIELDS]; /* as found */
     uint8_t channel;           /* listening now */
     bool on;
 } ble_scan_t;

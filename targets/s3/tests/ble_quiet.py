@@ -59,7 +59,7 @@ OTHER = [
 ]
 SCANS = [
     ("tuned to the channel itself", [("mhz + BLE_SCAN_OFFSET_MHZ", "mhz")]),
-    ("the core's side left out", [("rd(s, CORE_COEX) | CORE_COEX_ON", "rd(s, CORE_COEX)")]),
+    ("the core's side left out", [("rd(s, CORE_COEX) | CORE_COEX_HIGH", "rd(s, CORE_COEX)")]),
     ("the arbiter's side left out", [("put(s, &ARBITER[i], ARBITER[i].value);", ";")]),
     ("the arbiter not put back", [("put(s, &ARBITER[i], s->arbiter[i]);", ";")]),
     ("neighbouring bits overwritten", [("(rd(s, f->address) & ~f->mask) | ", "")]),

@@ -386,8 +386,11 @@ still missing for a scan with this repository alone:
 
 * The words of the Bluetooth baseband and the gain ladder's base. The caller
   passes them. The next device run decides which are needed.
-* A tuner in the [PHY](../radio/phy) of this branch.
-* 2482 MHz in that tuner. Without it, leave channel 39 out of `channels`.
+* Bluetooth's own entries in the gain memory, from 83 on. The lab image filled
+  them. They are not needed if the ladder can start in Wi-Fi's entries, which
+  the same run tests.
+* The tuner. The [PHY](../radio/phy) of this branch is older than
+  `phy_tune_mhz`, and channel 39 needs the version that goes up to 2482 MHz.
 
 A buffer holds 255 octets although most advertising PDUs have at most 37:
 extended ones may be longer, and a damaged PDU can claim any length
@@ -439,8 +442,8 @@ Sizes come from `xtensa-esp32s3-elf-gcc` 15.2 with `-Os`
 | Native store glue | 111 |
 | Code and constants of the passive receiver | 2,859 |
 | `ble_core_t`, its state | 84 |
-| Code and constants of the scan | 1,144 |
-| `ble_scan_t`, its state with `ble_core_t` | 144 |
+| Code and constants of the scan | 1,192 |
+| `ble_scan_t`, its state with `ble_core_t` | 148 |
 | Its memory shared with the core, from the caller | 2,756 |
 | of which eight receive buffers of 272 octets | 2,176 |
 | Deepest stack: a P-256 step from `ble_poll` | about 1,450 |

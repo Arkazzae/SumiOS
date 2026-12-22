@@ -6,18 +6,20 @@
 /* The core's side of the coexistence. A reset of the core clears it. */
 enum {
     CORE_COEX = BLE_CORE_BASE + 0x150,
-    CORE_COEX_ON = 0xf3,
+    CORE_COEX_LOW = 0x03, CORE_COEX_HIGH = 0xf0,
     CORE_PRIORITY = BLE_CORE_BASE + 0x15c,  /* one digit per kind of packet */
     CORE_PRIORITY_2 = BLE_CORE_BASE + 0x160,
 };
 
 /* The arbiter's side, in the Wi-Fi MAC. It outlives the modem's
  * power-off, so stop() puts it back. Without both sides Bluetooth never
- * gets the receiver. The device has only judged each side as a whole. */
-static const ble_scan_field_t ARBITER[BLE_SCAN_ARBITER_WORDS] = {
-    {0x60035084u, 0x0fffff01u, 12u << 24 | 60u << 8 | 1},
-    {0x60035098u, 0xffff0000u, 1600u << 16},
+ * gets the receiver. The device has only judged each side as a whole, so
+ * the order is also the one of the trials that heard. */
+static const ble_scan_field_t ARBITER[BLE_SCAN_ARBITER_FIELDS] = {
+    {0x60035084u, 0x000fff00u, 60u << 8},
     {0x6003509cu, 0xffffffffu, 20u << 16 | 100},
+    {0x60035098u, 0xffff0000u, 1600u << 16},
+    {0x60035084u, 0x0f000001u, 12u << 24 | 1},
 };
 
 /* The notes explain each of them under "Radio timing". */
@@ -101,7 +103,7 @@ static bool receive_only(const ble_scan_field_t *f)
 static ble_core_status_t off(ble_scan_t *s, ble_core_status_t why)
 {
     ble_core_stop(&s->core);
-    for (unsigned i = 0; i < BLE_SCAN_ARBITER_WORDS; i++)
+    for (unsigned i = 0; i < BLE_SCAN_ARBITER_FIELDS; i++)
         put(s, &ARBITER[i], s->arbiter[i]);
     s->on = false;
     return why;
@@ -109,11 +111,11 @@ static ble_core_status_t off(ble_scan_t *s, ble_core_status_t why)
 
 static void take_front_end(ble_scan_t *s)
 {
+    wr(s, CORE_COEX, rd(s, CORE_COEX) | CORE_COEX_LOW);
     wr(s, CORE_PRIORITY, 0x8888888fu);
     wr(s, CORE_PRIORITY_2, 0);
-    wr(s, CORE_COEX, rd(s, CORE_COEX) | CORE_COEX_ON);
-    /* The word with the arbiter's switch goes last. */
-    for (unsigned i = BLE_SCAN_ARBITER_WORDS; i-- > 0;)
+    wr(s, CORE_COEX, rd(s, CORE_COEX) | CORE_COEX_HIGH);
+    for (unsigned i = 0; i < BLE_SCAN_ARBITER_FIELDS; i++)
         put(s, &ARBITER[i], ARBITER[i].value);
 }
 
@@ -142,7 +144,7 @@ ble_core_status_t ble_scan_start(ble_scan_t *s, const ble_scan_config_t *config,
         if (!receive_only(&config->baseband[i]))
             return BLE_CORE_BAD_ARGS;
     s->config = *config;
-    for (unsigned i = 0; i < BLE_SCAN_ARBITER_WORDS; i++)
+    for (unsigned i = 0; i < BLE_SCAN_ARBITER_FIELDS; i++)
         s->arbiter[i] = rd(s, ARBITER[i].address);
     const ble_core_config_t core = {
         .context = s,

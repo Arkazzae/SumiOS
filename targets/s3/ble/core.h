@@ -64,7 +64,9 @@ typedef struct {
     uint32_t (*address)(void *context, const volatile void *pointer);
     /* Set the receive baseband for Bluetooth. Called once by start(). */
     bool (*baseband)(void *context);
-    /* Tune the PHY to `mhz`: 2402, 2426 or 2480. Called by listen(). */
+    /* Tune the receiver to the channel at `mhz`: 2402, 2426 or 2480. The
+     * PLL must then stand higher, see BLE_SCAN_OFFSET_MHZ in scan.h.
+     * Called by listen(). */
     bool (*tune)(void *context, unsigned mhz);
     void (*receive)(void *sink, const ble_core_rx_t *rx);
     void (*spin)(void *context); /* on every poll of a wait, may be NULL */
