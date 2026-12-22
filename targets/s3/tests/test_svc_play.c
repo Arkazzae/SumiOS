@@ -38,6 +38,7 @@
 #include "../app.h"
 #include "../arena.h"
 #include "arena_block.h"
+#include "../card/blocks.h"
 #include "../card/files.h"
 #include "../fiber.h"
 #include "../i2s.h"
@@ -583,6 +584,11 @@ bool s3_stream_open(const char *path, uint32_t *size)
     (void)size;
     return false;
 }
+bool blocks_lent(void)
+{
+    return false;
+}
+
 void s3_stream_close(void) {}
 bool s3_stream_read(uint32_t position, void *data, size_t count)
 {

@@ -8,6 +8,7 @@
 #include "sumios/app.h"
 #include "sumios/system.h"
 #ifdef S3_BOOT_APPS
+#include "card/blocks.h"
 #include "card/files.h"
 #include "civil.h"
 #include "home.h"
@@ -242,6 +243,8 @@ int s3_app_open(int k, int64_t now)
     if (s3_portal()->state != USB_OFF)
         return S3_APPS_GONE;
 #endif
+    if (blocks_lent())
+        return S3_APPS_NO_CARD; /* The computer has it, and the drive's screen stays. */
     if (active || !page_back())
         return S3_APPS_GONE;
     /* The library works in the page before the app gets it. */

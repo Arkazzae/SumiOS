@@ -2,6 +2,7 @@
  * transfer needs an independent physical confirmation on the device. */
 #include "transfer.h"
 #include "boot/loader/sha256.h"
+#include "card/blocks.h"
 #include "card/files.h"
 #include "card/fat.h"
 #include "portal/private.h"
@@ -76,6 +77,8 @@ void s3_transfer_close(void)
 void s3_transfer_open(uint32_t now)
 {
     s3_transfer_close();
+    if (blocks_lent())
+        return;
     t.since = now;
     t.view.state = LINK_LISTEN;
     t.need = HEAD;

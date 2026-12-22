@@ -15,6 +15,7 @@
 #include "playback.h"
 #include "app.h"
 #include "audio/mp3.h"
+#include "card/blocks.h"
 #include "card/files.h"
 #include "i2s.h"
 #include "player/machine.h"
@@ -174,11 +175,12 @@ static void start(int first, const char *owner, bool compact)
 }
 
 /* Validate before replacing the current list. Addresses need the
- * network source. While refused (s3_play_refuse) no list starts. */
+ * network source. While refused (s3_play_refuse) or with the card lent out
+ * no list starts. */
 static bool request(const os_track_t *tracks, int count, int first, bool compact, const char *owner)
 {
-    if (p.refused || p.scan || !tracks || !owner || first < 0 || first >= count || count > OS_TRACKS_MAX ||
-        strlen(owner) >= sizeof p.live.owner)
+    if (p.refused || blocks_lent() || p.scan || !tracks || !owner || first < 0 || first >= count ||
+        count > OS_TRACKS_MAX || strlen(owner) >= sizeof p.live.owner)
         return false;
     for (int i = 0; i < count; ++i)
         if (!tracks[i].source || (tracks[i].source[0] != '/' && !network))

@@ -3,6 +3,7 @@
 #include "internal.h"
 #include "../usb/otg.h"
 #include "../vault.h"
+#include "../card/blocks.h"
 #include "../boot/loader/sha256.h"
 
 static s3_net_t *net;
@@ -64,7 +65,7 @@ void s3_portal_open(void)
     static const portal_io_t io = {.random = random_bytes, .sha256 = hash};
     if (phase != IDLE || view.state != USB_OFF)
         return;
-    net = s3_net_memory();
+    net = blocks_lent() ? NULL : s3_net_memory();
     if (!net) {
         view.state = USB_FAILED;
         return;
