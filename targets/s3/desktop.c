@@ -764,7 +764,7 @@ static void view(const desktop_t *d)
         label(10, 130, s3_text(TEXT_OPEN_SETTINGS), SMALL, GFX_LEFT, DIM);
 #ifdef S3_CARD
         if (d->motion != MOTION_OFF)
-            label(116, 130, s3_portal_on() ? "C  Portal" : s3_text(TEXT_OPEN_CARD), SMALL, GFX_CENTER,
+            label(s3_portal_on() ? 122 : 116, 130, s3_portal_on() ? "C  Portal" : s3_text(TEXT_OPEN_CARD), SMALL, GFX_CENTER,
                   s3_portal_on() ? 0x67d5 : DIM);
 #endif
     } else {
@@ -996,7 +996,7 @@ bool s3_launched(desktop_t *d, int answer)
         s3_home_refuse(d);
 #ifdef S3_CARD
     else if (answer == S3_APPS_PORTAL)
-        d->denied = true;
+        return d->denied = true;
 #endif
     return false;
 }
@@ -1344,6 +1344,7 @@ static void note(const char *line)
 #include "tests/transfer_preview.h"
 #include "tests/recovery_preview.h"
 #include "tests/large_preview.h"
+#include "tests/portal_preview.h"
 #endif
 
 int main(int argc, char **argv)
@@ -1445,8 +1446,9 @@ int main(int argc, char **argv)
         return 1;
     d.battery = -1;
     if (!preview(argv[14], &d, "Flash") || !recovery_preview(&d) ||
-        !consent_preview(&d) || !large_preview(&d) || !s3_adjust(PREF_LANGUAGE, -1) ||
-        !recovery_preview(&d) || !consent_preview(&d) || !large_preview(&d) || !drive_preview(&d))
+        !consent_preview(&d) || !large_preview(&d) || !portal_preview(&d) || !s3_adjust(PREF_LANGUAGE, -1) ||
+        !recovery_preview(&d) || !consent_preview(&d) || !large_preview(&d) ||
+        !portal_preview(&d) || !drive_preview(&d))
         return 1;
 #else
     if (argc > 3) {
