@@ -1,6 +1,10 @@
 """The pass rule of results.py on a made up run."""
 import contextlib
 import io
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
 import unittest
 
 from results import Bad, judge, parse, report
@@ -106,6 +110,53 @@ class Rule(unittest.TestCase):
 
     def test_slow_real_scene_is_only_reported(self):
         self.assertEqual(self.reasons({"total": 60 * 45000 * 40}, "time", what="real"), [])
+
+    def test_each_condition_has_its_own_reason(self):
+        """A bad log for one condition, so that no other rule can cover it."""
+        reference = "the reference picture does not read back as white and black"
+        part = "a part of the picture did not land in its own columns"
+        cases = [
+            # rows to change, the change, the only reason
+            ("panel", {"madctl": 0x48}, {"id": 0x8181b2}, "panel 8181b2 MADCTL 48"),
+            ("pixel", {"at": "tl"}, {"raw": 0xf8f8f8}, reference),
+            ("pixel", {"at": "mid"}, {"raw": 0x040404}, reference),
+            ("pixel", {"at": "br"}, {"raw": REFERENCE["bl"]}, "the reference corners do not differ"),
+            ("part", {}, {"before": 0xfcfcfc}, part),
+            ("part", {}, {"last": 0}, part),
+            ("time", {"what": "real", "strips": 4}, {"n": 59}, "59 pictures instead of 60"),
+            ("loss", {"when": "flight"}, {"errors": 2}, "failed=2 error 2"),
+        ]
+        for tag, match, change, reason in cases:
+            rows = run()
+            # A pixel changes in every phase, so the pictures still agree.
+            for t, fields in rows:
+                if t == tag and all(fields.get(k) == v for k, v in match.items()):
+                    fields.update(change)
+            with self.subTest(tag=tag, **change):
+                why = judge(parse(log(rows)))
+                self.assertEqual(len(why), 1, why)
+                self.assertIn(reason, why[0])
+
+    def test_line_count(self):
+        whole = log(run())
+        count = len(run())
+        wrong = whole.replace(f"@done lines={count:08x}".encode(), f"@done lines={count + 1:08x}".encode())
+        self.assertNotEqual(wrong, whole)
+        with self.assertRaisesRegex(Bad, "lines received"):
+            parse(wrong)
+
+    def test_a_reason_fails_the_run(self):
+        rows = run()
+        next(f for t, f in rows if t == "chip")["mhz"] = 80
+        with contextlib.redirect_stdout(io.StringIO()), self.assertRaises(RuntimeError):
+            report(log(rows))
+        script = Path(__file__).with_name("results.py")
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "log"
+            for data, passes in ((log(run()), True), (log(rows), False)):
+                path.write_bytes(data)
+                done = subprocess.run([sys.executable, "-B", script, path], capture_output=True)
+                self.assertEqual(done.returncode == 0, passes, done.stderr)
 
     def test_missing_lines_fail(self):
         for tag in ("panel", "pixel", "part", "scan", "rate", "time", "loss", "corners"):
