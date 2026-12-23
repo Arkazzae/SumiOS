@@ -76,7 +76,7 @@ TESTS   += $(BUILD)/test_s3_ble_p256
 TESTS   += $(BUILD)/test_s3_ble_ll $(BUILD)/test_s3_ble_ll_251 $(BUILD)/test_s3_ble_ll_silent
 TESTS   += $(BUILD)/test_s3_ble_core
 TESTS   += $(BUILD)/test_s3_ble_peripheral $(BUILD)/test_s3_ble_board $(BUILD)/test_s3_ble_system
-TESTS   += $(BUILD)/test_s3_hid_ble $(BUILD)/test_s3_arena_ble $(BUILD)/test_s3_home_ble
+TESTS   += $(BUILD)/test_s3_hid_ble $(BUILD)/test_s3_arena_ble $(BUILD)/test_s3_home_ble $(BUILD)/test_s3_keyboard_ble $(BUILD)/test_s3_large_ble
 TESTS   += $(BUILD)/test_s3_tls_ec
 TESTS   += $(BUILD)/test_s3_ssh_crypto $(BUILD)/test_s3_ssh
 TESTS   += $(BUILD)/test_s3_wg
@@ -1010,12 +1010,13 @@ $(BUILD)/test_s3_rules: targets/s3/tests/test_rules.c targets/s3/svc/rules.c tar
 	$(CC) $(CFLAGS) $(SAN) -o $@ $(filter %.c,$^)
 
 # How a large app starts and ends: app_host.c over a model of the arena.
-$(BUILD)/test_s3_large: targets/s3/tests/test_large.c targets/s3/tests/arena_model.h targets/s3/app_host.c \
+$(BUILD)/test_s3_large_ble: S3_WITH := -DS3_BLE
+$(BUILD)/test_s3_large $(BUILD)/test_s3_large_ble: targets/s3/tests/test_large.c targets/s3/ble/words.h targets/s3/tests/arena_model.h targets/s3/app_host.c \
                         targets/s3/arena.h targets/s3/consent.h targets/s3/app.h sdk/large.h sdk/package.h \
                         $(wildcard targets/s3/card/*.h targets/s3/svc/*.h targets/s3/net/*.h) $(S3_PREFS) $(HEADERS)
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) $(SAN) -DS3_BOOT_APPS -DS3_CARD -DS3_SERVICES -DS3_GUARD -Wno-missing-prototypes \
-	    -Icomponents/portal/src -Itargets/s3/svc/compat -Icomponents/system/src -I$(TEXT)/targets/s3 -o $@ $<
+	    -Icomponents/portal/src -Itargets/s3/svc/compat -Icomponents/system/src -I$(TEXT)/targets/s3 $(S3_WITH) -o $@ $<
 
 # The page before an app that declares hosts, with the real account files.
 $(BUILD)/test_s3_consent: targets/s3/tests/test_consent.c targets/s3/consent.c targets/s3/consent.h \
@@ -1193,6 +1194,18 @@ $(BUILD)/app_vpn: apps/qr/qr.c apps/qr/qr.h
 $(BUILD)/app_%: $$(wildcard apps/$$*/*.[ch]) $$(call texts,apps/$$*) $(wildcard apps/common/*.h) $(STAGE) $(OBJECTS) $(HEADERS)
 	$(CC) $(CFLAGS) -I$(TEXT)/apps/$*/text $(SAN) -DAPP_FOLDER='"apps/$*"' -o $@ \
 	  $(filter %.c $(BUILD)/stage/cities.o,$(filter-out $(INCLUDED),$^)) $(APP_OBJECTS) $(LDLIBS)
+
+# The Keyboard app over Bluetooth, with the board's fonts and its usb/hid.c.
+$(BUILD)/test_s3_keyboard_ble: targets/s3/tests/test_keyboard_ble.c apps/keyboard/app.c targets/s3/ble/words.c \
+                               targets/s3/tests/usb_model.c $(addprefix targets/s3/usb/,hid.c otg.c turn.c) \
+                               $(wildcard targets/s3/usb/*.h targets/s3/ble/*.h apps/common/*.h) $(S3_PREFS) \
+                               $(TEXT)/apps/keyboard/text/text.c $(TEXT)/apps/keyboard/text/text.h $(OBJECTS) $(HEADERS)
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) $(SAN) -I$(TEXT)/apps/keyboard/text -c -o $(@D)/keyboard_ble_app.o apps/keyboard/app.c
+	$(CC) $(CFLAGS) $(SAN) -c -o $(@D)/keyboard_ble_text.o $(TEXT)/apps/keyboard/text/text.c
+	$(CC) $(CFLAGS) $(SAN) -DS3_BLE -DS3_BOOT_APPS -I$(TEXT)/targets/s3 -o $@ $< targets/s3/tests/usb_model.c \
+	    $(addprefix targets/s3/usb/,hid.c otg.c turn.c) targets/s3/preferences.c \
+	    $(@D)/keyboard_ble_app.o $(@D)/keyboard_ble_text.o $(APP_OBJECTS) $(LDLIBS)
 
 # Exercise the full Calculator suite with the same conversions as the S3 ABI.
 $(BUILD)/s3/calculator.o: apps/calculator/app.c apps/calculator/units.h $(TEXT)/apps/calculator/text/text.h $(HEADERS)
