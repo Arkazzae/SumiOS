@@ -2,7 +2,11 @@
  * simulated radio on stdin and stdout. test_wifi_manager.py plays the
  * access points and the UDP servers. A second IP stack in this process is
  * the TCP server behind them. Records are those of wifi_bridge.c: a type
- * octet, a 16-bit length and the payload, ended by 'Z'. */
+ * octet, a 16-bit length and the payload, ended by 'Z'.
+ *
+ * With WIFI_PATH the radio is not simulated here: below the manager are
+ * wifi/system.c, both drivers and the PHY code, on the chip of wifi_path.h.
+ * test_wifi_path.py runs that one. */
 #include "ip_wire.h"
 #include "../../../components/radio/src/machine.h"
 #include "../scheduler.h"
@@ -14,6 +18,10 @@
 #include "../svc/tasks.h"
 #include "../svc/toolkit.h"
 #include "../wifi/manager.h"
+#ifdef WIFI_PATH
+#include "../wifi/system.h"
+#include "wifi_path.h"
+#endif
 #include "freertos/task.h"
 #include "sumios/connect.h"
 #include "system/settings.h"
@@ -21,7 +29,11 @@
 enum { ROUTER = 0x0a000001, MASK = 0xffffff00, RING = 64, DRIVER = 256, BODY = 6000 };
 static const uint8_t ROUTER_MAC[6] = {2, 1, 2, 3, 4, 5};
 
+#ifdef WIFI_PATH
+#define page s3_wifi_model_memory
+#else
 static _Alignas(16) uint8_t page[65536];
+#endif
 static link_t links;
 static uint32_t clock_ms = UINT32_MAX - 3000; /* so that deadlines cross the wrap */
 static int64_t utc;
@@ -54,6 +66,7 @@ static struct {
     } ring[RING];
 } radio;
 
+#ifndef WIFI_PATH
 static bool rf_send(void *c, const uint8_t *frame, unsigned size, bool encrypt)
 {
     (void)c;
@@ -89,6 +102,8 @@ static uint32_t rf_time(void *c)
     return clock_ms;
 }
 
+#endif
+
 /* Deterministic for the test. Never use this source for real keys. */
 static bool rf_random(void *c, uint8_t *out, unsigned size)
 {
@@ -99,6 +114,34 @@ static bool rf_random(void *c, uint8_t *out, unsigned size)
     return true;
 }
 
+#ifdef WIFI_PATH
+bool vault_random(uint8_t *out, size_t size);
+bool vault_random(uint8_t *out, size_t size)
+{
+    return rf_random(NULL, out, (unsigned)size);
+}
+
+/* Tell what changed since the last look: the channel, and on or off. */
+static void look(void)
+{
+    static uint8_t channel;
+    uint8_t now = (uint8_t)path_channel(), on = path_on();
+    if (on && now && now != channel) {
+        channel = now;
+        put('H', &channel, 1);
+    }
+    if (on != radio.on) {
+        radio.on = on;
+        put('O', &on, 1);
+    }
+}
+
+void path_sent(const uint8_t *frame, unsigned size)
+{
+    look();
+    put('F', frame, size);
+}
+#else
 static int rf_start(void *c, void *memory, size_t size)
 {
     (void)c;
@@ -154,6 +197,7 @@ static s3_wifi_radio_t rf = {
     .memory = DRIVER,
     .start = rf_start, .stop = rf_stop, .poll = rf_poll, .ready = rf_ready,
 };
+#endif
 
 /* ---- The TCP server and the cable -------------------------------------------- */
 
@@ -301,6 +345,7 @@ void erase_bytes(void *memory, size_t count)
     memset(memory, 0, count);
 }
 
+#ifndef WIFI_PATH
 /* As in system.c, which this test does without. */
 bool s3_wifi_system_ask(link_request_t *request);
 bool s3_wifi_system_ask(link_request_t *request)
@@ -309,6 +354,7 @@ bool s3_wifi_system_ask(link_request_t *request)
         die("asked on a fiber");
     return !hidden && s3_wifi_ask(request);
 }
+#endif
 
 /* ---- The loop, as in runtime.c ------------------------------------------------ */
 
@@ -320,7 +366,11 @@ static void wifi_task(void *c, uint32_t now)
 {
     (void)c;
     ++turns;
+#ifdef WIFI_PATH
+    s3_wifi_system_run(NULL, now);
+#else
     s3_wifi_run(now);
+#endif
 }
 
 static void services_task(void *c, uint32_t now)
@@ -332,7 +382,13 @@ static void step(void)
 {
     ++clock_ms;
     radio.sending = false;
+#ifdef WIFI_PATH
+    path_step(clock_ms);
+    look();
+    s3_wifi_system_arm(&tasks[WIFI], clock_ms);
+#else
     s3_wifi_arm(&tasks[WIFI], clock_ms);
+#endif
     svc_net_arm(&tasks[SERVICES], clock_ms);
     if (!s3_wait(tasks, TASKS, clock_ms))
         s3_run(tasks, TASKS, NULL, clock_ms);
@@ -348,7 +404,9 @@ static void step(void)
 static void begin(const uint8_t *mac)
 {
     static const uint8_t seed[33] = {1, 2, 3};
+#ifndef WIFI_PATH
     memcpy(rf.mac, mac, 6);
+#endif
     memset(&links, 0, sizeof links);
     svc_net_start(seed, set_time, clock_ms);
     ip_init(&router, seed + 1, clock_ms);
@@ -360,7 +418,15 @@ static void begin(const uint8_t *mac)
     ip_tcp_listen(&router, &listener, NULL, 80, pool, 2);
     tasks[WIFI].run = wifi_task;
     tasks[SERVICES].run = services_task;
+#ifdef WIFI_PATH
+    s3_wifi_close(S3_WIFI_FOR_ARENA);
+    const s3_radio_port_t port = path_port(mac);
+    path_step(clock_ms);
+    s3_wifi_system_start(&port, &links, clock_ms);
+    s3_wifi_close(S3_WIFI_FOR_ARENA);      /* until the test lends the memory */
+#else
     s3_wifi_start(&rf, &links, clock_ms);
+#endif
 }
 
 static void facts(void)
@@ -425,6 +491,9 @@ int main(void)
     static uint8_t in[65536];
     uint8_t head[3];
     svc_room_lend(app_page, sizeof app_page);
+#ifdef WIFI_PATH
+    path_reset();
+#endif
     while (take(head, 3)) {
         unsigned size = head[1] | head[2] << 8;
         if (!take(in, size))
@@ -443,6 +512,10 @@ int main(void)
             step();
             break;
         case 'R': {
+#ifdef WIFI_PATH
+            path_arrives(in + 2, size - 2, (int8_t)in[0], in[1]);
+            break;
+#endif
             if (!radio.on || radio.count == RING || size - 2 > sizeof radio.ring[0].frame) {
                 ++radio.dropped;
                 break;
@@ -461,7 +534,11 @@ int main(void)
             link_request_t r = {.ask = in[0], .on = in[1], .name.len = in[2]};
             memcpy(r.name.bytes, in + 3, in[2]);
             memcpy(r.password, in + 3 + in[2], size - 3 - in[2]);
+#ifdef WIFI_PATH
+            uint8_t ok = s3_wifi_system_ask(&r);
+#else
             uint8_t ok = s3_wifi_ask(&r);
+#endif
             for (unsigned i = 0; i < sizeof r.password; ++i)
                 if (r.password[i])
                     die("a password left in the request");
@@ -480,10 +557,20 @@ int main(void)
             break;
         }
         case 'l':
+#ifdef WIFI_PATH
+            s3_wifi_open(S3_WIFI_FOR_ARENA);
+            s3_wifi_system_ask(&(link_request_t){.ask = LINK_CLOCK}); /* nothing, but it takes the memory */
+#else
             s3_wifi_lend(page + 4, in[0] ? s3_wifi_need() + 12 : s3_wifi_need() + 11);
+#endif
             break;
         case 'r':
+#ifdef WIFI_PATH
+            if (!s3_wifi_close(S3_WIFI_FOR_ARENA))
+                die("the memory was not given back");
+#else
             s3_wifi_recall();
+#endif
             for (unsigned i = 0; i < sizeof page; ++i)
                 if (page[i])
                     die("something left in the page");
@@ -533,16 +620,40 @@ int main(void)
             put('U', &utc, 8);
             break;
         case 'a':
+#ifdef WIFI_PATH
+            s3_wifi_dark(!in[0]);
+#else
             s3_wifi_awake(in[0]);
+#endif
             break;
         case 'm':
+#ifdef WIFI_PATH
+            s3_wifi_system_clock(in[0]);
+#else
             s3_wifi_clock(in[0]);
+#endif
             break;
         case 'x':
             radio.broken = in[0] & 1;
             radio.busy = in[0] & 2;
             radio.mute = in[0] & 4;
             break;
+#ifdef WIFI_PATH
+        case 'y': /* a knob of the chip and its value */
+            path_turn(in[0], in[1]);
+            break;
+        case 'Y': {
+            path_counts_t c = path_counts();
+            put('y', &c, sizeof c);
+            char line[S3_WIFI_LINE];
+            if (s3_wifi_line(line))
+                put('L', line, strlen(line));
+            break;
+        }
+        case 's': /* closed for sleep, or open again */
+            in[0] ? (void)s3_wifi_close(S3_WIFI_FOR_SLEEP) : s3_wifi_open(S3_WIFI_FOR_SLEEP);
+            break;
+#endif
         case 'X':
             plug();
             break;
@@ -577,8 +688,15 @@ int main(void)
         default:
             return 1;
         }
+#ifdef WIFI_PATH
+        look();
+#endif
         put('Z', NULL, 0);
         fflush(stdout);
     }
+#ifdef WIFI_PATH
+    if (path_broken())
+        die("a rule of the hardware was not kept");
+#endif
     return 0;
 }

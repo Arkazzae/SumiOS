@@ -125,7 +125,7 @@ def radio(tmp):
 
 def for_tests(lines, i):
     """The line belongs to a rule or a variable of a host test."""
-    if lines[i].startswith("S3_WIFI_PRODUCT := $(S3_WIFI_TX) "):
+    if lines[i].startswith(("S3_WIFI_PRODUCT := $(S3_WIFI_TX) ", "S3_WIFI_PATH := $(S3_WIFI_PRODUCT) ")):
         return True  # Its users are looked at as well.
     while lines[i].startswith("\t"):
         i -= 1
@@ -153,7 +153,8 @@ def tree():
         lines = (ROOT / "Makefile").read_text().splitlines()
         assert [x for x in lines if SWITCH in x] == \
             [f"S3_WIFI_TX := $(CFLAGS) $(SAN) -D{SWITCH}=1"], "Makefile uses the switch elsewhere"
-        users = [i for i, x in enumerate(lines) if "$(S3_WIFI_TX)" in x or "$(S3_WIFI_PRODUCT)" in x]
+        users = [i for i, x in enumerate(lines)
+                 if any(f"$({v})" in x for v in ("S3_WIFI_TX", "S3_WIFI_PRODUCT", "S3_WIFI_PATH"))]
         assert users and all(for_tests(lines, i) for i in users), "Makefile: not only in tests"
     assert not extra, f"the transmit switch is named in {sorted(extra)}"
     header = (WIFI / "radio.h").read_text()

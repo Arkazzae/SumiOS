@@ -871,20 +871,36 @@ $(BUILD)/wifi_manager_bridge: targets/s3/tests/wifi_manager_bridge.c $(S3_WIFI_M
 	$(CC) $(CFLAGS) $(SAN) -DS3_WIFI -DS3_BOOT_APPS -DWIFI_SCAN_MAX=4 -Itargets/s3/tls -Itargets/s3/svc/compat \
 	    -Icomponents/system/src/direct -o $@ $< $(sort $(S3_WIFI_MANAGER) $(S3_TLS)) $(@D)/wifi_manager_system.o -lpthread
 
+# The whole path as the product would run it: the same bridge over the system's
+# part, both drivers and the PHY code, on a model of the chip.
+S3_WIFI_PATH := $(S3_WIFI_PRODUCT) -DS3_GUARD -DS3_WIFI_SHOWN -DWIFI_PATH -DS3_WIFI -DS3_BOOT_APPS -DWIFI_SCAN_MAX=4 \
+                -Itargets/s3/tls -Itargets/s3/svc/compat -Icomponents/system/src/direct
+S3_WIFI_CHIP := $(addprefix targets/s3/tests/,wifi_path_chip.c wifi_path_phy.c)
+$(BUILD)/wifi_path_bridge: targets/s3/tests/wifi_manager_bridge.c $(BUILD)/wifi_manager_bridge $(S3_WIFI_CHIP) \
+                           targets/s3/tests/wifi_path.h targets/s3/tests/test_phy.c targets/s3/tests/wifi_tx_model.h \
+                           $(S3_PHY) $(wildcard targets/s3/radio/*.h targets/s3/radio/phy/*.h) \
+                           $(addprefix targets/s3/,wifi/system.c wifi/radio.c radio/owner.c)
+	@mkdir -p $(@D)
+	$(CC) $(S3_WIFI_PATH) -Wno-unused-function -Wno-unused-variable -o $@ $< $(S3_WIFI_CHIP) \
+	    $(sort $(S3_WIFI_MANAGER) $(S3_WIFI) $(S3_TLS) $(S3_PHY)) \
+	    $(addprefix targets/s3/,wifi/system.c wifi/radio.c radio/owner.c) $(@D)/wifi_manager_system.o -lpthread
+
 # The station against an access point and authenticator written in Python.
 # Then the same through the transmit driver, a check that a build without
 # the switch holds no transmit code, and the manager against several access
 # points and the servers behind them.
-test-s3-wifi: $(BUILD)/wifi_bridge $(BUILD)/wifi_tx_bridge $(BUILD)/wifi_manager_bridge
+test-s3-wifi: $(BUILD)/wifi_bridge $(BUILD)/wifi_tx_bridge $(BUILD)/wifi_manager_bridge $(BUILD)/wifi_path_bridge
 	$(PYTHON) -BS targets/s3/tests/test_wifi.py $(BUILD)/wifi_bridge
 	$(PYTHON) -BS targets/s3/tests/test_wifi_wpa3.py $(BUILD)/wifi_bridge
 	$(PYTHON) -BS targets/s3/tests/test_wifi_tx.py $(BUILD)/wifi_tx_bridge
 	$(PYTHON) -BS targets/s3/tests/wifi_quiet.py
 	$(PYTHON) -BS targets/s3/tests/test_wifi_manager.py $(BUILD)/wifi_manager_bridge
+	$(PYTHON) -BS targets/s3/tests/test_wifi_path.py $(BUILD)/wifi_path_bridge
 
 # Breaks the manager in a copy and expects its tests to fail.
 test-s3-wifi-mutants:
 	$(PYTHON) -B targets/s3/tests/wifi_manager_mutants.py
+	$(PYTHON) -B targets/s3/tests/wifi_path_mutants.py
 	$(PYTHON) -B targets/s3/tests/wifi_wpa3_mutants.py
 
 # Native Bluetooth LE host: host-only. Its P-256 runs on the shared
