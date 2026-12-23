@@ -310,6 +310,15 @@ case $ble_on in
     *) echo "S3_BLE_ON is 0 or 1, not \"$ble_on\"" >&2; exit 1 ;;
 esac
 
+# The product's switch for Espressif's closed radio drivers, likewise:
+# vendor/on.h. Nothing joins them with the system yet.
+vendor_on=${S3_VENDOR_ON:-$(sed -n 's/^#define S3_VENDOR_ON //p' vendor/on.h)}
+case $vendor_on in
+    0) ;;
+    1) echo "S3_VENDOR_ON: the closed driver is not part of the system yet, see make s3-vendor" >&2; exit 1 ;;
+    *) echo "S3_VENDOR_ON is 0 or 1, not \"$vendor_on\"" >&2; exit 1 ;;
+esac
+
 # The service layer (S3_SERVICES) for the interactive board: the shared
 # interactive objects with runtime.c and app_host.c rebuilt (the hook, the
 # page lent to the service room and the app's jobs ended at exit) and

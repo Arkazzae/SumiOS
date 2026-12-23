@@ -121,6 +121,7 @@ test-s3-host: $(BUILD)/check_update $(BUILD)/transfer_bridge $(BUILD)/settings_i
 	$(PYTHON) -B targets/s3/tests/test_resident.py
 	$(PYTHON) -B targets/s3/tests/test_rom.py
 	$(PYTHON) -B targets/s3/tests/test_rom_radio.py
+	CC="$(CC)" $(PYTHON) -B targets/s3/tests/test_vendor_quiet.py
 
 test-s3-ota: $(BUILD)/loader_vectors.h
 	$(PYTHON) -BS tests/device/update/ota_vectors.py $(BUILD)/ota

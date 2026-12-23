@@ -98,6 +98,7 @@ board_boot "$dir" "${1:-}" keys.c $keymap
 if [ "$#" -eq 1 ]; then
     "$python" -B tests/wifi_quiet.py --image "$dir/primary.elf" "$wifi_on"
     "$python" -B tests/ble_quiet.py --image "$dir/primary.elf" "$ble_on"
+    "$python" -B tests/vendor_quiet.py --image "$dir/primary.elf" "$vendor_on"
 fi
 ram_plan=
 board_objects=

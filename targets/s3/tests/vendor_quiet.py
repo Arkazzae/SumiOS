@@ -1,0 +1,159 @@
+"""Keeps Espressif's closed radio drivers where their switch puts them.
+
+    python3 targets/s3/tests/vendor_quiet.py                       the tree
+    python3 targets/s3/tests/vendor_quiet.py --image primary.elf 0|1
+    python3 targets/s3/tests/vendor_quiet.py --alone driver.elf driver.elf.map
+
+The tree: the switch in vendor/on.h is off, nothing sets it, and it excludes
+the switches of our own radio. sources.sh compiles no file of vendor/. No
+library is stored here.
+
+A product with the switch off, the 0, holds no function of vendor/ and none of
+the libraries' own.
+
+The driver's own link (vendor/build.sh) may use the radio code in the boot ROM,
+which rom_radio.py forbids everything else. The exception goes by the file that
+the address comes from: only an object of the four pinned libraries may hold one.
+This stage of the driver only listens. So the library's one function that
+starts a transmission must be gone, and with it every way to join a network, to
+open one, to send a frame by hand or to write to the flash.
+"""
+import bisect
+import json
+import os
+from pathlib import Path
+import re
+import subprocess
+import sys
+
+import rom_radio
+
+ROOT = Path(__file__).resolve().parents[3]
+VENDOR = ROOT / "targets/s3/vendor"
+SWITCH = "S3_VENDOR_ON"
+OURS = re.compile(r"^(vk|vo|vp|vr|vs)_[a-z]")
+# Names that no other code has, one or more from each library.
+THEIRS = {"esp_wifi_init_internal", "g_osi_funcs_p", "ieee80211_sta_new_state", "ppTask", "wDev_ProcessFiq",
+          "wdev_funcs_init", "lmacInit", "register_chipv7_phy", "phy_init_data", "bb_init", "btdm_controller_init",
+          "coex_core_init"}
+STARTS = "hal_mac_txq_enable"
+NEVER = re.compile(r"^(hal_mac_txq_enable|__real_\w+|esp_now_\w+|esp_wifi_(connect|set_config|80211_tx|internal_tx\w*|"
+                   r"set_promiscuous|deauth_sta|ap_get_sta_list|ftm_\w+|wps_\w+)|wifi_softap_start|"
+                   r"esp_(rom_spi)?flash_\w*(write|erase)\w*|spi_flash_\w+|esp_partition_\w+|nvs_(set|open|commit)\w*|"
+                   r"esp_efuse_write\w*|ets_efuse_\w+)$")
+SECTION = re.compile(r"^ (\.[^\s]+)?\s+0x([0-9a-f]+)\s+0x([0-9a-f]+)\s+(\S.*)$")
+
+
+def tool(name):
+    return f"xtensa-esp32s3-elf-{name}"
+
+
+def symbols(elf, kinds="TtDdBbRrVvWw"):
+    """Defined names, as nm prints them, without the ROM's, which are absolute."""
+    lines = subprocess.run([tool("nm"), "--defined-only", str(elf)], check=True, capture_output=True, text=True).stdout
+    return {p[2] for p in (line.split() for line in lines.splitlines()) if len(p) == 3 and p[1] in kinds}
+
+
+def product(names, on):
+    """Faults of the names in a linked product."""
+    held = sorted(n for n in names if OURS.match(n) or n in THEIRS)
+    if on:
+        return [] if {"vp_start", "esp_wifi_init_internal"} <= set(held) else ["the closed driver is missing"]
+    return [f"{n} belongs to the closed driver, whose switch is off" for n in held]
+
+
+def places(text):
+    """[(address, size, file)] of the input sections in a linker map, sorted."""
+    text = text[text.index("Linker script and memory map"):]
+    # A long section name stands on a line of its own.
+    text = re.sub(r"^( \.\S+)\n +0x", r"\1 0x", text, flags=re.M)
+    found = [(int(m[2], 16), int(m[3], 16), m[4]) for m in map(SECTION.match, text.splitlines()) if m]
+    return sorted((a, n, f) for a, n, f in found if a and n)
+
+
+def closed(file):
+    """Whether an input file of the map is an object of a pinned library."""
+    libraries = {where for s in json.loads((VENDOR / "libs.json").read_text())["sources"]
+                 for where, _ in s["files"].values() if where.startswith("lib/")}
+    m = re.search(r"(?:^|/)(lib/lib\w+\.a)\([^()]+\)$", file)
+    return bool(m) and m[1] in libraries
+
+
+def rom(found, sections):
+    """Of the ROM's radio addresses in a link, those the exception does not cover."""
+    starts, wrong = [a for a, _, _ in sections], []
+    for at, what in found:
+        i = bisect.bisect_right(starts, at) - 1
+        file = sections[i][2] if i >= 0 and at < sections[i][0] + sections[i][1] else "no known object"
+        if not closed(file):
+            wrong.append(f"0x{at:08x} in {file} holds {what}")
+    return wrong
+
+
+def alone(names, found, sections):
+    wrong = [f"{n} is linked, and this driver only listens" for n in sorted(names) if NEVER.match(n)]
+    for need in ("__wrap_" + STARTS, "vr_transmitter_off", "esp_wifi_scan_start"):
+        if need not in names:
+            wrong.append(f"{need} is missing: this check looks at something else")
+    if not found:
+        wrong.append("no radio address at all: this check is blind")
+    return wrong + rom(found, sections)
+
+
+def switched(*flags):
+    """The switch as on.h leaves it, None where it refuses."""
+    done = subprocess.run([os.environ.get("CC", "cc"), "-E", "-dM", "-x", "c", *flags, str(VENDOR / "on.h")],
+                          capture_output=True, text=True)
+    m = re.search(rf"^#define {SWITCH} (\d)$", done.stdout, re.M)
+    return None if done.returncode else int(m[1])
+
+
+def tree():
+    wrong = []
+    if switched() != 0 or f"#define {SWITCH} 0\n" not in (VENDOR / "on.h").read_text():
+        wrong.append("vendor/on.h must leave the switch off")
+    if switched(f"-D{SWITCH}=1") != 1:
+        wrong.append("vendor/on.h does not take the switch")
+    for other in ("S3_WIFI_ON", "S3_BLE_ON"):
+        if switched(f"-D{SWITCH}=1", f"-D{other}=1") is not None:
+            wrong.append(f"vendor/on.h lets {other} stand beside it")
+    script = (ROOT / "targets/s3/sources.sh").read_text()
+    if re.search(r"(?<!\w)vendor/(?!on\.h)", script):
+        wrong.append("sources.sh compiles a file of vendor/")
+    names = subprocess.run(["git", "-C", str(ROOT), "ls-files", "-co", "--exclude-standard"], check=True,
+                           capture_output=True, text=True).stdout.splitlines()
+    for name in names:
+        path = ROOT / name
+        if not path.is_file() or path.is_symlink():
+            continue
+        data = path.read_bytes()
+        if data.startswith((b"!<arch>\n", b"\x7fELF")):
+            wrong.append(f"{name} is a library or an object: they are fetched, never stored")
+        if name not in ("targets/s3/tests/vendor_quiet.py", "targets/s3/tests/test_vendor_quiet.py") and \
+                re.search(rb"S3_VENDOR_ON[ =]+1\b", data):
+            wrong.append(f"{name} sets the switch")
+    return wrong
+
+
+def main(args):
+    if args[:1] == ["--image"] and len(args) == 3 and args[2] in ("0", "1"):
+        wrong = product(symbols(args[1]), args[2] == "1")
+    elif args[:1] == ["--alone"] and len(args) == 3:
+        elf = Path(args[1])
+        found = rom_radio.in_image(elf.read_bytes())
+        wrong = alone(symbols(elf, "TDBRVW"), found, places(Path(args[2]).read_text()))
+        if not wrong:
+            print(f"{elf.name} only listens; {len(found)} uses of the ROM's radio code, all in the pinned libraries")
+    elif not args:
+        wrong = tree()
+        if not wrong:
+            print("the closed driver is off and no part of it is stored")
+    else:
+        sys.exit(__doc__)
+    for line in wrong:
+        print(line, file=sys.stderr)
+    return 1 if wrong else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
