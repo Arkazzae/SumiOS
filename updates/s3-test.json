@@ -1,0 +1,17 @@
+{
+  "format": 1,
+  "version": "0.1.0-alpha.7",
+  "board": "cardputer-adv-s3",
+  "api_min": 4,
+  "api_max": 4,
+  "size": 1028688,
+  "sha256": "7e9c8c3a08543f59b7e96bb3ad7a07e99dde35f4afe3d4904a7e64a4d2681fb3",
+  "url": "https://github.com/Arkazzae/SumiOS/releases/download/v0.1.0-alpha.7/sumios-0.1.0-alpha.7.s3u",
+  "notes": [
+    "Home with seven clock faces, a launcher, search, games and settings.",
+    "USB Portal: your files, notes and settings in a browser over the cable.",
+    "USB drive: the memory card shows up as a disk on the computer.",
+    "Updates from the card: a new version that does not start gives way to the old."
+  ],
+  "expires": 1813537292
+}
