@@ -18,18 +18,6 @@ void s3_ble_interrupt(void)
     kept->handler(kept->context);
 }
 
-uint32_t s3_ble_hold(void)
-{
-    uint32_t ps;
-    __asm__ volatile ("rsil %0, 5" : "=a"(ps) :: "memory");
-    return ps;
-}
-
-void s3_ble_release(uint32_t held)
-{
-    __asm__ volatile ("wsr.ps %0; rsync" :: "a"(held) : "memory");
-}
-
 static void line(uint32_t on)
 {
     uint32_t enabled;

@@ -18,7 +18,8 @@
    the driver's receive side is set up word for word as in scan.c.
 7. on.h, the product's one switch, is off. It turns on all the parts or
    none, and refuses a build for the chip with only some of them. Without
-   it sources.sh compiles no file of this folder and adds no flag.
+   it sources.sh compiles no file of this folder and adds no flag, and the
+   files of the system that know the interrupt have no word of it left.
 
     python3 targets/s3/tests/ble_quiet.py
 
@@ -44,7 +45,8 @@ PRODUCT = "S3_BLE_ON"
 PARTS = {"S3_BLE", "S3_BLE_SHOWN", SWITCH, "BLE_TRANSMIT"}
 SWITCHES = CORE.with_name("on.h")
 # The driver, its papers, its model and its host tests.
-MAY_NAME = {"targets/s3/ble/on.h", "targets/s3/ble/peripheral.c", "targets/s3/ble/peripheral.h", "targets/s3/ble/README.md",
+MAY_NAME = {"targets/s3/ble/on.h", "targets/s3/ble/board.c", "targets/s3/ble/board.h",
+            "targets/s3/ble/txdata.c", "targets/s3/ble/txdata.h", "targets/s3/ble/peripheral.c", "targets/s3/ble/peripheral.h", "targets/s3/ble/README.md",
             "targets/s3/radio/notes/ble.md", "Makefile", "targets/s3/tests/ble_quiet.py",
             "targets/s3/tests/ble_tx_mutants.py", "targets/s3/tests/ble_core.h", "targets/s3/tests/ble_core.c",
             "targets/s3/tests/ble_registers.c", "targets/s3/tests/ble_registers.h", "targets/s3/tests/ble_bridge.c"}
@@ -255,6 +257,15 @@ def product():
         assert switched(cc, chip, f"-D{part}=0") == set()
     for name in ("ll.h", "peripheral.h"):
         assert '#include "on.h"\n' in CORE.with_name(name).read_text(), f"{name} does not ask on.h"
+    # A line that the preprocessor leaves must not name Bluetooth.
+    for name in ("idle.S", "flash.c", "boot/mapper.h"):
+        text = re.sub(r"^\s*#\s*include.*$", "", (ROOT / "targets/s3" / name).read_text(), flags=re.M)
+        for on in (0, 1):
+            left = subprocess.run([cc, "-E", "-P", "-x", "assembler-with-cpp", "-DS3_GUARD", f"-D{PRODUCT}={on}",
+                                   "-include", str(SWITCHES), "-"], input=text, check=True, capture_output=True,
+                                  text=True).stdout
+            left = re.sub(r"/\*.*?\*/", "", left, flags=re.S)
+            assert bool(re.search(r"\b(s3_)?ble_|S3_BLE", left)) == bool(on), f"{name} with {PRODUCT}={on}"
     script = (ROOT / "targets/s3/sources.sh").read_text()
     choice = re.search(r"^ble_flags=\nble_files=\nble_again=\ncase \$ble_on in\n    0\) ;;\n    1\)\n(.*?);;\n",
                        script, re.S | re.M)

@@ -1,5 +1,8 @@
 #pragma once
 #include <stdint.h>
+#ifdef S3_BLE
+#include "../ble/interrupt.h" /* It runs from flash. */
+#endif
 
 /* Shared instruction and data aliases. This routine, its literals, the
  * stack and the interrupt vectors must remain internal to the chip. */
@@ -9,6 +12,9 @@ static __attribute__((noinline, unused)) void map_flash_pages(unsigned page, uns
     extern uint32_t disable_i(void), disable_d(void);
     extern void enable_i(uint32_t autoload), enable_d(uint32_t autoload);
     volatile uint32_t *mmu = (volatile uint32_t *)0x600c5000;
+#ifdef S3_BLE
+    uint32_t held = s3_ble_hold();
+#endif
     disable_i();
     disable_d();
     for (unsigned i = 0; i < count; ++i)
@@ -18,6 +24,9 @@ static __attribute__((noinline, unused)) void map_flash_pages(unsigned page, uns
     enable_i(0);
     enable_d(0);
     __asm__ volatile ("memw; isync" ::: "memory");
+#ifdef S3_BLE
+    s3_ble_release(held);
+#endif
 }
 
 /* The app window: `count` pages from `address`, then entries up to `window`
@@ -30,6 +39,9 @@ static __attribute__((noinline, unused)) void map_app_window(unsigned page, unsi
     extern uint32_t disable_i(void), disable_d(void);
     extern void enable_i(uint32_t autoload), enable_d(uint32_t autoload);
     volatile uint32_t *mmu = (volatile uint32_t *)0x600c5000;
+#ifdef S3_BLE
+    uint32_t held = s3_ble_hold();
+#endif
     disable_i();
     disable_d();
     for (unsigned i = 0; i < window; ++i)
@@ -39,4 +51,7 @@ static __attribute__((noinline, unused)) void map_app_window(unsigned page, unsi
     enable_i(0);
     enable_d(0);
     __asm__ volatile ("memw; isync" ::: "memory");
+#ifdef S3_BLE
+    s3_ble_release(held);
+#endif
 }

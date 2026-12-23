@@ -303,7 +303,7 @@ case $ble_on in
         ble_files="ble/peripheral.c ble/ll.c ble/channel.c ble/ccm.c ble/host.c ble/l2cap.c ble/att.c ble/gatt.c
                    ble/smp.c ble/crypto.c ble/p256.c ble/native.c ble/interrupt.c"
         # Of the interactive objects, those that differ with Bluetooth.
-        ble_again="idle.S flash.c usb/hid.c" ;;
+        ble_again="idle.S flash.c boot/catalog/xip.c usb/hid.c" ;;
     *) echo "S3_BLE_ON is 0 or 1, not \"$ble_on\"" >&2; exit 1 ;;
 esac
 
@@ -379,7 +379,7 @@ services_objects() (
     done
     grep -v -e '-runtime\.c\.o$' -e '-app_host\.c\.o$' -e '-home\.c\.o$' -e '-offline\.c\.o$' "$shared/objects" > "$dir/objects"
     for file in $ble_again; do
-        "$cc" $flags -c "$file" -o "$dir/obj/${file##*/}.o"
+        "$cc" $flags -c "$file" -o "$dir/obj/0-${file##*/}.o"
         grep -v -e "-${file##*/}\.o\$" "$dir/objects" > "$dir/others"
         mv "$dir/others" "$dir/objects"
     done
