@@ -64,6 +64,12 @@ uint32_t boot(void)
     REG(0x6001f064) = 0x50d83aa1;
     REG(0x6001f048) &= ~(1u << 14);
     REG(0x6001f064) = 0;
+    /* The super watchdog counts from a reset of the RTC part, power-on
+     * included, and resets the chip after 3 s. The ROM leaves it so. From here
+     * the chip feeds it by itself; MWDT0 watches the system. TRM, ch. 13. */
+    REG(0x600080b8) = 0x8f1d312a;
+    REG(0x600080b4) |= 1u << 31;
+    REG(0x600080b8) = 0;
 
     marker("S3:loader\n");
     /* Update the ROM's RAM descriptor for the 8 MiB chip. Its
