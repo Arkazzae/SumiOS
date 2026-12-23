@@ -75,7 +75,7 @@ TESTS   += $(BUILD)/test_s3_ble_host
 TESTS   += $(BUILD)/test_s3_ble_p256
 TESTS   += $(BUILD)/test_s3_ble_ll $(BUILD)/test_s3_ble_ll_251 $(BUILD)/test_s3_ble_ll_silent
 TESTS   += $(BUILD)/test_s3_ble_core
-TESTS   += $(BUILD)/test_s3_ble_peripheral
+TESTS   += $(BUILD)/test_s3_ble_peripheral $(BUILD)/test_s3_ble_board
 TESTS   += $(BUILD)/test_s3_tls_ec
 TESTS   += $(BUILD)/test_s3_ssh_crypto $(BUILD)/test_s3_ssh
 TESTS   += $(BUILD)/test_s3_wg
@@ -881,7 +881,7 @@ $(BUILD)/test_s3_ble_p256: targets/s3/tests/test_ble_p256.c targets/s3/tests/ble
 	$(CC) $(CFLAGS) $(SAN) $(OPENSSL_FLAGS) -o $@ $(filter-out %/ble_p256_openssl.c,$(filter %.c,$^)) -lcrypto
 
 # Without what only the board has: the store, the interrupt and the radio's start.
-S3_BLE_BOARD := $(addprefix targets/s3/ble/,native.c interrupt.c)
+S3_BLE_BOARD := $(addprefix targets/s3/ble/,native.c interrupt.c board.c txdata.c)
 S3_BLE := $(filter-out $(S3_BLE_BOARD),$(wildcard targets/s3/ble/*.c)) targets/s3/wifi/crypto.c \
           $(addprefix targets/s3/crypto/,ec.c bn.c bn_soft.c)
 $(BUILD)/test_s3_ble_host: targets/s3/tests/test_ble_host.c $(S3_BLE) $(S3_BLE_HEADERS) tests/test.h
@@ -935,6 +935,14 @@ $(BUILD)/test_s3_ble_peripheral: targets/s3/tests/test_ble_peripheral.c targets/
 $(BUILD)/test_s3_ble_core: targets/s3/tests/test_ble_core.c targets/s3/ble/core.c targets/s3/ble/scan.c targets/s3/ble/core.h targets/s3/ble/scan.h tests/test.h
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) $(SAN) -o $@ $(filter %.c,$^)
+
+# The start of the radio and its data block, on a PHY and a driver that only
+# keep a record.
+$(BUILD)/test_s3_ble_board: targets/s3/tests/test_ble_board.c targets/s3/ble/board.c targets/s3/ble/txdata.c targets/s3/fiber.c \
+                            targets/s3/tests/fiber_host.c targets/s3/ble/board.h targets/s3/ble/txdata.h targets/s3/ble/interrupt.h \
+                            targets/s3/radio/phy/phy.h targets/s3/fiber.h $(S3_BLE_HEADERS) tests/test.h
+	@mkdir -p $(@D)
+	$(CC) $(S3_BLE_TX) -o $@ $(filter %.c,$^) -lpthread
 
 # The host against a central written in Python from the specifications,
 # first over HCI, then packet by packet through the link layer, and

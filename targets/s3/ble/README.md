@@ -37,6 +37,8 @@ Bluetooth stack.
 | [peripheral.h](peripheral.h), [peripheral.c](peripheral.c) | The [driver](#peripheral-driver) for advertising and connections, off at compile time |
 | [on.h](on.h) | The product's switch |
 | [interrupt.h](interrupt.h), [interrupt.c](interrupt.c) | The core's interrupt, with [idle.S](../idle.S) |
+| [board.h](board.h), [board.c](board.c) | [The radio on the board](#on-the-board): the PHY's start in slices, then the driver |
+| [txdata.h](txdata.h), [txdata.c](txdata.c) | What has to be measured before anything may be sent. It is empty |
 | [native.c](native.c) | The bond record in the native store and the board's random source |
 
 AES-128 is the software cipher in [../wifi/crypto.c](../wifi/crypto.c).
@@ -403,6 +405,41 @@ Tests: [test_ble_peripheral.c](../tests/test_ble_peripheral.c) and the
 central of [test_ble_air.py](../tests/test_ble_air.py), both on a
 [model of the registers](../tests/ble_registers.h). [ble_tx_mutants.py](../tests/ble_tx_mutants.py)
 breaks the driver in one place at a time and expects a failure.
+
+## On the board
+
+[board.c](board.c) starts the PHY on a fiber, in turns of about 2 ms, and then
+the driver. It refuses before the first register while [txdata.c](txdata.c) is
+empty, and that is its state today. The block wants the transmit half of the
+timing words, a gain, the power measured at that gain on 2402, 2426 and 2480 MHz
+and on a data channel, and two calls of the PHY that let the transmitter go and
+hold it. The PHY has only Wi-Fi's.
+
+Everything lies in the 11,808 bytes of `ram_ble` in the [RAM plan](../../../tools/ram/README.md),
+beside Wi-Fi's memory:
+
+| Bytes | What |
+| --- | --- |
+| 96 | Registers of the interrupted code |
+| 4,096 | Stack of the calibration, then of the interrupt |
+| 3,404 | What the core reads and writes |
+| 2,880 | Host |
+| 864 | Link layer |
+| 468 | Driver, PHY, fiber and padding |
+
+The interrupt runs from flash. It is 7.6 KB of code, and internal RAM has no
+room for that. Resident are the entry in [idle.S](../idle.S) and the holds
+around the code that switches the caches off, 380 bytes together. That is
+possible because nothing in the driver has to answer within an event: it sets the
+next one up ahead of time, by `BLE_TX_LATENCY`, 1 ms. With none of the code in the
+cache and the highest price of a miss measured, 973 cycles, all 7.6 KB take
+0.97 ms, and no event runs all of it. While a flash sector is
+erased the interrupt waits, and the events of that time are missed. How long it really takes
+has not been measured.
+
+[test_ble_entry.py](../tests/test_ble_entry.py) interrupts a program at each of its
+instructions on a model of the register windows, and [ramcheck.py](../ramcheck.py)
+holds every function that turns a cache off to the rule.
 
 ## Passive receiver
 
