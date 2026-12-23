@@ -152,10 +152,22 @@ MUTANTS = [
     ("storage that seems to work", "osi.c", "    *h = 0;\n    return WA_NVS_CLOSED;", "    *h = 0;\n    return 0;"),
     ("random bytes past the end", "osi.c", "n < sizeof word ? n : sizeof word", "sizeof word"),
     ("events get lost", "osi.c", "    if (heard)\n        heard(id, data, size);", ""),
+    # The modem's clocks and the lock on the transmitter
+    ("the MAC has no clock", "radio.c", "        set(CLOCKS, MODEM_CLOCKS_ALL);\n", ""),
+    ("only the clocks that the drivers name", "radio.c", "MODEM_CLOCKS_ALL = 0xfb9fcf", "MODEM_CLOCKS_ALL = 0xf88f8f"),
+    ("the PHY's clock goes after its start", "radio.c", "        active = calibrated;\n",
+     "        clear(CLOCKS, 1 << 22);\n        active = calibrated;\n"),
+    ("the clocks stay on", "radio.c", "        clear(CLOCKS, CLOSED_BY_RESET);\n", ""),
+    ("the transmitter is free after the PHY's start", "radio.c",
+     "            vr_hold();\n            vr_facts.held = true;", "            vr_facts.held = true;"),
+    ("a reset of the MAC frees it", "radio.c", "    if (vr_receive_only)\n        vr_hold();\n    vk_leave();",
+     "    vk_leave();"),
+    ("a change of the channel frees it", "radio.c", "    if (off || !vr_facts.held) {", "    if (1) {"),
 ]
 
 TESTS = [("test_vendor_kernel.c", ["kernel.c", "heap.c"]),
-         ("test_vendor_osi.c", ["osi.c", "kernel.c", "heap.c"])]
+         ("test_vendor_osi.c", ["osi.c", "kernel.c", "heap.c"]),
+         ("test_vendor_radio.c", ["kernel.c", "heap.c"])]         # it includes radio.c
 
 
 def failure(tree):

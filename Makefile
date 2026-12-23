@@ -71,7 +71,7 @@ ifneq ($(wildcard targets/s3/wifi/mac_tx.h),)
 TESTS   += $(BUILD)/test_s3_wifi_power
 endif
 TESTS   += $(patsubst targets/s3/tests/test_ip_%.c,$(BUILD)/test_s3_ip_%,$(wildcard targets/s3/tests/test_ip_*.c))
-TESTS   += $(BUILD)/test_s3_vendor_kernel $(BUILD)/test_s3_vendor_osi
+TESTS   += $(BUILD)/test_s3_vendor_kernel $(BUILD)/test_s3_vendor_osi $(BUILD)/test_s3_vendor_radio
 TESTS   += $(BUILD)/test_s3_ble_crypto
 TESTS   += $(BUILD)/test_s3_ble_host
 TESTS   += $(BUILD)/test_s3_ble_p256
@@ -922,6 +922,11 @@ $(BUILD)/test_s3_vendor_kernel: targets/s3/tests/test_vendor_kernel.c $(S3_VENDO
 $(BUILD)/test_s3_vendor_osi: targets/s3/tests/test_vendor_osi.c targets/s3/vendor/osi.c $(S3_VENDOR) $(S3_VENDOR_HEADERS)
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) $(SAN) -o $@ $(filter %.c,$^) -lpthread
+
+# This one includes vendor/radio.c, to give it registers.
+$(BUILD)/test_s3_vendor_radio: targets/s3/tests/test_vendor_radio.c targets/s3/vendor/radio.c $(S3_VENDOR) $(S3_VENDOR_HEADERS)
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) $(SAN) -o $@ $(filter-out %/radio.c,$(filter %.c,$^)) -lpthread
 
 # Breaks one rule at a time in a copy and expects the tests to fail.
 .PHONY: test-s3-vendor-mutants
