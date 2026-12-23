@@ -369,20 +369,32 @@ void vk_facts(vk_facts_t *out)
     vk_leave();
 }
 
-const char *vk_task_look(unsigned i, uint32_t *free, uint8_t *priority)
+bool vk_look(unsigned i, vk_look_t *out)
 {
-    const char *name = NULL;
+    static const char *const does[] = {
+        [NOTHING] = "ready", [TIME] = "sleeps", [SEND] = "sends", [RECEIVE] = "receives",
+        [LOCK] = "locks", [EVENT] = "events",
+    };
     vk_enter();
     vk_task_t *t = k.tasks;
     while (t && i--)
         t = t->next;
     if (t) {
-        name = t->name;
-        *free = untouched(t);
-        *priority = t->base;
+        bool waits = t->state == WAITING;
+        const vk_task_t *owner = waits && t->why == LOCK ? ((const vk_mutex_t *)t->object)->owner : NULL;
+        *out = (vk_look_t){
+            .name = t->name,
+            .does = t == k.running ? "runs" : does[waits ? t->why : NOTHING],
+            .object = waits ? t->object : NULL,
+            .owner = owner ? owner->name : NULL,
+            .sp = t->sp,
+            .free = untouched(t),
+            .priority = t->base,
+            .timed = waits && t->timed,
+        };
     }
     vk_leave();
-    return name;
+    return t;
 }
 
 /* ---- Queues and semaphores */

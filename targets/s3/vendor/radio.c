@@ -3,12 +3,19 @@
 #include "kernel.h"
 #include "osi.h"
 
+#ifndef REG                         /* tests/test_vendor_radio.c has its own */
 #define REG(address) (*(volatile uint32_t *)(address))
+#endif
 
 /* S3 TRM and the public headers of ESP-IDF 6.1.1, soc/esp32s3. */
 enum {
-    MODEM_CLOCKS_COMMON = 0x78078f,     /* SYSCON_WIFI_CLK_EN */
-    CLOCK_PHY = 1 << 22,                /* only while the PHY starts */
+    /* SYSCON_WIFI_CLK_EN. ESP-IDF opens all of them as it starts the chip
+     * (clk.c), so nothing in its drivers says that they need more than the
+     * common ones. A reset of the chip leaves some closed, and without them
+     * the MAC takes no write: the library then waits for it for ever. */
+    MODEM_CLOCKS_ALL = 0xfb9fcf,
+    CLOSED_BY_RESET = 0x31fcf,
+    MODEM_CLOCKS_COMMON = 0x78078f,     /* the PHY's, bit 22, among them */
     CLOCK_RANDOM = 1 << 15,             /* never off again: random numbers */
     MODEM_RESETS = 0x2a1f,              /* SYSCON_WIFI_RST_EN */
     MAC_RESET = 1 << 2,
@@ -63,6 +70,7 @@ void vr_supply(bool on)
 {
     vk_enter();
     if (on) {
+        set(CLOCKS, MODEM_CLOCKS_ALL);
         clear(DIG_PWC, MODEM_OFF);
         esp_rom_delay_us(10);
         set(CLOCKS, MODEM_CLOCKS_COMMON);
@@ -76,6 +84,7 @@ void vr_supply(bool on)
         vr_facts.held = false;
         set(DIG_ISO, MODEM_ISOLATED);
         set(DIG_PWC, MODEM_OFF);
+        clear(CLOCKS, CLOSED_BY_RESET);
     }
     vk_leave();
 }
@@ -153,18 +162,17 @@ void vo_port_phy(bool on)
 {
     vk_lock(&lock, VK_FOREVER);
     if (on && !active) {
+        vr_facts.at = VR_CLOCKS;
         vk_enter();
-        set(CLOCKS, MODEM_CLOCKS_COMMON | CLOCK_PHY | CLOCK_RANDOM);
+        set(CLOCKS, MODEM_CLOCKS_COMMON | CLOCK_RANDOM);
         vk_leave();
+        vr_facts.at = VR_CALIBRATING;
         if (calibrated) {
             phy_wakeup_init();
             phy_dig_reg_backup(false, kept);
         } else {
             calibrate();
         }
-        vk_enter();
-        clear(CLOCKS, CLOCK_PHY);
-        vk_leave();
         active = calibrated;
         ++vr_facts.starts;
         vk_timer_set(&track, follow, NULL);
@@ -174,9 +182,12 @@ void vo_port_phy(bool on)
             vr_hold();
             vr_facts.held = true;
         }
+        vr_facts.at = VR_ENABLING;
         phy_wifi_enable_set(1);
+        vr_facts.at = VR_ON;
     } else if (!on && active) {
         vr_facts.held = false;          /* before the clocks go */
+        vr_facts.at = VR_STOPPING;
         vk_timer_stop(&track);
         phy_wifi_enable_set(0);
         phy_dig_reg_backup(true, kept);
@@ -187,6 +198,7 @@ void vo_port_phy(bool on)
         clear(CLOCKS, MODEM_CLOCKS_COMMON);
         vk_leave();
         active = false;
+        vr_facts.at = VR_OFF;
         ++vr_facts.stops;
     }
     vk_unlock(&lock);
