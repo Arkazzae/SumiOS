@@ -290,6 +290,23 @@ case $wifi_on in
     *) echo "S3_WIFI_ON is 0 or 1, not \"$wifi_on\"" >&2; exit 1 ;;
 esac
 
+# The product's switch for Bluetooth, likewise: ble/on.h. Without it nothing
+# below is any different: no flag, no file.
+ble_on=${S3_BLE_ON:-$(sed -n 's/^#define S3_BLE_ON //p' ble/on.h)}
+ble_flags=
+ble_files=
+ble_again=
+case $ble_on in
+    0) ;;
+    1)
+        ble_flags="-DS3_BLE_ON=1 -include ble/on.h"
+        ble_files="ble/peripheral.c ble/ll.c ble/channel.c ble/ccm.c ble/host.c ble/l2cap.c ble/att.c ble/gatt.c
+                   ble/smp.c ble/crypto.c ble/p256.c ble/native.c"
+        # Of the interactive objects, those that differ with Bluetooth.
+        ble_again="idle.S flash.c usb/hid.c" ;;
+    *) echo "S3_BLE_ON is 0 or 1, not \"$ble_on\"" >&2; exit 1 ;;
+esac
+
 # The service layer (S3_SERVICES) for the interactive board: the shared
 # interactive objects with runtime.c and app_host.c rebuilt (the hook, the
 # page lent to the service room and the app's jobs ended at exit) and
@@ -306,7 +323,7 @@ services_objects() (
            -I../../components/portal/include -I../../components/portal/src -I../../components/audio/include
            -I../../components/player/include -I../../components/radio/include -Isvc/compat -Itls
            -DS3_SERVICES -Dsnprintf=s3_snprintf -Dstrtod=s3_strtod
-           -DS3_WIFI -DWIFI_SCAN_MAX=4 -DS3_WIFI_ON=$wifi_on -include wifi/on.h"
+           -DS3_WIFI -DWIFI_SCAN_MAX=4 -DS3_WIFI_ON=$wifi_on -include wifi/on.h $ble_flags"
     "$python" -B tls/roots.py tls/roots/names.txt tls/roots/mozilla.crt "$dir/roots.c"
     "$cc" $flags -c runtime.c -o "$dir/obj/runtime.o"
     "$cc" $flags -c app_host.c -o "$dir/obj/app_host.o"
@@ -356,11 +373,16 @@ services_objects() (
     if [ "$wifi_on" = 1 ]; then sends="wifi/mac_tx.c radio/phy/txpower.c"; fi
     for file in wifi/system.c wifi/manager.c wifi/station.c wifi/frame.c wifi/crypto.c wifi/ccmp.c wifi/eapol.c \
                 wifi/sae.c wifi/wpa3.c wifi/radio.c wifi/mac.c radio/owner.c radio/phy/phy.c radio/phy/rxcal.c \
-                radio/phy/measured.c radio/phy/ladder.c crypto/ec_map.c $sends; do
+                radio/phy/measured.c radio/phy/ladder.c crypto/ec_map.c $sends $ble_files; do
         n=$((n + 1))
         "$cc" $flags -c "$file" -o "$dir/obj/s3shell-svc-$n-${file##*/}.o"
     done
     grep -v -e '-runtime\.c\.o$' -e '-app_host\.c\.o$' -e '-home\.c\.o$' -e '-offline\.c\.o$' "$shared/objects" > "$dir/objects"
+    for file in $ble_again; do
+        "$cc" $flags -c "$file" -o "$dir/obj/${file##*/}.o"
+        grep -v -e "-${file##*/}\.o\$" "$dir/objects" > "$dir/others"
+        mv "$dir/others" "$dir/objects"
+    done
     ls "$dir"/obj/*.o >> "$dir/objects"
 )
 

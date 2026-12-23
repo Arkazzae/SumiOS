@@ -11,6 +11,7 @@
 #pragma once
 #include "controller.h"
 #include "host.h"
+#include "on.h"
 #include "radio.h"
 
 /* Transmitting is off unless the build asks for it: without this,

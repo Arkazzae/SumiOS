@@ -6,8 +6,9 @@ a keyboard, a mouse and media keys over HID over GATT.
 On a board only the [passive receiver](#passive-receiver) has run. The
 [driver for the link](#peripheral-driver) has run against a model of the
 registers. It is empty unless it is built with `S3_BLE_TX=1`, and the link
-layer refuses to advertise without `BLE_TRANSMIT=1`. Only host tests set
-either. The code is not linked into any firmware image.
+layer refuses to advertise without `BLE_TRANSMIT=1`. Host tests set either.
+A product gets both from one switch, `S3_BLE_ON` in [on.h](on.h), which is
+off. Without it no file of this folder is in an image.
 
 It is written from the Bluetooth Core Specification 5.4 (Vol 3 Parts A,
 C, F, G and H, Vol 4 Part E, Vol 6 Part B), HOGP 1.0, HIDS 1.0, DIS 1.1,
@@ -34,6 +35,7 @@ Bluetooth stack.
 | [core.h](core.h), [core.c](core.c) | The [passive receiver](#passive-receiver) on the real core's registers |
 | [scan.h](scan.h), [scan.c](scan.c) | A [passive scan](#passive-receiver) over the three channels, with what the front end needs |
 | [peripheral.h](peripheral.h), [peripheral.c](peripheral.c) | The [driver](#peripheral-driver) for advertising and connections, off at compile time |
+| [on.h](on.h) | The product's switch |
 | [native.c](native.c) | The bond record in the native store and the board's random source |
 
 AES-128 is the software cipher in [../wifi/crypto.c](../wifi/crypto.c).

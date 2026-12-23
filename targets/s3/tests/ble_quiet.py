@@ -14,16 +14,25 @@
    it, or this check sees nothing.
 5. Linked with it, core.c and scan.c give the same image as without, and
    neither names a function of it or of the link layer.
-6. Nothing in the tree turns the switch on except host tests, and its
-   receive side is set up word for word as in scan.c.
+6. Nothing in the tree turns the switch on except on.h and host tests, and
+   the driver's receive side is set up word for word as in scan.c.
+7. on.h, the product's one switch, is off. It turns on all the parts or
+   none, and refuses a build for the chip with only some of them. Without
+   it sources.sh compiles no file of this folder and adds no flag.
 
     python3 targets/s3/tests/ble_quiet.py
+
+build.sh checks the linked product as well. Without the switch, the 0, the
+image holds nothing of Bluetooth:
+
+    python3 targets/s3/tests/ble_quiet.py --image primary.elf 0|1
 """
 import os
 from pathlib import Path
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -31,8 +40,11 @@ CORE = ROOT / "targets/s3/ble/core.c"
 SCAN = CORE.with_name("scan.c")
 DRIVER = CORE.with_name("peripheral.c")
 SWITCH = "S3_BLE_TX"
+PRODUCT = "S3_BLE_ON"
+PARTS = {"S3_BLE", "S3_BLE_SHOWN", SWITCH, "BLE_TRANSMIT"}
+SWITCHES = CORE.with_name("on.h")
 # The driver, its papers, its model and its host tests.
-MAY_NAME = {"targets/s3/ble/peripheral.c", "targets/s3/ble/peripheral.h", "targets/s3/ble/README.md",
+MAY_NAME = {"targets/s3/ble/on.h", "targets/s3/ble/peripheral.c", "targets/s3/ble/peripheral.h", "targets/s3/ble/README.md",
             "targets/s3/radio/notes/ble.md", "Makefile", "targets/s3/tests/ble_quiet.py",
             "targets/s3/tests/ble_tx_mutants.py", "targets/s3/tests/ble_core.h", "targets/s3/tests/ble_core.c",
             "targets/s3/tests/ble_registers.c", "targets/s3/tests/ble_registers.h", "targets/s3/tests/ble_bridge.c"}
@@ -148,7 +160,7 @@ def driver(tmp):
         for level in ("-O0", "-Os"):
             objects = {}
             for what, source, extra in (("empty", empty, []), ("off", DRIVER, []),
-                                        ("zero", DRIVER, [f"-D{SWITCH}=0"]), ("on", DRIVER, [f"-D{SWITCH}=1"])):
+                                        ("zero", DRIVER, [f"-D{SWITCH}=0"]), ("on", DRIVER, [f"-D{PRODUCT}=1" if name == "device" else f"-D{SWITCH}=1"])):
                 objects[what] = tmp / f"{what}.o"
                 run(cc, "-std=c17", "-fno-stack-protector", level, *flags, *extra, "-c", source, "-o", objects[what])
             image = {k: v.read_bytes() for k, v in objects.items()}
@@ -213,7 +225,60 @@ def tree():
         if f"$({SWITCH})" in line:
             rules.append(rule)
     assert rules and all(r.startswith("$(BUILD)/") and "targets/s3/tests/" in r for r in rules), rules
-    print("tree: the switch is used by host tests only")
+    print("tree: the switch is used by on.h and host tests only")
+
+
+def switched(cc, *flags):
+    """The parts that on.h leaves on, or None where it refuses."""
+    done = subprocess.run([cc, "-E", "-dM", "-x", "c", *flags, str(SWITCHES)], capture_output=True, text=True)
+    if done.returncode:
+        assert "error" in done.stderr, done.stderr
+        return None
+    lines = (line.split(None, 2) for line in done.stdout.splitlines())
+    values = {x[1]: x[2] if len(x) > 2 else "" for x in lines}
+    return {p for p in PARTS if values.get(p, "0") != "0"}
+
+
+def product():
+    """The switch in on.h, and what sources.sh does with it."""
+    cc, chip = os.environ.get("CC", "cc"), "-D__XTENSA__=1"
+    header = SWITCHES.read_text()
+    assert header.count(f"#define {PRODUCT} ") == 1 and f"#define {PRODUCT} 0\n" in header, \
+        f"on.h must leave {PRODUCT} off"
+    for flags in ([], [chip], [chip, f"-D{PRODUCT}=0"]):
+        assert switched(cc, *flags) == set(), flags
+    assert switched(cc, chip, f"-D{PRODUCT}=1") == PARTS
+    for part in PARTS:
+        assert switched(cc, chip, f"-D{part}=1") is None, f"{part} alone passes in a build for the chip"
+    for part in (SWITCH, "BLE_TRANSMIT"):
+        assert switched(cc, chip, f"-D{PRODUCT}=1", f"-D{part}=0") is None, f"{part} may be off"
+        assert switched(cc, chip, f"-D{part}=0") == set()
+    for name in ("ll.h", "peripheral.h"):
+        assert '#include "on.h"\n' in CORE.with_name(name).read_text(), f"{name} does not ask on.h"
+    script = (ROOT / "targets/s3/sources.sh").read_text()
+    choice = re.search(r"^ble_flags=\nble_files=\nble_again=\ncase \$ble_on in\n    0\) ;;\n    1\)\n(.*?);;\n",
+                       script, re.S | re.M)
+    assert choice, "sources.sh: Bluetooth is not empty without the switch"
+    rest = script.replace(choice[0], "")
+    # Only the line that reads the switch names this folder elsewhere.
+    assert re.findall(r"ble/[a-z0-9_]+\.[chS]", rest) == ["ble/on.h", "ble/on.h"], "sources.sh compiles without the switch"
+    for path in sorted(p for p in ROOT.rglob("*") if p.is_file() and not p.is_symlink()):
+        name = path.relative_to(ROOT).as_posix()
+        if name.startswith((".git/", "build/")) or name.endswith(".md") or \
+                name in ("targets/s3/sources.sh", "targets/s3/ble/on.h", "targets/s3/tests/ble_quiet.py"):
+            continue
+        assert f"{PRODUCT}=1".encode() not in path.read_bytes(), f"{name} switches {PRODUCT} on"
+    print("switch: off, and all or nothing")
+
+
+def image(path, on):
+    """The linked product. ble_quiet's other half is that nothing of it exists."""
+    names = defined(xtensa("nm"), path)
+    assert "s3_wifi_run" in names, f"{path} is not the product"
+    held = {n for n in names if n.startswith(("ble_", "s3_ble_"))}
+    if on == "0":
+        assert not held, f"{path} holds {sorted(held)}"
+    print(f"{path}: {len(held)} names of Bluetooth")
 
 
 def includes():
@@ -268,8 +333,9 @@ def main():
         driver(Path(tmp))
         broken(Path(tmp))
     includes()
+    product()
     tree()
 
 
 if __name__ == "__main__":
-    main()
+    image(*sys.argv[2:]) if sys.argv[1:2] == ["--image"] else main()
