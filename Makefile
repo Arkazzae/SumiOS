@@ -72,6 +72,7 @@ TESTS   += $(BUILD)/test_s3_wifi_power
 endif
 TESTS   += $(patsubst targets/s3/tests/test_ip_%.c,$(BUILD)/test_s3_ip_%,$(wildcard targets/s3/tests/test_ip_*.c))
 TESTS   += $(BUILD)/test_s3_vendor_kernel $(BUILD)/test_s3_vendor_osi
+TESTS   += $(BUILD)/test_s3_vendor_ring $(BUILD)/test_s3_vendor_hci
 TESTS   += $(BUILD)/test_s3_ble_crypto
 TESTS   += $(BUILD)/test_s3_ble_host
 TESTS   += $(BUILD)/test_s3_ble_p256
@@ -923,6 +924,19 @@ $(BUILD)/test_s3_vendor_osi: targets/s3/tests/test_vendor_osi.c targets/s3/vendo
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) $(SAN) -o $@ $(filter %.c,$^) -lpthread
 
+# The rings between the CPUs and our Bluetooth host's way into them, against a
+# controller written from the HCI specification (tests/hci_model.c).
+# test-s3-ble puts the whole host on it.
+S3_VENDOR_HCI := targets/s3/vendor/hci.c targets/s3/vendor/ring.c targets/s3/tests/hci_model.c \
+                 targets/s3/vendor/hci.h targets/s3/vendor/ring.h targets/s3/ble/controller.h targets/s3/tests/hci_model.h
+$(BUILD)/test_s3_vendor_ring: targets/s3/tests/test_vendor_ring.c targets/s3/vendor/ring.c targets/s3/vendor/ring.h tests/test.h
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) $(SAN) -o $@ $(filter %.c,$^) -lpthread
+
+$(BUILD)/test_s3_vendor_hci: targets/s3/tests/test_vendor_hci.c $(S3_VENDOR_HCI) tests/test.h
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) $(SAN) -o $@ $(filter %.c,$^)
+
 # Breaks one rule at a time in a copy and expects the tests to fail.
 .PHONY: test-s3-vendor-mutants
 test-s3-vendor-mutants:
@@ -1009,6 +1023,11 @@ $(BUILD)/test_s3_ble_peripheral: targets/s3/tests/test_ble_peripheral.c targets/
 	@mkdir -p $(@D)
 	$(CC) $(S3_BLE_TX) -o $@ $(filter %.c,$^)
 
+# The host on the adapter for a closed controller.
+$(BUILD)/ble_bridge_vendor: targets/s3/tests/ble_bridge.c $(S3_BLE_AIR) $(S3_VENDOR_HCI)
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) $(SAN) -DVENDOR_HCI -o $@ $(filter %.c,$^)
+
 # The passive receiver against a model of the real core's registers.
 $(BUILD)/test_s3_ble_core: targets/s3/tests/test_ble_core.c targets/s3/ble/core.c targets/s3/ble/scan.c targets/s3/ble/core.h targets/s3/ble/scan.h tests/test.h
 	@mkdir -p $(@D)
@@ -1040,8 +1059,9 @@ $(BUILD)/test_s3_ble_system: targets/s3/tests/test_ble_system.c targets/s3/ble/s
 # The host against a central written in Python from the specifications,
 # first over HCI, then packet by packet through the link layer, and
 # the same with the register driver below it.
-test-s3-ble: $(BUILD)/ble_bridge $(BUILD)/ble_bridge_251 $(BUILD)/ble_bridge_tx $(BUILD)/ble_bridge_tx_251
+test-s3-ble: $(BUILD)/ble_bridge $(BUILD)/ble_bridge_251 $(BUILD)/ble_bridge_tx $(BUILD)/ble_bridge_tx_251 $(BUILD)/ble_bridge_vendor
 	$(PYTHON) -BS targets/s3/tests/test_ble.py $(BUILD)/ble_bridge
+	$(PYTHON) -BS targets/s3/tests/test_ble.py $(BUILD)/ble_bridge_vendor
 	$(PYTHON) -BS targets/s3/tests/test_ble_air.py $(BUILD)/ble_bridge
 	$(PYTHON) -BS targets/s3/tests/test_ble_air.py $(BUILD)/ble_bridge_251 Link
 	$(PYTHON) -BS targets/s3/tests/test_ble_air.py $(BUILD)/ble_bridge_tx
