@@ -442,7 +442,7 @@ first in a fault and in a restart.
 
 ### Memory and the interrupt
 
-Everything lies in the 11,968 bytes of `ram_ble` in the [RAM plan](../../../tools/ram/README.md),
+Everything lies in the 11,984 bytes of `ram_ble` in the [RAM plan](../../../tools/ram/README.md),
 beside Wi-Fi's memory:
 
 | Bytes | What |
