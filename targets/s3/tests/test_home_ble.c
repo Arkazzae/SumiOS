@@ -65,7 +65,7 @@ static void press(unsigned code)
 /* The picture of the screen when it has come to rest. */
 static void shows(const char *name)
 {
-    char full[64];
+    char full[40];
     for (int i = 0; i < 40; ++i) {
         d.now += 50000;
         s3_home_render(&d);
