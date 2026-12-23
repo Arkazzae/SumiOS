@@ -1,3 +1,6 @@
+#ifdef S3_BLE
+#include "ble/interrupt.h"
+#endif
 /* CPU0 idle, and with S3_GUARD the vectors of the running system.
  * Enter and leave s3_idle_until at interrupt level 5. Switch VECBASE after
  * entry and restore it before retw, so register windows always spill and
@@ -10,11 +13,19 @@
     .type s3_idle_until, @function
 s3_idle_until:
     entry a1, 32
+#ifdef S3_BLE
+    /* The caller is at level 2 while Bluetooth is on, else at 5. The timer
+     * must not be taken before waiti. */
+    rsil a8, 5
+#endif
     rsr.vecbase a3
     rsr.intenable a4
     movi a5, idle_vectors
     movi a6, 1
     slli a6, a6, 15
+#ifdef S3_BLE
+    or a6, a6, a4               /* Bluetooth wakes too: a2 stays 0. */
+#endif
     wsr.ccompare1 a2
     rsync
     /* Recheck the deadline after arming. Never sleep through a wrap
@@ -32,6 +43,10 @@ s3_idle_until:
     wsr.vecbase a3
     rsync
 .Llate:
+#ifdef S3_BLE
+    wsr.ps a8
+    rsync
+#endif
     retw
     .size s3_idle_until, .-s3_idle_until
 
@@ -116,6 +131,14 @@ idle_vectors:
     .endr
 #endif
     .org 0x1c0
+#ifdef S3_BLE
+    /* Bluetooth's line is enabled: any instruction may be interrupted. */
+    wsr.excsave3 a0
+    rsr.intenable a0
+    bbci a0, S3_BLE_LINE, 1f
+    j ble_interrupt
+1:  rsr.excsave3 a0
+#endif
     /* The only interrupted instruction is waiti. a2 is its result,
      * a7 is scratch. Clear the pending match before returning. */
     movi a7, 0
@@ -207,4 +230,108 @@ fault:
     .align 64
     1: j 1b
     .endr
+#endif
+
+#ifdef S3_BLE
+/* The Bluetooth interrupt, from the level 3 vector with a0 in EXCSAVE3. Its
+ * handler is C code in flash, so every register of the code that was
+ * interrupted is kept at the start of Bluetooth's memory, and the handler gets a stack of its own. The
+ * stack it was interrupted on may be a fiber's with no room.
+ *
+ * It runs only at levels below 3, so never inside a window handler or while
+ * the caches are off (flash.c), and never inside itself. It does not keep the
+ * registers of the FPU and of the vector unit: ramcheck.py makes sure that
+ * the handler has no such instruction. */
+    .section .text.s3_idle,"ax"  /* Resident, as the wait itself. */
+    .align 4
+    .literal_position
+    .type ble_interrupt, @function
+ble_interrupt:
+    movi a0, ram_ble            /* s3_ble_kept_t, ble/interrupt.h */
+    s32i a1, a0, 4
+    s32i a2, a0, 8
+    s32i a3, a0, 12
+    s32i a4, a0, 16
+    s32i a5, a0, 20
+    s32i a6, a0, 24
+    s32i a7, a0, 28
+    s32i a8, a0, 32
+    s32i a9, a0, 36
+    s32i a10, a0, 40
+    s32i a11, a0, 44
+    s32i a12, a0, 48
+    s32i a13, a0, 52
+    s32i a14, a0, 56
+    s32i a15, a0, 60
+    rsr.excsave3 a2
+    s32i a2, a0, 0
+    rsr.sar a2
+    s32i a2, a0, 64
+    rsr.lbeg a2
+    s32i a2, a0, 68
+    rsr.lend a2
+    s32i a2, a0, 72
+    rsr.lcount a2
+    s32i a2, a0, 76
+    movi a2, 0
+    wsr.lcount a2               /* The handler may run into the same LEND. */
+    movi a2, 0x40023            /* WOE, UM, level 3 */
+    wsr.ps a2
+    rsync
+    /* Every older frame goes to its stack, while a1 is still the one that
+     * leads there. Touching the last register of the next three quads makes
+     * the window handlers do it, five times around all sixteen. */
+    and a12, a12, a12
+    rotw 3
+    and a12, a12, a12
+    rotw 3
+    and a12, a12, a12
+    rotw 3
+    and a12, a12, a12
+    rotw 3
+    and a12, a12, a12
+    rotw 4
+    l32i a1, a0, 80             /* the handler's stack */
+    movi a8, s3_ble_interrupt
+    callx8 a8
+    /* The timer of s3_idle_until may be due as well. It is enabled only
+     * there. Do for it what the vector does. */
+    rsr.intenable a2
+    rsr.interrupt a3
+    and a3, a2, a3
+    bbci a3, 15, 1f
+    movi a3, 1
+    s32i a3, a0, 8
+    slli a3, a3, 15
+    xor a2, a2, a3
+    wsr.intenable a2
+    rsr.ccount a3
+    wsr.ccompare1 a3
+1:  l32i a2, a0, 64
+    wsr.sar a2
+    l32i a2, a0, 68
+    wsr.lbeg a2
+    l32i a2, a0, 72
+    wsr.lend a2
+    l32i a2, a0, 76
+    wsr.lcount a2
+    isync
+    l32i a15, a0, 60
+    l32i a14, a0, 56
+    l32i a13, a0, 52
+    l32i a12, a0, 48
+    l32i a11, a0, 44
+    l32i a10, a0, 40
+    l32i a9, a0, 36
+    l32i a8, a0, 32
+    l32i a7, a0, 28
+    l32i a6, a0, 24
+    l32i a5, a0, 20
+    l32i a4, a0, 16
+    l32i a3, a0, 12
+    l32i a2, a0, 8
+    l32i a1, a0, 4
+    l32i a0, a0, 0
+    rfi 3
+    .size ble_interrupt, .-ble_interrupt
 #endif

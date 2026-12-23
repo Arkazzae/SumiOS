@@ -269,6 +269,40 @@ class Check(unittest.TestCase):
                    between={later: [l32r("a8", 1), ("callx8", "a8"), ("rfi", "7")]})
         self.wrong(None, between={later: [("jx", "a0")]})
 
+    def test_interrupt_handler_in_flash(self):
+        """Bluetooth's: it may lie in flash if nothing takes the caches away from it."""
+        names = {**AT, "ble_interrupt": AT["helper"] + 0x40, "s3_ble_interrupt": FAR, "ble_far": FAR + 0x40}
+        entry = {names["ble_interrupt"]: [l32r("a8", 0), ("callx8", "a8")]}
+        off = [l32r("a8", 1), ("callx8", "a8")]
+        words = [FAR, DISABLE_I]
+        vectors = dict(between={VECTORS + 0x1C0: [("j", f"{names['ble_interrupt']:x} <ble_interrupt>")]})
+        good = dict(elf=dict(functions=names), **vectors)
+        self.wrong(None, words, helper=[("rsil", "a3, 5")] + off, flash=entry, **good)
+        self.wrong("without holding the interrupt", words, helper=off, flash=entry, **good)
+        self.wrong("without holding the interrupt", words, helper=[("rsil", "a3, 2")] + off, flash=entry, **good)
+        self.wrong("without holding the interrupt", words, helper=off + [("rsil", "a3, 5")], flash=entry, **good)
+        # The start turns them off before there is an interrupt.
+        self.wrong(None, words, s3_ram_start=off, flash=entry, **good)
+        # Registers that the entry does not keep.
+        for mnemonic, operands in (("add.s", "f1, f2, f3"), ("ee.vld.128.ip", "q0, a2, 16"), ("lsi", "f0, a2, 0"),
+                                   ("muls.aa.ll", "a2, a3"), ("umul.aa.hh", "a2, a3")):
+            with self.subTest(mnemonic=mnemonic):
+                self.wrong(f"ble_far: {mnemonic}", words, flash={**entry, FAR + 0x40: [(mnemonic, operands)]}, **good)
+        # The high half of a product goes to an ordinary register, not to the accumulator.
+        self.wrong(None, words, flash={**entry, FAR + 0x40: [("mulsh", "a2, a3, a4"), ("muluh", "a2, a3, a4")]}, **good)
+        # A picture is the task's own, unless something else of Bluetooth draws it.
+        cover = {**names, "s3_ble_cover": FAR + 0x80}
+        vector = [("ee.vld.128.ip", "q0, a2, 16")]
+        self.wrong(None, words, flash={**entry, FAR + 0x80: vector}, elf=dict(functions=cover), **vectors)
+        self.wrong("s3_ble_cover: ee.vld.128.ip", words, elf=dict(functions=cover),
+                   flash={**entry, FAR + 0x40: [("call8", f"{FAR + 0x80:x} <s3_ble_cover>")], FAR + 0x80: vector},
+                   **vectors)
+        # Only this handler, and only from its entry.
+        self.wrong(f"ble_interrupt: loads 0x{FAR + 0x40:08X}", [FAR + 0x40], flash=entry, **good)
+        self.wrong(f"s3_fault: loads 0x{FAR:08X}", words, s3_fault=[l32r("a2", 0)], flash=entry, **good)
+        # Without Bluetooth no function has to hold anything.
+        self.wrong(None, words, helper=off)
+
     def test_coprocessors(self):
         on = [("movi.n", "a2, 9"), ("wsr.cpenable", "a2")]
         call = ("call8", f"{AT['s3_ram_start']:x} <s3_ram_start>")

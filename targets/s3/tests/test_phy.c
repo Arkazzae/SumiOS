@@ -70,6 +70,8 @@ static struct {
     unsigned baseband_starts, loud_starts; /* enabled; enabled while not quiet */
     bool hold_never, filter_never, bssid_never; /* the write does not land */
     bool filters_first;        /* a filter closed before the hold */
+    bool hold_due;             /* a reset of the front end or Bluetooth has ended */
+    unsigned hold_late;        /* writes with the clocks open before the hold was back */
 } m;
 
 /* The offsets the model receiver needs: DAC 1 per front-end gain, DAC 2
@@ -287,6 +289,13 @@ static void reg_write(void *context, uint32_t a, uint32_t v)
 {
     (void)context;
     uint32_t old = *slot(a);
+    bool clocked = peek(0x60026014u) & 0x31FCFu, hold = a == 0x60006110u || a == 0x6000610Cu;
+    if (m.hold_due && clocked && !hold)
+        m.hold_late++;
+    if (hold && !clocked)
+        return; /* the front end has no clock: the write is lost */
+    if (a == 0x60026018u && old & ~v & 0x2A1Fu & ~(1u << 2))
+        m.hold_due = true;
     if (a == 0x6002600Cu && v & 2 && !(old & 2)) {
         m.baseband_starts++;
         m.loud_starts += !quiet();
@@ -438,6 +447,8 @@ static void reg_write(void *context, uint32_t a, uint32_t v)
         v &= ~(1u << 23);
     }
     *slot(a) = v;
+    if (held())
+        m.hold_due = false;
 }
 
 static void delay(void *context, unsigned us)
@@ -1303,6 +1314,8 @@ static void test_known_state(void)
     CHECK_EQ(phy.restarts, 0);
     CHECK_EQ(m.resets_held, 1);
     CHECK_EQ(m.closed_at_release, 1);
+    CHECK_EQ(m.hold_late, 0);       /* the hold comes first after the reset */
+    CHECK(!m.hold_due);
     CHECK_EQ(m.searches, 4);
     CHECK_EQ(m.owned_searches, 4);  /* software owns the channel in each */
     CHECK_EQ(peek(0x6000E0C4u) >> 25 & 1, 0);
@@ -1322,6 +1335,7 @@ static void test_known_state(void)
     CHECK_EQ(phy.pll_retries, 2);
     CHECK_EQ(m.power_offs, 1);
     CHECK_EQ(m.loud_starts, 0);
+    CHECK_EQ(m.hold_late, 0);
     CHECK_EQ(phy.channel, 1);
     CHECK_EQ(peek(0x60008090u) >> 17 & 1, 0);
     CHECK_EQ(peek(0x60008094u) >> 28 & 1, 0);
@@ -1353,6 +1367,8 @@ static void test_quiet(void)
         CHECK_EQ(phy_start(&phy, &config, 6), PHY_OK);
         CHECK_EQ(m.baseband_starts, 2 * (i + 1)); /* calibration, receiving */
         CHECK_EQ(m.loud_starts, 0);
+        CHECK_EQ(m.hold_late, 0);
+        CHECK(!m.hold_due);
         CHECK(!m.filters_first);
         CHECK(quiet());
     }

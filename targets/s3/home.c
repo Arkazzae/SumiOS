@@ -21,6 +21,9 @@
 #ifdef S3_WIFI
 #include "wifi/system.h"
 #endif
+#ifdef S3_BLE
+#include "ble/words.h"
+#endif
 #include <string.h>
 
 static uint32_t s3_home_time(int index);
@@ -38,6 +41,9 @@ static shell_config_t config = {
     .played = s3_home_time, .error = s3_home_crash,
 #ifdef S3_WIFI_SHOWN
     .wifi = true, /* Alone: nothing answers for Bluetooth, the store and the Portal over Wi-Fi. */
+#endif
+#ifdef S3_BLE_SHOWN
+    .bluetooth = true,
 #endif
 };
 _Static_assert(SHELL_COVER_BYTES <= sizeof ((s3_home_frame_t *)0)->pictures,
@@ -243,6 +249,28 @@ bool s3_home_wifi_step(int64_t now)
     else if (unsaved)
         s3_home_tell(s3_text(TEXT_UNSAVED), TEXT_RAM_ONLY);
     return draw || refused || unsaved;
+}
+#endif
+
+#ifdef S3_BLE
+void s3_home_ble(void)
+{
+    s3_ble_system_start(&links);
+}
+
+bool s3_home_ble_step(bool front)
+{
+    bool draw = s3_ble_changed();
+    s3_ble_says_t what = front ? s3_ble_says() : S3_BLE_SAYS_NOTHING;
+    if (!shell.config)
+        return false;
+    if (draw)
+        shell_link(&shell); /* First: a pairing that ended leaves its page. */
+    if (what) {
+        shell_refuse(&shell, &(ui_dialog_t){.title = "Bluetooth", .body = s3_ble_words(what), .choices = {"OK"}});
+        s3_ble_read();
+    }
+    return draw || what;
 }
 #endif
 
@@ -620,6 +648,10 @@ bool s3_home_key(desktop_t *d, os_key_t key)
             shell.settings.wifi = links.wifi.on;
             shell_link(&shell);
         }
+#endif
+#ifdef S3_BLE
+        else if (s3_ble_system_ask(&request))
+            shell_link(&shell);
 #endif
     s3_home_left(d);
     s3_home_facts(d);

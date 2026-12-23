@@ -154,14 +154,21 @@ static void step_power_on(const phy_t *phy)
     field(phy, RTC_DIG_ISO, WIFI_ISOLATED, 0);
 }
 
+/* The transmitter forced off and the PA's steps closed. A reset of the front
+ * end or of any part of the Bluetooth core may put both back on automatic. */
+static void hold_transmitter(const phy_t *phy)
+{
+    field(phy, TX_FORCE, TX_FORCE_MASK, TX_FORCE_OFF);
+    field(phy, TX_STEPS, TX_STEPS_PA, 0);
+}
+
 /* Hold the transmitter off, then close the MAC's filters. The address
  * filters make the hardware acknowledge frames without the CPU. A reset leaves
  * the transmitter on automatic and filter 0 of both banks on, so this comes
  * before the baseband runs, also in a build that only receives. */
 static phy_status_t step_quiet(const phy_t *phy)
 {
-    field(phy, TX_FORCE, TX_FORCE_MASK, TX_FORCE_OFF);
-    field(phy, TX_STEPS, TX_STEPS_PA, 0);
+    hold_transmitter(phy);
     if ((rd(phy, TX_FORCE) & TX_FORCE_MASK) != TX_FORCE_OFF || rd(phy, TX_STEPS) & TX_STEPS_PA)
         return PHY_TX_NOT_OFF;
     for (unsigned i = 0; i < 2 * FILTERS; i++) {
@@ -187,16 +194,18 @@ phy_status_t phy_mac_reset(phy_t *phy)
 
 /* Step 1b. Give the channel to software before the Bluetooth core gets its
  * clock, so that nothing else moves the PLL under a search. Then open the
- * clocks and reset the analog master's frequency-hop module. At modem
- * power-on it may come up with bits 27 and 29 of I2C_ANA+0x154 set and
- * bit 31 of +0x0c4 clear. The modem reset pulse does not clear that
- * state, CPU writes to those bits do not land, and the AGC and baseband
- * stay deaf (notes, "Device results"). Its reset is active low:
+ * clocks and hold the transmitter before anything else: only now can the front
+ * end be written again after its reset. Then reset the analog master's
+ * frequency-hop module. At modem power-on it may come up with bits 27 and 29
+ * of I2C_ANA+0x154 set and bit 31 of +0x0c4 clear. The modem reset pulse does
+ * not clear that state, CPU writes to those bits do not land, and the AGC and
+ * baseband stay deaf (notes, "Device results"). Its reset is active low:
  * I2C_ANA+0x130 bit 17. */
 static void step_hop_reset(const phy_t *phy)
 {
     field(phy, HOP_CHANNEL, HOP_SOFTWARE, HOP_SOFTWARE);
     field(phy, SYSCON_WIFI_CLK_EN, WIFI_CLOCKS, WIFI_CLOCKS);
+    hold_transmitter(phy);
     field(phy, HOP_RESETN, HOP_RESETN_BIT, 0);
     wait_us(phy, 1);
     field(phy, HOP_RESETN, HOP_RESETN_BIT, HOP_RESETN_BIT);

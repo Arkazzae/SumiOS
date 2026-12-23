@@ -76,7 +76,8 @@ TESTS   += $(BUILD)/test_s3_ble_host
 TESTS   += $(BUILD)/test_s3_ble_p256
 TESTS   += $(BUILD)/test_s3_ble_ll $(BUILD)/test_s3_ble_ll_251 $(BUILD)/test_s3_ble_ll_silent
 TESTS   += $(BUILD)/test_s3_ble_core
-TESTS   += $(BUILD)/test_s3_ble_peripheral
+TESTS   += $(BUILD)/test_s3_ble_peripheral $(BUILD)/test_s3_ble_board $(BUILD)/test_s3_ble_txpath $(BUILD)/test_s3_ble_system
+TESTS   += $(BUILD)/test_s3_hid_ble $(BUILD)/test_s3_arena_ble $(BUILD)/test_s3_home_ble $(BUILD)/test_s3_keyboard_ble $(BUILD)/test_s3_large_ble
 TESTS   += $(BUILD)/test_s3_tls_ec
 TESTS   += $(BUILD)/test_s3_ssh_crypto $(BUILD)/test_s3_ssh
 TESTS   += $(BUILD)/test_s3_wg
@@ -672,13 +673,14 @@ $(BUILD)/test_s3_ram_start: targets/s3/tests/test_ram_start.c targets/s3/ram_sta
 	    targets/s3/crash.c targets/s3/store.c
 
 # The arena with a stand-in for every owner of the memory it lies over.
-$(BUILD)/test_s3_arena: targets/s3/tests/test_arena.c targets/s3/tests/arena_block.h targets/s3/arena.c \
+$(BUILD)/test_s3_arena_ble: S3_WITH := -DS3_BLE
+$(BUILD)/test_s3_arena $(BUILD)/test_s3_arena_ble: targets/s3/tests/test_arena.c targets/s3/ble/system.h targets/s3/tests/arena_block.h targets/s3/arena.c \
                         targets/s3/arena.h targets/s3/app.h \
                         targets/s3/playback.h $(wildcard targets/s3/svc/*.h targets/s3/wifi/*.h) targets/s3/fiber.h \
                         sdk/package.h \
                         $(BUILD)/ram/ram_plan.h $(HEADERS) tests/test.h
 	@mkdir -p $(@D)
-	$(CC) $(CFLAGS) $(SAN) -DS3_BOOT_APPS -I$(BUILD)/ram -Isdk -o $@ $< targets/s3/arena.c
+	$(CC) $(CFLAGS) $(SAN) -DS3_BOOT_APPS -I$(BUILD)/ram -Isdk $(S3_WITH) -o $@ $< targets/s3/arena.c
 
 $(BUILD)/test_s3_speaker: targets/s3/tests/test_speaker.c targets/s3/tests/i2s_model.h \
                           targets/s3/i2s.c targets/s3/i2s.h targets/s3/speaker.c targets/s3/speaker.h \
@@ -717,12 +719,13 @@ $(BUILD)/test_s3_ir: targets/s3/tests/test_ir.c targets/s3/ir.c targets/s3/ir.h 
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) $(SAN) -o $@ $<
 
-$(BUILD)/test_s3_hid: targets/s3/tests/test_hid.c targets/s3/tests/usb_model.c targets/s3/tests/usb_model.h \
+$(BUILD)/test_s3_hid_ble: S3_WITH := -DS3_BLE -Icomponents/shell/include
+$(BUILD)/test_s3_hid $(BUILD)/test_s3_hid_ble: targets/s3/tests/test_hid.c targets/s3/ble/system.h targets/s3/tests/usb_model.c targets/s3/tests/usb_model.h \
                       targets/s3/usb/hid.c targets/s3/usb/otg.c targets/s3/usb/turn.c targets/s3/usb/hid.h \
                       targets/s3/usb/otg.h targets/s3/app.h sdk/include/sumios/devices.h \
                       components/board/src/bmi270.h tests/test.h
 	@mkdir -p $(@D)
-	$(CC) $(CFLAGS) $(SAN) -DS3_BOOT_APPS -o $@ $(filter %.c,$^)
+	$(CC) $(CFLAGS) $(SAN) -DS3_BOOT_APPS $(S3_WITH) -o $@ $(filter %.c,$^)
 
 $(BUILD)/test_s3_vault: targets/s3/tests/test_vault.c targets/s3/tests/vault_engine.c \
                         targets/s3/tests/vault_random.c targets/s3/vault.c targets/s3/vault_gcm.c \
@@ -919,7 +922,9 @@ $(BUILD)/test_s3_ble_p256: targets/s3/tests/test_ble_p256.c targets/s3/tests/ble
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) $(SAN) $(OPENSSL_FLAGS) -o $@ $(filter-out %/ble_p256_openssl.c,$(filter %.c,$^)) -lcrypto
 
-S3_BLE := $(filter-out targets/s3/ble/native.c,$(wildcard targets/s3/ble/*.c)) targets/s3/wifi/crypto.c \
+# Without what only the board has: the store, the interrupt and the radio's start.
+S3_BLE_BOARD := $(addprefix targets/s3/ble/,native.c interrupt.c board.c txdata.c txpath.c system.c words.c)
+S3_BLE := $(filter-out $(S3_BLE_BOARD),$(wildcard targets/s3/ble/*.c)) targets/s3/wifi/crypto.c \
           $(addprefix targets/s3/crypto/,ec.c bn.c bn_soft.c)
 $(BUILD)/test_s3_ble_host: targets/s3/tests/test_ble_host.c $(S3_BLE) $(S3_BLE_HEADERS) tests/test.h
 	@mkdir -p $(@D)
@@ -973,6 +978,29 @@ $(BUILD)/test_s3_ble_core: targets/s3/tests/test_ble_core.c targets/s3/ble/core.
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) $(SAN) -o $@ $(filter %.c,$^)
 
+# What holds and releases the transmitter, with the PHY's real set-up.
+S3_BLE_PATH := $(addprefix targets/s3/,ble/txdata.c ble/txpath.c ble/txdata.h ble/txpath.h radio/phy/txpower.c \
+                 radio/phy/txpower.h radio/phy/analog.c radio/phy/analog.h radio/phy/phy.h)
+$(BUILD)/test_s3_ble_txpath: targets/s3/tests/test_ble_txpath.c $(S3_BLE_PATH) targets/s3/ble/silence.h $(S3_BLE_HEADERS) tests/test.h
+	@mkdir -p $(@D)
+	$(CC) $(S3_BLE_TX) -DPHY_TRANSMIT=1 -DPHY_TX_PA=9 -o $@ $(filter %.c,$^)
+
+# The start of the radio and its data block, on a PHY and a driver that only
+# keep a record.
+$(BUILD)/test_s3_ble_board: targets/s3/tests/test_ble_board.c $(filter-out %txpath.c,$(S3_BLE_PATH)) targets/s3/ble/board.c targets/s3/fiber.c \
+                            targets/s3/tests/fiber_host.c targets/s3/ble/board.h targets/s3/ble/interrupt.h \
+                            targets/s3/radio/phy/phy.h targets/s3/fiber.h $(S3_BLE_HEADERS) tests/test.h
+	@mkdir -p $(@D)
+	$(CC) $(S3_BLE_TX) -DPHY_TRANSMIT=1 -DPHY_TX_PA=9 -o $@ $(filter %.c,$^) -lpthread
+
+# Bluetooth's task (ble/system.c) with the real host and link layer. The board,
+# Wi-Fi and the store are stand-ins.
+$(BUILD)/test_s3_ble_system: targets/s3/tests/test_ble_system.c targets/s3/ble/system.c $(S3_BLE) \
+                             $(addprefix targets/s3/,radio/owner.c radio/owner.h scheduler.c scheduler.h store.h wifi/system.h) \
+                             $(S3_BLE_HEADERS) components/shell/include/shell/link.h sdk/include/sumios/devices.h tests/test.h
+	@mkdir -p $(@D)
+	$(CC) $(S3_BLE_TX) -DPHY_TRANSMIT=1 -DS3_BLE -DWIFI_SCAN_MAX=4 -o $@ $(filter %.c,$^)
+
 # The host against a central written in Python from the specifications,
 # first over HCI, then packet by packet through the link layer, and
 # the same with the register driver below it.
@@ -983,6 +1011,7 @@ test-s3-ble: $(BUILD)/ble_bridge $(BUILD)/ble_bridge_251 $(BUILD)/ble_bridge_tx 
 	$(PYTHON) -BS targets/s3/tests/test_ble_air.py $(BUILD)/ble_bridge_tx
 	$(PYTHON) -BS targets/s3/tests/test_ble_air.py $(BUILD)/ble_bridge_tx_251 Link
 	CC="$(CC)" $(PYTHON) -BS targets/s3/tests/ble_quiet.py
+	$(PYTHON) -BS targets/s3/tests/test_ble_entry.py
 
 # The host's files compiled for the board with the native flags, and
 # their sizes. Nothing links them into an image yet.
@@ -1027,12 +1056,13 @@ $(BUILD)/test_s3_rules: targets/s3/tests/test_rules.c targets/s3/svc/rules.c tar
 	$(CC) $(CFLAGS) $(SAN) -o $@ $(filter %.c,$^)
 
 # How a large app starts and ends: app_host.c over a model of the arena.
-$(BUILD)/test_s3_large: targets/s3/tests/test_large.c targets/s3/tests/arena_model.h targets/s3/app_host.c \
+$(BUILD)/test_s3_large_ble: S3_WITH := -DS3_BLE
+$(BUILD)/test_s3_large $(BUILD)/test_s3_large_ble: targets/s3/tests/test_large.c targets/s3/ble/words.h targets/s3/tests/arena_model.h targets/s3/app_host.c \
                         targets/s3/arena.h targets/s3/consent.h targets/s3/app.h sdk/large.h sdk/package.h \
                         $(wildcard targets/s3/card/*.h targets/s3/svc/*.h targets/s3/net/*.h) $(S3_PREFS) $(HEADERS)
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) $(SAN) -DS3_BOOT_APPS -DS3_CARD -DS3_SERVICES -DS3_GUARD -Wno-missing-prototypes \
-	    -Icomponents/portal/src -Itargets/s3/svc/compat -Icomponents/system/src -I$(TEXT)/targets/s3 -o $@ $<
+	    -Icomponents/portal/src -Itargets/s3/svc/compat -Icomponents/system/src -I$(TEXT)/targets/s3 $(S3_WITH) -o $@ $<
 
 # The page before an app that declares hosts, with the real account files.
 $(BUILD)/test_s3_consent: targets/s3/tests/test_consent.c targets/s3/consent.c targets/s3/consent.h \
@@ -1046,12 +1076,20 @@ $(BUILD)/test_s3_consent: targets/s3/tests/test_consent.c targets/s3/consent.c t
 	    targets/s3/preferences.c targets/s3/store.c $(OBJECTS) $(LDLIBS)
 
 # The time and the bars that Wi-Fi brings to the home screen.
-$(BUILD)/test_s3_home_wifi: targets/s3/tests/test_home_wifi.c targets/s3/home.c \
+$(BUILD)/test_s3_home_wifi: targets/s3/tests/test_home_wifi.c targets/s3/tests/home_stands.h targets/s3/home.c \
                             $(wildcard targets/s3/*.h targets/s3/wifi/*.h targets/s3/card/*.h) $(S3_PREFS) \
                             $(BUILD)/s3_version.h $(OBJECTS) $(HEADERS)
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) $(SAN) -I$(BUILD) -DHOST -DS3_WIFI -DS3_WIFI_SHOWN -DS3_BOOT_APPS -DWIFI_SCAN_MAX=4 \
 	    -Wno-missing-prototypes -I$(TEXT)/targets/s3 -o $@ $< targets/s3/preferences.c $(OBJECTS) $(LDLIBS)
+
+# Bluetooth's rows, pages and messages, in a build that has it.
+$(BUILD)/test_s3_home_ble: targets/s3/tests/test_home_ble.c targets/s3/tests/home_stands.h targets/s3/home.c \
+                           targets/s3/ble/words.c $(wildcard targets/s3/*.h targets/s3/ble/*.h targets/s3/wifi/*.h targets/s3/card/*.h) \
+                           tests/screen.h $(S3_PREFS) $(BUILD)/s3_version.h $(OBJECTS) $(HEADERS)
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) $(SAN) -I$(BUILD) -DHOST -DS3_WIFI -DS3_WIFI_SHOWN -DS3_BLE -DS3_BLE_SHOWN -DS3_BOOT_APPS \
+	    -DWIFI_SCAN_MAX=4 -Wno-missing-prototypes -I$(TEXT)/targets/s3 -o $@ $< targets/s3/preferences.c $(OBJECTS) $(LDLIBS)
 
 # Who may connect, with everyone who answers that: the app host, os_http, the
 # page and the Portal's forms, over the real store and account files.
@@ -1202,6 +1240,18 @@ $(BUILD)/app_vpn: apps/qr/qr.c apps/qr/qr.h
 $(BUILD)/app_%: $$(wildcard apps/$$*/*.[ch]) $$(call texts,apps/$$*) $(wildcard apps/common/*.h) $(STAGE) $(OBJECTS) $(HEADERS)
 	$(CC) $(CFLAGS) -I$(TEXT)/apps/$*/text $(SAN) -DAPP_FOLDER='"apps/$*"' -o $@ \
 	  $(filter %.c $(BUILD)/stage/cities.o,$(filter-out $(INCLUDED),$^)) $(APP_OBJECTS) $(LDLIBS)
+
+# The Keyboard app over Bluetooth, with the board's fonts and its usb/hid.c.
+$(BUILD)/test_s3_keyboard_ble: targets/s3/tests/test_keyboard_ble.c apps/keyboard/app.c targets/s3/ble/words.c \
+                               targets/s3/tests/usb_model.c $(addprefix targets/s3/usb/,hid.c otg.c turn.c) \
+                               $(wildcard targets/s3/usb/*.h targets/s3/ble/*.h apps/common/*.h) $(S3_PREFS) \
+                               $(TEXT)/apps/keyboard/text/text.c $(TEXT)/apps/keyboard/text/text.h $(OBJECTS) $(HEADERS)
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) $(SAN) -I$(TEXT)/apps/keyboard/text -c -o $(@D)/keyboard_ble_app.o apps/keyboard/app.c
+	$(CC) $(CFLAGS) $(SAN) -c -o $(@D)/keyboard_ble_text.o $(TEXT)/apps/keyboard/text/text.c
+	$(CC) $(CFLAGS) $(SAN) -DS3_BLE -DS3_BOOT_APPS -I$(TEXT)/targets/s3 -o $@ $< targets/s3/tests/usb_model.c \
+	    $(addprefix targets/s3/usb/,hid.c otg.c turn.c) targets/s3/preferences.c \
+	    $(@D)/keyboard_ble_app.o $(@D)/keyboard_ble_text.o $(APP_OBJECTS) $(LDLIBS)
 
 # Exercise the full Calculator suite with the same conversions as the S3 ABI.
 $(BUILD)/s3/calculator.o: apps/calculator/app.c apps/calculator/units.h $(TEXT)/apps/calculator/text/text.h $(HEADERS)

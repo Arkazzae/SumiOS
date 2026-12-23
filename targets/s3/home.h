@@ -34,6 +34,10 @@ bool s3_home_change(const shell_settings_t *next); /* Those four. */
 void s3_home_wifi(uint32_t now);
 /* After its turn: pass on what changed. True if the shell has to be drawn. */
 bool s3_home_wifi_step(int64_t now);
+/* The same for Bluetooth, in a build that has it. A message shows as a dialog
+ * where `shell` says that no app is in front: over one, app_host.c draws it. */
+void s3_home_ble(void);
+bool s3_home_ble_step(bool shell);
 uint8_t s3_home_bars(void); /* For the status bar: 1 to 3, or 0. */
 #endif
 /* Tells the shell what the drive says. True when that changed. */

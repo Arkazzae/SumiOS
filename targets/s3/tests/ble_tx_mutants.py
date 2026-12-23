@@ -1,12 +1,14 @@
 """Breaks the Bluetooth LE peripheral driver on purpose and expects
-test_ble_peripheral.c to fail for each change. The sources are copied to a
-temporary folder, so the working tree is never changed.
+test_ble_peripheral.c to fail for each change. Then the same for the hold and
+release of the transmitter, txdata.c and txpath.c, with test_ble_txpath.c. The
+sources are copied to a temporary folder, so the working tree is never changed.
 
     python3 targets/s3/tests/ble_tx_mutants.py [text in the mutant's name]
 """
 from concurrent.futures import ThreadPoolExecutor
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import sys
@@ -98,22 +100,76 @@ MUTANTS = [
     ("a stopped clock accepted", "if (i == BLE_CORE_SPIN || !read_clock(p, &now))\n            return BLE_CORE_NO_CLOCK;\n        if (now != first)", "if (!read_clock(p, &now))\n            return BLE_CORE_NO_CLOCK;\n        if (1)"),
 ]
 
+# The hold and release of the transmitter, against test_ble_txpath.c.
+PATH = [
+    ("txpath.c", "released although a channel has no power", "!all_bound(t, d) ||\n        !intact(t, phy)", "!intact(t, phy)"),
+    ("txpath.c", "released without a look at the registers", " ||\n        !intact(t, phy))", ")"),
+    ("txpath.c", "digital gain not read", "for (unsigned i = 0; i < DIGITAL_WORDS; ++i)", "for (unsigned i = 0; i < DIGITAL_WORDS - 1; ++i)"),
+    ("txpath.c", "gain memory's place not read", "(rd(phy, FE_BASE) >> 18 & 0xFFu) == TX_BASE && ", ""),
+    ("txpath.c", "test tone not read", " && !(rd(phy, TONE) & TONE_ON)", ""),
+    ("txpath.c", "TX range not read", "rd(phy, RANGE_ON_OFF) == t->path.range[0] && ", ""),
+    ("txpath.c", "PA range not read", " && rd(phy, RANGE_PA) == t->path.range[1]", ""),
+    ("txpath.c", "RF line not read", "!(rd(phy, LINES_4) & 0x1FFu) && ", ""),
+    ("txpath.c", "PA line not read", "!(rd(phy, LINES_5) & 0x3FFFFu) && ", ""),
+    ("txpath.c", "half of the PA lines not read", "& 0x3FFFFu", "& 0x1FFu"),
+    ("txpath.c", "another set-up released", "t->path.setting != d->evidence.setting ||\n        ", ""),
+    ("txpath.c", "another level released", " || t->path.gain.digital != d->level.digital", ""),
+    ("txpath.c", "a stopped PHY released", "!phy->started || ", ""),
+    ("txpath.c", "release not read back", "(rd(phy, STEPS) & STEPS_PA) != STEPS_PA || ", ""),
+    ("txpath.c", "force not read back", " || rd(phy, FORCE) & FORCE_TX) {", ") {"),
+    ("txpath.c", "hold without the force", "    field(phy, FORCE, FORCE_TX, FORCE_OFF);\n", ""),
+    ("txpath.c", "hold without the PA steps", "    field(phy, STEPS, STEPS_PA, 0);\n", ""),
+    ("txpath.c", "hold still counts as released", "    t->released = false;\n", ""),
+    ("txpath.c", "touched without power", "    if (t->path.cut)\n        return;\n", ""),
+    ("txpath.c", "lines not cleared at the end", "        phy_tx_off(&t->path);\n", "        ;\n"),
+    ("txpath.c", "too warm goes on", "    ble_tx_hold(t, phy);\n    return false;\n}\n\nint", "    return false;\n}\n\nint"),
+    ("txpath.c", "warm releases by itself", "t->released && all_bound(t, d)", "all_bound(t, d)"),
+    ("txpath.c", "the new temperature not taken", "    phy_temperature(phy);\n    t->tsens_raw = phy->tsens_raw;\n", "    phy_temperature(phy);\n"),
+    ("txpath.c", "power while held", "t->released ? ble_tx_bound(d, mhz, gain, t->tsens_raw) : BLE_PERIPHERAL_NO_POWER", "ble_tx_bound(d, mhz, gain, t->tsens_raw)"),
+    ("txpath.c", "set-up without data", "ble_tx_complete(d) && phy_tx_open(", "phy_tx_open("),
+    ("txdata.c", "evidence of another set-up", " ||\n        d->evidence.setting != phy_tx_setting(&d->cal))", ")"),
+    ("txdata.c", "evidence of another gain", "d->evidence.gain.pa != d->level.pa || ", ""),
+    ("txdata.c", "evidence of another digital gain", " || d->evidence.gain.digital != d->level.digital", ""),
+    ("txdata.c", "no advertising channels asked for", "return advertising == 3;", "return true;"),
+    ("txdata.c", "points out of order", "(i && mhz <= d->point[i - 1].mhz)", "0"),
+    ("txdata.c", "no timing needed", "!d->timing_count || ", ""),
+    ("txdata.c", "too little margin", " || e->margin < least", ""),
+    ("txdata.c", "no lower bound", " || measured < PHY_TX_FLOOR", ""),
+    ("txdata.c", "no reading accepted", " || !tsens_raw", ""),
+    ("txdata.c", "no reading in the evidence", " || !e->tsens_raw", ""),
+    ("txdata.c", "margin not added", "measured + e->margin + BLE_TX_SPREAD", "measured + BLE_TX_SPREAD"),
+    ("txdata.c", "spread not added", "e->margin + BLE_TX_SPREAD", "e->margin"),
+    ("txdata.c", "drift not added", "    if (beyond > 0)\n", "    if (0)\n"),
+    ("txdata.c", "colder is no drift", "(moved < 0 ? -moved : moved)", "moved"),
+    ("txdata.c", "no ceiling", "power <= BLE_PERIPHERAL_CEILING ? power : BLE_PERIPHERAL_NO_POWER", "power"),
+    ("txdata.c", "the lower neighbour", "p[-1].measured > p->measured", "p[-1].measured < p->measured"),
+    ("txdata.c", "any gain", "    if (gain != d->gain)\n        return BLE_PERIPHERAL_NO_POWER;\n", ""),
+    ("txdata.c", "below the first point", "        if (p->mhz > mhz && !i)\n            break;\n",
+     "        if (p->mhz > mhz && !i)\n            return bound(d, p->measured, tsens_raw);\n"),
+    ("txdata.c", "substitution with few frames", "\n               e->frames >= PHY_TX_FRAMES ?", "\n               1 ?"),
+]
+PATH_FIXED = ["radio/phy/txpower.c", "radio/phy/analog.c", "tests/test_ble_txpath.c", "ble/txdata.c", "ble/txpath.c"]
+# As the Makefile builds that test.
+PATH_FLAGS = re.search(r"/test_s3_ble_txpath:.*?((?: -DPHY_\w+=\d+)+)", (ROOT / "Makefile").read_text(), re.S)[1].split()
 
-def compile_(source, out):
-    subprocess.run([CC, *FLAGS, "-c", str(source), "-o", str(out)], check=True, capture_output=True)
+
+def compile_(source, out, *more):
+    subprocess.run([CC, *FLAGS, *more, "-c", str(source), "-o", str(out)], check=True, capture_output=True)
 
 
-def fails(tmp, i, text, objects):
+def fails(tmp, i, text, objects, name="peripheral.c", *more):
     folder = tmp / f"m{i}" / "ble"
     folder.mkdir(parents=True)
     for header in (S3 / "ble").glob("*.h"):
         shutil.copy(header, folder)
     (folder.parent / "wifi").symlink_to(S3 / "wifi")
     (folder.parent / "crypto").symlink_to(S3 / "crypto")
-    (folder / "peripheral.c").write_text(text)
-    compile_(folder / "peripheral.c", folder / "peripheral.o")
+    for other in ("radio", "tests"):
+        (folder.parent / other).symlink_to(S3 / other)
+    (folder / name).write_text(text)
+    compile_(folder / name, folder / "changed.o", *more)
     program = folder / "test"
-    subprocess.run([CC, *FLAGS, "-o", str(program), str(folder / "peripheral.o"), *map(str, objects)],
+    subprocess.run([CC, *FLAGS, "-o", str(program), str(folder / "changed.o"), *map(str, objects)],
                    check=True, capture_output=True)
     try:
         done = subprocess.run([str(program)], capture_output=True, text=True, errors="replace", timeout=60)
@@ -132,19 +188,29 @@ def main():
         assert source.count(old) == 1, (what, source.count(old))
         if word in what:
             jobs.append((what, source.replace(old, new)))
+    paths = [("txpath.c", "none", (S3 / "ble/txpath.c").read_text())]
+    for name, what, old, new in PATH:
+        text = (S3 / "ble" / name).read_text()
+        assert text.count(old) == 1, (what, text.count(old))
+        if word in what:
+            paths.append((name, what, text.replace(old, new)))
     survivors = 0
     with tempfile.TemporaryDirectory() as tmp, ThreadPoolExecutor(2) as pool:
         tmp = Path(tmp)
         objects = [tmp / f"{i}.o" for i in range(len(FIXED))]
         list(pool.map(compile_, [S3 / f for f in FIXED], objects))
-        results = pool.map(lambda x: fails(tmp, x[0], x[1][1], objects), enumerate(jobs))
-        for (what, _), how in zip(jobs, results):
+        results = list(pool.map(lambda x: fails(tmp, x[0], x[1][1], objects), enumerate(jobs)))
+        parts = {f: tmp / f"path{i}.o" for i, f in enumerate(PATH_FIXED)}
+        list(pool.map(lambda f: compile_(S3 / f, parts[f], *PATH_FLAGS), PATH_FIXED))
+        results += pool.map(lambda x: fails(tmp, len(jobs) + x[0], x[1][2], [o for f, o in parts.items() if f != f"ble/{x[1][0]}"],
+                                            x[1][0], *PATH_FLAGS), enumerate(paths))
+        for (what, _), how in zip(jobs + [(what, 0) for _, what, _ in paths], results):
             if what == "none":
-                assert how is None, f"the driver as it is must pass: {how}"
+                assert how is None, f"the code as it is must pass: {how}"
                 continue
             print(f"{what}: {'caught, ' + how if how else 'NOT CAUGHT'}", flush=True)
             survivors += how is None
-    print(f"{len(jobs) - 1 - survivors} of {len(jobs) - 1} caught")
+    print(f"{len(jobs) + len(paths) - 2 - survivors} of {len(jobs) + len(paths) - 2} caught")
     sys.exit(1 if survivors else 0)
 
 

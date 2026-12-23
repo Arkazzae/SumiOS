@@ -43,6 +43,9 @@
 #include "svc/net.h"
 #include "svc/system.h"
 #endif
+#ifdef S3_BLE
+#include "ble/system.h"
+#endif
 #ifdef S3_WIFI
 #include "wifi/system.h"
 #endif
@@ -182,6 +185,9 @@ enum { TIMERS, INPUT, SENSOR, SAVE,
 #endif
 #ifdef S3_WIFI
     WIFI_TASK,
+#endif
+#ifdef S3_BLE
+    BLE_TASK,
 #endif
     TASKS
 };
@@ -327,6 +333,9 @@ static void battery(void *context, uint32_t now)
         d->battery = result;
         if (d->view == HOME)
             redraw(s, now);
+#ifdef S3_BLE
+        s3_ble_battery(result);
+#endif
     }
     unsigned delay = result == S3_ADC_PENDING ? s3_battery_delay(&s->battery) : 10000;
     s3_arm(&s->tasks[BATTERY], now, (cycles() - s->clock.boundary) / PER_MS + delay, 0);
@@ -342,6 +351,10 @@ static void light(void *context, uint32_t now)
         s3_hid_pending() || s3_portal_pending() || s3_drive_pending())
         facts.held = s->desktop->now + 1000000;
 #endif
+#ifdef S3_BLE
+    if (s3_ble_awake())
+        facts.held = s->desktop->now + 1000000;
+#endif
 #ifdef S3_BOOT_APPS
     facts.game = s3_app_game();
 #endif
@@ -349,6 +362,9 @@ static void light(void *context, uint32_t now)
     awake_state_t state = awake_at(&s->awake, s->desktop->now, &facts, &next);
 #ifdef S3_WIFI
     s3_wifi_dark(state == AWAKE_DARK); /* Also under a clock that stays on. */
+#endif
+#ifdef S3_BLE
+    s3_ble_dark(state == AWAKE_DARK);
 #endif
 #ifdef S3_BOOT_APPS
     if (state == AWAKE_DARK && s3_home_idle(s->desktop)) {
@@ -726,10 +742,27 @@ static void wifi(void *context, uint32_t now)
 {
     session_t *s = context;
     char line[S3_WIFI_LINE];
+#ifdef S3_BLE
+    s3_ble_give_way();
+#endif
     s3_wifi_system_run(NULL, now);
     if (s3_wifi_line(line))
         send(line);
     if (s3_home_wifi_step(s->desktop->now) && s->desktop->view == HOME)
+        redraw(s, now);
+}
+#endif
+
+#ifdef S3_BLE
+static void bluetooth(void *context, uint32_t now)
+{
+    session_t *s = context;
+    char line[S3_BLE_LOG];
+    s3_ble_system_run(NULL, now);
+    if (s3_ble_line(line))
+        send(line);
+    bool app = s->desktop->view == APPS;
+    if ((s3_home_ble_step(!app) && s->desktop->view == HOME) || (app && s3_ble_says()))
         redraw(s, now);
 }
 #endif
@@ -771,6 +804,9 @@ static void interact(desktop_t *d)
 #endif
 #ifdef S3_WIFI
     s.tasks[WIFI_TASK].run = wifi;
+#endif
+#ifdef S3_BLE
+    s.tasks[BLE_TASK].run = bluetooth;
 #endif
 #ifdef S3_FLASH_STORE
     s.tasks[SAVE].run = save;
@@ -818,6 +854,9 @@ static void interact(desktop_t *d)
 #endif
 #ifdef S3_WIFI
             s3_wifi_system_arm(&s.tasks[WIFI_TASK], now);
+#endif
+#ifdef S3_BLE
+            s3_ble_system_arm(&s.tasks[BLE_TASK], now);
 #endif
 #ifdef S3_GUARD
             s3_played_step(&s.played, s3_app_game() ? s3_app_id() : "", d->now,
@@ -1040,6 +1079,9 @@ void probe(unsigned entry)
 #endif
 #ifdef S3_WIFI
     s3_home_wifi(0);
+#endif
+#ifdef S3_BLE
+    s3_home_ble();
 #endif
     interact(&d);
     send("!frame\n");

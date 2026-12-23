@@ -26,6 +26,9 @@
 #include "net/portal.h"
 #endif
 #endif
+#ifdef S3_BLE
+#include "ble/words.h"
+#endif
 #ifdef S3_SERVICES
 #include "svc/play.h"
 #include "svc/room.h"
@@ -490,6 +493,12 @@ void s3_app_close(void)
 
 bool s3_app_event(const os_key_t *key, int64_t now, const os_tilt_t *sample)
 {
+#ifdef S3_BLE
+    if (active && key->kind == OS_PRESS && s3_ble_says()) {
+        s3_ble_read(); /* The message goes, the app stays as it was. */
+        return true;
+    }
+#endif
     reading = sample;
     keyed = true;
     bool handled = active && active->key(state, key, now);
@@ -511,6 +520,9 @@ int64_t s3_app_draw(gfx_surface_t *surface, int64_t now, const os_tilt_t *sample
     reading = sample;
     int64_t next = active->draw(state, surface, now);
     reading = NULL;
+#ifdef S3_BLE
+    s3_ble_cover(surface);
+#endif
     return next;
 }
 

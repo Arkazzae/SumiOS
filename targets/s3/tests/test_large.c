@@ -454,8 +454,38 @@ static void all(void)
     CHECK_EQ(arena.gives, arena.takes);
 }
 
+#ifdef S3_BLE
+/* A build with Bluetooth: its message lies over the open app's picture until
+ * a key, which the app does not get. */
+static s3_ble_says_t says;
+static gfx_surface_t *covered;
+s3_ble_says_t s3_ble_says(void) { return says; }
+void s3_ble_read(void) { says = S3_BLE_SAYS_NOTHING; }
+void s3_ble_cover(gfx_surface_t *s) { covered = s; }
+
+static void message(void)
+{
+    static gfx_surface_t s;
+    CHECK_EQ(s3_app_open(SMALL, turn()), S3_APPS_READY);
+    unsigned keys = seen.keys, draws = seen.draws;
+    covered = NULL;
+    s3_app_draw(&s, clock_us, NULL);
+    CHECK(covered == &s && seen.draws == draws + 1); /* after the app, on the same picture */
+    says = S3_BLE_SAYS_WIFI;
+    s3_app_event(&(os_key_t){.code = 'a', .kind = OS_RELEASE}, clock_us, NULL);
+    CHECK(says && seen.keys == keys + 1); /* a key that was down before */
+    CHECK(s3_app_key(S3_KEY_ESC, clock_us));
+    CHECK(!says && seen.keys == keys + 1);
+    CHECK(!s3_app_key(S3_KEY_ESC, clock_us) && seen.keys == keys + 2);
+    s3_app_close();
+}
+#endif
+
 int main(void)
 {
+#ifdef S3_BLE
+    message();
+#endif
     all();
     genuine = true;
     all();
