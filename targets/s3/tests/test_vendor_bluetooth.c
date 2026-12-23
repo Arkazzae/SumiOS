@@ -81,14 +81,10 @@ static void kicked(void *unused)
 bool vr_receive_only, vr_bluetooth;
 vr_facts_t vr_facts;
 static bool no_memory;
-static uint32_t open_while;             /* the clocks while a part of the start ran */
+static uint32_t resets_then;            /* as the library started */
 
-void vr_supply(bool on)
-{
-    mark(on ? "supply" : "off");
-    if (on)
-        REG(CLOCKS) &= ~(uint32_t)PHY_CLOCKS;
-}
+/* The clocks are its work, and test_vendor_radio.c looks at them. */
+void vr_supply(bool on) { mark(on ? "supply" : "off"); }
 void vo_port_phy(bool on)
 {
     mark(on ? "phy" : "phy-off");
@@ -128,7 +124,7 @@ int btdm_controller_init(ba_config_t *config)
     CHECK_EQ(config->sleep_mode, 0);
     CHECK_EQ(config->ble_max_act, 2);
     CHECK_EQ(config->controller_task_prio, 23);
-    open_while = REG(CLOCKS);
+    resets_then = REG(RESETS);
     int error = answer("init");         /* which leaves nothing behind when it fails */
     if (!error)
         kept = vk_malloc(5000);
@@ -139,7 +135,6 @@ void sdk_config_extend_set_pll_track(bool enable) { CHECK(!enable); }
 int btdm_controller_enable(unsigned mode)
 {
     CHECK_EQ(mode, BA_MODE_BLE);
-    CHECK_EQ(REG(CLOCKS) & MODEM_CLOCKS, MODEM_CLOCKS);
     return answer("enable");
 }
 void btdm_controller_disable(void) { mark("disable"); }
@@ -184,7 +179,7 @@ static void run_test(void (*test)(void), int fails)
     CHECK(vk_heap_add(memory, sizeof memory));
     vk_init(VENDOR_MHZ, vk_malloc, vk_free);
     memset(registers, 0, sizeof registers);
-    REG(CLOCKS) = 0xfffce030;            /* after a reset of the chip */
+    REG(RESETS) = 0xffffffff;
     vr_bluetooth = no_memory = false;
     fails_at = fails;
     step_now = 0;
@@ -214,11 +209,8 @@ static void good(void)
     CHECK_EQ(vb_facts.state, VB_ON);
     CHECK_EQ(vb_facts.step, VB_RUNS);
     CHECK_EQ(vb_facts.error, 0);
-    /* The link controller's are open before the library starts it, the PHY's
-     * only from the PHY's start on. */
-    CHECK_EQ(open_while & (1 << 16 | 1 << 17 | 1 << 11), 1 << 16 | 1 << 17 | 1 << 11);
-    CHECK_EQ(open_while & PHY_CLOCKS, 0);
-    CHECK_EQ(REG(RESETS) & BLUETOOTH_RESETS, 0);
+    CHECK_EQ(resets_then & BLUETOOTH_RESETS, 0);
+    CHECK_EQ(resets_then | BLUETOOTH_RESETS, 0xffffffff);       /* and nobody else's */
     CHECK_EQ(sent_count, 1);
     CHECK(sent_size[0] == 4 && !memcmp(sent[0], "\1\3\x0c\0", 4));
 
@@ -250,7 +242,6 @@ static void good(void)
     CHECK_EQ(vb_facts.step, VB_DONE);
     CHECK_EQ(enabled, 0);
     CHECK(!vr_bluetooth);               /* Wi-Fi may be next */
-    CHECK_EQ(REG(CLOCKS) & CLOSED_BY_RESET, 0);
 }
 
 static void closed_early(void)
@@ -273,7 +264,6 @@ static void check_failure(void)
     CHECK_EQ(vb_facts.state, VB_FAILED);
     CHECK_EQ(vb_facts.step, want_step);
     CHECK_EQ(vb_facts.error, want_error);
-    CHECK_EQ(REG(CLOCKS) & CLOSED_BY_RESET, 0);
 }
 
 static void fails(void)

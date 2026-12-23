@@ -71,7 +71,7 @@ ifneq ($(wildcard targets/s3/wifi/mac_tx.h),)
 TESTS   += $(BUILD)/test_s3_wifi_power
 endif
 TESTS   += $(patsubst targets/s3/tests/test_ip_%.c,$(BUILD)/test_s3_ip_%,$(wildcard targets/s3/tests/test_ip_*.c))
-TESTS   += $(BUILD)/test_s3_vendor_kernel $(BUILD)/test_s3_vendor_osi
+TESTS   += $(BUILD)/test_s3_vendor_kernel $(BUILD)/test_s3_vendor_osi $(BUILD)/test_s3_vendor_radio
 TESTS   += $(BUILD)/test_s3_vendor_ring $(BUILD)/test_s3_vendor_hci $(BUILD)/test_s3_vendor_ble_osi
 TESTS   += $(BUILD)/test_s3_vendor_bluetooth
 TESTS   += $(BUILD)/test_s3_ble_crypto
@@ -924,6 +924,11 @@ $(BUILD)/test_s3_vendor_kernel: targets/s3/tests/test_vendor_kernel.c $(S3_VENDO
 $(BUILD)/test_s3_vendor_osi: targets/s3/tests/test_vendor_osi.c targets/s3/vendor/osi.c $(S3_VENDOR) $(S3_VENDOR_HEADERS)
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) $(SAN) -o $@ $(filter %.c,$^) -lpthread
+
+# This one includes vendor/radio.c, to give it registers.
+$(BUILD)/test_s3_vendor_radio: targets/s3/tests/test_vendor_radio.c targets/s3/vendor/radio.c $(S3_VENDOR) $(S3_VENDOR_HEADERS)
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) $(SAN) -o $@ $(filter-out %/radio.c,$(filter %.c,$^)) -lpthread
 
 # The same for the Bluetooth controller: its table, the rings between the CPUs
 # and our host's way into them, against a controller written from the HCI

@@ -7,6 +7,7 @@
 #include "../vendor/port_s3.h"
 
 volatile uint32_t result[8], kept[56], finished, spoiled, spoiling;
+vp_shot_t shot;
 static vk_task_t *spoils;
 static uint32_t memory[8000];
 static vk_queue_t ready, items;
@@ -16,6 +17,7 @@ static vk_mutex_t mutex;
 void vendor_spoil(void);
 void vendor_keep(volatile uint32_t out[56]);
 uint32_t vendor_loop(uint32_t n);
+uint32_t vendor_grows4(uint32_t n), vendor_grows12(uint32_t n);
 
 /* For the model: whether the task that spoils is the one that was interrupted. */
 void *__real_vk_switch(void *sp);
@@ -61,14 +63,16 @@ static void line(void *unused)
     vk_send(&ready, NULL, VK_BACK, 0);
 }
 
-/* MOVSP: a stack that grows by what the caller says. */
-__attribute__((noinline)) static uint32_t grows(uint32_t n)
+/* MOVSP: a stack that grows by what the caller says, when no caller is left in
+ * the registers. The compiler knows only one kind of call, a library written
+ * in assembly may have the other two. */
+__attribute__((noinline)) uint32_t vendor_grows(uint32_t n)
 {
+    uint32_t sum = deep(8, n, 1, 2);
     volatile uint8_t *p = __builtin_alloca(n);
-    uint32_t sum = 0;
     for (uint32_t i = 0; i < n; ++i)
         p[i] = (uint8_t)(i * 7);
-    sum = deep(3, n, 5, 7);
+    sum ^= deep(3, n, 5, 7);
     for (uint32_t i = 0; i < n; ++i)
         sum = sum * 33 + p[i];
     return sum;
@@ -116,7 +120,7 @@ static void worker(void *unused)
     vo_port_interrupts(1, 0);
     vendor_keep(kept);
     result[0] = deep(14, 1, 2, 3);
-    result[1] = grows(40);
+    result[1] = (vendor_grows(40) * 31 + vendor_grows4(24)) * 31 + vendor_grows12(56);
     result[2] = mixes(IN, 8);
     line_wrong |= vendor_loop(30) != 30;
     vk_task_start(consumer, "consumer", 2048, NULL, 5);

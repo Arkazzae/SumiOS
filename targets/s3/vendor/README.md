@@ -17,9 +17,9 @@ system is never interrupted by it, and a fault on CPU1 stops CPU1 alone.
 |---|---|
 | `kernel.c` | tasks, queues, semaphores, mutexes, event groups, timers |
 | `heap.c` | the driver's memory, which cannot grow |
-| `port_s3.S`, `port_s3.c` | CPU1: start, stop, vectors, task switch, interrupts, faults |
+| `port_s3.S`, `port_s3.c` | CPU1: start, stop, vectors, task switch, interrupts, faults, and its registers when CPU0 asks where it is |
 | `osi.c`, `wifi_abi.h` | the table of functions that the library calls |
-| `radio.c` | the modem's supply, the start of the PHY, the lock on the transmitter |
+| `radio.c` | the modem's supply and clocks, the start of the PHY, the lock on the transmitter |
 | `parts.c` | empty functions in place of the parts left out: access point, Wi-Fi Aware, distance measurement |
 | `station.c` | start, one passive scan, stop |
 | `mute.c` | this stage only listens: the call that starts a transmission ends here |
@@ -28,6 +28,15 @@ system is never interrupted by it, and a fault on CPU1 stops CPU1 alone.
 
 What the library logs is dropped unread, and it gets no storage. `station.h`
 gives a channel and a level for each network, never a name or an address.
+
+## The modem's clocks
+
+ESP-IDF opens every clock of the modem as it starts the chip, in
+`esp_system`, and its drivers count on that without a word. A reset of the
+chip leaves some of them closed. Then the MAC takes no write, and the library
+waits for it in `hal_init` for ever, with no time limit and no message. The
+Bluetooth controller's own registers are behind such a clock too. So `vr_supply`
+opens them all, for either driver, before anything else touches the modem.
 
 ## Bluetooth
 
@@ -71,7 +80,7 @@ among its notices.
 
 | Command | What it shows |
 |---|---|
-| `make test` | the kernel, the heap and both tables of functions on the host, the Bluetooth start and stop, the rings and the adapter against a controller written from the specification, and that the product holds nothing of this folder |
+| `make test` | the kernel, the heap, both tables of functions and the modem's clocks on the host, the Bluetooth start and stop, the rings and the adapter against a controller written from the specification, and that the product holds nothing of this folder |
 | `make test-s3-ble` | our host with pairing and the keyboard, also through the adapter and that controller |
 | `make test-s3-vendor-mutants` | that these tests fail when a rule is broken |
 | `make test-s3-vendor-ble-mutants` | the same for the Bluetooth parts, with the order of memory accesses between the CPUs |

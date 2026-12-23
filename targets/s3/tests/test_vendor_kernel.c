@@ -150,6 +150,15 @@ static void ends(void)
     CHECK_EQ(used(), used_before);
 }
 
+static vk_look_t looked(const char *name)
+{
+    vk_look_t t;
+    for (unsigned i = 0; vk_look(i, &t); ++i)
+        if (!strcmp(t.name, name))
+            return t;
+    return (vk_look_t){0};
+}
+
 static void starts(void)
 {
     CHECK(!vk_task_start(once, "x", VK_STACK_LEAST - 1, "x", 5));
@@ -160,14 +169,56 @@ static void starts(void)
     TRACE("");
     vk_sleep(1);
     TRACE("z");
-    uint32_t left;
-    uint8_t priority;
-    unsigned i = 0;
-    const char *name;
-    while ((name = vk_task_look(i, &left, &priority)) && strcmp(name, "timers"))
-        ++i;
-    CHECK(name && priority == VK_TIMERS);
-    CHECK(!vk_task_look(99, &left, &priority));
+    CHECK(looked("timers").priority == VK_TIMERS && looked("timers").free > 0);
+    vk_look_t none;
+    CHECK(!vk_look(99, &none));
+}
+
+/* What a report on a driver that hangs says of each task. */
+static vk_mutex_t kept_mutex;
+static vk_queue_t kept_queue;
+static vk_events_t kept_events;
+static void looks_lock(void *unused)
+{
+    (void)unused;
+    vk_lock(&kept_mutex, VK_FOREVER);
+    vk_unlock(&kept_mutex);
+}
+static void looks_receive(void *unused)
+{
+    (void)unused;
+    vk_receive(&kept_queue, NULL, 5);
+}
+static void looks_events(void *unused)
+{
+    (void)unused;
+    vk_events_wait(&kept_events, 1, true, true, VK_FOREVER);
+}
+
+static void look_tells(void)
+{
+    vk_mutex_init(&kept_mutex);
+    vk_queue_init(&kept_queue, NULL, 0, 1, 0);
+    kept_events.bits = 0;
+    vk_lock(&kept_mutex, VK_FOREVER);
+    vk_task_start(looks_lock, "locks it", 2048, NULL, 12);
+    vk_task_start(looks_receive, "receives it", 2048, NULL, 13);
+    vk_task_start(looks_events, "waits for it", 2048, NULL, 13);
+    vk_look_t me = looked(vk_task_self()->name), t = looked("locks it");
+    CHECK(!strcmp(me.does, "runs") && !me.object && !me.owner && !me.timed);
+    CHECK(!strcmp(t.does, "locks") && t.object == &kept_mutex && !t.timed);
+    CHECK(t.owner && !strcmp(t.owner, vk_task_self()->name));
+    CHECK_EQ(t.priority, 12);
+    CHECK_EQ(me.priority, 10);          /* its own, not what it inherits */
+    t = looked("receives it");
+    CHECK(!strcmp(t.does, "receives") && t.object == &kept_queue && !t.owner && t.timed);
+    t = looked("waits for it");
+    CHECK(!strcmp(t.does, "events") && t.object == &kept_events && !t.timed);
+    CHECK(!strcmp(looked("idle").does, "ready"));
+    vk_unlock(&kept_mutex);
+    vk_events_set(&kept_events, 1);
+    vk_sleep(6);
+    CHECK(!looked("receives it").name);
 }
 
 static vk_task_t *victim;
@@ -799,6 +850,7 @@ int main(void)
     run(preempted_stays_in_front, 0);
     run(ends, 0);
     run(starts, 0);
+    run(look_tells, 0);
     run(stack_guard, 0);
     run(critical, 0);
     run(misuse, 6);

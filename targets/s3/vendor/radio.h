@@ -21,11 +21,16 @@ extern bool vr_receive_only;
 bool vr_transmitter_off(void);
 void vr_hold(void);
 
+/* How far the PHY's start has come, for a report on one that hangs. */
+enum { VR_OFF, VR_CLOCKS, VR_CALIBRATING, VR_ENABLING, VR_ON, VR_STOPPING };
+
 typedef struct {
     uint32_t calibrations, starts, stops;
     uint32_t calibration_us;
-    int32_t result;             /* of the last calibration, 0 or 1 */
+    int32_t result;             /* of the last calibration: 1 if the data given to it failed
+                                 * their check, as empty ones do, which is no error */
     bool failed;                /* no memory for it */
+    volatile uint8_t at;        /* VR_ */
     volatile bool held;         /* receive only: from the PHY's start to its stop */
 } vr_facts_t;
 extern vr_facts_t vr_facts;

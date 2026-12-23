@@ -8,18 +8,12 @@
 #ifndef REG                         /* tests/test_vendor_bluetooth.c has its own */
 #define REG(address) (*(volatile uint32_t *)(address))
 #endif
-#define CLOCKS 0x60026014u              /* SYSCON_WIFI_CLK_EN */
 #define RESETS 0x60026018u              /* SYSCON_WIFI_RST_EN */
 #define BELL 0x600c0038u                /* SYSTEM_CPU_INTR_FROM_CPU_2 */
 
 enum {
-    /* All that ESP-IDF opens as it starts the chip (clk.c), long before its
-     * drivers. A reset closes some of them, those of Bluetooth's baseband and
-     * link controller, 11, 16 and 17, among them. */
-    MODEM_CLOCKS = 0xfb9fcf,
-    CLOSED_BY_RESET = 0x31fcf,
-    PHY_CLOCKS = 0x78078f,              /* closed until the PHY starts */
-    /* Baseband, MAC and low-power part, each with its registers. */
+    /* Baseband, MAC and low-power part, each with its registers. Their clocks
+     * are open by then, vr_supply() has seen to it. */
     BLUETOOTH_RESETS = 1 << 3 | 1 << 9 | 1 << 10 | 1 << 11 | 1 << 12 | 1 << 13,
     CRYSTAL_MHZ = 40,
     BELL_SOURCE = 81, BELL_LINE = 12,
@@ -85,24 +79,12 @@ static void run(void)
 
 /* ---- Start and stop */
 
-static void set(uint32_t at, uint32_t bits) { REG(at) |= bits; }
-static void clear(uint32_t at, uint32_t bits) { REG(at) &= ~bits; }
-
-static void supply(bool on)
+static void reset(void)
 {
-    if (on)
-        vr_supply(true);
     vk_enter();
-    if (on) {
-        set(CLOCKS, MODEM_CLOCKS & ~PHY_CLOCKS);
-        set(RESETS, BLUETOOTH_RESETS);
-        clear(RESETS, BLUETOOTH_RESETS);
-    } else {
-        clear(CLOCKS, CLOSED_BY_RESET);
-    }
+    REG(RESETS) |= BLUETOOTH_RESETS;
+    REG(RESETS) &= ~(uint32_t)BLUETOOTH_RESETS;
     vk_leave();
-    if (!on)
-        vr_supply(false);
 }
 
 /* ESP-IDF's defaults, except where it says so. */
@@ -146,7 +128,8 @@ static bool start(void)
     ba_config_t config = CONFIG;        /* the library takes what it needs out of it */
     if (!step(VB_SUPPLY, vk_heap_free() < VB_HEAP ? VB_NO_HEAP : 0))
         return false;
-    supply(true);
+    vr_supply(true);
+    reset();
     btdm_controller_rom_data_init();
     if (!step(VB_CLOCK, btdm_osi_funcs_register((void *)(uintptr_t)&vb_osi)))
         return false;
@@ -158,9 +141,6 @@ static bool start(void)
         return false;
     vr_bluetooth = true;
     vo_port_phy(true);
-    vk_enter();
-    set(CLOCKS, MODEM_CLOCKS);
-    vk_leave();
     if (!step(VB_ENABLE, vr_facts.failed))
         return false;
     sdk_config_extend_set_pll_track(false);     /* radio.c follows the temperature */
@@ -185,7 +165,7 @@ static void stop(void)
     btdm_lpclk_select_src(BA_CLOCK_SLOW);
     btdm_lpclk_set_div(0);
     vr_bluetooth = false;
-    supply(false);
+    vr_supply(false);
     vb_osi_clear();
     vb_facts.step = VB_DONE;
 }

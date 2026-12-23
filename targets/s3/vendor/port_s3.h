@@ -24,6 +24,14 @@
 #define VP_FRAME 176            /* 168 used, a multiple of 16 */
 #define VP_ISR_STACK 2560       /* bytes for every interrupt handler */
 
+/* vp_shot_t behind its registers. */
+#define VP_SHOT_BASE 0
+#define VP_SHOT_START 4
+#define VP_SHOT_PC 8
+#define VP_SHOT_PS 12
+#define VP_SHOT_EPC1 16
+#define VP_SHOT_DONE 20
+
 /* What stopped CPU1. */
 #define VP_EXCEPTION 1
 #define VP_KERNEL 2             /* before the first task */
@@ -48,9 +56,23 @@ typedef struct {
 } vp_fault_t;
 extern vp_fault_t vp_fault;
 
+/* The register file from the running window on, and where CPU1 was. */
+typedef struct {
+    uint32_t a[64], base, start, pc, ps, epc1;
+    volatile uint32_t done;
+} vp_shot_t;
+
 /* From CPU0. main() starts the kernel's tasks and ends in vk_run(). */
 void vp_start(void (*main)(void));
 void vp_stop(void);
+/* Stops CPU1 where it is, also behind its mask, and gets its registers. False
+ * if it does not answer: a fault has stopped it already, or it waits for a bus
+ * that does not. Only vp_stop() may follow. */
+bool vp_ask(vp_shot_t *to);
 
 extern uint32_t vp_unheard;     /* interrupts that came without a handler */
+/* How often each interrupt of CPU1 was served: 6 is the kernel's clock, 7 its
+ * switch. And the frame of the task under the one that is served now. */
+extern uint32_t vp_counts[19];
+extern const uint32_t *vp_under;
 #endif

@@ -76,7 +76,7 @@ underflow12:
     l32e a10, a11, -24
     l32e a11, a11, -20
     rfwu
-    .org 0x180                  /* Levels 2 to 5 are never enabled. */
+    .org 0x180                  /* Levels 2 to 4 are never enabled. */
     movi a0, VP_LEVEL
     j broken
     .org 0x1c0
@@ -85,9 +85,9 @@ underflow12:
     .org 0x200
     movi a0, VP_LEVEL
     j broken
-    .org 0x240
-    movi a0, VP_LEVEL
-    j broken
+    .org 0x240                  /* Level 5: CPU0 asks (vp_ask). */
+    wsr.excsave5 a0
+    j shoot
     .org 0x280                  /* BREAK, and no debugger. */
     movi a0, VP_BREAK
     j broken
@@ -159,6 +159,46 @@ broken:
     .global vp_halt
 vp_halt:
     waiti 15
+    j vp_halt
+
+/* All 64 registers from the running window on, and where it was. */
+    .macro shot                 /* sixteen, with a0 in EXCSAVE5 */
+    rsr.excsave4 a0
+    .irp n, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15
+    s32i a\n, a0, 4 * \n
+    .endr
+    rsr.excsave5 a1
+    s32i a1, a0, 0
+    addi a1, a0, 64
+    wsr.excsave4 a1
+    rotw 4
+    wsr.excsave5 a0
+    .endm
+    .align 4
+    .literal_position
+shoot:
+    movi a0, vp_shot
+    l32i a0, a0, 0
+    wsr.excsave4 a0
+    shot
+    shot
+    shot
+    shot
+    rsr.excsave4 a0             /* The same window again. */
+    rsr.windowbase a1
+    s32i a1, a0, VP_SHOT_BASE
+    rsr.windowstart a1
+    s32i a1, a0, VP_SHOT_START
+    rsr.epc5 a1
+    s32i a1, a0, VP_SHOT_PC
+    rsr.eps5 a1
+    s32i a1, a0, VP_SHOT_PS
+    rsr.epc1 a1
+    s32i a1, a0, VP_SHOT_EPC1
+    movi a1, 1
+    memw
+    s32i a1, a0, VP_SHOT_DONE
+    memw
     j vp_halt
 
 /* From the vector with a0 in EXCSAVE1. */
