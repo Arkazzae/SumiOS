@@ -29,6 +29,7 @@
 #include "../svc/room.h"
 #include "../svc/rules.h"
 #include "../svc/svc.h"
+#include "../svc/system.h"
 #include "../svc/tasks.h"
 #include "../svc/toolkit.h"
 #include "board/keyboard.h"
@@ -237,6 +238,8 @@ static char file[RULES_ACCOUNT];
 static bool missing, unreadable;
 static settings_t settings = {.wifi = true};
 static unsigned held;
+static uint32_t ms = 1000;
+static uint32_t clock_from; /* when the time comes, 0 for known, UINT32_MAX for never */
 
 const char *app_network(size_t *room, bool *official);
 const char *app_network(size_t *room, bool *official)
@@ -323,6 +326,10 @@ bool svc_net_online(void)
 {
     return true;
 }
+bool svc_wifi_failed(void)
+{
+    return false;
+}
 void wifi_hold(void)
 {
     ++held;
@@ -338,7 +345,7 @@ void svc_random(void *bytes, size_t size)
 }
 int64_t svc_utc(void)
 {
-    return time(NULL);
+    return !clock_from || (clock_from != UINT32_MAX && ms >= clock_from) ? time(NULL) : 0;
 }
 bool direct_app(const char *id)
 {
@@ -360,7 +367,6 @@ void erase_bytes(void *memory, size_t count)
 
 static _Alignas(16) uint8_t page[65536];
 static size_t lent;
-static uint32_t ms = 1000;
 static char out[OS_RESPONSE_MAX + 1];
 static os_http_meta_t meta;
 
@@ -802,6 +808,25 @@ static void failures(void)
     CHECK_EQ(shared->connections, 0);
     settings.wifi = true;
     settled();
+    /* The first join after a cold start: the request waits for the time
+     * before it connects, for ten seconds at most, and ends when told to. */
+    answer(0, "GET a.example.test/", "200 OK", "late");
+    clock_from = ms + 4000;
+    CHECK_EQ(get(A, 0), 4);
+    CHECK(ms >= clock_from && ms - clock_from < 1000);
+    settled();
+    clock_from = UINT32_MAX;
+    uint32_t cold = ms;
+    CHECK_EQ(get(A, 0), OS_FAILED_REQUEST);
+    CHECK(ms - cold >= 10000 && ms - cold < 10500);
+    CHECK_EQ(shared->connections, 0);
+    settled();
+    CHECK_EQ(os_http(&(os_http_t){GET(A)}), OS_PENDING);
+    for (uint32_t from = ms; ms - from < 2000;)
+        turn();
+    os_cancel();
+    settled();
+    clock_from = 0;
     /* 60 s for all of it, wherever the server falls silent. */
     for (int i = 0; i < 3; ++i) {
         if (i < 2)

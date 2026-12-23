@@ -15,6 +15,7 @@
 #include "../fiber.h"
 #include "../svc/net.h"
 #include "../svc/room.h"
+#include "../svc/system.h"
 #include "../svc/stack.h"
 #include "../svc/tasks.h"
 #include "../svc/toolkit.h"
@@ -62,6 +63,7 @@ void keyboard_wake(void) {}
 const settings_t *settings_current(void) { return &settings; }
 void wifi_hold(void) { ++held, ++holds; }
 void wifi_release(void) { --held; }
+bool svc_wifi_failed(void) { return !svc_net_online(); }
 bool direct_app(const char *id) { (void)id; return false; }
 int direct_run(direct_t *d) { (void)d; abort(); }
 void svc_conn_close(svc_conn_t *c) { c->tcp = -1; }

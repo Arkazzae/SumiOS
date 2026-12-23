@@ -16,10 +16,10 @@ runtime has the hook behind `S3_SERVICES`, and `make test-s3-apps` links
 a board image with it and Weather (`build/s3/services`) to check that it
 fits in the [room](#room-on-the-cardputer). The packaged firmware
 (`build/s3/cardputer/with-apps`) runs the service network too, and lends
-the room the app page above the open app. No
-native app calls a service yet, and the Cardputer has no link with a
-default route until the Wi-Fi station exists, so a service would report
-offline. The host tests run the seam against a local server.
+the room the app page above the open app. The Cardputer's link with a
+default route is Wi-Fi, which is off in a build without
+[`S3_WIFI_ON`](../wifi/README.md): there every service reports offline.
+The host tests run the seam against a local server.
 
 ## Fibers
 
@@ -130,8 +130,8 @@ pushes an earlier turn back.
   callback is the `SERVICES` task, re-armed after every pass, and a
   service's `keyboard_wake` becomes a redraw. [`board.c`](board.c) starts
   it with a seed from the chip, takes `svc_random` from it and sets the
-  wall clock in [`civil.c`](../civil.c). No link is attached on the
-  Cardputer yet.
+  wall clock in [`civil.c`](../civil.c). The [Wi-Fi
+  manager](../wifi/README.md#manager) attaches the link.
 
 ### What a clock proves
 
@@ -179,7 +179,8 @@ restart. SNTP takes the clock over whenever it answers.
 * Trust is one function, `svc_trust` in [`trust.c`](trust.c). Every
   host is checked against the built-in Mozilla roots with path building.
   A request that brings its own CA and client certificate trusts that CA
-  alone. It refuses all hosts until the clock is set. The host tests add
+  alone. It refuses all hosts until the clock is set, so a connection with
+  TLS waits up to 10 s for the time before it opens. The host tests add
   their per-run CA only in a build with `SVC_TEST_TRUST`.
 * [`md5.c`](md5.c) is MD5 from [RFC 1321](https://www.rfc-editor.org/rfc/rfc1321.html)
   for the Subsonic token. The ROM's MD5 is not in the allowed ROM list.
@@ -755,7 +756,7 @@ fixed block came back.
 | `calloc`, `malloc`, `free` in the direct files | [`glue.c`](glue.c): leases on the lent page | |
 | `decode_cover` | [`glue.c`](glue.c) on `album_jpeg.c` | |
 | `vsnprintf`, `strsep`, `strpbrk`, `<ctype.h>` | `format.c` and `app_string.c` | |
-| `os_request`, `os_response`, `os_cancel`, `interrupted`, `network_ready` | [`jobs.c`](jobs.c) ([The job layer](#the-job-layer-and-accounts)) | Online while the service link is: the Wi-Fi station replaces it. |
+| `os_request`, `os_response`, `os_cancel`, `interrupted`, `network_ready` | [`jobs.c`](jobs.c) ([The job layer](#the-job-layer-and-accounts)) | Online while the service link is. |
 | `profile_load`, `profile_store`, `files_chat` | [`accounts.c`](accounts.c) on the card | |
 | `app_is_chat`, `app_caller` | [`app_host.c`](../app_host.c): the open app | |
 | `music_command`, `play_*` | [`music.c`](music.c), [`player.c`](player.c) on the native player | |
@@ -800,7 +801,10 @@ app: `os_request`, `os_response`, `os_cancel`, `interrupted` and
   release. `interrupted` is also true once the job was dropped. Any other
   fiber that runs a direct service stops only on its cancel.
 * **`network_ready`** is offline when the settings forbid Wi-Fi, and
-  otherwise waits about a second for the service link.
+  otherwise waits up to 20 s for the service link, as in the release: the
+  worker holds Wi-Fi, so the first request turns the radio on. It ends as
+  soon as Wi-Fi has failed, but not in the first second, when the failure
+  may be that of an earlier attempt.
 
 Not ported: the paired browser's jobs (`connect_service`), as the native
 Portal asks only for [accounts](#accounts-in-the-usb-portal). `play` stays refused to apps, as in the

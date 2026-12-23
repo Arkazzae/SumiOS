@@ -162,6 +162,11 @@ unsigned svc_wifi_holds(void)
     return s3_wifi_holds();
 }
 
+bool svc_wifi_failed(void)
+{
+    return s3_wifi_state() == LINK_FAILED;
+}
+
 /* The state only: no service reads the lists, and the shell has them. */
 bool wifi_facts(wifi_facts_t *out)
 {
@@ -205,6 +210,11 @@ void wifi_release(void)
 unsigned svc_wifi_holds(void)
 {
     return holds;
+}
+
+bool svc_wifi_failed(void)
+{
+    return !svc_net_online();
 }
 
 /* Online while the service link has a default route, failed otherwise,

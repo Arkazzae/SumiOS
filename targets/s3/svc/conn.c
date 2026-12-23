@@ -9,6 +9,8 @@
 
 /* svc_conn_take and svc_conn_give are in room.c, with the pool. */
 
+enum { CLOCK_TIME = 10000 }; /* ms to wait for the time, as the manager gives the time server */
+
 typedef struct {
     int tcp, want;
 } wait_t;
@@ -105,8 +107,40 @@ static int pump(svc_conn_t *c)
     }
 }
 
+static bool clocked(void *arg)
+{
+    (void)arg;
+    return svc_utc() > 0;
+}
+
+/* The first join after a cold start brings the time a moment after the link,
+ * and no certificate can be checked before. */
+static int await_clock(svc_conn_t *c)
+{
+    if (clocked(NULL))
+        return 0;
+    if (!s3_fiber_self())
+        return SVC_FAILED;
+    if (stopped(c))
+        return SVC_STOPPED;
+    uint32_t limit = CLOCK_TIME;
+    if (c->limited) {
+        uint32_t left = c->deadline - s3_fiber_now();
+        if (!left || left > INT32_MAX)
+            return SVC_TIMEOUT;
+        if (left < limit)
+            limit = left;
+    }
+    if (s3_fiber_park(clocked, NULL, limit))
+        return 0;
+    return stopped(c) ? SVC_STOPPED : SVC_REFUSED;
+}
+
 static int handshake(svc_conn_t *c)
 {
+    int late = await_clock(c);
+    if (late)
+        return late;
     tls_peer_t peer = {.name = c->host};
     if (!svc_trust(&peer, c->identity))
         return SVC_REFUSED;
@@ -148,6 +182,10 @@ int svc_conn_open(svc_conn_t *c, const char *host, uint16_t port, bool tls)
     c->rx_at = c->rx_size = 0;
     c->plain_size = 0;
     c->ended = false;
+    /* Before the server starts to wait for the handshake. */
+    int late = tls ? await_clock(c) : 0;
+    if (late)
+        return late;
     c->tcp = svc_tcp_open(c->host, port);
     if (c->tcp < 0) {
         int e = c->tcp == SVC_TCP_NO_ROOM ? SVC_NO_ROOM : SVC_FAILED;

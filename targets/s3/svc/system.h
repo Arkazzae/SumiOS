@@ -10,5 +10,7 @@ unsigned svc_heap_used(void);
 unsigned svc_heap_failures(void);
 /* True once after keyboard_wake: a service has news for the screen. */
 bool svc_woken(void);
+/* The last attempt to get online failed. Without a radio: there is no link. */
+bool svc_wifi_failed(void);
 /* wifi_hold calls not yet released. */
 unsigned svc_wifi_holds(void);

@@ -7,6 +7,7 @@
 #include "test.h"
 #include "../svc/net.h"
 #include "../svc/room.h"
+#include "../svc/system.h"
 #include "../svc/tasks.h"
 #include "../svc/toolkit.h"
 #include "../svc/transport.h"
@@ -67,6 +68,14 @@ const settings_t *settings_current(void)
 bool svc_net_online(void)
 {
     return online;
+}
+
+/* How the radio stands while there is no link. */
+static bool failed = true;
+
+bool svc_wifi_failed(void)
+{
+    return failed;
 }
 
 void wifi_hold(void)
@@ -177,6 +186,15 @@ static int wait_response(void *out, size_t capacity)
     int r;
     for (unsigned i = 0; (r = os_response(out, capacity)) == OS_PENDING && i < 1000; ++i)
         run(1000);
+    return r;
+}
+
+/* The same a millisecond a step. */
+static int wait_ms(void *out, size_t capacity)
+{
+    int r;
+    for (unsigned i = 0; (r = os_response(out, capacity)) == OS_PENDING && i < 70000; ++i)
+        svc_tasks_step(++now);
     return r;
 }
 
@@ -331,11 +349,41 @@ static void network(void)
     CHECK_EQ(wait_response(out, sizeof out), OS_OFFLINE);
     settings.wifi = true;
     settled();
+    /* A radio that failed: offline after about a second, not at once. */
     online = false;
+    uint32_t from = now;
     CHECK_EQ(os_request("list", "", 0, 64), OS_PENDING);
-    CHECK_EQ(wait_response(out, sizeof out), OS_OFFLINE);
-    online = true;
+    CHECK_EQ(wait_ms(out, sizeof out), OS_OFFLINE);
+    CHECK(now - from >= 1000 && now - from < 2000);
     settled();
+    /* One that was off joins for eight seconds. The first request waits. */
+    failed = false;
+    from = now;
+    CHECK_EQ(os_request("list", "", 0, 64), OS_PENDING);
+    while (now - from < 8000) {
+        svc_tasks_step(++now);
+        CHECK_EQ(os_response(out, sizeof out), OS_PENDING);
+        CHECK_EQ(held, 1);
+    }
+    online = true;
+    CHECK_EQ(wait_ms(out, sizeof out), 0);
+    CHECK(now - from < 8300);
+    settled();
+    /* It fails after five, or is switched off, or never comes to an end. */
+    for (int how = 0; how < 3; ++how) {
+        online = failed = false;
+        from = now;
+        CHECK_EQ(os_request("list", "", 0, 64), OS_PENDING);
+        for (unsigned i = 0; i < 5000; ++i)
+            svc_tasks_step(++now);
+        failed = how == 0;
+        settings.wifi = how != 1;
+        CHECK_EQ(wait_ms(out, sizeof out), OS_OFFLINE);
+        CHECK(how < 2 ? now - from < 5300 : now - from >= 20000 && now - from < 21000);
+        settings.wifi = true;
+        settled();
+    }
+    online = failed = true;
 }
 
 /* While the pool is held for the arena every request is offline at once, with

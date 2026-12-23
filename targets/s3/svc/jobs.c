@@ -19,6 +19,7 @@
 #include "jobs.h"
 #include "net.h"
 #include "room.h"
+#include "system.h"
 #include "tasks.h"
 #include "toolkit.h"
 #include "board/keyboard.h"
@@ -30,7 +31,7 @@
 /* app_host.c: whether the gate found the open app's package official. */
 const char *app_network(size_t *room, bool *official);
 
-enum { JOB_TIME = 60000, FTP_TIME = 300000, LINK_TRIES = 11, LINK_PAUSE = 100 };
+enum { JOB_TIME = 60000, FTP_TIME = 300000, LINK_TRIES = 200, LINK_STALE = 10, LINK_PAUSE = 100 };
 
 typedef struct {
     job_t job;
@@ -144,15 +145,16 @@ uint32_t svc_job_deadline(void)
     return one.start + (one.job ? one.job->limit : 0);
 }
 
-/* The service link stands for Wi-Fi: a link that comes up within about a
- * second is waited for, as the release waits for a radio that failed. */
+/* The worker holds Wi-Fi, so a radio that was off starts, joins and gets an
+ * address now. As in the release: up to 20 s for that, and offline once it
+ * has failed. A failure in the first second may be that of an earlier attempt. */
 int network_ready(void)
 {
-    if (!settings_current()->wifi)
-        return OS_OFFLINE;
-    for (unsigned i = 0; i < LINK_TRIES && !interrupted(); ++i) {
+    for (unsigned i = 0; i < LINK_TRIES && !interrupted() && settings_current()->wifi; ++i) {
         if (svc_net_online())
             return 0;
+        if (i > LINK_STALE && svc_wifi_failed())
+            break;
         s3_fiber_sleep(LINK_PAUSE);
     }
     return OS_OFFLINE;

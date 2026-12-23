@@ -858,6 +858,7 @@ test-s3-wifi: $(BUILD)/wifi_bridge $(BUILD)/wifi_tx_bridge $(BUILD)/wifi_manager
 	$(PYTHON) -BS targets/s3/tests/test_wifi_tx.py $(BUILD)/wifi_tx_bridge
 	$(PYTHON) -BS targets/s3/tests/wifi_quiet.py
 	$(PYTHON) -BS targets/s3/tests/test_wifi_manager.py $(BUILD)/wifi_manager_bridge
+	$(PYTHON) -BS targets/s3/tests/test_wifi_apps.py $(BUILD)/wifi_manager_bridge
 
 # Breaks the manager in a copy and expects its tests to fail.
 test-s3-wifi-mutants:
