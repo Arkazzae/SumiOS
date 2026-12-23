@@ -20,6 +20,8 @@
    none, and refuses a build for the chip with only some of them. Without
    it sources.sh compiles no file of this folder and adds no flag, and the
    files of the system that know the interrupt have no word of it left.
+8. txdata.c is empty, or guard.c takes Bluetooth off the air first in both
+   s3_fault and s3_restart.
 
     python3 targets/s3/tests/ble_quiet.py
 
@@ -46,7 +48,8 @@ PARTS = {"S3_BLE", "S3_BLE_SHOWN", SWITCH, "BLE_TRANSMIT"}
 SWITCHES = CORE.with_name("on.h")
 # The driver, its papers, its model and its host tests.
 MAY_NAME = {"targets/s3/ble/on.h", "targets/s3/ble/board.c", "targets/s3/ble/board.h",
-            "targets/s3/ble/txdata.c", "targets/s3/ble/txdata.h", "targets/s3/ble/peripheral.c", "targets/s3/ble/peripheral.h", "targets/s3/ble/README.md",
+            "targets/s3/ble/txdata.c", "targets/s3/ble/txdata.h", "targets/s3/ble/txpath.c",
+            "targets/s3/ble/txpath.h", "targets/s3/ble/peripheral.c", "targets/s3/ble/peripheral.h", "targets/s3/ble/README.md",
             "targets/s3/radio/notes/ble.md", "Makefile", "targets/s3/tests/ble_quiet.py",
             "targets/s3/tests/ble_tx_mutants.py", "targets/s3/tests/ble_core.h", "targets/s3/tests/ble_core.c",
             "targets/s3/tests/ble_registers.c", "targets/s3/tests/ble_registers.h", "targets/s3/tests/ble_bridge.c"}
@@ -230,6 +233,27 @@ def tree():
     print("tree: the switch is used by on.h and host tests only")
 
 
+def silenced(data, guard):
+    """Whether a fault may meet this data: silence.h is called, or there is nothing to send with."""
+    if table(data, "ble_tx_data") in ("{0}", "{}"):
+        return True
+    first = r"\bs3_ble_silence\(S3_SYSCON\);"
+    body = re.search(r"off_the_air\(void\)\s*\{(.*?)\n\}", guard, re.S)
+    calls = re.findall(r"^void (?:s3_restart|s3_fault)\([^)]*\)\s*\{\s*off_the_air\(\);", guard, re.M)
+    return bool(body and re.search(first, body[1])) and len(calls) == 2
+
+
+def fault():
+    data, guard = (ROOT / "targets/s3" / x for x in ("ble/txdata.c", "guard.c"))
+    assert silenced(data.read_text(), guard.read_text()), "guard.c must call s3_ble_silence first: ble/silence.h"
+    full = "ble_tx_data = {.points = 4};"
+    hook = "off_the_air(void)\n{\n    s3_ble_silence(S3_SYSCON);\n}\n"
+    calls = "void s3_restart(void)\n{\n    off_the_air();\n}\nvoid s3_fault(int a)\n{\n    off_the_air();\n}\n"
+    assert silenced(full, hook + calls)
+    assert not silenced(full, calls) and not silenced(full, hook + calls.replace("    off_the_air();\n", "", 1))
+    print("fault: nothing to send with, or silenced first")
+
+
 def switched(cc, *flags):
     """The parts that on.h leaves on, or None where it refuses."""
     done = subprocess.run([cc, "-E", "-dM", "-x", "c", *flags, str(SWITCHES)], capture_output=True, text=True)
@@ -351,6 +375,7 @@ def main():
         broken(Path(tmp))
     includes()
     product()
+    fault()
     tree()
 
 

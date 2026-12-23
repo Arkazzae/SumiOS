@@ -284,9 +284,12 @@ class Check(unittest.TestCase):
         # The start turns them off before there is an interrupt.
         self.wrong(None, words, s3_ram_start=off, flash=entry, **good)
         # Registers that the entry does not keep.
-        for mnemonic, operands in (("add.s", "f1, f2, f3"), ("ee.vld.128.ip", "q0, a2, 16"), ("lsi", "f0, a2, 0")):
+        for mnemonic, operands in (("add.s", "f1, f2, f3"), ("ee.vld.128.ip", "q0, a2, 16"), ("lsi", "f0, a2, 0"),
+                                   ("muls.aa.ll", "a2, a3"), ("umul.aa.hh", "a2, a3")):
             with self.subTest(mnemonic=mnemonic):
                 self.wrong(f"ble_far: {mnemonic}", words, flash={**entry, FAR + 0x40: [(mnemonic, operands)]}, **good)
+        # The high half of a product goes to an ordinary register, not to the accumulator.
+        self.wrong(None, words, flash={**entry, FAR + 0x40: [("mulsh", "a2, a3, a4"), ("muluh", "a2, a3, a4")]}, **good)
         # A picture is the task's own, unless something else of Bluetooth draws it.
         cover = {**names, "s3_ble_cover": FAR + 0x80}
         vector = [("ee.vld.128.ip", "q0, a2, 16")]

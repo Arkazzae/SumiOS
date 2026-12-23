@@ -52,7 +52,7 @@ COPROCESSORS = 1 << 0 | 1 << 3  # The FPU and the vector unit, start.S.
 # idle.S's way to the handler, and that handler. The start is before any interrupt.
 ENTRY, HANDLER, UNINTERRUPTED = "ble_interrupt", "s3_ble_interrupt", "s3_ram_start"
 TASK_ONLY = {"s3_ble_line", "s3_ble_cover"}  # a text for the log, and a picture
-UNKEPT = re.compile(r"(ee\.|[a-z]+\.s$|lsi|ssi|lsx|ssx|wfr|rfr|mula|muls|umul|mul\.|ld(inc|dec))")
+UNKEPT = re.compile(r"(ee\.|[a-z]+\.s$|lsi|ssi|lsx|ssx|wfr|rfr|u?mul[as]?\.|ld(inc|dec))")
 OBJECT, FUNCTION = 1, 2
 TABLE_LIMIT = 1024
 LINE = re.compile(r"^([0-9a-f]+):\t([0-9a-f]+) *\t([a-z0-9.]+)(?:\t(.*))?$")

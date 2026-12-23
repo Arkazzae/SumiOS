@@ -12,11 +12,12 @@
 #include "../radio/phy/phy.h"
 #include "host.h"
 #include "interrupt.h"
-#include "txdata.h"
+#include "txpath.h"
 
 enum {
     S3_BLE_SLICE_US = 2000,     /* start() gives the turn back after this */
     S3_BLE_STACK = 4096,        /* of the calibration, then of the interrupt */
+    S3_BLE_WARM = 30000,        /* ms between two looks at the temperature */
 };
 
 typedef enum {
@@ -27,6 +28,7 @@ typedef enum {
     S3_BLE_NOT_QUIET,   /* the Wi-Fi MAC would not stop to receive */
     S3_BLE_CORE,        /* see `core` */
     S3_BLE_STACK_LOST,
+    S3_BLE_PATH,        /* the transmitter could not be set up or held */
 } s3_ble_error_t;
 
 typedef struct {
@@ -53,9 +55,11 @@ typedef struct {
     ble_peripheral_memory_t core;
     ble_peripheral_t driver;
     phy_t phy;
+    ble_tx_t tx;
     s3_fiber_t fiber;
     ble_ll_t ll;
     ble_host_t host;
+    uint32_t warmed;            /* the last look at the temperature */
     /* system.c's. */
     ble_controller_t controller;
     ble_radio_t radio;
@@ -74,7 +78,11 @@ int s3_ble_radio_start(s3_ble_memory_t *m, ble_radio_t *radio, uint32_t now);
 void s3_ble_radio_stop(void);
 /* Once after each notify() of the driver: the link layer has work. */
 bool s3_ble_radio_told(void);
-/* The core did not come back from a reset. Stop it. */
+/* On a turn of the task while it runs: is the power still vouched for? The answer
+ * is in s3_ble_radio_broken(). */
+void s3_ble_radio_warm(uint32_t now);
+/* The core did not come back from a reset, or the transmitter had to be held.
+ * Stop it. */
 bool s3_ble_radio_broken(void);
 const s3_ble_facts_t *s3_ble_radio_facts(void);
 #endif

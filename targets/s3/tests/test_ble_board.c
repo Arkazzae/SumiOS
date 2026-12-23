@@ -14,7 +14,7 @@ static struct {
     uint32_t now, bb, rx, sysclk, period;
     phy_status_t phy, fill;
     ble_core_status_t core;
-    bool stubborn, refuse, attached, on;
+    bool stubborn, refuse, attached, on, cut, no_path, hot;
     unsigned touched, strongest;
     void (*handler)(void *);
     void *context;
@@ -111,17 +111,45 @@ void phy_stop(phy_t *phy)
     note("phy-off");
 }
 
-static bool release(phy_t *phy)
-{
-    CHECK(phy == &memory.phy);
-    note("release");
-    return !hw.refuse;
-}
+phy_status_t phy_tune(phy_t *phy, unsigned channel) { (void)phy, (void)channel; return PHY_BAD_CHANNEL; }
 
-static void hold(phy_t *phy)
+/* ---- The transmitter: test_ble_txpath.c has the real one ---- */
+
+bool ble_tx_open(ble_tx_t *t, phy_t *phy, const ble_tx_data_t *d)
 {
-    CHECK(phy == &memory.phy);
+    CHECK(t == &memory.tx && phy == &memory.phy && ble_tx_complete(d) && !hw.on);
+    note("open");
+    t->path.cut = hw.cut;
+    return !hw.no_path && !hw.cut;
+}
+bool ble_tx_release(ble_tx_t *t, phy_t *phy, const ble_tx_data_t *d)
+{
+    CHECK(t == &memory.tx && phy == &memory.phy && ble_tx_complete(d));
+    note("release");
+    return t->released = !hw.refuse;
+}
+void ble_tx_hold(ble_tx_t *t, phy_t *phy)
+{
+    CHECK(t == &memory.tx && phy == &memory.phy);
     note("hold");
+    t->released = false;
+}
+bool ble_tx_close(ble_tx_t *t, phy_t *phy)
+{
+    CHECK(t == &memory.tx && phy == &memory.phy && !hw.on);
+    note("close");
+    t->released = false;
+    return !t->path.cut;
+}
+bool ble_tx_warm(ble_tx_t *t, phy_t *phy, const ble_tx_data_t *d)
+{
+    CHECK(phy == &memory.phy && d);
+    note("warm");
+    return t->released = !hw.hot;
+}
+int ble_tx_power(const ble_tx_t *t, const ble_tx_data_t *d, unsigned mhz, unsigned gain)
+{
+    return t->released ? ble_tx_bound(d, mhz, gain, d->evidence.tsens_raw) : BLE_PERIPHERAL_NO_POWER;
 }
 
 /* ---- The driver ---- */
@@ -169,11 +197,13 @@ void ble_peripheral_stop(ble_peripheral_t *p)
 /* Made up. */
 static ble_tx_data_t some(void)
 {
-    return (ble_tx_data_t){
+    ble_tx_data_t d = {
         .timing = {{0x080, 0xff, 0x11}}, .timing_count = 1, .gain = 5,
-        .point = {{2402, 8}, {2426, 12}, {2440, 4}, {2480, -8}}, .points = 4,
-        .release = release, .hold = hold,
+        .evidence = {.basis = PHY_TX_BY_DETECTOR, .margin = PHY_TX_DETECTOR_MARGIN, .tsens_raw = 115},
+        .point = {{2402, -40}, {2426, -36}, {2440, -44}, {2480, -56}}, .points = 4,
     };
+    d.evidence.setting = phy_tx_setting(&d.cal);
+    return d;
 }
 
 static ble_tx_data_t data;
@@ -204,7 +234,7 @@ static void test_empty(void)
     unsigned turns;
     CHECK(!ble_tx_complete(&ble_tx_data));
     for (unsigned mhz = 2400; mhz <= 2484; ++mhz)
-        CHECK_EQ(ble_tx_power(&ble_tx_data, mhz, ble_tx_data.gain), BLE_PERIPHERAL_NO_POWER);
+        CHECK_EQ(ble_tx_bound(&ble_tx_data, mhz, ble_tx_data.gain, 115), BLE_PERIPHERAL_NO_POWER);
     fresh(NULL);
     CHECK_EQ(start(&turns), -1);
     CHECK_EQ(s3_ble_radio_facts()->error, S3_BLE_NO_DATA);
@@ -213,45 +243,13 @@ static void test_empty(void)
     CHECK(!hw.touched && !hw.log[0]);
 }
 
-static void test_data(void)
-{
-    ble_tx_data_t d = some();
-    CHECK(ble_tx_complete(&d));
-    CHECK_EQ(ble_tx_power(&d, 2402, 5), 8);
-    CHECK_EQ(ble_tx_power(&d, 2404, 5), 12); /* the higher side */
-    CHECK_EQ(ble_tx_power(&d, 2430, 5), 12);
-    CHECK_EQ(ble_tx_power(&d, 2478, 5), 4);
-    CHECK_EQ(ble_tx_power(&d, 2480, 5), -8);
-    CHECK_EQ(ble_tx_power(&d, 2400, 5), BLE_PERIPHERAL_NO_POWER);
-    CHECK_EQ(ble_tx_power(&d, 2482, 5), BLE_PERIPHERAL_NO_POWER);
-    CHECK_EQ(ble_tx_power(&d, 2402, 6), BLE_PERIPHERAL_NO_POWER);
-    struct { const char *what; ble_tx_data_t d; } bad[10];
-    for (unsigned i = 0; i < 10; ++i)
-        bad[i].d = some();
-    bad[0].what = "no timing", bad[0].d.timing_count = 0;
-    bad[1].what = "no release", bad[1].d.release = NULL;
-    bad[2].what = "no hold", bad[2].d.hold = NULL;
-    bad[3].what = "no data channel", bad[3].d.point[2] = bad[3].d.point[3], bad[3].d.points = 3;
-    bad[4].what = "2402 missing", bad[4].d.point[0].mhz = 2404;
-    bad[5].what = "2426 missing", bad[5].d.point[1].mhz = 2428;
-    bad[6].what = "2480 missing", bad[6].d.point[3].mhz = 2478;
-    bad[7].what = "out of order", bad[7].d.point[2].mhz = 2426;
-    bad[8].what = "too strong", bad[8].d.point[2].eirp = BLE_PERIPHERAL_CEILING + 1;
-    bad[9].what = "too many", bad[9].d.points = BLE_TX_POINTS + 1;
-    for (unsigned i = 0; i < 10; ++i)
-        if (ble_tx_complete(&bad[i].d) || ble_tx_power(&bad[i].d, 2426, 5) != BLE_PERIPHERAL_NO_POWER) {
-            printf("accepted: %s\n", bad[i].what);
-            ++test_failures;
-        }
-}
-
 static void test_start(void)
 {
     unsigned turns;
     data = some();
     fresh(&data);
     CHECK_EQ(start(&turns), 1);
-    CHECK_STR(hw.log, "phy driver hold fill release attach ");
+    CHECK_STR(hw.log, "phy open driver hold fill release attach ");
     CHECK(turns > 4 && turns == s3_ble_radio_facts()->slices);
     CHECK(s3_ble_radio_facts()->longest < 2 * S3_BLE_SLICE_US);
     CHECK(!(hw.rx >> 31) && hw.bb & 2 && hw.strongest == 12);
@@ -264,7 +262,7 @@ static void test_start(void)
     CHECK(s3_ble_radio_broken());
     hw.log[0] = 0;
     s3_ble_radio_stop();
-    CHECK_STR(hw.log, "detach driver-off hold phy-off ");
+    CHECK_STR(hw.log, "detach driver-off close phy-off ");
     CHECK(!(hw.bb & 2) && !hw.on && !s3_ble_radio_broken());
     hw.log[0] = 0;
     s3_ble_radio_stop();
@@ -285,7 +283,7 @@ static void test_failed_starts(void)
     fresh(&data);
     hw.phy = PHY_NO_LOCK;
     CHECK_EQ(start(&turns), -1);
-    CHECK_STR(hw.log, "phy hold phy-off ");
+    CHECK_STR(hw.log, "phy close phy-off ");
     CHECK(s3_ble_radio_facts()->error == S3_BLE_PHY && s3_ble_radio_facts()->phy == PHY_NO_LOCK && !(hw.bb & 2));
 
     fresh(&data);
@@ -296,24 +294,58 @@ static void test_failed_starts(void)
     fresh(&data);
     hw.fill = PHY_NO_HOP;
     CHECK_EQ(start(&turns), -1);
-    CHECK_STR(hw.log, "phy driver hold fill hold phy-off ");
+    CHECK_STR(hw.log, "phy open driver hold fill close phy-off ");
     CHECK(s3_ble_radio_facts()->error == S3_BLE_CORE && s3_ble_radio_facts()->phy == PHY_NO_HOP);
 
     fresh(&data);
     hw.refuse = true;
     CHECK_EQ(start(&turns), -1);
-    CHECK_STR(hw.log, "phy driver hold fill release hold phy-off ");
+    CHECK_STR(hw.log, "phy open driver hold fill release close phy-off ");
 
     fresh(&data);
     hw.core = BLE_CORE_WRONG_CORE;
     CHECK_EQ(start(&turns), -1);
     CHECK(s3_ble_radio_facts()->core == BLE_CORE_WRONG_CORE && !hw.attached);
 
+    fresh(&data);
+    hw.no_path = true;
+    CHECK_EQ(start(&turns), -1);
+    CHECK_STR(hw.log, "phy open close phy-off ");
+    CHECK_EQ(s3_ble_radio_facts()->error, S3_BLE_PATH);
+
+    /* Without power for the PHY neither it nor the core is touched again. */
+    fresh(&data);
+    hw.cut = true;
+    CHECK_EQ(start(&turns), -1);
+    CHECK_STR(hw.log, "phy open close ");
+    CHECK(s3_ble_radio_facts()->error == S3_BLE_PATH && !(hw.bb & 2));
+
     /* Unmeasured is a word about one Wi-Fi channel, not about the PHY. */
     fresh(&data);
     hw.phy = PHY_UNMEASURED;
     CHECK_EQ(start(&turns), 1);
     s3_ble_radio_stop();
+}
+
+static void test_warm(void)
+{
+    unsigned turns;
+    data = some();
+    fresh(&data);
+    s3_ble_radio_warm(S3_BLE_WARM); /* off */
+    CHECK_EQ(start(&turns), 1);
+    hw.log[0] = 0;
+    s3_ble_radio_warm(S3_BLE_WARM - 1);
+    CHECK_STR(hw.log, "");
+    s3_ble_radio_warm(S3_BLE_WARM);
+    s3_ble_radio_warm(2 * S3_BLE_WARM - 1);
+    CHECK_STR(hw.log, "warm ");
+    CHECK(!s3_ble_radio_broken());
+    hw.hot = true;
+    s3_ble_radio_warm(2 * S3_BLE_WARM);
+    CHECK(s3_ble_radio_broken());
+    s3_ble_radio_stop();
+    CHECK(!s3_ble_radio_broken());
 }
 
 /* A stop after every number of turns ends the fiber and the PHY. */
@@ -330,7 +362,7 @@ static void test_stop_in_a_start(void)
             CHECK_EQ(s3_ble_radio_start(&memory, &radio, 0), 0);
         s3_ble_radio_stop();
         CHECK(memory.fiber.state == S3_FIBER_DONE && !hw.attached && !hw.on && !(hw.bb & 2));
-        CHECK_STR(hw.log + strlen(hw.log) - 13, "hold phy-off ");
+        CHECK_STR(hw.log + strlen(hw.log) - 14, "close phy-off ");
     }
 }
 
@@ -338,7 +370,7 @@ int main(void)
 {
     alarm(60); /* a fiber that nobody ends must fail the test, not hang it */
     test_empty();
-    test_data();
+    test_warm();
     test_start();
     test_failed_starts();
     test_stop_in_a_start();

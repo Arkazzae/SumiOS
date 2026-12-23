@@ -173,19 +173,19 @@ static bool fill(void *context)
 static bool vouch(void *context)
 {
     (void)context;
-    return data()->release(&s.lent->phy);
+    return ble_tx_release(&s.lent->tx, &s.lent->phy, data());
 }
 
 static int power(void *context, unsigned mhz, unsigned gain)
 {
     (void)context;
-    return ble_tx_power(data(), mhz, gain);
+    return ble_tx_power(&s.lent->tx, data(), mhz, gain);
 }
 
 static void silence(void *context)
 {
     (void)context;
-    data()->hold(&s.lent->phy);
+    ble_tx_hold(&s.lent->tx, &s.lent->phy);
 }
 
 /* On the fiber. */
@@ -203,6 +203,9 @@ static int bring_up(void *context)
         return S3_BLE_NOT_QUIET;
     if (phy != PHY_OK && phy != PHY_UNMEASURED)
         return S3_BLE_PHY;
+    /* Before the driver: a path that had to be cut leaves the core without power. */
+    if (!ble_tx_open(&m->tx, &m->phy, data()))
+        return S3_BLE_PATH;
     const ble_peripheral_config_t driver = {
         .ll = &m->ll, .io = &core, .address = address, .hold = hold, .restore = release, .notify = notify,
         .fill = fill, .vouch = vouch, .power = power, .silence = silence,
@@ -252,6 +255,7 @@ int s3_ble_radio_start(s3_ble_memory_t *m, ble_radio_t *radio, uint32_t now)
         s.radio = radio;
         s.refused = s.told = false;
         memset(&m->phy, 0, sizeof m->phy);
+        memset(&m->tx, 0, sizeof m->tx);
         memset(&m->driver, 0, sizeof m->driver);
         memset(&m->fiber, 0, sizeof m->fiber);
         s3_fiber_start(&m->fiber, m->stack, sizeof m->stack, bring_up, m);
@@ -271,6 +275,7 @@ int s3_ble_radio_start(s3_ble_memory_t *m, ble_radio_t *radio, uint32_t now)
     if (m->fiber.result != S3_BLE_OK)
         return failed((s3_ble_error_t)m->fiber.result);
     s.up = true;
+    m->warmed = now;
     /* The calibration is over: its stack is the interrupt's now. */
     s3_ble_attach(m->stack, sizeof m->stack, interrupt, &m->driver);
     return 1;
@@ -290,9 +295,10 @@ void s3_ble_radio_stop(void)
     }
     ble_peripheral_stop(&m->driver);
     if (m->phy.config.io) {
-        data()->hold(&m->phy);
+        bool powered = ble_tx_close(&m->tx, &m->phy);
         wr(BB_CFG, rd(BB_CFG) & ~(uint32_t)BB_ON);
-        phy_stop(&m->phy);
+        if (powered)
+            phy_stop(&m->phy);
     }
     s.lent = NULL;
     s.up = s.told = false;
@@ -306,9 +312,17 @@ bool s3_ble_radio_told(void)
     return told;
 }
 
+void s3_ble_radio_warm(uint32_t now)
+{
+    if (!s.up || now - s.lent->warmed < S3_BLE_WARM)
+        return;
+    s.lent->warmed = now;
+    ble_tx_warm(&s.lent->tx, &s.lent->phy, data());
+}
+
 bool s3_ble_radio_broken(void)
 {
-    return s.up && s.lent->driver.broken;
+    return s.up && (s.lent->driver.broken || !s.lent->tx.released);
 }
 
 const s3_ble_facts_t *s3_ble_radio_facts(void)

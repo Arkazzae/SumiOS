@@ -75,7 +75,7 @@ TESTS   += $(BUILD)/test_s3_ble_host
 TESTS   += $(BUILD)/test_s3_ble_p256
 TESTS   += $(BUILD)/test_s3_ble_ll $(BUILD)/test_s3_ble_ll_251 $(BUILD)/test_s3_ble_ll_silent
 TESTS   += $(BUILD)/test_s3_ble_core
-TESTS   += $(BUILD)/test_s3_ble_peripheral $(BUILD)/test_s3_ble_board $(BUILD)/test_s3_ble_system
+TESTS   += $(BUILD)/test_s3_ble_peripheral $(BUILD)/test_s3_ble_board $(BUILD)/test_s3_ble_txpath $(BUILD)/test_s3_ble_system
 TESTS   += $(BUILD)/test_s3_hid_ble $(BUILD)/test_s3_arena_ble $(BUILD)/test_s3_home_ble $(BUILD)/test_s3_keyboard_ble $(BUILD)/test_s3_large_ble
 TESTS   += $(BUILD)/test_s3_tls_ec
 TESTS   += $(BUILD)/test_s3_ssh_crypto $(BUILD)/test_s3_ssh
@@ -884,7 +884,7 @@ $(BUILD)/test_s3_ble_p256: targets/s3/tests/test_ble_p256.c targets/s3/tests/ble
 	$(CC) $(CFLAGS) $(SAN) $(OPENSSL_FLAGS) -o $@ $(filter-out %/ble_p256_openssl.c,$(filter %.c,$^)) -lcrypto
 
 # Without what only the board has: the store, the interrupt and the radio's start.
-S3_BLE_BOARD := $(addprefix targets/s3/ble/,native.c interrupt.c board.c txdata.c system.c words.c)
+S3_BLE_BOARD := $(addprefix targets/s3/ble/,native.c interrupt.c board.c txdata.c txpath.c system.c words.c)
 S3_BLE := $(filter-out $(S3_BLE_BOARD),$(wildcard targets/s3/ble/*.c)) targets/s3/wifi/crypto.c \
           $(addprefix targets/s3/crypto/,ec.c bn.c bn_soft.c)
 $(BUILD)/test_s3_ble_host: targets/s3/tests/test_ble_host.c $(S3_BLE) $(S3_BLE_HEADERS) tests/test.h
@@ -939,13 +939,20 @@ $(BUILD)/test_s3_ble_core: targets/s3/tests/test_ble_core.c targets/s3/ble/core.
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) $(SAN) -o $@ $(filter %.c,$^)
 
+# What holds and releases the transmitter, with the PHY's real set-up.
+S3_BLE_PATH := $(addprefix targets/s3/,ble/txdata.c ble/txpath.c ble/txdata.h ble/txpath.h radio/phy/txpower.c \
+                 radio/phy/txpower.h radio/phy/analog.c radio/phy/analog.h radio/phy/phy.h)
+$(BUILD)/test_s3_ble_txpath: targets/s3/tests/test_ble_txpath.c $(S3_BLE_PATH) targets/s3/ble/silence.h $(S3_BLE_HEADERS) tests/test.h
+	@mkdir -p $(@D)
+	$(CC) $(S3_BLE_TX) -DPHY_TRANSMIT=1 -DPHY_TX_PA=9 -o $@ $(filter %.c,$^)
+
 # The start of the radio and its data block, on a PHY and a driver that only
 # keep a record.
-$(BUILD)/test_s3_ble_board: targets/s3/tests/test_ble_board.c targets/s3/ble/board.c targets/s3/ble/txdata.c targets/s3/fiber.c \
-                            targets/s3/tests/fiber_host.c targets/s3/ble/board.h targets/s3/ble/txdata.h targets/s3/ble/interrupt.h \
+$(BUILD)/test_s3_ble_board: targets/s3/tests/test_ble_board.c $(filter-out %txpath.c,$(S3_BLE_PATH)) targets/s3/ble/board.c targets/s3/fiber.c \
+                            targets/s3/tests/fiber_host.c targets/s3/ble/board.h targets/s3/ble/interrupt.h \
                             targets/s3/radio/phy/phy.h targets/s3/fiber.h $(S3_BLE_HEADERS) tests/test.h
 	@mkdir -p $(@D)
-	$(CC) $(S3_BLE_TX) -o $@ $(filter %.c,$^) -lpthread
+	$(CC) $(S3_BLE_TX) -DPHY_TRANSMIT=1 -DPHY_TX_PA=9 -o $@ $(filter %.c,$^) -lpthread
 
 # Bluetooth's task (ble/system.c) with the real host and link layer. The board,
 # Wi-Fi and the store are stand-ins.
@@ -953,7 +960,7 @@ $(BUILD)/test_s3_ble_system: targets/s3/tests/test_ble_system.c targets/s3/ble/s
                              $(addprefix targets/s3/,radio/owner.c radio/owner.h scheduler.c scheduler.h store.h wifi/system.h) \
                              $(S3_BLE_HEADERS) components/shell/include/shell/link.h sdk/include/sumios/devices.h tests/test.h
 	@mkdir -p $(@D)
-	$(CC) $(S3_BLE_TX) -DS3_BLE -DWIFI_SCAN_MAX=4 -o $@ $(filter %.c,$^)
+	$(CC) $(S3_BLE_TX) -DPHY_TRANSMIT=1 -DS3_BLE -DWIFI_SCAN_MAX=4 -o $@ $(filter %.c,$^)
 
 # The host against a central written in Python from the specifications,
 # first over HCI, then packet by packet through the link layer, and

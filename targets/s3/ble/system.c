@@ -229,6 +229,7 @@ static void poll(void)
 
 static void running(void)
 {
+    s3_ble_radio_warm(s.now);
     if (s3_ble_radio_broken()) {
         off();
         if (++lent->breaks > S3_BLE_BREAKS)

@@ -41,6 +41,8 @@ Bluetooth stack.
 | [words.h](words.h), [words.c](words.c) | Its four messages, in English and Polish |
 | [board.h](board.h), [board.c](board.c) | [The radio on the board](#on-the-board): the PHY's start in slices, then the driver |
 | [txdata.h](txdata.h), [txdata.c](txdata.c) | What has to be measured before anything may be sent. It is empty |
+| [txpath.h](txpath.h), [txpath.c](txpath.c) | [Holds and releases the transmitter](#the-transmitter), and says how much leaves |
+| [silence.h](silence.h) | Takes the core off the air in a fault. [guard.c](../guard.c) does not call it yet |
 | [native.c](native.c) | The bond record in the native store and the board's random source |
 
 AES-128 is the software cipher in [../wifi/crypto.c](../wifi/crypto.c).
@@ -388,7 +390,7 @@ air. Two things must come together before it sends:
   transmitter off, has the channels stored, asks for a new statement and then
   for the power at each of the 40 channels. Every event asks again for its own. The
   order is the driver's, because storing the channels ends any earlier
-  statement. The Bluetooth half of the PHY does not exist yet, so nobody can vouch.
+  statement. [txpath.c](txpath.c) answers, and without data it always says no.
 
 The transmit timing words are not known either, and it refuses to start
 without them.
@@ -412,12 +414,35 @@ breaks the driver in one place at a time and expects a failure.
 
 [board.c](board.c) starts the PHY on a fiber, in turns of about 2 ms, and then
 the driver. It refuses before the first register while [txdata.c](txdata.c) is
-empty, and that is its state today. The block wants the transmit half of the
-timing words, a gain, the power measured at that gain on 2402, 2426 and 2480 MHz
-and on a data channel, and two calls of the PHY that let the transmitter go and
-hold it. The PHY has only Wi-Fi's.
+empty, and that is its state today.
 
-Everything lies in the 11,920 bytes of `ram_ble` in the [RAM plan](../../../tools/ram/README.md),
+### The transmitter
+
+[txdata.c](txdata.c) wants, all from one of our own runs:
+
+* the transmit half of the timing words;
+* the PHY's sequencer programs, output tuning and gain;
+* the power measured with exactly these on 2402, 2426 and 2480 MHz and on at least
+  one data channel, how it was measured, and the chip's temperature then.
+
+[txpath.c](txpath.c) follows the rules of Wi-Fi's [txpower.c](../radio/phy/txpower.c) and
+lets that file do the set-up, so an image with Bluetooth needs `S3_WIFI_ON` as well.
+The transmitter is held from the first write on. It is released only if the data is
+complete and belongs together, all 40 channels stay below 8 dBm with margin,
+6 dB for another board and the drift of the temperature on top, and what can
+be read back is as it was written. Every fault holds it. Every 30 s, on a turn that the
+task takes anyway, the temperature is read again. Out of bounds, the radio
+stops and starts anew, three times at most.
+
+It has run against a model only. The [notes](../radio/notes/ble.md#holding-and-releasing-the-transmitter)
+list what nobody has seen yet. [test_ble_txpath.c](../tests/test_ble_txpath.c) runs it with
+the real set-up, and `ble_tx_mutants.py` breaks it too. As soon as the data block is not
+empty, [ble_quiet.py](../tests/ble_quiet.py) fails until `guard.c` calls `s3_ble_silence()`
+first in a fault and in a restart.
+
+### Memory and the interrupt
+
+Everything lies in the 11,968 bytes of `ram_ble` in the [RAM plan](../../../tools/ram/README.md),
 beside Wi-Fi's memory:
 
 | Bytes | What |
@@ -427,7 +452,7 @@ beside Wi-Fi's memory:
 | 3,404 | What the core reads and writes |
 | 2,880 | Host |
 | 864 | Link layer |
-| 580 | Driver, PHY, fiber, the task's timers and padding |
+| 628 | Driver, PHY, transmitter, fiber, the task's timers and padding |
 
 The interrupt runs from flash. It is 7.6 KB of code, and internal RAM has no
 room for that. Resident are the entry in [idle.S](../idle.S) and the holds

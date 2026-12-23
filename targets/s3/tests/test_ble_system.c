@@ -100,7 +100,7 @@ static struct {
     bool on, broken, told, fails, gone;
     uint32_t us;
     const ble_radio_event_t *event;
-    unsigned advertised, connected;
+    unsigned advertised, connected, warmed;
 } air;
 static s3_fiber_t *fiber;
 s3_fiber_t *s3_fiber_self(void) { return fiber; }
@@ -149,6 +149,7 @@ void s3_ble_radio_stop(void)
     air.slices = 0;
 }
 bool s3_ble_radio_told(void) { bool t = air.told; air.told = false; return t; }
+void s3_ble_radio_warm(uint32_t at) { CHECK_EQ(at, now); ++air.warmed; }
 bool s3_ble_radio_broken(void) { return air.broken; }
 const s3_ble_facts_t *s3_ble_radio_facts(void)
 {
@@ -535,6 +536,7 @@ static void test_broken(void)
     boot(true);
     s3_ble_use(true);
     turns(50);
+    CHECK(air.warmed);
     for (unsigned i = 0; i < S3_BLE_BREAKS; ++i) {
         air.broken = true;
         turns(50);

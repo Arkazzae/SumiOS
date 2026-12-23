@@ -299,9 +299,11 @@ ble_again=
 case $ble_on in
     0) ;;
     1)
+        # They share the PHY's transmit set-up, which comes with Wi-Fi's switch.
+        if [ "$wifi_on" != 1 ]; then echo "S3_BLE_ON needs S3_WIFI_ON as well" >&2; exit 1; fi
         ble_flags="-DS3_BLE_ON=1 -include ble/on.h"
         ble_files="ble/peripheral.c ble/ll.c ble/channel.c ble/ccm.c ble/host.c ble/l2cap.c ble/att.c ble/gatt.c
-                   ble/smp.c ble/crypto.c ble/p256.c ble/native.c ble/interrupt.c ble/board.c ble/txdata.c
+                   ble/smp.c ble/crypto.c ble/p256.c ble/native.c ble/interrupt.c ble/board.c ble/txdata.c ble/txpath.c
                    ble/system.c ble/words.c"
         # Of the interactive objects, those that differ with Bluetooth.
         ble_again="idle.S flash.c boot/catalog/xip.c usb/hid.c" ;;
