@@ -61,9 +61,9 @@ static struct {
     uint16_t port;
     wg_progress_t progress;
     uint8_t state, mode;         /* vpn_state_t xor VPN_OFF, so zero is off; vpn_mode_t */
-    bool busy, stop, portal, running;
+    bool busy, stop, portal;
+    bool running : 1, radio : 1; /* radio: Wi-Fi is held for the session */
     uint8_t paused;              /* 0, or 1 + what to start again: 0 nothing, else the mode + 1 */
-    bool radio;                  /* Wi-Fi is held for the session */
     bool holding;                /* the task pool is held by svc_vpn_resume */
 } v;
 
