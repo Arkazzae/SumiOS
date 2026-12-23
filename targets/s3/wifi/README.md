@@ -26,7 +26,7 @@ It is written from IEEE 802.11-2020, FIPS 180-4, FIPS 197 and RFCs
 | [driver.h](driver.h) | The interface a MAC/PHY driver implements |
 | [mac.c](mac.c), [mac.h](mac.h) | Receive side of the ESP32-S3 MAC: RX ring, sniffer mode, polling |
 | [mac_tx.c](mac_tx.c), [mac_tx.h](mac_tx.h) | Transmit side: one queue, retries, automatic ACK. Empty without `WIFI_MAC_TRANSMIT` |
-| [radio.c](radio.c), [radio.h](radio.h) | The radio for the manager: PHY and receive driver, started in slices |
+| [radio.c](radio.c), [radio.h](radio.h) | The radio for the manager: PHY and both drivers, started in slices, and the runs of the product |
 | [system.c](system.c), [system.h](system.h) | Wi-Fi in the running system: memory, clock, random source, address, one task |
 | [mac_io.h](mac_io.h) | Register access for both halves |
 
@@ -346,7 +346,7 @@ that was acknowledged and then found no buffer is not sent again.
 
 Size with the Xtensa toolchain at `-Os`: 3,314 bytes of code and constants,
 no data. `wifi_tx_t` takes 364 bytes, of which 200 are the times of the
-last 50 attempts. Each buffer takes 1,560 bytes and a 12-byte descriptor,
+last 50 attempts, and 256 with the limits of the product. Each buffer takes 1,560 bytes and a 12-byte descriptor,
 all from the caller. A build without the switch grows by 0 bytes.
 
 ## Manager

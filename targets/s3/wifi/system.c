@@ -18,7 +18,7 @@ enum {
      * block 1 at reset. No eFuse command is involved. */
     EFUSE_MAC_LOW = 0x60007044,  /* the last four octets */
     EFUSE_MAC_HIGH = 0x60007048, /* 15:0 the first two */
-    /* The driver with 16 receive buffers, and the manager with a table of
+    /* The driver with 16 receive buffers, or 13 and what sending needs, and the manager with a table of
      * four access points for one network. */
 #ifdef __XTENSA__
     MEMORY = 31792,
