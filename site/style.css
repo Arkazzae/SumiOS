@@ -103,9 +103,9 @@ h1 {
   color: var(--quiet);
 }
 
-.unsupported, .progress { display: none; }
+.unsupported, .none, .progress { display: none; }
 
-.unsupported {
+.unsupported, .none {
   margin: 32px 0 0;
   font-weight: 600;
   max-width: 30em;
@@ -173,6 +173,8 @@ body[data-state="failed"] .progress { display: block; margin-top: 24px; }
 body[data-state="failed"] #status, body[data-state="done"] #status { font-weight: 600; max-width: 30em; }
 body[data-state="done"] .action, body[data-state="unsupported"] .action { display: none; }
 body[data-state="unsupported"] .unsupported { display: block; }
+body[data-state="none"] .none { display: block; }
+body[data-state="none"] .lede, body[data-state="none"] .action, body[data-state="none"] .fine { display: none; }
 
 @media (min-width: 1000px) {
   header, main, footer { padding-left: 80px; padding-right: 80px; }

@@ -68,6 +68,16 @@ def download(tag, folder):
                     "--pattern", "SHA256SUMS"], check=True)
 
 
+def page(out):
+    """The page without an image."""
+    shutil.rmtree(out, ignore_errors=True)
+    out.mkdir(parents=True)
+    for name in PAGE:
+        shutil.copyfile(SITE / name, out / name)
+    for source, name in BRAND.items():
+        shutil.copyfile(ROOT / "brand" / source, out / name)
+
+
 def build(folder, out):
     image, version = full_image(folder)
     licences = folder / f"sumios-{version}-licences.txt"
@@ -82,12 +92,7 @@ def build(folder, out):
     if manifest["source_version"] != version:
         fail(f"{image.name} holds {manifest['source_version']}")
 
-    shutil.rmtree(out, ignore_errors=True)
-    out.mkdir(parents=True)
-    for name in PAGE:
-        shutil.copyfile(SITE / name, out / name)
-    for source, name in BRAND.items():
-        shutil.copyfile(ROOT / "brand" / source, out / name)
+    page(out)
     shutil.copyfile(licences, out / "licences.txt")
     shutil.copyfile(image, out / image.name)
     # The page looks for the two systems at these places before it writes anything.
@@ -104,8 +109,13 @@ def main():
     which = parser.add_mutually_exclusive_group(required=True)
     which.add_argument("--release", type=Path, help="a folder with the release's files")
     which.add_argument("--tag", help="a published release to download, such as v0.1.0-alpha.7")
+    which.add_argument("--none", action="store_true", help="no published release: a page that says so")
     parser.add_argument("--out", type=Path, default=OUT, help=argparse.SUPPRESS)
     args = parser.parse_args()
+    if args.none:
+        page(args.out)
+        (args.out / "release.json").write_text(json.dumps({"version": None, "repository": REPOSITORY}) + "\n")
+        return print("build/site: no version")
     if args.release:
         return build(args.release, args.out)
     with tempfile.TemporaryDirectory() as folder:

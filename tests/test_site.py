@@ -108,6 +108,16 @@ class Build(unittest.TestCase):
         self.assertEqual((self.out / "licences.txt").read_bytes(), b"The licences.\n")
         self.assertEqual((self.out / "rom.js").read_bytes(), (ROOT / "site/rom.js").read_bytes())
 
+    def test_no_release(self):
+        self.build()
+        run = subprocess.run([sys.executable, "-B", str(BUILD), "--none", "--out", str(self.out)],
+                             capture_output=True, text=True)
+        self.assertEqual(run.returncode, 0, run.stderr)
+        self.assertEqual(json.loads((self.out / "release.json").read_text()),
+                         {"version": None, "repository": "Arkazzae/SumiOS"})
+        self.assertTrue((self.out / "index.html").is_file())
+        self.assertFalse(list(self.out.glob("*.bin")) + list(self.out.glob("licences*")))
+
     def test_mismatch(self):
         self.sums("1" * 64)
         self.refused("but SHA256SUMS says")

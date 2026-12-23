@@ -114,7 +114,7 @@ only a transfer check. Installing replaces all flash data, including
 settings, and the page makes no backup. Power loss during either write
 can leave the board unbootable.
 
-Publishing a release runs the Pages workflow, which makes the page for the newest published release, pre-releases included, and deploys it. To make it again by hand, run Pages from the Actions tab. To look at it on a computer:
+Publishing a release runs the Pages workflow, which makes the page for the newest published release, pre-releases included, and deploys it. To make it again by hand, run Pages from the Actions tab. With no published release, the page says that there is no version to install yet. To look at it on a computer:
 
 ```sh
 make test-site

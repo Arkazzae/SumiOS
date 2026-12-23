@@ -36,7 +36,8 @@ function render() {
   $('languages').replaceChildren(...others)
 }
 
-// The state decides what is visible: idle, busy, done, failed or unsupported.
+// The state decides what is visible: idle, busy, done, failed, unsupported or none, without a
+// published version.
 function state(name, text, more = {}) {
   document.body.dataset.state = name
   Object.assign(values, more)
@@ -123,13 +124,18 @@ async function start() {
   // The words first, so a slow release.json does not leave the page empty.
   render()
   release = await (await fetch('release.json', { cache: 'no-cache' })).json()
+  const home = `https://github.com/${release.repository}`
+  if (!release.version) {
+    hrefs = { footer: [home, `${home}/blob/main/LICENSE`] }
+    return state('none', null)
+  }
   const page = releasePage(release.repository, release.version)
   values = { version: release.version, size: megabytes(release.size) }
   hrefs = {
     changes: [page],
     other: [page],
     unsupported: [page],
-    footer: [`https://github.com/${release.repository}`, 'licences.txt'],
+    footer: [home, 'licences.txt'],
   }
   if (!canFlash(navigator)) return state('unsupported', null)
   $('install').addEventListener('click', install)

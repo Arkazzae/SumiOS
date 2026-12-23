@@ -1,7 +1,8 @@
 name: Pages
 
 # The installer page at arkazzae.github.io/SumiOS, made again for the newest release whenever one
-# is published. Pre-releases count, since every release so far is one.
+# is published. Pre-releases count, since every release so far is one. With none published, a run by
+# hand makes a page that says so.
 on:
   release:
     types: [published]
@@ -31,8 +32,11 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: |
           tag=$(gh release list --exclude-drafts --limit 1 --json tagName --jq '.[0].tagName')
-          test -n "$tag" || { echo "no published release"; exit 1; }
-          python3 tools/site/build.py --tag "$tag"
+          if [ -n "$tag" ]; then
+            python3 tools/site/build.py --tag "$tag"
+          else
+            python3 tools/site/build.py --none
+          fi
       - uses: actions/upload-pages-artifact@v5
         with:
           path: build/site
