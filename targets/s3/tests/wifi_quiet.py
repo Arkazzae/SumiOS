@@ -168,7 +168,7 @@ def product():
     flags = f"-D{PRODUCT}=$wifi_on -include wifi/on.h"
     guard = 'if [ "$wifi_on" = 1 ]; then sends="wifi/mac_tx.c radio/phy/txpower.c radio/phy/txdata.c"; fi'
     assert script.count(flags) == 1 and script.count(guard) == 1
-    for name in ("mac_tx.c", "txpower.c", "txdata.c"):
+    for name in ("wifi/mac_tx.c", "phy/txpower.c", "phy/txdata.c"):
         assert script.count(name) == 1, f"sources.sh compiles {name} without the switch"
     print("switch: off, and all or nothing")
 
