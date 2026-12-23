@@ -71,7 +71,7 @@ ifneq ($(wildcard targets/s3/wifi/mac_tx.h),)
 TESTS   += $(BUILD)/test_s3_wifi_power
 endif
 TESTS   += $(patsubst targets/s3/tests/test_ip_%.c,$(BUILD)/test_s3_ip_%,$(wildcard targets/s3/tests/test_ip_*.c))
-TESTS   += $(BUILD)/test_s3_vendor_kernel
+TESTS   += $(BUILD)/test_s3_vendor_kernel $(BUILD)/test_s3_vendor_osi
 TESTS   += $(BUILD)/test_s3_ble_crypto
 TESTS   += $(BUILD)/test_s3_ble_host
 TESTS   += $(BUILD)/test_s3_ble_p256
@@ -909,13 +909,23 @@ test-s3-wifi-mutants:
 	$(PYTHON) -B targets/s3/tests/wifi_wpa3_mutants.py
 
 # What a closed radio driver needs of an operating system (targets/s3/vendor).
-# No library is linked here: tests/vendor_host.c models the CPU below.
+# No library is linked here: tests/vendor_host.c models the CPU below, and the
+# tests use the driver's own table above.
 S3_VENDOR := $(addprefix targets/s3/vendor/,kernel.c heap.c) targets/s3/tests/vendor_host.c
 S3_VENDOR_HEADERS := $(wildcard targets/s3/vendor/*.h) targets/s3/tests/vendor_host.h tests/test.h
 
 $(BUILD)/test_s3_vendor_kernel: targets/s3/tests/test_vendor_kernel.c $(S3_VENDOR) $(S3_VENDOR_HEADERS)
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) $(SAN) -o $@ $(filter %.c,$^) -lpthread
+
+$(BUILD)/test_s3_vendor_osi: targets/s3/tests/test_vendor_osi.c targets/s3/vendor/osi.c $(S3_VENDOR) $(S3_VENDOR_HEADERS)
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) $(SAN) -o $@ $(filter %.c,$^) -lpthread
+
+# Breaks one rule at a time in a copy and expects the tests to fail.
+.PHONY: test-s3-vendor-mutants
+test-s3-vendor-mutants:
+	CC="$(CC)" $(PYTHON) -B targets/s3/tests/vendor_mutants.py
 
 # Native Bluetooth LE host: host-only. Its P-256 runs on the shared
 # curve code, as in firmware. OpenSSL is only the oracle that
