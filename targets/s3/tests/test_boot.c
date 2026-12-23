@@ -23,6 +23,7 @@ static uint32_t ram[(SEGMENT_LIMIT + IMAGE_LIMIT) / 4];
 
 /* A character leaves the UART when the next one is written. */
 static uint32_t fifo, why_reset, sysclk, other;
+static uint32_t super, super_key;        /* the super watchdog */
 static char said[256];
 static void flush(void)
 {
@@ -39,7 +40,9 @@ static uint32_t *reg(uint32_t addr)
         flush();
     else
         other = 0;
-    return addr == 0x60000000 ? &fifo : addr == 0x60008038 ? &why_reset :
+    if (addr == 0x600080b4)
+        CHECK_EQ(super_key, 0x8f1d312a);    /* or the write is lost */
+    return addr == 0x600080b4 ? &super : addr == 0x600080b8 ? &super_key : addr == 0x60000000 ? &fifo : addr == 0x60008038 ? &why_reset :
            addr == 0x600c0060 ? &sysclk : &other;
 }
 #define REG(addr) (*reg(addr))
@@ -100,6 +103,7 @@ static const char *start(uint32_t why)
     /* A reset of the CPU alone leaves the PLL as the source. */
     uint32_t clock = why == SOFTWARE ? 0xa8401 : 0xa8001;
     sysclk = clock;
+    super = 0x04b00000;                     /* as a reset of the RTC part leaves it */
     said[0] = 0;
     memset(CODE, 0, SEGMENT_LIMIT);
     bool entered = boot();
@@ -107,6 +111,8 @@ static const char *start(uint32_t why)
     CHECK(!strncmp(said, "S3:loader\n", 10));
     CHECK_EQ(sysclk, clock & ~0x3ffu);
     CHECK_EQ(entered, !strstr(said, "S3:halt"));
+    CHECK_EQ(super, 0x84b00000);            /* fed by the chip, or it resets after 3 s */
+    CHECK_EQ(super_key, 0);
     if (strstr(said, "S3:rescue"))
         CHECK(!memcmp(CODE, rescue_bytes + 56, 1024));
     return said + 10;
