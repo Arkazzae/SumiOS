@@ -927,6 +927,15 @@ $(BUILD)/test_s3_vendor_osi: targets/s3/tests/test_vendor_osi.c targets/s3/vendo
 test-s3-vendor-mutants:
 	CC="$(CC)" $(PYTHON) -B targets/s3/tests/vendor_mutants.py
 
+# The task switch on CPU1 as the compiler made it, in a model of the CPU, with
+# interrupts after every few instructions. Needs the Xtensa toolchain. The
+# mutants leave out one line of port_s3.S at a time.
+.PHONY: test-s3-vendor-port test-s3-vendor-port-mutants
+test-s3-vendor-port:
+	$(PYTHON) -B targets/s3/tests/vendor_port.py
+test-s3-vendor-port-mutants:
+	$(PYTHON) -B targets/s3/tests/vendor_port.py --mutants
+
 # Native Bluetooth LE host: host-only. Its P-256 runs on the shared
 # curve code, as in firmware. OpenSSL is only the oracle that
 # test_s3_ble_p256 compares the adapter with; firmware never links
