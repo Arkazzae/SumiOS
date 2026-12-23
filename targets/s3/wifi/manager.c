@@ -1076,6 +1076,20 @@ void s3_wifi_recall(void)
     publish();
 }
 
+#if S3_WIFI_TX
+void s3_wifi_broken(void)
+{
+    if (w.phase == PHASE_OFF)
+        return;
+    power_off();
+    drop_target();
+    fail(LINK_NOT_STARTED, true);
+    w.jobs = 0;
+    w.poke = true;
+    publish();
+}
+#endif
+
 void s3_wifi_hold(void)
 {
     ++w.holders;

@@ -4,12 +4,14 @@
  * moment at which the chip could answer a frame.
  *
  * Built a second time with S3_WIFI_TX, where the model has a queue that
- * reports a frame as acknowledged. mac_tx.c has its own tests. */
+ * reports a frame as acknowledged. mac_tx.c has its own tests. And a third
+ * time as the product would be, with its own runs and made-up transmit data. */
 int phy_tests(void);
 #define main phy_tests
 #include "test_phy.c"
 #undef main
 #include "../wifi/radio.h"
+#include "../radio/silence.h"
 
 enum {
     DEVICE = 0x3fca0000, MHZ = 80, BB = 0x6002600Cu, RST = 0x60026018u,
@@ -24,13 +26,17 @@ static struct {
     bool held;            /* in reset */
     bool stuck_filter, stuck_rx, never_ready;
     unsigned loud, dropped, transmit;
-    uint32_t now;         /* cycles */
+    uint32_t now, seen;   /* cycles, and at the last look at the time */
+    uint64_t passed;
     bool stuck_later;     /* the filter fails after the first reset */
     unsigned resets;
     unsigned access;      /* cycles of a register access */
     unsigned bus_polls, bus; /* reads that find an analog command busy */
     unsigned awake;       /* retunes under a MAC that receives */
     unsigned launched, launched_size;
+    unsigned dead;        /* accesses to the PHY or MAC after their power was cut */
+    unsigned warmed;      /* readings of the temperature ... */
+    unsigned warmed_busy; /* ... with a frame in the hardware */
     uint8_t launched_from[6];
 } hw;
 static s3_radio_t r;
@@ -67,9 +73,21 @@ static bool open(void)
     return false;
 }
 
+/* phy_start may, for it turns the power on first. */
+static void look_dead(uint32_t a)
+{
+#if S3_WIFI_TX
+    hw.dead += s3_radio_is_cut(&r) &&
+               ((a >= 0x60006000u && a < 0x60007000u) || a >> 12 == WIFI_MAC_BASE >> 12);
+#else
+    (void)a;
+#endif
+}
+
 static uint32_t chip_read(void *context, uint32_t a)
 {
     CHECK(context == &hw);
+    look_dead(a);
     hw.now += hw.access;
     if (a - WIFI_MAC_BASE < sizeof hw.regs)
         return a == WIFI_MAC_BASE + 0x08c ? hw.cur : hw.regs[(a - WIFI_MAC_BASE) / 4];
@@ -81,6 +99,7 @@ static uint32_t chip_read(void *context, uint32_t a)
 static void chip_write(void *context, uint32_t a, uint32_t v)
 {
     CHECK(context == &hw);
+    look_dead(a);
     hw.now += hw.access;
     unsigned o = a - WIFI_MAC_BASE;
     if (a >= WIFI_MAC_BASE && o < sizeof hw.regs) {
@@ -127,6 +146,10 @@ static void chip_write(void *context, uint32_t a, uint32_t v)
         }
         if (a == ANALOG_HOST0 || a == ANALOG_HOST1)
             hw.bus = hw.bus_polls;
+        if (a == 0x60008850u && v & ~peek(a) & 1u << 24) {
+            hw.warmed++;
+            hw.warmed_busy += baseband() && hw.regs[0xd08 / 4] >> 31;
+        }
         if (a == 0x6000E0C4u && v >> 8 & 1)
             hw.awake += baseband() && hw.regs[0x084 / 4] >> 31 && !(hw.regs[0xca0 / 4] & 0x1000);
         reg_write(NULL, a, v);
@@ -153,7 +176,9 @@ static uint32_t chip_address(void *context, const void *p)
 static uint32_t chip_ms(void *context)
 {
     (void)context;
-    return hw.now / (MHZ * 1000);
+    hw.passed += (uint32_t)(hw.now - hw.seen); /* the cycles wrap after 53 s */
+    hw.seen = hw.now;
+    return (uint32_t)(hw.passed / (MHZ * 1000));
 }
 
 /* A frame on the air on a channel. The chip stores it if it can. */
@@ -182,6 +207,7 @@ static bool air(unsigned channel, uint8_t tag, unsigned size)
 }
 
 #if S3_WIFI_TX
+#if !WIFI_TX_PRODUCT
 static int power = 8;
 static int chip_power(void *context, unsigned channel, unsigned rate)
 {
@@ -199,7 +225,18 @@ static void chip_delay(void *context, unsigned us)
 
 static const wifi_tx_config_t TX = {.power = chip_power, .power_cap = 20, .delay_us = chip_delay, .tries = 2};
 static const wifi_tx_run_t RUN = {.frames = 20, .per_second = 20, .milliseconds = 60000};
+static const wifi_tx_config_t *const tx_config = &TX;
+#else
+static const wifi_tx_config_t *const tx_config; /* its own */
+#endif
 static const wifi_tx_run_t *run;
+static const phy_tx_data_t *measured;
+static bool guard;
+static bool chip_guarded(void *context)
+{
+    CHECK(context == &hw);
+    return guard;
+}
 #endif
 
 static void fresh(void)
@@ -218,7 +255,7 @@ static void fresh(void)
         .context = &hw, .read = chip_read, .write = chip_write, .cycles = chip_cycles,
         .address = chip_address, .milliseconds = chip_ms, .mac = {2, 0, 0, 0, 0, 9},
 #if S3_WIFI_TX
-        .tx = &TX, .run = run,
+        .tx = tx_config, .run = run, .data = measured, .guarded = chip_guarded,
 #endif
     };
     s3_radio_init(&r, &port, &radio);
@@ -540,6 +577,7 @@ static void retune(void)
 }
 
 #if S3_WIFI_TX
+#if !WIFI_TX_PRODUCT
 static void sends(void)
 {
     unsigned turns;
@@ -593,6 +631,379 @@ static void sends(void)
     power = 8;
     run = NULL;
 }
+#else
+/* ---- As the product would be ------------------------------------------------- */
+
+#define SET(block, reg, value) ((block) << 20 | (reg) << 18 | (uint32_t)(value) << 9 | 0x1ffu)
+#define LOAD(what) (0xF00000u | (what) << 16)
+enum { USUAL = 0x57, COVERED = 11 }; /* channels 1 to 11 have evidence */
+
+/* Made up, like the data of test_phy_tx.c. Good for 6 dBm at the usual
+ * temperature, for 8 at 35 degrees from it, and for none beyond. */
+static phy_tx_data_t made_up = {
+    .cal = {
+        .on = {SET(0, 1, 2), SET(1, 1, 0x33), LOAD(0), LOAD(1)}, .on_count = 4,
+        .off = {SET(0, 1, 0), SET(1, 1, 0)}, .off_count = 2,
+        .pa_on = {SET(4, 1, 0x15), LOAD(3)}, .pa_on_count = 2,
+        .pa_off = {SET(5, 1, 0), SET(4, 1, 0)}, .pa_off_count = 2,
+        .cap = {0x2a, 0x35},
+    },
+    .gain = {.pa = PHY_TX_PA, .digital = -6},
+    .evidence = {
+        .basis = PHY_TX_BY_RECEIVER, .gain = {.pa = PHY_TX_PA, .digital = -6},
+        .channels = (1u << (COVERED + 1)) - 2, .measured = -60, .margin = 60, .tsens_raw = USUAL,
+    },
+};
+static const uint8_t PEER[6] = {2, 1, 1, 1, 1, 1};
+
+static bool sending(void)
+{
+    static const uint8_t frame[60] = {0xb0, 0, 0, 0, 2, 1, 1, 1, 1, 1, 2, 0, 0, 0, 0, 9, 2, 1, 1, 1, 1, 1};
+    unsigned before = hw.launched;
+    if (!radio.driver.send(radio.driver.context, frame, sizeof frame, false)) {
+        CHECK_EQ(hw.launched, before);
+        return false;
+    }
+    CHECK_EQ(hw.launched, before + 1);
+    hw.regs[0xcb0 / 4] = 1;                /* done, acknowledged */
+    radio.poll(radio.driver.context, 8);
+    return true;
+}
+
+/* What the system does, for so long: a poll every 10 ms, a turn every 100. */
+static bool live(unsigned ms)
+{
+    bool good = true;
+    for (unsigned i = 0; i < ms / 10 && good; i++) {
+        radio.poll(radio.driver.context, 8);
+        if (i % 10 == 9)
+            good = s3_radio_turn(&r);
+        hw.now += MHZ * 10000;
+    }
+    return good;
+}
+
+static void fresh_board(void)
+{
+    fresh();
+    *slot(0x60006000u) = 0x06828040u;      /* its reset value */
+    m.tsens = USUAL;
+}
+
+static void joined(const phy_tx_data_t *with, bool guarded)
+{
+    unsigned turns;
+    measured = with;
+    guard = guarded;
+    made_up.evidence.setting = phy_tx_setting(&made_up.cal);
+    fresh_board();
+    CHECK_EQ(bring_up(&turns), 1);
+    CHECK(!open());                        /* not from a start */
+    CHECK(!sending());
+    radio.driver.set_filter(radio.driver.context, radio.mac, PEER);
+    radio.driver.set_channel(radio.driver.context, 6);
+    CHECK(!open());                        /* nor before a turn */
+}
+
+static void ended(void)
+{
+    radio.stop(radio.driver.context);
+    CHECK(!open());
+    CHECK(hw.held && !baseband());
+    CHECK_EQ(hw.dead, 0);
+    CHECK_EQ(hw.warmed_busy, 0);
+    CHECK_EQ(m.forbidden, 0);
+    CHECK_EQ(m.loud_starts, 0);
+    CHECK(s3_radio_turn(&r));              /* nothing to do */
+    CHECK(held());
+}
+
+/* What ships: no data. The radio hears, and nothing opens the transmitter. */
+static void no_data(void)
+{
+    static const phy_tx_data_t empty;
+    for (unsigned i = 0; i < 3; i++) {
+        joined(i == 0 ? &phy_tx_data : i == 1 ? &empty : NULL, true);
+        CHECK_EQ(r.facts.path, PHY_TX_REFUSED);
+        CHECK_EQ(r.facts.release, PHY_TX_REFUSED);
+        CHECK(live(130000));
+        for (unsigned c = 1; c <= 13; c++) {
+            radio.driver.set_channel(radio.driver.context, c);
+            CHECK(s3_radio_turn(&r));
+            CHECK(held());
+            CHECK(!open());
+            CHECK(!sending());
+        }
+        CHECK(air(13, 7, 100));
+        CHECK_EQ(radio.poll(radio.driver.context, 8), 1);
+        CHECK_EQ(hw.launched, 0);
+        CHECK_EQ(hw.loud, 0);
+        CHECK_EQ(r.facts.failed_tunes, 0);
+        radio.stop(radio.driver.context);
+        check_off();
+    }
+}
+
+static void runs(void)
+{
+    joined(&made_up, false);
+    CHECK_EQ(r.facts.path, PHY_OK);
+    CHECK_EQ(r.facts.release, PHY_OK);
+    CHECK(live(500));
+    CHECK(!open());                        /* no watchdog, no run */
+    CHECK(!sending());
+    guard = true;
+    CHECK(s3_radio_turn(&r));
+    CHECK(sending());
+    CHECK(open());                         /* and it acknowledges */
+    CHECK(!held());
+
+    /* An hour. The run is renewed, the temperature read once a minute. */
+    unsigned warmed = hw.warmed;
+    for (unsigned i = 0; i < 3600; i++) {
+        CHECK(live(1000));
+        CHECK(open());
+        CHECK(sending());
+    }
+    CHECK(hw.warmed - warmed >= 58 && hw.warmed - warmed <= 61);
+
+    /* The system stops turning. Its own polls let the run end, 10 s on. */
+    for (unsigned i = 0; i < 85; i++) {
+        hw.now += MHZ * 100000;
+        radio.poll(radio.driver.context, 8);
+    }
+    CHECK(open());
+    for (unsigned i = 0; i < 20; i++) {
+        hw.now += MHZ * 100000;
+        radio.poll(radio.driver.context, 8);
+    }
+    CHECK(!open());
+    CHECK(!sending());
+    CHECK(s3_radio_turn(&r));              /* and it opens another */
+    CHECK(sending());
+    CHECK(open());
+
+    /* The watchdog stops: at once. */
+    guard = false;
+    CHECK(s3_radio_turn(&r));
+    CHECK(!open());
+    CHECK(!sending());
+    ended();
+}
+
+static void channels(void)
+{
+    joined(&made_up, true);
+    CHECK(s3_radio_turn(&r));
+    for (unsigned i = 0; i < 3; i++)
+        for (unsigned c = 1; c <= 13; c++) {
+            radio.driver.set_channel(radio.driver.context, c);
+            CHECK_EQ(held(), c > COVERED);
+            CHECK_EQ(sending(), c <= COVERED);
+            CHECK_EQ(open(), c <= COVERED);
+            CHECK(live(100));
+        }
+    CHECK_EQ(r.facts.failed_tunes, 0);
+    /* On an uncovered channel the run ends, and comes back with the channel. */
+    CHECK(live(15000));
+    CHECK(held());
+    radio.driver.set_channel(radio.driver.context, 3);
+    CHECK(live(200));
+    CHECK(sending());
+
+    /* A tune that fails, then one that works. */
+    m.no_window = true;
+    radio.driver.set_channel(radio.driver.context, 4);
+    CHECK_EQ(r.facts.failed_tunes, 1);
+    CHECK(!sending());
+    CHECK(!open());
+    CHECK(held());
+    m.no_window = false;
+    radio.driver.set_channel(radio.driver.context, 5);
+    CHECK(live(100));
+    CHECK(sending());
+    ended();
+}
+
+static void temperature(void)
+{
+    /* 35 degrees are 79.8 of the sensor's steps. */
+    joined(&made_up, true);
+    CHECK(live(1000));
+    CHECK(sending());
+    m.tsens = USUAL + 79;
+    CHECK(live(61000));
+    CHECK(sending());
+    m.tsens = USUAL + 81;
+    CHECK(live(61000));
+    CHECK(!sending());
+    CHECK(!open());
+    CHECK(live(61000));                    /* the run is over, too */
+    CHECK(!open());
+    m.tsens = USUAL - 79;
+    CHECK(live(61000));
+    CHECK(sending());
+    CHECK(open());
+    m.tsens = USUAL - 81;
+    CHECK(live(61000));
+    CHECK(!sending());
+    m.tsens = USUAL;
+    CHECK(live(61000));
+    CHECK(sending());
+
+    /* A sensor that fails says nothing. It is asked again every 10 s. */
+    m.tsens_never = true;
+    CHECK(live(61000));
+    CHECK(!sending());
+    CHECK(!open());
+    unsigned warmed = hw.warmed;
+    CHECK(live(60000));
+    CHECK(hw.warmed - warmed >= 5 && hw.warmed - warmed <= 7);
+    m.tsens_never = false;
+    CHECK(live(11000));
+    CHECK(sending());
+    ended();
+
+    /* Too hot at the start: it listens, and sends once it has cooled. */
+    measured = &made_up;
+    fresh_board();
+    m.tsens = USUAL + 90;
+    unsigned turns;
+    CHECK_EQ(bring_up(&turns), 1);
+    CHECK_EQ(r.facts.path, PHY_OK);
+    CHECK_EQ(r.facts.release, PHY_TX_REFUSED);
+    CHECK(held());
+    radio.driver.set_filter(radio.driver.context, radio.mac, PEER);
+    radio.driver.set_channel(radio.driver.context, 6);
+    CHECK(live(1000));
+    CHECK(!sending());
+    m.tsens = USUAL + 20;
+    CHECK(live(61000));
+    CHECK(sending());
+    ended();
+}
+
+/* Never a reading with a frame in the hardware. When there is no other moment
+ * for two minutes, the old one stops counting, and that makes one. */
+static void busy(void)
+{
+    static const uint8_t frame[60] = {0xb0, 0, 0, 0, 2, 1, 1, 1, 1, 1, 2, 0, 0, 0, 0, 9, 2, 1, 1, 1, 1, 1};
+    joined(&made_up, true);
+    CHECK(live(100));
+    unsigned warmed = hw.warmed, refused = 0;
+    for (unsigned i = 0; i < 1250; i++) {
+        hw.regs[0xcb0 / 4] = 1;            /* the one before is done */
+        radio.poll(radio.driver.context, 8);
+        refused += !radio.driver.send(radio.driver.context, frame, sizeof frame, false);
+        CHECK(s3_radio_turn(&r));
+        if (i == 1150)
+            CHECK_EQ(hw.warmed, warmed);
+        hw.now += MHZ * 100000;
+    }
+    CHECK_EQ(hw.warmed, warmed + 1);
+    CHECK(refused >= 1 && refused <= 12);
+    ended();
+}
+
+/* A transmit line that stays up. By hand it goes down, and the path is set up
+ * again. If not, the PHY cuts the power, and the radio is lost until a start. */
+static void lost(void)
+{
+    unsigned turns;
+    joined(&made_up, true);
+    CHECK(live(100));
+    m.tx_line = 5;
+    m.tx_clears = true;
+    radio.driver.set_channel(radio.driver.context, 7);
+    CHECK_EQ(m.tx_line, 0);
+    CHECK_EQ(r.facts.path, PHY_OK);
+    CHECK(sending());
+    CHECK(open());
+    m.tx_clears = false;
+    m.tx_line = 5;
+    radio.driver.set_channel(radio.driver.context, 8);
+    CHECK(peek(0x60008090u) >> 17 & 1);
+    CHECK(!radio.ready(radio.driver.context));
+    CHECK_EQ(radio.poll(radio.driver.context, 8), 0);
+    CHECK(!radio.driver.send(radio.driver.context, ram, 60, false));
+    radio.driver.set_channel(radio.driver.context, 9);
+    radio.driver.set_filter(radio.driver.context, radio.mac, NULL);
+    CHECK(!s3_radio_turn(&r));
+    radio.stop(radio.driver.context);
+    CHECK(hw.held && !baseband());
+    CHECK_EQ(hw.dead, 0);
+    CHECK(s3_radio_turn(&r));
+    m.tx_line = 0;
+    CHECK_EQ(bring_up(&turns), 1);
+    CHECK(!(peek(0x60008090u) >> 17 & 1));
+    radio.driver.set_filter(radio.driver.context, radio.mac, PEER);
+    radio.driver.set_channel(radio.driver.context, 6);
+    CHECK(live(100));
+    CHECK(sending());
+    ended();
+
+    /* In the middle of a start, at every turn of it. */
+    fresh_board();
+    CHECK_EQ(bring_up(&turns), 1);
+    radio.stop(radio.driver.context);
+    unsigned cuts = 0;
+    for (unsigned at = 1; at <= turns; at++) {
+        fresh_board();
+        int up = 0;
+        for (unsigned i = 1; i < 1000 && !up; i++) {
+            if (i == at)
+                m.tx_line = 5;
+            up = radio.start(radio.driver.context, ram, radio.memory);
+        }
+        CHECK_EQ(up, -1);
+        CHECK_EQ(r.facts.error, S3_RADIO_PHY);
+        cuts += r.facts.phy == PHY_TX_NOT_OFF || r.facts.path == PHY_TX_NOT_OFF;
+        CHECK(hw.held && !baseband());
+        CHECK(!open());
+        CHECK_EQ(hw.dead, 0);
+        CHECK_EQ(hw.launched, 0);
+        m.tx_line = 0;
+        CHECK_EQ(bring_up(&turns), 1);
+        radio.stop(radio.driver.context);
+    }
+    CHECK(cuts > 0);
+
+    /* The hardware keeps a frame: it left, and no report comes. */
+    joined(&made_up, true);
+    CHECK(live(100));
+    CHECK(radio.driver.send(radio.driver.context,
+                            (const uint8_t[60]){0xb0, 0, 0, 0, 2, 1, 1, 1, 1, 1, 2, 0, 0, 0, 0, 9, 2, 1, 1, 1, 1, 1},
+                            60, false));
+    hw.regs[0xd08 / 4] = 0;
+    CHECK(!live(1000));
+    CHECK(!sending());
+    CHECK(!open());
+    ended();
+}
+
+/* The fault handler's part, on a copy of the registers. */
+static void silence(void)
+{
+    uint32_t regs[16], was[16];
+    for (unsigned i = 0; i < 16; i++)
+        was[i] = regs[i] = 0x5a5a5a5au | 2;
+    s3_wifi_silence(regs);
+    for (unsigned i = 0; i < 16; i++)
+        CHECK_EQ(regs[i], i == 3 ? was[i] & ~2u : i == 6 ? was[i] | 4u : was[i]);
+}
+
+static void product(void)
+{
+    silence();
+    no_data();
+    runs();
+    channels();
+    temperature();
+    busy();
+    lost();
+    measured = NULL;
+}
+#endif
 #endif
 
 /* A first attempt that fails makes the PHY begin again after 5 ms without
@@ -699,7 +1110,9 @@ int RADIO_TESTS(void)
     counters();
     overflow();
     retune();
-#if S3_WIFI_TX
+#if WIFI_TX_PRODUCT
+    product();
+#elif S3_WIFI_TX
     sends();
 #endif
     broken_stack();

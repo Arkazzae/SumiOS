@@ -22,7 +22,8 @@ SWITCH = "PHY_TRANSMIT"
 MAY_NAME = {"targets/s3/radio/phy/txpower.c", "targets/s3/radio/phy/txpower.h",
             "targets/s3/radio/phy/txdata.c", "targets/s3/radio/phy/txdata.h",
             "targets/s3/radio/notes/phy.md", "targets/s3/tests/phy_quiet.py",
-            "targets/s3/tests/phy_tx_mutants.py", "targets/s3/tests/test_phy_tx.c",
+            "targets/s3/tests/phy_tx_mutants.py", "targets/s3/tests/test_phy.c",
+            "targets/s3/tests/test_phy_tx.c",
             "targets/s3/tests/wifi_quiet.py", "Makefile"}
 
 
@@ -70,7 +71,10 @@ def main():
         assert named <= MAY_NAME, f"named outside its place: {sorted(named - MAY_NAME)}"
         rules = (ROOT / "Makefile").read_text().splitlines()
         used = [i for i, line in enumerate(rules) if SWITCH in line]
-        assert used and all("tests/" in rules[i - 2] for i in used), "Makefile: not only in tests"
+        # wifi_quiet.py looks at the users of S3_WIFI_PRODUCT.
+        assert used and all("tests/" in rules[i - 2] or "tests/" in rules[i - 3] or
+                            rules[i].startswith("S3_WIFI_PRODUCT := ") for i in used), \
+            "Makefile: not only in tests"
         print("tree: the switch is on in the host test only")
 
 

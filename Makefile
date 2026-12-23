@@ -65,7 +65,8 @@ TESTS   += $(BUILD)/test_s3_wifi_crypto $(BUILD)/test_s3_wifi_sae
 TESTS   += $(BUILD)/test_s3_wifi_frames
 TESTS   += $(BUILD)/test_s3_wifi_station $(BUILD)/test_s3_wifi_mac $(BUILD)/test_s3_wifi_tx $(BUILD)/test_s3_wifi_air
 TESTS   += $(BUILD)/test_s3_phy $(BUILD)/test_s3_phy_tx $(BUILD)/test_s3_phy_txdata $(BUILD)/test_s3_wifi_radio
-TESTS   += $(BUILD)/test_s3_wifi_radio_tx $(BUILD)/test_s3_wifi_system $(BUILD)/test_s3_wifi_hidden
+TESTS   += $(BUILD)/test_s3_wifi_radio_tx $(BUILD)/test_s3_wifi_radio_on $(BUILD)/test_s3_wifi_system $(BUILD)/test_s3_wifi_hidden
+TESTS   += $(BUILD)/test_s3_wifi_system_on
 ifneq ($(wildcard targets/s3/wifi/mac_tx.h),)
 TESTS   += $(BUILD)/test_s3_wifi_power
 endif
@@ -820,11 +821,22 @@ $(BUILD)/test_s3_wifi_radio_tx: targets/s3/tests/test_wifi_radio.c $(S3_RADIO) $
 	$(CC) $(S3_WIFI_TX) -DS3_WIFI_TX=1 -DPHY_TRANSMIT=1 -o $@ $< $(S3_RADIO) $(S3_PHY) \
 	    targets/s3/wifi/mac_tx.c -lpthread
 
+# And as the product would be, with its own limits and runs.
+S3_WIFI_PRODUCT := $(S3_WIFI_TX) -DS3_WIFI_TX=1 -DPHY_TRANSMIT=1 -DWIFI_TX_PRODUCT=1
+$(BUILD)/test_s3_wifi_radio_on: targets/s3/tests/test_wifi_radio.c $(S3_RADIO) $(S3_PHY) targets/s3/wifi/mac_tx.c \
+                                targets/s3/tests/test_phy.c targets/s3/radio/wifi_power.h targets/s3/radio/silence.h \
+                                targets/s3/fiber.h targets/s3/clock.h $(wildcard targets/s3/radio/phy/*.h) \
+                                $(S3_WIFI_HEADERS) $(HEADERS) tests/test.h
+	@mkdir -p $(@D)
+	$(CC) $(S3_WIFI_PRODUCT) -o $@ $< $(S3_RADIO) $(S3_PHY) targets/s3/wifi/mac_tx.c -lpthread
+
 # Wi-Fi as the runtime sees it: the owner, the memory and every stop, with the
 # real manager and driver on the same models. Once as a lab build that shows
 # the rows for Wi-Fi, and once as the product, where the radio stays off.
+# And as a product that may send, still without the measured data.
 $(BUILD)/test_s3_wifi_system: S3_WIFI_ROWS := -DS3_WIFI_SHOWN
-$(BUILD)/test_s3_wifi_system $(BUILD)/test_s3_wifi_hidden: \
+$(BUILD)/test_s3_wifi_system_on: S3_WIFI_ROWS := -DS3_WIFI_SHOWN -DS3_GUARD $(S3_WIFI_PRODUCT)
+$(BUILD)/test_s3_wifi_system $(BUILD)/test_s3_wifi_hidden $(BUILD)/test_s3_wifi_system_on: \
                               targets/s3/tests/test_wifi_system.c targets/s3/tests/test_wifi_radio.c \
                               targets/s3/tests/test_phy.c $(S3_RADIO) $(S3_PHY) $(S3_WIFI) $(S3_WIFI_SAE) \
                               $(addprefix targets/s3/,wifi/system.c wifi/manager.c radio/owner.c radio/owner.h \

@@ -3,13 +3,16 @@
  * the store are stand-ins, for nothing connects here: the build only
  * listens. test_wifi_manager.py has the connected states.
  *
- * Built twice: with the rows for Wi-Fi shown, and as the product, where they
- * are hidden and nothing may start the radio or change the store.
+ * Built three times: with the rows for Wi-Fi shown, with the rows hidden, where
+ * nothing may start the radio or change the store, and as the product that may
+ * send. That one has the empty transmit data, so all here holds for it as well,
+ * and once made-up data.
  *
  * Every way to stop is tried after every turn of a start and of a search. */
 #include "../wifi/system.h"
 #include "../wifi/station.h"
 #include "../fiber.h"
+#include "../guard.h"
 #include "../radio/owner.h"
 #include "../store.h"
 #include "../svc/net.h"
@@ -106,6 +109,22 @@ static void pass(void)
     hw.now += MHZ * 2000;
 }
 
+#if WIFI_TX_PRODUCT
+s3_kept_t s3_kept;                       /* the scheduler notes its passes */
+bool s3_guard_on(void) { return true; }
+#endif
+
+static s3_radio_port_t board(void)
+{
+    return (s3_radio_port_t){
+        .context = &hw, .read = read_chip, .write = write_chip,
+        .cycles = chip_cycles, .address = chip_address,
+#if WIFI_TX_PRODUCT
+        .data = measured,                  /* NULL: what ships */
+#endif
+    };
+}
+
 static void boot(void)
 {
     s3_wifi_close(S3_WIFI_FOR_ARENA);      /* what the test before left on */
@@ -116,10 +135,13 @@ static void boot(void)
     high = 0xffff0002;                     /* the upper half is something else */
     fuse_writes = 0;
     task = (s3_task_t){.run = s3_wifi_system_run};
-    const s3_radio_port_t port = {
-        .context = &hw, .read = read_chip, .write = write_chip,
-        .cycles = chip_cycles, .address = chip_address,
-    };
+#if WIFI_TX_PRODUCT
+    if (measured) {
+        *slot(0x60006000u) = 0x06828040u;
+        m.tsens = USUAL;
+    }
+#endif
+    const s3_radio_port_t port = board();
     s3_wifi_system_start(&port, &links, now_ms());
     CHECK_EQ(m.writes, 0);                 /* the radio waits for somebody */
     CHECK_EQ(s3_phy_owner(), S3_PHY_FREE);
@@ -331,7 +353,8 @@ static void stop_anywhere(unsigned way, bool join)
 
 static bool calibrated(void)
 {
-    return s3_wifi_radio_facts()->tune != 0; /* the MAC has tuned, the last step */
+    /* The MAC receives, which is the last step. A fresh board may do so, too. */
+    return s3_wifi_radio_facts()->slices > 3 && hearing() && hw.regs[0x084 / 4] >> 31;
 }
 
 /* The same through a start that has to begin again from no power. The first
@@ -509,8 +532,7 @@ static void refusals(void)
         boot();
         low = FUSES[i][0];
         high = FUSES[i][1];
-        const s3_radio_port_t port = {.context = &hw, .read = read_chip, .write = write_chip,
-                                      .cycles = chip_cycles, .address = chip_address};
+        const s3_radio_port_t port = board();
         s3_wifi_system_start(&port, &links, now_ms());
         ask(LINK_SCAN, false);
         CHECK(until(failed_now, 100));
@@ -519,14 +541,6 @@ static void refusals(void)
         CHECK(is_free());
     }
 }
-
-/* ---- The rows are hidden ------------------------------------------------------ */
-
-#ifdef S3_WIFI_SHOWN
-enum { SHOWN = 1 };
-#else
-enum { SHOWN = 0 };
-#endif
 
 typedef struct {
     int wifi, automatic; /* -1: not stored */
@@ -553,14 +567,64 @@ static void start_with(stored_t v)
 {
     boot();
     store(v);
-    const s3_radio_port_t port = {
-        .context = &hw, .read = read_chip, .write = write_chip,
-        .cycles = chip_cycles, .address = chip_address,
-    };
+    const s3_radio_port_t port = board();
     memset(&links, 0, sizeof links);
-    s3_wifi_system_start(&port, &links, 0);
+    s3_wifi_system_start(&port, &links, now_ms());
     saves = 0;
 }
+
+#if WIFI_TX_PRODUCT
+/* The PHY has to cut the power while a service waits. That is a radio that
+ * would not start: off, told, and tried again after 2, 4, 8 seconds. */
+static void broken(void)
+{
+    char line[S3_WIFI_LINE];
+    made_up.evidence.setting = phy_tx_setting(&made_up.cal);
+    measured = &made_up;
+    start_with((stored_t){1, 0});
+    s3_wifi_hold();
+    for (unsigned wait = 2000; wait <= 8000; wait *= 2) {
+        CHECK(until(calibrated, 5000));
+        for (unsigned i = 0; i < 20; i++)
+            pass();
+        CHECK_EQ(s3_wifi_radio_facts()->path, PHY_OK);
+        CHECK_EQ(s3_wifi_radio_facts()->release, PHY_OK);
+        CHECK(!s3_wifi_line(line));
+        m.tx_line = 5;                     /* seen with the next channel */
+        CHECK(until(failed_now, 200));
+        CHECK_EQ(links.wifi.reason, LINK_NOT_STARTED);
+        CHECK(is_free());
+        CHECK(hw.held && !baseband());
+        CHECK_EQ(hw.dead, 0);
+        CHECK(s3_wifi_line(line));
+        CHECK(!strncmp(line, "@wifi why 7 ", 12));
+        CHECK(!s3_wifi_line(line));
+        m.tx_line = 0;
+        uint32_t from = now_ms();
+        CHECK(until(calibrated, 10000));
+        CHECK(now_ms() - from >= wait - 200 && now_ms() - from <= wait + 500);
+    }
+    /* Nobody waits: it stays off until somebody asks. */
+    m.tx_line = 5;
+    CHECK(until(failed_now, 200));
+    s3_wifi_release();
+    m.tx_line = 0;
+    for (unsigned i = 0; i < 20000; i++) {
+        pass();
+        CHECK(is_free());
+    }
+    measured = NULL;
+    s3_wifi_close(S3_WIFI_FOR_ARENA);
+}
+#endif
+
+/* ---- The rows are hidden ------------------------------------------------------ */
+
+#ifdef S3_WIFI_SHOWN
+enum { SHOWN = 1 };
+#else
+enum { SHOWN = 0 };
+#endif
 
 /* An hour in turns of 5 ms, with everything that starts the radio or stores
  * something when the rows are shown. */
@@ -645,6 +709,9 @@ int main(void)
     dark();
     owners();
     refusals();
+#if WIFI_TX_PRODUCT
+    broken();
+#endif
     stop_second_attempt();
     for (unsigned way = 0; way < WAYS; way++) {
         stop_anywhere(way, false);
