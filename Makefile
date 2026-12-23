@@ -84,11 +84,12 @@ TESTS   += $(BUILD)/test_s3_ssh_crypto $(BUILD)/test_s3_ssh
 TESTS   += $(BUILD)/test_s3_wg
 TESTS   += $(BUILD)/test_vpn_sdk $(BUILD)/test_vpn_wg $(BUILD)/test_vpn_openvpn
 TESTS   += $(BUILD)/test_s3_ram_map $(BUILD)/test_s3_ram_map_results
+TESTS   += $(BUILD)/test_s3_vendor_wpa_crypto
 HEADERS := $(wildcard components/*/include/*/*.h components/*/src/*.h tests/*.h tools/*/*.h \
            sdk/*.h sdk/include/*.h sdk/include/*/*.h)
 
-.PHONY: test clean test-s3-host test-s3-clock-mutants test-s3-ota test-s3-interop test-s3-ssh-interop test-s3-wg-interop test-s3-wifi test-s3-wifi-mutants test-s3-ble test-s3-ble-mutants s3-ble test-s3-isolated test-s3-vectors
-test: $(TESTS) test-s3-phy-quiet test-s3-host test-s3-interop test-s3-wifi test-s3-ble test-s3-vectors
+.PHONY: test clean test-s3-host test-s3-clock-mutants test-s3-ota test-s3-interop test-s3-ssh-interop test-s3-wg-interop test-s3-wifi test-s3-wifi-mutants test-s3-ble test-s3-ble-mutants s3-ble test-s3-isolated test-s3-vectors test-s3-vendor-wpa
+test: $(TESTS) test-s3-phy-quiet test-s3-host test-s3-interop test-s3-wifi test-s3-ble test-s3-vectors test-s3-vendor-wpa
 	@fail=0; for t in $(TESTS); do \
 	  if $$t; then echo "ok    $$(basename $$t)"; else echo "FAIL  $$(basename $$t)"; fail=1; fi; \
 	done; exit $$fail
@@ -942,6 +943,64 @@ test-s3-vendor-port-mutants:
 .PHONY: s3-vendor
 s3-vendor:
 	PYTHON="$(PYTHON)" sh targets/s3/vendor/build.sh
+
+# Espressif's wpa_supplicant with our cryptography (targets/s3/vendor/wpa),
+# between a model of the closed library and access points written in Python.
+# Its sources are fetched by the hashes in vendor/libs.json and kept in
+# .cache/vendor, which `make clean` leaves alone.
+S3_ESPRESSIF := build/vendor/espressif
+S3_WPA_SOURCES := $(S3_ESPRESSIF)/wpa.fetched
+$(S3_WPA_SOURCES): targets/s3/vendor/fetch.py targets/s3/vendor/libs.json
+	$(PYTHON) -B targets/s3/vendor/fetch.py --open $(if $(S3_VENDOR_FROM),--from "$(S3_VENDOR_FROM)") $(S3_ESPRESSIF)
+	@touch $@
+
+S3_WPA := targets/s3/vendor/wpa
+S3_WPA_THEIRS := $(shell cat $(S3_WPA)/sources.txt)
+S3_WPA_OBJECTS := $(S3_WPA_THEIRS:%.c=$(BUILD)/vendor_wpa/%.o) $(BUILD)/vendor_wpa/loop.o
+S3_WPA_FOLDERS := $(S3_ESPRESSIF)/include $(S3_ESPRESSIF)/wpa $(addprefix $(S3_ESPRESSIF)/wpa/,port/include \
+                  include src src/utils esp_supplicant/include esp_supplicant/src)
+S3_WPA_FLAGS := -std=gnu17 -D_DEFAULT_SOURCE -O2 -g $(SAN) -include supplicant_opt.h -I$(S3_WPA)/port \
+                -Itargets/s3/vendor/idf
+S3_WPA_HEADERS := $(wildcard $(S3_WPA)/*.h $(S3_WPA)/port/*.h $(S3_WPA)/port/*/*.h $(S3_WPA)/port/*/*/*.h) \
+                  $(wildcard targets/s3/vendor/*.h targets/s3/vendor/idf/*.h) $(S3_WIFI_HEADERS)
+S3_WPA_OURS := $(addprefix $(S3_WPA)/,ec.c crypto.c port.c) targets/s3/tests/vendor_wpa_host.c \
+               $(addprefix targets/s3/crypto/,bn.c bn_soft.c ec.c) $(addprefix targets/s3/wifi/,crypto.c wpa3.c frame.c) \
+               targets/s3/boot/loader/sha256.c
+
+# Theirs as they come, without our warnings. loop.c includes one of them, and
+# pmksa_cache.c adds 1 to the largest int.
+$(S3_WPA_OBJECTS): $(BUILD)/vendor_wpa/%.o: $(S3_WPA_SOURCES) $(S3_WPA_HEADERS) $(S3_WPA)/loop.c
+	@mkdir -p $(@D)
+	$(CC) $(S3_WPA_FLAGS) -w -fwrapv $(addprefix -I,$(S3_WPA_FOLDERS)) -c -o $@ \
+	    $(if $(filter loop,$*),$(S3_WPA)/loop.c,$(S3_ESPRESSIF)/wpa/$*.c)
+
+$(BUILD)/vendor_wpa_bridge: $(addprefix targets/s3/tests/,vendor_wpa_bridge.c vendor_wpa_library.c vendor_wpa_numbers.c) \
+                            $(S3_WPA)/join.c $(S3_WPA)/hooks.c $(S3_WPA_OURS) $(S3_WPA_OBJECTS) $(S3_WPA_HEADERS) $(wildcard targets/s3/tests/vendor_wpa_*.h)
+	$(CC) $(S3_WPA_FLAGS) $(WARN) $(addprefix -isystem ,$(S3_WPA_FOLDERS)) -o $@ $(filter %.c %.o,$^)
+
+# Published vectors, and the supplicant's own tests of SAE.
+S3_WPA_TESTS := $(addprefix $(BUILD)/vendor_wpa/test_apps/main/,test_sae.o test_sae_h2e.o)
+$(S3_WPA_TESTS): S3_WPA_FLAGS += -Itargets/s3/tests/vendor_wpa_theirs
+$(S3_WPA_TESTS): $(BUILD)/vendor_wpa/%.o: $(S3_WPA_SOURCES) $(S3_WPA_HEADERS) $(wildcard targets/s3/tests/vendor_wpa_theirs/*.h)
+	@mkdir -p $(@D)
+	$(CC) $(S3_WPA_FLAGS) -w -fwrapv $(addprefix -I,$(S3_WPA_FOLDERS)) -c -o $@ $(S3_ESPRESSIF)/wpa/$*.c
+
+$(BUILD)/vendor_wpa/sswu.o: targets/s3/tests/vendor_wpa_theirs/sswu.c $(S3_WPA_SOURCES) $(S3_WPA_HEADERS)
+	@mkdir -p $(@D)
+	$(CC) $(S3_WPA_FLAGS) -w $(addprefix -I,$(S3_WPA_FOLDERS)) -c -o $@ $<
+
+$(BUILD)/test_s3_vendor_wpa_crypto: targets/s3/tests/test_vendor_wpa_crypto.c $(S3_WPA_OURS) $(S3_WPA_TESTS) $(BUILD)/vendor_wpa/sswu.o \
+                                    $(addprefix $(BUILD)/vendor_wpa/src/,common/dragonfly.o crypto/ccmp.o crypto/sha256-prf.o \
+                                    crypto/sha256-kdf.o utils/common.o utils/wpabuf.o common/ieee802_11_common.o common/wpa_common.o) \
+                                    $(S3_WPA_HEADERS) targets/s3/tests/vendor_wpa_host.h tests/test.h
+	$(CC) $(S3_WPA_FLAGS) $(WARN) -Itests $(addprefix -isystem ,$(S3_WPA_FOLDERS)) -o $@ $(filter %.c %.o,$^)
+
+test-s3-vendor-wpa: $(BUILD)/vendor_wpa_bridge
+	$(PYTHON) -BS targets/s3/tests/test_vendor_wpa.py $(BUILD)/vendor_wpa_bridge
+
+.PHONY: test-s3-vendor-wpa-mutants
+test-s3-vendor-wpa-mutants: $(S3_WPA_SOURCES)
+	CC="$(CC)" $(PYTHON) -B targets/s3/tests/vendor_wpa_mutants.py
 
 # Native Bluetooth LE host: host-only. Its P-256 runs on the shared
 # curve code, as in firmware. OpenSSL is only the oracle that

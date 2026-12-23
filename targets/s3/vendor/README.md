@@ -2,8 +2,10 @@
 
 The parts that let Espressif's own Wi-Fi library run in this system, without
 ESP-IDF and without FreeRTOS. So far the driver starts, looks for networks once
-without sending and stops. Nothing of it is in the product: `S3_VENDOR_ON` in
-`on.h` is 0, and the system's own radio code has other switches.
+without sending and stops. A build with `S3_VENDOR_JOIN=1` also has what
+joins a WPA2 or WPA3 network, tested on the host alone: see
+[wpa/README.md](wpa/README.md). Nothing of it is in the product: `S3_VENDOR_ON`
+in `on.h` is 0, and the system's own radio code has other switches.
 
 ## How it works
 
@@ -22,6 +24,7 @@ system is never interrupted by it, and a fault on CPU1 stops CPU1 alone.
 | `parts.c` | empty functions in place of the parts left out: access point, Wi-Fi Aware, distance measurement |
 | `station.c` | start, one passive scan, stop |
 | `mute.c` | this stage only listens: the call that starts a transmission ends here |
+| `wpa/` | the keys of WPA2 and WPA3: Espressif's wpa_supplicant on our cryptography |
 | `abi_check.c` | stops the build if Espressif's headers say something else than `wifi_abi.h` |
 | `libs.json`, `fetch.py` | the libraries by commit and SHA-256 |
 
@@ -37,6 +40,12 @@ from an ESP-IDF 6.1.1 checkout instead. They come under Apache 2.0, and its
 text is fetched with them. An image that holds them needs that text among its
 notices.
 
+The sources of wpa_supplicant are fetched the same way, under the BSD licence in
+their `README.txt`. An image that can join needs that text too.
+
+What came from the network stays in `.cache/vendor`, by hash, so the next build
+needs no network. `make clean` leaves it alone.
+
 ## Tests
 
 | Command | What it shows |
@@ -46,6 +55,7 @@ notices.
 | `make test-s3-vendor-port` | the task switch as compiled, in a model of the CPU, with interrupts after every few instructions |
 | `make test-s3-vendor-port-mutants` | that this test fails when a line of the switch is missing |
 | `make s3-vendor` | that the driver links, and that this image cannot send, join a network or write to the flash |
+| `make s3-vendor S3_VENDOR_JOIN=1` | the same with joining, and that this image cannot open a network, send a frame by hand or write to the flash |
 
 `tests/vendor_quiet.py` guards the switch. The boot ROM's radio code stays
 forbidden to all of our own code. In the driver's link only an object of the
@@ -53,8 +63,7 @@ pinned libraries may use it.
 
 ## Still missing
 
-- Joining a network, and the frames between the driver and `ip/`.
-- The keys: WPA2 and WPA3 behind the library's hooks (`wa_hooks_t`).
+- The frames between the driver and `ip/`.
 - The handshake that parks CPU1 while CPU0 writes to the flash.
 - A lock on the analog bus between CPU1 and the battery's converter.
 - Its place in the RAM plan.
