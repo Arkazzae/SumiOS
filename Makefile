@@ -937,6 +937,12 @@ test-s3-vendor-port:
 test-s3-vendor-port-mutants:
 	$(PYTHON) -B targets/s3/tests/vendor_port.py --mutants
 
+# The closed Wi-Fi driver compiled and linked apart from the system. The first
+# run fetches Espressif's libraries by the hashes in vendor/libs.json.
+.PHONY: s3-vendor
+s3-vendor:
+	PYTHON="$(PYTHON)" sh targets/s3/vendor/build.sh
+
 # Native Bluetooth LE host: host-only. Its P-256 runs on the shared
 # curve code, as in firmware. OpenSSL is only the oracle that
 # test_s3_ble_p256 compares the adapter with; firmware never links

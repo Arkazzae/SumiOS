@@ -1,0 +1,161 @@
+#include "station.h"
+#include "heap.h"
+#include "kernel.h"
+#include "osi.h"
+#include "radio.h"
+#include <string.h>
+
+/* libnet80211.a */
+int esp_wifi_init_internal(const wa_init_t *config);
+int esp_wifi_deinit_internal(void);
+int esp_wifi_register_wpa_cb_internal(wa_hooks_t *hooks);
+int esp_wifi_unregister_wpa_cb_internal(void);
+int esp_wifi_set_storage(int where);
+int esp_wifi_set_mode(int mode);
+int esp_wifi_set_country(const wa_country_t *country);
+int esp_wifi_set_ps(int saving);
+int esp_wifi_start(void);
+int esp_wifi_stop(void);
+int esp_wifi_scan_start(const wa_scan_t *what, bool wait);
+int esp_wifi_scan_get_ap_num(uint16_t *n);
+int esp_wifi_scan_get_ap_record(wa_ap_t *ap);
+int esp_wifi_clear_ap_list(void);
+
+vs_facts_t vs_facts;
+static vk_events_t came;
+static bool begun, started;            /* the library: it has to be put away again */
+
+static bool step(int which, int error)
+{
+    vs_facts.step = (uint8_t)which;
+    vs_facts.error = error;
+    return error == WA_OK;
+}
+
+/* Scanning needs none of it: the keys of a connection do. */
+static int no_crypto(void)
+{
+    ++vs_facts.crypto;
+    return -1;
+}
+
+static void *no_frame(void)
+{
+    ++vs_facts.crypto;
+    return NULL;
+}
+
+static bool yes(void) { return true; }
+
+static void heard(int32_t id, const void *data, size_t size)
+{
+    (void)data;
+    (void)size;
+    if (id >= 0 && id < 32)
+        vk_events_set(&came, 1u << id);
+}
+
+static bool wait(int32_t id, uint32_t ms)
+{
+    return vk_events_wait(&came, 1u << id, true, true, ms) >> id & 1;
+}
+
+/* The numbers of ESP-IDF's smallest set that still joins and downloads. Its
+ * header says what each of them is. */
+static int init(void)
+{
+    wa_init_t config = {
+        .osi = &vo_osi,
+        .static_rx = 3, .dynamic_rx = 6,
+        .tx_type = 1, .dynamic_tx = 6,
+        .mgmt_rx = 5,
+        .ampdu_rx = 1, .ampdu_tx = 1, .rx_ba_window = 6,
+        .nano = 1,
+        .beacon_most = 752, .mgmt_short = 32,
+        .hetb_queues = 1,
+        .stack = 6144,
+        .magic = WA_INIT_MAGIC,
+    };
+    config.crypto[0] = sizeof config.crypto;
+    config.crypto[1] = 1;               /* ESP_WIFI_CRYPTO_VERSION */
+    for (unsigned i = 2; i < 13; ++i)   /* CCMP's two return a frame */
+        config.crypto[i] = i == 7 || i == 8 ? (uint32_t)(uintptr_t)no_frame : (uint32_t)(uintptr_t)no_crypto;
+    return esp_wifi_init_internal(&config);
+}
+
+static int hook(void)
+{
+    wa_hooks_t *hooks = vk_calloc(1, sizeof *hooks);
+    if (!hooks)
+        return WA_NO_MEMORY;
+    hooks->sta_start = hooks->sta_stop = yes;
+    return esp_wifi_register_wpa_cb_internal(hooks);
+}
+
+bool vs_start(void)
+{
+    static const wa_country_t everywhere = {.code = "01", .first = 1, .n = VS_CHANNELS, .most_dbm = 20, .manual = 1};
+    came.bits = 0;
+    vo_on_event(heard);
+    step(VS_SUPPLY, WA_OK);
+    vr_supply(true);
+    begun = true;
+    if (!step(VS_INIT, init()) || !step(VS_HOOKS, hook()) || !step(VS_STORAGE, esp_wifi_set_storage(WA_STORAGE_RAM)) ||
+        !step(VS_MODE, esp_wifi_set_mode(WA_MODE_STA)) || !step(VS_COUNTRY, esp_wifi_set_country(&everywhere)))
+        return false;
+    started = true;
+    vs_facts.step = VS_START;           /* The PHY calibrates in here. */
+    if (!step(VS_START, esp_wifi_start()) || !step(VS_AWAKE, esp_wifi_set_ps(0)))
+        return false;
+    return step(VS_ON, wait(WA_EVENT_STA_START, 1000) ? WA_OK : WA_FAIL);
+}
+
+bool vs_scan(uint32_t ms, vs_scan_t *out)
+{
+    memset(out, 0, sizeof *out);
+    vk_events_clear(&came, 1u << WA_EVENT_SCAN_DONE);
+    const wa_scan_t what = {
+        .show_hidden = true,
+        .type = WA_SCAN_PASSIVE,        /* No probe requests. */
+        .time.passive = ms,
+        .most = VS_MOST,
+    };
+    if (!step(VS_SCAN, esp_wifi_scan_start(&what, false)) ||
+        !step(VS_WAIT, wait(WA_EVENT_SCAN_DONE, (ms + 100) * 14 + 1000) ? WA_OK : WA_FAIL))
+        return false;
+    uint16_t n = 0;
+    if (!step(VS_LIST, esp_wifi_scan_get_ap_num(&n)))
+        return false;
+    /* One at a time: the library frees each as it hands it over. */
+    wa_ap_t ap;
+    while (n-- && esp_wifi_scan_get_ap_record(&ap) == WA_OK) {
+        unsigned c = ap.channel <= VS_CHANNELS ? ap.channel : 0;
+        if (!out->found[c]++ || ap.rssi > out->best[c])
+            out->best[c] = ap.rssi;
+        ++out->total;
+    }
+    memset(&ap, 0, sizeof ap);
+    __asm__ volatile ("" :: "r"(&ap) : "memory");
+    esp_wifi_clear_ap_list();
+    vs_facts.step = VS_ON;
+    return true;
+}
+
+bool vs_stop(void)
+{
+    bool ok = true;
+    if (started) {
+        ok = step(VS_STOP, esp_wifi_stop());
+        if (ok)
+            ok = step(VS_STOP, wait(WA_EVENT_STA_STOP, 1000) ? WA_OK : WA_FAIL);
+    }
+    if (begun) {
+        esp_wifi_unregister_wpa_cb_internal();
+        ok = step(VS_DEINIT, esp_wifi_deinit_internal()) && ok;
+        vr_supply(false);
+    }
+    begun = started = false;
+    if (ok)
+        vs_facts.step = VS_OFF;
+    return ok;
+}

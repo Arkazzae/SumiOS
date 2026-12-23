@@ -1,0 +1,60 @@
+# Espressif's closed radio drivers
+
+The parts that let Espressif's own Wi-Fi library run in this system, without
+ESP-IDF and without FreeRTOS. So far the driver starts, looks for networks once
+without sending and stops. Nothing of it is in the product: `S3_VENDOR_ON` in
+`on.h` is 0, and the system's own radio code has other switches.
+
+## How it works
+
+The library wants tasks that interrupt each other. The system has none: it is
+one cooperative scheduler on CPU0. So the library gets CPU1 to itself, with a
+small preemptive kernel, a heap of its own and its own vectors. The rest of the
+system is never interrupted by it, and a fault on CPU1 stops CPU1 alone.
+
+| File | What it does |
+|---|---|
+| `kernel.c` | tasks, queues, semaphores, mutexes, event groups, timers |
+| `heap.c` | the driver's memory, which cannot grow |
+| `port_s3.S`, `port_s3.c` | CPU1: start, stop, vectors, task switch, interrupts, faults |
+| `osi.c`, `wifi_abi.h` | the table of functions that the library calls |
+| `radio.c` | the modem's supply, the start of the PHY, the lock on the transmitter |
+| `parts.c` | empty functions in place of the parts left out: access point, Wi-Fi Aware, distance measurement |
+| `station.c` | start, one passive scan, stop |
+| `mute.c` | this stage only listens: the call that starts a transmission ends here |
+| `abi_check.c` | stops the build if Espressif's headers say something else than `wifi_abi.h` |
+| `libs.json`, `fetch.py` | the libraries by commit and SHA-256 |
+
+What the library logs is dropped unread, and it gets no storage. `station.h`
+gives a channel and a level for each network, never a name or an address.
+
+## The libraries
+
+They are not in this repository. `make s3-vendor` fetches them from Espressif's
+public repositories into `build/vendor`, takes only files with the right
+SHA-256, and links the driver by itself. `S3_VENDOR_FROM=folder` copies them
+from an ESP-IDF 6.1.1 checkout instead. They come under Apache 2.0, and its
+text is fetched with them. An image that holds them needs that text among its
+notices.
+
+## Tests
+
+| Command | What it shows |
+|---|---|
+| `make test` | the kernel, the heap and the table of functions on the host, and that the product holds nothing of this folder |
+| `make test-s3-vendor-mutants` | that these tests fail when a rule is broken |
+| `make test-s3-vendor-port` | the task switch as compiled, in a model of the CPU, with interrupts after every few instructions |
+| `make test-s3-vendor-port-mutants` | that this test fails when a line of the switch is missing |
+| `make s3-vendor` | that the driver links, and that this image cannot send, join a network or write to the flash |
+
+`tests/vendor_quiet.py` guards the switch. The boot ROM's radio code stays
+forbidden to all of our own code. In the driver's link only an object of the
+pinned libraries may use it.
+
+## Still missing
+
+- Joining a network, and the frames between the driver and `ip/`.
+- The keys: WPA2 and WPA3 behind the library's hooks (`wa_hooks_t`).
+- The handshake that parks CPU1 while CPU0 writes to the flash.
+- A lock on the analog bus between CPU1 and the battery's converter.
+- Its place in the RAM plan.
