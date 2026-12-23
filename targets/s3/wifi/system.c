@@ -76,6 +76,9 @@ static bool random_bytes(void *context, uint8_t *out, unsigned size)
 #if WIFI_TX_PRODUCT && !defined S3_GUARD
 #error "the product may send only under the watchdog"
 #endif
+#if S3_WIFI_ON && !WIFI_TX_PRODUCT
+#error "S3_WIFI_ON needs WIFI_TX_PRODUCT: only the product opens its own runs"
+#endif
 /* Acknowledgements leave without the CPU, so a hang must end in a reset. */
 static bool guarded(void *context)
 {

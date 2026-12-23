@@ -206,8 +206,9 @@ a service down to the registers.
 
 **What must hold before a frame or an acknowledgement leaves.**
 
-1. The build sets `S3_WIFI_TX`, `WIFI_MAC_TRANSMIT`, `PHY_TRANSMIT` and, for the
-   product, `WIFI_TX_PRODUCT`. All files need the same ones, `guard.c` too.
+1. The build sets `S3_WIFI_TX` with the switches of the two drivers
+   (`mac_tx.h`, `phy/txpower.h`) and, for the product, `WIFI_TX_PRODUCT`. All
+   files need the same ones, `guard.c` too.
 2. The measured data are in [../phy/txdata.c](../phy/txdata.c). They are empty
    today, so the PHY refuses and the radio only listens.
 3. The PHY vouches for the power on this channel at the last temperature.
