@@ -15,7 +15,7 @@ If the row says **No card** with a card in, the format is the usual reason.
 
 The installer brings every app of the project. The Store of the [USB Portal](usb.md#files-from-a-browser) will bring newer ones once there is a signed list of them. None is published yet.
 
-Weather, News, Nami, Chat, Mail, FTP, GitHub, Docker, SSH, VPN and the radio's streams need a network, so they open but get nothing.
+Weather, News, Nami, Chat, Mail, FTP, GitHub, Docker, SSH, VPN and the radio's streams need [Wi-Fi](wifi.md).
 
 ## Add an app from the card
 

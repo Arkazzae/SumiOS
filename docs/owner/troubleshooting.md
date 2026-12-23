@@ -12,7 +12,7 @@ Find the message or what you see.
 | Keys type `;` `.` `,` `/`, not arrows | You are in a text field | Hold `Fn` as well |
 | `Fn` + `-` does nothing | You are inside an app | Press `G0` and change the volume there |
 | No sound | The volume is 0 | On the home screen press `Fn` + `M` or `Fn` + `=` |
-| The clock shows no time | The power was off | Open the [USB Portal](usb.md#files-from-a-browser) on a computer, or **Settings → Time → Date and time** |
+| The clock shows no time | The power was off, and there is no network | [Join one](wifi.md#join-a-network), or open the [USB Portal](usb.md#files-from-a-browser) on a computer, or **Settings → Time → Date and time** |
 | The clock changes after you set it | A computer with the Portal open corrected it | Turn off **Settings → Time → Set automatically** |
 
 ## Apps
@@ -29,7 +29,10 @@ Find the message or what you see.
 | **Made for an older system** | The app is too old | [Take a newer package](apps.md#add-an-app-from-the-card) |
 | **Memory is still in use. Try again.** | Something has not let go of memory yet | Wait a moment and open the app again |
 | An app from the card is not in the launcher | The file is in a subfolder, or not read yet | Put it straight into `apps`, wait a minute and open the launcher again |
-| A network app gets nothing | There is no Wi-Fi yet | Nothing to do |
+| **That password does not work** | The network refused the password | Type it again. Capital letters count |
+| **The network is out of reach** | It is too far, only on 5 GHz, or [of a kind that SumiOS does not join](wifi.md) | Move closer, or use a 2.4 GHz network |
+| **The network gave no address** | The router did not answer | Restart the router |
+| An app gets nothing | No saved network is in reach, or **Wi-Fi** is off | Look at **Settings → Wi-Fi**, then try again in the app |
 
 ## The card and USB
 

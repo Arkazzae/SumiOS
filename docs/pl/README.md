@@ -10,8 +10,8 @@ SumiOS to system dla M5Stack Cardputer ADV. Nie nadaje się jeszcze do codzienne
 | --- | --- |
 | Na Cardputerze ADV, zainstalowane w pamięci flash | Instalacja, razem z kopią zapisywaną na początku, start, ekran główny i Ustawienia, klawisze, apki i ich dźwięk, [Portal USB](usb.md#pliki-z-przeglądarki) na Macu, zegar po restarcie |
 | Na Cardputerze ADV, uruchomione przez USB do pamięci, bez ruszania zainstalowanego systemu | Odczyt baterii i czujnika ruchu, wykrycie karty pamięci, karta jako [pendrive](usb.md#pendrive) na Macu |
-| Tylko w testach na komputerze lub emulatorze | Przywracanie kopii, mikrofon, dioda podczerwieni, klawiatura i mysz USB, aktualizacje |
-| Tego jeszcze nie ma | Wi-Fi, więc żadna apka nie pobierze niczego z internetu, a zegar ustawiasz ręcznie albo z komputera. Bluetooth |
+| Tylko w testach na komputerze lub emulatorze | Przywracanie kopii, mikrofon, dioda podczerwieni, klawiatura i mysz USB, aktualizacje, [Wi-Fi](wifi.md) i apki, które z niego korzystają |
+| Tego jeszcze nie ma | Bluetooth, instalowanie apek z internetu na urządzeniu, Portal przez Wi-Fi |
 
 ## Instalacja
 
@@ -29,14 +29,15 @@ Polecenia są w opisie wydania, a [Backup and installation](../../targets/s3/ins
 
 ## Pierwsze uruchomienie
 
-Pierwsze uruchomienie prowadzi przez cztery ekrany:
+Pierwsze uruchomienie prowadzi przez te ekrany:
 
 <img src="../../tests/screens/first-hello-pl.png" width="240" alt="Wybór języka przy pierwszym uruchomieniu">
 
 | Ekran | Co zrobić |
 | --- | --- |
 | **Cześć** | Wybierz język strzałkami `↑` `↓` i naciśnij `Enter` |
-| **Ustaw czas** | `←` `→` wybierają pole, cyfry lub `↑` `↓` je zmieniają |
+| **Wi-Fi** | Wybierz swoją sieć i wpisz hasło albo wybierz **Dalej bez Wi-Fi** |
+| **Ustaw czas** | Tylko bez Wi-Fi. `←` `→` wybierają pole, cyfry lub `↑` `↓` je zmieniają |
 | **Strefa czasowa** | Wybierz miasto ze swojej strefy albo wpisz jego nazwę |
 | **Warto wiedzieć** | Trzy klawisze do zapamiętania. Wybierz **Zaczynamy** |
 
@@ -44,7 +45,7 @@ Pierwsze uruchomienie prowadzi przez cztery ekrany:
 
 <img src="../../tests/screens/first-keys-pl.png" width="240" alt="Warto wiedzieć: G0 to ekran główny, Esc cofa, litery szukają">
 
-Restart systemu nie zatrzymuje zegara. Po wyłączeniu zasilania zegar nie pokazuje godziny. Otwórz wtedy na komputerze [Portal USB](usb.md#pliki-z-przeglądarki), który przekaże swój czas, albo ustaw go w **Ustawienia → Czas → Data i czas**. Miasto zostaje.
+Restart systemu nie zatrzymuje zegara. Po wyłączeniu zasilania zegar nie pokazuje godziny, dopóki nie poda jej [Wi-Fi](wifi.md#czas). Bez Wi-Fi otwórz na komputerze [Portal USB](usb.md#pliki-z-przeglądarki), który przekaże swój czas, albo ustaw go w **Ustawienia → Czas → Data i czas**. Miasto zostaje.
 
 Gdy **Ustawienia → Czas → Ustaw automatycznie** jest włączone, komputer poprawia też zegar, który myli się o ponad dwie sekundy. Wyłącz to, żeby zachować czas ustawiony ręcznie.
 
@@ -55,5 +56,6 @@ Gdy **Ustawienia → Czas → Ustaw automatycznie** jest włączone, komputer po
 | [Klawisze](keys.md) | Wszystkie klawisze w tabelach do wydrukowania |
 | [Apki i karta](apps.md) | Przygotowanie karty, dodawanie i usuwanie apek |
 | [USB](usb.md) | Karta jako pendrive, pliki z przeglądarki, klawiatura i mysz |
+| [Wi-Fi](wifi.md) | Łączenie z siecią, kiedy działa, czas |
 | [Aktualizacje i powrót](updates.md) | Nowa wersja, wersja, która nie startuje, kopia zapasowa |
 | [Gdy coś nie działa](troubleshooting.md) | Co znaczy komunikat i co zrobić |

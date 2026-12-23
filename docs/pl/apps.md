@@ -15,7 +15,7 @@ Jeśli karta jest w środku, a wiersz pokazuje **Brak karty**, zwykle winny jest
 
 Instalator wgrywa wszystkie apki projektu. Nowsze wersje przyniesie Sklep w [Portalu USB](usb.md#pliki-z-przeglądarki), gdy powstanie ich podpisana lista. Jeszcze jej nie opublikowano.
 
-Pogoda, Wiadomości, Nami, Chat, Poczta, FTP, GitHub, Docker, SSH, VPN i stacje radiowe potrzebują sieci, więc się otwierają, ale nic nie pobierają.
+Pogoda, Wiadomości, Nami, Chat, Poczta, FTP, GitHub, Docker, SSH, VPN i stacje radiowe potrzebują [Wi-Fi](wifi.md).
 
 ## Apka z karty
 

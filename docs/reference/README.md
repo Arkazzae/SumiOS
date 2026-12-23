@@ -32,4 +32,4 @@ Around the code: [app.json](app-json.md), [limits](limits.md), [build errors](bu
 An entry says so when the two differ.
 
 - **Simulator** runs your code on the computer, compiled for the computer. Tests use the same stand-in for the system.
-- **Device** is [the system for the Cardputer](../../targets/s3/README.md). It starts only official packages, and it has no Wi-Fi or Bluetooth yet. [What works](../owner/README.md#what-works) says how much of it has run on a real board.
+- **Device** is [the system for the Cardputer](../../targets/s3/README.md). It starts only official packages, and it has no Bluetooth yet. [What works](../owner/README.md#what-works) says how much of it has run on a real board.
