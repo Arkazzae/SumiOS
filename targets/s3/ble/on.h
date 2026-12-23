@@ -6,6 +6,8 @@
  *   S3_BLE_TX     the driver that sends, peripheral.c
  *   BLE_TRANSMIT  the link layer's side of it, ll.c
  *
+ * It needs S3_WIFI_ON as well, whose switch brings the PHY's transmit set-up.
+ *
  * Off, an image holds no Bluetooth code at all. sources.sh takes the value
  * from the line below, or from S3_BLE_ON in its environment. With 1 it
  * includes this file before every file of the board and compiles this
